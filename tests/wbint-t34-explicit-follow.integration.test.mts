@@ -88,7 +88,7 @@ test('board projection keeps SQL count bounded for 1, 10 and 50 cards and rechec
     pool.query=new Proxy(original,{apply(target,thisArg,args:unknown[]){
       count++;const result:unknown=Reflect.apply(target,thisArg,args);
       const sql=typeof args[0]==='string'?args[0]:'';
-      const initialPage=sql.includes(', ordered AS')||sql.includes('SELECT * FROM (SELECT *,')&&sql.includes('LIMIT $11');
+      const initialPage=sql.includes(' page_keys AS (')&&sql.includes('FROM page_keys k');
       if(revokeAfterPage&&initialPage){
         revokeAfterPage=false;
         return Promise.resolve(result).then(async value=>{
