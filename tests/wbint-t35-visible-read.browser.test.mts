@@ -15,12 +15,7 @@ import {createYxxSelfServiceAuthorization} from '../app/server/src/yxx-self-serv
 import {createYxxSelfServiceQuery} from '../app/server/src/yxx-self-service-query.mjs';
 import {createYxxSelfServiceOrchestrator} from '../app/server/src/yxx-self-service-orchestrator.mjs';
 import {createP2016Runtime} from '../app/server/src/p2-016-runtime.mjs';
-import {createPostgresPool} from '../app/server/src/platform/postgres-pool.mjs';
 import {createPilotAccessService} from '../app/server/src/p1-009-pilot-access-workbench.mjs';
-import {migrateP2012} from '../app/server/scripts/p2-012-migrate.mjs';
-import {migrateWorkbenchPersonalRead} from '../app/server/scripts/workbench-personal-read-migrate.mjs';
-import {migrateWorkbenchManualReports} from '../app/server/scripts/workbench-manual-reports-migrate.mjs';
-import {migrateYxxSelfService} from '../app/server/scripts/yxx-self-service-migrate.mjs';
 import {withT22Fixture} from './helpers/wbint-t22-fixture.mjs';
 import {launchSystemBrowser, closeBrowserTestResources} from './helpers/p2-006-browser-harness.mjs';
 
@@ -82,11 +77,6 @@ const visibilityAndTrace = `(()=>{
 test('T35 actual foreground material advances only its own source and reader, never hidden prefetch or another Session', {timeout:240_000}, async()=>{
   await withT22Fixture(async f=>{
     await f.runtime.stop(); // A single App owns this port, including the real member HTTP seam below.
-    const migrationInput={databaseUrl:f.databaseUrl,mode:'apply',PoolFactory:createPostgresPool};
-    await migrateP2012(migrationInput);
-    await migrateYxxSelfService(migrationInput);
-    await migrateWorkbenchManualReports({databaseUrl:f.databaseUrl,mode:'apply'});
-    await migrateWorkbenchPersonalRead({databaseUrl:f.databaseUrl,mode:'apply'});
     const second=f.principals[1],session=f.sessions[0];assert.ok(second);assert.ok(session);
     await createPilotAccessService({pool:f.pool}).upsertPrincipal({
       wecomUserId:'web01-synthetic-1',displayName:'T35第二合成阅读者',roles:['ADMIN'],resolverTeamIds:['PILOT_IT'],
@@ -204,5 +194,5 @@ test('T35 actual foreground material advances only its own source and reader, ne
       async()=>{await runtime.stop();assert.equal(runtime.server.listening,false);},
       async()=>oauth.close(),
     ],failure);
-  });
+  },{personalRead:true});
 });

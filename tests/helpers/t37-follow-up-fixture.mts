@@ -37,15 +37,7 @@ export type T37Fixture = Readonly<{
   http(index:number):Promise<T37Http>;createTicket():Promise<string>;setHandlerTeams(teams:readonly string[]):Promise<void>;
 }>;
 /** Omitted option is the actual default-off composition; no fixture manufactures an HTTP success. */
-export async function withT37Fixture(run:(fixture:T37Fixture)=>Promise<void>,options:Readonly<{
-  workbenchFollowUpSchedulesEnabled?:boolean;
-  ticketAssignmentEnabled?:boolean;
-  ticketUnassignEnabled?:boolean;
-  lifecycleEnabled?:boolean;
-  workbenchDraftRecoveryEnabled?:boolean;
-  workbenchRealtimeEnabled?:boolean;
-  beforeClosureMigration?:(databaseUrl:string)=>Promise<void>;
-}>={}){
+export async function withT37Fixture(run:(fixture:T37Fixture)=>Promise<void>,options:Readonly<{workbenchFollowUpSchedulesEnabled?:boolean;ticketAssignmentEnabled?:boolean;ticketUnassignEnabled?:boolean;lifecycleEnabled?:boolean;workbenchDraftRecoveryEnabled?:boolean;workbenchRealtimeEnabled?:boolean;beforeClosureMigration?:(databaseUrl:string)=>Promise<void>}>={}){
   const databaseUrl=process.env.PILOT_DATABASE_URL;assert.equal(typeof databaseUrl,'string');
   await withP2016IsolatedDatabase({databaseUrl,purpose:'t37',run:async(context:{pool:PostgresPool;databaseUrl:string})=>{
     await applyThrough030(context);

@@ -39,10 +39,7 @@ export async function withT40LocateFixture(run:(fixture:T40LocateFixture)=>Promi
     assert.equal(typeof ownerUrl,'string');
     if(typeof ownerUrl!=='string')throw Error('T40_OWNED_DATABASE_REQUIRED');
     const databaseUrl=new URL(ownerUrl);databaseUrl.pathname='/'+databaseName;
-    const migration={databaseUrl:String(databaseUrl),mode:'apply' as const};
-    await migrateWorkbenchManualReports(migration);
-    await migrateWorkbenchPersonalRead(migration);
-    await migrateWorkbenchFollow(migration);await ensureCompletionDismissal(migration.databaseUrl);
+    await ensureCompletionDismissal(String(databaseUrl));
     const options={
       pool:base.pool,flags:{TICKET_LIFECYCLE_WORKBENCH_ENABLED:true as const},
       publicOrigin:base.origin,listenPort:Number(new URL(base.origin).port),
@@ -147,5 +144,13 @@ export async function withT40LocateFixture(run:(fixture:T40LocateFixture)=>Promi
       assert.equal(runtime.server.listening,false);
       assert.equal((await runtime.observability.metrics()).sse_clients,0);
     }
-  },{workbenchFollowUpSchedulesEnabled:true,ticketAssignmentEnabled:true,lifecycleEnabled:true});
+  },{
+    workbenchFollowUpSchedulesEnabled:true,ticketAssignmentEnabled:true,lifecycleEnabled:true,
+    beforeClosureMigration:async databaseUrl=>{
+      const migration={databaseUrl,mode:'apply' as const};
+      await migrateWorkbenchManualReports(migration);
+      await migrateWorkbenchPersonalRead(migration);
+      await migrateWorkbenchFollow(migration);
+    },
+  });
 }

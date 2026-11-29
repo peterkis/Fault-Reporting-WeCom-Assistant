@@ -237,7 +237,6 @@ export async function withT40ReminderRiskFixture(run:(fixture:T40ReminderRiskFix
     }
   },{
     workbenchFollowUpSchedulesEnabled:true,ticketAssignmentEnabled:true,lifecycleEnabled:true,
-    // 071 captures the receipt constraints installed by these earlier migrations.
     beforeClosureMigration:async databaseUrl=>{
       const migration={databaseUrl,mode:'apply' as const};
       await migrateWorkbenchManualReports(migration);
