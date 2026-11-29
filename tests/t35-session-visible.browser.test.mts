@@ -6,16 +6,12 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {withT22Fixture,appendT22LiveItem} from './helpers/wbint-t22-fixture.mjs';
 import {createP2016Runtime} from '../app/server/src/p2-016-runtime.mjs';
-import {migrateP2012} from '../app/server/scripts/p2-012-migrate.mjs';
-import {migrateYxxSelfService} from '../app/server/scripts/yxx-self-service-migrate.mjs';
-import {migrateWorkbenchManualReports} from '../app/server/scripts/workbench-manual-reports-migrate.mjs';
-import {migrateWorkbenchPersonalRead} from '../app/server/scripts/workbench-personal-read-migrate.mjs';
 import {launchSystemBrowser,closeBrowserTestResources} from './helpers/p2-006-browser-harness.mjs';
 
 test('T35 actual Session items use their own cursor without latest metadata, other Session or source-position writes',{timeout:120_000},()=>withT22Fixture(async f=>{
   const session=f.sessions[0],other=f.sessions[1];assert.ok(session);assert.ok(other);
   for(let i=0;i<32;i++)await appendT22LiveItem(f.pool,session.id,'T35合成会话材料 '+i+'，仅实际可见正文算阅读。');
-  await f.runtime.stop();const input={databaseUrl:f.databaseUrl,mode:'apply'};await migrateP2012(input);await migrateYxxSelfService(input);await migrateWorkbenchManualReports({databaseUrl:f.databaseUrl,mode:'apply'});await migrateWorkbenchPersonalRead({databaseUrl:f.databaseUrl,mode:'apply'});
+  await f.runtime.stop();
   const runtime=createP2016Runtime({pool:f.pool,flags:{TICKET_LIFECYCLE_WORKBENCH_ENABLED:true},publicOrigin:f.origin,listenPort:Number(new URL(f.origin).port),principalIds:[f.principals[0]?.id??'',f.principals[1]?.id??''],externalSendEnabled:false,workbenchConversationsEnabled:true,workbenchManualReviewEnabled:true,workbenchPersonalReadEnabled:true});
   let browser:Awaited<ReturnType<typeof launchSystemBrowser>>|undefined,failure:unknown;const directory=join(tmpdir(),'t35-session-visible-'+randomUUID());await mkdir(directory);
   try{
@@ -40,4 +36,4 @@ test('T35 actual Session items use their own cursor without latest metadata, oth
     await writeFile(join(directory,'actual-session-material-1280.png'),Buffer.from(await browser.screenshot(),'base64'));console.log('T35_SESSION_VISIBLE '+JSON.stringify({directory,actual_sequence:String(actual),latest_metadata:'33',other_session:'0',other_reader:'0'}));
   }catch(error){failure=error;try{if(browser){await writeFile(join(directory,'failure.png'),Buffer.from(await browser.screenshot(),'base64'));await writeFile(join(directory,'failure.json'),JSON.stringify(await browser.evaluate('({text:document.body.innerText,posts:globalThis.__t35SessionPosts})')));}}catch(diagnosticFailure){failure=new AggregateError([failure,diagnosticFailure],'BROWSER_FAILURE_DIAGNOSTICS');}}
   await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});},async()=>{await runtime.stop();assert.equal(runtime.server.listening,false);}],failure);
-}));
+},{personalRead:true}));

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {setTimeout as delay} from 'node:timers/promises';
 import {launchSystemBrowser,closeBrowserTestResources} from './helpers/p2-006-browser-harness.mjs';
+import {clickWorkbenchControl,openWorkbenchSettings} from './helpers/heroui-workbench-controls.mjs';
 import {withT40ReminderRiskFixture,object,text,type T40ReminderRiskFixture} from './helpers/t40-reminder-risk-fixture.mjs';
 
 type Browser=NonNullable<Awaited<ReturnType<typeof launchSystemBrowser>>>;
@@ -44,14 +45,12 @@ function port(browser:Browser,sessionId:string|null=null){
     assert.equal(response.exceptionDetails,undefined,JSON.stringify(response.exceptionDetails));return object(response.result).value;
   };
   const wait=async(expression:string)=>{const until=performance.now()+30_000;while(performance.now()<until){if(await evaluate(expression))return;await delay(25);}throw Error('T40_BROWSER_CONDITION_TIMEOUT: '+expression);};
+  const controls={...browser,command,evaluate,waitFor:wait};
   const click=async(selector:string)=>{
-    if(selector.includes('open-settings')){const where=await evaluate('[...document.querySelectorAll("[data-action=open-user-menu]")].find(node=>node.checkVisibility()).dataset.menuLocation');await click('[data-action="open-user-menu"][data-menu-location="'+where+'"]');await wait('document.querySelector("[role=menu][aria-label=用户操作]")?.checkVisibility()===true');}
-
-    await wait(`Boolean(document.querySelector(${JSON.stringify(selector)}))`);
-    const point=object(await evaluate(`(()=>{const input=[...document.querySelectorAll(${JSON.stringify(selector)})].find(node=>node.getClientRects().length>0),e=input?.matches('input[type=checkbox]')?input.closest('label'):input;if(!e)throw Error('T40_NATIVE_CLICK_TARGET_MISSING');const r=e.getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2};})()`));
-    assert.equal(typeof point.x,'number');assert.equal(typeof point.y,'number');
-    for(const type of ['mousePressed','mouseReleased'])await command('Input.dispatchMouseEvent',{type,x:point.x,y:point.y,button:'left',clickCount:1});
-    if(selector.includes('open-settings'))await wait("Boolean(document.querySelector('.workbench-settings input'))");
+    if(selector==='[data-action="open-settings"]'){
+      await openWorkbenchSettings(controls);
+      await wait("Boolean(document.querySelector('.workbench-settings input'))");
+    }else await clickWorkbenchControl(controls,selector);
     if(selector.includes('关闭设置'))await wait("!document.querySelector('.workbench-settings')");
   };
   const ready=()=>wait('Boolean(document.querySelector(\'[data-realtime-status="live"]\')&&document.querySelector(\'[data-reminders-ready="true"]\'))');
