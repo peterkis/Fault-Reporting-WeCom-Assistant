@@ -7,15 +7,11 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {appendT22Item,withT22Fixture} from './helpers/wbint-t22-fixture.mjs';
 import {createP2016Runtime} from '../app/server/src/p2-016-runtime.mjs';
-import {migrateP2012} from '../app/server/scripts/p2-012-migrate.mjs';
-import {migrateYxxSelfService} from '../app/server/scripts/yxx-self-service-migrate.mjs';
-import {migrateWorkbenchManualReports} from '../app/server/scripts/workbench-manual-reports-migrate.mjs';
-import {migrateWorkbenchPersonalRead} from '../app/server/scripts/workbench-personal-read-migrate.mjs';
 import {launchSystemBrowser,closeBrowserTestResources} from './helpers/p2-006-browser-harness.mjs';
 
 async function sessionCursorObservation(firstOnly:boolean){await withT22Fixture(async f=>{
   const session=f.sessions[0],other=f.sessions[1];assert.ok(session);assert.ok(other);
-  await f.runtime.stop();const input={databaseUrl:f.databaseUrl,mode:'apply' as const};await migrateP2012(input);await migrateYxxSelfService(input);await migrateWorkbenchManualReports(input);await migrateWorkbenchPersonalRead(input);
+  await f.runtime.stop();
   if(!firstOnly){
     const second=await f.pool.query('SELECT 1 FROM conversation.item WHERE session_id=$1::uuid AND sequence_no=2',[session.id]);
     if(!second.rowCount)await appendT22Item(f.pool,session.id,2,'参与者甲的第二条独立服务材料');
@@ -56,7 +52,7 @@ async function sessionCursorObservation(firstOnly:boolean){await withT22Fixture(
     await writeFile(join(directory,'session-original-cursor-check-1280.png'),Buffer.from(await browser.screenshot(),'base64'));console.log('T35_SESSION_UNKNOWN_CHECKED '+JSON.stringify({directory,own_current_cursor:true,original_coordinate_posts:1,actual_posts:after.length,no_new_receipt_route:true}));
   }catch(error){failure=error;try{if(browser){await writeFile(join(directory,'failure.png'),Buffer.from(await browser.screenshot(),'base64'));await writeFile(join(directory,'failure.json'),JSON.stringify(await browser.evaluate('({text:document.body.innerText,posts:globalThis.__t35Posts,commits:globalThis.__t35Commits,current_checks:globalThis.__t35CurrentChecks})')));}}catch(diagnosticFailure){failure=new AggregateError([failure,diagnosticFailure],'BROWSER_FAILURE_DIAGNOSTICS');}}
   await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});},async()=>{await runtime.stop();assert.equal(runtime.server.listening,false);}],failure);
-});}
+},{personalRead:true});}
 
 test('T35 a lost Session cursor ACK is checked through its current own cursor on the next real foreground observation',{timeout:120_000},()=>sessionCursorObservation(true));
 test('T35 two fully visible Session bodies legitimately advance to sequence2 and retain GET-only UNKNOWN recovery',{timeout:120_000},()=>sessionCursorObservation(false));

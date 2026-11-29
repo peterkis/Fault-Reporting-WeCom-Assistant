@@ -6,15 +6,11 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {withT22Fixture} from './helpers/wbint-t22-fixture.mjs';
 import {createP2016Runtime} from '../app/server/src/p2-016-runtime.mjs';
-import {migrateP2012} from '../app/server/scripts/p2-012-migrate.mjs';
-import {migrateYxxSelfService} from '../app/server/scripts/yxx-self-service-migrate.mjs';
-import {migrateWorkbenchManualReports} from '../app/server/scripts/workbench-manual-reports-migrate.mjs';
-import {migrateWorkbenchPersonalRead} from '../app/server/scripts/workbench-personal-read-migrate.mjs';
 import {launchSystemBrowser,closeBrowserTestResources} from './helpers/p2-006-browser-harness.mjs';
 
 for(const mode of ['SOURCE','SESSION'] as const)test('T35 late genuine '+mode+' committed200 body cannot restore the previous account scope',{timeout:120_000},()=>withT22Fixture(async f=>{
   const session=f.sessions[0],ticket=f.tickets[1];assert.ok(session);assert.ok(ticket);
-  await f.runtime.stop();const input={databaseUrl:f.databaseUrl,mode:'apply' as const};await migrateP2012(input);await migrateYxxSelfService(input);await migrateWorkbenchManualReports(input);await migrateWorkbenchPersonalRead(input);
+  await f.runtime.stop();
   const runtime=createP2016Runtime({pool:f.pool,flags:{TICKET_LIFECYCLE_WORKBENCH_ENABLED:true},publicOrigin:f.origin,listenPort:Number(new URL(f.origin).port),principalIds:[f.principals[0]?.id??'',f.principals[1]?.id??''],externalSendEnabled:false,workbenchConversationsEnabled:true,workbenchManualReviewEnabled:true,workbenchPersonalReadEnabled:true,workbenchRealtimeEnabled:true});
   const directory=join(tmpdir(),'t35-late-success-'+mode.toLowerCase()+'-'+randomUUID());await mkdir(directory);let browser:Awaited<ReturnType<typeof launchSystemBrowser>>|undefined,failure:unknown;
   try{
@@ -41,4 +37,4 @@ for(const mode of ['SOURCE','SESSION'] as const)test('T35 late genuine '+mode+' 
     await writeFile(join(directory,'late-body-new-account-1280.png'),Buffer.from(await browser.screenshot(),'base64'));console.log('T35_LATE_SUCCESS_FENCED '+JSON.stringify({directory,mode,new_scope_survived:true}));
   }catch(error){failure=error;if(browser)try{await writeFile(join(directory,'failure.png'),Buffer.from(await browser.screenshot(),'base64'));await writeFile(join(directory,'failure.json'),JSON.stringify(await browser.evaluate('({text:document.body.innerText,posts:globalThis.__t35Posts,responses:globalThis.__t35Responses,identities:globalThis.__t35Identities,held:globalThis.__t35Held,delivered:globalThis.__t35Delivered,actor_at_release:globalThis.__t35ActorAtRelease,old_abort_at_release:globalThis.__t35AbortBeforeRelease})')));}catch(diagnosticError){failure=new AggregateError([error,diagnosticError],'T35_PRIMARY_AND_DIAGNOSTIC_FAILURE');}}
   await closeBrowserTestResources([async()=>{await browser?.evaluate('for(const release of globalThis.__t35Release??[])release()');},async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});},async()=>{await runtime.stop();assert.equal(runtime.server.listening,false);}],failure);
-}));
+},{personalRead:true}));
