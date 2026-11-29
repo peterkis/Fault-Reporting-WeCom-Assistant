@@ -3,8 +3,9 @@ import {useQueryClient} from '@tanstack/react-query';
 import type {CanonicalItem} from '../../../../../contracts/workbench_review_contracts';
 import type {PersonalReadCommand,PersonalReadAcknowledgement} from '../../../../../contracts/workbench_personal_read_contracts';
 import type {Principal} from '../../api/client';
-import {ApiError,captureWorkbenchRead,workbenchTransportWritable} from '../../api/client';
+import {ApiError,captureWorkbenchRead,subscribeWorkbenchTransport,workbenchTransportWritable} from '../../api/client';
 import {clearItemAuthorization,clearSessionAuthorization} from '../../app/authorization';
+import {FULL_PAGE_DETAIL_ENTER_SETTLED} from '../../design/motion/detail-switch';
 import {personalReadApi} from './client';
 import {foregroundTextReader,hasForegroundText} from './foreground-text';
 export function PersonalReadMaterial({principal,item,sourceRef,revision,text,active=true,inline=false}:{principal:Principal;item:CanonicalItem;sourceRef:string;revision:string;text:string|null;active?:boolean;inline?:boolean}){
@@ -21,6 +22,7 @@ export function PersonalReadMaterial({principal,item,sourceRef,revision,text,act
     };
     const full=()=>client.getQueryCache().findAll({predicate:query=>query.queryKey[0]==='personal-read-command'}).length>=100;
     let disposed=false,attempted=false,busy=false,receiptChecked=false,ownCommandId:string|null=null;const readText=foregroundTextReader(element),controller=new AbortController(),current=captureWorkbenchRead(controller.signal);
+    let recheckPending=false;
     const discard=(commandId:string|null)=>{
       const saved=pending();
       if(commandId&&saved?.command.client_command_id===commandId)client.removeQueries({queryKey:saved.key,exact:true});
@@ -65,14 +67,25 @@ export function PersonalReadMaterial({principal,item,sourceRef,revision,text,act
         }else if(error instanceof ApiError&&error.status>=400&&error.status<500)discard(ownCommandId);
         // UNKNOWN survives until another real foreground observation checks this same intent.
         receiptChecked=true;
-      }finally{busy=false;}
+      }finally{
+        busy=false;
+        if(recheckPending&&!disposed){
+          recheckPending=false;
+          void observe();
+        }
+      }
     };
-    const onChange=()=>{void observe();};
+    const onChange=()=>{
+      if(busy)recheckPending=true;
+      else void observe();
+    };
     const intersection=new IntersectionObserver(onChange,{threshold:[0,1]});intersection.observe(element);
     const resize=new ResizeObserver(onChange);resize.observe(element);
+    element.closest('.ds-detail-view')?.addEventListener(FULL_PAGE_DETAIL_ENTER_SETTLED,onChange,{signal:controller.signal});
+    const stopTransport=subscribeWorkbenchTransport(()=>{if(workbenchTransportWritable())onChange();});
     document.addEventListener('visibilitychange',onChange);window.addEventListener('focus',onChange);window.addEventListener('blur',onChange);window.addEventListener('scroll',onChange,true);window.addEventListener('resize',onChange);
     onChange();
-    return()=>{disposed=true;controller.abort();intersection.disconnect();resize.disconnect();document.removeEventListener('visibilitychange',onChange);window.removeEventListener('focus',onChange);window.removeEventListener('blur',onChange);window.removeEventListener('scroll',onChange,true);window.removeEventListener('resize',onChange);};
+    return()=>{disposed=true;controller.abort();stopTransport();intersection.disconnect();resize.disconnect();document.removeEventListener('visibilitychange',onChange);window.removeEventListener('focus',onChange);window.removeEventListener('blur',onChange);window.removeEventListener('scroll',onChange,true);window.removeEventListener('resize',onChange);};
   },[active,client,principal.principal_id,principal.authorization_revision,principal.expires_epoch_ms,principal.personal_read_enabled,principal.csrf_token,item.kind,item.id,sourceRef,revision,text]);
   const Tag=inline?'span':'p';
   return <Tag ref={element=>{node.current=element;}} className={inline?'record-text':undefined} data-personal-read-ref={text?.trim()?sourceRef:undefined} data-personal-read-revision={text?.trim()?revision:undefined}>{text??'当前没有可展示的文本内容。'}</Tag>;
