@@ -452,6 +452,7 @@
     "tests/t35-review-later-leg.integration.test.mts",
     "tests/t35-session-unknown.browser.test.mts",
     "tests/t35-session-visible.browser.test.mts",
+    "tests/t35-source-read-after-fade.browser.test.mts",
     "tests/t35-unknown-canonical.browser.test.mts",
     "tests/t35-unknown-read.browser.test.mts",
     "tests/t36-bound-draft-target.browser.test.mts",

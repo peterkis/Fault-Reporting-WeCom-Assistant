@@ -74,11 +74,14 @@ export function startDetailBodyEnter(el:HTMLElement,mode:DetailSwitchDirection|'
   return()=>{cancelled=true;animation.cancel();cleanup();};
 }
 
+export const FULL_PAGE_DETAIL_ENTER_SETTLED='workbench:full-page-detail-enter-settled';
+
 /** C1 full-page detail fade: opacity only over --dur-fast / --ease-standard (also allowed under reduced motion). */
 export function startFullPageDetailEnter(el:HTMLElement):()=>void{
   if(document.hidden)return()=>{};
   const animation=trackAnimation(
     el.animate([{opacity:0},{opacity:1}],{duration:motionToken('--dur-fast'),easing:motionToken('--ease-standard')}),
+    ()=>el.dispatchEvent(new Event(FULL_PAGE_DETAIL_ENTER_SETTLED)),
   );
   return()=>{animation.cancel();};
 }
