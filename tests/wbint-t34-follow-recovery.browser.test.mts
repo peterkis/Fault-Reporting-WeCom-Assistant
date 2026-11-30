@@ -58,7 +58,15 @@ for(const recovery of [false,true])test(`T34 lost acknowledgement retains the or
    assert.equal((await f.pool.query('SELECT state FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$1::uuid',[command.client_command_id])).rows[0]?.state,'COMMITTED');
    await screenshot(browser,directory,'new-detail-1920.png');
    if(recovery){
-    await browser.command('Page.reload');await browser.waitFor('Boolean(document.querySelector("[data-follow-state=unknown]")&&document.querySelector("[data-action=follow-replay]")&&!document.querySelector("[data-action=follow-replay]").disabled)');
+    const previousDocument=await browser.evaluate('performance.timeOrigin');assert.ok(typeof previousDocument==='number');
+    await browser.command('Page.reload');
+    await browser.waitFor(`(()=>{
+      if(performance.timeOrigin===${previousDocument}||location.pathname!==${JSON.stringify('/workbench/app/items/ticket/'+target.ticket.id)})return false;
+      const authorized=performance.getEntriesByType('resource').some(entry=>entry.initiatorType==='fetch'&&entry.responseStatus===200&&entry.name.split('?')[0]===${JSON.stringify(f.origin+path)});
+      const replay=document.querySelector('.compact-follow [data-action=follow-replay]');
+      return Boolean(authorized&&document.querySelector('.detail-body:not([data-stale]) #detail-title')&&document.querySelector('[data-follow-state=unknown]')
+        &&replay?.checkVisibility()&&!replay.disabled&&!replay.closest('[aria-disabled=true],[data-disabled=true],[inert]'));
+    })()`);
     assert.equal(postCount,1,'restoration reads authority and never posts automatically');
     await browser.evaluate(`window.__t34Replay=null;window.__t34ReplayWire=null;const actual=window.fetch.bind(window);window.fetch=async(input,init)=>{const url=typeof input==='string'?input:input.url;if(init?.method==='POST'&&url.endsWith('/follow')){window.__t34Replay=JSON.parse(init.body);window.__t34ReplayWire=init.body;}return actual(input,init);};document.querySelector('[data-action=follow-replay]').click();`);
     await browser.waitFor('document.querySelector("[data-action=toggle-item-follow]")?.getAttribute("aria-pressed")==="true"&&!document.querySelector("[data-action=follow-ack]")');

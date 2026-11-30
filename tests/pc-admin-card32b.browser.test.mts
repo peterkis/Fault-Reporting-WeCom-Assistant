@@ -32,6 +32,8 @@ test('Card 32B draft copy, single combobox frame, menu closes before the dialog,
    await clickWorkbenchControl(browser,summary);await browser.waitFor(`document.querySelector(${JSON.stringify(menu)})?.open===true`);
    await clickWorkbenchControl(browser,menu+' [data-action=cancel]');
    await browser.waitFor(`document.querySelector(${JSON.stringify(dialog)})?.checkVisibility()===true`);
+   assert.equal(await browser.evaluate(`document.querySelector(${JSON.stringify(menu)}).open`),false,'menu must close as soon as the dialog opens');
+   await waitForAnimationsSettled(browser,menu);
    metrics.menuOnOpen={open:await browser.evaluate(`document.querySelector(${JSON.stringify(menu)}).open`),panelVisible:await browser.evaluate(`document.querySelector(${JSON.stringify(menu+' .ds-drawer-more-panel')}).checkVisibility()`)};
    assert.deepEqual(metrics.menuOnOpen,{open:false,panelVisible:false});
    // B1: autosave reads 「正在保存草稿…」 while saving and 「草稿已保存」 once saved; the technical wording is gone.

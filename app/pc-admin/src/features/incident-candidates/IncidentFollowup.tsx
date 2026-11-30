@@ -27,6 +27,7 @@ import {IncidentInternalNotes} from './IncidentInternalNotes';
 import {IncidentOwnerTransfer} from './IncidentOwnerTransfer';
 import {IncidentDeliveryControls} from './IncidentDeliveryControls';
 import {DiagnosticCopy} from '../../app/DiagnosticCopy';
+import {retainNavigation} from '../../app/navigation-guard.mjs';
 import {shortCodes} from '../../app/short-code';
 import {useFullNumbers} from '../../app/FullNumbers';
 
@@ -46,8 +47,6 @@ function actionAllowed(action:IncidentAction,result:IncidentResult){
   if(action==='CLOSE_INCIDENT')return result.status==='RESOLVED';
   return action!=='LINK_REPORT'||result.status!=='RESOLVED';
 }
-let retainedNavigation:{location:string;state:unknown}|null=null;
-window.addEventListener('popstate',event=>{const retained=retainedNavigation;if(!retained)return;event.stopImmediatePropagation();window.history.pushState(retained.state,'',retained.location);},{capture:true});
 
 function usePart<T>(principal:Principal,incidentId:string,part:string,enabled:boolean,read:(id:string,cursor:string|null,signal:AbortSignal)=>Promise<IncidentChildPage<T>>){
   const client=useQueryClient(),key=['incident-children',principal.principal_id,incidentId,part];
@@ -103,7 +102,13 @@ export function IncidentFollowup({principal,incidentId,onBlockedChange}:{princip
   useEffect(()=>{onBlockedChange(blocked);return()=>onBlockedChange(false);},[blocked,onBlockedChange]);
   useEffect(()=>()=>{request.current?.abort();request.current=null;},[]);
   useEffect(()=>{if(!readDenied&&!purposeDenied)return;request.current?.abort();request.current=null;draft.revoke(new DraftError('DRAFT_ACTION_REVOKED'));clearInput();setPending(null);setState(knownCommit.current?'committed':'denied');setMessage(knownCommit.current?'原操作已提交；当前权限已变化，原输入已停止展示。':'当前操作权限不可用；原输入已停止展示。');},[readDenied,purposeDenied]);
-  useEffect(()=>{if(!blocked)return;const warn=(event:BeforeUnloadEvent)=>event.preventDefault(),retained={location:window.location.href,state:window.history.state as unknown};retainedNavigation=retained;window.addEventListener('beforeunload',warn);return()=>{window.removeEventListener('beforeunload',warn);if(retainedNavigation===retained)retainedNavigation=null;};},[blocked]);
+  useEffect(()=>{
+    if(!blocked)return;
+    const warn=(event:BeforeUnloadEvent)=>event.preventDefault();
+    const release = retainNavigation(window.location.href, window.history.state);
+    window.addEventListener('beforeunload',warn);
+    return()=>{window.removeEventListener('beforeunload',warn);release();};
+  },[blocked]);
   const capture=()=>{if(detail)setCapturedVersion(current=>current??detail.row_version);};
   const refresh=()=>{void query.refetch();void reports.refetch();void history.refetch();if(wide){void subscriptions.refetch();void linkable.refetch();void notifications.refetch();}if(selectedTicket&&!wide)void assignee.refetch();if(selectedSubscription&&action==='RESUME_SUBSCRIPTION'&&admin(principal.roles))void destinations.refetch();};
   const adoptReplacement=(id:string)=>{
