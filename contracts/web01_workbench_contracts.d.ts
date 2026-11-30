@@ -1,3 +1,6 @@
+/** Final card proof returned HTTP 403 with retryable:true. Status-based clients use their usual 403 handling. */
+export type WorkbenchScopeChangeCode = 'P2_016_SCOPE_SNAPSHOT_CHANGED';
+
 export type BoardColumn = 'pending' | 'active' | 'handled';
 export type CompletionRange = 'recent' | 'all';
 export type BoardCompletionRange = CompletionRange | 'custom';

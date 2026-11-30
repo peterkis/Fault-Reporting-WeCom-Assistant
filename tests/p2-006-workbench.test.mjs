@@ -42,7 +42,7 @@ function fakeHttpServices() {
 
 async function withServer(authenticate, run, options = {}) {
   const services = fakeHttpServices();
-  const server = createConversationWorkbenchHttpServer({ enabled: options.enabled ?? true, ...services, authenticate, publicOrigin: 'http://127.0.0.1' });
+  const server = createConversationWorkbenchHttpServer({ enabled: options.enabled ?? true, ...services, authenticate, authenticatedHandler:options.authenticatedHandler, publicOrigin: 'http://127.0.0.1' });
   const address = await listenConversationWorkbenchServer(server);
   try { await run(`http://127.0.0.1:${address.port}`); } finally { await closeConversationWorkbenchServer(server); }
 }
@@ -118,6 +118,38 @@ test('HTTP API rejects unauthenticated and expired contexts without fallback', a
     const response = await fetch(`${base}/api/realtime/events`); assert.equal(response.status, 401);
     assert.equal((await response.json()).error.code, WORKBENCH_ERROR_CODES.authExpired);
   });
+});
+
+test('catalog serializes final proof and principal lookup outcomes at the public HTTP boundary',async () => {
+  const {createP2016TicketQuery} = await import('../app/server/src/p2-016-ticket-query.mjs');
+  const {createWeb01WorkbenchQuery} = await import('../app/server/src/web01-workbench-query.mjs');
+  const {createWeb01WorkbenchHttp} = await import('../app/server/src/web01-workbench-http.mjs');
+  let mode;
+  const pool = {async query(sql) {
+    if (sql.includes('AS scope_valid')) {
+      assert.equal(mode,'drift');
+      return {rows:[{principal_valid:true,staff_admitted:true,session_valid:true,scope_valid:false}]};
+    }
+    assert.match(sql,/FROM pilot_ticket\.pilot_principal AS p/u);
+    if (mode==='missing') return {rowCount:0,rows:[]};
+    return {rowCount:1,rows:[{id:principalId,display_name:'Synthetic',is_active:mode!=='inactive',
+      roles:mode==='nonstaff'?['REPORTER']:['HANDLER'],team_ids:[]}]};
+  }};
+  const query = createWeb01WorkbenchQuery({pool,query:createP2016TicketQuery({pool,enabled:true})});
+  const authenticate = async () => ({principal_id:principalId,auth_method:'COOKIE',expires_epoch_ms:expiresEpochMs()});
+  await withServer(authenticate,async base => {
+    for (const [outcome,status,code,retryable] of [
+      ['drift',403,'P2_016_SCOPE_SNAPSHOT_CHANGED',true],
+      ['missing',403,'P2_016_FORBIDDEN',false],
+      ['inactive',403,'P2_016_FORBIDDEN',false],
+      ['nonstaff',403,'P2_016_FORBIDDEN',false],
+    ]) {
+      mode = outcome;
+      const response = await fetch(base+'/api/workbench/service-catalog');
+      assert.equal(response.status,status,outcome);
+      assert.deepEqual(await response.json(),{error:{code,retryable}},outcome);
+    }
+  },{authenticatedHandler:createWeb01WorkbenchHttp(query)});
 });
 
 test('Cookie writes require exact origin, same-site context, constant-time CSRF and matching idempotency', async () => {

@@ -32,3 +32,25 @@ test('T35 a public replay waiting on its real receipt rechecks current authority
     assert.equal((await (await f.get(path,1)).json() as {sources:{last_read_position:string}[]}).sources[0]?.last_read_position,'0');
   }finally{if(held)await holder.query('ROLLBACK');await pending?.catch(()=>undefined);holder.release();}
 }));
+
+test('scope proof denies a fallback-cookie caller who lost the last staff role at the final SQL',t=>withT35Fixture(async f=>{
+  const execute=f.pool.query.bind(f.pool);
+  let changed=false;
+  const path='/api/workbench/service-catalog';
+  const interceptor=async(sql:string,values?:unknown[])=>{
+    if(!changed&&sql.includes(' AS scope_valid')){
+      changed=true;
+      await createPilotAccessService({pool:f.pool}).upsertPrincipal({
+        wecomUserId:'web01-synthetic-0',displayName:'林舟',roles:['REPORTER'],resolverTeamIds:[],
+      });
+    }
+    return execute(sql,values);
+  };
+  const hook=t.mock.method(f.pool,'query',interceptor);
+  try{
+    const response=await f.get(path);
+    assert.equal(changed,true);
+    assert.equal(response.status,403);
+    assert.deepEqual(await response.json(),{error:{code:'P2_016_FORBIDDEN',retryable:false}});
+  }finally{hook.mock.restore();}
+}));

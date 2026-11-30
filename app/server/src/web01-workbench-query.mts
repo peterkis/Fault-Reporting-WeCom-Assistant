@@ -251,7 +251,7 @@ export function createWeb01WorkbenchQuery({pool,query,sourceGroups=null,workbenc
   }
   function sessionProof(authContext:unknown,start:number):WorkbenchSessionPredicate{
     const auth=authContext&&typeof authContext==='object'&&!Array.isArray(authContext)?authContext as Record<string,unknown>:{};
-    if(currentSessionPredicate)return currentSessionPredicate(authContext,uuidP2016(auth.principal_id),start);
+    if(currentSessionPredicate)return currentSessionPredicate(authContext,uuidP2016(auth.principal_id),start,'card');
     const expiry=auth.expires_epoch_ms;
     if(expiry===undefined)return {sql:'TRUE',values:[]}; // Internal/direct and synthetic profiles have no persistent Cookie session.
     if(typeof expiry!=='string'||!/^[1-9][0-9]{0,15}$/u.test(expiry))throw new WorkbenchError(WORKBENCH_ERROR_CODES.unauthenticated,401);
