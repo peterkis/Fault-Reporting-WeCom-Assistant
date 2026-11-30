@@ -85,6 +85,8 @@ W 的 `workbenchConversationsEnabled=false` 控制正式 React `/workbench/app/c
 
 所有读取先核对当前活动主体与对象权限。participant/topic 只显示当前保留资料与获权 canonical Item，缺资料明确显示未知；不输出外部用户、群、Bot、Thread 或目标标识。内部浏览器用 Session UUID 作路由，不把 UUID 当显示姓名或授权。当前服务主题按 persisted sequence 读取，时间较早的新材料不丢失；超期材料不返回。
 
+关联 Ticket 的范围核验会暂时隐藏会话页。沟通责任操作结果未确认时，本次登录在内存保留原命令。重新核验同一登录、重读该会话后，操作者可用原 UUID、版本及参数显式重新提交。退出或会话 READ 被拒绝时清除对应命令。
+
 | 方法与完整路径 | 输入与成功响应 |
 | --- | --- |
 | `GET /api/workbench/conversations` | `state`：open/mine/unassigned/waiting_human/waiting_user/failed_delivery/ended；`cursor?` opaque；`limit?` 默认30/最大100。`{items,next_cursor}`；每项为安全 Session、participant_label/topic/channel_label、assignment、handoff、capabilities、逐对象获权 canonical_item 或 null |

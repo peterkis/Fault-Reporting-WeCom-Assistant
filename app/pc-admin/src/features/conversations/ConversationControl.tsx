@@ -1,3 +1,4 @@
+import {useScopeCommand} from '../../app/scope-command';
 import {Button as HButton} from '../../design/components/Button/Button';
 import {Input as HInput,Label as HLabel,ListBox} from "@heroui/react";
 import {WorkbenchSelect} from "../../app/WorkbenchSelect";
@@ -15,16 +16,21 @@ export function ConversationControl({entry,principal,onBlockedChange,chat=false,
   const client=useQueryClient(),request=useRef<AbortController|null>(null),generation=useRef(0);
   const [target,setTarget]=useState(''),[reason,setReason]=useState(''),[busy,setBusy]=useState(false),[notice,setNotice,noticeRevision]=useFeedbackState(''),[pending,setPending]=useState<{action:string;command:ConversationControlCommand}|null>(null);
   const id=entry.session.session_id,canTransfer=entry.capabilities.some(v=>['TRANSFER','FORCE_TRANSFER'].includes(v));
+  const original=useRef<typeof pending>(null);
+  useScopeCommand(principal.principal_id,'conversation',id,'control',()=>original.current,attempt=>{
+    original.current=attempt;setPending(attempt);setNotice('上次操作结果未确认，可按原操作编号重新提交。');
+  });
   const eligible=useQuery({queryKey:['conversation-eligible',principal.principal_id,id],queryFn:({signal})=>conversations.eligible(id,signal),enabled:canTransfer});
   useEffect(()=>{onBlockedChange(busy||Boolean(pending));return()=>onBlockedChange(false);},[busy,pending,onBlockedChange]);
   useEffect(()=>()=>{generation.current++;request.current?.abort();},[]);
   useEffect(()=>{if(!busy&&!pending)return;const warn=(e:BeforeUnloadEvent)=>e.preventDefault();window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[busy,pending]);
   async function act(action:string,force=false,saved?:{action:string;command:ConversationControlCommand}){
     if(!saved&&!workbenchTransportWritable()){setNotice('网络未就绪：网络恢复前不会提交，你的输入已保留。');return;}
-    if(request.current)return;const controller=new AbortController(),token=generation.current;request.current=controller;setBusy(true);
+    if(request.current||original.current&&saved!==original.current)return;const controller=new AbortController(),token=generation.current;request.current=controller;setBusy(true);
     const attempt=saved??{action,command:Object.freeze({client_command_id:crypto.randomUUID(),expected_row_version:entry.session.row_version,...(action==='transfer'?{target_principal_id:target,force}:{}),...(force?{reason_code:reason}:{}),...(entry.handoff&&['takeover','handoff/cancel'].includes(action)?{handoff_id:entry.handoff.handoff_id}:{})})};
-    try{await conversations.control(id,attempt.action,attempt.command,principal.csrf_token,controller.signal);if(generation.current!==token||controller.signal.aborted)return;setPending(null);setNotice('沟通操作已确认；处理责任与工单状态另行管理。');}
-    catch(error){if(generation.current!==token||controller.signal.aborted)return;if(error instanceof ApiError){setPending(null);setNotice(errorMessage(error));if([403,404].includes(error.status))void clearItemAuthorization(client,principal.principal_id,'conversation',id,error);}else{setPending(attempt);setNotice('结果未确认：网络中断，暂不确定是否已提交。点击「重新提交」，会按原操作编号提交，已提交的不会重复办理。');}}
+    original.current=attempt;
+    try{await conversations.control(id,attempt.action,attempt.command,principal.csrf_token,controller.signal);if(generation.current!==token||controller.signal.aborted)return;original.current=null;setPending(null);setNotice('沟通操作已确认；处理责任与工单状态另行管理。');}
+    catch(error){if(generation.current!==token||controller.signal.aborted)return;if(error instanceof ApiError){original.current=null;setPending(null);setNotice(errorMessage(error));if([403,404].includes(error.status))void clearItemAuthorization(client,principal.principal_id,'conversation',id,error);}else{setPending(attempt);setNotice('结果未确认：网络中断，暂不确定是否已提交。点击「重新提交」，会按原操作编号提交，已提交的不会重复办理。');}}
     finally{if(request.current===controller){request.current=null;setBusy(false);void client.invalidateQueries({predicate:q=>q.queryKey[1]===principal.principal_id&&['conversation-view','conversation-chat','conversation-related','conversation-inbox'].includes(String(q.queryKey[0]))});}}
   }
   const disabled=busy||Boolean(pending);

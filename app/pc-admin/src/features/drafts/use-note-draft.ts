@@ -1,3 +1,4 @@
+import {useScopeCommand} from '../../app/scope-command';
 import {useEffect,useRef,useState} from 'react';
 import {useQueryClient} from '@tanstack/react-query';
 import {api,ApiError} from '../../api/client';
@@ -57,6 +58,16 @@ export function useAuthorizedDraft<T,C>(options:AuthorizedDraftOptions<T,C>){
   const handle=useRef<DraftHandle|null>(null),generation=useRef(0),restore=useRef(options.onRestore),latest=useRef<AuthorizedDraftValue<T,C>>({value,pending});
   const timer=useRef<ReturnType<typeof setTimeout>|null>(null),queue=useRef<Promise<void>>(Promise.resolve()),refreshTask=useRef<Promise<void>|null>(null),lastSaved=useRef(''),pendingRevision=useRef<string|undefined>(undefined);
   const callbacks=useRef(options);callbacks.current=options;
+  // With encrypted recovery disabled only the opaque UUID crosses the scope shield.
+  // Existing receipt controls reauthorize the purpose; no command text is restored or resent.
+  const handoff=useRef<string|null>(null);
+  useScopeCommand(scope.principal,scope.kind,scope.id,scope.purpose,()=>{
+    const command=latest.current.pending;
+    return command?protocol.current.commandId(command):operationId??handoff.current;
+  },uuid=>{
+    handoff.current=uuid;setOperationId(uuid);
+    if(!enabled)callbacks.current.onOperation(uuid);
+  });
   const authorityRequest=useRef<AbortController|null>(null);
   const blankRefreshPending=useRef(false),blankRefreshQueued=useRef(false),blankRefreshDeferred=useRef<{target:DraftHandle;token:number}|null>(null);
   // A different page's operation must not own this page's unsubmitted input.
@@ -140,9 +151,14 @@ export function useAuthorizedDraft<T,C>(options:AuthorizedDraftOptions<T,C>){
       handle.current=copy.handle;
       // An action that is simply not offered, with nothing stored and nothing typed, stays silent. Purging the empty slot would
       // broadcast an 'expired' invalidation that this hook's own subscriber reads as a real expiry of the user's draft.
+      if(handoff.current&&!copy.handle.operation){
+        if(!allowed&&copy.handle.record)await removeSensitiveDraft(copy.handle);
+        if(controller.signal.aborted||generation.current!==token)return;
+        callbacks.current.onOperation(handoff.current);setInitialized(true);setStatus('ready');return;
+      }
       if(!allowed&&!copy.handle.record&&!copy.handle.operation&&!hasInput(latest.current.value)&&!latest.current.pending){setStatus('ready');setMessage('');return;}
       if(!allowed){await removeSensitiveDraft(copy.handle);if(!copy.handle.operation)throw new DraftError('DRAFT_ACTION_REVOKED');}
-      if(copy.handle.operation){setOperationId(copy.handle.operation.commandId);if(copy.text===null||!allowed){callbacks.current.onSensitiveClear();callbacks.current.onOperation(copy.handle.operation.commandId);setStatus('saved');setMessage(copy.expired?'草稿已过期，敏感内容已清理；原操作仍未知，只能只读核对。':'原操作仍未知，敏感恢复内容不可用；只能只读核对。');setInitialized(true);return;}}
+      if(copy.handle.operation){handoff.current=null;setOperationId(copy.handle.operation.commandId);if(copy.text===null||!allowed){callbacks.current.onSensitiveClear();callbacks.current.onOperation(copy.handle.operation.commandId);setStatus('saved');setMessage(copy.expired?'草稿已过期，敏感内容已清理；原操作仍未知，只能只读核对。':'原操作仍未知，敏感恢复内容不可用；只能只读核对。');setInitialized(true);return;}}
       if(value&&!hasInput(latest.current.value)&&!latest.current.pending){
         latest.current=value;lastSaved.current=copy.text??'';pendingRevision.current=copy.handle.record?.revision;restore.current(value);
         setStatus('saved');setMessage('已恢复当前浏览器的草稿；最长保留24小时。');
@@ -276,7 +292,7 @@ export function useAuthorizedDraft<T,C>(options:AuthorizedDraftOptions<T,C>){
   },[enabled,status,operationId]);
   return {enabled,status,message,
     /** The operation the shared draft holds right now (another tab may have replaced it), read without waiting for a render. */
-    currentOperation:():string|null=>handle.current?.operation?.commandId??null,
+    currentOperation:():string|null=>handle.current?.operation?.commandId??handoff.current,
     hasRetainedInput:()=>retainedInput.current!==null,
     hasUnsavedInput:()=>retainedInput.current!==null||!latest.current.pending&&hasInput(latest.current.value)&&encode(latest.current)!==lastSaved.current,
     forgetRetainedInput:()=>{retainedInput.current=null;retainedVisible.current=false;retainedRestore.current=null;cancelTimer();},
@@ -359,7 +375,7 @@ export function useAuthorizedDraft<T,C>(options:AuthorizedDraftOptions<T,C>){
       if(claimed&&generation.current===token&&handle.current===target)pendingRevision.current=target?.record?.revision;
       return claimed;
     },
-    operationId,canSubmit:!enabled||(initialized&&!sharedConflict&&status!=='failed'&&status!=='loading'&&operationId===null),
+    operationId,canSubmit:(!enabled&&operationId===null)||(initialized&&!sharedConflict&&status!=='failed'&&status!=='loading'&&operationId===null),
     safeToLeave:enabled&&!sharedConflict&&status==='saved'&&encode(latest.current)===lastSaved.current,
     async discard(){
       if(!enabled||!handle.current)return;cancelTimer();cancelAuthority();const token=++generation.current,target=handle.current;
@@ -386,6 +402,7 @@ export function useAuthorizedDraft<T,C>(options:AuthorizedDraftOptions<T,C>){
       if(encode(latest.current)!==lastSaved.current)await write({...latest.current});
     },
     async success(commandId:string,preserveInput=false){
+      if(handoff.current===commandId){handoff.current=null;setOperationId(id=>id===commandId?null:id);if(!handle.current?.operation)return true;}
       if(!enabled)return true;
       cancelTimer();cancelAuthority();
       const token=++generation.current,target=handle.current;
@@ -403,6 +420,7 @@ export function useAuthorizedDraft<T,C>(options:AuthorizedDraftOptions<T,C>){
       return cleaned;
     },
     async knownFailure(commandId:string,preserveShared=false,options:{revalidateBlocked?:boolean;adoptShared?:boolean;notifyLocal?:boolean;notifyReplacement?:boolean;signal?:AbortSignal;requireCurrent?:()=>void}={}){
+      if(handoff.current===commandId){handoff.current=null;setOperationId(id=>id===commandId?null:id);if(!handle.current?.operation)return true;}
       if(!enabled)return true;
       const target=handle.current,token=generation.current;
       // A temporary restore error may block editing. Only the shared-copy

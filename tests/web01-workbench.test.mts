@@ -1,6 +1,7 @@
-import {test} from 'node:test';
+import {test,type TestContext} from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
+import {randomUUID} from 'node:crypto';
 import {boardColumn} from '../app/server/src/web01-workbench-query.mjs';
 import {sourceGroupNameCommand,sourceGroupSearch,sourceLabel} from '../app/server/src/workbench-source-groups.mjs';
 import {createServiceCatalog,loadServiceCatalog} from '../app/server/src/p2-007-service-catalog.mjs';
@@ -213,21 +214,35 @@ interface ScopeTestBundle {
     board(column:'active',range:'recent',cursor:string|null,signal:AbortSignal):Promise<BoardPage>;
     detail(kind:'ticket',id:string,cursor:null,signal:AbortSignal):Promise<WorkbenchDetail>;
   };
-  withScopeProof<T>(signal:AbortSignal,read:()=>Promise<T>):Promise<T>;
+  enterScopeReadRoute(client:ScopeTestCache):()=>void;
+  subscribeWorkbenchInvalidation(client:ScopeTestCache):()=>void;
+  attachScopeCommand<T>(client:ScopeTestCache,key:CacheKey,read:()=>T|null,restore:(value:T)=>void):()=>void;
+  conversations:{control(id:string,action:string,command:{client_command_id:string;expected_row_version:number},csrf:string,signal:AbortSignal):Promise<unknown>};
+  purged:{principal:string;kind?:string;id?:string;purpose?:string}[];
+  withScopeProof<T>(signal:AbortSignal,read:()=>Promise<T>,repeat?:boolean,resource?:string):Promise<T>;
   ApiError:new(status:number,code:string)=>Error;
   readServiceCatalog(signal:AbortSignal):Promise<WorkbenchServiceCatalog>;
   QueryObserver:new(client:ScopeTestCache,options:object)=>ReadObserver;
   InfiniteQueryObserver:new(client:ScopeTestCache,options:object)=>ReadObserver&{fetchNextPage():Promise<unknown>};
 }
 
-test('scope recovery restarts live board and catalog observers once and retains the original item intent',async t=>{
+async function scopeTestRuntime(t:TestContext):Promise<ScopeTestBundle>{
   // Load the production QueryClient, error dispatch and transport in the same module graph.
   const {build}=await import('vite'),root=process.env.TS_MIGRATION_TEST_SOURCE_ROOT??process.cwd();
   const probe=root+'/scope-proof-test-entry.ts';
   const result=await build({root,configFile:false,logLevel:'error',plugins:[{
-    name:'scope-proof-test-entry',resolveId:id=>id===probe?id:null,
-    load:id=>id===probe?`import {createWorkbenchQueryClient} from '/app/pc-admin/src/app/authorization.ts';
+    name:'scope-proof-test-entry',enforce:'pre',resolveId:(id,importer)=>{
+      if(id===probe||id===probe+'-drafts')return id;
+      return id==='../features/drafts/encrypted-drafts'&&importer?.endsWith('/app/authorization.ts')?probe+'-drafts':null;
+    },
+    load:id=>id===probe+'-drafts'?`import {purgeDrafts as purge} from '/app/pc-admin/src/features/drafts/encrypted-drafts.ts';
+      export {subscribeDrafts} from '/app/pc-admin/src/features/drafts/encrypted-drafts.ts';
+      export const purged=[];export function purgeDrafts(filter,...options){purged.push(filter);return purge(filter,...options);}`:id===probe?`import {createWorkbenchQueryClient} from '/app/pc-admin/src/app/authorization.ts';
       export const client=createWorkbenchQueryClient();
+      export {enterScopeReadRoute,subscribeWorkbenchInvalidation} from '/app/pc-admin/src/app/authorization.ts';
+      export {attachScopeCommand} from '/app/pc-admin/src/app/scope-command.ts';
+      export {conversations} from '/app/pc-admin/src/features/conversations/client.ts';
+      export {purged} from '${probe}-drafts';
       export {useUiStore} from '/app/pc-admin/src/app/ui-store.ts';
       export {api,ApiError,withScopeProof} from '/app/pc-admin/src/api/client.ts';
       export {readServiceCatalog} from '/app/pc-admin/src/features/board-filters/client.ts';
@@ -240,8 +255,15 @@ test('scope recovery restarts live board and catalog observers once and retains 
   const previousWindow=Object.getOwnPropertyDescriptor(globalThis,'window');
   Object.defineProperty(globalThis,'window',{value:new EventTarget(),configurable:true});
   t.after(()=>{if(previousWindow)Object.defineProperty(globalThis,'window',previousWindow);else Reflect.deleteProperty(globalThis,'window');});
-  const {client,api,ApiError,withScopeProof,useUiStore,readServiceCatalog,QueryObserver,InfiniteQueryObserver}:ScopeTestBundle=await import('data:text/javascript;base64,'+Buffer.from(entry.code).toString('base64'));
-  client.setQueryDefaults([],{gcTime:Infinity});
+  const bundle:ScopeTestBundle=await import('data:text/javascript;base64,'+Buffer.from(entry.code).toString('base64'));
+  bundle.useUiStore.getState().reset();bundle.purged.length=0;
+  bundle.client.setQueryDefaults([],{gcTime:Infinity});
+  t.after(()=>bundle.client.clear());
+  return bundle;
+}
+
+test('scope recovery restarts live board and catalog observers once and retains the original item intent',async t=>{
+  const {client,api,ApiError,withScopeProof,useUiStore,readServiceCatalog,QueryObserver,InfiniteQueryObserver}=await scopeTestRuntime(t);
   const actor='cccccccc-cccc-4ccc-8ccc-cccccccccccc',ticket='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
   const board=['board',actor,'active','recent'],catalog=['workbench-service-catalog',actor,null],detail=['detail',actor,'ticket',ticket];
   const pending=['personal-read-command',actor,'ticket',ticket,'message:synthetic','1'],command={client_command_id:'dddddddd-dddd-4ddd-8ddd-dddddddddddd'};
@@ -401,6 +423,7 @@ test('scope recovery restarts live board and catalog observers once and retains 
   // distinguishes two logins, including a cookie change during response delivery.
   const originalLogin={...initial,csrf_token:null,session_ref:'a'.repeat(64)};
   const newLogin={...originalLogin,session_ref:'b'.repeat(64)};
+  client.clear(); // Begin the independent cookie-login scenario.
   client.setQueryData(['session'],originalLogin);client.setQueryData(pending,command);
   let rechecked=newLogin;
   let midway=false;
@@ -427,4 +450,145 @@ test('scope recovery restarts live board and catalog observers once and retains 
   await wait(()=>client.getQueryData(['session'])===undefined);
   assert.equal(client.getQueryData(pending),undefined,'a confirmed replacement purges the original UUID');
 
+});
+
+const scopeActor='cccccccc-cccc-4ccc-8ccc-cccccccccccc',scopeTicket=retainedTicket.id;
+const cookieSession={principal_id:scopeActor,roles:['ADMIN'],csrf_token:'synthetic-A'};
+const scopeCommand=['personal-read-command',scopeActor,'ticket',scopeTicket,'opaque-ref','1'];
+const tick=()=>new Promise<void>(resolve=>setImmediate(resolve));
+async function untilScope(condition:()=>boolean){
+  for(let i=0;i<100&&!condition();i++)await tick();
+  assert.ok(condition());
+}
+
+test('draft refresh cannot publish a replacement login over the session owning pending state',async t=>{
+  const {client,api,ApiError,withScopeProof,purged,useUiStore}=await scopeTestRuntime(t);
+  client.setQueryData(['session'],cookieSession);
+  client.setQueryData(scopeCommand,'old-command');
+  assert.throws(()=>client.setQueryData(['session'],{...cookieSession,csrf_token:'synthetic-B'}),{status:403});
+  assert.equal(client.getQueryData(['session']),undefined);
+  assert.equal(client.getQueryData(scopeCommand),undefined);
+  assert.ok(purged.some(row=>row.principal===scopeActor&&!row.kind));
+
+  await tick();useUiStore.getState().reset();client.setQueryData(['session'],cookieSession);
+  let release:undefined|(()=>void);
+  t.mock.method(api,'bootstrap',async()=>{await new Promise<void>(resolve=>{release=resolve;});return cookieSession;});
+  const pending=assert.rejects(withScopeProof(new AbortController().signal,()=>Promise.reject(new ApiError(403,'P2_016_SCOPE_SNAPSHOT_CHANGED'))));
+  await untilScope(()=>release!==undefined);
+  const replacement=randomUUID();
+  assert.throws(()=>client.setQueryData(['session'],{...cookieSession,principal_id:replacement}),{status:403});
+  assert.ok(release);release();await pending;
+  assert.deepEqual(purged.map(row=>row.principal),[scopeActor,scopeActor]);
+});
+
+test('cross-tab unknown logout aborts held recovery even when the old cookie still works',async t=>{
+  const {client,api,ApiError,withScopeProof,subscribeWorkbenchInvalidation,useUiStore}=await scopeTestRuntime(t);
+  client.setQueryData(['session'],cookieSession);client.setQueryData(scopeCommand,'old-command');
+  const unsubscribe=subscribeWorkbenchInvalidation(client),peer=new BroadcastChannel('wecom-workbench-drafts-v1');
+  t.after(()=>{unsubscribe();peer.close();});
+  let signal:AbortSignal|undefined,release=()=>{};
+  t.mock.method(api,'bootstrap',async(input:AbortSignal)=>{
+    signal=input;await new Promise<void>(resolve=>{release=resolve;});return cookieSession;
+  });
+  const refused=()=>Promise.reject(new ApiError(403,'P2_016_SCOPE_SNAPSHOT_CHANGED'));
+  const pending=assert.rejects(withScopeProof(new AbortController().signal,refused));
+  await untilScope(()=>Boolean(signal));
+  assert.equal(useUiStore.getState().scopeRecovery?.phase,'checking');
+  peer.postMessage({principal:scopeActor,reason:'logout-unknown'});
+  await untilScope(()=>signal?.aborted===true);
+  release();await pending;await tick();
+  assert.equal(useUiStore.getState().scopeRecovery,null);
+  assert.equal(client.getQueryData(['session']),undefined);
+  assert.equal(client.getQueryData(scopeCommand),undefined);
+});
+
+test('delayed associated detail consumes its one restart after commit; route abandonment retires it',async t=>{
+  const {client,api,enterScopeReadRoute,useUiStore,QueryObserver}=await scopeTestRuntime(t);
+  client.setQueryData(['session'],cookieSession);
+  const offSession=new QueryObserver(client,{queryKey:['session'],enabled:false}).subscribe(()=>{});
+  let release=()=>{},checks=0;
+  t.mock.method(api,'bootstrap',async()=>{checks++;await new Promise<void>(resolve=>{release=resolve;});return cookieSession;});
+  t.mock.method(globalThis,'fetch',async(input:Parameters<typeof fetch>[0])=>{
+    assert.equal(new URL(String(input),'https://example.invalid').pathname,'/api/workbench/items/ticket/'+scopeTicket);
+    return Response.json({error:{code:'P2_016_SCOPE_SNAPSHOT_CHANGED',retryable:true}},{status:403});
+  });
+  const read=(signal:AbortSignal)=>api.detail('ticket',scopeTicket,null,signal);
+  let leave=enterScopeReadRoute(client);
+  t.after(()=>{leave();offSession();});
+  for(const abandoned of [false,true]){
+    const before=checks,request=new AbortController();
+    const first=assert.rejects(read(request.signal));
+    await untilScope(()=>checks===before+1);
+    request.abort();release();await first;
+    const restored=useUiStore.getState().scopeRecovery;assert.ok(restored?.phase==='verified');restored.presented();
+    await tick(); // Chat mounts the associated Ticket only after its own GET.
+    if(abandoned){leave();leave=enterScopeReadRoute(client);}
+    const delayed=assert.rejects(read(new AbortController().signal),{code:'P2_016_SCOPE_SNAPSHOT_CHANGED'});
+    if(abandoned){await untilScope(()=>checks===before+2);release();}
+    await delayed;assert.equal(checks,before+(abandoned?2:1));
+    const finished=useUiStore.getState().scopeRecovery;if(finished?.phase==='verified')finished.presented();
+  }
+});
+
+test('a retained conversation can replay the unknown transfer with its original UUID and payload after Ticket recovery',async t=>{
+  const {client,api,ApiError,attachScopeCommand,withScopeProof,conversations}=await scopeTestRuntime(t);
+  client.setQueryData(['session'],cookieSession);
+  const conversation=randomUUID(),controlKey=['scope-command',scopeActor,'conversation',conversation,'control'];
+  const transfer={action:'transfer',command:{client_command_id:randomUUID(),expected_row_version:7,target_principal_id:randomUUID(),force:true,reason_code:'ON_CALL'}};
+  const posts:{path:string;uuid:string|null;version:string|null;body:unknown}[]=[];
+  t.mock.method(globalThis,'fetch',async(path:string,init:RequestInit)=>{
+    const headers=new Headers(init.headers);
+    posts.push({path,uuid:headers.get('idempotency-key'),version:headers.get('if-match'),body:init.body});
+    if(posts.length===1)throw new Error('response lost after transfer');
+    return Response.json({ok:true});
+  });
+  const submit=(attempt:typeof transfer)=>conversations.control(conversation,attempt.action,attempt.command,cookieSession.csrf_token,new AbortController().signal);
+  await assert.rejects(submit(transfer));
+  const old=attachScopeCommand(client,controlKey,()=>transfer,()=>assert.fail('new controller'));
+  let release=()=>{};
+  t.mock.method(api,'bootstrap',async()=>{await new Promise<void>(resolve=>{release=resolve;});return cookieSession;});
+  let reads=0;
+  const retained=withScopeProof(new AbortController().signal,async()=>{
+    if(++reads===1)throw new ApiError(403,'P2_016_SCOPE_SNAPSHOT_CHANGED');
+    return retainedTicket;
+  });
+  await untilScope(()=>client.getQueryData(controlKey)!==undefined);
+  old();await tick();release();
+  assert.equal(await retained,retainedTicket);
+  const restored:typeof transfer[]=[];
+  const off=attachScopeCommand<typeof transfer>(client,controlKey,()=>null,value=>restored.push(value));
+  t.after(off);
+  assert.equal(posts.length,1);
+  const [retry]=restored;assert.ok(retry);
+  await submit(retry);
+  const expected={path:'/api/workbench/conversations/'+conversation+'/transfer',uuid:transfer.command.client_command_id,version:'"7"',body:JSON.stringify(transfer.command)};
+  assert.deepEqual(posts,[expected,expected]);
+});
+
+test('a genuine Ticket denial after scope recovery purges the associated Review draft',async t=>{
+  const {client,api,ApiError,withScopeProof,purged}=await scopeTestRuntime(t);
+  client.setQueryData(['session'],cookieSession);
+  const review=randomUUID(),association=['manual-review',scopeActor,'ticket',scopeTicket,review];
+  client.setQueryData(association,{text:'old review material'});
+  t.mock.method(api,'bootstrap',async()=>cookieSession);
+  let boardReads=0;
+  await withScopeProof(new AbortController().signal,async()=>{
+    if(++boardReads===1)throw new ApiError(403,'P2_016_SCOPE_SNAPSHOT_CHANGED');
+    return [];
+  });
+  assert.equal(boardReads,2);
+  assert.equal(purged.length,0);
+  assert.equal(client.getQueryData(association),undefined);
+  await assert.rejects(client.fetchQuery({queryKey:['detail',scopeActor,'ticket',scopeTicket],queryFn:()=>Promise.reject(new ApiError(404,'P2_016_NOT_FOUND'))}),{status:404});
+  await untilScope(()=>purged.some(row=>row.kind==='review'&&row.id===review&&row.purpose==='manual-review'));
+  assert.deepEqual(purged.map(row=>row.id),[scopeTicket,review]);
+});
+
+test('bootstrap principal lookup distinguishes storage failure from confirmed non-admission',async()=>{
+  const {createP2016TicketQuery}=await import('../app/server/src/p2-016-ticket-query.mjs');
+  const query=createP2016TicketQuery({enabled:true,pool:{query:async()=>{throw new Error('synthetic lookup timeout');}}});
+  await assert.rejects(query.principal({principal_id:scopeActor}),{status:503,code:'WORKBENCH_STORAGE_FAILED'});
+  await assert.rejects(query.principal({principal_id:'invalid'}),{status:403,code:'P2_016_FORBIDDEN'});
+  const absent=createP2016TicketQuery({enabled:true,pool:{query:async()=>({command:'SELECT',oid:0,fields:[],rowCount:0,rows:[]})}});
+  await assert.rejects(absent.principal({principal_id:scopeActor}),{status:403,code:'P2_016_FORBIDDEN'});
 });

@@ -58,7 +58,6 @@ import { Conversations } from '../features/conversations/Conversations';
 import { conversationSummaryQuery } from '../features/conversations/inbox-client';
 import { formatRelativeTime,observeVisibleMinute,resolveDisplayNow } from '../design/format-time';
 import { Tag } from '../design/components/Tag/Tag';
-import { subscribeDrafts } from '../features/drafts/encrypted-drafts';
 import { CandidateDetailPage } from '../features/incident-candidates/CandidateDetail';
 import { IncidentCandidates } from '../features/incident-candidates/IncidentCandidates';
 import { IncidentResultPage } from '../features/incident-candidates/IncidentResult';
@@ -69,7 +68,7 @@ import { criteriaFromUrl,SearchControls,searchEmptyMessage,useWorkbenchSearch } 
 import { SourceGroupDirectory } from '../features/source-groups/SourceGroupDirectory';
 import type { RealtimeView } from '../realtime/useRealtime';
 import { realtimeLabels } from '../realtime/useRealtime';
-import { clearItemView,clearSessionAuthorization,clearSessionView,clearTicketReturnView,clearTicketTakeoverView,clearTicketUnassignView } from './authorization';
+import { clearItemView,clearSessionAuthorization } from './authorization';
 import { useUiStore } from './ui-store';
 import { WorkbenchDetailDrawer as Detail } from './WorkbenchDetail';
 import { itemLink,TeamAvatar,useReporterProfile } from './WorkbenchItemPresentation';
@@ -208,24 +207,6 @@ function Shell({principal,children,navigationBlocked=false,realtime}:{principal:
     onError:()=>clearSessionAuthorization(client,principal.principal_id,undefined,'logout-unknown','退出结果未确认，请重新登录。')});
   const logoutMutateRef=useRef(logout.mutate);logoutMutateRef.current=logout.mutate;
   const onLogout=useCallback(()=>{logoutMutateRef.current();},[]);
-  useEffect(()=>{
-    if(!principal.draft_recovery_enabled&&!principal.closure_draft_recovery_enabled&&!principal.manual_review_draft_recovery_enabled&&!principal.ticket_conversation_draft_recovery_enabled&&!principal.staff_completion_draft_recovery_enabled&&!principal.conversation_draft_recovery_enabled&&!principal.manual_report_draft_recovery_enabled&&!principal.ticket_unassign_draft_recovery_enabled&&!principal.ticket_takeover_draft_recovery_enabled&&!principal.ticket_return_to_dispatch_enabled&&!principal.supplement_follow_up_draft_recovery_enabled&&!principal.logout_enabled)return;
-    try{return subscribeDrafts(value=>{
-      if(value.principal!==principal.principal_id||value.principal!==client.getQueryData<Principal>(['session'])?.principal_id)return;
-      if(value.reason==='logout'||value.reason==='logout-unknown')clearSessionView(client,undefined,value.reason==='logout'?'已退出登录，本机草稿已清除。':'退出结果未确认，请重新登录。');
-      else if(value.reason==='revoked'){
-        if(value.kind==='ticket'&&value.id&&['waiting-requester','waiting-vendor','waiting-resume','waiting-cancel'].includes(value.purpose??''))void client.invalidateQueries({queryKey:['ticket-command-context',value.principal,value.id]});
-        else if(value.kind==='ticket'&&value.id&&value.purpose==='ticket-unassign')void clearTicketUnassignView(client,value.principal,value.id,new ApiError(404,'AUTHORIZATION_REJECTED'));
-        else if(value.kind==='ticket'&&value.id&&value.purpose==='ticket-takeover')void clearTicketTakeoverView(client,value.principal,value.id,new ApiError(404,'AUTHORIZATION_REJECTED'));
-        else if(value.kind==='ticket'&&value.id&&value.purpose==='ticket-return-to-dispatch')void clearTicketReturnView(client,value.principal,value.id,new ApiError(404,'AUTHORIZATION_REJECTED'));
-        else if(value.kind==='ticket'&&value.id&&value.purpose==='supplement-disposition')void client.cancelQueries({queryKey:['ticket-supplement-follow-up',value.principal,value.id]},{revert:false});
-        else if(value.kind==='review'&&value.id&&value.purpose==='review-resolve-start'){const queryKey=['review-start-context',value.principal,value.id];void client.cancelQueries({queryKey,exact:true},{revert:false});client.getQueryCache().find({queryKey,exact:true})?.setState({data:undefined,dataUpdatedAt:0,error:new ApiError(404,'AUTHORIZATION_REJECTED'),status:'error',fetchStatus:'idle'});}
-        else if(value.kind==='ticket'&&value.id&&(value.purpose==='supplement-reply'||/^sr-[a-z]{55}$/u.test(value.purpose??'')))void client.invalidateQueries({queryKey:['supplement-reply-sessions',value.principal,value.id]});
-        else if(value.kind&&value.id)void clearItemView(client,value.principal,value.kind,value.id,new ApiError(404,'AUTHORIZATION_REJECTED'));
-        else clearSessionView(client,undefined,'登录已过期，请重新登录。');
-      }
-    });}catch{return;}
-  },[client,principal.principal_id,principal.draft_recovery_enabled,principal.closure_draft_recovery_enabled,principal.manual_review_draft_recovery_enabled,principal.ticket_conversation_draft_recovery_enabled,principal.staff_completion_draft_recovery_enabled,principal.conversation_draft_recovery_enabled,principal.manual_report_draft_recovery_enabled,principal.ticket_unassign_draft_recovery_enabled,principal.ticket_takeover_draft_recovery_enabled,principal.ticket_return_to_dispatch_enabled,principal.supplement_follow_up_draft_recovery_enabled,principal.logout_enabled]);
   const collaboration=principal.internal_notes_enabled||principal.ticket_self_handling_enabled||principal.manual_review_enabled||principal.ticket_staff_completion_enabled?'人工协作':'只读';
   const teamLabel='信息服务团队';
   const currentPath=useLocation().pathname,exceptionPage=currentPath.startsWith('/notification-exceptions'),conversationPage=currentPath.startsWith('/conversations'),settings=currentPath.startsWith('/settings/'),newReport=currentPath.startsWith('/reports/new');

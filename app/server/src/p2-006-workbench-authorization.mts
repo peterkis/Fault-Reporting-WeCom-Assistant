@@ -1,3 +1,4 @@
+import {WorkbenchError,WORKBENCH_ERROR_CODES} from './p2-006-workbench-query.mjs';
 import type { PostgresTransaction } from './platform/postgres-pool.mjs';
 
 export interface WorkbenchPrincipal {
@@ -52,7 +53,7 @@ function actionsFor(principal: WorkbenchPrincipal | null | undefined, { assigned
   return freezeArray(actions);
 }
 
-async function loadPrincipal(queryable: PostgresTransaction, principalId: unknown): Promise<WorkbenchPrincipal | null> {
+async function loadPrincipal(queryable: PostgresTransaction, principalId: string): Promise<WorkbenchPrincipal | null> {
   const result = await queryable.query<PrincipalRow>(
     `SELECT p.id::text, p.display_name, p.is_active,
             COALESCE(array_agg(DISTINCT r.role) FILTER (WHERE r.role IS NOT NULL), '{}') AS roles,
@@ -62,7 +63,7 @@ async function loadPrincipal(queryable: PostgresTransaction, principalId: unknow
        LEFT JOIN pilot_ticket.pilot_team_member AS m ON m.principal_id = p.id
       WHERE p.id = $1::uuid
       GROUP BY p.id, p.display_name, p.is_active`,
-    [uuid(principalId)],
+    [principalId],
   );
   // PostgreSQL SELECT rowCount=1 proves the first row; preserve the original guard.
   if (result.rowCount !== 1 || (result.rows[0] as PrincipalRow).is_active !== true) return null;
@@ -91,8 +92,13 @@ export function createPilotWorkbenchAuthorizationAdapter({ pool }: { pool?: Post
 
   async function resolvePrincipal(authContext: unknown, { queryable = pool as PostgresTransaction }: { queryable?: PostgresTransaction } = {}) {
     if (!authContext || typeof authContext !== 'object') return null;
-    // UUID validation in loadPrincipal rejects an absent or malformed identifier.
-    try { return await loadPrincipal(queryable, (authContext as { principal_id?: unknown }).principal_id); } catch { return null; }
+    let principalId: string;
+    try {
+      if (!('principal_id' in authContext)) return null;
+      principalId = uuid(authContext.principal_id);
+    } catch { return null; }
+    try { return await loadPrincipal(queryable, principalId); }
+    catch { throw new WorkbenchError(WORKBENCH_ERROR_CODES.storageFailed, 503); }
   }
 
   async function getSessionAccess({ principal, sessionId, queryable = pool as PostgresTransaction }: { principal: WorkbenchPrincipal; sessionId: string; queryable?: PostgresTransaction }) {

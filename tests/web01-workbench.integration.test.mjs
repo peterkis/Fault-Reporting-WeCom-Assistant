@@ -593,7 +593,7 @@ test('Card 27A review initial ignored closing time is its creation fact, not del
 
 test('Card 11 final statement rejects a revoked Principal after source, route or postflight waits',async()=>{
   const {readWorkbenchCardProjections}=await import('../app/server/src/workbench-card-projections.mjs');
-  for(const phase of ['source-read','postflight','route-check']){
+  for(const phase of ['stable','source-read','postflight','route-check']){
     let active=true,checks=0;
     const item={kind:'ticket',id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',intake_id:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',status:'IN_PROGRESS'};
     const authority=async()=>{checks++;if(!active)throw Object.assign(new Error('revoked'),{code:'P2_016_FORBIDDEN',status:403});return {values:[true,'cccccccc-cccc-4ccc-8ccc-cccccccccccc',[]],roles:['ADMIN'],teams:[]};};
@@ -604,9 +604,11 @@ test('Card 11 final statement rejects a revoked Principal after source, route or
         return {rows:[{kind:item.kind,id:item.id,status:item.status,evidence:[],safety_signature:'same'}]};
       }
       if(phase==='postflight')active=false;
-      return {rows:[{principal_valid:active,scope_valid:active,session_valid:true,items:[{kind:item.kind,id:item.id,status:item.status,stage_entered_at:null,safety_signature:'same'}]}]};
+      return {rows:[{principal_valid:active,staff_admitted:true,scope_valid:active,session_valid:true,items:[{kind:item.kind,id:item.id,status:item.status,stage_entered_at:null,safety_signature:'same'}]}]};
     }};
-    await assert.rejects(readWorkbenchCardProjections(pool,'WITH cards AS (SELECT 1)',{authority,finalRouteCheck:async()=>{if(phase==='route-check')active=false;}},[item],null,false),{code:'P2_016_FORBIDDEN',status:403},phase);
+    const read=()=>readWorkbenchCardProjections(pool,'WITH cards AS (SELECT 1)',{authority,finalRouteCheck:async()=>{if(phase==='route-check')active=false;}},[item],null,false);
+    if(phase==='stable')assert.deepEqual((await read()).map(card=>card.id),[item.id]);
+    else await assert.rejects(read(),{code:'P2_016_FORBIDDEN',status:403},phase);
     assert.ok(checks>=2,'current authority is obtained after material waits');
   }
 });

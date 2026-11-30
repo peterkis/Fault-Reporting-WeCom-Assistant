@@ -1,3 +1,4 @@
+import {useScopeCommand} from '../../app/scope-command';
 import {ErrorState} from '../../design/components/ErrorState/ErrorState';
 import {DetailLoading} from '../../app/DetailLoading';
 import {StepEntry} from '../../design/components/Drawer/NextStep';
@@ -27,6 +28,9 @@ type State='idle'|'submitting'|'checking'|'succeeded'|'denied'|'conflict'|'unkno
 export function TicketSelfHandling({ticketId,item,principal,onBlockedChange,onPendingChange,boardMode=false,otherBlocked=false,cardActionTarget}:{ticketId:string;item?:WorkbenchCard|undefined;principal:Principal;boardMode?:boolean;otherBlocked?:boolean;onBlockedChange:(blocked:boolean)=>void;onPendingChange?:((pending:boolean,item:WorkbenchCard,reason?:'change'|'unmount')=>void)|undefined;cardActionTarget?:HTMLElement|null}){
   const client=useQueryClient(),navigate=useNavigate(),location=useLocation(),request=useRef<AbortController|null>(null);
   const [state,setState]=useState<State>('idle'),[message,setMessage,messageRevision]=useFeedbackState(''),[pending,setPending]=useState<Pending|null>(null),[suppressToast,setSuppressToast]=useState(false);
+  useScopeCommand(principal.principal_id,'ticket',ticketId,'self-handling',()=>state==='unknown'||state==='submitting'||state==='checking'?pending:null,intent=>{
+    setPending(intent);setState('unknown');setMessage('上次接单结果未确认，可按原操作编号核对。');
+  });
   const context=useQuery({queryKey:['ticket-command-context',principal.principal_id,ticketId],queryFn:({signal})=>api.ticketCommandContext(ticketId,signal)});
   const activeCard=item??getDisplayedCard(principal.principal_id,'ticket',ticketId)??client.getQueryData<{pages?:{item?:WorkbenchCard}[]}>(['detail',principal.principal_id,'ticket',ticketId])?.pages?.[0]?.item;
   const scope={principal:principal.principal_id,kind:'ticket',itemId:ticketId};

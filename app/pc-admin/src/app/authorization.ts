@@ -1,7 +1,8 @@
-import {MutationCache,QueryCache,QueryClient,type Query} from '@tanstack/react-query';
+import {MutationCache,QueryCache,QueryClient,replaceEqualDeep,type Query} from '@tanstack/react-query';
 import {api,ApiError,advanceWorkbenchAuthorizationEpoch,captureWorkbenchRead,ConfirmedClaimRejection,installScopeReadRecovery,scopeSnapshotChanged,type Principal} from '../api/client';
+import {captureScopeCommands} from './scope-command';
 import {useUiStore} from './ui-store';
-import {purgeDrafts} from '../features/drafts/encrypted-drafts';
+import {purgeDrafts,subscribeDrafts} from '../features/drafts/encrypted-drafts';
 import {closeDesktopSession,desktopHost} from '../desktop/host';
 import {clearWorkbenchToasts} from './ToastFeedback';
 import {clearSelfWrites} from '../design/motion/self-write';
@@ -46,11 +47,11 @@ export async function clearItemView(client:QueryClient,principal:unknown,kind:un
   }
   clearItemCommandRecovery(principal,kind,id);
   clearItemOptimisticState(principal,kind,id);
-  const matches=(key:readonly unknown[])=>key[1]===principal&&(((key[0]==='actor-avatar'||key[0]==='reporter-profile'||key[0]==='reporter-contact'||key[0]==='web-report'||key[0]==='reminder-locate'||key[0]==='detail'||key[0]==='attachments'||key[0]==='item-conversations'||key[0]==='personal-read-position'||key[0]==='personal-read-command')&&key[2]===kind&&key[3]===id)||(kind==='ticket'&&['ticket-assignment-history','ticket-round-notifications','ticket-command-context','ticket-related-conversations','ticket-unassign-targets','ticket-takeover-targets','ticket-takeover-completion-targets','ticket-takeover-completion-selection','ticket-return-to-dispatch-targets','ticket-follow-up-schedule','ticket-follow-up-ack','ticket-supplement-follow-up'].includes(String(key[0]))&&key[2]===id)||(key[0]==='manual-review'&&(key[2]===kind&&key[3]===id||kind==='review'&&key[4]===id))||(kind==='conversation'&&['conversation-view','conversation-eligible','conversation-chat','conversation-related'].includes(String(key[0]))&&key[2]===id));
+  const matches=(key:readonly unknown[])=>key[1]===principal&&(((key[0]==='actor-avatar'||key[0]==='reporter-profile'||key[0]==='reporter-contact'||key[0]==='web-report'||key[0]==='reminder-locate'||key[0]==='detail'||key[0]==='attachments'||key[0]==='item-conversations'||key[0]==='personal-read-position'||key[0]==='personal-read-command'||key[0]==='scope-command')&&key[2]===kind&&key[3]===id)||(kind==='ticket'&&['ticket-assignment-history','ticket-round-notifications','ticket-command-context','ticket-related-conversations','ticket-unassign-targets','ticket-takeover-targets','ticket-takeover-completion-targets','ticket-takeover-completion-selection','ticket-return-to-dispatch-targets','ticket-follow-up-schedule','ticket-follow-up-ack','ticket-supplement-follow-up'].includes(String(key[0]))&&key[2]===id)||(key[0]==='manual-review'&&(key[2]===kind&&key[3]===id||kind==='review'&&key[4]===id))||(kind==='conversation'&&['conversation-view','conversation-eligible','conversation-chat','conversation-related'].includes(String(key[0]))&&key[2]===id));
   await client.cancelQueries({predicate:query=>matches(query.queryKey)||(query.queryKey[0]==='ticket-hover-search'&&query.queryKey[1]===principal)},{revert:false});
   client.removeQueries({queryKey:['ticket-hover-search',principal]});
   for(const query of client.getQueryCache().findAll({predicate:query=>matches(query.queryKey)})){
-    if(query.queryKey[0]==='personal-read-command'){
+    if(query.queryKey[0]==='personal-read-command'||query.queryKey[0]==='scope-command'){
       client.removeQueries({queryKey:query.queryKey,exact:true});
       continue;
     }
@@ -103,10 +104,14 @@ export async function clearTicketReturnView(client:QueryClient,principal:unknown
   for(const mutation of client.getMutationCache().findAll({predicate:mutation=>{const key=mutation.options.mutationKey;return Boolean(key&&key[1]===principal&&key[2]===ticketId&&['ticket-return-to-dispatch','ticket-return-to-dispatch-ack'].includes(String(key[0])));}}))client.getMutationCache().remove(mutation);
 }
 export async function clearItemAuthorization(client:QueryClient,principal:unknown,kind:unknown,id:unknown,error:ApiError){
-  const reviews=client.getQueryCache().findAll({predicate:query=>query.queryKey[0]==='manual-review'&&query.queryKey[1]===principal&&query.queryKey[2]===kind&&query.queryKey[3]===id}).map(query=>query.queryKey[4]);
+  const reviews=new Set(client.getQueryCache().findAll({predicate:query=>(query.queryKey[0]==='manual-review'||query.queryKey[0]==='scope-review-association')&&query.queryKey[1]===principal&&query.queryKey[2]===kind&&query.queryKey[3]===id}).map(query=>query.queryKey[4]));
   await clearItemView(client,principal,kind,id,error);
   if(typeof principal==='string'&&typeof id==='string'&&(kind==='ticket'||kind==='review'||kind==='intake'||kind==='conversation'))await purgeDrafts({principal,kind,id,reason:'revoked'}).catch(()=>{});
-  if(typeof principal==='string')for(const reviewId of reviews)if(typeof reviewId==='string')await purgeDrafts({principal,kind:'review',id:reviewId,purpose:'manual-review',reason:'revoked'}).catch(()=>{});
+  client.removeQueries({queryKey:['scope-review-association',principal,kind,id]});
+  if(typeof principal==='string')for(const reviewId of reviews)if(typeof reviewId==='string'){
+    client.removeQueries({queryKey:['scope-command',principal,'review',reviewId,'manual-review']});
+    await purgeDrafts({principal,kind:'review',id:reviewId,purpose:'manual-review',reason:'revoked'}).catch(()=>{});
+  }
 }
 export async function clearReviewAuthorization(client:QueryClient,principal:string,reviewId:string,item:{kind:'ticket'|'review'|'intake';id:string},error:ApiError){
   await clearItemView(client,principal,'review',reviewId,error);
@@ -115,6 +120,7 @@ export async function clearReviewAuthorization(client:QueryClient,principal:stri
 }
 export function clearTicketAuthorization(client:QueryClient,principal:unknown,ticketId:unknown,error:ApiError){return clearItemAuthorization(client,principal,'ticket',ticketId,error);}
 export function clearSessionView(client:QueryClient,status:401|403|undefined,notice?:string){
+  routeBudgets.get(client)?.clear();
   clearCommandRecovery();
   clearOptimisticState();
   clearSelfWrites();
@@ -142,7 +148,13 @@ export function clearSessionAuthorization(client:QueryClient,principal:unknown,s
 }
 
 // Compare the actual cookie session. The synthetic cookie adapter has a session-specific CSRF token.
-function verifySessionContinuity(original:Principal,fresh:Principal){
+type SessionIdentity=Pick<Principal,'principal_id'|'session_ref'|'csrf_token'>;
+function sessionIdentity(data:unknown):SessionIdentity|undefined{
+  if(!data||typeof data!=='object'||!('principal_id' in data)||typeof data.principal_id!=='string')return;
+  return {principal_id:data.principal_id,csrf_token:'csrf_token' in data&&typeof data.csrf_token==='string'?data.csrf_token:null,
+    ...('session_ref' in data&&typeof data.session_ref==='string'?{session_ref:data.session_ref}:{})};
+}
+function verifySessionContinuity(original:SessionIdentity,fresh:SessionIdentity){
   if(original.principal_id!==fresh.principal_id)throw new ApiError(403,'WORKBENCH_FORBIDDEN');
   const [before,after]=original.session_ref&&fresh.session_ref
     ?[original.session_ref,fresh.session_ref]:[original.csrf_token,fresh.csrf_token];
@@ -158,17 +170,74 @@ function visibleSessionCsrf(){
   return document.cookie.split(';').map(part=>part.trim()).find(part=>part.startsWith(name))?.slice(name.length);
 }
 
+export function subscribeWorkbenchInvalidation(client:QueryClient){
+    try{return subscribeDrafts(value=>{
+      if(value.principal!==client.getQueryData<Principal>(['session'])?.principal_id)return;
+      if(value.reason==='logout'||value.reason==='logout-unknown')clearSessionView(client,undefined,value.reason==='logout'?'已退出登录，本机草稿已清除。':'退出结果未确认，请重新登录。');
+      else if(value.reason==='revoked'){
+        if(value.kind==='ticket'&&value.id&&['waiting-requester','waiting-vendor','waiting-resume','waiting-cancel'].includes(value.purpose??''))void client.invalidateQueries({queryKey:['ticket-command-context',value.principal,value.id]});
+        else if(value.kind==='ticket'&&value.id&&value.purpose==='ticket-unassign')void clearTicketUnassignView(client,value.principal,value.id,new ApiError(404,'AUTHORIZATION_REJECTED'));
+        else if(value.kind==='ticket'&&value.id&&value.purpose==='ticket-takeover')void clearTicketTakeoverView(client,value.principal,value.id,new ApiError(404,'AUTHORIZATION_REJECTED'));
+        else if(value.kind==='ticket'&&value.id&&value.purpose==='ticket-return-to-dispatch')void clearTicketReturnView(client,value.principal,value.id,new ApiError(404,'AUTHORIZATION_REJECTED'));
+        else if(value.kind==='ticket'&&value.id&&value.purpose==='supplement-disposition')void client.cancelQueries({queryKey:['ticket-supplement-follow-up',value.principal,value.id]},{revert:false});
+        else if(value.kind==='review'&&value.id&&value.purpose==='review-resolve-start'){const queryKey=['review-start-context',value.principal,value.id];void client.cancelQueries({queryKey,exact:true},{revert:false});client.getQueryCache().find({queryKey,exact:true})?.setState({data:undefined,dataUpdatedAt:0,error:new ApiError(404,'AUTHORIZATION_REJECTED'),status:'error',fetchStatus:'idle'});}
+        else if(value.kind==='ticket'&&value.id&&(value.purpose==='supplement-reply'||/^sr-[a-z]{55}$/u.test(value.purpose??'')))void client.invalidateQueries({queryKey:['supplement-reply-sessions',value.principal,value.id]});
+        else if(value.kind&&value.id)void clearItemView(client,value.principal,value.kind,value.id,new ApiError(404,'AUTHORIZATION_REJECTED'));
+        else clearSessionView(client,undefined,'登录已过期，请重新登录。');
+      }
+    });}catch{return ()=>{};}
+}
+
+// The route owner outlives the disposable presentation and its dependent observers.
+const routeBudgets=new WeakMap<QueryClient,Map<string,symbol>>();
+export function enterScopeReadRoute(client:QueryClient){
+  const reads=new Map<string,symbol>();
+  routeBudgets.set(client,reads);
+  return ()=>{reads.clear();if(routeBudgets.get(client)===reads)routeBudgets.delete(client);};
+}
+
 function configureScopeReadRecovery(client:QueryClient){
   const sessionKey=['session'];
   const sessionEntry=()=>client.getQueryCache().find({queryKey:sessionKey,exact:true});
   const cachedSession=()=>client.getQueryData<Principal>(sessionKey);
+  const owners=new WeakMap<Query,SessionIdentity>();
+  // All bootstrap publications pass this boundary, including setQueryData from draft refreshes.
+  client.setQueryDefaults(sessionKey,{structuralSharing:(previous:unknown,next:unknown)=>{
+    const entry=sessionEntry(),identity=sessionIdentity(next);
+    if(entry&&identity){
+      const owner=owners.get(entry);
+      if(owner&&owner.principal_id!==identity.principal_id){
+        // A publisher racing the recovery bootstrap must retire the original owner's state.
+        if(useUiStore.getState().scopeRecovery){
+          void clearSessionAuthorization(client,owner.principal_id,403,'revoked');
+          throw new ApiError(403,'WORKBENCH_FORBIDDEN');
+        }
+        routeBudgets.get(client)?.clear();
+        client.removeQueries({predicate:q=>q.queryKey[1]===owner.principal_id&&
+          ['scope-command','scope-review-association','personal-read-command'].includes(String(q.queryKey[0]))});
+      }
+      if(owner?.principal_id===identity.principal_id&&(owner.session_ref||owner.csrf_token)){
+        try{verifySessionContinuity(owner,identity);}
+        catch(error){
+          if(error instanceof ApiError)void clearSessionAuthorization(client,owner.principal_id,403,'revoked');
+          throw error;
+        }
+      }
+      if(!owner||owner.principal_id!==identity.principal_id||!owner.session_ref)owners.set(entry,identity);
+    }
+    return replaceEqualDeep(previous,next);
+  }});
   let flight:{entry:Query;promise:Promise<void>}|undefined;
 
-  function recheck(original:Principal,entry:Query){
+  function recheck(original:SessionIdentity,entry:Query){
     if(flight?.entry===entry)return flight.promise;
     const generation=useUiStore.getState().projectionGeneration+1;
     const current=()=>sessionEntry()===entry&&useUiStore.getState().projectionGeneration===generation;
-    const ownedRead=(q:Query)=>q.queryKey[1]===original.principal_id&&q.queryKey[0]!=='personal-read-command';
+    const ownedRead=(q:Query)=>q.queryKey[1]===original.principal_id&&q.queryKey[0]!=='personal-read-command'&&q.queryKey[0]!=='scope-command'&&q.queryKey[0]!=='scope-review-association';
+    captureScopeCommands(client);
+    for(const review of client.getQueryCache().findAll({queryKey:['manual-review',original.principal_id]})){
+      client.setQueryData(['scope-review-association',...review.queryKey.slice(1)],true);
+    }
     useUiStore.setState({scopeRecovery:{phase:'checking'},projectionGeneration:generation});
     advanceWorkbenchAuthorizationEpoch();
     clearWorkbenchToasts();
@@ -192,8 +261,7 @@ function configureScopeReadRecovery(client:QueryClient){
         return fresh;
       }});
       if(!current())throw new DOMException('SESSION_CHANGED','AbortError');
-      // React mounts observers with the verified bootstrap and first-page cursors. The
-      // one-restart window ends at this commit, even if the initiating view was closed.
+      // Eager reads restart at commit. A dependent read can mount later on the same route.
       if(!entry.getObserversCount()){useUiStore.setState({scopeRecovery:null});return;}
       useUiStore.setState({scopeRecovery:{phase:'verified',presented:()=>{
         if(current())useUiStore.setState({scopeRecovery:null});
@@ -210,14 +278,20 @@ function configureScopeReadRecovery(client:QueryClient){
     return promise;
   }
 
-  installScopeReadRecovery(async(signal,read,repeat=true)=>{
-    const original=cachedSession(),entry=sessionEntry(),initial=captureWorkbenchRead(signal);
+  installScopeReadRecovery(async(signal,read,repeat=true,resource)=>{
+    const route=routeBudgets.get(client);
+    const restart=async()=>{
+      const token=resource&&route?.get(resource);
+      try{return await read();}
+      finally{if(resource&&token&&!signal.aborted&&route?.get(resource)===token)route.delete(resource);}
+    };
+    const entry=sessionEntry(),original=entry&&owners.get(entry)||cachedSession(),initial=captureWorkbenchRead(signal);
     if(!original||!entry)return read();
     const pending=flight,phase=useUiStore.getState().scopeRecovery?.phase;
     if(phase==='unavailable')throw new Error('WORKBENCH_SCOPE_RECHECK_REQUIRED');
-    if(phase==='verified'){
+    if(phase==='verified'||resource&&route?.has(resource)&&phase!=='checking'){
       if(!repeat)throw new DOMException('SCOPE_CHANGED','AbortError');
-      return read();
+      return restart();
     }
     if(pending?.entry===entry){
       await pending.promise;
@@ -227,22 +301,25 @@ function configureScopeReadRecovery(client:QueryClient){
         initial();
         if(sessionEntry()!==entry)throw new DOMException('SESSION_CHANGED','AbortError');
         if(!scopeSnapshotChanged(error))throw error;
+        if(resource&&route)route.set(resource,Symbol());
         await recheck(original,entry);
       }
     }
     signal.throwIfAborted();
-    if(!repeat||sessionEntry()!==entry)throw new DOMException('SCOPE_CHANGED','AbortError');
+    if(!repeat||sessionEntry()!==entry||route!==routeBudgets.get(client))throw new DOMException('SCOPE_CHANGED','AbortError');
     const fresh=cachedSession();
     if(!fresh)throw new DOMException('SESSION_CHANGED','AbortError');
     verifySessionContinuity(original,fresh);
-    return read();
+    return restart();
   });
 }
 
 export function createWorkbenchQueryClient(){
   const sessionPrincipal=()=>client.getQueryData<Principal>(['session'])?.principal_id;
   // Scoped reads consume their one bootstrap/restart before a terminal error reaches these denial handlers.
-  const client:QueryClient=new QueryClient({queryCache:new QueryCache({onError(error,query){
+  const client:QueryClient=new QueryClient({queryCache:new QueryCache({onSuccess(_data,query){
+    if(query.queryKey[0]==='manual-review')client.removeQueries({queryKey:['scope-review-association',...query.queryKey.slice(1)],exact:true});
+  },onError(error,query){
     if(query.queryKey[0]!=='session'&&typeof query.queryKey[1]==='string'&&query.queryKey[1]!==sessionPrincipal())return;
     if(error instanceof ApiError&&error.status===401)void clearSessionAuthorization(client,sessionPrincipal(),401,'revoked');
     else if(error instanceof ApiError&&error.status===403&&['session','board','workbench-service-catalog','conversations'].includes(String(query.queryKey[0])))void clearSessionAuthorization(client,sessionPrincipal(),403,'revoked');
@@ -266,6 +343,8 @@ export function createWorkbenchQueryClient(){
     else if(attachmentParentDenied(error)&&mutation.options.mutationKey?.[0]==='attachment-download')return clearItemAuthorization(client,mutation.options.mutationKey[1],mutation.options.mutationKey[2],mutation.options.mutationKey[3],error);
     else if(error instanceof ApiError&&[403,404].includes(error.status)&&mutation.options.mutationKey?.[0]==='source-group-name')return clearSourceGroupAuthorization(client,mutation.options.mutationKey[1],error);
   }}),defaultOptions:{queries:{networkMode:'always',retry:false,staleTime:0,refetchOnWindowFocus:false,refetchOnReconnect:false},mutations:{networkMode:'always',retry:false}}});
+  client.setQueryDefaults(['scope-review-association'],{gcTime:Infinity});
+  client.setQueryDefaults(['scope-command'],{gcTime:Infinity});
   configureScopeReadRecovery(client);
   return client;
 }

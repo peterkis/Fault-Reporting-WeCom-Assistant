@@ -1,3 +1,4 @@
+import {useScopeCommand} from '../../app/scope-command';
 import {Button as HButton} from '../../design/components/Button/Button';
 import {Form as HForm,Input as HInput,Label as HLabel} from "@heroui/react";
 import {ToastFeedback,useFeedbackState} from '../../app/ToastFeedback';
@@ -14,13 +15,17 @@ export function GroupNameEditor({group,principal,onSaved,onDenied,onBlockedChang
   const [basis,setBasis]=useState(group),[name,setName]=useState(group.display_name??''),[state,setState]=useState<SaveState>('idle'),[message,setMessage,messageRevision]=useFeedbackState('');
   const [pending,setPending]=useState<SourceGroupNameCommand|null>(null),[denied,setDenied]=useState(false),[reading,setReading]=useState(false);
   const client=useQueryClient(),request=useRef<AbortController|null>(null);
+  const original=useRef<SourceGroupNameCommand|null>(null);
+  useScopeCommand(principal.principal_id,'source-group',group.ref,'name',()=>original.current,command=>{
+    original.current=command;setPending(command);setState('unknown');setMessage('上次保存结果未确认，可按原操作编号重新提交。');
+  });
   const refresh=async()=>{await Promise.all([client.invalidateQueries({queryKey:['board',principal.principal_id]}),client.invalidateQueries({queryKey:['detail',principal.principal_id]}),client.invalidateQueries({queryKey:['source-groups',principal.principal_id]})]);};
-  const refuse=(error:ApiError)=>{setPending(null);setState(error.status===409?'conflict':'denied');setMessage(error.status===409?'名称已被他人修改：你的输入还在，查看最新名称后再保存。':'保存被拒绝：'+errorMessage(error));
+  const refuse=(error:ApiError)=>{original.current=null;setPending(null);setState(error.status===409?'conflict':'denied');setMessage(error.status===409?'名称已被他人修改：你的输入还在，查看最新名称后再保存。':'保存被拒绝：'+errorMessage(error));
     if([401,403,404].includes(error.status)){setDenied(true);setName('');onDenied?.(error);}
   };
   const mutation=useMutation({mutationKey:['source-group-name',principal.principal_id,group.ref],
     mutationFn:({command,signal}:{command:SourceGroupNameCommand;signal:AbortSignal})=>api.saveGroupName(group.ref,command,principal.csrf_token,signal),
-    onSuccess:async result=>{setPending(null);setBasis(result.group);setState('succeeded');setMessage(result.replayed?'已保存：已核对原操作结果。':'已保存群名称。');onSaved?.(result.group);await refresh();},
+    onSuccess:async result=>{original.current=null;setPending(null);setBasis(result.group);setState('succeeded');setMessage(result.replayed?'已保存：已核对原操作结果。':'已保存群名称。');onSaved?.(result.group);await refresh();},
     onError:async(error,variables)=>{if(error instanceof ApiError){refuse(error);if(error.status===409)await refresh();if(error.code==='P2_016_DISABLED')void client.invalidateQueries({queryKey:['session']});}
       else{setPending(variables.command);setState('unknown');setMessage('结果未确认：网络中断，暂不确定是否已提交。点击「重新提交」，会按原操作编号提交，已提交的不会重复办理。');}},
     onSettled:()=>{request.current=null;},
@@ -31,7 +36,7 @@ export function GroupNameEditor({group,principal,onSaved,onDenied,onBlockedChang
   useEffect(()=>{if(!blocked)return;const warn=(event:BeforeUnloadEvent)=>event.preventDefault();window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[blocked]);
   const send=(command:SourceGroupNameCommand,checking:boolean)=>{
     if(!checking&&!workbenchTransportWritable()){setState('denied');setMessage('网络未就绪：网络恢复前不会提交，你的输入已保留。');return;}
-    if(request.current)return;const controller=new AbortController();request.current=controller;setPending(command);setState(checking?'checking':'submitting');setMessage(checking?'正在核对原操作结果…':'正在保存群名称…');mutation.mutate({command,signal:controller.signal});
+    if(request.current)return;const controller=new AbortController();request.current=controller;original.current=command;setPending(command);setState(checking?'checking':'submitting');setMessage(checking?'正在核对原操作结果…':'正在保存群名称…');mutation.mutate({command,signal:controller.signal});
   };
   const adopt=async()=>{
     if(blocked||request.current)return;const controller=new AbortController();request.current=controller;setReading(true);

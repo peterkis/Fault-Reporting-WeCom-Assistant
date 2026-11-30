@@ -1,13 +1,13 @@
 import {EmptyState} from '../design/components/EmptyState/EmptyState';
-import {Component,useEffect,useRef,useState} from 'react';
+import {Component,useEffect,useLayoutEffect,useRef,useState} from 'react';
 import type {ReactNode} from 'react';
-import {Route,Routes} from 'react-router';
+import {Route,Routes,useLocation} from 'react-router';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {Button} from '../design/components/Button/Button';
 import {Link as HLink} from '@heroui/react/link';
 import {WorkbenchLink as Link} from './WorkbenchLink';
 import {api} from '../api/client';
-import {clearSessionAuthorization} from './authorization';
+import {clearSessionAuthorization,enterScopeReadRoute,subscribeWorkbenchInvalidation} from './authorization';
 import {useUiStore} from './ui-store';
 import {desktopHost} from '../desktop/host';
 import {useWorkbenchRealtime} from '../realtime/useRealtime';
@@ -68,6 +68,10 @@ function ScopePresentation({presented,children}:{presented:(()=>void)|undefined;
   return children;
 }
 function Session(){const failure=useUiStore(s=>s.sessionError),closedNotice=useUiStore(s=>s.sessionClosedNotice),loginAfterLogout=useUiStore(s=>s.loginAfterLogout),reset=useUiStore(s=>s.reset);
+  const client=useQueryClient();
+  const route=useLocation();
+  useLayoutEffect(()=>enterScopeReadRoute(client),[client,route.key]);
+  useEffect(()=>subscribeWorkbenchInvalidation(client),[client]);
   const recovery=useUiStore(s=>s.scopeRecovery),generation=useUiStore(s=>s.projectionGeneration);
   const shielded=recovery?.phase==='checking'||recovery?.phase==='unavailable';
   const [navigationBlocked,setNavigationBlocked]=useState(false);

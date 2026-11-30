@@ -423,16 +423,18 @@ test('a draft consumer without an operation-cleared callback keeps visible input
   writeFile(join(draftDir,'use-note-draft.ts'),await readFile(sourceFile('app/pc-admin/src/features/drafts/use-note-draft.ts'),'utf8')),
   writeFile(join(draftDir,'encrypted-drafts.ts'),await readFile(sourceFile('app/pc-admin/src/features/drafts/encrypted-drafts.ts'),'utf8')),
   writeFile(join(apiDir,'client.ts'),"export class ApiError extends Error {} export const api={};"),
+  writeFile(join(appDir,'scope-command.ts'),await readFile(sourceFile('app/pc-admin/src/app/scope-command.ts'),'utf8')),
   writeFile(join(appDir,'authorization.ts'),"export const clearSessionAuthorization=()=>{};export const clearTicketAuthorization=()=>{};"),
   symlink(join(sourceRoot,'node_modules'),join(fixture,'node_modules'),'junction'),
  ]);
  const entry=join(fixture,'current.ts');
  await writeFile(entry,`import React,{useState} from 'react';import {createRoot} from 'react-dom/client';import {useAuthorizedDraft} from './app/pc-admin/src/features/drafts/use-note-draft';
+ import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
  const scope=globalThis.__currentScope;
  function Page(){const [note,setNote]=useState(''),[state,setState]=useState('idle'),[unavailable,setUnavailable]=useState(false);
  const draft=useAuthorizedDraft({scope,enabled:true,value:note,pending:null,emptyValue:'',hasInput:value=>Boolean(value),serialise:copy=>JSON.stringify(copy),decode:text=>JSON.parse(text),commandId:command=>command.client_command_id,authorize:async()=>true,onAuthorityFailure:()=>{},onRestore:(copy,retained)=>{if(retained&&globalThis.__failCurrentRestore){setUnavailable(true);return;}setNote(copy.value);},onOperation:()=>setState('unknown'),onSensitiveClear:()=>{setNote('');setState('idle');}});
  globalThis.__currentSnapshot={state,status:draft.status,canSubmit:draft.canSubmit,unavailable};return React.createElement('textarea',{id:'current-note',value:note,disabled:state==='unknown',onChange:event=>setNote(event.target.value)});}
- const host=document.createElement('div');document.body.appendChild(host);createRoot(host).render(React.createElement(Page));`);
+ const host=document.createElement('div');document.body.appendChild(host);createRoot(host).render(React.createElement(QueryClientProvider,{client:new QueryClient()},React.createElement(Page)));`);
  const built=await viteBuild({root:fixture,configFile:false,logLevel:'silent',define:{'process.env.NODE_ENV':JSON.stringify('production')},build:{write:false,minify:false,lib:{entry,formats:['iife'],name:'CurrentDraftFixture'}}});
  const chunks=Array.isArray(built)?built:[built],chunk=chunks.flatMap(item=>'output' in item?item.output:[]).find(item=>item.type==='chunk');assert.ok(chunk&&chunk.type==='chunk');
  await withT22Fixture(async({origin,browserCookie})=>{

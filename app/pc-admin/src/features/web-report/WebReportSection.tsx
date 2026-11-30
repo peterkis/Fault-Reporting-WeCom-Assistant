@@ -1,3 +1,4 @@
+import {useScopeCommand} from '../../app/scope-command';
 import {Button as HButton} from '../../design/components/Button/Button';
 import {Checkbox as HCheckbox,Form as HForm,Input as HInput,Label as HLabel,TextArea as HTextArea} from "@heroui/react";
 import {ToastFeedback,useFeedbackState} from '../../app/ToastFeedback';
@@ -27,6 +28,9 @@ export function WebReportSection({principal,kind,id,requested,readReady,otherBlo
  const [open,setOpen]=useState(false),[lastReadError,setLastReadError]=useState<unknown>(null);
  const transportReady=useSyncExternalStore(subscribeReplayAvailability,replayAvailable,()=>false);
  const [summary,setSummary]=useState(''),[eta,setEta]=useState(''),[confirmed,setConfirmed]=useState(false),[notice,setNotice,noticeRevision]=useFeedbackState(''),[outcome,setOutcome]=useState<Outcome>('idle'),[pending,setPending]=useState<Readonly<WorkbenchMemberProgressInput>|null>(null),[receiptId,setReceiptId]=useState<string|null>(null),[checked,setChecked]=useState(false),[capturedVersion,setCapturedVersion]=useState<number|null>(null),[denied,setDenied]=useState(false);
+ useScopeCommand(principal.principal_id,kind,id,'member-progress',()=>receiptId,uuid=>{
+   setReceiptId(uuid);setOutcome('unknown');setChecked(false);
+ });
  // Card 34A: the progress dialog's own outcome shows inside it while open; only later ones become page toasts.
  const noticeToast=useDialogToast(open,noticeRevision);
  useEffect(()=>{if(view.isError)setLastReadError(view.error);else if(view.isSuccess)setLastReadError(null);},[view.error,view.isError,view.isSuccess]);

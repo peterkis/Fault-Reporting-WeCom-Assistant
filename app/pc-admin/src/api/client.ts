@@ -64,10 +64,10 @@ const scopeChangeCode='P2_016_SCOPE_SNAPSHOT_CHANGED' satisfies import('../../..
 export function scopeSnapshotChanged(error:unknown):boolean {
   return error instanceof ApiError && error.status===403 && error.code===scopeChangeCode;
 }
-type ScopeRead = <T>(signal:AbortSignal, read:()=>Promise<T>, repeat?:boolean)=>Promise<T>;
+type ScopeRead = <T>(signal:AbortSignal, read:()=>Promise<T>, repeat?:boolean,resource?:string)=>Promise<T>;
 let scopeRead:ScopeRead=(_signal,read)=>read();
 export function installScopeReadRecovery(recover:ScopeRead){scopeRead=recover;}
-export function withScopeProof<T>(signal:AbortSignal,read:()=>Promise<T>,repeat=true){return scopeRead(signal,read,repeat);}
+export function withScopeProof<T>(signal:AbortSignal,read:()=>Promise<T>,repeat=true,resource?:string){return scopeRead(signal,read,repeat,resource);}
 export class UnconfirmedClaimReplay extends UnknownCommandOutcome {}
 export class ConfirmedClaimRejection extends ApiError {constructor(status:number,code:string,readonly commandId:string){super(status,code);}}
 export class ConfirmedManualReportRejection extends ApiError {constructor(status:number,code:string,readonly commandId:string){super(status,code);}}
@@ -384,8 +384,8 @@ export const api={
   search:(criteria:WorkbenchSearchCriteria,cursor:string|null,signal:AbortSignal,csrfToken:string|null=null):Promise<WorkbenchSearchPage>=>{
     const params=searchParameters(criteria);params.set('limit','50');if(cursor!==null)params.set('cursor',cursor);
     const target='/api/workbench/search?'+params,decode=(value:unknown)=>decodeSearchPage(value,criteria);
-    if(new TextEncoder().encode(target).byteLength<=2048)return withScopeProof(signal,()=>get(target,signal,decode));
-    return withScopeProof(signal,()=>get('/api/workbench/search',signal,decode,{method:'POST',headers:{'content-type':'application/json',...(csrfToken?{'x-csrf-token':csrfToken}:{})},body:JSON.stringify({criteria,cursor,limit:50})}));
+    if(new TextEncoder().encode(target).byteLength<=2048)return withScopeProof(signal,()=>get(target,signal,decode),true,'search/'+searchCriteriaKey(criteria));
+    return withScopeProof(signal,()=>get('/api/workbench/search',signal,decode,{method:'POST',headers:{'content-type':'application/json',...(csrfToken?{'x-csrf-token':csrfToken}:{})},body:JSON.stringify({criteria,cursor,limit:50})}),true,'search/'+searchCriteriaKey(criteria));
   },
   supplementFollowUpMaterial:(ticketId:string,target:SupplementFollowUpTarget,signal:AbortSignal)=>get('/api/tickets/'+encodeURIComponent(ticketId)+'/supplement-follow-up/material?'+new URLSearchParams({source_ref:target.source_ref,revision:target.revision}),signal,value=>{try{return decodeSupplementMaterial(value,ticketId,target);}catch{throw new ApiError(502,'INVALID_RESPONSE');}}),
   supplementFollowUpPage:(ticketId:string,cursor:string|null,signal:AbortSignal):Promise<SupplementFollowUpPage>=>get('/api/tickets/'+encodeURIComponent(ticketId)+'/supplement-follow-up?'+new URLSearchParams({limit:'50',...(cursor?{cursor}:{})}),signal,value=>{try{return decodeSupplementPage(value,ticketId);}catch{throw new ApiError(502,'INVALID_RESPONSE');}}),
@@ -638,12 +638,12 @@ export const api={
     const receipt=decodeTicketReceipt(v,ticketId),cycle=decodeCycle(v.handling_cycle);if(cycle.first_responsibility_event_id===null)throw new UnknownCommandOutcome();
     return {...receipt,handling_cycle:{...cycle,first_responsibility_event_id:cycle.first_responsibility_event_id}};
   },checking),
-  board:(column:BoardColumn,range:BoardCompletionRange,cursor:string|null,signal:AbortSignal,scope?:'team'|'related',dates?:{from:string;to:string})=>withScopeProof(signal,()=>get('/api/workbench/board?'+new URLSearchParams({column,range,limit:'50',...(cursor?{cursor}:{}),...(scope?{scope}:{}),...(range==='custom'&&dates?{handled_from:dates.from,handled_to:dates.to}:{})}),signal,decodePage)),
+  board:(column:BoardColumn,range:BoardCompletionRange,cursor:string|null,signal:AbortSignal,scope?:'team'|'related',dates?:{from:string;to:string})=>withScopeProof(signal,()=>get('/api/workbench/board?'+new URLSearchParams({column,range,limit:'50',...(cursor?{cursor}:{}),...(scope?{scope}:{}),...(range==='custom'&&dates?{handled_from:dates.from,handled_to:dates.to}:{})}),signal,decodePage),true,JSON.stringify(['board',column,range,scope,dates])),
   detail:(kind:string,id:string,cursor:string|null,signal:AbortSignal)=>withScopeProof(signal,()=>get('/api/workbench/items/'+encodeURIComponent(kind)+'/'+encodeURIComponent(id)+'?'+new URLSearchParams({limit:'50',...(cursor?{cursor}:{})}),signal,value=>{
     const detail=decodeDetail(value);if(detail.item.kind!==kind||detail.item.id.toLowerCase()!==id.toLowerCase()){
       if(kind!=='review'||detail.requested_item?.kind!==kind||detail.requested_item.id.toLowerCase()!==id.toLowerCase())throw new ApiError(502,'INVALID_RESPONSE');
     }else if(detail.requested_item)throw new ApiError(502,'INVALID_RESPONSE');return detail;
-  })),
+  }),true,kind+'/'+id),
   async saveGroupName(ref:string,command:SourceGroupNameCommand,csrfToken:string|null,signal:AbortSignal):Promise<SourceGroupNameResult> {
     try{
       const response=await fetch('/api/workbench/source-groups/'+encodeURIComponent(ref)+'/name',{

@@ -18,4 +18,4 @@ export function decodeServiceCatalog(value:unknown):WorkbenchServiceCatalog{
   });
   return {schema_version:1,catalog_version:text(v.catalog_version,64),categories};
 }
-export const readServiceCatalog=(signal:AbortSignal)=>withScopeProof(signal,()=>readWorkbench('/api/workbench/service-catalog',signal,decodeServiceCatalog));
+export const readServiceCatalog=(signal:AbortSignal)=>withScopeProof(signal,()=>readWorkbench('/api/workbench/service-catalog',signal,decodeServiceCatalog),true,'catalog');
