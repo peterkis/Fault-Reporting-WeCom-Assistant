@@ -72,8 +72,18 @@ function assertCommand(write:Write,action:'SET'|'CANCEL',ticketVersion:number,sc
   assert.deepEqual(Object.keys(write.body).sort(),['ok','ticket_id','ticket_version','ticket_event_id','control_event_id','schedule_version','replayed'].sort());
   assert.equal(write.body.ok,true);assert.equal(write.body.control_event_id,null);assert.equal(write.body.replayed,false);
 }
-const setVisible=()=>`(()=>{const r=document.querySelector(${JSON.stringify(region)});return Boolean(r?.innerText.includes(${JSON.stringify(dueAt)})&&/北京时间|Asia\\/Shanghai/.test(r.innerText));})()`;
-const cancelVisible=()=>`(()=>{const r=document.querySelector(${JSON.stringify(region)});return Boolean(r?.innerText.includes('已取消')&&r.innerText.includes(${JSON.stringify(dueAt)}));})()`;
+function drawerTimeVisible(selector:string,state:string){
+  return `(()=>{
+    const root=document.querySelector(${JSON.stringify(region)});
+    if(!root||!/北京时间|Asia\\/Shanghai/.test(root.innerText))return false;
+    const row=[...root.querySelectorAll(${JSON.stringify(selector)})].find(item=>item.innerText.includes(${JSON.stringify(state)}));
+    const time=row?.querySelector(':scope > time');
+    return Boolean(time?.checkVisibility({visibilityProperty:true})&&time.innerText==='2030-01-02 09:30'
+      &&time.dateTime==='2030-01-02T09:30:00+08:00');
+  })()`;
+}
+const setVisible=()=>drawerTimeVisible(':scope > p',' · 已安排');
+const cancelVisible=()=>drawerTimeVisible('.shared-follow-up-history > li','已取消 · ');
 function button(label:string){return `(()=>{const r=document.querySelector(${JSON.stringify(region)}),b=[...(r?.querySelectorAll('button')??[])].find(x=>x.textContent.trim()===${JSON.stringify(label)});if(!b||b.disabled)throw Error('STAGED_PREREQUISITE: real shared-time button missing/disabled');b.click();})()`;}
 
 test('current authorized handler sets, rereads and explicitly cancels one shared action time through the actual compiled workbench drawer',{timeout:240000},async()=>{
