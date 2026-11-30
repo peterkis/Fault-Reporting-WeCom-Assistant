@@ -43,10 +43,10 @@ test('production toast feedback preserves modal geometry, current commands, UNKN
       };
     })()`});
     await browser.command('Page.navigate',{url:f.origin+'/workbench/app/items/ticket/'+first.ticket.id});
-    await browser.waitFor(`globalThis.__toastReads.some(row=>row.path===${JSON.stringify(attachmentPath)}&&row.status===200&&row.emptyAttachments)
+    await browser.waitFor(`Boolean(globalThis.__toastReads.some(row=>row.path===${JSON.stringify(attachmentPath)}&&row.status===200&&row.emptyAttachments)
       && document.querySelector('[data-action=open-assignment]:enabled:not([aria-disabled=true])')?.checkVisibility()
       && document.querySelector('.ds-detail-view .notification-empty')?.checkVisibility()
-      && document.querySelector('#detail-tab-attachments .report-materials:not(:has(.attachment-section,[data-loading-status],.detail-loading))')`);
+      && document.querySelector('#detail-tab-attachments .report-materials:not(:has(.attachment-section,[data-loading-status],.detail-loading))'))`);
     const cspBaseline=await browser.evaluate('globalThis.__toastCsp');
     await browser.evaluate('document.fonts.ready');await waitForAnimationsSettled(browser);
     const readActionGeometry=()=>active.evaluate(`(()=>{
