@@ -49,8 +49,18 @@ test('production toast feedback preserves modal geometry, current commands, UNKN
       && !document.querySelector('.report-materials .detail-loading')`);
     const cspBaseline=await browser.evaluate('globalThis.__toastCsp');
     await browser.evaluate('document.fonts.ready');await waitForAnimationsSettled(browser);
-    const actionGeometry=await browser.evaluate("(()=>{const root=document.querySelector('.ds-next-step-actions'),top=root.getBoundingClientRect().top;return [...root.querySelectorAll(':scope>div>button')].filter(button=>button.checkVisibility()).map(button=>({text:button.textContent,y:button.getBoundingClientRect().y-top,height:button.getBoundingClientRect().height}));})()");
-    assert.ok(actionGeometry.length>=1,'geometry check includes visible command buttons');
+    const readActionGeometry=()=>active.evaluate(`(()=>{
+      const root=document.querySelector('.ds-detail-view .ds-next-step-actions'),top=root.getBoundingClientRect().top;
+      return [...root.querySelectorAll(':scope > div button')].filter(button=>button.checkVisibility()).map(button=>{
+        const rect=button.getBoundingClientRect();
+        return {action:button.dataset.action,text:button.textContent,y:rect.y-top,height:rect.height};
+      });
+    })()`);
+    const actionGeometry:unknown=await readActionGeometry();
+    assert.ok(Array.isArray(actionGeometry));
+    for(const action of ['take-and-start','open-assignment']){
+      assert.ok(actionGeometry.some(button=>button.action===action&&button.height>0),'expected visible command '+action);
+    }
     await click('[data-action=open-assignment]');await choose(group,'PILOT_IT');await choose(person,target.id);await click(dialog+' input[value=RETAIN_CURRENT]');
     await browser.waitFor("document.querySelector('[data-action=assign]')?.disabled===false");
     // Autosave adds the saved-draft affordance independently of command feedback.
@@ -74,7 +84,7 @@ test('production toast feedback preserves modal geometry, current commands, UNKN
     await capture('new-detail-600.png');await browser.command('Emulation.setDeviceMetricsOverride',{width:1280,height:900,deviceScaleFactor:1,mobile:false});
     await closeToast();await browser.waitFor(`!document.querySelector('${toast}')`);assert.equal((await http.detail(first.ticket.id)).version,before.version+1);
     await click('[aria-label="关闭派单窗口"]');await browser.waitFor(`!document.querySelector('${dialog}')`);
-    assert.deepEqual(await browser.evaluate("(()=>{const root=document.querySelector('.ds-next-step-actions'),top=root.getBoundingClientRect().top;return [...root.querySelectorAll(':scope>div>button')].filter(button=>button.checkVisibility()).map(button=>({text:button.textContent,y:button.getBoundingClientRect().y-top,height:button.getBoundingClientRect().height}));})()"),actionGeometry);
+    assert.deepEqual(await readActionGeometry(),actionGeometry);
     await click('[data-action=open-assignment]');await browser.waitFor(`Boolean(document.querySelector('${person} select'))`);assert.equal(await browser.evaluate(`document.querySelector('${person} select').value`),target.id);
     const repeated=await http.post(first.ticket.id,'internal-notes',{client_command_id:randomUUID(),expected_version:before.version+1,reason_code:'TOAST_REPEAT_CONFLICT',note:'Synthetic second concurrent change.',external_visible:false});assert.equal(repeated.status,200);
     await click('[data-action=assign]');await browser.waitFor(`document.querySelector('${toast}')?.textContent.includes('操作冲突')`);assert.equal(await browser.evaluate(`document.querySelectorAll('${toast}').length`),1,'identical feedback reappears after a distinct explicit attempt');await closeToast();await browser.waitFor(`!document.querySelector('${toast}')`);await click('[data-action=assign]');

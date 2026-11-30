@@ -204,11 +204,13 @@ async function assertUnknownCompletionLocked(browser:Browser){
   assert.equal(await browser.evaluate("document.querySelector('#completion-process').disabled&&document.querySelector('#completion-summary').disabled"),true);
   assert.equal(await browser.evaluate(`document.querySelector('${submit}').getAttribute('aria-disabled')`),'true');
   assert.equal(await browser.evaluate('globalThis.__t11Commands.length'),1);
-  await clickWorkbenchControl(browser,submit);
+  // The aria-disabled button keeps keyboard focus. Its read-only wrapper receives the pointer.
+  const pointerTarget='.ticket-completion [data-readonly-disabled]:has(> '+submit+'[aria-disabled=true])';
+  await clickWorkbenchControl(browser,pointerTarget);
   assert.equal(await browser.evaluate('globalThis.__t11Commands.length'),1,'clicking ordinary submit in UNKNOWN adds no POST');
   await browser.evaluate(`document.querySelector('${submit}').focus()`);
-  assert.equal(await browser.evaluate(`document.activeElement.matches('${submit}')&&document.activeElement.tabIndex>=0`),true);
   for(const [key,code,keyCode] of [['Enter','Enter',13],[' ','Space',32]] as const){
+    assert.equal(await browser.evaluate(`document.activeElement===document.querySelector('${submit}')&&document.activeElement.tabIndex>=0`),true);
     await browser.command('Input.dispatchKeyEvent',{type:'keyDown',key,code,windowsVirtualKeyCode:keyCode});
     await browser.command('Input.dispatchKeyEvent',{type:'keyUp',key,code,windowsVirtualKeyCode:keyCode});
     assert.equal(await browser.evaluate('globalThis.__t11Commands.length'),1,code+' on ordinary submit in UNKNOWN adds no POST');
