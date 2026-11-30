@@ -1,3 +1,4 @@
+import {wasCommandDispatched} from '../api/client';
 import {useLayoutEffect,useRef} from 'react';
 import {useQueryClient,type QueryClient} from '@tanstack/react-query';
 
@@ -6,6 +7,10 @@ import {useQueryClient,type QueryClient} from '@tanstack/react-query';
 const writers=new WeakMap<QueryClient,Set<()=>void>>();
 export const scopeCommandKey=(principal:string,kind:string,id:string,purpose:string)=>['scope-command',principal,kind,id,purpose] as const;
 type CommandKey=ReturnType<typeof scopeCommandKey>;
+export function pendingSubmission<T>(intent:T|null,idOf:(intent:T)=>string,receiptId:string|null,retainPayload:boolean){
+  if(intent!==null&&wasCommandDispatched(intent))return {id:idOf(intent),command:retainPayload?intent:null};
+  return receiptId?{id:receiptId,command:null}:null;
+}
 export function captureScopeCommands(client:QueryClient){
   for(const write of writers.get(client)??[])write();
 }

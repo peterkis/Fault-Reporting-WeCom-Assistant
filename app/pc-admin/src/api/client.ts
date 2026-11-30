@@ -329,10 +329,23 @@ async function checkClaimReplayFailure(response:Response,ticketId:string,command
   }
   throw new UnconfirmedClaimReplay();
 }
+// Weak membership follows the original immutable intent. A preparation, a failed
+// preflight or an aborted signal before fetch cannot become an unknown submission.
+const dispatchedCommands=new WeakSet<object>();
+export function wasCommandDispatched(intent:unknown):boolean{
+  return typeof intent==='object'&&intent!==null&&(dispatchedCommands.has(intent)||
+    ('command' in intent&&typeof intent.command==='object'&&intent.command!==null&&dispatchedCommands.has(intent.command)));
+}
+export function dispatchCommand(command:object,path:string,init:RequestInit){
+  init.signal?.throwIfAborted();
+  const response=fetch(path,init);
+  dispatchedCommands.add(command);
+  return response;
+}
 export async function postTicketCommand<T>(ticketId:string,action:string,command:P2016InternalNoteCommand|P2016SelfHandlingCommand|P2016CompletionCommand|P2016ConversationHandlingCommand|P2016AssignmentCommand|P2016TakeoverCommand|P2016UnassignCommand|P2016ReopenCommand|P2016ReturnToDispatchCommand|P2016TakeoverCompletionCommand|SharedFollowUpCommand|ClosureCommand|RestoreCommand,csrfToken:string|null,signal:AbortSignal,decode:(value:Record<string,unknown>)=>T,checkingClaim=false):Promise<T> {
     const current=captureWorkbenchRead(signal);current();
     try{
-      const response=await fetch('/api/tickets/'+encodeURIComponent(ticketId)+'/'+action,{
+      const response=await dispatchCommand(command,'/api/tickets/'+encodeURIComponent(ticketId)+'/'+action,{
         method:'POST',signal,credentials:'same-origin',redirect:'error',cache:'no-store',
         headers:{accept:'application/json','content-type':'application/json','idempotency-key':command.client_command_id,'if-match':'"'+command.expected_version+'"',...(csrfToken?{'x-csrf-token':csrfToken}:{})},body:JSON.stringify(action==='dismiss'?('reason_code' in command&&['FALSE_REPORT_OR_TEST','DUPLICATE','NOT_IT_SCOPE','REPORTER_WITHDREW','REPORTER_UNREACHABLE','OTHER'].includes(command.reason_code)?command:{client_command_id:command.client_command_id,expected_version:command.expected_version,reason_code:'OTHER',note:'note' in command?command.note:null}):command)});
       current();if(checkingClaim&&!response.ok)return await checkClaimReplayFailure(response,ticketId,command.client_command_id,signal);
@@ -354,7 +367,7 @@ export async function postTicketCommand<T>(ticketId:string,action:string,command
 async function postFollow(requested:FollowItem,command:WorkbenchFollowCommand,csrfToken:string|null,signal:AbortSignal):Promise<WorkbenchFollowResult>{
   const current=captureWorkbenchRead(signal);
   try{
-    const response=await fetch('/api/workbench/items/'+encodeURIComponent(requested.kind)+'/'+encodeURIComponent(requested.id)+'/follow',{
+    const response=await dispatchCommand(command,'/api/workbench/items/'+encodeURIComponent(requested.kind)+'/'+encodeURIComponent(requested.id)+'/follow',{
       method:'POST',signal,credentials:'same-origin',redirect:'error',cache:'no-store',
       headers:{accept:'application/json','content-type':'application/json','idempotency-key':command.client_command_id,'if-match':'"'+command.expected_follow_version+'"',...(csrfToken?{'x-csrf-token':csrfToken}:{})},body:JSON.stringify(command)});
     current();
@@ -393,7 +406,7 @@ export const api={
   recordSupplementDisposition:async(ticketId:string,command:SupplementFollowUpCommand,csrfToken:string|null,signal:AbortSignal):Promise<SupplementFollowUpResult>=>{
     const current=captureWorkbenchRead(signal);
     try{
-      const response=await fetch('/api/tickets/'+encodeURIComponent(ticketId)+'/supplement-follow-up',{method:'POST',signal,credentials:'same-origin',redirect:'error',cache:'no-store',headers:{accept:'application/json','content-type':'application/json','idempotency-key':command.client_command_id,...(csrfToken?{'x-csrf-token':csrfToken}:{})},body:JSON.stringify(command)});
+      const response=await dispatchCommand(command,'/api/tickets/'+encodeURIComponent(ticketId)+'/supplement-follow-up',{method:'POST',signal,credentials:'same-origin',redirect:'error',cache:'no-store',headers:{accept:'application/json','content-type':'application/json','idempotency-key':command.client_command_id,...(csrfToken?{'x-csrf-token':csrfToken}:{})},body:JSON.stringify(command)});
       current();if([401,403,404].includes(response.status))return await rejectAuthorization(response);
       if(!response.headers.get('content-type')?.startsWith('application/json'))throw new UnknownCommandOutcome();
       const value:unknown=await response.json();current();
@@ -553,7 +566,7 @@ export const api={
   manualReportReceipt:(commandId:string,signal:AbortSignal):Promise<ManualReportAdmissionReceipt>=>get('/api/workbench/reports/commands/'+encodeURIComponent(commandId),signal,value=>{try{return decodeManualReportReceipt(value,commandId);}catch{throw new ApiError(502,'INVALID_RESPONSE');}}),
   submitManualReport:async(command:ManualReportAdmissionCommand,csrfToken:string|null,signal:AbortSignal):Promise<ManualReportAdmissionResult>=>{
     try{
-      const response=await fetch('/api/workbench/reports',{method:'POST',signal,credentials:'same-origin',redirect:'error',cache:'no-store',headers:{accept:'application/json','content-type':'application/json','idempotency-key':command.client_command_id,...(csrfToken?{'x-csrf-token':csrfToken}:{})},body:JSON.stringify(command)});
+      const response=await dispatchCommand(command,'/api/workbench/reports',{method:'POST',signal,credentials:'same-origin',redirect:'error',cache:'no-store',headers:{accept:'application/json','content-type':'application/json','idempotency-key':command.client_command_id,...(csrfToken?{'x-csrf-token':csrfToken}:{})},body:JSON.stringify(command)});
       if(!response.ok&&response.status!==401&&command.reporter.verification==='VERIFIED_SELECTION'&&response.headers.get('content-type')?.startsWith('application/json')){
         try{const rejected=decodeVerifiedManualReportRejection(await response.clone().json(),command.client_command_id);throw new ConfirmedManualReportRejection(response.status,rejected.error.code,rejected.receipt.client_command_id);}
         catch(error){if(error instanceof ConfirmedManualReportRejection)throw error;}
@@ -646,7 +659,7 @@ export const api={
   }),true,kind+'/'+id),
   async saveGroupName(ref:string,command:SourceGroupNameCommand,csrfToken:string|null,signal:AbortSignal):Promise<SourceGroupNameResult> {
     try{
-      const response=await fetch('/api/workbench/source-groups/'+encodeURIComponent(ref)+'/name',{
+      const response=await dispatchCommand(command,'/api/workbench/source-groups/'+encodeURIComponent(ref)+'/name',{
         method:'POST',signal,credentials:'same-origin',redirect:'error',cache:'no-store',
         headers:{accept:'application/json','content-type':'application/json','idempotency-key':command.client_command_id,'if-match':'"'+command.expected_row_version+'"',...(csrfToken?{'x-csrf-token':csrfToken}:{})},body:JSON.stringify(command)});
       if([401,403,404].includes(response.status))return await rejectAuthorization(response);

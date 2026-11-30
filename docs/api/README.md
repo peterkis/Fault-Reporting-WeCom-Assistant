@@ -1,5 +1,7 @@
 # 服务接口导航
 
+所有经 W 宿主认证的员工入口共享可重试的 `503 WORKBENCH_STORAGE_FAILED`。见[公共错误约定](conventions.md)。
+
 本目录是前端、后端和 Agent 查找交互接口的统一入口。先从 [完整 HTTP 索引](endpoint-index.md) 找到 `METHOD + PATH`，再阅读对应模块的请求、响应、权限和失败处理。路径必须连同宿主、装配模式一起使用。
 
 初始清单核对日期：2026-10-07（Asia/Shanghai），源码基点：`3cf707945afac7392806f7d8dca3dfb6be94caad`。后续接口接入与验收见各模块文档及[逐票实施记录](../../plans/admin-workbench-integration/execution.md)。现场部署、开关、批准范围须另查当前运行配置和授权记录；接口已实现不表示已启用或允许真实发送。

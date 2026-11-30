@@ -1,5 +1,7 @@
 # SSE实时事件
 
+W 宿主核验员工 Cookie 会话时遇到存储故障，返回 `503 WORKBENCH_STORAGE_FAILED`，允许重新读取。见[公共错误约定](../conventions.md)。
+
 返回 [导航](../README.md) · [路径索引](../endpoint-index.md) · [公共约定](../conventions.md)
 
 唯一产品SSE入口：`GET /api/realtime/events`，宿主W；不是REST JSON列表。query只有可选 `scope=workbench`，不得携带token或自造cursor。恢复Header为 `Last-Event-ID: <十进制event_id>`。浏览器EventSource的原生重连可以发送它，既有前端不手动注入Header。

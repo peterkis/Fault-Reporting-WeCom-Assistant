@@ -1,3 +1,4 @@
+import {readFile} from 'node:fs/promises';
 import {launchWithHeldLoginCommit} from './helpers/workbench-login-commit-fixture.mjs';
 import {openWorkbenchUserMenu} from './helpers/heroui-workbench-controls.mjs';
 import {test} from 'node:test';
@@ -47,5 +48,42 @@ test('trusted object rejection clears that encrypted copy and leaves a different
       assert.deepEqual(keys,[tickets[4].ticket.id]);assert.equal(await browser.evaluate("document.body.innerText.includes('T03 revoked item draft')"),false);
     }catch(failure){error=failure;try{console.log('T03_REVOKED_DIAGNOSTIC '+JSON.stringify(browser?await browser.evaluate('({text:document.body.innerText})'):{}));}catch(diagnosticFailure){error=new AggregateError([error,diagnosticFailure],'BROWSER_FAILURE_DIAGNOSTICS');}}
     await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],error);
+  },{workbenchInternalNotesEnabled:true,workbenchDraftRecoveryEnabled:true});
+});
+
+
+test('a suspended login cannot purge a verified replacement login’s encrypted note for the same principal',async()=>{
+  await withWeb01Fixture(async({origin,browserCookies,principals,tickets})=>{
+    const path=origin+'/workbench/app/items/ticket/'+tickets[5].ticket.id+'?detail=page';
+    const manifest=JSON.parse(await readFile(new URL('../web/admin-workbench/.vite/manifest.json',import.meta.url),'utf8'));
+    const store='/workbench/app/'+manifest['src/feedback-recovery.ts'].file;
+    const ready="document.querySelector('[data-draft-status]')?.textContent.includes('草稿仅在当前浏览器')";
+    let browser,tab,error;
+    try{
+      browser=await launchSystemBrowser({url:path,width:900,height:900,cookies:[browserCookies[0]]});assert.ok(browser);
+      await browser.waitFor(ready);await type(browser,'A synthetic note');
+      tab=await yxxTab(browser,'about:blank');await tab.command('Page.enable');
+      // Model the second successful cookie login at bootstrap. Both tabs use the real shared IndexedDB and channel.
+      await tab.command('Page.addScriptToEvaluateOnNewDocument',{source:`{
+        const send=fetch;globalThis.fetch=async(input,init)=>{
+          const response=await send(input,init);if(String(input)!=='/api/lifecycle/bootstrap'||!response.ok)return response;
+          const data=await response.json();return Response.json({...data,session_ref:'b'.repeat(64)});
+        };
+      }`});
+      await tab.command('Page.navigate',{url:path});await tab.waitFor(ready);
+      assert.equal(await tab.evaluate("document.querySelector('textarea').value"),'');
+      await type(tab,'B synthetic note');
+      const oldVersion=await browser.evaluate("new Promise(resolve=>{const open=indexedDB.open('wecom-workbench-drafts-v1',2);open.onerror=()=>resolve(open.error.name);open.onsuccess=()=>{open.result.close();resolve('opened');};})");
+      assert.equal(oldVersion,'VersionError','a suspended v2 bundle cannot reopen the journal to purge by principal');
+      await browser.evaluate(`import(${JSON.stringify(store)}).then(module=>module.purgeDrafts({principal:${JSON.stringify(principals[0].id)},reason:'logout-unknown'}))`);
+      // Read back through the replacement tab's authorized store, then assert its workbench stayed open.
+      const restored=await tab.evaluate(`import(${JSON.stringify(store)}).then(async module=>{
+        const entry=await module.openDraft({principal:${JSON.stringify(principals[0].id)},kind:'ticket',id:${JSON.stringify(tickets[5].ticket.id)},purpose:'internal-note'});
+        return entry.text===null?null:JSON.parse(entry.text).note;
+      })`);
+      assert.equal(restored,'B synthetic note');
+      assert.equal(await tab.evaluate("document.querySelector('textarea')?.value"),'B synthetic note');
+    }catch(failure){error=failure;}
+    await closeBrowserTestResources([async()=>{await tab?.close();},async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],error);
   },{workbenchInternalNotesEnabled:true,workbenchDraftRecoveryEnabled:true});
 });

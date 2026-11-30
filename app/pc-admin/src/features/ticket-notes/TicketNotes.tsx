@@ -1,3 +1,4 @@
+import {clearSessionAuthorization,clearTicketAuthorization} from '../../app/authorization';
 import {DetailLoading} from '../../app/DetailLoading';
 import {createPortal} from 'react-dom';
 import {Button as HButton} from '../../design/components/Button/Button';
@@ -47,6 +48,26 @@ export function TicketNotes({ticketId,principal,onBlockedChange,actionsTarget}:{
     if(!checking&&!workbenchTransportWritable()){setState('denied');setMessage('网络未就绪：网络恢复前不会提交，你的输入已保留。');return;}
     if(request.current)return;
     const controller=new AbortController();request.current=controller;requestCommand.current=command.client_command_id;setPending(command);setState(checking?'checking':'submitting');setMessage(checking?'正在核对原操作结果…':'正在保存内部备注…');setPrepareFailed(false);
+    if(checking&&!draft.enabled&&draft.operationId===command.client_command_id){
+      let checkingSession=true;
+      try{
+        const session=await api.bootstrap(controller.signal);
+        if(!current(controller.signal))return;
+        if(session.principal_id!==principal.principal_id)throw new ApiError(401,'AUTHORIZATION_REJECTED');
+        client.setQueryData(['session'],session);checkingSession=false;
+        if(!session.internal_notes_enabled)throw new Error('WRITE_UNAVAILABLE');
+        const fresh=await api.ticketCommandContext(ticketId,controller.signal);
+        if(!current(controller.signal))return;
+        client.setQueryData(['ticket-command-context',principal.principal_id,ticketId],fresh);
+        if(!fresh.allowed_actions.includes('add-note'))throw new Error('WRITE_UNAVAILABLE');
+      }catch(error){
+        if(!current(controller.signal))return;
+        request.current=null;requestCommand.current=null;setState('unknown');setMessage('当前未能确认添加备注权限，原操作仍保留。');
+        if(error instanceof ApiError&&(error.status===401||checkingSession&&error.status===403))void clearSessionAuthorization(client,principal.principal_id,error.status===401?401:403,'revoked');
+        else if(error instanceof ApiError&&[403,404].includes(error.status))void clearTicketAuthorization(client,principal.principal_id,ticketId,error);
+        return;
+      }
+    }
     try{await draft.prepare(command);}catch{if(!current(controller.signal))return;request.current=null;requestCommand.current=null;if(checking){setPending(command);setState('unknown');setPrepareFailed(true);setMessage('结果未确认：本机草稿暂时无法保存，这次没有重新提交。可点击「核对结果」查看原操作结果，或检查浏览器存储后再点击「重新提交」。');}else{setPending(null);setState('denied');setMessage('草稿未能保存：本次没有提交，你的输入还在。检查浏览器存储后重试。');}return;}
     if(!current(controller.signal))return;
     mutation.mutate({command,signal:controller.signal});
@@ -109,7 +130,7 @@ export function TicketNotes({ticketId,principal,onBlockedChange,actionsTarget}:{
     {context.isError?<p role="status">动作读取失败；最近确认资料和输入已保留，请重新读取后提交新的操作。</p>:null}
     <p hidden className="ticket-command-version">工单版本 {context.data.version}</p>
     {allowed||pending||draft.operationId?<HForm onSubmit={event=>{event.preventDefault();if(!allowed||blocked||!draft.canSubmit||!note.trim()||note.length>2000)return;void send(Object.freeze({client_command_id:crypto.randomUUID(),expected_version:context.data.version,reason_code:'WORKBENCH_INTERNAL_NOTE',note:note.trim(),external_visible:false}),false);}}><div className="ds-note-composer-row"><div className="ds-note-input" data-presence-banner-anchor><HLabel htmlFor="internal-note" title={'仅信息科可见，不向报修人发送。'+(draft.enabled&&routineDraft?draft.message:'')}><Lock size={13}/>内部备注 · 仅信息科可见</HLabel><p id="internal-note-audience" className="sr-only">仅信息科可见，不向报修人发送。</p><div className="note-entry"><HTextArea onKeyDown={event=>{if(event.key==='Enter'&&event.ctrlKey&&!event.nativeEvent.isComposing){event.preventDefault();event.currentTarget.form?.requestSubmit();}}} id="internal-note" aria-label="内部备注" aria-describedby="internal-note-audience" placeholder="记录处理进展或需要同事知道的信息…" rows={2} maxLength={2000} value={note} disabled={blocked||!allowed} onChange={event=>setNote(event.target.value)}/><div className="ds-note-bottom"><span className="ds-closure-draft ds-note-draft">{draft.enabled?<DraftStatus inlineText data-draft-status role="status">{draft.message}</DraftStatus>:null}{draft.enabled&&Boolean(note)?<>{routineDraft?null:<span aria-hidden="true" className="ds-closure-draft-separator">·</span>}<HButton type="button" data-action="discard-note-draft" className="ds-closure-discard" isDisabled={state==='submitting'||state==='checking'} onClick={()=>{void draft.discard();}} tone="ghost">清空</HButton></>:null}</span><span className="ds-note-counter" data-note-count>{note.length} / 2000</span><HButton type="submit" data-action="save-internal-note" isDisabled={blocked||!allowed||!draft.canSubmit||!note.trim()||note.length>2000} tone="secondary" aria-keyshortcuts="Control+Enter">保存 <kbd>Ctrl ↵</kbd></HButton></div></div></div></div><div className="note-controls">
-      {state==='unknown'&&pending?<HButton type="button" data-action="check-internal-note" onClick={()=>send(pending,true)} tone="secondary">重新提交</HButton>:null}
+      {state==='unknown'&&pending?<HButton type="button" data-action="check-internal-note" isDisabled={!draft.enabled&&draft.operationId===pending.client_command_id&&(!allowed||context.isError||context.isFetching)} onClick={()=>send(pending,true)} tone="secondary">重新提交</HButton>:null}
       {!pending&&draft.operationId||pending&&prepareFailed&&(state==='unknown'||state==='checking')?<HButton type="button" data-action="check-expired-note" isDisabled={state==='submitting'||state==='checking'} onClick={checkReceipt} tone="secondary">核对结果</HButton>:null}
       {!blocked&&actionsTarget?createPortal(<HButton type="button" onClick={()=>{void context.refetch();}} tone="ghost"><RefreshCw aria-hidden="true"/>刷新可用操作</HButton>,actionsTarget):null}</div></HForm>:<p>当前没有内部备注写入权限。</p>}
     {state!=='idle'?<ToastFeedback revision={messageRevision} source="ticket-notes" state={state} className="ticket-note-state" role={['denied','conflict','unknown'].includes(state)?'alert':'status'}>{message}</ToastFeedback>:null}

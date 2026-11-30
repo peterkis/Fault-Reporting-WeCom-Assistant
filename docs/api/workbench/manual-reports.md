@@ -1,5 +1,7 @@
 # 电话／现场代录接口（T17 手填、T18 核实选择与 T19 本人处理）
 
+员工接口的会话或主体存储读取失败时，宿主返回可重试的 `503 WORKBENCH_STORAGE_FAILED`。处理见[公共错误约定](../conventions.md)。
+
 返回[API 导航](../README.md) · [入口索引](../endpoint-index.md) · [T17 执行记录](../../../plans/admin-workbench-integration/execution/t17.md) · [T18 执行记录](../../../plans/admin-workbench-integration/execution/t18.md) · [T19 执行记录](../../../plans/admin-workbench-integration/execution/t19.md)
 
 本页描述当前实现的 HTTP 合同：工作人员手填报修、受控成员候选与明确选择、原命令回执、MANUAL 复核材料及正式管理端展示、明确代录后本人承接开始。相关功能默认关闭。具体被测提交、通过/失败/未运行项目及整票状态以执行记录为准；实现存在不代表生产启用、真实外部目录验证或 Gate 批准。

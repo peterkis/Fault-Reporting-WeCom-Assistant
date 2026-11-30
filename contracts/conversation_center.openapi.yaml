@@ -6,7 +6,8 @@ info:
     V1.4 contract for the lightweight human/AI conversation workbench.
     Ticket status remains authoritative in Unified Ticket Core.
     P2-006 implements these Human-only Internal Alpha REST and SSE routes while
-    keeping all production feature flags disabled.
+    keeping all production feature flags disabled. Employee-authenticated routes can return
+    a retryable 503 WORKBENCH_STORAGE_FAILED during cookie-session or principal lookup.
 servers:
   - url: /api
 paths:

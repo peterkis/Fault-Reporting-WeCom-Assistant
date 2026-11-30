@@ -1,3 +1,4 @@
+import {wasCommandDispatched} from '../../api/client';
 import {useScopeCommand} from '../../app/scope-command';
 import {Button as HButton} from '../../design/components/Button/Button';
 import {Input as HInput,Label as HLabel,ListBox} from "@heroui/react";
@@ -17,7 +18,7 @@ export function ConversationControl({entry,principal,onBlockedChange,chat=false,
   const [target,setTarget]=useState(''),[reason,setReason]=useState(''),[busy,setBusy]=useState(false),[notice,setNotice,noticeRevision]=useFeedbackState(''),[pending,setPending]=useState<{action:string;command:ConversationControlCommand}|null>(null);
   const id=entry.session.session_id,canTransfer=entry.capabilities.some(v=>['TRANSFER','FORCE_TRANSFER'].includes(v));
   const original=useRef<typeof pending>(null);
-  useScopeCommand(principal.principal_id,'conversation',id,'control',()=>original.current,attempt=>{
+  useScopeCommand(principal.principal_id,'conversation',id,'control',()=>wasCommandDispatched(original.current)?original.current:null,attempt=>{
     original.current=attempt;setPending(attempt);setNotice('上次操作结果未确认，可按原操作编号重新提交。');
   });
   const eligible=useQuery({queryKey:['conversation-eligible',principal.principal_id,id],queryFn:({signal})=>conversations.eligible(id,signal),enabled:canTransfer});

@@ -1,4 +1,4 @@
-import {useScopeCommand} from '../../app/scope-command';
+import {pendingSubmission,useScopeCommand} from '../../app/scope-command';
 import {Button as HButton} from '../../design/components/Button/Button';
 import {Checkbox as HCheckbox,Form as HForm,Input as HInput,Label as HLabel,TextArea as HTextArea} from "@heroui/react";
 import {ToastFeedback,useFeedbackState} from '../../app/ToastFeedback';
@@ -28,31 +28,33 @@ export function WebReportSection({principal,kind,id,requested,readReady,otherBlo
  const [open,setOpen]=useState(false),[lastReadError,setLastReadError]=useState<unknown>(null);
  const transportReady=useSyncExternalStore(subscribeReplayAvailability,replayAvailable,()=>false);
  const [summary,setSummary]=useState(''),[eta,setEta]=useState(''),[confirmed,setConfirmed]=useState(false),[notice,setNotice,noticeRevision]=useFeedbackState(''),[outcome,setOutcome]=useState<Outcome>('idle'),[pending,setPending]=useState<Readonly<WorkbenchMemberProgressInput>|null>(null),[receiptId,setReceiptId]=useState<string|null>(null),[checked,setChecked]=useState(false),[capturedVersion,setCapturedVersion]=useState<number|null>(null),[denied,setDenied]=useState(false);
- useScopeCommand(principal.principal_id,kind,id,'member-progress',()=>receiptId,uuid=>{
-   setReceiptId(uuid);setOutcome('unknown');setChecked(false);
+ const submitted=useRef<Readonly<WorkbenchMemberProgressInput>|null>(null);
+ useScopeCommand(principal.principal_id,kind,id,'member-progress',
+   ()=>pendingSubmission(submitted.current,value=>value.client_command_id,receiptId,true),saved=>{
+   submitted.current=saved.command;setPending(saved.command);setReceiptId(saved.id);setOutcome('unknown');setChecked(false);
  });
  // Card 34A: the progress dialog's own outcome shows inside it while open; only later ones become page toasts.
  const noticeToast=useDialogToast(open,noticeRevision);
  useEffect(()=>{if(view.isError)setLastReadError(view.error);else if(view.isSuccess)setLastReadError(null);},[view.error,view.isError,view.isSuccess]);
- const clearSensitive=()=>{epoch.current++;request.current?.abort();setOpen(false);setSummary('');setEta('');setConfirmed(false);setCapturedVersion(null);setPending(null);setOutcome(previous=>previous==='committed'?'committed':'unknown');setDenied(true);};
+ const clearSensitive=()=>{epoch.current++;request.current?.abort();setOpen(false);setSummary('');setEta('');setConfirmed(false);setCapturedVersion(null);submitted.current=null;setPending(null);setOutcome(previous=>previous==='committed'?'committed':'unknown');setDenied(true);};
  const revokeRead=(error:ApiError)=>{clearSensitive();if(error.status===401)void clearSessionAuthorization(client,principal.principal_id,401,'revoked');else{void clearItemAuthorization(client,principal.principal_id,kind,id,error);if(requested.kind!==kind||requested.id!==id)void clearItemAuthorization(client,principal.principal_id,requested.kind,requested.id,error);}};
  useEffect(()=>{alive.current=true;return()=>{alive.current=false;epoch.current++;request.current?.abort();};},[]);
  const busy=['preparing','submitting','checking'].includes(outcome),blocked=busy||receiptId!==null||Boolean(summary||eta);
  useEffect(()=>{onBlockedChange(blocked);return()=>onBlockedChange(false);},[blocked,onBlockedChange]);
  useEffect(()=>{if(view.error instanceof ApiError&&[401,403,404].includes(view.error.status))revokeRead(view.error);},[view.error]);
- useEffect(()=>{if(view.data&&!view.data.applicable){epoch.current++;request.current?.abort();setSummary('');setEta('');setConfirmed(false);setPending(null);setCapturedVersion(null);setOutcome(receiptId?'unknown':'idle');}},[view.dataUpdatedAt]);
+ useEffect(()=>{if(view.data&&!view.data.applicable){epoch.current++;request.current?.abort();setSummary('');setEta('');setConfirmed(false);submitted.current=null;setPending(null);setCapturedVersion(null);setOutcome(receiptId?'unknown':'idle');}},[view.dataUpdatedAt]);
  // Public-progress input shares the canonical and original-route READ boundary.
  useEffect(()=>client.getQueryCache().subscribe(event=>{const q=event.query.queryKey,error=event.query.state.error;if(event.type==='updated'&&q[1]===principal.principal_id&&(q[0]==='detail'||q[0]==='web-report')&&(q[2]===kind&&q[3]===id||q[2]===requested.kind&&q[3]===requested.id)&&error instanceof ApiError&&[401,403,404].includes(error.status))clearSensitive();}),[client,principal.principal_id,kind,id,requested.kind,requested.id]);
  const refresh=()=>{void client.invalidateQueries({queryKey:key,exact:true});void client.invalidateQueries({queryKey:['detail',principal.principal_id,kind,id]});void client.invalidateQueries({queryKey:['board',principal.principal_id]});void client.invalidateQueries({queryKey:['ticket-command-context',principal.principal_id,id]});};
- const settle=()=>{setOutcome('committed');setPending(null);setReceiptId(null);setSummary('');setEta('');setConfirmed(false);setCapturedVersion(null);setChecked(false);setNotice('公开进度已保存，报修人可在页面查看。');setOpen(false);refresh();};
+ const settle=()=>{setOutcome('committed');submitted.current=null;setPending(null);setReceiptId(null);setSummary('');setEta('');setConfirmed(false);setCapturedVersion(null);setChecked(false);setNotice('公开进度已保存，报修人可在页面查看。');setOpen(false);refresh();};
  async function authorize(signal:AbortSignal,write:boolean){const current=captureWorkbenchRead(signal),fresh=await api.bootstrap(signal);current();if(fresh.principal_id!==principal.principal_id||!fresh.web_reports_enabled)throw new ApiError(401,'AUTHORIZATION_REJECTED');client.setQueryData(['session'],fresh);const detail=await webReportApi.view(kind,id,signal);current();client.setQueryData(key,detail);if(write&&!detail.can_publish_progress)throw new ApiError(403,'WRITE_AUTHORIZATION_REJECTED');return {fresh,detail};}
  const send=async(original:Readonly<WorkbenchMemberProgressInput>,replay=false)=>{
   if(request.current||kind!=='ticket')return;const abort=new AbortController(),generation=epoch.current,current=captureWorkbenchRead(abort.signal);request.current=abort;setOutcome('preparing');setNotice('正在加载…');let sent=false;
   const active=()=>{current();if(!alive.current||generation!==epoch.current)throw new DOMException('WEB_REPORT_SCOPE_CHANGED','AbortError');};
-  try{const {fresh,detail}=await authorize(abort.signal,true);active();if(!replay&&detail.ticket_version!==original.expected_version)throw new MemberProgressRejected(409,'YXX_VERSION_CONFLICT');if(!workbenchTransportWritable()||!navigator.onLine)throw new ApiError(503,'WORKBENCH_OFFLINE');setPending(original);setReceiptId(original.client_command_id);setOutcome('submitting');sent=true;await webReportApi.publish(id,original,fresh.csrf_token,abort.signal);active();settle();}
+  try{const {fresh,detail}=await authorize(abort.signal,true);active();if(!replay&&detail.ticket_version!==original.expected_version)throw new MemberProgressRejected(409,'YXX_VERSION_CONFLICT');if(!workbenchTransportWritable()||!navigator.onLine)throw new ApiError(503,'WORKBENCH_OFFLINE');submitted.current=original;setPending(original);setReceiptId(original.client_command_id);setOutcome('submitting');sent=true;await webReportApi.publish(id,original,fresh.csrf_token,abort.signal);active();settle();}
   catch(error){if(!alive.current||generation!==epoch.current)return;
    if(error instanceof ApiError&&error.status===401){revokeRead(error);setNotice('登录已过期。重新登录后点击「核对结果」。');setOutcome(pending||sent?'unknown':'failed');return;}
-   if(!sent&&!replay||error instanceof MemberProgressRejected&&!replay){setOutcome('failed');setPending(null);setReceiptId(null);setConfirmed(false);setNotice(error instanceof ApiError&&error.status===403?'当前处理权限已变化，请重新读取。':'没有提交成功。查看最新内容后再确认。');refresh();}
+   if(!sent&&!replay||error instanceof MemberProgressRejected&&!replay){setOutcome('failed');submitted.current=null;setPending(null);setReceiptId(null);setConfirmed(false);setNotice(error instanceof ApiError&&error.status===403?'当前处理权限已变化，请重新读取。':'没有提交成功。查看最新内容后再确认。');refresh();}
    else{setOutcome('unknown');setPending(original);setReceiptId(original.client_command_id);setChecked(false);setNotice('提交结果尚未确认。已保留原操作，请先核对结果。');}
   }finally{if(request.current===abort)request.current=null;}
  };

@@ -1,5 +1,7 @@
 # PC 员工媒体读取
 
+员工接口的会话或主体存储读取失败时，宿主返回可重试的 `503 WORKBENCH_STORAGE_FAILED`。处理见[公共错误约定](../conventions.md)。
+
 [ADR-0050](../../../adr/0050_pc_media_employee_read_and_server_previews.md)；`workbenchMediaEmployeeReadEnabled=false` 为默认值。使用 W 的既有员工认证宿主，不是匿名文件服务。此开关须由 human-v1 JSON 显式设置，同时传给 APP/WORKER；Gateway 不接收。Web 优化依赖原 H5 私有存储、066及070；Worker仍需受信 FFmpeg/FFprobe。生产配置启动前核验依赖。
 
 ## 请求与权限

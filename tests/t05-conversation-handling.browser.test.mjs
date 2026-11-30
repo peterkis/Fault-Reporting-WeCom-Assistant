@@ -47,7 +47,7 @@ test('a temporary draft authorization failure does not trap a read-only detail w
     await browser.evaluate('globalThis.__t05BlockDraftBootstrap=true');
     const tab=await yxxTab(browser,new URL('/workbench/app/',await browser.evaluate('location.origin')).href);
     try{
-      await tab.evaluate(`(()=>{const channel=new BroadcastChannel('wecom-workbench-drafts-v1');channel.postMessage({...${JSON.stringify(scope)},reason:'settled'});channel.close();})()`);
+      await tab.evaluate(`(async()=>{const channel=new BroadcastChannel('wecom-workbench-drafts-v1');channel.postMessage({session_ref:(await (await fetch('/api/lifecycle/bootstrap')).json()).session_ref,...${JSON.stringify(scope)},reason:'settled'});channel.close();})()`);
       await browser.waitFor('globalThis.__t05DraftBootstrapFailed===true');await browser.evaluate('new Promise(resolve=>setTimeout(resolve,100))');
       // The peer stays open. Return to the detail to exercise the user's Close action and drawer exit.
       await browser.command('Page.bringToFront');

@@ -1,4 +1,4 @@
-import {ApiError,UnknownCommandOutcome,captureWorkbenchRead,decodeWorkbenchDateTime} from '../../api/client';
+import {dispatchCommand,ApiError,UnknownCommandOutcome,captureWorkbenchRead,decodeWorkbenchDateTime} from '../../api/client';
 import type {IncidentDetail} from '../../../../../contracts/p2_012_contracts';
 import type {IncidentFollowupReceipt} from '../../../../../contracts/workbench_incident_followup_contracts';
 import type {IncidentOwnerTransferEvent} from '../../../../../contracts/workbench_incident_owner_transfer_contracts';
@@ -116,7 +116,7 @@ export const candidateApi={
     const original=decodeCandidateOperation(operation,operation.candidateId),routes={START_REVIEW:'start-review',REJECT_CANDIDATE:'reject',CONFIRM_INCIDENT:'confirm'};
     const expected=original.action==='CONFIRM_INCIDENT'?original.body.expected_candidate_version:original.body.expected_row_version;
     try{
-      const response=await fetch('/api/incident-candidates/'+original.candidateId+'/'+routes[original.action],{method:'POST',signal,credentials:'same-origin',redirect:'error',cache:'no-store',headers:{accept:'application/json','content-type':'application/json','idempotency-key':original.body.client_command_id,'if-match':'"'+expected+'"',...(csrfToken?{'x-csrf-token':csrfToken}:{})},body:JSON.stringify(original.body)});
+      const response=await dispatchCommand(operation,'/api/incident-candidates/'+original.candidateId+'/'+routes[original.action],{method:'POST',signal,credentials:'same-origin',redirect:'error',cache:'no-store',headers:{accept:'application/json','content-type':'application/json','idempotency-key':original.body.client_command_id,'if-match':'"'+expected+'"',...(csrfToken?{'x-csrf-token':csrfToken}:{})},body:JSON.stringify(original.body)});
       if([401,403,404].includes(response.status))throw new ApiError(response.status,'AUTHORIZATION_REJECTED');
       if(!response.headers.get('content-type')?.startsWith('application/json'))throw new UnknownCommandOutcome();
       const value:unknown=await response.json(),r=object(value);
@@ -203,7 +203,7 @@ async function performIncident(operation:IncidentOperation,csrfToken:string|null
     original.action==='PAUSE_SUBSCRIPTION'||original.action==='RESUME_SUBSCRIPTION'?'subscriptions/'+original.subscriptionId+(original.action==='PAUSE_SUBSCRIPTION'?'/pause':'/resume'):
     {START_INVESTIGATING:'start-investigating',CORRECT_SCOPE:'correct-scope',SET_PRIMARY_TICKET:'primary-ticket',LINK_REPORT:'reports/link',RESOLVE_INCIDENT:'resolve',CLOSE_INCIDENT:'close'}[original.action];
   try{
-    const response=await fetch('/api/incidents/'+original.incidentId+'/'+route,{method:'POST',signal,credentials:'same-origin',redirect:'error',cache:'no-store',headers:{accept:'application/json','content-type':'application/json','idempotency-key':body.client_command_id,'if-match':'"'+body.expected_row_version+'"',...(csrfToken?{'x-csrf-token':csrfToken}:{})},body:JSON.stringify(body)});
+    const response=await dispatchCommand(operation,'/api/incidents/'+original.incidentId+'/'+route,{method:'POST',signal,credentials:'same-origin',redirect:'error',cache:'no-store',headers:{accept:'application/json','content-type':'application/json','idempotency-key':body.client_command_id,'if-match':'"'+body.expected_row_version+'"',...(csrfToken?{'x-csrf-token':csrfToken}:{})},body:JSON.stringify(body)});
     requireCurrent();if([401,403,404].includes(response.status))throw new ApiError(response.status,'AUTHORIZATION_REJECTED');
     if(!response.headers.get('content-type')?.startsWith('application/json'))throw new UnknownCommandOutcome();const value:unknown=await response.json();requireCurrent();const r=object(value);
     if(!response.ok){const error=object(r.error),code=errorCode(error.code);if(r.ok===false&&typeof r.replayed==='boolean'&&error.retryable===false){exact(r,['ok','error','replayed']);exact(error,['code','retryable']);throw new IncidentCommandRefusal(response.status,code);}throw new UnknownCommandOutcome();}

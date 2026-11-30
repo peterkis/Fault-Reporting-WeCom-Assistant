@@ -1,4 +1,4 @@
-import {useScopeCommand} from '../../app/scope-command';
+import {pendingSubmission,useScopeCommand} from '../../app/scope-command';
 import {useEffect,useRef,useState} from 'react';
 import {useQueryClient} from '@tanstack/react-query';
 import {api,ApiError} from '../../api/client';
@@ -44,6 +44,7 @@ export interface AuthorizedDraftOptions<T,C> {
   hasInput:(value:T)=>boolean;serialise:(value:AuthorizedDraftValue<T,C>)=>string;
   decode:(text:string)=>AuthorizedDraftValue<T,C>;commandId:(command:C)=>string;
   authorize:(signal:AbortSignal,copy?:AuthorizedDraftValue<T,C>)=>Promise<boolean>;onAuthorityFailure:(error:unknown)=>void;
+  onMemoryReplay?:(command:C)=>void;
   onRestore:(value:AuthorizedDraftValue<T,C>,retained?:boolean,owned?:DraftHandle)=>void;onOperation:(id:string,preserveInput?:boolean)=>void;onOperationCleared?:(conflict?:boolean)=>void;onSensitiveClear:()=>void;
 }
 export function useAuthorizedDraft<T,C>(options:AuthorizedDraftOptions<T,C>){
@@ -58,15 +59,14 @@ export function useAuthorizedDraft<T,C>(options:AuthorizedDraftOptions<T,C>){
   const handle=useRef<DraftHandle|null>(null),generation=useRef(0),restore=useRef(options.onRestore),latest=useRef<AuthorizedDraftValue<T,C>>({value,pending});
   const timer=useRef<ReturnType<typeof setTimeout>|null>(null),queue=useRef<Promise<void>>(Promise.resolve()),refreshTask=useRef<Promise<void>|null>(null),lastSaved=useRef(''),pendingRevision=useRef<string|undefined>(undefined);
   const callbacks=useRef(options);callbacks.current=options;
-  // With encrypted recovery disabled only the opaque UUID crosses the scope shield.
-  // Existing receipt controls reauthorize the purpose; no command text is restored or resent.
-  const handoff=useRef<string|null>(null);
-  useScopeCommand(scope.principal,scope.kind,scope.id,scope.purpose,()=>{
-    const command=latest.current.pending;
-    return command?protocol.current.commandId(command):operationId??handoff.current;
-  },uuid=>{
-    handoff.current=uuid;setOperationId(uuid);
-    if(!enabled)callbacks.current.onOperation(uuid);
+  const handoff=useRef<{id:string;command:C|null}|null>(null);
+  useScopeCommand(scope.principal,scope.kind,scope.id,scope.purpose,
+    ()=>pendingSubmission(latest.current.pending,protocol.current.commandId,null,!enabled&&Boolean(options.onMemoryReplay))??handoff.current,saved=>{
+    handoff.current=saved;setOperationId(saved.id);
+    if(!enabled){
+      if(saved.command&&callbacks.current.onMemoryReplay)callbacks.current.onMemoryReplay(saved.command);
+      else callbacks.current.onOperation(saved.id);
+    }
   });
   const authorityRequest=useRef<AbortController|null>(null);
   const blankRefreshPending=useRef(false),blankRefreshQueued=useRef(false),blankRefreshDeferred=useRef<{target:DraftHandle;token:number}|null>(null);
@@ -154,7 +154,7 @@ export function useAuthorizedDraft<T,C>(options:AuthorizedDraftOptions<T,C>){
       if(handoff.current&&!copy.handle.operation){
         if(!allowed&&copy.handle.record)await removeSensitiveDraft(copy.handle);
         if(controller.signal.aborted||generation.current!==token)return;
-        callbacks.current.onOperation(handoff.current);setInitialized(true);setStatus('ready');return;
+        callbacks.current.onOperation(handoff.current.id);setInitialized(true);setStatus('ready');return;
       }
       if(!allowed&&!copy.handle.record&&!copy.handle.operation&&!hasInput(latest.current.value)&&!latest.current.pending){setStatus('ready');setMessage('');return;}
       if(!allowed){await removeSensitiveDraft(copy.handle);if(!copy.handle.operation)throw new DraftError('DRAFT_ACTION_REVOKED');}
@@ -292,7 +292,7 @@ export function useAuthorizedDraft<T,C>(options:AuthorizedDraftOptions<T,C>){
   },[enabled,status,operationId]);
   return {enabled,status,message,
     /** The operation the shared draft holds right now (another tab may have replaced it), read without waiting for a render. */
-    currentOperation:():string|null=>handle.current?.operation?.commandId??handoff.current,
+    currentOperation:():string|null=>handle.current?.operation?.commandId??handoff.current?.id??null,
     hasRetainedInput:()=>retainedInput.current!==null,
     hasUnsavedInput:()=>retainedInput.current!==null||!latest.current.pending&&hasInput(latest.current.value)&&encode(latest.current)!==lastSaved.current,
     forgetRetainedInput:()=>{retainedInput.current=null;retainedVisible.current=false;retainedRestore.current=null;cancelTimer();},
@@ -402,7 +402,7 @@ export function useAuthorizedDraft<T,C>(options:AuthorizedDraftOptions<T,C>){
       if(encode(latest.current)!==lastSaved.current)await write({...latest.current});
     },
     async success(commandId:string,preserveInput=false){
-      if(handoff.current===commandId){handoff.current=null;setOperationId(id=>id===commandId?null:id);if(!handle.current?.operation)return true;}
+      if(handoff.current?.id===commandId){handoff.current=null;setOperationId(id=>id===commandId?null:id);if(!handle.current?.operation)return true;}
       if(!enabled)return true;
       cancelTimer();cancelAuthority();
       const token=++generation.current,target=handle.current;
@@ -420,7 +420,7 @@ export function useAuthorizedDraft<T,C>(options:AuthorizedDraftOptions<T,C>){
       return cleaned;
     },
     async knownFailure(commandId:string,preserveShared=false,options:{revalidateBlocked?:boolean;adoptShared?:boolean;notifyLocal?:boolean;notifyReplacement?:boolean;signal?:AbortSignal;requireCurrent?:()=>void}={}){
-      if(handoff.current===commandId){handoff.current=null;setOperationId(id=>id===commandId?null:id);if(!handle.current?.operation)return true;}
+      if(handoff.current?.id===commandId){handoff.current=null;setOperationId(id=>id===commandId?null:id);if(!handle.current?.operation)return true;}
       if(!enabled)return true;
       const target=handle.current,token=generation.current;
       // A temporary restore error may block editing. Only the shared-copy
@@ -531,5 +531,5 @@ export function useNoteDraft({scope,principal,note,pending,onRestore,onOperation
       if(error instanceof ApiError&&error.status===401)void clearSessionAuthorization(client,scope.principal,401,'revoked');
       else if(error instanceof ApiError&&error.status===403&&stage.current==='session')void clearSessionAuthorization(client,scope.principal,403,'revoked');
       else if(error instanceof ApiError&&[403,404].includes(error.status))void clearTicketAuthorization(client,scope.principal,scope.id,error);
-    },onRestore:value=>onRestore({schema:1,note:value.value,pending:value.pending}),onOperation,...(onOperationCleared?{onOperationCleared}:{}),onSensitiveClear});
+    },onMemoryReplay:command=>onRestore({schema:1,note:'',pending:command}),onRestore:value=>onRestore({schema:1,note:value.value,pending:value.pending}),onOperation,...(onOperationCleared?{onOperationCleared}:{}),onSensitiveClear});
 }

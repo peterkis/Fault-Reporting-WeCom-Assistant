@@ -1,5 +1,7 @@
 # Incident 内部处置记录（WBINT-T30）
 
+员工接口的会话或主体存储读取失败时，宿主返回可重试的 `503 WORKBENCH_STORAGE_FAILED`。处理见[公共错误约定](../conventions.md)。
+
 返回 [API 导航](../README.md) · [路径索引](../endpoint-index.md) · [原 Incident](incidents.md) · [执行记录](../../../plans/admin-workbench-integration/execution/t30.md)
 
 状态：`LOCAL_SYNTHETIC_IMPLEMENTED_DEFAULT_OFF`。来源 WBINT-10/A10；2026-10-13 在独立 T30 私树完成原七项所需本地实现与合成验证，功能被测提交 `b44cdc978bfbc0a9db6288c4da792dc023cb639f`。宿主默认关闭，未部署、未连接真实外部服务；父验收、Root 集成和 Issue 收口由父任务处理。

@@ -67,7 +67,7 @@ test('37B R2 a denied read retires an UNKNOWN board claim controller once',suite
   await key(b,'a');await b.waitFor(visible('.board-claim-controller [data-action=check-self-handling]'));
   // Exercise the same object-read invalidation used by another fixture tab.
   // Record transient remounts too: a second 403 can hide them from a final DOM snapshot.
-  await b.evaluate(`(()=>{
+  await b.evaluate(`(async()=>{
     const trace=claimRetirement,selector='.board-claim-controller';
     const observer=new MutationObserver(records=>{
       for(const record of records){
@@ -79,7 +79,7 @@ test('37B R2 a denied read retires an UNKNOWN board claim controller once',suite
     observer.observe(document.body,{subtree:true,childList:true});
     trace.stop=()=>observer.disconnect();trace.revoke=true;
     const channel=new BroadcastChannel('wecom-workbench-drafts-v1');
-    channel.postMessage(${JSON.stringify({principal:principal.id,kind:'ticket',id,purpose:'waiting-cancel',reason:'revoked'})});
+    channel.postMessage({session_ref:(await (await fetch('/api/lifecycle/bootstrap')).json()).session_ref,...${JSON.stringify({principal:principal.id,kind:'ticket',id,purpose:'waiting-cancel',reason:'revoked'})}});
     channel.close();
   })()`);
   try{

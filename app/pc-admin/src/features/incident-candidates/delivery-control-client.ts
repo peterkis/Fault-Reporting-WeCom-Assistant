@@ -1,4 +1,4 @@
-import {ApiError,UnknownCommandOutcome,api,captureWorkbenchRead,readWorkbench} from '../../api/client';
+import {dispatchCommand,ApiError,UnknownCommandOutcome,api,captureWorkbenchRead,readWorkbench} from '../../api/client';
 import {candidateApi} from './client';
 import {decodeIncidentDeliveryAuthority} from '../../../../../shared/workbench-incident-delivery-authority.mjs';
 import {decodeIncidentDeliveryOperation,decodeIncidentDeliveryCapability,decodeIncidentDeliveryResult,decodeIncidentDeliveryReceipt,decodeIncidentDeliveryRefusal,matchesIncidentDeliveryResult} from '../../contracts/workbench-incident-delivery-browser-contracts.mjs';
@@ -22,7 +22,7 @@ export const incidentDeliveryApi={
  async perform(operation:IncidentDeliveryOperation,csrf:string|null,signal:AbortSignal){
   const original=decode(()=>decodeIncidentDeliveryOperation(operation)),current=captureWorkbenchRead(signal);current();
   try{
-   const response=await fetch(prefix(original.incidentId,original.deliveryId)+(original.action==='RETRY'?'/retry':'/reconcile'),{method:'POST',signal,credentials:'same-origin',redirect:'error',cache:'no-store',headers:{accept:'application/json','content-type':'application/json','idempotency-key':original.body.client_command_id,'if-match':'"'+original.body.expected_row_version+'"',...(csrf?{'x-csrf-token':csrf}:{})},body:JSON.stringify(original.body)});current();
+   const response=await dispatchCommand(operation,prefix(original.incidentId,original.deliveryId)+(original.action==='RETRY'?'/retry':'/reconcile'),{method:'POST',signal,credentials:'same-origin',redirect:'error',cache:'no-store',headers:{accept:'application/json','content-type':'application/json','idempotency-key':original.body.client_command_id,'if-match':'"'+original.body.expected_row_version+'"',...(csrf?{'x-csrf-token':csrf}:{})},body:JSON.stringify(original.body)});current();
    if([401,403,404].includes(response.status))throw new ApiError(response.status,'AUTHORIZATION_REJECTED');
    if(!response.headers.get('content-type')?.startsWith('application/json'))throw new UnknownCommandOutcome();
    const value:unknown=await response.json();current();

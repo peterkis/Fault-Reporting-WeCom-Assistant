@@ -138,6 +138,14 @@ export function createConversationWorkbenchHttpServer({ enabled = false, querySe
     throw new TypeError('Workbench HTTP server configuration is invalid.');
   }
 
+  const authenticateRequest=async(request:IncomingMessage)=>{
+    try { return await authenticate(request); }
+    catch(error){
+      if(error instanceof WorkbenchError)throw error;
+      throw new WorkbenchError(WORKBENCH_ERROR_CODES.storageFailed,503);
+    }
+  };
+
   return createServer(async (request, response) => {
     for (const [name, value] of Object.entries(securityHeaders(false))) response.setHeader(name, value);
     try {
@@ -157,8 +165,7 @@ export function createConversationWorkbenchHttpServer({ enabled = false, querySe
       // Existing static/member routes keep their original authentication handlers.
       if (url.pathname==='/workbench/app'||url.pathname.startsWith('/workbench/app/')) {
         if (!enabled) throw new WorkbenchError(WORKBENCH_ERROR_CODES.disabled, 503);
-        let pageAuth;
-        try { pageAuth = await authenticate(request); } catch { pageAuth = null; }
+        const pageAuth = await authenticateRequest(request);
         if (!pageAuth || authExpired(pageAuth)) throw new WorkbenchError(WORKBENCH_ERROR_CODES.unauthenticated, 401);
         await queryService.getBootstrap({ authContext: pageAuth });
       }
@@ -168,8 +175,7 @@ export function createConversationWorkbenchHttpServer({ enabled = false, querySe
       if (url.searchParams.has('access_token') || url.searchParams.has('token') || url.searchParams.has('authorization')) {
         throw new WorkbenchError(WORKBENCH_ERROR_CODES.unauthenticated, 401);
       }
-      let authContext;
-      try { authContext = await (authenticate as WorkbenchAuthenticate)(request); } catch { authContext = null; }
+      let authContext = await authenticateRequest(request);
       if (!authContext) throw new WorkbenchError(WORKBENCH_ERROR_CODES.unauthenticated, 401);
       if (authExpired(authContext)) throw new WorkbenchError(WORKBENCH_ERROR_CODES.authExpired, 401);
       authContext = Object.freeze({ ...authContext, public_origin: publicOrigin });

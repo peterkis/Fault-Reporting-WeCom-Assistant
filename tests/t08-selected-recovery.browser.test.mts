@@ -30,7 +30,7 @@ async function choose(browser:Browser,target:string){
  await browser.waitFor(`(${targetInput})?.value===${JSON.stringify(target)}&&(${targetInput}).disabled===false`);
 }
 function stored(principal:string,ticketId:string,purpose:string){const scope=JSON.stringify([principal,'ticket',ticketId,purpose]);return `new Promise((resolve,reject)=>{
- const open=indexedDB.open('wecom-workbench-drafts-v1',2);open.onerror=()=>reject(open.error);open.onsuccess=()=>{const db=open.result,tx=db.transaction(['drafts','operations'],'readonly'),record=tx.objectStore('drafts').get(${JSON.stringify(scope)}),operation=tx.objectStore('operations').get(${JSON.stringify(scope)});
+ const open=indexedDB.open('wecom-workbench-drafts-v1',3);open.onerror=()=>reject(open.error);open.onsuccess=()=>{const db=open.result,tx=db.transaction(['drafts','operations'],'readonly'),record=tx.objectStore('drafts').get(${JSON.stringify(scope)}),operation=tx.objectStore('operations').get(${JSON.stringify(scope)});
  tx.onerror=()=>reject(tx.error);tx.onabort=()=>{db.close();reject(tx.error);};tx.oncomplete=()=>{db.close();const row=record.result;Promise.resolve(row?crypto.subtle.digest('SHA-256',row.ciphertext):null).then(digest=>resolve({revision:row?.revision??null,operation:operation.result?.commandId??null,ciphertext_sha256:digest?Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join(''):null})).catch(reject);};};})`;}
 
 for(const temporary of [false,true])test(temporary

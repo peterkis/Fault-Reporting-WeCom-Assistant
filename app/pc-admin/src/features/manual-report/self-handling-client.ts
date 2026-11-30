@@ -1,4 +1,4 @@
-import {ApiError,UnknownCommandOutcome,captureWorkbenchRead,workbenchTransportWritable} from '../../api/client';
+import {dispatchCommand,ApiError,UnknownCommandOutcome,captureWorkbenchRead,workbenchTransportWritable} from '../../api/client';
 import {decodeManualSelfHandlingContext,decodeManualSelfHandlingResult} from '../../contracts/workbench-manual-self-handling-browser-contracts.mjs';
 import type {ManualReportSelfHandlingCommand} from '../../contracts/workbench-manual-self-handling-browser-contracts.mjs';
 export class ConfirmedManualSelfHandlingFailure extends ApiError{}
@@ -10,7 +10,7 @@ export const manualSelfHandlingApi={
   },
   async submit(command:ManualReportSelfHandlingCommand,csrf:string|null,signal:AbortSignal){
     if(!workbenchTransportWritable())throw new ApiError(409,'WORKBENCH_REVALIDATION_REQUIRED');
-    const current=captureWorkbenchRead(signal),response=await fetch('/api/workbench/reports/take-and-start',{method:'POST',signal,credentials:'same-origin',cache:'no-store',redirect:'error',headers:{accept:'application/json','content-type':'application/json','idempotency-key':command.client_command_id,...(csrf?{'x-csrf-token':csrf}:{})},body:JSON.stringify(command)});current();
+    const current=captureWorkbenchRead(signal),response=await dispatchCommand(command,'/api/workbench/reports/take-and-start',{method:'POST',signal,credentials:'same-origin',cache:'no-store',redirect:'error',headers:{accept:'application/json','content-type':'application/json','idempotency-key':command.client_command_id,...(csrf?{'x-csrf-token':csrf}:{})},body:JSON.stringify(command)});current();
     if([401,403,404].includes(response.status))throw new ApiError(response.status,'AUTHORIZATION_REJECTED');
     if(!response.headers.get('content-type')?.startsWith('application/json'))throw new UnknownCommandOutcome();
     const body:unknown=await response.json();current();

@@ -1,5 +1,7 @@
 # 个人阅读位置（WBINT-T35，已挂载、默认关闭）
 
+员工接口的会话或主体存储读取失败时，宿主返回可重试的 `503 WORKBENCH_STORAGE_FAILED`。处理见[公共错误约定](../conventions.md)。
+
 W 宿主已装配个人阅读服务、HTTP handler 与正式管理端观察组件，独立 `workbenchPersonalReadEnabled` 默认 `false`。本地隔离证据按精确被测提交记录；接口实现不表示部署启用、真实身份授权、整组 WBINT-12 或 Gate 完成。来源：[T35 #90](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/issues/90)、[WBINT-12](../../../plans/admin-workbench-integration/implementation-plan.md#wbint-12个人已读关注团队待跟进与共享预约)、[ADR-0031](../../../adr/0031_human_workbench_collaboration_policy.md)。当期对象、失败保留及收口范围见 [执行记录](../../../plans/admin-workbench-integration/execution/t35.md)。
 
 ## 入口与闭合合同

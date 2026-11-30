@@ -1,5 +1,7 @@
 # 公共故障候选、关联与订阅
 
+员工接口的会话或主体存储读取失败时，宿主返回可重试的 `503 WORKBENCH_STORAGE_FAILED`。处理见[公共错误约定](../conventions.md)。
+
 返回 [导航](../README.md) · [路径索引](../endpoint-index.md) · [公共约定](../conventions.md)
 
 宿主 W，P2-012 扩展。调用方 [正式PC公共故障](../../../app/pc-admin/src/features/incident-candidates/IncidentCandidates.tsx)。`INCIDENT_CORRELATION_ENABLED` 默认 false；对外通知另有发送开关与授权。实现：[HTTP](../../../app/server/src/p2-012-workbench-http.mts)、[query](../../../app/server/src/p2-012-incident-query.mts)、[commands](../../../app/server/src/p2-012-incident-command-service.mts)、[domain guards](../../../app/server/src/p2-012-domain-contracts.mts)。Incident 是公共故障聚合，不能替代或删除个人 Intake/Ticket。

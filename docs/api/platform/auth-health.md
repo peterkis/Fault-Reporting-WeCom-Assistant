@@ -1,5 +1,7 @@
 # 认证、页面、健康检查与历史试点
 
+W 宿主核验员工 Cookie 会话时遇到存储故障，返回 `503 WORKBENCH_STORAGE_FAILED`，允许重新读取。见[公共错误约定](../conventions.md)。
+
 返回 [导航](../README.md) · [路径索引](../endpoint-index.md) · [公共约定](../conventions.md)
 
 本页同时列 JSON、HTML 和重定向入口；必须按响应 Content-Type 使用。具体 profile 决定 handler 挂载，不能把所有路径视为同一运行实例。

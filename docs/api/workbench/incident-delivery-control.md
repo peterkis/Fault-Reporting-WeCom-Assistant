@@ -1,5 +1,7 @@
 # Incident 分路投递控制（T33，默认关闭）
 
+员工接口的会话或主体存储读取失败时，宿主返回可重试的 `503 WORKBENCH_STORAGE_FAILED`。处理见[公共错误约定](../conventions.md)。
+
 返回 [公共故障](incidents.md) · [会话投递](conversations.md) · [路径索引](../endpoint-index.md)。
 
 宿主 W。实现复用 Incident、Communication Delivery 和原 incident.command_receipt，不新增 Ticket、状态所有权或第二份事件事实源。冻结的 [v1 设计原件](incident-delivery-control-design.md) 和六份原合同保持；本页记录真实实现及 v2 前向扩展。

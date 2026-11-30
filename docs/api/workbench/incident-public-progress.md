@@ -1,5 +1,7 @@
 # Incident 显式安全公开进展（WBINT-T31）
 
+员工接口的会话或主体存储读取失败时，宿主返回可重试的 `503 WORKBENCH_STORAGE_FAILED`。处理见[公共错误约定](../conventions.md)。
+
 返回 [API导航](../README.md) · [路径索引](../endpoint-index.md) · [执行记录](../../../plans/admin-workbench-integration/execution/t31.md)
 
 状态：`LOCAL_SYNTHETIC_IMPLEMENTED_DEFAULT_OFF`。WBINT-10/A10；原功能pin `bdbe6422506b4ab0d77b7c11eeca60df7b172391` 的032八文件15项、034相关六文件32项保留原对象。S1 Worker修补pin `2f18fbec1ec19c8a07394ac6d7bba0ba2e2476ec` 的040受影响六文件19项通过；S2最终功能pin `84093163c703b583bbc4a6cfa35ab3463c6eb543` 的046两个真实403/401分支与047三项既有恢复风险通过。这些不同范围不相加包装成一次整票总数。纯文档后继不重绑被测对象。父独立审查、验收、集成和Issue收口另行记录；没有部署、真实外发或Gate批准。原SOURCE合同/首例和D记录保留其原身份，不能改称当时已运行。

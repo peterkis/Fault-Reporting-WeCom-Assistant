@@ -1,3 +1,4 @@
+import {wasCommandDispatched} from '../../api/client';
 import {useScopeCommand} from '../../app/scope-command';
 import {Button as HButton} from '../../design/components/Button/Button';
 import {Form as HForm,Input as HInput,Label as HLabel} from "@heroui/react";
@@ -16,7 +17,7 @@ export function GroupNameEditor({group,principal,onSaved,onDenied,onBlockedChang
   const [pending,setPending]=useState<SourceGroupNameCommand|null>(null),[denied,setDenied]=useState(false),[reading,setReading]=useState(false);
   const client=useQueryClient(),request=useRef<AbortController|null>(null);
   const original=useRef<SourceGroupNameCommand|null>(null);
-  useScopeCommand(principal.principal_id,'source-group',group.ref,'name',()=>original.current,command=>{
+  useScopeCommand(principal.principal_id,'source-group',group.ref,'name',()=>wasCommandDispatched(original.current)?original.current:null,command=>{
     original.current=command;setPending(command);setState('unknown');setMessage('上次保存结果未确认，可按原操作编号重新提交。');
   });
   const refresh=async()=>{await Promise.all([client.invalidateQueries({queryKey:['board',principal.principal_id]}),client.invalidateQueries({queryKey:['detail',principal.principal_id]}),client.invalidateQueries({queryKey:['source-groups',principal.principal_id]})]);};

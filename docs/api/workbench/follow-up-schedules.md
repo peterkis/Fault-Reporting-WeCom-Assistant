@@ -8,6 +8,8 @@ tested_head: 7ec7b3ec73cd2f1fc67f839582b4aad4bd34caa3
 timezone: Asia/Shanghai
 ---
 
+员工接口的会话或主体存储读取失败时，宿主返回可重试的 `503 WORKBENCH_STORAGE_FAILED`。处理见[公共错误约定](../conventions.md)。
+
 # 工单共享跟进时间（WBINT-T37）
 
 返回 [API 导航](../README.md) · [HTTP 索引](../endpoint-index.md) · [工单](tickets.md) · [执行记录](../../../plans/admin-workbench-integration/execution/t37.md)

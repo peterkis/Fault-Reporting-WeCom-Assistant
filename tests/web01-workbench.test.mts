@@ -203,6 +203,8 @@ interface ReadObserver {
   getCurrentResult():{isSuccess:boolean};
 }
 type ScopeProbePhase={phase:'checking'}|{phase:'verified';presented:()=>void}|{phase:'unavailable';retry:()=>void}|null;
+type NoteCommand={client_command_id:string;expected_version:number;reason_code:'WORKBENCH_INTERNAL_NOTE';note:string;external_visible:false};
+type ProgressCommand={client_command_id:string;expected_version:number;summary:string;estimated_at:null};
 interface ScopeTestBundle {
   client:ScopeTestCache;
   useUiStore:{
@@ -210,6 +212,8 @@ interface ScopeTestBundle {
     subscribe(listener:(state:{scopeRecovery:ScopeProbePhase})=>void):()=>void;
   };
   api:{
+    addInternalNote(id:string,command:NoteCommand,csrf:string,signal:AbortSignal):Promise<unknown>;
+    follow(item:{kind:'ticket';id:string},command:{client_command_id:string;canonical_item:{kind:'ticket';id:string};expected_follow_version:string;following:boolean},csrf:string,signal:AbortSignal):Promise<unknown>;
     bootstrap(signal:AbortSignal):Promise<{principal_id:string;roles:string[];csrf_token:string|null;session_ref?:string}>;
     board(column:'active',range:'recent',cursor:string|null,signal:AbortSignal):Promise<BoardPage>;
     detail(kind:'ticket',id:string,cursor:null,signal:AbortSignal):Promise<WorkbenchDetail>;
@@ -218,6 +222,9 @@ interface ScopeTestBundle {
   subscribeWorkbenchInvalidation(client:ScopeTestCache):()=>void;
   attachScopeCommand<T>(client:ScopeTestCache,key:CacheKey,read:()=>T|null,restore:(value:T)=>void):()=>void;
   conversations:{control(id:string,action:string,command:{client_command_id:string;expected_row_version:number},csrf:string,signal:AbortSignal):Promise<unknown>};
+  purgeDrafts(filter:{principal:string;reason:'revoked'|'logout-unknown';session_ref?:string}):Promise<void>;
+  pendingSubmission<T>(intent:T|null,idOf:(intent:T)=>string,receiptId:string|null,retain:boolean):{id:string;command:T|null}|null;
+  progress:{publish(id:string,input:ProgressCommand,csrf:string,signal:AbortSignal):Promise<unknown>;receipt(id:string,uuid:string,signal:AbortSignal):Promise<{state:string}>};
   purged:{principal:string;kind?:string;id?:string;purpose?:string}[];
   withScopeProof<T>(signal:AbortSignal,read:()=>Promise<T>,repeat?:boolean,resource?:string):Promise<T>;
   ApiError:new(status:number,code:string)=>Error;
@@ -236,11 +243,13 @@ async function scopeTestRuntime(t:TestContext):Promise<ScopeTestBundle>{
       return id==='../features/drafts/encrypted-drafts'&&importer?.endsWith('/app/authorization.ts')?probe+'-drafts':null;
     },
     load:id=>id===probe+'-drafts'?`import {purgeDrafts as purge} from '/app/pc-admin/src/features/drafts/encrypted-drafts.ts';
-      export {subscribeDrafts} from '/app/pc-admin/src/features/drafts/encrypted-drafts.ts';
+      export {bindDraftLogin,subscribeDrafts} from '/app/pc-admin/src/features/drafts/encrypted-drafts.ts';
       export const purged=[];export function purgeDrafts(filter,...options){purged.push(filter);return purge(filter,...options);}`:id===probe?`import {createWorkbenchQueryClient} from '/app/pc-admin/src/app/authorization.ts';
       export const client=createWorkbenchQueryClient();
       export {enterScopeReadRoute,subscribeWorkbenchInvalidation} from '/app/pc-admin/src/app/authorization.ts';
-      export {attachScopeCommand} from '/app/pc-admin/src/app/scope-command.ts';
+      export {purgeDrafts} from '/app/pc-admin/src/features/drafts/encrypted-drafts.ts';
+      export {webReportApi as progress} from '/app/pc-admin/src/features/web-report/client.ts';
+      export {pendingSubmission,attachScopeCommand} from '/app/pc-admin/src/app/scope-command.ts';
       export {conversations} from '/app/pc-admin/src/features/conversations/client.ts';
       export {purged} from '${probe}-drafts';
       export {useUiStore} from '/app/pc-admin/src/app/ui-store.ts';
@@ -255,7 +264,7 @@ async function scopeTestRuntime(t:TestContext):Promise<ScopeTestBundle>{
   const previousWindow=Object.getOwnPropertyDescriptor(globalThis,'window');
   Object.defineProperty(globalThis,'window',{value:new EventTarget(),configurable:true});
   t.after(()=>{if(previousWindow)Object.defineProperty(globalThis,'window',previousWindow);else Reflect.deleteProperty(globalThis,'window');});
-  const bundle:ScopeTestBundle=await import('data:text/javascript;base64,'+Buffer.from(entry.code).toString('base64'));
+  const bundle:ScopeTestBundle=await import('data:text/javascript;base64,'+Buffer.from(entry.code).toString('base64')+'#'+randomUUID());
   bundle.useUiStore.getState().reset();bundle.purged.length=0;
   bundle.client.setQueryDefaults([],{gcTime:Infinity});
   t.after(()=>bundle.client.clear());
@@ -591,4 +600,149 @@ test('bootstrap principal lookup distinguishes storage failure from confirmed no
   await assert.rejects(query.principal({principal_id:'invalid'}),{status:403,code:'P2_016_FORBIDDEN'});
   const absent=createP2016TicketQuery({enabled:true,pool:{query:async()=>({command:'SELECT',oid:0,fields:[],rowCount:0,rows:[]})}});
   await assert.rejects(absent.principal({principal_id:scopeActor}),{status:403,code:'P2_016_FORBIDDEN'});
+});
+
+test('catalog retry exhausts locally, clears old catalog data and preserves the verified login and Ticket UUID',async t=>{
+  const {client,api,enterScopeReadRoute,readServiceCatalog}=await scopeTestRuntime(t);
+  const key=['workbench-service-catalog',scopeActor,null],controller=new AbortController();
+  const leave=enterScopeReadRoute(client);t.after(leave);
+  client.setQueryData(['session'],cookieSession);client.setQueryData(scopeCommand,'original');
+  client.setQueryData(key,{catalog_version:'old'});
+  let reads=0,checks=0,release:undefined|(()=>void);
+  t.mock.method(globalThis,'fetch',async()=>{reads++;return Response.json({error:{code:'P2_016_SCOPE_SNAPSHOT_CHANGED',retryable:true}},{status:403});});
+  t.mock.method(api,'bootstrap',async()=>{checks++;await new Promise<void>(resolve=>{release=resolve;});return cookieSession;});
+  const first=assert.rejects(readServiceCatalog(controller.signal));
+  await untilScope(()=>release!==undefined);
+  assert.equal(client.getQueryData(key),undefined);
+  controller.abort();assert.ok(release);release();await first;
+  await assert.rejects(client.fetchQuery({queryKey:key,queryFn:({signal})=>readServiceCatalog(signal)}),{status:403});
+  assert.deepEqual({reads,checks},{reads:2,checks:1});
+  assert.equal(client.getQueryData(key),undefined);
+  assert.deepEqual(client.getQueryData(['session']),cookieSession);
+  assert.equal(client.getQueryData(scopeCommand),'original');
+});
+
+function mockBrowserStorage(t:TestContext,value:object|undefined){
+  const previous=Object.getOwnPropertyDescriptor(globalThis,'indexedDB'),secure=Object.getOwnPropertyDescriptor(globalThis,'isSecureContext');
+  Object.defineProperty(globalThis,'indexedDB',{value,configurable:true});Object.defineProperty(globalThis,'isSecureContext',{value:true,configurable:true});
+  t.after(()=>{
+    if(previous)Object.defineProperty(globalThis,'indexedDB',previous);else Reflect.deleteProperty(globalThis,'indexedDB');
+    if(secure)Object.defineProperty(globalThis,'isSecureContext',secure);else Reflect.deleteProperty(globalThis,'isSecureContext');
+  });
+}
+
+test('the old login cannot delete the replacement login’s stored rows or deliver revocation into its workbench',async t=>{
+  const old=await scopeTestRuntime(t),fresh=await scopeTestRuntime(t);
+  const loginA={...cookieSession,session_ref:'a'.repeat(64)},loginB={...cookieSession,session_ref:'b'.repeat(64)};
+  old.client.setQueryData(['session'],loginA);fresh.client.setQueryData(['session'],loginB);
+  fresh.client.setQueryData(scopeCommand,'B-uuid');
+  const off=fresh.subscribeWorkbenchInvalidation(fresh.client),peer=new BroadcastChannel('wecom-workbench-drafts-v1');
+  t.after(()=>{off();peer.close();});
+  const received=new Promise<unknown>(resolve=>{peer.onmessage=event=>resolve(event.data);});
+  // The transaction must read the recorded login before touching either bounded store or the epoch.
+  let commits=0;
+  const touched:string[]=[];
+  mockBrowserStorage(t,{databases:async()=>[{name:'wecom-workbench-drafts-v1'}],open(_name:string,version:number){
+    assert.equal(version,3);
+    const request={onsuccess:()=>{},result:{close(){},transaction(){
+      const tx={oncomplete:()=>{},objectStore(name:string){
+        touched.push(name);assert.equal(name,'control');
+        return {get(key:string){
+          assert.equal(key,'login:'+scopeActor);
+          const read={onsuccess:()=>{},result:loginB.session_ref};
+          queueMicrotask(()=>{read.onsuccess();commits++;tx.oncomplete();});return read;
+        }};
+      }};return tx;
+    }}};
+    queueMicrotask(()=>request.onsuccess());return request;
+  }});
+  assert.throws(()=>old.client.setQueryData(['session'],loginB),{status:403});
+  assert.deepEqual(await received,{principal:scopeActor,reason:'revoked',session_ref:loginA.session_ref});
+  await untilScope(()=>commits===1);await tick();
+  assert.deepEqual(touched,['control']);
+  assert.deepEqual(fresh.client.getQueryData(['session']),loginB);
+  assert.equal(fresh.client.getQueryData(scopeCommand),'B-uuid');
+});
+
+test('production logout-unknown reaches a held bootstrap before draft storage exists or when storage fails',async t=>{
+  const sending=await scopeTestRuntime(t),peer=await scopeTestRuntime(t);
+  const login={...cookieSession,session_ref:'d'.repeat(64)};
+  const off=peer.subscribeWorkbenchInvalidation(peer.client);t.after(off);
+  for(const fails of [false,true]){
+    mockBrowserStorage(t,fails?undefined:{databases:async()=>[]});
+    peer.useUiStore.getState().reset();
+    peer.client.setQueryData(['session'],login);peer.client.setQueryData(scopeCommand,'old');
+    sending.client.setQueryData(['session'],login);
+    let held:AbortSignal|undefined,release=()=>{};
+    const bootstrap=t.mock.method(peer.api,'bootstrap',async(signal:AbortSignal)=>{
+      held=signal;await new Promise<void>(resolve=>{release=resolve;});return login;
+    });
+    const pending=assert.rejects(peer.withScopeProof(new AbortController().signal,()=>Promise.reject(new peer.ApiError(403,'P2_016_SCOPE_SNAPSHOT_CHANGED'))));
+    await untilScope(()=>Boolean(held));
+    const purge=sending.purgeDrafts({principal:scopeActor,reason:'logout-unknown'});
+    if(fails)await assert.rejects(purge,/DRAFT_STORAGE_UNAVAILABLE/);else await purge;
+    await untilScope(()=>held?.aborted===true);release();await pending;
+    assert.equal(peer.client.getQueryData(['session']),undefined);assert.equal(peer.client.getQueryData(scopeCommand),undefined);
+    bootstrap.mock.restore();
+  }
+});
+
+test('Item Follow interrupted before dispatch makes no POST and hands off no receipt ID',async t=>{
+  const {api,client,pendingSubmission,withScopeProof,ApiError,attachScopeCommand}=await scopeTestRuntime(t);
+  client.setQueryData(['session'],cookieSession);t.mock.method(api,'bootstrap',async()=>cookieSession);
+  const item={kind:'ticket' as const,id:scopeTicket},command={client_command_id:randomUUID(),canonical_item:item,following:true,expected_follow_version:'0'};
+  let posts=0;
+  t.mock.method(globalThis,'fetch',async()=>{posts++;throw new Error('synthetic lost response');});
+  const capture=()=>pendingSubmission(command,value=>value.client_command_id,null,false);
+  const key=['scope-command',scopeActor,'ticket',scopeTicket,'follow'];
+  const off=attachScopeCommand(client,key,capture,()=>assert.fail());
+  const stopped=new AbortController();
+  let reads=0;
+  await withScopeProof(new AbortController().signal,async()=>{
+    if(++reads===1)throw new ApiError(403,'P2_016_SCOPE_SNAPSHOT_CHANGED');
+    return retainedTicket;
+  });
+  off();stopped.abort();
+  assert.equal(client.getQueryData(key),undefined);
+  assert.equal(capture(),null);
+  await assert.rejects(api.follow(item,command,cookieSession.csrf_token,stopped.signal));
+  assert.equal(posts,0);assert.equal(capture(),null);
+  await assert.rejects(api.follow(item,command,cookieSession.csrf_token,new AbortController().signal));
+  assert.equal(posts,1);assert.deepEqual(capture(),{id:command.client_command_id,command:null});
+});
+
+test('memory-only note and public progress retain their exact explicit replay across a scope recovery',async t=>{
+  const {client,api,progress,attachScopeCommand,pendingSubmission,withScopeProof,ApiError}=await scopeTestRuntime(t);
+  client.setQueryData(['session'],cookieSession);
+  const note:NoteCommand={client_command_id:randomUUID(),expected_version:7,note:'synthetic private note',reason_code:'WORKBENCH_INTERNAL_NOTE',external_visible:false};
+  const update:ProgressCommand={client_command_id:randomUUID(),expected_version:9,estimated_at:null,summary:'synthetic progress'};
+  const requests:{path:string;id:string|null;body:unknown}[]=[];
+  t.mock.method(globalThis,'fetch',async(path:string,init:RequestInit)=>{
+    if(init.method!=='POST'){
+      assert.ok(path.endsWith('/member-progress/commands/'+update.client_command_id));
+      return Response.json({state:'UNKNOWN',client_command_id:update.client_command_id,ticket_id:scopeTicket});
+    }
+    requests.push({path,id:new Headers(init.headers).get('idempotency-key'),body:init.body});throw new Error('response lost');
+  });
+  t.mock.method(api,'bootstrap',async()=>cookieSession);
+  const signal=new AbortController().signal;
+  async function check<C extends {client_command_id:string}>(purpose:string,command:C,submit:(value:C)=>Promise<unknown>){
+    const key=['scope-command',scopeActor,'ticket',scopeTicket,purpose];
+    const capture=()=>pendingSubmission(command,value=>value.client_command_id,null,true);
+    assert.equal(capture(),null);await assert.rejects(submit(command));
+    const before=requests.length;
+    const old=attachScopeCommand(client,key,capture,()=>assert.fail());
+    let mismatch=true;
+    await withScopeProof(signal,async()=>{if(mismatch){mismatch=false;throw new ApiError(403,'P2_016_SCOPE_SNAPSHOT_CHANGED');}return retainedTicket;});
+    old();
+    const restored:C[]=[];
+    const off=attachScopeCommand<NonNullable<ReturnType<typeof capture>>>(client,key,()=>null,saved=>{assert.ok(saved.command);restored.push(saved.command);});
+    off();assert.equal(requests.length,before);
+    if(purpose==='member-progress')assert.equal((await progress.receipt(scopeTicket,command.client_command_id,signal)).state,'UNKNOWN');
+    const [retry]=restored;assert.ok(retry);await assert.rejects(submit(retry));
+    assert.equal(requests.length,before+1);assert.equal(requests[before]?.id,command.client_command_id);
+    assert.deepEqual(requests[before],requests[before-1]);assert.equal(requests[before]?.body,JSON.stringify(command));
+  }
+  await check('internal-note',note,value=>api.addInternalNote(scopeTicket,value,cookieSession.csrf_token,signal));
+  await check('member-progress',update,value=>progress.publish(scopeTicket,value,cookieSession.csrf_token,signal));
 });

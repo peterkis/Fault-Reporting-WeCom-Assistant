@@ -216,6 +216,10 @@ export function ItemFollow({requested,item,principal,readReady,onBlockedChange,h
     setMessage('本机恢复记录暂未清理；请只读核对原操作。');
    }
   };
+  const abandonUnsent=()=>{
+   if(optimistic&&!dispatched)removeOptimisticOverlay(principal.principal_id,itemKey,'follow',command.client_command_id);
+  };
+  controller.signal.addEventListener('abort',abandonUnsent,{once:true});
   const timerId=optimistic?window.setTimeout(()=>{
    if(!current()||request.current!==controller)return;
    timedOut=true;
@@ -344,7 +348,7 @@ export function ItemFollow({requested,item,principal,readReady,onBlockedChange,h
    else if(error instanceof ApiError&&[401,403,404].includes(error.status))await rejectedPurpose(error,command.client_command_id,controller,current);
    else if(!undo&&postRejection!==null&&error===postRejection)await terminal(command.client_command_id,null,controller,current,optimistic,postRejection,useRecoveryStore);
    else{setSuppressToast(false);markOptimisticUnknown(principal.principal_id,itemKey,'follow',command.client_command_id);setState('unknown');setMessage('关注结果未知；请只读核对原操作，或明确重放同一原操作。');}
-  }finally{if(timerId!==undefined)window.clearTimeout(timerId);if(preparation&&!dispatched)await releasePreparation();if(generation.current===token){request.current=null;setInFlight(false);}}
+  }finally{controller.signal.removeEventListener('abort',abandonUnsent);if(timerId!==undefined)window.clearTimeout(timerId);if(preparation&&!dispatched)await releasePreparation();if(generation.current===token){request.current=null;setInFlight(false);}}
  }
  async function checkOriginal(){
   if(request.current||!commandId||probing||draft.status==='loading')return;

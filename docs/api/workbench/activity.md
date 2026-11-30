@@ -1,5 +1,7 @@
 # 当前查看与编辑活动（WBINT-T39）
 
+员工接口的会话或主体存储读取失败时，宿主返回可重试的 `503 WORKBENCH_STORAGE_FAILED`。处理见[公共错误约定](../conventions.md)。
+
 返回 [导航](../README.md) · [路径索引](../endpoint-index.md) · [实时事件](../platform/realtime.md)
 
 2026-10-15 当前状态：活动 HTTP 与正式前端已实现，默认 `workbenchActivityEnabled=false`。本地完整七项验证完成，待父任务验收／独立集成。实际运行 source `f4cbf647f018d2efffb28b7e7a0758190da863bf`／tree `19701963f5d9f4c839f38630651552d5c239f426`／manifest `f1c736f316d5c7dd808d557ee038442817eb3af0d828d4002a313703649a4fd6`；严格类型、一次构建、最终制品核验、本票20项分段 case 与相关消费者证据见 [当前执行记录](../../../plans/admin-workbench-integration/execution/t39.md)。后台验证使用受控 visibility 输入配合真实 DOM／HTTP／SSE；原生 OS 后台未另行声称。原 first、三份合同及46 SQL保持；无数据库变更。本文档后继不重绑运行对象，也不宣称部署或 Gate。

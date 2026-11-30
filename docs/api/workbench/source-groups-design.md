@@ -1,5 +1,7 @@
 # 管理端来源群名称
 
+员工接口的会话或主体存储读取失败时，宿主返回可重试的 `503 WORKBENCH_STORAGE_FAILED`。处理见[公共错误约定](../conventions.md)。
+
 日期：2026-10-07。状态：本地实现，新宿主选项 `sourceGroupDirectoryEnabled` 默认 false；真实库迁移、启用和部署尚未执行。名称由管理员确认，不冒充企业微信自动返回的群名。
 
 返回 [接口导航](../README.md) · [看板](board.md) · [群回调实测](../integrations/wecom-message-callback.md)。决策：[ADR-0030](../../../adr/0030_admin_confirmed_source_group_names.md)。

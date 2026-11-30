@@ -1,5 +1,7 @@
 # T42 看板合法动作与本地表单路由
 
+员工接口的会话或主体存储读取失败时，宿主返回可重试的 `503 WORKBENCH_STORAGE_FAILED`。处理见[公共错误约定](../conventions.md)。
+
 本页对应 Issue97／WBINT-15 A15。本地隔离实现和定向验证已完成，父原七验收、独立合并及 GitHub 关闭另行执行。功能被测提交 `86190fc4d8fd96a6300d3f4b7c6c19e0638fa662`，MF `4a4d4826870894067e156d313043cc6bd52d72482d54cfb0a65f6c8e9bee9aa3`；文档普通后继不重绑该对象。运行范围和历史失败见 [本票执行记录](../../../plans/admin-workbench-integration/execution/t42.md)。所有持久开关仍默认 false，无真实外部发送或部署。
 
 ## 输入、输出与现有业务入口

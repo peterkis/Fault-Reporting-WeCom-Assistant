@@ -1,4 +1,4 @@
-import {ApiError,UnknownCommandOutcome,captureWorkbenchRead,workbenchTransportWritable} from '../../api/client';
+import {dispatchCommand,ApiError,UnknownCommandOutcome,captureWorkbenchRead,workbenchTransportWritable} from '../../api/client';
 import type {ReviewResolveAndStartCommand,ReviewResolveAndStartResult} from '../../../../../contracts/workbench_review_start_contracts';
 import type {ReviewStartContext} from '../../../../../contracts/workbench_review_start_context_contracts';
 import type {ReviewStartReceipt} from '../../../../../contracts/workbench_review_start_receipt_contracts';
@@ -84,7 +84,7 @@ export const reviewStartApi={
   async perform(reviewId:string,command:ReviewResolveAndStartCommand,csrfToken:string|null,signal:AbortSignal):Promise<ReviewResolveAndStartResult>{
     if(!workbenchTransportWritable())throw new ApiError(503,'TRANSPORT_RECOVERY_REQUIRED');
     const current=captureWorkbenchRead(signal);
-    try{const response=await fetch('/api/manual-reviews/'+encodeURIComponent(reviewId)+'/resolve-and-start',{method:'POST',signal,credentials:'same-origin',redirect:'error',cache:'no-store',
+    try{const response=await dispatchCommand(command,'/api/manual-reviews/'+encodeURIComponent(reviewId)+'/resolve-and-start',{method:'POST',signal,credentials:'same-origin',redirect:'error',cache:'no-store',
       headers:{accept:'application/json','content-type':'application/json','idempotency-key':command.client_command_id,'if-match':'"'+command.expected_row_version+'"',...(csrfToken?{'x-csrf-token':csrfToken}:{})},body:JSON.stringify(command)});current();
       return decodeResult(await body(response,current),reviewId,command);
     }catch(error){if(error instanceof ApiError&&error.code!=='INVALID_RESPONSE')throw error;throw new UnknownCommandOutcome();}

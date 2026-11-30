@@ -2,7 +2,7 @@ import {MutationCache,QueryCache,QueryClient,replaceEqualDeep,type Query} from '
 import {api,ApiError,advanceWorkbenchAuthorizationEpoch,captureWorkbenchRead,ConfirmedClaimRejection,installScopeReadRecovery,scopeSnapshotChanged,type Principal} from '../api/client';
 import {captureScopeCommands} from './scope-command';
 import {useUiStore} from './ui-store';
-import {purgeDrafts,subscribeDrafts} from '../features/drafts/encrypted-drafts';
+import {bindDraftLogin,purgeDrafts,subscribeDrafts} from '../features/drafts/encrypted-drafts';
 import {closeDesktopSession,desktopHost} from '../desktop/host';
 import {clearWorkbenchToasts} from './ToastFeedback';
 import {clearSelfWrites} from '../design/motion/self-write';
@@ -173,7 +173,7 @@ function visibleSessionCsrf(){
 export function subscribeWorkbenchInvalidation(client:QueryClient){
     try{return subscribeDrafts(value=>{
       if(value.principal!==client.getQueryData<Principal>(['session'])?.principal_id)return;
-      if(value.reason==='logout'||value.reason==='logout-unknown')clearSessionView(client,undefined,value.reason==='logout'?'已退出登录，本机草稿已清除。':'退出结果未确认，请重新登录。');
+      if(value.reason==='logout'||value.reason==='logout-unknown')clearSessionView(client,undefined,value.reason==='logout'?'已在另一页面退出，请重新登录。':'退出结果未确认，请重新登录。');
       else if(value.reason==='revoked'){
         if(value.kind==='ticket'&&value.id&&['waiting-requester','waiting-vendor','waiting-resume','waiting-cancel'].includes(value.purpose??''))void client.invalidateQueries({queryKey:['ticket-command-context',value.principal,value.id]});
         else if(value.kind==='ticket'&&value.id&&value.purpose==='ticket-unassign')void clearTicketUnassignView(client,value.principal,value.id,new ApiError(404,'AUTHORIZATION_REJECTED'));
@@ -224,6 +224,11 @@ function configureScopeReadRecovery(client:QueryClient){
         }
       }
       if(!owner||owner.principal_id!==identity.principal_id||!owner.session_ref)owners.set(entry,identity);
+      if(identity.session_ref)bindDraftLogin(identity.principal_id,identity.session_ref,()=>sessionEntry()===entry&&cachedSession()?.session_ref===identity.session_ref,async()=>{
+        if(sessionEntry()!==entry)return false;
+        const fresh=await api.bootstrap(new AbortController().signal);
+        return sessionEntry()===entry&&identity.principal_id===fresh.principal_id&&identity.session_ref===fresh.session_ref;
+      });
     }
     return replaceEqualDeep(previous,next);
   }});
@@ -322,7 +327,7 @@ export function createWorkbenchQueryClient(){
   },onError(error,query){
     if(query.queryKey[0]!=='session'&&typeof query.queryKey[1]==='string'&&query.queryKey[1]!==sessionPrincipal())return;
     if(error instanceof ApiError&&error.status===401)void clearSessionAuthorization(client,sessionPrincipal(),401,'revoked');
-    else if(error instanceof ApiError&&error.status===403&&['session','board','workbench-service-catalog','conversations'].includes(String(query.queryKey[0])))void clearSessionAuthorization(client,sessionPrincipal(),403,'revoked');
+    else if(error instanceof ApiError&&error.status===403&&['session','board','conversations'].includes(String(query.queryKey[0])))void clearSessionAuthorization(client,sessionPrincipal(),403,'revoked');
     else if(error instanceof ApiError&&[403,404].includes(error.status)){
       if(query.queryKey[0]==='source-groups')void clearSourceGroupAuthorization(client,query.queryKey[1],error);
       else if(query.queryKey[0]==='ticket-unassign-targets')void clearTicketUnassignView(client,query.queryKey[1],query.queryKey[2],error);

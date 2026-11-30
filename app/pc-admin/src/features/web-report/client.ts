@@ -1,4 +1,4 @@
-import {ApiError,UnknownCommandOutcome,captureWorkbenchRead,readWorkbench} from '../../api/client';
+import {dispatchCommand,ApiError,UnknownCommandOutcome,captureWorkbenchRead,readWorkbench} from '../../api/client';
 import {decodeWebReport,decodeMemberProgressResult,decodeMemberProgressReceipt} from '../../../../../shared/workbench-web-report-browser-contracts.mjs';
 import type {WorkbenchWebMedia,WorkbenchMemberProgressInput} from '../../../../../contracts/workbench_web_report_contracts';
 export class MemberProgressRejected extends ApiError {}
@@ -10,7 +10,7 @@ export const webReportApi={
  view:(kind:string,id:string,signal:AbortSignal)=>readWorkbench(prefix(kind,id),signal,raw=>decoded(()=>decodeWebReport(raw,{kind,id}))),
  receipt:(ticketId:string,commandId:string,signal:AbortSignal)=>readWorkbench('/api/tickets/'+encodeURIComponent(ticketId)+'/member-progress/commands/'+encodeURIComponent(commandId),signal,raw=>decoded(()=>decodeMemberProgressReceipt(raw,{ticketId,commandId}))),
  async publish(ticketId:string,input:WorkbenchMemberProgressInput,csrf:string|null,signal:AbortSignal){
-  const current=captureWorkbenchRead(signal);const response=await fetch('/api/tickets/'+encodeURIComponent(ticketId)+'/member-progress',{method:'POST',signal,credentials:'same-origin',redirect:'error',cache:'no-store',headers:{accept:'application/json','content-type':'application/json','idempotency-key':input.client_command_id,'if-match':'"'+input.expected_version+'"',...(csrf?{'x-csrf-token':csrf}:{})},body:JSON.stringify(input)});current();
+  const current=captureWorkbenchRead(signal);const response=await dispatchCommand(input,'/api/tickets/'+encodeURIComponent(ticketId)+'/member-progress',{method:'POST',signal,credentials:'same-origin',redirect:'error',cache:'no-store',headers:{accept:'application/json','content-type':'application/json','idempotency-key':input.client_command_id,'if-match':'"'+input.expected_version+'"',...(csrf?{'x-csrf-token':csrf}:{})},body:JSON.stringify(input)});current();
   let raw:unknown;try{raw=await response.json();}catch{throw new UnknownCommandOutcome();}current();
   if(!response.ok){
    if([400,409,422].includes(response.status)&&raw&&typeof raw==='object'&&!Array.isArray(raw)){const error=Reflect.get(raw,'error');if(error&&typeof error==='object'&&!Array.isArray(error)){const code=Reflect.get(error,'code');if(typeof code==='string'&&['YXX_INPUT_INVALID','YXX_VERSION_CONFLICT','YXX_COMMAND_CONFLICT','P2_016_INPUT_INVALID','P2_016_VERSION_CONFLICT'].includes(code)&&Reflect.get(error,'retryable')===false)throw new MemberProgressRejected(response.status,code);}}

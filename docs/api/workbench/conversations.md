@@ -1,5 +1,7 @@
 # 会话、人工沟通与投递
 
+员工接口的会话或主体存储读取失败时，宿主返回可重试的 `503 WORKBENCH_STORAGE_FAILED`。处理见[公共错误约定](../conventions.md)。
+
 返回 [导航](../README.md) · [路径索引](../endpoint-index.md) · [公共约定](../conventions.md)
 
 2026-10-17 会话增量：[联系人收件箱、相关主题与显式聊天投影](conversation-inbox.md)使用独立默认关闭开关；本页原默认接口与历史验证记录保持原合同。

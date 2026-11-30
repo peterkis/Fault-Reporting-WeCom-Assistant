@@ -1,5 +1,7 @@
 # 统一关闭与恢复（卡 27C-A）
 
+员工接口的会话或主体存储读取失败时，宿主返回可重试的 `503 WORKBENCH_STORAGE_FAILED`。处理见[公共错误约定](../conventions.md)。
+
 决策：[ADR-0056](../../../adr/0056_unified_closure_reasons_notify_and_restore.md)。宿主 W，沿原工作台身份、READ、Origin/CSRF、principal-scoped ledger、Idempotency-Key 与 If-Match；不授权真实发送或部署。原生命周期开关默认 false，不增加关闭规则兼容开关。
 
 ## 接口

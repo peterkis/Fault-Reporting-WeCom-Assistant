@@ -1,5 +1,7 @@
 # 站内提醒与本浏览器偏好（WBINT-T40）
 
+员工接口的会话或主体存储读取失败时，宿主返回可重试的 `503 WORKBENCH_STORAGE_FAILED`。处理见[公共错误约定](../conventions.md)。
+
 本票提供默认关闭的只读提醒投影及正式工作台界面。当前本地隔离验证与父验收状态见 [T40 执行记录](../../../plans/admin-workbench-integration/execution/t40.md)。冻结的 [设计及原始准备记录](reminders-design.md) 保留其当时的 NOT_RUN 状态；该历史文字不代替本次运行证据。接口已实现不表示部署或真实外部发送已获批准。
 
 ## 入口和当前权限

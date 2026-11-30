@@ -5,8 +5,15 @@ import {readFile} from 'node:fs/promises';
 import {dirname,resolve} from 'node:path';
 import {transpileModule,ModuleKind,ScriptTarget,createSourceFile,isImportDeclaration,isStringLiteral} from 'typescript';
 import type {WorkbenchCard,BoardPage} from '../contracts/web01_workbench_contracts.js';
-import type {WorkbenchSearchCriteria,WorkbenchSearchPage} from '../contracts/workbench_search_contracts.js';
+import type {WorkbenchSearchCriteria,WorkbenchSearchPage,WorkbenchSearchErrorCode} from '../contracts/workbench_search_contracts.js';
 import {assertP2016Schema} from './helpers/p2-016-schema-assert.mjs';
+
+test('the public search error vocabulary documents the retryable authentication storage error',async()=>{
+ const code='WORKBENCH_STORAGE_FAILED' satisfies WorkbenchSearchErrorCode;
+ const root=process.env.TS_MIGRATION_TEST_SOURCE_ROOT??process.cwd();
+ const doc=await readFile(resolve(root,'docs/api/workbench/search-source-forward.md'),'utf8');
+ assert.ok(doc.split('\n').some(line=>line.startsWith('| `503 '+code+'`')&&line.includes('retryable:true')));
+});
 
 test('search canonicalizes complete criteria without treating literal wildcard characters as a pattern',()=>{
  const raw=new URLSearchParams('q=%20%25_%20&sources=WECOM_GROUP,WECOM_DIRECT&statuses=QUEUED,NEW&limit=2');

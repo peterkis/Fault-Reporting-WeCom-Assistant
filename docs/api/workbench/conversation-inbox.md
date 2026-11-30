@@ -1,5 +1,7 @@
 # 联系人收件箱与聊天投影
 
+员工接口的会话或主体存储读取失败时，宿主返回可重试的 `503 WORKBENCH_STORAGE_FAILED`。处理见[公共错误约定](../conventions.md)。
+
 本次增量复用 `/workbench/app/conversations`、原 Session 命令、Communication/Outbox/Delivery、个人 Cursor 和唯一 Realtime controller。宿主 W，认证、CSRF、当前授权和时间约定沿[公共约定](../conventions.md)。本地实现的实际验证见[执行记录](../../../plans/admin-workbench-integration/execution/conversation-inbox-v1.md)。所有示例只使用合成资料。
 
 ## 开关与兼容

@@ -1,5 +1,7 @@
 # 人工复核与 Contact Journey
 
+员工接口的会话或主体存储读取失败时，宿主返回可重试的 `503 WORKBENCH_STORAGE_FAILED`。处理见[公共错误约定](../conventions.md)。
+
 MARK_OUT_OF_SCOPE 的统一关闭原因、通知与恢复扩展见[统一关闭与恢复](closure.md)，原材料 fence、幂等和版本规则继续适用。
 
 返回 [导航](../README.md) · [路径索引](../endpoint-index.md) · [公共约定](../conventions.md)

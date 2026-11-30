@@ -315,7 +315,7 @@ test('37B R2 a failed command-context refresh gives feedback with zero keydown r
   await b.waitFor(query(card+' [data-board-claim-action]')+'?.disabled===false');
   // The initial read has admitted transfer. Fail its next read on the same
   // mounted query, so React Query retains the earlier data with an error status.
-  await b.evaluate(`(()=>{
+  await b.evaluate(`(async()=>{
     const original=window.fetch;
     window.fetch=function(input,init){
       if(new URL(input.url??input,location.href).pathname===${JSON.stringify('/api/tickets/'+id)}){
@@ -324,7 +324,7 @@ test('37B R2 a failed command-context refresh gives feedback with zero keydown r
       return original.apply(this,arguments);
     };
     const channel=new BroadcastChannel('wecom-workbench-drafts-v1');
-    channel.postMessage(${JSON.stringify({principal:principal.id,kind:'ticket',id,purpose:'waiting-cancel',reason:'revoked'})});
+    channel.postMessage({session_ref:(await (await fetch('/api/lifecycle/bootstrap')).json()).session_ref,...${JSON.stringify({principal:principal.id,kind:'ticket',id,purpose:'waiting-cancel',reason:'revoked'})}});
     channel.close();
   })()`);
   await b.waitFor(visible('.board-claim-controller [data-action=refresh-self-handling]'));

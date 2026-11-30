@@ -2,25 +2,53 @@
 export interface DraftScope {principal:string;kind:'ticket'|'review'|'intake'|'conversation'|'incident-candidate'|'incident'|'web-feedback';id:string;purpose:string}
 export interface DraftRecord {schema:1;scope:string;principal:string;kind:DraftScope['kind'];id:string;purpose:string;firstSavedAt:number;expiresAt:number;revision:string;iv:Uint8Array<ArrayBuffer>;ciphertext:ArrayBuffer;key:CryptoKey}
 export interface OperationRecord extends DraftScope {scope:string;commandId:string;createdAt:number;prepared?:true}
-export interface DraftHandle {scope:DraftScope;record:DraftRecord|null;operation:OperationRecord|null;epoch:string}
+export interface DraftHandle {session_ref?:string;scope:DraftScope;record:DraftRecord|null;operation:OperationRecord|null;epoch:string}
 export class DraftError extends Error {}
-export interface DraftInvalidation {principal:string;kind?:DraftScope['kind'];id?:string;purpose?:string;reason:'discard'|'expired'|'settled'|'released'|'revoked'|'logout'|'logout-unknown';epochChanged?:true}
+export interface DraftInvalidation {session_ref?:string;principal:string;kind?:DraftScope['kind'];id?:string;purpose?:string;reason:'discard'|'expired'|'settled'|'released'|'revoked'|'logout'|'logout-unknown';epochChanged?:true}
 const listeners=new Set<(value:DraftInvalidation)=>void>();let channel:BroadcastChannel|null=null;
 function invalidation(value:unknown):DraftInvalidation|null{
   if(!value||typeof value!=='object'||Array.isArray(value))return null;const v=value as Record<string,unknown>;
   const reason=v.reason,kind=v.kind;
-  if(typeof v.principal!=='string'||!(kind==='web-feedback'?/^[a-f0-9]{64}$/u.test(v.principal):UUID.test(v.principal))||(reason!=='discard'&&reason!=='expired'&&reason!=='settled'&&reason!=='released'&&reason!=='revoked'&&reason!=='logout'&&reason!=='logout-unknown')||Object.keys(v).some(key=>!['principal','kind','id','purpose','reason','epochChanged'].includes(key)))return null;
+  if(typeof v.principal!=='string'||!(kind==='web-feedback'?/^[a-f0-9]{64}$/u.test(v.principal):UUID.test(v.principal))||(reason!=='discard'&&reason!=='expired'&&reason!=='settled'&&reason!=='released'&&reason!=='revoked'&&reason!=='logout'&&reason!=='logout-unknown')||Object.keys(v).some(key=>!['principal','kind','id','purpose','reason','epochChanged','session_ref'].includes(key)))return null;
   if(kind!==undefined&&kind!=='ticket'&&kind!=='review'&&kind!=='intake'&&kind!=='conversation'&&kind!=='incident-candidate'&&kind!=='incident'&&kind!=='web-feedback'||v.id!==undefined&&(typeof v.id!=='string'||!(kind==='web-feedback'?/^[A-Za-z0-9_-]{32}$/u.test(v.id):UUID.test(v.id)))||v.purpose!==undefined&&(typeof v.purpose!=='string'||! /^[a-z][a-z-]{0,63}$/u.test(v.purpose))||v.epochChanged!==undefined&&v.epochChanged!==true)return null;
-  return {principal:v.principal,reason,...(kind!==undefined?{kind}:{}),...(typeof v.id==='string'?{id:v.id}:{}),...(typeof v.purpose==='string'?{purpose:v.purpose}:{}),...(v.epochChanged===true?{epochChanged:true as const}:{})};
+  if(v.session_ref!==undefined&&(typeof v.session_ref!=='string'||!SESSION_REF.test(v.session_ref)))return null;
+  return {principal:v.principal,reason,...(typeof v.session_ref==='string'?{session_ref:v.session_ref}:{}),...(kind!==undefined?{kind}:{}),...(typeof v.id==='string'?{id:v.id}:{}),...(typeof v.purpose==='string'?{purpose:v.purpose}:{}),...(v.epochChanged===true?{epochChanged:true as const}:{})};
 }
-function publishToOtherTabs(value:DraftInvalidation){if(!channel&&!globalThis.BroadcastChannel)return;const target=channel??new BroadcastChannel('wecom-workbench-drafts-v1');target.postMessage(value);if(!channel)target.close();}
-function publish(value:DraftInvalidation){for(const listener of listeners)listener(value);publishToOtherTabs(value);}
+const SESSION_REF=/^[a-f0-9]{64}$/u;
+type DraftLogin={ready?:Promise<void>;principal:string;ref:string;current:()=>boolean;verify:()=>Promise<boolean>};
+const logins=new Map<string,DraftLogin>();
+export function bindDraftLogin(principal:string,ref:string,current:()=>boolean,verify:()=>Promise<boolean>){
+  if(!SESSION_REF.test(ref))throw new DraftError('DRAFT_SCOPE_INVALID');
+  const known=logins.get(principal);
+  if(known?.ref===ref&&known.current()){known.current=current;known.verify=verify;}else logins.set(principal,{principal,ref,current,verify});
+}
+const loginFor=(scope:{principal:string;kind?:DraftScope['kind']})=>scope.kind==='web-feedback'?undefined:logins.get(scope.principal);
+// Pre-binding rows keep their ciphertext, expiry and opaque operation under a distinct
+// journal key. They count towards the same limits and cannot be claimed by a new login.
+const LEGACY='~';
+const legacyKey=(key:string)=>LEGACY+key.slice(1);
+const ownerKey=(principal:string)=>'login:'+principal;
+function sessionEvent(value:DraftInvalidation):DraftInvalidation{
+  const login=loginFor(value);
+  return login&&!value.session_ref?{...value,session_ref:login.ref}:value;
+}
+export function acceptsDraftEvent(value:DraftInvalidation){
+  const bound=loginFor(value);
+  if(value.session_ref!==undefined)return value.session_ref===bound?.ref;
+  return !bound;
+}
+function publishToOtherTabs(value:DraftInvalidation){if(!channel&&!globalThis.BroadcastChannel)return;const target=channel??new BroadcastChannel('wecom-workbench-drafts-v1');target.postMessage(sessionEvent(value));if(!channel)target.close();}
+function publish(value:DraftInvalidation){const event=sessionEvent(value);if(acceptsDraftEvent(event))for(const listener of listeners)listener(event);publishToOtherTabs(event);}
 // A released operation may leave an editable draft; it is distinct from a successful settlement.
-function publishReleased(scope:DraftScope,notifyOtherTabs:boolean,epochChanged=false){const event:DraftInvalidation={...scope,reason:'released',...(epochChanged?{epochChanged:true as const}:{})};for(const listener of listeners)listener(event);if(notifyOtherTabs)publishToOtherTabs(event);}
+function publishReleased(handle:DraftHandle,notifyOtherTabs:boolean,epochChanged=false){
+  const event=sessionEvent({...handle.scope,...(handle.session_ref?{session_ref:handle.session_ref}:{}),reason:'released',...(epochChanged?{epochChanged:true as const}:{})});
+  if(acceptsDraftEvent(event))for(const listener of listeners)listener(event);
+  if(notifyOtherTabs)publishToOtherTabs(event);
+}
 export function matchesDraft(value:DraftInvalidation,scope:DraftScope){return value.principal===scope.principal&&(value.kind===undefined||value.kind===scope.kind)&&(value.id===undefined||value.id===scope.id)&&(value.purpose===undefined||value.purpose===scope.purpose);}
 export function subscribeDrafts(listener:(value:DraftInvalidation)=>void):()=>void{
   if(!globalThis.BroadcastChannel)throw new DraftError('DRAFT_STORAGE_UNAVAILABLE');
-  if(!channel){channel=new BroadcastChannel('wecom-workbench-drafts-v1');channel.onmessage=event=>{const value=invalidation(event.data);if(value)for(const receive of listeners)receive(value);};}
+  if(!channel){channel=new BroadcastChannel('wecom-workbench-drafts-v1');channel.onmessage=event=>{const value=invalidation(event.data);if(value&&acceptsDraftEvent(value))for(const receive of listeners)receive(value);};}
   listeners.add(listener);return()=>{listeners.delete(listener);if(!listeners.size){channel?.close();channel=null;}};
 }
 export const DRAFT_TTL_MS=86_400_000,DRAFT_MAX_BYTES=16_384,DRAFT_MAX_COUNT=20;
@@ -32,7 +60,15 @@ export function draftScopeKey(scope:DraftScope):string {
 function object(value:unknown):Record<string,unknown>{if(!value||typeof value!=='object'||Array.isArray(value))throw new DraftError('DRAFT_CORRUPT');return value as Record<string,unknown>;}
 function scopeOf(v:Record<string,unknown>):DraftScope{
   if(typeof v.principal!=='string'||typeof v.id!=='string'||typeof v.purpose!=='string'||(v.kind!=='ticket'&&v.kind!=='review'&&v.kind!=='intake'&&v.kind!=='conversation'&&v.kind!=='incident-candidate'&&v.kind!=='incident'&&v.kind!=='web-feedback'))throw new DraftError('DRAFT_CORRUPT');
-  const scope:DraftScope={principal:v.principal,kind:v.kind,id:v.id,purpose:v.purpose};if(v.scope!==draftScopeKey(scope))throw new DraftError('DRAFT_CORRUPT');return scope;
+  const scope:DraftScope={principal:v.principal,kind:v.kind,id:v.id,purpose:v.purpose};const key=draftScopeKey(scope);if(v.scope!==key&&v.scope!==legacyKey(key))throw new DraftError('DRAFT_CORRUPT');return scope;
+}
+function scopeFromKey(key:unknown):DraftScope|null{
+  if(typeof key!=='string')return null;
+  try{
+    const parts:unknown=JSON.parse(key.startsWith(LEGACY)?'['+key.slice(1):key);
+    if(!Array.isArray(parts)||parts.length!==4)return null;
+    return scopeOf({scope:key,principal:parts[0],kind:parts[1],id:parts[2],purpose:parts[3]});
+  }catch{return null;}
 }
 function decode(value:unknown):DraftRecord {
   const v=object(value),scope=scopeOf(v);
@@ -60,7 +96,8 @@ function preparedRecord(value:unknown,current:DraftRecord):DraftRecord|null{
 async function database():Promise<IDBDatabase>{
   if(!globalThis.isSecureContext||!globalThis.crypto?.subtle||!globalThis.indexedDB)throw new DraftError('DRAFT_STORAGE_UNAVAILABLE');
   return new Promise((resolve,reject)=>{
-    let rejected=false;const request=indexedDB.open('wecom-workbench-drafts-v1',2);
+    // An already-open v2 application must not reopen the journal and purge by principal.
+    let rejected=false;const request=indexedDB.open('wecom-workbench-drafts-v1',3);
     request.onupgradeneeded=()=>{const db=request.result;if(!db.objectStoreNames.contains('drafts'))db.createObjectStore('drafts',{keyPath:'scope'});if(!db.objectStoreNames.contains('operations'))db.createObjectStore('operations',{keyPath:'scope'});if(!db.objectStoreNames.contains('control'))db.createObjectStore('control').put(crypto.randomUUID(),'epoch');};
     request.onerror=()=>reject(new DraftError('DRAFT_STORAGE_UNAVAILABLE'));
     request.onblocked=()=>{rejected=true;reject(new DraftError('DRAFT_STORAGE_UNAVAILABLE'));};
@@ -73,11 +110,14 @@ const MAX_EXPIRY_NOTICES=20;
 const expiryNoticeDeadline=(expiredAt:number)=>expiredAt+DRAFT_TTL_MS;
 function preparedKey(scope:string,commandId:string){return PREPARED_MARKER+JSON.stringify([scope,commandId]);}
 interface State {drafts:DraftRecord[];operations:OperationRecord[];epoch:string;expired:Set<string>;draftStore:IDBObjectStore;operationStore:IDBObjectStore;control:IDBObjectStore}
-async function state<T>(run:(value:State)=>T):Promise<T>{
+async function state<T>(target:DraftScope|DraftHandle,run:(value:State)=>T):Promise<T>{
+  const scope='epoch' in target?target.scope:target;
+  const session='epoch' in target?target.session_ref:loginFor(scope)?.ref;
   const db=await database();
   return new Promise((resolve,reject)=>{
     const tx=db.transaction(['drafts','operations','control'],'readwrite'),draftStore=tx.objectStore('drafts'),operationStore=tx.objectStore('operations'),control=tx.objectStore('control');
     const rows=draftStore.getAll(undefined,21),keys=draftStore.getAllKeys(undefined,21),operations=operationStore.getAll(undefined,21),operationKeys=operationStore.getAllKeys(undefined,21),epoch=control.get('epoch');
+    const owner=scope.kind==='web-feedback'?null:control.get(ownerKey(scope.principal));
     const preparedKeys=control.getAllKeys(IDBKeyRange.bound(PREPARED_MARKER,PREPARED_MARKER+'\uffff'));
     const expiryCursor=control.openCursor(IDBKeyRange.bound(EXPIRED_MARKER,EXPIRED_MARKER+'\uffff'));
     const expiryNotices:{key:string;expires:number}[]=[];
@@ -96,8 +136,9 @@ async function state<T>(run:(value:State)=>T):Promise<T>{
     let finished=false,result:T,failed:unknown;
     tx.oncomplete=()=>{db.close();if(failed!==undefined)reject(failed);else if(finished)resolve(result);else reject(new DraftError('DRAFT_STORAGE_UNAVAILABLE'));};
     tx.onabort=()=>{db.close();reject(failed??new DraftError('DRAFT_STORAGE_UNAVAILABLE'));};tx.onerror=()=>{};
-    let remaining=7;
+    let remaining=owner?8:7;
     const read=()=>{if(--remaining)return;try{
+      if(owner&&owner.result!==session)throw new DraftError('DRAFT_IDENTITY_CHANGED');
       const rowValues:readonly unknown[]=rows.result,operationValues:readonly unknown[]=operations.result,rawEpoch:unknown=epoch.result;
       if(typeof rawEpoch!=='string'||!UUID.test(rawEpoch)||rowValues.length>20||operationValues.length>20)throw new DraftError('DRAFT_STORAGE_UNAVAILABLE');
       const value:State={drafts:[],operations:[],epoch:rawEpoch,expired:new Set(),draftStore,operationStore,control};let cleaned=false;
@@ -122,6 +163,7 @@ async function state<T>(run:(value:State)=>T):Promise<T>{
       result=run(value);finished=true;
     }catch(error){failed=error;tx.abort();}};
     for(const request of [rows,keys,operations,operationKeys,epoch,preparedKeys])request.onsuccess=read;
+    if(owner)owner.onsuccess=read;
     expiryCursor.onsuccess=()=>{
       const cursor=expiryCursor.result;
       if(!cursor){read();return;}
@@ -144,20 +186,42 @@ export async function hasExistingDraft(scope:DraftScope):Promise<boolean>{
     request.onblocked=()=>reject(new DraftError('DRAFT_STORAGE_UNAVAILABLE'));
     request.onsuccess=()=>{
       const db=request.result;if(!db.objectStoreNames.contains('drafts')||!db.objectStoreNames.contains('operations')){db.close();reject(new DraftError('DRAFT_STORAGE_UNAVAILABLE'));return;}
-      const transaction=db.transaction(['drafts','operations'],'readonly'),draft=transaction.objectStore('drafts').getKey(key),operation=transaction.objectStore('operations').getKey(key);
-      transaction.oncomplete=()=>{db.close();resolve(draft.result!==undefined||operation.result!==undefined);};
+      const login=loginFor(scope),transaction=db.transaction(['drafts','operations','control'],'readonly'),owner=scope.kind==='web-feedback'?null:transaction.objectStore('control').get(ownerKey(scope.principal)),draft=transaction.objectStore('drafts').getKey(key),operation=transaction.objectStore('operations').getKey(key);
+      transaction.oncomplete=()=>{db.close();resolve((!owner||owner.result===login?.ref)&&(draft.result!==undefined||operation.result!==undefined));};
       transaction.onabort=()=>{db.close();reject(new DraftError('DRAFT_STORAGE_UNAVAILABLE'));};transaction.onerror=()=>{};
     };
   });
 }
+// Keep the existing bounded stores, scope keys and AES additional data. The control row
+// identifies the login that owns a principal's rows. A delayed tab cannot take ownership
+// from a newer login without a fresh cookie proof followed by a compare-and-swap.
+async function prepareLogin(login:DraftLogin){
+  if(!login.current())throw new DraftError('DRAFT_IDENTITY_CHANGED');
+  const db=await database();
+  const owner:unknown=await new Promise((resolve,reject)=>{
+    const tx=db.transaction('control'),read=tx.objectStore('control').get(ownerKey(login.principal));
+    tx.oncomplete=()=>{db.close();resolve(read.result);};
+    tx.onabort=()=>{db.close();reject(new DraftError('DRAFT_STORAGE_UNAVAILABLE'));};
+  });
+  if(!login.current())throw new DraftError('DRAFT_IDENTITY_CHANGED');
+  if(owner===login.ref)return;
+  if((owner!==undefined&&!await login.verify())||logins.get(login.principal)!==login||!login.current())throw new DraftError('DRAFT_IDENTITY_CHANGED');
+  await changeDraftOwner({principal:login.principal,reason:'revoked'},false,owner,login.ref);
+}
 export async function openDraft(scope:DraftScope,{restore=true}:{restore?:boolean}={}):Promise<{handle:DraftHandle;text:string|null;expired:boolean}>{
-  const key=draftScopeKey(scope),snapshot=await state(value=>{const expired=value.expired.has(key);if(expired)value.control.delete(EXPIRED_MARKER+key);return {record:value.drafts.find(row=>row.scope===key)??null,operation:value.operations.find(row=>row.scope===key)??null,epoch:value.epoch,expired};});
-  const handle:DraftHandle={scope,record:snapshot.record,operation:snapshot.operation,epoch:snapshot.epoch};
+  const login=loginFor(scope);
+  if(login){
+    login.ready??=prepareLogin(login).catch(error=>{delete login.ready;throw error;});
+    await login.ready;
+    if(loginFor(scope)!==login||!login.current())throw new DraftError('DRAFT_IDENTITY_CHANGED');
+  }
+  const key=draftScopeKey(scope),snapshot=await state(scope,value=>{const expired=value.expired.has(key);if(expired)value.control.delete(EXPIRED_MARKER+key);return {record:value.drafts.find(row=>row.scope===key)??null,operation:value.operations.find(row=>row.scope===key)??null,epoch:value.epoch,expired};});
+  const handle:DraftHandle={scope,...(login?{session_ref:login.ref}:{}),record:snapshot.record,operation:snapshot.operation,epoch:snapshot.epoch};
   if(!snapshot.record||!restore)return {handle,text:null,expired:snapshot.expired};
   const record=snapshot.record;let plaintext:ArrayBuffer;
   try{plaintext=await crypto.subtle.decrypt({name:'AES-GCM',iv:record.iv,additionalData:aad(record),tagLength:128},record.key,record.ciphertext);}
   catch{await removeSensitiveDraft(handle);return {handle,text:null,expired:false};}
-  const valid=await state(value=>value.epoch===handle.epoch&&value.drafts.some(row=>row.scope===key&&row.revision===record.revision));
+  const valid=await state(handle,value=>value.epoch===handle.epoch&&value.drafts.some(row=>row.scope===key&&row.revision===record.revision));
   if(!valid)throw new DraftError('DRAFT_CHANGED');
   return {handle,text:new TextDecoder('utf-8',{fatal:true}).decode(plaintext),expired:false};
 }
@@ -176,7 +240,7 @@ export async function saveDraft(handle:DraftHandle,text:string,{commandId,settle
     const next={...metadata,revision:crypto.randomUUID()},nextIv=crypto.getRandomValues(new Uint8Array(12));
     payload={baseRevision:record.revision,revision:next.revision,iv:nextIv,ciphertext:await crypto.subtle.encrypt({name:'AES-GCM',iv:nextIv,additionalData:aad(next),tagLength:128},key,preparedBytes)};
   }
-  const committed=await state(value=>{
+  const committed=await state(handle,value=>{
     const current=value.drafts.find(row=>row.scope===record.scope),operation=value.operations.find(row=>row.scope===record.scope);
     if(current?.revision!==previous||Date.now()>=expiresAt)return {error:'DRAFT_CHANGED'};
     if(releasePrepared){
@@ -205,8 +269,8 @@ export async function saveDraft(handle:DraftHandle,text:string,{commandId,settle
   if('error' in committed)throw new DraftError(committed.error);
   handle.record=record;handle.operation=committed.operation;
   // Notify peer pages when an operation starts or releases its editable draft.
-  if(committed.started)publishToOtherTabs({...handle.scope,reason:'released'});
-  if(committed.settled)publishToOtherTabs({...handle.scope,reason:'released'});
+  if(committed.started)publishToOtherTabs({...handle.scope,...(handle.session_ref?{session_ref:handle.session_ref}:{}),reason:'released'});
+  if(committed.settled)publishToOtherTabs({...handle.scope,...(handle.session_ref?{session_ref:handle.session_ref}:{}),reason:'released'});
   return record;
 }
 // The caller must freshly authorize its own scope. This only refreshes a still-existing
@@ -214,7 +278,7 @@ export async function saveDraft(handle:DraftHandle,text:string,{commandId,settle
 export async function rebaseDraft(handle:DraftHandle):Promise<void>{
   const key=draftScopeKey(handle.scope),record=handle.record,operation=handle.operation;
   if(!record||record.scope!==key||record.expiresAt<=Date.now())throw new DraftError('DRAFT_CHANGED');
-  const epoch=await state(value=>{
+  const epoch=await state(handle,value=>{
     const current=value.drafts.find(row=>row.scope===key),pending=value.operations.find(row=>row.scope===key)??null;
     if(!current||current.scope!==record.scope||current.revision!==record.revision||current.firstSavedAt!==record.firstSavedAt||current.expiresAt!==record.expiresAt||current.expiresAt<=Date.now()
       ||(operation===null?pending!==null:!pending||pending.scope!==operation.scope||pending.commandId!==operation.commandId||pending.createdAt!==operation.createdAt||pending.prepared!==operation.prepared))throw new DraftError('DRAFT_CHANGED');
@@ -228,7 +292,7 @@ export async function rebaseDraft(handle:DraftHandle):Promise<void>{
 export async function refreshEmptyDraft(handle:DraftHandle):Promise<void>{
   const key=draftScopeKey(handle.scope),previousEpoch=handle.epoch;
   if(handle.record!==null||handle.operation!==null)throw new DraftError('DRAFT_CHANGED');
-  const epoch=await state(value=>{
+  const epoch=await state(handle,value=>{
     if(value.drafts.some(row=>row.scope===key)||value.operations.some(row=>row.scope===key))throw new DraftError('DRAFT_CHANGED');
     return value.epoch;
   });
@@ -237,7 +301,7 @@ export async function refreshEmptyDraft(handle:DraftHandle):Promise<void>{
 }
 export async function removeSensitiveDraft(handle:DraftHandle,reason:DraftInvalidation['reason']='expired',options:{requireMatchingRevision?:boolean;requireMatchingOperation?:boolean}={}):Promise<void>{
   const key=draftScopeKey(handle.scope),revision=handle.record?.revision;
-  const next=await state(value=>{const current=value.drafts.find(row=>row.scope===key);
+  const next=await state(handle,value=>{const current=value.drafts.find(row=>row.scope===key);
     // A revision-scoped caller must not broadcast old authority loss over a newer tab's row.
     // Existing expiry/discard callers retain their original default policy.
     if(options.requireMatchingRevision&&(!current||current.revision!==revision))throw new DraftError('DRAFT_CHANGED');
@@ -245,7 +309,7 @@ export async function removeSensitiveDraft(handle:DraftHandle,reason:DraftInvali
     if(options.requireMatchingOperation&&(operation?.commandId??null)!==(handle.operation?.commandId??null))throw new DraftError('DRAFT_CHANGED');
     if(current&&current.revision===revision){value.draftStore.delete(key);if(operation?.prepared)value.control.put(true,preparedKey(key,operation.commandId));value.epoch=crypto.randomUUID();value.control.put(value.epoch,'epoch');}return {epoch:value.epoch,operation};});
   handle.record=null;handle.epoch=next.epoch;handle.operation=next.operation;
-  publish({...handle.scope,reason});
+  publish({...handle.scope,...(handle.session_ref?{session_ref:handle.session_ref}:{}),reason});
 }
 // A delayed purpose-specific failure must not broadcast loss of access to the whole item.
 export async function removeOwnedSensitiveDraft(handle:DraftHandle|null|undefined):Promise<void>{
@@ -253,19 +317,19 @@ export async function removeOwnedSensitiveDraft(handle:DraftHandle|null|undefine
 }
 export async function settleDraft(handle:DraftHandle,commandId:string,revision?:string,options:{notifyLocal?:boolean}={}):Promise<void>{
   const key=draftScopeKey(handle.scope);
-  const next=await state(value=>{
+  const next=await state(handle,value=>{
     const current=value.drafts.find(row=>row.scope===key),operation=value.operations.find(row=>row.scope===key);
     const removed=operation?.commandId===commandId&&(!current||current.revision===revision);
     if(removed){value.operationStore.delete(key);value.control.delete(preparedKey(key,commandId));if(current)value.draftStore.delete(key);value.epoch=crypto.randomUUID();value.control.put(value.epoch,'epoch');}
     return {epoch:value.epoch,record:removed?null:current??null,operation:removed?null:operation??null,removed};
   });
   handle.record=next.record;handle.operation=next.operation;handle.epoch=next.epoch;
-  if(next.removed){const event={...handle.scope,reason:'settled' as const};if(options.notifyLocal===false)publishToOtherTabs(event);else publish(event);}
+  if(next.removed){const event={...handle.scope,...(handle.session_ref?{session_ref:handle.session_ref}:{}),reason:'settled' as const};if(options.notifyLocal===false)publishToOtherTabs(event);else publish(event);}
 }
 // Before a restored reply can be sent, it gives up the original page's right to cancel its preparation.
 export async function claimDraftReplay(scope:DraftScope,commandId:string,handle?:DraftHandle):Promise<boolean>{
   const key=draftScopeKey(scope);
-  const result=await state(value=>{
+  const result=await state(handle??scope,value=>{
     const operation=value.operations.find(row=>row.scope===key)??null,current=value.drafts.find(row=>row.scope===key)??null;
     const next:{ok:boolean;record:DraftRecord|null;operation:OperationRecord|null;epoch:string}={ok:operation?.commandId===commandId,record:current,operation,epoch:value.epoch};
     if(!next.ok||!operation?.prepared)return next;
@@ -287,7 +351,7 @@ export async function claimDraftReplay(scope:DraftScope,commandId:string,handle?
 export async function releaseUnsentOperation(handle:DraftHandle,commandId:string,text:string):Promise<void>{
   const {scope}=handle,key=draftScopeKey(scope);
   if(!text){
-    const next=await state(value=>{
+    const next=await state(handle,value=>{
       const current=value.drafts.find(row=>row.scope===key),operation=value.operations.find(row=>row.scope===key);
       const removed=Boolean(operation?.commandId===commandId&&operation.prepared&&(!current||current.revision===handle.record?.revision));
       const epochChanged=Boolean(removed&&current);
@@ -299,51 +363,88 @@ export async function releaseUnsentOperation(handle:DraftHandle,commandId:string
       return {removed,epochChanged,record:removed?null:current??null,operation:removed?null:operation??null,epoch:value.epoch};
     });
     handle.record=next.record;handle.operation=next.operation;handle.epoch=next.epoch;
-    if(next.removed)publishReleased(scope,true,next.epochChanged);
+    if(next.removed)publishReleased(handle,true,next.epochChanged);
     return;
   }
   if(handle.record&&handle.operation?.commandId===commandId&&handle.operation.prepared){
     try{
       await saveDraft(handle,text,{settledCommandId:commandId,releasePrepared:true});
-      publishReleased(scope,false);
+      publishReleased(handle,false);
       return;
     }catch(error){
       if(!(error instanceof DraftError)||!['DRAFT_CHANGED','DRAFT_EXPIRED'].includes(error.message))throw error;
     }
   }
   // The draft may have been cleared during preparation. Do not recreate it or change other scopes' save generation.
-  const removed=await state(value=>{
+  const removed=await state(handle,value=>{
     const operation=value.operations.find(row=>row.scope===key);
     if(value.drafts.some(row=>row.scope===key)||operation?.commandId!==commandId||!operation.prepared)return false;
     value.operationStore.delete(key);
     value.control.delete(preparedKey(key,commandId));
     return true;
   });
-  if(removed)publishReleased(scope,true);
+  if(removed)publishReleased(handle,true);
 }
 export async function purgeDrafts(filter:DraftInvalidation,{preserveOperations=false}:{preserveOperations?:boolean}={}):Promise<void>{
   if(!invalidation(filter))throw new DraftError('DRAFT_SCOPE_INVALID');
-  // A disabled application must not create a draft database just to clear it.
+  filter=sessionEvent(filter);
+  const sessionWide=!filter.kind&&!filter.id&&!filter.purpose;
+  if(sessionWide)publishToOtherTabs(filter);
   if(!globalThis.indexedDB?.databases)throw new DraftError('DRAFT_STORAGE_UNAVAILABLE');
   if(!(await indexedDB.databases()).some(db=>db.name==='wecom-workbench-drafts-v1'))return;
+  const changed=await changeDraftOwner(filter,preserveOperations,filter.session_ref);
+  if(changed&&!sessionWide)publish(filter);
+}
+async function changeDraftOwner(filter:DraftInvalidation,preserveOperations:boolean,expected:unknown,replacement?:string){
   const db=await database();
-  await new Promise<void>((resolve,reject)=>{
-    let tx:IDBTransaction;try{tx=db.transaction(['drafts','operations','control'],'readwrite');}catch(error){db.close();reject(error);return;}
-    let failure:unknown;tx.oncomplete=()=>{db.close();resolve();};tx.onabort=()=>{db.close();reject(failure??new DraftError('DRAFT_STORAGE_UNAVAILABLE'));};tx.onerror=()=>{};
-    for(const name of preserveOperations?['drafts']:['drafts','operations']){
-      const store=tx.objectStore(name),rows=store.getAll(undefined,21),keys=store.getAllKeys(undefined,21);let remaining=2;
-      const loaded=()=>{if(--remaining)return;try{if(rows.result.length>20)throw new DraftError('DRAFT_STORAGE_UNAVAILABLE');for(const [index,row] of (rows.result as unknown[]).entries()){
-        // Explicit authorized purge can clear malformed metadata without treating it as a failed command.
-        const key=keys.result[index];if(key===undefined)continue;let scope:DraftScope|null=null;
-        try{scope=scopeOf(object(row));}catch{if(typeof key==='string'){try{const fields:unknown=JSON.parse(key);if(Array.isArray(fields)&&fields.length===4&&typeof fields[0]==='string'&&(fields[1]==='ticket'||fields[1]==='review'||fields[1]==='intake'||fields[1]==='conversation'||fields[1]==='incident'||fields[1]==='web-feedback')&&typeof fields[2]==='string'&&typeof fields[3]==='string'){const candidate:DraftScope={principal:fields[0],kind:fields[1],id:fields[2],purpose:fields[3]};if(draftScopeKey(candidate)===key)scope=candidate;}}catch{/* unknown owner is not guessed */}}}
-        if(scope&&matchesDraft(filter,scope))store.delete(key);
-      }}catch(error){failure=error;tx.abort();}};rows.onsuccess=loaded;keys.onsuccess=loaded;
-    }
-    const control=tx.objectStore('control'),controlKeys=control.getAllKeys();
-    // Expiry markers name their scope; a purge removes the ones it covers, so no scope key outlives its drafts.
-    controlKeys.onsuccess=()=>{for(const key of controlKeys.result as readonly unknown[]){if(typeof key!=='string'||!key.startsWith(EXPIRED_MARKER)&&!key.startsWith(PREPARED_MARKER))continue;
-      try{const suffix=key.startsWith(EXPIRED_MARKER)?key.slice(EXPIRED_MARKER.length):JSON.parse(key.slice(PREPARED_MARKER.length))[0];const fields:unknown=JSON.parse(suffix);if(Array.isArray(fields)&&fields.length===4&&fields.every(field=>typeof field==='string')&&matchesDraft(filter,{principal:fields[0],kind:fields[1],id:fields[2],purpose:fields[3]} as DraftScope))control.delete(key);}catch{control.delete(key);}}};
-    control.put(crypto.randomUUID(),'epoch');
+  return new Promise<boolean>((resolve,reject)=>{
+    const tx=db.transaction(['drafts','operations','control'],'readwrite'),control=tx.objectStore('control');
+    let failure:unknown,changed=false;
+    tx.oncomplete=()=>{db.close();resolve(changed);};tx.onabort=()=>{db.close();reject(failure??new DraftError('DRAFT_STORAGE_UNAVAILABLE'));};tx.onerror=()=>{};
+    const owner=control.get(ownerKey(filter.principal));
+    owner.onsuccess=()=>{
+      if(owner.result!==expected){
+        if(replacement&&owner.result!==replacement){failure=new DraftError('DRAFT_CHANGED');tx.abort();}
+        return;
+      }
+      changed=true;
+      if(replacement)control.put(replacement,ownerKey(filter.principal));
+      const quarantine=Boolean(replacement)&&expected===undefined;
+      const discardLegacy=filter.reason==='logout'||filter.reason==='logout-unknown';
+      const clearOwner=!replacement&&!filter.kind&&!filter.id&&!filter.purpose;
+      if(clearOwner)control.delete(ownerKey(filter.principal));
+      for(const name of preserveOperations?['drafts']:['drafts','operations']){
+        const store=tx.objectStore(name),rows=store.getAll(undefined,21),keys=store.getAllKeys(undefined,21);let remaining=2;
+        const loaded=()=>{if(--remaining)return;try{if(rows.result.length>20)throw new DraftError('DRAFT_STORAGE_UNAVAILABLE');for(const [index,row] of (rows.result as unknown[]).entries()){
+          const key=keys.result[index],scope=scopeFromKey(key);
+          if(typeof key!=='string'||!scope||!matchesDraft(filter,scope))continue;
+          if(key.startsWith(LEGACY)&&!discardLegacy)continue;
+          if(quarantine)store.put({...object(row),scope:legacyKey(key)});
+          store.delete(key);
+        }}catch(error){failure=error;tx.abort();}};rows.onsuccess=loaded;keys.onsuccess=loaded;
+      }
+      const controlKeys=control.getAllKeys();
+      // Expiry markers name their scope; a purge removes the ones it covers, so no scope key outlives its drafts.
+      controlKeys.onsuccess=()=>{for(const key of controlKeys.result){
+        if(typeof key!=='string'||!key.startsWith(EXPIRED_MARKER)&&!key.startsWith(PREPARED_MARKER))continue;
+        try{
+          const expired=key.startsWith(EXPIRED_MARKER);
+          const parts:unknown=expired?[key.slice(EXPIRED_MARKER.length)]:JSON.parse(key.slice(PREPARED_MARKER.length));
+          if(!Array.isArray(parts)||typeof parts[0]!=='string')continue;
+          const scope=parts[0],legacy=scope.startsWith(LEGACY);
+          if(legacy&&!discardLegacy)continue;
+          const target=scopeFromKey(scope);
+          if(!target||!matchesDraft(filter,target))continue;
+          if(!expired&&typeof parts[1]!=='string')continue;
+          if(quarantine){
+            const moved=expired?EXPIRED_MARKER+legacyKey(scope):preparedKey(legacyKey(scope),parts[1]);
+            const prior=control.get(key);
+            prior.onsuccess=()=>{control.put(prior.result,moved);};
+          }
+          control.delete(key);
+        }catch{control.delete(key);}
+      }};
+      control.put(crypto.randomUUID(),'epoch');
+    };
   });
-  publish(filter);
 }

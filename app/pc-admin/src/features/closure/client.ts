@@ -1,4 +1,4 @@
-import {ApiError,UnknownCommandOutcome,captureWorkbenchRead,readWorkbench,decodeWorkbenchDateTime} from '../../api/client';
+import {dispatchCommand,ApiError,UnknownCommandOutcome,captureWorkbenchRead,readWorkbench,decodeWorkbenchDateTime} from '../../api/client';
 import type {QueryClient} from '@tanstack/react-query';
 import type {ClosureCommand,IntakeClosureCommand,RestoreCommand,ClosureResult,ClosureReceipt,IntakeClosureContext} from '../../../../../contracts/unified_closure_contracts';
 import type {ClosureHistoryPage,ClosureHistoryEntry,ClosureReasonCode,ClosureSecondaryReasonCode} from '../../../../../contracts/unified_closure_contracts';
@@ -42,7 +42,7 @@ function errorCode(value:unknown):string{if(typeof value!=='string'||!/^[A-Z][A-
 async function command(intakeId:string,action:'close'|'restore',input:IntakeClosureCommand|RestoreCommand,csrfToken:string|null,signal:AbortSignal):Promise<ClosureResult>{
  const current=captureWorkbenchRead(signal);current();
  try{
-  const response=await fetch('/api/intakes/'+encodeURIComponent(intakeId)+'/'+action,{method:'POST',signal,credentials:'same-origin',redirect:'error',cache:'no-store',headers:{accept:'application/json','content-type':'application/json','idempotency-key':input.client_command_id,'if-match':'"'+input.expected_version+'"',...(csrfToken?{'x-csrf-token':csrfToken}:{})},body:JSON.stringify(input)});current();
+  const response=await dispatchCommand(input,'/api/intakes/'+encodeURIComponent(intakeId)+'/'+action,{method:'POST',signal,credentials:'same-origin',redirect:'error',cache:'no-store',headers:{accept:'application/json','content-type':'application/json','idempotency-key':input.client_command_id,'if-match':'"'+input.expected_version+'"',...(csrfToken?{'x-csrf-token':csrfToken}:{})},body:JSON.stringify(input)});current();
   if(!response.headers.get('content-type')?.startsWith('application/json')){if([401,403,404].includes(response.status))throw new ApiError(response.status,'AUTHORIZATION_REJECTED');throw new UnknownCommandOutcome();}
   const value:unknown=await response.json();current();
   if(!response.ok){const v=object(value),e=object(v.error),code=errorCode(e.code);if(response.status<500||v.ok===false&&typeof v.replayed==='boolean'&&e.retryable===false)throw new ApiError(response.status,code);throw new UnknownCommandOutcome();}

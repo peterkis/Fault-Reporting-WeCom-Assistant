@@ -1,5 +1,7 @@
 # 操作人头像与媒体转换状态
 
+员工接口的会话或主体存储读取失败时，宿主返回可重试的 `503 WORKBENCH_STORAGE_FAILED`。处理见[公共错误约定](../conventions.md)。
+
 对应 [ADR-0049](../../../adr/0049_workbench_actor_avatars_and_background_media_compression.md)。默认关闭的新增能力，现场状态与验证见 [执行记录](../../../plans/pc-admin-electron/detail-media-2026-10-28.md)。
 
 ## 操作人头像

@@ -1,5 +1,7 @@
 # 补充待跟进（WBINT-T36，默认关闭）
 
+员工接口的会话或主体存储读取失败时，宿主返回可重试的 `503 WORKBENCH_STORAGE_FAILED`。处理见[公共错误约定](../conventions.md)。
+
 来源：[原 #91](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/issues/91)、WBINT-12/A12、ADR-0031 §5。下列是本地已挂载能力；部署、真实外发和 Gate 未授权。原 SOURCE typed/五 Schema 字节及其历史注释保留，运行状态以本文件和逐票记录为准。
 
 ## 输入、输出与当前材料权限

@@ -1,5 +1,7 @@
 # 管理端网页报修资料
 
+员工接口的会话或主体存储读取失败时，宿主返回可重试的 `503 WORKBENCH_STORAGE_FAILED`。处理见[公共错误约定](../conventions.md)。
+
 2026-10-28：可选的[PC员工媒体入口](employee-media.md)使用独立请求级权限；开启时media元数据增thumbnail描述，详情及列表权限仍沿本页。旧媒体HTTP入口的工单关联与逐块检查不变，关闭新开关可回退。
 
 2026-10-28：启用后台压缩时，media 可带仅工作人员可见的 conversion_error；原件上传成功独立于转换结果。字段、缓存及原件回退见[头像与媒体合同](actor-avatars-and-media.md)。

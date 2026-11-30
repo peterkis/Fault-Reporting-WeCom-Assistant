@@ -1,5 +1,7 @@
 # T29 Incident 负责人交接合同与实施边界
 
+员工接口的会话或主体存储读取失败时，宿主返回可重试的 `503 WORKBENCH_STORAGE_FAILED`。处理见[公共错误约定](../conventions.md)。
+
 ## 2026-10-14 当前本地实现（默认关闭，待父验收）
 
 冻结四Schema加一DTS及两个first保持原字节；实际功能对象28230562/tree66a5/MF14719c9d保留029 strict/build/artifact原生0、030本票13PASS与031兼容16PASS，范围分别保存。当前GET targets、POST transfer-owner及原commands GET新用途已挂载于显式`incidentOwnerTransferEnabled:true`；该选项及恢复开关默认false，生产不读取test purpose/env自动启用。API与精确运行/关闭指针见[接口记录](tickets.md)和[本票/WBINT-10/A10执行记录](../../../plans/admin-workbench-integration/execution/t29.md)。父验收、Root/GH集成与最终文档独立核对仍待完成，不称full、Gate或上线。

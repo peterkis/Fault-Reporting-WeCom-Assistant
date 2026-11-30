@@ -290,6 +290,14 @@ export function createWeComWorkbenchAuthentication({
   }
 
   async function authenticate(request: AuthRequest) {
+    try { return await lookupSession(request); }
+    catch(error){
+      if(error instanceof WorkbenchError)throw error;
+      throw new WorkbenchError(WORKBENCH_ERROR_CODES.storageFailed,503);
+    }
+  }
+
+  async function lookupSession(request: AuthRequest) {
     ensureReady();
     const sessionToken = readCookie(request, SESSION_COOKIE);
     if (!sessionToken) return null;

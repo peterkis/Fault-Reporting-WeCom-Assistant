@@ -1,5 +1,7 @@
 # 通知异常与关联来源读取（T32 / N3）
 
+员工接口的会话或主体存储读取失败时，宿主返回可重试的 `503 WORKBENCH_STORAGE_FAILED`。处理见[公共错误约定](../conventions.md)。
+
 返回 [接口导航](../README.md) · [HTTP索引](../endpoint-index.md)
 
 ## 状态与宿主

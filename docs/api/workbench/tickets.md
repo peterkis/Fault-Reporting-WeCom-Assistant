@@ -1,5 +1,7 @@
 # 工单生命周期与双责任
 
+员工接口的会话或主体存储读取失败时，宿主返回可重试的 `503 WORKBENCH_STORAGE_FAILED`。处理见[公共错误约定](../conventions.md)。
+
 返回 [导航](../README.md) · [路径索引](../endpoint-index.md) · [公共约定](../conventions.md)
 
 WBINT-T08撤销未开始派工的后继合同见[PLANNED / NOT_RUN](#wbint-t08-撤销未开始派工)。计划路径不表示已挂载。

@@ -120,6 +120,43 @@ test('HTTP API rejects unauthenticated and expired contexts without fallback', a
   });
 });
 
+test('cookie authentication storage failure returns retryable 503 on the bootstrap and protected shell',async t=>{
+  const {createWeComWorkbenchAuthentication}=await import('../app/server/src/p2-016-workbench-wecom-auth.mjs');
+  let timeouts=0,absent=false;
+  const auth=createWeComWorkbenchAuthentication({
+    pool:{async query(sql){
+      if(sql.includes('FROM platform.schema_migration'))return {rowCount:1,rows:[{}]};
+      if(sql.includes('SELECT DISTINCT p.id::text AS principal_id'))return {rowCount:1,rows:[{principal_id:principalId,wecom_user_id:'synthetic-staff'}]};
+      assert.ok(sql.includes('FROM pilot_ticket.workbench_auth_session s'));
+      if(absent)return {rowCount:0,rows:[]};
+      timeouts++;throw new Error('synthetic session lookup timeout');
+    }},
+    publicOrigin:'https://example.invalid',corpId:'synthetic-corp',agentId:'1000001',identityHashKey:'synthetic-lookup-test-key',
+    accessTokenProvider:async()=>'synthetic',fetchImpl:async()=>Response.json({errcode:0,open_userid_list:[{userid:'synthetic-staff',open_userid:'synthetic-open'}]}),
+  });
+  t.after(()=>auth.close());await auth.initialize();
+  await withServer(auth.authenticate,async base=>{
+    const headers={cookie:'__Host-wecom_workbench_session=synthetic-cookie'};
+    for(const path of ['/api/lifecycle/bootstrap','/workbench/app/']){
+      const result=await fetch(base+path,{headers});
+      assert.equal(result.status,503);
+      assert.deepEqual(await result.json(),{error:{code:'WORKBENCH_STORAGE_FAILED',retryable:true}});
+    }
+    assert.equal(timeouts,2);absent=true;
+    const lost=await fetch(base+'/api/lifecycle/bootstrap',{headers});
+    assert.equal(lost.status,401);assert.equal((await lost.json()).error.code,WORKBENCH_ERROR_CODES.unauthenticated);
+  });
+});
+
+test('search reports its public retryable storage code when principal lookup times out',async()=>{
+  const {createWorkbenchSearch}=await import('../app/server/src/workbench-search.mjs');
+  const {createP2016TicketQuery}=await import('../app/server/src/p2-016-ticket-query.mjs');
+  const {parseSearchRequest}=await import('../shared/workbench-search-contracts.mjs');
+  const pool={query:async()=>{throw new Error('synthetic lookup timeout');}};
+  const search=createWorkbenchSearch({pool,query:createP2016TicketQuery({pool,enabled:true}),cards:{},enabled:true,features:{}});
+  await assert.rejects(search.search({authContext:{principal_id:principalId},request:parseSearchRequest(new URLSearchParams())}),{status:503,code:'WORKBENCH_STORAGE_FAILED'});
+});
+
 test('Cookie writes require exact origin, same-site context, constant-time CSRF and matching idempotency', async () => {
   const authenticate = async () => { const epoch = expiresEpochMs(); return { principal_id: principalId, auth_method: 'COOKIE', expires_at: expiresAt(epoch), expires_epoch_ms: epoch, csrf_token: '0123456789abcdef' }; };
   await withServer(authenticate, async (base) => {

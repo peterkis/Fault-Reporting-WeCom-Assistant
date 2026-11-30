@@ -1,5 +1,7 @@
 # Web 原报修人仍未解决反馈（WBINT-T20）
 
+工作人员重开工单及读取操作回执时，W 宿主的会话或主体存储故障可返回 `503 WORKBENCH_STORAGE_FAILED`，可重试。见[公共错误约定](../conventions.md)。
+
 返回[成员自助](self-service.md) · [T20执行记录](../../../plans/admin-workbench-integration/execution/t20.md)。来源为 WBINT-06/A06、[Issue #75](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/issues/75)、Accepted [ADR-0024](../../../adr/0024_staff_completion_and_takeover.md)。
 
 2026-10-10 当前为 **LOCAL_VERIFIED_WHOLE / AWAITING_PARENT_ACCEPTANCE**：M详情context、真实feedback POST/专用GET、043同Ticket共享新轮、独立HANDLER W服务与正式H5/PC消费、获权两来源前人提示及受保护恢复已实现并完成[原七项本地验证](../../../plans/admin-workbench-integration/execution/t20.md)。最终0f9af956一套build/strict/artifact原生0，直接消费者10PASS、原hosts外层27PASS/native0；每个更早HTTP/合同/并发/隐私结果保留原HEAD/制品/日志，不重绑或伪称同候选全量。原RED、mixed FAIL、observer/setup错误和NOT_REACHED均保全，以下带日期的后继段落保留其原历史阶段。待父独立审查/集成/GitHub收口；真实外部、现场、部署/full/certify/Gate未运行。Bot feedback属于T21；补充与readonly/OAuth-only/SS011边界保持。

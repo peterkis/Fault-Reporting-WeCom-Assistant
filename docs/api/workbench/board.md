@@ -1,5 +1,7 @@
 # WEB01 管理端看板
 
+员工接口的会话或主体存储读取失败时，宿主返回可重试的 `503 WORKBENCH_STORAGE_FAILED`。处理见[公共错误约定](../conventions.md)。
+
 2026-10-28：详情新增可选 actor_ref 与同源操作人头像读取；联系电话独立显示。当前人员缓存与权限终检见[头像与媒体合同](actor-avatars-and-media.md)。
 
 返回 [导航](../README.md) · [路径索引](../endpoint-index.md) · [公共约定](../conventions.md)
@@ -15,7 +17,7 @@ T42 [合法动作与原表单路由](board-legal-actions-design.md)已完成本�
 | `GET /api/workbench/service-catalog` | 无 query | WorkbenchServiceCatalog，见下文目录合同 |
 | `GET /api/workbench/items/{kind}/{id}` | kind=`ticket\|review\|intake`，id UUID；cursor?；limit 默认50/最大100 | WorkbenchDetail |
 
-三列看板、服务目录和事项详情的最终 SQL 若确认主体和会话有效，但仍有内部工作人员角色，但当前角色或处理组与该证明绑定的快照不同，返回 `403 P2_016_SCOPE_SNAPSHOT_CHANGED`，错误体的 `retryable` 为 true，不含业务数据。该码表示需要重新核验。客户端立即隐藏旧投影及其弹窗，重新读取 bootstrap，确认同一主体和会话后从第一页重读当前视图。网络故障或 5xx 时保留草稿与原 UUID，保持旧视图隐藏，显示「重新读取」。新会话即使属于同一主体也执行原会话清理。并发列共享一次核验，重读再次遇到同码时沿原 403 处理。核验期间保留个人已读原 UUID，事项及材料重新获权后按[个人已读合同](personal-read.md)用 GET 核对原回执。
+三列看板、服务目录和事项详情的最终 SQL 若确认主体和会话有效，但仍有内部工作人员角色，但当前角色或处理组与该证明绑定的快照不同，返回 `403 P2_016_SCOPE_SNAPSHOT_CHANGED`，错误体的 `retryable` 为 true，不含业务数据。该码表示需要重新核验。客户端立即隐藏旧投影及其弹窗，重新读取 bootstrap，确认同一主体和会话后从第一页重读当前视图。网络故障或 5xx 时保留草稿与原 UUID，保持旧视图隐藏，显示「重新读取」。新会话即使属于同一主体也执行原会话清理。并发列共享一次核验。目录重读再次遇到同码时隐藏目录，保留已核验的会话及其他事项的原 UUID。看板重读再次遇到同码时沿原 403 处理。核验期间保留个人已读原 UUID，事项及材料重新获权后按[个人已读合同](personal-read.md)用 GET 核对原回执。
 
 仅允许表内query，重复参数也拒绝。board列表cursor绑定principal、当前授权范围、column/range/时间窗口；责任查询能力开启时另绑定team/related，切换范围或能力须重置。关注开关false时所有显式scope均拒绝；日期范围与关注开关独立。detail cursor绑定kind/id/at/record_id，访问仍每次授权。权限过滤先于LIMIT；不能用intake卡片旁路读到不可见工单。
 
