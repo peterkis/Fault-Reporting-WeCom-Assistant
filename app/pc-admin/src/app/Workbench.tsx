@@ -36,6 +36,7 @@ import { usePresence } from '../features/activity/presence-store';
 import { OnlineColleagues } from '../features/activity/OnlineColleagues';
 import { Toolbar } from '../design/components/Toolbar/Toolbar';
 import { WorkTable,orderWorkTableItems } from '../design/components/WorkTable/WorkTable';
+import { SharedFollowUpSummary } from '../design/components/SharedFollowUpSummary/SharedFollowUpSummary';
 import { cardHeat,cardHeatStart } from '../design/heat';
 import { cardTags,stagePresentation } from '../design/status-map';
 import { columnHighlightTone,useBoardCardMotion,useClosureElementHighlight,useMotionScopeReady } from '../design/motion/board-motion';
@@ -99,13 +100,6 @@ function useClock(){
 function Message({text,retry}:{text:string;retry?:()=>void}){
   return <div className="state-message" role="status"><TriangleAlert size={18}/><p>{text}</p>{retry?<Button tone="secondary" onPress={retry}>重新读取</Button>:null}</div>;
 }
-function SharedFollowUpSummary({value,compact=false}:{value:WorkbenchCard['follow_up_schedule'];compact?:boolean}){
-  if(!value)return null;
-  return <p className={'shared-follow-up-summary'+(value.is_due?' is-due':'')} title={'共享跟进 · '+(value.is_due?'已到期':'已安排')+' · '+value.due_at+'（北京时间）'}>
-    <strong>{compact?'':'共享跟进 · '}{value.is_due?'已到期':'已安排'}</strong>
-    <time dateTime={value.due_at.replace(' ','T')+'+08:00'}>{value.due_at}（北京时间）</time>
-  </p>;
-}
 const FROM_BOARD_STATE={fromBoard:true};
 function guardCardOwnerClick(event:MouseEvent<HTMLAnchorElement>,blocked:boolean){
   const cardOpen=event.currentTarget.closest('.board-action-card,tr')?.querySelector('.card-open');
@@ -144,7 +138,7 @@ const CardBase=memo(function CardBase({item,principal,search,selected,now,blocke
   const presenceTransition=usePresenceModeTransition(presenceMode);
   const relativeUpdated=formatRelativeTime(item.updated_at,now);
   const activityNode=<time className="activity-time" dateTime={item.updated_at.replace(' ','T')+'+08:00'} title={'最新活动：'+item.updated_at+'（北京时间）'}>{relativeUpdated}</time>;
-  const followUpNode=item.follow_up_schedule?<SharedFollowUpSummary value={item.follow_up_schedule} compact/>:null;
+  const followUpNode=item.follow_up_schedule?<SharedFollowUpSummary schedule={item.follow_up_schedule} surface="card"/>:null;
   const inBodyOwnerNode=item.assignee_name
     ?<span className="ds-ticket-owner-placeholder" aria-hidden="true"><Avatar name={item.assignee_name} size={20} aria-hidden="true"/><span className={'owner-name'+(item.assignee_name===name?' sr-only':'')}>{item.assignee_name}</span></span>
     :<span className="owner"><Avatar name={null} size={20}/></span>;
@@ -559,7 +553,7 @@ function Workbench({principal,realtime}:{principal:Principal;realtime:RealtimeVi
       <WorkTable principalId={principal.principal_id} selected={selected.id} now={now} closureKind={closureKind} animateCount={animateCounts} newChip={{count:motion.listChip.count,direction:motion.listChip.direction,onActivate:motion.listChip.activate}} searchError={searchMode&&searched.isError} refreshing={queries.some(query=>Boolean(query.data)&&query.isFetching&&!query.isFetchingNextPage)} stale={queries.some(query=>Boolean(query.data)&&query.isError)} headerFeedback={queries.some(query=>Boolean(query.data)&&query.isError)?<StaleRetry onRetry={refresh}/>:null}
         renderLink={(item,content)=><BoardActionCard item={item}><Link draggable={false} className="row-link card-open" to={itemLink(item,location.search)} state={{fromBoard:true}} title={item.title}>{content}</Link></BoardActionCard>}
         renderOwnerLink={(item,owner,content)=><CardLink draggable={false} className="ds-list-owner ds-list-owner-link" to={itemLink(item,location.search)} state={FROM_BOARD_STATE} title={owner} aria-disabled={navigationBlocked||undefined} onClick={event=>{guardCardOwnerClick(event,navigationBlocked);}}>{content}</CardLink>}
-        renderFollowUp={item=><SharedFollowUpSummary value={item.follow_up_schedule} compact/>} relativeTime={formatRelativeTime}
+        relativeTime={formatRelativeTime}
         groups={columns.flatMap((column,index)=>{const query=queries[index];if(!query||closureKind!=='all'&&column!=='handled')return [];const loaded=visibleItems(unique.filter(item=>item.column===column));return [{column,label:label(column),items:loaded,count:query.isPending?'…':query.isError&&!query.data?'—':loaded.length,loading:query.isPending&&!query.data,onRetry:()=>{void query.refetch();},
           feedback:query.isError&&!query.data?<ErrorState title={label(column)+'没有读出来'} onRetry={()=>{void query.refetch();}}/>:!loaded.length&&!query.isPending&&column==='pending'&&!filtered?<EmptyState size="block" title="待受理已清空" tone="success" description="新报修进来会出现在这里"/>:null,
           nextPage:query.hasNextPage?<Button className="load-more" tone="ghost" isDisabled={query.isFetchingNextPage} onPress={()=>{void query.fetchNextPage();}}>加载下一页</Button>:null}];})}/></>}

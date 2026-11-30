@@ -27,17 +27,44 @@ test('T34 formal production detail explicitly follows once and server related sc
    await browser.evaluate('document.querySelector("[data-action=toggle-item-follow]").click()');
    await browser.waitFor('document.querySelector("[data-action=toggle-item-follow]")?.getAttribute("aria-pressed")==="true"');
    const detail=await read(path),attention=(detail.item as {attention:{following:boolean;related_reasons:string[]}}).attention;assert.equal(attention.following,true);assert.deepEqual(attention.related_reasons,['FOLLOW']);
-   // aria-pressed is already true in the departing document. Wait for the replacement before capturing it.
-   const previousDocument=await browser.evaluate('performance.timeOrigin');
+   const previousDocument=await browser.evaluate('performance.timeOrigin');assert.ok(typeof previousDocument==='number');
    await browser.command('Page.reload');
-   await browser.waitFor(`performance.timeOrigin!==${previousDocument} && document.readyState==='complete' && document.querySelector("[data-action=toggle-item-follow]")?.getAttribute("aria-pressed")==="true"`);
+   await browser.waitFor(`performance.timeOrigin!==${previousDocument}&&location.pathname===${JSON.stringify('/workbench/app/items/ticket/'+target.ticket.id)}
+    &&performance.getEntriesByType('resource').some(entry=>entry.initiatorType==='fetch'&&entry.responseStatus===200&&entry.name.split('?')[0]===${JSON.stringify(f.origin+path)})
+    &&document.querySelector('.detail-body:not([data-stale]) #detail-title')
+    &&document.querySelector('[data-action=toggle-item-follow]')?.getAttribute('aria-pressed')==='true'`);
    await image(browser,directory,'new-detail-page-1920.png');
    await browser.evaluate('document.querySelector("button[aria-label=关闭详情]").click()');await browser.waitFor('Boolean(document.querySelector("[data-action=related-scope]"))');
    await browser.evaluate('document.querySelector("[data-action=related-scope]").click()');
    await browser.waitFor('new URLSearchParams(location.search).get("scope")==="related"&&[...document.querySelectorAll(".ticket-card")].filter(e=>e.dataset.itemId==="'+target.ticket.id+'").length===1');
    await browser.evaluate('document.querySelector("button[aria-pressed][title=列表],button[aria-label=列表]")?.click()||[...document.querySelectorAll(".view-tabs button")].find(b=>b.textContent.includes("列表")).click()');
-   await browser.waitFor('new URLSearchParams(location.search).get("view")==="list"&&document.querySelectorAll(".work-table tbody tr").length>0');
-   assert.equal(await browser.evaluate('[...document.querySelectorAll(".work-table tbody a")].filter(a=>a.href.includes("'+target.ticket.id+'")).length'),1);
+   const targetRow = '.work-table tbody tr[data-kind="ticket"][data-item-id="' + target.ticket.id + '"]';
+   const targetPath = '/workbench/app/items/ticket/' + target.ticket.id;
+   try {
+    await browser.waitFor(`(() => {
+      const params = new URLSearchParams(location.search);
+      if (params.get('view') !== 'list' || params.get('scope') !== 'related') return false;
+      const relatedRead = performance.getEntriesByType('resource').some(entry => {
+        const url = new URL(entry.name);
+        return entry.responseStatus === 200 && url.origin === location.origin
+          && url.pathname === '/api/workbench/board'
+          && url.searchParams.get('column') === 'pending' && url.searchParams.get('scope') === 'related';
+      });
+      const link = document.querySelector(${JSON.stringify(targetRow + ' a.row-link')});
+      return relatedRead && link?.checkVisibility() === true && new URL(link.href).pathname === ${JSON.stringify(targetPath)};
+    })()`);
+    assert.equal(await browser.evaluate('[...document.querySelectorAll(".work-table tbody a")].filter(a=>a.href.includes("'+target.ticket.id+'")).length'),1);
+   } catch (error) {
+    const captures = await Promise.allSettled([
+     browser.evaluate(`({url: location.href, outerHTML: document.querySelector('.work-table')?.outerHTML ?? null})`)
+      .then(snapshot => writeFile(join(directory, 'list-failure.json'), JSON.stringify(snapshot, null, 2))),
+     image(browser, directory, 'list-failure-1920.png'),
+    ]);
+    for (const capture of captures) {
+     if (capture.status === 'rejected') console.error('T34 list failure capture failed in', directory, capture.reason);
+    }
+    throw error;
+   }
    const after=await read('/api/tickets/'+target.ticket.id);for(const key of ['assignee_id','status','version'])assert.equal(after[key],before[key]);
    console.log('T34_FORMAL_FOLLOW_UI '+JSON.stringify({ticket_id:target.ticket.id,actual_server_following:attention.following,board_once:true,list_once:true,reload_authorized:true}));
   }catch(error){primary=error;}

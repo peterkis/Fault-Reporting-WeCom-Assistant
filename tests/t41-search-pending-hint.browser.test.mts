@@ -3,9 +3,11 @@ import {test} from 'node:test';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import {tmpdir} from 'node:os';
+import {isAbsolute} from 'node:path';
 import type {IncomingMessage,ServerResponse} from 'node:http';
 import {withWeb01Fixture} from './helpers/web01-workbench-fixture.mjs';
 import {launchSystemBrowser,closeBrowserTestResources} from './helpers/p2-006-browser-harness.mjs';
+import {clickWorkbenchControl} from './helpers/heroui-workbench-controls.mjs';
 import {createPilotAccessService} from '../app/server/src/p1-009-pilot-access-workbench.mjs';
 import {createP2016TicketCommandFacade} from '../app/server/src/p2-016-ticket-command-facade.mjs';
 import {object} from './helpers/t41-search-risk-fixture.mjs';
@@ -20,7 +22,8 @@ async function read(f:Fixture,path:string){const response=await fetch(f.backendO
 async function waitFor(predicate:()=>boolean,message:string){const until=performance.now()+10000;while(!predicate()&&performance.now()<until)await delay(20);assert.ok(predicate(),message);}
 
 for(const scenario of ['initial','reset'] as const)test('T41 real hint fences a held '+scenario+' search with no cached data',{timeout:120000},async()=>{
- assert.match(tmpdir(),/^D:[\\/]/iu,'owned TLS/browser resources require D temp before fixture creation');
+ assert.ok(isAbsolute(tmpdir()),'owned temporary root must be absolute');
+ if(process.platform==='win32')assert.match(tmpdir(),/^D:[\\/]/iu,'owned TLS/browser resources require D temp before fixture creation');
  await withWeb01Fixture(async(f:Fixture)=>{
   const actor=f.principals[0],admin=f.principals[1],target=f.principals[3],ticket=f.tickets[5],other=f.tickets[0];assert.ok(actor&&admin&&target&&ticket&&other);
   const access=createPilotAccessService({pool:f.pool});
@@ -68,12 +71,17 @@ for(const scenario of ['initial','reset'] as const)test('T41 real hint fences a 
      try{const response=await Reflect.apply(fetch,this,[input,options]);row.response={at:performance.now(),status:response.status};return response;}
      catch(error){row.reject={at:performance.now(),name:error.name};throw error;}finally{signal?.removeEventListener('abort',abort);}
     };})()`);
+   await browser.command('Page.bringToFront');
+   await clickWorkbenchControl(browser,'.workbench-search input[name=q]');
+   await browser.waitFor('document.activeElement.matches(".workbench-search input[name=q]")');
+   holdNext=scenario==='initial';
+   await browser.command('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',text:'\r',windowsVirtualKeyCode:13});
+   await browser.command('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
    if(scenario==='reset'){
-    await browser.evaluate('document.querySelector("a.sidebar-search").click()');
-    await browser.waitFor('Boolean(document.querySelector("article[data-item-id=\\"'+ticket.ticket.id+'\\"]"))');
+    await browser.waitFor('new URL(location.href).searchParams.get("search")==="1"&&globalThis.__t41Search.reads.some(read=>read.response?.status===200)&&Boolean(document.querySelector("article[data-item-id=\\"'+ticket.ticket.id+'\\"]"))');
+    holdNext=true;
+    await clickWorkbenchControl(browser,'.ds-board-page-header button[aria-label="刷新"]');
    }
-   holdNext=true;
-   await browser.evaluate(scenario==='initial'?'document.querySelector("a.sidebar-search").click()':'[...document.querySelectorAll(".ds-page-header button")].find(button=>button.textContent.trim()==="刷新").click()');
    await waitFor(()=>release!==undefined,'the real successful search response must be held after its final server checks');assert.equal(heldContainsTarget,true);
    await browser.waitFor('new URL(location.href).searchParams.get("search")==="1"&&!document.querySelector("article[data-kind=ticket]")');
    const commands=createP2016TicketCommandFacade({pool:f.pool,enabled:true,realtimeProjector:f.runtime.realtimeProjector.ticket});

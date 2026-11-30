@@ -35,8 +35,9 @@
 .ds-list-tags {display:flex;flex:none;align-items:center;gap:var(--space-1);}
 .ds-list-tags:empty {display:none;}
 .ds-list-tags .ds-tag {flex:none;}
-.ds-list-tags .shared-follow-up-summary {display:inline-flex;gap:var(--space-1);margin:0;font-size:var(--fs-xs);}
-.ds-list-tags .shared-follow-up-summary time {display:none;}
+.ds-list-problem:has(> .shared-follow-up-summary) .supplement-pending-summary {margin-block:0;}
+.ds-list-problem .shared-follow-up-summary {display:flex;align-items:center;gap:var(--space-1);margin:0;font-size:var(--fs-xs);line-height:var(--lh-xs);}
+.ds-list-problem .shared-follow-up-summary time {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .ds-work-table .ds-list-time {display:inline-flex;align-items:center;gap:var(--space-1);font-size:var(--fs-xs);color:var(--text-secondary);}
 .ds-list-time.is-completed {color:var(--tone-success-fg);}
 .ds-work-table .ds-list-time.is-dismissed,.ds-work-table .ds-list-missing {color:var(--text-tertiary);}
