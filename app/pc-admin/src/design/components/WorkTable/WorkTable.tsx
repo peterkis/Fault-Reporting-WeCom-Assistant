@@ -20,6 +20,7 @@ import {NewItemsChip} from '../NewItemsChip/NewItemsChip';
 import {SourceLabel} from '../SourceLabel/SourceLabel';
 import {StatusBadge} from '../StatusBadge/StatusBadge';
 import {Tag} from '../Tag/Tag';
+import {SharedFollowUpSummary} from '../SharedFollowUpSummary/SharedFollowUpSummary';
 import {ClosureReason,TicketCategoryTile,TicketHeat} from '../TicketCard/TicketCard';
 import {PersonHoverTrigger} from '../HoverCard/HoverCard';
 import {PresenceTags} from '../PresenceTags/PresenceTags';
@@ -40,7 +41,7 @@ interface Props {
   newChip?:{count:number;direction:'up'|'down';onActivate:()=>void};
   renderLink:(item:WorkbenchCard,content:ReactNode)=>ReactNode;
   renderOwnerLink?:(item:WorkbenchCard,owner:string,content:ReactNode)=>ReactElement<Record<string,unknown>&RefAttributes<HTMLElement>>;
-  renderFollowUp:(item:WorkbenchCard)=>ReactNode;relativeTime:(value:string,now:number)=>string;
+  relativeTime:(value:string,now:number)=>string;
 }
 export const workTableHeaders=['类别 · 编号','问题','状态','时效','报修人 · 位置','负责人','最新活动'];
 const WORK_TABLE_SKELETON_ROWS=5;
@@ -70,7 +71,7 @@ function ListTime({item,now}:{item:WorkbenchCard;now:number}){
   const heat=cardHeat(item,now),start=cardHeatStart(item),duration=formatWaitingTime(start,now);
   return heat?<TicketHeat heat={heat} heatStart={start}/>:duration?<span className="ds-list-time">{duration.label}</span>:<span className="ds-list-missing">—</span>;
 }
-function WorkRow({principalId,item,hidden,selected,now,renderLink,renderOwnerLink,renderFollowUp,relativeTime}:Pick<Props,'principalId'|'selected'|'now'|'renderLink'|'renderOwnerLink'|'renderFollowUp'|'relativeTime'>&{item:WorkbenchCard;hidden:boolean}){
+function WorkRow({principalId,item,hidden,selected,now,renderLink,renderOwnerLink,relativeTime}:Pick<Props,'principalId'|'selected'|'now'|'renderLink'|'renderOwnerLink'|'relativeTime'>&{item:WorkbenchCard;hidden:boolean}){
   const highlighted=useClosureHighlight(item),rowRef=useRef<HTMLTableRowElement>(null);
   const keyboardCurrent=useIsKeyboardCurrent(item.kind,item.id);
   const opt=useItemOptimisticState(principalId,item.kind,item.id,item.intake_id);
@@ -85,7 +86,10 @@ function WorkRow({principalId,item,hidden,selected,now,renderLink,renderOwnerLin
   const presence=usePresence({kind:item.kind,id:item.id},!hidden&&!dismissed);
   return <tr ref={rowRef} hidden={hidden} id={'list-item-'+item.kind+'-'+item.id} className={'ds-work-row'+(item.id===selected?' is-selected':'')} data-keyboard-current={keyboardCurrent?'true':undefined} aria-current={keyboardCurrent?'true':undefined} data-column={item.column} data-kind={item.kind} data-item-id={item.id} data-closure-kind={item.closure?.kind} data-closure-highlight={highlighted?'true':undefined} data-optimistic-pending={opt.pendingKind??undefined} data-optimistic-state={opt.state??undefined}>
     <th scope="row"><span className="ds-list-identity"><TicketCategoryTile service={item.service}/><span className="ds-list-number" title={item.number}>{item.number}</span></span></th>
-    <td className="ds-list-problem"><div className="ds-list-issue-content">{renderLink(item,<><span className="ds-list-title" title={item.title}>{present(item.title)??'—'}</span><span className="sr-only">查看详情</span></>)}<span className="ds-list-tags">{tags.map(tag=><Tag key={tag.key} tone={tag.tone} className={tag.className} title={tag.title??tag.label} {...(tag.key==='supplement'?{'data-supplement-follow-up-pending':'true'}:{})} >{tag.icon==='bell'?<Bell aria-hidden="true"/>:null}{tag.key==='urge'?'催 '+item.web_report_urge?.count+' 次':tag.label}</Tag>)}{renderFollowUp(item)}<OptimisticBadge pending={opt.pending} kind={opt.pendingKind??undefined}/></span><PresenceTags people={presence} className="ds-list-presence"/></div></td>
+    <td className="ds-list-problem">
+      <div className="ds-list-issue-content">{renderLink(item,<><span className="ds-list-title" title={item.title}>{present(item.title)??'—'}</span><span className="sr-only">查看详情</span></>)}<span className="ds-list-tags">{tags.map(tag=><Tag key={tag.key} tone={tag.tone} className={tag.className} title={tag.title??tag.label} {...(tag.key==='supplement'?{'data-supplement-follow-up-pending':'true'}:{})} >{tag.icon==='bell'?<Bell aria-hidden="true"/>:null}{tag.key==='urge'?'催 '+item.web_report_urge?.count+' 次':tag.label}</Tag>)}<OptimisticBadge pending={opt.pending} kind={opt.pendingKind??undefined}/></span><PresenceTags people={presence} className="ds-list-presence"/></div>
+      {item.follow_up_schedule && <SharedFollowUpSummary schedule={item.follow_up_schedule} surface="list"/>}
+    </td>
     <td className="ds-list-status"><ListStatus item={item}/></td>
     <td><ListTime item={item} now={now}/></td>
     <td><span className="ds-list-reporter" title={sourceTitle}>{name||location?<>{item.source==='WECOM_DIRECT'?<User className="ds-list-source-icon" aria-hidden="true"/>:<SourceLabel source={item.source} label={item.source_label}/>}<span className="ds-list-person-location">{name}{name&&location?<span className="ds-list-separator"> · </span>:null}{location}</span></>:<span className="ds-list-missing">—</span>}</span></td>

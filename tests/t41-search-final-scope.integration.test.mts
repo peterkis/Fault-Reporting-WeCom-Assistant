@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {setTimeout as delay} from 'node:timers/promises';
 import {tmpdir} from 'node:os';
+import {isAbsolute} from 'node:path';
 import {withWeb01Fixture} from './helpers/web01-workbench-fixture.mjs';
 import {createPilotAccessService} from '../app/server/src/p1-009-pilot-access-workbench.mjs';
 import {object} from './helpers/t41-search-risk-fixture.mjs';
@@ -12,7 +13,8 @@ interface Fixture {pool:PostgresPool;origin:string;backendOrigin:string;cookies:
 function request(f:Fixture,path:string){return fetch(f.backendOrigin+path,{headers:{cookie:f.cookies[0]??''},signal:AbortSignal.timeout(15000)});}
 
 test('T41 final schema wait cannot retain a former sole-team READ scope in a real Cookie search',async()=>{
- assert.match(tmpdir(),/^D:[\\/]/iu,'owned TLS fixture requires D temp before creating resources');
+ assert.ok(isAbsolute(tmpdir()),'owned temporary root must be absolute');
+ if(process.platform==='win32')assert.match(tmpdir(),/^D:[\\/]/iu,'owned TLS fixture requires D temp before creating resources');
  await withWeb01Fixture(async(f:Fixture)=>{
   const actor=f.principals[0],first=f.tickets[0];assert.ok(actor&&first);
   let acquired=0,released=0;
