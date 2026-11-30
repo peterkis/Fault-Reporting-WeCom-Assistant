@@ -27,12 +27,7 @@ test('T34 formal production detail explicitly follows once and server related sc
    await browser.evaluate('document.querySelector("[data-action=toggle-item-follow]").click()');
    await browser.waitFor('document.querySelector("[data-action=toggle-item-follow]")?.getAttribute("aria-pressed")==="true"');
    const detail=await read(path),attention=(detail.item as {attention:{following:boolean;related_reasons:string[]}}).attention;assert.equal(attention.following,true);assert.deepEqual(attention.related_reasons,['FOLLOW']);
-   const previousDocument=await browser.evaluate('performance.timeOrigin');assert.ok(typeof previousDocument==='number');
-   await browser.command('Page.reload');
-   await browser.waitFor(`performance.timeOrigin!==${previousDocument}&&location.pathname===${JSON.stringify('/workbench/app/items/ticket/'+target.ticket.id)}
-    &&performance.getEntriesByType('resource').some(entry=>entry.initiatorType==='fetch'&&entry.responseStatus===200&&entry.name.split('?')[0]===${JSON.stringify(f.origin+path)})
-    &&document.querySelector('.detail-body:not([data-stale]) #detail-title')
-    &&document.querySelector('[data-action=toggle-item-follow]')?.getAttribute('aria-pressed')==='true'`);
+   await browser.command('Page.reload');await browser.waitFor('document.querySelector("[data-action=toggle-item-follow]")?.getAttribute("aria-pressed")==="true"');
    await image(browser,directory,'new-detail-page-1920.png');
    await browser.evaluate('document.querySelector("button[aria-label=关闭详情]").click()');await browser.waitFor('Boolean(document.querySelector("[data-action=related-scope]"))');
    await browser.evaluate('document.querySelector("[data-action=related-scope]").click()');

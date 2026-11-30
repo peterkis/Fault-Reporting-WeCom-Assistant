@@ -223,6 +223,14 @@ test('V5 card23 only groups a proven Session reporter and keeps same-name staff 
 test('v2.1.2 G1 S10 C1–C10 use real long contacts, chronological fixtures and shared keyboard filters',{timeout:240000},async()=>{
   await withT22Fixture(async f=>{
     const {session,dates}=await seedCard21Conversation(f),directory=process.env.CARD21_EVIDENCE_DIR??await mkdtemp(join(tmpdir(),'card21-conversation-'));await mkdir(directory,{recursive:true});
+    const chatResponse=await fetch(f.origin+'/api/workbench/conversations/'+session.id+'?view=chat',{headers:{cookie:f.cookie}});
+    assert.equal(chatResponse.status,200);
+    const chat:unknown=await chatResponse.json();
+    assert.ok(chat&&typeof chat==='object'&&'contact_ref' in chat&&typeof chat.contact_ref==='string'&&'original_source' in chat);
+    const group=chat.original_source;
+    assert.ok(group&&typeof group==='object'&&'kind' in group&&group.kind==='group'&&'ref' in group&&typeof group.ref==='string');
+    assert.match(group.ref,/^[a-f0-9]{64}$/u);
+    const assignedRow='.inbox-contacts:not([data-refreshing]):not([data-stale]) [data-contact-ref='+JSON.stringify(chat.contact_ref)+']';
     const raw=(await f.pool.query<{sequence_no:string;occurred_at:string;sender_kind:string;item_type:string}>('SELECT sequence_no::text,occurred_at::text,sender_kind,item_type FROM conversation.item WHERE session_id=$1::uuid ORDER BY sequence_no',[session.id])).rows;
     assert.deepEqual(raw.filter(row=>['USER_MESSAGE','AGENT_MESSAGE'].includes(row.item_type)).slice(0,4).map(row=>row.occurred_at),[dates.yesterday+' 16:40:00',dates.yesterday+' 16:52:00',dates.today+' 09:10:00',dates.today+' 09:30:00']);
     assert.ok(raw.every((row,index)=>index===0||row.occurred_at>=(raw[index-1]?.occurred_at??'')),'fixture timestamps, including appended system projections, must follow the original sequence');
@@ -281,9 +289,10 @@ test('v2.1.2 G1 S10 C1–C10 use real long contacts, chronological fixtures and 
           return entry.responseStatus===200&&url.origin===location.origin&&url.pathname==='/api/workbench/conversation-inbox'
             &&url.searchParams.get('state')==='open'&&url.searchParams.get('source')==='group'&&!url.searchParams.has('source_group_ref');
         });
-        if(!loaded||!document.querySelector('.inbox-contacts:not([data-refreshing]):not([data-stale]) [data-contact-ref]'))return false;
+        const contact=document.querySelector(${JSON.stringify(assignedRow)});
+        if(!loaded||!contact?.checkVisibility()||contact.querySelector('.ds-status-badge')?.textContent.trim()!=='接待中 · 我')return false;
         const select=document.querySelector(${JSON.stringify(groupField+' select')});
-        return [...(select?.options??[])].find(option=>!option.disabled&&option.value&&option.value!=='all')?.value;
+        return [...(select?.options??[])].find(option=>!option.disabled&&option.value===${JSON.stringify(group.ref)})?.value;
       })()`);
       assert.ok(typeof groupValue==='string');
       await chooseWorkbenchSelect(browser,groupField,groupValue);
