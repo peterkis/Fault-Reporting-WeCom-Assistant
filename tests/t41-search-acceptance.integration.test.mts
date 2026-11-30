@@ -9,6 +9,7 @@ import {seedPersistedIntake,seedCapacityDataset} from './helpers/p2-015-postgres
 import {object,rows} from './helpers/t41-search-risk-fixture.mjs';
 import {createP2016Runtime} from '../app/server/src/p2-016-runtime.mjs';
 import type {P2016EnabledRuntime} from '../app/server/src/p2-016-runtime.mjs';
+import {transactionP2016} from '../app/server/src/p2-016-domain-contracts.mjs';
 import {listenConversationWorkbenchServer} from '../app/server/src/p2-006-workbench-http.mjs';
 import {createPilotTicketCore} from '../app/server/src/p1-005-pilot-ticket-core.mjs';
 import {createPilotAccessService} from '../app/server/src/p1-009-pilot-access-workbench.mjs';
@@ -168,6 +169,11 @@ test('T41 public search releases its query connection in a one-connection pool a
   await applyFullSchemaThrough077(f.databaseUrl);
   const actor=await createPilotAccessService({pool:f.pool}).upsertPrincipal({wecomUserId:'t41-pool-one',displayName:'T41 one-connection actor',roles:['ADMIN'],resolverTeamIds:['PILOT_IT']});
   const capacity=await seedCapacityDataset({pool:f.pool,tag:'t41plan'});assert.equal(capacity.journeys,500);
+  // Refresh statistics for the card, origin, responsibility and web-text joins used by this search.
+  await f.pool.query(`ANALYZE intake.service_intake, intake.service_intake_event, intake.contact_journey,
+   intake.channel_leg, intake.deterministic_decision, intake.manual_review_item,
+   intake.web_request_binding, intake.web_submission, pilot_ticket.ticket, pilot_ticket.ticket_event,
+   pilot_ticket.pilot_principal, pilot_ticket.closure_record, conversation.session, conversation.assignment`);
   const origin='http://127.0.0.1:0',runtime=createP2016Runtime({pool:f.pool,flags:{TICKET_LIFECYCLE_WORKBENCH_ENABLED:true},publicOrigin:origin,principalIds:[actor.id],externalSendEnabled:false,workbenchSearchEnabled:true,workbenchManualReviewEnabled:true});
   let captured:{sql:string;values:unknown[]}|undefined,original=f.pool.connect;
   f.pool.connect=new Proxy(original,{apply(target,receiver,args:unknown[]){if(args.length)return Reflect.apply(target,receiver,args);return Reflect.apply(target,receiver,args).then((client:PostgresPoolClient)=>{
@@ -187,11 +193,16 @@ test('T41 public search releases its query connection in a one-connection pool a
    const address=await listenConversationWorkbenchServer(runtime.server,{port:0}),cookie=runtime.authenticate.browserCookies?.()[0];assert.ok(cookie);assert.ok(address&&typeof address!=='string');
    const response=await ownedHttp('http://127.0.0.1:'+address.port+'/api/workbench/search?q=CAP%3At41plan%3A&limit=1',{cookie:cookie.name+'='+cookie.value});
    const page=await json(response);assert.equal(rows(page.items).length,1);assert.ok(typeof page.next_cursor==='string');assert.ok(captured);
-   const plan=await f.pool.query('EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) '+captured.sql,captured.values);
+   const {sql,values}=captured;
+   const plan=await transactionP2016(f.pool,async tx=>{
+    await tx.query('SET TRANSACTION READ ONLY');
+    await tx.query('SET LOCAL jit=off');
+    return tx.query('EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) '+sql,values);
+   });
+   console.log('T41_PG_PLAN '+JSON.stringify({dataset:capacity,pool_max:1,total_connections:f.pool.totalCount,plan:plan.rows[0]?.['QUERY PLAN']}));
    const document=object(rows(plan.rows)[0]),array=document['QUERY PLAN'];assert.ok(Array.isArray(array));const report=object(array[0]),rootPlan=object(report.Plan);
    assert.equal(rootPlan['Node Type'],'Limit');assert.ok(typeof report['Execution Time']==='number'&&report['Execution Time']<2000);
    assert.ok(typeof rootPlan['Actual Rows']==='number'&&rootPlan['Actual Rows']<=2);assert.equal(f.pool.totalCount,1);
-   console.log('T41_PG_PLAN '+JSON.stringify({dataset:capacity,pool_max:1,total_connections:f.pool.totalCount,plan:array}));
   }finally{f.pool.connect=original;await runtime.stop();assert.equal(runtime.server.listening,false);assert.equal(await new Promise<number>((resolve,reject)=>runtime.server.getConnections((error,count)=>error?reject(error):resolve(count))),0);}
  }});
 });

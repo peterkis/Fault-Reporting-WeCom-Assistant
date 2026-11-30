@@ -23,13 +23,44 @@ test('production toast feedback preserves modal geometry, current commands, UNKN
     const capture=async(name:string)=>{const bytes=Buffer.from(await active.screenshot(),'base64'),file=join(directory,name);await writeFile(file,bytes);screenshots.push({file,width:bytes.readUInt32BE(16),height:bytes.readUInt32BE(20),sha256:createHash('sha256').update(bytes).digest('hex')});};
     const closeToast=async()=>{const point=await active.evaluate("(()=>{const r=document.querySelector('[data-toast-source=ticket-assignment]').closest('.workbench-toast').querySelector('button').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()") as {x:number;y:number};await active.command('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,...point});await active.command('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,...point});};
     const toast="[data-toast-source=ticket-assignment]",dialog='.detail-assignment-dialog',group=dialog+'>.workbench-select:nth-of-type(1)',person=dialog+'>.workbench-select:nth-of-type(2)';
-    await browser.command('Page.enable');await browser.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{globalThis.__toastCsp=[];addEventListener('securitypolicyviolation',event=>globalThis.__toastCsp.push(event.violatedDirective));globalThis.__toastPosts=[];globalThis.__toastReads=[];const original=fetch;globalThis.fetch=async(url,options)=>{const path=new URL(String(url),location.href).pathname;const row={path,body:options?.body?JSON.parse(options.body):null,status:null};if(options?.method==='POST')globalThis.__toastPosts.push(row);else globalThis.__toastReads.push(row);const response=await original(url,options);row.status=response.status;if(globalThis.__loseTransfer&&options?.method==='POST'&&path.endsWith('/transfer-assignment')&&response.ok){globalThis.__loseTransfer=false;await response.arrayBuffer();throw new TypeError('SYNTHETIC_COMMITTED_TRANSFER_RESPONSE_LOST');}return response;};})()`});
+    const attachmentPath='/api/workbench/items/ticket/'+first.ticket.id+'/attachments';
+    await browser.command('Page.enable');await browser.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
+      globalThis.__toastCsp=[];addEventListener('securitypolicyviolation',event=>globalThis.__toastCsp.push(event.violatedDirective));
+      globalThis.__toastPosts=[];globalThis.__toastReads=[];
+      const original=fetch;
+      globalThis.fetch=async(url,options)=>{
+        const path=new URL(String(url),location.href).pathname,method=options?.method??'GET';
+        const row={path,body:options?.body?JSON.parse(options.body):null,status:null};
+        if(method==='POST')globalThis.__toastPosts.push(row);else globalThis.__toastReads.push(row);
+        const response=await original(url,options);row.status=response.status;
+        if(method==='GET'&&path===${JSON.stringify(attachmentPath)}&&response.ok){
+          const {items}=await response.clone().json();row.emptyAttachments=Array.isArray(items)&&items.length===0;
+        }
+        if(globalThis.__loseTransfer&&method==='POST'&&path.endsWith('/transfer-assignment')&&response.ok){
+          globalThis.__loseTransfer=false;await response.arrayBuffer();throw new TypeError('SYNTHETIC_COMMITTED_TRANSFER_RESPONSE_LOST');
+        }
+        return response;
+      };
+    })()`});
     await browser.command('Page.navigate',{url:f.origin+'/workbench/app/items/ticket/'+first.ticket.id});
-    await browser.waitFor("document.querySelector('[data-action=open-assignment]')?.disabled===false&&document.querySelector('.media-empty')&&document.querySelector('.notification-empty')&&!document.querySelector('.report-materials .detail-loading')");
+    await browser.waitFor(`Boolean(globalThis.__toastReads.some(row=>row.path===${JSON.stringify(attachmentPath)}&&row.status===200&&row.emptyAttachments)
+      && document.querySelector('[data-action=open-assignment]:enabled:not([aria-disabled=true])')?.checkVisibility()
+      && document.querySelector('.ds-detail-view .notification-empty')?.checkVisibility()
+      && document.querySelector('#detail-tab-attachments .report-materials:not(:has(.attachment-section,[data-loading-status],.detail-loading))'))`);
     const cspBaseline=await browser.evaluate('globalThis.__toastCsp');
     await browser.evaluate('document.fonts.ready');await waitForAnimationsSettled(browser);
-    const actionGeometry=await browser.evaluate("(()=>{const root=document.querySelector('.ds-next-step-actions'),top=root.getBoundingClientRect().top;return [...root.querySelectorAll(':scope>div>button')].filter(button=>button.checkVisibility()).map(button=>({text:button.textContent,y:button.getBoundingClientRect().y-top,height:button.getBoundingClientRect().height}));})()");
-    assert.ok(actionGeometry.length>=1,'geometry check includes visible command buttons');
+    const readActionGeometry=()=>active.evaluate(`(()=>{
+      const root=document.querySelector('.ds-detail-view .ds-next-step-actions'),top=root.getBoundingClientRect().top;
+      return [...root.querySelectorAll(':scope > div button')].filter(button=>button.checkVisibility({visibilityProperty:true,opacityProperty:true})).map(button=>{
+        const rect=button.getBoundingClientRect();
+        return {action:button.dataset.action,text:button.textContent,y:rect.y-top,height:rect.height};
+      });
+    })()`);
+    const actionGeometry:unknown=await readActionGeometry();
+    assert.ok(Array.isArray(actionGeometry));
+    for(const action of ['take-and-start','open-assignment']){
+      assert.ok(actionGeometry.some(button=>button.action===action&&button.height>0),'expected visible command '+action);
+    }
     await click('[data-action=open-assignment]');await choose(group,'PILOT_IT');await choose(person,target.id);await click(dialog+' input[value=RETAIN_CURRENT]');
     await browser.waitFor("document.querySelector('[data-action=assign]')?.disabled===false");
     // Autosave adds the saved-draft affordance independently of command feedback.
@@ -53,7 +84,7 @@ test('production toast feedback preserves modal geometry, current commands, UNKN
     await capture('new-detail-600.png');await browser.command('Emulation.setDeviceMetricsOverride',{width:1280,height:900,deviceScaleFactor:1,mobile:false});
     await closeToast();await browser.waitFor(`!document.querySelector('${toast}')`);assert.equal((await http.detail(first.ticket.id)).version,before.version+1);
     await click('[aria-label="关闭派单窗口"]');await browser.waitFor(`!document.querySelector('${dialog}')`);
-    assert.deepEqual(await browser.evaluate("(()=>{const root=document.querySelector('.ds-next-step-actions'),top=root.getBoundingClientRect().top;return [...root.querySelectorAll(':scope>div>button')].filter(button=>button.checkVisibility()).map(button=>({text:button.textContent,y:button.getBoundingClientRect().y-top,height:button.getBoundingClientRect().height}));})()"),actionGeometry);
+    assert.deepEqual(await readActionGeometry(),actionGeometry);
     await click('[data-action=open-assignment]');await browser.waitFor(`Boolean(document.querySelector('${person} select'))`);assert.equal(await browser.evaluate(`document.querySelector('${person} select').value`),target.id);
     const repeated=await http.post(first.ticket.id,'internal-notes',{client_command_id:randomUUID(),expected_version:before.version+1,reason_code:'TOAST_REPEAT_CONFLICT',note:'Synthetic second concurrent change.',external_visible:false});assert.equal(repeated.status,200);
     await click('[data-action=assign]');await browser.waitFor(`document.querySelector('${toast}')?.textContent.includes('操作冲突')`);assert.equal(await browser.evaluate(`document.querySelectorAll('${toast}').length`),1,'identical feedback reappears after a distinct explicit attempt');await closeToast();await browser.waitFor(`!document.querySelector('${toast}')`);await click('[data-action=assign]');

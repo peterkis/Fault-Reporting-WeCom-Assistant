@@ -2,8 +2,17 @@ import type {PostgresTransaction} from './platform/postgres-pool.mjs';
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {ownerTransferMigrationInputs} from './p2-012-owner-transfer-schema.mjs';
+import {FK_INDEXES_MIGRATION_ID} from '../scripts/fk-indexes-migrate.mjs';
+import {RETENTION_TIME_CONTRACT_MIGRATION_ID} from '../scripts/retention-and-time-contract-migrate.mjs';
 export const INCIDENT_DELIVERY_CONTROL_MIGRATION_ID='060_workbench_incident_delivery_control';
-export const INCIDENT_DELIVERY_CONTROL_CATALOG_SHA256='68f45974fef29d706aac306d879c0a604289662ba1423f9a35d77559d96f7f89';
+const successorIds = [FK_INDEXES_MIGRATION_ID, RETENTION_TIME_CONTRACT_MIGRATION_ID];
+// Frozen catalogs.p2012 in 060 inventory order, plus the registered successors' index rows.
+const catalogHashes = new Map([
+  ['060', '68f45974fef29d706aac306d879c0a604289662ba1423f9a35d77559d96f7f89'],
+  ['060+076', '4043e62ab518b5bbb4fb63ff41aa4d4c83dd00f5d0fbe062f127db6c343cdbf9'],
+  ['060+077', '6010d415268b551a1d4291b2b71845854ac71f8f8dd87ae7e3ba0abb83febde9'],
+  ['060+076+077', 'ba42c6cb54e787684b102efd941725b9e028d6d3cd57ad5034999b9d7eab11e6'],
+]);
 const relations=['incident.candidate_review','incident.incident','incident.incident_report','incident.reporter_subscription','incident.incident_event','incident.command_receipt','communication.incident_notification_binding'];
 const sha=(value:string)=>createHash('sha256').update(value).digest('hex');
 export async function incidentDeliveryControlMigrationInputs(){
@@ -21,7 +30,26 @@ export async function incidentDeliveryControlSchemaInventory(tx:PostgresTransact
  return {tables:tables.rows,columns:columns.rows,constraints:constraints.rows,indexes:indexes.rows,triggers:triggers.rows,routines:routines.rows};
 }
 export const incidentDeliveryControlSchemaHash=(value:Awaited<ReturnType<typeof incidentDeliveryControlSchemaInventory>>)=>sha(JSON.stringify(value));
-export async function incidentDeliveryControlCatalogReady(tx:PostgresTransaction){try{return incidentDeliveryControlSchemaHash(await incidentDeliveryControlSchemaInventory(tx))===INCIDENT_DELIVERY_CONTROL_CATALOG_SHA256;}catch{return false;}}
+export async function incidentDeliveryControlCatalogReady(tx: PostgresTransaction) {
+  try {
+    const markers = await tx.query<{migration_id: string; checksum_sha256: string}>(
+      'SELECT migration_id, checksum_sha256 FROM platform.schema_migration WHERE migration_id = ANY($1::text[])',
+      [successorIds],
+    );
+    const profile = ['060'];
+    for (const id of successorIds) {
+      const marker = markers.rows.find(row => row.migration_id === id);
+      if (!marker) continue;
+      const sql = await readFile(new URL('../../../database/migrations/' + id + '.sql', import.meta.url), 'utf8');
+      if (marker.checksum_sha256 !== sha(sql)) return false;
+      profile.push(id.slice(0, 3));
+    }
+    const expected = catalogHashes.get(profile.join('+'));
+    return incidentDeliveryControlSchemaHash(await incidentDeliveryControlSchemaInventory(tx)) === expected;
+  } catch {
+    return false;
+  }
+}
 export async function incidentDeliveryControlSchemaReady(tx:PostgresTransaction){
  try{const inputs=await incidentDeliveryControlMigrationInputs(),markers=await tx.query<{migration_id:string;checksum_sha256:string}>('SELECT migration_id,checksum_sha256 FROM platform.schema_migration WHERE migration_id=ANY($1::text[])',[inputs.map(i=>i.id)]);
   return markers.rowCount===inputs.length&&inputs.every(input=>markers.rows.some(m=>m.migration_id===input.id&&m.checksum_sha256===input.checksum_sha256))&&await incidentDeliveryControlCatalogReady(tx);

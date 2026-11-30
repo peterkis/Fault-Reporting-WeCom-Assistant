@@ -1,11 +1,11 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {boardColumn} from '../app/server/src/web01-workbench-query.mjs';
+import {boardColumn,buildBoardKeysQuery} from '../app/server/src/web01-workbench-query.mjs';
 import {sourceGroupNameCommand,sourceGroupSearch,sourceLabel} from '../app/server/src/workbench-source-groups.mjs';
 import {createServiceCatalog,loadServiceCatalog} from '../app/server/src/p2-007-service-catalog.mjs';
 import {projectWorkbenchCatalog,projectWorkbenchService,projectWorkbenchClosure,workbenchCanRestore} from '../app/server/src/workbench-card-projections.mjs';
-import type {ServiceEvidence,ClosureEvidence} from '../app/server/src/workbench-card-projections.mjs';
+import type {ServiceEvidence,ClosureEvidence,ProjectionProof} from '../app/server/src/workbench-card-projections.mjs';
 
 test('Card 27C-A Core and closure storage load in either entry order without eager circular state bindings',()=>{
   for(const module of ['service-closure-records','p1-006-ticket-state-actions']){
@@ -140,4 +140,105 @@ test('source group naming validates bounded text and decimal versions without lo
   assert.equal(sourceLabel('WECOM_GROUP'),'群聊报修 · 企微群聊');
   assert.equal(sourceLabel('WECOM_GROUP','信息科支持群'),'群聊报修 · 信息科支持群');
   assert.equal(sourceLabel('WECOM_DIRECT'),'企业微信私聊');
+});
+
+test('final card proof classifies the same statement for empty pages, handled counts and projected cards', async t => {
+  const {readWorkbenchCardProjections} = await import('../app/server/src/workbench-card-projections.mjs');
+  const ticket:import('../contracts/web01_workbench_contracts.js').WorkbenchCard = {
+    kind:'ticket', id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', intake_id:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+    number:'T-1', title:'合成工单', status:'IN_PROGRESS', column:'active', priority:null, source:'WECOM_DIRECT',
+    source_label:'合成来源', source_group:null, location:null, reporter_name:null, assignee_name:null, review_reason:null,
+    created_at:'2026-11-01 12:00:00', updated_at:'2026-11-01 12:00:00', completed_at:null, closure:null,
+  };
+  const projected = {...ticket, safety_signature:'same', evidence:[], stage_entered_at:null, closure_evidence:null};
+  const stable:ProjectionProof = {principal_valid:true, staff_admitted:true, session_valid:true, scope_valid:true,
+    items:[projected], group_counts:{completed:0,dismissed:0}, page_matches:true};
+  let row = stable;
+  const db:import('../app/server/src/platform/postgres-pool.mjs').PostgresTransaction = {
+    async query() { throw new Error('unexpected SQL'); },
+  };
+  t.mock.method(db,'query',async (sql:string,values:unknown[]) => {
+    if (sql.startsWith('SELECT to_regclass')) return {rows:[{web:false}]};
+    if (sql.endsWith('SELECT * FROM projected_sources')) return {rows:[projected]};
+    assert.match(sql,/r\.role IN \('ADMIN','DISPATCHER','HANDLER'\)\) AS staff_admitted/u);
+    // Both set comparisons and staff admission must refer to the principal in this last statement.
+    assert.match(sql,/current_scope\.roles @> \$(\d+)::text\[\] AND current_scope\.roles <@ \$\1::text\[\]/u);
+    assert.match(sql,/current_scope\.teams @> \$(\d+)::text\[\] AND current_scope\.teams <@ \$\1::text\[\]/u);
+    const start = sql.startsWith('SELECT EXISTS') ? 1 : 5;
+    assert.deepEqual(values.slice(start,start+2),[['ADMIN'],['PILOT_IT']]);
+    return {rows:[row]};
+  });
+  const authority = async () => ({values:[true,'cccccccc-cccc-4ccc-8ccc-cccccccccccc',['PILOT_IT']],roles:['ADMIN'],teams:['PILOT_IT']});
+  const page = buildBoardKeysQuery({column:'handled',relatedOnly:false,includeFollow:false,allRange:false,
+    from:'2026-11-01 00:00:00',until:'2026-11-02 00:00:00',limit:2,cursor:null});
+  assert.ok(page.handled);
+  const counts = {...page.handled,values:page.values,expectedPage:[],value:null};
+  for (const [items,access] of [[[],{authority}], [[],{authority,groupCounts:counts}], [[ticket],{authority}]] as const) {
+    const read = () => readWorkbenchCardProjections(db,'WITH cards AS (SELECT 1)',access,[...items],null,false);
+    row = {...stable,scope_valid:false};
+    await assert.rejects(read(),{status:403,code:'P2_016_SCOPE_SNAPSHOT_CHANGED'});
+    row = {...row,principal_valid:false};
+    await assert.rejects(read(),{status:403,code:'P2_016_FORBIDDEN'});
+    row = {...stable,scope_valid:false,session_valid:false};
+    await assert.rejects(read(),{status:401,code:'WORKBENCH_UNAUTHENTICATED'});
+    row = {...stable,scope_valid:false,staff_admitted:false};
+    await assert.rejects(read(),{status:403,code:'P2_016_FORBIDDEN'});
+    row = {...row,session_valid:false};
+    await assert.rejects(read(),{status:401,code:'WORKBENCH_UNAUTHENTICATED'});
+    row = stable;
+    assert.deepEqual((await read()).map(card=>card.id),items.map(card=>card.id));
+  }
+  row = {...stable,items:[]};
+  await assert.rejects(readWorkbenchCardProjections(db,'WITH cards AS (SELECT 1)',{authority},[ticket],null,false),
+    {status:404,code:'P2_016_NOT_FOUND'});
+  row = {...stable,page_matches:false};
+  await assert.rejects(readWorkbenchCardProjections(db,'WITH cards AS (SELECT 1)',{authority,groupCounts:counts},[],null,false),
+    {status:409,code:'P2_016_VERSION_CONFLICT'});
+});
+
+// Mount WorkbenchPage in ReactDOM. Its visual Shell is a leaf in this unit test.
+// The production component, hooks, effects, transports and QueryClient run together.
+test('PC production dispatch applies identical cleanup for both final-proof 403 codes',async t=>{
+  const {build}=await import('vite');
+  const {resolve,join}=await import('node:path');
+  const {mkdtemp,writeFile,rm}=await import('node:fs/promises');
+  const {tmpdir}=await import('node:os');
+  const {pathToFileURL}=await import('node:url');
+  const ts=await import('typescript');
+  const source=process.env.TS_MIGRATION_TEST_SOURCE_ROOT??process.cwd();
+  const src=resolve(source,'app/pc-admin/src').replaceAll('\\','/');
+  const result=await build({root:source,configFile:false,logLevel:'error',
+    plugins:[{name:'workbench-scope-proof-fixture',enforce:'pre',transform(code,rawId){
+      const id=rawId.replaceAll('\\','/');
+      if(id===src+'/app/Workbench.tsx'){
+        const file=ts.createSourceFile(id,code,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
+        const shell=file.statements.filter(ts.isFunctionDeclaration).find(fn=>fn.name?.text==='Shell')?.body;
+        assert.ok(shell);
+        return code.slice(0,shell.getStart(file))+'{return null;}'+code.slice(shell.end);
+      }
+      if(id===src+'/main.tsx'){
+        const mount=code.indexOf('const root=document.getElementById(');
+        assert.ok(mount>code.indexOf('client=new QueryClient('));
+        return code.slice(0,mount).replace(/^import '[^']+\.css';$/gmu,'').replace('initMotionPreferences();','')+
+          "import {verifyScopeProof} from '../../../tests/fixtures/web01-scope-proof.tsx';await verifyScopeProof(client,import.meta.url);";
+      }
+    }}],
+    build:{write:false,minify:false,target:'esnext',rolldownOptions:{external:['node:assert/strict'],output:{codeSplitting:false}},
+      lib:{entry:src+'/main.tsx',formats:['es']}}});
+  const output=Array.isArray(result)?result[0]:result;
+  assert.ok(output&&'output' in output);
+  const entry=output.output.find(chunk=>chunk.type==='chunk'&&chunk.isEntry);
+  assert.ok(entry?.type==='chunk');
+  const dir=await mkdtemp(join(tmpdir(),'web01-dispatch-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const modulePath=join(dir,'proof.mjs');
+  await writeFile(modulePath,entry.code);
+  const bundle=pathToFileURL(modulePath).href;
+  const prior=Object.getOwnPropertyDescriptor(globalThis,'window');
+  t.after(()=>{if(prior)Object.defineProperty(globalThis,'window',prior);else Reflect.deleteProperty(globalThis,'window');});
+  for(const route of ['board','detail','catalog'])for(const code of ['P2_016_FORBIDDEN','P2_016_SCOPE_SNAPSHOT_CHANGED']){
+    await t.test(route+' '+code,async()=>{
+      Object.defineProperty(globalThis,'window',{configurable:true,value:new EventTarget()});
+      await import(bundle+'#'+new URLSearchParams({route,code}));});
+  }
 });

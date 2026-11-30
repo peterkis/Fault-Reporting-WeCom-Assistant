@@ -326,6 +326,7 @@ test('Card 42A: runtime mock execution verifies contiguous params and single pro
     if (sqlText.includes('AS session_valid')) {
       return result<ProjectionProof>([{
         principal_valid: true,
+        staff_admitted: true,
         detail_source: {description:'详情（合成）',reported_at:null,records:[]},
         ...(sqlText.includes('AS review_source_valid')?{review_source_valid:reviewSourceReadable}:{}),
         session_valid: true,
