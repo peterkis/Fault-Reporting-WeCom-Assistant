@@ -1,4 +1,5 @@
 import {clickWorkbenchControl} from './helpers/heroui-workbench-controls.mjs';
+import {waitForAnimationsSettled} from './helpers/browser-animations.mjs';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {randomUUID,createHash} from 'node:crypto';
@@ -59,7 +60,12 @@ for(const scenario of ['short-with-T38','unicode128'] as const)test('T41 real pr
    await browser.waitFor('new URL(location.href).searchParams.get("q")==='+JSON.stringify(q)+'&&document.querySelector(".board-column.pending .ds-column-footer")?.title==="已加载 50 项"');
    await clickWorkbenchControl(browser,'button[data-action=expand-column][aria-controls=cards-pending]');
    await browser.waitFor('document.querySelectorAll("article[data-kind=ticket]").length===50');
-   await clickWorkbenchControl(browser,'button.load-more:not(:disabled)');
+   const pendingColumn='.board-column.pending',loadMore=pendingColumn+' button.load-more:not(:disabled)';
+   await browser.waitFor(`Boolean(document.querySelector(${JSON.stringify(pendingColumn+' [aria-controls=cards-pending][aria-expanded=true]')})
+     &&document.querySelector(${JSON.stringify(pendingColumn+' .ds-column-remainder[data-expanded=true]')}))`);
+   await waitForAnimationsSettled(browser,pendingColumn);
+   await browser.evaluate(`document.querySelector(${JSON.stringify(loadMore)}).scrollIntoView({block:'center',inline:'nearest'})`);
+   await clickWorkbenchControl(browser,loadMore);
    await browser.waitFor('document.querySelectorAll("article[data-kind=ticket]").length===51');
    assert.equal(seen.filter(value=>value.status===200).length,2);assert.ok(seen.every(value=>value.bytes<=2048));
    if(scenario==='unicode128')assert.deepEqual(seen.map(value=>value.method),['GET','POST']);

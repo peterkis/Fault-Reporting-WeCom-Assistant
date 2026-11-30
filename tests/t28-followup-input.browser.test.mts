@@ -7,7 +7,16 @@ import {prepareFollowup,personalSnapshots,navigateFollowup,chooseFollowup,observ
 // SOURCE_ONLY / NOT_BUILT_NOT_RUN: future reply loss leaves the actual HTTP command unchanged.
 test('T28 follow-up preserves unsubmitted input across parent conflict and retains exact UNKNOWN intent',{timeout:240000},async()=>{
   await candidateBrowser({purpose:'t28input',reporters:3},async context=>{
-    const {http,id,path}=await prepareFollowup(context),personal=await personalSnapshots(http,context.f.reports);
+    const {http,id,path}=await prepareFollowup(context);
+    const ticketIds=context.f.reports.map(report=>text(record(report).ticketId));
+    await context.browser.waitFor(`Promise.all(${JSON.stringify(ticketIds)}.map(async ticketId=>{
+      const response=await fetch('/api/tickets/'+ticketId+'/responsibility',{cache:'no-store'});
+      if(!response.ok)throw Error('T28_RESPONSIBILITY_READ_'+response.status);
+      const {ticket_id,conversations}=await response.json();
+      return ticket_id===ticketId&&Array.isArray(conversations)&&conversations.length===1
+        &&typeof conversations[0]?.session_id==='string'&&conversations[0].session_id.length>0;
+    })).then(projected=>projected.every(Boolean))`);
+    const personal=await personalSnapshots(http,context.f.reports);
     await navigateFollowup(context,id);await observeFollowupPosts(context.browser);
     await chooseFollowup(context.browser,'公共故障操作','CORRECT_SCOPE');await chooseFollowup(context.browser,'决定原因','SCOPE_CORRECTION');await chooseFollowup(context.browser,'确认范围','BUILDING');
     await http.post(path+'/start-investigating',{client_command_id:randomUUID(),expected_row_version:'1',reason_code:'OPERATOR_REVIEWED'});

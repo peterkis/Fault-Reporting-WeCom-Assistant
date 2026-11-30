@@ -3,7 +3,8 @@ import {randomUUID,createHash,randomBytes} from 'node:crypto';
 import {request as requestHttp} from 'node:http';
 import {test} from 'node:test';
 import {withWeb01Fixture} from './helpers/web01-workbench-fixture.mjs';
-import {withP2016IsolatedDatabase,applyThrough030} from './helpers/p2-016-postgres-harness.mjs';
+import {withP2016IsolatedDatabase} from './helpers/p2-016-postgres-harness.mjs';
+import {applyFullSchemaThrough077} from './helpers/full-schema-migrations.mjs';
 import {seedPersistedIntake,seedCapacityDataset} from './helpers/p2-015-postgres-harness.mjs';
 import {object,rows} from './helpers/t41-search-risk-fixture.mjs';
 import {createP2016Runtime} from '../app/server/src/p2-016-runtime.mjs';
@@ -15,7 +16,6 @@ import {createYxxSelfServiceAuthorization} from '../app/server/src/yxx-self-serv
 import {createYxxSelfServiceStore} from '../app/server/src/yxx-self-service-store.mjs';
 import {createYxxSelfServiceOrchestrator} from '../app/server/src/yxx-self-service-orchestrator.mjs';
 import {assertLocalDateTime} from '../app/server/src/platform/time-contract.mjs';
-import {migrateP2016} from '../app/server/scripts/p2-016-migrate.mjs';
 import {migrateWorkbenchPersonalRead} from '../app/server/scripts/workbench-personal-read-migrate.mjs';
 import {migrateWorkbenchFollow} from '../app/server/scripts/workbench-follow-migrate.mjs';
 import {migrateWorkbenchSupplementFollowUp} from '../app/server/scripts/workbench-supplement-follow-up-migrate.mjs';
@@ -88,7 +88,9 @@ test('T41 all five real source types and retained at-report fields are searchabl
  await withSearchFixture(async f=>{
   const group=f.tickets[0];assert.ok(group);
   const journey=(await f.pool.query<{id:string}>('SELECT id::text FROM intake.contact_journey WHERE origin_intake_id=$1::uuid',[group.intake.intakeId])).rows[0];assert.ok(journey);
-  await f.pool.query(`UPDATE intake.contact_journey SET profile_resolution_status='RESOLVED',profile_snapshot=$2::jsonb WHERE id=$1::uuid`,[journey.id,JSON.stringify({source:'WECOM_DIRECTORY',version:'T41_REPORT_TIME',contact:{name:'T41SnapshotName',mobile:'T41SnapshotMobile',telephone:'T41SnapshotTelephone'},memberships:[{name:'T41SnapshotDepartment'}]})]);
+  // Leave a full second between the report and the expiry set after the positive searches.
+  await f.pool.query(`UPDATE intake.contact_journey SET reported_at=LEAST(reported_at,platform.local_now()-interval '1 minute'),
+   profile_resolution_status='RESOLVED',profile_snapshot=$2::jsonb WHERE id=$1::uuid`,[journey.id,JSON.stringify({source:'WECOM_DIRECTORY',version:'T41_REPORT_TIME',contact:{name:'T41SnapshotName',mobile:'T41SnapshotMobile',telephone:'T41SnapshotTelephone'},memberships:[{name:'T41SnapshotDepartment'}]})]);
   const directIntake=await seedPersistedIntake({pool:f.pool,text:'T41_DIRECT_ORIGINAL 处方提交不了',chatType:'single',requestType:'INCIDENT',status:'RECEIVED'});
   const direct=await createPilotTicketCore({pool:f.pool}).createForIntake({intakeId:directIntake.intakeId,occurredAt:directIntake.receivedAt,traceId:'t41-direct-source'});assert.ok(direct.ticket);
   const web=await webReport(f,'T41_WEB_ORIGINAL 处方提交不了','T41WebLocation','T41WebDepartment');
@@ -163,14 +165,21 @@ test('T41 cursor cannot cross two real stored Cookie sessions or a current role 
 
 test('T41 public search releases its query connection in a one-connection pool and records the actual PG18 bounded plan over 500 source Intakes',{timeout:240000},async()=>{
  await withP2016IsolatedDatabase({databaseUrl:process.env.PILOT_DATABASE_URL,purpose:'t41plan',max:1,run:async(f:{pool:PostgresPool;databaseUrl:string})=>{
-  await applyThrough030(f);const migrationOptions={databaseUrl:f.databaseUrl,mode:'apply'};await migrateP2016(migrationOptions);
+  await applyFullSchemaThrough077(f.databaseUrl);
   const actor=await createPilotAccessService({pool:f.pool}).upsertPrincipal({wecomUserId:'t41-pool-one',displayName:'T41 one-connection actor',roles:['ADMIN'],resolverTeamIds:['PILOT_IT']});
   const capacity=await seedCapacityDataset({pool:f.pool,tag:'t41plan'});assert.equal(capacity.journeys,500);
   const origin='http://127.0.0.1:0',runtime=createP2016Runtime({pool:f.pool,flags:{TICKET_LIFECYCLE_WORKBENCH_ENABLED:true},publicOrigin:origin,principalIds:[actor.id],externalSendEnabled:false,workbenchSearchEnabled:true,workbenchManualReviewEnabled:true});
   let captured:{sql:string;values:unknown[]}|undefined,original=f.pool.connect;
   f.pool.connect=new Proxy(original,{apply(target,receiver,args:unknown[]){if(args.length)return Reflect.apply(target,receiver,args);return Reflect.apply(target,receiver,args).then((client:PostgresPoolClient)=>{
    return new Proxy(client,{get(value,key){if(key==='query')return new Proxy(client.query,{apply(execute,_this,argumentsList:unknown[]){
-    const sql=argumentsList[0],values=argumentsList[1];if(typeof sql==='string'&&sql.includes('LIMIT $22')){assert.ok(Array.isArray(values));captured={sql,values:[...values]};}
+    const [sql,values]=argumentsList;
+    if(typeof sql==='string'&&/\bAS\s+safety_signature\s+FROM\s+matched\b/iu.test(sql)){
+     const limit=/\bLIMIT\s+\$(\d+)\s*;?\s*$/iu.exec(sql);
+     assert.ok(limit,'matched search page must end in a bound LIMIT');
+     assert.ok(Array.isArray(values));
+     assert.equal(values[Number(limit[1])-1],2,'one requested item plus one cursor lookahead');
+     captured={sql,values:[...values]};
+    }
     return Reflect.apply(execute,client,argumentsList);
    }});const property=Reflect.get(value,key);return typeof property==='function'?property.bind(value):property;}});
   });}});
