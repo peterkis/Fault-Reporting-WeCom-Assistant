@@ -130,9 +130,11 @@ export interface WorkbenchReadAccess {
   /** Same final snapshot as card READ; parameters after the canonical first three. */
   groupCounts?:{predicate:string;pageSql:string;values:unknown[];expectedPage:{kind:string;id:string;order_group:number;order_at:string}[];value:{completed:number;dismissed:number}|null};
 }
-interface ReadProof {principal_valid:boolean;scope_valid:boolean;session_valid:boolean}
+interface ReadProof {principal_valid:boolean;staff_admitted:boolean;scope_valid:boolean;session_valid:boolean}
 function proofColumns(roles:number,teams:number,session:string,principal=2):string {
   return `EXISTS(SELECT 1 FROM pilot_ticket.pilot_principal p WHERE p.id=$${principal}::uuid AND p.is_active) AS principal_valid,
+    EXISTS(SELECT 1 FROM pilot_ticket.pilot_principal_role r WHERE r.principal_id=$${principal}::uuid
+      AND r.role IN ('ADMIN','DISPATCHER','HANDLER')) AS staff_admitted,
     EXISTS(SELECT 1 FROM pilot_ticket.pilot_principal p
       CROSS JOIN LATERAL (SELECT
         ARRAY(SELECT DISTINCT r.role::text FROM pilot_ticket.pilot_principal_role r WHERE r.principal_id=p.id) AS roles,
@@ -146,6 +148,8 @@ function checkReadProof(proof:ReadProof|undefined):asserts proof is ReadProof {
   if(!proof)failP2016('ACTION_FAILED',503);
   if(proof.principal_valid!==true)failP2016('FORBIDDEN',403);
   if(proof.session_valid!==true)throw new WorkbenchError(WORKBENCH_ERROR_CODES.unauthenticated,401);
+  if(proof.staff_admitted!==true)failP2016('FORBIDDEN',403);
+  if(proof.scope_valid===false)failP2016('SCOPE_SNAPSHOT_CHANGED',403);
   if(proof.scope_valid!==true)failP2016('FORBIDDEN',403);
 }
 /** Final read-only snapshot; never authenticate again or refresh last_seen. */

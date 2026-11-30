@@ -1,5 +1,7 @@
 # 管理端来源群名称
 
+本页涉及的看板和事项详情读取在角色或处理组快照变化时可返回可重试的 403 `P2_016_SCOPE_SNAPSHOT_CHANGED`。按状态处理的客户端沿用各读取入口的 403 行为。见[看板与详情](board.md)。
+
 日期：2026-10-07。状态：本地实现，新宿主选项 `sourceGroupDirectoryEnabled` 默认 false；真实库迁移、启用和部署尚未执行。名称由管理员确认，不冒充企业微信自动返回的群名。
 
 返回 [接口导航](../README.md) · [看板](board.md) · [群回调实测](../integrations/wecom-message-callback.md)。决策：[ADR-0030](../../../adr/0030_admin_confirmed_source_group_names.md)。

@@ -37,7 +37,7 @@ paths:
               schema: { $ref: './web01_workbench_board.schema.json' }
         '400': { description: 'Invalid closed input, duplicate query or cursor binding' }
         '401': { description: Current internal authentication required }
-        '403': { description: Inactive or unauthorized internal principal }
+        '403': { description: 'Inactive or unauthorized internal principal, or retryable P2_016_SCOPE_SNAPSHOT_CHANGED if an admitted staff session changes roles or teams during the final read proof. Status-based clients keep their existing 403 handling.' }
         '409': { description: Current ordered page or pagination boundary changed during the read; refresh the query }
         '503': { description: Workbench disabled or required source unavailable }
   /workbench/search:
@@ -79,7 +79,7 @@ paths:
               schema: { $ref: './workbench_search_page.schema.json' }
         '400': { description: 'Invalid criteria, duplicate query or cursor binding' }
         '401': { description: Current internal authentication required }
-        '403': { description: Unauthorized current principal or scope }
+        '403': { description: 'Unauthorized current principal or scope. A nonempty page can return retryable P2_016_SCOPE_SNAPSHOT_CHANGED when an admitted staff session changes roles or teams during the final card proof. Status-based clients keep their existing 403 handling.' }
         '404': { description: Existing Search capability disabled }
         '429': { description: Existing bounded search rate exceeded }
         '503': { description: Required source unavailable }
@@ -108,7 +108,7 @@ paths:
               schema: { $ref: './workbench_search_page.schema.json' }
         '400': { description: Invalid closed JSON input or query }
         '401': { description: Current internal authentication required }
-        '403': { description: 'Current scope, origin or CSRF validation failed' }
+        '403': { description: 'Current scope, origin or CSRF validation failed. A nonempty page can return retryable P2_016_SCOPE_SNAPSHOT_CHANGED when an admitted staff session changes roles or teams during the final card proof. Status-based clients keep their existing 403 handling.' }
         '404': { description: Existing Search capability disabled }
         '429': { description: Existing bounded search rate exceeded }
         '503': { description: Required source unavailable }

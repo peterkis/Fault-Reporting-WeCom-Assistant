@@ -339,7 +339,7 @@ export function createWeComWorkbenchAuthentication({
       public_origin: publicOrigin, session_id: row.session_id });
   }
 
-  function currentSessionPredicate(authContext:unknown,principalId:string,start=1):WorkbenchSessionPredicate {
+  function currentSessionPredicate(authContext:unknown,principalId:string,start=1,proof?:'card'):WorkbenchSessionPredicate {
     ensureReady();
     if(!authContext||typeof authContext!=='object'||Array.isArray(authContext)||!Number.isInteger(start)||start<1||start>100)fail(WORKBENCH_ERROR_CODES.unauthenticated,401);
     const auth=authContext as Record<string,unknown>;
@@ -348,15 +348,18 @@ export function createWeComWorkbenchAuthentication({
     // The same stored session and configured idle lifetime remain authoritative.
     // A caller can include this read predicate in its final data statement, so a
     // pool or projection wait cannot turn the entry authContext into authority.
-    return {sql:`EXISTS(SELECT 1 FROM pilot_ticket.workbench_auth_session session_guard
-      JOIN pilot_ticket.pilot_principal session_principal ON session_principal.id=session_guard.principal_id
-      WHERE session_guard.session_id=$${start}::uuid AND session_guard.principal_id=$${start+1}::uuid
+    const table = 'pilot_ticket.workbench_auth_session session_guard';
+    const matches = `session_guard.session_id=$${start}::uuid AND session_guard.principal_id=$${start+1}::uuid
         AND session_guard.state='ACTIVE' AND session_guard.expires_epoch_ms=$${start+2}::bigint
         AND session_guard.expires_epoch_ms>platform.physical_epoch_ms()
-        AND session_guard.last_seen_epoch_ms+$${start+3}::bigint>=platform.physical_epoch_ms()
-        AND session_principal.is_active AND EXISTS(SELECT 1 FROM pilot_ticket.pilot_principal_role session_role
-          WHERE session_role.principal_id=session_principal.id AND session_role.role=ANY($${start+4}::text[])))`,
-      values:[auth.session_id,principalId,auth.expires_epoch_ms,idleTtlMs,STAFF_ROLES]};
+        AND session_guard.last_seen_epoch_ms+$${start+3}::bigint>=platform.physical_epoch_ms()`;
+    const values = [auth.session_id,principalId,auth.expires_epoch_ms,idleTtlMs];
+    // The final card statement checks principal and staff admission in separate columns.
+    if(proof==='card')return {sql:`EXISTS(SELECT 1 FROM ${table} WHERE ${matches})`,values};
+    return {sql:`EXISTS(SELECT 1 FROM ${table}
+      JOIN pilot_ticket.pilot_principal session_principal ON session_principal.id=session_guard.principal_id
+      WHERE ${matches} AND session_principal.is_active AND EXISTS(SELECT 1 FROM pilot_ticket.pilot_principal_role session_role
+          WHERE session_role.principal_id=session_principal.id AND session_role.role=ANY($${start+4}::text[])))`,values:[...values,STAFF_ROLES]};
   }
 
   async function logout({ request, response }: Omit<AuthHttpInput, 'url'> = {} as AuthHttpInput) {

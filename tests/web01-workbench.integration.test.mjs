@@ -604,7 +604,7 @@ test('Card 11 final statement rejects a revoked Principal after source, route or
         return {rows:[{kind:item.kind,id:item.id,status:item.status,evidence:[],safety_signature:'same'}]};
       }
       if(phase==='postflight')active=false;
-      return {rows:[{principal_valid:active,scope_valid:active,session_valid:true,items:[{kind:item.kind,id:item.id,status:item.status,stage_entered_at:null,safety_signature:'same'}]}]};
+      return {rows:[{principal_valid:active,staff_admitted:true,scope_valid:active,session_valid:true,items:[{kind:item.kind,id:item.id,status:item.status,stage_entered_at:null,safety_signature:'same'}]}]};
     }};
     await assert.rejects(readWorkbenchCardProjections(pool,'WITH cards AS (SELECT 1)',{authority,finalRouteCheck:async()=>{if(phase==='route-check')active=false;}},[item],null,false),{code:'P2_016_FORBIDDEN',status:403},phase);
     assert.ok(checks>=2,'current authority is obtained after material waits');
@@ -646,4 +646,66 @@ for(const endpoint of ['board','detail','catalog'])for(const invalidation of ['l
       for(const key of ['items','item','categories','next_cursor'])assert.equal(Object.hasOwn(denied,key),false);
     }finally{f.pool.query=original;}
   },{realWorkbenchAuthentication:true});
+});
+
+test('real cookie classifies role and team changes at each final card proof',async t => {
+  const {createPilotAccessService} = await import('../app/server/src/p1-009-pilot-access-workbench.mjs');
+  const {parseSearchRequest} = await import('../shared/workbench-search-contracts.mjs');
+  await withWeb01Fixture(async f => {
+    const access = createPilotAccessService({pool:f.pool});
+    const actor = f.principals[0], id = f.tickets[0].ticket.id;
+    const setStaff = (roles,resolverTeamIds) => access.upsertPrincipal({
+      wecomUserId:actor.wecom_user_id,displayName:actor.display_name,roles,resolverTeamIds,
+    });
+    const headers = {cookie:f.cookies[0]};
+    const bootstrap = await fetch(f.backendOrigin+'/api/lifecycle/bootstrap',{headers});
+    assert.equal(bootstrap.status,200);
+    const {csrf_token} = await bootstrap.json();
+    const search = parseSearchRequest(new URLSearchParams({limit:'1'}));
+    const routes = [
+      ['/api/workbench/board?column=pending'], ['/api/workbench/board?column=active'],
+      ['/api/workbench/board?column=handled'], ['/api/workbench/service-catalog'],
+      ['/api/workbench/items/ticket/'+id], ['/api/workbench/search?limit=1'], ['/api/workbench/search',search],
+      ['/api/workbench/activity',{schema_version:1,browser_id:randomUUID(),action:'RENEW',mode:'EDITING',
+        field:'manual-review',visible:true,active:true,target:{kind:'ticket',id}}],
+    ];
+    const execute = f.pool.query.bind(f.pool);
+    let changeAtProof;
+    t.mock.method(f.pool,'query',async (sql,values) => {
+      if (changeAtProof && sql.includes(' AS staff_admitted')) {
+        const change = changeAtProof;
+        changeAtProof = undefined;
+        await change();
+      }
+      return execute(sql,values);
+    });
+    for (const [path,body] of routes) {
+      await setStaff(['ADMIN'],['PILOT_IT']);
+      // The catalog changes team membership alone. Both role sets retain broad READ.
+      changeAtProof = () => path.endsWith('service-catalog') ? setStaff(['ADMIN'],[]) : setStaff(['DISPATCHER'],['PILOT_IT']);
+      const init = body ? {method:'POST',headers:{...headers,origin:f.origin,'content-type':'application/json','x-csrf-token':csrf_token},body:JSON.stringify(body)} : {headers};
+      const response = await fetch(f.backendOrigin+path,init);
+      assert.equal(changeAtProof,undefined,path+' must reach the final proof');
+      assert.equal(response.status,403,path);
+      assert.deepEqual(await response.json(),{error:{code:'P2_016_SCOPE_SNAPSHOT_CHANGED',retryable:true}},path);
+    }
+    changeAtProof = () => setStaff(['REPORTER'],[]);
+    const response = await fetch(f.backendOrigin+'/api/workbench/service-catalog',{headers});
+    assert.equal(changeAtProof,undefined);
+    assert.equal(response.status,403);
+    assert.deepEqual(await response.json(),{error:{code:'P2_016_FORBIDDEN',retryable:false}});
+
+    await setStaff(['ADMIN'],['PILOT_IT']);
+    changeAtProof = async () => {
+      await setStaff(['REPORTER'],[]);
+      await execute(`WITH clock AS (SELECT platform.physical_epoch_ms() AS ms)
+        UPDATE pilot_ticket.workbench_auth_session SET state='REVOKED',revoked_epoch_ms=clock.ms,
+        revoked_at=platform.local_from_epoch_ms(clock.ms) FROM clock WHERE session_id=$1::uuid`,[f.sessionId]);
+    };
+    const revoked = await fetch(f.backendOrigin+'/api/workbench/service-catalog',{headers});
+    assert.equal(changeAtProof,undefined);
+    assert.equal(revoked.status,401);
+    assert.deepEqual(await revoked.json(),{error:{code:'WORKBENCH_UNAUTHENTICATED',retryable:false}});
+  },{realWorkbenchAuthentication:true,workbenchSearchEnabled:true,workbenchRealtimeEnabled:true,
+    workbenchActivityEnabled:true,workbenchManualReviewEnabled:true});
 });
