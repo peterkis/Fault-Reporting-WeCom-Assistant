@@ -199,6 +199,24 @@ test('discard waits for local encryption already in flight and removes the final
   },{notesEnabled:false});
 });
 
+async function assertUnknownCompletionLocked(browser:Browser){
+  const submit='button[data-action=complete-ticket]';
+  assert.equal(await browser.evaluate("document.querySelector('#completion-process').disabled&&document.querySelector('#completion-summary').disabled"),true);
+  assert.equal(await browser.evaluate(`document.querySelector('${submit}').getAttribute('aria-disabled')`),'true');
+  assert.equal(await browser.evaluate('globalThis.__t11Commands.length'),1);
+  // The aria-disabled button keeps keyboard focus. Its read-only wrapper receives the pointer.
+  const pointerTarget='.ticket-completion [data-readonly-disabled]:has(> '+submit+'[aria-disabled=true])';
+  await clickWorkbenchControl(browser,pointerTarget);
+  assert.equal(await browser.evaluate('globalThis.__t11Commands.length'),1,'clicking ordinary submit in UNKNOWN adds no POST');
+  await browser.evaluate(`document.querySelector('${submit}').focus()`);
+  for(const [key,code,keyCode] of [['Enter','Enter',13],[' ','Space',32]] as const){
+    assert.equal(await browser.evaluate(`document.activeElement===document.querySelector('${submit}')&&document.activeElement.tabIndex>=0`),true);
+    await browser.command('Input.dispatchKeyEvent',{type:'keyDown',key,code,windowsVirtualKeyCode:keyCode});
+    await browser.command('Input.dispatchKeyEvent',{type:'keyUp',key,code,windowsVirtualKeyCode:keyCode});
+    assert.equal(await browser.evaluate('globalThis.__t11Commands.length'),1,code+' on ordinary submit in UNKNOWN adds no POST');
+  }
+}
+
 test('lost real committed completion responses retain the original command and refresh recovers only its safe read-only receipt',async()=>{
   await withT11Fixture(async context=>{
     const id=context.tickets[0]?.ticket.id;assert.ok(id);const http=await t11Http(context);await http.start(id);const fault=droppedCompletion(context);
@@ -206,8 +224,8 @@ test('lost real committed completion responses retain the original command and r
       await ready(browser);await browser.evaluate(instrument);await input(browser,'INTERNAL_T11_UNKNOWN_CANARY：原处理过程','原对外结果。');await browser.evaluate("document.querySelector('[data-action=complete-ticket]').click()");
       await browser.waitFor("document.querySelector('.ticket-completion-state')?.textContent.includes('结果未确认')");
       const original=await browser.evaluate('globalThis.__t11Commands[0]') as {path:string;body:Record<string,unknown>};assert.equal(original.path,'/api/tickets/'+id+'/complete');assert.equal(original.body.expected_version,4);assert.equal(await completionCount(context,id),1);
-      assert.equal(await browser.evaluate("document.querySelector('#completion-process').disabled&&document.querySelector('#completion-summary').disabled&&document.querySelector('[data-action=complete-ticket]').disabled"),true);
-      assert.equal(await browser.evaluate('globalThis.__t11Commands.length'),1);fault.restore();await browser.evaluate("document.querySelector('[data-action=check-completion]').click()");
+      await assertUnknownCompletionLocked(browser);
+      fault.restore();await browser.evaluate("document.querySelector('[data-action=check-completion]').click()");
       await browser.waitFor("document.querySelector('.ticket-completion-state')?.textContent.includes('已核对原操作结果')");assert.deepEqual(await browser.evaluate('globalThis.__t11Commands'),[original,original]);assert.equal(await completionCount(context,id),1);
       await browser.waitFor(`(async()=>{const v=await (${draftState});return v.drafts.length===0&&v.operations.length===0;})()`);await capture('new-detail-1920.png');
       const second=await t11NewTicket(context),secondStarted=await http.start(second);await browser.command('Page.navigate',{url:context.origin+'/workbench/app/items/ticket/'+second});await ready(browser,secondStarted.version);await browser.evaluate(instrument);fault.drop();
@@ -272,8 +290,10 @@ test('raw recovery false keeps completion available without IndexedDB or receipt
       assert.equal(await browser.evaluate("Boolean(document.querySelector('[data-completion-draft-status]'))"),false);
       await type(browser,'#completion-process','INTERNAL_T11_MEMORY_DISCARD');await browser.evaluate("document.querySelector('[data-action=discard-completion-draft]').click()");assert.equal(await browser.evaluate("document.querySelector('#completion-process').value"),'');
       await input(browser,'INTERNAL_T11_MEMORY_UNKNOWN：原正文','内存模式安全结果。');await browser.evaluate("document.querySelector('[data-action=complete-ticket]').click()");await browser.waitFor("document.querySelector('.ticket-completion-state')?.textContent.includes('结果未确认')");
-      const original=await browser.evaluate('globalThis.__t11Commands[0]');assert.equal(await browser.evaluate('globalThis.__t11Commands.length'),1);assert.equal(await browser.evaluate("document.querySelector('[data-action=complete-ticket]').disabled&&document.querySelector('#completion-summary').disabled"),true);assert.equal(await browser.evaluate('globalThis.__t11IDBOpens'),0);await capture('new-detail-1920.png');
+      const original=await browser.evaluate('globalThis.__t11Commands[0]');await assertUnknownCompletionLocked(browser);
+      assert.equal(await browser.evaluate('globalThis.__t11IDBOpens'),0);await capture('new-detail-1920.png');
       fault.restore();await browser.evaluate("document.querySelector('[data-action=check-completion]').click()");await browser.waitFor("document.querySelector('.ticket-completion-state')?.textContent.includes('已核对原操作结果')");assert.deepEqual(await browser.evaluate('globalThis.__t11Commands'),[original,original]);assert.equal(await completionCount(context,id),1);assert.equal(await browser.evaluate('globalThis.__t11IDBOpens'),0);
+      assert.equal(await browser.evaluate("globalThis.__t11Reads.some(path=>path.includes('/completion/commands/'))"),false);
       await reload(browser);await browser.waitFor("document.querySelector('.properties')?.innerText.includes('已完成')");assert.equal((await http.detail(id)).version,5);assert.equal(await browser.evaluate("Boolean(document.querySelector('#completion-process'))"),false,'a completed round has no inactive completion editor');assert.equal(await browser.evaluate('globalThis.__t11Commands.length'),0);assert.equal(await browser.evaluate("globalThis.__t11Reads.some(path=>path.includes('/completion/commands/'))"),false);assert.equal(await browser.evaluate('globalThis.__t11IDBOpens'),0);assert.deepEqual(await browser.evaluate("indexedDB.databases().then(rows=>rows.map(row=>row.name))"),[]);await capture('new-detail-page-1920.png');
       assert.equal(await browser.evaluate("globalThis.__t11Reads.some(path=>path.includes('/assignment-targets'))"),false,'a closed readable Ticket must not request unavailable assignment targets');
       assert.equal((await http.get('/api/tickets/'+id+'/assignment-targets')).status,403,'closed Ticket read does not grant assignment authority');

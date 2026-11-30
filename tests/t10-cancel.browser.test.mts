@@ -153,7 +153,12 @@ test('Card 27C-B six closure reasons, original links, history and board/list res
    await browser.waitFor("!document.querySelector('.detail-cancel-dialog')&&document.querySelectorAll('[data-closure-history] [data-closure-record]').length===2");assert.equal(await browser.evaluate("document.querySelectorAll('[data-closure-restored-event]').length"),1);await shot('06-history.png');
    await clickWorkbenchControl(browser,'[aria-label="关闭详情"]');await browser.command('Page.navigate',{url:context.origin+'/workbench/app/?view=list&range=all'});await browser.waitFor("Boolean(document.querySelector('.ds-work-table'))");
    await browser.evaluate("(()=>{const group=[...document.querySelectorAll('[data-board-group]')].find(n=>n.getAttribute('data-board-group')==='已关闭'),b=group?.querySelector('button[aria-expanded]');if(b?.getAttribute('aria-expanded')==='false')b.click();})()");
-   await browser.waitFor(`Boolean(document.querySelector(${JSON.stringify('.ds-work-row'+card+' [data-action=restore-dismissed]')}))`);assert.equal(await browser.evaluate(`document.querySelector(${JSON.stringify('.ds-work-row'+card+' [data-closure-reason]')}).title`),'非 IT 范围 · 其他部门职责');await clickWorkbenchControl(browser,'.ds-work-row'+card+' [data-action=restore-dismissed]');await browser.waitFor("Boolean(document.querySelector('[data-restore-confirmation]'))");await clickWorkbenchControl(browser,'[data-action=confirm-restore-dismissed]');await browser.waitFor(`document.querySelector(${JSON.stringify('.ds-work-row'+card)})?.getAttribute('data-column')==='active'`);
+   const row='.ds-work-row'+card;
+   await browser.waitFor(`Boolean(document.querySelector(${JSON.stringify(row+' [data-action=restore-dismissed]')}))`);
+   assert.equal(await browser.evaluate(`document.querySelector(${JSON.stringify(row+' [data-closure-reason]')}).title`),'非 IT 范围 · 其他部门职责');
+   await browser.evaluate(`document.querySelector(${JSON.stringify(row+' .row-link')}).focus()`);
+   assert.equal(await browser.evaluate(`document.activeElement.matches(${JSON.stringify(row+' .row-link')})`),true);
+   await clickWorkbenchControl(browser,row+' [data-action=restore-dismissed]');await browser.waitFor("Boolean(document.querySelector('[data-restore-confirmation]'))");await clickWorkbenchControl(browser,'[data-action=confirm-restore-dismissed]');await browser.waitFor(`document.querySelector(${JSON.stringify(row)})?.getAttribute('data-column')==='active'`);
    assert.equal((await http.detail(target.ticket.id)).status,'IN_PROGRESS');
    const receipt={directory:evidence,environment:{platform:process.platform,dpr:1,zoom:1},metrics,shots,real_sends:0};await writeFile(join(evidence,'receipt.json'),JSON.stringify(receipt,null,2));console.log('CARD27CB_BROWSER '+JSON.stringify(receipt));
   });
