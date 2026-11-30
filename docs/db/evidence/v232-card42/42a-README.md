@@ -70,6 +70,8 @@
 
 **CI 与生产的已知差异。** CI 测试库沿用 PostgreSQL 默认的 `jit=on`，夹具不执行 `db-role-settings`。生产应用连接角色配置为 `jit=off`，`perf:board` 单独在自建压测库设置 `jit=off`。第 29 轮在分支和主线重放会话主题分页，最高计划成本均为 219.12，远低于 `jit_above_cost=100000`。该配置差异可接受的结论限于这组分页计划。
 
+**本地 PostgreSQL 不含 LLVM（已知证据缺口）。** 本地 Homebrew PostgreSQL 18.6 虽显示 `jit=on`、`jit_provider=llvmjit`，但 `pg_jit_available()` 为 `false`，任何计划在本地都不会 JIT 编译。因此本地压测与集成测试无法暴露 JIT 编译造成的延迟，上述「生成的 JIT 函数为 0 个」也不能证明 CI 或其他启用 LLVM 的环境同样为 0。CI 的 Linux PostgreSQL 18 很可能带 LLVM。实例：T41 验收第 4 例在未 ANALYZE 的新夹具上，main 的搜索计划总成本为 1,353,022（超过 `jit_above_cost=100000` 与 inline/optimize 的 500,000），本地 3 次执行约 8 ms，CI 则超过 2000 ms 上限；本分支同一用例计划总成本为 14,462，低于全部阈值。生产搜索在两个只读阶段均执行 `SET LOCAL jit=off`（`app/server/src/workbench-search.mts`），该测试的修正另由 main 上的独立 PR 处理。
+
 **合并 main `1dfcdb08` 后的复测。** 本分支已合并 #212（按请求就绪检查降本）与 #211（会话主题游标范围修复）。就绪检查沿用 #212 原代码，075/076/077 作为独立单语句检查追加；`workbench-readiness-catalog.mts` 仅有一处有意修改：回执目录读取在单条语句内固定 `search_path` 与 `quote_all_identifiers` 并显式限定 `pg_catalog` 名称。在负载平稳的同一台机器上，三轮各计时 100 次的 `perf:board` 均通过 75 ms 余量，`search_text_recent` 的 P95 为 72.92 / 73.34 / 73.61 ms。同期一轮 30 次计时、与其他命令并行运行的压测为 76.13 ms，未通过余量，未写入证据。归档摘要为随后单独运行的 100 次计时（P95 72.81 ms）。
 
 `search_text_recent` 单请求拆分（100 个样本中位数，共 40 条语句）：核心搜索 SQL 约 58.6 ms，其中候选键搜索 24.0 ms、最终卡片读取 15.5 ms；就绪与目录检查 14 条共约 4.3 ms，其中两次回执就绪各约 1.9 ms；事务控制 11 条约 0.9 ms；语句之间的客户端处理约 7.0 ms。余量约 1.4–2.2 ms，主要取决于核心搜索 SQL，不再取决于就绪检查。
