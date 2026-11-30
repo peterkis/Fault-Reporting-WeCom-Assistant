@@ -335,7 +335,6 @@ function Workbench({principal,realtime}:{principal:Principal;realtime:RealtimeVi
   const scope: 'team'|'related'|undefined=principal.workbench_follow_enabled?(params.get('scope')==='related'?'related':'team'):undefined;
   const searchRequested=params.get('search')==='1',searchMode=principal.workbench_search_enabled===true&&searchRequested;
   const catalog=useQuery({queryKey:['workbench-service-catalog',principal.principal_id,principal.authorization_revision],queryFn:({signal})=>readServiceCatalog(signal),enabled:!fullPage&&!searchMode,retry:false,staleTime:300_000});
-  useEffect(()=>{const error=catalog.error;if(error instanceof ApiError&&error.status===403)void clearSessionAuthorization(client,principal.principal_id,403,'revoked');},[catalog.error,client,principal.principal_id]);
   const parsed=useMemo(()=>criteriaFromUrl(params,params.has('range')?range:'all',scope??'team'),[params,range,scope]),searchKey=parsed.criteria?searchCriteriaKey(parsed.criteria):'invalid';
   const searched=useWorkbenchSearch(principal,parsed.criteria,searchMode);
   const currentConditions=conditionLocationKey(params),searchConditionsBusy=conditionsTransition||searchMode&&searched.isFetching;
@@ -373,7 +372,7 @@ function Workbench({principal,realtime}:{principal:Principal;realtime:RealtimeVi
   const handoffRetention=useRef(createConfirmedHandoffRetention());
   const handoffScope=JSON.stringify([principal.principal_id,principal.authorization_revision,principal.expires_epoch_ms,rangeKey,scope,searchMode,searchKey]);
   const boardReadsOutstanding=searchMode?searched.isFetching:basePending.isFetching||baseActive.isFetching||baseHandled.isFetching;
-  const fresh=useMemo(()=>retainConfirmedHandoffs(applyOptimisticOverlay(serverFresh,optimisticSnapshot),optimisticSnapshot,handoffRetention.current,handoffScope,boardReadsOutstanding),[serverFresh,optimisticSnapshot,handoffScope,boardReadsOutstanding]);
+  const fresh=useMemo(()=>retainConfirmedHandoffs(applyOptimisticOverlay(serverFresh,optimisticSnapshot),optimisticSnapshot,handoffRetention.current,handoffScope,boardReadsOutstanding&&Boolean(pendingData||activeData||handledData)),[serverFresh,optimisticSnapshot,handoffScope,boardReadsOutstanding,pendingData,activeData,handledData]);
   useEffect(()=>{reconcileConfirmedOverlays(principal.principal_id,serverFresh,optimisticSnapshot);},[principal.principal_id,serverFresh,optimisticSnapshot]);
   const handledDismissedDelta=useMemo(()=>computeHandledDismissedDelta(serverFresh,fresh),[serverFresh,fresh]);
   const summaryScope=JSON.stringify([rangeKey,scope,searchMode,searchKey,principal.authorization_revision]);

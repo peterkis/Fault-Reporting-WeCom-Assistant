@@ -48,7 +48,10 @@ export function PersonalReadMaterial({principal,item,sourceRef,revision,text,act
         if(saved){
           receiptChecked=true;ownCommandId=saved.command.client_command_id;
           // Move only this already saved intent after current-scope authorization; no alias creates another UUID.
-          client.removeQueries({queryKey:saved.key,exact:true});client.setQueryData(pendingKey,saved.command);
+          if(saved.key[2]!==pendingKey[2]||saved.key[3]!==pendingKey[3]){
+            client.removeQueries({queryKey:saved.key,exact:true});
+            client.setQueryData(pendingKey,saved.command);
+          }
           const receipt=await personalReadApi.receipt(item,saved.command,controller.signal);current();if(disposed)return;
           if(receipt.state==='COMMITTED'){confirmed(receipt.result);attempted=true;}
           return;

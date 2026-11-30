@@ -36,6 +36,7 @@ const FILTERS = new Set<WorkbenchListState>(['open', 'waiting_human', 'mine', 'u
 const AUDIENCES = new Set(['WORKBENCH', 'RESTRICTED_ADMIN']);
 
 export const WORKBENCH_ERROR_CODES = Object.freeze({
+  scopeSnapshotChanged: 'P2_016_SCOPE_SNAPSHOT_CHANGED' satisfies import('../../../contracts/web01_workbench_contracts.js').WorkbenchScopeChangeCode,
   disabled: 'WORKBENCH_DISABLED', unauthenticated: 'WORKBENCH_UNAUTHENTICATED', authExpired: 'WORKBENCH_AUTH_EXPIRED',
   forbidden: 'WORKBENCH_FORBIDDEN', notFound: 'WORKBENCH_NOT_FOUND', csrfInvalid: 'WORKBENCH_CSRF_INVALID',
   authStateInvalid: 'WORKBENCH_AUTH_STATE_INVALID', authFailed: 'WORKBENCH_AUTH_FAILED', authNotReady: 'WORKBENCH_AUTH_NOT_READY',

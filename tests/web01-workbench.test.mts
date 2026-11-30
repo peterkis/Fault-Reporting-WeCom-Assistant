@@ -5,6 +5,7 @@ import {boardColumn} from '../app/server/src/web01-workbench-query.mjs';
 import {sourceGroupNameCommand,sourceGroupSearch,sourceLabel} from '../app/server/src/workbench-source-groups.mjs';
 import {createServiceCatalog,loadServiceCatalog} from '../app/server/src/p2-007-service-catalog.mjs';
 import {projectWorkbenchCatalog,projectWorkbenchService,projectWorkbenchClosure,workbenchCanRestore} from '../app/server/src/workbench-card-projections.mjs';
+import type {BoardPage,WorkbenchCard,WorkbenchDetail,WorkbenchServiceCatalog} from '../contracts/web01_workbench_contracts.js';
 import type {ServiceEvidence,ClosureEvidence} from '../app/server/src/workbench-card-projections.mjs';
 
 test('Card 27C-A Core and closure storage load in either entry order without eager circular state bindings',()=>{
@@ -140,4 +141,290 @@ test('source group naming validates bounded text and decimal versions without lo
   assert.equal(sourceLabel('WECOM_GROUP'),'群聊报修 · 企微群聊');
   assert.equal(sourceLabel('WECOM_GROUP','信息科支持群'),'群聊报修 · 信息科支持群');
   assert.equal(sourceLabel('WECOM_DIRECT'),'企业微信私聊');
+});
+
+const retainedTicket:WorkbenchCard={
+  kind:'ticket',id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',intake_id:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+  number:'T-1',title:'合成工单',status:'IN_PROGRESS',column:'active',priority:null,source:'WECOM_DIRECT',
+  source_label:'合成来源',source_group:null,location:null,reporter_name:null,assignee_name:null,review_reason:null,
+  created_at:'2026-11-01 12:00:00',updated_at:'2026-11-01 12:00:00',completed_at:null,closure:null,
+};
+
+test('final card proof distinguishes a role write from principal, session and exact item READ loss',async t=>{
+  const {readWorkbenchCardProjections}=await import('../app/server/src/workbench-card-projections.mjs');
+  const ticket=retainedTicket;
+  let role='ADMIN',nextRole='HANDLER',changeAtProof=true,active=true,session=true,readable=true;
+  const access={authority:async()=>({values:[role==='ADMIN','cccccccc-cccc-4ccc-8ccc-cccccccccccc',[]],roles:[role],teams:[]})};
+  const db:import('../app/server/src/platform/postgres-pool.mjs').PostgresTransaction={
+    async query(){throw new Error('unexpected SQL');},
+  };
+  t.mock.method(db,'query',async(sql:string,values:unknown[])=>{
+    if(sql.startsWith('SELECT to_regclass'))return {rows:[{web:false}]};
+    const projected={kind:'ticket',id:ticket.id,status:ticket.status,safety_signature:'test',evidence:[],stage_entered_at:null};
+    if(sql.endsWith('SELECT * FROM projected_sources'))return {rows:[projected]};
+    assert.match(sql,/r\.role IN \('ADMIN','DISPATCHER','HANDLER'\)\) AS staff_admitted/);
+    assert.ok(sql.includes('AS principal_valid')&&sql.includes('AS session_valid')&&sql.includes('AS scope_valid'));
+    if(changeAtProof){role=nextRole;changeAtProof=false;}
+    const boundRoles=values[sql.startsWith('SELECT EXISTS')?1:5];
+    assert.ok(Array.isArray(boundRoles));
+    return {rows:[{principal_valid:active,session_valid:session,staff_admitted:role==='ADMIN'||role==='HANDLER',scope_valid:boundRoles.includes(role),items:readable?[projected]:[]}]};
+  });
+  const read=(items:typeof ticket[])=>readWorkbenchCardProjections(db,'WITH cards AS (SELECT 1)',access,items,null,false);
+  for(const items of [[],[ticket]]){
+    role='ADMIN';changeAtProof=true;
+    await assert.rejects(read(items),{status:403,code:'P2_016_SCOPE_SNAPSHOT_CHANGED'});
+    assert.deepEqual((await read(items)).map(card=>card.id),items.map(card=>card.id),'same active HANDLER gets a fresh authorized page');
+  }
+  active=false;changeAtProof=true;role='ADMIN';
+  await assert.rejects(read([ticket]),{status:403,code:'P2_016_FORBIDDEN'});
+  active=true;session=false;changeAtProof=true;role='ADMIN';
+  await assert.rejects(read([ticket]),{status:401,code:'WORKBENCH_UNAUTHENTICATED'});
+  session=true;role='ADMIN';nextRole='REPORTER';changeAtProof=true;
+  await assert.rejects(read([ticket]),{status:403,code:'P2_016_FORBIDDEN'},'fallback session stays valid but loses its last staff role');
+  role='HANDLER';readable=false;
+  await assert.rejects(read([ticket]),{status:404,code:'P2_016_NOT_FOUND'});
+});
+
+// The Node strict lane has no DOM lib. Describe the surface exercised by the
+// in-memory browser bundle without importing the browser package's DOM declarations.
+type CacheKey=readonly unknown[];
+interface ScopeTestCache {
+  setQueryDefaults(key:CacheKey,options:{gcTime:number}):void;
+  setQueryData(key:CacheKey,value:unknown):void;
+  getQueryData<T=unknown>(key:CacheKey):T|undefined;
+  fetchQuery(options:{queryKey:CacheKey;queryFn:(context:{signal:AbortSignal})=>Promise<unknown>}):Promise<unknown>;
+  isFetching():number;
+  clear():void;
+}
+interface ReadObserver {
+  subscribe(listener:()=>void):()=>void;
+  refetch():Promise<unknown>;
+  getCurrentResult():{isSuccess:boolean};
+}
+type ScopeProbePhase={phase:'checking'}|{phase:'verified';presented:()=>void}|{phase:'unavailable';retry:()=>void}|null;
+interface ScopeTestBundle {
+  client:ScopeTestCache;
+  useUiStore:{
+    getState():{scopeRecovery:ScopeProbePhase;reset:()=>void};
+    subscribe(listener:(state:{scopeRecovery:ScopeProbePhase})=>void):()=>void;
+  };
+  api:{
+    bootstrap(signal:AbortSignal):Promise<{principal_id:string;roles:string[];csrf_token:string|null;session_ref?:string}>;
+    board(column:'active',range:'recent',cursor:string|null,signal:AbortSignal):Promise<BoardPage>;
+    detail(kind:'ticket',id:string,cursor:null,signal:AbortSignal):Promise<WorkbenchDetail>;
+  };
+  withScopeProof<T>(signal:AbortSignal,read:()=>Promise<T>):Promise<T>;
+  ApiError:new(status:number,code:string)=>Error;
+  readServiceCatalog(signal:AbortSignal):Promise<WorkbenchServiceCatalog>;
+  QueryObserver:new(client:ScopeTestCache,options:object)=>ReadObserver;
+  InfiniteQueryObserver:new(client:ScopeTestCache,options:object)=>ReadObserver&{fetchNextPage():Promise<unknown>};
+}
+
+test('scope recovery restarts live board and catalog observers once and retains the original item intent',async t=>{
+  // Load the production QueryClient, error dispatch and transport in the same module graph.
+  const {build}=await import('vite'),root=process.env.TS_MIGRATION_TEST_SOURCE_ROOT??process.cwd();
+  const probe=root+'/scope-proof-test-entry.ts';
+  const result=await build({root,configFile:false,logLevel:'error',plugins:[{
+    name:'scope-proof-test-entry',resolveId:id=>id===probe?id:null,
+    load:id=>id===probe?`import {createWorkbenchQueryClient} from '/app/pc-admin/src/app/authorization.ts';
+      export const client=createWorkbenchQueryClient();
+      export {useUiStore} from '/app/pc-admin/src/app/ui-store.ts';
+      export {api,ApiError,withScopeProof} from '/app/pc-admin/src/api/client.ts';
+      export {readServiceCatalog} from '/app/pc-admin/src/features/board-filters/client.ts';
+      export {QueryObserver,InfiniteQueryObserver} from '@tanstack/react-query';`:null,
+  }],build:{write:false,minify:false,lib:{entry:probe,formats:['es']}}});
+  const output=Array.isArray(result)?result[0]:result;
+  assert.ok(output&&'output' in output);
+  const entry=output.output.find(file=>file.type==='chunk'&&file.isEntry);
+  assert.ok(entry?.type==='chunk'&&entry.imports.length===0);
+  const previousWindow=Object.getOwnPropertyDescriptor(globalThis,'window');
+  Object.defineProperty(globalThis,'window',{value:new EventTarget(),configurable:true});
+  t.after(()=>{if(previousWindow)Object.defineProperty(globalThis,'window',previousWindow);else Reflect.deleteProperty(globalThis,'window');});
+  const {client,api,ApiError,withScopeProof,useUiStore,readServiceCatalog,QueryObserver,InfiniteQueryObserver}:ScopeTestBundle=await import('data:text/javascript;base64,'+Buffer.from(entry.code).toString('base64'));
+  client.setQueryDefaults([],{gcTime:Infinity});
+  const actor='cccccccc-cccc-4ccc-8ccc-cccccccccccc',ticket='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const board=['board',actor,'active','recent'],catalog=['workbench-service-catalog',actor,null],detail=['detail',actor,'ticket',ticket];
+  const pending=['personal-read-command',actor,'ticket',ticket,'message:synthetic','1'],command={client_command_id:'dddddddd-dddd-4ddd-8ddd-dddddddddddd'};
+  const initial={principal_id:actor,roles:['ADMIN'],csrf_token:'synthetic-session-one'},fresh={...initial,roles:['HANDLER']};
+  let releaseBootstrap:()=>void=()=>{throw new Error('bootstrap did not start');};
+  let bootstraps=0,bootstrapUnavailable=false,replacement=false;
+  t.mock.method(api,'bootstrap',async()=>{
+    if(++bootstraps===1)await new Promise<void>(resolve=>{releaseBootstrap=()=>{resolve();};});
+    if(bootstrapUnavailable)throw new Error('session recheck unavailable');
+    return replacement?{...fresh,csrf_token:'different-synthetic-session'}:fresh;
+  });
+  const json=(value:unknown,status=200)=>Response.json(value,{status});
+  const mismatch=()=>json({error:{code:'P2_016_SCOPE_SNAPSHOT_CHANGED',retryable:true}},403);
+  const calls:string[]=[];
+  let detailReads=0,detailDenied=false,boardFails=false,catalogFails=false;
+  t.mock.method(globalThis,'fetch',async(input:Parameters<typeof fetch>[0])=>{
+    const url=new URL(String(input),'https://example.invalid');calls.push(url.pathname+url.search);
+    if(url.pathname.endsWith('/service-catalog'))return catalogFails?mismatch():json({schema_version:1,catalog_version:'new',categories:[]});
+    if(url.pathname.startsWith('/api/workbench/items/')){
+      if(detailDenied)return json({error:{code:'P2_016_NOT_FOUND'}},404);
+      if(++detailReads===1)return mismatch();
+      return json({item:retainedTicket,description:'visible',records:[],next_cursor:null,responsibility:{ticket_assignee_name:null,conversation_assignees:[]}});
+    }
+    if(bootstraps===0||boardFails)return mismatch();
+    return json({items:[],next_cursor:null,column:'active',range:{mode:'recent',from:'2026-11-01 00:00:00',until:'2026-11-03 00:00:00',timezone:'Asia/Shanghai'}});
+  });
+  const wait=async(condition:()=>boolean)=>{for(let i=0;i<100&&!condition();i++)await new Promise<void>(resolve=>setImmediate(resolve));assert.ok(condition());};
+  client.setQueryData(['session'],initial);client.setQueryData(pending,command);
+  client.setQueryData(board,{pages:[{items:['old-role-only'],next_cursor:'old-cursor'}],pageParams:[null]});
+  client.setQueryData(catalog,{catalog_version:'old'});
+  const opts={queryKey:board,initialPageParam:null,refetchOnMount:false,queryFn:({signal,pageParam}:{signal:AbortSignal;pageParam:string|null})=>api.board('active','recent',pageParam,signal),
+    getNextPageParam:(page:{next_cursor:string|null})=>page.next_cursor};
+  // Mirror the Session boundary. Its verified render creates observers from the
+  // newly published bootstrap; removing a presentation also removes its subscriptions.
+  const session=new QueryObserver(client,{queryKey:['session'],enabled:false});
+  const stopSession=session.subscribe(()=>{});
+  const makePages=()=>new InfiniteQueryObserver(client,opts);
+  const makeDirectory=()=>new QueryObserver(client,{queryKey:catalog,refetchOnMount:false,queryFn:({signal}:{signal:AbortSignal})=>readServiceCatalog(signal)});
+  const readDetail=({signal}:{signal:AbortSignal})=>api.detail('ticket',ticket,null,signal);
+  const makeItem=()=>new QueryObserver(client,{queryKey:detail,queryFn:readDetail,refetchOnMount:false});
+  let pages=makePages(),directory=makeDirectory(),item=makeItem(),showItem=false;
+  let stops=[pages.subscribe(()=>{}),directory.subscribe(()=>{})];
+  const stopPresentation=()=>{for(const stop of stops.splice(0))stop();};
+  const stopUi=useUiStore.subscribe(({scopeRecovery})=>{
+    if(scopeRecovery?.phase==='checking')stopPresentation();
+    if(scopeRecovery?.phase==='verified'){
+      pages=makePages();directory=makeDirectory();
+      stops.push(pages.subscribe(()=>{}),directory.subscribe(()=>{}));
+      if(showItem){item=makeItem();stops.push(item.subscribe(()=>{}));}
+      scopeRecovery.presented();
+    }
+  });
+  t.after(()=>{stopUi();stopPresentation();stopSession();client.clear();});
+  void pages.fetchNextPage();
+  await wait(()=>bootstraps===1);
+  assert.equal(client.getQueryData(board),undefined);assert.equal(client.getQueryData(catalog),undefined);
+  assert.deepEqual(client.getQueryData(pending),command);
+  releaseBootstrap();
+  await wait(()=>useUiStore.getState().scopeRecovery===null&&pages.getCurrentResult().isSuccess&&directory.getCurrentResult().isSuccess);
+  assert.deepEqual(client.getQueryData(['session']),fresh);assert.deepEqual(client.getQueryData(pending),command);
+  assert.deepEqual(client.getQueryData<{pageParams:unknown[]}>(board)?.pageParams,[null]);
+  assert.equal(calls.filter(value=>value.includes('cursor=old-cursor')).length,1);
+  assert.equal(bootstraps,1);
+  // A second straddle now affects an already cached detail. Only its fresh READ can restore it.
+  await wait(()=>!client.isFetching());
+  client.setQueryData(detail,{description:'old'});
+  showItem=true;item=makeItem();stops.push(item.subscribe(()=>{}));
+  void item.refetch();
+  await wait(()=>detailReads===2&&item.getCurrentResult().isSuccess);
+  assert.equal(client.getQueryData<WorkbenchDetail>(detail)?.description,'visible');
+  assert.deepEqual(client.getQueryData(pending),command);
+  assert.equal(bootstraps,2);
+  showItem=false;
+  // Same-principal genuine item denial still invokes the production exact cleanup.
+  detailDenied=true;
+  await assert.rejects(client.fetchQuery({queryKey:detail,queryFn:({signal}:{signal:AbortSignal})=>api.detail('ticket',ticket,null,signal)}),{status:404});
+  await wait(()=>client.getQueryData(pending)===undefined);
+  assert.deepEqual(client.getQueryData(['session']),fresh);
+  // Two consecutive scope-only responses exhaust the single board restart and reach session cleanup.
+  await wait(()=>!client.isFetching());
+  boardFails=true;void pages.refetch();
+  await wait(()=>client.getQueryData(['session'])===undefined);
+  assert.equal(bootstraps,3);
+  // A catalog straddle with an unverifiable bootstrap must fail closed, even for direct reads.
+  client.setQueryData(['session'],initial);client.setQueryData(pending,command);
+  catalogFails=true;bootstrapUnavailable=true;
+  await assert.rejects(readServiceCatalog(new AbortController().signal),/session recheck unavailable/);
+  assert.deepEqual(client.getQueryData(['session']),initial);
+  assert.deepEqual(client.getQueryData(pending),command);
+  assert.equal(bootstraps,4);
+  const failed=useUiStore.getState().scopeRecovery;
+  assert.equal(failed?.phase,'unavailable');
+  await assert.rejects(readServiceCatalog(new AbortController().signal),/SCOPE_RECHECK_REQUIRED/);
+  assert.equal(bootstraps,4,'only an explicit retry can leave the failure screen');
+  assert.ok(failed?.phase==='unavailable');
+  catalogFails=false;boardFails=false;bootstrapUnavailable=false;
+  failed.retry();
+  await wait(()=>bootstraps===5&&useUiStore.getState().scopeRecovery===null);
+  assert.deepEqual(client.getQueryData(pending),command);
+  assert.deepEqual(client.getQueryData(['session']),fresh);
+
+  catalogFails=true;replacement=true;
+  await assert.rejects(readServiceCatalog(new AbortController().signal),{status:403});
+  assert.equal(client.getQueryData(['session']),undefined,'same actor in a replacement session must enter anew');
+  assert.equal(client.getQueryData(pending),undefined);
+
+  stopUi();stopPresentation();stopSession();
+  useUiStore.getState().reset();
+  // A role-derived search key changes as React mounts the verified presentation.
+  // Leaving search during that handoff must retire the old operation's retry budget.
+  client.setQueryData(['session'],initial);
+  const host=new QueryObserver(client,{queryKey:['session'],enabled:false}),offHost=host.subscribe(()=>{});
+  let enterSearch=true,failNext=true,offSearch:()=>void=()=>{};
+  let finishCheck:()=>void=()=>{throw new Error('bootstrap has not started');};
+  let checks=0;
+  t.mock.method(api,'bootstrap',async()=>{
+    checks++;
+    await new Promise<void>(resolve=>{finishCheck=resolve;});
+    return fresh;
+  });
+  const dispatched:string[]=[];
+  const openSearch=()=>{
+    const scope=client.getQueryData<typeof initial>(['session']);
+    assert.ok(scope);
+    const role=scope.roles.join(',');
+    const observer=new QueryObserver(client,{queryKey:['board',actor,'search','criteria',null,'expiry',role],queryFn:({signal}:{signal:AbortSignal})=>
+      withScopeProof(signal,async()=>{
+        dispatched.push(role);
+        if(failNext){failNext=false;throw new ApiError(403,'P2_016_SCOPE_SNAPSHOT_CHANGED');}
+        return role;
+      })});
+    offSearch=observer.subscribe(()=>{});
+    return observer;
+  };
+  const stopSearchUi=useUiStore.subscribe(({scopeRecovery})=>{
+    if(scopeRecovery?.phase==='checking')offSearch();
+    if(scopeRecovery?.phase==='verified'){
+      if(enterSearch)openSearch();
+      scopeRecovery.presented();
+    }
+  });
+  try{
+    openSearch();await wait(()=>checks===1);finishCheck();
+    await wait(()=>useUiStore.getState().scopeRecovery===null);
+    assert.deepEqual(dispatched,['ADMIN','HANDLER']);
+    offSearch();failNext=true;openSearch();await wait(()=>checks===2);
+    enterSearch=false;finishCheck();
+    await wait(()=>useUiStore.getState().scopeRecovery===null);
+    assert.deepEqual(dispatched,['ADMIN','HANDLER','HANDLER']);
+    enterSearch=true;failNext=true;openSearch();await wait(()=>checks===3);finishCheck();
+    await wait(()=>useUiStore.getState().scopeRecovery===null);
+    assert.deepEqual(dispatched,['ADMIN','HANDLER','HANDLER','HANDLER','HANDLER']);
+    assert.deepEqual(client.getQueryData(['session']),fresh);
+  }finally{stopSearchUi();offSearch();offHost();}
+
+  // A read-only cookie may lack CSRF. Its persisted session reference still
+  // distinguishes two logins, including a cookie change during response delivery.
+  const originalLogin={...initial,csrf_token:null,session_ref:'a'.repeat(64)};
+  const newLogin={...originalLogin,session_ref:'b'.repeat(64)};
+  client.setQueryData(['session'],originalLogin);client.setQueryData(pending,command);
+  let rechecked=newLogin;
+  let midway=false;
+  const previousDocument=Object.getOwnPropertyDescriptor(globalThis,'document'),browserDocument={cookie:''};
+  Object.defineProperty(globalThis,'document',{configurable:true,value:browserDocument});
+  t.after(()=>{if(previousDocument)Object.defineProperty(globalThis,'document',previousDocument);else Reflect.deleteProperty(globalThis,'document');});
+  t.mock.method(api,'bootstrap',async()=>{
+    if(midway)browserDocument.cookie='__Host-wecom_workbench_csrf=synthetic-new-login';
+    return rechecked;
+  });
+  let refuse=true;
+  const protectedRead=()=>withScopeProof(new AbortController().signal,async()=>{
+    if(refuse){refuse=false;throw new ApiError(403,'P2_016_SCOPE_SNAPSHOT_CHANGED');}
+    return 'readable';
+  });
+  rechecked=originalLogin;
+  assert.equal(await protectedRead(),'readable');
+  assert.deepEqual(client.getQueryData(pending),command);
+  midway=true;refuse=true;
+  await assert.rejects(protectedRead(),/WORKBENCH_SESSION_BINDING_CHANGED/);
+  assert.deepEqual(client.getQueryData(pending),command,'an unverified response keeps the gate closed');
+  const again=useUiStore.getState().scopeRecovery;assert.ok(again?.phase==='unavailable');
+  rechecked=newLogin;midway=false;again.retry();
+  await wait(()=>client.getQueryData(['session'])===undefined);
+  assert.equal(client.getQueryData(pending),undefined,'a confirmed replacement purges the original UUID');
+
 });

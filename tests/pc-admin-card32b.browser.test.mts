@@ -85,3 +85,47 @@ test('Card 32B draft copy, single combobox frame, menu closes before the dialog,
   });
  },{closureUi:true});
 });
+
+test('scope recheck hides closure card and duplicate results through a temporary bootstrap failure and preserves the saved draft',{timeout:180000},()=>withT10Fixture(async fixture=>{
+  const target=fixture.tickets[0],other=fixture.tickets[3];assert.ok(target&&other);
+  const http=await t11Http(fixture,2,{closeConnections:true});
+  await http.start(target.ticket.id);
+  const original=await http.detail(other.ticket.id);
+  await withT10Browser(fixture,target.ticket.id,2,'S403-CLOSURE',async browser=>{
+    const dialog='.detail-cancel-dialog',menu='details.ds-drawer-more:has(>summary[aria-label="更多工单操作"])';
+    const open=async()=>{
+      await clickWorkbenchControl(browser,menu+'>summary');
+      await clickWorkbenchControl(browser,menu+' [data-action=cancel]');
+      await browser.waitFor(`document.querySelector('${dialog}')?.checkVisibility()===true`);
+    };
+    await open();
+    const note='范围核验保留草稿（合成）';
+    await clickWorkbenchControl(browser,dialog+' input[value=DUPLICATE]');
+    await browser.evaluate(fillWaiting(dialog+' textarea',note));
+    await browser.waitFor(`document.querySelector('${dialog} [data-waiting-draft-status]')?.textContent.includes('草稿已保存')`);
+    await clickWorkbenchControl(browser,'input[aria-label="关联原单（选填）"]');
+    await browser.command('Input.insertText',{text:original.ticket_no});
+    await browser.waitFor(`document.querySelector('.ds-closure-search-option')?.textContent.includes(${JSON.stringify(original.ticket_no)})`);
+    await browser.evaluate(`(()=>{
+      const send=window.fetch;globalThis.s403Hold=true;globalThis.s403Hit=false;
+      window.fetch=async(path,options)=>{
+        if(!s403Hit&&String(path).startsWith('/api/workbench/board?')){
+          globalThis.s403Hit=true;
+          return Response.json({error:{code:'P2_016_SCOPE_SNAPSHOT_CHANGED',retryable:true}},{status:403});
+        }
+        if(s403Hit&&s403Hold&&String(path)==='/api/lifecycle/bootstrap'){
+          return Response.json({error:{code:'P2_016_ACTION_FAILED',retryable:true}},{status:503});
+        }
+        return send(path,options);
+      };
+      window.dispatchEvent(new Event('online'));
+    })()`);
+    await browser.waitFor("globalThis.s403Hit&&document.body.innerText.includes('暂时无法核验工作台权限')");
+    assert.equal(await browser.evaluate(`Boolean(document.querySelector('${dialog},.ds-closure-search-option,.ticket-card[data-item-id]'))`),false);
+    await browser.evaluate("globalThis.s403Hold=false;[...document.querySelectorAll('button')].find(button=>button.textContent==='重新读取').click()");
+    await browser.waitFor(`Boolean(document.querySelector('${menu}'))`);
+    await open();
+    await browser.waitFor(`document.querySelector('${dialog} textarea')?.value===${JSON.stringify(note)}`);
+    assert.equal(await browser.evaluate("Boolean(document.querySelector('.ds-closure-search-option'))"),false);
+  });
+},{closureUi:true}));

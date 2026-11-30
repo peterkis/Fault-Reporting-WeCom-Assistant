@@ -4,6 +4,8 @@
 
 初始清单核对日期：2026-10-07（Asia/Shanghai），源码基点：`3cf707945afac7392806f7d8dca3dfb6be94caad`。后续接口接入与验收见各模块文档及[逐票实施记录](../../plans/admin-workbench-integration/execution.md)。现场部署、开关、批准范围须另查当前运行配置和授权记录；接口已实现不表示已启用或允许真实发送。
 
+工作台读请求遇到 `403 P2_016_SCOPE_SNAPSHOT_CHANGED` 时，隐藏旧投影，以同一主体重新核验 bootstrap 并重读一次，保留待核对的已读 UUID。适用入口见[看板与详情](workbench/board.md)、[搜索](workbench/search-source-forward.md)和[人工复核编辑活动](workbench/activity.md)。
+
 ## 按业务查找
 
 统一关闭原因、处理中关闭与恢复：[关闭 / 恢复合同](workbench/closure.md)，前向替代旧取消自由文本和关闭不可恢复约束。

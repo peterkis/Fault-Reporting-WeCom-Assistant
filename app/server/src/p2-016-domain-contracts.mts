@@ -2,7 +2,7 @@ import type { JsonValue } from './p2-007-domain-utils.mjs';
 import type { PostgresPool, PostgresTransaction } from './platform/postgres-pool.mjs';
 import { createHash } from 'node:crypto';
 import { assertPlainJson, deepFreeze } from './p2-007-domain-utils.mjs';
-import { WorkbenchError } from './p2-006-workbench-query.mjs';
+import { WorkbenchError, WORKBENCH_ERROR_CODES } from './p2-006-workbench-query.mjs';
 import { assertEpochMsString, assertLocalDateTime, formatEpochMsToShanghaiLocal } from './platform/time-contract.mjs';
 
 export const P2016_LIMITS = Object.freeze({ pool:4, list:30, maximumList:100, events:200, reporter:100, sse:32, batch:20, maximumBatch:100 });
@@ -11,7 +11,7 @@ export const P2016_ERROR_CODES=Object.freeze(['RETURN_TO_DISPATCH_UNAVAILABLE','
   'REVIEW_ACTION_FAILED','REVIEW_ALREADY_RESOLVED','REVIEW_SCOPE_TOO_LARGE','RESOLUTION_NOT_PERMITTED','DELIVERY_STATE_CONFLICT',
   'NOTIFICATION_BINDING_INVALID','NOTIFICATION_EVENT_INVALID','NOTIFICATION_FAILED','GUIDED_ASSOCIATION_CONFLICT','REALTIME_SOURCE_CONFLICT',
   'GRANT_INVALID','REPORTER_BINDING_INVALID','REPORTER_SECRET_REQUIRED','REPORTER_UNAUTHENTICATED','REPORTER_REQUIRED_FOR_CARD',
-  'BODY_TOO_LARGE','CONTENT_TYPE_INVALID','ORIGIN_INVALID','CARD_INVALID','CARD_URL_INVALID','LIVE_APPROVAL_REQUIRED','LIVE_SCOPE_REQUIRED','PROVIDER_UNAVAILABLE'].map(c=>'P2_016_'+c));
+  'BODY_TOO_LARGE','CONTENT_TYPE_INVALID','ORIGIN_INVALID','CARD_INVALID','CARD_URL_INVALID','LIVE_APPROVAL_REQUIRED','LIVE_SCOPE_REQUIRED','PROVIDER_UNAVAILABLE'].map(c=>'P2_016_'+c).concat(WORKBENCH_ERROR_CODES.scopeSnapshotChanged));
 export function failP2016(code: string='INPUT_INVALID',status=400): never {
   const stable='P2_016_'+code;throw new WorkbenchError(P2016_ERROR_CODES.includes(stable)?stable:'P2_016_INPUT_INVALID',status);
 }

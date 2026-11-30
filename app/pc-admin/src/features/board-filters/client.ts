@@ -1,4 +1,4 @@
-import {ApiError,readWorkbench} from '../../api/client';
+import {ApiError,readWorkbench,withScopeProof} from '../../api/client';
 import type {WorkbenchServiceCatalog} from '../../../../../contracts/web01_workbench_contracts';
 
 function object(value:unknown,keys:readonly string[]):Record<string,unknown>{
@@ -18,4 +18,4 @@ export function decodeServiceCatalog(value:unknown):WorkbenchServiceCatalog{
   });
   return {schema_version:1,catalog_version:text(v.catalog_version,64),categories};
 }
-export const readServiceCatalog=(signal:AbortSignal)=>readWorkbench('/api/workbench/service-catalog',signal,decodeServiceCatalog);
+export const readServiceCatalog=(signal:AbortSignal)=>withScopeProof(signal,()=>readWorkbench('/api/workbench/service-catalog',signal,decodeServiceCatalog));

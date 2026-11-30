@@ -48,7 +48,7 @@ function json(response: ServerResponse, status: number, body: unknown, extra: Ou
 function publicError(response: ServerResponse, error: unknown) {
   const code = error instanceof WorkbenchError ? error.code : WORKBENCH_ERROR_CODES.storageFailed;
   const status = error instanceof WorkbenchError ? error.status : 500;
-  json(response, status, { error: { code, retryable: status >= 500 } });
+  json(response, status, { error: { code, retryable: status >= 500 || (status === 403 && code === WORKBENCH_ERROR_CODES.scopeSnapshotChanged) } });
 }
 
 function secureEqual(left: unknown, right: unknown) {

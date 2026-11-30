@@ -1,3 +1,4 @@
+export type WorkbenchScopeChangeCode = 'P2_016_SCOPE_SNAPSHOT_CHANGED';
 export type BoardColumn = 'pending' | 'active' | 'handled';
 export type CompletionRange = 'recent' | 'all';
 export type BoardCompletionRange = CompletionRange | 'custom';

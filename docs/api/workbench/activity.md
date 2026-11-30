@@ -53,6 +53,8 @@
 
 200 返回 `{schema_version:1,accepted:true,expires_epoch_ms:string|null}`；续租返回服务器期限，释放返回 null。400 非法输入；401 认证无效；403 身份／CSRF 或字段编辑权限拒绝；404 不存在／不可读对象共用；503 开关关闭或容量不可用。不能泄漏另一个主体的浏览器注册或目标存在性。
 
+人工复核字段的 EDITING 续租在准入前读取真实事项详情。若此时详情终检返回 `403 P2_016_SCOPE_SNAPSHOT_CHANGED`，本次续租未获准入。客户端隐藏旧提示并重核 bootstrap 和当前详情，保留已读命令；下一次续租仍需当前可见的受信编辑活动。查看他人的租期时只丢弃未通过核验的提示。
+
 `GET /api/workbench/items/{kind}/{id}/activity` 无 query 参数，沿当前规范事项详情授权；返回 [活动 View Schema](../../../contracts/workbench_activity_view.schema.json)。任何续租、读取及发出 SSE 提示时，都重新检查当前主体与对应人员／对象权限；过期、失权人员在投影前移除。复核当前字段写权限时复用真实备注、处理、完工和复核公共服务授权，不能把 VIEWING 权限升级为 EDITING。没有可见详情的预加载 GET 不能续租。
 
 ## 租期、真实流与关闭

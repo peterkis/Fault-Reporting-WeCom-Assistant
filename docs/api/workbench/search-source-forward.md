@@ -98,6 +98,7 @@ SQL 先得到当前获权且规范去重的全集，再执行条件、keyset 排
 | `400 P2_016_INPUT_INVALID / P2_016_LIMIT_INVALID / P2_016_CURSOR_INVALID` | 修正输入；游标失效须保留输入并从首页显式重读，不能当无匹配。 |
 | `400 WORKBENCH_REQUEST_INVALID`、`413 WORKBENCH_REQUEST_TOO_LARGE`、`415 WORKBENCH_CONTENT_TYPE_INVALID` | 沿 W JSON／body 规则修正请求。 |
 | `401 WORKBENCH_UNAUTHENTICATED / WORKBENCH_AUTH_EXPIRED`、`403 WORKBENCH_FORBIDDEN` | 沿原认证／权限清理；不得保留旧搜索敏感卡片。 |
+| `403 P2_016_SCOPE_SNAPSHOT_CHANGED` | GET 和只读 POST 在非空页共用卡片证明，角色／处理组在该证明期间变化时可重读。隐藏旧页，bootstrap 确认同一主体后保留条件，从首页重读一次，保留待核对已读 UUID。搜索自身的最终范围、锚与游标检查仍按上表 400 处理。 |
 | `403 WORKBENCH_ORIGIN_INVALID / WORKBENCH_CSRF_INVALID` | 重新取得合法同源身份与 CSRF，不能绕过读 POST 校验。 |
 | `404 P2_016_NOT_FOUND` | 新能力关闭或路径／方法不受支持；回到原工作台能力。 |
 | `429 P2_016_SEARCH_RATE_LIMITED` | `Retry-After: 60`、`retryable:true`；保留输入，等待后明确重读。 |

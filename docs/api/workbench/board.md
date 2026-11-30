@@ -12,7 +12,10 @@ T42 [合法动作与原表单路由](board-legal-actions-design.md)已完成本�
 | --- | --- | --- |
 | `GET /api/lifecycle/bootstrap` | 无 query | 内部 principal_id,display_name,roles 等，见 [工单](tickets.md) |
 | `GET /api/workbench/board` | column 默认 pending：`pending\|active\|handled`；range 默认 recent：`recent\|all\|custom`；custom 必须同时提供 `handled_from`、`handled_to`（`YYYY-MM-DD`，含起止两天）；cursor?；limit 默认50/最大100；仅 `workbenchFollowEnabled=true` 接纳 scope=`team\|related`、默认team，见下文当前验证状态 | BoardPage |
+| `GET /api/workbench/service-catalog` | 无 query | WorkbenchServiceCatalog，见下文目录合同 |
 | `GET /api/workbench/items/{kind}/{id}` | kind=`ticket\|review\|intake`，id UUID；cursor?；limit 默认50/最大100 | WorkbenchDetail |
+
+三列看板、服务目录和事项详情的最终 SQL 若确认主体和会话有效，但仍有内部工作人员角色，但当前角色或处理组与该证明绑定的快照不同，返回 `403 P2_016_SCOPE_SNAPSHOT_CHANGED`，错误体的 `retryable` 为 true，不含业务数据。该码表示需要重新核验。客户端立即隐藏旧投影及其弹窗，重新读取 bootstrap，确认同一主体和会话后从第一页重读当前视图。网络故障或 5xx 时保留草稿与原 UUID，保持旧视图隐藏，显示「重新读取」。新会话即使属于同一主体也执行原会话清理。并发列共享一次核验，重读再次遇到同码时沿原 403 处理。核验期间保留个人已读原 UUID，事项及材料重新获权后按[个人已读合同](personal-read.md)用 GET 核对原回执。
 
 仅允许表内query，重复参数也拒绝。board列表cursor绑定principal、当前授权范围、column/range/时间窗口；责任查询能力开启时另绑定team/related，切换范围或能力须重置。关注开关false时所有显式scope均拒绝；日期范围与关注开关独立。detail cursor绑定kind/id/at/record_id，访问仍每次授权。权限过滤先于LIMIT；不能用intake卡片旁路读到不可见工单。
 
@@ -99,7 +102,7 @@ WBINT-T14启用时 Detail另含有界 `review_refs:[{id,status,row_version:strin
 - 无 query/body；未知/重复 query 或 body 拒绝400，其他方法404。成功和错误使用 no-store。
 - 返回 `{schema_version:1,catalog_version,categories:[{category,category_name_zh,services:[{service_code,name_zh}]}]}`，见 [Schema](../../../contracts/workbench_service_catalog.schema.json)。只包含启用服务及非空大类，不返回别名、责任组、规则或哈希。
 - 版本/代码最多64字符，名称最多80字符，启用服务总数/大类数组各最多200项，超限或目录不可用为503 `P2_016_ACTION_FAILED`，不截断；无目录时卡片 service 为 null，状态时间仍可读取。身份错误不降级为503。
-- 前端筛选接入留给后续卡；503时可不显示筛选，401/403仍按原身份处理。只读，无命令、回执、Provider请求或发送，不改变 Ticket 事实和责任。
+- 前端筛选接入留给后续卡；503时可不显示筛选，401 和主体拒绝的 403 沿原身份处理，范围快照变化按上文重新核验。只读，无命令、回执、Provider请求或发送，不改变 Ticket 事实和责任。
 
 
-卡11审查终检：看板/详情材料读取及详情规范路由等待结束后，最后一条只读 SQL 将当前有效人员、完整角色/处理组快照、既有真实 Cookie 会话谓词、当前 canonical READ 与来源有效性放在同一快照。退出/物理或空闲到期401，人员/范围失效403，事项READ丢失404，规范对象/状态变更409；拒绝不携带旧卡片。来源撤销、保留期或当前判定在等待期间变化时，service为null，内部指纹不对外暴露。目录同样在最后一个只读权限证明通过后同步生成白名单；不重新认证或更新last_seen。来源与授权检查保持集合查询，不增加业务写入、回执或外部请求。
+卡11审查终检：看板/详情材料读取及详情规范路由等待结束后，最后一条只读 SQL 将当前有效人员、完整角色/处理组快照、既有真实 Cookie 会话谓词、当前 canonical READ 与来源有效性放在同一快照。退出/物理或空闲到期401，人员失效返回原 403，角色/处理组快照变化返回上述可重读的 403，事项READ丢失404，规范对象/状态变更409；拒绝不携带旧卡片。来源撤销、保留期或当前判定在等待期间变化时，service为null，内部指纹不对外暴露。目录同样在最后一个只读权限证明通过后同步生成白名单；不重新认证或更新last_seen。来源与授权检查保持集合查询，不增加业务写入、回执或外部请求。

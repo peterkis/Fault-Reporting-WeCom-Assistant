@@ -1,13 +1,16 @@
-import type {QueryClient} from '@tanstack/react-query';
-import {ApiError,advanceWorkbenchAuthorizationEpoch} from '../api/client';
+import {MutationCache,QueryCache,QueryClient,type Query} from '@tanstack/react-query';
+import {api,ApiError,advanceWorkbenchAuthorizationEpoch,captureWorkbenchRead,ConfirmedClaimRejection,installScopeReadRecovery,scopeSnapshotChanged,type Principal} from '../api/client';
 import {useUiStore} from './ui-store';
 import {purgeDrafts} from '../features/drafts/encrypted-drafts';
 import {closeDesktopSession,desktopHost} from '../desktop/host';
 import {clearWorkbenchToasts} from './ToastFeedback';
 import {clearSelfWrites} from '../design/motion/self-write';
 import {markHoverItemDenied,resetHoverCardSessionState} from '../features/hover-cards/denied-items';
-import {clearItemOptimisticState,clearOptimisticState} from '../features/optimistic/store';
+import {clearItemOptimisticState,clearOptimisticState,setDisplayedBoardSnapshot} from '../features/optimistic/store';
 import {clearCommandRecovery,clearItemCommandRecovery} from '../features/optimistic/command-recovery';
+
+import {attachmentParentDenied} from '../features/attachments/client';
+import {clearSourceGroupAuthorization} from '../features/source-groups/authority';
 
 let expiredDesktopCleanup:Promise<void>|undefined;
 
@@ -136,4 +139,133 @@ export function clearSessionAuthorization(client:QueryClient,principal:unknown,s
   })();
   if(expired){expiredDesktopCleanup=cleanup;void cleanup.finally(()=>{if(expiredDesktopCleanup===cleanup)expiredDesktopCleanup=undefined;});}
   return cleanup;
+}
+
+// Compare the actual cookie session. The synthetic cookie adapter has a session-specific CSRF token.
+function verifySessionContinuity(original:Principal,fresh:Principal){
+  if(original.principal_id!==fresh.principal_id)throw new ApiError(403,'WORKBENCH_FORBIDDEN');
+  const [before,after]=original.session_ref&&fresh.session_ref
+    ?[original.session_ref,fresh.session_ref]:[original.csrf_token,fresh.csrf_token];
+  if(!before||!after)throw new Error('WORKBENCH_SESSION_BINDING_UNAVAILABLE');
+  if(before!==after)throw new ApiError(403,'WORKBENCH_FORBIDDEN');
+}
+
+// A second tab can replace the login after bootstrap was dispatched. A change
+// in its browser-visible CSRF cookie requires a new server proof before revealing data.
+function visibleSessionCsrf(){
+  if(typeof document==='undefined')return undefined;
+  const name='__Host-wecom_workbench_csrf=';
+  return document.cookie.split(';').map(part=>part.trim()).find(part=>part.startsWith(name))?.slice(name.length);
+}
+
+function configureScopeReadRecovery(client:QueryClient){
+  const sessionKey=['session'];
+  const sessionEntry=()=>client.getQueryCache().find({queryKey:sessionKey,exact:true});
+  const cachedSession=()=>client.getQueryData<Principal>(sessionKey);
+  let flight:{entry:Query;promise:Promise<void>}|undefined;
+
+  function recheck(original:Principal,entry:Query){
+    if(flight?.entry===entry)return flight.promise;
+    const generation=useUiStore.getState().projectionGeneration+1;
+    const current=()=>sessionEntry()===entry&&useUiStore.getState().projectionGeneration===generation;
+    const ownedRead=(q:Query)=>q.queryKey[1]===original.principal_id&&q.queryKey[0]!=='personal-read-command';
+    useUiStore.setState({scopeRecovery:{phase:'checking'},projectionGeneration:generation});
+    advanceWorkbenchAuthorizationEpoch();
+    clearWorkbenchToasts();
+    setDisplayedBoardSnapshot(original.principal_id,[]);
+    for(const q of client.getQueryCache().findAll({predicate:ownedRead})){
+      if(q.getObserversCount())q.reset();
+      else client.removeQueries({queryKey:q.queryKey,exact:true});
+    }
+
+    const promise=(async()=>{
+      // An older bootstrap cannot prove the session after the failed SQL proof.
+      await client.cancelQueries({queryKey:sessionKey,exact:true},{revert:false});
+      if(!current())throw new DOMException('SESSION_CHANGED','AbortError');
+      await client.fetchQuery({queryKey:sessionKey,staleTime:0,retry:false,queryFn:async({signal})=>{
+        const browserBinding=visibleSessionCsrf();
+        const fresh=await api.bootstrap(signal);
+        signal.throwIfAborted();
+        if(!current())throw new DOMException('SESSION_CHANGED','AbortError');
+        verifySessionContinuity(original,fresh);
+        if(fresh.session_ref&&browserBinding!==visibleSessionCsrf())throw new Error('WORKBENCH_SESSION_BINDING_CHANGED');
+        return fresh;
+      }});
+      if(!current())throw new DOMException('SESSION_CHANGED','AbortError');
+      // React mounts observers with the verified bootstrap and first-page cursors. The
+      // one-restart window ends at this commit, even if the initiating view was closed.
+      if(!entry.getObserversCount()){useUiStore.setState({scopeRecovery:null});return;}
+      useUiStore.setState({scopeRecovery:{phase:'verified',presented:()=>{
+        if(current())useUiStore.setState({scopeRecovery:null});
+      }}});
+    })().catch((error:unknown)=>{
+      // Confirmed 401/403 (including replacement) already went through the session
+      // QueryCache handler. A temporary failure leaves the presentation gate closed.
+      if(current())useUiStore.setState({scopeRecovery:{phase:'unavailable',retry:()=>{
+        if(current())void recheck(original,entry).catch(()=>{});
+      }}});
+      throw error;
+    }).finally(()=>{if(flight?.promise===promise)flight=undefined;});
+    flight={entry,promise};
+    return promise;
+  }
+
+  installScopeReadRecovery(async(signal,read,repeat=true)=>{
+    const original=cachedSession(),entry=sessionEntry(),initial=captureWorkbenchRead(signal);
+    if(!original||!entry)return read();
+    const pending=flight,phase=useUiStore.getState().scopeRecovery?.phase;
+    if(phase==='unavailable')throw new Error('WORKBENCH_SCOPE_RECHECK_REQUIRED');
+    if(phase==='verified'){
+      if(!repeat)throw new DOMException('SCOPE_CHANGED','AbortError');
+      return read();
+    }
+    if(pending?.entry===entry){
+      await pending.promise;
+    }else{
+      try{return await read();}
+      catch(error){
+        initial();
+        if(sessionEntry()!==entry)throw new DOMException('SESSION_CHANGED','AbortError');
+        if(!scopeSnapshotChanged(error))throw error;
+        await recheck(original,entry);
+      }
+    }
+    signal.throwIfAborted();
+    if(!repeat||sessionEntry()!==entry)throw new DOMException('SCOPE_CHANGED','AbortError');
+    const fresh=cachedSession();
+    if(!fresh)throw new DOMException('SESSION_CHANGED','AbortError');
+    verifySessionContinuity(original,fresh);
+    return read();
+  });
+}
+
+export function createWorkbenchQueryClient(){
+  const sessionPrincipal=()=>client.getQueryData<Principal>(['session'])?.principal_id;
+  // Scoped reads consume their one bootstrap/restart before a terminal error reaches these denial handlers.
+  const client:QueryClient=new QueryClient({queryCache:new QueryCache({onError(error,query){
+    if(query.queryKey[0]!=='session'&&typeof query.queryKey[1]==='string'&&query.queryKey[1]!==sessionPrincipal())return;
+    if(error instanceof ApiError&&error.status===401)void clearSessionAuthorization(client,sessionPrincipal(),401,'revoked');
+    else if(error instanceof ApiError&&error.status===403&&['session','board','workbench-service-catalog','conversations'].includes(String(query.queryKey[0])))void clearSessionAuthorization(client,sessionPrincipal(),403,'revoked');
+    else if(error instanceof ApiError&&[403,404].includes(error.status)){
+      if(query.queryKey[0]==='source-groups')void clearSourceGroupAuthorization(client,query.queryKey[1],error);
+      else if(query.queryKey[0]==='ticket-unassign-targets')void clearTicketUnassignView(client,query.queryKey[1],query.queryKey[2],error);
+      else if(['conversation-view','conversation-eligible'].includes(String(query.queryKey[0])))void clearItemAuthorization(client,query.queryKey[1],'conversation',query.queryKey[2],error);
+      else if(query.queryKey[0]==='item-conversations')void clearItemAuthorization(client,query.queryKey[1],query.queryKey[2],query.queryKey[3],error);
+      else if(['ticket-assignment-history','ticket-command-context','ticket-related-conversations'].includes(String(query.queryKey[0])))void clearItemAuthorization(client,query.queryKey[1],'ticket',query.queryKey[2],error);
+      else if(query.queryKey[0]==='manual-review'&&typeof query.queryKey[1]==='string'&&typeof query.queryKey[3]==='string'&&typeof query.queryKey[4]==='string'&&(query.queryKey[2]==='ticket'||query.queryKey[2]==='review'||query.queryKey[2]==='intake'))void clearReviewAuthorization(client,query.queryKey[1],query.queryKey[4],{kind:query.queryKey[2],id:query.queryKey[3]},error);
+      else if(query.queryKey[0]==='actor-avatar'||query.queryKey[0]==='reporter-profile'||query.queryKey[0]==='reporter-contact'||query.queryKey[0]==='web-report'||query.queryKey[0]==='detail'||(query.queryKey[0]==='attachments'&&attachmentParentDenied(error)))void clearItemAuthorization(client,query.queryKey[1],query.queryKey[2],query.queryKey[3],error);
+      else {void client.cancelQueries({queryKey:query.queryKey,exact:true});query.setState({data:undefined,dataUpdatedAt:0});if(query.queryKey[0]==='detail')void client.invalidateQueries({queryKey:['board',query.queryKey[1]],refetchType:'active'});}
+    }
+  }}),mutationCache:new MutationCache({onError(error,_variables,_context,mutation){
+    const principal=mutation.options.mutationKey?.[1];if(typeof principal==='string'&&principal!==sessionPrincipal())return;
+    if(error instanceof ApiError&&error.status===401)return clearSessionAuthorization(client,sessionPrincipal(),401,'revoked');
+    else if(error instanceof ApiError&&!(error instanceof ConfirmedClaimRejection)&&[403,404].includes(error.status)&&mutation.options.mutationKey&&['ticket-internal-note','ticket-self-handling','ticket-completion'].includes(String(mutation.options.mutationKey[0])))return clearItemAuthorization(client,mutation.options.mutationKey[1],'ticket',mutation.options.mutationKey[2],error);
+    else if(error instanceof ApiError&&[403,404].includes(error.status)&&mutation.options.mutationKey?.[0]==='manual-review-command'){
+      const key=mutation.options.mutationKey;if(typeof key[1]==='string'&&typeof key[3]==='string'&&typeof key[4]==='string'&&(key[2]==='ticket'||key[2]==='review'||key[2]==='intake'))return clearReviewAuthorization(client,key[1],key[4],{kind:key[2],id:key[3]},error);
+    }
+    else if(attachmentParentDenied(error)&&mutation.options.mutationKey?.[0]==='attachment-download')return clearItemAuthorization(client,mutation.options.mutationKey[1],mutation.options.mutationKey[2],mutation.options.mutationKey[3],error);
+    else if(error instanceof ApiError&&[403,404].includes(error.status)&&mutation.options.mutationKey?.[0]==='source-group-name')return clearSourceGroupAuthorization(client,mutation.options.mutationKey[1],error);
+  }}),defaultOptions:{queries:{networkMode:'always',retry:false,staleTime:0,refetchOnWindowFocus:false,refetchOnReconnect:false},mutations:{networkMode:'always',retry:false}}});
+  configureScopeReadRecovery(client);
+  return client;
 }

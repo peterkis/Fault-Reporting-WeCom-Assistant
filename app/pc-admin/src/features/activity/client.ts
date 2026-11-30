@@ -1,4 +1,4 @@
-import {ApiError,captureWorkbenchRead,readWorkbench} from '../../api/client';
+import {ApiError,captureWorkbenchRead,readWorkbench,rejectAuthorization,withScopeProof} from '../../api/client';
 import {isWorkbenchVisible} from '../../desktop/host';
 import {presenceTransport} from './presence-store';
 import type {Principal} from '../../api/client';
@@ -43,11 +43,17 @@ export async function readActivityBatch(principal:Principal,targets:readonly Wor
 }
 async function send(principal:Principal,command:WorkbenchActivityCommand,signal?:AbortSignal):Promise<WorkbenchActivityReceipt>{
   const controller=signal??new AbortController().signal,current=captureWorkbenchRead(controller);
-  const response=await fetch('/api/workbench/activity',{method:'POST',credentials:'same-origin',redirect:'error',cache:'no-store',signal:controller,headers:{'content-type':'application/json','x-csrf-token':principal.csrf_token??''},body:JSON.stringify(command)});
-  current();if(!response.ok)throw new ApiError(response.status,'ACTIVITY_UNAVAILABLE');
-  const v=record(await response.json());current();
-  if(Object.keys(v).length!==3||v.schema_version!==1||v.accepted!==true)throw new ApiError(502,'INVALID_RESPONSE');
-  return {schema_version:1,accepted:true,expires_epoch_ms:v.expires_epoch_ms===null?null:epoch(v.expires_epoch_ms)};
+  const submit=async()=>{
+    const response=await fetch('/api/workbench/activity',{method:'POST',credentials:'same-origin',redirect:'error',cache:'no-store',signal:controller,headers:{'content-type':'application/json','x-csrf-token':principal.csrf_token??''},body:JSON.stringify(command)});
+    current();if(response.status===403)return rejectAuthorization(response);
+    if(!response.ok)throw new ApiError(response.status,'ACTIVITY_UNAVAILABLE');
+    const v=record(await response.json());current();
+    if(Object.keys(v).length!==3||v.schema_version!==1||v.accepted!==true)throw new ApiError(502,'INVALID_RESPONSE');
+    return {schema_version:1 as const,accepted:true as const,expires_epoch_ms:v.expires_epoch_ms===null?null:epoch(v.expires_epoch_ms)};
+  };
+  // The manual-review edit lease uses the detail proof before admission.
+  // Refresh its view, then wait for fresh activity before admitting another renewal.
+  return command.action==='RENEW'&&command.field==='manual-review'?withScopeProof(controller,submit,false):submit();
 }
 interface ActivityRegistration {target:WorkbenchActivityTarget;principal:Principal;visible:boolean;active:boolean;editActive:boolean;lastView:number|null;lastEdit:number;field:WorkbenchActivityField|null;generation:number;people:(people:WorkbenchActivityPerson[])=>void}
 const mounted=new Set<ActivityRegistration>();

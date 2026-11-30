@@ -59,3 +59,113 @@ test('T35 a remounted Review page denial clears its existing canonical intent be
   }catch(error){failure=error;try{if(browser){await writeFile(join(directory,'failure.png'),Buffer.from(await browser.screenshot(),'base64'));await writeFile(join(directory,'failure.json'),JSON.stringify(await browser.evaluate('({text:document.body.innerText,posts:globalThis.__t35Posts,commits:globalThis.__t35Commits,receipts:globalThis.__t35Receipts,held:globalThis.__t35Held,page_denials:globalThis.__t35PageDenials})')));}}catch(diagnosticFailure){failure=new AggregateError([failure,diagnosticFailure],'BROWSER_FAILURE_DIAGNOSTICS');}}
   await closeBrowserTestResources([async()=>{await browser?.evaluate('for(const release of [...globalThis.__t35Release,...(globalThis.__t35ReleaseViews??[])])release()');},async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],failure);
 }));
+
+for(const straddle of ['board','detail'] as const)test('scope change during '+straddle+' proof retains the assigned Ticket and its original read receipt',{timeout:180_000},t=>withT35Fixture(async f=>{
+  const retained=f.tickets[8],hidden=f.tickets[5];
+  assert.ok(retained&&hidden);
+  const id=retained.ticket.id,card='.ticket-card[data-item-id="'+id+'"]',material='.activity-list .record-text[data-personal-read-ref]';
+  const browser=await launchSystemBrowser({url:f.origin+'/workbench/app/',width:1280,height:1000,cookies:[{...f.browserCookie,url:f.origin+'/'}]});
+  assert.ok(browser);
+  let failure:unknown;
+  try{
+    await browser.command('Emulation.setFocusEmulationEnabled',{enabled:true});
+    await browser.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
+      const original=fetch;let visible=false;
+      globalThis.posts=[];globalThis.receipts=[];globalThis.columns=[];globalThis.denials=[];globalThis.boots=[];
+      Object.defineProperty(document,'visibilityState',{configurable:true,get:()=>visible?'visible':'hidden'});
+      globalThis.showMaterial=async selector=>{
+        const target=document.querySelector(selector);
+        for(let parent=target;parent;parent=parent.parentElement){
+          if(parent.matches('.workbench-disclosure:not([data-expanded])'))parent.querySelector(':scope > .disclosure__heading > button')?.click();
+        }
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        target.scrollIntoView({block:'center'});
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        visible=true;document.dispatchEvent(new Event('visibilitychange'));window.dispatchEvent(new Event('focus'));
+      };
+      globalThis.fetch=async(path,options)=>{
+        const url=new URL(path,location.href),post=options?.method==='POST'&&url.pathname.endsWith('/read-position');
+        if(post){posts.push(JSON.parse(options.body));visible=false;document.dispatchEvent(new Event('visibilitychange'));}
+        const afterBootstrap=globalThis.freshBootstrap===true;
+        const response=await original(path,options);
+        if(post&&response.ok){globalThis.lost=true;throw new TypeError('synthetic delivery loss after commit');}
+        if(url.pathname.includes('/read-position/commands/'))receipts.push({path:url.pathname,status:response.status,body:await response.clone().json()});
+        if(response.status===403)denials.push({path:url.pathname,body:await response.clone().json()});
+        if(url.pathname==='/api/lifecycle/bootstrap'&&denials.some(row=>row.body.error.code==='P2_016_SCOPE_SNAPSHOT_CHANGED')){
+          boots.push((await response.clone().json()).roles);await new Promise(resolve=>{globalThis.releaseBootstrap=resolve;});
+          globalThis.freshBootstrap=true;
+        }
+        if(url.pathname==='/api/workbench/board'&&response.ok)columns.push({column:url.searchParams.get('column'),afterBootstrap});
+        return response;
+      };
+    })()`});
+    await browser.command('Page.navigate',{url:f.origin+'/workbench/app/items/ticket/'+id+'?detail=page'});
+    await browser.waitFor(`Boolean(document.querySelector('${material}'))`);
+    const materialText:unknown=await browser.evaluate(`document.querySelector('${material}')?.textContent?.trim()`);
+    assert.ok(typeof materialText==='string'&&materialText.length>0,'the retained detail must have text to hide');
+    await browser.evaluate(`showMaterial('${material}')`);
+    await browser.waitFor('globalThis.lost===true');
+    const original:unknown=await browser.evaluate('posts[0]');
+    assert.ok(original&&typeof original==='object'&&'client_command_id' in original&&typeof original.client_command_id==='string'
+      &&'source_ref' in original&&typeof original.source_ref==='string');
+    await browser.evaluate(`document.querySelector('.sidebar a[title="工作台"]').click()`);
+    await browser.waitFor('new Set(columns.map(row=>row.column)).size===3');
+    const expandActive=async()=>{
+      const toggle='button[data-action="expand-column"][aria-controls="cards-active"]';
+      await browser.waitFor(`Boolean(document.querySelector('${toggle}'))`);
+      await browser.evaluate(`document.querySelector('${toggle}[aria-expanded="false"]')?.click()`);
+    };
+    await expandActive();
+    await browser.waitFor(`Boolean(document.querySelector('${card} .card-open')&&document.querySelector('.ticket-card[data-item-id="${hidden.ticket.id}"] .card-open'))`);
+    const titles:unknown=await browser.evaluate(`['${card} h3','.ticket-card[data-item-id="${hidden.ticket.id}"] h3'].map(selector=>document.querySelector(selector)?.textContent?.trim())`);
+    assert.ok(Array.isArray(titles)&&titles.length===2&&titles.every(title=>typeof title==='string'&&title.length>0),'both pre-downgrade cards must have titles');
+    const openCard=async()=>{
+      await browser.evaluate(`for(const button of document.querySelectorAll('[data-action="expand-column"][aria-expanded="false"]'))button.click()`);
+      await browser.waitFor(`Boolean(document.querySelector('${card} .card-open'))`);
+      await browser.evaluate(`document.querySelector('${card} .card-open').click()`);
+    };
+    const execute=f.pool.query.bind(f.pool);
+    let committed=false;
+    // Bind the role write to the already-parameterized last SQL statement. It executes on the
+    // fixture's separate connection before that statement can read its MVCC snapshot.
+    const interception=t.mock.method(f.pool,'query',async(sql:string,values?:unknown[])=>{
+      if(!committed&&sql.includes(' AS scope_valid')&&(straddle==='board'?sql.includes(' AS page_matches'):
+        values?.[3]===JSON.stringify([{kind:'ticket',id,intake_id:retained.intake.intakeId}]))){
+        committed=true;
+        await createPilotAccessService({pool:f.pool}).upsertPrincipal({wecomUserId:'web01-synthetic-0',displayName:'林舟',roles:['HANDLER'],resolverTeamIds:[]});
+      }
+      return execute(sql,values);
+    });
+    try{
+      if(straddle==='board')await browser.evaluate("[...document.querySelectorAll('.tools button')].find(button=>button.textContent.includes('刷新')).click()");
+      else await openCard();
+      await browser.waitFor('typeof globalThis.releaseBootstrap==="function"');
+      assert.equal(committed,true);
+      const path=straddle==='board'?'/api/workbench/board':'/api/workbench/items/ticket/'+id;
+      assert.equal(await browser.evaluate(`denials.some(d=>d.path===${JSON.stringify(path)}&&d.body.error.code==='P2_016_SCOPE_SNAPSHOT_CHANGED'&&d.body.error.retryable===true)`),true);
+      // WorkbenchLoading uses the TicketCard shell for empty skeletons. Once the
+      // shield is mounted, reject any business card, material marker or old text, even in hidden DOM.
+      await browser.waitFor("Boolean(document.querySelector('[data-startup] [data-loading-status]'))");
+      assert.deepEqual(await browser.evaluate(`({
+        otherCards:document.querySelectorAll('.ticket-card:not([data-startup] .ds-ticket-skeleton[aria-hidden="true"])').length,
+        itemIds:document.querySelectorAll('[data-item-id]').length,
+        materialRefs:document.querySelectorAll('[data-personal-read-ref]').length,
+        oldText:${JSON.stringify([...titles,materialText])}.some(text=>document.body.textContent.includes(text))
+      })`),{otherCards:0,itemIds:0,materialRefs:0,oldText:false});
+      assert.deepEqual(await browser.evaluate('boots'),[['HANDLER']]);
+      await browser.evaluate('releaseBootstrap()');
+      await browser.waitFor('new Set(columns.filter(row=>row.afterBootstrap).map(row=>row.column)).size===3');
+      await browser.waitFor("Boolean(document.querySelector('#cards-active .ticket-card'))");
+      await browser.evaluate(`document.querySelector('[data-action="expand-column"][aria-controls="cards-active"][aria-expanded="false"]')?.click()`);
+      await browser.waitFor(`Boolean(document.querySelector('${card}'))`);
+      assert.equal(await browser.evaluate(`Boolean(document.querySelector('.ticket-card[data-item-id="${hidden.ticket.id}"]'))||document.body.innerText.includes('无法查看工作台')`),false);
+      if(straddle==='board')await openCard();
+      const selector=material+'[data-personal-read-ref="'+original.source_ref+'"]';
+      await browser.waitFor(`Boolean(document.querySelector(${JSON.stringify(selector)}))`);
+      await browser.evaluate(`showMaterial(${JSON.stringify(selector)})`);
+      await browser.waitFor(`receipts.some(row=>row.status===200&&row.path.endsWith('/'+${JSON.stringify(original.client_command_id)})&&row.body.state==='COMMITTED'&&row.body.client_command_id===${JSON.stringify(original.client_command_id)})`);
+      assert.equal(await browser.evaluate(`posts.filter(row=>row.source_ref===${JSON.stringify(original.source_ref)}).length`),1);
+    }finally{interception.mock.restore();}
+  }catch(error){failure=error;}
+  await closeBrowserTestResources([async()=>{await browser.close();assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],failure);
+}));

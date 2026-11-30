@@ -192,6 +192,8 @@ T40 默认关闭的 `GET /api/workbench/reminders` 位于 W 宿主，读取当�
 | H5-W03 | POST | `/api/tickets/{ticketId}/member-progress` | W | 已挂载、公开进度独立默认关闭：当前处理人明确公开摘要与预计时间，原 UUID／Ticket 版本 | [公开进度](workbench/web-reports.md#post-apiticketsticketidmember-progress) |
 | H5-W04 | GET | `/api/tickets/{ticketId}/member-progress/commands/{clientCommandId}` | W | 当前 READ 下原工作人员／Ticket／UUID／公开进度用途的 UNKNOWN／COMMITTED 核对，不要求新写 | [进度回执](workbench/web-reports.md#get-apiticketsticketidmember-progresscommandsclientcommandid) |
 
+看板 B01、详情 B02、目录 B04 和高级搜索的卡片证明可返回 `403 P2_016_SCOPE_SNAPSHOT_CHANGED`。隐藏旧页并在同主体 bootstrap 后从首页重读一次，个人已读 UUID 保留到当前授权下核对回执。人工复核编辑续租也会间接读取详情。见[错误约定](conventions.md#请求响应与错误)及[活动合同](workbench/activity.md)。
+
 ## 成员与Reporter REST
 
 | ID | 方法 | 完整路径 | 宿主 | 状态 / 用途 | 契约文档 |
