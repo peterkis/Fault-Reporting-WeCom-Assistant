@@ -35,6 +35,21 @@ async function activeSurface(browser:Browser,node:string,label:string){
   assert.ok(content.includes('已到期'),label+': overdue remains an active arrangement');
   assert.equal(content.includes('2020-01-01 17:30:00'),false,label+': never convert the Shanghai contract to browser Pacific time');
 }
+async function assertDrawerTime(browser:Browser,state:'已到期'|'已设置'|'已取消'){
+  const overdue=state==='已到期';
+  const selector=overdue?':scope > p':'.shared-follow-up-history > li';
+  const shown=object(await browser.evaluate(`(()=>{
+    const root=document.querySelector(${JSON.stringify(region)});
+    const row=[...(root?.querySelectorAll(${JSON.stringify(selector)})??[])].find(item=>item.innerText.includes(${JSON.stringify(overdue?' · 已到期':state+' · ')}));
+    const time=row?.querySelector(':scope > time');
+    return {text:root?.innerText,minute:time?.checkVisibility({visibilityProperty:true})?time.innerText:null,dateTime:time?.dateTime};
+  })()`));
+  const content=text(shown.text);
+  assert.match(content,/北京时间|Asia\/Shanghai/u);
+  assert.equal(shown.minute,'2020-01-02 09:30',state+' must show the Shanghai due minute');
+  assert.equal(shown.dateTime,'2020-01-02T09:30:00+08:00',state+' must preserve the exact due time');
+  assert.equal(content.includes('2020-01-01 17:30'),false,'drawer must exclude browser Pacific time');
+}
 async function inactiveSurface(browser:Browser,node:string,label:string){
   const shown=object(await browser.evaluate(surface(node)));assert.equal(shown.found,true,label+' target survives cancellation');
   assert.equal(text(shown.text).includes(dueAt),false,label+': cancelled time must leave the active surface');
@@ -140,8 +155,7 @@ test('actual card, list and detail share one Shanghai overdue time until explici
       assert.equal(setCommand.expected_version,before.version);assert.equal(setCommand.expected_schedule_version,'0');assert.equal(setCommand.due_at,dueAt);
       const arranged=await current(handler,schedulePath),active=object(arranged.active);
       assert.equal(arranged.schedule_version,'1');assert.deepEqual(active,{schedule_version:'1',due_at:dueAt,due_epoch_ms:dueEpoch,is_due:true});
-      await browser.waitFor(`document.querySelector(${JSON.stringify(region)})?.innerText.includes('已到期')`);await activeSurface(browser,`document.querySelector(${JSON.stringify(region)})`,'detail');
-      assert.match(text(object(await browser.evaluate(surface(`document.querySelector(${JSON.stringify(region)})`))).text),/北京时间|Asia\/Shanghai/u);
+      await browser.waitFor(`document.querySelector(${JSON.stringify(region)})?.innerText.includes('已到期')`);await assertDrawerTime(browser,'已到期');
       await closeDetail(browser);await refreshWithoutFanout(browser,cardNode(ticketId));
       // Card/list surfaces must show the same confirmed arrangement as the detail.
       await activeSurface(browser,cardNode(ticketId),'card');await inactiveSurface(browser,cardNode(otherId),'unscheduled card');
@@ -149,7 +163,7 @@ test('actual card, list and detail share one Shanghai overdue time until explici
       await view(browser,'列表',rowNode(ticketId));await activeSurface(browser,rowNode(ticketId),'list');await inactiveSurface(browser,rowNode(otherId),'unscheduled list row');
       screenshots.push(await capture(browser,'set-overdue-list','new-list-1920.png'));
       await openDetail(browser,rowNode(ticketId),'.row-link');await browser.waitFor(`document.querySelector(${JSON.stringify(region)})?.innerText.includes('已到期')`);
-      await activeSurface(browser,`document.querySelector(${JSON.stringify(region)})`,'detail reopened from list');
+      await assertDrawerTime(browser,'已到期');
       screenshots.push(await capture(browser,'set-overdue-detail','new-detail-1920.png'));await closeDetail(browser);
 
       // Use the actual production Worker Port; no fabricated SSE frame, time, row or schedule state.
@@ -161,14 +175,14 @@ test('actual card, list and detail share one Shanghai overdue time until explici
       await view(browser,'看板',cardNode(ticketId));await activeSurface(browser,cardNode(ticketId),'card after due publication');
       screenshots.push(await capture(browser,'published-overdue-card','new-board-1920.png'));
       await openDetail(browser,cardNode(ticketId),'.card-open');await browser.waitFor(`document.querySelector(${JSON.stringify(region)})?.innerText.includes('已到期')`);
-      await activeSurface(browser,`document.querySelector(${JSON.stringify(region)})`,'detail after due publication');
+      await assertDrawerTime(browser,'已到期');
       await clickSchedule(browser,'取消共享时间');const cancel=await writeFact(browser,schedulePath,'CANCEL'),cancelCommand=object(cancel.request);
       assert.equal(cancelCommand.expected_schedule_version,'1');assert.equal(cancelCommand.due_at,null);assert.notEqual(cancelCommand.client_command_id,setCommand.client_command_id);
       const cancelled=await current(handler,schedulePath);assert.equal(cancelled.active,null);assert.equal(cancelled.schedule_version,'2');
       assert.deepEqual(rows(cancelled.history).map(item=>({action:item.action,due_at:item.due_at})),[{action:'CANCEL',due_at:dueAt},{action:'SET',due_at:dueAt}]);
       await browser.waitFor(`document.querySelector(${JSON.stringify(region)})?.innerText.includes('尚无活动的共享时间')`);
-      const history=text(await browser.evaluate(`document.querySelector(${JSON.stringify(region+' .shared-follow-up-history')})?.innerText`));
-      assert.ok(history.includes('已设置')&&history.includes('已取消')&&history.includes(dueAt));
+      await assertDrawerTime(browser,'已设置');
+      await assertDrawerTime(browser,'已取消');
       assert.equal(text(object(await browser.evaluate(surface(`document.querySelector(${JSON.stringify(region)})`))).text).includes('已到期'),false);
       screenshots.push(await capture(browser,'cancelled-detail-history','new-detail-1920.png'));
       await closeDetail(browser);await refreshWithoutFanout(browser,cardNode(ticketId));await inactiveSurface(browser,cardNode(ticketId),'cancelled card');
