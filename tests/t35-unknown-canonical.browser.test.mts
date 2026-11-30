@@ -32,15 +32,22 @@ test('T35 an unknown read survives real Review resolution and canonical Ticket n
     assert.equal(await position(0),'1');assert.equal(await position(1),'0');console.log('T35_UNKNOWN_CANONICAL_COMMITTED '+JSON.stringify({uuid:original.client_command_id,review:admission.review.id,ticket:resolved.canonical_item.id,A:'1',B:'0',delivery_failed:true}));
     await browser.evaluate("globalThis.__t35Visible=false;document.dispatchEvent(new Event('visibilitychange'));document.querySelector('.sidebar a[title=\"工作台\"]').click()");await browser.waitFor("Boolean(document.querySelector('.board-column.pending .ticket-card'))");
     await browser.evaluate("[...document.querySelectorAll('.tools button')].find(button=>button.textContent.includes('刷新')).click()");
-    await browser.waitFor(`Boolean(document.querySelector('.ticket-card[data-item-id="${resolved.canonical_item.id}"]'))`);
+    await browser.waitFor("Boolean(document.querySelector('.board-column.pending [data-action=\"expand-column\"]'))");
     await browser.evaluate("(()=>{for(const button of document.querySelectorAll('.board-column.pending [data-action=\"expand-column\"]'))if(button.getAttribute('aria-expanded')==='false')button.click();})()");
+    await browser.waitFor(`Boolean(document.querySelector('.ticket-card[data-item-id="${resolved.canonical_item.id}"]'))`);
     await browser.waitFor(`Boolean(document.querySelector('.ticket-card[data-item-id="${resolved.canonical_item.id}"] .card-open'))`);await browser.evaluate(`document.querySelector('.ticket-card[data-item-id="${resolved.canonical_item.id}"] .card-open').click()`);
-    await browser.waitFor(`Boolean(document.querySelector('.activity-list ${selector}'))`);
-    await browser.waitFor("Boolean(document.querySelector('[aria-label=\"选择复核项\"]'))");
+    const ticketMaterial=`.activity-list .record-text[data-personal-read-ref="${ref}"]`;
+    const reviewSelect='.workbench-select[data-field-label="选择复核项"] select';
+    await browser.waitFor(`Boolean(document.querySelector(${JSON.stringify(ticketMaterial)}))`);
+    await browser.waitFor(`Boolean(document.querySelector(${JSON.stringify(reviewSelect)}))`);
     // A real user can leave the Review selector empty and read only the Ticket's original record.
-    await browser.evaluate("(()=>{const select=document.querySelector('[aria-label=\"选择复核项\"]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,'');select.dispatchEvent(new Event('change',{bubbles:true}));})()");
+    await browser.evaluate(`(()=>{const select=document.querySelector(${JSON.stringify(reviewSelect)});Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,'');select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+    await browser.waitFor(`(()=>{
+      const prompt=document.querySelector('.ds-detail-body-live [data-review-workspace] > p');
+      return prompt?.checkVisibility()===true&&prompt.textContent==='请选择一条复核记录，再核对报修内容。';
+    })()`);
     await browser.waitFor("!document.querySelector('[data-review-materials]')");
-    await browser.evaluate(`(()=>{document.querySelector(${JSON.stringify('.activity-list '+selector)}).scrollIntoView({block:'center'});globalThis.__t35Visible=true;document.dispatchEvent(new Event('visibilitychange'));window.dispatchEvent(new Event('focus'));})()`);
+    await browser.evaluate(`(()=>{document.querySelector(${JSON.stringify(ticketMaterial)}).scrollIntoView({block:'center'});globalThis.__t35Visible=true;document.dispatchEvent(new Event('visibilitychange'));window.dispatchEvent(new Event('focus'));})()`);
     await browser.waitFor(`globalThis.__t35Receipts.some(response=>response.path.startsWith(${JSON.stringify(target+'/commands/')})&&response.status===200&&response.body.client_command_id===${JSON.stringify(original.client_command_id)}&&response.body.state==='COMMITTED')`);
     assert.deepEqual(await browser.evaluate('globalThis.__t35Posts'),[original]);assert.equal(await position(0),'1');assert.equal(await position(1),'0');
     await writeFile(join(directory,'canonical-original-read-1280.png'),Buffer.from(await browser.screenshot(),'base64'));console.log('T35_UNKNOWN_CANONICAL_RECOVERED '+JSON.stringify({directory,original_uuid:true,posts:1}));
