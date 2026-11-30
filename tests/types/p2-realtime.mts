@@ -30,3 +30,7 @@ const emptyBatchHash: typeof checkpoint.last_batch_hash = null;
 // @ts-expect-error -- An initial persisted checkpoint may have a null last batch hash.
 const mandatoryHash: string = checkpoint.last_batch_hash;
 void emptyBatchHash; void mandatoryHash;
+
+import type { RealtimeHandshakeErrorCode } from '../../contracts/conversation_realtime_contracts.js';
+const hostHandshakeFailures = ['WORKBENCH_DISABLED', 'WORKBENCH_SSE_UNAVAILABLE', 'WORKBENCH_STORAGE_FAILED'] satisfies RealtimeHandshakeErrorCode[];
+void hostHandshakeFailures;

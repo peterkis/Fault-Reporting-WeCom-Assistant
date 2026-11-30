@@ -31,7 +31,8 @@ test('P2-012 both parsed OpenAPI documents declare canonical subscription destin
     assert.match(get.description,/empty 200/);assert.match(get.description,/PENDING_DESTINATION/);
     assert.ok(parsed.document.paths['/api/incidents/{incidentId}/direct-destinations'].get);
     for(const [route,item] of Object.entries(parsed.document.paths))if(/^\/api\/(incidents|incident-candidates)(\/|$)/u.test(route)&&item.post){
-      assert.match(item.post.responses[503].description,/temporarily unavailable; business mutation was not committed/);
+      assert.equal(item.post.responses[503].description,
+        'Feature disabled or temporarily unavailable. On WORKBENCH_STORAGE_FAILED the commit outcome can be unknown. Recover with the original command UUID, version and payload.',route);
       for(const status of [400,403,404,409,503])assert.ok(item.post.responses[status]);
       assert.deepEqual(item.post.responses[409],{description:'Version, state or command conflict'});
     }

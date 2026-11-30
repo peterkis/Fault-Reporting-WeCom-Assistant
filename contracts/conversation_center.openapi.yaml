@@ -6,7 +6,8 @@ info:
     V1.4 contract for the lightweight human/AI conversation workbench.
     Ticket status remains authoritative in Unified Ticket Core.
     P2-006 implements these Human-only Internal Alpha REST and SSE routes while
-    keeping all production feature flags disabled.
+    keeping all production feature flags disabled. Workbench database failures return HTTP 503
+    with error code WORKBENCH_STORAGE_FAILED and retryable true.
 servers:
   - url: /api
 paths:
@@ -579,11 +580,29 @@ paths:
               schema:
                 $ref: "#/components/schemas/RealtimeFallbackEnvelope"
         "503":
-          description: SSE disabled, at capacity, or temporarily unavailable
+          description: SSE polling fallback, or a plain retryable workbench error for session, scope or replay-window storage failure before stream admission
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/RealtimeFallbackEnvelope"
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      retryable: { const: true }
+                oneOf:
+                  - $ref: "#/components/schemas/RealtimeFallbackEnvelope"
+                    properties:
+                      error:
+                        type: object
+                        properties:
+                          code: { enum: [CONVERSATION_REALTIME_DISABLED, CONVERSATION_REALTIME_CAPACITY_REACHED, CONVERSATION_REALTIME_STORAGE_FAILED] }
+                  - $ref: "./workbench_error.schema.json"
+                    properties:
+                      error:
+                        type: object
+                        properties:
+                          code: { enum: [WORKBENCH_DISABLED, WORKBENCH_SSE_UNAVAILABLE, WORKBENCH_STORAGE_FAILED] }
   /lifecycle/bootstrap:
     get:
       operationId: getP2016Bootstrap
@@ -1245,7 +1264,7 @@ paths:
         "401": {description: "Authentication required"}
         "403": {description: "Current role or scope denied"}
         "409": {description: "Version, state or command conflict"}
-        "503": {description: "Feature disabled or temporarily unavailable; business mutation was not committed."}
+        "503": {description: "Feature disabled or temporarily unavailable. On WORKBENCH_STORAGE_FAILED the commit outcome can be unknown. Recover with the original command UUID, version and payload."}
   /api/incident-candidates/{candidateId}/reject:
     servers:
       - url: /
@@ -1269,7 +1288,7 @@ paths:
         "401": {description: "Authentication required"}
         "403": {description: "Current role or scope denied"}
         "409": {description: "Version, state or command conflict"}
-        "503": {description: "Feature disabled or temporarily unavailable; business mutation was not committed."}
+        "503": {description: "Feature disabled or temporarily unavailable. On WORKBENCH_STORAGE_FAILED the commit outcome can be unknown. Recover with the original command UUID, version and payload."}
   /api/incident-candidates/{candidateId}/confirm:
     servers:
       - url: /
@@ -1293,7 +1312,7 @@ paths:
         "401": {description: "Authentication required"}
         "403": {description: "Current role or scope denied"}
         "409": {description: "Version, state or command conflict"}
-        "503": {description: "Feature disabled or temporarily unavailable; business mutation was not committed."}
+        "503": {description: "Feature disabled or temporarily unavailable. On WORKBENCH_STORAGE_FAILED the commit outcome can be unknown. Recover with the original command UUID, version and payload."}
   /api/incidents/{incidentId}/start-investigating:
     servers:
       - url: /
@@ -1317,7 +1336,7 @@ paths:
         "401": {description: "Authentication required"}
         "403": {description: "Current role or scope denied"}
         "409": {description: "Version, state or command conflict"}
-        "503": {description: "Feature disabled or temporarily unavailable; business mutation was not committed."}
+        "503": {description: "Feature disabled or temporarily unavailable. On WORKBENCH_STORAGE_FAILED the commit outcome can be unknown. Recover with the original command UUID, version and payload."}
   /api/incidents/{incidentId}/correct-scope:
     servers:
       - url: /
@@ -1341,7 +1360,7 @@ paths:
         "401": {description: "Authentication required"}
         "403": {description: "Current role or scope denied"}
         "409": {description: "Version, state or command conflict"}
-        "503": {description: "Feature disabled or temporarily unavailable; business mutation was not committed."}
+        "503": {description: "Feature disabled or temporarily unavailable. On WORKBENCH_STORAGE_FAILED the commit outcome can be unknown. Recover with the original command UUID, version and payload."}
   /api/incidents/{incidentId}/primary-ticket:
     servers:
       - url: /
@@ -1365,7 +1384,7 @@ paths:
         "401": {description: "Authentication required"}
         "403": {description: "Current role or scope denied"}
         "409": {description: "Version, state or command conflict"}
-        "503": {description: "Feature disabled or temporarily unavailable; business mutation was not committed."}
+        "503": {description: "Feature disabled or temporarily unavailable. On WORKBENCH_STORAGE_FAILED the commit outcome can be unknown. Recover with the original command UUID, version and payload."}
   /api/incidents/{incidentId}/reports/link:
     servers:
       - url: /
@@ -1389,7 +1408,7 @@ paths:
         "401": {description: "Authentication required"}
         "403": {description: "Current role or scope denied"}
         "409": {description: "Version, state or command conflict"}
-        "503": {description: "Feature disabled or temporarily unavailable; business mutation was not committed."}
+        "503": {description: "Feature disabled or temporarily unavailable. On WORKBENCH_STORAGE_FAILED the commit outcome can be unknown. Recover with the original command UUID, version and payload."}
   /api/incidents/{incidentId}/reports/{reportId}/unlink:
     servers:
       - url: /
@@ -1414,7 +1433,7 @@ paths:
         "401": {description: "Authentication required"}
         "403": {description: "Current role or scope denied"}
         "409": {description: "Version, state or command conflict"}
-        "503": {description: "Feature disabled or temporarily unavailable; business mutation was not committed."}
+        "503": {description: "Feature disabled or temporarily unavailable. On WORKBENCH_STORAGE_FAILED the commit outcome can be unknown. Recover with the original command UUID, version and payload."}
   /api/incidents/{incidentId}/reports/{reportId}/mark-recovered:
     servers:
       - url: /
@@ -1439,7 +1458,7 @@ paths:
         "401": {description: "Authentication required"}
         "403": {description: "Current role or scope denied"}
         "409": {description: "Version, state or command conflict"}
-        "503": {description: "Feature disabled or temporarily unavailable; business mutation was not committed."}
+        "503": {description: "Feature disabled or temporarily unavailable. On WORKBENCH_STORAGE_FAILED the commit outcome can be unknown. Recover with the original command UUID, version and payload."}
   /api/incidents/{incidentId}/subscriptions/{subscriptionId}/pause:
     servers:
       - url: /
@@ -1464,7 +1483,7 @@ paths:
         "401": {description: "Authentication required"}
         "403": {description: "Current role or scope denied"}
         "409": {description: "Version, state or command conflict"}
-        "503": {description: "Feature disabled or temporarily unavailable; business mutation was not committed."}
+        "503": {description: "Feature disabled or temporarily unavailable. On WORKBENCH_STORAGE_FAILED the commit outcome can be unknown. Recover with the original command UUID, version and payload."}
   /api/incidents/{incidentId}/subscriptions/{subscriptionId}/resume:
     servers:
       - url: /
@@ -1489,7 +1508,7 @@ paths:
         "401": {description: "Authentication required"}
         "403": {description: "Current role or scope denied"}
         "409": {description: "Version, state or command conflict"}
-        "503": {description: "Feature disabled or temporarily unavailable; business mutation was not committed."}
+        "503": {description: "Feature disabled or temporarily unavailable. On WORKBENCH_STORAGE_FAILED the commit outcome can be unknown. Recover with the original command UUID, version and payload."}
   /api/incidents/{incidentId}/resolve:
     servers:
       - url: /
@@ -1513,7 +1532,7 @@ paths:
         "401": {description: "Authentication required"}
         "403": {description: "Current role or scope denied"}
         "409": {description: "Version, state or command conflict"}
-        "503": {description: "Feature disabled or temporarily unavailable; business mutation was not committed."}
+        "503": {description: "Feature disabled or temporarily unavailable. On WORKBENCH_STORAGE_FAILED the commit outcome can be unknown. Recover with the original command UUID, version and payload."}
   /api/incidents/{incidentId}/close:
     servers:
       - url: /
@@ -1537,7 +1556,7 @@ paths:
         "401": {description: "Authentication required"}
         "403": {description: "Current role or scope denied"}
         "409": {description: "Version, state or command conflict"}
-        "503": {description: "Feature disabled or temporarily unavailable; business mutation was not committed."}
+        "503": {description: "Feature disabled or temporarily unavailable. On WORKBENCH_STORAGE_FAILED the commit outcome can be unknown. Recover with the original command UUID, version and payload."}
   /api/incident-candidates:
     servers:
       - url: /

@@ -1253,3 +1253,102 @@ test('public HTTP errors expose only stable codes and never raw authentication f
   assert.doesNotMatch(response.body, /PRIVATE_SENTINEL|postgresql:\/\//u);
   await handler.close();
 });
+
+
+test('SSE session, scope and replay-window SQL outages return the same closed 503 before streaming', async () => {
+  const {workbenchQuery} = await import('../app/server/src/workbench-errors.mjs');
+  for (const stage of ['session','scope','window']) {
+    let failures = 0;
+    const pool = {async query(){failures++; throw new Error(PRIVATE_SENTINEL);}};
+    const handler = createRealtimeSseHandler({
+      enabled:true, pool,
+      authenticate:() => stage==='session' ? workbenchQuery(pool,'session') : {principal_id:'synthetic'},
+      authorize:() => stage==='scope' ? workbenchQuery(pool,'scope') : {allowed_session_ids:[SESSION_ID]},
+    });
+    try {
+      const response = new FakeResponse();
+      await handler(new FakeRequest(),response);
+      assert.equal(failures,1,stage);
+      assert.equal(response.statusCode,503,stage);
+      assert.deepEqual(JSON.parse(response.body),{error:{code:'WORKBENCH_STORAGE_FAILED',retryable:true}},stage);
+      assert.equal(handler.getMetrics().open_streams,0);
+      assert.equal(handler.getMetrics().active_clients,0);
+      assert.equal(handler.getMetrics().active_recovery_timers,0);
+    } finally { await handler.close(); }
+  }
+});
+
+test('a realtime insert outage inside a ticket command leaves its UUID available for retry', async () => {
+  const {createP2016CommandLedger} = await import('../app/server/src/p2-016-ticket-command-ledger.mjs');
+  const {appendP2016Realtime} = await import('../app/server/src/p2-016-realtime-appender.mjs');
+  const statements = [];
+  let fault = true, receipt, durable, inserts = 0;
+  const tx = {release(){},async query(sql,values){
+    statements.push(sql);
+    if (sql === 'BEGIN') receipt = durable;
+    if (sql === 'COMMIT') durable = receipt;
+    if (sql.startsWith('INSERT INTO pilot_ticket.ticket_command_receipt')) receipt ??= {id:SESSION_ID,command_hash:values[2],state:'STARTED'};
+    if (sql.includes('FROM pilot_ticket.ticket_command_receipt')) return {rows:[receipt]};
+    if (sql.includes("SET state='COMMITTED'")) receipt = {...receipt,state:'COMMITTED',result_snapshot:JSON.parse(values[1])};
+    if (sql.includes('SELECT GREATEST')) return {rows:[{at:OCCURRED_AT}]};
+    if (sql.includes('INSERT INTO conversation.realtime_event')) {
+      if (fault) throw new Error(PRIVATE_SENTINEL);
+      inserts++; return {rows:[{event_id:'1'}]};
+    }
+    return {rows:[],rowCount:0};
+  }};
+  const ledger = createP2016CommandLedger({pool:{connect:async()=>tx}});
+  const execute = () => ledger.execute({command:{action:'accept',ticket_id:SESSION_ID,client_command_id:SESSION_ID},
+    authorize:async()=>({principal:{principal_id:SESSION_ID}}),run:async transaction=>{
+      await appendP2016Realtime({transaction,command:validCommand()});
+      return {ok:true};
+    }});
+  await assert.rejects(execute,{status:503,code:'WORKBENCH_STORAGE_FAILED'});
+  assert.equal(statements.at(-1),'ROLLBACK');
+  assert.equal(durable,undefined);
+  assert.ok(!statements.some(sql=>sql.includes("SET state='FAILED'")));
+  fault=false;
+  assert.deepEqual(await execute(),{ok:true,replayed:false});
+  assert.deepEqual(await execute(),{ok:true,replayed:true});
+  assert.equal(inserts,1);
+});
+
+test('workbench append keeps realtime event conflicts and the explicit PostgreSQL schema-drift signal',async()=>{
+  const {appendRealtimeEvent}=await import('../app/server/src/p2-003-realtime-event-log.mjs');
+  const {workbenchTransactionP2016}=await import('../app/server/src/p2-016-domain-contracts.mjs');
+  for(const code of [REALTIME_ERROR_CODES.eventConflict,REALTIME_ERROR_CODES.schemaDrift]){
+    const client={release(){},async query(sql){
+      if(code===REALTIME_ERROR_CODES.schemaDrift && sql.includes('INSERT INTO conversation.realtime_event')){
+        throw Object.assign(new Error(code),{code:'23514'});
+      }
+      if(sql.includes('SELECT event_id::text, payload_hash, event_hash'))return {rows:[{event_hash:'different'}]};
+      return {rows:[]};
+    }};
+    await assert.rejects(workbenchTransactionP2016({connect:async()=>client},transaction=>appendRealtimeEvent({transaction,command:validCommand()})),
+      error=>error instanceof RealtimeEventLogError && error.code===code);
+  }
+});
+
+test('OpenAPI accepts a plain pre-stream storage error and keeps the SSE polling fallback separate',async()=>{
+  const {load}=await import('js-yaml');
+  const {default:Ajv2020}=await import('ajv/dist/2020.js');
+  const contract=name=>readFile(new URL('../contracts/'+name,import.meta.url),'utf8');
+  const spec=load(await contract('conversation_center.openapi.yaml'));
+  const ajv=new Ajv2020();
+  for(const keyword of ['components','x-maximum-decimal','x-implementation-task','x-authentication-errors-are-fallback',
+    'x-workbench-polling-endpoint-implemented','x-reason-error-code-map'])ajv.addKeyword(keyword);
+  for(const file of ['conversation_realtime_fallback.schema.json','workbench_error.schema.json'])ajv.addSchema(JSON.parse(await contract(file)),file);
+  const schema=spec.paths['/realtime/events'].get.responses['503'].content['application/json'].schema;
+  const valid=ajv.compile({components:spec.components,...schema});
+  const error={code:'WORKBENCH_STORAGE_FAILED',retryable:true};
+  const fallback={fallback_required:true,reason:'TEMPORARY_UNAVAILABLE',strategy:'POLL_UNTIL_SSE_AVAILABLE',
+    poll_after_ms:5000,latest_event_id:null,retention_floor_event_id:null};
+  assert.ok(valid({error}));
+  for(const code of ['WORKBENCH_DISABLED','WORKBENCH_SSE_UNAVAILABLE'])assert.ok(valid({error:{code,retryable:true}}));
+  for(const code of ['CONVERSATION_REALTIME_DISABLED','CONVERSATION_REALTIME_CAPACITY_REACHED','CONVERSATION_REALTIME_STORAGE_FAILED'])
+    assert.equal(valid({error:{code,retryable:true}}),false);
+  assert.ok(valid({ok:false,error:{code:'CONVERSATION_REALTIME_STORAGE_FAILED',retryable:true},fallback}));
+  for(const body of [{ok:false,error},{ok:false,error,fallback},{error:{...error,retryable:false}},{error:{...error,message:'private'}}]){
+    assert.equal(valid(body),false);
+  }
+});

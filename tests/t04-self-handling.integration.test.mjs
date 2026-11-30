@@ -132,17 +132,21 @@ test('DB failures after accept, cycle, event association and committed receipt r
     await context.runtime.realtimeProjector.runOnce();
     const snapshot=async()=>({detail:(await a.get('/api/tickets/'+id)).value,events:(await a.get('/api/tickets/'+id+'/events')).value,deliveries:(await a.get('/api/tickets/'+id+'/deliveries')).value,
       counts:(await context.pool.query(`SELECT (SELECT count(*) FROM pilot_ticket.ticket_handling_cycle)::int AS cycles,(SELECT count(*) FROM pilot_ticket.ticket_handling_cycle_event)::int AS links,(SELECT count(*) FROM conversation.realtime_event WHERE aggregate_type='TICKET' AND aggregate_id::text=$1::text)::int AS realtime`,[id])).rows[0]});
+    const body=a.command();
     for(const [table,event,when] of [['pilot_ticket.ticket_handling_cycle','INSERT','true'],['pilot_ticket.ticket_event','INSERT',"NEW.event_type='ticket.started'"],['pilot_ticket.ticket_handling_cycle_event','INSERT','true'],['conversation.realtime_event','INSERT',"NEW.event_type='ticket.command.committed'"],['pilot_ticket.ticket_command_receipt','UPDATE',"NEW.state='COMMITTED'"]]){
       const before=await snapshot();
       await context.pool.query(`CREATE FUNCTION platform.t04_fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'T04_TEST_FAILURE'; END $$`);
       await context.pool.query(`CREATE TRIGGER t04_failure BEFORE ${event} ON ${table} FOR EACH ROW WHEN (${when}) EXECUTE FUNCTION platform.t04_fail()`);
-      const body=a.command(),failed=await a.post(id,'take-and-start',body);assert.equal(failed.status,503);assert.equal(failed.value.error.code,'P2_016_ACTION_FAILED');
+      const failed=await a.post(id,'take-and-start',body);assert.equal(failed.status,503);assert.deepEqual(failed.value,{error:{code:'WORKBENCH_STORAGE_FAILED',retryable:true}});
       assert.deepEqual(await snapshot(),before);
       await context.pool.query(`DROP TRIGGER t04_failure ON ${table}`);await context.pool.query('DROP FUNCTION platform.t04_fail()');
-      const replay=await a.post(id,'take-and-start',body);assert.equal(replay.status,503);assert.equal(replay.value.replayed,true);assert.deepEqual(await snapshot(),before);
-      const receipt=(await context.pool.query('SELECT state,result_ticket_event_id FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$1::uuid',[body.client_command_id])).rows[0];assert.equal(receipt.state,'FAILED');assert.equal(receipt.result_ticket_event_id,null);
+      const receipt=(await context.pool.query('SELECT state,result_ticket_event_id FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$1::uuid',[body.client_command_id])).rows;assert.deepEqual(receipt,[]);
     }
-    assert.equal((await a.post(id,'take-and-start',a.command())).status,200);
+    const committed=await a.post(id,'take-and-start',body);assert.equal(committed.status,200);assert.equal(committed.value.replayed,false);
+    const afterCommit=await snapshot();
+    const replay=await a.post(id,'take-and-start',body);assert.equal(replay.status,200);assert.deepEqual(replay.value,{...committed.value,replayed:true});
+    assert.deepEqual(await snapshot(),afterCommit);
+    assert.equal((await a.get('/api/tickets/'+id)).value.status,'IN_PROGRESS');
   },{ticketSelfHandlingEnabled:true});
 });
 

@@ -1,3 +1,4 @@
+import { rethrowWorkbenchStorageFailure, workbenchStorage } from './workbench-errors.mjs';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {Incident} from '../../../contracts/p2_012_contracts.js';
 import type {WorkbenchPrincipal} from './p2-006-workbench-authorization.mjs';
@@ -7,7 +8,7 @@ import type {IncidentDeliveryCapabilityV2} from '../../../contracts/workbench_in
 import {createCommunicationDeliveryOperatorPort,createCommunicationReconciliationPort} from './p2-004-communication-delivery-worker.mjs';
 import {createIncidentPublicProgressAdmission} from './p2-012-public-progress-admission.mjs';
 import {incidentDeliveryControlSchemaReady} from './p2-012-incident-delivery-schema.mjs';
-import {allowedIncidentScopes,transaction,exact,uuid,version,hash,frozen,fail,ERROR_CODES,p2012HttpStatusForErrorCode} from './p2-012-domain-contracts.mjs';
+import {allowedIncidentScopes,incidentWorkbenchTransaction,exact,uuid,version,hash,frozen,fail,ERROR_CODES,p2012HttpStatusForErrorCode} from './p2-012-domain-contracts.mjs';
 import {WorkbenchError} from './p2-006-workbench-query.mjs';
 import type {IncidentDeliveryAuthority} from '../../../shared/workbench-incident-delivery-authority.mjs';
 type Action='retry'|'reconcile';
@@ -40,7 +41,7 @@ function resultSnapshot(input:unknown,incidentId:string,deliveryId:string,comman
 export function createIncidentDeliveryControl({pool,query,enabled=false,permissions=null,externalSendEnabled=true,publicProgressEnabled=false,publicNoticeEnabled=false,privateNoticeEnabled=false,allowDispatcherCampus=false}:Options){
  async function lock(tx:PostgresTransaction){await tx.query("SELECT pg_advisory_xact_lock(hashtextextended('P2_003_REALTIME_STREAM:CONVERSATION_WORKBENCH',0))");await tx.query("SELECT pg_advisory_xact_lock(hashtextextended('P2_012_COMMAND',0))");}
  const operator=createCommunicationDeliveryOperatorPort({pool}),reconciler=createCommunicationReconciliationPort({pool}),publicAdmission=createIncidentPublicProgressAdmission({enabled:publicProgressEnabled});
- const permission=(p:WorkbenchPrincipal,id:string,name:IncidentDeliveryPermission,tx:PostgresTransaction)=>permissions?.hasPermission({principal_id:p.principal_id,incident_id:id,permission:name,transaction:tx})??Promise.resolve(false);
+ const permission=(p:WorkbenchPrincipal,id:string,name:IncidentDeliveryPermission,tx:PostgresTransaction)=>workbenchStorage(() => permissions?.hasPermission({principal_id:p.principal_id,incident_id:id,permission:name,transaction:tx})??false);
  const role=(p:WorkbenchPrincipal,action:Action)=>action==='reconcile'?p.roles.includes('ADMIN'):p.roles.some(r=>r==='ADMIN'||r==='DISPATCHER');
  const scope=(p:WorkbenchPrincipal,incident:Incident)=>allowedIncidentScopes(p.roles,allowDispatcherCampus).includes(incident.confirmed_scope);
  async function bind(tx:PostgresTransaction,id:string,deliveryId:string,lock=false):Promise<Binding>{
@@ -75,7 +76,7 @@ export function createIncidentDeliveryControl({pool,query,enabled=false,permissi
  }
  async function capabilityWithAuthority({authContext,incidentId,deliveryId}:{authContext:unknown;incidentId:string;deliveryId:string}):Promise<{capability:IncidentDeliveryCapabilityV2;authority:IncidentDeliveryAuthority}>{
   const id=uuid(incidentId),delivery=uuid(deliveryId);
-  return transaction(pool,async tx=>{await lock(tx);
+  return incidentWorkbenchTransaction(pool,async tx=>{await lock(tx);
    const ctx=await stable(tx,authContext,id,delivery,null),hasRetry=scope(ctx.principal,ctx.incident)&&role(ctx.principal,'retry')&&await permission(ctx.principal,id,'INCIDENT_DELIVERY_RETRY',tx),hasReconcile=scope(ctx.principal,ctx.incident)&&role(ctx.principal,'reconcile')&&await permission(ctx.principal,id,'INCIDENT_DELIVERY_RECONCILE',tx),disabled=!enabled||permissions===null||!await incidentDeliveryControlSchemaReady(tx);
    const retry=hasRetry&&!disabled&&['PENDING','DEAD_LETTER'].includes(ctx.binding.status)&&ctx.binding.side_effect_state==='NOT_ATTEMPTED'&&await sendAdmission(tx,ctx);
    return frozen({capability:frozen({incident_id:id,delivery_id:delivery,attempt_count:ctx.binding.attempt_count,purpose:ctx.binding.template_code==='INCIDENT_PUBLIC_PROGRESS_DIRECT'?'INCIDENT_PUBLIC_PROGRESS':'INCIDENT_LIFECYCLE',retry,reconcile:hasReconcile&&!disabled&&ctx.binding.status==='RECONCILIATION_REQUIRED'&&ctx.binding.side_effect_state==='UNKNOWN',receipt_read:hasRetry||hasReconcile,disabled}),authority:frozen({retry_authorized:hasRetry,reconcile_authorized:hasReconcile})});
@@ -84,7 +85,7 @@ export function createIncidentDeliveryControl({pool,query,enabled=false,permissi
  async function capability(input:Parameters<typeof capabilityWithAuthority>[0]):Promise<IncidentDeliveryCapabilityV2>{return (await capabilityWithAuthority(input)).capability;}
  async function receipt({authContext,incidentId,commandId}:{authContext:unknown;incidentId:string;commandId:string}):Promise<IncidentDeliveryReceipt>{
   const id=uuid(incidentId),command=uuid(commandId),base={incident_id:id,client_command_id:command};
-  return transaction(pool,async tx=>{await lock(tx);
+  return incidentWorkbenchTransaction(pool,async tx=>{await lock(tx);
    const first=await query.resource({authContext,id,kind:'incident',tx}),p=first.principal,incident=first.row as Incident;
    if(!scope(p,incident)||!((role(p,'retry')&&await permission(p,id,'INCIDENT_DELIVERY_RETRY',tx))||(role(p,'reconcile')&&await permission(p,id,'INCIDENT_DELIVERY_RECONCILE',tx))))fail('FORBIDDEN',403);
    if(!await incidentDeliveryControlSchemaReady(tx))fail('DISABLED',503);
@@ -98,7 +99,7 @@ export function createIncidentDeliveryControl({pool,query,enabled=false,permissi
  }
  async function perform({authContext,incidentId,deliveryId,action,body}:{authContext:unknown;incidentId:string;deliveryId:string;action:Action;body:unknown}):Promise<IncidentDeliveryControlResult>{
   if(!enabled)fail('DISABLED',503);const c=normalizeIncidentDeliveryCommand(incidentId,deliveryId,action,body);
-  const outcome=await transaction(pool,async tx=>{
+  const outcome=await incidentWorkbenchTransaction(pool,async tx=>{
    await tx.query("SELECT pg_advisory_xact_lock(hashtextextended('P2_003_REALTIME_STREAM:CONVERSATION_WORKBENCH',0))");
    await tx.query("SELECT pg_advisory_xact_lock(hashtextextended('P2_012_COMMAND',0))");
    let ctx=await stable(tx,authContext,c.incident_id,c.delivery_id,c.action);if(!await incidentDeliveryControlSchemaReady(tx))fail('DISABLED',503);
@@ -128,6 +129,7 @@ export function createIncidentDeliveryControl({pool,query,enabled=false,permissi
     await tx.query("UPDATE incident.command_receipt SET state='COMMITTED',result_ref_type='INCIDENT',result_ref_id=incident_id,result_row_version=expected_row_version,delivery_control_result=$2::jsonb,updated_at=platform.local_now(),completed_at=platform.local_now() WHERE id=$1::uuid AND state='STARTED'",[r.id,snapshot]);
     await tx.query('RELEASE SAVEPOINT p2012_delivery_business');return {result:snapshot,error:null};
    }catch(error){
+    rethrowWorkbenchStorageFailure(error);
     await tx.query('ROLLBACK TO SAVEPOINT p2012_delivery_business');const candidate=error instanceof WorkbenchError?error.code:null,code=candidate&&ERROR_CODES.includes(candidate)?candidate:'P2_012_COMMAND_FAILED';
     await tx.query("UPDATE incident.command_receipt SET state='FAILED',error_code=$2,retryable=false,updated_at=platform.local_now(),completed_at=platform.local_now() WHERE id=$1::uuid",[r.id,code]);return {result:null,error:code};
    }

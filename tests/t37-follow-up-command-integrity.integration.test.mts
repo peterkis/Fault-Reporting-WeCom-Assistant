@@ -78,69 +78,67 @@ test('real SET/CANCEL reject each stale version and changed UUID payload while t
   },{workbenchFollowUpSchedulesEnabled:true});
 });
 
-test('real SET/CANCEL failure after Ticket Event and both 049 writes rolls back business facts and preserves a terminal FAILED receipt',{timeout:240000},async()=>{
+test('real SET/CANCEL failure after Ticket Event and both 049 writes rolls back business facts and permits same-UUID recovery',{timeout:240000},async()=>{
   await withT37Fixture(async fixture=>{
-    const http=await fixture.http(0),ticketId=await fixture.createTicket(),path='/api/tickets/'+ticketId,original=await arrange(fixture,http,ticketId),before=original.before;
-    const failedInputs:ReturnType<typeof command>[]=[];
-    // Only fault DDL is synthetic. Ticket, Event, current schedule, revision and receipts are written exclusively by native HTTP.
-    try{
-      await fixture.pool.query('CREATE SEQUENCE platform.t37_schedule_write_observation');
-      assert.equal((await fixture.pool.query<{is_called:boolean}>('SELECT is_called FROM platform.t37_schedule_write_observation')).rows[0]?.is_called,false);
-      await fixture.pool.query(`CREATE FUNCTION conversation.t37_reject_schedule_commit() RETURNS trigger LANGUAGE plpgsql AS $fault$
-        BEGIN
-          IF NOT EXISTS(
-            SELECT 1 FROM pilot_ticket.ticket t
-            JOIN pilot_ticket.ticket_event e ON e.ticket_id=t.id AND e.event_id::text=NEW.source_id
-            JOIN pilot_ticket.follow_up_schedule_revision r ON r.ticket_id=t.id AND r.ticket_event_id=e.event_id
-            JOIN pilot_ticket.follow_up_schedule s ON s.ticket_id=r.ticket_id AND s.schedule_version=r.schedule_version
-            WHERE t.id::text=NEW.aggregate_id AND t.version=e.aggregate_version AND e.aggregate_version=NEW.aggregate_version
-              AND ((r.action='SET' AND e.event_type='ticket.follow_up_scheduled' AND s.scheduled_event_id=e.event_id
-                    AND s.due_at=r.due_at AND s.due_epoch_ms=r.due_epoch_ms)
-                OR (r.action='CANCEL' AND e.event_type='ticket.follow_up_cancelled'
-                    AND s.scheduled_event_id IS NULL AND s.due_at IS NULL AND s.due_epoch_ms IS NULL))
-          ) THEN RAISE EXCEPTION 'T37_SCHEDULE_TRANSACTION_PREREQUISITE_MISSING'; END IF;
-          PERFORM nextval('platform.t37_schedule_write_observation');
-          RAISE EXCEPTION 'T37_INJECTED_SCHEDULE_REALTIME_FAILURE';
-        END;
-        $fault$`);
-      await fixture.pool.query(`CREATE TRIGGER t37_reject_schedule_commit BEFORE INSERT ON conversation.realtime_event FOR EACH ROW
-        WHEN (NEW.publisher_name='P2_016_WORKBENCH' AND NEW.source_type='TICKET_EVENT' AND NEW.aggregate_type='TICKET' AND NEW.event_type='ticket.command.committed')
-        EXECUTE FUNCTION conversation.t37_reject_schedule_commit()`);
-      for(const action of ['SET','CANCEL'] as const){
+    const http=await fixture.http(0);
+    for(const action of ['SET','CANCEL'] as const){
+      const ticketId=await fixture.createTicket(),path='/api/tickets/'+ticketId,original=await arrange(fixture,http,ticketId),before=original.before;
+      const input=command(before.ticket,before.schedule,action);
+      // Only fault DDL is synthetic. Ticket, Event, current schedule, revision and receipts are written exclusively by native HTTP.
+      try{
+        await fixture.pool.query('CREATE SEQUENCE platform.t37_schedule_write_observation');
+        assert.equal((await fixture.pool.query<{is_called:boolean}>('SELECT is_called FROM platform.t37_schedule_write_observation')).rows[0]?.is_called,false);
+        await fixture.pool.query(`CREATE FUNCTION conversation.t37_reject_schedule_commit() RETURNS trigger LANGUAGE plpgsql AS $fault$
+          BEGIN
+            IF NOT EXISTS(
+              SELECT 1 FROM pilot_ticket.ticket t
+              JOIN pilot_ticket.ticket_event e ON e.ticket_id=t.id AND e.event_id::text=NEW.source_id
+              JOIN pilot_ticket.follow_up_schedule_revision r ON r.ticket_id=t.id AND r.ticket_event_id=e.event_id
+              JOIN pilot_ticket.follow_up_schedule s ON s.ticket_id=r.ticket_id AND s.schedule_version=r.schedule_version
+              WHERE t.id::text=NEW.aggregate_id AND t.version=e.aggregate_version AND e.aggregate_version=NEW.aggregate_version
+                AND ((r.action='SET' AND e.event_type='ticket.follow_up_scheduled' AND s.scheduled_event_id=e.event_id
+                      AND s.due_at=r.due_at AND s.due_epoch_ms=r.due_epoch_ms)
+                  OR (r.action='CANCEL' AND e.event_type='ticket.follow_up_cancelled'
+                      AND s.scheduled_event_id IS NULL AND s.due_at IS NULL AND s.due_epoch_ms IS NULL))
+            ) THEN RAISE EXCEPTION 'T37_SCHEDULE_TRANSACTION_PREREQUISITE_MISSING'; END IF;
+            PERFORM nextval('platform.t37_schedule_write_observation');
+            RAISE EXCEPTION 'T37_INJECTED_SCHEDULE_REALTIME_FAILURE';
+          END;
+          $fault$`);
+        await fixture.pool.query(`CREATE TRIGGER t37_reject_schedule_commit BEFORE INSERT ON conversation.realtime_event FOR EACH ROW
+          WHEN (NEW.publisher_name='P2_016_WORKBENCH' AND NEW.source_type='TICKET_EVENT' AND NEW.aggregate_type='TICKET' AND NEW.event_type='ticket.command.committed')
+          EXECUTE FUNCTION conversation.t37_reject_schedule_commit()`);
         await fixture.pool.query('ALTER SEQUENCE platform.t37_schedule_write_observation RESTART WITH 1');
         assert.deepEqual((await fixture.pool.query<{last_value:string;is_called:boolean}>('SELECT last_value::text,is_called FROM platform.t37_schedule_write_observation')).rows,[{last_value:'1',is_called:false}]);
-        const input=command(before.ticket,before.schedule,action);failedInputs.push(input);
         const result=await http.post(path+'/follow-up-schedule',input);
-        // appendRealtimeEvent storage failure is mapped by the existing ledger to ACTION_FAILED; HTTP maps FAILED to 503.
-        assert.equal(result.status,503,JSON.stringify(result.value));assert.deepEqual(result.value,{ok:false,error:{code:'P2_016_ACTION_FAILED',retryable:false},replayed:false});
+        assert.equal(result.status,503,JSON.stringify(result.value));assert.deepEqual(result.value,{error:{code:'WORKBENCH_STORAGE_FAILED',retryable:true}});
         assert.deepEqual((await fixture.pool.query<{last_value:string;is_called:boolean}>('SELECT last_value::text,is_called FROM platform.t37_schedule_write_observation')).rows,
           [{last_value:'1',is_called:true}],'the failing real append must observe native Ticket/Event and both 049 writes first');
-        assert.deepEqual(await snapshot(fixture,http,ticketId),before,'SAVEPOINT rollback restores all business facts for '+action);
-        await failedAck(http,path,input.client_command_id,'P2_016_ACTION_FAILED');
+        assert.deepEqual(await snapshot(fixture,http,ticketId),before,'transaction rollback restores all business facts for '+action);
+        assert.deepEqual(await current(http,path+'/follow-up-schedule/commands/'+input.client_command_id),{ticket_id:ticketId,client_command_id:input.client_command_id,state:'UNKNOWN'});
         const receipts=await fixture.pool.query(`SELECT state,error_code,retryable,result_snapshot,result_ticket_version,result_ticket_event_id::text,result_control_event_id::text
           FROM pilot_ticket.ticket_command_receipt WHERE command_scope=$1 AND client_command_id=$2::uuid AND ticket_id=$3::uuid AND command_type='WORKBENCH_FOLLOW_UP_SCHEDULE'`,
           ['P2_016:'+fixture.dispatcher,input.client_command_id,ticketId]);
-        assert.deepEqual(receipts.rows,[{state:'FAILED',error_code:'P2_016_ACTION_FAILED',retryable:false,result_snapshot:null,result_ticket_version:null,result_ticket_event_id:null,result_control_event_id:null}],
-          'the existing terminal failure receipt is intentionally outside the rolled-back business savepoint');
+        assert.deepEqual(receipts.rows,[]);
         assert.deepEqual(await current(http,path+'/follow-up-schedule/commands/'+original.input.client_command_id),original.acknowledgement);
+      }finally{
+        const failures:unknown[]=[];
+        try{await fixture.pool.query('DROP TRIGGER IF EXISTS t37_reject_schedule_commit ON conversation.realtime_event');}catch(error){failures.push(error);}
+        try{await fixture.pool.query('DROP FUNCTION IF EXISTS conversation.t37_reject_schedule_commit()');}catch(error){failures.push(error);}
+        try{await fixture.pool.query('DROP SEQUENCE IF EXISTS platform.t37_schedule_write_observation');}catch(error){failures.push(error);}
+        if(failures.length)throw new AggregateError(failures,'T37_SCHEDULE_FAULT_CLEANUP_FAILED');
       }
-    }finally{
-      const failures:unknown[]=[];
-      try{await fixture.pool.query('DROP TRIGGER IF EXISTS t37_reject_schedule_commit ON conversation.realtime_event');}catch(error){failures.push(error);}
-      try{await fixture.pool.query('DROP FUNCTION IF EXISTS conversation.t37_reject_schedule_commit()');}catch(error){failures.push(error);}
-      try{await fixture.pool.query('DROP SEQUENCE IF EXISTS platform.t37_schedule_write_observation');}catch(error){failures.push(error);}
-      if(failures.length)throw new AggregateError(failures,'T37_SCHEDULE_FAULT_CLEANUP_FAILED');
+      const success=await http.post(path+'/follow-up-schedule',input);
+      assert.equal(success.status,200);assert.equal(success.value.replayed,false);
+      const replay=await http.post(path+'/follow-up-schedule',input);
+      assert.equal(replay.status,200);assert.deepEqual(replay.value,{...success.value,replayed:true});
+      assert.deepEqual(await current(http,path+'/follow-up-schedule/commands/'+input.client_command_id),
+        {ticket_id:ticketId,client_command_id:input.client_command_id,state:'COMMITTED',result:replay.value});
+      const recovered=await snapshot(fixture,http,ticketId);assert.equal(recovered.ticket.version,version(before.ticket.version)+1);assert.equal(recovered.schedule.schedule_version,String(BigInt(text(before.schedule.schedule_version))+1n));if(action==='CANCEL')assert.equal(recovered.schedule.active,null);
+      else assert.equal(object(recovered.schedule.active).due_at,input.due_at);
+      assert.equal(recovered.stored.revision.length,before.stored.revision.length+1);assert.equal(rows(recovered.events.items).length,rows(before.events.items).length+1);assert.equal(recovered.realtime.length,before.realtime.length+1);
+      assert.deepEqual(recovered.responsibility,before.responsibility);assert.deepEqual(recovered.deliveries,before.deliveries);assert.deepEqual(recovered.stored.marker,before.stored.marker);
+      assert.deepEqual(await current(http,path+'/follow-up-schedule/commands/'+original.input.client_command_id),original.acknowledgement);
     }
-    for(const input of failedInputs){
-      const replay=await http.post(path+'/follow-up-schedule',input);assert.equal(replay.status,503);
-      assert.deepEqual(replay.value,{ok:false,error:{code:'P2_016_ACTION_FAILED',retryable:false},replayed:true});
-    }
-    assert.deepEqual(await snapshot(fixture,http,ticketId),before,'removing the fault cannot turn a terminal FAILED UUID into a new write');
-    const fresh=command(before.ticket,before.schedule,'CANCEL'),success=await http.post(path+'/follow-up-schedule',fresh);assert.equal(success.status,200,JSON.stringify(success.value));
-    const recovered=await snapshot(fixture,http,ticketId);assert.equal(recovered.ticket.version,version(before.ticket.version)+1);assert.equal(recovered.schedule.schedule_version,String(BigInt(text(before.schedule.schedule_version))+1n));assert.equal(recovered.schedule.active,null);
-    assert.equal(recovered.stored.revision.length,before.stored.revision.length+1);assert.equal(rows(recovered.events.items).length,rows(before.events.items).length+1);assert.equal(recovered.realtime.length,before.realtime.length+1);
-    assert.deepEqual(recovered.responsibility,before.responsibility);assert.deepEqual(recovered.deliveries,before.deliveries);assert.deepEqual(recovered.stored.marker,before.stored.marker);
-    assert.deepEqual(await current(http,path+'/follow-up-schedule/commands/'+original.input.client_command_id),original.acknowledgement);
-    console.log('T37_COMMAND_TRANSACTION_ROLLBACK '+JSON.stringify({set_cancel_witnessed_after_ticket_event_and_049:true,all_business_rolled_back:true,failed_receipts_retained:true,failed_uuid_not_retried:true,new_uuid_commits_once:true}));
   },{workbenchFollowUpSchedulesEnabled:true});
 });

@@ -1,3 +1,4 @@
+import { workbenchReader } from './workbench-errors.mjs';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {P2016TicketQuery,P2016TicketRow} from './p2-016-ticket-query.mjs';
 import type {P2016ReturnToDispatchAcknowledgement} from '../../../contracts/workbench_return_to_dispatch_contracts.js';
@@ -9,7 +10,7 @@ import {createP2016CommandLedger} from './p2-016-ticket-command-ledger.mjs';
 import {ConversationControlError} from './p2-005-conversation-control.mjs';
 import type {createConversationControlService} from './p2-005-conversation-control.mjs';
 import {lockP2016Realtime} from './p2-016-realtime-appender.mjs';
-import {exactP2016,uuidP2016,versionP2016,codeP2016,failP2016,guardP2016,publicP2016,transactionP2016,P2016_ERROR_CODES} from './p2-016-domain-contracts.mjs';
+import {exactP2016,uuidP2016,versionP2016,codeP2016,failP2016,guardP2016,publicP2016,workbenchTransactionP2016,P2016_ERROR_CODES} from './p2-016-domain-contracts.mjs';
 import {cancelUnattemptedDeliveryInTransaction} from './p2-004-communication-delivery-worker.mjs';
 import {CLAIM_RETURN_WINDOW_SQL,CLAIM_UNDONE_BEFORE_NOTIFICATION_REASON,DEFAULT_CLAIM_NOTIFICATION_UNDO_WINDOW_MS,normalizeNotificationUndoWindowMs} from './notification-undo-window.mjs';
 import {returnToDispatchMigrationReady} from '../scripts/ticket-return-to-dispatch-migrate.mjs';
@@ -86,7 +87,7 @@ export function createTicketReturnToDispatchService({pool,query,controlService=n
  return Object.freeze({async acknowledgement({authContext,ticketId:inputTicket,commandId:inputCommand}:{authContext:unknown;ticketId:unknown;commandId:unknown}):Promise<P2016ReturnToDispatchAcknowledgement> {
   const ticketId=uuidP2016(inputTicket),commandId=uuidP2016(inputCommand);
   // Safe READ survives the write/draft flags; the existing query still requires enabled W and current Ticket READ.
-  return transactionP2016(pool,async transaction=>{
+  return workbenchTransactionP2016(pool,async transaction=>{
    await transaction.query('SET TRANSACTION READ ONLY');const {principal}=await query.authorizedTicket({authContext,ticketId,transaction});
    const selected=await transaction.query<{state:unknown;version:unknown;event:unknown;error:unknown;retryable:unknown}>(`SELECT state,result_ticket_version AS version,result_ticket_event_id::text AS event,error_code AS error,retryable
      FROM pilot_ticket.ticket_command_receipt WHERE command_scope=$1 AND client_command_id=$2::uuid AND ticket_id=$3::uuid
@@ -99,7 +100,7 @@ export function createTicketReturnToDispatchService({pool,query,controlService=n
   });
  },async perform({authContext,command:input}:{authContext:unknown;command:unknown}) {
   guardP2016(enabled);const command=normalizeReturnToDispatchCommand(input);
-  if(!await returnToDispatchSchemaReady(pool))failP2016('RETURN_TO_DISPATCH_UNAVAILABLE',503);
+  if(!await returnToDispatchSchemaReady(workbenchReader(pool)))failP2016('RETURN_TO_DISPATCH_UNAVAILABLE',503);
   return ledger.execute({command,receiptType:'WORKBENCH_TICKET_RETURN_TO_DISPATCH',authorize:async transaction=>{
    await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction});await lockP2016Realtime(transaction);
    const current=await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction});

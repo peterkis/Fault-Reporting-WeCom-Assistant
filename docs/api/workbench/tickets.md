@@ -31,7 +31,7 @@ TicketDetail：`id,ticket_no,request_type,status,priority,resolver_team_id,assig
 
 Notification：`notification_type,destination_type,delivery_id,status,side_effect_state,attempt_count,sent_at,created_at`；T24开启时另含成对的node:FIRST_RESPONSIBILITY|STAFF_COMPLETED|null与cycle_no:positive integer|null，未绑定轮次的既有通知两值均null；SENT/ACKNOWLEDGED 的技术含义不替代现场客户端观察。
 
-`reporter-contact` 顶层：`status,contact,departments[],fetched_at`。历史 contact 可含 `name,userid,mobile,telephone`，department 含 `name,department_ref,role`。第三方来源可增加 `sex,current_profile`；current_profile 含 `status,contact:{name,mobile},sex,avatar_url,departments,fetched_at`。缺资料为 DEFERRED/STALE 与 null，不伪造联系方式。这是内部授权接口，不提供给 Reporter/成员 UI。
+`reporter-contact` 顶层：`status,contact,departments[],fetched_at`。历史 contact 可含 `name,userid,mobile,telephone`，department 含 `name,department_ref,role`。第三方来源可增加 `sex,current_profile`；current_profile 含 `status,contact:{name,mobile},sex,avatar_url,departments,fetched_at`。成功查询本地目录但没有当前绑定时，`current_profile.status` 为 `STALE`，联系资料为空。数据库查询失败按可重试的 `503 WORKBENCH_STORAGE_FAILED` 处理；返回资料前仍须通过当前 Ticket READ。这是内部授权接口，不提供给 Reporter/成员 UI。
 
 ADR-0048的工单资料能力显式开启后，可增加`retained_profile:{name,department,source,captured_at}`。它只承载随工单保存的必要资料，source区分原快照与后续补取，不冒充实时人员目录；完结后也不因原消息过期而删除。读取前后均核验当前Ticket READ，不返回原始人员ID、手机号或令牌。原顶层历史快照与第三方`current_profile`语义保持。
 
@@ -131,7 +131,7 @@ W 宿主 `ticketConversationSelfHandlingEnabled:boolean=false` 独立于 T04，�
 
 `POST /api/tickets/{ticketId}/take-and-start-with-conversations` 与 `/accept-for-later-with-conversations` 的closed body：`client_command_id:UUID,expected_version:number,reason_code:大写code,resolver_team_id:当前组code,communication_choice:TAKE_SELECTED|RETAIN_CURRENT,sessions:[{session_id:UUID,expected_row_version:number}]`。TAKE_SELECTED须1..8个不同真实会话，逐一显式选择；RETAIN_CURRENT须空数组，明确保留原沟通人。不接受actor、target、force、自由备注或额外字段。版本范围同上；沿既有32KiB、Origin/CSRF、Idempotency-Key与Ticket If-Match，不改旧单会话复合命令。
 
-当前主体须活动且是活动当前组的真实成员；不得覆盖他人Ticket处理责任。NEW/QUEUED复用原queue/accept/start及首次责任依据，ACCEPTED本人已有真实basis仅允许开始。每个选中会话独立验证当前VIEW和TAKEOVER/TRANSFER、canonical主题与精确版本；给他人的沟通须现有TRANSFER授权且固定force=false，Ticket可读不能授予Conversation转交权。该会话上层检查使用锁后关联查询重新读取的当前主体，不沿用Ticket锁等待前的角色。给本人是无事件的合法no-op。锁序为realtime发布锁→Ticket→按UUID排序的Session；既有standalone Control取相同发布锁后再锁Session。同事务包含Ticket Action、真实cycle、独立Conversation assignment/generation/control事件、既有投影及COMMITTED receipt，任一失败全部业务回滚，仅FAILED审计可留。无会话的Web事项须明确RETAIN_CURRENT，不造Session。
+当前主体须活动且是活动当前组的真实成员；不得覆盖他人Ticket处理责任。NEW/QUEUED复用原queue/accept/start及首次责任依据，ACCEPTED本人已有真实basis仅允许开始。每个选中会话独立验证当前VIEW和TAKEOVER/TRANSFER、canonical主题与精确版本；给他人的沟通须现有TRANSFER授权且固定force=false，Ticket可读不能授予Conversation转交权。该会话上层检查使用锁后关联查询重新读取的当前主体，不沿用Ticket锁等待前的角色。给本人是无事件的合法no-op。锁序为realtime发布锁→Ticket→按UUID排序的Session；既有standalone Control取相同发布锁后再锁Session。同事务包含Ticket Action、真实cycle、独立Conversation assignment/generation/control事件、既有投影及COMMITTED receipt，确定的业务拒绝可保留 FAILED 回执；数据库故障按原 UUID 恢复。无会话的Web事项须明确RETAIN_CURRENT，不造Session。
 
 成功沿原Ticket命令结果，`control_event_id:null,handling_cycle`，另有 `communication_choice,conversations:[{session_id,session_row_version:number,control_event_id:UUID|null,changed:boolean}]`；Schema见 [result](../../../contracts/p2_016_conversation_handling_result.schema.json) 与 [page](../../../contracts/p2_016_related_conversation_page.schema.json)。原UUID重放先重验当前主体、Ticket和选中会话可读，再读取原结果；payload变化409。浏览器只发一条POST，成功重读GET双责任事实，冲突保留原选择及旧版本，取消后才按当前版本重选。
 
@@ -149,13 +149,13 @@ W 的 `POST /api/tickets/{ticketId}/take-and-start` 和 `POST /api/tickets/{tick
 
 NEW/QUEUED 的合法 Action 链为 queue（仅 NEW）→accept→start，或先接单止于 ACCEPTED。首次 accept 建立第1处理轮次，记录真实 accepted event、操作者、当前组、源 Intake 和命令依据；本人 ACCEPTED 已有轮次时 take-and-start 只 start，复用轮次。旧 ACCEPTED 无轮次、REOPENED、进行中、等待及终态拒绝本入口；不回填旧事件或在每次 start 增轮。
 
-成功结果沿既有 receipt 增加 `handling_cycle:{id,cycle_no,first_responsibility_event_id}`，control_event_id 为 null；启用时 GET TicketDetail 增加可空 handling_cycle 与真实 `take-and-start/accept-for-later` actions。客户端一条 POST，可信成功后重读 GET 的 owner/status/version/cycle；未知只核对原 UUID/version/payload。039 显式迁移保存原 Ticket 当前轮次引用和追加轮次/事件关联；cycle_start_event_id 是轮次起始依据，首次责任三字段允许未来显式重开后暂未派工的合法空态，T04 成功时 first_responsibility_event_id 必非空真实 accepted 事件，不创建另一套 owner 或 Ticket，固定历史迁移清单不变。Action/轮次/事件/既有投影和 COMMITTED receipt 同事务；失败业务 savepoint 整体回滚，FAILED receipt 可留审计。原始来源不改写，未来通知能由首次责任事件与源依据恢复，本票不真实发送。
+成功结果沿既有 receipt 增加 `handling_cycle:{id,cycle_no,first_responsibility_event_id}`，control_event_id 为 null；启用时 GET TicketDetail 增加可空 handling_cycle 与真实 `take-and-start/accept-for-later` actions。客户端一条 POST，可信成功后重读 GET 的 owner/status/version/cycle；未知只核对原 UUID/version/payload。039 显式迁移保存原 Ticket 当前轮次引用和追加轮次/事件关联；cycle_start_event_id 是轮次起始依据，首次责任三字段允许未来显式重开后暂未派工的合法空态，T04 成功时 first_responsibility_event_id 必非空真实 accepted 事件，不创建另一套 owner 或 Ticket，固定历史迁移清单不变。Action/轮次/事件/既有投影和 COMMITTED receipt 同事务；确定的业务拒绝回滚业务保存点并可保留 FAILED 回执；存储故障按原 UUID 恢复。原始来源不改写，未来通知能由首次责任事件与源依据恢复，本票不真实发送。
 
 关闭选项返回503并隐藏按钮，旧 profiles 不访问039/new fields，旧 accept/start 保持；已提交责任/轮次/事件保留。启用缺039时 readiness 与新命令 fail closed。body32KiB、单表单in-flight1、无自动重试/新增轮询/常驻进程，复用原池预算、单App/Worker/Gateway与SSE32。
 
 正式 [TicketSelfHandling](../../../app/pc-admin/src/features/ticket-handling/TicketSelfHandling.tsx) 仅在 bootstrap 能力开启后读取真实 Ticket command-context，按服务端新 actions 呈现两种按钮。处理组固定为服务端当前组，不从卡片、角色或沟通责任推断。共享 T02 的 unknown 响应核验；原动作与闭合 payload 在组件内存冻结，未知仅显式核对同一 POST，不使用新 UUID/版本/组。成功失效 context/detail/board，GET 未返回前不接受新的提交；不会按动画或 version+N 移卡。可信失权取消/清同对象缓存，组件卸载 abort 自有 POST；abort 不证明未提交。提交中与未知限制详情关闭/切换并提醒页面离开；跨刷新持久恢复仍由 T03 的独立合同维护，不在本票扩展。
 
-错误：输入/额外字段400，Header/版本或责任/状态/真会话冲突409，当前角色/组/成员拒绝403，对象失权404，活动身份失效401/403，关闭或未安装039为503。稳定拒绝含 `P2_016_SELF_HANDLING_OWNER_CONFLICT/CONVERSATION_REQUIRED/STATE_CONFLICT/UNAVAILABLE`；前缀后三个分别为完整 `P2_016_SELF_HANDLING_*` code。事务失败的 FAILED receipt 以既有 `P2_016_ACTION_FAILED` 返回503且不重试业务。
+错误：输入/额外字段400，Header/版本或责任/状态/真会话冲突409，当前角色/组/成员拒绝403，对象失权404，活动身份失效401/403，关闭或未安装039为503。稳定拒绝含 `P2_016_SELF_HANDLING_OWNER_CONFLICT/CONVERSATION_REQUIRED/STATE_CONFLICT/UNAVAILABLE`；前缀后三个分别为完整 `P2_016_SELF_HANDLING_*` code。已记录的终态业务拒绝按原 FAILED receipt 重放。数据库操作失败返回 `503 WORKBENCH_STORAGE_FAILED`（`retryable:true`）。提交前故障会回滚，提交确认丢失时结果可能已保存。恢复时使用原命令 UUID、原版本和原 payload，重新核验当前权限并读取或重放原回执。
 
 ## 原子接管并接单
 
@@ -184,7 +184,7 @@ W 的三个入口与正式管理端表单已实现，隔离 PG、真实 loopback
 
 前态仅 T11 合法 IN_PROGRESS、WAITING_REQUESTER、WAITING_VENDOR，要求真实当前未结束 cycle、同 Ticket/sourceIntake 和原首次责任依据。等待态同事务 resume→complete，保留两条事件；不能隐式 accept/start、回填轮次或伪称报修人确认。服务器核验当前 Ticket READ/活动业务 role、原操作范围、真实 SELF 活动目标组和成员，以及每个所选 Session 的当前关系、READ、Control、版本；权限锁持有到 commit。原处理人和组完全相同拒绝，原处理人的独立完工使用 T11。
 
-一次 UUID、一个 WORKBENCH_TICKET_TAKEOVER_COMPLETION ledger/callerTx 覆盖所选 Control、SELF/组 transfer、追加 assignment metadata、StaffClosed、cycle/end、040 唯一通知承诺及安全实时投影。任一步失败全部回滚业务事实；FAILED 审计沿原 ledger 保留。原 body/hash 重放不重复事实；不嵌套两个 perform/receipt，不串两个 POST。T12 与旧 Facade 写入在 receipt 外键之前取得同一 stream mutex，独立 T12 开启不改变旧三写 flag、权限或 allowed_actions。039/040 复用，**无新 SQL**；缺任一结构时启用 readiness/命令503先于 receipt。通知沿既有 source/T24 Outbox/Delivery，不直接发送、不重复同轮 FIRST。
+一次 UUID、一个 WORKBENCH_TICKET_TAKEOVER_COMPLETION ledger/callerTx 覆盖所选 Control、SELF/组 transfer、追加 assignment metadata、StaffClosed、cycle/end、040 唯一通知承诺及安全实时投影。提交前的存储故障连同本次回执一起回滚，可用原 UUID 恢复；确定的业务拒绝沿原 ledger 保留 FAILED 审计。原 body/hash 重放不重复事实；不嵌套两个 perform/receipt，不串两个 POST。T12 与旧 Facade 写入在 receipt 外键之前取得同一 stream mutex，独立 T12 开启不改变旧三写 flag、权限或 allowed_actions。039/040 复用，**无新 SQL**；缺任一结构时启用 readiness/命令503先于 receipt。通知沿既有 source/T24 Outbox/Delivery，不直接发送、不重复同轮 FIRST。
 
 `GET /api/tickets/{ticketId}/takeover-completion-targets?resolver_team_id=CODE` 只接受这一个可选参数，闭合返回当前 SELF 实际活动组（展示≤100）、明确所选组及合法 action；100外明确合法组独立核验。`GET /api/tickets/{ticketId}/takeover-completion/commands/{commandId}` 仅空 query，要求当前 READ、原 actor/Ticket/UUID/purpose，且本能力与 raw `workbenchDraftRecoveryEnabled` 同时开启。闭合 UNKNOWN、COMMITTED 安全 Ticket/版本/event/STAFF_COMPLETED basis，或 FAILED 稳定 code/retryable:false；无原 body、文案、组、人或 Session，不读 result_snapshot。UNKNOWN 不证明未提交。200 POST 结果只有安全 Ticket/event/cycle basis、显式沟通 choice、所选 Session 版本与 Control 结果，不代表报修人确认或通知送达。
 
@@ -213,7 +213,7 @@ W 的 `POST /api/tickets/{ticketId}/complete` 使用宿主 `ticketStaffCompletio
 
 服务器在行锁后重新核对活动主体、ADMIN/DISPATCHER/HANDLER、活动当前组与实际成员，且固定为当前 assignee；ADMIN/BROAD可见性不能绕过责任。body轮次须为Ticket真实当前轮次，具有首次责任event且未结束。IN_PROGRESS通过明确 Core complete Action关闭；WAITING_REQUESTER/VENDOR在同事务合法resume→complete并保留两事件。ACCEPTED、REOPENED、无轮次历史状态、legacy RESOLVED及所有终态拒绝。另一个同事需使用独立T12，不提供隐式接管。
 
-同一 command ledger 事务追加实际 PILOT_USER、业务时间与 STAFF_COMPLETED 的ticket.completed，分别保存internal_note/external_note，关联同Ticket/同cycle事件、唯一工作人员结束event、引用原source的持久通知承诺、安全实时投影与COMMITTEDreceipt。六处写入任一失败回滚全部业务事实与等待态resume，仅保留FAILED审计；同UUID/原hash重放不重新执行，改正文/版本/轮次拒绝。完工启用profile的既有Facade与新service均在receipt外键锁之前取得同一实时流mutex，再获权；旧false profile保持原顺序。
+同一 command ledger 事务追加实际 PILOT_USER、业务时间与 STAFF_COMPLETED 的ticket.completed，分别保存internal_note/external_note，关联同Ticket/同cycle事件、唯一工作人员结束event、引用原source的持久通知承诺、安全实时投影与COMMITTEDreceipt。六处写入发生数据库故障时返回可重试的 `503 WORKBENCH_STORAGE_FAILED`。提交前故障回滚全部业务事实、等待态 resume 和本次回执；若提交确认丢失，以原 UUID、原版本和原 payload 核对或重试，已提交时重放成功结果。稳定业务拒绝仍按原 FAILED 回执重放，改正文/版本/轮次拒绝。完工启用profile的既有Facade与新service均在receipt外键锁之前取得同一实时流mutex，再获权；旧false profile保持原顺序。
 
 200结果仅 `ok:true,ticket_id,ticket_version,ticket_event_id,control_event_id:null,replayed:boolean,completion:{cycle_id,cycle_no,event_id,basis:'STAFF_COMPLETED'}`，无处理正文、目标或身份。401/403/404清可信授权范围；409保持独立输入，GET读当前事实后由用户明确新操作；网络、畸形响应或未核定终态保持UNKNOWN，不创建新UUID、不自动重发。
 
@@ -230,7 +230,7 @@ bootstrap的 `staff_completion_draft_recovery_enabled` 为实际完工能力AND 
 
 W 的 `POST /api/tickets/{ticketId}/assign` 与 `/transfer-assignment` 使用宿主 `ticketAssignmentEnabled:boolean=false`。有效人/组、明确沟通原子交接、候选查询、正式表单、终态、回执、同轮通知、事务权限锁及专用恢复均已完成隔离公开验证；固定被测身份、七项映射与相关回归见[本票执行记录](../../../plans/admin-workbench-integration/execution/t06.md)。[command](../../../contracts/p2_016_assignment_command.schema.json)、[result](../../../contracts/p2_016_assignment_result.schema.json)、[types](../../../contracts/p2_016_contracts.d.ts)、[service](../../../app/server/src/workbench-ticket-assignment.mts)。
 
-沿W认证/当前Ticket可见范围、Origin/CSRF、Idempotency-Key=client_command_id、If-Match=expected_version和32KiB上限。闭合body的七字段为UUID client_command_id、数字整数expected_version（1..2147483647）、CODE reason_code、UUID target_principal_id、CODE resolver_team_id、communication_choice、sessions。RETAIN_CURRENT必须空sessions；TRANSFER_SELECTED必须1..8个唯一、真实关联且当前分别获权的 `{session_id:UUID,expected_row_version:number}`。调用者必须独立具有Conversation Control权限；Ticket读取不授予Session权限。Session按UUID排序锁定，在原Ticket组范围内先执行Control caller事务，再执行人/组责任写；任何业务写失败全部回滚，保留FAILED审计。拒绝actor/来源/通知目的地/force/任意额外字段。
+沿W认证/当前Ticket可见范围、Origin/CSRF、Idempotency-Key=client_command_id、If-Match=expected_version和32KiB上限。闭合body的七字段为UUID client_command_id、数字整数expected_version（1..2147483647）、CODE reason_code、UUID target_principal_id、CODE resolver_team_id、communication_choice、sessions。RETAIN_CURRENT必须空sessions；TRANSFER_SELECTED必须1..8个唯一、真实关联且当前分别获权的 `{session_id:UUID,expected_row_version:number}`。调用者必须独立具有Conversation Control权限；Ticket读取不授予Session权限。Session按UUID排序锁定，在原Ticket组范围内先执行Control caller事务，再执行人/组责任写；提交前数据库写入失败回滚整个命令，以原 UUID 恢复；确定的业务拒绝保留 FAILED 回执。拒绝actor/来源/通知目的地/force/任意额外字段。
 
 合法派单仅无当前处理人的NEW/QUEUED；NEW使用原Core queue进入QUEUED，绝不执行accept/start。操作者须保持原Ticket读权及活动内部业务角色；目标须是选定活动组中的真实活动内部ADMIN/DISPATCHER/HANDLER。组成员指目标承接者，不要求操作者同时加入目标组，不授予新的Ticket读取或系统管理权限。外部厂商不成为候选内部Principal。
 
@@ -301,7 +301,7 @@ body恰为七字段：`client_command_id:UUID,expected_version:number(1..2147483
 
 只允许QUEUED/ACCEPTED、nonnull当前owner、可证明当前个人责任段未开始；ADMIN/DISPATCHER也不能在IN_PROGRESS或两waiting使用此入口。NEW/REOPENED/无owner/终态拒绝，未知legacy边界fail-closed。权威按同Ticket event_ordinal与T06真实assignment metadata/accepted核验、必须吻合当前owner/组；同人换组或同人接单不重置started，来源transfer已处于进行中/waiting也继承开始。当前段之后started/waiting/resume拒绝，过去轮次/已结束旧段started不永久禁止未来合法新未开始承接；精确事件fence见本票执行，不加不存在的业务事实。
 
-清个人owner、留组/报修/source/当前cycle/first basis，回QUEUED、version+1，仅追加ticket.unassigned（原owner→null、同组、操作者、内部原因）。默认不触Conversation；显式选择在Ticket行锁和UUID排序Session锁后独立核验关联/VIEW/Control权限/版本/target，通过现已集成caller-Tx transfer/takeover原子提交。Ticket、选定Control、event/cycle link/安全实时投影/COMMITTED receipt全成功或全失败；失败只留FAILED审计。原UUID/hash重放一次终态，改payload409，重放仍当前授权原所选Session READ，不泄漏失权DTO。
+清个人owner、留组/报修/source/当前cycle/first basis，回QUEUED、version+1，仅追加ticket.unassigned（原owner→null、同组、操作者、内部原因）。默认不触Conversation；显式选择在Ticket行锁和UUID排序Session锁后独立核验关联/VIEW/Control权限/版本/target，通过现已集成caller-Tx transfer/takeover原子提交。Ticket、选定Control、event/cycle link/安全实时投影/COMMITTED receipt全成功或全失败；提交前数据库故障回滚本次回执；确定的业务拒绝可留 FAILED 审计。原UUID/hash重放一次终态，改payload409，重放仍当前授权原所选Session READ，不泄漏失权DTO。
 
 安全200为`ok,ticket_id,ticket_version,ticket_event_id,control_event_id:null,handling_cycle,communication_choice,conversations,replayed`，无原因/Reporter/正文；默认retain返回空conversations，GET重读实际责任。ACK复用[安全assignment receipt形状](../../../contracts/p2_016_assignment_receipt.schema.json)，只给最小Ticket终态，无Session/原因。UNKNOWN不等于未提交；409保留输入并明确新操作，401/403/404清可信授权敏感副本，临时503/网络保留未核验输入且不自动POST；当前浏览器按账号、Ticket 和 purpose 加密恢复，最长 24h；原 UUID 在 UNKNOWN 后只 GET 安全 ACK，不自动重放 POST。raw 关闭仍可内存核对。已知 COMMITTED 后清理失败仍保持已提交并阻止新命令，重试核对后完成清理；恢复须当前授权和目标/所选 Session 版本核验。临时网络故障保留密文并隐藏未核验选择；真实失权仅清本用途敏感副本，其他用途保留。
 
@@ -324,7 +324,7 @@ body恰为七字段：`client_command_id:UUID,expected_version:number(1..2147483
 
 沿W Cookie、Origin／CSRF、JSON／32KiB，`Idempotency-Key`精确匹配UUID，`If-Match`精确匹配捕获Ticket版本；query及额外body字段拒绝。状态必须属于上述三类且当前owner非空。当前handler还须具备现有活动人员／角色／组的业务操作许可；只可见的同事没有此写权，调度／管理员同样不能在未开始或终态使用本动作。继承T08的顺序责任段围栏，用当前canonical event_ordinal、真实开始／等待／恢复或进行中交接事实证明当前段已开始；过去已结束段的开始不冒充当前段，未知／截断未得到合法依据时fail-closed。同人调整不伪造新段。当前责任、权限、对象关系在行锁后再次核验；不能用当前status、时间或投影独自替代完整业务围栏。
 
-复用原ledger和caller-Tx Core／Control，保持receipt→shared realtime fence→Ticket→UUID排序Session锁序和锁后权限。清owner、保组、保current cycle及first basis，version+1，追加独立`ticket.returned_to_dispatch`和同轮event link；其[私有事实Schema](../../../contracts/p2_016_return_to_dispatch_event.schema.json)记录真实old owner→JSON null／同组／操作者／两块内部内容。默认retain不调用沟通release；显式选取独立校验当前Session READ、同源／主题、Control TRANSFER与target，不借Ticket调度权扩充沟通权限。不猜最新会话、不造Session、不写第二套owner。Ticket、选定Session／Control／generation、event／cycle link／安全实时投影与COMMITTED全部同事务，失败只留原FAILED审计。
+复用原ledger和caller-Tx Core／Control，保持receipt→shared realtime fence→Ticket→UUID排序Session锁序和锁后权限。清owner、保组、保current cycle及first basis，version+1，追加独立`ticket.returned_to_dispatch`和同轮event link；其[私有事实Schema](../../../contracts/p2_016_return_to_dispatch_event.schema.json)记录真实old owner→JSON null／同组／操作者／两块内部内容。默认retain不调用沟通release；显式选取独立校验当前Session READ、同源／主题、Control TRANSFER与target，不借Ticket调度权扩充沟通权限。不猜最新会话、不造Session、不写第二套owner。Ticket、选定Session／Control／generation、event／cycle link／安全实时投影与COMMITTED全部同事务，提交前的数据库故障连同本次回执一起回滚，返回可重试的 `503 WORKBENCH_STORAGE_FAILED`。若提交确认丢失，使用原 UUID、原版本和原 payload 核对或重试；已提交的成功结果或确定的 FAILED 业务拒绝按原回执重放。
 
 原首真实 RED 后的最小 048 及独立迁移器保留原文件与 checksum；当前 c638 原组装经正式入口实际组合 039/040/041/046/048，并验证 FIRST 不重复。049-first 的兼容使用前向 057，实际路径及标记见下节。既有046只允许未开始`ticket.unassigned`释放，048扩充独立returned词汇和严格同组旧owner→null、三类old状态→QUEUED及内部记录约束，无新表／owner／started列，依赖031／039／046。旧迁移字节保留。同轮再承接在 c638 原竞争例及实际 041 round worker 组装均已验证，原 FIRST 身份和四表计数保持；历史 69ae 仍保其原对象。Core仍是唯一工单／状态／责任／事件事实源。
 

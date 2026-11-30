@@ -8,7 +8,7 @@ import {createPilotAccessService} from '../app/server/src/p1-009-pilot-access-wo
 import {createTicketActionService} from '../app/server/src/p1-006-ticket-state-actions.mjs';
 import {listenConversationWorkbenchServer,closeConversationWorkbenchServer} from '../app/server/src/p2-006-workbench-http.mjs';
 
-test('seven actual later write boundaries roll back earlier selected Control and transferred Ticket, waiting resume, closure, cycle and promise, retaining only stable FAILED outer audits',async()=>{
+test('seven actual later write boundaries roll back earlier selected Control and transferred Ticket, waiting resume, closure, cycle and promise, leaving the outer UUID available',async()=>{
  await withT12Fixture(async f=>{
   const s=await acceptedSetup(f);
   assert.equal((await s.a.post(s.path+'/start',{client_command_id:randomUUID(),expected_version:version(s.before.version),reason_code:'T12_ATOMIC_START'})).status,200);
@@ -40,21 +40,26 @@ test('seven actual later write boundaries roll back earlier selected Control and
     {table:'pilot_ticket.ticket_command_receipt',operation:'UPDATE',predicate:`NEW.ticket_id='${ticketId}'::uuid AND NEW.command_type='WORKBENCH_TICKET_TAKEOVER_COMPLETION' AND NEW.state='COMMITTED'`,name:'outer-committed-receipt'}
    ];
    const command=()=>({client_command_id:randomUUID(),expected_version:version(before.ticket.version),reason_code:'STAFF_COMPLETED',resolver_team_id:'T07_NETWORK',handling_cycle_id:text(cycle.id),communication_choice:'TAKE_SELECTED',sessions:[{session_id:sessionId,expected_row_version:Number(text(selected.session_row_version))}],internal_process:'T12_ATOMIC_PRIVATE_CANARY',external_summary:'服务已恢复，请重新尝试。',external_summary_confirmed:true});
-   for(const boundary of boundaries){const body=command();let installed=false;
+   const body=command();
+   for(const boundary of boundaries){let installed=false;
     try{
      await f.pool.query('CREATE SEQUENCE platform.t12_earlier_writes_observed');
      await f.pool.query(`CREATE FUNCTION platform.t12_later_write_failure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN ${boundary.filter??''} IF NOT EXISTS(SELECT 1 FROM conversation.control_event WHERE session_id='${sessionId}'::uuid AND client_command_id='${body.client_command_id}'::uuid) OR NOT EXISTS(SELECT 1 FROM pilot_ticket.ticket WHERE id='${ticketId}'::uuid AND assignee_id='${s.actor.id}'::uuid AND resolver_team_id='T07_NETWORK' AND version>${body.expected_version}) THEN RAISE EXCEPTION 'T12_EARLIER_REAL_WRITES_NOT_REACHED'; END IF; PERFORM nextval('platform.t12_earlier_writes_observed'); RAISE EXCEPTION 'T12_SYNTHETIC_LATER_WRITE_FAILURE'; END $$`);
      await f.pool.query(`CREATE TRIGGER t12_later_write_failure BEFORE ${boundary.operation} ON ${boundary.table} FOR EACH ROW WHEN (${boundary.predicate}) EXECUTE FUNCTION platform.t12_later_write_failure()`);installed=true;
-     const failed=await b.post(s.path+'/takeover-and-complete',body);assert.equal(failed.status,503,JSON.stringify(failed.value));assert.equal(object(failed.value.error).retryable,false);
+     const failed=await b.post(s.path+'/takeover-and-complete',body);assert.equal(failed.status,503,JSON.stringify(failed.value));assert.deepEqual(failed.value,{error:{code:'WORKBENCH_STORAGE_FAILED',retryable:true}});
      assert.equal((await f.pool.query('SELECT is_called FROM platform.t12_earlier_writes_observed')).rows[0]?.is_called,true,'the '+boundary.name+' fault must follow actual earlier Control and Ticket writes');
      assert.deepEqual(await snapshot(),before);
-     assert.deepEqual((await f.pool.query('SELECT state,command_type,result_ticket_event_id,result_control_event_id FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$1::uuid',[body.client_command_id])).rows,[{state:'FAILED',command_type:'WORKBENCH_TICKET_TAKEOVER_COMPLETION',result_ticket_event_id:null,result_control_event_id:null}]);
+     assert.deepEqual((await f.pool.query('SELECT state,command_type,result_ticket_event_id,result_control_event_id FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$1::uuid',[body.client_command_id])).rows,[]);
      assert.equal((await f.pool.query('SELECT 1 FROM conversation.control_event WHERE client_command_id=$1::uuid',[body.client_command_id])).rowCount,0);
     }finally{if(installed)await f.pool.query(`DROP TRIGGER t12_later_write_failure ON ${boundary.table}`);await f.pool.query('DROP FUNCTION IF EXISTS platform.t12_later_write_failure()');await f.pool.query('DROP SEQUENCE IF EXISTS platform.t12_earlier_writes_observed');}
-    const replay=await b.post(s.path+'/takeover-and-complete',body);assert.equal(replay.status,503);assert.equal(replay.value.replayed,true);assert.equal(object(replay.value.error).retryable,false);assert.deepEqual(await snapshot(),before);
-    console.log('T12_LATER_ATOMIC_ROLLBACK '+JSON.stringify({boundary:boundary.name,actual_earlier_control_and_ticket:true,status:503,all_facts_unchanged:true,stable_failed_replay:true}));
+
+    console.log('T12_LATER_ATOMIC_ROLLBACK '+JSON.stringify({boundary:boundary.name,actual_earlier_control_and_ticket:true,status:503,all_facts_unchanged:true,receipt_absent_after_fault:true}));
    }
-   const body=command(),committed=await b.post(s.path+'/takeover-and-complete',body);assert.equal(committed.status,200,JSON.stringify(committed.value));const after=await snapshot();
+   const committed=await b.post(s.path+'/takeover-and-complete',body);assert.equal(committed.status,200,JSON.stringify(committed.value));assert.equal(committed.value.replayed,false);
+   const afterCommit=await snapshot();
+   const replay=await b.post(s.path+'/takeover-and-complete',body);assert.equal(replay.status,200);assert.deepEqual(replay.value,{...committed.value,replayed:true});
+   assert.deepEqual(await snapshot(),afterCommit);
+  const after=await snapshot();
    assert.equal(after.ticket.status,'COMPLETED');assert.equal(after.ticket.version,body.expected_version+3);assert.equal(after.ticket.assignee_id,s.actor.id);assert.equal(object(after.ticket.handling_cycle).id,cycle.id);assert.equal(after.commitments.length,1);
    const prior=rows(before.events.items),events=rows(after.events.items);assert.deepEqual(events.slice(0,prior.length),prior);assert.deepEqual(events.slice(prior.length).map(row=>row.event_type),['ticket.assignment_transferred','ticket.resumed','ticket.completed']);
    assert.equal((await f.pool.query('SELECT 1 FROM conversation.control_event WHERE client_command_id=$1::uuid',[body.client_command_id])).rowCount,1);

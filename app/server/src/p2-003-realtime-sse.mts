@@ -1,3 +1,4 @@
+import { isWorkbenchStorageUnavailable, WorkbenchStorageError, workbenchHttpFailure } from './workbench-errors.mjs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { RealtimeAuthorization, RealtimeFallbackReason, RealtimeFallbackStrategy, RealtimePublicEventView, RealtimeErrorCode } from '../../../contracts/conversation_realtime_contracts.js';
 import type { PostgresPool } from './platform/postgres-pool.mjs';
@@ -614,12 +615,15 @@ function createReplayReader({ eventStore, pool }: { eventStore: unknown; pool: u
   }
   return Object.freeze({
     async getWindow({ streamName, signal }: ReplayRequest) {
-      try {
-        const value = await getWindow.call(store, { pool, streamName, signal });
-        return normalizeReplayWindow(value);
-      } catch (error) {
-        throw new RealtimeSseError(stableErrorCode(error));
+      let value: unknown;
+      try { value = await getWindow.call(store, { pool, streamName, signal }); }
+      catch (error) {
+        if (isWorkbenchStorageUnavailable(error)) throw error;
+        const code = stableErrorCode(error);
+        if (code === REALTIME_SSE_ERROR_CODES.storageFailed) throw new WorkbenchStorageError();
+        throw new RealtimeSseError(code);
       }
+      return normalizeReplayWindow(value);
     },
     async listEvents({ streamName, afterEventId, limit, authorization, signal }: ReplayListRequest) {
       try {
@@ -1222,10 +1226,21 @@ export function createRealtimeSseHandler<P = unknown>(options: RealtimeSseOption
       disconnectedDuringAuthorization || connectionIsClosed(request, response)
     );
 
+    function writeStorageFailure(error: unknown) {
+      if (!isWorkbenchStorageUnavailable(error)) return false;
+      stopEarlyDisconnectWatch();
+      if (!authorizationConnectionClosed()) {
+        const failure = workbenchHttpFailure(error);
+        writeJsonResponse(response, failure.status, { error: failure.error });
+      }
+      return true;
+    }
+
     let principal;
     try {
       principal = await authenticateRequest(request);
-    } catch {
+    } catch (error) {
+      if (writeStorageFailure(error)) return;
       principal = null;
     }
     if (authorizationConnectionClosed()) {
@@ -1250,6 +1265,7 @@ export function createRealtimeSseHandler<P = unknown>(options: RealtimeSseOption
         scope: REALTIME_SCOPE,
       }));
     } catch (error) {
+      if (writeStorageFailure(error)) return;
       if (authorizationConnectionClosed()) {
         stopEarlyDisconnectWatch();
         return;
@@ -1365,14 +1381,16 @@ export function createRealtimeSseHandler<P = unknown>(options: RealtimeSseOption
         streamName: REALTIME_STREAM_NAME,
         signal: state.abortController.signal,
       });
-    } catch {
-      writeFallbackResponse(response, {
-        status: 503,
-        code: REALTIME_SSE_ERROR_CODES.storageFailed,
-        reason: 'TEMPORARY_UNAVAILABLE',
-        strategy: 'POLL_UNTIL_SSE_AVAILABLE',
-        pollAfterMs: fallbackPollMs,
-      });
+    } catch (error) {
+      if (!state.closed && !writeStorageFailure(error)) {
+        writeFallbackResponse(response, {
+          status: 503,
+          code: REALTIME_SSE_ERROR_CODES.storageFailed,
+          reason: 'TEMPORARY_UNAVAILABLE',
+          strategy: 'POLL_UNTIL_SSE_AVAILABLE',
+          pollAfterMs: fallbackPollMs,
+        });
+      }
       cleanupStream(state, { errorCode: REALTIME_SSE_ERROR_CODES.storageFailed });
       return;
     }

@@ -30,10 +30,12 @@ test('T19 a start failure rolls back the whole admission and responsibility whil
     const c=await client(f),actor=f.principals[0];assert.ok(actor);const command=input();
     await f.pool.query("CREATE FUNCTION pilot_ticket.t19_reject_start() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN IF NEW.event_type='ticket.started' THEN RAISE EXCEPTION 'synthetic start failure'; END IF; RETURN NEW; END$$");
     await f.pool.query('CREATE TRIGGER t19_reject_start BEFORE INSERT ON pilot_ticket.ticket_event FOR EACH ROW EXECUTE FUNCTION pilot_ticket.t19_reject_start()');
-    const result=await c.post(command);assert.equal(result.status,503);assert.equal(obj(await result.json()).ok,false);
-    const row=(await f.pool.query<{state:string;intakes:number}>(`SELECT r.state,count(i.id)::integer AS intakes FROM pilot_ticket.ticket_command_receipt r LEFT JOIN intake.service_intake i ON i.manual_command_receipt_id=r.id WHERE r.command_scope=$1 AND r.client_command_id=$2::uuid GROUP BY r.state`,['P2_016:'+actor.id,command.client_command_id])).rows[0];assert.deepEqual(row,{state:'FAILED',intakes:0});
+    const result=await c.post(command);assert.equal(result.status,503);assert.deepEqual(await result.json(),{error:{code:'WORKBENCH_STORAGE_FAILED',retryable:true}});
+    const row=(await f.pool.query<{state:string;intakes:number}>(`SELECT r.state,count(i.id)::integer AS intakes FROM pilot_ticket.ticket_command_receipt r LEFT JOIN intake.service_intake i ON i.manual_command_receipt_id=r.id WHERE r.command_scope=$1 AND r.client_command_id=$2::uuid GROUP BY r.state`,['P2_016:'+actor.id,command.client_command_id])).rows[0];assert.equal(row,undefined);
+    assert.equal((await f.pool.query("SELECT 1 FROM intake.service_intake WHERE source_channel='MANUAL'")).rowCount,0);
     await f.pool.query('DROP TRIGGER t19_reject_start ON pilot_ticket.ticket_event');await f.pool.query('DROP FUNCTION pilot_ticket.t19_reject_start()');
-    assert.equal((await c.post(command)).status,503,'a saved failed original command is not executed again');
+    const retry=await c.post(command);assert.equal(retry.status,202);const success=obj(await retry.json());assert.equal(success.replayed,false);
+    const replay=await c.post(command);assert.equal(replay.status,200);assert.deepEqual(await replay.json(),{...success,replayed:true});
     const unclear={...input(),description:'T19 合成材料尚不能说明发生了什么，请协助判断'};const denied=await c.post(unclear);assert.equal(denied.status,503);assert.equal(obj(await denied.json()).ok,false);
     const {resolver_team_id,...ordinary}=unclear;const admitted=await c.post({...ordinary,client_command_id:randomUUID()},'/api/workbench/reports');assert.equal(admitted.status,202);const manual=obj(await admitted.json());assert.equal(manual.ticket,null);assert.ok(manual.review);
   },{workbenchManualReportsEnabled:true,ticketSelfHandlingEnabled:true,manualProjection:true});

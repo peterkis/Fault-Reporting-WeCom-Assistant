@@ -1,3 +1,4 @@
+import { workbenchQuery } from './workbench-errors.mjs';
 import type {ClosureReasonCode,ClosureSecondaryReasonCode,NormalizedClosureInput} from '../../../contracts/unified_closure_contracts.js';
 import type {PostgresTransaction} from './platform/postgres-pool.mjs';
 import {SUPPLEMENT_MATERIALS_SQL,SUPPLEMENT_RESOLUTION_SQL} from './workbench-supplement-follow-up.mjs';
@@ -96,7 +97,7 @@ export async function intakeClosureSnapshot(tx:PostgresTransaction,intakeId:stri
 }
 export async function effectiveClosureAssignee(tx:PostgresTransaction,record:ClosureRecord):Promise<{status:string;assignee:string|null}>{
  if(record.before_assignee_id===null)return {status:record.before_status,assignee:null};
- const roles=await tx.query<{role:string}>(`SELECT r.role FROM pilot_ticket.pilot_principal p JOIN pilot_ticket.pilot_principal_role r ON r.principal_id=p.id
+ const roles=await workbenchQuery<{role:string}>(tx, `SELECT r.role FROM pilot_ticket.pilot_principal p JOIN pilot_ticket.pilot_principal_role r ON r.principal_id=p.id
   WHERE p.id=$1::uuid AND p.is_active AND r.role IN ('ADMIN','DISPATCHER','HANDLER') ORDER BY r.role FOR SHARE OF p,r`,[record.before_assignee_id]);
  if(roles.rows.some(row=>row.role==='ADMIN'||row.role==='DISPATCHER'))return {status:record.before_status,assignee:record.before_assignee_id};
  if(roles.rows.some(row=>row.role==='HANDLER')){

@@ -1,3 +1,4 @@
+import { rethrowWorkbenchStorageFailure } from './workbench-errors.mjs';
 import type { PostgresPool, PostgresTransaction } from './platform/postgres-pool.mjs';
 export interface LedgerCommand { client_command_id: string; action: string; ticket_id?: string | null; review_id?: string | null; source_intake_id?: string | null; session_id?: string | null; expected_version?: number | null; expected_session_row_version?: number | string | null }
 export interface LedgerContext { principal: { principal_id: string } }
@@ -6,10 +7,10 @@ export interface LedgerFailure { ok: false; error: { code: string; retryable: bo
 // A committed DB snapshot follows the ledger write contract, but its consumer-specific payload is unknown.
 export type StoredLedgerSuccess = LedgerSuccess & Record<string, unknown>;
 export type LedgerResult<R extends LedgerSuccess> = (R & { replayed: false }) | (StoredLedgerSuccess & { replayed: true }) | LedgerFailure;
-export interface LedgerExecution<C extends LedgerContext, R extends LedgerSuccess, D extends LedgerCommand = LedgerCommand> { command: D; receiptType?:'WORKBENCH_INTAKE_CLOSE'|'WORKBENCH_INTAKE_RESTORE'|'WORKBENCH_SUPPLEMENT_FOLLOW_UP'|'CONVERSATION_DELIVERY_RETRY'|'CONVERSATION_DELIVERY_RECONCILE'|'WORKBENCH_ITEM_FOLLOW'|'WORKBENCH_TICKET_TAKEOVER_COMPLETION'|'WORKBENCH_TICKET_TAKEOVER'|'WORKBENCH_FOLLOW_UP_SCHEDULE'|'WORKBENCH_INTERNAL_NOTE'|'WORKBENCH_STAFF_COMPLETION'|'WORKBENCH_TICKET_ASSIGNMENT'|'WORKBENCH_TICKET_UNASSIGN'|'WORKBENCH_TICKET_RETURN_TO_DISPATCH'|'WORKBENCH_MANUAL_REPORT'; authorize: (transaction: PostgresTransaction) => Promise<C>; afterReceiptLock?: (transaction:PostgresTransaction)=>Promise<unknown>; run: (transaction: PostgresTransaction, context: C) => Promise<R> }
+export interface LedgerExecution<C extends LedgerContext, R extends LedgerSuccess, D extends LedgerCommand = LedgerCommand> { command: D; receiptType?:'WORKBENCH_INTAKE_CLOSE'|'WORKBENCH_INTAKE_RESTORE'|'WORKBENCH_SUPPLEMENT_FOLLOW_UP'|'CONVERSATION_DELIVERY_RETRY'|'CONVERSATION_DELIVERY_RECONCILE'|'WORKBENCH_ITEM_FOLLOW'|'WORKBENCH_TICKET_TAKEOVER_COMPLETION'|'WORKBENCH_TICKET_TAKEOVER'|'WORKBENCH_FOLLOW_UP_SCHEDULE'|'WORKBENCH_INTERNAL_NOTE'|'WORKBENCH_STAFF_COMPLETION'|'WORKBENCH_TICKET_ASSIGNMENT'|'WORKBENCH_TICKET_UNASSIGN'|'WORKBENCH_TICKET_RETURN_TO_DISPATCH'|'WORKBENCH_MANUAL_REPORT'; authorize: (transaction: PostgresTransaction) => Promise<C>; afterReceiptLock?: (transaction:PostgresTransaction)=>Promise<unknown>; isBusinessRejection?: (error:unknown)=>boolean; run: (transaction: PostgresTransaction, context: C) => Promise<R> }
 interface ReceiptRow { id: string; command_hash: string; state: string; result_snapshot: StoredLedgerSuccess; error_code: string; retryable: boolean }
 
-import { failP2016,hashP2016,publicP2016,transactionP2016,P2016_ERROR_CODES,uuidP2016,versionP2016,codeP2016 } from './p2-016-domain-contracts.mjs';
+import { failP2016,hashP2016,publicP2016,workbenchTransactionP2016,P2016_ERROR_CODES,uuidP2016,versionP2016,codeP2016 } from './p2-016-domain-contracts.mjs';
 import type {P2016InternalNoteReceipt} from '../../../contracts/p2_016_contracts.js';
 import type {P2016ReopenReceipt} from '../../../contracts/p2_016_contracts.js';
 import {reopenRoundsSchemaReady} from './ticket-reopen-rounds.mjs';
@@ -56,7 +57,7 @@ export async function commitBotFeedbackCommandInTransaction({transaction:tx,comm
 export function createP2016CommandLedger({pool}: { pool: Pick<PostgresPool, 'connect'> }) {
   return Object.freeze({
     async waitingAcknowledgement({ticketId,commandId,action,authorize}:{ticketId:string;commandId:string;action:WaitingAction|'restore';authorize:(transaction:PostgresTransaction)=>Promise<LedgerContext>}):Promise<WaitingAcknowledgement>{
-      return transactionP2016(pool,async transaction=>{
+      return workbenchTransactionP2016(pool,async transaction=>{
         await transaction.query('SET TRANSACTION READ ONLY');const {principal}=await authorize(transaction);
         const selected=await transaction.query<{state:string;version:unknown;event:unknown;error:unknown;retryable:unknown}>(`SELECT state,result_ticket_version AS version,result_ticket_event_id::text AS event,error_code AS error,retryable
           FROM pilot_ticket.ticket_command_receipt WHERE command_scope=$1 AND client_command_id=$2::uuid AND ticket_id=$3::uuid
@@ -72,7 +73,7 @@ export function createP2016CommandLedger({pool}: { pool: Pick<PostgresPool, 'con
       });
     },
     async reopenReceipt({ticketId,commandId,authorize}:{ticketId:string;commandId:string;authorize:(transaction:PostgresTransaction)=>Promise<LedgerContext>}):Promise<P2016ReopenReceipt>{
-      return transactionP2016(pool,async transaction=>{
+      return workbenchTransactionP2016(pool,async transaction=>{
         await transaction.query('SET TRANSACTION READ ONLY');const {principal}=await authorize(transaction);
         const base={client_command_id:commandId,ticket_id:ticketId};
         // Original actor + Ticket + dedicated action. Never read the command hash,
@@ -97,7 +98,7 @@ export function createP2016CommandLedger({pool}: { pool: Pick<PostgresPool, 'con
       });
     },
     async conversationHandlingAcknowledgement({ticketId,commandId,authorize}:{ticketId:string;commandId:string;authorize:(transaction:PostgresTransaction)=>Promise<LedgerContext>}):Promise<P2016ConversationHandlingAcknowledgement>{
-      return transactionP2016(pool,async transaction=>{
+      return workbenchTransactionP2016(pool,async transaction=>{
         await transaction.query('SET TRANSACTION READ ONLY');
         const {principal}=await authorize(transaction);
         const selected=await transaction.query<{state:unknown;version:unknown;event:unknown;error:unknown;retryable:unknown}>(`SELECT state,result_ticket_version AS version,result_ticket_event_id::text AS event,error_code AS error,retryable
@@ -111,7 +112,7 @@ export function createP2016CommandLedger({pool}: { pool: Pick<PostgresPool, 'con
       });
     },
     async internalNoteReceipt({ticketId,commandId,authorize}:{ticketId:string;commandId:string;authorize:(transaction:PostgresTransaction)=>Promise<LedgerContext>}):Promise<P2016InternalNoteReceipt>{
-      return transactionP2016(pool,async transaction=>{
+      return workbenchTransactionP2016(pool,async transaction=>{
         await transaction.query('SET TRANSACTION READ ONLY');
         const {principal}=await authorize(transaction);
         const selected=await transaction.query<{state:unknown;version:unknown;event:unknown;control:unknown;error:unknown;retryable:unknown}>(`SELECT state,result_ticket_version AS version,result_ticket_event_id::text AS event,
@@ -125,8 +126,8 @@ export function createP2016CommandLedger({pool}: { pool: Pick<PostgresPool, 'con
         failP2016('ACTION_FAILED',503);
       });
     },
-    async execute<C extends LedgerContext, R extends LedgerSuccess, D extends LedgerCommand>({command,receiptType,authorize,afterReceiptLock,run}: LedgerExecution<C, R, D>): Promise<LedgerResult<R>> {
-      return transactionP2016(pool,async tx=>{
+    async execute<C extends LedgerContext, R extends LedgerSuccess, D extends LedgerCommand>({command,receiptType,authorize,afterReceiptLock,isBusinessRejection,run}: LedgerExecution<C, R, D>): Promise<LedgerResult<R>> {
+      return workbenchTransactionP2016(pool,async tx=>{
         // Authorization precedes every receipt lookup, including a replay.
         const context=await authorize(tx);
         const conversation=receiptType==='CONVERSATION_DELIVERY_RETRY'||receiptType==='CONVERSATION_DELIVERY_RECONCILE';
@@ -163,6 +164,8 @@ export function createP2016CommandLedger({pool}: { pool: Pick<PostgresPool, 'con
           await tx.query('RELEASE SAVEPOINT p2016_business');
           return publicP2016({...result,replayed:false});
         } catch(error) {
+          rethrowWorkbenchStorageFailure(error);
+          if(isBusinessRejection && !isBusinessRejection(error))throw error;
           await tx.query('ROLLBACK TO SAVEPOINT p2016_business');
           const known=(error instanceof WorkbenchError&&P2016_ERROR_CODES.includes(error.code)) || ['TICKET_VERSION_CONFLICT','INVALID_STATE_TRANSITION','FORBIDDEN'].includes((error as { code?: string } | null | undefined)?.code as string);
           const code=['P2_015_COMMAND_CONFLICT','P2_015_VERSION_CONFLICT'].includes((error as { code?: string } | null | undefined)?.code as string)

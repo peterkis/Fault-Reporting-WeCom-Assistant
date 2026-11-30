@@ -1,3 +1,4 @@
+import { workbenchReader } from './workbench-errors.mjs';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {P2016TicketQuery,P2016TicketRow} from './p2-016-ticket-query.mjs';
 import type {WorkbenchPrincipal} from './p2-006-workbench-authorization.mjs';
@@ -8,7 +9,7 @@ import {appendTicketEvent} from './p1-006-ticket-state-actions.mjs';
 import {lockP2016Realtime,appendP2016Realtime} from './p2-016-realtime-appender.mjs';
 import {REALTIME_STREAM_NAME} from './p2-003-realtime-event-log.mjs';
 import {assertLocalDateTime,assertEpochMsString,shanghaiLocalToEpochMs} from './platform/time-contract.mjs';
-import {exactP2016,uuidP2016,versionP2016,failP2016,guardP2016,transactionP2016,publicP2016,P2016_ERROR_CODES} from './p2-016-domain-contracts.mjs';
+import {exactP2016,uuidP2016,versionP2016,failP2016,guardP2016,transactionP2016,workbenchTransactionP2016,publicP2016,P2016_ERROR_CODES} from './p2-016-domain-contracts.mjs';
 import {followUpSchemaReady} from '../scripts/workbench-follow-up-schedules-migrate.mjs';
 import {followUpDueSchemaReady} from '../scripts/workbench-follow-up-due-migrate.mjs';
 
@@ -78,8 +79,9 @@ export function createWorkbenchFollowUpSchedules({pool,query,enabled=false,realt
       if(ticketIds.length>100)failP2016();
       if(!enabled||!ticketIds.length)return new Map<string,SharedFollowUpActive|null>();
       const ids=[...new Set(ticketIds.map(uuidP2016))];
-      await ready(pool);
-      const currents=await readCurrents(pool,ids),now=BigInt(assertEpochMsString(String(Date.now())));
+      const reader=workbenchReader(pool);
+      await ready(reader);
+      const currents=await readCurrents(reader,ids),now=BigInt(assertEpochMsString(String(Date.now())));
       const active=new Map<string,SharedFollowUpActive|null>(ids.map(id=>[id,null]));
       for(const current of currents)active.set(current.ticket_id,activeFromCurrent(current,now));
       return active;
@@ -127,7 +129,7 @@ export function createWorkbenchFollowUpSchedules({pool,query,enabled=false,realt
     },
     async view({authContext,ticketId:input}:{authContext:unknown;ticketId:unknown}):Promise<SharedFollowUpView>{
       guardP2016(enabled);const ticketId=uuidP2016(input);
-      return transactionP2016(pool,async transaction=>{
+      return workbenchTransactionP2016(pool,async transaction=>{
         await transaction.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
         const {principal,ticket}=await query.authorizedTicket({authContext,ticketId,transaction});await ready(transaction);
         const current=await readCurrent(transaction,ticketId),history=await readHistory(transaction,ticketId),canMaintain=await maintainable(principal,ticket,
@@ -140,7 +142,7 @@ export function createWorkbenchFollowUpSchedules({pool,query,enabled=false,realt
     async acknowledgement({authContext,ticketId:input,commandId:inputCommand}:{authContext:unknown;ticketId:unknown;commandId:unknown}):Promise<SharedFollowUpReceipt>{
       // Always uses existing ledger/current Ticket READ; no 049/new-write/raw flag dependency.
       const ticketId=uuidP2016(input),commandId=uuidP2016(inputCommand);
-      return transactionP2016(pool,async transaction=>{
+      return workbenchTransactionP2016(pool,async transaction=>{
         await transaction.query('SET TRANSACTION READ ONLY');const {principal}=await query.authorizedTicket({authContext,ticketId,transaction});
         const result=await transaction.query<{state:unknown;version:unknown;event:unknown;control:unknown;schedule:unknown;error:unknown;retryable:unknown}>(`SELECT state,result_ticket_version AS version,result_ticket_event_id::text AS event,result_control_event_id AS control,
           result_snapshot->>'schedule_version' AS schedule,error_code AS error,retryable FROM pilot_ticket.ticket_command_receipt

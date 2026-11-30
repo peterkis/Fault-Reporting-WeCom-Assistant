@@ -709,3 +709,63 @@ test('real cookie classifies role and team changes at each final card proof',asy
   },{realWorkbenchAuthentication:true,workbenchSearchEnabled:true,workbenchRealtimeEnabled:true,
     workbenchActivityEnabled:true,workbenchManualReviewEnabled:true});
 });
+
+
+test('manual report recovers the same command after its final cookie query fails', async t => {
+  await withWeb01Fixture(async f => {
+    const cookie = f.cookies[0];
+    const bootstrap = await fetch(f.backendOrigin+'/api/lifecycle/bootstrap',{headers:{cookie}});
+    assert.equal(bootstrap.status,200);
+    const {csrf_token} = await bootstrap.json();
+    const id = randomUUID();
+    const body = JSON.stringify({schema_version:1,client_command_id:id,source:'PHONE',description:'合成报修：打印机无法打印',
+      location:{text:null,unknown:true},reporter:{verification:'UNVERIFIED',name:'合成报修人',contact:'内线1919',department:null},resolver_team_id:'PILOT_IT'});
+    const submit = () => fetch(f.backendOrigin+'/api/workbench/reports/take-and-start',{method:'POST',body,
+      headers:{cookie,origin:f.origin,'content-type':'application/json','x-csrf-token':csrf_token,'idempotency-key':id}});
+    const acquire = f.pool.connect.bind(f.pool);
+    let failed = false;
+    const cycleEvents = [];
+    const hook = t.mock.method(f.pool, 'connect', async (...args) => {
+      if (args.length || failed) return acquire(...args);
+      const client = await acquire();
+      let inBusiness = false, finalSessionLocked = false;
+      return {
+        async query(sql, values) {
+          if (sql === 'SAVEPOINT p2016_business') inBusiness = true;
+          const sessionProof = sql.includes('SELECT session_id FROM pilot_ticket.workbench_auth_session');
+          if (inBusiness && finalSessionLocked && sessionProof && !sql.endsWith(' FOR SHARE')) {
+            failed = true;
+            return client.query('SELECT 1/0');
+          }
+          const result = await client.query(sql, values);
+          if (inBusiness && sql.startsWith('INSERT INTO pilot_ticket.ticket_handling_cycle_event')) {
+            assert.equal(result.rowCount,1);
+            cycleEvents.push(values[2]);
+          }
+          if (cycleEvents.length && sessionProof && sql.endsWith(' FOR SHARE')) finalSessionLocked = result.rowCount === 1;
+          return result;
+        },
+        release: destroy => client.release(destroy),
+      };
+    });
+    try {
+      const first = await submit();
+      assert.ok(cycleEvents.length >= 2,'accept and start must have linked their actual events before the final cookie proof');
+      assert.equal(failed,true);
+      assert.equal(first.status,503);
+      assert.deepEqual(await first.json(),{error:{code:'WORKBENCH_STORAGE_FAILED',retryable:true}});
+    } finally { hook.mock.restore(); }
+    const receipts = () => f.pool.query('SELECT state FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$1::uuid',[id]);
+    assert.deepEqual((await receipts()).rows,[]);
+    assert.deepEqual((await f.pool.query('SELECT event_id FROM pilot_ticket.ticket_event WHERE event_id=ANY($1::uuid[])',[cycleEvents])).rows,[]);
+    assert.deepEqual((await f.pool.query('SELECT ticket_event_id FROM pilot_ticket.ticket_handling_cycle_event WHERE ticket_event_id=ANY($1::uuid[])',[cycleEvents])).rows,[]);
+    const retry = await submit();
+    assert.equal(retry.status,202);
+    const committed = await retry.json();
+    assert.equal(committed.replayed,false);
+    const replay = await submit();
+    assert.equal(replay.status,200);
+    assert.deepEqual(await replay.json(),{...committed,replayed:true});
+    assert.deepEqual((await receipts()).rows,[{state:'COMMITTED'}]);
+  },{workbenchManualReportsEnabled:true,ticketSelfHandlingEnabled:true,realWorkbenchAuthentication:true});
+});

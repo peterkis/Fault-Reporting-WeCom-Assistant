@@ -1,4 +1,4 @@
-import type {BoardColumn,BoardCompletionRange,WorkbenchCard,WorkbenchScopeChangeCode} from './web01_workbench_contracts.js';
+import type {BoardColumn,BoardCompletionRange,WorkbenchCard,WorkbenchScopeChangeCode,WorkbenchStorageFailureCode} from './web01_workbench_contracts.js';
 import type {SharedFollowUpActive} from './workbench_follow_up_schedule_contracts.js';
 import type {WorkbenchFollowAttention} from './workbench_item_follow_contracts.js';
 
@@ -33,6 +33,6 @@ export interface WorkbenchSearchPage {
  readonly criteria:WorkbenchSearchCriteria;
 }
 /** Planned HTTP error names; SEARCH_RATE_LIMITED is not registered in a running host yet. */
-export type WorkbenchSearchErrorCode=WorkbenchScopeChangeCode|'WORKBENCH_UNAUTHENTICATED'|'WORKBENCH_AUTH_EXPIRED'|'WORKBENCH_FORBIDDEN'|
+export type WorkbenchSearchErrorCode=WorkbenchScopeChangeCode|WorkbenchStorageFailureCode|'WORKBENCH_UNAUTHENTICATED'|'WORKBENCH_AUTH_EXPIRED'|'WORKBENCH_FORBIDDEN'|
  'P2_016_FORBIDDEN'|'P2_016_INPUT_INVALID'|'P2_016_LIMIT_INVALID'|'P2_016_CURSOR_INVALID'|'P2_016_NOT_FOUND'|
  'P2_016_DISABLED'|'P2_016_ACTION_FAILED'|'P2_016_SEARCH_RATE_LIMITED';

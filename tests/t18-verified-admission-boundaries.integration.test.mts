@@ -1,3 +1,4 @@
+import {workbenchQuery,WorkbenchStorageError} from '../app/server/src/workbench-errors.mjs';
 // SOURCE_NOT_RUN. Copy into tests/ only in the next explicitly granted source batch.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -169,11 +170,47 @@ test('verified unreachable and unknown reachability are accepted with manual con
   },{...enabled,manualReporterDirectory:source.directory});
 });
 
-test('a real verified Ticket Event failure rolls back the complete admission graph and private proof, leaving only the original failed command receipt',async()=>{
-  const source=directoryAuthority();await withWeb01Fixture(async(fixture:Fixture)=>{
+test('verified Directory and late Ticket Event storage faults preserve the same UUID and roll back the graph',async()=>{
+  const source=directoryAuthority();
+  let verifyFault:((signal:AbortSignal)=>Promise<void>)|undefined;
+  const directory:ManualReporterDirectoryOptions={...source.directory,port:{...source.directory.port,
+    async verifyAuthorizedCandidate(request){
+      await verifyFault?.(request.signal);
+      return source.directory.port.verifyAuthorizedCandidate(request);
+    },
+  }};
+  await withWeb01Fixture(async(fixture:Fixture)=>{
     const actor=fixture.principals[0];assert.ok(actor);source.setPrincipal(actor.id);await applyT18ForwardCheck(fixture.pool);const http=await client(fixture),input=source.command();
     const before=await facts(fixture.pool),external=await externalFacts(fixture.pool);
     // Disposable fault hook only. A nontransactional sequence proves the real transaction reached the populated verified graph before failing.
+    let lookups=0;
+    verifyFault=async()=>{lookups++;await workbenchQuery(fixture.pool,'SELECT 1/0');};
+    const unavailable=await http.post(input);assert.equal(unavailable.status,503);
+    assert.deepEqual(await unavailable.json(),{error:{code:'WORKBENCH_STORAGE_FAILED',retryable:true}});
+    assert.equal(lookups,1);verifyFault=undefined;
+    assert.deepEqual(await facts(fixture.pool),before);assert.deepEqual(await externalFacts(fixture.pool),external);
+    let releaseLate=()=>{};
+    const late=new Promise<void>(resolve=>{releaseLate=resolve;});
+    const observed:{signal?:AbortSignal}={};
+    for(const mode of ['public','late'] as const){
+      let reached=false;
+      verifyFault=async signal=>{
+        reached=true;
+        if(mode==='public')throw Object.assign(new Error('adapter unavailable'),{code:'WORKBENCH_STORAGE_FAILED',status:503});
+        observed.signal=signal;
+        await late;
+        throw new WorkbenchStorageError();
+      };
+      try{
+        const failed=await http.post(input);
+        assert.ok(reached);assert.equal(failed.status,503);
+        assert.deepEqual(await failed.json(),{error:{code:'WORKBENCH_STORAGE_FAILED',retryable:true}});
+        if(mode==='late')assert.equal(observed.signal?.aborted,true);
+        const receipt=await http.get('/api/workbench/reports/commands/'+input.client_command_id);
+        assert.equal(receipt.status,200);assert.deepEqual(await receipt.json(),{client_command_id:input.client_command_id,state:'UNKNOWN'});
+        assert.deepEqual(await facts(fixture.pool),before);assert.deepEqual(await externalFacts(fixture.pool),external);
+      }finally{if(mode==='late')releaseLate();verifyFault=undefined;}
+    }
     await fixture.pool.query('CREATE SEQUENCE pilot_ticket.t18_verified_failure_reached');
     await fixture.pool.query(`CREATE FUNCTION pilot_ticket.t18_fail_verified_event() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN
       IF NEW.event_type='ticket.created' AND EXISTS(SELECT 1 FROM pilot_ticket.ticket t JOIN intake.service_intake i ON i.id=t.source_intake_id
@@ -182,17 +219,22 @@ test('a real verified Ticket Event failure rolls back the complete admission gra
       THEN PERFORM nextval('pilot_ticket.t18_verified_failure_reached');RAISE EXCEPTION 'T18_SYNTHETIC_VERIFIED_EVENT_FAILURE';END IF;RETURN NEW;END$$`);
     await fixture.pool.query('CREATE TRIGGER t18_verified_event_failure BEFORE INSERT ON pilot_ticket.ticket_event FOR EACH ROW EXECUTE FUNCTION pilot_ticket.t18_fail_verified_event()');
     try{
-      const failed=await http.post(input);assert.equal(failed.status,503);assert.deepEqual(await failed.json(),{ok:false,error:{code:'P2_016_ACTION_FAILED',retryable:false},replayed:false});
+      const failed=await http.post(input);assert.equal(failed.status,503);assert.deepEqual(await failed.json(),{error:{code:'WORKBENCH_STORAGE_FAILED',retryable:true}});
       assert.equal((await fixture.pool.query('SELECT is_called FROM pilot_ticket.t18_verified_failure_reached')).rows[0]?.is_called,true);
-      const after=await facts(fixture.pool);assert.deepEqual({...after,receipts:before.receipts},before);assert.equal(before.receipts,0);assert.equal(after.receipts,1);
-      const receipt=await http.get('/api/workbench/reports/commands/'+input.client_command_id);assert.equal(receipt.status,200);assert.deepEqual(await receipt.json(),{client_command_id:input.client_command_id,state:'FAILED',error:{code:'P2_016_ACTION_FAILED',retryable:false}});
+      const after=await facts(fixture.pool);assert.deepEqual(after,before);assert.equal(after.receipts,0);
+      const receipt=await http.get('/api/workbench/reports/commands/'+input.client_command_id);assert.equal(receipt.status,200);assert.deepEqual(await receipt.json(),{client_command_id:input.client_command_id,state:'UNKNOWN'});
       assert.equal((await fixture.pool.query("SELECT 1 FROM intake.service_intake WHERE source_channel='MANUAL' AND manual_reporter_verification IS NOT NULL")).rowCount,0);assert.deepEqual(await externalFacts(fixture.pool),external);
     }finally{
       await fixture.pool.query('DROP TRIGGER t18_verified_event_failure ON pilot_ticket.ticket_event');await fixture.pool.query('DROP FUNCTION pilot_ticket.t18_fail_verified_event()');await fixture.pool.query('DROP SEQUENCE pilot_ticket.t18_verified_failure_reached');
     }
-    const replay=await http.post(input);assert.equal(replay.status,503);assert.deepEqual(await replay.json(),{ok:false,error:{code:'P2_016_ACTION_FAILED',retryable:false},replayed:true});
-    assert.deepEqual(await facts(fixture.pool),{...before,receipts:1});assert.deepEqual(await externalFacts(fixture.pool),external);
-  },{...enabled,manualReporterDirectory:source.directory});
+    const retry=await http.post(input);assert.equal(retry.status,202);
+    const admitted=object(await retry.json());assert.equal(admitted.replayed,false);assert.equal(admitted.reporter_verification,'VERIFIED');
+    const graph=await facts(fixture.pool);assert.equal(graph.intakes,1);assert.equal(graph.tickets,1);assert.equal(graph.receipts,1);
+    const replay=await http.post(input);assert.equal(replay.status,200);assert.deepEqual(await replay.json(),{...admitted,replayed:true});
+    const receipt=await http.get('/api/workbench/reports/commands/'+input.client_command_id);
+    assert.equal(receipt.status,200);assert.equal(object(await receipt.json()).state,'COMMITTED');
+    assert.deepEqual(await facts(fixture.pool),graph);assert.deepEqual(await externalFacts(fixture.pool),external);
+  },{...enabled,manualReporterDirectory:directory});
 });
 
 test('missing the 051 ledger rejects verified HTTP admission before Directory verification without any source, receipt or outbound writes',async()=>{

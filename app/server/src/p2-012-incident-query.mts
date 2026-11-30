@@ -1,3 +1,4 @@
+import { workbenchReader, workbenchQuery } from './workbench-errors.mjs';
 import type { PostgresTransaction } from './platform/postgres-pool.mjs';
 import type {NotificationExceptionIncidentScope} from './workbench-notification-exceptions.mjs';
 import type {createWeComWorkbenchAuthentication} from './p2-016-workbench-wecom-auth.mjs';
@@ -33,19 +34,20 @@ function publicCandidate(row:CandidateQueryRow,p:WorkbenchPrincipal):CandidateQu
   if(broad(p))return safe;
   return {...safe,cluster_key_hash:null,distinct_reporters:null,distinct_departments:null,distinct_locations:null,correlation_window_ms:null,first_seen_at:null,last_seen_at:null,evidence_fact_ids:[],opened_by_principal_id:null,confirmed_incident_id:null};
 }
-export function createP2012IncidentQuery({pool,enabled=false,internalNotesEnabled=false,publicProgressEnabled=false,ownerTransferEnabled=false,allowDispatcherCampus=false,authorization=createPilotWorkbenchAuthorizationAdapter({pool}),currentSessionPredicate}: { pool: PostgresTransaction; enabled?: boolean; internalNotesEnabled?:boolean;publicProgressEnabled?:boolean;ownerTransferEnabled?:boolean;allowDispatcherCampus?:boolean;authorization?: Pick<WorkbenchAuthorizationAdapter, 'resolvePrincipal'>;currentSessionPredicate?:ReturnType<typeof createWeComWorkbenchAuthentication>['currentSessionPredicate']|undefined }){
+export function createP2012IncidentQuery({pool: database,enabled=false,internalNotesEnabled=false,publicProgressEnabled=false,ownerTransferEnabled=false,allowDispatcherCampus=false,authorization=createPilotWorkbenchAuthorizationAdapter({pool: database}),currentSessionPredicate}: { pool: PostgresTransaction; enabled?: boolean; internalNotesEnabled?:boolean;publicProgressEnabled?:boolean;ownerTransferEnabled?:boolean;allowDispatcherCampus?:boolean;authorization?: Pick<WorkbenchAuthorizationAdapter, 'resolvePrincipal'>;currentSessionPredicate?:ReturnType<typeof createWeComWorkbenchAuthentication>['currentSessionPredicate']|undefined }){
+  const pool = workbenchReader(database);
   async function principal(authContext: unknown,tx: PostgresTransaction=pool){guard(enabled);const p=await authorization.resolvePrincipal(authContext,{queryable:tx});if(!p)fail('FORBIDDEN',403);return p;}
   function access(p: WorkbenchPrincipal,kind: Kind,start=2){const pred=ticketPredicateP2016(p,start);return {values:pred.values,sql:kind==='candidate'?
     `EXISTS(SELECT 1 FROM intake.deterministic_decision d LEFT JOIN pilot_ticket.ticket t ON t.id=d.linked_ticket_id WHERE d.id=c.source_decision_id AND ${pred.sql})`:
     `($${start}::boolean OR EXISTS(SELECT 1 FROM incident.incident_report r JOIN pilot_ticket.ticket t ON t.id=r.ticket_id WHERE r.incident_id=c.id AND r.link_state='LINKED' AND ${pred.sql}))`};}
   async function resource({authContext,id,kind,tx=pool,lock=false}: ReadInput & { kind: Kind }){
     const p=await principal(authContext,tx),a=access(p,kind);
-    const r=await tx.query<ResourceRow>(`SELECT c.* FROM incident.${kind==='candidate'?'candidate_review':'incident'} c WHERE c.id=$1::uuid AND ${a.sql}${lock?' FOR UPDATE OF c':''}`,[uuid(id),...a.values]);
+    const r=await workbenchQuery<ResourceRow>(tx, `SELECT c.* FROM incident.${kind==='candidate'?'candidate_review':'incident'} c WHERE c.id=$1::uuid AND ${a.sql}${lock?' FOR UPDATE OF c':''}`,[uuid(id),...a.values]);
     if(r.rowCount!==1)fail('NOT_FOUND',404);return {principal:p,row:(r.rows[0] as ResourceRow)};
   }
   async function source({tx=pool,principal:p,id}: { tx?: PostgresTransaction; principal: WorkbenchPrincipal; id: unknown }){
     const pred=ticketPredicateP2016(p,2);
-    const q=await tx.query<IncidentSource>(`SELECT d.id::text,d.journey_id::text,d.service_intake_id::text,d.linked_ticket_id::text AS ticket_id,
+    const q=await workbenchQuery<IncidentSource>(tx, `SELECT d.id::text,d.journey_id::text,d.service_intake_id::text,d.linked_ticket_id::text AS ticket_id,
       d.channel_leg_id::text,t.ticket_no,j.reporter_identity_hash,j.origin_intake_id::text,t.assignee_id::text,t.resolver_team_id
       FROM intake.deterministic_decision d JOIN intake.contact_journey j ON j.id=d.journey_id
       LEFT JOIN pilot_ticket.ticket t ON t.id=d.linked_ticket_id WHERE d.id=$1::uuid AND ${pred.sql}`,[uuid(id),...pred.values]);
@@ -211,7 +213,10 @@ export function createP2012IncidentQuery({pool,enabled=false,internalNotesEnable
       if(state!==null&&!allowed.includes(state)&&!['ACTIVE','FINISHED'].includes(state))fail();
       const c=after?decodeCursor(after,['kind','state','at','id']):null;
       if(c&&(c.kind!==kind||c.state!==state))fail('CURSOR_INVALID');
-      if(c){uuid(c.id);assertLocalDateTime(c.at);}
+      if(c){
+        uuid(c.id);
+        try { assertLocalDateTime(c.at); } catch { fail('CURSOR_INVALID'); }
+      }
       const states=state==='ACTIVE'?INCIDENT_STATES.filter(s=>!['RESOLVED','CLOSED'].includes(s)):state==='FINISHED'?['RESOLVED','CLOSED']:state?[state]:null;
       const q=await pool.query<ResourceRow>(`SELECT c.* FROM incident.${kind==='candidate'?'candidate_review':'incident'} c WHERE ${a.sql}
         AND ($4::text[] IS NULL OR c.status=ANY($4::text[])) AND ($5::timestamp without time zone IS NULL OR (c.created_at,c.id)>($5::timestamp without time zone,$6::uuid))

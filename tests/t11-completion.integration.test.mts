@@ -97,20 +97,21 @@ test('lawful waiting completion retains resume and actual staff basis while lega
   });
 });
 
-test('six DB commit failures roll back one target aggregate including waiting resume and leave only a stable FAILED audit',async()=>{
+test('six DB commit failures roll back one target aggregate including waiting resume and allow recovery with the same UUID',async()=>{
   await withT11Fixture(async context=>{
     const http=await t11Http(context),ticket=context.tickets[0],principal=context.principals[0];assert.ok(ticket);assert.ok(principal);const current=await http.start(ticket.ticket.id);
     const core=createTicketActionService({pool:context.pool,authorize:createPilotAccessService({pool:context.pool}).authorizeAction});assert.equal((await core.perform({ticketId:ticket.ticket.id,action:'wait-vendor',actor:{type:'PILOT_USER',id:principal.id},expectedVersion:current.version,reasonCode:'T11_ATOMIC_WAIT',traceId:'t11-atomic'})).ok,true);
     await context.runtime.coordinator.runOnce();await context.runtime.realtimeProjector.runOnce();
     const id=ticket.ticket.id,snapshot=async()=>({detail:await http.detail(id),events:await (await http.get('/api/tickets/'+id+'/events')).json(),deliveries:await (await http.get('/api/tickets/'+id+'/deliveries')).json(),counts:(await context.pool.query(`SELECT (SELECT count(*) FROM pilot_ticket.ticket_handling_cycle_event WHERE ticket_id=$1::uuid)::int AS links,(SELECT count(*) FROM pilot_ticket.staff_completion_notification_commitment WHERE ticket_id=$1::uuid)::int AS promises,(SELECT count(*) FROM conversation.realtime_event WHERE aggregate_type='TICKET' AND aggregate_id::text=$1::text)::int AS realtime`,[id])).rows[0]});
+    const body=http.command(await http.detail(id));
     for(const [table,event,when] of [['pilot_ticket.ticket_event','INSERT',"NEW.reason_code='STAFF_COMPLETED'"],['pilot_ticket.ticket_handling_cycle_event','INSERT','true'],['pilot_ticket.ticket_handling_cycle','UPDATE','NEW.staff_completion_event_id IS NOT NULL'],['pilot_ticket.staff_completion_notification_commitment','INSERT','true'],['conversation.realtime_event','INSERT',"NEW.event_type='ticket.command.committed'"],['pilot_ticket.ticket_command_receipt','UPDATE',"NEW.state='COMMITTED'"]]){
-      const before=await snapshot(),body=http.command(before.detail);await context.pool.query("CREATE FUNCTION platform.t11_fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'T11_SYNTHETIC_FAILURE'; END $$");await context.pool.query(`CREATE TRIGGER t11_failure BEFORE ${event} ON ${table} FOR EACH ROW WHEN (${when}) EXECUTE FUNCTION platform.t11_fail()`);
-      try{const response=await http.post(id,'complete',body);assert.equal(response.status,503);assert.equal((await response.json() as {error:{code:string}}).error.code,'P2_016_ACTION_FAILED');assert.deepEqual(await snapshot(),before);}finally{await context.pool.query(`DROP TRIGGER t11_failure ON ${table}`);await context.pool.query('DROP FUNCTION platform.t11_fail()');}
-      const replay=await http.post(id,'complete',body);assert.equal(replay.status,503);assert.equal((await replay.json() as {replayed:boolean}).replayed,true);assert.deepEqual(await snapshot(),before);
-      const receipt=await (await http.get('/api/tickets/'+id+'/completion/commands/'+body.client_command_id)).json() as {state:string;error:{retryable:boolean}};assert.equal(receipt.state,'FAILED');assert.equal(receipt.error.retryable,false);
-      const audit=(await context.pool.query('SELECT state,result_ticket_event_id FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$1::uuid',[body.client_command_id])).rows[0];assert.equal(audit?.state,'FAILED');assert.equal(audit?.result_ticket_event_id,null);
+      const before=await snapshot();await context.pool.query("CREATE FUNCTION platform.t11_fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'T11_SYNTHETIC_FAILURE'; END $$");await context.pool.query(`CREATE TRIGGER t11_failure BEFORE ${event} ON ${table} FOR EACH ROW WHEN (${when}) EXECUTE FUNCTION platform.t11_fail()`);
+      try{const response=await http.post(id,'complete',body);assert.equal(response.status,503);assert.deepEqual(await response.json(),{error:{code:'WORKBENCH_STORAGE_FAILED',retryable:true}});assert.deepEqual(await snapshot(),before);}finally{await context.pool.query(`DROP TRIGGER t11_failure ON ${table}`);await context.pool.query('DROP FUNCTION platform.t11_fail()');}
+      const receipt=await (await http.get('/api/tickets/'+id+'/completion/commands/'+body.client_command_id)).json();assert.deepEqual(receipt,{ticket_id:id,client_command_id:body.client_command_id,state:'UNKNOWN'});
+      const audit=(await context.pool.query('SELECT state,result_ticket_event_id FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$1::uuid',[body.client_command_id])).rows;assert.deepEqual(audit,[]);
     }
-    const fresh=await http.detail(id);assert.equal(fresh.status,'WAITING_VENDOR');assert.equal((await http.post(id,'complete',http.command(fresh))).status,200);
+    const fresh=await http.detail(id);assert.equal(fresh.status,'WAITING_VENDOR');const retry=await http.post(id,'complete',body);assert.equal(retry.status,200);const result=await retry.json();assert.ok(result && typeof result==='object' && 'replayed' in result);assert.equal(result.replayed,false);
+    const replay=await http.post(id,'complete',body);assert.equal(replay.status,200);assert.deepEqual(await replay.json(),{...result,replayed:true});
   });
 });
 

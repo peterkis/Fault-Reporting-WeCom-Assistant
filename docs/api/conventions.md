@@ -49,13 +49,18 @@ W 写入要求 `application/json` 对象，32 KiB 上限，URL 2048 bytes。M �
 | 401 / 其他 403 | 身份或权限；不能以轮询/刷新循环掩盖 |
 | 404 | 路径不存在、对象不可见或不可用；具体业务中还可能是恢复查询的暂未发现 |
 | 409 | 版本、动作、幂等内容冲突；重新读取权威状态，不盲造新命令重试 |
+| 503 `WORKBENCH_STORAGE_FAILED` | 工作台无法从数据库读取会话、员工权限、业务数据或完成命令事务。`error.retryable` 为 `true`。读取可重试，响应仅含公开错误码和重试标记。 |
 | 429 / 503 / 5xx | 以接口错误码判断容量/不可用；不要把缺失的能力视为成功 |
+
+员工会话查询成功且已确认到期或失效时，后续会话状态更新或审计写入失败仍按原 401 处理。查询本身失败时，客户端可按 503 重试。
 
 命令服务可能返回 `{ok:false,error,replayed}`，也可能抛出通用错误外壳。网络请求完成后必须同时检查 HTTP status 和业务 `ok`。稳定码族分别为 `WORKBENCH_*`、`P2_016_*`、`P2_012_*`、`YXX_*`、`WECOM_*`、`CONVERSATION_REALTIME_*`。
 
 ## 幂等与并发版本
 
 W 一次用户意图生成一个 UUID `client_command_id`，Header `Idempotency-Key` 与 body 一致（UUID 比较允许大小写归一）。重试保持同一 ID 和原 payload。会话动作要求 `expected_row_version` **number** 与 `If-Match` 一致；工单 `expected_version` 为 **number**；人工复核和 Incident 版本为 **十进制 string**。复合接管分别携带会话和工单版本。
+
+W 命令遇到数据库故障时回滚本次未提交的事务，保留原命令 UUID。若提交确认丢失，使用原 UUID、原版本和相同请求内容恢复；服务会重新核验当前权限并查找已有回执。
 
 M `Idempotency-Key` 必须精确等于 `client_command_id`；补充另有 **string** `expected_input_revision`，不用工单的 `expected_version` 或 W 的 `If-Match`。命令恢复查询和成员 `recovery_scope` 见 [成员契约](member/self-service.md)。
 

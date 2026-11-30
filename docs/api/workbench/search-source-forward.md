@@ -102,6 +102,7 @@ SQL 先得到当前获权且规范去重的全集，再执行条件、keyset 排
 | `403 WORKBENCH_ORIGIN_INVALID / WORKBENCH_CSRF_INVALID` | 重新取得合法同源身份与 CSRF，不能绕过读 POST 校验。 |
 | `404 P2_016_NOT_FOUND` | 新能力关闭或路径／方法不受支持；回到原工作台能力。 |
 | `429 P2_016_SEARCH_RATE_LIMITED` | `Retry-After: 60`、`retryable:true`；保留输入，等待后明确重读。 |
+| `503 WORKBENCH_STORAGE_FAILED` | 搜索查询、会话或最终卡片权限查询失败，`retryable:true`。可在恢复后重新读取。 |
 | `503 P2_016_DISABLED / P2_016_ACTION_FAILED` | 所需能力／Schema 不可用或技术失败；展示失败及重读，不冒认为空结果。 |
 
 ### 前端、资源、关闭方式与证据边界

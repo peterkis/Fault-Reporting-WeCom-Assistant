@@ -73,14 +73,18 @@ test('failure on the second explicitly selected real Journey Session rolls back 
     IF NOT EXISTS(SELECT 1 FROM conversation.control_event WHERE session_id='${first.session_id}'::uuid AND client_command_id=NEW.client_command_id) THEN RAISE EXCEPTION 'T08_FIRST_WRITE_NOT_REACHED'; END IF;
     PERFORM nextval('platform.t08_first_write_observation');RAISE EXCEPTION 'T08_SECOND_WRITE_FAILURE_AFTER_FIRST';END $$`);
    await fixture.pool.query(`CREATE TRIGGER t08_second_selected_failure BEFORE INSERT ON conversation.control_event FOR EACH ROW WHEN (NEW.session_id='${last.session_id}'::uuid) EXECUTE FUNCTION platform.t08_second_selected_failure()`);installed=true;
-   const failed=await admin.post(path+'/unassign',body);assert.equal(failed.status,503,JSON.stringify(failed.value));
+   const failed=await admin.post(path+'/unassign',body);assert.equal(failed.status,503,JSON.stringify(failed.value));assert.deepEqual(failed.value,{error:{code:'WORKBENCH_STORAGE_FAILED',retryable:true}});
    assert.equal((await fixture.pool.query('SELECT is_called FROM platform.t08_first_write_observation')).rows[0]?.is_called,true,'the second injected failure proves the first actual Control write existed');
    assert.deepEqual(await snapshot(),before);
-   assert.deepEqual((await fixture.pool.query('SELECT state FROM pilot_ticket.ticket_command_receipt WHERE ticket_id=$1::uuid AND client_command_id=$2::uuid',[ticket,body.client_command_id])).rows,[{state:'FAILED'}]);
+   assert.deepEqual((await fixture.pool.query('SELECT state FROM pilot_ticket.ticket_command_receipt WHERE ticket_id=$1::uuid AND client_command_id=$2::uuid',[ticket,body.client_command_id])).rows,[]);
    assert.equal((await fixture.pool.query('SELECT 1 FROM conversation.control_event WHERE client_command_id=$1::uuid',[body.client_command_id])).rowCount,0);
-   const ack=await admin.get(path+'/unassign/commands/'+body.client_command_id);assert.equal(ack.status,200);assert.equal(ack.value.state,'FAILED');assert.deepEqual(Object.keys(ack.value).sort(),['error','state']);
+   const ack=await admin.get(path+'/unassign/commands/'+body.client_command_id);assert.equal(ack.status,200);assert.deepEqual(ack.value,{state:'UNKNOWN'});
   }finally{if(installed)await fixture.pool.query('DROP TRIGGER t08_second_selected_failure ON conversation.control_event');await fixture.pool.query('DROP FUNCTION IF EXISTS platform.t08_second_selected_failure()');await fixture.pool.query('DROP SEQUENCE IF EXISTS platform.t08_first_write_observation');}
-  const succeeded=await admin.post(path+'/unassign',command(fixture.otherHandler,selected));assert.equal(succeeded.status,200,JSON.stringify(succeeded.value));
+  const succeeded=await admin.post(path+'/unassign',body);assert.equal(succeeded.status,200,JSON.stringify(succeeded.value));assert.equal(succeeded.value.replayed,false);
+  const afterCommit=await snapshot();
+  const replay=await admin.post(path+'/unassign',body);assert.equal(replay.status,200);assert.deepEqual(replay.value,{...succeeded.value,replayed:true});
+  assert.deepEqual(await snapshot(),afterCommit);
+
   const changed=rows(succeeded.value.conversations);assert.equal(changed.length,2);assert.ok(changed.every(row=>row.changed===true&&typeof row.control_event_id==='string'));
   assert.equal((await admin.get(path)).value.status,'QUEUED');assert.equal((await admin.get(path)).value.assignee_id,null);assert.equal((await admin.get(path)).value.version,3);
   const responsibility=rows((await admin.get(path+'/responsibility')).value.conversations);for(const row of selected){const current=responsibility.find(current=>current.session_id===row.session_id);assert.ok(current);assert.equal(current.conversation_principal_id,fixture.otherHandler);assert.equal(Number(current.session_row_version),row.expected_row_version+1);}

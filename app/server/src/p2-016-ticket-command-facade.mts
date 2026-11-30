@@ -1,3 +1,4 @@
+import { workbenchReader } from './workbench-errors.mjs';
 import type {createWeComWorkbenchAuthentication} from './p2-016-workbench-wecom-auth.mjs';
 import {WorkbenchError,WORKBENCH_ERROR_CODES} from './p2-006-workbench-query.mjs';
 import type { PostgresPool, PostgresTransaction } from './platform/postgres-pool.mjs';
@@ -96,7 +97,7 @@ export function createP2016TicketCommandFacade({pool,enabled=false,ticketStaffCo
       const currentAuthority=cycleAware||['reopen','dismiss','restore'].includes(command.action);
       if(cycleAware){
         if(command.action!=='dismiss'&&(typeof command.note!=='string'||!command.note.trim()||command.external_visible!==false))failP2016();
-        if(!await selfHandlingSchemaReady(pool))failP2016('SELF_HANDLING_UNAVAILABLE',503);
+        if(!await selfHandlingSchemaReady(workbenchReader(pool)))failP2016('SELF_HANDLING_UNAVAILABLE',503);
       }
       return ledger.execute({command,...(internalNote?{receiptType:'WORKBENCH_INTERNAL_NOTE' as const}:{}),
         ...(currentAuthority?{afterReceiptLock:(transaction:PostgresTransaction)=>query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction})}:{}),

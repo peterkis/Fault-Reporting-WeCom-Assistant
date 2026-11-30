@@ -25,6 +25,8 @@ data: <RealtimePublicEventView的单行JSON>
 
 流建立前可能返回JSON：`{ok:false,error:{code,retryable},fallback?}`。401/403是身份/权限失败，不能降级伪装成成功轮询。非法/超前Last-Event-ID报cursor错误；已越过保留窗口可410并要求重新读取；禁用、容量、临时不可用可503 fallback。
 
+员工会话、权限或回放窗口的数据库读取失败时，握手在发送流头前返回 HTTP 503，正文为 `{"error":{"code":"WORKBENCH_STORAGE_FAILED","retryable":true}}`。回放窗口读取失败会释放已取得的连接名额。容量不足、禁用及获权范围超出预算沿用各自的轮询回退合同。已建立的流沿原断开与重连流程处理。
+
 Fallback完整字段：`fallback_required:true,reason,poll_after_ms,strategy,latest_event_id,retention_floor_event_id`；reason=`SSE_DISABLED|CAPACITY_REACHED|REPLAY_GAP|TEMPORARY_UNAVAILABLE`，strategy=`REFETCH_CONVERSATION_LIST_AND_TIMELINE|POLL_UNTIL_SSE_AVAILABLE`。[fallback schema](../../../contracts/conversation_realtime_fallback.schema.json)。W没有注入sseHandler时还可能先返回 `WORKBENCH_SSE_UNAVAILABLE`。
 
 事件是重读REST的信号。会话UI依据bootstrap的polling_interval_ms，lifecycle/Incident保留既有5秒节奏。正式 `/workbench/app/` 的授权实时接入见下节；Reporter与成员报修不使用此流。不能新增 `/api/realtime/poll` 等未实现端点，或把测试CDP WebSocket写成产品服务。

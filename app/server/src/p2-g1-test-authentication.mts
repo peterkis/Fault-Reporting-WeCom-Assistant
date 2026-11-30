@@ -1,3 +1,4 @@
+import { workbenchQuery } from './workbench-errors.mjs';
 import type { PostgresPool, PostgresTransaction } from './platform/postgres-pool.mjs';
 import type { IncomingMessage } from 'node:http';
 export interface TestAuthOptions { pool?: PostgresPool; principalId?: string | undefined; principalIds?: readonly string[] | null; publicOrigin?: string | undefined; ttlMs?: number; cookieName?: string; now?: () => Date; token?: string; csrfToken?: string; tokens?: readonly string[] | null; csrfTokens?: readonly string[] | null }
@@ -87,7 +88,7 @@ export function createP2G1TestAuthentication({
   })));
 
   async function principalAllowed(candidateId: string) {
-    const result = await (pool as PostgresPool).query<{ is_active: boolean; roles: string[] | null }>(
+    const result = await workbenchQuery<{ is_active: boolean; roles: string[] | null }>((pool as PostgresPool),
       `SELECT p.id::text,p.is_active,array_agg(r.role ORDER BY r.role) FILTER(WHERE r.role IS NOT NULL) AS roles
          FROM pilot_ticket.pilot_principal p
          LEFT JOIN pilot_ticket.pilot_principal_role r ON r.principal_id=p.id

@@ -1,3 +1,4 @@
+import type { WorkbenchStorageFailureCode } from './web01_workbench_contracts.js';
 import type { LocalDateTime, PhysicalEpochMs } from './time_contracts.js';
 
 /**
@@ -99,6 +100,8 @@ export type RealtimeErrorCode =
   | 'CONVERSATION_REALTIME_RETENTION_NOT_AUTHORIZED'
   | 'CONVERSATION_REALTIME_RETENTION_FAILED'
   | 'P2_003_SCHEMA_DRIFT_REMEDIATION_REQUIRED';
+
+export type RealtimeHandshakeErrorCode = RealtimeErrorCode | WorkbenchStorageFailureCode | 'WORKBENCH_DISABLED' | 'WORKBENCH_SSE_UNAVAILABLE';
 
 /** A canonical decimal string in the range 0..9223372036854775807. */
 export type RealtimeBigIntString = string;

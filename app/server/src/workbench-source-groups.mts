@@ -1,7 +1,8 @@
+import { workbenchQuery } from './workbench-errors.mjs';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {P2016TicketQuery} from './p2-016-ticket-query.mjs';
 import type {WorkbenchCard,SourceGroupDisplay,SourceGroupPage,SourceGroupNameResult} from '../../../contracts/web01_workbench_contracts.js';
-import {failP2016,exactP2016,uuidP2016,hashP2016,publicP2016,transactionP2016,limitP2016,cursorP2016,decodeCursorP2016} from './p2-016-domain-contracts.mjs';
+import {failP2016,exactP2016,uuidP2016,hashP2016,publicP2016,workbenchTransactionP2016,limitP2016,cursorP2016,decodeCursorP2016} from './p2-016-domain-contracts.mjs';
 
 const GROUP_REF_SQL=`encode(sha256(convert_to(jsonb_build_array(i.source_provider,i.source_bot_id,i.source_chat_id)::text,'UTF8')),'hex')`;
 const VALID_GROUP_SQL=`i.retention_until>platform.local_now() AND i.source_channel='WECOM_GROUP'
@@ -50,7 +51,7 @@ export function createWorkbenchSourceGroups({pool,query}:{pool:PostgresPool;quer
       if(!cards.length)return cards;
       // The input cards have already passed Workbench scope filtering and pagination.
       // A retained Journey owns the origin; a conflicting/expired origin cannot fall back to a later leg.
-      const result=await pool.query<SourceRow>(`WITH requested AS (
+      const result=await workbenchQuery<SourceRow>(pool, `WITH requested AS (
         SELECT * FROM jsonb_to_recordset($1::jsonb) AS r(id text,kind text,intake_id text)
       ), origins AS (
         SELECT r.*,CASE WHEN binding.count=0 THEN r.intake_id::uuid
@@ -76,7 +77,7 @@ export function createWorkbenchSourceGroups({pool,query}:{pool:PostgresPool;quer
       const page=cursor?decodeCursorP2016(cursor,['principal','ref','q']):null;
       if(page&&(page.principal!==principal.principal_id||page.q!==search))failP2016('CURSOR_INVALID');
       const after=page?sourceGroupRef(page.ref):null;
-      const result=await pool.query<{ref:string;display_name:string|null;row_version:string}>(OBSERVED_SQL+`
+      const result=await workbenchQuery<{ref:string;display_name:string|null;row_version:string}>(pool, OBSERVED_SQL+`
         SELECT o.ref,n.display_name,COALESCE(n.row_version,0)::text AS row_version FROM observed o
         LEFT JOIN workbench.source_group_name n ON n.ref=o.ref WHERE ($1::text IS NULL OR o.ref>$1)
           AND ($3::text='' OR strpos(lower(COALESCE(n.display_name,'')),lower($3))>0 OR strpos(o.ref,$3)>0)
@@ -86,7 +87,7 @@ export function createWorkbenchSourceGroups({pool,query}:{pool:PostgresPool;quer
     },
     async save({authContext,ref,body}:{authContext:unknown;ref:unknown;body:unknown}):Promise<SourceGroupNameResult> {
       const groupRef=sourceGroupRef(ref),command=sourceGroupNameCommand(body);
-      return transactionP2016(pool,async tx=>{
+      return workbenchTransactionP2016(pool,async tx=>{
         const principal=await admin(authContext,tx);
         // Both locks are transaction-local; serialization covers a first insert and replay races.
         await tx.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['SOURCE_GROUP_COMMAND:'+principal.principal_id+':'+command.client_command_id]);

@@ -1,3 +1,4 @@
+import { workbenchReader, workbenchQuery } from './workbench-errors.mjs';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {P2016TicketQuery} from './p2-016-ticket-query.mjs';
 import type {createP2016ManualReviewFacade} from './p2-016-manual-review-facade.mjs';
@@ -6,7 +7,7 @@ import type {FollowItem,WorkbenchFollowCommand,WorkbenchFollowAttention,Workbenc
 import {createWeb01WorkbenchQuery,CARD_SQL,HANDLING_CARD_SQL,COMMUNICATION_CARD_SQL} from './web01-workbench-query.mjs';
 import {ticketPredicateP2016} from './p2-016-ticket-query.mjs';
 import {createP2016CommandLedger} from './p2-016-ticket-command-ledger.mjs';
-import {exactP2016,uuidP2016,hashP2016,failP2016,guardP2016,publicP2016,transactionP2016} from './p2-016-domain-contracts.mjs';
+import {exactP2016,uuidP2016,hashP2016,failP2016,guardP2016,publicP2016,workbenchTransactionP2016} from './p2-016-domain-contracts.mjs';
 import {followSchemaReady} from '../scripts/workbench-follow-migrate.mjs';
 
 const PURPOSE='WORKBENCH_ITEM_FOLLOW';
@@ -33,7 +34,8 @@ export interface FollowProjectionPort {
 export function createWorkbenchFollow({pool,query,reviews,manualReviewEnabled=false,manualReportsEnabled=false,enabled=false}:{pool:PostgresPool;query:P2016TicketQuery;reviews:Pick<ReturnType<typeof createP2016ManualReviewFacade>,'canonicalItem'>;manualReviewEnabled?:boolean;manualReportsEnabled?:boolean;enabled?:boolean}){
  if(typeof enabled!=='boolean')failP2016('FLAG_INVALID',503);
  const ledger=createP2016CommandLedger({pool});
- async function ready(){return enabled&&await followSchemaReady(pool);}
+ const reader=workbenchReader(pool);
+ async function ready(){return enabled&&await followSchemaReady(reader);}
  async function authorize(tx:PostgresTransaction,input:Input,schemaChecked=false){
   guardP2016(enabled);if(!schemaChecked&&!await followSchemaReady(tx))failP2016('DISABLED',503);
   const requested=followItem({kind:input.kind,id:input.id}),principal=await query.principal(input.authContext,tx);
@@ -75,12 +77,12 @@ export function createWorkbenchFollow({pool,query,reviews,manualReviewEnabled=fa
    if(!await ready())failP2016('DISABLED',503);
    // Follow can be installed without the optional WEB/MANUAL predecessors.
    // A mixed page checks WEB availability once, never once per Review.
-   const reviewWebSource=items.some(item=>item.kind==='review')&&(await pool.query<{present:boolean}>("SELECT to_regclass('intake.web_request_binding') IS NOT NULL AS present")).rows[0]?.present===true;
+   const reviewWebSource=items.some(item=>item.kind==='review')&&(await workbenchQuery<{present:boolean}>(pool, "SELECT to_regclass('intake.web_request_binding') IS NOT NULL AS present")).rows[0]?.present===true;
    // Run after all page decorators. Resolve current authority once, then apply
    // the canonical READ relation to the whole page in the same anchor query.
    const principal=await query.principal(authContext),p=ticketPredicateP2016(principal);
    if(!items.length)return [];
-   const rows=(await pool.query<{kind:string;id:string;intake_id:string;readable:boolean;canonical_changed:boolean;handling:boolean;communication:boolean;anchors:Anchor[];review_legs:number}>(CARD_SQL+`, requested AS (
+   const rows=(await workbenchQuery<{kind:string;id:string;intake_id:string;readable:boolean;canonical_changed:boolean;handling:boolean;communication:boolean;anchors:Anchor[];review_legs:number}>(pool, CARD_SQL+`, requested AS (
      SELECT * FROM jsonb_to_recordset($4::jsonb) AS page(kind text,id text,intake_id text)
     ) SELECT requested.*,cards.id IS NOT NULL AND (requested.kind<>'review' OR (
        decision.id IS NOT NULL
@@ -128,12 +130,12 @@ export function createWorkbenchFollow({pool,query,reviews,manualReviewEnabled=fa
    });
   },
   async attention(input:Input,item:WorkbenchCard,reasons:readonly ('HANDLING'|'COMMUNICATION')[]):Promise<WorkbenchFollowAttention>{
-   const c=await authorize(pool,input);if(c.canonical.kind!==item.kind||c.canonical.id!==item.id)failP2016('VERSION_CONFLICT',409);
+   const c=await authorize(reader,input);if(c.canonical.kind!==item.kind||c.canonical.id!==item.id)failP2016('VERSION_CONFLICT',409);
    const following=c.anchors.some(a=>a.following);return publicP2016({following,follow_version:token(c),related_reasons:[...reasons,...(following?['FOLLOW' as const]:[])]});
   },
   async save(input:Input&{body:unknown}):Promise<WorkbenchFollowResult>{
    const body=followCommand(input.body),requested=followItem({kind:input.kind,id:input.id});
-   const initial=await authorize(pool,input);
+   const initial=await authorize(reader,input);
    const command={...body,requested_item:requested,action:PURPOSE,source_intake_id:initial.requestedAnchor,
     ticket_id:requested.kind==='ticket'?requested.id:null,review_id:requested.kind==='review'?requested.id:null};
    const outcome=await ledger.execute({command,receiptType:PURPOSE,authorize:tx=>authorize(tx,input),afterReceiptLock:tx=>authorize(tx,input),run:async(tx,context)=>{
@@ -152,7 +154,7 @@ export function createWorkbenchFollow({pool,query,reviews,manualReviewEnabled=fa
    if(outcome.ok!==true){const code=outcome.error.code.replace(/^P2_016_/,'');failP2016(code,code==='NOT_FOUND'?404:code==='FORBIDDEN'?403:code==='DISABLED'||code==='ACTION_FAILED'?503:409);}return publicP2016(result(outcome));
   },
   async receipt(input:Input&{commandId:unknown}):Promise<WorkbenchFollowReceipt>{
-   return transactionP2016(pool,async tx=>{
+   return workbenchTransactionP2016(pool,async tx=>{
     const c=await authorize(tx,input),id=uuidP2016(input.commandId),base={client_command_id:id,requested_item:c.requested};
     const row=(await tx.query<{state:string;result_snapshot:unknown;error_code:string;retryable:boolean}>(`SELECT state,result_snapshot,error_code,retryable FROM pilot_ticket.ticket_command_receipt WHERE command_scope=$1 AND client_command_id=$2::uuid AND command_type=$3 AND actor_principal_id=$4::uuid AND source_intake_id=$5::uuid
       AND ticket_id IS NOT DISTINCT FROM $6::uuid AND review_id IS NOT DISTINCT FROM $7::uuid`,['P2_016:'+c.principal.principal_id,id,PURPOSE,c.principal.principal_id,c.requestedAnchor,c.requested.kind==='ticket'?c.requested.id:null,c.requested.kind==='review'?c.requested.id:null])).rows[0];

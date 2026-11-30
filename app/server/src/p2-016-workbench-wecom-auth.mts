@@ -1,3 +1,4 @@
+import { workbenchQuery, WorkbenchStorageError, rethrowWorkbenchPortStorageFailure } from './workbench-errors.mjs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { PostgresTransaction } from './platform/postgres-pool.mjs';
 import type {ApplicationMemberVerifier} from './wecom-application-member.mjs';
@@ -148,10 +149,18 @@ export function createWeComWorkbenchAuthentication({
   const rawUserIdByPrincipal = new Map<string, string>();
 
   async function audit({ sessionId = null, principalId = null, identityHash = null, eventType, reasonCode, providerErrcode = null }: AuditInput) {
-    await pool.query(`INSERT INTO pilot_ticket.workbench_auth_event
+    await workbenchQuery(pool, `INSERT INTO pilot_ticket.workbench_auth_event
       (session_id,principal_id,identity_hash,event_type,reason_code,provider_errcode)
       VALUES ($1::uuid,$2::uuid,$3,$4,$5,$6)`,
     [sessionId, principalId, identityHash, eventType, reasonCode, providerErrcode]);
+  }
+
+  async function auditRejectedCallback(input: AuditInput) {
+    try { await audit(input); }
+    catch (error) {
+      if (!(error instanceof WorkbenchStorageError)) throw error;
+      console.error(JSON.stringify({event:'WORKBENCH_AUTH_REJECTION_AUDIT_FAILED'}));
+    }
   }
 
   async function refreshIdentityMapping() {
@@ -160,9 +169,9 @@ export function createWeComWorkbenchAuthentication({
     mappingDigest = null;
     principalByUserId.clear();
     rawUserIdByPrincipal.clear();
-    const schema = await pool.query("SELECT 1 FROM platform.schema_migration WHERE migration_id='035_p2_016_workbench_wecom_auth'");
+    const schema = await workbenchQuery(pool, "SELECT 1 FROM platform.schema_migration WHERE migration_id='035_p2_016_workbench_wecom_auth'");
     if (schema.rowCount !== 1) throw new Error('WORKBENCH_AUTH_SCHEMA_NOT_READY');
-    const result = await pool.query<{ principal_id: string; wecom_user_id: string }>(`SELECT DISTINCT p.id::text AS principal_id,p.wecom_user_id
+    const result = await workbenchQuery<{ principal_id: string; wecom_user_id: string }>(pool, `SELECT DISTINCT p.id::text AS principal_id,p.wecom_user_id
       FROM pilot_ticket.pilot_principal p
       JOIN pilot_ticket.pilot_principal_role r ON r.principal_id=p.id
       WHERE p.is_active AND r.role=ANY($1::text[])
@@ -218,7 +227,7 @@ export function createWeComWorkbenchAuthentication({
     const browserBinding = random();
     const created = Number(now());
     const expires = created + STATE_TTL_MS;
-    await pool.query(`INSERT INTO pilot_ticket.workbench_login_intent
+    await workbenchQuery(pool, `INSERT INTO pilot_ticket.workbench_login_intent
       (state_hash,browser_binding_hash,return_path,created_epoch_ms,created_at,expires_epoch_ms,expires_at)
       VALUES ($1,$2,$3,$4,platform.local_from_epoch_ms($4),$5,platform.local_from_epoch_ms($5))`,
     [hash(state), hash(browserBinding), returnPath, created, expires]);
@@ -247,19 +256,19 @@ export function createWeComWorkbenchAuthentication({
     if (typeof code !== 'string' || !code || typeof state !== 'string' || !state || !browserBinding) {
       fail(WORKBENCH_ERROR_CODES.authStateInvalid, 400);
     }
-    const consumed = await pool.query<{ return_path: string }>(`UPDATE pilot_ticket.workbench_login_intent
+    const consumed = await workbenchQuery<{ return_path: string }>(pool, `UPDATE pilot_ticket.workbench_login_intent
       SET consumed_epoch_ms=$3,consumed_at=platform.local_from_epoch_ms($3)
       WHERE state_hash=$1 AND browser_binding_hash=$2 AND consumed_epoch_ms IS NULL AND expires_epoch_ms>$3
       RETURNING return_path`, [hash(state), hash(browserBinding), Number(now())]);
     if (consumed.rowCount !== 1) {
-      await audit({ eventType: 'LOGIN_REJECTED', reasonCode: 'STATE_INVALID' });
+      await auditRejectedCallback({ eventType: 'LOGIN_REJECTED', reasonCode: 'STATE_INVALID' });
       fail(WORKBENCH_ERROR_CODES.authStateInvalid, 400);
     }
     let identity;
     try {
       identity = await resolveCode(code);
     } catch {
-      await audit({ eventType: 'OAUTH_FAILED', reasonCode: 'OAUTH_PROVIDER_FAILED' });
+      await auditRejectedCallback({ eventType: 'OAUTH_FAILED', reasonCode: 'OAUTH_PROVIDER_FAILED' });
       fail(WORKBENCH_ERROR_CODES.authFailed, 502);
     }
     const userid = identity?.userid;
@@ -267,14 +276,14 @@ export function createWeComWorkbenchAuthentication({
     const identityHash = typeof userid === 'string'
       ? createHmac('sha256',identityHashKey).update(JSON.stringify(['workbench-identity-v1',corpId,agentId,userid])).digest('hex') : null;
     if (!principalId || !UUID.test(principalId)) {
-      await audit({ identityHash, eventType: 'LOGIN_REJECTED', reasonCode: 'PRINCIPAL_NOT_ALLOWED' });
+      await auditRejectedCallback({ identityHash, eventType: 'LOGIN_REJECTED', reasonCode: 'PRINCIPAL_NOT_ALLOWED' });
       fail(WORKBENCH_ERROR_CODES.forbidden, 403);
     }
     const sessionToken = random();
     const csrfToken = random();
     const issued = Number(now());
     const expires = issued + absoluteTtlMs;
-    const session = await pool.query<{ session_id: string }>(`INSERT INTO pilot_ticket.workbench_auth_session
+    const session = await workbenchQuery<{ session_id: string }>(pool, `INSERT INTO pilot_ticket.workbench_auth_session
       (session_token_hash,csrf_token_hash,principal_id,identity_hash,created_at,created_epoch_ms,last_seen_at,last_seen_epoch_ms,expires_epoch_ms,expires_at)
       VALUES ($1,$2,$3::uuid,$4,platform.local_from_epoch_ms($5),$5,platform.local_from_epoch_ms($5),$5,$6,platform.local_from_epoch_ms($6)) RETURNING session_id::text`,
     [hash(sessionToken), hash(csrfToken), principalId, identityHash, issued, expires]);
@@ -294,7 +303,7 @@ export function createWeComWorkbenchAuthentication({
     const sessionToken = readCookie(request, SESSION_COOKIE);
     if (!sessionToken) return null;
     const currentEpoch = Number(nowMs(now));
-    const result = await pool.query<AuthSessionRow>(`SELECT s.session_id::text,s.principal_id::text,s.csrf_token_hash,
+    const result = await workbenchQuery<AuthSessionRow>(pool, `SELECT s.session_id::text,s.principal_id::text,s.csrf_token_hash,
         s.last_seen_epoch_ms::text,s.expires_epoch_ms::text,s.expires_at,p.is_active,
         COALESCE(bool_or(r.role=ANY($2::text[])),false) AS can_work
       FROM pilot_ticket.workbench_auth_session s
@@ -307,32 +316,36 @@ export function createWeComWorkbenchAuthentication({
     const row = (result.rows[0] as (typeof result.rows)[number]);
     const expires = Number(row.expires_epoch_ms);
     const lastSeen = Number(row.last_seen_epoch_ms);
-    if (!row.is_active || row.can_work !== true) {
-      const revokedEpoch = Number(nowMs(now));
-      await pool.query(`UPDATE pilot_ticket.workbench_auth_session
-        SET state='REVOKED',revoked_epoch_ms=$2,revoked_at=platform.local_from_epoch_ms($2)
-        WHERE session_id=$1::uuid AND state='ACTIVE'`, [row.session_id, revokedEpoch]);
-      await audit({ sessionId: row.session_id, principalId: row.principal_id,
-        eventType: 'SESSION_REVOKED', reasonCode: row.is_active ? 'ROLE_REMOVED' : 'PRINCIPAL_DISABLED' });
+    const expired = Math.max(currentEpoch, Number(nowMs(now))) >= expires ? 'ABSOLUTE_TTL'
+      : currentEpoch - lastSeen > idleTtlMs ? 'IDLE_TTL' : null;
+    if (!row.is_active || row.can_work !== true || expired) {
+      try {
+        if (!row.is_active || row.can_work !== true) {
+          await workbenchQuery(pool, `UPDATE pilot_ticket.workbench_auth_session
+            SET state='REVOKED',revoked_epoch_ms=$2,revoked_at=platform.local_from_epoch_ms($2)
+            WHERE session_id=$1::uuid AND state='ACTIVE'`, [row.session_id, Number(nowMs(now))]);
+          await audit({ sessionId: row.session_id, principalId: row.principal_id,
+            eventType: 'SESSION_REVOKED', reasonCode: row.is_active ? 'ROLE_REMOVED' : 'PRINCIPAL_DISABLED' });
+        } else if (expired) {
+          await workbenchQuery(pool, `UPDATE pilot_ticket.workbench_auth_session
+            SET state='EXPIRED',last_seen_epoch_ms=$2,last_seen_at=platform.local_from_epoch_ms($2)
+            WHERE session_id=$1::uuid AND state='ACTIVE'`, [row.session_id, currentEpoch]);
+          await audit({ sessionId: row.session_id, principalId: row.principal_id, eventType: 'SESSION_EXPIRED', reasonCode: expired });
+        }
+      } catch (error) {
+        if (!(error instanceof WorkbenchStorageError)) throw error;
+        fail(WORKBENCH_ERROR_CODES.unauthenticated, 401);
+      }
       return null;
     }
-    if (currentEpoch >= expires) {
-      await pool.query(`UPDATE pilot_ticket.workbench_auth_session
-        SET state='EXPIRED',last_seen_epoch_ms=$2,last_seen_at=platform.local_from_epoch_ms($2)
+    try {
+      await workbenchQuery(pool, `UPDATE pilot_ticket.workbench_auth_session
+        SET last_seen_epoch_ms=$2,last_seen_at=platform.local_from_epoch_ms($2)
         WHERE session_id=$1::uuid AND state='ACTIVE'`, [row.session_id, currentEpoch]);
-      await audit({ sessionId: row.session_id, principalId: row.principal_id, eventType: 'SESSION_EXPIRED', reasonCode: 'ABSOLUTE_TTL' });
-      return null;
+    } catch (error) {
+      if (Number(nowMs(now)) >= expires) fail(WORKBENCH_ERROR_CODES.unauthenticated, 401);
+      throw error;
     }
-    if (currentEpoch - lastSeen > idleTtlMs) {
-      await pool.query(`UPDATE pilot_ticket.workbench_auth_session
-        SET state='EXPIRED',last_seen_epoch_ms=$2,last_seen_at=platform.local_from_epoch_ms($2)
-        WHERE session_id=$1::uuid AND state='ACTIVE'`, [row.session_id, currentEpoch]);
-      await audit({ sessionId: row.session_id, principalId: row.principal_id, eventType: 'SESSION_EXPIRED', reasonCode: 'IDLE_TTL' });
-      return null;
-    }
-    await pool.query(`UPDATE pilot_ticket.workbench_auth_session
-      SET last_seen_epoch_ms=$2,last_seen_at=platform.local_from_epoch_ms($2)
-      WHERE session_id=$1::uuid AND state='ACTIVE'`, [row.session_id, currentEpoch]);
     const csrf = readCookie(request, CSRF_COOKIE);
     return Object.freeze({ principal_id: row.principal_id, auth_method: 'COOKIE', employee_authenticated:true as const, expires_at: row.expires_at,
       expires_epoch_ms: row.expires_epoch_ms, csrf_token: secureEqual(hash(csrf ?? ''), row.csrf_token_hash) ? csrf : null,
@@ -368,7 +381,7 @@ export function createWeComWorkbenchAuthentication({
     }
     const sessionToken = readCookie(request, SESSION_COOKIE);
     if (sessionToken) {
-      const current = await pool.query<Pick<AuthSessionRow, 'session_id' | 'principal_id' | 'csrf_token_hash'>>(`SELECT session_id::text,principal_id::text,csrf_token_hash FROM pilot_ticket.workbench_auth_session
+      const current = await workbenchQuery<Pick<AuthSessionRow, 'session_id' | 'principal_id' | 'csrf_token_hash'>>(pool, `SELECT session_id::text,principal_id::text,csrf_token_hash FROM pilot_ticket.workbench_auth_session
         WHERE session_token_hash=$1 AND state='ACTIVE'`, [hash(sessionToken)]);
       if (current.rowCount === 1) {
         const csrfCookie = readCookie(request, CSRF_COOKIE);
@@ -377,7 +390,7 @@ export function createWeComWorkbenchAuthentication({
           fail(WORKBENCH_ERROR_CODES.csrfInvalid, 403);
         }
         const currentEpoch = Number(nowMs(now));
-        await pool.query(`UPDATE pilot_ticket.workbench_auth_session
+        await workbenchQuery(pool, `UPDATE pilot_ticket.workbench_auth_session
           SET state='REVOKED',revoked_epoch_ms=$2,revoked_at=platform.local_from_epoch_ms($2)
           WHERE session_id=$1::uuid AND state='ACTIVE'`, [(current.rows[0] as (typeof current.rows)[number]).session_id, currentEpoch]);
         await audit({ sessionId: (current.rows[0] as (typeof current.rows)[number]).session_id, principalId: (current.rows[0] as (typeof current.rows)[number]).principal_id,
@@ -423,19 +436,19 @@ export function createWeComWorkbenchAuthentication({
     if(!profileReader)fail(WORKBENCH_ERROR_CODES.authNotReady,503);
     const principalId=authContext&&typeof authContext==='object'?Reflect.get(authContext,'principal_id'):null;
     if(typeof principalId!=='string')fail(WORKBENCH_ERROR_CODES.unauthenticated,401);
-    const current=async()=>{const guard=currentSessionPredicate(authContext,principalId);const row=(await pool.query<{current:boolean}>('SELECT '+guard.sql+' AS current',guard.values)).rows[0];if(row?.current!==true)fail(WORKBENCH_ERROR_CODES.unauthenticated,401);};
+    const current=async()=>{const guard=currentSessionPredicate(authContext,principalId);const row=(await workbenchQuery<{current:boolean}>(pool, 'SELECT '+guard.sql+' AS current',guard.values)).rows[0];if(row?.current!==true)fail(WORKBENCH_ERROR_CODES.unauthenticated,401);};
     await current();
     const entry=[...principalByUserId].find(([,id])=>id===principalId);
     const rawUserId=rawUserIdByPrincipal.get(principalId);
     if(!entry||!rawUserId)fail(WORKBENCH_ERROR_CODES.unauthenticated,401);
-    const member=await profileReader(entry[0]).catch(()=>fail(WORKBENCH_ERROR_CODES.authNotReady,503));
+    const member=await profileReader(entry[0]).catch(error=>{rethrowWorkbenchPortStorageFailure(error);return fail(WORKBENCH_ERROR_CODES.authNotReady,503);});
     await current();ensureReady();
     if(principalByUserId.get(entry[0])!==principalId||rawUserIdByPrincipal.get(principalId)!==rawUserId||!member||member.openUserId!==entry[0])fail(WORKBENCH_ERROR_CODES.unauthenticated,401);
     const name=member.displayName;
     if(typeof name==='string'&&name.trim()&&[...name].length<=128&&!/[\x00-\x1f\x7f<>]/u.test(name)){
       // Refresh display metadata for this verified employee only. Assignment and authorization stay ID-based.
       const guard=currentSessionPredicate(authContext,principalId,4);
-      const updated=await pool.query(`UPDATE pilot_ticket.pilot_principal SET display_name=$2,
+      const updated=await workbenchQuery(pool, `UPDATE pilot_ticket.pilot_principal SET display_name=$2,
         updated_at=CASE WHEN display_name IS DISTINCT FROM $2 THEN platform.local_now() ELSE updated_at END
         WHERE id=$1::uuid AND wecom_user_id=$3 AND ${guard.sql} RETURNING id`,[principalId,name.trim(),rawUserId,...guard.values]);
       if(updated.rowCount!==1)fail(WORKBENCH_ERROR_CODES.unauthenticated,401);
@@ -449,7 +462,7 @@ export function createWeComWorkbenchAuthentication({
     const entry=[...principalByUserId].find(([,id])=>id===principalId);
     const rawUserId=rawUserIdByPrincipal.get(principalId);
     if(!entry||!rawUserId)fail(WORKBENCH_ERROR_CODES.notFound,404);
-    const member=await profileReader(entry[0]).catch(()=>fail('P2_016_PROVIDER_UNAVAILABLE',503));
+    const member=await profileReader(entry[0]).catch(error=>{rethrowWorkbenchPortStorageFailure(error);return fail('P2_016_PROVIDER_UNAVAILABLE',503);});
     ensureReady();
     if(principalByUserId.get(entry[0])!==principalId||rawUserIdByPrincipal.get(principalId)!==rawUserId)fail(WORKBENCH_ERROR_CODES.notFound,404);
     if(!member||member.openUserId!==entry[0])fail('P2_016_PROVIDER_UNAVAILABLE',503);

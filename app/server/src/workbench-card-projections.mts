@@ -1,3 +1,4 @@
+import { workbenchQuery } from './workbench-errors.mjs';
 import type {WorkbenchSessionPredicate} from './p2-016-workbench-wecom-auth.mjs';
 import {WorkbenchError,WORKBENCH_ERROR_CODES} from './p2-006-workbench-query.mjs';
 import type {WorkbenchCard, WorkbenchService, WorkbenchServiceCatalog} from '../../../contracts/web01_workbench_contracts.js';
@@ -155,13 +156,13 @@ function checkReadProof(proof:ReadProof|undefined):asserts proof is ReadProof {
 /** Final read-only snapshot; never authenticate again or refresh last_seen. */
 export async function verifyWorkbenchReadAccess(pool:PostgresTransaction,access:WorkbenchReadAccess):Promise<void>{
   const scope=await access.authority(),session=access.session?.(4)??{sql:'TRUE',values:[]};
-  const proof=(await pool.query<ReadProof>('SELECT '+proofColumns(2,3,session.sql,1),[scope.values[1],[...scope.roles],[...scope.teams],...session.values])).rows[0];
+  const proof=(await workbenchQuery<ReadProof>(pool, 'SELECT '+proofColumns(2,3,session.sql,1),[scope.values[1],[...scope.roles],[...scope.teams],...session.values])).rows[0];
   checkReadProof(proof);
 }
 /** One page-wide source read, joined to the current authorized canonical relation. */
 export async function readWorkbenchCardProjections(pool:PostgresTransaction,authorizedCardsSql:string,access:WorkbenchReadAccess,items:WorkbenchCard[],catalog:ServiceCatalog|null,manualReportsEnabled:boolean,finalRouteCheck?:()=>Promise<void>):Promise<WorkbenchCard[]> {
   if(!items.length&&!access.groupCounts){await verifyWorkbenchReadAccess(pool,access);return items;}
-  const schema=await pool.query<{web:boolean}>("SELECT to_regclass('intake.web_submission') IS NOT NULL AND to_regclass('intake.web_request_binding') IS NOT NULL AS web");
+  const schema=await workbenchQuery<{web:boolean}>(pool, "SELECT to_regclass('intake.web_submission') IS NOT NULL AND to_regclass('intake.web_request_binding') IS NOT NULL AS web");
   const web=schema.rows[0]?.web===true;
   const webJoins=web?`LEFT JOIN intake.web_request_binding b ON b.intake_id=i.id AND b.revoked_at IS NULL AND b.retention_until>platform.local_now()
     LEFT JOIN LATERAL (SELECT s.id::text AS submission_id,s.safe_content->>'service_code' AS code FROM intake.web_submission s
@@ -222,7 +223,7 @@ export async function readWorkbenchCardProjections(pool:PostgresTransaction,auth
     ) source
   ) material ON TRUE)`;
   const requested=JSON.stringify(items.map(({kind,id,intake_id})=>({kind,id,intake_id})));
-  const result=await pool.query<ProjectionRow>(projectionSql+' SELECT * FROM projected_sources',[...currentAuthority.values,requested,manualReportsEnabled]);
+  const result=await workbenchQuery<ProjectionRow>(pool, projectionSql+' SELECT * FROM projected_sources',[...currentAuthority.values,requested,manualReportsEnabled]);
   await access.finalRouteCheck?.();
   const current=await access.authority(),session=access.session?.(8)??{sql:'TRUE',values:[]};
   const counts=access.groupCounts;
@@ -238,7 +239,7 @@ export async function readWorkbenchCardProjections(pool:PostgresTransaction,auth
       FROM (${pageParameters(counts.pageSql)}) page),'[]'::jsonb)=$${expectedPageParameter}::jsonb AS page_matches`:'';
   // Current session, role/team snapshot and canonical item READ share the last
   // statement, after all source and detail-route waits. Nothing async follows.
-  const proof=(await pool.query<ReadProof&{group_counts?:{completed:number;dismissed:number};page_matches?:boolean;items:{kind:string;id:string;status:string;stage_entered_at:string|null;safety_signature:string;closure_evidence:ClosureEvidence|null}[]}>(projectionSql+`
+  const proof=(await workbenchQuery<ReadProof&{group_counts?:{completed:number;dismissed:number};page_matches?:boolean;items:{kind:string;id:string;status:string;stage_entered_at:string|null;safety_signature:string;closure_evidence:ClosureEvidence|null}[]}>(pool, projectionSql+`
     SELECT ${proofColumns(6,7,session.sql)},COALESCE((SELECT jsonb_agg(jsonb_build_object(
       'kind',c.kind,'id',c.id,'status',c.status,'safety_signature',c.safety_signature,'closure_evidence',selected.closure_evidence,'stage_entered_at',
       CASE WHEN state.new_status=c.status THEN to_char(state.created_at,'YYYY-MM-DD HH24:MI:SS') END))

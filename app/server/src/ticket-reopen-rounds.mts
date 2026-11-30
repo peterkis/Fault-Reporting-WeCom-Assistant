@@ -1,3 +1,4 @@
+import { rethrowWorkbenchStorageFailure, workbenchQuery } from './workbench-errors.mjs';
 import type {PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {TicketActor,TicketActionAfterHook} from './p1-006-ticket-state-actions.mjs';
 import {createTicketActionService} from './p1-006-ticket-state-actions.mjs';
@@ -5,7 +6,7 @@ import {failP2016} from './p2-016-domain-contracts.mjs';
 export interface CompletedTicketRound {id:string;ticket_id:string;source_intake_id:string;cycle_no:number;staff_completion_event_id:string;completed_by:string;resolver_team_id:string;ticket_no:string;version:number;status:string}
 export type TicketReopenOrigin='WEB_REPORTER'|'BOT_REPORTER'|'STAFF';
 export async function reopenRoundsSchemaReady(tx:PostgresTransaction){
- try{return (await tx.query("SELECT 1 FROM platform.schema_migration WHERE migration_id='043_ticket_reopen_rounds'")).rowCount===1;}catch{return false;}
+ try{return (await tx.query("SELECT 1 FROM platform.schema_migration WHERE migration_id='043_ticket_reopen_rounds'")).rowCount===1;}catch(error){rethrowWorkbenchStorageFailure(error);return false;}
 }
 // Only an actual shared reopen basis permits a new round's first explicit acceptance.
 // Legacy REOPENED rows and merely seeded incomplete cycles retain their previous contract.
@@ -25,7 +26,7 @@ export async function unassignedReopenedRound(tx:PostgresTransaction,ticketId:st
 }
 export async function reopenedRoundFollowUp(tx:PostgresTransaction,ticketId:string,principalId:string):Promise<{origin:TicketReopenOrigin;is_previous_handler:boolean;awaiting_acceptance:true}|null>{
  if(!await unassignedReopenedRound(tx,ticketId))return null;
- const selected=await tx.query<{origin:TicketReopenOrigin;completed_by:string}>(`SELECT r.origin,e.operator_id AS completed_by
+ const selected=await workbenchQuery<{origin:TicketReopenOrigin;completed_by:string}>(tx, `SELECT r.origin,e.operator_id AS completed_by
   FROM pilot_ticket.ticket t JOIN pilot_ticket.ticket_handling_cycle c ON c.id=t.current_handling_cycle_id AND c.ticket_id=t.id
   JOIN pilot_ticket.ticket_cycle_reopen r ON r.new_cycle_id=c.id AND r.ticket_id=t.id
   JOIN pilot_ticket.ticket_event e ON e.event_id=r.completion_event_id AND e.ticket_id=t.id

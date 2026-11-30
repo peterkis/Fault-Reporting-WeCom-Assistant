@@ -83,11 +83,11 @@ function cookieValue(headers, name) {
   return item?.slice(name.length + 1).split(';', 1)[0] ?? null;
 }
 
-test('workbench WeCom auth creates QR redirect, consumes state once, and persists a session', async () => {
+test('workbench WeCom auth creates QR redirect, consumes state once, and persists a session', async t => {
   const pool = fakePool();
-  let revokeDuringProfile=false;
+  let revokeDuringProfile=false,profileFault=null;
   const auth = createWeComWorkbenchAuthentication({ pool, publicOrigin: origin, corpId: 'ww-test', agentId: '1000001',
-    profileReader:async id=>{assert.equal(id,'open-staff');if(revokeDuringProfile)pool.state.session.state='REVOKED';return {openUserId:id,displayName:'合成姓名',departmentName:'合成信息科',checkedEpochMs:'1000000'};},
+    profileReader:async id=>{assert.equal(id,'open-staff');if(profileFault)throw profileFault;if(revokeDuringProfile)pool.state.session.state='REVOKED';return {openUserId:id,displayName:'合成姓名',departmentName:'合成信息科',checkedEpochMs:'1000000'};},
     identityHashKey:'synthetic-identity-key-1234567890',
     accessTokenProvider: async () => 'token', fetchImpl: async url => url.pathname.endsWith('/batch/userid_to_openuserid')
       ? response({ errcode: 0, open_userid_list: [{ userid: 'staff-raw', open_userid: 'open-staff' }] })
@@ -127,6 +127,36 @@ test('workbench WeCom auth creates QR redirect, consumes state once, and persist
   assert.equal(context.csrf_token, csrfCookie);
   assert.deepEqual(await auth.currentDisplay(context),{name:'合成姓名',department:'合成信息科'});
   assert.equal(pool.state.displayName,'合成姓名');
+  try {
+    profileFault=new WorkbenchError('WORKBENCH_STORAGE_FAILED',503);
+    await assert.rejects(auth.currentDisplay(context),{code:'WORKBENCH_STORAGE_FAILED',status:503});
+    await assert.rejects(auth.colleagueDepartment(context.principal_id),{code:'WORKBENCH_STORAGE_FAILED',status:503});
+    profileFault=new Error('ordinary provider failure');
+    await assert.rejects(auth.currentDisplay(context),{code:'WORKBENCH_AUTH_NOT_READY',status:503});
+    await assert.rejects(auth.colleagueDepartment(context.principal_id),{code:'P2_016_PROVIDER_UNAVAILABLE',status:503});
+  } finally { profileFault=null; }
+  const query = pool.query.bind(pool);
+  const authenticatedRequest = {headers:{cookie:`__Host-wecom_workbench_session=${sessionCookie}`}};
+  for (const [sqlFragment, operation] of [
+    [' AS current', () => auth.currentDisplay(context)],
+    ['FROM pilot_ticket.workbench_auth_session s', () => auth.authenticate(authenticatedRequest)],
+    ['SET last_seen_epoch_ms', () => auth.authenticate(authenticatedRequest)],
+  ]) {
+    const fault = t.mock.method(pool, 'query', (sql, values) => {
+      if (sql.includes(sqlFragment)) throw new Error('private session query diagnostic');
+      return query(sql, values);
+    });
+    try { await assert.rejects(operation, {code:'WORKBENCH_STORAGE_FAILED',status:503}); }
+    finally { fault.mock.restore(); }
+  }
+  const expiry = pool.state.session.expires;
+  pool.state.session.expires = 1_000_000;
+  const expireFault = t.mock.method(pool, 'query', (sql, values) => {
+    if (sql.includes("SET state='EXPIRED'")) throw new Error('expiry bookkeeping failed');
+    return query(sql, values);
+  });
+  try { await assert.rejects(auth.authenticate(authenticatedRequest), {code:'WORKBENCH_UNAUTHENTICATED',status:401}); }
+  finally { expireFault.mock.restore(); pool.state.session.expires = expiry; }
   revokeDuringProfile=true;
   await assert.rejects(auth.currentDisplay(context),{code:WORKBENCH_ERROR_CODES.unauthenticated});
   pool.state.session.state='ACTIVE';revokeDuringProfile=false;
@@ -146,6 +176,29 @@ test('workbench WeCom auth creates QR redirect, consumes state once, and persist
     }),
     error => error instanceof WorkbenchError && error.code === WORKBENCH_ERROR_CODES.forbidden,
   );
+
+  const deniedStart = responseRecorder();
+  await auth.unauthenticatedHandler({request:{method:'GET',headers:{}},response:deniedStart,url:new URL(origin+'/workbench')});
+  const deniedState = new URL(deniedStart.headers.location).searchParams.get('state');
+  const deniedCookie = cookieValue(deniedStart.headers,'__Host-wecom_workbench_intent');
+  const deniedResponse = responseRecorder();
+  const callbackDenied = () => auth.unauthenticatedHandler({
+    request:{method:'GET',headers:{cookie:'__Host-wecom_workbench_intent='+deniedCookie}},response:deniedResponse,
+    url:new URL(origin+'/workbench/callback?code=raw-code&state='+deniedState),
+  });
+  let auditFailures = 0;
+  const denialAudit = t.mock.method(pool,'query',(sql,values)=>{
+    if (sql.includes('INSERT INTO pilot_ticket.workbench_auth_event') && values[4]==='PRINCIPAL_NOT_ALLOWED') {
+      auditFailures++; throw new Error('private audit diagnostic');
+    }
+    return query(sql,values);
+  });
+  try {
+    await assert.rejects(callbackDenied,{code:'WORKBENCH_FORBIDDEN',status:403});
+    assert.equal(auditFailures,1);
+    assert.equal(deniedResponse.headers?.['set-cookie'],undefined);
+    await assert.rejects(callbackDenied,{code:'WORKBENCH_AUTH_STATE_INVALID',status:400});
+  } finally { denialAudit.mock.restore(); }
 
   const loggedOut = responseRecorder();
   await auth.unauthenticatedHandler({

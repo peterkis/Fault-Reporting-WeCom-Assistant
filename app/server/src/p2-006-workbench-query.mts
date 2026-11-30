@@ -1,6 +1,9 @@
+import { WorkbenchError, WORKBENCH_ERROR_CODES, workbenchQuery } from './workbench-errors.mjs';
 import type { LocalDateTime } from '../../../contracts/time_contracts.js';
 import type { PostgresTransaction } from './platform/postgres-pool.mjs';
 import type { WorkbenchAuthorizationAdapter, WorkbenchPrincipal } from './p2-006-workbench-authorization.mjs';
+
+export { WorkbenchError, WORKBENCH_ERROR_CODES } from './workbench-errors.mjs';
 
 export type WorkbenchListState = 'open' | 'waiting_human' | 'mine' | 'unassigned' | 'waiting_user' | 'failed_delivery' | 'ended';
 export interface WorkbenchAuthContext {
@@ -35,35 +38,6 @@ const CURSOR_PATTERN = /^[A-Za-z0-9_-]{16,1024}$/u;
 const FILTERS = new Set<WorkbenchListState>(['open', 'waiting_human', 'mine', 'unassigned', 'waiting_user', 'failed_delivery', 'ended']);
 const AUDIENCES = new Set(['WORKBENCH', 'RESTRICTED_ADMIN']);
 
-export const WORKBENCH_ERROR_CODES = Object.freeze({
-  disabled: 'WORKBENCH_DISABLED', unauthenticated: 'WORKBENCH_UNAUTHENTICATED', authExpired: 'WORKBENCH_AUTH_EXPIRED',
-  forbidden: 'WORKBENCH_FORBIDDEN', notFound: 'WORKBENCH_NOT_FOUND', csrfInvalid: 'WORKBENCH_CSRF_INVALID',
-  authStateInvalid: 'WORKBENCH_AUTH_STATE_INVALID', authFailed: 'WORKBENCH_AUTH_FAILED', authNotReady: 'WORKBENCH_AUTH_NOT_READY',
-  authBusy: 'WORKBENCH_AUTH_BUSY',
-  authRateLimited: 'WORKBENCH_AUTH_RATE_LIMITED',
-  originInvalid: 'WORKBENCH_ORIGIN_INVALID', contentTypeInvalid: 'WORKBENCH_CONTENT_TYPE_INVALID',
-  requestTooLarge: 'WORKBENCH_REQUEST_TOO_LARGE', requestInvalid: 'WORKBENCH_REQUEST_INVALID',
-  cursorInvalid: 'WORKBENCH_CURSOR_INVALID', pageLimitInvalid: 'WORKBENCH_PAGE_LIMIT_INVALID',
-  versionConflict: 'WORKBENCH_VERSION_CONFLICT', idempotencyMismatch: 'WORKBENCH_IDEMPOTENCY_MISMATCH',
-  attachmentNotAvailable: 'WORKBENCH_ATTACHMENT_NOT_AVAILABLE', incidentNotAvailable: 'WORKBENCH_INCIDENT_NOT_AVAILABLE',
-  externalSendDisabled: 'WORKBENCH_EXTERNAL_SEND_DISABLED',
-  deliveryRetryForbidden: 'WORKBENCH_DELIVERY_RETRY_FORBIDDEN',
-  deliveryReconciliationRequired: 'WORKBENCH_DELIVERY_RECONCILIATION_REQUIRED',
-  sseUnavailable: 'WORKBENCH_SSE_UNAVAILABLE', storageFailed: 'WORKBENCH_STORAGE_FAILED',
-  readIndexGap: 'P2_006_READ_INDEX_GAP',
-});
-
-export class WorkbenchError extends Error {
-  declare code: string;
-  declare status: number;
-  constructor(code: string, status = 400) {
-    super(code);
-    this.name = 'WorkbenchError';
-    this.code = code;
-    this.status = status;
-  }
-}
-
 function fail(code: string = WORKBENCH_ERROR_CODES.requestInvalid, status = 400): never { throw new WorkbenchError(code, status); }
 function uuid(value: unknown): string { if (typeof value !== 'string' || !UUID_PATTERN.test(value)) fail(); return value.toLowerCase(); }
 function integer(value: string | number | null | undefined, fallback: number, maximum: number): number {
@@ -74,7 +48,7 @@ function integer(value: string | number | null | undefined, fallback: number, ma
 function bigintString(value: unknown, { allowZero = true }: { allowZero?: boolean } = {}): string {
   if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'bigint') fail();
   const text = String(value);
-  if (!/^(0|[1-9][0-9]{0,18})$/u.test(text) || (!allowZero && text === '0')) fail();
+  if (!/^(0|[1-9][0-9]{0,18})$/u.test(text) || BigInt(text) > 9223372036854775807n || (!allowZero && text === '0')) fail();
   return text;
 }
 function localDateTime(value: unknown): LocalDateTime {
@@ -101,7 +75,7 @@ export function decodeConversationCursor(value: unknown) {
     // The existing version/key and field validators below reject malformed JSON.
     const parsed = JSON.parse(Buffer.from(value, 'base64url').toString('utf8')) as { v?: unknown; t?: unknown; s?: unknown } | null;
     if (!parsed || parsed.v !== 1 || Object.keys(parsed).sort().join(',') !== 's,t,v') fail(WORKBENCH_ERROR_CODES.cursorInvalid);
-    return Object.freeze({ last_activity_at: localDateTime(parsed.t), session_id: uuid(parsed.s) });
+    return Object.freeze({ last_activity_at: assertLocalDateTime(parsed.t), session_id: uuid(parsed.s) });
   } catch (error) {
     if (error instanceof WorkbenchError) throw error;
     fail(WORKBENCH_ERROR_CODES.cursorInvalid);
@@ -244,8 +218,7 @@ export function createConversationWorkbenchQueryService({
     || (nowEpochMs !== null && typeof nowEpochMs !== 'function') || typeof now !== 'function') {
     throw new TypeError('Workbench query service configuration is invalid.');
   }
-  // Constructor guards prove these captured ports exist. Guard-proven type assertions
-  // erase to the original access expressions without adding runtime aliases.
+  const database = pool;
   function currentEpochMs() {
     if (nowEpochMs !== null) return assertEpochMsString(nowEpochMs());
     const value = now();
@@ -293,10 +266,7 @@ export function createConversationWorkbenchQueryService({
       clauses.push(`(s.last_activity_at, s.id) < ($${values.length - 1}::timestamp without time zone, $${values.length}::uuid)`);
     }
     values.push(pageSize + 1);
-    let result;
-    try {
-      result = await (pool as PostgresTransaction).query<WorkbenchRow>(`${baseSelect()} WHERE ${clauses.join(' AND ')} ORDER BY s.last_activity_at DESC, s.id DESC LIMIT $${values.length}`, values);
-    } catch { fail(WORKBENCH_ERROR_CODES.storageFailed, 500); }
+    const result = await workbenchQuery<WorkbenchRow>(database, `${baseSelect()} WHERE ${clauses.join(' AND ')} ORDER BY s.last_activity_at DESC, s.id DESC LIMIT $${values.length}`, values);
     const hasMore = result.rows.length > pageSize;
     const rows = result.rows.slice(0, pageSize);
     const items = rows.map((row) => Object.freeze({
@@ -324,7 +294,7 @@ export function createConversationWorkbenchQueryService({
     const principal = await principalFrom(authContext);
     const id = uuid(sessionId);
     if (!await (authorize as QueryAuthorizer).authorizeSession({ principal, sessionId: id, action: 'VIEW' })) fail(WORKBENCH_ERROR_CODES.notFound, 404);
-    const result = await (pool as PostgresTransaction).query<WorkbenchRow>(`${baseSelect()} WHERE s.id = $2::uuid`, [principal.principal_id, id]);
+    const result = await workbenchQuery<WorkbenchRow>(database, `${baseSelect()} WHERE s.id = $2::uuid`, [principal.principal_id, id]);
     // PostgreSQL SELECT rowCount=1 proves the first row is present.
     if (result.rowCount !== 1) fail(WORKBENCH_ERROR_CODES.notFound, 404);
     return { principal, row: result.rows[0] as WorkbenchRow, sessionId: id };
@@ -333,7 +303,7 @@ export function createConversationWorkbenchQueryService({
   async function getConversationDetail({ authContext, sessionId }: WorkbenchDetailInput) {
     guard();
     const { principal, row } = await detailContext(authContext, sessionId);
-    const cursor = await (pool as PostgresTransaction).query<{ last_read_sequence: string; row_version: string }>('SELECT last_read_sequence::text,row_version::text FROM conversation.read_cursor WHERE principal_id=$1::uuid AND session_id=$2::uuid', [principal.principal_id, row.session_id]);
+    const cursor = await workbenchQuery<{ last_read_sequence: string; row_version: string }>(database, 'SELECT last_read_sequence::text,row_version::text FROM conversation.read_cursor WHERE principal_id=$1::uuid AND session_id=$2::uuid', [principal.principal_id, row.session_id]);
     return Object.freeze({
       session: Object.freeze({ session_id: row.session_id, status: row.status, control_mode: row.control_mode,
         generation_version: Number(row.generation_version), row_version: Number(row.row_version), last_activity_at: localDateTime(row.last_activity_at) }),
@@ -347,8 +317,10 @@ export function createConversationWorkbenchQueryService({
 
   async function listConversationItems({ authContext, sessionId, before_sequence, after_sequence, limit }: WorkbenchItemsInput = {}) {
     guard();
-    const { principal, sessionId: id } = await detailContext(authContext, sessionId);
     if (before_sequence !== undefined && after_sequence !== undefined) fail();
+    const before = before_sequence === undefined ? undefined : bigintString(before_sequence);
+    const after = after_sequence === undefined ? undefined : bigintString(after_sequence);
+    const { principal, sessionId: id } = await detailContext(authContext, sessionId);
     const pageSize = integer(limit, 50, 200);
     const audience = (authorize as QueryAuthorizer).isAdmin(principal) ? 'RESTRICTED_ADMIN' : 'WORKBENCH';
     if (!AUDIENCES.has(audience)) fail();
@@ -356,10 +328,10 @@ export function createConversationWorkbenchQueryService({
     const values: unknown[] = [id, visibility];
     let boundary = '';
     let direction = 'DESC';
-    if (before_sequence !== undefined) { values.push(bigintString(before_sequence)); boundary = `AND sequence_no < $3::bigint`; }
-    if (after_sequence !== undefined) { values.push(bigintString(after_sequence)); boundary = `AND sequence_no > $3::bigint`; direction = 'ASC'; }
+    if (before !== undefined) { values.push(before); boundary = `AND sequence_no < $3::bigint`; }
+    if (after !== undefined) { values.push(after); boundary = `AND sequence_no > $3::bigint`; direction = 'ASC'; }
     values.push(pageSize + 1);
-    const result = await (pool as PostgresTransaction).query<ItemRow>(
+    const result = await workbenchQuery<ItemRow>(database,
       `SELECT id::text, sequence_no::text, item_type, sender_kind, visibility, text, safe_content, occurred_at
          FROM conversation.item
         WHERE session_id=$1::uuid AND visibility=ANY($2::text[]) ${boundary} ${safeTimeline?'AND retention_until>platform.local_now()':''}
@@ -390,7 +362,7 @@ export function createConversationWorkbenchQueryService({
   async function listConversationDeliveries(input: WorkbenchDetailInput) {
     guard();
     const { sessionId } = await detailContext(input.authContext, input.sessionId);
-    const result = await (pool as PostgresTransaction).query<DeliveryRow>(
+    const result = await workbenchQuery<DeliveryRow>(database,
       `SELECT d.id::text AS delivery_id,d.status,d.provider AS channel,d.attempt_count,d.last_error_code,d.side_effect_state,d.sent_at
          FROM communication.message m JOIN communication.outbox o ON o.message_id=m.id JOIN communication.delivery d ON d.outbox_id=o.id
         WHERE m.session_id=$1::uuid ORDER BY d.updated_at DESC,d.id DESC LIMIT 100`, [sessionId]);

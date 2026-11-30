@@ -1,3 +1,4 @@
+import { workbenchReader, rethrowWorkbenchStorageFailure } from './workbench-errors.mjs';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {P2016TicketQuery,P2016TicketRow} from './p2-016-ticket-query.mjs';
 import type {WorkbenchPrincipal} from './p2-006-workbench-authorization.mjs';
@@ -16,7 +17,7 @@ export interface SelfHandlingCommand {action:SelfHandlingAction;ticket_id:string
 type ProjectInput={transaction:PostgresTransaction;ticket:P2016TicketRow|PublicPilotTicket;event:PublicTicketEvent;command?:unknown};
 type Projector=((input:ProjectInput)=>Promise<unknown>)&{lock?:(tx:PostgresTransaction)=>Promise<unknown>};
 export async function selfHandlingSchemaReady(tx:PostgresTransaction){
-  try{return (await tx.query('SELECT 1 FROM platform.schema_migration WHERE migration_id=$1',[SELF_HANDLING_MIGRATION_ID])).rowCount===1;}catch{return false;}
+  try{return (await tx.query('SELECT 1 FROM platform.schema_migration WHERE migration_id=$1',[SELF_HANDLING_MIGRATION_ID])).rowCount===1;}catch(error){rethrowWorkbenchStorageFailure(error);return false;}
 }
 export function normalizeSelfHandlingCommand(input:unknown):SelfHandlingCommand {
   const v=exactP2016(input,['action','ticket_id','client_command_id','expected_version','reason_code','resolver_team_id']);
@@ -92,7 +93,7 @@ export function createTicketSelfHandlingService({pool,query,enabled=false,realti
   const ledger=createP2016CommandLedger({pool});
   return Object.freeze({async perform({authContext,command:input}:{authContext:unknown;command:unknown}){
     guardP2016(enabled);const command=normalizeSelfHandlingCommand(input);
-    if(!await selfHandlingSchemaReady(pool))failP2016('SELF_HANDLING_UNAVAILABLE',503);
+    if(!await selfHandlingSchemaReady(workbenchReader(pool)))failP2016('SELF_HANDLING_UNAVAILABLE',503);
     return ledger.execute({command,authorize:async tx=>{
       await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction:tx});
       // Serialize before the receipt FK takes Ticket KEY SHARE; otherwise two commands can each

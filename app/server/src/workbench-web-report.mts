@@ -1,3 +1,4 @@
+import { workbenchQuery, rethrowWorkbenchPortStorageFailure } from './workbench-errors.mjs';
 import {once} from 'node:events';
 import {finished} from 'node:stream/promises';
 import type {Readable} from 'node:stream';
@@ -60,7 +61,7 @@ export function createWorkbenchWebReport({pool,query,ticketQuery,lifecycle=null,
  const profileReads=new Map<string,Promise<VerifiedApplicationMember|null>>();
  async function reporterBinding(item:Item){
   if(!reporterProfile)return null;
-  const row=(await pool.query<{recipient:string;binding:string;proof:string}>(`SELECT b.notify_recipient_id AS recipient,b.canonical_reporter_binding AS binding,b.notify_proof_ref AS proof
+  const row=(await workbenchQuery<{recipient:string;binding:string;proof:string}>(pool, `SELECT b.notify_recipient_id AS recipient,b.canonical_reporter_binding AS binding,b.notify_proof_ref AS proof
    FROM intake.service_intake i JOIN intake.web_request_binding b ON b.intake_id=i.id
    WHERE i.id=$1::uuid AND i.source_provider='YIXIAOXIU_WEB' AND i.retention_until_epoch_ms>platform.physical_epoch_ms()
     AND b.revoked_at IS NULL AND b.retention_until_epoch_ms>platform.physical_epoch_ms()
@@ -83,27 +84,30 @@ export function createWorkbenchWebReport({pool,query,ticketQuery,lifecycle=null,
   if(!pending){
    if(profileReads.size>=32)failP2016('ACTION_FAILED',503);
    const controller=new AbortController();active.add(controller);
-   pending=reporterProfile.read(binding.recipient,controller.signal).catch(()=>null).finally(()=>{active.delete(controller);profileReads.delete(binding.recipient);});
+   pending=reporterProfile.read(binding.recipient,controller.signal).catch(error=>{rethrowWorkbenchPortStorageFailure(error);return null;}).finally(()=>{active.delete(controller);profileReads.delete(binding.recipient);});
    profileReads.set(binding.recipient,pending);
   }
-  const member=await pending;
-  const finalBinding=await reporterBinding(item);await verifyRead(auth,item);
-  if(stopped)failP2016('DISABLED',503);
-  if(!finalBinding||finalBinding.binding!==binding.binding||finalBinding.recipient!==binding.recipient||finalBinding.proof!==binding.proof)failP2016('NOT_FOUND',404);
+  let member:VerifiedApplicationMember|null;
+  try { member=await pending; }
+  finally {
+    const finalBinding=await reporterBinding(item);await verifyRead(auth,item);
+    if(stopped)failP2016('DISABLED',503);
+    if(!finalBinding||finalBinding.binding!==binding.binding||finalBinding.recipient!==binding.recipient||finalBinding.proof!==binding.proof)failP2016('NOT_FOUND',404);
+  }
   return member?.openUserId===binding.recipient?{name:member.displayName,department:member.departmentName??null,source:'CURRENT_PROFILE'}:unavailable;
  }
  async function verifySession(auth:WorkbenchHttpAuthContext,principalId:string,tx:PostgresTransaction=pool){
   let predicate={sql:'TRUE',values:[] as unknown[]};
   if(currentSessionPredicate)predicate=currentSessionPredicate(auth,principalId,2);
   else if(!localTestProfile||'session_id' in auth)failP2016('ACTION_FAILED',503);
-  const current=await tx.query<{current:boolean}>(`SELECT ($1::bigint>platform.physical_epoch_ms() AND ${predicate.sql}) AS current`,[auth.expires_epoch_ms,...predicate.values]);
+  const current=await workbenchQuery<{current:boolean}>(tx, `SELECT ($1::bigint>platform.physical_epoch_ms() AND ${predicate.sql}) AS current`,[auth.expires_epoch_ms,...predicate.values]);
   if(current.rows[0]?.current!==true)throw new WorkbenchError('WORKBENCH_UNAUTHENTICATED',401);
  }
  async function verifyRead(auth:WorkbenchHttpAuthContext,item:Item,retainedTicket=false){
   const principal=await ticketQuery.principal(auth),scope=ticketPredicateP2016(principal);
   // Repeat the original canonical READ in the final statement, after any source/store wait.
   let session={sql:'TRUE',values:[] as unknown[]};if(currentSessionPredicate)session=currentSessionPredicate(auth,principal.principal_id,9);else if(!localTestProfile||'session_id' in auth)failP2016('ACTION_FAILED',503);
-  const current=await pool.query<{readable:boolean;current:boolean}>(workbenchSearchCardsSql(true)+` SELECT EXISTS(SELECT 1 FROM cards c
+  const current=await workbenchQuery<{readable:boolean;current:boolean}>(pool, workbenchSearchCardsSql(true)+` SELECT EXISTS(SELECT 1 FROM cards c
    ${retainedTicket?'':'JOIN intake.service_intake i ON i.id=c.intake_id::uuid JOIN intake.web_request_binding b ON b.intake_id=i.id'}
    WHERE c.kind=$4 AND c.id=$5 ${retainedTicket?'':`AND b.revoked_at IS NULL AND b.retention_until_epoch_ms>platform.physical_epoch_ms()
     AND i.retention_until_epoch_ms>platform.physical_epoch_ms()`}) AND EXISTS(SELECT 1 FROM pilot_ticket.pilot_principal p WHERE p.id=$2::uuid AND p.is_active
@@ -114,7 +118,7 @@ export function createWorkbenchWebReport({pool,query,ticketQuery,lifecycle=null,
   if(current.rows[0]?.current!==true)throw new WorkbenchError('WORKBENCH_UNAUTHENTICATED',401);if(current.rows[0]?.readable!==true)failP2016('NOT_FOUND',404);
  }
  async function source(item:Item){
-  const result=await pool.query<{contact_requested:boolean}>(`SELECT COALESCE(s.safe_content->>'intent'='CONTACT_REQUEST',false) AS contact_requested
+  const result=await workbenchQuery<{contact_requested:boolean}>(pool, `SELECT COALESCE(s.safe_content->>'intent'='CONTACT_REQUEST',false) AS contact_requested
    FROM intake.service_intake i JOIN intake.web_request_binding b ON b.intake_id=i.id
    LEFT JOIN intake.web_submission s ON s.id=i.primary_web_submission_id AND s.retention_until_epoch_ms>platform.physical_epoch_ms()
    WHERE i.id=$1::uuid AND i.source_provider='YIXIAOXIU_WEB' AND i.retention_until_epoch_ms>platform.physical_epoch_ms()
@@ -140,7 +144,7 @@ export function createWorkbenchWebReport({pool,query,ticketQuery,lifecycle=null,
   let session={sql:'TRUE',values:[] as unknown[]};if(currentSessionPredicate)session=currentSessionPredicate(auth,principal.principal_id,10);else if(!localTestProfile||'session_id' in auth)failP2016('ACTION_FAILED',503);
   // The receipt path uses READ even after a transfer or closure. New writes additionally
   // require the current handler, with the same final session/role snapshot after waits.
-  const proof=(await tx.query<{current:boolean;permitted:boolean}>(`SELECT ($7::bigint>platform.physical_epoch_ms() AND ${session.sql}) AS current,
+  const proof=(await workbenchQuery<{current:boolean;permitted:boolean}>(tx, `SELECT ($7::bigint>platform.physical_epoch_ms() AND ${session.sql}) AS current,
    EXISTS(SELECT 1 FROM pilot_ticket.ticket t JOIN intake.service_intake i ON i.id=t.source_intake_id
     WHERE t.id=$1::uuid AND ${scope.sql} AND i.retention_until_epoch_ms>platform.physical_epoch_ms()
      AND (NOT $8::boolean OR (t.assignee_id=$3::uuid AND t.status=ANY($9::text[]))))

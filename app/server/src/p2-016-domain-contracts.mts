@@ -1,5 +1,6 @@
+import { workbenchTransaction, type WorkbenchConnectionPool } from './workbench-errors.mjs';
 import type { JsonValue } from './p2-007-domain-utils.mjs';
-import type { PostgresPool, PostgresTransaction } from './platform/postgres-pool.mjs';
+import type { PostgresTransaction } from './platform/postgres-pool.mjs';
 import { createHash } from 'node:crypto';
 import { assertPlainJson, deepFreeze } from './p2-007-domain-utils.mjs';
 import { WorkbenchError } from './p2-006-workbench-query.mjs';
@@ -66,10 +67,18 @@ export function decodeCursorP2016(value: unknown,keys: readonly string[]) {
   try { const parsed=exactP2016(JSON.parse(Buffer.from(value,'base64url').toString('utf8')),keys);if(cursorP2016(parsed)!==value)failP2016();return parsed; }
   catch { failP2016('CURSOR_INVALID'); }
 }
+export function cursorTimeP2016(value: unknown) {
+  try { return assertLocalDateTime(value); }
+  catch { failP2016('CURSOR_INVALID'); }
+}
 export const localP2016: (value: unknown) => ReturnType<typeof assertLocalDateTime>=value=>assertLocalDateTime(value);
-export async function transactionP2016<T>(pool: Pick<PostgresPool, 'connect'>,run: (transaction: PostgresTransaction) => Promise<T>): Promise<T> {
+export async function transactionP2016<T>(pool: WorkbenchConnectionPool,run: (transaction: PostgresTransaction) => Promise<T>): Promise<T> {
   const tx=await pool.connect();let destroy=false;
   try { await tx.query('BEGIN');const result=await run(tx);await tx.query('COMMIT');return result; }
   catch(error){try{await tx.query('ROLLBACK');}catch{destroy=true;}throw error;}
   finally{tx.release(destroy);}
+}
+
+export function workbenchTransactionP2016<T>(pool: WorkbenchConnectionPool, run: (tx: PostgresTransaction) => Promise<T>): Promise<T> {
+  return workbenchTransaction(pool, run, transactionP2016);
 }

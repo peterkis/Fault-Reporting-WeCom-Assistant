@@ -1,3 +1,4 @@
+import { workbenchReader } from './workbench-errors.mjs';
 import {failP2016,exactP2016,uuidP2016,versionP2016,codeP2016,publicP2016} from './p2-016-domain-contracts.mjs';
 import type {PostgresPool} from './platform/postgres-pool.mjs';
 import type {P2016TicketQuery} from './p2-016-ticket-query.mjs';
@@ -28,12 +29,12 @@ export function createTicketConversationHandlingService({pool,query,controlServi
   return Object.freeze({
     async acknowledgement({authContext,ticketId,commandId}:{authContext:unknown;ticketId:unknown;commandId:unknown}){
       guardP2016(enabled);const id=uuidP2016(ticketId),command=uuidP2016(commandId);
-      if(!await selfHandlingSchemaReady(pool))failP2016('SELF_HANDLING_UNAVAILABLE',503);
+      if(!await selfHandlingSchemaReady(workbenchReader(pool)))failP2016('SELF_HANDLING_UNAVAILABLE',503);
       return ledger.conversationHandlingAcknowledgement({ticketId:id,commandId:command,authorize:transaction=>query.authorizedTicket({authContext,ticketId:id,transaction})});
     },
     async perform({authContext,command:input}:{authContext:unknown;command:unknown}){
     guardP2016(enabled);const command=normalizeConversationHandlingCommand(input);
-    if(!await selfHandlingSchemaReady(pool))failP2016('SELF_HANDLING_UNAVAILABLE',503);
+    if(!await selfHandlingSchemaReady(workbenchReader(pool)))failP2016('SELF_HANDLING_UNAVAILABLE',503);
     return ledger.execute({command,authorize:async transaction=>{
       await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction});
       for(const session of command.sessions)await query.authorizedRelatedConversation({authContext,ticketId:command.ticket_id,sessionId:session.session_id,transaction});

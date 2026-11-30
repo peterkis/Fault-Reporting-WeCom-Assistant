@@ -1,3 +1,4 @@
+import { workbenchReader, rethrowWorkbenchStorageFailure } from './workbench-errors.mjs';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {P2016TicketQuery,P2016TicketRow} from './p2-016-ticket-query.mjs';
 import type {WorkbenchPrincipal} from './p2-006-workbench-authorization.mjs';
@@ -9,7 +10,7 @@ import {createP2016CommandLedger} from './p2-016-ticket-command-ledger.mjs';
 import {ConversationControlError} from './p2-005-conversation-control.mjs';
 import type {createConversationControlService} from './p2-005-conversation-control.mjs';
 import {lockP2016Realtime} from './p2-016-realtime-appender.mjs';
-import {exactP2016,uuidP2016,versionP2016,codeP2016,failP2016,guardP2016,publicP2016,transactionP2016,P2016_ERROR_CODES} from './p2-016-domain-contracts.mjs';
+import {exactP2016,uuidP2016,versionP2016,codeP2016,failP2016,guardP2016,publicP2016,workbenchTransactionP2016,P2016_ERROR_CODES} from './p2-016-domain-contracts.mjs';
 
 export interface UnassignCommand {action:'unassign';ticket_id:string;client_command_id:string;expected_version:number;reason_code:string;reason:string;communication_choice:'RETAIN_CURRENT'|'TRANSFER_SELECTED';communication_target_principal_id:string|null;sessions:{session_id:string;expected_row_version:number}[]}
 export function normalizeTicketUnassignCommand(input:unknown):UnassignCommand{
@@ -23,7 +24,7 @@ export function normalizeTicketUnassignCommand(input:unknown):UnassignCommand{
   return publicP2016({action:'unassign' as const,ticket_id:uuidP2016(value.ticket_id),client_command_id:uuidP2016(value.client_command_id),expected_version:versionP2016(value.expected_version),reason_code:codeP2016(value.reason_code),reason:value.reason.trim(),communication_choice:value.communication_choice,communication_target_principal_id:target,sessions});
 }
 export async function unassignSchemaReady(tx:PostgresTransaction){
-  try{return (await tx.query("SELECT 1 FROM platform.schema_migration WHERE migration_id IN ('039_ticket_self_handling_cycles','046_ticket_unassign')")).rowCount===2;}catch{return false;}
+  try{return (await tx.query("SELECT 1 FROM platform.schema_migration WHERE migration_id IN ('039_ticket_self_handling_cycles','046_ticket_unassign')")).rowCount===2;}catch(error){rethrowWorkbenchStorageFailure(error);return false;}
 }
 export async function unassignEligible(tx:PostgresTransaction,principal:WorkbenchPrincipal,ticket:P2016TicketRow){
   if(!principal.is_active||!principal.roles.some(role=>['ADMIN','DISPATCHER'].includes(role))||!ticket.assignee_id||!['QUEUED','ACCEPTED'].includes(ticket.status))return false;
@@ -64,8 +65,8 @@ export function createTicketUnassignService({pool,query,controlService=null,enab
   return Object.freeze({
   async acknowledgement({authContext,ticketId:inputTicket,commandId:inputCommand}:{authContext:unknown;ticketId:unknown;commandId:unknown}):Promise<P2016UnassignAcknowledgement>{
     guardP2016(enabled);const ticketId=uuidP2016(inputTicket),commandId=uuidP2016(inputCommand);
-    if(!await unassignSchemaReady(pool))failP2016('UNASSIGN_UNAVAILABLE',503);
-    return transactionP2016(pool,async transaction=>{
+    if(!await unassignSchemaReady(workbenchReader(pool)))failP2016('UNASSIGN_UNAVAILABLE',503);
+    return workbenchTransactionP2016(pool,async transaction=>{
       await transaction.query('SET TRANSACTION READ ONLY');const {principal}=await query.authorizedTicket({authContext,ticketId,transaction});
       const selected=await transaction.query<{state:unknown;version:unknown;event:unknown;error:unknown;retryable:unknown}>(`SELECT state,result_ticket_version AS version,result_ticket_event_id::text AS event,error_code AS error,retryable
         FROM pilot_ticket.ticket_command_receipt WHERE command_scope=$1 AND client_command_id=$2::uuid AND ticket_id=$3::uuid
@@ -77,8 +78,8 @@ export function createTicketUnassignService({pool,query,controlService=null,enab
     });
   },async communicationTargets({authContext,ticketId:inputTicket,targetPrincipalId=null}:{authContext:unknown;ticketId:unknown;targetPrincipalId?:unknown}):Promise<P2016UnassignTargets>{
     guardP2016(enabled);const ticketId=uuidP2016(inputTicket),target=targetPrincipalId===null?null:uuidP2016(targetPrincipalId);
-    if(!await unassignSchemaReady(pool))failP2016('UNASSIGN_UNAVAILABLE',503);
-    return transactionP2016(pool,async transaction=>{
+    if(!await unassignSchemaReady(workbenchReader(pool)))failP2016('UNASSIGN_UNAVAILABLE',503);
+    return workbenchTransactionP2016(pool,async transaction=>{
       await transaction.query('SET TRANSACTION READ ONLY');const {principal,ticket}=await query.authorizedTicket({authContext,ticketId,transaction});
       if(!await unassignEligible(transaction,principal,ticket))failP2016('FORBIDDEN',403);
       const candidates=`SELECT p.id::text AS principal_id,p.display_name FROM pilot_ticket.pilot_principal p WHERE p.is_active
@@ -91,7 +92,7 @@ export function createTicketUnassignService({pool,query,controlService=null,enab
     });
   },async perform({authContext,command:input}:{authContext:unknown;command:unknown}){
     guardP2016(enabled);const command=normalizeTicketUnassignCommand(input);
-    if(!await unassignSchemaReady(pool))failP2016('UNASSIGN_UNAVAILABLE',503);
+    if(!await unassignSchemaReady(workbenchReader(pool)))failP2016('UNASSIGN_UNAVAILABLE',503);
     return ledger.execute({command,receiptType:'WORKBENCH_TICKET_UNASSIGN',authorize:async transaction=>{
       await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction});await lockP2016Realtime(transaction);
       const current=await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction});

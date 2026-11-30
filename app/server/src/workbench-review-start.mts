@@ -1,3 +1,4 @@
+import { workbenchReader } from './workbench-errors.mjs';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {P2016TicketQuery} from './p2-016-ticket-query.mjs';
 import type {createP2016ManualReviewFacade} from './p2-016-manual-review-facade.mjs';
@@ -8,7 +9,7 @@ import type {SelfHandlingHooks} from './workbench-ticket-self-handling.mjs';
 import {ConversationControlError} from './p2-005-conversation-control.mjs';
 import {createP2016CommandLedger} from './p2-016-ticket-command-ledger.mjs';
 import {selfHandlingSchemaReady,selfHandlingResponsibilityEligibility,performFirstTicketResponsibilityInTransaction} from './workbench-ticket-self-handling.mjs';
-import {exactP2016,uuidP2016,codeP2016,failP2016,guardP2016,publicP2016,transactionP2016} from './p2-016-domain-contracts.mjs';
+import {exactP2016,uuidP2016,codeP2016,failP2016,guardP2016,publicP2016,workbenchTransactionP2016} from './p2-016-domain-contracts.mjs';
 
 function capturedVersion(value:unknown):number{
   if(typeof value!=='number'||!Number.isSafeInteger(value)||value<1)failP2016();
@@ -67,9 +68,9 @@ export function createWorkbenchReviewStart({pool,query,reviews,controlService,en
   }
   return Object.freeze({
     async relatedSession({authContext,reviewId:inputReview,sessionId:inputSession}:{authContext:unknown;reviewId:unknown;sessionId:unknown}){
-      guardP2016(enabled);if(!await selfHandlingSchemaReady(pool))failP2016('SELF_HANDLING_UNAVAILABLE',503);
+      guardP2016(enabled);if(!await selfHandlingSchemaReady(workbenchReader(pool)))failP2016('SELF_HANDLING_UNAVAILABLE',503);
       const reviewId=uuidP2016(inputReview),sessionId=uuidP2016(inputSession);
-      return transactionP2016(pool,async transaction=>{
+      return workbenchTransactionP2016(pool,async transaction=>{
         await transaction.query('SET TRANSACTION READ ONLY');
         await currentReview(authContext,reviewId,transaction);
         const principal=await query.principal(authContext,transaction);
@@ -81,9 +82,9 @@ export function createWorkbenchReviewStart({pool,query,reviews,controlService,en
       });
     },
     async receipt({authContext,reviewId:inputReview,commandId:inputCommand}:{authContext:unknown;reviewId:unknown;commandId:unknown}):Promise<ReviewStartReceipt>{
-      guardP2016(enabled);if(!await selfHandlingSchemaReady(pool))failP2016('SELF_HANDLING_UNAVAILABLE',503);
+      guardP2016(enabled);if(!await selfHandlingSchemaReady(workbenchReader(pool)))failP2016('SELF_HANDLING_UNAVAILABLE',503);
       const reviewId=uuidP2016(inputReview),commandId=uuidP2016(inputCommand);
-      return transactionP2016(pool,async transaction=>{
+      return workbenchTransactionP2016(pool,async transaction=>{
         await transaction.query('SET TRANSACTION READ ONLY');
         await currentReview(authContext,reviewId,transaction);
         const principal=await query.principal(authContext,transaction);
@@ -106,9 +107,9 @@ export function createWorkbenchReviewStart({pool,query,reviews,controlService,en
       });
     },
     async context({authContext,reviewId:inputReview,resolverTeamId:inputTeam}:{authContext:unknown;reviewId:unknown;resolverTeamId?:unknown}){
-      guardP2016(enabled);if(!await selfHandlingSchemaReady(pool))failP2016('SELF_HANDLING_UNAVAILABLE',503);
+      guardP2016(enabled);if(!await selfHandlingSchemaReady(workbenchReader(pool)))failP2016('SELF_HANDLING_UNAVAILABLE',503);
       const reviewId=uuidP2016(inputReview),requestedTeam=inputTeam===undefined?null:codeP2016(inputTeam);
-      return transactionP2016(pool,async transaction=>{
+      return workbenchTransactionP2016(pool,async transaction=>{
         await transaction.query('SET TRANSACTION READ ONLY');
         const review=await currentReview(authContext,reviewId,transaction),principal=await query.principal(authContext,transaction);
         if(!principal.roles.some(role=>['ADMIN','DISPATCHER','HANDLER'].includes(role)))failP2016('FORBIDDEN',403);
@@ -129,7 +130,7 @@ export function createWorkbenchReviewStart({pool,query,reviews,controlService,en
       });
     },
     async perform({authContext,reviewId:inputReview,body}:{authContext:unknown;reviewId:unknown;body:unknown}){
-    guardP2016(enabled);if(!await selfHandlingSchemaReady(pool))failP2016('SELF_HANDLING_UNAVAILABLE',503);
+    guardP2016(enabled);if(!await selfHandlingSchemaReady(workbenchReader(pool)))failP2016('SELF_HANDLING_UNAVAILABLE',503);
     const reviewId=uuidP2016(inputReview),input=normalizeReviewStartCommand(body),command={...input,review_id:reviewId,action:'MANUAL_REVIEW_START'};
     return ledger.execute({command,authorize:tx=>authorize(authContext,reviewId,input,tx),afterReceiptLock:async tx=>{await authorize(authContext,reviewId,input,tx);},run:async tx=>{
       await hooks.realtimeProjector?.lock?.(tx);

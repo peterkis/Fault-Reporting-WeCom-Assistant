@@ -69,7 +69,7 @@ POST维护403需补查当前 Ticket READ：200仅收口本用途；READ401/403/4
 
 [049](../../../database/migrations/049_workbench_follow_up_schedules.sql)和[迁移器](../../../app/server/scripts/workbench-follow-up-schedules-migrate.mts)保存原 Ticket 下的当前安排与追加SET/CANCEL修订，关联同一 Ticket/Event，不复制状态或责任。时间与epoch配对，PK/FK约束关联和修订，due索引稳定。迁移要求原031，check/apply显式调用，pool1且finally关闭；旧SQL字节保留。
 
-SET/CANCEL 在原 ledger 事务内执行 Ticket version+1、同状态 ticket.follow_up_scheduled/ticket.follow_up_cancelled Event、049修订／当前值和内部实时失效；失败回滚业务保存点，原协议可保留终态FAILED收据。它们不改变状态、责任、Intake、轮次或外部 Delivery，不写自由正文。当前049 readiness核原checksum、两表及两个时间配对CHECK的存在、validated/enforced状态；本次删除／恢复真实约束已验证，不宣称完整表达式或catalog等价性检查。
+SET/CANCEL 在原 ledger 事务内执行 Ticket version+1、同状态 ticket.follow_up_scheduled/ticket.follow_up_cancelled Event、049修订／当前值和内部实时失效；确定的业务拒绝回滚业务保存点，可保留终态 FAILED 收据。数据库写入失败返回可重试的 `503 WORKBENCH_STORAGE_FAILED`；提交前故障回滚整个事务，提交确认丢失时用原 UUID、版本和 payload 核对或重试。它们不改变状态、责任、Intake、轮次或外部 Delivery，不写自由正文。当前049 readiness核原checksum、两表及两个时间配对CHECK的存在、validated/enforced状态；本次删除／恢复真实约束已验证，不宣称完整表达式或catalog等价性检查。
 
 转派、沟通责任交接及撤派保留原时间／修订，责任仍从原事实读取。活动状态由当前 Ticket 状态和原SET之后的关闭／取消／重开Event派生；终态不物理删除历史或额外增加用户修订。显式CANCEL才清当前指针／时间并追加取消修订。write关闭期间发生的真实关闭／取消仍结束活动；重新开启或重开不会复活旧安排，须新明确SET。T09停止退回组合留T43验证。
 

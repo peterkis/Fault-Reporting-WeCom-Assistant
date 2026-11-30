@@ -1,3 +1,4 @@
+import { isWorkbenchStorageUnavailable, rethrowWorkbenchStorageFailure, workbenchHttpFailure } from './workbench-errors.mjs';
 import type { IncomingMessage, ServerResponse, Server, OutgoingHttpHeaders } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { createConversationWorkbenchQueryService, WorkbenchAuthContext, WorkbenchListState, WorkbenchListInput, WorkbenchItemsInput } from './p2-006-workbench-query.mjs';
@@ -45,10 +46,18 @@ function json(response: ServerResponse, status: number, body: unknown, extra: Ou
   response.end(JSON.stringify(body));
 }
 
+async function authenticateWorkbenchRequest(authenticate: WorkbenchAuthenticate, request: IncomingMessage) {
+  try { return await authenticate(request); }
+  catch (error) {
+    rethrowWorkbenchStorageFailure(error);
+    if (isWorkbenchStorageUnavailable(error)) throw error;
+    return null;
+  }
+}
+
 function publicError(response: ServerResponse, error: unknown) {
-  const code = error instanceof WorkbenchError ? error.code : WORKBENCH_ERROR_CODES.storageFailed;
-  const status = error instanceof WorkbenchError ? error.status : 500;
-  json(response, status, { error: { code, retryable: status >= 500 || (status === 403 && code === 'P2_016_SCOPE_SNAPSHOT_CHANGED') } });
+  const failure = workbenchHttpFailure(error);
+  json(response, failure.status, { error: failure.error });
 }
 
 function secureEqual(left: unknown, right: unknown) {
@@ -157,8 +166,7 @@ export function createConversationWorkbenchHttpServer({ enabled = false, querySe
       // Existing static/member routes keep their original authentication handlers.
       if (url.pathname==='/workbench/app'||url.pathname.startsWith('/workbench/app/')) {
         if (!enabled) throw new WorkbenchError(WORKBENCH_ERROR_CODES.disabled, 503);
-        let pageAuth;
-        try { pageAuth = await authenticate(request); } catch { pageAuth = null; }
+        const pageAuth = await authenticateWorkbenchRequest(authenticate, request);
         if (!pageAuth || authExpired(pageAuth)) throw new WorkbenchError(WORKBENCH_ERROR_CODES.unauthenticated, 401);
         await queryService.getBootstrap({ authContext: pageAuth });
       }
@@ -168,8 +176,7 @@ export function createConversationWorkbenchHttpServer({ enabled = false, querySe
       if (url.searchParams.has('access_token') || url.searchParams.has('token') || url.searchParams.has('authorization')) {
         throw new WorkbenchError(WORKBENCH_ERROR_CODES.unauthenticated, 401);
       }
-      let authContext;
-      try { authContext = await (authenticate as WorkbenchAuthenticate)(request); } catch { authContext = null; }
+      let authContext = await authenticateWorkbenchRequest(authenticate, request);
       if (!authContext) throw new WorkbenchError(WORKBENCH_ERROR_CODES.unauthenticated, 401);
       if (authExpired(authContext)) throw new WorkbenchError(WORKBENCH_ERROR_CODES.authExpired, 401);
       authContext = Object.freeze({ ...authContext, public_origin: publicOrigin });

@@ -1,3 +1,4 @@
+import { workbenchReader, workbenchQuery, WorkbenchStorageError } from './workbench-errors.mjs';
 import type { PostgresTransaction, PostgresPool } from './platform/postgres-pool.mjs';
 import type { WorkbenchPrincipal } from './p2-006-workbench-authorization.mjs';
 import type { ManualReviewStore, ReviewRow, ReviewResolutionCode, ReviewPriority, ReviewStatus } from './p2-015-manual-review.mjs';
@@ -32,7 +33,7 @@ import {readManualReportSource} from './workbench-manual-report-source.mjs';
 import { projectContactJourney,projectDecision } from './p2-015-projections.mjs';
 import { createP2016CommandLedger } from './p2-016-ticket-command-ledger.mjs';
 import { createP2016TicketQuery,ticketPredicateP2016 } from './p2-016-ticket-query.mjs';
-import { failP2016,guardP2016,exactP2016,uuidP2016,codeP2016,limitP2016,publicP2016,stampP2016,cursorP2016,decodeCursorP2016,textHashP2016,localP2016,transactionP2016 } from './p2-016-domain-contracts.mjs';
+import { failP2016,guardP2016,exactP2016,uuidP2016,codeP2016,limitP2016,publicP2016,stampP2016,cursorP2016,decodeCursorP2016,textHashP2016,cursorTimeP2016,workbenchTransactionP2016 } from './p2-016-domain-contracts.mjs';
 import {normalizeClosureInput,intakeClosureSnapshot} from './service-closure-records.mjs';
 const ACTIONS: Readonly<Record<FacadeResolutionCode, SafeActionType[]>>=Object.freeze({
   CONFIRM_TICKET_ELIGIBLE:['APPLY_INTAKE_CLASSIFICATION','CREATE_MINIMAL_TICKET'],
@@ -62,7 +63,7 @@ async function webReportForIntake(queryable: PostgresTransaction,intakeId: strin
       'text',s.safe_content->>'text') ORDER BY s.input_revision) AS items
       FROM intake.web_submission s WHERE s.intake_id=i.id AND s.kind='SUPPLEMENT' AND s.retention_until>platform.local_now()) supplements ON TRUE
     WHERE i.id=$1::uuid AND i.retention_until>platform.local_now()`,[intakeId]); }
-  catch(error) { if((error as { code?: unknown } | null)?.code==='42P01')return null; throw error; }
+  catch(error) { if((error as { code?: unknown } | null)?.code==='42P01')return null; throw new WorkbenchStorageError(); }
   const row=result.rows[0] as WebReportRow;if(result.rowCount!==1||row.source_provider!=='YIXIAOXIU_WEB')return null;
   const initial=row.initial_content&&typeof row.initial_content==='object'?row.initial_content as Record<string, unknown>:{};
   const supplements=Array.isArray(row.supplement_items)?row.supplement_items:[];
@@ -79,7 +80,7 @@ export function createP2016ManualReviewFacade({pool,enabled=false,workspaceEnabl
   function storeFor(principal: WorkbenchPrincipal,transaction: PostgresTransaction=pool) {
     const predicate=ticketPredicateP2016(principal);
     return createManualReviewStore({manualSource:manualSourceEnabled,authorizer:{authorizedJourneyIds:async()=>{
-      const q=await transaction.query<{ id: string }>(`SELECT j.id::text FROM intake.contact_journey j LEFT JOIN pilot_ticket.ticket t ON t.id=j.linked_ticket_id
+      const q=await workbenchQuery<{ id: string }>(transaction, `SELECT j.id::text FROM intake.contact_journey j LEFT JOIN pilot_ticket.ticket t ON t.id=j.linked_ticket_id
         WHERE ${predicate.sql} ORDER BY j.id LIMIT 10001`,predicate.values);
       if(q.rows.length>10000)failP2016('REVIEW_SCOPE_TOO_LARGE',503);
       return q.rows.map(r=>r.id);
@@ -87,23 +88,23 @@ export function createP2016ManualReviewFacade({pool,enabled=false,workspaceEnabl
   }
   async function detail({authContext,reviewId,transaction=pool}: DetailInput) {
     const principal=await query.principal(authContext,transaction),store=storeFor(principal,transaction);
-    try{return {principal,store,review:await store.get({transaction,principal,review_id:uuidP2016(reviewId)})};}
+    try{return {principal,store,review:await store.get({transaction:workbenchReader(transaction),principal,review_id:uuidP2016(reviewId)})};}
     catch(error){if((error as { code?: unknown }).code==='P2_015_AUTHORIZATION_DENIED')failP2016('NOT_FOUND',404);throw error;}
   }
   async function materialFor(context:Awaited<ReturnType<typeof detail>>,transaction:PostgresTransaction):Promise<ReviewMaterialProjection>{
-    try{return await context.store.material({transaction,principal:context.principal,review_id:context.review.id});}
+    try{return await context.store.material({transaction:workbenchReader(transaction),principal:context.principal,review_id:context.review.id});}
     catch(error){if((error as {code?:unknown}).code==='P2_015_AUTHORIZATION_DENIED')failP2016('NOT_FOUND',404);throw error;}
   }
   async function canonicalItem(input:DetailInput):Promise<CanonicalItem>{
     const transaction=input.transaction??pool,context=await detail(input);
     await materialFor(context,transaction);
     const {review,principal}=context,predicate=ticketPredicateP2016(principal,2);
-    const ticket=await transaction.query<{id:string}>(`SELECT t.id::text FROM pilot_ticket.ticket t
+    const ticket=await workbenchQuery<{id:string}>(transaction, `SELECT t.id::text FROM pilot_ticket.ticket t
       JOIN intake.manual_review_item r ON r.id=$1::uuid JOIN intake.contact_journey j ON j.id=r.journey_id
       WHERE (t.source_intake_id=r.service_intake_id OR t.id=r.linked_ticket_id OR t.id=j.linked_ticket_id)
         AND ${predicate.sql} ORDER BY CASE WHEN t.id=j.linked_ticket_id THEN 0 ELSE 1 END,t.id LIMIT 1`,[review.id,...predicate.values]);
     const actual=ticket.rows[0];if(actual)return {kind:'ticket',id:actual.id};
-    const pending=await transaction.query<{id:string}>(`SELECT r.id::text FROM intake.manual_review_item r
+    const pending=await workbenchQuery<{id:string}>(transaction, `SELECT r.id::text FROM intake.manual_review_item r
       JOIN intake.contact_journey j ON j.id=r.journey_id LEFT JOIN pilot_ticket.ticket t ON t.id=j.linked_ticket_id
       JOIN intake.service_intake i ON i.id=r.service_intake_id WHERE r.service_intake_id=$1::uuid AND r.status='PENDING'
         AND ${predicate.sql} AND i.retention_until>platform.local_now() AND j.retention_until_epoch_ms>platform.physical_epoch_ms()
@@ -143,20 +144,20 @@ export function createP2016ManualReviewFacade({pool,enabled=false,workspaceEnabl
   }
   async function runResolution(transaction:PostgresTransaction,{principal,review,store,authContext}:Awaited<ReturnType<typeof authorizeResolution>>,reviewId:unknown,{command,v}:ReturnType<typeof normalizeResolution>,afterResolution?: (result:ManualReviewCurrentResult)=>Promise<void>,creationResolverTeamId?:string):Promise<ManualReviewCurrentResult>{
         await realtimeProjector?.lock?.(transaction);
-        await transaction.query('SELECT id FROM intake.service_intake WHERE id=$1::uuid FOR UPDATE',[review.service_intake_id]);
-        await transaction.query('SELECT id FROM intake.contact_journey WHERE id=$1::uuid FOR UPDATE',[review.journey_id]);
+        await workbenchQuery(transaction, 'SELECT id FROM intake.service_intake WHERE id=$1::uuid FOR UPDATE',[review.service_intake_id]);
+        await workbenchQuery(transaction, 'SELECT id FROM intake.contact_journey WHERE id=$1::uuid FOR UPDATE',[review.journey_id]);
         const closureInput=v.resolution_code==='MARK_OUT_OF_SCOPE'?normalizeClosureInput(Object.fromEntries(['reason_code','secondary_reason_code','note','duplicate_of_ref','notify_reporter'].filter(key=>Object.hasOwn(v,key)).map(key=>[key,v[key]]))):null;
         const closureSnapshot=closureInput?await intakeClosureSnapshot(transaction,review.service_intake_id):null;
         if(closureInput){
-          await transaction.query('SELECT p.id FROM pilot_ticket.pilot_principal p JOIN pilot_ticket.pilot_principal_role r ON r.principal_id=p.id WHERE p.id=$1::uuid AND p.is_active ORDER BY r.role FOR SHARE OF p,r',[principal.principal_id]);
+          await workbenchQuery(transaction, 'SELECT p.id FROM pilot_ticket.pilot_principal p JOIN pilot_ticket.pilot_principal_role r ON r.principal_id=p.id WHERE p.id=$1::uuid AND p.is_active ORDER BY r.role FOR SHARE OF p,r',[principal.principal_id]);
           const current=await detail({authContext,reviewId,transaction});principal=current.principal;store=current.store;
           if(!principal.is_active||!principal.roles.some(role=>['ADMIN','DISPATCHER','HANDLER'].includes(role)))failP2016('FORBIDDEN',403);
-          if(closureInput.duplicate_of_ref){const predicate=ticketPredicateP2016(principal,2);if(!(await transaction.query(`SELECT t.id FROM pilot_ticket.ticket t WHERE t.ticket_no=$1 AND ${predicate.sql}`,[closureInput.duplicate_of_ref,...predicate.values])).rowCount)failP2016('NOT_FOUND',404);}
+          if(closureInput.duplicate_of_ref){const predicate=ticketPredicateP2016(principal,2);if(!(await workbenchQuery(transaction, `SELECT t.id FROM pilot_ticket.ticket t WHERE t.ticket_no=$1 AND ${predicate.sql}`,[closureInput.duplicate_of_ref,...predicate.values])).rowCount)failP2016('NOT_FOUND',404);}
         }
          const resolvedAt=stampP2016(now).local;
          const resolution=await store.resolve({transaction,principal,command:{...command,resolved_at:resolvedAt}});
         if(!(resolution as { resolution_decision_id?: string }).resolution_decision_id)failP2016('REVIEW_ALREADY_RESOLVED',409);
-        const source=(await transaction.query<SourceRow>(`SELECT i.source_provider,i.source_bot_id,i.reporter_wecom_userid,i.source_chat_type,i.source_chat_id,i.summary,
+        const source=(await workbenchQuery<SourceRow>(transaction, `SELECT i.source_provider,i.source_bot_id,i.reporter_wecom_userid,i.source_chat_type,i.source_chat_id,i.summary,
           i.retention_until,i.retention_until_epoch_ms::text,s.id::text AS session_id,s.row_version::integer
           FROM intake.service_intake i LEFT JOIN conversation.session s ON s.service_intake_id=i.id AND s.status<>'ENDED'
           WHERE i.id=$1::uuid`,[review.service_intake_id])).rows[0] as SourceRow;
@@ -201,19 +202,19 @@ export function createP2016ManualReviewFacade({pool,enabled=false,workspaceEnabl
         const actions=await executor.execute({transaction,decision:appOnly?{...decision,applied_at:resolvedAt}:decision,context:actionContext});
         if(actions.some(a=>a.failed_safe))failP2016('REVIEW_ACTION_FAILED',409);
         if(appOnly&&v.resolution_code==='REQUEST_DESCRIPTION') {
-          const journeyUpdate=await transaction.query(`UPDATE intake.contact_journey
+          const journeyUpdate=await workbenchQuery(transaction, `UPDATE intake.contact_journey
             SET status='WAITING_DESCRIPTION',row_version=row_version+1,updated_at=GREATEST(created_at,platform.local_now())
             WHERE id=$1::uuid AND status='WAITING_REVIEW' RETURNING id`,[review.journey_id]);
           if(journeyUpdate.rowCount!==1)failP2016('ACTION_FAILED',409);
         } else if(appOnly&&['ACKNOWLEDGE','CLASSIFY_BUSINESS_CONSULTATION'].includes(v.resolution_code)) {
-          const journeyUpdate=await transaction.query(`UPDATE intake.contact_journey
+          const journeyUpdate=await workbenchQuery(transaction, `UPDATE intake.contact_journey
             SET status='ENDED',ended_at=$2::timestamp without time zone,row_version=row_version+1,
                 updated_at=GREATEST(created_at,$2::timestamp without time zone)
             WHERE id=$1::uuid AND status='WAITING_REVIEW' RETURNING id`,[review.journey_id,resolvedAt]);
           if(journeyUpdate.rowCount!==1)failP2016('ACTION_FAILED',409);
         }
         const result:ManualReviewCurrentResult={ok:true,review_id:reviewId,status:resolution.status,resolution_decision_id:(resolution as { resolution_decision_id: string }).resolution_decision_id,action_count:actions.length};
-        if(closureInput&&notificationProjector?.projectClosure){const record=(await transaction.query<{id:string}>('SELECT id::text FROM pilot_ticket.closure_record WHERE intake_id=$1::uuid AND restored_at IS NULL',[review.service_intake_id])).rows[0];if(record)await notificationProjector.projectClosure({transaction,recordId:record.id});else if((await transaction.query<{status:string}>('SELECT status FROM intake.service_intake WHERE id=$1::uuid',[review.service_intake_id])).rows[0]?.status==='DISMISSED')failP2016('ACTION_FAILED',503);}
+        if(closureInput&&notificationProjector?.projectClosure){const record=(await workbenchQuery<{id:string}>(transaction, 'SELECT id::text FROM pilot_ticket.closure_record WHERE intake_id=$1::uuid AND restored_at IS NULL',[review.service_intake_id])).rows[0];if(record)await notificationProjector.projectClosure({transaction,recordId:record.id});else if((await workbenchQuery<{status:string}>(transaction, 'SELECT status FROM intake.service_intake WHERE id=$1::uuid',[review.service_intake_id])).rows[0]?.status==='DISMISSED')failP2016('ACTION_FAILED',503);}
         await afterResolution?.(result);
         if(realtimeProjector)await realtimeProjector.review({transaction,reviewId:reviewId as string});
         return result;
@@ -228,20 +229,20 @@ export function createP2016ManualReviewFacade({pool,enabled=false,workspaceEnabl
       if(decoded){
         const page=exactP2016(decoded.page,['priority_rank','created_at','id']) as { priority_rank: number; created_at: unknown; id: unknown };
         if(!Number.isInteger(page.priority_rank)||page.priority_rank<1||page.priority_rank>4)failP2016('CURSOR_INVALID');
-        uuidP2016(page.id);localP2016(page.created_at);
+        uuidP2016(page.id);cursorTimeP2016(page.created_at);
       }
-      const result=await store.list({transaction:pool,principal,priority:priority as ReviewPriority | null,cursor:decoded?.page??null,limit:limitP2016(limit)});
+      const result=await store.list({transaction:workbenchReader(pool),principal,priority:priority as ReviewPriority | null,cursor:decoded?.page??null,limit:limitP2016(limit)});
       return publicP2016({items:result.items,next_cursor:result.next_cursor?cursorP2016({priority,page:result.next_cursor}):null});
     },
     canonicalItem,
     async manualReviewReceipt({authContext,reviewId:inputReview,commandId:inputCommand}:{authContext:unknown;reviewId:unknown;commandId:unknown}):Promise<ReviewReceipt>{
       guardP2016(enabled);guardP2016(workspaceEnabled&&draftRecoveryEnabled);
       const reviewId=uuidP2016(inputReview),commandId=uuidP2016(inputCommand);
-      return transactionP2016(pool,async transaction=>{
-        await transaction.query('SET TRANSACTION READ ONLY');
+      return workbenchTransactionP2016(pool,async transaction=>{
+        await workbenchQuery(transaction, 'SET TRANSACTION READ ONLY');
         const context=await detail({authContext,reviewId,transaction});
         await materialFor(context,transaction);
-        const selected=await transaction.query<{state:unknown;snapshot:unknown;error:unknown;retryable:unknown}>(`SELECT state,result_snapshot AS snapshot,error_code AS error,retryable
+        const selected=await workbenchQuery<{state:unknown;snapshot:unknown;error:unknown;retryable:unknown}>(transaction, `SELECT state,result_snapshot AS snapshot,error_code AS error,retryable
           FROM pilot_ticket.ticket_command_receipt WHERE command_scope=$1 AND client_command_id=$2::uuid
           AND review_id=$3::uuid AND actor_principal_id=$4::uuid AND command_type='MANUAL_REVIEW' LIMIT 1`,
         ['P2_016:'+context.principal.principal_id,commandId,reviewId,context.principal.principal_id]);
@@ -271,13 +272,13 @@ export function createP2016ManualReviewFacade({pool,enabled=false,workspaceEnabl
     },
     async journey({authContext,journeyId,part=null}: { authContext: unknown; journeyId: unknown; part?: string | null }) {
       const principal=await query.principal(authContext),predicate=ticketPredicateP2016(principal,2);
-      const q=await pool.query<JourneyProjectionRow>(`SELECT j.* FROM intake.contact_journey j LEFT JOIN pilot_ticket.ticket t ON t.id=j.linked_ticket_id
+      const q=await workbenchQuery<JourneyProjectionRow>(pool, `SELECT j.* FROM intake.contact_journey j LEFT JOIN pilot_ticket.ticket t ON t.id=j.linked_ticket_id
         WHERE j.id=$1::uuid AND ${predicate.sql}`,[uuidP2016(journeyId),...predicate.values]);
       if(q.rowCount!==1)failP2016('NOT_FOUND',404);
       if(part===null)return projectContactJourney(q.rows[0] as JourneyProjectionRow);
-      if(part==='legs')return publicP2016((await pool.query(`SELECT id::text,journey_id::text,leg_ordinal,leg_type,source_intake_id::text,
+      if(part==='legs')return publicP2016((await workbenchQuery(pool, `SELECT id::text,journey_id::text,leg_ordinal,leg_type,source_intake_id::text,
         conversation_session_id::text,status,row_version::text,opened_at,closed_at FROM intake.channel_leg WHERE journey_id=$1::uuid ORDER BY leg_ordinal LIMIT 100`,[journeyId])).rows);
-      if(part==='decisions')return publicP2016((await pool.query<DecisionRow>('SELECT * FROM intake.deterministic_decision WHERE journey_id=$1::uuid ORDER BY decision_ordinal LIMIT 100',[journeyId])).rows.map(projectDecision));
+      if(part==='decisions')return publicP2016((await workbenchQuery<DecisionRow>(pool, 'SELECT * FROM intake.deterministic_decision WHERE journey_id=$1::uuid ORDER BY decision_ordinal LIMIT 100',[journeyId])).rows.map(projectDecision));
       failP2016();
     },
     async resolveManualReviewInTransaction({authContext,reviewId,body,transaction,afterResolution,creationResolverTeamId}:{authContext:unknown;reviewId:unknown;body:unknown;transaction:PostgresTransaction;afterResolution?:(result:ManualReviewCurrentResult)=>Promise<void>;creationResolverTeamId?:string}):Promise<ManualReviewCurrentResult>{

@@ -6,7 +6,7 @@ import type {createWeComWorkbenchAuthentication} from './p2-016-workbench-wecom-
 import type {ConversationWorkspaceDelivery} from '../../../contracts/workbench_conversation_workspace_contracts.js';
 import type {ConversationInboxState,ConversationInboxSource,ConversationInboxPage,ConversationInboxEntry,ConversationInboxSummary,ConversationChatEntry,ConversationRelatedPage,ConversationSourceBadge,ConversationChatItemPage,ConversationChatDeliveryPage} from '../../../contracts/workbench_conversation_inbox_contracts.js';
 import {WorkbenchError,WORKBENCH_ERROR_CODES} from './p2-006-workbench-query.mjs';
-import {transactionP2016,uuidP2016} from './p2-016-domain-contracts.mjs';
+import {workbenchTransactionP2016,uuidP2016} from './p2-016-domain-contracts.mjs';
 import {assertLocalDateTime} from './platform/time-contract.mjs';
 import {GROUP_REF_SQL} from './workbench-source-groups.mjs';
 import {SESSION_JOURNEY_JOIN_SQL,conversationReference} from './conversation-topic-scope.mjs';
@@ -52,7 +52,7 @@ export function createConversationInbox({pool,authorization,enabled=false,identi
     }catch{invalid(WORKBENCH_ERROR_CODES.cursorInvalid);}
   }
   async function read<T>(auth:WorkbenchAuthContext,body:(p:WorkbenchPrincipal,params:Params)=>ReadQuery):Promise<{rows:T[];principal:WorkbenchPrincipal;scope:string}>{
-    guard();return transactionP2016(pool,async tx=>{
+    guard();return workbenchTransactionP2016(pool,async tx=>{
       await tx.query('SET TRANSACTION READ ONLY');await tx.query("SET LOCAL statement_timeout='2000ms'");
       const p=await authorization.resolvePrincipal(auth,{queryable:tx});if(!p)invalid(WORKBENCH_ERROR_CODES.forbidden,403);
       const sourceGroups=(await tx.query<{present:boolean}>("SELECT to_regclass('workbench.source_group_name') IS NOT NULL AS present")).rows[0]?.present===true;

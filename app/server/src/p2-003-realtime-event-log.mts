@@ -1,3 +1,4 @@
+import { rethrowWorkbenchStorageFailure } from './workbench-errors.mjs';
 import type {
   RealtimeEventCommand, RealtimeErrorCode, RealtimeSafeJsonValue,
   RealtimeSafeJsonObject, RealtimeEventAppendResult, RealtimeAuthorization,
@@ -308,6 +309,7 @@ function mapStorageError(error: unknown, fallback: RealtimeErrorCode = REALTIME_
   ) {
     return new RealtimeEventLogError(REALTIME_ERROR_CODES.schemaDrift);
   }
+  rethrowWorkbenchStorageFailure(error);
   return new RealtimeEventLogError(fallback);
 }
 

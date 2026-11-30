@@ -1,3 +1,4 @@
+import { rethrowWorkbenchStorageFailure } from './workbench-errors.mjs';
 import type {PostgresTransaction} from './platform/postgres-pool.mjs';
 import {createHash} from 'node:crypto';
 import {publicProgressSchemaReady} from './p2-012-public-progress-schema.mjs';
@@ -18,5 +19,5 @@ export async function internalNoteSchemaReady(tx:PostgresTransaction){
   try{
     const inventory=await internalNoteSchemaInventory(tx);
     return internalNoteSchemaHash(inventory)===INTERNAL_NOTE_SCHEMA_SHA256||await publicProgressSchemaReady(tx);
-  }catch{return false;}
+  }catch(error){rethrowWorkbenchStorageFailure(error);return false;}
 }

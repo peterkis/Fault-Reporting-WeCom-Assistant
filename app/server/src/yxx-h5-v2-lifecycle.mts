@@ -7,7 +7,7 @@ import type {TicketStatus} from './p1-005-pilot-ticket-core.mjs';
 import type {PublicTicketEvent} from './p1-006-ticket-state-actions.mjs';
 import {appendTicketEvent} from './p1-006-ticket-state-actions.mjs';
 import {completedTicketRound} from './ticket-reopen-rounds.mjs';
-import {hashP2016,transactionP2016} from './p2-016-domain-contracts.mjs';
+import {hashP2016,transactionP2016,workbenchTransactionP2016} from './p2-016-domain-contracts.mjs';
 import {lockP2016Realtime} from './p2-016-realtime-appender.mjs';
 import {formatEpochMsToShanghaiLocal,shanghaiLocalToEpochMs} from './platform/time-contract.mjs';
 import {h5Fail,h5Uuid,h5RequestRef,parseH5UrgeInput,parseH5EvaluationInput,parseH5PublicProgressInput} from './yxx-h5-v2-contracts.mjs';
@@ -173,11 +173,11 @@ export function createYxxH5Lifecycle({pool,scopeSecret,enabled=false,onUrge=null
       await tx.query(`INSERT INTO pilot_ticket.ticket_public_progress(ticket_id,ticket_version,ticket_event_id,actor_principal_id,client_command_id,command_hash,summary,estimated_at,estimated_epoch_ms,occurred_at,occurred_epoch_ms,result_snapshot)
         VALUES($1::uuid,$2,$3::uuid,$4::uuid,$5::uuid,$6,$7,$8::timestamp without time zone,$9::bigint,$10::timestamp without time zone,$11::bigint,$12::jsonb)`,[ticketId,version,event.event_id,actor,v.client_command_id,hash,v.summary,p.estimated_at,p.estimated_epoch_ms,now.local,now.epoch,JSON.stringify(result)]);
       await onPublicProgress?.({transaction:tx,ticket:current,event});if(await onAuthorize(tx)!==true)h5Fail('YXX_FORBIDDEN',403);return result;
-    };return transaction?execute(transaction):transactionP2016(pool,execute);
+    };return transaction?execute(transaction):workbenchTransactionP2016(pool,execute);
   }
   async function publicProgressReceipt({ticketId:rawId,actorPrincipalId:rawActor,clientCommandId,onAuthorize}:{ticketId:string;actorPrincipalId:string;clientCommandId:unknown;onAuthorize:(tx:PostgresTransaction)=>Promise<boolean>}):Promise<H5PublicProgressReceipt>{
     const ticketId=h5Uuid(rawId),actor=h5Uuid(rawActor),id=h5Uuid(clientCommandId);
-    return transactionP2016(pool,async tx=>{if(await onAuthorize(tx)!==true)h5Fail('YXX_FORBIDDEN',403);
+    return workbenchTransactionP2016(pool,async tx=>{if(await onAuthorize(tx)!==true)h5Fail('YXX_FORBIDDEN',403);
       const row=(await tx.query<{result_snapshot:H5PublicProgressResult}>(`SELECT p.result_snapshot FROM pilot_ticket.ticket_public_progress p JOIN pilot_ticket.ticket t ON t.id=p.ticket_id
         JOIN intake.service_intake i ON i.id=t.source_intake_id WHERE p.ticket_id=$1::uuid AND p.actor_principal_id=$2::uuid AND p.client_command_id=$3::uuid AND i.retention_until_epoch_ms>platform.physical_epoch_ms()`,[ticketId,actor,id])).rows[0];
       if(await onAuthorize(tx)!==true)h5Fail('YXX_FORBIDDEN',403);return row?{state:'COMMITTED',ticket_id:ticketId,client_command_id:id,result:{...row.result_snapshot,replayed:true}}:{state:'UNKNOWN',ticket_id:ticketId,client_command_id:id};});
@@ -187,8 +187,8 @@ export function createYxxH5Lifecycle({pool,scopeSecret,enabled=false,onUrge=null
     evaluateInTransaction:(input:H5LifecycleInput&{transaction:PostgresTransaction})=>acceptInTransaction(input,'EVALUATION'),
     urge:(input:H5LifecycleInput)=>transactionP2016(pool,tx=>acceptInTransaction({...input,transaction:tx},'URGE')),
     evaluate:(input:H5LifecycleInput)=>transactionP2016(pool,tx=>acceptInTransaction({...input,transaction:tx},'EVALUATION')),
-    activeForAuthorizedTickets:(ticketIds:readonly string[])=>transactionP2016(pool,tx=>urgeSummaries(tx,ticketIds)),
-    publicForAuthorizedTicket:(ticketId:string)=>transactionP2016(pool,async tx=>({public_progress:await progress(tx,h5Uuid(ticketId)),evaluation:await evaluation(tx,ticketId),urge:(await urgeSummaries(tx,[ticketId])).get(ticketId)??emptyUrge()})),
+    activeForAuthorizedTickets:(ticketIds:readonly string[])=>workbenchTransactionP2016(pool,tx=>urgeSummaries(tx,ticketIds)),
+    publicForAuthorizedTicket:(ticketId:string)=>workbenchTransactionP2016(pool,async tx=>({public_progress:await progress(tx,h5Uuid(ticketId)),evaluation:await evaluation(tx,ticketId),urge:(await urgeSummaries(tx,[ticketId])).get(ticketId)??emptyUrge()})),
   });
 }
 export type YxxH5Lifecycle=ReturnType<typeof createYxxH5Lifecycle>;

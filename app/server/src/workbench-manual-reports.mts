@@ -1,3 +1,4 @@
+import { rethrowWorkbenchStorageFailure } from './workbench-errors.mjs';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {P2016TicketQuery} from './p2-016-ticket-query.mjs';
 import type {WorkbenchHttpOptions} from './p2-006-workbench-http.mjs';
@@ -14,8 +15,8 @@ import {createServiceIntakeDecisionPort} from './p2-015-service-intake-decision-
 import {createSafeActionExecutor} from './p2-015-safe-action-executor.mjs';
 import {routeRuleFailure} from './p2-015-decision-router.mjs';
 import type {SafeRoute} from './p2-015-decision-router.mjs';
-import {safeHash,P2_015_RESULT_CODES} from './p2-015-domain-contracts.mjs';
-import {failP2016,guardP2016,exactP2016,uuidP2016,publicP2016,stampP2016,transactionP2016,P2016_ERROR_CODES,hashP2016} from './p2-016-domain-contracts.mjs';
+import {safeHash,P2_015_RESULT_CODES,P2015Error} from './p2-015-domain-contracts.mjs';
+import {failP2016,guardP2016,exactP2016,uuidP2016,publicP2016,stampP2016,workbenchTransactionP2016,P2016_ERROR_CODES,hashP2016} from './p2-016-domain-contracts.mjs';
 import {formatEpochMsToShanghaiLocal} from './platform/time-contract.mjs';
 import type {LocalDateTime} from '../../../contracts/time_contracts.js';
 import type {TicketStatus} from './p1-005-pilot-ticket-core.mjs';
@@ -32,6 +33,18 @@ import type {createWeComWorkbenchAuthentication} from './p2-016-workbench-wecom-
 class ConfirmedReporterRejection extends WorkbenchError {
   constructor(status:number,readonly rejection:VerifiedManualReportRejection){super(rejection.error.code,status);}
 }
+function confirmedDirectoryRejection(error:unknown):error is WorkbenchError {
+  return error instanceof WorkbenchError && (
+    (error.status===403 && error.code==='P2_016_FORBIDDEN') ||
+    (error.status===409 && error.code==='P2_016_VERSION_CONFLICT')
+  );
+}
+
+function verifiedReportBusinessRejection(error:unknown):boolean {
+  return confirmedDirectoryRejection(error) || (error instanceof P2015Error &&
+    (error.code==='P2_015_COMMAND_CONFLICT' || error.code==='P2_015_VERSION_CONFLICT'));
+}
+
 type HttpContext=Parameters<NonNullable<WorkbenchHttpOptions['authenticatedHandler']>>[0];
 type Realtime=Pick<ReturnType<typeof createP2016RealtimeProjector>,'lock'|'ticket'|'review'>;
 interface Options {pool:PostgresPool;query:P2016TicketQuery;enabled?:boolean;selfHandlingEnabled?:boolean;selfHandlingHooks?:Omit<SelfHandlingHooks,'realtimeProjector'>;draftRecoveryEnabled?:boolean;reporterCandidatesEnabled?:boolean;reporterDirectory?:ManualReporterDirectoryOptions|null;realtimeProjector?:Realtime|null;currentSessionPredicate?:ReturnType<typeof createWeComWorkbenchAuthentication>['currentSessionPredicate']|undefined}
@@ -50,7 +63,7 @@ export function manualReportSelfHandlingCommand(input:unknown):ManualReportSelfH
   return publicP2016({...manualReportCommand(base),resolver_team_id});
 }
 export async function manualReportsSchemaReady(pool:PostgresTransaction){
-  try{return (await pool.query("SELECT migration_id FROM platform.schema_migration WHERE migration_id IN ('033_yxx_self_service_intake','042_workbench_manual_reports')")).rowCount===2;}catch{return false;}
+  try{return (await pool.query("SELECT migration_id FROM platform.schema_migration WHERE migration_id IN ('033_yxx_self_service_intake','042_workbench_manual_reports')")).rowCount===2;}catch(error){rethrowWorkbenchStorageFailure(error);return false;}
 }
 function manualExcerpt(value:string,maximum:number){
   let result='';for(const character of value){if(result.length+character.length>maximum)break;result+=character;}return result;
@@ -94,7 +107,7 @@ export function createWorkbenchManualReports({pool,query,enabled=false,selfHandl
     return {principal};
   }
   async function capabilities(authContext:unknown):Promise<ManualReportCapabilities>{
-    return transactionP2016(pool,async tx=>{await tx.query('SET TRANSACTION READ ONLY');await currentCreationAuthority(authContext,tx);
+    return workbenchTransactionP2016(pool,async tx=>{await tx.query('SET TRANSACTION READ ONLY');await currentCreationAuthority(authContext,tx);
       return publicP2016({can_create:true,manual_contact_required:true,external_notification:false,draft_recovery_enabled:draftRecoveryEnabled});});
   }
   function persistedSession(authContext:unknown,principalId:string,start:number){
@@ -150,13 +163,13 @@ export function createWorkbenchManualReports({pool,query,enabled=false,selfHandl
     return {principal:current.principal,teams:[...new Map(teams.rows.map(team=>[team.id,team])).values()]};
   }
   async function selfHandlingContext(authContext:unknown,teamId?:string):Promise<ManualReportSelfHandlingContext>{
-    return transactionP2016(pool,async tx=>{
+    return workbenchTransactionP2016(pool,async tx=>{
       await tx.query('SET TRANSACTION READ ONLY');const {teams}=await authorizeSelfHandling(authContext,tx,teamId);
       if(teams.length>100)failP2016('LIMIT_INVALID',503);
       return publicP2016({can_take_and_start:teams.length>0,resolver_teams:teams,manual_contact_required:true,external_notification:false,draft_recovery_enabled:draftRecoveryEnabled});
     });
   }
-  const currentPrincipal=(authContext:unknown)=>transactionP2016(pool,async tx=>{await tx.query('SET TRANSACTION READ ONLY');const {principal}=await authorize(authContext,tx);await currentCreationAuthority(authContext,tx);return principal;});
+  const currentPrincipal=(authContext:unknown)=>workbenchTransactionP2016(pool,async tx=>{await tx.query('SET TRANSACTION READ ONLY');const {principal}=await authorize(authContext,tx);await currentCreationAuthority(authContext,tx);return principal;});
   async function committedTarget(tx:PostgresTransaction,principal:WorkbenchPrincipal,command:VerifiedManualReportCommand):Promise<YxxMemberScope|null>{
     const row=(await tx.query<{state:string;hash:string;purpose:string;proof:unknown}>(`SELECT r.state,r.command_type AS purpose,r.command_hash AS hash,i.manual_reporter_verification AS proof
       FROM pilot_ticket.ticket_command_receipt r LEFT JOIN intake.service_intake i ON i.manual_command_receipt_id=r.id
@@ -169,7 +182,7 @@ export function createWorkbenchManualReports({pool,query,enabled=false,selfHandl
   }
   async function verifyForCommand(authContext:unknown,command:VerifiedManualReportCommand){
     guardP2016(reporterCandidatesEnabled);
-    const before=await transactionP2016(pool,async tx=>{await tx.query('SET TRANSACTION READ ONLY');const {principal}=await authorize(authContext,tx);
+    const before=await workbenchTransactionP2016(pool,async tx=>{await tx.query('SET TRANSACTION READ ONLY');const {principal}=await authorize(authContext,tx);
       if((await tx.query("SELECT 1 FROM platform.schema_migration WHERE migration_id IN ('045_workbench_verified_manual_reports','051_workbench_verified_manual_report_candidate_ref_check')")).rowCount!==2)failP2016('ACTION_FAILED',503);
       return {principal,target:await committedTarget(tx,principal,command)};});
     const outcome=await reporterCandidates.verify(before.principal.principal_id,command.reporter,before.target).then(value=>({ok:true as const,value}),(error:unknown)=>({ok:false as const,error}));
@@ -178,9 +191,9 @@ export function createWorkbenchManualReports({pool,query,enabled=false,selfHandl
       if(!outcome.ok)throw outcome.error;
       reporterCandidates.fence(after.principal_id,command.reporter,outcome.value,before.target);
       return {principalId:after.principal_id,target:before.target,verification:outcome.value};
-    }catch(error){
+    }catch(error){ rethrowWorkbenchStorageFailure(error);
       // An object-read refusal must never reveal or replace an existing commit.
-      if(before.target!==null)throw error;
+      if(before.target!==null||!confirmedDirectoryRejection(error))throw error;
       const failed=await ledger.execute({command:{...command,action:'manual-report'},receiptType:'WORKBENCH_MANUAL_REPORT',authorize:async tx=>{
         const context=await authorize(authContext,tx);if(context.principal.principal_id!==after.principal_id)failP2016('FORBIDDEN',403);return context;
       },run:async()=>{throw error;}});
@@ -189,12 +202,12 @@ export function createWorkbenchManualReports({pool,query,enabled=false,selfHandl
       if(failed.ok!==false||failed.error.retryable!==false||!P2016_ERROR_CODES.includes(failed.error.code))throw error;
       const current=await currentPrincipal(authContext);if(current.principal_id!==after.principal_id)failP2016('FORBIDDEN',403);
       const rejection:VerifiedManualReportRejection={error:{code:failed.error.code,retryable:false},receipt:{client_command_id:command.client_command_id,state:'FAILED',error:{code:failed.error.code,retryable:false}}};
-      throw new ConfirmedReporterRejection(error instanceof WorkbenchError?error.status:503,rejection);
+      throw new ConfirmedReporterRejection(error.status,rejection);
     }
   }
   async function receipt(authContext:unknown,commandId:string):Promise<AdmissionReceipt>{
     guardP2016(draftRecoveryEnabled);
-    return transactionP2016(pool,async tx=>{
+    return workbenchTransactionP2016(pool,async tx=>{
       await tx.query('SET TRANSACTION READ ONLY');await currentAuthentication(authContext,tx);const {principal}=await authorize(authContext,tx);
       const row=(await tx.query<{state:unknown;result:unknown;error:unknown;retryable:unknown}>(`SELECT state,result_snapshot AS result,error_code AS error,retryable
         FROM pilot_ticket.ticket_command_receipt WHERE command_scope=$1 AND client_command_id=$2::uuid AND command_type='WORKBENCH_MANUAL_REPORT' LIMIT 1`,
@@ -294,7 +307,7 @@ export function createWorkbenchManualReports({pool,query,enabled=false,selfHandl
             await currentAuthentication(authContext,tx,true);
             return publicP2016({...admitted,ticket:{...admitted.ticket,status:'IN_PROGRESS' as const}});
           }});
-        await transactionP2016(pool,async tx=>{await tx.query('SET TRANSACTION READ ONLY');await authorizeSelfHandling(authContext,tx,command.resolver_team_id);});
+        await workbenchTransactionP2016(pool,async tx=>{await tx.query('SET TRANSACTION READ ONLY');await authorizeSelfHandling(authContext,tx,command.resolver_team_id);});
         const reply=result.ok===true&&result.replayed?storedResult(Object.fromEntries(Object.entries(result).filter(([key])=>key!=='replayed')),command.client_command_id):result;
         json(response,reply.ok===false?503:reply.replayed?200:202,reply);return true;
       }
@@ -321,7 +334,8 @@ export function createWorkbenchManualReports({pool,query,enabled=false,selfHandl
       let checked:Awaited<ReturnType<typeof verifyForCommand>>|null;
       try{checked=verifiedCommand?await verifyForCommand(authContext,verifiedCommand):null;}
       catch(error){if(error instanceof ConfirmedReporterRejection){json(response,error.status,error.rejection);return true;}throw error;}
-      const result=await ledger.execute({command:{...command,action:'manual-report'},receiptType:'WORKBENCH_MANUAL_REPORT',authorize:async tx=>{
+      const result=await ledger.execute({command:{...command,action:'manual-report'},receiptType:'WORKBENCH_MANUAL_REPORT',
+        ...(verifiedCommand?{isBusinessRejection:verifiedReportBusinessRejection}:{}),authorize:async tx=>{
         const context=await authorize(authContext,tx);
         if(checked&&verifiedCommand){if(context.principal.principal_id!==checked.principalId)failP2016('FORBIDDEN',403);
           const target=await committedTarget(tx,context.principal,verifiedCommand);
@@ -340,7 +354,7 @@ export function createWorkbenchManualReports({pool,query,enabled=false,selfHandl
         // A concurrent original commit can win after preflight. Recheck current
         // READ against its retained original target outside the ledger transaction.
         const read=checked?.verification.purpose==='READ_COMMITTED'?checked:await verifyForCommand(authContext,verifiedCommand);if(read.verification.purpose!=='READ_COMMITTED')failP2016('ACTION_FAILED',503);
-        const current=await transactionP2016(pool,async tx=>{await tx.query('SET TRANSACTION READ ONLY');const context=await authorize(authContext,tx);
+        const current=await workbenchTransactionP2016(pool,async tx=>{await tx.query('SET TRANSACTION READ ONLY');const context=await authorize(authContext,tx);
           const target=await committedTarget(tx,context.principal,verifiedCommand);if(!target||!read.target||hashP2016(target)!==hashP2016(read.target))failP2016('ACTION_FAILED',503);
           await currentCreationAuthority(authContext,tx);reporterCandidates.fence(context.principal.principal_id,verifiedCommand.reporter,read.verification,target);return context.principal;});
         if(current.principal_id!==read.principalId)failP2016('FORBIDDEN',403);

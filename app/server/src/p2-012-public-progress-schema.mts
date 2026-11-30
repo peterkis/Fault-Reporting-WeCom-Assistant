@@ -1,3 +1,4 @@
+import { rethrowWorkbenchStorageFailure } from './workbench-errors.mjs';
 import type {PostgresTransaction} from './platform/postgres-pool.mjs';
 import {createHash} from 'node:crypto';
 import {ownerTransferSchemaReady} from './p2-012-owner-transfer-schema.mjs';
@@ -16,4 +17,4 @@ export async function publicProgressSchemaInventory(tx:PostgresTransaction){
 }
 export const publicProgressSchemaHash=(value:Awaited<ReturnType<typeof publicProgressSchemaInventory>>)=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 export const PUBLIC_PROGRESS_SCHEMA_SHA256='d1f95e25c15637aafb3d3f72eae8e1756731345133f0b447df3277e6057401f6';
-export async function publicProgressSchemaReady(tx:PostgresTransaction){try{return publicProgressSchemaHash(await publicProgressSchemaInventory(tx))===PUBLIC_PROGRESS_SCHEMA_SHA256||await ownerTransferSchemaReady(tx);}catch{return false;}}
+export async function publicProgressSchemaReady(tx:PostgresTransaction){try{return publicProgressSchemaHash(await publicProgressSchemaInventory(tx))===PUBLIC_PROGRESS_SCHEMA_SHA256||await ownerTransferSchemaReady(tx);}catch(error){rethrowWorkbenchStorageFailure(error);return false;}}

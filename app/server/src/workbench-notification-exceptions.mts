@@ -6,7 +6,7 @@ import type {WorkbenchPrincipal} from './p2-006-workbench-authorization.mjs';
 import {createPilotWorkbenchAuthorizationAdapter} from './p2-006-workbench-authorization.mjs';
 import type {WorkbenchHttpOptions} from './p2-006-workbench-http.mjs';
 import type {NotificationExceptionItem, NotificationExceptionPage} from '../../../contracts/workbench_notification_exception_contracts.js';
-import {failP2016, limitP2016, uuidP2016, transactionP2016, publicP2016} from './p2-016-domain-contracts.mjs';
+import {failP2016, limitP2016, uuidP2016, workbenchTransactionP2016, publicP2016} from './p2-016-domain-contracts.mjs';
 import {SESSION_JOURNEY_JOIN_SQL} from './conversation-topic-scope.mjs';
 import type {createWeComWorkbenchAuthentication} from './p2-016-workbench-wecom-auth.mjs';
 
@@ -170,7 +170,7 @@ export function createWorkbenchNotificationExceptions({pool,query,enabled=false,
   }
   async function read<T>(authContext:unknown,run:(tx:PostgresTransaction,p:WorkbenchPrincipal)=>Promise<T>) {
     if(!enabled)failP2016('NOT_FOUND',404);
-    return transactionP2016(pool,async tx=>{
+    return workbenchTransactionP2016(pool,async tx=>{
       await tx.query('SET TRANSACTION READ ONLY');await tx.query("SET LOCAL statement_timeout='2000ms'");
       const principal=await query.principal(authContext,tx);return run(tx,principal);
     });

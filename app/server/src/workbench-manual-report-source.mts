@@ -1,3 +1,4 @@
+import { workbenchQuery } from './workbench-errors.mjs';
 import type {PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {ManualReportFields,ManualReportProjection} from '../../../contracts/workbench_manual_report_contracts.js';
 import type {VerifiedManualReportProjection} from '../../../contracts/workbench_reporter_candidates_contracts.js';
@@ -43,7 +44,7 @@ export async function readManualReportSource(transaction:PostgresTransaction,int
 }
 export async function readManualReportSources(transaction:PostgresTransaction,intakeIds:readonly string[]):Promise<ReadonlyMap<string,ManualSource>>{
   if(intakeIds.length>100)failP2016();if(!intakeIds.length)return new Map();
-  const rows=(await transaction.query<{id:string;snapshot:unknown;actor:string}>(`SELECT id::text,manual_report_snapshot AS snapshot,manual_actor_principal_id::text AS actor
+  const rows=(await workbenchQuery<{id:string;snapshot:unknown;actor:string}>(transaction, `SELECT id::text,manual_report_snapshot AS snapshot,manual_actor_principal_id::text AS actor
     FROM intake.service_intake WHERE id=ANY($1::uuid[]) AND source_channel='MANUAL' AND source_provider='STAFF_MANUAL_REPORT'
       AND retention_until>platform.local_now()`,[intakeIds])).rows;
   return new Map(rows.map(row=>[row.id,manualReportSource(row)]));

@@ -1,3 +1,4 @@
+import { workbenchQuery } from './workbench-errors.mjs';
 import type { PostgresPool, PostgresTransaction } from './platform/postgres-pool.mjs';
 interface GrantFields { grant_id: string; nonce: string; ticket_id: string; public_ref_id: string; delivery_id: string; message_id: string; reporter_binding_hash: string; purpose: string; issued_epoch_ms: string; expires_epoch_ms: string }
 interface GrantRow extends GrantFields { state: string; public_ref: string; ref_status: string; token_hash: string }
@@ -176,7 +177,7 @@ export function createP2016ReporterAccess({pool,enabled=false,hmacSecret,now=()=
     },
     async revokeInTransaction({transaction:tx,ticketId,actorPrincipalId}: { transaction: PostgresTransaction; ticketId: string; actorPrincipalId: string }) {
       guardP2016(enabled);uuidP2016(ticketId);uuidP2016(actorPrincipalId);const stamp=stampP2016(now);
-      const actor=await tx.query(`SELECT 1 FROM pilot_ticket.pilot_principal p JOIN pilot_ticket.pilot_principal_role r ON r.principal_id=p.id
+      const actor=await workbenchQuery(tx, `SELECT 1 FROM pilot_ticket.pilot_principal p JOIN pilot_ticket.pilot_principal_role r ON r.principal_id=p.id
         WHERE p.id=$1::uuid AND p.is_active AND r.role='ADMIN'`,[actorPrincipalId]);
       if(actor.rowCount!==1)failP2016('FORBIDDEN',403);
       await tx.query("UPDATE pilot_ticket.reporter_public_ref SET status='REVOKED',revoked_at=$2::timestamp without time zone,row_version=row_version+1 WHERE ticket_id=$1::uuid AND status='ACTIVE'",[ticketId,stamp.local]);

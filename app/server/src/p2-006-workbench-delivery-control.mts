@@ -1,3 +1,4 @@
+import { workbenchQuery, workbenchStorage } from './workbench-errors.mjs';
 
 import type {ConversationDeliveryCommandPort} from './p2-006-delivery-command-port.mjs';
 import type { PostgresTransaction } from './platform/postgres-pool.mjs';
@@ -29,12 +30,13 @@ export function createWorkbenchDeliveryControl({ pool, authorize, operatorPort, 
     || !reconciliationPort || typeof (reconciliationPort as Reconciler).reconcileUnknownDelivery !== 'function'
     || typeof enabled !== 'boolean' || typeof externalSendEnabled !== 'boolean') throw new TypeError('Workbench delivery control configuration is invalid.');
 
+  const database = pool;
   async function context({ authContext, deliveryId }: { authContext: unknown; deliveryId: string }) {
     if (!enabled) throw new WorkbenchError(WORKBENCH_ERROR_CODES.disabled, 503);
     const principal = await (authorize as Authorizer).resolvePrincipal(authContext);
     if (principal === null) throw new WorkbenchError(WORKBENCH_ERROR_CODES.forbidden, 403);
     const id = uuid(deliveryId);
-    const result = await (pool as PostgresTransaction).query<DeliveryRow>(
+    const result = await workbenchQuery<DeliveryRow>(database,
       `SELECT d.id::text,d.status,d.side_effect_state,m.session_id::text
          FROM communication.delivery d
          JOIN communication.outbox o ON o.id=d.outbox_id
@@ -57,7 +59,7 @@ export function createWorkbenchDeliveryControl({ pool, authorize, operatorPort, 
     if (row.status === 'RECONCILIATION_REQUIRED') {
       throw new WorkbenchError(WORKBENCH_ERROR_CODES.deliveryReconciliationRequired, 409);
     }
-    const result = await (operatorPort as Operator).scheduleRetry({ deliveryId: id, authorized: true, reasonCode: reason(reason_code) });
+    const result = await workbenchStorage(() => (operatorPort as Operator).scheduleRetry({ deliveryId: id, authorized: true, reasonCode: reason(reason_code) }));
     if ((result as { ok?: unknown } | null | undefined)?.ok === false) throw new WorkbenchError(WORKBENCH_ERROR_CODES.deliveryRetryForbidden, 409);
     return result;
   }
@@ -70,10 +72,10 @@ export function createWorkbenchDeliveryControl({ pool, authorize, operatorPort, 
       throw new WorkbenchError(WORKBENCH_ERROR_CODES.forbidden, 403);
     }
     if(client_command_id!==undefined){if(!receiptPort)throw new WorkbenchError(WORKBENCH_ERROR_CODES.disabled,503);return receiptPort.execute({authContext,deliveryId:id,clientCommandId:uuid(client_command_id),action:'reconcile',reasonCode:reason(reason_code),resolution,expectedDeliveryAttemptCount:expected_delivery_attempt_count});}
-    const result = await (reconciliationPort as Reconciler).reconcileUnknownDelivery({
+    const result = await workbenchStorage(() => (reconciliationPort as Reconciler).reconcileUnknownDelivery({
       deliveryId: id, expectedStatus: 'RECONCILIATION_REQUIRED', resolution,
       reasonCode: reason(reason_code), authorized: true,
-    });
+    }));
     if ((result as { ok?: unknown } | null | undefined)?.ok === false) throw new WorkbenchError(WORKBENCH_ERROR_CODES.versionConflict, 409);
     return result;
   }

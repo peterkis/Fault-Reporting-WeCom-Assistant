@@ -10,7 +10,7 @@ import type {createP2016RealtimeProjector} from './p2-016-realtime-projector.mjs
 import type {createP2016TicketNotificationProjector} from './p2-016-ticket-notification-projector.mjs';
 import {createP2016CommandLedger} from './p2-016-ticket-command-ledger.mjs';
 import {ticketPredicateP2016} from './p2-016-ticket-query.mjs';
-import {exactP2016,uuidP2016,versionP2016,failP2016,guardP2016,transactionP2016,codeP2016} from './p2-016-domain-contracts.mjs';
+import {exactP2016,uuidP2016,versionP2016,failP2016,guardP2016,workbenchTransactionP2016,codeP2016} from './p2-016-domain-contracts.mjs';
 import {normalizeClosingInput,intakeClosureSnapshot,insertClosureRecord,currentClosure,restoreIntakeClosure,appendIntakeClosureEvent} from './service-closure-records.mjs';
 interface IntakeRow {id:string;status:string;version:number;request_type:string;pilot_ticket_id:string|null;linked_ticket:boolean}
 export function createWorkbenchIntakeClosure({pool,query,enabled=false,realtime,notifications,reviews,currentSessionPredicate}:{currentSessionPredicate?:ReturnType<typeof createWeComWorkbenchAuthentication>['currentSessionPredicate']|undefined;pool:PostgresPool;query:P2016TicketQuery;enabled?:boolean;realtime:Pick<ReturnType<typeof createP2016RealtimeProjector>,'lock'|'review'>;notifications:Pick<ReturnType<typeof createP2016TicketNotificationProjector>,'projectClosure'>;reviews:Pick<ReturnType<typeof createP2016ManualReviewFacade>,'resolveManualReviewInTransaction'>}){
@@ -46,7 +46,7 @@ export function createWorkbenchIntakeClosure({pool,query,enabled=false,realtime,
    guardP2016(enabled);const id=uuidP2016(subjectId);
    const before=beforeVersion==null?null:typeof beforeVersion==='string'&&/^[1-9][0-9]{0,9}$/u.test(beforeVersion)?Number(beforeVersion):NaN;
    if(before!==null&&(!Number.isInteger(before)||before>2147483647))failP2016('CURSOR_INVALID');
-   return transactionP2016(pool,async tx=>{
+   return workbenchTransactionP2016(pool,async tx=>{
     await tx.query('SET TRANSACTION READ ONLY');await tx.query("SET LOCAL statement_timeout='2000ms'");
     const read=async()=>{
      if(kind==='intake'){const value=await authorizeRead(authContext,id,tx);return {principal:value.principal,version:value.intake.version};}
@@ -85,7 +85,7 @@ export function createWorkbenchIntakeClosure({pool,query,enabled=false,realtime,
   },
   async context({authContext,intakeId}:{authContext:unknown;intakeId:unknown}){
    guardP2016(enabled);const id=uuidP2016(intakeId);
-   return transactionP2016(pool,async tx=>{
+   return workbenchTransactionP2016(pool,async tx=>{
     await tx.query('SET TRANSACTION READ ONLY');const initial=await authorizeRead(authContext,id,tx);
     const record=(await tx.query<{id:string}>('SELECT id::text FROM pilot_ticket.closure_record WHERE intake_id=$1::uuid AND restored_at IS NULL',[id])).rows[0];
     const review=(await tx.query<{id:string;row_version:string}>('SELECT id::text,row_version::text FROM intake.manual_review_item WHERE service_intake_id=$1::uuid AND status=\'PENDING\' ORDER BY created_at,id LIMIT 1',[id])).rows[0]??null;
@@ -97,7 +97,7 @@ export function createWorkbenchIntakeClosure({pool,query,enabled=false,realtime,
   },
   async acknowledgement({authContext,intakeId,commandId,restoring}:{authContext:unknown;intakeId:unknown;commandId:unknown;restoring:boolean}){
    const id=uuidP2016(intakeId),command=uuidP2016(commandId);
-   return transactionP2016(pool,async tx=>{
+   return workbenchTransactionP2016(pool,async tx=>{
     await tx.query('SET TRANSACTION READ ONLY');const {principal}=await authorizeRead(authContext,id,tx);
     const receipt=(await tx.query<{state:string;result_snapshot:unknown;error_code:string;retryable:boolean}>(`SELECT state,result_snapshot,error_code,retryable FROM pilot_ticket.ticket_command_receipt WHERE closure_intake_id=$1::uuid AND client_command_id=$2::uuid AND command_scope=$3 AND actor_principal_id=$4::uuid AND command_type=$5`,[id,command,'P2_016:'+principal.principal_id,principal.principal_id,restoring?'WORKBENCH_INTAKE_RESTORE':'WORKBENCH_INTAKE_CLOSE'])).rows[0];
     await authorizeRead(authContext,id,tx);

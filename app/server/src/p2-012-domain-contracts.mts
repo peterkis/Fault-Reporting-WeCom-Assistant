@@ -1,4 +1,5 @@
-import type { PostgresPool, PostgresTransaction } from './platform/postgres-pool.mjs';
+import { workbenchTransaction, type WorkbenchConnectionPool } from './workbench-errors.mjs';
+import type { PostgresTransaction } from './platform/postgres-pool.mjs';
 import type { IncidentCommand as ContractCommand, CandidateReview, Incident, IncidentPublicView, ReporterMilestone } from '../../../contracts/p2_012_contracts.js';
 import type {IncidentInternalNoteCommand} from '../../../contracts/workbench_incident_internal_notes_contracts.js';
 import type {IncidentOwnerTransferCommand} from '../../../contracts/workbench_incident_owner_transfer_contracts.js';
@@ -77,7 +78,7 @@ export function limit(v: unknown,maximum=100){if(v===undefined||v===null)return 
 export function flags(input: unknown={}): P2012Flags{const keys=['INCIDENT_CORRELATION_ENABLED','INCIDENT_PUBLIC_NOTICE_ENABLED','INCIDENT_PRIVATE_NOTICE_ENABLED'],v=exact(input,keys,[]),out: Record<string, boolean>={};for(const k of keys){if(v[k]!==undefined&&![true,false,'true','false'].includes(v[k] as boolean | string))fail('FLAG_INVALID',503);out[k]=v[k]===true||v[k]==='true';}return frozen(out) as P2012Flags;}
 export const cursor=(v: unknown)=>Buffer.from(JSON.stringify(snapshot(v))).toString('base64url');
 export function decodeCursor(v: unknown,keys: readonly string[]){try{if(typeof v!=='string'||v.length>2048)fail();const p=exact(JSON.parse(Buffer.from(v,'base64url').toString('utf8')),keys);if(cursor(p)!==v)fail();return p;}catch{fail('CURSOR_INVALID');}}
-export async function transaction<T>(pool: PostgresPool,run: (tx: PostgresTransaction) => Promise<T>): Promise<T>{const tx=await pool.connect();let destroy=false;try{await tx.query('BEGIN');await tx.query("SET LOCAL lock_timeout='5s'");const r=await run(tx);await tx.query('COMMIT');return r;}catch(e){try{await tx.query('ROLLBACK');}catch{destroy=true;}throw e;}finally{tx.release(destroy);}}
+export async function transaction<T>(pool: WorkbenchConnectionPool,run: (tx: PostgresTransaction) => Promise<T>): Promise<T>{const tx=await pool.connect();let destroy=false;try{await tx.query('BEGIN');await tx.query("SET LOCAL lock_timeout='5s'");const r=await run(tx);await tx.query('COMMIT');return r;}catch(e){try{await tx.query('ROLLBACK');}catch{destroy=true;}throw e;}finally{tx.release(destroy);}}
 export function normalizeCommand(input: unknown): NormalizedIncidentCommand{
   const base=['action','client_command_id','reason_code'];
   const v=snapshot(input) as JsonObservation;
@@ -126,3 +127,7 @@ export function validateCandidate(input: unknown): CandidateProjection{
   return frozen(Object.fromEntries(['cluster_key_hash','service_family','symptom_family','scope_candidate','clinical_severity_candidate','distinct_reporters','distinct_departments','distinct_locations','correlation_window_ms','first_seen_at','last_seen_at','reason_codes','evidence_fact_ids'].map(k=>[k,v[k]??null]))) as CandidateProjection;
 }
 export {assertLocalDateTime,assertEpochMsString};
+
+export function incidentWorkbenchTransaction<T>(pool: WorkbenchConnectionPool, run: (tx: PostgresTransaction) => Promise<T>): Promise<T> {
+  return workbenchTransaction(pool, run, transaction);
+}

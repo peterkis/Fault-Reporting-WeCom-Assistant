@@ -1,3 +1,4 @@
+import { workbenchQuery } from './workbench-errors.mjs';
 import type { PostgresTransaction } from './platform/postgres-pool.mjs';
 
 export interface WorkbenchPrincipal {
@@ -52,8 +53,8 @@ function actionsFor(principal: WorkbenchPrincipal | null | undefined, { assigned
   return freezeArray(actions);
 }
 
-async function loadPrincipal(queryable: PostgresTransaction, principalId: unknown): Promise<WorkbenchPrincipal | null> {
-  const result = await queryable.query<PrincipalRow>(
+async function loadPrincipal(queryable: PostgresTransaction, principalId: string): Promise<WorkbenchPrincipal | null> {
+  const result = await workbenchQuery<PrincipalRow>(queryable,
     `SELECT p.id::text, p.display_name, p.is_active,
             COALESCE(array_agg(DISTINCT r.role) FILTER (WHERE r.role IS NOT NULL), '{}') AS roles,
             COALESCE(array_agg(DISTINCT m.team_id) FILTER (WHERE m.team_id IS NOT NULL), '{}') AS team_ids
@@ -62,11 +63,10 @@ async function loadPrincipal(queryable: PostgresTransaction, principalId: unknow
        LEFT JOIN pilot_ticket.pilot_team_member AS m ON m.principal_id = p.id
       WHERE p.id = $1::uuid
       GROUP BY p.id, p.display_name, p.is_active`,
-    [uuid(principalId)],
+    [principalId],
   );
-  // PostgreSQL SELECT rowCount=1 proves the first row; preserve the original guard.
-  if (result.rowCount !== 1 || (result.rows[0] as PrincipalRow).is_active !== true) return null;
-  const row = result.rows[0] as PrincipalRow;
+  const row = result.rows[0];
+  if (result.rowCount !== 1 || row?.is_active !== true) return null;
   const principal = Object.freeze({
     principal_id: row.id,
     display_name: row.display_name,
@@ -87,17 +87,19 @@ function safePrincipal(principal: WorkbenchPrincipal, context: WorkbenchActionCo
 
 export function createPilotWorkbenchAuthorizationAdapter({ pool }: { pool?: PostgresTransaction } = {}) {
   if (!pool || typeof pool.query !== 'function') throw new TypeError('A PostgreSQL pool is required.');
-  // The constructor guard proves the captured pool exists; assertions erase only.
 
-  async function resolvePrincipal(authContext: unknown, { queryable = pool as PostgresTransaction }: { queryable?: PostgresTransaction } = {}) {
+  const database = pool;
+  async function resolvePrincipal(authContext: unknown, { queryable = database }: { queryable?: PostgresTransaction } = {}) {
     if (!authContext || typeof authContext !== 'object') return null;
-    // UUID validation in loadPrincipal rejects an absent or malformed identifier.
-    try { return await loadPrincipal(queryable, (authContext as { principal_id?: unknown }).principal_id); } catch { return null; }
+    if (!('principal_id' in authContext)) return null;
+    let principalId: string;
+    try { principalId = uuid(authContext.principal_id); } catch { return null; }
+    return loadPrincipal(queryable, principalId);
   }
 
-  async function getSessionAccess({ principal, sessionId, queryable = pool as PostgresTransaction }: { principal: WorkbenchPrincipal; sessionId: string; queryable?: PostgresTransaction }) {
+  async function getSessionAccess({ principal, sessionId, queryable = database }: { principal: WorkbenchPrincipal; sessionId: string; queryable?: PostgresTransaction }) {
     if (!isWorker(principal)) return null;
-    const result = await queryable.query<SessionAccessRow>(
+    const result = await workbenchQuery<SessionAccessRow>(queryable,
       `SELECT s.id::text AS session_id, s.thread_id::text,
               a.assignment_status, a.assigned_principal_id::text,
               t.resolver_team_id
@@ -128,7 +130,7 @@ export function createPilotWorkbenchAuthorizationAdapter({ pool }: { pool?: Post
     });
   }
 
-  async function authorizeSession({ principal, sessionId, action = 'VIEW', queryable = pool as PostgresTransaction }: { principal: WorkbenchPrincipal; sessionId: string; action?: WorkbenchAction; queryable?: PostgresTransaction }) {
+  async function authorizeSession({ principal, sessionId, action = 'VIEW', queryable = database }: { principal: WorkbenchPrincipal; sessionId: string; action?: WorkbenchAction; queryable?: PostgresTransaction }) {
     const access = await getSessionAccess({ principal, sessionId, queryable });
     if (access === null) return false;
     if (action === 'FORCE_TRANSFER' || action === 'RECONCILE') return hasRole(principal, 'ADMIN');
@@ -152,7 +154,7 @@ export function createPilotWorkbenchAuthorizationAdapter({ pool }: { pool?: Post
   async function listEligiblePrincipals({ principal, sessionId }: { principal: WorkbenchPrincipal; sessionId: string }) {
     const access = await getSessionAccess({ principal, sessionId });
     if (access === null) return null;
-    const result = await (pool as PostgresTransaction).query<EligiblePrincipalRow>(
+    const result = await workbenchQuery<EligiblePrincipalRow>(database,
       `SELECT p.id::text AS principal_id, p.display_name,
               COALESCE(bool_or(r.role = 'ADMIN'), false) AS is_admin,
               COALESCE(bool_or(r.role = 'DISPATCHER'), false) AS is_dispatcher,
@@ -184,7 +186,7 @@ export function createPilotWorkbenchAuthorizationAdapter({ pool }: { pool?: Post
     if (!isWorker(principal)) return null;
     if(!Number.isInteger(limit)||limit<1||limit>5000||typeof followUpSchedulesEnabled!=='boolean')throw new TypeError('Invalid realtime scope limit.');
     const predicate = sessionAccessPredicate(principal, { start: 1 });
-    const result = await (pool as PostgresTransaction).query<{ session_id: string; thread_id: string }>(
+    const result = await workbenchQuery<{ session_id: string; thread_id: string }>(database,
       `SELECT s.id::text AS session_id, s.thread_id::text
          FROM conversation.session AS s
          LEFT JOIN conversation.assignment AS a ON a.session_id = s.id
@@ -198,7 +200,7 @@ export function createPilotWorkbenchAuthorizationAdapter({ pool }: { pool?: Post
     if(availabilityFallback&&(result.rows.length>limit||sessions.length+threads.length>256))throw new RealtimeScopeUnavailable();
     const remaining=Math.max(0,256-sessions.length-threads.length);
     const broad=hasRole(principal,'ADMIN')||hasRole(principal,'DISPATCHER');
-    const tickets=!broad&&(remaining>0||availabilityFallback)?await (pool as PostgresTransaction).query<{ id: string }>(`SELECT t.id::text FROM pilot_ticket.ticket t
+    const tickets=!broad&&(remaining>0||availabilityFallback)?await workbenchQuery<{ id: string }>(database, `SELECT t.id::text FROM pilot_ticket.ticket t
       JOIN intake.service_intake i ON i.id=t.source_intake_id
       WHERE ${followUpSchedulesEnabled?"(i.source_provider='YIXIAOXIU_WEB' OR EXISTS(SELECT 1 FROM pilot_ticket.follow_up_schedule fs WHERE fs.ticket_id=t.id))":"i.source_provider='YIXIAOXIU_WEB'"}
         AND (t.assignee_id=$1::uuid OR t.resolver_team_id=ANY($2::text[]))

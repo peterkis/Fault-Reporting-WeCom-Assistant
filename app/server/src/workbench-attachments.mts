@@ -1,3 +1,4 @@
+import { workbenchQuery, rethrowWorkbenchPortStorageFailure } from './workbench-errors.mjs';
 import type {PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {createWeb01WorkbenchQuery} from './web01-workbench-query.mjs';
 import type {WorkbenchHttpOptions} from './p2-006-workbench-http.mjs';
@@ -27,7 +28,7 @@ export function createWorkbenchAttachments({pool,query,enabled=false,store=null,
     }else predicate=currentSessionPredicate(authContext,authContext.principal_id,9);
     // Reuse the exact card READ predicate; its current role/team basis and the
     // official Session are consumed in the same last statement after all waits.
-    const current=await pool.query<{readable:boolean;current:boolean}>(workbenchSearchCardsSql(true)+` SELECT
+    const current=await workbenchQuery<{readable:boolean;current:boolean}>(pool, workbenchSearchCardsSql(true)+` SELECT
       EXISTS(SELECT 1 FROM cards WHERE kind=$4 AND id=$5) AND EXISTS(SELECT 1 FROM pilot_ticket.pilot_principal actor
         WHERE actor.id=$2::uuid AND actor.is_active
         AND ARRAY(SELECT role FROM pilot_ticket.pilot_principal_role WHERE principal_id=actor.id ORDER BY role COLLATE "C")=$6::text[]
@@ -39,7 +40,7 @@ export function createWorkbenchAttachments({pool,query,enabled=false,store=null,
   }
   async function sources(item:Item,assets:readonly StoredAttachment[]) {
     if(!assets.length)return new Map<string,{fresh:boolean;trusted:boolean}>();
-    const rows=await pool.query<{ref:string;fresh:boolean;trusted:boolean}>(`SELECT a.ref,
+    const rows=await workbenchQuery<{ref:string;fresh:boolean;trusted:boolean}>(pool, `SELECT a.ref,
       i.retention_until>platform.local_now() AND m.retention_until>platform.local_now()
       AND NOT EXISTS(SELECT 1 FROM intake.contact_journey original WHERE original.retention_until_epoch_ms<=platform.physical_epoch_ms()
         AND (original.origin_intake_id=i.id OR $5='ticket' AND original.linked_ticket_id=$6::uuid AND EXISTS(
@@ -72,12 +73,12 @@ export function createWorkbenchAttachments({pool,query,enabled=false,store=null,
   }
   async function list(authContext:Context['authContext'],kind:string,id:string,signal:AbortSignal):Promise<AttachmentPage> {
     const item=await query.authorizedItem(authContext,kind,id);if(!enabled||!store||stopped)return EMPTY;
-    let assets:readonly StoredAttachment[];try{assets=await store.entries();}catch{return EMPTY;}
+    let assets:readonly StoredAttachment[];try{assets=await store.entries();}catch(error){rethrowWorkbenchPortStorageFailure(error);return EMPTY;}
     const allowed=await sources(item,assets),selected=assets.filter(a=>allowed.has(a.ref)).slice(0,LIMIT+1),items:AttachmentMetadata[]=[];
     for(const asset of selected.slice(0,LIMIT)){
       signal.throwIfAborted();const source=allowed.get(asset.ref);let reason:AttachmentReason|null=source?.fresh===false?'EXPIRED':source?.trusted===false?'UNTRUSTED':attachmentReason(asset);
       // Server-side validation is bounded and serial; no attachment content is sent or prefetched by the browser.
-      if(!reason&&!metadataOnly){try{const lease=await store.open(asset.ref,signal);try{sameRegistration(asset,lease.asset);}finally{await lease.close();}}catch(error){const code=error instanceof AttachmentError?error.code.replace('ATTACHMENT_',''):'STORAGE_UNAVAILABLE';reason=['EXPIRED','MISSING','OVERSIZED','UNSUPPORTED','UNTRUSTED','INTEGRITY_FAILED','BUSY'].includes(code)?code as AttachmentReason:'STORAGE_UNAVAILABLE';}}
+      if(!reason&&!metadataOnly){try{const lease=await store.open(asset.ref,signal);try{sameRegistration(asset,lease.asset);}finally{await lease.close();}}catch(error){rethrowWorkbenchPortStorageFailure(error);const code=error instanceof AttachmentError?error.code.replace('ATTACHMENT_',''):'STORAGE_UNAVAILABLE';reason=['EXPIRED','MISSING','OVERSIZED','UNSUPPORTED','UNTRUSTED','INTEGRITY_FAILED','BUSY'].includes(code)?code as AttachmentReason:'STORAGE_UNAVAILABLE';}}
       items.push(visible(asset,reason));
     }
     await requireSession(authContext,kind,id);

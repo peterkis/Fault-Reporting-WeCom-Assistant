@@ -1,3 +1,4 @@
+import { rethrowWorkbenchStorageFailure } from './workbench-errors.mjs';
 import {once} from 'node:events';
 import {finished} from 'node:stream/promises';
 import type {WorkbenchHttpOptions,WorkbenchHttpAuthContext} from './p2-006-workbench-http.mjs';
@@ -70,6 +71,7 @@ export function createWorkbenchMediaHttp({enabled=false,media=null,attachmentSto
     response.end();await finished(response,{cleanup:true,signal:controller.signal});return true;
    }catch(error){
     if(response.headersSent){response.destroy();return true;}
+    if (!controller.signal.aborted) rethrowWorkbenchStorageFailure(error);
     let status=503,code='YXX_MEDIA_STORAGE_UNAVAILABLE';
     if(error instanceof H5MediaError||error instanceof AttachmentError||error instanceof WorkbenchError){status=error.status;code=error.code;}
     else if(error instanceof Error&&'status' in error&&typeof error.status==='number'&&Number.isInteger(error.status)&&error.status>=400&&error.status<=599&&'code' in error&&typeof error.code==='string'&&/^P2_016_[A-Z_]{1,80}$/u.test(error.code)){status=error.status;code=error.code;}

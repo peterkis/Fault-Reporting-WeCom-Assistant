@@ -97,7 +97,7 @@ Body 最多 16 KiB。字段不得包含患者详情、口令或其它敏感业�
 
 ## 4. 幂等、确定拒绝与 GET 回执
 
-账本沿原 authenticated principal＋`WORKBENCH_MANUAL_REPORT` 用途＋UUID，保存规范化原命令的 hash。相同 UUID 改变原意图返回 409，不改写旧命令或快照。业务 savepoint 失败回滚 Intake、Journey/Leg、Decision、Core/Review 等受理事实，原账本可保存 FAILED；没有另建 Ticket、Person、owner 或 receipt 事实源。
+账本沿原 authenticated principal＋`WORKBENCH_MANUAL_REPORT` 用途＋UUID，保存规范化原命令的 hash。相同 UUID 改变原意图返回 409，不改写旧命令或快照。业务拒绝回滚业务保存点并可保留 FAILED 回执。数据库故障按原 UUID 恢复，提交前故障连同 Intake、Journey/Leg、Decision、Core/Review 和本次回执一起回滚；没有另建 Ticket、Person、owner 或 receipt 事实源。
 
 核实选择的 POST 成功重放必须先重新验证当前创建权，并对原保存的目标执行 `READ_COMMITTED` 对象授权。并发原命令先提交时，返回前仍补原目标 READ 和人员/目标围栏。GET 最小回执则只沿当前工作人员权限、原 principal 和用途读取原账本，不依赖在线 Directory 或新资料，也不回传对象 profile。
 
@@ -124,7 +124,9 @@ Body 最多 16 KiB。字段不得包含患者详情、口令或其它敏感业�
 }
 ```
 
-顶层只有 error/receipt，receipt 只有原 UUID、FAILED 和 error；两个 code 必须相同，retryable 均 false，不含资料/目标。原 COMMITTED 不得被失败覆盖，也不通过对象拒绝返回其正文。目录等待期间当前创建权失效，先拒绝，不为该失败新建账本记录。定义与解析见[拒绝类型](../../../contracts/workbench_reporter_candidates_contracts.d.ts)、[闭合 decoder](../../../app/pc-admin/src/contracts/workbench-manual-report-browser-contracts.mts)。
+Directory 核验发生存储故障，或在 2 秒期限内未得到核验结果时，返回 `503 WORKBENCH_STORAGE_FAILED` 与 `retryable:true`。尚未结束的目录调用继续占用原并发名额。核验结果不确定时不写 FAILED 回执，目录恢复后可按原 UUID 和相同请求重试。
+
+确定拒绝时顶层只有 error/receipt，receipt 只有原 UUID、FAILED 和 error；两个 code 必须相同，retryable 均 false，不含资料/目标。原 COMMITTED 不得被失败覆盖，也不通过对象拒绝返回其正文。目录等待期间当前创建权失效，先拒绝，不为该失败新建账本记录。定义与解析见[拒绝类型](../../../contracts/workbench_reporter_candidates_contracts.d.ts)、[闭合 decoder](../../../app/pc-admin/src/contracts/workbench-manual-report-browser-contracts.mts)。
 
 浏览器仅在严格解析同 UUID 的 FAILED 信号且重新读取的当前创建能力仍获准时，结算原标识并允许显式手填。额外字段、错 UUID、矛盾 state/code 或普通错误都不证明失败。提交后权限复验拒绝、网络丢响应等保留 UNKNOWN 和原操作；权限恢复也不自动重提，须由用户显式 GET 核对。真正创建失权仍按原用途清理敏感内容。
 
@@ -253,7 +255,7 @@ migrateWorkbenchVerifiedManualReports({databaseUrl, mode?:'check'|'apply'})
 
 沿原 `WORKBENCH_MANUAL_REPORT` 用途和 `P2_016:<actor>` scope，在同一账本事务及业务 savepoint 内持久化 Intake、来源快照、Journey／MANUAL Leg、Decision、唯一 Unified Ticket Core、显式 accept→start、首轮 cycle1 和 created→accepted→started 追加事件。新 canonical action 为 `manual-report-take-and-start`；普通 `manual-report` canonical、hash、receipt 结果保持。相同 UUID 跨 action、改组或改正文返回 409；同原 UUID 的并发或重放只有一个受理和 Ticket。
 
-规则要求 Review、没有合法最小 Ticket、不能承接或开始失败时，业务全部回滚并保存原稳定 FAILED 回执；失败重放不重新执行。原始报修人、代录人和本次处理人分别来自手填快照、真实认证人员和实际责任事件。PHONE／ON_SITE 来源独立保存。没有新增 Person、长期 Ticket／owner／receipt 表、SQL／DDL 或虚构 Conversation；也不生成外部通知、Communication／Outbox／Delivery 或 Reporter Grant。工作人员仍须人工联系报修人。
+规则要求 Review、没有合法最小 Ticket、承接或开始被业务规则拒绝时，业务全部回滚并保存原稳定 FAILED 回执；失败重放不重新执行。原始报修人、代录人和本次处理人分别来自手填快照、真实认证人员和实际责任事件。PHONE／ON_SITE 来源独立保存。没有新增 Person、长期 Ticket／owner／receipt 表、SQL／DDL 或虚构 Conversation；也不生成外部通知、Communication／Outbox／Delivery 或 Reporter Grant。工作人员仍须人工联系报修人。
 
 正式页面为 `/workbench/app/reports/new?handling=self`，从原新报修表单明确选择“由我处理”，再明确选择本人处理组。已核实选择和未定操作不能被模式切换覆盖。成功文字只描述该次命令的历史结果；后续合法转派或完结不会改写原回执，当前状态、责任、版本与轮次仍须在原获权 Ticket 查询中读取。
 

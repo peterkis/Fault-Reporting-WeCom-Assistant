@@ -21,6 +21,8 @@ Cookie：`__Host-wecom_workbench_session`、`__Host-wecom_workbench_csrf`。code
 
 桌面 PC 页面收到认证失效 401 时，先沿既有撤权流程清空旧界面、关闭提醒并完成恢复副本清理，再自动调用原桌面扫码入口。无需点击中间的失效页；清理失败保持关闭，403 权限不足与网络/服务故障不触发自动扫码，业务 POST 不会自动重放。普通浏览器的被动认证失效保持原语义。显式退出收到成功回执且恢复副本清理确认后，PC直接进入固定 `/workbench/desktop` 扫码入口；退出结果未知或清理失败保持关闭并提供核对入口，不自动重放退出或业务命令。
 
+员工凭据验证失败返回 401，会话数据库读取失败返回可重试的 `503 WORKBENCH_STORAGE_FAILED`。OAuth 回调消耗一次性 state 后，若已确认员工不在准入名单内，即使拒绝审计写入失败仍返回 `403 WORKBENCH_FORBIDDEN`，只记录审计失败事件名；再次登录需从新登录入口取得 state。
+
 身份bootstrap为 `/api/workbench/bootstrap` 和 `/api/lifecycle/bootstrap`，见 [会话](../workbench/conversations.md)、[工单](../workbench/tickets.md)。没有公开 `/auth/wecom`、`/auth/bootstrap` 或test-auth HTTP登录；测试身份是注入端口/IPC。
 
 PC当前人员资料：`GET /api/workbench/profile`，只允许现有内部Cookie身份，无query/body，响应 `{name:string|null,department:string|null}`。bootstrap广告 `current_profile_available:boolean`，仅配置原企业微信资料读取Port时为true。读取使用启动时核验的内部principal→应用open_userid映射，经原有有界Provider调度器获取姓名和主部门；等待前后再次核当前会话/内部权限。身份标识、手机号、token、部门ID不返回；核验成功且姓名有效时，仅将该员工的显示姓名同步到既有内部principal，供工单处理人、沟通责任及人员选择统一显示；写入语句再次核验同一会话、当前内部权限及启动时确认的原始人员ID。不会更换principal／企业微信身份、角色、团队或历史操作主体，也不修改目录及报修快照；暂时失败或缺少姓名保留已有名称。未配置返回503，真实会话失效返回401/403，临时资料失败不伪造姓名。前端按当前员工和授权版本使用独立内存Query，staleTime和gcTime均为五分钟，切换标签保留最近成功呈现；权限拒绝和退出仍清空，不加入每5秒业务刷新。

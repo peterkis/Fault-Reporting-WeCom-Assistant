@@ -1,3 +1,4 @@
+import { workbenchReader, rethrowWorkbenchStorageFailure, workbenchQuery } from './workbench-errors.mjs';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {P2016TicketQuery,P2016TicketRow} from './p2-016-ticket-query.mjs';
 import type {WorkbenchPrincipal} from './p2-006-workbench-authorization.mjs';
@@ -7,14 +8,14 @@ import type {PublicTicketEvent} from './p1-006-ticket-state-actions.mjs';
 import {createTicketActionService} from './p1-006-ticket-state-actions.mjs';
 import {createP2016CommandLedger} from './p2-016-ticket-command-ledger.mjs';
 import {lockP2016Realtime} from './p2-016-realtime-appender.mjs';
-import {exactP2016,uuidP2016,versionP2016,codeP2016,failP2016,guardP2016,limitP2016,publicP2016,transactionP2016,localP2016} from './p2-016-domain-contracts.mjs';
+import {exactP2016,uuidP2016,versionP2016,codeP2016,failP2016,guardP2016,limitP2016,publicP2016,workbenchTransactionP2016,localP2016} from './p2-016-domain-contracts.mjs';
 
 export const STAFF_COMPLETION_MIGRATION_ID='040_ticket_staff_completion';
 export interface CompletionCycle {id:string;cycle_no:number;first_responsibility_event_id:string|null;staff_completion_event_id:string|null;source_intake_id:string}
 type ProjectInput={transaction:PostgresTransaction;ticket:P2016TicketRow|PublicPilotTicket;event:PublicTicketEvent;command?:unknown};
 type Projector=((input:ProjectInput)=>Promise<unknown>)&{lock?:(tx:PostgresTransaction)=>Promise<unknown>};
 export async function staffCompletionSchemaReady(tx:PostgresTransaction){
-  try{return (await tx.query("SELECT 1 FROM platform.schema_migration WHERE migration_id IN ('039_ticket_self_handling_cycles','040_ticket_staff_completion')")).rowCount===2;}catch{return false;}
+  try{return (await tx.query("SELECT 1 FROM platform.schema_migration WHERE migration_id IN ('039_ticket_self_handling_cycles','040_ticket_staff_completion')")).rowCount===2;}catch(error){rethrowWorkbenchStorageFailure(error);return false;}
 }
 export function normalizeCompletionCommand(input:unknown):P2016CompletionCommand&{action:'complete';ticket_id:string}{
   const v=exactP2016(input,['action','ticket_id','client_command_id','expected_version','reason_code','handling_cycle_id','internal_process','external_summary','external_summary_confirmed']);
@@ -41,9 +42,9 @@ export function createTicketStaffCompletionService({pool,query,enabled=false,rea
   const ledger=createP2016CommandLedger({pool});
   return Object.freeze({
     async readCommittedStaffCompletions({afterCycleId=null,limit=20}:{afterCycleId?:string|null;limit?:number}={}){
-      guardP2016(enabled);if(!await staffCompletionSchemaReady(pool))failP2016('STAFF_COMPLETION_UNAVAILABLE',503);
+      guardP2016(enabled);if(!await staffCompletionSchemaReady(workbenchReader(pool)))failP2016('STAFF_COMPLETION_UNAVAILABLE',503);
       const n=limitP2016(limit,100),after=afterCycleId===null?null:uuidP2016(afterCycleId);
-      const q=await pool.query<Omit<StaffCompletionCommitment,'node'>>(`SELECT p.cycle_id::text,c.cycle_no,p.ticket_id::text,p.ticket_event_id::text,p.source_intake_id::text,e.external_note AS external_summary,e.created_at AS occurred_at
+      const q=await workbenchQuery<Omit<StaffCompletionCommitment,'node'>>(pool, `SELECT p.cycle_id::text,c.cycle_no,p.ticket_id::text,p.ticket_event_id::text,p.source_intake_id::text,e.external_note AS external_summary,e.created_at AS occurred_at
         FROM pilot_ticket.staff_completion_notification_commitment p JOIN pilot_ticket.ticket_handling_cycle c ON c.id=p.cycle_id AND c.ticket_id=p.ticket_id AND c.staff_completion_event_id=p.ticket_event_id
         JOIN pilot_ticket.ticket_event e ON e.event_id=p.ticket_event_id AND e.ticket_id=p.ticket_id
         WHERE ($1::uuid IS NULL OR p.cycle_id>$1::uuid) ORDER BY p.cycle_id LIMIT $2`,[after,n+1]);
@@ -51,8 +52,8 @@ export function createTicketStaffCompletionService({pool,query,enabled=false,rea
     },
     async receipt({authContext,ticketId:inputTicket,commandId:inputCommand}:{authContext:unknown;ticketId:unknown;commandId:unknown}):Promise<P2016CompletionReceipt>{
       guardP2016(enabled);const ticketId=uuidP2016(inputTicket),commandId=uuidP2016(inputCommand);
-      if(!await staffCompletionSchemaReady(pool))failP2016('STAFF_COMPLETION_UNAVAILABLE',503);
-      return transactionP2016(pool,async tx=>{
+      if(!await staffCompletionSchemaReady(workbenchReader(pool)))failP2016('STAFF_COMPLETION_UNAVAILABLE',503);
+      return workbenchTransactionP2016(pool,async tx=>{
         await tx.query('SET TRANSACTION READ ONLY');const {principal}=await query.authorizedTicket({authContext,ticketId,transaction:tx});
         const q=await tx.query<{state:string;version:unknown;event:unknown;control:unknown;error:unknown;retryable:unknown;cycle_id:unknown;cycle_no:unknown}>(`SELECT r.state,r.result_ticket_version AS version,r.result_ticket_event_id::text AS event,r.result_control_event_id::text AS control,r.error_code AS error,r.retryable,
           c.id::text AS cycle_id,c.cycle_no FROM pilot_ticket.ticket_command_receipt r LEFT JOIN pilot_ticket.ticket_handling_cycle c ON c.staff_completion_event_id=r.result_ticket_event_id AND c.ticket_id=r.ticket_id
@@ -66,7 +67,7 @@ export function createTicketStaffCompletionService({pool,query,enabled=false,rea
     },
     async perform({authContext,command:input}:{authContext:unknown;command:unknown}){
       guardP2016(enabled);const command=normalizeCompletionCommand(input);
-      if(!await staffCompletionSchemaReady(pool))failP2016('STAFF_COMPLETION_UNAVAILABLE',503);
+      if(!await staffCompletionSchemaReady(workbenchReader(pool)))failP2016('STAFF_COMPLETION_UNAVAILABLE',503);
       return ledger.execute({command,receiptType:'WORKBENCH_STAFF_COMPLETION',authorize:async tx=>{
         await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction:tx});
         // Acquire the existing stream mutex before the receipt FK takes Ticket KEY SHARE.

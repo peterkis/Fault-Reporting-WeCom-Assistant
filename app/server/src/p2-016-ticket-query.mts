@@ -1,3 +1,4 @@
+import { workbenchReader, workbenchQuery, workbenchStorage, WorkbenchStorageError } from './workbench-errors.mjs';
 import type { PostgresTransaction } from './platform/postgres-pool.mjs';
 import type { WorkbenchPrincipal, WorkbenchAuthorizationAdapter } from './p2-006-workbench-authorization.mjs';
 import type { TicketStatus, TicketPriority, TicketRequestType } from './p1-005-pilot-ticket-core.mjs';
@@ -15,7 +16,7 @@ import {assignmentHistoryPage} from './workbench-assignment-history.mjs';
 import { createPilotWorkbenchAuthorizationAdapter } from './p2-006-workbench-authorization.mjs';
 import { EXTERNAL_TICKET_STATUS } from './p1-005-pilot-ticket-core.mjs';
 import { getTicketActionTransitions } from './p1-006-ticket-state-actions.mjs';
-import { failP2016,guardP2016,uuidP2016,codeP2016,limitP2016,localP2016,cursorP2016,decodeCursorP2016,publicP2016 } from './p2-016-domain-contracts.mjs';
+import { failP2016,guardP2016,uuidP2016,codeP2016,limitP2016,localP2016,cursorTimeP2016,cursorP2016,decodeCursorP2016,publicP2016 } from './p2-016-domain-contracts.mjs';
 
 import {staffCompletionEligibility} from './workbench-ticket-completion.mjs';
 import {assignmentActions,assignmentCycle} from './workbench-ticket-assignment.mjs';
@@ -76,7 +77,7 @@ async function webReportForTicket(queryable: PostgresTransaction,ticket: P2016Ti
       'text',s.safe_content->>'text') ORDER BY s.input_revision) AS items
       FROM intake.web_submission s WHERE s.intake_id=i.id AND s.kind='SUPPLEMENT' AND s.retention_until>platform.local_now()) supplements ON TRUE
     WHERE i.id=$1::uuid AND i.retention_until>platform.local_now()`,[ticket.intake_id]); }
-  catch(error) { if((error as { code?: unknown } | null)?.code==='42P01')return null; throw error; }
+  catch(error) { if((error as { code?: unknown } | null)?.code==='42P01')return null; throw new WorkbenchStorageError(); }
   const row=(q.rows[0] as (typeof q.rows)[number]);if(q.rowCount!==1||row.source_provider!=='YIXIAOXIU_WEB')return null;
   const initial=row.initial_content&&typeof row.initial_content==='object'?row.initial_content:{};
   const supplements=Array.isArray(row.supplement_items)?row.supplement_items:[];
@@ -85,7 +86,8 @@ async function webReportForTicket(queryable: PostgresTransaction,ticket: P2016Ti
     reported_department_text:initial.reported_department_text??null,extension:initial.extension??null,
     supplements:supplements.map(item=>({input_revision:String(item.input_revision),text:typeof item.text==='string'?item.text:null}))});
 }
-export function createP2016TicketQuery({pool,enabled=false,workbenchAssignmentHistoryEnabled=false,authorization=createPilotWorkbenchAuthorizationAdapter({pool}),directoryStore=null,directorySourceScope='FORMAL',workbenchReporterProfilesEnabled=false,ticketSelfHandlingEnabled=false,ticketConversationSelfHandlingEnabled=false,ticketStaffCompletionEnabled=false,ticketAssignmentEnabled=false,ticketTakeoverEnabled=false,ticketTakeoverCompletionEnabled=false,ticketWaitingActionsEnabled=false,ticketReturnToDispatchEnabled=false,ticketUnassignEnabled=false,ticketRoundNotificationsEnabled=false,ticketReopenRoundsEnabled=false}: QueryOptions) {
+export function createP2016TicketQuery({pool: database,enabled=false,workbenchAssignmentHistoryEnabled=false,authorization=createPilotWorkbenchAuthorizationAdapter({pool: database}),directoryStore=null,directorySourceScope='FORMAL',workbenchReporterProfilesEnabled=false,ticketSelfHandlingEnabled=false,ticketConversationSelfHandlingEnabled=false,ticketStaffCompletionEnabled=false,ticketAssignmentEnabled=false,ticketTakeoverEnabled=false,ticketTakeoverCompletionEnabled=false,ticketWaitingActionsEnabled=false,ticketReturnToDispatchEnabled=false,ticketUnassignEnabled=false,ticketRoundNotificationsEnabled=false,ticketReopenRoundsEnabled=false}: QueryOptions) {
+  const pool = workbenchReader(database);
   if(typeof workbenchAssignmentHistoryEnabled!=='boolean')failP2016('FLAG_INVALID',503);
   if(typeof ticketWaitingActionsEnabled!=='boolean')failP2016('FLAG_INVALID',503);
   const conversationAuthorization=createPilotWorkbenchAuthorizationAdapter({pool});
@@ -95,7 +97,7 @@ export function createP2016TicketQuery({pool,enabled=false,workbenchAssignmentHi
   }
   async function authorizedTicket({authContext,ticketId,transaction=pool,lock=false}: TicketQueryInput) {
     const p=await principal(authContext,transaction);const predicate=ticketPredicateP2016(p,2);
-    const q=await transaction.query<P2016TicketRow>(`SELECT ${ticketFieldsP2016} FROM pilot_ticket.ticket t WHERE t.id=$1::uuid AND ${predicate.sql}${lock?' FOR UPDATE OF t':''}`,[uuidP2016(ticketId),...predicate.values]);
+    const q=await workbenchQuery<P2016TicketRow>(transaction, `SELECT ${ticketFieldsP2016} FROM pilot_ticket.ticket t WHERE t.id=$1::uuid AND ${predicate.sql}${lock?' FOR UPDATE OF t':''}`,[uuidP2016(ticketId),...predicate.values]);
     if(q.rowCount!==1)failP2016('NOT_FOUND',404);return {principal:p,ticket:(q.rows[0] as (typeof q.rows)[number])};
   }
   return Object.freeze({
@@ -104,7 +106,7 @@ export function createP2016TicketQuery({pool,enabled=false,workbenchAssignmentHi
     async isCurrentCommunicator({authContext,ticketId,transaction,lock=false}:TicketQueryInput&{transaction:PostgresTransaction}):Promise<boolean>{
       const {ticket,principal:p}=await authorizedTicket({authContext,ticketId,transaction,lock});
       // Reuse the exact canonical relation; VIEW/can_takeover is never maintenance authority.
-      const sessions=await transaction.query<{session_id:string}>(`SELECT s.id::text AS session_id FROM conversation.session s
+      const sessions=await workbenchQuery<{session_id:string}>(transaction, `SELECT s.id::text AS session_id FROM conversation.session s
         JOIN conversation.assignment a ON a.session_id=s.id
         WHERE ${relatedConversationSql} AND s.status<>'ENDED'
           AND a.assignment_status='ASSIGNED' AND a.assigned_principal_id=$2::uuid
@@ -112,7 +114,7 @@ export function createP2016TicketQuery({pool,enabled=false,workbenchAssignmentHi
       const session=sessions.rows[0];if(!session)return false;
       if(lock){
         // The caller holds stream/Ticket/authority; preserve Session -> assignment order.
-        await transaction.query(`SELECT session_id FROM conversation.assignment
+        await workbenchQuery(transaction, `SELECT session_id FROM conversation.assignment
           WHERE session_id=$1::uuid FOR UPDATE`,[session.session_id]);
       }
       const access=await conversationAuthorization.getSessionAccess({principal:p,sessionId:session.session_id,queryable:transaction});
@@ -147,7 +149,7 @@ export function createP2016TicketQuery({pool,enabled=false,workbenchAssignmentHi
       if(!Object.hasOwn(aliases,state)&&!['unassigned','mine','failed_delivery'].includes(state))failP2016();
       const page=cursor?decodeCursorP2016(cursor,['v','state','at','id']):null;
       if(page&&(page.v!==1||page.state!==state))failP2016('CURSOR_INVALID');
-      const at=page?localP2016(page.at):null,id=page?uuidP2016(page.id):null;
+      const at=page?cursorTimeP2016(page.at):null,id=page?uuidP2016(page.id):null;
       const filter=state==='unassigned'?"t.assignee_id IS NULL AND t.status IN ('NEW','QUEUED','REOPENED')":state==='mine'?'t.assignee_id=$2::uuid':state==='failed_delivery'?
         "EXISTS(SELECT 1 FROM communication.ticket_notification_binding b JOIN communication.delivery d ON d.id=b.delivery_id WHERE b.ticket_id=t.id AND d.status IN ('DEAD_LETTER','RECONCILIATION_REQUIRED'))":'TRUE';
       const q=await pool.query<P2016TicketRow>(`SELECT ${ticketFieldsP2016} FROM pilot_ticket.ticket t WHERE ${predicate.sql}
@@ -158,7 +160,7 @@ export function createP2016TicketQuery({pool,enabled=false,workbenchAssignmentHi
       return publicP2016({items,next_cursor:q.rows.length>n?cursorP2016({v:1,state,at:(last as NonNullable<typeof last>).updated_at,id:(last as NonNullable<typeof last>).id}):null});
     },
     async detail(input: TicketQueryInput) {
-      const {ticket,principal:p}=await authorizedTicket(input),report=await webReportForTicket(pool,ticket);
+      const {ticket,principal:p}=await authorizedTicket(input),report=await webReportForTicket(database,ticket);
       const view=ticketViewP2016(ticket,p,report?{web_report:report}:{});
       let result=view;
       if(ticketSelfHandlingEnabled||ticketConversationSelfHandlingEnabled){
@@ -203,10 +205,11 @@ export function createP2016TicketQuery({pool,enabled=false,workbenchAssignmentHi
         }
       }
       if(!directoryStore||!row?.reporter_identity_hash||(resolved&&snapshot.source!=='THIRD_PARTY_STAFF_DIRECTORY')){await authorizedTicket(input);return publicP2016(historical);}
-      let current: StoredDirectoryMember | null=null;
-      try { current=await directoryStore.findByReporterHash({source_scope:directorySourceScope,reporter_identity_hash:row.reporter_identity_hash}); }
-      catch { current=null; }
-      await authorizedTicket(input);
+      const lookup={source_scope:directorySourceScope,reporter_identity_hash:row.reporter_identity_hash};
+      let current: StoredDirectoryMember | null;
+      try {
+        current=await workbenchStorage(()=>directoryStore.findByReporterHash(lookup));
+      } finally { await authorizedTicket(input); }
       return publicP2016({...historical,current_profile:current?{
         status:'RESOLVED',contact:{name:string(current.nickname),mobile:string(current.phone)},sex:string(current.sex),
         avatar_url:url(current.avatar_url),departments:(Array.isArray(current.memberships)?current.memberships:[]).slice(0,20).map(m=>({
@@ -220,9 +223,11 @@ export function createP2016TicketQuery({pool,enabled=false,workbenchAssignmentHi
       return assignmentHistoryPage({queryable:pool,ticketId:ticket.id,principal:p,cursor,limit,sessionPredicate:conversationAuthorization.sessionAccessPredicate(p,{ticketAlias:'st',start:3})});
     },
     async events({cursor=null,limit,...input}: TicketQueryInput & { cursor?: unknown; limit?: unknown }) {
-      const {ticket}=await authorizedTicket(input),n=limitP2016(limit,200);
+      guardP2016(enabled);
       const page=cursor?decodeCursorP2016(cursor,['ticket','ordinal']):null;
-      if(page&&(page.ticket!==ticket.id||!Number.isInteger(page.ordinal)||(page.ordinal as number)<0))failP2016('CURSOR_INVALID');
+      if(page&&(typeof page.ordinal!=='number'||!Number.isInteger(page.ordinal)||page.ordinal<0||page.ordinal>2147483647))failP2016('CURSOR_INVALID');
+      const {ticket}=await authorizedTicket(input),n=limitP2016(limit,200);
+      if(page&&page.ticket!==ticket.id)failP2016('CURSOR_INVALID');
       if(ticketWaitingActionsEnabled&&!await selfHandlingSchemaReady(pool))failP2016('SELF_HANDLING_UNAVAILABLE',503);
       const q=await pool.query(`SELECT event_id::text,event_type,old_status,new_status,aggregate_version,event_ordinal,created_at,
         CASE WHEN internal_note IS NOT NULL THEN true ELSE false END AS has_internal_note,
@@ -251,7 +256,7 @@ export function createP2016TicketQuery({pool,enabled=false,workbenchAssignmentHi
     async authorizedRelatedConversation({authContext,ticketId,sessionId,transaction=pool,lock=false}:TicketQueryInput&{sessionId:string}){
       guardP2016(ticketConversationSelfHandlingEnabled||ticketAssignmentEnabled||ticketTakeoverEnabled||ticketTakeoverCompletionEnabled||ticketUnassignEnabled||ticketReturnToDispatchEnabled);
       const {ticket,principal:p}=await authorizedTicket({authContext,ticketId,transaction});
-      const q=await transaction.query<RelatedConversationRow>(`SELECT ${relatedFields} FROM conversation.session s
+      const q=await workbenchQuery<RelatedConversationRow>(transaction, `SELECT ${relatedFields} FROM conversation.session s
         LEFT JOIN conversation.assignment a ON a.session_id=s.id LEFT JOIN pilot_ticket.pilot_principal p ON p.id=a.assigned_principal_id
         WHERE ${relatedConversationSql} AND s.id=$2::uuid${lock?' FOR UPDATE OF s':''}`,[ticket.intake_id,uuidP2016(sessionId)]);
       const session=q.rows[0];

@@ -6,7 +6,7 @@ import type {WorkbenchHttpOptions} from './p2-006-workbench-http.mjs';
 import type {CanonicalItem} from '../../../contracts/workbench_review_contracts.js';
 import type {PersonalReadCommand,PersonalReadPage,PersonalReadPosition,PersonalReadAcknowledgement,PersonalReadReceipt,PersonalReadSourceKind} from '../../../contracts/workbench_personal_read_contracts.js';
 import {createWeb01WorkbenchQuery} from './web01-workbench-query.mjs';
-import {failP2016,guardP2016,uuidP2016,exactP2016,hashP2016,transactionP2016,cursorP2016,decodeCursorP2016,limitP2016} from './p2-016-domain-contracts.mjs';
+import {failP2016,guardP2016,uuidP2016,exactP2016,hashP2016,workbenchTransactionP2016,cursorP2016,decodeCursorP2016,limitP2016} from './p2-016-domain-contracts.mjs';
 import {personalReadSchemaReady} from '../scripts/workbench-personal-read-migrate.mjs';
 import {readManualReportSource} from './workbench-manual-report-source.mjs';
 
@@ -122,7 +122,7 @@ export function createWorkbenchPersonalRead({pool,query,reviews,manualReviewEnab
   async function ready(tx:PostgresTransaction){if(!await personalReadSchemaReady(tx))failP2016('ACTION_FAILED',503);}
   return Object.freeze({
     async page(input:ItemInput&{cursor?:unknown;limit?:unknown}):Promise<PersonalReadPage>{
-      guardP2016(enabled);return transactionP2016(pool,async tx=>{
+      guardP2016(enabled);return workbenchTransactionP2016(pool,async tx=>{
         await tx.query('SET TRANSACTION READ ONLY');await ready(tx);const c=await authorize(tx,input),n=limitP2016(input.limit??'50');
         const cursor=input.cursor?decodeCursorP2016(input.cursor,['scope','after_kind','after_id']):null;
         if(cursor&&cursor.scope!==c.scope)failP2016('CURSOR_INVALID');
@@ -134,7 +134,7 @@ export function createWorkbenchPersonalRead({pool,query,reviews,manualReviewEnab
     },
     async perform(input:ItemInput&{command:unknown}):Promise<PersonalReadAcknowledgement>{
       guardP2016(enabled);const command=personalReadCommand(input.command);
-      return transactionP2016(pool,async tx=>{
+      return workbenchTransactionP2016(pool,async tx=>{
         await ready(tx);const c=await authorize(tx,input),{intakeId,kind}=await material(tx,c,command),scope=PURPOSE+':'+c.principal.principal_id;
         const hash=hashP2016({purpose:PURPOSE,principal:c.principal.principal_id,intake_id:intakeId,...command});
         await tx.query(`INSERT INTO pilot_ticket.ticket_command_receipt(command_scope,client_command_id,command_hash,command_type,source_intake_id,actor_principal_id)
@@ -160,7 +160,7 @@ export function createWorkbenchPersonalRead({pool,query,reviews,manualReviewEnab
       });
     },
     async receipt(input:ItemInput&{commandId:unknown}):Promise<PersonalReadReceipt>{
-      guardP2016(enabled);return transactionP2016(pool,async tx=>{
+      guardP2016(enabled);return workbenchTransactionP2016(pool,async tx=>{
         await tx.query('SET TRANSACTION READ ONLY');await ready(tx);const c=await authorize(tx,input),commandId=uuidP2016(input.commandId),r=readable(c);
         const receipt=(await tx.query<{result_snapshot:unknown}>(r.sql+`SELECT l.result_snapshot FROM pilot_ticket.ticket_command_receipt l JOIN readable r ON r.id=l.source_intake_id
           JOIN intake.service_intake i ON i.id=r.id LEFT JOIN intake.web_request_binding b ON b.intake_id=r.id

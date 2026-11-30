@@ -120,3 +120,56 @@ test('P2-016 Ticket lifecycle, command persistence, authorization and independen
   }});
   await assertNoP2016Residual({databaseUrl});
 });
+
+
+test('incident command and delivery ledgers discard failed storage attempts and replay the original UUID', async () => {
+  const {t33WholeHttp} = await import('./helpers/t33-whole-fixture.mjs');
+  const {createP2012IncidentCommandService} = await import('../app/server/src/p2-012-incident-command-service.mjs');
+  const {createP2012IncidentQuery} = await import('../app/server/src/p2-012-incident-query.mjs');
+  const {createIncidentDeliveryControl} = await import('../app/server/src/p2-012-incident-delivery-control.mjs');
+  await t33WholeHttp(async ({pool,adminId,incidentId,get,getLifecycleRows,grants,senderCalls}) => {
+    let savepoint = null;
+    const commandPool = {query:pool.query.bind(pool),async connect() {
+      const client = await pool.connect();
+      let inside = false;
+      return {release:destroy=>client.release(destroy),query(sql,values) {
+        if (savepoint && sql === 'SAVEPOINT '+savepoint) inside = true;
+        if (inside && savepoint && sql.includes('FROM pilot_ticket.pilot_principal')) {
+          savepoint = null;
+          return client.query('SELECT 1/0');
+        }
+        return client.query(sql,values);
+      }};
+    }};
+    const authContext = {principal_id:adminId};
+    const query = createP2012IncidentQuery({pool:commandPool,enabled:true,ownerTransferEnabled:true});
+    const incidents = createP2012IncidentCommandService({pool:commandPool,query,enabled:true,ownerTransferEnabled:true});
+    const controls = createIncidentDeliveryControl({pool:commandPool,query,enabled:true,publicNoticeEnabled:true,
+      permissions:{hasPermission:async p=>grants.has([p.principal_id,p.incident_id,p.permission].join('|'))}});
+    const detail = await get('/api/incidents/'+incidentId);
+    assert.equal(detail.status,200);
+    const version = (detail.body.incident ?? detail.body).row_version;
+    const delivery = (await getLifecycleRows()).find(row=>row.audience_type==='GROUP');
+    assert.ok(delivery);
+    for (const [boundary,execute] of [
+      ['p2012_delivery_business', id=>controls.perform({authContext,incidentId,deliveryId:delivery.delivery_id,action:'retry',
+        body:{client_command_id:id,expected_row_version:version,expected_status:'PENDING',expected_side_effect_state:'NOT_ATTEMPTED',
+          expected_delivery_attempt_count:0,reason_code:'OPERATOR_RETRY'}})],
+      ['p2012_business', id=>incidents.perform({authContext,command:{action:'TRANSFER_OWNER',incident_id:incidentId,
+        owner_principal_id:adminId,owner_team_id:null,reason_code:'WORKBENCH_CONFIRMED',expected_row_version:version,client_command_id:id}})],
+    ]) {
+      const id = randomUUID();
+      const receipts = () => pool.query('SELECT state FROM incident.command_receipt WHERE client_command_id=$1::uuid',[id]);
+      savepoint = boundary;
+      await assert.rejects(execute(id), {status:503,code:'WORKBENCH_STORAGE_FAILED'});
+      assert.equal(savepoint,null,boundary);
+      assert.deepEqual((await receipts()).rows,[]);
+      const committed = await execute(id);
+      assert.equal(committed.ok,true);
+      assert.equal(committed.replayed,false);
+      assert.deepEqual(await execute(id),{...committed,replayed:true});
+      assert.deepEqual((await receipts()).rows,[{state:'COMMITTED'}]);
+    }
+    assert.equal(senderCalls(),0);
+  },{externalSend:true});
+});

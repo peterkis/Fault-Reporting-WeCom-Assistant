@@ -1,3 +1,4 @@
+import { rethrowWorkbenchStorageFailure, workbenchQuery } from './workbench-errors.mjs';
 
 import type { PostgresPool, PostgresTransaction } from './platform/postgres-pool.mjs';
 import type { ConversationSessionStatus, ConversationControlMode } from '../../../contracts/conversation_contracts.js';
@@ -331,8 +332,8 @@ export async function invalidateGenerationFence({transaction,sessionId,expectedR
   const hash=computeConversationControlCommandHash(command); const session=await lockSession(transaction,command.session_id); const replay=await eventReplay(transaction,command,hash); if(replay)return replay; assertVersion(session,command.expected_row_version); const occurredAt=clockStamp(now); const next=await advanceSession(transaction,command,occurredAt); const event=await appendControlEvent(transaction,command,hash,{event_type:'GENERATION_INVALIDATED',old_control_mode:session.control_mode,new_control_mode:next.control_mode,generation_version_after:next.generation_version,session_row_version_after:next.row_version,occurred_at:occurredAt}); await (realtimeAppender as ControlRealtimeAppender)({transaction,command:mapControlRealtime('conversation.session.updated','CONVERSATION_SESSION',event.id,'GENERATION_INVALIDATED','CONVERSATION_SESSION',command.session_id,next,{session_row_version:Number(next.row_version),generation_version:Number(next.generation_version)},occurredAt)}); return result({event,session:next,assignment:await currentAssignment(transaction,command.session_id),handoff:await activeHandoff(transaction,command.session_id)});
 }
 
-async function loadPilotPrincipal(transaction: PostgresTransaction,id: string) { const q=await transaction.query<PilotPrincipalRow>(`SELECT p.id::text,p.is_active,COALESCE(array_agg(DISTINCT r.role) FILTER(WHERE r.role IS NOT NULL),'{}') roles,COALESCE(array_agg(DISTINCT m.team_id) FILTER(WHERE m.team_id IS NOT NULL),'{}') teams FROM pilot_ticket.pilot_principal p LEFT JOIN pilot_ticket.pilot_principal_role r ON r.principal_id=p.id LEFT JOIN pilot_ticket.pilot_team_member m ON m.principal_id=p.id WHERE p.id=$1::uuid GROUP BY p.id`,[id]); return q.rows[0]??null; }
-async function resolverTeam(transaction: PostgresTransaction,sessionId: string) { const q=await transaction.query<{ resolver_team_id: string | null }>(`SELECT t.resolver_team_id FROM conversation.session s LEFT JOIN pilot_ticket.ticket t ON t.source_intake_id=s.service_intake_id WHERE s.id=$1::uuid`,[sessionId]); return q.rows[0]?.resolver_team_id??null; }
+async function loadPilotPrincipal(transaction: PostgresTransaction,id: string) { const q=await workbenchQuery<PilotPrincipalRow>(transaction, `SELECT p.id::text,p.is_active,COALESCE(array_agg(DISTINCT r.role) FILTER(WHERE r.role IS NOT NULL),'{}') roles,COALESCE(array_agg(DISTINCT m.team_id) FILTER(WHERE m.team_id IS NOT NULL),'{}') teams FROM pilot_ticket.pilot_principal p LEFT JOIN pilot_ticket.pilot_principal_role r ON r.principal_id=p.id LEFT JOIN pilot_ticket.pilot_team_member m ON m.principal_id=p.id WHERE p.id=$1::uuid GROUP BY p.id`,[id]); return q.rows[0]??null; }
+async function resolverTeam(transaction: PostgresTransaction,sessionId: string) { const q=await workbenchQuery<{ resolver_team_id: string | null }>(transaction, `SELECT t.resolver_team_id FROM conversation.session s LEFT JOIN pilot_ticket.ticket t ON t.source_intake_id=s.service_intake_id WHERE s.id=$1::uuid`,[sessionId]); return q.rows[0]?.resolver_team_id??null; }
 export function createPilotConversationControlAuthorization({pool}: { pool?: PostgresTransaction }={}): ControlAuthorization {
   if(!pool||typeof pool.query!=='function') throw new TypeError('A PostgreSQL pool is required.');
   async function context({transaction,command}: ControlAuthorizationContext): Promise<PilotContext> { const actor=command.actor_principal_id?await loadPilotPrincipal(transaction,command.actor_principal_id):null; const target=command.target_principal_id?await loadPilotPrincipal(transaction,command.target_principal_id):null; const team=await resolverTeam(transaction,command.session_id); return {actor,target,team}; }
@@ -359,10 +360,10 @@ export function createAssignedCommunicationAuthorizer({controlService,featureFla
         const fence=await assertGenerationFence({transaction,sessionId:command.session_id as string,generationVersionAtStart:actor?.generation_version_at_start,allowedModes:['COPILOT','AUTO']}); return fence.ok===true;
       }
       const principalId=uuid(actor?.principal_id); const principal=await loadPilotPrincipal(transaction,principalId); if(!principal?.is_active) return false;
-      const q=await transaction.query<{ assigned_principal_id: string }>('SELECT assigned_principal_id::text FROM conversation.assignment WHERE session_id=$1::uuid AND assignment_status=\'ASSIGNED\'',[command.session_id]);
+      const q=await workbenchQuery<{ assigned_principal_id: string }>(transaction, 'SELECT assigned_principal_id::text FROM conversation.assignment WHERE session_id=$1::uuid AND assignment_status=\'ASSIGNED\'',[command.session_id]);
       if(q.rowCount===1&&(q.rows[0] as { assigned_principal_id: string }).assigned_principal_id===principalId)return true;
       return actor?.admin_override===true&&principal.roles.includes('ADMIN')&&await authorization?.authorizeCommunication?.({transaction,command:{...command,actor_principal_id:principalId,session_id:command.session_id as string}})===true;
-    } catch { return false; }
+    } catch (error) { rethrowWorkbenchStorageFailure(error); return false; }
   };
 }
 

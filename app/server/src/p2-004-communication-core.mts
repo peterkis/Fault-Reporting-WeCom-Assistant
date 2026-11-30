@@ -1,4 +1,3 @@
-
 import type { CommunicationSenderKind, CommunicationPurpose, CommunicationMessageType, CommunicationVisibility, CommunicationCommandResult as CommandResult } from '../../../contracts/communication_contracts.js';
 import type { ConversationChatType, ConversationSessionStatus, ConversationControlMode } from '../../../contracts/conversation_contracts.js';
 import type { PostgresPool, PostgresTransaction } from './platform/postgres-pool.mjs';
@@ -230,7 +229,7 @@ function iso(value: unknown) {
 
 function normalizeContent(input: Record<string, unknown>, messageType: string): Readonly<Record<string, CommunicationJson>> {
   if (input.content !== undefined && input.text !== undefined) fail();
-  let content;
+  let content: CommunicationJson;
   if (input.content !== undefined) {
     content = snapshotCommunicationJson(input.content);
   } else {
@@ -238,7 +237,9 @@ function normalizeContent(input: Record<string, unknown>, messageType: string): 
     content = Object.assign(Object.create(null), { text });
   }
   if (content === null || Array.isArray(content) || typeof content !== 'object') fail();
-  if ((messageType === 'text' || messageType === 'markdown') && requiredString((content as Record<string, CommunicationJson>).text, 20_480).length < 1) fail();
+  const text = 'text' in content ? content.text : undefined;
+  if (messageType === 'text' || messageType === 'markdown') requiredString(text, 20_480);
+  if (typeof text === 'string' && (!text.isWellFormed() || text.includes('\u0000'))) fail();
   return content as Readonly<Record<string, CommunicationJson>>;
 }
 
@@ -418,6 +419,11 @@ export async function appendCommunication({ transaction, command, actor, resolve
   const normalized = NORMALIZED_COMMANDS.has(command) ? command as NormalizedCommunicationCommand : normalizeCommunicationCommand(command);
   const existing = await readExistingCommand(transaction, normalized);
   if (existing !== null) return existing;
+  return insertCommunication(transaction, normalized, actor, resolvedDestinations);
+}
+
+async function insertCommunication(transaction: PostgresTransaction, normalized: NormalizedCommunicationCommand,
+  actor: CommunicationActor | null, resolvedDestinations: readonly CommunicationDestination[], replayPrincipalId?: string): Promise<CommunicationResult> {
   const isInternal = normalized.purpose === 'INTERNAL_NOTE';
   const destinations = isInternal ? [] : normalizeDestinations(resolvedDestinations);
   if (isInternal && resolvedDestinations.length > 0) return publicError(COMMUNICATION_ERROR_CODES.internalOutboxForbidden);
@@ -439,7 +445,7 @@ export async function appendCommunication({ transaction, command, actor, resolve
       normalized.reply_to_item_id, normalized.privacy_class, normalized.retention_until,
       normalized.retention_until_epoch_ms],
   );
-  if (inserted.rowCount === 0) return readExistingCommand(transaction, normalized);
+  if (inserted.rowCount === 0) return readExistingCommand(transaction, normalized, replayPrincipalId);
   const message = inserted.rows[0] as MessageRow;
   if (isInternal) return commandResultFromRows(message, null, [], false);
 
@@ -610,14 +616,15 @@ export function createCommunicationService({
       const normalized = normalizeCommunicationCommand(withOverrides(command, { sender_kind: senderKind, purpose: 'INTERNAL_NOTE', message_type: 'text', visibility: 'INTERNAL' }));
       validateRetentionBoundary(normalized);
       return withTransaction(pool, async (transaction) => {
-        const context = await loadSessionAndThread(transaction, normalized,{checkVersion:!reporterPrivateReplies});
+        const actorScopedReplay = normalized.sender_kind === 'AGENT' || reporterPrivateReplies;
+        const context = await loadSessionAndThread(transaction, normalized, {checkVersion:!actorScopedReplay});
         if (context.ok === false) return context;
         if (await authorizeCommand({ transaction, command: normalized, actor, ...context }) !== true) return publicError(COMMUNICATION_ERROR_CODES.senderUnauthorized);
-        if(reporterPrivateReplies){
-          const existing=await readExistingCommand(transaction,normalized,requiredUuid(actor.principal_id));if(existing!==null)return existing;
-          if(context.session.row_version!==normalized.expected_row_version)return publicError(COMMUNICATION_ERROR_CODES.sessionVersionConflict);
-        }
-        return appendCommunication({ transaction, command: normalized, actor, resolvedDestinations: [] });
+        const principalId = actorScopedReplay ? requiredUuid(actor.principal_id) : undefined;
+        const existing = await readExistingCommand(transaction, normalized, principalId);
+        if (existing !== null) return existing;
+        if (context.session.row_version !== normalized.expected_row_version) return publicError(COMMUNICATION_ERROR_CODES.sessionVersionConflict);
+        return insertCommunication(transaction, normalized, actor, [], principalId);
       });
     });
   }

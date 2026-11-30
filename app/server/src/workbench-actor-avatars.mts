@@ -1,3 +1,4 @@
+import { workbenchQuery } from './workbench-errors.mjs';
 import {createHash} from 'node:crypto';
 import type {PostgresTransaction} from './platform/postgres-pool.mjs';
 import {createThirdPartyStaffDirectoryAdapter} from './p2-007-third-party-staff-directory-adapter.mjs';
@@ -60,7 +61,7 @@ export function createWorkbenchActorAvatarWorker({pool,keyProvider,rootRef,fetch
   }
   async function processOne():Promise<{processed:boolean}>{
     if(!enabled||closed)return {processed:false};
-    const rows=await pool.query<{id:string;wecom_user_id:string;identity_hash:string|null;expires_epoch_ms:string|null}>(`WITH eligible AS MATERIALIZED(${eligibleActorsSql}),pruned AS(${pruneActorsSql})
+    const rows=await workbenchQuery<{id:string;wecom_user_id:string;identity_hash:string|null;expires_epoch_ms:string|null}>(pool, `WITH eligible AS MATERIALIZED(${eligibleActorsSql}),pruned AS(${pruneActorsSql})
       SELECT p.id::text,p.wecom_user_id,c.identity_hash,c.expires_epoch_ms::text FROM eligible p
       LEFT JOIN workbench.actor_avatar_cache c ON c.principal_id=p.id ORDER BY c.expires_epoch_ms NULLS FIRST,p.id`);
     if(closed)return {processed:false};
@@ -79,7 +80,7 @@ export function createWorkbenchActorAvatarWorker({pool,keyProvider,rootRef,fetch
     try{
       if(closed)return {processed:false};
       // A changed source identity cannot inherit an earlier person's cached photo.
-      await pool.query(`WITH eligible AS MATERIALIZED(${eligibleActorsSql}),pruned AS(${pruneActorsSql}),stamp AS(SELECT platform.physical_epoch_ms() AS epoch)
+      await workbenchQuery(pool, `WITH eligible AS MATERIALIZED(${eligibleActorsSql}),pruned AS(${pruneActorsSql}),stamp AS(SELECT platform.physical_epoch_ms() AS epoch)
         INSERT INTO workbench.actor_avatar_cache(principal_id,identity_hash,status,avatar_bytes,avatar_sha256,error_code,attempted_epoch_ms,expires_epoch_ms)
         SELECT p.id,$3,$4,$5,$6,$7,stamp.epoch,stamp.epoch+$8::bigint FROM eligible p CROSS JOIN stamp WHERE p.id=$1::uuid AND p.wecom_user_id=$2
         ON CONFLICT(principal_id) DO UPDATE SET identity_hash=EXCLUDED.identity_hash,status=EXCLUDED.status,avatar_bytes=EXCLUDED.avatar_bytes,avatar_sha256=EXCLUDED.avatar_sha256,error_code=EXCLUDED.error_code,attempted_epoch_ms=EXCLUDED.attempted_epoch_ms,expires_epoch_ms=EXCLUDED.expires_epoch_ms`,
@@ -112,7 +113,7 @@ export function createWorkbenchActorAvatarHttp({pool,query,enabled=false,current
     if(!guard&&(!localTestProfile||'session_id' in authContext))failP2016('ACTION_FAILED',503);
     // The final statement checks current READ, the same original item, current
     // session and current avatar identity together. No projection wait follows it.
-    const result=await pool.query<{identity_hash:string|null;wecom_user_id:string|null;avatar_bytes:Buffer|null;avatar_sha256:string|null;readable:boolean;session_current:boolean}>(workbenchSearchCardsSql(true)+` SELECT
+    const result=await workbenchQuery<{identity_hash:string|null;wecom_user_id:string|null;avatar_bytes:Buffer|null;avatar_sha256:string|null;readable:boolean;session_current:boolean}>(pool, workbenchSearchCardsSql(true)+` SELECT
       EXISTS(SELECT 1 FROM cards WHERE kind=$4 AND id=$5::text AND intake_id=$6) AND EXISTS(SELECT 1 FROM pilot_ticket.pilot_principal reader
         WHERE reader.id=$2::uuid AND reader.is_active
           AND ARRAY(SELECT role FROM pilot_ticket.pilot_principal_role WHERE principal_id=reader.id ORDER BY role COLLATE "C")=$7::text[]

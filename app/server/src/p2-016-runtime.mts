@@ -1,3 +1,4 @@
+import { workbenchQuery as queryWorkbenchStorage } from './workbench-errors.mjs';
 import {createWorkbenchActorAvatarHttp,actorAvatarSchemaReady} from './workbench-actor-avatars.mjs';
 import {createWorkbenchPeopleProfile} from './workbench-people-profile.mjs';
 import {createWorkbenchSearch} from './workbench-search.mjs';
@@ -287,7 +288,7 @@ function assembleRuntime({pool,flags={},mvpNotificationsEnabled=false,workbenchM
             ||!('csrf_token' in authContext)||typeof authContext.csrf_token!=='string'||!authContext.csrf_token)failP2016('FORBIDDEN',403);
           const principal=await query.principal(authContext),sessionId='session_id' in authContext?authContext.session_id:null;
           if(typeof sessionId==='string'){
-            const session=await pool.query("SELECT 1 FROM pilot_ticket.workbench_auth_session WHERE session_id=$1::uuid AND principal_id=$2::uuid AND state='ACTIVE' AND expires_epoch_ms>platform.physical_epoch_ms()",[sessionId,principal.principal_id]);
+            const session=await queryWorkbenchStorage(pool, "SELECT 1 FROM pilot_ticket.workbench_auth_session WHERE session_id=$1::uuid AND principal_id=$2::uuid AND state='ACTIVE' AND expires_epoch_ms>platform.physical_epoch_ms()",[sessionId,principal.principal_id]);
             if(session.rowCount!==1)failP2016('FORBIDDEN',403);
           }
           const item=await workbenchQuery.authorizedItem(authContext,target.kind,target.id);
@@ -326,7 +327,7 @@ function assembleRuntime({pool,flags={},mvpNotificationsEnabled=false,workbenchM
           activity.setOnline({principals:()=>onlinePrincipals(),resolve:async(authContext,principalIds)=>{
             const principal=await query.principal(authContext);
             if(!principalIds.length)return {self:principal.principal_id,visible:[]};
-            const rows=(await pool.query<{principal_id:string;display_name:string}>(`SELECT p.id::text AS principal_id,left(p.display_name,128) AS display_name FROM pilot_ticket.pilot_principal p
+            const rows=(await queryWorkbenchStorage<{principal_id:string;display_name:string}>(pool, `SELECT p.id::text AS principal_id,left(p.display_name,128) AS display_name FROM pilot_ticket.pilot_principal p
               WHERE EXISTS(SELECT 1 FROM pilot_ticket.pilot_principal me WHERE me.id=$1::uuid AND me.is_active) AND p.id=ANY($2::uuid[]) AND p.is_active AND p.id<>$1::uuid AND EXISTS(SELECT 1 FROM pilot_ticket.pilot_team_member mine
                 JOIN pilot_ticket.pilot_team_member theirs ON theirs.team_id=mine.team_id JOIN pilot_ticket.resolver_team team ON team.team_id=mine.team_id AND team.is_active
                 WHERE mine.principal_id=$1::uuid AND theirs.principal_id=p.id)`,[principal.principal_id,[...principalIds]])).rows;
@@ -337,7 +338,7 @@ function assembleRuntime({pool,flags={},mvpNotificationsEnabled=false,workbenchM
             const context=authContext&&typeof authContext==='object'?authContext as Record<string,unknown>:{};
             if(typeof context.expires_epoch_ms==='string'&&(!/^\d+$/u.test(context.expires_epoch_ms)||BigInt(context.expires_epoch_ms)<=BigInt(Date.now())))failP2016('FORBIDDEN',403);
             if(typeof context.session_id==='string'){
-              const session=await pool.query("SELECT 1 FROM pilot_ticket.workbench_auth_session WHERE session_id=$1::uuid AND principal_id=$2::uuid AND state='ACTIVE' AND expires_epoch_ms>platform.physical_epoch_ms()",[context.session_id,principal.principal_id]);
+              const session=await queryWorkbenchStorage(pool, "SELECT 1 FROM pilot_ticket.workbench_auth_session WHERE session_id=$1::uuid AND principal_id=$2::uuid AND state='ACTIVE' AND expires_epoch_ms>platform.physical_epoch_ms()",[context.session_id,principal.principal_id]);
               if(session.rowCount!==1)failP2016('FORBIDDEN',403);
             }
             return {self:principal.principal_id,visible:rows.filter(row=>row.display_name.trim()).map(row=>({principal_id:row.principal_id,display_name:row.display_name}))};

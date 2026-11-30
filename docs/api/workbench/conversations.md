@@ -31,6 +31,8 @@ Item 字段为 `item_id,sequence_no,item_type,sender_kind,visibility,text,safe_c
 {"items":[],"next_cursor":null}
 ```
 
+会话条目的 `before_sequence`、`after_sequence` 最多指定一个。边界为 0 到 9223372036854775807 的规范十进制整数，超出范围返回 400。
+
 ## 会话命令
 
 除 read-cursor 外，共同 body 为 `client_command_id:UUID`、`expected_row_version:number>=1`，可选 `reason_code`（大写 code，默认 `WORKBENCH_<COMMAND>`）；Header 需 `Idempotency-Key`、`If-Match: "<expected_row_version>"`，Cookie 另需 CSRF/Origin。未列字段拒绝。

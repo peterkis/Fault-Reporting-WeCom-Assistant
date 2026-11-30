@@ -1,3 +1,4 @@
+import { workbenchReader } from './workbench-errors.mjs';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {WorkbenchAuthorizationAdapter,WorkbenchPrincipal} from './p2-006-workbench-authorization.mjs';
 import type {CommunicationDeliveryStatus,ProviderSideEffectState} from '../../../contracts/communication_contracts.js';
@@ -45,7 +46,7 @@ export function createConversationDeliveryCommandPort({pool,authorize,enabled=fa
  }
  async function execute(input:Input):Promise<ConversationDeliveryAcknowledgement>{
   if(!enabled)throw new WorkbenchError(WORKBENCH_ERROR_CODES.disabled,503);
-  const initial=await current(pool,input),sessionId=initial.binding.session_id;
+  const initial=await current(workbenchReader(pool),input),sessionId=initial.binding.session_id;
   if(input.expectedDeliveryAttemptCount!==undefined&&!integer(input.expectedDeliveryAttemptCount))throw new WorkbenchError(WORKBENCH_ERROR_CODES.requestInvalid,400);
   const base={client_command_id:input.clientCommandId,action:input.action,session_id:sessionId,delivery_id:input.deliveryId,reason_code:input.reasonCode,resolution:input.resolution};
   // Keep v1 normalized hashes unchanged. Only an explicit v2 snapshot enters the hash.

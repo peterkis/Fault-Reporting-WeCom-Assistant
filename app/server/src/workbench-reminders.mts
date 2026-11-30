@@ -4,7 +4,7 @@ import type {P2016TicketQuery} from './p2-016-ticket-query.mjs';
 import type {WorkbenchReminderItem,WorkbenchReminderPage,WorkbenchReminderReason} from '../../../contracts/workbench_reminder_contracts.js';
 import {CARD_SQL,RELATED_CARD_SQL,FOLLOW_CARD_SQL} from './web01-workbench-query.mjs';
 import {ticketPredicateP2016} from './p2-016-ticket-query.mjs';
-import {failP2016,guardP2016,transactionP2016,uuidP2016} from './p2-016-domain-contracts.mjs';
+import {failP2016,guardP2016,workbenchTransactionP2016,uuidP2016} from './p2-016-domain-contracts.mjs';
 import {assertLocalDateTime} from './platform/time-contract.mjs';
 import {REALTIME_STREAM_NAME} from './p2-003-realtime-event-log.mjs';
 import {H5_CURRENT_URGE_SQL} from './yxx-h5-v2-lifecycle.mjs';
@@ -48,7 +48,7 @@ export function createWorkbenchReminders({pool,query,enabled=false,followEnabled
       const after=parameters.get('after_event_id'),token=parameters.get('baseline_token'),cursor=parameters.get('cursor'),rawLimit=parameters.get('limit')??'50';
       if(!/^(?:[1-9]|[1-4][0-9]|50)$/u.test(rawLimit)||after!==null&&!decimal(after))failP2016();
       const limit=Number(rawLimit);
-      return transactionP2016(pool,async tx=>{
+      return workbenchTransactionP2016(pool,async tx=>{
         await tx.query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED, READ ONLY');
         let principal=await query.principal(authContext,tx),scope=ticketPredicateP2016(principal);
         let identity=digest([principal.principal_id,principal.roles,principal.team_ids,authContext]),current=await clock(tx);

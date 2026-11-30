@@ -1,3 +1,4 @@
+import { rethrowWorkbenchPortStorageFailure, WorkbenchStorageError } from './workbench-errors.mjs';
 import type {ManualReporterDirectoryOptions,WorkbenchReporterCandidate,WorkbenchReporterCandidates,ManualReporterSelection,ManualReporterVerificationEnvelope} from '../../../contracts/workbench_reporter_candidates_contracts.js';
 import type {YxxMemberScope} from './yxx-self-service-authorization.mjs';
 import {exactP2016,failP2016,guardP2016,publicP2016,P2016_ERROR_CODES} from './p2-016-domain-contracts.mjs';
@@ -49,7 +50,7 @@ export function createWorkbenchReporterCandidates({enabled=false,directory=null}
   const verificationAuthority=configured?.verificationAuthority?Object.freeze({...configured.verificationAuthority}):null;
   const rates=new Map<string,{started:number;count:number}>();
   let inFlight:Promise<unknown>|null=null;
-  async function bounded<Input,T>(principalId:string,start:(signal:AbortSignal)=>Promise<Input>,decode:(input:Input)=>T):Promise<T>{
+  async function bounded<Input,T>(principalId:string,timeoutError:WorkbenchError,start:(signal:AbortSignal)=>Promise<Input>,decode:(input:Input)=>T):Promise<T>{
       const started=Date.now();
       for(const [key,value] of rates)if(started-value.started>=WINDOW_MS)rates.delete(key);
       const rate=rates.get(principalId);
@@ -62,16 +63,25 @@ export function createWorkbenchReporterCandidates({enabled=false,directory=null}
       // one outstanding operation stays fenced until it actually settles.
       const settled=task.finally(()=>{if(inFlight===task)inFlight=null;});
       let timer:ReturnType<typeof setTimeout>|undefined;
-      const deadline=new Promise<never>((_resolve,reject)=>{timer=setTimeout(()=>{const error=new WorkbenchError('P2_016_ACTION_FAILED',503);controller.abort(error);reject(error);},DEADLINE_MS);});
+      const deadline=new Promise<never>((_resolve,reject)=>{timer=setTimeout(()=>{controller.abort(timeoutError);reject(timeoutError);},DEADLINE_MS);});
       try{
         let raw:Input;
         try{raw=await Promise.race([settled,deadline]);}
         catch(error){
+          rethrowWorkbenchPortStorageFailure(error);
+          if(Date.now()-started>=DEADLINE_MS)throw timeoutError;
           if(error instanceof WorkbenchError&&P2016_ERROR_CODES.includes(error.code)&&[400,403,409,503].includes(error.status))throw error;
           throw failP2016('ACTION_FAILED',503);
         }
-        try{const result=decode(raw);if(Date.now()-started>=DEADLINE_MS)failP2016();return result;}
-        catch(error){if(error instanceof WorkbenchError&&[403,409,503].includes(error.status))throw error;throw failP2016('ACTION_FAILED',503);}
+        let result:T;
+        try{result=decode(raw);}
+        catch(error){
+          if(Date.now()-started>=DEADLINE_MS)throw timeoutError;
+          if(error instanceof WorkbenchError&&[403,409,503].includes(error.status))throw error;
+          failP2016('ACTION_FAILED',503);
+        }
+        if(Date.now()-started>=DEADLINE_MS)throw timeoutError;
+        return result;
       }finally{if(timer!==undefined)clearTimeout(timer);}
   }
   function configuration(){
@@ -88,11 +98,11 @@ export function createWorkbenchReporterCandidates({enabled=false,directory=null}
     },
     async search(principalId:string,params:URLSearchParams):Promise<WorkbenchReporterCandidates>{
       guardP2016(enabled);const fields=query(params),scope=configuration();if(!search)failP2016('ACTION_FAILED',503);
-      return bounded(principalId,signal=>search({principal_id:principalId,...scope,...fields,signal}),raw=>page(raw,fields.limit));
+      return bounded(principalId,new WorkbenchError('P2_016_ACTION_FAILED',503),signal=>search({principal_id:principalId,...scope,...fields,signal}),raw=>page(raw,fields.limit));
     },
     async verify(principalId:string,selection:ManualReporterSelection,committedTarget:YxxMemberScope|null):Promise<ManualReporterVerificationEnvelope>{
       guardP2016(enabled);const scope=configuration(),authority=reporterVerificationAuthority(verificationAuthority);if(!verify)failP2016('ACTION_FAILED',503);
-      return bounded(principalId,async signal=>{
+      return bounded(principalId,new WorkbenchStorageError(),async signal=>{
         const request=committedTarget===null?{principal_id:principalId,...scope,selection,signal,purpose:'ADMISSION' as const,committed_target_scope:null}
           :{principal_id:principalId,...scope,selection,signal,purpose:'READ_COMMITTED' as const,committed_target_scope:publicP2016(committedTarget)};
         return {request,raw:await verify(request)};

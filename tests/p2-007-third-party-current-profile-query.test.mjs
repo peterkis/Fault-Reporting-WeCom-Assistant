@@ -85,3 +85,23 @@ test('ticket reporter contact keeps source-specific historical membership roles 
   assert.equal(result.departments[1].role, 'UNKNOWN');
   assert.equal(Object.hasOwn(result, 'current_profile'), false);
 });
+
+test('an offline local directory is retryable; a successful empty current binding is stale',async()=>{
+  const {createThirdPartyStaffDirectoryStore}=await import('../app/server/src/p2-007-staff-directory-store.mjs');
+  const ticketId=randomUUID(),principal_id=randomUUID(),reporter_identity_hash='b'.repeat(64);
+  let offline=true,proofs=0,lookups=0;
+  const pool={connect(){throw new Error('unexpected checkout');},async query(sql){
+    if(sql.includes('FROM directory.identity_binding')){
+      lookups++;if(offline)throw new Error('private local directory SQL failure');
+      return {rowCount:0,rows:[]};
+    }
+    if(sql.includes('FROM pilot_ticket.ticket')){proofs++;return {rowCount:1,rows:[{id:ticketId,status:'QUEUED'}]};}
+    return {rowCount:1,rows:[{profile_resolution_status:'DEFERRED',profile_snapshot:{},reporter_identity_hash}]};
+  }};
+  const tickets=createP2016TicketQuery({pool,enabled:true,directoryStore:createThirdPartyStaffDirectoryStore({pool}),
+    authorization:{resolvePrincipal:async()=>({principal_id,roles:['ADMIN'],team_ids:[],is_active:true})}});
+  const read=()=>tickets.reporterContact({authContext:{principal_id},ticketId});
+  await assert.rejects(read,{status:503,code:'WORKBENCH_STORAGE_FAILED'});
+  offline=false;assert.equal((await read()).current_profile.status,'STALE');
+  assert.equal(lookups,2);assert.equal(proofs,4);
+});

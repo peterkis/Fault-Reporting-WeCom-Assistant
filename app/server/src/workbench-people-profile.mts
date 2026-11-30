@@ -1,3 +1,4 @@
+import { rethrowWorkbenchPortStorageFailure, workbenchQuery } from './workbench-errors.mjs';
 import type { PostgresTransaction } from './platform/postgres-pool.mjs';
 import type { WorkbenchPeopleProfileResponse } from '../../../contracts/web01_workbench_contracts.js';
 import { exactP2016, failP2016, publicP2016 } from './p2-016-domain-contracts.mjs';
@@ -151,7 +152,7 @@ async function findAuthorizedTargetAtomic(
     }
   }
 
-  const result = await pool.query<AtomicAuthorityRow>(
+  const result = await workbenchQuery<AtomicAuthorityRow>(pool,
     `WITH requester_state AS (
        SELECT
          (${sessionSql}) AS session_ok,
@@ -260,7 +261,7 @@ export function createWorkbenchPeopleProfile({
     let department: string | null;
     try {
       department = await resolveDepartment(target.principal_id);
-    } catch (error) {
+    } catch (error) { rethrowWorkbenchPortStorageFailure(error);
       if (error instanceof WorkbenchError && error.status === 404) failP2016('NOT_FOUND', 404);
       if (error instanceof WorkbenchError && error.code === 'P2_016_DISABLED') throw error;
       failP2016('PROVIDER_UNAVAILABLE', 503);

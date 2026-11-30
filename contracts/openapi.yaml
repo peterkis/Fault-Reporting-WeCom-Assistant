@@ -231,7 +231,7 @@ paths:
         "401": {description: "Authentication required"}
         "403": {description: "Current role or scope denied"}
         "409": {description: "Version, state or command conflict"}
-        "503": {description: "Feature disabled or temporarily unavailable; business mutation was not committed."}
+        "503": {description: "Feature disabled or temporarily unavailable. On WORKBENCH_STORAGE_FAILED the commit outcome can be unknown. Recover with the original command UUID, version and payload."}
   /api/incident-candidates/{candidateId}/reject:
     post:
       summary: P2-012 REJECT_CANDIDATE（显式人工命令）
@@ -253,7 +253,7 @@ paths:
         "401": {description: "Authentication required"}
         "403": {description: "Current role or scope denied"}
         "409": {description: "Version, state or command conflict"}
-        "503": {description: "Feature disabled or temporarily unavailable; business mutation was not committed."}
+        "503": {description: "Feature disabled or temporarily unavailable. On WORKBENCH_STORAGE_FAILED the commit outcome can be unknown. Recover with the original command UUID, version and payload."}
   /api/incident-candidates/{candidateId}/confirm:
     post:
       summary: P2-012 CONFIRM_INCIDENT（显式人工命令）
@@ -275,7 +275,7 @@ paths:
         "401": {description: "Authentication required"}
         "403": {description: "Current role or scope denied"}
         "409": {description: "Version, state or command conflict"}
-        "503": {description: "Feature disabled or temporarily unavailable; business mutation was not committed."}
+        "503": {description: "Feature disabled or temporarily unavailable. On WORKBENCH_STORAGE_FAILED the commit outcome can be unknown. Recover with the original command UUID, version and payload."}
   /api/incidents/{incidentId}/start-investigating:
     post:
       summary: P2-012 START_INVESTIGATING（显式人工命令）
@@ -297,7 +297,7 @@ paths:
         "401": {description: "Authentication required"}
         "403": {description: "Current role or scope denied"}
         "409": {description: "Version, state or command conflict"}
-        "503": {description: "Feature disabled or temporarily unavailable; business mutation was not committed."}
+        "503": {description: "Feature disabled or temporarily unavailable. On WORKBENCH_STORAGE_FAILED the commit outcome can be unknown. Recover with the original command UUID, version and payload."}
   /api/incidents/{incidentId}/correct-scope:
     post:
       summary: P2-012 CORRECT_SCOPE（显式人工命令）
@@ -319,7 +319,7 @@ paths:
         "401": {description: "Authentication required"}
         "403": {description: "Current role or scope denied"}
         "409": {description: "Version, state or command conflict"}
-        "503": {description: "Feature disabled or temporarily unavailable; business mutation was not committed."}
+        "503": {description: "Feature disabled or temporarily unavailable. On WORKBENCH_STORAGE_FAILED the commit outcome can be unknown. Recover with the original command UUID, version and payload."}
   /api/incidents/{incidentId}/primary-ticket:
     post:
       summary: P2-012 SET_PRIMARY_TICKET（显式人工命令）
@@ -341,7 +341,7 @@ paths:
         "401": {description: "Authentication required"}
         "403": {description: "Current role or scope denied"}
         "409": {description: "Version, state or command conflict"}
-        "503": {description: "Feature disabled or temporarily unavailable; business mutation was not committed."}
+        "503": {description: "Feature disabled or temporarily unavailable. On WORKBENCH_STORAGE_FAILED the commit outcome can be unknown. Recover with the original command UUID, version and payload."}
   /api/incidents/{incidentId}/reports/link:
     post:
       summary: P2-012 LINK_REPORT（显式人工命令）
@@ -363,7 +363,7 @@ paths:
         "401": {description: "Authentication required"}
         "403": {description: "Current role or scope denied"}
         "409": {description: "Version, state or command conflict"}
-        "503": {description: "Feature disabled or temporarily unavailable; business mutation was not committed."}
+        "503": {description: "Feature disabled or temporarily unavailable. On WORKBENCH_STORAGE_FAILED the commit outcome can be unknown. Recover with the original command UUID, version and payload."}
   /api/incidents/{incidentId}/reports/{reportId}/unlink:
     post:
       summary: P2-012 UNLINK_REPORT（显式人工命令）
@@ -386,7 +386,7 @@ paths:
         "401": {description: "Authentication required"}
         "403": {description: "Current role or scope denied"}
         "409": {description: "Version, state or command conflict"}
-        "503": {description: "Feature disabled or temporarily unavailable; business mutation was not committed."}
+        "503": {description: "Feature disabled or temporarily unavailable. On WORKBENCH_STORAGE_FAILED the commit outcome can be unknown. Recover with the original command UUID, version and payload."}
   /api/incidents/{incidentId}/reports/{reportId}/mark-recovered:
     post:
       summary: P2-012 MARK_REPORTER_RECOVERED（显式人工命令）
@@ -409,7 +409,7 @@ paths:
         "401": {description: "Authentication required"}
         "403": {description: "Current role or scope denied"}
         "409": {description: "Version, state or command conflict"}
-        "503": {description: "Feature disabled or temporarily unavailable; business mutation was not committed."}
+        "503": {description: "Feature disabled or temporarily unavailable. On WORKBENCH_STORAGE_FAILED the commit outcome can be unknown. Recover with the original command UUID, version and payload."}
   /api/incidents/{incidentId}/subscriptions/{subscriptionId}/pause:
     post:
       summary: P2-012 PAUSE_SUBSCRIPTION（显式人工命令）
@@ -432,7 +432,7 @@ paths:
         "401": {description: "Authentication required"}
         "403": {description: "Current role or scope denied"}
         "409": {description: "Version, state or command conflict"}
-        "503": {description: "Feature disabled or temporarily unavailable; business mutation was not committed."}
+        "503": {description: "Feature disabled or temporarily unavailable. On WORKBENCH_STORAGE_FAILED the commit outcome can be unknown. Recover with the original command UUID, version and payload."}
   /api/incidents/{incidentId}/subscriptions/{subscriptionId}/resume:
     post:
       summary: P2-012 RESUME_SUBSCRIPTION（显式人工命令）
@@ -455,7 +455,7 @@ paths:
         "401": {description: "Authentication required"}
         "403": {description: "Current role or scope denied"}
         "409": {description: "Version, state or command conflict"}
-        "503": {description: "Feature disabled or temporarily unavailable; business mutation was not committed."}
+        "503": {description: "Feature disabled or temporarily unavailable. On WORKBENCH_STORAGE_FAILED the commit outcome can be unknown. Recover with the original command UUID, version and payload."}
   /api/incidents/{incidentId}/resolve:
     post:
       summary: P2-012 RESOLVE_INCIDENT（显式人工命令）
@@ -477,7 +477,7 @@ paths:
         "401": {description: "Authentication required"}
         "403": {description: "Current role or scope denied"}
         "409": {description: "Version, state or command conflict"}
-        "503": {description: "Feature disabled or temporarily unavailable; business mutation was not committed."}
+        "503": {description: "Feature disabled or temporarily unavailable. On WORKBENCH_STORAGE_FAILED the commit outcome can be unknown. Recover with the original command UUID, version and payload."}
   /api/incidents/{incidentId}/close:
     post:
       summary: P2-012 CLOSE_INCIDENT（显式人工命令）
@@ -499,7 +499,7 @@ paths:
         "401": {description: "Authentication required"}
         "403": {description: "Current role or scope denied"}
         "409": {description: "Version, state or command conflict"}
-        "503": {description: "Feature disabled or temporarily unavailable; business mutation was not committed."}
+        "503": {description: "Feature disabled or temporarily unavailable. On WORKBENCH_STORAGE_FAILED the commit outcome can be unknown. Recover with the original command UUID, version and payload."}
   /api/incident-candidates:
     get:
       summary: P2-012 authorized incident-candidates

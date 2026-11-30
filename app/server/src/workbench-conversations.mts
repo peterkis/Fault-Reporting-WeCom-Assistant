@@ -1,3 +1,4 @@
+import { workbenchQuery } from './workbench-errors.mjs';
 import type {PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {WorkbenchHttpOptions} from './p2-006-workbench-http.mjs';
 import type {createConversationWorkbenchQueryService,WorkbenchAuthContext,WorkbenchListState} from './p2-006-workbench-query.mjs';
@@ -18,7 +19,7 @@ function keys(url:URL,allowed:readonly string[]){const names=[...url.searchParam
 export function createWorkbenchConversations({pool,query,itemQuery,commands,enabled=false,inbox=null,supplementFollowUpEnabled=false,replyReceiptAuthorization=null}:{pool:PostgresTransaction;query:Query;itemQuery:ReturnType<typeof createWeb01WorkbenchQuery>;commands:ReturnType<typeof createConversationWorkbenchCommandFacade>;enabled?:boolean;inbox?:ReturnType<typeof createConversationInbox>|null;supplementFollowUpEnabled?:boolean;replyReceiptAuthorization?:((input:{authContext:unknown;messageId:string})=>Promise<void>)|null}){
   async function enrich(authContext:WorkbenchAuthContext,items:readonly Summary[]):Promise<ConversationWorkspaceEntry[]>{
     if(!items.length)return [];
-    const labels=await pool.query<LabelRow>(`SELECT s.id::text AS session_id,i.id::text AS intake_id,i.summary AS topic,th.chat_type,
+    const labels=await workbenchQuery<LabelRow>(pool, `SELECT s.id::text AS session_id,i.id::text AS intake_id,i.summary AS topic,th.chat_type,
       COALESCE(i.source_provider='WECOM_AIBOT' AND th.provider=i.source_provider AND th.channel_account_id=i.source_bot_id
         AND th.chat_type=i.source_chat_type AND s.participant_key=i.reporter_wecom_userid
         AND th.external_thread_key=CASE WHEN i.source_chat_type='single' THEN i.reporter_wecom_userid ELSE i.source_chat_id END,false) AS reply_binding,
@@ -62,7 +63,7 @@ export function createWorkbenchConversations({pool,query,itemQuery,commands,enab
   }
   async function itemLinks(authContext:WorkbenchAuthContext,kind:string,id:string){
     const item=await itemQuery.authorizedItem(authContext,kind,id);
-    const rows=await pool.query<{session_id:string}>(`SELECT s.id::text AS session_id FROM conversation.session s
+    const rows=await workbenchQuery<{session_id:string}>(pool, `SELECT s.id::text AS session_id FROM conversation.session s
       WHERE s.service_intake_id=$1::uuid OR ($2='ticket' AND EXISTS(
         SELECT 1 FROM intake.channel_leg l JOIN intake.contact_journey j ON j.id=l.journey_id
         JOIN intake.service_intake i ON i.id=l.source_intake_id
@@ -78,7 +79,7 @@ export function createWorkbenchConversations({pool,query,itemQuery,commands,enab
   async function receipt(authContext:WorkbenchAuthContext,sessionId:string,commandId:string,purpose:string):Promise<ConversationCommandReceipt>{
     await query.getConversationDetail({authContext,sessionId});const principal=(await query.getBootstrap({authContext})).principal;
     const base={session_id:sessionId,client_command_id:commandId};
-    const row=(await pool.query<{message_id:string;outbox_id:string|null;delivery_ids:string[];created_at:unknown}>(`SELECT m.id::text AS message_id,o.id::text AS outbox_id,
+    const row=(await workbenchQuery<{message_id:string;outbox_id:string|null;delivery_ids:string[];created_at:unknown}>(pool, `SELECT m.id::text AS message_id,o.id::text AS outbox_id,
       ARRAY(SELECT d.id::text FROM communication.delivery d WHERE d.outbox_id=o.id ORDER BY d.id) AS delivery_ids,m.created_at
       FROM communication.message m LEFT JOIN communication.outbox o ON o.message_id=m.id
       WHERE m.session_id=$1::uuid AND m.client_command_id=$2::uuid AND m.sender_principal_id=$3::uuid
@@ -88,7 +89,7 @@ export function createWorkbenchConversations({pool,query,itemQuery,commands,enab
   }
   async function deliveries(authContext:WorkbenchAuthContext,sessionId:string):Promise<{items:ConversationWorkspaceDelivery[]}>{
     await query.getConversationDetail({authContext,sessionId});
-    const rows=await pool.query<Omit<ConversationWorkspaceDelivery,'sent_at'|'created_at'>&{sent_at:unknown;created_at:unknown}>(`SELECT m.id::text AS message_id,m.purpose,d.id::text AS delivery_id,d.status,d.side_effect_state,d.provider AS channel,d.attempt_count,d.last_error_code,d.sent_at,m.created_at
+    const rows=await workbenchQuery<Omit<ConversationWorkspaceDelivery,'sent_at'|'created_at'>&{sent_at:unknown;created_at:unknown}>(pool, `SELECT m.id::text AS message_id,m.purpose,d.id::text AS delivery_id,d.status,d.side_effect_state,d.provider AS channel,d.attempt_count,d.last_error_code,d.sent_at,m.created_at
       FROM communication.message m JOIN communication.outbox o ON o.message_id=m.id JOIN communication.delivery d ON d.outbox_id=o.id
       WHERE m.session_id=$1::uuid ORDER BY d.updated_at DESC,d.id DESC LIMIT 100`,[sessionId]);
     return {items:rows.rows.map(row=>({...row,sent_at:row.sent_at===null?null:assertLocalDateTime(row.sent_at),created_at:assertLocalDateTime(row.created_at)}))};

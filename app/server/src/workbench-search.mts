@@ -1,3 +1,4 @@
+import { rethrowWorkbenchStorageFailure } from './workbench-errors.mjs';
 import {createHash,createHmac,randomBytes,timingSafeEqual} from 'node:crypto';
 import type {WorkbenchPrincipal} from './p2-006-workbench-authorization.mjs';
 import {WorkbenchError,WORKBENCH_ERROR_CODES} from './p2-006-workbench-query.mjs';
@@ -9,7 +10,7 @@ import type {WorkbenchSessionPredicate,createWeComWorkbenchAuthentication} from 
 import {SOURCE_GROUP_ORIGIN_BINDING_SQL,GROUP_REF_SQL,VALID_GROUP_SQL} from './workbench-source-groups.mjs';
 import {SUPPLEMENT_MATERIALS_SQL,SUPPLEMENT_RESOLUTION_SQL} from './workbench-supplement-follow-up.mjs';
 import {ticketPredicateP2016} from './p2-016-ticket-query.mjs';
-import {failP2016,localP2016,uuidP2016,limitP2016,publicP2016,transactionP2016} from './p2-016-domain-contracts.mjs';
+import {failP2016,localP2016,uuidP2016,limitP2016,publicP2016,workbenchTransactionP2016} from './p2-016-domain-contracts.mjs';
 import {normalizeSearchCriteria,searchCriteriaKey} from '../../../shared/workbench-search-contracts.mjs';
 import type {WorkbenchSearchCriteria,WorkbenchSearchRequest,WorkbenchSearchPage} from '../../../contracts/workbench_search_contracts.js';
 import {FOLLOW_UP_ACTIVE_SQL} from './workbench-follow-up-schedules.mjs';
@@ -176,7 +177,7 @@ export function createWorkbenchSearch({pool,query,cards,enabled=false,localTestP
   const limit=limitP2016(request.limit),cursor=decode(request.cursor),criteria=hash(searchCriteriaKey(c));
   const initial=await query.principal(authContext);rate(initial.principal_id);
   try{
-   const prepared=await transactionP2016(pool,async tx=>{
+   const prepared=await workbenchTransactionP2016(pool,async tx=>{
     await tx.query('SET TRANSACTION READ ONLY');await tx.query("SET LOCAL statement_timeout='2000ms'");
     // Closure joins can cross LLVM cost thresholds even for a small interactive page.
     // Keep both bounded READ phases free of compilation work; the SQL limit is unchanged.
@@ -219,7 +220,7 @@ export function createWorkbenchSearch({pool,query,cards,enabled=false,localTestP
     if(current.kind!==row.kind||current.id!==row.id)failP2016('CURSOR_INVALID');items.push(current);
    }
    const decoratedItems=await cards.decorateWebReportUrgency(await cards.projectSearchItems(authContext,items));
-   const more=await transactionP2016(pool,async tx=>{
+   const more=await workbenchTransactionP2016(pool,async tx=>{
     await tx.query('SET TRANSACTION READ ONLY');await tx.query("SET LOCAL statement_timeout='2000ms'");
     await tx.query('SET LOCAL jit=off');
     const p=await query.principal(authContext,tx);if(binding(authContext,p)!==prepared.bound)failP2016('CURSOR_INVALID');await ready(tx,c);
@@ -256,6 +257,10 @@ export function createWorkbenchSearch({pool,query,cards,enabled=false,localTestP
    });
    const last=prepared.selected.at(-1),next=more&&last?encode({v:1,binding:prepared.bound,criteria,...prepared.window,at:last.order_at,order_group:last.order_group===1?1:0,kind:last.kind,id:last.id}):null;
    return publicP2016({items:decoratedItems,next_cursor:next,column:c.column,range:{...prepared.window,mode:c.range,timezone:'Asia/Shanghai' as const},criteria:c});
-  }catch(error){if(error instanceof WorkbenchError)throw error;failP2016('ACTION_FAILED',503);}finally{busy=false;}
+  } catch (error) {
+    rethrowWorkbenchStorageFailure(error);
+    if (error instanceof WorkbenchError) throw error;
+    failP2016('ACTION_FAILED',503);
+  } finally { busy=false; }
  }});
 }

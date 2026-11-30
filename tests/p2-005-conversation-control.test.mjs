@@ -74,6 +74,10 @@ test('assigned Communication authorizer denies AI flags, inactive/unassigned age
   const tx={query:async(sql)=>sql.includes('pilot_principal p')?{rows:[{id:ACTOR,is_active:true,roles:['HANDLER'],teams:['TEAM_A']}]}:{rowCount:1,rows:[{assigned_principal_id:ACTOR}]}};
   const auth=createAssignedCommunicationAuthorizer({controlService:{},featureFlags:{}}); assert.equal(await auth({transaction:tx,command,actor,session:{control_mode:'HUMAN'}}),true);
   assert.equal(await auth({transaction:tx,command:{...command,sender_kind:'AI',purpose:'AI_REPLY'},actor:{generation_version_at_start:1},session:{control_mode:'AUTO'}}),false);
+  for (const fault of ['pilot_principal p', 'FROM conversation.assignment']) {
+    const transaction = {query(sql) { if (sql.includes(fault)) throw new Error('lookup unavailable'); return tx.query(sql); }};
+    await assert.rejects(auth({transaction,command,actor,session:{control_mode:'HUMAN'}}), {status:503,code:'WORKBENCH_STORAGE_FAILED'});
+  }
   const unassigned={query:async(sql)=>sql.includes('pilot_principal p')?{rows:[{id:ACTOR,is_active:true,roles:['HANDLER'],teams:[]}]}:{rowCount:0,rows:[]}}; assert.equal(await auth({transaction:unassigned,command,actor,session:{control_mode:'HUMAN'}}),false);
 });
 

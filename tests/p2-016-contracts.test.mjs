@@ -55,3 +55,94 @@ test('live inbound is clipped before persistence by approved bot, person and gro
   assert.equal(scope.accepts(new Proxy({},{ownKeys(){throw new Error('trap');}})),false);
   assert.throws(()=>createP2016InboundScope({bot_id:'approved-bot',person_hashes:[],group_hashes:[]}),{code:'P2_016_LIVE_SCOPE_REQUIRED'});
 });
+
+
+test('a failed database operation rolls back the ticket receipt; business denials commit', async () => {
+  const {createP2016CommandLedger} = await import('../app/server/src/p2-016-ticket-command-ledger.mjs');
+  const {WorkbenchError} = await import('../app/server/src/workbench-errors.mjs');
+  const input = command(), principal = {principal_id:randomUUID()}, statements = [];
+  let hash, fault;
+  const tx = { async query(sql, values) {
+    statements.push(sql);
+    if (sql.startsWith('INSERT INTO pilot_ticket.ticket_command_receipt')) hash = values[2];
+    if (sql === fault) throw new Error('private database diagnostic');
+    return {rows:[{id:randomUUID(), state:'STARTED', command_hash:hash}]};
+  }, release() {} };
+  const ledger = createP2016CommandLedger({pool:{connect:async()=>tx}});
+  const execute = run => ledger.execute({command:input,authorize:async()=>({principal}),run});
+  const business = async tx => { await tx.query('SELECT business_input'); return {ok:true}; };
+  for (fault of ['SELECT business_input', 'RELEASE SAVEPOINT p2016_business', 'COMMIT']) {
+    statements.length = 0;
+    await assert.rejects(execute(business), {status:503,code:'WORKBENCH_STORAGE_FAILED'});
+    assert.equal(statements.at(-1),'ROLLBACK');
+    assert.ok(!statements.some(sql=>sql.includes("state='FAILED'")));
+  }
+  fault = null;
+  assert.deepEqual(await execute(business),{ok:true,replayed:false});
+  assert.equal(statements.at(-1),'COMMIT');
+  assert.deepEqual(await execute(()=>{throw new WorkbenchError('P2_016_FORBIDDEN',403);}),
+    {ok:false,error:{code:'P2_016_FORBIDDEN',retryable:false},replayed:false});
+  assert.ok(statements.some(sql=>sql.includes("state='FAILED'")));
+  assert.equal(statements.at(-1),'COMMIT');
+});
+
+test('lost COMMIT acknowledgement returns storage failure and replays the durable success', async () => {
+  const {createP2016CommandLedger} = await import('../app/server/src/p2-016-ticket-command-ledger.mjs');
+  const input = command(), principal = {principal_id:randomUUID()};
+  let committed, pending, loseAck = true, executions = 0, checks = 0;
+  const ledger = createP2016CommandLedger({pool:{async connect(){return {
+    release(){},async query(sql,values){
+      if (sql==='BEGIN') pending=committed;
+      if (sql.startsWith('INSERT INTO pilot_ticket.ticket_command_receipt')) pending ??= {id:randomUUID(),command_hash:values[2],state:'STARTED'};
+      if (sql.includes('FROM pilot_ticket.ticket_command_receipt')) return {rows:[pending]};
+      if (sql.includes("SET state='COMMITTED'")) pending={...pending,state:'COMMITTED',result_snapshot:JSON.parse(values[1])};
+      if (sql==='COMMIT') {
+        committed=pending;
+        if (loseAck) { loseAck=false; throw new Error('connection lost after commit'); }
+      }
+      if (sql==='ROLLBACK') pending=undefined;
+      return {rows:[]};
+    },
+  };}}});
+  const execute=()=>ledger.execute({command:input,authorize:async()=>{checks++;return {principal};},
+    run:async()=>{executions++;return {ok:true,ticket_version:2};}});
+  await assert.rejects(execute,{status:503,code:'WORKBENCH_STORAGE_FAILED'});
+  assert.equal(committed.state,'COMMITTED');
+  assert.deepEqual(await execute(),{ok:true,ticket_version:2,replayed:true});
+  assert.equal(executions,1);
+  assert.equal(checks,2);
+});
+
+test('a repeated reopen-basis probe in the command rolls back on SQL failure and retains a real state denial', async () => {
+  const {createP2016CommandLedger}=await import('../app/server/src/p2-016-ticket-command-ledger.mjs');
+  const {selfHandlingResponsibilityEligibility,performFirstTicketResponsibilityInTransaction}=await import('../app/server/src/workbench-ticket-self-handling.mjs');
+  const input=command(),principal={principal_id:randomUUID()},ticket={id:input.ticket_id,status:'REOPENED',assignee_id:null,resolver_team_id:'team'};
+  for (const missing of [false,true]) {
+    let probes=0,hash;const statements=[];
+    const tx={release(){},async query(sql,values){
+      statements.push(sql);
+      if(sql.startsWith('INSERT INTO pilot_ticket.ticket_command_receipt'))hash=values[2];
+      if(sql.includes('FROM pilot_ticket.ticket_command_receipt'))return {rows:[{id:randomUUID(),state:'STARTED',command_hash:hash}]};
+      if(sql.includes('043_ticket_reopen_rounds')&&++probes===2){
+        if(missing)return {rowCount:0,rows:[]};
+        throw new Error('private migration lookup timeout');
+      }
+      return {rowCount:1,rows:[]};
+    }};
+    const ledger=createP2016CommandLedger({pool:{connect:async()=>tx}});
+    const execute=()=>ledger.execute({command:input,authorize:async()=>({principal}),run:async transaction=>{
+      const eligibility=await selfHandlingResponsibilityEligibility(transaction,principal,ticket,true);
+      assert.ok(eligibility.actions.includes('accept-for-later'));
+      return performFirstTicketResponsibilityInTransaction({transaction,ticket,principal,command:{...input,action:'accept-for-later'},initialCycle:null});
+    }});
+    if(missing){
+      assert.deepEqual(await execute(),{ok:false,error:{code:'P2_016_SELF_HANDLING_STATE_CONFLICT',retryable:false},replayed:false});
+      assert.equal(statements.at(-1),'COMMIT');
+    }else{
+      await assert.rejects(execute,{status:503,code:'WORKBENCH_STORAGE_FAILED'});
+      assert.equal(statements.at(-1),'ROLLBACK');
+      assert.ok(!statements.some(sql=>sql.includes("SET state='FAILED'")));
+    }
+    assert.equal(probes,2);
+  }
+});

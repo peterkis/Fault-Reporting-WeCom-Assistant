@@ -210,15 +210,18 @@ test('a failure after Ticket or the first selected Session or COMMITTED receipt 
       sessions:(await context.pool.query('SELECT id::text,row_version::text,generation_version::text,control_mode FROM conversation.session WHERE id=ANY($1::uuid[]) ORDER BY id',[selected.map(row=>row.session_id)])).rows,
       targetRealtime:(await context.pool.query(`SELECT event_id::text,publisher_name,source_type,source_id,event_type,aggregate_type,aggregate_id::text,authorization_scope_id::text FROM conversation.realtime_event WHERE aggregate_id::text=$1::text OR authorization_scope_id=ANY($2::uuid[]) ORDER BY event_id`,[id,ownSession])).rows,
       counts:(await context.pool.query(`SELECT (SELECT count(*) FROM pilot_ticket.ticket_handling_cycle)::int AS cycles,(SELECT count(*) FROM pilot_ticket.ticket_handling_cycle_event)::int AS links,(SELECT count(*) FROM conversation.control_event)::int AS control,(SELECT count(*) FROM conversation.realtime_event)::int AS realtime`)).rows});
+    const command=body(selected);
     for(const [table,operation,when] of [['pilot_ticket.ticket_handling_cycle','INSERT','true'],['conversation.control_event','INSERT',"NEW.session_id='"+last.session_id+"'::uuid"],['pilot_ticket.ticket_command_receipt','UPDATE',"NEW.state='COMMITTED'"]]){
-      const before=await snapshot(),command=body(selected);let installed=false;
+      const before=await snapshot();let installed=false;
       try{await context.pool.query(`CREATE FUNCTION platform.t05_fail_boundary() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'T05_TEST_BOUNDARY_FAILURE'; END $$`);await context.pool.query(`CREATE TRIGGER t05_fail_boundary BEFORE ${operation} ON ${table} FOR EACH ROW WHEN (${when}) EXECUTE FUNCTION platform.t05_fail_boundary()`);installed=true;
-        const failed=await a.post('/api/tickets/'+id+'/take-and-start-with-conversations',command);assert.equal(failed.status,503);assert.equal(object(failed.value.error).code,'P2_016_ACTION_FAILED');assert.deepEqual(await snapshot(),before);
+        const failed=await a.post('/api/tickets/'+id+'/take-and-start-with-conversations',command);assert.equal(failed.status,503);assert.deepEqual(failed.value,{error:{code:'WORKBENCH_STORAGE_FAILED',retryable:true}});assert.deepEqual(await snapshot(),before);
       }finally{if(installed)await context.pool.query(`DROP TRIGGER t05_fail_boundary ON ${table}`);await context.pool.query('DROP FUNCTION IF EXISTS platform.t05_fail_boundary()');}
-      const replay=await a.post('/api/tickets/'+id+'/take-and-start-with-conversations',command);assert.equal(replay.status,503);assert.equal(replay.value.replayed,true);assert.deepEqual(await snapshot(),before);
-      const audit=(await context.pool.query<{state:string;result_ticket_event_id:string|null;result_control_event_id:string|null}>('SELECT state,result_ticket_event_id::text,result_control_event_id::text FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$1::uuid',[command.client_command_id])).rows[0];assert.deepEqual(audit,{state:'FAILED',result_ticket_event_id:null,result_control_event_id:null});
+      const audit=(await context.pool.query<{state:string;result_ticket_event_id:string|null;result_control_event_id:string|null}>('SELECT state,result_ticket_event_id::text,result_control_event_id::text FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$1::uuid',[command.client_command_id])).rows;assert.deepEqual(audit,[]);
     }
-    assert.equal((await a.post('/api/tickets/'+id+'/take-and-start-with-conversations',body(selected))).status,200);
+    const committed=await a.post('/api/tickets/'+id+'/take-and-start-with-conversations',command);assert.equal(committed.status,200);assert.equal(committed.value.replayed,false);
+    const afterCommit=await snapshot();
+    const replay=await a.post('/api/tickets/'+id+'/take-and-start-with-conversations',command);assert.equal(replay.status,200);assert.deepEqual(replay.value,{...committed.value,replayed:true});
+    assert.deepEqual(await snapshot(),afterCommit);
   },manualProjectionOptions);
 });
 

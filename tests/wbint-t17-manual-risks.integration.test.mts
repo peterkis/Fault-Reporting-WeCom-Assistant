@@ -212,19 +212,21 @@ test('two real concurrent contenders with one command UUID create one source and
   },enabled);
 });
 
-test('a real final Ticket Event database failure rolls back the complete manual source graph and Core facts while retaining only the same ledger FAILED result',async()=>{
+test('a real final Ticket Event database failure rolls back the complete manual source graph and Core facts and permits same-UUID recovery',async()=>{
   await withWeb01Fixture(async(fixture:Fixture)=>{
     const token=await csrf(fixture),input=command(),before=await facts(fixture.pool),communication=await conservation(fixture.pool);
     await fixture.pool.query(`CREATE FUNCTION pilot_ticket.t17_fail_manual_created_event() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN
       IF EXISTS(SELECT 1 FROM pilot_ticket.ticket t JOIN intake.service_intake i ON i.id=t.source_intake_id WHERE t.id=NEW.ticket_id AND i.source_channel='MANUAL') THEN RAISE EXCEPTION 'T17_SYNTHETIC_CREATED_EVENT_FAILURE';END IF;RETURN NEW;END$$`);
     await fixture.pool.query('CREATE TRIGGER t17_manual_created_event BEFORE INSERT ON pilot_ticket.ticket_event FOR EACH ROW EXECUTE FUNCTION pilot_ticket.t17_fail_manual_created_event()');
     try{
-      const rejected=await post(fixture,token,input);assert.equal(rejected.status,503);const failure=object(await rejected.json());assert.equal(failure.ok,false);assert.equal(failure.replayed,false);assert.deepEqual(failure.error,{code:'P2_016_ACTION_FAILED',retryable:false});
-      const after=await facts(fixture.pool);assert.deepEqual({...after,receipts:before.receipts},before);assert.equal(after.receipts,1);const read=await get(fixture,'/api/workbench/reports/commands/'+input.client_command_id);assert.equal(read.status,200);assert.deepEqual(await read.json(),{client_command_id:input.client_command_id,state:'FAILED',error:{code:'P2_016_ACTION_FAILED',retryable:false}});
+      const rejected=await post(fixture,token,input);assert.equal(rejected.status,503);const failure=object(await rejected.json());assert.deepEqual(failure,{error:{code:'WORKBENCH_STORAGE_FAILED',retryable:true}});
+      const after=await facts(fixture.pool);assert.deepEqual(after,before);assert.equal(after.receipts,0);const read=await get(fixture,'/api/workbench/reports/commands/'+input.client_command_id);assert.equal(read.status,200);assert.deepEqual(await read.json(),{client_command_id:input.client_command_id,state:'UNKNOWN'});
       assert.deepEqual(await conservation(fixture.pool),communication);
     }finally{await fixture.pool.query('DROP TRIGGER t17_manual_created_event ON pilot_ticket.ticket_event');await fixture.pool.query('DROP FUNCTION pilot_ticket.t17_fail_manual_created_event()');}
-    const replay=await post(fixture,token,input);assert.equal(replay.status,503);assert.equal(object(await replay.json()).replayed,true);assert.equal((await facts(fixture.pool)).intakes,0);
-    const explicitNew=await post(fixture,token,{...input,client_command_id:randomUUID()});assert.equal(explicitNew.status,202);assert.equal((await facts(fixture.pool)).intakes,1);assert.equal((await facts(fixture.pool)).receipts,2);
+    const retry=await post(fixture,token,input);assert.equal(retry.status,202);const result=object(await retry.json());assert.equal(result.replayed,false);
+    const graph=await facts(fixture.pool);assert.equal(graph.intakes,1);assert.equal(graph.receipts,1);
+    const replay=await post(fixture,token,input);assert.equal(replay.status,200);assert.deepEqual(await replay.json(),{...result,replayed:true});
+    assert.deepEqual(await facts(fixture.pool),graph);
     assert.deepEqual(await conservation(fixture.pool),communication);
   },enabled);
 });
