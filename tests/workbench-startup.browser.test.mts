@@ -72,7 +72,10 @@ test('cold startup delays its skeleton and overlaps session validation with work
       await observed(()=>sessionRequests===1&&uiRequests===1);
       const threeCardsPerColumn=(container:string)=>`(()=>{
         const columns=[...document.querySelectorAll('${container} .board-column')];
-        return columns.length===3&&columns.every(column=>column.checkVisibility()&&column.querySelectorAll('[aria-busy=true] .ds-ticket-skeleton').length===3);
+        return columns.length===3&&columns.every(column=>{
+          const cards=[...column.querySelectorAll('[aria-busy=true] .ds-ticket-skeleton')];
+          return column.checkVisibility()&&cards.length===3&&cards.every(card=>card.checkVisibility({visibilityProperty:true,opacityProperty:true}));
+        });
       })()`;
       await browser.waitFor(threeCardsPerColumn('[data-startup]'));
       assert.equal(await browser.evaluate('window.__startupInitiallyClear'),true);

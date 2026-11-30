@@ -62,6 +62,9 @@ for(const mode of ['arrival','collapsed','scrolling','reduced','filtered'] as co
   const fresh=object((await get('/api/workbench/items/ticket/'+ticket.id)).item);assert.equal(fresh.column,'pending');
   await browser.evaluate("document.querySelector('.ds-page-header button[aria-label=刷新]').click()");
   const selector='[data-item-id="'+ticket.id+'"]';
+  const targetMotion=`globalThis.__card16Motion.filter(event=>event.id===${JSON.stringify(ticket.id)})`;
+  const targetHighlights=`${targetMotion}.filter(event=>event.pseudoElement==='::after')`;
+  let highlightsBeforeReveal=0;
   if(mode==='filtered'){
     await browser.waitFor('globalThis.__card16IncomingRead===true');await browser.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
     assert.equal(await browser.evaluate(`Boolean(document.querySelector(${JSON.stringify(selector)}))`),false);
@@ -82,12 +85,15 @@ for(const mode of ['arrival','collapsed','scrolling','reduced','filtered'] as co
     const insertionShift=Number(object(current).top)-Number(object(prior).top);
     assert.ok(insertionShift>0,'the real insertion pushes the previous first card down');
     assert.deepEqual(positions.map(value=>{const {id,top,shift}=object(value);return {id,top:Number(top)-(shift?insertionShift:0)};}),layout);
-    await browser.evaluate(`document.querySelector(${JSON.stringify(chip)}).click()`);
+    highlightsBeforeReveal=await browser.evaluate(`(()=>{
+      const count=${targetHighlights}.length;
+      document.querySelector(${JSON.stringify(chip)}).click();
+      return count;
+    })()`);
   }
   await browser.waitFor(`Boolean(document.querySelector(${JSON.stringify(selector)}))`);
   assert.equal(await browser.evaluate("[...document.querySelectorAll('.board-column.pending [data-board-group=待接单] .ticket-card')][0]?.dataset.itemId"),ticket.id);
-  const targetMotion=`globalThis.__card16Motion.filter(event=>event.id===${JSON.stringify(ticket.id)})`;
-  if(mode!=='reduced')await browser.waitFor(`${targetMotion}.some(event=>event.pseudoElement==='::after')`);
+  if(mode!=='reduced')await browser.waitFor(`${targetHighlights}.length>${highlightsBeforeReveal}`);
   const motions:unknown=await browser.evaluate(targetMotion);assert.ok(Array.isArray(motions));
   const highlightDuration=await browser.evaluate("(()=>{const value=getComputedStyle(document.documentElement).getPropertyValue('--dur-highlight').trim();return Number.parseFloat(value)*(value.endsWith('ms')?1:1000);})()");
   assert.equal(highlightDuration,1200,'the computed --dur-highlight token must remain exactly 1200ms');
@@ -99,8 +105,22 @@ for(const mode of ['arrival','collapsed','scrolling','reduced','filtered'] as co
     assert.equal(event.delay,240);assert.equal(event.duration,1200);
   }
   if(mode==='arrival'||mode==='collapsed'){
+    const captured=await browser.evaluate(`(()=>{
+      const card=document.querySelector(${JSON.stringify(selector)});
+      const overlay=card.getAnimations({subtree:true}).find(a=>a.effect?.target===card&&a.effect.pseudoElement==='::after'&&a.playState==='running');
+      if(!overlay)return false;
+      globalThis.__card16Overlay=overlay;
+      globalThis.__card16OverlayEnd=overlay.finished.then(()=>'finished',error=>error.name);
+      return true;
+    })()`);
+    assert.equal(captured,true,'the target card must have a running ::after fade before switching to reduced motion');
     await browser.command('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
-    await browser.waitFor(`document.querySelector(${JSON.stringify(selector)}).getAnimations().length===0`);
+    assert.equal(await browser.evaluate('globalThis.__card16OverlayEnd'),'AbortError','the running fade must be cancelled before it finishes naturally');
+    assert.equal(await browser.evaluate('globalThis.__card16Overlay.playState'),'idle');
+    await browser.waitFor(`(()=>{
+      const card=document.querySelector(${JSON.stringify(selector)});
+      return card.getAnimations().length===0&&!card.getAnimations({subtree:true}).some(a=>a.effect?.target===card&&a.effect.pseudoElement==='::after');
+    })()`);
     const presented=await browser.evaluate("[...document.querySelectorAll('.board-column.pending .ticket-card')].map(n=>n.dataset.itemId)");assert.ok(Array.isArray(presented));
     const next=priorTicket;assert.ok(typeof next==='string','the preceding read exposes the original next Ticket even when folded');
     const waitForLoadedDrawer=async(id:string)=>{

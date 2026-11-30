@@ -116,7 +116,10 @@ test('real expiry, missing, oversized and HTML attachments stay unavailable and 
 });
 const deniedDetail=`(()=>{
   const heading=document.querySelector('[role=alert] :is(h1,h2)#detail-title');
+  const description=heading?.closest('[role=alert]').querySelector('p');
   return heading?.checkVisibility()&&heading.innerText==='详情没有打开'
+    && description?.checkVisibility({visibilityProperty:true,opacityProperty:true})
+    && ['当前账号无法执行此操作。','找不到这条事项，或您目前无法查看。'].includes(description.innerText)
     && !document.querySelector('.ds-detail-view,.attachment-section,.detail-media-dialog');
 })()`;
 test('real parent scope loss fences cached detail and attachment download authority together',async()=>{
