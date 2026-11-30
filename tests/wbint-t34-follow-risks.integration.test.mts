@@ -5,7 +5,8 @@ import {withWeb01Fixture} from './helpers/web01-workbench-fixture.mjs';
 import {createPilotAccessService} from '../app/server/src/p1-009-pilot-access-workbench.mjs';
 import {seedPersistedIntake} from './helpers/p2-015-postgres-harness.mjs';
 import {followSchemaReady,migrateWorkbenchFollow} from '../app/server/scripts/workbench-follow-migrate.mjs';
-import type {PostgresPool} from '../app/server/src/platform/postgres-pool.mjs';
+import {lockP2016Realtime} from '../app/server/src/p2-016-realtime-appender.mjs';
+import type {PostgresPool,PostgresTransaction} from '../app/server/src/platform/postgres-pool.mjs';
 import type {WorkbenchFollowCommand} from '../contracts/workbench_item_follow_contracts.js';
 import type {P2016EnabledRuntime} from '../app/server/src/p2-016-runtime.mjs';
 import {migrateTicketSelfHandling} from '../app/server/scripts/ticket-self-handling-migrate.mjs';
@@ -19,8 +20,11 @@ function rows(v:unknown):Record<string,unknown>[]{assert.ok(Array.isArray(v));re
 function client(f:Fixture,actor=2){
  const get=(path:string)=>fetch(f.origin+path,{headers:{cookie:f.cookies[actor]}});
  const read=async(path:string)=>{const r=await get(path);assert.equal(r.status,200,await r.clone().text());return object(await r.json());};
- const post=(path:string,body:WorkbenchFollowCommand,csrf:unknown,headers:Record<string,string>={})=>fetch(f.origin+path+'/follow',{method:'POST',headers:{cookie:f.cookies[actor],origin:f.origin,'content-type':'application/json','x-csrf-token':text(csrf),'idempotency-key':body.client_command_id,'if-match':'"'+body.expected_follow_version+'"',...headers},body:JSON.stringify(body)});
- return {get,read,post};
+ const postCommand=(path:string,body:{client_command_id:string},csrf:unknown,headers:Record<string,string>={})=>
+  fetch(f.origin+path,{method:'POST',headers:{cookie:f.cookies[actor],origin:f.origin,'content-type':'application/json','x-csrf-token':text(csrf),'idempotency-key':body.client_command_id,...headers},body:JSON.stringify(body)});
+ const post=(path:string,body:WorkbenchFollowCommand,csrf:unknown,headers:Record<string,string>={})=>
+  postCommand(path+'/follow',body,csrf,{'if-match':'"'+body.expected_follow_version+'"',...headers});
+ return {get,read,post,postCommand};
 }
 function command(detail:Record<string,unknown>,following:boolean):WorkbenchFollowCommand{
  const item=object(detail.item),attention=object(item.attention),kind=item.kind;assert.ok(kind==='ticket'||kind==='review'||kind==='intake');
@@ -77,6 +81,207 @@ test('T34 explicit intent uses exact HTTP fences and concurrent CAS, with caller
   assert.equal(rows((await http.read('/api/workbench/board?column=pending&scope=related')).items).some(item=>item.id===target.ticket.id),false);
   assert.deepEqual(await facts(f),before);
  },{workbenchFollowEnabled:true,manualProjection:true,chronologicalTicketEvents:true});
+});
+
+async function waitForLock(pool:PostgresPool,blocker:number,statement:string) {
+  const deadline=performance.now()+5000;
+  while(performance.now()<deadline) {
+    const {rows:[waiter]}=await pool.query<{pid:number;receipt_write_lock:boolean}>(`
+      SELECT a.pid, EXISTS (
+        SELECT 1 FROM pg_locks l WHERE l.pid=a.pid AND l.granted
+          AND l.relation='pilot_ticket.ticket_command_receipt'::regclass AND l.mode='RowExclusiveLock'
+      ) AS receipt_write_lock
+      FROM pg_stat_activity a
+      WHERE a.datname=current_database() AND a.state='active' AND a.wait_event_type='Lock'
+        AND a.query LIKE $2 AND $1=ANY(pg_blocking_pids(a.pid))`,[blocker,statement]);
+    if(waiter)return waiter;
+  }
+  assert.fail('No command blocked on '+statement+' behind backend '+blocker);
+}
+
+const intakeWait='SELECT id FROM intake.service_intake % FOR UPDATE';
+const streamWait='SELECT pg_advisory_xact_lock(%CONVERSATION_WORKBENCH%';
+const receiptInsertWait='INSERT INTO pilot_ticket.ticket_command_receipt%';
+const roleWait='SELECT principal_id,role FROM pilot_ticket.pilot_principal_role % FOR SHARE';
+const lockIntake=(id:string)=>(tx:PostgresTransaction)=>tx.query('SELECT id FROM intake.service_intake WHERE id=$1::uuid FOR NO KEY UPDATE',[id]);
+const lockRole=(id:string)=>(tx:PostgresTransaction)=>tx.query('SELECT role FROM pilot_ticket.pilot_principal_role WHERE principal_id=$1::uuid FOR UPDATE',[id]);
+
+type Waiter=Awaited<ReturnType<typeof waitForLock>>;
+type CompetingRequest={post:()=>Promise<Response>;wait:string};
+async function runContenders(pool:PostgresPool,hold:(tx:PostgresTransaction)=>Promise<unknown>,
+  first:CompetingRequest,second:CompetingRequest,observe:(a:Waiter,b:Waiter)=>void|Promise<void>){
+  const deadlocks=async()=>text((await pool.query('SELECT deadlocks::text FROM pg_stat_database WHERE datname=current_database()')).rows[0]?.deadlocks);
+  const before=await deadlocks();
+  const holder=await pool.connect();
+  let requestA:Promise<Response>|undefined,requestB:Promise<Response>|undefined;
+  try{
+    await holder.query('BEGIN');
+    await hold(holder);
+    const {rows:[backend]}=await holder.query<{pid:number}>('SELECT pg_backend_pid() AS pid');
+    assert.ok(backend);
+    requestA=first.post();void requestA.catch(()=>{});
+    const waitingA=await waitForLock(pool,backend.pid,first.wait);
+    requestB=second.post();void requestB.catch(()=>{});
+    const waitingB=await waitForLock(pool,waitingA.pid,second.wait);
+    await observe(waitingA,waitingB);
+  }finally{
+    try{await holder.query('ROLLBACK');}finally{holder.release();}
+    await Promise.allSettled([requestA,requestB]);
+  }
+  const responses=[await requestA,await requestB] as const;
+  assert.equal(await deadlocks(),before,'PostgreSQL reported a deadlock in the isolated fixture');
+  return responses;
+}
+
+for(const samePrincipal of [true,false]) {
+  const scenario=samePrincipal?'the stale command records a version conflict':'both operators commit their personal Follow';
+  test('T34 Follow locks the intake before the receipt and '+scenario,{timeout:30000},async()=>{
+    await withWeb01Fixture(async(f:Fixture)=>{
+      const target=f.tickets[1];assert.ok(target);
+      const path='/api/workbench/items/ticket/'+target.ticket.id;
+      const first=client(f,2),second=client(f,samePrincipal?2:0);
+      const firstSession=await first.read('/api/lifecycle/bootstrap'),secondSession=await second.read('/api/lifecycle/bootstrap');
+      const a=command(await first.read(path),true),b=command(await second.read(path),true);
+      const firstId=text(firstSession.principal_id),secondId=text(secondSession.principal_id);
+      assert.notEqual(a.client_command_id,b.client_command_id);
+      assert.equal(firstId===secondId,samePrincipal);
+      assert.equal(a.expected_follow_version===b.expected_follow_version,samePrincipal);
+
+      const [responseA,responseB]=await runContenders(f.pool,lockIntake(target.intake.intakeId),
+        {post:()=>first.post(path,a,firstSession.csrf_token),wait:intakeWait},
+        {post:()=>second.post(path,b,secondSession.csrf_token),wait:intakeWait},async(waitingA,waitingB)=>{
+          // Even an uncommitted receipt INSERT would retain the table's RowExclusiveLock.
+          assert.equal(waitingA.receipt_write_lock,false);
+          assert.equal(waitingB.receipt_write_lock,false);
+          assert.equal((await f.pool.query('SELECT id FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$1::uuid',[b.client_command_id])).rowCount,0);
+        });
+      assert.equal(responseA.status,200,await responseA.clone().text());
+      assert.equal(responseB.status,samePrincipal?409:200,await responseB.clone().text());
+      if(samePrincipal)assert.deepEqual(await responseB.json(),{error:{code:'P2_016_VERSION_CONFLICT',retryable:false}});
+
+      const follows=await f.pool.query(`SELECT principal_id,following,row_version::text FROM pilot_ticket.workbench_item_follow
+        WHERE source_intake_id=$1::uuid ORDER BY principal_id`,[target.intake.intakeId]);
+      const owners=samePrincipal?[firstId]:[firstId,secondId].sort();
+      assert.deepEqual(follows.rows,owners.map(principal_id=>({principal_id,following:true,row_version:'1'})));
+      const receipts=await f.pool.query(`SELECT client_command_id,actor_principal_id,state,error_code FROM pilot_ticket.ticket_command_receipt
+        WHERE command_type='WORKBENCH_ITEM_FOLLOW' AND source_intake_id=$1::uuid
+        ORDER BY (client_command_id=$2::uuid) DESC`,[target.intake.intakeId,a.client_command_id]);
+      assert.deepEqual(receipts.rows,[
+        {client_command_id:a.client_command_id,actor_principal_id:firstId,state:'COMMITTED',error_code:null},
+        {client_command_id:b.client_command_id,actor_principal_id:secondId,state:samePrincipal?'FAILED':'COMMITTED',error_code:samePrincipal?'P2_016_VERSION_CONFLICT':null}
+      ]);
+    },{workbenchFollowEnabled:true,manualProjection:true,chronologicalTicketEvents:true});
+  });
+}
+
+async function projectReviewMaterial(f:Fixture){
+  const initial=await f.runtime.coordinator.backlog(),limit=Math.ceil(initial.total/f.runtime.coordinator.batchSize)+3;
+  for(let step=0;step<limit;step++){
+    const incoming=await f.runtime.coordinator.runOnce(),material=await f.runtime.realtimeProjector.runOnce({limit:100});
+    assert.ok(incoming.streams.every(stream=>stream.failures.length===0));
+    if(!incoming.processed&&!material.processed&&(await f.runtime.coordinator.backlog()).total===0)return;
+  }
+  assert.fail('Review material projection did not settle');
+}
+
+for(const followFirst of [true,false]){
+  test('T34 Follow and Resolve-and-Start on one Review with '+(followFirst?'Follow':'Resolve-and-Start')+' first',{timeout:30000},async()=>{
+    await withWeb01Fixture(async(f:Fixture)=>{
+      const http=client(f,0),session=await http.read('/api/lifecycle/bootstrap');
+      const source=await seedPersistedIntake({pool:f.pool,requestType:'INCIDENT',status:'RECEIVED',text:'网络交换机故障，整个合成病区网络已中断。人工已经核实为明确故障。'});
+      await projectReviewMaterial(f);
+      await f.processReviewIntake(source.intakeId);
+      await projectReviewMaterial(f);
+      const {rows:[review]}=await f.pool.query<{id:string}>("SELECT id FROM intake.manual_review_item WHERE service_intake_id=$1::uuid AND status='PENDING'",[source.intakeId]);
+      assert.ok(review);
+      const reviewPath='/api/manual-reviews/'+review.id,followPath='/api/workbench/items/review/'+review.id;
+      const detail=await http.read(reviewPath),context=await http.read(reviewPath+'/resolve-and-start-context');
+      assert.equal(context.expected_ticket,null);assert.equal(context.allowed,true);
+      const follow=command(await http.read(followPath),true);assert.deepEqual(follow.canonical_item,{kind:'review',id:review.id});
+      const start={client_command_id:randomUUID(),expected_row_version:text(detail.row_version),expected_material_basis:text(object(detail.material_basis).current_hash),
+        resolution_code:'CONFIRM_TICKET_ELIGIBLE',resolution_reason_code:'HUMAN_CONFIRMED',expected_ticket:null,resolver_team_id:'PILOT_IT',communication_choice:'RETAIN_CURRENT',sessions:[]};
+      const postFollow=()=>http.post(followPath,follow,session.csrf_token);
+      const postStart=()=>http.postCommand(reviewPath+'/resolve-and-start',start,session.csrf_token,{'if-match':'"'+start.expected_row_version+'"'});
+      const responses=followFirst
+        ?await runContenders(f.pool,lockRole(text(session.principal_id)),{post:postFollow,wait:roleWait},{post:postStart,wait:receiptInsertWait},
+          a=>assert.equal(a.receipt_write_lock,true))
+        :await runContenders(f.pool,lockP2016Realtime,{post:postStart,wait:streamWait},
+          {post:postFollow,wait:'SELECT id FROM intake.manual_review_item WHERE id=% FOR UPDATE'},async(a,b)=>{
+            assert.equal(a.receipt_write_lock,true);assert.equal(b.receipt_write_lock,false);
+            const retained=await f.pool.query("SELECT 1 FROM pg_locks WHERE pid=$1 AND relation='intake.service_intake'::regclass AND mode='RowShareLock' AND granted",[b.pid]);
+            assert.equal(retained.rowCount,0,'Follow released its intake before waiting on the Review receipt FK');
+          });
+      const started=responses[followFirst?1:0],followed=responses[followFirst?0:1];
+      assert.equal(started.status,200,await started.clone().text());
+      const resolved=object(await started.json());assert.equal(resolved.status,'RESOLVED');assert.equal(resolved.review_id,review.id);
+      assert.equal(followed.status,followFirst?200:409,await followed.clone().text());
+      if(!followFirst)assert.deepEqual(await followed.json(),{error:{code:'P2_016_VERSION_CONFLICT',retryable:false}});
+      const attention=object(object((await http.read('/api/workbench/items/ticket/'+text(resolved.ticket_id))).item).attention);
+      assert.equal(attention.following,followFirst);
+      assert.equal((await http.read(followPath+'/follow/commands/'+follow.client_command_id)).state,followFirst?'COMMITTED':'FAILED');
+    },{workbenchFollowEnabled:true,workbenchManualReviewEnabled:true,workbenchReviewResolveAndStartEnabled:true,ticketSelfHandlingEnabled:true,
+      ticketConversationSelfHandlingEnabled:true,ticketSelfHandlingWebSource:false,manualProjection:true,chronologicalTicketEvents:true});
+  });
+}
+
+for(const followFirst of [false,true]){
+ test('T34 Follow and Manual Report share a UUID with '+(followFirst?'Follow':'Manual Report')+' first',{timeout:30000},async()=>{
+  await withWeb01Fixture(async(f:Fixture)=>{
+    const target=f.tickets[1];assert.ok(target);
+    const http=client(f,0),session=await http.read('/api/lifecycle/bootstrap'),path='/api/workbench/items/ticket/'+target.ticket.id;
+    const follow=command(await http.read(path),true);
+    const report={schema_version:1,client_command_id:follow.client_command_id,source:'PHONE',description:'合成电话报修：打印机无法打印。',
+      location:{text:null,unknown:true},reporter:{verification:'UNVERIFIED',name:'合成报修人',contact:'内线1234',department:'合成科室'}};
+    const postReport=()=>http.postCommand('/api/workbench/reports',report,session.csrf_token);
+    const postFollow=()=>http.post(path,follow,session.csrf_token);
+    const [accepted,conflict]=await runContenders(f.pool,followFirst?lockRole(text(session.principal_id)):lockP2016Realtime,
+      {post:followFirst?postFollow:postReport,wait:followFirst?roleWait:streamWait},
+      {post:followFirst?postReport:postFollow,wait:receiptInsertWait},a=>assert.equal(a.receipt_write_lock,true));
+    assert.equal(accepted.status,followFirst?200:202,await accepted.clone().text());
+    assert.equal(conflict.status,409,await conflict.clone().text());
+    assert.deepEqual(await conflict.json(),{error:{code:'P2_016_COMMAND_CONFLICT',retryable:false}});
+    const receipt=await f.pool.query('SELECT command_type,state FROM pilot_ticket.ticket_command_receipt WHERE command_scope=$1 AND client_command_id=$2::uuid',
+      ['P2_016:'+text(session.principal_id),follow.client_command_id]);
+    assert.deepEqual(receipt.rows,[{command_type:followFirst?'WORKBENCH_ITEM_FOLLOW':'WORKBENCH_MANUAL_REPORT',state:'COMMITTED'}]);
+    assert.equal(object(object((await http.read(path)).item).attention).following,followFirst);
+  },{workbenchFollowEnabled:true,workbenchManualReportsEnabled:true,manualProjection:true,chronologicalTicketEvents:true});
+ });
+}
+
+test('T34 Intake retention expires after Follow begins waiting and before its receipt',{timeout:30000},async()=>{
+  await withWeb01Fixture(async(f:Fixture)=>{
+    const http=client(f,0),session=await http.read('/api/lifecycle/bootstrap');
+    const source=await seedPersistedIntake({pool:f.pool,text:'合成待判断受理材料。'}),path='/api/workbench/items/intake/'+source.intakeId;
+    const follow=command(await http.read(path),true);
+    const holder=await f.pool.connect();
+    let pending:Promise<Response>|undefined;
+    try{
+      await holder.query('BEGIN');await lockIntake(source.intakeId)(holder);
+      const {rows:[backend]}=await holder.query<{pid:number}>('SELECT pg_backend_pid() AS pid');assert.ok(backend);
+      pending=http.post(path,follow,session.csrf_token);void pending.catch(()=>{});
+      const waiting=await waitForLock(f.pool,backend.pid,intakeWait);assert.equal(waiting.receipt_write_lock,false);
+      // Pick the cutoff after the wait is observed, so transaction-start time must still pass it.
+      const deadline=await holder.query<{epoch:string}>(`WITH cutoff AS (SELECT (platform.physical_epoch_ms()/1000+1)*1000 AS epoch)
+        UPDATE intake.service_intake SET retention_until_epoch_ms=cutoff.epoch,retention_until=platform.local_from_epoch_ms(cutoff.epoch)
+        FROM cutoff WHERE id=$1::uuid RETURNING cutoff.epoch::text`,[source.intakeId]);
+      const epoch=deadline.rows[0]?.epoch;assert.ok(epoch);
+      const until=performance.now()+5000;
+      let expired=false;
+      while(!expired&&performance.now()<until){
+        expired=(await holder.query<{expired:boolean}>('SELECT platform.physical_epoch_ms()>=$1::bigint AS expired',[epoch])).rows[0]?.expired===true;
+      }
+      assert.equal(expired,true);
+      await holder.query('COMMIT');
+    }finally{
+      try{await holder.query('ROLLBACK');}finally{holder.release();}
+      await pending?.catch(()=>{});
+    }
+    const response=await pending;assert.equal(response.status,404,await response.clone().text());
+    assert.deepEqual(await response.json(),{error:{code:'P2_016_NOT_FOUND',retryable:false}});
+    assert.equal((await http.get(path)).status,404);
+    assert.equal((await f.pool.query('SELECT id FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$1::uuid',[follow.client_command_id])).rowCount,0);
+    assert.equal((await f.pool.query('SELECT principal_id FROM pilot_ticket.workbench_item_follow WHERE source_intake_id=$1::uuid',[source.intakeId])).rowCount,0);
+  },{workbenchFollowEnabled:true,manualProjection:true,chronologicalTicketEvents:true});
 });
 
 test('T34 exact readiness rejects weakened follow CHECK, changed migration checksum, and shared receipt resource CHECK true',async()=>{

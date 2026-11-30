@@ -14,7 +14,11 @@
 
 related 为当前 READ 交集（本人处理责任 OR 当前 ASSIGNED且非ENDED沟通责任 OR 本人明确关注）；只读查看、编辑、已读、预约或其他操作不自动关注。关注不授 READ，不改变 Ticket／Conversation负责人、状态、版本、Event、Outbox、Delivery或其他人的注意关系。
 
-Intake为个人关系锚点，最多100。Review转换后规范到Ticket单卡，取消覆盖当前规范事项的全部本人锚点，false tombstone防旧Review复活。opaque版本按principal／canonical／排序锚点及following/row_version计算。现有P2_016 command ledger为唯一操作收据；当前READ在receipt前、等待receipt锁后及真实规范关系／角色／组／事项锁后重新核验，新增写入校验CAS和实际变更量，不另建所有权或历史事实。
+Intake为个人关系锚点，最多100。Review转换后规范到Ticket单卡，取消覆盖当前规范事项的全部本人锚点，false tombstone防旧Review复活。opaque版本按principal／canonical／排序锚点及following/row_version计算。
+
+显式关注和取消使用同一 P2_016 command ledger。事务先按当前主体、请求别名和规范事项核验 READ，然后依次对锚点 Intake、关联 Journey、Review、规范 Ticket（如有）取 `FOR UPDATE`，每类按 ID 排序。若其他命令的 receipt 外键已锁住 Review 或 Ticket，Follow 释放本轮已取的行锁，单独等待该行并释放等待用的锁，再从 READ 核验开始按原序取齐。核验当前规范事项及完整锚点集合后才插入 STARTED receipt。Follow 不占用工作台实时流的 advisory lock。
+
+等待 receipt 后再次核验 READ，方可重放终态。新命令再对 Principal、角色、团队成员关系及对应团队取 `FOR SHARE`，重新核验 READ、规范事项及本人的完整锚点版本，再执行 CAS 并校验实际变更量。Intake 和 Review 的源受理保留期按数据库当前物理时间核验，包括行锁等待后、receipt 等待后和写入终检。对象不可读或保留期已过时返回同一 404，隐藏原操作及其结果。
 
 当前bootstrap明确返回 `workbench_follow_enabled`、`workbench_follow_draft_recovery_enabled`，后者为Follow与既有恢复开关交集。正常新操作在恢复关闭时不创建持久草稿或opaque ledger，仍在内存保留原UUID核对；开启时复用当前浏览器加密恢复（24h、20份、16KiB）。不会自动重发；显式重放保持原wire body/UUID/version。purpose不可用且普通READ仍有效时保留原操作供核对；对象失权清该对象私有副本和展示，真实401或身份变化清会话。当前READ失效后的迟到HTTP/SSE不能复活详情或操作。
 

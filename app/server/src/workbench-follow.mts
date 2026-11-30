@@ -44,12 +44,13 @@ export function createWorkbenchFollow({pool,query,reviews,manualReviewEnabled=fa
   const item=await base.authorizedItem(input.authContext,requested.kind,requested.id),canonical=followItem({kind:item.kind,id:item.id});
   const source=(await tx.query<{id:string}>(requested.kind==='ticket'
    ?'SELECT source_intake_id::text AS id FROM pilot_ticket.ticket WHERE id=$1::uuid'
-   :requested.kind==='review'?'SELECT service_intake_id::text AS id FROM intake.manual_review_item WHERE id=$1::uuid'
-   :'SELECT id::text FROM intake.service_intake WHERE id=$1::uuid',[requested.id])).rows[0];
+   :requested.kind==='review'?`SELECT i.id::text FROM intake.manual_review_item r JOIN intake.service_intake i ON i.id=r.service_intake_id
+      WHERE r.id=$1::uuid AND i.retention_until>(SELECT platform.local_from_epoch_ms(platform.physical_epoch_ms()))`
+   :'SELECT id::text FROM intake.service_intake WHERE id=$1::uuid AND retention_until>(SELECT platform.local_from_epoch_ms(platform.physical_epoch_ms()))',[requested.id])).rows[0];
   if(!source)failP2016('NOT_FOUND',404);
   const anchors=(await tx.query<Anchor>(`SELECT i.id::text,COALESCE(f.following,false) AS following,COALESCE(f.row_version,0)::text AS row_version
     FROM intake.service_intake i LEFT JOIN pilot_ticket.workbench_item_follow f ON f.source_intake_id=i.id AND f.principal_id=$1::uuid
-    WHERE i.id=$2::uuid OR ($3='ticket' AND i.retention_until>platform.local_now() AND (
+    WHERE i.id=$2::uuid OR ($3='ticket' AND i.retention_until>(SELECT platform.local_from_epoch_ms(platform.physical_epoch_ms())) AND (
       EXISTS(SELECT 1 FROM intake.channel_leg l JOIN intake.contact_journey j ON j.id=l.journey_id WHERE l.source_intake_id=i.id AND j.linked_ticket_id=$4::uuid AND j.retention_until_epoch_ms>platform.physical_epoch_ms())
       OR EXISTS(SELECT 1 FROM intake.manual_review_item r JOIN intake.contact_journey j ON j.id=r.journey_id WHERE r.service_intake_id=i.id AND r.linked_ticket_id=$4::uuid AND j.retention_until_epoch_ms>platform.physical_epoch_ms())))
     ORDER BY i.id LIMIT 101`,[principal.principal_id,item.intake_id,canonical.kind,canonical.id])).rows;
@@ -58,12 +59,48 @@ export function createWorkbenchFollow({pool,query,reviews,manualReviewEnabled=fa
  }
  type Context=Awaited<ReturnType<typeof authorize>>;
  const token=(c:Context)=>hashP2016([1,c.principal.principal_id,c.canonical,c.anchors.map(a=>[a.id,a.following,a.row_version])]);
+ type ReceiptParent='intake.manual_review_item'|'pilot_ticket.ticket';
+ async function lockReceiptParents(tx:PostgresTransaction,table:ReceiptParent,ids:string[]){
+  const predicate=table==='intake.manual_review_item'?'service_intake_id':'id';
+  const {rows:[busy]}=await tx.query<{id:string}>(`
+    WITH candidates AS MATERIALIZED (SELECT id FROM ${table} WHERE ${predicate}=ANY($1::uuid[])),
+    locked AS MATERIALIZED (SELECT id FROM ${table} WHERE id IN (SELECT id FROM candidates) ORDER BY id FOR UPDATE SKIP LOCKED)
+    SELECT id FROM candidates EXCEPT SELECT id FROM locked LIMIT 1`,[ids]);
+  return busy?{table,id:busy.id}:undefined;
+ }
+ async function lockItems(tx:PostgresTransaction,input:Input){
+  for(;;){
+   const before=await authorize(tx,input),ids=before.anchors.map(a=>a.id);
+   await tx.query('SAVEPOINT follow_items');
+   await tx.query('SELECT id FROM intake.service_intake WHERE id=ANY($1::uuid[]) ORDER BY id FOR UPDATE',[ids]);
+   await tx.query('SELECT j.id FROM intake.contact_journey j WHERE EXISTS(SELECT 1 FROM intake.channel_leg l WHERE l.journey_id=j.id AND l.source_intake_id=ANY($1::uuid[])) ORDER BY j.id FOR UPDATE',[ids]);
+   let busy=await lockReceiptParents(tx,'intake.manual_review_item',ids);
+   if(!busy&&before.canonical.kind==='ticket')busy=await lockReceiptParents(tx,'pilot_ticket.ticket',[before.canonical.id]);
+   if(!busy){
+    const current=await authorize(tx,input);
+    if(before.canonical.kind===current.canonical.kind&&before.canonical.id===current.canonical.id
+      &&ids.length===current.anchors.length&&current.anchors.every((anchor,i)=>anchor.id===ids[i])){
+     await tx.query('RELEASE SAVEPOINT follow_items');
+     return current;
+    }
+   }
+   await tx.query('ROLLBACK TO SAVEPOINT follow_items');
+   if(busy){
+    // A receipt-first writer can hold KEY SHARE here and still need the intake.
+    // Wait on just that row, then discard the probe lock before restarting in order.
+    const current=await authorize(tx,input);
+    if(busy.table==='intake.manual_review_item'){
+     await tx.query('SELECT id FROM intake.manual_review_item WHERE id=$1::uuid AND service_intake_id=ANY($2::uuid[]) FOR UPDATE',
+       [busy.id,current.anchors.map(anchor=>anchor.id)]);
+    }else if(current.canonical.kind==='ticket'&&current.canonical.id===busy.id){
+     await tx.query('SELECT id FROM pilot_ticket.ticket WHERE id=$1::uuid FOR UPDATE',[busy.id]);
+    }
+    await tx.query('ROLLBACK TO SAVEPOINT follow_items');
+   }
+   await tx.query('RELEASE SAVEPOINT follow_items');
+  }
+ }
  async function lockAuthority(tx:PostgresTransaction,c:Context){
-  const ids=c.anchors.map(a=>a.id);
-  await tx.query('SELECT id FROM intake.service_intake WHERE id=ANY($1::uuid[]) ORDER BY id FOR UPDATE',[ids]);
-  await tx.query('SELECT j.id FROM intake.contact_journey j WHERE EXISTS(SELECT 1 FROM intake.channel_leg l WHERE l.journey_id=j.id AND l.source_intake_id=ANY($1::uuid[])) ORDER BY j.id FOR UPDATE',[ids]);
-  await tx.query('SELECT id FROM intake.manual_review_item WHERE service_intake_id=ANY($1::uuid[]) ORDER BY id FOR UPDATE',[ids]);
-  if(c.canonical.kind==='ticket')await tx.query('SELECT id FROM pilot_ticket.ticket WHERE id=$1::uuid FOR UPDATE',[c.canonical.id]);
   await tx.query('SELECT id FROM pilot_ticket.pilot_principal WHERE id=$1::uuid FOR SHARE',[c.principal.principal_id]);
   await tx.query('SELECT principal_id,role FROM pilot_ticket.pilot_principal_role WHERE principal_id=$1::uuid ORDER BY role FOR SHARE',[c.principal.principal_id]);
   await tx.query('SELECT m.principal_id,m.team_id FROM pilot_ticket.pilot_team_member m JOIN pilot_ticket.resolver_team t ON t.team_id=m.team_id WHERE m.principal_id=$1::uuid ORDER BY m.team_id FOR SHARE OF m,t',[c.principal.principal_id]);
@@ -136,7 +173,7 @@ export function createWorkbenchFollow({pool,query,reviews,manualReviewEnabled=fa
    const initial=await authorize(pool,input);
    const command={...body,requested_item:requested,action:PURPOSE,source_intake_id:initial.requestedAnchor,
     ticket_id:requested.kind==='ticket'?requested.id:null,review_id:requested.kind==='review'?requested.id:null};
-   const outcome=await ledger.execute({command,receiptType:PURPOSE,authorize:tx=>authorize(tx,input),afterReceiptLock:tx=>authorize(tx,input),run:async(tx,context)=>{
+   const outcome=await ledger.execute({command,receiptType:PURPOSE,authorize:tx=>lockItems(tx,input),afterReceiptLock:tx=>authorize(tx,input),run:async(tx,context)=>{
     await lockAuthority(tx,context);const c=await authorize(tx,input);
     if(JSON.stringify(c.canonical)!==JSON.stringify(body.canonical_item)||body.expected_follow_version!==token(c))failP2016('VERSION_CONFLICT',409);
     const targets=body.following?c.anchors.filter(a=>a.id===c.item.intake_id):c.anchors;
