@@ -37,6 +37,8 @@ ACK 闭合为 ok, incident_id, delivery_id, client_command_id, status, side_effe
 
 060_workbench_incident_delivery_control 是原 Incident receipt 的最小前向扩展；已有命令、列、索引、约束和旧迁移保持。现有真实 055、058、054 依赖满足后显式使用已编译 scripts/incident-delivery-control-migrate.mjs 的 --status、--check 或 --apply；check 回滚，目录/校验和漂移拒绝。隔离 fixture 的实际依赖顺序为 055→058→054→060；没有生产 runtime 自动 DDL。
 
+060 就绪检查要求 032、055、058、054、060 五个迁移标记的校验和全部匹配。076 和 077 可独立安装。检查按已登记且 SQL 校验和匹配的后继标记，从 `060`、`060+076`、`060+077`、`060+076+077` 中选定一个预期 SHA-256，再比对完整 Incident 目录。后继标记校验和错误、有索引却缺标记、有标记却缺索引、同名索引定义变化、多出索引或原约束等目录对象漂移，均判定为未就绪。
+
 关闭 incidentDeliveryControlEnabled 停止新 POST；仍获原动作用途权的人可只读原 UUID，UNKNOWN/历史回执不删除。新增恢复副本受现有关闭/到期清理策略约束。无需回写 Ticket、删除 Delivery 或倒退旧 SQL。
 
 一 App、一原 Communication Worker、并发 1、无新增 Gateway，SSE 上限 32，总连接池沿 8 以内预算。本票隔离主 pool2、admin1、必要锁验证 blocker1；专用测试的已有 realtime 默认关闭 profile 仅用于区分真实 rebase 与后台刷新因果。真实外部发送、部署、full/certify 和业务 Gate 不在本票授权中。
