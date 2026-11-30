@@ -49,7 +49,15 @@ test('T43 normal shared-group reports form a human-confirmed Incident, publish a
   const retry={client_command_id:randomUUID(),expected_row_version:text((await get(admin,path)).row_version),expected_status:'DEAD_LETTER',expected_side_effect_state:'NOT_ATTEMPTED',expected_delivery_attempt_count:version(failed.attempt_count),reason_code:'OPERATOR_RETRY'};await post(dispatcher,progressControlPath+'/retry',retry);f.setSenderOutcome('ACKNOWLEDGED');await f.deliver(progressId);assert.equal(rows((await get(admin,progressPath)).items)[0]?.status,'SENT');
   for(const call of f.senderCalls)assert.ok(!JSON.stringify(call.message.content).includes(canary),'private Incident disposition must never enter any external delivery');
   for(const original of beforeTickets){assert.deepEqual(await get(admin,'/api/tickets/'+original.id),original.detail);assert.deepEqual(await get(admin,'/api/tickets/'+original.id+'/events?limit=200'),original.events);}
-  await browser.command('Page.reload',{ignoreCache:true});await browser.waitFor('document.querySelector(".detail-body")?.textContent.includes("公开进展摘要")');screenshots.push(await screenshot(browser,'new-detail-page-1280.png'));
+  await browser.evaluate('window.__t43BeforeReload = true');
+  await Promise.all([
+   browser.waitForEvent('Page.loadEventFired'),
+   browser.command('Page.reload',{ignoreCache:true}),
+  ]);
+  await browser.waitFor(`!("__t43BeforeReload" in window)
+   && document.querySelector(".detail-body")?.textContent.includes("公开进展摘要")
+   && Boolean(document.querySelector("[data-realtime-status=live]"))`);
+  screenshots.push(await screenshot(browser,'new-detail-page-1280.png'));
   console.log('T43_INCIDENT_DELIVERY '+JSON.stringify({normal_reports:reports.map(r=>r.intakeId),candidate,incident:id,shared_group_routes:1,active_before:2,paused:1,public_personal_routes:progress.length,public_group_routes:0,ticket_facts_unchanged:true,sender:'ORIGINAL_WORKER_RECORDING_ADAPTER_ONLY',attempts:f.senderCalls.map(call=>({delivery_id:call.delivery_id,target_type:call.target_type})),live_send:false}));
  }catch(failure){error=failure;if(browser){try{console.log('T43_INCIDENT_DIAGNOSTIC '+JSON.stringify(await browser.evaluate('({text:document.body.innerText,url:location.href})')));}catch(diagnosticFailure){console.log('T43_SECONDARY_DIAGNOSTIC_FAILURE '+JSON.stringify({message:diagnosticFailure instanceof Error?diagnosticFailure.message:String(diagnosticFailure)}));}}}
  await close(browser,error);console.log('WEB01_BROWSER '+JSON.stringify({api:'REAL_LOOPBACK_HTTP_PG',purpose:'t43-incident-safe-publication-independent-recovery',screenshots}));
