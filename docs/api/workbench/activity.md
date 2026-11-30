@@ -51,6 +51,10 @@
 - `RELEASE`：`schema_version:1,browser_id,action,target`。
 - `RELEASE_BROWSER`：`schema_version:1,browser_id,action`，只释放该认证绑定的自有标签。
 
+| HTTP / 错误码 | 字段准入与处理 |
+| --- | --- |
+| 403 `P2_016_SCOPE_SNAPSHOT_CHANGED` | `RENEW / EDITING / manual-review` 读取规范事项详情时，最终角色或处理组快照变化，`retryable:true`。本次续租未生效。未识别该码的客户端沿用原 403 处理。复核其他员工的已有租约时，该 403 会移除相应活动提示。 |
+
 200 返回 `{schema_version:1,accepted:true,expires_epoch_ms:string|null}`；续租返回服务器期限，释放返回 null。400 非法输入；401 认证无效；403 身份／CSRF 或字段编辑权限拒绝；404 不存在／不可读对象共用；503 开关关闭或容量不可用。不能泄漏另一个主体的浏览器注册或目标存在性。
 
 `GET /api/workbench/items/{kind}/{id}/activity` 无 query 参数，沿当前规范事项详情授权；返回 [活动 View Schema](../../../contracts/workbench_activity_view.schema.json)。任何续租、读取及发出 SSE 提示时，都重新检查当前主体与对应人员／对象权限；过期、失权人员在投影前移除。复核当前字段写权限时复用真实备注、处理、完工和复核公共服务授权，不能把 VIEWING 权限升级为 EDITING。没有可见详情的预加载 GET 不能续租。

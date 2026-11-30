@@ -53,6 +53,8 @@ Review 原材料与普通详情 REPORT 记录消费精确 read_material。普通
 
 非 Session 传输未知保留 QueryClient 内 UUID/ref/revision 安全元数据，无正文/凭据明文持久化。下次实际前景观察先 fresh page，再按当前授权核对同一原 UUID receipt，只 GET、不自动重试 POST；跨 Review/Ticket alias 仍按同 principal/ref/revision 找到原意图。上限100，未核对 UNKNOWN 不静默淘汰，容量满暂停新增命令；真实前景核对已提交结果后释放容量。已知结果只清其精确 UUID。
 
+个人已读材料、推进与回执各自核验当前事项 READ。同一页面另行读取看板或详情时，卡片终检可返回可重试的 403 `P2_016_SCOPE_SNAPSHOT_CHANGED`。当前 PC 仍按原 403 行为清理看板会话或详情事项。
+
 401或可信403 WORKBENCH_CSRF_INVALID 沿原会话/epoch清理；普通对象403/404清当前精确恢复意图和原事项显示，包括 canonical 移动后、初始 fresh page 先失败的时序，保留其它仍获权项目。账号切换取消旧观察、请求和该主体恢复权。personal-read-position 纳入现有 realtime family；迟到成功与403正文在真实新账号显示、旧 signal 已中止的生命周期得到验证，不把静态调度推断替代运行证据。Session继续原 current cursor GET/CAS恢复，不添加个人材料 receipt 路由。
 
 主要实现：[服务/HTTP](../../../app/server/src/workbench-personal-read.mts)、[runtime](../../../app/server/src/p2-016-runtime.mts)、[Query](../../../app/server/src/web01-workbench-query.mts)、[个人 client](../../../app/pc-admin/src/features/personal-read/client.ts)、[Material](../../../app/pc-admin/src/features/personal-read/PersonalReadMaterial.tsx)、[Session](../../../app/pc-admin/src/features/conversations/ConversationReadTimeline.tsx)、[原首验收](../../../tests/wbint-t35-visible-read.browser.test.mts)。每个真实运行的对象/结果和未到达断言见执行记录及其外置证据，默认 false 与无真实OAuth/WeCom/Provider/SDK发送、部署、push/PR、full/certify/Gate 边界保持。

@@ -50,6 +50,12 @@ H5 V2 的 **F** 表示 `FULL_SERVICE_LOOP` 中的 W 成员扩展，与 M 共用�
 
 原 `/api/incidents/{incidentId}/commands/{commandId}` 的 T28 读取仍为既有入口；默认关闭的 T30 ADD_INTERNAL_NOTE 沿该入口按当前原用途授权核对，不另建 ledger 或回执路径。以上本地实现不表示部署已启用。
 
+## 工作台终检错误
+
+| HTTP / 错误码 | 入口 | 处理 |
+| --- | --- | --- |
+| 403 `P2_016_SCOPE_SNAPSHOT_CHANGED` | B01 三列（含空页和已处理计数）、B04 服务目录、B02 详情、WB-T41-Q1/Q2 非空页卡片投影、A01 人工复核字段编辑续租 | `retryable:true`，按状态处理的客户端沿用原 403 行为。 |
+
 ## 工作台REST
 
 T40 默认关闭的 `GET /api/workbench/reminders` 位于 W 宿主，读取当前授权提醒窗口；无写入口或服务器偏好保存接口。请求／基线／分页／失效、原事件与个人设置合同见 [当前站内提醒](workbench/reminders.md)，本地运行与停止线见 [T40执行记录](../../plans/admin-workbench-integration/execution/t40.md)。不由本地实现推导部署或真实发送批准。
