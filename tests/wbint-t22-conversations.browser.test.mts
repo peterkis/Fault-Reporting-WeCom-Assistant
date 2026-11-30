@@ -272,8 +272,21 @@ test('v2.1.2 G1 S10 C1–C10 use real long contacts, chronological fixtures and 
       await browser.waitFor("Boolean(document.querySelector('.ds-filter-chip[data-filter-open]'))");
       for(const type of ['keyDown','keyUp'])await browser.command('Input.dispatchKeyEvent',{type,key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
       await browser.waitFor("!document.querySelector('.ds-filter-chip[data-filter-open]')");
-      const groupValue=await browser.waitFor("[...(document.querySelector('[data-field-label=\"具体来源群\"] select')?.options??[])].find(option=>option.value&&option.value!=='all')?.value");assert.equal(typeof groupValue,'string');
-      await chooseWorkbenchSelect(browser,'[data-field-label="具体来源群"]',String(groupValue));
+      const groupField='[data-field-label="具体来源群"]';
+      const groupValue=await browser.waitFor(`(()=>{
+        const filters=new URLSearchParams(location.search);
+        if(filters.get('state')!=='open'||filters.get('source')!=='group')return false;
+        const loaded=performance.getEntriesByType('resource').some(entry=>{
+          const url=new URL(entry.name);
+          return entry.responseStatus===200&&url.origin===location.origin&&url.pathname==='/api/workbench/conversation-inbox'
+            &&url.searchParams.get('state')==='open'&&url.searchParams.get('source')==='group'&&!url.searchParams.has('source_group_ref');
+        });
+        if(!loaded||!document.querySelector('.inbox-contacts:not([data-refreshing]):not([data-stale]) [data-contact-ref]'))return false;
+        const select=document.querySelector(${JSON.stringify(groupField+' select')});
+        return [...(select?.options??[])].find(option=>!option.disabled&&option.value&&option.value!=='all')?.value;
+      })()`);
+      assert.ok(typeof groupValue==='string');
+      await chooseWorkbenchSelect(browser,groupField,groupValue);
       await clickWorkbenchControl(browser,'[aria-label="清除来源筛选"]');
       assert.equal(await browser.evaluate("new URLSearchParams(location.search).get('source_group_ref')"),groupValue,'clearing source preserves the separately selected source group');assert.equal(await browser.evaluate("new URLSearchParams(location.search).get('source')??'all'"),'all');assert.equal(await browser.evaluate("new URLSearchParams(location.search).get('state')"),'open');
       assert.deepEqual(posts,[],'G1 presentation and filter navigation issue no business commands');
