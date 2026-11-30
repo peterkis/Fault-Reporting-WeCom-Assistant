@@ -114,11 +114,16 @@ test('real expiry, missing, oversized and HTML attachments stay unavailable and 
     await f.pool.query('UPDATE pilot_ticket.pilot_principal SET is_active=false WHERE id=$1::uuid',[f.principals[0]?.id]);await browser.evaluate(download);await browser.waitFor("!document.querySelector('#detail-title') && !document.querySelector('.attachment-section') && !document.querySelector('.sidebar')");assert.equal(await browser.evaluate("document.body.textContent.includes('报修附件.png')"),false);
   }));
 });
+const deniedDetail=`(()=>{
+  const heading=document.querySelector('[role=alert] :is(h1,h2)#detail-title');
+  return heading?.checkVisibility()&&heading.innerText==='详情没有打开'
+    && !document.querySelector('.ds-detail-view,.attachment-section,.detail-media-dialog');
+})()`;
 test('real parent scope loss fences cached detail and attachment download authority together',async()=>{
   await withT16Fixture(async f=>withAttachmentBrowser(f,async(browser,directory)=>{
     await browser.waitFor("document.querySelector('.detail-media-card')?.disabled===false");const principal=f.principals[0];assert.ok(principal);
     await f.pool.query("DELETE FROM pilot_ticket.pilot_principal_role WHERE principal_id=$1::uuid AND role='ADMIN'",[principal.id]);await f.pool.query("INSERT INTO pilot_ticket.pilot_principal_role(principal_id,role) VALUES($1::uuid,'HANDLER')",[principal.id]);await f.pool.query('DELETE FROM pilot_ticket.pilot_team_member WHERE principal_id=$1::uuid',[principal.id]);const opens=f.reads.opens;
-    await browser.evaluate(download);await browser.waitFor("!document.querySelector('#detail-title') && !document.querySelector('.attachment-section')");assert.equal(f.reads.opens,opens,'lost parent authority must not reopen saved bytes');assert.equal(await browser.evaluate("document.body.textContent.includes('报修附件.png')"),false);await shot(browser,directory);
+    await browser.evaluate(download);await browser.waitFor(deniedDetail);assert.equal(f.reads.opens,opens,'lost parent authority must not reopen saved bytes');assert.equal(await browser.evaluate("document.body.textContent.includes('报修附件.png')"),false);await shot(browser,directory);
   }));
 });
 
@@ -132,7 +137,7 @@ test('attachment READ loss also clears the requested Review alias of its canonic
     await withAttachmentBrowser(f,async browser=>{
       await browser.waitFor("document.querySelector('.detail-media-card img')?.naturalWidth>0");
       await f.pool.query("DELETE FROM pilot_ticket.pilot_principal_role WHERE principal_id=$1::uuid AND role='ADMIN'",[principal.id]);await f.pool.query("INSERT INTO pilot_ticket.pilot_principal_role(principal_id,role) VALUES($1::uuid,'HANDLER')",[principal.id]);await f.pool.query('DELETE FROM pilot_ticket.pilot_team_member WHERE principal_id=$1::uuid',[principal.id]);
-      await browser.evaluate(download);await browser.waitFor("!document.querySelector('#detail-title')&&!document.querySelector('.attachment-section')");
+      await browser.evaluate(download);await browser.waitFor(deniedDetail);
       assert.equal(await browser.evaluate("document.body.textContent.includes('仅供内部的合成处理记录')"),false);
     },review.id);
   },{manualReviewEnabled:true});

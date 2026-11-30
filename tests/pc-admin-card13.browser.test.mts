@@ -198,18 +198,34 @@ test('Card 13 ordinary completion initial permission failure keeps its original 
 },{recoveryEnabled:false,notesEnabled:false}));
 
 
-test('Card 18 detail read error uses danger alert and a read-only ghost retry',{timeout:240000},()=>withWeb01Fixture(async(f:T11Fixture)=>{
+test('Card 18 first detail read failure offers page actions and primary Retry reloads the Ticket',{timeout:240000},()=>withWeb01Fixture(async(f:T11Fixture)=>{
  const first=f.tickets[0],cookie=f.browserCookies[0];assert.ok(first&&cookie?.url);
- let browser:NonNullable<Awaited<ReturnType<typeof launchSystemBrowser>>>|undefined,failure:unknown,writes=0;
- f.runtime.server.on('request',request=>{if(request.method==='POST')writes++;});
+ assert.ok('title' in first.ticket&&typeof first.ticket.title==='string');
+ const detailPath='/api/workbench/items/ticket/'+first.ticket.id;
+ let browser:NonNullable<Awaited<ReturnType<typeof launchSystemBrowser>>>|undefined,failure:unknown,writes=0,detailGets=0;
+ f.runtime.server.on('request',request=>{
+   if(request.method==='POST')writes++;
+   if(request.method==='GET'&&new URL(request.url??'/',f.origin).pathname===detailPath)detailGets++;
+ });
  try{
   browser=await launchSystemBrowser({url:f.origin+'/workbench/app/',width:1440,height:1080,cookies:[{...cookie,url:cookie.url}]});assert.ok(browser);const b=browser;
-  await b.command('Page.enable');await b.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{const original=fetch;globalThis.__card18ReadFailure=true;globalThis.fetch=(url,options)=>globalThis.__card18ReadFailure&&new URL(String(url),location.href).pathname===${JSON.stringify('/api/workbench/items/ticket/'+first.ticket.id)}?Promise.resolve(new Response(JSON.stringify({error:{code:'SYNTHETIC_UNAVAILABLE'}}),{status:503,headers:{'content-type':'application/json'}})):original(url,options);})()`});
+  await b.command('Page.enable');await b.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{const original=fetch;globalThis.__card18ReadFailure=true;globalThis.fetch=(url,options)=>globalThis.__card18ReadFailure&&(options?.method??'GET')==='GET'&&new URL(String(url),location.href).pathname===${JSON.stringify(detailPath)}?Promise.resolve(new Response(JSON.stringify({error:{code:'SYNTHETIC_UNAVAILABLE'}}),{status:503,headers:{'content-type':'application/json'}})):original(url,options);})()`});
   await b.command('Page.navigate',{url:f.origin+'/workbench/app/items/ticket/'+first.ticket.id});await b.command('Page.bringToFront');
-  await b.waitFor("document.querySelector('.ds-detail .ds-inline-alert[data-tone=danger]')?.textContent.includes('加载失败，请检查网络后重试')");
-  assert.equal(await b.evaluate("document.querySelector('.ds-detail .ds-inline-alert button').dataset.tone"),'ghost');
+  const alert='.ds-detail [data-error-size=page][role=alert]';
+  await b.waitFor(`document.querySelector('${alert}')?.checkVisibility()===true`);
+  assert.equal(await b.evaluate(`document.querySelector('${alert} h2#detail-title')?.innerText`),'详情没有打开');
+  assert.equal(await b.evaluate(`document.querySelector('${alert} p')?.innerText`),'加载失败，请检查网络后重试');
+  const retry=alert+' button[data-tone=primary]:enabled:not([aria-disabled=true])';
+  assert.equal(await b.evaluate(`document.querySelector('${retry}')?.innerText`),'重试');
+  const diagnostics=alert+' button[data-tone=secondary]:enabled:not([aria-disabled=true])';
+  assert.equal(await b.evaluate(`document.querySelector('${diagnostics}')?.checkVisibility()`),true);
+  assert.equal(await b.evaluate(`document.querySelector('${diagnostics}')?.innerText`),'复制诊断信息');
+  assert.equal(await b.evaluate("document.querySelector('.ds-detail button[aria-label=关闭详情]:enabled:not([aria-disabled=true])')?.checkVisibility()"),true);
   const evidence=process.env.PC_ADMIN_CARD18_EVIDENCE_DIR;if(evidence){await mkdir(evidence,{recursive:true});await writeFile(join(evidence,'read-error-1440.png'),Buffer.from(await b.screenshot(),'base64'));}
-  await b.evaluate('globalThis.__card18ReadFailure=false');await clickWorkbenchControl(b,'.ds-detail .ds-inline-alert button');await b.waitFor("Boolean(document.querySelector('#detail-title'))");
+  const beforeRetry=detailGets;
+  await b.evaluate('globalThis.__card18ReadFailure=false');await clickWorkbenchControl(b,retry);
+  await b.waitFor(`document.querySelector('.ds-detail-view #detail-title')?.innerText===${JSON.stringify(first.ticket.title)}`);
+  assert.ok(detailGets>beforeRetry,'retry issues a fresh GET for the target Ticket');
   assert.equal(writes,0);
  }catch(error){failure=error;}
  await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],failure);

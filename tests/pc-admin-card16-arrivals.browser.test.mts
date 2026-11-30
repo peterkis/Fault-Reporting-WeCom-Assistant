@@ -27,7 +27,17 @@ for(const mode of ['arrival','collapsed','scrolling','reduced','filtered'] as co
   }
   await waitForAnimationsSettled(browser);
   const priorTicket=await browser.evaluate("document.querySelector('.board-column.pending [data-board-group=待接单] .ticket-card')?.dataset.itemId");
-  await browser.evaluate("(()=>{globalThis.__card16Motion=[];const animate=Element.prototype.animate;Element.prototype.animate=function(frames,options){if(this.matches('.ticket-card'))globalThis.__card16Motion.push({id:this.dataset.itemId,frames,duration:options.duration});return animate.call(this,frames,options);};})()");
+  await browser.evaluate(`(()=>{
+    globalThis.__card16Motion=[];
+    const animate=Element.prototype.animate;
+    Element.prototype.animate=function(frames,options){
+      if(this.matches('.ticket-card'))globalThis.__card16Motion.push({
+        id:this.dataset.itemId,frames,pseudoElement:options?.pseudoElement,delay:options?.delay,
+        duration:typeof options==='number'?options:options?.duration
+      });
+      return animate.call(this,frames,options);
+    };
+  })()`);
   if(mode==='filtered'){
     const active=await get('/api/workbench/board?column=active');assert.ok(Array.isArray(active.items));const owner=active.items.map(object).find(item=>item.assignee_name);assert.ok(owner);
     await chooseWorkbenchSelect(browser,'[data-field-label=处理人]','name:'+String(owner.assignee_name));
@@ -76,11 +86,18 @@ for(const mode of ['arrival','collapsed','scrolling','reduced','filtered'] as co
   }
   await browser.waitFor(`Boolean(document.querySelector(${JSON.stringify(selector)}))`);
   assert.equal(await browser.evaluate("[...document.querySelectorAll('.board-column.pending [data-board-group=待接单] .ticket-card')][0]?.dataset.itemId"),ticket.id);
-  if(mode!=='reduced')await browser.waitFor(`globalThis.__card16Motion.some(event=>event.id===${JSON.stringify(ticket.id)}&&event.frames.some(frame=>'backgroundColor' in frame))`);
-  const motions:unknown=await browser.evaluate('globalThis.__card16Motion');assert.ok(Array.isArray(motions));
+  const targetMotion=`globalThis.__card16Motion.filter(event=>event.id===${JSON.stringify(ticket.id)})`;
+  if(mode!=='reduced')await browser.waitFor(`${targetMotion}.some(event=>event.pseudoElement==='::after')`);
+  const motions:unknown=await browser.evaluate(targetMotion);assert.ok(Array.isArray(motions));
   const highlightDuration=await browser.evaluate("(()=>{const value=getComputedStyle(document.documentElement).getPropertyValue('--dur-highlight').trim();return Number.parseFloat(value)*(value.endsWith('ms')?1:1000);})()");
   assert.equal(highlightDuration,1200,'the computed --dur-highlight token must remain exactly 1200ms');
-  assert.equal(motions.some(value=>object(value).id===ticket.id&&object(value).duration===highlightDuration),mode!=='reduced');
+  assert.equal(motions.some(value=>object(value).duration===highlightDuration),mode!=='reduced');
+  const highlights=motions.map(object).filter(event=>event.pseudoElement==='::after');
+  assert.equal(highlights.length>0,mode!=='reduced');
+  for(const event of highlights){
+    assert.deepEqual(event.frames,[{opacity:1},{opacity:0}]);
+    assert.equal(event.delay,240);assert.equal(event.duration,1200);
+  }
   if(mode==='arrival'||mode==='collapsed'){
     await browser.command('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
     await browser.waitFor(`document.querySelector(${JSON.stringify(selector)}).getAnimations().length===0`);

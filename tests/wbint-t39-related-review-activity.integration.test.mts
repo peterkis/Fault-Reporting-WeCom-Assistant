@@ -25,7 +25,8 @@ test('current linked Review edit authority belongs to the canonical Ticket and d
     const viewResponse=await get(path+'/activity',colleague);assert.equal(viewResponse.status,200);
     const view=await viewResponse.json() as WorkbenchActivityView;
     assert.equal(view.people.length,1);assert.equal(view.people[0]?.display_name,'林舟');assert.equal(view.people[0]?.mode,'EDITING');
-    assert.deepEqual(Object.keys(view.people[0]??{}).sort(),['display_name','expires_epoch_ms','mode']);
+    assert.deepEqual(Object.keys(view.people[0]??{}).sort(),['display_name','expires_epoch_ms','field','mode']);
+    assert.equal(view.people[0]?.field,'manual-review');
     const other=tickets[8]?.ticket;assert.ok(other);
     const otherDetail=await get('/api/workbench/items/ticket/'+other.id);assert.equal(otherDetail.status,200);
     const otherView=await otherDetail.json() as {review_refs:{id:string}[]};assert.equal(otherView.review_refs.length,0);
