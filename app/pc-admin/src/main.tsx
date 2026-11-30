@@ -11,6 +11,7 @@ import {clearSessionAuthorization,clearItemAuthorization,clearReviewAuthorizatio
 import {attachmentParentDenied} from './features/attachments/client';
 import {clearSourceGroupAuthorization} from './features/source-groups/authority';
 import {App} from './app/App';
+import {installNavigationGuard} from './app/navigation-guard.mjs';
 import {WorkbenchToasts} from './app/ToastFeedback';
 import './style.css';
 import './app/heroui-workbench.css';
@@ -46,4 +47,5 @@ client=new QueryClient({queryCache:new QueryCache({onError(error,query){
   else if(error instanceof ApiError&&[403,404].includes(error.status)&&mutation.options.mutationKey?.[0]==='source-group-name')return clearSourceGroupAuthorization(client,mutation.options.mutationKey[1],error);
 }}),defaultOptions:{queries:{networkMode:'always',retry:false,staleTime:0,refetchOnWindowFocus:false,refetchOnReconnect:false},mutations:{networkMode:'always',retry:false}}});
 const root=document.getElementById('root');if(!root)throw new Error('WORKBENCH_ROOT_MISSING');
+installNavigationGuard(window);
 createRoot(root).render(<StrictMode><I18nProvider locale="zh-CN"><QueryClientProvider client={client}><BrowserRouter basename="/workbench/app"><WorkbenchToasts/><App/></BrowserRouter></QueryClientProvider></I18nProvider></StrictMode>);

@@ -1,6 +1,7 @@
 import {InlineAlert} from '../../design/components/InlineAlert/InlineAlert';
 import {WorkbenchLink as Link} from '../../app/WorkbenchLink';
 import {DiagnosticCopy} from '../../app/DiagnosticCopy';
+import {retainNavigation} from '../../app/navigation-guard.mjs';
 import {Button as HButton} from '../../design/components/Button/Button';
 import {Checkbox as HCheckbox,Fieldset as HFieldset,Form as HForm,ListBox} from "@heroui/react";
 import {WorkbenchSelect} from "../../app/WorkbenchSelect";
@@ -24,9 +25,6 @@ const reasonNames={OPERATOR_REVIEWED:'已由工作人员核对',INCORRECT_ASSOCI
 const scopeNames={LOCAL:'局部',BUILDING:'楼宇',CAMPUS:'院区',HOSPITAL_WIDE:'全院'};
 type State='idle'|'submitting'|'checking'|'unknown'|'failed'|'denied'|'committed';
 function refusalMessage(error:ApiError){if(error.code==='P2_012_SOURCE_CONFLICT')return '原材料依据已变化或过期；输入已保留，请核对当前事实。';if(error.code==='P2_012_OWNER_INVALID')return '负责人或责任组已失效；输入已保留，请重新核对。';return errorMessage(error);}
-// Install before BrowserRouter subscribes: its POP must not unmount unsaved input.
-let retainedNavigation:{location:string;state:unknown}|null=null;
-window.addEventListener('popstate',event=>{const retained=retainedNavigation;if(!retained)return;event.stopImmediatePropagation();window.history.pushState(retained.state,'',retained.location);},{capture:true});
 
 export function CandidateDecisionForm({principal,detail,onBlockedChange,onRefresh}:{principal:Principal;detail:CandidateDetail;onBlockedChange:(blocked:boolean)=>void;onRefresh:()=>void}){
   const client=useQueryClient(),request=useRef<AbortController|null>(null),requestOperation=useRef<string|null>(null),[value,setValue]=useState<CandidateDecisionValue>(emptyCandidateDecision),latest=useRef(value);latest.current=value;
@@ -45,9 +43,9 @@ export function CandidateDecisionForm({principal,detail,onBlockedChange,onRefres
   useEffect(()=>{
     if(!navigationBlocked)return;
     const warn=(event:BeforeUnloadEvent)=>{event.preventDefault();};
-    const retained={location:window.location.href,state:window.history.state as unknown};retainedNavigation=retained;
+    const release = retainNavigation(window.location.href, window.history.state);
     window.addEventListener('beforeunload',warn);
-    return()=>{window.removeEventListener('beforeunload',warn);if(retainedNavigation===retained)retainedNavigation=null;};
+    return()=>{window.removeEventListener('beforeunload',warn);release();};
   },[navigationBlocked]);
   const refresh=()=>{onRefresh();void client.invalidateQueries({queryKey:['incident-candidates',principal.principal_id]});};
   const update=(change:Partial<CandidateDecisionValue>|((current:CandidateDecisionValue)=>Partial<CandidateDecisionValue>))=>setValue(current=>({...current,...(typeof change==='function'?change(current):change),capture:current.capture??{version:detail.row_version,basis:detail.material_basis}}));
