@@ -181,20 +181,94 @@ test('Card 13 reopening a cached read-only Review settles its permission read wi
 },{workbenchManualReviewEnabled:true}));
 
 
-test('Card 13 ordinary completion initial permission failure keeps its original retry reachable',{timeout:240000},()=>withT11Fixture(async f=>{
+for(const mode of ['retry','late-mount'] as const)test(mode==='retry'
+ ?'Card 13 ordinary completion initial permission failure keeps its original retry reachable'
+ :'Card 13 ordinary completion mounting after the parent permission failure recovers without Retry',
+ {timeout:240000},t=>withT11Fixture(async f=>{
  const first=f.tickets[0],cookie=f.browserCookies[0];assert.ok(first&&cookie?.url);const http=await t11Http(f);await http.start(first.ticket.id);const before=await http.detail(first.ticket.id);
  let browser:NonNullable<Awaited<ReturnType<typeof launchSystemBrowser>>>|undefined,failure:unknown;
  try{
   browser=await launchSystemBrowser({url:f.origin+'/workbench/app/',width:1280,height:900,cookies:[{...cookie,url:cookie.url}]});assert.ok(browser);const b=browser;
-  await b.command('Page.enable');await b.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{const original=fetch;globalThis.__card13ReadLost=false;globalThis.__card13RetryPosts=0;globalThis.fetch=async(url,options)=>{if(options?.method==='POST')globalThis.__card13RetryPosts++;const response=await original(url,options);if(new URL(String(url),location.href).pathname===${JSON.stringify('/api/tickets/'+first.ticket.id)}&&!globalThis.__card13ReadLost){globalThis.__card13ReadLost=true;await response.arrayBuffer();throw new TypeError('SYNTHETIC_INITIAL_COMPLETION_CONTEXT_LOST');}return response;};})()`});
+  await b.command('Page.enable');await b.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
+    const permissionPath=${JSON.stringify('/api/tickets/'+first.ticket.id)},detailPath=${JSON.stringify('/api/workbench/items/ticket/'+first.ticket.id)};
+    const lateMount=${mode==='late-mount'},original=window.fetch;
+    const trace=globalThis.__card13PermissionTrace={reads:[],skeletonShownMs:null,skeletonRemovedMs:null,
+      alertMs:null,refreshButtonMs:null,completionButtonMs:null,refreshClickMs:null};
+    globalThis.__card13RetryPosts=0;
+    const skeleton=()=>document.querySelector('.ds-detail-skeleton');
+    const visible=selector=>document.querySelector(selector)?.checkVisibility()===true;
+    const skeletonShown=Promise.withResolvers();
+    const observe=()=>{
+      const now=performance.now();
+      if(skeleton()&&trace.skeletonShownMs===null){trace.skeletonShownMs=now;skeletonShown.resolve();}
+      if(!skeleton()&&trace.skeletonShownMs!==null)trace.skeletonRemovedMs??=now;
+      if(trace.alertMs===null&&visible('.ticket-completion [role=alert]'))trace.alertMs=now;
+      if(trace.refreshButtonMs===null&&visible('[data-action=refresh-completion]'))trace.refreshButtonMs=now;
+      if(trace.completionButtonMs===null&&visible('.ds-next-step .detail-complete-button'))trace.completionButtonMs=now;
+    };
+    new MutationObserver(observe).observe(document,{subtree:true,childList:true,attributes:true,attributeFilter:['class','hidden','style']});
+    document.addEventListener('click',event=>{
+      if(event.isTrusted&&event.target instanceof Element&&event.target.closest('[data-action=refresh-completion]'))trace.refreshClickMs??=performance.now();
+    },{capture:true,passive:true});
+    window.fetch=async(url,options)=>{
+      const path=new URL(url instanceof Request?url.url:url,location.href).pathname;
+      const method=options?.method??(url instanceof Request?url.method:'GET');
+      if(method==='POST')globalThis.__card13RetryPosts++;
+      if(lateMount&&method==='GET'&&path===detailPath){
+        const response=await original(url,options);
+        await skeletonShown.promise;
+        return response;
+      }
+      if(method!=='GET'||path!==permissionPath)return original(url,options);
+      const inject=lateMount?trace.reads.length===0:trace.refreshClickMs===null;
+      const read={startMs:performance.now(),endMs:null,status:'pending',injectedFailureMs:null,
+        skeletonPresent:Boolean(skeleton()),detailMounted:Boolean(document.querySelector('.ds-detail-view'))};
+      trace.reads.push(read);
+      try{
+        if(inject){
+          read.status='injected-network-error';read.injectedFailureMs=performance.now();
+          throw new TypeError('SYNTHETIC_INITIAL_COMPLETION_CONTEXT_LOST');
+        }
+        const response=await original(url,options);read.status=response.status;return response;
+      }finally{
+        if(read.status==='pending')read.status='network-error';
+        read.endMs=performance.now();
+      }
+    };
+  })()`});
   await b.command('Page.navigate',{url:f.origin+'/workbench/app/items/ticket/'+first.ticket.id});await b.command('Page.bringToFront');
-  await b.waitFor("document.querySelector('.ticket-completion [role=alert]')?.checkVisibility()===true&&document.querySelector('[data-action=refresh-completion]')?.checkVisibility()===true");
-  assert.equal(await b.evaluate("document.querySelector('.ds-next-step').textContent.includes('你当前为只读')"),false);
-  await clickWorkbenchControl(b,'[data-action=refresh-completion]');await b.waitFor("document.querySelector('.ds-next-step .detail-complete-button')?.checkVisibility()===true");
+  if(mode==='retry'){
+    await b.waitFor("document.querySelector('.ticket-completion [role=alert]')?.checkVisibility()===true&&document.querySelector('[data-action=refresh-completion]')?.checkVisibility()===true");
+    assert.equal(await b.evaluate("document.querySelector('.ds-next-step').textContent.includes('你当前为只读')"),false);
+    await clickWorkbenchControl(b,'[data-action=refresh-completion]');
+  }
+  await b.waitFor("document.querySelector('.ds-next-step .detail-complete-button')?.checkVisibility()===true");
+  if(mode==='retry'){
+    assert.equal(await b.evaluate(`(()=>{
+      const {reads,refreshClickMs}=globalThis.__card13PermissionTrace;
+      return refreshClickMs!==null&&reads.some(r=>r.injectedFailureMs!==null&&r.injectedFailureMs<=refreshClickMs)
+        &&reads.some(r=>r.startMs>=refreshClickMs&&r.status===200);
+    })()`),true,'the real Refresh click must lead to a successful permission GET');
+  }else{
+    assert.equal(await b.evaluate(`(()=>{
+      const {reads,skeletonRemovedMs,refreshClickMs}=globalThis.__card13PermissionTrace,first=reads[0];
+      return refreshClickMs===null&&first?.skeletonPresent&&!first.detailMounted&&first.injectedFailureMs!==null
+        &&skeletonRemovedMs!==null&&first.injectedFailureMs<=skeletonRemovedMs
+        &&reads.filter(r=>r.injectedFailureMs!==null).length===1
+        &&reads.slice(1).some(r=>r.detailMounted&&!r.skeletonPresent&&r.status===200);
+    })()`),true,'the parent must fail behind the skeleton and the mounted detail must recover with a fresh GET');
+    await clickWorkbenchControl(b,'.ds-next-step .detail-complete-button');
+    await b.waitFor(`['#completion-process','#completion-summary'].every(s=>document.querySelector(s+':enabled')?.checkVisibility()===true)
+      && !document.querySelector('.ticket-completion [role=alert]')`);
+  }
   const after=await http.detail(first.ticket.id);assert.equal(after.status,before.status);assert.equal(after.version,before.version);assert.equal(after.assignee_id,before.assignee_id);assert.deepEqual(after.handling_cycle,before.handling_cycle);
   assert.equal(await b.evaluate('globalThis.__card13RetryPosts'),0);
  }catch(error){failure=error;}
- await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],failure);
+ await closeBrowserTestResources([async()=>{
+   const trace=await browser?.evaluate('globalThis.__card13PermissionTrace??null');
+   const line='CARD13_COMPLETION_PERMISSION '+JSON.stringify({mode,trace:trace??null});
+   console.log(line);if(failure)t.diagnostic(line);
+ },async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],failure);
 },{recoveryEnabled:false,notesEnabled:false}));
 
 
