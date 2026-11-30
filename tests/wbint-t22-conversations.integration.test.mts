@@ -20,7 +20,7 @@ test('the authorized conversation workspace keeps same-group participants and to
 
 for(const follow of [false,true])test('conversation labels recheck current handler membership during the label read, Follow='+follow,async()=>{
   await withT22Fixture(async({pool,origin,handlerCookie,sessions,principals,databaseUrl})=>{
-    assert.match(new URL(databaseUrl).pathname,/^\/ticket_card42a_web01_/u);
+    assert.match(new URL(databaseUrl).pathname,/^\/p2_015_web01_/u);
     const session=sessions[0],handler=principals[1];assert.ok(session&&handler);
     const ticket=(await pool.query<{ticket_no:string;title:string}>(`UPDATE pilot_ticket.ticket SET assignee_id=NULL,title='仅工单可见的合成标题'
       WHERE id=$1 RETURNING ticket_no,title`,[session.ticketId])).rows[0];assert.ok(ticket);
@@ -40,7 +40,7 @@ for(const follow of [false,true])test('conversation labels recheck current handl
       const body=object(await after.json());assert.equal(body.canonical_item,null);
       assert.ok(!JSON.stringify(body).includes(ticket.ticket_no));assert.ok(!JSON.stringify(body).includes(ticket.title));
     }finally{pool.query=original;}
-  },{namespace:'ticket_card42a',follow});
+  },{follow});
 });
 
 test('sequence pagination retains delayed material without dropping lower sequences and expires sensitive items',async()=>{

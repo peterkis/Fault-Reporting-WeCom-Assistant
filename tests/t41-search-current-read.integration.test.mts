@@ -59,7 +59,7 @@ test('T41 handled search returns an empty authorized page for disjoint Ticket an
    const page=await read(f,'/api/workbench/search?column=handled&range=all&statuses='+status);
    assert.deepEqual(page.items,[],status);assert.equal(page.next_cursor,null);
   }
- },{namespace:'ticket_card42a',manualProjection:true,workbenchSearchEnabled:true});
+ },{manualProjection:true,workbenchSearchEnabled:true});
 });
 
 for(const invalidation of ['logout','physical-expiry'] as const)test('T41 rechecks the real COOKIE session after an authenticated query wait: '+invalidation,async()=>{
@@ -122,7 +122,7 @@ test('T41 does not return an earlier safe reporter projection after its Journey 
    assert.ok(!(await response.text()).includes('T41即将到期姓名'));
   }finally{release();await pending?.catch(()=>undefined);f.pool.query=original;}
   const after=await read(f,'/api/workbench/items/ticket/'+first.ticket.id);assert.equal(object(after.item).reporter_name,null);
- },{namespace:'ticket_card42a',manualProjection:true,workbenchSearchEnabled:true});
+ },{manualProjection:true,workbenchSearchEnabled:true});
 });
 
 test('42A search rejects an assignee rename committed between selection and hydration',async()=>{
@@ -155,7 +155,7 @@ test('42A search rejects an assignee rename committed between selection and hydr
    assert.equal(object(denied.error).code,'P2_016_CURSOR_INVALID');assert.ok(!Object.hasOwn(denied,'items'));
   }finally{f.pool.connect=connect;}
   assert.equal(rows((await read(f,path)).items)[0]?.assignee_name,'已改名（合成）');
- },{namespace:'ticket_card42a',manualProjection:true,workbenchSearchEnabled:true});
+ },{manualProjection:true,workbenchSearchEnabled:true});
 });
 
 test('42A search rejects a source Journey that expires after selection even when the Ticket card is identical',async()=>{
@@ -195,7 +195,7 @@ test('42A search rejects a source Journey that expires after selection even when
   }finally{f.pool.query=original;}
   assert.deepEqual(await binding(),{origins:1,retained:false,intake_visible:false});
   assert.deepEqual(rows((await read(f,path)).items),before);
- },{namespace:'ticket_card42a',manualProjection:true,workbenchSearchEnabled:true});
+ },{manualProjection:true,workbenchSearchEnabled:true});
 });
 
 for(const change of ['ticket-status','review-with-follow','review-without-follow','consultation-with-follow'] as const)
@@ -251,7 +251,7 @@ test('42A search preserves the main cursor restart after selection: '+change,asy
     assert.deepEqual(alias.item,detail.item);
     assert.equal(sql.filter(isFullCardProjection).length,1);
   }
- },{namespace:'ticket_card42a',manualProjection:true,workbenchSearchEnabled:true,workbenchManualReviewEnabled:true,workbenchFollowEnabled:follow});
+ },{manualProjection:true,workbenchSearchEnabled:true,workbenchManualReviewEnabled:true,workbenchFollowEnabled:follow});
 });
 
 test('42A Web preflight requires a retained canonical card when optional storage is unavailable',async()=>{
@@ -274,13 +274,13 @@ test('42A Web preflight requires a retained canonical card when optional storage
       retention_until=platform.local_from_epoch_ms(epoch),retention_until_epoch_ms=epoch FROM stamp WHERE id=$1`,[review.journey_id]);
    assert.equal(rows((await read(f,path)).items)[0]?.number,bot.ticket_no);
   }finally{await f.pool.query('ALTER TABLE intake.card42a_held_submission RENAME TO web_submission');}
- },{namespace:'ticket_card42a',manualProjection:true,ticketSelfHandlingEnabled:true,ticketSelfHandlingWebSource:false,workbenchSearchEnabled:true});
+ },{manualProjection:true,ticketSelfHandlingEnabled:true,ticketSelfHandlingWebSource:false,workbenchSearchEnabled:true});
 });
 
 
 test('42A Follow search enforces the 10000-Journey Review boundary and uses native page and anchor order',{timeout:180000},async()=>{
  await withWeb01Fixture(async(f:Fixture&{databaseUrl:string;processReviewIntake:(id:string)=>Promise<unknown>})=>{
-  assert.match(new URL(f.databaseUrl).pathname,/^\/ticket_card42a_/u);
+  assert.match(new URL(f.databaseUrl).pathname,/^\/p2_015_web01_/u);
   await f.pool.query("CREATE COLLATION card42a_numeric (provider=icu,locale='und-u-kn')");
   const anchors=['00000000-0000-4000-8000-00000000010a','00000000-0000-4000-8000-0000000002aa'];
   const [first,second]=anchors;assert.ok(first&&second);
@@ -339,5 +339,5 @@ test('42A Follow search enforces the 10000-Journey Review boundary and uses nati
    origin:f.origin,'content-type':'application/json','x-csrf-token':text(bootstrap.csrf_token),'idempotency-key':command.client_command_id,'if-match':'"'+version+'"'
   },body:JSON.stringify(command)});
   assert.equal(applied.status,200,await applied.clone().text());assert.equal(object(await applied.json()).following,true);
- },{namespace:'ticket_card42a',manualProjection:true,workbenchSearchEnabled:true,workbenchFollowEnabled:true,workbenchManualReviewEnabled:true});
+ },{manualProjection:true,workbenchSearchEnabled:true,workbenchFollowEnabled:true,workbenchManualReviewEnabled:true});
 });

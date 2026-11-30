@@ -279,7 +279,7 @@ export async function runPerfBoard(argv: readonly string[] = process.argv.slice(
   const {connection:adminDatabase,databaseUrl:fixtureUrl}=loopbackFixtureTarget(databaseUrl);
   const {writeEvidenceDir, diagDir, warmup, iterations} = parseCliArgs(argv);
 
-  const dbName = `ticket_card42a_perf_board_${randomUUID().replaceAll('-', '_')}`;
+  const dbName = `p2_015_perfboard_${randomUUID().replaceAll('-', '_')}`;
   const quoted = `"${dbName}"`;
   const isolatedDatabase={...adminDatabase,database:dbName};
   const adminPool = createPostgresPool({...adminDatabase, max: 1, connectionTimeoutMillis: 10_000, application_name: 'perf_board_admin'});

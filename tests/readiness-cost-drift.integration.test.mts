@@ -26,7 +26,7 @@ const dropIndex = 'DROP INDEX pilot_ticket.' + index;
 const wrongChecksum = "UPDATE platform.schema_migration SET checksum_sha256=repeat('0',64) WHERE migration_id=";
 
 async function useRegistryReader(client: PostgresTransaction) {
-  const role = 'ticket_card42a_r20_' + randomUUID().replaceAll('-', '');
+  const role = 'p2_015_registry_reader_' + randomUUID().replaceAll('-', '');
   await client.query('CREATE ROLE ' + role + ' NOLOGIN');
   await client.query('GRANT ' + role + ' TO CURRENT_USER');
   await client.query('GRANT USAGE ON SCHEMA platform TO ' + role);
@@ -39,7 +39,7 @@ async function useRegistryReader(client: PostgresTransaction) {
 test('full 077 readiness checks see rolled-back and newly introduced drift on the same connection', { timeout: 240_000 }, t =>
   withP2016IsolatedDatabase({
     databaseUrl: process.env.PILOT_DATABASE_URL,
-    purpose: 'readycost', namespace: 'ticket_card42a',
+    purpose: 'readycost',
     run: async ({ pool, databaseUrl }: { pool: PostgresPool; databaseUrl: string }) => {
       await applyFullSchemaThrough077(databaseUrl, {beforeClosureMigration: async () => {
         await t.test('pre-071 receipt readiness rejects a registry reader without pilot_ticket USAGE and preserves its transaction', async t => {
@@ -384,7 +384,7 @@ test('full 077 readiness checks see rolled-back and newly introduced drift on th
         await t.test('a bad receipt rejects before 044 reads information_schema.columns', () => rolledBack(async () => {
           await client.query('ALTER TABLE pilot_ticket.ticket_command_receipt ADD COLUMN r21_extra integer');
           await client.query('REVOKE SELECT ON information_schema.columns FROM PUBLIC');
-          const role='ticket_card42a_r21_'+randomUUID().replaceAll('-', '');
+          const role='p2_015_receipt_reader_'+randomUUID().replaceAll('-', '');
           await client.query('CREATE ROLE '+role+' NOLOGIN');
           await client.query('GRANT '+role+' TO CURRENT_USER');
           await client.query('GRANT USAGE ON SCHEMA pilot_ticket,platform TO '+role);

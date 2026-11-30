@@ -66,9 +66,9 @@ async function latestStatusEventTime(pool: PostgresPool, ticketId: string, newSt
 test('075 ticket terminal_at migration backfills RESOLVED/COMPLETED/DISMISSED, enforces CHECK constraints & sync trigger, and supports rollback/re-apply', {timeout: 180000}, () =>
   withP2016IsolatedDatabase({
     databaseUrl: process.env.PILOT_DATABASE_URL,
-    purpose: 'term075', namespace: 'ticket_card42a',
+    purpose: 'term075',
     run: async ({pool, databaseUrl}: {pool: PostgresPool; databaseUrl: string}) => {
-      assert.match(new URL(databaseUrl).pathname,/^\/ticket_card42a_term075_/u);
+      assert.match(new URL(databaseUrl).pathname,/^\/p2_015_term075_/u);
       await applyThrough030({pool, databaseUrl});
       const p2016Opts = {databaseUrl, mode: 'apply'};
       await migrateP2016(p2016Opts);
@@ -346,7 +346,7 @@ test('075 ticket terminal_at migration backfills RESOLVED/COMPLETED/DISMISSED, e
 
 test('Card 42A-3: every ticket status write path atomically sets or clears terminal_at and 074 intake restore leaves tickets untouched', {timeout: 180000}, async () => {
   await withT11Fixture(async context => {
-    assert.match(new URL(context.databaseUrl).pathname,/^\/ticket_card42a_web01_/u);
+    assert.match(new URL(context.databaseUrl).pathname,/^\/p2_015_web01_/u);
     const http = await t11Http(context, 0, {closeConnections: true});
     const staffHttp = await t11Http(context, 2, {closeConnections: true});
     const principalId = context.principals[0]?.id;
@@ -533,14 +533,14 @@ test('Card 42A-3: every ticket status write path atomically sets or clears termi
       });
     });
     assert.deepEqual(await readTicketStamp(context.pool, tCompleteId), afterNoteStamp);
-  }, {namespace: 'ticket_card42a', reopenEnabled: true});
+  }, {reopenEnabled: true});
 
   // 7. dismiss + restore. The 37A undo of a dismissal is this same restore action, sent inside the notification undo window (pc-admin undo-actions.ts).
   await withT24Fixture(async f => {
-    assert.match(new URL(f.databaseUrl).pathname,/^\/ticket_card42a_web01_/u);
+    assert.match(new URL(f.databaseUrl).pathname,/^\/p2_015_web01_/u);
     const http = await t11Http(f, 0, {closeConnections: true});
     const detail = await http.detail(f.ticketId);
-    const gate=createPostgresClient({...assertLoopbackDatabaseUrl(f.databaseUrl),connectionTimeoutMillis:5000,application_name:'ticket_card42a_dismiss_gate'});
+    const gate=createPostgresClient({...assertLoopbackDatabaseUrl(f.databaseUrl),connectionTimeoutMillis:5000,application_name:'p2_015_dismiss_gate'});
     let pending:Promise<Response>|undefined,unlockTime:string|undefined;
     try{
       await gate.connect();
@@ -597,5 +597,5 @@ test('Card 42A-3: every ticket status write path atomically sets or clears termi
       terminal_at: null,
       terminal_epoch_ms: null,
     });
-  }, {namespace: 'ticket_card42a', closureNotificationUndoWindowMs: 20_000});
+  }, {closureNotificationUndoWindowMs: 20_000});
 });

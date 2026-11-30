@@ -59,7 +59,7 @@ function createAuth(principalId: string) {
 
 test('Card 42A parity: board list/item, multi-page cursors, follow, reminders, search, and single card query execution match legacy SQL', {timeout: 180000}, async () => {
   await withWeb01Fixture(async (f: Web01Context) => {
-    assert.match(new URL(f.databaseUrl).pathname,/^\/ticket_card42a_web01_/u);
+    assert.match(new URL(f.databaseUrl).pathname,/^\/p2_015_web01_/u);
     // Same order as T41: the follow receipt inventory is only current after the closure-chain migrations.
     await migrateWorkbenchPersonalRead({databaseUrl: f.databaseUrl, mode: 'apply'});
     await migrateWorkbenchFollow({databaseUrl: f.databaseUrl, mode: 'apply'});
@@ -525,7 +525,7 @@ test('Card 42A parity: board list/item, multi-page cursors, follow, reminders, s
       assert.equal((await reader.authorizedItem(handlerAuth,'review',hidden.id)).id,journeyTicket.id);
     }
     assert.equal(JSON.stringify(await newQuery.detail(competing)),JSON.stringify(await legacyQuery.detail(competing)));
-  }, {namespace: 'ticket_card42a', precisionV212: true, serviceCatalog: loadServiceCatalog(), ticketSelfHandlingEnabled: true, workbenchBoardActionsEnabled: true, workbenchSearchEnabled: true, workbenchFollowEnabled: true, workbenchManualReviewEnabled: true, sourceGroupDirectoryEnabled: true, workbenchRealtimeEnabled: true});
+  }, {precisionV212: true, serviceCatalog: loadServiceCatalog(), ticketSelfHandlingEnabled: true, workbenchBoardActionsEnabled: true, workbenchSearchEnabled: true, workbenchFollowEnabled: true, workbenchManualReviewEnabled: true, sourceGroupDirectoryEnabled: true, workbenchRealtimeEnabled: true});
 });
 
 test('42A active board preserves revoked page keys ahead of a readable Ticket',async()=>{
@@ -557,5 +557,5 @@ test('42A active board preserves revoked page keys ahead of a readable Ticket',a
       await assert.rejects(reader.list(input),{status:404,code:'P2_016_NOT_FOUND'});assert.equal(revokeTeam,null);
       const fresh=await reader.list(input);assert.deepEqual(fresh.items.map(item=>item.id),[ids[2]]);assert.equal(fresh.next_cursor,null);
     }
-  },{namespace:'ticket_card42a'});
+  });
 });

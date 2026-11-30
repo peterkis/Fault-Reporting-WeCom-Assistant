@@ -90,7 +90,7 @@ TS_MIGRATION_TEST_DB_ISOLATED=1 PILOT_DATABASE_URL=postgresql://<user>@127.0.0.1
   node --test .build/runtime/tests/ticket-terminal-at-migration.integration.test.mjs
 TS_MIGRATION_TEST_DB_ISOLATED=1 PILOT_DATABASE_URL=postgresql://<user>@127.0.0.1:5432/<own-db> \
   node --test .build/runtime/tests/card42a-board-query-parity.integration.test.mjs
-# 自建并删除 ticket_card42a_perf_board_* 库；写证据时要求 PG18 且至少 30 次计时
+# 自建并删除 p2_015_perfboard_* 库；写证据时要求 PG18 且至少 30 次计时
 PILOT_DATABASE_URL=postgresql://<user>@127.0.0.1:5432/<own-db> npm run perf:board -- --diag-dir=tmp/perfdiag-board --write-evidence docs/db/evidence/v232-card42
 # 发布后核对摘要与九份计划的 run_id；此检查可离线运行
 node .build/runtime/app/server/scripts/perf-board.mjs --check-evidence docs/db/evidence/v232-card42

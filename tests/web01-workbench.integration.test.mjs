@@ -654,7 +654,7 @@ for(const precisionV212 of [false,true])for(const chronologicalTicketEvents of [
         const terminal=['RESOLVED','COMPLETED','DISMISSED'].includes(row.status);
         assert.equal(row.terminal,terminal?row.event_at:null,row.id);assert.equal(row.epoch,terminal?row.event_epoch:null,row.id);
       }
-    },{namespace:'ticket_card42a',manualProjection:true,precisionV212,chronologicalTicketEvents});
+    },{manualProjection:true,precisionV212,chronologicalTicketEvents});
   });
 }
 
@@ -671,7 +671,7 @@ test('42A source group expires between board selection and the registered group 
     const before=await read();assert.equal(before.source_group.ref,ref);assert.equal(before.source_group.display_name,name);
     const after=await withJourneyExpiringAtRead(f.pool,journey.id,sql=>sql.includes('LEFT JOIN workbench.source_group_name n'),read);
     assert.equal(after.id,target.ticket.id);assert.equal(after.source_group,null);assert.equal(after.source_label,'来源资料不可用');
-  },{namespace:'ticket_card42a',manualProjection:true,sourceGroupDirectoryEnabled:true});
+  },{manualProjection:true,sourceGroupDirectoryEnabled:true});
 });
 
 for(const endpoint of ['board','detail'])test('42A Journey reporter expires before the '+endpoint+' card read',async()=>{
@@ -690,7 +690,7 @@ for(const endpoint of ['board','detail'])test('42A Journey reporter expires befo
     assert.deepEqual(await read(),[name,department]);
     const atCard=sql=>endpoint==='board'?sql.includes('FROM page_keys'):sql.includes("SELECT 'ticket'::text AS kind")&&sql.includes('WHERE t.id=$');
     assert.deepEqual(await withJourneyExpiringAtRead(f.pool,journey.id,atCard,read),[null,null]);
-  },{namespace:'ticket_card42a',manualProjection:true});
+  },{manualProjection:true});
 });
 
 test('42A detail reads bounded review references after the responsibility wait',async()=>{
@@ -701,7 +701,7 @@ test('42A detail reads bounded review references after the responsibility wait',
     assert.ok((await read()).review_refs.some(ref=>ref.id===review.id));
     const after=await withJourneyExpiringAtRead(f.pool,review.journey_id,sql=>sql.includes('r.id::text,r.status,r.row_version::text'),read);
     assert.equal(after.item.id,target.ticket.id);assert.ok(after.review_refs.every(ref=>ref.id!==review.id));
-  },{namespace:'ticket_card42a',manualProjection:true,workbenchManualReviewEnabled:true});
+  },{manualProjection:true,workbenchManualReviewEnabled:true});
 });
 
 for(const phase of ['related selection','batch attention','single attention'])test('42A secondary follow anchor expires before '+phase,async()=>{
@@ -722,7 +722,7 @@ for(const phase of ['related selection','batch attention','single attention'])te
     const after=await withJourneyExpiringAtRead(f.pool,journey.id,atRead,read);
     if(phase==='related selection')assert.equal(after,undefined);
     else {assert.equal(after?.attention.following,false);assert.deepEqual(after.attention.related_reasons,[]);}
-  },{namespace:'ticket_card42a',manualProjection:true,workbenchFollowEnabled:true});
+  },{manualProjection:true,workbenchFollowEnabled:true});
 });
 
 for(const expiredSource of ['intake','message','web'])test('Card 42A ticket detail revalidates '+expiredSource+' retention during the final read wait',async()=>{
@@ -755,7 +755,7 @@ for(const expiredSource of ['intake','message','web'])test('Card 42A ticket deta
       assert.ok(after.records.every(row=>row.id!==source.id));
       assert.ok(after.records.some(row=>row.id.startsWith('event:')));
     }finally{f.pool.query=original;}
-  },{namespace:'ticket_card42a',manualProjection:true,precisionV212:true,ticketSelfHandlingEnabled:expiredSource==='web'});
+  },{manualProjection:true,precisionV212:true,ticketSelfHandlingEnabled:expiredSource==='web'});
 });
 
 for(const endpoint of ['board','detail','catalog'])for(const invalidation of ['logout','physical-expiry'])test('Card 11 real Cookie '+endpoint+' rejects '+invalidation+' during its read wait',async()=>{
@@ -825,6 +825,6 @@ for(const phase of ['projection','final proof'])test('42A Follow-enabled Web Rev
       const denied=await after.json();assert.equal(denied.error.code,'P2_016_NOT_FOUND');
       assert.ok(!Object.hasOwn(denied,'description'));assert.ok(!JSON.stringify(denied).includes(summary));
     }finally{pool.query=original;}
-  },{namespace:'ticket_card42a',manualProjection:true,workbenchFollowEnabled:true,workbenchManualReviewEnabled:true,
+  },{manualProjection:true,workbenchFollowEnabled:true,workbenchManualReviewEnabled:true,
     ticketSelfHandlingEnabled:true,ticketSelfHandlingWebSource:false});
 });

@@ -31,7 +31,7 @@ async function submitReport({origin,cookies}:Fixture){
 
 test('42A team B granted between the final principal check and reminder facts resets the team A baseline',async()=>{
   await withWeb01Fixture(async(f:Fixture)=>{
-    assert.match(new URL(f.databaseUrl).pathname,/^\/ticket_card42a_web01_/u);
+    assert.match(new URL(f.databaseUrl).pathname,/^\/p2_015_web01_/u);
     await migrateWorkbenchFollowUpSchedules({databaseUrl:f.databaseUrl,mode:'apply'});
     await migrateWorkbenchFollowUpDueSignals({databaseUrl:f.databaseUrl,mode:'apply'});
     const handler=f.outsider.id;
@@ -78,5 +78,5 @@ test('42A team B granted between the final principal check and reminder facts re
     await revokeB();
     const legacyRace=await readDuringGrant(legacy,legacyNarrow);
     assert.deepEqual(legacyRace.items,[]);assert.equal(legacyRace.next_cursor,null);
-  },{namespace:'ticket_card42a',manualProjection:true,workbenchManualReportsEnabled:true,workbenchRealtimeEnabled:true});
+  },{manualProjection:true,workbenchManualReportsEnabled:true,workbenchRealtimeEnabled:true});
 });

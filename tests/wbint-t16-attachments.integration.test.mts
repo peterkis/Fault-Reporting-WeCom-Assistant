@@ -120,7 +120,7 @@ for(const size of [21,22])test('42A metadata refills a page after its first sour
     const after=await read();assert.equal(removeFirst,undefined);
     assert.deepEqual(after.items.map(item=>item.ref),assets.slice(1,21).map(asset=>asset.ref));
     assert.ok(after.items.every(item=>item.available));assert.equal(after.truncated,size===22);
-  },{namespace:'ticket_card42a',decorateStore:store=>({...store,open:async(ref,signal)=>{
+  },{decorateStore:store=>({...store,open:async(ref,signal)=>{
     if(removeFirst){const remove=removeFirst;removeFirst=undefined;await remove();}
     return store.open(ref,signal);
   }})});

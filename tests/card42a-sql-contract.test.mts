@@ -740,7 +740,7 @@ test('42A perf CLI hands the numeric destination to the admin pool and the basel
       assert.equal(opts.connectionString,undefined);assert.equal(opts.host,'::1');
       assert.equal(opts.user,'fixture');assert.equal(opts.password,'synthetic');
       if(opts.application_name==='perf_board_admin')assert.equal(opts.database,'admin');
-      else assert.match(opts.database,/^ticket_card42a_perf_board_/);
+      else assert.match(opts.database,/^p2_015_perfboard_/);
       const client=new pg.Client(opts);
       await assert.rejects(client.connect(),/SYNTHETIC_SOCKET_STOP/);
       applications.add(opts.application_name);
@@ -903,7 +903,7 @@ test('075 owned fixture pins admin, callback and nested migrator sockets before 
     async function check(pool){
       calls++;const c=new pg.Client(pool.options);await assert.rejects(c.connect(),/synthetic stop/);
       const admin=c.database==='admin';
-      if(!admin)assert.match(c.database,/^ticket_card42a_pin_/);
+      if(!admin)assert.match(c.database,/^p2_015_pin_/);
       stages.add(admin?'admin':pool.options.application_name==='p2_015_migrator'?'migration':'fixture');
     }
     pg.Pool.prototype.query=async function(sql){
@@ -912,7 +912,7 @@ test('075 owned fixture pins admin, callback and nested migrator sockets before 
       return {rows:[{count:0}],rowCount:1};
     };
     pg.Pool.prototype.connect=async function(){await check(this);throw Error('owned migration reached');};
-    const opts={purpose:'pin',namespace:'ticket_card42a',run:async({pool,databaseUrl})=>{
+    const opts={purpose:'pin',run:async({pool,databaseUrl})=>{
       await pool.query('SELECT 1');await assert.rejects(migrateP2015({databaseUrl}),/owned migration reached/);
     }};
     await assert.rejects(fixture({...opts,databaseUrl:process.env.PILOT_DATABASE_URL+'?host=other.invalid'}),/DESTINATION_MISMATCH/);
