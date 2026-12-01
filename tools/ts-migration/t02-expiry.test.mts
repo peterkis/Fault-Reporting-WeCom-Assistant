@@ -125,10 +125,10 @@ test('retired T02 replay cannot suppress independent current CI hard gates',()=>
   const bash=process.platform==='win32'?path.resolve(execFileSync('git',['--exec-path'],{encoding:'utf8',windowsHide:true}).trim(),'../../../bin/bash.exe'):'bash';
   for(const mode of ['full','certify']) {
     const complete=record(jobs[mode+'-complete']);
-    assert.deepEqual(strings(complete.needs),mode==='full'?['structure-tooling','current-regression']:['structure-tooling','current-regression','strict-readiness']);
+    assert.deepEqual(strings(complete.needs),mode==='full'?['structure-tooling','current-regression','desktop-windows']:['structure-tooling','current-regression','strict-readiness','desktop-windows']);
     assert.equal(complete.if,"${{ always() && github.event_name == 'workflow_dispatch' && inputs.mode == '"+mode+"' }}");
     assert.ok(Array.isArray(complete.steps));const gate=record(complete.steps[0]);
-    const passed:NodeJS.ProcessEnv={...process.env,TOOLING:'success',CURRENT:'success',STRICT:'success'};
+    const passed:NodeJS.ProcessEnv={...process.env,TOOLING:'success',CURRENT:'success',STRICT:'success',DESKTOP:'success'};
     assert.equal(spawnSync(bash,['-c',String(gate.run)],{env:passed,windowsHide:true}).status,0);
     for(const name of Object.keys(record(gate.env)))for(const failure of ['failure','cancelled','skipped','']) {
       const result:SpawnSyncReturns<string>=spawnSync(bash,['-c',String(gate.run)],{encoding:'utf8',windowsHide:true,env:{...passed,[name]:failure}});
