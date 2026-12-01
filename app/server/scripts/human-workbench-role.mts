@@ -35,6 +35,7 @@ import {requireCompletionDismissalSchema} from './completion-dismissal-migrate.m
 import {requireNotificationVocabularySchema} from './notification-vocabulary-migrate.mjs';
 import {requireSystemClosureRestoreSchema} from './system-closure-restore-migrate.mjs';
 import {requireTicketTerminalAtSchema} from './ticket-terminal-at-migrate.mjs';
+import {claimIndexesSchemaReady} from './skip-locked-claims-migrate.mjs';
 import {requireWorkbenchSchemas,workbenchReleaseSchemaChecks} from '../src/workbench-schema-readiness.mjs';
 
 // Explicit recipe for this entry only. Unlisted Runtime options retain their defaults.
@@ -152,6 +153,7 @@ function runHumanWorkbenchWorker(s:WorkerRoleSettings,identityHmacKey:string,rep
   await requireCompletionDismissalSchema({pool});
   await requireNotificationVocabularySchema({pool});await requireSystemClosureRestoreSchema({pool});await requireTicketTerminalAtSchema({pool});
   requireWorkbenchSchemas(await workbenchReleaseSchemaChecks(pool),'HUMAN_WORKBENCH');
+  requireWorkbenchSchemas({skip_locked_claims_schema:await claimIndexesSchemaReady(pool)},'HUMAN_WORKBENCH');
  },extensionFactory:({pool})=>{
   const avatars=s.actorAvatars?.rootRef?createWorkbenchActorAvatarWorker({pool,keyProvider:()=>process.env.THIRD_STAFF_INFO_SYNC_KEY??'',rootRef:s.actorAvatars?.rootRef,fetchImpl,enabled:true}):null;
   const notifications=createP2016TicketNotificationProjector({mvpPolicy:true,enabled:true,cardEnabled:true,reporterAccess:access(pool),explicitReferenceEnabled:true,roundNotificationBotId:s.botId,...(s.closureNotificationUndoWindowMs!==undefined?{closureNotificationUndoWindowMs:s.closureNotificationUndoWindowMs}:{})});

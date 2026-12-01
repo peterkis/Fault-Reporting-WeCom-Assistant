@@ -30,7 +30,7 @@ interface Fixture {
 
 async function withRole(run: (fixture: Fixture, role: string, password: string) => Promise<void>) {
   await withP2015IsolatedDatabase({
-    databaseUrl: process.env.PILOT_DATABASE_URL, databasePrefix: prefix, purpose: 'role', max: 1,
+    databaseUrl: process.env.PILOT_DATABASE_URL, namePrefix: prefix + '_', purpose: 'role', max: 1,
     run: async (fixture: Fixture) => {
       assert.ok(fixture.databaseName.startsWith(prefix + '_role_'));
       const version = await fixture.pool.query<{ version: number }>("SELECT current_setting('server_version_num')::int AS version");
@@ -169,7 +169,7 @@ test('new application and maintenance logins use their own budgets on the same c
 
 test('ARCH-005 reads matching timeline and realtime hashes in batches under a shortened idle guard', async t => {
   await withP2015IsolatedDatabase({
-    databaseUrl: process.env.PILOT_DATABASE_URL, databasePrefix: prefix, purpose: 'hash', max: 1,
+    databaseUrl: process.env.PILOT_DATABASE_URL, namePrefix: prefix + '_', purpose: 'hash', max: 1,
     run: async ({ pool, databaseUrl }: Fixture) => {
       await applyThrough022(pool);
       const text = '投影哈希复核（合成）';

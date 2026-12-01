@@ -20,12 +20,11 @@ const migrations = [
 
 function app(purpose) { const value = `p2_015_${purpose}_${RUN}`.slice(0, 63); applicationNames.add(value); return value; }
 
-export async function withP2015IsolatedDatabase({ databaseUrl, purpose, max = 4, databasePrefix = 'p2_015', run }) {
+export async function withP2015IsolatedDatabase({ databaseUrl, purpose, namePrefix = 'p2_015_', max = 4, run }) {
   assert.equal(typeof databaseUrl, 'string'); assert.match(purpose, /^[a-z0-9]{1,12}$/u);
   assert.ok(Number.isInteger(max) && max >= 1 && max <= 4);
-  assert.match(databasePrefix, /^[a-z][a-z0-9_]*$/u);
-  const name = `${databasePrefix}_${purpose}_${randomUUID().replaceAll('-', '_')}`;
-  assert.ok(Buffer.byteLength(name) <= 63);
+  assert.ok(['p2_015_', 'ticket_card42b_s5_', 'ticket_card42b_s2a_'].includes(namePrefix));
+  const name = `${namePrefix}${purpose}_${randomUUID().replaceAll('-', '_')}`.slice(0, 63);
   const quoted = `"${name}"`;
   const {connection,databaseUrl:fixtureUrl}=loopbackFixtureTarget(databaseUrl);
   const admin = createPostgresPool({ ...connection, max: 1, connectionTimeoutMillis: 5_000, application_name: app('admin') });
