@@ -49,7 +49,7 @@ jobs:
         node --input-type=module <<'NODE'
         import {readFileSync,appendFileSync} from 'node:fs';
         const p=JSON.parse(readFileSync(process.env.RUNNER_TEMP+'/pr-plan/plan.json','utf8'));
-        appendFileSync(process.env.GITHUB_STEP_SUMMARY,`## PR impact plan\nProfiles: ${p.profiles.join(', ')}\n\nSelected entries: ${p.selection.entries.length}; browser: ${p.selection.entries.filter(e=>e.requires_browser).length}\n\nLane: ${p.lane}; application builds per execution environment: ${p.build?1:0}\n\nResources: ${JSON.stringify(p.requirements)}\n\nNOT_SELECTED is not PASS. Full/certify and production acceptance are not run.\n`);
+        appendFileSync(process.env.GITHUB_STEP_SUMMARY,`## PR impact plan\nProfiles: ${p.profiles.join(', ')}\n\nSelected entries: ${p.selection.entries.length}; browser: ${p.selection.entries.filter(e=>e.requires_browser).length}\n\nLane: ${p.lane}; application builds per execution environment: ${p.build?1:0}\n\nResources: ${JSON.stringify(p.requirements)}\n\nRISK_AREA_CHANGED_ON_DEMAND: ${p.history.filter(h=>h.status==='RISK_AREA_CHANGED_ON_DEMAND').length} (not run, not PASS). Run on demand via manual workflow_dispatch (full/certify).\n\nNOT_SELECTED is not PASS. Full/certify and production acceptance are not run.\n`);
         NODE
     - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       if: always()
