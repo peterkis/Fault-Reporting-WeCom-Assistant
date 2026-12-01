@@ -22,6 +22,8 @@ jobs:
     outputs:
       lane: ${{ steps.plan.outputs.lane }}
       windows: ${{ steps.plan.outputs.windows }}
+      desktop_test: ${{ steps.plan.outputs.desktop_test }}
+      desktop_package: ${{ steps.plan.outputs.desktop_package }}
       browser: ${{ steps.plan.outputs.browser }}
       pyyaml: ${{ steps.plan.outputs.pyyaml }}
       ffmpeg: ${{ steps.plan.outputs.ffmpeg }}
@@ -158,7 +160,7 @@ jobs:
       env:
         npm_config_registry: https://registry.npmmirror.com
       run: npm run desktop:setup
-    - name: One native candidate build and existing process validation
+    - name: Build and stage the native candidate
       shell: pwsh
       run: |
         New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/pr-native" | Out-Null
@@ -170,13 +172,18 @@ jobs:
         if ($LASTEXITCODE -ne 0) { throw 'NATIVE_BASELINE_FAILED' }
         npm run desktop:build -- -ServerOrigin https://workbench.invalid.example
         if ($LASTEXITCODE -ne 0) { throw 'NATIVE_STAGE_FAILED' }
-        npm run desktop:test
-        if ($LASTEXITCODE -ne 0) { throw 'NATIVE_POLICY_FAILED' }
+    - name: Check native desktop policy
+      if: ${{ needs.pr-plan.outputs.desktop_test == 'true' }}
+      run: npm run desktop:test
+    - name: Validate the native desktop process
+      shell: pwsh
+      run: |
         npm run desktop:integration 2>&1 | Tee-Object "$env:RUNNER_TEMP/pr-native/integration.tap"
         if ($LASTEXITCODE -ne 0) { throw 'NATIVE_PROCESS_FAILED' }
         $tap = Get-Content -Raw "$env:RUNNER_TEMP/pr-native/integration.tap"
         if ($tap -notmatch '(?m)^# skipped 0\r?$' -or $tap -notmatch '(?m)^# tests [1-9][0-9]*\r?$') { throw 'NATIVE_PROCESS_NOT_REACHED' }
     - name: Verify existing Windows package boundary
+      if: ${{ needs.pr-plan.outputs.desktop_package == 'true' }}
       run: npm run desktop:package -- -ServerOrigin https://workbench.invalid.example
     - name: Run desktop login graphics entries on Windows
       env:
@@ -197,7 +204,8 @@ jobs:
         const entries = plan.selection.entries.filter(entry => isWindowsDesktopGraphics(entry.path));
         const reportDir = path.join(process.env.RUNNER_TEMP, 'pr-native');
         writeFileSync(path.join(reportDir, 'graphics-selection.json'), JSON.stringify({head: plan.head, entries: entries.map(entry => entry.path)}, null, 2));
-        if (entries.length) runSelection(root, {...plan.selection, label: 'pr-windows-desktop-graphics', entries}, {reportDir: path.join(reportDir, 'graphics')});
+        if (entries.length !== 2) throw Error('NATIVE_GRAPHICS_SELECTION_INCOMPLETE');
+        runSelection(root, {...plan.selection, label: 'pr-windows-desktop-graphics', entries}, {reportDir: path.join(reportDir, 'graphics')});
         '@ | node --input-type=module
         if ($LASTEXITCODE -ne 0) { throw 'NATIVE_GRAPHICS_FAILED' }
     - name: Verify native artifact and source
@@ -408,6 +416,27 @@ jobs:
         path: ${{ runner.temp }}/types-review/
         retention-days: 14
     if: ${{ github.event_name == 'workflow_dispatch' }}
+  desktop-windows:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+    - run: git config --global core.autocrlf true
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        ref: ${{ github.sha }}
+        persist-credentials: false
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: '24'
+    - run: npm ci --ignore-scripts --no-audit --no-fund
+    - name: Prepare existing native Electron tools
+      env:
+        npm_config_registry: https://registry.npmmirror.com
+      run: npm run desktop:setup
+    - run: npm run desktop:build -- -ServerOrigin https://workbench.invalid.example
+    - run: npm run desktop:test
+    - run: npm run desktop:package -- -ServerOrigin https://workbench.invalid.example
   strict-readiness:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'certify' }}
     runs-on: ubuntu-latest
@@ -495,6 +524,7 @@ jobs:
     needs:
     - structure-tooling
     - current-regression
+    - desktop-windows
     if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.mode == 'full' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -505,7 +535,8 @@ jobs:
       env:
         TOOLING: ${{ needs['structure-tooling'].result }}
         CURRENT: ${{ needs['current-regression'].result }}
-      run: test "$TOOLING" = success && test "$CURRENT" = success
+        DESKTOP: ${{ needs['desktop-windows'].result }}
+      run: test "$TOOLING" = success && test "$CURRENT" = success && test "$DESKTOP" = success
     - run: git config --global core.autocrlf true
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with:
@@ -545,6 +576,7 @@ jobs:
     - structure-tooling
     - current-regression
     - strict-readiness
+    - desktop-windows
     if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.mode == 'certify' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -556,7 +588,8 @@ jobs:
         TOOLING: ${{ needs['structure-tooling'].result }}
         CURRENT: ${{ needs['current-regression'].result }}
         STRICT: ${{ needs['strict-readiness'].result }}
-      run: test "$TOOLING" = success && test "$CURRENT" = success && test "$STRICT" = success
+        DESKTOP: ${{ needs['desktop-windows'].result }}
+      run: test "$TOOLING" = success && test "$CURRENT" = success && test "$STRICT" = success && test "$DESKTOP" = success
     - run: git config --global core.autocrlf true
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with:

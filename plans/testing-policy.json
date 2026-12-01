@@ -418,6 +418,217 @@
       ]
     }
   ],
+  "gated": [
+    {
+      "path": "tests/p2-007-staff-directory-process-options.test.mjs",
+      "triggers": [
+        "^app/server/src/(?:p2-007-(?:domain-utils|staff-directory-(?:contracts|store|sync)|third-party-(?:reporter-directory|staff-directory(?:-adapter)?))|p2-015-(?:contact-journey|domain-contracts|reporter-profile)|platform/time-contract)\\.mts$"
+      ],
+      "reason": "The process-options and schema probes load the assembled third-party directory."
+    },
+    {
+      "path": "tests/p2-007-staff-directory-sync.test.mjs",
+      "triggers": [
+        "^app/server/src/p2-007-staff-directory-sync\\.mts$"
+      ],
+      "reason": "The sync job runs with fixture provider, store and clock ports."
+    },
+    {
+      "path": "tests/p2-007-staff-directory-worker.test.mjs",
+      "triggers": [
+        "^app/server/src/(?:p2-015-(?:worker|domain-contracts)|p2-007-domain-utils)\\.mts$"
+      ],
+      "reason": "Directory maintenance uses the P2-015 worker with an injected sync job."
+    },
+    {
+      "path": "tests/p2-007-third-party-staff-directory.test.mjs",
+      "triggers": [
+        "^app/server/src/(?:p2-007-(?:domain-utils|staff-directory-(?:contracts|store|sync)|third-party-(?:reporter-directory|staff-directory(?:-adapter)?))|p2-015-(?:contact-journey|domain-contracts|reporter-profile)|platform/time-contract)\\.mts$",
+        "^tests/helpers/p2-007-directory-fixture\\.mjs$"
+      ],
+      "reason": "The adapter and directory assembly use the synthetic staff tree."
+    },
+    {
+      "path": "tests/p2-015-contact-journey.test.mjs",
+      "triggers": [
+        "^app/server/src/(?:p2-015-(?:contact-journey|domain-contracts|reporter-profile)|p2-007-(?:domain-utils|staff-directory-contracts))\\.mts$"
+      ],
+      "reason": "Journey association uses the profile snapshot, hashing and validation modules."
+    },
+    {
+      "path": "tests/p2-015-worker.test.mjs",
+      "triggers": [
+        "^app/server/src/(?:p2-015-(?:worker|domain-contracts)|p2-007-domain-utils)\\.mts$"
+      ],
+      "reason": "The worker exercises batch limits and recovery using injected ports."
+    },
+    {
+      "path": "tests/pc-admin-card37b-shortcuts.test.mts",
+      "triggers": [
+        "^tests/helpers/card37b-shortcut-module\\.mts$",
+        "^app/pc-admin/src/features/efficiency/shortcuts\\.ts$",
+        "^package(?:-lock)?\\.json$"
+      ],
+      "reason": "The Vite helper bundles the shortcut definitions for the keyboard checks."
+    },
+    {
+      "path": "tests/pc-admin-card39c-bridge.test.mts",
+      "triggers": [
+        "^tests/fixtures/card39c-bridge-probe\\.tsx$",
+        "^app/pc-admin/src/",
+        "^(?:app/pc-admin/(?:vite(?:\\.[^/]+)?\\.config\\.[cm]?[jt]s|index\\.html)|tools/ts-migration/web\\.mts)$",
+        "^shared/workbench-(?:search-contracts|web-report-browser-contracts)\\.mts$",
+        "^package(?:-lock)?\\.json$"
+      ],
+      "reason": "The Vite SSR probe loads the TicketCard tree, checks its CSS and documentation, and scans every emitted workbench bundle for probe code.",
+      "documents": [
+        "docs/api/platform/auth-health.md",
+        "docs/ui/design-system.md"
+      ]
+    },
+    {
+      "path": "tests/pc-admin-motion-policy.test.mts",
+      "triggers": [
+        "^app/pc-admin/src/(?!login/).*\\.(?:css|tsx?)$",
+        "^app/pc-admin/(?:eslint\\.config\\.mjs|\\.stylelintrc\\.json|motion-token-rule\\.mts)$",
+        "^(?:app/pc-admin/(?:vite\\.config\\.ts|index\\.html)|tools/ts-migration/web\\.mts)$",
+        "^package(?:-lock)?\\.json$"
+      ],
+      "reason": "The policy scans workbench TS, TSX and CSS with TypeScript, ESLint and Stylelint and inspects the production bundle."
+    },
+    {
+      "path": "tests/pc-admin-motion-tools.test.mts",
+      "triggers": [
+        "^app/pc-admin/src/design/(?:motion/(?:tokens|highlight|flip|lifecycle)\\.ts|motion/number-roll\\.tsx|components/SegmentedControl/SegmentedControl\\.tsx)$",
+        "^tests/helpers/(?:browser-animations|motion-filmstrip)\\.mts$",
+        "^package(?:-lock)?\\.json$"
+      ],
+      "reason": "The motion tests use TypeScript and React to render controls and Sharp to check captured frames."
+    },
+    {
+      "path": "tests/pc-admin-copy-terms.test.mts",
+      "triggers": [
+        "^app/pc-admin/src/.*\\.tsx?$",
+        "^tests/helpers/pc-admin-plain-state\\.mts$",
+        "^plans/pc-admin-design-v21/card-35c-plain-state-whitelist\\.json$",
+        "^package(?:-lock)?\\.json$"
+      ],
+      "reason": "The copy and plain-state scans use TypeScript to check workbench TS/TSX against the plain-state whitelist."
+    },
+    {
+      "path": "tests/pc-admin-navigation-guard.test.mts",
+      "triggers": [
+        "^app/pc-admin/src/app/navigation-guard\\.mts$"
+      ],
+      "reason": "The navigation test loads the guard directly."
+    },
+    {
+      "path": "tests/pc-admin-presence-store.test.mts",
+      "triggers": [
+        "^app/pc-admin/src/features/activity/presence-store\\.ts$",
+        "^contracts/workbench_activity_contracts\\.d\\.ts$",
+        "^package(?:-lock)?\\.json$"
+      ],
+      "reason": "TypeScript transpiles the presence store for a VM with injected transport and visibility."
+    },
+    {
+      "path": "tests/wbint-t39-activity-batch-view.test.mts",
+      "triggers": [
+        "^app/server/src/(?:workbench-activity|p2-016-domain-contracts|p2-007-domain-utils|p2-006-workbench-query|platform/time-contract)\\.mts$",
+        "^contracts/workbench_activity_contracts\\.d\\.ts$",
+        "^tests/helpers/p2-016-schema-assert\\.mjs$",
+        "^contracts/(?:workbench_activity_(?:view|person|batch_view(?:_request)?)|epoch_ms_string)\\.schema\\.json$"
+      ],
+      "reason": "The batch view uses the activity service and validates the returned views against their schemas."
+    },
+    {
+      "path": "tests/wbint-t39-activity-capacity.test.mts",
+      "triggers": [
+        "^app/server/src/(?:workbench-activity|p2-016-domain-contracts|p2-007-domain-utils|p2-006-workbench-query|platform/time-contract)\\.mts$",
+        "^contracts/workbench_activity_contracts\\.d\\.ts$"
+      ],
+      "reason": "The bounded lease test drives the in-memory activity service."
+    },
+    {
+      "path": "tests/wbint-t39-activity-hint-throttle.test.mts",
+      "triggers": [
+        "^app/server/src/(?:workbench-activity|p2-016-domain-contracts|p2-007-domain-utils|p2-006-workbench-query|platform/time-contract)\\.mts$",
+        "^contracts/workbench_activity_contracts\\.d\\.ts$",
+        "^app/server/src/(?:p2-003-realtime-(?:sse|event-log)|platform/legacy-migration-guard|p2-006-workbench-authorization)\\.mts$"
+      ],
+      "reason": "The hint timer test also loads the realtime SSE handler and event log."
+    },
+    {
+      "path": "tests/wbint-t39-activity-service.test.mts",
+      "triggers": [
+        "^app/server/src/(?:workbench-activity|p2-016-domain-contracts|p2-007-domain-utils|p2-006-workbench-query|platform/time-contract)\\.mts$",
+        "^contracts/workbench_activity_contracts\\.d\\.ts$"
+      ],
+      "reason": "The service test drives in-memory activity commands and authorization checks."
+    },
+    {
+      "path": "tests/wbint-t39-online-colleagues.test.mts",
+      "triggers": [
+        "^app/server/src/(?:workbench-activity|p2-016-domain-contracts|p2-007-domain-utils|p2-006-workbench-query|platform/time-contract)\\.mts$",
+        "^contracts/workbench_activity_contracts\\.d\\.ts$",
+        "^tests/helpers/p2-016-schema-assert\\.mjs$",
+        "^contracts/workbench_online_view\\.schema\\.json$"
+      ],
+      "reason": "The online view uses the activity service and the online response schema."
+    },
+    {
+      "path": "tests/yxx-h5-frontend.test.mts",
+      "triggers": [
+        "^tests/helpers/h5-pure-module-loader\\.mts$",
+        "^app/h5/(?:compile-i18n\\.ts|package\\.json|design-baseline/(?:sha256\\.json|[a-z0-9]+\\.(?:html|png)))$",
+        "^app/h5/src/(?:api/(?:action-client|action-decode|client|decode|display-profile|guards|raw-upload|read-decode|transport)|components/(?:auth|command|help|voice)-messages|hooks/(?:detail-command-receipt|useDetailDraftGuard|useGreeting|useMedia|voice-capture|wecom-registration)|lib/(?:command|media|preferences|reauth|reload|report|timeline|utils)|i18n(?:-adapter|-react)?|tooling/router-component-purity)\\.ts$",
+        "^app/h5/src/(?:pages/(?:Home|Detail)|components/ui/primitives)\\.tsx$",
+        "^contracts/yxx_h5_entry_contracts\\.d\\.ts$",
+        "^package(?:-lock)?\\.json$"
+      ],
+      "reason": "The H5 tests exercise the installed WeCom SDK, router and rendering packages, client code, catalog compilation and baseline assets."
+    },
+    {
+      "path": "tests/yxx-h5-static.test.mts",
+      "triggers": [
+        "^app/server/src/(?:yxx-h5-static|static-encoding)\\.mts$"
+      ],
+      "reason": "The static handler and encoding negotiation serve a synthetic asset tree."
+    },
+    {
+      "path": "tools/ts-migration/design-system.test.mts",
+      "triggers": [
+        "^app/pc-admin/src/design/",
+        "^app/pc-admin/(?:eslint\\.config\\.mjs|\\.stylelintrc\\.json|motion-token-rule\\.mts)$",
+        "^(?:app/pc-admin/)?package(?:-lock)?\\.json$",
+        "^tools/ts-migration/(?:design-system(?:\\.test)?|common|bootstrap|backend-layout)\\.mts$"
+      ],
+      "reason": "The design probes depend on the design system, lint rules, package dependencies and tool implementation.",
+      "documents": [
+        "docs/ui/design-system.md"
+      ]
+    },
+    {
+      "path": "desktop:test",
+      "triggers": [
+        "^app/pc-admin/desktop/",
+        "^(?:package(?:-lock)?\\.json|tsconfig\\.base\\.json)$",
+        "^(?:app/pc-admin/)?electron-builder\\.(?:ya?ml|json5?|[cm]?js|ts)$",
+        "^\\.github/workflows/(?:types-migration|[^/]*desktop[^/]*release[^/]*|[^/]*release[^/]*desktop[^/]*)\\.ya?ml$"
+      ],
+      "reason": "Native policy tests use the desktop host, compiler settings, locked tools and release workflow."
+    },
+    {
+      "path": "desktop:package",
+      "triggers": [
+        "^app/pc-admin/desktop/",
+        "^(?:package(?:-lock)?\\.json|tsconfig\\.base\\.json)$",
+        "^(?:app/pc-admin/)?electron-builder\\.(?:ya?ml|json5?|[cm]?js|ts)$",
+        "^\\.github/workflows/(?:types-migration|[^/]*desktop[^/]*release[^/]*|[^/]*release[^/]*desktop[^/]*)\\.ya?ml$"
+      ],
+      "reason": "The root package script invokes desktop.ps1 to stage and verify the electron-builder package."
+    }
+  ],
   "history": [
     {
       "path": "tests/t35-late-read-success.browser.test.mts",

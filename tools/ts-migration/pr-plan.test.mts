@@ -10,13 +10,14 @@ import {sourceRoot,record} from './common.mjs';
 
 const root=sourceRoot(),routes=loadRoutes(root);
 const raw=()=>JSON.parse(readFileSync(path.join(root,'plans/testing-policy.json'),'utf8')) as unknown;
-const policy=()=>parsePolicy(raw());
+const parse=(input:unknown)=>parsePolicy(input,routes);
+const policy=()=>parse(raw());
 const plan=(...paths:string[])=>planChanges(policy(),routes,paths.map(p=>({status:'M',paths:[p]})));
 const paths=(p:ReturnType<typeof plan>)=>p.selection.entries.map(e=>e.path);
 test('documentation never prepares application resources or application build',()=>{
   const p=plan('docs/api/new-guide.md','plans/example/执行记录.md','plans/example/trace.png','adr/decision-diagram.svg','docs/ui/evidence/new.png','.github/review/README.md','app/pc-admin/README.md','app/h5/README.md','docs/agents/baseline-history.md','app/pc-admin/docs/screenshot.png');
   assert.equal(p.lane,'docs');assert.equal(p.build,false);assert.deepEqual(p.selection.entries,[]);
-  assert.deepEqual(p.requirements,{database:false,browser:false,pyyaml:false,ffmpeg:false,windows:false});
+  assert.deepEqual(p.requirements,{database:false,browser:false,pyyaml:false,ffmpeg:false,windows:false,desktop_test:false,desktop_package:false});
   assert.ok(p.not_selected.every(e=>e.reason.startsWith('NOT_SELECTED')));
 });
 test('PC covers current commands, authorization and UNKNOWN without unrelated H5 or Incident',()=>{
@@ -80,7 +81,7 @@ test('real Git NUL differences preserve rename origins, deletes, additions and C
   }finally{rmSync(dir,{recursive:true,force:true});}
 });
 test('invalid profiles, missing entries and empty business execution fail before running',()=>{
-  const r=record(raw());const rules=r.rules;assert.ok(Array.isArray(rules));record(rules[0]).profiles=['missing'];assert.throws(()=>parsePolicy(r),/UNKNOWN_PROFILE/u);
+  const r=record(raw());const rules=r.rules;assert.ok(Array.isArray(rules));record(rules[0]).profiles=['missing'];assert.throws(()=>parse(r),/UNKNOWN_PROFILE/u);
   const p=policy(),core=p.profiles['core'];assert.ok(core);core.selections=['missing'];assert.throws(()=>planChanges(p,routes,[]));
   const missing=structuredClone(routes);missing.selections['pr-core']=['tests/not-registered.test.mts'];assert.throws(()=>planChanges(policy(),missing,[]),/MISSING_ENTRY/u);
   const empty=policy(),emptyCore=empty.profiles['core'];assert.ok(emptyCore);emptyCore.selections=[];assert.throws(()=>planChanges(empty,routes,[]),/EMPTY_PROFILE/u);
@@ -89,6 +90,148 @@ test('invalid profiles, missing entries and empty business execution fail before
   const cli=spawnSync(process.execPath,[path.join(root,'.build/tools/pr-plan.mjs')],{cwd:root,encoding:'utf8',windowsHide:true});assert.notEqual(cli.status,0);assert.match(cli.stderr,/PR_BASE_REQUIRED/u);
   const mismatch=spawnSync(process.execPath,[path.join(root,'.build/tools/pr-plan.mjs'),'--base','HEAD^','--head','HEAD^'],{cwd:root,encoding:'utf8',windowsHide:true});assert.notEqual(mismatch.status,0);assert.match(mismatch.stderr,/PR_HEAD_CHECKOUT_MISMATCH/u);
 });
+// Representative #209 name-status rows which activate the broad profiles without changing a gated input.
+const broadDiff=parseDiff(`M app/server/scripts/fk-indexes-migrate.mts
+M app/server/scripts/p2-007-migrate.mjs
+M app/server/src/p2-016-ticket-query.mts
+A database/migrations/075_ticket_terminal_at.sql
+M plans/typescript-migration/test-routing.json
+M tests/helpers/p2-015-postgres-harness.mjs
+M tests/pc-admin-card37b-surfaces.browser.test.mts
+M tests/pc-admin-card39c-owner.browser.test.mts
+M tests/pc-admin-electron.browser.test.mts
+M tests/visual/fixture.mts
+M tests/wbint-t39-activity.integration.test.mts
+M tests/yxx-h5-v2.integration.test.mts
+M tools/ts-migration/routing.mts`.replace(/[ \n]/gu,'\0')+'\0');
+
+const gateCases:Record<string,string[]>={
+  'tests/p2-007-staff-directory-process-options.test.mjs':['app/server/src/p2-007-third-party-staff-directory.mts','app/server/src/p2-007-staff-directory-store.mts'],
+  'tests/p2-007-staff-directory-sync.test.mjs':['app/server/src/p2-007-staff-directory-sync.mts'],
+  'tests/p2-007-staff-directory-worker.test.mjs':['app/server/src/p2-015-worker.mts'],
+  'tests/p2-007-third-party-staff-directory.test.mjs':['app/server/src/p2-007-third-party-staff-directory-adapter.mts','tests/helpers/p2-007-directory-fixture.mjs'],
+  'tests/p2-015-contact-journey.test.mjs':['app/server/src/p2-015-contact-journey.mts','app/server/src/p2-015-reporter-profile.mts'],
+  'tests/p2-015-worker.test.mjs':['app/server/src/p2-015-worker.mts','app/server/src/p2-007-domain-utils.mts'],
+  'tests/pc-admin-card37b-shortcuts.test.mts':['app/pc-admin/src/features/efficiency/shortcuts.ts','tests/helpers/card37b-shortcut-module.mts'],
+  'tests/pc-admin-card39c-bridge.test.mts':['app/pc-admin/src/features/hover-cards/hover-card-store.tsx','tests/fixtures/card39c-bridge-probe.tsx','docs/api/platform/auth-health.md'],
+  'tests/pc-admin-motion-policy.test.mts':['app/pc-admin/motion-token-rule.mts','app/pc-admin/src/design/tokens.css'],
+  'tests/pc-admin-motion-tools.test.mts':['app/pc-admin/src/design/motion/flip.ts','tests/helpers/browser-animations.mts','tests/helpers/motion-filmstrip.mts'],
+  'tests/pc-admin-copy-terms.test.mts':['app/pc-admin/src/app/DiagnosticCopy.tsx','tests/helpers/pc-admin-plain-state.mts','plans/pc-admin-design-v21/card-35c-plain-state-whitelist.json'],
+  'tests/pc-admin-navigation-guard.test.mts':['app/pc-admin/src/app/navigation-guard.mts'],
+  'tests/pc-admin-presence-store.test.mts':['app/pc-admin/src/features/activity/presence-store.ts'],
+  'tests/wbint-t39-activity-batch-view.test.mts':['app/server/src/workbench-activity.mts','contracts/workbench_activity_person.schema.json'],
+  'tests/wbint-t39-activity-capacity.test.mts':['app/server/src/workbench-activity.mts'],
+  'tests/wbint-t39-activity-hint-throttle.test.mts':['app/server/src/p2-003-realtime-sse.mts','app/server/src/p2-003-realtime-event-log.mts'],
+  'tests/wbint-t39-activity-service.test.mts':['app/server/src/workbench-activity.mts'],
+  'tests/wbint-t39-online-colleagues.test.mts':['tests/helpers/p2-016-schema-assert.mjs','contracts/workbench_online_view.schema.json'],
+  'tests/yxx-h5-frontend.test.mts':['app/h5/src/hooks/useGreeting.ts','tests/helpers/h5-pure-module-loader.mts','app/h5/design-baseline/sha256.json','app/h5/compile-i18n.ts'],
+  'tests/yxx-h5-static.test.mts':['app/server/src/yxx-h5-static.mts','app/server/src/static-encoding.mts'],
+  'tools/ts-migration/design-system.test.mts':['docs/ui/design-system.md','app/pc-admin/src/design/tokens.css','app/pc-admin/eslint.config.mjs','package.json','package-lock.json','tools/ts-migration/design-system.mts'],
+  'desktop:test':['app/pc-admin/desktop/policy.mts','.github/workflows/types-migration.yml'],
+  'desktop:package':['app/pc-admin/desktop/desktop.ps1','app/pc-admin/desktop/installer.nsh','.github/workflows/types-migration.yml'],
+};
+function executed(p:ReturnType<typeof plan>,file:string):boolean{
+  if(file==='desktop:test')return p.requirements.desktop_test;
+  if(file==='desktop:package')return p.requirements.desktop_package;
+  return p.tools.includes(file)||paths(p).includes(file);
+}
+test('broad #209 profiles explain every omitted gate and retain integration and browser coverage',()=>{
+  const p=planChanges(policy(),routes,broadDiff);
+  assert.deepEqual(new Set(p.gated.map(g=>g.path)),new Set(Object.keys(gateCases)));
+  for(const g of p.gated){assert.equal(g.status,'GATED_NOT_SELECTED',g.path);assert.ok(g.reason.trim(),g.path);assert.equal(executed(p,g.path),false,g.path);}
+  assert.ok(p.requirements.windows&&p.requirements.database&&p.requirements.browser);
+  for(const file of [...policy().required.flatMap(r=>r.paths),
+    'tests/wbint-t39-activity-batch-view.integration.test.mts','tests/wbint-t39-activity-http-boundaries.integration.test.mts',
+    'tests/yxx-h5-flow.integration.test.mts','tests/yxx-h5-migrate.integration.test.mts','tests/p2-007-third-party-staff-directory.integration.test.mjs',
+    'tests/p2-016-workbench-http.integration.test.mjs','tests/pc-admin-card37b-surfaces.browser.test.mts','tests/pc-admin-card39c-owner.browser.test.mts',
+    'tests/readiness-cost-drift.integration.test.mts','tests/visual-regression.test.mts','tests/workbench-desktop-session.browser.test.mts','tests/workbench-desktop-session.gpu.browser.test.mts',
+  ])assert.ok(paths(p).includes(file),file);
+});
+test('each gate runs on its own inputs and a direct file edit, even outside its broad profile',()=>{
+  for(const [file,sources] of Object.entries(gateCases))for(const source of file.startsWith('desktop:')?sources:[file,...sources]){
+    const p=plan(source),g=p.gated.find(g=>g.path===file);
+    assert.equal(g?.status,'GATED_SELECTED',file+' <- '+source);assert.equal(g.matched_path,source);assert.ok(executed(p,file),file);
+  }
+});
+const rootDependencyGates=[
+  'tests/pc-admin-card37b-shortcuts.test.mts','tests/pc-admin-card39c-bridge.test.mts',
+  'tests/pc-admin-motion-policy.test.mts','tests/pc-admin-motion-tools.test.mts',
+  'tests/pc-admin-copy-terms.test.mts','tests/pc-admin-presence-store.test.mts','tests/yxx-h5-frontend.test.mts',
+  'tools/ts-migration/design-system.test.mts','desktop:test','desktop:package',
+];
+test('each root manifest selects the gates which consume root-installed dependencies',()=>{
+  for(const manifest of ['package.json','package-lock.json']){
+    const p=plan(manifest),selected=p.gated.filter(g=>g.status==='GATED_SELECTED');
+    assert.deepEqual(new Set(selected.map(g=>g.path)),new Set(rootDependencyGates),manifest);
+    for(const g of selected){assert.equal(g.matched_path,manifest);assert.ok(executed(p,g.path),g.path);}
+  }
+});
+test('#209 also touched the shared activity validator and root package manifests',()=>{
+  const overlap=['app/server/src/p2-016-domain-contracts.mts','package.json','package-lock.json'];
+  const p=planChanges(policy(),routes,[...broadDiff,...overlap.map(path=>({status:'M',paths:[path]}))]);
+  const expected=[...Object.keys(gateCases).filter(path=>path.startsWith('tests/wbint-t39-')),...rootDependencyGates];
+  assert.deepEqual(new Set(p.gated.filter(g=>g.status==='GATED_SELECTED').map(g=>g.path)),new Set(expected));
+  for(const file of expected)assert.ok(executed(p,file),file);
+});
+test('the bridge probe covers workbench sources, Vite configs and entry points',()=>{
+  const bridge='tests/pc-admin-card39c-bridge.test.mts';
+  for(const source of ['src/features/conversations/client.ts','src/assets/yixiaoxiu-favicon.svg','src/feedback-recovery.ts','src/main.tsx','index.html','vite.config.ts','vite.login.config.ts']){
+    const input='app/pc-admin/'+source,p=plan(input);
+    assert.equal(p.gated.find(g=>g.path===bridge)?.matched_path,input);
+    assert.ok(paths(p).includes(bridge),input);
+  }
+});
+test('directory triggers ignore Markdown and READMEs while declared document inputs select their readers',()=>{
+  for(const file of ['app/pc-admin/desktop/README.md','app/h5/design-baseline/README.md','app/pc-admin/src/design/README.md',
+    'app/pc-admin/src/design/components/Button/notes.md','app/pc-admin/desktop/assets/README']){
+    const p=plan(file);
+    assert.ok(p.gated.every(g=>g.status==='GATED_NOT_SELECTED'&&!executed(p,g.path)),file);
+  }
+  const bridge='tests/pc-admin-card39c-bridge.test.mts',design='tools/ts-migration/design-system.test.mts';
+  for(const [file,readers] of [['docs/api/platform/auth-health.md',[bridge]],['docs/ui/design-system.md',[bridge,design]]] as const){
+    const p=plan(file);
+    assert.deepEqual(p.gated.filter(g=>g.status==='GATED_SELECTED').map(g=>g.path),readers);
+    for(const reader of readers)assert.ok(executed(p,reader),reader);
+  }
+});
+test('a gated tool alone plans a build and runs in the no-database lane',()=>{
+  const p=policy(),tool='tools/ts-migration/design-system.test.mts';
+  p.gated=p.gated.filter(g=>g.path===tool);
+  const result=planChanges(p,routes,[{status:'M',paths:['docs/ui/design-system.md']}]);
+  assert.equal(result.build,true);assert.equal(result.lane,'no-database');
+  assert.deepEqual(result.selection.entries,[]);assert.deepEqual(result.tools,[tool]);
+});
+const withGate=(path:string,triggers:string[])=>({...record(raw()),gated:[{path,triggers,reason:'fixture'}]});
+test('gate validation rejects protected route names, resource flags and members of every required list',()=>{
+  const file='tests/pc-admin-navigation-guard.test.mts',unit=routes.entries.find(e=>e.path===file);assert.ok(unit);
+  for(const route of [
+    {...unit,path:'tests/example.integration.test.mjs'},{...unit,path:'tests/example.browser.test.mts'},
+    {...unit,requires_database:true},{...unit,requires_browser:true},{...unit,path:'tests/visual-regression.test.mts'},
+  ]){
+    const fixture={...routes,entries:[...routes.entries.filter(e=>e.path!==route.path),route]};
+    assert.throws(()=>parsePolicy(withGate(route.path,['.']),fixture),/PR_GATED_PROTECTED_ROUTE/u,route.path);
+  }
+  for(const risk of policy().required)for(const path of risk.paths){
+    assert.throws(()=>parse(withGate(path,['.'])),/PR_REQUIRED_IN_GATED/u,path);
+  }
+});
+test('deleting a gated test or tool fails planning even with its registration intact',()=>{
+  for(const path of ['tests/pc-admin-navigation-guard.test.mts','tools/ts-migration/design-system.test.mts']){
+    assert.throws(()=>planChanges(policy(),routes,[{status:'D',paths:[path]}]),{message:'PR_GATED_PATH_DELETED: '+path});
+  }
+});
+test('gate validation rejects unknown and triggerless entries and handles both sides of renames',()=>{
+  const file='tests/pc-admin-navigation-guard.test.mts';
+  for(const unknown of ['tests/unknown.test.mts','tools/ts-migration/unknown.test.mts','desktop:unknown'])assert.throws(()=>parse(withGate(unknown,['.'])),/PR_GATED_UNKNOWN_PATH/u);
+  assert.throws(()=>parse(withGate(file,[])),/PR_GATED_TRIGGER_REQUIRED/u);
+  const missing={...routes,entries:routes.entries.filter(e=>e.path!==file)};
+  assert.throws(()=>parsePolicy(withGate(file,['.']),missing),/PR_GATED_UNKNOWN_PATH/u);
+  const own=parse(withGate(file,['^tests/pc-admin-navigation-guard\\.test\\.mts$']));
+  for(const [status,changed,selected] of [['M',[file],true],['R100',[file,'docs/moved.md'],false],['R100',['old.mts',file],true]] as const){
+    const p=planChanges(own,routes,[{status,paths:[...changed]}]);assert.equal(executed(p,file),selected,status);
+  }
+});
+
 test('historical-only checks cannot silently enter defaults, but a direct edit of a still-applicable one selects it explicitly',()=>{
   const p=policy(),h=p.history.find(h=>h.applicable);assert.ok(h);
   assert.ok(!paths(plan('app/pc-admin/src/Feature.tsx')).includes(h.path));
@@ -168,14 +311,14 @@ test('every P2-007/015/016 path the retired directory workflow watched still run
 });
 test('legacy classification requires a reason, a class and its own risk-area triggers',()=>{
   const edit=(change:(h:Record<string,unknown>)=>void)=>{const r=record(raw());const history=r.history;assert.ok(Array.isArray(history));const h=history.map(record).find(h=>h.class==='out-of-scope');assert.ok(h);change(h);return r;};
-  assert.throws(()=>parsePolicy(edit(h=>{h.disposition='  ';})),/REASON_REQUIRED/u);
-  assert.throws(()=>parsePolicy(edit(h=>{h.risk='';})),/REASON_REQUIRED/u);
-  assert.throws(()=>parsePolicy(edit(h=>{delete h.class;})),/HISTORY_CLASS/u);
-  assert.throws(()=>parsePolicy(edit(h=>{h.class='legacy';})),/HISTORY_CLASS/u);
-  assert.throws(()=>parsePolicy(edit(h=>{h.triggers=[];})),/TRIGGER_REQUIRED/u);
-  assert.throws(()=>parsePolicy(edit(h=>{h.triggers=['^tests/']; })),/SELF_TRIGGER/u,'a test cannot name its own edit as its risk area');
-  assert.throws(()=>parsePolicy(edit(h=>{h.triggers=['(']; })));
-  const missing=record(raw());delete missing.required;assert.throws(()=>parsePolicy(missing),/POLICY_RULES/u);
+  assert.throws(()=>parse(edit(h=>{h.disposition='  ';})),/REASON_REQUIRED/u);
+  assert.throws(()=>parse(edit(h=>{h.risk='';})),/REASON_REQUIRED/u);
+  assert.throws(()=>parse(edit(h=>{delete h.class;})),/HISTORY_CLASS/u);
+  assert.throws(()=>parse(edit(h=>{h.class='legacy';})),/HISTORY_CLASS/u);
+  assert.throws(()=>parse(edit(h=>{h.triggers=[];})),/TRIGGER_REQUIRED/u);
+  assert.throws(()=>parse(edit(h=>{h.triggers=['^tests/']; })),/SELF_TRIGGER/u,'a test cannot name its own edit as its risk area');
+  assert.throws(()=>parse(edit(h=>{h.triggers=['(']; })));
+  const missing=record(raw());delete missing.required;assert.throws(()=>parse(missing),/POLICY_RULES/u);
 });
 test('MVP bottom lines stay required and cannot be classified away or dropped from the default union',()=>{
   const p=policy(),risks=p.required.map(r=>r.risk).join('\n');
@@ -210,6 +353,33 @@ test('the actual workflow summary rejects failure, cancellation, skip and missin
     }
   }finally{rmSync(directory,{recursive:true,force:true});}
 });
+test('manual full and certify require Windows desktop tests and packaging', () => {
+  const workflow = yaml('.github/workflows/types-migration.yml');
+  const dispatch = record(record(workflow.on).workflow_dispatch);
+  const modes = record(record(dispatch.inputs).mode).options;
+  const jobs = record(workflow.jobs);
+  const desktop = record(jobs['desktop-windows']);
+  assert.equal(desktop.if, "${{ github.event_name == 'workflow_dispatch' }}");
+  assert.equal(desktop.needs, undefined);
+  assert.equal(desktop['runs-on'], 'windows-latest');
+  assert.ok(Array.isArray(desktop.steps));
+  const commands = desktop.steps.map(record).filter(step => String(step.run).startsWith('npm run desktop:'));
+  assert.deepEqual(commands.map(step => String(step.run).split(' ')[2]), [
+    'desktop:setup', 'desktop:build', 'desktop:test', 'desktop:package',
+  ]);
+  for (const step of commands) assert.equal(step.if, undefined, String(step.run));
+
+  assert.ok(Array.isArray(modes));
+  for (const mode of ['full', 'certify']) {
+    assert.ok(modes.includes(mode), mode);
+    const summary = record(jobs[mode + '-complete']);
+    assert.ok(Array.isArray(summary.needs) && summary.needs.includes('desktop-windows'), mode);
+    assert.ok(Array.isArray(summary.steps));
+    const gate = record(summary.steps[0]);
+    assert.equal(gate.if, undefined);
+    assert.equal(record(gate.env).DESKTOP, "${{ needs['desktop-windows'].result }}", mode);
+  }
+});
 test('resource preparation and builds stay on mutually exclusive actual workflow paths',()=>{
   const jobs=record(yaml('.github/workflows/types-migration.yml').jobs),action=yaml('.github/actions/pr-check/action.yml');
   assert.equal(record(jobs['pr-docs']).services,undefined);assert.equal(record(jobs['pr-no-database']).services,undefined);
@@ -218,14 +388,27 @@ test('resource preparation and builds stay on mutually exclusive actual workflow
   for(const input of Object.values(record(action.inputs)))assert.equal(typeof record(input).description,'string','GitHub requires descriptions for every composite action input');
   assert.equal([...code.matchAll(/npm run migration:build/gu)].length,1);assert.doesNotMatch(code,/run-tests\.mjs|--require-ready/u);assert.match(code,/pr-plan\.mjs.*--run/u);assert.match(code,/verify-artifact\.mjs/u);
   for(const resource of ['browser','pyyaml','ffmpeg'])assert.ok(steps.some(s=>String(record(s).if??'').includes('inputs.'+resource+" == 'true'")));
-  const native=plan('app/pc-admin/desktop/policy.mts');assert.equal(native.requirements.windows,true);
-  assert.deepEqual(native.selection.entries.filter(entry=>isWindowsDesktopGraphics(entry.path)).map(entry=>entry.path),[
-    'tests/workbench-desktop-session.browser.test.mts','tests/workbench-desktop-session.gpu.browser.test.mts',
-  ]);
+  for(const file of ['app/pc-admin/desktop/policy.mts','tests/p1-012-wecom-burst-ui-script.test.mjs']){
+    const native=plan(file);assert.equal(native.requirements.windows,true);
+    assert.deepEqual(native.selection.entries.filter(entry=>isWindowsDesktopGraphics(entry.path)).map(entry=>entry.path),[
+      'tests/workbench-desktop-session.browser.test.mts','tests/workbench-desktop-session.gpu.browser.test.mts',
+    ]);
+  }
   assert.equal(isWindowsDesktopGraphics('tests/workbench-desktop-session-auth.browser.test.mts'),false);
   const unsafe=policy(),desktop=unsafe.profiles['desktop'];assert.ok(desktop);desktop.windows=false;assert.throws(()=>planChanges(unsafe,routes,[{status:'M',paths:['app/pc-admin/desktop/policy.mts']}]),/NATIVE_RESOURCE_REQUIRED/u);
   const nativeSteps=record(jobs['pr-windows']).steps;assert.ok(Array.isArray(nativeSteps));
-  const nativeValidation=nativeSteps.map(record).find(s=>s.name==='One native candidate build and existing process validation');assert.ok(nativeValidation);const validationCommands=String(nativeValidation.run);const stageAt=validationCommands.indexOf('npm run desktop:build'),policyAt=validationCommands.indexOf('npm run desktop:test'),integrationAt=validationCommands.indexOf('npm run desktop:integration');assert.ok(stageAt>=0&&stageAt<policyAt&&policyAt<integrationAt,'the clean native fixture needs the staged shell and icons before policy/navigation tests');
+  const commands=nativeSteps.map(record);
+  const step=(command:string)=>{const matches=commands.filter(s=>String(s.run??'').includes(command));assert.equal(matches.length,1,command);const found=matches[0];assert.ok(found);return found;};
+  const stage=step('npm run desktop:build'),nativeTest=step('npm run desktop:test'),integration=step('npm run desktop:integration'),pack=step('npm run desktop:package'),graphics=step('isWindowsDesktopGraphics');
+  assert.ok(commands.indexOf(stage)<commands.indexOf(nativeTest)&&commands.indexOf(nativeTest)<commands.indexOf(integration),'the staged shell and icons precede policy and process checks');
+  for(const s of [stage,integration,graphics])assert.equal(s.if,undefined);
+  assert.match(String(integration.run),/NATIVE_PROCESS_NOT_REACHED/u);
+  assert.match(String(graphics.run),/NATIVE_GRAPHICS_SELECTION_INCOMPLETE/u);
+  const outputs=record(record(jobs['pr-plan']).outputs);
+  for(const [key,s] of [['desktop_test',nativeTest],['desktop_package',pack]] as const){
+    assert.equal(outputs[key],'${{ steps.plan.outputs.'+key+' }}');
+    assert.equal(s.if,"${{ needs.pr-plan.outputs."+key+" == 'true' }}");
+  }
   assert.match(readFileSync(path.join(root,'app/pc-admin/desktop/desktop.ps1'),'utf8'),/Invoke-DesktopNode @\('--test','--test-reporter=tap','--test-concurrency=1'/u,'native integration must emit the TAP contract checked by CI, independent of the Node default reporter');
   const nativeDatabase=nativeSteps.map(record).find(s=>s.id==='native-pg');assert.ok(nativeDatabase);assert.match(String(nativeDatabase.run),/initdb\.exe.*--encoding=UTF8/u,'Chinese baseline SQL must not inherit the Windows runner ANSI encoding');
   const nativeSetup=nativeSteps.map(record).find(s=>s.name==='Prepare existing native Electron tools');assert.ok(nativeSetup);const registry=record(nativeSetup.env).npm_config_registry;assert.equal(registry,'https://registry.npmmirror.com');
