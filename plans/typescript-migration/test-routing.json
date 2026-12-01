@@ -5,6 +5,15 @@
   "legacy_entry_count": 207,
   "entries": [
     {
+      "path": "tests/pc-admin-presence-store.test.mts",
+      "mode": "STAGED_RUNTIME",
+      "node_flags": [],
+      "requires_database": false,
+      "requires_browser": false,
+      "requires_powershell": false,
+      "requires_pyyaml": false
+    },
+    {
       "path": "tests/pc-admin-navigation-guard.test.mts",
       "mode": "STAGED_RUNTIME",
       "node_flags": [],
@@ -9367,6 +9376,7 @@
       "tests/yxx-h5-v2.integration.test.mts"
     ],
     "pr-pc": [
+      "tests/pc-admin-presence-store.test.mts",
       "tests/pc-admin-navigation-guard.test.mts",
       "tests/pc-admin-design-foundation.test.mts",
       "tests/pc-admin-copy-terms.test.mts",
