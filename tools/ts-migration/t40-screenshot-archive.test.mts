@@ -17,8 +17,8 @@ function fixture(run:(source:string,output:string)=>void):void {
 function receipt(file:string,bytes=png,sha256=createHash('sha256').update(bytes).digest('hex')):string {
   return '# WEB01_BROWSER '+JSON.stringify({screenshots:[{file,width:1,height:1,sha256}]})+'\n';
 }
-test('T40 original first fixed screenshot names archive their real bytes and retain ancillary diagnostics',()=>{
-  for(const name of ['new-board-1280.png','reminder-muted-1280.png','reminder-located-1280.png','failure-1280.png'])fixture((source,output)=>{
+test('T40 allowed screenshot names archive their real bytes and retain ancillary diagnostics',()=>{
+  for(const name of ['new-board-1280.png','reminder-muted-1280.png','reminder-located-1280.png','failure-1280.png','failure-1920.png','failure-900.png'])fixture((source,output)=>{
     const file=path.join(source,name),diagnostic=path.join(source,'failure.json');writeFileSync(file,png);writeFileSync(diagnostic,'{"diagnostic":"retained"}');
     const result=archiveScreenshots(receipt(file),output,'first');assert.equal(result.length,1);
     assert.deepEqual(readFileSync(path.join(output,'first-screenshot-1.png')),png);assert.equal(existsSync(file),false);
@@ -26,7 +26,7 @@ test('T40 original first fixed screenshot names archive their real bytes and ret
   });
 });
 test('T40 screenshot calibration still rejects unlisted names and nonowned directory shapes',()=>{
-  fixture((source,output)=>{const file=path.join(source,'arbitrary-1280.png');writeFileSync(file,png);assert.throws(()=>archiveScreenshots(receipt(file),output,'bad'),/MIGRATION_SCREENSHOT_OUTSIDE_OWNED_TEMP/u);assert.equal(existsSync(file),true);});
+  for(const name of ['arbitrary-1280.png','failure-1440.png'])fixture((source,output)=>{const file=path.join(source,name);writeFileSync(file,png);assert.throws(()=>archiveScreenshots(receipt(file),output,'bad'),/MIGRATION_SCREENSHOT_OUTSIDE_OWNED_TEMP/u);assert.equal(existsSync(file),true);});
   fixture((source,output)=>{const file=path.join(output,'failure-1280.png');writeFileSync(file,png);assert.throws(()=>archiveScreenshots(receipt(file),output,'bad'),/MIGRATION_SCREENSHOT_OUTSIDE_OWNED_TEMP/u);assert.equal(existsSync(file),true);});
 });
 test('T40 screenshot calibration still rejects hash or PNG tampering and duplicate receipt paths',()=>{

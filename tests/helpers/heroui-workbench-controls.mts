@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import {once} from 'node:events';
 import type {launchSystemBrowser} from './p2-006-browser-harness.mjs';
+import {captureWeb01Screenshot} from './web01-browser-screenshot.mjs';
 
 type Browser=NonNullable<Awaited<ReturnType<typeof launchSystemBrowser>>>;
 
@@ -48,6 +50,59 @@ export async function openWorkbenchLogoutBoundary(browser:Pick<Browser,'evaluate
   await browser.waitFor('Boolean(document.querySelector("[data-action=logout-workbench]"))');
 }
 
+function loggedValue(value:string):string{
+  return /^[A-Za-z0-9_-]{1,32}$/u.test(value)&&!/^[a-f\d]{8,}$/iu.test(value)?value:'<value:'+value.length+'>';
+}
+
+function loggedSelector(selector:string):string{
+  // Preserve selector punctuation and quotes while checking each CSS string or identifier.
+  return selector.replace(/"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|(?:\\(?:[a-fA-F\d]{1,6}[\t\n\f\r ]?|[\s\S])|[\w\-\u0080-\u{10ffff}])+/gu,
+    (token:string)=>{
+      const quote=token.startsWith('"')||token.startsWith("'")?token[0]:'';
+      return quote?quote+loggedValue(token.slice(1,-1))+quote:loggedValue(token);
+    });
+}
+
+async function reportClickTimeout(browser:Browser,selector:string){
+  const optionSelector=/\[role\s*=\s*(?:option|"option"|'option')\s*\]/u.test(selector);
+  const state:unknown=await browser.evaluate(`(()=>{
+    const matches=[...document.querySelectorAll(${JSON.stringify(selector)})],active=document.activeElement;
+    const page={visibilityState:document.visibilityState,hasFocus:document.hasFocus(),activeElement:{tag:active?.localName??null,role:active?.getAttribute('role')??null}};
+    const flags=node=>({visible:node.checkVisibility(),disabled:node.matches(':disabled,[disabled]')||Boolean(node.closest('[aria-disabled=true],[data-disabled]:not([data-disabled=false])'))});
+    if(!${optionSelector}){
+      const node=matches[0];return {...page,count:matches.length,first:node?{connected:node.isConnected,...flags(node),detailsOpen:node.closest('details')?.open??null}:null};
+    }
+    const counts=nodes=>{
+      const keys=nodes.map(node=>node.getAttribute('data-key')).filter(key=>key!==null);
+      return {total:nodes.length,hidden:nodes.filter(node=>!node.checkVisibility()).length,duplicateDataKeys:keys.length-new Set(keys).size};
+    };
+    const triggers=[...document.querySelectorAll('button[aria-haspopup=listbox],button[data-slot=select-trigger][aria-expanded],input[role=combobox][aria-controls]')].map(trigger=>{
+      const controls=trigger.getAttribute('aria-controls'),controlled=controls?document.getElementById(controls):null;
+      const isListbox=controlled?.getAttribute('role')==='listbox',inside=matches.filter(node=>isListbox&&controlled.contains(node));
+      return {slot:trigger.getAttribute('data-slot'),field:trigger.closest('.workbench-select')?.querySelector('select')?.name??null,
+        expanded:trigger.getAttribute('aria-expanded'),controls,focused:trigger===active,...flags(trigger),
+        controlled:{exists:Boolean(controlled),isListbox,visible:controlled?.checkVisibility()??false},
+        options:{count:inside.length,matches:inside.map(node=>({dataKey:node.getAttribute('data-key'),...flags(node)}))},outside:counts(matches.filter(node=>!inside.includes(node)))};
+    });
+    return {...page,documentMatches:counts(matches),triggers};
+  })()`).catch(()=>null);
+  const payload=JSON.stringify({selector,state},(key,value:unknown)=>{
+    if(typeof value!=='string')return value;
+    return key==='selector'?loggedSelector(value):loggedValue(value);
+  });
+  console.log('HEROUI_CLICK_TIMEOUT_B64 '+Buffer.from(payload,'utf8').toString('base64url'));
+
+  const capture=new AbortController();
+  const deadline=setTimeout(()=>capture.abort(),2_000);
+  try{
+    const screenshot=await Promise.race([
+      once(capture.signal,'abort').then(()=>({status:'deadline'})),
+      captureWeb01Screenshot(browser,'failure',undefined,capture.signal),
+    ]).catch(()=>({status:'failed'}));
+    if(screenshot.status!=='announced')console.log('HEROUI_CLICK_SCREENSHOT '+JSON.stringify(screenshot));
+  }finally{clearTimeout(deadline);}
+}
+
 /** Click the actual visible control, including HeroUI's checkbox/radio label. */
 export async function clickWorkbenchControl(browser:Browser,selector:string){
   const tab=await browser.evaluate(`document.querySelector(${JSON.stringify(selector)})?.closest('[role=tabpanel][hidden]')?.getAttribute('aria-labelledby')??null`);
@@ -64,7 +119,10 @@ export async function clickWorkbenchControl(browser:Browser,selector:string){
     if(!node?.isConnected||!node.checkVisibility()||node.disabled===true||node.closest('[data-disabled=true]'))return false;
     node.scrollIntoView({block:'nearest',inline:'nearest'});
     return true;
-  })()`);
+  })()`).catch(async(error:unknown)=>{
+    if(error instanceof Error&&error.message==='P2_006_BROWSER_WAIT_TIMEOUT')await reportClickTimeout(browser,selector).catch(()=>{});
+    throw error;
+  });
   await browser.waitFor(`(async()=>{const node=${target};if(!node?.checkVisibility()||node.disabled===true||node.closest('[data-disabled=true]'))return false;const before=node.getBoundingClientRect();await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));if(!node.isConnected)return false;const after=node.getBoundingClientRect();if(['x','y','width','height'].some(key=>before[key]!==after[key]))return false;const hit=document.elementFromPoint(after.x+after.width/2,after.y+after.height/2);return hit!==null&&(hit===node||node.contains(hit));})()`);
   const point:unknown=await browser.evaluate(`(()=>{const node=${target},r=node.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()`);
   assert.ok(point&&typeof point==='object'&&'x' in point&&'y' in point&&typeof point.x==='number'&&typeof point.y==='number');
