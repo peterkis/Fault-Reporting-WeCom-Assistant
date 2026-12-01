@@ -416,6 +416,27 @@ jobs:
         path: ${{ runner.temp }}/types-review/
         retention-days: 14
     if: ${{ github.event_name == 'workflow_dispatch' }}
+  desktop-windows:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+    - run: git config --global core.autocrlf true
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        ref: ${{ github.sha }}
+        persist-credentials: false
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: '24'
+    - run: npm ci --ignore-scripts --no-audit --no-fund
+    - name: Prepare existing native Electron tools
+      env:
+        npm_config_registry: https://registry.npmmirror.com
+      run: npm run desktop:setup
+    - run: npm run desktop:build -- -ServerOrigin https://workbench.invalid.example
+    - run: npm run desktop:test
+    - run: npm run desktop:package -- -ServerOrigin https://workbench.invalid.example
   strict-readiness:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'certify' }}
     runs-on: ubuntu-latest
@@ -503,6 +524,7 @@ jobs:
     needs:
     - structure-tooling
     - current-regression
+    - desktop-windows
     if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.mode == 'full' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -513,7 +535,8 @@ jobs:
       env:
         TOOLING: ${{ needs['structure-tooling'].result }}
         CURRENT: ${{ needs['current-regression'].result }}
-      run: test "$TOOLING" = success && test "$CURRENT" = success
+        DESKTOP: ${{ needs['desktop-windows'].result }}
+      run: test "$TOOLING" = success && test "$CURRENT" = success && test "$DESKTOP" = success
     - run: git config --global core.autocrlf true
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with:
@@ -553,6 +576,7 @@ jobs:
     - structure-tooling
     - current-regression
     - strict-readiness
+    - desktop-windows
     if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.mode == 'certify' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -564,7 +588,8 @@ jobs:
         TOOLING: ${{ needs['structure-tooling'].result }}
         CURRENT: ${{ needs['current-regression'].result }}
         STRICT: ${{ needs['strict-readiness'].result }}
-      run: test "$TOOLING" = success && test "$CURRENT" = success && test "$STRICT" = success
+        DESKTOP: ${{ needs['desktop-windows'].result }}
+      run: test "$TOOLING" = success && test "$CURRENT" = success && test "$STRICT" = success && test "$DESKTOP" = success
     - run: git config --global core.autocrlf true
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with:

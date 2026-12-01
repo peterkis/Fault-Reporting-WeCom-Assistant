@@ -14,6 +14,8 @@
 
 历史来源与差异保护仍由 SS009 单一 Linux PR job 执行。完整 current 回归为手动 full；当前严格 readiness 与固定历史证明分别为独立 workflow 的手动 certify，不自动运行或成为普通 PR 前置。
 
+TypeScript 迁移工作流的手动 `full` 和 `certify` 均在 `windows-latest` 上依次执行 `desktop:build`、`desktop:test` 和 `desktop:package`。Windows 任务失败、取消或跳过时，对应模式的最终汇总均失败。
+
 下文“预检后执行严格 ready”适用于固定历史复现和发布认证，不是普通迁移 PR 的日常要求。认证器、候选指纹、历史证据、SQL、业务状态、默认 Feature Flag 和生产授权保持原约束。P00 只创建 PR，不运行 full/certify、不自动合并或推进后续阶段；不修改分支保护或 ruleset。
 
 代码适用的本地顺序：`npm.cmd run migration:build` 一次；`node .build/tools/gate.mjs types`；执行计划和直接风险入口（仅需要时准备自有 loopback PG18）；相关工具检查；`node .build/tools/verify-artifact.mjs`；关闭自有资源。已编译工具直接调用 `.build/tools/`，避免 bootstrap/build 旧别名。纯文档用 `migration:tools` 后检查链接及指令预算。

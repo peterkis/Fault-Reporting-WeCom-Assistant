@@ -353,6 +353,33 @@ test('the actual workflow summary rejects failure, cancellation, skip and missin
     }
   }finally{rmSync(directory,{recursive:true,force:true});}
 });
+test('manual full and certify require Windows desktop tests and packaging', () => {
+  const workflow = yaml('.github/workflows/types-migration.yml');
+  const dispatch = record(record(workflow.on).workflow_dispatch);
+  const modes = record(record(dispatch.inputs).mode).options;
+  const jobs = record(workflow.jobs);
+  const desktop = record(jobs['desktop-windows']);
+  assert.equal(desktop.if, "${{ github.event_name == 'workflow_dispatch' }}");
+  assert.equal(desktop.needs, undefined);
+  assert.equal(desktop['runs-on'], 'windows-latest');
+  assert.ok(Array.isArray(desktop.steps));
+  const commands = desktop.steps.map(record).filter(step => String(step.run).startsWith('npm run desktop:'));
+  assert.deepEqual(commands.map(step => String(step.run).split(' ')[2]), [
+    'desktop:setup', 'desktop:build', 'desktop:test', 'desktop:package',
+  ]);
+  for (const step of commands) assert.equal(step.if, undefined, String(step.run));
+
+  assert.ok(Array.isArray(modes));
+  for (const mode of ['full', 'certify']) {
+    assert.ok(modes.includes(mode), mode);
+    const summary = record(jobs[mode + '-complete']);
+    assert.ok(Array.isArray(summary.needs) && summary.needs.includes('desktop-windows'), mode);
+    assert.ok(Array.isArray(summary.steps));
+    const gate = record(summary.steps[0]);
+    assert.equal(gate.if, undefined);
+    assert.equal(record(gate.env).DESKTOP, "${{ needs['desktop-windows'].result }}", mode);
+  }
+});
 test('resource preparation and builds stay on mutually exclusive actual workflow paths',()=>{
   const jobs=record(yaml('.github/workflows/types-migration.yml').jobs),action=yaml('.github/actions/pr-check/action.yml');
   assert.equal(record(jobs['pr-docs']).services,undefined);assert.equal(record(jobs['pr-no-database']).services,undefined);
