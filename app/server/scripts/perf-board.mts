@@ -170,20 +170,17 @@ async function explainQuery(pool:PostgresPool,label:string,statement:RecordedRea
   }
 }
 
-function parseCliArgs(argv: readonly string[]): {writeEvidenceDir: string | null; diagDir: string | null; warmup: number; iterations: number} {
+export function parseCliArgs(argv: readonly string[]): {writeEvidenceDir: string | null; diagDir: string | null; warmup: number; iterations: number} {
   let writeEvidenceDir: string | null = null;
   let diagDir: string | null = null;
   let warmup = 3;
   let iterations = 30;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
-    if (arg === '--write-evidence') {
-      const next = argv[i + 1];
+    if (arg === '--write-evidence' || arg?.startsWith('--write-evidence=')) {
+      const next = arg === '--write-evidence' ? argv[++i] : arg.slice('--write-evidence='.length);
       if (!next || next.startsWith('--')) throw new Error('PERF_BOARD_WRITE_EVIDENCE_DIR_REQUIRED');
       writeEvidenceDir = next;
-      i++;
-    } else if (arg?.startsWith('--write-evidence=')) {
-      writeEvidenceDir = arg.slice('--write-evidence='.length);
     } else if (arg?.startsWith('--diag-dir=')) {
       diagDir = arg.slice('--diag-dir='.length);
     } else if (arg === '--iterations' && argv[i + 1]) {

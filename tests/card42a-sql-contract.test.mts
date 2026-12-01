@@ -50,7 +50,7 @@ import {
   parseRoleSettingsArgs,
   validateRoleName,
 } from '../app/server/scripts/db-role-settings.mjs';
-import {publishPerfEvidence,runPerfBoard,assertLoopbackDatabaseUrl,assertPerfBoardVersion,isPerfItemProjection,inspectPerfScenario,measurePerfScenario,perfReadCount,perfSearchPrincipalCount} from '../app/server/scripts/perf-board.mjs';
+import {publishPerfEvidence,runPerfBoard,parseCliArgs,assertLoopbackDatabaseUrl,assertPerfBoardVersion,isPerfItemProjection,inspectPerfScenario,measurePerfScenario,perfReadCount,perfSearchPrincipalCount} from '../app/server/scripts/perf-board.mjs';
 import type {CatalogSnapshot} from '../app/server/src/platform/postgres-catalog.mjs';
 import {ticketTerminalAtSchemaReady,TICKET_TERMINAL_AT_MIGRATION_ID,type TicketTerminalCatalogRow} from '../app/server/scripts/ticket-terminal-at-migrate.mjs';
 import type {PostgresQueryResult, PostgresQueryRow} from '../app/server/src/platform/postgres-pool.mjs';
@@ -972,6 +972,13 @@ test('42A perf CLI refuses a mismatched destination before its first database ca
     assert.equal(result.status,1);assert.match(result.stderr,/PERF_BOARD_DATABASE_DESTINATION_MISMATCH/u);
     assert.doesNotMatch(result.stderr,/UNEXPECTED_DATABASE_CALL/u);
   }
+});
+
+test('42A both write-evidence forms require a directory value',()=>{
+  for(const args of [['--write-evidence'],['--write-evidence',''],['--write-evidence='],['--write-evidence','--x'],['--write-evidence=--x']])
+    assert.throws(()=>parseCliArgs(args),{message:'PERF_BOARD_WRITE_EVIDENCE_DIR_REQUIRED'});
+  for(const args of [['--write-evidence','reports'],['--write-evidence=reports']])
+    assert.deepEqual(parseCliArgs([...args,'--warmup','0']),{writeEvidenceDir:'reports',diagDir:null,warmup:0,iterations:30});
 });
 
 test('42A zero warmups measures the very first request and records its SQL',async()=>{
