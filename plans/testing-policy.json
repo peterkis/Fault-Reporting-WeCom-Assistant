@@ -1,6 +1,10 @@
 {
   "schema_version": 1,
   "profiles": {
+    "claim-indexes": {
+      "selections": ["skip-locked-claims"],
+      "tools": [], "build": true, "pyyaml": false, "windows": false
+    },
     "schema-readiness": {
       "selections": ["readiness-cost-drift"],
       "tools": [],
@@ -158,7 +162,22 @@
   },
   "rules": [
     {
-      "pattern": "^app/server/scripts/(?:fk-indexes-migrate|service-closure-migrate|workbench-(?:follow-migrate|supplement-follow-up-migrate|readiness-catalog))\\.mts$",
+      "pattern": "^(?:database/migrations/079_skip_locked_claims\\.sql|app/server/scripts/(?:skip-locked-claims-migrate|claim-index-receipts)\\.mts|tests/(?:skip-locked-claims-migration\\.integration\\.test|helpers/skip-locked-claims-explain)\\.mts)$",
+      "profiles": ["claim-indexes"],
+      "reason": "Verify 079 ownership, index definitions, rollback and limited catalog compatibility."
+    },
+    {
+      "pattern": "^app/server/scripts/fk-indexes-migrate\\.mts$",
+      "profiles": ["mvp", "schema-readiness", "claim-indexes"],
+      "reason": "Cover 076 FK readiness and rollback against a concurrent 079 install."
+    },
+    {
+      "pattern": "^app/server/scripts/retention-and-time-contract-migrate\\.mts$",
+      "profiles": ["core", "claim-indexes"],
+      "reason": "Cover the 077 baseline and both commit orders with 079."
+    },
+    {
+      "pattern": "^app/server/scripts/(?:service-closure-migrate|workbench-(?:follow-migrate|supplement-follow-up-migrate|readiness-catalog))\\.mts$",
       "profiles": ["mvp", "schema-readiness"],
       "reason": "Check live receipt, follow and supplement inventories and FK predecessor drift on full 077."
     },

@@ -64,6 +64,7 @@ const ALLOWED_SUCCESSOR_PROFILES=new Set([
   '["071","072","076"]',
   '["071","072","077"]',
   '["071","072","076","077"]',
+  '["071","072","076","077","079"]',
 ]);
 const compareCodepoint=(a,b)=>(a<b?-1:a>b?1:0);
 /** @param {unknown} inventory @param {{successors?: readonly string[]}} [options] */
@@ -82,6 +83,7 @@ export function validateYxxCatalogWithSuccessors(inventory,{successors=[]}={}){
   const indexBatches=[];
   if(successors.includes('076'))indexBatches.push(...SUCCESSOR_CATALOG['076_indexes']);
   if(successors.includes('077'))indexBatches.push(...SUCCESSOR_CATALOG['077_indexes']);
+  if(successors.includes('079'))indexBatches.push(...SUCCESSOR_CATALOG['079_indexes']);
   for(const added of indexBatches){
     if(expected.indexes.some(item=>item.relation===added.relation&&item.name===added.name))fail('YXX_SELF_SERVICE_CATALOG_DRIFT');
     expected.indexes.push(added);
