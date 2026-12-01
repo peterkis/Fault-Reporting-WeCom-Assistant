@@ -30,16 +30,54 @@ Rollback takes DDL-conflicting locks in fixed order (delivery, channel leg, medi
 
 079 locks and rechecks both prerequisite receipts after waiting for the target tables. If 076 or 077 rolled back first, 079 cannot install. If 079 installs first, either predecessor rollback refuses: it checks for 079 before DDL and again in a fresh snapshot after deleting its own receipt, before commit. An already-installed 079 with a missing predecessor fails readiness and check/apply; its ownership-checked rollback remains available for recovery.
 
-## Reproduce on an isolated PG18 database
+## EXPLAIN on an isolated PG18 database
 
 After `npm run migration:typecheck` and `npm run migration:build`, set `PILOT_DATABASE_URL` to the authorized **loopback `postgres` control DB**. Each invocation creates and drops its own `ticket_card42b_s5_explain_*` database and private temporary media directory. The control DB is never migrated. The [harness](../../../../tests/helpers/skip-locked-claims-explain.mts) uses synthetic fixtures and the actual worker methods, intercepts the claim on its transaction client, and passes its actual SQL and parameters to PostgreSQL. A savepoint rolls back even the media lease UPDATE. The worker sees an empty result; no sender, directory or transcoder is invoked by the intercepted claims.
 
+Omitting `--scale` keeps the small eligible fixture. With `--scale 50000`, its candidates stay in place while the harness adds the following completed work **before** running `ANALYZE`. These are synthetic workload assumptions for a small 2-core/4-GB workbench, not observed production rates.
+
+| Background at 50,000 | Rows added | Reason for the ratio |
+|---|---:|---|
+| Unified deliveries | 50,000 SENT, with matching messages and outboxes | About 137 deliveries/day across a year, four notifications per modeled ticket. Archived targets are distinct from the live fixture's rate-limit target. |
+| Intakes, tickets, reporter profiles and contact journeys | 12,500 each | One request per four deliveries: half Bot and half Web. Tickets are completed with no deadline, profiles resolved and journeys ended. |
+| Bot channel legs and sessions | 6,250 each | Each historical Bot request has a session and a fully bound leg; the small incomplete-leg fixture remains. |
+| Web request bindings and legacy deliveries | 6,250 each | Each historical Web request has a processed binding without a notification recipient and one already-sent legacy notification. This exercises the unmounted sites without making them runnable jobs. |
+| Media upload metadata | 25,000 | Two processed images per modeled ticket, with neither derivative pending. No background media files are written. |
+
+Scale accepts whole numbers from 0 to 100,000. For nonmultiples of eight the counts round according to the seed groups. Each claim header reports the site, source function, mode flags and actual row counts of the locked tables: `total` includes the small fixture and `background` is the measured increase. Neither is an assertion about the planner's row estimates.
+
 ```sh
-# Eligibility/SQL check only: COSTS OFF, no timing; each site must select a real row.
-node .build/runtime/tests/helpers/skip-locked-claims-explain.mjs --check
-# Quiet-machine evidence: keep the complete output, including labels and parameters.
-node .build/runtime/tests/helpers/skip-locked-claims-explain.mjs --baseline > 42b-claims-077.txt
-node .build/runtime/tests/helpers/skip-locked-claims-explain.mjs > 42b-claims-079.txt
+# Functional check: no timings; each claim must select an eligible row.
+node .build/runtime/tests/helpers/skip-locked-claims-explain.mjs --check --scale 2000
+# Quiet-machine evidence. Keep all three raw outputs separate from earlier runs.
+out=$(mktemp -d)
+harness=.build/runtime/tests/helpers/skip-locked-claims-explain.mjs
+node "$harness" --baseline --scale 50000 > "$out/077-scale50000.txt"
+node "$harness" --scale 50000 > "$out/079-scale50000.txt"
+node "$harness" --scale 50000 --plan-shape > "$out/079-scale50000-matching-only.txt"
 ```
 
-`--baseline` compares index sets on 077 and 079 using the **same current SQL**; it is not a checkout of a historical worker. No planner paths are forced. The fixture exercises eligible rows; it is not a production-scale latency benchmark. **Raw `EXPLAIN (ANALYZE, BUFFERS)` evidence: pending orchestrator run.** No timings or plan-selection conclusions are recorded here.
+The first two evidence commands use the same current worker SQL and leave planner settings alone; `--baseline` changes only the installed index set. The third sets `enable_seqscan=off` inside each claim's savepoint: **matching proof, not a planner choice**. This discourages sequential scans; it does not force any specific index or guarantee a sort-free plan. Timed plans and their interpretation are reserved for the orchestrator.
+
+## EXPLAIN results (orchestrator, quiet machine)
+
+Run on 2026-12-02. The environment was PostgreSQL 18.6 (Homebrew, aarch64) and Node 24.18.0, on a local loopback server. No Codex run, browser test or other test run was active, and the data was synthetic「（合成）」at `--scale 50000`. These raw `EXPLAIN (ANALYZE, BUFFERS)` outputs sit in this directory:
+
+- [42b-claims-077.txt](42b-claims-077.txt): `--baseline --scale 50000` (077 index set)
+- [42b-claims-079.txt](42b-claims-079.txt): `--scale 50000` (079 index set, planner unforced)
+- [42b-claims-079-plan-shape.txt](42b-claims-079-plan-shape.txt): `--scale 50000 --plan-shape` (matching proof only)
+
+With the planner unforced at 079, each 079 index is chosen for its claim:
+
+| Claim | 079 index used (unforced) | Execution time 077 → 079 |
+|---|---|---|
+| p2-004 `recoverExpiredSending` | Index Scan `delivery_sending_recovery_epoch_idx` | 0.015 → 0.026 ms |
+| p2-004 `claimOne(batch)` | Bitmap Index Scan `delivery_claim_priority_epoch_idx` | 0.050 → 0.049 ms |
+| p2-016 `reconcileP2016ConversationBindings` | Bitmap Index Scan `channel_leg_missing_binding_idx` | 0.059 → 0.067 ms |
+| media `processNextTranscode` | Index Scan `web_media_pending_derivative_idx` | 4.733 → 0.272 ms |
+
+`web_media_pending_playback_claim_idx` is the variant for 065 without previews. It is absent here because the harness schema includes 066.
+
+The remaining seven claims are unchanged, as expected. They already used existing indexes, or they are the p1-007 `CASE` priority claim, which by owner decision gets no index. Every claim runs under 0.5 ms at this scale.
+
+Every timing above is one run on a development machine; none is a production latency figure. The plan shapes, meaning which index serves each claim's `WHERE` and `ORDER BY`, are the evidence. The single-run times are not.
