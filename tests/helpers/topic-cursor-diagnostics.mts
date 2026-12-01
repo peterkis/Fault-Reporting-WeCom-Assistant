@@ -41,8 +41,10 @@ async function snapshot(pool:PostgresPool,reader:string,selected:string,started:
         AND i.source_provider=th.provider AND i.source_bot_id=th.channel_account_id AND i.reporter_wecom_userid=s.participant_key
       LEFT JOIN conversation.assignment a ON a.session_id=s.id LEFT JOIN pilot_ticket.ticket tk ON tk.source_intake_id=i.id
       WHERE ${access.sql} ORDER BY s.id::text`,[started,selected,...access.values]);
-    // Same UTF-8 comma-separated, DB-sorted session IDs as readable_scope.
-    return {roles:p?.roles??[],teams:p?.team_ids??[],hash:createHash('sha256').update(rows.map(r=>r.id).join(',')).digest('hex'),
+    // Filtering preserves the DB order used by readable_scope for this contact.
+    const selectedEligible=rows.some(r=>r.id===selected);
+    const contactIds=selectedEligible?rows.filter(r=>r.same_contact).map(r=>r.id):[];
+    return {roles:p?.roles??[],teams:p?.team_ids??[],hash:createHash('sha256').update(contactIds.join(','),'utf8').digest('hex'),
       sessions:new Map(rows.map(r=>[r.id,r]))};
   });
 }
@@ -79,7 +81,7 @@ export class TopicCursorDiagnostics {
     const observe=(req:IncomingMessage,res:ServerResponse)=>{
       const url=URL.parse(req.url??'',f.origin);if(!url)return;
       if(req.method==='POST'||req.method==='PUT'||req.method==='PATCH')this.httpWrites.push({ms:this.ms(),method:req.method,route:routeTemplate(url.pathname)});
-      const selected=/^\/api\/workbench\/conversations\/([0-9a-f-]{36})\/related-sessions$/iu.exec(url.pathname)?.[1];
+      const selected=/^\/api\/workbench\/conversations\/([0-9a-f-]{36})\/related-sessions$/iu.exec(url.pathname)?.[1]?.toLowerCase();
       if(!selected||req.method!=='GET'||!reader)return;
       const token=url.searchParams.get('cursor'),baseline=token===null?undefined:this.issued.get(token);
       const decoded=token?boundary(token):null;
@@ -138,7 +140,7 @@ export class TopicCursorDiagnostics {
     return {rolesTeamsChanged:before&&after?JSON.stringify([before.roles,before.teams])!==JSON.stringify([after.roles,after.teams]):null,
       anchorAtChanged:anchor&&c?anchor.activity!==c.at:null,anchorEligible:c&&after?!!anchor:null,
       eligibleCountBefore:before?.sessions.size??null,eligibleCountAfter:after?.sessions.size??null,
-      eligibleHashChanged:before&&after?before.hash!==after.hash:null,
+      eligibleHashChanged:before&&after?(added.length>0||removed.length>0):null,
       beforeMatchesIssuedScope:before&&c?before.hash===c.scope:null,afterMatchesCursorScope:after&&c?after.hash===c.scope:null,
       addedSessions:before&&after?added.length:null,removedSessions:before&&after?removed.length:null,changedLastActivity:before&&after?changed.length:null,
       added:added.map(facts),removed:removed.map(facts),changed:changed.map(facts)};
@@ -184,7 +186,8 @@ export class TopicCursorDiagnostics {
       return new Proxy(owner.query,{apply:(fn,self,args)=>{
         const result=Reflect.apply(fn,owner,args);
         const sql=typeof args[0]==='string'?args[0]:record(args[0])&&typeof args[0].text==='string'?args[0].text:'';
-        if(this.inFlight.size&&sql.includes(' AS cursor_valid,')&&sql.includes('JOIN eligible anchor')&&Array.isArray(args[1])){
+        if(this.inFlight.size&&sql.includes('contact_sessions AS (')&&sql.includes(' AS scope_valid,')&&
+          sql.includes(' AS anchor_valid,')&&sql.includes(' AS cursor_valid,')&&sql.includes(' AS readable_scope,')&&Array.isArray(args[1])){
           const values:unknown[]=args[1];
           const matches=[...this.inFlight].filter(({cursor,selected})=>[selected,cursor.anchor,cursor.at,cursor.scope].every(v=>values.includes(v)));
           const match=matches.length===1?matches[0]:undefined;
