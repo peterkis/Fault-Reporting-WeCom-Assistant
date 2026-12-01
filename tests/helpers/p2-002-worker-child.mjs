@@ -1,3 +1,4 @@
+import {assertLoopbackDatabaseUrl, loopbackFixtureUrl} from '../../app/server/src/platform/loopback-database.mjs';
 import { createPostgresPool } from '../../app/server/src/platform/postgres-pool.mjs';
 import { takeCoverage } from 'node:v8';
 import {
@@ -32,7 +33,7 @@ function isolatedDatabaseUrl() {
     'P2_002_TEST_DATABASE_NAME',
     DATABASE_NAME_PATTERN,
   );
-  const url = new URL(baseUrl);
+  const url = new URL(loopbackFixtureUrl(baseUrl));
   url.pathname = `/${databaseName}`;
   return url.toString();
 }
@@ -102,7 +103,7 @@ try {
       ? { afterCommit: () => announceAndBlock('AFTER_COMMIT_BEFORE_ACK_BLOCKED') }
       : null;
   pool = createPostgresPool({
-    connectionString: isolatedDatabaseUrl(),
+    ...assertLoopbackDatabaseUrl(isolatedDatabaseUrl()),
     max: 1,
     connectionTimeoutMillis: 2_000,
     application_name: workerToken,

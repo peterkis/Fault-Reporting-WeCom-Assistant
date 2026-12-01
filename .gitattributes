@@ -6,6 +6,8 @@
 # These frozen artifacts are verified by raw-byte hashes, not normalized text hashes.
 /database/migrations/00[1-9]_*.sql -text
 /tests/fixtures/p2-012/incident-scenarios.v1.jsonl -text
+# Migration 075 records the SQL checksum from its checkout bytes.
+/database/migrations/075_ticket_terminal_at.sql text eol=lf
 # The candidate inventory treats PowerShell scripts as byte-preserved inputs.
 /app/server/scripts/*.ps1 -text
 # Current readiness originals are raw-byte evidence, including CRLF diagnostics.

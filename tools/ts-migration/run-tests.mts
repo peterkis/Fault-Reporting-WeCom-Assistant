@@ -46,7 +46,7 @@ export function archiveScreenshots(tap:string,directory:string,prefix:string):Re
         if(typeof image.file!=='string'||!path.isAbsolute(image.file)||typeof image.width!=='number'||typeof image.height!=='number')throw Error('MIGRATION_SCREENSHOT_INVALID');
         const source=path.resolve(image.file),folder=path.dirname(source),name=path.basename(source);
         const marker=channel==='WEB01_BROWSER'?'web01-ui-':channel==='SS010_BROWSER'?'ss010-ui-':'ss009-ui-';
-        const validName=channel==='WEB01_BROWSER'?(/^(reminder-muted-1280|reminder-located-1280|failure-1280)\.png$/u.test(name)||/^new-((board|list|detail|offline)-(1920|900)|board-1280|detail-page-1920|detail-1280|detail-page-1280|detail-600)\.png$/u.test(name)):/^[a-f0-9-]{36}\.png$/u.test(name);
+        const validName=channel==='WEB01_BROWSER'?(/^(reminder-muted-1280|reminder-located-1280|failure-(1280|1920|900))\.png$/u.test(name)||/^new-((board|list|detail|offline)-(1920|900)|board-1280|detail-page-1920|detail-1280|detail-page-1280|detail-600)\.png$/u.test(name)):/^[a-f0-9-]{36}\.png$/u.test(name);
         if(path.dirname(folder)!==path.resolve(tmpdir())||!new RegExp('^'+marker+'[a-f0-9-]{36}$','u').test(path.basename(folder))||!validName)throw Error('MIGRATION_SCREENSHOT_OUTSIDE_OWNED_TEMP');
         safeFile(tmpdir(),slash(path.relative(tmpdir(),source)));
         if(lstatSync(source).size>64*1024*1024)throw Error('MIGRATION_SCREENSHOT_INVALID');
@@ -65,6 +65,13 @@ export function archiveScreenshots(tap:string,directory:string,prefix:string):Re
   for(const source of sources)unlinkSync(source);
   for(const folder of folders)if(readdirSync(folder).length===0)rmdirSync(folder);
   return archived;
+}
+export function entryEnvironment(env: NodeJS.ProcessEnv, entryPath: string, log: string): NodeJS.ProcessEnv {
+  const { CARD39B_DIAG_DIR: _parentDir, ...childEnv } = env;
+  if (entryPath === 'tests/pc-admin-card39b-arrival.browser.test.mts') {
+    childEnv.CARD39B_DIAG_DIR = path.resolve(log, 'card39b-diag');
+  }
+  return childEnv;
 }
 export function runSelection(root: string, selection: Selection, options: { reference?: boolean; reportDir?: string } = {}): Counts {
   const manifest = verifyArtifact(root), env = testEnvironment(root, selection.entries);
@@ -105,9 +112,11 @@ export function runSelection(root: string, selection: Selection, options: { refe
       executable: process.execPath, argv: args,
       source_sha256: hash(readFileSync(path.join(root, entry.path))), executed_sha256: hash(readFileSync(target.file)),
       case_line_basis: 'EXECUTED_FILE', mode: target.mode, node_flags: [...sourceHook, ...nodeFlags], status: 'RUNNING', timeout_ms: timeoutMs };
+    const childEnv = entryEnvironment({ ...env, NODE_V8_COVERAGE: coverage }, entry.path, log);
+    if (childEnv.CARD39B_DIAG_DIR) fileResult.diagnostics_dir = path.relative(log, childEnv.CARD39B_DIAG_DIR);
     files.push(fileResult);
     try {
-      const result = ownedSpawnSync(process.execPath, args, { cwd: target.cwd, env: { ...env, NODE_V8_COVERAGE: coverage }, encoding: 'utf8', windowsHide: true, timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024 });
+      const result = ownedSpawnSync(process.execPath, args, { cwd: target.cwd, env: childEnv, encoding: 'utf8', windowsHide: true, timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024 });
       if(result.ownership_receipt)fileResult.ownership_receipt=result.ownership_receipt;
       const redact = (text: string): string => {
         const raw = env.PILOT_DATABASE_URL;

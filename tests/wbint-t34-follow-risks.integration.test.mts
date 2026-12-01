@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
+import {EventEmitter,once} from 'node:events';
 import {test} from 'node:test';
+import {observeWorkbenchRequest} from './helpers/card42a-sql-observer.mjs';
 import {withWeb01Fixture} from './helpers/web01-workbench-fixture.mjs';
 import {createPilotAccessService} from '../app/server/src/p1-009-pilot-access-workbench.mjs';
 import {seedPersistedIntake} from './helpers/p2-015-postgres-harness.mjs';
@@ -65,8 +67,19 @@ test('T34 explicit intent uses exact HTTP fences and concurrent CAS, with caller
   for(const [headers,status] of [[{'idempotency-key':randomUUID()},400],[{'if-match':'"'+ '0'.repeat(64)+'"'},409],[{'x-csrf-token':'invalid'},403],[{origin:'https://attacker.invalid'},403]] as const)
    assert.equal((await http.post(path,initial,bootstrap.csrf_token,headers)).status,status);
   assert.equal((await f.pool.query('SELECT count(*)::integer AS n FROM pilot_ticket.workbench_item_follow')).rows[0]?.n,0);
-  const competing={...initial,client_command_id:randomUUID()},results=await Promise.all([http.post(path,initial,bootstrap.csrf_token),http.post(path,competing,bootstrap.csrf_token)]);
+  const competing={...initial,client_command_id:randomUUID()},receipts=new EventEmitter();let started=0;
+  const {value:results}=await observeWorkbenchRequest(f.pool,()=>Promise.all([http.post(path,initial,bootstrap.csrf_token),http.post(path,competing,bootstrap.csrf_token)]),async sql=>{
+   // Both STARTED inserts must finish (and hold FK KEY SHARE) before either transaction enters lockAuthority.
+   if(sql!=='SAVEPOINT p2016_business')return;
+   if(++started===1)await once(receipts,'both',{signal:AbortSignal.timeout(5000)});
+   else receipts.emit('both');
+  });
+  assert.equal(started,2);
   assert.deepEqual(results.map(r=>r.status).sort(),[200,409]);const winner=results[0]?.status===200?initial:competing;
+  const conflict=results.find(r=>r.status===409);assert.ok(conflict);
+  assert.equal(object(object(await conflict.json()).error).code,'P2_016_VERSION_CONFLICT');
+  assert.deepEqual((await f.pool.query('SELECT principal_id::text,source_intake_id::text,following,row_version::text FROM pilot_ticket.workbench_item_follow')).rows,
+   [{principal_id:principal.id,source_intake_id:target.intake.intakeId,following:true,row_version:'1'}]);
   const receipt=await http.read(path+'/follow/commands/'+winner.client_command_id);assert.equal(receipt.state,'COMMITTED');
   assert.equal((await http.post(path,winner,bootstrap.csrf_token)).status,200);
   assert.equal((await http.post(path,{...winner,following:false},bootstrap.csrf_token)).status,409);

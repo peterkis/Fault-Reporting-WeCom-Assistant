@@ -1,11 +1,11 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {boardColumn} from '../app/server/src/web01-workbench-query.mjs';
+import {boardColumn,buildBoardKeysQuery} from '../app/server/src/web01-workbench-query.mjs';
 import {sourceGroupNameCommand,sourceGroupSearch,sourceLabel} from '../app/server/src/workbench-source-groups.mjs';
 import {createServiceCatalog,loadServiceCatalog} from '../app/server/src/p2-007-service-catalog.mjs';
 import {projectWorkbenchCatalog,projectWorkbenchService,projectWorkbenchClosure,workbenchCanRestore} from '../app/server/src/workbench-card-projections.mjs';
-import type {ServiceEvidence,ClosureEvidence} from '../app/server/src/workbench-card-projections.mjs';
+import type {ServiceEvidence,ClosureEvidence,ProjectionProof} from '../app/server/src/workbench-card-projections.mjs';
 
 test('Card 27C-A Core and closure storage load in either entry order without eager circular state bindings',()=>{
   for(const module of ['service-closure-records','p1-006-ticket-state-actions']){
@@ -150,8 +150,8 @@ test('final card proof classifies the same statement for empty pages, handled co
     source_label:'合成来源', source_group:null, location:null, reporter_name:null, assignee_name:null, review_reason:null,
     created_at:'2026-11-01 12:00:00', updated_at:'2026-11-01 12:00:00', completed_at:null, closure:null,
   };
-  const projected = {...ticket, safety_signature:'same', evidence:[], stage_entered_at:null};
-  const stable = {principal_valid:true, staff_admitted:true, session_valid:true, scope_valid:true,
+  const projected = {...ticket, safety_signature:'same', evidence:[], stage_entered_at:null, closure_evidence:null};
+  const stable:ProjectionProof = {principal_valid:true, staff_admitted:true, session_valid:true, scope_valid:true,
     items:[projected], group_counts:{completed:0,dismissed:0}, page_matches:true};
   let row = stable;
   const db:import('../app/server/src/platform/postgres-pool.mjs').PostgresTransaction = {
@@ -169,7 +169,10 @@ test('final card proof classifies the same statement for empty pages, handled co
     return {rows:[row]};
   });
   const authority = async () => ({values:[true,'cccccccc-cccc-4ccc-8ccc-cccccccccccc',['PILOT_IT']],roles:['ADMIN'],teams:['PILOT_IT']});
-  const counts = {predicate:'TRUE',pageSql:'SELECT 1',values:[],expectedPage:[],value:null};
+  const page = buildBoardKeysQuery({column:'handled',relatedOnly:false,includeFollow:false,allRange:false,
+    from:'2026-11-01 00:00:00',until:'2026-11-02 00:00:00',limit:2,cursor:null});
+  assert.ok(page.handled);
+  const counts = {...page.handled,values:page.values,expectedPage:[],value:null};
   for (const [items,access] of [[[],{authority}], [[],{authority,groupCounts:counts}], [[ticket],{authority}]] as const) {
     const read = () => readWorkbenchCardProjections(db,'WITH cards AS (SELECT 1)',access,[...items],null,false);
     row = {...stable,scope_valid:false};

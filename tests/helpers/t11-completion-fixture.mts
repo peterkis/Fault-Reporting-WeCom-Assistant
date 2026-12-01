@@ -1,3 +1,4 @@
+import type {LocalMigrationDatabase} from '../../app/server/src/platform/loopback-database.mjs';
 import {withWeb01Fixture,seedWeb01NoConversationIntake} from './web01-workbench-fixture.mjs';
 import {createP2016Runtime} from '../../app/server/src/p2-016-runtime.mjs';
 import type {P2016EnabledRuntime} from '../../app/server/src/p2-016-runtime.mjs';
@@ -18,7 +19,7 @@ export async function t11NewTicket(context:T11Fixture){
   return created.ticket.id;
 }
 
-export interface T11Fixture {pool:PostgresPool;databaseUrl:string;tickets:{ticket:{id:string};intake:{intakeId:string;requestRef?:string}}[];principals:{id:string}[];outsider:{id:string};runtime:P2016EnabledRuntime;origin:string;cookies:string[];browserCookies:readonly {name:string;value:string;url:string|undefined;httpOnly:true;secure:boolean;sameSite:'Strict';expires:number}[]}
+export interface T11Fixture {pool:PostgresPool;databaseUrl:string;databaseConnection:LocalMigrationDatabase;tickets:{ticket:{id:string};intake:{intakeId:string;requestRef?:string}}[];principals:{id:string}[];outsider:{id:string};runtime:P2016EnabledRuntime;origin:string;cookies:string[];browserCookies:readonly {name:string;value:string;url:string|undefined;httpOnly:true;secure:boolean;sameSite:'Strict';expires:number}[]}
 export async function withT11Fixture(run:(context:T11Fixture)=>Promise<void>,{fullSchema=false,completionEnabled=true,installCompletionSchema=true,notesEnabled=true,recoveryEnabled=true,conversationHandlingEnabled=false,boardActionsEnabled=false,reopenEnabled=false,waitingEnabled=false,assignmentEnabled=false}:{fullSchema?:boolean;completionEnabled?:boolean;installCompletionSchema?:boolean;notesEnabled?:boolean;recoveryEnabled?:boolean;conversationHandlingEnabled?:boolean;boardActionsEnabled?:boolean;reopenEnabled?:boolean;waitingEnabled?:boolean;assignmentEnabled?:boolean}={}){
   await withWeb01Fixture(async(f:T11Fixture)=>{
     await f.runtime.stop();

@@ -180,7 +180,7 @@ test('T41 public search releases its query connection in a one-connection pool a
    return new Proxy(client,{get(value,key){if(key==='query')return new Proxy(client.query,{apply(execute,_this,argumentsList:unknown[]){
     const [sql,values]=argumentsList;
     if(typeof sql==='string'&&/\bAS\s+safety_signature\s+FROM\s+matched\b/iu.test(sql)){
-     const limit=/\bLIMIT\s+\$(\d+)\s*;?\s*$/iu.exec(sql);
+     const limit=/\bLIMIT\s+\$(\d+)(?:::integer)?\s*;?\s*$/iu.exec(sql);
      assert.ok(limit,'matched search page must end in a bound LIMIT');
      assert.ok(Array.isArray(values));
      assert.equal(values[Number(limit[1])-1],2,'one requested item plus one cursor lookahead');

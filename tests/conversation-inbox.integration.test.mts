@@ -12,7 +12,7 @@ import {assertP2016Schema} from './helpers/p2-016-schema-assert.mjs';
 import {createCommunicationDeliveryWorker} from '../app/server/src/p2-004-communication-delivery-worker.mjs';
 import {createConversationInbox} from '../app/server/src/workbench-conversation-inbox.mjs';
 import {createPilotWorkbenchAuthorizationAdapter} from '../app/server/src/p2-006-workbench-authorization.mjs';
-import type {PostgresPool} from '../app/server/src/platform/postgres-pool.mjs';
+import type {PostgresPool,PostgresPoolClient} from '../app/server/src/platform/postgres-pool.mjs';
 import type {ConversationInboxPage,ConversationInboxSummary,ConversationRelatedPage,ConversationChatEntry,ConversationChatDeliveryPage,ConversationChatItemPage} from '../contracts/workbench_conversation_inbox_contracts.js';
 import type {ConversationMessageResult} from '../contracts/workbench_conversation_workspace_contracts.js';
 
@@ -224,12 +224,52 @@ test('same-name people remain separate while a reliable group/direct Journey cou
   },{inbox:true});
 });
 test('server grouping precedes pagination even when one reporter has over 200 Sessions; cursors are signed and filter bound',async()=>{
+  const record=(v:unknown):v is Record<string,unknown>=>typeof v==='object'&&v!==null;
+  const flag=(v:unknown)=>typeof v==='boolean'?v:null;
+  let armed=false,finalReadRan=false,cursorScope:string|null=null;
+  const proofFlags=(row:Record<string,unknown>={})=>({
+    authenticated:flag(row.authenticated),scope_valid:flag(row.scope_valid),anchor_valid:flag(row.anchor_valid),cursor_valid:flag(row.cursor_valid),
+    scope_matches_cursor:cursorScope!==null&&typeof row.readable_scope==='string'?row.readable_scope===cursorScope:null
+  });
+  let proof=proofFlags();
+  const markers=['grouped AS(',' AS scope_valid,',' AS anchor_valid,',' AS cursor_valid,',' AS readable_scope,'];
+  const observeRuntimePool=(pool:PostgresPool)=>{
+    const queryFor=(owner:PostgresPool|PostgresPoolClient)=>new Proxy(owner.query,{apply(fn,_self,args:unknown[]){
+      const [sql,values]=args;
+      if(!armed||typeof sql!=='string'||!markers.every(marker=>sql.includes(marker))||args.length>2||!(values===undefined||Array.isArray(values)))return Reflect.apply(fn,owner,args);
+      finalReadRan=true;
+      return owner.query(sql,values).then(result=>{
+        const row=result.rows[0];if(armed&&row)proof=proofFlags(row);
+        return result;
+      });
+    }});
+    const query=queryFor(pool),connect=new Proxy(pool.connect,{apply(fn,_self,args){
+      if(args.length)return Reflect.apply(fn,pool,args);
+      return pool.connect().then(client=>{
+        const observed=queryFor(client);
+        return new Proxy(client,{get:(c,key)=>key==='query'?observed:Reflect.get(c,key,c)});
+      });
+    }});
+    return new Proxy(pool,{get:(p,key)=>key==='query'?query:key==='connect'?connect:Reflect.get(p,key,p)});
+  };
   await withT22Fixture(async({origin,cookie,outsiderCookie,pool,runtime})=>{
     for(let i=0;i<205;i++)await addInboxSession(pool,{reporter:'ci-many-sessions',group:'ci-many-'+i,text:'PAGING many topics'});
     for(let i=0;i<34;i++)await addInboxSession(pool,{reporter:'ci-page-person-'+i,group:'ci-page-group',text:'PAGING separate person'});
     const get=(q:string,auth=cookie)=>fetch(origin+'/api/workbench/conversation-inbox?'+q,{headers:{cookie:auth}});
     const first=await get('q=PAGING');assert.equal(first.status,200);const a=await first.json() as ConversationInboxPage;assert.equal(a.items.length,30);assert.ok(a.next_cursor);assert.equal(Buffer.from(a.next_cursor.split('.')[0]??'','base64url').toString().includes('ci-'),false);
-    const second=await get('q=PAGING&cursor='+encodeURIComponent(a.next_cursor));assert.equal(second.status,200);const b=await second.json() as ConversationInboxPage;
+    try{
+      const payload:unknown=JSON.parse(Buffer.from(a.next_cursor.split('.')[0]??'','base64url').toString());
+      if(record(payload)&&typeof payload.scope==='string')cursorScope=payload.scope;
+    }catch{/* The request still exercises the server's cursor validation. */}
+    let second:Response;
+    armed=true;
+    try{second=await get('q=PAGING&cursor='+encodeURIComponent(a.next_cursor));}finally{armed=false;}
+    if(second.status!==200){
+      const body:unknown=await second.json().catch(()=>null);
+      const error_code=record(body)&&record(body.error)&&typeof body.error.code==='string'?body.error.code:null;
+      console.log('CONVERSATION_INBOX_PAGE2_DIAG '+JSON.stringify({status:second.status,error_code,final_read_ran:finalReadRan,...proof}));
+    }
+    assert.equal(second.status,200);const b=await second.json() as ConversationInboxPage;
     const all=[...a.items,...b.items];assert.equal(all.length,35);assert.equal(new Set(all.map(r=>r.contact_ref)).size,35);assert.ok(all.some(r=>r.matching_topic_count===205));assert.equal(b.next_cursor,null);
     assert.equal((await get('q=changed&cursor='+encodeURIComponent(a.next_cursor))).status,400);assert.equal((await get('q=PAGING&cursor='+encodeURIComponent(a.next_cursor),outsiderCookie)).status,400);
     assert.equal((await get('q=PAGING&cursor='+encodeURIComponent(a.next_cursor.slice(0,-1)+'!'))).status,400);
@@ -252,7 +292,7 @@ test('server grouping precedes pagination even when one reporter has over 200 Se
       await pool.query("UPDATE pilot_ticket.pilot_principal_role SET role='HANDLER' WHERE principal_id=$1::uuid AND role='ADMIN'",[auth.principal_id]);
       releaseMaterial();await assert.rejects(waiting,{code:'WORKBENCH_CURSOR_INVALID'},'current scope must be proved again after the material wait');
     }finally{releaseMaterial();request.socket.destroy();}
-  },{inbox:true});
+  },{inbox:true,observeRuntimePool});
 });
 test('related history cursors survive another contact gaining a session and reject changes to their own scope or boundary',async()=>{
   await withT22Fixture(async({origin,cookie,pool,principals})=>{
