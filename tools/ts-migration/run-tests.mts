@@ -66,6 +66,13 @@ export function archiveScreenshots(tap:string,directory:string,prefix:string):Re
   for(const folder of folders)if(readdirSync(folder).length===0)rmdirSync(folder);
   return archived;
 }
+export function entryEnvironment(env: NodeJS.ProcessEnv, entryPath: string, log: string): NodeJS.ProcessEnv {
+  const { CARD39B_DIAG_DIR: _parentDir, ...childEnv } = env;
+  if (entryPath === 'tests/pc-admin-card39b-arrival.browser.test.mts') {
+    childEnv.CARD39B_DIAG_DIR = path.resolve(log, 'card39b-diag');
+  }
+  return childEnv;
+}
 export function runSelection(root: string, selection: Selection, options: { reference?: boolean; reportDir?: string } = {}): Counts {
   const manifest = verifyArtifact(root), env = testEnvironment(root, selection.entries);
   if (options.reference && codeFiles(root).some(p => (isProductionSource(p)||/^(src|scripts)\//u.test(p)) && p.endsWith('.mts') && !p.endsWith('/migration-canary.mts'))) throw new Error('MIGRATION_SOURCE_REFERENCE_RETIRED');
@@ -105,9 +112,11 @@ export function runSelection(root: string, selection: Selection, options: { refe
       executable: process.execPath, argv: args,
       source_sha256: hash(readFileSync(path.join(root, entry.path))), executed_sha256: hash(readFileSync(target.file)),
       case_line_basis: 'EXECUTED_FILE', mode: target.mode, node_flags: [...sourceHook, ...nodeFlags], status: 'RUNNING', timeout_ms: timeoutMs };
+    const childEnv = entryEnvironment({ ...env, NODE_V8_COVERAGE: coverage }, entry.path, log);
+    if (childEnv.CARD39B_DIAG_DIR) fileResult.diagnostics_dir = path.relative(log, childEnv.CARD39B_DIAG_DIR);
     files.push(fileResult);
     try {
-      const result = ownedSpawnSync(process.execPath, args, { cwd: target.cwd, env: { ...env, NODE_V8_COVERAGE: coverage }, encoding: 'utf8', windowsHide: true, timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024 });
+      const result = ownedSpawnSync(process.execPath, args, { cwd: target.cwd, env: childEnv, encoding: 'utf8', windowsHide: true, timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024 });
       if(result.ownership_receipt)fileResult.ownership_receipt=result.ownership_receipt;
       const redact = (text: string): string => {
         const raw = env.PILOT_DATABASE_URL;
