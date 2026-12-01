@@ -97,7 +97,7 @@ PC/核心集合保留一条现有 SSE 实流的身份、失权与 UNKNOWN 核对
 按首版能力表把普通 PR 计划收敛到首版主体；分类、理由和触发路径只记在 [testing-policy.json](../testing-policy.json)。
 
 - 分类：`history` 由 2 项扩到 237 项。out-of-scope（Incident 公共故障，90 项）；on-demand（完整会话中心、完整草稿、跨团队接管/代办完工、关注、个人已读、补充待跟进、共享预约、提醒/声音、组合检索，共 138 项）；historical（T43 同候选验收 4 项、SS009 证据/治理工具 3 项，另含原有 2 项）。每项带 class、风险、处置和自身风险区 `triggers`。
-- 直接编辑：首版主体测试被改仍直接执行。已分类且 `applicable:false` 的旧测试只改文案、选择器或措辞时不执行，计划以 `EDITED_NOT_SELECTED` 列出理由；理由是该改动不改变其风险，严格类型检查仍编译该文件，而它保护的首版底线由默认集合覆盖。其功能源码变化时自动执行（`RISK_AREA_CHANGED_SELECTED`），与是否改测试无关。
+- 直接编辑：首版主体测试被改仍直接执行。已分类且 `applicable:false` 的旧测试只改文案、选择器或措辞时不执行，计划以 `EDITED_NOT_SELECTED` 列出理由；理由是该改动不改变其风险，严格类型检查仍编译该文件，而它保护的首版底线由默认集合覆盖。当时其功能源码变化时自动执行（`RISK_AREA_CHANGED_SELECTED`），与是否改测试无关。现行策略对 `out-of-scope` 入口仅报告风险区变化，可通过手动 workflow_dispatch（full/certify）按需执行，见[验证规则](../../docs/agents/validation.md)。
 - 底线：新增 `required`，列出 UNKNOWN 核对、原 UUID 恢复、等待后授权终检、身份/失权、SSE 关键事实的具体入口；计划工具拒绝它们离开默认并集或进入 `history`。
 - 默认集合：`pr-pc`/`pr-core`/`pr-notification` 移出 5 个 Incident 入口（T30 内部处置、T31 公开进展投递、T32 Incident 异常），`pr-core` 增加 `t11-completion.integration`（工单完工的内外记录、权限、双 UUID 原回执与回滚）作为工单侧替代。
 - 规则：T05–T18、ALL43、会话测试改走 PC profile，不再落入未知路径的全量首版回退；`docs/**/evidence/*.json` 回执按文档处理。

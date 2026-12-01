@@ -105,15 +105,36 @@ test('a legacy test edited only for copy is reported, not executed, and never si
     assert.ok(p.history.find(h=>h.path===file)?.reason.length,file);
     assert.ok(p.build&&paths(p).length>0,'the PC profile still runs; an edit never becomes an empty pass');
   }
-  // The same file is executed once its own risk area changes, with or without the test edit.
-  for(const [file,source] of [['tests/wbint-t27-unknown.browser.test.mts','app/server/src/p2-012-incident-command-service.mts'],['tests/t37-shared-time-card-list.browser.test.mts','app/server/src/workbench-follow-up-schedules.mts'],['tests/wbint-t34-follow.integration.test.mts','app/server/src/workbench-follow.mts'],['tests/t07-takeover.integration.test.mts','app/server/src/workbench-ticket-takeover.mts'],['tests/t07-draft-recovery.browser.test.mts','app/pc-admin/src/features/drafts/use-note-draft.ts']] as const){
-    for(const p of [plan(source),plan(file,source)]){assert.ok(paths(p).includes(file),file);assert.equal(status(p,file),'RISK_AREA_CHANGED_SELECTED');}
-  }
   // A UI-only change to a default-off or enhanced feature leaves its classified tests on demand.
   const ui=plan('app/pc-admin/src/features/incident-candidates/CandidateDetail.tsx','app/pc-admin/src/features/follow-up/SharedFollowUp.tsx');
   assert.ok(!paths(ui).some(p=>/wbint-t27-|t37-/u.test(p)));assert.equal(status(ui,'tests/wbint-t27-unknown.browser.test.mts'),'HISTORICAL_ONLY_NOT_SELECTED');
   // A current MVP test edited for copy still runs: only classified legacy tests can be excluded.
   const current=plan('tests/t11-completion.browser.test.mts');assert.ok(paths(current).includes('tests/t11-completion.browser.test.mts'));
+});
+test('on-demand entries still run when their risk area changes, with or without a test edit',()=>{
+  for(const [file,source] of [['tests/t37-shared-time-card-list.browser.test.mts','app/server/src/workbench-follow-up-schedules.mts'],['tests/wbint-t34-follow.integration.test.mts','app/server/src/workbench-follow.mts'],['tests/t07-takeover.integration.test.mts','app/server/src/workbench-ticket-takeover.mts'],['tests/t07-draft-recovery.browser.test.mts','app/pc-admin/src/features/drafts/use-note-draft.ts']] as const){
+    for(const p of [plan(source),plan(file,source)]){
+      assert.equal(p.history.find(h=>h.path===file)?.class,'on-demand',file);
+      assert.ok(paths(p).includes(file),file);
+      assert.equal(status(p,file),'RISK_AREA_CHANGED_SELECTED',file);
+    }
+  }
+});
+test('out-of-scope risk changes are reported for manual execution, including when the test is edited',()=>{
+  for(const [source,file] of [
+    ['app/server/scripts/incident-delivery-control-migrate.mts','tests/wbint-t33-incident-delivery-reload-recovery.browser.test.mts'],
+    ['app/server/src/p2-012-incident-command-service.mts','tests/wbint-t27-unknown.browser.test.mts'],
+    ['contracts/workbench_incident_public_progress_command.schema.json','tests/wbint-t31-contracts.test.mts'],
+    ['contracts/workbench_incident_owner_transfer_command.schema.json','tests/wbint-t29-contracts.test.mts'],
+  ] as const){
+    for(const p of [plan(source),plan(file,source)]){
+      const reported=p.history.find(h=>h.path===file);
+      assert.equal(reported?.class,'out-of-scope',file);
+      assert.equal(reported.status,'RISK_AREA_CHANGED_ON_DEMAND',source);
+      assert.match(reported.reason,/on-demand/u);
+      assert.ok(!paths(p).includes(file),file);
+    }
+  }
 });
 test('an unrelated PC change keeps Incident, enhanced and old-candidate tests out of the default selection',()=>{
   const p=plan('app/pc-admin/src/features/tickets/Ticket.tsx'),selected=new Set(paths(p));
@@ -134,7 +155,7 @@ test('the still-mounted V1 self-service API keeps its current tests; only SS009 
   const evidence=plan('tests/yxx-ss-009-governance.test.mjs');assert.equal(status(evidence,'tests/yxx-ss-009-governance.test.mjs'),'EDITED_NOT_SELECTED');
 });
 test('contract-only changes reach their classified tests despite underscore contract filenames',()=>{
-  for(const [contract,test] of [['contracts/workbench_follow_up_schedule_command.schema.json','tests/t37-follow-up-contracts.test.mts'],['contracts/workbench_personal_read_command.schema.json','tests/wbint-t35-visible-read.browser.test.mts'],['contracts/workbench_item_follow_command.schema.json','tests/wbint-t34-follow-contracts.test.mts'],['contracts/workbench_incident_public_progress_command.schema.json','tests/wbint-t31-contracts.test.mts'],['contracts/workbench_incident_owner_transfer_command.schema.json','tests/wbint-t29-contracts.test.mts'],['contracts/p2_016_takeover_command.schema.json','tests/t07-contract-boundaries.test.mts'],['contracts/workbench_supplement_follow_up_command.schema.json','tests/t36-contract.test.mts'],['contracts/workbench_reminder_query.schema.json','tests/wbint-t40-reminder-contracts.test.mts'],['contracts/workbench_search_criteria.schema.json','tests/t41-search-contract.test.mts'],['contracts/workbench_conversation_inbox_page.schema.json','tests/conversation-inbox-contract.test.mts']] as const){
+  for(const [contract,test] of [['contracts/workbench_follow_up_schedule_command.schema.json','tests/t37-follow-up-contracts.test.mts'],['contracts/workbench_personal_read_command.schema.json','tests/wbint-t35-visible-read.browser.test.mts'],['contracts/workbench_item_follow_command.schema.json','tests/wbint-t34-follow-contracts.test.mts'],['contracts/p2_016_takeover_command.schema.json','tests/t07-contract-boundaries.test.mts'],['contracts/workbench_supplement_follow_up_command.schema.json','tests/t36-contract.test.mts'],['contracts/workbench_reminder_query.schema.json','tests/wbint-t40-reminder-contracts.test.mts'],['contracts/workbench_search_criteria.schema.json','tests/t41-search-contract.test.mts'],['contracts/workbench_conversation_inbox_page.schema.json','tests/conversation-inbox-contract.test.mts']] as const){
     const p=plan(contract);assert.ok(paths(p).includes(test),contract+' -> '+test);assert.equal(status(p,test),'RISK_AREA_CHANGED_SELECTED',contract);
   }
 });

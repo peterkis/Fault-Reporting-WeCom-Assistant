@@ -612,7 +612,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -623,7 +623,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -1065,7 +1065,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -1076,7 +1076,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -1087,7 +1087,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -1098,7 +1098,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -1109,7 +1109,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -1120,7 +1120,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -1131,7 +1131,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -1142,7 +1142,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -1153,7 +1153,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -1164,7 +1164,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -1175,7 +1175,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -1186,7 +1186,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -1197,7 +1197,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -1208,7 +1208,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -1219,7 +1219,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -1230,7 +1230,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -1462,7 +1462,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -1473,7 +1473,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -1484,7 +1484,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -1495,7 +1495,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -1506,7 +1506,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -1517,7 +1517,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -1528,7 +1528,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -1539,7 +1539,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -1550,7 +1550,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -1561,7 +1561,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -1572,7 +1572,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -1583,7 +1583,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -1594,7 +1594,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -1605,7 +1605,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -1616,7 +1616,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -1627,7 +1627,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -1638,7 +1638,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -1649,7 +1649,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -1660,7 +1660,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -1671,7 +1671,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -1979,7 +1979,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -1990,7 +1990,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -2001,7 +2001,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -2012,7 +2012,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -2023,7 +2023,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -2034,7 +2034,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -2045,7 +2045,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -2056,7 +2056,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -2067,7 +2067,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -2195,7 +2195,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -2206,7 +2206,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -2217,7 +2217,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -2228,7 +2228,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -2239,7 +2239,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -2250,7 +2250,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -2261,7 +2261,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -2272,7 +2272,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -2283,7 +2283,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -2294,7 +2294,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -2305,7 +2305,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -2316,7 +2316,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -2327,7 +2327,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -2338,7 +2338,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -2349,7 +2349,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -2360,7 +2360,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -2371,7 +2371,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -2382,7 +2382,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -2393,7 +2393,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -2404,7 +2404,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -2415,7 +2415,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -2426,7 +2426,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -2437,7 +2437,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -2448,7 +2448,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -2459,7 +2459,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -2470,7 +2470,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -2481,7 +2481,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -2492,7 +2492,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -2569,7 +2569,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -2580,7 +2580,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -2591,7 +2591,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -2602,7 +2602,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -2613,7 +2613,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -2624,7 +2624,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -2635,7 +2635,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -2646,7 +2646,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -2657,7 +2657,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -2668,7 +2668,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -2679,7 +2679,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -2690,7 +2690,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -2701,7 +2701,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -2950,7 +2950,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
@@ -2979,7 +2979,7 @@
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
       "applicable": false,
-      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. Runs when Incident server or contract code changes; an edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Outside 人工首版 acceptance (README capability table); the feature stays default-off. PRs report Incident server or contract changes for an on-demand run via manual workflow_dispatch (full/certify). An edit to this test or its own test helpers alone (copy, selectors, wording) does not select it. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
