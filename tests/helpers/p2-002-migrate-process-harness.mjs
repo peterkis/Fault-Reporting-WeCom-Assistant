@@ -1,4 +1,3 @@
-import {loopbackFixtureUrl} from '../../app/server/src/platform/loopback-database.mjs';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -16,8 +15,11 @@ const SAFE_INHERITED_ENVIRONMENT_KEYS = Object.freeze([
   'TEMP',
   'TMP',
   'TMPDIR',
-  'PILOT_DATABASE_URL',
   'NODE_V8_COVERAGE',
+  // loopbackFixtureUrl checks these against the original database URL in the child.
+  'PGHOST',
+  'PGPORT',
+  'PGHOSTADDR',
 ]);
 
 function childEnvironment(values) {
@@ -29,7 +31,7 @@ function childEnvironment(values) {
       environment[key] = process.env[key];
     }
   }
-  return { ...environment, ...values,PILOT_DATABASE_URL:loopbackFixtureUrl(databaseUrl) };
+  return { ...environment, ...values, PILOT_DATABASE_URL: databaseUrl };
 }
 
 export async function runP2002MigrationProcess({ databaseName, mode }) {
