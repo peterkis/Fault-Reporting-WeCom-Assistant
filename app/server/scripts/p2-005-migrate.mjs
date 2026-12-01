@@ -1,3 +1,4 @@
+import { migrationConnection } from './migration-database.mjs';
 import { readFile } from 'node:fs/promises';
 import { createPostgresPool } from '../src/platform/postgres-pool.mjs';
 import { stopLegacyMigrationAfterArch005 } from '../src/platform/legacy-migration-guard.mjs';
@@ -29,7 +30,7 @@ if (mode === null) {
   writeResult({ ok: false, error: { code: 'PILOT_DATABASE_URL_REQUIRED', retryable: false } });
   process.exitCode = 1;
 } else {
-  const pool = createPostgresPool({ connectionString: databaseUrl, max: 1, connectionTimeoutMillis: 2_000 });
+  const pool = createPostgresPool({ ...migrationConnection(databaseUrl), max: 1, connectionTimeoutMillis: 2_000 });
   try {
     await stopLegacyMigrationAfterArch005(pool, '021_p2_005_conversation_control');
     const sql = await readFile(new URL(`../../../database/migrations/${migrationName}.sql`, import.meta.url), 'utf8');

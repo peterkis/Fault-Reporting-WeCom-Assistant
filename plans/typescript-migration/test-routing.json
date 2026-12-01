@@ -7342,6 +7342,15 @@
       "requires_pyyaml": false
     },
     {
+      "path": "tests/card42b-role-timeouts.integration.test.mts",
+      "mode": "STAGED_RUNTIME",
+      "node_flags": [],
+      "requires_database": true,
+      "requires_browser": false,
+      "requires_powershell": false,
+      "requires_pyyaml": false
+    },
+    {
       "path": "tests/card42a-sql-contract.test.mts",
       "mode": "STAGED_RUNTIME",
       "node_flags": [],
@@ -8034,6 +8043,7 @@
     }
   },
   "selections": {
+    "card42b-role-timeouts": ["tests/card42b-role-timeouts.integration.test.mts"],
     "readiness-cost-drift": [
       "tests/readiness-cost-drift.integration.test.mts"
     ],
@@ -9471,6 +9481,7 @@
     ]
   },
   "subprocess_entries": {
+    "tests/card42b-role-timeouts.integration.test.mts": ["app/server/scripts/db-role-timeouts.mts"],
     "tests/yxx-h5-migrate.integration.test.mts": [
       "app/server/scripts/yxx-h5-migrate.mts"
     ],

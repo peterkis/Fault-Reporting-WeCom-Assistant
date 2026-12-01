@@ -14,6 +14,19 @@ const parse=(input:unknown)=>parsePolicy(input,routes);
 const policy=()=>parse(raw());
 const plan=(...paths:string[])=>planChanges(policy(),routes,paths.map(p=>({status:'M',paths:[p]})));
 const paths=(p:ReturnType<typeof plan>)=>p.selection.entries.map(e=>e.path);
+test('role-timeout production changes keep their existing lane and select the PostgreSQL regression', () => {
+  for (const [file, lane] of [
+    ['app/server/scripts/db-role-timeouts.mts', 'core'],
+    ['app/server/scripts/migration-database.mts', 'core'],
+    ['app/server/scripts/perf-board.mts', 'core'],
+    ['app/server/src/platform/postgres-maintenance.mts', 'mvp'],
+  ] as const) {
+    const selected = plan(file);
+    assert.ok(selected.profiles.includes(lane));
+    assert.ok(selected.requirements.database);
+    assert.ok(paths(selected).includes('tests/card42b-role-timeouts.integration.test.mts'));
+  }
+});
 test('documentation never prepares application resources or application build',()=>{
   const p=plan('docs/api/new-guide.md','plans/example/执行记录.md','plans/example/trace.png','adr/decision-diagram.svg','docs/ui/evidence/new.png','.github/review/README.md','app/pc-admin/README.md','app/h5/README.md','docs/agents/baseline-history.md','app/pc-admin/docs/screenshot.png');
   assert.equal(p.lane,'docs');assert.equal(p.build,false);assert.deepEqual(p.selection.entries,[]);

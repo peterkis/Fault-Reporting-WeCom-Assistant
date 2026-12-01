@@ -1,6 +1,13 @@
 {
   "schema_version": 1,
   "profiles": {
+    "card42b-role-timeouts": {
+      "selections": ["card42b-role-timeouts"],
+      "tools": [],
+      "build": true,
+      "pyyaml": false,
+      "windows": false
+    },
     "schema-readiness": {
       "selections": ["readiness-cost-drift"],
       "tools": [],
@@ -157,6 +164,21 @@
     }
   },
   "rules": [
+    {
+      "pattern": "^app/server/src/platform/postgres-maintenance\\.mts$",
+      "profiles": ["mvp", "card42b-role-timeouts"],
+      "reason": "Verify maintenance session defaults on the configured login role."
+    },
+    {
+      "pattern": "^app/server/scripts/(?:(?:migration-database|db-role-timeouts|perf-board|retention-cleanup-check)\\.mts|(?:arch-005-reproject-time-hashes|p2-002-rebuild|p2-003-retention|(?:p1-(?:003|004|005|006|007|009|010|011)|p2-(?:001|003|004|005))-migrate)\\.mjs)$",
+      "profiles": ["core", "card42b-role-timeouts"],
+      "reason": "Verify guarded role settings and maintenance connection budgets."
+    },
+    {
+      "pattern": "^tests/card42b-role-timeouts\\.integration\\.test\\.mts$",
+      "profiles": ["card42b-role-timeouts"],
+      "reason": "Run the role-timeout test on isolated PostgreSQL."
+    },
     {
       "pattern": "^app/server/scripts/(?:fk-indexes-migrate|service-closure-migrate|workbench-(?:follow-migrate|supplement-follow-up-migrate|readiness-catalog))\\.mts$",
       "profiles": ["mvp", "schema-readiness"],
