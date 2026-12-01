@@ -15,6 +15,7 @@ const EMPTY:People=Object.freeze([]);
 const people=new Map<string,People>();
 const listeners=new Map<string,Set<()=>void>>();
 const rendered=new Map<string,{target:WorkbenchActivityTarget;count:number}>();
+const pendingClears=new Map<string,symbol>();
 let principal:Principal|null=null,live=false,environmentBound=false;
 let readTimer:ReturnType<typeof setTimeout>|null=null,readAt=0,firstTriggerAt=0,expiryTimer:ReturnType<typeof setInterval>|null=null,request:AbortController|null=null;
 let reads=0,onlineReads=0,presenceQueued=false,requestAt=0,onlineRequestAt=0;
@@ -44,6 +45,8 @@ function put(key:string,next:People){
 }
 function enabled(){return Boolean(principal?.activity_enabled&&live&&typeof document!=='undefined'&&!document.hidden&&navigator.onLine&&isWorkbenchVisible());}
 function clear(){
+  for(const key of pendingClears.keys())rendered.delete(key);
+  pendingClears.clear();
   request?.abort();request=null;presenceQueued=false;onlineRequest?.abort();onlineRequest=null;onlineQueued=false;onlineFailing=false;putOnline(null);
   if(readTimer!==null){clearTimeout(readTimer);readTimer=null;}
   const hadPeople=people.size>0;
@@ -101,12 +104,12 @@ async function readPresence(owner:Principal,targets:WorkbenchActivityTarget[]){
     const result=await readActivityBatch(owner,targets,controller.signal);
     if(controller.signal.aborted||identity(principal)!==identity(owner)||!enabled())return;
     const now=BigInt(Date.now()),seen=new Set<string>();
-    for(const item of result.items){const key=keyOf(item);seen.add(key);if(rendered.has(key))put(key,item.people.filter(person=>alive(person,now)));}
+    for(const item of result.items){const key=keyOf(item);seen.add(key);if((rendered.get(key)?.count??0)>0)put(key,item.people.filter(person=>alive(person,now)));}
     for(const target of targets){const key=keyOf(target);if(!seen.has(key))put(key,EMPTY);}
   }catch{/* Silent: the next trigger retries; presence never blocks the workbench. */}
   finally{
     if(request===controller){request=null;
-      if(presenceQueued&&principal&&enabled()){presenceQueued=false;const next=[...rendered.values()].slice(0,PRESENCE_MAX_TARGETS).map(entry=>entry.target);if(next.length)void readPresence(principal,next);}}
+      if(presenceQueued&&principal&&enabled()){presenceQueued=false;const next=[...rendered.values()].filter(entry=>entry.count>0).slice(0,PRESENCE_MAX_TARGETS).map(entry=>entry.target);if(next.length)void readPresence(principal,next);}}
   }
 }
 async function readOnline(owner:Principal){
@@ -145,8 +148,22 @@ export function presenceHint(){schedule(PRESENCE_HINT_DELAY_MS);}
 
 function register(target:WorkbenchActivityTarget){
   const key=keyOf(target),entry=rendered.get(key);
-  if(entry)entry.count++;else{rendered.set(key,{target,count:1});schedule(PRESENCE_RENDER_DELAY_MS);}
-  return()=>{const current=rendered.get(key);if(!current)return;if(--current.count>0)return;rendered.delete(key);put(key,EMPTY);};
+  pendingClears.delete(key);
+  if(entry)entry.count++;else rendered.set(key,{target,count:1});
+  if(!entry||entry.count===1)schedule(PRESENCE_RENDER_DELAY_MS);
+  return()=>{
+    const current=rendered.get(key);
+    if(!current||--current.count>0)return;
+    // React runs passive cleanups and setups in one flush. Keep this entry's batch position until the stack returns.
+    const token=Symbol();
+    pendingClears.set(key,token);
+    queueMicrotask(()=>{
+      if(pendingClears.get(key)!==token)return;
+      pendingClears.delete(key);
+      rendered.delete(key);
+      put(key,EMPTY);
+    });
+  };
 }
 function subscribe(key:string,listener:()=>void){
   let set=listeners.get(key);if(!set){set=new Set();listeners.set(key,set);}set.add(listener);
