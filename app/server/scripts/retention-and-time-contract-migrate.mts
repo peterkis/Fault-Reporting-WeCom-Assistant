@@ -1,4 +1,5 @@
 import {migrationConnection} from './migration-database.mjs';
+import {rollbackClaimIndexPrerequisite} from './claim-index-receipts.mjs';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
@@ -287,6 +288,7 @@ export async function migrateRetentionTimeContract({
   });
   try {
     return await transactionP2016(pool, async (tx) => {
+      if (mode === 'rollback') await tx.query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
       await tx.query("SELECT pg_advisory_xact_lock(hashtext('RETENTION_TIME_CONTRACT_MIGRATION'))");
       const registry = (await tx.query<{ present: boolean }>(
         "SELECT to_regclass('platform.schema_migration') IS NOT NULL AS present",
@@ -305,10 +307,7 @@ export async function migrateRetentionTimeContract({
         if (mode !== 'rollback') {
           return { status: 'NOOP_ALREADY_APPLIED', migration_id: RETENTION_TIME_CONTRACT_MIGRATION_ID };
         }
-        await restoreRetentionTimeContractBaseline(tx);
-        await tx.query('DELETE FROM platform.schema_migration WHERE migration_id = $1', [
-          RETENTION_TIME_CONTRACT_MIGRATION_ID,
-        ]);
+        await rollbackClaimIndexPrerequisite(tx, RETENTION_TIME_CONTRACT_MIGRATION_ID, restoreRetentionTimeContractBaseline);
         return { status: 'ROLLED_BACK', migration_id: RETENTION_TIME_CONTRACT_MIGRATION_ID };
       }
       if (mode === 'rollback') return { status: 'NOT_APPLIED', migration_id: RETENTION_TIME_CONTRACT_MIGRATION_ID };

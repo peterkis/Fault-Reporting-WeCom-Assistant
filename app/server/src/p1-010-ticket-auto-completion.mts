@@ -622,7 +622,7 @@ export function createTicketClosureService({
              AND auto_complete_epoch_ms IS NOT NULL
              AND auto_complete_epoch_ms <= $1::bigint
              AND auto_complete_reminder_epoch_ms IS NOT NULL
-           ORDER BY auto_complete_epoch_ms, id
+           ORDER BY auto_complete_epoch_ms, ticket.id
           FOR UPDATE SKIP LOCKED
           LIMIT $2`,
         [closingAt.epoch_ms, limit],
