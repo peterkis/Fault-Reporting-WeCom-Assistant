@@ -40,8 +40,8 @@ export function spyPool(target:PostgresPool,beforeQuery?:(sql:string)=>Promise<v
 }
 
 /** Record pool reads and checked-out transaction reads during one request to an already running fixture. */
-export async function observeWorkbenchRequest<T>(pool:PostgresPool,request:()=>Promise<T>){
-  const originalQuery=pool.query,originalConnect=pool.connect,observed=spyPool(pool);
+export async function observeWorkbenchRequest<T>(pool:PostgresPool,request:()=>Promise<T>,beforeQuery?:Parameters<typeof spyPool>[1]){
+  const originalQuery=pool.query,originalConnect=pool.connect,observed=spyPool(pool,beforeQuery);
   pool.query=observed.pool.query;pool.connect=observed.pool.connect;
   try{return {value:await request(),sql:observed.queries};}
   finally{pool.query=originalQuery;pool.connect=originalConnect;}
