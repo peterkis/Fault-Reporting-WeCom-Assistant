@@ -3,7 +3,7 @@ import {createServer} from 'node:net';
 import {limitedTemplate,databaseIdentity,digest} from '../../app/server/src/yxx-limited-write-contract.mjs';
 import {formatEpochMsToShanghaiLocal} from '../../app/server/src/platform/time-contract.mjs';
 import {createPilotAccessService} from '../../app/server/src/p1-009-pilot-access-workbench.mjs';
-import {applyFullSchemaThrough077} from './full-schema-migrations.mjs';
+import {applyFullReleaseSchema} from './full-schema-migrations.mjs';
 import {migrateCurrentBaselineWithYxx} from '../../app/server/scripts/migrate-current-baseline.mjs';
 import {migrateServiceClosure} from '../../app/server/scripts/service-closure-migrate.mjs';
 import {migrateCompletionDismissal} from '../../app/server/scripts/completion-dismissal-migrate.mjs';
@@ -28,7 +28,7 @@ export function manifestFixture({databaseUrl='postgres://synthetic@127.0.0.1/p2_
     backup_ref:'synthetic-backup',rollback_ref:'synthetic-readonly',public_origin:'https://127.0.0.1',listen_port:port};
 }
 export async function runtimeFixture({pool,databaseUrl,reporterAliases=['A','B'],fullSchema=false}){
-  if(fullSchema)await applyFullSchemaThrough077(databaseUrl);
+  if(fullSchema)await applyFullReleaseSchema(databaseUrl);
   else{
     await migrateCurrentBaselineWithYxx({databaseUrl});
     // The limited runtime starts the current roles, which require 071 and the 072 completion / dismissal vocabulary.

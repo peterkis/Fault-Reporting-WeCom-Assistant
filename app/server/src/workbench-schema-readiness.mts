@@ -1,11 +1,13 @@
 import type {PostgresTransaction} from './platform/postgres-pool.mjs';
 import {fkIndexesSchemaReady} from '../scripts/fk-indexes-migrate.mjs';
 import {retentionTimeContractSchemaReady} from '../scripts/retention-and-time-contract-migrate.mjs';
+import {realtimeStreamTailSchemaReady} from '../scripts/realtime-stream-tail-migrate.mjs';
 
 export async function workbenchReleaseSchemaChecks(pool:Pick<PostgresTransaction,'query'>){
  return {
   fk_indexes_schema:await fkIndexesSchemaReady(pool),
   retention_time_contract_schema:await retentionTimeContractSchemaReady(pool),
+  realtime_stream_tail_schema:await realtimeStreamTailSchemaReady(pool),
  };
 }
 

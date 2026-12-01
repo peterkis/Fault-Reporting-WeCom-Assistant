@@ -35,6 +35,7 @@ import { migrateSystemClosureRestore } from '../../app/server/scripts/system-clo
 import { migrateTicketTerminalAt } from '../../app/server/scripts/ticket-terminal-at-migrate.mjs';
 import { migrateFkIndexes } from '../../app/server/scripts/fk-indexes-migrate.mjs';
 import { migrateRetentionTimeContract } from '../../app/server/scripts/retention-and-time-contract-migrate.mjs';
+import { migrateRealtimeStreamTail } from '../../app/server/scripts/realtime-stream-tail-migrate.mjs';
 
 export interface FullSchemaMigrationOptions {
   readonly beforeClosureMigration?: () => Promise<void>;
@@ -144,4 +145,9 @@ export async function applyFullSchemaThrough077(
   await applyFullSchemaThrough074(databaseUrl, options);
   await migrateTicketTerminalAt({databaseUrl,mode:'apply'});
   await applyCard42cMigrations(databaseUrl);
+}
+
+export async function applyFullReleaseSchema(databaseUrl: string, options: FullSchemaMigrationOptions = {}): Promise<void> {
+  await applyFullSchemaThrough077(databaseUrl, options);
+  await migrateRealtimeStreamTail({databaseUrl, mode:'apply'});
 }

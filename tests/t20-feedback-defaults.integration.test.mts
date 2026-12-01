@@ -56,7 +56,7 @@ test('043 readiness is conditional on enabled W rounds while original W defaults
     const full=await health();
     assert.equal(full.status,200,full.text);
     if(!enabled){
-     for(const [id,check] of [['076_fk_indexes','fk_indexes_schema'],['077_retention_and_time_contract','retention_time_contract_schema']] as const){
+     for(const [id,check] of [['076_fk_indexes','fk_indexes_schema'],['077_retention_and_time_contract','retention_time_contract_schema'],['078_realtime_stream_tail','realtime_stream_tail_schema']] as const){
       const missingId=`${id}_t20_missing_release`;
       await f.context.pool.query('UPDATE platform.schema_migration SET migration_id=$2 WHERE migration_id=$1',[id,missingId]);
       try{

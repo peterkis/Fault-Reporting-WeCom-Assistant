@@ -77,6 +77,18 @@ App 内 `gatewayEnabled/senderEnabled=false`，不是发信角色。原轮次消
 
 配置检查不连接数据库或 Provider；实际启动沿 Runtime schema readiness 拒绝缺少迁移。先用仓库已有 `migrate-current-baseline`／各工作包 migrate 的 check/status 核对，再在获得数据库授权时使用其 apply。所需扩展包括 063_mvp_notifications_app_members、workbench-auth、ticket-self-handling、staff-completion、round-notifications（包含052）、manual-reports、reopen-rounds、bot-feedback、personal-read、follow（既有回执依赖，关注功能仍关闭）、supplement-follow-up、source-groups、conversation-delivery-commands，以及当前发布基线依次要求的 [075 工单终态时间](../../database/migrations/075_ticket_terminal_at.sql)、[076 外键索引](../../database/migrations/076_fk_indexes.sql) 和 [077 留存索引与时间契约](../../database/migrations/077_retention_and_time_contract.sql)（前置表迁移全部就绪后，先对 075 执行 `node .build/runtime/app/server/scripts/ticket-terminal-at-migrate.mjs --check` → `--apply` → `--check`，再按 `node .build/runtime/app/server/scripts/fk-indexes-migrate.mjs --check` → `--apply` → `--check` 与 `node .build/runtime/app/server/scripts/retention-and-time-contract-migrate.mjs --check` → `--apply` → `--check` 顺序对授权全量库执行并校验 checksum 与索引/函数结构）。启动命令保留只读 readiness 核验，不会补写迁移账本。
 
+### 078 实时流尾索引
+
+077 核验通过后，在启动任何升级的 `HUMAN_WORKBENCH` 或 `P2_016` 角色前，确认 `PILOT_DATABASE_URL` 指向本次授权目标库，从同一升级制品执行：
+
+1. `node .build/runtime/app/server/scripts/realtime-stream-tail-migrate.mjs --check`。`PENDING` 表示尚不能启动；如遇 checksum、重复回执或同名对象异常，停止发布，不手工删除对象或补回执。
+2. 仅在 `PENDING` 且取得本次数据库变更授权后，在维护窗口执行 `node .build/runtime/app/server/scripts/realtime-stream-tail-migrate.mjs --apply`；建索引持表锁，会阻塞事件写入。若首检已为 `NOOP_ALREADY_APPLIED`，无需再次写入。
+3. 再执行 `node .build/runtime/app/server/scripts/realtime-stream-tail-migrate.mjs --check`。只有 `NOOP_ALREADY_APPLIED` 才表示唯一回执、checksum 与索引结构均通过，可以启动升级角色；启动 readiness 保持只读。
+
+如必须回退 [078](../../database/migrations/078_realtime_stream_tail.sql)，先停止或回退**所有要求 078 的二进制及其自动重启配置**，再经独立授权执行 `node .build/runtime/app/server/scripts/realtime-stream-tail-migrate.mjs --rollback`；用 `--check` 确认 `PENDING`。该回退不删除事件数据；重新启动升级版本前须再次完成上述核验。
+
+### 留存策略
+
 Peter 于 2026-11-25 决定永久保留生产工单及全部关联数据行，未建单的业务数据行目前也保留，均不删除或匿名化。H5 媒体文件是全量保留的例外，已绑定到工单的文件仍由 H5 Worker 到期清理。独立的 42C 清理器默认禁用，不注册到任何调度器。手动干跑使用 077 的索引计数到期候选。清理器的 `--apply` 或可执行策略插件均以既有错误码 `RETENTION_CLEANUP_POLICY_UNDECIDED` 拒绝执行。今后如需扩大删除范围或引入匿名化，须另立 ADR 并单独建任务。[ADR-0060 留存决策](../../adr/0060_data_retention_and_cleanup_policy.md)
 
 ## MVP 通知切换

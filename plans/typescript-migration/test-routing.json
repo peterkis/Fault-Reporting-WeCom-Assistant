@@ -7360,6 +7360,15 @@
       "requires_pyyaml": false
     },
     {
+      "path": "tests/card42b-realtime-stream-lock.integration.test.mts",
+      "mode": "STAGED_RUNTIME",
+      "node_flags": [],
+      "requires_database": true,
+      "requires_browser": false,
+      "requires_powershell": false,
+      "requires_pyyaml": false
+    },
+    {
       "path": "tests/card42a-reminder-grant.integration.test.mts",
       "mode": "STAGED_RUNTIME",
       "node_flags": [],
@@ -9395,6 +9404,7 @@
       "tests/card42a-sql-contract.test.mts"
     ],
     "pr-core": [
+      "tests/card42b-realtime-stream-lock.integration.test.mts",
       "tests/p2-016-ticket-lifecycle.integration.test.mjs",
       "tests/p2-016-workbench-auth.integration.test.mjs",
       "tests/p2-003-realtime-event-log.integration.test.mjs",

@@ -12,7 +12,7 @@ import {migrateCompletionDismissal} from '../../app/server/scripts/completion-di
 import {migrateNotificationVocabulary} from '../../app/server/scripts/notification-vocabulary-migrate.mjs';
 import {migrateSystemClosureRestore} from '../../app/server/scripts/system-closure-restore-migrate.mjs';
 import {migrateTicketTerminalAt} from '../../app/server/scripts/ticket-terminal-at-migrate.mjs';
-import {applyFullSchemaThrough077,applyCard42cMigrations} from './full-schema-migrations.mjs';
+import {applyFullReleaseSchema,applyCard42cMigrations} from './full-schema-migrations.mjs';
 export const closeSS009Resources=closeBrowserTestResources;
 
 // Current runtime queries require these successors even when the tested flow is
@@ -24,7 +24,7 @@ export async function migrateSS009RuntimeSuccessors({databaseUrl}){
 }
 
 export async function migrateSS009RuntimeDatabase({databaseUrl}){
-  await applyFullSchemaThrough077(databaseUrl);
+  await applyFullReleaseSchema(databaseUrl);
 }
 export {applyCard42cMigrations};
 
