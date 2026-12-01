@@ -1,5 +1,24 @@
 {
   "schema_version": 1,
+  "superseded_by": {
+    "adr": "adr/0061_typescript_migration_end_state.md",
+    "status": "PROPOSED",
+    "recorded": "2026-12-01",
+    "note": "Batch plan T04-05..T12 is superseded by the ADR-0061 end-state inventory once accepted. Fields below are preserved as the original ledger and are not current status."
+  },
+  "actual_outcome": {
+    "recorded": "2026-12-01",
+    "t04_05": {
+      "status": "MERGED",
+      "pr": 37,
+      "head": "5ea7982bad2dc8d2236f36b25ce5a9c7427199bf",
+      "merge": "78fc466af50c6d4c27850998267510fb1592157b",
+      "merged_at": "2026-10-02T08:06:58Z",
+      "source": "https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/pull/37"
+    },
+    "original_target": "181/181 closed by D01 (see plans/typescript-migration/README.md); T05-01..T12 batch ids were not executed separately.",
+    "remaining_javascript": "See ADR-0061 section 3."
+  },
   "source_baseline": "9cb71da1370781670faedbc5a24668720e8df0be",
   "source_tree": "148272fbd53fb12198954b876ca8f668b26dd5fe",
   "current_batch": "T04-05",
