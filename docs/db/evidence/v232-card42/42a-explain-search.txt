@@ -1,48 +1,48 @@
--- run_id=c1e67020-63dd-4405-ab56-4c8143b84c9a
+-- run_id=e9b23778-5f4f-41f2-9af2-30ce502146b0
 -- scenario search_handled_recent; EXPLAIN (ANALYZE, BUFFERS) of the exact statement it sent; PostgreSQL 18.6 (Homebrew) on aarch64-apple-darwin25.6.0, compiled by Apple clang version 21.0.0 (clang-2100.3.34.2), 64-bit
-Limit  (cost=4574.40..16432.11 rows=51 width=188) (actual time=2.383..3.082 rows=51.00 loops=1)
+Limit  (cost=4583.57..16441.28 rows=51 width=188) (actual time=2.479..3.170 rows=51.00 loops=1)
   Buffers: shared hit=6403
-  ->  Result  (cost=4574.40..28754.82 rows=104 width=188) (actual time=2.383..3.081 rows=51.00 loops=1)
+  ->  Result  (cost=4583.57..28764.00 rows=104 width=188) (actual time=2.479..3.168 rows=51.00 loops=1)
         Buffers: shared hit=6403
-        ->  Incremental Sort  (cost=4574.40..21580.26 rows=104 width=573) (actual time=2.361..2.690 rows=51.00 loops=1)
+        ->  Incremental Sort  (cost=4583.57..21589.44 rows=104 width=573) (actual time=2.453..2.778 rows=51.00 loops=1)
               Sort Key: "*SELECT* 1".order_group DESC, "*SELECT* 1".order_at DESC, "*SELECT* 1".kind DESC, "*SELECT* 1".id DESC
               Presorted Key: "*SELECT* 1".order_group, "*SELECT* 1".order_at
               Full-sort Groups: 2  Sort Method: quicksort  Average Memory: 57kB  Peak Memory: 57kB
               Buffers: shared hit=6250
-              ->  Nested Loop Left Join  (cost=4409.33..21575.58 rows=104 width=573) (actual time=1.771..2.667 rows=52.00 loops=1)
+              ->  Nested Loop Left Join  (cost=4418.50..21584.76 rows=104 width=573) (actual time=1.897..2.758 rows=52.00 loops=1)
                     Join Filter: ("*SELECT* 1".kind = 'ticket'::text)
                     Buffers: shared hit=6250
-                    ->  Nested Loop Left Join  (cost=4301.82..10391.35 rows=104 width=464) (actual time=1.751..2.248 rows=52.00 loops=1)
+                    ->  Nested Loop Left Join  (cost=4311.00..10400.52 rows=104 width=464) (actual time=1.877..2.344 rows=52.00 loops=1)
                           Buffers: shared hit=4802
-                          ->  Nested Loop Left Join  (cost=4301.79..10386.15 rows=104 width=448) (actual time=1.749..2.234 rows=52.00 loops=1)
+                          ->  Nested Loop Left Join  (cost=4310.97..10395.32 rows=104 width=448) (actual time=1.876..2.330 rows=52.00 loops=1)
                                 Buffers: shared hit=4802
-                                ->  Nested Loop Left Join  (cost=4284.99..10342.83 rows=104 width=416) (actual time=1.737..2.038 rows=52.00 loops=1)
+                                ->  Nested Loop Left Join  (cost=4294.17..10352.01 rows=104 width=416) (actual time=1.864..2.144 rows=52.00 loops=1)
                                       Buffers: shared hit=4438
-                                      ->  Nested Loop Left Join  (cost=4284.56..9462.47 rows=104 width=262) (actual time=1.733..1.928 rows=52.00 loops=1)
+                                      ->  Nested Loop Left Join  (cost=4293.74..9471.65 rows=104 width=262) (actual time=1.859..2.055 rows=52.00 loops=1)
                                             Buffers: shared hit=4083
-                                            ->  Merge Append  (cost=4234.34..4236.18 rows=104 width=225) (actual time=1.725..1.731 rows=52.00 loops=1)
+                                            ->  Merge Append  (cost=4243.52..4245.36 rows=104 width=225) (actual time=1.851..1.857 rows=52.00 loops=1)
                                                   Sort Key: "*SELECT* 1".order_group DESC, "*SELECT* 1".order_at DESC, "*SELECT* 1".id DESC
                                                   Buffers: shared hit=3511
-                                                  ->  Sort  (cost=191.78..191.91 rows=51 width=225) (actual time=0.020..0.021 rows=29.00 loops=1)
+                                                  ->  Sort  (cost=193.87..194.00 rows=51 width=225) (actual time=0.021..0.022 rows=29.00 loops=1)
                                                         Sort Key: "*SELECT* 1".order_group DESC, "*SELECT* 1".order_at DESC, "*SELECT* 1".id DESC
                                                         Sort Method: quicksort  Memory: 36kB
                                                         Buffers: shared hit=53
-                                                        ->  Subquery Scan on "*SELECT* 1"  (cost=0.27..190.33 rows=51 width=225) (actual time=0.003..0.014 rows=51.00 loops=1)
+                                                        ->  Subquery Scan on "*SELECT* 1"  (cost=0.27..192.42 rows=51 width=225) (actual time=0.003..0.015 rows=51.00 loops=1)
                                                               Buffers: shared hit=53
-                                                              ->  Limit  (cost=0.27..189.82 rows=51 width=234) (actual time=0.003..0.012 rows=51.00 loops=1)
+                                                              ->  Limit  (cost=0.27..191.91 rows=51 width=234) (actual time=0.002..0.013 rows=51.00 loops=1)
                                                                     Buffers: shared hit=53
-                                                                    ->  Index Scan using ticket_resolved_terminal_idx on ticket t  (cost=0.27..1182.18 rows=318 width=234) (actual time=0.003..0.010 rows=51.00 loops=1)
+                                                                    ->  Index Scan using ticket_resolved_terminal_idx on ticket t  (cost=0.27..1093.75 rows=291 width=234) (actual time=0.002..0.011 rows=51.00 loops=1)
                                                                           Index Searches: 1
                                                                           Buffers: shared hit=53
-                                                  ->  Sort  (cost=191.71..191.83 rows=51 width=225) (actual time=0.027..0.028 rows=24.00 loops=1)
+                                                  ->  Sort  (cost=190.21..190.33 rows=51 width=225) (actual time=0.027..0.028 rows=24.00 loops=1)
                                                         Sort Key: "*SELECT* 2".order_group DESC, "*SELECT* 2".order_at DESC, "*SELECT* 2".id DESC
                                                         Sort Method: quicksort  Memory: 36kB
                                                         Buffers: shared hit=53
-                                                        ->  Subquery Scan on "*SELECT* 2"  (cost=0.29..190.26 rows=51 width=225) (actual time=0.004..0.022 rows=51.00 loops=1)
+                                                        ->  Subquery Scan on "*SELECT* 2"  (cost=0.29..188.76 rows=51 width=225) (actual time=0.004..0.022 rows=51.00 loops=1)
                                                               Buffers: shared hit=53
-                                                              ->  Limit  (cost=0.29..189.75 rows=51 width=234) (actual time=0.004..0.021 rows=51.00 loops=1)
+                                                              ->  Limit  (cost=0.29..188.25 rows=51 width=234) (actual time=0.004..0.020 rows=51.00 loops=1)
                                                                     Buffers: shared hit=53
-                                                                    ->  Index Scan using ticket_terminal_idx on ticket t_1  (cost=0.29..1155.62 rows=311 width=234) (actual time=0.004..0.019 rows=51.00 loops=1)
+                                                                    ->  Index Scan using ticket_terminal_idx on ticket t_1  (cost=0.29..1220.18 rows=331 width=234) (actual time=0.004..0.018 rows=51.00 loops=1)
                                                                           Index Cond: ((terminal_at >= '2026-11-30 00:00:00'::timestamp without time zone) AND (terminal_at < '2026-12-02 00:00:00'::timestamp without time zone))
                                                                           Index Searches: 1
                                                                           Buffers: shared hit=53
@@ -50,7 +50,7 @@ Limit  (cost=4574.40..16432.11 rows=51 width=188) (actual time=2.383..3.082 rows
                                                         Sort Key: "*SELECT* 3".order_group DESC, "*SELECT* 3".order_at DESC, "*SELECT* 3".id DESC
                                                         Sort Method: quicksort  Memory: 25kB
                                                         Buffers: shared hit=1
-                                                        ->  Subquery Scan on "*SELECT* 3"  (cost=80.67..80.68 rows=1 width=243) (actual time=0.001..0.001 rows=0.00 loops=1)
+                                                        ->  Subquery Scan on "*SELECT* 3"  (cost=80.67..80.68 rows=1 width=243) (actual time=0.001..0.002 rows=0.00 loops=1)
                                                               Buffers: shared hit=1
                                                               ->  Limit  (cost=80.67..80.67 rows=1 width=252) (actual time=0.001..0.001 rows=0.00 loops=1)
                                                                     Buffers: shared hit=1
@@ -71,7 +71,7 @@ Limit  (cost=4574.40..16432.11 rows=51 width=188) (actual time=2.383..3.082 rows
                                                                                                   Buffers: shared hit=1
                                                                                             ->  Index Scan using service_intake_pkey on service_intake i  (cost=0.41..25.05 rows=1 width=133) (never executed)
                                                                                                   Index Cond: (id = intake_closure.intake_id)
-                                                                                                  Filter: ((retention_until > '2026-12-01 06:56:26'::timestamp without time zone) AND (status = 'DISMISSED'::text) AND ((SubPlan 14) IS NULL) AND ((pilot_ticket_id IS NULL) OR (NOT EXISTS(SubPlan 15))))
+                                                                                                  Filter: ((retention_until > '2026-12-01 09:17:54'::timestamp without time zone) AND (status = 'DISMISSED'::text) AND ((SubPlan 14) IS NULL) AND ((pilot_ticket_id IS NULL) OR (NOT EXISTS(SubPlan 15))))
                                                                                                   Index Searches: 0
                                                                                                   SubPlan 14
                                                                                                     ->  Index Only Scan using ticket_source_intake_id_key on ticket actual  (cost=0.29..8.31 rows=1 width=16) (never executed)
@@ -93,44 +93,44 @@ Limit  (cost=4574.40..16432.11 rows=51 width=188) (actual time=2.383..3.082 rows
                                                                                                   Index Searches: 0
                                                                                 ->  Index Scan using manual_review_one_pending_per_decision_idx on manual_review_item r_1  (cost=0.14..13.47 rows=22 width=16) (never executed)
                                                                                       Index Searches: 0
-                                                  ->  Subquery Scan on "*SELECT* 4"  (cost=3770.12..3770.14 rows=1 width=243) (actual time=1.676..1.677 rows=1.00 loops=1)
+                                                  ->  Subquery Scan on "*SELECT* 4"  (cost=3778.71..3778.73 rows=1 width=243) (actual time=1.801..1.802 rows=1.00 loops=1)
                                                         Buffers: shared hit=3404
-                                                        ->  Limit  (cost=3770.12..3770.13 rows=1 width=252) (actual time=1.675..1.676 rows=1.00 loops=1)
+                                                        ->  Limit  (cost=3778.71..3778.72 rows=1 width=252) (actual time=1.800..1.801 rows=1.00 loops=1)
                                                               Buffers: shared hit=3404
                                                               InitPlan 17
-                                                                ->  Limit  (cost=751.00..756.78 rows=1 width=4) (actual time=0.528..0.528 rows=0.00 loops=1)
+                                                                ->  Limit  (cost=751.00..756.65 rows=1 width=4) (actual time=0.607..0.607 rows=0.00 loops=1)
                                                                       Buffers: shared hit=555
-                                                                      ->  Seq Scan on manual_review_item window_review  (cost=0.00..751.00 rows=130 width=4) (actual time=0.004..0.526 rows=155.00 loops=1)
+                                                                      ->  Seq Scan on manual_review_item window_review  (cost=0.00..751.00 rows=133 width=4) (actual time=0.004..0.605 rows=155.00 loops=1)
                                                                             Filter: ((resolved_at >= '2026-11-30 00:00:00'::timestamp without time zone) AND (resolved_at < '2026-12-02 00:00:00'::timestamp without time zone) AND (status = 'RESOLVED'::text))
                                                                             Rows Removed by Filter: 11045
                                                                             Buffers: shared hit=555
-                                                              ->  Sort  (cost=3013.35..3013.35 rows=1 width=252) (actual time=1.675..1.676 rows=1.00 loops=1)
+                                                              ->  Sort  (cost=3022.06..3022.07 rows=1 width=252) (actual time=1.800..1.801 rows=1.00 loops=1)
                                                                     Sort Key: (CASE WHEN (closing_review.id IS NOT NULL) THEN 1 ELSE 0 END) DESC, (date_trunc('second'::text, COALESCE(closing_review.resolved_at, i_1.updated_at))) DESC, i_1.id DESC
                                                                     Sort Method: quicksort  Memory: 28kB
                                                                     Buffers: shared hit=3404
-                                                                    ->  Nested Loop Anti Join  (cost=1681.58..3013.34 rows=1 width=252) (actual time=0.560..1.673 rows=15.00 loops=1)
+                                                                    ->  Nested Loop Anti Join  (cost=1683.57..3022.05 rows=1 width=252) (actual time=0.642..1.798 rows=15.00 loops=1)
                                                                           Join Filter: (r_2.service_intake_id = i_1.id)
                                                                           Rows Removed by Join Filter: 330
                                                                           Buffers: shared hit=3404
-                                                                          ->  Nested Loop Left Join  (cost=1681.44..2999.59 rows=1 width=157) (actual time=0.557..1.643 rows=15.00 loops=1)
+                                                                          ->  Nested Loop Left Join  (cost=1683.43..3008.31 rows=1 width=157) (actual time=0.638..1.768 rows=15.00 loops=1)
                                                                                 Filter: (closing_decision.id = CASE WHEN ((e.payload ->> 'decision_id'::text) ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'::text) THEN ((e.payload ->> 'decision_id'::text))::uuid ELSE NULL::uuid END)
                                                                                 Buffers: shared hit=3359
-                                                                                ->  Nested Loop Anti Join  (cost=1669.11..2987.20 rows=1 width=189) (actual time=0.548..1.581 rows=15.00 loops=1)
+                                                                                ->  Nested Loop Anti Join  (cost=1671.11..2995.93 rows=1 width=189) (actual time=0.629..1.705 rows=15.00 loops=1)
                                                                                       Buffers: shared hit=3284
-                                                                                      ->  Nested Loop  (cost=1668.41..2983.17 rows=1 width=189) (actual time=0.545..1.551 rows=15.00 loops=1)
+                                                                                      ->  Nested Loop  (cost=1670.41..2991.90 rows=1 width=189) (actual time=0.625..1.672 rows=15.00 loops=1)
                                                                                             Join Filter: CASE WHEN (InitPlan 17).col1 THEN (NOT (ANY (i_1.id = (hashed SubPlan 18).col1))) ELSE ((SubPlan 19) IS NULL) END
                                                                                             Buffers: shared hit=3179
-                                                                                            ->  Nested Loop  (cost=0.70..1297.17 rows=1 width=88) (actual time=0.013..0.858 rows=155.00 loops=1)
+                                                                                            ->  Nested Loop  (cost=0.70..1303.90 rows=1 width=88) (actual time=0.013..0.893 rows=155.00 loops=1)
                                                                                                   Join Filter: ((closing_review.resolution_decision_id = closing_decision.id) AND (closing_decision.service_intake_id = closing_review.service_intake_id) AND ((closing_review.resolved_by_principal_id)::text = (closing_decision.safe_result #>> '{human_override,principal_id}'::text[])))
                                                                                                   Buffers: shared hit=1974
-                                                                                                  ->  Nested Loop  (cost=0.41..1235.55 rows=130 width=104) (actual time=0.009..0.665 rows=155.00 loops=1)
+                                                                                                  ->  Nested Loop  (cost=0.41..1240.86 rows=133 width=104) (actual time=0.010..0.699 rows=155.00 loops=1)
                                                                                                         Buffers: shared hit=1486
-                                                                                                        ->  Seq Scan on manual_review_item closing_review  (cost=0.00..751.00 rows=130 width=88) (actual time=0.005..0.458 rows=155.00 loops=1)
+                                                                                                        ->  Seq Scan on manual_review_item closing_review  (cost=0.00..751.00 rows=133 width=88) (actual time=0.006..0.488 rows=155.00 loops=1)
                                                                                                               Filter: ((resolved_at >= '2026-11-30 00:00:00'::timestamp without time zone) AND (resolved_at < '2026-12-02 00:00:00'::timestamp without time zone) AND (status = 'RESOLVED'::text))
                                                                                                               Rows Removed by Filter: 11045
                                                                                                               Buffers: shared hit=555
-                                                                                                        ->  Index Only Scan using contact_journey_retention_epoch_idx on contact_journey retained  (cost=0.41..3.73 rows=1 width=16) (actual time=0.001..0.001 rows=1.00 loops=155)
-                                                                                                              Index Cond: ((retention_until_epoch_ms > '1796079386299'::bigint) AND (id = closing_review.journey_id))
+                                                                                                        ->  Index Only Scan using contact_journey_retention_epoch_idx on contact_journey retained  (cost=0.41..3.68 rows=1 width=16) (actual time=0.001..0.001 rows=1.00 loops=155)
+                                                                                                              Index Cond: ((retention_until_epoch_ms > '1796087874326'::bigint) AND (id = closing_review.journey_id))
                                                                                                               Heap Fetches: 0
                                                                                                               Index Searches: 310
                                                                                                               Buffers: shared hit=931
@@ -142,7 +142,7 @@ Limit  (cost=4574.40..16432.11 rows=51 width=188) (actual time=2.383..3.082 rows
                                                                                                         Buffers: shared hit=488
                                                                                             ->  Index Scan using service_intake_pkey on service_intake i_1  (cost=0.41..10.39 rows=1 width=133) (actual time=0.001..0.001 rows=0.10 loops=155)
                                                                                                   Index Cond: (id = closing_decision.service_intake_id)
-                                                                                                  Filter: ((retention_until > '2026-12-01 06:56:26'::timestamp without time zone) AND (status = 'COMPLETED'::text) AND ((pilot_ticket_id IS NULL) OR (NOT EXISTS(SubPlan 20))))
+                                                                                                  Filter: ((retention_until > '2026-12-01 09:17:54'::timestamp without time zone) AND (status = 'COMPLETED'::text) AND ((pilot_ticket_id IS NULL) OR (NOT EXISTS(SubPlan 20))))
                                                                                                   Rows Removed by Filter: 1
                                                                                                   Index Searches: 155
                                                                                                   Buffers: shared hit=620
@@ -152,7 +152,7 @@ Limit  (cost=4574.40..16432.11 rows=51 width=188) (actual time=2.383..3.082 rows
                                                                                                           Heap Fetches: 0
                                                                                                           Index Searches: 0
                                                                                             SubPlan 18
-                                                                                              ->  Index Only Scan using ticket_source_intake_id_key on ticket actual_2  (cost=0.29..1541.29 rows=50400 width=16) (never executed)
+                                                                                              ->  Index Only Scan using ticket_source_intake_id_key on ticket actual_2  (cost=0.29..1543.29 rows=50400 width=16) (never executed)
                                                                                                     Heap Fetches: 0
                                                                                                     Index Searches: 0
                                                                                             SubPlan 19
@@ -173,17 +173,17 @@ Limit  (cost=4574.40..16432.11 rows=51 width=188) (actual time=2.383..3.082 rows
                                                                                                   Rows Removed by Filter: 1
                                                                                                   Index Searches: 15
                                                                                                   Buffers: shared hit=45
-                                                                                ->  Limit  (cost=12.33..12.35 rows=1 width=155) (actual time=0.002..0.002 rows=1.00 loops=15)
+                                                                                ->  Limit  (cost=12.32..12.34 rows=1 width=155) (actual time=0.002..0.002 rows=1.00 loops=15)
                                                                                       Buffers: shared hit=75
-                                                                                      ->  Incremental Sort  (cost=12.33..12.37 rows=2 width=155) (actual time=0.002..0.002 rows=1.00 loops=15)
+                                                                                      ->  Incremental Sort  (cost=12.32..12.37 rows=2 width=155) (actual time=0.002..0.002 rows=1.00 loops=15)
                                                                                             Sort Key: e.aggregate_version DESC, e.event_ordinal DESC
                                                                                             Presorted Key: e.aggregate_version
                                                                                             Full-sort Groups: 15  Sort Method: quicksort  Average Memory: 25kB  Peak Memory: 25kB
                                                                                             Buffers: shared hit=75
-                                                                                            ->  Result  (cost=0.42..12.32 rows=1 width=155) (actual time=0.001..0.002 rows=1.00 loops=15)
+                                                                                            ->  Result  (cost=0.42..12.31 rows=1 width=155) (actual time=0.001..0.002 rows=1.00 loops=15)
                                                                                                   One-Time Filter: (i_1.status = 'COMPLETED'::text)
                                                                                                   Buffers: shared hit=75
-                                                                                                  ->  Index Scan Backward using service_intake_event_intake_version_idx on service_intake_event e  (cost=0.42..12.32 rows=1 width=115) (actual time=0.001..0.001 rows=1.00 loops=15)
+                                                                                                  ->  Index Scan Backward using service_intake_event_intake_version_idx on service_intake_event e  (cost=0.42..12.31 rows=1 width=115) (actual time=0.001..0.002 rows=1.00 loops=15)
                                                                                                         Index Cond: (intake_id = i_1.id)
                                                                                                         Filter: (((event_type = 'intake.rule_decision_applied'::text) AND ((payload ->> 'new_status'::text) = i_1.status) AND ((payload ->> 'old_status'::text) IS DISTINCT FROM (payload ->> 'new_status'::text))) OR ((event_type = 'intake.received'::text) AND ((payload ->> 'status'::text) = i_1.status)))
                                                                                                         Rows Removed by Filter: 1
@@ -228,10 +228,10 @@ Limit  (cost=4574.40..16432.11 rows=51 width=188) (actual time=2.383..3.082 rows
                                       ->  Limit  (cost=0.42..8.45 rows=1 width=154) (actual time=0.002..0.002 rows=1.00 loops=52)
                                             Buffers: shared hit=355
                                             ->  Index Scan using service_intake_retention_epoch_idx on service_intake origin_1  (cost=0.42..8.45 rows=1 width=154) (actual time=0.001..0.001 rows=1.00 loops=52)
-                                                  Index Cond: ((retention_until_epoch_ms > '1796079386299'::bigint) AND (id = CASE WHEN (((count(DISTINCT j_2.origin_intake_id))::integer) = 0) THEN "*SELECT* 1".intake_id WHEN ((((count(DISTINCT j_2.origin_intake_id))::integer) = 1) AND (bool_and((j_2.retention_until_epoch_ms > '1796079386299'::bigint)))) THEN ((min((j_2.origin_intake_id)::text)))::uuid ELSE NULL::uuid END))
+                                                  Index Cond: ((retention_until_epoch_ms > '1796087874326'::bigint) AND (id = CASE WHEN (((count(DISTINCT j_2.origin_intake_id))::integer) = 0) THEN "*SELECT* 1".intake_id WHEN ((((count(DISTINCT j_2.origin_intake_id))::integer) = 1) AND (bool_and((j_2.retention_until_epoch_ms > '1796087874326'::bigint)))) THEN ((min((j_2.origin_intake_id)::text)))::uuid ELSE NULL::uuid END))
                                                   Index Searches: 101
                                                   Buffers: shared hit=355
-                                ->  Memoize  (cost=16.81..20.47 rows=1 width=32) (actual time=0.004..0.004 rows=1.00 loops=52)
+                                ->  Memoize  (cost=16.81..20.47 rows=1 width=32) (actual time=0.003..0.003 rows=1.00 loops=52)
                                       Cache Key: origin_1.id
                                       Cache Mode: binary
                                       Hits: 0  Misses: 52  Evictions: 0  Overflows: 0  Memory Usage: 9kB
@@ -254,22 +254,22 @@ Limit  (cost=4574.40..16432.11 rows=51 width=188) (actual time=2.383..3.082 rows
                                                                           Buffers: shared hit=208
                                                                     ->  Index Scan using contact_journey_pkey on contact_journey j_3  (cost=0.29..8.34 rows=1 width=265) (actual time=0.001..0.001 rows=1.00 loops=52)
                                                                           Index Cond: (id = l_2.journey_id)
-                                                                          Filter: ((retention_until_epoch_ms > '1796079386299'::bigint) AND (profile_resolution_status = 'RESOLVED'::text) AND (reporter_identity_hash = l_2.reporter_identity_hash) AND ((profile_snapshot ->> 'source'::text) = ANY ('{WECOM_DIRECTORY,THIRD_PARTY_STAFF_DIRECTORY}'::text[])) AND (char_length((profile_snapshot ->> 'version'::text)) >= 1) AND (char_length((profile_snapshot ->> 'version'::text)) <= 256) AND (jsonb_typeof((profile_snapshot -> 'version'::text)) = 'string'::text))
+                                                                          Filter: ((retention_until_epoch_ms > '1796087874326'::bigint) AND (profile_resolution_status = 'RESOLVED'::text) AND (reporter_identity_hash = l_2.reporter_identity_hash) AND ((profile_snapshot ->> 'source'::text) = ANY ('{WECOM_DIRECTORY,THIRD_PARTY_STAFF_DIRECTORY}'::text[])) AND (char_length((profile_snapshot ->> 'version'::text)) >= 1) AND (char_length((profile_snapshot ->> 'version'::text)) <= 256) AND (jsonb_typeof((profile_snapshot -> 'version'::text)) = 'string'::text))
                                                                           Index Searches: 52
                                                                           Buffers: shared hit=156
                                                         SubPlan 8
                                                           ->  Aggregate  (cost=3.52..3.53 rows=1 width=32) (actual time=0.001..0.001 rows=1.00 loops=52)
-                                                                ->  Function Scan on jsonb_array_elements d_5  (cost=0.01..3.51 rows=1 width=32) (actual time=0.000..0.001 rows=1.00 loops=52)
+                                                                ->  Function Scan on jsonb_array_elements d_5  (cost=0.01..3.51 rows=1 width=32) (actual time=0.000..0.000 rows=1.00 loops=52)
                                                                       Filter: ((ordinal <= 20) AND (char_length((value ->> 'name'::text)) >= 1) AND (char_length((value ->> 'name'::text)) <= 256) AND (jsonb_typeof((value -> 'name'::text)) = 'string'::text))
                           ->  Aggregate  (cost=0.03..0.04 rows=1 width=32) (actual time=0.000..0.000 rows=1.00 loops=52)
                                 ->  Result  (cost=0.00..0.01 rows=1 width=32) (actual time=0.000..0.000 rows=0.00 loops=52)
                                       One-Time Filter: (origin_1.source_provider = 'YIXIAOXIU_WEB'::text)
                                       ->  Nested Loop  (cost=0.00..0.01 rows=1 width=32) (never executed)
                                             ->  Seq Scan on web_request_binding b  (cost=0.00..0.00 rows=1 width=16) (never executed)
-                                                  Filter: ((revoked_at IS NULL) AND (retention_until_epoch_ms > '1796079386299'::bigint) AND (intake_id = origin_1.id))
+                                                  Filter: ((revoked_at IS NULL) AND (retention_until_epoch_ms > '1796087874326'::bigint) AND (intake_id = origin_1.id))
                                             ->  Seq Scan on web_submission s  (cost=0.00..0.00 rows=1 width=48) (never executed)
-                                                  Filter: ((retention_until_epoch_ms > '1796079386299'::bigint) AND (intake_id = origin_1.id) AND (kind = 'SUBMIT'::text))
-                    ->  Aggregate  (cost=107.50..107.52 rows=1 width=5) (actual time=0.008..0.008 rows=1.00 loops=52)
+                                                  Filter: ((retention_until_epoch_ms > '1796087874326'::bigint) AND (intake_id = origin_1.id) AND (kind = 'SUBMIT'::text))
+                    ->  Aggregate  (cost=107.50..107.52 rows=1 width=5) (actual time=0.007..0.008 rows=1.00 loops=52)
                           Buffers: shared hit=1448
                           CTE readable
                             ->  Nested Loop  (cost=17.07..29.54 rows=2 width=16) (actual time=0.003..0.003 rows=1.00 loops=52)
@@ -287,7 +287,7 @@ Limit  (cost=4574.40..16432.11 rows=51 width=188) (actual time=2.383..3.082 rows
                                                           Buffers: shared hit=312
                                                           ->  Index Scan using contact_journey_linked_ticket_idx on contact_journey j_6  (cost=0.29..8.31 rows=1 width=16) (actual time=0.001..0.001 rows=1.00 loops=52)
                                                                 Index Cond: (linked_ticket_id = "*SELECT* 1".id)
-                                                                Filter: (retention_until_epoch_ms > '1796079386299'::bigint)
+                                                                Filter: (retention_until_epoch_ms > '1796087874326'::bigint)
                                                                 Index Searches: 52
                                                                 Buffers: shared hit=156
                                                           ->  Index Scan using channel_leg_journey_ordinal_idx on channel_leg l_4  (cost=0.29..8.31 rows=1 width=32) (actual time=0.001..0.001 rows=1.00 loops=52)
@@ -295,7 +295,7 @@ Limit  (cost=4574.40..16432.11 rows=51 width=188) (actual time=2.383..3.082 rows
                                                                 Index Searches: 52
                                                                 Buffers: shared hit=156
                                   ->  Index Only Scan using service_intake_retention_epoch_idx on service_intake i_4  (cost=0.41..6.43 rows=1 width=16) (actual time=0.001..0.001 rows=1.00 loops=52)
-                                        Index Cond: ((retention_until_epoch_ms > '1796079386299'::bigint) AND (id = ("*SELECT* 1".intake_id)))
+                                        Index Cond: ((retention_until_epoch_ms > '1796087874326'::bigint) AND (id = ("*SELECT* 1".intake_id)))
                                         Heap Fetches: 0
                                         Index Searches: 101
                                         Buffers: shared hit=304
@@ -319,13 +319,13 @@ Limit  (cost=4574.40..16432.11 rows=51 width=188) (actual time=2.383..3.082 rows
                                                                     Storage: Memory  Maximum Storage: 17kB
                                                                     Buffers: shared hit=616
                                                               ->  Seq Scan on web_submission s_1  (cost=0.00..0.00 rows=1 width=48) (actual time=0.000..0.000 rows=0.00 loops=52)
-                                                                    Filter: ((retention_until_epoch_ms > '1796079386299'::bigint) AND (kind = 'SUPPLEMENT'::text))
+                                                                    Filter: ((retention_until_epoch_ms > '1796087874326'::bigint) AND (kind = 'SUPPLEMENT'::text))
                                                         ->  Index Scan using service_intake_pkey on service_intake i_2  (cost=0.41..8.43 rows=1 width=16) (never executed)
                                                               Index Cond: (id = s_1.intake_id)
                                                               Filter: (source_provider = 'YIXIAOXIU_WEB'::text)
                                                               Index Searches: 0
                                                   ->  Seq Scan on web_request_binding b_1  (cost=0.00..0.00 rows=1 width=16) (never executed)
-                                                        Filter: ((revoked_at IS NULL) AND (retention_until_epoch_ms > '1796079386299'::bigint))
+                                                        Filter: ((revoked_at IS NULL) AND (retention_until_epoch_ms > '1796087874326'::bigint))
                                             ->  Seq Scan on closure_supplement_termination ended  (cost=0.00..0.00 rows=1 width=56) (never executed)
                                                   Filter: (ticket_id = "*SELECT* 1".id)
                                       ->  Subquery Scan on "*SELECT* 2_2"  (cost=1.12..68.50 rows=1 width=136) (actual time=0.003..0.003 rows=0.00 loops=52)
@@ -359,7 +359,7 @@ Limit  (cost=4574.40..16432.11 rows=51 width=188) (actual time=2.383..3.082 rows
                                                                                   Buffers: shared hit=312
                                                                                   ->  Index Scan using contact_journey_linked_ticket_idx on contact_journey j_7  (cost=0.29..8.31 rows=1 width=16) (actual time=0.000..0.000 rows=1.00 loops=52)
                                                                                         Index Cond: (linked_ticket_id = "*SELECT* 1".id)
-                                                                                        Filter: (retention_until_epoch_ms > '1796079386299'::bigint)
+                                                                                        Filter: (retention_until_epoch_ms > '1796087874326'::bigint)
                                                                                         Index Searches: 52
                                                                                         Buffers: shared hit=156
                                                                                   ->  Index Scan using channel_leg_journey_ordinal_idx on channel_leg later  (cost=0.29..8.31 rows=1 width=36) (actual time=0.000..0.000 rows=1.00 loops=52)
@@ -372,7 +372,7 @@ Limit  (cost=4574.40..16432.11 rows=51 width=188) (actual time=2.383..3.082 rows
                                                                                   Index Searches: 52
                                                                                   Buffers: shared hit=104
                                                         ->  Index Only Scan using channel_message_inbox_retention_epoch_idx on message_inbox m  (cost=0.29..0.33 rows=1 width=8) (never executed)
-                                                              Index Cond: ((retention_until_epoch_ms > '1796079386299'::bigint) AND (id = rel.channel_message_id))
+                                                              Index Cond: ((retention_until_epoch_ms > '1796087874326'::bigint) AND (id = rel.channel_message_id))
                                                               Heap Fetches: 0
                                                               Index Searches: 0
                                                   ->  Seq Scan on closure_supplement_termination ended_1  (cost=0.00..0.00 rows=1 width=56) (never executed)
@@ -417,7 +417,7 @@ Limit  (cost=4574.40..16432.11 rows=51 width=188) (actual time=2.383..3.082 rows
         SubPlan 1
           ->  Index Scan using ticket_id_current_handling_cycle_fk_idx on ticket handling  (cost=0.29..8.31 rows=1 width=0) (actual time=0.001..0.001 rows=0.00 loops=51)
                 Index Cond: (id = "*SELECT* 1".id)
-                Filter: (assignee_id = '01a22eac-18af-795a-b699-0e2dcab17439'::uuid)
+                Filter: (assignee_id = '01a22f2d-a7c0-7abf-8398-7be82c0ff094'::uuid)
                 Rows Removed by Filter: 1
                 Index Searches: 51
                 Buffers: shared hit=153
@@ -430,10 +430,10 @@ Limit  (cost=4574.40..16432.11 rows=51 width=188) (actual time=2.383..3.082 rows
                             ->  Seq Scan on session s_2  (cost=0.00..0.00 rows=1 width=80) (actual time=0.000..0.000 rows=0.00 loops=51)
                                   Filter: (status <> 'ENDED'::text)
                             ->  Seq Scan on assignment a  (cost=0.00..0.00 rows=1 width=16) (never executed)
-                                  Filter: ((assignment_status = 'ASSIGNED'::text) AND (assigned_principal_id = '01a22eac-18af-795a-b699-0e2dcab17439'::uuid))
+                                  Filter: ((assignment_status = 'ASSIGNED'::text) AND (assigned_principal_id = '01a22f2d-a7c0-7abf-8398-7be82c0ff094'::uuid))
                       ->  Index Scan using service_intake_pkey on service_intake anchor  (cost=0.41..8.43 rows=1 width=16) (never executed)
                             Index Cond: (id = "*SELECT* 1".intake_id)
-                            Filter: (retention_until > '2026-12-01 06:56:26'::timestamp without time zone)
+                            Filter: (retention_until > '2026-12-01 09:17:54'::timestamp without time zone)
                             Index Searches: 0
                       SubPlan 3
                         ->  Nested Loop  (cost=0.70..16.99 rows=1 width=0) (never executed)
@@ -444,7 +444,7 @@ Limit  (cost=4574.40..16432.11 rows=51 width=188) (actual time=2.383..3.082 rows
                                           Index Searches: 0
                                     ->  Index Scan using contact_journey_pkey on contact_journey j_4  (cost=0.29..8.31 rows=1 width=81) (never executed)
                                           Index Cond: (id = related.journey_id)
-                                          Filter: ((retention_until_epoch_ms > '1796079386299'::bigint) AND (related.reporter_identity_hash = reporter_identity_hash))
+                                          Filter: ((retention_until_epoch_ms > '1796087874326'::bigint) AND (related.reporter_identity_hash = reporter_identity_hash))
                                           Index Searches: 0
                               ->  Index Scan using channel_leg_journey_ordinal_idx on channel_leg own  (cost=0.29..0.51 rows=1 width=81) (never executed)
                                     Index Cond: (journey_id = j_4.id)
@@ -455,7 +455,7 @@ Limit  (cost=4574.40..16432.11 rows=51 width=188) (actual time=2.383..3.082 rows
                               ->  Nested Loop  (cost=0.58..16.64 rows=1 width=16) (never executed)
                                     ->  Index Scan using contact_journey_linked_ticket_idx on contact_journey j_5  (cost=0.29..8.31 rows=1 width=81) (never executed)
                                           Index Cond: (linked_ticket_id = "*SELECT* 1".id)
-                                          Filter: (retention_until_epoch_ms > '1796079386299'::bigint)
+                                          Filter: (retention_until_epoch_ms > '1796087874326'::bigint)
                                           Index Searches: 0
                                     ->  Index Scan using channel_leg_journey_ordinal_idx on channel_leg linked  (cost=0.29..8.32 rows=1 width=97) (never executed)
                                           Index Cond: (journey_id = j_5.id)
@@ -463,16 +463,16 @@ Limit  (cost=4574.40..16432.11 rows=51 width=188) (actual time=2.383..3.082 rows
                                           Index Searches: 0
                               ->  Index Scan using service_intake_pkey on service_intake linked_material  (cost=0.41..8.44 rows=1 width=16) (never executed)
                                     Index Cond: (id = linked.source_intake_id)
-                                    Filter: ((retention_until > '2026-12-01 06:56:26'::timestamp without time zone) AND (reporter_wecom_userid = s_2.participant_key))
+                                    Filter: ((retention_until > '2026-12-01 09:17:54'::timestamp without time zone) AND (reporter_wecom_userid = s_2.participant_key))
                                     Index Searches: 0
                 ->  Index Scan using service_intake_pkey on service_intake material  (cost=0.41..8.43 rows=1 width=16) (never executed)
                       Index Cond: (id = s_2.service_intake_id)
-                      Filter: (retention_until > '2026-12-01 06:56:26'::timestamp without time zone)
+                      Filter: (retention_until > '2026-12-01 09:17:54'::timestamp without time zone)
                       Index Searches: 0
         SubPlan 7
           ->  Aggregate  (cost=1.52..1.53 rows=1 width=32) (never executed)
                 ->  Function Scan on jsonb_array_elements d_4  (cost=0.02..1.02 rows=100 width=32) (never executed)
 Planning:
   Buffers: shared hit=724
-Planning Time: 4.710 ms
-Execution Time: 3.219 ms
+Planning Time: 4.743 ms
+Execution Time: 3.304 ms

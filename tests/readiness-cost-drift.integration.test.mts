@@ -225,6 +225,9 @@ test('full 077 readiness checks see rolled-back and newly introduced drift on th
           ['terminal', 'DROP INDEX pilot_ticket.ticket_terminal_idx'],
           ['terminal', 'DROP INDEX pilot_ticket.ticket_resolved_terminal_idx'],
           ['terminal', 'DROP INDEX pilot_ticket.ticket_open_updated_idx'],
+          ['terminal', `DROP INDEX pilot_ticket.ticket_open_updated_idx;
+            CREATE INDEX ticket_open_updated_idx ON pilot_ticket.ticket(updated_at DESC,id DESC)
+            WHERE status NOT IN ('RESOLVED','COMPLETED','DISMISSED')`],
           ['fk', dropIndex],
           ['time', wrongChecksum + "'077_retention_and_time_contract'"],
           ['time', "ALTER FUNCTION platform.local_now() SET search_path TO pg_catalog, platform"],

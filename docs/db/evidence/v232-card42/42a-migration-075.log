@@ -1,6 +1,7 @@
 # Card 42A · 075_ticket_terminal_at execution log (PostgreSQL 18, synthetic data 「（合成）」)
 # 2026-11-26 01:33:56 +0800 · server: PostgreSQL 18.6 (Homebrew) on aarch64-apple-darwin25.6.0, compiled by Apple clang version 21.0.0 (clang-2100.3.34.2), 64-bit
 # Database: throwaway ticket_card42a_miglog (full migration chain through 075; four tickets driven through the real action service: resolve / resolve+confirm / dismiss / open)
+# Historical run with the raw updated_at index. The 075 LF pin and whole-second expression index postdate this log.
 
 ## terminal_at written by the action-service write paths (before rollback)
 IT-20261126-0001 RESOLVED terminal_at=2026-11-26 01:33:56 terminal_epoch_ms=1795628036000

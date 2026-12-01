@@ -111,6 +111,10 @@ BEGIN
   has_local_from_epoch := to_regprocedure('platform.local_from_epoch_ms(bigint)') IS NOT NULL;
   ALTER TABLE pilot_ticket.ticket DROP CONSTRAINT IF EXISTS ticket_terminal_epoch_check;
   IF has_local_from_epoch THEN
+    -- ARCH-005 converts updated_at to local timestamp. Pre-022 fixtures still have timestamptz.
+    CREATE INDEX IF NOT EXISTS ticket_open_updated_idx
+      ON pilot_ticket.ticket (date_trunc('second', updated_at) DESC, id DESC)
+      WHERE status NOT IN ('RESOLVED', 'COMPLETED', 'DISMISSED');
     ALTER TABLE pilot_ticket.ticket ADD CONSTRAINT ticket_terminal_epoch_check
       CHECK (
         (terminal_at IS NULL AND terminal_epoch_ms IS NULL)
@@ -139,9 +143,6 @@ BEGIN
   CREATE INDEX IF NOT EXISTS ticket_resolved_terminal_idx
     ON pilot_ticket.ticket (terminal_at DESC, id DESC)
     WHERE status = 'RESOLVED';
-  CREATE INDEX IF NOT EXISTS ticket_open_updated_idx
-    ON pilot_ticket.ticket (updated_at DESC, id DESC)
-    WHERE status NOT IN ('RESOLVED', 'COMPLETED', 'DISMISSED');
 END $$;
 
 COMMIT;

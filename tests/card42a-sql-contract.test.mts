@@ -654,10 +654,12 @@ test('Card 42A-2 & 42A-7: 075 migration SQL & db-role-settings contract', async 
     'sync_local_epoch_pair',
     'ticket_terminal_idx',
     'ticket_resolved_terminal_idx',
-    'ticket_open_updated_idx',
   ]) {
     assert.ok(sql075.includes(token), `075 migration missing ${token}`);
   }
+  assert.ok(sql075.replace(/\s+/gu, ' ').includes(
+    "CREATE INDEX IF NOT EXISTS ticket_open_updated_idx ON pilot_ticket.ticket (date_trunc('second', updated_at) DESC, id DESC) WHERE status NOT IN ('RESOLVED', 'COMPLETED', 'DISMISSED');",
+  ));
 
   assert.deepEqual(ROLE_SETTINGS.map(s => [s.name, s.value]), [['jit', 'off']]);
   assert.equal(validateRoleName('ticket_app'), 'ticket_app');

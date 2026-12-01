@@ -217,7 +217,7 @@ test('075 ticket terminal_at migration backfills RESOLVED/COMPLETED/DISMISSED, e
         await preset(id,actual);
       }
       await pool.query('ALTER TABLE pilot_ticket.ticket DROP COLUMN terminal_epoch_ms, DROP COLUMN terminal_at');
-      await pool.query("CREATE INDEX ticket_open_updated_idx ON pilot_ticket.ticket(updated_at DESC,id DESC) WHERE status='RESOLVED'");
+      await pool.query("CREATE INDEX ticket_open_updated_idx ON pilot_ticket.ticket(date_trunc('second',updated_at) DESC,id DESC) WHERE status='RESOLVED'");
       // Vocabulary cleanup has no ownership of this partial, unregistered 075 or its data.
       await pool.query('ALTER TABLE pilot_ticket.ticket ADD COLUMN terminal_at timestamp without time zone');
       await pool.query("UPDATE pilot_ticket.ticket SET terminal_at=timestamp '2026-11-20 12:34:56' WHERE id=$1::uuid",[queuedId]);
@@ -262,12 +262,16 @@ test('075 ticket terminal_at migration backfills RESOLVED/COMPLETED/DISMISSED, e
       assert.ok(created.ticket);
       const stamp=await readTicketStamp(pool,created.ticket.id);
       assert.equal(stamp.status,'QUEUED');assert.equal(stamp.terminal_at,null);assert.equal(stamp.terminal_epoch_ms,null);
-      const indexes = (await pool.query<{indexname: string}>(
-        `SELECT indexname FROM pg_indexes WHERE schemaname = 'pilot_ticket' AND tablename = 'ticket'
+      const indexes = (await pool.query<{indexdef: string}>(
+        `SELECT indexdef FROM pg_indexes WHERE schemaname = 'pilot_ticket' AND tablename = 'ticket'
           AND indexname IN ('ticket_terminal_idx', 'ticket_resolved_terminal_idx', 'ticket_open_updated_idx')
          ORDER BY indexname`,
-      )).rows.map(r => r.indexname);
-      assert.deepEqual(indexes, ['ticket_open_updated_idx', 'ticket_resolved_terminal_idx', 'ticket_terminal_idx']);
+      )).rows.map(r => r.indexdef);
+      assert.deepEqual(indexes, [
+        "CREATE INDEX ticket_open_updated_idx ON pilot_ticket.ticket USING btree (date_trunc('second'::text, updated_at) DESC, id DESC) WHERE (status <> ALL (ARRAY['RESOLVED'::text, 'COMPLETED'::text, 'DISMISSED'::text]))",
+        "CREATE INDEX ticket_resolved_terminal_idx ON pilot_ticket.ticket USING btree (terminal_at DESC, id DESC) WHERE (status = 'RESOLVED'::text)",
+        "CREATE INDEX ticket_terminal_idx ON pilot_ticket.ticket USING btree (terminal_at DESC, id DESC) WHERE (status = ANY (ARRAY['COMPLETED'::text, 'DISMISSED'::text]))",
+      ]);
 
       // CHECK constraints reject inconsistent terminal states
       await assert.rejects(
@@ -294,6 +298,7 @@ test('075 ticket terminal_at migration backfills RESOLVED/COMPLETED/DISMISSED, e
         status: 'ROLLED_BACK',
         migration_id: TICKET_TERMINAL_AT_MIGRATION_ID,
       });
+      assert.equal((await pool.query("SELECT to_regclass('pilot_ticket.ticket_open_updated_idx') IS NULL AS gone")).rows[0]?.gone, true);
       assert.deepEqual(await migrateTicketTerminalAt({databaseUrl, mode: 'rollback'}), {
         status: 'NOT_APPLIED',
         migration_id: TICKET_TERMINAL_AT_MIGRATION_ID,
@@ -324,7 +329,9 @@ test('075 ticket terminal_at migration backfills RESOLVED/COMPLETED/DISMISSED, e
          `CREATE TRIGGER ${trigger} BEFORE INSERT OR UPDATE OF terminal_at,terminal_epoch_ms ON pilot_ticket.ticket
             FOR EACH ROW EXECUTE FUNCTION platform.sync_local_epoch_pair('terminal_epoch_ms','terminal_at')`],
         ['DROP INDEX pilot_ticket.ticket_open_updated_idx',
-         "CREATE INDEX ticket_open_updated_idx ON pilot_ticket.ticket(updated_at DESC,id DESC) WHERE status<>'RESOLVED'"],
+         "CREATE INDEX ticket_open_updated_idx ON pilot_ticket.ticket(date_trunc('second',updated_at) DESC,id DESC) WHERE status<>'RESOLVED'"],
+        ['DROP INDEX pilot_ticket.ticket_open_updated_idx',
+         "CREATE INDEX ticket_open_updated_idx ON pilot_ticket.ticket(date_trunc('minute',updated_at) DESC,id DESC) WHERE status NOT IN ('RESOLVED','COMPLETED','DISMISSED')"],
         ['ALTER TABLE pilot_ticket.ticket DROP CONSTRAINT ticket_terminal_status_check',
          "ALTER TABLE pilot_ticket.ticket ADD CONSTRAINT ticket_terminal_status_check CHECK ((status IN ('RESOLVED','COMPLETED','DISMISSED')) = (terminal_at IS NOT NULL) OR version>0)"],
       ]){

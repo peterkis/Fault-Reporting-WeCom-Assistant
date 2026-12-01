@@ -7,7 +7,7 @@
 | 卡片条目 | 做法 | 主要位置 |
 |---|---|---|
 | 42A-1 读取时钟 | 查询构造器接收显式的纪元和上海本地时间。看板选页、单卡读取及等待后的最终 READ 各自在语句内取时，使 Journey 和受理事项的保留期在取数时生效 | `web01-workbench-query.mts`、`workbench-card-projections.mts` |
-| 42A-2 终态时间 | 075 将 `terminal_at` 按**整秒**存储，同时维护 `terminal_epoch_ms`、状态与时间 CHECK、同步触发器和三个部分索引（含 `ticket_terminal_idx`）。首次应用拒绝终态列上的默认表达式，并逐张核对终态工单已有或待回填的时间。RESOLVED / COMPLETED 取最近一次对应的状态变更事件，DISMISSED 取有效关闭记录的 `ended_at`。缺少证据或已有值与证据矛盾时回滚 | `075_ticket_terminal_at.sql`、`ticket-terminal-at-migrate.mts` |
+| 42A-2 终态时间 | 075 将 `terminal_at` 按**整秒**存储，同时维护 `terminal_epoch_ms`、状态与时间 CHECK、同步触发器和三个部分索引（含 `ticket_terminal_idx`；未结工单索引 `ticket_open_updated_idx` 为 `(date_trunc('second', updated_at) DESC, id DESC)`，与处理中、待接单和未结搜索的游标顺序一致）。075 文件在 `.gitattributes` 中固定为 `text eol=lf`，迁移按检出字节计算的校验和在 `core.autocrlf` 开或关的检出中一致。首次应用拒绝终态列上的默认表达式，并逐张核对终态工单已有或待回填的时间。RESOLVED / COMPLETED 取最近一次对应的状态变更事件，DISMISSED 取有效关闭记录的 `ended_at`。缺少证据或已有值与证据矛盾时回滚 | `075_ticket_terminal_at.sql`、`ticket-terminal-at-migrate.mts` |
 | 42A-3 终态写入 | 进入或离开终态时，在推进 `version` 的同一条 UPDATE 中写入或清空时间对。dismiss 取得工单行锁后采样一次上海本地墙钟，关闭记录复用该值，跨日等待按解锁后的日期归档。状态事件沿用事务开始时间 | `p1-006-ticket-state-actions.mts`、`service-closure-records.mts` |
 | 42A-4 选页与来源 | Ticket / Review / Intake 分支先按范围、权限和游标选键，再补全当页卡片。待处理 Intake 按唯一来源键查找关联 Ticket，大批已完成 Intake 用 Ticket 来源 ID 集合排除。来源绑定分别用原始 Intake ID、渠道腿的来源 Intake ID 和 Review 主键查 Journey，去重后检查唯一性和保留期，再按主键读取原始 Intake。报修人仍优先取直接来源的已解析资料 | `web01-workbench-query.mts`、`workbench-source-groups.mts`、`workbench-search.mts` |
 | 42A-5 翻页游标 | 按 `(order_group, order_at, kind, id)` 比较排序键，搜索最终排序显式使用 `matched.order_at` 和 `matched.id`，与续页条件同用整秒时间戳和 UUID。看板游标编码保持逐字节一致，可在新旧实现间双向续页 | `buildBoardKeysSql`、`workbench-search.mts` |
@@ -18,7 +18,7 @@
 
 压测直接读取人工工作台角色的配置，装配来源群、补充跟进、人工审核、人工报修和个人已读。搜索启用相同的来源群、补充、人工报修与人工审核能力。Follow 和跟进计划沿用角色默认关闭值。夹具使用合成管理员会话，并显式启用搜索。耗时覆盖服务调用到返回的全过程。[人工工作台入口](../../../../app/server/scripts/human-workbench-role.mts) · [压测实现](../../../../app/server/scripts/perf-board.mts)
 
-8 个受控场景各计时 100 次（归档运行基于本分支 `f47dc0e0`，含 main `e6826df9`）。验收在原 100 ms 上限内要求每项 P95 ≤ 75 ms，并记录整个预热、计时期间每个请求的最高读语句数。压测对 P95 请求中每条读取语句运行原执行计划与 JIT 检查，也检查其他样本在同一位置出现的不同 SQL。任何受控语句检查失败都会使进程退出失败。摘要列出每个场景的最慢语句及其耗时。全年文本搜索继续单列。
+8 个受控场景各计时 100 次（归档运行基于本分支 `019a8821` 加未结工单索引与 075 换行修正，含 main `db50f340`）。验收在原 100 ms 上限内要求每项 P95 ≤ 75 ms，并记录整个预热、计时期间每个请求的最高读语句数。压测对 P95 请求中每条读取语句运行原执行计划与 JIT 检查，也检查其他样本在同一位置出现的不同 SQL。任何受控语句检查失败都会使进程退出失败。摘要列出每个场景的最慢语句及其耗时。全年文本搜索继续单列。
 
 ## 合并目录读取前的历史基线
 
@@ -86,7 +86,9 @@
 - 未全程静默的一组运行全部为计划 B，两次超过余量（76.24 / 76.86 ms），均未写入证据；
 - 全程静默的交替 A/B 全部为计划 A，本分支 P95 为 71.53 / 72.30 / 71.42 / 71.64 ms，基线 `88cf9535` 为 71.95 / 70.23 / 71.31 ms，差值在噪声内。
 
-当前归档为该组 run 0（`run_id=c1e67020`）。逐次计划与监控记录见 [A/B 记录](42a-perf-ab-two-plans.md)。按负责人决定，本 PR 不改搜索 SQL、不调整门槛。稳定计划的索引在 [#229](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/issues/229) 跟进。
+当时的归档为该组 run 0（`run_id=c1e67020`），已由下文索引顺序修正后的静默归档替换。逐次计划与监控记录见 [A/B 记录](42a-perf-ab-two-plans.md)。按负责人决定，本 PR 不改搜索 SQL、不调整门槛。稳定计划的索引在 [#229](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/issues/229) 跟进。
+
+**未结工单索引按游标顺序重建后的复测。** `ticket_open_updated_idx` 改为 `(date_trunc('second', updated_at) DESC, id DESC)`（`updated_at` 自 022 起为 `timestamp without time zone`，该 `date_trunc` 为 IMMUTABLE）。在 20,000 张未结工单（「（合成）」）的 PG18 库上，处理中与待接单两列的首页和游标页均为 `Index Scan` on `ticket_open_updated_idx`，按页序读取，游标元组进入 `Index Cond`，处理中列无排序节点，详见[索引顺序 EXPLAIN](42a-open-index-order-explain.txt)。容量夹具只有约 60 张未结工单，规划器在该规模下仍选位图扫描加排序（约 0.6 ms），属预期。随后三轮静默 100 次 `perf:board` 均通过（文本搜索 `recent` P95 70.74 / 71.00 / 71.82 ms，处理中首页 20.71 / 21.76 / 21.10 ms，待接单首页 31.16 / 31.27 / 31.74 ms），均为计划 A。当前归档为第一轮（`run_id=e9b23778`）。同一 PG18 库上，LF 与 CRLF 两种检出的构建对 075 的 apply、check、rollback、再次 apply 与就绪检查给出同一校验和。
 
 **已修复的主线缺陷。** 会话主题历史页游标的范围竞争及游标无效后的前端恢复，曾使 CI 中 `conversation-inbox.browser` 第 6 例失败；二者由 #211 在 main 上修复并已合并。本地合并后该文件 12/12 通过。
 

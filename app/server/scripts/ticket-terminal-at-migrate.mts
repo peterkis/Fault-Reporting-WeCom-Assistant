@@ -47,13 +47,12 @@ export async function ticketTerminalAtSchemaReady(tx: Pick<PostgresTransaction, 
        SELECT conname,pg_catalog.pg_get_expr(conbin,conrelid) AS predicate FROM pg_catalog.pg_constraint c
        WHERE COALESCE((pg_catalog.to_jsonb(c)->>'conenforced')::boolean,true) AND conrelid=${ticketOid} AND contype='c' AND convalidated
      ), idx AS (
-       SELECT c.relname,pg_catalog.pg_get_expr(i.indpred,i.indrelid) AS predicate,
-         ARRAY(SELECT a.attname::text FROM pg_catalog.unnest(i.indkey) WITH ORDINALITY k(num,pos)
-           JOIN pg_catalog.pg_attribute a ON a.attrelid=i.indrelid AND a.attnum=k.num ORDER BY k.pos) AS keys
+       SELECT pg_catalog.pg_get_indexdef(i.indexrelid) AS definition
        FROM pg_catalog.pg_index i JOIN pg_catalog.pg_class c ON c.oid=i.indexrelid JOIN pg_catalog.pg_am am ON am.oid=c.relam
        WHERE i.indrelid=${ticketOid} AND i.indisvalid AND i.indisready
          AND am.amname='btree' AND NOT i.indisunique AND i.indnkeyatts=2 AND i.indnatts=2
-         AND i.indexprs IS NULL AND i.indoption[0]=3 AND i.indoption[1]=3
+         AND i.indoption[0]=3 AND i.indoption[1]=3
+         AND c.relname IN ('ticket_terminal_idx','ticket_resolved_terminal_idx','ticket_open_updated_idx')
      )
      SELECT m.checksum_sha256,
        (SELECT pg_catalog.count(*)=2 FROM information_schema.columns WHERE table_schema='pilot_ticket' AND table_name='ticket'
@@ -71,12 +70,11 @@ export async function ticketTerminalAtSchemaReady(tx: Pick<PostgresTransaction, 
          AND t.tgargs=(pg_catalog.convert_to('terminal_at','UTF8')||pg_catalog.decode('00','hex')||pg_catalog.convert_to('terminal_epoch_ms','UTF8')||pg_catalog.decode('00','hex'))
          AND ARRAY(SELECT a.attname::text FROM pg_catalog.unnest(t.tgattr) WITH ORDINALITY k(num,pos)
            JOIN pg_catalog.pg_attribute a ON a.attrelid=t.tgrelid AND a.attnum=k.num ORDER BY k.pos)=ARRAY['terminal_at','terminal_epoch_ms'])
-       AND EXISTS(SELECT 1 FROM idx WHERE relname='ticket_terminal_idx' AND keys=ARRAY['terminal_at','id']
-         AND predicate=$expr$(status = ANY (ARRAY['COMPLETED'::text, 'DISMISSED'::text]))$expr$)
-       AND EXISTS(SELECT 1 FROM idx WHERE relname='ticket_resolved_terminal_idx' AND keys=ARRAY['terminal_at','id']
-         AND predicate=$expr$(status = 'RESOLVED'::text)$expr$)
-       AND EXISTS(SELECT 1 FROM idx WHERE relname='ticket_open_updated_idx' AND keys=ARRAY['updated_at','id']
-         AND predicate=$expr$(status <> ALL (ARRAY['RESOLVED'::text, 'COMPLETED'::text, 'DISMISSED'::text]))$expr$) AS ready
+       AND (SELECT pg_catalog.count(*)=3 FROM idx WHERE definition IN (
+         $idx$CREATE INDEX ticket_terminal_idx ON pilot_ticket.ticket USING btree (terminal_at DESC, id DESC) WHERE (status = ANY (ARRAY['COMPLETED'::text, 'DISMISSED'::text]))$idx$,
+         $idx$CREATE INDEX ticket_resolved_terminal_idx ON pilot_ticket.ticket USING btree (terminal_at DESC, id DESC) WHERE (status = 'RESOLVED'::text)$idx$,
+         $idx$CREATE INDEX ticket_open_updated_idx ON pilot_ticket.ticket USING btree (date_trunc('second'::text, updated_at) DESC, id DESC) WHERE (status <> ALL (ARRAY['RESOLVED'::text, 'COMPLETED'::text, 'DISMISSED'::text]))$idx$
+       )) AS ready
      FROM platform.schema_migration m WHERE m.migration_id=$1 AND m.checksum_sha256=$2`,
     [TICKET_TERMINAL_AT_MIGRATION_ID,checksum,SYNC_TRIGGER_NAME],
   );
