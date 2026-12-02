@@ -254,6 +254,10 @@ function fail(code: RealtimeErrorCode): never {
   throw new RealtimeEventLogError(code);
 }
 
+export class RealtimeAppendDeadlock extends RealtimeEventLogError {
+  constructor(){super(REALTIME_ERROR_CODES.storageFailed);}
+}
+
 function isStableError(error: unknown): error is RealtimeEventLogError {
   try {
     if (
@@ -975,6 +979,7 @@ export async function appendRealtimeEvent(input: unknown) {
     }
     return appendResult(existing.event_id, 'REPLAYED');
   } catch (error) {
+    if(safeErrorDataProperty(error,'code')==='40P01')throw new RealtimeAppendDeadlock();
     throw mapStorageError(error);
   }
 }

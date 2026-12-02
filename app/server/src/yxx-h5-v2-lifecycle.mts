@@ -1,3 +1,4 @@
+import {lockWebRequest} from './yxx-web-request-locks.mjs';
 import {createHmac} from 'node:crypto';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {YxxMemberScope,YxxMemberFlags} from './yxx-self-service-authorization.mjs';
@@ -41,6 +42,11 @@ export function createYxxH5Lifecycle({pool,scopeSecret,enabled=false,onUrge=null
   if(typeof scopeSecret!=='string'||Buffer.byteLength(scopeSecret)<32||typeof enabled!=='boolean')h5Fail('YXX_UNAVAILABLE',503);
   async function source(tx:PostgresTransaction,scope:YxxMemberScope,requestRef:string,lock=false):Promise<SourceRow>{
     h5RequestRef(requestRef);
+    if(lock){
+      const visible=await source(tx,scope,requestRef);
+      const id=await lockWebRequest(tx,[requestRef,scope.scopeHash,scope.sourceCorpScope,scope.sourceAppScope],'NO KEY UPDATE','ticket','UPDATE');
+      if(id!==visible.intake_id)h5Fail('YXX_NOT_FOUND',404);
+    }
     const result=await tx.query<SourceRow>(`SELECT b.intake_id::text,i.pilot_ticket_id::text AS ticket_id,b.input_revision::text,
       LEAST(b.retention_until_epoch_ms,i.retention_until_epoch_ms)::text AS retention_epoch,
       t.version AS ticket_version,t.status AS ticket_status,t.current_handling_cycle_id::text AS cycle_id,
@@ -52,8 +58,7 @@ export function createYxxH5Lifecycle({pool,scopeSecret,enabled=false,onUrge=null
       LEFT JOIN LATERAL(SELECT safe_content FROM intake.web_submission s WHERE s.intake_id=i.id AND s.kind='SUBMIT' AND s.retention_until_epoch_ms>platform.physical_epoch_ms() ORDER BY s.input_revision LIMIT 1) initial ON TRUE
       WHERE b.request_ref=$1 AND b.canonical_reporter_binding=$2 AND b.source_corp_scope=$3 AND b.source_app_scope=$4 AND b.proof_ref=$5
        AND i.source_provider='YIXIAOXIU_WEB' AND i.canonical_reporter_binding=b.canonical_reporter_binding AND i.source_app_scope=b.source_app_scope
-       AND b.revoked_at IS NULL AND b.retention_until_epoch_ms>platform.physical_epoch_ms() AND i.retention_until_epoch_ms>platform.physical_epoch_ms()
-      ${lock?'FOR UPDATE OF b,i':''}`,[requestRef,scope.scopeHash,scope.sourceCorpScope,scope.sourceAppScope,scope.proofRef]);
+       AND b.revoked_at IS NULL AND b.retention_until_epoch_ms>platform.physical_epoch_ms() AND i.retention_until_epoch_ms>platform.physical_epoch_ms()`,[requestRef,scope.scopeHash,scope.sourceCorpScope,scope.sourceAppScope,scope.proofRef]);
     return result.rows[0]??h5Fail('YXX_NOT_FOUND',404);
   }
   function roundRef(scope:YxxMemberScope,requestRef:string,round:CompletedTicketRound){
@@ -123,7 +128,6 @@ export function createYxxH5Lifecycle({pool,scopeSecret,enabled=false,onUrge=null
       FROM intake.web_command_receipt WHERE scope_hash=$1 AND client_command_id=$2::uuid`,[input.scope.scopeHash,value.client_command_id])).rows[0];
     if(previous){if(previous.command_hash!==hash||previous.command_kind!==purpose||previous.result_request_ref!==input.requestRef||previous.h5_result===null)h5Fail('YXX_COMMAND_CONFLICT',409);await beforeCommit(tx,input);return {...previous.h5_result,replayed:true};}
     if(!original.ticket_id)h5Fail('YXX_CONFLICT',409);
-    await tx.query('SELECT id FROM pilot_ticket.ticket WHERE id=$1::uuid FOR UPDATE',[original.ticket_id]);
     const current=await source(tx,input.scope,input.requestRef);if(current.ticket_version!==value.expected_ticket_version)h5Fail('YXX_VERSION_CONFLICT',409);
     if(input.onNewCommand&&await input.onNewCommand({value,transaction:tx})!==true)h5Fail('YXX_MEMBER_QUOTA_EXCEEDED',429);
     const now=await clock(tx);let urgeFact:H5UrgeFact|null=null;

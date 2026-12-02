@@ -1,4 +1,7 @@
-import type { PostgresPool, PostgresTransaction } from './platform/postgres-pool.mjs';
+import {isPostgresDeadlock,withCommandDeadlocks} from './platform/postgres-pool.mjs';
+import {withRealtimeTail} from './workbench-realtime-tail.mjs';
+import {RealtimeAppendDeadlock} from './p2-003-realtime-event-log.mjs';
+import type { PostgresPool, PostgresTransaction, PostgresQueryRow } from './platform/postgres-pool.mjs';
 export interface LedgerCommand { client_command_id: string; action: string; ticket_id?: string | null; review_id?: string | null; source_intake_id?: string | null; session_id?: string | null; expected_version?: number | null; expected_session_row_version?: number | string | null }
 export interface LedgerContext { principal: { principal_id: string } }
 export interface LedgerSuccess { ok: true; ticket_version?: number; ticket_event_id?: string; control_event_id?: string | null }
@@ -6,7 +9,25 @@ export interface LedgerFailure { ok: false; error: { code: string; retryable: bo
 // A committed DB snapshot follows the ledger write contract, but its consumer-specific payload is unknown.
 export type StoredLedgerSuccess = LedgerSuccess & Record<string, unknown>;
 export type LedgerResult<R extends LedgerSuccess> = (R & { replayed: false }) | (StoredLedgerSuccess & { replayed: true }) | LedgerFailure;
-export interface LedgerExecution<C extends LedgerContext, R extends LedgerSuccess, D extends LedgerCommand = LedgerCommand> { command: D; receiptType?:'WORKBENCH_INTAKE_CLOSE'|'WORKBENCH_INTAKE_RESTORE'|'WORKBENCH_SUPPLEMENT_FOLLOW_UP'|'CONVERSATION_DELIVERY_RETRY'|'CONVERSATION_DELIVERY_RECONCILE'|'WORKBENCH_ITEM_FOLLOW'|'WORKBENCH_TICKET_TAKEOVER_COMPLETION'|'WORKBENCH_TICKET_TAKEOVER'|'WORKBENCH_FOLLOW_UP_SCHEDULE'|'WORKBENCH_INTERNAL_NOTE'|'WORKBENCH_STAFF_COMPLETION'|'WORKBENCH_TICKET_ASSIGNMENT'|'WORKBENCH_TICKET_UNASSIGN'|'WORKBENCH_TICKET_RETURN_TO_DISPATCH'|'WORKBENCH_MANUAL_REPORT'; authorize: (transaction: PostgresTransaction) => Promise<C>; afterReceiptLock?: (transaction:PostgresTransaction)=>Promise<unknown>; run: (transaction: PostgresTransaction, context: C) => Promise<R> }
+export interface LedgerExecution<C extends LedgerContext, R extends LedgerSuccess, D extends LedgerCommand = LedgerCommand> { command: D; receiptType?:'WORKBENCH_INTAKE_CLOSE'|'WORKBENCH_INTAKE_RESTORE'|'WORKBENCH_SUPPLEMENT_FOLLOW_UP'|'CONVERSATION_DELIVERY_RETRY'|'CONVERSATION_DELIVERY_RECONCILE'|'WORKBENCH_ITEM_FOLLOW'|'WORKBENCH_TICKET_TAKEOVER_COMPLETION'|'WORKBENCH_TICKET_TAKEOVER'|'WORKBENCH_FOLLOW_UP_SCHEDULE'|'WORKBENCH_INTERNAL_NOTE'|'WORKBENCH_STAFF_COMPLETION'|'WORKBENCH_TICKET_ASSIGNMENT'|'WORKBENCH_TICKET_UNASSIGN'|'WORKBENCH_TICKET_RETURN_TO_DISPATCH'|'WORKBENCH_MANUAL_REPORT'; authorize: (transaction: PostgresTransaction, parentLocks: PostgresTransaction) => Promise<C>; afterReceiptLock?: (transaction:PostgresTransaction)=>Promise<unknown>; beforeCommit?: (transaction:PostgresTransaction)=>Promise<unknown>; run: (transaction: PostgresTransaction, context: C) => Promise<R> }
+function deadlock(error:unknown){return error instanceof RealtimeAppendDeadlock||isPostgresDeadlock(error);}
+export function commandStorage<Result>(operation:()=>Promise<Result>):Promise<Result>{
+  return withCommandDeadlocks(operation).catch(rethrowCommandStorageFailure);
+}
+function rethrowCommandStorageFailure(error:unknown):never{
+  if(deadlock(error))throw new WorkbenchError(WORKBENCH_ERROR_CODES.storageFailed,503);
+  throw error;
+}
+function preReceiptParentLocks(tx:PostgresTransaction):PostgresTransaction{
+  return {async query<Row extends PostgresQueryRow>(sql:string,values?:unknown[]){
+    try{return await tx.query<Row>(sql,values);}
+    catch(error){
+      if(typeof error==='object'&&error!==null&&'code' in error&&(error.code==='55P03'||error.code==='57014'))
+        throw new WorkbenchError(WORKBENCH_ERROR_CODES.storageFailed,503);
+      throw error;
+    }
+  }};
+}
 interface ReceiptRow { id: string; command_hash: string; state: string; result_snapshot: StoredLedgerSuccess; error_code: string; retryable: boolean }
 
 import { failP2016,hashP2016,publicP2016,transactionP2016,P2016_ERROR_CODES,uuidP2016,versionP2016,codeP2016 } from './p2-016-domain-contracts.mjs';
@@ -14,7 +35,7 @@ import type {P2016InternalNoteReceipt} from '../../../contracts/p2_016_contracts
 import type {P2016ReopenReceipt} from '../../../contracts/p2_016_contracts.js';
 import {reopenRoundsSchemaReady} from './ticket-reopen-rounds.mjs';
 import type {P2016ConversationHandlingAcknowledgement} from '../../../contracts/p2_016_contracts.js';
-import { WorkbenchError } from './p2-006-workbench-query.mjs';
+import { WORKBENCH_ERROR_CODES,WorkbenchError } from './p2-006-workbench-query.mjs';
 import type {BotReporterFeedbackResult} from '../../../contracts/bot_reporter_feedback_contracts.js';
 import {exactP2016} from './p2-016-domain-contracts.mjs';
 import type {WaitingAction,WaitingAcknowledgement} from '../../../contracts/workbench_waiting_contracts.js';
@@ -53,7 +74,7 @@ export async function commitBotFeedbackCommandInTransaction({transaction:tx,comm
   [botFeedbackScope(commandScope),uuidP2016(commandId),commandHash,uuidP2016(ticketId),versionP2016(expectedVersion),safe.ticket.version,uuidP2016(eventId),JSON.stringify(safe)]);
 }
 
-export function createP2016CommandLedger({pool}: { pool: Pick<PostgresPool, 'connect'> }) {
+export function createP2016CommandLedger({pool,orderedParents=false}: { pool: Pick<PostgresPool, 'connect'>;orderedParents?:boolean }) {
   return Object.freeze({
     async waitingAcknowledgement({ticketId,commandId,action,authorize}:{ticketId:string;commandId:string;action:WaitingAction|'restore';authorize:(transaction:PostgresTransaction)=>Promise<LedgerContext>}):Promise<WaitingAcknowledgement>{
       return transactionP2016(pool,async transaction=>{
@@ -125,10 +146,10 @@ export function createP2016CommandLedger({pool}: { pool: Pick<PostgresPool, 'con
         failP2016('ACTION_FAILED',503);
       });
     },
-    async execute<C extends LedgerContext, R extends LedgerSuccess, D extends LedgerCommand>({command,receiptType,authorize,afterReceiptLock,run}: LedgerExecution<C, R, D>): Promise<LedgerResult<R>> {
-      return transactionP2016(pool,async tx=>{
+    async execute<C extends LedgerContext, R extends LedgerSuccess, D extends LedgerCommand>({command,receiptType,authorize,afterReceiptLock,beforeCommit,run}: LedgerExecution<C, R, D>): Promise<LedgerResult<R>> {
+      const operation=()=>transactionP2016(pool,async tx=>{
         // Authorization precedes every receipt lookup, including a replay.
-        const context=await authorize(tx);
+        let context=await authorize(tx,orderedParents?preReceiptParentLocks(tx):tx);
         const conversation=receiptType==='CONVERSATION_DELIVERY_RETRY'||receiptType==='CONVERSATION_DELIVERY_RECONCILE';
         const scope=(conversation?'P2_006_DELIVERY:':'P2_016:')+context.principal.principal_id;
         const hash=hashP2016(command);
@@ -148,30 +169,35 @@ export function createP2016CommandLedger({pool}: { pool: Pick<PostgresPool, 'con
         const selected=await tx.query<ReceiptRow>(`SELECT id::text,command_hash,state,result_snapshot,error_code,retryable
           FROM pilot_ticket.ticket_command_receipt WHERE command_scope=$1 AND client_command_id=$2::uuid FOR UPDATE`,[scope,command.client_command_id]);
         const receipt=(selected.rows[0] as (typeof selected.rows)[number]);
-        await afterReceiptLock?.(tx);
+        if(afterReceiptLock)await afterReceiptLock(tx);
+        else if(orderedParents)context=await authorize(tx,tx);
         if(receipt.command_hash!==hash)failP2016('COMMAND_CONFLICT',409);
         if(receipt.state==='COMMITTED')return publicP2016({...receipt.result_snapshot,replayed:true});
         if(receipt.state==='FAILED')return publicP2016({ok:false,error:{code:receipt.error_code,retryable:receipt.retryable},replayed:true});
         await tx.query('SAVEPOINT p2016_business');
+        let outcome:LedgerResult<R>;
         try {
-          const result=publicP2016(await run(tx,context));
+          const result=publicP2016(orderedParents?await withRealtimeTail(tx,()=>run(tx,context)):await run(tx,context));
           if(result.ok!==true)failP2016('ACTION_FAILED',409);
           await tx.query(`UPDATE pilot_ticket.ticket_command_receipt SET state='COMMITTED',result_snapshot=$2::jsonb,
             result_ticket_version=$3,result_ticket_event_id=$4::uuid,result_control_event_id=$5::uuid,
             updated_at=platform.local_now(),completed_at=platform.local_now() WHERE id=$1::uuid`,
           [receipt.id,JSON.stringify(result),result.ticket_version??null,result.ticket_event_id??null,result.control_event_id??null]);
           await tx.query('RELEASE SAVEPOINT p2016_business');
-          return publicP2016({...result,replayed:false});
+          outcome=publicP2016({...result,replayed:false});
         } catch(error) {
+          if(orderedParents&&deadlock(error))throw error;
           await tx.query('ROLLBACK TO SAVEPOINT p2016_business');
           const known=(error instanceof WorkbenchError&&P2016_ERROR_CODES.includes(error.code)) || ['TICKET_VERSION_CONFLICT','INVALID_STATE_TRANSITION','FORBIDDEN'].includes((error as { code?: string } | null | undefined)?.code as string);
           const code=['P2_015_COMMAND_CONFLICT','P2_015_VERSION_CONFLICT'].includes((error as { code?: string } | null | undefined)?.code as string)
             ? 'P2_016_VERSION_CONFLICT' : known?(error as { code: string }).code:'P2_016_ACTION_FAILED';
           await tx.query(`UPDATE pilot_ticket.ticket_command_receipt SET state='FAILED',error_code=$2,retryable=false,
             updated_at=platform.local_now(),completed_at=platform.local_now() WHERE id=$1::uuid`,[receipt.id,code]);
-          return publicP2016({ok:false,error:{code,retryable:false},replayed:false});
+          outcome=publicP2016({ok:false,error:{code,retryable:false},replayed:false});
         }
+        await beforeCommit?.(tx);return outcome;
       });
+      return orderedParents?commandStorage(operation):operation();
     },
   });
 }

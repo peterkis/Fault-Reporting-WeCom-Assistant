@@ -9,8 +9,9 @@ import {transactionP2016,failP2016} from '../src/p2-016-domain-contracts.mjs';
 
 export const FOLLOW_UP_MIGRATION_ID='049_workbench_follow_up_schedules';
 const file=new URL('../../../database/migrations/049_workbench_follow_up_schedules.sql',import.meta.url);
-export async function followUpSchemaReady(queryable:PostgresTransaction):Promise<boolean>{
-  const checksum=createHash('sha256').update(await readFile(file,'utf8')).digest('hex');
+export async function followUpChecksum(){return createHash('sha256').update(await readFile(file,'utf8')).digest('hex');}
+export async function followUpSchemaReady(queryable:PostgresTransaction,prepared?:string):Promise<boolean>{
+  const checksum=prepared??await followUpChecksum();
   const result=await queryable.query<{checksum_sha256:unknown;current_table:unknown;revision_table:unknown;current_time_pair:boolean;revision_time_pair:boolean}>(`SELECT checksum_sha256,
     to_regclass('pilot_ticket.follow_up_schedule')::text AS current_table,to_regclass('pilot_ticket.follow_up_schedule_revision')::text AS revision_table,
     EXISTS(SELECT 1 FROM pg_constraint c WHERE c.conrelid=to_regclass('pilot_ticket.follow_up_schedule')

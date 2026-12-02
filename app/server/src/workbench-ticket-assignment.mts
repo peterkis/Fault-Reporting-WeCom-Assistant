@@ -1,10 +1,11 @@
+import {lockCommandTicket} from './workbench-command-parents.mjs';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {P2016TicketQuery,P2016TicketRow} from './p2-016-ticket-query.mjs';
 import type {WorkbenchPrincipal} from './p2-006-workbench-authorization.mjs';
 import type {HandlingCycle,SelfHandlingHooks} from './workbench-ticket-self-handling.mjs';
 import {selfHandlingSchemaReady} from './workbench-ticket-self-handling.mjs';
 import {createTicketActionService} from './p1-006-ticket-state-actions.mjs';
-import {createP2016CommandLedger} from './p2-016-ticket-command-ledger.mjs';
+import {createP2016CommandLedger,commandStorage} from './p2-016-ticket-command-ledger.mjs';
 import {transferTicketAssignmentP2016} from './p2-016-ticket-assignment.mjs';
 import {lockP2016Realtime} from './p2-016-realtime-appender.mjs';
 import {exactP2016,uuidP2016,versionP2016,codeP2016,failP2016,guardP2016,publicP2016,transactionP2016,P2016_ERROR_CODES} from './p2-016-domain-contracts.mjs';
@@ -35,7 +36,7 @@ export async function assignmentCycle(transaction:PostgresTransaction,ticketId:s
   return result.rows[0]??null;
 }
 export function createTicketAssignmentService({pool,query,controlService=null,enabled=false,...hooks}:{pool:PostgresPool;query:P2016TicketQuery;controlService?:Pick<ReturnType<typeof createConversationControlService>,'takeoverSessionInTransaction'|'transferAssignmentInTransaction'>|null;enabled?:boolean}&SelfHandlingHooks){
-  const ledger=createP2016CommandLedger({pool});
+  const ledger=createP2016CommandLedger({pool,orderedParents:true});
   return Object.freeze({
     async acknowledgement({authContext,ticketId:inputTicket,commandId:inputCommand}:{authContext:unknown;ticketId:unknown;commandId:unknown}):Promise<P2016AssignmentAcknowledgement>{
       guardP2016(enabled);const ticketId=uuidP2016(inputTicket),commandId=uuidP2016(inputCommand);if(!await selfHandlingSchemaReady(pool))failP2016('ASSIGNMENT_UNAVAILABLE',503);
@@ -49,11 +50,12 @@ export function createTicketAssignmentService({pool,query,controlService=null,en
       });
     },async perform({authContext,command:input}:{authContext:unknown;command:unknown}){
     guardP2016(enabled);const command=normalizeTicketAssignmentCommand(input);
-    if(!await selfHandlingSchemaReady(pool))failP2016('ASSIGNMENT_UNAVAILABLE',503);
-    return ledger.execute({command,receiptType:'WORKBENCH_TICKET_ASSIGNMENT',authorize:async transaction=>{
+    if(!await commandStorage(()=>selfHandlingSchemaReady(pool)))failP2016('ASSIGNMENT_UNAVAILABLE',503);
+    return ledger.execute({command,receiptType:'WORKBENCH_TICKET_ASSIGNMENT',authorize:async(transaction,parentLocks)=>{
       await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction});
       // Follow the integrated stream mutex order before receipt foreign-key locks.
       await lockP2016Realtime(transaction);
+      await lockCommandTicket(parentLocks,command.ticket_id);
       const current=await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction});
       // A committed reply still contains selected Session references. Reauthorize READ before every receipt lookup;
       // replay does not reacquire the TRANSFER write authority that the original command handed off.

@@ -165,7 +165,7 @@ export function createP2016TicketQuery({pool,enabled=false,workbenchAssignmentHi
   }
   async function authorizedTicket({authContext,ticketId,transaction=pool,lock=false}: TicketQueryInput) {
     const p=await principal(authContext,transaction);const predicate=ticketPredicateP2016(p,2);
-    const q=await transaction.query<P2016TicketRow>(`SELECT ${ticketFieldsP2016} FROM pilot_ticket.ticket t WHERE t.id=$1::uuid AND ${predicate.sql}${lock?' FOR UPDATE OF t':''}`,[uuidP2016(ticketId),...predicate.values]);
+    const q=await transaction.query<P2016TicketRow>(`SELECT ${ticketFieldsP2016} FROM pilot_ticket.ticket t WHERE t.id=$1::uuid AND ${predicate.sql}${lock?' FOR NO KEY UPDATE OF t':''}`,[uuidP2016(ticketId),...predicate.values]);
     if(q.rowCount!==1)failP2016('NOT_FOUND',404);return {principal:p,ticket:(q.rows[0] as (typeof q.rows)[number])};
   }
   return Object.freeze({

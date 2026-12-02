@@ -1,10 +1,10 @@
 import type { PostgresTransaction, PostgresPool } from './platform/postgres-pool.mjs';
-import type { RuleFirstOrchestrator } from './p2-015-rule-first-orchestrator.mjs';
+import {WorkerClaimChanged,type LockedWorkerParents,type RuleFirstOrchestrator} from './p2-015-rule-first-orchestrator.mjs';
 export interface WorkerInput { feature_flags?: unknown; batch_size?: number; now_epoch_ms?: string; signal?: AbortSignal | undefined }
 export interface WebWorkerResult { processed?: number; claimed?: number; pending?: boolean; error_code?: string; results?: unknown[] }
 export interface WebWorkerPort { processPendingFromWorker(input: { batchSize: number; nowEpochMs: string; signal?: AbortSignal | undefined }): Promise<WebWorkerResult> }
 export interface DirectorySyncPort { runIfDue(input: { signal?: AbortSignal | undefined }): Promise<{ status: string; [key: string]: unknown }> }
-export interface WorkerOptions { pool: PostgresPool; orchestrator: Pick<RuleFirstOrchestrator, 'preparePersistedIntake' | 'processInTransaction'>; webOrchestrator?: WebWorkerPort | null; directorySyncJob?: DirectorySyncPort | null; beforeClaim?: ((transaction: PostgresTransaction) => Promise<unknown>) | null; afterBatch?: (() => Promise<unknown>) | null; pollMilliseconds?: number }
+export interface WorkerOptions { pool: PostgresPool; orchestrator: Pick<RuleFirstOrchestrator, 'preparePersistedIntake' | 'processInTransaction'>; webOrchestrator?: WebWorkerPort | null; directorySyncJob?: DirectorySyncPort | null; beforeClaim?: ((transaction: PostgresTransaction,intakeId:string,reporterHash:string) => Promise<false|LockedWorkerParents>) | null; afterBatch?: (() => Promise<unknown>) | null; pollMilliseconds?: number }
 export type WorkerBatchResult = { processed: 0; claimed: 0; disabled: true; model_provider_calls: 0; directory_sync?: { status: string; [key: string]: unknown } | null } | { processed: number; claimed: number; disabled: false; results: unknown[]; web_result: WebWorkerResult | null; model_provider_calls: 0; batch_size: number; directory_sync?: { status: string; [key: string]: unknown } | null };
 export type PostBatchMaintenanceError = Error & { code: 'P2_015_POST_BATCH_MAINTENANCE_FAILED'; accepted_batch_committed: true; processed: number };
 export type P2015Worker = ReturnType<typeof createP2015Worker>;
@@ -108,17 +108,18 @@ export function createP2015Worker({ pool, orchestrator, webOrchestrator = null,
       claimed += 1;
       const prepared = await orchestrator.preparePersistedIntake(candidate.id);
       const result = await withTransaction(pool, async (transaction) => {
-        if (beforeClaim) await beforeClaim(transaction);
+        const lockedParents=await beforeClaim?.(transaction,candidate.id,prepared.reporter_hash);
+        if(lockedParents===false)return null;
         const claim = await transaction.query(
           `SELECT current_intake.id::text FROM intake.service_intake current_intake WHERE current_intake.id=$1::uuid
             AND current_intake.status<>'DISMISSED'
-            FOR UPDATE SKIP LOCKED`, [candidate.id],
+            FOR NO KEY UPDATE SKIP LOCKED`, [candidate.id],
         );
         if (claim.rowCount !== 1) return null;
-        return orchestrator.processInTransaction({ transaction, intakeId: candidate.id,
+        return orchestrator.processInTransaction({ transaction,...(lockedParents?{lockedParents}:{}), intakeId: candidate.id,
           profile: prepared.profile, reporterHash: prepared.reporter_hash, flags,
           traceId: `p2-015-worker-${prepared.primary_message_id}` });
-      });
+      }).catch((error:unknown)=>{if(error instanceof WorkerClaimChanged)return null;throw error;});
       if (result) {
         processed += 1;
         results.push({ service_intake_id: candidate.id, decision_id: result.decision.id,

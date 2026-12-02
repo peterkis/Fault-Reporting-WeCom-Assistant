@@ -1,3 +1,4 @@
+import {AsyncLocalStorage} from 'node:async_hooks';
 import { Pool, Client } from 'pg';
 import { types as utilTypes } from 'node:util';
 import { stringPreservingPgTypes } from './postgres-types.mjs';
@@ -48,6 +49,18 @@ export type PostgresClient<T extends ClientTarget = Client> = Omit<T, 'query' | 
 };
 
 export const POSTGRES_TIME_SESSION_OPTIONS = '-c timezone=Asia/Shanghai -c datestyle=ISO,YMD';
+
+export function isPostgresDeadlock(error:unknown):boolean {
+  return typeof error==='object'&&error!==null&&'code' in error&&error.code==='40P01';
+}
+
+const commandDeadlocks=new AsyncLocalStorage<boolean>();
+export function withCommandDeadlocks<Result>(operation:()=>Promise<Result>){
+  return commandDeadlocks.run(true,operation);
+}
+export function propagateCommandDeadlock(error:unknown){
+  if(commandDeadlocks.getStore()&&isPostgresDeadlock(error))throw error;
+}
 
 export class PostgresBoundaryError extends TypeError {
   declare code: string;

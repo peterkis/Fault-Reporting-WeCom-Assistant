@@ -1,3 +1,4 @@
+import {lockCommandTicket} from './workbench-command-parents.mjs';
 import type {createWeComWorkbenchAuthentication} from './p2-016-workbench-wecom-auth.mjs';
 import {WorkbenchError,WORKBENCH_ERROR_CODES} from './p2-006-workbench-query.mjs';
 import type { PostgresPool, PostgresTransaction } from './platform/postgres-pool.mjs';
@@ -18,7 +19,7 @@ import { createTicketActionService } from './p1-006-ticket-state-actions.mjs';
 import { createP2016TicketQuery,ticketActionAllowedP2016,ticketPredicateP2016 } from './p2-016-ticket-query.mjs';
 import {normalizeClosingInput} from './service-closure-records.mjs';
 import {assertEpochMsString} from './platform/time-contract.mjs';
-import { createP2016CommandLedger } from './p2-016-ticket-command-ledger.mjs';
+import { commandStorage,createP2016CommandLedger } from './p2-016-ticket-command-ledger.mjs';
 import { lockP2016Realtime } from './p2-016-realtime-appender.mjs';
 import {completedTicketRound,reopenCompletedRound,reopenRoundsSchemaReady,unassignedReopenedRound} from './ticket-reopen-rounds.mjs';
 import { transferTicketAssignmentP2016 } from './p2-016-ticket-assignment.mjs';
@@ -58,7 +59,7 @@ export function createP2016TicketCommandFacade({pool,enabled=false,ticketStaffCo
   if(typeof ticketStaffCompletionEnabled!=='boolean')failP2016('FLAG_INVALID',503);
   if(typeof ticketTakeoverCompletionEnabled!=='boolean')failP2016('FLAG_INVALID',503);
   if(typeof ticketWaitingActionsEnabled!=='boolean')failP2016('FLAG_INVALID',503);
-  const ledger=createP2016CommandLedger({pool});
+  const ledger=createP2016CommandLedger({pool,orderedParents:true});
   return Object.freeze({
     async restoreAcknowledgement({authContext,ticketId,commandId}:{authContext:unknown;ticketId:unknown;commandId:unknown}){
       guardP2016(enabled);return ledger.waitingAcknowledgement({ticketId:uuidP2016(ticketId),commandId:uuidP2016(commandId),action:'restore',authorize:async transaction=>{
@@ -96,15 +97,16 @@ export function createP2016TicketCommandFacade({pool,enabled=false,ticketStaffCo
       const currentAuthority=cycleAware||['reopen','dismiss','restore'].includes(command.action);
       if(cycleAware){
         if(command.action!=='dismiss'&&(typeof command.note!=='string'||!command.note.trim()||command.external_visible!==false))failP2016();
-        if(!await selfHandlingSchemaReady(pool))failP2016('SELF_HANDLING_UNAVAILABLE',503);
+        if(!await commandStorage(()=>selfHandlingSchemaReady(pool)))failP2016('SELF_HANDLING_UNAVAILABLE',503);
       }
       return ledger.execute({command,...(internalNote?{receiptType:'WORKBENCH_INTERNAL_NOTE' as const}:{}),
         ...(currentAuthority?{afterReceiptLock:(transaction:PostgresTransaction)=>query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction})}:{}),
-        authorize:async transaction=>{
+        authorize:async(transaction,parentLocks)=>{
           let context=await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction});
           if(ticketReopenRoundsEnabled&&!await reopenRoundsSchemaReady(transaction))failP2016('ACTION_FAILED',503);
           // All facade commands share stream-before-receipt ordering, including legacy default-off actions.
           if(realtimeProjector?.lock)await realtimeProjector.lock(transaction);else await lockP2016Realtime(transaction);
+          await lockCommandTicket(parentLocks,command.ticket_id);
           context=await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction});
           if(command.session_id){
             const q=await transaction.query('SELECT service_intake_id::text FROM conversation.session WHERE id=$1::uuid',[command.session_id]);

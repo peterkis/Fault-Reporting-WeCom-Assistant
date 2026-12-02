@@ -1,3 +1,5 @@
+import {withCommandDeadlocks} from './platform/postgres-pool.mjs';
+import {lockWebRequest} from './yxx-web-request-locks.mjs';
 import {createHmac} from 'node:crypto';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {YxxMemberScope,YxxMemberFlags} from './yxx-self-service-authorization.mjs';
@@ -28,12 +30,16 @@ export function createYxxSelfServiceFeedback({pool,scopeSecret}:{pool:PostgresPo
  async function ready(tx:PostgresTransaction){if(!await reopenRoundsSchemaReady(tx))fail('YXX_UNAVAILABLE',503);}
  async function source(tx:PostgresTransaction,scope:YxxMemberScope,requestRef:string,lock=false):Promise<WebSource>{
   ref(requestRef);
+    if(lock){
+      const visible=await source(tx,scope,requestRef);
+      const id=await lockWebRequest(tx,[requestRef,scope.scopeHash,scope.sourceCorpScope,scope.sourceAppScope],'UPDATE','ticket');
+      if(id!==visible.intake_id)fail('YXX_NOT_FOUND',404);
+    }
   const result=await tx.query<WebSource>(`SELECT b.intake_id::text,i.pilot_ticket_id::text AS ticket_id,b.input_revision::text
    FROM intake.web_request_binding b JOIN intake.service_intake i ON i.id=b.intake_id
    WHERE b.request_ref=$1 AND b.canonical_reporter_binding=$2 AND b.source_corp_scope=$3 AND b.source_app_scope=$4 AND b.proof_ref=$5
     AND i.source_provider='YIXIAOXIU_WEB' AND i.source_app_scope=b.source_app_scope AND i.canonical_reporter_binding=b.canonical_reporter_binding
-    AND b.revoked_at IS NULL AND b.retention_until_epoch_ms>platform.physical_epoch_ms() AND i.retention_until_epoch_ms>platform.physical_epoch_ms()
-   ${lock?'FOR UPDATE OF b,i':''}`,[requestRef,scope.scopeHash,scope.sourceCorpScope,scope.sourceAppScope,scope.proofRef]);
+    AND b.revoked_at IS NULL AND b.retention_until_epoch_ms>platform.physical_epoch_ms() AND i.retention_until_epoch_ms>platform.physical_epoch_ms()`,[requestRef,scope.scopeHash,scope.sourceCorpScope,scope.sourceAppScope,scope.proofRef]);
   if(!result.rows[0])fail('YXX_NOT_FOUND',404);return result.rows[0];
  }
  function roundRef(scope:YxxMemberScope,requestRef:string,round:CompletedTicketRound){return createHmac('sha256',scopeSecret).update(JSON.stringify(['WEB_FEEDBACK',scope.scopeHash,scope.sourceCorpScope,scope.sourceAppScope,requestRef,round.id,round.staff_completion_event_id])).digest().subarray(0,24).toString('base64url');}
@@ -56,7 +62,7 @@ export function createYxxSelfServiceFeedback({pool,scopeSecret}:{pool:PostgresPo
   return {schema_version:1,can_feedback:true,completed_round_ref:roundRef(member.scope,requestRef,round),completed_round_no:round.cycle_no,ticket_version:round.version,rejection:null};
  }
  async function acceptInTransaction({scope,requestRef,input,transaction:tx,onNewCommand,onBeforeCommit}:FeedbackStoreInput & {transaction:PostgresTransaction}):Promise<YxxFeedbackResult>{
-  const value=parseYxxFeedbackInput(input);await ready(tx);
+  const value=parseYxxFeedbackInput(input);await withCommandDeadlocks(()=>ready(tx));
   // Same mutex as W/T11 before any source row, command receipt FK or Ticket lock.
   await lockP2016Realtime(tx);await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))',[scope.scopeHash+':'+value.client_command_id]);
   const original=await source(tx,scope,requestRef,true);
@@ -69,7 +75,6 @@ export function createYxxSelfServiceFeedback({pool,scopeSecret}:{pool:PostgresPo
    await beforeCommit();return {...previous.feedback_result,replayed:true};
   }
   if(!original.ticket_id)fail('YXX_ROUND_NOT_COMPLETED');
-  await tx.query('SELECT id FROM pilot_ticket.ticket WHERE id=$1::uuid FOR UPDATE',[original.ticket_id]);
   const round=await completedTicketRound(tx,original.ticket_id);
   if(!round||round.source_intake_id!==original.intake_id||roundRef(scope,requestRef,round)!==value.completed_round_ref)fail('YXX_ROUND_CONFLICT');
   if(round.version!==value.expected_ticket_version)fail('YXX_VERSION_CONFLICT');

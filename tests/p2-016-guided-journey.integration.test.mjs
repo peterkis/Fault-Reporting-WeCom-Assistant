@@ -75,6 +75,53 @@ test('P2-016 group-to-direct unique binding preserves Journey; ambiguous, consum
   }});
 });
 
+test('guided continuation still ISSUED at lock release cannot bind after its physical deadline',async()=>{
+  await withP2016IsolatedDatabase({databaseUrl:process.env.PILOT_DATABASE_URL,purpose:'guidedexpiry',run:async({pool,databaseUrl})=>{
+    await applyThrough030({pool,databaseUrl});await migrateP2016({databaseUrl});
+    const worker=createP2016OrchestrationWorker({pool,identityHmacKey:'synthetic-guided-identity-key',
+      notifications:createP2016TicketNotificationProjector({enabled:true}),realtime:createP2016RealtimeProjector({pool,enabled:true})});
+    await seedPersistedIntake({pool,text:'系统不行',tag:'guided-expiry-（合成）'});
+    assert.equal((await worker.processDueBatch({feature_flags:flags})).processed,1);
+    const direct=await seedPersistedIntake({pool,text:'处方提交不了（合成）',chatType:'single'});
+    const gate=await pool.connect();let pending;
+    try{
+      const deadline=String(Date.now()+4000);
+      const issued=await gate.query("UPDATE intake.continuation_ref SET expires_epoch_ms=$1,expires_at=platform.local_from_epoch_ms($1) WHERE state='ISSUED' RETURNING id",[deadline]);
+      assert.equal(issued.rowCount,1);await gate.query('BEGIN');
+      await gate.query('SELECT id FROM intake.continuation_ref WHERE id=$1 FOR NO KEY UPDATE',[issued.rows[0].id]);
+      const pid=(await gate.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
+      pending=worker.processDueBatch({feature_flags:flags});void pending.catch(()=>{});
+      const until=Date.now()+5000;
+      for(;;){
+        const waiter=await pool.query("SELECT pid FROM pg_stat_activity WHERE datname=current_database() AND query LIKE '%intake.continuation_ref%' AND $1=ANY(pg_blocking_pids(pid))",[pid]);
+        if(waiter.rowCount===1)break;
+        assert.ok(Date.now()<until,'worker must wait for the issued continuation');await new Promise(resolve=>setTimeout(resolve,10));
+      }
+      while(!(await gate.query('SELECT platform.physical_epoch_ms()>=$1::bigint AS expired',[deadline])).rows[0].expired)await new Promise(resolve=>setTimeout(resolve,20));
+      await gate.query('COMMIT');await assert.rejects(pending,{code:'P2_016_GUIDED_ASSOCIATION_CONFLICT'});
+      assert.deepEqual((await pool.query('SELECT state,target_leg_id FROM intake.continuation_ref WHERE id=$1',[issued.rows[0].id])).rows,[{state:'ISSUED',target_leg_id:null}]);
+      assert.equal((await pool.query('SELECT id FROM intake.channel_leg WHERE source_intake_id=$1',[direct.intakeId])).rowCount,0);
+    }finally{await gate.query('ROLLBACK');gate.release();await pending?.catch(()=>{});}
+  }});
+});
+
+test('guided worker defers a changed parent set until a new claim locks the surviving journey',async()=>{
+  await withP2016IsolatedDatabase({databaseUrl:process.env.PILOT_DATABASE_URL,purpose:'guidedset',run:async({pool,databaseUrl})=>{
+    await applyThrough030({pool,databaseUrl});await migrateP2016({databaseUrl});
+    let clock=Date.now(),armed=false,calls=0;
+    const worker=createP2016OrchestrationWorker({pool,identityHmacKey:'synthetic-guided-identity-key',
+      now:()=>String(armed&&++calls>2?clock+60001:clock),notifications:createP2016TicketNotificationProjector({enabled:true}),realtime:createP2016RealtimeProjector({pool,enabled:true})});
+    const first=await seedPersistedIntake({pool,text:'系统不行',tag:'早到期（合成）'}),second=await seedPersistedIntake({pool,text:'系统不行',tag:'仍有效（合成）'});
+    assert.equal((await worker.processDueBatch({feature_flags:flags})).processed,2);clock=Date.now();
+    await pool.query('UPDATE intake.continuation_ref r SET expires_at=platform.local_from_epoch_ms($2),expires_epoch_ms=$2 FROM intake.contact_journey j WHERE r.journey_id=j.id AND j.origin_intake_id=$1',[first.intakeId,String(clock+60000)]);
+    const direct=await seedPersistedIntake({pool,text:'处方提交不了（合成）',chatType:'single'});
+    const legs=()=>pool.query('SELECT j.origin_intake_id FROM intake.channel_leg l JOIN intake.contact_journey j ON j.id=l.journey_id WHERE l.source_intake_id=$1',[direct.intakeId]);
+    armed=true;assert.equal((await worker.processDueBatch({feature_flags:flags})).processed,0);assert.ok(calls>2);
+    assert.equal((await legs()).rowCount,0);assert.equal((await pool.query('SELECT 1 FROM intake.deterministic_decision WHERE service_intake_id=$1',[direct.intakeId])).rowCount,0);
+    assert.equal((await worker.processDueBatch({feature_flags:flags})).processed,1);assert.deepEqual((await legs()).rows,[{origin_intake_id:second.intakeId}]);
+  }});
+});
+
 test('P2-016 later same-group description preserves the recorded entry mode instead of rejecting the Journey',async()=>{
   await withP2016IsolatedDatabase({databaseUrl:process.env.PILOT_DATABASE_URL,purpose:'p2016entry',run:async({pool,databaseUrl})=>{
     await applyThrough030({pool,databaseUrl});await migrateP2016({databaseUrl});

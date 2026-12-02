@@ -25,7 +25,7 @@ export function createServiceIntakeDecisionPort({closureInput=null,closureActor=
       if (!target) return freezePublic({ applied: false, replayed: true, reason: 'NO_INTAKE_STATE_CHANGE' });
       const selected = await transaction.query<DecisionIntakeRow>(
         `SELECT id::text,request_type,status,version,pilot_ticket_id::text
-           FROM intake.service_intake WHERE id=$1::uuid FOR UPDATE`, [value.intake_id],
+           FROM intake.service_intake WHERE id=$1::uuid FOR NO KEY UPDATE`, [value.intake_id],
       );
       if (selected.rowCount !== 1) failP2015(P2_015_ERROR_CODES.storageFailed);
       const current = selected.rows[0] as DecisionIntakeRow;

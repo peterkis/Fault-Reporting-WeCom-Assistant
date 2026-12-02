@@ -1,3 +1,4 @@
+import {isPostgresDeadlock} from './platform/postgres-pool.mjs';
 import type { PostgresTransaction, PostgresPool } from './platform/postgres-pool.mjs';
 import type { LocalDateTime } from '../../../contracts/time_contracts.js';
 import type { ReporterDirectoryPort, ReporterDirectoryResult, P2015OrchestrationInput, P2015EntryMode } from '../../../contracts/p2_015_contracts.js';
@@ -13,9 +14,11 @@ export interface PersistedOrchestrationIntake { id: string; source_provider: str
 interface WindowRow { sequence_no: number; message_id: string; clean_text: string | null; msg_type: string; normalized_message: unknown; received_at: string; received_epoch_ms: string }
 interface Window { rows: WindowRow[]; bounded: boolean; text: string; total: number }
 export interface OrchestrationRuleEngine { evaluate(input: RuleEvaluationInput): unknown; catalog_version?: string; rule_set_version?: string; getServiceCatalog?:()=>ServiceCatalog }
-export interface OrchestrationJourneyStore { ensureJourney(input: { transaction: PostgresTransaction; input: ContactJourneyInput }): Promise<OrchestrationJourney>; ensureLeg(input: { transaction: PostgresTransaction; input: ChannelLegInput }): Promise<ChannelLegRow & { replayed: boolean }> }
+export interface OrchestrationJourneyStore { ensureJourney(input: { lockedParents?:LockedWorkerParents;transaction: PostgresTransaction; input: ContactJourneyInput }): Promise<OrchestrationJourney>; ensureLeg(input: { transaction: PostgresTransaction; input: ChannelLegInput }): Promise<ChannelLegRow & { replayed: boolean }> }
 export interface OrchestrationOptions {mvpGroupReplies?:boolean;afterDecision?:((input:{transaction:PostgresTransaction;intakeId:string;decisionId:string;rulesPaused?:boolean})=>Promise<void>)|null; pool: PostgresPool; identityHmacKey: string; directoryPort?: ReporterDirectoryPort; directorySource?: string; ruleEngine?: OrchestrationRuleEngine | null; journeyStore?: OrchestrationJourneyStore; continuationService?: Pick<ReturnType<typeof createContinuationRefService>, 'issue'>; decisionStore?: DecisionStore; safeActionExecutor: SafeActionExecutor; decisionOverride?: ((input: { transaction: PostgresTransaction; journey: OrchestrationJourney; routeContext: RouteContext }) => Promise<BoundarySafeRoute | null> | BoundarySafeRoute | null) | null }
-export interface ProcessInTransactionInput { transaction: PostgresTransaction; intakeId: string; profile: ReporterDirectoryResult; reporterHash: string; flags: ReturnType<typeof normalizeP2015FeatureFlags>; traceId: string }
+export interface LockedWorkerParents {intakes:string[];journeys:string[];tickets:string[];selectedJourney:string|null}
+export class WorkerClaimChanged extends Error {}
+export interface ProcessInTransactionInput { lockedParents?:LockedWorkerParents; transaction: PostgresTransaction; intakeId: string; profile: ReporterDirectoryResult; reporterHash: string; flags: ReturnType<typeof normalizeP2015FeatureFlags>; traceId: string }
 export type RuleFirstOrchestrator = ReturnType<typeof createRuleFirstOrchestrator>;
 export interface OrchestrationOptions {reuseRecordedProfile?:boolean}
 export interface PersistedOrchestrationIntake {recorded_profile_status?:ReporterDirectoryResult['status']|null;recorded_profile_snapshot?:ReporterDirectoryResult['snapshot']|null}
@@ -75,7 +78,7 @@ async function loadIntake(transaction: PostgresTransaction, intakeId: string, lo
        LEFT JOIN intake.contact_journey AS journey ON journey.origin_intake_id=intake.id
        LEFT JOIN conversation.session AS session ON session.service_intake_id=intake.id AND session.status<>'ENDED'
        LEFT JOIN conversation.thread AS thread ON thread.id=session.thread_id
-      WHERE intake.id=$1::uuid ${lock ? 'FOR UPDATE OF intake' : ''}`,
+      WHERE intake.id=$1::uuid ${lock ? 'FOR NO KEY UPDATE OF intake' : ''}`,
     [intakeId],
   );
   if (result.rowCount !== 1) failP2015(P2_015_ERROR_CODES.storageFailed);
@@ -152,7 +155,7 @@ export function createRuleFirstOrchestrator({ pool, identityHmacKey, directoryPo
   const decisionPolicy=mvpGroupReplies?'mvp-safe-route/2':P2_015_DECISION_POLICY_VERSION;
   const engine: OrchestrationRuleEngine = ruleEngine ?? createRuleEngine();
 
-  async function processInTransaction({ transaction, intakeId, profile, reporterHash, flags, traceId }: ProcessInTransactionInput) {
+  async function processInTransaction({ transaction, lockedParents,intakeId, profile, reporterHash, flags, traceId }: ProcessInTransactionInput) {
     // The standalone command and Worker use the same control-before-intake lock order.
     if(mvpGroupReplies)await lockP2016Realtime(transaction);
     const intake = await loadIntake(transaction, intakeId, true);
@@ -171,7 +174,7 @@ export function createRuleFirstOrchestrator({ pool, identityHmacKey, directoryPo
     const observedAt = intake.last_message_at;
     const observedEpochMs = shanghaiLocalToEpochMs(observedAt);
     const dueEpochMs = String(BigInt(observedEpochMs) + (mode === 'GROUP_MENTION_TO_DIRECT_GUIDED' ? 3_000n : 0n));
-    const journey = await journeyStore.ensureJourney({ transaction, input: {
+    const journey = await journeyStore.ensureJourney({ transaction,...(lockedParents?{lockedParents}:{}), input: {
       origin_intake_id: intake.id, session_id: intake.session_id, linked_ticket_id: intake.pilot_ticket_id,
       entry_mode: mode, reporter_identity_hash: reporterHash, profile_resolution_status: profile.status,
       profile_snapshot: profile.snapshot, evaluation_due_at: formatEpochMsToShanghaiLocal(dueEpochMs),
@@ -259,7 +262,7 @@ export function createRuleFirstOrchestrator({ pool, identityHmacKey, directoryPo
           routed = routeP2007Decision({ rule_output: output, context: {...routeContext,safe_normalized_text:evaluationText} });
         }
       } catch (error) {
-        if((error as { code?: unknown } | null)?.code===P2_015_ERROR_CODES.decisionConflict)throw error;
+        if(isPostgresDeadlock(error)||(error as { code?: unknown } | null)?.code===P2_015_ERROR_CODES.decisionConflict)throw error;
         routed = routeRuleFailure({ ...routeContext, catalog_version: engine.catalog_version ?? 'UNAVAILABLE', rule_set_version: engine.rule_set_version ?? 'UNAVAILABLE' });
       }
     }
@@ -280,7 +283,7 @@ export function createRuleFirstOrchestrator({ pool, identityHmacKey, directoryPo
       incident_review_candidate: routed.incident_review_candidate,
       observed_at: observedAt, safe_action_suggestions: routed.safe_action_suggestions,
     } });
-    const actionResults = await safeActionExecutor.execute({ transaction, decision,
+    const actionResults = await safeActionExecutor.execute({ transaction, decision,...(lockedParents?{lockedParents}:{}),
       context: {...orchestrationContext({ intake, journey, window, traceId }),...(mvpGroupReplies?{suppress_group_fixed:true,rule_actions_paused:rulesPaused}:{})} });
     if(afterDecision)await afterDecision({transaction,intakeId:intake.id,decisionId:decision.id,rulesPaused});
     return freezePublic({ ok: true, flags, journey, leg, continuation, decision, action_results: actionResults,

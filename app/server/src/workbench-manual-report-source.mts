@@ -1,3 +1,4 @@
+import {retentionLocalSql,type RetentionClock} from './platform/time-contract.mjs';
 import type {PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {ManualReportFields,ManualReportProjection} from '../../../contracts/workbench_manual_report_contracts.js';
 import type {VerifiedManualReportProjection} from '../../../contracts/workbench_reporter_candidates_contracts.js';
@@ -38,14 +39,14 @@ function verifiedManualReportSnapshot(input:unknown,actor:string):VerifiedManual
 // Only callers that have already authorized this Intake/Journey and enabled the
 // MANUAL source may invoke this retained source projection.
 type ManualSource={report:ManualReportProjection|VerifiedManualReportProjection;source_hash:string};
-export async function readManualReportSource(transaction:PostgresTransaction,intakeId:string):Promise<ManualSource|null>{
-  return (await readManualReportSources(transaction,[intakeId])).get(intakeId)??null;
+export async function readManualReportSource(transaction:PostgresTransaction,intakeId:string,clock:RetentionClock='transaction'):Promise<ManualSource|null>{
+  return (await readManualReportSources(transaction,[intakeId],clock)).get(intakeId)??null;
 }
-export async function readManualReportSources(transaction:PostgresTransaction,intakeIds:readonly string[]):Promise<ReadonlyMap<string,ManualSource>>{
+export async function readManualReportSources(transaction:PostgresTransaction,intakeIds:readonly string[],clock:RetentionClock='transaction'):Promise<ReadonlyMap<string,ManualSource>>{
   if(intakeIds.length>100)failP2016();if(!intakeIds.length)return new Map();
   const rows=(await transaction.query<{id:string;snapshot:unknown;actor:string}>(`SELECT id::text,manual_report_snapshot AS snapshot,manual_actor_principal_id::text AS actor
     FROM intake.service_intake WHERE id=ANY($1::uuid[]) AND source_channel='MANUAL' AND source_provider='STAFF_MANUAL_REPORT'
-      AND retention_until>platform.local_now()`,[intakeIds])).rows;
+      AND retention_until>${retentionLocalSql(clock)}`,[intakeIds])).rows;
   return new Map(rows.map(row=>[row.id,manualReportSource(row)]));
 }
 function manualReportSource(row:{snapshot:unknown;actor:string}):ManualSource{

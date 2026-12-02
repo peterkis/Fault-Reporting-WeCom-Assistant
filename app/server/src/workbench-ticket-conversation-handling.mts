@@ -1,9 +1,10 @@
+import {lockCommandTicket} from './workbench-command-parents.mjs';
 import {failP2016,exactP2016,uuidP2016,versionP2016,codeP2016,publicP2016} from './p2-016-domain-contracts.mjs';
 import type {PostgresPool} from './platform/postgres-pool.mjs';
 import type {P2016TicketQuery} from './p2-016-ticket-query.mjs';
 import type {createConversationControlService} from './p2-005-conversation-control.mjs';
 import {ConversationControlError} from './p2-005-conversation-control.mjs';
-import {createP2016CommandLedger} from './p2-016-ticket-command-ledger.mjs';
+import {createP2016CommandLedger,commandStorage} from './p2-016-ticket-command-ledger.mjs';
 import {lockP2016Realtime} from './p2-016-realtime-appender.mjs';
 import {guardP2016} from './p2-016-domain-contracts.mjs';
 import {selfHandlingSchemaReady,selfHandlingResponsibilityEligibility,performFirstTicketResponsibilityInTransaction} from './workbench-ticket-self-handling.mjs';
@@ -24,7 +25,7 @@ export function normalizeConversationHandlingCommand(input:unknown):Conversation
   return publicP2016({action:v.action,ticket_id:uuidP2016(v.ticket_id),client_command_id:uuidP2016(v.client_command_id),expected_version:versionP2016(v.expected_version),reason_code:codeP2016(v.reason_code),resolver_team_id:codeP2016(v.resolver_team_id),communication_choice:v.communication_choice,sessions});
 }
 export function createTicketConversationHandlingService({pool,query,controlService,enabled=false,...hooks}:{pool:PostgresPool;query:P2016TicketQuery;controlService:Pick<ReturnType<typeof createConversationControlService>,'takeResponsibilityInTransaction'>;enabled?:boolean}&SelfHandlingHooks){
-  const ledger=createP2016CommandLedger({pool});
+  const ledger=createP2016CommandLedger({pool,orderedParents:true});
   return Object.freeze({
     async acknowledgement({authContext,ticketId,commandId}:{authContext:unknown;ticketId:unknown;commandId:unknown}){
       guardP2016(enabled);const id=uuidP2016(ticketId),command=uuidP2016(commandId);
@@ -33,11 +34,12 @@ export function createTicketConversationHandlingService({pool,query,controlServi
     },
     async perform({authContext,command:input}:{authContext:unknown;command:unknown}){
     guardP2016(enabled);const command=normalizeConversationHandlingCommand(input);
-    if(!await selfHandlingSchemaReady(pool))failP2016('SELF_HANDLING_UNAVAILABLE',503);
-    return ledger.execute({command,authorize:async transaction=>{
+    if(!await commandStorage(()=>selfHandlingSchemaReady(pool)))failP2016('SELF_HANDLING_UNAVAILABLE',503);
+    return ledger.execute({command,authorize:async(transaction,parentLocks)=>{
       await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction});
       for(const session of command.sessions)await query.authorizedRelatedConversation({authContext,ticketId:command.ticket_id,sessionId:session.session_id,transaction});
       if(hooks.realtimeProjector?.lock)await hooks.realtimeProjector.lock(transaction);else await lockP2016Realtime(transaction);
+      await lockCommandTicket(parentLocks,command.ticket_id);
       const context=await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction});
       for(const session of command.sessions)await query.authorizedRelatedConversation({authContext,ticketId:command.ticket_id,sessionId:session.session_id,transaction});
       return context;

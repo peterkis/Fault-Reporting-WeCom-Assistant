@@ -19,7 +19,7 @@ test('a real waiting command rechecks current handler membership after waiting f
       pending=handler.post(target.ticket.id,'request-information',{client_command_id:randomUUID(),expected_version:current.version,reason_code:'WAITING_REPORTER',note:'INTERNAL_T10_REVOKED_CANARY：锁等待期间失去组权限。',external_visible:false});
       let blocked=false;const until=performance.now()+5000;
       do{
-        const waiting=await context.pool.query<{query:string}>("SELECT query FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND $1::integer=ANY(pg_blocking_pids(pid)) AND query LIKE 'SELECT%pilot_ticket.ticket t%FOR UPDATE OF t'",[pid]);
+        const waiting=await context.pool.query<{query:string}>("SELECT query FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND $1::integer=ANY(pg_blocking_pids(pid)) AND query = 'SELECT id FROM pilot_ticket.ticket WHERE id=$1::uuid FOR NO KEY UPDATE'",[pid]);
         if(waiting.rowCount===1){blocked=true;break;}await delay(10);
       }while(performance.now()<until);
       assert.equal(blocked,true,'observe this actual command after initial authorization at its Ticket lock');

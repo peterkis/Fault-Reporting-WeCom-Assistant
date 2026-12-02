@@ -1,3 +1,4 @@
+import {lockCommandTicket} from './workbench-command-parents.mjs';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {P2016TicketQuery,P2016TicketRow} from './p2-016-ticket-query.mjs';
 import type {WorkbenchPrincipal} from './p2-006-workbench-authorization.mjs';
@@ -9,7 +10,7 @@ import {lockP2016Realtime,appendP2016Realtime} from './p2-016-realtime-appender.
 import {REALTIME_PUBLICATION_CLOCK_SQL,REALTIME_STREAM_NAME} from './p2-003-realtime-event-log.mjs';
 import {assertLocalDateTime,assertEpochMsString,shanghaiLocalToEpochMs} from './platform/time-contract.mjs';
 import {exactP2016,uuidP2016,versionP2016,failP2016,guardP2016,transactionP2016,publicP2016,P2016_ERROR_CODES} from './p2-016-domain-contracts.mjs';
-import {followUpSchemaReady} from '../scripts/workbench-follow-up-schedules-migrate.mjs';
+import {followUpSchemaReady,followUpChecksum} from '../scripts/workbench-follow-up-schedules-migrate.mjs';
 import {followUpDueSchemaReady} from '../scripts/workbench-follow-up-due-migrate.mjs';
 
 const OPEN_STATES=['NEW','QUEUED','ACCEPTED','IN_PROGRESS','WAITING_REQUESTER','WAITING_VENDOR','REOPENED'];
@@ -70,8 +71,8 @@ async function readHistory(transaction:PostgresTransaction,ticketId:string):Prom
     occurred_at:assertLocalDateTime(row.occurred_at),ticket_event_id:uuidP2016(row.ticket_event_id),end_reason:row.end_reason})),hasMore:result.rows.length>20};
 }
 export function createWorkbenchFollowUpSchedules({pool,query,enabled=false,realtimeProjector,wakeup}:{pool:PostgresPool;query:P2016TicketQuery;enabled?:boolean;wakeup?:()=>unknown|Promise<unknown>}&Pick<SelfHandlingHooks,'realtimeProjector'>){
-  const ledger=createP2016CommandLedger({pool});let dueBusy=false;
-  async function ready(transaction:PostgresTransaction){guardP2016(enabled);if(!await followUpSchemaReady(transaction))failP2016('FOLLOW_UP_UNAVAILABLE',503);}
+  const ledger=createP2016CommandLedger({pool,orderedParents:true});let dueBusy=false;
+  async function ready(transaction:PostgresTransaction,checksum?:string){guardP2016(enabled);if(!await followUpSchemaReady(transaction,checksum))failP2016('FOLLOW_UP_UNAVAILABLE',503);}
   return Object.freeze({
     // Internal projection port: callers supply only their already-authorized, paginated Ticket IDs.
     async activeForAuthorizedTickets(ticketIds:readonly string[]):Promise<ReadonlyMap<string,SharedFollowUpActive|null>>{
@@ -103,7 +104,7 @@ export function createWorkbenchFollowUpSchedules({pool,query,enabled=false,realt
           const published=await transactionP2016(pool,async transaction=>{
             // Same order as human commands: stream, Ticket, then its current arrangement.
             await lockP2016Realtime(transaction);
-            const ticket=(await transaction.query<{id:string;version:number}>('SELECT id::text,version FROM pilot_ticket.ticket WHERE id=$1::uuid FOR UPDATE',[candidate.ticket_id])).rows[0];if(!ticket)return false;
+            const ticket=(await transaction.query<{id:string;version:number}>('SELECT id::text,version FROM pilot_ticket.ticket WHERE id=$1::uuid FOR NO KEY UPDATE',[candidate.ticket_id])).rows[0];if(!ticket)return false;
             const current=await readCurrent(transaction,ticket.id,true);
             if(!current?.active||current.schedule_version!==candidate.schedule_version||current.due_epoch_ms===null||current.scheduled_event_id===null)return false;
             const now=(await transaction.query<{epoch:string}>('SELECT platform.physical_epoch_ms()::text AS epoch')).rows[0];if(!now||BigInt(current.due_epoch_ms)>BigInt(now.epoch))return false;
@@ -125,10 +126,10 @@ export function createWorkbenchFollowUpSchedules({pool,query,enabled=false,realt
       }finally{dueBusy=false;}
     },
     async view({authContext,ticketId:input}:{authContext:unknown;ticketId:unknown}):Promise<SharedFollowUpView>{
-      guardP2016(enabled);const ticketId=uuidP2016(input);
+      guardP2016(enabled);const ticketId=uuidP2016(input),checksum=await followUpChecksum();
       return transactionP2016(pool,async transaction=>{
         await transaction.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
-        const {principal,ticket}=await query.authorizedTicket({authContext,ticketId,transaction});await ready(transaction);
+        const {principal,ticket}=await query.authorizedTicket({authContext,ticketId,transaction});await ready(transaction,checksum);
         const current=await readCurrent(transaction,ticketId),history=await readHistory(transaction,ticketId),canMaintain=await maintainable(principal,ticket,
           ()=>query.isCurrentCommunicator({authContext,ticketId,transaction}));
         const active=activeFromCurrent(current,BigInt(assertEpochMsString(String(Date.now()))));
@@ -153,11 +154,12 @@ export function createWorkbenchFollowUpSchedules({pool,query,enabled=false,realt
       });
     },
     async perform({authContext,ticketId,input}:{authContext:unknown;ticketId:unknown;input:unknown}){
-      guardP2016(enabled);const command=normalizeFollowUpCommand(ticketId,input);
-      return ledger.execute({command,receiptType:purpose,authorize:async transaction=>{
-        await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction});await ready(transaction);
+      guardP2016(enabled);const command=normalizeFollowUpCommand(ticketId,input),checksum=await followUpChecksum();
+      return ledger.execute({command,receiptType:purpose,authorize:async(transaction,parentLocks)=>{
+        await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction});await ready(transaction,checksum);
         // Stream mutex precedes receipt FK acquisition, as in T06/T11; it also serializes Control.
-        await lockP2016Realtime(transaction);return query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction});
+        await lockP2016Realtime(transaction);
+        await lockCommandTicket(parentLocks,command.ticket_id);return query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction});
       },run:async transaction=>{
         await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction,lock:true});
         await transaction.query(`SELECT p.id,r.role FROM pilot_ticket.pilot_principal p JOIN pilot_ticket.pilot_principal_role r ON r.principal_id=p.id

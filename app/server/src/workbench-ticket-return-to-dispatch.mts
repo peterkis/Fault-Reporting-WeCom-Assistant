@@ -1,3 +1,4 @@
+import {lockCommandTicket} from './workbench-command-parents.mjs';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {P2016TicketQuery,P2016TicketRow} from './p2-016-ticket-query.mjs';
 import type {P2016ReturnToDispatchAcknowledgement} from '../../../contracts/workbench_return_to_dispatch_contracts.js';
@@ -5,7 +6,7 @@ import {ticketActionAllowedP2016} from './p2-016-ticket-query.mjs';
 import type {SelfHandlingHooks} from './workbench-ticket-self-handling.mjs';
 import {assignmentCycle} from './workbench-ticket-assignment.mjs';
 import {appendTicketEvent} from './p1-006-ticket-state-actions.mjs';
-import {createP2016CommandLedger} from './p2-016-ticket-command-ledger.mjs';
+import {createP2016CommandLedger,commandStorage} from './p2-016-ticket-command-ledger.mjs';
 import {ConversationControlError} from './p2-005-conversation-control.mjs';
 import type {createConversationControlService} from './p2-005-conversation-control.mjs';
 import {lockP2016Realtime} from './p2-016-realtime-appender.mjs';
@@ -82,7 +83,7 @@ export async function returnToDispatchEligible(tx:PostgresTransaction,principal:
 }
 export function createTicketReturnToDispatchService({pool,query,controlService=null,enabled=false,claimNotificationUndoWindowMs,...hooks}:{pool:PostgresPool;query:P2016TicketQuery;controlService?:Pick<ReturnType<typeof createConversationControlService>,'takeoverSessionInTransaction'|'transferAssignmentInTransaction'>|null;enabled?:boolean;claimNotificationUndoWindowMs?:number}&Pick<SelfHandlingHooks,'realtimeProjector'>) {
  const claimWindowMs=normalizeNotificationUndoWindowMs(claimNotificationUndoWindowMs,DEFAULT_CLAIM_NOTIFICATION_UNDO_WINDOW_MS);
- const ledger=createP2016CommandLedger({pool});
+ const ledger=createP2016CommandLedger({pool,orderedParents:true});
  return Object.freeze({async acknowledgement({authContext,ticketId:inputTicket,commandId:inputCommand}:{authContext:unknown;ticketId:unknown;commandId:unknown}):Promise<P2016ReturnToDispatchAcknowledgement> {
   const ticketId=uuidP2016(inputTicket),commandId=uuidP2016(inputCommand);
   // Safe READ survives the write/draft flags; the existing query still requires enabled W and current Ticket READ.
@@ -99,9 +100,10 @@ export function createTicketReturnToDispatchService({pool,query,controlService=n
   });
  },async perform({authContext,command:input}:{authContext:unknown;command:unknown}) {
   guardP2016(enabled);const command=normalizeReturnToDispatchCommand(input);
-  if(!await returnToDispatchSchemaReady(pool))failP2016('RETURN_TO_DISPATCH_UNAVAILABLE',503);
-  return ledger.execute({command,receiptType:'WORKBENCH_TICKET_RETURN_TO_DISPATCH',authorize:async transaction=>{
+  if(!await commandStorage(()=>returnToDispatchSchemaReady(pool)))failP2016('RETURN_TO_DISPATCH_UNAVAILABLE',503);
+  return ledger.execute({command,receiptType:'WORKBENCH_TICKET_RETURN_TO_DISPATCH',authorize:async(transaction,parentLocks)=>{
    await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction});await lockP2016Realtime(transaction);
+   await lockCommandTicket(parentLocks,command.ticket_id);
    const current=await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction});
    for(const selected of [...command.sessions].sort((a,b)=>a.session_id.localeCompare(b.session_id)))await query.authorizedRelatedConversation({authContext,ticketId:command.ticket_id,sessionId:selected.session_id,transaction});
    return current;
@@ -156,10 +158,9 @@ export function createTicketReturnToDispatchService({pool,query,controlService=n
      actor:{type:'PILOT_USER',id:principal.principal_id},reasonCode:command.reason_code,internalNote:'停止原因：'+command.reason+'\n未完成工作：'+command.unfinished_work,traceId:'t09:'+command.client_command_id,
      assignmentMetadata:{old_assignee_id:ticket.assignee_id,new_assignee_id:null,old_team_id:ticket.resolver_team_id,new_team_id:ticket.resolver_team_id}})};
    if(cycle){
+    await transaction.query('SELECT id FROM pilot_ticket.ticket_handling_cycle WHERE id=$1::uuid FOR NO KEY UPDATE',[cycle.id]);
     await transaction.query('INSERT INTO pilot_ticket.ticket_handling_cycle_event(ticket_id,cycle_id,ticket_event_id) VALUES($1::uuid,$2::uuid,$3::uuid)',[ticket.id,cycle.id,result.event.event_id]);
     if(claimWindowMs>0&&(await transaction.query("SELECT 1 FROM platform.schema_migration WHERE migration_id='041_ticket_round_notifications'")).rowCount===1){
-     // Keep global lock order: ticket (already held) -> ticket_handling_cycle -> communication.delivery.
-     await transaction.query('SELECT 1 FROM pilot_ticket.ticket_handling_cycle WHERE id=$1::uuid FOR UPDATE',[cycle.id]);
      const pendingNotices=await transaction.query<{id:string;status:string;side_effect_state:string;lease_token:string|null}>(`SELECT d.id::text,d.status,d.side_effect_state,d.lease_token::text
        FROM communication.ticket_round_notification_binding r
        JOIN communication.ticket_notification_binding b ON b.id=r.notification_binding_id

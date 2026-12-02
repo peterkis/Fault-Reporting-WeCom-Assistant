@@ -107,7 +107,11 @@ for(const seam of ['DIRECTORY_READ','RETAINED_TARGET'] as const)test(`verified l
     const observe=(client:PostgresPoolClient)=>{
       if(originals.has(client))return;const original=client.query;originals.set(client,original);
       client.query=new Proxy(original,{apply(target,thisArg,args:unknown[]){
-        const sql=args[0];if(typeof sql==='string'&&!admissionHeld&&sql.includes('INSERT INTO pilot_ticket.ticket_command_receipt')){admissionHeld=true;return admissionGate.then(()=>Reflect.apply(target,thisArg,args));}
+        const sql=args[0];
+        // Pause the verified preflight before its command owns the stream, so the competing admission can commit.
+        if(typeof sql==='string'&&!admissionHeld&&source.calls.length===1&&sql.includes('SELECT 1 FROM pilot_ticket.pilot_principal p')&&sql.includes('platform.physical_epoch_ms()')){
+          admissionHeld=true;return admissionGate.then(()=>Reflect.apply(target,thisArg,args));
+        }
         const result:unknown=Reflect.apply(target,thisArg,args);if(!(result instanceof Promise)||typeof sql!=='string')return result;
         return result.then(async rows=>{if(seam==='RETAINED_TARGET'&&readReturned&&!readHeld&&sql.includes('i.manual_reporter_verification AS proof')){readHeld=true;await readGate;}return rows;});
       }});

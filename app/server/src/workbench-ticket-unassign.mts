@@ -1,3 +1,5 @@
+import {propagateCommandDeadlock} from './platform/postgres-pool.mjs';
+import {lockCommandTicket} from './workbench-command-parents.mjs';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {P2016TicketQuery,P2016TicketRow} from './p2-016-ticket-query.mjs';
 import type {WorkbenchPrincipal} from './p2-006-workbench-authorization.mjs';
@@ -5,7 +7,7 @@ import type {P2016UnassignAcknowledgement,P2016UnassignTargets} from '../../../c
 import type {SelfHandlingHooks} from './workbench-ticket-self-handling.mjs';
 import {assignmentCycle} from './workbench-ticket-assignment.mjs';
 import {appendTicketEvent} from './p1-006-ticket-state-actions.mjs';
-import {createP2016CommandLedger} from './p2-016-ticket-command-ledger.mjs';
+import {createP2016CommandLedger,commandStorage} from './p2-016-ticket-command-ledger.mjs';
 import {ConversationControlError} from './p2-005-conversation-control.mjs';
 import type {createConversationControlService} from './p2-005-conversation-control.mjs';
 import {lockP2016Realtime} from './p2-016-realtime-appender.mjs';
@@ -23,7 +25,7 @@ export function normalizeTicketUnassignCommand(input:unknown):UnassignCommand{
   return publicP2016({action:'unassign' as const,ticket_id:uuidP2016(value.ticket_id),client_command_id:uuidP2016(value.client_command_id),expected_version:versionP2016(value.expected_version),reason_code:codeP2016(value.reason_code),reason:value.reason.trim(),communication_choice:value.communication_choice,communication_target_principal_id:target,sessions});
 }
 export async function unassignSchemaReady(tx:PostgresTransaction){
-  try{return (await tx.query("SELECT 1 FROM platform.schema_migration WHERE migration_id IN ('039_ticket_self_handling_cycles','046_ticket_unassign')")).rowCount===2;}catch{return false;}
+  try{return (await tx.query("SELECT 1 FROM platform.schema_migration WHERE migration_id IN ('039_ticket_self_handling_cycles','046_ticket_unassign')")).rowCount===2;}catch(error){propagateCommandDeadlock(error);return false;}
 }
 export async function unassignEligible(tx:PostgresTransaction,principal:WorkbenchPrincipal,ticket:P2016TicketRow){
   if(!principal.is_active||!principal.roles.some(role=>['ADMIN','DISPATCHER'].includes(role))||!ticket.assignee_id||!['QUEUED','ACCEPTED'].includes(ticket.status))return false;
@@ -60,7 +62,7 @@ export async function unassignEligible(tx:PostgresTransaction,principal:Workbenc
   return events.rows.some(event=>event.event_type==='ticket.accepted'&&event.operator_id===owner);
 }
 export function createTicketUnassignService({pool,query,controlService=null,enabled=false,...hooks}:{pool:PostgresPool;query:P2016TicketQuery;controlService?:Pick<ReturnType<typeof createConversationControlService>,'takeoverSessionInTransaction'|'transferAssignmentInTransaction'>|null;enabled?:boolean}&SelfHandlingHooks){
-  const ledger=createP2016CommandLedger({pool});
+  const ledger=createP2016CommandLedger({pool,orderedParents:true});
   return Object.freeze({
   async acknowledgement({authContext,ticketId:inputTicket,commandId:inputCommand}:{authContext:unknown;ticketId:unknown;commandId:unknown}):Promise<P2016UnassignAcknowledgement>{
     guardP2016(enabled);const ticketId=uuidP2016(inputTicket),commandId=uuidP2016(inputCommand);
@@ -91,9 +93,10 @@ export function createTicketUnassignService({pool,query,controlService=null,enab
     });
   },async perform({authContext,command:input}:{authContext:unknown;command:unknown}){
     guardP2016(enabled);const command=normalizeTicketUnassignCommand(input);
-    if(!await unassignSchemaReady(pool))failP2016('UNASSIGN_UNAVAILABLE',503);
-    return ledger.execute({command,receiptType:'WORKBENCH_TICKET_UNASSIGN',authorize:async transaction=>{
+    if(!await commandStorage(()=>unassignSchemaReady(pool)))failP2016('UNASSIGN_UNAVAILABLE',503);
+    return ledger.execute({command,receiptType:'WORKBENCH_TICKET_UNASSIGN',authorize:async(transaction,parentLocks)=>{
       await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction});await lockP2016Realtime(transaction);
+      await lockCommandTicket(parentLocks,command.ticket_id);
       const current=await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction});
       for(const selected of [...command.sessions].sort((a,b)=>a.session_id.localeCompare(b.session_id)))await query.authorizedRelatedConversation({authContext,ticketId:command.ticket_id,sessionId:selected.session_id,transaction});
       return current;

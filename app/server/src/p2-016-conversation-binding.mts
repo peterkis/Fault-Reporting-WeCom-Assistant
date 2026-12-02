@@ -16,7 +16,7 @@ export async function reconcileP2016ConversationBindings({pool,identityHmacKey,b
   const tx=await pool.connect();let filled=0;
   try{
     await tx.query('BEGIN');if(beforeTransaction)await beforeTransaction(tx);
-    const rows=(await tx.query<BindingRow>(`SELECT leg.id::text,leg.journey_id::text,leg.source_intake_id::text,leg.leg_ordinal,
+    const candidates=(locked:boolean)=>`SELECT leg.id::text,leg.journey_id::text,leg.source_intake_id::text,leg.leg_ordinal,
       leg.reporter_identity_hash,leg.channel_identity_hash,i.source_provider,i.source_bot_id,i.source_chat_type,i.source_chat_id,i.reporter_wecom_userid,
       s.id::text AS session_id,t.id::text AS thread_id
       FROM intake.channel_leg leg JOIN intake.contact_journey journey ON journey.id=leg.journey_id AND journey.reporter_identity_hash=leg.reporter_identity_hash
@@ -27,12 +27,15 @@ export async function reconcileP2016ConversationBindings({pool,identityHmacKey,b
         AND s.creation_idempotency_key='P2-G1:CHANNEL_MESSAGE:'||i.primary_message_id::text
       JOIN conversation.thread t ON t.id=s.thread_id AND t.provider=i.source_provider AND t.channel_account_id=i.source_bot_id
         AND t.chat_type=i.source_chat_type AND t.external_thread_key=CASE WHEN i.source_chat_type='single' THEN i.reporter_wecom_userid ELSE i.source_chat_id END
-      WHERE (leg.conversation_session_id IS NULL OR leg.conversation_thread_id IS NULL)
+      WHERE ${locked?'leg.id=ANY($2::uuid[]) AND journey.id=ANY($3::uuid[]) AND ':''}(leg.conversation_session_id IS NULL OR leg.conversation_thread_id IS NULL)
         AND ($1::uuid IS NULL OR leg.id>$1::uuid)
         AND (leg.conversation_session_id IS NULL OR leg.conversation_session_id=s.id)
         AND (leg.conversation_thread_id IS NULL OR leg.conversation_thread_id=t.id)
         AND NOT EXISTS(SELECT 1 FROM conversation.session other WHERE other.service_intake_id=i.id AND other.id<>s.id)
-      ORDER BY leg.id LIMIT 20 FOR UPDATE OF leg,journey SKIP LOCKED`,[afterLegId])).rows;
+      ORDER BY leg.id LIMIT 20`;
+    const page=(await tx.query<BindingRow>(candidates(false),[afterLegId])).rows;
+    const parents=await tx.query<{id:string}>('SELECT id FROM intake.contact_journey WHERE id=ANY($1::uuid[]) ORDER BY id FOR NO KEY UPDATE SKIP LOCKED',[page.map(row=>row.journey_id)]);
+    const rows=(await tx.query<BindingRow>(candidates(true)+' FOR NO KEY UPDATE OF leg SKIP LOCKED',[afterLegId,page.map(row=>row.id),parents.rows.map(row=>row.id)])).rows;
     for(const r of rows){
       if(!matchesP2016ConversationBindingIdentity(r,identityHmacKey))continue;
       await tx.query(`UPDATE intake.channel_leg SET conversation_session_id=COALESCE(conversation_session_id,$2::uuid),
@@ -45,7 +48,7 @@ export async function reconcileP2016ConversationBindings({pool,identityHmacKey,b
           (current_session_id IS NULL AND NOT EXISTS(SELECT 1 FROM intake.channel_leg newer WHERE newer.journey_id=$1::uuid AND newer.leg_ordinal>$4)))`,
       [r.journey_id,r.source_intake_id,r.session_id,r.leg_ordinal]);filled++;
     }
-    await tx.query('COMMIT');return {filled,last_examined_id:rows.at(-1)?.id??null,scan_exhausted:rows.length<20};
+    await tx.query('COMMIT');return {filled,last_examined_id:page.at(-1)?.id??null,scan_exhausted:page.length<20};
   }catch(error){await tx.query('ROLLBACK').catch(()=>{});throw error;}
   finally{tx.release();}
 }

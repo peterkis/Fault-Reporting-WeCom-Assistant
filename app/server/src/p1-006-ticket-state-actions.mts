@@ -565,7 +565,7 @@ export function createTicketActionService({ pool, authorize = null, afterAction 
       `SELECT ${ticketFields()}
          FROM pilot_ticket.ticket AS ticket
         WHERE ticket.id = $1::uuid
-        FOR UPDATE`,
+        FOR NO KEY UPDATE`,
       [request.ticketId],
     );
     if (selected.rowCount !== 1) {

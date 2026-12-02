@@ -1,3 +1,4 @@
+import {propagateCommandDeadlock} from './platform/postgres-pool.mjs';
 import type {PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {TicketActor,TicketActionAfterHook} from './p1-006-ticket-state-actions.mjs';
 import {createTicketActionService} from './p1-006-ticket-state-actions.mjs';
@@ -5,7 +6,7 @@ import {failP2016} from './p2-016-domain-contracts.mjs';
 export interface CompletedTicketRound {id:string;ticket_id:string;source_intake_id:string;cycle_no:number;staff_completion_event_id:string;completed_by:string;resolver_team_id:string;ticket_no:string;version:number;status:string}
 export type TicketReopenOrigin='WEB_REPORTER'|'BOT_REPORTER'|'STAFF';
 export async function reopenRoundsSchemaReady(tx:PostgresTransaction){
- try{return (await tx.query("SELECT 1 FROM platform.schema_migration WHERE migration_id='043_ticket_reopen_rounds'")).rowCount===1;}catch{return false;}
+ try{return (await tx.query("SELECT 1 FROM platform.schema_migration WHERE migration_id='043_ticket_reopen_rounds'")).rowCount===1;}catch(error){propagateCommandDeadlock(error);return false;}
 }
 // Only an actual shared reopen basis permits a new round's first explicit acceptance.
 // Legacy REOPENED rows and merely seeded incomplete cycles retain their previous contract.

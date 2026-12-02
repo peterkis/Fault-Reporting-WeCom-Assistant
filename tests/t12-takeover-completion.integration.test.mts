@@ -20,6 +20,16 @@ test('a currently visible non-owner HANDLER takes actual self-team responsibilit
       reason_code:'STAFF_COMPLETED',resolver_team_id:'T07_NETWORK',handling_cycle_id:text(cycle.id),
       communication_choice:'RETAIN_CURRENT',sessions:[],internal_process:'INTERNAL_T12_CANARY：核实合成设备并完成内部处置。',
       external_summary:'服务已恢复，请重新尝试。',external_summary_confirmed:true};
+    await f.pool.query(`CREATE FUNCTION pilot_ticket.t12_check_append() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+      IF NOT EXISTS(SELECT 1 FROM pilot_ticket.staff_completion_notification_commitment WHERE ticket_id::text=NEW.aggregate_id) THEN RAISE EXCEPTION '（合成）projection before completion'; END IF;
+      IF TG_NARGS>0 THEN RAISE EXCEPTION '（合成）append deadlock' USING ERRCODE='40P01'; END IF; RETURN NEW; END $$;
+      CREATE TRIGGER t12_force_append BEFORE INSERT ON conversation.realtime_event FOR EACH ROW WHEN (NEW.event_type='ticket.assignment.changed') EXECUTE FUNCTION pilot_ticket.t12_check_append('force')`);
+    const aborted=await s.b.post(s.path+'/takeover-and-complete',command);assert.equal(aborted.status,503);
+    assert.deepEqual(aborted.value.error,{code:'WORKBENCH_STORAGE_FAILED',retryable:true});
+    assert.equal((await f.pool.query('SELECT id FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$1',[command.client_command_id])).rowCount,0);
+    assert.equal((await s.b.get(s.path)).value.version,command.expected_version);
+    await f.pool.query(`DROP TRIGGER t12_force_append ON conversation.realtime_event;
+      CREATE TRIGGER t12_check_append BEFORE INSERT ON conversation.realtime_event FOR EACH ROW WHEN (NEW.event_type='ticket.assignment.changed') EXECUTE FUNCTION pilot_ticket.t12_check_append()`);
     const response=await s.b.post(s.path+'/takeover-and-complete',command);assert.equal(response.status,200,JSON.stringify(response.value));
     const after=await s.b.get(s.path);assert.equal(after.status,200);assert.equal(after.value.status,'COMPLETED');
     assert.equal(after.value.version,command.expected_version+2);assert.equal(after.value.assignee_id,s.actor.id);assert.equal(after.value.resolver_team_id,'T07_NETWORK');

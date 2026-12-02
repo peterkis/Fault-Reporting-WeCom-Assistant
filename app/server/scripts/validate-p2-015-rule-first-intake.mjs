@@ -40,7 +40,7 @@ for (const table of ['contact_journey','channel_leg','continuation_ref','determi
 check(!/CREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|TRIGGER|EXTENSION)/iu.test(migration), 'migration adds no trigger function or extension');
 check(!/CREATE TABLE IF NOT EXISTS\s+(?:pilot_ticket|conversation|communication|incident)\./iu.test(migration), 'migration adds no second owned core');
 check(!/TIMESTAMPTZ|timestamp with time zone|time with time zone/iu.test(migration), 'migration has no timezone-bearing type');
-check(/FOR UPDATE SKIP LOCKED/u.test(read('app/server/src/p2-015-worker.mjs')), 'worker uses PostgreSQL safe claim');
+check(/FOR NO KEY UPDATE SKIP LOCKED/u.test(read('app/server/src/p2-015-worker.mjs')), 'worker uses PostgreSQL FK-compatible safe claim');
 check(!/\b(?:redis|kafka|rabbitmq|bullmq|celery|typeorm|prisma)\b/iu.test([...required.filter((name) => logicalSource(name).startsWith('src/')).map(read)].join('\n')), 'runtime has no broker Redis or ORM');
 check(!/(?:fetch\s*\(|https?:\/\/|@wecom\/aibot|deepseek|openai)/iu.test([...required.filter((name) => logicalSource(name).startsWith('src/')).map(read)].join('\n')), 'runtime has no network model or WeCom SDK call');
 

@@ -7,13 +7,13 @@ export function isFullCardProjection(sql:string):boolean {
   return fullTicketCardSql.test(sql)||fullIntakeOrReviewCardSql.test(sql);
 }
 
-export function spyPool(target:PostgresPool,beforeQuery?:(sql:string)=>Promise<void>|undefined){
+export function spyPool(target:PostgresPool,beforeQuery?:(sql:string,owner:PostgresPool|PostgresPoolClient)=>Promise<void>|undefined){
   const queries:string[]=[];
   function observeQuery(owner:PostgresPool|PostgresPoolClient){
     return new Proxy(owner.query,{apply(fn,_receiver,args){
       if(typeof args[0]==='string'){
         queries.push(args[0]);
-        const wait=beforeQuery?.(args[0]);
+        const wait=beforeQuery?.(args[0],owner);
         if(wait)return wait.then(()=>Reflect.apply(fn,owner,args));
       }
       return Reflect.apply(fn,owner,args);

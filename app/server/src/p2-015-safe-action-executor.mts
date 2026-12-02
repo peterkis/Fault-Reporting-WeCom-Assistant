@@ -1,3 +1,4 @@
+import type {LockedWorkerParents} from './p2-015-rule-first-orchestrator.mjs';
 import type { PostgresTransaction, PostgresPool } from './platform/postgres-pool.mjs';
 import type { LocalDateTime } from '../../../contracts/time_contracts.js';
 import type { PilotTicketCore } from './p1-005-pilot-ticket-core.mjs';
@@ -10,7 +11,7 @@ export type FixedCommunicationAppend = (input: FixedAppendInput) => Promise<Comm
 export interface SafeActionContext {rule_actions_paused?:boolean;suppress_group_fixed?:boolean; trace_id: string; session_id?: string | null; fixed_text?: string; message_type?: CommunicationCommand['message_type']; privacy_class: CommunicationCommand['privacy_class']; retention_until: string; retention_until_epoch_ms: string; destination?: CommunicationDestination | null }
 export interface ActionPortResult { replayed?: boolean; error?: unknown; ticket?: { id: string } | null; ticket_id?: string; id?: string; message_id?: string; appended?: boolean }
 export interface IntakeDecisionPort { apply(input: { transaction: PostgresTransaction; input: IntakeDecisionInput }): Promise<ActionPortResult> }
-export interface TicketCommandPort { createMinimalTicket(input: { transaction: PostgresTransaction; intake_id: string; occurred_at: LocalDateTime; trace_id: string }): Promise<ActionPortResult> }
+export interface TicketCommandPort { createMinimalTicket(input: { lockedParents?:LockedWorkerParents;transaction: PostgresTransaction; intake_id: string; occurred_at: LocalDateTime; trace_id: string }): Promise<ActionPortResult> }
 export interface CommunicationPort { appendFixed(input: { transaction: PostgresTransaction; action: ActionRow; context: SafeActionContext }): Promise<ActionPortResult | null> }
 export interface SafeActionOptions { intakeDecisionPort: IntakeDecisionPort; ticketCommandPort: TicketCommandPort; communicationPort?: CommunicationPort | null; manualReviewStore: Pick<ManualReviewStore, 'enqueue'>; decisionStore: Pick<DecisionStore, 'markAction'> }
 // Existing discriminants: failed_safe means only fixed communication failed; other errors throw.
@@ -75,7 +76,7 @@ export function createSafeActionExecutor({ intakeDecisionPort, ticketCommandPort
   communicationPort, manualReviewStore, decisionStore }: SafeActionOptions = {} as SafeActionOptions) {
   if (!intakeDecisionPort || !ticketCommandPort || !manualReviewStore || !decisionStore) failP2015(P2_015_ERROR_CODES.inputInvalid);
   return Object.freeze({
-    async execute({ transaction, decision, context }: { transaction: PostgresTransaction; decision: DecisionRecord & { applied_at?: string }; context: SafeActionContext }): Promise<ActionExecutionResult[]> {
+    async execute({ transaction, decision, context,lockedParents }: { lockedParents?:LockedWorkerParents;transaction: PostgresTransaction; decision: DecisionRecord & { applied_at?: string }; context: SafeActionContext }): Promise<ActionExecutionResult[]> {
       const safeDecision = snapshotP2015Json(decision);
       const safeContext = snapshotP2015Json(context);
       const results: ActionExecutionResult[] = [];
@@ -110,7 +111,7 @@ export function createSafeActionExecutor({ intakeDecisionPort, ticketCommandPort
               break;
             case 'CREATE_MINIMAL_TICKET':
             case 'ROUTE_SERVICE_REQUEST':
-              result = await ticketCommandPort.createMinimalTicket({ transaction,
+              result = await ticketCommandPort.createMinimalTicket({ transaction,...(lockedParents?{lockedParents}:{}),
                 intake_id: safeDecision.service_intake_id, occurred_at: safeDecision.observed_at,
                 trace_id: safeContext.trace_id });
               if ((result as ActionPortResult | null)?.error) failP2015(P2_015_ERROR_CODES.actionFailed);
@@ -167,6 +168,7 @@ export function createSafeActionExecutor({ intakeDecisionPort, ticketCommandPort
             result_ref_id: String(refId), executed_at: safeDecision.observed_at });
           results.push({ action_id: action.id, action_type: action.action_type, result_ref_type: refType, result_ref_id: String(refId), replayed: result?.replayed === true });
         } catch (error) {
+          if(error && typeof error==='object' && 'code' in error && error.code==='40P01')throw error;
           if (['REQUEST_ONE_DESCRIPTION','SEND_FIXED_ACKNOWLEDGEMENT','SEND_FIXED_SCOPE_NOTICE'].includes(action.action_type)) {
             await decisionStore.markAction({ transaction, action_id: action.id, state: 'FAILED', command_id: action.id,
               command_hash: commandHash, error_code: 'COMMUNICATION_PORT_FAILED', retryable: true,

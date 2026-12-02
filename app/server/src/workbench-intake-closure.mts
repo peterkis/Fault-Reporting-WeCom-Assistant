@@ -1,8 +1,8 @@
-import {assertEpochMsString} from './platform/time-contract.mjs';
+import {lockIntakeCommandParents} from './workbench-command-parents.mjs';
+import {retentionLocalSql,type RetentionClock} from './platform/time-contract.mjs';
 import type {ClosureHistoryPage,ClosureHistoryEntry,ClosureReasonCode,ClosureSecondaryReasonCode} from '../../../contracts/unified_closure_contracts.js';
 import {CLOSURE_REASONS,CLOSURE_SECONDARY_REASONS,closureRecordTime} from './service-closure-records.mjs';
-import type {createWeComWorkbenchAuthentication} from './p2-016-workbench-wecom-auth.mjs';
-import {WorkbenchError,WORKBENCH_ERROR_CODES} from './p2-006-workbench-query.mjs';
+import {assertCommandSession,type CurrentSessionPredicate} from './workbench-command-session.mjs';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {P2016TicketQuery} from './p2-016-ticket-query.mjs';
 import type {createP2016ManualReviewFacade} from './p2-016-manual-review-facade.mjs';
@@ -13,33 +13,22 @@ import {ticketPredicateP2016} from './p2-016-ticket-query.mjs';
 import {exactP2016,uuidP2016,versionP2016,failP2016,guardP2016,transactionP2016,codeP2016} from './p2-016-domain-contracts.mjs';
 import {normalizeClosingInput,intakeClosureSnapshot,insertClosureRecord,currentClosure,restoreIntakeClosure,appendIntakeClosureEvent} from './service-closure-records.mjs';
 interface IntakeRow {id:string;status:string;version:number;request_type:string;pilot_ticket_id:string|null;linked_ticket:boolean}
-export function createWorkbenchIntakeClosure({pool,query,enabled=false,realtime,notifications,reviews,currentSessionPredicate}:{currentSessionPredicate?:ReturnType<typeof createWeComWorkbenchAuthentication>['currentSessionPredicate']|undefined;pool:PostgresPool;query:P2016TicketQuery;enabled?:boolean;realtime:Pick<ReturnType<typeof createP2016RealtimeProjector>,'lock'|'review'>;notifications:Pick<ReturnType<typeof createP2016TicketNotificationProjector>,'projectClosure'>;reviews:Pick<ReturnType<typeof createP2016ManualReviewFacade>,'resolveManualReviewInTransaction'>}){
- const ledger=createP2016CommandLedger({pool});
- async function authorize(authContext:unknown,id:string,tx:PostgresTransaction,lock=false){
+export function createWorkbenchIntakeClosure({pool,query,enabled=false,realtime,notifications,reviews,currentSessionPredicate}:{currentSessionPredicate?:CurrentSessionPredicate|undefined;pool:PostgresPool;query:P2016TicketQuery;enabled?:boolean;realtime:Pick<ReturnType<typeof createP2016RealtimeProjector>,'lock'|'review'>;notifications:Pick<ReturnType<typeof createP2016TicketNotificationProjector>,'projectClosure'>;reviews:Pick<ReturnType<typeof createP2016ManualReviewFacade>,'resolveManualReviewInTransaction'>}){
+ const ledger=createP2016CommandLedger({pool,orderedParents:true});
+ async function authorize(authContext:unknown,id:string,tx:PostgresTransaction,clock:RetentionClock='transaction',lock=false){
   const principal=await query.principal(authContext,tx),predicate=ticketPredicateP2016(principal,2);
   // This is the same bare-Intake / Journey authority used by the canonical board.
   // HANDLER receives no extra unlinked Intake visibility from write permission.
   const intake=(await tx.query<IntakeRow>(`SELECT i.id::text,i.status,i.version,i.request_type,i.pilot_ticket_id::text,
    (i.pilot_ticket_id IS NOT NULL OR EXISTS(SELECT 1 FROM pilot_ticket.ticket direct WHERE direct.source_intake_id=i.id)
     OR EXISTS(SELECT 1 FROM intake.channel_leg own JOIN intake.contact_journey j ON j.id=own.journey_id JOIN pilot_ticket.ticket actual ON actual.id=j.linked_ticket_id WHERE own.source_intake_id=i.id)) AS linked_ticket FROM intake.service_intake i
-   WHERE i.id=$1::uuid AND i.retention_until>platform.local_now() AND ($2::boolean OR EXISTS(
+   WHERE i.id=$1::uuid AND i.retention_until>${retentionLocalSql(clock)} AND ($2::boolean OR EXISTS(
     SELECT 1 FROM intake.channel_leg l JOIN intake.contact_journey j ON j.id=l.journey_id JOIN pilot_ticket.ticket t ON t.id=j.linked_ticket_id
-    WHERE l.source_intake_id=i.id AND j.retention_until_epoch_ms>platform.physical_epoch_ms() AND ${predicate.sql}))${lock?' FOR UPDATE OF i':''}`,[id,...predicate.values])).rows[0];
+    WHERE l.source_intake_id=i.id AND j.retention_until_epoch_ms>platform.physical_epoch_ms() AND ${predicate.sql}))${lock?' FOR NO KEY UPDATE OF i':''}`,[id,...predicate.values])).rows[0];
   if(!intake)failP2016('NOT_FOUND',404);return {principal,intake};
  }
- async function assertSession(authContext:unknown,principalId:string,tx:PostgresTransaction){
-  if(currentSessionPredicate&&authContext&&typeof authContext==='object'&&'auth_method' in authContext&&authContext.auth_method==='COOKIE'){
-   const proof=currentSessionPredicate(authContext,principalId);
-   const session=(await tx.query<{current:boolean}>('SELECT '+proof.sql+' AS current',proof.values)).rows[0];
-   if(session?.current!==true)throw new WorkbenchError(WORKBENCH_ERROR_CODES.unauthenticated,401);
-  }
-  if(authContext&&typeof authContext==='object'&&'expires_epoch_ms' in authContext){
-   let expires:string;try{expires=assertEpochMsString(authContext.expires_epoch_ms);}catch{failP2016('FORBIDDEN',403);}
-   if(BigInt(expires)<=BigInt(Date.now()))failP2016('FORBIDDEN',403);
-  }
- }
- async function authorizeRead(authContext:unknown,id:string,tx:PostgresTransaction){
-  const current=await authorize(authContext,id,tx);await assertSession(authContext,current.principal.principal_id,tx);return current;
+ async function authorizeRead(authContext:unknown,id:string,tx:PostgresTransaction,clock:RetentionClock='transaction',lock=false){
+  const current=await authorize(authContext,id,tx,clock,lock);await assertCommandSession(authContext,current.principal.principal_id,tx,currentSessionPredicate);return current;
  }
  return Object.freeze({
   async history({authContext,subjectId,kind,beforeVersion}:{authContext:unknown;subjectId:unknown;kind:'ticket'|'intake';beforeVersion:unknown}):Promise<ClosureHistoryPage>{
@@ -51,7 +40,7 @@ export function createWorkbenchIntakeClosure({pool,query,enabled=false,realtime,
     const read=async()=>{
      if(kind==='intake'){const value=await authorizeRead(authContext,id,tx);return {principal:value.principal,version:value.intake.version};}
      const value=await query.authorizedTicket({authContext,ticketId:id,transaction:tx});
-     await assertSession(authContext,value.principal.principal_id,tx);return {principal:value.principal,version:value.ticket.version};
+     await assertCommandSession(authContext,value.principal.principal_id,tx,currentSessionPredicate);return {principal:value.principal,version:value.ticket.version};
     };
     const initial=await read();
     type Row={id:string;before_version:number;reason_code:ClosureReasonCode;secondary_reason_code:ClosureSecondaryReasonCode|null;note:string|null;duplicate_of_ref:string|null;source:'MANUAL'|'SYSTEM';ended_at:string;ended_by_display_name:string|null;restored_at:string|null;restored_by_display_name:string|null;restore_source:'MANUAL'|'SYSTEM'|null;before_status:string;effective_status:string;assignee_name:string|null;notify_reporter:boolean;notification_state:ClosureHistoryEntry['notification_state']};
@@ -114,17 +103,18 @@ export function createWorkbenchIntakeClosure({pool,query,enabled=false,realtime,
    const closure=restoring?null:normalizeClosingInput(Object.fromEntries(['reason_code','secondary_reason_code','note','duplicate_of_ref','notify_reporter'].filter(key=>Object.hasOwn(v,key)).map(key=>[key,v[key]])));
    if(restoring&&v.reason_code!=='RESTORE_CLOSED')failP2016();
    const command={...v,client_command_id:uuidP2016(v.client_command_id),expected_version:versionP2016(v.expected_version),source_intake_id:id,action:restoring?'INTAKE_RESTORE':'INTAKE_CLOSE'};
-   return ledger.execute({command,receiptType:restoring?'WORKBENCH_INTAKE_RESTORE':'WORKBENCH_INTAKE_CLOSE',authorize:async tx=>{await authorize(authContext,id,tx);await realtime.lock(tx);return authorize(authContext,id,tx);},
-    afterReceiptLock:tx=>authorize(authContext,id,tx),run:async tx=>{
-     const {intake}=await authorize(authContext,id,tx,true);
+   return ledger.execute({command,receiptType:restoring?'WORKBENCH_INTAKE_RESTORE':'WORKBENCH_INTAKE_CLOSE',authorize:async(tx,parentLocks)=>{await authorizeRead(authContext,id,tx,'physical');await realtime.lock(tx);await lockIntakeCommandParents(tx,[id],[],[],parentLocks);return authorizeRead(authContext,id,tx,'physical');},
+    afterReceiptLock:tx=>authorizeRead(authContext,id,tx,'physical'),beforeCommit:tx=>authorizeRead(authContext,id,tx,'physical'),run:async tx=>{
+     const {intake}=await authorizeRead(authContext,id,tx,'physical',true);
      await tx.query(`SELECT p.id FROM pilot_ticket.pilot_principal p JOIN pilot_ticket.pilot_principal_role r ON r.principal_id=p.id WHERE p.id=(SELECT actor_principal_id FROM pilot_ticket.ticket_command_receipt WHERE command_scope=$1 AND client_command_id=$2::uuid) AND p.is_active ORDER BY r.role FOR SHARE OF p,r`,['P2_016:'+(await query.principal(authContext,tx)).principal_id,command.client_command_id]);
-     const {principal}=await authorize(authContext,id,tx);
+     const {principal}=await authorizeRead(authContext,id,tx,'physical');
      if(!principal.is_active||!principal.roles.some(role=>['ADMIN','DISPATCHER','HANDLER'].includes(role)))failP2016('FORBIDDEN',403);
      if(intake.version!==command.expected_version)failP2016('VERSION_CONFLICT',409);
      if(intake.linked_ticket)failP2016('ACTION_FAILED',409);
      if(restoring){
       if(intake.status!=='DISMISSED')failP2016('ACTION_FAILED',409);
       const record=await currentClosure(tx,'INTAKE',id,true);
+      await authorizeRead(authContext,id,tx,'physical');
       const event=await restoreIntakeClosure(tx,{intakeId:id,version:intake.version,requestType:intake.request_type,record,actor:principal.principal_id,traceId:'closure:'+command.client_command_id,
        reviewRestored:async reviewId=>{await realtime.review({transaction:tx,reviewId});}});
       await notifications.projectClosure({transaction:tx,recordId:record.id,restoring:true});
@@ -145,10 +135,12 @@ export function createWorkbenchIntakeClosure({pool,query,enabled=false,realtime,
        if(!result.ok)failP2016('ACTION_FAILED',409);
       }
       if(closure.reason_code==='NOT_IT_SCOPE'){
-       const record=await currentClosure(tx,'INTAKE',id,true);if(!record.closure_intake_event_id)failP2016('ACTION_FAILED',503);
+       const record=await currentClosure(tx,'INTAKE',id,true);
+       await authorizeRead(authContext,id,tx,'physical');if(!record.closure_intake_event_id)failP2016('ACTION_FAILED',503);
        return {ok:true as const,subject_type:'INTAKE' as const,subject_id:id,version:intake.version+1,closure_id:record.id,event_id:record.closure_intake_event_id};
       }
      }else if(v.expected_review_version!==undefined||v.expected_material_basis!==undefined)failP2016('VERSION_CONFLICT',409);
+     await authorizeRead(authContext,id,tx,'physical');
      await tx.query("UPDATE intake.service_intake SET status='DISMISSED',version=version+1,updated_at=GREATEST(created_at,platform.local_now()) WHERE id=$1::uuid",[id]);
      const event=await appendIntakeClosureEvent(tx,{intakeId:id,version:intake.version+1,type:'intake.dismissed',oldStatus:intake.status,newStatus:'DISMISSED',actor:principal.principal_id,traceId:'closure:'+command.client_command_id});
      const record=await insertClosureRecord({transaction:tx,subjectType:'INTAKE',subjectId:id,beforeStatus:intake.status,beforeVersion:intake.version,beforeSnapshot:{...snapshot,request_type:intake.request_type},actor:principal.principal_id,source:'MANUAL',input:closure,intakeEventId:event});

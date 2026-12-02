@@ -64,7 +64,7 @@ test('STAFF_REOPEN rejects a role revoked while its original command waits for t
         do{
           const waiting=await context.pool.query<{query:string}>(`SELECT query FROM pg_stat_activity
             WHERE datname=current_database() AND wait_event_type='Lock' AND $1::integer=ANY(pg_blocking_pids(pid))
-            AND query LIKE 'SELECT%pilot_ticket.ticket t%FOR UPDATE OF t'`,[blocker]);
+            AND query = 'SELECT id FROM pilot_ticket.ticket WHERE id=$1::uuid FOR NO KEY UPDATE'`,[blocker]);
           if(waiting.rowCount===1){blocked=true;break;}await delay(10);
         }while(performance.now()<until);
         assert.equal(blocked,true,'this actual HTTP command has passed initial authorization and is waiting at its Ticket row');

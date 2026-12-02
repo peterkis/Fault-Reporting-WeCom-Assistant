@@ -13,6 +13,7 @@ import { createPilotTicketCore } from '../app/server/src/p1-005-pilot-ticket-cor
 import { createTicketActionService } from '../app/server/src/p1-006-ticket-state-actions.mjs';
 import { createP2016TicketQuery } from '../app/server/src/p2-016-ticket-query.mjs';
 import { migrateCurrentBaselineWithYxx } from '../app/server/scripts/migrate-current-baseline.mjs';
+import { applyFullSchemaThrough078 } from './helpers/full-schema-migrations.mjs';
 import { withP2015IsolatedDatabase } from './helpers/p2-015-postgres-harness.mjs';
 import { assertP2016Schema } from './helpers/p2-016-schema-assert.mjs';
 
@@ -209,7 +210,7 @@ test('SS-004 accepts, processes, replays, and creates one Web Ticket through the
 
 test('SS-004 keeps insufficient input pending for details and routes rule failure to shared review', { skip: !databaseUrl, timeout: 120_000 }, async () => {
   await withP2015IsolatedDatabase({ databaseUrl, purpose: 'yxx004r', run: async ({ pool, databaseUrl: isolated }) => {
-    await migrateCurrentBaselineWithYxx({ databaseUrl: isolated });
+    await applyFullSchemaThrough078(isolated);
     const store = createYxxSelfServiceStore({ pool, scopeSecret: SECRET });
     const currentScope = scope();
     const { command, request } = commandFor(store, currentScope);
@@ -302,7 +303,8 @@ test('SS-004 keeps insufficient input pending for details and routes rule failur
     const outTarget = (await facade.listManualReviews({ authContext: { principal_id: principal.id } })).items.find((item) => item.decision_id === outDecision.rows[0].id);
     const outOfScopeResolution = await facade.resolveManualReview({ authContext: { principal_id: principal.id }, reviewId: outTarget.id,
       body: { client_command_id: randomUUID(), expected_row_version: outTarget.row_version,
-        resolution_code: 'MARK_OUT_OF_SCOPE', resolution_reason_code: 'WEB_OUT_OF_SCOPE' } });
+        resolution_code: 'MARK_OUT_OF_SCOPE', resolution_reason_code: 'OUT_OF_SCOPE_CONFIRMED',
+        reason_code: 'NOT_IT_SCOPE', secondary_reason_code: 'OUT_OF_SCOPE_CONFIRMED' } });
     assert.equal(outOfScopeResolution.ok, true);
     assert.equal((await store.getRequest({ scope: currentScope, requestRef: outReview.receipt.request_ref })).display_status, 'NOT_SERVICE');
     const staleBody = input('另一条待审核故障', { text: null, unknown: true });

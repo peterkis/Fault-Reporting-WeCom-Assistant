@@ -1,3 +1,5 @@
+import {propagateCommandDeadlock} from './platform/postgres-pool.mjs';
+import {appendAtRealtimeTail} from './workbench-realtime-tail.mjs';
 
 import type { PostgresPool, PostgresTransaction } from './platform/postgres-pool.mjs';
 import type { ConversationSessionStatus, ConversationControlMode } from '../../../contracts/conversation_contracts.js';
@@ -229,7 +231,7 @@ export function createConversationControlService({ pool, enabled = false, author
     }
     return guarded(run);
   }
-  async function appendRealtime(tx: PostgresTransaction, commands: readonly RealtimeCommand[]) { for (const command of commands) await (realtimeAppender as ControlRealtimeAppender)({ transaction: tx, command }); }
+  async function appendRealtime(tx: PostgresTransaction, commands: readonly RealtimeCommand[]) { for (const command of commands) await appendAtRealtimeTail(tx,()=>(realtimeAppender as ControlRealtimeAppender)({ transaction: tx, command })); }
   function projectionContext(event: ControlEventRow & { session_id?: string }, session: SessionState, occurredAt: string) { return { event, session_id: event.session_id ?? null, session, occurred_at: occurredAt, expires_at: expiryFrom(occurredAt) }; }
 
   async function requestHandoff(input: ControlCommandFor<'REQUEST_HANDOFF'>) { return execute(input, async ({tx,command,hash,session,occurredAt}) => {
@@ -362,7 +364,7 @@ export function createAssignedCommunicationAuthorizer({controlService,featureFla
       const q=await transaction.query<{ assigned_principal_id: string }>('SELECT assigned_principal_id::text FROM conversation.assignment WHERE session_id=$1::uuid AND assignment_status=\'ASSIGNED\'',[command.session_id]);
       if(q.rowCount===1&&(q.rows[0] as { assigned_principal_id: string }).assigned_principal_id===principalId)return true;
       return actor?.admin_override===true&&principal.roles.includes('ADMIN')&&await authorization?.authorizeCommunication?.({transaction,command:{...command,actor_principal_id:principalId,session_id:command.session_id as string}})===true;
-    } catch { return false; }
+    } catch(error) { propagateCommandDeadlock(error);return false; }
   };
 }
 
