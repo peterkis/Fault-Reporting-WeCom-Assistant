@@ -357,6 +357,28 @@ test('H5 stored urge replays while the round notification worker holds the linke
  },{manualRoundConsumption:true,ticketReopenRoundsEnabled:true});
 });
 
+test('S4 dev9 first unresolved feedback commits its reopen while the worker owns the completed round',async()=>{
+ await withT24Fixture(async fixture=>{
+  const {scope,requestRef,http,ticketId,started,round}=await t25WebOrigin(fixture);
+  assert.equal((await http.post(ticketId,'complete',http.command(started))).status,200);
+  const feedback=createYxxSelfServiceFeedback({pool:fixture.pool,scopeSecret:secret});
+  const context=await feedback.context(fixture.pool,{scope,flags,write_flag:true},requestRef);assert.ok(context.can_feedback);
+  const uuid=randomUUID(),input={schema_version:1,client_command_id:uuid,feedback:'STILL_UNRESOLVED',completed_round_ref:context.completed_round_ref,expected_ticket_version:context.ticket_version};
+  let worker:ReturnType<typeof round.runOnce>|undefined;
+  const observed=spyPool(fixture.pool,async(sql,owner)=>{
+   if(!sql.startsWith('INSERT INTO pilot_ticket.ticket_cycle_reopen'))return;
+   assert.ok('release' in owner);worker=round.runOnce();void worker.catch(()=>{});
+   await observeBlockedQuery(owner,/^SELECT to_jsonb\(b\)->>'notify_recipient_id'/u);
+  });
+  try{
+   const result=await createYxxSelfServiceFeedback({pool:observed.pool,scopeSecret:secret}).accept({scope,requestRef,input});
+   assert.equal(result.replayed,false);assert.equal(result.ticket.status,'REOPENED');assert.ok(worker);assert.ok((await worker).created>0);
+   assert.deepEqual(await feedback.receipt(fixture.pool,scope,requestRef,uuid),{client_command_id:uuid,request_ref:requestRef,state:'COMMITTED',result:{...result,replayed:true}});
+   assert.equal((await fixture.pool.query('SELECT 1 FROM pilot_ticket.ticket_cycle_reopen WHERE ticket_id=$1 AND client_command_id=$2',[ticketId,uuid])).rowCount,1);
+  }finally{await worker?.catch(()=>{});}
+ },{manualRoundConsumption:true,ticketReopenRoundsEnabled:true});
+});
+
 test('S4 stored unresolved feedback and the round notification worker share the Ticket parent',async()=>{
  await withT24Fixture(async f=>{
   const {scope,requestRef,http,ticketId,started,round}=await t25WebOrigin(f);

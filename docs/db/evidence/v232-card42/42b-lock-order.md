@@ -5,9 +5,10 @@
 | 入口 / 源文件 | 人工首版 | 变更前 → 本次写事务（从左到右） |
 | --- | --- | --- |
 | Follow/Unfollow，`workbench-follow` | 是（开关启用时） | 回执 → 锚点；现在流 → 全部来源/调用者锚点受理 → 相关旅程、复核、目标工单 → 回执 → 个人关注 CAS。另一操作者的关注是不同事实。 |
-| 复核处置，`p2-016-manual-review-facade`、`p2-015-manual-review` | 是 | 回执 → 流/强复核锁；现在流 → 复核受理及已有工单来源受理 → 旅程 → 复核 → 工单 → 回执 → 处置/业务事实 → 实时投影。处理非取消的 WEB 复核时，由实际处置代码向持有回执的外层事务登记终检，实时追加之后复验绑定是否撤销，以及绑定、受理、提交材料的物理期限。普通 resolve 在复核工作区关闭时仍执行该检查。 |
+| 复核处置，`p2-016-manual-review-facade`、`p2-015-manual-review` | 是 | 回执 → 流/强复核锁；现在流 → 复核受理及已有工单来源受理 → 旅程 → 复核 → 工单 → 回执 → 处置/业务事实 → 实时投影。处理非取消的 WEB 复核时，在 store.resolve 前向持有回执的外层事务登记终检；新成功和业务拒绝均重新检查绑定未撤销，以及绑定、受理、本复核指定旅程、提交材料的物理期限。不符合时返回 404 并回滚回执。普通 resolve 在复核工作区关闭时仍执行该检查。 |
 | 复核并开始处理，`workbench-review-start` | 是 | 回执 → 流 → 复核/已有工单；现在先无锁核验可读性、角色与目标组，再取流和复核父集合 → 回执 → 处置及接手，投影在尾部。 |
 | 通用工单动作（含等待、重开），`p2-016-ticket-command-facade`、`p2-016-ticket-query`、`p1-006-ticket-state-actions` | 是 | 流 → 回执 → 工单 `UPDATE` 锁；现在流 → 工单 `NO KEY UPDATE` → 回执 → 状态/审计/通知 → 投影。提交新的成功或失败回执前重验原动作权限，包含组合命令已使用的会话控制授权。授权仍有效的版本冲突保存终态；等待中失权则回滚本次回执。已存结果按原回放权限读取。 |
+| 员工处置补充材料，`workbench-supplement-follow-up` | 开关启用时 | 处置材料与工单命令共享操作者的回执 UUID 空间。按 ID 取来源受理 SHARE → 对应旅程 SHARE → 工单 SHARE → 回执 → 材料/权限复核；工单备注也先锁父行再取回执。同一 UUID 跨用途无论哪方先到，后到者均返回 409 COMMAND_CONFLICT。 |
 | 自接，`workbench-ticket-self-handling` | 是 | 回执后锁工单 → 工单先于回执。工单锁等待后、回执锁取得后（含回放）、实时追加后的提交前，均重验工单 READ、当前员工会话及绝对到期时间。T04 在新命令和已有成功回执的工单等待期间分别注销，核对责任、事件和回执。组合入口继承外层父锁。 |
 | 会话处理，`workbench-ticket-conversation-handling`、`p2-005-conversation-control` | 是 | 回执后锁工单 → 工单先于回执；保留会话代次和双方权限终检，实时追加随外层事务。 |
 | 分派，`workbench-ticket-assignment` | 是 | 回执后锁工单 → 工单先于回执；随后校验分派权限、更新责任并投影。 |
@@ -18,13 +19,13 @@
 | 接管并完成，`workbench-ticket-takeover-completion` | 是 | 回执后组合 → 一次取得流、按 ID 排序的目标及会话来源工单、回执，再执行两个步骤；两步投影不会先于第二步子事实。 |
 | 创建/调整/取消跟进计划，`workbench-follow-up-schedules` | 是 | 回执后锁工单 → 流、工单、回执、计划/事件、投影。 |
 | 到期标记 Worker，`workbench-follow-up-schedules:runDueBatch` | 是 | 候选查询 → 流 → 工单 `FOR UPDATE` → 计划；现在同位置为 `FOR NO KEY UPDATE`，与回执外键的 `KEY SHARE` 兼容。无命令回执；复验到期与权限，不发送。 |
-| 关闭/恢复未建单受理，`workbench-intake-closure`、`service-closure-records` | 是 | 流、回执、受理/旅程/复核；现在流、受理/旅程/复核、回执、关闭或恢复事实、投影。关闭受理内嵌 MARK_OUT_OF_SCOPE 时，WEB 留存终检随外层关闭回执一起执行；CANCEL_REVIEW 沿用原取消权限。 |
-| 人工代录、代录并自接及已验证的拒绝，`workbench-manual-reports`、`workbench-manual-report-policy` | 是 | 回执或事务内读规则在取流前后交错；现在事务外准备策略 → 流 → 回执 → 新受理、新旅程及复核/工单、可选自接 → 实时追加。手填代录在实时追加后复验原会话和创建权；代录并自接另验所选组。已验证代录在所有新结果（含业务 savepoint 失败）提交前复验证明；证明过期则整笔回滚，同一 UUID 可重新核验并提交。历史成功回放仍核验原对象的 READ_COMMITTED 权限，真正的 Directory 拒绝沿独立终态路径验权。T19 阻塞实际实时 INSERT 并推进隔离库时钟至会话截止，核对受理、工单、责任及回执整体回滚。无既有受理父行；拒绝分支不创建业务事实。 |
+| 关闭/恢复未建单受理，`workbench-intake-closure`、`service-closure-records` | 是 | 流、回执、受理/旅程/复核；现在流、受理/旅程/复核、回执、关闭或恢复事实、投影。关闭受理内嵌 MARK_OUT_OF_SCOPE 时，WEB 留存终检（含本复核的 journey_id）随外层关闭回执一起执行；CANCEL_REVIEW 沿用原取消权限。 |
+| 人工代录、代录并自接及已验证的拒绝，`workbench-manual-reports`、`workbench-manual-report-policy` | 是 | 回执或事务内读规则在取流前后交错；现在事务外准备策略 → 流 → 回执 → 新受理、新旅程及复核/工单、可选自接 → 实时追加。手填代录在业务回调内只读验权，不阻塞注销。新成功在实时追加和回执更新后才取原会话 SHARE 并复验创建权；等待追加时失权整笔回滚，原会话仍有效但在最终会话锁等待中失去创建权则保留 T17 业务拒绝回执；代录并自接另验所选组。已验证代录在所有新结果（含业务 savepoint 失败）提交前复验证明；证明过期则整笔回滚，同一 UUID 可重新核验并提交。历史成功回放仍核验原对象的 READ_COMMITTED 权限，真正的 Directory 拒绝沿独立终态路径验权。T19 阻塞实际实时 INSERT 并推进隔离库时钟至会话截止，核对受理、工单、责任及回执整体回滚。无既有受理父行；拒绝分支不创建业务事实。 |
 | Human Worker 领取/执行，`p2-015-worker`、`p2-016-orchestration-adapters`、`p2-016-guided-journey` | 是 | 领取受理后才确定引导父行，动作中途追加实时；现在事务外准备人员资料 → 流、报修人 advisory → 按序领取来源受理并锁定关联父行 → 重新判定/执行 → 尾部追加。竞争候选跳过本轮，无事务内循环。领取时保存实际受理/旅程/工单 ID 及选中旅程；执行时按当前时间无锁重选，与领取清单不同则回滚跳过，下轮重新领取。 |
 | Human Worker 绑定补齐，`p2-016-conversation-binding` | 是 | 连接查询同时锁腿、旅程；现在有限候选页 → 按 ID 锁旅程 → 重验并按 ID 锁腿 → 绑定，保留 `SKIP LOCKED`。 |
 | WEB 补充编排，`yxx-self-service-orchestrator` | 是 | 绑定、受理联合强锁，投影可能早于后续动作；现在流 → 受理/旅程/复核/既有工单 → 绑定 → 物理时间重读 → 决策、动作与投影尾部。输入必须从首报 1 到目标版本逐条连续，终检按目标版本核对仍在留存期的原提交数；缺行返回 YXX_WEB_INPUT_SNAPSHOT_MISSING 并保留待办游标。 |
 | WEB 补充写入及回放，`yxx-self-service-store` | 是 | 与编排共享同一绑定和受理；原联合锁不能保证两个写者顺序一致。补充在 UUID advisory 下锁受理 → 已有旅程（按 ID）→ 关联工单（如有，NO KEY UPDATE）→ 绑定 → 持工单锁重新读取终态及物理期限 → 回执 → 提交材料。SS-006 在实际员工完成命令持有工单时发起补充，完成提交后补充返回 404，材料版本不变；首报先创建新父行。回放在 UUID 锁下只读定位，锁受理 → 绑定 → 历史回执，再查范围/撤销/期限及命令哈希。成员详情按受理 → 绑定分别取 `FOR SHARE`，随后重新读取可见材料，不降级。 |
-| H5 催办、评价和 WEB 反馈，`yxx-h5-v2-lifecycle`、`yxx-self-service-feedback` | 开关启用时 | 原联合 `FOR UPDATE OF b,i` → 当前 READ 预检 → 按受理、已有旅程、关联工单、绑定依次取锁 → 重查身份、来源和期限。H5 催办/评价对受理和工单取 NO KEY UPDATE，对绑定仍取 UPDATE。H5 用例在通知 Worker 持有工单 KEY SHARE 并等待读取 WEB 来源时，回放原催办回执并核对通知意图。WEB「仍未解决」反馈也用相同父行锁，保留绑定 UPDATE 和回放前来源/身份终检。 |
+| H5 催办、评价和 WEB 反馈，`yxx-h5-v2-lifecycle`、`yxx-self-service-feedback`、`workbench-ticket-round-notifications` | 开关启用时 | 原联合 `FOR UPDATE OF b,i` → 当前 READ 预检 → 按受理、已有旅程、关联工单、绑定依次取锁 → 重查身份、来源和期限。H5 催办/评价对受理和工单取 NO KEY UPDATE，对绑定仍取 UPDATE。H5 用例在通知 Worker 持有工单 KEY SHARE 并等待读取 WEB 来源时，回放原催办回执并核对通知意图。WEB「仍未解决」反馈也用相同父行锁，保留绑定 UPDATE 和回放前来源/身份终检。通知 Worker 对不修改键的轮次取 NO KEY UPDATE，与首次重开插入引用旧轮次的外键 KEY SHARE 兼容。 |
 | H5 报修人档案补齐，`yxx-h5-v2-profile-enricher` | 开关启用时 | 领取事务仅锁绑定、登记重试并先提交，无第二个父锁。外部目录调用结束后，写事务按受理 SHARE → 旅程 NO KEY UPDATE → 绑定 SHARE → 原归属/证明/留存终检再更新，不再持绑定等旅程。 |
 | 公共故障命令与投递控制，`p2-012-incident-command-service`、`p2-012-incident-delivery-control` | 否 | 未改。独立 `enabled`、移交、内部备注与发布开关；人工首版角色不启用公共故障命令。其回执后锁与迁移文件读取仍是单独路径，不据此宣布全库合规。 |
 
@@ -43,6 +44,7 @@
 | `/api/tickets/{id}/{queue,accept,start,request-information,wait-vendor,resume,resolve,confirm,reopen,dismiss,restore,notes,internal-notes,transfer}`；`/api/conversations/{sessionId}/takeover-and-accept-ticket` | 工单命令 facade 预锁工单；`{error:{code:"WORKBENCH_STORAGE_FAILED",retryable:true}}`。 |
 | `/api/tickets/{id}/{take-and-start,accept-for-later,take-and-start-with-conversations,accept-for-later-with-conversations,assign,transfer-assignment,unassign,return-to-dispatch,complete,follow-up-schedule}` | 预锁目标工单（计划含 SET / CANCEL）；同上。 |
 | `/api/tickets/{id}/{takeover,takeover-and-start,takeover-and-complete}` | 按 ID 预锁目标及选中会话的来源工单；同上。 |
+| `/api/tickets/{id}/supplement-follow-up` | 按 ID 预锁来源受理、旅程与工单；同上。 |
 | `/api/manual-reviews/{id}/{resolve,resolve-and-start}`；`/api/intakes/{id}/{close,restore}`；`/api/workbench/items/{ticket,review,intake}/{id}/follow` | 对各自已发现的受理、旅程、复核及适用工单预锁（Follow 含取消关注）；同上。 |
 | `/api/yixiaoxiu/requests/{requestRef}/supplements`；`/api/yixiaoxiu/requests` 已有 UUID 回放（含协商的 H5 V2） | WEB 受理/适用旅程/绑定预锁沿用独立事务和既有 `{error:{code:"YXX_UNAVAILABLE",retryable:true}}`，无需修改 WEB 错误处理。新首报没有已有父行。WEB 新命令执行成功为 202、已存回执回放为 200，不改为工作台的 200。 |
 
@@ -70,6 +72,6 @@ T04 注入业务 savepoint 内的 Principal 查询死锁，随后同 UUID 重做
 
 **本轮验证（dev4）。** 最终 PG18.6 回环、80 个编译测试文件：349 通过，0 失败、0 跳过、0 取消。R2 原始 Principal 探针由“403、失败回执、重放 403”变为“503 可重试、零回执、重做 200”；原 Worker 探针在两个组受理均未锁定时不再处理幸存旅程，Ticket Core 调用前还会核对实际来源受理及已有工单。中间一轮 347/349：反馈测试未观察到新 SQL，另一个 HTTP 测试将 quota 传给了不接收该选项的 profile；最终针对相同业务结果复验，未删断言。两个已知 Card 27C-B Chrome 用例不在本轮选集；未作性能或发布验收。
 
-**PR #248 外审后的命令终检。** 有序员工命令的账本在新成功、新失败、已有成功和已有失败回执返回之前调用终检；新写入的检查位于实时尾部和回执更新之后、业务 savepoint 之外。动作前持锁的工单用于判断当前操作者是否仍有执行权；原会话的撤销、空闲/绝对截止单独复验。组合命令同时核验实际执行的 Control 接手或转交权限，保存的是动作发生时的来源组。POST 回放继承入口原有 READ/创建资格，不重新执行状态迁移。适用入口包括通用工单动作及内部备注、自接（含会话）、分派/转派、接管、取消分派、退回、完成、接管并完成、共享跟进计划、个人关注、受理关闭/恢复、人工复核及复核并开始、代录和代录并自接。复核并开始在尾部重新读 WEB 绑定、受理及提交的物理期限。
+**PR #248 外审后的命令终检。** 有序员工命令的账本在新成功、新失败、已有成功和已有失败回执返回之前调用终检；新写入的检查位于实时尾部和回执更新之后、业务 savepoint 之外。动作前持锁的工单用于判断当前操作者是否仍有执行权；原会话的撤销、空闲/绝对截止单独复验。组合命令同时核验实际执行的 Control 接手或转交权限，保存的是动作发生时的来源组。POST 回放继承入口原有 READ/创建资格，不重新执行状态迁移。适用入口包括通用工单动作及内部备注、自接（含会话）、分派/转派、接管、取消分派、退回、完成、接管并完成、共享跟进计划、个人关注、受理关闭/恢复、人工复核及复核并开始、代录和代录并自接。复核并开始在尾部重新读 WEB 绑定、受理、本复核旅程及提交的物理期限。
 
 手填代录在业务 savepoint 已捕获的 T17 授权拒绝仍保留原 FAILED 回执。延迟追加期间才失效的手填代录、终检时已失去会话或创建权的 Directory 拒绝，都撤销本次新回执。Worker 与成员 WEB 入口使用各自的身份、来源及留存合同；独立 GET/ACK 不进入员工写账本。

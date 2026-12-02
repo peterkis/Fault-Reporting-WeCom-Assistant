@@ -327,6 +327,7 @@ export function createWorkbenchManualReports({pool,query,enabled=false,selfHandl
       try{checked=verifiedCommand?await commandStorage(()=>verifyForCommand(authContext,verifiedCommand)):null;}
       catch(error){if(error instanceof ConfirmedReporterRejection){json(response,error.status,error.rejection);return true;}throw error;}
       const policy=preparePolicy();
+      let deniedAtSessionLock=false;
       const confirmCreation=async(tx:PostgresTransaction)=>{
         await currentAuthentication(authContext,tx,true);
         await currentCreationAuthority(authContext,tx);
@@ -343,12 +344,23 @@ export function createWorkbenchManualReports({pool,query,enabled=false,selfHandl
         const verification=checked?.verification??null;
         if(verification&&verification.purpose!=='ADMISSION')throw failP2016('ACTION_FAILED',503);
         const admitted=await admit(tx,authContext,principal,command,policy,verification);
-        if(!verifiedCommand)await confirmCreation(tx);
+        if(!verifiedCommand)await currentCreationAuthority(authContext,tx);
         return admitted;
-      },beforeCommit:async(tx,_context,outcome)=>{
+      },...(!verifiedCommand&&{confirmFreshAdmission:async(tx:PostgresTransaction)=>{
+        await currentCreationAuthority(authContext,tx);
+        await currentAuthentication(authContext,tx,true);
+        try{await currentCreationAuthority(authContext,tx);}catch(error){
+          if(!(error instanceof WorkbenchError)||error.code!=='P2_016_FORBIDDEN')throw error;
+          await currentAuthentication(authContext,tx);deniedAtSessionLock=true;return error;
+        }
+        return undefined;
+      }}),beforeCommit:async(tx,_context,outcome)=>{
         // T17 records a denial caught inside its business savepoint. A later loss of authority rolls back everything.
-        if(!verifiedCommand&&!outcome.replayed&&!outcome.ok&&outcome.error.code==='P2_016_FORBIDDEN')return;
-        await confirmCreation(tx);
+        if(!verifiedCommand&&!outcome.replayed&&!outcome.ok&&outcome.error.code==='P2_016_FORBIDDEN'){
+          if(deniedAtSessionLock)await currentAuthentication(authContext,tx,true);return;
+        }
+        if(!verifiedCommand&&!outcome.replayed&&outcome.ok)await currentCreationAuthority(authContext,tx);
+        else await confirmCreation(tx);
         if(checked&&verifiedCommand&&!outcome.replayed)reporterCandidates.fence(checked.principalId,verifiedCommand.reporter,checked.verification,null);
       }});
       if(verifiedCommand&&result.ok===true&&result.replayed){

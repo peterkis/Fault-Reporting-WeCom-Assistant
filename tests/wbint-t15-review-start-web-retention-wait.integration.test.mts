@@ -110,8 +110,7 @@ test('S4 resolve-and-start validates the original WEB retention after flushing r
   },{manualProjection:true,workbenchFollowEnabled:true,workbenchManualReviewEnabled:true,workbenchReviewResolveAndStartEnabled:true,ticketSelfHandlingEnabled:true,ticketSelfHandlingWebSource:true});
 });
 
-test('S4 WEB Review retention follows the receipt owner for legacy resolve and nested scope closure',async()=>{
-  for(const nested of [false,true])await withWeb01Fixture(async(f:Fixture)=>{
+async function scopeClosure(f:Fixture,nested:boolean){
     const cookie=f.cookies[0];assert.ok(cookie);
     const {intakeId,requestRef}=await seedWeb01NoConversationIntake({pool:f.pool,text:'待确认的报修材料（合成）'});
     const producer=createYxxSelfServiceOrchestrator({pool:f.pool,profile:'MEMBER_SELF_SERVICE',
@@ -134,14 +133,23 @@ test('S4 WEB Review retention follows the receipt owner for legacy resolve and n
       (SELECT count(*)::int FROM conversation.realtime_event WHERE source_id=r.id::text) AS projections
       FROM intake.manual_review_item r JOIN intake.service_intake i ON i.id=r.service_intake_id
       JOIN intake.contact_journey j ON j.id=r.journey_id WHERE r.id=$1`,[review.id,uuid])).rows;
+    const post=()=>fetch(f.origin+path,{method:'POST',headers:{cookie,origin:f.origin,'content-type':'application/json','idempotency-key':uuid,
+      'if-match':'"'+(nested?review.version:review.row_version)+'"','x-csrf-token':csrf},body:JSON.stringify(body)});
+    return {facts,post,intakeId,reviewId:review.id};
+}
+
+async function checkTailExpiry(subject:'binding'|'journey'){
+  for(const nested of [false,true])await withWeb01Fixture(async(f:Fixture)=>{
+    const {facts,post,intakeId,reviewId}=await scopeClosure(f,nested);
+    const target=subject==='binding'?'intake.web_request_binding':'intake.contact_journey';
+    const where=subject==='binding'?'intake_id=$1':'id=(SELECT journey_id FROM intake.manual_review_item WHERE id=$1)';
     const deadline=(await f.pool.query<{epoch:string}>(`WITH d AS MATERIALIZED (SELECT platform.physical_epoch_ms()+600000 AS epoch)
-      UPDATE intake.web_request_binding SET retention_until_epoch_ms=d.epoch,retention_until=platform.local_from_epoch_ms(d.epoch)
-      FROM d WHERE intake_id=$1 RETURNING d.epoch::text`,[intakeId])).rows[0];assert.ok(deadline);
+      UPDATE ${target} SET retention_until_epoch_ms=d.epoch,retention_until=platform.local_from_epoch_ms(d.epoch)
+      FROM d WHERE ${where} RETURNING d.epoch::text`,[subject==='binding'?intakeId:reviewId])).rows[0];assert.ok(deadline);
     const before=await facts(),gate=await f.pool.connect();let pending:Promise<Response>|undefined;
     try{
       await gate.query('BEGIN');await gate.query('LOCK TABLE conversation.realtime_event IN SHARE MODE');
-      pending=fetch(f.origin+path,{method:'POST',headers:{cookie,origin:f.origin,'content-type':'application/json','idempotency-key':uuid,
-        'if-match':'"'+(nested?review.version:review.row_version)+'"','x-csrf-token':csrf},body:JSON.stringify(body)});
+      pending=post();
       await observeBlockedQuery(gate,/INSERT INTO conversation\.realtime_event/u);
       await gate.query('CREATE TABLE public.review_expiry(epoch bigint NOT NULL)');
       await gate.query('INSERT INTO public.review_expiry VALUES($1)',[deadline.epoch]);
@@ -151,8 +159,30 @@ test('S4 WEB Review retention follows the receipt owner for legacy resolve and n
       const response=await pending;assert.equal(response.status,404);assert.deepEqual(await response.json(),{error:{code:'P2_016_NOT_FOUND',retryable:false}});
       assert.deepEqual(await facts(),before);
       const retained=await f.pool.query(`SELECT i.id FROM intake.service_intake i JOIN intake.web_submission s ON s.intake_id=i.id
-        WHERE i.id=$1 AND LEAST(i.retention_until_epoch_ms,s.retention_until_epoch_ms)>platform.physical_epoch_ms()`,[intakeId]);
-      assert.equal(retained.rowCount,1,'only the WEB binding reached its deadline');
+        JOIN intake.web_request_binding b ON b.intake_id=i.id JOIN intake.manual_review_item r ON r.service_intake_id=i.id JOIN intake.contact_journey j ON j.id=r.journey_id
+        WHERE i.id=$1 AND LEAST(i.retention_until_epoch_ms,s.retention_until_epoch_ms)>platform.physical_epoch_ms()
+        AND (b.retention_until_epoch_ms<=platform.physical_epoch_ms())=$2 AND (j.retention_until_epoch_ms<=platform.physical_epoch_ms())<>$2`,[intakeId,subject==='binding']);
+      assert.equal(retained.rowCount,1,'only the WEB '+subject+' reached its deadline');
     }finally{await gate.query('ROLLBACK');gate.release();await pending?.catch(()=>{});}
   },{manualProjection:true,workbenchManualReviewEnabled:nested});
+}
+
+test('S4 WEB Review retention follows the receipt owner for legacy resolve and nested scope closure',()=>checkTailExpiry('binding'));
+test('S4 dev9 Journey alone expires at the realtime tail of plain resolve and nested scope closure',()=>checkTailExpiry('journey'));
+
+test('S4 dev9 plain WEB resolve does not retain a failed UUID when the binding expires at the parent wait',async()=>{
+  await withWeb01Fixture(async(f:Fixture)=>{
+    const {facts,post,intakeId}=await scopeClosure(f,false),before=await facts(),gate=await f.pool.connect();let pending:Promise<Response>|undefined;
+    const original=(await f.pool.query<{epoch:string}>('SELECT retention_until_epoch_ms::text AS epoch FROM intake.web_request_binding WHERE intake_id=$1',[intakeId])).rows[0];assert.ok(original);
+    try{
+      await gate.query('BEGIN');await gate.query('SELECT id FROM intake.service_intake WHERE id=$1 FOR NO KEY UPDATE',[intakeId]);pending=post();
+      await observeBlockedQuery(gate,/SELECT id FROM intake\.service_intake WHERE id=ANY.*FOR NO KEY UPDATE/u);
+      await gate.query(`WITH deadline AS MATERIALIZED (SELECT platform.physical_epoch_ms() AS epoch) UPDATE intake.web_request_binding
+        SET retention_until_epoch_ms=epoch,retention_until=platform.local_from_epoch_ms(epoch) FROM deadline WHERE intake_id=$1`,[intakeId]);
+      await gate.query('COMMIT');const denied=await pending;assert.equal(denied.status,404);assert.deepEqual(await denied.json(),{error:{code:'P2_016_NOT_FOUND',retryable:false}});
+      assert.deepEqual(await facts(),before);
+      await f.pool.query('UPDATE intake.web_request_binding SET retention_until_epoch_ms=$2,retention_until=platform.local_from_epoch_ms($2) WHERE intake_id=$1',[intakeId,original.epoch]);
+      const accepted=await post();assert.equal(accepted.status,200);assert.equal(object(await accepted.json()).replayed,false);
+    }finally{await gate.query('ROLLBACK');gate.release();await pending?.catch(()=>{});}
+  },{manualProjection:true,workbenchManualReviewEnabled:false});
 });

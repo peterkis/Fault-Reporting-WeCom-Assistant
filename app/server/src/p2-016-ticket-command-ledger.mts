@@ -10,6 +10,7 @@ export interface LedgerFailure { ok: false; error: { code: string; retryable: bo
 export type StoredLedgerSuccess = LedgerSuccess & Record<string, unknown>;
 export type LedgerResult<R extends LedgerSuccess> = (R & { replayed: false }) | (StoredLedgerSuccess & { replayed: true }) | LedgerFailure;
 export interface LedgerExecution<C extends LedgerContext, R extends LedgerSuccess, D extends LedgerCommand = LedgerCommand> { command: D; receiptType?:'WORKBENCH_INTAKE_CLOSE'|'WORKBENCH_INTAKE_RESTORE'|'WORKBENCH_SUPPLEMENT_FOLLOW_UP'|'CONVERSATION_DELIVERY_RETRY'|'CONVERSATION_DELIVERY_RECONCILE'|'WORKBENCH_ITEM_FOLLOW'|'WORKBENCH_TICKET_TAKEOVER_COMPLETION'|'WORKBENCH_TICKET_TAKEOVER'|'WORKBENCH_FOLLOW_UP_SCHEDULE'|'WORKBENCH_INTERNAL_NOTE'|'WORKBENCH_STAFF_COMPLETION'|'WORKBENCH_TICKET_ASSIGNMENT'|'WORKBENCH_TICKET_UNASSIGN'|'WORKBENCH_TICKET_RETURN_TO_DISPATCH'|'WORKBENCH_MANUAL_REPORT'; authorize: (transaction: PostgresTransaction, parentLocks: PostgresTransaction) => Promise<C>; afterReceiptLock?: (transaction:PostgresTransaction)=>Promise<unknown>; checkSession?: (transaction:PostgresTransaction,principalId:string)=>Promise<void>;
+  confirmFreshAdmission?: (transaction:PostgresTransaction)=>Promise<WorkbenchError|undefined>;
   beforeCommit?: (transaction:PostgresTransaction,context:NoInfer<C>,outcome:LedgerFailure|{ok:true;replayed:boolean})=>Promise<unknown>; run: (transaction: PostgresTransaction, context: C) => Promise<R> }
 function deadlock(error:unknown){return error instanceof RealtimeAppendDeadlock||isPostgresDeadlock(error);}
 export function commandStorage<Result>(operation:()=>Promise<Result>):Promise<Result>{
@@ -147,7 +148,7 @@ export function createP2016CommandLedger({pool,orderedParents=false}: { pool: Pi
         failP2016('ACTION_FAILED',503);
       });
     },
-    async execute<C extends LedgerContext, R extends LedgerSuccess, D extends LedgerCommand>({command,receiptType,authorize,afterReceiptLock,beforeCommit,checkSession,run}: LedgerExecution<C, R, D>): Promise<LedgerResult<R>> {
+    async execute<C extends LedgerContext, R extends LedgerSuccess, D extends LedgerCommand>({command,receiptType,authorize,afterReceiptLock,confirmFreshAdmission,beforeCommit,checkSession,run}: LedgerExecution<C, R, D>): Promise<LedgerResult<R>> {
       const operation=()=>transactionP2016(pool,async tx=>{
         // Authorization precedes every receipt lookup, including a replay.
         let context=await authorize(tx,orderedParents?preReceiptParentLocks(tx):tx);
@@ -187,6 +188,16 @@ export function createP2016CommandLedger({pool,orderedParents=false}: { pool: Pi
         if(receipt.state==='COMMITTED')return finish(publicP2016({...receipt.result_snapshot,replayed:true}));
         if(receipt.state==='FAILED')return finish(publicP2016({ok:false,error:{code:receipt.error_code,retryable:receipt.retryable},replayed:true}));
         await tx.query('SAVEPOINT p2016_business');
+        const recordFailure=async(error:unknown):Promise<LedgerFailure>=>{
+          if(orderedParents&&deadlock(error))throw error;
+          await tx.query('ROLLBACK TO SAVEPOINT p2016_business');
+          const known=(error instanceof WorkbenchError&&P2016_ERROR_CODES.includes(error.code)) || ['TICKET_VERSION_CONFLICT','INVALID_STATE_TRANSITION','FORBIDDEN'].includes((error as { code?: string } | null | undefined)?.code as string);
+          const code=['P2_015_COMMAND_CONFLICT','P2_015_VERSION_CONFLICT'].includes((error as { code?: string } | null | undefined)?.code as string)
+            ? 'P2_016_VERSION_CONFLICT' : known?(error as { code: string }).code:'P2_016_ACTION_FAILED';
+          await tx.query(`UPDATE pilot_ticket.ticket_command_receipt SET state='FAILED',error_code=$2,retryable=false,
+            updated_at=platform.local_now(),completed_at=platform.local_now() WHERE id=$1::uuid`,[receipt.id,code]);
+          return publicP2016({ok:false,error:{code,retryable:false},replayed:false});
+        };
         let outcome:LedgerResult<R>;
         try {
           const result=publicP2016(orderedParents?await withRealtimeTail(tx,()=>run(tx,context),permissions):await run(tx,context));
@@ -195,17 +206,15 @@ export function createP2016CommandLedger({pool,orderedParents=false}: { pool: Pi
             result_ticket_version=$3,result_ticket_event_id=$4::uuid,result_control_event_id=$5::uuid,
             updated_at=platform.local_now(),completed_at=platform.local_now() WHERE id=$1::uuid`,
           [receipt.id,JSON.stringify(result),result.ticket_version??null,result.ticket_event_id??null,result.control_event_id??null]);
-          await tx.query('RELEASE SAVEPOINT p2016_business');
+          if(!confirmFreshAdmission)await tx.query('RELEASE SAVEPOINT p2016_business');
           outcome=publicP2016({...result,replayed:false});
         } catch(error) {
-          if(orderedParents&&deadlock(error))throw error;
-          await tx.query('ROLLBACK TO SAVEPOINT p2016_business');
-          const known=(error instanceof WorkbenchError&&P2016_ERROR_CODES.includes(error.code)) || ['TICKET_VERSION_CONFLICT','INVALID_STATE_TRANSITION','FORBIDDEN'].includes((error as { code?: string } | null | undefined)?.code as string);
-          const code=['P2_015_COMMAND_CONFLICT','P2_015_VERSION_CONFLICT'].includes((error as { code?: string } | null | undefined)?.code as string)
-            ? 'P2_016_VERSION_CONFLICT' : known?(error as { code: string }).code:'P2_016_ACTION_FAILED';
-          await tx.query(`UPDATE pilot_ticket.ticket_command_receipt SET state='FAILED',error_code=$2,retryable=false,
-            updated_at=platform.local_now(),completed_at=platform.local_now() WHERE id=$1::uuid`,[receipt.id,code]);
-          outcome=publicP2016({ok:false,error:{code,retryable:false},replayed:false});
+          outcome=await recordFailure(error);
+        }
+        if(outcome.ok&&confirmFreshAdmission){
+          const denial=await confirmFreshAdmission(tx);
+          if(denial)outcome=await recordFailure(denial);
+          else await tx.query('RELEASE SAVEPOINT p2016_business');
         }
         return finish(outcome);
       });

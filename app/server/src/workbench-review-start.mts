@@ -40,7 +40,7 @@ export function createWorkbenchReviewStart({pool,query,reviews,controlService,en
     const review=await reviews.getManualReviewDetail({authContext,reviewId,transaction,clock});
     const basis='material_basis' in review?review.material_basis:null;
     if(basis&&typeof basis==='object'&&!Array.isArray(basis)&&'source_kind' in basis&&basis.source_kind==='WEB'){
-      await assertRetainedWebReview(transaction,review.service_intake_id);
+      await assertRetainedWebReview(transaction,review.service_intake_id,review.journey_id);
     }
     return review;
   }

@@ -9,6 +9,7 @@ import type {PilotPrincipal} from '../app/server/src/p1-009-pilot-access-workben
 import type {ManualReportCommand} from '../contracts/workbench_manual_report_contracts.js';
 import type {P2016EnabledRuntime} from '../app/server/src/p2-016-runtime.mjs';
 import {withWeb01Fixture} from './helpers/web01-workbench-fixture.mjs';
+import {observeBlockedQuery} from './helpers/card42b-parent-prelock-timeout.mjs';
 interface Fixture {origin:string;backendOrigin:string;pool:PostgresPool;databaseUrl:string;databaseConnection:LocalMigrationDatabase;principals:PilotPrincipal[];cookies:string[];sessionId:string}
 function object(value:unknown):Record<string,unknown>{assert.ok(value!==null&&typeof value==='object'&&!Array.isArray(value));return value as Record<string,unknown>;}
 function string(value:unknown):string{assert.equal(typeof value,'string');assert.ok(value);return value as string;}
@@ -32,6 +33,21 @@ async function conservation(pool:PostgresPool){const row=(await pool.query(`SELE
   (SELECT count(*)::integer FROM communication.delivery) AS deliveries,(SELECT count(*)::integer FROM notification.outbox) AS notifications,
   (SELECT count(*)::integer FROM notification.delivery) AS notification_deliveries`)).rows[0];assert.ok(row);return row;}
 const enabled={workbenchManualReportsEnabled:true,workbenchManualReviewEnabled:true,workbenchDraftRecoveryEnabled:true,realWorkbenchAuthentication:true};
+
+test('S4 dev9 logout commits while an unverified manual report waits for realtime',async()=>{
+  await withWeb01Fixture(async(fixture:Fixture)=>{
+    const token=await csrf(fixture),body=command('电话报修（合成）'),before=await facts(fixture.pool),gate=await fixture.pool.connect();let pending:Promise<Response>|undefined;
+    try{
+      await gate.query('BEGIN');await gate.query('LOCK TABLE conversation.realtime_event IN SHARE MODE');pending=post(fixture,token,body);
+      await observeBlockedQuery(gate,/INSERT INTO conversation\.realtime_event/u);
+      const logout=await fetch(fixture.backendOrigin+'/workbench/logout',{method:'POST',headers:{cookie:string(fixture.cookies[0]),origin:fixture.origin,'x-csrf-token':token},signal:AbortSignal.timeout(5000)});
+      assert.equal(logout.status,200);assert.deepEqual(await logout.json(),{logged_out:true});
+      assert.equal((await gate.query('SELECT state FROM pilot_ticket.workbench_auth_session WHERE session_id=$1',[fixture.sessionId])).rows[0]?.state,'REVOKED');
+      await gate.query('COMMIT');const denied=await pending;assert.equal(denied.status,403);assert.deepEqual(await denied.json(),{error:{code:'P2_016_FORBIDDEN',retryable:false}});
+      assert.deepEqual(await facts(fixture.pool),before);
+    }finally{await gate.query('ROLLBACK');gate.release();await pending?.catch(()=>{});}
+  },enabled);
+});
 
 for(const replay of [false,true])test(`manual ${replay?'original UUID replay':'admission'} refuses an idle-expired ACTIVE Session after the receipt wait`,async()=>{
   await withWeb01Fixture(async(fixture:Fixture)=>{

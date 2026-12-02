@@ -76,11 +76,12 @@ async function webReportForIntake(queryable: PostgresTransaction,intakeId: strin
     reported_department_text:initial.reported_department_text??null,extension:initial.extension??null,
     supplements:supplements.map(item=>({input_revision:String((item as Record<string, unknown>).input_revision),text:typeof (item as Record<string, unknown>).text==='string'?(item as Record<string, unknown>).text:null}))};
 }
-export async function assertRetainedWebReview(transaction:PostgresTransaction,intakeId:string){
+export async function assertRetainedWebReview(transaction:PostgresTransaction,intakeId:string,journeyId:string){
   const retained=await transaction.query(`SELECT b.intake_id FROM intake.web_request_binding b
-        JOIN intake.service_intake i ON i.id=b.intake_id WHERE b.intake_id=$1::uuid AND b.revoked_at IS NULL
+        JOIN intake.service_intake i ON i.id=b.intake_id JOIN intake.contact_journey j ON j.id=$2::uuid
+        WHERE b.intake_id=$1::uuid AND b.revoked_at IS NULL AND j.retention_until_epoch_ms>platform.physical_epoch_ms()
           AND b.retention_until_epoch_ms>platform.physical_epoch_ms() AND i.retention_until_epoch_ms>platform.physical_epoch_ms()
-          AND NOT EXISTS(SELECT 1 FROM intake.web_submission s WHERE s.intake_id=b.intake_id AND s.retention_until_epoch_ms<=platform.physical_epoch_ms())`,[intakeId]);
+          AND NOT EXISTS(SELECT 1 FROM intake.web_submission s WHERE s.intake_id=b.intake_id AND s.retention_until_epoch_ms<=platform.physical_epoch_ms())`,[intakeId,journeyId]);
   if(retained.rowCount!==1)failP2016('NOT_FOUND',404);
 }
 
@@ -152,20 +153,20 @@ export function createP2016ManualReviewFacade({pool,enabled=false,workspaceEnabl
           if(!principal.is_active||!principal.roles.some(role=>['ADMIN','DISPATCHER','HANDLER'].includes(role)))failP2016('FORBIDDEN',403);
           if(closureInput.duplicate_of_ref){const predicate=ticketPredicateP2016(principal,2);if(!(await transaction.query(`SELECT t.id FROM pilot_ticket.ticket t WHERE t.ticket_no=$1 AND ${predicate.sql}`,[closureInput.duplicate_of_ref,...predicate.values])).rowCount)failP2016('NOT_FOUND',404);}
         }
-         const resolvedAt=stampP2016(now).local;
-         const resolution=await store.resolve({transaction,principal,command:{...command,resolved_at:resolvedAt}});
+        if(v.resolution_code!=='CANCEL_REVIEW'&&(await transaction.query("SELECT 1 FROM intake.service_intake WHERE id=$1::uuid AND source_provider='YIXIAOXIU_WEB'",[review.service_intake_id])).rowCount){
+          recheckCommandPermission(transaction,async()=>{
+            await assertRetainedWebReview(transaction,review.service_intake_id,review.journey_id);
+            return true;
+          });
+        }
+        const resolvedAt=stampP2016(now).local;
+        const resolution=await store.resolve({transaction,principal,command:{...command,resolved_at:resolvedAt}});
         if(!(resolution as { resolution_decision_id?: string }).resolution_decision_id)failP2016('REVIEW_ALREADY_RESOLVED',409);
         const source=(await transaction.query<SourceRow>(`SELECT i.source_provider,i.source_bot_id,i.reporter_wecom_userid,i.source_chat_type,i.source_chat_id,i.summary,
           i.retention_until,i.retention_until_epoch_ms::text,s.id::text AS session_id,s.row_version::integer
           FROM intake.service_intake i LEFT JOIN conversation.session s ON s.service_intake_id=i.id AND s.status<>'ENDED'
           WHERE i.id=$1::uuid`,[review.service_intake_id])).rows[0] as SourceRow;
         const webSource=source?.source_provider==='YIXIAOXIU_WEB';
-        if(webSource&&v.resolution_code!=='CANCEL_REVIEW'){
-          recheckCommandPermission(transaction,async()=>{
-            await assertRetainedWebReview(transaction,review.service_intake_id);
-            return true;
-          });
-        }
         const appOnly=webSource||manualSourceEnabled&&source?.source_provider==='STAFF_MANUAL_REPORT';
         const actionTypes=workspaceEnabled&&!appOnly&&['REQUEST_DESCRIPTION','CLASSIFY_BUSINESS_CONSULTATION','ACKNOWLEDGE'].includes(v.resolution_code)
           ? ['APPLY_INTAKE_CLASSIFICATION',...ACTIONS[v.resolution_code]] as SafeActionType[] : (appOnly?WEB_ACTIONS:ACTIONS)[v.resolution_code];
