@@ -50,7 +50,7 @@ test('T34 default OFF keeps the existing host ready without 044 or follow SQL',a
   assert.equal(Object.hasOwn(checks,'workbench_follow_schema'),false);
   const failed=Object.keys(checks).filter(name=>checks[name]!==true).sort();
   if(partialSchemaOnly){
-   assert.deepEqual(failed,['fk_indexes_schema','retention_time_contract_schema']);
+   assert.deepEqual(failed,['fk_indexes_schema','realtime_stream_tail_schema','retention_time_contract_schema']);
    assert.equal(ready.status,503);
   }else{
    assert.deepEqual(failed,[]);

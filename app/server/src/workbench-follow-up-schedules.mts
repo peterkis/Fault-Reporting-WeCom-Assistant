@@ -6,7 +6,7 @@ import type {SelfHandlingHooks} from './workbench-ticket-self-handling.mjs';
 import {createP2016CommandLedger} from './p2-016-ticket-command-ledger.mjs';
 import {appendTicketEvent} from './p1-006-ticket-state-actions.mjs';
 import {lockP2016Realtime,appendP2016Realtime} from './p2-016-realtime-appender.mjs';
-import {REALTIME_STREAM_NAME} from './p2-003-realtime-event-log.mjs';
+import {REALTIME_PUBLICATION_CLOCK_SQL,REALTIME_STREAM_NAME} from './p2-003-realtime-event-log.mjs';
 import {assertLocalDateTime,assertEpochMsString,shanghaiLocalToEpochMs} from './platform/time-contract.mjs';
 import {exactP2016,uuidP2016,versionP2016,failP2016,guardP2016,transactionP2016,publicP2016,P2016_ERROR_CODES} from './p2-016-domain-contracts.mjs';
 import {followUpSchemaReady} from '../scripts/workbench-follow-up-schedules-migrate.mjs';
@@ -107,8 +107,7 @@ export function createWorkbenchFollowUpSchedules({pool,query,enabled=false,realt
             const current=await readCurrent(transaction,ticket.id,true);
             if(!current?.active||current.schedule_version!==candidate.schedule_version||current.due_epoch_ms===null||current.scheduled_event_id===null)return false;
             const now=(await transaction.query<{epoch:string}>('SELECT platform.physical_epoch_ms()::text AS epoch')).rows[0];if(!now||BigInt(current.due_epoch_ms)>BigInt(now.epoch))return false;
-            const stamp=(await transaction.query<{at:string;expires:string}>(`WITH clock AS (SELECT GREATEST(platform.local_now(),COALESCE(max(occurred_at),platform.local_now())) AS at
-              FROM conversation.realtime_event WHERE stream_name=$1) SELECT at,at+interval '7 days' AS expires FROM clock`,[REALTIME_STREAM_NAME])).rows[0];if(!stamp)failP2016('FOLLOW_UP_UNAVAILABLE',503);
+            const stamp=(await transaction.query<{at:string;expires:string}>(`WITH clock AS (${REALTIME_PUBLICATION_CLOCK_SQL}) SELECT at,at+interval '7 days' AS expires FROM clock`,[REALTIME_STREAM_NAME])).rows[0];if(!stamp)failP2016('FOLLOW_UP_UNAVAILABLE',503);
             const marker=await transaction.query(`INSERT INTO pilot_ticket.follow_up_due_signal(ticket_id,schedule_version,published_at)
               VALUES($1::uuid,$2::bigint,$3::timestamp) ON CONFLICT(ticket_id,schedule_version) DO NOTHING RETURNING ticket_id`,[ticket.id,current.schedule_version,stamp.at]);
             if(marker.rowCount!==1)return false;

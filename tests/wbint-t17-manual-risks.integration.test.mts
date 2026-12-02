@@ -154,7 +154,7 @@ test('manual receipt rechecks creation authority across its final Session query 
 test('default-off manual entry rejects its purpose without 033/042 storage and preserves ordinary authorized workbench reads',async()=>{
   for(const partialSchemaOnly of [true,false])await withWeb01Fixture(async(fixture:Fixture & {runtime:P2016EnabledRuntime})=>{
     const token=await csrf(fixture),authority=object(await(await get(fixture,'/api/lifecycle/bootstrap')).json());assert.equal(authority.manual_reports_enabled,false);assert.equal(authority.manual_report_draft_recovery_enabled,false);
-    const migrations=['033_yxx_self_service_intake','042_workbench_manual_reports','076_fk_indexes','077_retention_and_time_contract'];
+    const migrations=['033_yxx_self_service_intake','042_workbench_manual_reports','076_fk_indexes','077_retention_and_time_contract','078_realtime_stream_tail'];
     const installed=await fixture.pool.query<{migration_id:string}>('SELECT migration_id FROM platform.schema_migration WHERE migration_id=ANY($1::text[]) ORDER BY migration_id',[migrations]);
     assert.deepEqual(installed.rows.map(row=>row.migration_id),partialSchemaOnly?[]:migrations);
     assert.equal((await fixture.pool.query("SELECT to_regclass('intake.web_submission') IS NOT NULL AS present")).rows[0]?.present,!partialSchemaOnly);
@@ -171,7 +171,8 @@ test('default-off manual entry rejects its purpose without 033/042 storage and p
     assert.equal(Object.hasOwn(checks,'workbench_manual_reports_schema'),false);
     assert.equal(checks.fk_indexes_schema,!partialSchemaOnly);
     assert.equal(checks.retention_time_contract_schema,!partialSchemaOnly);
-    assert.deepEqual(Object.keys(checks).filter(name=>checks[name]!==true),partialSchemaOnly?['fk_indexes_schema','retention_time_contract_schema']:[]);
+    assert.equal(checks.realtime_stream_tail_schema,!partialSchemaOnly);
+    assert.deepEqual(Object.keys(checks).filter(name=>checks[name]!==true),partialSchemaOnly?['fk_indexes_schema','retention_time_contract_schema','realtime_stream_tail_schema']:[]);
     assert.equal(ready.status,partialSchemaOnly?503:200);
   },{realWorkbenchAuthentication:true,chronologicalTicketEvents:true,partialSchemaOnly});
 });

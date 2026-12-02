@@ -21,6 +21,7 @@ import {migrateNotificationVocabulary} from '../app/server/scripts/notification-
 import {migrateSystemClosureRestore} from '../app/server/scripts/system-closure-restore-migrate.mjs';
 import {migrateTicketTerminalAt} from '../app/server/scripts/ticket-terminal-at-migrate.mjs';
 import {applyCard42cMigrations} from './helpers/full-schema-migrations.mjs';
+import {migrateRealtimeStreamTail} from '../app/server/scripts/realtime-stream-tail-migrate.mjs';
 
 interface DesktopProcess {child:ChildProcess;command:(action:string,expression?:string)=>Promise<unknown>;evaluate:(expression:string)=>Promise<unknown>;wait:(expression:string)=>Promise<void>;close:()=>Promise<void>}
 async function launchDesktop(root:string,stage:string,spki:string,name:string):Promise<DesktopProcess>{
@@ -49,6 +50,7 @@ test('Windows Electron official fallback uses real staff sessions and formal bun
  const authMigration={databaseUrl:f.databaseUrl,mode:'apply'};
  await migrateWorkbenchAuth(authMigration);
  await migrateServiceClosure({databaseUrl:f.databaseUrl,mode:'apply'});await migrateCompletionDismissal({databaseUrl:f.databaseUrl,mode:'apply'});await migrateNotificationVocabulary({databaseUrl:f.databaseUrl,mode:'apply'});await migrateSystemClosureRestore({databaseUrl:f.databaseUrl,mode:'apply'});await migrateTicketTerminalAt({databaseUrl:f.databaseUrl,mode:'apply'});await applyCard42cMigrations(f.databaseUrl);
+ await migrateRealtimeStreamTail({databaseUrl:f.databaseUrl,mode:'apply'});
  const access=createPilotAccessService({pool:f.pool}),principals:string[]=[];
  for(let i=0;i<3;i++)principals.push((await access.upsertPrincipal({wecomUserId:'desktop-staff-'+i,displayName:'桌面合成人员'+i,roles:['DISPATCHER','HANDLER'],resolverTeamIds:['PILOT_IT']})).id);
  let actor=0,auth:ReturnType<typeof createWeComWorkbenchAuthentication>|undefined,runtime:P2016EnabledRuntime|undefined;

@@ -35,6 +35,8 @@ import { migrateSystemClosureRestore } from '../../app/server/scripts/system-clo
 import { migrateTicketTerminalAt } from '../../app/server/scripts/ticket-terminal-at-migrate.mjs';
 import { migrateFkIndexes } from '../../app/server/scripts/fk-indexes-migrate.mjs';
 import { migrateRetentionTimeContract } from '../../app/server/scripts/retention-and-time-contract-migrate.mjs';
+import { migrateRealtimeStreamTail } from '../../app/server/scripts/realtime-stream-tail-migrate.mjs';
+import { migrateClaimIndexes } from '../../app/server/scripts/skip-locked-claims-migrate.mjs';
 
 export interface FullSchemaMigrationOptions {
   readonly beforeClosureMigration?: () => Promise<void>;
@@ -148,4 +150,16 @@ export async function applyFullSchemaThrough077(
   await applyFullSchemaThrough074(databaseUrl, options);
   await migrateTicketTerminalAt({databaseUrl,mode:'apply'});
   await applyCard42cMigrations(databaseUrl);
+}
+
+/** Through 077 plus 078 (realtime stream tail), which every current role requires. 079 stays out: rolling back 076/077 refuses while it is installed. */
+export async function applyFullSchemaThrough078(databaseUrl: string, options: FullSchemaMigrationOptions = {}): Promise<void> {
+  await applyFullSchemaThrough077(databaseUrl, options);
+  await migrateRealtimeStreamTail({databaseUrl, mode:'apply'});
+}
+
+/** Full release schema: through 078, then 079 (SKIP LOCKED claim indexes), which the Human Worker additionally requires. */
+export async function applyFullReleaseSchema(databaseUrl: string, options: FullSchemaMigrationOptions = {}): Promise<void> {
+  await applyFullSchemaThrough078(databaseUrl, options);
+  await migrateClaimIndexes({databaseUrl, mode:'apply'});
 }

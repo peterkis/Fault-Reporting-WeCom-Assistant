@@ -26,8 +26,7 @@ import {migrateServiceClosure} from '../app/server/scripts/service-closure-migra
 import {migrateCompletionDismissal} from '../app/server/scripts/completion-dismissal-migrate.mjs';
 import {migrateNotificationVocabulary} from '../app/server/scripts/notification-vocabulary-migrate.mjs';
 import {migrateSystemClosureRestore} from '../app/server/scripts/system-closure-restore-migrate.mjs';
-import {applyFullSchemaThrough077} from './helpers/full-schema-migrations.mjs';
-import {migrateClaimIndexes} from '../app/server/scripts/skip-locked-claims-migrate.mjs';
+import {applyFullReleaseSchema} from './helpers/full-schema-migrations.mjs';
 import {migrateWorkbenchFollow} from '../app/server/scripts/workbench-follow-migrate.mjs';
 import {migrateWorkbenchSourceGroups} from '../app/server/scripts/workbench-source-groups-migrate.mjs';
 import {migrateConversationDeliveryCommands} from '../app/server/scripts/conversation-delivery-commands-migrate.mjs';
@@ -65,8 +64,7 @@ function client(base:string,origin:string){
 }
 async function until(check:()=>Promise<boolean>){for(let i=0;i<160;i++){if(await check())return;await delay(50);}throw Error('WORKBENCH_TEST_CONVERGENCE_TIMEOUT');}
 async function migrateWorkbenchDatabase(databaseUrl:string){
- await applyFullSchemaThrough077(databaseUrl);
- await migrateClaimIndexes({databaseUrl,mode:'apply'});
+ await applyFullReleaseSchema(databaseUrl);
 }
 async function unusedPort(){const probe=createServer();await new Promise<void>(r=>probe.listen(0,'127.0.0.1',r));const address=probe.address();assert.ok(address&&typeof address==='object');await new Promise<void>(r=>probe.close(()=>r()));return address.port;}
 

@@ -33,7 +33,7 @@ import {migrateServiceClosure} from '../app/server/scripts/service-closure-migra
 import {migrateCompletionDismissal} from '../app/server/scripts/completion-dismissal-migrate.mjs';
 import {migrateNotificationVocabulary} from '../app/server/scripts/notification-vocabulary-migrate.mjs';
 import {migrateSystemClosureRestore} from '../app/server/scripts/system-closure-restore-migrate.mjs';
-import {applyFullSchemaThrough077} from './helpers/full-schema-migrations.mjs';
+import {applyFullSchemaThrough078} from './helpers/full-schema-migrations.mjs';
 import {launchSystemBrowser,closeBrowserTestResources} from './helpers/p2-006-browser-harness.mjs';
 import {clickWorkbenchControl} from './helpers/heroui-workbench-controls.mjs';
 
@@ -149,7 +149,7 @@ test('H5 real HTTP, Core, media Worker and current workbench READ share one isol
   const root=await mkdtemp(join(tmpdir(),'yxx-h5-flow-')),key=randomBytes(32);
   try{await withP2015IsolatedDatabase({databaseUrl,purpose:'h5flow',max:2,run:async({pool,databaseUrl:isolated}:{pool:PostgresPool;databaseUrl:string})=>{
     assert.ok(Number((await pool.query<{server_version_num:string}>('SHOW server_version_num')).rows[0]?.server_version_num)>=180000);
-    await applyFullSchemaThrough077(isolated);
+    await applyFullSchemaThrough078(isolated);
     const access=createPilotAccessService({pool});
     const admin=await access.upsertPrincipal({wecomUserId:'h5-flow-admin',displayName:'合成跨层管理员',roles:['ADMIN'],resolverTeamIds:['PILOT_IT']});
     const outsider=await access.upsertPrincipal({wecomUserId:'h5-flow-outsider',displayName:'合成跨层越权人员',roles:['HANDLER'],resolverTeamIds:[]});

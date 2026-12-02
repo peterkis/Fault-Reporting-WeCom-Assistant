@@ -5,7 +5,7 @@ type EmitInput = { source: RealtimeEventCommand['source_type']; id: string; type
 interface ProjectionTicket { id: string; intake_id?: string; source_intake_id?: string }
 interface ProjectorOptions { pool: Pick<PostgresPool, 'connect'>; enabled?: boolean; wakeup?: (() => unknown | Promise<unknown>) | null }
 
-import { appendRealtimeEvent,REALTIME_STREAM_NAME } from './p2-003-realtime-event-log.mjs';
+import { appendRealtimeEvent,REALTIME_PUBLICATION_CLOCK_SQL,REALTIME_STREAM_NAME } from './p2-003-realtime-event-log.mjs';
 import { transactionP2016,guardP2016,limitP2016,uuidP2016 } from './p2-016-domain-contracts.mjs';
 
 const publisher='P2_016_WORKBENCH';
@@ -18,8 +18,7 @@ export function createP2016RealtimeProjector({pool,enabled=false,wakeup=null}: P
       AND authorization_scope_id IS NOT DISTINCT FROM $6::uuid LIMIT 1`,[publisher,source,id,type,variant,sessionId]);
     if(existing.rowCount)return {replayed:true};
     // Emission time is monotonic under the existing stream lock; the historical fact time stays in its source.
-    const stamp=((await tx.query<{ at: string; expires: string }>(`WITH clock AS (SELECT GREATEST(platform.local_now(),COALESCE(
-      (SELECT max(occurred_at) FROM conversation.realtime_event WHERE stream_name=$1),platform.local_now())) AS at)
+    const stamp=((await tx.query<{ at: string; expires: string }>(`WITH clock AS (${REALTIME_PUBLICATION_CLOCK_SQL})
       SELECT at,at+interval '7 days' AS expires FROM clock`,[REALTIME_STREAM_NAME])).rows[0] as { at: string; expires: string });
     return appendRealtimeEvent({transaction:tx,command:{schema_version:1,publisher_name:publisher,publisher_version:'1',
       source_type:source,source_id:id,event_variant:variant,event_type:type,aggregate_type:aggregate,aggregate_id:aggregateId,

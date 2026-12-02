@@ -54,6 +54,10 @@ const SHA256_PATTERN = /^[a-f0-9]{64}$/u;
 const EVENT_KEY_PATTERN = /^rte_v1_[a-f0-9]{64}$/u;
 
 export const REALTIME_STREAM_NAME = 'CONVERSATION_WORKBENCH';
+export const REALTIME_STREAM_TAIL_SQL = `SELECT event.event_id, event.occurred_at FROM conversation.realtime_event AS event
+  WHERE event.stream_name=$1 ORDER BY event.occurred_at DESC,event.event_id DESC LIMIT 1`;
+export const REALTIME_PUBLICATION_CLOCK_SQL = `SELECT GREATEST(platform.local_now(),
+  (SELECT occurred_at FROM (${REALTIME_STREAM_TAIL_SQL}) AS tail)) AS at`;
 export const REALTIME_DEFAULT_RETENTION_MS = 168 * 60 * 60 * 1_000;
 export const REALTIME_DEFAULT_REPLAY_LIMIT = 50;
 export const REALTIME_MAX_REPLAY_LIMIT = 200;
@@ -513,6 +517,8 @@ function sha256Canonical(value: RealtimeSafeJsonValue) {
   return createHash('sha256').update(canonicalJson(value)).digest('hex');
 }
 
+export {canonicalJson as canonicalRealtimeJson};
+
 function boundedString(value: unknown, maximum: number, {
   minimum = 1,
   pattern = null,
@@ -871,11 +877,7 @@ export async function appendRealtimeEvent(input: unknown) {
     await acquireStreamLock(transaction);
     const tail = resultRows(await query(
       transaction,
-      `SELECT occurred_at,event_id::text
-         FROM conversation.realtime_event
-        WHERE stream_name=$1
-        ORDER BY occurred_at DESC,event_id DESC
-        LIMIT 1`,
+      REALTIME_STREAM_TAIL_SQL,
       [REALTIME_STREAM_NAME],
     ));
     if (tail.length > 1
