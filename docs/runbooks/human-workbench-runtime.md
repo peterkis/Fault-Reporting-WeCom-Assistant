@@ -83,13 +83,21 @@ App 内 `gatewayEnabled/senderEnabled=false`，不是发信角色。原轮次消
 
 1. `node .build/runtime/app/server/scripts/realtime-stream-tail-migrate.mjs --check`。`PENDING` 表示尚不能启动；如遇 checksum、重复回执或同名对象异常，停止发布，不手工删除对象或补回执。
 2. 仅在 `PENDING` 且取得本次数据库变更授权后，在维护窗口执行 `node .build/runtime/app/server/scripts/realtime-stream-tail-migrate.mjs --apply`；建索引持表锁，会阻塞事件写入。若首检已为 `NOOP_ALREADY_APPLIED`，无需再次写入。
-3. 再执行 `node .build/runtime/app/server/scripts/realtime-stream-tail-migrate.mjs --check`。只有 `NOOP_ALREADY_APPLIED` 才表示唯一回执、checksum 与索引结构均通过，可以启动升级角色；启动 readiness 保持只读。
+3. 再执行 `node .build/runtime/app/server/scripts/realtime-stream-tail-migrate.mjs --check`。只有 `NOOP_ALREADY_APPLIED` 才表示 078 的唯一回执、checksum 与索引结构均通过。人工 Worker 启动前还须通过 [079 检查](#079-人工-worker-领取索引)；启动 readiness 保持只读。
 
 如必须回退 [078](../../database/migrations/078_realtime_stream_tail.sql)，先停止或回退**所有要求 078 的二进制及其自动重启配置**，再经独立授权执行 `node .build/runtime/app/server/scripts/realtime-stream-tail-migrate.mjs --rollback`；用 `--check` 确认 `PENDING`。该回退不删除事件数据；重新启动升级版本前须再次完成上述核验。
 
 ### 留存策略
 
 Peter 于 2026-11-25 决定永久保留生产工单及全部关联数据行，未建单的业务数据行目前也保留，均不删除或匿名化。H5 媒体文件是全量保留的例外，已绑定到工单的文件仍由 H5 Worker 到期清理。独立的 42C 清理器默认禁用，不注册到任何调度器。手动干跑使用 077 的索引计数到期候选。清理器的 `--apply` 或可执行策略插件均以既有错误码 `RETENTION_CLEANUP_POLICY_UNDECIDED` 拒绝执行。今后如需扩大删除范围或引入匿名化，须另立 ADR 并单独建任务。[ADR-0060 留存决策](../../adr/0060_data_retention_and_cleanup_policy.md)
+
+### 079 人工 Worker 领取索引
+
+人工 Worker 另要求 [079 领取索引](../../database/migrations/079_skip_locked_claims.sql)。在已完成 076、077 的授权库上，先用 `node .build/runtime/app/server/scripts/skip-locked-claims-migrate.mjs --check` 查看状态；需要安装时使用同一命令的 `--apply`，再用 `--check` 确认 `NOOP_ALREADY_APPLIED`。079 不依赖 078，不修改业务行或发送开关。新 Worker 对缺失或漂移的 079 拒绝启动。若需回退，先停用依赖 079 的 Worker 或切回旧版本，再在授权范围内用 `--rollback`；遇到漂移应停下核对，不手动删除同名索引。各领取点与验证步骤见[42B-4 清单](../db/evidence/v232-card42/42b-skip-locked-claims.md)。
+
+065 未启用预览时，079 只安装待播放媒体索引，不要求缩略图列。以后安装 066 时，应在同一维护窗口、重启 Worker 和恢复受限写入前，再执行 079 的 `--check` → `--apply` → `--check`：完整的旧索引组合返回 `PENDING`，只替换媒体索引，其余三个索引不重建。070 无需再次切换。回退会先按投递、会话分支、媒体表的固定顺序加排他锁，等待后重新核验索引和账本；若等待超时或发现替换，事务整体回滚，不能按名称手工清理。
+
+若需回退 076 或 077，先停用依赖 Worker，并回退 079；否则前置迁移返回 `CLAIM_INDEX_ROLLBACK_REQUIRED`，不提交回退。若已登记 079 但缺少任一前置回执，079 的 `--check` 和 `--apply` 拒绝就绪；仍可用 `--rollback` 核验并撤销其自有索引，不要手工补写回执。
 
 ## MVP 通知切换
 

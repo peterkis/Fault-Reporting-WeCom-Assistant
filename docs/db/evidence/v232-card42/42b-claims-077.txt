@@ -1,0 +1,422 @@
+PostgreSQL 18 / 077 / eligible synthetic fixture / EXPLAIN (ANALYZE, BUFFERS)
+
+## p1-007: claimOne(batch) | app/server/src/p1-007-notification-outbox.mts:claimOne
+mode: baseline=true check=false scale=50000 plan-shape=false (unforced planner choice)
+rows: {"notification.delivery":{"total":6251,"background":6250}}
+params: ["1796147499911","1796147439911",20]
+Limit  (cost=629.43..629.45 rows=1 width=338) (actual time=0.382..0.382 rows=1.00 loops=1)
+  Buffers: shared hit=156 read=3 dirtied=1 written=3
+  ->  LockRows  (cost=629.43..629.45 rows=1 width=338) (actual time=0.381..0.382 rows=1.00 loops=1)
+        Buffers: shared hit=156 read=3 dirtied=1 written=3
+        ->  Sort  (cost=629.43..629.44 rows=1 width=338) (actual time=0.376..0.377 rows=1.00 loops=1)
+              Sort Key: (CASE WHEN ((outbox.event_type = 'ticket.waiting_requester'::text) OR (ticket.priority = 'URGENT'::text)) THEN 0 WHEN (ticket.priority = 'HIGH'::text) THEN 1 ELSE 2 END), delivery.next_attempt_epoch_ms, delivery.created_at
+              Sort Method: quicksort  Memory: 25kB
+              Buffers: shared hit=155 read=3 written=3
+              ->  Nested Loop  (cost=9.15..629.42 rows=1 width=338) (actual time=0.372..0.373 rows=1.00 loops=1)
+                    Buffers: shared hit=155 read=3 written=3
+                    ->  Nested Loop  (cost=8.86..628.82 rows=1 width=305) (actual time=0.368..0.368 rows=1.00 loops=1)
+                          Buffers: shared hit=151 read=3 written=3
+                          ->  Bitmap Heap Scan on delivery  (cost=8.58..620.51 rows=1 width=116) (actual time=0.361..0.361 rows=1.00 loops=1)
+                                Recheck Cond: ((status = 'PENDING'::text) OR (status = 'SENDING'::text))
+                                Filter: (pg_try_advisory_xact_lock(hashtext(channel), hashtext(target_key)) AND (((status = 'PENDING'::text) AND (next_attempt_epoch_ms <= '1796147499911'::bigint)) OR ((status = 'SENDING'::text) AND (lease_expires_epoch_ms <= '1796147499911'::bigint))) AND ((SubPlan 1) < 20))
+                                Heap Blocks: exact=1
+                                Buffers: shared hit=149 read=2 written=2
+                                ->  BitmapOr  (cost=8.58..8.58 rows=2 width=0) (actual time=0.013..0.013 rows=0.00 loops=1)
+                                      Buffers: shared hit=2 read=2 written=2
+                                      ->  Bitmap Index Scan on notification_delivery_claim_idx  (cost=0.00..4.29 rows=1 width=0) (actual time=0.011..0.012 rows=1.00 loops=1)
+                                            Index Cond: (status = 'PENDING'::text)
+                                            Index Searches: 1
+                                            Buffers: shared read=2 written=2
+                                      ->  Bitmap Index Scan on notification_delivery_claim_idx  (cost=0.00..4.29 rows=1 width=0) (actual time=0.001..0.001 rows=0.00 loops=1)
+                                            Index Cond: (status = 'SENDING'::text)
+                                            Index Searches: 1
+                                            Buffers: shared hit=2
+                                SubPlan 1
+                                  ->  Aggregate  (cost=302.28..302.29 rows=1 width=8) (actual time=0.343..0.343 rows=1.00 loops=1)
+                                        Buffers: shared hit=146
+                                        ->  Seq Scan on delivery rate_delivery  (cost=0.00..302.27 rows=1 width=0) (actual time=0.343..0.343 rows=0.00 loops=1)
+                                              Filter: ((channel = delivery.channel) AND (target_key = delivery.target_key) AND (((status = 'SENT'::text) AND (sent_epoch_ms > '1796147439911'::bigint)) OR ((status = 'SENDING'::text) AND (lease_expires_epoch_ms > '1796147499911'::bigint))))
+                                              Rows Removed by Filter: 6251
+                                              Buffers: shared hit=146
+                          ->  Index Scan using outbox_pkey on outbox  (cost=0.28..8.30 rows=1 width=205) (actual time=0.006..0.006 rows=1.00 loops=1)
+                                Index Cond: (id = delivery.outbox_id)
+                                Index Searches: 1
+                                Buffers: shared hit=2 read=1 written=1
+                    ->  Index Scan using ticket_pkey on ticket  (cost=0.29..0.59 rows=1 width=29) (actual time=0.003..0.003 rows=1.00 loops=1)
+                          Index Cond: (id = outbox.ticket_id)
+                          Index Searches: 1
+                          Buffers: shared hit=4
+Planning:
+  Buffers: shared hit=153 read=17 written=17
+Planning Time: 0.352 ms
+Execution Time: 0.399 ms
+
+## p1-007: claimOne(id) | app/server/src/p1-007-notification-outbox.mts:claimOne
+mode: baseline=true check=false scale=50000 plan-shape=false (unforced planner choice)
+rows: {"notification.delivery":{"total":6251,"background":6250}}
+params: ["01a232bb-a69a-7819-85a2-9871a0c7a562","1796147499914","1796147439914",20]
+LockRows  (cost=0.85..319.52 rows=1 width=318) (actual time=0.340..0.341 rows=1.00 loops=1)
+  Buffers: shared hit=154 read=2 written=2
+  ->  Nested Loop  (cost=0.85..319.51 rows=1 width=318) (actual time=0.339..0.339 rows=1.00 loops=1)
+        Buffers: shared hit=153 read=2 written=2
+        ->  Nested Loop  (cost=0.56..318.91 rows=1 width=289) (actual time=0.336..0.337 rows=1.00 loops=1)
+              Buffers: shared hit=150 read=2 written=2
+              ->  Index Scan using delivery_pkey on delivery  (cost=0.28..310.61 rows=1 width=100) (actual time=0.335..0.335 rows=1.00 loops=1)
+                    Index Cond: (id = '01a232bb-a69a-7819-85a2-9871a0c7a562'::uuid)
+                    Filter: (pg_try_advisory_xact_lock(hashtext(channel), hashtext(target_key)) AND (((status = 'PENDING'::text) AND (next_attempt_epoch_ms <= '1796147499914'::bigint)) OR ((status = 'SENDING'::text) AND (lease_expires_epoch_ms <= '1796147499914'::bigint))) AND ((SubPlan 1) < 20))
+                    Index Searches: 1
+                    Buffers: shared hit=147 read=2 written=2
+                    SubPlan 1
+                      ->  Aggregate  (cost=302.28..302.29 rows=1 width=8) (actual time=0.316..0.316 rows=1.00 loops=1)
+                            Buffers: shared hit=146
+                            ->  Seq Scan on delivery rate_delivery  (cost=0.00..302.27 rows=1 width=0) (actual time=0.316..0.316 rows=0.00 loops=1)
+                                  Filter: ((channel = delivery.channel) AND (target_key = delivery.target_key) AND (((status = 'SENT'::text) AND (sent_epoch_ms > '1796147439914'::bigint)) OR ((status = 'SENDING'::text) AND (lease_expires_epoch_ms > '1796147499914'::bigint))))
+                                  Rows Removed by Filter: 6251
+                                  Buffers: shared hit=146
+              ->  Index Scan using outbox_pkey on outbox  (cost=0.28..8.30 rows=1 width=205) (actual time=0.001..0.001 rows=1.00 loops=1)
+                    Index Cond: (id = delivery.outbox_id)
+                    Index Searches: 1
+                    Buffers: shared hit=3
+        ->  Index Scan using ticket_pkey on ticket  (cost=0.29..0.59 rows=1 width=29) (actual time=0.002..0.002 rows=1.00 loops=1)
+              Index Cond: (id = outbox.ticket_id)
+              Index Searches: 1
+              Buffers: shared hit=3
+Planning:
+  Buffers: shared hit=24
+Planning Time: 0.093 ms
+Execution Time: 0.349 ms
+
+## p2-004: recoverExpiredSending | app/server/src/p2-004-communication-delivery-worker.mts:recoverExpiredSending
+mode: baseline=true check=false scale=50000 plan-shape=false (unforced planner choice)
+rows: {"communication.delivery":{"total":50002,"background":50000}}
+params: ["1796147499916",1]
+Limit  (cost=8.46..8.48 rows=1 width=98) (actual time=0.012..0.012 rows=1.00 loops=1)
+  Buffers: shared hit=8
+  ->  LockRows  (cost=8.46..8.48 rows=1 width=98) (actual time=0.012..0.012 rows=1.00 loops=1)
+        Buffers: shared hit=8
+        ->  Sort  (cost=8.46..8.47 rows=1 width=98) (actual time=0.011..0.011 rows=1.00 loops=1)
+              Sort Key: lease_expires_epoch_ms, id
+              Sort Method: quicksort  Memory: 25kB
+              Buffers: shared hit=7
+              ->  Index Scan using communication_delivery_claim_epoch_idx on delivery  (cost=0.41..8.45 rows=1 width=98) (actual time=0.010..0.010 rows=1.00 loops=1)
+                    Index Cond: ((status = 'SENDING'::text) AND (lease_expires_epoch_ms <= '1796147499916'::bigint))
+                    Index Searches: 1
+                    Buffers: shared hit=7
+Planning:
+  Buffers: shared hit=16
+Planning Time: 0.033 ms
+Execution Time: 0.015 ms
+
+## p2-004: claimOne(batch) | app/server/src/p2-004-communication-delivery-worker.mts:claimOne
+mode: baseline=true check=false scale=50000 plan-shape=false (unforced planner choice)
+rows: {"communication.delivery":{"total":50002,"background":50000}}
+params: ["1796147499917","1796147439917",20,null]
+Limit  (cost=397.42..397.43 rows=1 width=318) (actual time=0.035..0.036 rows=1.00 loops=1)
+  Buffers: shared hit=16 read=2 written=2
+  ->  LockRows  (cost=397.42..397.43 rows=1 width=318) (actual time=0.035..0.036 rows=1.00 loops=1)
+        Buffers: shared hit=16 read=2 written=2
+        ->  Sort  (cost=397.42..397.42 rows=1 width=318) (actual time=0.034..0.034 rows=1.00 loops=1)
+              Sort Key: delivery.priority, delivery.next_attempt_epoch_ms, delivery.created_at, delivery.id
+              Sort Method: quicksort  Memory: 25kB
+              Buffers: shared hit=15 read=2 written=2
+              ->  Nested Loop  (cost=17.84..397.41 rows=1 width=318) (actual time=0.032..0.033 rows=1.00 loops=1)
+                    Buffers: shared hit=15 read=2 written=2
+                    ->  Nested Loop  (cost=17.55..396.90 rows=1 width=223) (actual time=0.029..0.030 rows=1.00 loops=1)
+                          Buffers: shared hit=12 read=2 written=2
+                          ->  Bitmap Heap Scan on delivery  (cost=17.26..388.59 rows=1 width=201) (actual time=0.026..0.027 rows=1.00 loops=1)
+                                Recheck Cond: ((status = ANY ('{PENDING,LEASED}'::text[])) AND (((status = 'PENDING'::text) AND (next_attempt_epoch_ms <= '1796147499917'::bigint)) OR ((status = 'LEASED'::text) AND (lease_expires_epoch_ms <= '1796147499917'::bigint))))
+                                Filter: (pg_try_advisory_xact_lock(hashtext(provider), hashtext(target_hash)) AND ((SubPlan 1) < 20))
+                                Heap Blocks: exact=1
+                                Buffers: shared hit=9 read=2 written=2
+                                ->  BitmapAnd  (cost=17.26..17.26 rows=1 width=0) (actual time=0.012..0.012 rows=0.00 loops=1)
+                                      Buffers: shared hit=6 read=1 written=1
+                                      ->  Bitmap Index Scan on communication_delivery_claim_idx  (cost=0.00..8.14 rows=3 width=0) (actual time=0.006..0.006 rows=2.00 loops=1)
+                                            Index Searches: 1
+                                            Buffers: shared read=1 written=1
+                                      ->  BitmapOr  (cost=8.87..8.87 rows=2 width=0) (actual time=0.005..0.005 rows=0.00 loops=1)
+                                            Buffers: shared hit=6
+                                            ->  Bitmap Index Scan on communication_delivery_claim_epoch_idx  (cost=0.00..4.43 rows=2 width=0) (actual time=0.003..0.003 rows=2.00 loops=1)
+                                                  Index Cond: ((status = 'PENDING'::text) AND (next_attempt_epoch_ms <= '1796147499917'::bigint))
+                                                  Index Searches: 1
+                                                  Buffers: shared hit=3
+                                            ->  Bitmap Index Scan on communication_delivery_claim_epoch_idx  (cost=0.00..4.43 rows=1 width=0) (actual time=0.002..0.002 rows=0.00 loops=1)
+                                                  Index Cond: ((status = 'LEASED'::text) AND (lease_expires_epoch_ms <= '1796147499917'::bigint))
+                                                  Index Searches: 1
+                                                  Buffers: shared hit=3
+                                SubPlan 1
+                                  ->  Aggregate  (cost=367.30..367.31 rows=1 width=8) (actual time=0.012..0.012 rows=1.00 loops=1)
+                                        Buffers: shared hit=2 read=1 written=1
+                                        ->  Index Scan using communication_delivery_target_rate_idx on delivery rate_delivery  (cost=0.41..367.29 rows=1 width=0) (actual time=0.011..0.011 rows=0.00 loops=1)
+                                              Index Cond: ((provider = delivery.provider) AND (target_hash = delivery.target_hash))
+                                              Filter: (((status = 'SENT'::text) AND (sent_epoch_ms > '1796147439917'::bigint)) OR ((status = 'SENDING'::text) AND (lease_expires_epoch_ms > '1796147499917'::bigint)))
+                                              Index Searches: 1
+                                              Buffers: shared hit=2 read=1 written=1
+                          ->  Index Scan using outbox_pkey on outbox  (cost=0.29..8.31 rows=1 width=38) (actual time=0.002..0.002 rows=1.00 loops=1)
+                                Index Cond: (id = delivery.outbox_id)
+                                Index Searches: 1
+                                Buffers: shared hit=3
+                    ->  Index Scan using message_pkey on message  (cost=0.29..0.50 rows=1 width=79) (actual time=0.002..0.002 rows=1.00 loops=1)
+                          Index Cond: (id = outbox.message_id)
+                          Index Searches: 1
+                          Buffers: shared hit=3
+Planning:
+  Buffers: shared hit=212 read=10 written=10
+Planning Time: 0.443 ms
+Execution Time: 0.050 ms
+
+## p1-010: runAutoCompleteReminders | app/server/src/p1-010-ticket-auto-completion.mts:runAutoCompleteReminders
+mode: baseline=true check=false scale=50000 plan-shape=false (unforced planner choice)
+rows: {"pilot_ticket.ticket":{"total":12503,"background":12500}}
+params: ["1796147499919","1796161899919",20]
+Limit  (cost=0.13..8.18 rows=1 width=309) (actual time=0.003..0.004 rows=1.00 loops=1)
+  Buffers: shared hit=3
+  ->  LockRows  (cost=0.13..8.18 rows=1 width=309) (actual time=0.003..0.003 rows=1.00 loops=1)
+        Buffers: shared hit=3
+        ->  Index Scan using pilot_ticket_auto_complete_epoch_idx on ticket  (cost=0.13..8.17 rows=1 width=309) (actual time=0.002..0.002 rows=1.00 loops=1)
+              Index Cond: ((auto_complete_epoch_ms IS NOT NULL) AND (auto_complete_epoch_ms > '1796147499919'::bigint) AND (auto_complete_epoch_ms <= '1796161899919'::bigint))
+              Filter: ((auto_complete_reminder_epoch_ms IS NULL) AND (status = 'RESOLVED'::text))
+              Index Searches: 1
+              Buffers: shared hit=2
+Planning:
+  Buffers: shared hit=44
+Planning Time: 0.061 ms
+Execution Time: 0.009 ms
+
+## p1-010: runAutoComplete | app/server/src/p1-010-ticket-auto-completion.mts:runAutoComplete
+mode: baseline=true check=false scale=50000 plan-shape=false (unforced planner choice)
+rows: {"pilot_ticket.ticket":{"total":12503,"background":12500}}
+params: ["1796147499921",20]
+Limit  (cost=0.13..8.16 rows=1 width=66) (actual time=0.002..0.003 rows=1.00 loops=1)
+  Buffers: shared hit=3
+  ->  LockRows  (cost=0.13..8.16 rows=1 width=66) (actual time=0.002..0.002 rows=1.00 loops=1)
+        Buffers: shared hit=3
+        ->  Index Scan using pilot_ticket_auto_complete_epoch_idx on ticket  (cost=0.13..8.15 rows=1 width=66) (actual time=0.001..0.002 rows=1.00 loops=1)
+              Index Cond: ((auto_complete_epoch_ms IS NOT NULL) AND (auto_complete_epoch_ms <= '1796147499921'::bigint))
+              Filter: ((auto_complete_reminder_epoch_ms IS NOT NULL) AND (status = 'RESOLVED'::text))
+              Index Searches: 1
+              Buffers: shared hit=2
+Planning Time: 0.019 ms
+Execution Time: 0.005 ms
+
+## p2-015: processDueBatch | app/server/src/p2-015-worker.mts:processDueBatch
+mode: baseline=true check=false scale=50000 plan-shape=false (unforced planner choice)
+rows: {"intake.service_intake":{"total":12504,"background":12500}}
+params: ["01a232bb-a67c-7a70-ad59-c7661d36e3c0"]
+LockRows  (cost=0.29..8.32 rows=1 width=38) (actual time=0.004..0.005 rows=1.00 loops=1)
+  Buffers: shared hit=4
+  ->  Index Scan using service_intake_pkey on service_intake current_intake  (cost=0.29..8.31 rows=1 width=38) (actual time=0.002..0.002 rows=1.00 loops=1)
+        Index Cond: (id = '01a232bb-a67c-7a70-ad59-c7661d36e3c0'::uuid)
+        Filter: (status <> 'DISMISSED'::text)
+        Index Searches: 1
+        Buffers: shared hit=3
+Planning Time: 0.016 ms
+Execution Time: 0.007 ms
+
+## p2-016: reconcileP2016ConversationBindings | app/server/src/p2-016-conversation-binding.mts:reconcileP2016ConversationBindings
+mode: baseline=true check=false scale=50000 plan-shape=false (unforced planner choice)
+rows: {"intake.channel_leg":{"total":6254,"background":6250},"intake.contact_journey":{"total":12504,"background":12500}}
+params: [null]
+Limit  (cost=102.60..102.61 rows=1 width=437) (actual time=0.038..0.039 rows=1.00 loops=1)
+  Buffers: shared hit=19 read=4 dirtied=1 written=4
+  ->  LockRows  (cost=102.60..102.61 rows=1 width=437) (actual time=0.038..0.039 rows=1.00 loops=1)
+        Buffers: shared hit=19 read=4 dirtied=1 written=4
+        ->  Sort  (cost=102.60..102.60 rows=1 width=437) (actual time=0.037..0.037 rows=1.00 loops=1)
+              Sort Key: leg.id
+              Sort Method: quicksort  Memory: 25kB
+              Buffers: shared hit=17 read=4 written=4
+              ->  Nested Loop Anti Join  (cost=10.04..102.59 rows=1 width=437) (actual time=0.034..0.035 rows=1.00 loops=1)
+                    Join Filter: (other.id <> s.id)
+                    Rows Removed by Join Filter: 1
+                    Buffers: shared hit=17 read=4 written=4
+                    ->  Nested Loop  (cost=9.76..102.16 rows=1 width=351) (actual time=0.032..0.033 rows=1.00 loops=1)
+                          Join Filter: (((leg.conversation_thread_id IS NULL) OR (leg.conversation_thread_id = t.id)) AND (t.provider = origin.source_provider) AND (t.channel_account_id = origin.source_bot_id) AND (t.id = s.thread_id) AND (t.chat_type = i.source_chat_type) AND (t.external_thread_key = CASE WHEN (i.source_chat_type = 'single'::text) THEN i.reporter_wecom_userid ELSE i.source_chat_id END))
+                          Buffers: shared hit=14 read=4 written=4
+                          ->  Nested Loop  (cost=9.76..101.12 rows=1 width=383) (actual time=0.030..0.031 rows=1.00 loops=1)
+                                Join Filter: ((i.source_provider = origin.source_provider) AND (i.source_bot_id = origin.source_bot_id) AND (i.reporter_wecom_userid = origin.reporter_wecom_userid))
+                                Buffers: shared hit=13 read=4 written=4
+                                ->  Nested Loop  (cost=9.47..100.48 rows=1 width=395) (actual time=0.028..0.029 rows=1.00 loops=1)
+                                      Join Filter: ((leg.conversation_session_id IS NULL) OR (leg.conversation_session_id = s.id))
+                                      Buffers: shared hit=10 read=4 written=4
+                                      ->  Nested Loop  (cost=9.19..100.07 rows=1 width=357) (actual time=0.026..0.027 rows=1.00 loops=1)
+                                            Buffers: shared hit=7 read=4 written=4
+                                            ->  Nested Loop  (cost=8.91..91.76 rows=1 width=335) (actual time=0.023..0.024 rows=1.00 loops=1)
+                                                  Buffers: shared hit=4 read=4 written=4
+                                                  ->  Bitmap Heap Scan on channel_leg leg  (cost=8.62..33.55 rows=7 width=228) (actual time=0.021..0.022 rows=4.00 loops=1)
+                                                        Recheck Cond: ((conversation_session_id IS NULL) OR (conversation_thread_id IS NULL))
+                                                        Heap Blocks: exact=1
+                                                        Buffers: shared hit=1 read=4 written=4
+                                                        ->  BitmapOr  (cost=8.62..8.62 rows=7 width=0) (actual time=0.019..0.019 rows=0.00 loops=1)
+                                                              Buffers: shared read=4 written=4
+                                                              ->  Bitmap Index Scan on channel_leg_conversation_session_fk_idx  (cost=0.00..4.31 rows=4 width=0) (actual time=0.011..0.011 rows=4.00 loops=1)
+                                                                    Index Cond: (conversation_session_id IS NULL)
+                                                                    Index Searches: 1
+                                                                    Buffers: shared read=2 written=2
+                                                              ->  Bitmap Index Scan on channel_leg_conversation_thread_fk_idx  (cost=0.00..4.30 rows=3 width=0) (actual time=0.008..0.008 rows=3.00 loops=1)
+                                                                    Index Cond: (conversation_thread_id IS NULL)
+                                                                    Index Searches: 1
+                                                                    Buffers: shared read=2 written=2
+                                                  ->  Index Scan using service_intake_primary_message_id_key on service_intake i  (cost=0.29..8.30 rows=1 width=115) (actual time=0.000..0.000 rows=0.25 loops=4)
+                                                        Index Cond: (primary_message_id = leg.origin_channel_message_id)
+                                                        Filter: (id = leg.source_intake_id)
+                                                        Index Searches: 1
+                                                        Buffers: shared hit=3
+                                            ->  Index Scan using contact_journey_pkey on contact_journey journey  (cost=0.29..8.30 rows=1 width=103) (actual time=0.002..0.002 rows=1.00 loops=1)
+                                                  Index Cond: (id = leg.journey_id)
+                                                  Filter: (reporter_identity_hash = leg.reporter_identity_hash)
+                                                  Index Searches: 1
+                                                  Buffers: shared hit=3
+                                      ->  Index Scan using conversation_session_service_intake_fk_idx on session s  (cost=0.28..0.40 rows=1 width=104) (actual time=0.002..0.002 rows=1.00 loops=1)
+                                            Index Cond: (service_intake_id = i.id)
+                                            Filter: ((participant_key = i.reporter_wecom_userid) AND (creation_idempotency_key = ('P2-G1:CHANNEL_MESSAGE:'::text || (i.primary_message_id)::text)))
+                                            Index Searches: 1
+                                            Buffers: shared hit=3
+                                ->  Index Scan using service_intake_pkey on service_intake origin  (cost=0.29..0.62 rows=1 width=68) (actual time=0.001..0.001 rows=1.00 loops=1)
+                                      Index Cond: (id = journey.origin_intake_id)
+                                      Index Searches: 1
+                                      Buffers: shared hit=3
+                          ->  Seq Scan on thread t  (cost=0.00..1.01 rows=1 width=74) (actual time=0.001..0.001 rows=1.00 loops=1)
+                                Buffers: shared hit=1
+                    ->  Index Scan using conversation_session_service_intake_fk_idx on session other  (cost=0.28..0.39 rows=1 width=38) (actual time=0.001..0.001 rows=1.00 loops=1)
+                          Index Cond: (service_intake_id = i.id)
+                          Index Searches: 1
+                          Buffers: shared hit=3
+Planning:
+  Buffers: shared hit=111 read=17 written=17
+Planning Time: 3.487 ms
+Execution Time: 0.059 ms
+
+## media: processNextTranscode | app/server/src/yxx-h5-media.mts:processNextTranscode
+mode: baseline=true check=false scale=50000 plan-shape=false (unforced planner choice)
+rows: {"intake.web_media_upload":{"total":25001,"background":25000}}
+params: ["c749dd83-9a1e-41a3-97cb-142657d79ad1"]
+Update on web_media_upload m  (cost=15186.75..15195.04 rows=1 width=70) (actual time=4.683..4.684 rows=1.00 loops=1)
+  Buffers: shared hit=1824
+  CTE selected
+    ->  Limit  (cost=15186.45..15186.47 rows=1 width=704) (actual time=4.449..4.450 rows=1.00 loops=1)
+          Buffers: shared hit=1787
+          ->  LockRows  (cost=15186.45..15186.47 rows=1 width=704) (actual time=4.449..4.449 rows=1.00 loops=1)
+                Buffers: shared hit=1787
+                ->  Sort  (cost=15186.45..15186.45 rows=1 width=704) (actual time=4.447..4.447 rows=1.00 loops=1)
+                      Sort Key: m_1.created_epoch_ms, m_1.media_ref
+                      Sort Method: quicksort  Memory: 25kB
+                      Buffers: shared hit=1786
+                      ->  Nested Loop Left Join  (cost=0.57..15186.44 rows=1 width=704) (actual time=0.018..4.445 rows=1.00 loops=1)
+                            Filter: ((m_1.intake_id IS NULL) OR ((b.intake_id = m_1.intake_id) AND (b.request_ref = m_1.request_ref) AND (b.canonical_reporter_binding = m_1.scope_hash) AND (b.source_corp_scope = m_1.source_corp_scope) AND (b.source_app_scope = m_1.source_app_scope) AND (b.revoked_at IS NULL) AND (b.retention_until_epoch_ms > platform.physical_epoch_ms()) AND (i.retention_until > date_trunc('second'::text, timezone('Asia/Shanghai'::text, transaction_timestamp())))))
+                            Buffers: shared hit=1786
+                            ->  Nested Loop Left Join  (cost=0.28..15177.85 rows=1 width=857) (actual time=0.015..4.442 rows=1.00 loops=1)
+                                  Buffers: shared hit=1786
+                                  ->  Seq Scan on web_media_upload m_1  (cost=0.00..15161.54 rows=1 width=692) (actual time=0.012..4.439 rows=1.00 loops=1)
+                                        Filter: ((state = ANY ('{READY,BOUND}'::text[])) AND (((kind = ANY ('{VOICE,VIDEO}'::text[])) AND (playback_status = 'PENDING'::text)) OR ((kind = 'IMAGE'::text) AND (playback_status = 'PENDING'::text)) OR ((kind = ANY ('{IMAGE,VIDEO}'::text[])) AND (thumbnail_status = 'PENDING'::text))) AND (expires_epoch_ms > platform.physical_epoch_ms()) AND ((transcode_lease IS NULL) OR (transcode_started_epoch_ms < (platform.physical_epoch_ms() - 60000))))
+                                        Rows Removed by Filter: 25000
+                                        Buffers: shared hit=1786
+                                  ->  Index Scan using web_binding_intake_reporter_unique on web_request_binding b  (cost=0.28..8.30 rows=1 width=165) (actual time=0.002..0.002 rows=0.00 loops=1)
+                                        Index Cond: (intake_id = m_1.intake_id)
+                                        Index Searches: 0
+                            ->  Index Scan using service_intake_pkey on service_intake i  (cost=0.29..8.30 rows=1 width=30) (actual time=0.002..0.002 rows=0.00 loops=1)
+                                  Index Cond: (id = m_1.intake_id)
+                                  Index Searches: 0
+  ->  Nested Loop  (cost=0.29..8.58 rows=1 width=70) (actual time=4.470..4.470 rows=1.00 loops=1)
+        Buffers: shared hit=1790
+        ->  CTE Scan on selected s  (cost=0.00..0.02 rows=1 width=56) (actual time=4.459..4.459 rows=1.00 loops=1)
+              Storage: Memory  Maximum Storage: 17kB
+              Buffers: shared hit=1787
+        ->  Index Scan using web_media_upload_pkey on web_media_upload m  (cost=0.29..8.30 rows=1 width=22) (actual time=0.004..0.004 rows=1.00 loops=1)
+              Index Cond: (media_ref = s.media_ref)
+              Index Searches: 1
+              Buffers: shared hit=3
+Planning:
+  Buffers: shared hit=164 read=2 written=2
+Planning Time: 0.276 ms
+Trigger web_media_identity_guard: time=0.099 calls=1
+Execution Time: 4.733 ms
+
+## reporter: claim | app/server/src/ticket-reporter-profiles.mts:claim
+mode: baseline=true check=false scale=50000 plan-shape=false (unforced planner choice)
+rows: {"intake.ticket_reporter_profile":{"total":12501,"background":12500}}
+params: ["bot-test","synthetic-corp","synthetic-app"]
+Limit  (cost=22.65..22.78 rows=1 width=647) (actual time=0.100..0.100 rows=1.00 loops=1)
+  Buffers: shared hit=12 read=3 written=3
+  ->  LockRows  (cost=22.65..22.78 rows=1 width=647) (actual time=0.100..0.100 rows=1.00 loops=1)
+        Buffers: shared hit=12 read=3 written=3
+        ->  Result  (cost=22.65..22.77 rows=1 width=647) (actual time=0.098..0.099 rows=1.00 loops=1)
+              Buffers: shared hit=11 read=3 written=3
+              ->  Sort  (cost=22.65..22.66 rows=1 width=2269) (actual time=0.071..0.071 rows=1.00 loops=1)
+                    Sort Key: p.next_attempt_epoch_ms, p.ticket_id
+                    Sort Method: quicksort  Memory: 26kB
+                    Buffers: shared hit=11 read=3 written=3
+                    ->  Nested Loop Left Join  (cost=5.27..22.64 rows=1 width=2269) (actual time=0.069..0.070 rows=1.00 loops=1)
+                          Filter: (((p.source_provider = 'WECOM_AIBOT'::text) AND (p.source_bot_id = 'bot-test'::text)) OR ((p.source_provider = 'YIXIAOXIU_WEB'::text) AND (b.source_corp_scope = 'synthetic-corp'::text) AND (b.source_app_scope = 'synthetic-app'::text)))
+                          Buffers: shared hit=11 read=3 written=3
+                          ->  Nested Loop  (cost=4.98..22.17 rows=1 width=1535) (actual time=0.024..0.025 rows=1.00 loops=1)
+                                Join Filter: (j.reporter_identity_hash = p.reporter_identity_hash)
+                                Buffers: shared hit=10 read=1 written=1
+                                ->  Nested Loop  (cost=4.70..21.57 rows=1 width=865) (actual time=0.021..0.022 rows=1.00 loops=1)
+                                      Join Filter: ((t.id = p.ticket_id) AND (t.source_intake_id = p.source_intake_id))
+                                      Buffers: shared hit=7 read=1 written=1
+                                      ->  Nested Loop  (cost=4.42..21.10 rows=1 width=827) (actual time=0.014..0.015 rows=1.00 loops=1)
+                                            Buffers: shared hit=5
+                                            ->  Bitmap Heap Scan on ticket_reporter_profile p  (cost=4.13..12.78 rows=1 width=184) (actual time=0.009..0.010 rows=1.00 loops=1)
+                                                  Recheck Cond: (state = ANY ('{PENDING,PARTIAL}'::text[]))
+                                                  Filter: ((attempts < 8) AND (((source_provider = 'WECOM_AIBOT'::text) AND (source_bot_id = 'bot-test'::text)) OR (source_provider = 'YIXIAOXIU_WEB'::text)) AND (next_attempt_epoch_ms <= platform.physical_epoch_ms()) AND ((lease_until_epoch_ms IS NULL) OR (lease_until_epoch_ms <= platform.physical_epoch_ms())))
+                                                  Heap Blocks: exact=1
+                                                  Buffers: shared hit=2
+                                                  ->  Bitmap Index Scan on ticket_reporter_profile_due  (cost=0.00..4.13 rows=2 width=0) (actual time=0.000..0.000 rows=2.00 loops=1)
+                                                        Index Searches: 1
+                                                        Buffers: shared hit=1
+                                            ->  Index Scan using service_intake_pkey on service_intake i  (cost=0.29..8.31 rows=1 width=652) (actual time=0.004..0.004 rows=1.00 loops=1)
+                                                  Index Cond: (id = p.source_intake_id)
+                                                  Filter: ((NOT (p.source_bot_id IS DISTINCT FROM source_bot_id)) AND (source_provider = p.source_provider) AND (source_channel = p.source_channel))
+                                                  Index Searches: 1
+                                                  Buffers: shared hit=3
+                                      ->  Index Scan using ticket_source_intake_id_key on ticket t  (cost=0.29..0.45 rows=1 width=38) (actual time=0.006..0.006 rows=1.00 loops=1)
+                                            Index Cond: (source_intake_id = i.id)
+                                            Index Searches: 1
+                                            Buffers: shared hit=2 read=1 written=1
+                                ->  Index Scan using contact_journey_linked_ticket_idx on contact_journey j  (cost=0.28..0.59 rows=1 width=799) (actual time=0.002..0.002 rows=1.00 loops=1)
+                                      Index Cond: (linked_ticket_id = t.id)
+                                      Filter: (t.source_intake_id = origin_intake_id)
+                                      Index Searches: 1
+                                      Buffers: shared hit=3
+                          ->  Index Scan using web_request_binding_pkey on web_request_binding b  (cost=0.28..0.38 rows=1 width=556) (actual time=0.011..0.011 rows=1.00 loops=1)
+                                Index Cond: (intake_id = i.id)
+                                Index Searches: 1
+                                Buffers: shared hit=1 read=2 written=2
+Planning:
+  Buffers: shared hit=149 read=3 written=3
+Planning Time: 0.722 ms
+Execution Time: 0.119 ms
+
+## h5-profile: runOnce | app/server/src/yxx-h5-v2-profile-enricher.mts:runOnce
+mode: baseline=true check=false scale=50000 plan-shape=false (unforced planner choice)
+rows: {"intake.web_request_binding":{"total":6253,"background":6250}}
+params: []
+Limit  (cost=3455.91..3455.92 rows=1 width=345) (actual time=0.384..0.384 rows=1.00 loops=1)
+  Buffers: shared hit=216 dirtied=1
+  ->  LockRows  (cost=3455.91..3455.92 rows=1 width=345) (actual time=0.383..0.384 rows=1.00 loops=1)
+        Buffers: shared hit=216 dirtied=1
+        ->  Sort  (cost=3455.91..3455.91 rows=1 width=345) (actual time=0.382..0.382 rows=1.00 loops=1)
+              Sort Key: b.created_at, b.intake_id
+              Sort Method: quicksort  Memory: 25kB
+              Buffers: shared hit=215
+              ->  Nested Loop  (cost=0.57..3455.90 rows=1 width=345) (actual time=0.016..0.381 rows=1.00 loops=1)
+                    Buffers: shared hit=215
+                    ->  Nested Loop  (cost=0.29..3453.50 rows=1 width=370) (actual time=0.011..0.376 rows=1.00 loops=1)
+                          Buffers: shared hit=212
+                          ->  Seq Scan on web_request_binding b  (cost=0.00..3444.93 rows=1 width=269) (actual time=0.007..0.372 rows=1.00 loops=1)
+                                Filter: ((revoked_at IS NULL) AND (notify_recipient_id IS NOT NULL) AND (notify_proof_ref IS NOT NULL) AND (notify_identity_namespace = 'APP_OPEN_USERID'::text) AND (retention_until_epoch_ms > platform.physical_epoch_ms()) AND ((h5_profile_next_attempt_epoch_ms IS NULL) OR (h5_profile_next_attempt_epoch_ms <= platform.physical_epoch_ms())))
+                                Rows Removed by Filter: 6252
+                                Buffers: shared hit=209
+                          ->  Index Scan using service_intake_pkey on service_intake i  (cost=0.29..8.56 rows=1 width=101) (actual time=0.003..0.003 rows=1.00 loops=1)
+                                Index Cond: (id = b.intake_id)
+                                Filter: ((source_provider = 'YIXIAOXIU_WEB'::text) AND (canonical_reporter_binding = b.canonical_reporter_binding) AND (source_app_scope = b.source_app_scope) AND (retention_until_epoch_ms > platform.physical_epoch_ms()))
+                                Index Searches: 1
+                                Buffers: shared hit=3
+                    ->  Index Scan using contact_journey_origin_intake_idx on contact_journey j  (cost=0.29..2.38 rows=1 width=117) (actual time=0.004..0.004 rows=1.00 loops=1)
+                          Index Cond: (origin_intake_id = i.id)
+                          Filter: ((entry_mode = 'APP_WEB_SELF_SERVICE'::text) AND (i.canonical_reporter_binding = reporter_identity_hash) AND (i.source_app_scope = source_app_scope) AND (profile_resolution_status = ANY ('{NOT_REQUIRED,DEFERRED,NOT_FOUND}'::text[])) AND ((profile_snapshot = '{}'::jsonb) OR ((profile_snapshot ->> 'source'::text) = 'YIXIAOXIU_WEB'::text)) AND (retention_until_epoch_ms > platform.physical_epoch_ms()))
+                          Index Searches: 1
+                          Buffers: shared hit=3
+Planning:
+  Buffers: shared hit=97 read=5 written=5
+Planning Time: 0.241 ms
+Execution Time: 0.401 ms

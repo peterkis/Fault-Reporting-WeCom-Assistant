@@ -193,6 +193,16 @@
       "definition": "CREATE INDEX web_submission_intake_reporter_fk_idx ON intake.web_submission USING btree (intake_id, canonical_reporter_binding)"
     }
   ],
+  "079_indexes": [
+    {
+      "relation": "intake.channel_leg",
+      "name": "channel_leg_missing_binding_idx",
+      "unique_index": false,
+      "valid": true,
+      "ready": true,
+      "definition": "CREATE INDEX channel_leg_missing_binding_idx ON intake.channel_leg USING btree (id) WHERE ((conversation_session_id IS NULL) OR (conversation_thread_id IS NULL))"
+    }
+  ],
   "077_indexes": [
     {
       "relation": "intake.contact_journey",

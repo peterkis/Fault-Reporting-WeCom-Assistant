@@ -137,7 +137,7 @@ export function createCommunicationDeliveryWorker({
         `SELECT id::text, outbox_id::text, attempt_count
            FROM communication.delivery
           WHERE status = 'SENDING' AND lease_expires_epoch_ms <= $1::bigint
-          ORDER BY lease_expires_epoch_ms, id
+          ORDER BY lease_expires_epoch_ms, delivery.id
           FOR UPDATE SKIP LOCKED LIMIT $2::integer`,
         [recoveredAt.epoch_ms, limit],
       );

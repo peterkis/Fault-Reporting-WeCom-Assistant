@@ -9,6 +9,7 @@
 # These migrations record the SQL checksum from checkout bytes.
 /database/migrations/075_ticket_terminal_at.sql text eol=lf
 /database/migrations/078_realtime_stream_tail.sql text eol=lf
+/database/migrations/079_skip_locked_claims.sql text eol=lf
 # The candidate inventory treats PowerShell scripts as byte-preserved inputs.
 /app/server/scripts/*.ps1 -text
 # Current readiness originals are raw-byte evidence, including CRLF diagnostics.

@@ -36,11 +36,13 @@ import { migrateTicketTerminalAt } from '../../app/server/scripts/ticket-termina
 import { migrateFkIndexes } from '../../app/server/scripts/fk-indexes-migrate.mjs';
 import { migrateRetentionTimeContract } from '../../app/server/scripts/retention-and-time-contract-migrate.mjs';
 import { migrateRealtimeStreamTail } from '../../app/server/scripts/realtime-stream-tail-migrate.mjs';
+import { migrateClaimIndexes } from '../../app/server/scripts/skip-locked-claims-migrate.mjs';
 
 export interface FullSchemaMigrationOptions {
   readonly beforeClosureMigration?: () => Promise<void>;
   readonly includeWorkbenchAuth?: boolean;
   readonly includeThirdPartyStaffDirectory?: boolean;
+  readonly includeMediaPreviews?: boolean;
 }
 
 const RAW_MEDIA_SQL_FILES = [
@@ -53,7 +55,7 @@ const RAW_MEDIA_SQL_FILES = [
   '070_workbench_media_video_thumbnails.sql',
 ] as const;
 
-async function applyRawMediaMigrationsWithout036(databaseUrl: string): Promise<void> {
+async function applyRawMediaMigrationsWithout036(databaseUrl: string, includePreviews: boolean): Promise<void> {
   const pool = createPostgresPool({
     ...migrationConnection(databaseUrl),
     max: 1,
@@ -61,6 +63,7 @@ async function applyRawMediaMigrationsWithout036(databaseUrl: string): Promise<v
   });
   try {
     for (const file of RAW_MEDIA_SQL_FILES) {
+      if (!includePreviews && (file.startsWith('066_') || file.startsWith('070_'))) continue;
       const sql = await readFile(new URL(`../../database/migrations/${file}`, import.meta.url), 'utf8');
       await pool.query(sql);
     }
@@ -81,6 +84,7 @@ export async function applyFullSchemaThrough074(
   const expectedDatabase = new URL(databaseUrl).pathname.slice(1);
   const includeWorkbenchAuth = options.includeWorkbenchAuth ?? true;
   const includeThirdPartyStaffDirectory = options.includeThirdPartyStaffDirectory ?? true;
+  const includePreviews = options.includeMediaPreviews ?? true;
 
   await migrateCurrentBaselineWithYxx({ databaseUrl });
   if (includeWorkbenchAuth) await migrateWorkbenchAuth(apply);
@@ -114,13 +118,14 @@ export async function applyFullSchemaThrough074(
   }
 
   if (includeThirdPartyStaffDirectory) {
-    await migrateYxxH5({ ...apply, expectedDatabase, includePreviews: true });
+    await migrateYxxH5({ ...apply, expectedDatabase, includePreviews });
     await migrateTicketReporterProfiles({ ...apply, expectedDatabase });
     for (const target of ['avatars', 'media', 'previews'] as const) {
+      if (target === 'previews' && !includePreviews) continue;
       await migrateWorkbenchDisplayMedia({ ...apply, expectedDatabase, target });
     }
   } else {
-    await applyRawMediaMigrationsWithout036(databaseUrl);
+    await applyRawMediaMigrationsWithout036(databaseUrl, includePreviews);
   }
 
   await options.beforeClosureMigration?.();
@@ -150,4 +155,5 @@ export async function applyFullSchemaThrough077(
 export async function applyFullReleaseSchema(databaseUrl: string, options: FullSchemaMigrationOptions = {}): Promise<void> {
   await applyFullSchemaThrough077(databaseUrl, options);
   await migrateRealtimeStreamTail({databaseUrl, mode:'apply'});
+  await migrateClaimIndexes({databaseUrl, mode:'apply'});
 }
