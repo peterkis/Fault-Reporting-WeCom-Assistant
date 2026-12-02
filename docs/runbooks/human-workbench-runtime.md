@@ -200,6 +200,68 @@ if ($LASTEXITCODE -ne 0) { throw 'PUBLIC_TLS_OR_H5_PREFLIGHT_FAILED' }
 
 该检查不携带员工 Cookie 或认证查询。后续读取实际进程环境只输出所需布尔值，保持凭据白名单规则。2026-10-29 的 TLS 回退、SQL 字节兼容包和第二次启用依据见[复盘](../retrospectives/2026-10-29.md#r29-04)。
 
+## PostgreSQL 角色超时（42B S2a）
+
+**S2b（GitHub #245，区分数据库暂态失败与业务拒绝）合入前，禁止在任何环境下发本节角色设置。** 当前锁等待或语句超时仍可能生成终态失败回执，同一命令 UUID 随后会读回该失败。**任何真实数据库的下发或回退，都必须先取得 Peter 对数据库、登录角色和操作窗口的具名授权。**
+
+| 角色在指定数据库的新连接 | 目标值 | 作用 |
+| --- | --- | --- |
+| `statement_timeout` | `5s` | 限制单条语句的执行时间。 |
+| `lock_timeout` | `3s` | 限制一次锁等待。 |
+| `idle_in_transaction_session_timeout` | `30s` | 结束开启事务后一直空闲的会话，释放它持有的锁。 |
+
+1. **保存原值。** 使用已校验的编译制品，从受控配置取得 `PILOT_DATABASE_URL`，将 `WORKBENCH_EXPECTED_DATABASE` 设为目标库名，`ROLE` 设为实际登录角色。先执行以下只读检查。省略 `--check` 效果相同。
+
+   ```sh
+   npm run db:role:timeouts -- --role "$ROLE" --check
+   ```
+
+   保存输出中的库名、角色及每项 `current` 的原始值，包括表示无专属设置的 `null`。输出来自该角色与该数据库的 `pg_db_role_setting` 条目。三项均匹配时退出码为 0。漂移时返回 1 并列出各项。参数、连接或角色错误也返回 1。保管回退记录时请勿记录连接串或凭据。
+
+2. **下发并回读。** S2b 已合入且本次具名授权生效后，才可在批准窗口执行。脚本在同一事务核对实际数据库与显式的 `WORKBENCH_EXPECTED_DATABASE`，设置三个键并回读。随后再独立检查一次。
+
+   ```sh
+   npm run db:role:timeouts -- --role "$ROLE" --apply
+   npm run db:role:timeouts -- --role "$ROLE" --check
+   ```
+
+3. **排空三类连接池并验收。** 确认下发已提交后、开始排空前，在目标库的 psql 运维连接记录数据库时间。以 `-v target_role="$ROLE"` 传入已核准的登录角色，保持自动提交和同一运维连接。
+
+   ```sql
+   SELECT clock_timestamp() AS change_cutoff \gset
+   ```
+
+   协调关闭并重建 App、Worker 和 Gateway 的数据库连接池。Gateway 停止角色进程时会关闭池，单独重连企业微信传输仍会保留原数据库连接。用有权查看目标角色会话的运维连接执行下列检查。结果必须为空，才能确认变更前的后端已退出。若仍有记录，按 PID 和应用名协调相应连接所有者排空后复查。
+
+   ```sql
+   SELECT pid, application_name, backend_start
+     FROM pg_stat_activity
+    WHERE datname = current_database() AND usename = :'target_role'
+      AND backend_type = 'client backend' AND pid <> pg_backend_pid()
+      AND (backend_start IS NULL OR backend_start <= :'change_cutoff'::timestamptz);
+   ```
+
+   再以实际应用角色新登录目标库，用普通连接核实登录名、库名和三项有效值。`SET ROLE` 不会加载登录默认值。迁移专用连接使用语句 `0`、锁等待 `30s` 并继承事务空闲上限，单项任务的 `SET LOCAL` 优先。
+
+   ```sql
+   SELECT session_user, current_database();
+   SHOW statement_timeout;
+   SHOW lock_timeout;
+   SHOW idle_in_transaction_session_timeout;
+   ```
+
+4. **回退。** 按 Peter 具名授权的库、角色和窗口，对照第 1 步原值，仅恢复此次变更的键。原值为 `null` 才使用 `RESET`。有原值则使用 `SET` 写回原值。以下为混合原值示例，执行前以已核准并正确引用的标识符与实际记录替换。将回退语句放在同一事务中，避免 `RESET ALL` 影响其他设置。
+
+   ```sql
+   BEGIN;
+   ALTER ROLE "approved_role" IN DATABASE "approved_database" RESET statement_timeout;
+   ALTER ROLE "approved_role" IN DATABASE "approved_database" SET lock_timeout = '10s';
+   ALTER ROLE "approved_role" IN DATABASE "approved_database" RESET idle_in_transaction_session_timeout;
+   COMMIT;
+   ```
+
+   回退提交后，按第 3 步重新记录本次回退的 `change_cutoff`。再次排空并重建 App、Worker 和 Gateway 数据库连接池，核实回退前的后端已全部退出。用目标角色新登录并执行三项 `SHOW` 核实恢复后的有效值。再执行只读检查，逐项比对第 1 步保存的专属原值。若原配置与策略不同，退出码 1 符合预期。[维护连接清单与已知事务空闲风险](../db/evidence/v232-card42/42b-role-timeouts.md)
+
 ## 验证与交接
 
 活动 selection 为 `v3-p09`；本任务相关集合 `human-workbench-wiring` 注册两个新入口。进程用例经过编译后的配置解析／父进程／三个角色入口，外部 HTTP/SDK 在专用测试子入口替换；无 runtimeFactory 替代，真实业务、数据库、OAuth Session、HTTP、React 和 Sender 保留。SYNTHETIC／ISOLATED_TEST 配置只能配显式外部测试边界和隔离 loopback 库，正式角色默认拒绝。

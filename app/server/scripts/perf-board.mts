@@ -1,3 +1,4 @@
+import { initializeMaintenanceSession, maintenanceLocalSql } from '../src/platform/postgres-maintenance.mjs';
 import {checkEvidenceGeneration,publishPerfEvidence,type PerfEvidencePlan} from './perf-evidence-publication.mjs';
 export {publishPerfEvidence};
 import {mkdirSync,writeFileSync} from 'node:fs';
@@ -145,8 +146,10 @@ export async function inspectPerfScenario(
 
 async function explainQuery(pool:PostgresPool,label:string,statement:RecordedRead,primary:boolean,diagDir:string|null):Promise<StatementPlan> {
   const client = await pool.connect();
+  let plan: StatementPlan;
   try {
     await client.query('BEGIN READ ONLY');
+    await client.query(maintenanceLocalSql);
     const values = [...statement.values];
     const json = await client.query<{'QUERY PLAN':ExplainJsonRoot[]}>('EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) '+statement.sql,values);
     const root = json.rows[0]?.['QUERY PLAN']?.[0];
@@ -155,19 +158,20 @@ async function explainQuery(pool:PostgresPool,label:string,statement:RecordedRea
     if (primary || diagDir) {
       const result = await client.query<{'QUERY PLAN':string}>('EXPLAIN (ANALYZE, BUFFERS, FORMAT TEXT) '+statement.sql,values);
       text = result.rows.map(row=>row['QUERY PLAN']).join('\n');
-      if (diagDir) {
-        mkdirSync(diagDir,{recursive:true});
-        writeFileSync(path.join(diagDir,label+'.txt'),text+'\n','utf8');
-      }
     }
     await client.query('COMMIT');
-    return {root,text};
+    plan = {root,text};
   } catch (error) {
     await client.query('ROLLBACK');
     throw error;
   } finally {
     client.release();
   }
+  if (diagDir) {
+    mkdirSync(diagDir,{recursive:true});
+    writeFileSync(path.join(diagDir,label+'.txt'),plan.text+'\n','utf8');
+  }
+  return plan;
 }
 
 export function parseCliArgs(argv: readonly string[]): {writeEvidenceDir: string | null; diagDir: string | null; warmup: number; iterations: number} {
@@ -279,7 +283,7 @@ export async function runPerfBoard(argv: readonly string[] = process.argv.slice(
   const dbName = `p2_015_perfboard_${randomUUID().replaceAll('-', '_')}`;
   const quoted = `"${dbName}"`;
   const isolatedDatabase={...adminDatabase,database:dbName};
-  const adminPool = createPostgresPool({...adminDatabase, max: 1, connectionTimeoutMillis: 10_000, application_name: 'perf_board_admin'});
+  const adminPool = createPostgresPool({...adminDatabase, onConnect: initializeMaintenanceSession, max: 1, connectionTimeoutMillis: 10_000, application_name: 'perf_board_admin'});
   let created = false;
   let pool: PostgresPool | null = null;
   let runError: unknown = null;
@@ -302,10 +306,11 @@ export async function runPerfBoard(argv: readonly string[] = process.argv.slice(
     // database gets the same setting at database level, so no cluster-wide role is touched by a benchmark.
     await adminPool.query(`ALTER DATABASE ${quoted} SET jit = off`);
 
-    pool = createPostgresPool({...isolatedDatabase, max: 2, connectionTimeoutMillis: 10_000, application_name: 'perf_board_runner'});
-    const access = createPilotAccessService({pool});
-    const adminPrincipal = await access.upsertPrincipal({wecomUserId: 'perf-admin', displayName: '压测管理员（合成）', roles: ['ADMIN'], resolverTeamIds: ['PILOT_IT']});
-    const handlerPrincipal = await access.upsertPrincipal({wecomUserId: 'perf-handler', displayName: '压测处理人（合成）', roles: ['HANDLER'], resolverTeamIds: ['PILOT_IT']});
+    const targetConfig = {...isolatedDatabase, connectionTimeoutMillis: 10_000};
+    pool = createPostgresPool({...targetConfig, max: 1, application_name: 'perf_board_setup', onConnect: initializeMaintenanceSession});
+    const setupAccess = createPilotAccessService({pool});
+    const adminPrincipal = await setupAccess.upsertPrincipal({wecomUserId: 'perf-admin', displayName: '压测管理员（合成）', roles: ['ADMIN'], resolverTeamIds: ['PILOT_IT']});
+    const handlerPrincipal = await setupAccess.upsertPrincipal({wecomUserId: 'perf-handler', displayName: '压测处理人（合成）', roles: ['HANDLER'], resolverTeamIds: ['PILOT_IT']});
 
     const tSeed0 = performance.now();
     const {sampleTicketId, sampleHandledTicketId} = await seedCapacityDataset({profile:'annual-board',pool,adminId:adminPrincipal.id,handlerId:handlerPrincipal.id});
@@ -327,6 +332,10 @@ export async function runPerfBoard(argv: readonly string[] = process.argv.slice(
     if (!counts || counts.intakes!=='56000' || counts.tickets!=='50400' || counts.journeys!==56000 || counts.legs!==56000 ||
         counts.profiles!==56000 || counts.reviews!==11200 || counts.pending_reviews!==22 || counts.linked_reviews!==10068)
       throw new Error('PERF_BOARD_COUNTS_FAILED:'+JSON.stringify(counts));
+    await pool.end();
+    pool = null;
+    pool = createPostgresPool({...targetConfig, max: 2, application_name: 'perf_board_runner'});
+    const access = createPilotAccessService({pool});
     const jitRows = await Promise.all([pool.query<{jit: string}>('SHOW jit'), pool.query<{jit: string}>('SHOW jit')]);
     const effectiveJit = [...new Set(jitRows.map(r => r.rows[0]?.jit ?? 'unknown'))].join(',');
     if (effectiveJit !== 'off') throw new Error(`PERF_BOARD_JIT_NOT_OFF:${effectiveJit}`);

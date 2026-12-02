@@ -8,6 +8,7 @@ import {registerHooks} from 'node:module';
 import {Socket} from 'node:net';
 import {checkedLoopbackDatabaseUrl} from '../app/server/src/platform/loopback-database.mjs';
 import {checkEvidenceGeneration} from '../app/server/scripts/perf-evidence-publication.mjs';
+import {initializeMaintenanceSession} from '../app/server/src/platform/postgres-maintenance.mjs';
 import {migrationConnection} from '../app/server/scripts/migration-database.mjs';
 import {createPostgresClient,createPostgresPool} from '../app/server/src/platform/postgres-pool.mjs';
 import {spawnSync} from 'node:child_process';
@@ -802,7 +803,7 @@ test('P1-003 preserves the caller socket destination for the suite, migration an
 
 test('ordinary postgres pools and clients leave localhost address-family selection to the native socket',async t=>{
   const databaseUrl='postgresql://fixture@localhost:5544/app';
-  assert.deepEqual(migrationConnection(databaseUrl),{connectionString:databaseUrl});
+  assert.deepEqual(migrationConnection(databaseUrl),{connectionString:databaseUrl,onConnect:initializeMaintenanceSession});
   const dial=t.mock.method(Socket.prototype,'connect',function(this:Socket,...args:unknown[]){
     assert.equal(Object.getPrototypeOf(this),Socket.prototype);
     assert.deepEqual(args,[5544,'localhost']);
@@ -842,6 +843,7 @@ test('localhost keeps its TLS and pgpass identity across direct, nested and migr
     import {Duplex,PassThrough} from 'node:stream';import fs from 'node:fs';
     import {createPostgresClient} from ${JSON.stringify(new URL('../app/server/src/platform/postgres-pool.mjs',import.meta.url).href)};
     import {loopbackFixtureTarget,withFixtureMigrations} from ${JSON.stringify(new URL('../app/server/src/platform/loopback-database.mjs',import.meta.url).href)};
+    import {initializeMaintenanceSession} from ${JSON.stringify(new URL('../app/server/src/platform/postgres-maintenance.mjs',import.meta.url).href)};
     import {migrationConnection} from ${JSON.stringify(new URL('../app/server/scripts/migration-database.mjs',import.meta.url).href)};
     let hostname;
     const tlsConnect=tls.connect;
@@ -872,7 +874,7 @@ test('localhost keeps its TLS and pgpass identity across direct, nested and migr
       assert.equal(new URL(databaseUrl).hostname,hostname);assert.equal(connection.host,hostname);
       const pending=withFixtureMigrations(databaseUrl,async()=>{
         const unrelated=databaseUrl.replace('/owned?','/other?');
-        assert.deepEqual(migrationConnection(unrelated),{connectionString:unrelated});
+        assert.deepEqual(migrationConnection(unrelated),{connectionString:unrelated,onConnect:initializeMaintenanceSession});
         for(const options of [connection,migrationConnection({...connection,database:'isolated'}),migrationConnection(databaseUrl)]){
           const client=createPostgresClient(options);
           client.connection.stream.write=()=>true;
@@ -881,9 +883,9 @@ test('localhost keeps its TLS and pgpass identity across direct, nested and migr
           await assert.rejects(client.connect(),/synthetic TLS handshake observed/);
         }
       });
-      assert.deepEqual(migrationConnection(databaseUrl),{connectionString:databaseUrl});
+      assert.deepEqual(migrationConnection(databaseUrl),{connectionString:databaseUrl,onConnect:initializeMaintenanceSession});
       await pending;
-      assert.deepEqual(migrationConnection(databaseUrl),{connectionString:databaseUrl});
+      assert.deepEqual(migrationConnection(databaseUrl),{connectionString:databaseUrl,onConnect:initializeMaintenanceSession});
     }
     assert.equal(sockets,9);assert.equal(sni,9);assert.equal(verified,9);`;
   const env:NodeJS.ProcessEnv={...process.env,PGPASSFILE:passfile,PGHOSTADDR:'127.0.0.1'};delete env.PGPASSWORD;

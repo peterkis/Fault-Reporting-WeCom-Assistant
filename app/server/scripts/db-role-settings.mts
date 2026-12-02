@@ -11,7 +11,7 @@ export interface RoleSettingSpec {
 
 /**
  * Card 42A-7: application connection role database settings.
- * Card 42B will later append statement_timeout, lock_timeout, and idle_in_transaction_session_timeout here.
+ * Database-scoped timeout policy is managed separately by db-role-timeouts.
  */
 export const ROLE_SETTINGS: readonly RoleSettingSpec[] = Object.freeze([
   {
