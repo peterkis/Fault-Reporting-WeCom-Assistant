@@ -9,7 +9,8 @@ export interface LedgerFailure { ok: false; error: { code: string; retryable: bo
 // A committed DB snapshot follows the ledger write contract, but its consumer-specific payload is unknown.
 export type StoredLedgerSuccess = LedgerSuccess & Record<string, unknown>;
 export type LedgerResult<R extends LedgerSuccess> = (R & { replayed: false }) | (StoredLedgerSuccess & { replayed: true }) | LedgerFailure;
-export interface LedgerExecution<C extends LedgerContext, R extends LedgerSuccess, D extends LedgerCommand = LedgerCommand> { command: D; receiptType?:'WORKBENCH_INTAKE_CLOSE'|'WORKBENCH_INTAKE_RESTORE'|'WORKBENCH_SUPPLEMENT_FOLLOW_UP'|'CONVERSATION_DELIVERY_RETRY'|'CONVERSATION_DELIVERY_RECONCILE'|'WORKBENCH_ITEM_FOLLOW'|'WORKBENCH_TICKET_TAKEOVER_COMPLETION'|'WORKBENCH_TICKET_TAKEOVER'|'WORKBENCH_FOLLOW_UP_SCHEDULE'|'WORKBENCH_INTERNAL_NOTE'|'WORKBENCH_STAFF_COMPLETION'|'WORKBENCH_TICKET_ASSIGNMENT'|'WORKBENCH_TICKET_UNASSIGN'|'WORKBENCH_TICKET_RETURN_TO_DISPATCH'|'WORKBENCH_MANUAL_REPORT'; authorize: (transaction: PostgresTransaction, parentLocks: PostgresTransaction) => Promise<C>; afterReceiptLock?: (transaction:PostgresTransaction)=>Promise<unknown>; beforeCommit?: (transaction:PostgresTransaction)=>Promise<unknown>; run: (transaction: PostgresTransaction, context: C) => Promise<R> }
+export interface LedgerExecution<C extends LedgerContext, R extends LedgerSuccess, D extends LedgerCommand = LedgerCommand> { command: D; receiptType?:'WORKBENCH_INTAKE_CLOSE'|'WORKBENCH_INTAKE_RESTORE'|'WORKBENCH_SUPPLEMENT_FOLLOW_UP'|'CONVERSATION_DELIVERY_RETRY'|'CONVERSATION_DELIVERY_RECONCILE'|'WORKBENCH_ITEM_FOLLOW'|'WORKBENCH_TICKET_TAKEOVER_COMPLETION'|'WORKBENCH_TICKET_TAKEOVER'|'WORKBENCH_FOLLOW_UP_SCHEDULE'|'WORKBENCH_INTERNAL_NOTE'|'WORKBENCH_STAFF_COMPLETION'|'WORKBENCH_TICKET_ASSIGNMENT'|'WORKBENCH_TICKET_UNASSIGN'|'WORKBENCH_TICKET_RETURN_TO_DISPATCH'|'WORKBENCH_MANUAL_REPORT'; authorize: (transaction: PostgresTransaction, parentLocks: PostgresTransaction) => Promise<C>; afterReceiptLock?: (transaction:PostgresTransaction)=>Promise<unknown>; checkSession?: (transaction:PostgresTransaction,principalId:string)=>Promise<void>;
+  beforeCommit?: (transaction:PostgresTransaction,context:NoInfer<C>,outcome:LedgerFailure|{ok:true;replayed:boolean})=>Promise<unknown>; run: (transaction: PostgresTransaction, context: C) => Promise<R> }
 function deadlock(error:unknown){return error instanceof RealtimeAppendDeadlock||isPostgresDeadlock(error);}
 export function commandStorage<Result>(operation:()=>Promise<Result>):Promise<Result>{
   return withCommandDeadlocks(operation).catch(rethrowCommandStorageFailure);
@@ -146,10 +147,21 @@ export function createP2016CommandLedger({pool,orderedParents=false}: { pool: Pi
         failP2016('ACTION_FAILED',503);
       });
     },
-    async execute<C extends LedgerContext, R extends LedgerSuccess, D extends LedgerCommand>({command,receiptType,authorize,afterReceiptLock,beforeCommit,run}: LedgerExecution<C, R, D>): Promise<LedgerResult<R>> {
+    async execute<C extends LedgerContext, R extends LedgerSuccess, D extends LedgerCommand>({command,receiptType,authorize,afterReceiptLock,beforeCommit,checkSession,run}: LedgerExecution<C, R, D>): Promise<LedgerResult<R>> {
       const operation=()=>transactionP2016(pool,async tx=>{
         // Authorization precedes every receipt lookup, including a replay.
         let context=await authorize(tx,orderedParents?preReceiptParentLocks(tx):tx);
+        const actor=context.principal.principal_id;
+        await checkSession?.(tx,actor);
+        const permissions:(()=>Promise<boolean>)[]=[];
+        const finish=async(outcome:LedgerResult<R>)=>{
+          if(!outcome.replayed){
+            for(const permission of permissions)if(!await permission())failP2016('FORBIDDEN',403);
+          }
+          await beforeCommit?.(tx,context,outcome);
+          await checkSession?.(tx,actor);
+          return outcome;
+        };
         const conversation=receiptType==='CONVERSATION_DELIVERY_RETRY'||receiptType==='CONVERSATION_DELIVERY_RECONCILE';
         const scope=(conversation?'P2_006_DELIVERY:':'P2_016:')+context.principal.principal_id;
         const hash=hashP2016(command);
@@ -172,12 +184,12 @@ export function createP2016CommandLedger({pool,orderedParents=false}: { pool: Pi
         if(afterReceiptLock)await afterReceiptLock(tx);
         else if(orderedParents)context=await authorize(tx,tx);
         if(receipt.command_hash!==hash)failP2016('COMMAND_CONFLICT',409);
-        if(receipt.state==='COMMITTED')return publicP2016({...receipt.result_snapshot,replayed:true});
-        if(receipt.state==='FAILED')return publicP2016({ok:false,error:{code:receipt.error_code,retryable:receipt.retryable},replayed:true});
+        if(receipt.state==='COMMITTED')return finish(publicP2016({...receipt.result_snapshot,replayed:true}));
+        if(receipt.state==='FAILED')return finish(publicP2016({ok:false,error:{code:receipt.error_code,retryable:receipt.retryable},replayed:true}));
         await tx.query('SAVEPOINT p2016_business');
         let outcome:LedgerResult<R>;
         try {
-          const result=publicP2016(orderedParents?await withRealtimeTail(tx,()=>run(tx,context)):await run(tx,context));
+          const result=publicP2016(orderedParents?await withRealtimeTail(tx,()=>run(tx,context),permissions):await run(tx,context));
           if(result.ok!==true)failP2016('ACTION_FAILED',409);
           await tx.query(`UPDATE pilot_ticket.ticket_command_receipt SET state='COMMITTED',result_snapshot=$2::jsonb,
             result_ticket_version=$3,result_ticket_event_id=$4::uuid,result_control_event_id=$5::uuid,
@@ -195,7 +207,7 @@ export function createP2016CommandLedger({pool,orderedParents=false}: { pool: Pi
             updated_at=platform.local_now(),completed_at=platform.local_now() WHERE id=$1::uuid`,[receipt.id,code]);
           outcome=publicP2016({ok:false,error:{code,retryable:false},replayed:false});
         }
-        await beforeCommit?.(tx);return outcome;
+        return finish(outcome);
       });
       return orderedParents?commandStorage(operation):operation();
     },

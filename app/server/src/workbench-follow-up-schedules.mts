@@ -29,7 +29,9 @@ export function normalizeFollowUpCommand(ticketId:unknown,input:unknown):SharedF
   try{const due=assertLocalDateTime(value.due_at);shanghaiLocalToEpochMs(due);return {...base,action:'SET',due_at:due};}catch{failP2016();}
 }
 async function maintainable(principal:WorkbenchPrincipal,ticket:P2016TicketRow,currentCommunicator:()=>Promise<boolean>):Promise<boolean>{
-  if(!OPEN_STATES.includes(ticket.status))return false;
+  return OPEN_STATES.includes(ticket.status)&&await maintenanceAuthority(principal,ticket,currentCommunicator);
+}
+async function maintenanceAuthority(principal:WorkbenchPrincipal,ticket:P2016TicketRow,currentCommunicator:()=>Promise<boolean>):Promise<boolean>{
   if(principal.roles.some(role=>role==='ADMIN'||role==='DISPATCHER')||ticket.assignee_id===principal.principal_id)return true;
   return currentCommunicator();
 }
@@ -155,12 +157,13 @@ export function createWorkbenchFollowUpSchedules({pool,query,enabled=false,realt
     },
     async perform({authContext,ticketId,input}:{authContext:unknown;ticketId:unknown;input:unknown}){
       guardP2016(enabled);const command=normalizeFollowUpCommand(ticketId,input),checksum=await followUpChecksum();
-      return ledger.execute({command,receiptType:purpose,authorize:async(transaction,parentLocks)=>{
+      return ledger.execute({command,checkSession:query.commandSession(authContext),
+      receiptType:purpose,authorize:async(transaction:PostgresTransaction,parentLocks:PostgresTransaction)=>{
         await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction});await ready(transaction,checksum);
         // Stream mutex precedes receipt FK acquisition, as in T06/T11; it also serializes Control.
         await lockP2016Realtime(transaction);
         await lockCommandTicket(parentLocks,command.ticket_id);return query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction});
-      },run:async transaction=>{
+      },beforeCommit:query.confirmTicketWrite(authContext,(p,t,tx)=>maintenanceAuthority(p,t,()=>query.isCurrentCommunicator({authContext,ticketId:t.id,transaction:tx}))),run:async transaction=>{
         await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction,lock:true});
         await transaction.query(`SELECT p.id,r.role FROM pilot_ticket.pilot_principal p JOIN pilot_ticket.pilot_principal_role r ON r.principal_id=p.id
           WHERE p.id=$1::uuid FOR SHARE OF p,r`,[(await query.principal(authContext,transaction)).principal_id]);

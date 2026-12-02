@@ -356,3 +356,28 @@ test('H5 stored urge replays while the round notification worker holds the linke
   }finally{await worker?.catch(()=>{});}
  },{manualRoundConsumption:true,ticketReopenRoundsEnabled:true});
 });
+
+test('S4 stored unresolved feedback and the round notification worker share the Ticket parent',async()=>{
+ await withT24Fixture(async f=>{
+  const {scope,requestRef,http,ticketId,started,round}=await t25WebOrigin(f);
+  assert.equal((await http.post(ticketId,'complete',http.command(started))).status,200);
+  const feedback=createYxxSelfServiceFeedback({pool:f.pool,scopeSecret:secret});
+  const context=await feedback.context(f.pool,{scope,flags,write_flag:true},requestRef);
+  assert.ok(context.can_feedback);
+  const command={scope,requestRef,input:{schema_version:1,client_command_id:randomUUID(),feedback:'STILL_UNRESOLVED',
+    completed_round_ref:context.completed_round_ref,expected_ticket_version:context.ticket_version}};
+  const original=await feedback.accept(command);assert.equal(original.replayed,false);
+  let worker:ReturnType<typeof round.runOnce>|undefined;
+  const replayPool=spyPool(f.pool,async(sql,owner)=>{
+    if(!sql.startsWith('SELECT id FROM pilot_ticket.ticket WHERE id='))return;
+    assert.match(sql,/FOR NO KEY UPDATE$/u);assert.ok('release' in owner);
+    worker=round.runOnce();void worker.catch(()=>{});
+    await observeBlockedQuery(owner,/^SELECT to_jsonb\(b\)->>'notify_recipient_id'/u);
+  });
+  try{
+    const replay=await createYxxSelfServiceFeedback({pool:replayPool.pool,scopeSecret:secret}).accept(command);
+    assert.deepEqual(replay,{...original,replayed:true});assert.ok(worker);assert.ok((await worker).created>0);
+    assert.equal((await f.pool.query("SELECT id FROM intake.web_command_receipt WHERE client_command_id=$1 AND command_kind='FEEDBACK'",[command.input.client_command_id])).rowCount,1);
+  }finally{await worker?.catch(()=>{});}
+ },{manualRoundConsumption:true,ticketReopenRoundsEnabled:true});
+});

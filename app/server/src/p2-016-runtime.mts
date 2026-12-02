@@ -206,7 +206,7 @@ function assembleRuntime({pool,flags={},mvpNotificationsEnabled=false,workbenchM
   if(typeof workbenchActorAvatarsEnabled!=='boolean'||typeof workbenchMediaEmployeeReadEnabled!=='boolean')failP2016();
   if(workbenchMediaEmployeeReadEnabled&&!h5Requested&&!(workbenchAttachmentsEnabled&&attachmentStore))failP2016('MEDIA_DEPENDENCY_REQUIRED',503);
   if(typeof workbenchReporterProfilesEnabled!=='boolean')failP2016();
-  const query=createP2016TicketQuery({pool,enabled,workbenchAssignmentHistoryEnabled,ticketReopenRoundsEnabled,directoryStore,directorySourceScope,ticketSelfHandlingEnabled,ticketConversationSelfHandlingEnabled,ticketStaffCompletionEnabled,ticketAssignmentEnabled,ticketTakeoverEnabled,ticketTakeoverCompletionEnabled,ticketWaitingActionsEnabled,ticketUnassignEnabled,ticketReturnToDispatchEnabled,ticketRoundNotificationsEnabled,workbenchReporterProfilesEnabled});
+  const query=createP2016TicketQuery({pool,currentSessionPredicate:workbenchAuthentication?.currentSessionPredicate,enabled,workbenchAssignmentHistoryEnabled,ticketReopenRoundsEnabled,directoryStore,directorySourceScope,ticketSelfHandlingEnabled,ticketConversationSelfHandlingEnabled,ticketStaffCompletionEnabled,ticketAssignmentEnabled,ticketTakeoverEnabled,ticketTakeoverCompletionEnabled,ticketWaitingActionsEnabled,ticketUnassignEnabled,ticketReturnToDispatchEnabled,ticketRoundNotificationsEnabled,workbenchReporterProfilesEnabled});
   const ruleFlags=normalizeP2015FeatureFlags(ruleFirstFlags);
   const inbox=createChannelMessageInbox({pool}),intakeProcessor=createP2016DirectIntakeProcessor({idleTimeoutMs:P2016_DIRECT_IDLE_TIMEOUT_MS,identityHmacKey});
   // A message is durably accepted before deterministic evaluation. Failed evaluation is recoverable from the Inbox/Intake.

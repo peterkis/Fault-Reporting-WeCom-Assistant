@@ -104,7 +104,10 @@ export function createWorkbenchIntakeClosure({pool,query,enabled=false,realtime,
    if(restoring&&v.reason_code!=='RESTORE_CLOSED')failP2016();
    const command={...v,client_command_id:uuidP2016(v.client_command_id),expected_version:versionP2016(v.expected_version),source_intake_id:id,action:restoring?'INTAKE_RESTORE':'INTAKE_CLOSE'};
    return ledger.execute({command,receiptType:restoring?'WORKBENCH_INTAKE_RESTORE':'WORKBENCH_INTAKE_CLOSE',authorize:async(tx,parentLocks)=>{await authorizeRead(authContext,id,tx,'physical');await realtime.lock(tx);await lockIntakeCommandParents(tx,[id],[],[],parentLocks);return authorizeRead(authContext,id,tx,'physical');},
-    afterReceiptLock:tx=>authorizeRead(authContext,id,tx,'physical'),beforeCommit:tx=>authorizeRead(authContext,id,tx,'physical'),run:async tx=>{
+    afterReceiptLock:tx=>authorizeRead(authContext,id,tx,'physical'),beforeCommit:async(tx,_original,outcome)=>{
+     const {principal}=await authorizeRead(authContext,id,tx,'physical');
+     if(outcome.ok&&!outcome.replayed&&(!principal.is_active||!principal.roles.some(role=>['ADMIN','DISPATCHER','HANDLER'].includes(role))))failP2016('FORBIDDEN',403);
+    },run:async tx=>{
      const {intake}=await authorizeRead(authContext,id,tx,'physical',true);
      await tx.query(`SELECT p.id FROM pilot_ticket.pilot_principal p JOIN pilot_ticket.pilot_principal_role r ON r.principal_id=p.id WHERE p.id=(SELECT actor_principal_id FROM pilot_ticket.ticket_command_receipt WHERE command_scope=$1 AND client_command_id=$2::uuid) AND p.is_active ORDER BY r.role FOR SHARE OF p,r`,['P2_016:'+(await query.principal(authContext,tx)).principal_id,command.client_command_id]);
      const {principal}=await authorizeRead(authContext,id,tx,'physical');

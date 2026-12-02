@@ -16,8 +16,9 @@ export type TicketRealtimeProjector = ((input: TicketProjectionInput) => Promise
 interface FacadeOptions { currentSessionPredicate?:ReturnType<typeof createWeComWorkbenchAuthentication>['currentSessionPredicate']|undefined; pool: PostgresPool; enabled?: boolean; ticketStaffCompletionEnabled?: boolean; ticketTakeoverCompletionEnabled?: boolean; ticketWaitingActionsEnabled?: boolean; query?: P2016TicketQuery; controlService?: Pick<ReturnType<typeof createConversationControlService>, 'takeoverSessionInTransaction'>; notificationProjector?: { project: (input: TicketProjectionInput) => Promise<unknown> } | null; realtimeProjector?: TicketRealtimeProjector | null; closure?: { afterTicketAction: TicketActionAfterHook } | null }
 
 import { createTicketActionService } from './p1-006-ticket-state-actions.mjs';
-import { createP2016TicketQuery,ticketActionAllowedP2016,ticketPredicateP2016 } from './p2-016-ticket-query.mjs';
+import { createP2016TicketQuery,ticketActionAllowedP2016,ticketActionAuthorizedP2016,ticketPredicateP2016 } from './p2-016-ticket-query.mjs';
 import {normalizeClosingInput} from './service-closure-records.mjs';
+import {assertCommandSession} from './workbench-command-session.mjs';
 import {assertEpochMsString} from './platform/time-contract.mjs';
 import { commandStorage,createP2016CommandLedger } from './p2-016-ticket-command-ledger.mjs';
 import { lockP2016Realtime } from './p2-016-realtime-appender.mjs';
@@ -99,9 +100,10 @@ export function createP2016TicketCommandFacade({pool,enabled=false,ticketStaffCo
         if(command.action!=='dismiss'&&(typeof command.note!=='string'||!command.note.trim()||command.external_visible!==false))failP2016();
         if(!await commandStorage(()=>selfHandlingSchemaReady(pool)))failP2016('SELF_HANDLING_UNAVAILABLE',503);
       }
-      return ledger.execute({command,...(internalNote?{receiptType:'WORKBENCH_INTERNAL_NOTE' as const}:{}),
+      return ledger.execute({command,checkSession:(tx,actor)=>assertCommandSession(authContext,actor,tx,currentSessionPredicate),
+        ...(internalNote?{receiptType:'WORKBENCH_INTERNAL_NOTE' as const}:{}),
         ...(currentAuthority?{afterReceiptLock:(transaction:PostgresTransaction)=>query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction})}:{}),
-        authorize:async(transaction,parentLocks)=>{
+        authorize:async(transaction:PostgresTransaction,parentLocks:PostgresTransaction)=>{
           let context=await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction});
           if(ticketReopenRoundsEnabled&&!await reopenRoundsSchemaReady(transaction))failP2016('ACTION_FAILED',503);
           // All facade commands share stream-before-receipt ordering, including legacy default-off actions.
@@ -113,6 +115,12 @@ export function createP2016TicketCommandFacade({pool,enabled=false,ticketStaffCo
             if(q.rowCount!==1||(q.rows[0] as (typeof q.rows)[number]).service_intake_id!==context.ticket.intake_id)failP2016('NOT_FOUND',404);
           }return context;
         },
+        beforeCommit:query.confirmTicketWrite(authContext,(principal,ticket)=>{
+          const action=command.action==='takeover-and-accept-ticket'?'accept':command.action;
+          if(command.action==='transfer-assignment'&&command.resolver_team_id&&command.resolver_team_id!==ticket.resolver_team_id
+              &&!principal.roles.some(role=>role==='ADMIN'||role==='DISPATCHER'))return false;
+          return ticketActionAuthorizedP2016(principal,ticket,action);
+        }),
         run:async(transaction,initial)=>{
           let {principal,ticket:authorizedTicket}=initial;
           await realtimeProjector?.lock?.(transaction);

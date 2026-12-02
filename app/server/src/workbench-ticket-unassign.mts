@@ -94,13 +94,14 @@ export function createTicketUnassignService({pool,query,controlService=null,enab
   },async perform({authContext,command:input}:{authContext:unknown;command:unknown}){
     guardP2016(enabled);const command=normalizeTicketUnassignCommand(input);
     if(!await commandStorage(()=>unassignSchemaReady(pool)))failP2016('UNASSIGN_UNAVAILABLE',503);
-    return ledger.execute({command,receiptType:'WORKBENCH_TICKET_UNASSIGN',authorize:async(transaction,parentLocks)=>{
+    return ledger.execute({command,checkSession:query.commandSession(authContext),
+      receiptType:'WORKBENCH_TICKET_UNASSIGN',authorize:async(transaction:PostgresTransaction,parentLocks:PostgresTransaction)=>{
       await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction});await lockP2016Realtime(transaction);
       await lockCommandTicket(parentLocks,command.ticket_id);
       const current=await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction});
       for(const selected of [...command.sessions].sort((a,b)=>a.session_id.localeCompare(b.session_id)))await query.authorizedRelatedConversation({authContext,ticketId:command.ticket_id,sessionId:selected.session_id,transaction});
       return current;
-    },run:async transaction=>{
+    },beforeCommit:query.confirmTicketWrite(authContext,(p)=>p.is_active&&p.roles.some(role=>role==='ADMIN'||role==='DISPATCHER')),run:async transaction=>{
       const {ticket,principal:visible}=await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction,lock:true});
       const roles=await transaction.query(`SELECT r.role FROM pilot_ticket.pilot_principal p JOIN pilot_ticket.pilot_principal_role r ON r.principal_id=p.id
         WHERE p.id=$1::uuid AND p.is_active AND r.role IN ('ADMIN','DISPATCHER') ORDER BY r.role FOR SHARE OF p,r`,[visible.principal_id]);

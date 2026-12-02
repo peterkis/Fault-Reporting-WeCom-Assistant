@@ -140,7 +140,8 @@ async function loadWebRoot(transaction:PostgresTransaction,requestRef:unknown) {
        FROM intake.web_submission
       WHERE intake_id=$1::uuid AND retention_until>platform.local_from_epoch_ms(platform.physical_epoch_ms()) ORDER BY input_revision FOR SHARE`, [row.intake_id],
   );
-  if (submissions.rows.length === 0 || Number((submissions.rows.at(-1) as WebSubmission).input_revision) !== Number(row.input_revision)) {
+  if (submissions.rows.length === 0 || submissions.rows.length !== Number(row.input_revision)
+      || submissions.rows.some((item,index)=>Number(item.input_revision)!==index+1 || item.kind!==(index===0?'SUBMIT':'SUPPLEMENT'))) {
     throw inputError('YXX_WEB_INPUT_SNAPSHOT_MISSING');
   }
   return { row, submissions: submissions.rows };
@@ -409,7 +410,7 @@ export function createYxxSelfServiceOrchestrator({ pool, ruleEngine = null, tick
             WHERE b.intake_id=$1 AND b.request_ref=$2 AND b.revoked_at IS NULL AND b.input_revision=$4
             AND LEAST(i.retention_until_epoch_ms,b.retention_until_epoch_ms,j.retention_until_epoch_ms)>platform.physical_epoch_ms()
             AND (SELECT count(*) FROM intake.web_submission s WHERE s.intake_id=i.id AND s.id=ANY($5::uuid[])
-              AND s.retention_until_epoch_ms>platform.physical_epoch_ms())=$6`,[root.intake_id,requestRef,journey.id,revision,submissions.map(item=>item.id),submissions.length]);
+              AND s.retention_until_epoch_ms>platform.physical_epoch_ms())=$4`,[root.intake_id,requestRef,journey.id,revision,submissions.map(item=>item.id)]);
           if(retained.rowCount!==1)throw inputError('YXX_WEB_INPUT_SNAPSHOT_MISSING');
         };
         await verifyInputs();finalChecks.push(verifyInputs);

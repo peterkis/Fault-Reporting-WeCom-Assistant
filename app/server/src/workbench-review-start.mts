@@ -3,7 +3,7 @@ import {lockReviewCommandParents} from './workbench-command-parents.mjs';
 import {lockP2016Realtime} from './p2-016-realtime-appender.mjs';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {P2016TicketQuery} from './p2-016-ticket-query.mjs';
-import type {createP2016ManualReviewFacade} from './p2-016-manual-review-facade.mjs';
+import {assertRetainedWebReview,type createP2016ManualReviewFacade} from './p2-016-manual-review-facade.mjs';
 import type {createConversationControlService} from './p2-005-conversation-control.mjs';
 import type {ReviewResolveAndStartCommand,ReviewResolveAndStartResult} from '../../../contracts/workbench_review_start_contracts.js';
 import type {ReviewStartReceipt} from '../../../contracts/workbench_review_start_receipt_contracts.js';
@@ -40,13 +40,7 @@ export function createWorkbenchReviewStart({pool,query,reviews,controlService,en
     const review=await reviews.getManualReviewDetail({authContext,reviewId,transaction,clock});
     const basis='material_basis' in review?review.material_basis:null;
     if(basis&&typeof basis==='object'&&!Array.isArray(basis)&&'source_kind' in basis&&basis.source_kind==='WEB'){
-      // local_now is the transaction start time. This purpose may wait on a Ticket
-      // after reading material, so current WEB retention must use the physical clock.
-      const retained=await transaction.query(`SELECT b.intake_id FROM intake.web_request_binding b
-        JOIN intake.service_intake i ON i.id=b.intake_id WHERE b.intake_id=$1::uuid AND b.revoked_at IS NULL
-          AND b.retention_until_epoch_ms>platform.physical_epoch_ms() AND i.retention_until_epoch_ms>platform.physical_epoch_ms()
-          AND NOT EXISTS(SELECT 1 FROM intake.web_submission s WHERE s.intake_id=b.intake_id AND s.retention_until_epoch_ms<=platform.physical_epoch_ms())`,[review.service_intake_id]);
-      if(retained.rowCount!==1)failP2016('NOT_FOUND',404);
+      await assertRetainedWebReview(transaction,review.service_intake_id);
     }
     return review;
   }
@@ -134,10 +128,10 @@ export function createWorkbenchReviewStart({pool,query,reviews,controlService,en
     async perform({authContext,reviewId:inputReview,body}:{authContext:unknown;reviewId:unknown;body:unknown}){
     guardP2016(enabled);if(!await commandStorage(()=>selfHandlingSchemaReady(pool)))failP2016('SELF_HANDLING_UNAVAILABLE',503);
     const reviewId=uuidP2016(inputReview),input=normalizeReviewStartCommand(body),command={...input,review_id:reviewId,action:'MANUAL_REVIEW_START'};
-    return ledger.execute({command,authorize:async(tx,parentLocks)=>{
+    return ledger.execute({command,checkSession:query.commandSession(authContext),authorize:async(tx,parentLocks)=>{
       await authorize(authContext,reviewId,input,tx);
       await (hooks.realtimeProjector?.lock??lockP2016Realtime)(tx);await lockReviewCommandParents(tx,reviewId,parentLocks);return authorize(authContext,reviewId,input,tx);
-    },afterReceiptLock:async tx=>{await authorize(authContext,reviewId,input,tx);},run:async tx=>{
+    },afterReceiptLock:tx=>authorize(authContext,reviewId,input,tx),beforeCommit:tx=>authorize(authContext,reviewId,input,tx),run:async tx=>{
       const prior=await reviews.canonicalItem({authContext,reviewId,transaction:tx,clock:'physical'});
       if(input.expected_ticket?(prior.kind!=='ticket'||prior.id!==input.expected_ticket.ticket_id):prior.kind==='ticket')failP2016('VERSION_CONFLICT',409);
       let result:StartSuccess|undefined;

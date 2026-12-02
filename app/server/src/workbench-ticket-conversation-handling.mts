@@ -1,6 +1,7 @@
+import {staffTeamMember} from './p2-016-ticket-query.mjs';
 import {lockCommandTicket} from './workbench-command-parents.mjs';
 import {failP2016,exactP2016,uuidP2016,versionP2016,codeP2016,publicP2016} from './p2-016-domain-contracts.mjs';
-import type {PostgresPool} from './platform/postgres-pool.mjs';
+import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {P2016TicketQuery} from './p2-016-ticket-query.mjs';
 import type {createConversationControlService} from './p2-005-conversation-control.mjs';
 import {ConversationControlError} from './p2-005-conversation-control.mjs';
@@ -35,7 +36,8 @@ export function createTicketConversationHandlingService({pool,query,controlServi
     async perform({authContext,command:input}:{authContext:unknown;command:unknown}){
     guardP2016(enabled);const command=normalizeConversationHandlingCommand(input);
     if(!await commandStorage(()=>selfHandlingSchemaReady(pool)))failP2016('SELF_HANDLING_UNAVAILABLE',503);
-    return ledger.execute({command,authorize:async(transaction,parentLocks)=>{
+    return ledger.execute({command,checkSession:query.commandSession(authContext),
+      authorize:async(transaction:PostgresTransaction,parentLocks:PostgresTransaction)=>{
       await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction});
       for(const session of command.sessions)await query.authorizedRelatedConversation({authContext,ticketId:command.ticket_id,sessionId:session.session_id,transaction});
       if(hooks.realtimeProjector?.lock)await hooks.realtimeProjector.lock(transaction);else await lockP2016Realtime(transaction);
@@ -43,7 +45,7 @@ export function createTicketConversationHandlingService({pool,query,controlServi
       const context=await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction});
       for(const session of command.sessions)await query.authorizedRelatedConversation({authContext,ticketId:command.ticket_id,sessionId:session.session_id,transaction});
       return context;
-    },run:async transaction=>{
+    },beforeCommit:query.confirmTicketWrite(authContext,(p,t)=>staffTeamMember(p,t.resolver_team_id)),run:async transaction=>{
       const {ticket,principal}=await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction,lock:true});
       if(ticket.version!==command.expected_version)failP2016('VERSION_CONFLICT',409);
       if(ticket.resolver_team_id!==command.resolver_team_id)failP2016('FORBIDDEN',403);

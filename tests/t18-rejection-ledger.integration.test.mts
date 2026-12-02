@@ -8,6 +8,7 @@ import type {PilotPrincipal} from '../app/server/src/p1-009-pilot-access-workben
 import type {ManualReporterDirectoryOptions,VerifiedManualReportCommand} from '../contracts/workbench_reporter_candidates_contracts.js';
 import {withWeb01Fixture} from './helpers/web01-workbench-fixture.mjs';
 import {createT18Directory,applyT18ForwardCheck} from './helpers/t18-verified-fixture.mjs';
+import {observeBlockedQuery} from './helpers/card42b-parent-prelock-timeout.mjs';
 interface Fixture {origin:string;cookies:string[];principals:PilotPrincipal[];pool:PostgresPool}
 function object(value:unknown):Record<string,unknown>{assert.ok(value&&typeof value==='object'&&!Array.isArray(value));return value as Record<string,unknown>;}
 function text(value:unknown):string{assert.equal(typeof value,'string');assert.ok(value);return value as string;}
@@ -69,4 +70,57 @@ test('creation authority lost while the real Directory Port is awaited refuses w
     assert.deepEqual(await facts(fixture.pool),before);
     assert.equal((await fixture.pool.query('SELECT 1 FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$1::uuid',[input.client_command_id])).rowCount,0);
   },{...enabled,manualReporterDirectory:directory});
+});
+
+test('S4 directory rejection requires the original session at failed receipt commit',async()=>{
+  const source=createT18Directory('VERIFY');
+  await withWeb01Fixture(async(f:Fixture&{backendOrigin:string;sessionId:string})=>{
+    const actor=f.principals[0],cookie=f.cookies[0];assert.ok(actor&&cookie);source.setPrincipal(actor.id);
+    await applyT18ForwardCheck(f.pool);
+    const boot=await fetch(f.backendOrigin+'/api/lifecycle/bootstrap',{headers:{cookie}});
+    assert.equal(boot.status,200);const csrf=text(object(await boot.json()).csrf_token);
+    const body=command(source),before=await facts(f.pool),gate=await f.pool.connect();let pending:Promise<Response>|undefined;
+    // Pause this synthetic failure after the savepoint rolls back and before the final authorization.
+    await f.pool.query(`CREATE FUNCTION public.block_failed_receipt() RETURNS trigger LANGUAGE plpgsql AS $fn$
+      BEGIN PERFORM pg_advisory_xact_lock(42605); RETURN NEW; END $fn$;
+      CREATE TRIGGER block_failed_receipt BEFORE UPDATE ON pilot_ticket.ticket_command_receipt
+      FOR EACH ROW WHEN (NEW.state='FAILED') EXECUTE FUNCTION public.block_failed_receipt()`);
+    try{
+      await gate.query('BEGIN');await gate.query('SELECT pg_advisory_xact_lock(42605)');
+      pending=fetch(f.backendOrigin+'/api/workbench/reports',{method:'POST',headers:{cookie,origin:f.origin,'content-type':'application/json',
+        'idempotency-key':body.client_command_id,'x-csrf-token':csrf},body:JSON.stringify(body)});
+      await observeBlockedQuery(gate,/SET state='FAILED'/u);
+      const logout=await fetch(f.backendOrigin+'/workbench/logout',{method:'POST',headers:{cookie,origin:f.origin,'x-csrf-token':csrf}});
+      assert.equal(logout.status,200);await gate.query('COMMIT');
+      const denied=await pending;assert.equal(denied.status,403);assert.deepEqual(await denied.json(),{error:{code:'P2_016_FORBIDDEN',retryable:false}});
+      assert.deepEqual(await facts(f.pool),before);
+    }finally{await gate.query('ROLLBACK');gate.release();await pending?.catch(()=>{});}
+  },{...enabled,manualReporterDirectory:source.directory,realWorkbenchAuthentication:true});
+});
+
+test('S4 fresh verified admission drops a failed receipt when the Directory proof expires and retries the same UUID',async t=>{
+  const source=createT18Directory();
+  await withWeb01Fixture(async(f:Fixture)=>{
+    const actor=f.principals[0];assert.ok(actor);source.setPrincipal(actor.id);await applyT18ForwardCheck(f.pool);
+    const http=await client(f),body=command(source),before=await facts(f.pool),gate=await f.pool.connect();
+    let pending:Promise<Response>|undefined;
+    try{
+      await gate.query('BEGIN');await gate.query('LOCK TABLE intake.service_intake IN SHARE MODE');
+      pending=http.post(body);
+      await observeBlockedQuery(gate,/INSERT INTO intake\.service_intake\(/u);
+      assert.equal(source.calls.verify,1);
+      // Only the synthetic Directory envelope reaches its deadline. The staff cookie still has several hours left.
+      const realNow=Date.now;
+      t.mock.method(Date,'now',()=>realNow()+300001);
+      await gate.query('COMMIT');
+      const denied=await pending;assert.equal(denied.status,503);
+      assert.deepEqual(await denied.json(),{error:{code:'P2_016_ACTION_FAILED',retryable:true}});
+      assert.deepEqual(await facts(f.pool),before);
+      const ack=await http.get('/api/workbench/reports/commands/'+body.client_command_id);
+      assert.equal(ack.status,200);assert.deepEqual(await ack.json(),{client_command_id:body.client_command_id,state:'UNKNOWN'});
+      const retry=await http.post(body);assert.equal(retry.status,202,await retry.clone().text());
+      assert.equal(object(await retry.json()).replayed,false);assert.equal(source.calls.verify,2);
+      const after=await facts(f.pool);assert.equal(after.receipts,1);assert.equal(after.intakes,1);
+    }finally{await gate.query('ROLLBACK');gate.release();await pending?.catch(()=>{});t.mock.restoreAll();}
+  },{...enabled,manualReporterDirectory:source.directory});
 });

@@ -167,7 +167,7 @@ export function createWorkbenchFollow({pool,query,reviews,manualReviewEnabled=fa
    const initial=await commandStorage(()=>current(pool));
    const command={...body,requested_item:requested,action:PURPOSE,source_intake_id:initial.requestedAnchor,
     ticket_id:requested.kind==='ticket'?requested.id:null,review_id:requested.kind==='review'?requested.id:null};
-   const outcome=await ledger.execute({command,receiptType:PURPOSE,authorize:async(tx,parentLocks)=>{
+   const outcome=await ledger.execute({command,checkSession:query.commandSession(input.authContext),beforeCommit:current,receiptType:PURPOSE,authorize:async(tx,parentLocks)=>{
     await lockP2016Realtime(tx);const context=await current(tx);await lockAuthority(tx,context,parentLocks);
     const checked=await current(tx);requireSameParentIds(context.anchors.map(row=>row.id),checked.anchors.map(row=>row.id));
     if(context.canonical.kind!==checked.canonical.kind||context.canonical.id!==checked.canonical.id||context.requestedAnchor!==checked.requestedAnchor)failP2016('VERSION_CONFLICT',409);

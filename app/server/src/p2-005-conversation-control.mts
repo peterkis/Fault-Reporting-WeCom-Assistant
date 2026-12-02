@@ -1,5 +1,5 @@
 import {propagateCommandDeadlock} from './platform/postgres-pool.mjs';
-import {appendAtRealtimeTail} from './workbench-realtime-tail.mjs';
+import {appendAtRealtimeTail,recheckCommandPermission} from './workbench-realtime-tail.mjs';
 
 import type { PostgresPool, PostgresTransaction } from './platform/postgres-pool.mjs';
 import type { ConversationSessionStatus, ConversationControlMode } from '../../../contracts/conversation_contracts.js';
@@ -337,13 +337,28 @@ async function loadPilotPrincipal(transaction: PostgresTransaction,id: string) {
 async function resolverTeam(transaction: PostgresTransaction,sessionId: string) { const q=await transaction.query<{ resolver_team_id: string | null }>(`SELECT t.resolver_team_id FROM conversation.session s LEFT JOIN pilot_ticket.ticket t ON t.source_intake_id=s.service_intake_id WHERE s.id=$1::uuid`,[sessionId]); return q.rows[0]?.resolver_team_id??null; }
 export function createPilotConversationControlAuthorization({pool}: { pool?: PostgresTransaction }={}): ControlAuthorization {
   if(!pool||typeof pool.query!=='function') throw new TypeError('A PostgreSQL pool is required.');
-  async function context({transaction,command}: ControlAuthorizationContext): Promise<PilotContext> { const actor=command.actor_principal_id?await loadPilotPrincipal(transaction,command.actor_principal_id):null; const target=command.target_principal_id?await loadPilotPrincipal(transaction,command.target_principal_id):null; const team=await resolverTeam(transaction,command.session_id); return {actor,target,team}; }
+  async function context({transaction,command}:ControlAuthorizationContext,originalTeam?:string|null):Promise<PilotContext>{
+    const actor=command.actor_principal_id?await loadPilotPrincipal(transaction,command.actor_principal_id):null;
+    const target=command.target_principal_id?await loadPilotPrincipal(transaction,command.target_principal_id):null;
+    const team=originalTeam===undefined?await resolverTeam(transaction,command.session_id):originalTeam;
+    return {actor,target,team};
+  }
   function activeWorker(p: PilotPrincipalRow | null | undefined): p is PilotPrincipalRow{return p?.is_active===true&&p.roles.some(role=>['HANDLER','DISPATCHER','ADMIN'].includes(role));}
   function actorCan(c: PilotContext,{allowHandler=true}={}): c is PilotContext & { actor: PilotPrincipalRow }{if(!activeWorker(c.actor))return false;if(c.actor.roles.includes('ADMIN')||c.actor.roles.includes('DISPATCHER'))return true;return allowHandler&&c.actor.roles.includes('HANDLER')&&c.team!==null&&c.actor.teams.includes(c.team);}
-  async function ordinary(input: ControlAuthorizationContext,{target=false,allowHandler=true}={}){const c=await context(input);return actorCan(c,{allowHandler})&&(!target||activeWorker(c.target));}
+  async function ordinary(input:ControlAuthorizationContext){return actorCan(await context(input));}
+  async function changeAssignment(input:ControlAuthorizationContext,transfer:boolean){
+    const original=await context(input);
+    const force=transfer&&input.command.force;
+    if(force&&!original.actor?.roles.includes('ADMIN'))fail(CONVERSATION_CONTROL_ERROR_CODES.forceTransferForbidden);
+    const allowed=(c:PilotContext)=>actorCan(c)&&activeWorker(c.target)&&(!force||c.actor.roles.includes('ADMIN'));
+    if(!allowed(original))return false;
+    // The same composite can hand off the source Ticket. Check the grant on its original team.
+    recheckCommandPermission(input.transaction,async()=>allowed(await context(input,original.team)));
+    return true;
+  }
   return Object.freeze<ControlAuthorization>({
-    authorizeRequestHandoff:input=>ordinary(input), authorizeTakeover:input=>ordinary(input,{target:true}),
-    authorizeTransfer:async input=>{const c=await context(input);if(input.command.force&&!c.actor?.roles.includes('ADMIN'))fail(CONVERSATION_CONTROL_ERROR_CODES.forceTransferForbidden);return actorCan(c)&&activeWorker(c.target);},
+    authorizeRequestHandoff:input=>ordinary(input), authorizeTakeover:input=>changeAssignment(input,false),
+    authorizeTransfer:input=>changeAssignment(input,true),
     authorizeRelease:async input=>{const c=await context(input);return actorCan(c)&&(c.actor.roles.some(r=>['ADMIN','DISPATCHER'].includes(r))||input.assignment?.assigned_principal_id===c.actor.id);},
     authorizeCancel:input=>ordinary(input), authorizeReadCursor:async input=>{const c=await context(input);return activeWorker(c.actor);},
     resolveTimelineAudience:async input=>{const c=await context(input);return c.actor?.roles.includes('ADMIN')?'RESTRICTED_ADMIN':'WORKBENCH';},

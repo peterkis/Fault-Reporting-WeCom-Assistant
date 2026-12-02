@@ -1,3 +1,4 @@
+import {canAssignOriginalTicket,staffTeamMember} from './p2-016-ticket-query.mjs';
 import {requireSameParentIds} from './workbench-command-parents.mjs';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {P2016TicketQuery,P2016TicketRow} from './p2-016-ticket-query.mjs';
@@ -81,11 +82,12 @@ export function createTicketTakeoverService({pool,query,controlService=null,enab
       for(const selected of command.sessions)await query.authorizedRelatedConversation({authContext,ticketId:command.ticket_id,sessionId:selected.session_id,transaction});
       return current;
     };
-    return ledger.execute({command,receiptType:'WORKBENCH_TICKET_TAKEOVER',authorize:async(transaction,parentLocks)=>{
+    return ledger.execute({command,checkSession:query.commandSession(authContext),
+      receiptType:'WORKBENCH_TICKET_TAKEOVER',authorize:async(transaction:PostgresTransaction,parentLocks:PostgresTransaction)=>{
       await authorize(transaction);await lockP2016Realtime(transaction);
       const lockedTickets=await lockTakeoverTickets(transaction,command.ticket_id,command.sessions,parentLocks);
       return {...await authorize(transaction),lockedTickets};
-    },afterReceiptLock:authorize,run:(transaction,{lockedTickets})=>takeoverTicketInTransaction({transaction,authContext,command,query,controlService,lockedTickets,...hooks})});
+    },beforeCommit:query.confirmTicketWrite(authContext,(p,t)=>canAssignOriginalTicket(p,t)&&staffTeamMember(p,command.resolver_team_id)),afterReceiptLock:authorize,run:(transaction,{lockedTickets})=>takeoverTicketInTransaction({transaction,authContext,command,query,controlService,lockedTickets,...hooks})});
   }});
 }
 

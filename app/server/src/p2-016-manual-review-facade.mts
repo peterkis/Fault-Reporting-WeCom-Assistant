@@ -1,5 +1,6 @@
 import {retentionLocalSql,type RetentionClock} from './platform/time-contract.mjs';
 import {lockReviewCommandParents} from './workbench-command-parents.mjs';
+import {recheckCommandPermission} from './workbench-realtime-tail.mjs';
 import {lockP2016Realtime} from './p2-016-realtime-appender.mjs';
 import {FINAL_EPOCH_SQL,FINAL_LOCAL_SQL,withFinalStatementClock} from './workbench-card-projections.mjs';
 import type { PostgresTransaction, PostgresPool } from './platform/postgres-pool.mjs';
@@ -75,6 +76,14 @@ async function webReportForIntake(queryable: PostgresTransaction,intakeId: strin
     reported_department_text:initial.reported_department_text??null,extension:initial.extension??null,
     supplements:supplements.map(item=>({input_revision:String((item as Record<string, unknown>).input_revision),text:typeof (item as Record<string, unknown>).text==='string'?(item as Record<string, unknown>).text:null}))};
 }
+export async function assertRetainedWebReview(transaction:PostgresTransaction,intakeId:string){
+  const retained=await transaction.query(`SELECT b.intake_id FROM intake.web_request_binding b
+        JOIN intake.service_intake i ON i.id=b.intake_id WHERE b.intake_id=$1::uuid AND b.revoked_at IS NULL
+          AND b.retention_until_epoch_ms>platform.physical_epoch_ms() AND i.retention_until_epoch_ms>platform.physical_epoch_ms()
+          AND NOT EXISTS(SELECT 1 FROM intake.web_submission s WHERE s.intake_id=b.intake_id AND s.retention_until_epoch_ms<=platform.physical_epoch_ms())`,[intakeId]);
+  if(retained.rowCount!==1)failP2016('NOT_FOUND',404);
+}
+
 export function createP2016ManualReviewFacade({pool,enabled=false,workspaceEnabled=false,manualSourceEnabled=false,draftRecoveryEnabled=false,query=createP2016TicketQuery({pool,enabled}),notificationProjector=null,realtimeProjector=null,
   communicationAppend=appendCommunication,now=()=>String(Date.now()),personDestinationAuthorizer=null}: ManualReviewFacadeOptions) {
   if(personDestinationAuthorizer!==null&&typeof personDestinationAuthorizer!=='function')failP2016();
@@ -151,6 +160,12 @@ export function createP2016ManualReviewFacade({pool,enabled=false,workspaceEnabl
           FROM intake.service_intake i LEFT JOIN conversation.session s ON s.service_intake_id=i.id AND s.status<>'ENDED'
           WHERE i.id=$1::uuid`,[review.service_intake_id])).rows[0] as SourceRow;
         const webSource=source?.source_provider==='YIXIAOXIU_WEB';
+        if(webSource&&v.resolution_code!=='CANCEL_REVIEW'){
+          recheckCommandPermission(transaction,async()=>{
+            await assertRetainedWebReview(transaction,review.service_intake_id);
+            return true;
+          });
+        }
         const appOnly=webSource||manualSourceEnabled&&source?.source_provider==='STAFF_MANUAL_REPORT';
         const actionTypes=workspaceEnabled&&!appOnly&&['REQUEST_DESCRIPTION','CLASSIFY_BUSINESS_CONSULTATION','ACKNOWLEDGE'].includes(v.resolution_code)
           ? ['APPLY_INTAKE_CLASSIFICATION',...ACTIONS[v.resolution_code]] as SafeActionType[] : (appOnly?WEB_ACTIONS:ACTIONS)[v.resolution_code];
@@ -276,7 +291,13 @@ export function createP2016ManualReviewFacade({pool,enabled=false,workspaceEnabl
     },
     async resolveManualReview({authContext,reviewId,body}: { authContext: unknown; reviewId: unknown; body: unknown }): Promise<ManualReviewLedgerResult> {
       const normalized=normalizeResolution(reviewId,body);
-      return ledger.execute({command:normalized.command,authorize:(transaction,parentLocks)=>authorizeResolution(authContext,reviewId,transaction,parentLocks),afterReceiptLock:transaction=>authorizeResolution(authContext,reviewId,transaction),
+      return ledger.execute({command:normalized.command,checkSession:query.commandSession(authContext),
+        authorize:(transaction:PostgresTransaction,parentLocks:PostgresTransaction)=>authorizeResolution(authContext,reviewId,transaction,parentLocks),
+        afterReceiptLock:transaction=>authorizeResolution(authContext,reviewId,transaction),
+        beforeCommit:async tx=>{
+          const current=await detail({authContext,reviewId,transaction:tx});
+          if(workspaceEnabled)await materialFor(current,tx,'physical');
+        },
         run:(transaction,context)=>runResolution(transaction,context,reviewId,normalized)});
     },
   });

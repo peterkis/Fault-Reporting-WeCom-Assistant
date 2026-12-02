@@ -101,13 +101,14 @@ export function createTicketReturnToDispatchService({pool,query,controlService=n
  },async perform({authContext,command:input}:{authContext:unknown;command:unknown}) {
   guardP2016(enabled);const command=normalizeReturnToDispatchCommand(input);
   if(!await commandStorage(()=>returnToDispatchSchemaReady(pool)))failP2016('RETURN_TO_DISPATCH_UNAVAILABLE',503);
-  return ledger.execute({command,receiptType:'WORKBENCH_TICKET_RETURN_TO_DISPATCH',authorize:async(transaction,parentLocks)=>{
+  return ledger.execute({command,checkSession:query.commandSession(authContext),
+      receiptType:'WORKBENCH_TICKET_RETURN_TO_DISPATCH',authorize:async(transaction:PostgresTransaction,parentLocks:PostgresTransaction)=>{
    await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction});await lockP2016Realtime(transaction);
    await lockCommandTicket(parentLocks,command.ticket_id);
    const current=await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction});
    for(const selected of [...command.sessions].sort((a,b)=>a.session_id.localeCompare(b.session_id)))await query.authorizedRelatedConversation({authContext,ticketId:command.ticket_id,sessionId:selected.session_id,transaction});
    return current;
-  },run:async transaction=>{
+  },beforeCommit:query.confirmTicketWrite(authContext,(p,t)=>ticketActionAllowedP2016(p,t,'wait-vendor')),run:async transaction=>{
    const {ticket,principal:visible}=await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction,lock:true});
    const roles=await transaction.query(`SELECT r.role FROM pilot_ticket.pilot_principal p JOIN pilot_ticket.pilot_principal_role r ON r.principal_id=p.id
      WHERE p.id=$1::uuid AND p.is_active AND r.role IN ('ADMIN','DISPATCHER','HANDLER') ORDER BY r.role FOR SHARE OF p,r`,[visible.principal_id]);

@@ -1,3 +1,4 @@
+import {observeBlockedQuery} from './helpers/card42b-parent-prelock-timeout.mjs';
 import { sourceFile } from './helpers/migration-roots.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -404,4 +405,31 @@ test('SS-004 AC-037/038 recover accept and process commit boundaries after resta
     assert.equal((await afterRestart.processOne({ requestRef: afterAccepted.receipt.request_ref })).replayed, true);
     assert.equal((await facts(pool, afterAccepted.receipt.request_ref)).ticket_count, 1);
   } });
+});
+
+test('S4 WEB worker requires every submission from revision one through the target',async()=>{
+  await withP2015IsolatedDatabase({databaseUrl,purpose:'s4webgap',run:async({pool,databaseUrl:isolated})=>{
+    await applyFullSchemaThrough078(isolated);
+    const store=createYxxSelfServiceStore({pool,scopeSecret:SECRET}),member=scope();
+    const worker=createYxxSelfServiceOrchestrator({pool,profile:'MEMBER_SELF_SERVICE',featureFlags:{YIXIAOXIU_SELF_SERVICE_ENABLED:true,YIXIAOXIU_MY_REPORTS_ENABLED:true}});
+    for(const missing of [1,2]){
+      const {receipt}=await store.accept({scope:member,input:input('打印机无法打印（合成）')}),requestRef=receipt.request_ref;
+      for(const revision of [1,2])await store.accept({scope:member,requestRef,kind:'SUPPLEMENT',input:{schema_version:1,client_command_id:randomUUID(),expected_input_revision:String(revision),text:'补充材料（合成）'}});
+      const gate=await pool.connect();let pending;
+      try{
+        await gate.query('BEGIN');
+        await gate.query('SELECT i.id FROM intake.service_intake i JOIN intake.web_request_binding b ON b.intake_id=i.id WHERE b.request_ref=$1 FOR NO KEY UPDATE OF i',[requestRef]);
+        pending=worker.processOne({requestRef});await observeBlockedQuery(gate,/SELECT id FROM intake\.service_intake WHERE id=ANY/u);
+        const hidden=await gate.query(`UPDATE intake.web_submission s SET retention_until_epoch_ms=s.received_epoch_ms+1,
+          retention_until=platform.local_from_epoch_ms(s.received_epoch_ms+1) FROM intake.web_request_binding b
+          WHERE s.intake_id=b.intake_id AND b.request_ref=$1 AND s.input_revision=$2`,[requestRef,missing]);assert.equal(hidden.rowCount,1);
+        await gate.query('COMMIT');
+        assert.deepEqual(await pending,{processed:false,pending:true,request_ref:requestRef,error_code:'YXX_WEB_INPUT_SNAPSHOT_MISSING'});
+        const result=await pool.query(`SELECT b.processed_revision::int AS cursor,i.pilot_ticket_id,
+          (SELECT count(*)::int FROM intake.deterministic_decision WHERE service_intake_id=i.id) AS decisions
+          FROM intake.web_request_binding b JOIN intake.service_intake i ON i.id=b.intake_id WHERE b.request_ref=$1`,[requestRef]);
+        assert.deepEqual(result.rows,[{cursor:0,pilot_ticket_id:null,decisions:0}]);
+      }finally{await gate.query('ROLLBACK');gate.release();await pending?.catch(()=>{});}
+    }
+  }});
 });

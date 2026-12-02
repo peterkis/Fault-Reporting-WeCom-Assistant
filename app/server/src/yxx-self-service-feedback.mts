@@ -32,7 +32,7 @@ export function createYxxSelfServiceFeedback({pool,scopeSecret}:{pool:PostgresPo
   ref(requestRef);
     if(lock){
       const visible=await source(tx,scope,requestRef);
-      const id=await lockWebRequest(tx,[requestRef,scope.scopeHash,scope.sourceCorpScope,scope.sourceAppScope],'UPDATE','ticket');
+      const id=await lockWebRequest(tx,[requestRef,scope.scopeHash,scope.sourceCorpScope,scope.sourceAppScope],'NO KEY UPDATE','ticket','UPDATE');
       if(id!==visible.intake_id)fail('YXX_NOT_FOUND',404);
     }
   const result=await tx.query<WebSource>(`SELECT b.intake_id::text,i.pilot_ticket_id::text AS ticket_id,b.input_revision::text

@@ -49,7 +49,8 @@ test('T19 expiry during the final unchanged session row-lock wait rolls back the
   },{workbenchManualReportsEnabled:true,ticketSelfHandlingEnabled:true,realWorkbenchAuthentication:true});
 });
 
-test('T19 absolute expiry during the deferred realtime append rolls back manual report-and-start',async()=>{
+for(const selfHandling of [true,false])test(selfHandling?'T19 absolute expiry during the deferred realtime append rolls back manual report-and-start':
+  'S4 unverified manual admission rechecks absolute expiry after the deferred realtime append',async()=>{
   await withWeb01Fixture(async(f:Fixture)=>{
     const cookie=f.cookies[0];assert.ok(cookie);
     const boot=await fetch(f.backendOrigin+'/api/lifecycle/bootstrap',{headers:{cookie}});
@@ -60,7 +61,7 @@ test('T19 absolute expiry during the deferred realtime append rolls back manual 
         SELECT COALESCE((SELECT epoch FROM public.test_clock),floor(extract(epoch FROM clock_timestamp())*1000)::bigint)
       $clock$`);
     const command={schema_version:1,client_command_id:randomUUID(),source:'PHONE',description:'打印机无法打印处方（合成）',
-      location:{text:null,unknown:true},reporter:{verification:'UNVERIFIED',name:'报修人（合成）',contact:'内线1919',department:null},resolver_team_id:'PILOT_IT'};
+      location:{text:null,unknown:true},reporter:{verification:'UNVERIFIED',name:'报修人（合成）',contact:'内线1919',department:null},...(selfHandling?{resolver_team_id:'PILOT_IT'}:{})};
     const facts=async()=>(await f.pool.query(`SELECT
       (SELECT count(*)::int FROM intake.service_intake WHERE source_provider='STAFF_MANUAL_REPORT') AS intakes,
       (SELECT count(*)::int FROM pilot_ticket.ticket) AS tickets,
@@ -70,7 +71,7 @@ test('T19 absolute expiry during the deferred realtime append rolls back manual 
     const before=await facts(),gate=await f.pool.connect();let pending:Promise<Response>|undefined;
     try{
       await gate.query('BEGIN');await gate.query('LOCK TABLE conversation.realtime_event IN SHARE MODE');
-      pending=fetch(f.backendOrigin+'/api/workbench/reports/take-and-start',{method:'POST',headers:{cookie,origin:f.origin,
+      pending=fetch(f.backendOrigin+'/api/workbench/reports'+(selfHandling?'/take-and-start':''),{method:'POST',headers:{cookie,origin:f.origin,
         'content-type':'application/json','idempotency-key':command.client_command_id,'x-csrf-token':csrf},body:JSON.stringify(command)});
       await observeBlockedQuery(gate,/INSERT INTO conversation\.realtime_event/u);
       const advanced=await gate.query('INSERT INTO public.test_clock SELECT expires_epoch_ms FROM pilot_ticket.workbench_auth_session WHERE session_id=$1',[f.sessionId]);

@@ -340,3 +340,41 @@ test('T04 official logout during the Ticket wait denies fresh take-and-start and
     }finally{await gate.query('ROLLBACK');gate.release();await pending?.catch(()=>{});}
   },{ticketSelfHandlingEnabled:true,realWorkbenchAuthentication:true});
 });
+
+test('S4 Ticket notes check the cookie session after parent wait and at both ledger exits',async()=>{
+  await withWeb01Fixture(async f=>{
+    const cookie=f.cookies[0],id=f.tickets[5].ticket.id,path=f.backendOrigin+'/api/tickets/'+id;
+    const csrf=(await (await fetch(f.backendOrigin+'/api/lifecycle/bootstrap',{headers:{cookie}})).json()).csrf_token;
+    const {version}=await (await fetch(path,{headers:{cookie}})).json();
+    const body={client_command_id:randomUUID(),expected_version:version,reason_code:'WORKBENCH_INTERNAL_NOTE',note:'核对登录会话（合成）',external_visible:false};
+    const send=()=>fetch(path+'/internal-notes',{method:'POST',headers:{cookie,origin:f.origin,'content-type':'application/json','if-match':'"'+version+'"',
+      'idempotency-key':body.client_command_id,'x-csrf-token':csrf},body:JSON.stringify(body)});
+    for(const replay of [false,true]){
+      const gate=await f.pool.connect(),byClient=new Map();let pending;
+      const observe=client=>{
+        if(byClient.has(client))return;
+        const original=client.query,sql=[];byClient.set(client,{original,sql});
+        client.query=function(...args){if(typeof args[0]==='string')sql.push(args[0]);return Reflect.apply(original,this,args);};
+      };
+      f.pool.on('acquire',observe);
+      try{
+        await gate.query('BEGIN');await gate.query('SELECT id FROM pilot_ticket.ticket WHERE id=$1 FOR NO KEY UPDATE',[id]);
+        pending=send();
+        await observeBlockedQuery(gate,/SELECT id FROM pilot_ticket\.ticket WHERE id=.*FOR NO KEY UPDATE/u);
+        await gate.query('COMMIT');
+        const value=await pending;assert.equal(value.status,200,await value.clone().text());assert.equal((await value.json()).replayed,replay);
+        const sql=[...byClient.values()].find(client=>client.sql.some(q=>q.startsWith('INSERT INTO pilot_ticket.ticket_command_receipt')))?.sql;
+        assert.ok(sql);
+        const parent=sql.findIndex(q=>q.startsWith('SELECT id FROM pilot_ticket.ticket WHERE id='));
+        const inserted=sql.findIndex(q=>q.startsWith('INSERT INTO pilot_ticket.ticket_command_receipt'));
+        const last=sql.findIndex(q=>q.includes(replay?'SELECT id::text,command_hash,state,result_snapshot':"SET state='COMMITTED'"));
+        const commit=sql.indexOf('COMMIT',last+1),current=q=>q.includes('session_guard.session_id')&&q.includes('session_guard.last_seen_epoch_ms');
+        assert.ok(parent>=0&&inserted>parent&&last>inserted&&commit>last);
+        assert.ok(sql.slice(parent+1,inserted).some(current));assert.ok(sql.slice(last+1,commit).some(current));
+      }finally{
+        f.pool.off('acquire',observe);for(const [client,{original}] of byClient)client.query=original;
+        await gate.query('ROLLBACK');gate.release();await pending?.catch(()=>{});
+      }
+    }
+  },{workbenchInternalNotesEnabled:true,realWorkbenchAuthentication:true});
+});

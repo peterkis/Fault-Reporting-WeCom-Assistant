@@ -1,3 +1,4 @@
+import {canAssignOriginalTicket,staffTeamMember} from './p2-016-ticket-query.mjs';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {P2016TicketQuery} from './p2-016-ticket-query.mjs';
 import type {SelfHandlingHooks} from './workbench-ticket-self-handling.mjs';
@@ -81,11 +82,12 @@ export function createTicketTakeoverCompletionService({pool,query,controlService
       for(const session of command.sessions)await query.authorizedRelatedConversation({authContext,ticketId:command.ticket_id,sessionId:session.session_id,transaction});
       return visible;
     };
-    return ledger.execute({command,receiptType:'WORKBENCH_TICKET_TAKEOVER_COMPLETION',authorize:async(transaction,parentLocks)=>{
+    return ledger.execute({command,checkSession:query.commandSession(authContext),
+      receiptType:'WORKBENCH_TICKET_TAKEOVER_COMPLETION',authorize:async(transaction:PostgresTransaction,parentLocks:PostgresTransaction)=>{
       await authorize(transaction);await lockP2016Realtime(transaction);
       const lockedTickets=await lockTakeoverTickets(transaction,command.ticket_id,command.sessions,parentLocks);
       return {...await authorize(transaction),lockedTickets};
-    },afterReceiptLock:authorize,run:async(transaction,{lockedTickets})=>{
+    },beforeCommit:query.confirmTicketWrite(authContext,(p,t)=>canAssignOriginalTicket(p,t)&&staffTeamMember(p,command.resolver_team_id)),afterReceiptLock:authorize,run:async(transaction,{lockedTickets})=>{
       const {ticket,principal}=await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction,lock:true});
       if(ticket.version!==command.expected_version)failP2016('VERSION_CONFLICT',409);
       // Check the existing current cycle before either independent responsibility moves.

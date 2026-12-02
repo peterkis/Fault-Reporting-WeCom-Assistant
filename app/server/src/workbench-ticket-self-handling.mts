@@ -1,3 +1,4 @@
+import {staffTeamMember} from './p2-016-ticket-query.mjs';
 import {propagateCommandDeadlock} from './platform/postgres-pool.mjs';
 import {assertCommandSession,type CurrentSessionPredicate} from './workbench-command-session.mjs';
 import {lockCommandTicket} from './workbench-command-parents.mjs';
@@ -109,7 +110,10 @@ export function createTicketSelfHandlingService({pool,query,currentSessionPredic
       await lockCommandTicket(parentLocks,command.ticket_id);
       // The ordered ledger repeats this authorization after locking the receipt, including on replay.
       return authorizeRead(tx);
-    },beforeCommit:authorizeRead,
+    },beforeCommit:async(tx,original,outcome)=>{
+        await query.confirmTicketWrite(authContext,(p,t)=>staffTeamMember(p,t.resolver_team_id))(tx,original,outcome);
+        await authorizeRead(tx);
+      },
       run:async(tx)=>{
         const {ticket,principal}=await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction:tx,lock:true});
         if(ticket.version!==command.expected_version)failP2016('VERSION_CONFLICT',409);

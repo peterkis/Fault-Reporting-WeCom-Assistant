@@ -187,7 +187,7 @@ export function createWorkbenchManualReports({pool,query,enabled=false,selfHandl
       const failed=await ledger.execute({command:{...command,action:'manual-report'},receiptType:'WORKBENCH_MANUAL_REPORT',authorize:async tx=>{
         await lockStream(tx);
         const context=await authorize(authContext,tx);if(context.principal.principal_id!==after.principal_id)failP2016('FORBIDDEN',403);return context;
-      },run:async()=>{throw error;}});
+      },afterReceiptLock:tx=>currentCreationAuthority(authContext,tx),beforeCommit:tx=>currentCreationAuthority(authContext,tx),run:async()=>{throw error;}});
       // A concurrent original commit wins the same ledger lock. Its result is
       // deliberately not returned through a rejected Directory selection.
       if(failed.ok!==false||failed.error.retryable!==false||!P2016_ERROR_CODES.includes(failed.error.code))throw error;
@@ -345,10 +345,11 @@ export function createWorkbenchManualReports({pool,query,enabled=false,selfHandl
         const admitted=await admit(tx,authContext,principal,command,policy,verification);
         if(!verifiedCommand)await confirmCreation(tx);
         return admitted;
-      },beforeCommit:async tx=>{
-        if(!checked||!verifiedCommand)return;
+      },beforeCommit:async(tx,_context,outcome)=>{
+        // T17 records a denial caught inside its business savepoint. A later loss of authority rolls back everything.
+        if(!verifiedCommand&&!outcome.replayed&&!outcome.ok&&outcome.error.code==='P2_016_FORBIDDEN')return;
         await confirmCreation(tx);
-        reporterCandidates.fence(checked.principalId,verifiedCommand.reporter,checked.verification,null);
+        if(checked&&verifiedCommand&&!outcome.replayed)reporterCandidates.fence(checked.principalId,verifiedCommand.reporter,checked.verification,null);
       }});
       if(verifiedCommand&&result.ok===true&&result.replayed){
         // A concurrent original commit can win after preflight. Recheck current

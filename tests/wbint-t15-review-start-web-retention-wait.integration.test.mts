@@ -1,10 +1,12 @@
+import {observeBlockedQuery} from './helpers/card42b-parent-prelock-timeout.mjs';
 import {observeWorkbenchRequest} from './helpers/card42a-sql-observer.mjs';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import {test} from 'node:test';
-import {withWeb01Fixture} from './helpers/web01-workbench-fixture.mjs';
+import {seedWeb01NoConversationIntake,withWeb01Fixture} from './helpers/web01-workbench-fixture.mjs';
 import {createYxxSelfServiceOrchestrator} from '../app/server/src/yxx-self-service-orchestrator.mjs';
+import {transactionP2016} from '../app/server/src/p2-016-domain-contracts.mjs';
 import {formatEpochMsToShanghaiLocal} from '../app/server/src/platform/time-contract.mjs';
 import {createPostgresPool,type PostgresPool} from '../app/server/src/platform/postgres-pool.mjs';
 import type {P2016EnabledRuntime} from '../app/server/src/p2-016-runtime.mjs';
@@ -14,8 +16,7 @@ function object(value:unknown):Record<string,unknown>{assert.ok(value&&typeof va
 function text(value:unknown):string{assert.equal(typeof value,'string');return value as string;}
 async function project(runtime:P2016EnabledRuntime){const initial=await runtime.coordinator.backlog(),bound=Math.ceil(initial.total/runtime.coordinator.batchSize)+3;for(let n=0;n<bound;n++){const inbound=await runtime.coordinator.runOnce(),material=await runtime.realtimeProjector.runOnce({limit:100});assert.ok(inbound.streams.every(stream=>stream.failures.length===0));if(!inbound.processed&&!material.processed&&(await runtime.coordinator.backlog()).total===0)return;}assert.fail('bounded material projection did not settle');}
 
-test('T15 rechecks physical WEB retention after the actual existing Ticket row wait without changing independent Ticket READ',async()=>{
-  await withWeb01Fixture(async(fixture:Fixture)=>{
+async function webReview(fixture:Fixture){
     const known=fixture.tickets[0],actor=fixture.principals[0],cookie=fixture.cookies[0];assert.ok(known&&actor&&cookie&&known.intake.requestRef);
     const producer=createYxxSelfServiceOrchestrator({pool:fixture.pool,profile:'MEMBER_SELF_SERVICE',featureFlags:{YIXIAOXIU_SELF_SERVICE_ENABLED:true,YIXIAOXIU_MY_REPORTS_ENABLED:true},ruleEngine:{catalog_version:'T15_WEB_RETENTION',rule_set_version:'T15_WEB_RETENTION',evaluate(){throw new Error('synthetic deterministic fallback creates the actual WEB pending Review');}}});
     const produced=object(await producer.processOne({requestRef:known.intake.requestRef}));assert.equal(produced.processed,true);assert.equal(produced.result_code,'MANUAL_REVIEW_REQUIRED');
@@ -28,6 +29,11 @@ test('T15 rechecks physical WEB retention after the actual existing Ticket row w
     const context=await get(reviewPath+'/resolve-and-start-context');assert.equal(context.status,200);assert.equal(context.value.allowed,true);
     const bootstrap=await get('/api/lifecycle/bootstrap');assert.equal(bootstrap.status,200);assert.equal(bootstrap.value.principal_id,actor.id);
     const command={client_command_id:randomUUID(),expected_row_version:material.value.row_version,expected_material_basis:basis.current_hash,resolution_code:'CONFIRM_TICKET_ELIGIBLE',resolution_reason_code:'HUMAN_CONFIRMED',expected_ticket:context.value.expected_ticket,resolver_team_id:context.value.resolver_team_id,communication_choice:'RETAIN_CURRENT',sessions:[]};
+    return {known,actor,cookie,review,reviewPath,ticketPath,get,bootstrap,command};
+}
+test('T15 rechecks physical WEB retention after the actual existing Ticket row wait without changing independent Ticket READ',async()=>{
+  await withWeb01Fixture(async(fixture:Fixture)=>{
+    const {known,actor,cookie,review,reviewPath,ticketPath,get,bootstrap,command}=await webReview(fixture);
     const outsider=fixture.cookies[1];assert.ok(outsider);
     const outsiderBootstrap=await fetch(fixture.origin+'/api/lifecycle/bootstrap',{headers:{cookie:outsider}});assert.equal(outsiderBootstrap.status,200);
     const outsiderCsrf=text(object(await outsiderBootstrap.json()).csrf_token),deniedId=randomUUID();
@@ -73,4 +79,80 @@ test('T15 rechecks physical WEB retention after the actual existing Ticket row w
       assert.equal((await fixture.pool.query<{n:number}>(`SELECT count(*)::int AS n FROM pilot_ticket.ticket_command_receipt WHERE command_scope=$1 AND client_command_id=$2::uuid AND command_type='MANUAL_REVIEW_START' AND state='COMMITTED'`,['P2_016:'+actor.id,command.client_command_id])).rows[0]?.n,0);
     }finally{if(held)await gate.query('ROLLBACK');await Promise.allSettled([pending,pendingFollow]);gate.release();await gatePool.end();}
   },{manualProjection:true,workbenchFollowEnabled:true,workbenchManualReviewEnabled:true,workbenchReviewResolveAndStartEnabled:true,ticketSelfHandlingEnabled:true,ticketSelfHandlingWebSource:true});
+});
+
+test('S4 resolve-and-start validates the original WEB retention after flushing realtime',async()=>{
+  await withWeb01Fixture(async(fixture:Fixture)=>{
+    const {known,cookie,review,reviewPath,bootstrap,command}=await webReview(fixture);
+    const facts=async()=>(await fixture.pool.query(`SELECT r.status,r.row_version,t.status AS ticket_status,t.version,t.assignee_id,
+      (SELECT count(*)::int FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$3) AS receipts,
+      (SELECT count(*)::int FROM pilot_ticket.ticket_event WHERE ticket_id=t.id) AS events,
+      (SELECT count(*)::int FROM pilot_ticket.ticket_handling_cycle WHERE ticket_id=t.id) AS cycles
+      FROM intake.manual_review_item r,pilot_ticket.ticket t WHERE r.id=$1 AND t.id=$2`,[review.id,known.ticket.id,command.client_command_id])).rows;
+    await fixture.pool.query(`WITH deadline AS MATERIALIZED (SELECT platform.physical_epoch_ms()+60000 AS epoch)
+      UPDATE intake.web_submission SET retention_until_epoch_ms=epoch,retention_until=platform.local_from_epoch_ms(epoch)
+      FROM deadline WHERE intake_id=$1`,[known.intake.intakeId]);
+    const before=await facts(),gate=await fixture.pool.connect();let pending:Promise<Response>|undefined;
+    try{
+      await gate.query('BEGIN');await gate.query('LOCK TABLE conversation.realtime_event IN SHARE MODE');
+      pending=fetch(fixture.origin+reviewPath+'/resolve-and-start',{method:'POST',headers:{cookie,origin:fixture.origin,'content-type':'application/json',
+        'idempotency-key':command.client_command_id,'if-match':'"'+command.expected_row_version+'"','x-csrf-token':text(bootstrap.value.csrf_token)},body:JSON.stringify(command)});
+      await observeBlockedQuery(gate,/INSERT INTO conversation\.realtime_event/u);
+      // A fixture clock selects the first expired instant without changing any locked source rows.
+      await gate.query('CREATE TABLE public.test_review_deadline(epoch bigint NOT NULL)');
+      await gate.query('INSERT INTO public.test_review_deadline SELECT min(retention_until_epoch_ms) FROM intake.web_submission WHERE intake_id=$1',[known.intake.intakeId]);
+      await gate.query(`CREATE OR REPLACE FUNCTION platform.physical_epoch_ms() RETURNS bigint LANGUAGE sql VOLATILE AS $clock$
+        SELECT epoch FROM public.test_review_deadline
+      $clock$`);
+      await gate.query('COMMIT');
+      const response=await pending;assert.equal(response.status,404);assert.deepEqual(await facts(),before);
+    }finally{await gate.query('ROLLBACK');gate.release();await pending?.catch(()=>{});}
+  },{manualProjection:true,workbenchFollowEnabled:true,workbenchManualReviewEnabled:true,workbenchReviewResolveAndStartEnabled:true,ticketSelfHandlingEnabled:true,ticketSelfHandlingWebSource:true});
+});
+
+test('S4 WEB Review retention follows the receipt owner for legacy resolve and nested scope closure',async()=>{
+  for(const nested of [false,true])await withWeb01Fixture(async(f:Fixture)=>{
+    const cookie=f.cookies[0];assert.ok(cookie);
+    const {intakeId,requestRef}=await seedWeb01NoConversationIntake({pool:f.pool,text:'待确认的报修材料（合成）'});
+    const producer=createYxxSelfServiceOrchestrator({pool:f.pool,profile:'MEMBER_SELF_SERVICE',
+      featureFlags:{YIXIAOXIU_SELF_SERVICE_ENABLED:true,YIXIAOXIU_MY_REPORTS_ENABLED:true},
+      ruleEngine:{catalog_version:'S4_SYNTHETIC',rule_set_version:'S4_SYNTHETIC',evaluate(){throw Error('（合成）需要人工复核');}}});
+    const routed=object(await producer.processOne({requestRef}));assert.equal(routed.result_code,'MANUAL_REVIEW_REQUIRED');
+    const review=(await f.pool.query<{id:string;row_version:string;version:number}>(`SELECT r.id,r.row_version::text,i.version FROM intake.manual_review_item r
+      JOIN intake.service_intake i ON i.id=r.service_intake_id WHERE i.id=$1 AND r.status='PENDING' AND i.pilot_ticket_id IS NULL`,[intakeId])).rows[0];assert.ok(review);
+    await transactionP2016(f.pool,tx=>f.runtime.realtimeProjector.review({transaction:tx,reviewId:review.id}));
+    const uuid=randomUUID(),scope={reason_code:'NOT_IT_SCOPE',secondary_reason_code:'OUT_OF_SCOPE_CONFIRMED'},body=nested
+      ?{client_command_id:uuid,expected_version:review.version,expected_review_version:review.row_version,...scope}
+      :{client_command_id:uuid,expected_row_version:review.row_version,resolution_code:'MARK_OUT_OF_SCOPE',resolution_reason_code:'OUT_OF_SCOPE_CONFIRMED',...scope};
+    const path=nested?'/api/intakes/'+intakeId+'/close':'/api/manual-reviews/'+review.id+'/resolve';
+    const boot=await fetch(f.origin+'/api/lifecycle/bootstrap',{headers:{cookie}});assert.equal(boot.status,200);const csrf=text(object(await boot.json()).csrf_token);
+    const facts=async()=>(await f.pool.query(`SELECT i.status,i.version,r.status AS review_status,r.row_version,r.resolution_command_id,j.status AS journey_status,
+      (SELECT count(*)::int FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$2) AS receipts,
+      (SELECT count(*)::int FROM intake.deterministic_decision WHERE service_intake_id=i.id) AS decisions,
+      (SELECT count(*)::int FROM pilot_ticket.closure_record WHERE intake_id=i.id) AS closures,
+      (SELECT count(*)::int FROM intake.service_intake_event WHERE intake_id=i.id) AS events,
+      (SELECT count(*)::int FROM conversation.realtime_event WHERE source_id=r.id::text) AS projections
+      FROM intake.manual_review_item r JOIN intake.service_intake i ON i.id=r.service_intake_id
+      JOIN intake.contact_journey j ON j.id=r.journey_id WHERE r.id=$1`,[review.id,uuid])).rows;
+    const deadline=(await f.pool.query<{epoch:string}>(`WITH d AS MATERIALIZED (SELECT platform.physical_epoch_ms()+600000 AS epoch)
+      UPDATE intake.web_request_binding SET retention_until_epoch_ms=d.epoch,retention_until=platform.local_from_epoch_ms(d.epoch)
+      FROM d WHERE intake_id=$1 RETURNING d.epoch::text`,[intakeId])).rows[0];assert.ok(deadline);
+    const before=await facts(),gate=await f.pool.connect();let pending:Promise<Response>|undefined;
+    try{
+      await gate.query('BEGIN');await gate.query('LOCK TABLE conversation.realtime_event IN SHARE MODE');
+      pending=fetch(f.origin+path,{method:'POST',headers:{cookie,origin:f.origin,'content-type':'application/json','idempotency-key':uuid,
+        'if-match':'"'+(nested?review.version:review.row_version)+'"','x-csrf-token':csrf},body:JSON.stringify(body)});
+      await observeBlockedQuery(gate,/INSERT INTO conversation\.realtime_event/u);
+      await gate.query('CREATE TABLE public.review_expiry(epoch bigint NOT NULL)');
+      await gate.query('INSERT INTO public.review_expiry VALUES($1)',[deadline.epoch]);
+      await gate.query(`CREATE OR REPLACE FUNCTION platform.physical_epoch_ms() RETURNS bigint LANGUAGE sql VOLATILE
+        AS $clock$ SELECT epoch FROM public.review_expiry $clock$`);
+      await gate.query('COMMIT');
+      const response=await pending;assert.equal(response.status,404);assert.deepEqual(await response.json(),{error:{code:'P2_016_NOT_FOUND',retryable:false}});
+      assert.deepEqual(await facts(),before);
+      const retained=await f.pool.query(`SELECT i.id FROM intake.service_intake i JOIN intake.web_submission s ON s.intake_id=i.id
+        WHERE i.id=$1 AND LEAST(i.retention_until_epoch_ms,s.retention_until_epoch_ms)>platform.physical_epoch_ms()`,[intakeId]);
+      assert.equal(retained.rowCount,1,'only the WEB binding reached its deadline');
+    }finally{await gate.query('ROLLBACK');gate.release();await pending?.catch(()=>{});}
+  },{manualProjection:true,workbenchManualReviewEnabled:nested});
 });

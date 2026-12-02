@@ -1,3 +1,4 @@
+import {canAssignOriginalTicket} from './p2-016-ticket-query.mjs';
 import {lockCommandTicket} from './workbench-command-parents.mjs';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {P2016TicketQuery,P2016TicketRow} from './p2-016-ticket-query.mjs';
@@ -51,7 +52,8 @@ export function createTicketAssignmentService({pool,query,controlService=null,en
     },async perform({authContext,command:input}:{authContext:unknown;command:unknown}){
     guardP2016(enabled);const command=normalizeTicketAssignmentCommand(input);
     if(!await commandStorage(()=>selfHandlingSchemaReady(pool)))failP2016('ASSIGNMENT_UNAVAILABLE',503);
-    return ledger.execute({command,receiptType:'WORKBENCH_TICKET_ASSIGNMENT',authorize:async(transaction,parentLocks)=>{
+    return ledger.execute({command,checkSession:query.commandSession(authContext),
+      receiptType:'WORKBENCH_TICKET_ASSIGNMENT',authorize:async(transaction:PostgresTransaction,parentLocks:PostgresTransaction)=>{
       await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction});
       // Follow the integrated stream mutex order before receipt foreign-key locks.
       await lockP2016Realtime(transaction);
@@ -61,7 +63,7 @@ export function createTicketAssignmentService({pool,query,controlService=null,en
       // replay does not reacquire the TRANSFER write authority that the original command handed off.
       for(const selected of [...command.sessions].sort((a,b)=>a.session_id.localeCompare(b.session_id)))await query.authorizedRelatedConversation({authContext,ticketId:command.ticket_id,sessionId:selected.session_id,transaction});
       return current;
-    },run:async transaction=>{
+    },beforeCommit:query.confirmTicketWrite(authContext,canAssignOriginalTicket),run:async transaction=>{
       const {ticket,principal:visiblePrincipal}=await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction,lock:true});
       // These are authority rows, not a second ownership fact. Hold the current operator's role and scope until commit.
       const worker=await transaction.query<{role:string}>(`SELECT r.role FROM pilot_ticket.pilot_principal p JOIN pilot_ticket.pilot_principal_role r ON r.principal_id=p.id
