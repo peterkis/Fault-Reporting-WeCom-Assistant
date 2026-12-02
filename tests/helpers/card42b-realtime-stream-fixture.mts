@@ -50,12 +50,13 @@ export async function insertWriter(client: PostgresPoolClient, command: FixtureC
   assert.equal((await appendP2016Realtime({transaction:client, command})).status, 'INSERTED');
 }
 
-export async function writers<Sample>(pool: PostgresPool, databaseUrl: string, write: (client: PostgresPoolClient, command: FixtureCommand) => Promise<Sample>): Promise<Sample[]> {
+export async function writers<Mark>(pool: PostgresPool, databaseUrl: string,
+  write: (client: PostgresPoolClient, command: FixtureCommand) => Promise<Mark>,
+  afterCommit?: (client: PostgresPoolClient, mark: Mark) => Promise<void>) {
   await migrateRealtimeStreamTail({databaseUrl, mode:'apply'});
   const {connection} = loopbackFixtureTarget(databaseUrl);
   const pools = Array.from({length: Math.ceil(WRITERS / CLIENTS_PER_POOL)}, () => createPostgresPool({...connection, max: CLIENTS_PER_POOL}));
   const clients: PostgresPoolClient[] = [];
-  let samples: Sample[];
   try {
     for (const writerPool of pools) {
       for (let slot = 0; slot < CLIENTS_PER_POOL && clients.length < WRITERS; slot++) clients.push(await writerPool.connect());
@@ -63,16 +64,14 @@ export async function writers<Sample>(pool: PostgresPool, databaseUrl: string, w
     assert.equal(clients.length, WRITERS);
     await Promise.all(clients.map(client => client.query('BEGIN')));
     const results = await Promise.allSettled(clients.map(async (client, index) => {
+      let mark: Mark;
       try {
-        const sample = await write(client, fixtureCommand(index + 1));
+        mark = await write(client, fixtureCommand(index + 1));
         await client.query('COMMIT');
-        return sample;
       } catch (error) { await client.query('ROLLBACK'); throw error; }
+      if (afterCommit) await afterCommit(client, mark);
     }));
-    samples = results.map(result => {
-      if (result.status === 'rejected') throw result.reason;
-      return result.value;
-    });
+    for (const result of results) if (result.status === 'rejected') throw result.reason;
   } finally {
     for (const client of clients) client.release(true);
     await Promise.all(pools.map(writerPool => writerPool.end()));
@@ -88,5 +87,4 @@ export async function writers<Sample>(pool: PostgresPool, databaseUrl: string, w
   }
   assert.deepEqual(await tail(pool), events.at(-1));
   assert.equal((await getRealtimeReplayWindow({pool})).high_watermark_event_id, events.at(-1)?.event_id);
-  return samples;
 }

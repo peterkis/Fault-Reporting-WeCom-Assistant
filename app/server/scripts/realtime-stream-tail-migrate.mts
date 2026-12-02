@@ -51,6 +51,23 @@ function ownership(state: Awaited<ReturnType<typeof snapshot>>) {
   return {registered: state.ready, objectId: state.object_id};
 }
 
+async function requireApplyPrerequisites(tx: PostgresTransaction) {
+  const {rows:[missing]} = await tx.query<{name:string}>(`WITH required(relation, columns) AS (VALUES
+      ('platform.schema_migration', ARRAY['migration_id','checksum_sha256','applied_at','applied_epoch_ms']),
+      ('conversation.realtime_event', ARRAY['stream_name','occurred_at','event_id'])
+    ) SELECT CASE WHEN to_regclass(relation) IS NULL THEN relation ELSE relation || '.' || col END AS name
+      FROM required CROSS JOIN LATERAL unnest(columns) AS col
+      WHERE NOT EXISTS (SELECT 1 FROM pg_catalog.pg_attribute
+        WHERE attrelid=to_regclass(relation) AND attname=col AND attnum>0 AND NOT attisdropped)
+    UNION ALL SELECT signature FROM unnest(ARRAY['platform.physical_epoch_ms()','platform.local_from_epoch_ms(bigint)']) AS signature
+      WHERE to_regprocedure(signature) IS NULL LIMIT 1`);
+  if (missing) throw Error('REALTIME_STREAM_TAIL_PREREQUISITE_MISSING:'+missing.name);
+  const prerequisite = '022_arch_005_asia_shanghai_time_contract';
+  if (!(await tx.query('SELECT 1 FROM platform.schema_migration WHERE migration_id=$1 LIMIT 1',[prerequisite])).rowCount) {
+    throw Error('REALTIME_STREAM_TAIL_PREREQUISITE_MISSING:'+prerequisite);
+  }
+}
+
 export async function migrateRealtimeStreamTail({databaseUrl, mode = 'check'}: {databaseUrl: MigrationDatabase; mode?: Mode}) {
   if (!['check', 'apply', 'rollback'].includes(mode)) throw Error('REALTIME_STREAM_TAIL_MODE_INVALID');
   const source = await migrationSource();
@@ -58,7 +75,9 @@ export async function migrateRealtimeStreamTail({databaseUrl, mode = 'check'}: {
   try {
     return await transactionP2016(pool, async tx => {
       await tx.query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED; SET LOCAL statement_timeout=0; SET LOCAL lock_timeout='3s'");
+      if (mode === 'apply') await requireApplyPrerequisites(tx);
       await tx.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [migrationId]);
+      if (mode === 'apply') await requireApplyPrerequisites(tx);
       const registry = (await tx.query<{present:boolean; occupied:boolean}>(`SELECT
         count(*) FILTER (WHERE ns.nspname='platform') > 0 AS present,
         count(*) FILTER (WHERE ns.nspname='conversation') > 0 AS occupied
@@ -75,8 +94,12 @@ export async function migrateRealtimeStreamTail({databaseUrl, mode = 'check'}: {
         return {status: 'NOOP_ALREADY_APPLIED', migration_id: migrationId};
       }
       if (!before.registered && mode !== 'apply') return absent;
-      await tx.query(`LOCK TABLE conversation.realtime_event IN ${mode === 'rollback' ? 'ACCESS EXCLUSIVE' : 'SHARE'} MODE`);
+      if (mode === 'rollback') await tx.query('LOCK TABLE conversation.realtime_event IN ACCESS EXCLUSIVE MODE');
       await tx.query('LOCK TABLE platform.schema_migration IN SHARE ROW EXCLUSIVE MODE');
+      if (mode === 'apply') {
+        await requireApplyPrerequisites(tx);
+        await tx.query('LOCK TABLE conversation.realtime_event IN SHARE MODE');
+      }
       const locked = ownership(await snapshot(tx, source));
       if (locked.registered !== before.registered || locked.objectId !== before.objectId) throw Error('REALTIME_STREAM_TAIL_SCHEMA_DRIFT');
       if (mode === 'rollback') {

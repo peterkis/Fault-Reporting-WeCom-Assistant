@@ -93,6 +93,22 @@ async function assertConcurrentCollision(pool: PostgresPool, databaseUrl: string
   await pool.query(`DROP INDEX ${indexName}`);
 }
 
+async function assertApplyPrerequisite(pool: PostgresPool, databaseUrl: string) {
+  const prerequisite = '022_arch_005_asia_shanghai_time_contract';
+  const message = 'REALTIME_STREAM_TAIL_PREREQUISITE_MISSING:'+prerequisite;
+  await transactionP2016(pool, async writer => {
+    await writer.query('LOCK TABLE conversation.realtime_event IN ROW EXCLUSIVE MODE');
+    const result = await interleaveMigration(pool,databaseUrl,'apply','LOCK TABLE platform.schema_migration', async owner => {
+      assert.equal((await owner.query('DELETE FROM platform.schema_migration WHERE migration_id=$1',[prerequisite])).rowCount,1);
+    }, async () => {});
+    assert.ok(result instanceof Error && result.message === message);
+    await writer.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[REALTIME_STREAM_TAIL_MIGRATION_ID]);
+    await assert.rejects(migrateRealtimeStreamTail({databaseUrl,mode:'apply'}), {message});
+  });
+  assert.equal(await readIndexOid(pool),null);
+  assert.deepEqual(await readChecksums(pool),[]);
+}
+
 async function assertRollbackIdentity(pool: PostgresPool, databaseUrl: string) {
   await migrateRealtimeStreamTail({databaseUrl,mode:'apply'});
   const receipts = await readChecksums(pool);
@@ -119,7 +135,8 @@ async function assertSnapshotTransition(pool: PostgresPool, databaseUrl: string,
   await pool.query(`DROP INDEX ${indexName};
     ALTER TABLE platform.schema_migration RENAME TO fixture_078_receipts;
     CREATE VIEW platform.schema_migration AS SELECT receipt.* FROM platform.fixture_078_receipts receipt
-      WHERE (SELECT count(*) FROM pg_advisory_xact_lock(780042))=1`);
+      WHERE CASE WHEN receipt.migration_id='078_realtime_stream_tail'
+        THEN (SELECT count(*) FROM pg_advisory_xact_lock(780042))=1 ELSE true END`);
   const receiptCount = async () => (await pool.query('SELECT 1 FROM platform.fixture_078_receipts WHERE migration_id=$1',[REALTIME_STREAM_TAIL_MIGRATION_ID])).rowCount;
   assert.equal(await receiptCount(),1);
   await assertReleaseReady(pool,false);
@@ -170,6 +187,17 @@ test('078 functional: populated predecessor, exact index, replay, rollback and r
   assert.ok(original);
   assert.equal((await migrate('apply')).status, 'APPLIED');
   assert.deepEqual(await tail(pool), original);
+  await context.test('repeat apply rejects a prerequisite removed during the advisory wait（合成）', async () => {
+    const result = await interleaveMigration(pool,databaseUrl,'apply','SELECT pg_advisory_xact_lock(',
+      owner => owner.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[REALTIME_STREAM_TAIL_MIGRATION_ID]),
+      owner => owner.query('ALTER FUNCTION platform.physical_epoch_ms() RENAME TO fixture_078_epoch_ms'));
+    try {
+      assert.ok(result instanceof Error, 'expected prerequisite error, got '+JSON.stringify(result));
+      assert.equal(result.message,'REALTIME_STREAM_TAIL_PREREQUISITE_MISSING:platform.physical_epoch_ms()');
+    } finally {
+      await pool.query('ALTER FUNCTION platform.fixture_078_epoch_ms() RENAME TO physical_epoch_ms');
+    }
+  });
   assert.equal((await migrate('apply')).status, 'NOOP_ALREADY_APPLIED');
   assert.equal((await migrate('check')).status, 'NOOP_ALREADY_APPLIED');
   assert.deepEqual(await applyRealtimeEventLogMigration({pool}), {status:'LEGACY_MIGRATION_SUPERSEDED'});
@@ -237,6 +265,7 @@ test('078 functional: populated predecessor, exact index, replay, rollback and r
   await assertReleaseReady(pool,true);
   assert.equal((await migrate('rollback')).status, 'ROLLED_BACK');
   assert.equal((await migrate('check')).status, 'PENDING');
+  await context.test('missing 022 before apply or during ledger wait never locks out event writers（合成）', () => isolated(assertApplyPrerequisite));
   await context.test('rollback verifies the locked index OID after a concurrent rename（合成）', () => isolated(assertRollbackIdentity));
   await context.test('check and apply cannot combine a former receipt with a later index（合成）', async () => {
     for (const mode of ['check','apply'] as const) await isolated((testPool,url) => assertSnapshotTransition(testPool,url,mode));

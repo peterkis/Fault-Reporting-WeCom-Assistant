@@ -4,17 +4,21 @@ import {insertWriter, isolated, writers} from './card42b-realtime-stream-fixture
 const MAX_STREAM_LOCK_HOLD_MS = 50;
 
 await isolated(async (pool,url) => {
-  const samples = await writers(pool, url, async (client,command) => {
+  const samples: number[] = [];
+  await writers(pool, url, async (client,command) => {
     const {rows:[start]} = await client.query<{at:string}>(`WITH acquired AS MATERIALIZED (
       SELECT pg_advisory_xact_lock(hashtextextended('P2_003_REALTIME_STREAM:CONVERSATION_WORKBENCH',0))
     ) SELECT clock_timestamp()::text AS at FROM acquired`);
     assert.ok(start);
     await insertWriter(client, command);
+    return start.at;
+  }, async (client,acquiredAt) => {
     const {rows:[sample]} = await client.query<{ms:number}>(
-      'SELECT (extract(epoch FROM clock_timestamp()-$1::timestamptz)*1000)::float8 AS ms', [start.at]);
+      'SELECT (extract(epoch FROM clock_timestamp()-$1::timestamptz)*1000)::float8 AS ms', [acquiredAt]);
     assert.ok(sample && sample.ms >= 0);
-    return sample.ms;
+    samples.push(sample.ms);
   });
+  assert.equal(samples.length,20);
   samples.sort((left,right) => left-right);
   const percentile = (percent:number) => samples[Math.ceil(samples.length*percent/100)-1];
   const max = samples.at(-1);
