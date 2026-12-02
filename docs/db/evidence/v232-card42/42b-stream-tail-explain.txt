@@ -1,0 +1,135 @@
+# Card 42B S1 · 077 vs 078 EXPLAIN (ANALYZE, BUFFERS)
+server: PostgreSQL 18.6 (Homebrew) on aarch64-apple-darwin25.6.0, compiled by Apple clang version 21.0.0 (clang-2100.3.34.2), 64-bit
+rows in conversation.realtime_event: 50000 synthetic（合成）events via appendP2016Realtime, occurred_at 1s apart from 2090-01-01
+planner settings (defaults, seqscan not disabled): enable_indexscan=on, enable_seqscan=on, jit=on, random_page_cost=4, shared_buffers=16384, work_mem=4096
+warm policy: each statement run 3x before EXPLAIN; ANALYZE before each state
+
+### 077 baseline (no 078 index) / clock077
+SELECT GREATEST(platform.local_now(), COALESCE(max(occurred_at), platform.local_now())) AS at FROM conversation.realtime_event WHERE stream_name='CONVERSATION_WORKBENCH'
+
+Aggregate  (cost=4322.00..4322.03 rows=1 width=8) (actual time=4.643..4.644 rows=1.00 loops=1)
+  Buffers: shared hit=3572
+  ->  Seq Scan on realtime_event  (cost=0.00..4197.00 rows=50000 width=8) (actual time=0.001..2.268 rows=50000.00 loops=1)
+        Filter: (stream_name = 'CONVERSATION_WORKBENCH'::text)
+        Buffers: shared hit=3572
+Planning Time: 0.044 ms
+Execution Time: 4.649 ms
+
+### 077 baseline (no 078 index) / tail077
+SELECT occurred_at,event_id::text FROM conversation.realtime_event WHERE stream_name='CONVERSATION_WORKBENCH' ORDER BY occurred_at DESC,event_id DESC LIMIT 1
+
+Limit  (cost=4697.00..4697.00 rows=1 width=40) (actual time=10.751..10.751 rows=1.00 loops=1)
+  Buffers: shared hit=3572
+  ->  Sort  (cost=4697.00..4822.00 rows=50000 width=40) (actual time=10.751..10.751 rows=1.00 loops=1)
+        Sort Key: occurred_at DESC, ((event_id)::text) DESC
+        Sort Method: top-N heapsort  Memory: 25kB
+        Buffers: shared hit=3572
+        ->  Seq Scan on realtime_event  (cost=0.00..4447.00 rows=50000 width=40) (actual time=0.001..5.333 rows=50000.00 loops=1)
+              Filter: (stream_name = 'CONVERSATION_WORKBENCH'::text)
+              Buffers: shared hit=3572
+Planning Time: 0.013 ms
+Execution Time: 10.754 ms
+
+### 077 baseline (no 078 index) / clock078
+SELECT GREATEST(platform.local_now(), (SELECT occurred_at FROM (SELECT event.event_id,event.occurred_at FROM conversation.realtime_event AS event WHERE event.stream_name='CONVERSATION_WORKBENCH' ORDER BY event.occurred_at DESC,event.event_id DESC LIMIT 1) AS tail)) AS at
+
+Result  (cost=4447.01..4447.03 rows=1 width=8) (actual time=5.592..5.593 rows=1.00 loops=1)
+  Buffers: shared hit=3572
+  InitPlan 1
+    ->  Subquery Scan on tail  (cost=4447.00..4447.01 rows=1 width=8) (actual time=5.591..5.592 rows=1.00 loops=1)
+          Buffers: shared hit=3572
+          ->  Limit  (cost=4447.00..4447.00 rows=1 width=16) (actual time=5.591..5.591 rows=1.00 loops=1)
+                Buffers: shared hit=3572
+                ->  Sort  (cost=4447.00..4572.00 rows=50000 width=16) (actual time=5.591..5.591 rows=1.00 loops=1)
+                      Sort Key: event.occurred_at DESC, event.event_id DESC
+                      Sort Method: top-N heapsort  Memory: 25kB
+                      Buffers: shared hit=3572
+                      ->  Seq Scan on realtime_event event  (cost=0.00..4197.00 rows=50000 width=16) (actual time=0.001..4.269 rows=50000.00 loops=1)
+                            Filter: (stream_name = 'CONVERSATION_WORKBENCH'::text)
+                            Buffers: shared hit=3572
+Planning Time: 0.017 ms
+Execution Time: 5.595 ms
+
+### 077 baseline (no 078 index) / tail078
+SELECT event.event_id,event.occurred_at FROM conversation.realtime_event AS event WHERE event.stream_name='CONVERSATION_WORKBENCH' ORDER BY event.occurred_at DESC,event.event_id DESC LIMIT 1
+
+Limit  (cost=4447.00..4447.00 rows=1 width=16) (actual time=5.632..5.632 rows=1.00 loops=1)
+  Buffers: shared hit=3572
+  ->  Sort  (cost=4447.00..4572.00 rows=50000 width=16) (actual time=5.632..5.632 rows=1.00 loops=1)
+        Sort Key: occurred_at DESC, event_id DESC
+        Sort Method: top-N heapsort  Memory: 25kB
+        Buffers: shared hit=3572
+        ->  Seq Scan on realtime_event event  (cost=0.00..4197.00 rows=50000 width=16) (actual time=0.001..4.312 rows=50000.00 loops=1)
+              Filter: (stream_name = 'CONVERSATION_WORKBENCH'::text)
+              Buffers: shared hit=3572
+Planning Time: 0.008 ms
+Execution Time: 5.634 ms
+
+### 078 apply: {"status":"APPLIED","migration_id":"078_realtime_stream_tail"}
+
+### 078 installed / clock077
+SELECT GREATEST(platform.local_now(), COALESCE(max(occurred_at), platform.local_now())) AS at FROM conversation.realtime_event WHERE stream_name='CONVERSATION_WORKBENCH'
+
+Result  (cost=0.50..0.53 rows=1 width=8) (actual time=0.004..0.004 rows=1.00 loops=1)
+  Buffers: shared hit=5
+  InitPlan 1
+    ->  Limit  (cost=0.41..0.50 rows=1 width=8) (actual time=0.003..0.003 rows=1.00 loops=1)
+          Buffers: shared hit=5
+          ->  Index Only Scan using conversation_realtime_stream_tail_idx on realtime_event  (cost=0.41..4317.23 rows=50000 width=8) (actual time=0.003..0.003 rows=1.00 loops=1)
+                Index Cond: (stream_name = 'CONVERSATION_WORKBENCH'::text)
+                Heap Fetches: 1
+                Index Searches: 1
+                Buffers: shared hit=5
+Planning Time: 0.020 ms
+Execution Time: 0.006 ms
+
+### 078 installed / tail077
+SELECT occurred_at,event_id::text FROM conversation.realtime_event WHERE stream_name='CONVERSATION_WORKBENCH' ORDER BY occurred_at DESC,event_id DESC LIMIT 1
+
+Limit  (cost=50.59..50.70 rows=1 width=40) (actual time=0.096..0.096 rows=1.00 loops=1)
+  Buffers: shared hit=44
+  ->  Incremental Sort  (cost=50.59..5444.15 rows=50000 width=40) (actual time=0.096..0.096 rows=1.00 loops=1)
+        Sort Key: occurred_at DESC, ((event_id)::text) DESC
+        Presorted Key: occurred_at
+        Full-sort Groups: 1  Sort Method: top-N heapsort  Average Memory: 25kB  Peak Memory: 25kB
+        Pre-sorted Groups: 1  Sort Method: top-N heapsort  Average Memory: 25kB  Peak Memory: 25kB
+        Buffers: shared hit=44
+        ->  Index Only Scan using conversation_realtime_stream_tail_idx on realtime_event  (cost=0.41..4567.23 rows=50000 width=40) (actual time=0.003..0.054 rows=501.00 loops=1)
+              Index Cond: (stream_name = 'CONVERSATION_WORKBENCH'::text)
+              Heap Fetches: 501
+              Index Searches: 1
+              Buffers: shared hit=44
+Planning Time: 0.010 ms
+Execution Time: 0.098 ms
+
+### 078 installed / clock078
+SELECT GREATEST(platform.local_now(), (SELECT occurred_at FROM (SELECT event.event_id,event.occurred_at FROM conversation.realtime_event AS event WHERE event.stream_name='CONVERSATION_WORKBENCH' ORDER BY event.occurred_at DESC,event.event_id DESC LIMIT 1) AS tail)) AS at
+
+Result  (cost=0.51..0.53 rows=1 width=8) (actual time=0.004..0.004 rows=1.00 loops=1)
+  Buffers: shared hit=5
+  InitPlan 1
+    ->  Subquery Scan on tail  (cost=0.41..0.51 rows=1 width=8) (actual time=0.003..0.003 rows=1.00 loops=1)
+          Buffers: shared hit=5
+          ->  Limit  (cost=0.41..0.50 rows=1 width=16) (actual time=0.003..0.003 rows=1.00 loops=1)
+                Buffers: shared hit=5
+                ->  Index Only Scan using conversation_realtime_stream_tail_idx on realtime_event event  (cost=0.41..4317.23 rows=50000 width=16) (actual time=0.003..0.003 rows=1.00 loops=1)
+                      Index Cond: (stream_name = 'CONVERSATION_WORKBENCH'::text)
+                      Heap Fetches: 1
+                      Index Searches: 1
+                      Buffers: shared hit=5
+Planning Time: 0.014 ms
+Execution Time: 0.005 ms
+
+### 078 installed / tail078
+SELECT event.event_id,event.occurred_at FROM conversation.realtime_event AS event WHERE event.stream_name='CONVERSATION_WORKBENCH' ORDER BY event.occurred_at DESC,event.event_id DESC LIMIT 1
+
+Limit  (cost=0.41..0.50 rows=1 width=16) (actual time=0.003..0.003 rows=1.00 loops=1)
+  Buffers: shared hit=5
+  ->  Index Only Scan using conversation_realtime_stream_tail_idx on realtime_event event  (cost=0.41..4317.23 rows=50000 width=16) (actual time=0.003..0.003 rows=1.00 loops=1)
+        Index Cond: (stream_name = 'CONVERSATION_WORKBENCH'::text)
+        Heap Fetches: 1
+        Index Searches: 1
+        Buffers: shared hit=5
+Planning Time: 0.008 ms
+Execution Time: 0.004 ms
+
