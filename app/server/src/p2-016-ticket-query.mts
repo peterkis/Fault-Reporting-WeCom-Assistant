@@ -1,4 +1,5 @@
 import type { PostgresTransaction } from './platform/postgres-pool.mjs';
+import type { LedgerFailure } from './p2-016-ticket-command-ledger.mjs';
 import type { WorkbenchPrincipal, WorkbenchAuthorizationAdapter } from './p2-006-workbench-authorization.mjs';
 import type { TicketStatus, TicketPriority, TicketRequestType } from './p1-005-pilot-ticket-core.mjs';
 import type { StaffDirectoryStore, StoredDirectoryMember } from './p2-007-staff-directory-store.mjs';
@@ -185,8 +186,10 @@ export function createP2016TicketQuery({pool,currentSessionPredicate,enabled=fal
     principal,authorizedTicket,
     // The write itself can transfer the Ticket. Check the current actor against the locked, pre-action Ticket.
     confirmTicketWrite:(authContext:unknown,allowed:(actor:WorkbenchPrincipal,ticket:P2016TicketRow,tx:PostgresTransaction)=>boolean|Promise<boolean>)=>
-      async(tx:PostgresTransaction,original:{ticket:P2016TicketRow},outcome:{replayed:boolean})=>{
+      async(tx:PostgresTransaction,original:{ticket:P2016TicketRow},outcome:LedgerFailure|{ok:true;replayed:boolean})=>{
         if(outcome.replayed)return;
+        // The action's own denial is the terminal result the original actor may acknowledge.
+        if(!outcome.ok&&outcome.error.code==='P2_016_FORBIDDEN')return;
         if(!await allowed(await principal(authContext,tx),original.ticket,tx))failP2016('FORBIDDEN',403);
       },
     commandSession:(authContext:unknown)=>(tx:PostgresTransaction,actor:string)=>assertCommandSession(authContext,actor,tx,currentSessionPredicate),
