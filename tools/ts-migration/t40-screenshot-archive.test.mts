@@ -17,15 +17,19 @@ function fixture(run:(source:string,output:string)=>void):void {
 function receipt(file:string,bytes=png,sha256=createHash('sha256').update(bytes).digest('hex')):string {
   return '# WEB01_BROWSER '+JSON.stringify({screenshots:[{file,width:1,height:1,sha256}]})+'\n';
 }
-test('only the Card 39B arrival browser entry gets the report-owned diagnostics directory', () => {
+test('only the Card 39B arrival and T12 production form entries get their own report diagnostics directories', () => {
   const log = path.join('pr-check', 'tests');
   const shared = { LANG: 'C', NODE_V8_COVERAGE: 'coverage' };
-  const parent = { ...shared, CARD39B_DIAG_DIR: path.resolve('parent-diag') };
+  const parent = { ...shared, CARD39B_DIAG_DIR: path.resolve('parent-diag'), T12_PRODUCTION_FORM_DIAG_DIR: path.resolve('parent-t12') };
   assert.deepEqual(entryEnvironment(parent, 'tests/pc-admin-card39b-arrival.browser.test.mts', log), {
     ...shared, CARD39B_DIAG_DIR: path.resolve(log, 'card39b-diag'),
   });
   assert.deepEqual(entryEnvironment(parent, 'tests/pc-admin-card39c-owner.browser.test.mts', log), shared);
+  assert.deepEqual(entryEnvironment(parent, 'tests/t12-production-form.browser.test.mts', log), {
+    ...shared, T12_PRODUCTION_FORM_DIAG_DIR: path.resolve(log, 't12-production-form-diag'),
+  });
   assert.equal(parent.CARD39B_DIAG_DIR, path.resolve('parent-diag'));
+  assert.equal(parent.T12_PRODUCTION_FORM_DIAG_DIR, path.resolve('parent-t12'));
 });
 test('T40 allowed screenshot names archive their real bytes and retain ancillary diagnostics',()=>{
   for(const name of ['new-board-1280.png','reminder-muted-1280.png','reminder-located-1280.png','failure-1280.png','failure-1920.png','failure-900.png'])fixture((source,output)=>{

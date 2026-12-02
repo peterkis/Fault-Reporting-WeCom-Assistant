@@ -8,6 +8,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import type {IncomingMessage,ServerResponse} from 'node:http';
 import {withT12Profile} from './helpers/t12-profile-fixture.mjs';
+import {productionFormDiagnostics} from './helpers/t12-production-form-diagnostics.mjs';
 import {acceptedSetup,object,text,version} from './helpers/t07-public-fixture.mjs';
 import {launchSystemBrowser,closeBrowserTestResources} from './helpers/p2-006-browser-harness.mjs';
 
@@ -24,8 +25,10 @@ async function productionForm(cleanupFailure=false){
   const s=await acceptedSetup(f);assert.equal((await s.a.post(s.path+'/start',{client_command_id:randomUUID(),expected_version:version(s.before.version),reason_code:'T12_BROWSER_START'})).status,200);
   const current=(await s.b.get(s.path)).value,cycle=object(current.handling_cycle),cookie=f.browserCookies[2];assert.ok(cookie);assert.equal(typeof cookie.url,'string');
   const capability=(await s.b.get('/api/lifecycle/bootstrap')).value;assert.equal(capability.ticket_takeover_completion_enabled,true);assert.equal(capability.ticket_takeover_completion_draft_recovery_enabled,false);
+  const diagnostics=productionFormDiagnostics(s.first.ticket.id);
   const requests:RequestFact[]=[],observe=(request:IncomingMessage,response:ServerResponse)=>{
    if(!request.headers.cookie?.includes(cookie.name+'='+cookie.value))return;const path=new URL(request.url??'/',f.origin).pathname;if(!path.startsWith('/api/'))return;
+   diagnostics.observe(request,response);
    const fact:RequestFact={order:requests.length,method:request.method??'',path,status:null,body:null,idempotency:request.headers['idempotency-key'],if_match:request.headers['if-match'],csrf:typeof request.headers['x-csrf-token']==='string',origin:request.headers.origin===f.origin};requests.push(fact);response.once('finish',()=>{fact.status=response.statusCode;});
    if(fact.method==='POST'){request.pause();const chunks:Buffer[]=[];request.on('data',(chunk:unknown)=>{if(Buffer.isBuffer(chunk))chunks.push(chunk);});request.once('end',()=>{try{fact.body=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{fact.body=null;}});}
   };
@@ -53,7 +56,7 @@ async function productionForm(cleanupFailure=false){
    assert.deepEqual(body,{client_command_id:id,expected_version:version(current.version),reason_code:'STAFF_COMPLETED',resolver_team_id:'T07_NETWORK',handling_cycle_id:text(cycle.id),communication_choice:'RETAIN_CURRENT',sessions:[],internal_process:'T12_FORM_INTERNAL_CANARY：独立排查过程',external_summary:'合成服务已恢复，请重新尝试。',external_summary_confirmed:true});
    assert.ok(requests.some(row=>row.order>post.order&&row.method==='GET'&&[s.path,'/api/workbench/items/ticket/'+s.first.ticket.id].includes(row.path)&&row.status===200));const after=(await s.b.get(s.path)).value;assert.equal(after.status,'COMPLETED');assert.equal(after.assignee_id,s.actor.id);assert.equal(after.version,version(current.version)+2);assert.equal(object(after.handling_cycle).id,cycle.id);await capture('committed-current-facts-720px.png');
    await browser.command('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});assert.ok(await browser.evaluate('document.documentElement.scrollWidth<=window.innerWidth+1'));await capture('committed-narrow-390px.png');
-  }catch(error){primary=error;}
+  }catch(error){primary=error;if(error!==primaryFault){try{await diagnostics.capture(cleanupFailure?'cleanup':'production',browser);}catch{}}}
   const cleanup=closeBrowserTestResources([async()=>{if(primary&&browser){await capture('failure.png');await writeFile(join(directory,'failure.json'),JSON.stringify({requests,page:await browser.evaluate('({text:document.body.innerText,path:location.pathname})')}));}},async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});},async()=>{f.runtime.server.removeListener('request',observe);assert.equal((await f.runtime.observability.metrics()).sse_clients,0);},async()=>{const diagnostic=join(directory,'receipt.json');await writeFile(diagnostic,JSON.stringify({formal_production_bundle:true,real_http_pg:true,requests,screenshots,primary_failure:primary instanceof Error?primary.message:null}));receiptWritten=true;console.log('T12_BROWSER_DIAGNOSTIC '+JSON.stringify({file:diagnostic.replaceAll('\\','/'),screenshots}));}],primary);if(cleanupFailure){let observed:unknown;await checkCleanupAndRescue(cleanup,async operation=>{await assert.rejects(()=>operation,error=>{observed=error;assert.ok(error instanceof AggregateError);assert.equal(error.errors.length,2);assert.equal(error.errors[0],primaryFault);assert.ok(error.errors[1] instanceof Error);assert.match(error.errors[1].message,/format/iu);return true;});assert.ok(browser);assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});assert.equal(receiptWritten,true);assert.equal(f.runtime.server.listeners('request').includes(observe),false);assert.equal(requests.filter(row=>row.method==='POST').length,0);},async()=>{await browser?.close();});await assert.rejects(()=>checkCleanupAndRescue(cleanup,async operation=>{await assert.rejects(()=>operation);assert.fail('T12_EXPECTED_POST_CLEANUP_VALIDATION_FAILURE');},async()=>{assert.ok(browser);await browser.command('Runtime.evaluate',{expression:'0'});}),error=>{assert.ok(error instanceof AggregateError);assert.equal(error.errors.length,2);const chain=error.errors[0];assert.ok(chain instanceof AggregateError);assert.equal(chain.errors.length,2);assert.equal(chain.errors[0],observed);assert.ok(chain.errors[1] instanceof assert.AssertionError);assert.match(chain.errors[1].message,/T12_EXPECTED_POST_CLEANUP_VALIDATION_FAILURE/u);assert.ok(error.errors[1] instanceof Error);assert.equal(error.errors[1].message,'P2_006_BROWSER_DISCONNECTED');return true;});console.log('T12_NEGATIVE_CLEANUP_CHAIN '+JSON.stringify({preserved_actual_original_cleanup:true,validation_and_closed_cdp_rescue_errors_retained:true,owned:browser?.ownedResourceState()}));}else await cleanup;
  },{recoveryEnabled:false});
 }
@@ -66,6 +69,8 @@ for(const failed of ['context','targets'] as const)test('takeover completion '+f
  await withT12Profile(async f=>{
   const s=await acceptedSetup(f);assert.equal((await s.a.post(s.path+'/start',{client_command_id:randomUUID(),expected_version:version(s.before.version),reason_code:'T12_RETRY_START'})).status,200);
   const cookie=f.browserCookies[2];assert.ok(cookie?.url);let browser:Browser|undefined,failure:unknown;
+  const diagnostics=productionFormDiagnostics(s.first.ticket.id);
+  f.runtime.server.on('request',diagnostics.observe);
   try{
    browser=await launchSystemBrowser({url:f.origin+'/workbench/app/',width:1280,height:900,cookies:[{...cookie,url:cookie.url}]});assert.ok(browser);const b=browser;
    await b.command('Page.enable');
@@ -79,7 +84,8 @@ for(const failed of ['context','targets'] as const)test('takeover completion '+f
    await b.waitFor("document.querySelector('.ds-next-step')?.getAttribute('data-read-state')==='ready'&&Boolean(document.querySelector('[data-step-action=takeover-complete]'))");
    assert.equal(await b.evaluate('globalThis.__t12RetryPosts'),0);
    assert.equal((await s.b.get(s.path)).value.status,'IN_PROGRESS');
-  }catch(error){failure=error;}
+  }catch(error){failure=error;try{await diagnostics.capture(failed,browser);}catch{}}
+  finally{f.runtime.server.removeListener('request',diagnostics.observe);}
   await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],failure);
  },{recoveryEnabled:false});
 });
