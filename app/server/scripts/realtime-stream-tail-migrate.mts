@@ -112,11 +112,14 @@ export async function migrateRealtimeStreamTail({databaseUrl, mode = 'check'}: {
         if ((await tx.query('DELETE FROM platform.schema_migration WHERE migration_id=$1 AND checksum_sha256=$2', [migrationId,source.checksum])).rowCount !== 1) throw Error('REALTIME_STREAM_TAIL_SCHEMA_DRIFT');
         return {status: 'ROLLED_BACK', migration_id: migrationId};
       }
+      const {rows:[stamp]} = await tx.query<{applied_epoch_ms:string|null; applied_at:string|null}>(`WITH stamp AS MATERIALIZED (
+        SELECT platform.physical_epoch_ms() AS applied_epoch_ms
+      ) SELECT applied_epoch_ms,platform.local_from_epoch_ms(applied_epoch_ms) AS applied_at FROM stamp`);
+      if (!stamp?.applied_at || !stamp.applied_epoch_ms) throw Error('REALTIME_STREAM_TAIL_RECEIPT_TIME_INVALID');
       await tx.query(source.ddl);
       if (!(await snapshot(tx, source))?.shape_matches) throw Object.assign(Error('REALTIME_STREAM_TAIL_SCHEMA_DRIFT'), {code:'23514'});
-      await tx.query(`WITH stamp AS (SELECT platform.physical_epoch_ms() AS epoch)
-        INSERT INTO platform.schema_migration(migration_id,checksum_sha256,applied_at,applied_epoch_ms)
-        SELECT $1,$2,platform.local_from_epoch_ms(epoch),epoch FROM stamp`, [migrationId, source.checksum]);
+      await tx.query(`INSERT INTO platform.schema_migration(migration_id,checksum_sha256,applied_at,applied_epoch_ms)
+        VALUES ($1,$2,$3,$4)`, [migrationId,source.checksum,stamp.applied_at,stamp.applied_epoch_ms]);
       return {status: 'APPLIED', migration_id: migrationId};
     });
   } finally { await pool.end(); }

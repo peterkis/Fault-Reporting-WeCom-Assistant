@@ -185,6 +185,24 @@ test('078 functional: populated predecessor, exact index, replay, rollback and r
   await append(1);
   const original = await tail(pool);
   assert.ok(original);
+  await context.test('first apply captures receipt time after the event SHARE wait and before CREATE INDEX（合成）', async () => {
+    await transactionP2016(pool, async nameBlocker => {
+      await nameBlocker.query(`CREATE TABLE ${indexName} ()`);
+      const result = await interleaveMigration(pool,databaseUrl,'apply','LOCK TABLE conversation.realtime_event IN SHARE MODE',
+        owner => owner.query('LOCK TABLE conversation.realtime_event IN ROW EXCLUSIVE MODE'),
+        owner => owner.query('ALTER FUNCTION platform.physical_epoch_ms() RENAME TO fixture_078_epoch_ms'));
+      try {
+        assert.ok(result instanceof Error);
+        assert.equal('code' in result && result.code,'42883',result.message);
+        assert.match(result.message,/platform\.physical_epoch_ms\(\)/u);
+      } finally {
+        await pool.query('ALTER FUNCTION platform.fixture_078_epoch_ms() RENAME TO physical_epoch_ms');
+      }
+      await nameBlocker.query(`DROP TABLE ${indexName}`);
+    });
+    assert.equal(await readIndexOid(pool),null);
+    assert.deepEqual(await readChecksums(pool),[]);
+  });
   assert.equal((await migrate('apply')).status, 'APPLIED');
   assert.deepEqual(await tail(pool), original);
   await context.test('repeat apply rejects a prerequisite removed during the advisory wait（合成）', async () => {

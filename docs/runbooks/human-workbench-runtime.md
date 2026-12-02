@@ -79,6 +79,8 @@ App 内 `gatewayEnabled/senderEnabled=false`，不是发信角色。原轮次消
 
 ### 078 实时流尾索引
 
+安装 078 前，先等目标库上的其他 DDL 和维护任务结束；安装期间不要启动新任务。除已验证的场景外，078 不支持与其他 DDL 并发执行。
+
 077 核验通过后，在启动任何升级的 `HUMAN_WORKBENCH` 或 `P2_016` 角色前，确认 `PILOT_DATABASE_URL` 指向本次授权目标库，从同一升级制品执行：
 
 1. `node .build/runtime/app/server/scripts/realtime-stream-tail-migrate.mjs --check`。`PENDING` 表示尚不能启动；如遇 checksum、重复回执或同名对象异常，停止发布，不手工删除对象或补回执。
