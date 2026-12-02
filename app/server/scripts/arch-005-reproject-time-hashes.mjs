@@ -1,3 +1,4 @@
+import { initializeMaintenanceSession } from '../src/platform/postgres-maintenance.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -17,6 +18,19 @@ import { G2_ROOT } from '../src/p2-g2-candidate.mjs';
 
 const APPROVAL = 'ARCH_005_PROJECTION_REBUILD_APPROVED';
 const DATABASE_URL = 'PILOT_DATABASE_URL';
+const HASH_BATCH_SIZE = 64;
+
+// A cursor preserves each ordered locking scan's snapshot. Fetch again even
+// when a whole batch matches and no hash UPDATE was necessary.
+async function* lockedHashRows(client, sql) {
+  await client.query(`DECLARE arch005_hash_rows NO SCROLL CURSOR FOR ${sql}`);
+  while (true) {
+    const { rows } = await client.query(`FETCH FORWARD ${HASH_BATCH_SIZE} FROM arch005_hash_rows`);
+    yield* rows;
+    if (rows.length < HASH_BATCH_SIZE) break;
+  }
+  await client.query('CLOSE arch005_hash_rows');
+}
 
 function digest(values) {
   const hash = createHash('sha256');
@@ -99,7 +113,7 @@ export async function reprojectArch005TimeHashes({ databaseUrl, approved = false
     projection_row_deletes: 0,
   };
   const pool = createPostgresPool({
-    connectionString: databaseUrl,
+    connectionString: databaseUrl, onConnect: initializeMaintenanceSession,
     max: 1,
     connectionTimeoutMillis: 5_000,
     application_name: 'arch_005_time_reprojection',
@@ -117,7 +131,7 @@ export async function reprojectArch005TimeHashes({ databaseUrl, approved = false
     transactionOpen = true;
     await client.query("SELECT pg_advisory_xact_lock(hashtext('ARCH_005_TIME_REPROJECTION'))");
 
-    const timeline = await client.query(
+    const timeline = lockedHashRows(client,
       `SELECT item.id::text AS item_id,item.session_id::text,item.item_type,item.sender_kind,
               item.visibility,item.text,item.safe_content,item.occurred_at,item.privacy_class,
               item.retention_until,item.content_hash,binding.projector_name,
@@ -133,7 +147,7 @@ export async function reprojectArch005TimeHashes({ databaseUrl, approved = false
     const oldTimelineHashes = [];
     const newTimelineHashes = [];
     let timelineChanged = 0;
-    for (const row of timeline.rows) {
+    for await (const row of timeline) {
       const record = timelineRecord(row);
       const orderKey = computeTimelineCanonicalOrderKey(record);
       oldTimelineHashes.push(`${row.item_id}:${row.content_hash}:${row.source_hash}:${row.canonical_order_key}`);
@@ -154,7 +168,7 @@ export async function reprojectArch005TimeHashes({ databaseUrl, approved = false
       }
     }
 
-    const realtime = await client.query(
+    const realtime = lockedHashRows(client,
       `SELECT event_id::text,1 AS schema_version,publisher_name,publisher_version,source_type,
               source_id,event_variant,event_type,aggregate_type,aggregate_id,
               aggregate_version::text,authorization_scope_type,authorization_scope_id,
@@ -164,7 +178,7 @@ export async function reprojectArch005TimeHashes({ databaseUrl, approved = false
     const oldRealtimeHashes = [];
     const newRealtimeHashes = [];
     let realtimeChanged = 0;
-    for (const row of realtime.rows) {
+    for await (const row of realtime) {
       const eventHash = computeRealtimeEventHash(realtimeCommand(row));
       oldRealtimeHashes.push(`${row.event_id}:${row.event_hash}`);
       newRealtimeHashes.push(`${row.event_id}:${eventHash}`);
@@ -256,11 +270,11 @@ export async function reprojectArch005TimeHashes({ databaseUrl, approved = false
       ...baseEvidence,
       outcome: 'PASS',
       migration_checksum_sha256: marker.rows[0].checksum_sha256,
-      timeline_projection_rows: timeline.rowCount,
+      timeline_projection_rows: oldTimelineHashes.length,
       timeline_projection_rows_rehashed: timelineChanged,
       timeline_hash_digest_before: digest(oldTimelineHashes),
       timeline_hash_digest_after: digest(newTimelineHashes),
-      realtime_projection_rows: realtime.rowCount,
+      realtime_projection_rows: oldRealtimeHashes.length,
       realtime_projection_rows_rehashed: realtimeChanged,
       realtime_business_time_inversions_before: realtimeOrderingInversionsBefore,
       realtime_business_time_inversions_after: orderingAfter.rows[0].count,

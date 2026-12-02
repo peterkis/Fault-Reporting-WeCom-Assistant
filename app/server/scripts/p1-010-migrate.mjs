@@ -1,3 +1,4 @@
+import { migrationConnection } from './migration-database.mjs';
 import { createPostgresPool } from '../src/platform/postgres-pool.mjs';
 import { stopLegacyMigrationAfterArch005 } from '../src/platform/legacy-migration-guard.mjs';
 import { applyChannelMessageInboxMigration } from '../src/p1-003-channel-message-inbox.mjs';
@@ -13,7 +14,7 @@ if (typeof databaseUrl !== 'string' || databaseUrl.length === 0) {
   process.stdout.write(`${JSON.stringify({ ok: false, error: { code: 'PILOT_DATABASE_URL_REQUIRED', retryable: false } })}\n`);
   process.exitCode = 1;
 } else {
-  const pool = createPostgresPool({ connectionString: databaseUrl, max: 1, connectionTimeoutMillis: 2_000 });
+  const pool = createPostgresPool({ ...migrationConnection(databaseUrl), max: 1, connectionTimeoutMillis: 2_000 });
   try {
     await stopLegacyMigrationAfterArch005(pool, '008_p1_010_review_hardening');
     await applyChannelMessageInboxMigration({ pool });

@@ -1,3 +1,4 @@
+import { migrationConnection } from './migration-database.mjs';
 import { createPostgresPool } from '../src/platform/postgres-pool.mjs';
 import { stopLegacyMigrationAfterArch005 } from '../src/platform/legacy-migration-guard.mjs';
 import { applyChannelMessageInboxMigration } from '../src/p1-003-channel-message-inbox.mjs';
@@ -18,7 +19,7 @@ if (typeof databaseUrl !== 'string' || databaseUrl.length === 0) {
   process.exitCode = 1;
 } else {
   const pool = createPostgresPool({
-    connectionString: databaseUrl,
+    ...migrationConnection(databaseUrl),
     max: 1,
     connectionTimeoutMillis: 2_000,
   });

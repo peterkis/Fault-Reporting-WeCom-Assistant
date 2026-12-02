@@ -1,4 +1,5 @@
 import { pathToFileURL } from 'node:url';
+import { initializeMaintenanceSession } from '../src/platform/postgres-maintenance.mjs';
 import { createPostgresPool } from '../src/platform/postgres-pool.mjs';
 import {
   TIMELINE_PROJECTOR_NAME,
@@ -180,6 +181,7 @@ export async function runP2_002RebuildCommand({
   try {
     const poolConfig = {
       connectionString: config.databaseUrl,
+      onConnect: initializeMaintenanceSession,
       max: 1,
       connectionTimeoutMillis: 2_000,
     };

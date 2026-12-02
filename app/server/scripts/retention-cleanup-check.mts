@@ -1,3 +1,4 @@
+import { initializeMaintenanceSession } from '../src/platform/postgres-maintenance.mjs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createPostgresPool } from '../src/platform/postgres-pool.mjs';
@@ -62,7 +63,7 @@ export async function runRetentionCleanupCli(options: {
   }
   const batchSize = retentionBatchSizeFromEnvironment(env);
   const pool = createPostgresPool({
-    connectionString: databaseUrl,
+    connectionString: databaseUrl, onConnect: initializeMaintenanceSession,
     max: 1,
     connectionTimeoutMillis: 2_000,
     application_name: 'retention_cleanup_dry_run',

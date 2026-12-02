@@ -1,5 +1,6 @@
 import { pathToFileURL } from 'node:url';
 import { types as utilTypes } from 'node:util';
+import { initializeMaintenanceSession } from '../src/platform/postgres-maintenance.mjs';
 import { createPostgresPool } from '../src/platform/postgres-pool.mjs';
 import {
   REALTIME_DEFAULT_CLEANUP_LIMIT,
@@ -210,6 +211,7 @@ export async function runP2_003RetentionCommand({
   try {
     const poolConfig = {
       connectionString: config.databaseUrl,
+      onConnect: initializeMaintenanceSession,
       max: 1,
       connectionTimeoutMillis: 2_000,
     };
