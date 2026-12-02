@@ -12,7 +12,7 @@ import { migrateServiceClosure } from '../app/server/scripts/service-closure-mig
 import { migrateCompletionDismissal } from '../app/server/scripts/completion-dismissal-migrate.mjs';
 import { migrateNotificationVocabulary } from '../app/server/scripts/notification-vocabulary-migrate.mjs';
 import {migrateSystemClosureRestore} from '../app/server/scripts/system-closure-restore-migrate.mjs';
-import { applyFullReleaseSchema } from './helpers/full-schema-migrations.mjs';
+import { applyFullSchemaThrough078 } from './helpers/full-schema-migrations.mjs';
 import { createPilotAccessService } from '../app/server/src/p1-009-pilot-access-workbench.mjs';
 import { configurationFixture } from './helpers/p2-g2-configuration-fixture.mjs';
 import { g2CandidateInventory, G2_ROOT } from '../app/server/src/p2-g2-candidate.mjs';
@@ -33,7 +33,7 @@ const until = async check => {
 test('P2-G2 uses three real processes, isolated PostgreSQL, actual HTTP/browser, minimal environment and a synthetic SDK', { timeout: 120000 }, async t => {
   const databaseUrl = process.env.PILOT_DATABASE_URL;
   try { await withP2012Database({ databaseUrl, purpose: 'g2process', max: 1, run: async ({ pool, databaseUrl: isolated }) => {
-    await applyFullReleaseSchema(isolated);
+    await applyFullSchemaThrough078(isolated);
     const access = createPilotAccessService({ pool }), principals = [];
     for (const [index, role] of ['ADMIN', 'DISPATCHER', 'HANDLER'].entries()) principals.push(await access.upsertPrincipal({
       wecomUserId: 'synthetic-g2-process-agent-' + index, displayName: '合成G2坐席' + index, roles: [role], resolverTeamIds: ['PILOT_IT'] }));

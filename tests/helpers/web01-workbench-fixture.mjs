@@ -6,7 +6,7 @@ import {migrateCompletionDismissal} from '../../app/server/scripts/completion-di
 import {migrateNotificationVocabulary} from '../../app/server/scripts/notification-vocabulary-migrate.mjs';
 import {migrateSystemClosureRestore} from '../../app/server/scripts/system-closure-restore-migrate.mjs';
 import {migrateTicketTerminalAt} from '../../app/server/scripts/ticket-terminal-at-migrate.mjs';
-import {applyFullReleaseSchema} from './full-schema-migrations.mjs';
+import {applyFullSchemaThrough078} from './full-schema-migrations.mjs';
 import {insertClosureRecord,normalizeClosureInput,appendIntakeClosureEvent} from '../../app/server/src/service-closure-records.mjs';
 import assert from 'node:assert/strict';
 import {createHash,createHmac,randomBytes,randomUUID} from 'node:crypto';
@@ -193,7 +193,7 @@ export async function withWeb01Fixture(run,{beforeClosureMigration=/** @type {((
     const {pool,databaseUrl}=context;
     const handlingSchema=ticketSelfHandlingEnabled||ticketConversationSelfHandlingEnabled||ticketAssignmentEnabled||ticketTakeoverEnabled;
     if(installTicketSelfHandlingSchema&&!partialSchemaOnly){
-      await applyFullReleaseSchema(databaseUrl,beforeClosureMigration?{beforeClosureMigration:()=>beforeClosureMigration({pool,databaseUrl})}:{});
+      await applyFullSchemaThrough078(databaseUrl,beforeClosureMigration?{beforeClosureMigration:()=>beforeClosureMigration({pool,databaseUrl})}:{});
     }else{
       await applyThrough030(context);await migrateP2016({databaseUrl});
       if(handlingSchema||workbenchManualReportsEnabled||workbenchFollowEnabled){await migrateP2012({databaseUrl});await migrateYxxSelfService({databaseUrl});}

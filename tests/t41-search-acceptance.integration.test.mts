@@ -4,7 +4,7 @@ import {request as requestHttp} from 'node:http';
 import {test} from 'node:test';
 import {withWeb01Fixture} from './helpers/web01-workbench-fixture.mjs';
 import {withP2016IsolatedDatabase} from './helpers/p2-016-postgres-harness.mjs';
-import {applyFullReleaseSchema} from './helpers/full-schema-migrations.mjs';
+import {applyFullSchemaThrough078} from './helpers/full-schema-migrations.mjs';
 import {seedPersistedIntake,seedCapacityDataset} from './helpers/p2-015-postgres-harness.mjs';
 import {object,rows} from './helpers/t41-search-risk-fixture.mjs';
 import {createP2016Runtime} from '../app/server/src/p2-016-runtime.mjs';
@@ -166,7 +166,7 @@ test('T41 cursor cannot cross two real stored Cookie sessions or a current role 
 
 test('T41 public search releases its query connection in a one-connection pool and records the actual PG18 bounded plan over 500 source Intakes',{timeout:240000},async()=>{
  await withP2016IsolatedDatabase({databaseUrl:process.env.PILOT_DATABASE_URL,purpose:'t41plan',max:1,run:async(f:{pool:PostgresPool;databaseUrl:string})=>{
-  await applyFullReleaseSchema(f.databaseUrl);
+  await applyFullSchemaThrough078(f.databaseUrl);
   const actor=await createPilotAccessService({pool:f.pool}).upsertPrincipal({wecomUserId:'t41-pool-one',displayName:'T41 one-connection actor',roles:['ADMIN'],resolverTeamIds:['PILOT_IT']});
   const capacity=await seedCapacityDataset({pool:f.pool,tag:'t41plan'});assert.equal(capacity.journeys,500);
   // Refresh statistics for the card, origin, responsibility and web-text joins used by this search.

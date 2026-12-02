@@ -152,8 +152,14 @@ export async function applyFullSchemaThrough077(
   await applyCard42cMigrations(databaseUrl);
 }
 
-export async function applyFullReleaseSchema(databaseUrl: string, options: FullSchemaMigrationOptions = {}): Promise<void> {
+/** Through 077 plus 078 (realtime stream tail), which every current role requires. 079 stays out: rolling back 076/077 refuses while it is installed. */
+export async function applyFullSchemaThrough078(databaseUrl: string, options: FullSchemaMigrationOptions = {}): Promise<void> {
   await applyFullSchemaThrough077(databaseUrl, options);
   await migrateRealtimeStreamTail({databaseUrl, mode:'apply'});
+}
+
+/** Full release schema: through 078, then 079 (SKIP LOCKED claim indexes), which the Human Worker additionally requires. */
+export async function applyFullReleaseSchema(databaseUrl: string, options: FullSchemaMigrationOptions = {}): Promise<void> {
+  await applyFullSchemaThrough078(databaseUrl, options);
   await migrateClaimIndexes({databaseUrl, mode:'apply'});
 }
