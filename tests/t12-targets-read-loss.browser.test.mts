@@ -33,8 +33,23 @@ for(const scenario of ['ticket-read-loss','target-invalid','release-failure'] as
    assert.equal((await s.b.get(s.path)).status,lostTicketRead?404:200,'the current actual Ticket READ boundary precedes the target qualification boundary');
    await browser.evaluate("(()=>{const element=document.querySelector('.ticket-takeover-completion select');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(element,'T07_NETWORK');element.dispatchEvent(new Event('change',{bubbles:true}));})()");
    await browser.waitFor(`globalThis.__t12TargetStatus.includes(${lostTicketRead?404:403})`);await browser.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
-   const visible=await browser.evaluate("({process:document.querySelector('#takeover-completion-process')?.value??'',summary:document.querySelector('#takeover-completion-summary')?.value??'',detail:Boolean(document.querySelector('#detail-title'))})") as {process:string;summary:string;detail:boolean};
-   if(lostTicketRead){assert.equal(visible.process,'','targets404 must clear sensitive input even when the context query has only its old successful cache');assert.equal(visible.summary,'');assert.equal(visible.detail,false,'trusted Ticket404 clears the shared cached detail, not only a target alert');}
+   const visible=await browser.evaluate("({process:document.querySelector('#takeover-completion-process')?.value??'',summary:document.querySelector('#takeover-completion-summary')?.value??'',detail:Boolean(document.querySelector('#detail-title:not(.ds-error-state *)'))})") as {process:string;summary:string;detail:boolean};
+   if(lostTicketRead){
+    assert.equal(visible.process,'','targets404 must clear sensitive input even when the context query has only its old successful cache');assert.equal(visible.summary,'');assert.equal(visible.detail,false,'trusted Ticket404 clears the shared cached detail, not only a target alert');
+    const errorHeading = "document.querySelector('.ds-error-state[data-error-size=page] #detail-title')?.innerText";
+    await browser.waitFor(`${errorHeading} === '详情没有打开'`);
+    const afterError = await browser.evaluate(`({
+      process: document.querySelector('#takeover-completion-process')?.value ?? '',
+      summary: document.querySelector('#takeover-completion-summary')?.value ?? '',
+      detail: Boolean(document.querySelector('#detail-title:not(.ds-error-state *)')),
+      heading: ${errorHeading}, contextHeld: globalThis.__t12ContextGate
+    })`) as {process:string;summary:string;detail:boolean;heading:string;contextHeld:boolean};
+    assert.equal(afterError.contextHeld,true,'trusted Ticket404 must clear the detail while the independent context GET is still gated');
+    assert.equal(afterError.process,'','the private process must still be empty when the Ticket404 error is shown');
+    assert.equal(afterError.summary,'','the private summary must still be empty when the Ticket404 error is shown');
+    assert.equal(afterError.detail,false,'the live Ticket detail must still be absent when the Ticket404 error is shown');
+    assert.equal(afterError.heading,'详情没有打开','trusted Ticket404 must show the page error heading in the cleared detail');
+   }
    else{assert.equal(visible.process,'T12_TARGETS_PRIVATE_PROCESS_CANARY');assert.equal(visible.summary,'T12_TARGETS_PRIVATE_DRAFT_SUMMARY');assert.equal(visible.detail,true);assert.equal((await s.b.get(s.path)).status,200);}
    assert.equal(network.filter(row=>row.method==='POST').length,0);assert.equal((await f.pool.query("SELECT 1 FROM pilot_ticket.ticket_command_receipt WHERE command_type='WORKBENCH_TICKET_TAKEOVER_COMPLETION'")).rowCount,0);
   }catch(error){primary=error;}
