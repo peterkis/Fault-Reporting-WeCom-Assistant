@@ -1,3 +1,7 @@
+import {staffTeamMember} from './p2-016-ticket-query.mjs';
+import {propagateCommandDeadlock} from './platform/postgres-pool.mjs';
+import {assertCommandSession,type CurrentSessionPredicate} from './workbench-command-session.mjs';
+import {lockCommandTicket} from './workbench-command-parents.mjs';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {P2016TicketQuery,P2016TicketRow} from './p2-016-ticket-query.mjs';
 import type {WorkbenchPrincipal} from './p2-006-workbench-authorization.mjs';
@@ -5,7 +9,7 @@ import type {TicketAction,TicketActionAfterHook,PublicTicketEvent} from './p1-00
 import type {PublicPilotTicket} from './p1-005-pilot-ticket-core.mjs';
 import {createTicketActionService} from './p1-006-ticket-state-actions.mjs';
 import {unassignedReopenedRound} from './ticket-reopen-rounds.mjs';
-import {createP2016CommandLedger} from './p2-016-ticket-command-ledger.mjs';
+import {createP2016CommandLedger,commandStorage} from './p2-016-ticket-command-ledger.mjs';
 import {lockP2016Realtime} from './p2-016-realtime-appender.mjs';
 import {exactP2016,uuidP2016,versionP2016,codeP2016,failP2016,guardP2016,publicP2016} from './p2-016-domain-contracts.mjs';
 
@@ -16,7 +20,7 @@ export interface SelfHandlingCommand {action:SelfHandlingAction;ticket_id:string
 type ProjectInput={transaction:PostgresTransaction;ticket:P2016TicketRow|PublicPilotTicket;event:PublicTicketEvent;command?:unknown};
 type Projector=((input:ProjectInput)=>Promise<unknown>)&{lock?:(tx:PostgresTransaction)=>Promise<unknown>};
 export async function selfHandlingSchemaReady(tx:PostgresTransaction){
-  try{return (await tx.query('SELECT 1 FROM platform.schema_migration WHERE migration_id=$1',[SELF_HANDLING_MIGRATION_ID])).rowCount===1;}catch{return false;}
+  try{return (await tx.query('SELECT 1 FROM platform.schema_migration WHERE migration_id=$1',[SELF_HANDLING_MIGRATION_ID])).rowCount===1;}catch(error){propagateCommandDeadlock(error);return false;}
 }
 export function normalizeSelfHandlingCommand(input:unknown):SelfHandlingCommand {
   const v=exactP2016(input,['action','ticket_id','client_command_id','expected_version','reason_code','resolver_team_id']);
@@ -88,18 +92,28 @@ export async function selfHandlingEligibility(tx:PostgresTransaction,principal:W
       WHERE own.source_intake_id=$1::uuid)) LIMIT 1${lock?' FOR SHARE OF s':''}`,[ticket.intake_id]);
   return session.rowCount?publicP2016({...eligibility,actions:[],rejection:eligibility.rejection??'SELF_HANDLING_CONVERSATION_REQUIRED'}):eligibility;
 }
-export function createTicketSelfHandlingService({pool,query,enabled=false,realtimeProjector=null,closure=null,notificationProjector=null}:{pool:PostgresPool;query:P2016TicketQuery;enabled?:boolean;realtimeProjector?:Projector|null;closure?:{afterTicketAction:TicketActionAfterHook}|null;notificationProjector?:{project:(input:ProjectInput)=>Promise<unknown>}|null}){
-  const ledger=createP2016CommandLedger({pool});
+export function createTicketSelfHandlingService({pool,query,currentSessionPredicate,enabled=false,realtimeProjector=null,closure=null,notificationProjector=null}:{pool:PostgresPool;query:P2016TicketQuery;currentSessionPredicate?:CurrentSessionPredicate|undefined;enabled?:boolean;realtimeProjector?:Projector|null;closure?:{afterTicketAction:TicketActionAfterHook}|null;notificationProjector?:{project:(input:ProjectInput)=>Promise<unknown>}|null}){
+  const ledger=createP2016CommandLedger({pool,orderedParents:true});
   return Object.freeze({async perform({authContext,command:input}:{authContext:unknown;command:unknown}){
     guardP2016(enabled);const command=normalizeSelfHandlingCommand(input);
-    if(!await selfHandlingSchemaReady(pool))failP2016('SELF_HANDLING_UNAVAILABLE',503);
-    return ledger.execute({command,authorize:async tx=>{
+    if(!await commandStorage(()=>selfHandlingSchemaReady(pool)))failP2016('SELF_HANDLING_UNAVAILABLE',503);
+    const authorizeRead=async(tx:PostgresTransaction)=>{
+      const current=await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction:tx});
+      await assertCommandSession(authContext,current.principal.principal_id,tx,currentSessionPredicate);
+      return current;
+    };
+    return ledger.execute({command,authorize:async(tx,parentLocks)=>{
       await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction:tx});
       // Serialize before the receipt FK takes Ticket KEY SHARE; otherwise two commands can each
       // hold that FK while one waits for the stream and the other upgrades the Ticket to FOR UPDATE.
       if(realtimeProjector?.lock)await realtimeProjector.lock(tx);else await lockP2016Realtime(tx);
-      return query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction:tx});
-    },
+      await lockCommandTicket(parentLocks,command.ticket_id);
+      // The ordered ledger repeats this authorization after locking the receipt, including on replay.
+      return authorizeRead(tx);
+    },beforeCommit:async(tx,original,outcome)=>{
+        await query.confirmTicketWrite(authContext,(p,t,transaction)=>staffTeamMember(p,t.resolver_team_id,transaction))(tx,original,outcome);
+        await authorizeRead(tx);
+      },
       run:async(tx)=>{
         const {ticket,principal}=await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction:tx,lock:true});
         if(ticket.version!==command.expected_version)failP2016('VERSION_CONFLICT',409);

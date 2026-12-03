@@ -1,3 +1,4 @@
+import {retentionLocalSql,type RetentionClock} from './platform/time-contract.mjs';
 import type { PostgresTransaction, PostgresPool } from './platform/postgres-pool.mjs';
 import type { DecisionRow } from './p2-015-decision-store.mjs';
 import type { P2015ResultCode } from '../../../contracts/p2_015_contracts.js';
@@ -51,7 +52,7 @@ export function createManualReviewStore({ authorizer = null, webSource = null,ma
     if (!Array.isArray(ids) || ids.some((id) => typeof id !== 'string')) failP2015(P2_015_ERROR_CODES.authorizationDenied);
     return ids;
   };
-  async function material({transaction,principal,review_id}: {transaction:PostgresTransaction;principal:ReviewPrincipal;review_id:string}):Promise<ReviewMaterialProjection> {
+  async function material({transaction,principal,review_id,clock='transaction'}: {transaction:PostgresTransaction;principal:ReviewPrincipal;review_id:string;clock?:RetentionClock}):Promise<ReviewMaterialProjection> {
     const ids=await allowedJourneyIds({principal,operation:'GET_MANUAL_REVIEW',review_id});
     const web=await supportsWebSource(transaction);
     const selected=await transaction.query<{source_kind?:string;basis_input_revision?:string;source_hash:string;source_window_end_sequence:number;source_window_start_sequence:number;source_message_count:number;service_intake_id:string;channel_leg_id:string|null;journey_id:string}>(
@@ -59,31 +60,31 @@ export function createManualReviewStore({ authorizer = null, webSource = null,ma
         r.service_intake_id::text,d.channel_leg_id::text,r.journey_id::text${web?',d.source_kind,d.basis_input_revision::text':''}
         FROM intake.manual_review_item r JOIN intake.deterministic_decision d ON d.id=r.decision_id
         JOIN intake.service_intake i ON i.id=r.service_intake_id JOIN intake.contact_journey j ON j.id=r.journey_id
-        WHERE r.id=$1::uuid AND r.journey_id=ANY($2::uuid[]) AND i.retention_until>platform.local_now()
+        WHERE r.id=$1::uuid AND r.journey_id=ANY($2::uuid[]) AND i.retention_until>${retentionLocalSql(clock)}
           AND j.retention_until_epoch_ms>platform.physical_epoch_ms()`,[review_id,ids]);
     const row=selected.rows[0];if(!row)failP2015(P2_015_ERROR_CODES.authorizationDenied);
     const materials:ReviewMaterial[]=[];let currentRevision:string,currentSourceHash:string,changed:boolean,truncated=false;
     const sourceKind=row.source_kind==='MANUAL'?'MANUAL':row.source_kind==='WEB'?'WEB':'BOT';
     if(sourceKind==='MANUAL'){
       if(!manualSource)failP2015(P2_015_ERROR_CODES.authorizationDenied);
-      const input=await readManualReportSource(transaction,row.service_intake_id);if(!input)failP2015(P2_015_ERROR_CODES.authorizationDenied);
+      const input=await readManualReportSource(transaction,row.service_intake_id,clock);if(!input)failP2015(P2_015_ERROR_CODES.authorizationDenied);
       currentRevision='1';currentSourceHash=input.source_hash;
       changed=row.source_window_start_sequence!==1||row.source_window_end_sequence!==1||row.source_message_count!==1||row.source_hash!==currentSourceHash;
       materials.push({source_ref:'manual:'+row.service_intake_id,revision:'1',text:input.report.description,in_original_basis:!changed});
     }else if(sourceKind==='WEB'){
       const binding=await transaction.query<{input_revision:string}>(`SELECT input_revision::text FROM intake.web_request_binding
-        WHERE intake_id=$1::uuid AND revoked_at IS NULL AND retention_until>platform.local_now()`,[row.service_intake_id]);
+        WHERE intake_id=$1::uuid AND revoked_at IS NULL AND retention_until>${retentionLocalSql(clock)}`,[row.service_intake_id]);
       const current=binding.rows[0];if(!current)failP2015(P2_015_ERROR_CODES.authorizationDenied);
       currentRevision=current.input_revision;changed=currentRevision!==String(row.basis_input_revision);
       currentSourceHash=safeHash({input_revision:currentRevision});
       const input=await transaction.query<{id:string;revision:string;text:string|null}>(`SELECT id::text,input_revision::text AS revision,
         CASE WHEN kind='SUBMIT' THEN safe_content->>'description' ELSE safe_content->>'text' END AS text
-        FROM intake.web_submission WHERE intake_id=$1::uuid AND retention_until>platform.local_now() ORDER BY input_revision LIMIT $2`,[row.service_intake_id,P2_015_LIMITS.messageWindowTurns+1]);
+        FROM intake.web_submission WHERE intake_id=$1::uuid AND retention_until>${retentionLocalSql(clock)} ORDER BY input_revision LIMIT $2`,[row.service_intake_id,P2_015_LIMITS.messageWindowTurns+1]);
       for(const value of input.rows)materials.push({source_ref:'web:'+value.id,revision:value.revision,text:value.text,in_original_basis:BigInt(value.revision)<=BigInt(String(row.basis_input_revision))});
       truncated=input.rows.length>P2_015_LIMITS.messageWindowTurns;
     }else{
       const input=await transaction.query<{sequence_no:number;message_id:string;clean_text:string|null;msg_type:string;retained:boolean;total:number;latest:number}>(
-        `SELECT rel.sequence_no,m.id::text AS message_id,m.clean_text,m.msg_type,m.retention_until>platform.local_now() AS retained,
+        `SELECT rel.sequence_no,m.id::text AS message_id,m.clean_text,m.msg_type,m.retention_until>${retentionLocalSql(clock)} AS retained,
           count(*) OVER()::integer AS total,max(rel.sequence_no) OVER()::integer AS latest
           FROM intake.service_intake_message rel JOIN channel.message_inbox m ON m.id=rel.channel_message_id
           WHERE rel.intake_id=$1::uuid ORDER BY rel.sequence_no LIMIT $2`,[row.service_intake_id,P2_015_LIMITS.messageWindowTurns+1]);
@@ -96,7 +97,7 @@ export function createManualReviewStore({ authorizer = null, webSource = null,ma
       // human reading window is independently bounded and keeps newest retained text.
       const reading=truncated?(await transaction.query<{sequence_no:number;message_id:string;clean_text:string|null}>(`SELECT rel.sequence_no,m.id::text AS message_id,m.clean_text
         FROM intake.service_intake_message rel JOIN channel.message_inbox m ON m.id=rel.channel_message_id
-        WHERE rel.intake_id=$1::uuid AND m.retention_until>platform.local_now() ORDER BY rel.sequence_no DESC LIMIT $2`,
+        WHERE rel.intake_id=$1::uuid AND m.retention_until>${retentionLocalSql(clock)} ORDER BY rel.sequence_no DESC LIMIT $2`,
       [row.service_intake_id,P2_015_LIMITS.messageWindowTurns])).rows.reverse():input.rows.filter(value=>value.retained);
       for(const value of reading)materials.push({source_ref:'channel:'+value.message_id,revision:String(value.sequence_no),text:value.clean_text,
         in_original_basis:value.sequence_no>=row.source_window_start_sequence&&value.sequence_no<=row.source_window_end_sequence});
@@ -112,7 +113,7 @@ export function createManualReviewStore({ authorizer = null, webSource = null,ma
       const additional=await transaction.query<{message_id:string;revision:string;text:string|null}>(`SELECT m.id::text AS message_id,rel.sequence_no::text AS revision,m.clean_text AS text
         FROM intake.service_intake_message rel JOIN channel.message_inbox m ON m.id=rel.channel_message_id
         JOIN intake.service_intake i ON i.id=rel.intake_id WHERE rel.intake_id=ANY($1::uuid[])
-          AND i.retention_until>platform.local_now() AND m.retention_until>platform.local_now() ORDER BY rel.intake_id,rel.sequence_no LIMIT $2`,
+          AND i.retention_until>${retentionLocalSql(clock)} AND m.retention_until>${retentionLocalSql(clock)} ORDER BY rel.intake_id,rel.sequence_no LIMIT $2`,
       [later.rows.map(value=>value.intake_id),P2_015_LIMITS.messageWindowTurns+1]);
       for(const value of additional.rows)materials.push({source_ref:'channel:'+value.message_id,revision:value.revision,text:value.text,in_original_basis:false});
       truncated=truncated||additional.rows.length>P2_015_LIMITS.messageWindowTurns;
@@ -190,15 +191,15 @@ export function createManualReviewStore({ authorizer = null, webSource = null,ma
       // P1 appends under the Intake lock; orchestration then locks Journey.
       // Acquire the same order before Review so evidence cannot change during resolution.
       await transaction.query(`SELECT i.id FROM intake.service_intake i JOIN intake.manual_review_item r ON r.service_intake_id=i.id
-        WHERE r.id=$1::uuid AND r.journey_id=ANY($2::uuid[]) FOR UPDATE OF i`,[value.review_id,ids]);
+        WHERE r.id=$1::uuid AND r.journey_id=ANY($2::uuid[]) FOR NO KEY UPDATE OF i`,[value.review_id,ids]);
       await transaction.query(`SELECT j.id FROM intake.contact_journey j JOIN intake.manual_review_item r ON r.journey_id=j.id
-        WHERE r.id=$1::uuid AND r.journey_id=ANY($2::uuid[]) FOR UPDATE OF j`,[value.review_id,ids]);
+        WHERE r.id=$1::uuid AND r.journey_id=ANY($2::uuid[]) FOR NO KEY UPDATE OF j`,[value.review_id,ids]);
       const useWebSource = await supportsWebSource(transaction);
       const webRetentionJoin = useWebSource ? `LEFT JOIN intake.web_request_binding web_binding ON web_binding.intake_id=review.service_intake_id
           LEFT JOIN intake.service_intake web_intake ON web_intake.id=review.service_intake_id` : '';
       const activeWebPredicate = useWebSource && value.resolution_code !== 'CANCEL_REVIEW'
         ? ` AND (decision.source_kind <> 'WEB' OR (web_binding.revoked_at IS NULL
-            AND web_binding.retention_until>platform.local_now() AND web_intake.retention_until>platform.local_now()))` : '';
+            AND web_binding.retention_until>platform.local_from_epoch_ms(platform.physical_epoch_ms()) AND web_intake.retention_until>platform.local_from_epoch_ms(platform.physical_epoch_ms())))` : '';
       const selected = await transaction.query<ResolutionRow>(
         `SELECT review.*,decision.safe_result,decision.channel_leg_id,decision.conversation_session_id,
                 decision.source_window_start_sequence,decision.source_window_end_sequence,
@@ -207,7 +208,7 @@ export function createManualReviewStore({ authorizer = null, webSource = null,ma
                 decision.input_hash,to_char(decision.observed_at,'YYYY-MM-DD HH24:MI:SS') AS observed_at${useWebSource ? ',decision.source_kind,decision.primary_web_submission_id,decision.basis_input_revision' : ''}
            FROM intake.manual_review_item review JOIN intake.deterministic_decision decision ON decision.id=review.decision_id
            ${webRetentionJoin}
-          WHERE review.id=$1::uuid AND review.journey_id=ANY($2::uuid[])${activeWebPredicate} FOR UPDATE OF review`, [value.review_id, ids],
+          WHERE review.id=$1::uuid AND review.journey_id=ANY($2::uuid[])${activeWebPredicate} FOR NO KEY UPDATE OF review`, [value.review_id, ids],
       );
       if (selected.rowCount !== 1) failP2015(P2_015_ERROR_CODES.authorizationDenied);
       const row = (selected.rows[0] as ResolutionRow);
@@ -220,13 +221,18 @@ export function createManualReviewStore({ authorizer = null, webSource = null,ma
       }
       if (String(row.row_version) !== String(value.expected_row_version)) failP2015(P2_015_ERROR_CODES.versionConflict);
       const currentMaterial=value.expected_material_basis!==undefined||row.source_kind!=='WEB'&&value.resolution_code!=='CANCEL_REVIEW'
-        ?await material({transaction,principal,review_id:value.review_id}):null;
+        ?await material({transaction,principal,review_id:value.review_id,clock:'physical'}):null;
       if(value.expected_material_basis!==undefined&&currentMaterial?.material_basis.current_hash!==value.expected_material_basis)failP2015(P2_015_ERROR_CODES.versionConflict);
       if (useWebSource && row.source_kind === 'WEB') {
         const current = await transaction.query<{ input_revision: string }>(
           `SELECT input_revision FROM intake.web_request_binding
-            WHERE intake_id=$1::uuid AND revoked_at IS NULL FOR UPDATE`, [row.service_intake_id],
+            WHERE intake_id=$1::uuid AND revoked_at IS NULL FOR NO KEY UPDATE`, [row.service_intake_id],
         );
+        const retained=await transaction.query(`SELECT 1 FROM intake.web_request_binding b JOIN intake.service_intake i ON i.id=b.intake_id
+          JOIN intake.contact_journey j ON j.id=$2::uuid WHERE b.intake_id=$1::uuid AND b.revoked_at IS NULL
+          AND LEAST(b.retention_until,i.retention_until)>platform.local_from_epoch_ms(platform.physical_epoch_ms())
+          AND j.retention_until_epoch_ms>platform.physical_epoch_ms()`,[row.service_intake_id,row.journey_id]);
+        if(!retained.rowCount&&value.resolution_code!=='CANCEL_REVIEW')failP2015(P2_015_ERROR_CODES.authorizationDenied);
         if ((current.rowCount !== 1 || String((current.rows[0] as { input_revision: string }).input_revision) !== String(row.basis_input_revision))
           && value.resolution_code !== 'CANCEL_REVIEW') {
           // A stale item cannot approve old evidence; an operator may still

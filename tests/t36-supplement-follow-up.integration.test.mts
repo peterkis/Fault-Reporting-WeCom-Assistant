@@ -17,6 +17,9 @@ function ownedHttp(url:string,options:{method?:string;headers:Record<string,stri
 import assert from 'node:assert/strict';
 import {createHash,randomUUID} from 'node:crypto';
 import {withT35Fixture} from './helpers/t35-read-fixture.mjs';
+import {withT36WebFixture} from './helpers/t36-supplement-fixture.mjs';
+import {observeBlockedQuery,withParentTimeout} from './helpers/card42b-parent-prelock-timeout.mjs';
+import {observeWorkbenchRequest} from './helpers/card42a-sql-observer.mjs';
 import {createP2016Runtime} from '../app/server/src/p2-016-runtime.mjs';
 import {createYxxSelfServiceAuthorization} from '../app/server/src/yxx-self-service-authorization.mjs';
 import {createYxxSelfServiceStore} from '../app/server/src/yxx-self-service-store.mjs';
@@ -27,6 +30,51 @@ import type {PersonalReadPage} from '../contracts/workbench_personal_read_contra
 interface MaterialDetail {records:{audience:string;text:string;read_material?:{source_ref:string;revision:string}}[];responsibility:unknown}
 interface TicketFacts {id:string;ticket_no:string;status:string;version:number;resolver_team_id:string;assignee_id:string|null;updated_at:string}
 interface Responsibility {ticket_assignee_id:string|null;conversations:unknown[]}
+
+test('S4 dev10 staff disposition maps Journey lock cancellation but not Journey discovery cancellation',context=>{
+ context.mock.timers.enable({apis:['setInterval']});
+ return withT36WebFixture(async fixture=>{
+ const uuid=randomUUID(),target=await fixture.supplement('1','补充材料（合成）');
+ const send=()=>fixture.post({client_command_id:uuid,action:'RECORD_DISPOSITION',...target,disposition_note:'已核对（合成）',mark_followed_up:true},'admin');
+ const receipts=()=>fixture.pool.query('SELECT state FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$1',[uuid]);
+ async function checkFailure(response:Response,status:number){
+  assert.equal(response.status,status);assert.deepEqual(await response.json(),{error:{code:'WORKBENCH_STORAGE_FAILED',retryable:true}});
+  assert.equal((await receipts()).rowCount,0);
+ }
+ let discoveries=0;
+ const discovery=await observeWorkbenchRequest(fixture.pool,send,async(sql,owner)=>{
+  if(sql.startsWith('SELECT j.id FROM intake.contact_journey j WHERE EXISTS(SELECT 1 FROM intake.channel_leg')){
+   discoveries++;await owner.query("DO $guard$ BEGIN RAISE EXCEPTION '（合成）Journey discovery' USING ERRCODE='57014'; END $guard$");
+  }
+ });
+ assert.equal(discoveries,1);await checkFailure(discovery.value,500);
+ await withParentTimeout(fixture.pool,async gate=>{
+  const held=await gate.query(`SELECT j.id FROM intake.contact_journey j JOIN intake.channel_leg l ON l.journey_id=j.id
+   JOIN pilot_ticket.ticket t ON t.source_intake_id=l.source_intake_id WHERE t.id=$1 FOR NO KEY UPDATE OF j`,[fixture.ticketId]);
+  assert.ok(held.rows.length>0);
+ },/^SELECT id FROM intake\.contact_journey WHERE id=ANY\(\$1::uuid\[\]\) ORDER BY id FOR SHARE$/u,'statement_timeout',send,response=>checkFailure(response,503));
+ const retry=await send();assert.equal(retry.status,200);assert.equal((await retry.json() as SupplementFollowUpResult).replayed,false);
+ assert.deepEqual((await receipts()).rows,[{state:'COMMITTED'}]);
+ });
+});
+
+test('S4 dev9 Ticket notes and staff dispositions serialize before a shared UUID in either order',()=>withT36WebFixture(async fixture=>{
+ for(const noteFirst of [true,false]){
+  const uuid=randomUUID(),target=await fixture.supplement(noteFirst?'1':'2','补充材料（合成）'+uuid);
+  const ticket=await fixture.read<TicketFacts>(fixture.ticketPath,'admin');
+  const note=()=>fixture.postAdminNote(uuid,ticket.version),disposition=()=>fixture.post({client_command_id:uuid,action:'RECORD_DISPOSITION',...target,disposition_note:'已核对（合成）',mark_followed_up:true},'admin');
+  const gate=await fixture.pool.connect();let first:Promise<Response>|undefined,second:Promise<Response>|undefined;
+  try{
+   await gate.query('BEGIN');await gate.query('LOCK TABLE pilot_ticket.ticket_command_receipt IN SHARE MODE');
+   first=noteFirst?note():disposition();const winner=await observeBlockedQuery(gate,/INSERT INTO pilot_ticket\.ticket_command_receipt/u);
+   second=noteFirst?disposition():note();await observeBlockedQuery(gate,/SELECT id FROM pilot_ticket\.ticket WHERE id=.*FOR (SHARE|NO KEY UPDATE)/u,winner);
+   await gate.query('COMMIT');const won=await first,lost=await second;
+   assert.equal(won.status,200,await won.clone().text());assert.equal(lost.status,409);assert.deepEqual(await lost.json(),{error:{code:'P2_016_COMMAND_CONFLICT',retryable:false}});
+   assert.deepEqual((await fixture.pool.query('SELECT command_type,state FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$1',[uuid])).rows,
+    [{command_type:noteFirst?'add-note':'WORKBENCH_SUPPLEMENT_FOLLOW_UP',state:'COMMITTED'}]);
+  }finally{await gate.query('ROLLBACK');gate.release();await Promise.allSettled([first,second]);}
+ }
+}));
 
 // SOURCE tracer: all runtime NOT_RUN. The first planned T36 GET is the missing public seam.
 test('T36 ADMIN explicitly disposes WEB revision 2 while revision 3 stays pending and old UUID replay preserves independent facts',{timeout:240_000},()=>withT35Fixture(async f=>{

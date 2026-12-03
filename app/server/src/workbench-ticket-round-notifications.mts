@@ -1,3 +1,4 @@
+import {propagateCommandDeadlock} from './platform/postgres-pool.mjs';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {ReporterAccess} from './p2-016-reporter-access.mjs';
 import {randomUUID} from 'node:crypto';
@@ -18,7 +19,7 @@ interface Candidate {cycle_id:string;ticket_id:string;source_intake_id:string;ev
 interface RoundOptions {mvpPolicy?:boolean;groupNotificationTargets?:readonly GroupNotificationTarget[];pool:PostgresPool;enabled?:boolean;botId:string;reporterAccess:Pick<ReporterAccess,'ensurePublicRefInTransaction'>;templateVersion?:string;personDestinationAuthorizer?:((input:{transaction:PostgresTransaction;bot_id:string;reporter_user_id:string})=>boolean|Promise<boolean>)|null;communicationAppend?:typeof appendCommunication|undefined;appNotifications?:TicketAppNotificationOptions|null;claimNotificationUndoWindowMs?:number}
 
 export async function roundNotificationSchemaReady(tx:PostgresTransaction){
-  try{return (await tx.query("SELECT 1 FROM platform.schema_migration WHERE migration_id IN ('031_p2_016_ticket_lifecycle_workbench_notifications','039_ticket_self_handling_cycles','040_ticket_staff_completion','041_ticket_round_notifications','052_ticket_group_round_notifications')")).rowCount===5;}catch{return false;}
+  try{return (await tx.query("SELECT 1 FROM platform.schema_migration WHERE migration_id IN ('031_p2_016_ticket_lifecycle_workbench_notifications','039_ticket_self_handling_cycles','040_ticket_staff_completion','041_ticket_round_notifications','052_ticket_group_round_notifications')")).rowCount===5;}catch(error){propagateCommandDeadlock(error);return false;}
 }
 // A missing group ID never proves a private source. Cross-check the persisted original Inbox and Journey.
 export async function readOriginalBotSource(tx:PostgresTransaction,intakeId:string,botId:string):Promise<OriginalBotSource|null>{
@@ -90,7 +91,7 @@ export function createTicketRoundNotifications({pool,enabled=false,botId,reporte
                 OR ($4='FIRST_HANDLING' AND $3::uuid=${FIRST_HANDLING_EVENT_SQL})
                 OR ($4='STAFF_COMPLETED' AND c.staff_completion_event_id=$3::uuid AND EXISTS(
                   SELECT 1 FROM pilot_ticket.staff_completion_notification_commitment p WHERE p.cycle_id=c.id AND p.ticket_id=c.ticket_id
-                    AND p.source_intake_id=c.source_intake_id AND p.ticket_event_id=c.staff_completion_event_id))) FOR UPDATE`,[candidate.cycle_id,candidate.ticket_id,candidate.event_id,candidate.node]);
+                    AND p.source_intake_id=c.source_intake_id AND p.ticket_event_id=c.staff_completion_event_id))) FOR NO KEY UPDATE`,[candidate.cycle_id,candidate.ticket_id,candidate.event_id,candidate.node]);
             if(locked.rowCount!==1)return false;
             if(mvpPolicy&&candidate.node==='FIRST_HANDLING'){
               // Terminal NOT_ATTEMPTED intents cannot be claimed by the Worker. Retire them through its cancellation audit.

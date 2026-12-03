@@ -1,3 +1,5 @@
+import {lockIntakeCommandParents,requireSameParentIds} from './workbench-command-parents.mjs';
+import {lockP2016Realtime} from './p2-016-realtime-appender.mjs';
 import {FINAL_EPOCH_SQL,FINAL_LOCAL_SQL,finalCardReadSql,withFinalStatementClock} from './workbench-card-projections.mjs';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {P2016TicketQuery} from './p2-016-ticket-query.mjs';
@@ -6,9 +8,9 @@ import type {WorkbenchCard} from '../../../contracts/web01_workbench_contracts.j
 import type {FollowItem,WorkbenchFollowCommand,WorkbenchFollowAttention,WorkbenchFollowResult,WorkbenchFollowReceipt} from '../../../contracts/workbench_item_follow_contracts.js';
 import {createWeb01WorkbenchQuery,HANDLING_CARD_SQL,COMMUNICATION_CARD_SQL,targetedProjectionSql} from './web01-workbench-query.mjs';
 import {ticketPredicateP2016,withCurrentCardReader,readableReviewJourneysSql,REVIEW_JOURNEY_SCOPE_LIMIT} from './p2-016-ticket-query.mjs';
-import {createP2016CommandLedger} from './p2-016-ticket-command-ledger.mjs';
+import {createP2016CommandLedger,commandStorage} from './p2-016-ticket-command-ledger.mjs';
 import {exactP2016,uuidP2016,hashP2016,failP2016,guardP2016,publicP2016,transactionP2016} from './p2-016-domain-contracts.mjs';
-import {followSchemaReady} from '../scripts/workbench-follow-migrate.mjs';
+import {followSchemaReady,prepareFollowChecksums} from '../scripts/workbench-follow-migrate.mjs';
 
 const PURPOSE='WORKBENCH_ITEM_FOLLOW';
 export function followItem(value:unknown):FollowItem{
@@ -38,13 +40,13 @@ export interface FollowProjectionPort {
 }
 export function createWorkbenchFollow({pool,query,reviews,manualReviewEnabled=false,manualReportsEnabled=false,enabled=false}:{pool:PostgresPool;query:P2016TicketQuery;reviews:Pick<ReturnType<typeof createP2016ManualReviewFacade>,'canonicalItem'>;manualReviewEnabled?:boolean;manualReportsEnabled?:boolean;enabled?:boolean}){
  if(typeof enabled!=='boolean')failP2016('FLAG_INVALID',503);
- const ledger=createP2016CommandLedger({pool});
+ const ledger=createP2016CommandLedger({pool,orderedParents:true});
  async function ready(){return enabled&&await followSchemaReady(pool);}
- async function authorize(tx:PostgresTransaction,input:Input,schemaChecked=false){
-  guardP2016(enabled);if(!schemaChecked&&!await followSchemaReady(tx))failP2016('DISABLED',503);
+ async function authorize(tx:PostgresTransaction,input:Input,schemaChecked=false,checksums?:Awaited<ReturnType<typeof prepareFollowChecksums>>,clock:'transaction'|'physical'='transaction'){
+  guardP2016(enabled);if(!schemaChecked&&!await followSchemaReady(tx,checksums))failP2016('DISABLED',503);
   const requested=followItem({kind:input.kind,id:input.id}),principal=await query.principal(input.authContext,tx);
   const scoped={...query,principal:(auth:unknown,transaction:PostgresTransaction=tx)=>query.principal(auth,transaction)};
-  const canonicalReviews={canonicalItem:(v:Parameters<typeof reviews.canonicalItem>[0])=>reviews.canonicalItem({...v,transaction:tx})};
+  const canonicalReviews={canonicalItem:(v:Parameters<typeof reviews.canonicalItem>[0])=>reviews.canonicalItem({...v,transaction:tx,clock})};
   const base=createWeb01WorkbenchQuery({pool:tx,query:scoped,manualReviewEnabled,manualReportsEnabled,reviews:canonicalReviews});
   if(requested.kind==='review')await canonicalReviews.canonicalItem({authContext:input.authContext,reviewId:requested.id});
   const item=await base.authorizedIdentity(input.authContext,requested.kind,requested.id),canonical=followItem({kind:item.kind,id:item.id});
@@ -69,13 +71,11 @@ export function createWorkbenchFollow({pool,query,reviews,manualReviewEnabled=fa
  }
  type Context=Awaited<ReturnType<typeof authorize>>;
  const token=(c:Context)=>followVersion(c.principal.principal_id,c.canonical,c.anchors);
- async function lockAuthority(tx:PostgresTransaction,c:Context){
+ async function lockAuthority(tx:PostgresTransaction,c:Context,parentLocks:PostgresTransaction){
   const ids=c.anchors.map(a=>a.id);
-  // Follow only reads these parents. NO KEY UPDATE serializes writers while allowing receipt FK KEY SHARE locks.
-  await tx.query('SELECT id FROM intake.service_intake WHERE id=ANY($1::uuid[]) ORDER BY id FOR NO KEY UPDATE',[ids]);
-  await tx.query('SELECT j.id FROM intake.contact_journey j WHERE EXISTS(SELECT 1 FROM intake.channel_leg l WHERE l.journey_id=j.id AND l.source_intake_id=ANY($1::uuid[])) ORDER BY j.id FOR NO KEY UPDATE',[ids]);
-  await tx.query('SELECT id FROM intake.manual_review_item WHERE service_intake_id=ANY($1::uuid[]) ORDER BY id FOR NO KEY UPDATE',[ids]);
-  if(c.canonical.kind==='ticket')await tx.query('SELECT id FROM pilot_ticket.ticket WHERE id=$1::uuid FOR NO KEY UPDATE',[c.canonical.id]);
+  await lockIntakeCommandParents(tx,[...ids,c.requestedAnchor],c.canonical.kind==='ticket'?[c.canonical.id]:[],[],parentLocks);
+ }
+ async function lockPrincipal(tx:PostgresTransaction,c:Context){
   await tx.query('SELECT id FROM pilot_ticket.pilot_principal WHERE id=$1::uuid FOR SHARE',[c.principal.principal_id]);
   await tx.query('SELECT principal_id,role FROM pilot_ticket.pilot_principal_role WHERE principal_id=$1::uuid ORDER BY role FOR SHARE',[c.principal.principal_id]);
   await tx.query('SELECT m.principal_id,m.team_id FROM pilot_ticket.pilot_team_member m JOIN pilot_ticket.resolver_team t ON t.team_id=m.team_id WHERE m.principal_id=$1::uuid ORDER BY m.team_id FOR SHARE OF m,t',[c.principal.principal_id]);
@@ -162,11 +162,19 @@ export function createWorkbenchFollow({pool,query,reviews,manualReviewEnabled=fa
   },
   async save(input:Input&{body:unknown}):Promise<WorkbenchFollowResult>{
    const body=followCommand(input.body),requested=followItem({kind:input.kind,id:input.id});
-   const initial=await authorize(pool,input);
+   guardP2016(enabled);const checksums=await prepareFollowChecksums();
+   const current=(tx:PostgresTransaction)=>authorize(tx,input,false,checksums,'physical');
+   const initial=await commandStorage(()=>current(pool));
    const command={...body,requested_item:requested,action:PURPOSE,source_intake_id:initial.requestedAnchor,
     ticket_id:requested.kind==='ticket'?requested.id:null,review_id:requested.kind==='review'?requested.id:null};
-   const outcome=await ledger.execute({command,receiptType:PURPOSE,authorize:tx=>authorize(tx,input),afterReceiptLock:tx=>authorize(tx,input),run:async(tx,context)=>{
-    await lockAuthority(tx,context);const c=await authorize(tx,input);
+   const outcome=await ledger.execute({command,checkSession:query.commandSession(input.authContext),beforeCommit:current,receiptType:PURPOSE,authorize:async(tx,parentLocks)=>{
+    await lockP2016Realtime(tx);const context=await current(tx);await lockAuthority(tx,context,parentLocks);
+    const checked=await current(tx);requireSameParentIds(context.anchors.map(row=>row.id),checked.anchors.map(row=>row.id));
+    if(context.canonical.kind!==checked.canonical.kind||context.canonical.id!==checked.canonical.id||context.requestedAnchor!==checked.requestedAnchor)failP2016('VERSION_CONFLICT',409);
+    return checked;
+   },afterReceiptLock:tx=>current(tx),run:async(tx,context)=>{
+    await lockPrincipal(tx,context);
+    const c=await current(tx);
     if(JSON.stringify(c.canonical)!==JSON.stringify(body.canonical_item)||body.expected_follow_version!==token(c))failP2016('VERSION_CONFLICT',409);
     const targets=body.following?c.anchors.filter(a=>a.id===c.item.intake_id):c.anchors;
     for(const a of targets)if(a.following!==body.following){
@@ -174,15 +182,16 @@ export function createWorkbenchFollow({pool,query,reviews,manualReviewEnabled=fa
        ON CONFLICT(principal_id,source_intake_id) DO UPDATE SET following=EXCLUDED.following,row_version=pilot_ticket.workbench_item_follow.row_version+1,updated_at=platform.local_now()`,[c.principal.principal_id,a.id,body.following]);
      if(changed.rowCount!==1)failP2016('ACTION_FAILED',503);
     }
-    const after=await authorize(tx,input),following=after.anchors.some(a=>a.following);
+    const after=await current(tx),following=after.anchors.some(a=>a.following);
     if(following!==body.following)failP2016('ACTION_FAILED',503);
     return {ok:true as const,client_command_id:body.client_command_id,requested_item:requested,canonical_item:after.canonical,following,follow_version:token(after)};
    }});
    if(outcome.ok!==true){const code=outcome.error.code.replace(/^P2_016_/,'');failP2016(code,code==='NOT_FOUND'?404:code==='FORBIDDEN'?403:code==='DISABLED'||code==='ACTION_FAILED'?503:409);}return publicP2016(result(outcome));
   },
   async receipt(input:Input&{commandId:unknown}):Promise<WorkbenchFollowReceipt>{
+   guardP2016(enabled);const checksums=await prepareFollowChecksums();
    return transactionP2016(pool,async tx=>{
-    const c=await authorize(tx,input),id=uuidP2016(input.commandId),base={client_command_id:id,requested_item:c.requested};
+    const c=await authorize(tx,input,false,checksums),id=uuidP2016(input.commandId),base={client_command_id:id,requested_item:c.requested};
     const row=(await tx.query<{state:string;result_snapshot:unknown;error_code:string;retryable:boolean}>(`SELECT state,result_snapshot,error_code,retryable FROM pilot_ticket.ticket_command_receipt WHERE command_scope=$1 AND client_command_id=$2::uuid AND command_type=$3 AND actor_principal_id=$4::uuid AND source_intake_id=$5::uuid
       AND ticket_id IS NOT DISTINCT FROM $6::uuid AND review_id IS NOT DISTINCT FROM $7::uuid`,['P2_016:'+c.principal.principal_id,id,PURPOSE,c.principal.principal_id,c.requestedAnchor,c.requested.kind==='ticket'?c.requested.id:null,c.requested.kind==='review'?c.requested.id:null])).rows[0];
     if(!row)return publicP2016({...base,state:'UNKNOWN' as const});

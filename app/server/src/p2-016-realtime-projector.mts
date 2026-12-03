@@ -1,3 +1,4 @@
+import {appendAtRealtimeTail} from './workbench-realtime-tail.mjs';
 import type { PostgresPool, PostgresTransaction } from './platform/postgres-pool.mjs';
 import type { RealtimeEventCommand } from '../../../contracts/conversation_realtime_contracts.js';
 import type { PublicTicketEvent } from './p1-006-ticket-state-actions.mjs';
@@ -11,7 +12,8 @@ import { transactionP2016,guardP2016,limitP2016,uuidP2016 } from './p2-016-domai
 const publisher='P2_016_WORKBENCH';
 export function createP2016RealtimeProjector({pool,enabled=false,wakeup=null}: ProjectorOptions) {
   const lock: (tx: PostgresTransaction) => Promise<unknown>=tx=>tx.query("SELECT pg_advisory_xact_lock(hashtextextended('P2_003_REALTIME_STREAM:CONVERSATION_WORKBENCH',0))");
-  async function emit(tx: PostgresTransaction,{source,id,type,aggregate,aggregateId,version,variant='V1',sessionId=null,payload}: EmitInput) {
+  const emit=(tx:PostgresTransaction,input:EmitInput)=>appendAtRealtimeTail(tx,()=>append(tx,input));
+  async function append(tx: PostgresTransaction,{source,id,type,aggregate,aggregateId,version,variant='V1',sessionId=null,payload}: EmitInput) {
     await lock(tx);
     const existing=await tx.query(`SELECT event_id::text FROM conversation.realtime_event WHERE publisher_name=$1
       AND source_type=$2 AND source_id=$3 AND event_type=$4 AND event_variant=$5

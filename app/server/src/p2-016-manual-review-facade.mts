@@ -1,3 +1,7 @@
+import {retentionLocalSql,type RetentionClock} from './platform/time-contract.mjs';
+import {lockReviewCommandParents} from './workbench-command-parents.mjs';
+import {recheckCommandPermission} from './workbench-realtime-tail.mjs';
+import {lockP2016Realtime} from './p2-016-realtime-appender.mjs';
 import {FINAL_EPOCH_SQL,FINAL_LOCAL_SQL,withFinalStatementClock} from './workbench-card-projections.mjs';
 import type { PostgresTransaction, PostgresPool } from './platform/postgres-pool.mjs';
 import type { WorkbenchPrincipal } from './p2-006-workbench-authorization.mjs';
@@ -13,7 +17,7 @@ import type { LedgerResult } from './p2-016-ticket-command-ledger.mjs';
 import type {CanonicalItem,ReviewReceipt,ReviewMaterialProjection} from '../../../contracts/workbench_review_contracts.js';
 type FacadeResolutionCode = Exclude<ReviewResolutionCode, 'LINK_EXISTING_JOURNEY'>;
 interface ReviewBody { [key: string]: unknown; client_command_id: unknown; expected_row_version: unknown; resolution_code: FacadeResolutionCode; resolution_reason_code: unknown; target_journey_id?: unknown;expected_material_basis?:unknown }
-interface DetailInput { authContext: unknown; reviewId: unknown; transaction?: PostgresTransaction }
+interface DetailInput { authContext: unknown; reviewId: unknown; transaction?: PostgresTransaction; clock?:RetentionClock }
 interface SourceRow { source_provider: string; source_bot_id: string; reporter_wecom_userid: string; source_chat_type: 'single' | 'group'; source_chat_id: string; summary: unknown; retention_until: string; retention_until_epoch_ms: string; session_id: string | null; row_version: number }
 interface WebReportRow { source_provider: string; initial_content: unknown; supplement_items: unknown }
 export interface ManualReviewCurrentResult { ok: true; review_id: unknown; status: Exclude<ReviewStatus, 'PENDING'>; resolution_decision_id: string; action_count: number }
@@ -50,19 +54,19 @@ const WEB_ACTIONS: Readonly<Record<FacadeResolutionCode, SafeActionType[]>>=Obje
 });
 function derivedCommand(id: string) {const h=textHashP2016('P2016_PERSON_GUIDANCE:'+id);return h.slice(0,8)+'-'+h.slice(8,12)+'-5'+h.slice(13,16)+'-8'+h.slice(17,20)+'-'+h.slice(20,32);}
 function boundedTicketTitle(value: unknown) {if(typeof value!=='string'||value.length===0)return null;let title='';for(const character of value){if(title.length+character.length>200)break;title+=character;}return title||null;}
-async function webReportForIntake(queryable: PostgresTransaction,intakeId: string) {
+async function webReportForIntake(queryable: PostgresTransaction,intakeId: string,clock:RetentionClock='transaction') {
   let result;
   try { result=await queryable.query<WebReportRow>(`SELECT i.source_provider,initial.safe_content AS initial_content,
       COALESCE(supplements.items,'[]'::jsonb) AS supplement_items
     FROM intake.service_intake i
     JOIN intake.web_request_binding b ON b.intake_id=i.id
-      AND b.revoked_at IS NULL AND b.retention_until>platform.local_now()
+      AND b.revoked_at IS NULL AND b.retention_until>${retentionLocalSql(clock)}
     LEFT JOIN LATERAL (SELECT s.safe_content FROM intake.web_submission s
-      WHERE s.intake_id=i.id AND s.kind='SUBMIT' AND s.retention_until>platform.local_now() ORDER BY s.input_revision LIMIT 1) initial ON TRUE
+      WHERE s.intake_id=i.id AND s.kind='SUBMIT' AND s.retention_until>${retentionLocalSql(clock)} ORDER BY s.input_revision LIMIT 1) initial ON TRUE
     LEFT JOIN LATERAL (SELECT jsonb_agg(jsonb_build_object('input_revision',s.input_revision::text,
       'text',s.safe_content->>'text') ORDER BY s.input_revision) AS items
-      FROM intake.web_submission s WHERE s.intake_id=i.id AND s.kind='SUPPLEMENT' AND s.retention_until>platform.local_now()) supplements ON TRUE
-    WHERE i.id=$1::uuid AND i.retention_until>platform.local_now()`,[intakeId]); }
+      FROM intake.web_submission s WHERE s.intake_id=i.id AND s.kind='SUPPLEMENT' AND s.retention_until>${retentionLocalSql(clock)}) supplements ON TRUE
+    WHERE i.id=$1::uuid AND i.retention_until>${retentionLocalSql(clock)}`,[intakeId]); }
   catch(error) { if((error as { code?: unknown } | null)?.code==='42P01')return null; throw error; }
   const row=result.rows[0] as WebReportRow;if(result.rowCount!==1||row.source_provider!=='YIXIAOXIU_WEB')return null;
   const initial=row.initial_content&&typeof row.initial_content==='object'?row.initial_content as Record<string, unknown>:{};
@@ -72,11 +76,20 @@ async function webReportForIntake(queryable: PostgresTransaction,intakeId: strin
     reported_department_text:initial.reported_department_text??null,extension:initial.extension??null,
     supplements:supplements.map(item=>({input_revision:String((item as Record<string, unknown>).input_revision),text:typeof (item as Record<string, unknown>).text==='string'?(item as Record<string, unknown>).text:null}))};
 }
+export async function assertRetainedWebReview(transaction:PostgresTransaction,intakeId:string,journeyId:string){
+  const retained=await transaction.query(`SELECT b.intake_id FROM intake.web_request_binding b
+        JOIN intake.service_intake i ON i.id=b.intake_id JOIN intake.contact_journey j ON j.id=$2::uuid
+        WHERE b.intake_id=$1::uuid AND b.revoked_at IS NULL AND j.retention_until_epoch_ms>platform.physical_epoch_ms()
+          AND b.retention_until_epoch_ms>platform.physical_epoch_ms() AND i.retention_until_epoch_ms>platform.physical_epoch_ms()
+          AND NOT EXISTS(SELECT 1 FROM intake.web_submission s WHERE s.intake_id=b.intake_id AND s.retention_until_epoch_ms<=platform.physical_epoch_ms())`,[intakeId,journeyId]);
+  if(retained.rowCount!==1)failP2016('NOT_FOUND',404);
+}
+
 export function createP2016ManualReviewFacade({pool,enabled=false,workspaceEnabled=false,manualSourceEnabled=false,draftRecoveryEnabled=false,query=createP2016TicketQuery({pool,enabled}),notificationProjector=null,realtimeProjector=null,
   communicationAppend=appendCommunication,now=()=>String(Date.now()),personDestinationAuthorizer=null}: ManualReviewFacadeOptions) {
   if(personDestinationAuthorizer!==null&&typeof personDestinationAuthorizer!=='function')failP2016();
   if(typeof manualSourceEnabled!=='boolean')failP2016();
-  const ledger=createP2016CommandLedger({pool}),decisions=createDecisionStore(),core=createPilotTicketCore({pool});
+  const ledger=createP2016CommandLedger({pool,orderedParents:true}),decisions=createDecisionStore(),core=createPilotTicketCore({pool});
   function storeFor(principal: WorkbenchPrincipal,transaction: PostgresTransaction=pool) {
     return createManualReviewStore({manualSource:manualSourceEnabled,authorizer:{authorizedJourneyIds:async()=>{
       const q=await transaction.query<{ id: string|null }>(`SELECT allowed.id FROM (${currentItemReaderSql('$1::uuid')}) reader
@@ -91,13 +104,13 @@ export function createP2016ManualReviewFacade({pool,enabled=false,workspaceEnabl
     try{return {principal,store,review:await store.get({transaction,principal,review_id:uuidP2016(reviewId)})};}
     catch(error){if((error as { code?: unknown }).code==='P2_015_AUTHORIZATION_DENIED')failP2016('NOT_FOUND',404);throw error;}
   }
-  async function materialFor(context:Awaited<ReturnType<typeof detail>>,transaction:PostgresTransaction):Promise<ReviewMaterialProjection>{
-    try{return await context.store.material({transaction,principal:context.principal,review_id:context.review.id});}
+  async function materialFor(context:Awaited<ReturnType<typeof detail>>,transaction:PostgresTransaction,clock:RetentionClock='transaction'):Promise<ReviewMaterialProjection>{
+    try{return await context.store.material({transaction,principal:context.principal,review_id:context.review.id,clock});}
     catch(error){if((error as {code?:unknown}).code==='P2_015_AUTHORIZATION_DENIED')failP2016('NOT_FOUND',404);throw error;}
   }
   async function canonicalItem(input:DetailInput):Promise<CanonicalItem>{
     const transaction=input.transaction??pool,context=await detail(input);
-    await materialFor(context,transaction);
+    await materialFor(context,transaction,input.clock);
     const {review,principal}=context;
     const route=currentReviewRouteSql('$1::uuid','$2::uuid',FINAL_EPOCH_SQL,FINAL_LOCAL_SQL);
     const current=await transaction.query<CanonicalItem>(withFinalStatementClock(`SELECT kind,id::text FROM (${route}) target`),[review.id,principal.principal_id]);
@@ -123,19 +136,15 @@ export function createP2016ManualReviewFacade({pool,enabled=false,workspaceEnabl
         resolution_reason_code:codeP2016(v.resolution_reason_code)};
       return {command,v};
   }
-  async function authorizeResolution(authContext:unknown,reviewId:unknown,transaction:PostgresTransaction){
-        let c=await detail({authContext,reviewId,transaction});if(workspaceEnabled)await materialFor(c,transaction);
+  async function authorizeResolution(authContext:unknown,reviewId:unknown,transaction:PostgresTransaction,parentLocks=transaction){
+        let c=await detail({authContext,reviewId,transaction});if(workspaceEnabled)await materialFor(c,transaction,'physical');
         // Match the stream-before-receipt-FK order; recheck current authority after waiting.
-        if(realtimeProjector?.lock){
-          await realtimeProjector.lock(transaction);
-          c=await detail({authContext,reviewId,transaction});if(workspaceEnabled)await materialFor(c,transaction);
-        }
+        await (realtimeProjector?.lock??lockP2016Realtime)(transaction);
+        await lockReviewCommandParents(transaction,c.review.id,parentLocks);
+        c=await detail({authContext,reviewId,transaction});if(workspaceEnabled)await materialFor(c,transaction,'physical');
         return {...c,ticket:null,authContext};
   }
   async function runResolution(transaction:PostgresTransaction,{principal,review,store,authContext}:Awaited<ReturnType<typeof authorizeResolution>>,reviewId:unknown,{command,v}:ReturnType<typeof normalizeResolution>,afterResolution?: (result:ManualReviewCurrentResult)=>Promise<void>,creationResolverTeamId?:string):Promise<ManualReviewCurrentResult>{
-        await realtimeProjector?.lock?.(transaction);
-        await transaction.query('SELECT id FROM intake.service_intake WHERE id=$1::uuid FOR UPDATE',[review.service_intake_id]);
-        await transaction.query('SELECT id FROM intake.contact_journey WHERE id=$1::uuid FOR UPDATE',[review.journey_id]);
         const closureInput=v.resolution_code==='MARK_OUT_OF_SCOPE'?normalizeClosureInput(Object.fromEntries(['reason_code','secondary_reason_code','note','duplicate_of_ref','notify_reporter'].filter(key=>Object.hasOwn(v,key)).map(key=>[key,v[key]]))):null;
         const closureSnapshot=closureInput?await intakeClosureSnapshot(transaction,review.service_intake_id):null;
         if(closureInput){
@@ -144,8 +153,14 @@ export function createP2016ManualReviewFacade({pool,enabled=false,workspaceEnabl
           if(!principal.is_active||!principal.roles.some(role=>['ADMIN','DISPATCHER','HANDLER'].includes(role)))failP2016('FORBIDDEN',403);
           if(closureInput.duplicate_of_ref){const predicate=ticketPredicateP2016(principal,2);if(!(await transaction.query(`SELECT t.id FROM pilot_ticket.ticket t WHERE t.ticket_no=$1 AND ${predicate.sql}`,[closureInput.duplicate_of_ref,...predicate.values])).rowCount)failP2016('NOT_FOUND',404);}
         }
-         const resolvedAt=stampP2016(now).local;
-         const resolution=await store.resolve({transaction,principal,command:{...command,resolved_at:resolvedAt}});
+        if(v.resolution_code!=='CANCEL_REVIEW'&&(await transaction.query("SELECT 1 FROM intake.service_intake WHERE id=$1::uuid AND source_provider='YIXIAOXIU_WEB'",[review.service_intake_id])).rowCount){
+          recheckCommandPermission(transaction,async()=>{
+            await assertRetainedWebReview(transaction,review.service_intake_id,review.journey_id);
+            return true;
+          });
+        }
+        const resolvedAt=stampP2016(now).local;
+        const resolution=await store.resolve({transaction,principal,command:{...command,resolved_at:resolvedAt}});
         if(!(resolution as { resolution_decision_id?: string }).resolution_decision_id)failP2016('REVIEW_ALREADY_RESOLVED',409);
         const source=(await transaction.query<SourceRow>(`SELECT i.source_provider,i.source_bot_id,i.reporter_wecom_userid,i.source_chat_type,i.source_chat_id,i.summary,
           i.retention_until,i.retention_until_epoch_ms::text,s.id::text AS session_id,s.row_version::integer
@@ -253,10 +268,10 @@ export function createP2016ManualReviewFacade({pool,enabled=false,workspaceEnabl
     },
     async getManualReviewDetail(input: DetailInput) {
       guardP2016(enabled);const {review,principal,store}=await detail(input),transaction=input.transaction??pool;
-      const report=await webReportForIntake(transaction,review.service_intake_id);
+      const report=await webReportForIntake(transaction,review.service_intake_id,input.clock);
       if(!workspaceEnabled)return publicP2016({...review,...(report?{web_report:report}:{}),allowed_resolutions:Object.keys(ACTIONS),unsupported_resolutions:['LINK_EXISTING_JOURNEY']});
-      const material=await materialFor({review,principal,store},transaction);
-      const manual=manualSourceEnabled&&material.material_basis.source_kind==='MANUAL'?await readManualReportSource(transaction,review.service_intake_id):null;
+      const material=await materialFor({review,principal,store},transaction,input.clock);
+      const manual=manualSourceEnabled&&material.material_basis.source_kind==='MANUAL'?await readManualReportSource(transaction,review.service_intake_id,input.clock):null;
       const allowed=review.status!=='PENDING'?[]:material.material_basis.stale?['CANCEL_REVIEW']:Object.keys(ACTIONS);
       return publicP2016({...review,...(report?{web_report:report}:{}),...(manual?{manual_report:manual.report}:{}),...material,canonical_item:await canonicalItem(input),allowed_resolutions:allowed,unsupported_resolutions:['LINK_EXISTING_JOURNEY']});
     },
@@ -277,7 +292,13 @@ export function createP2016ManualReviewFacade({pool,enabled=false,workspaceEnabl
     },
     async resolveManualReview({authContext,reviewId,body}: { authContext: unknown; reviewId: unknown; body: unknown }): Promise<ManualReviewLedgerResult> {
       const normalized=normalizeResolution(reviewId,body);
-      return ledger.execute({command:normalized.command,authorize:transaction=>authorizeResolution(authContext,reviewId,transaction),...(normalized.v.resolution_code==='MARK_OUT_OF_SCOPE'?{afterReceiptLock:(transaction:PostgresTransaction)=>authorizeResolution(authContext,reviewId,transaction)}:{}),
+      return ledger.execute({command:normalized.command,checkSession:query.commandSession(authContext),
+        authorize:(transaction:PostgresTransaction,parentLocks:PostgresTransaction)=>authorizeResolution(authContext,reviewId,transaction,parentLocks),
+        afterReceiptLock:transaction=>authorizeResolution(authContext,reviewId,transaction),
+        beforeCommit:async tx=>{
+          const current=await detail({authContext,reviewId,transaction:tx});
+          if(workspaceEnabled)await materialFor(current,tx,'physical');
+        },
         run:(transaction,context)=>runResolution(transaction,context,reviewId,normalized)});
     },
   });

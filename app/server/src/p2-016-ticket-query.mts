@@ -1,4 +1,5 @@
 import type { PostgresTransaction } from './platform/postgres-pool.mjs';
+import type { LedgerFailure } from './p2-016-ticket-command-ledger.mjs';
 import type { WorkbenchPrincipal, WorkbenchAuthorizationAdapter } from './p2-006-workbench-authorization.mjs';
 import type { TicketStatus, TicketPriority, TicketRequestType } from './p1-005-pilot-ticket-core.mjs';
 import type { StaffDirectoryStore, StoredDirectoryMember } from './p2-007-staff-directory-store.mjs';
@@ -8,7 +9,8 @@ interface QueryOptions { workbenchAssignmentHistoryEnabled?:boolean; ticketRound
 // JSON projection values remain unknown until the existing visible-field guards narrow them.
 interface ProfileObservation { source?: string; version?: unknown; contact?: { name?: unknown; userid?: unknown; mobile?: unknown; telephone?: unknown } | null; memberships?: { name?: unknown; department_ref?: unknown; role?: string }[]; sex?: unknown; fetched_at?: unknown }
 export type P2016TicketQuery = ReturnType<typeof createP2016TicketQuery>;
-interface QueryOptions {workbenchReporterProfilesEnabled?:boolean}
+interface QueryOptions {workbenchReporterProfilesEnabled?:boolean;currentSessionPredicate?:CurrentSessionPredicate|undefined}
+import {assertCommandSession,type CurrentSessionPredicate} from './workbench-command-session.mjs';
 import {readTicketReporterProfiles} from './ticket-reporter-profiles.mjs';
 
 import {assignmentHistoryPage} from './workbench-assignment-history.mjs';
@@ -116,9 +118,22 @@ export function readableReviewJourneysSql(ticketPredicate:string):string {
   return `SELECT j.id::text FROM intake.contact_journey j LEFT JOIN pilot_ticket.ticket t ON t.id=j.linked_ticket_id
     WHERE ${ticketPredicate} ORDER BY j.id LIMIT ${REVIEW_JOURNEY_SCOPE_LIMIT+1}`;
 }
+export async function staffTeamMember(principal:WorkbenchPrincipal,team:string,tx:PostgresTransaction){
+  return principal.is_active&&principal.roles.some(role=>['ADMIN','DISPATCHER','HANDLER'].includes(role))&&principal.team_ids.includes(team)
+    &&(await tx.query('SELECT 1 FROM pilot_ticket.resolver_team WHERE team_id=$1 AND is_active',[team])).rowCount===1;
+}
+export function canAssignOriginalTicket(principal:WorkbenchPrincipal,ticket:P2016TicketRow){
+  return principal.is_active&&(BROAD(principal)||principal.roles.includes('HANDLER')&&
+    (ticket.assignee_id===principal.principal_id||principal.team_ids.includes(ticket.resolver_team_id)));
+}
+
 export function ticketActionAllowedP2016(principal: WorkbenchPrincipal | null | undefined,ticket: { resolver_team_id: string; assignee_id: string | null;status?:string },action: string) {
-  if(!principal?.is_active)return false;
   if(action==='transfer-assignment'&&['RESOLVED','COMPLETED','DISMISSED'].includes(ticket.status??''))return false;
+  return ticketActionAuthorizedP2016(principal,ticket,action);
+}
+
+export function ticketActionAuthorizedP2016(principal:WorkbenchPrincipal|null|undefined,ticket:Pick<P2016TicketRow,'resolver_team_id'|'assignee_id'>,action:string){
+  if(!principal?.is_active)return false;
   if(action==='auto-complete'||action==='complete')return false;
   if(action==='dismiss'||action==='restore')return principal.roles.some(role=>['ADMIN','DISPATCHER'].includes(role))||principal.roles.includes('HANDLER')&&principal.team_ids.includes(ticket.resolver_team_id);
   if(BROAD(principal))return true;
@@ -155,7 +170,7 @@ async function webReportForTicket(queryable: PostgresTransaction,ticket: P2016Ti
     reported_department_text:initial.reported_department_text??null,extension:initial.extension??null,
     supplements:supplements.map(item=>({input_revision:String(item.input_revision),text:typeof item.text==='string'?item.text:null}))});
 }
-export function createP2016TicketQuery({pool,enabled=false,workbenchAssignmentHistoryEnabled=false,authorization=createPilotWorkbenchAuthorizationAdapter({pool}),directoryStore=null,directorySourceScope='FORMAL',workbenchReporterProfilesEnabled=false,ticketSelfHandlingEnabled=false,ticketConversationSelfHandlingEnabled=false,ticketStaffCompletionEnabled=false,ticketAssignmentEnabled=false,ticketTakeoverEnabled=false,ticketTakeoverCompletionEnabled=false,ticketWaitingActionsEnabled=false,ticketReturnToDispatchEnabled=false,ticketUnassignEnabled=false,ticketRoundNotificationsEnabled=false,ticketReopenRoundsEnabled=false}: QueryOptions) {
+export function createP2016TicketQuery({pool,currentSessionPredicate,enabled=false,workbenchAssignmentHistoryEnabled=false,authorization=createPilotWorkbenchAuthorizationAdapter({pool}),directoryStore=null,directorySourceScope='FORMAL',workbenchReporterProfilesEnabled=false,ticketSelfHandlingEnabled=false,ticketConversationSelfHandlingEnabled=false,ticketStaffCompletionEnabled=false,ticketAssignmentEnabled=false,ticketTakeoverEnabled=false,ticketTakeoverCompletionEnabled=false,ticketWaitingActionsEnabled=false,ticketReturnToDispatchEnabled=false,ticketUnassignEnabled=false,ticketRoundNotificationsEnabled=false,ticketReopenRoundsEnabled=false}: QueryOptions) {
   if(typeof workbenchAssignmentHistoryEnabled!=='boolean')failP2016('FLAG_INVALID',503);
   if(typeof ticketWaitingActionsEnabled!=='boolean')failP2016('FLAG_INVALID',503);
   const conversationAuthorization=createPilotWorkbenchAuthorizationAdapter({pool});
@@ -165,11 +180,20 @@ export function createP2016TicketQuery({pool,enabled=false,workbenchAssignmentHi
   }
   async function authorizedTicket({authContext,ticketId,transaction=pool,lock=false}: TicketQueryInput) {
     const p=await principal(authContext,transaction);const predicate=ticketPredicateP2016(p,2);
-    const q=await transaction.query<P2016TicketRow>(`SELECT ${ticketFieldsP2016} FROM pilot_ticket.ticket t WHERE t.id=$1::uuid AND ${predicate.sql}${lock?' FOR UPDATE OF t':''}`,[uuidP2016(ticketId),...predicate.values]);
+    const q=await transaction.query<P2016TicketRow>(`SELECT ${ticketFieldsP2016} FROM pilot_ticket.ticket t WHERE t.id=$1::uuid AND ${predicate.sql}${lock?' FOR NO KEY UPDATE OF t':''}`,[uuidP2016(ticketId),...predicate.values]);
     if(q.rowCount!==1)failP2016('NOT_FOUND',404);return {principal:p,ticket:(q.rows[0] as (typeof q.rows)[number])};
   }
   return Object.freeze({
     principal,authorizedTicket,
+    // The write itself can transfer the Ticket. Check the current actor against the locked, pre-action Ticket.
+    confirmTicketWrite:(authContext:unknown,allowed:(actor:WorkbenchPrincipal,ticket:P2016TicketRow,tx:PostgresTransaction)=>boolean|Promise<boolean>)=>
+      async(tx:PostgresTransaction,original:{ticket:P2016TicketRow},outcome:LedgerFailure|{ok:true;replayed:boolean})=>{
+        if(outcome.replayed)return;
+        // The action's own denial is the terminal result the original actor may acknowledge.
+        if(!outcome.ok&&outcome.error.code==='P2_016_FORBIDDEN')return;
+        if(!await allowed(await principal(authContext,tx),original.ticket,tx))failP2016('FORBIDDEN',403);
+      },
+    commandSession:(authContext:unknown)=>(tx:PostgresTransaction,actor:string)=>assertCommandSession(authContext,actor,tx,currentSessionPredicate),
     /** Caller Tx only: independent of the legacy conversation write gates. */
     async isCurrentCommunicator({authContext,ticketId,transaction,lock=false}:TicketQueryInput&{transaction:PostgresTransaction}):Promise<boolean>{
       const {ticket,principal:p}=await authorizedTicket({authContext,ticketId,transaction,lock});

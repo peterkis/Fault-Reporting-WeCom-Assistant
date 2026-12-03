@@ -1,3 +1,5 @@
+import {canAssignOriginalTicket,staffTeamMember} from './p2-016-ticket-query.mjs';
+import {requireSameParentIds} from './workbench-command-parents.mjs';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {P2016TicketQuery,P2016TicketRow} from './p2-016-ticket-query.mjs';
 import type {WorkbenchPrincipal} from './p2-006-workbench-authorization.mjs';
@@ -8,7 +10,7 @@ import {transferTicketAssignmentP2016} from './p2-016-ticket-assignment.mjs';
 import {createTicketActionService} from './p1-006-ticket-state-actions.mjs';
 import {ConversationControlError} from './p2-005-conversation-control.mjs';
 import type {createConversationControlService} from './p2-005-conversation-control.mjs';
-import {createP2016CommandLedger} from './p2-016-ticket-command-ledger.mjs';
+import {createP2016CommandLedger,commandStorage} from './p2-016-ticket-command-ledger.mjs';
 import {lockP2016Realtime} from './p2-016-realtime-appender.mjs';
 import {exactP2016,uuidP2016,versionP2016,codeP2016,failP2016,guardP2016,publicP2016,transactionP2016,P2016_ERROR_CODES} from './p2-016-domain-contracts.mjs';
 import type {P2016TakeoverAcknowledgement} from '../../../contracts/p2_016_takeover_contracts.js';
@@ -34,8 +36,16 @@ export function normalizeTicketTakeoverCommand(input:unknown):TicketTakeoverComm
   if(new Set(sessions.map(row=>row.session_id)).size!==sessions.length||(v.communication_choice==='RETAIN_CURRENT'?sessions.length!==0:sessions.length===0))failP2016();
   return publicP2016({action:v.action,ticket_id:uuidP2016(v.ticket_id),client_command_id:uuidP2016(v.client_command_id),expected_version:versionP2016(v.expected_version),reason_code:codeP2016(v.reason_code),resolver_team_id:codeP2016(v.resolver_team_id),communication_choice:v.communication_choice,sessions});
 }
+export async function lockTakeoverTickets(transaction:PostgresTransaction,ticketId:string,sessions:TicketTakeoverCommand['sessions'],parentLocks=transaction){
+  const discover=async()=>[ticketId,...(await transaction.query<{id:string}>(`SELECT source.id FROM conversation.session s JOIN pilot_ticket.ticket source ON source.source_intake_id=s.service_intake_id
+    WHERE s.id=ANY($1::uuid[])`,[sessions.map(session=>session.session_id)])).rows.map(row=>row.id)];
+  const selected=await discover();
+  const locked=(await parentLocks.query<{id:string}>('SELECT id FROM pilot_ticket.ticket WHERE id=ANY($1::uuid[]) ORDER BY id FOR NO KEY UPDATE',[selected])).rows.map(row=>row.id);
+  requireSameParentIds(selected,locked);requireSameParentIds(locked,await discover());
+  return new Set(locked);
+}
 export function createTicketTakeoverService({pool,query,controlService=null,enabled=false,...hooks}:{pool:PostgresPool;query:P2016TicketQuery;controlService?:Pick<ReturnType<typeof createConversationControlService>,'takeResponsibilityInTransaction'>|null;enabled?:boolean}&SelfHandlingHooks){
-  const ledger=createP2016CommandLedger({pool});
+  const ledger=createP2016CommandLedger({pool,orderedParents:true});
   return Object.freeze({
   async acknowledgement({authContext,ticketId:inputTicket,commandId:inputCommand}:{authContext:unknown;ticketId:unknown;commandId:unknown}):Promise<P2016TakeoverAcknowledgement>{
     guardP2016(enabled);const ticketId=uuidP2016(inputTicket),commandId=uuidP2016(inputCommand);if(!await selfHandlingSchemaReady(pool))failP2016('ASSIGNMENT_UNAVAILABLE',503);
@@ -66,20 +76,24 @@ export function createTicketTakeoverService({pool,query,controlService=null,enab
     });
   },async perform({authContext,command:input}:{authContext:unknown;command:unknown}){
     guardP2016(enabled);const command=normalizeTicketTakeoverCommand(input);
-    if(!await selfHandlingSchemaReady(pool))failP2016('ASSIGNMENT_UNAVAILABLE',503);
-    return ledger.execute({command,receiptType:'WORKBENCH_TICKET_TAKEOVER',authorize:async transaction=>{
-      await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction});
-      await lockP2016Realtime(transaction);
+    if(!await commandStorage(()=>selfHandlingSchemaReady(pool)))failP2016('ASSIGNMENT_UNAVAILABLE',503);
+    const authorize=async(transaction:PostgresTransaction)=>{
       const current=await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction});
-      for(const selected of [...command.sessions].sort((a,b)=>a.session_id.localeCompare(b.session_id)))await query.authorizedRelatedConversation({authContext,ticketId:command.ticket_id,sessionId:selected.session_id,transaction});
+      for(const selected of command.sessions)await query.authorizedRelatedConversation({authContext,ticketId:command.ticket_id,sessionId:selected.session_id,transaction});
       return current;
-    },run:transaction=>takeoverTicketInTransaction({transaction,authContext,command,query,controlService,...hooks})});
+    };
+    return ledger.execute({command,checkSession:query.commandSession(authContext),
+      receiptType:'WORKBENCH_TICKET_TAKEOVER',authorize:async(transaction:PostgresTransaction,parentLocks:PostgresTransaction)=>{
+      await authorize(transaction);await lockP2016Realtime(transaction);
+      const lockedTickets=await lockTakeoverTickets(transaction,command.ticket_id,command.sessions,parentLocks);
+      return {...await authorize(transaction),lockedTickets};
+    },beforeCommit:query.confirmTicketWrite(authContext,(p,t,transaction)=>canAssignOriginalTicket(p,t)&&staffTeamMember(p,command.resolver_team_id,transaction)),afterReceiptLock:authorize,run:(transaction,{lockedTickets})=>takeoverTicketInTransaction({transaction,authContext,command,query,controlService,lockedTickets,...hooks})});
   }});
 }
 
 
 /** Reuses the current T07 authority and write sequence in the caller's transaction. */
-export async function takeoverTicketInTransaction({transaction,authContext,command,query,controlService,...hooks}:{transaction:PostgresTransaction;authContext:unknown;command:TicketTakeoverCommand;query:P2016TicketQuery;controlService:Pick<ReturnType<typeof createConversationControlService>,'takeResponsibilityInTransaction'>|null}&SelfHandlingHooks){
+export async function takeoverTicketInTransaction({transaction,authContext,command,query,controlService,lockedTickets,...hooks}:{lockedTickets:ReadonlySet<string>;transaction:PostgresTransaction;authContext:unknown;command:TicketTakeoverCommand;query:P2016TicketQuery;controlService:Pick<ReturnType<typeof createConversationControlService>,'takeResponsibilityInTransaction'>|null}&SelfHandlingHooks){
       const {ticket,principal:visiblePrincipal}=await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction,lock:true});
       const worker=await transaction.query<{role:string}>(`SELECT r.role FROM pilot_ticket.pilot_principal p JOIN pilot_ticket.pilot_principal_role r ON r.principal_id=p.id
         WHERE p.id=$1::uuid AND p.is_active AND r.role IN ('ADMIN','DISPATCHER','HANDLER') ORDER BY r.role FOR SHARE OF p,r`,[visiblePrincipal.principal_id]);
@@ -99,7 +113,8 @@ export async function takeoverTicketInTransaction({transaction,authContext,comma
         const {session}=await query.authorizedRelatedConversation({authContext,ticketId:ticket.id,sessionId:selected.session_id,transaction,lock:true});
         // A continuation may have its own source Ticket group. Hold that scope,
         // in addition to the current actor role, through the composite commit.
-        const sources=await transaction.query<{resolver_team_id:string}>(`SELECT t.resolver_team_id FROM pilot_ticket.ticket t JOIN conversation.session s ON s.service_intake_id=t.source_intake_id WHERE s.id=$1::uuid FOR SHARE OF t`,[selected.session_id]);
+        const sources=await transaction.query<{id:string;resolver_team_id:string}>(`SELECT t.id,t.resolver_team_id FROM pilot_ticket.ticket t JOIN conversation.session s ON s.service_intake_id=t.source_intake_id WHERE s.id=$1::uuid`,[selected.session_id]);
+        if(sources.rows.some(source=>!lockedTickets.has(source.id)))failP2016('VERSION_CONFLICT',409);
         for(const source of sources.rows)await transaction.query(`SELECT m.principal_id FROM pilot_ticket.pilot_team_member m JOIN pilot_ticket.resolver_team rt ON rt.team_id=m.team_id WHERE m.principal_id=$1::uuid AND m.team_id=$2 FOR SHARE OF m,rt`,[principal.principal_id,source.resolver_team_id]);
         const {principal:currentPrincipal}=await query.authorizedRelatedConversation({authContext,ticketId:ticket.id,sessionId:selected.session_id,transaction});
         if(session.session_row_version!==String(selected.expected_row_version))failP2016('VERSION_CONFLICT',409);

@@ -40,6 +40,10 @@ import {createWorkbenchReporterDirectory} from '../app/server/src/workbench-repo
 import {insertClosureRecord,normalizeClosureInput} from '../app/server/src/service-closure-records.mjs';
 import {appendTicketEvent} from '../app/server/src/p1-006-ticket-state-actions.mjs';
 
+import {observeBlockedQuery} from './helpers/card42b-parent-prelock-timeout.mjs';
+import {spyPool} from './helpers/card42a-sql-observer.mjs';
+import {t25WebOrigin,t25Deliveries} from './helpers/t25-web-origin-fixture.mjs';
+
 const secret='h5-v2-isolated-synthetic-secret-at-least-32-bytes';
 const flags={YIXIAOXIU_SELF_SERVICE_ENABLED:true,YIXIAOXIU_MY_REPORTS_ENABLED:true};
 function scope():YxxMemberScope{return {scopeHash:createHash('sha256').update(randomUUID()).digest('hex') as YxxMemberScope['scopeHash'],sourceCorpScope:'h5-synthetic-corp',sourceAppScope:'h5-synthetic-app',proofRef:'tests/yxx-h5-v2'};}
@@ -326,4 +330,76 @@ test('H5 V2 real PostgreSQL intake, original UUID, lifecycle rounds, public prog
       await assert.rejects(query.list({request:queryReq,v2:true,limit:1,search:'OTHER',status:'OPEN',cursor:first.next_cursor}),{code:'YXX_CURSOR_INVALID'});
     }finally{queryReq.destroy();}
   },{ticketReopenRoundsEnabled:true,mvpNotificationsEnabled:true,manualRoundConsumption:true});
+});
+
+test('H5 stored urge replays while the round notification worker holds the linked Ticket',async()=>{
+ await withT24Fixture(async f=>{
+  await f.pool.query(await readFile(sourceFile('database/migrations/064_yixiaoxiu_h5_member_service.sql'),'utf8'));
+  const {scope,requestRef,started,round,http,ticketId}=await t25WebOrigin(f);
+  const command={scope,requestRef,input:{schema_version:1,client_command_id:randomUUID(),expected_ticket_version:started.version}};
+  const original=await createYxxH5Lifecycle({pool:f.pool,scopeSecret:secret,enabled:true}).urge(command);
+  assert.equal(original.replayed,false);
+  let worker:ReturnType<typeof round.runOnce>|undefined;
+  // Start the worker after the actual replay owns its Intake and Journey, just before it locks the Ticket.
+  const replayPool=spyPool(f.pool,async(sql,owner)=>{
+    if(!sql.startsWith('SELECT id FROM pilot_ticket.ticket WHERE id='))return;
+    assert.ok('release' in owner);
+    worker=round.runOnce();void worker.catch(()=>{});
+    await observeBlockedQuery(owner,/^SELECT to_jsonb\(b\)->>'notify_recipient_id'/u);
+  });
+  try{
+    const replay=await createYxxH5Lifecycle({pool:replayPool.pool,scopeSecret:secret,enabled:true}).urge(command);
+    assert.deepEqual(replay,{...original,replayed:true});
+    assert.ok(worker);assert.equal((await worker).created,1);
+    assert.equal((await t25Deliveries(http,ticketId)).length,1);
+    assert.equal((await f.pool.query('SELECT id FROM intake.web_report_urge WHERE ticket_id=$1',[ticketId])).rowCount,1);
+  }finally{await worker?.catch(()=>{});}
+ },{manualRoundConsumption:true,ticketReopenRoundsEnabled:true});
+});
+
+test('S4 dev9 first unresolved feedback commits its reopen while the worker owns the completed round',async()=>{
+ await withT24Fixture(async fixture=>{
+  const {scope,requestRef,http,ticketId,started,round}=await t25WebOrigin(fixture);
+  assert.equal((await http.post(ticketId,'complete',http.command(started))).status,200);
+  const feedback=createYxxSelfServiceFeedback({pool:fixture.pool,scopeSecret:secret});
+  const context=await feedback.context(fixture.pool,{scope,flags,write_flag:true},requestRef);assert.ok(context.can_feedback);
+  const uuid=randomUUID(),input={schema_version:1,client_command_id:uuid,feedback:'STILL_UNRESOLVED',completed_round_ref:context.completed_round_ref,expected_ticket_version:context.ticket_version};
+  let worker:ReturnType<typeof round.runOnce>|undefined;
+  const observed=spyPool(fixture.pool,async(sql,owner)=>{
+   if(!sql.startsWith('INSERT INTO pilot_ticket.ticket_cycle_reopen'))return;
+   assert.ok('release' in owner);worker=round.runOnce();void worker.catch(()=>{});
+   await observeBlockedQuery(owner,/^SELECT to_jsonb\(b\)->>'notify_recipient_id'/u);
+  });
+  try{
+   const result=await createYxxSelfServiceFeedback({pool:observed.pool,scopeSecret:secret}).accept({scope,requestRef,input});
+   assert.equal(result.replayed,false);assert.equal(result.ticket.status,'REOPENED');assert.ok(worker);assert.ok((await worker).created>0);
+   assert.deepEqual(await feedback.receipt(fixture.pool,scope,requestRef,uuid),{client_command_id:uuid,request_ref:requestRef,state:'COMMITTED',result:{...result,replayed:true}});
+   assert.equal((await fixture.pool.query('SELECT 1 FROM pilot_ticket.ticket_cycle_reopen WHERE ticket_id=$1 AND client_command_id=$2',[ticketId,uuid])).rowCount,1);
+  }finally{await worker?.catch(()=>{});}
+ },{manualRoundConsumption:true,ticketReopenRoundsEnabled:true});
+});
+
+test('S4 stored unresolved feedback and the round notification worker share the Ticket parent',async()=>{
+ await withT24Fixture(async f=>{
+  const {scope,requestRef,http,ticketId,started,round}=await t25WebOrigin(f);
+  assert.equal((await http.post(ticketId,'complete',http.command(started))).status,200);
+  const feedback=createYxxSelfServiceFeedback({pool:f.pool,scopeSecret:secret});
+  const context=await feedback.context(f.pool,{scope,flags,write_flag:true},requestRef);
+  assert.ok(context.can_feedback);
+  const command={scope,requestRef,input:{schema_version:1,client_command_id:randomUUID(),feedback:'STILL_UNRESOLVED',
+    completed_round_ref:context.completed_round_ref,expected_ticket_version:context.ticket_version}};
+  const original=await feedback.accept(command);assert.equal(original.replayed,false);
+  let worker:ReturnType<typeof round.runOnce>|undefined;
+  const replayPool=spyPool(f.pool,async(sql,owner)=>{
+    if(!sql.startsWith('SELECT id FROM pilot_ticket.ticket WHERE id='))return;
+    assert.match(sql,/FOR NO KEY UPDATE$/u);assert.ok('release' in owner);
+    worker=round.runOnce();void worker.catch(()=>{});
+    await observeBlockedQuery(owner,/^SELECT to_jsonb\(b\)->>'notify_recipient_id'/u);
+  });
+  try{
+    const replay=await createYxxSelfServiceFeedback({pool:replayPool.pool,scopeSecret:secret}).accept(command);
+    assert.deepEqual(replay,{...original,replayed:true});assert.ok(worker);assert.ok((await worker).created>0);
+    assert.equal((await f.pool.query("SELECT id FROM intake.web_command_receipt WHERE client_command_id=$1 AND command_kind='FEEDBACK'",[command.input.client_command_id])).rowCount,1);
+  }finally{await worker?.catch(()=>{});}
+ },{manualRoundConsumption:true,ticketReopenRoundsEnabled:true});
 });

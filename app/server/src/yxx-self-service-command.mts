@@ -1,3 +1,4 @@
+import {isPostgresDeadlock} from './platform/postgres-pool.mjs';
 import type {IncomingMessage} from 'node:http';
 import type {PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {YxxProfile} from './p2-g2-yixiaoxiu-contract.mjs';
@@ -165,7 +166,7 @@ export function createYxxMemberCommandContext({ store, feedbackStore = null,h5Li
     if (!['SUBMIT', 'SUPPLEMENT','FEEDBACK','URGE','EVALUATION'].includes(kind)) fail('YXX_COMMAND_INPUT_INVALID');
     const safeInput = snapshotP2015Json(input) as RawAuth | null;
     let auth:RawAuth|null;
-    try { auth = snapshotP2015Json(await authenticate(request)) as RawAuth | null; } catch(error) { preserveUnavailable(error);fail('YXX_AUTH_REQUIRED'); }
+    try { auth = snapshotP2015Json(await authenticate(request)) as RawAuth | null; } catch(error) { if(isPostgresDeadlock(error))throw error;preserveUnavailable(error);fail('YXX_AUTH_REQUIRED'); }
     const context = validatedAuth(auth, profile, configuredFlags);
     if (!equalSecret(header(request, 'x-csrf-token'), context.csrf_token)) fail('YXX_CSRF_INVALID');
     const commandId = safeInput?.client_command_id;
@@ -175,13 +176,14 @@ export function createYxxMemberCommandContext({ store, feedbackStore = null,h5Li
 
   async function checkQuota(context:YxxCommandContext,value:YxxInitialRequestInput|YxxSupplementInput|YxxFeedbackInput|H5UrgeInput|H5EvaluationInput,kind:YxxQuotaInput['kind'],transaction:PostgresTransaction) {
     try { return await quota({ profile: context.profile, scope: context.scope, kind, client_command_id: value.client_command_id, transaction }) === true; }
-    catch { return false; }
+    catch(error) { if(isPostgresDeadlock(error))throw error;return false; }
   }
 
   async function verifyBeforeCommit(context:YxxCommandContext,request:IncomingMessage,transaction?:PostgresTransaction) {
     let latest:RawAuth|null;
     try { latest = snapshotP2015Json(await recheck({ request, context, ...(transaction?{transaction}:{}) })) as RawAuth|null; }
     catch (error) {
+      if(isPostgresDeadlock(error))throw error;
       if ((error as {code?:string}|null)?.code === 'YXX_MEMBER_WRITE_DISABLED' || (error as {code?:string}|null)?.code === 'YXX_COMMAND_AUTH_INVALID') throw error;
       fail('YXX_AUTH_RECHECK_FAILED');
     }

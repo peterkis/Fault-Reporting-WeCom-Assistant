@@ -1,13 +1,20 @@
+import {observeWorkbenchRequest} from './helpers/card42a-sql-observer.mjs';
+import {createRuleFirstOrchestrator} from '../app/server/src/p2-015-rule-first-orchestrator.mjs';
+import {createSafeActionExecutor,createExistingTicketCommandPort} from '../app/server/src/p2-015-safe-action-executor.mjs';
+import {createP2016GuidedJourneyStore,p2016TicketSourceIntake} from '../app/server/src/p2-016-guided-journey.mjs';
+import {createDecisionStore} from '../app/server/src/p2-015-decision-store.mjs';
+import {createManualReviewStore} from '../app/server/src/p2-015-manual-review.mjs';
+import {createServiceIntakeDecisionPort} from '../app/server/src/p2-015-service-intake-decision-port.mjs';
+import {createPilotTicketCore} from '../app/server/src/p1-005-pilot-ticket-core.mjs';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {EventEmitter,once} from 'node:events';
 import {test} from 'node:test';
-import {observeWorkbenchRequest} from './helpers/card42a-sql-observer.mjs';
 import {withWeb01Fixture} from './helpers/web01-workbench-fixture.mjs';
 import {createPilotAccessService} from '../app/server/src/p1-009-pilot-access-workbench.mjs';
 import {seedPersistedIntake} from './helpers/p2-015-postgres-harness.mjs';
 import {followSchemaReady,migrateWorkbenchFollow} from '../app/server/scripts/workbench-follow-migrate.mjs';
-import type {PostgresPool} from '../app/server/src/platform/postgres-pool.mjs';
+import {lockP2016Realtime} from '../app/server/src/p2-016-realtime-appender.mjs';
+import type {PostgresPool,PostgresTransaction} from '../app/server/src/platform/postgres-pool.mjs';
 import type {WorkbenchFollowCommand} from '../contracts/workbench_item_follow_contracts.js';
 import type {P2016EnabledRuntime} from '../app/server/src/p2-016-runtime.mjs';
 import {migrateTicketSelfHandling} from '../app/server/scripts/ticket-self-handling-migrate.mjs';
@@ -21,8 +28,11 @@ function rows(v:unknown):Record<string,unknown>[]{assert.ok(Array.isArray(v));re
 function client(f:Fixture,actor=2){
  const get=(path:string)=>fetch(f.origin+path,{headers:{cookie:f.cookies[actor]}});
  const read=async(path:string)=>{const r=await get(path);assert.equal(r.status,200,await r.clone().text());return object(await r.json());};
- const post=(path:string,body:WorkbenchFollowCommand,csrf:unknown,headers:Record<string,string>={})=>fetch(f.origin+path+'/follow',{method:'POST',headers:{cookie:f.cookies[actor],origin:f.origin,'content-type':'application/json','x-csrf-token':text(csrf),'idempotency-key':body.client_command_id,'if-match':'"'+body.expected_follow_version+'"',...headers},body:JSON.stringify(body)});
- return {get,read,post};
+ const postCommand=(path:string,body:{client_command_id:string},csrf:unknown,headers:Record<string,string>={})=>
+  fetch(f.origin+path,{method:'POST',headers:{cookie:f.cookies[actor],origin:f.origin,'content-type':'application/json','x-csrf-token':text(csrf),'idempotency-key':body.client_command_id,...headers},body:JSON.stringify(body)});
+ const post=(path:string,body:WorkbenchFollowCommand,csrf:unknown,headers:Record<string,string>={})=>
+  postCommand(path+'/follow',body,csrf,{'if-match':'"'+body.expected_follow_version+'"',...headers});
+ return {get,read,post,postCommand};
 }
 function command(detail:Record<string,unknown>,following:boolean):WorkbenchFollowCommand{
  const item=object(detail.item),attention=object(item.attention),kind=item.kind;assert.ok(kind==='ticket'||kind==='review'||kind==='intake');
@@ -67,14 +77,10 @@ test('T34 explicit intent uses exact HTTP fences and concurrent CAS, with caller
   for(const [headers,status] of [[{'idempotency-key':randomUUID()},400],[{'if-match':'"'+ '0'.repeat(64)+'"'},409],[{'x-csrf-token':'invalid'},403],[{origin:'https://attacker.invalid'},403]] as const)
    assert.equal((await http.post(path,initial,bootstrap.csrf_token,headers)).status,status);
   assert.equal((await f.pool.query('SELECT count(*)::integer AS n FROM pilot_ticket.workbench_item_follow')).rows[0]?.n,0);
-  const competing={...initial,client_command_id:randomUUID()},receipts=new EventEmitter();let started=0;
-  const {value:results}=await observeWorkbenchRequest(f.pool,()=>Promise.all([http.post(path,initial,bootstrap.csrf_token),http.post(path,competing,bootstrap.csrf_token)]),async sql=>{
-   // Both STARTED inserts must finish (and hold FK KEY SHARE) before either transaction enters lockAuthority.
-   if(sql!=='SAVEPOINT p2016_business')return;
-   if(++started===1)await once(receipts,'both',{signal:AbortSignal.timeout(5000)});
-   else receipts.emit('both');
-  });
-  assert.equal(started,2);
+  const competing={...initial,client_command_id:randomUUID()};
+  const results=await runContenders(f.pool,lockIntake(target.intake.intakeId),
+    {post:()=>http.post(path,initial,bootstrap.csrf_token),wait:intakeWait},{post:()=>http.post(path,competing,bootstrap.csrf_token),wait:streamWait},
+    (first,second)=>{assert.equal(first.receipt_write_lock,false);assert.equal(second.receipt_write_lock,false);});
   assert.deepEqual(results.map(r=>r.status).sort(),[200,409]);const winner=results[0]?.status===200?initial:competing;
   const conflict=results.find(r=>r.status===409);assert.ok(conflict);
   assert.equal(object(object(await conflict.json()).error).code,'P2_016_VERSION_CONFLICT');
@@ -89,6 +95,254 @@ test('T34 explicit intent uses exact HTTP fences and concurrent CAS, with caller
   for(const response of [await http.get(path),await http.get(path+'/follow/commands/'+winner.client_command_id),await http.post(path,winner,bootstrap.csrf_token)])assert.equal(response.status,404);
   assert.equal(rows((await http.read('/api/workbench/board?column=pending&scope=related')).items).some(item=>item.id===target.ticket.id),false);
   assert.deepEqual(await facts(f),before);
+ },{workbenchFollowEnabled:true,manualProjection:true,chronologicalTicketEvents:true});
+});
+
+async function waitForLock(pool:PostgresPool,blocker:number,statement:string) {
+  const deadline=performance.now()+5000;
+  while(performance.now()<deadline) {
+    const {rows:[waiter]}=await pool.query<{pid:number;receipt_write_lock:boolean}>(`
+      SELECT a.pid, EXISTS (
+        SELECT 1 FROM pg_locks l WHERE l.pid=a.pid AND l.granted
+          AND l.relation='pilot_ticket.ticket_command_receipt'::regclass AND l.mode='RowExclusiveLock'
+      ) AS receipt_write_lock
+      FROM pg_stat_activity a
+      WHERE a.datname=current_database() AND a.state='active' AND a.wait_event_type='Lock'
+        AND a.query LIKE $2 AND $1=ANY(pg_blocking_pids(a.pid))`,[blocker,statement]);
+    if(waiter)return waiter;
+  }
+  assert.fail('No command blocked on '+statement+' behind backend '+blocker);
+}
+
+const intakeWait='SELECT id FROM intake.service_intake % FOR NO KEY UPDATE';
+const streamWait='SELECT pg_advisory_xact_lock(%CONVERSATION_WORKBENCH%';
+const lockIntake=(id:string)=>(tx:PostgresTransaction)=>tx.query('SELECT id FROM intake.service_intake WHERE id=$1::uuid FOR NO KEY UPDATE',[id]);
+
+type Waiter=Awaited<ReturnType<typeof waitForLock>>;
+type CompetingRequest={post:()=>Promise<Response>;wait:string};
+async function runContenders(pool:PostgresPool,hold:(tx:PostgresTransaction)=>Promise<unknown>,
+  first:CompetingRequest,second:CompetingRequest,observe:(a:Waiter,b:Waiter)=>void|Promise<void>){
+  const holder=await pool.connect();
+  let requestA:Promise<Response>|undefined,requestB:Promise<Response>|undefined;
+  try{
+    await holder.query('BEGIN');
+    await hold(holder);
+    const {rows:[backend]}=await holder.query<{pid:number}>('SELECT pg_backend_pid() AS pid');
+    assert.ok(backend);
+    requestA=first.post();void requestA.catch(()=>{});
+    const waitingA=await waitForLock(pool,backend.pid,first.wait);
+    requestB=second.post();void requestB.catch(()=>{});
+    const waitingB=await waitForLock(pool,waitingA.pid,second.wait);
+    await observe(waitingA,waitingB);
+  }finally{
+    try{await holder.query('ROLLBACK');}finally{holder.release();}
+    await Promise.allSettled([requestA,requestB]);
+  }
+  const responses=[await requestA,await requestB] as const;
+  return responses;
+}
+
+for(const samePrincipal of [true,false]) {
+  const scenario=samePrincipal?'the stale command records a version conflict':'both operators commit their personal Follow';
+  test('T34 Follow locks the intake before the receipt and '+scenario,{timeout:30000},async()=>{
+    await withWeb01Fixture(async(f:Fixture)=>{
+      const target=f.tickets[1];assert.ok(target);
+      const path='/api/workbench/items/ticket/'+target.ticket.id;
+      const first=client(f,2),second=client(f,samePrincipal?2:0);
+      const firstSession=await first.read('/api/lifecycle/bootstrap'),secondSession=await second.read('/api/lifecycle/bootstrap');
+      const a=command(await first.read(path),true),b=command(await second.read(path),true);
+      const firstId=text(firstSession.principal_id),secondId=text(secondSession.principal_id);
+      assert.notEqual(a.client_command_id,b.client_command_id);
+      assert.equal(firstId===secondId,samePrincipal);
+      assert.equal(a.expected_follow_version===b.expected_follow_version,samePrincipal);
+
+      const [responseA,responseB]=await runContenders(f.pool,lockIntake(target.intake.intakeId),
+        {post:()=>first.post(path,a,firstSession.csrf_token),wait:intakeWait},
+        {post:()=>second.post(path,b,secondSession.csrf_token),wait:streamWait},async(waitingA,waitingB)=>{
+          // Even an uncommitted receipt INSERT would retain the table's RowExclusiveLock.
+          assert.equal(waitingA.receipt_write_lock,false);
+          assert.equal(waitingB.receipt_write_lock,false);
+          assert.equal((await f.pool.query('SELECT id FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$1::uuid',[b.client_command_id])).rowCount,0);
+        });
+      assert.equal(responseA.status,200,await responseA.clone().text());
+      assert.equal(responseB.status,samePrincipal?409:200,await responseB.clone().text());
+      if(samePrincipal)assert.deepEqual(await responseB.json(),{error:{code:'P2_016_VERSION_CONFLICT',retryable:false}});
+
+      const follows=await f.pool.query(`SELECT principal_id,following,row_version::text FROM pilot_ticket.workbench_item_follow
+        WHERE source_intake_id=$1::uuid ORDER BY principal_id`,[target.intake.intakeId]);
+      const owners=samePrincipal?[firstId]:[firstId,secondId].sort();
+      assert.deepEqual(follows.rows,owners.map(principal_id=>({principal_id,following:true,row_version:'1'})));
+      const receipts=await f.pool.query(`SELECT client_command_id,actor_principal_id,state,error_code FROM pilot_ticket.ticket_command_receipt
+        WHERE command_type='WORKBENCH_ITEM_FOLLOW' AND source_intake_id=$1::uuid
+        ORDER BY (client_command_id=$2::uuid) DESC`,[target.intake.intakeId,a.client_command_id]);
+      assert.deepEqual(receipts.rows,[
+        {client_command_id:a.client_command_id,actor_principal_id:firstId,state:'COMMITTED',error_code:null},
+        {client_command_id:b.client_command_id,actor_principal_id:secondId,state:samePrincipal?'FAILED':'COMMITTED',error_code:samePrincipal?'P2_016_VERSION_CONFLICT':null}
+      ]);
+    },{workbenchFollowEnabled:true,manualProjection:true,chronologicalTicketEvents:true});
+  });
+}
+
+async function projectReviewMaterial(f:Fixture){
+  const initial=await f.runtime.coordinator.backlog(),limit=Math.ceil(initial.total/f.runtime.coordinator.batchSize)+3;
+  for(let step=0;step<limit;step++){
+    const incoming=await f.runtime.coordinator.runOnce(),material=await f.runtime.realtimeProjector.runOnce({limit:100});
+    assert.ok(incoming.streams.every(stream=>stream.failures.length===0));
+    if(!incoming.processed&&!material.processed&&(await f.runtime.coordinator.backlog()).total===0)return;
+  }
+  assert.fail('Review material projection did not settle');
+}
+
+for(const sameUuid of [true,false])for(const followFirst of [true,false]){
+  test('T34 '+(sameUuid?'same UUID':'distinct UUIDs')+' Follow and Resolve-and-Start on one Review with '+(followFirst?'Follow':'Resolve-and-Start')+' first',{timeout:30000},async()=>{
+    await withWeb01Fixture(async(f:Fixture)=>{
+      const http=client(f,0),session=await http.read('/api/lifecycle/bootstrap');
+      const source=await seedPersistedIntake({pool:f.pool,requestType:'INCIDENT',status:'RECEIVED',text:'（合成）网络交换机故障，整个合成病区网络已中断。人工已经核实为明确故障。'});
+      await projectReviewMaterial(f);
+      await f.processReviewIntake(source.intakeId);
+      await projectReviewMaterial(f);
+      const {rows:[review]}=await f.pool.query<{id:string}>("SELECT id FROM intake.manual_review_item WHERE service_intake_id=$1::uuid AND status='PENDING'",[source.intakeId]);
+      assert.ok(review);
+      const reviewPath='/api/manual-reviews/'+review.id,followPath='/api/workbench/items/review/'+review.id;
+      const detail=await http.read(reviewPath),context=await http.read(reviewPath+'/resolve-and-start-context');
+      assert.equal(context.expected_ticket,null);assert.equal(context.allowed,true);
+      const follow=command(await http.read(followPath),true);assert.deepEqual(follow.canonical_item,{kind:'review',id:review.id});
+      const start={client_command_id:sameUuid?follow.client_command_id:randomUUID(),expected_row_version:text(detail.row_version),expected_material_basis:text(object(detail.material_basis).current_hash),
+        resolution_code:'CONFIRM_TICKET_ELIGIBLE',resolution_reason_code:'HUMAN_CONFIRMED',expected_ticket:null,resolver_team_id:'PILOT_IT',communication_choice:'RETAIN_CURRENT',sessions:[]};
+      const postFollow=()=>http.post(followPath,follow,session.csrf_token);
+      const postStart=()=>http.postCommand(reviewPath+'/resolve-and-start',start,session.csrf_token,{'if-match':'"'+start.expected_row_version+'"'});
+      const responses=await runContenders(f.pool,lockP2016Realtime,
+        {post:followFirst?postFollow:postStart,wait:streamWait},{post:followFirst?postStart:postFollow,wait:streamWait},
+        (first,second)=>{assert.equal(first.receipt_write_lock,false);assert.equal(second.receipt_write_lock,false);});
+      if(sameUuid){
+        assert.equal(responses[0].status,200,await responses[0].clone().text());
+        assert.equal(responses[1].status,409,await responses[1].clone().text());
+        assert.deepEqual(await responses[1].json(),{error:{code:'P2_016_COMMAND_CONFLICT',retryable:false}});
+        assert.equal((await f.pool.query('SELECT id FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$1',[follow.client_command_id])).rowCount,1);
+        return;
+      }
+      const started=responses[followFirst?1:0],followed=responses[followFirst?0:1];
+      assert.equal(started.status,200,await started.clone().text());
+      const resolved=object(await started.json());assert.equal(resolved.status,'RESOLVED');assert.equal(resolved.review_id,review.id);
+      assert.equal(followed.status,followFirst?200:409,await followed.clone().text());
+      if(!followFirst)assert.deepEqual(await followed.json(),{error:{code:'P2_016_VERSION_CONFLICT',retryable:false}});
+      const attention=object(object((await http.read('/api/workbench/items/ticket/'+text(resolved.ticket_id))).item).attention);
+      assert.equal(attention.following,followFirst);
+      assert.equal((await http.read(followPath+'/follow/commands/'+follow.client_command_id)).state,followFirst?'COMMITTED':'FAILED');
+    },{workbenchFollowEnabled:true,workbenchManualReviewEnabled:true,workbenchReviewResolveAndStartEnabled:true,ticketSelfHandlingEnabled:true,
+      ticketConversationSelfHandlingEnabled:true,ticketSelfHandlingWebSource:false,manualProjection:true,chronologicalTicketEvents:true});
+  });
+}
+
+for(const followFirst of [false,true]){
+ test('T34 Follow and Manual Report share a UUID with '+(followFirst?'Follow':'Manual Report')+' first',{timeout:30000},async()=>{
+  await withWeb01Fixture(async(f:Fixture)=>{
+    const target=f.tickets[1];assert.ok(target);
+    const http=client(f,0),session=await http.read('/api/lifecycle/bootstrap'),path='/api/workbench/items/ticket/'+target.ticket.id;
+    const follow=command(await http.read(path),true);
+    const report={schema_version:1,client_command_id:follow.client_command_id,source:'PHONE',description:'（合成）电话报修：打印机无法打印。',
+      location:{text:null,unknown:true},reporter:{verification:'UNVERIFIED',name:'合成报修人',contact:'内线1234',department:'合成科室'}};
+    const postReport=()=>http.postCommand('/api/workbench/reports',report,session.csrf_token);
+    const postFollow=()=>http.post(path,follow,session.csrf_token);
+    const [accepted,conflict]=await runContenders(f.pool,lockP2016Realtime,
+      {post:followFirst?postFollow:postReport,wait:streamWait},{post:followFirst?postReport:postFollow,wait:streamWait},
+      (first,second)=>{assert.equal(first.receipt_write_lock,false);assert.equal(second.receipt_write_lock,false);});
+    assert.equal(accepted.status,followFirst?200:202,await accepted.clone().text());
+    assert.equal(conflict.status,409,await conflict.clone().text());
+    assert.deepEqual(await conflict.json(),{error:{code:'P2_016_COMMAND_CONFLICT',retryable:false}});
+    const receipt=await f.pool.query('SELECT command_type,state FROM pilot_ticket.ticket_command_receipt WHERE command_scope=$1 AND client_command_id=$2::uuid',
+      ['P2_016:'+text(session.principal_id),follow.client_command_id]);
+    assert.deepEqual(receipt.rows,[{command_type:followFirst?'WORKBENCH_ITEM_FOLLOW':'WORKBENCH_MANUAL_REPORT',state:'COMMITTED'}]);
+    assert.equal(object(object((await http.read(path)).item).attention).following,followFirst);
+  },{workbenchFollowEnabled:true,workbenchManualReportsEnabled:true,manualProjection:true,chronologicalTicketEvents:true});
+ });
+}
+
+test('T34 Intake retention expires after Follow begins waiting and before its receipt',{timeout:30000},async()=>{
+  await withWeb01Fixture(async(f:Fixture)=>{
+    const http=client(f,0),session=await http.read('/api/lifecycle/bootstrap');
+    const source=await seedPersistedIntake({pool:f.pool,text:'（合成）待判断受理材料。'}),path='/api/workbench/items/intake/'+source.intakeId;
+    const follow=command(await http.read(path),true);
+    const holder=await f.pool.connect();
+    let pending:Promise<Response>|undefined;
+    try{
+      await holder.query('BEGIN');await lockIntake(source.intakeId)(holder);
+      const {rows:[backend]}=await holder.query<{pid:number}>('SELECT pg_backend_pid() AS pid');assert.ok(backend);
+      pending=http.post(path,follow,session.csrf_token);void pending.catch(()=>{});
+      const waiting=await waitForLock(f.pool,backend.pid,intakeWait);assert.equal(waiting.receipt_write_lock,false);
+      // Pick the cutoff after the wait is observed, so transaction-start time must still pass it.
+      const deadline=await holder.query<{epoch:string}>(`WITH cutoff AS (SELECT (platform.physical_epoch_ms()/1000+1)*1000 AS epoch)
+        UPDATE intake.service_intake SET retention_until_epoch_ms=cutoff.epoch,retention_until=platform.local_from_epoch_ms(cutoff.epoch)
+        FROM cutoff WHERE id=$1::uuid RETURNING cutoff.epoch::text`,[source.intakeId]);
+      const epoch=deadline.rows[0]?.epoch;assert.ok(epoch);
+      const until=performance.now()+5000;
+      let expired=false;
+      while(!expired&&performance.now()<until){
+        expired=(await holder.query<{expired:boolean}>('SELECT platform.physical_epoch_ms()>=$1::bigint AS expired',[epoch])).rows[0]?.expired===true;
+      }
+      assert.equal(expired,true);
+      await holder.query('COMMIT');
+    }finally{
+      try{await holder.query('ROLLBACK');}finally{holder.release();}
+      await pending?.catch(()=>{});
+    }
+    const response=await pending;assert.equal(response.status,404,await response.clone().text());
+    assert.deepEqual(await response.json(),{error:{code:'P2_016_NOT_FOUND',retryable:false}});
+    assert.equal((await http.get(path)).status,404);
+    assert.equal((await f.pool.query('SELECT id FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$1::uuid',[follow.client_command_id])).rowCount,0);
+    assert.equal((await f.pool.query('SELECT principal_id FROM pilot_ticket.workbench_item_follow WHERE source_intake_id=$1::uuid',[source.intakeId])).rowCount,0);
+  },{workbenchFollowEnabled:true,manualProjection:true,chronologicalTicketEvents:true});
+});
+
+test('T34 guided Review resolution and Ticket Follow include the distinct Ticket source before either receipt', {timeout:30000},async()=>{
+ await withWeb01Fixture(async(f:Fixture)=>{
+  const target=f.tickets[0];assert.ok(target);
+  const direct=await seedPersistedIntake({pool:f.pool,chatType:'single',requestType:'INCIDENT',status:'RECEIVED',text:'（合成）交换机故障，已核实整个病区的网络中断。'});
+  await projectReviewMaterial(f);
+  assert.notEqual(direct.intakeId,target.intake.intakeId);
+  await f.pool.query(`INSERT INTO intake.channel_leg(journey_id,leg_ordinal,leg_type,source_intake_id,conversation_session_id,origin_channel_message_id,provider_context_hash,channel_identity_hash,reporter_identity_hash,opened_at)
+    SELECT j.id,2,'DIRECT_GUIDED',$1::uuid,s.id,$2::bigint,repeat('a',64),repeat('b',64),j.reporter_identity_hash,platform.local_now()
+    FROM intake.contact_journey j LEFT JOIN conversation.session s ON s.service_intake_id=$1::uuid WHERE j.origin_intake_id=$3::uuid`,[direct.intakeId,direct.messageId,target.intake.intakeId]);
+  const decisions=createDecisionStore({sourceWindowScope:'CHANNEL_LEG'});
+  const producer=createRuleFirstOrchestrator({pool:f.pool,identityHmacKey:'web01-only-synthetic-identity-key',journeyStore:createP2016GuidedJourneyStore(),decisionStore:decisions,
+    safeActionExecutor:createSafeActionExecutor({intakeDecisionPort:createServiceIntakeDecisionPort(),ticketCommandPort:createExistingTicketCommandPort({ticketCore:createPilotTicketCore({pool:f.pool})}),manualReviewStore:createManualReviewStore(),decisionStore:decisions}),
+    ruleEngine:{catalog_version:'GUIDED_FIXTURE',rule_set_version:'GUIDED_FIXTURE',evaluate(){throw new Error('（合成）manual review');}}});
+  await producer.processPersistedIntake({service_intake_id:direct.intakeId,feature_flags:{RULE_FIRST_ORCHESTRATION_ENABLED:true,MANUAL_REVIEW_QUEUE_ENABLED:true}});
+  await projectReviewMaterial(f);
+  const {rows:[review]}=await f.pool.query<{id:string}>("SELECT id FROM intake.manual_review_item WHERE service_intake_id=$1 AND status='PENDING'",[direct.intakeId]);assert.ok(review);
+  const db=await f.pool.connect();try{assert.equal(await p2016TicketSourceIntake({transaction:db,intakeId:direct.intakeId}),target.intake.intakeId);}finally{db.release();}
+  const http=client(f,0),session=await http.read('/api/lifecycle/bootstrap'),reviewPath='/api/manual-reviews/'+review.id,path='/api/workbench/items/ticket/'+target.ticket.id;
+  const material=await http.read(reviewPath),context=await http.read(reviewPath+'/resolve-and-start-context');assert.equal(object(context.expected_ticket).ticket_id,target.ticket.id);assert.equal(context.allowed,true);
+  const follow=command(await http.read(path),true),start={client_command_id:randomUUID(),expected_row_version:text(material.row_version),expected_material_basis:text(object(material.material_basis).current_hash),expected_ticket:context.expected_ticket,
+    resolution_code:'CONFIRM_TICKET_ELIGIBLE',resolution_reason_code:'HUMAN_CONFIRMED',resolver_team_id:'PILOT_IT',communication_choice:'RETAIN_CURRENT',sessions:[]};
+  const [started,followed]=await runContenders(f.pool,lockIntake(target.intake.intakeId),
+    {post:()=>http.postCommand(reviewPath+'/resolve-and-start',start,session.csrf_token,{'if-match':'"'+start.expected_row_version+'"'}),wait:intakeWait},
+    {post:()=>http.post(path,follow,session.csrf_token),wait:streamWait},(first,second)=>{assert.equal(first.receipt_write_lock,false);assert.equal(second.receipt_write_lock,false);});
+  assert.equal(started.status,200,await started.clone().text());assert.equal(object(await started.json()).ticket_id,target.ticket.id);
+  assert.equal(followed.status,200,await followed.clone().text());
+  assert.deepEqual((await f.pool.query('SELECT t.status,r.status AS review FROM pilot_ticket.ticket t,intake.manual_review_item r WHERE t.id=$1 AND r.id=$2',[target.ticket.id,review.id])).rows,[{status:'IN_PROGRESS',review:'RESOLVED'}]);
+  assert.equal((await f.pool.query('SELECT id FROM pilot_ticket.ticket WHERE source_intake_id=$1',[direct.intakeId])).rowCount,0);
+ },{manualProjection:true,workbenchFollowEnabled:true,workbenchManualReviewEnabled:true,workbenchReviewResolveAndStartEnabled:true,ticketSelfHandlingEnabled:true,ticketSelfHandlingWebSource:false,chronologicalTicketEvents:true});
+});
+
+test('T34 SQLSTATE 40P01 rolls back the entire command and allows the same UUID to execute',async()=>{
+ await withWeb01Fixture(async(f:Fixture)=>{
+  const target=f.tickets[1];assert.ok(target);
+  const http=client(f),session=await http.read('/api/lifecycle/bootstrap'),path='/api/workbench/items/ticket/'+target.ticket.id;
+  const intent=command(await http.read(path),true);
+  let injections=0;
+  const {value:failed}=await observeWorkbenchRequest(f.pool,()=>http.post(path,intent,session.csrf_token),async(sql,owner)=>{
+    if(sql.trimStart().startsWith('INSERT INTO pilot_ticket.workbench_item_follow')){
+      injections++;await owner.query("DO $$ BEGIN RAISE EXCEPTION '（合成）deadlock' USING ERRCODE='40P01'; END $$");
+    }
+  });
+  assert.equal(injections,1);
+  assert.equal(failed.status,503,await failed.clone().text());assert.deepEqual(await failed.json(),{error:{code:'WORKBENCH_STORAGE_FAILED',retryable:true}});
+  assert.equal((await f.pool.query('SELECT id FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$1',[intent.client_command_id])).rowCount,0);
+  assert.equal((await f.pool.query('SELECT principal_id FROM pilot_ticket.workbench_item_follow WHERE source_intake_id=$1',[target.intake.intakeId])).rowCount,0);
+  const retry=await http.post(path,intent,session.csrf_token);assert.equal(retry.status,200,await retry.clone().text());
+  const replay=await http.post(path,intent,session.csrf_token);assert.equal(replay.status,200);const executed=object(await retry.json());assert.equal(executed.replayed,false);assert.deepEqual(await replay.json(),{...executed,replayed:true});
+  assert.deepEqual((await f.pool.query('SELECT state FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$1',[intent.client_command_id])).rows,[{state:'COMMITTED'}]);
  },{workbenchFollowEnabled:true,manualProjection:true,chronologicalTicketEvents:true});
 });
 

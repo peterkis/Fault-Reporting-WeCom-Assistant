@@ -1,3 +1,4 @@
+import {propagateCommandDeadlock} from './platform/postgres-pool.mjs';
 import type { PostgresTransaction } from './platform/postgres-pool.mjs';
 
 export interface WorkbenchPrincipal {
@@ -92,7 +93,7 @@ export function createPilotWorkbenchAuthorizationAdapter({ pool }: { pool?: Post
   async function resolvePrincipal(authContext: unknown, { queryable = pool as PostgresTransaction }: { queryable?: PostgresTransaction } = {}) {
     if (!authContext || typeof authContext !== 'object') return null;
     // UUID validation in loadPrincipal rejects an absent or malformed identifier.
-    try { return await loadPrincipal(queryable, (authContext as { principal_id?: unknown }).principal_id); } catch { return null; }
+    try { return await loadPrincipal(queryable, (authContext as { principal_id?: unknown }).principal_id); } catch(error) { propagateCommandDeadlock(error);return null; }
   }
 
   async function getSessionAccess({ principal, sessionId, queryable = pool as PostgresTransaction }: { principal: WorkbenchPrincipal; sessionId: string; queryable?: PostgresTransaction }) {

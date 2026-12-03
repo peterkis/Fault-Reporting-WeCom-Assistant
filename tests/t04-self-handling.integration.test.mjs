@@ -1,3 +1,5 @@
+import {observeBlockedQuery,withParentTimeout} from './helpers/card42b-parent-prelock-timeout.mjs';
+import {observeWorkbenchRequest} from './helpers/card42a-sql-observer.mjs';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {test} from 'node:test';
@@ -24,6 +26,69 @@ async function httpCommands({origin,cookies},index=0){
   return {get,post,command};
 }
 
+for(const [setting,state] of [['lock_timeout','55P03'],['statement_timeout','57014']])test('Ticket parent prelock '+state+' rolls back and allows the same UUID to execute and replay',async()=>{
+  await withWeb01Fixture(async fixture=>{
+    const {get,post,command}=await httpCommands(fixture),id=fixture.tickets[0].ticket.id,path='/api/tickets/'+id;
+    const before=await get(path),intent=command(before.value.version),send=()=>post(id,'take-and-start',intent);
+    assert.equal(before.status,200);
+    const receipts=()=>fixture.pool.query('SELECT state FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$1',[intent.client_command_id]);
+    await withParentTimeout(fixture.pool,gate=>gate.query('SELECT id FROM pilot_ticket.ticket WHERE id=$1 FOR NO KEY UPDATE',[id]),
+      /^SELECT id FROM pilot_ticket\.ticket WHERE id=\$1::uuid FOR NO KEY UPDATE$/u,setting,send,async failed=>{
+        assert.deepEqual(failed,{status:503,value:{error:{code:'WORKBENCH_STORAGE_FAILED',retryable:true}}});
+        assert.equal((await receipts()).rowCount,0);assert.deepEqual(await get(path),before);
+      });
+    const retry=await send();assert.equal(retry.status,200);assert.equal(retry.value.replayed,false);
+    assert.deepEqual(await send(),{status:200,value:{...retry.value,replayed:true}});
+    assert.deepEqual((await receipts()).rows,[{state:'COMMITTED'}]);
+  },{ticketSelfHandlingEnabled:true,manualProjection:true});
+});
+
+test('T04 disabling the resolver team during the Ticket wait refuses a stale self-take without a receipt',async()=>{
+  await withWeb01Fixture(async fixture=>{
+    const {get,post,command}=await httpCommands(fixture),id=fixture.tickets[0].ticket.id,path='/api/tickets/'+id;
+    const before=await get(path);assert.ok(before.value.allowed_actions.includes('take-and-start'));
+    const intent=command(before.value.version+1),gate=await fixture.pool.connect();let pending;
+    try{
+      await gate.query('BEGIN');await gate.query('SELECT id FROM pilot_ticket.ticket WHERE id=$1 FOR NO KEY UPDATE',[id]);
+      pending=post(id,'take-and-start',intent);void pending.catch(()=>{});
+      await observeBlockedQuery(gate,/^SELECT id FROM pilot_ticket\.ticket WHERE id=\$1::uuid FOR NO KEY UPDATE$/u);
+      assert.equal((await gate.query('UPDATE pilot_ticket.resolver_team SET is_active=false WHERE team_id=$1 AND is_active',[before.value.resolver_team_id])).rowCount,1);
+      await gate.query('COMMIT');
+      assert.deepEqual(await pending,{status:403,value:{error:{code:'P2_016_FORBIDDEN',retryable:false}}});
+      assert.equal((await gate.query('SELECT 1 FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$1',[intent.client_command_id])).rowCount,0);
+      const after=await get(path);assert.equal(after.status,200);assert.equal(after.value.version,before.value.version);
+      assert.equal(after.value.status,before.value.status);assert.equal(after.value.assignee_id,before.value.assignee_id);
+    }finally{await gate.query('ROLLBACK');gate.release();await pending;}
+  },{ticketSelfHandlingEnabled:true,manualProjection:true});
+});
+
+test('parent-timeout mapping excludes the stream wait and the same parent SQL after the receipt',async()=>{
+  await withWeb01Fixture(async fixture=>{
+    const {get,post,command}=await httpCommands(fixture),id=fixture.tickets[0].ticket.id,intent=command((await get('/api/tickets/'+id)).value.version);
+    const send=()=>post(id,'take-and-start',intent),unchanged={status:500,value:{error:{code:'WORKBENCH_STORAGE_FAILED',retryable:true}}};
+    await withParentTimeout(fixture.pool,gate=>gate.query("SELECT pg_advisory_xact_lock(hashtextextended('P2_003_REALTIME_STREAM:CONVERSATION_WORKBENCH',0))"),
+      /^SELECT pg_advisory_xact_lock\(hashtextextended\('P2_003_REALTIME_STREAM:CONVERSATION_WORKBENCH'/u,'lock_timeout',send,failed=>assert.deepEqual(failed,unchanged));
+    const path='/api/intakes/'+fixture.waiting.intakeId,version=(await get(path+'/closure-context')).value.version,body={client_command_id:randomUUID(),expected_version:version,reason_code:'OTHER',note:'发现查询不映射父行超时（合成）'};
+    const csrf=(await get('/api/lifecycle/bootstrap')).value.csrf_token;
+    const close=()=>fetch(fixture.origin+path+'/close',{method:'POST',headers:{cookie:fixture.cookies[0],origin:fixture.origin,'content-type':'application/json','x-csrf-token':csrf,'idempotency-key':body.client_command_id,'if-match':'"'+version+'"'},body:JSON.stringify(body)});
+    await withParentTimeout(fixture.pool,gate=>gate.query('LOCK TABLE intake.manual_review_item IN ACCESS EXCLUSIVE MODE'),
+      /^SELECT j\.id FROM intake\.contact_journey j WHERE/u,'lock_timeout',close,async failed=>{
+        assert.equal(failed.status,500);assert.deepEqual(await failed.json(),unchanged.value);
+        assert.equal((await fixture.pool.query('SELECT id FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$1',[body.client_command_id])).rowCount,0);
+      });
+    assert.equal((await close()).status,200);
+    let receipt=false,injections=0;
+    const after=await observeWorkbenchRequest(fixture.pool,send,async(sql,owner)=>{
+      if(sql.startsWith('INSERT INTO pilot_ticket.ticket_command_receipt'))receipt=true;
+      if(receipt&&sql==='SELECT id FROM pilot_ticket.ticket WHERE id=$1::uuid FOR NO KEY UPDATE'){
+        injections++;await owner.query("DO $guard$ BEGIN RAISE EXCEPTION '（合成）post-receipt' USING ERRCODE='57014'; END $guard$");
+      }
+    });
+    assert.equal(injections,1);assert.deepEqual(after.value,unchanged);
+    assert.equal((await fixture.pool.query('SELECT id FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$1',[intent.client_command_id])).rowCount,0);
+  },{ticketSelfHandlingEnabled:true,manualProjection:true});
+});
+
 test('Ticket-only self handling atomically accepts and starts in one identified HTTP command',async()=>{
   await withWeb01Fixture(async({origin,cookies,tickets,principals,pool,databaseUrl})=>{
     const get=path=>fetch(origin+path,{headers:{cookie:cookies[0]}});
@@ -36,6 +101,20 @@ test('Ticket-only self handling atomically accepts and starts in one identified 
     assert.ok(before.allowed_actions.includes('take-and-start'));
     const body={client_command_id:randomUUID(),expected_version:before.version,reason_code:'WORKBENCH_SELF_HANDLING',resolver_team_id:before.resolver_team_id};
     const post=()=>fetch(origin+'/api/tickets/'+ticketId+'/take-and-start',{method:'POST',headers:{cookie:cookies[0],origin,'content-type':'application/json','idempotency-key':body.client_command_id,'if-match':'"'+body.expected_version+'"','x-csrf-token':bootstrap.csrf_token},body:JSON.stringify(body)});
+    for(const stage of ['preflight','business','principal']){
+      let business=false,injections=0;
+      const {value:failed}=await observeWorkbenchRequest(pool,post,async(sql,owner)=>{
+        if(sql==='SAVEPOINT p2016_business')business=true;
+        const target=stage==='principal'?sql.includes('FROM pilot_ticket.pilot_principal AS p'):sql==='SELECT 1 FROM platform.schema_migration WHERE migration_id=$1';
+        if(!injections&&business===(stage!=='preflight')&&target){
+          injections++;await owner.query("DO $s4$ BEGIN RAISE EXCEPTION '（合成）readiness' USING ERRCODE='40P01'; END $s4$");
+        }
+      });
+      assert.equal(injections,1);assert.equal(failed.status,503);
+      assert.deepEqual(await failed.json(),{error:{code:'WORKBENCH_STORAGE_FAILED',retryable:true}});
+      assert.equal((await pool.query('SELECT id FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$1',[body.client_command_id])).rowCount,0);
+      assert.deepEqual(await (await get('/api/tickets/'+ticketId)).json(),before);
+    }
     const response=await post();assert.equal(response.status,200);const receipt=await response.json();
     const after=await (await get('/api/tickets/'+ticketId)).json();
     assert.equal(after.status,'IN_PROGRESS');assert.equal(after.assignee_id,principals[0].id);assert.equal(after.version,4);
@@ -248,4 +327,73 @@ await withWeb01Fixture(async f=>{
  }finally{await auth.close();}
 },{ticketSelfHandlingEnabled:true});
 
+});
+
+test('T04 official logout during the Ticket wait denies fresh take-and-start and stored replay',async()=>{
+  for(const replay of [false,true])await withWeb01Fixture(async f=>{
+    const cookie=f.cookies[0],id=f.tickets[0].ticket.id,path=f.backendOrigin+'/api/tickets/'+id;
+    const bootstrap=await fetch(f.backendOrigin+'/api/lifecycle/bootstrap',{headers:{cookie}});
+    assert.equal(bootstrap.status,200);
+    const csrf=(await bootstrap.json()).csrf_token,detail=await (await fetch(path,{headers:{cookie}})).json();
+    const command={client_command_id:randomUUID(),expected_version:detail.version,reason_code:'WORKBENCH_SELF_HANDLING',resolver_team_id:detail.resolver_team_id};
+    const headers={cookie,origin:f.origin,'x-csrf-token':csrf};
+    const send=()=>fetch(path+'/take-and-start',{method:'POST',headers:{...headers,'content-type':'application/json',
+      'idempotency-key':command.client_command_id,'if-match':'"'+detail.version+'"'},body:JSON.stringify(command)});
+    if(replay){const original=await send();assert.equal(original.status,200);assert.equal((await original.json()).replayed,false);}
+    const facts=async()=>(await f.pool.query(`SELECT t.status,t.version,t.assignee_id,t.current_handling_cycle_id,
+      (SELECT count(*)::int FROM pilot_ticket.ticket_event e WHERE e.ticket_id=t.id) AS events,
+      (SELECT count(*)::int FROM pilot_ticket.ticket_handling_cycle c WHERE c.ticket_id=t.id) AS cycles,
+      (SELECT to_jsonb(r) FROM pilot_ticket.ticket_command_receipt r WHERE r.client_command_id=$2) AS receipt
+      FROM pilot_ticket.ticket t WHERE t.id=$1`,[id,command.client_command_id])).rows[0];
+    const before=await facts(),gate=await f.pool.connect();let pending;
+    assert.equal(before.receipt?.state??null,replay?'COMMITTED':null);
+    try{
+      await gate.query('BEGIN');await gate.query('SELECT id FROM pilot_ticket.ticket WHERE id=$1 FOR NO KEY UPDATE',[id]);
+      pending=send();await observeBlockedQuery(gate,/SELECT id FROM pilot_ticket\.ticket WHERE id=.*FOR NO KEY UPDATE/u);
+      const logout=await fetch(f.backendOrigin+'/workbench/logout',{method:'POST',headers});
+      assert.equal(logout.status,200);assert.deepEqual(await logout.json(),{logged_out:true});
+      await gate.query('COMMIT');
+      const denied=await pending;assert.equal(denied.status,401);
+      assert.deepEqual(await denied.json(),{error:{code:'WORKBENCH_UNAUTHENTICATED',retryable:false}});
+      assert.deepEqual(await facts(),before);
+    }finally{await gate.query('ROLLBACK');gate.release();await pending?.catch(()=>{});}
+  },{ticketSelfHandlingEnabled:true,realWorkbenchAuthentication:true});
+});
+
+test('S4 Ticket notes check the cookie session after parent wait and at both ledger exits',async()=>{
+  await withWeb01Fixture(async f=>{
+    const cookie=f.cookies[0],id=f.tickets[5].ticket.id,path=f.backendOrigin+'/api/tickets/'+id;
+    const csrf=(await (await fetch(f.backendOrigin+'/api/lifecycle/bootstrap',{headers:{cookie}})).json()).csrf_token;
+    const {version}=await (await fetch(path,{headers:{cookie}})).json();
+    const body={client_command_id:randomUUID(),expected_version:version,reason_code:'WORKBENCH_INTERNAL_NOTE',note:'核对登录会话（合成）',external_visible:false};
+    const send=()=>fetch(path+'/internal-notes',{method:'POST',headers:{cookie,origin:f.origin,'content-type':'application/json','if-match':'"'+version+'"',
+      'idempotency-key':body.client_command_id,'x-csrf-token':csrf},body:JSON.stringify(body)});
+    for(const replay of [false,true]){
+      const gate=await f.pool.connect(),byClient=new Map();let pending;
+      const observe=client=>{
+        if(byClient.has(client))return;
+        const original=client.query,sql=[];byClient.set(client,{original,sql});
+        client.query=function(...args){if(typeof args[0]==='string')sql.push(args[0]);return Reflect.apply(original,this,args);};
+      };
+      f.pool.on('acquire',observe);
+      try{
+        await gate.query('BEGIN');await gate.query('SELECT id FROM pilot_ticket.ticket WHERE id=$1 FOR NO KEY UPDATE',[id]);
+        pending=send();
+        await observeBlockedQuery(gate,/SELECT id FROM pilot_ticket\.ticket WHERE id=.*FOR NO KEY UPDATE/u);
+        await gate.query('COMMIT');
+        const value=await pending;assert.equal(value.status,200,await value.clone().text());assert.equal((await value.json()).replayed,replay);
+        const sql=[...byClient.values()].find(client=>client.sql.some(q=>q.startsWith('INSERT INTO pilot_ticket.ticket_command_receipt')))?.sql;
+        assert.ok(sql);
+        const parent=sql.findIndex(q=>q.startsWith('SELECT id FROM pilot_ticket.ticket WHERE id='));
+        const inserted=sql.findIndex(q=>q.startsWith('INSERT INTO pilot_ticket.ticket_command_receipt'));
+        const last=sql.findIndex(q=>q.includes(replay?'SELECT id::text,command_hash,state,result_snapshot':"SET state='COMMITTED'"));
+        const commit=sql.indexOf('COMMIT',last+1),current=q=>q.includes('session_guard.session_id')&&q.includes('session_guard.last_seen_epoch_ms');
+        assert.ok(parent>=0&&inserted>parent&&last>inserted&&commit>last);
+        assert.ok(sql.slice(parent+1,inserted).some(current));assert.ok(sql.slice(last+1,commit).some(current));
+      }finally{
+        f.pool.off('acquire',observe);for(const [client,{original}] of byClient)client.query=original;
+        await gate.query('ROLLBACK');gate.release();await pending?.catch(()=>{});
+      }
+    }
+  },{workbenchInternalNotesEnabled:true,realWorkbenchAuthentication:true});
 });

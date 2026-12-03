@@ -1,3 +1,4 @@
+import {observeBlockedQuery} from './helpers/card42b-parent-prelock-timeout.mjs';
 import { sourceFile } from './helpers/migration-roots.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -13,6 +14,7 @@ import { createPilotTicketCore } from '../app/server/src/p1-005-pilot-ticket-cor
 import { createTicketActionService } from '../app/server/src/p1-006-ticket-state-actions.mjs';
 import { createP2016TicketQuery } from '../app/server/src/p2-016-ticket-query.mjs';
 import { migrateCurrentBaselineWithYxx } from '../app/server/scripts/migrate-current-baseline.mjs';
+import { applyFullSchemaThrough078 } from './helpers/full-schema-migrations.mjs';
 import { withP2015IsolatedDatabase } from './helpers/p2-015-postgres-harness.mjs';
 import { assertP2016Schema } from './helpers/p2-016-schema-assert.mjs';
 
@@ -209,7 +211,7 @@ test('SS-004 accepts, processes, replays, and creates one Web Ticket through the
 
 test('SS-004 keeps insufficient input pending for details and routes rule failure to shared review', { skip: !databaseUrl, timeout: 120_000 }, async () => {
   await withP2015IsolatedDatabase({ databaseUrl, purpose: 'yxx004r', run: async ({ pool, databaseUrl: isolated }) => {
-    await migrateCurrentBaselineWithYxx({ databaseUrl: isolated });
+    await applyFullSchemaThrough078(isolated);
     const store = createYxxSelfServiceStore({ pool, scopeSecret: SECRET });
     const currentScope = scope();
     const { command, request } = commandFor(store, currentScope);
@@ -302,7 +304,8 @@ test('SS-004 keeps insufficient input pending for details and routes rule failur
     const outTarget = (await facade.listManualReviews({ authContext: { principal_id: principal.id } })).items.find((item) => item.decision_id === outDecision.rows[0].id);
     const outOfScopeResolution = await facade.resolveManualReview({ authContext: { principal_id: principal.id }, reviewId: outTarget.id,
       body: { client_command_id: randomUUID(), expected_row_version: outTarget.row_version,
-        resolution_code: 'MARK_OUT_OF_SCOPE', resolution_reason_code: 'WEB_OUT_OF_SCOPE' } });
+        resolution_code: 'MARK_OUT_OF_SCOPE', resolution_reason_code: 'OUT_OF_SCOPE_CONFIRMED',
+        reason_code: 'NOT_IT_SCOPE', secondary_reason_code: 'OUT_OF_SCOPE_CONFIRMED' } });
     assert.equal(outOfScopeResolution.ok, true);
     assert.equal((await store.getRequest({ scope: currentScope, requestRef: outReview.receipt.request_ref })).display_status, 'NOT_SERVICE');
     const staleBody = input('另一条待审核故障', { text: null, unknown: true });
@@ -402,4 +405,31 @@ test('SS-004 AC-037/038 recover accept and process commit boundaries after resta
     assert.equal((await afterRestart.processOne({ requestRef: afterAccepted.receipt.request_ref })).replayed, true);
     assert.equal((await facts(pool, afterAccepted.receipt.request_ref)).ticket_count, 1);
   } });
+});
+
+test('S4 WEB worker requires every submission from revision one through the target',async()=>{
+  await withP2015IsolatedDatabase({databaseUrl,purpose:'s4webgap',run:async({pool,databaseUrl:isolated})=>{
+    await applyFullSchemaThrough078(isolated);
+    const store=createYxxSelfServiceStore({pool,scopeSecret:SECRET}),member=scope();
+    const worker=createYxxSelfServiceOrchestrator({pool,profile:'MEMBER_SELF_SERVICE',featureFlags:{YIXIAOXIU_SELF_SERVICE_ENABLED:true,YIXIAOXIU_MY_REPORTS_ENABLED:true}});
+    for(const missing of [1,2]){
+      const {receipt}=await store.accept({scope:member,input:input('打印机无法打印（合成）')}),requestRef=receipt.request_ref;
+      for(const revision of [1,2])await store.accept({scope:member,requestRef,kind:'SUPPLEMENT',input:{schema_version:1,client_command_id:randomUUID(),expected_input_revision:String(revision),text:'补充材料（合成）'}});
+      const gate=await pool.connect();let pending;
+      try{
+        await gate.query('BEGIN');
+        await gate.query('SELECT i.id FROM intake.service_intake i JOIN intake.web_request_binding b ON b.intake_id=i.id WHERE b.request_ref=$1 FOR NO KEY UPDATE OF i',[requestRef]);
+        pending=worker.processOne({requestRef});await observeBlockedQuery(gate,/SELECT id FROM intake\.service_intake WHERE id=ANY/u);
+        const hidden=await gate.query(`UPDATE intake.web_submission s SET retention_until_epoch_ms=s.received_epoch_ms+1,
+          retention_until=platform.local_from_epoch_ms(s.received_epoch_ms+1) FROM intake.web_request_binding b
+          WHERE s.intake_id=b.intake_id AND b.request_ref=$1 AND s.input_revision=$2`,[requestRef,missing]);assert.equal(hidden.rowCount,1);
+        await gate.query('COMMIT');
+        assert.deepEqual(await pending,{processed:false,pending:true,request_ref:requestRef,error_code:'YXX_WEB_INPUT_SNAPSHOT_MISSING'});
+        const result=await pool.query(`SELECT b.processed_revision::int AS cursor,i.pilot_ticket_id,
+          (SELECT count(*)::int FROM intake.deterministic_decision WHERE service_intake_id=i.id) AS decisions
+          FROM intake.web_request_binding b JOIN intake.service_intake i ON i.id=b.intake_id WHERE b.request_ref=$1`,[requestRef]);
+        assert.deepEqual(result.rows,[{cursor:0,pilot_ticket_id:null,decisions:0}]);
+      }finally{await gate.query('ROLLBACK');gate.release();await pending?.catch(()=>{});}
+    }
+  }});
 });

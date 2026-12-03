@@ -1,3 +1,4 @@
+import {propagateCommandDeadlock} from './platform/postgres-pool.mjs';
 import type {ManualReporterDirectoryOptions,WorkbenchReporterCandidate,WorkbenchReporterCandidates,ManualReporterSelection,ManualReporterVerificationEnvelope} from '../../../contracts/workbench_reporter_candidates_contracts.js';
 import type {YxxMemberScope} from './yxx-self-service-authorization.mjs';
 import {exactP2016,failP2016,guardP2016,publicP2016,P2016_ERROR_CODES} from './p2-016-domain-contracts.mjs';
@@ -67,6 +68,7 @@ export function createWorkbenchReporterCandidates({enabled=false,directory=null}
         let raw:Input;
         try{raw=await Promise.race([settled,deadline]);}
         catch(error){
+          propagateCommandDeadlock(error);
           if(error instanceof WorkbenchError&&P2016_ERROR_CODES.includes(error.code)&&[400,403,409,503].includes(error.status))throw error;
           throw failP2016('ACTION_FAILED',503);
         }

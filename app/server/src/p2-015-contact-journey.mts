@@ -102,7 +102,7 @@ export function createContactJourneyStore() {
                 profile_resolution_status, status, row_version::text, evaluation_due_at,
                 evaluation_due_epoch_ms::text, reported_at, last_activity_at, retention_until,
                 retention_until_epoch_ms::text, reporter_identity_hash, profile_snapshot_hash
-           FROM intake.contact_journey WHERE origin_intake_id = $1::uuid FOR UPDATE`,
+           FROM intake.contact_journey WHERE origin_intake_id = $1::uuid FOR NO KEY UPDATE`,
         [value.origin_intake_id],
       );
       if (existing.rowCount === 1) {

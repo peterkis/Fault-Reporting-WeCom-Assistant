@@ -1,6 +1,11 @@
 import { types as utilTypes } from 'node:util';
 import type { LocalDate, LocalTime, LocalDateTime, PhysicalEpochMs } from '../../../../contracts/time_contracts.js';
 
+export type RetentionClock='transaction'|'physical';
+export function retentionLocalSql(clock:RetentionClock='transaction'){
+  return clock==='physical'?'platform.local_from_epoch_ms(platform.physical_epoch_ms())':'platform.local_now()';
+}
+
 export const BUSINESS_TIMEZONE = 'Asia/Shanghai';
 export const LOCAL_DATE_PATTERN = /^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/u;
 export const LOCAL_TIME_PATTERN = /^([01][0-9]|2[0-3]):[0-5][0-9]$/u;

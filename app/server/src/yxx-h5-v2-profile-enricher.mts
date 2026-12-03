@@ -1,3 +1,4 @@
+import {lockWebRequest} from './yxx-web-request-locks.mjs';
 import type {PostgresPool} from './platform/postgres-pool.mjs';
 import type {ReporterDirectoryPort} from '../../../contracts/p2_015_contracts.js';
 import type {LocalOnly} from './yxx-self-service-authorization.mjs';
@@ -49,12 +50,13 @@ export function createYxxH5ProfileEnricher({pool,scopeSecret,directoryPort,enabl
           const hash=hashReporterProfile(profile);
           const committed=await transactionP2016(pool,async tx=>{
             // Current binding and source are checked after Provider waits, before any snapshot write.
+            if(await lockWebRequest(tx,[row.request_ref,row.canonical_reporter_binding,row.source_corp_scope,row.source_app_scope],'SHARE','journey')!==row.intake_id)return false;
             const current=(await tx.query(`SELECT 1 FROM intake.web_request_binding b JOIN intake.service_intake i ON i.id=b.intake_id
               WHERE b.intake_id=$1::uuid AND b.request_ref=$2 AND b.canonical_reporter_binding=$3 AND b.source_corp_scope=$4 AND b.source_app_scope=$5 AND b.proof_ref=$6
                AND b.notify_identity_namespace='APP_OPEN_USERID' AND b.notify_recipient_id=$7 AND b.notify_proof_ref=$8
                AND b.revoked_at IS NULL AND b.retention_until_epoch_ms>platform.physical_epoch_ms() AND i.retention_until_epoch_ms>platform.physical_epoch_ms()
                AND i.source_provider='YIXIAOXIU_WEB' AND i.canonical_reporter_binding=b.canonical_reporter_binding AND i.source_app_scope=b.source_app_scope
-              FOR SHARE OF b,i`,[row.intake_id,row.request_ref,row.canonical_reporter_binding,row.source_corp_scope,row.source_app_scope,row.proof_ref,row.notify_recipient_id,row.notify_proof_ref])).rowCount===1;
+              `,[row.intake_id,row.request_ref,row.canonical_reporter_binding,row.source_corp_scope,row.source_app_scope,row.proof_ref,row.notify_recipient_id,row.notify_proof_ref])).rowCount===1;
             if(!current)return false;
             const updated=await tx.query(`UPDATE intake.contact_journey SET profile_resolution_status='RESOLVED',profile_snapshot=$2::jsonb,profile_snapshot_hash=$3,
               row_version=row_version+1,updated_at=GREATEST(updated_at,platform.local_now()) WHERE id=$1::uuid AND origin_intake_id=$4::uuid AND reporter_identity_hash=$5

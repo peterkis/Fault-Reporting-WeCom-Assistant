@@ -8,7 +8,7 @@ import {createPostgresPool} from '../src/platform/postgres-pool.mjs';
 import type {PostgresTransaction} from '../src/platform/postgres-pool.mjs';
 import {failP2016} from '../src/p2-016-domain-contracts.mjs';
 import {SERVICE_CLOSURE_MIGRATION_ID, serviceClosureChecksum} from './service-closure-migrate.mjs';
-import {FK_PREDECESSOR_COUNT_SQL, fkPredecessorParameters, readWorkbenchFkPredecessors} from './fk-indexes-migrate.mjs';
+import {FK_PREDECESSOR_COUNT_SQL, fkSourceChecksum,FK_INDEXES_MIGRATION_ID,fkPredecessorParameters, readWorkbenchFkPredecessors} from './fk-indexes-migrate.mjs';
 import {projectWorkbenchCatalog, readWorkbenchCatalog, RECEIPT_RELATION} from './workbench-readiness-catalog.mjs';
 
 export const FOLLOW_MIGRATION_ID='044_workbench_item_follow';
@@ -23,19 +23,29 @@ const BOT_MIGRATION_ID='050_bot_reporter_feedback';
 type Marker = { migration_id: string; checksum_sha256: string };
 type ReceiptMarker = Marker & { parent: boolean; fallback: boolean; prerequisite: boolean; closure: boolean };
 
-async function checksumMatches(marker: Marker): Promise<boolean> {
-  const file = new URL('../../../database/migrations/'+marker.migration_id+'.sql', import.meta.url);
-  return marker.checksum_sha256 === createHash('sha256').update(await readFile(file)).digest('hex');
+async function fileChecksum(id:string){
+  return createHash('sha256').update(await readFile(new URL('../../../database/migrations/'+id+'.sql',import.meta.url))).digest('hex');
 }
+export async function prepareFollowChecksums(){
+  const ids=[...RECEIPT_PREDECESSORS,BOT_MIGRATION_ID,CONVERSATION_DELIVERY_MIGRATION_ID,SERVICE_CLOSURE_MIGRATION_ID,FOLLOW_MIGRATION_ID,FK_INDEXES_MIGRATION_ID];
+  const results=await Promise.allSettled(ids.map(id=>id===FK_INDEXES_MIGRATION_ID?fkSourceChecksum():fileChecksum(id)));
+  return (id:string):string=>{
+    const check=results[ids.indexOf(id)];if(!check)throw Error('UNKNOWN_FOLLOW_MIGRATION');
+    if(check.status==='rejected')throw check.reason;return check.value;
+  };
+}
+type Checksums=Awaited<ReturnType<typeof prepareFollowChecksums>>;
 
 type Prerequisite = { migrationId: string; checksum: () => Promise<string> };
 type ReceiptRequest = {
+  checksums?:Checksums;
   prerequisite?: Prerequisite;
   catalogRelations?: readonly string[];
 };
 
 export async function readReadyFollowReceipt(tx: PostgresTransaction, request: ReceiptRequest = {}) {
-  const {prerequisite, catalogRelations = []} = request;
+  const {prerequisite,checksums,catalogRelations = []} = request;
+  const checksumMatches=async(marker:Marker)=>marker.checksum_sha256===(checksums?checksums(marker.migration_id):await fileChecksum(marker.migration_id));
   const parentIds = [...RECEIPT_PREDECESSORS, BOT_MIGRATION_ID];
   const markers = (await tx.query<ReceiptMarker>(
     `SELECT * FROM (
@@ -70,14 +80,14 @@ export async function readReadyFollowReceipt(tx: PostgresTransaction, request: R
   // The file and the scalar 076 marker are read at the first predecessor check.
   let fk: ReturnType<typeof readWorkbenchFkPredecessors> | undefined;
   async function priorIndexes(relations: readonly string[], rows: Record<string, unknown>[]) {
-    const project = await (fk ??= readWorkbenchFkPredecessors(tx, catalog.indexes));
+    const project = await (fk ??= readWorkbenchFkPredecessors(tx, catalog.indexes,checksums?.(FK_INDEXES_MIGRATION_ID)));
     return project(relations, rows);
   }
   let receipt;
   try {
     receipt = await normalizeServiceClosureReceiptCatalog(
       tx, projectWorkbenchCatalog(catalog, [RECEIPT_RELATION], 'receipt'), closure, {
-        closureReady: async () => checksumsMatch(closureMarkers, await serviceClosureChecksum()) && catalog.closure_present,
+        closureReady: async () => checksumsMatch(closureMarkers, (checksums?checksums(SERVICE_CLOSURE_MIGRATION_ID):await serviceClosureChecksum())) && catalog.closure_present,
         priorIndexes: rows => priorIndexes([RECEIPT_RELATION], rows),
       },
     );
@@ -111,10 +121,10 @@ export async function followReceiptSchemaReady(tx: PostgresTransaction, prerequi
   return Boolean(await readReadyFollowReceipt(tx, prerequisite ? {prerequisite} : {}));
 }
 /** Exact feature inventory. No weakening of the existing receipt resource/purpose guards. */
-export async function followSchemaReady(tx:PostgresTransaction):Promise<boolean>{
-  if (!await followReceiptSchemaReady(tx)) return false;
-  const fk = await fkPredecessorParameters(['pilot_ticket.workbench_item_follow']);
-  const sql=await readFile(SQL_URL,'utf8'),checksum=createHash('sha256').update(sql).digest('hex');
+export async function followSchemaReady(tx:PostgresTransaction,checksums?:Checksums):Promise<boolean>{
+  if (!await readReadyFollowReceipt(tx,checksums?{checksums}:{})) return false;
+  const fk = await fkPredecessorParameters(['pilot_ticket.workbench_item_follow'],checksums?.(FK_INDEXES_MIGRATION_ID));
+  const checksum=checksums?checksums(FOLLOW_MIGRATION_ID):await fileChecksum(FOLLOW_MIGRATION_ID);
   // PG18's view supplies caller-specific column visibility and the domain/base-type
   // mapping. Keep both counts on one view scan, reached only after the receipt gate.
   const row=(await tx.query<{ready:boolean}>(`SELECT

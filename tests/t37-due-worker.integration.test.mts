@@ -46,7 +46,14 @@ test('real due batches persist one safe signal per schedule revision and process
    const ticketId=await fixture.createTicket(),path='/api/tickets/'+ticketId;await set(dispatch,path,'2020-01-02 09:30:00');
    const before=await facts(dispatch,path);assert.equal(object(before.schedule.active).is_due,true);assert.equal((await signals(fixture)).length,0);
    let run=duePort(runtime);
-   assert.deepEqual(await run(),{scanned:1,emitted:1,skipped:0});
+   const holder=await fixture.pool.connect();
+   try{
+    await holder.query('BEGIN');await holder.query("SET LOCAL idle_in_transaction_session_timeout='8s'");
+    const inserted=await holder.query(`INSERT INTO pilot_ticket.ticket_command_receipt(command_scope,client_command_id,command_hash,command_type,ticket_id,actor_principal_id,expected_ticket_version)
+      SELECT command_scope,$2::uuid,command_hash,command_type,ticket_id,actor_principal_id,expected_ticket_version FROM pilot_ticket.ticket_command_receipt WHERE ticket_id=$1::uuid LIMIT 1`,[ticketId,randomUUID()]);
+    assert.equal(inserted.rowCount,1);assert.deepEqual(await run(),{scanned:1,emitted:1,skipped:0});
+    await holder.query('SELECT 1');
+   }finally{try{await holder.query('ROLLBACK');}finally{holder.release();}}
    const emitted=await signals(fixture);assert.equal(emitted.length,1);const first=emitted[0];assert.ok(first);
    assert.equal(first.aggregate_type,'TICKET');assert.equal(first.aggregate_id,ticketId);assert.equal(first.aggregate_version,String(before.ticket.version));
    assert.deepEqual({...first.payload},{ticket_id:ticketId,follow_up_schedule_version:'1',reason:'FOLLOW_UP_DUE'});

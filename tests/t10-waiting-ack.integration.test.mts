@@ -1,3 +1,4 @@
+import {observeWorkbenchRequest} from './helpers/card42a-sql-observer.mjs';
 import type {LocalMigrationDatabase} from '../app/server/src/platform/loopback-database.mjs';
 import {seedPersistedIntake} from './helpers/p2-015-postgres-harness.mjs';
 import {withWeb01Fixture} from './helpers/web01-workbench-fixture.mjs';
@@ -149,7 +150,18 @@ for(const purpose of ['ticket-restore','intake-close','intake-restore','intake-c
       paths=purpose==='ticket-history'?[{state:'HISTORY',path:path+'/closure-history'}]:[{state:'COMMITTED',path:path+'/restore/commands/'+committed},{state:'FAILED',path:path+'/restore/commands/'+failed},{state:'UNKNOWN',path:path+'/restore/commands/'+randomUUID()}];
     }else{
       const path='/api/intakes/'+f.waiting.intakeId,before=await read(path+'/closure-context'),closedId=randomUUID();
-      await post(path+'/close',{client_command_id:closedId,expected_version:cookieVersion(before.version),reason_code:'OTHER',note:'Cookie当前受理读取（合成）'});
+      const closeBody={client_command_id:closedId,expected_version:cookieVersion(before.version),reason_code:'OTHER',note:'Cookie当前受理读取（合成）'};
+      if(purpose==='intake-close'){
+        let hits=0;
+        const failed=await observeWorkbenchRequest(f.pool,()=>post(path+'/close',closeBody,503),async(sql,owner)=>{
+          if(!hits&&sql.includes('FROM pilot_ticket.workbench_auth_session s')&&sql.includes('session_token_hash')){
+            hits++;await owner.query("DO $auth$ BEGIN RAISE EXCEPTION '（合成）auth lookup' USING ERRCODE='40P01'; END $auth$");
+          }
+        });
+        assert.equal(hits,1);assert.deepEqual(failed.value,{error:{code:'WORKBENCH_STORAGE_FAILED',retryable:true}});
+        assert.equal((await f.pool.query('SELECT 1 FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$1',[closedId])).rowCount,0);
+      }
+      await post(path+'/close',closeBody);
       const closed=await read(path+'/closure-context');assert.equal(typeof closed.closure_id,'string');
       if(purpose==='intake-history')paths=[{state:'HISTORY',path:path+'/closure-history'}];
       else if(purpose==='intake-context')paths=[{state:'CONTEXT',path:path+'/closure-context'}];
@@ -208,6 +220,24 @@ test('Card 27C-A Intake close restore ACK and context reject physical expiry in 
       const post=async(path:string,body:{client_command_id:string;expected_version:number;reason_code:string;note?:string})=>{
         const response=await request(path,{method:'POST',headers:{origin:f.origin,'content-type':'application/json','x-csrf-token':String(bootstrap.csrf_token),'idempotency-key':body.client_command_id,'if-match':'"'+body.expected_version+'"'},body:JSON.stringify(body)});assert.equal(response.status,200,await response.clone().text());await response.json();
       };
+      for(const replay of [false,true])await t.test(replay?'close POST replay':'fresh close POST',async()=>{
+        expiry=null;
+        const seed=await seedPersistedIntake({pool:f.pool,text:'关闭父锁等待期间认证到期（合成）',status:'WAITING_DESCRIPTION'}),path='/api/intakes/'+seed.intakeId;
+        const before=await read(path+'/closure-context'),id=randomUUID(),body={client_command_id:id,expected_version:cookieVersion(before.version),reason_code:'OTHER',note:'会话到期（合成）'};
+        if(replay)await post(path+'/close',body);
+        const facts=async()=>(await f.pool.query('SELECT status,version,(SELECT count(*)::int FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$2) AS receipts FROM intake.service_intake WHERE id=$1',[seed.intakeId,id])).rows;
+        const original=await facts(),gate=await f.pool.connect();let pending:Promise<Response>|undefined;
+        try{
+          await gate.query('BEGIN');await gate.query('SELECT id FROM intake.service_intake WHERE id=$1 FOR NO KEY UPDATE',[seed.intakeId]);
+          const pid=(await gate.query<{pid:number}>('SELECT pg_backend_pid() AS pid')).rows[0]?.pid;assert.ok(pid);
+          expiry=String(Date.now()+2500);
+          pending=request(path+'/close',{method:'POST',headers:{origin:f.origin,'content-type':'application/json','x-csrf-token':String(bootstrap.csrf_token),'idempotency-key':id,'if-match':'"'+body.expected_version+'"'},body:JSON.stringify(body)});void pending.catch(()=>{});
+          await observeClosureReadWait(f.pool,pid,'SELECT id FROM intake.service_intake WHERE id=ANY');
+          assert.ok(Date.now()<Number(expiry));while(Date.now()<Number(expiry))await delay(20);
+          await gate.query('COMMIT');const denied=await pending;assert.equal(denied.status,403);assert.deepEqual(await denied.json(),{error:{code:'P2_016_FORBIDDEN',retryable:false}});
+          assert.deepEqual(await facts(),original);
+        }finally{await gate.query('ROLLBACK');gate.release();await pending?.catch(()=>{});expiry=null;}
+      });
       for(const purpose of ['close','restore','context'] as const)await t.test(purpose,async()=>{
         expiry=null;
         const seed=await seedPersistedIntake({pool:f.pool,text:'静态认证寿命关闭读取（合成）',status:'WAITING_DESCRIPTION'}),path='/api/intakes/'+seed.intakeId;

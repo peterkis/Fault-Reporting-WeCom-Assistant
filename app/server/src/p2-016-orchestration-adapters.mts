@@ -1,3 +1,4 @@
+import {withRealtimeTail} from './workbench-realtime-tail.mjs';
 import type { PostgresTransaction, PostgresPool } from './platform/postgres-pool.mjs';
 import type { OrchestrationOptions } from './p2-015-rule-first-orchestrator.mjs';
 import type { CommunicationPort } from './p2-015-safe-action-executor.mjs';
@@ -8,7 +9,7 @@ export type PersonDestinationAuthorizer = (input: { transaction: PostgresTransac
 export interface OrchestrationWorkerOptions {reuseRecordedProfile?:boolean}
 export interface OrchestrationWorkerOptions {mvpPolicy?:boolean; pool: PostgresPool; identityHmacKey: string; notifications: Pick<ReturnType<typeof createP2016TicketNotificationProjector>, 'project'>; realtime: Pick<ReturnType<typeof createP2016RealtimeProjector>, 'lock' | 'review' | 'ticket'>; directoryPort?: OrchestrationOptions['directoryPort']; directorySource?: string; ruleEngine?: OrchestrationOptions['ruleEngine']; now?: (() => string) | undefined; directorySyncJob?: DirectorySyncPort | null; personDestinationAuthorizer?: PersonDestinationAuthorizer | null; communicationAppend?: typeof appendCommunication | undefined; yxxSelfService?: { featureFlags?: unknown } | null }
 import {appendMvpGroupReplies} from './mvp-group-replies.mjs';
-import { createRuleFirstOrchestrator } from './p2-015-rule-first-orchestrator.mjs';
+import { createRuleFirstOrchestrator,WorkerClaimChanged } from './p2-015-rule-first-orchestrator.mjs';
 import { createP2015Worker } from './p2-015-worker.mjs';
 import { createDecisionStore } from './p2-015-decision-store.mjs';
 import { createManualReviewStore } from './p2-015-manual-review.mjs';
@@ -40,10 +41,16 @@ export function createP2016OrchestrationWorker({pool,identityHmacKey,notificatio
       destination:{provider:'WECOM_AIBOT',channel_account_id:row.source_bot_id,target_type:'PERSON',target_id:row.reporter_wecom_userid}}});
     return group;
   }};
+  const journeyStore=createP2016GuidedJourneyStore({now});
   const executor=createSafeActionExecutor({intakeDecisionPort:createServiceIntakeDecisionPort(),decisionStore:decisions,communicationPort,
     manualReviewStore:{enqueue:async input=>{const review=await reviews.enqueue(input);await realtime.review({transaction:input.transaction,reviewId:review.id});return review;}},
-    ticketCommandPort:{createMinimalTicket:async({transaction,intake_id,occurred_at,trace_id})=>{
+    ticketCommandPort:{createMinimalTicket:async({transaction,intake_id,occurred_at,trace_id,lockedParents})=>{
       const intakeId=await p2016TicketSourceIntake({transaction,intakeId:intake_id});
+      if(lockedParents){
+        if(!lockedParents.intakes.includes(intakeId))throw new WorkerClaimChanged();
+        const existing=(await transaction.query<{id:string}>('SELECT id FROM pilot_ticket.ticket WHERE source_intake_id=$1::uuid',[intakeId])).rows[0];
+        if(existing&&!lockedParents.tickets.includes(existing.id))throw new WorkerClaimChanged();
+      }
       const result=await core.createForIntakeInTransaction({transaction,intakeId,occurredAt:occurred_at,traceId:trace_id});
       if(result.created){const event=await appendTicketEvent({transaction,ticket:result.ticket,eventType:'ticket.created',actor:{type:'SYSTEM',id:null},traceId:trace_id});
         await notifications.project({transaction,ticket:result.ticket,event});await realtime.ticket({transaction,ticket:result.ticket,event});}
@@ -52,7 +59,7 @@ export function createP2016OrchestrationWorker({pool,identityHmacKey,notificatio
   });
   const orchestrator=createRuleFirstOrchestrator({pool,identityHmacKey,safeActionExecutor:executor,decisionStore:decisions,directorySource,reuseRecordedProfile,
     mvpGroupReplies:mvpPolicy,afterDecision:mvpPolicy?input=>appendMvpGroupReplies({...input,thanksOnly:input.rulesPaused===true,append:communicationAppend}):null,
-    journeyStore:createP2016GuidedJourneyStore({now}),decisionOverride:p2016AssociationDecision,
+    journeyStore,decisionOverride:p2016AssociationDecision,
     ...(directoryPort?{directoryPort}:{}),...(ruleEngine?{ruleEngine}:{})});
   // Scheduling cursor only: restart may rescan, but never invents or owns facts.
   let bindingCursor: string | null=null;
@@ -60,7 +67,11 @@ export function createP2016OrchestrationWorker({pool,identityHmacKey,notificatio
   const webOrchestrator: WebWorkerPort | null=yxxSelfService===null?null:(createYxxSelfServiceOrchestrator as typeof createYxxSelfServiceOrchestrator & WebWorkerFactory)({pool,profile:'FULL_SERVICE_LOOP',ruleEngine,
     realtimeProjector:realtime,
     featureFlags:yxxSelfService.featureFlags??{YIXIAOXIU_SELF_SERVICE_ENABLED:false,YIXIAOXIU_MY_REPORTS_ENABLED:false}});
-  return createP2015Worker({pool,orchestrator,webOrchestrator,directorySyncJob,beforeClaim:realtime.lock,afterBatch:async()=>{
+  return createP2015Worker({pool,orchestrator:{...orchestrator,async processInTransaction(input){
+    return withRealtimeTail(input.transaction,()=>orchestrator.processInTransaction(input));
+  }},webOrchestrator,directorySyncJob,beforeClaim:async(tx,intakeId,reporterHash)=>{
+    await realtime.lock(tx);return journeyStore.lockParents(tx,intakeId,reporterHash,true);
+  },afterBatch:async()=>{
     const scan=await reconcileP2016ConversationBindings({pool,identityHmacKey,beforeTransaction:realtime.lock,afterLegId:bindingCursor});
     bindingCursor=scan.scan_exhausted?null:scan.last_examined_id;
   }});

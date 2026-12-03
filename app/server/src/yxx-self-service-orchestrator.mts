@@ -1,3 +1,7 @@
+import {isPostgresDeadlock} from './platform/postgres-pool.mjs';
+import {withRealtimeTail} from './workbench-realtime-tail.mjs';
+import {lockP2016Realtime} from './p2-016-realtime-appender.mjs';
+import {lockCommandTicket,lockIntakeCommandParents} from './workbench-command-parents.mjs';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {YxxProfile} from './p2-g2-yixiaoxiu-contract.mjs';
 import type {YxxMemberFlags} from './yxx-self-service-authorization.mjs';
@@ -110,6 +114,12 @@ async function withTransaction<T>(pool:PostgresPool,operation:(transaction:Postg
 }
 
 async function loadWebRoot(transaction:PostgresTransaction,requestRef:unknown) {
+  const intake=(await transaction.query<{id:string}>('SELECT intake_id::text AS id FROM intake.web_request_binding WHERE request_ref=$1',[requestRef])).rows[0];
+  if(!intake)throw inputError('YXX_NOT_FOUND');
+  await lockIntakeCommandParents(transaction,[intake.id]);
+  const ticket=(await transaction.query<{id:string|null}>('SELECT pilot_ticket_id::text AS id FROM intake.service_intake WHERE id=$1::uuid',[intake.id])).rows[0];
+  if(ticket?.id)await lockCommandTicket(transaction,ticket.id);
+  await transaction.query('SELECT intake_id FROM intake.web_request_binding WHERE request_ref=$1 AND intake_id=$2::uuid FOR NO KEY UPDATE',[requestRef,intake.id]);
   const root = await transaction.query<WebRoot>(
     `SELECT b.intake_id::text,b.request_ref,b.source_app_scope,b.canonical_reporter_binding,
             b.input_revision,b.processed_revision,b.retry_count,b.retention_until,
@@ -119,9 +129,8 @@ async function loadWebRoot(transaction:PostgresTransaction,requestRef:unknown) {
             to_char(i.retention_until,'YYYY-MM-DD HH24:MI:SS') AS intake_retention_until
        FROM intake.web_request_binding b
        JOIN intake.service_intake i ON i.id=b.intake_id
-      WHERE b.request_ref=$1 AND b.revoked_at IS NULL
-        AND b.retention_until>platform.local_now() AND i.retention_until>platform.local_now()
-      FOR UPDATE OF b,i`, [requestRef],
+      WHERE b.request_ref=$1 AND b.intake_id=$2::uuid AND b.revoked_at IS NULL
+        AND b.retention_until>platform.local_from_epoch_ms(platform.physical_epoch_ms()) AND i.retention_until>platform.local_from_epoch_ms(platform.physical_epoch_ms())`, [requestRef,intake.id],
   );
   if (root.rowCount !== 1) throw inputError('YXX_NOT_FOUND');
   const row = (root.rows[0] as WebRoot);
@@ -129,9 +138,10 @@ async function loadWebRoot(transaction:PostgresTransaction,requestRef:unknown) {
     `SELECT id::text,kind,input_revision,canonical_content_hash,safe_content,
             to_char(received_at,'YYYY-MM-DD HH24:MI:SS') AS received_at
        FROM intake.web_submission
-      WHERE intake_id=$1::uuid AND retention_until>platform.local_now() ORDER BY input_revision`, [row.intake_id],
+      WHERE intake_id=$1::uuid AND retention_until>platform.local_from_epoch_ms(platform.physical_epoch_ms()) ORDER BY input_revision FOR SHARE`, [row.intake_id],
   );
-  if (submissions.rows.length === 0 || Number((submissions.rows.at(-1) as WebSubmission).input_revision) !== Number(row.input_revision)) {
+  if (submissions.rows.length === 0 || submissions.rows.length !== Number(row.input_revision)
+      || submissions.rows.some((item,index)=>Number(item.input_revision)!==index+1 || item.kind!==(index===0?'SUBMIT':'SUPPLEMENT'))) {
     throw inputError('YXX_WEB_INPUT_SNAPSHOT_MISSING');
   }
   return { row, submissions: submissions.rows };
@@ -140,7 +150,7 @@ async function loadWebRoot(transaction:PostgresTransaction,requestRef:unknown) {
 async function ensureWebJourney(transaction:PostgresTransaction,root:WebRoot) {
   const existing = await transaction.query<WebJourney>(
     `SELECT id::text,reporter_identity_hash,source_app_scope,status,row_version::text
-       FROM intake.contact_journey WHERE origin_intake_id=$1::uuid FOR UPDATE`, [root.intake_id],
+       FROM intake.contact_journey WHERE origin_intake_id=$1::uuid FOR NO KEY UPDATE`, [root.intake_id],
   );
   if (existing.rowCount === 1) {
     if ((existing.rows[0] as WebJourney).reporter_identity_hash !== root.canonical_reporter_binding
@@ -200,7 +210,7 @@ function ticketId(result:PilotTicketCreateResult) {
 async function resumeWaitingRequesterTicket({ transaction, ticketId: id, traceId }:SupplementTicketInput) {
   if (!id) return null;
   const current = await transaction.query<Pick<SupplementTicket,'id'|'version'|'status'>>(
-    'SELECT id::text,version,status FROM pilot_ticket.ticket WHERE id=$1::uuid FOR UPDATE', [id],
+    'SELECT id::text,version,status FROM pilot_ticket.ticket WHERE id=$1::uuid FOR NO KEY UPDATE', [id],
   );
   if (current.rowCount !== 1 || (current.rows[0] as Pick<SupplementTicket,'id'|'version'|'status'>).status !== 'WAITING_REQUESTER') return null;
   return createTicketActionService().performInTransaction({
@@ -221,7 +231,7 @@ async function recordWebSupplement({ transaction, ticketId: id, traceId, realtim
   }
   const current = await transaction.query<SupplementTicket>(
     `SELECT id::text,status,version,source_intake_id::text AS intake_id
-       FROM pilot_ticket.ticket WHERE id=$1::uuid FOR UPDATE`, [id],
+       FROM pilot_ticket.ticket WHERE id=$1::uuid FOR NO KEY UPDATE`, [id],
   );
   if (current.rowCount !== 1 || ['COMPLETED', 'DISMISSED'].includes((current.rows[0] as Pick<SupplementTicket,'id'|'version'|'status'>).status)) return null;
   const updated = await transaction.query<SupplementTicket>(
@@ -372,8 +382,10 @@ export function createYxxSelfServiceOrchestrator({ pool, ruleEngine = null, tick
     assertRef(requestRef);
     if (!canProcess) return Object.freeze({ processed: false, reason: 'FEATURE_DISABLED', profile, flags: configuredFlags });
     try {
-      return await withTransaction(pool, async (transaction) => {
-        await realtimeProjector?.lock?.(transaction);
+      return await withTransaction(pool,async transaction=>{
+        const finalChecks:(()=>Promise<void>)[]=[];
+        const result=await withRealtimeTail(transaction,async()=>{
+        await (realtimeProjector?.lock??lockP2016Realtime)(transaction);
         let { row: root, submissions } = await loadWebRoot(transaction, requestRef);
         if(root.status==='DISMISSED'){
           if(Number(root.processed_revision)>=Number(root.input_revision)
@@ -392,6 +404,16 @@ export function createYxxSelfServiceOrchestrator({ pool, ruleEngine = null, tick
           location_unknown: initial.location?.unknown === true, reported_department_present: Boolean(initial.reported_department_text) };
         const journey = await ensureWebJourney(transaction, root);
         const leg = await ensureWebLeg(transaction, root, journey, latest.id);
+        const verifyInputs=async()=>{
+          const retained=await transaction.query(`SELECT 1 FROM intake.web_request_binding b JOIN intake.service_intake i ON i.id=b.intake_id
+            JOIN intake.contact_journey j ON j.origin_intake_id=i.id AND j.id=$3
+            WHERE b.intake_id=$1 AND b.request_ref=$2 AND b.revoked_at IS NULL AND b.input_revision=$4
+            AND LEAST(i.retention_until_epoch_ms,b.retention_until_epoch_ms,j.retention_until_epoch_ms)>platform.physical_epoch_ms()
+            AND (SELECT count(*) FROM intake.web_submission s WHERE s.intake_id=i.id AND s.id=ANY($5::uuid[])
+              AND s.retention_until_epoch_ms>platform.physical_epoch_ms())=$4`,[root.intake_id,requestRef,journey.id,revision,submissions.map(item=>item.id)]);
+          if(retained.rowCount!==1)throw inputError('YXX_WEB_INPUT_SNAPSHOT_MISSING');
+        };
+        await verifyInputs();finalChecks.push(verifyInputs);
         const sourceRefs = submissions.map((item) => `web:${item.id}`);
         const routeContext = {
           service_intake_id: root.intake_id, journey_ref: journey.id, delivery_mode: 'APP_ONLY',
@@ -413,6 +435,7 @@ export function createYxxSelfServiceOrchestrator({ pool, ruleEngine = null, tick
           }
           await transaction.query('RELEASE SAVEPOINT yxx_rule_evaluation');
         } catch (error) {
+          if(isPostgresDeadlock(error))throw error;
           await transaction.query('ROLLBACK TO SAVEPOINT yxx_rule_evaluation');
           await transaction.query('RELEASE SAVEPOINT yxx_rule_evaluation');
           routed = routeRuleFailure({ ...routeContext, catalog_version: engine.catalog_version ?? 'UNAVAILABLE', rule_set_version: engine.rule_set_version ?? 'UNAVAILABLE' });
@@ -467,6 +490,8 @@ export function createYxxSelfServiceOrchestrator({ pool, ruleEngine = null, tick
         return { processed: true, replayed: decision.replayed === true, request_ref: requestRef,
           intake_no: root.intake_no, input_revision: String(revision), result_code: decision.result_code,
           decision_id: decision.id, ticket_id: actions.linkedTicketId, action_results: actions.results };
+        });
+        for(const check of finalChecks)await check();return result;
       });
     } catch (error) {
       const safeCode = codeForFailure(error);
@@ -493,7 +518,7 @@ export function createYxxSelfServiceOrchestrator({ pool, ruleEngine = null, tick
       const candidates = await pool.query<{request_ref:string}>(
         `SELECT b.request_ref FROM intake.web_request_binding b JOIN intake.service_intake i ON i.id=b.intake_id
           WHERE b.input_revision>b.processed_revision AND b.revoked_at IS NULL
-            AND b.retention_until>platform.local_now()
+            AND b.retention_until>platform.local_from_epoch_ms(platform.physical_epoch_ms())
             AND (i.status<>'DISMISSED' OR EXISTS(SELECT 1 FROM pilot_ticket.closure_record c WHERE c.intake_id=i.id AND c.restored_at IS NULL
               AND c.subject_type='INTAKE' AND c.source='SYSTEM' AND c.reason_code='NOT_IT_SCOPE' AND c.secondary_reason_code='OUT_OF_SCOPE_CONFIRMED'))
             AND (b.next_attempt_epoch_ms IS NULL OR b.next_attempt_epoch_ms<=$1::bigint)

@@ -1,3 +1,6 @@
+import {staffTeamMember} from './p2-016-ticket-query.mjs';
+import {propagateCommandDeadlock} from './platform/postgres-pool.mjs';
+import {lockCommandTicket} from './workbench-command-parents.mjs';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {P2016TicketQuery,P2016TicketRow} from './p2-016-ticket-query.mjs';
 import type {WorkbenchPrincipal} from './p2-006-workbench-authorization.mjs';
@@ -5,7 +8,7 @@ import type {P2016CompletionCommand,P2016CompletionReceipt} from '../../../contr
 import type {PublicPilotTicket} from './p1-005-pilot-ticket-core.mjs';
 import type {PublicTicketEvent} from './p1-006-ticket-state-actions.mjs';
 import {createTicketActionService} from './p1-006-ticket-state-actions.mjs';
-import {createP2016CommandLedger} from './p2-016-ticket-command-ledger.mjs';
+import {createP2016CommandLedger,commandStorage} from './p2-016-ticket-command-ledger.mjs';
 import {lockP2016Realtime} from './p2-016-realtime-appender.mjs';
 import {exactP2016,uuidP2016,versionP2016,codeP2016,failP2016,guardP2016,limitP2016,publicP2016,transactionP2016,localP2016} from './p2-016-domain-contracts.mjs';
 
@@ -14,7 +17,7 @@ export interface CompletionCycle {id:string;cycle_no:number;first_responsibility
 type ProjectInput={transaction:PostgresTransaction;ticket:P2016TicketRow|PublicPilotTicket;event:PublicTicketEvent;command?:unknown};
 type Projector=((input:ProjectInput)=>Promise<unknown>)&{lock?:(tx:PostgresTransaction)=>Promise<unknown>};
 export async function staffCompletionSchemaReady(tx:PostgresTransaction){
-  try{return (await tx.query("SELECT 1 FROM platform.schema_migration WHERE migration_id IN ('039_ticket_self_handling_cycles','040_ticket_staff_completion')")).rowCount===2;}catch{return false;}
+  try{return (await tx.query("SELECT 1 FROM platform.schema_migration WHERE migration_id IN ('039_ticket_self_handling_cycles','040_ticket_staff_completion')")).rowCount===2;}catch(error){propagateCommandDeadlock(error);return false;}
 }
 export function normalizeCompletionCommand(input:unknown):P2016CompletionCommand&{action:'complete';ticket_id:string}{
   const v=exactP2016(input,['action','ticket_id','client_command_id','expected_version','reason_code','handling_cycle_id','internal_process','external_summary','external_summary_confirmed']);
@@ -38,7 +41,7 @@ export async function staffCompletionEligibility(tx:PostgresTransaction,principa
 }
 export interface StaffCompletionCommitment {cycle_id:string;cycle_no:number;node:'STAFF_COMPLETED';ticket_id:string;ticket_event_id:string;source_intake_id:string;external_summary:string;occurred_at:string}
 export function createTicketStaffCompletionService({pool,query,enabled=false,realtimeProjector=null}:{pool:PostgresPool;query:P2016TicketQuery;enabled?:boolean;realtimeProjector?:Projector|null}){
-  const ledger=createP2016CommandLedger({pool});
+  const ledger=createP2016CommandLedger({pool,orderedParents:true});
   return Object.freeze({
     async readCommittedStaffCompletions({afterCycleId=null,limit=20}:{afterCycleId?:string|null;limit?:number}={}){
       guardP2016(enabled);if(!await staffCompletionSchemaReady(pool))failP2016('STAFF_COMPLETION_UNAVAILABLE',503);
@@ -66,14 +69,16 @@ export function createTicketStaffCompletionService({pool,query,enabled=false,rea
     },
     async perform({authContext,command:input}:{authContext:unknown;command:unknown}){
       guardP2016(enabled);const command=normalizeCompletionCommand(input);
-      if(!await staffCompletionSchemaReady(pool))failP2016('STAFF_COMPLETION_UNAVAILABLE',503);
-      return ledger.execute({command,receiptType:'WORKBENCH_STAFF_COMPLETION',authorize:async tx=>{
+      if(!await commandStorage(()=>staffCompletionSchemaReady(pool)))failP2016('STAFF_COMPLETION_UNAVAILABLE',503);
+      return ledger.execute({command,checkSession:query.commandSession(authContext),
+      receiptType:'WORKBENCH_STAFF_COMPLETION',authorize:async(tx:PostgresTransaction,parentLocks:PostgresTransaction)=>{
         await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction:tx});
         // Acquire the existing stream mutex before the receipt FK takes Ticket KEY SHARE.
         // Waiting until run() can deadlock with a second UUID upgrading its own FK lock.
         if(realtimeProjector?.lock)await realtimeProjector.lock(tx);else await lockP2016Realtime(tx);
+        await lockCommandTicket(parentLocks,command.ticket_id);
         return query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction:tx});
-      },run:tx=>completeTicketInTransaction({transaction:tx,authContext,command,query,realtimeProjector})});
+      },beforeCommit:query.confirmTicketWrite(authContext,(p,t,transaction)=>p.principal_id===t.assignee_id&&staffTeamMember(p,t.resolver_team_id,transaction)),run:tx=>completeTicketInTransaction({transaction:tx,authContext,command,query,realtimeProjector})});
     },
   });
 }

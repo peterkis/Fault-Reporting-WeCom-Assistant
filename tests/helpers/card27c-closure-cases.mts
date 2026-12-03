@@ -285,6 +285,40 @@ test('Card 27C-A system classification records the physical close time and a pen
  await responseJson(await post(f,'/api/intakes/'+intake.intakeId+'/restore',{client_command_id:randomUUID(),expected_version:ended.version,reason_code:'RESTORE_CLOSED'}));const restored=(await f.pool.query<{status:string;row_version:string}>('SELECT status,row_version::text FROM intake.manual_review_item WHERE id=$1::uuid',[review.id])).rows[0];assert.equal(restored?.status,'PENDING');assert.ok(BigInt(restored.row_version)>BigInt(review.row_version));
 }));
 
+test('standalone intake closure context keeps its transaction retention clock across the record read',async()=>withClosureFixture(async f=>{
+ const seed=await seedPersistedIntake({pool:f.pool,text:'读取受理上下文时到期（合成）',status:'WAITING_DESCRIPTION'}),path='/api/intakes/'+seed.intakeId+'/closure-context';
+ const http=await t11Http(f),gate=await f.pool.connect();let pending:Promise<Response>|undefined;
+ try{
+  const deadline=String((Math.floor(Date.now()/1000)+4)*1000);
+  await gate.query('UPDATE intake.service_intake SET retention_until=platform.local_from_epoch_ms($2),retention_until_epoch_ms=$2 WHERE id=$1',[seed.intakeId,deadline]);
+  await gate.query('BEGIN');await gate.query('LOCK TABLE pilot_ticket.closure_record IN ACCESS EXCLUSIVE MODE');
+  const pid=(await gate.query<{pid:number}>('SELECT pg_backend_pid() AS pid')).rows[0]?.pid;assert.ok(pid);
+  pending=http.get(path);void pending.catch(()=>{});
+  assert.match((await closureCommandWait(f.pool,pid)).query,/SELECT id::text FROM pilot_ticket\.closure_record/u);
+  assert.ok(Date.now()<Number(deadline));while(Date.now()<Number(deadline))await delay(20);
+  await gate.query('COMMIT');assert.equal((await pending).status,200);assert.equal((await http.get(path)).status,404);
+ }finally{await gate.query('ROLLBACK');gate.release();await pending?.catch(()=>{});}
+}));
+
+test('intake restore rechecks retention after waiting on the active closure record',async()=>withClosureFixture(async f=>{
+ const source=await seedPersistedIntake({pool:f.pool,text:'恢复等候期间过期（合成）',requestType:'INCIDENT',status:'RECEIVED'});
+ const id=source.intakeId,path='/api/intakes/'+id;
+ const before=(await f.pool.query<{version:number}>('SELECT version FROM intake.service_intake WHERE id=$1',[id])).rows[0];assert.ok(before);
+ const closed=await responseJson(await post(f,path+'/close',closeBody(before.version)));
+ const gate=await f.pool.connect();let request:Promise<Response>|undefined;
+ try{
+  const deadline=String((BigInt(Date.now())/1000n+4n)*1000n);
+  await gate.query('UPDATE intake.service_intake SET retention_until=platform.local_from_epoch_ms($2),retention_until_epoch_ms=$2 WHERE id=$1',[id,deadline]);
+  await gate.query('BEGIN');await gate.query('SELECT id FROM pilot_ticket.closure_record WHERE intake_id=$1 FOR UPDATE',[id]);
+  const pid=(await gate.query<{pid:number}>('SELECT pg_backend_pid() AS pid')).rows[0]?.pid;assert.ok(pid);
+  request=post(f,path+'/restore',{client_command_id:randomUUID(),expected_version:closed.version,reason_code:'RESTORE_CLOSED'});void request.catch(()=>{});
+  assert.match((await closureCommandWait(f.pool,pid)).query,/FROM pilot_ticket\.closure_record.*FOR UPDATE/u);
+  while((await gate.query<{expired:boolean}>('SELECT platform.physical_epoch_ms()>=$1::bigint AS expired',[deadline])).rows[0]?.expired!==true)await delay(20);
+  await gate.query('COMMIT');await responseJson(await request,404);
+  assert.deepEqual((await f.pool.query('SELECT i.status,i.version,c.restored_at FROM intake.service_intake i JOIN pilot_ticket.closure_record c ON c.intake_id=i.id WHERE i.id=$1',[id])).rows,[{status:'DISMISSED',version:closed.version,restored_at:null}]);
+ }finally{await gate.query('ROLLBACK');gate.release();await request?.catch(()=>{});}
+}));
+
 test('Card 27C-A Bot and Web workers preserve closed Intakes and resume the ordinary workflow only after restoration',{timeout:240000},async t=>withClosureFixture(async f=>{
  const bot=createP2016OrchestrationWorker({pool:f.pool,mvpPolicy:false,identityHmacKey:'card27c-closed-worker-synthetic-key',notifications:f.runtime.notifications,realtime:f.runtime.realtimeProjector});
  const web=createYxxSelfServiceOrchestrator({pool:f.pool,profile:'MEMBER_SELF_SERVICE',featureFlags:{YIXIAOXIU_SELF_SERVICE_ENABLED:true,YIXIAOXIU_MY_REPORTS_ENABLED:true}});

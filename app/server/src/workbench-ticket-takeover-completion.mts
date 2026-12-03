@@ -1,11 +1,12 @@
-import type {PostgresPool} from './platform/postgres-pool.mjs';
+import {canAssignOriginalTicket,staffTeamMember} from './p2-016-ticket-query.mjs';
+import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {P2016TicketQuery} from './p2-016-ticket-query.mjs';
 import type {SelfHandlingHooks} from './workbench-ticket-self-handling.mjs';
 import type {createConversationControlService} from './p2-005-conversation-control.mjs';
 import type {P2016TakeoverCompletionCommand,P2016TakeoverCompletionAcknowledgement} from '../../../contracts/p2_016_takeover_completion_contracts.js';
-import {takeoverTicketInTransaction,takeoverAllowedActions} from './workbench-ticket-takeover.mjs';
+import {lockTakeoverTickets,takeoverTicketInTransaction,takeoverAllowedActions} from './workbench-ticket-takeover.mjs';
 import {completeTicketInTransaction,staffCompletionEligibility,staffCompletionSchemaReady} from './workbench-ticket-completion.mjs';
-import {createP2016CommandLedger} from './p2-016-ticket-command-ledger.mjs';
+import {createP2016CommandLedger,commandStorage} from './p2-016-ticket-command-ledger.mjs';
 import {lockP2016Realtime} from './p2-016-realtime-appender.mjs';
 import {exactP2016,uuidP2016,versionP2016,codeP2016,failP2016,guardP2016,publicP2016,transactionP2016} from './p2-016-domain-contracts.mjs';
 
@@ -33,7 +34,7 @@ export function createTicketTakeoverCompletionService({pool,query,controlService
   pool:PostgresPool;query:P2016TicketQuery;enabled?:boolean;
   controlService?:Pick<ReturnType<typeof createConversationControlService>,'takeResponsibilityInTransaction'>|null;
 }&SelfHandlingHooks){
-  const ledger=createP2016CommandLedger({pool});
+  const ledger=createP2016CommandLedger({pool,orderedParents:true});
   return Object.freeze({
   async acknowledgement({authContext,ticketId:inputTicket,commandId:inputCommand}:{authContext:unknown;ticketId:unknown;commandId:unknown}):Promise<P2016TakeoverCompletionAcknowledgement>{
     guardP2016(enabled);const ticketId=uuidP2016(inputTicket),commandId=uuidP2016(inputCommand);
@@ -74,16 +75,19 @@ export function createTicketTakeoverCompletionService({pool,query,controlService
     });
   },async perform({authContext,command:input}:{authContext:unknown;command:unknown}){
     guardP2016(enabled);const command=normalizeTakeoverCompletionCommand(input);
-    if(!await staffCompletionSchemaReady(pool))failP2016('STAFF_COMPLETION_UNAVAILABLE',503);
-    return ledger.execute({command,receiptType:'WORKBENCH_TICKET_TAKEOVER_COMPLETION',authorize:async transaction=>{
+    if(!await commandStorage(()=>staffCompletionSchemaReady(pool)))failP2016('STAFF_COMPLETION_UNAVAILABLE',503);
+    const authorize=async(transaction:PostgresTransaction)=>{
       const visible=await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction});
       if(!visible.principal.is_active||!visible.principal.roles.some(role=>['ADMIN','DISPATCHER','HANDLER'].includes(role)))failP2016('FORBIDDEN',403);
-      await lockP2016Realtime(transaction);
-      const current=await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction});
-      for(const session of [...command.sessions].sort((a,b)=>a.session_id.localeCompare(b.session_id)))
-        await query.authorizedRelatedConversation({authContext,ticketId:command.ticket_id,sessionId:session.session_id,transaction});
-      return current;
-    },run:async transaction=>{
+      for(const session of command.sessions)await query.authorizedRelatedConversation({authContext,ticketId:command.ticket_id,sessionId:session.session_id,transaction});
+      return visible;
+    };
+    return ledger.execute({command,checkSession:query.commandSession(authContext),
+      receiptType:'WORKBENCH_TICKET_TAKEOVER_COMPLETION',authorize:async(transaction:PostgresTransaction,parentLocks:PostgresTransaction)=>{
+      await authorize(transaction);await lockP2016Realtime(transaction);
+      const lockedTickets=await lockTakeoverTickets(transaction,command.ticket_id,command.sessions,parentLocks);
+      return {...await authorize(transaction),lockedTickets};
+    },beforeCommit:query.confirmTicketWrite(authContext,(p,t,transaction)=>canAssignOriginalTicket(p,t)&&staffTeamMember(p,command.resolver_team_id,transaction)),afterReceiptLock:authorize,run:async(transaction,{lockedTickets})=>{
       const {ticket,principal}=await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction,lock:true});
       if(ticket.version!==command.expected_version)failP2016('VERSION_CONFLICT',409);
       // Check the existing current cycle before either independent responsibility moves.
@@ -92,7 +96,7 @@ export function createTicketTakeoverCompletionService({pool,query,controlService
       if(!['IN_PROGRESS','WAITING_REQUESTER','WAITING_VENDOR'].includes(ticket.status)||!cycle
         ||cycle.id!==command.handling_cycle_id||cycle.source_intake_id!==ticket.intake_id
         ||cycle.first_responsibility_event_id===null||cycle.staff_completion_event_id!==null)failP2016('STAFF_COMPLETION_STATE_CONFLICT',409);
-      const transferred=await takeoverTicketInTransaction({transaction,authContext,query,controlService,...hooks,
+      const transferred=await takeoverTicketInTransaction({transaction,authContext,query,controlService,lockedTickets,...hooks,
         command:{action:'takeover',ticket_id:command.ticket_id,client_command_id:command.client_command_id,expected_version:command.expected_version,
           reason_code:command.reason_code,resolver_team_id:command.resolver_team_id,communication_choice:command.communication_choice,sessions:command.sessions}});
       const completed=await completeTicketInTransaction({transaction,authContext,query,realtimeProjector:hooks.realtimeProjector??null,

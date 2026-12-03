@@ -1,3 +1,4 @@
+import {observeWorkbenchRequest} from './helpers/card42a-sql-observer.mjs';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {test} from 'node:test';
@@ -12,6 +13,16 @@ test('waiting for the Reporter preserves current responsibility and binds its re
     const current=await http.start(target.ticket.id);assert.ok(current.handling_cycle);
     const responsibility=await (await http.get('/api/tickets/'+target.ticket.id+'/responsibility')).json() as unknown;
     const command={client_command_id:randomUUID(),expected_version:current.version,reason_code:'WAITING_REPORTER',note:'INTERNAL_T10_CANARY：等待报修人补充故障现象。',external_visible:false};
+    for(const purpose of ['read','write']){
+      let hits=0;
+      const {value:failed}=await observeWorkbenchRequest<Response>(context.pool,():Promise<Response>=>purpose==='read'?http.get('/api/tickets/'+target.ticket.id):http.post(target.ticket.id,'request-information',command),async(sql,owner)=>{
+        if(!hits&&sql==='SELECT 1 FROM platform.schema_migration WHERE migration_id=$1'){
+          hits++;await owner.query("DO $s4$ BEGIN RAISE EXCEPTION '（合成）readiness' USING ERRCODE='40P01'; END $s4$");
+        }
+      });
+      assert.equal(hits,1);assert.equal(failed.status,503);assert.deepEqual(await failed.json(),{error:{code:purpose==='read'?'P2_016_SELF_HANDLING_UNAVAILABLE':'WORKBENCH_STORAGE_FAILED',retryable:true}});
+      assert.equal((await context.pool.query('SELECT 1 FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$1',[command.client_command_id])).rowCount,0);
+    }
     const response=await http.post(target.ticket.id,'request-information',command);assert.equal(response.status,200);
     const result=await response.json() as {ticket_event_id:string;handling_cycle_id:string|null};
     assert.equal(result.handling_cycle_id,current.handling_cycle.id,'the committed waiting Action must retain the actual T04 cycle');

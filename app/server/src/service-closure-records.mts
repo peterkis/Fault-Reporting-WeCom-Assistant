@@ -90,9 +90,9 @@ export async function restoreIntakeClosure(tx:PostgresTransaction,{intakeId,vers
  return event;
 }
 export async function intakeClosureSnapshot(tx:PostgresTransaction,intakeId:string):Promise<Record<string,unknown>>{
- const journeys=(await tx.query(`SELECT j.id::text,j.status,j.ended_at FROM intake.contact_journey j WHERE j.origin_intake_id=$1::uuid OR EXISTS(SELECT 1 FROM intake.channel_leg l WHERE l.journey_id=j.id AND l.source_intake_id=$1::uuid) ORDER BY j.id FOR UPDATE OF j`,[intakeId])).rows;
+ const journeys=(await tx.query(`SELECT j.id::text,j.status,j.ended_at FROM intake.contact_journey j WHERE j.origin_intake_id=$1::uuid OR EXISTS(SELECT 1 FROM intake.channel_leg l WHERE l.journey_id=j.id AND l.source_intake_id=$1::uuid) ORDER BY j.id FOR NO KEY UPDATE OF j`,[intakeId])).rows;
  const reviews=(await tx.query(`SELECT id::text,status,row_version::text,resolution_command_id::text,resolution_command_hash,resolution_code,resolution_reason_code,resolved_by_principal_id::text,resolution_decision_id::text,resolved_at
-  FROM intake.manual_review_item WHERE service_intake_id=$1::uuid AND status='PENDING' ORDER BY created_at,id FOR UPDATE`,[intakeId])).rows;
+  FROM intake.manual_review_item WHERE service_intake_id=$1::uuid AND status='PENDING' ORDER BY created_at,id FOR NO KEY UPDATE`,[intakeId])).rows;
  return {reviews,journeys};
 }
 export async function effectiveClosureAssignee(tx:PostgresTransaction,record:ClosureRecord):Promise<{status:string;assignee:string|null}>{

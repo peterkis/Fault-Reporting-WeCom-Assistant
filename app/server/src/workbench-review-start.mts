@@ -1,12 +1,15 @@
+import type {RetentionClock} from './platform/time-contract.mjs';
+import {lockReviewCommandParents} from './workbench-command-parents.mjs';
+import {lockP2016Realtime} from './p2-016-realtime-appender.mjs';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {P2016TicketQuery} from './p2-016-ticket-query.mjs';
-import type {createP2016ManualReviewFacade} from './p2-016-manual-review-facade.mjs';
+import {assertRetainedWebReview,type createP2016ManualReviewFacade} from './p2-016-manual-review-facade.mjs';
 import type {createConversationControlService} from './p2-005-conversation-control.mjs';
 import type {ReviewResolveAndStartCommand,ReviewResolveAndStartResult} from '../../../contracts/workbench_review_start_contracts.js';
 import type {ReviewStartReceipt} from '../../../contracts/workbench_review_start_receipt_contracts.js';
 import type {SelfHandlingHooks} from './workbench-ticket-self-handling.mjs';
 import {ConversationControlError} from './p2-005-conversation-control.mjs';
-import {createP2016CommandLedger} from './p2-016-ticket-command-ledger.mjs';
+import {createP2016CommandLedger,commandStorage} from './p2-016-ticket-command-ledger.mjs';
 import {selfHandlingSchemaReady,selfHandlingResponsibilityEligibility,performFirstTicketResponsibilityInTransaction} from './workbench-ticket-self-handling.mjs';
 import {exactP2016,uuidP2016,codeP2016,failP2016,guardP2016,publicP2016,transactionP2016} from './p2-016-domain-contracts.mjs';
 
@@ -32,23 +35,17 @@ type Reviews=ReturnType<typeof createP2016ManualReviewFacade>;
 type StartSuccess=Omit<ReviewResolveAndStartResult,'replayed'>;
 export function createWorkbenchReviewStart({pool,query,reviews,controlService,enabled=false,...hooks}:{pool:PostgresPool;query:P2016TicketQuery;reviews:Reviews;
   controlService:Pick<ReturnType<typeof createConversationControlService>,'takeResponsibilityInTransaction'>;enabled?:boolean}&SelfHandlingHooks){
-  const ledger=createP2016CommandLedger({pool});
-  async function currentReview(authContext:unknown,reviewId:string,transaction:PostgresTransaction){
-    const review=await reviews.getManualReviewDetail({authContext,reviewId,transaction});
+  const ledger=createP2016CommandLedger({pool,orderedParents:true});
+  async function currentReview(authContext:unknown,reviewId:string,transaction:PostgresTransaction,clock:RetentionClock='transaction'){
+    const review=await reviews.getManualReviewDetail({authContext,reviewId,transaction,clock});
     const basis='material_basis' in review?review.material_basis:null;
     if(basis&&typeof basis==='object'&&!Array.isArray(basis)&&'source_kind' in basis&&basis.source_kind==='WEB'){
-      // local_now is the transaction start time. This purpose may wait on a Ticket
-      // after reading material, so current WEB retention must use the physical clock.
-      const retained=await transaction.query(`SELECT b.intake_id FROM intake.web_request_binding b
-        JOIN intake.service_intake i ON i.id=b.intake_id WHERE b.intake_id=$1::uuid AND b.revoked_at IS NULL
-          AND b.retention_until_epoch_ms>platform.physical_epoch_ms() AND i.retention_until_epoch_ms>platform.physical_epoch_ms()
-          AND NOT EXISTS(SELECT 1 FROM intake.web_submission s WHERE s.intake_id=b.intake_id AND s.retention_until_epoch_ms<=platform.physical_epoch_ms())`,[review.service_intake_id]);
-      if(retained.rowCount!==1)failP2016('NOT_FOUND',404);
+      await assertRetainedWebReview(transaction,review.service_intake_id,review.journey_id);
     }
     return review;
   }
   async function authorize(authContext:unknown,reviewId:string,command:ReviewResolveAndStartCommand,transaction:PostgresTransaction,lock=false){
-    const review=await currentReview(authContext,reviewId,transaction);
+    const review=await currentReview(authContext,reviewId,transaction,'physical');
     const principal=await query.principal(authContext,transaction);
     if(!principal.roles.some(role=>['ADMIN','DISPATCHER','HANDLER'].includes(role)))failP2016('FORBIDDEN',403);
     const member=await transaction.query(`SELECT p.id FROM pilot_ticket.pilot_principal p
@@ -58,7 +55,7 @@ export function createWorkbenchReviewStart({pool,query,reviews,controlService,en
     if(!member.rowCount)failP2016('FORBIDDEN',403);
     // Re-read scope after the authority rows were acquired; waiting is not authorization.
     const current=lock?await query.principal(authContext,transaction):principal;
-    if(lock)await currentReview(authContext,reviewId,transaction);
+    if(lock)await currentReview(authContext,reviewId,transaction,'physical');
     if(command.expected_ticket){
       await query.authorizedTicket({authContext,ticketId:command.expected_ticket.ticket_id,transaction});
       for(const s of command.sessions)await query.authorizedRelatedConversation({authContext,ticketId:command.expected_ticket.ticket_id,sessionId:s.session_id,transaction});
@@ -129,16 +126,18 @@ export function createWorkbenchReviewStart({pool,query,reviews,controlService,en
       });
     },
     async perform({authContext,reviewId:inputReview,body}:{authContext:unknown;reviewId:unknown;body:unknown}){
-    guardP2016(enabled);if(!await selfHandlingSchemaReady(pool))failP2016('SELF_HANDLING_UNAVAILABLE',503);
+    guardP2016(enabled);if(!await commandStorage(()=>selfHandlingSchemaReady(pool)))failP2016('SELF_HANDLING_UNAVAILABLE',503);
     const reviewId=uuidP2016(inputReview),input=normalizeReviewStartCommand(body),command={...input,review_id:reviewId,action:'MANUAL_REVIEW_START'};
-    return ledger.execute({command,authorize:tx=>authorize(authContext,reviewId,input,tx),afterReceiptLock:async tx=>{await authorize(authContext,reviewId,input,tx);},run:async tx=>{
-      await hooks.realtimeProjector?.lock?.(tx);
-      const prior=await reviews.canonicalItem({authContext,reviewId,transaction:tx});
+    return ledger.execute({command,checkSession:query.commandSession(authContext),authorize:async(tx,parentLocks)=>{
+      await authorize(authContext,reviewId,input,tx);
+      await (hooks.realtimeProjector?.lock??lockP2016Realtime)(tx);await lockReviewCommandParents(tx,reviewId,parentLocks);return authorize(authContext,reviewId,input,tx);
+    },afterReceiptLock:tx=>authorize(authContext,reviewId,input,tx),beforeCommit:tx=>authorize(authContext,reviewId,input,tx),run:async tx=>{
+      const prior=await reviews.canonicalItem({authContext,reviewId,transaction:tx,clock:'physical'});
       if(input.expected_ticket?(prior.kind!=='ticket'||prior.id!==input.expected_ticket.ticket_id):prior.kind==='ticket')failP2016('VERSION_CONFLICT',409);
       let result:StartSuccess|undefined;
       await reviews.resolveManualReviewInTransaction({authContext,reviewId,transaction:tx,creationResolverTeamId:input.resolver_team_id,body:{client_command_id:input.client_command_id,
         expected_row_version:input.expected_row_version,expected_material_basis:input.expected_material_basis,resolution_code:input.resolution_code,resolution_reason_code:input.resolution_reason_code},afterResolution:async resolution=>{
-        const canonical=await reviews.canonicalItem({authContext,reviewId,transaction:tx});if(canonical.kind!=='ticket')failP2016('ACTION_FAILED',503);
+        const canonical=await reviews.canonicalItem({authContext,reviewId,transaction:tx,clock:'physical'});if(canonical.kind!=='ticket')failP2016('ACTION_FAILED',503);
         if(input.expected_ticket&&canonical.id!==input.expected_ticket.ticket_id)failP2016('VERSION_CONFLICT',409);
         const {ticket}=await query.authorizedTicket({authContext,ticketId:canonical.id,transaction:tx,lock:true});
         if(input.expected_ticket&&ticket.version!==input.expected_ticket.expected_version)failP2016('VERSION_CONFLICT',409);
@@ -169,7 +168,7 @@ export function createWorkbenchReviewStart({pool,query,reviews,controlService,en
             throw error;
           }
         }
-        await currentReview(authContext,reviewId,tx);
+        await currentReview(authContext,reviewId,tx,'physical');
         const linked=await tx.query('UPDATE intake.manual_review_item SET linked_ticket_id=$2::uuid WHERE id=$1::uuid AND status=\'RESOLVED\' AND (linked_ticket_id IS NULL OR linked_ticket_id=$2::uuid)',[reviewId,ticket.id]);
         if(linked.rowCount!==1||resolution.status!=='RESOLVED')failP2016('ACTION_FAILED',503);
         result={ok:true,review_id:reviewId,status:'RESOLVED',resolution_decision_id:resolution.resolution_decision_id,action_count:resolution.action_count,ticket_id:ticket.id,

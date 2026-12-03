@@ -36,6 +36,7 @@ export interface T36WebFixture {
  get(path:string,reader?:Reader):Promise<Response>;
  read<T>(path:string,reader?:Reader):Promise<T>;
  post(command:SupplementFollowUpCommand,reader?:Reader):Promise<Response>;
+ postAdminNote(commandId:string,version:number):Promise<Response>;
  page(reader?:Reader):Promise<SupplementFollowUpPage>;
  supplement(expectedRevision:string,text:string):Promise<SupplementFollowUpTarget>;
  facts(reader?:Reader):Promise<{ticket:Ticket;responsibility:unknown;events:unknown;personalRead:PersonalReadPage;materialResponsibility:unknown}>;
@@ -105,6 +106,9 @@ export function withT36WebFixture(run:(f:T36WebFixture)=>Promise<void>,
     materialResponsibility:(await read<MaterialDetail>(itemPath,reader)).responsibility});
    const browserCookie:BrowserCookie={name:s.name,value:s.value,url:base.origin+'/',httpOnly:true,secure:base.origin.startsWith('https:'),sameSite:'Strict'};
    await run({pool:base.pool,databaseUrl:base.databaseUrl,adminId:admin.id,origin:base.origin,ticketId,ticketPath,itemPath,followPath,staffId:staff.id,browserCookie,get,read,post,
+    postAdminNote:(commandId,version)=>ownedHttp(base.origin+ticketPath+'/notes',{method:'POST',headers:{cookie:a.name+'='+a.value,origin:base.origin,
+     'content-type':'application/json','idempotency-key':commandId,'if-match':'"'+version+'"','x-csrf-token':csrf.admin},
+     body:JSON.stringify({client_command_id:commandId,expected_version:version,reason_code:'WORKBENCH_INTERNAL_NOTE',note:'处置记录（合成）',external_visible:false})}),
     page:(reader:Reader='staff')=>read<SupplementFollowUpPage>(followPath,reader),supplement,facts,setStaffRead,
     deactivateStaff:async()=>{
      // Existing synthetic authentication boundary only: no business source, Ticket or follow-up seed.

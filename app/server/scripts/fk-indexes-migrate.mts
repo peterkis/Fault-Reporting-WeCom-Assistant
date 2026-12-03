@@ -187,9 +187,11 @@ export async function fkIndexesSchemaReady(tx: Pick<PostgresTransaction, 'query'
 }
 
 /** Read the marker and index shapes in the same statement as the historical index count. */
-export async function fkPredecessorParameters(relations:readonly string[]){
+export async function fkSourceChecksum(){return (await source()).checksum;}
+
+export async function fkPredecessorParameters(relations:readonly string[],checksum?:string){
   const targets=FK_INDEX_TARGETS.filter(target=>relations.includes(target.schema+'.'+target.table));
-  return {targets,values:[JSON.stringify(targets),FK_INDEXES_MIGRATION_ID,(await source()).checksum]};
+  return {targets,values:[JSON.stringify(targets),FK_INDEXES_MIGRATION_ID,checksum??await fkSourceChecksum()]};
 }
 
 export const FK_PREDECESSOR_COUNT_SQL = `(SELECT CASE
@@ -225,10 +227,10 @@ function workbenchFkMatchCount(relations: readonly string[], indexes: readonly W
 }
 
 /** This scalar is read only when normalization reaches the predecessor check. */
-export async function readWorkbenchFkPredecessors(tx: PostgresTransaction, indexes: readonly WorkbenchIndexRow[]) {
+export async function readWorkbenchFkPredecessors(tx: PostgresTransaction, indexes: readonly WorkbenchIndexRow[],checksum?:string) {
   const state = (await tx.query<{registered: boolean | null}>(`
     SELECT (SELECT checksum_sha256 FROM platform.schema_migration WHERE migration_id=$2::text)=$1::text AS registered
-  `, [(await source()).checksum, FK_INDEXES_MIGRATION_ID])).rows[0];
+  `, [checksum??await fkSourceChecksum(), FK_INDEXES_MIGRATION_ID])).rows[0];
   if (!state) throw Error('FK_INDEX_STATE_MISSING');
   return (relations: readonly string[], rows: Record<string,unknown>[]) => {
     const count = state.registered === null ? 0 : state.registered ? workbenchFkMatchCount(relations, indexes) : null;

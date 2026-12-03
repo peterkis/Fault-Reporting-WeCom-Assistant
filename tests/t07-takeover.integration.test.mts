@@ -1,3 +1,6 @@
+import {lockTakeoverTickets} from '../app/server/src/workbench-ticket-takeover.mjs';
+import {transactionP2016} from '../app/server/src/p2-016-domain-contracts.mjs';
+import {setTimeout as delay} from 'node:timers/promises';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {test} from 'node:test';
@@ -67,4 +70,27 @@ test('a visible non-owner HANDLER takes the accepted Ticket into their actual ac
     assert.deepEqual((await b.get(path)).value,after);assert.deepEqual((await a.get(path+'/events')).value,eventsAfter.value);
     assert.deepEqual((await a.get(path+'/responsibility')).value.conversations,communications);assert.deepEqual((await a.get(path+'/deliveries')).value.items,notices);
   },{ticketTakeoverEnabled:true,ticketSelfHandlingEnabled:true,ticketConversationSelfHandlingEnabled:true,ticketSelfHandlingWebSource:false,chronologicalTicketEvents:true});
+});
+
+test('a lower-ID selected session source is locked before the takeover target',async()=>{
+  await withWeb01Fixture(async(f:Fixture)=>{
+    await f.runtime.coordinator.runOnce();
+    const candidates=(await f.pool.query<{id:string;session_id:string}>(`SELECT t.id,s.id AS session_id FROM pilot_ticket.ticket t
+      JOIN conversation.session s ON s.service_intake_id=t.source_intake_id ORDER BY t.id LIMIT 2`)).rows;
+    const [source,target]=candidates;assert.ok(source&&target&&source.id<target.id);
+    const gate=await f.pool.connect();let pending:Promise<Set<string>>|undefined;
+    try{
+      await gate.query('BEGIN');await gate.query('SELECT id FROM pilot_ticket.ticket WHERE id=$1 FOR NO KEY UPDATE',[source.id]);
+      const pid=(await gate.query<{pid:number}>('SELECT pg_backend_pid() AS pid')).rows[0]?.pid;assert.ok(pid);
+      pending=transactionP2016(f.pool,tx=>lockTakeoverTickets(tx,target.id,[{session_id:source.session_id,expected_row_version:1}]));void pending.catch(()=>{});
+      const until=Date.now()+5000;
+      for(;;){
+        const waiter=await f.pool.query("SELECT pid FROM pg_stat_activity WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid))",[pid]);
+        if(waiter.rowCount===1)break;
+        assert.ok(Date.now()<until,'the selected source must block the takeover prelock');await delay(10);
+      }
+      assert.equal((await gate.query('SELECT id FROM pilot_ticket.ticket WHERE id=$1 FOR NO KEY UPDATE NOWAIT',[target.id])).rowCount,1);
+      await gate.query('COMMIT');assert.deepEqual([...await pending],[source.id,target.id]);
+    }finally{await gate.query('ROLLBACK');gate.release();await pending?.catch(()=>{});}
+  },{ticketTakeoverEnabled:true,ticketSelfHandlingWebSource:false,manualProjection:true});
 });

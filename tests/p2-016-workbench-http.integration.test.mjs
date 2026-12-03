@@ -1,3 +1,4 @@
+import {observeBlockedQuery} from './helpers/card42b-parent-prelock-timeout.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:net';
@@ -121,4 +122,40 @@ test('P2-016 actual HTTP assembly: fail-closed flags, auth, CSRF, Ticket actions
       assert.equal(applied.checks.third_staff_directory_schema,true);
     } finally { await directoryRuntime.stop(); }
   }});
+});
+
+test('S4 fresh failed Ticket receipts require current action authority while historical failure replay uses READ',async()=>{
+  await withWeb01Fixture(async({origin,cookies,tickets,principals,pool})=>{
+    const cookie=cookies[0],id=tickets[5].ticket.id,actor=principals[0].id,path=origin+'/api/tickets/'+id;
+    const get=url=>fetch(url,{headers:{cookie}});
+    const {csrf_token}=await (await get(origin+'/api/lifecycle/bootstrap')).json(),ticket=await (await get(path)).json();
+    assert.ok(ticket.allowed_actions.includes('add-note'));
+    const stale={client_command_id:randomUUID(),expected_version:ticket.version-1,reason_code:'WORKBENCH_INTERNAL_NOTE',note:'用于核对原回执（合成）',external_visible:false};
+    const post=body=>fetch(path+'/internal-notes',{method:'POST',headers:{cookie,origin,'content-type':'application/json','if-match':'"'+body.expected_version+'"',
+      'idempotency-key':body.client_command_id,'x-csrf-token':csrf_token},body:JSON.stringify(body)});
+    const receipt=async uuid=>(await pool.query('SELECT state,error_code,retryable FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$1',[uuid])).rows;
+    const original=await post(stale);assert.equal(original.status,409);
+    const failure=await original.json();assert.equal(failure.ok,false);assert.equal(failure.replayed,false);
+    assert.equal(failure.error.retryable,false);assert.match(failure.error.code,/VERSION_CONFLICT$/u);
+    const retained=[{state:'FAILED',error_code:failure.error.code,retryable:false}];
+    assert.deepEqual(await receipt(stale.client_command_id),retained);
+    const second={...stale,client_command_id:randomUUID()},gate=await pool.connect();let pending;
+    try{
+      await pool.query(`CREATE FUNCTION public.pause_ticket_failure() RETURNS trigger LANGUAGE plpgsql AS $fn$
+        BEGIN PERFORM pg_advisory_xact_lock(42702); RETURN NEW; END $fn$;
+        CREATE TRIGGER pause_ticket_failure BEFORE UPDATE ON pilot_ticket.ticket_command_receipt
+        FOR EACH ROW WHEN (NEW.state='FAILED' AND NEW.command_type='WORKBENCH_INTERNAL_NOTE') EXECUTE FUNCTION public.pause_ticket_failure()`);
+      await gate.query('BEGIN');await gate.query('SELECT pg_advisory_xact_lock(42702)');
+      pending=post(second);await observeBlockedQuery(gate,/SET state='FAILED'/u);
+      await gate.query('DELETE FROM pilot_ticket.pilot_principal_role WHERE principal_id=$1',[actor]);
+      await gate.query("INSERT INTO pilot_ticket.pilot_principal_role(principal_id,role) VALUES($1,'HANDLER')",[actor]);
+      await gate.query('COMMIT');
+      const denied=await pending;assert.equal(denied.status,403);assert.deepEqual(await denied.json(),{error:{code:'P2_016_FORBIDDEN',retryable:false}});
+      assert.deepEqual(await receipt(second.client_command_id),[]);
+      const current=await get(path);assert.equal(current.status,200);
+      const visible=await current.json();assert.equal(visible.version,ticket.version);assert.ok(!visible.allowed_actions.includes('add-note'));
+      const replay=await post(stale);assert.equal(replay.status,409);assert.deepEqual(await replay.json(),{...failure,replayed:true});
+      assert.deepEqual(await receipt(stale.client_command_id),retained);
+    }finally{await gate.query('ROLLBACK');gate.release();await pending?.catch(()=>{});}
+  },{workbenchInternalNotesEnabled:true});
 });

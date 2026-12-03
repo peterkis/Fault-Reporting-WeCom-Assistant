@@ -3,7 +3,8 @@ import type {RuleEvaluationInput} from './p2-007-rule-engine.mjs';
 import type {RouteContext,SafeRoute,SafeActionSuggestion} from './p2-015-decision-router.mjs';
 import {createAliasResolver,DEFAULT_ALIAS_DICTIONARY_PATH} from './p2-007-alias-resolver.mjs';
 import {normalizeHospitalText,readJsonConfig} from './p2-007-domain-utils.mjs';
-import {createRuleEngine} from './p2-007-rule-engine.mjs';
+import {createRuleEngine,loadDeterministicRuleSet} from './p2-007-rule-engine.mjs';
+import {loadServiceCatalog} from './p2-007-service-catalog.mjs';
 import {routeP2007Decision} from './p2-015-decision-router.mjs';
 import {freezePublic,safeHash} from './p2-015-domain-contracts.mjs';
 
@@ -39,18 +40,20 @@ function affirmedPrintAlias(text:string):boolean{
 // BOT/WEB callers continue to use the original dictionary and rule set.
 export function createManualReportRulePolicy(){
   const input=readJsonConfig(DEFAULT_ALIAS_DICTIONARY_PATH);
-  const baseResolver=createAliasResolver({dictionary:input});
+  const catalog=loadServiceCatalog(),ruleSet=loadDeterministicRuleSet();
+  const baseResolver=createAliasResolver({dictionary:input,catalog});
   // The public resolver above validates the dictionary, including every entry.
   const base=input as AliasDictionary;
   const dictionary:AliasDictionary={...base,alias_set_id:MANUAL_REPORT_ALIAS_SET_ID,alias_set_version:MANUAL_REPORT_ALIAS_SET_VERSION,
     symptom_aliases:[...base.symptom_aliases,{alias:'无法打印',symptom_code:'PRINT.NO_OUTPUT',assertion:'AFFIRMED'}]};
-  const resolver=createAliasResolver({dictionary});
+  const resolver=createAliasResolver({dictionary,catalog});
+  const baseEngine=createRuleEngine({aliasDictionary:base,catalog,ruleSet}),manualEngine=createRuleEngine({aliasDictionary:dictionary,catalog,ruleSet});
   const source=freezePublic({alias_set_id:resolver.alias_set_id,alias_set_version:resolver.alias_set_version,alias_set_hash:resolver.alias_set_hash,
     base_alias_set_id:baseResolver.alias_set_id,base_alias_set_version:baseResolver.alias_set_version,base_alias_set_hash:baseResolver.alias_set_hash});
   return Object.freeze({source,
     route(input:RuleEvaluationInput,context:RouteContext):ManualReportRoute{
       const applied=affirmedPrintAlias(input.text),activeResolver=applied?resolver:baseResolver;
-      const engine=createRuleEngine({aliasDictionary:applied?dictionary:base});
+      const engine=applied?manualEngine:baseEngine;
       const original=routeP2007Decision({rule_output:engine.evaluate(input),context});
       const {result_hash:_previousHash,...result}=original;
       const suggestions=[...original.safe_action_suggestions];

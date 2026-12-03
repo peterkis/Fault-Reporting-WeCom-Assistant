@@ -524,7 +524,7 @@ export function createPilotTicketCore({ pool, defaultResolverTeamId = 'PILOT_IT'
          FROM intake.service_intake AS intake
          LEFT JOIN pilot_ticket.ticket AS ticket ON ticket.id = intake.pilot_ticket_id
         WHERE intake.id = $1::uuid
-        FOR UPDATE OF intake`,
+        FOR NO KEY UPDATE OF intake`,
       [intakeId],
     );
     if (selected.rowCount !== 1) {

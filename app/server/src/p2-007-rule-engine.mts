@@ -269,6 +269,10 @@ function factInput(state: RuleState, overrides: Record<string, unknown>) {
   };
 }
 
+export function loadDeterministicRuleSet(): RuleSet {
+  return validateRuleSet(readJsonConfig(DEFAULT_DETERMINISTIC_RULES_PATH));
+}
+
 export function createRuleEngine(options?: RuleEngineOptions): RuleEngine;
 export function createRuleEngine(options?: BoundaryRuleEngineOptions): BoundaryRuleEngine;
 export function createRuleEngine({ ruleSet, catalog, aliasDictionary }: BoundaryRuleEngineOptions = {}) {
