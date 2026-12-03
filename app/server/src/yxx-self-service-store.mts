@@ -133,7 +133,7 @@ export function createYxxSelfServiceStore({pool,scopeSecret='yxx-self-service-cu
   const stamp=()=>stampP2016(now);
   function notFound():never{throw Object.assign(new Error('YXX_NOT_FOUND'),{code:'YXX_NOT_FOUND',status:404});}
   async function lockRequest(tx:PostgresTransaction,owner:unknown[],mode:'SHARE'|'NO KEY UPDATE'){
-    return await lockWebRequest(tx,owner,mode,mode==='SHARE'?'source':'ticket')??notFound();
+    return await lockWebRequest(tx,owner,mode,mode==='SHARE'?'source':'nonterminal-ticket')??notFound();
   }
   async function acceptInTransaction({notificationRecipient,scope,input,kind='SUBMIT',requestRef:nullRef=null,transaction:tx,onNewCommand=null,onBeforeCommit=null}:YxxStoreCommand & {transaction:PostgresTransaction}):Promise<YxxAcceptResult>{
     if(!scope||kind!=='SUBMIT'&&kind!=='SUPPLEMENT')throw new TypeError('YXX_INPUT_INVALID');if(typeof scope.sourceCorpScope!=='string'||scope.sourceCorpScope.length<1||scope.sourceCorpScope.length>128||typeof scope.sourceAppScope!=='string'||scope.sourceAppScope.length<1||scope.sourceAppScope.length>128)throw new TypeError('YXX_SCOPE_INVALID');const value=kind==='SUBMIT'?parseYxxInitialRequestInput(input):parseYxxSupplementInput(input);if(value.schema_version===2&&!h5Enabled)h5Fail('YXX_MEMBER_WRITE_DISABLED',403);if(kind==='SUPPLEMENT')requestRef(nullRef);const scopeHash=commandScope(scope);const commandHash=hashP2016({kind,request_ref:kind==='SUPPLEMENT'?nullRef:null,schema_version:value.schema_version,...value as Omit<typeof value,'schema_version'>});

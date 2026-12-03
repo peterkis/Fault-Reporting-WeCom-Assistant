@@ -111,7 +111,7 @@ export function createTicketSelfHandlingService({pool,query,currentSessionPredic
       // The ordered ledger repeats this authorization after locking the receipt, including on replay.
       return authorizeRead(tx);
     },beforeCommit:async(tx,original,outcome)=>{
-        await query.confirmTicketWrite(authContext,(p,t)=>staffTeamMember(p,t.resolver_team_id))(tx,original,outcome);
+        await query.confirmTicketWrite(authContext,(p,t,transaction)=>staffTeamMember(p,t.resolver_team_id,transaction))(tx,original,outcome);
         await authorizeRead(tx);
       },
       run:async(tx)=>{

@@ -195,6 +195,42 @@ test('member supplement parent timeouts keep YXX_UNAVAILABLE and the original ac
   }});
 });
 
+test('SS-006 already-expired WEB supplement returns 404 without waiting for its locked Intake',{skip:!databaseUrl},async()=>{
+  await withP2016IsolatedDatabase({databaseUrl,purpose:'s4expired',run:async({pool,databaseUrl:isolated})=>{
+    await applyFullSchemaThrough078(isolated);
+    const oauth=createWeComWebOAuth(oauthOptions),runtime=createYxxSelfServiceExtension({profile:'MEMBER_SELF_SERVICE',pool,publicOrigin:origin,oauth,
+      reporterMemberEntry:config,identityMapping:await mapping(),reporterHmacSecret:secret,featureFlags:flags});
+    const server=createWeComOAuthServer({oauth,publicOrigin:origin,profile:'MEMBER_SELF_SERVICE',memberHandler:runtime.handler});
+    try{
+      server.listen(0,'127.0.0.1');await once(server,'listening');const member=browser(server);await login(member);
+      const csrf=(await member.request('/api/yixiaoxiu/bootstrap')).json().csrf_token;
+      for(const expire of [
+        'UPDATE intake.web_request_binding SET retention_until_epoch_ms=0,retention_until=platform.local_from_epoch_ms(0) WHERE request_ref=$1 RETURNING intake_id',
+        'UPDATE intake.service_intake SET retention_until_epoch_ms=0,retention_until=platform.local_from_epoch_ms(0) WHERE id=(SELECT intake_id FROM intake.web_request_binding WHERE request_ref=$1) RETURNING id AS intake_id',
+      ]){
+        const initial=await member.request('/api/yixiaoxiu/requests',post(input('过期报修（合成）'),csrf));assert.equal(initial.status,202,initial.text);
+        const ref=initial.json().receipt.request_ref,body=supplement('过期补充（合成）',1),gate=await pool.connect();let pending;
+        try{
+          const expired=await gate.query(expire,[ref]);
+          assert.equal(expired.rowCount,1);await gate.query('BEGIN');
+          assert.equal((await gate.query('SELECT id FROM intake.service_intake WHERE id=$1 FOR NO KEY UPDATE',[expired.rows[0].intake_id])).rowCount,1);
+          const deadline=Date.now()+5000;let settled=false;
+          pending=member.request('/api/yixiaoxiu/requests/'+ref+'/supplements',post(body,csrf)).finally(()=>{settled=true;});
+          void pending.catch(()=>{});
+          while(!settled){
+            await gate.query('SELECT pg_stat_clear_snapshot()');
+            const waiting=await gate.query("SELECT pid FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND pg_backend_pid()=ANY(pg_blocking_pids(pid))");
+            assert.equal(waiting.rowCount,0,'an already-expired request must not wait for the Intake');
+            assert.ok(Date.now()<deadline,'request must settle while the Intake is locked');
+          }
+          const denied=await pending;assert.equal(denied.status,404);assert.equal(denied.json().error.code,'YXX_NOT_FOUND');
+          assert.equal((await gate.query('SELECT 1 FROM intake.web_command_receipt WHERE client_command_id=$1',[body.client_command_id])).rowCount,0);
+        }finally{await gate.query('ROLLBACK');gate.release();await pending;}
+      }
+    }finally{await runtime.close();oauth.close();if(server.listening)await new Promise((resolve,reject)=>server.close(error=>error?reject(error):resolve()));}
+  }});
+});
+
 async function observeChildWait(gate,fragment){
   const until=Date.now()+5000;
   for(;;){

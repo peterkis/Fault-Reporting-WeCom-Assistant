@@ -118,8 +118,9 @@ export function readableReviewJourneysSql(ticketPredicate:string):string {
   return `SELECT j.id::text FROM intake.contact_journey j LEFT JOIN pilot_ticket.ticket t ON t.id=j.linked_ticket_id
     WHERE ${ticketPredicate} ORDER BY j.id LIMIT ${REVIEW_JOURNEY_SCOPE_LIMIT+1}`;
 }
-export function staffTeamMember(principal:WorkbenchPrincipal,team:string){
-  return principal.is_active&&principal.roles.some(role=>['ADMIN','DISPATCHER','HANDLER'].includes(role))&&principal.team_ids.includes(team);
+export async function staffTeamMember(principal:WorkbenchPrincipal,team:string,tx:PostgresTransaction){
+  return principal.is_active&&principal.roles.some(role=>['ADMIN','DISPATCHER','HANDLER'].includes(role))&&principal.team_ids.includes(team)
+    &&(await tx.query('SELECT 1 FROM pilot_ticket.resolver_team WHERE team_id=$1 AND is_active',[team])).rowCount===1;
 }
 export function canAssignOriginalTicket(principal:WorkbenchPrincipal,ticket:P2016TicketRow){
   return principal.is_active&&(BROAD(principal)||principal.roles.includes('HANDLER')&&

@@ -87,7 +87,7 @@ export function createTicketTakeoverCompletionService({pool,query,controlService
       await authorize(transaction);await lockP2016Realtime(transaction);
       const lockedTickets=await lockTakeoverTickets(transaction,command.ticket_id,command.sessions,parentLocks);
       return {...await authorize(transaction),lockedTickets};
-    },beforeCommit:query.confirmTicketWrite(authContext,(p,t)=>canAssignOriginalTicket(p,t)&&staffTeamMember(p,command.resolver_team_id)),afterReceiptLock:authorize,run:async(transaction,{lockedTickets})=>{
+    },beforeCommit:query.confirmTicketWrite(authContext,(p,t,transaction)=>canAssignOriginalTicket(p,t)&&staffTeamMember(p,command.resolver_team_id,transaction)),afterReceiptLock:authorize,run:async(transaction,{lockedTickets})=>{
       const {ticket,principal}=await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction,lock:true});
       if(ticket.version!==command.expected_version)failP2016('VERSION_CONFLICT',409);
       // Check the existing current cycle before either independent responsibility moves.

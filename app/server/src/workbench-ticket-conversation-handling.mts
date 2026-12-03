@@ -45,7 +45,7 @@ export function createTicketConversationHandlingService({pool,query,controlServi
       const context=await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction});
       for(const session of command.sessions)await query.authorizedRelatedConversation({authContext,ticketId:command.ticket_id,sessionId:session.session_id,transaction});
       return context;
-    },beforeCommit:query.confirmTicketWrite(authContext,(p,t)=>staffTeamMember(p,t.resolver_team_id)),run:async transaction=>{
+    },beforeCommit:query.confirmTicketWrite(authContext,(p,t,transaction)=>staffTeamMember(p,t.resolver_team_id,transaction)),run:async transaction=>{
       const {ticket,principal}=await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction,lock:true});
       if(ticket.version!==command.expected_version)failP2016('VERSION_CONFLICT',409);
       if(ticket.resolver_team_id!==command.resolver_team_id)failP2016('FORBIDDEN',403);

@@ -78,7 +78,7 @@ export function createTicketStaffCompletionService({pool,query,enabled=false,rea
         if(realtimeProjector?.lock)await realtimeProjector.lock(tx);else await lockP2016Realtime(tx);
         await lockCommandTicket(parentLocks,command.ticket_id);
         return query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction:tx});
-      },beforeCommit:query.confirmTicketWrite(authContext,(p,t)=>p.principal_id===t.assignee_id&&staffTeamMember(p,t.resolver_team_id)),run:tx=>completeTicketInTransaction({transaction:tx,authContext,command,query,realtimeProjector})});
+      },beforeCommit:query.confirmTicketWrite(authContext,(p,t,transaction)=>p.principal_id===t.assignee_id&&staffTeamMember(p,t.resolver_team_id,transaction)),run:tx=>completeTicketInTransaction({transaction:tx,authContext,command,query,realtimeProjector})});
     },
   });
 }

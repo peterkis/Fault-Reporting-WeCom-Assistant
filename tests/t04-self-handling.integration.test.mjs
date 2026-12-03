@@ -43,6 +43,25 @@ for(const [setting,state] of [['lock_timeout','55P03'],['statement_timeout','570
   },{ticketSelfHandlingEnabled:true,manualProjection:true});
 });
 
+test('T04 disabling the resolver team during the Ticket wait refuses a stale self-take without a receipt',async()=>{
+  await withWeb01Fixture(async fixture=>{
+    const {get,post,command}=await httpCommands(fixture),id=fixture.tickets[0].ticket.id,path='/api/tickets/'+id;
+    const before=await get(path);assert.ok(before.value.allowed_actions.includes('take-and-start'));
+    const intent=command(before.value.version+1),gate=await fixture.pool.connect();let pending;
+    try{
+      await gate.query('BEGIN');await gate.query('SELECT id FROM pilot_ticket.ticket WHERE id=$1 FOR NO KEY UPDATE',[id]);
+      pending=post(id,'take-and-start',intent);void pending.catch(()=>{});
+      await observeBlockedQuery(gate,/^SELECT id FROM pilot_ticket\.ticket WHERE id=\$1::uuid FOR NO KEY UPDATE$/u);
+      assert.equal((await gate.query('UPDATE pilot_ticket.resolver_team SET is_active=false WHERE team_id=$1 AND is_active',[before.value.resolver_team_id])).rowCount,1);
+      await gate.query('COMMIT');
+      assert.deepEqual(await pending,{status:403,value:{error:{code:'P2_016_FORBIDDEN',retryable:false}}});
+      assert.equal((await gate.query('SELECT 1 FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$1',[intent.client_command_id])).rowCount,0);
+      const after=await get(path);assert.equal(after.status,200);assert.equal(after.value.version,before.value.version);
+      assert.equal(after.value.status,before.value.status);assert.equal(after.value.assignee_id,before.value.assignee_id);
+    }finally{await gate.query('ROLLBACK');gate.release();await pending;}
+  },{ticketSelfHandlingEnabled:true,manualProjection:true});
+});
+
 test('parent-timeout mapping excludes the stream wait and the same parent SQL after the receipt',async()=>{
   await withWeb01Fixture(async fixture=>{
     const {get,post,command}=await httpCommands(fixture),id=fixture.tickets[0].ticket.id,intent=command((await get('/api/tickets/'+id)).value.version);

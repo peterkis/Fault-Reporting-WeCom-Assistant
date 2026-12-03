@@ -4,12 +4,14 @@ export const bindingScope='b.request_ref=$1 AND b.canonical_reporter_binding=$2 
 
 type WebRowLock='SHARE'|'NO KEY UPDATE'|'UPDATE';
 
-export async function lockWebRequest(tx:PostgresTransaction,owner:unknown[],mode:WebRowLock,parents:'source'|'journey'|'ticket'=mode==='SHARE'?'source':'journey',bindingMode:WebRowLock=mode){
+export async function lockWebRequest(tx:PostgresTransaction,owner:unknown[],mode:WebRowLock,parents:'source'|'journey'|'ticket'|'nonterminal-ticket'=mode==='SHARE'?'source':'journey',bindingMode:WebRowLock=mode){
   const target=(await tx.query<{id:string}>(`SELECT i.id FROM intake.web_request_binding b JOIN intake.service_intake i ON i.id=b.intake_id
-      WHERE ${bindingScope} FOR ${mode} OF i`,owner)).rows[0];
+      ${parents==='nonterminal-ticket'?'LEFT JOIN pilot_ticket.ticket t ON t.id=i.pilot_ticket_id':''}
+      WHERE ${bindingScope} AND b.retention_until>platform.local_now() AND i.retention_until>platform.local_now()
+      ${parents==='nonterminal-ticket'?"AND (t.status IS NULL OR t.status NOT IN ('COMPLETED','DISMISSED'))":''} FOR ${mode} OF i`,owner)).rows[0];
   if(!target)return null;
   if(parents!=='source')await tx.query('SELECT id FROM intake.contact_journey WHERE origin_intake_id=$1::uuid ORDER BY id FOR NO KEY UPDATE',[target.id]);
-  if(parents==='ticket'){
+  if(parents==='ticket'||parents==='nonterminal-ticket'){
     const ticket=(await tx.query<{id:string|null}>('SELECT pilot_ticket_id AS id FROM intake.service_intake WHERE id=$1::uuid',[target.id])).rows[0];
     if(ticket?.id)await tx.query(`SELECT id FROM pilot_ticket.ticket WHERE id=$1::uuid FOR ${mode}`,[ticket.id]);
   }

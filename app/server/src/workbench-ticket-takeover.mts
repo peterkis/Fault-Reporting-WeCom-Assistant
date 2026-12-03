@@ -87,7 +87,7 @@ export function createTicketTakeoverService({pool,query,controlService=null,enab
       await authorize(transaction);await lockP2016Realtime(transaction);
       const lockedTickets=await lockTakeoverTickets(transaction,command.ticket_id,command.sessions,parentLocks);
       return {...await authorize(transaction),lockedTickets};
-    },beforeCommit:query.confirmTicketWrite(authContext,(p,t)=>canAssignOriginalTicket(p,t)&&staffTeamMember(p,command.resolver_team_id)),afterReceiptLock:authorize,run:(transaction,{lockedTickets})=>takeoverTicketInTransaction({transaction,authContext,command,query,controlService,lockedTickets,...hooks})});
+    },beforeCommit:query.confirmTicketWrite(authContext,(p,t,transaction)=>canAssignOriginalTicket(p,t)&&staffTeamMember(p,command.resolver_team_id,transaction)),afterReceiptLock:authorize,run:(transaction,{lockedTickets})=>takeoverTicketInTransaction({transaction,authContext,command,query,controlService,lockedTickets,...hooks})});
   }});
 }
 
