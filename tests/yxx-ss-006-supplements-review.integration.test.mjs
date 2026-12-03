@@ -195,6 +195,23 @@ test('member supplement parent timeouts keep YXX_UNAVAILABLE and the original ac
   }});
 });
 
+test('SS-006 receipt replay retains the final 500 ms of a renewed WEB request',{skip:!databaseUrl},async()=>{
+  await withP2016IsolatedDatabase({databaseUrl,purpose:'s4subsecond',run:async({pool,databaseUrl:isolated})=>{
+    await applyFullSchemaThrough078(isolated);
+    const retentionMs=60_000;let epoch=Date.UTC(2046,0,1,0,0,0,750);
+    const setClock=()=>pool.query(`CREATE OR REPLACE FUNCTION platform.physical_epoch_ms() RETURNS bigint LANGUAGE sql VOLATILE AS 'SELECT ${epoch}::bigint'`);
+    await setClock();
+    await pool.query("CREATE OR REPLACE FUNCTION platform.local_now() RETURNS timestamp without time zone LANGUAGE sql STABLE AS 'SELECT platform.local_from_epoch_ms(platform.physical_epoch_ms())'");
+    const store=createYxxSelfServiceStore({pool,retentionMs,now:()=>String(epoch)}),member=scope('subsecond');
+    const initial=await store.accept({scope:member,input:submit('留存边界报修（合成）')});
+    const command={scope:member,requestRef:initial.receipt.request_ref,kind:'SUPPLEMENT',input:supplement('续期补充（合成）',1)};
+    const accepted=await store.accept(command);assert.equal(accepted.replayed,false);
+    epoch+=retentionMs-500;await setClock();
+    assert.deepEqual(await store.accept(command),{...accepted,replayed:true});
+    await assert.rejects(store.accept({...command,input:supplement('新补充（合成）',2)}),{code:'YXX_NOT_FOUND',status:404});
+  }});
+});
+
 test('SS-006 already-expired WEB supplement returns 404 without waiting for its locked Intake',{skip:!databaseUrl},async()=>{
   await withP2016IsolatedDatabase({databaseUrl,purpose:'s4expired',run:async({pool,databaseUrl:isolated})=>{
     await applyFullSchemaThrough078(isolated);
