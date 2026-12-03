@@ -38,7 +38,8 @@ async function productionForm(cleanupFailure=false){
   try{
    browser=await launchSystemBrowser({url:f.origin+'/workbench/app/items/ticket/'+s.first.ticket.id,width:1280,height:900,cookies:[{...cookie,url:text(cookie.url)}]});assert.ok(browser);
    await browser.waitFor("Boolean(document.querySelector('#detail-title'))");if(cleanupFailure)throw primaryFault;assert.equal(await browser.evaluate("Math.round(document.querySelector('.detail-dialog').getBoundingClientRect().width)"),720);
-   assert.equal(await browser.evaluate("Boolean(document.querySelector('.ticket-takeover-completion'))"),true,'the formal production bundle must expose the independent composite form');
+   // The composite form mounts after the detail title once its reads settle; wait for it, then keep the original assertion.
+   await browser.waitFor("Boolean(document.querySelector('.ticket-takeover-completion'))").catch(()=>{});assert.equal(await browser.evaluate("Boolean(document.querySelector('.ticket-takeover-completion'))"),true,'the formal production bundle must expose the independent composite form');
    await openWorkbenchStep(browser,'.ticket-takeover-completion');await browser.waitFor("document.querySelector('.ticket-takeover-completion').checkVisibility()===true");
    await browser.waitFor("document.querySelector('.ticket-takeover-completion select')?.options.length>2&&document.querySelector('.ticket-takeover-completion select').disabled===false");
    assert.equal(await browser.evaluate("document.querySelector('.ticket-takeover-completion select').value"),'');assert.equal(await browser.evaluate("document.querySelector('.ticket-takeover-completion input[value=TAKE_SELECTED]').checked"),true);
@@ -75,7 +76,8 @@ for(const failed of ['context','targets'] as const)test('takeover completion '+f
    browser=await launchSystemBrowser({url:f.origin+'/workbench/app/',width:1280,height:900,cookies:[{...cookie,url:cookie.url}]});assert.ok(browser);const b=browser;
    await b.command('Page.enable');
    const lostPath=s.path+(failed==='targets'?'/takeover-completion-targets':'');
-   await b.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{const original=fetch;globalThis.__t12ReadLost=false;globalThis.__t12RetryPosts=0;globalThis.fetch=async(url,options)=>{if(options?.method==='POST')globalThis.__t12RetryPosts++;const response=await original(url,options);if(new URL(String(url),location.href).pathname===${JSON.stringify(lostPath)}&&!globalThis.__t12ReadLost){globalThis.__t12ReadLost=true;await response.arrayBuffer();throw new TypeError('SYNTHETIC_INITIAL_PERMISSION_RESPONSE_LOST');}return response;};})()`});
+   // Fail the form's own first read only: the board prefetches the same command context for the keyboard target before the detail opens (Workbench.tsx), and on a slow runner that prefetch would consume the one-shot failure.
+   await b.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{const original=fetch;globalThis.__t12ReadLost=false;globalThis.__t12RetryPosts=0;globalThis.fetch=async(url,options)=>{if(options?.method==='POST')globalThis.__t12RetryPosts++;const formRead=Boolean(document.querySelector('.ticket-takeover-completion'));const response=await original(url,options);if(formRead&&new URL(String(url),location.href).pathname===${JSON.stringify(lostPath)}&&!globalThis.__t12ReadLost){globalThis.__t12ReadLost=true;await response.arrayBuffer();throw new TypeError('SYNTHETIC_INITIAL_PERMISSION_RESPONSE_LOST');}return response;};})()`});
    await b.command('Page.navigate',{url:f.origin+'/workbench/app/items/ticket/'+s.first.ticket.id});await b.command('Page.bringToFront');
    await b.waitFor("document.querySelector('.ticket-takeover-completion [role=alert]')?.checkVisibility()===true");
    assert.equal(await b.evaluate("document.querySelector('.ds-next-step').getAttribute('data-read-state')"),'unknown');
