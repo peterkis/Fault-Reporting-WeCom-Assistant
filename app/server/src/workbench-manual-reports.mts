@@ -111,6 +111,7 @@ export function createWorkbenchManualReports({pool,query,enabled=false,selfHandl
     const predicate=context.session_id===undefined?null:persistedSession(authContext,principal,4);
     const current=predicate===null
       ?await tx.query('SELECT 1 WHERE $1::bigint>platform.physical_epoch_ms()',[expiry])
+      // FOR SHARE: Prevent session revocation while the manual command performs its final local authentication check.
       :await tx.query(`SELECT session_id FROM pilot_ticket.workbench_auth_session
         WHERE session_id=$1::uuid AND principal_id=$2::uuid AND state='ACTIVE'
           AND expires_epoch_ms>platform.physical_epoch_ms() AND $3::bigint>platform.physical_epoch_ms()
@@ -139,11 +140,12 @@ export function createWorkbenchManualReports({pool,query,enabled=false,selfHandl
     await currentAuthentication(authContext,transaction);
     if(!await selfHandlingSchemaReady(transaction))failP2016('SELF_HANDLING_UNAVAILABLE',503);
     const {principal}=await authorize(authContext,transaction);
+    // FOR SHARE OF p,rt: Keep the manual reporter and selected self-handling team active.
     const teams=await transaction.query<{id:string;name:string}>(`SELECT rt.team_id AS id,rt.display_name AS name
       FROM pilot_ticket.pilot_principal p JOIN pilot_ticket.pilot_principal_role r ON r.principal_id=p.id
       JOIN pilot_ticket.pilot_team_member m ON m.principal_id=p.id JOIN pilot_ticket.resolver_team rt ON rt.team_id=m.team_id
       WHERE p.id=$1::uuid AND p.is_active AND rt.is_active AND r.role IN ('ADMIN','DISPATCHER','HANDLER')
-        AND ($2::text IS NULL OR rt.team_id=$2) ORDER BY rt.team_id,r.role LIMIT 301${lock?' FOR SHARE OF p,r,m,rt':''}`,
+        AND ($2::text IS NULL OR rt.team_id=$2) ORDER BY rt.team_id,r.role LIMIT 301${lock?' FOR SHARE OF p FOR KEY SHARE OF r,m FOR SHARE OF rt':''}`,
     [principal.principal_id,teamId??null]);
     if(teamId&&!teams.rowCount)failP2016('FORBIDDEN',403);
     const current=await authorize(authContext,transaction);

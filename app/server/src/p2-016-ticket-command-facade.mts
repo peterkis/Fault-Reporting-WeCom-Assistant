@@ -141,11 +141,13 @@ export function createP2016TicketCommandFacade({pool,enabled=false,ticketStaffCo
           if(currentAuthority){
             // The Ticket wait can outlive the initial authorization. Stabilize the
             // current active role/group rows, then resolve authority again before Core writes.
+            // FOR SHARE OF p: Keep the actor active through the Ticket action's final authority check.
             const roles=await transaction.query(`SELECT r.role FROM pilot_ticket.pilot_principal p JOIN pilot_ticket.pilot_principal_role r ON r.principal_id=p.id
-              WHERE p.id=$1::uuid AND p.is_active AND r.role IN ('ADMIN','DISPATCHER','HANDLER') ORDER BY r.role FOR SHARE OF p,r`,[principal.principal_id]);
+              WHERE p.id=$1::uuid AND p.is_active AND r.role IN ('ADMIN','DISPATCHER','HANDLER') ORDER BY r.role FOR SHARE OF p FOR KEY SHARE OF r`,[principal.principal_id]);
             if(!roles.rowCount)failP2016('FORBIDDEN',403);
+            // FOR SHARE OF rt (non-reopen): Keep the team active where the action requires it; reopen checks membership/team keys only.
             const membership=await transaction.query(`SELECT m.principal_id FROM pilot_ticket.pilot_team_member m JOIN pilot_ticket.resolver_team rt ON rt.team_id=m.team_id
-              WHERE m.principal_id=$1::uuid AND m.team_id=$2${command.action==='reopen'?'':' AND rt.is_active'} FOR SHARE OF m,rt`,[principal.principal_id,ticket.resolver_team_id]);
+              WHERE m.principal_id=$1::uuid AND m.team_id=$2${command.action==='reopen'?' FOR KEY SHARE OF m,rt':' AND rt.is_active FOR KEY SHARE OF m FOR SHARE OF rt'}`,[principal.principal_id,ticket.resolver_team_id]);
             principal=(await query.authorizedTicket({authContext,ticketId:ticket.id,transaction})).principal;
             if(!ticketActionAllowedP2016(principal,ticket,action)||!principal.roles.some(role=>role==='ADMIN'||role==='DISPATCHER')&&!membership.rowCount)failP2016('FORBIDDEN',403);
           }

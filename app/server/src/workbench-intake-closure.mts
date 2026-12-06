@@ -109,7 +109,8 @@ export function createWorkbenchIntakeClosure({pool,query,enabled=false,realtime,
      if(outcome.ok&&!outcome.replayed&&(!principal.is_active||!principal.roles.some(role=>['ADMIN','DISPATCHER','HANDLER'].includes(role))))failP2016('FORBIDDEN',403);
     },run:async tx=>{
      const {intake}=await authorizeRead(authContext,id,tx,'physical',true);
-     await tx.query(`SELECT p.id FROM pilot_ticket.pilot_principal p JOIN pilot_ticket.pilot_principal_role r ON r.principal_id=p.id WHERE p.id=(SELECT actor_principal_id FROM pilot_ticket.ticket_command_receipt WHERE command_scope=$1 AND client_command_id=$2::uuid) AND p.is_active ORDER BY r.role FOR SHARE OF p,r`,['P2_016:'+(await query.principal(authContext,tx)).principal_id,command.client_command_id]);
+     // FOR SHARE OF p: Keep the actor active through the intake closure or restoration decision.
+     await tx.query(`SELECT p.id FROM pilot_ticket.pilot_principal p JOIN pilot_ticket.pilot_principal_role r ON r.principal_id=p.id WHERE p.id=(SELECT actor_principal_id FROM pilot_ticket.ticket_command_receipt WHERE command_scope=$1 AND client_command_id=$2::uuid) AND p.is_active ORDER BY r.role FOR SHARE OF p FOR KEY SHARE OF r`,['P2_016:'+(await query.principal(authContext,tx)).principal_id,command.client_command_id]);
      const {principal}=await authorizeRead(authContext,id,tx,'physical');
      if(!principal.is_active||!principal.roles.some(role=>['ADMIN','DISPATCHER','HANDLER'].includes(role)))failP2016('FORBIDDEN',403);
      if(intake.version!==command.expected_version)failP2016('VERSION_CONFLICT',409);

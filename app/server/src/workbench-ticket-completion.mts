@@ -28,10 +28,11 @@ export function normalizeCompletionCommand(input:unknown):P2016CompletionCommand
 }
 export async function staffCompletionEligibility(tx:PostgresTransaction,principal:WorkbenchPrincipal,ticket:P2016TicketRow,lock=false){
   if(!await staffCompletionSchemaReady(tx))failP2016('STAFF_COMPLETION_UNAVAILABLE',503);
+  // FOR SHARE OF p,rt: Keep the completing staff member and responsible team active.
   const member=await tx.query(`SELECT p.id FROM pilot_ticket.pilot_principal p
     JOIN pilot_ticket.pilot_team_member m ON m.principal_id=p.id JOIN pilot_ticket.resolver_team rt ON rt.team_id=m.team_id
     JOIN pilot_ticket.pilot_principal_role r ON r.principal_id=p.id
-    WHERE p.id=$1::uuid AND p.is_active AND rt.is_active AND m.team_id=$2 AND r.role IN ('ADMIN','DISPATCHER','HANDLER')${lock?' FOR SHARE OF p,m,rt,r':''}`,[principal.principal_id,ticket.resolver_team_id]);
+    WHERE p.id=$1::uuid AND p.is_active AND rt.is_active AND m.team_id=$2 AND r.role IN ('ADMIN','DISPATCHER','HANDLER')${lock?' FOR SHARE OF p FOR KEY SHARE OF m FOR SHARE OF rt FOR KEY SHARE OF r':''}`,[principal.principal_id,ticket.resolver_team_id]);
   const result=await tx.query<CompletionCycle>(`SELECT c.id::text,c.cycle_no,c.first_responsibility_event_id::text,c.staff_completion_event_id::text,c.source_intake_id::text
     FROM pilot_ticket.ticket t JOIN pilot_ticket.ticket_handling_cycle c ON c.id=t.current_handling_cycle_id AND c.ticket_id=t.id WHERE t.id=$1::uuid${lock?' FOR UPDATE OF c':''}`,[ticket.id]);
   const cycle=result.rows[0]??null;

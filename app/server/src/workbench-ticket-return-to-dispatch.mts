@@ -110,11 +110,13 @@ export function createTicketReturnToDispatchService({pool,query,controlService=n
    return current;
   },beforeCommit:query.confirmTicketWrite(authContext,(p,t)=>ticketActionAllowedP2016(p,t,'wait-vendor')),run:async transaction=>{
    const {ticket,principal:visible}=await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction,lock:true});
+   // FOR SHARE OF p: Keep the returning actor active through the final authority check.
    const roles=await transaction.query(`SELECT r.role FROM pilot_ticket.pilot_principal p JOIN pilot_ticket.pilot_principal_role r ON r.principal_id=p.id
-     WHERE p.id=$1::uuid AND p.is_active AND r.role IN ('ADMIN','DISPATCHER','HANDLER') ORDER BY r.role FOR SHARE OF p,r`,[visible.principal_id]);
+     WHERE p.id=$1::uuid AND p.is_active AND r.role IN ('ADMIN','DISPATCHER','HANDLER') ORDER BY r.role FOR SHARE OF p FOR KEY SHARE OF r`,[visible.principal_id]);
    if(!roles.rowCount)failP2016('FORBIDDEN',403);
+   // FOR SHARE OF rt: Keep the current resolver team active while authorizing return to dispatch.
    const membership=await transaction.query(`SELECT m.principal_id FROM pilot_ticket.pilot_team_member m JOIN pilot_ticket.resolver_team rt ON rt.team_id=m.team_id
-     WHERE m.principal_id=$1::uuid AND m.team_id=$2 AND rt.is_active FOR SHARE OF m,rt`,[visible.principal_id,ticket.resolver_team_id]);
+     WHERE m.principal_id=$1::uuid AND m.team_id=$2 AND rt.is_active FOR KEY SHARE OF m FOR SHARE OF rt`,[visible.principal_id,ticket.resolver_team_id]);
    const {principal}=await query.authorizedTicket({authContext,ticketId:ticket.id,transaction});
    if(!ticketActionAllowedP2016(principal,ticket,'wait-vendor'))failP2016('FORBIDDEN',403);
    if(!principal.roles.some(role=>['ADMIN','DISPATCHER'].includes(role))&&!membership.rowCount)failP2016('FORBIDDEN',403);

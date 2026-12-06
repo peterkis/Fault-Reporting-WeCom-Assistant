@@ -1,6 +1,6 @@
 # Card 42B evidence — S1: realtime stream lock
 
-Scope: migration 078 and the retained tail of `CONVERSATION_WORKBENCH`. [Lock inventory and D10 findings](42b-stream-lock-call-sites.md). Functional verification is separate from performance acceptance. No site traffic, real sends, role changes or release authorization.
+Scope: migration 078 and the retained tail of `CONVERSATION_WORKBENCH`. [Lock inventory and D10 findings](42b-stream-lock-call-sites.md); [S4 global lock order](42b-lock-order.md); [S3b FOR SHARE / FOR KEY SHARE lock strength](42b-for-share.md). Functional verification is separate from performance acceptance. No site traffic, real sends, role changes or release authorization.
 
 ## What the index represents
 
