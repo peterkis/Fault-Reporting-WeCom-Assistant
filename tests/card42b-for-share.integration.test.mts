@@ -58,6 +58,7 @@ interface Harness {
     withCycle?: boolean;
     withOpenSession?: boolean;
     beforeClosure?: {status: TicketStatus; assigneeId: string | null; teamId: string};
+    textPrefix?: string;
   }): Promise<{ticketId: string; intakeId: string; version: number; cycleId: string | null; sessionId: string | null}>;
   createIntake(): Promise<{intakeId: string; version: number}>;
   createAuthSession(principalId: string): Promise<{sessionId: string; expiresEpochMs: string; authContext: S3bHttpAuthContext}>;
@@ -205,10 +206,11 @@ async function withS3bDatabase(run: (harness: Harness) => Promise<void>) {
           withCycle = false,
           withOpenSession = false,
           beforeClosure,
+          textPrefix = 'S3b 合成工单',
         }: Parameters<Harness['createTicket']>[0] = {}) {
           const seeded = await seedPersistedIntake({
             pool,
-            text: 'S3b 合成工单 ' + randomUUID(),
+            text: `${textPrefix} ${randomUUID()}`,
             requestType: 'INCIDENT',
             status: 'RECEIVED',
           });
@@ -602,6 +604,42 @@ async function assertMembershipLockedBeforeTeam<T>(
   }
 }
 
+async function observeBlockedWhilePending<T>(
+  gate: PostgresPoolClient,
+  waitingSql: RegExp,
+  pending: Promise<T>,
+): Promise<number> {
+  let settled = false;
+  let detail = '';
+  void pending.then(
+    value => {
+      settled = true;
+      detail = `resolved with ${JSON.stringify(value)}`;
+    },
+    error => {
+      settled = true;
+      detail = `rejected with ${String(error)}`;
+    },
+  );
+  const until = Date.now() + 5000;
+  for (;;) {
+    assert.equal(settled, false, `command settled before waiting on ${waitingSql}: ${detail}`);
+    await gate.query('SELECT pg_stat_clear_snapshot()');
+    const waiting = await gate.query<{pid: number; query: string}>(
+      `SELECT pid,query FROM pg_stat_activity
+        WHERE datname=current_database() AND wait_event_type='Lock'
+          AND pg_backend_pid()=ANY(pg_blocking_pids(pid))`,
+    );
+    const blocked = waiting.rows.find(row => waitingSql.test(row.query));
+    if (blocked) {
+      assert.equal(settled, false, `command settled while observing ${waitingSql}: ${detail}`);
+      return blocked.pid;
+    }
+    assert.ok(Date.now() < until, `expected PostgreSQL lock wait at ${waitingSql}`);
+    await new Promise<void>(resolve => setTimeout(resolve, 10));
+  }
+}
+
 /**
  * Hold an uncommitted mutation (is_active=false / DELETE / state change) in `gate`,
  * deterministically observe the command waiting on `gate` in pg_stat_activity, then commit `gate`.
@@ -843,6 +881,145 @@ test('Card 42B S3b: all 16 MVP FOR SHARE / FOR KEY SHARE sites enforce exact loc
         );
         assert.equal(receipts.rows.some(r => r.state === 'COMMITTED'), false);
         assert.deepEqual(receipts.rows, [{state: 'FAILED', error_code: 'P2_016_TARGET_INVALID', retryable: false}]);
+      }
+
+      // Site 33 pending team reactivation via facade: team is inactive with an uncommitted reactivation, target is an
+      // eligible handler -> unconditional same-team pre-lock waits on the team row, then commits version +1 after
+      // reactivation and replays the same COMMITTED success for the same UUID.
+      {
+        const tReactTeam = await h.createTicket({team: h.teamA, assigneeId: h.handlerAId, status: 'IN_PROGRESS', withCycle: true, textPrefix: 'S3b 工单（合成）'});
+        const cmdId = randomUUID();
+        const gate = await h.pool.connect();
+        let gateOpen = false;
+        let pending: Promise<{value: Awaited<ReturnType<typeof h.facade.perform>>; sql: string[]}> | undefined;
+        try {
+          const deactivated = await h.pool.query('UPDATE pilot_ticket.resolver_team SET is_active=FALSE WHERE team_id=$1', [h.teamA]);
+          assert.equal(deactivated.rowCount, 1);
+
+          await gate.query('BEGIN');
+          gateOpen = true;
+          const reactivated = await gate.query('UPDATE pilot_ticket.resolver_team SET is_active=TRUE WHERE team_id=$1', [h.teamA]);
+          assert.equal(reactivated.rowCount, 1);
+
+          const command = {
+            action: 'transfer-assignment' as const,
+            ticket_id: tReactTeam.ticketId,
+            client_command_id: cmdId,
+            expected_version: tReactTeam.version,
+            reason_code: 'S3B_FACADE_TEAM_REACTIVATE',
+            target_principal_id: h.handlerBId,
+            resolver_team_id: h.teamA,
+          };
+          let armedTransactions = 0;
+          pending = observePoolSql(
+            h.pool,
+            () => h.facade.perform({authContext: {principal_id: h.adminId}, command}),
+            async (sql, rawQuery) => {
+              if (/^\s*BEGIN\b/iu.test(sql)) {
+                await rawQuery("SET LOCAL lock_timeout='1500ms'");
+                await rawQuery("SET LOCAL statement_timeout='5000ms'");
+                armedTransactions += 1;
+              }
+            },
+          );
+          void pending.catch(() => undefined);
+          await observeBlockedWhilePending(gate, /SELECT team_id FROM pilot_ticket\.resolver_team WHERE team_id=\$1 FOR SHARE/u, pending);
+
+          await gate.query('COMMIT');
+          gateOpen = false;
+
+          const observed = await pending;
+          assert.ok(armedTransactions > 0, 'expected facade team-reactivation command to BEGIN a transaction and arm timeouts');
+          const outcome = observed.value;
+          assert.equal(outcome.ok, true, JSON.stringify(outcome));
+          assert.equal(outcome.replayed, false);
+          assert.equal(outcome.ticket_version, tReactTeam.version + 1);
+
+          const row = (
+            await h.pool.query<{assignee_id: string | null; resolver_team_id: string; version: number}>(
+              'SELECT assignee_id::text, resolver_team_id, version FROM pilot_ticket.ticket WHERE id=$1::uuid',
+              [tReactTeam.ticketId],
+            )
+          ).rows[0];
+          assert.deepEqual(row, {assignee_id: h.handlerBId, resolver_team_id: h.teamA, version: tReactTeam.version + 1});
+          const receipts = await h.pool.query<{state: string; error_code: string | null}>(
+            'SELECT state, error_code FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$1::uuid',
+            [cmdId],
+          );
+          assert.deepEqual(receipts.rows, [{state: 'COMMITTED', error_code: null}]);
+
+          const replay = await h.facade.perform({authContext: {principal_id: h.adminId}, command});
+          assert.equal(replay.ok, true, JSON.stringify(replay));
+          assert.equal(replay.replayed, true);
+          assert.equal(replay.ticket_version, tReactTeam.version + 1);
+          assert.equal(replay.ticket_event_id, outcome.ticket_event_id);
+        } finally {
+          if (gateOpen) await gate.query('ROLLBACK').catch(() => undefined);
+          gate.release();
+          await pending?.catch(() => undefined);
+          await h.resetAuthority();
+        }
+      }
+
+      // Site 33 same-team pending principal deactivation (rolled back) via facade: target principal is active with an
+      // uncommitted deactivation -> waits at site 33 on FOR SHARE OF p, then commits version +1 and replays success.
+      {
+        const tDeactPrincipal = await h.createTicket({team: h.teamA, assigneeId: h.handlerAId, status: 'IN_PROGRESS', withCycle: true, textPrefix: 'S3b 工单（合成）'});
+        const cmdId = randomUUID();
+        const gate = await h.pool.connect();
+        let gateOpen = false;
+        let pending: Promise<{value: Awaited<ReturnType<typeof h.facade.perform>>; sql: string[]}> | undefined;
+        try {
+          await gate.query('BEGIN');
+          gateOpen = true;
+          const deactivated = await gate.query('UPDATE pilot_ticket.pilot_principal SET is_active=FALSE WHERE id=$1::uuid', [h.handlerBId]);
+          assert.equal(deactivated.rowCount, 1);
+
+          const command = {
+            action: 'transfer-assignment' as const,
+            ticket_id: tDeactPrincipal.ticketId,
+            client_command_id: cmdId,
+            expected_version: tDeactPrincipal.version,
+            reason_code: 'S3B_FACADE_PRINCIPAL_WAIT',
+            target_principal_id: h.handlerBId,
+            resolver_team_id: h.teamA,
+          };
+          let armedTransactions = 0;
+          pending = observePoolSql(
+            h.pool,
+            () => h.facade.perform({authContext: {principal_id: h.adminId}, command}),
+            async (sql, rawQuery) => {
+              if (/^\s*BEGIN\b/iu.test(sql)) {
+                await rawQuery("SET LOCAL lock_timeout='1500ms'");
+                await rawQuery("SET LOCAL statement_timeout='5000ms'");
+                armedTransactions += 1;
+              }
+            },
+          );
+          void pending.catch(() => undefined);
+          await observeBlockedWhilePending(gate, /FOR SHARE OF p FOR KEY SHARE OF m FOR SHARE OF rt FOR KEY SHARE OF r/u, pending);
+
+          await gate.query('ROLLBACK');
+          gateOpen = false;
+
+          const observed = await pending;
+          assert.ok(armedTransactions > 0, 'expected facade principal-deactivation command to BEGIN a transaction and arm timeouts');
+          const outcome = observed.value;
+          assert.equal(outcome.ok, true, JSON.stringify(outcome));
+          assert.equal(outcome.replayed, false);
+          assert.equal(outcome.ticket_version, tDeactPrincipal.version + 1);
+
+          const replay = await h.facade.perform({authContext: {principal_id: h.adminId}, command});
+          assert.equal(replay.ok, true, JSON.stringify(replay));
+          assert.equal(replay.replayed, true);
+          assert.equal(replay.ticket_version, tDeactPrincipal.version + 1);
+          assert.equal(replay.ticket_event_id, outcome.ticket_event_id);
+        } finally {
+          if (gateOpen) await gate.query('ROLLBACK').catch(() => undefined);
+          gate.release();
+          await pending?.catch(() => undefined);
+          await h.resetAuthority();
+        }
       }
     }
 
@@ -1655,6 +1832,176 @@ test('Card 42B S3b: all 16 MVP FOR SHARE / FOR KEY SHARE sites enforce exact loc
         mutexProbe.release();
         if (maintOpen) await maint.query('ROLLBACK').catch(() => undefined);
         maint.release();
+        await h.resetAuthority();
+      }
+    }
+
+    // Workbench pending team reactivation: team is inactive with an uncommitted reactivation, target is an eligible
+    // handler -> matching-version same-team pre-lock waits on the team row, then commits version +1 and replays the
+    // same COMMITTED success for the same UUID.
+    {
+      const tWbReactTeam = await h.createTicket({team: h.teamA, assigneeId: h.handlerAId, status: 'IN_PROGRESS', withCycle: true, textPrefix: 'S3b 工单（合成）'});
+      const cmdId = randomUUID();
+      const gate = await h.pool.connect();
+      const probe = await h.pool.connect();
+      let gateOpen = false;
+      let probeOpen = false;
+      let pending: Promise<{value: Awaited<ReturnType<typeof h.assignment.perform>>; sql: string[]}> | undefined;
+      try {
+        const deactivated = await h.pool.query('UPDATE pilot_ticket.resolver_team SET is_active=FALSE WHERE team_id=$1', [h.teamA]);
+        assert.equal(deactivated.rowCount, 1);
+
+        await gate.query('BEGIN');
+        gateOpen = true;
+        const reactivated = await gate.query('UPDATE pilot_ticket.resolver_team SET is_active=TRUE WHERE team_id=$1', [h.teamA]);
+        assert.equal(reactivated.rowCount, 1);
+
+        const command = {
+          action: 'transfer-assignment' as const,
+          ticket_id: tWbReactTeam.ticketId,
+          client_command_id: cmdId,
+          expected_version: tWbReactTeam.version,
+          reason_code: 'WORKBENCH_TEAM_REACTIVATE',
+          target_principal_id: h.handlerBId,
+          resolver_team_id: h.teamA,
+          communication_choice: 'RETAIN_CURRENT' as const,
+          sessions: [],
+        };
+        let armedTransactions = 0;
+        pending = observePoolSql(
+          h.pool,
+          () => h.assignment.perform({authContext: {principal_id: h.dispatcherId}, command}),
+          async (sql, rawQuery) => {
+            if (/^\s*BEGIN\b/iu.test(sql)) {
+              await rawQuery("SET LOCAL lock_timeout='1500ms'");
+              await rawQuery("SET LOCAL statement_timeout='5000ms'");
+              armedTransactions += 1;
+            }
+          },
+        );
+        void pending.catch(() => undefined);
+        await observeBlockedWhilePending(gate, /SELECT team_id FROM pilot_ticket\.resolver_team WHERE team_id=\$1 FOR SHARE/u, pending);
+
+        // Prove the workbench pre-lock (before site 74) is the statement waiting, not the shared pre-lock after site 74:
+        // while the reactivation gate is still open, the caller's membership row must remain unlocked.
+        await probe.query('BEGIN');
+        probeOpen = true;
+        const callerMembership = await probe.query<{principal_id: string}>(
+          'SELECT principal_id::text FROM pilot_ticket.pilot_team_member WHERE principal_id=$1::uuid AND team_id=$2 FOR UPDATE NOWAIT',
+          [h.dispatcherId, h.teamA],
+        );
+        assert.equal(callerMembership.rowCount, 1);
+        await probe.query('ROLLBACK');
+        probeOpen = false;
+
+        await gate.query('COMMIT');
+        gateOpen = false;
+
+        const observed = await pending;
+        assert.ok(armedTransactions > 0, 'expected workbench team-reactivation command to BEGIN a transaction and arm timeouts');
+        const outcome = observed.value;
+        assert.equal(outcome.ok, true, JSON.stringify(outcome));
+        assert.equal(outcome.replayed, false);
+        assert.equal(outcome.ticket_version, tWbReactTeam.version + 1);
+
+        const row = (
+          await h.pool.query<{assignee_id: string | null; resolver_team_id: string; version: number}>(
+            'SELECT assignee_id::text, resolver_team_id, version FROM pilot_ticket.ticket WHERE id=$1::uuid',
+            [tWbReactTeam.ticketId],
+          )
+        ).rows[0];
+        assert.deepEqual(row, {assignee_id: h.handlerBId, resolver_team_id: h.teamA, version: tWbReactTeam.version + 1});
+        const receipts = await h.pool.query<{state: string; error_code: string | null}>(
+          'SELECT state, error_code FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$1::uuid',
+          [cmdId],
+        );
+        assert.deepEqual(receipts.rows, [{state: 'COMMITTED', error_code: null}]);
+        const ack = await h.assignment.acknowledgement({
+          authContext: {principal_id: h.dispatcherId},
+          ticketId: tWbReactTeam.ticketId,
+          commandId: cmdId,
+        });
+        assert.deepEqual(ack, {
+          state: 'COMMITTED',
+          ticket_id: tWbReactTeam.ticketId,
+          ticket_version: tWbReactTeam.version + 1,
+          ticket_event_id: outcome.ticket_event_id,
+        });
+
+        const replay = await h.assignment.perform({authContext: {principal_id: h.dispatcherId}, command});
+        assert.equal(replay.ok, true, JSON.stringify(replay));
+        assert.equal(replay.replayed, true);
+        assert.equal(replay.ticket_version, tWbReactTeam.version + 1);
+        assert.equal(replay.ticket_event_id, outcome.ticket_event_id);
+      } finally {
+        if (probeOpen) await probe.query('ROLLBACK').catch(() => undefined);
+        probe.release();
+        if (gateOpen) await gate.query('ROLLBACK').catch(() => undefined);
+        gate.release();
+        await pending?.catch(() => undefined);
+        await h.resetAuthority();
+      }
+    }
+
+    // Workbench same-team pending principal deactivation (rolled back): target principal is active with an
+    // uncommitted deactivation -> waits at site 33 on FOR SHARE OF p, then commits version +1 and replays success.
+    {
+      const tWbDeactPrincipal = await h.createTicket({team: h.teamA, assigneeId: h.handlerAId, status: 'IN_PROGRESS', withCycle: true, textPrefix: 'S3b 工单（合成）'});
+      const cmdId = randomUUID();
+      const gate = await h.pool.connect();
+      let gateOpen = false;
+      let pending: Promise<{value: Awaited<ReturnType<typeof h.assignment.perform>>; sql: string[]}> | undefined;
+      try {
+        await gate.query('BEGIN');
+        gateOpen = true;
+        const deactivated = await gate.query('UPDATE pilot_ticket.pilot_principal SET is_active=FALSE WHERE id=$1::uuid', [h.handlerBId]);
+        assert.equal(deactivated.rowCount, 1);
+
+        const command = {
+          action: 'transfer-assignment' as const,
+          ticket_id: tWbDeactPrincipal.ticketId,
+          client_command_id: cmdId,
+          expected_version: tWbDeactPrincipal.version,
+          reason_code: 'WORKBENCH_PRINCIPAL_WAIT',
+          target_principal_id: h.handlerBId,
+          resolver_team_id: h.teamA,
+          communication_choice: 'RETAIN_CURRENT' as const,
+          sessions: [],
+        };
+        let armedTransactions = 0;
+        pending = observePoolSql(
+          h.pool,
+          () => h.assignment.perform({authContext: {principal_id: h.dispatcherId}, command}),
+          async (sql, rawQuery) => {
+            if (/^\s*BEGIN\b/iu.test(sql)) {
+              await rawQuery("SET LOCAL lock_timeout='1500ms'");
+              await rawQuery("SET LOCAL statement_timeout='5000ms'");
+              armedTransactions += 1;
+            }
+          },
+        );
+        void pending.catch(() => undefined);
+        await observeBlockedWhilePending(gate, /FOR SHARE OF p FOR KEY SHARE OF m FOR SHARE OF rt FOR KEY SHARE OF r/u, pending);
+
+        await gate.query('ROLLBACK');
+        gateOpen = false;
+
+        const observed = await pending;
+        assert.ok(armedTransactions > 0, 'expected workbench principal-deactivation command to BEGIN a transaction and arm timeouts');
+        const outcome = observed.value;
+        assert.equal(outcome.ok, true, JSON.stringify(outcome));
+        assert.equal(outcome.replayed, false);
+        assert.equal(outcome.ticket_version, tWbDeactPrincipal.version + 1);
+
+        const replay = await h.assignment.perform({authContext: {principal_id: h.dispatcherId}, command});
+        assert.equal(replay.ok, true, JSON.stringify(replay));
+        assert.equal(replay.replayed, true);
+        assert.equal(replay.ticket_version, tWbDeactPrincipal.version + 1);
+        assert.equal(replay.ticket_event_id, outcome.ticket_event_id);
+      } finally {
+        if (gateOpen) await gate.query('ROLLBACK').catch(() => undefined);
+        gate.release();
+        await pending?.catch(() => undefined);
         await h.resetAuthority();
       }
     }

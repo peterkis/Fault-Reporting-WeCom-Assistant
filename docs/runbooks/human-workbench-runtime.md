@@ -266,7 +266,7 @@ if ($LASTEXITCODE -ne 0) { throw 'PUBLIC_TLS_OR_H5_PREFLIGHT_FAILED' }
 
 ### 处理组维护事务（42B S3b）
 
-改名或停用处理组（`pilot_ticket.resolver_team`）必须在单独事务中执行，不得与处理组成员（`pilot_ticket.pilot_team_member`）的变更放在同一事务中。否则并发同组派单可能触发死锁回滚，返回可重试的 HTTP 503（不写回执、工单不变，可用原命令 UUID 重新执行）。同组预锁与跨组加锁顺序规则见[42B S3b 锁强度核对清单](../db/evidence/v232-card42/42b-for-share.md)。
+改名或停用处理组（`pilot_ticket.resolver_team`）必须在单独事务中执行，严禁与处理组成员（`pilot_ticket.pilot_team_member`）的变更放在同一事务中。若在同一事务内先撤销成员再停用处理组（顺序 (b)），并发同组派单可能触发死锁，由 PostgreSQL 选择牺牲者：若派单命令中止（`40P01`），按 [ADR-0062](../../adr/0062_global_lock_order.md) 回滚整笔命令并返回可重试的 HTTP 503（不写回执、工单不变，可用原命令 UUID 重新执行）；若维护事务被中止，派单命令可能成功提交。该风险为**已接受的残余风险**（Peter，2026-12-07，PR #257 第 8–9 轮审查）；通过带 advisory lock 与派单串行化的专用处理组维护入口根治的后续实现跟踪于 #260；跨组派单目标组 `m→rt` 死锁跟踪于 #259。此外，处理组改名事务未提交期间可能短暂阻塞同组派单命令（包括最终会被拒绝的命令），该已接受的延迟开销（PR #257 外部审查 P2 项 1）一并跟踪于 #260。同组预锁与跨组加锁顺序规则见[42B S3b 锁强度核对清单](../db/evidence/v232-card42/42b-for-share.md)。
 
 ## 验证与交接
 
