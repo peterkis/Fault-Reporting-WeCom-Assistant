@@ -264,6 +264,10 @@ if ($LASTEXITCODE -ne 0) { throw 'PUBLIC_TLS_OR_H5_PREFLIGHT_FAILED' }
 
    回退提交后，按第 3 步重新记录本次回退的 `change_cutoff`。再次排空并重建 App、Worker 和 Gateway 数据库连接池，核实回退前的后端已全部退出。用目标角色新登录并执行三项 `SHOW` 核实恢复后的有效值。再执行只读检查，逐项比对第 1 步保存的专属原值。若原配置与策略不同，退出码 1 符合预期。[维护连接清单与已知事务空闲风险](../db/evidence/v232-card42/42b-role-timeouts.md)
 
+### 处理组维护事务（42B S3b）
+
+改名或停用处理组（`pilot_ticket.resolver_team`）必须在单独事务中执行，严禁与处理组成员（`pilot_ticket.pilot_team_member`）的变更放在同一事务中。若在同一事务内先撤销成员再停用处理组（顺序 (b)），并发同组派单可能触发死锁，由 PostgreSQL 选择牺牲者：若派单命令中止（`40P01`），按 [ADR-0062](../../adr/0062_global_lock_order.md) 回滚整笔命令并返回可重试的 HTTP 503（不写回执、工单不变，可用原命令 UUID 重新执行）；若维护事务被中止，派单命令可能成功提交。该风险为**已接受的残余风险**（Peter，2026-12-07，PR #257 第 8–9 轮审查）；通过带 advisory lock 与派单串行化的专用处理组维护入口根治的后续实现跟踪于 #260；跨组派单目标组 `m→rt` 死锁跟踪于 #259。此外，处理组改名事务未提交期间可能短暂阻塞同组派单命令（包括最终会被拒绝的命令），该已接受的延迟开销（PR #257 外部审查 P2 项 1）一并跟踪于 #260。同组预锁与跨组加锁顺序规则见[42B S3b 锁强度核对清单](../db/evidence/v232-card42/42b-for-share.md)。
+
 ## 验证与交接
 
 活动 selection 为 `v3-p09`；本任务相关集合 `human-workbench-wiring` 注册两个新入口。进程用例经过编译后的配置解析／父进程／三个角色入口，外部 HTTP/SDK 在专用测试子入口替换；无 runtimeFactory 替代，真实业务、数据库、OAuth Session、HTTP、React 和 Sender 保留。SYNTHETIC／ISOLATED_TEST 配置只能配显式外部测试边界和隔离 loopback 库，正式角色默认拒绝。

@@ -184,6 +184,11 @@
       "reason": "Run the role-timeout test on isolated PostgreSQL."
     },
     {
+      "pattern": "^tests/card42b-for-share\\.integration\\.test\\.mts$",
+      "profiles": ["core"],
+      "reason": "Run Card 42B S3b FOR SHARE / FOR KEY SHARE concurrency tests on isolated PostgreSQL."
+    },
+    {
       "pattern": "^(?:database/migrations/079_skip_locked_claims\\.sql|app/server/scripts/(?:skip-locked-claims-migrate|claim-index-receipts)\\.mts|tests/(?:skip-locked-claims-migration\\.integration\\.test|helpers/skip-locked-claims-explain)\\.mts)$",
       "profiles": ["claim-indexes"],
       "reason": "Verify 079 ownership, index definitions, rollback and limited catalog compatibility."

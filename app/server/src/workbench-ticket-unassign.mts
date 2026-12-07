@@ -103,8 +103,9 @@ export function createTicketUnassignService({pool,query,controlService=null,enab
       return current;
     },beforeCommit:query.confirmTicketWrite(authContext,(p)=>p.is_active&&p.roles.some(role=>role==='ADMIN'||role==='DISPATCHER')),run:async transaction=>{
       const {ticket,principal:visible}=await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction,lock:true});
+      // FOR SHARE OF p: Keep the actor active through the final unassignment check.
       const roles=await transaction.query(`SELECT r.role FROM pilot_ticket.pilot_principal p JOIN pilot_ticket.pilot_principal_role r ON r.principal_id=p.id
-        WHERE p.id=$1::uuid AND p.is_active AND r.role IN ('ADMIN','DISPATCHER') ORDER BY r.role FOR SHARE OF p,r`,[visible.principal_id]);
+        WHERE p.id=$1::uuid AND p.is_active AND r.role IN ('ADMIN','DISPATCHER') ORDER BY r.role FOR SHARE OF p FOR KEY SHARE OF r`,[visible.principal_id]);
       if(!roles.rowCount)failP2016('FORBIDDEN',403);
       const {principal}=await query.authorizedTicket({authContext,ticketId:ticket.id,transaction});
       if(ticket.version!==command.expected_version)failP2016('VERSION_CONFLICT',409);

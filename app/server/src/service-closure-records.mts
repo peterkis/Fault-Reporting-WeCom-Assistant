@@ -97,12 +97,14 @@ export async function intakeClosureSnapshot(tx:PostgresTransaction,intakeId:stri
 }
 export async function effectiveClosureAssignee(tx:PostgresTransaction,record:ClosureRecord):Promise<{status:string;assignee:string|null}>{
  if(record.before_assignee_id===null)return {status:record.before_status,assignee:null};
+ // FOR SHARE OF p: Do not restore responsibility to a now-inactive principal.
  const roles=await tx.query<{role:string}>(`SELECT r.role FROM pilot_ticket.pilot_principal p JOIN pilot_ticket.pilot_principal_role r ON r.principal_id=p.id
-  WHERE p.id=$1::uuid AND p.is_active AND r.role IN ('ADMIN','DISPATCHER','HANDLER') ORDER BY r.role FOR SHARE OF p,r`,[record.before_assignee_id]);
+  WHERE p.id=$1::uuid AND p.is_active AND r.role IN ('ADMIN','DISPATCHER','HANDLER') ORDER BY r.role FOR SHARE OF p FOR KEY SHARE OF r`,[record.before_assignee_id]);
  if(roles.rows.some(row=>row.role==='ADMIN'||row.role==='DISPATCHER'))return {status:record.before_status,assignee:record.before_assignee_id};
  if(roles.rows.some(row=>row.role==='HANDLER')){
+  // FOR SHARE OF rt: Do not restore responsibility to an inactive resolver team.
   const membership=await tx.query(`SELECT m.principal_id FROM pilot_ticket.pilot_team_member m JOIN pilot_ticket.resolver_team rt ON rt.team_id=m.team_id
-   WHERE m.principal_id=$1::uuid AND m.team_id=$2 AND rt.is_active FOR SHARE OF m,rt`,[record.before_assignee_id,record.before_team_id]);
+   WHERE m.principal_id=$1::uuid AND m.team_id=$2 AND rt.is_active FOR KEY SHARE OF m FOR SHARE OF rt`,[record.before_assignee_id,record.before_team_id]);
   if(membership.rowCount)return {status:record.before_status,assignee:record.before_assignee_id};
  }
  return {status:'QUEUED',assignee:null};
