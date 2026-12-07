@@ -70,8 +70,8 @@ export function createTicketAssignmentService({pool,query,controlService=null,en
       const worker=await transaction.query<{role:string}>(`SELECT r.role FROM pilot_ticket.pilot_principal p JOIN pilot_ticket.pilot_principal_role r ON r.principal_id=p.id
         WHERE p.id=$1::uuid AND p.is_active AND r.role IN ('ADMIN','DISPATCHER','HANDLER') ORDER BY r.role FOR SHARE OF p FOR KEY SHARE OF r`,[visiblePrincipal.principal_id]);
       if(!worker.rowCount)failP2016('FORBIDDEN',403);
-      if(command.resolver_team_id===ticket.resolver_team_id){
-        // Same-team: lock the team before site 74 locks the caller's membership so self-assignment keeps rt->m under rename-then-revoke maintenance.
+      if(command.resolver_team_id===ticket.resolver_team_id&&ticket.version===command.expected_version){
+        // Same-team (matching version): lock the team before site 74 locks the caller's membership so self-assignment keeps rt->m under rename-then-revoke maintenance.
         await transaction.query('SELECT team_id FROM pilot_ticket.resolver_team WHERE team_id=$1 FOR SHARE',[ticket.resolver_team_id]);
       }
       // FOR KEY SHARE OF m,rt: Source team check proves membership and team existence only; same-team team lock is taken above and in transferTicketAssignmentP2016.

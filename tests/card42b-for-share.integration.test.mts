@@ -539,9 +539,9 @@ async function waitForDatabaseDeadlocksAtLeast(pool: PostgresPool, target: numbe
 /**
  * Verify alias lock order: while an uncommitted DELETE on `pilot_team_member`
  * blocks `command()` at `waitingSql`, a third connection must still be able to
- * acquire `FOR NO KEY UPDATE NOWAIT` on `resolver_team` (proving no lock on `rt`
- * is held yet), and the same maintenance transaction can deactivate `rt` and
- * commit without deadlocking.
+ * acquire `FOR UPDATE NOWAIT` on `resolver_team` (proving NO lock—not even
+ * `FOR KEY SHARE`—is held on `rt` yet), and the same maintenance transaction
+ * can deactivate `rt` and commit without deadlocking.
  */
 async function assertMembershipLockedBeforeTeam<T>(
   pool: PostgresPool,
@@ -568,11 +568,11 @@ async function assertMembershipLockedBeforeTeam<T>(
     void pending.catch(() => undefined);
     await observeBlockedQuery(maint, waitingSql);
 
-    // Third connection: verify NO lock is held on resolver_team yet (would fail 55P03 if rt were locked before m).
+    // Third connection: verify NO lock (not even KEY SHARE) is held on resolver_team yet (would fail 55P03 if rt were locked before m).
     await probe.query('BEGIN');
     probeOpen = true;
     const probed = await probe.query<{team_id: string}>(
-      'SELECT team_id FROM pilot_ticket.resolver_team WHERE team_id=$1 FOR NO KEY UPDATE NOWAIT',
+      'SELECT team_id FROM pilot_ticket.resolver_team WHERE team_id=$1 FOR UPDATE NOWAIT',
       [target.teamId],
     );
     assert.equal(probed.rowCount, 1);
@@ -1557,6 +1557,106 @@ test('Card 42B S3b: all 16 MVP FOR SHARE / FOR KEY SHARE sites enforce exact loc
         commandId: cmdId,
       });
       assert.deepEqual(ack, {state: 'FAILED', error: {code: 'P2_016_TARGET_INVALID', retryable: false}});
+    }
+
+    // Stale-version same-team workbench assignment (PR #257 round 7 P2-a):
+    // Non-member DISPATCHER with a stale expected_version must NOT take the same-team pre-lock or wait on a concurrent
+    // uncommitted team rename (nor hold the realtime stream mutex while waiting); it returns P2_016_VERSION_CONFLICT promptly.
+    {
+      const tStale = await h.createTicket({team: h.teamA, assigneeId: null, status: 'QUEUED'});
+      assert.ok(tStale.version >= 2, `expected QUEUED ticket version >= 2, got ${tStale.version}`);
+      const staleVersion = tStale.version - 1;
+      const cmdId = randomUUID();
+      const maint = await h.pool.connect();
+      const mutexProbe = await h.pool.connect();
+      let maintOpen = false;
+      let probeOpen = false;
+      try {
+        const removed = await h.pool.query('DELETE FROM pilot_ticket.pilot_team_member WHERE principal_id=$1::uuid AND team_id=$2', [
+          h.dispatcherId,
+          h.teamA,
+        ]);
+        assert.equal(removed.rowCount, 1);
+
+        await maint.query('BEGIN');
+        maintOpen = true;
+        const renamed = await maint.query("UPDATE pilot_ticket.resolver_team SET display_name=display_name||'（过期版本改名）' WHERE team_id=$1", [h.teamA]);
+        assert.equal(renamed.rowCount, 1);
+
+        let armedTransactions = 0;
+        const observed = await observePoolSql(
+          h.pool,
+          () =>
+            h.assignment.perform({
+              authContext: {principal_id: h.dispatcherId},
+              command: {
+                action: 'assign',
+                ticket_id: tStale.ticketId,
+                client_command_id: cmdId,
+                expected_version: staleVersion,
+                reason_code: 'WORKBENCH_ASSIGN',
+                target_principal_id: h.handlerBId,
+                resolver_team_id: h.teamA,
+                communication_choice: 'RETAIN_CURRENT',
+                sessions: [],
+              },
+            }),
+          async (sql, rawQuery) => {
+            if (/^\s*BEGIN\b/iu.test(sql)) {
+              await rawQuery("SET LOCAL lock_timeout='1500ms'");
+              await rawQuery("SET LOCAL statement_timeout='5000ms'");
+              armedTransactions += 1;
+            }
+          },
+        );
+        assert.ok(armedTransactions > 0, 'expected stale-version command to BEGIN a transaction and arm lock_timeout');
+        assert.equal(
+          observed.sql.some(sql => /SELECT team_id FROM pilot_ticket\.resolver_team WHERE team_id=\$1 FOR SHARE/u.test(sql)),
+          false,
+          'stale-version same-team assignment must not run or wait on the resolver_team FOR SHARE pre-lock',
+        );
+        assert.deepEqual(observed.value, {ok: false, error: {code: 'P2_016_VERSION_CONFLICT', retryable: false}, replayed: false});
+
+        // While the maintenance rename is STILL uncommitted, the command has already completed and released the realtime stream mutex.
+        await mutexProbe.query('BEGIN');
+        probeOpen = true;
+        const streamLock = (
+          await mutexProbe.query<{acquired: boolean}>(
+            "SELECT pg_try_advisory_xact_lock(hashtextextended('P2_003_REALTIME_STREAM:CONVERSATION_WORKBENCH',0)) AS acquired",
+          )
+        ).rows[0];
+        assert.equal(streamLock?.acquired, true, 'realtime stream mutex must be free while uncommitted team rename is still open');
+        await mutexProbe.query('ROLLBACK');
+        probeOpen = false;
+
+        await maint.query('COMMIT');
+        maintOpen = false;
+
+        const staleRow = (
+          await h.pool.query<{assignee_id: string | null; resolver_team_id: string; version: number}>(
+            'SELECT assignee_id::text, resolver_team_id, version FROM pilot_ticket.ticket WHERE id=$1::uuid',
+            [tStale.ticketId],
+          )
+        ).rows[0];
+        assert.deepEqual(staleRow, {assignee_id: null, resolver_team_id: h.teamA, version: tStale.version});
+        const receipts = await h.pool.query<{state: string; error_code: string | null; retryable: boolean | null}>(
+          'SELECT state, error_code, retryable FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$1::uuid',
+          [cmdId],
+        );
+        assert.deepEqual(receipts.rows, [{state: 'FAILED', error_code: 'P2_016_VERSION_CONFLICT', retryable: false}]);
+        const ack = await h.assignment.acknowledgement({
+          authContext: {principal_id: h.dispatcherId},
+          ticketId: tStale.ticketId,
+          commandId: cmdId,
+        });
+        assert.deepEqual(ack, {state: 'FAILED', error: {code: 'P2_016_VERSION_CONFLICT', retryable: false}});
+      } finally {
+        if (probeOpen) await mutexProbe.query('ROLLBACK').catch(() => undefined);
+        mutexProbe.release();
+        if (maintOpen) await maint.query('ROLLBACK').catch(() => undefined);
+        maint.release();
+        await h.resetAuthority();
+      }
     }
 
     // Unified same-team pre-lock via workbench assignment — Order (b): revoke B's teamA membership -> deactivate teamA in one tx.
