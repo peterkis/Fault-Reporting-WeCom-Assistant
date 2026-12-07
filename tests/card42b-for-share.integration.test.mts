@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {createHash, randomUUID} from 'node:crypto';
 import type {IncomingMessage, ServerResponse} from 'node:http';
 import {test} from 'node:test';
-import {createPostgresPool, type PostgresPool, type PostgresPoolClient} from '../app/server/src/platform/postgres-pool.mjs';
+import {createPostgresPool, type PostgresPool, type PostgresPoolClient, type PostgresQueryResult} from '../app/server/src/platform/postgres-pool.mjs';
 import {loopbackFixtureTarget, withFixtureMigrations} from '../app/server/src/platform/loopback-database.mjs';
 import {createPilotAccessService} from '../app/server/src/p1-009-pilot-access-workbench.mjs';
 import {createPilotTicketCore, type TicketStatus} from '../app/server/src/p1-005-pilot-ticket-core.mjs';
@@ -20,7 +20,7 @@ import {createTicketReturnToDispatchService} from '../app/server/src/workbench-t
 import {createTicketSelfHandlingService} from '../app/server/src/workbench-ticket-self-handling.mjs';
 import {createTicketUnassignService} from '../app/server/src/workbench-ticket-unassign.mjs';
 import {insertClosureRecord, normalizeClosureInput} from '../app/server/src/service-closure-records.mjs';
-import {WorkbenchError} from '../app/server/src/p2-006-workbench-query.mjs';
+import {WORKBENCH_ERROR_CODES, WorkbenchError} from '../app/server/src/p2-006-workbench-query.mjs';
 import {
   closeConversationWorkbenchServer,
   listenConversationWorkbenchServer,
@@ -527,6 +527,15 @@ async function readDatabaseDeadlocks(pool: PostgresPool): Promise<number> {
   return Number(row?.deadlocks ?? '0');
 }
 
+async function waitForDatabaseDeadlocksAtLeast(pool: PostgresPool, target: number): Promise<number> {
+  const deadline = performance.now() + 2000;
+  let current = await readDatabaseDeadlocks(pool);
+  while (current < target && performance.now() < deadline) {
+    current = await readDatabaseDeadlocks(pool);
+  }
+  return current;
+}
+
 /**
  * Verify alias lock order: while an uncommitted DELETE on `pilot_team_member`
  * blocks `command()` at `waitingSql`, a third connection must still be able to
@@ -774,6 +783,67 @@ test('Card 42B S3b: all 16 MVP FOR SHARE / FOR KEY SHARE sites enforce exact loc
         403,
       );
       await h.resetAuthority();
+
+      // Site 33 same-team pre-lock via facade (order a): ADMIN transfers assignment within teamA while maintenance
+      // renames teamA then revokes B's teamA membership -> blocks on pre-lock before site 33, zero deadlocks, TARGET_INVALID.
+      {
+        const tSameFacade = await h.createTicket({team: h.teamA, assigneeId: h.handlerAId, status: 'IN_PROGRESS', withCycle: true});
+        const cmdId = randomUUID();
+        const deadlocksBefore = await readDatabaseDeadlocks(h.pool);
+        const maint = await h.pool.connect();
+        let maintOpen = false;
+        let pending: ReturnType<typeof h.facade.perform> | undefined;
+        try {
+          await maint.query('BEGIN');
+          maintOpen = true;
+          await maint.query("SET LOCAL lock_timeout='1500ms'");
+          const renamed = await maint.query("UPDATE pilot_ticket.resolver_team SET display_name=display_name||'（同组维护）' WHERE team_id=$1", [h.teamA]);
+          assert.equal(renamed.rowCount, 1);
+          pending = h.facade.perform({
+            authContext: {principal_id: h.adminId},
+            command: {
+              action: 'transfer-assignment',
+              ticket_id: tSameFacade.ticketId,
+              client_command_id: cmdId,
+              expected_version: tSameFacade.version,
+              reason_code: 'S3B_SAME_TEAM_ORDER_A',
+              target_principal_id: h.handlerBId,
+              resolver_team_id: h.teamA,
+            },
+          });
+          void pending.catch(() => undefined);
+          await observeBlockedQuery(maint, /SELECT team_id FROM pilot_ticket\.resolver_team WHERE team_id=\$1 FOR SHARE/u);
+          const revoked = await maint.query('DELETE FROM pilot_ticket.pilot_team_member WHERE principal_id=$1::uuid AND team_id=$2', [h.handlerBId, h.teamA]);
+          assert.equal(revoked.rowCount, 1);
+          await maint.query('COMMIT');
+          maintOpen = false;
+          const outcome = await pending;
+          assert.deepEqual(outcome, {ok: false, error: {code: 'P2_016_TARGET_INVALID', retryable: false}, replayed: false});
+        } finally {
+          if (maintOpen) await maint.query('ROLLBACK').catch(() => undefined);
+          maint.release();
+          await pending?.catch(() => undefined);
+          await h.resetAuthority();
+        }
+        assert.equal(
+          await readDatabaseDeadlocks(h.pool),
+          deadlocksBefore,
+          'expected zero PostgreSQL deadlocks for facade same-team transfer order (a)',
+        );
+        const sameRow = (
+          await h.pool.query<{assignee_id: string | null; resolver_team_id: string; version: number}>(
+            'SELECT assignee_id::text, resolver_team_id, version FROM pilot_ticket.ticket WHERE id=$1::uuid',
+            [tSameFacade.ticketId],
+          )
+        ).rows[0];
+        assert.deepEqual(sameRow, {assignee_id: h.handlerAId, resolver_team_id: h.teamA, version: tSameFacade.version});
+        const receipts = await h.pool.query<{state: string; error_code: string | null; retryable: boolean | null}>(
+          'SELECT state, error_code, retryable FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$1::uuid',
+          [cmdId],
+        );
+        assert.equal(receipts.rows.some(r => r.state === 'COMMITTED'), false);
+        assert.deepEqual(receipts.rows, [{state: 'FAILED', error_code: 'P2_016_TARGET_INVALID', retryable: false}]);
+      }
     }
 
     // -------------------------------------------------------------------------
@@ -1313,7 +1383,7 @@ test('Card 42B S3b: all 16 MVP FOR SHARE / FOR KEY SHARE sites enforce exact loc
     // -------------------------------------------------------------------------
     // Sites 73 & 74: workbench-ticket-assignment.mts:perform
     // Site 73: FOR SHARE OF p FOR KEY SHARE OF r
-    // Site 74: FOR KEY SHARE OF m FOR SHARE OF rt (rt keeps S so same-team assignment waits before site 33 locks the target member)
+    // Site 74: FOR KEY SHARE OF m,rt (proves membership and team existence only; same-team pre-lock is taken in transferTicketAssignmentP2016)
     // -------------------------------------------------------------------------
     {
       const tAssign1 = await h.createTicket({team: h.teamA, assigneeId: null, status: 'QUEUED'});
@@ -1322,8 +1392,10 @@ test('Card 42B S3b: all 16 MVP FOR SHARE / FOR KEY SHARE sites enforce exact loc
         async gate => {
           await gate.query('SELECT * FROM pilot_ticket.pilot_principal_role WHERE principal_id=$1::uuid FOR NO KEY UPDATE', [h.handlerAId]);
           await gate.query('UPDATE pilot_ticket.pilot_team_member SET created_at=created_at WHERE principal_id=$1::uuid AND team_id=$2', [h.handlerAId, h.teamA]);
+          // Whole-clause downgrade on site 74: non-key update (including is_active=false) on SOURCE team rt does NOT block assignment to active target teamB
+          await gate.query("UPDATE pilot_ticket.resolver_team SET display_name=display_name||'（源组并发）', is_active=FALSE WHERE team_id=$1", [h.teamA]);
         },
-        /FOR KEY SHARE OF m FOR SHARE OF rt/u,
+        /FOR KEY SHARE OF m,rt/u,
         () =>
           h.assignment.perform({
             authContext: {principal_id: h.handlerAId},
@@ -1374,14 +1446,14 @@ test('Card 42B S3b: all 16 MVP FOR SHARE / FOR KEY SHARE sites enforce exact loc
       );
       await h.resetAuthority();
 
-      // Site 74 K on m still blocks DELETE of caller's source-team membership
+      // Site 74 K on m,rt still blocks DELETE of caller's source-team membership
       await expectRejected(
         assertBlocksAndObservesCommit(
           h.pool,
           async gate => {
             await gate.query('DELETE FROM pilot_ticket.pilot_team_member WHERE principal_id=$1::uuid AND team_id=$2', [h.handlerAId, h.teamA]);
           },
-          /FOR KEY SHARE OF m FOR SHARE OF rt/u,
+          /FOR KEY SHARE OF m,rt/u,
           () =>
             h.assignment.perform({
               authContext: {principal_id: h.handlerAId},
@@ -1404,28 +1476,252 @@ test('Card 42B S3b: all 16 MVP FOR SHARE / FOR KEY SHARE sites enforce exact loc
       await h.resetAuthority();
     }
 
-    // Site 74 S on rt: same-team assignment (A assigns B inside teamA) while a maintenance transaction
-    // first renames teamA (non-key update) and then revokes B's teamA membership. The assignment must wait
-    // at site 74 on rt BEFORE site 33 locks B's member row, so the maintenance DELETE proceeds without a deadlock.
-    {
+    // Unified same-team pre-lock via workbench assignment — Order (a): rename teamA -> revoke target's teamA membership.
+    // Covers member HANDLER, non-member DISPATCHER (#258), and member DISPATCHER self-assignment (PR #257 round 5):
+    // all wait on the workbench pre-lock BEFORE site 74 or site 33 locks any membership row.
+    for (const variant of [
+      {label: 'member HANDLER', actorId: h.handlerAId, targetId: h.handlerBId, removeActorTeamA: false},
+      {label: 'non-member DISPATCHER', actorId: h.dispatcherId, targetId: h.handlerBId, removeActorTeamA: true},
+      {label: 'member DISPATCHER self-assignment', actorId: h.dispatcherId, targetId: h.dispatcherId, removeActorTeamA: false},
+    ] as const) {
       const tSame = await h.createTicket({team: h.teamA, assigneeId: null, status: 'QUEUED'});
+      const cmdId = randomUUID();
       const deadlocksBefore = await readDatabaseDeadlocks(h.pool);
       const maint = await h.pool.connect();
       let maintOpen = false;
-      let pending: Promise<unknown> | undefined;
+      let pending: ReturnType<typeof h.assignment.perform> | undefined;
       try {
+        if (variant.removeActorTeamA) {
+          const removed = await h.pool.query('DELETE FROM pilot_ticket.pilot_team_member WHERE principal_id=$1::uuid AND team_id=$2', [
+            variant.actorId,
+            h.teamA,
+          ]);
+          assert.equal(removed.rowCount, 1);
+        }
         await maint.query('BEGIN');
         maintOpen = true;
         await maint.query("SET LOCAL lock_timeout='1500ms'");
         const renamed = await maint.query("UPDATE pilot_ticket.resolver_team SET display_name=display_name||'（同组维护）' WHERE team_id=$1", [h.teamA]);
         assert.equal(renamed.rowCount, 1);
         pending = h.assignment.perform({
-          authContext: {principal_id: h.handlerAId},
+          authContext: {principal_id: variant.actorId},
           command: {
             action: 'assign',
             ticket_id: tSame.ticketId,
-            client_command_id: randomUUID(),
+            client_command_id: cmdId,
             expected_version: tSame.version,
+            reason_code: 'WORKBENCH_ASSIGN',
+            target_principal_id: variant.targetId,
+            resolver_team_id: h.teamA,
+            communication_choice: 'RETAIN_CURRENT',
+            sessions: [],
+          },
+        });
+        void pending.catch(() => undefined);
+        // Must block specifically on the same-team pre-lock before site 74 and site 33.
+        await observeBlockedQuery(maint, /SELECT team_id FROM pilot_ticket\.resolver_team WHERE team_id=\$1 FOR SHARE/u);
+        // Must not wait on the assignment (lock_timeout would raise 55P03 if site 74 or site 33 already held the target's member row).
+        const revoked = await maint.query('DELETE FROM pilot_ticket.pilot_team_member WHERE principal_id=$1::uuid AND team_id=$2', [variant.targetId, h.teamA]);
+        assert.equal(revoked.rowCount, 1);
+        await maint.query('COMMIT');
+        maintOpen = false;
+        const outcome = await pending;
+        assert.deepEqual(outcome, {ok: false, error: {code: 'P2_016_TARGET_INVALID', retryable: false}, replayed: false});
+      } finally {
+        if (maintOpen) await maint.query('ROLLBACK').catch(() => undefined);
+        maint.release();
+        await pending?.catch(() => undefined);
+        await h.resetAuthority();
+      }
+      assert.equal(
+        await readDatabaseDeadlocks(h.pool),
+        deadlocksBefore,
+        `expected zero PostgreSQL deadlocks for same-team assignment order (a) (${variant.label})`,
+      );
+      const sameRow = (
+        await h.pool.query<{assignee_id: string | null; resolver_team_id: string; version: number}>(
+          'SELECT assignee_id::text, resolver_team_id, version FROM pilot_ticket.ticket WHERE id=$1::uuid',
+          [tSame.ticketId],
+        )
+      ).rows[0];
+      assert.deepEqual(sameRow, {assignee_id: null, resolver_team_id: h.teamA, version: tSame.version});
+      const receipts = await h.pool.query<{state: string; error_code: string | null; retryable: boolean | null}>(
+        'SELECT state, error_code, retryable FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$1::uuid',
+        [cmdId],
+      );
+      assert.equal(receipts.rows.some(r => r.state === 'COMMITTED'), false, `expected no COMMITTED receipt (${variant.label})`);
+      assert.deepEqual(receipts.rows, [{state: 'FAILED', error_code: 'P2_016_TARGET_INVALID', retryable: false}]);
+      const ack = await h.assignment.acknowledgement({
+        authContext: {principal_id: variant.actorId},
+        ticketId: tSame.ticketId,
+        commandId: cmdId,
+      });
+      assert.deepEqual(ack, {state: 'FAILED', error: {code: 'P2_016_TARGET_INVALID', retryable: false}});
+    }
+
+    // Unified same-team pre-lock via workbench assignment — Order (b): revoke B's teamA membership -> deactivate teamA in one tx.
+    // Accepted deadlock contract (ADR-0062): when the assignment gets 40P01, it rolls back the whole command ->
+    // WorkbenchError(WORKBENCH_STORAGE_FAILED, 503) (mapped at HTTP to 503 retryable:true), no receipt, ticket unchanged,
+    // deadlocks +1, and the same UUID executes freshly.
+    {
+      const tOrderB = await h.createTicket({team: h.teamA, assigneeId: null, status: 'QUEUED'});
+      const cmdId = randomUUID();
+      const deadlocksBefore = await readDatabaseDeadlocks(h.pool);
+      const maint = await h.pool.connect();
+      const observer = await h.pool.connect();
+      let maintPid: number | undefined;
+      let maintOpen = false;
+      let maintUpdateSettled = false;
+      let pending: Promise<{value: Awaited<ReturnType<typeof h.assignment.perform>>; sql: string[]}> | undefined;
+      let maintUpdate: Promise<PostgresQueryResult> | undefined;
+      let releaseAssignment!: () => void;
+      const waitForRelease = new Promise<void>(resolve => {
+        releaseAssignment = resolve;
+      });
+      let signalPrelock!: () => void;
+      let rejectPrelock!: (error: unknown) => void;
+      const prelockAcquired = new Promise<void>((resolve, reject) => {
+        signalPrelock = resolve;
+        rejectPrelock = reject;
+      });
+      void prelockAcquired.catch(() => undefined);
+      try {
+        maintPid = (await maint.query<{pid: number}>('SELECT pg_backend_pid() AS pid')).rows[0]?.pid;
+        assert.ok(typeof maintPid === 'number');
+        await maint.query('BEGIN');
+        maintOpen = true;
+        // Arm a long deadlock_timeout on maintenance (30s) and a short explicit deadlock_timeout on the assignment (200ms)
+        // so PostgreSQL deterministically lets the assignment detect the cycle after both wait edges are present.
+        await maint.query("SET LOCAL deadlock_timeout='30s'");
+        await maint.query("SET LOCAL lock_timeout='15000ms'");
+        const revoked = await maint.query('DELETE FROM pilot_ticket.pilot_team_member WHERE principal_id=$1::uuid AND team_id=$2', [h.handlerBId, h.teamA]);
+        assert.equal(revoked.rowCount, 1);
+
+        let assignmentPid: number | undefined;
+        let prelockCount = 0;
+        pending = observePoolSql(
+          h.pool,
+          () =>
+            h.assignment.perform({
+              authContext: {principal_id: h.handlerAId},
+              command: {
+                action: 'assign',
+                ticket_id: tOrderB.ticketId,
+                client_command_id: cmdId,
+                expected_version: tOrderB.version,
+                reason_code: 'WORKBENCH_ASSIGN',
+                target_principal_id: h.handlerBId,
+                resolver_team_id: h.teamA,
+                communication_choice: 'RETAIN_CURRENT',
+                sessions: [],
+              },
+            }),
+          async (sql, rawQuery) => {
+            if (/^\s*BEGIN\b/iu.test(sql)) {
+              await rawQuery("SET LOCAL deadlock_timeout='200ms'");
+              const pidRow = (await rawQuery<{pid: number}>('SELECT pg_backend_pid() AS pid')).rows[0];
+              assignmentPid = pidRow?.pid;
+              return;
+            }
+            if (/SELECT team_id FROM pilot_ticket\.resolver_team WHERE team_id=\$1 FOR SHARE/u.test(sql)) {
+              prelockCount += 1;
+              // Pause after the second pre-lock (transferTicketAssignmentP2016), immediately before site 33,
+              // so site 74 has already completed and releasing enters site 33 directly.
+              if (prelockCount === 2) {
+                signalPrelock();
+                await waitForRelease;
+              }
+            }
+          },
+        );
+        void pending.then(
+          () => rejectPrelock(new Error('expected assignment to pause at same-team pre-lock before completing')),
+          error => rejectPrelock(error),
+        );
+
+        const prelockTimeoutMs = 5000;
+        let prelockTimer: NodeJS.Timeout | undefined;
+        try {
+          await Promise.race([
+            prelockAcquired,
+            new Promise<never>((_, reject) => {
+              prelockTimer = setTimeout(() => {
+                reject(
+                  new assert.AssertionError({
+                    message: `timed out after ${prelockTimeoutMs}ms waiting for second same-team resolver_team FOR SHARE pre-lock before site 33 (observed prelockCount=${prelockCount})`,
+                  }),
+                );
+              }, prelockTimeoutMs);
+            }),
+          ]);
+        } finally {
+          if (prelockTimer !== undefined) clearTimeout(prelockTimer);
+        }
+        assert.ok(typeof assignmentPid === 'number');
+        assert.equal(prelockCount, 2);
+
+        // Start maintenance's UPDATE while assignment holds rt FOR SHARE and has not yet sent site 33.
+        maintUpdate = maint.query('UPDATE pilot_ticket.resolver_team SET is_active=FALSE WHERE team_id=$1', [h.teamA]);
+        void maintUpdate.then(
+          () => {
+            maintUpdateSettled = true;
+          },
+          () => {
+            maintUpdateSettled = true;
+          },
+        );
+
+        // From a third connection, observe maintenance waiting on the assignment's team lock before releasing site 33.
+        const blockedMaintPid = await observeBlockedQuery(
+          observer,
+          /UPDATE pilot_ticket\.resolver_team SET is_active=FALSE/u,
+          assignmentPid,
+        );
+        assert.equal(blockedMaintPid, maintPid);
+
+        // Release assignment into site 33 so its 200ms deadlock timer starts with both wait edges already present.
+        releaseAssignment();
+
+        const deactivated = await maintUpdate;
+        assert.equal(deactivated.rowCount, 1);
+        await maint.query('COMMIT');
+        maintOpen = false;
+
+        await assert.rejects(
+          pending,
+          (error: unknown) =>
+            error instanceof WorkbenchError && error.code === WORKBENCH_ERROR_CODES.storageFailed && error.status === 503,
+        );
+
+        assert.equal(
+          (await h.pool.query('SELECT id FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$1::uuid', [cmdId])).rowCount,
+          0,
+        );
+        const ackAfterDeadlock = await h.assignment.acknowledgement({
+          authContext: {principal_id: h.handlerAId},
+          ticketId: tOrderB.ticketId,
+          commandId: cmdId,
+        });
+        assert.deepEqual(ackAfterDeadlock, {state: 'UNKNOWN'});
+        const unchanged = (
+          await h.pool.query<{assignee_id: string | null; resolver_team_id: string; version: number}>(
+            'SELECT assignee_id::text, resolver_team_id, version FROM pilot_ticket.ticket WHERE id=$1::uuid',
+            [tOrderB.ticketId],
+          )
+        ).rows[0];
+        assert.deepEqual(unchanged, {assignee_id: null, resolver_team_id: h.teamA, version: tOrderB.version});
+
+        const deadlocksAfter = await waitForDatabaseDeadlocksAtLeast(h.pool, deadlocksBefore + 1);
+        assert.equal(deadlocksAfter, deadlocksBefore + 1, 'expected exactly 1 PostgreSQL deadlock for order (b) maintenance');
+
+        // Re-run the SAME command UUID after maintenance committed: executes freshly and returns the post-maintenance business result.
+        const retried = await h.assignment.perform({
+          authContext: {principal_id: h.handlerAId},
+          command: {
+            action: 'assign',
+            ticket_id: tOrderB.ticketId,
+            client_command_id: cmdId,
+            expected_version: tOrderB.version,
             reason_code: 'WORKBENCH_ASSIGN',
             target_principal_id: h.handlerBId,
             resolver_team_id: h.teamA,
@@ -1433,24 +1729,38 @@ test('Card 42B S3b: all 16 MVP FOR SHARE / FOR KEY SHARE sites enforce exact loc
             sessions: [],
           },
         });
-        void pending.catch(() => undefined);
-        // Site 74 SQL (site 33 also filters rt.is_active, so this pattern matches site 74 only).
-        await observeBlockedQuery(maint, /m\.team_id=\$2 FOR KEY SHARE OF m FOR SHARE OF rt/u);
-        // Must not wait on the assignment (lock_timeout would raise 55P03 if site 33 already held B's member row).
-        const revoked = await maint.query('DELETE FROM pilot_ticket.pilot_team_member WHERE principal_id=$1::uuid AND team_id=$2', [h.handlerBId, h.teamA]);
-        assert.equal(revoked.rowCount, 1);
-        await maint.query('COMMIT');
-        maintOpen = false;
-        await expectRejected(pending, 'P2_016_TARGET_INVALID', 403);
+        assert.deepEqual(retried, {ok: false, error: {code: 'P2_016_TARGET_INVALID', retryable: false}, replayed: false});
+        const receiptsAfterRetry = await h.pool.query<{state: string; error_code: string | null; retryable: boolean | null}>(
+          'SELECT state, error_code, retryable FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$1::uuid',
+          [cmdId],
+        );
+        assert.deepEqual(receiptsAfterRetry.rows, [{state: 'FAILED', error_code: 'P2_016_TARGET_INVALID', retryable: false}]);
+        const ticketAfterRetry = (
+          await h.pool.query<{assignee_id: string | null; resolver_team_id: string; version: number}>(
+            'SELECT assignee_id::text, resolver_team_id, version FROM pilot_ticket.ticket WHERE id=$1::uuid',
+            [tOrderB.ticketId],
+          )
+        ).rows[0];
+        assert.deepEqual(ticketAfterRetry, {assignee_id: null, resolver_team_id: h.teamA, version: tOrderB.version});
       } finally {
-        if (maintOpen) await maint.query('ROLLBACK').catch(() => undefined);
-        maint.release();
+        releaseAssignment();
+        try {
+          await observer.query('ROLLBACK').catch(() => undefined);
+          if (maintOpen && maintUpdate && !maintUpdateSettled && typeof maintPid === 'number') {
+            await observer.query('SELECT pg_cancel_backend($1)', [maintPid]).catch(() => undefined);
+          }
+          await maintUpdate?.catch(() => undefined);
+          if (maintOpen) {
+            await maint.query('ROLLBACK').catch(() => undefined);
+            maintOpen = false;
+          }
+        } finally {
+          maint.release();
+          observer.release();
+        }
         await pending?.catch(() => undefined);
+        await h.resetAuthority();
       }
-      assert.equal(await readDatabaseDeadlocks(h.pool), deadlocksBefore, 'expected zero PostgreSQL deadlocks for same-team assignment vs team maintenance');
-      const sameRow = (await h.pool.query<{assignee_id: string | null; resolver_team_id: string; version: number}>('SELECT assignee_id::text, resolver_team_id, version FROM pilot_ticket.ticket WHERE id=$1::uuid', [tSame.ticketId])).rows[0];
-      assert.deepEqual(sameRow, {assignee_id: null, resolver_team_id: h.teamA, version: tSame.version});
-      await h.resetAuthority();
     }
 
     // -------------------------------------------------------------------------

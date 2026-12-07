@@ -264,6 +264,10 @@ if ($LASTEXITCODE -ne 0) { throw 'PUBLIC_TLS_OR_H5_PREFLIGHT_FAILED' }
 
    回退提交后，按第 3 步重新记录本次回退的 `change_cutoff`。再次排空并重建 App、Worker 和 Gateway 数据库连接池，核实回退前的后端已全部退出。用目标角色新登录并执行三项 `SHOW` 核实恢复后的有效值。再执行只读检查，逐项比对第 1 步保存的专属原值。若原配置与策略不同，退出码 1 符合预期。[维护连接清单与已知事务空闲风险](../db/evidence/v232-card42/42b-role-timeouts.md)
 
+### 处理组维护事务（42B S3b）
+
+改名或停用处理组（`pilot_ticket.resolver_team`）必须在单独事务中执行，不得与处理组成员（`pilot_ticket.pilot_team_member`）的变更放在同一事务中。否则并发同组派单可能触发死锁回滚，返回可重试的 HTTP 503（不写回执、工单不变，可用原命令 UUID 重新执行）。同组预锁与跨组加锁顺序规则见[42B S3b 锁强度核对清单](../db/evidence/v232-card42/42b-for-share.md)。
+
 ## 验证与交接
 
 活动 selection 为 `v3-p09`；本任务相关集合 `human-workbench-wiring` 注册两个新入口。进程用例经过编译后的配置解析／父进程／三个角色入口，外部 HTTP/SDK 在专用测试子入口替换；无 runtimeFactory 替代，真实业务、数据库、OAuth Session、HTTP、React 和 Sender 保留。SYNTHETIC／ISOLATED_TEST 配置只能配显式外部测试边界和隔离 loopback 库，正式角色默认拒绝。

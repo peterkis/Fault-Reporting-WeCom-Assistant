@@ -13,6 +13,10 @@ export async function transferTicketAssignmentP2016({transaction,principal,ticke
   if(ticket.version!==command.expected_version)failP2016('VERSION_CONFLICT',409);
   const team=command.resolver_team_id??ticket.resolver_team_id;
   if(workbenchBusinessAssignment!==true&&!principal.roles.some(r=>['ADMIN','DISPATCHER'].includes(r))&&team!==ticket.resolver_team_id)failP2016('FORBIDDEN',403);
+  if(team===ticket.resolver_team_id){
+    // Same-team: lock the team before the target member so rename-then-revoke maintenance cannot deadlock.
+    await transaction.query('SELECT team_id FROM pilot_ticket.resolver_team WHERE team_id=$1 FOR SHARE',[team]);
+  }
   // FOR SHARE OF p,rt: Keep the target principal and destination team active through assignment.
   const target=await transaction.query(`SELECT p.id FROM pilot_ticket.pilot_principal p
     JOIN pilot_ticket.pilot_team_member m ON m.principal_id=p.id
