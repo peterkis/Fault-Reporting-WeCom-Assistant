@@ -54,7 +54,7 @@ interface Harness {
   createTicket(options?: {
     team?: string;
     assigneeId?: string | null;
-    status?: 'NEW' | 'QUEUED' | 'ACCEPTED' | 'IN_PROGRESS' | 'COMPLETED' | 'DISMISSED';
+    status?: 'NEW' | 'QUEUED' | 'ACCEPTED' | 'IN_PROGRESS' | 'DISMISSED';
     withCycle?: boolean;
     withOpenSession?: boolean;
     beforeClosure?: {status: TicketStatus; assigneeId: string | null; teamId: string};
@@ -237,8 +237,8 @@ async function withS3bDatabase(run: (harness: Harness) => Promise<void>) {
               version = queueEvent.aggregate_version;
               let lastEventId = queueEvent.event_id;
               let currentStatus: TicketStatus = 'QUEUED';
-              if (status === 'ACCEPTED' || status === 'IN_PROGRESS' || status === 'COMPLETED') {
-                assert.ok(assigneeId, 'assigneeId required for ACCEPTED/IN_PROGRESS/COMPLETED');
+              if (status === 'ACCEPTED' || status === 'IN_PROGRESS') {
+                assert.ok(assigneeId, 'assigneeId required for ACCEPTED/IN_PROGRESS');
                 const acceptEvent = await appendTicketEvent({
                   transaction: client,
                   ticket: {id: ticketId, status: 'ACCEPTED', version: version + 1},
@@ -268,7 +268,7 @@ async function withS3bDatabase(run: (harness: Harness) => Promise<void>) {
                   );
                 }
               }
-              if (status === 'IN_PROGRESS' || status === 'COMPLETED') {
+              if (status === 'IN_PROGRESS') {
                 assert.ok(assigneeId);
                 const startEvent = await appendTicketEvent({
                   transaction: client,
@@ -285,33 +285,6 @@ async function withS3bDatabase(run: (harness: Harness) => Promise<void>) {
                   await client.query(
                     'INSERT INTO pilot_ticket.ticket_handling_cycle_event(ticket_id, cycle_id, ticket_event_id) VALUES ($1::uuid, $2::uuid, $3::uuid)',
                     [ticketId, cycleId, startEvent.event_id],
-                  );
-                }
-              }
-              if (status === 'COMPLETED') {
-                assert.ok(assigneeId);
-                const completeEvent = await appendTicketEvent({
-                  transaction: client,
-                  ticket: {id: ticketId, status: 'COMPLETED', version: version + 1},
-                  eventType: 'ticket.completed',
-                  oldStatus: currentStatus,
-                  actor: {type: 'PILOT_USER', id: assigneeId},
-                  reasonCode: 'STAFF_COMPLETED',
-                  internalNote: 'S3b 合成内部处理完成记录',
-                  externalNote: 'S3b 合成处理完成。',
-                  traceId: 's3b:complete:' + randomUUID(),
-                });
-                version = completeEvent.aggregate_version;
-                lastEventId = completeEvent.event_id;
-                currentStatus = 'COMPLETED';
-                if (cycleId) {
-                  await client.query(
-                    'INSERT INTO pilot_ticket.ticket_handling_cycle_event(ticket_id, cycle_id, ticket_event_id) VALUES ($1::uuid, $2::uuid, $3::uuid)',
-                    [ticketId, cycleId, completeEvent.event_id],
-                  );
-                  await client.query(
-                    'UPDATE pilot_ticket.ticket_handling_cycle SET staff_completion_event_id=$2::uuid WHERE id=$1::uuid',
-                    [cycleId, completeEvent.event_id],
                   );
                 }
               }
@@ -913,8 +886,44 @@ test('Card 42B S3b: all 16 MVP FOR SHARE / FOR KEY SHARE sites enforce exact loc
       );
       await h.resetAuthority();
 
+      // Reopen fixtures complete through the formal staff completion service, which also writes
+      // staff_completion_notification_commitment; completedTicketRound() needs it to take the round-reopen branch.
+      const completeThroughService = async () => {
+        const started = await h.createTicket({team: h.teamA, assigneeId: h.handlerAId, status: 'IN_PROGRESS', withCycle: true});
+        assert.ok(started.cycleId);
+        const completed = await h.completion.perform({
+          authContext: {principal_id: h.handlerAId},
+          command: {
+            action: 'complete',
+            ticket_id: started.ticketId,
+            client_command_id: randomUUID(),
+            expected_version: started.version,
+            reason_code: 'STAFF_COMPLETED',
+            handling_cycle_id: started.cycleId,
+            internal_process: 'S3b 重开前内部处理记录（合成）',
+            external_summary: 'S3b 重开前对外摘要（合成）。',
+            external_summary_confirmed: true,
+          },
+        });
+        assert.equal(completed.ok, true, JSON.stringify(completed));
+        assert.ok('ticket_version' in completed);
+        return {ticketId: started.ticketId, version: completed.ticket_version};
+      };
+      const assertReopenedNewRound = async (ticketId: string) => {
+        const row = (
+          await h.pool.query<{status: string; assignee_id: string | null; cycle_no: number; reopened: boolean}>(
+            `SELECT t.status, t.assignee_id::text, c.cycle_no,
+                    EXISTS(SELECT 1 FROM pilot_ticket.ticket_cycle_reopen r WHERE r.ticket_id=t.id AND r.new_cycle_id=c.id) AS reopened
+               FROM pilot_ticket.ticket t JOIN pilot_ticket.ticket_handling_cycle c ON c.id=t.current_handling_cycle_id
+              WHERE t.id=$1::uuid`,
+            [ticketId],
+          )
+        ).rows[0];
+        assert.deepEqual(row, {status: 'REOPENED', assignee_id: null, cycle_no: 2, reopened: true});
+      };
+
       // Site 35 (reopen branch): FOR KEY SHARE OF m,rt — non-key rt update (including display_name / is_active=false) does NOT block
-      const tReopen = await h.createTicket({team: h.teamA, assigneeId: h.handlerAId, status: 'COMPLETED', withCycle: true});
+      const tReopen = await completeThroughService();
       const reopenOk = await assertDoesNotBlockOnNonKeyLock(
         h.pool,
         async gate => {
@@ -937,9 +946,10 @@ test('Card 42B S3b: all 16 MVP FOR SHARE / FOR KEY SHARE sites enforce exact loc
           }),
       );
       assert.equal(reopenOk.ok, true);
+      await assertReopenedNewRound(tReopen.ticketId);
 
       // Reopen still succeeds when rt.is_active is already FALSE (no active-team requirement added)
-      const tReopenInactive = await h.createTicket({team: h.teamA, assigneeId: h.handlerAId, status: 'COMPLETED', withCycle: true});
+      const tReopenInactive = await completeThroughService();
       await h.pool.query('UPDATE pilot_ticket.resolver_team SET is_active=FALSE WHERE team_id=$1', [h.teamA]);
       const reopenInactiveOk = await h.facade.perform({
         authContext: {principal_id: h.handlerAId},
@@ -953,10 +963,11 @@ test('Card 42B S3b: all 16 MVP FOR SHARE / FOR KEY SHARE sites enforce exact loc
         },
       });
       assert.equal(reopenInactiveOk.ok, true);
+      await assertReopenedNewRound(tReopenInactive.ticketId);
       await h.resetAuthority();
 
       // Site 35 (reopen branch): DELETE on m STILL blocks
-      const tReopenDel = await h.createTicket({team: h.teamA, assigneeId: h.handlerAId, status: 'COMPLETED', withCycle: true});
+      const tReopenDel = await completeThroughService();
       await expectRejected(
         assertBlocksAndObservesCommit(
           h.pool,
@@ -1046,9 +1057,10 @@ test('Card 42B S3b: all 16 MVP FOR SHARE / FOR KEY SHARE sites enforce exact loc
       assert.deepEqual(row2, {status: 'QUEUED', assignee_id: null});
       await h.resetAuthority();
 
-      // Site 39 S on former team rt.is_active -> falls back to QUEUED / null
+      // Site 39 S on former team rt.is_active -> falls back to QUEUED / null.
+      // Current team teamA differs from former team teamB, so site 35 locks teamA and the only wait on teamB is site 39.
       const tRestore3 = await h.createTicket({
-        team: h.teamB,
+        team: h.teamA,
         status: 'DISMISSED',
         beforeClosure: {status: 'IN_PROGRESS', assigneeId: h.handlerBId, teamId: h.teamB},
       });
@@ -1301,7 +1313,7 @@ test('Card 42B S3b: all 16 MVP FOR SHARE / FOR KEY SHARE sites enforce exact loc
     // -------------------------------------------------------------------------
     // Sites 73 & 74: workbench-ticket-assignment.mts:perform
     // Site 73: FOR SHARE OF p FOR KEY SHARE OF r
-    // Site 74: FOR KEY SHARE OF m,rt (whole-clause downgrade on source team!)
+    // Site 74: FOR KEY SHARE OF m FOR SHARE OF rt (rt keeps S so same-team assignment waits before site 33 locks the target member)
     // -------------------------------------------------------------------------
     {
       const tAssign1 = await h.createTicket({team: h.teamA, assigneeId: null, status: 'QUEUED'});
@@ -1310,10 +1322,8 @@ test('Card 42B S3b: all 16 MVP FOR SHARE / FOR KEY SHARE sites enforce exact loc
         async gate => {
           await gate.query('SELECT * FROM pilot_ticket.pilot_principal_role WHERE principal_id=$1::uuid FOR NO KEY UPDATE', [h.handlerAId]);
           await gate.query('UPDATE pilot_ticket.pilot_team_member SET created_at=created_at WHERE principal_id=$1::uuid AND team_id=$2', [h.handlerAId, h.teamA]);
-          // Whole-clause downgrade on site 74: non-key update (including is_active=false) on SOURCE team rt does NOT block assignment to active target teamB
-          await gate.query("UPDATE pilot_ticket.resolver_team SET display_name=display_name||'（源组并发）', is_active=FALSE WHERE team_id=$1", [h.teamA]);
         },
-        /FOR KEY SHARE OF m,rt/u,
+        /FOR KEY SHARE OF m FOR SHARE OF rt/u,
         () =>
           h.assignment.perform({
             authContext: {principal_id: h.handlerAId},
@@ -1364,14 +1374,14 @@ test('Card 42B S3b: all 16 MVP FOR SHARE / FOR KEY SHARE sites enforce exact loc
       );
       await h.resetAuthority();
 
-      // Site 74 K on m,rt still blocks DELETE of caller's source-team membership
+      // Site 74 K on m still blocks DELETE of caller's source-team membership
       await expectRejected(
         assertBlocksAndObservesCommit(
           h.pool,
           async gate => {
             await gate.query('DELETE FROM pilot_ticket.pilot_team_member WHERE principal_id=$1::uuid AND team_id=$2', [h.handlerAId, h.teamA]);
           },
-          /FOR KEY SHARE OF m,rt/u,
+          /FOR KEY SHARE OF m FOR SHARE OF rt/u,
           () =>
             h.assignment.perform({
               authContext: {principal_id: h.handlerAId},
@@ -1391,6 +1401,55 @@ test('Card 42B S3b: all 16 MVP FOR SHARE / FOR KEY SHARE sites enforce exact loc
         'P2_016_FORBIDDEN',
         403,
       );
+      await h.resetAuthority();
+    }
+
+    // Site 74 S on rt: same-team assignment (A assigns B inside teamA) while a maintenance transaction
+    // first renames teamA (non-key update) and then revokes B's teamA membership. The assignment must wait
+    // at site 74 on rt BEFORE site 33 locks B's member row, so the maintenance DELETE proceeds without a deadlock.
+    {
+      const tSame = await h.createTicket({team: h.teamA, assigneeId: null, status: 'QUEUED'});
+      const deadlocksBefore = await readDatabaseDeadlocks(h.pool);
+      const maint = await h.pool.connect();
+      let maintOpen = false;
+      let pending: Promise<unknown> | undefined;
+      try {
+        await maint.query('BEGIN');
+        maintOpen = true;
+        await maint.query("SET LOCAL lock_timeout='1500ms'");
+        const renamed = await maint.query("UPDATE pilot_ticket.resolver_team SET display_name=display_name||'（同组维护）' WHERE team_id=$1", [h.teamA]);
+        assert.equal(renamed.rowCount, 1);
+        pending = h.assignment.perform({
+          authContext: {principal_id: h.handlerAId},
+          command: {
+            action: 'assign',
+            ticket_id: tSame.ticketId,
+            client_command_id: randomUUID(),
+            expected_version: tSame.version,
+            reason_code: 'WORKBENCH_ASSIGN',
+            target_principal_id: h.handlerBId,
+            resolver_team_id: h.teamA,
+            communication_choice: 'RETAIN_CURRENT',
+            sessions: [],
+          },
+        });
+        void pending.catch(() => undefined);
+        // Site 74 SQL (site 33 also filters rt.is_active, so this pattern matches site 74 only).
+        await observeBlockedQuery(maint, /m\.team_id=\$2 FOR KEY SHARE OF m FOR SHARE OF rt/u);
+        // Must not wait on the assignment (lock_timeout would raise 55P03 if site 33 already held B's member row).
+        const revoked = await maint.query('DELETE FROM pilot_ticket.pilot_team_member WHERE principal_id=$1::uuid AND team_id=$2', [h.handlerBId, h.teamA]);
+        assert.equal(revoked.rowCount, 1);
+        await maint.query('COMMIT');
+        maintOpen = false;
+        await expectRejected(pending, 'P2_016_TARGET_INVALID', 403);
+      } finally {
+        if (maintOpen) await maint.query('ROLLBACK').catch(() => undefined);
+        maint.release();
+        await pending?.catch(() => undefined);
+      }
+      assert.equal(await readDatabaseDeadlocks(h.pool), deadlocksBefore, 'expected zero PostgreSQL deadlocks for same-team assignment vs team maintenance');
+      const sameRow = (await h.pool.query<{assignee_id: string | null; resolver_team_id: string; version: number}>('SELECT assignee_id::text, resolver_team_id, version FROM pilot_ticket.ticket WHERE id=$1::uuid', [tSame.ticketId])).rows[0];
+      assert.deepEqual(sameRow, {assignee_id: null, resolver_team_id: h.teamA, version: tSame.version});
       await h.resetAuthority();
     }
 

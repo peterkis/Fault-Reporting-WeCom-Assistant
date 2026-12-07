@@ -70,9 +70,9 @@ export function createTicketAssignmentService({pool,query,controlService=null,en
       const worker=await transaction.query<{role:string}>(`SELECT r.role FROM pilot_ticket.pilot_principal p JOIN pilot_ticket.pilot_principal_role r ON r.principal_id=p.id
         WHERE p.id=$1::uuid AND p.is_active AND r.role IN ('ADMIN','DISPATCHER','HANDLER') ORDER BY r.role FOR SHARE OF p FOR KEY SHARE OF r`,[visiblePrincipal.principal_id]);
       if(!worker.rowCount)failP2016('FORBIDDEN',403);
-      // FOR KEY SHARE OF m,rt: Source team check proves membership and team existence only; target team activation is locked at transferTicketAssignmentP2016.
+      // FOR SHARE OF rt: A same-team assignment must wait for team maintenance here, before transferTicketAssignmentP2016 locks the target member row.
       const membership=await transaction.query(`SELECT m.principal_id FROM pilot_ticket.pilot_team_member m JOIN pilot_ticket.resolver_team rt ON rt.team_id=m.team_id
-        WHERE m.principal_id=$1::uuid AND m.team_id=$2 FOR KEY SHARE OF m,rt`,[visiblePrincipal.principal_id,ticket.resolver_team_id]);
+        WHERE m.principal_id=$1::uuid AND m.team_id=$2 FOR KEY SHARE OF m FOR SHARE OF rt`,[visiblePrincipal.principal_id,ticket.resolver_team_id]);
       if(!worker.rows.some(row=>['ADMIN','DISPATCHER'].includes(row.role))&&ticket.assignee_id!==visiblePrincipal.principal_id&&!membership.rowCount)failP2016('FORBIDDEN',403);
       const {principal}=await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction});
       if(ticket.version!==command.expected_version)failP2016('VERSION_CONFLICT',409);
