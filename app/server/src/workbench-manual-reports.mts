@@ -1,4 +1,5 @@
 import {propagateCommandDeadlock} from './platform/postgres-pool.mjs';
+import {isNonProxyInstance,propagateCommandTransientStorage} from './platform/transient-storage-failure.mjs';
 import {lockP2016Realtime} from './p2-016-realtime-appender.mjs';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {P2016TicketQuery} from './p2-016-ticket-query.mjs';
@@ -7,7 +8,7 @@ import type {WorkbenchPrincipal} from './p2-006-workbench-authorization.mjs';
 import type {ManualReportCommand,ManualReportResult,ManualReportReceipt,ManualReportCapabilities} from '../../../contracts/workbench_manual_report_contracts.js';
 import {createPilotTicketCore,isTicketStatus} from './p1-005-pilot-ticket-core.mjs';
 import {appendTicketEvent} from './p1-006-ticket-state-actions.mjs';
-import {createP2016CommandLedger,commandStorage} from './p2-016-ticket-command-ledger.mjs';
+import {createP2016CommandLedger,commandStorage,isCommandStorageFailure} from './p2-016-ticket-command-ledger.mjs';
 import {createManualReportRulePolicy} from './workbench-manual-report-policy.mjs';
 import {manualReportFields} from './workbench-manual-report-source.mjs';
 import {createDecisionStore} from './p2-015-decision-store.mjs';
@@ -25,7 +26,7 @@ import type {createP2016RealtimeProjector} from './p2-016-realtime-projector.mjs
 import type {ManualReporterDirectoryOptions,VerifiedManualReportCommand,VerifiedManualReportResult,ManualReporterAdmissionEnvelope,VerifiedManualReportRejection} from '../../../contracts/workbench_reporter_candidates_contracts.js';
 import type {YxxMemberScope} from './yxx-self-service-authorization.mjs';
 import {createWorkbenchReporterCandidates} from './workbench-reporter-candidates.mjs';
-import {WorkbenchError} from './p2-006-workbench-query.mjs';
+import {WORKBENCH_ERROR_CODES,WorkbenchError} from './p2-006-workbench-query.mjs';
 import type {ManualReportSelfHandlingCommand,ManualReportSelfHandlingContext} from '../../../contracts/workbench_manual_report_self_handling_contracts.js';
 import type {SelfHandlingHooks} from './workbench-ticket-self-handling.mjs';
 import {selfHandlingSchemaReady,selfHandlingEligibility,performFirstTicketResponsibilityInTransaction} from './workbench-ticket-self-handling.mjs';
@@ -33,6 +34,25 @@ import {verifiedManualReportCommand,retainedReporterTarget} from './workbench-re
 import type {createWeComWorkbenchAuthentication} from './p2-016-workbench-wecom-auth.mjs';
 class ConfirmedReporterRejection extends WorkbenchError {
   constructor(status:number,readonly rejection:VerifiedManualReportRejection){super(rejection.error.code,status);}
+}
+const CONFIRMED_REPORTER_REFUSAL_STATUS:Readonly<Record<string,number>>=Object.freeze({
+  P2_016_INPUT_INVALID:400,
+  P2_016_FORBIDDEN:403,
+  P2_016_NOT_FOUND:404,
+  P2_016_VERSION_CONFLICT:409,
+  P2_016_COMMAND_CONFLICT:409,
+});
+function isConfirmedReporterRefusal(error:unknown):error is WorkbenchError{
+  return isNonProxyInstance(error,WorkbenchError)
+    &&Object.hasOwn(CONFIRMED_REPORTER_REFUSAL_STATUS,error.code)
+    &&CONFIRMED_REPORTER_REFUSAL_STATUS[error.code]===error.status;
+}
+function manualReportFailureStatus(code:string):number{
+  if(code==='P2_016_INPUT_INVALID')return 400;
+  if(code==='P2_016_FORBIDDEN')return 403;
+  if(code==='P2_016_NOT_FOUND')return 404;
+  if(code==='P2_016_VERSION_CONFLICT'||code==='P2_016_COMMAND_CONFLICT'||code==='P2_016_SELF_HANDLING_STATE_CONFLICT')return 409;
+  return 503;
 }
 type HttpContext=Parameters<NonNullable<WorkbenchHttpOptions['authenticatedHandler']>>[0];
 type Realtime=Pick<ReturnType<typeof createP2016RealtimeProjector>,'lock'|'ticket'|'review'>;
@@ -52,7 +72,7 @@ export function manualReportSelfHandlingCommand(input:unknown):ManualReportSelfH
   return publicP2016({...manualReportCommand(base),resolver_team_id});
 }
 export async function manualReportsSchemaReady(pool:PostgresTransaction){
-  try{return (await pool.query("SELECT migration_id FROM platform.schema_migration WHERE migration_id IN ('033_yxx_self_service_intake','042_workbench_manual_reports')")).rowCount===2;}catch(error){propagateCommandDeadlock(error);return false;}
+  try{return (await pool.query("SELECT migration_id FROM platform.schema_migration WHERE migration_id IN ('033_yxx_self_service_intake','042_workbench_manual_reports')")).rowCount===2;}catch(error){propagateCommandTransientStorage(error);propagateCommandDeadlock(error);return false;}
 }
 function manualExcerpt(value:string,maximum:number){
   let result='';for(const character of value){if(result.length+character.length>maximum)break;result+=character;}return result;
@@ -183,7 +203,10 @@ export function createWorkbenchManualReports({pool,query,enabled=false,selfHandl
       reporterCandidates.fence(after.principal_id,command.reporter,outcome.value,before.target);
       return {principalId:after.principal_id,target:before.target,verification:outcome.value};
     }catch(error){
+      if(isCommandStorageFailure(error))throw new WorkbenchError(WORKBENCH_ERROR_CODES.storageFailed,503);
       propagateCommandDeadlock(error);
+      // Only a confirmed business refusal writes a terminal FAILED receipt.
+      if(!isConfirmedReporterRefusal(error))throw error;
       // An object-read refusal must never reveal or replace an existing commit.
       if(before.target!==null)throw error;
       const failed=await ledger.execute({command:{...command,action:'manual-report'},receiptType:'WORKBENCH_MANUAL_REPORT',authorize:async tx=>{
@@ -195,7 +218,7 @@ export function createWorkbenchManualReports({pool,query,enabled=false,selfHandl
       if(failed.ok!==false||failed.error.retryable!==false||!P2016_ERROR_CODES.includes(failed.error.code))throw error;
       const current=await currentPrincipal(authContext);if(current.principal_id!==after.principal_id)failP2016('FORBIDDEN',403);
       const rejection:VerifiedManualReportRejection={error:{code:failed.error.code,retryable:false},receipt:{client_command_id:command.client_command_id,state:'FAILED',error:{code:failed.error.code,retryable:false}}};
-      throw new ConfirmedReporterRejection(error instanceof WorkbenchError?error.status:503,rejection);
+      throw new ConfirmedReporterRejection(failed.replayed?manualReportFailureStatus(failed.error.code):error.status,rejection);
     }
   }
   async function receipt(authContext:unknown,commandId:string):Promise<AdmissionReceipt>{
@@ -303,7 +326,7 @@ export function createWorkbenchManualReports({pool,query,enabled=false,selfHandl
           }});
         await commandStorage(()=>transactionP2016(pool,async tx=>{await tx.query('SET TRANSACTION READ ONLY');await authorizeSelfHandling(authContext,tx,command.resolver_team_id);}));
         const reply=result.ok===true&&result.replayed?storedResult(Object.fromEntries(Object.entries(result).filter(([key])=>key!=='replayed')),command.client_command_id):result;
-        json(response,reply.ok===false?503:reply.replayed?200:202,reply);return true;
+        json(response,reply.ok===false?manualReportFailureStatus(reply.error.code):reply.replayed?200:202,reply);return true;
       }
       if(url.pathname==='/api/workbench/reporter-candidates'){
         guardP2016(enabled&&reporterCandidatesEnabled);if(request.method!=='GET')failP2016('NOT_FOUND',404);
@@ -379,7 +402,7 @@ export function createWorkbenchManualReports({pool,query,enabled=false,selfHandl
         reporterCandidates.fence(current.principal_id,verifiedCommand.reporter,checked.verification,null);
       }
       const reply=result.ok===true&&result.replayed?storedResult(Object.fromEntries(Object.entries(result).filter(([key])=>key!=='replayed')),command.client_command_id):result;
-      json(response,reply.ok===false?503:reply.replayed?200:202,reply);return true;
+      json(response,reply.ok===false?manualReportFailureStatus(reply.error.code):reply.replayed?200:202,reply);return true;
     },
   });
 }

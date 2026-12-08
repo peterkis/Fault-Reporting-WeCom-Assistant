@@ -57,7 +57,7 @@ bootstrap 的 `manual_reports_enabled`、`reporter_candidates_enabled`、`manual
 
 `searchAuthorizedCandidates` 必须先裁剪 principal 在配置应用/目录中的获权对象，再分页。Port 负责 cursor 与 principal、corp/app、目录 scope、query、limit、资料版本的绑定及最多 5 分钟有效期；不存在、过期或不匹配的 cursor 用 400 拒绝。宿主对输入、闭合页形状、大小和资源预算再次检查。opaque 引用与 `binding_verified:true` 都不是提交授权凭据。
 
-合法无结果为 200 空页。配置缺失、目录离线/超时或无效/超限页为 503，不能伪装成空页。查询结束后当前人员失权为 403；搜索不会调用提交验证、创建 Intake/Ticket、保存 profile/proof/receipt 或产生外发。
+合法无结果为 200 空页。配置缺失、目录离线/超时（含目录 `55P03` 等存储错误）或无效/超限页保持返回 `503 P2_016_ACTION_FAILED`（`retryable:true`），不能伪装成空页。查询结束后当前人员失权为 403；搜索不会调用提交验证、创建 Intake/Ticket、保存 profile/proof/receipt 或产生外发。
 
 ## 3. 代录 POST：两个互斥 reporter 分支
 
@@ -97,7 +97,7 @@ Body 最多 16 KiB。字段不得包含患者详情、口令或其它敏感业�
 
 ## 4. 幂等、确定拒绝与 GET 回执
 
-账本沿原 authenticated principal＋`WORKBENCH_MANUAL_REPORT` 用途＋UUID，保存规范化原命令的 hash。相同 UUID 改变原意图返回 409，不改写旧命令或快照。业务 savepoint 失败回滚 Intake、Journey/Leg、Decision、Core/Review 等受理事实，原账本可保存 FAILED；没有另建 Ticket、Person、owner 或 receipt 事实源。
+账本沿原 authenticated principal＋`WORKBENCH_MANUAL_REPORT` 用途＋UUID，保存规范化原命令的 hash。相同 UUID 改变原意图返回 409，不改写旧命令或快照。业务 savepoint 内仅已明确确认的业务拒绝回滚受理事实并写入终态 `FAILED` 回执；暂态存储故障（`40P01`/`55P03`/`57014`/`40001`/`25P03` 或显式 `503 WORKBENCH_STORAGE_FAILED`）、可重试 `403 P2_016_SCOPE_SNAPSHOT_CHANGED` 及未确认的目录超时、端口占用、畸形证明（含含 `INACTIVE`/`UNVERIFIED` 但时钟或任意字段不完整的证明）均回滚整笔事务且**不写终态 `FAILED` 回执**，同一 UUID 恢复后可重新执行并重放。其他非暂态数据库异常（如触发器 `P0001`、缺表 `42P01` 等部署故障）保持基线兜底：回滚业务 savepoint 后写入终态 `FAILED / P2_016_ACTION_FAILED`，同一 UUID 重放返回 `503` 已存结果而不再执行，需以新 UUID 重新提交。没有另建 Ticket、Person、owner 或 receipt 事实源。
 
 核实选择的 POST 成功重放必须先重新验证当前创建权，并对原保存的目标执行 `READ_COMMITTED` 对象授权。并发原命令先提交时，返回前仍补原目标 READ 和人员/目标围栏。GET 最小回执则只沿当前工作人员权限、原 principal 和用途读取原账本，不依赖在线 Directory 或新资料，也不回传对象 profile。
 
@@ -130,13 +130,13 @@ Body 最多 16 KiB。字段不得包含患者详情、口令或其它敏感业�
 
 | 状态 | 主要情形 |
 | --- | --- |
-| 400 | 闭合输入、UUID/幂等键、cursor 或参数不合法 |
+| 400 | 闭合输入（含孤立 UTF-16 代理项）、UUID/幂等键、cursor 或参数不合法（含已存 `P2_016_INPUT_INVALID` 回执的首次返回与重放） |
 | 401 | 未认证/会话失效 |
-| 403 | 当前创建权或对象权拒绝；是否确定 FAILED 取决于上述闭合信号 |
-| 404 | 不支持的路径/方法或既有对象不可读取；不是未提交证明 |
-| 409 | 原 UUID 变意图，或选择资料/绑定版本变化 |
+| 403 | 当前创建权或对象权拒绝（含已存 `P2_016_FORBIDDEN` 回执的首次返回与重放，不再映射为 503；可重试的 `P2_016_SCOPE_SNAPSHOT_CHANGED` 不写 FAILED）；是否确定 FAILED 取决于上述闭合信号 |
+| 404 | 不支持的路径/方法或既有对象不可读取（含已存 `P2_016_NOT_FOUND` 回执重放）；不是未提交证明 |
+| 409 | 原 UUID 变意图、选择资料/绑定版本变化或 T19 本人处理状态冲突（含已存 `P2_016_VERSION_CONFLICT`/`P2_016_COMMAND_CONFLICT`/`P2_016_SELF_HANDLING_STATE_CONFLICT` 回执的首次返回与重放，不再映射为 503） |
 | 413 | 请求超过 16 KiB |
-| 503 | 关闭、缺必要 schema、配置/proof 不合法、目录不可用/超时/资源超限、业务事务失败 |
+| 503 | 关闭、缺必要 schema、配置/proof 不合法（不写 FAILED）、目录不可用/2s 超时/资源超限（不写 FAILED）、暂态存储故障（`WORKBENCH_STORAGE_FAILED`，`retryable:true`，不写 FAILED）、已存 `P2_016_ACTION_FAILED` 或存储类失败 |
 
 422 不使用。稳定错误沿 `P2_016_*` 公共约定；可能提交过的选择命令不能仅凭 code 或 HTTP 状态清除原操作。
 
@@ -253,7 +253,7 @@ migrateWorkbenchVerifiedManualReports({databaseUrl, mode?:'check'|'apply'})
 
 沿原 `WORKBENCH_MANUAL_REPORT` 用途和 `P2_016:<actor>` scope，在同一账本事务及业务 savepoint 内持久化 Intake、来源快照、Journey／MANUAL Leg、Decision、唯一 Unified Ticket Core、显式 accept→start、首轮 cycle1 和 created→accepted→started 追加事件。新 canonical action 为 `manual-report-take-and-start`；普通 `manual-report` canonical、hash、receipt 结果保持。相同 UUID 跨 action、改组或改正文返回 409；同原 UUID 的并发或重放只有一个受理和 Ticket。
 
-规则要求 Review、没有合法最小 Ticket、不能承接或开始失败时，业务全部回滚并保存原稳定 FAILED 回执；失败重放不重新执行。原始报修人、代录人和本次处理人分别来自手填快照、真实认证人员和实际责任事件。PHONE／ON_SITE 来源独立保存。没有新增 Person、长期 Ticket／owner／receipt 表、SQL／DDL 或虚构 Conversation；也不生成外部通知、Communication／Outbox／Delivery 或 Reporter Grant。工作人员仍须人工联系报修人。
+规则要求 Review、没有合法最小 Ticket 或不能承接（`P2_016_SELF_HANDLING_STATE_CONFLICT`）时，业务全部回滚并保存原稳定 `FAILED` 回执，首次与重放均返回 `409`（不再映射为 `503`），失败重放不重新执行。原始报修人、代录人和本次处理人分别来自手填快照、真实认证人员和实际责任事件。PHONE／ON_SITE 来源独立保存。没有新增 Person、长期 Ticket／owner／receipt 表、SQL／DDL 或虚构 Conversation；也不生成外部通知、Communication／Outbox／Delivery 或 Reporter Grant。工作人员仍须人工联系报修人。
 
 正式页面为 `/workbench/app/reports/new?handling=self`，从原新报修表单明确选择“由我处理”，再明确选择本人处理组。已核实选择和未定操作不能被模式切换覆盖。成功文字只描述该次命令的历史结果；后续合法转派或完结不会改写原回执，当前状态、责任、版本与轮次仍须在原获权 Ticket 查询中读取。
 

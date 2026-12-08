@@ -1,5 +1,6 @@
 import {staffTeamMember} from './p2-016-ticket-query.mjs';
 import {propagateCommandDeadlock} from './platform/postgres-pool.mjs';
+import {propagateCommandTransientStorage} from './platform/transient-storage-failure.mjs';
 import {lockCommandTicket} from './workbench-command-parents.mjs';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {P2016TicketQuery,P2016TicketRow} from './p2-016-ticket-query.mjs';
@@ -17,7 +18,7 @@ export interface CompletionCycle {id:string;cycle_no:number;first_responsibility
 type ProjectInput={transaction:PostgresTransaction;ticket:P2016TicketRow|PublicPilotTicket;event:PublicTicketEvent;command?:unknown};
 type Projector=((input:ProjectInput)=>Promise<unknown>)&{lock?:(tx:PostgresTransaction)=>Promise<unknown>};
 export async function staffCompletionSchemaReady(tx:PostgresTransaction){
-  try{return (await tx.query("SELECT 1 FROM platform.schema_migration WHERE migration_id IN ('039_ticket_self_handling_cycles','040_ticket_staff_completion')")).rowCount===2;}catch(error){propagateCommandDeadlock(error);return false;}
+  try{return (await tx.query("SELECT 1 FROM platform.schema_migration WHERE migration_id IN ('039_ticket_self_handling_cycles','040_ticket_staff_completion')")).rowCount===2;}catch(error){propagateCommandTransientStorage(error);propagateCommandDeadlock(error);return false;}
 }
 export function normalizeCompletionCommand(input:unknown):P2016CompletionCommand&{action:'complete';ticket_id:string}{
   const v=exactP2016(input,['action','ticket_id','client_command_id','expected_version','reason_code','handling_cycle_id','internal_process','external_summary','external_summary_confirmed']);

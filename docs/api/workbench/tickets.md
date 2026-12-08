@@ -59,7 +59,7 @@ ADR-0048的工单资料能力显式开启后，可增加`retained_profile:{name,
 
 具体状态迁移和角色由 [Action 服务](../../../app/server/src/p1-006-ticket-state-actions.mts) 与 query 的 allowed_actions 决定；不要用前端枚举绕过状态检查。`auto-complete`（原 `auto-close`）只在获授权 SYSTEM job，未开放 HTTP。
 
-200 成功结果：`{ok:true,ticket_id,ticket_version,ticket_event_id,control_event_id,replayed}`。失败 ledger 结果：`{ok:false,error:{code,retryable},replayed}`；HTTP 按结果映射为 403/409/503。每次 receipt 查找先重查活动身份和对象可读权限；新写入另查当前动作权限和版本。已 COMMITTED／FAILED 的 receipt 重放只读取原结果，不再次写入，也不重新执行动作许可检查。仅失去写动作但仍可读时可核对旧收据；身份失效或对象失权拒绝收据。改 payload 不能沿用同一 ID。
+200 成功结果：`{ok:true,ticket_id,ticket_version,ticket_event_id,control_event_id,replayed}`。失败 ledger 结果：`{ok:false,error:{code,retryable},replayed}`；HTTP 按结果映射为 403/409/503。暂态存储故障（`40P01`/`55P03`/`57014`/`40001`/`25P03` 或显式 `503 WORKBENCH_STORAGE_FAILED`，无论发生在回执写入前、等待锁后还是业务 savepoint／实时投影中）整笔回滚、不提交终态 `FAILED` 回执，返回 `503 {"error":{"code":"WORKBENCH_STORAGE_FAILED","retryable":true}}`，原 UUID 可重新执行并重放；确认业务拒绝按原码写入 `FAILED`，其他非暂态回执后错误保持基线兜底写入 `FAILED / P2_016_ACTION_FAILED`。每次 receipt 查找先重查活动身份和对象可读权限；新写入另查当前动作权限和版本。已 COMMITTED／FAILED 的 receipt 重放只读取原结果并保留其原业务 HTTP 状态（403/409/各自状态），不再次写入，也不重新执行动作许可检查。仅失去写动作但仍可读时可核对旧收据；身份失效或对象失权拒绝收据。改 payload 不能沿用同一 ID。
 
 合成接单成功响应（之后仍应重读详情）：
 

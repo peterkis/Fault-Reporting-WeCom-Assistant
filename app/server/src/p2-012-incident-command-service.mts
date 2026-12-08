@@ -24,6 +24,7 @@ import { createP2012IncidentQuery,broad } from './p2-012-incident-query.mjs';
 import { normalizeCommand,guard,hash,frozen,fail,transaction,ERROR_CODES,allowedIncidentScopes } from './p2-012-domain-contracts.mjs';
 import {createPublicProgressNotifications} from './p2-012-public-progress-notifications.mjs';
 import {readCandidateMaterial} from './p2-012-candidate-material.mjs';
+import { commandStorage, isCommandStorageFailure } from './p2-016-ticket-command-ledger.mjs';
 
 export function createP2012IncidentCommandService({pool,enabled=false,allowDispatcherCampus=false,internalNotesEnabled=false,publicProgressEnabled=false,ownerTransferEnabled=false,query=createP2012IncidentQuery({pool,enabled,allowDispatcherCampus,internalNotesEnabled,publicProgressEnabled,ownerTransferEnabled}),
   notifications=null,realtime=null,maintenanceEnabled=false,publicProgressNotifications=createPublicProgressNotifications()}: Options){
@@ -229,7 +230,7 @@ export function createP2012IncidentCommandService({pool,enabled=false,allowDispa
   }
   async function perform({authContext,command:input}: { authContext?: unknown; command: unknown },system=false): Promise<IncidentCommandResult>{
     guard(enabled);const c=normalizeCommand(input);if(c.action==='TRANSFER_OWNER')guard(ownerTransferEnabled);if(c.action==='ADD_INTERNAL_NOTE')guard(internalNotesEnabled);if(c.action==='PUBLISH_PUBLIC_PROGRESS')guard(publicProgressEnabled);
-    const result=await transaction<IncidentCommandResult>(pool,async tx=>{
+    const result=await commandStorage(()=>transaction<IncidentCommandResult>(pool,async tx=>{
       // Consistent global lock order with the existing single durable SSE stream.
       await tx.query("SELECT pg_advisory_xact_lock(hashtextextended('P2_003_REALTIME_STREAM:CONVERSATION_WORKBENCH',0))");
       await tx.query("SELECT pg_advisory_xact_lock(hashtextextended('P2_012_COMMAND',0))");
@@ -257,12 +258,13 @@ export function createP2012IncidentCommandService({pool,enabled=false,allowDispa
           result_event_id=$5::uuid,updated_at=platform.local_now(),completed_at=platform.local_now() WHERE id=$1::uuid`,[receipt.id,value.result_ref_type,value.result_ref_id,value.result_row_version,value.result_event_id]);
         await tx.query('RELEASE SAVEPOINT p2012_business');return frozen({ok:true,...value,replayed:false});
       }catch(e){
+        if(isCommandStorageFailure(e))throw e;
         await tx.query('ROLLBACK TO SAVEPOINT p2012_business');
         const stable=ERROR_CODES.includes(((e as { code?: string }).code as string))?(e as { code: string }).code:'P2_012_COMMAND_FAILED';
         await tx.query("UPDATE incident.command_receipt SET state='FAILED',error_code=$2,retryable=false,updated_at=platform.local_now(),completed_at=platform.local_now() WHERE id=$1::uuid",[receipt.id,stable]);
         return frozen({ok:false,error:{code:stable,retryable:false},replayed:false});
       }
-    });
+    }));
     try{await realtime?.wakeup?.();}catch{/* durable facts have already committed */}return result;
   }
   return Object.freeze({perform:(input: { authContext: unknown; command: IncidentCommand })=>perform(input),expireCandidate:(command: Extract<IncidentCommand, { action: 'EXPIRE_CANDIDATE' }>)=>perform({command},true)});

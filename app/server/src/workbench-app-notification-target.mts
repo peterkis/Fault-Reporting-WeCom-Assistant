@@ -1,4 +1,5 @@
 import {propagateCommandDeadlock} from './platform/postgres-pool.mjs';
+import {propagateCommandTransientStorage} from './platform/transient-storage-failure.mjs';
 import type {PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {YxxMemberScope} from './yxx-self-service-authorization.mjs';
 import type {TicketAppNotificationOptions,TicketAppNotificationAuthority} from '../../../contracts/workbench_app_notification_contracts.js';
@@ -90,7 +91,7 @@ export async function qualifyOriginalAppTarget(source:OriginalAppNotificationSou
  const signal=AbortSignal.timeout(1000),started=BigInt(Date.now());
  let raw:unknown;
  try{raw=await Promise.race([options.targetResolver.resolveCurrentTarget({source_kind:source.source_kind,scope:source.scope,signal,...(source.recipient?{recipient:source.recipient}:{})}),new Promise<never>((_,reject)=>signal.addEventListener('abort',()=>reject(signal.reason),{once:true}))]);}
- catch(error){propagateCommandDeadlock(error);return null;}
+ catch(error){propagateCommandTransientStorage(error);propagateCommandDeadlock(error);return null;}
  try{
   const value=exactP2016(raw,['schema_version','state','source_kind','scope','checked_at','checked_at_epoch_ms','target','verification','reason'],['schema_version','state','source_kind','scope','checked_at','checked_at_epoch_ms']);
   if(Buffer.byteLength(JSON.stringify(value))>8192||value.schema_version!==1||value.source_kind!==source.source_kind||!isDeepStrictEqual(value.scope,source.scope))return null;

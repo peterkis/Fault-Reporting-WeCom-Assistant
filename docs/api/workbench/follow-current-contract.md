@@ -10,7 +10,7 @@
 
 `POST /api/workbench/items/{ticket|review|intake}/{UUID}/follow` 只接受 `client_command_id,canonical_item,expected_follow_version,following` 四字段。UUID 等于 Idempotency-Key，If-Match 为双引号包围的原64位小写十六进制版本；JSON／Origin／CSRF及32768字节上限沿现有宿主。结果为闭合 `ok,client_command_id,requested_item,canonical_item,following,follow_version,replayed`。Schema／DTS位于 `contracts/workbench_item_follow_*`，不更改旧未挂载提案的字段或字节。
 
-`GET /api/workbench/items/{kind}/{id}/follow/commands/{UUID}` 是当前 READ 下的原主体／原请求父项／原用途只读核对，返回闭合 UNKNOWN、FAILED 或 COMMITTED及原结果。历史提交不能代替当前 following；原UUID/body/If-Match显式重放，确认后重新 GET 当前资料。网络、5xx、非法成功或 POST 成功后的 bootstrap 暂时失败均不能视为已拒绝；仅闭合的原 POST 拒绝可终结该意图。
+`GET /api/workbench/items/{kind}/{id}/follow/commands/{UUID}` 是当前 READ 下的原主体／原请求父项／原用途只读核对，返回闭合 UNKNOWN、FAILED 或 COMMITTED及原结果。历史提交不能代替当前 following；原UUID/body/If-Match显式重放，确认后重新 GET 当前资料。命令执行中（含回执写入后）的暂态存储故障（`40P01`/`55P03`/`57014`/`40001`/`25P03` 或显式 `503 WORKBENCH_STORAGE_FAILED`）回滚整笔事务且不写入 `FAILED` 回执，返回可重试 `503 WORKBENCH_STORAGE_FAILED`，原 UUID 可重新执行并重放。网络、5xx、非法成功或 POST 成功后的 bootstrap 暂时失败均不能视为已拒绝；仅闭合的原 POST 拒绝可终结该意图。
 
 ## 权威、版本与隐私
 

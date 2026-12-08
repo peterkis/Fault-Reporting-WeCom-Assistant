@@ -5,7 +5,7 @@ import type {VerifiedManualReportProjection} from '../../../contracts/workbench_
 import {exactP2016,failP2016,publicP2016,uuidP2016} from './p2-016-domain-contracts.mjs';
 import {safeHash} from './p2-015-domain-contracts.mjs';
 function text(value:unknown,max:number,multiline=false):string{
-  if(typeof value!=='string'||(multiline?/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u:/[\u0000-\u001f\u007f]/u).test(value))failP2016();
+  if(typeof value!=='string'||!value.isWellFormed()||(multiline?/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u:/[\u0000-\u001f\u007f]/u).test(value))failP2016();
   const result=value.trim();if(!result||[...result].length>max)failP2016();return result;
 }
 export function manualReportFields(input:unknown):ManualReportFields{

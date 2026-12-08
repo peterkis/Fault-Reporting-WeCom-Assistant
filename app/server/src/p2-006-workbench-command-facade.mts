@@ -18,7 +18,7 @@ type Authorizer = Pick<WorkbenchAuthorizationAdapter, 'resolvePrincipal' | 'auth
 export interface WorkbenchFacadeOptions { controlService?: ControlPort; communicationService?: CommunicationPort; deliveryControl?: DeliveryPort; authorize?: Authorizer; enabled?: boolean; now?: () => Date }
 type FailureObservation = { ok?: unknown; error?: { code?: string } } | null | undefined;
 
-import {normalizeSupplementReplyTarget} from './p2-004-communication-core.mjs';
+import {CommunicationError,COMMUNICATION_ERROR_CODES,normalizeSupplementReplyTarget} from './p2-004-communication-core.mjs';
 import { WORKBENCH_ERROR_CODES, WorkbenchError } from './p2-006-workbench-query.mjs';
 import { formatEpochMsToShanghaiLocal } from './platform/time-contract.mjs';
 
@@ -32,11 +32,22 @@ function invalid(): never { throw new WorkbenchError(WORKBENCH_ERROR_CODES.reque
 function uuid(value: unknown): string { if (typeof value !== 'string' || !UUID_PATTERN.test(value)) invalid(); return value.toLowerCase(); }
 function code(value: unknown, fallback: string): string { const actual = value ?? fallback; if (typeof actual !== 'string' || !/^[A-Z0-9_]{1,128}$/u.test(actual)) invalid(); return actual; }
 function version(value: unknown, { zero = false } = {}): number { if (!Number.isSafeInteger(value) || (value as number) < (zero ? 0 : 1)) invalid(); return value as number; }
-function text(value: unknown): string { if (typeof value !== 'string' || value.length < 1 || value.length > 20_480) invalid(); return value; }
+function text(value: unknown): string { if (typeof value !== 'string' || value.length < 1 || value.length > 20_480 || value.includes('\u0000') || !value.isWellFormed()) invalid(); return value; }
+
+function supplementReplyTarget(input: unknown) {
+  try { return normalizeSupplementReplyTarget(input); }
+  catch (error) {
+    if (error instanceof CommunicationError && error.code === COMMUNICATION_ERROR_CODES.commandInvalid) invalid();
+    throw error;
+  }
+}
 
 function mapPortFailure<T>(result: T): T {
   if ((result as FailureObservation)?.ok !== false) return result;
   const codeValue = (result as NonNullable<FailureObservation>).error?.code ?? '';
+  if (codeValue === 'CONVERSATION_CONTROL_STORAGE_FAILED' || codeValue === 'COMMUNICATION_DELIVERY_STORAGE_FAILED') {
+    throw new WorkbenchError(WORKBENCH_ERROR_CODES.storageFailed, 503);
+  }
   if (/VERSION|CONFLICT|ALREADY|CURSOR_AHEAD|STALE/u.test(codeValue)) throw new WorkbenchError(WORKBENCH_ERROR_CODES.versionConflict, 409);
   if (/UNAUTHORIZED|FORBIDDEN/u.test(codeValue)) throw new WorkbenchError(WORKBENCH_ERROR_CODES.forbidden, 403);
   if (/NOT_FOUND/u.test(codeValue)) throw new WorkbenchError(WORKBENCH_ERROR_CODES.notFound, 404);
@@ -118,7 +129,7 @@ export function createConversationWorkbenchCommandFacade({ controlService, commu
       actor: Object.freeze({ principal_id: actor.principal_id, admin_override: (authorize as Authorizer).isAdmin(actor) }),
       command: {
         session_id: id, expected_row_version: version(body.expected_row_version), sender_kind: 'AGENT',
-        ...(body.follow_up_target===undefined?{}:{follow_up_target:normalizeSupplementReplyTarget(body.follow_up_target)}),
+        ...(body.follow_up_target===undefined?{}:{follow_up_target:supplementReplyTarget(body.follow_up_target)}),
         purpose: 'HUMAN_REPLY', message_type: body.message_type as CommunicationMessageType | undefined ?? 'text', visibility: 'EXTERNAL',
         client_command_id: uuid(body.client_command_id), text: text(body.text), reply_to_item_id: body.reply_to_item_id as string | null | undefined ?? null,
         attachment_ids: [], destination_policy: 'SESSION_THREAD', privacy_class: 'INTERNAL',

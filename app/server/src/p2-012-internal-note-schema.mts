@@ -1,4 +1,5 @@
 import type {PostgresTransaction} from './platform/postgres-pool.mjs';
+import {propagateCommandTransientStorage} from './platform/transient-storage-failure.mjs';
 import {createHash} from 'node:crypto';
 import {publicProgressSchemaReady} from './p2-012-public-progress-schema.mjs';
 /** Only the additive 055 surface; other accepted Ticket migrations are independent. */
@@ -18,5 +19,5 @@ export async function internalNoteSchemaReady(tx:PostgresTransaction){
   try{
     const inventory=await internalNoteSchemaInventory(tx);
     return internalNoteSchemaHash(inventory)===INTERNAL_NOTE_SCHEMA_SHA256||await publicProgressSchemaReady(tx);
-  }catch{return false;}
+  }catch(error){propagateCommandTransientStorage(error);return false;}
 }

@@ -1,6 +1,8 @@
 import type {ManualReporterVerificationAuthority,ManualReporterVerificationEnvelope,ManualReporterVerificationInput,ManualReporterVerifiedProof,VerifiedManualReportCommand} from '../../../contracts/workbench_reporter_candidates_contracts.js';
 import type {YxxMemberScope} from './yxx-self-service-authorization.mjs';
 import {exactP2016,failP2016,hashP2016,publicP2016,uuidP2016} from './p2-016-domain-contracts.mjs';
+import {WorkbenchError} from './p2-006-workbench-query.mjs';
+import {isNonProxyInstance} from './platform/transient-storage-failure.mjs';
 import {assertEpochMsString,assertLocalDateTime,formatEpochMsToShanghaiLocal} from './platform/time-contract.mjs';
 
 function unavailable():never {failP2016('ACTION_FAILED',503);}
@@ -26,8 +28,8 @@ export function verifiedManualReportCommand(input:unknown):VerifiedManualReportC
   const v=exactP2016(input,['schema_version','client_command_id','source','description','location','reporter']);
   const l=exactP2016(v.location,['text','unknown']);
   if(v.schema_version!==1||(v.source!=='PHONE'&&v.source!=='ON_SITE')||typeof v.description!=='string'
-    ||/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(v.description)||!v.description.trim()||[...v.description.trim()].length>4000
-    ||typeof l.unknown!=='boolean'||l.unknown&&l.text!==null||!l.unknown&&(typeof l.text!=='string'||!l.text.trim()||[...l.text.trim()].length>200||/[\u0000-\u001f\u007f]/u.test(l.text)))failP2016();
+    ||!v.description.isWellFormed()||/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(v.description)||!v.description.trim()||[...v.description.trim()].length>4000
+    ||typeof l.unknown!=='boolean'||l.unknown&&l.text!==null||!l.unknown&&(typeof l.text!=='string'||!l.text.isWellFormed()||!l.text.trim()||[...l.text.trim()].length>200||/[\u0000-\u001f\u007f]/u.test(l.text)))failP2016();
   return publicP2016({schema_version:1,client_command_id:uuidP2016(v.client_command_id),source:v.source,description:v.description.trim(),
     location:{unknown:l.unknown,text:l.unknown?null:(l.text as string).trim()},reporter:reporterSelection(v.reporter)});
 }
@@ -67,15 +69,20 @@ export function parseReporterVerification(input:unknown,request:ManualReporterVe
       ||p.directory_source_scope!==request.directory_source_scope||uuidP2016(p.actor_principal_id)!==request.principal_id
       ||!Array.isArray(profile.departments)||profile.departments.length>20||new Set(profile.departments).size!==profile.departments.length
       ||(reach.status!=='REACHABLE'&&reach.status!=='UNREACHABLE'&&reach.status!=='UNKNOWN')||reach.target_scope_hash!==target.scopeHash)unavailable();
-    if(typeof p.account_status!=='string'||typeof p.binding_state!=='string')unavailable();
-    if(p.account_status!=='ACTIVE'||p.binding_state!=='VERIFIED')failP2016('VERSION_CONFLICT',409);
+    if(p.account_status!=='ACTIVE'&&p.account_status!=='INACTIVE')unavailable();
+    if(p.binding_state!=='VERIFIED'&&p.binding_state!=='UNVERIFIED')unavailable();
     const verified=clock(p.verified_at,p.verified_at_epoch_ms),checked=clock(reach.checked_at,reach.checked_at_epoch_ms);
     if(verified!==issued||BigInt(checked)>BigInt(verified)||BigInt(verified)-BigInt(checked)>300_000n)unavailable();
     const reachRef=reach.proof_ref===null?null:reference(reach.proof_ref);if(reach.status==='REACHABLE'&&reachRef===null)unavailable();
+    const snapshotVersion=label(p.directory_snapshot_version,256);
+    const displayName=label(profile.display_name);
+    const departments=profile.departments.map((value:unknown)=>label(value));
+    const bindingProofRef=reference(p.binding_proof_ref);
+    if(p.account_status==='INACTIVE'||p.binding_state==='UNVERIFIED')failP2016('VERSION_CONFLICT',409);
     const proof:ManualReporterVerifiedProof={source:'VERIFIED_DIRECTORY_SELECTION',scope:target,mapping_config_hash:authority.mappingConfigHash,
       verification_method:'VERIFIED_DELEGATED_MAPPING',profile_source:p.profile_source,directory_source_scope:request.directory_source_scope,
-      directory_snapshot_version:label(p.directory_snapshot_version,256),profile_at_report:{display_name:label(profile.display_name),departments:profile.departments.map((value:unknown)=>label(value))},
-      binding_proof_ref:reference(p.binding_proof_ref),account_status:'ACTIVE',binding_state:'VERIFIED',proof_kind:authority.proofKind,
+      directory_snapshot_version:snapshotVersion,profile_at_report:{display_name:displayName,departments},
+      binding_proof_ref:bindingProofRef,account_status:'ACTIVE',binding_state:'VERIFIED',proof_kind:authority.proofKind,
       reachability:{status:reach.status,target_scope_hash:target.scopeHash,checked_at:formatEpochMsToShanghaiLocal(checked),checked_at_epoch_ms:checked,proof_ref:reachRef},
       verified_at:formatEpochMsToShanghaiLocal(verified),verified_at_epoch_ms:verified,actor_principal_id:request.principal_id};
     const {reachability,...observation}=proof;
@@ -87,7 +94,7 @@ export function parseReporterVerification(input:unknown,request:ManualReporterVe
       reachability:{status:reachability.status,target_scope_hash:reachability.target_scope_hash}});
     if(version!==selected.candidate_version)failP2016('VERSION_CONFLICT',409);
     return publicP2016({...base,purpose:'ADMISSION',proof});
-  }catch(error){if(error instanceof Error&&'code' in error&&error.code==='P2_016_VERSION_CONFLICT')throw error;unavailable();}
+  }catch(error){if(isNonProxyInstance(error,WorkbenchError)&&error.code==='P2_016_VERSION_CONFLICT')throw error;unavailable();}
 }
 /** Historical retained observation: check its original actor/selection/target,
  * never treat its expired admission clock as a new authorization. */

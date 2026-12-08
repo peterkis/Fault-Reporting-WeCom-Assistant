@@ -1,4 +1,5 @@
 import {propagateCommandDeadlock} from './platform/postgres-pool.mjs';
+import {propagateCommandTransientStorage} from './platform/transient-storage-failure.mjs';
 import {lockCommandTicket} from './workbench-command-parents.mjs';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {P2016TicketQuery,P2016TicketRow} from './p2-016-ticket-query.mjs';
@@ -25,7 +26,7 @@ export function normalizeTicketUnassignCommand(input:unknown):UnassignCommand{
   return publicP2016({action:'unassign' as const,ticket_id:uuidP2016(value.ticket_id),client_command_id:uuidP2016(value.client_command_id),expected_version:versionP2016(value.expected_version),reason_code:codeP2016(value.reason_code),reason:value.reason.trim(),communication_choice:value.communication_choice,communication_target_principal_id:target,sessions});
 }
 export async function unassignSchemaReady(tx:PostgresTransaction){
-  try{return (await tx.query("SELECT 1 FROM platform.schema_migration WHERE migration_id IN ('039_ticket_self_handling_cycles','046_ticket_unassign')")).rowCount===2;}catch(error){propagateCommandDeadlock(error);return false;}
+  try{return (await tx.query("SELECT 1 FROM platform.schema_migration WHERE migration_id IN ('039_ticket_self_handling_cycles','046_ticket_unassign')")).rowCount===2;}catch(error){propagateCommandTransientStorage(error);propagateCommandDeadlock(error);return false;}
 }
 export async function unassignEligible(tx:PostgresTransaction,principal:WorkbenchPrincipal,ticket:P2016TicketRow){
   if(!principal.is_active||!principal.roles.some(role=>['ADMIN','DISPATCHER'].includes(role))||!ticket.assignee_id||!['QUEUED','ACCEPTED'].includes(ticket.status))return false;

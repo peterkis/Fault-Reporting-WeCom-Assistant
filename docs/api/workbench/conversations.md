@@ -74,7 +74,7 @@ Origin: <workbench-origin>
 
 ## 失败与限制
 
-共享错误见公共约定；本模块常见 `WORKBENCH_UNAUTHENTICATED/AUTH_EXPIRED/FORBIDDEN/NOT_FOUND/CSRF_INVALID/ORIGIN_INVALID/VERSION_CONFLICT/IDEMPOTENCY_MISMATCH`，投递控制还有 `WORKBENCH_DELIVERY_RETRY_FORBIDDEN/DELIVERY_RECONCILIATION_REQUIRED`。版本冲突刷新后再决定新意图；网络未知结果保持原 ID。
+共享错误见公共约定；本模块常见 `WORKBENCH_UNAUTHENTICATED/AUTH_EXPIRED/FORBIDDEN/NOT_FOUND/CSRF_INVALID/ORIGIN_INVALID/VERSION_CONFLICT/IDEMPOTENCY_MISMATCH`，投递控制还有 `WORKBENCH_DELIVERY_RETRY_FORBIDDEN/DELIVERY_RECONCILIATION_REQUIRED`。底层控制/通信存储故障映射为可重试 `503 WORKBENCH_STORAGE_FAILED`（直调 Port 仍沿自身词汇解析 `{ok:false,...}`）；不存在的 `reply_to_item_id`（`23503` 外键）及非法文本（含 NUL/`22P05` 或孤立代理项）保持返回 `400 WORKBENCH_REQUEST_INVALID`。无论 `reporterPrivateReplies` 开或关，对外回复与内部备注均在当前授权后、陈旧版本检查前按操作主体查找已提交原回执：提交确认丢失返回 503 后，即便会话版本已推进，同一主体以原 UUID/版本/正文重试仍重放原结果，不返回 409。版本冲突刷新后再决定新意图；网络未知结果保持原 ID。
 
 基础会话宿主的 `GET /api/attachments/*` 明确返回 404 `WORKBENCH_ATTACHMENT_NOT_AVAILABLE`。P2016宿主后继默认关闭的[事项附件扩展](attachments.md)有独立的精确下载合同，不从会话引用自动授予读取权。会话 detail 中 Incident/attachments 的 available:false 是这一参考视图的状态，不代表独立 Incident API 未实现。
 

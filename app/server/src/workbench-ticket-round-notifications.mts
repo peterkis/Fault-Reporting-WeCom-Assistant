@@ -1,4 +1,5 @@
 import {propagateCommandDeadlock} from './platform/postgres-pool.mjs';
+import {propagateCommandTransientStorage} from './platform/transient-storage-failure.mjs';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {ReporterAccess} from './p2-016-reporter-access.mjs';
 import {randomUUID} from 'node:crypto';
@@ -19,7 +20,7 @@ interface Candidate {cycle_id:string;ticket_id:string;source_intake_id:string;ev
 interface RoundOptions {mvpPolicy?:boolean;groupNotificationTargets?:readonly GroupNotificationTarget[];pool:PostgresPool;enabled?:boolean;botId:string;reporterAccess:Pick<ReporterAccess,'ensurePublicRefInTransaction'>;templateVersion?:string;personDestinationAuthorizer?:((input:{transaction:PostgresTransaction;bot_id:string;reporter_user_id:string})=>boolean|Promise<boolean>)|null;communicationAppend?:typeof appendCommunication|undefined;appNotifications?:TicketAppNotificationOptions|null;claimNotificationUndoWindowMs?:number}
 
 export async function roundNotificationSchemaReady(tx:PostgresTransaction){
-  try{return (await tx.query("SELECT 1 FROM platform.schema_migration WHERE migration_id IN ('031_p2_016_ticket_lifecycle_workbench_notifications','039_ticket_self_handling_cycles','040_ticket_staff_completion','041_ticket_round_notifications','052_ticket_group_round_notifications')")).rowCount===5;}catch(error){propagateCommandDeadlock(error);return false;}
+  try{return (await tx.query("SELECT 1 FROM platform.schema_migration WHERE migration_id IN ('031_p2_016_ticket_lifecycle_workbench_notifications','039_ticket_self_handling_cycles','040_ticket_staff_completion','041_ticket_round_notifications','052_ticket_group_round_notifications')")).rowCount===5;}catch(error){propagateCommandTransientStorage(error);propagateCommandDeadlock(error);return false;}
 }
 // A missing group ID never proves a private source. Cross-check the persisted original Inbox and Journey.
 export async function readOriginalBotSource(tx:PostgresTransaction,intakeId:string,botId:string):Promise<OriginalBotSource|null>{

@@ -8,7 +8,8 @@ import type {P2016TicketQuery} from './p2-016-ticket-query.mjs';
 import {currentItemReaderSql,liveReader,ticketReadSql} from './p2-016-ticket-query.mjs';
 import type {WorkbenchHttpOptions} from './p2-006-workbench-http.mjs';
 import type {SupplementFollowUpCommand,SupplementFollowUpPage,SupplementFollowUpResult,SupplementFollowUpReceipt} from '../../../contracts/workbench_supplement_follow_up_contracts.js';
-import {createP2016CommandLedger} from './p2-016-ticket-command-ledger.mjs';
+import {createP2016CommandLedger,isCommandStorageFailure} from './p2-016-ticket-command-ledger.mjs';
+import {isNonProxyInstance} from './platform/transient-storage-failure.mjs';
 import {requireSameParentIds} from './workbench-command-parents.mjs';
 import {exactP2016,uuidP2016,failP2016,hashP2016,transactionP2016,localP2016,limitP2016,cursorP2016,decodeCursorP2016} from './p2-016-domain-contracts.mjs';
 import {supplementFollowUpSchemaReady,SUPPLEMENT_FOLLOW_UP_MIGRATION_ID} from '../scripts/workbench-supplement-follow-up-migrate.mjs';
@@ -94,7 +95,7 @@ export function createWorkbenchSupplementFollowUp({pool,query,enabled=false}:{po
 
  function replyBinding(authorization:WorkbenchAuthorizationAdapter):SupplementReplyBindingPort{
   function inputFor(context:Pick<CommunicationAuthorizationContext,'command'|'actor'>){const target=context.command.follow_up_target;if(!target||!context.actor?.principal_id)throw new CommunicationError(COMMUNICATION_ERROR_CODES.senderUnauthorized);return {input:{authContext:{principal_id:context.actor.principal_id},ticketId:target.ticket_id},target};}
-  async function guarded<T>(run:()=>Promise<T>):Promise<T>{try{return await run();}catch(error){if(error instanceof CommunicationError)throw error;if(error instanceof WorkbenchError&&error.status<500)throw new CommunicationError(COMMUNICATION_ERROR_CODES.senderUnauthorized);throw new CommunicationError(COMMUNICATION_ERROR_CODES.disabled);}}
+  async function guarded<T>(run:()=>Promise<T>):Promise<T>{try{return await run();}catch(error){if(error instanceof CommunicationError)throw error;if(isCommandStorageFailure(error))throw error;if(isNonProxyInstance(error,WorkbenchError)&&error.status<500)throw new CommunicationError(COMMUNICATION_ERROR_CODES.senderUnauthorized);throw new CommunicationError(COMMUNICATION_ERROR_CODES.disabled);}}
   return {
    prepare:context=>guarded(async()=>{const {input,target}=inputFor(context);const c=await writable(context.transaction,input,target);await lockAuthority(context.transaction,c,target,false);}),
    authorize:context=>guarded(async()=>{const {input,target}=inputFor(context);const c=await writable(context.transaction,input,target,true);

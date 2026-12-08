@@ -9,6 +9,7 @@ import {createIncidentPublicProgressAdmission} from './p2-012-public-progress-ad
 import {incidentDeliveryControlSchemaReady} from './p2-012-incident-delivery-schema.mjs';
 import {allowedIncidentScopes,transaction,exact,uuid,version,hash,frozen,fail,ERROR_CODES,p2012HttpStatusForErrorCode} from './p2-012-domain-contracts.mjs';
 import {WorkbenchError} from './p2-006-workbench-query.mjs';
+import {commandStorage,isCommandStorageFailure} from './p2-016-ticket-command-ledger.mjs';
 import type {IncidentDeliveryAuthority} from '../../../shared/workbench-incident-delivery-authority.mjs';
 type Action='retry'|'reconcile';
 type Resolution='CONFIRMED_SENT'|'CONFIRMED_NOT_SENT_REQUEUE'|'CANCEL';
@@ -98,7 +99,7 @@ export function createIncidentDeliveryControl({pool,query,enabled=false,permissi
  }
  async function perform({authContext,incidentId,deliveryId,action,body}:{authContext:unknown;incidentId:string;deliveryId:string;action:Action;body:unknown}):Promise<IncidentDeliveryControlResult>{
   if(!enabled)fail('DISABLED',503);const c=normalizeIncidentDeliveryCommand(incidentId,deliveryId,action,body);
-  const outcome=await transaction(pool,async tx=>{
+  const outcome=await commandStorage(()=>transaction(pool,async tx=>{
    await tx.query("SELECT pg_advisory_xact_lock(hashtextextended('P2_003_REALTIME_STREAM:CONVERSATION_WORKBENCH',0))");
    await tx.query("SELECT pg_advisory_xact_lock(hashtextextended('P2_012_COMMAND',0))");
    let ctx=await stable(tx,authContext,c.incident_id,c.delivery_id,c.action);if(!await incidentDeliveryControlSchemaReady(tx))fail('DISABLED',503);
@@ -128,10 +129,11 @@ export function createIncidentDeliveryControl({pool,query,enabled=false,permissi
     await tx.query("UPDATE incident.command_receipt SET state='COMMITTED',result_ref_type='INCIDENT',result_ref_id=incident_id,result_row_version=expected_row_version,delivery_control_result=$2::jsonb,updated_at=platform.local_now(),completed_at=platform.local_now() WHERE id=$1::uuid AND state='STARTED'",[r.id,snapshot]);
     await tx.query('RELEASE SAVEPOINT p2012_delivery_business');return {result:snapshot,error:null};
    }catch(error){
+    if(isCommandStorageFailure(error))throw error;
     await tx.query('ROLLBACK TO SAVEPOINT p2012_delivery_business');const candidate=error instanceof WorkbenchError?error.code:null,code=candidate&&ERROR_CODES.includes(candidate)?candidate:'P2_012_COMMAND_FAILED';
     await tx.query("UPDATE incident.command_receipt SET state='FAILED',error_code=$2,retryable=false,updated_at=platform.local_now(),completed_at=platform.local_now() WHERE id=$1::uuid",[r.id,code]);return {result:null,error:code};
    }
-  });
+  }));
   if(outcome.error||!outcome.result)throw new WorkbenchError(outcome.error??'P2_012_COMMAND_FAILED',p2012HttpStatusForErrorCode(outcome.error));
   return frozen(outcome.result);
  }

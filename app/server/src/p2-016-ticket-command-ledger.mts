@@ -1,4 +1,5 @@
-import {isPostgresDeadlock,withCommandDeadlocks} from './platform/postgres-pool.mjs';
+import {withCommandDeadlocks} from './platform/postgres-pool.mjs';
+import {isNonProxyInstance,isTransientStorageFailure,withCommandTransientStorage} from './platform/transient-storage-failure.mjs';
 import {withRealtimeTail} from './workbench-realtime-tail.mjs';
 import {RealtimeAppendDeadlock} from './p2-003-realtime-event-log.mjs';
 import type { PostgresPool, PostgresTransaction, PostgresQueryRow } from './platform/postgres-pool.mjs';
@@ -12,19 +13,25 @@ export type LedgerResult<R extends LedgerSuccess> = (R & { replayed: false }) | 
 export interface LedgerExecution<C extends LedgerContext, R extends LedgerSuccess, D extends LedgerCommand = LedgerCommand> { command: D; receiptType?:'WORKBENCH_INTAKE_CLOSE'|'WORKBENCH_INTAKE_RESTORE'|'WORKBENCH_SUPPLEMENT_FOLLOW_UP'|'CONVERSATION_DELIVERY_RETRY'|'CONVERSATION_DELIVERY_RECONCILE'|'WORKBENCH_ITEM_FOLLOW'|'WORKBENCH_TICKET_TAKEOVER_COMPLETION'|'WORKBENCH_TICKET_TAKEOVER'|'WORKBENCH_FOLLOW_UP_SCHEDULE'|'WORKBENCH_INTERNAL_NOTE'|'WORKBENCH_STAFF_COMPLETION'|'WORKBENCH_TICKET_ASSIGNMENT'|'WORKBENCH_TICKET_UNASSIGN'|'WORKBENCH_TICKET_RETURN_TO_DISPATCH'|'WORKBENCH_MANUAL_REPORT'; authorize: (transaction: PostgresTransaction, parentLocks: PostgresTransaction) => Promise<C>; afterReceiptLock?: (transaction:PostgresTransaction)=>Promise<unknown>; checkSession?: (transaction:PostgresTransaction,principalId:string)=>Promise<void>;
   confirmFreshAdmission?: (transaction:PostgresTransaction)=>Promise<WorkbenchError|undefined>;
   beforeCommit?: (transaction:PostgresTransaction,context:NoInfer<C>,outcome:LedgerFailure|{ok:true;replayed:boolean})=>Promise<unknown>; run: (transaction: PostgresTransaction, context: C) => Promise<R> }
-function deadlock(error:unknown){return error instanceof RealtimeAppendDeadlock||isPostgresDeadlock(error);}
+export function isCommandStorageFailure(error:unknown):boolean{
+  if(isNonProxyInstance(error,WorkbenchError)){
+    return error.code===WORKBENCH_ERROR_CODES.storageFailed&&error.status===503;
+  }
+  if(isNonProxyInstance(error,RealtimeAppendDeadlock))return true;
+  return isTransientStorageFailure(error);
+}
 export function commandStorage<Result>(operation:()=>Promise<Result>):Promise<Result>{
-  return withCommandDeadlocks(operation).catch(rethrowCommandStorageFailure);
+  return withCommandTransientStorage(()=>withCommandDeadlocks(operation)).catch(rethrowCommandStorageFailure);
 }
 function rethrowCommandStorageFailure(error:unknown):never{
-  if(deadlock(error))throw new WorkbenchError(WORKBENCH_ERROR_CODES.storageFailed,503);
+  if(isCommandStorageFailure(error))throw new WorkbenchError(WORKBENCH_ERROR_CODES.storageFailed,503);
   throw error;
 }
 function preReceiptParentLocks(tx:PostgresTransaction):PostgresTransaction{
   return {async query<Row extends PostgresQueryRow>(sql:string,values?:unknown[]){
     try{return await tx.query<Row>(sql,values);}
     catch(error){
-      if(typeof error==='object'&&error!==null&&'code' in error&&(error.code==='55P03'||error.code==='57014'))
+      if(isTransientStorageFailure(error))
         throw new WorkbenchError(WORKBENCH_ERROR_CODES.storageFailed,503);
       throw error;
     }
@@ -189,7 +196,7 @@ export function createP2016CommandLedger({pool,orderedParents=false}: { pool: Pi
         if(receipt.state==='FAILED')return finish(publicP2016({ok:false,error:{code:receipt.error_code,retryable:receipt.retryable},replayed:true}));
         await tx.query('SAVEPOINT p2016_business');
         const recordFailure=async(error:unknown):Promise<LedgerFailure>=>{
-          if(orderedParents&&deadlock(error))throw error;
+          if(isCommandStorageFailure(error))throw error;
           await tx.query('ROLLBACK TO SAVEPOINT p2016_business');
           const known=(error instanceof WorkbenchError&&P2016_ERROR_CODES.includes(error.code)) || ['TICKET_VERSION_CONFLICT','INVALID_STATE_TRANSITION','FORBIDDEN'].includes((error as { code?: string } | null | undefined)?.code as string);
           const code=['P2_015_COMMAND_CONFLICT','P2_015_VERSION_CONFLICT'].includes((error as { code?: string } | null | undefined)?.code as string)
@@ -218,7 +225,7 @@ export function createP2016CommandLedger({pool,orderedParents=false}: { pool: Pi
         }
         return finish(outcome);
       });
-      return orderedParents?commandStorage(operation):operation();
+      return commandStorage(operation);
     },
   });
 }

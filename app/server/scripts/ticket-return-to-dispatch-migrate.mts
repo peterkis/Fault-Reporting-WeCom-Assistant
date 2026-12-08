@@ -1,4 +1,5 @@
 import {propagateCommandDeadlock} from '../src/platform/postgres-pool.mjs';
+import {propagateCommandTransientStorage} from '../src/platform/transient-storage-failure.mjs';
 import {migrationConnection,type MigrationDatabase} from './migration-database.mjs';
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
@@ -35,7 +36,7 @@ export async function returnToDispatchMigrationReady(tx:PostgresTransaction):Pro
   return typeof row?.type_check==='string'&&typeof row.metadata_check==='string'
     &&row.type_check.includes("'ticket.returned_to_dispatch'")&&row.metadata_check.includes("'ticket.returned_to_dispatch'")
     &&(id===RETURN_TO_DISPATCH_MIGRATION_ID||row.type_check.includes("'ticket.follow_up_scheduled'")&&row.type_check.includes("'ticket.follow_up_cancelled'"));
- }catch(error){propagateCommandDeadlock(error);return false;}
+ }catch(error){propagateCommandTransientStorage(error);propagateCommandDeadlock(error);return false;}
 }
 export async function migrateTicketReturnToDispatch({databaseUrl,mode='check'}:{databaseUrl:MigrationDatabase;mode?:'check'|'apply'}) {
  if(!databaseUrl||!['check','apply'].includes(mode))failP2016();

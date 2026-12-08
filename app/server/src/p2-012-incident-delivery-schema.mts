@@ -1,4 +1,5 @@
 import type {PostgresTransaction} from './platform/postgres-pool.mjs';
+import {propagateCommandTransientStorage} from './platform/transient-storage-failure.mjs';
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {ownerTransferMigrationInputs} from './p2-012-owner-transfer-schema.mjs';
@@ -46,12 +47,13 @@ export async function incidentDeliveryControlCatalogReady(tx: PostgresTransactio
     }
     const expected = catalogHashes.get(profile.join('+'));
     return incidentDeliveryControlSchemaHash(await incidentDeliveryControlSchemaInventory(tx)) === expected;
-  } catch {
+  } catch (error) {
+    propagateCommandTransientStorage(error);
     return false;
   }
 }
 export async function incidentDeliveryControlSchemaReady(tx:PostgresTransaction){
  try{const inputs=await incidentDeliveryControlMigrationInputs(),markers=await tx.query<{migration_id:string;checksum_sha256:string}>('SELECT migration_id,checksum_sha256 FROM platform.schema_migration WHERE migration_id=ANY($1::text[])',[inputs.map(i=>i.id)]);
   return markers.rowCount===inputs.length&&inputs.every(input=>markers.rows.some(m=>m.migration_id===input.id&&m.checksum_sha256===input.checksum_sha256))&&await incidentDeliveryControlCatalogReady(tx);
- }catch{return false;}
+ }catch(error){propagateCommandTransientStorage(error);return false;}
 }
