@@ -1,4 +1,4 @@
-import {ApiError,UnknownCommandOutcome,readWorkbench} from '../../api/client';
+import {ApiError,RetryableStorageOutcome,UnknownCommandOutcome,isRetryableStorage503,readWorkbenchJson,readWorkbench} from '../../api/client';
 import type {ConversationWorkspaceEntry,ConversationWorkspacePage,ConversationItemPage,ConversationWorkspaceItem,ConversationWorkspaceDelivery,ConversationMessageResult,ConversationTextCommand,ConversationCommandReceipt,ConversationPurpose} from '../../../../../contracts/workbench_conversation_workspace_contracts';
 export type {ConversationWorkspaceEntry,ConversationWorkspaceItem,ConversationPurpose,ConversationTextCommand,ConversationMessageResult};
 /** Card 34C: the server still names the bot channel 「Bot 私聊」; the workbench shows it as 「医小修私聊」. */
@@ -33,9 +33,9 @@ export interface ConversationControlCommand {client_command_id:string;expected_r
 async function write<T>(id:string,action:string,command:ConversationTextCommand|ConversationControlCommand,csrf:string|null,signal:AbortSignal,decode:(v:unknown)=>T):Promise<T>{
   try{const r=await fetch(base(id)+'/'+action,{method:'POST',signal,credentials:'same-origin',redirect:'error',cache:'no-store',headers:{accept:'application/json','content-type':'application/json','idempotency-key':command.client_command_id,'if-match':'"'+command.expected_row_version+'"',...(csrf?{'x-csrf-token':csrf}:{})},body:JSON.stringify(command)});
     if([401,403,404].includes(r.status))throw new ApiError(r.status,'AUTHORIZATION_REJECTED');
-    if(!r.headers.get('content-type')?.startsWith('application/json'))throw new UnknownCommandOutcome();const v:unknown=await r.json();
-    if(!r.ok){if(r.status<500)throw new ApiError(r.status,text(object(object(v).error).code));throw new UnknownCommandOutcome();}return decode(v);
-  }catch(e){if(e instanceof ApiError&&e.code!=='INVALID_RESPONSE')throw e;throw new UnknownCommandOutcome();}
+    const v:unknown=await readWorkbenchJson(r);
+    if(!r.ok){if(isRetryableStorage503(r,v))throw new RetryableStorageOutcome();if(r.status<500)throw new ApiError(r.status,text(object(object(v).error).code));throw new UnknownCommandOutcome();}return decode(v);
+  }catch(e){if(e instanceof RetryableStorageOutcome||(e instanceof ApiError&&e.code!=='INVALID_RESPONSE'))throw e;throw new UnknownCommandOutcome();}
 }
 export const conversations={
   list:(state:string,cursor:string|null,signal:AbortSignal):Promise<ConversationWorkspacePage>=>read('/api/workbench/conversations?'+new URLSearchParams({state,limit:'50',...(cursor?{cursor}:{})}),signal,v=>{const o=object(v);return {items:array(o.items,decodeConversation),next_cursor:nullable(o.next_cursor)};}),

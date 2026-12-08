@@ -16,7 +16,8 @@ test('disabled receipt lookup never invokes its port and bootstrap advertises on
   let calls=0;
   const ports={query:{principal:async()=>({principal_id:randomUUID(),display_name:'synthetic',roles:['HANDLER']})},tickets:{internalNoteReceipt:async()=>{calls++;throw new Error('UNEXPECTED_RECEIPT_ACCESS');}},reviews:{},deliveryControl:{},enabled:true};
   const url=new URL('http://127.0.0.1/api/tickets/'+randomUUID()+'/internal-notes/commands/'+randomUUID());
-  const invoke=async(options,requestUrl=url,authContext={auth_method:'COOKIE',csrf_token:'synthetic'})=>{
+  const cookieContext={auth_method:'COOKIE',session_id:randomUUID(),csrf_token:'synthetic'};
+  const invoke=async(options,requestUrl=url,authContext=cookieContext)=>{
     let body;
     await createP2016WorkbenchHttp({...ports,...options})({request:{method:'GET'},response:{},url:requestUrl,authContext,json:(_response,_status,value)=>{body=value;}});
     return body;
@@ -28,6 +29,6 @@ test('disabled receipt lookup never invokes its port and bootstrap advertises on
   assert.equal((await invoke({},bootstrap)).logout_enabled,false);
   assert.equal((await invoke({workbenchDraftRecoveryEnabled:true},bootstrap)).draft_recovery_enabled,false);
   assert.equal((await invoke({workbenchInternalNotesEnabled:true,workbenchDraftRecoveryEnabled:true},bootstrap)).draft_recovery_enabled,true);
-  for(const auth of [{auth_method:'BEARER',csrf_token:null},{auth_method:'COOKIE',csrf_token:''}])assert.equal((await invoke({logoutReady:()=>true},bootstrap,auth)).logout_enabled,false);
+  for(const auth of [{auth_method:'BEARER',csrf_token:null},{...cookieContext,csrf_token:''}])assert.equal((await invoke({logoutReady:()=>true},bootstrap,auth)).logout_enabled,false);
   assert.equal((await invoke({logoutReady:()=>true},bootstrap)).logout_enabled,true);
 });

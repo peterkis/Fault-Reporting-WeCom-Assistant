@@ -6,7 +6,7 @@ import {ToastFeedback,DraftStatus,useFeedbackState} from '../../app/ToastFeedbac
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {Lock,RefreshCw} from 'lucide-react';
 import {useMutation,useQuery,useQueryClient} from '@tanstack/react-query';
-import {api,ApiError,errorMessage,workbenchTransportWritable} from '../../api/client';
+import {api,ApiError,errorMessage,unknownCommandMessage,workbenchTransportWritable} from '../../api/client';
 import type {P2016InternalNoteCommand,Principal} from '../../api/client';
 import {useNoteDraft} from '../drafts/use-note-draft';
 import {consumePendingDetailIntent,emitShortcutHint,registerDetailNoteFocus,usePendingDetailIntent} from '../efficiency/keyboard-store';
@@ -40,7 +40,7 @@ export function TicketNotes({ticketId,principal,onBlockedChange,actionsTarget}:{
     onError:(error,variables)=>{
       if(!current(variables.signal))return;
       if(error instanceof ApiError){setPending(null);void draft.knownFailure(variables.command.client_command_id).catch(()=>{});setState(error.status===409?'conflict':'denied');setMessage(error.status===409?'内容已被他人更新：你的修改还在，查看最新内容后再保存。':('保存被拒绝：'+errorMessage(error)));if(error.status===409)refresh();}
-      else {setPending(variables.command);setState('unknown');setMessage('结果未确认：网络中断，暂不确定是否已提交。点击「重新提交」，会按原操作编号提交，已提交的不会重复办理。');}
+      else {setPending(variables.command);setState('unknown');setMessage(unknownCommandMessage(error,'结果未确认：网络中断，暂不确定是否已提交。点击「重新提交」，会按原操作编号提交，已提交的不会重复办理。','resubmit'));}
     },onSettled:(_result,_error,variables)=>{if(current(variables.signal)){request.current=null;requestCommand.current=null;}},
   });
   const send=async(command:P2016InternalNoteCommand,checking:boolean)=>{

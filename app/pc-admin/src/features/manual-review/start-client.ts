@@ -1,4 +1,4 @@
-import {ApiError,UnknownCommandOutcome,captureWorkbenchRead,workbenchTransportWritable} from '../../api/client';
+import {ApiError,RetryableStorageOutcome,UnknownCommandOutcome,captureWorkbenchRead,isRetryableStorage503,readWorkbenchJson,workbenchTransportWritable} from '../../api/client';
 import type {ReviewResolveAndStartCommand,ReviewResolveAndStartResult} from '../../../../../contracts/workbench_review_start_contracts';
 import type {ReviewStartContext} from '../../../../../contracts/workbench_review_start_context_contracts';
 import type {ReviewStartReceipt} from '../../../../../contracts/workbench_review_start_receipt_contracts';
@@ -51,11 +51,12 @@ function decodeResult(value:unknown,reviewId:string,command:ReviewResolveAndStar
   return {ok:true,review_id:reviewId,status:'RESOLVED',resolution_decision_id:id(v.resolution_decision_id),action_count:integer(v.action_count,0),ticket_id:ticketId,ticket_version:integer(v.ticket_version),ticket_event_id:id(v.ticket_event_id),
     handling_cycle:{id:id(cycle.id),cycle_no:integer(cycle.cycle_no),first_responsibility_event_id:id(cycle.first_responsibility_event_id)},communication_choice:command.communication_choice,conversations,canonical_item:{kind:'ticket',id:ticketId},replayed:flag(v.replayed)};
 }
-async function body(response:Response,current:()=>void):Promise<unknown>{
+async function body(response:Response,current:()=>void,forCommand=false):Promise<unknown>{
   if([401,403,404].includes(response.status))throw new ApiError(response.status,'AUTHORIZATION_REJECTED');
-  if(!response.headers.get('content-type')?.startsWith('application/json'))throw new UnknownCommandOutcome();
-  const value:unknown=await response.json();current();
-  if(!response.ok){const v=value&&typeof value==='object'?value as Record<string,unknown>:invalid(),e=object(v.error,['code','retryable']);
+  const value:unknown=await readWorkbenchJson(response);current();
+  if(!response.ok){
+    if(isRetryableStorage503(response,value))throw forCommand?new RetryableStorageOutcome():new ApiError(503,'WORKBENCH_STORAGE_FAILED',response.headers.get('x-request-id')??undefined,true);
+    const v=value&&typeof value==='object'?value as Record<string,unknown>:invalid(),e=object(v.error,['code','retryable']);
     if(response.status<500||v.ok===false&&v.replayed!==undefined&&e.retryable===false||e.code==='P2_016_DISABLED')throw new ApiError(response.status,code(e.code));throw new UnknownCommandOutcome();}
   return value;
 }
@@ -86,7 +87,7 @@ export const reviewStartApi={
     const current=captureWorkbenchRead(signal);
     try{const response=await fetch('/api/manual-reviews/'+encodeURIComponent(reviewId)+'/resolve-and-start',{method:'POST',signal,credentials:'same-origin',redirect:'error',cache:'no-store',
       headers:{accept:'application/json','content-type':'application/json','idempotency-key':command.client_command_id,'if-match':'"'+command.expected_row_version+'"',...(csrfToken?{'x-csrf-token':csrfToken}:{})},body:JSON.stringify(command)});current();
-      return decodeResult(await body(response,current),reviewId,command);
-    }catch(error){if(error instanceof ApiError&&error.code!=='INVALID_RESPONSE')throw error;throw new UnknownCommandOutcome();}
+      return decodeResult(await body(response,current,true),reviewId,command);
+    }catch(error){if(error instanceof RetryableStorageOutcome||(error instanceof ApiError&&error.code!=='INVALID_RESPONSE'))throw error;throw new UnknownCommandOutcome();}
   },
 };

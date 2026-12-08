@@ -4,7 +4,7 @@ import {Form as HForm,Label as HLabel,TextArea as HTextArea} from "@heroui/react
 import {ToastFeedback,DraftStatus,DraftFeedback,useFeedbackState} from '../../app/ToastFeedback';
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
-import {api,ApiError,captureWorkbenchRead,errorMessage,workbenchTransportWritable} from '../../api/client';
+import {api,ApiError,captureWorkbenchRead,errorMessage,unknownCommandMessage,workbenchTransportWritable} from '../../api/client';
 import type {Principal} from '../../api/client';
 import type {WaitingAction,WaitingCommand} from '../../../../../contracts/workbench_waiting_contracts';
 import {DraftError} from '../drafts/encrypted-drafts';
@@ -85,7 +85,7 @@ function WaitingActionController({action,ticketId,principal,onBlockedChange,othe
         if((!readConfirmed||error instanceof ApiError&&error.status===401||error instanceof DraftError&&error.message==='DRAFT_IDENTITY_CHANGED')&&readDenied(error))return;
         let cleaned=true;if(sent){known.current={id:command.client_command_id,state:'FAILED'};try{cleaned=await draft.settle(command.client_command_id,job,true);job.requireCurrent();}catch{if(!current(job))return;cleaned=false;}applyKnown(command.client_command_id,'FAILED',snapshot,cleaned);}else{pendingRef.current=null;setPending(null);}
         setState(error instanceof ApiError&&error.status===409?'conflict':'denied');setMessage(error instanceof ApiError&&error.status===409?'内容已被他人更新：你的修改还在，查看最新内容后再保存。':errorMessage(error));await refresh();
-      }else{pendingRef.current=command;setPending(command);setState('unknown');setMessage('结果未知，您的填写内容已保留。请先核对上次操作。');}
+      }else{pendingRef.current=command;setPending(command);setState('unknown');setMessage(unknownCommandMessage(error,'结果未知，您的填写内容已保留。请先核对上次操作。'));}
     }finally{end(job);}
   };
   const check=async()=>{

@@ -4,7 +4,7 @@ import {ToastFeedback,useFeedbackState} from '../../app/ToastFeedback';
 import {DialogAlert,useDialogToast} from '../../app/DialogFeedback';
 import {useEffect,useRef,useState,useSyncExternalStore} from 'react';
 import {useQueryClient} from '@tanstack/react-query';
-import {api,ApiError,captureWorkbenchRead,errorMessage,subscribeWorkbenchTransport,workbenchTransportWritable} from '../../api/client';
+import {api,ApiError,captureWorkbenchRead,errorMessage,subscribeWorkbenchTransport,unknownCommandMessage,workbenchTransportWritable} from '../../api/client';
 import type {Principal} from '../../api/client';
 import type {WorkbenchMemberProgressInput} from '../../../../../contracts/workbench_web_report_contracts';
 import {clearItemAuthorization,clearSessionAuthorization} from '../../app/authorization';
@@ -48,8 +48,8 @@ export function WebReportSection({principal,kind,id,requested,readReady,otherBlo
   try{const {fresh,detail}=await authorize(abort.signal,true);active();if(!replay&&detail.ticket_version!==original.expected_version)throw new MemberProgressRejected(409,'YXX_VERSION_CONFLICT');if(!workbenchTransportWritable()||!navigator.onLine)throw new ApiError(503,'WORKBENCH_OFFLINE');setPending(original);setReceiptId(original.client_command_id);setOutcome('submitting');sent=true;await webReportApi.publish(id,original,fresh.csrf_token,abort.signal);active();settle();}
   catch(error){if(!alive.current||generation!==epoch.current)return;
    if(error instanceof ApiError&&error.status===401){revokeRead(error);setNotice('登录已过期。重新登录后点击「核对结果」。');setOutcome(pending||sent?'unknown':'failed');return;}
-   if(!sent&&!replay||error instanceof MemberProgressRejected&&!replay){setOutcome('failed');setPending(null);setReceiptId(null);setConfirmed(false);setNotice(error instanceof ApiError&&error.status===403?'当前处理权限已变化，请重新读取。':'没有提交成功。查看最新内容后再确认。');refresh();}
-   else{setOutcome('unknown');setPending(original);setReceiptId(original.client_command_id);setChecked(false);setNotice('提交结果尚未确认。已保留原操作，请先核对结果。');}
+   if(!sent&&!replay||error instanceof MemberProgressRejected&&!replay){setOutcome('failed');setPending(null);setReceiptId(null);setConfirmed(false);setNotice(error instanceof ApiError&&error.status===403?'当前处理权限已变化，请重新读取。':error instanceof ApiError&&error.retryableStorage?errorMessage(error):'没有提交成功。查看最新内容后再确认。');refresh();}
+   else{setOutcome('unknown');setPending(original);setReceiptId(original.client_command_id);setChecked(false);setNotice(unknownCommandMessage(error,'提交结果尚未确认。已保留原操作，请先核对结果。'));}
   }finally{if(request.current===abort)request.current=null;}
  };
  const check=async()=>{if(!receiptId||request.current||kind!=='ticket')return;const abort=new AbortController(),generation=epoch.current,current=captureWorkbenchRead(abort.signal);request.current=abort;setOutcome('checking');

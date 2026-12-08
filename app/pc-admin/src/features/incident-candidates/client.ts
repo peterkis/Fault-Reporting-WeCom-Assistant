@@ -1,4 +1,4 @@
-import {ApiError,UnknownCommandOutcome,captureWorkbenchRead,decodeWorkbenchDateTime} from '../../api/client';
+import {ApiError,RetryableStorageOutcome,UnknownCommandOutcome,captureWorkbenchRead,decodeWorkbenchDateTime,isRetryableStorage503,readWorkbenchJson} from '../../api/client';
 import type {IncidentDetail} from '../../../../../contracts/p2_012_contracts';
 import type {IncidentFollowupReceipt} from '../../../../../contracts/workbench_incident_followup_contracts';
 import type {IncidentOwnerTransferEvent} from '../../../../../contracts/workbench_incident_owner_transfer_contracts';
@@ -102,8 +102,7 @@ async function get<T>(path:string,signal:AbortSignal,decode:(value:unknown)=>T):
   const response=await fetch(path,{signal,credentials:'same-origin',redirect:'error',cache:'no-store',headers:{accept:'application/json'}});
   requireCurrent();
   if([401,403,404].includes(response.status))throw new ApiError(response.status,'AUTHORIZATION_REJECTED');
-  if(!response.headers.get('content-type')?.startsWith('application/json'))throw new ApiError(response.ok?502:response.status,'INVALID_RESPONSE');
-  const value:unknown=await response.json();requireCurrent();if(!response.ok){const error=object(object(value).error),code=text(error.code,100);if(!/^[A-Z][A-Z0-9_]{0,100}$/u.test(code))throw new ApiError(response.status,'INVALID_RESPONSE');throw new ApiError(response.status,code);}
+  const value:unknown=await readWorkbenchJson(response,()=>new ApiError(response.ok?502:response.status,'INVALID_RESPONSE'));requireCurrent();if(!response.ok){const error=object(object(value).error),code=text(error.code,100);if(!/^[A-Z][A-Z0-9_]{0,100}$/u.test(code))throw new ApiError(response.status,'INVALID_RESPONSE');throw new ApiError(response.status,code,undefined,isRetryableStorage503(response,value));}
   return decode(value);
   }catch(error){requireCurrent();throw error;}
 }
@@ -118,9 +117,9 @@ export const candidateApi={
     try{
       const response=await fetch('/api/incident-candidates/'+original.candidateId+'/'+routes[original.action],{method:'POST',signal,credentials:'same-origin',redirect:'error',cache:'no-store',headers:{accept:'application/json','content-type':'application/json','idempotency-key':original.body.client_command_id,'if-match':'"'+expected+'"',...(csrfToken?{'x-csrf-token':csrfToken}:{})},body:JSON.stringify(original.body)});
       if([401,403,404].includes(response.status))throw new ApiError(response.status,'AUTHORIZATION_REJECTED');
-      if(!response.headers.get('content-type')?.startsWith('application/json'))throw new UnknownCommandOutcome();
-      const value:unknown=await response.json(),r=object(value);
+      const value:unknown=await readWorkbenchJson(response),r=object(value);
       if(!response.ok){
+        if(isRetryableStorage503(response,r))throw new RetryableStorageOutcome();
         const error=object(r.error),code=errorCode(error.code);
         if(r.ok===false&&typeof r.replayed==='boolean'&&error.retryable===false){exact(r,['ok','error','replayed']);exact(error,['code','retryable']);throw new CandidateCommandRefusal(response.status,code);}
         throw new UnknownCommandOutcome();
@@ -128,7 +127,7 @@ export const candidateApi={
       const result=decodeResult(r,original.candidateId);
       if(result.result_ref_type!==(original.action==='CONFIRM_INCIDENT'?'INCIDENT':'CANDIDATE')||(result.result_ref_type==='CANDIDATE'&&result.result_row_version!==(BigInt(expected)+1n).toString()))throw new UnknownCommandOutcome();
       return result;
-    }catch(error){if(error instanceof CandidateCommandRefusal||(error instanceof ApiError&&[401,403,404].includes(error.status)))throw error;throw new UnknownCommandOutcome();}
+    }catch(error){if(error instanceof RetryableStorageOutcome||error instanceof CandidateCommandRefusal||(error instanceof ApiError&&[401,403,404].includes(error.status)))throw error;throw new UnknownCommandOutcome();}
   },
 };
 
@@ -205,10 +204,10 @@ async function performIncident(operation:IncidentOperation,csrfToken:string|null
   try{
     const response=await fetch('/api/incidents/'+original.incidentId+'/'+route,{method:'POST',signal,credentials:'same-origin',redirect:'error',cache:'no-store',headers:{accept:'application/json','content-type':'application/json','idempotency-key':body.client_command_id,'if-match':'"'+body.expected_row_version+'"',...(csrfToken?{'x-csrf-token':csrfToken}:{})},body:JSON.stringify(body)});
     requireCurrent();if([401,403,404].includes(response.status))throw new ApiError(response.status,'AUTHORIZATION_REJECTED');
-    if(!response.headers.get('content-type')?.startsWith('application/json'))throw new UnknownCommandOutcome();const value:unknown=await response.json();requireCurrent();const r=object(value);
-    if(!response.ok){const error=object(r.error),code=errorCode(error.code);if(r.ok===false&&typeof r.replayed==='boolean'&&error.retryable===false){exact(r,['ok','error','replayed']);exact(error,['code','retryable']);throw new IncidentCommandRefusal(response.status,code);}throw new UnknownCommandOutcome();}
+    const value:unknown=await readWorkbenchJson(response);requireCurrent();const r=object(value);
+    if(!response.ok){if(isRetryableStorage503(response,r))throw new RetryableStorageOutcome();const error=object(r.error),code=errorCode(error.code);if(r.ok===false&&typeof r.replayed==='boolean'&&error.retryable===false){exact(r,['ok','error','replayed']);exact(error,['code','retryable']);throw new IncidentCommandRefusal(response.status,code);}throw new UnknownCommandOutcome();}
     const result=decodeResult(r,original.incidentId);if(response.status!==200||result.result_ref_type!=='INCIDENT'||result.result_ref_id!==original.incidentId||result.result_row_version!==(BigInt(body.expected_row_version)+1n).toString())throw new UnknownCommandOutcome();return {...result,result_ref_type:'INCIDENT'};
-  }catch(error){if(error instanceof IncidentCommandRefusal||(error instanceof ApiError&&[401,403,404].includes(error.status)))throw error;throw new UnknownCommandOutcome();}
+  }catch(error){if(error instanceof RetryableStorageOutcome||error instanceof IncidentCommandRefusal||(error instanceof ApiError&&[401,403,404].includes(error.status)))throw error;throw new UnknownCommandOutcome();}
 }
 const childPath=(incidentId:string,part:string,cursor:string|null)=>'/api/incidents/'+id(incidentId)+'/'+part+'?'+new URLSearchParams({limit:'30',...(cursor?{cursor}:{})});
 export {reportItem as decodeIncidentReportItem,subscriptionItem as decodeIncidentSubscriptionItem};

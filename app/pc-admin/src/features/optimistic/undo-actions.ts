@@ -1,5 +1,5 @@
 import type {QueryClient} from '@tanstack/react-query';
-import {api,ApiError,errorMessage,statusLabels,workbenchTransportWritable} from '../../api/client';
+import {api,ApiError,errorMessage,statusLabels,unknownCommandMessage,workbenchTransportWritable} from '../../api/client';
 import type {BoardColumn,Principal,WorkbenchCard} from '../../api/client';
 import {closureApi} from '../closure/client';
 import {decodeFollowCommand} from '../../contracts/workbench-follow-browser-contracts.mjs';
@@ -198,7 +198,7 @@ export async function executeClaimUndo({
       showErrorActionToast({
         source:'ticket-return-to-dispatch',
         title:'撤销结果未确认',
-        message:'连接中断，请打开工单确认当前状态',
+        message:unknownCommandMessage(error,'连接中断，请打开工单确认当前状态','undo'),
         actionLabel:'查看',
         onAction:onOpenItem,
         state:'unknown',
@@ -325,7 +325,7 @@ export async function executeCloseUndo({
       showErrorActionToast({
         source:'closure-restore',
         title:'撤销结果未确认',
-        message:'连接中断，请查看最新状态',
+        message:unknownCommandMessage(error,'连接中断，请查看最新状态','undo'),
         actionLabel:'查看',
         onAction:onOpenItem,
         state:'unknown',
@@ -438,7 +438,7 @@ export async function executeFollowUndo({
       showErrorActionToast({
         source:'item-follow',
         title:'撤销结果未确认',
-        message:'连接中断，请查看最新关注状态',
+        message:unknownCommandMessage(error,'连接中断，请查看最新关注状态','undo'),
         actionLabel:'查看',
         onAction:onOpenItem,
         state:'unknown',

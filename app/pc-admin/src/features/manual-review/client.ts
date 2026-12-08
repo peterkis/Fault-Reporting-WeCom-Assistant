@@ -1,4 +1,4 @@
-import {ApiError,UnknownCommandOutcome} from '../../api/client';
+import {ApiError,RetryableStorageOutcome,UnknownCommandOutcome,isRetryableStorage503,readWorkbenchJson} from '../../api/client';
 import type {CanonicalItem,ReviewCommand,ReviewCommandResult,ReviewMaterialProjection,ReviewReceipt} from '../../../../../contracts/workbench_review_contracts';
 import {decodeManualReportProjection} from '../../contracts/workbench-manual-report-browser-contracts.mjs';
 import type {ManualReportSourceProjection} from '../../contracts/workbench-manual-report-browser-contracts.mjs';
@@ -73,8 +73,7 @@ async function authorization(response:Response):Promise<never>{let code='AUTHORI
 async function get<T>(path:string,signal:AbortSignal,decode:(value:unknown)=>T):Promise<T>{
   const response=await fetch(path,{signal,credentials:'same-origin',redirect:'error',cache:'no-store',headers:{accept:'application/json'}});
   if([401,403,404].includes(response.status))return authorization(response);
-  if(!response.headers.get('content-type')?.startsWith('application/json'))throw new ApiError(response.ok?502:response.status,'INVALID_RESPONSE');
-  const value:unknown=await response.json();if(!response.ok)throw new ApiError(response.status,code(object(object(value).error).code));return decode(value);
+  const value:unknown=await readWorkbenchJson(response,()=>new ApiError(response.ok?502:response.status,'INVALID_RESPONSE'));if(!response.ok)throw new ApiError(response.status,code(object(object(value).error).code),undefined,isRetryableStorage503(response,value));return decode(value);
 }
 export const reviewApi={
   detail:(reviewId:string,signal:AbortSignal)=>get('/api/manual-reviews/'+encodeURIComponent(reviewId),signal,value=>decodeReview(value,reviewId)),
@@ -91,10 +90,9 @@ export const reviewApi={
       const response=await fetch('/api/manual-reviews/'+encodeURIComponent(reviewId)+'/resolve',{method:'POST',signal,credentials:'same-origin',redirect:'error',cache:'no-store',
         headers:{accept:'application/json','content-type':'application/json','idempotency-key':command.client_command_id,'if-match':'"'+command.expected_row_version+'"',...(csrfToken?{'x-csrf-token':csrfToken}:{})},body:JSON.stringify(command.resolution_code==='MARK_OUT_OF_SCOPE'?{...command,reason_code:'NOT_IT_SCOPE',secondary_reason_code:command.resolution_reason_code}:command)});
       if([401,403,404].includes(response.status))return await authorization(response);
-      if(!response.headers.get('content-type')?.startsWith('application/json'))throw new UnknownCommandOutcome();
-      const v=object(await response.json());
-      if(!response.ok){const e=object(v.error),errorCode=code(e.code);if(response.status<500||(v.ok===false&&typeof v.replayed==='boolean'&&e.retryable===false)||errorCode==='P2_016_DISABLED')throw new ApiError(response.status,errorCode);throw new UnknownCommandOutcome();}
+      const v=object(await readWorkbenchJson(response));
+      if(!response.ok){if(isRetryableStorage503(response,v))throw new RetryableStorageOutcome();const e=object(v.error),errorCode=code(e.code);if(response.status<500||(v.ok===false&&typeof v.replayed==='boolean'&&e.retryable===false)||errorCode==='P2_016_DISABLED')throw new ApiError(response.status,errorCode);throw new UnknownCommandOutcome();}
       return result(v,reviewId);
-    }catch(error){if(error instanceof ApiError&&([401,403,404].includes(error.status)||error.code!=='INVALID_RESPONSE'))throw error;throw new UnknownCommandOutcome();}
+    }catch(error){if(error instanceof RetryableStorageOutcome||(error instanceof ApiError&&([401,403,404].includes(error.status)||error.code!=='INVALID_RESPONSE')))throw error;throw new UnknownCommandOutcome();}
   },
 };

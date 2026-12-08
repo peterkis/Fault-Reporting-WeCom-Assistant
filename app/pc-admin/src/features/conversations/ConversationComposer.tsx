@@ -7,7 +7,7 @@ import {ToastFeedback,DraftStatus,useFeedbackState} from '../../app/ToastFeedbac
 import {LockKeyhole,Send,Save} from 'lucide-react';
 import {useEffect,useRef,useState} from 'react';
 import {useQueryClient} from '@tanstack/react-query';
-import {api,ApiError,errorMessage,workbenchTransportWritable} from '../../api/client';
+import {api,ApiError,errorMessage,unknownCommandMessage,workbenchTransportWritable} from '../../api/client';
 import type {Principal} from '../../api/client';
 import {clearItemAuthorization,clearSessionAuthorization} from '../../app/authorization';
 import {useAuthorizedDraft} from '../drafts/use-note-draft';
@@ -103,10 +103,13 @@ function Composer({entry,principal,purpose,onBlockedChange,onCommitted,followUpT
     if(request.current)return;revokedNotice.current=null;const controller=new AbortController(),token=epoch.current;request.current=controller;setBusy(true);
     const attempt:AuthorityAttempt={stage:'session',signal:controller.signal,token},current=()=>request.current===controller&&isCurrent(attempt);
     let command=saved,dispatched=false,preparation:ReturnType<typeof draft.prepareSend>=null;
+    let commandRefusal:ApiError|undefined;
+    let readingPreflight=true;
     try{
       const fresh=await freshBootstrap(attempt);if(!fresh.conversation_workspace_enabled)throw new DraftError('DRAFT_DISABLED');
       attempt.stage='conversation';const detail=await conversations.detail(session,controller.signal);if(!current())return;if(!detail.capabilities.includes(action))throw new ApiError(403,'AUTHORIZATION_REJECTED');
       if(followUpTarget){if(!fresh.supplement_follow_up_enabled)throw new ApiError(404,'AUTHORIZATION_REJECTED');await api.supplementFollowUpMaterial(followUpTarget.ticket_id,followUpTarget,controller.signal);if(!current())return;}
+      readingPreflight=false;
       if(!command)command={session_id:session,purpose,command:Object.freeze({client_command_id:crypto.randomUUID(),expected_row_version:detail.session.row_version,text:latest.current.trim(),...(followUpTarget?{follow_up_target:Object.freeze({...followUpTarget})}:{})})};
       if(saved){
         if(!await draft.claimReplay(saved.command.client_command_id)){
@@ -121,13 +124,28 @@ function Composer({entry,principal,purpose,onBlockedChange,onCommitted,followUpT
       if(!current())return;
       if(followUpTarget)setBoundOperationId(command.command.client_command_id);
       setPending(command);setOutcome('正在提交原操作…');dispatched=true;
-      const sending=conversations.send(session,purpose,command.command,fresh.csrf_token,controller.signal),claiming=preparation?.claim().catch(()=>{});
+      const sending=conversations.send(session,purpose,command.command,fresh.csrf_token,controller.signal).catch((error:unknown)=>{
+        if(error instanceof ApiError&&error.status>=400&&error.status<500)commandRefusal=error;
+        throw error;
+      }),claiming=preparation?.claim().catch(()=>{});
       const result=await sending.finally(async()=>{await claiming;});await confirmed(command.command.client_command_id,result,command.command.text,token,controller);
     }catch(error){if(!current())return;
-      if(error instanceof ApiError){if(authorityFailure(error,attempt))return;if(!dispatched&&!saved){setPending(null);if(followUpTarget)setBoundOperationId(null);setOutcome('本次没有提交，你的输入还在。'+errorMessage(error));return;}if(command){try{const cleaned=await draft.knownFailure(command.command.client_command_id);if(!current())return;if(cleaned){setPending(null);if(followUpTarget)setBoundOperationId(null);}else{setPending(command);setOutcome('上次操作未成功，但本地恢复标记尚未清理；请先核对。');return;}}catch{if(!current())return;setPending(command);}}if(!current())return;setOutcome(error.status===409?'资料已更新，内容已保留；请刷新并核对后重新操作。':errorMessage(error));}
-      // Codex review: only a request that went out (or a replayed original) can have an unknown result; a new reply whose draft
-      // could not be saved was never sent, so its number is released and the text stays.
-      else if(command&&(dispatched||saved)){setPending(command);setOutcome('结果未确认：网络中断，暂不确定是否已提交。点击「核对结果」，不要重复提交。');}
+      if(authorityFailure(error,attempt))return;
+      if(commandRefusal&&error===commandRefusal&&command){
+        try{
+          const cleaned=await draft.knownFailure(command.command.client_command_id);if(!current())return;
+          if(!cleaned){setPending(command);setOutcome('上次操作未成功，但本地恢复标记尚未清理；请先核对。');return;}
+          setPending(null);if(followUpTarget)setBoundOperationId(null);
+        }catch{if(!current())return;setPending(command);}
+        setOutcome(commandRefusal.status===409?'资料已更新，内容已保留；请刷新并核对后重新操作。':errorMessage(commandRefusal));
+      }else if(command&&(dispatched||saved)){
+        setPending(command);
+        const fallback=dispatched||(readingPreflight&&error instanceof TypeError)
+          ?'结果未确认：网络中断，暂不确定是否已提交。点击「核对结果」，不要重复提交。'
+          :'重新提交前未能核实当前状态，请点击「核对结果」。';
+        setOutcome(unknownCommandMessage(error,fallback));
+      }
+      else if(error instanceof ApiError){setPending(null);if(followUpTarget)setBoundOperationId(null);setOutcome('本次没有提交，你的输入还在。'+errorMessage(error));}
       else if(command){setPending(null);if(followUpTarget)setBoundOperationId(null);setOutcome('草稿未能保存：本次没有提交，你的输入还在。检查浏览器存储后重试。');}
       else setOutcome(error instanceof DraftError?'草稿未能保存：本次没有提交，你的输入还在。检查浏览器存储后重试。':'网络中断：本次没有提交，你的输入还在。网络恢复后重试。');
     }finally{
@@ -139,7 +157,7 @@ function Composer({entry,principal,purpose,onBlockedChange,onCommitted,followUpT
     const nonce=draft.operationId??pending?.command.client_command_id??boundOperationId;if(!nonce||request.current)return;const controller=new AbortController(),token=epoch.current;request.current=controller;setBusy(true);
     const attempt:AuthorityAttempt={stage:'conversation',signal:controller.signal,token};
     try{const result=await conversations.receipt(session,purpose,nonce,controller.signal);if(request.current!==controller||!isCurrent(attempt))return;if(result.state==='UNKNOWN'){setOutcome('结果仍未知；未找到收据不代表未提交，请继续只读核对。');return;}await confirmed(nonce,result.result,pending?.command.text,token,controller);}
-    catch(error){if(request.current===controller&&isCurrent(attempt)){if(authorityFailure(error,attempt))return;setOutcome('只读核对失败，原操作仍未知。');}}
+    catch(error){if(request.current===controller&&isCurrent(attempt)){if(authorityFailure(error,attempt))return;setOutcome(unknownCommandMessage(error,'只读核对失败，原操作仍未知。'));}}
     finally{if(request.current===controller){request.current=null;setBusy(false);}}
   }
   const label=purpose==='messages'?'回复报修人':'内部备注',awaitingReception=compact&&entry.assignment.status!=='ASSIGNED';

@@ -8,7 +8,7 @@ import {WorkbenchSelect} from "../../app/WorkbenchSelect";
 import {ToastFeedback,DraftStatus,useFeedbackState} from '../../app/ToastFeedback';
 import {useEffect,useRef,useState} from 'react';
 import {useInfiniteQuery,useQuery,useQueryClient} from '@tanstack/react-query';
-import {api,ApiError,errorMessage} from '../../api/client';
+import {api,ApiError,errorMessage,unknownCommandMessage} from '../../api/client';
 import type {Principal} from '../../api/client';
 import {clearSessionAuthorization,clearSupplementAuthorization} from '../../app/authorization';
 import {DraftError,subscribeDrafts} from '../drafts/encrypted-drafts';
@@ -109,7 +109,7 @@ export function SupplementFollowUp({ticketId,principal,readReady,onBlockedChange
      let cleaned=true;try{await draft.knownFailure(command.client_command_id);}catch{cleaned=false;}
      if(!current())return;setPending(cleaned?null:command);setOperationId(cleaned?null:command.client_command_id);setState('failed');setMessage('处置未成功：'+errorMessage(error)+' 内部输入和原修订已保留。'+(cleaned?'':' 草稿未能清空：为避免重复提交，暂时只能查看。点击重试。'));return;
     }
-    setState('unknown');setMessage('处置结果未知；原操作、正文和修订保持不变，请核对上次操作。');return;
+    setState('unknown');setMessage(unknownCommandMessage(error,'处置结果未知；原操作、正文和修订保持不变，请核对上次操作。'));return;
    }
    if(!current())return;
    settling.current=true;let cleaned:boolean;try{cleaned=await draft.success(command.client_command_id);}catch{cleaned=false;}finally{settling.current=false;}

@@ -1,4 +1,4 @@
-import {ApiError,UnknownCommandOutcome,api,captureWorkbenchRead,readWorkbench} from '../../api/client';
+import {ApiError,RetryableStorageOutcome,UnknownCommandOutcome,api,captureWorkbenchRead,isRetryableStorage503,readWorkbenchJson,readWorkbench} from '../../api/client';
 import {candidateApi} from './client';
 import {decodeIncidentDeliveryAuthority} from '../../../../../shared/workbench-incident-delivery-authority.mjs';
 import {decodeIncidentDeliveryOperation,decodeIncidentDeliveryCapability,decodeIncidentDeliveryResult,decodeIncidentDeliveryReceipt,decodeIncidentDeliveryRefusal,matchesIncidentDeliveryResult} from '../../contracts/workbench-incident-delivery-browser-contracts.mjs';
@@ -24,11 +24,10 @@ export const incidentDeliveryApi={
   try{
    const response=await fetch(prefix(original.incidentId,original.deliveryId)+(original.action==='RETRY'?'/retry':'/reconcile'),{method:'POST',signal,credentials:'same-origin',redirect:'error',cache:'no-store',headers:{accept:'application/json','content-type':'application/json','idempotency-key':original.body.client_command_id,'if-match':'"'+original.body.expected_row_version+'"',...(csrf?{'x-csrf-token':csrf}:{})},body:JSON.stringify(original.body)});current();
    if([401,403,404].includes(response.status))throw new ApiError(response.status,'AUTHORIZATION_REJECTED');
-   if(!response.headers.get('content-type')?.startsWith('application/json'))throw new UnknownCommandOutcome();
-   const value:unknown=await response.json();current();
-   if(!response.ok){const code=response.status>=400&&response.status<500?decodeIncidentDeliveryRefusal(value):null;if(code)throw new IncidentDeliveryCommandRefusal(response.status,code);throw new UnknownCommandOutcome();}
+   const value:unknown=await readWorkbenchJson(response);current();
+   if(!response.ok){if(isRetryableStorage503(response,value))throw new RetryableStorageOutcome();const code=response.status>=400&&response.status<500?decodeIncidentDeliveryRefusal(value):null;if(code)throw new IncidentDeliveryCommandRefusal(response.status,code);throw new UnknownCommandOutcome();}
    if(response.status!==200)throw new UnknownCommandOutcome();
    const result=decodeIncidentDeliveryResult(value);if(!matchesIncidentDeliveryResult(original,result))throw new UnknownCommandOutcome();return result;
-  }catch(error){if(error instanceof IncidentDeliveryCommandRefusal||error instanceof ApiError&&[401,403,404].includes(error.status))throw error;throw new UnknownCommandOutcome();}
+  }catch(error){if(error instanceof RetryableStorageOutcome||error instanceof IncidentDeliveryCommandRefusal||error instanceof ApiError&&[401,403,404].includes(error.status))throw error;throw new UnknownCommandOutcome();}
  }
 };

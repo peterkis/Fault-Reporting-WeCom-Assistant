@@ -1,4 +1,4 @@
-import {ApiError} from '../../api/client';
+import {ApiError,isRetryableStorage503,readWorkbenchJson} from '../../api/client';
 import type {AttachmentPage,AttachmentMetadata,AttachmentReason} from '../../../../../contracts/workbench_attachment_contracts';
 const MAX=10*1024*1024;
 const reasons:readonly string[]=['STORAGE_UNAVAILABLE','EXPIRED','MISSING','OVERSIZED','UNSUPPORTED','UNTRUSTED','INTEGRITY_FAILED','BUSY'];
@@ -13,12 +13,13 @@ async function bytes(response:Response,max:number,signal:AbortSignal):Promise<Ui
   }finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
 }
 async function value(response:Response,signal:AbortSignal):Promise<unknown>{
-  if(!response.headers.get('content-type')?.startsWith('application/json'))invalid();
-  try{return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await bytes(response,32*1024,signal))) as unknown;}catch(error){if(error instanceof ApiError)throw error;invalid();}
+  return readWorkbenchJson(response,()=>new ApiError(502,'INVALID_RESPONSE'),async()=>{
+    try{return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await bytes(response,32*1024,signal))) as unknown;}catch(error){if(error instanceof ApiError)throw error;invalid();}
+  });
 }
 async function reject(response:Response,signal:AbortSignal):Promise<never>{
-  let code='AUTHORIZATION_REJECTED';try{const candidate=object(object(await value(response,signal)).error).code;if(typeof candidate==='string'&&/^[A-Z][A-Z0-9_]{0,100}$/u.test(candidate))code=candidate;}catch{/* Credible HTTP denial still fences authority. */}
-  throw new ApiError(response.status,code);
+  let code='AUTHORIZATION_REJECTED',retryable=false;try{const parsed=await value(response,signal);if(isRetryableStorage503(response,parsed)){code='WORKBENCH_STORAGE_FAILED';retryable=true;}else{const candidate=object(object(parsed).error).code;if(typeof candidate==='string'&&/^[A-Z][A-Z0-9_]{0,100}$/u.test(candidate))code=candidate;}}catch{/* Credible HTTP denial still fences authority. */}
+  throw new ApiError(response.status,code,undefined,retryable);
 }
 function metadata(value:unknown):AttachmentMetadata {
   const v=object(value);if(typeof v.ref!=='string'||!uuid.test(v.ref)||typeof v.mime_type!=='string'||v.mime_type.length>64||typeof v.byte_size!=='number'||!Number.isSafeInteger(v.byte_size)||v.byte_size<=0||typeof v.available!=='boolean')invalid();

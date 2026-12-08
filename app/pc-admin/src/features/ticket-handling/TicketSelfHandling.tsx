@@ -10,7 +10,7 @@ import {useEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {useLocation,useNavigate} from 'react-router';
 import {useMutation,useQuery,useQueryClient} from '@tanstack/react-query';
-import {api,ApiError,UnconfirmedClaimReplay,errorMessage,workbenchTransportWritable} from '../../api/client';
+import {api,ApiError,UnconfirmedClaimReplay,errorMessage,unknownCommandMessage,workbenchTransportWritable} from '../../api/client';
 import type {Principal,P2016SelfHandlingCommand,SelfHandlingAction,WorkbenchCard} from '../../api/client';
 import {markSelfWrite} from '../../design/motion/self-write';
 import {OPTIMISTIC_UNKNOWN_TIMEOUT_MS} from '../optimistic/constants';
@@ -151,7 +151,7 @@ export function TicketSelfHandling({ticketId,item,principal,onBlockedChange,onPe
         setSuppressToast(false);
         setPending(variables.intent);
         setState('unknown');
-        setMessage(error instanceof UnconfirmedClaimReplay?'原操作仍待核对；本次未能确认结果。':'结果未确认：网络中断，暂不确定是否已提交。点击「重新提交」，会按原操作编号提交，已提交的不会重复办理。');
+        setMessage(error instanceof UnconfirmedClaimReplay?'原操作仍待核对；本次未能确认结果。':unknownCommandMessage(error,'结果未确认：网络中断，暂不确定是否已提交。点击「重新提交」，会按原操作编号提交，已提交的不会重复办理。','resubmit'));
       }
     },
     onSettled:(_data,_error,variables)=>{

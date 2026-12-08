@@ -1,11 +1,11 @@
-import {ApiError,UnknownCommandOutcome,captureWorkbenchRead,readWorkbench} from '../../api/client';
+import {ApiError,RetryableStorageOutcome,UnknownCommandOutcome,captureWorkbenchRead,isRetryableStorage503,readWorkbench} from '../../api/client';
 import {decodeWebReport,decodeMemberProgressResult,decodeMemberProgressReceipt} from '../../../../../shared/workbench-web-report-browser-contracts.mjs';
 import type {WorkbenchWebMedia,WorkbenchMemberProgressInput} from '../../../../../contracts/workbench_web_report_contracts';
 export class MemberProgressRejected extends ApiError {}
 const prefix=(kind:string,id:string)=>'/api/workbench/items/'+encodeURIComponent(kind)+'/'+encodeURIComponent(id)+'/web-report';
 export const employeeMediaUrl=(item:WorkbenchWebMedia,variant:'ORIGINAL'|'PLAYABLE'|'THUMBNAIL')=>'/api/workbench/media/web/'+encodeURIComponent(item.media_ref)+'?'+new URLSearchParams({variant});
 function decoded<T>(run:()=>T):T{try{return run();}catch{throw new ApiError(502,'INVALID_RESPONSE');}}
-async function rejection(response:Response):Promise<never>{let code='AUTHORIZATION_REJECTED';try{const raw:unknown=await response.json();if(raw&&typeof raw==='object'&&!Array.isArray(raw)){const error=Reflect.get(raw,'error');if(error&&typeof error==='object'&&!Array.isArray(error)){const value=Reflect.get(error,'code');if(typeof value==='string'&&/^[A-Z][A-Z0-9_]{0,100}$/u.test(value))code=value;}}}catch{/* A credible HTTP denial still rejects the protected read. */}throw new ApiError(response.status,code);}
+async function rejection(response:Response):Promise<never>{let code='AUTHORIZATION_REJECTED',retryable=false;try{const raw:unknown=await response.json();if(isRetryableStorage503(response,raw)){code='WORKBENCH_STORAGE_FAILED';retryable=true;}else if(raw&&typeof raw==='object'&&!Array.isArray(raw)){const error=Reflect.get(raw,'error');if(error&&typeof error==='object'&&!Array.isArray(error)){const value=Reflect.get(error,'code');if(typeof value==='string'&&/^[A-Z][A-Z0-9_]{0,100}$/u.test(value))code=value;}}}catch{/* A credible HTTP denial still rejects the protected read. */}throw new ApiError(response.status,code,undefined,retryable);}
 export const webReportApi={
  view:(kind:string,id:string,signal:AbortSignal)=>readWorkbench(prefix(kind,id),signal,raw=>decoded(()=>decodeWebReport(raw,{kind,id}))),
  receipt:(ticketId:string,commandId:string,signal:AbortSignal)=>readWorkbench('/api/tickets/'+encodeURIComponent(ticketId)+'/member-progress/commands/'+encodeURIComponent(commandId),signal,raw=>decoded(()=>decodeMemberProgressReceipt(raw,{ticketId,commandId}))),
@@ -13,6 +13,7 @@ export const webReportApi={
   const current=captureWorkbenchRead(signal);const response=await fetch('/api/tickets/'+encodeURIComponent(ticketId)+'/member-progress',{method:'POST',signal,credentials:'same-origin',redirect:'error',cache:'no-store',headers:{accept:'application/json','content-type':'application/json','idempotency-key':input.client_command_id,'if-match':'"'+input.expected_version+'"',...(csrf?{'x-csrf-token':csrf}:{})},body:JSON.stringify(input)});current();
   let raw:unknown;try{raw=await response.json();}catch{throw new UnknownCommandOutcome();}current();
   if(!response.ok){
+   if(isRetryableStorage503(response,raw))throw new RetryableStorageOutcome();
    if([400,409,422].includes(response.status)&&raw&&typeof raw==='object'&&!Array.isArray(raw)){const error=Reflect.get(raw,'error');if(error&&typeof error==='object'&&!Array.isArray(error)){const code=Reflect.get(error,'code');if(typeof code==='string'&&['YXX_INPUT_INVALID','YXX_VERSION_CONFLICT','YXX_COMMAND_CONFLICT','P2_016_INPUT_INVALID','P2_016_VERSION_CONFLICT'].includes(code)&&Reflect.get(error,'retryable')===false)throw new MemberProgressRejected(response.status,code);}}
    if([401,403,404].includes(response.status))throw new ApiError(response.status,'AUTHORIZATION_REJECTED');throw new UnknownCommandOutcome();
   }

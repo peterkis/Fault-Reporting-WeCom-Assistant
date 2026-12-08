@@ -55,10 +55,50 @@ export type SelfHandlingAction="take-and-start"|"accept-for-later";
 export interface P2016ReopenCommand {client_command_id:string;expected_version:number;reason_code:'STAFF_REOPEN';note:string}
 export interface TicketCommandContext {id:string;version:number;assignee_id?:string|null;status?:string;allowed_actions:string[];resolver_team_id:string;handling_cycle?:P2016HandlingCycle|null;reopen_follow_up?:NonNullable<P2016TicketDetail['reopen_follow_up']>}
 export class UnknownCommandOutcome extends Error {constructor(){super('COMMAND_OUTCOME_UNKNOWN');}}
+export class RetryableStorageOutcome extends UnknownCommandOutcome {constructor(){super();this.name='RetryableStorageOutcome';}}
+function isStorageJsonResponse(response:Response):boolean {
+  return response.status===503&&response.headers.get('content-type')?.split(';',1)[0]?.trim().toLowerCase()==='application/json';
+}
+export function isRetryableStorage503(response:Response,body:unknown):boolean {
+  if(!isStorageJsonResponse(response)||!body||typeof body!=='object'||Array.isArray(body))return false;
+  const record=body as Record<string,unknown>;
+  if(Object.keys(record).length!==1||!Object.hasOwn(record,'error'))return false;
+  const error=record.error;
+  if(!error||typeof error!=='object'||Array.isArray(error))return false;
+  const detail=error as Record<string,unknown>;
+  return Object.keys(detail).length===2&&Object.hasOwn(detail,'code')&&Object.hasOwn(detail,'retryable')
+    &&detail.code==='WORKBENCH_STORAGE_FAILED'&&detail.retryable===true;
+}
+// Preserve the existing decoder for every noncanonical response, including its media-type refusal.
+export async function readWorkbenchJson(response:Response,invalidType:()=>Error=()=>new UnknownCommandOutcome(),parse:()=>Promise<unknown>=()=>response.json()):Promise<unknown> {
+  if(response.headers.get('content-type')?.startsWith('application/json'))return parse();
+  if(isStorageJsonResponse(response)){
+    const value:unknown=await parse().catch(()=>null);
+    if(isRetryableStorage503(response,value))return value;
+  }
+  throw invalidType();
+}
+export type UnknownCommandAction='check'|'open-item'|'resubmit'|'hold'|'undo';
+export const RETRYABLE_STORAGE_READ_MESSAGE='服务暂时繁忙，请稍后重试。';
+export function unknownCommandMessage(error:unknown,fallback:string,action:UnknownCommandAction='check'):string {
+  if(!(error instanceof RetryableStorageOutcome)&&!(error instanceof ApiError&&error.retryableStorage))return fallback;
+  if(action==='resubmit')return '结果未确认：服务暂时繁忙，请稍后重试。点击「重新提交」，会按原操作编号提交，已提交的不会重复办理。';
+  if(action==='hold')return '结果未确认：服务暂时繁忙，请稍后重试。核对功能当前已关闭，请保留此页面，不要重复办理。';
+  if(action==='undo')return '服务暂时繁忙，请稍后重试，或打开查看当前状态';
+  if(action==='open-item')return '结果未确认：服务暂时繁忙，请稍后重试。请打开事项，再点击「核对结果」。';
+  return '结果未确认：服务暂时繁忙，请稍后重试。请点击「核对结果」，不要重复提交。';
+}
+export async function readApiError(response:Response,fallbackCode:string):Promise<ApiError> {
+  if(isStorageJsonResponse(response)){
+    const body:unknown=await response.json().catch(()=>null);
+    if(isRetryableStorage503(response,body))return new ApiError(503,'WORKBENCH_STORAGE_FAILED',undefined,true);
+  }
+  return new ApiError(response.status,fallbackCode);
+}
 export type { BoardColumn, CompletionRange, BoardCompletionRange, BoardPage, WorkbenchCard, WorkbenchDetail };
 export class ApiError extends Error {
-  readonly requestId:string;readonly requestIdSource:'response'|'local';
-  constructor(public status:number,public code:string,requestId?:string){super(code);this.requestId=requestId||crypto.randomUUID();this.requestIdSource=requestId?'response':'local';}
+  readonly requestId:string;readonly requestIdSource:'response'|'local';readonly retryableStorage:boolean;
+  constructor(public status:number,public code:string,requestId?:string,retryableStorage=false){super(code);this.requestId=requestId||crypto.randomUUID();this.requestIdSource=requestId?'response':'local';this.retryableStorage=retryableStorage;}
 }
 export class UnconfirmedClaimReplay extends UnknownCommandOutcome {}
 export class ConfirmedClaimRejection extends ApiError {constructor(status:number,code:string,readonly commandId:string){super(status,code);}}
@@ -201,10 +241,12 @@ function decodeDetail(value:unknown):WorkbenchDetail {
     responsibility:{ticket_assignee_name:nullable(r.ticket_assignee_name),conversation_assignees:strings(r.conversation_assignees)},...(refs?{review_refs:refs}:{}),...(requested?{requested_item:requested}:{})};
 }
 import type {WorkbenchActivityCapability} from '../../../../contracts/workbench_activity_contracts';
-export interface Principal {current_profile_available?:boolean;media_employee_read_enabled?:boolean;web_reports_enabled?:boolean;workbench_reminders_enabled?:boolean;reminders_endpoint?:'/api/workbench/reminders'|null;manual_review_resolve_and_start_enabled?:boolean;board_actions_enabled?:boolean}
+export interface Principal {current_profile_available?:boolean;media_employee_read_enabled?:boolean;web_reports_enabled?:boolean;workbench_reminders_enabled?:boolean;reminders_endpoint?:'/api/workbench/reminders'|null;manual_review_resolve_and_start_enabled?:boolean;board_actions_enabled?:boolean;login_ref:string|null}
 export interface Principal extends Partial<WorkbenchActivityCapability>,WorkbenchRealtimeCapability,P2016ReturnToDispatchCapability,WaitingCapability {workbench_search_enabled?:boolean;supplement_follow_up_enabled?:boolean;supplement_follow_up_draft_recovery_enabled?:boolean;incident_delivery_control_enabled?:boolean;incident_delivery_control_draft_recovery_enabled?:boolean;workbench_follow_enabled?:boolean;workbench_follow_draft_recovery_enabled?:boolean;notification_exceptions_enabled?:boolean;assignment_history_enabled?:boolean;ticket_takeover_completion_enabled?:boolean;ticket_takeover_completion_draft_recovery_enabled?:boolean;ticket_takeover_enabled?:boolean;ticket_takeover_draft_recovery_enabled?:boolean;personal_read_enabled?:boolean;ticket_round_notifications_enabled:boolean;follow_up_schedules_enabled:boolean;follow_up_schedule_receipt_enabled:boolean;follow_up_schedule_draft_recovery_enabled?:boolean;ticket_reopen_draft_recovery_enabled?:boolean;ticket_reopen_rounds_enabled:boolean;ticket_unassign_enabled:boolean;ticket_unassign_draft_recovery_enabled:boolean;ticket_assignment_enabled:boolean;ticket_assignment_draft_recovery_enabled:boolean;manual_reports_enabled:boolean;reporter_candidates_enabled?:boolean;manual_report_draft_recovery_enabled:boolean;principal_id:string;display_name:string;roles:string[];csrf_token:string|null;source_group_directory_enabled:boolean;internal_notes_enabled:boolean;ticket_self_handling_enabled:boolean;ticket_conversation_self_handling_enabled:boolean;ticket_conversation_draft_recovery_enabled:boolean;ticket_staff_completion_enabled:boolean;draft_recovery_enabled:boolean;closure_draft_recovery_enabled:boolean;staff_completion_draft_recovery_enabled:boolean;manual_review_enabled:boolean;manual_review_draft_recovery_enabled:boolean;conversation_inbox_enabled?:boolean;conversation_workspace_enabled:boolean;conversation_draft_recovery_enabled:boolean;incident_owner_transfer_enabled?:boolean;incident_owner_transfer_draft_recovery_enabled?:boolean;incident_public_progress_enabled?:boolean;incident_public_progress_draft_recovery_enabled?:boolean;incident_internal_notes_enabled?:boolean;incident_internal_note_draft_recovery_enabled?:boolean;incident_candidate_workspace_enabled:boolean;incident_candidate_draft_recovery_enabled:boolean;logout_enabled:boolean}
-function optionalFlag(value:unknown):boolean{if(value===undefined)return false;if(typeof value!=='boolean')throw new ApiError(502,'INVALID_RESPONSE');return value;} function decodePrincipal(value:unknown):Principal {
+function optionalFlag(value:unknown):boolean{if(value===undefined)return false;if(typeof value!=='boolean')throw new ApiError(502,'INVALID_RESPONSE');return value;} export function decodePrincipal(value:unknown):Principal {
   const v=object(value),waitingEnabled=optionalFlag(v.ticket_waiting_actions_enabled),waitingRecovery=optionalFlag(v.ticket_waiting_action_draft_recovery_enabled),returnEnabled=optionalFlag(v.ticket_return_to_dispatch_enabled),returnRecovery=optionalFlag(v.ticket_return_to_dispatch_draft_recovery_enabled),unassign=optionalFlag(v.ticket_unassign_enabled),unassignRecovery=optionalFlag(v.ticket_unassign_draft_recovery_enabled),interval=v.polling_interval_ms,expires=text(v.expires_epoch_ms),revision=nullable(v.authorization_revision),manual=optionalFlag(v.manual_review_enabled),recovery=optionalFlag(v.manual_review_draft_recovery_enabled),manualReports=optionalFlag(v.manual_reports_enabled),reporterCandidates=optionalFlag(v.reporter_candidates_enabled),manualReportRecovery=optionalFlag(v.manual_report_draft_recovery_enabled),followUp=optionalFlag(v.follow_up_schedules_enabled),followUpRecovery=optionalFlag(v.follow_up_schedule_draft_recovery_enabled);
+  const loginRef=nullable(v.login_ref);
+  if(loginRef!==null&&!/^[0-9a-f]{64}$/u.test(loginRef))throw new ApiError(502,'INVALID_RESPONSE');
   if(typeof v.source_group_directory_enabled!=='boolean'||typeof v.internal_notes_enabled!=='boolean'||typeof v.ticket_self_handling_enabled!=='boolean'||typeof v.ticket_conversation_self_handling_enabled!=='boolean'||typeof v.ticket_conversation_draft_recovery_enabled!=='boolean'||typeof v.ticket_staff_completion_enabled!=='boolean'||typeof v.draft_recovery_enabled!=='boolean'||typeof v.staff_completion_draft_recovery_enabled!=='boolean'||typeof v.conversation_workspace_enabled!=='boolean'||typeof v.conversation_draft_recovery_enabled!=='boolean'||typeof v.incident_candidate_workspace_enabled!=='boolean'||typeof v.incident_candidate_draft_recovery_enabled!=='boolean'||typeof v.logout_enabled!=='boolean'
     ||(followUpRecovery&&!followUp)||(unassignRecovery&&!unassign)||(recovery&&!manual)||(reporterCandidates&&!manualReports)||(manualReportRecovery&&!manualReports)||typeof v.realtime_sse_enabled!=='boolean'||typeof v.realtime_sse_available!=='boolean'||typeof interval!=='number'||!Number.isInteger(interval)||interval<1000||interval>300000
     ||!/^(0|[1-9][0-9]{0,18})$/u.test(expires)||BigInt(expires)>9223372036854775807n||v.sse_endpoint!==(v.realtime_sse_enabled?'/api/realtime/events?scope=workbench':null)
@@ -228,7 +270,7 @@ function optionalFlag(value:unknown):boolean{if(value===undefined)return false;i
     activity={activity_enabled:v.activity_enabled,activity_limits:expected};
   }
   return {...activity,current_profile_available:optionalFlag(v.current_profile_available),web_reports_enabled:optionalFlag(v.web_reports_enabled),media_employee_read_enabled:optionalFlag(v.media_employee_read_enabled),board_actions_enabled:optionalFlag(v.board_actions_enabled),workbench_search_enabled:optionalFlag(v.workbench_search_enabled),workbench_reminders_enabled:reminders,reminders_endpoint:reminders?'/api/workbench/reminders':null,supplement_follow_up_enabled:supplement,supplement_follow_up_draft_recovery_enabled:supplementRecovery,incident_delivery_control_enabled:optionalFlag(v.incident_delivery_control_enabled),incident_delivery_control_draft_recovery_enabled:optionalFlag(v.incident_delivery_control_draft_recovery_enabled),workbench_follow_enabled:follow,workbench_follow_draft_recovery_enabled:followRecovery,notification_exceptions_enabled:optionalFlag(v.notification_exceptions_enabled),incident_owner_transfer_enabled:optionalFlag(v.incident_owner_transfer_enabled),incident_owner_transfer_draft_recovery_enabled:optionalFlag(v.incident_owner_transfer_draft_recovery_enabled),incident_public_progress_enabled:optionalFlag(v.incident_public_progress_enabled),incident_public_progress_draft_recovery_enabled:optionalFlag(v.incident_public_progress_draft_recovery_enabled),incident_internal_notes_enabled:optionalFlag(v.incident_internal_notes_enabled),incident_internal_note_draft_recovery_enabled:optionalFlag(v.incident_internal_note_draft_recovery_enabled),assignment_history_enabled:optionalFlag(v.assignment_history_enabled),ticket_waiting_actions_enabled:waitingEnabled,ticket_waiting_action_draft_recovery_enabled:waitingRecovery,ticket_return_to_dispatch_enabled:returnEnabled,ticket_return_to_dispatch_draft_recovery_enabled:returnRecovery,personal_read_enabled:optionalFlag(v.personal_read_enabled),principal_id:id(v.principal_id),display_name:text(v.display_name),roles:strings(v.roles),ticket_round_notifications_enabled:optionalFlag(v.ticket_round_notifications_enabled),follow_up_schedules_enabled:followUp,follow_up_schedule_receipt_enabled:optionalFlag(v.follow_up_schedule_receipt_enabled),follow_up_schedule_draft_recovery_enabled:followUpRecovery,ticket_reopen_rounds_enabled:optionalFlag(v.ticket_reopen_rounds_enabled),ticket_reopen_draft_recovery_enabled:optionalFlag(v.ticket_reopen_draft_recovery_enabled),ticket_unassign_enabled:unassign,ticket_unassign_draft_recovery_enabled:unassignRecovery,ticket_takeover_completion_enabled:optionalFlag(v.ticket_takeover_completion_enabled),ticket_takeover_completion_draft_recovery_enabled:optionalFlag(v.ticket_takeover_completion_draft_recovery_enabled),ticket_takeover_enabled:optionalFlag(v.ticket_takeover_enabled),ticket_takeover_draft_recovery_enabled:optionalFlag(v.ticket_takeover_draft_recovery_enabled),ticket_assignment_enabled:optionalFlag(v.ticket_assignment_enabled),ticket_assignment_draft_recovery_enabled:optionalFlag(v.ticket_assignment_draft_recovery_enabled),csrf_token:nullable(v.csrf_token),source_group_directory_enabled:v.source_group_directory_enabled,internal_notes_enabled:v.internal_notes_enabled,ticket_self_handling_enabled:v.ticket_self_handling_enabled,ticket_conversation_self_handling_enabled:v.ticket_conversation_self_handling_enabled,ticket_conversation_draft_recovery_enabled:v.ticket_conversation_draft_recovery_enabled,ticket_staff_completion_enabled:v.ticket_staff_completion_enabled,draft_recovery_enabled:v.draft_recovery_enabled,closure_draft_recovery_enabled:optionalFlag(v.closure_draft_recovery_enabled),staff_completion_draft_recovery_enabled:v.staff_completion_draft_recovery_enabled,manual_review_resolve_and_start_enabled:optionalFlag(v.manual_review_resolve_and_start_enabled),manual_review_enabled:manual,manual_review_draft_recovery_enabled:recovery,manual_reports_enabled:manualReports,reporter_candidates_enabled:reporterCandidates,manual_report_draft_recovery_enabled:manualReportRecovery,conversation_inbox_enabled:optionalFlag(v.conversation_inbox_enabled),conversation_workspace_enabled:v.conversation_workspace_enabled,conversation_draft_recovery_enabled:v.conversation_draft_recovery_enabled,incident_candidate_workspace_enabled:v.incident_candidate_workspace_enabled,incident_candidate_draft_recovery_enabled:v.incident_candidate_draft_recovery_enabled,logout_enabled:v.logout_enabled,
-    realtime_sse_enabled:v.realtime_sse_enabled,realtime_sse_available:v.realtime_sse_available,sse_endpoint:v.realtime_sse_enabled?'/api/realtime/events?scope=workbench':null,polling_interval_ms:interval,expires_epoch_ms:expires,authorization_revision:revision};
+    realtime_sse_enabled:v.realtime_sse_enabled,realtime_sse_available:v.realtime_sse_available,sse_endpoint:v.realtime_sse_enabled?'/api/realtime/events?scope=workbench':null,polling_interval_ms:interval,expires_epoch_ms:expires,authorization_revision:revision,login_ref:loginRef};
 }
 function version(value:unknown):number {if(typeof value!=='number'||!Number.isSafeInteger(value)||value<1||value>2147483647)throw new ApiError(502,'INVALID_RESPONSE');return value;}
 function decodeTicketContext(value:unknown,ticketId:string):TicketCommandContext {
@@ -279,10 +321,9 @@ async function get<T>(path:string,signal:AbortSignal,decode:(value:unknown,respo
   requireCurrentRead(epoch,signal);
   // A credible HTTP authorization rejection fences cached authority even if its error body cannot be decoded.
   if([401,403,404].includes(response.status))return rejectAuthorization(response);
-  if(!response.headers.get('content-type')?.startsWith('application/json'))throw new ApiError(response.ok?502:response.status,'INVALID_RESPONSE');
-  const value:unknown=await response.json();
+  const value:unknown=await readWorkbenchJson(response,()=>new ApiError(response.ok?502:response.status,'INVALID_RESPONSE'));
   requireCurrentRead(epoch,signal);
-  if(!response.ok){const v=object(value),e=object(v.error);throw new ApiError(response.status,text(e.code),response.headers.get('x-request-id')??undefined);}
+  if(!response.ok){const v=object(value),e=object(v.error);throw new ApiError(response.status,text(e.code),response.headers.get('x-request-id')??undefined,isRetryableStorage503(response,value));}
   return decode(value,response);
   }catch(error){requireCurrentRead(epoch,signal);throw error;}
 }
@@ -308,14 +349,13 @@ async function checkClaimReplayFailure(response:Response,ticketId:string,command
     try{await api.ticketCommandContext(ticketId,signal);}
     catch(error){if(error instanceof ApiError&&[401,403,404].includes(error.status))throw error;throw new UnconfirmedClaimReplay();}
   }
-  if(response.headers.get('content-type')?.startsWith('application/json')){
-    const value:unknown=await response.json().catch(()=>null);
-    if(value&&typeof value==='object'&&'ok'in value&&value.ok===false&&'replayed'in value&&typeof value.replayed==='boolean'&&'error'in value){
-      const failure=value.error;
-      if(failure&&typeof failure==='object'&&'retryable'in failure&&failure.retryable===false
-        &&'code'in failure&&typeof failure.code==='string'&&/^P2_016_[A-Z0-9_]{1,64}$/u.test(failure.code)){
-        throw new ConfirmedClaimRejection(response.status,failure.code,commandId);
-      }
+  const value=await readWorkbenchJson(response).catch(()=>null);
+  if(isRetryableStorage503(response,value))throw new RetryableStorageOutcome();
+  if(value&&typeof value==='object'&&'ok'in value&&value.ok===false&&'replayed'in value&&typeof value.replayed==='boolean'&&'error'in value){
+    const failure=value.error;
+    if(failure&&typeof failure==='object'&&'retryable'in failure&&failure.retryable===false
+      &&'code'in failure&&typeof failure.code==='string'&&/^P2_016_[A-Z0-9_]{1,64}$/u.test(failure.code)){
+      throw new ConfirmedClaimRejection(response.status,failure.code,commandId);
     }
   }
   throw new UnconfirmedClaimReplay();
@@ -328,9 +368,9 @@ export async function postTicketCommand<T>(ticketId:string,action:string,command
         headers:{accept:'application/json','content-type':'application/json','idempotency-key':command.client_command_id,'if-match':'"'+command.expected_version+'"',...(csrfToken?{'x-csrf-token':csrfToken}:{})},body:JSON.stringify(action==='dismiss'?('reason_code' in command&&['FALSE_REPORT_OR_TEST','DUPLICATE','NOT_IT_SCOPE','REPORTER_WITHDREW','REPORTER_UNREACHABLE','OTHER'].includes(command.reason_code)?command:{client_command_id:command.client_command_id,expected_version:command.expected_version,reason_code:'OTHER',note:'note' in command?command.note:null}):command)});
       current();if(checkingClaim&&!response.ok)return await checkClaimReplayFailure(response,ticketId,command.client_command_id,signal);
       if([401,403,404].includes(response.status))return await rejectAuthorization(response);
-      if(!response.headers.get('content-type')?.startsWith('application/json'))throw new UnknownCommandOutcome();
-      const v=object(await response.json());current();
+      const v=object(await readWorkbenchJson(response));current();
       if(!response.ok){
+        if(isRetryableStorage503(response,v))throw new RetryableStorageOutcome();
         const code=text(object(v.error).code);
         if(!/^[A-Z][A-Z0-9_]{0,100}$/u.test(code))throw new UnknownCommandOutcome();
         // A durable FAILED receipt is a known refusal. An unstructured server failure may follow a commit.
@@ -339,7 +379,7 @@ export async function postTicketCommand<T>(ticketId:string,action:string,command
       }
       if(v.ok!==true||id(v.ticket_id)!==ticketId||typeof v.replayed!=='boolean'||v.control_event_id!==null)throw new UnknownCommandOutcome();
       return decode(v);
-    }catch(error){current();if(error instanceof UnconfirmedClaimReplay||error instanceof ApiError&&([401,403,404].includes(error.status)||error.code!=='INVALID_RESPONSE'))throw error;throw new UnknownCommandOutcome();}
+    }catch(error){current();if(error instanceof UnconfirmedClaimReplay||error instanceof RetryableStorageOutcome||error instanceof ApiError&&([401,403,404].includes(error.status)||error.code!=='INVALID_RESPONSE'))throw error;throw new UnknownCommandOutcome();}
 
 }
 async function postFollow(requested:FollowItem,command:WorkbenchFollowCommand,csrfToken:string|null,signal:AbortSignal):Promise<WorkbenchFollowResult>{
@@ -350,16 +390,16 @@ async function postFollow(requested:FollowItem,command:WorkbenchFollowCommand,cs
       headers:{accept:'application/json','content-type':'application/json','idempotency-key':command.client_command_id,'if-match':'"'+command.expected_follow_version+'"',...(csrfToken?{'x-csrf-token':csrfToken}:{})},body:JSON.stringify(command)});
     current();
     if([401,403,404].includes(response.status))return await rejectAuthorization(response);
-    if(!response.headers.get('content-type')?.startsWith('application/json'))throw new UnknownCommandOutcome();
-    const value:unknown=await response.json();current();
+    const value:unknown=await readWorkbenchJson(response);current();
     if(!response.ok){
+      if(isRetryableStorage503(response,value))throw new RetryableStorageOutcome();
       const code=text(object(object(value).error).code);
       if(response.status<500&&/^[A-Z][A-Z0-9_]{0,127}$/u.test(code))throw new ApiError(response.status,code);
       throw new UnknownCommandOutcome();
     }
     if(response.status!==200)throw new UnknownCommandOutcome();
     const result=decodeFollowResult(value);if(!matchesFollowResult(command,result,requested))throw new UnknownCommandOutcome();return result;
-  }catch(error){current();if(error instanceof ApiError&&error.code!=='INVALID_RESPONSE')throw error;throw new UnknownCommandOutcome();}
+  }catch(error){current();if(error instanceof RetryableStorageOutcome||error instanceof ApiError&&error.code!=='INVALID_RESPONSE')throw error;throw new UnknownCommandOutcome();}
 }
 export const api={
   profile:(signal:AbortSignal)=>get('/api/workbench/profile',signal,value=>{const v=object(value);if(Object.keys(v).length!==2||!Object.hasOwn(v,'name')||!Object.hasOwn(v,'department'))throw new ApiError(502,'INVALID_RESPONSE');return {name:nullable(v.name),department:nullable(v.department)};}),
@@ -386,11 +426,10 @@ export const api={
     try{
       const response=await fetch('/api/tickets/'+encodeURIComponent(ticketId)+'/supplement-follow-up',{method:'POST',signal,credentials:'same-origin',redirect:'error',cache:'no-store',headers:{accept:'application/json','content-type':'application/json','idempotency-key':command.client_command_id,...(csrfToken?{'x-csrf-token':csrfToken}:{})},body:JSON.stringify(command)});
       current();if([401,403,404].includes(response.status))return await rejectAuthorization(response);
-      if(!response.headers.get('content-type')?.startsWith('application/json'))throw new UnknownCommandOutcome();
-      const value:unknown=await response.json();current();
-      if(!response.ok){const code=text(object(object(value).error).code);if(/^P2_016_[A-Z][A-Z0-9_]{0,55}$/u.test(code)&&(response.status<500||code==='P2_016_DISABLED'))throw new ApiError(response.status,code);throw new UnknownCommandOutcome();}
+      const value:unknown=await readWorkbenchJson(response);current();
+      if(!response.ok){if(isRetryableStorage503(response,value))throw new RetryableStorageOutcome();const code=text(object(object(value).error).code);if(/^P2_016_[A-Z][A-Z0-9_]{0,55}$/u.test(code)&&(response.status<500||code==='P2_016_DISABLED'))throw new ApiError(response.status,code);throw new UnknownCommandOutcome();}
       if(response.status!==200)throw new UnknownCommandOutcome();return decodeSupplementResult(value,ticketId,command.client_command_id,command);
-    }catch(error){current();if(error instanceof ApiError&&error.code!=='INVALID_RESPONSE')throw error;throw new UnknownCommandOutcome();}
+    }catch(error){current();if(error instanceof RetryableStorageOutcome||error instanceof ApiError&&error.code!=='INVALID_RESPONSE')throw error;throw new UnknownCommandOutcome();}
   },
   follow:postFollow,
   followReceipt:(requested:FollowItem,commandId:string,signal:AbortSignal):Promise<WorkbenchFollowReceipt>=>get('/api/workbench/items/'+encodeURIComponent(requested.kind)+'/'+encodeURIComponent(requested.id)+'/follow/commands/'+encodeURIComponent(commandId),signal,value=>{
@@ -550,12 +589,11 @@ export const api={
         catch(error){if(error instanceof ConfirmedManualReportRejection)throw error;}
       }
       if([401,403,404].includes(response.status))return await rejectAuthorization(response);
-      if(!response.headers.get('content-type')?.startsWith('application/json'))throw new UnknownCommandOutcome();
-      const value:unknown=await response.json(),v=object(value);
-      if(!response.ok){const e=object(v.error),code=text(e.code);if(!/^P2_016_[A-Z][A-Z0-9_]{0,55}$/u.test(code))throw new UnknownCommandOutcome();
+      const value:unknown=await readWorkbenchJson(response),v=object(value);
+      if(!response.ok){if(isRetryableStorage503(response,v))throw new RetryableStorageOutcome();const e=object(v.error),code=text(e.code);if(!/^P2_016_[A-Z][A-Z0-9_]{0,55}$/u.test(code))throw new UnknownCommandOutcome();
         if(response.status<500||v.ok===false&&typeof v.replayed==='boolean'&&e.retryable===false||code==='P2_016_DISABLED')throw new ApiError(response.status,code);throw new UnknownCommandOutcome();}
       const result=decodeManualReportResult(v,command.client_command_id);if(result.source!==command.source||result.reporter_verification!==(command.reporter.verification==='VERIFIED_SELECTION'?'VERIFIED':'UNVERIFIED')||response.status!==(result.replayed?200:202))throw new UnknownCommandOutcome();return result;
-    }catch(error){if(error instanceof ApiError&&([401,403,404].includes(error.status)||error.code!=='INVALID_RESPONSE'))throw error;throw new UnknownCommandOutcome();}
+    }catch(error){if(error instanceof RetryableStorageOutcome||error instanceof ApiError&&([401,403,404].includes(error.status)||error.code!=='INVALID_RESPONSE'))throw error;throw new UnknownCommandOutcome();}
   },
   relatedConversations:(ticketId:string,cursor:string|null,signal:AbortSignal):Promise<P2016RelatedConversationPage>=>get('/api/tickets/'+encodeURIComponent(ticketId)+'/related-conversations?'+new URLSearchParams({limit:'20',...(cursor?{cursor}:{})}),signal,value=>{
     const v=object(value);if(Object.keys(v).length!==2||!Array.isArray(v.items)||v.items.length>20)throw new ApiError(502,'INVALID_RESPONSE');
@@ -641,19 +679,18 @@ export const api={
         method:'POST',signal,credentials:'same-origin',redirect:'error',cache:'no-store',
         headers:{accept:'application/json','content-type':'application/json','idempotency-key':command.client_command_id,'if-match':'"'+command.expected_row_version+'"',...(csrfToken?{'x-csrf-token':csrfToken}:{})},body:JSON.stringify(command)});
       if([401,403,404].includes(response.status))return await rejectAuthorization(response);
-      if(!response.headers.get('content-type')?.startsWith('application/json'))throw new UnknownCommandOutcome();
-      const v=object(await response.json());
-      if(!response.ok){const code=text(object(v.error).code);if(!/^[A-Z][A-Z0-9_]{0,100}$/u.test(code))throw new UnknownCommandOutcome();if(response.status<500||code==='P2_016_DISABLED')throw new ApiError(response.status,code);throw new UnknownCommandOutcome();}
+      const v=object(await readWorkbenchJson(response));
+      if(!response.ok){if(isRetryableStorage503(response,v))throw new RetryableStorageOutcome();const code=text(object(v.error).code);if(!/^[A-Z][A-Z0-9_]{0,100}$/u.test(code))throw new UnknownCommandOutcome();if(response.status<500||code==='P2_016_DISABLED')throw new ApiError(response.status,code);throw new UnknownCommandOutcome();}
       if(v.ok!==true||typeof v.replayed!=='boolean')throw new UnknownCommandOutcome();
       const group=decodeGroup(v.group);
       if(group.ref!==ref||group.row_version!==String(BigInt(command.expected_row_version)+1n)||group.display_name!==command.display_name.trim()||group.name_source!=='ADMIN_CONFIRMED')throw new UnknownCommandOutcome();
       return {ok:true,group,replayed:v.replayed};
-    }catch(error){if(error instanceof ApiError&&([401,403,404].includes(error.status)||error.code!=='INVALID_RESPONSE'))throw error;throw new UnknownCommandOutcome();}
+    }catch(error){if(error instanceof RetryableStorageOutcome||error instanceof ApiError&&([401,403,404].includes(error.status)||error.code!=='INVALID_RESPONSE'))throw error;throw new UnknownCommandOutcome();}
   },
 };
 export const statusLabels:Record<string,string>={NEW:'待接单',QUEUED:'待接单',ACCEPTED:'已领取',REOPENED:'重新报障',PENDING:'待复核',RECEIVED:'已受理待建单',WAITING_DESCRIPTION:'待补充报修信息',WAITING_TRIAGE:'待判断',FAILED:'受理处理失败',IN_PROGRESS:'处理中',WAITING_REQUESTER:'等待补充',WAITING_VENDOR:'等待厂商',RESOLVED:'已解决待确认',COMPLETED:'已完成',DISMISSED:'已关闭'};
 export const sourceLabels:Record<string,string>={WECOM_GROUP:'群聊报修',WECOM_DIRECT:'医小修私聊',YIXIAOXIU_WEB:'医小修',WEB_REQUEST:'医小修'};
 export function errorMessage(error:unknown):string {
-  if(error instanceof ApiError){if(error.code==='SEARCH_REFRESH_REQUIRED')return '事项资料已变化，请重新提交搜索或点击刷新。';if(error.status===401)return '会话已失效，请重新进入工作台。';if(error.status===403)return '当前账号无法执行此操作。';if(error.status===404)return '找不到这条事项，或您目前无法查看。';if(error.status===409)return '资料已被其他人修改，请重新读取后再保存。';return '服务请求失败（'+error.status+'），请重试。';}
+  if(error instanceof ApiError){if(error.retryableStorage)return RETRYABLE_STORAGE_READ_MESSAGE;if(error.code==='SEARCH_REFRESH_REQUIRED')return '事项资料已变化，请重新提交搜索或点击刷新。';if(error.status===401)return '会话已失效，请重新进入工作台。';if(error.status===403)return '当前账号无法执行此操作。';if(error.status===404)return '找不到这条事项，或您目前无法查看。';if(error.status===409)return '资料已被其他人修改，请重新读取后再保存。';return '服务请求失败（'+error.status+'），请重试。';}
   return '连接失败，暂时无法读取服务端数据。';
 }

@@ -21,7 +21,8 @@ function fixture(){
 }
 function context(path:string,method='GET',body:Record<string,unknown>={}):{value:Context;output:()=>unknown;close:()=>void}{
  const socket=new Socket(),request=new IncomingMessage(socket),response=new ServerResponse(request);request.method=method;let output:unknown;
- return {value:{request,response,url:new URL(path,'http://127.0.0.1'),authContext:{principal_id:randomUUID(),auth_method:'COOKIE',expires_epoch_ms:'253402271999000',csrf_token:'synthetic',public_origin:'http://127.0.0.1'},readJson:async()=>body,validateWriteRequest:()=>{throw Error('UNEXPECTED_WRITE_VALIDATION');},json:(_response,_status,value)=>{output=value;}},output:()=>output,close:()=>socket.destroy()};
+ const authContext:Context['authContext']&{session_id:string}={principal_id:randomUUID(),auth_method:'COOKIE',session_id:randomUUID(),expires_epoch_ms:'253402271999000',csrf_token:'synthetic',public_origin:'http://127.0.0.1'};
+ return {value:{request,response,url:new URL(path,'http://127.0.0.1'),authContext,readJson:async()=>body,validateWriteRequest:()=>{throw Error('UNEXPECTED_WRITE_VALIDATION');},json:(_response,_status,value)=>{output=value;}},output:()=>output,close:()=>socket.destroy()};
 }
 
 test('workspace default-off and closed command input reject before any new fact or command port access',async()=>{

@@ -6,7 +6,7 @@ import {Form as HForm,Input as HInput,Label as HLabel} from "@heroui/react";
 import {ToastFeedback,DraftStatus,useFeedbackState} from '../../app/ToastFeedback';
 import {useEffect,useRef,useState} from 'react';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
-import {api,ApiError,captureWorkbenchRead,errorMessage,workbenchTransportWritable} from '../../api/client';
+import {api,ApiError,captureWorkbenchRead,errorMessage,unknownCommandMessage,workbenchTransportWritable} from '../../api/client';
 import type {Principal} from '../../api/client';
 import {clearSessionAuthorization,clearTicketAuthorization} from '../../app/authorization';
 import {DraftError,subscribeDrafts} from '../drafts/encrypted-drafts';
@@ -89,7 +89,7 @@ export function SharedFollowUp({ticketId,principal,onBlockedChange}:{ticketId:st
     if(!cleaned){setState('unknown');setMessage('本次操作已被拒绝，但仍有恢复记录待核对；请先只读核对当前操作。');return;}
     setState(error.status===409?'conflict':'denied');setMessage(error.status===409?'安排或工单已变化，请重新读取后确认新的操作。':'操作被拒绝：'+errorMessage(error));refresh();
    }
-   else{setOpaque(command.client_command_id);setState('unknown');setMessage(dispatched?'结果未知：保留原操作，请只读核对；不会再次发送。':'草稿未能保存：本次没有提交，你的输入还在。检查浏览器存储后重试。');}
+   else{setOpaque(command.client_command_id);setState('unknown');setMessage(dispatched?unknownCommandMessage(error,'结果未知：保留原操作，请只读核对；不会再次发送。'):'草稿未能保存：本次没有提交，你的输入还在。检查浏览器存储后重试。');}
   }finally{if(generation.current===token)request.current=null;}
  }
  function submit(action:'SET'|'CANCEL'){

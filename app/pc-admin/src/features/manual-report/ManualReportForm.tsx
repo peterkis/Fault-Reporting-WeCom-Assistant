@@ -16,7 +16,7 @@ import {ToastFeedback,DraftStatus,useFeedbackState} from '../../app/ToastFeedbac
 import {useEffect,useRef,useState} from 'react';
 import {useNavigate,useSearchParams} from 'react-router';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
-import {api,ApiError,ConfirmedManualReportRejection,errorMessage,workbenchTransportWritable} from '../../api/client';
+import {api,ApiError,ConfirmedManualReportRejection,errorMessage,unknownCommandMessage,workbenchTransportWritable} from '../../api/client';
 import type {Principal} from '../../api/client';
 import type {ManualReportAdmissionCommand,ManualReportAdmissionResult} from '../../contracts/workbench-manual-report-browser-contracts.mjs';
 import type {WorkbenchReporterCandidate,WorkbenchReporterCandidates} from '../../../../../contracts/workbench_reporter_candidates_contracts';
@@ -108,7 +108,7 @@ function OrdinaryManualReportForm({principal,initialValue,onSelf,onBlockedChange
       if(error instanceof ApiError&&[401,403,404].includes(error.status)){deny(error);return;}
       if(error instanceof ApiError){await draft.knownFailure(command.client_command_id).catch(()=>{});setPending(null);setState('denied');setMessage('受理被拒绝，输入已保留：'+errorMessage(error));}
       else if(!dispatched){setPending(null);setState('denied');setMessage('草稿未能保存：本次没有提交，你的输入还在。检查浏览器存储后重试。');}
-      else{setState('unknown');setPending(command);setMessage('结果未知：报修可能已受理。原内容和操作标识保持不变，请只读核对。');}
+      else{setState('unknown');setPending(command);setMessage(unknownCommandMessage(error,'结果未知：报修可能已受理。原内容和操作标识保持不变，请只读核对。'));}
     }finally{if(request.current===controller)request.current=null;}
   }
   async function check(){

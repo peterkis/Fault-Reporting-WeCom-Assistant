@@ -7,7 +7,7 @@ import {WorkbenchSelect} from "../../app/WorkbenchSelect";
 import {ToastFeedback,DraftStatus,useFeedbackState} from '../../app/ToastFeedback';
 import {useEffect,useRef,useState} from 'react';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
-import {api,ApiError,errorMessage,captureWorkbenchRead} from '../../api/client';
+import {api,ApiError,errorMessage,captureWorkbenchRead,unknownCommandMessage} from '../../api/client';
 import type {Principal} from '../../api/client';
 import {clearSessionAuthorization} from '../../app/authorization';
 import {reviewStartApi} from './start-client';
@@ -73,7 +73,7 @@ export function ReviewStartControls({principal,reviewId,value,available,request,
       if(error instanceof ApiError){if([401,403,404].includes(error.status)){if(bootstrap&&error.status===403)void clearSessionAuthorization(client,principal.principal_id,403,'revoked');else deny(error);return;}
         try{await draft.knownFailure(command.client_command_id);current();}catch{setCleanupBlocked(true);}
         if(!mounted.current||generation.current!==token)return;setState('failed');setMessage('此次操作未完成：'+errorMessage(error)+'。您的选择已保留。请核对原操作，再核对后重新操作。');
-      }else{setState(submitted?'unknown':'failed');setMessage(submitted?'结果未知：您的选择已保留。不会自动提交，请明确核对原操作。':'草稿未能保存：本次没有提交，你的输入还在。检查浏览器存储后重试。');}
+      }else{setState(submitted?'unknown':'failed');setMessage(submitted?unknownCommandMessage(error,'结果未知：您的选择已保留。不会自动提交，请明确核对原操作。'):'草稿未能保存：本次没有提交，你的输入还在。检查浏览器存储后重试。');}
       void context.refetch();onRefresh();
     }finally{if(request.current===controller)request.current=null;}
   }

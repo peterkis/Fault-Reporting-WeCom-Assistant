@@ -5,7 +5,7 @@ import {Checkbox as HCheckbox,Form as HForm,Label as HLabel,TextArea as HTextAre
 import {ToastFeedback,DraftStatus,useFeedbackState} from '../../app/ToastFeedback';
 import {useEffect,useRef,useState} from 'react';
 import {useInfiniteQuery,useQueryClient} from '@tanstack/react-query';
-import {api,ApiError,captureWorkbenchRead,errorMessage,workbenchTransportWritable} from '../../api/client';
+import {api,ApiError,captureWorkbenchRead,errorMessage,unknownCommandMessage,workbenchTransportWritable} from '../../api/client';
 import type {Principal} from '../../api/client';
 import {clearSessionAuthorization} from '../../app/authorization';
 import {useAuthorizedDraft} from '../drafts/use-note-draft';
@@ -77,7 +77,7 @@ export function IncidentPublicProgress({principal,detail,otherBlocked,onBlockedC
       try{cleaned=await draft.knownFailure(op.body.client_command_id);}catch{/* retain the receipt entry if cleanup failed */}
       try{requireCurrent();}catch{return;}
       if(cleaned)setReceiptIntent(null);
-      setPending(null);known.current=false;knownFailed.current=true;knownFor.current=op.body.client_command_id;setState('failed');setReview(true);setMessage('原操作明确未成功：'+errorMessage(error)+'。你的输入还在，查看最新内容后再提交。');refresh();}else{setState('unknown');setMessage('结果未确认：网络中断，暂不确定是否已提交。点击「核对结果」，不要重复提交。');}}
+      setPending(null);known.current=false;knownFailed.current=true;knownFor.current=op.body.client_command_id;setState('failed');setReview(true);setMessage('原操作明确未成功：'+errorMessage(error)+'。你的输入还在，查看最新内容后再提交。');refresh();}else{setState('unknown');setMessage(unknownCommandMessage(error,'结果未确认：网络中断，暂不确定是否已提交。点击「核对结果」，不要重复提交。'));}}
     finally{if(request.current===controller)request.current=null;}
   };
   // Codex review: an outcome already confirmed (committed, or failed) stays on screen when a later lookup fails, finds no receipt or

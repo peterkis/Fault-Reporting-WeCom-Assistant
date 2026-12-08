@@ -39,6 +39,14 @@ function loadModule(name:string,dependencies:Record<string,unknown>,globals:Reco
   return exports;
 }
 
+function loadApiClient(globals:Record<string,unknown>={}){
+  return loadModule('../../api/client',{
+    '../../../../shared/workbench-search-contracts.mjs':{},'../../../../shared/workbench-web-report-browser-contracts.mjs':{},
+    '../contracts/workbench-follow-browser-contracts.mjs':{},'../features/supplement-follow-up/client':{},
+    '../contracts/workbench-assignment-history-browser-contracts.mjs':{},'../contracts/workbench-manual-report-browser-contracts.mjs':{},
+  },{crypto,...globals});
+}
+
 function setup(){
   // Each mounted copy owns a layout effect. Rendering an unchanged sibling must not run its cleanup.
   const effects=new Map<string,{deps:readonly unknown[];cleanup:void|(()=>void)}>();
@@ -329,20 +337,26 @@ test('37A PR1 follow replay expires to an opaque receipt and revoking its origin
 });
 
 test('37A PR1 Undo handlers register their actual inverse POST before transport and retain it for View',async()=>{
-  for(const operation of ['return','restoreTicket','restoreIntake','follow','restoreReview','followReview'] as const){
+  const client=loadApiClient() as {RetryableStorageOutcome:new()=>Error;unknownCommandMessage:(error:unknown,fallback:string,action:'undo')=>string};
+  const operations=['return','restoreTicket','restoreIntake','follow','restoreReview','followReview'] as const;
+  const cases=operations.flatMap(operation=>[
+    {operation,failure:new TypeError('response lost')},
+    {operation,failure:new client.RetryableStorageOutcome()},
+  ]);
+  for(const {operation,failure} of cases){
     const fromReview=operation==='restoreReview'||operation==='followReview';
     const purpose=operation==='return'?'return':operation==='follow'||operation==='followReview'?'follow':'restore';
     const item=fromReview?{...ticket,kind:'review',id:'review-a'}:operation==='restoreIntake'?{...ticket,kind:'intake',id:ticket.intake_id}:ticket;
     const subject=operation==='restoreReview'?{kind:'intake',id:item.intake_id}:item;
-    const scope={principal:'operator',kind:subject.kind,itemId:subject.id},store=recoveryStore();
-    const requested=fromReview?{kind:item.kind,id:item.id}:{kind:'intake',id:item.intake_id},toasts:{state:string;onAction:()=>void}[]=[];
+    const scope={principal:'operator',kind:subject.kind,itemId:subject.id},store=recoveryStore(undefined,client);
+    const requested=fromReview?{kind:item.kind,id:item.id}:{kind:'intake',id:item.intake_id},toasts:{state:string;message:string;onAction:()=>void}[]=[];
     const sent:{target:unknown;command:{client_command_id:string};registered:ReturnType<RecoveryStore['useCommandRecovery']>}[]=[];
     const post=async(target:unknown,command:{client_command_id:string})=>{
       sent.push({target,command,registered:store.useCommandRecovery(scope,purpose)});
-      throw new TypeError('response lost');
+      throw failure;
     };
     const handlers=loadModule('undo-actions',{
-      '../../api/client':{workbenchTransportWritable:()=>true,ApiError:RecoveryApiError,api:{
+      '../../api/client':{...client,workbenchTransportWritable:()=>true,api:{
         ticketCommandContext:async()=>({version:3,assignee_id:scope.principal,allowed_actions:['return-to-dispatch','restore']}),
         detail:async()=>({item:{attention:{follow_version:'3',following:true}}}),
         returnTicket:post,restoreClosedTicket:post,follow:post,
@@ -366,6 +380,7 @@ test('37A PR1 Undo handlers register their actual inverse POST before transport 
       else if(operation==='restoreReview')assert.equal(write.target,item.intake_id);
       else assert.equal(write.target,item.id);
       assert.equal(toasts.length,1);assert.equal(toasts[0]?.state,'unknown');
+      assert.match(toasts[0]?.message??'',failure instanceof client.RetryableStorageOutcome?/稍后重试.*查看/u:/连接中断/u);
       toasts[0]?.onAction();assert.ok(opened);
       const recovery=store.useCommandRecovery(scope,purpose);
       assert.ok(recovery?.unknown);assert.equal(recovery.intent.id,write.command.client_command_id);
@@ -412,11 +427,7 @@ test('37A PR4 a pre-ledger claim replay denial keeps the original command; only 
     sessions:[{session_id:crypto.randomUUID(),expected_row_version:1}]}};
   const denial={ok:false,error:{code:'P2_016_NOT_FOUND',retryable:false}};
   let response=()=>Response.json(denial,{status:404});
-  const transport=loadModule('../../api/client',{
-    '../../../../shared/workbench-search-contracts.mjs':{},'../../../../shared/workbench-web-report-browser-contracts.mjs':{},
-    '../contracts/workbench-follow-browser-contracts.mjs':{},'../features/supplement-follow-up/client':{},
-    '../contracts/workbench-assignment-history-browser-contracts.mjs':{},'../contracts/workbench-manual-report-browser-contracts.mjs':{},
-  },{crypto,fetch:async(path:string,options:{body:string})=>{
+  const transport=loadApiClient({fetch:async(path:string,options:{body:string})=>{
     assert.equal(path,'/api/tickets/'+ticketId+'/'+intent.action);
     assert.deepEqual(JSON.parse(options.body),intent.command);calls.push('POST');return response();
   }}) as {ApiError:new (status:number,code:string)=>Error;api:{ticketCommandContext:(id:string,signal:AbortSignal)=>Promise<unknown>;handleConversations:(id:string,action:string,body:ClaimIntent['command'],csrf:string,signal:AbortSignal,replay:boolean)=>Promise<unknown>}};

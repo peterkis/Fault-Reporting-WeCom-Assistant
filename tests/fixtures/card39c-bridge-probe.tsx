@@ -40,6 +40,7 @@ function syntheticPrincipal():Principal{
     roles:['ADMIN'],
     csrf_token:'synthetic-csrf',
     authorization_revision:'rev-1',
+    login_ref:null,
     expires_epoch_ms:String(Date.now()+3600_000),
     current_profile_available:true,
     realtime_sse_enabled:false,
