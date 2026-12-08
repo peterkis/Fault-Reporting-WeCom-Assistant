@@ -96,7 +96,7 @@ test('manual admission rolls back every business fact when logout finishes durin
         if(waiting)break;await new Promise(resolve=>setTimeout(resolve,10));
       }assert.ok(waiting,'the real intake INSERT is waiting inside the business savepoint');
       await fixture.pool.query("WITH clock AS MATERIALIZED (SELECT platform.physical_epoch_ms() AS epoch) UPDATE pilot_ticket.workbench_auth_session SET state='REVOKED',revoked_epoch_ms=clock.epoch,revoked_at=platform.local_from_epoch_ms(clock.epoch) FROM clock WHERE session_id=$1::uuid",[fixture.sessionId]);
-      await blocker.query('ROLLBACK');const response=await pending;assert.equal(response.status,503);assert.equal(object(object(await response.json()).error).code,'P2_016_FORBIDDEN');
+      await blocker.query('ROLLBACK');const response=await pending;assert.equal(response.status,403);assert.equal(object(object(await response.json()).error).code,'P2_016_FORBIDDEN');
       const after=await facts(fixture.pool);assert.deepEqual({...after,receipts:before.receipts},before);assert.equal(after.receipts,before.receipts+1,'only the existing failed ledger receipt remains');
     }finally{await blocker.query('ROLLBACK');blocker.release();await pending?.catch(()=>{});}
   },enabled);
@@ -118,7 +118,7 @@ test('manual admission rechecks creation authority after the final Session share
       let waiting=false;for(let attempt=0;attempt<200;attempt++){waiting=(await control.query("SELECT 1 FROM pg_stat_activity WHERE pid=$1 AND wait_event_type='Lock' AND $2=ANY(pg_blocking_pids(pid)) AND query LIKE '%FROM pilot_ticket.workbench_auth_session%' AND query LIKE '%FOR SHARE%'",[commandPid,sessionPid])).rowCount===1;if(waiting)break;await new Promise(resolve=>setTimeout(resolve,10));}assert.ok(waiting,'the same command backend must reach the original final Session FOR SHARE wait');
       console.log('T17_BOUND_LOCK_WAIT '+JSON.stringify({intake_pid:intakePid,session_pid:sessionPid,command_pid:commandPid,application_pool_max:fixture.pool.options.max,independent_control_pool_max:control.options.max,original_uuid:body.client_command_id}));
       const actor=fixture.principals[0];assert.ok(actor);await createPilotAccessService({pool:control}).upsertPrincipal({wecomUserId:actor.wecom_user_id,displayName:actor.display_name,roles:['HANDLER'],resolverTeamIds:[]});
-      await sessionLock.query('ROLLBACK');const response=await pending;assert.equal(response.status,503);assert.equal(object(object(await response.json()).error).code,'P2_016_FORBIDDEN');
+      await sessionLock.query('ROLLBACK');const response=await pending;assert.equal(response.status,403);assert.equal(object(object(await response.json()).error).code,'P2_016_FORBIDDEN');
       const after=await facts(fixture.pool);assert.deepEqual({...after,receipts:before.receipts},before);assert.equal((await fixture.pool.query('SELECT state FROM pilot_ticket.workbench_auth_session WHERE session_id=$1::uuid',[fixture.sessionId])).rows[0]?.state,'ACTIVE');
     }finally{await intakeLock.query('ROLLBACK');await sessionLock.query('ROLLBACK');intakeLock.release();sessionLock.release();await pending?.catch(()=>{});await control.end();}
   },enabled);

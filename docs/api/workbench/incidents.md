@@ -77,7 +77,7 @@ confirmed_scope=`LOCAL|BUILDING|CAMPUS|HOSPITAL_WIDE`，更广范围由 ADMIN �
 {"client_command_id":"22222222-2222-4222-8222-222222222222","expected_row_version":"3","reason_code":"RECOVERY_CONFIRMED"}
 ```
 
-成功为 200：`{ok:true,result_ref_type,result_ref_id,result_row_version,result_event_id,replayed}`。失败为 `{ok:false,error:{code,retryable:false},replayed}`，状态由 domain mapper 决定；常见 `P2_012_VERSION_CONFLICT/COMMAND_CONFLICT/FORBIDDEN/NOT_FOUND/SOURCE_NOT_FOUND` 及状态/关联/订阅错误。具体动作字段、枚举、长度及条件必需见 [IncidentCommand schema](../../../contracts/p2_012_incident_command.schema.json)，不要用一份宽松 body 模板发送所有动作。
+成功为 200：`{ok:true,result_ref_type,result_ref_id,result_row_version,result_event_id,replayed}`。确认业务失败按原业务码写入终态 `FAILED` 回执，其他非暂态回执后错误保持基线兜底写入 `FAILED / P2_012_COMMAND_FAILED`，返回 `{ok:false,error:{code,retryable:false},replayed}`，状态由 domain mapper 决定（含重放时保持各自 403/404/409/503 状态）；常见 `P2_012_VERSION_CONFLICT/COMMAND_CONFLICT/FORBIDDEN/NOT_FOUND/SOURCE_NOT_FOUND` 及状态/关联/订阅错误。命令与投递控制执行期间遇到暂态存储故障（`40P01`/`55P03`/`57014`/`40001`/`25P03` 或显式 `503 WORKBENCH_STORAGE_FAILED`）时回滚整笔事务且不写入终态 `FAILED` 回执，返回 `503 {"error":{"code":"WORKBENCH_STORAGE_FAILED","retryable":true}}`，原 UUID 可重新执行并重放。具体动作字段、枚举、长度及条件必需见 [IncidentCommand schema](../../../contracts/p2_012_incident_command.schema.json)，不要用一份宽松 body 模板发送所有动作。
 
 合成Incident命令成功响应：
 

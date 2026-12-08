@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { types as utilTypes } from 'node:util';
 
 export const TRANSIENT_STORAGE_SQLSTATES = Object.freeze([
@@ -126,4 +127,25 @@ export function isTransientStorageFailure(error: unknown): boolean {
     if (code === WORKBENCH_STORAGE_FAILED_CODE && ownDataProperty(node, 'status') === 503) return true;
     return false;
   });
+}
+
+interface CommandTransientStorageScope {
+  active: boolean;
+}
+
+const commandTransientStorage = new AsyncLocalStorage<CommandTransientStorageScope>();
+
+export async function withCommandTransientStorage<Result>(operation: () => Promise<Result>): Promise<Result> {
+  const scope: CommandTransientStorageScope = { active: true };
+  return commandTransientStorage.run(scope, async () => {
+    try {
+      return await operation();
+    } finally {
+      scope.active = false;
+    }
+  });
+}
+
+export function propagateCommandTransientStorage(error: unknown): void {
+  if (commandTransientStorage.getStore()?.active === true && isTransientStorageFailure(error)) throw error;
 }

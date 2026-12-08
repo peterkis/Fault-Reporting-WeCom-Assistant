@@ -1,5 +1,6 @@
 import type {LockedWorkerParents} from './p2-015-rule-first-orchestrator.mjs';
 import type { PostgresTransaction, PostgresPool } from './platform/postgres-pool.mjs';
+import { propagateCommandTransientStorage } from './platform/transient-storage-failure.mjs';
 import type { LocalDateTime } from '../../../contracts/time_contracts.js';
 import type { PilotTicketCore } from './p1-005-pilot-ticket-core.mjs';
 import type { CommunicationCommand, CommunicationDestination, CommunicationResult } from './p2-004-communication-core.mjs';
@@ -169,6 +170,7 @@ export function createSafeActionExecutor({ intakeDecisionPort, ticketCommandPort
           results.push({ action_id: action.id, action_type: action.action_type, result_ref_type: refType, result_ref_id: String(refId), replayed: result?.replayed === true });
         } catch (error) {
           if(error && typeof error==='object' && 'code' in error && error.code==='40P01')throw error;
+          propagateCommandTransientStorage(error);
           if (['REQUEST_ONE_DESCRIPTION','SEND_FIXED_ACKNOWLEDGEMENT','SEND_FIXED_SCOPE_NOTICE'].includes(action.action_type)) {
             await decisionStore.markAction({ transaction, action_id: action.id, state: 'FAILED', command_id: action.id,
               command_hash: commandHash, error_code: 'COMMUNICATION_PORT_FAILED', retryable: true,

@@ -1,4 +1,6 @@
 import {propagateCommandDeadlock} from './platform/postgres-pool.mjs';
+import {isNonProxyInstance,isTransientStorageFailure} from './platform/transient-storage-failure.mjs';
+import {WORKBENCH_ERROR_CODES,WorkbenchError} from './p2-006-workbench-query.mjs';
 import {appendAtRealtimeTail,recheckCommandPermission} from './workbench-realtime-tail.mjs';
 
 import type { PostgresPool, PostgresTransaction } from './platform/postgres-pool.mjs';
@@ -379,7 +381,16 @@ export function createAssignedCommunicationAuthorizer({controlService,featureFla
       const q=await transaction.query<{ assigned_principal_id: string }>('SELECT assigned_principal_id::text FROM conversation.assignment WHERE session_id=$1::uuid AND assignment_status=\'ASSIGNED\'',[command.session_id]);
       if(q.rowCount===1&&(q.rows[0] as { assigned_principal_id: string }).assigned_principal_id===principalId)return true;
       return actor?.admin_override===true&&principal.roles.includes('ADMIN')&&await authorization?.authorizeCommunication?.({transaction,command:{...command,actor_principal_id:principalId,session_id:command.session_id as string}})===true;
-    } catch(error) { propagateCommandDeadlock(error);return false; }
+    } catch(error) {
+      if(isNonProxyInstance(error,WorkbenchError)){
+        if(error.code===WORKBENCH_ERROR_CODES.storageFailed&&error.status===503)throw error;
+        return false;
+      }
+      if(isNonProxyInstance(error,ConversationControlError))return false;
+      propagateCommandDeadlock(error);
+      if(isTransientStorageFailure(error))throw error;
+      return false;
+    }
   };
 }
 

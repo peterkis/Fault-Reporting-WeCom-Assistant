@@ -47,7 +47,7 @@ test('S4 dev10 staff disposition maps Journey lock cancellation but not Journey 
    discoveries++;await owner.query("DO $guard$ BEGIN RAISE EXCEPTION '（合成）Journey discovery' USING ERRCODE='57014'; END $guard$");
   }
  });
- assert.equal(discoveries,1);await checkFailure(discovery.value,500);
+ assert.equal(discoveries,1);await checkFailure(discovery.value,503);
  await withParentTimeout(fixture.pool,async gate=>{
   const held=await gate.query(`SELECT j.id FROM intake.contact_journey j JOIN intake.channel_leg l ON l.journey_id=j.id
    JOIN pilot_ticket.ticket t ON t.source_intake_id=l.source_intake_id WHERE t.id=$1 FOR NO KEY UPDATE OF j`,[fixture.ticketId]);

@@ -529,6 +529,8 @@ function mapStorageError(error: unknown) {
   if (error instanceof CommunicationError) return publicError(error.code);
   if ((error as StorageError)?.message === COMMUNICATION_ERROR_CODES.schemaDrift) return publicError(COMMUNICATION_ERROR_CODES.schemaDrift);
   if ((error as StorageError)?.code === '23505' && (error as StorageError)?.constraint === 'communication_message_command_unique') return publicError(COMMUNICATION_ERROR_CODES.commandConflict);
+  if ((error as StorageError)?.code === '23503' && (error as StorageError)?.constraint === 'communication_message_reply_item_fk') return publicError(COMMUNICATION_ERROR_CODES.commandInvalid);
+  if ((error as StorageError)?.code === '22P05') return publicError(COMMUNICATION_ERROR_CODES.commandInvalid);
   return publicError(COMMUNICATION_ERROR_CODES.storageFailed, true);
 }
 
@@ -580,20 +582,19 @@ export function createCommunicationService({
           if(!supplementReplyBinding||!reporterPrivateReplies)return publicError(COMMUNICATION_ERROR_CODES.senderUnauthorized);
           await supplementReplyBinding.prepare({transaction,command:normalized,actor});
         }
-        const context = await loadSessionAndThread(transaction, normalized,{checkVersion:!reporterPrivateReplies});
+        const context = await loadSessionAndThread(transaction, normalized,{checkVersion:false});
         if (context.ok === false) return context;
         if (await authorizeCommand({ transaction, command: normalized, actor, ...context }) !== true) return publicError(COMMUNICATION_ERROR_CODES.senderUnauthorized);
         const bindingContext={transaction,command:normalized,actor,...context};
         if(normalized.follow_up_target&&await supplementReplyBinding?.authorize(bindingContext)!==true)return publicError(COMMUNICATION_ERROR_CODES.senderUnauthorized);
-        if(reporterPrivateReplies){
-          const existing=await readExistingCommand(transaction,normalized,requiredUuid(actor.principal_id));
-          if(existing!==null){if(normalized.follow_up_target&&'message_id' in existing)await supplementReplyBinding?.record(bindingContext,existing);return existing;}
-          if(context.session.row_version!==normalized.expected_row_version)return publicError(COMMUNICATION_ERROR_CODES.sessionVersionConflict);
-          if(normalized.reply_to_item_id!==null){
-            const quote=await transaction.query(`SELECT id FROM conversation.item WHERE id=$1::uuid AND session_id=$2::uuid
-              AND visibility='EXTERNAL' AND retention_until>platform.local_now()`,[normalized.reply_to_item_id,normalized.session_id]);
-            if(quote.rowCount!==1)fail();
-          }
+        const actorPrincipalId=normalized.sender_kind==='AGENT'?requiredUuid(actor?.principal_id):undefined;
+        const existing=await readExistingCommand(transaction,normalized,actorPrincipalId);
+        if(existing!==null){if(normalized.follow_up_target&&'message_id' in existing)await supplementReplyBinding?.record(bindingContext,existing);return existing;}
+        if(context.session.row_version!==normalized.expected_row_version)return publicError(COMMUNICATION_ERROR_CODES.sessionVersionConflict);
+        if(reporterPrivateReplies&&normalized.reply_to_item_id!==null){
+          const quote=await transaction.query(`SELECT id FROM conversation.item WHERE id=$1::uuid AND session_id=$2::uuid
+            AND visibility='EXTERNAL' AND retention_until>platform.local_now()`,[normalized.reply_to_item_id,normalized.session_id]);
+          if(quote.rowCount!==1)fail();
         }
         const resolved = reporterPrivateReplies&&normalized.purpose==='HUMAN_REPLY'?await persistedReporterDestination(transaction,context,normalized):await destinationResolver({ command: normalized, ...context });
         const result=await appendCommunication({ transaction, command: normalized, actor, resolvedDestinations: resolved });
@@ -610,13 +611,12 @@ export function createCommunicationService({
       const normalized = normalizeCommunicationCommand(withOverrides(command, { sender_kind: senderKind, purpose: 'INTERNAL_NOTE', message_type: 'text', visibility: 'INTERNAL' }));
       validateRetentionBoundary(normalized);
       return withTransaction(pool, async (transaction) => {
-        const context = await loadSessionAndThread(transaction, normalized,{checkVersion:!reporterPrivateReplies});
+        const context = await loadSessionAndThread(transaction, normalized,{checkVersion:false});
         if (context.ok === false) return context;
         if (await authorizeCommand({ transaction, command: normalized, actor, ...context }) !== true) return publicError(COMMUNICATION_ERROR_CODES.senderUnauthorized);
-        if(reporterPrivateReplies){
-          const existing=await readExistingCommand(transaction,normalized,requiredUuid(actor.principal_id));if(existing!==null)return existing;
-          if(context.session.row_version!==normalized.expected_row_version)return publicError(COMMUNICATION_ERROR_CODES.sessionVersionConflict);
-        }
+        const actorPrincipalId=normalized.sender_kind==='AGENT'?requiredUuid(actor?.principal_id):undefined;
+        const existing=await readExistingCommand(transaction,normalized,actorPrincipalId);if(existing!==null)return existing;
+        if(context.session.row_version!==normalized.expected_row_version)return publicError(COMMUNICATION_ERROR_CODES.sessionVersionConflict);
         return appendCommunication({ transaction, command: normalized, actor, resolvedDestinations: [] });
       });
     });

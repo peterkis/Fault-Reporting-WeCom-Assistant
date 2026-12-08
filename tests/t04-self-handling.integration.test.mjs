@@ -65,7 +65,7 @@ test('T04 disabling the resolver team during the Ticket wait refuses a stale sel
 test('parent-timeout mapping excludes the stream wait and the same parent SQL after the receipt',async()=>{
   await withWeb01Fixture(async fixture=>{
     const {get,post,command}=await httpCommands(fixture),id=fixture.tickets[0].ticket.id,intent=command((await get('/api/tickets/'+id)).value.version);
-    const send=()=>post(id,'take-and-start',intent),unchanged={status:500,value:{error:{code:'WORKBENCH_STORAGE_FAILED',retryable:true}}};
+    const send=()=>post(id,'take-and-start',intent),unchanged={status:503,value:{error:{code:'WORKBENCH_STORAGE_FAILED',retryable:true}}};
     await withParentTimeout(fixture.pool,gate=>gate.query("SELECT pg_advisory_xact_lock(hashtextextended('P2_003_REALTIME_STREAM:CONVERSATION_WORKBENCH',0))"),
       /^SELECT pg_advisory_xact_lock\(hashtextextended\('P2_003_REALTIME_STREAM:CONVERSATION_WORKBENCH'/u,'lock_timeout',send,failed=>assert.deepEqual(failed,unchanged));
     const path='/api/intakes/'+fixture.waiting.intakeId,version=(await get(path+'/closure-context')).value.version,body={client_command_id:randomUUID(),expected_version:version,reason_code:'OTHER',note:'发现查询不映射父行超时（合成）'};
@@ -73,7 +73,7 @@ test('parent-timeout mapping excludes the stream wait and the same parent SQL af
     const close=()=>fetch(fixture.origin+path+'/close',{method:'POST',headers:{cookie:fixture.cookies[0],origin:fixture.origin,'content-type':'application/json','x-csrf-token':csrf,'idempotency-key':body.client_command_id,'if-match':'"'+version+'"'},body:JSON.stringify(body)});
     await withParentTimeout(fixture.pool,gate=>gate.query('LOCK TABLE intake.manual_review_item IN ACCESS EXCLUSIVE MODE'),
       /^SELECT j\.id FROM intake\.contact_journey j WHERE/u,'lock_timeout',close,async failed=>{
-        assert.equal(failed.status,500);assert.deepEqual(await failed.json(),unchanged.value);
+        assert.equal(failed.status,503);assert.deepEqual(await failed.json(),unchanged.value);
         assert.equal((await fixture.pool.query('SELECT id FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$1',[body.client_command_id])).rowCount,0);
       });
     assert.equal((await close()).status,200);
