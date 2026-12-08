@@ -1,4 +1,5 @@
 import {isPostgresDeadlock,withCommandDeadlocks} from './platform/postgres-pool.mjs';
+import {isNonProxyInstance,isTransientStorageFailure} from './platform/transient-storage-failure.mjs';
 import type { IncomingMessage, ServerResponse, Server, OutgoingHttpHeaders } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { createConversationWorkbenchQueryService, WorkbenchAuthContext, WorkbenchListState, WorkbenchListInput, WorkbenchItemsInput } from './p2-006-workbench-query.mjs';
@@ -49,9 +50,20 @@ function json(response: ServerResponse, status: number, body: unknown, extra: Ou
 const orderedCommandPath=/^\/api\/(?:tickets\/[0-9a-f-]{36}\/(?:queue|accept|start|request-information|wait-vendor|resume|resolve|confirm|reopen|dismiss|restore|notes|internal-notes|transfer|take-and-start|accept-for-later|take-and-start-with-conversations|accept-for-later-with-conversations|assign|transfer-assignment|unassign|return-to-dispatch|complete|follow-up-schedule|takeover|takeover-and-start|takeover-and-complete)|conversations\/[0-9a-f-]{36}\/takeover-and-accept-ticket|manual-reviews\/[0-9a-f-]{36}\/(?:resolve|resolve-and-start)|intakes\/[0-9a-f-]{36}\/(?:close|restore)|workbench\/items\/(?:ticket|review|intake)\/[0-9a-f-]{36}\/follow|workbench\/reports(?:\/take-and-start)?)$/iu;
 
 function publicError(response: ServerResponse, error: unknown) {
-  const code = error instanceof WorkbenchError ? error.code : WORKBENCH_ERROR_CODES.storageFailed;
-  const status = error instanceof WorkbenchError ? error.status : 500;
-  json(response, status, { error: { code, retryable: status >= 500 || (status === 403 && code === 'P2_016_SCOPE_SNAPSHOT_CHANGED') } });
+  if (isNonProxyInstance(error, WorkbenchError)) {
+    json(response, error.status, {
+      error: {
+        code: error.code,
+        retryable: error.status >= 500 || (error.status === 403 && error.code === 'P2_016_SCOPE_SNAPSHOT_CHANGED'),
+      },
+    });
+    return;
+  }
+  if (isTransientStorageFailure(error)) {
+    json(response, 503, { error: { code: WORKBENCH_ERROR_CODES.storageFailed, retryable: true } });
+    return;
+  }
+  json(response, 500, { error: { code: WORKBENCH_ERROR_CODES.storageFailed, retryable: true } });
 }
 
 function secureEqual(left: unknown, right: unknown) {
@@ -97,7 +109,7 @@ export function validateWorkbenchReadRequest(request:IncomingMessage,authContext
 
 function validateWriteRequest(request: IncomingMessage, authContext: WorkbenchHttpAuthContext, body: Record<string, unknown>, { sessionMutation = true } = {}) {
   const commandId = request.headers['idempotency-key'];
-  if (typeof commandId !== 'string' || !UUID_PATTERN.test(commandId) || commandId.toLowerCase() !== (body.client_command_id as string | null | undefined)?.toLowerCase()) {
+  if (typeof commandId !== 'string' || !UUID_PATTERN.test(commandId) || typeof body.client_command_id !== 'string' || commandId.toLowerCase() !== body.client_command_id.toLowerCase()) {
     throw new WorkbenchError(WORKBENCH_ERROR_CODES.idempotencyMismatch, 400);
   }
   if (sessionMutation) {
@@ -161,7 +173,14 @@ export function createConversationWorkbenchHttpServer({ enabled = false, querySe
       if (url.pathname==='/workbench/app'||url.pathname.startsWith('/workbench/app/')) {
         if (!enabled) throw new WorkbenchError(WORKBENCH_ERROR_CODES.disabled, 503);
         let pageAuth;
-        try { pageAuth = await authenticate(request); } catch { pageAuth = null; }
+        try { pageAuth = await authenticate(request); }
+        catch (error) {
+          if (isNonProxyInstance(error, WorkbenchError)) throw error;
+          if (isTransientStorageFailure(error)) {
+            throw new WorkbenchError(WORKBENCH_ERROR_CODES.storageFailed, 503);
+          }
+          pageAuth = null;
+        }
         if (!pageAuth || authExpired(pageAuth)) throw new WorkbenchError(WORKBENCH_ERROR_CODES.unauthenticated, 401);
         await queryService.getBootstrap({ authContext: pageAuth });
       }
@@ -175,7 +194,7 @@ export function createConversationWorkbenchHttpServer({ enabled = false, querySe
       const orderedPost=request.method==='POST'&&orderedCommandPath.test(url.pathname);
       const identify=async()=>(authenticate as WorkbenchAuthenticate)(request);
       try { authContext = orderedPost?await withCommandDeadlocks(identify):await identify(); }
-      catch(error){if(orderedPost&&isPostgresDeadlock(error))throw new WorkbenchError(WORKBENCH_ERROR_CODES.storageFailed,503);authContext=null;}
+      catch(error){if(isNonProxyInstance(error,WorkbenchError))throw error;if(isTransientStorageFailure(error)||(orderedPost&&isPostgresDeadlock(error)))throw new WorkbenchError(WORKBENCH_ERROR_CODES.storageFailed,503);authContext=null;}
       if (!authContext) throw new WorkbenchError(WORKBENCH_ERROR_CODES.unauthenticated, 401);
       if (authExpired(authContext)) throw new WorkbenchError(WORKBENCH_ERROR_CODES.authExpired, 401);
       authContext = Object.freeze({ ...authContext, public_origin: publicOrigin });

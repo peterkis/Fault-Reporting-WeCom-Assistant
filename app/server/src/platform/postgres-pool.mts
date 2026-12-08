@@ -2,6 +2,7 @@ import {AsyncLocalStorage} from 'node:async_hooks';
 import { Pool, Client } from 'pg';
 import { types as utilTypes } from 'node:util';
 import { stringPreservingPgTypes } from './postgres-types.mjs';
+import { isNonProxyInstance } from './transient-storage-failure.mjs';
 import type { PoolConfig, ClientConfig, PoolClient, QueryConfig, QueryArrayConfig, QueryResult, QueryArrayResult, QueryResultRow, Submittable } from 'pg';
 
 // Defaults are deliberately unknown: PG row values have not been schema-validated.
@@ -114,6 +115,102 @@ function valuesFromQueryArguments(first: unknown, second: unknown): unknown {
   return Array.isArray(second) ? second : undefined;
 }
 
+interface CheckoutGuardState {
+  destroyReason: Error | boolean | null;
+  idleTimeoutError: unknown;
+  connectionTerminated: boolean;
+  hasConnectionObserver: boolean;
+}
+interface EventEmitterLike {
+  on?: (event: string, listener: (...args: unknown[]) => void) => unknown;
+  prependListener?: (event: string, listener: (...args: unknown[]) => void) => unknown;
+  off?: (event: string, listener: (...args: unknown[]) => void) => unknown;
+  removeListener?: (event: string, listener: (...args: unknown[]) => void) => unknown;
+}
+interface CheckedOutClientShape extends EventEmitterLike {
+  release?: (err?: Error | boolean) => void;
+  connection?: EventEmitterLike | null;
+  _queryable?: boolean;
+  _ended?: boolean;
+  _ending?: boolean;
+}
+
+const activeCheckouts = new WeakMap<object, CheckoutGuardState>();
+const PG_CONNECTION_TERMINATION_MESSAGES: ReadonlySet<string> = new Set([
+  'Client has encountered a connection error and is not queryable',
+  'Client was closed and is not queryable',
+  'Connection terminated unexpectedly',
+  'Connection terminated',
+]);
+
+function hasDirectSqlState(error: unknown, sqlState: string): boolean {
+  if (error === null || typeof error !== 'object' || utilTypes.isProxy(error)) return false;
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(error, 'code');
+    return descriptor !== undefined && Object.hasOwn(descriptor, 'value') && descriptor.value === sqlState;
+  } catch {
+    return false;
+  }
+}
+
+function isClientTerminated(client: CheckedOutClientShape, state: CheckoutGuardState): boolean {
+  return state.connectionTerminated
+    || client._queryable === false
+    || client._ended === true
+    || client._ending === true;
+}
+
+function isDriverConnectionTerminationError(error: unknown): boolean {
+  if (!isNonProxyInstance(error, Error)) return false;
+  try {
+    const codeDescriptor = Object.getOwnPropertyDescriptor(error, 'code');
+    if (codeDescriptor !== undefined) return false;
+    const msgDescriptor = Object.getOwnPropertyDescriptor(error, 'message');
+    const message = msgDescriptor && Object.hasOwn(msgDescriptor, 'value') ? msgDescriptor.value : undefined;
+    return typeof message === 'string' && PG_CONNECTION_TERMINATION_MESSAGES.has(message);
+  } catch {
+    return false;
+  }
+}
+
+function attachIdleTimeoutCause(error: unknown, idleTimeoutError: unknown): unknown {
+  if (!idleTimeoutError || hasDirectSqlState(error, '25P03')) return error;
+  const message = isNonProxyInstance(error, Error)
+    ? error.message
+    : 'PostgreSQL connection terminated due to idle-in-transaction timeout';
+  return new Error(message, { cause: idleTimeoutError });
+}
+
+function recordCheckoutQueryFailure(
+  state: CheckoutGuardState,
+  client: CheckedOutClientShape,
+  error: unknown,
+): unknown {
+  if (!state.hasConnectionObserver && hasDirectSqlState(error, '25P03')) {
+    state.idleTimeoutError ??= error;
+    state.destroyReason ??= isNonProxyInstance(error, Error) ? error : true;
+    return error;
+  }
+  if (isClientTerminated(client, state) && isDriverConnectionTerminationError(error)) {
+    state.destroyReason ??= isNonProxyInstance(error, Error) ? error : true;
+    return attachIdleTimeoutCause(error, state.idleTimeoutError);
+  }
+  return error;
+}
+
+function detachListener(
+  target: EventEmitterLike | null | undefined,
+  event: string,
+  listener: (...args: unknown[]) => void,
+): void {
+  if (!target) return;
+  if (typeof target.off === 'function') {
+    target.off(event, listener);
+  } else if (typeof target.removeListener === 'function') {
+    target.removeListener(event, listener);
+  }
+}
+
 function guardQuery<T>(target: T): T {
   // Preserve this dynamic adapter's pass-through for absent/non-query targets.
   const candidate = target as { query?: Callable } | null | undefined;
@@ -121,11 +218,91 @@ function guardQuery<T>(target: T): T {
   const original = candidate.query.bind(target);
   const guarded = function guardedPostgresQuery(first: unknown, second: unknown, third: unknown): unknown {
     assertNoDateQueryParameters(valuesFromQueryArguments(first, second));
-    return Reflect.apply(original, undefined, [first, second, third]);
+    const checkout = activeCheckouts.get(candidate);
+    const result: unknown = Reflect.apply(original, undefined, [first, second, third]);
+    if (!checkout || result === first) return result;
+    if (isNonProxyInstance(result, Promise)) {
+      return result.catch((error: unknown) => {
+        throw recordCheckoutQueryFailure(checkout, candidate as CheckedOutClientShape, error);
+      });
+    }
+    return result;
   };
   Object.defineProperty(guarded, '__arch005Guarded', { value: true });
   candidate.query = guarded;
   return target;
+}
+
+function guardCheckedOutClient<T>(client: T): { client: T; originalRelease?: unknown; guardedRelease?: unknown } {
+  guardQuery(client);
+  if (client === null || typeof client !== 'object') return { client };
+  const candidate = client as CheckedOutClientShape;
+  if (typeof candidate.release !== 'function') return { client };
+
+  const originalRelease = candidate.release;
+  const connection = candidate.connection && typeof candidate.connection === 'object' ? candidate.connection : null;
+  const hasConnectionObserver = Boolean(
+    connection && (typeof connection.prependListener === 'function' || typeof connection.on === 'function'),
+  );
+  const state: CheckoutGuardState = {
+    destroyReason: null,
+    idleTimeoutError: null,
+    connectionTerminated: false,
+    hasConnectionObserver,
+  };
+  activeCheckouts.set(client, state);
+
+  const onError = (error: unknown) => {
+    state.connectionTerminated = true;
+    if (hasDirectSqlState(error, '25P03')) {
+      state.idleTimeoutError ??= error;
+      state.destroyReason ??= isNonProxyInstance(error, Error) ? error : true;
+      return;
+    }
+    state.destroyReason ??= isNonProxyInstance(error, Error) ? error : true;
+  };
+  const onEnd = () => {
+    state.connectionTerminated = true;
+    state.destroyReason ??= true;
+  };
+  const onConnectionErrorMessage = (error: unknown) => {
+    if (hasDirectSqlState(error, '25P03')) {
+      state.idleTimeoutError ??= error;
+      state.destroyReason ??= isNonProxyInstance(error, Error) ? error : true;
+    }
+  };
+
+  if (typeof candidate.on === 'function') {
+    candidate.on('error', onError);
+    candidate.on('end', onEnd);
+  }
+  if (connection && typeof connection.prependListener === 'function') {
+    connection.prependListener('errorMessage', onConnectionErrorMessage);
+  } else if (connection && typeof connection.on === 'function') {
+    connection.on('errorMessage', onConnectionErrorMessage);
+  }
+
+  let cleaned = false;
+  const detach = () => {
+    if (cleaned) return;
+    cleaned = true;
+    activeCheckouts.delete(client);
+    state.destroyReason = null;
+    state.idleTimeoutError = null;
+    state.connectionTerminated = false;
+    detachListener(candidate, 'error', onError);
+    detachListener(candidate, 'end', onEnd);
+    detachListener(connection, 'errorMessage', onConnectionErrorMessage);
+  };
+
+  const guardedRelease = function guardedClientRelease(this: unknown, err?: Error | boolean): void {
+    const destroyReason = state.destroyReason;
+    detach();
+    const effective = err ? err : (destroyReason ?? err);
+    Reflect.apply(originalRelease, this ?? client, effective === undefined ? [] : [effective]);
+  };
+  candidate.release = guardedRelease;
+  return { client, originalRelease, guardedRelease };
 }
 
 async function initializeSession(client: SessionClient): Promise<void> {
@@ -161,12 +338,20 @@ export function createPostgresPool(config: PoolConfig, { PoolClass = Pool }: { P
       const callback = args[0];
       if (typeof callback === 'function') {
         args[0] = function guardedConnectCallback(this: unknown, ...callbackArgs: unknown[]): unknown {
-          if (callbackArgs.length > 1) callbackArgs[1] = guardQuery(callbackArgs[1]);
+          if (callbackArgs.length > 1 && !callbackArgs[0]) {
+            const guarded = guardCheckedOutClient(callbackArgs[1]);
+            callbackArgs[1] = guarded.client;
+            if (callbackArgs.length > 2 && guarded.guardedRelease && callbackArgs[2] === guarded.originalRelease) {
+              callbackArgs[2] = guarded.guardedRelease;
+            }
+          } else if (callbackArgs.length > 1) {
+            callbackArgs[1] = guardQuery(callbackArgs[1]);
+          }
           return Reflect.apply(callback, this, callbackArgs);
         };
       }
       const client: unknown = await Reflect.apply(originalConnect, undefined, args);
-      return guardQuery(client);
+      return typeof callback === 'function' ? client : guardCheckedOutClient(client).client;
     };
   }
   return pool;

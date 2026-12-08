@@ -2,6 +2,7 @@ import {FINAL_EPOCH_SQL,FINAL_LOCAL_SQL,withFinalStatementClock} from './workben
 import {createHash,createHmac,randomBytes,timingSafeEqual} from 'node:crypto';
 import type {WorkbenchPrincipal} from './p2-006-workbench-authorization.mjs';
 import {WorkbenchError,WORKBENCH_ERROR_CODES} from './p2-006-workbench-query.mjs';
+import {isNonProxyInstance,isTransientStorageFailure} from './platform/transient-storage-failure.mjs';
 import type {PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {P2016TicketQuery} from './p2-016-ticket-query.mjs';
 import type {createWeb01WorkbenchQuery,WorkbenchClock} from './web01-workbench-query.mjs';
@@ -488,6 +489,6 @@ export function createWorkbenchSearch({pool,query,cards,enabled=false,localTestP
    });
    const last=prepared.selected.at(-1),next=more&&last?encode({v:1,binding:prepared.bound,criteria,...prepared.window,at:last.order_at,order_group:last.order_group===1?1:0,kind:last.kind,id:last.id}):null;
    return publicP2016({items:decoratedItems,next_cursor:next,column:c.column,range:{...prepared.window,mode:c.range,timezone:'Asia/Shanghai' as const},criteria:c});
-  }catch(error){if(error instanceof WorkbenchError)throw error;failP2016('ACTION_FAILED',503);}finally{busy=false;}
+  }catch(error){if(isNonProxyInstance(error,WorkbenchError))throw error;if(isTransientStorageFailure(error))throw new WorkbenchError(WORKBENCH_ERROR_CODES.storageFailed,503);failP2016('ACTION_FAILED',503);}finally{busy=false;}
  }});
 }

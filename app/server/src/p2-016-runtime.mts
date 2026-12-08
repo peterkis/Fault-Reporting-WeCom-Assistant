@@ -13,7 +13,7 @@ import type {WorkbenchActivityField,WorkbenchActivityTarget} from '../../../cont
 import {createWorkbenchFollow} from './workbench-follow.mjs';
 import {createTicketTakeoverCompletionService} from './workbench-ticket-takeover-completion.mjs';
 import {createTicketTakeoverService} from './workbench-ticket-takeover.mjs';
-import type { PostgresTransaction, PostgresPool } from './platform/postgres-pool.mjs';
+import type { PostgresTransaction, PostgresPool, PostgresPoolClient } from './platform/postgres-pool.mjs';
 import type { G1RuntimeOptions, G1RuntimeExtension, G1AuthenticationPort } from './p2-g1-runtime.mjs';
 import type { ReporterHttpHandler } from './p2-016-reporter-http.mjs';
 import type { P2016TicketQuery } from './p2-016-ticket-query.mjs';
@@ -67,7 +67,7 @@ type Notifications = ReturnType<typeof createP2016TicketNotificationProjector>;
 type TicketFacade = ReturnType<typeof createP2016TicketCommandFacade>;
 type ReviewFacade = ReturnType<typeof createP2016ManualReviewFacade>;
 type IncidentReporterAdapter = NonNullable<Parameters<typeof createP2016ReporterTimeline>[0]>['incidentAdapter'];
-export interface P2016IncidentExtension extends G1RuntimeExtension {deliveryControlEnabled?:boolean; notificationExceptionScope?:NotificationExceptionIncidentScopePort; ready(): boolean | Promise<boolean>; reporterAdapter?: IncidentReporterAdapter;candidateWorkspaceEnabled?:boolean;internalNotesEnabled?:boolean;publicProgressEnabled?:boolean;ownerTransferEnabled?:boolean }
+export interface P2016IncidentExtension extends G1RuntimeExtension {enabled?:boolean; deliveryControlEnabled?:boolean; notificationExceptionScope?:NotificationExceptionIncidentScopePort; ready(): boolean | Promise<boolean>; reporterAdapter?: IncidentReporterAdapter;candidateWorkspaceEnabled?:boolean;internalNotesEnabled?:boolean;publicProgressEnabled?:boolean;ownerTransferEnabled?:boolean }
 export interface P2016HttpExtension { handler: ReporterHttpHandler; close(): unknown | Promise<unknown> }
 type WebOAuthPort = import('./p2-g2-wecom-web-oauth.mjs').WeComOAuth;
 export interface P2016ClosurePort extends Pick<ReturnType<typeof createTicketClosureService>, 'runAutoComplete' | 'runAutoCompleteReminders'> { afterTicketAction: TicketActionAfterHook }
@@ -104,6 +104,7 @@ import {notificationVocabularySchemaReady} from '../scripts/notification-vocabul
 import {systemClosureRestoreSchemaReady} from '../scripts/system-closure-restore-migrate.mjs';
 import {ticketTerminalAtSchemaReady} from '../scripts/ticket-terminal-at-migrate.mjs';
 import {workbenchReleaseSchemaChecks} from './workbench-schema-readiness.mjs';
+import {isTransientStorageFailure} from './platform/transient-storage-failure.mjs';
 import { appendP2016Realtime,lockP2016Realtime } from './p2-016-realtime-appender.mjs';
 import { createP2016OrchestrationWorker } from './p2-016-orchestration-adapters.mjs';
 import { normalizeP2015FeatureFlags } from './p2-015-domain-contracts.mjs';
@@ -132,7 +133,9 @@ export function createSS010LimitedRuntime(options:P2016RuntimeOptions & {
 },protectPool:(pool:PostgresPool)=>PostgresPool):P2016EnabledRuntime{
   return assembleRuntime({...options,pool:protectPool(options.pool)},async()=>{
     const {verifyLimitedCatalog}=await import('./yxx-limited-write-catalog.mjs');
-    const client=await options.pool.connect();
+    let client:PostgresPoolClient;
+    try{client=await options.pool.connect();}
+    catch(error){if(isTransientStorageFailure(error))return {ss010_catalog:false};throw error;}
     try{await verifyLimitedCatalog(client);return {ss010_catalog:true};}
     catch{return {ss010_catalog:false};}
     finally{client.release();}
@@ -363,6 +366,10 @@ function assembleRuntime({pool,flags={},mvpNotificationsEnabled=false,workbenchM
         enabled:featureFlags.REPORTER_TIMELINE_ENABLED,publicOrigin:reporterOrigin,allowLocalHttp,accessPolicy:policy,memberHandler:memberExtension?.handler as ReporterHttpHandler | null});
       return {
         readiness:async base=>{
+          const probeReady=async(check:()=>boolean|Promise<boolean>):Promise<boolean>=>{
+            try{return await check();}
+            catch(error){if(isTransientStorageFailure(error))return false;throw error;}
+          };
           let schema=false;try{schema=(await pool.query("SELECT 1 FROM platform.schema_migration WHERE migration_id='031_p2_016_ticket_lifecycle_workbench_notifications'")).rowCount===1;}catch{/* dependency stays not ready */}
           let workbenchAuthSchema=true;
           if(workbenchAuthentication){
@@ -370,40 +377,42 @@ function assembleRuntime({pool,flags={},mvpNotificationsEnabled=false,workbenchM
               &&typeof workbenchAuthentication.mappingDigest==='function'&&Boolean(workbenchAuthentication.mappingDigest());}
             catch{workbenchAuthSchema=false;}
           }
-          const incidentReady=incidentExtension?await incidentExtension.ready():true;
+          const activeIncident=incidentExtension;
+          const incidentReady=activeIncident?await probeReady(()=>activeIncident.ready()):true;
           let selfServiceSchema=true;
           if(selfService){
             try{selfServiceSchema=(await pool.query(`SELECT migration_id FROM platform.schema_migration
               WHERE migration_id IN ('033_yxx_self_service_intake','034_yxx_self_service_direct_chat_check')`)).rowCount===2;}
             catch{selfServiceSchema=false;}
           }
-          const directorySchema=!directoryStore||await staffDirectorySchemaReady(pool);
+          const directorySchema=!directoryStore||await probeReady(()=>staffDirectorySchemaReady(pool));
           let sourceGroupSchema=true;
           if(sourceGroupDirectoryEnabled){try{sourceGroupSchema=(await pool.query("SELECT 1 FROM platform.schema_migration WHERE migration_id='037_workbench_source_group_names'")).rowCount===1;}catch{sourceGroupSchema=false;}}
-          const selfHandlingReady=!(workbenchReviewResolveAndStartEnabled||workbenchAssignmentHistoryEnabled||ticketSelfHandlingEnabled||ticketConversationSelfHandlingEnabled||ticketAssignmentEnabled||ticketTakeoverEnabled||ticketWaitingActionsEnabled)||await selfHandlingSchemaReady(pool);
-          const returnToDispatchReady=!ticketReturnToDispatchEnabled||await returnToDispatchSchemaReady(pool);
-          const unassignReady=!ticketUnassignEnabled||await unassignSchemaReady(pool);
-          const staffCompletionReady=!(ticketStaffCompletionEnabled||ticketTakeoverCompletionEnabled)||await staffCompletionSchemaReady(pool);
-          const mvpSchemaReady=!(mvpNotificationsEnabled||memberConfig.identityMode==='VERIFIED_APP_OPENID')||await mvpNotificationSchemaReady(pool);
-          const roundNotificationsReady=!ticketRoundNotificationsEnabled||await roundNotificationSchemaReady(pool);
-          const manualReportsReady=!workbenchManualReportsEnabled||await manualReportsSchemaReady(pool);
+          const selfHandlingReady=!(workbenchReviewResolveAndStartEnabled||workbenchAssignmentHistoryEnabled||ticketSelfHandlingEnabled||ticketConversationSelfHandlingEnabled||ticketAssignmentEnabled||ticketTakeoverEnabled||ticketWaitingActionsEnabled)||await probeReady(()=>selfHandlingSchemaReady(pool));
+          const returnToDispatchReady=!ticketReturnToDispatchEnabled||await probeReady(()=>returnToDispatchSchemaReady(pool));
+          const unassignReady=!ticketUnassignEnabled||await probeReady(()=>unassignSchemaReady(pool));
+          const staffCompletionReady=!(ticketStaffCompletionEnabled||ticketTakeoverCompletionEnabled)||await probeReady(()=>staffCompletionSchemaReady(pool));
+          const mvpSchemaReady=!(mvpNotificationsEnabled||memberConfig.identityMode==='VERIFIED_APP_OPENID')||await probeReady(()=>mvpNotificationSchemaReady(pool));
+          const roundNotificationsReady=!ticketRoundNotificationsEnabled||await probeReady(()=>roundNotificationSchemaReady(pool));
+          const manualReportsReady=!workbenchManualReportsEnabled||await probeReady(()=>manualReportsSchemaReady(pool));
           const followUpSchemaRequired=workbenchFollowUpSchedulesEnabled||h5?.enabled===true;
-          const followUpReady=!followUpSchemaRequired||await followUpDueSchemaReady(pool);
+          const followUpReady=!followUpSchemaRequired||await probeReady(()=>followUpDueSchemaReady(pool));
           const roundsRequested=ticketReopenRoundsEnabled||yxxSelfService?.reporterFeedbackEnabled===true||botReporterFeedbackEnabled;
-          const reopenReady=!roundsRequested||await reopenRoundsSchemaReady(pool);
-          const botFeedbackReady=!botReporterFeedbackEnabled||await botFeedbackSchemaReady(pool);
-          const followReady=!workbenchFollowEnabled||await follow.ready();
-          const supplementReady=!workbenchSupplementFollowUpEnabled||await supplementFollowUp.ready();
-          const personalReadReady=!workbenchPersonalReadEnabled||await personalReadSchemaReady(pool);
-          const h5Ready=!h5||await h5.ready();
-          const reporterProfilesReady=!workbenchReporterProfilesEnabled||await ticketReporterProfilesSchemaReady(pool);
-          const actorAvatarsReady=!workbenchActorAvatarsEnabled||await actorAvatarSchemaReady(pool);
+          const reopenReady=!roundsRequested||await probeReady(()=>reopenRoundsSchemaReady(pool));
+          const botFeedbackReady=!botReporterFeedbackEnabled||await probeReady(()=>botFeedbackSchemaReady(pool));
+          const followReady=!workbenchFollowEnabled||await probeReady(()=>follow.ready());
+          const supplementReady=!workbenchSupplementFollowUpEnabled||await probeReady(()=>supplementFollowUp.ready());
+          const personalReadReady=!workbenchPersonalReadEnabled||await probeReady(()=>personalReadSchemaReady(pool));
+          const activeH5=h5;
+          const h5Ready=!activeH5||await probeReady(()=>activeH5.ready());
+          const reporterProfilesReady=!workbenchReporterProfilesEnabled||await probeReady(()=>ticketReporterProfilesSchemaReady(pool));
+          const actorAvatarsReady=!workbenchActorAvatarsEnabled||await probeReady(()=>actorAvatarSchemaReady(pool));
           // ADR-0058: the closure vocabulary (COMPLETED / DISMISSED) is part of the same closure schema readiness; so is the ADR-0056 system restoration rule (074).
-          const closureReady=await serviceClosureSchemaReady(pool)&&await completionDismissalSchemaReady(pool)&&await notificationVocabularySchemaReady(pool)&&await systemClosureRestoreSchemaReady(pool)&&await ticketTerminalAtSchemaReady(pool);
+          const closureReady=await probeReady(async()=>await serviceClosureSchemaReady(pool)&&await completionDismissalSchemaReady(pool)&&await notificationVocabularySchemaReady(pool)&&await systemClosureRestoreSchemaReady(pool)&&await ticketTerminalAtSchemaReady(pool));
           const releaseChecks=await checkSchema(pool);
           const ready=Object.values(releaseChecks).every(Boolean)&&closureReady&&actorAvatarsReady&&reporterProfilesReady&&h5Ready&&mvpSchemaReady&&personalReadReady&&supplementReady&&followReady&&followUpReady&&roundNotificationsReady&&botFeedbackReady&&reopenReady&&returnToDispatchReady&&unassignReady&&manualReportsReady&&staffCompletionReady&&selfHandlingReady&&base.ok&&schema&&workbenchAuthSchema&&incidentReady&&selfServiceSchema&&directorySchema&&sourceGroupSchema;
           return {ok:ready,base_service_ready:ready,ai_enhancement_ready:false,ai_enabled:false,
-            checks:{...base.checks,p2_016_schema:schema,service_closure_schema:closureReady,...(workbenchActorAvatarsEnabled?{actor_avatar_cache_schema:actorAvatarsReady}:{}),...(workbenchReporterProfilesEnabled?{ticket_reporter_profiles_schema:reporterProfilesReady}:{}),...(h5?{yxx_h5_schema:h5Ready}:{}),...(mvpNotificationsEnabled||memberConfig.identityMode==='VERIFIED_APP_OPENID'?{mvp_notification_schema:mvpSchemaReady}:{}),...(workbenchPersonalReadEnabled?{workbench_personal_read_schema:personalReadReady}:{}),...(workbenchReviewResolveAndStartEnabled?{workbench_review_resolve_and_start_schema:selfHandlingReady}:{}),...(workbenchSupplementFollowUpEnabled?{workbench_supplement_follow_up_schema:supplementReady}:{}),...(workbenchFollowEnabled?{workbench_follow_schema:followReady}:{}),...(workbenchAssignmentHistoryEnabled?{assignment_history_schema:selfHandlingReady}:{}),...(ticketRoundNotificationsEnabled?{ticket_round_notification_schema:roundNotificationsReady}:{}),...(followUpSchemaRequired?{workbench_follow_up_schedules_schema:followUpReady}:{}),...(botReporterFeedbackEnabled?{bot_reporter_feedback_schema:botFeedbackReady}:{}),...(ticketReturnToDispatchEnabled?{ticket_return_to_dispatch_schema:returnToDispatchReady}:{}),...(roundsRequested?{ticket_reopen_rounds_schema:reopenReady}:{}),...(workbenchManualReportsEnabled?{workbench_manual_reports_schema:manualReportsReady}:{}),...(ticketStaffCompletionEnabled?{ticket_staff_completion_schema:staffCompletionReady}:{}),...(ticketTakeoverCompletionEnabled?{ticket_takeover_completion_schema:staffCompletionReady}:{}),...(ticketAssignmentEnabled?{ticket_assignment_schema:selfHandlingReady}:{}),...(ticketTakeoverEnabled?{ticket_takeover_schema:selfHandlingReady}:{}),...(ticketWaitingActionsEnabled?{ticket_waiting_actions_schema:selfHandlingReady}:{}),...(ticketSelfHandlingEnabled?{ticket_self_handling_schema:selfHandlingReady}:{}),...(ticketConversationSelfHandlingEnabled?{ticket_conversation_self_handling_schema:selfHandlingReady}:{}),workbench_wecom_auth:workbenchAuthSchema,...(sourceGroupDirectoryEnabled?{source_group_directory_schema:sourceGroupSchema}:{}),...(directoryStore?{third_staff_directory_schema:directorySchema}:{}),...(selfService?{yxx_self_service_schema:selfServiceSchema}:{}),...releaseChecks},scope:'INTERNAL_BETA_NOT_PHASE2_GO'};
+            checks:{...base.checks,p2_016_schema:schema,...(activeIncident&&activeIncident.enabled!==false?{p2_012_incident_schema:incidentReady}:{}),service_closure_schema:closureReady,...(workbenchActorAvatarsEnabled?{actor_avatar_cache_schema:actorAvatarsReady}:{}),...(workbenchReporterProfilesEnabled?{ticket_reporter_profiles_schema:reporterProfilesReady}:{}),...(h5?{yxx_h5_schema:h5Ready}:{}),...(mvpNotificationsEnabled||memberConfig.identityMode==='VERIFIED_APP_OPENID'?{mvp_notification_schema:mvpSchemaReady}:{}),...(workbenchPersonalReadEnabled?{workbench_personal_read_schema:personalReadReady}:{}),...(workbenchReviewResolveAndStartEnabled?{workbench_review_resolve_and_start_schema:selfHandlingReady}:{}),...(workbenchSupplementFollowUpEnabled?{workbench_supplement_follow_up_schema:supplementReady}:{}),...(workbenchFollowEnabled?{workbench_follow_schema:followReady}:{}),...(workbenchAssignmentHistoryEnabled?{assignment_history_schema:selfHandlingReady}:{}),...(ticketRoundNotificationsEnabled?{ticket_round_notification_schema:roundNotificationsReady}:{}),...(followUpSchemaRequired?{workbench_follow_up_schedules_schema:followUpReady}:{}),...(botReporterFeedbackEnabled?{bot_reporter_feedback_schema:botFeedbackReady}:{}),...(ticketReturnToDispatchEnabled?{ticket_return_to_dispatch_schema:returnToDispatchReady}:{}),...(roundsRequested?{ticket_reopen_rounds_schema:reopenReady}:{}),...(workbenchManualReportsEnabled?{workbench_manual_reports_schema:manualReportsReady}:{}),...(ticketStaffCompletionEnabled?{ticket_staff_completion_schema:staffCompletionReady}:{}),...(ticketTakeoverCompletionEnabled?{ticket_takeover_completion_schema:staffCompletionReady}:{}),...(ticketAssignmentEnabled?{ticket_assignment_schema:selfHandlingReady}:{}),...(ticketTakeoverEnabled?{ticket_takeover_schema:selfHandlingReady}:{}),...(ticketWaitingActionsEnabled?{ticket_waiting_actions_schema:selfHandlingReady}:{}),...(ticketSelfHandlingEnabled?{ticket_self_handling_schema:selfHandlingReady}:{}),...(ticketConversationSelfHandlingEnabled?{ticket_conversation_self_handling_schema:selfHandlingReady}:{}),workbench_wecom_auth:workbenchAuthSchema,...(sourceGroupDirectoryEnabled?{source_group_directory_schema:sourceGroupSchema}:{}),...(directoryStore?{third_staff_directory_schema:directorySchema}:{}),...(selfService?{yxx_self_service_schema:selfServiceSchema}:{}),...releaseChecks},scope:'INTERNAL_BETA_NOT_PHASE2_GO'};
         },
         authenticatedHandler:async context=>(await employeeMedia?.handler(context))||(await searchHttp(context))||(await activityHttp(context))||(await supplementFollowUpHttp.handler(context))||(await notificationExceptions.handler(context))||(await personalReadHttp(context))||(await conversations.handler(context))||(await manualReports.handler(context))||(await attachments?.handler(context))||(await webReports?.handler(context))||(await actorAvatarHttp(context))||(await web01Http(context))||(await incidentExtension?.authenticatedHandler?.(context))||ticketHttp(context),
         unauthenticatedHandler:async context=>{
