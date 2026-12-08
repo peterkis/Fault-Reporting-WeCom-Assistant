@@ -7403,6 +7403,24 @@
       "requires_browser": false,
       "requires_powershell": false,
       "requires_pyyaml": false
+    },
+    {
+      "path": "tests/transient-storage-failure.test.mts",
+      "mode": "STAGED_RUNTIME",
+      "node_flags": [],
+      "requires_database": false,
+      "requires_browser": false,
+      "requires_powershell": false,
+      "requires_pyyaml": false
+    },
+    {
+      "path": "tests/card42b-s2b1-transient-boundary.integration.test.mts",
+      "mode": "STAGED_RUNTIME",
+      "node_flags": [],
+      "requires_database": true,
+      "requires_browser": false,
+      "requires_powershell": false,
+      "requires_pyyaml": false
     }
   ],
   "legacy_commands": {
@@ -8072,6 +8090,10 @@
   "selections": {
     "skip-locked-claims": ["tests/skip-locked-claims-migration.integration.test.mts"],
     "card42b-role-timeouts": ["tests/card42b-role-timeouts.integration.test.mts"],
+    "card42b-s2b1": [
+      "tests/transient-storage-failure.test.mts",
+      "tests/card42b-s2b1-transient-boundary.integration.test.mts"
+    ],
     "readiness-cost-drift": [
       "tests/readiness-cost-drift.integration.test.mts"
     ],
@@ -8751,7 +8773,8 @@
       "tests/platform-boundary-contracts.test.mts",
       "tests/platform-time-contract.test.mjs",
       "tests/platform-postgres-time.integration.test.mjs",
-      "tests/platform-postgres-callback.integration.test.mts"
+      "tests/platform-postgres-callback.integration.test.mts",
+      "tests/transient-storage-failure.test.mts"
     ],
     "pg-callback-fix": [
       "tests/platform-postgres-callback.integration.test.mts"
@@ -9435,6 +9458,8 @@
     "pr-core": [
       "tests/card42b-realtime-stream-lock.integration.test.mts",
       "tests/card42b-for-share.integration.test.mts",
+      "tests/transient-storage-failure.test.mts",
+      "tests/card42b-s2b1-transient-boundary.integration.test.mts",
       "tests/p2-016-ticket-lifecycle.integration.test.mjs",
       "tests/p2-016-workbench-auth.integration.test.mjs",
       "tests/p2-003-realtime-event-log.integration.test.mjs",

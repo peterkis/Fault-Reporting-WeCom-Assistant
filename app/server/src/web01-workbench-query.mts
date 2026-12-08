@@ -54,6 +54,11 @@ const TICKET_PENDING_STATUSES = ['NEW','QUEUED','ACCEPTED','REOPENED'] as const;
 const TICKET_ACTIVE_STATUSES = ['IN_PROGRESS','WAITING_REQUESTER','WAITING_VENDOR'] as const;
 const INTAKE_PENDING_STATUSES = ['RECEIVED','WAITING_DESCRIPTION','WAITING_TRIAGE','FAILED'] as const;
 
+function cursorLocalTimestamp(value: unknown): string {
+  try { return localP2016(value); }
+  catch { failP2016('CURSOR_INVALID'); }
+}
+
 export function boardColumn(status: string): BoardColumn {
   for(const column of WEB01_COLUMNS)if(STATUS_COLUMNS[column].some(value=>value===status))return column;
   failP2016();
@@ -897,7 +902,7 @@ export function createWeb01WorkbenchQuery({pool,query,sourceGroups=null,workbenc
       // Bind cursors to both filters and the current authorized scope, including a changed team/role.
       const scopeKey=JSON.stringify(workbenchFollowEnabled?[authorized.values,boardScope]:authorized.values);
       if(page&&(page.v!==(custom?2:1)||page.principal!==authorized.values[1]||page.scope!==scopeKey||page.column!==column||page.range!==mode||page.from!==window.from||custom&&page.until!==window.until))failP2016('CURSOR_INVALID');
-      const at=page?localP2016(page.at):null,id=page?uuidP2016(page.id):null;
+      const at=page?cursorLocalTimestamp(page.at):null,id=page?uuidP2016(page.id):null;
       if(page&&(typeof page.kind!=='string'||!['ticket','review','intake'].includes(page.kind)))failP2016('CURSOR_INVALID');
       if(page&&page.order_group!==0&&page.order_group!==1)failP2016('CURSOR_INVALID');
       if(follow&&!await follow.ready())failP2016('DISABLED',503);
@@ -932,7 +937,7 @@ export function createWeb01WorkbenchQuery({pool,query,sourceGroups=null,workbenc
       const selected=await item(authContext,kind,id,true),n=limitP2016(limit??'50');
       const page=cursor?decodeCursorP2016(cursor,['kind','id','at','record_id']):null;
       if(page&&(page.kind!==kind||page.id!==uuidP2016(id)))failP2016('CURSOR_INVALID');
-      const at=page?localP2016(page.at):null,recordId=page?.record_id??null;
+      const at=page?cursorLocalTimestamp(page.at):null,recordId=page?.record_id??null;
       if(page&&(typeof recordId!=='string'||recordId.length>100))failP2016('CURSOR_INVALID');
       // Known safe report text, not raw frames, identity tokens, arbitrary payloads or delivery metadata.
       const report=await pool.query<{source_provider:string}>(`SELECT source_provider FROM intake.service_intake

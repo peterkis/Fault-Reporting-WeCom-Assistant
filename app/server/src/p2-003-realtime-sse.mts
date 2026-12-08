@@ -54,6 +54,8 @@ import { types as utilTypes } from 'node:util';
 
 import * as realtimeEventLog from './p2-003-realtime-event-log.mjs';
 import {RealtimeScopeUnavailable} from './p2-006-workbench-authorization.mjs';
+import { WorkbenchError } from './p2-006-workbench-query.mjs';
+import { isNonProxyInstance, isTransientStorageFailure } from './platform/transient-storage-failure.mjs';
 
 const MAX_POSTGRES_BIGINT = '9223372036854775807';
 const REALTIME_PATH = '/api/realtime/events';
@@ -110,6 +112,16 @@ export class RealtimeSseError extends Error {
     this.name = 'RealtimeSseError';
     this.code = stableCode as SseCode;
   }
+}
+
+function isSseTemporaryUnavailable(error: unknown): boolean {
+  if (isNonProxyInstance(error, WorkbenchError)) {
+    return error.status === 503;
+  }
+  if (isNonProxyInstance(error, RealtimeSseError)) {
+    return error.code === REALTIME_SSE_ERROR_CODES.storageFailed;
+  }
+  return isTransientStorageFailure(error);
 }
 
 function fail(code: SseCode): never {
@@ -1225,7 +1237,22 @@ export function createRealtimeSseHandler<P = unknown>(options: RealtimeSseOption
     let principal;
     try {
       principal = await authenticateRequest(request);
-    } catch {
+    } catch (error) {
+      if (authorizationConnectionClosed()) {
+        stopEarlyDisconnectWatch();
+        return;
+      }
+      if (isSseTemporaryUnavailable(error)) {
+        stopEarlyDisconnectWatch();
+        writeFallbackResponse(response, {
+          status: 503,
+          code: REALTIME_SSE_ERROR_CODES.storageFailed,
+          reason: 'TEMPORARY_UNAVAILABLE',
+          strategy: 'POLL_UNTIL_SSE_AVAILABLE',
+          pollAfterMs: Math.max(1000, configuration.recoveryPollMs),
+        });
+        return;
+      }
       principal = null;
     }
     if (authorizationConnectionClosed()) {
@@ -1255,7 +1282,7 @@ export function createRealtimeSseHandler<P = unknown>(options: RealtimeSseOption
         return;
       }
       stopEarlyDisconnectWatch();
-      if(error instanceof RealtimeScopeUnavailable){
+      if(error instanceof RealtimeScopeUnavailable || isSseTemporaryUnavailable(error)){
         writeFallbackResponse(response,{status:503,code:REALTIME_SSE_ERROR_CODES.storageFailed,reason:'TEMPORARY_UNAVAILABLE',strategy:'POLL_UNTIL_SSE_AVAILABLE',pollAfterMs:Math.max(1000,configuration.recoveryPollMs)});
         return;
       }

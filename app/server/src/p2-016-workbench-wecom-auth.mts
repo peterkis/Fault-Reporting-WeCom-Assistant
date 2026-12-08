@@ -11,6 +11,7 @@ interface AuditInput { sessionId?: string | null; principalId?: string | null; i
 export interface WorkbenchSessionPredicate {sql:string;values:unknown[]}
 
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { types as utilTypes } from 'node:util';
 import { createWeComAppTokenProvider } from './p2-g2-wecom-app-token.mjs';
 import { createWeComOAuthCodeResolver } from './p2-g2-wecom-oauth-provider.mjs';
 import { readWeComResponse } from './p2-g2-wecom-oauth-provider.mjs';
@@ -152,6 +153,28 @@ export function createWeComWorkbenchAuthentication({
       (session_id,principal_id,identity_hash,event_type,reason_code,provider_errcode)
       VALUES ($1::uuid,$2::uuid,$3,$4,$5,$6)`,
     [sessionId, principalId, identityHash, eventType, reasonCode, providerErrcode]);
+  }
+
+  const SAFE_SQLSTATE_PATTERN = /^[0-9A-Z]{5}$/u;
+
+  async function auditAfterSessionTermination(input: AuditInput) {
+    try {
+      await audit(input);
+    } catch (error) {
+      let errorCode = 'UNKNOWN';
+      if (error !== null && typeof error === 'object' && !utilTypes.isProxy(error)) {
+        const descriptor = Object.getOwnPropertyDescriptor(error, 'code');
+        if (descriptor && Object.hasOwn(descriptor, 'value') && typeof descriptor.value === 'string' && SAFE_SQLSTATE_PATTERN.test(descriptor.value)) {
+          errorCode = descriptor.value;
+        }
+      }
+      console.error(JSON.stringify({
+        event: 'WORKBENCH_AUTH_AUDIT_FAILED',
+        event_type: input.eventType,
+        reason_code: input.reasonCode,
+        error_code: errorCode,
+      }));
+    }
   }
 
   async function refreshIdentityMapping() {
@@ -312,7 +335,7 @@ export function createWeComWorkbenchAuthentication({
       await pool.query(`UPDATE pilot_ticket.workbench_auth_session
         SET state='REVOKED',revoked_epoch_ms=$2,revoked_at=platform.local_from_epoch_ms($2)
         WHERE session_id=$1::uuid AND state='ACTIVE'`, [row.session_id, revokedEpoch]);
-      await audit({ sessionId: row.session_id, principalId: row.principal_id,
+      await auditAfterSessionTermination({ sessionId: row.session_id, principalId: row.principal_id,
         eventType: 'SESSION_REVOKED', reasonCode: row.is_active ? 'ROLE_REMOVED' : 'PRINCIPAL_DISABLED' });
       return null;
     }
@@ -320,14 +343,14 @@ export function createWeComWorkbenchAuthentication({
       await pool.query(`UPDATE pilot_ticket.workbench_auth_session
         SET state='EXPIRED',last_seen_epoch_ms=$2,last_seen_at=platform.local_from_epoch_ms($2)
         WHERE session_id=$1::uuid AND state='ACTIVE'`, [row.session_id, currentEpoch]);
-      await audit({ sessionId: row.session_id, principalId: row.principal_id, eventType: 'SESSION_EXPIRED', reasonCode: 'ABSOLUTE_TTL' });
+      await auditAfterSessionTermination({ sessionId: row.session_id, principalId: row.principal_id, eventType: 'SESSION_EXPIRED', reasonCode: 'ABSOLUTE_TTL' });
       return null;
     }
     if (currentEpoch - lastSeen > idleTtlMs) {
       await pool.query(`UPDATE pilot_ticket.workbench_auth_session
         SET state='EXPIRED',last_seen_epoch_ms=$2,last_seen_at=platform.local_from_epoch_ms($2)
         WHERE session_id=$1::uuid AND state='ACTIVE'`, [row.session_id, currentEpoch]);
-      await audit({ sessionId: row.session_id, principalId: row.principal_id, eventType: 'SESSION_EXPIRED', reasonCode: 'IDLE_TTL' });
+      await auditAfterSessionTermination({ sessionId: row.session_id, principalId: row.principal_id, eventType: 'SESSION_EXPIRED', reasonCode: 'IDLE_TTL' });
       return null;
     }
     await pool.query(`UPDATE pilot_ticket.workbench_auth_session

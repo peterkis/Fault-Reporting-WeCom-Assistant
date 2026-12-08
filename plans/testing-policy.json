@@ -189,6 +189,16 @@
       "reason": "Run Card 42B S3b FOR SHARE / FOR KEY SHARE concurrency tests on isolated PostgreSQL."
     },
     {
+      "pattern": "^app/server/src/platform/transient-storage-failure\\.mts$",
+      "profiles": ["mvp"],
+      "reason": "Verify the shared transient storage failure classifier and HTTP/auth/readiness boundaries."
+    },
+    {
+      "pattern": "^tests/(?:transient-storage-failure\\.test|card42b-s2b1-transient-boundary\\.integration\\.test)\\.mts$",
+      "profiles": ["core"],
+      "reason": "Run Card 42B S2b-1 classifier unit and PG18 boundary tests."
+    },
+    {
       "pattern": "^(?:database/migrations/079_skip_locked_claims\\.sql|app/server/scripts/(?:skip-locked-claims-migrate|claim-index-receipts)\\.mts|tests/(?:skip-locked-claims-migration\\.integration\\.test|helpers/skip-locked-claims-explain)\\.mts)$",
       "profiles": ["claim-indexes"],
       "reason": "Verify 079 ownership, index definitions, rollback and limited catalog compatibility."
