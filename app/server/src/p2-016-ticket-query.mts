@@ -10,6 +10,8 @@ interface QueryOptions { workbenchAssignmentHistoryEnabled?:boolean; ticketRound
 interface ProfileObservation { source?: string; version?: unknown; contact?: { name?: unknown; userid?: unknown; mobile?: unknown; telephone?: unknown } | null; memberships?: { name?: unknown; department_ref?: unknown; role?: string }[]; sex?: unknown; fetched_at?: unknown }
 export type P2016TicketQuery = ReturnType<typeof createP2016TicketQuery>;
 interface QueryOptions {workbenchReporterProfilesEnabled?:boolean;currentSessionPredicate?:CurrentSessionPredicate|undefined}
+import {isNonProxyInstance,isTransientStorageFailure} from './platform/transient-storage-failure.mjs';
+import {WORKBENCH_ERROR_CODES,WorkbenchError} from './p2-006-workbench-query.mjs';
 import {assertCommandSession,type CurrentSessionPredicate} from './workbench-command-session.mjs';
 import {readTicketReporterProfiles} from './ticket-reporter-profiles.mjs';
 
@@ -183,6 +185,22 @@ export function createP2016TicketQuery({pool,currentSessionPredicate,enabled=fal
     const q=await transaction.query<P2016TicketRow>(`SELECT ${ticketFieldsP2016} FROM pilot_ticket.ticket t WHERE t.id=$1::uuid AND ${predicate.sql}${lock?' FOR NO KEY UPDATE OF t':''}`,[uuidP2016(ticketId),...predicate.values]);
     if(q.rowCount!==1)failP2016('NOT_FOUND',404);return {principal:p,ticket:(q.rows[0] as (typeof q.rows)[number])};
   }
+  function isReadStorageTransient(error: unknown): boolean {
+    if(isNonProxyInstance(error,WorkbenchError)){
+      return error.code===WORKBENCH_ERROR_CODES.storageFailed&&error.status===503;
+    }
+    return isTransientStorageFailure(error);
+  }
+  async function readBeforeTransient<T>(input: TicketQueryInput,operation: () => Promise<T>): Promise<T> {
+    try { return await operation(); }
+    catch(error) {
+      if(isReadStorageTransient(error)){
+        await authorizedTicket(input);
+        throw new WorkbenchError(WORKBENCH_ERROR_CODES.storageFailed,503);
+      }
+      throw error;
+    }
+  }
   return Object.freeze({
     principal,authorizedTicket,
     // The write itself can transfer the Ticket. Check the current actor against the locked, pre-action Ticket.
@@ -273,12 +291,12 @@ export function createP2016TicketQuery({pool,currentSessionPredicate,enabled=fal
     },
     async reporterContact(input: TicketQueryInput) {
       const {ticket}=await authorizedTicket(input);
-      const q=await pool.query<{ profile_resolution_status: string; profile_snapshot: ProfileObservation | null; reporter_identity_hash: string | null }>(`SELECT j.profile_resolution_status,j.profile_snapshot,j.reporter_identity_hash FROM intake.channel_leg l
+      const q=await readBeforeTransient(input,()=>pool.query<{ profile_resolution_status: string; profile_snapshot: ProfileObservation | null; reporter_identity_hash: string | null }>(`SELECT j.profile_resolution_status,j.profile_snapshot,j.reporter_identity_hash FROM intake.channel_leg l
         JOIN intake.contact_journey j ON j.id=l.journey_id
         JOIN intake.service_intake i ON i.id=j.origin_intake_id
         WHERE l.source_intake_id=$1::uuid AND l.reporter_identity_hash=j.reporter_identity_hash
           AND j.retention_until_epoch_ms>platform.physical_epoch_ms()
-          AND i.retention_until_epoch_ms>platform.physical_epoch_ms() LIMIT 1`,[ticket.intake_id]);
+          AND i.retention_until_epoch_ms>platform.physical_epoch_ms() LIMIT 1`,[ticket.intake_id]));
       const row=q.rows[0],snapshot=row?.profile_snapshot as ProfileObservation;
       const string: (value: unknown) => string | null=value=>typeof value==='string'&&value.length>0&&value.length<=256?value:null;
       const url: (value: unknown) => string | null=value=>typeof value==='string'&&value.length>0&&value.length<=2048&&value.startsWith('https://')?value:null;
@@ -290,7 +308,7 @@ export function createP2016TicketQuery({pool,currentSessionPredicate,enabled=fal
           name:string(m?.name),department_ref:snapshot.source==='THIRD_PARTY_STAFF_DIRECTORY'?null:string(m?.department_ref),role:historicalMembershipRole((snapshot.source as string),m?.role)})),
         ...(snapshot.source==='THIRD_PARTY_STAFF_DIRECTORY'?{sex:string(snapshot.sex)}:{}),fetched_at:string(snapshot.fetched_at)};
       if(workbenchReporterProfilesEnabled){
-        const profile=(await readTicketReporterProfiles(pool,[ticket.id])).get(ticket.id);
+        const profile=(await readBeforeTransient(input,()=>readTicketReporterProfiles(pool,[ticket.id]))).get(ticket.id);
         await authorizedTicket(input);
         if(profile&&(profile.name!==null||profile.department!==null)){
           return publicP2016({...historical,retained_profile:{name:profile.name,department:profile.department,captured_at:profile.captured_at,source:profile.source}});
@@ -385,10 +403,10 @@ export function createP2016TicketQuery({pool,currentSessionPredicate,enabled=fal
     },
     async deliveries(input: TicketQueryInput) {
       const {ticket}=await authorizedTicket(input);
-      const q=await pool.query(`SELECT ${ticketRoundNotificationsEnabled?'r.node,c.cycle_no,':''}d.provider,b.notification_type,b.destination_type,d.id::text AS delivery_id,d.status,
+      const q=await readBeforeTransient(input,()=>pool.query(`SELECT ${ticketRoundNotificationsEnabled?'r.node,c.cycle_no,':''}d.provider,b.notification_type,b.destination_type,d.id::text AS delivery_id,d.status,
         d.side_effect_state,d.attempt_count,d.sent_at,b.created_at FROM communication.ticket_notification_binding b
         JOIN communication.delivery d ON d.id=b.delivery_id ${ticketRoundNotificationsEnabled?'LEFT JOIN communication.ticket_round_notification_binding r ON r.notification_binding_id=b.id LEFT JOIN pilot_ticket.ticket_handling_cycle c ON c.id=r.cycle_id AND c.ticket_id=r.ticket_id':''} WHERE b.ticket_id=$1::uuid
-        ORDER BY b.created_at DESC,b.id DESC LIMIT 100`,[ticket.id]);
+        ORDER BY b.created_at DESC,b.id DESC LIMIT 100`,[ticket.id]));
       await authorizedTicket(input);
       return publicP2016({items:q.rows.map(({provider,...item})=>provider==='WECOM_APP'?{...item,route_kind:'YIXIAOXIU_APP'}:item)});
     },
