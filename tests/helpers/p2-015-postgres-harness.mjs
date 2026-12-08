@@ -23,7 +23,7 @@ function app(purpose) { const value = `p2_015_${purpose}_${RUN}`.slice(0, 63); a
 export async function withP2015IsolatedDatabase({ databaseUrl, purpose, namePrefix = process.env.TICKET_TEST_DB_PREFIX ?? 'p2_015_', max = 4, run }) {
   assert.equal(typeof databaseUrl, 'string'); assert.match(purpose, /^[a-z0-9]{1,12}$/u);
   assert.ok(Number.isInteger(max) && max >= 1 && max <= 4);
-  assert.ok(['p2_015_', 'ticket_card42b_s5_', 'ticket_card42b_s2a_', 'ticket_card42b_s2b1_', 'ticket_card42b_s2b2_', 'ticket_card42b_s4_'].includes(namePrefix));
+  assert.ok(['p2_015_', 'ticket_card42b_s5_', 'ticket_card42b_s2a_', 'ticket_card42b_s2b1_', 'ticket_card42b_s2b2_', 'ticket_card42b_s2b3_', 'ticket_card42b_s4_'].includes(namePrefix));
   const name = `${namePrefix}${purpose}_${randomUUID().replaceAll('-', '_')}`.slice(0, 63);
   const quoted = `"${name}"`;
   const {connection,databaseUrl:fixtureUrl}=loopbackFixtureTarget(databaseUrl);
