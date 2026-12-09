@@ -7,6 +7,7 @@ import type {YxxH5Media} from './yxx-h5-media.mjs';
 import {H5MediaError,H5_MEDIA_LIMITS,mediaUuid} from './yxx-h5-media-format.mjs';
 import {AttachmentError,ATTACHMENT_DEADLINE_MS} from './workbench-attachment-store.mjs';
 import {parseYxxH5ByteRange} from './yxx-h5-http.mjs';
+import {isNonProxyInstance,isTransientStorageFailure} from './platform/transient-storage-failure.mjs';
 import {WorkbenchError} from './p2-006-workbench-query.mjs';
 import {awaitYxxH5MediaRead} from './yxx-h5-media-budget.mjs';
 
@@ -71,9 +72,11 @@ export function createWorkbenchMediaHttp({enabled=false,media=null,attachmentSto
    }catch(error){
     if(response.headersSent){response.destroy();return true;}
     let status=503,code='YXX_MEDIA_STORAGE_UNAVAILABLE';
-    if(error instanceof H5MediaError||error instanceof AttachmentError||error instanceof WorkbenchError){status=error.status;code=error.code;}
-    else if(error instanceof Error&&'status' in error&&typeof error.status==='number'&&Number.isInteger(error.status)&&error.status>=400&&error.status<=599&&'code' in error&&typeof error.code==='string'&&/^P2_016_[A-Z_]{1,80}$/u.test(error.code)){status=error.status;code=error.code;}
+    if(isNonProxyInstance(error,H5MediaError)||isNonProxyInstance(error,AttachmentError)||isNonProxyInstance(error,WorkbenchError)){status=error.status;code=error.code;}
+    else if(isNonProxyInstance(error,Error)&&'status' in error&&typeof error.status==='number'&&Number.isInteger(error.status)&&error.status>=400&&error.status<=599&&'code' in error&&typeof error.code==='string'&&/^P2_016_[A-Z_]{1,80}$/u.test(error.code)){status=error.status;code=error.code;}
+    else if(isTransientStorageFailure(error)){status=503;code='WORKBENCH_STORAGE_FAILED';}
     if(controller.signal.aborted){status=504;code='YXX_MEDIA_TIMEOUT';}
+    else if(status===503&&code==='WORKBENCH_STORAGE_FAILED')throw error;
     json(response,status,{error:{code,retryable:status===429||status>=500}});return true;
    }finally{
     // Keep the bounded admission occupied until a late native query settles,

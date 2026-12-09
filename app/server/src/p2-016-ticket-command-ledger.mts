@@ -1,5 +1,5 @@
 import {withCommandDeadlocks} from './platform/postgres-pool.mjs';
-import {isNonProxyInstance,isTransientStorageFailure,withCommandTransientStorage} from './platform/transient-storage-failure.mjs';
+import {readBeforeTransient,isNonProxyInstance,isTransientStorageFailure,withCommandTransientStorage} from './platform/transient-storage-failure.mjs';
 import {withRealtimeTail} from './workbench-realtime-tail.mjs';
 import {RealtimeAppendDeadlock} from './p2-003-realtime-event-log.mjs';
 import type { PostgresPool, PostgresTransaction, PostgresQueryRow } from './platform/postgres-pool.mjs';
@@ -84,10 +84,16 @@ export async function commitBotFeedbackCommandInTransaction({transaction:tx,comm
 }
 
 export function createP2016CommandLedger({pool,orderedParents=false}: { pool: Pick<PostgresPool, 'connect'>;orderedParents?:boolean }) {
+  function readOnly<T>(operation:(tx:PostgresTransaction)=>Promise<T>){
+    return transactionP2016(pool,async tx=>{
+      await tx.query('SET TRANSACTION READ ONLY');
+      return operation(tx);
+    });
+  }
   return Object.freeze({
     async waitingAcknowledgement({ticketId,commandId,action,authorize}:{ticketId:string;commandId:string;action:WaitingAction|'restore';authorize:(transaction:PostgresTransaction)=>Promise<LedgerContext>}):Promise<WaitingAcknowledgement>{
-      return transactionP2016(pool,async transaction=>{
-        await transaction.query('SET TRANSACTION READ ONLY');const {principal}=await authorize(transaction);
+      return readBeforeTransient(()=>readOnly(authorize),()=>readOnly(async transaction=>{
+        const {principal}=await authorize(transaction);
         const selected=await transaction.query<{state:string;version:unknown;event:unknown;error:unknown;retryable:unknown}>(`SELECT state,result_ticket_version AS version,result_ticket_event_id::text AS event,error_code AS error,retryable
           FROM pilot_ticket.ticket_command_receipt WHERE command_scope=$1 AND client_command_id=$2::uuid AND ticket_id=$3::uuid
           AND actor_principal_id=$4::uuid AND command_type=$5 LIMIT 1`,['P2_016:'+principal.principal_id,commandId,ticketId,principal.principal_id,action]);
@@ -99,11 +105,11 @@ export function createP2016CommandLedger({pool,orderedParents=false}: { pool: Pi
           if(typeof code==='string'&&(P2016_ERROR_CODES.includes(code)||code==='TICKET_VERSION_CONFLICT'))return {state:'FAILED',error:{code,retryable:false}};
         }
         failP2016('ACTION_FAILED',503);
-      });
+      }));
     },
     async reopenReceipt({ticketId,commandId,authorize}:{ticketId:string;commandId:string;authorize:(transaction:PostgresTransaction)=>Promise<LedgerContext>}):Promise<P2016ReopenReceipt>{
-      return transactionP2016(pool,async transaction=>{
-        await transaction.query('SET TRANSACTION READ ONLY');const {principal}=await authorize(transaction);
+      return readBeforeTransient(()=>readOnly(authorize),()=>readOnly(async transaction=>{
+        const {principal}=await authorize(transaction);
         const base={client_command_id:commandId,ticket_id:ticketId};
         // Original actor + Ticket + dedicated action. Never read the command hash,
         // reason, raw body or private result snapshot, and never require write/raw flags.
@@ -124,11 +130,10 @@ export function createP2016CommandLedger({pool,orderedParents=false}: { pool: Pi
         }
         // A historical legacy reopen without the shared basis is not a T20 result.
         return {...base,state:'UNKNOWN'};
-      });
+      }));
     },
     async conversationHandlingAcknowledgement({ticketId,commandId,authorize}:{ticketId:string;commandId:string;authorize:(transaction:PostgresTransaction)=>Promise<LedgerContext>}):Promise<P2016ConversationHandlingAcknowledgement>{
-      return transactionP2016(pool,async transaction=>{
-        await transaction.query('SET TRANSACTION READ ONLY');
+      return readBeforeTransient(()=>readOnly(authorize),()=>readOnly(async transaction=>{
         const {principal}=await authorize(transaction);
         const selected=await transaction.query<{state:unknown;version:unknown;event:unknown;error:unknown;retryable:unknown}>(`SELECT state,result_ticket_version AS version,result_ticket_event_id::text AS event,error_code AS error,retryable
           FROM pilot_ticket.ticket_command_receipt WHERE command_scope=$1 AND client_command_id=$2::uuid AND ticket_id=$3::uuid
@@ -138,11 +143,10 @@ export function createP2016CommandLedger({pool,orderedParents=false}: { pool: Pi
         if(row.state==='FAILED'&&row.retryable===false&&typeof row.error==='string'&&P2016_ERROR_CODES.includes(row.error))return publicP2016({state:'FAILED' as const,error:{code:row.error,retryable:false as const}});
         if(row.state==='COMMITTED')return publicP2016({state:'COMMITTED' as const,ticket_id:ticketId,ticket_version:versionP2016(row.version),ticket_event_id:uuidP2016(row.event)});
         failP2016('ACTION_FAILED',503);
-      });
+      }));
     },
     async internalNoteReceipt({ticketId,commandId,authorize}:{ticketId:string;commandId:string;authorize:(transaction:PostgresTransaction)=>Promise<LedgerContext>}):Promise<P2016InternalNoteReceipt>{
-      return transactionP2016(pool,async transaction=>{
-        await transaction.query('SET TRANSACTION READ ONLY');
+      return readBeforeTransient(()=>readOnly(authorize),()=>readOnly(async transaction=>{
         const {principal}=await authorize(transaction);
         const selected=await transaction.query<{state:unknown;version:unknown;event:unknown;control:unknown;error:unknown;retryable:unknown}>(`SELECT state,result_ticket_version AS version,result_ticket_event_id::text AS event,
           result_control_event_id::text AS control,error_code AS error,retryable FROM pilot_ticket.ticket_command_receipt
@@ -153,7 +157,7 @@ export function createP2016CommandLedger({pool,orderedParents=false}: { pool: Pi
         if(row.state==='FAILED'&&row.retryable===false)return {...base,state:'FAILED',error:{code:codeP2016(row.error),retryable:false}};
         if(row.state==='COMMITTED'&&row.control===null)return {...base,state:'COMMITTED',result:{ok:true,ticket_id:ticketId,ticket_version:versionP2016(row.version),ticket_event_id:uuidP2016(row.event),control_event_id:null,replayed:true}};
         failP2016('ACTION_FAILED',503);
-      });
+      }));
     },
     async execute<C extends LedgerContext, R extends LedgerSuccess, D extends LedgerCommand>({command,receiptType,authorize,afterReceiptLock,confirmFreshAdmission,beforeCommit,checkSession,run}: LedgerExecution<C, R, D>): Promise<LedgerResult<R>> {
       const operation=()=>transactionP2016(pool,async tx=>{

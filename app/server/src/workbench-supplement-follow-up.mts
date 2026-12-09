@@ -1,3 +1,4 @@
+import {readBeforeTransient} from './platform/transient-storage-failure.mjs';
 import type {CommunicationAuthorizationContext,SupplementReplyBindingPort,CommunicationSuccess} from './p2-004-communication-core.mjs';
 import {WorkbenchError} from './p2-006-workbench-query.mjs';
 import type {SupplementFollowUpMaterial} from '../../../contracts/workbench_supplement_follow_up_material_contracts.js';
@@ -11,10 +12,18 @@ import type {SupplementFollowUpCommand,SupplementFollowUpPage,SupplementFollowUp
 import {createP2016CommandLedger,isCommandStorageFailure} from './p2-016-ticket-command-ledger.mjs';
 import {isNonProxyInstance} from './platform/transient-storage-failure.mjs';
 import {requireSameParentIds} from './workbench-command-parents.mjs';
-import {exactP2016,uuidP2016,failP2016,hashP2016,transactionP2016,localP2016,limitP2016,cursorP2016,decodeCursorP2016} from './p2-016-domain-contracts.mjs';
+import {exactP2016,uuidP2016,failP2016,hashP2016,transactionP2016,localP2016,limitP2016,cursorTimestampP2016,cursorP2016,decodeCursorP2016} from './p2-016-domain-contracts.mjs';
 import {supplementFollowUpSchemaReady,SUPPLEMENT_FOLLOW_UP_MIGRATION_ID} from '../scripts/workbench-supplement-follow-up-migrate.mjs';
 const PURPOSE='WORKBENCH_SUPPLEMENT_FOLLOW_UP';
 interface Material {source_intake_id:string;source_kind:'WEB'|'BOT';source_ref:string;revision:string;at:string;ordinal:string;source_id:string}
+// pg binds scalar strings and array elements as text. JSON objects escape embedded NULs.
+export function supplementCursorSource(value:unknown):unknown {
+  function containsNul(part:unknown):boolean {
+    return Array.isArray(part)?part.some(containsNul):typeof part==='string'&&part.includes('\0');
+  }
+  if(containsNul(value))failP2016('CURSOR_INVALID');
+  return value??null;
+}
 export function supplementRevision(value:unknown):string{if(typeof value!=='string'||!/^[1-9][0-9]{0,18}$/u.test(value)||BigInt(value)>9223372036854775807n)failP2016();return value;}
 export function supplementTarget(value:unknown){const v=exactP2016(value,['source_ref','revision']);if(typeof v.source_ref!=='string'||!/^(?:channel:[1-9][0-9]{0,18}|web:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/u.test(v.source_ref))failP2016();if(v.source_ref.startsWith('channel:'))supplementRevision(v.source_ref.slice(8));return {source_ref:v.source_ref,revision:supplementRevision(v.revision)};}
 export function supplementDispositionCommand(value:unknown):SupplementFollowUpCommand{const v=exactP2016(value,['client_command_id','action','source_ref','revision','disposition_note','mark_followed_up']);if(v.action!=='RECORD_DISPOSITION'||v.mark_followed_up!==true||typeof v.disposition_note!=='string'||!v.disposition_note.trim()||[...v.disposition_note].length>2000)failP2016();return {client_command_id:uuidP2016(v.client_command_id),action:'RECORD_DISPOSITION',...supplementTarget({source_ref:v.source_ref,revision:v.revision}),disposition_note:v.disposition_note,mark_followed_up:true};}
@@ -129,18 +138,20 @@ export function createWorkbenchSupplementFollowUp({pool,query,enabled=false}:{po
    const target=(await tx.query<{ticket_id:string;source_ref:string;revision:string}>('SELECT ticket_id::text,source_ref,revision::text FROM pilot_ticket.workbench_supplement_reply_binding WHERE message_id=$1::uuid',[uuidP2016(input.messageId)])).rows[0];
    if(target){const c=await authorize(tx,{authContext:input.authContext,ticketId:target.ticket_id},true);await material(tx,c,target);}
   });},
-  async exactMaterial(input:Input&{target:unknown}):Promise<SupplementFollowUpMaterial>{return transactionP2016(pool,async tx=>{
+  async exactMaterial(input:Input&{target:unknown}):Promise<SupplementFollowUpMaterial>{
+   const checkMaterial=async()=>material(pool,await authorize(pool,input),supplementTarget(input.target));
+   return readBeforeTransient(checkMaterial,()=>transactionP2016(pool,async tx=>{
    await tx.query('SET TRANSACTION READ ONLY');const c=await authorize(tx,input),target=supplementTarget(input.target),m=materials(c);
    const result=await tx.query<Material&{resolution_id:string|null;occurred_at:string|null;basis:'RECORDED_DISPOSITION'|'VERIFIED_REPLY'}>(m.sql+` SELECT m.source_kind,m.source_ref,m.revision::text,
     e.id::text AS resolution_id,to_char(e.occurred_at,'YYYY-MM-DD HH24:MI:SS') AS occurred_at,e.basis FROM materials m LEFT JOIN LATERAL (${SUPPLEMENT_RESOLUTION_SQL}) e ON TRUE
     WHERE m.source_ref=$3 AND m.revision=$4::bigint LIMIT 2`,[...m.values,target.source_ref,target.revision]);
    const row=result.rows[0];if(!row)failP2016('NOT_FOUND',404);if(result.rows.length!==1)failP2016('ACTION_FAILED',503);
    return {ticket_id:c.ticket.id,item:{source_ref:row.source_ref,source_kind:row.source_kind,revision:row.revision,...(row.resolution_id&&row.occurred_at?{follow_up_state:'FOLLOWED_UP' as const,resolution:{resolution_id:row.resolution_id,basis:row.basis,occurred_at:localP2016(row.occurred_at)}}:{follow_up_state:'PENDING' as const,resolution:null})}};
-  });},
-  async summary(input:Input):Promise<{has_pending_supplements:boolean}>{return transactionP2016(pool,async tx=>{
+  }));},
+  async summary(input:Input):Promise<{has_pending_supplements:boolean}>{return readBeforeTransient(()=>authorize(pool,input),()=>transactionP2016(pool,async tx=>{
    await tx.query('SET TRANSACTION READ ONLY');const c=await authorize(tx,input),m=materials(c);
    return {has_pending_supplements:(await tx.query<{pending:boolean}>(m.sql+` SELECT EXISTS(SELECT 1 FROM materials m WHERE NOT EXISTS(${SUPPLEMENT_RESOLUTION_SQL})) AS pending`,m.values)).rows[0]?.pending===true};
-  });},
+  }));},
   async summariesForAuthorizedTickets(authContext:unknown,items:readonly {id:string;intake_id:string}[]):Promise<ReadonlyMap<string,{has_pending_supplements:boolean}>>{
    if(!enabled)failP2016('NOT_FOUND',404);if(items.length>100)failP2016();
    if(!items.length)return new Map();
@@ -161,17 +172,17 @@ export function createWorkbenchSupplementFollowUp({pool,query,enabled=false}:{po
    return new Map(rows.map(row=>[row.id,{has_pending_supplements:row.has_pending_supplements}]));
   },
   ready:async()=>enabled&&await supplementFollowUpSchemaReady(pool),
-  async page(input:Input&{limit?:unknown;cursor?:unknown}):Promise<SupplementFollowUpPage>{return transactionP2016(pool,async tx=>{
+  async page(input:Input&{limit?:unknown;cursor?:unknown}):Promise<SupplementFollowUpPage>{return readBeforeTransient(()=>authorize(pool,input),()=>transactionP2016(pool,async tx=>{
    await tx.query('SET TRANSACTION READ ONLY');const c=await authorize(tx,input),m=materials(c),n=limitP2016(input.limit??'50');
    const after=input.cursor?decodeCursorP2016(input.cursor,['scope','at','kind','intake','ordinal','source']):null;
    if(after&&(after.scope!==c.scope||(after.kind!=='WEB'&&after.kind!=='BOT')))failP2016('CURSOR_INVALID');
    const rows=(await tx.query<Material&{resolution_id:string|null;occurred_at:string|null;basis:'RECORDED_DISPOSITION'|'VERIFIED_REPLY'}>(m.sql+` SELECT m.source_intake_id::text,m.source_kind,m.source_ref,m.revision::text,to_char(m.at,'YYYY-MM-DD HH24:MI:SS') AS at,m.ordinal::text,m.source_id,
     e.id::text AS resolution_id,to_char(e.occurred_at,'YYYY-MM-DD HH24:MI:SS') AS occurred_at,e.basis FROM materials m LEFT JOIN LATERAL (${SUPPLEMENT_RESOLUTION_SQL}) e ON TRUE
     WHERE ($3::timestamp IS NULL OR (m.at,m.source_kind,m.source_intake_id,m.ordinal,m.source_id)>($3::timestamp,$4::text,$5::uuid,$6::bigint,$7::text))
-    ORDER BY m.at,m.source_kind,m.source_intake_id,m.ordinal,m.source_id LIMIT $8`,[...m.values,after?localP2016(after.at):null,after?.kind??null,after?uuidP2016(after.intake):null,after?supplementRevision(after.ordinal):null,after?.source??null,n+1])).rows;
+    ORDER BY m.at,m.source_kind,m.source_intake_id,m.ordinal,m.source_id LIMIT $8`,[...m.values,after?cursorTimestampP2016(after.at):null,after?.kind??null,after?uuidP2016(after.intake):null,after?supplementRevision(after.ordinal):null,supplementCursorSource(after?.source),n+1])).rows;
    const pending=(await tx.query<{pending:boolean}>(m.sql+` SELECT EXISTS(SELECT 1 FROM materials m WHERE NOT EXISTS(${SUPPLEMENT_RESOLUTION_SQL})) AS pending`,m.values)).rows[0]?.pending===true;
    const page=rows.slice(0,n),last=page.at(-1);return {ticket_id:c.ticket.id,items:page.map(row=>({source_ref:row.source_ref,source_kind:row.source_kind,revision:row.revision,...(row.resolution_id&&row.occurred_at?{follow_up_state:'FOLLOWED_UP' as const,resolution:{resolution_id:row.resolution_id,basis:row.basis,occurred_at:localP2016(row.occurred_at)}}:{follow_up_state:'PENDING' as const,resolution:null})})),has_pending_supplements:pending,next_cursor:rows.length>n&&last?cursorP2016({scope:c.scope,at:last.at,kind:last.source_kind,intake:last.source_intake_id,ordinal:last.ordinal,source:last.source_id}):null};
-  });},
+  }));},
   async perform(input:Input&{command:unknown}):Promise<SupplementFollowUpResult>{const body=supplementDispositionCommand(input.command),ticketId=uuidP2016(input.ticketId),command={...body,action:PURPOSE,ticket_id:ticketId};
    const outcome=await ledger.execute({command,receiptType:PURPOSE,authorize:(tx,parents)=>writable(tx,input,body,false,parents),afterReceiptLock:tx=>writable(tx,input,body,true),run:async(tx)=>{
     const c=await writable(tx,input,body,true),source=await material(tx,c,body);
@@ -182,14 +193,14 @@ export function createWorkbenchSupplementFollowUp({pool,query,enabled=false}:{po
    }});
    if(outcome.ok!==true){const code=outcome.error.code.replace(/^P2_016_/,'');failP2016(code,code==='NOT_FOUND'?404:code==='FORBIDDEN'?403:code==='DISABLED'||code==='ACTION_FAILED'?503:409);}return dispositionResult(outcome);
   },
-  async receipt(input:Input&{commandId:unknown}):Promise<SupplementFollowUpReceipt>{return transactionP2016(pool,async tx=>{
+  async receipt(input:Input&{commandId:unknown}):Promise<SupplementFollowUpReceipt>{return readBeforeTransient(()=>transactionP2016(pool,async tx=>{
    await tx.query('SET TRANSACTION READ ONLY');const c=await authorize(tx,input),id=uuidP2016(input.commandId),base={client_command_id:id,ticket_id:c.ticket.id};
    const row=(await tx.query<{state:string;result_snapshot:unknown;source_ref:string|null;revision:string|null;error_code:string;retryable:boolean}>(`SELECT l.state,l.result_snapshot,d.source_ref,d.revision::text,l.error_code,l.retryable
     FROM pilot_ticket.ticket_command_receipt l LEFT JOIN pilot_ticket.workbench_supplement_disposition d ON d.command_receipt_id=l.id WHERE l.command_scope=$1 AND l.client_command_id=$2::uuid AND l.command_type=$3 AND l.ticket_id=$4::uuid AND l.actor_principal_id=$5::uuid`,['P2_016:'+c.principal.principal_id,id,PURPOSE,c.ticket.id,c.principal.principal_id])).rows[0];
    if(!row)return {...base,state:'UNKNOWN'};if(row.source_ref&&row.revision)await material(tx,c,{source_ref:row.source_ref,revision:row.revision});
    if(row.state==='COMMITTED'){if(!row.source_ref||!row.revision)failP2016('ACTION_FAILED',503);return {...base,state:'COMMITTED',result:{...dispositionResult({...exactP2016(row.result_snapshot,['ok','client_command_id','ticket_id','source_ref','revision','follow_up_state','resolution_id','basis']),replayed:true}),replayed:true as const}};}
    if(row.state==='FAILED'&&row.retryable===false&&/^[A-Z][A-Z0-9_]{0,63}$/u.test(row.error_code))return {...base,state:'FAILED',error:{code:row.error_code,retryable:false}};return {...base,state:'UNKNOWN'};
-  });}
+  }));}
  });
 }
 type HttpContext=Parameters<NonNullable<WorkbenchHttpOptions['authenticatedHandler']>>[0];

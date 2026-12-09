@@ -2,7 +2,7 @@ import {FINAL_EPOCH_SQL,FINAL_LOCAL_SQL,withFinalStatementClock} from './workben
 import {createHash,createHmac,randomBytes,timingSafeEqual} from 'node:crypto';
 import type {WorkbenchPrincipal} from './p2-006-workbench-authorization.mjs';
 import {WorkbenchError,WORKBENCH_ERROR_CODES} from './p2-006-workbench-query.mjs';
-import {isNonProxyInstance,isTransientStorageFailure} from './platform/transient-storage-failure.mjs';
+import {isNonProxyInstance,isTransientStorageFailure,readBeforeTransient} from './platform/transient-storage-failure.mjs';
 import type {PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {P2016TicketQuery} from './p2-016-ticket-query.mjs';
 import type {createWeb01WorkbenchQuery,WorkbenchClock} from './web01-workbench-query.mjs';
@@ -12,7 +12,7 @@ import type {WorkbenchSessionPredicate,createWeComWorkbenchAuthentication} from 
 import {sourceGroupOriginBindingSql,GROUP_REF_SQL,validGroupSql} from './workbench-source-groups.mjs';
 import {supplementMaterialsSql,SUPPLEMENT_RESOLUTION_SQL} from './workbench-supplement-follow-up.mjs';
 import {ticketPredicateP2016} from './p2-016-ticket-query.mjs';
-import {failP2016,localP2016,uuidP2016,limitP2016,publicP2016,transactionP2016} from './p2-016-domain-contracts.mjs';
+import {failP2016,cursorTimestampP2016,uuidP2016,limitP2016,publicP2016,transactionP2016} from './p2-016-domain-contracts.mjs';
 import {normalizeSearchCriteria,searchCriteriaKey} from '../../../shared/workbench-search-contracts.mjs';
 import type {WorkbenchSearchCriteria,WorkbenchSearchStatus,WorkbenchSearchRequest,WorkbenchSearchPage} from '../../../contracts/workbench_search_contracts.js';
 import {FOLLOW_UP_ACTIVE_SQL} from './workbench-follow-up-schedules.mjs';
@@ -38,6 +38,14 @@ const INTAKE_PENDING_STATUSES:readonly WorkbenchSearchStatus[]=['RECEIVED','WAIT
 function hash(value:string):string{return createHash('sha256').update(value).digest('hex');}
 function object(value:unknown):Record<string,unknown>{
  if(!value||typeof value!=='object'||Array.isArray(value))failP2016('CURSOR_INVALID');return value as Record<string,unknown>;
+}
+export function searchCursorFields(raw:unknown):Cursor{
+  const c=object(raw),keys=['v','binding','criteria','from','until','at','order_group','kind','id'];
+  if(Object.keys(c).length!==keys.length||Object.keys(c).some(key=>!keys.includes(key))||c.v!==1||
+   typeof c.binding!=='string'||!/^[a-f0-9]{64}$/u.test(c.binding)||typeof c.criteria!=='string'||!/^[a-f0-9]{64}$/u.test(c.criteria)||
+   (c.order_group!==0&&c.order_group!==1)||(c.kind!=='ticket'&&c.kind!=='review'&&c.kind!=='intake'))failP2016('CURSOR_INVALID');
+  return {v:1,binding:c.binding,criteria:c.criteria,from:cursorTimestampP2016(c.from),until:cursorTimestampP2016(c.until),at:cursorTimestampP2016(c.at),
+   order_group:c.order_group,kind:c.kind,id:uuidP2016(c.id)};
 }
 export function createWorkbenchSearch({pool,query,cards,enabled=false,localTestProfile=false,features,currentSessionPredicate}:Options):WorkbenchSearchPort{
  if(typeof enabled!=='boolean')failP2016('FLAG_INVALID',503);
@@ -74,12 +82,7 @@ export function createWorkbenchSearch({pool,query,cards,enabled=false,localTestP
   const actual=Buffer.from(signature,'base64url'),expected=createHmac('sha256',secret).update(payload).digest();
   if(actual.length!==expected.length||!timingSafeEqual(actual,expected))failP2016('CURSOR_INVALID');
   let raw:unknown;try{raw=JSON.parse(Buffer.from(payload,'base64url').toString('utf8'));}catch{failP2016('CURSOR_INVALID');}
-  const c=object(raw),keys=['v','binding','criteria','from','until','at','order_group','kind','id'];
-  if(Object.keys(c).length!==keys.length||Object.keys(c).some(key=>!keys.includes(key))||c.v!==1||
-   typeof c.binding!=='string'||!/^[a-f0-9]{64}$/u.test(c.binding)||typeof c.criteria!=='string'||!/^[a-f0-9]{64}$/u.test(c.criteria)||
-   (c.order_group!==0&&c.order_group!==1)||(c.kind!=='ticket'&&c.kind!=='review'&&c.kind!=='intake'))failP2016('CURSOR_INVALID');
-  return {v:1,binding:c.binding,criteria:c.criteria,from:localP2016(c.from),until:localP2016(c.until),at:localP2016(c.at),
-   order_group:c.order_group,kind:c.kind,id:uuidP2016(c.id)};
+  return searchCursorFields(raw);
  }
  async function ready(tx:PostgresTransaction,c:WorkbenchSearchCriteria){
   if((c.scope==='related'||c.responsibility==='following')&&(!features.follow||!await followSchemaReady(tx)))failP2016('DISABLED',503);
@@ -378,8 +381,14 @@ export function createWorkbenchSearch({pool,query,cards,enabled=false,localTestP
   if(!enabled)failP2016('NOT_FOUND',404);
   let c:WorkbenchSearchCriteria;try{c=normalizeSearchCriteria(request.criteria);}catch{failP2016();}
   const limit=limitP2016(request.limit),cursor=decode(request.cursor),criteria=hash(searchCriteriaKey(c));
-  const initial=await query.principal(authContext);rate(initial.principal_id);
-  try{
+  let keys:readonly {kind:string;id:string}[]=cursor?[cursor]:[];
+  return readBeforeTransient(()=>cards.verifyPageRead(authContext,keys),async()=>{
+   const initial=await query.principal(authContext);rate(initial.principal_id);
+   try{return await runSearch();}
+   catch(error){if(isNonProxyInstance(error,WorkbenchError)||isTransientStorageFailure(error))throw error;failP2016('ACTION_FAILED',503);}
+   finally{busy=false;}
+  });
+  async function runSearch(){
    const prepared=await transactionP2016(pool,async tx=>{
     await tx.query('SET TRANSACTION READ ONLY');
     // Selection and hydration share one snapshot. The independent final transaction still checks current READ.
@@ -429,6 +438,7 @@ export function createWorkbenchSearch({pool,query,cards,enabled=false,localTestP
     const result=await tx.query<SearchRow>(pageRelation+` SELECT kind,id::text,intake_id::text,to_char(order_at,'YYYY-MM-DD HH24:MI:SS') AS order_at,order_group,encode(sha256(convert_to(to_jsonb(matched)::text,'UTF8')),'hex') AS safety_signature FROM matched${keysetWhere}
      ORDER BY matched.order_group DESC,matched.order_at DESC,matched.kind DESC,matched.id DESC LIMIT ${limitParam}`,pagePb.values);
     const selected=result.rows.slice(0,limit);
+    keys=cursor?[cursor,...selected]:selected;
     const hydrated=await cards.readSearchCards(tx,p,clock,selected);
     return {selected,hydrated,web:optional?.web===true,bound,window,clock};
    });
@@ -489,6 +499,6 @@ export function createWorkbenchSearch({pool,query,cards,enabled=false,localTestP
    });
    const last=prepared.selected.at(-1),next=more&&last?encode({v:1,binding:prepared.bound,criteria,...prepared.window,at:last.order_at,order_group:last.order_group===1?1:0,kind:last.kind,id:last.id}):null;
    return publicP2016({items:decoratedItems,next_cursor:next,column:c.column,range:{...prepared.window,mode:c.range,timezone:'Asia/Shanghai' as const},criteria:c});
-  }catch(error){if(isNonProxyInstance(error,WorkbenchError))throw error;if(isTransientStorageFailure(error))throw new WorkbenchError(WORKBENCH_ERROR_CODES.storageFailed,503);failP2016('ACTION_FAILED',503);}finally{busy=false;}
+  }
  }});
 }

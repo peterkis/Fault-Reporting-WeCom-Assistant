@@ -1,3 +1,5 @@
+import {WorkbenchError} from './platform/workbench-error.mjs';
+import {isNonProxyInstance} from './platform/transient-storage-failure.mjs';
 import type {IncomingMessage,ServerResponse,OutgoingHttpHeaders} from 'node:http';
 import type {EnabledWeComOAuth,BrowserToken} from './p2-g2-wecom-web-oauth.mjs';
 import type {OAuthHttpHandler} from './p2-g2-wecom-oauth-http.mjs';
@@ -119,6 +121,9 @@ export function createYxxMemberHttp({oauth,oauthHttp,access,timeline,authorizer,
       failYxx('NOT_FOUND');
     }catch(error){
       if(error instanceof BotReporterFeedbackError){json(response,error.status,{error:{code:error.code,retryable:error.status>=500}});return true;}
+      if(isNonProxyInstance(error,WorkbenchError)&&error.code==='WORKBENCH_STORAGE_FAILED'&&error.status===503){
+        json(response,503,{error:{code:error.code,retryable:true}});return true;
+      }
       let selected=error as YxxEntryError;
       if(!(error instanceof YxxEntryError))selected=new YxxEntryError(/^P2_016_(CURSOR|LIMIT|INPUT)_INVALID$/u.test((error as {code?:string}|null)?.code??'')?'INPUT_INVALID':'UNAVAILABLE');
       json(response,selected.status,{error:{code:selected.code,retryable:selected.status>=500}});return true;

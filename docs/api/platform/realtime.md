@@ -23,9 +23,11 @@ data: <RealtimePublicEventView的单行JSON>
 
 ## 错误与恢复
 
-流建立前可能返回JSON：`{ok:false,error:{code,retryable},fallback?}`。401/403是身份/权限失败，不能降级伪装成成功轮询。非法/超前Last-Event-ID报cursor错误；已越过保留窗口可410并要求重新读取；禁用、容量、临时不可用可503 fallback。
+SSE handler 在流建立前可返回 `{ok:false,error:{code,retryable},fallback?}`。401/403是身份/权限失败，不能降级伪装成成功轮询。非法/超前Last-Event-ID报cursor错误；已越过保留窗口可410并要求重新读取；禁用、容量、临时不可用可503 fallback。
 
-Fallback完整字段：`fallback_required:true,reason,poll_after_ms,strategy,latest_event_id,retention_floor_event_id`；reason=`SSE_DISABLED|CAPACITY_REACHED|REPLAY_GAP|TEMPORARY_UNAVAILABLE`，strategy=`REFETCH_CONVERSATION_LIST_AND_TIMELINE|POLL_UNTIL_SSE_AVAILABLE`。[fallback schema](../../../contracts/conversation_realtime_fallback.schema.json)。W没有注入sseHandler时还可能先返回 `WORKBENCH_SSE_UNAVAILABLE`。
+Fallback完整字段：`fallback_required:true,reason,poll_after_ms,strategy,latest_event_id,retention_floor_event_id`；reason=`SSE_DISABLED|CAPACITY_REACHED|REPLAY_GAP|TEMPORARY_UNAVAILABLE`，strategy=`REFETCH_CONVERSATION_LIST_AND_TIMELINE|POLL_UNTIL_SSE_AVAILABLE`。[fallback schema](../../../contracts/conversation_realtime_fallback.schema.json)。SSE handler 的 503 错误码为 `CONVERSATION_REALTIME_DISABLED`、`CONVERSATION_REALTIME_CAPACITY_REACHED`、`CONVERSATION_REALTIME_STORAGE_FAILED`，均附带 fallback。
+
+工作台宿主先检查启用状态、认证和 handler。工作台关闭时返回 `WORKBENCH_DISABLED`，缺少 handler 时返回 `WORKBENCH_SSE_UNAVAILABLE`。认证端口可返回 `WORKBENCH_AUTH_NOT_READY`、`WORKBENCH_AUTH_BUSY` 或 `WORKBENCH_STORAGE_FAILED`。这些 503 的正文为 `{error:{code,retryable:true}}`。两个阶段的响应结构见 [OpenAPI](../../../contracts/conversation_center.openapi.yaml)。
 
 事件是重读REST的信号。会话UI依据bootstrap的polling_interval_ms，lifecycle/Incident保留既有5秒节奏。正式 `/workbench/app/` 的授权实时接入见下节；Reporter与成员报修不使用此流。不能新增 `/api/realtime/poll` 等未实现端点，或把测试CDP WebSocket写成产品服务。
 

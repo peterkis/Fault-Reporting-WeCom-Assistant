@@ -209,6 +209,11 @@
       "reason": "Run Card 42B S2b-3 optional enrichment best-effort and READ-before-transient unit and PG18 tests."
     },
     {
+      "pattern": "^tests/card42b-s2b5-(?:read-inputs(?:\\.integration)?|role-proof\\.integration)\\.test\\.mts$",
+      "profiles": ["core"],
+      "reason": "Check workbench cursor boundaries and real role-login timeout rollback and recovery."
+    },
+    {
       "pattern": "^tests/card42b-s2b4-client-retry(?:\\.browser)?\\.test\\.mts$",
       "profiles": ["pc"],
       "reason": "Check storage retry feedback, draft retention and replay of the original command."

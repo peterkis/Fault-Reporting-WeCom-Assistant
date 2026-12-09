@@ -1,6 +1,8 @@
 # 42B S2a · 角色超时与维护连接
 
-**启用条件**　S2b（GitHub #245）合入前，禁止在任何环境下发角色超时。当前锁或语句超时仍可能成为终态失败回执。真实库的下发和回退均须 Peter 对库、角色、窗口具名授权。[操作手册](../../../runbooks/human-workbench-runtime.md#postgresql-角色超时42b-s2a)
+**适用版本**　42B S2b-1 至 S2b-5 合入版本的工作台已定义暂态失败的 HTTP、回执和客户端恢复行为。真实库下发与回退均须 Peter 对数据库、登录角色和窗口具名授权。[操作手册](../../../runbooks/human-workbench-runtime.md#postgresql-角色超时42b-s2a)
+
+对应证据见[分类器](42b-s2b-1-classifier.md)、[回执写入](42b-s2b-2-receipt-writers.md)、[读取终检](42b-s2b-3-enrichment-read.md)、[客户端重试](42b-s2b-4-client-retry.md)和[隔离库三种 SQLSTATE 及维护连接验证](42b-timeouts.md#fixture-role-proof)。
 
 ## 设置边界
 
@@ -27,8 +29,8 @@
 
 - **ARCH-005 哈希复核已修复。** 旧循环在所有哈希匹配时，持锁计算整张结果集却不再发 SQL。现在时间线和实时事件各自在原事务中按原排序打开行锁游标，每次最多取 64 行。即使整批无需更新，下一批仍会发起数据库请求。行锁保留到事务结束，维护会话继续继承事务空闲上限。回归用例在缩短的空闲上限下复核两个结果集，检查分批行数、改写数量和重跑摘要。[ARCH-005 重投影脚本](../../../../app/server/scripts/arch-005-reproject-time-hashes.mjs)
 
-- **已知 D10 风险，S2b/S4。** 迁移和共用结构校验仍可能在开启事务后读 SQL 文件。例如 044 的标记复核、048/057 在取得 advisory lock 后的兼容与摘要检查、事件通知的后继迁移，以及 H5 迁移前驱检查。若文件系统停顿超过角色的事务空闲上限，数据库可结束会话。停放版本的文件期限依赖 S2b 的断连/错误分类，共用读取路径也参与业务命令。S2b/S4 需处理事务内 I/O、回滚、原 UUID 重试及原有摘要语义。[关注迁移](../../../../app/server/scripts/workbench-follow-migrate.mts) · [退回调度迁移](../../../../app/server/scripts/ticket-return-to-dispatch-migrate.mts)
-- 既有 H5 媒体恢复在事务中等待存储删除，最终写授权还可能等待另一连接。这两项 D10 风险沿用 H5 所有者跟进。暂态/业务拒绝分类、回执回滚、HTTP 映射及 PC 重试提示由 S2b（GitHub #245）跟踪。#232、#233 的错误映射沿用基线。
+- **已知 D10 风险，归数据库维护。** 迁移和共用结构校验仍可能在开启事务后读 SQL 文件。例如 044 的标记复核、048/057 在取得 advisory lock 后的兼容与摘要检查、事件通知的后继迁移，以及 H5 迁移前驱检查。若文件系统停顿超过角色的事务空闲上限，数据库可结束会话。维护入口的所有者继续跟进事务内文件 I/O，并保留校验摘要和回滚语义。已确认提交前发生的暂态故障会使整笔命令回滚。若提交确认丢失，先查原回执，再用原 UUID 和原正文重试，已提交结果按原回执重放。[S2b-2 用例 E/H](../../../../tests/card42b-s2b2-receipt-writers.integration.test.mts) 提交前故障和重试已在 [S2b-5 隔离库](42b-timeouts.md#fixture-role-proof) 验证。[关注迁移](../../../../app/server/scripts/workbench-follow-migrate.mts) · [退回调度迁移](../../../../app/server/scripts/ticket-return-to-dispatch-migrate.mts)
+- 既有 H5 媒体恢复在事务中等待存储删除，最终写授权还可能等待另一连接。这两项 D10 风险沿用 H5 所有者跟进。S2b 的暂态分类、回执回滚和 HTTP/PC 重试验证见本页开头的五份证据。#232 的回执状态决定见 S2b-2，#233 的八项核对见 [S2b-5 清单](42b-timeouts.md#issue-233)。
 
 ## 功能验证
 

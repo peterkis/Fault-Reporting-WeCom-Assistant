@@ -30,7 +30,7 @@ export function normalizeAppNotificationOptions(input:TicketAppNotificationOptio
 }
 
 /** The retained original Web facts, not a recent page or a later channel. */
-export async function readOriginalAppNotificationSource(tx:PostgresTransaction,intakeId:string):Promise<OriginalAppNotificationSource|null>{
+export async function readOriginalAppNotificationSource(tx:PostgresTransaction,intakeId:string,lock=true):Promise<OriginalAppNotificationSource|null>{
  const q=await tx.query<WebSourceRow>(`SELECT to_jsonb(b)->>'notify_recipient_id' AS notify_recipient_id,to_jsonb(b)->>'notify_identity_namespace' AS notify_identity_namespace,
    to_jsonb(b)->>'notify_proof_ref' AS notify_proof_ref,to_jsonb(b)->>'notify_verified_epoch_ms' AS notify_verified_epoch_ms,b.canonical_reporter_binding AS scope_hash,b.source_corp_scope,b.source_app_scope,b.proof_ref,b.request_ref,j.id::text AS journey_id,
    LEAST(i.retention_until_epoch_ms,b.retention_until_epoch_ms,s.retention_until_epoch_ms,j.retention_until_epoch_ms)::text AS retention_epoch
@@ -41,7 +41,7 @@ export async function readOriginalAppNotificationSource(tx:PostgresTransaction,i
      AND j.source_app_scope=b.source_app_scope AND j.reporter_identity_hash=b.canonical_reporter_binding
    WHERE i.id=$1::uuid AND i.source_channel='PORTAL' AND i.source_provider='YIXIAOXIU_WEB' AND b.revoked_at IS NULL
      AND LEAST(i.retention_until_epoch_ms,b.retention_until_epoch_ms,s.retention_until_epoch_ms,j.retention_until_epoch_ms)>platform.physical_epoch_ms()
-   FOR SHARE OF i,b,s,l,j`,[intakeId]);
+   ${lock?'FOR SHARE OF i,b,s,l,j':''}`,[intakeId]);
  const row=q.rows[0];
  if(q.rowCount===1&&row&&HASH.test(row.scope_hash)&&row.proof_ref){
   const scope:YxxMemberScope=Object.freeze({scopeHash:row.scope_hash as YxxMemberScope['scopeHash'],sourceCorpScope:row.source_corp_scope,sourceAppScope:row.source_app_scope,proofRef:row.proof_ref});
@@ -63,7 +63,7 @@ export async function readOriginalAppNotificationSource(tx:PostgresTransaction,i
    JOIN intake.channel_leg l ON l.journey_id=j.id AND l.source_intake_id=i.id AND l.leg_type='MANUAL_REPORT' AND l.leg_ordinal=1 AND l.reporter_identity_hash=j.reporter_identity_hash
    WHERE i.id=$1::uuid AND i.source_channel='MANUAL' AND i.source_provider='STAFF_MANUAL_REPORT'
      AND i.manual_report_snapshot->>'identity_source'='VERIFIED_DIRECTORY_SELECTION' AND i.manual_reporter_verification IS NOT NULL
-     AND LEAST(i.retention_until_epoch_ms,j.retention_until_epoch_ms)>platform.physical_epoch_ms() FOR SHARE OF i,j,l`,[intakeId]);
+     AND LEAST(i.retention_until_epoch_ms,j.retention_until_epoch_ms)>platform.physical_epoch_ms() ${lock?'FOR SHARE OF i,j,l':''}`,[intakeId]);
  const retained=manual.rows[0];if(manual.rowCount!==1||!retained)return null;
  try{
   const envelope=exactP2016(retained.proof,['schema_version','purpose','selection','application','directory_source_scope','actor_principal_id','object_access','authorized_at','authorized_at_epoch_ms','valid_until','valid_until_epoch_ms','proof']);

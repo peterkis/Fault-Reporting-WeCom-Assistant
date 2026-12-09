@@ -204,7 +204,9 @@ if ($LASTEXITCODE -ne 0) { throw 'PUBLIC_TLS_OR_H5_PREFLIGHT_FAILED' }
 
 ## PostgreSQL 角色超时（42B S2a）
 
-**S2b（GitHub #245，区分数据库暂态失败与业务拒绝）合入前，禁止在任何环境下发本节角色设置。** 当前锁等待或语句超时仍可能生成终态失败回执，同一命令 UUID 随后会读回该失败。**任何真实数据库的下发或回退，都必须先取得 Peter 对数据库、登录角色和操作窗口的具名授权。**
+本节适用于包含 42B S2b-1 至 S2b-5 的合入版本。工作台将 PostgreSQL 暂态故障返回为可重试的 503。确认故障发生在提交前时，命令整笔回滚。若提交确认丢失，操作员应先查询原回执，再用原 UUID 和原请求正文重试。已提交的命令会重放原结果。[S2b-2 集成用例 E/H](../../tests/card42b-s2b2-receipt-writers.integration.test.mts) **任何真实数据库的下发或回退，都必须先取得 Peter 对数据库、登录角色和操作窗口的具名授权。**
+
+合入内容和验证见[错误分类](../db/evidence/v232-card42/42b-s2b-1-classifier.md)、[回执回滚与重放](../db/evidence/v232-card42/42b-s2b-2-receipt-writers.md)、[读取与授权终检](../db/evidence/v232-card42/42b-s2b-3-enrichment-read.md)、[客户端重试提示](../db/evidence/v232-card42/42b-s2b-4-client-retry.md)和[角色登录的隔离库验证](../db/evidence/v232-card42/42b-timeouts.md#fixture-role-proof)。
 
 | 角色在指定数据库的新连接 | 目标值 | 作用 |
 | --- | --- | --- |
@@ -220,7 +222,7 @@ if ($LASTEXITCODE -ne 0) { throw 'PUBLIC_TLS_OR_H5_PREFLIGHT_FAILED' }
 
    保存输出中的库名、角色及每项 `current` 的原始值，包括表示无专属设置的 `null`。输出来自该角色与该数据库的 `pg_db_role_setting` 条目。三项均匹配时退出码为 0。漂移时返回 1 并列出各项。参数、连接或角色错误也返回 1。保管回退记录时请勿记录连接串或凭据。
 
-2. **下发并回读。** S2b 已合入且本次具名授权生效后，才可在批准窗口执行。脚本在同一事务核对实际数据库与显式的 `WORKBENCH_EXPECTED_DATABASE`，设置三个键并回读。随后再独立检查一次。
+2. **下发并回读。** 核实运行版本包含上述五片变更，并在 Peter 具名授权的窗口执行。脚本在同一事务核对实际数据库与显式的 `WORKBENCH_EXPECTED_DATABASE`，设置三个键并回读。随后再独立检查一次。
 
    ```sh
    npm run db:role:timeouts -- --role "$ROLE" --apply

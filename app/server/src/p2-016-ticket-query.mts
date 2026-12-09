@@ -10,8 +10,7 @@ interface QueryOptions { workbenchAssignmentHistoryEnabled?:boolean; ticketRound
 interface ProfileObservation { source?: string; version?: unknown; contact?: { name?: unknown; userid?: unknown; mobile?: unknown; telephone?: unknown } | null; memberships?: { name?: unknown; department_ref?: unknown; role?: string }[]; sex?: unknown; fetched_at?: unknown }
 export type P2016TicketQuery = ReturnType<typeof createP2016TicketQuery>;
 interface QueryOptions {workbenchReporterProfilesEnabled?:boolean;currentSessionPredicate?:CurrentSessionPredicate|undefined}
-import {isNonProxyInstance,isTransientStorageFailure} from './platform/transient-storage-failure.mjs';
-import {WORKBENCH_ERROR_CODES,WorkbenchError} from './p2-006-workbench-query.mjs';
+import {readBeforeTransient} from './platform/transient-storage-failure.mjs';
 import {assertCommandSession,type CurrentSessionPredicate} from './workbench-command-session.mjs';
 import {readTicketReporterProfiles} from './ticket-reporter-profiles.mjs';
 
@@ -19,7 +18,7 @@ import {assignmentHistoryPage} from './workbench-assignment-history.mjs';
 import { createPilotWorkbenchAuthorizationAdapter } from './p2-006-workbench-authorization.mjs';
 import { EXTERNAL_TICKET_STATUS } from './p1-005-pilot-ticket-core.mjs';
 import { getTicketActionTransitions } from './p1-006-ticket-state-actions.mjs';
-import { failP2016,guardP2016,uuidP2016,codeP2016,limitP2016,localP2016,cursorP2016,decodeCursorP2016,publicP2016 } from './p2-016-domain-contracts.mjs';
+import { failP2016,guardP2016,uuidP2016,codeP2016,limitP2016,localP2016,cursorP2016,cursorTimestampP2016,cursorOrdinalP2016,decodeCursorP2016,publicP2016 } from './p2-016-domain-contracts.mjs';
 
 import {staffCompletionEligibility} from './workbench-ticket-completion.mjs';
 import {assignmentActions,assignmentCycle} from './workbench-ticket-assignment.mjs';
@@ -185,21 +184,9 @@ export function createP2016TicketQuery({pool,currentSessionPredicate,enabled=fal
     const q=await transaction.query<P2016TicketRow>(`SELECT ${ticketFieldsP2016} FROM pilot_ticket.ticket t WHERE t.id=$1::uuid AND ${predicate.sql}${lock?' FOR NO KEY UPDATE OF t':''}`,[uuidP2016(ticketId),...predicate.values]);
     if(q.rowCount!==1)failP2016('NOT_FOUND',404);return {principal:p,ticket:(q.rows[0] as (typeof q.rows)[number])};
   }
-  function isReadStorageTransient(error: unknown): boolean {
-    if(isNonProxyInstance(error,WorkbenchError)){
-      return error.code===WORKBENCH_ERROR_CODES.storageFailed&&error.status===503;
-    }
-    return isTransientStorageFailure(error);
-  }
-  async function readBeforeTransient<T>(input: TicketQueryInput,operation: () => Promise<T>): Promise<T> {
-    try { return await operation(); }
-    catch(error) {
-      if(isReadStorageTransient(error)){
-        await authorizedTicket(input);
-        throw new WorkbenchError(WORKBENCH_ERROR_CODES.storageFailed,503);
-      }
-      throw error;
-    }
+  function readTicket<T>(input:TicketQueryInput, read:(context:Awaited<ReturnType<typeof authorizedTicket>>)=>Promise<T>){
+    const check=()=>authorizedTicket({authContext:input.authContext,ticketId:input.ticketId});
+    return readBeforeTransient(check,async()=>read(await authorizedTicket(input)));
   }
   return Object.freeze({
     principal,authorizedTicket,
@@ -232,133 +219,150 @@ export function createP2016TicketQuery({pool,currentSessionPredicate,enabled=fal
     },
     async assignmentTargets({authContext,ticketId,resolverTeamId=null,targetPrincipalId=null}: {authContext:unknown;ticketId:unknown;resolverTeamId?:unknown;targetPrincipalId?:unknown}) {
       guardP2016(ticketAssignmentEnabled);
-      const {ticket,principal:p}=await authorizedTicket({authContext,ticketId});
-      if(!await selfHandlingSchemaReady(pool))failP2016('ASSIGNMENT_UNAVAILABLE',503);
-      if(assignmentActions(p,ticket).length===0)failP2016('FORBIDDEN',403);
-      const selected=resolverTeamId===null?null:codeP2016(resolverTeamId);
-      const selectedPerson=targetPrincipalId===null?null:uuidP2016(targetPrincipalId);if(selectedPerson&&selected===null)failP2016();
-      const effectiveGroupsSql=`SELECT rt.team_id,rt.display_name FROM pilot_ticket.resolver_team rt
+      const groupSql=`SELECT rt.team_id,rt.display_name FROM pilot_ticket.resolver_team rt
         WHERE rt.is_active AND EXISTS(SELECT 1 FROM pilot_ticket.pilot_team_member m JOIN pilot_ticket.pilot_principal p ON p.id=m.principal_id
           WHERE m.team_id=rt.team_id AND p.is_active AND EXISTS(SELECT 1 FROM pilot_ticket.pilot_principal_role r WHERE r.principal_id=p.id AND r.role IN ('ADMIN','DISPATCHER','HANDLER')))`;
-      const selectedGroup=selected===null?null:(await pool.query<{team_id:string;display_name:string}>(effectiveGroupsSql+' AND rt.team_id=$1',[selected])).rows[0]??failP2016('FORBIDDEN',403);
-      const groups=await pool.query<{team_id:string;display_name:string}>(effectiveGroupsSql+' ORDER BY rt.team_id LIMIT 100');
-      const resolverTeams=selectedGroup&&!groups.rows.some(group=>group.team_id===selectedGroup.team_id)
-        ?[...groups.rows.slice(0,99),selectedGroup].sort((a,b)=>a.team_id<b.team_id?-1:a.team_id===b.team_id?0:1):groups.rows;
       const candidatesSql=`SELECT p.id::text AS principal_id,p.display_name
         FROM pilot_ticket.pilot_principal p JOIN pilot_ticket.pilot_team_member m ON m.principal_id=p.id
         WHERE m.team_id=$1 AND p.is_active AND EXISTS(SELECT 1 FROM pilot_ticket.pilot_principal_role r WHERE r.principal_id=p.id AND r.role IN ('ADMIN','DISPATCHER','HANDLER'))`;
-      if(selectedPerson&&!(await pool.query(candidatesSql+' AND p.id=$2::uuid',[selected,selectedPerson])).rows[0])failP2016('FORBIDDEN',403);
-      const candidates=selected===null?[]:(await pool.query<{principal_id:string;display_name:string}>(selectedPerson
-        ?'SELECT principal_id,display_name FROM ('+candidatesSql+' ORDER BY (p.id=$2::uuid) DESC,p.display_name,p.id LIMIT 100) bounded ORDER BY display_name,principal_id'
-        :candidatesSql+' ORDER BY p.display_name,p.id LIMIT 100',selectedPerson?[selected,selectedPerson]:[selected])).rows;
-      return publicP2016({resolver_teams:resolverTeams,resolver_team_id:selected,items:candidates});
+      async function selection(checkSchema:boolean){
+        const {ticket,principal:p}=await authorizedTicket({authContext,ticketId});
+        if(checkSchema&&!await selfHandlingSchemaReady(pool))failP2016('ASSIGNMENT_UNAVAILABLE',503);
+        if(assignmentActions(p,ticket).length===0)failP2016('FORBIDDEN',403);
+        const selected=resolverTeamId===null?null:codeP2016(resolverTeamId);
+        const selectedPerson=targetPrincipalId===null?null:uuidP2016(targetPrincipalId);
+        if(selectedPerson&&selected===null)failP2016();
+        const selectedGroup=selected===null?null:(await pool.query<{team_id:string;display_name:string}>(groupSql+' AND rt.team_id=$1',[selected])).rows[0]??failP2016('FORBIDDEN',403);
+        if(selectedPerson&&!(await pool.query(candidatesSql+' AND p.id=$2::uuid',[selected,selectedPerson])).rows[0])failP2016('FORBIDDEN',403);
+        return {selected,selectedPerson,selectedGroup};
+      }
+      return readBeforeTransient(()=>selection(false),async()=>{
+        const {selected,selectedPerson,selectedGroup}=await selection(true);
+        const groups=await pool.query<{team_id:string;display_name:string}>(groupSql+' ORDER BY rt.team_id LIMIT 100');
+        const resolverTeams=selectedGroup&&!groups.rows.some(group=>group.team_id===selectedGroup.team_id)
+          ?[...groups.rows.slice(0,99),selectedGroup].sort((a,b)=>a.team_id<b.team_id?-1:a.team_id===b.team_id?0:1):groups.rows;
+        const candidates=selected===null?[]:(await pool.query<{principal_id:string;display_name:string}>(selectedPerson
+          ?'SELECT principal_id,display_name FROM ('+candidatesSql+' ORDER BY (p.id=$2::uuid) DESC,p.display_name,p.id LIMIT 100) bounded ORDER BY display_name,principal_id'
+          :candidatesSql+' ORDER BY p.display_name,p.id LIMIT 100',selectedPerson?[selected,selectedPerson]:[selected])).rows;
+        return publicP2016({resolver_teams:resolverTeams,resolver_team_id:selected,items:candidates});
+      });
     },
     async list({authContext,state='queued',cursor=null,limit}: { authContext: unknown; state?: string; cursor?: unknown; limit?: unknown }) {
-      const p=await principal(authContext),n=limitP2016(limit),predicate=ticketPredicateP2016(p);
-      const aliases: Record<string, TicketStatus>={queued:'QUEUED',accepted:'ACCEPTED',in_progress:'IN_PROGRESS',waiting_requester:'WAITING_REQUESTER',waiting_vendor:'WAITING_VENDOR',resolved:'RESOLVED',completed:'COMPLETED',reopened:'REOPENED',dismissed:'DISMISSED'};
-      if(!Object.hasOwn(aliases,state)&&!['unassigned','mine','failed_delivery'].includes(state))failP2016();
-      const page=cursor?decodeCursorP2016(cursor,['v','state','at','id']):null;
-      if(page&&(page.v!==1||page.state!==state))failP2016('CURSOR_INVALID');
-      const at=page?localP2016(page.at):null,id=page?uuidP2016(page.id):null;
-      const filter=state==='unassigned'?"t.assignee_id IS NULL AND t.status IN ('NEW','QUEUED','REOPENED')":state==='mine'?'t.assignee_id=$2::uuid':state==='failed_delivery'?
-        "EXISTS(SELECT 1 FROM communication.ticket_notification_binding b JOIN communication.delivery d ON d.id=b.delivery_id WHERE b.ticket_id=t.id AND d.status IN ('DEAD_LETTER','RECONCILIATION_REQUIRED'))":'TRUE';
-      const q=await pool.query<P2016TicketRow>(`SELECT ${ticketFieldsP2016} FROM pilot_ticket.ticket t WHERE ${predicate.sql}
-        AND ${filter} AND ($4::text[] IS NULL OR t.status=ANY($4::text[]))
-        AND ($5::timestamp without time zone IS NULL OR (t.updated_at,t.id)<($5::timestamp without time zone,$6::uuid))
-        ORDER BY t.updated_at DESC,t.id DESC LIMIT $7`,[...predicate.values,state==='queued'?['NEW','QUEUED']:aliases[state]?[aliases[state]]:null,at,id,n+1]);
-      const items=q.rows.slice(0,n).map(r=>ticketViewP2016(r,p)),last=items.at(-1);
-      return publicP2016({items,next_cursor:q.rows.length>n?cursorP2016({v:1,state,at:(last as NonNullable<typeof last>).updated_at,id:(last as NonNullable<typeof last>).id}):null});
+      return readBeforeTransient(() => principal(authContext), async () => {
+        const p=await principal(authContext),n=limitP2016(limit),predicate=ticketPredicateP2016(p);
+        const aliases: Record<string, TicketStatus>={queued:'QUEUED',accepted:'ACCEPTED',in_progress:'IN_PROGRESS',waiting_requester:'WAITING_REQUESTER',waiting_vendor:'WAITING_VENDOR',resolved:'RESOLVED',completed:'COMPLETED',reopened:'REOPENED',dismissed:'DISMISSED'};
+        if(!Object.hasOwn(aliases,state)&&!['unassigned','mine','failed_delivery'].includes(state))failP2016();
+        const page=cursor?decodeCursorP2016(cursor,['v','state','at','id']):null;
+        if(page&&(page.v!==1||page.state!==state))failP2016('CURSOR_INVALID');
+        const at=page?cursorTimestampP2016(page.at):null,id=page?uuidP2016(page.id):null;
+        const filter=state==='unassigned'?"t.assignee_id IS NULL AND t.status IN ('NEW','QUEUED','REOPENED')":state==='mine'?'t.assignee_id=$2::uuid':state==='failed_delivery'?
+          "EXISTS(SELECT 1 FROM communication.ticket_notification_binding b JOIN communication.delivery d ON d.id=b.delivery_id WHERE b.ticket_id=t.id AND d.status IN ('DEAD_LETTER','RECONCILIATION_REQUIRED'))":'TRUE';
+        const q=await pool.query<P2016TicketRow>(`SELECT ${ticketFieldsP2016} FROM pilot_ticket.ticket t WHERE ${predicate.sql}
+          AND ${filter} AND ($4::text[] IS NULL OR t.status=ANY($4::text[]))
+          AND ($5::timestamp without time zone IS NULL OR (t.updated_at,t.id)<($5::timestamp without time zone,$6::uuid))
+          ORDER BY t.updated_at DESC,t.id DESC LIMIT $7`,[...predicate.values,state==='queued'?['NEW','QUEUED']:aliases[state]?[aliases[state]]:null,at,id,n+1]);
+        const items=q.rows.slice(0,n).map(r=>ticketViewP2016(r,p)),last=items.at(-1);
+        return publicP2016({items,next_cursor:q.rows.length>n?cursorP2016({v:1,state,at:(last as NonNullable<typeof last>).updated_at,id:(last as NonNullable<typeof last>).id}):null});
+      });
     },
     async detail(input: TicketQueryInput) {
-      const {ticket,principal:p}=await authorizedTicket(input),report=await webReportForTicket(pool,ticket);
-      const view=ticketViewP2016(ticket,p,report?{web_report:report}:{});
-      let result=view;
-      if(ticketSelfHandlingEnabled||ticketConversationSelfHandlingEnabled){
-        const eligibility=await (ticketSelfHandlingEnabled?selfHandlingEligibility:selfHandlingResponsibilityEligibility)(pool,p,ticket);
-        const combined=ticketConversationSelfHandlingEnabled?await selfHandlingResponsibilityEligibility(pool,p,ticket):null;
-        result=publicP2016({...result,handling_cycle:eligibility.cycle,allowed_actions:[...result.allowed_actions,...(ticketSelfHandlingEnabled?eligibility.actions:[]),...(combined?.actions.map(a=>a+'-with-conversations')??[])]});
-      }
-      if(ticketAssignmentEnabled){if(!await selfHandlingSchemaReady(pool))failP2016('ASSIGNMENT_UNAVAILABLE',503);result=publicP2016({...result,handling_cycle:await assignmentCycle(pool,ticket.id),allowed_actions:[...new Set([...result.allowed_actions,...assignmentActions(p,ticket)])]});}
-      if(ticketReturnToDispatchEnabled){if(!await returnToDispatchSchemaReady(pool))failP2016('RETURN_TO_DISPATCH_UNAVAILABLE',503);result=publicP2016({...result,handling_cycle:await assignmentCycle(pool,ticket.id),allowed_actions:[...result.allowed_actions,...(await returnToDispatchEligible(pool,p,ticket)?['return-to-dispatch']:[])]});}
-      if(ticketTakeoverEnabled){if(!await selfHandlingSchemaReady(pool))failP2016('ASSIGNMENT_UNAVAILABLE',503);result=publicP2016({...result,handling_cycle:await assignmentCycle(pool,ticket.id),allowed_actions:[...new Set([...result.allowed_actions,...await takeoverAllowedActions(pool,p,ticket)])]});}
-      if(ticketUnassignEnabled){if(!await unassignSchemaReady(pool))failP2016('UNASSIGN_UNAVAILABLE',503);if(await unassignEligible(pool,p,ticket))result=publicP2016({...result,allowed_actions:[...result.allowed_actions,'unassign']});}
-      if(ticketStaffCompletionEnabled||ticketTakeoverCompletionEnabled){const eligibility=await staffCompletionEligibility(pool,p,ticket),cycle=eligibility.cycle;result=publicP2016({...result,handling_cycle:cycle?{id:cycle.id,cycle_no:cycle.cycle_no,first_responsibility_event_id:cycle.first_responsibility_event_id,staff_completion_event_id:cycle.staff_completion_event_id}:null,allowed_actions:[...result.allowed_actions,...(ticketStaffCompletionEnabled&&eligibility.allowed?['complete']:[])]});}
-      if(ticket.status==='REOPENED'&&ticket.assignee_id===null&&await unassignedReopenedRound(pool,ticket.id)){
-        result=publicP2016({...result,allowed_actions:result.allowed_actions.filter(action=>action!=='start')});
-        if(ticketReopenRoundsEnabled){const followUp=await reopenedRoundFollowUp(pool,ticket.id,p.principal_id);if(followUp)result=publicP2016({...result,reopen_follow_up:followUp});}
-      }
-      return result;
+      return readTicket(input,async({ticket,principal:p})=>{
+        const report=await webReportForTicket(pool,ticket);
+        const view=ticketViewP2016(ticket,p,report?{web_report:report}:{});
+        let result=view;
+        if(ticketSelfHandlingEnabled||ticketConversationSelfHandlingEnabled){
+          const eligibility=await (ticketSelfHandlingEnabled?selfHandlingEligibility:selfHandlingResponsibilityEligibility)(pool,p,ticket);
+          const combined=ticketConversationSelfHandlingEnabled?await selfHandlingResponsibilityEligibility(pool,p,ticket):null;
+          result=publicP2016({...result,handling_cycle:eligibility.cycle,allowed_actions:[...result.allowed_actions,...(ticketSelfHandlingEnabled?eligibility.actions:[]),...(combined?.actions.map(a=>a+'-with-conversations')??[])]});
+        }
+        if(ticketAssignmentEnabled){if(!await selfHandlingSchemaReady(pool))failP2016('ASSIGNMENT_UNAVAILABLE',503);result=publicP2016({...result,handling_cycle:await assignmentCycle(pool,ticket.id),allowed_actions:[...new Set([...result.allowed_actions,...assignmentActions(p,ticket)])]});}
+        if(ticketReturnToDispatchEnabled){if(!await returnToDispatchSchemaReady(pool))failP2016('RETURN_TO_DISPATCH_UNAVAILABLE',503);result=publicP2016({...result,handling_cycle:await assignmentCycle(pool,ticket.id),allowed_actions:[...result.allowed_actions,...(await returnToDispatchEligible(pool,p,ticket)?['return-to-dispatch']:[])]});}
+        if(ticketTakeoverEnabled){if(!await selfHandlingSchemaReady(pool))failP2016('ASSIGNMENT_UNAVAILABLE',503);result=publicP2016({...result,handling_cycle:await assignmentCycle(pool,ticket.id),allowed_actions:[...new Set([...result.allowed_actions,...await takeoverAllowedActions(pool,p,ticket)])]});}
+        if(ticketUnassignEnabled){if(!await unassignSchemaReady(pool))failP2016('UNASSIGN_UNAVAILABLE',503);if(await unassignEligible(pool,p,ticket))result=publicP2016({...result,allowed_actions:[...result.allowed_actions,'unassign']});}
+        if(ticketStaffCompletionEnabled||ticketTakeoverCompletionEnabled){const eligibility=await staffCompletionEligibility(pool,p,ticket),cycle=eligibility.cycle;result=publicP2016({...result,handling_cycle:cycle?{id:cycle.id,cycle_no:cycle.cycle_no,first_responsibility_event_id:cycle.first_responsibility_event_id,staff_completion_event_id:cycle.staff_completion_event_id}:null,allowed_actions:[...result.allowed_actions,...(ticketStaffCompletionEnabled&&eligibility.allowed?['complete']:[])]});}
+        if(ticket.status==='REOPENED'&&ticket.assignee_id===null&&await unassignedReopenedRound(pool,ticket.id)){
+          result=publicP2016({...result,allowed_actions:result.allowed_actions.filter(action=>action!=='start')});
+          if(ticketReopenRoundsEnabled){const followUp=await reopenedRoundFollowUp(pool,ticket.id,p.principal_id);if(followUp)result=publicP2016({...result,reopen_follow_up:followUp});}
+        }
+        return result;
+      });
     },
     async reporterContact(input: TicketQueryInput) {
-      const {ticket}=await authorizedTicket(input);
-      const q=await readBeforeTransient(input,()=>pool.query<{ profile_resolution_status: string; profile_snapshot: ProfileObservation | null; reporter_identity_hash: string | null }>(`SELECT j.profile_resolution_status,j.profile_snapshot,j.reporter_identity_hash FROM intake.channel_leg l
-        JOIN intake.contact_journey j ON j.id=l.journey_id
-        JOIN intake.service_intake i ON i.id=j.origin_intake_id
-        WHERE l.source_intake_id=$1::uuid AND l.reporter_identity_hash=j.reporter_identity_hash
-          AND j.retention_until_epoch_ms>platform.physical_epoch_ms()
-          AND i.retention_until_epoch_ms>platform.physical_epoch_ms() LIMIT 1`,[ticket.intake_id]));
-      const row=q.rows[0],snapshot=row?.profile_snapshot as ProfileObservation;
-      const string: (value: unknown) => string | null=value=>typeof value==='string'&&value.length>0&&value.length<=256?value:null;
-      const url: (value: unknown) => string | null=value=>typeof value==='string'&&value.length>0&&value.length<=2048&&value.startsWith('https://')?value:null;
-      const resolved=row?.profile_resolution_status==='RESOLVED'&&['WECOM_DIRECTORY','THIRD_PARTY_STAFF_DIRECTORY'].includes(snapshot?.source as string)&&string(snapshot.version);
-      const historical=!resolved?{status:'DEFERRED',contact:null,departments:[],fetched_at:null}:{status:'RESOLVED',contact:snapshot.contact?{
-        name:string(snapshot.contact.name),userid:string(snapshot.contact.userid),
-        mobile:string(snapshot.contact.mobile),telephone:string(snapshot.contact.telephone)}:null,
-        departments:(Array.isArray(snapshot.memberships)?snapshot.memberships:[]).slice(0,20).map(m=>({
-          name:string(m?.name),department_ref:snapshot.source==='THIRD_PARTY_STAFF_DIRECTORY'?null:string(m?.department_ref),role:historicalMembershipRole((snapshot.source as string),m?.role)})),
-        ...(snapshot.source==='THIRD_PARTY_STAFF_DIRECTORY'?{sex:string(snapshot.sex)}:{}),fetched_at:string(snapshot.fetched_at)};
-      if(workbenchReporterProfilesEnabled){
-        const profile=(await readBeforeTransient(input,()=>readTicketReporterProfiles(pool,[ticket.id]))).get(ticket.id);
-        await authorizedTicket(input);
-        if(profile&&(profile.name!==null||profile.department!==null)){
-          return publicP2016({...historical,retained_profile:{name:profile.name,department:profile.department,captured_at:profile.captured_at,source:profile.source}});
+      return readTicket(input,async({ticket})=>{
+        const q=await pool.query<{ profile_resolution_status: string; profile_snapshot: ProfileObservation | null; reporter_identity_hash: string | null }>(`SELECT j.profile_resolution_status,j.profile_snapshot,j.reporter_identity_hash FROM intake.channel_leg l
+          JOIN intake.contact_journey j ON j.id=l.journey_id
+          JOIN intake.service_intake i ON i.id=j.origin_intake_id
+          WHERE l.source_intake_id=$1::uuid AND l.reporter_identity_hash=j.reporter_identity_hash
+            AND j.retention_until_epoch_ms>platform.physical_epoch_ms()
+            AND i.retention_until_epoch_ms>platform.physical_epoch_ms() LIMIT 1`,[ticket.intake_id]);
+        const row=q.rows[0],snapshot=row?.profile_snapshot as ProfileObservation;
+        const string: (value: unknown) => string | null=value=>typeof value==='string'&&value.length>0&&value.length<=256?value:null;
+        const url: (value: unknown) => string | null=value=>typeof value==='string'&&value.length>0&&value.length<=2048&&value.startsWith('https://')?value:null;
+        const resolved=row?.profile_resolution_status==='RESOLVED'&&['WECOM_DIRECTORY','THIRD_PARTY_STAFF_DIRECTORY'].includes(snapshot?.source as string)&&string(snapshot.version);
+        const historical=!resolved?{status:'DEFERRED',contact:null,departments:[],fetched_at:null}:{status:'RESOLVED',contact:snapshot.contact?{
+          name:string(snapshot.contact.name),userid:string(snapshot.contact.userid),
+          mobile:string(snapshot.contact.mobile),telephone:string(snapshot.contact.telephone)}:null,
+          departments:(Array.isArray(snapshot.memberships)?snapshot.memberships:[]).slice(0,20).map(m=>({
+            name:string(m?.name),department_ref:snapshot.source==='THIRD_PARTY_STAFF_DIRECTORY'?null:string(m?.department_ref),role:historicalMembershipRole((snapshot.source as string),m?.role)})),
+          ...(snapshot.source==='THIRD_PARTY_STAFF_DIRECTORY'?{sex:string(snapshot.sex)}:{}),fetched_at:string(snapshot.fetched_at)};
+        if(workbenchReporterProfilesEnabled){
+          const profile=(await readTicketReporterProfiles(pool,[ticket.id])).get(ticket.id);
+          await authorizedTicket(input);
+          if(profile&&(profile.name!==null||profile.department!==null)){
+            return publicP2016({...historical,retained_profile:{name:profile.name,department:profile.department,captured_at:profile.captured_at,source:profile.source}});
+          }
         }
-      }
-      if(!directoryStore||!row?.reporter_identity_hash||(resolved&&snapshot.source!=='THIRD_PARTY_STAFF_DIRECTORY')){await authorizedTicket(input);return publicP2016(historical);}
-      let current: StoredDirectoryMember | null=null;
-      try { current=await directoryStore.findByReporterHash({source_scope:directorySourceScope,reporter_identity_hash:row.reporter_identity_hash}); }
-      catch { current=null; }
-      await authorizedTicket(input);
-      return publicP2016({...historical,current_profile:current?{
-        status:'RESOLVED',contact:{name:string(current.nickname),mobile:string(current.phone)},sex:string(current.sex),
-        avatar_url:url(current.avatar_url),departments:(Array.isArray(current.memberships)?current.memberships:[]).slice(0,20).map(m=>({
-          name:string(m?.name),department_ref:null,role:'MEMBER'})),fetched_at:string(current.fetched_at),
-      }:{status:'STALE',contact:null,sex:null,avatar_url:null,departments:[],fetched_at:null}});
+        if(!directoryStore||!row?.reporter_identity_hash||(resolved&&snapshot.source!=='THIRD_PARTY_STAFF_DIRECTORY')){await authorizedTicket(input);return publicP2016(historical);}
+        let current: StoredDirectoryMember | null=null;
+        try { current=await directoryStore.findByReporterHash({source_scope:directorySourceScope,reporter_identity_hash:row.reporter_identity_hash}); }
+        catch { current=null; }
+        await authorizedTicket(input);
+        return publicP2016({...historical,current_profile:current?{
+          status:'RESOLVED',contact:{name:string(current.nickname),mobile:string(current.phone)},sex:string(current.sex),
+          avatar_url:url(current.avatar_url),departments:(Array.isArray(current.memberships)?current.memberships:[]).slice(0,20).map(m=>({
+            name:string(m?.name),department_ref:null,role:'MEMBER'})),fetched_at:string(current.fetched_at),
+        }:{status:'STALE',contact:null,sex:null,avatar_url:null,departments:[],fetched_at:null}});
+      });
     },
     async assignmentHistory({cursor=null,limit,...input}:TicketQueryInput&{cursor?:unknown;limit?:unknown}){
       guardP2016(workbenchAssignmentHistoryEnabled);
-      const {ticket,principal:p}=await authorizedTicket(input);
-      if(!await selfHandlingSchemaReady(pool))failP2016('SELF_HANDLING_UNAVAILABLE',503);
-      return assignmentHistoryPage({queryable:pool,ticketId:ticket.id,principal:p,cursor,limit,sessionPredicate:conversationAuthorization.sessionAccessPredicate(p,{ticketAlias:'st',start:3})});
+      return readTicket(input,async({ticket,principal:p})=>{
+        if(!await selfHandlingSchemaReady(pool))failP2016('SELF_HANDLING_UNAVAILABLE',503);
+        return assignmentHistoryPage({queryable:pool,ticketId:ticket.id,principal:p,cursor,limit,sessionPredicate:conversationAuthorization.sessionAccessPredicate(p,{ticketAlias:'st',start:3})});
+      });
     },
     async events({cursor=null,limit,...input}: TicketQueryInput & { cursor?: unknown; limit?: unknown }) {
-      const {ticket}=await authorizedTicket(input),n=limitP2016(limit,200);
-      const page=cursor?decodeCursorP2016(cursor,['ticket','ordinal']):null;
-      if(page&&(page.ticket!==ticket.id||!Number.isInteger(page.ordinal)||(page.ordinal as number)<0))failP2016('CURSOR_INVALID');
-      if(ticketWaitingActionsEnabled&&!await selfHandlingSchemaReady(pool))failP2016('SELF_HANDLING_UNAVAILABLE',503);
-      const q=await pool.query(`SELECT event_id::text,event_type,old_status,new_status,aggregate_version,event_ordinal,created_at,
-        CASE WHEN internal_note IS NOT NULL THEN true ELSE false END AS has_internal_note,
-        CASE WHEN external_note IS NOT NULL THEN true ELSE false END AS has_external_note
-        ${ticketWaitingActionsEnabled?',(SELECT ce.cycle_id::text FROM pilot_ticket.ticket_handling_cycle_event ce WHERE ce.ticket_id=e.ticket_id AND ce.ticket_event_id=e.event_id) AS handling_cycle_id':''}
-        FROM pilot_ticket.ticket_event e WHERE ticket_id=$1::uuid AND event_ordinal>$2 ORDER BY event_ordinal LIMIT $3`,[ticket.id,page?.ordinal??0,n+1]);
-      return publicP2016({items:q.rows.slice(0,n),next_cursor:q.rows.length>n?cursorP2016({ticket:ticket.id,ordinal:(q.rows[n-1] as (typeof q.rows)[number]).event_ordinal}):null});
+      return readTicket(input,async({ticket})=>{
+        const n=limitP2016(limit,200);
+        const page=cursor?decodeCursorP2016(cursor,['ticket','ordinal']):null;
+        if(page&&page.ticket!==ticket.id)failP2016('CURSOR_INVALID');
+        const ordinal=page?cursorOrdinalP2016(page.ordinal,0):0;
+        if(ticketWaitingActionsEnabled&&!await selfHandlingSchemaReady(pool))failP2016('SELF_HANDLING_UNAVAILABLE',503);
+        const q=await pool.query(`SELECT event_id::text,event_type,old_status,new_status,aggregate_version,event_ordinal,created_at,
+          CASE WHEN internal_note IS NOT NULL THEN true ELSE false END AS has_internal_note,
+          CASE WHEN external_note IS NOT NULL THEN true ELSE false END AS has_external_note
+          ${ticketWaitingActionsEnabled?',(SELECT ce.cycle_id::text FROM pilot_ticket.ticket_handling_cycle_event ce WHERE ce.ticket_id=e.ticket_id AND ce.ticket_event_id=e.event_id) AS handling_cycle_id':''}
+          FROM pilot_ticket.ticket_event e WHERE ticket_id=$1::uuid AND event_ordinal>$2 ORDER BY event_ordinal LIMIT $3`,[ticket.id,ordinal,n+1]);
+        return publicP2016({items:q.rows.slice(0,n),next_cursor:q.rows.length>n?cursorP2016({ticket:ticket.id,ordinal:(q.rows[n-1] as (typeof q.rows)[number]).event_ordinal}):null});
+      });
     },
     async responsibility(input: TicketQueryInput & { currentConversationsOnly?: boolean }) {
       if(input.currentConversationsOnly!==undefined&&typeof input.currentConversationsOnly!=='boolean')failP2016();
-      const {ticket}=await authorizedTicket(input);
-      const q=await pool.query(`SELECT s.id::text AS session_id,s.row_version::text AS session_row_version,
-        COALESCE(s.service_intake_id=$1::uuid AND s.status<>'ENDED',false) AS combined_accept_allowed,
-        a.assigned_principal_id::text AS conversation_principal_id,p.display_name AS conversation_principal_name,a.assignment_status,a.assignment_version::text
-        FROM conversation.session s LEFT JOIN conversation.assignment a ON a.session_id=s.id
-        LEFT JOIN pilot_ticket.pilot_principal p ON p.id=a.assigned_principal_id
-        WHERE (s.service_intake_id=$1::uuid OR s.id IN (
-          SELECT related.conversation_session_id FROM intake.channel_leg own
-          JOIN intake.channel_leg related ON related.journey_id=own.journey_id WHERE own.source_intake_id=$1::uuid))
-        AND (NOT $2::boolean OR (s.status<>'ENDED' AND a.assignment_status='ASSIGNED'))
-        ORDER BY s.created_at,s.id LIMIT 100`,[ticket.intake_id,input.currentConversationsOnly===true]);
-      const owner=await pool.query('SELECT p.display_name,rt.display_name AS team_name FROM pilot_ticket.resolver_team rt LEFT JOIN pilot_ticket.pilot_principal p ON p.id=$1::uuid WHERE rt.team_id=$2',[ticket.assignee_id,ticket.resolver_team_id]);
-      return publicP2016({ticket_id:ticket.id,ticket_assignee_id:ticket.assignee_id,ticket_assignee_name:owner.rows[0]?.display_name??null,
-        resolver_team_id:ticket.resolver_team_id,resolver_team_name:owner.rows[0]?.team_name??null,conversations:q.rows});
+      return readTicket(input,async({ticket})=>{
+        const q=await pool.query(`SELECT s.id::text AS session_id,s.row_version::text AS session_row_version,
+          COALESCE(s.service_intake_id=$1::uuid AND s.status<>'ENDED',false) AS combined_accept_allowed,
+          a.assigned_principal_id::text AS conversation_principal_id,p.display_name AS conversation_principal_name,a.assignment_status,a.assignment_version::text
+          FROM conversation.session s LEFT JOIN conversation.assignment a ON a.session_id=s.id
+          LEFT JOIN pilot_ticket.pilot_principal p ON p.id=a.assigned_principal_id
+          WHERE (s.service_intake_id=$1::uuid OR s.id IN (
+            SELECT related.conversation_session_id FROM intake.channel_leg own
+            JOIN intake.channel_leg related ON related.journey_id=own.journey_id WHERE own.source_intake_id=$1::uuid))
+          AND (NOT $2::boolean OR (s.status<>'ENDED' AND a.assignment_status='ASSIGNED'))
+          ORDER BY s.created_at,s.id LIMIT 100`,[ticket.intake_id,input.currentConversationsOnly===true]);
+        const owner=await pool.query('SELECT p.display_name,rt.display_name AS team_name FROM pilot_ticket.resolver_team rt LEFT JOIN pilot_ticket.pilot_principal p ON p.id=$1::uuid WHERE rt.team_id=$2',[ticket.assignee_id,ticket.resolver_team_id]);
+        return publicP2016({ticket_id:ticket.id,ticket_assignee_id:ticket.assignee_id,ticket_assignee_name:owner.rows[0]?.display_name??null,
+          resolver_team_id:ticket.resolver_team_id,resolver_team_name:owner.rows[0]?.team_name??null,conversations:q.rows});
+      });
     },
     async authorizedRelatedConversation({authContext,ticketId,sessionId,transaction=pool,lock=false}:TicketQueryInput&{sessionId:string}){
       guardP2016(ticketConversationSelfHandlingEnabled||ticketAssignmentEnabled||ticketTakeoverEnabled||ticketTakeoverCompletionEnabled||ticketUnassignEnabled||ticketReturnToDispatchEnabled);
@@ -376,39 +380,44 @@ export function createP2016TicketQuery({pool,currentSessionPredicate,enabled=fal
         action:session.assignment_status==='ASSIGNED'&&session.conversation_principal_id!==p.principal_id?'TRANSFER':'TAKEOVER'});
     },
     async relatedConversations({cursor=null,limit,...input}:TicketQueryInput&{cursor?:unknown;limit?:unknown}){
-      guardP2016(ticketConversationSelfHandlingEnabled||ticketAssignmentEnabled||ticketTakeoverEnabled||ticketTakeoverCompletionEnabled||ticketUnassignEnabled||ticketReturnToDispatchEnabled);
-      if(!await selfHandlingSchemaReady(pool))failP2016('SELF_HANDLING_UNAVAILABLE',503);
-      const {ticket,principal:p}=await authorizedTicket(input),n=limitP2016(limit??20,20);
-      const page=cursor?decodeCursorP2016(cursor,['v','ticket','id']):null;
-      if(page&&(page.v!==1||page.ticket!==ticket.id))failP2016('CURSOR_INVALID');
-      const after=page?uuidP2016(page.id):null,predicate=conversationAuthorization.sessionAccessPredicate(p,{ticketAlias:'st',start:3});
-      const q=await pool.query<RelatedConversationRow>(`SELECT ${relatedFields} FROM conversation.session s
-        LEFT JOIN conversation.assignment a ON a.session_id=s.id LEFT JOIN pilot_ticket.pilot_principal p ON p.id=a.assigned_principal_id
-        LEFT JOIN pilot_ticket.ticket st ON st.source_intake_id=s.service_intake_id
-        WHERE ${relatedConversationSql} AND s.status<>'ENDED' AND ($2::uuid IS NULL OR s.id>$2::uuid) AND ${predicate.sql}
-        ORDER BY s.id LIMIT $7`,[ticket.intake_id,after,...predicate.values,n+1]);
-      const items=await Promise.all(q.rows.slice(0,n).map(async session=>({session_id:session.session_id,session_row_version:session.session_row_version,
-        conversation_principal_id:session.conversation_principal_id,conversation_principal_name:session.conversation_principal_name,assignment_status:session.assignment_status,
-        take_allowed:await conversationAuthorization.authorizeSession({principal:p,sessionId:session.session_id,action:session.assignment_status==='ASSIGNED'&&session.conversation_principal_id!==p.principal_id?'TRANSFER':'TAKEOVER'})
-          &&BigInt(session.session_row_version)>=1n&&BigInt(session.session_row_version)<=2147483647n})));
-      const last=items.at(-1);
-      return publicP2016({items,next_cursor:q.rows.length>n&&last?cursorP2016({v:1,ticket:ticket.id,id:last.session_id}):null});
+      return readBeforeTransient(() => authorizedTicket({authContext:input.authContext, ticketId:input.ticketId}), async () => {
+        guardP2016(ticketConversationSelfHandlingEnabled||ticketAssignmentEnabled||ticketTakeoverEnabled||ticketTakeoverCompletionEnabled||ticketUnassignEnabled||ticketReturnToDispatchEnabled);
+        if(!await selfHandlingSchemaReady(pool))failP2016('SELF_HANDLING_UNAVAILABLE',503);
+        const {ticket,principal:p}=await authorizedTicket(input),n=limitP2016(limit??20,20);
+        const page=cursor?decodeCursorP2016(cursor,['v','ticket','id']):null;
+        if(page&&(page.v!==1||page.ticket!==ticket.id))failP2016('CURSOR_INVALID');
+        const after=page?uuidP2016(page.id):null,predicate=conversationAuthorization.sessionAccessPredicate(p,{ticketAlias:'st',start:3});
+        const q=await pool.query<RelatedConversationRow>(`SELECT ${relatedFields} FROM conversation.session s
+          LEFT JOIN conversation.assignment a ON a.session_id=s.id LEFT JOIN pilot_ticket.pilot_principal p ON p.id=a.assigned_principal_id
+          LEFT JOIN pilot_ticket.ticket st ON st.source_intake_id=s.service_intake_id
+          WHERE ${relatedConversationSql} AND s.status<>'ENDED' AND ($2::uuid IS NULL OR s.id>$2::uuid) AND ${predicate.sql}
+          ORDER BY s.id LIMIT $7`,[ticket.intake_id,after,...predicate.values,n+1]);
+        const reads=q.rows.slice(0,n).map(async session=>({session_id:session.session_id,session_row_version:session.session_row_version,
+          conversation_principal_id:session.conversation_principal_id,conversation_principal_name:session.conversation_principal_name,assignment_status:session.assignment_status,
+          take_allowed:await conversationAuthorization.authorizeSession({principal:p,sessionId:session.session_id,action:session.assignment_status==='ASSIGNED'&&session.conversation_principal_id!==p.principal_id?'TRANSFER':'TAKEOVER'})
+            &&BigInt(session.session_row_version)>=1n&&BigInt(session.session_row_version)<=2147483647n}));
+        const items=await Promise.all(reads).catch(async(error:unknown)=>{await Promise.allSettled(reads);throw error;});
+        const last=items.at(-1);
+        return publicP2016({items,next_cursor:q.rows.length>n&&last?cursorP2016({v:1,ticket:ticket.id,id:last.session_id}):null});
+      });
     },
     async eligiblePrincipals(input: TicketQueryInput) {
-      const {ticket}=await authorizedTicket(input);
-      const q=await pool.query(`SELECT p.id::text AS principal_id,p.display_name FROM pilot_ticket.pilot_principal p
-        JOIN pilot_ticket.pilot_team_member m ON m.principal_id=p.id WHERE m.team_id=$1 AND p.is_active
-        AND EXISTS(SELECT 1 FROM pilot_ticket.pilot_principal_role r WHERE r.principal_id=p.id AND r.role IN ('ADMIN','DISPATCHER','HANDLER'))
-        ORDER BY p.display_name,p.id LIMIT 100`,[ticket.resolver_team_id]);return publicP2016({items:q.rows});
+      return readTicket(input,async({ticket})=>{
+        const q=await pool.query(`SELECT p.id::text AS principal_id,p.display_name FROM pilot_ticket.pilot_principal p
+          JOIN pilot_ticket.pilot_team_member m ON m.principal_id=p.id WHERE m.team_id=$1 AND p.is_active
+          AND EXISTS(SELECT 1 FROM pilot_ticket.pilot_principal_role r WHERE r.principal_id=p.id AND r.role IN ('ADMIN','DISPATCHER','HANDLER'))
+          ORDER BY p.display_name,p.id LIMIT 100`,[ticket.resolver_team_id]);return publicP2016({items:q.rows});
+      });
     },
     async deliveries(input: TicketQueryInput) {
-      const {ticket}=await authorizedTicket(input);
-      const q=await readBeforeTransient(input,()=>pool.query(`SELECT ${ticketRoundNotificationsEnabled?'r.node,c.cycle_no,':''}d.provider,b.notification_type,b.destination_type,d.id::text AS delivery_id,d.status,
-        d.side_effect_state,d.attempt_count,d.sent_at,b.created_at FROM communication.ticket_notification_binding b
-        JOIN communication.delivery d ON d.id=b.delivery_id ${ticketRoundNotificationsEnabled?'LEFT JOIN communication.ticket_round_notification_binding r ON r.notification_binding_id=b.id LEFT JOIN pilot_ticket.ticket_handling_cycle c ON c.id=r.cycle_id AND c.ticket_id=r.ticket_id':''} WHERE b.ticket_id=$1::uuid
-        ORDER BY b.created_at DESC,b.id DESC LIMIT 100`,[ticket.id]));
-      await authorizedTicket(input);
-      return publicP2016({items:q.rows.map(({provider,...item})=>provider==='WECOM_APP'?{...item,route_kind:'YIXIAOXIU_APP'}:item)});
+      return readTicket(input,async({ticket})=>{
+        const q=await pool.query(`SELECT ${ticketRoundNotificationsEnabled?'r.node,c.cycle_no,':''}d.provider,b.notification_type,b.destination_type,d.id::text AS delivery_id,d.status,
+          d.side_effect_state,d.attempt_count,d.sent_at,b.created_at FROM communication.ticket_notification_binding b
+          JOIN communication.delivery d ON d.id=b.delivery_id ${ticketRoundNotificationsEnabled?'LEFT JOIN communication.ticket_round_notification_binding r ON r.notification_binding_id=b.id LEFT JOIN pilot_ticket.ticket_handling_cycle c ON c.id=r.cycle_id AND c.ticket_id=r.ticket_id':''} WHERE b.ticket_id=$1::uuid
+          ORDER BY b.created_at DESC,b.id DESC LIMIT 100`,[ticket.id]);
+        await authorizedTicket(input);
+        return publicP2016({items:q.rows.map(({provider,...item})=>provider==='WECOM_APP'?{...item,route_kind:'YIXIAOXIU_APP'}:item)});
+      });
     },
   });
 }

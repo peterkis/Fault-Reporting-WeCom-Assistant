@@ -1,3 +1,4 @@
+import {isTransientStorageFailure,READ_SESSION} from './platform/transient-storage-failure.mjs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { PostgresTransaction } from './platform/postgres-pool.mjs';
 import type {ApplicationMemberVerifier} from './wecom-application-member.mjs';
@@ -357,9 +358,14 @@ export function createWeComWorkbenchAuthentication({
       SET last_seen_epoch_ms=$2,last_seen_at=platform.local_from_epoch_ms($2)
       WHERE session_id=$1::uuid AND state='ACTIVE'`, [row.session_id, currentEpoch]);
     const csrf = readCookie(request, CSRF_COOKIE);
-    return Object.freeze({ principal_id: row.principal_id, auth_method: 'COOKIE', employee_authenticated:true as const, expires_at: row.expires_at,
+    const identity = Object.freeze({ principal_id: row.principal_id, auth_method: 'COOKIE' as const, employee_authenticated:true as const, expires_at: row.expires_at,
       expires_epoch_ms: row.expires_epoch_ms, csrf_token: secureEqual(hash(csrf ?? ''), row.csrf_token_hash) ? csrf : null,
       public_origin: publicOrigin, session_id: row.session_id });
+    return Object.freeze({...identity, async [READ_SESSION]() {
+      const proof = currentSessionPredicate(identity, identity.principal_id, 1, 'card');
+      const result = await pool.query<{current:boolean}>('SELECT '+proof.sql+' AS current', proof.values);
+      if (result.rows[0]?.current !== true) fail(WORKBENCH_ERROR_CODES.unauthenticated, 401);
+    }});
   }
 
   function currentSessionPredicate(authContext:unknown,principalId:string,start=1,proof?:'card'):WorkbenchSessionPredicate {
@@ -441,7 +447,7 @@ export function createWeComWorkbenchAuthentication({
     return false;
   }
 
-  async function currentDisplay(authContext:unknown){
+  async function currentDisplay(authContext:unknown,refreshName=true){
     ensureReady();
     if(!profileReader)fail(WORKBENCH_ERROR_CODES.authNotReady,503);
     const principalId=authContext&&typeof authContext==='object'?Reflect.get(authContext,'principal_id'):null;
@@ -451,11 +457,14 @@ export function createWeComWorkbenchAuthentication({
     const entry=[...principalByUserId].find(([,id])=>id===principalId);
     const rawUserId=rawUserIdByPrincipal.get(principalId);
     if(!entry||!rawUserId)fail(WORKBENCH_ERROR_CODES.unauthenticated,401);
-    const member=await profileReader(entry[0]).catch(()=>fail(WORKBENCH_ERROR_CODES.authNotReady,503));
+    const member=await profileReader(entry[0]).catch(error=>{
+      if(isTransientStorageFailure(error))throw error;
+      fail(WORKBENCH_ERROR_CODES.authNotReady,503);
+    });
     await current();ensureReady();
     if(principalByUserId.get(entry[0])!==principalId||rawUserIdByPrincipal.get(principalId)!==rawUserId||!member||member.openUserId!==entry[0])fail(WORKBENCH_ERROR_CODES.unauthenticated,401);
     const name=member.displayName;
-    if(typeof name==='string'&&name.trim()&&[...name].length<=128&&!/[\x00-\x1f\x7f<>]/u.test(name)){
+    if(refreshName&&typeof name==='string'&&name.trim()&&[...name].length<=128&&!/[\x00-\x1f\x7f<>]/u.test(name)){
       // Refresh display metadata for this verified employee only. Assignment and authorization stay ID-based.
       const guard=currentSessionPredicate(authContext,principalId,4);
       const updated=await pool.query(`UPDATE pilot_ticket.pilot_principal SET display_name=$2,
@@ -480,7 +489,9 @@ export function createWeComWorkbenchAuthentication({
   }
 
   return Object.freeze({
-    ...(profileReader?{currentDisplay,colleagueDepartment}:{}),
+    ...(profileReader?{currentDisplay:Object.assign((auth:unknown)=>currentDisplay(auth),{
+      verify:async(auth:unknown)=>{await currentDisplay(auth,false);},
+    }),colleagueDepartment}:{}),
     supportsLogout:true,
     initialize: refreshIdentityMapping,
     mappingDigest: () => mappingDigest,

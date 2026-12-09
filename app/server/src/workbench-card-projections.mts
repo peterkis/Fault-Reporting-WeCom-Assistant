@@ -170,8 +170,20 @@ function checkReadProof(proof:ReadProof|undefined):asserts proof is ReadProof {
   if(proof.scope_valid!==true)failP2016('FORBIDDEN',403);
 }
 /** Final read-only snapshot; never authenticate again or refresh last_seen. */
-export async function verifyWorkbenchReadAccess(pool:PostgresTransaction,access:WorkbenchReadAccess):Promise<void>{
-  const scope=await access.authority(),session=access.session?.(4)??{sql:'TRUE',values:[]};
+export async function verifyWorkbenchReadAccess(pool:PostgresTransaction,access:WorkbenchReadAccess,
+  page?:{cardsSql:string;items:readonly {kind:string;id:string}[]}):Promise<void>{
+  const scope=await access.authority();
+  if(page?.items.length){
+    const session=access.session?.(9)??{sql:'TRUE',values:[]};
+    const proof=(await pool.query<ReadProof&{items_readable:boolean}>(finalCardReadSql(page.cardsSql+
+      ` SELECT ${proofColumns(7,8,session.sql)},NOT EXISTS (
+        SELECT kind,id FROM requested_cards EXCEPT SELECT kind,id::uuid FROM cards) AS items_readable`),
+      [...scope.values,JSON.stringify(page.items),[...scope.roles],[...scope.teams],...session.values])).rows[0];
+    checkReadProof(proof);
+    if(!proof.items_readable)failP2016('NOT_FOUND',404);
+    return;
+  }
+  const session=access.session?.(4)??{sql:'TRUE',values:[]};
   const proof=(await pool.query<ReadProof>('SELECT '+proofColumns(2,3,session.sql,1),[scope.values[1],[...scope.roles],[...scope.teams],...session.values])).rows[0];
   checkReadProof(proof);
 }

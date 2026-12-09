@@ -41,7 +41,7 @@ export function createYxxMemberAuthorizer({pool,oauth,config,identityMapping=nul
     if(c.identityMode!=='VERIFIED_SAME_NAMESPACE')failYxx('IDENTITY_NAMESPACE_UNVERIFIED');
     return member as VerifiedYxxMember;
   }
-  async function authorize(tx: PostgresTransaction,member: VerifiedYxxMember,publicRef: unknown):Promise<YxxBotReadScope|null>{
+  async function authorize(tx: PostgresTransaction,member: VerifiedYxxMember,publicRef: unknown,lock=true):Promise<YxxBotReadScope|null>{
     publicRefYxx(publicRef);
     const q=await tx.query<OwnershipRow>(`SELECT r.ticket_id::text,i.id::text AS source_intake_id,r.public_ref,r.journey_id::text,r.reporter_binding_hash,
       i.source_provider,i.source_bot_id,i.reporter_wecom_userid
@@ -50,12 +50,12 @@ export function createYxxMemberAuthorizer({pool,oauth,config,identityMapping=nul
       LEFT JOIN intake.contact_journey j ON j.id=r.journey_id
       WHERE r.public_ref=$1 AND r.status='ACTIVE' AND i.retention_until_epoch_ms>platform.physical_epoch_ms()
         AND (r.journey_id IS NULL OR j.retention_until_epoch_ms>platform.physical_epoch_ms())
-      FOR SHARE OF r,t,i`,[publicRef]);
+      ${lock?'FOR SHARE OF r,t,i':''}`,[publicRef]);
     const row=(q.rows[0] as OwnershipRow);
     if(row&&row.source_provider==='STAFF_MANUAL_REPORT'&&app){
       // OAuth establishes the current member; neither card possession nor send
       // reachability grants read permission. Preserve the distinct MANUAL origin.
-      const source=await readOriginalAppNotificationSource(tx,row.source_intake_id);
+      const source=await readOriginalAppNotificationSource(tx,row.source_intake_id,lock);
       const canonical=createHmac('sha256',reporterHmacSecret as string).update(JSON.stringify(['member',c.corpId,c.agentId,member.userid])).digest('hex');
       if(source?.source_kind!=='VERIFIED_MANUAL_REPORT'||source.journey_id!==row.journey_id||source.scope.scopeHash!==canonical
         ||source.scope.sourceCorpScope!==c.corpId||source.scope.sourceAppScope!==c.agentId||source.scope.proofRef!==c.proofRef
@@ -73,20 +73,22 @@ export function createYxxMemberAuthorizer({pool,oauth,config,identityMapping=nul
     const member=authenticate(sessionToken as SessionToken|null),scope=await authorize(transaction,member,publicRef);
     if(!scope||scope.original_source==='VERIFIED_MANUAL_REPORT')failYxx('NOT_FOUND');authenticate(sessionToken as SessionToken|null);return scope;
   }
-  async function run<T>({sessionToken,publicRef=null,locator=null,access=null}: YxxAuthorizerInput,reader: (tx: PostgresTransaction, scope: ReporterReadScope) => Promise<T>): Promise<T>{
+  async function run<T>({sessionToken,publicRef=null,locator=null,access=null}: YxxAuthorizerInput,reader: (tx: PostgresTransaction, scope: ReporterReadScope) => Promise<T>, recheck=false): Promise<T>{
     const member=authenticate(sessionToken as SessionToken | null);
     if(inFlight>=32)failYxx('BUSY');inFlight++;
     try{
       const result=await transactionP2016(pool,async tx=>{
-        await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+        await tx.query(recheck?'SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY':'SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
         await tx.query("SET LOCAL statement_timeout='2000ms'");
         await tx.query("SET LOCAL lock_timeout='2000ms'");
         let ref=publicRef;
+        if(recheck&&locator)failYxx('INPUT_INVALID');
         if(locator){try{ref=await (access as Pick<ReporterAccess, 'locateLegacyInTransaction'>).locateLegacyInTransaction({transaction:tx,locator});}catch(error){
           if((error as {code?:string} | null)?.code!=='P2_016_GRANT_INVALID')throw error;
           await tx.query("INSERT INTO pilot_ticket.reporter_access_event(event_type,reason_code) VALUES('ACCESS_DENIED','MEMBER_ENTRY_DENIED')");return null;
         }}
-        const scope=await authorize(tx,member,ref);
+        const scope=await authorize(tx,member,ref,!recheck);
+        if(!scope&&recheck)failYxx('NOT_FOUND');
         if(!scope){await tx.query("INSERT INTO pilot_ticket.reporter_access_event(event_type,reason_code) VALUES('ACCESS_DENIED','MEMBER_ENTRY_DENIED')");return null;}
         const value=await reader(tx,{ticket_id:scope.ticket_id,public_ref:scope.public_ref,session_id:scope.session_id,...(scope.original_source?{original_source:scope.original_source}:{})});
         authenticate(sessionToken as SessionToken | null); // Reject an identity revoked while the transaction awaited I/O.
@@ -96,6 +98,6 @@ export function createYxxMemberAuthorizer({pool,oauth,config,identityMapping=nul
       if(!result)failYxx('NOT_FOUND');return result.value;
     }finally{inFlight--;}
   }
-  return Object.freeze({authenticate,currentScope,authorizeInTransaction,read:<T,>(input: YxxAuthorizerInput,reader: (tx: PostgresTransaction,scope: ReporterReadScope)=>Promise<T>)=>run(input,reader),
+  return Object.freeze({authenticate,currentScope,authorizeInTransaction,read:<T,>(input: YxxAuthorizerInput,reader: (tx: PostgresTransaction,scope: ReporterReadScope)=>Promise<T>,purpose?:'recheck')=>run(input,reader,purpose==='recheck'),
     locate:(input: YxxAuthorizerInput)=>run(input,async(_tx,scope)=>scope.public_ref),close(){closed=true;}});
 }

@@ -218,9 +218,6 @@ export function parseRealtimeLastEventId(value: unknown) {
   if (value === undefined || value === null) {
     return null;
   }
-  if (Array.isArray(value)) {
-    fail(REALTIME_SSE_ERROR_CODES.cursorInvalid);
-  }
   return canonicalEventId(value);
 }
 
@@ -921,8 +918,8 @@ function requestHeader(request: IncomingMessage, name: string) {
 function principalIsPresent(value: unknown) {
   return value !== null
     && typeof value === 'object'
-    && !Array.isArray(value)
-    && !utilTypes.isProxy(value);
+    && !utilTypes.isProxy(value)
+    && !Array.isArray(value);
 }
 
 function configureSseHeaders(response: ServerResponse) {
@@ -1282,7 +1279,7 @@ export function createRealtimeSseHandler<P = unknown>(options: RealtimeSseOption
         return;
       }
       stopEarlyDisconnectWatch();
-      if(error instanceof RealtimeScopeUnavailable || isSseTemporaryUnavailable(error)){
+      if(isNonProxyInstance(error, RealtimeScopeUnavailable) || isSseTemporaryUnavailable(error)){
         writeFallbackResponse(response,{status:503,code:REALTIME_SSE_ERROR_CODES.storageFailed,reason:'TEMPORARY_UNAVAILABLE',strategy:'POLL_UNTIL_SSE_AVAILABLE',pollAfterMs:Math.max(1000,configuration.recoveryPollMs)});
         return;
       }

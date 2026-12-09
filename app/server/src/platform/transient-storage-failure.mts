@@ -1,3 +1,4 @@
+import { WorkbenchError } from './workbench-error.mjs';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { types as utilTypes } from 'node:util';
 
@@ -59,6 +60,12 @@ function visitErrorGraph(root: unknown, match: (node: object) => boolean): boole
     shallowestDepth.set(node, depth);
     visited += 1;
 
+    // A typed business decision is final, including when another adapter wraps it.
+    if (isNonProxyInstance(node, WorkbenchError)) {
+      if (ownDataProperty(node, 'code') === WORKBENCH_STORAGE_FAILED_CODE
+        && ownDataProperty(node, 'status') === 503 && match(node)) return true;
+      continue;
+    }
     if (match(node)) return true;
     if (depth >= TRANSIENT_STORAGE_MAX_DEPTH) continue;
 
@@ -120,6 +127,65 @@ export function hasTransientSqlState(error: unknown, sqlState: TransientStorageS
   return visitErrorGraph(error, (node) => ownDataProperty(node, 'code') === sqlState);
 }
 
+/** The authentication adapter owns the exact session and its configured expiry rules. */
+export const READ_SESSION = Symbol('Workbench read-only session proof');
+type SessionCheck = () => Promise<void> | void;
+interface ReadSessionScope {
+  check: SessionCheck;
+  checkedFailure?: WorkbenchError;
+}
+const requestSession = new AsyncLocalStorage<ReadSessionScope>();
+const requiredRead = new AsyncLocalStorage<{active:boolean}>();
+
+export function withWorkbenchReadSession<T>(
+  auth: {auth_method: string; [READ_SESSION]?: SessionCheck}, cookiePresented: boolean, readRequest: boolean, operation: () => Promise<T>,
+): Promise<T> {
+  if (auth.auth_method !== 'COOKIE') return operation();
+  // Injected principal-only hosts can label their context COOKIE without issuing or receiving a session.
+  if (!cookiePresented && !('session_id' in auth) && !auth[READ_SESSION]) return operation();
+  const check = auth[READ_SESSION] ?? (() => { throw new WorkbenchError('WORKBENCH_UNAUTHENTICATED', 401); });
+  const session: ReadSessionScope = {check};
+  return requestSession.run(session, async () => {
+    try {
+      return await operation();
+    } catch (error) {
+      // A handler may fail before its query port. The Cookie fence still applies.
+      if (!readRequest || error === session.checkedFailure || !isTransientStorageFailure(error)) throw error;
+      return recheckFailure(session, async () => {});
+    }
+  });
+}
+
+/** The outer route owns the complete READ. Its failed transaction has unwound before either check. */
+export function readBeforeTransient<T>(readOnlyOperation: () => Promise<T>): Promise<T>;
+export function readBeforeTransient<T>(finalRead: () => Promise<unknown>, operation: () => Promise<T>): Promise<T>;
+export function readBeforeTransient(finalRead: () => Promise<unknown>, operation = finalRead): Promise<unknown> {
+  if (requiredRead.getStore()?.active) return operation();
+  const scope = {active:true};
+  return requiredRead.run(scope, async () => {
+    try {
+      return await operation();
+    } catch (error) {
+      if (!isTransientStorageFailure(error)) throw error;
+      return await recheckFailure(requestSession.getStore(), finalRead);
+    } finally {
+      scope.active = false;
+    }
+  });
+}
+
+async function recheckFailure(session: ReadSessionScope | undefined, finalRead: () => Promise<unknown>): Promise<never> {
+  try {
+    await session?.check();
+    await finalRead();
+  } catch (recheckError) {
+    if (!isTransientStorageFailure(recheckError)) throw recheckError;
+  }
+  const failure = new WorkbenchError(WORKBENCH_STORAGE_FAILED_CODE, 503);
+  if (session) session.checkedFailure = failure;
+  throw failure;
+}
+
 export function isTransientStorageFailure(error: unknown): boolean {
   return visitErrorGraph(error, (node) => {
     const code = ownDataProperty(node, 'code');
@@ -147,5 +213,11 @@ export async function withCommandTransientStorage<Result>(operation: () => Promi
 }
 
 export function propagateCommandTransientStorage(error: unknown): void {
+  // The same schema probes serve readiness, commands and required business reads.
+  // On a READ only a missing schema, table, column or routine establishes absence.
+  if (requiredRead.getStore()?.active) {
+    const code = isInspectableObject(error) ? ownDataProperty(error, 'code') : undefined;
+    if (code !== '3F000' && code !== '42P01' && code !== '42703' && code !== '42883') throw error;
+  }
   if (commandTransientStorage.getStore()?.active === true && isTransientStorageFailure(error)) throw error;
 }

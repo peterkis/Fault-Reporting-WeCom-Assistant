@@ -66,6 +66,14 @@ export function decodeCursorP2016(value: unknown,keys: readonly string[]) {
   try { const parsed=exactP2016(JSON.parse(Buffer.from(value,'base64url').toString('utf8')),keys);if(cursorP2016(parsed)!==value)failP2016();return parsed; }
   catch { failP2016('CURSOR_INVALID'); }
 }
+export function cursorTimestampP2016(value: unknown): ReturnType<typeof assertLocalDateTime> {
+  try { return assertLocalDateTime(value); }
+  catch { failP2016('CURSOR_INVALID'); }
+}
+export function cursorOrdinalP2016(value: unknown, minimum: 0 | 1): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < minimum || value > 2147483647) failP2016('CURSOR_INVALID');
+  return value;
+}
 export const localP2016: (value: unknown) => ReturnType<typeof assertLocalDateTime>=value=>assertLocalDateTime(value);
 export async function transactionP2016<T>(pool: {connect():Promise<PostgresTransaction & {release(destroy:boolean):void}>},run: (transaction: PostgresTransaction) => Promise<T>): Promise<T> {
   const tx=await pool.connect();let destroy=false;

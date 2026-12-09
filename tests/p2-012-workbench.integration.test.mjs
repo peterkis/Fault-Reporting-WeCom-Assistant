@@ -3,12 +3,13 @@ import { test } from 'node:test';
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:net';
 import { createP2012Runtime } from '../app/server/src/p2-012-workbench-assembly.mjs';
+import { applyFullSchemaThrough078 } from './helpers/full-schema-migrations.mjs';
 import { migrateP2012 } from '../app/server/scripts/p2-012-migrate.mjs';
 import { withP2012Database,applyThrough031,fixtureP2012 } from './helpers/p2-012-postgres-harness.mjs';
 export async function freeP2012Port(){const s=createServer();await new Promise(r=>s.listen(0,'127.0.0.1',r));const p=s.address().port;await new Promise(r=>s.close(r));return p;}
 test('P2-012 actual HTTP inherits authentication, CSRF, command fence and durable realtime',async()=>{
   await withP2012Database({databaseUrl:process.env.PILOT_DATABASE_URL,purpose:'p2012http',run:async({pool,databaseUrl})=>{
-    await applyThrough031({pool,databaseUrl});await migrateP2012({databaseUrl});
+    await applyFullSchemaThrough078(databaseUrl);
     const f=await fixtureP2012(pool,{reporters:3}),candidate=await f.newCandidate(),port=await freeP2012Port(),origin='http://127.0.0.1:'+port;
     const runtime=createP2012Runtime({pool,principalId:f.admin.id,publicOrigin:origin,listenPort:port,flags:{TICKET_LIFECYCLE_WORKBENCH_ENABLED:true},incidentFlags:{INCIDENT_CORRELATION_ENABLED:true}});
     let reader;const abort=new AbortController();

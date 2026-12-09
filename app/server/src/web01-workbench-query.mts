@@ -1,3 +1,4 @@
+import {readBeforeTransient} from './platform/transient-storage-failure.mjs';
 import type {WorkbenchSessionPredicate,createWeComWorkbenchAuthentication} from './p2-016-workbench-wecom-auth.mjs';
 import {WorkbenchError,WORKBENCH_ERROR_CODES} from './p2-006-workbench-query.mjs';
 import type {ServiceCatalog} from './p2-007-service-catalog.mjs';
@@ -10,7 +11,7 @@ import type { P2016TicketQuery } from './p2-016-ticket-query.mjs';
 import type { BoardColumn, BoardCompletionRange, BoardPage, WorkbenchCard, WorkbenchDetail } from '../../../contracts/web01_workbench_contracts.js';
 import {assertLocalDate} from './platform/time-contract.mjs';
 import { boundReader,liveReader,ticketReadSql,ticketReviewReasonSql,currentItemReaderSql,withCurrentCardReader,currentReviewRouteSql,ticketPredicateP2016 } from './p2-016-ticket-query.mjs';
-import { failP2016, uuidP2016, localP2016, limitP2016, cursorP2016, decodeCursorP2016, publicP2016 } from './p2-016-domain-contracts.mjs';
+import { failP2016, uuidP2016, localP2016, limitP2016, cursorP2016, cursorTimestampP2016, decodeCursorP2016, publicP2016 } from './p2-016-domain-contracts.mjs';
 import {sourceLabel} from './workbench-source-groups.mjs';
 import type {createWorkbenchSourceGroups} from './workbench-source-groups.mjs';
 import type {createWorkbenchFollowUpSchedules} from './workbench-follow-up-schedules.mjs';
@@ -53,11 +54,6 @@ const STATUS_COLUMNS = {
 const TICKET_PENDING_STATUSES = ['NEW','QUEUED','ACCEPTED','REOPENED'] as const;
 const TICKET_ACTIVE_STATUSES = ['IN_PROGRESS','WAITING_REQUESTER','WAITING_VENDOR'] as const;
 const INTAKE_PENDING_STATUSES = ['RECEIVED','WAITING_DESCRIPTION','WAITING_TRIAGE','FAILED'] as const;
-
-function cursorLocalTimestamp(value: unknown): string {
-  try { return localP2016(value); }
-  catch { failP2016('CURSOR_INVALID'); }
-}
 
 export function boardColumn(status: string): BoardColumn {
   for(const column of WEB01_COLUMNS)if(STATUS_COLUMNS[column].some(value=>value===status))return column;
@@ -863,7 +859,12 @@ export function createWeb01WorkbenchQuery({pool,query,sourceGroups=null,workbenc
     const resolvedClock=clock??await readWorkbenchClock(pool);
     return readWorkbenchCardProjections(pool,CARD_SQL,{authority:()=>scope(authContext),session:start=>sessionProof(authContext,start),clock:resolvedClock,searchRoute:item=>authorizedIdentity(authContext,item.kind,item.id),targetedCardsSql:targetedProjectionSql()},items,serviceCatalog,manualReportsEnabled);
   }
+  function verifyPageRead(authContext:unknown,keys:readonly {kind:string;id:string}[]=[]){
+    const access={authority:()=>scope(authContext),session:(start:number)=>sessionProof(authContext,start)};
+    return verifyWorkbenchReadAccess(pool,access,keys.length?{cardsSql:buildTargetedCardsByIdsSql(),items:keys}:undefined);
+  }
   return Object.freeze({
+    verifyPageRead,
     async authorizedItem(authContext:unknown,kind:string,id:unknown,includeWebReports=true,_clock?:WorkbenchClock){
       const selected=await item(authContext,kind,id,includeWebReports);
       if(kind==='review'&&(selected.kind!=='review'||selected.id!==uuidP2016(id))){
@@ -874,23 +875,35 @@ export function createWeb01WorkbenchQuery({pool,query,sourceGroups=null,workbenc
     authorizedIdentity,
     authorizedSummary,
     async activityReviewReferences(authContext:unknown,item:ItemIdentity){
-      const refs=await reviewReferences(authContext,item);
-      const current=await authorizedIdentity(authContext,item.kind,item.id);
-      if(current.kind!==item.kind||current.id!==item.id||current.intake_id!==item.intake_id)failP2016('VERSION_CONFLICT',409);
-      await verifyWorkbenchReadAccess(pool,{authority:()=>scope(authContext),session:start=>sessionProof(authContext,start)});
-      return refs;
+      const finalRead=async()=>{
+        requireSameItem(item,await authorizedIdentity(authContext,item.kind,item.id));
+        await verifyPageRead(authContext);
+      };
+      return readBeforeTransient(finalRead,async()=>{
+        const refs=await reviewReferences(authContext,item);
+        await finalRead();
+        return refs;
+      });
     },
     readSearchCards,
     decorateSearchCards,
     decorateWebReportUrgency,
     projectSearchItems,
     async serviceCatalog(authContext:unknown){
-      await verifyWorkbenchReadAccess(pool,{authority:()=>scope(authContext),session:start=>sessionProof(authContext,start)});
-      let catalog;
-      try{catalog=projectWorkbenchCatalog(serviceCatalog);}catch{failP2016('ACTION_FAILED',503);}
-      return publicP2016(catalog);
+      const access=()=>verifyPageRead(authContext);
+      return readBeforeTransient(access,async()=>{
+        await access();
+        let catalog;
+        try{catalog=projectWorkbenchCatalog(serviceCatalog);}catch{failP2016('ACTION_FAILED',503);}
+        return publicP2016(catalog);
+      });
     },
-    async list(input: Input): Promise<BoardPage> {
+    list,detail,
+  });
+  async function list(input:Input):Promise<BoardPage>{
+    let keys:{kind:string;id:string}[]=[];
+    return readBeforeTransient(()=>verifyPageRead(input.authContext,keys),readPage);
+    async function readPage(){
       const authorized=await scope(input.authContext);
       const column=input.column??'pending',mode=input.range??'recent';
       const boardScope=input.scope??'team';
@@ -902,7 +915,7 @@ export function createWeb01WorkbenchQuery({pool,query,sourceGroups=null,workbenc
       // Bind cursors to both filters and the current authorized scope, including a changed team/role.
       const scopeKey=JSON.stringify(workbenchFollowEnabled?[authorized.values,boardScope]:authorized.values);
       if(page&&(page.v!==(custom?2:1)||page.principal!==authorized.values[1]||page.scope!==scopeKey||page.column!==column||page.range!==mode||page.from!==window.from||custom&&page.until!==window.until))failP2016('CURSOR_INVALID');
-      const at=page?cursorLocalTimestamp(page.at):null,id=page?uuidP2016(page.id):null;
+      const at=page?cursorTimestampP2016(page.at):null,id=page?uuidP2016(page.id):null;
       if(page&&(typeof page.kind!=='string'||!['ticket','review','intake'].includes(page.kind)))failP2016('CURSOR_INVALID');
       if(page&&page.order_group!==0&&page.order_group!==1)failP2016('CURSOR_INVALID');
       if(follow&&!await follow.ready())failP2016('DISABLED',503);
@@ -920,6 +933,7 @@ export function createWeb01WorkbenchQuery({pool,query,sourceGroups=null,workbenc
         expectedPage:r.rows.map(({key_kind:kind,key_id:id,order_group,order_at})=>({kind,id,order_group,order_at})),
         value:null,
       }:undefined;
+      keys=r.rows.map(row=>({kind:row.key_kind,id:row.key_id}));
       const rows=r.rows.slice(0,limit),last=rows.at(-1);
       const selected=rows.map(row=>{
         if(!row.reader_valid)failP2016('FORBIDDEN',403);
@@ -931,14 +945,23 @@ export function createWeb01WorkbenchQuery({pool,query,sourceGroups=null,workbenc
       const counts=groupCounts?.value;if(selectedColumn==='handled'&&!counts)failP2016('ACTION_FAILED',503);
       return publicP2016({items,column:selectedColumn,range:window,...(counts?{group_counts:counts}:{}),next_cursor:r.rows.length>limit&&last?cursorP2016({v:custom?2:1,
         principal:authorized.values[1],scope:scopeKey,column,range:mode,from:window.from,...(custom?{until:window.until}:{}),at:last.order_at,order_group:last.order_group,kind:last.key_kind,id:last.key_id}):null});
-    },
-    async detail({authContext,kind,id,cursor,limit}: {authContext:unknown;kind:string;id:unknown;cursor:unknown;limit:unknown}): Promise<WorkbenchDetail> {
+    }
+  }
+  async function detail({authContext,kind,id,cursor,limit}:{authContext:unknown;kind:string;id:unknown;cursor:unknown;limit:unknown}):Promise<WorkbenchDetail>{
+    let original:ItemIdentity|undefined;
+    async function finalRouteCheck(){
+      const current=await authorizedIdentity(authContext,kind,id);
+      if(original)requireSameItem(original,current);
+    }
+    return readBeforeTransient(async()=>{await verifyPageRead(authContext);await finalRouteCheck();},readDetail);
+    async function readDetail(){
       const clock=await readWorkbenchClock(pool);
       const selected=await item(authContext,kind,id,true),n=limitP2016(limit??'50');
+      original=selected;
       const page=cursor?decodeCursorP2016(cursor,['kind','id','at','record_id']):null;
       if(page&&(page.kind!==kind||page.id!==uuidP2016(id)))failP2016('CURSOR_INVALID');
-      const at=page?cursorLocalTimestamp(page.at):null,recordId=page?.record_id??null;
-      if(page&&(typeof recordId!=='string'||recordId.length>100))failP2016('CURSOR_INVALID');
+      const at=page?cursorTimestampP2016(page.at):null,recordId=page?.record_id??null;
+      if(page&&(typeof recordId!=='string'||recordId.length>100||recordId.includes('\0')))failP2016('CURSOR_INVALID');
       // Known safe report text, not raw frames, identity tokens, arbitrary payloads or delivery metadata.
       const report=await pool.query<{source_provider:string}>(`SELECT source_provider FROM intake.service_intake
         WHERE id=$1::uuid AND retention_until>$2::timestamp without time zone`,[selected.intake_id,clock.nowLocal]);
@@ -1013,10 +1036,7 @@ export function createWeb01WorkbenchQuery({pool,query,sourceGroups=null,workbenc
         values:[selected.intake_id,selected.kind,selected.id,at,recordId,n+1],value:null,
         ...(follow&&kind==='review'?{reviewIds:[...new Set([uuidP2016(id),...(selected.kind==='review'?[selected.id]:[])])]}:{}),
       };
-      const projected=(await readWorkbenchCardProjections(pool,CARD_SQL,{authority:()=>scope(authContext),session:start=>sessionProof(authContext,start),clock,detailSource,targetedCardsSql:targetedProjectionSql(),finalRouteCheck:async()=>{
-        const current=await authorizedIdentity(authContext,kind,id);
-        requireSameItem(selected,current);
-      }},[selected],serviceCatalog,manualReportsEnabled))[0];
+      const projected=(await readWorkbenchCardProjections(pool,CARD_SQL,{authority:()=>scope(authContext),session:start=>sessionProof(authContext,start),clock,detailSource,targetedCardsSql:targetedProjectionSql(),finalRouteCheck},[selected],serviceCatalog,manualReportsEnabled))[0];
       if(!projected)failP2016('NOT_FOUND',404);
       if(!detailSource.value)failP2016('ACTION_FAILED',503);
       const {description,reported_at,records}=detailSource.value;
@@ -1033,8 +1053,8 @@ export function createWeb01WorkbenchQuery({pool,query,sourceGroups=null,workbenc
         next_cursor:records.length>n&&last?cursorP2016({kind,id:uuidP2016(id),at:last.at,record_id:last.id}):null,
         responsibility:{ticket_assignee_name:selected.assignee_name,conversation_assignees:[...new Set(names)]},...(reviewRefs?{review_refs:reviewRefs}:{}),
         ...(selected.kind!==kind||selected.id!==id?{requested_item:{kind:kind as WorkbenchCard['kind'],id:uuidP2016(id)}}:{})});
-    },
-  });
+    }
+  }
 }
 
 // Internal SQL seams preserve the original authorized canonical relation and responsibility predicates.

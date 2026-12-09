@@ -1,5 +1,5 @@
 import {timingSafeEqual} from 'node:crypto';
-import type {WorkbenchHttpOptions} from './p2-006-workbench-http.mjs';
+import {workbenchReadPosts,type WorkbenchHttpOptions} from './p2-006-workbench-http.mjs';
 import type {createWorkbenchActivity} from './workbench-activity.mjs';
 import {activityTarget} from './workbench-activity.mjs';
 import {failP2016} from './p2-016-domain-contracts.mjs';
@@ -10,7 +10,7 @@ function same(left:unknown,right:unknown){
 }
 export function createWorkbenchActivityHttp(activity:ReturnType<typeof createWorkbenchActivity>|null){
   return async({request,response,url,authContext,json,readJson}:Context)=>{
-    const command=url.pathname==='/api/workbench/activity',batch=url.pathname==='/api/workbench/activity/batch-view',onlineRead=url.pathname==='/api/workbench/online',view=/^\/api\/workbench\/items\/(ticket|review|intake)\/([0-9a-f-]{36})\/activity$/iu.exec(url.pathname);
+    const command=url.pathname==='/api/workbench/activity',batch=url.pathname===workbenchReadPosts.batchView,onlineRead=url.pathname==='/api/workbench/online',view=/^\/api\/workbench\/items\/(ticket|review|intake)\/([0-9a-f-]{36})\/activity$/iu.exec(url.pathname);
     if(!command&&!batch&&!view&&!onlineRead)return false;
     if(!activity)failP2016('DISABLED',503);
     if(authContext.auth_method!=='COOKIE')failP2016('FORBIDDEN',403);

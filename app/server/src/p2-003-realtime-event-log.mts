@@ -27,7 +27,8 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { types as utilTypes } from 'node:util';
 import { arch005MigrationApplied } from './platform/legacy-migration-guard.mjs';
-import { isTransientStorageFailure } from './platform/transient-storage-failure.mjs';
+import { WorkbenchError } from './platform/workbench-error.mjs';
+import { isNonProxyInstance, isTransientStorageFailure } from './platform/transient-storage-failure.mjs';
 import {
   addEpochMilliseconds,
   assertEpochMsString,
@@ -980,6 +981,7 @@ export async function appendRealtimeEvent(input: unknown) {
     }
     return appendResult(existing.event_id, 'REPLAYED');
   } catch (error) {
+    if (isNonProxyInstance(error, WorkbenchError)) throw error;
     if (!isStableError(error) && isTransientStorageFailure(error)) throw new RealtimeAppendDeadlock();
     throw mapStorageError(error);
   }

@@ -579,11 +579,27 @@ paths:
               schema:
                 $ref: "#/components/schemas/RealtimeFallbackEnvelope"
         "503":
-          description: SSE disabled, at capacity, or temporarily unavailable
+          description: Workbench or authentication unavailable, or the SSE handler requires polling fallback
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/RealtimeFallbackEnvelope"
+                oneOf:
+                  - allOf:
+                      - $ref: "./workbench_error.schema.json"
+                      - properties:
+                          error:
+                            properties:
+                              code:
+                                enum: [WORKBENCH_DISABLED, WORKBENCH_SSE_UNAVAILABLE, WORKBENCH_AUTH_NOT_READY, WORKBENCH_AUTH_BUSY, WORKBENCH_STORAGE_FAILED]
+                              retryable: {const: true}
+                  - allOf:
+                      - $ref: "#/components/schemas/RealtimeFallbackEnvelope"
+                      - properties:
+                          error:
+                            properties:
+                              code:
+                                enum: [CONVERSATION_REALTIME_DISABLED, CONVERSATION_REALTIME_CAPACITY_REACHED, CONVERSATION_REALTIME_STORAGE_FAILED]
+                              retryable: {const: true}
   /lifecycle/bootstrap:
     get:
       operationId: getP2016Bootstrap

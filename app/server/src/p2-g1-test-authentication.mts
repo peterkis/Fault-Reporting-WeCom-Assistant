@@ -1,3 +1,5 @@
+import {READ_SESSION} from './platform/transient-storage-failure.mjs';
+import {WorkbenchError} from './platform/workbench-error.mjs';
 import type { PostgresPool, PostgresTransaction } from './platform/postgres-pool.mjs';
 import type { IncomingMessage } from 'node:http';
 export interface TestAuthOptions { pool?: PostgresPool; principalId?: string | undefined; principalIds?: readonly string[] | null; publicOrigin?: string | undefined; ttlMs?: number; cookieName?: string; now?: () => Date; token?: string; csrfToken?: string; tokens?: readonly string[] | null; csrfTokens?: readonly string[] | null }
@@ -108,8 +110,12 @@ export function createP2G1TestAuthentication({
     if (!session || !await principalAllowed(session.principal_id)) return null;
     return Object.freeze({
       principal_id: session.principal_id,
-      auth_method: 'COOKIE',
+      auth_method: 'COOKIE' as const,
       [LOOPBACK_TEST_COOKIE]: true,
+      [READ_SESSION]() {
+        // The loopback adapter's Cookie entries are immutable for this host's lifetime.
+        if (now().getTime() >= Number(expiresEpochMs)) throw new WorkbenchError('WORKBENCH_UNAUTHENTICATED', 401);
+      },
       expires_at: expiresAt,
       expires_epoch_ms: expiresEpochMs,
       csrf_token: session.csrf_token,
