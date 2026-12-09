@@ -6,7 +6,7 @@ import {WorkbenchSelect} from "../../app/WorkbenchSelect";
 import {ToastFeedback,DraftStatus,useFeedbackState} from '../../app/ToastFeedback';
 import {useEffect,useRef,useState} from 'react';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
-import {ApiError,captureWorkbenchRead,errorMessage,workbenchTransportWritable} from '../../api/client';
+import {ApiError,captureWorkbenchRead,errorMessage,unknownCommandMessage,workbenchTransportWritable} from '../../api/client';
 import type {Principal} from '../../api/client';
 import {clearSessionAuthorization,clearSessionView} from '../../app/authorization';
 import {DraftError,matchesDraft,purgeDrafts,subscribeDrafts} from '../drafts/encrypted-drafts';
@@ -213,7 +213,7 @@ export function IncidentDeliveryControls({principal,detail,purpose,routes,readRe
    if(error instanceof ControlDisabled){if(replay||dispatched){setOpaque(operation.body.client_command_id);clearSensitive();setState('unknown');setMessage('通知控制当前关闭；原操作保留，仅可只读核对，不会新提交。');}else{setPending(null);setOpaque(null);setState('failed');setNeedsRead(true);setMessage('通知控制当前关闭，本次尚未发送。');}return;}
    if(error instanceof IncidentDeliveryCommandRefusal){await terminal(operation.body.client_command_id,null,operation.deliveryId,controller,current,startIdentity);return;}
    if(!dispatched&&!replay){settling.current=true;let cleaned=false;try{cleaned=await draft.success(operation.body.client_command_id,true);}finally{settling.current=false;}try{current();}catch{return;}if(adoptReplacement(operation.body.client_command_id))return;setPending(null);setOpaque(cleaned?null:operation.body.client_command_id);setCleanupPending(!cleaned);setState(cleaned?'failed':'unknown');setNeedsRead(true);setMessage(cleaned?'本次尚未发送：'+errorMessage(error)+'。输入保留，请重新核对。':'草稿未能清空：本次没有提交。点击「核对结果」后重试。');}
-   else{setState(known.current?'committed':'unknown');setChecked(false);setMessage(known.current?'已提交。最新内容还没加载完，点击「核对结果」。':'结果未确认：网络中断，暂不确定是否已提交。点击「核对结果」，不要重复提交。');}
+   else{setState(known.current?'committed':'unknown');setChecked(false);setMessage(known.current?'已提交。最新内容还没加载完，点击「核对结果」。':unknownCommandMessage(error,'结果未确认：网络中断，暂不确定是否已提交。点击「核对结果」，不要重复提交。'));}
   }finally{if(request.current===controller)request.current=null;}
  }
  async function checkOriginal(){

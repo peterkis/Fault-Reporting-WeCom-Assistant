@@ -1,4 +1,4 @@
-import {ApiError,UnknownCommandOutcome,captureWorkbenchRead,readWorkbench,decodeWorkbenchDateTime} from '../../api/client';
+import {ApiError,RetryableStorageOutcome,UnknownCommandOutcome,captureWorkbenchRead,isRetryableStorage503,readWorkbenchJson,readWorkbench,decodeWorkbenchDateTime} from '../../api/client';
 import type {QueryClient} from '@tanstack/react-query';
 import type {ClosureCommand,IntakeClosureCommand,RestoreCommand,ClosureResult,ClosureReceipt,IntakeClosureContext} from '../../../../../contracts/unified_closure_contracts';
 import type {ClosureHistoryPage,ClosureHistoryEntry,ClosureReasonCode,ClosureSecondaryReasonCode} from '../../../../../contracts/unified_closure_contracts';
@@ -43,11 +43,10 @@ async function command(intakeId:string,action:'close'|'restore',input:IntakeClos
  const current=captureWorkbenchRead(signal);current();
  try{
   const response=await fetch('/api/intakes/'+encodeURIComponent(intakeId)+'/'+action,{method:'POST',signal,credentials:'same-origin',redirect:'error',cache:'no-store',headers:{accept:'application/json','content-type':'application/json','idempotency-key':input.client_command_id,'if-match':'"'+input.expected_version+'"',...(csrfToken?{'x-csrf-token':csrfToken}:{})},body:JSON.stringify(input)});current();
-  if(!response.headers.get('content-type')?.startsWith('application/json')){if([401,403,404].includes(response.status))throw new ApiError(response.status,'AUTHORIZATION_REJECTED');throw new UnknownCommandOutcome();}
-  const value:unknown=await response.json();current();
-  if(!response.ok){const v=object(value),e=object(v.error),code=errorCode(e.code);if(response.status<500||v.ok===false&&typeof v.replayed==='boolean'&&e.retryable===false)throw new ApiError(response.status,code);throw new UnknownCommandOutcome();}
+  const value=await readWorkbenchJson(response,()=>[401,403,404].includes(response.status)?new ApiError(response.status,'AUTHORIZATION_REJECTED'):new UnknownCommandOutcome());current();
+  if(!response.ok){if(isRetryableStorage503(response,value))throw new RetryableStorageOutcome();const v=object(value),e=object(v.error),code=errorCode(e.code);if(response.status<500||v.ok===false&&typeof v.replayed==='boolean'&&e.retryable===false)throw new ApiError(response.status,code);throw new UnknownCommandOutcome();}
   return result(value,intakeId);
- }catch(error){current();if(error instanceof ApiError&&error.code!=='INVALID_RESPONSE')throw error;throw new UnknownCommandOutcome();}
+ }catch(error){current();if(error instanceof RetryableStorageOutcome||(error instanceof ApiError&&error.code!=='INVALID_RESPONSE'))throw error;throw new UnknownCommandOutcome();}
 }
 export const closureApi={
  history:(kind:'ticket'|'intake',id:string,beforeVersion:number|null,signal:AbortSignal):Promise<ClosureHistoryPage>=>readWorkbench('/api/'+(kind==='ticket'?'tickets':'intakes')+'/'+encodeURIComponent(id)+'/closure-history'+(beforeVersion===null?'':'?before_version='+beforeVersion),signal,value=>decodeClosureHistory(value,id)),

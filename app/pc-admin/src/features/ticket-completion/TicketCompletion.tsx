@@ -7,7 +7,7 @@ import {DetailActionDialog} from '../../app/DetailPresentation';
 import {BoardConflictIntent} from '../board-actions/BoardConflictIntent';
 import {useEffect,useRef,useState} from 'react';
 import {useMutation,useQuery,useQueryClient} from '@tanstack/react-query';
-import {api,ApiError,errorMessage} from '../../api/client';
+import {api,ApiError,errorMessage,unknownCommandMessage} from '../../api/client';
 import type {P2016CompletionCommand,Principal} from '../../api/client';
 import {clearSessionAuthorization,clearTicketAuthorization} from '../../app/authorization';
 import {useCompletionDraft,EMPTY_COMPLETION} from './use-completion-draft';
@@ -52,7 +52,7 @@ export function TicketCompletion({ticketId,principal,onBlockedChange,boardMode=f
       if(!current())return;
       if(error instanceof ApiError&&[401,403,404].includes(error.status)){await authorization(error);return;}
       if(error instanceof ApiError){if(!(boardMode&&error.status===409))await draft.knownFailure(command.client_command_id).catch(()=>{});if(!current())return;setPending(boardMode&&error.status===409?command:null);setState(error.status===409?'conflict':'denied');setMessage(error.status===409?'内容已被他人更新：你的修改还在，查看最新内容后再保存。':'完工被拒绝：'+errorMessage(error));if(error.status===409)refresh();}
-      else{setPending(command);setState('unknown');setMessage('结果未确认：网络中断，暂不确定是否已提交。点击「重新提交」，会按原操作编号提交，已提交的不会重复办理。');}
+      else{setPending(command);setState('unknown');setMessage(unknownCommandMessage(error,'结果未确认：网络中断，暂不确定是否已提交。点击「重新提交」，会按原操作编号提交，已提交的不会重复办理。','resubmit'));}
     }finally{if(request.current===controller)request.current=null;}
   }
   async function checkReceipt(){

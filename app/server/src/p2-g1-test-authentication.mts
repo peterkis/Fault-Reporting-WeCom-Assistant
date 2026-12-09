@@ -8,6 +8,8 @@ export const P2_G1_TEST_AUTH_ERROR_CODES = Object.freeze({
   configurationInvalid: 'P2_G1_TEST_AUTH_CONFIGURATION_INVALID',
   principalForbidden: 'P2_G1_TEST_AUTH_PRINCIPAL_FORBIDDEN',
 });
+// This loopback-only adapter issues cookies without a persisted WeCom session.
+export const LOOPBACK_TEST_COOKIE = Symbol('P2_G1_TEST_COOKIE');
 export const P2_G1_TEST_AUTH_MAX_TTL_MS = 65 * 60_000;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
@@ -107,6 +109,7 @@ export function createP2G1TestAuthentication({
     return Object.freeze({
       principal_id: session.principal_id,
       auth_method: 'COOKIE',
+      [LOOPBACK_TEST_COOKIE]: true,
       expires_at: expiresAt,
       expires_epoch_ms: expiresEpochMs,
       csrf_token: session.csrf_token,

@@ -6,7 +6,7 @@ import {ToastFeedback,DraftStatus,useFeedbackState} from '../../app/ToastFeedbac
 import {BoardConflictIntent} from '../board-actions/BoardConflictIntent';
 import {useEffect,useRef,useState} from 'react';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
-import {api,ApiError,errorMessage,captureWorkbenchRead,workbenchTransportWritable} from '../../api/client';
+import {api,ApiError,errorMessage,captureWorkbenchRead,unknownCommandMessage,workbenchTransportWritable} from '../../api/client';
 import type {Principal,P2016ReopenCommand} from '../../api/client';
 import {clearSessionAuthorization,clearTicketAuthorization} from '../../app/authorization';
 import {DraftError,subscribeDrafts} from '../drafts/encrypted-drafts';
@@ -54,7 +54,7 @@ export function TicketReopen({ticketId,principal,onBlockedChange,boardMode=false
    if(!current())return;
    if(dispatched&&error instanceof ApiError&&[401,403,404].includes(error.status))await deny(error);
    else if(dispatched&&!postAccepted&&error instanceof ApiError){if(!(boardMode&&error.status===409))await draft.knownFailure(command.client_command_id).catch(()=>{});if(!current())return;setPending(boardMode&&error.status===409?command:null);setOpaque(null);setState(error.status===409?'conflict':'denied');setMessage(error.status===409?'工单已被更新：查看最新内容后再操作。':'操作被拒绝：'+errorMessage(error));if(error.status===409)refresh();}
-   else{setOpaque(command.client_command_id);setState('unknown');setMessage(dispatched?'结果未知：保留原操作，不会再次发送。请只读核对。':'草稿未能保存：本次没有提交，你的输入还在。检查浏览器存储后重试。');}
+   else{setOpaque(command.client_command_id);setState('unknown');setMessage(dispatched?unknownCommandMessage(error,'结果未知：保留原操作，不会再次发送。请只读核对。'):'草稿未能保存：本次没有提交，你的输入还在。检查浏览器存储后重试。');}
   }finally{if(generation.current===token)request.current=null;}
  }
  async function checkOriginal(){

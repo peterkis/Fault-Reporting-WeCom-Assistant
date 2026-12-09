@@ -12,7 +12,7 @@ import {DiagnosticCopy} from '../../app/DiagnosticCopy';
 // Local production-bundle validation does not enable the default-off feature or authorize deployment.
 import {useEffect,useId,useRef,useState} from 'react';
 import {useMutation,useQuery,useQueryClient} from '@tanstack/react-query';
-import {api,ApiError,captureWorkbenchRead,errorMessage,workbenchTransportWritable} from '../../api/client';
+import {api,ApiError,captureWorkbenchRead,errorMessage,unknownCommandMessage,workbenchTransportWritable} from '../../api/client';
 import type {Principal} from '../../api/client';
 import type {P2016ReturnToDispatchCommand} from '../../../../../contracts/workbench_return_to_dispatch_contracts';
 import {DraftError} from '../drafts/encrypted-drafts';
@@ -170,7 +170,7 @@ export function TicketReturnToDispatch({ticketId,principal,onBlockedChange}:{tic
         knownTerminal.current={commandId:variables.command.client_command_id,state:'FAILED'};
         try{variables.job.requireCurrent();const cleaned=await draft.settleKnown(variables.command.client_command_id,variables.job,true);variables.job.requireCurrent();applyKnown(variables.command.client_command_id,'FAILED',variables.snapshot,cleaned,variables.job);setState(error.status===409?'conflict':'failed');setMessage((error.status===409?'内容已被他人更新：你的修改还在，查看最新内容后再提交。':errorMessage(error))+(cleaned?'':' 恢复清理尚未确认，禁止新提交，请只读核对。'));}
         catch{if(current(variables.job)){setCleanupBlocked(true);setOpaque(variables.command.client_command_id);setState('failed');setMessage('草稿未能清空：上次操作没有成功。为避免重复提交，暂时只能查看。点击「核对结果」。');}}
-      }else{variables.job.requireCurrent();pendingRef.current=variables.command;setPending(variables.command);setState('unknown');setMessage('结果未确认：网络中断，暂不确定是否已提交。点击「核对结果」，不要重复提交。');}
+      }else{variables.job.requireCurrent();pendingRef.current=variables.command;setPending(variables.command);setState('unknown');setMessage(unknownCommandMessage(error,'结果未确认：网络中断，暂不确定是否已提交。点击「核对结果」，不要重复提交。'));}
     },onSettled:(_result,_error,variables)=>{end(variables.job);forgetMutationViews.current(variables);},
   });
   const acknowledgement=useMutation({mutationKey:['ticket-return-to-dispatch-ack',principal.principal_id,ticketId],gcTime:0,

@@ -11,7 +11,7 @@ import {ToastFeedback,DraftStatus,useFeedbackState} from '../../app/ToastFeedbac
 import {useEffect,useRef,useState} from 'react';
 
 import {useQuery,useQueryClient} from '@tanstack/react-query';
-import {api,ApiError,errorMessage,workbenchTransportWritable} from '../../api/client';
+import {api,ApiError,errorMessage,unknownCommandMessage,workbenchTransportWritable} from '../../api/client';
 import type {Principal} from '../../api/client';
 import {clearSessionAuthorization} from '../../app/authorization';
 import {MANUAL_REPORT_DRAFT_ID,emptyManualReportInput,hasManualReportInput,decodeManualReportInput} from '../../contracts/workbench-manual-report-browser-contracts.mjs';
@@ -55,7 +55,7 @@ export function ManualSelfHandlingForm({principal,initialValue,onOrdinary,onBloc
       if(error instanceof ConfirmedManualSelfHandlingFailure){try{await draft.knownFailure(command.client_command_id);if(!mounted.current||controller.signal.aborted||token!==epoch.current)return;setPending(null);setState('denied');setMessage(error.code==='P2_016_SELF_HANDLING_STATE_CONFLICT'?'此报修需要先复核。本次未受理，工单和责任均未更改。填写内容已保留，请改为登记并复核。':'本次未受理，工单和责任均未更改。填写内容已保留。'+errorMessage(error));}catch{if(!mounted.current||controller.signal.aborted||token!==epoch.current)return;setState('unknown');setMessage('失败结果尚未确认。请先核对上次操作。');}}
       else if(error instanceof ApiError&&[401,403,404].includes(error.status))await refuse(error);
       else if(!dispatched){setPending(null);setState('denied');setMessage('草稿未能保存：本次没有提交，你的输入还在。检查浏览器存储后重试。');}
-      else{setState('unknown');setMessage('结果未知：报修可能已受理并开始。填写内容已保留。请先核对上次操作，避免重复提交。');}
+      else{setState('unknown');setMessage(unknownCommandMessage(error,'结果未知：报修可能已受理并开始。填写内容已保留。请先核对上次操作，避免重复提交。'));}
     }finally{if(request.current===controller)request.current=null;}
   }
   async function check(){

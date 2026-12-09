@@ -7448,6 +7448,33 @@
       "requires_browser": false,
       "requires_powershell": false,
       "requires_pyyaml": false
+    },
+    {
+      "path": "tests/card42b-s2b4-client-retry.test.mts",
+      "mode": "STAGED_RUNTIME",
+      "node_flags": [],
+      "requires_database": false,
+      "requires_browser": false,
+      "requires_powershell": false,
+      "requires_pyyaml": false
+    },
+    {
+      "path": "tests/card42b-s2b4-bootstrap-login-ref.integration.test.mts",
+      "mode": "STAGED_RUNTIME",
+      "node_flags": [],
+      "requires_database": true,
+      "requires_browser": false,
+      "requires_powershell": false,
+      "requires_pyyaml": false
+    },
+    {
+      "path": "tests/card42b-s2b4-client-retry.browser.test.mts",
+      "mode": "STAGED_RUNTIME",
+      "node_flags": [],
+      "requires_database": true,
+      "requires_browser": true,
+      "requires_powershell": false,
+      "requires_pyyaml": false
     }
   ],
   "legacy_commands": {
@@ -8127,6 +8154,11 @@
     "card42b-s2b3": [
       "tests/card42b-s2b3-enrichment-read.test.mts",
       "tests/card42b-s2b3-enrichment-read.integration.test.mts"
+    ],
+    "card42b-s2b4": [
+      "tests/card42b-s2b4-client-retry.test.mts",
+      "tests/card42b-s2b4-bootstrap-login-ref.integration.test.mts",
+      "tests/card42b-s2b4-client-retry.browser.test.mts"
     ],
     "readiness-cost-drift": [
       "tests/readiness-cost-drift.integration.test.mts"
@@ -9471,6 +9503,8 @@
       "tests/yxx-h5-v2.integration.test.mts"
     ],
     "pr-pc": [
+      "tests/card42b-s2b4-client-retry.test.mts",
+      "tests/card42b-s2b4-client-retry.browser.test.mts",
       "tests/pc-admin-presence-store.test.mts",
       "tests/pc-admin-navigation-guard.test.mts",
       "tests/pc-admin-design-foundation.test.mts",
@@ -9536,6 +9570,7 @@
       "tests/t35-unknown-read.browser.test.mts"
     ],
     "pr-identity": [
+      "tests/card42b-s2b4-bootstrap-login-ref.integration.test.mts",
       "tests/p2-g2-yixiaoxiu-delegated-identity.integration.test.mjs",
       "tests/p2-016-workbench-wecom-auth.test.mjs",
       "tests/mvp-application-members.integration.test.mts",

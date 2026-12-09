@@ -14,7 +14,7 @@ import {useEffect,useRef,useState} from 'react';
 import {useInfiniteQuery,useQuery,useQueryClient} from '@tanstack/react-query';
 
 import type {Principal} from '../../api/client';
-import {api,ApiError,captureWorkbenchRead,errorMessage,workbenchTransportWritable} from '../../api/client';
+import {api,ApiError,captureWorkbenchRead,errorMessage,unknownCommandMessage,workbenchTransportWritable} from '../../api/client';
 import {clearSessionAuthorization} from '../../app/authorization';
 import {candidateApi,incidentApi,incidentActions,incidentScopes,candidateReasons,IncidentCommandRefusal,decodeIncidentOperation,incidentRoleAllowed} from './client';
 import type {IncidentAction,IncidentOperation,IncidentResult,IncidentChildPage,IncidentReportItem,IncidentSubscriptionItem,IncidentNotificationItem,IncidentHistoryItem} from './client';
@@ -152,9 +152,9 @@ export function IncidentFollowup({principal,incidentId,onBlockedChange}:{princip
         else if(error instanceof ApiError&&error.status===403&&sessionRead)await clearSessionAuthorization(client,principal.principal_id,403,'revoked');
         else{const next=await draft.restrictOperation(command.body.client_command_id).catch(()=>null);if(next&&next!==command.body.client_command_id||controller.signal.aborted||request.current!==controller)return;clearInput();setPending(null);setState('denied');setMessage('当前权限已变化；原输入已停止展示。');refresh();}
       }
-      else if(!sent&&replay){setState('unknown');setMessage('结果未确认：网络中断，暂不确定是否已提交。点击「核对结果」，不要重复提交。');}
+      else if(!sent&&replay){setState('unknown');setMessage(unknownCommandMessage(error,'结果未确认：网络中断，暂不确定是否已提交。点击「核对结果」，不要重复提交。'));}
       else if(!sent||error instanceof IncidentCommandRefusal){if(sent)knownFailure.current=command.body.client_command_id;let cleaned=true;try{cleaned=await draft.knownFailure(command.body.client_command_id);}catch{cleaned=false;}try{current();}catch{return;}if(adoptReplacement(command.body.client_command_id))return;setPending(cleaned||!sent?null:command);setState('failed');setReviewRequired(true);setMessage((sent?'原操作已明确失败：':'尚未发送：')+errorMessage(error)+' 输入保留，请重新核对当前事实。'+(cleaned?'':'草稿未能清空：为避免重复提交，暂时只能查看。点击重试。'));refresh();}
-      else{setState('unknown');setMessage('结果未确认：网络中断，暂不确定是否已提交。点击「核对结果」，不要重复提交。');}
+      else{setState('unknown');setMessage(unknownCommandMessage(error,'结果未确认：网络中断，暂不确定是否已提交。点击「核对结果」，不要重复提交。'));}
     }finally{if(request.current===controller){request.current=null;requestOperation.current=null;}}
   };
   const submit=()=>{if(canSubmit&&!request.current)void send(operation());};

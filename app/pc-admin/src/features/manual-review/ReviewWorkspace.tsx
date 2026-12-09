@@ -17,7 +17,7 @@ import {PersonalReadMaterial} from '../personal-read/PersonalReadMaterial';
 import {useEffect,useRef,useState} from 'react';
 
 import {useMutation,useQuery,useQueryClient} from '@tanstack/react-query';
-import {api,ApiError,errorMessage} from '../../api/client';
+import {api,ApiError,errorMessage,unknownCommandMessage} from '../../api/client';
 import type {Principal,WorkbenchCard} from '../../api/client';
 import type {CanonicalItem,ReviewReference} from '../../../../../contracts/workbench_review_contracts';
 import {clearReviewAuthorization,clearSessionAuthorization} from '../../app/authorization';
@@ -105,7 +105,7 @@ function ReviewForm({principal,item,reviewId,onBlockedChange,expanded,onReadStat
     onError:(error,variables)=>{
       if(!mounted.current||variables.generation!==generation.current)return;
       if(error instanceof ApiError){if([401,403,404].includes(error.status)){deny(error);return;}setPending(null);void draft.knownFailure(variables.command.client_command_id).catch(()=>{});setState(error.status===409?'conflict':'denied');setMessage(error.status===409?'结论未记录：资料已变化，选择和原因已保留。重新读取后请明确采用当前材料。':('结论被拒绝：'+errorMessage(error)));refresh();}
-      else{setPending(variables.command);setState('unknown');setMessage('结果未确认：网络中断，暂不确定是否已提交。点击「核对结果」，不要重复提交。');}
+      else{setPending(variables.command);setState('unknown');setMessage(unknownCommandMessage(error,'结果未确认：网络中断，暂不确定是否已提交。点击「核对结果」，不要重复提交。'));}
     },onSettled:()=>{request.current=null;}});
   const send=async(command:ReviewCommand,checking=false)=>{
     if(request.current)return;const controller=new AbortController(),token=generation.current;request.current=controller;setPending(command);setState(checking?'checking':'submitting');setMessage(checking?'正在核对上次操作…':'正在记录人工结论…');

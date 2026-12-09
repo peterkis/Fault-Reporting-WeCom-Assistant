@@ -209,6 +209,16 @@
       "reason": "Run Card 42B S2b-3 optional enrichment best-effort and READ-before-transient unit and PG18 tests."
     },
     {
+      "pattern": "^tests/card42b-s2b4-client-retry(?:\\.browser)?\\.test\\.mts$",
+      "profiles": ["pc"],
+      "reason": "Check storage retry feedback, draft retention and replay of the original command."
+    },
+    {
+      "pattern": "^tests/card42b-s2b4-bootstrap-login-ref\\.integration\\.test\\.mts$",
+      "profiles": ["identity"],
+      "reason": "Verify the lifecycle bootstrap reference with separate employee logins."
+    },
+    {
       "pattern": "^(?:database/migrations/079_skip_locked_claims\\.sql|app/server/scripts/(?:skip-locked-claims-migrate|claim-index-receipts)\\.mts|tests/(?:skip-locked-claims-migration\\.integration\\.test|helpers/skip-locked-claims-explain)\\.mts)$",
       "profiles": ["claim-indexes"],
       "reason": "Verify 079 ownership, index definitions, rollback and limited catalog compatibility."

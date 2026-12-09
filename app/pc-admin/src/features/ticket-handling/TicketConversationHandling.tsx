@@ -17,7 +17,7 @@ import {shortCodes} from '../../app/short-code';
 import {useEffect,useRef,useState} from 'react';
 import {useLocation,useNavigate} from 'react-router';
 import {useMutation,useQuery,useQueryClient} from '@tanstack/react-query';
-import {api,ApiError,UnconfirmedClaimReplay,errorMessage,workbenchTransportWritable} from '../../api/client';
+import {api,ApiError,RetryableStorageOutcome,UnconfirmedClaimReplay,errorMessage,unknownCommandMessage,workbenchTransportWritable} from '../../api/client';
 import type {Principal,P2016ConversationHandlingCommand,P2016ConversationHandlingAction,WorkbenchCard} from '../../api/client';
 import {useConversationHandlingDraft} from './use-conversation-handling-draft';
 import type {ConversationHandlingIntent} from './use-conversation-handling-draft';
@@ -40,7 +40,12 @@ export function TicketConversationHandling({ticketId,principal,onBlockedChange,b
   const [state,setState]=useState<State>('idle'),[message,setMessage,messageRevision]=useFeedbackState(''),[pending,setPending]=useState<ConversationHandlingIntent|null>(null),[suppressToast,setSuppressToast]=useState(false);
   const [choice,setChoice]=useState<P2016ConversationHandlingCommand['communication_choice']>('TAKE_SELECTED'),[selected,setSelected]=useState<Selection>([]),[cursor,setCursor]=useState<string|null>(null);
   const [manualSelection,setManualSelection]=useState(false),[open,setOpen]=useState(false),[needsReview,setNeedsReview]=useState(false);
-  const draft=useConversationHandlingDraft({ticketId,principal,value:{choice,sessions:selected},pending,onRestore:value=>{setOpen(true);setNeedsReview(true);setChoice(value.choice);setSelected(value.sessions);setPending(value.pending);if(value.pending){setState('unknown');setMessage('结果未确认：网络中断，暂不确定是否已提交。点击「重新提交」，会按原操作编号提交，已提交的不会重复办理。');}},onSensitiveClear:()=>{request.current?.abort();request.current=null;setChoice('TAKE_SELECTED');setSelected([]);setPending(null);setOpen(false);setNeedsReview(false);setState('idle');setMessage('');},onOperation:()=>{setOpen(true);setNeedsReview(true);setState('unknown');setMessage('结果未知：敏感恢复内容已清理，只能核对上次操作。');},onOperationCleared:()=>{request.current?.abort();request.current=null;setPending(null);setState('idle');setMessage('');}});
+  const retryAfterDiscard=useRef<{commandId:string;message:string}|null>(null);
+  const draft=useConversationHandlingDraft({ticketId,principal,value:{choice,sessions:selected},pending,onRestore:value=>{setOpen(true);setNeedsReview(true);setChoice(value.choice);setSelected(value.sessions);setPending(value.pending);if(value.pending){setState('unknown');setMessage('结果未确认：网络中断，暂不确定是否已提交。点击「重新提交」，会按原操作编号提交，已提交的不会重复办理。');}},onSensitiveClear:()=>{request.current?.abort();request.current=null;setChoice('TAKE_SELECTED');setSelected([]);setPending(null);setOpen(false);setNeedsReview(false);setState('idle');setMessage('');},onOperation:()=>{
+    const retry=retryAfterDiscard.current;
+    setOpen(true);setNeedsReview(true);setState('unknown');
+    setMessage(retry&&retry.commandId===draft.currentOperation()?retry.message:'结果未知：敏感恢复内容已清理，只能核对上次操作。');
+  },onOperationCleared:()=>{request.current?.abort();request.current=null;setPending(null);setState('idle');setMessage('');}});
   const context=useQuery({queryKey:['ticket-command-context',principal.principal_id,ticketId],queryFn:({signal})=>api.ticketCommandContext(ticketId,signal)});
   // Each page is bounded to 20. Only explicitly selected identities and original versions cross pages.
   const related=useQuery({queryKey:['ticket-related-conversations',principal.principal_id,ticketId,cursor],queryFn:({signal})=>api.relatedConversations(ticketId,cursor,signal),gcTime:0});
@@ -124,11 +129,15 @@ export function TicketConversationHandling({ticketId,principal,onBlockedChange,b
       if(variables.timerRef.id!==undefined)window.clearTimeout(variables.timerRef.id);
       if(variables.timedOutRef.current)return;
       const snap=variables.meta.itemSnapshot;
-      if(error instanceof UnconfirmedClaimReplay){
+      if(error instanceof UnconfirmedClaimReplay||variables.checking&&error instanceof RetryableStorageOutcome){
+        const message=unknownCommandMessage(error,draft.enabled?'原操作仍待核对；请只读核对。':'原操作仍待核对；本次未能确认结果。',draft.enabled?'check':'resubmit');
+        retryAfterDiscard.current=draft.enabled&&error instanceof RetryableStorageOutcome?{commandId:variables.meta.commandId,message}:null;
         setSelected([]);setChoice('TAKE_SELECTED');setPending(null);setSuppressToast(false);setState('unknown');
-        setMessage(draft.enabled?'原操作仍待核对；请只读核对。':'原操作仍待核对；本次未能确认结果。');
+        setMessage(message);
         refresh();
-        if(draft.enabled)await draft.restrictOperation(variables.intent.command.client_command_id).catch(()=>setMessage('原操作仍未知，恢复存储不可用；请只读核对。'));
+        if(draft.enabled)await draft.restrictOperation(variables.intent.command.client_command_id).catch(()=>{
+          setMessage('原操作仍未知，恢复存储不可用；'+unknownCommandMessage(error,'请只读核对。'));
+        });
         return;
       }
       if(error instanceof ApiError){
@@ -167,7 +176,7 @@ export function TicketConversationHandling({ticketId,principal,onBlockedChange,b
         }
         setSuppressToast(false);
         setPending(variables.intent);setState('unknown');
-        setMessage('结果未确认：网络中断，暂不确定是否已提交。点击「重新提交」，会按原操作编号提交，已提交的不会重复办理。');
+        setMessage(unknownCommandMessage(error,'结果未确认：网络中断，暂不确定是否已提交。点击「重新提交」，会按原操作编号提交，已提交的不会重复办理。','resubmit'));
       }
     },
     onSettled:(_d,_e,variables)=>{
@@ -237,7 +246,7 @@ export function TicketConversationHandling({ticketId,principal,onBlockedChange,b
   };
   const acknowledgement=useMutation({mutationKey:['ticket-self-handling',principal.principal_id,ticketId],mutationFn:({commandId,signal}:{commandId:string;signal:AbortSignal})=>api.conversationHandlingAcknowledgement(ticketId,commandId,signal),
     onSuccess:async(result,variables)=>{if(result.state==='UNKNOWN'){setState('unknown');setMessage('结果仍未知，未找到终态不代表未提交；请继续只读核对。');refresh();return;}forgetRecoveredCommand(scope,'conversation',variables.commandId);removeOptimisticOverlay(principal.principal_id,optimisticItemKey('ticket',ticketId),'movement',variables.commandId);if(result.state==='COMMITTED')markSelfWrite(principal.principal_id,{kind:'ticket',id:ticketId});const cleaned=result.state==='FAILED'?await draft.knownFailure(variables.commandId,true,{notifyLocal:false}):await draft.settle(variables.commandId);const retained=draft.hasRetainedInput();setPending(null);if(!retained)setSelected([]);setState(result.state==='COMMITTED'?'succeeded':'conflict');if(cleaned&&!retained){setOpen(false);setNeedsReview(false);setManualSelection(false);}setMessage((result.state==='COMMITTED'?'已核对原操作结果：已提交。':'已核对原操作失败，请读取工单信息后明确新的操作。')+(cleaned?'':' 草稿未能清空：为避免重复提交，暂时只能查看。点击重试。'));refresh();},onError:()=>{setState('unknown');setMessage('只读核对失败，原操作仍未知；尚未发送新的操作。');},onSettled:()=>{request.current=null;}});
-  const checkAcknowledgement=()=>{if(request.current||!receiptId)return;const controller=new AbortController();request.current=controller;setState('checking');setMessage('正在核对上次操作…');acknowledgement.mutate({commandId:receiptId,signal:controller.signal});};
+  const checkAcknowledgement=()=>{if(request.current||!receiptId)return;retryAfterDiscard.current=null;const controller=new AbortController();request.current=controller;setState('checking');setMessage('正在核对上次操作…');acknowledgement.mutate({commandId:receiptId,signal:controller.signal});};
   const submit=(action:P2016ConversationHandlingAction)=>{
     // Clicking the named combined action explicitly selects this sole current Session.
     // Rendering the shortcut never assigns responsibility or submits a command.

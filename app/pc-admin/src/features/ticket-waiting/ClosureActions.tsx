@@ -10,7 +10,7 @@ import {CircleX,Undo2,X} from 'lucide-react';
 import {Avatar} from '../../design/components/Avatar/Avatar';
 import {Tag} from '../../design/components/Tag/Tag';
 import {stagePresentation} from '../../design/status-map';
-import {api,ApiError,captureWorkbenchRead,errorMessage,workbenchTransportWritable} from '../../api/client';
+import {api,ApiError,captureWorkbenchRead,errorMessage,unknownCommandMessage,workbenchTransportWritable} from '../../api/client';
 import type {Principal,WorkbenchCard} from '../../api/client';
 type WorkbenchClosure=NonNullable<WorkbenchCard['closure']>;
 import type {ClosureCommand,IntakeClosureCommand,RestoreCommand} from '../../../../../contracts/unified_closure_contracts';
@@ -580,7 +580,7 @@ function ClosureActionDialog({target,principal,otherBlocked,onBlockedChange,onOu
     if(controller.signal.aborted||request.current!==controller)return;
     const failureMsg=error instanceof ApiError&&error.status===409?'事项已变化，填写内容已保留。请读取最新资料后重新确认。':errorMessage(error);
     setMessage(failureMsg);
-    if(action==='close'){
+    if(action==='close'&&!(error instanceof ApiError&&error.retryableStorage)){
      showErrorActionToast({
       id:'close-error:'+itemKey,
       source:'ticket-waiting-cancel',
@@ -597,7 +597,7 @@ function ClosureActionDialog({target,principal,otherBlocked,onBlockedChange,onOu
      markOptimisticUnknown(principal.principal_id,itemKey,'movement',command.client_command_id);
      onReopen();
     }
-    setMessage('提交结果未知。请核对上次操作，不会重复提交。');
+    setMessage(unknownCommandMessage(error,'提交结果未知。请核对上次操作，不会重复提交。'));
    }
    }finally{if(request.current===controller){request.current=null;requestOperation.current=null;setBusy(false);}}
  };

@@ -11,7 +11,7 @@ import {registerDetailFollow} from '../efficiency/keyboard-store';
 import {useLocation,useNavigate} from 'react-router';
 import {useQueryClient} from '@tanstack/react-query';
 import type {InfiniteData} from '@tanstack/react-query';
-import {api,ApiError,captureWorkbenchRead,errorMessage,workbenchTransportWritable} from '../../api/client';
+import {api,ApiError,captureWorkbenchRead,errorMessage,unknownCommandMessage,workbenchTransportWritable} from '../../api/client';
 import type {Principal,WorkbenchCard,WorkbenchDetail} from '../../api/client';
 import {clearItemAuthorization,clearItemView,clearSessionAuthorization,clearSessionView} from '../../app/authorization';
 import {DRAFT_TTL_MS,DraftError,hasExistingDraft,matchesDraft,subscribeDrafts} from '../drafts/encrypted-drafts';
@@ -343,7 +343,7 @@ export function ItemFollow({requested,item,principal,readReady,onBlockedChange,h
    }
    else if(error instanceof ApiError&&[401,403,404].includes(error.status))await rejectedPurpose(error,command.client_command_id,controller,current);
    else if(!undo&&postRejection!==null&&error===postRejection)await terminal(command.client_command_id,null,controller,current,optimistic,postRejection,useRecoveryStore);
-   else{setSuppressToast(false);markOptimisticUnknown(principal.principal_id,itemKey,'follow',command.client_command_id);setState('unknown');setMessage('关注结果未知；请只读核对原操作，或明确重放同一原操作。');}
+   else{setSuppressToast(false);markOptimisticUnknown(principal.principal_id,itemKey,'follow',command.client_command_id);setState('unknown');setMessage(unknownCommandMessage(error,'关注结果未知；请只读核对原操作，或明确重放同一原操作。',headless?'open-item':'check'));}
   }finally{if(timerId!==undefined)window.clearTimeout(timerId);if(preparation&&!dispatched)await releasePreparation();if(generation.current===token){request.current=null;setInFlight(false);}}
  }
  async function checkOriginal(){

@@ -9,7 +9,7 @@ import {ToastFeedback,DraftStatus,useFeedbackState} from '../../app/ToastFeedbac
 import {useEffect,useRef,useState} from 'react';
 import {useMutation,useQueryClient} from '@tanstack/react-query';
 
-import {api,ApiError,errorMessage} from '../../api/client';
+import {api,ApiError,errorMessage,unknownCommandMessage} from '../../api/client';
 import type {Principal} from '../../api/client';
 import {candidateApi,CandidateCommandRefusal} from './client';
 import type {CandidateAction,CandidateDetail,CandidateOperation,CandidateReason,CandidateCommandResult,IncidentScope} from './client';
@@ -60,7 +60,7 @@ export function CandidateDecisionForm({principal,detail,onBlockedChange,onRefres
       const id=variables.operation.body.client_command_id;if(!current(variables.signal,id))return;
       if(error instanceof CandidateCommandRefusal){let cleaned=true;try{await draft.knownFailure(id);}catch{cleaned=false;}if(!current(variables.signal,id))return;setPending(null);setState('failed');setReviewRequired(true);setMessage('原操作已明确失败：'+refusalMessage(error)+(cleaned?'':' 草稿未能清空：为避免重复提交，暂时只能查看。点击重试。'));refresh();}
       else if(error instanceof ApiError&&[401,403,404].includes(error.status)){setState('denied');setMessage('当前操作权限已变化，请重新核对。');refresh();}
-      else{setPending(variables.operation);setState('unknown');setMessage('结果未确认：网络中断，暂不确定是否已提交。点击「核对结果」，不要重复提交。');}
+      else{setPending(variables.operation);setState('unknown');setMessage(unknownCommandMessage(error,'结果未确认：网络中断，暂不确定是否已提交。点击「核对结果」，不要重复提交。'));}
     },onSettled:(_result,_error,variables)=>{if(request.current?.signal===variables.signal){request.current=null;requestOperation.current=null;}}});
   const receipt=useMutation({mutationKey:['incident-candidate-receipt',principal.principal_id,detail.id],mutationFn:({commandId,signal}:{commandId:string;signal:AbortSignal})=>candidateApi.receipt(detail.id,commandId,signal),
     onSuccess:async(result,variables)=>{

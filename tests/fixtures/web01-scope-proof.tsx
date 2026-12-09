@@ -16,7 +16,7 @@ const unrelated=['detail',actor,'ticket','bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb']
 const catalog=['workbench-service-catalog',actor,null];
 const principal:Principal={
   principal_id:actor,display_name:'Synthetic staff',roles:['HANDLER'],csrf_token:null,
-  expires_epoch_ms:String(Date.now()+3_600_000),authorization_revision:null,polling_interval_ms:300000,
+  expires_epoch_ms:String(Date.now()+3_600_000),authorization_revision:null,login_ref:null,polling_interval_ms:300000,
   realtime_sse_enabled:false,realtime_sse_available:false,sse_endpoint:null,
   ticket_return_to_dispatch_enabled:false,ticket_return_to_dispatch_draft_recovery_enabled:false,
   ticket_waiting_actions_enabled:false,ticket_waiting_action_draft_recovery_enabled:false,
