@@ -7,11 +7,42 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { loadRoutes, testEnvironment } from './routing.mjs';
 import { batchSelection } from './batches.mjs';
-import { GIT_MAX_BUFFER, record, sourceRoot, workspaceFiles } from './common.mjs';
+import { GIT_MAX_BUFFER, record, sourceRoot, strings, workspaceFiles } from './common.mjs';
 import { findNpmLauncher, runNpm } from './npm-launcher.mjs';
 import {ownedSpawnSync} from './owned-process.mjs';
+import { runSelection } from './run-tests.mjs';
 
 const original = sourceRoot();
+test('source-host routes typed helpers and rejects checkout TypeScript observed in a child', () => {
+  const entry = loadRoutes(original).entries.find(item => item.path === 'tests/p2-012-schema-live-guards.test.mjs');
+  assert.ok(entry);
+  const directory = mkdtempSync(path.join(tmpdir(), 'source-host-coverage-'));
+  const helpers = ['app/server/scripts/migration-database', 'tests/helpers/capacity-dataset'];
+  const fileUrl = (relative: string) => pathToFileURL(path.join(original, relative)).href;
+  const probe = path.join(directory, 'imports.mjs');
+  const receipt = (run: string) => record(JSON.parse(readFileSync(
+    path.join(directory, run, '001-p2-012-schema-live-guards.test.mjs.json'), 'utf8')) as unknown);
+  const selection = { entries: [entry], label: entry.path,
+    flags: ['--test-name-pattern=^P2-012 live runner fails before network', '--import=' + pathToFileURL(probe).href] };
+  try {
+    writeFileSync(probe, helpers.map(helper => 'import ' + JSON.stringify(fileUrl(helper + '.mts')) + ';').join('\n'));
+    const reportDir = path.join(directory, 'routed');
+    assert.equal(runSelection(original, selection, { reportDir }).pass, 1);
+    const loaded = strings(receipt('routed').loaded_project_files);
+    for (const helper of helpers) assert.ok(loaded.includes('.build/runtime/' + helper + '.mjs'));
+    assert.ok(loaded.every(file => !file.endsWith('.mts')));
+
+    // A subprocess can execute a typed entry without installing the source-host hook.
+    const leaf = path.join(original, 'tests/helpers/blocked-control.mts');
+    writeFileSync(probe, "import { execFileSync } from 'node:child_process';\nexecFileSync(process.execPath, [" + JSON.stringify(leaf) + "]);\n");
+    assert.throws(() => runSelection(original, selection, { reportDir: path.join(directory, 'refused') }),
+      /MIGRATION_SOURCE_IMPLEMENTATION_LOADED/u);
+    assert.ok(strings(receipt('refused').loaded_project_files).includes('tests/helpers/blocked-control.mts'));
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test('the Foundation npm seam accepts real wrappers and JavaScript symlinks', async t => {
   const root = mkdtempSync(path.join(tmpdir(), 'npm %SYNTHETIC_VARIABLE% wrapper '));
   try {

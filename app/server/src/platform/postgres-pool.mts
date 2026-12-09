@@ -5,6 +5,8 @@ import { stringPreservingPgTypes } from './postgres-types.mjs';
 import { isNonProxyInstance } from './transient-storage-failure.mjs';
 import type { PoolConfig, ClientConfig, PoolClient, QueryConfig, QueryArrayConfig, QueryResult, QueryArrayResult, QueryResultRow, Submittable } from 'pg';
 
+export type { ClientConfig as PostgresClientConfig, PoolConfig as PostgresPoolConfig };
+
 // Defaults are deliberately unknown: PG row values have not been schema-validated.
 export interface PostgresQuery {
   <T extends Submittable>(stream: T): T;

@@ -180,6 +180,7 @@ check(parallel.feature_flags_enabled.length === 0
   && Object.values(parallel.feature_flag_defaults).every((value) => value === false), 'all feature flags are false');
 
 const requiredFiles = [
+  'app/server/src/p2-004-communication-core.mts',
   'adr/0017_ai_optional_rule_first_service_loop.md',
   'architecture/rule_first_service_loop.mmd', 'architecture/deterministic_intake_sequence.mmd',
   'architecture/full_ticket_lifecycle.mmd', 'architecture/incident_human_confirmation.mmd',
@@ -218,16 +219,37 @@ function erasedMigrationRuntime(source,sourcePath) {
   return result.outputText;
 }
 
+const communicationCore = 'src/p2-004-communication-core.mjs';
+const lockOrderRecord = 'contracts/communication_lock_order_repair.v1.json';
+const lockOrderBase = 'd3b7fda4f2cfb4291f550a9ed0952812dcf9a18f';
+const receiptRepairPins = {
+  schema_version: 2,
+  authorization_id: 'LOCAL_COMMUNICATION_RECEIPT_ROLLBACK_REPAIR_2026_12_09',
+  authorization_record: 'adr/0063_scoped_communication_receipt_rollback_repair.md',
+  authorization_record_sha256: '9d26ceb319637e57382786cba5b843a05747ad18c4c692e24e38e27289bbc45a',
+  predecessor_approval: lockOrderRecord,
+  repair_commit: '10f9227c58501a62846f4e9308f393111479fd6e',
+  logical_source: communicationCore,
+  physical_source: 'app/server/src/p2-004-communication-core.mts',
+  before_blob: 'a57dd478aaf92636b03dae3a83b3cc4fa0e2480e',
+  after_blob: '2a40b5e72a37c63c182cc0b566021573f50e8387',
+  before_erased_sha256: '268211f08ba15b1e952e76b6ded9c954cd944193c91dca06b3593d8db75f0909',
+  after_erased_sha256: 'edc3a710d8be54b52f7274082aff4ecb755cf5d9cf44b77edb798a13d9fdd199',
+  local_only: true,
+  live_authorized: false,
+  parent_gate_advanced: false,
+};
+
 function approvedCommunicationLockOrderRepair(logical,before,beforePath,after,afterPath) {
-  if(logical!=='src/p2-004-communication-core.mjs')return false;
-  const contract='contracts/communication_lock_order_repair.v1.json',absolute=path.join(root,contract);
+  if(logical!==communicationCore)return false;
+  const contract=lockOrderRecord,absolute=path.join(root,contract);
   try {
     if(!fs.existsSync(absolute))return false;
     const stat=fs.lstatSync(absolute);if(!stat.isFile()||stat.isSymbolicLink())return false;
     const repair=json(contract);
     if(repair.schema_version!==1||repair.authorization_id!=='LOCAL_COMMUNICATION_LOCK_ORDER_REPAIR_2026_10_24'
       ||repair.authorization_record!=='adr/0046_scoped_communication_lock_order_repair.md'
-      ||repair.predecessor_commit!=='d3b7fda4f2cfb4291f550a9ed0952812dcf9a18f'
+      ||repair.predecessor_commit!==lockOrderBase
       ||repair.logical_source!==logical||repair.function!=='loadSessionAndThread'
       ||repair.local_only!==true||repair.live_authorized!==false||repair.parent_gate_advanced!==false
       ||typeof repair.original_query!=='string'||typeof repair.replacement_query!=='string'
@@ -242,9 +264,73 @@ function approvedCommunicationLockOrderRepair(logical,before,beforePath,after,af
   } catch { return false; }
 }
 
+function approvedCommunicationCore() {
+  const source = receiptRepairPins.physical_source;
+  const originalPath = logicalSource(source);
+  const git = (...args) => {
+    try {
+      return execFileSync('git', ['--no-replace-objects', ...args], {
+        cwd: root, encoding: 'utf8', stdio: 'pipe', windowsHide: true,
+      });
+    } catch (error) {
+      errors.push(args[0] === 'merge-base' && error.status === 1
+        ? 'ARCH006_REPAIR_NOT_ANCESTOR' : 'ARCH006_REPAIR_HISTORY_UNAVAILABLE');
+      throw error;
+    }
+  };
+  const regularFile = relative => {
+    let file = root;
+    for (const part of relative.split('/')) {
+      file = path.join(file, part);
+      if (fs.lstatSync(file).isSymbolicLink()) return false;
+    }
+    return fs.lstatSync(file).isFile();
+  };
+  try {
+    if (!regularFile(source)) return false;
+    const current = read(source);
+    const original = git('show', lockOrderBase + ':' + originalPath);
+    const approvedByV1 = candidate => approvedCommunicationLockOrderRepair(
+      communicationCore, original, originalPath, candidate, source);
+    if (approvedByV1(current)) return true;
+
+    const recordPath = 'contracts/communication_lock_order_repair.v2.json';
+    if (!regularFile(recordPath)) return false;
+    const contents = read(recordPath);
+    const record = JSON.parse(contents);
+    const pins = Object.entries(receiptRepairPins);
+    // JSON.parse validates the grammar but collapses duplicate keys. Count the written properties too.
+    const properties = ts.parseJsonText(recordPath, contents).statements[0]?.expression?.properties;
+    if (!record || typeof record !== 'object' || Array.isArray(record)
+      || properties?.length !== pins.length
+      || !pins.every(([key, value]) => Object.hasOwn(record, key) && record[key] === value)
+      || !regularFile(record.authorization_record)) return false;
+    const adr = read(record.authorization_record).replaceAll('\r\n', '\n');
+    if (createHash('sha256').update(adr).digest('hex') !== record.authorization_record_sha256) return false;
+
+    if (git('rev-parse', '--is-shallow-repository').trim() !== 'false') {
+      errors.push('ARCH006_REPAIR_HISTORY_UNAVAILABLE');
+      return false;
+    }
+    git('merge-base', '--is-ancestor', record.repair_commit, 'HEAD');
+    const blobs = git('rev-parse', record.repair_commit + '^:' + source, record.repair_commit + ':' + source)
+      .trimEnd().split(/\r?\n/u);
+    if (blobs.length !== 2 || blobs[0] !== record.before_blob || blobs[1] !== record.after_blob) return false;
+    if (git('ls-tree', 'HEAD', '--', source).trimEnd() !== `100644 blob ${record.after_blob}\t${source}`
+      || git('ls-files', '--stage', '--', source).trimEnd() !== `100644 ${record.after_blob} 0\t${source}`) return false;
+    const before = git('cat-file', 'blob', record.before_blob);
+    const after = git('cat-file', 'blob', record.after_blob);
+    const erasedHash = candidate => createHash('sha256').update(erasedMigrationRuntime(candidate, source)).digest('hex');
+    return (current === after || current === after.replaceAll('\n', '\r\n'))
+      && approvedByV1(before)
+      && erasedHash(before) === record.before_erased_sha256
+      && erasedHash(current) === record.after_erased_sha256;
+  } catch { return false; }
+}
+
 let changedPaths = [];
 const languageMigrations = new Set();
-// ADR-0046 records one exact runtime query repair, not a suffix exemption.
+// ADR-0046 and ADR-0063 approve two specific runtime states.
 const localCommunicationRepairs = new Set();
 const pcRelocations = new Set();
 try {
@@ -256,6 +342,9 @@ try {
     ...execFileSync('git', ['-c', 'core.safecrlf=false', 'diff', '--no-renames', '--name-only', '-z', 'origin/main'], { cwd: root, encoding: 'utf8' }).split('\0'),
     ...execFileSync('git', ['ls-files', '--others', '--exclude-standard', '-z'], { cwd: root, encoding: 'utf8' }).split('\0'),
   ].filter(Boolean).map(value => value.replaceAll('\\', '/'));
+  // Presence is mandatory in requiredFiles. Also check the approval when both sides of the diff agree.
+  const protectedSource = receiptRepairPins.physical_source;
+  if (fs.existsSync(path.join(root, protectedSource))) physicalChanges.push(protectedSource);
   const changedIdentities = [...new Map(physicalChanges.map(file => [logicalSource(file), file])).values()];
   changedPaths = [...new Set(changedIdentities.map(currentPhysical => {
     const physical=logicalSource(currentPhysical);
@@ -283,11 +372,13 @@ try {
     const baselineSource = baselinePaths.has(logical) && !baselinePaths.has(typed) ? logical
       : baselinePaths.has(typed) && !baselinePaths.has(logical) ? typed : null;
     let equivalent = false;
-    if (!originalExists && typedExists && baselineSource !== null) {
+    if (logical === communicationCore) {
+      const legacyCopy = physicalChanges.some(file => (file === logical || file === typed) && fs.existsSync(path.join(root, file)));
+      if (!legacyCopy && !originalExists && typedExists && approvedCommunicationCore()) localCommunicationRepairs.add(logical);
+    } else if (!originalExists && typedExists && baselineSource !== null) {
       const before = execFileSync('git', ['show', 'origin/main:' + baselineSource], { cwd: root, encoding: 'utf8' });
       const current=physicalSource(typed),after=read(current);
       equivalent = erasedMigrationRuntime(before,baselineSource) === erasedMigrationRuntime(after,current);
-      if(!equivalent&&approvedCommunicationLockOrderRepair(logical,before,baselineSource,after,current))localCommunicationRepairs.add(logical);
     }
     // An existing typed predecessor may change its directory only. This does not
     // authorize a new module, a legacy exemption or any executable difference.

@@ -157,10 +157,12 @@ export function runSelection(root: string, selection: Selection, options: { refe
       fileResult.counts = c;
       for (const key of Object.keys(total) as (keyof Counts)[]) total[key] += c[key];
       if (!loaded.some(p => path.relative(p, target.file) === '')) throw new Error('MIGRATION_TEST_NOT_EXECUTED: ' + entry.path);
-      const projectLoaded = loaded.filter(p => !path.relative(root, p).startsWith('..') && !path.isAbsolute(path.relative(root,p))).map(p => slash(path.relative(root, p)));
-      if (!options.reference && projectLoaded.some(p => p.startsWith('src/') || p.startsWith('app/server/src/') || p.startsWith('shared/') || /^app\/pc-admin\/src\/.+\.mts$/u.test(p))) throw new Error('MIGRATION_SOURCE_IMPLEMENTATION_LOADED: ' + entry.path);
-      if (!options.reference && entry.mode !== 'SOURCE_HOST' && projectLoaded.some(p => /^(?:(?:app\/server\/)?(?:src|scripts)|tests)\//u.test(p))) throw new Error('MIGRATION_RUNTIME_LOADED_SOURCE: ' + entry.path);
+      const projectLoaded = loaded.map(file => path.relative(root, file))
+        .filter(relative => relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative))
+        .map(slash);
       fileResult.loaded_project_files = projectLoaded;
+      if (!options.reference && projectLoaded.some(p => p.endsWith('.mts') || p.startsWith('src/') || p.startsWith('app/server/src/') || p.startsWith('shared/'))) throw new Error('MIGRATION_SOURCE_IMPLEMENTATION_LOADED: ' + entry.path);
+      if (!options.reference && entry.mode !== 'SOURCE_HOST' && projectLoaded.some(p => /^(?:(?:app\/server\/)?(?:src|scripts)|tests)\//u.test(p))) throw new Error('MIGRATION_RUNTIME_LOADED_SOURCE: ' + entry.path);
       const requiredChildren = strings(routes.subprocesses[entry.path] ?? []).map(p => options.reference ? p : '.build/runtime/' + outputPath(p));
       if (requiredChildren.some(p => !projectLoaded.includes(p))) throw new Error('MIGRATION_SUBPROCESS_NOT_OBSERVED: ' + entry.path);
       fileResult.observed_subprocess_entries = requiredChildren;

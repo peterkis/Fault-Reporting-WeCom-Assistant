@@ -1,6 +1,6 @@
 # 卡 42D · 数据库与查询验收证据
 
-2026-12-09 首轮采集时，GitHub `main`、本地制品及首次 CI full 的提交均为 `e1437deaaa95416541b405a406052bfdcc924386`。**该提交的新旧 SQL 对拍与静默 P50/P95 待补，修复选择清单后的 CI full 待重跑。** 本地采集使用 Node 24.18.0、Homebrew PostgreSQL 18.6 和合成数据。
+2026-12-09 首轮采集时，GitHub `main`、本地制品及首次 CI full 的提交均为 `e1437deaaa95416541b405a406052bfdcc924386`。**该提交的新旧 SQL 对拍与静默 P50/P95 待补。两次 CI full 均失败。** 本地采集使用 Node 24.18.0、Homebrew PostgreSQL 18.6 和合成数据。
 
 | 42D 要求 | 证据文件 | 来源提交与 PG 版本 | 42D 状态 |
 | --- | --- | --- | --- |
@@ -21,6 +21,14 @@
 ## 全量测试
 
 首次 CI full 48245572358 失败。四个分片都在执行测试前因验收清单与路由不一致而退出。42C 更早的 349 文件汇总为 306 PASS、43 FAIL。[首次 CI 运行](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/actions/runs/48245572358) · [42C 历史结果](42c-suite-vs-main.md)
+
+第二次 CI full 48295589201（`7b456ff9`）失败。Ubuntu 第 1 至 4 片分别停在 P2-012 迁移模块加载、ARCH-006、P1-008 首次确认和 ARCH-005 连接工厂检查。Windows 桌面片在 `initdb` 设置目录权限时失败。Ubuntu 和 Windows 的结构工具作业均在制品校验后报 `CURRENT_SCOPE_INVALID`，全量汇总失败。[第二次 CI 运行](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/actions/runs/48295589201)
+
+第 6 轮修复了 Windows `initdb` 目录创建（本地 PowerShell 回放）、ARCH-005 的 PG 类型导入、P2-012 与 SS-009 的源码宿主模块解析，以及 P2-016 Worker 对同事务新建工单的锁校验。第 7 轮复核时，ARCH-006 用例 1 拒绝了 `10f9227c` 的回执处理改动。第 8 轮按 ADR-0063 串联 ADR-0046 的锁序校验与 S2b-2 的三个回执改动，用例 1 已在本地通过。[ADR-0046](../../../../adr/0046_scoped_communication_lock_order_repair.md) · [ADR-0063](../../../../adr/0063_scoped_communication_receipt_rollback_repair.md)
+
+ARCH-006 用例 2、3 仍因 YXX 范围漂移失败（固定 49 个 SQL 文件，当前 62 个），由 #268 跟踪。另有 11 个既有失败文件交由编排者分案跟踪，涵盖关闭语义 `#267`、YXX 范围重新固定 `#268`、历史证据与读取竞态 `#269`。[Issue #268](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/issues/268)
+
+编排者在 macOS 快照中运行其余 266 个浏览器、Chrome 驱动及 `p2_015_*` 套件（Mac 仅作代理，部署目标为 Windows 10/11）：247 个通过；19 个在 main `e1437dea` 上以相同首个失败用例复现，属既有失败，由 [#270](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/issues/270) 跟踪。`wbint-t17-manual-authority` 偶发等待超时，main 与分支均可复现（main 10 次失败 2 次，分支 11 次失败 4 次），同样由 #270 跟踪。
 
 **CI full 重跑 ·【待编排者回填】** 修复合入后，编排者填写运行链接、提交、四个 Ubuntu 分片和 Windows 桌面分片的实际执行数、失败或跳过项及 Windows 工具测试结果。各执行环境使用 PG18。[CI 工作流](../../../../.github/workflows/types-migration.yml)
 
