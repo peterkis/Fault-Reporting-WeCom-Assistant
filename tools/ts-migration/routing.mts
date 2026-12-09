@@ -4,7 +4,18 @@ import { record, strings, readJson, safeFile, workspaceFiles, git, outputPath } 
 export const ROUTING_BASE = '84d39b964d02db335c6c0c900d56d5b0a383f621';
 export type Host = 'SOURCE_HOST' | 'STAGED_RUNTIME' | 'MIXED_EXPLICIT_ROOTS';
 export type Entry = { path: string; mode: Host; node_flags: string[]; requires_database: boolean; requires_browser: boolean; requires_powershell: boolean; requires_pyyaml: boolean;requires_ffmpeg?:boolean };
-export type Selection = { entries: Entry[]; flags: string[]; label: string };
+export type Selection = { entries: Entry[]; flags: string[]; label: string; currentFull?: true };
+export const desktopIntegrationEntry = 'tests/pc-admin-electron.browser.test.mts';
+export const windowsGraphics: ReadonlySet<string> = new Set([
+  'tests/workbench-desktop-session.browser.test.mts',
+  'tests/workbench-desktop-session.gpu.browser.test.mts',
+]);
+export function isWindowsDesktopGraphics(entryPath: string): boolean {
+  return windowsGraphics.has(entryPath);
+}
+export function isWindowsDesktopEntry(entryPath: string): boolean {
+  return entryPath === desktopIntegrationEntry || isWindowsDesktopGraphics(entryPath);
+}
 export type RetiredEntry = {path:string;replacements:string[]};
 export type Routes = { entries: Entry[]; selections: Record<string, unknown>; aliases: Record<string, unknown>; frozen: Record<string, unknown>; subprocesses: Record<string, unknown>;retired?:RetiredEntry[] };
 // Each retirement class names the legacy UI its original queued file must have driven.

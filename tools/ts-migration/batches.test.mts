@@ -95,7 +95,8 @@ test('a historical batch naming a registered retirement runs its declared replac
 });
 test('T04-04 selection covers SDK, Intake, access, subprocesses and the retained baseline', () => {
   const selected = batchSelection(original, 'T04-04');
-  assert.equal(selected.entries.length, 131);
+  // Of the original 131 paths, the replacements in #145 yield a net loss of two and #179 breaks even.
+  assert.equal(selected.entries.length, 129);
   for (const name of ['tests/p1-002-wecom-sdk-adapter.test.mjs', 'tests/p1-004-service-intake.test.mjs', 'tests/p1-009-pilot-access-workbench.test.mjs', 'tests/p1-003-channel-message-inbox.test.mjs', 'tests/p2-g2-process-assembly.integration.test.mjs', 'tests/yxx-ss-010-runtime.integration.test.mjs', 'tests/p2-007-third-party-staff-directory.integration.test.mjs']) assert.ok(selected.entries.some(e => e.path === name));
 });
 test('batch selection includes every T03 reverse dependency and the personnel baseline', () => {
@@ -174,7 +175,8 @@ test('batch CLI runs non-canary tests and reports failure without certifying rev
 
 test('T04-03 selection includes operations, reverse dependencies, baseline and compatibility tests', () => {
   const selected = batchSelection(original, 'T04-03');
-  assert.equal(selected.entries.length, 96);
+  // Of the original 96 paths, #145 removes two net and #179 adds one after deduplication.
+  assert.equal(selected.entries.length, 95);
   for (const name of ['tests/p1-011-typescript-compatibility.test.mjs', 'tests/p1-011-encrypted-backup.test.mjs', 'tests/p2-007-third-party-staff-directory.integration.test.mjs', 'tests/yxx-ss-010-runtime.integration.test.mjs']) assert.ok(selected.entries.some(e => e.path === name));
 });
 

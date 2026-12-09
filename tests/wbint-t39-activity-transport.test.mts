@@ -20,7 +20,7 @@ test('a delayed or failed activity request cannot fail healthy authoritative rea
     t.after(()=>client.dispose());
     listeners.get('open')?.({});await new Promise(resolve=>setImmediate(resolve));
     assert.equal(reads,1);assert.equal(activitySignals.length,1);
-    assert.deepEqual(reports.at(-1),{status:'live',lastReadAt:123},'successful business REST is current before optional activity settles');
+    assert.deepEqual(reports.at(-1),{status:'live',lastReadAt:123,retryCount:0,disconnectedAt:null},'successful business REST is current before optional activity settles');
     assert.equal(reports.some(value=>value.status==='offline'),false);
     assert.equal(timers.size,1,'only the original business recovery cadence is retained');
     const next=[...timers.values()][0];assert.ok(next);timers.clear();next();await new Promise(resolve=>setImmediate(resolve));

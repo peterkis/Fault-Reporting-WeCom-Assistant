@@ -382,6 +382,18 @@ test('manual full and certify require Windows desktop tests and packaging', () =
   ]);
   for (const step of commands) assert.equal(step.if, undefined, String(step.run));
 
+  const steps=desktop.steps.map(record);
+  const native=steps.find(step=>String(step.run).includes('npm run desktop:integration -- -CurrentShardReport'));
+  assert.ok(native);assert.equal(native.if,"${{ inputs.mode == 'full' }}");
+  assert.equal(record(native.env).TS_MIGRATION_WINDOWS_SOFTWARE_GRAPHICS,'1');
+  assert.equal(record(native.env).TS_MIGRATION_TEST_DB_ISOLATED,'1');
+  assert.match(String(native.run),/initdb\.exe.*--encoding=UTF8/u);
+  assert.match(String(native.run),/Copy-Item -LiteralPath \.build\/runtime\/build-manifest\.json/u);
+  const upload=steps.find(step=>step.with&&record(step.with).name==='current-shard-windows');
+  assert.ok(upload);assert.equal(upload.if,"${{ always() && inputs.mode == 'full' }}");
+  const current=record(jobs['current-regression']);assert.equal(record(current.env).DISPATCH_MODE,'${{ inputs.mode }}');
+  assert.ok(Array.isArray(current.steps)&&current.steps.some(step=>String(record(step).run).includes('process.env.SHARD_ID,process.env.DISPATCH_MODE')));
+
   assert.ok(Array.isArray(modes));
   for (const mode of ['full', 'certify']) {
     assert.ok(modes.includes(mode), mode);
@@ -391,6 +403,12 @@ test('manual full and certify require Windows desktop tests and packaging', () =
     const gate = record(summary.steps[0]);
     assert.equal(gate.if, undefined);
     assert.equal(record(gate.env).DESKTOP, "${{ needs['desktop-windows'].result }}", mode);
+    const collection=summary.steps.map(record).find(step=>String(step.run).includes('verify-current-shards.mjs'));
+    assert.ok(collection);assert.equal(String(collection.run).includes('--with-windows'),mode==='full');
+    if(mode==='full'){
+      assert.match(String(collection.run),/mv "\$OUT\/current-shard-windows" "\$OUT\/shard-windows"/u);
+      assert.ok(summary.steps.map(record).some(step=>step.with&&record(step.with).pattern==='current-shard-*'));
+    }
   }
 });
 test('resource preparation and builds stay on mutually exclusive actual workflow paths',()=>{
