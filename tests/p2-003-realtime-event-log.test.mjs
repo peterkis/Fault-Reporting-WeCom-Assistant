@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import {WorkbenchError} from '../app/server/src/p2-006-workbench-query.mjs';
 
 import {
   REALTIME_AGGREGATE_TYPES,
@@ -13,6 +14,7 @@ import {
   REALTIME_SOURCE_TYPES,
   REALTIME_VISIBILITY_SCOPES,
   RealtimeEventLogError,
+  appendRealtimeEvent,
   computeRealtimeEventHash,
   computeRealtimeEventKey,
   createRealtimeEventStore,
@@ -1252,4 +1254,13 @@ test('public HTTP errors expose only stable codes and never raw authentication f
   });
   assert.doesNotMatch(response.body, /PRIVATE_SENTINEL|postgresql:\/\//u);
   await handler.close();
+});
+
+
+test('realtime append preserves an explicit workbench decision inside the caller transaction',async()=>{
+  for(const error of [new WorkbenchError('P2_016_FORBIDDEN',403),new WorkbenchError('WORKBENCH_STORAGE_FAILED',503)]){
+    Object.assign(error,{cause:{code:'57014'}});
+    const transaction={query:async()=>{throw error;}};
+    await assert.rejects(appendRealtimeEvent({transaction,command:validCommand()}),received=>received===error);
+  }
 });

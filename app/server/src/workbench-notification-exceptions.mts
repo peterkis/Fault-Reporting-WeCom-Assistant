@@ -1,3 +1,4 @@
+import {readBeforeTransient} from './platform/transient-storage-failure.mjs';
 import {createHmac, randomBytes, timingSafeEqual} from 'node:crypto';
 import type {PostgresPool, PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {P2016TicketQuery} from './p2-016-ticket-query.mjs';
@@ -6,13 +7,21 @@ import type {WorkbenchPrincipal} from './p2-006-workbench-authorization.mjs';
 import {createPilotWorkbenchAuthorizationAdapter} from './p2-006-workbench-authorization.mjs';
 import type {WorkbenchHttpOptions} from './p2-006-workbench-http.mjs';
 import type {NotificationExceptionItem, NotificationExceptionPage} from '../../../contracts/workbench_notification_exception_contracts.js';
-import {failP2016, limitP2016, uuidP2016, transactionP2016, publicP2016} from './p2-016-domain-contracts.mjs';
+import {cursorTimestampP2016,failP2016, limitP2016, uuidP2016, transactionP2016, publicP2016} from './p2-016-domain-contracts.mjs';
 import {SESSION_JOURNEY_JOIN_SQL} from './conversation-topic-scope.mjs';
 import type {createWeComWorkbenchAuthentication} from './p2-016-workbench-wecom-auth.mjs';
 
 export interface NotificationExceptionIncidentScope {lifecycle:boolean;publicProgress:boolean;publicScopes:readonly string[]}
 export type NotificationExceptionIncidentScopePort=(input:{authContext:unknown;tx:PostgresTransaction})=>Promise<NotificationExceptionIncidentScope|null>;
 interface Options {pool:PostgresPool; query:Pick<P2016TicketQuery,'principal'>; enabled?:boolean; externalSendEnabled?:boolean;incidentScope?:NotificationExceptionIncidentScopePort|null;currentSessionPredicate?:ReturnType<typeof createWeComWorkbenchAuthentication>['currentSessionPredicate']|undefined}
+export function notificationCursorTimestamp(value:unknown):string{
+  if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?$/u.test(value))failP2016('CURSOR_INVALID');
+  cursorTimestampP2016(value.slice(0,10)+' 00:00:00');
+  // PostgreSQL normalizes leap seconds and exactly 24:00:00 in this timestamp key.
+  const hour=Number(value.slice(11,13)),minute=Number(value.slice(14,16)),second=Number(value.slice(17,19));
+  if(minute>59||second>60||hour*3600+minute*60+Number(value.slice(17))>86400)failP2016('CURSOR_INVALID');
+  return value;
+}
 interface Filters {domain:string;route:string;state:string;limit:number;cursor:string|null;scopeKey:string}
 interface Position {at:string;id:string}
 interface ExceptionRow extends Omit<NotificationExceptionItem,'allowed_actions'|'parent_link'|'safe_summary'|'error_code'|'ticket_no'|'ticket_title'|'reporter_name'> {assignee_id:string|null;summary?:string}
@@ -49,12 +58,12 @@ export function createWorkbenchNotificationExceptions({pool,query,enabled=false,
       const v:unknown=JSON.parse(Buffer.from(body,'base64url').toString());
       if(!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v).sort().join(',')!=='at,id')failP2016('CURSOR_INVALID');
       const pos=v as Position;
-      if(typeof pos.at!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?$/u.test(pos.at))failP2016('CURSOR_INVALID');
+      notificationCursorTimestamp(pos.at);
       uuidP2016(pos.id);if(Buffer.from(JSON.stringify(pos)).toString('base64url')!==body)failP2016('CURSOR_INVALID');
       return pos;
     }catch {failP2016('CURSOR_INVALID');}
   }
-  async function sourceDisplays(tx:PostgresTransaction,p:WorkbenchPrincipal,authContext:unknown,rows:ExceptionRow[]):Promise<Map<string,SourceDisplay>> {
+  async function sourceDisplays(tx:PostgresTransaction,p:WorkbenchPrincipal,authContext:unknown,rows:readonly Pick<ExceptionRow,'domain'|'parent_id'>[]):Promise<Map<string,SourceDisplay>> {
     const ticket=ticketPredicateP2016(p,2),session=authorization.sessionAccessPredicate(p,{start:7});
     const candidates=rows.map(row=>({domain:row.domain,parent_id:row.parent_id}));
     const values:unknown[]=[JSON.stringify(candidates),...ticket.values,[...p.roles].sort(),[...p.team_ids].sort(),...session.values];
@@ -176,10 +185,11 @@ export function createWorkbenchNotificationExceptions({pool,query,enabled=false,
     });
   }
   async function list(authContext:unknown,url:URL):Promise<NotificationExceptionPage> {
-    return read(authContext,async(tx,p)=>{
+    const rows:ExceptionRow[]=[];
+    const finalRead=()=>read(authContext,(tx,p)=>sourceDisplays(tx,p,authContext,rows));
+    return readBeforeTransient(finalRead,()=>read(authContext,async(tx,p)=>{
       const f=filters(url),scope=['ALL','INCIDENT'].includes(f.domain)?await incidentScope?.({authContext,tx})??null:null;
       f.scopeKey=JSON.stringify(scope);const pos=decode(f.cursor,p,f);
-      const rows:ExceptionRow[]=[];
       if(['ALL','TICKET'].includes(f.domain))rows.push(...await ticketRows(tx,p,f,pos));
       if(['ALL','SESSION'].includes(f.domain))rows.push(...await sessionRows(tx,p,f,pos));
       if(['ALL','INCIDENT'].includes(f.domain)){rows.push(...await incidentRows(tx,f,pos,scope,false));rows.push(...await incidentRows(tx,f,pos,scope,true));}
@@ -187,16 +197,26 @@ export function createWorkbenchNotificationExceptions({pool,query,enabled=false,
       rows.sort((a,b)=>a.created_at===b.created_at?(a.delivery_id<b.delivery_id?1:a.delivery_id>b.delivery_id?-1:0):a.created_at<b.created_at?1:-1);
       const hasMore=rows.length>f.limit,items=rows.slice(0,f.limit).map(row=>project(row,p,displays.get(row.domain+'/'+row.parent_id))),last=items.at(-1);
       return publicP2016({items,has_more:hasMore,next_cursor:hasMore&&last?encode({at:last.created_at,id:last.delivery_id},p,f):null});
-    });
+    }));
   }
   async function item(authContext:unknown,domain:string,parent:string,delivery:string):Promise<NotificationExceptionItem> {
-    return read(authContext,async(tx,p)=>{
-      const f:Filters={domain:domain.toUpperCase(),route:'ALL',state:'ALL',limit:1,cursor:null,scopeKey:''};
-      const target={parent:uuidP2016(parent),delivery:uuidP2016(delivery)};
+    if(!enabled)failP2016('NOT_FOUND',404);
+    const target={parent:uuidP2016(parent),delivery:uuidP2016(delivery)};
+    const f:Filters={domain:domain.toUpperCase(),route:'ALL',state:'ALL',limit:1,cursor:null,scopeKey:''};
+    async function currentRows(tx:PostgresTransaction,p:WorkbenchPrincipal){
       const scope=domain==='incident'?await incidentScope?.({authContext,tx})??null:null;
-      const rows=domain==='ticket'?await ticketRows(tx,p,f,null,target):domain==='session'?await sessionRows(tx,p,f,null,target):domain==='incident'?[...await incidentRows(tx,f,null,scope,false,target),...await incidentRows(tx,f,null,scope,true,target)]:[];
-      if(rows.length!==1)failP2016('NOT_FOUND',404);const displays=await sourceDisplays(tx,p,authContext,rows),row=rows[0] as ExceptionRow;return publicP2016(project(row,p,displays.get(row.domain+'/'+row.parent_id)));
-    });
+      return domain==='ticket'?await ticketRows(tx,p,f,null,target):domain==='session'?await sessionRows(tx,p,f,null,target):domain==='incident'?[...await incidentRows(tx,f,null,scope,false,target),...await incidentRows(tx,f,null,scope,true,target)]:[];
+    }
+    const check=async(tx:PostgresTransaction,p:WorkbenchPrincipal)=>{
+      const rows=await currentRows(tx,p);
+      if(rows.length!==1)failP2016('NOT_FOUND',404);
+      const displays=await sourceDisplays(tx,p,authContext,rows);
+      return {row:rows[0] as ExceptionRow,displays};
+    };
+    return readBeforeTransient(()=>read(authContext,check),()=>read(authContext,async(tx,p)=>{
+      const {row,displays}=await check(tx,p);
+      return publicP2016(project(row,p,displays.get(row.domain+'/'+row.parent_id)));
+    }));
   }
   return Object.freeze({list,item,async handler({request,response,url,authContext,json}:HttpContext) {
     if(!enabled||!/^\/api\/notification-exceptions(?:\/|$)/u.test(url.pathname))return false;

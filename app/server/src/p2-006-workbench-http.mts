@@ -1,11 +1,11 @@
-import {isPostgresDeadlock,withCommandDeadlocks} from './platform/postgres-pool.mjs';
-import {isNonProxyInstance,isTransientStorageFailure} from './platform/transient-storage-failure.mjs';
+import {withCommandDeadlocks} from './platform/postgres-pool.mjs';
+import {isNonProxyInstance,isTransientStorageFailure,READ_SESSION,withWorkbenchReadSession} from './platform/transient-storage-failure.mjs';
 import type { IncomingMessage, ServerResponse, Server, OutgoingHttpHeaders } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { createConversationWorkbenchQueryService, WorkbenchAuthContext, WorkbenchListState, WorkbenchListInput, WorkbenchItemsInput } from './p2-006-workbench-query.mjs';
 import type { createConversationWorkbenchCommandFacade } from './p2-006-workbench-command-facade.mjs';
 import type { DeliveryResolution } from './p2-006-workbench-delivery-control.mjs';
-export interface WorkbenchHttpAuthContext extends WorkbenchAuthContext { auth_method: 'COOKIE' | 'BEARER'; expires_epoch_ms: string; public_origin?: string; employee_authenticated?:true }
+export interface WorkbenchHttpAuthContext extends WorkbenchAuthContext { auth_method: 'COOKIE' | 'BEARER'; expires_epoch_ms: string; public_origin?: string; employee_authenticated?:true; [READ_SESSION]?:()=>Promise<void>|void }
 export type WorkbenchAuthenticate = (request: IncomingMessage) => WorkbenchHttpAuthContext | null | Promise<WorkbenchHttpAuthContext | null>;
 type QueryService = ReturnType<typeof createConversationWorkbenchQueryService>;
 type CommandFacade = ReturnType<typeof createConversationWorkbenchCommandFacade>;
@@ -47,7 +47,35 @@ function json(response: ServerResponse, status: number, body: unknown, extra: Ou
   response.end(JSON.stringify(body));
 }
 
-const orderedCommandPath=/^\/api\/(?:tickets\/[0-9a-f-]{36}\/(?:queue|accept|start|request-information|wait-vendor|resume|resolve|confirm|reopen|dismiss|restore|notes|internal-notes|transfer|take-and-start|accept-for-later|take-and-start-with-conversations|accept-for-later-with-conversations|assign|transfer-assignment|unassign|return-to-dispatch|complete|follow-up-schedule|takeover|takeover-and-start|takeover-and-complete)|conversations\/[0-9a-f-]{36}\/takeover-and-accept-ticket|manual-reviews\/[0-9a-f-]{36}\/(?:resolve|resolve-and-start)|intakes\/[0-9a-f-]{36}\/(?:close|restore)|workbench\/items\/(?:ticket|review|intake)\/[0-9a-f-]{36}\/follow|workbench\/reports(?:\/take-and-start)?)$/iu;
+export const workbenchReadPosts=Object.freeze({search:'/api/workbench/search',batchView:'/api/workbench/activity/batch-view',peopleProfile:'/api/workbench/people/profile'});
+type DispatchRoute={method:'GET'|'HEAD'|'POST'|'*';path:string;exemption?:string;ordered?:boolean};
+function commands(parent:string,actions:readonly string[],exemption:string,ordered=false):DispatchRoute[]{
+  return actions.map(action=>({method:'POST',path:'/api/'+parent+(action?'/'+action:''),exemption,ordered}));
+}
+const ledger='Mutation: preserve command authorization and receipt recovery';
+const conversationActions=['handoff/request','handoff/cancel','takeover','transfer','release','messages','internal-notes'];
+const defaultRoute:DispatchRoute={method:'*',path:'/api/*'};
+export const authenticatedWorkbenchRoutes=Object.freeze(([
+  {method:'GET',path:'/api/*'},{method:'HEAD',path:'/api/*'},
+  ...Object.values(workbenchReadPosts).map(path=>({method:'POST' as const,path})),
+  ...commands('tickets/:id',['queue','accept','start','request-information','wait-vendor','resume','resolve','confirm','reopen','dismiss','restore','notes','internal-notes','transfer','take-and-start','accept-for-later','take-and-start-with-conversations','accept-for-later-with-conversations','assign','transfer-assignment','unassign','return-to-dispatch','complete','follow-up-schedule','takeover','takeover-and-start','takeover-and-complete'],ledger,true),
+  ...commands('conversations/:id',['takeover-and-accept-ticket'],ledger,true),...commands('manual-reviews/:id',['resolve','resolve-and-start'],ledger,true),
+  ...commands('intakes/:id',['close','restore'],ledger,true),...commands('workbench/reports',['','take-and-start'],ledger,true),
+  ...['ticket','review','intake'].flatMap(kind=>commands('workbench/items/'+kind+'/:id',['follow'],ledger,true)),
+  ...commands('conversations/:legacyId',[...conversationActions,'read-cursor'],ledger),...commands('workbench/conversations/:id',conversationActions,ledger),
+  ...commands('deliveries/:legacyId',['retry','reconcile'],ledger),...commands('tickets/:id/deliveries/:id',['retry','reconcile'],ledger),
+  ...commands('tickets/:id',['supplement-follow-up','member-progress'],ledger),
+  ...['ticket','review','intake'].flatMap(kind=>commands('workbench/items/'+kind+'/:id',['read-position'],ledger)),
+  ...commands('incident-candidates/:id',['start-review','reject','confirm'],ledger),
+  ...commands('incidents/:id',['start-investigating','correct-scope','primary-ticket','reports/link','resolve','close','transfer-owner','internal-notes','publish-update','reports/:id/unlink','reports/:id/mark-recovered','subscriptions/:id/pause','subscriptions/:id/resume','notifications/:id/retry','notifications/:id/reconcile'],ledger),
+  ...commands('workbench/source-groups/:hash',['name'],'Mutation: update the source group name'),
+  ...commands('workbench',['activity'],'Mutation: update an activity lease'),defaultRoute,
+] satisfies DispatchRoute[]).map(route=>Object.freeze(route)));
+const dispatchRoutes=authenticatedWorkbenchRoutes.map(route=>({route,match:new RegExp('^'+route.path.replaceAll(':id','[0-9a-f-]{36}')
+  .replaceAll(':legacyId','[0-9a-f-]+').replaceAll(':hash','[0-9a-f]{64}').replace('*','.*')+'$','iu')}));
+function authenticatedRoute(method:string|undefined,path:string):Readonly<DispatchRoute>{
+  return dispatchRoutes.find(({route,match})=>(route.method===method||route.method==='*')&&match.test(path))?.route??defaultRoute;
+}
 
 function publicError(response: ServerResponse, error: unknown) {
   if (isNonProxyInstance(error, WorkbenchError)) {
@@ -182,7 +210,8 @@ export function createConversationWorkbenchHttpServer({ enabled = false, querySe
           pageAuth = null;
         }
         if (!pageAuth || authExpired(pageAuth)) throw new WorkbenchError(WORKBENCH_ERROR_CODES.unauthenticated, 401);
-        await queryService.getBootstrap({ authContext: pageAuth });
+        const session = pageAuth;
+        await withWorkbenchReadSession(session, Boolean(request.headers.cookie), true, () => queryService.getBootstrap({ authContext: session }));
       }
       if (await staticHandler(url.pathname, response)) return;
       if (!url.pathname.startsWith('/api/')) { json(response, 404, { error: { code: WORKBENCH_ERROR_CODES.notFound, retryable: false } }); return; }
@@ -191,76 +220,80 @@ export function createConversationWorkbenchHttpServer({ enabled = false, querySe
         throw new WorkbenchError(WORKBENCH_ERROR_CODES.unauthenticated, 401);
       }
       let authContext;
-      const orderedPost=request.method==='POST'&&orderedCommandPath.test(url.pathname);
+      const route=authenticatedRoute(request.method,url.pathname);
       const identify=async()=>(authenticate as WorkbenchAuthenticate)(request);
-      try { authContext = orderedPost?await withCommandDeadlocks(identify):await identify(); }
-      catch(error){if(isNonProxyInstance(error,WorkbenchError))throw error;if(isTransientStorageFailure(error)||(orderedPost&&isPostgresDeadlock(error)))throw new WorkbenchError(WORKBENCH_ERROR_CODES.storageFailed,503);authContext=null;}
+      try { authContext = route.ordered?await withCommandDeadlocks(identify):await identify(); }
+      catch(error){if(isNonProxyInstance(error,WorkbenchError))throw error;if(isTransientStorageFailure(error))throw new WorkbenchError(WORKBENCH_ERROR_CODES.storageFailed,503);authContext=null;}
       if (!authContext) throw new WorkbenchError(WORKBENCH_ERROR_CODES.unauthenticated, 401);
       if (authExpired(authContext)) throw new WorkbenchError(WORKBENCH_ERROR_CODES.authExpired, 401);
-      authContext = Object.freeze({ ...authContext, public_origin: publicOrigin });
-      if (authenticatedHandler && await authenticatedHandler({ request, response, url, authContext,
-        readJson, validateWriteRequest, json })) return;
+      const session = Object.freeze({ ...authContext, public_origin: publicOrigin });
+      await withWorkbenchReadSession(session, Boolean(request.headers.cookie), !route.exemption, () => dispatch(session));
 
-      if (request.method === 'GET' && url.pathname === '/api/realtime/events') {
-        if (sseHandler === null) throw new WorkbenchError(WORKBENCH_ERROR_CODES.sseUnavailable, 503);
-        const delay = authExpiryDelay(authContext);
-        const timer = setTimeout(() => { if (!response.destroyed) response.destroy(); }, delay);
-        timer.unref?.(); response.once('close', () => clearTimeout(timer));
-        await sseHandler(request, response, url); return;
+      async function dispatch(authContext: WorkbenchHttpAuthContext) {
+        if (authenticatedHandler && await authenticatedHandler({ request, response, url, authContext,
+          readJson, validateWriteRequest, json })) return;
+
+        if (request.method === 'GET' && url.pathname === '/api/realtime/events') {
+          if (sseHandler === null) throw new WorkbenchError(WORKBENCH_ERROR_CODES.sseUnavailable, 503);
+          const delay = authExpiryDelay(authContext);
+          const timer = setTimeout(() => { if (!response.destroyed) response.destroy(); }, delay);
+          timer.unref?.(); response.once('close', () => clearTimeout(timer));
+          await sseHandler(request, response, url); return;
+        }
+        if (request.method === 'GET' && url.pathname === '/api/workbench/bootstrap') {
+          json(response, 200, await (queryService as QueryService).getBootstrap({ authContext })); return;
+        }
+        if (request.method === 'GET' && url.pathname === '/api/conversations') {
+          const allowed = new Set(['state', 'cursor', 'limit']);
+          if ([...url.searchParams.keys()].some((key) => !allowed.has(key))) throw new WorkbenchError(WORKBENCH_ERROR_CODES.requestInvalid, 400);
+          json(response, 200, await (queryService as QueryService).listConversations({ authContext, state: url.searchParams.get('state') as WorkbenchListState | null ?? 'open',
+            cursor: url.searchParams.get('cursor'), limit: url.searchParams.get('limit') ?? undefined } as WorkbenchListInput)); return;
+        }
+        const sessionMatch = url.pathname.match(/^\/api\/conversations\/([0-9a-f-]+)(?:\/(items|eligible-principals|deliveries))?$/iu);
+        if (request.method === 'GET' && sessionMatch) {
+          const sessionId = sessionMatch[1] as string; const child = sessionMatch[2];
+          if (!child) { const detail = await (queryService as QueryService).getConversationDetail({ authContext, sessionId }); json(response, 200, detail, { etag: detail.etag }); return; }
+          if (child === 'items') { json(response, 200, await (queryService as QueryService).listConversationItems({ authContext, sessionId,
+            before_sequence: url.searchParams.get('before_sequence') ?? undefined, after_sequence: url.searchParams.get('after_sequence') ?? undefined,
+            limit: url.searchParams.get('limit') ?? undefined } as WorkbenchItemsInput)); return; }
+          if (child === 'eligible-principals') { json(response, 200, await (queryService as QueryService).listEligiblePrincipals({ authContext, sessionId })); return; }
+          if (child === 'deliveries') { json(response, 200, await (queryService as QueryService).listConversationDeliveries({ authContext, sessionId })); return; }
+        }
+        const actionMatch = url.pathname.match(/^\/api\/conversations\/([0-9a-f-]+)\/(handoff\/request|handoff\/cancel|takeover|transfer|release|read-cursor|messages|internal-notes)$/iu);
+        if (request.method === 'POST' && actionMatch) {
+          const body = await readJson(request); const sessionId = actionMatch[1] as string; const action = (actionMatch[2] as string).toLowerCase();
+          const common = ['client_command_id', 'expected_row_version', 'reason_code'];
+          if (action === 'handoff/request') exactKeys(body, [...common], ['client_command_id', 'expected_row_version']);
+          else if (action === 'handoff/cancel') exactKeys(body, [...common, 'handoff_id'], ['client_command_id', 'expected_row_version']);
+          else if (action === 'takeover') exactKeys(body, [...common, 'target_principal_id', 'handoff_id'], ['client_command_id', 'expected_row_version']);
+          else if (action === 'transfer') exactKeys(body, [...common, 'target_principal_id', 'force'], ['client_command_id', 'expected_row_version', 'target_principal_id']);
+          else if (action === 'release') exactKeys(body, [...common], ['client_command_id', 'expected_row_version']);
+          else if (action === 'read-cursor') exactKeys(body, ['client_command_id', 'expected_cursor_row_version', 'last_read_sequence', 'reason_code'], ['client_command_id', 'expected_cursor_row_version', 'last_read_sequence']);
+          else if (action === 'messages') exactKeys(body, [...common, 'message_type', 'text', 'reply_to_item_id'], ['client_command_id', 'expected_row_version', 'text']);
+          else exactKeys(body, [...common, 'text'], ['client_command_id', 'expected_row_version', 'text']);
+          validateWriteRequest(request, authContext, body, { sessionMutation: action !== 'read-cursor' });
+          const method = action === 'handoff/request' ? 'requestHandoff' : action === 'handoff/cancel' ? 'cancelHandoff'
+            : action === 'read-cursor' ? 'advanceReadCursor' : action === 'messages' ? 'reply'
+              : action === 'internal-notes' ? 'internalNote' : action;
+          const result = await (commandFacade as CommandFacade)[method as 'requestHandoff' | 'cancelHandoff' | 'advanceReadCursor' | 'reply' | 'internalNote' | 'takeover' | 'transfer' | 'release']({ authContext, sessionId, body });
+          json(response, action === 'messages' ? 202 : action === 'internal-notes' ? 201 : 200, result); return;
+        }
+        const deliveryMatch = url.pathname.match(/^\/api\/deliveries\/([0-9a-f-]+)\/(retry|reconcile)$/iu);
+        if (request.method === 'POST' && deliveryMatch) {
+          const body = await readJson(request);
+          if ((deliveryMatch[2] as string).toLowerCase() === 'retry') exactKeys(body, ['client_command_id', 'reason_code', 'expected_delivery_attempt_count'], ['client_command_id']);
+          else exactKeys(body, ['client_command_id', 'resolution', 'reason_code', 'expected_delivery_attempt_count'], ['client_command_id', 'resolution', 'reason_code']);
+          validateWriteRequest(request, authContext, body, { sessionMutation: false });
+          const result = (deliveryMatch[2] as string).toLowerCase() === 'retry'
+            ? await (commandFacade as CommandFacade).retryDelivery({ authContext, deliveryId: deliveryMatch[1] as string, client_command_id:body.client_command_id as string, expected_delivery_attempt_count:body.expected_delivery_attempt_count as number|undefined, reason_code: body.reason_code as string })
+            : await (commandFacade as CommandFacade).reconcileDelivery({ authContext, deliveryId: deliveryMatch[1] as string, client_command_id:body.client_command_id as string, expected_delivery_attempt_count:body.expected_delivery_attempt_count as number|undefined, resolution: body.resolution as DeliveryResolution, reason_code: body.reason_code as string });
+          json(response, 200, result); return;
+        }
+        if (request.method === 'GET' && /^\/api\/attachments\//u.test(url.pathname)) {
+          throw new WorkbenchError(WORKBENCH_ERROR_CODES.attachmentNotAvailable, 404);
+        }
+        json(response, 404, { error: { code: WORKBENCH_ERROR_CODES.notFound, retryable: false } });
       }
-      if (request.method === 'GET' && url.pathname === '/api/workbench/bootstrap') {
-        json(response, 200, await (queryService as QueryService).getBootstrap({ authContext })); return;
-      }
-      if (request.method === 'GET' && url.pathname === '/api/conversations') {
-        const allowed = new Set(['state', 'cursor', 'limit']);
-        if ([...url.searchParams.keys()].some((key) => !allowed.has(key))) throw new WorkbenchError(WORKBENCH_ERROR_CODES.requestInvalid, 400);
-        json(response, 200, await (queryService as QueryService).listConversations({ authContext, state: url.searchParams.get('state') as WorkbenchListState | null ?? 'open',
-          cursor: url.searchParams.get('cursor'), limit: url.searchParams.get('limit') ?? undefined } as WorkbenchListInput)); return;
-      }
-      const sessionMatch = url.pathname.match(/^\/api\/conversations\/([0-9a-f-]+)(?:\/(items|eligible-principals|deliveries))?$/iu);
-      if (request.method === 'GET' && sessionMatch) {
-        const sessionId = sessionMatch[1] as string; const child = sessionMatch[2];
-        if (!child) { const detail = await (queryService as QueryService).getConversationDetail({ authContext, sessionId }); json(response, 200, detail, { etag: detail.etag }); return; }
-        if (child === 'items') { json(response, 200, await (queryService as QueryService).listConversationItems({ authContext, sessionId,
-          before_sequence: url.searchParams.get('before_sequence') ?? undefined, after_sequence: url.searchParams.get('after_sequence') ?? undefined,
-          limit: url.searchParams.get('limit') ?? undefined } as WorkbenchItemsInput)); return; }
-        if (child === 'eligible-principals') { json(response, 200, await (queryService as QueryService).listEligiblePrincipals({ authContext, sessionId })); return; }
-        if (child === 'deliveries') { json(response, 200, await (queryService as QueryService).listConversationDeliveries({ authContext, sessionId })); return; }
-      }
-      const actionMatch = url.pathname.match(/^\/api\/conversations\/([0-9a-f-]+)\/(handoff\/request|handoff\/cancel|takeover|transfer|release|read-cursor|messages|internal-notes)$/iu);
-      if (request.method === 'POST' && actionMatch) {
-        const body = await readJson(request); const sessionId = actionMatch[1] as string; const action = (actionMatch[2] as string).toLowerCase();
-        const common = ['client_command_id', 'expected_row_version', 'reason_code'];
-        if (action === 'handoff/request') exactKeys(body, [...common], ['client_command_id', 'expected_row_version']);
-        else if (action === 'handoff/cancel') exactKeys(body, [...common, 'handoff_id'], ['client_command_id', 'expected_row_version']);
-        else if (action === 'takeover') exactKeys(body, [...common, 'target_principal_id', 'handoff_id'], ['client_command_id', 'expected_row_version']);
-        else if (action === 'transfer') exactKeys(body, [...common, 'target_principal_id', 'force'], ['client_command_id', 'expected_row_version', 'target_principal_id']);
-        else if (action === 'release') exactKeys(body, [...common], ['client_command_id', 'expected_row_version']);
-        else if (action === 'read-cursor') exactKeys(body, ['client_command_id', 'expected_cursor_row_version', 'last_read_sequence', 'reason_code'], ['client_command_id', 'expected_cursor_row_version', 'last_read_sequence']);
-        else if (action === 'messages') exactKeys(body, [...common, 'message_type', 'text', 'reply_to_item_id'], ['client_command_id', 'expected_row_version', 'text']);
-        else exactKeys(body, [...common, 'text'], ['client_command_id', 'expected_row_version', 'text']);
-        validateWriteRequest(request, authContext, body, { sessionMutation: action !== 'read-cursor' });
-        const method = action === 'handoff/request' ? 'requestHandoff' : action === 'handoff/cancel' ? 'cancelHandoff'
-          : action === 'read-cursor' ? 'advanceReadCursor' : action === 'messages' ? 'reply'
-            : action === 'internal-notes' ? 'internalNote' : action;
-        const result = await (commandFacade as CommandFacade)[method as 'requestHandoff' | 'cancelHandoff' | 'advanceReadCursor' | 'reply' | 'internalNote' | 'takeover' | 'transfer' | 'release']({ authContext, sessionId, body });
-        json(response, action === 'messages' ? 202 : action === 'internal-notes' ? 201 : 200, result); return;
-      }
-      const deliveryMatch = url.pathname.match(/^\/api\/deliveries\/([0-9a-f-]+)\/(retry|reconcile)$/iu);
-      if (request.method === 'POST' && deliveryMatch) {
-        const body = await readJson(request);
-        if ((deliveryMatch[2] as string).toLowerCase() === 'retry') exactKeys(body, ['client_command_id', 'reason_code', 'expected_delivery_attempt_count'], ['client_command_id']);
-        else exactKeys(body, ['client_command_id', 'resolution', 'reason_code', 'expected_delivery_attempt_count'], ['client_command_id', 'resolution', 'reason_code']);
-        validateWriteRequest(request, authContext, body, { sessionMutation: false });
-        const result = (deliveryMatch[2] as string).toLowerCase() === 'retry'
-          ? await (commandFacade as CommandFacade).retryDelivery({ authContext, deliveryId: deliveryMatch[1] as string, client_command_id:body.client_command_id as string, expected_delivery_attempt_count:body.expected_delivery_attempt_count as number|undefined, reason_code: body.reason_code as string })
-          : await (commandFacade as CommandFacade).reconcileDelivery({ authContext, deliveryId: deliveryMatch[1] as string, client_command_id:body.client_command_id as string, expected_delivery_attempt_count:body.expected_delivery_attempt_count as number|undefined, resolution: body.resolution as DeliveryResolution, reason_code: body.reason_code as string });
-        json(response, 200, result); return;
-      }
-      if (request.method === 'GET' && /^\/api\/attachments\//u.test(url.pathname)) {
-        throw new WorkbenchError(WORKBENCH_ERROR_CODES.attachmentNotAvailable, 404);
-      }
-      json(response, 404, { error: { code: WORKBENCH_ERROR_CODES.notFound, retryable: false } });
     } catch (error) { if (!response.headersSent) publicError(response, error); else response.destroy(); }
   });
 }

@@ -1,3 +1,4 @@
+import {readBeforeTransient} from './platform/transient-storage-failure.mjs';
 import {FINAL_EPOCH_SQL,FINAL_LOCAL_SQL,intakeJourneyIdsSql,withFinalStatementClock} from './workbench-card-projections.mjs';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {P2016TicketQuery} from './p2-016-ticket-query.mjs';
@@ -86,17 +87,19 @@ export function createWorkbenchSourceGroups({pool,query}:{pool:PostgresPool;quer
       });
     },
     async list({authContext,cursor,limit,q}:{authContext:unknown;cursor:unknown;limit:unknown;q?:unknown}):Promise<SourceGroupPage> {
-      const principal=await admin(authContext),n=limitP2016(limit??'50'),search=sourceGroupSearch(q);
-      const page=cursor?decodeCursorP2016(cursor,['principal','ref','q']):null;
-      if(page&&(page.principal!==principal.principal_id||page.q!==search))failP2016('CURSOR_INVALID');
-      const after=page?sourceGroupRef(page.ref):null;
-      const result=await pool.query<{ref:string;display_name:string|null;row_version:string}>(OBSERVED_SQL+`
-        SELECT o.ref,n.display_name,COALESCE(n.row_version,0)::text AS row_version FROM observed o
-        LEFT JOIN workbench.source_group_name n ON n.ref=o.ref WHERE ($1::text IS NULL OR o.ref>$1)
-          AND ($3::text='' OR strpos(lower(COALESCE(n.display_name,'')),lower($3))>0 OR strpos(o.ref,$3)>0)
-        ORDER BY o.ref LIMIT $2`,[after,n+1,search]);
-      const items=result.rows.slice(0,n).map(group),last=items.at(-1);
-      return publicP2016({items,next_cursor:result.rows.length>n&&last?cursorP2016({principal:principal.principal_id,ref:last.ref,q:search}):null});
+      return readBeforeTransient(() => admin(authContext), async () => {
+        const principal=await admin(authContext),n=limitP2016(limit??'50'),search=sourceGroupSearch(q);
+        const page=cursor?decodeCursorP2016(cursor,['principal','ref','q']):null;
+        if(page&&(page.principal!==principal.principal_id||page.q!==search))failP2016('CURSOR_INVALID');
+        const after=page?sourceGroupRef(page.ref):null;
+        const result=await pool.query<{ref:string;display_name:string|null;row_version:string}>(OBSERVED_SQL+`
+          SELECT o.ref,n.display_name,COALESCE(n.row_version,0)::text AS row_version FROM observed o
+          LEFT JOIN workbench.source_group_name n ON n.ref=o.ref WHERE ($1::text IS NULL OR o.ref>$1)
+            AND ($3::text='' OR strpos(lower(COALESCE(n.display_name,'')),lower($3))>0 OR strpos(o.ref,$3)>0)
+          ORDER BY o.ref LIMIT $2`,[after,n+1,search]);
+        const items=result.rows.slice(0,n).map(group),last=items.at(-1);
+        return publicP2016({items,next_cursor:result.rows.length>n&&last?cursorP2016({principal:principal.principal_id,ref:last.ref,q:search}):null});
+      });
     },
     async save({authContext,ref,body}:{authContext:unknown;ref:unknown;body:unknown}):Promise<SourceGroupNameResult> {
       const groupRef=sourceGroupRef(ref),command=sourceGroupNameCommand(body);

@@ -1,3 +1,6 @@
+import {WorkbenchError} from './platform/workbench-error.mjs';
+import {isNonProxyInstance,isTransientStorageFailure,readBeforeTransient} from './platform/transient-storage-failure.mjs';
+export {WorkbenchError};
 import type { LocalDateTime } from '../../../contracts/time_contracts.js';
 import type { PostgresTransaction } from './platform/postgres-pool.mjs';
 import type { WorkbenchAuthorizationAdapter, WorkbenchPrincipal } from './p2-006-workbench-authorization.mjs';
@@ -53,16 +56,6 @@ export const WORKBENCH_ERROR_CODES = Object.freeze({
   readIndexGap: 'P2_006_READ_INDEX_GAP',
 });
 
-export class WorkbenchError extends Error {
-  declare code: string;
-  declare status: number;
-  constructor(code: string, status = 400) {
-    super(code);
-    this.name = 'WorkbenchError';
-    this.code = code;
-    this.status = status;
-  }
-}
 
 function fail(code: string = WORKBENCH_ERROR_CODES.requestInvalid, status = 400): never { throw new WorkbenchError(code, status); }
 function uuid(value: unknown): string { if (typeof value !== 'string' || !UUID_PATTERN.test(value)) fail(); return value.toLowerCase(); }
@@ -71,10 +64,10 @@ function integer(value: string | number | null | undefined, fallback: number, ma
   if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > maximum) fail(WORKBENCH_ERROR_CODES.pageLimitInvalid);
   return parsed;
 }
-function bigintString(value: unknown, { allowZero = true }: { allowZero?: boolean } = {}): string {
+export function conversationSequence(value: unknown): string {
   if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'bigint') fail();
   const text = String(value);
-  if (!/^(0|[1-9][0-9]{0,18})$/u.test(text) || (!allowZero && text === '0')) fail();
+  if (!/^(0|[1-9][0-9]{0,18})$/u.test(text) || BigInt(text) > 9223372036854775807n) fail();
   return text;
 }
 function localDateTime(value: unknown): LocalDateTime {
@@ -101,9 +94,8 @@ export function decodeConversationCursor(value: unknown) {
     // The existing version/key and field validators below reject malformed JSON.
     const parsed = JSON.parse(Buffer.from(value, 'base64url').toString('utf8')) as { v?: unknown; t?: unknown; s?: unknown } | null;
     if (!parsed || parsed.v !== 1 || Object.keys(parsed).sort().join(',') !== 's,t,v') fail(WORKBENCH_ERROR_CODES.cursorInvalid);
-    return Object.freeze({ last_activity_at: localDateTime(parsed.t), session_id: uuid(parsed.s) });
-  } catch (error) {
-    if (error instanceof WorkbenchError) throw error;
+    return Object.freeze({ last_activity_at: assertLocalDateTime(parsed.t), session_id: uuid(parsed.s) });
+  } catch {
     fail(WORKBENCH_ERROR_CODES.cursorInvalid);
   }
 }
@@ -260,70 +252,82 @@ export function createConversationWorkbenchQueryService({
   }
 
   async function getBootstrap({ authContext }: { authContext: WorkbenchAuthContext }) {
-    guard();
-    const principal = await principalFrom(authContext);
-    return Object.freeze({
-      authenticated: true,
-      principal: (authorize as QueryAuthorizer).safePrincipal(principal),
-      expires_at: authContext.expires_at,
-      expires_epoch_ms: authContext.expires_epoch_ms,
-      csrf_token: authContext.auth_method === 'COOKIE' ? authContext.csrf_token : undefined,
-      capabilities: (authorize as QueryAuthorizer).actionsFor(principal),
-      feature_status: Object.freeze(featureStatus ?? { workbench_enabled: true, realtime_sse_enabled: false, ai_enabled: false, incident_enabled: false, attachments_enabled: false }),
-      polling_interval_ms: 5000,
-      sse_endpoint: '/api/realtime/events?scope=workbench',
-      max_page_sizes: Object.freeze({ conversations: 100, timeline: 200 }),
+    return readBeforeTransient(() => principalFrom(authContext), async () => {
+      guard();
+      const principal = await principalFrom(authContext);
+      return Object.freeze({
+        authenticated: true,
+        principal: (authorize as QueryAuthorizer).safePrincipal(principal),
+        expires_at: authContext.expires_at,
+        expires_epoch_ms: authContext.expires_epoch_ms,
+        csrf_token: authContext.auth_method === 'COOKIE' ? authContext.csrf_token : undefined,
+        capabilities: (authorize as QueryAuthorizer).actionsFor(principal),
+        feature_status: Object.freeze(featureStatus ?? { workbench_enabled: true, realtime_sse_enabled: false, ai_enabled: false, incident_enabled: false, attachments_enabled: false }),
+        polling_interval_ms: 5000,
+        sse_endpoint: '/api/realtime/events?scope=workbench',
+        max_page_sizes: Object.freeze({ conversations: 100, timeline: 200 }),
+      });
     });
   }
 
   async function listConversations({ authContext, state = 'open', cursor = null, limit }: WorkbenchListInput = {}) {
-    guard();
-    if (!FILTERS.has(state)) fail();
-    const principal = await principalFrom(authContext);
-    const pageSize = integer(limit, 30, 100);
-    const values: unknown[] = [principal.principal_id];
-    const predicate = (authorize as QueryAuthorizer).sessionAccessPredicate(principal, { start: 2, ticketAlias: 'tk' });
-    values.push(...predicate.values);
-    const clauses = [predicate.sql];
-    const stateClause = listStateSql(state, values.length + 1, 1);
-    clauses.push(stateClause.sql);
-    if (cursor !== null && cursor !== undefined && cursor !== '') {
-      const decoded = decodeConversationCursor(cursor);
-      values.push(decoded.last_activity_at, decoded.session_id);
-      clauses.push(`(s.last_activity_at, s.id) < ($${values.length - 1}::timestamp without time zone, $${values.length}::uuid)`);
-    }
-    values.push(pageSize + 1);
-    let result;
-    try {
-      result = await (pool as PostgresTransaction).query<WorkbenchRow>(`${baseSelect()} WHERE ${clauses.join(' AND ')} ORDER BY s.last_activity_at DESC, s.id DESC LIMIT $${values.length}`, values);
-    } catch { fail(WORKBENCH_ERROR_CODES.storageFailed, 500); }
-    const hasMore = result.rows.length > pageSize;
-    const rows = result.rows.slice(0, pageSize);
-    const items = rows.map((row) => Object.freeze({
-      session: Object.freeze({ session_id: row.session_id, status: row.status, control_mode: row.control_mode,
-        generation_version: Number(row.generation_version), row_version: Number(row.row_version), last_activity_at: localDateTime(row.last_activity_at) }),
-      queue_state: row.status === 'ENDED' ? 'ended' : row.handoff_status === 'REQUESTED' ? 'waiting_human'
-        : row.delivery_status === 'DEAD_LETTER' || row.delivery_status === 'RECONCILIATION_REQUIRED' ? 'failed_delivery'
-          : row.status === 'WAITING_USER' ? 'waiting_user' : row.assignment_status === 'ASSIGNED' ? 'assigned' : 'unassigned',
-      channel_label: row.chat_type === 'group' ? '群聊会话' : '单聊会话',
-      unread_count: row.unread_count,
-      last_item: row.last_item_id ? publicItem({ id: row.last_item_id, sequence_no: row.last_item_sequence,
-        item_type: row.last_item_type, sender_kind: row.last_item_sender_kind, visibility: row.last_item_visibility,
-        text: row.last_item_text, safe_content: row.last_item_safe_content, occurred_at: row.last_item_occurred_at }) : null,
-      assignment: assignmentView(row, principal.principal_id),
-      handoff: handoffView(row), ticket: ticketView(row), latest_delivery: deliveryView(row),
-      waiting_duration_seconds: elapsedSeconds(currentEpochMs(), row.last_activity_epoch_ms),
-      capabilities: capabilities(authorize as QueryAuthorizer, principal, row),
-    }));
-    // The existing length guard proves both accesses to the last dense PG row.
-    return Object.freeze({ items: Object.freeze(items), next_cursor: hasMore && rows.length > 0
-      ? encodeConversationCursor({ last_activity_at: (rows.at(-1) as WorkbenchRow).last_activity_at, session_id: (rows.at(-1) as WorkbenchRow).session_id }) : null });
+    return readBeforeTransient(() => principalFrom(authContext), async () => {
+      guard();
+      if (!FILTERS.has(state)) fail();
+      const principal = await principalFrom(authContext);
+      const pageSize = integer(limit, 30, 100);
+      const values: unknown[] = [principal.principal_id];
+      const predicate = (authorize as QueryAuthorizer).sessionAccessPredicate(principal, { start: 2, ticketAlias: 'tk' });
+      values.push(...predicate.values);
+      const clauses = [predicate.sql];
+      const stateClause = listStateSql(state, values.length + 1, 1);
+      clauses.push(stateClause.sql);
+      if (cursor !== null && cursor !== undefined && cursor !== '') {
+        const decoded = decodeConversationCursor(cursor);
+        values.push(decoded.last_activity_at, decoded.session_id);
+        clauses.push(`(s.last_activity_at, s.id) < ($${values.length - 1}::timestamp without time zone, $${values.length}::uuid)`);
+      }
+      values.push(pageSize + 1);
+      let result;
+      try {
+        result = await (pool as PostgresTransaction).query<WorkbenchRow>(`${baseSelect()} WHERE ${clauses.join(' AND ')} ORDER BY s.last_activity_at DESC, s.id DESC LIMIT $${values.length}`, values);
+      } catch (error) {
+        if (isNonProxyInstance(error, WorkbenchError) || isTransientStorageFailure(error)) throw error;
+        fail(WORKBENCH_ERROR_CODES.storageFailed, 500);
+      }
+      const hasMore = result.rows.length > pageSize;
+      const rows = result.rows.slice(0, pageSize);
+      const items = rows.map((row) => Object.freeze({
+        session: Object.freeze({ session_id: row.session_id, status: row.status, control_mode: row.control_mode,
+          generation_version: Number(row.generation_version), row_version: Number(row.row_version), last_activity_at: localDateTime(row.last_activity_at) }),
+        queue_state: row.status === 'ENDED' ? 'ended' : row.handoff_status === 'REQUESTED' ? 'waiting_human'
+          : row.delivery_status === 'DEAD_LETTER' || row.delivery_status === 'RECONCILIATION_REQUIRED' ? 'failed_delivery'
+            : row.status === 'WAITING_USER' ? 'waiting_user' : row.assignment_status === 'ASSIGNED' ? 'assigned' : 'unassigned',
+        channel_label: row.chat_type === 'group' ? '群聊会话' : '单聊会话',
+        unread_count: row.unread_count,
+        last_item: row.last_item_id ? publicItem({ id: row.last_item_id, sequence_no: row.last_item_sequence,
+          item_type: row.last_item_type, sender_kind: row.last_item_sender_kind, visibility: row.last_item_visibility,
+          text: row.last_item_text, safe_content: row.last_item_safe_content, occurred_at: row.last_item_occurred_at }) : null,
+        assignment: assignmentView(row, principal.principal_id),
+        handoff: handoffView(row), ticket: ticketView(row), latest_delivery: deliveryView(row),
+        waiting_duration_seconds: elapsedSeconds(currentEpochMs(), row.last_activity_epoch_ms),
+        capabilities: capabilities(authorize as QueryAuthorizer, principal, row),
+      }));
+      // The existing length guard proves both accesses to the last dense PG row.
+      return Object.freeze({ items: Object.freeze(items), next_cursor: hasMore && rows.length > 0
+        ? encodeConversationCursor({ last_activity_at: (rows.at(-1) as WorkbenchRow).last_activity_at, session_id: (rows.at(-1) as WorkbenchRow).session_id }) : null });
+    });
   }
 
-  async function detailContext(authContext: WorkbenchAuthContext | undefined, sessionId: unknown) {
+  async function sessionRead(authContext: WorkbenchAuthContext | undefined, sessionId: unknown) {
     const principal = await principalFrom(authContext);
     const id = uuid(sessionId);
     if (!await (authorize as QueryAuthorizer).authorizeSession({ principal, sessionId: id, action: 'VIEW' })) fail(WORKBENCH_ERROR_CODES.notFound, 404);
+    return {principal,sessionId:id};
+  }
+
+  async function detailContext(authContext: WorkbenchAuthContext | undefined, sessionId: unknown) {
+    const {principal,sessionId:id}=await sessionRead(authContext,sessionId);
     const result = await (pool as PostgresTransaction).query<WorkbenchRow>(`${baseSelect()} WHERE s.id = $2::uuid`, [principal.principal_id, id]);
     // PostgreSQL SELECT rowCount=1 proves the first row is present.
     if (result.rowCount !== 1) fail(WORKBENCH_ERROR_CODES.notFound, 404);
@@ -331,76 +335,84 @@ export function createConversationWorkbenchQueryService({
   }
 
   async function getConversationDetail({ authContext, sessionId }: WorkbenchDetailInput) {
-    guard();
-    const { principal, row } = await detailContext(authContext, sessionId);
-    const cursor = await (pool as PostgresTransaction).query<{ last_read_sequence: string; row_version: string }>('SELECT last_read_sequence::text,row_version::text FROM conversation.read_cursor WHERE principal_id=$1::uuid AND session_id=$2::uuid', [principal.principal_id, row.session_id]);
-    return Object.freeze({
-      session: Object.freeze({ session_id: row.session_id, status: row.status, control_mode: row.control_mode,
-        generation_version: Number(row.generation_version), row_version: Number(row.row_version), last_activity_at: localDateTime(row.last_activity_at) }),
-      assignment: assignmentView(row, principal.principal_id), handoff: handoffView(row),
-      read_cursor: Object.freeze({ last_read_sequence: String(cursor.rows[0]?.last_read_sequence ?? '0'), row_version: Number(cursor.rows[0]?.row_version ?? 0) }),
-      unread_count: row.unread_count, ticket: ticketView(row), incident: Object.freeze({ available: false, reason: 'INCIDENT_NOT_IMPLEMENTED' }),
-      attachments: Object.freeze({ available: false, reason: 'ATTACHMENT_NOT_IMPLEMENTED' }),
-      delivery_summary: deliveryView(row), capabilities: capabilities(authorize as QueryAuthorizer, principal, row), etag: `"${row.row_version}"`,
+    return readBeforeTransient(() => sessionRead(authContext,sessionId), async () => {
+      guard();
+      const { principal, row } = await detailContext(authContext, sessionId);
+      const cursor = await (pool as PostgresTransaction).query<{ last_read_sequence: string; row_version: string }>('SELECT last_read_sequence::text,row_version::text FROM conversation.read_cursor WHERE principal_id=$1::uuid AND session_id=$2::uuid', [principal.principal_id, row.session_id]);
+      return Object.freeze({
+        session: Object.freeze({ session_id: row.session_id, status: row.status, control_mode: row.control_mode,
+          generation_version: Number(row.generation_version), row_version: Number(row.row_version), last_activity_at: localDateTime(row.last_activity_at) }),
+        assignment: assignmentView(row, principal.principal_id), handoff: handoffView(row),
+        read_cursor: Object.freeze({ last_read_sequence: String(cursor.rows[0]?.last_read_sequence ?? '0'), row_version: Number(cursor.rows[0]?.row_version ?? 0) }),
+        unread_count: row.unread_count, ticket: ticketView(row), incident: Object.freeze({ available: false, reason: 'INCIDENT_NOT_IMPLEMENTED' }),
+        attachments: Object.freeze({ available: false, reason: 'ATTACHMENT_NOT_IMPLEMENTED' }),
+        delivery_summary: deliveryView(row), capabilities: capabilities(authorize as QueryAuthorizer, principal, row), etag: `"${row.row_version}"`,
+      });
     });
   }
 
   async function listConversationItems({ authContext, sessionId, before_sequence, after_sequence, limit }: WorkbenchItemsInput = {}) {
-    guard();
-    const { principal, sessionId: id } = await detailContext(authContext, sessionId);
-    if (before_sequence !== undefined && after_sequence !== undefined) fail();
-    const pageSize = integer(limit, 50, 200);
-    const audience = (authorize as QueryAuthorizer).isAdmin(principal) ? 'RESTRICTED_ADMIN' : 'WORKBENCH';
-    if (!AUDIENCES.has(audience)) fail();
-    const visibility = audience === 'RESTRICTED_ADMIN' ? ['EXTERNAL', 'INTERNAL', 'RESTRICTED'] : ['EXTERNAL', 'INTERNAL'];
-    const values: unknown[] = [id, visibility];
-    let boundary = '';
-    let direction = 'DESC';
-    if (before_sequence !== undefined) { values.push(bigintString(before_sequence)); boundary = `AND sequence_no < $3::bigint`; }
-    if (after_sequence !== undefined) { values.push(bigintString(after_sequence)); boundary = `AND sequence_no > $3::bigint`; direction = 'ASC'; }
-    values.push(pageSize + 1);
-    const result = await (pool as PostgresTransaction).query<ItemRow>(
-      `SELECT id::text, sequence_no::text, item_type, sender_kind, visibility, text, safe_content, occurred_at
-         FROM conversation.item
-        WHERE session_id=$1::uuid AND visibility=ANY($2::text[]) ${boundary} ${safeTimeline?'AND retention_until>platform.local_now()':''}
-        ORDER BY ${safeTimeline?`sequence_no ${direction}`:`occurred_at ${direction}, sequence_no ${direction}`} LIMIT $${values.length}`,
-      values,
-    );
-    const hasMore = result.rows.length > pageSize;
-    let rows = result.rows.slice(0, pageSize);
-    if (direction === 'DESC') rows = rows.reverse();
-    const items = rows.map(publicItem);
-    return Object.freeze({
-      session_id: id, items: Object.freeze(items),
-      // The original length guards prove the first and last dense mapped items.
-      before_sequence: items.length ? (items[0] as ReturnType<typeof publicItem>).sequence_no : null,
-      after_sequence: items.length ? (items.at(-1) as ReturnType<typeof publicItem>).sequence_no : null,
-      has_more: hasMore,
+    return readBeforeTransient(() => sessionRead(authContext,sessionId), async () => {
+      guard();
+      const { principal, sessionId: id } = await detailContext(authContext, sessionId);
+      if (before_sequence !== undefined && after_sequence !== undefined) fail();
+      const pageSize = integer(limit, 50, 200);
+      const audience = (authorize as QueryAuthorizer).isAdmin(principal) ? 'RESTRICTED_ADMIN' : 'WORKBENCH';
+      if (!AUDIENCES.has(audience)) fail();
+      const visibility = audience === 'RESTRICTED_ADMIN' ? ['EXTERNAL', 'INTERNAL', 'RESTRICTED'] : ['EXTERNAL', 'INTERNAL'];
+      const values: unknown[] = [id, visibility];
+      let boundary = '';
+      let direction = 'DESC';
+      if (before_sequence !== undefined) { values.push(conversationSequence(before_sequence)); boundary = `AND sequence_no < $3::bigint`; }
+      if (after_sequence !== undefined) { values.push(conversationSequence(after_sequence)); boundary = `AND sequence_no > $3::bigint`; direction = 'ASC'; }
+      values.push(pageSize + 1);
+      const result = await (pool as PostgresTransaction).query<ItemRow>(
+        `SELECT id::text, sequence_no::text, item_type, sender_kind, visibility, text, safe_content, occurred_at
+           FROM conversation.item
+          WHERE session_id=$1::uuid AND visibility=ANY($2::text[]) ${boundary} ${safeTimeline?'AND retention_until>platform.local_now()':''}
+          ORDER BY ${safeTimeline?`sequence_no ${direction}`:`occurred_at ${direction}, sequence_no ${direction}`} LIMIT $${values.length}`,
+        values,
+      );
+      const hasMore = result.rows.length > pageSize;
+      let rows = result.rows.slice(0, pageSize);
+      if (direction === 'DESC') rows = rows.reverse();
+      const items = rows.map(publicItem);
+      return Object.freeze({
+        session_id: id, items: Object.freeze(items),
+        // The original length guards prove the first and last dense mapped items.
+        before_sequence: items.length ? (items[0] as ReturnType<typeof publicItem>).sequence_no : null,
+        after_sequence: items.length ? (items.at(-1) as ReturnType<typeof publicItem>).sequence_no : null,
+        has_more: hasMore,
+      });
     });
   }
 
   async function listEligiblePrincipals(input: WorkbenchDetailInput) {
-    guard();
-    const { principal, sessionId } = await detailContext(input.authContext, input.sessionId);
-    const items = await (authorize as QueryAuthorizer).listEligiblePrincipals({ principal, sessionId });
-    if (items === null) fail(WORKBENCH_ERROR_CODES.notFound, 404);
-    return Object.freeze({ items });
+    return readBeforeTransient(async () => {
+      guard();
+      const { principal, sessionId } = await detailContext(input.authContext, input.sessionId);
+      const items = await (authorize as QueryAuthorizer).listEligiblePrincipals({ principal, sessionId });
+      if (items === null) fail(WORKBENCH_ERROR_CODES.notFound, 404);
+      return Object.freeze({ items });
+    });
   }
 
   async function listConversationDeliveries(input: WorkbenchDetailInput) {
-    guard();
-    const { sessionId } = await detailContext(input.authContext, input.sessionId);
-    const result = await (pool as PostgresTransaction).query<DeliveryRow>(
-      `SELECT d.id::text AS delivery_id,d.status,d.provider AS channel,d.attempt_count,d.last_error_code,d.side_effect_state,d.sent_at
-         FROM communication.message m JOIN communication.outbox o ON o.message_id=m.id JOIN communication.delivery d ON d.outbox_id=o.id
-        WHERE m.session_id=$1::uuid ORDER BY d.updated_at DESC,d.id DESC LIMIT 100`, [sessionId]);
-    return Object.freeze({ items: Object.freeze(result.rows.map((row) => Object.freeze({
-      delivery_id: row.delivery_id, status: row.status, channel: row.channel, attempt_count: row.attempt_count,
-      last_error_code: row.last_error_code, side_effect_state: row.side_effect_state,
-      sent_at: row.sent_at ? localDateTime(row.sent_at) : null,
-      actions: Object.freeze(row.status === 'PENDING' ? ['RETRY'] : row.status === 'DEAD_LETTER' && row.side_effect_state === 'NOT_ATTEMPTED'
-        ? ['RETRY'] : row.status === 'RECONCILIATION_REQUIRED' ? ['RECONCILE'] : []),
-    }))) });
+    return readBeforeTransient(() => sessionRead(input.authContext,input.sessionId), async () => {
+      guard();
+      const { sessionId } = await detailContext(input.authContext, input.sessionId);
+      const result = await (pool as PostgresTransaction).query<DeliveryRow>(
+        `SELECT d.id::text AS delivery_id,d.status,d.provider AS channel,d.attempt_count,d.last_error_code,d.side_effect_state,d.sent_at
+           FROM communication.message m JOIN communication.outbox o ON o.message_id=m.id JOIN communication.delivery d ON d.outbox_id=o.id
+          WHERE m.session_id=$1::uuid ORDER BY d.updated_at DESC,d.id DESC LIMIT 100`, [sessionId]);
+      return Object.freeze({ items: Object.freeze(result.rows.map((row) => Object.freeze({
+        delivery_id: row.delivery_id, status: row.status, channel: row.channel, attempt_count: row.attempt_count,
+        last_error_code: row.last_error_code, side_effect_state: row.side_effect_state,
+        sent_at: row.sent_at ? localDateTime(row.sent_at) : null,
+        actions: Object.freeze(row.status === 'PENDING' ? ['RETRY'] : row.status === 'DEAD_LETTER' && row.side_effect_state === 'NOT_ATTEMPTED'
+          ? ['RETRY'] : row.status === 'RECONCILIATION_REQUIRED' ? ['RECONCILE'] : []),
+      }))) });
+    });
   }
 
   return Object.freeze({ getBootstrap, listConversations, getConversationDetail, listConversationItems,

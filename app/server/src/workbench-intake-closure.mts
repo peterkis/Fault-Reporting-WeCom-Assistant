@@ -1,3 +1,4 @@
+import {readBeforeTransient} from './platform/transient-storage-failure.mjs';
 import {lockIntakeCommandParents} from './workbench-command-parents.mjs';
 import {retentionLocalSql,type RetentionClock} from './platform/time-contract.mjs';
 import type {ClosureHistoryPage,ClosureHistoryEntry,ClosureReasonCode,ClosureSecondaryReasonCode} from '../../../contracts/unified_closure_contracts.js';
@@ -35,14 +36,14 @@ export function createWorkbenchIntakeClosure({pool,query,enabled=false,realtime,
    guardP2016(enabled);const id=uuidP2016(subjectId);
    const before=beforeVersion==null?null:typeof beforeVersion==='string'&&/^[1-9][0-9]{0,9}$/u.test(beforeVersion)?Number(beforeVersion):NaN;
    if(before!==null&&(!Number.isInteger(before)||before>2147483647))failP2016('CURSOR_INVALID');
-   return transactionP2016(pool,async tx=>{
-    await tx.query('SET TRANSACTION READ ONLY');await tx.query("SET LOCAL statement_timeout='2000ms'");
-    const read=async()=>{
+    const read=async(tx:PostgresTransaction)=>{
      if(kind==='intake'){const value=await authorizeRead(authContext,id,tx);return {principal:value.principal,version:value.intake.version};}
      const value=await query.authorizedTicket({authContext,ticketId:id,transaction:tx});
      await assertCommandSession(authContext,value.principal.principal_id,tx,currentSessionPredicate);return {principal:value.principal,version:value.ticket.version};
     };
-    const initial=await read();
+   return readBeforeTransient(()=>read(pool),()=>transactionP2016(pool,async tx=>{
+    await tx.query('SET TRANSACTION READ ONLY');await tx.query("SET LOCAL statement_timeout='2000ms'");
+    const initial=await read(tx);
     type Row={id:string;before_version:number;reason_code:ClosureReasonCode;secondary_reason_code:ClosureSecondaryReasonCode|null;note:string|null;duplicate_of_ref:string|null;source:'MANUAL'|'SYSTEM';ended_at:string;ended_by_display_name:string|null;restored_at:string|null;restored_by_display_name:string|null;restore_source:'MANUAL'|'SYSTEM'|null;before_status:string;effective_status:string;assignee_name:string|null;notify_reporter:boolean;notification_state:ClosureHistoryEntry['notification_state']};
     const rows=(await tx.query<Row>(`SELECT c.id::text,c.before_version,c.reason_code,c.secondary_reason_code,c.note,c.duplicate_of_ref,c.source,c.ended_at,c.notify_reporter,
      closer.display_name AS ended_by_display_name,c.restored_at,restorer.display_name AS restored_by_display_name,c.before_status,
@@ -63,18 +64,18 @@ export function createWorkbenchIntakeClosure({pool,query,enabled=false,realtime,
        FROM communication.outbox o JOIN communication.delivery d ON d.outbox_id=o.id WHERE o.message_id=c.notification_message_id) delivery ON true
      WHERE c.${kind==='ticket'?'ticket_id':'intake_id'}=$1::uuid AND ($2::integer IS NULL OR c.before_version<$2)
      ORDER BY c.before_version DESC LIMIT 21`,[id,before])).rows;
-    const current=await read();if(current.version!==initial.version||JSON.stringify(current.principal)!==JSON.stringify(initial.principal))failP2016('VERSION_CONFLICT',409);
+    const current=await read(tx);if(current.version!==initial.version||JSON.stringify(current.principal)!==JSON.stringify(initial.principal))failP2016('VERSION_CONFLICT',409);
     const visible=rows.slice(0,20),active=before===null?visible.find(row=>row.restored_at===null):undefined;
     return {subject_id:id,version:current.version,next_before_version:rows.length>20?visible.at(-1)?.before_version??null:null,
      restore_target:active?{status:active.effective_status,column:kind==='intake'||['NEW','QUEUED','ACCEPTED','REOPENED'].includes(active.effective_status)?'pending':'active',assignee_name:active.assignee_name,notify_reporter:active.notify_reporter,notification_state:active.notification_state}:null,
      items:visible.map(row=>({id:row.id,before_version:row.before_version,reason_code:row.reason_code,reason_label:CLOSURE_REASONS[row.reason_code],secondary_reason:row.secondary_reason_code?{code:row.secondary_reason_code,label:CLOSURE_SECONDARY_REASONS[row.secondary_reason_code]}:null,
       note:row.note,duplicate_of:row.duplicate_of_ref?{display_no:row.duplicate_of_ref}:null,source:row.source,ended_at:closureRecordTime(row.ended_at),ended_by_display_name:row.ended_by_display_name,
       notification_state:row.notification_state,restored_at:row.restored_at?closureRecordTime(row.restored_at):null,restored_by_display_name:row.restored_by_display_name,restore_source:row.restore_source}))};
-   });
+   }));
   },
   async context({authContext,intakeId}:{authContext:unknown;intakeId:unknown}){
    guardP2016(enabled);const id=uuidP2016(intakeId);
-   return transactionP2016(pool,async tx=>{
+   return readBeforeTransient(()=>authorizeRead(authContext,id,pool),()=>transactionP2016(pool,async tx=>{
     await tx.query('SET TRANSACTION READ ONLY');const initial=await authorizeRead(authContext,id,tx);
     const record=(await tx.query<{id:string}>('SELECT id::text FROM pilot_ticket.closure_record WHERE intake_id=$1::uuid AND restored_at IS NULL',[id])).rows[0];
     const review=(await tx.query<{id:string;row_version:string}>('SELECT id::text,row_version::text FROM intake.manual_review_item WHERE service_intake_id=$1::uuid AND status=\'PENDING\' ORDER BY created_at,id LIMIT 1',[id])).rows[0]??null;
@@ -82,11 +83,11 @@ export function createWorkbenchIntakeClosure({pool,query,enabled=false,realtime,
     const worker=principal.is_active&&principal.roles.some(role=>['ADMIN','DISPATCHER','HANDLER'].includes(role));
     if(intake.status==='DISMISSED'&&!record)failP2016('ACTION_FAILED',503);
     return {subject_id:id,version:intake.version,status:intake.status,can_close:worker&&['RECEIVED','WAITING_DESCRIPTION','WAITING_TRIAGE','FAILED'].includes(intake.status)&&!intake.linked_ticket,can_restore:worker&&intake.status==='DISMISSED'&&Boolean(record)&&!intake.linked_ticket,closure_id:record?.id??null,pending_review:review};
-   });
+   }));
   },
   async acknowledgement({authContext,intakeId,commandId,restoring}:{authContext:unknown;intakeId:unknown;commandId:unknown;restoring:boolean}){
    const id=uuidP2016(intakeId),command=uuidP2016(commandId);
-   return transactionP2016(pool,async tx=>{
+   return readBeforeTransient(()=>authorizeRead(authContext,id,pool),()=>transactionP2016(pool,async tx=>{
     await tx.query('SET TRANSACTION READ ONLY');const {principal}=await authorizeRead(authContext,id,tx);
     const receipt=(await tx.query<{state:string;result_snapshot:unknown;error_code:string;retryable:boolean}>(`SELECT state,result_snapshot,error_code,retryable FROM pilot_ticket.ticket_command_receipt WHERE closure_intake_id=$1::uuid AND client_command_id=$2::uuid AND command_scope=$3 AND actor_principal_id=$4::uuid AND command_type=$5`,[id,command,'P2_016:'+principal.principal_id,principal.principal_id,restoring?'WORKBENCH_INTAKE_RESTORE':'WORKBENCH_INTAKE_CLOSE'])).rows[0];
     await authorizeRead(authContext,id,tx);
@@ -94,7 +95,7 @@ export function createWorkbenchIntakeClosure({pool,query,enabled=false,realtime,
     if(receipt.state==='FAILED')return {state:'FAILED' as const,error:{code:codeP2016(receipt.error_code),retryable:false}};
     const v=exactP2016(receipt.result_snapshot,['ok','subject_type','subject_id','version','closure_id','event_id']);if(v.ok!==true||v.subject_type!=='INTAKE'||v.subject_id!==id)failP2016('ACTION_FAILED',503);
     return {state:'COMMITTED' as const,result:{ok:true as const,subject_type:'INTAKE' as const,subject_id:id,version:versionP2016(v.version),closure_id:uuidP2016(v.closure_id),event_id:uuidP2016(v.event_id),replayed:true}};
-   });
+   }));
   },
   async perform({authContext,intakeId,body,restoring=false}:{authContext:unknown;intakeId:unknown;body:unknown;restoring?:boolean}){
    guardP2016(enabled);const id=uuidP2016(intakeId),v=exactP2016(body,restoring?['client_command_id','expected_version','reason_code']:['client_command_id','expected_version','reason_code','secondary_reason_code','note','duplicate_of_ref','notify_reporter','expected_review_version','expected_material_basis'],['client_command_id','expected_version','reason_code']);

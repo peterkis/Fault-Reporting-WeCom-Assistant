@@ -299,3 +299,12 @@ test('isNonProxyInstance identifies real instances while treating transparent an
   revoked.revoke();
   assert.equal(isNonProxyInstance(revoked.proxy, WorkbenchError), false);
 });
+
+test('a typed denial closes its diagnostic cause branch at the root and inside a wrapper',()=>{
+  const denial=Object.assign(new WorkbenchError('P2_016_FORBIDDEN',403),{cause:{code:'57014'}});
+  for(const error of [denial,new Error('（合成）',{cause:denial}),new AggregateError([denial])]){
+    assert.equal(isTransientStorageFailure(error),false);
+    assert.equal(hasTransientSqlState(error,'57014'),false);
+  }
+  assert.equal(isTransientStorageFailure(new AggregateError([denial,{code:'55P03'}])),true);
+});

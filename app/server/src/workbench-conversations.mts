@@ -1,3 +1,4 @@
+import {readBeforeTransient} from './platform/transient-storage-failure.mjs';
 import type {PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {WorkbenchHttpOptions} from './p2-006-workbench-http.mjs';
 import type {createConversationWorkbenchQueryService,WorkbenchAuthContext,WorkbenchListState} from './p2-006-workbench-query.mjs';
@@ -57,41 +58,49 @@ export function createWorkbenchConversations({pool,query,itemQuery,commands,enab
     return result;
   }
   async function detail(authContext:WorkbenchAuthContext,sessionId:string){
-    const value=await query.getConversationDetail({authContext,sessionId});
-    const [entry]=await enrich(authContext,[value]);if(!entry)invalid(404);return entry;
+    return readBeforeTransient(async()=>{
+      const value=await query.getConversationDetail({authContext,sessionId});
+      const [entry]=await enrich(authContext,[value]);if(!entry)invalid(404);return entry;
+    });
   }
   async function itemLinks(authContext:WorkbenchAuthContext,kind:string,id:string){
-    const item=await itemQuery.authorizedIdentity(authContext,kind,id);
-    const rows=await pool.query<{session_id:string}>(`SELECT s.id::text AS session_id FROM conversation.session s
-      WHERE s.service_intake_id=$1::uuid OR ($2='ticket' AND EXISTS(
-        SELECT 1 FROM intake.channel_leg l JOIN intake.contact_journey j ON j.id=l.journey_id
-        JOIN intake.service_intake i ON i.id=l.source_intake_id
-        WHERE j.linked_ticket_id=$3::uuid AND j.retention_until_epoch_ms>platform.physical_epoch_ms()
-          AND i.retention_until>platform.local_now() AND i.reporter_wecom_userid=s.participant_key
-          AND (l.conversation_session_id=s.id OR l.source_intake_id=s.service_intake_id)
-          AND (l.conversation_thread_id=s.thread_id OR l.conversation_thread_id IS NULL)))
-      ORDER BY s.last_activity_at DESC,s.id DESC LIMIT 100`,[item.intake_id,kind,item.id]);
-    const items:ConversationWorkspaceEntry[]=[];
-    for(const row of rows.rows){try{items.push(await detail(authContext,row.session_id));}catch(error){if(!(error instanceof WorkbenchError)||error.status!==404)throw error;}}
-    return {items};
+    return readBeforeTransient(async()=>{
+      const item=await itemQuery.authorizedIdentity(authContext,kind,id);
+      const rows=await pool.query<{session_id:string}>(`SELECT s.id::text AS session_id FROM conversation.session s
+        WHERE s.service_intake_id=$1::uuid OR ($2='ticket' AND EXISTS(
+          SELECT 1 FROM intake.channel_leg l JOIN intake.contact_journey j ON j.id=l.journey_id
+          JOIN intake.service_intake i ON i.id=l.source_intake_id
+          WHERE j.linked_ticket_id=$3::uuid AND j.retention_until_epoch_ms>platform.physical_epoch_ms()
+            AND i.retention_until>platform.local_now() AND i.reporter_wecom_userid=s.participant_key
+            AND (l.conversation_session_id=s.id OR l.source_intake_id=s.service_intake_id)
+            AND (l.conversation_thread_id=s.thread_id OR l.conversation_thread_id IS NULL)))
+        ORDER BY s.last_activity_at DESC,s.id DESC LIMIT 100`,[item.intake_id,kind,item.id]);
+      const items:ConversationWorkspaceEntry[]=[];
+      for(const row of rows.rows){try{items.push(await detail(authContext,row.session_id));}catch(error){if(!(error instanceof WorkbenchError)||error.status!==404)throw error;}}
+      return {items};
+    });
   }
   async function receipt(authContext:WorkbenchAuthContext,sessionId:string,commandId:string,purpose:string):Promise<ConversationCommandReceipt>{
-    await query.getConversationDetail({authContext,sessionId});const principal=(await query.getBootstrap({authContext})).principal;
-    const base={session_id:sessionId,client_command_id:commandId};
-    const row=(await pool.query<{message_id:string;outbox_id:string|null;delivery_ids:string[];created_at:unknown}>(`SELECT m.id::text AS message_id,o.id::text AS outbox_id,
-      ARRAY(SELECT d.id::text FROM communication.delivery d WHERE d.outbox_id=o.id ORDER BY d.id) AS delivery_ids,m.created_at
-      FROM communication.message m LEFT JOIN communication.outbox o ON o.message_id=m.id
-      WHERE m.session_id=$1::uuid AND m.client_command_id=$2::uuid AND m.sender_principal_id=$3::uuid
-        AND m.idempotency_scope='AGENT' AND m.purpose=$4 AND m.sender_kind='AGENT'`,[sessionId,commandId,principal.principal_id,purpose==='messages'?'HUMAN_REPLY':'INTERNAL_NOTE'])).rows[0];
-    if(row&&purpose==='messages')await replyReceiptAuthorization?.({authContext,messageId:row.message_id});
-    return row?{...base,state:'COMMITTED',result:{message_id:row.message_id,outbox_id:row.outbox_id,delivery_ids:row.delivery_ids,created_at:assertLocalDateTime(row.created_at),command_status:'REPLAYED',replayed:true}}:{...base,state:'UNKNOWN'};
+    return readBeforeTransient(async()=>{
+      await query.getConversationDetail({authContext,sessionId});const principal=(await query.getBootstrap({authContext})).principal;
+      const base={session_id:sessionId,client_command_id:commandId};
+      const row=(await pool.query<{message_id:string;outbox_id:string|null;delivery_ids:string[];created_at:unknown}>(`SELECT m.id::text AS message_id,o.id::text AS outbox_id,
+        ARRAY(SELECT d.id::text FROM communication.delivery d WHERE d.outbox_id=o.id ORDER BY d.id) AS delivery_ids,m.created_at
+        FROM communication.message m LEFT JOIN communication.outbox o ON o.message_id=m.id
+        WHERE m.session_id=$1::uuid AND m.client_command_id=$2::uuid AND m.sender_principal_id=$3::uuid
+          AND m.idempotency_scope='AGENT' AND m.purpose=$4 AND m.sender_kind='AGENT'`,[sessionId,commandId,principal.principal_id,purpose==='messages'?'HUMAN_REPLY':'INTERNAL_NOTE'])).rows[0];
+      if(row&&purpose==='messages')await replyReceiptAuthorization?.({authContext,messageId:row.message_id});
+      return row?{...base,state:'COMMITTED',result:{message_id:row.message_id,outbox_id:row.outbox_id,delivery_ids:row.delivery_ids,created_at:assertLocalDateTime(row.created_at),command_status:'REPLAYED',replayed:true}}:{...base,state:'UNKNOWN'};
+    });
   }
   async function deliveries(authContext:WorkbenchAuthContext,sessionId:string):Promise<{items:ConversationWorkspaceDelivery[]}>{
-    await query.getConversationDetail({authContext,sessionId});
-    const rows=await pool.query<Omit<ConversationWorkspaceDelivery,'sent_at'|'created_at'>&{sent_at:unknown;created_at:unknown}>(`SELECT m.id::text AS message_id,m.purpose,d.id::text AS delivery_id,d.status,d.side_effect_state,d.provider AS channel,d.attempt_count,d.last_error_code,d.sent_at,m.created_at
-      FROM communication.message m JOIN communication.outbox o ON o.message_id=m.id JOIN communication.delivery d ON d.outbox_id=o.id
-      WHERE m.session_id=$1::uuid ORDER BY d.updated_at DESC,d.id DESC LIMIT 100`,[sessionId]);
-    return {items:rows.rows.map(row=>({...row,sent_at:row.sent_at===null?null:assertLocalDateTime(row.sent_at),created_at:assertLocalDateTime(row.created_at)}))};
+    return readBeforeTransient(async()=>{
+      await query.getConversationDetail({authContext,sessionId});
+      const rows=await pool.query<Omit<ConversationWorkspaceDelivery,'sent_at'|'created_at'>&{sent_at:unknown;created_at:unknown}>(`SELECT m.id::text AS message_id,m.purpose,d.id::text AS delivery_id,d.status,d.side_effect_state,d.provider AS channel,d.attempt_count,d.last_error_code,d.sent_at,m.created_at
+        FROM communication.message m JOIN communication.outbox o ON o.message_id=m.id JOIN communication.delivery d ON d.outbox_id=o.id
+        WHERE m.session_id=$1::uuid ORDER BY d.updated_at DESC,d.id DESC LIMIT 100`,[sessionId]);
+      return {items:rows.rows.map(row=>({...row,sent_at:row.sent_at===null?null:assertLocalDateTime(row.sent_at),created_at:assertLocalDateTime(row.created_at)}))};
+    });
   }
   return {async handler({request,response,url,authContext,json,readJson,validateWriteRequest}:Context){
     const related=/^\/api\/workbench\/conversations\/([a-f0-9-]{36})\/related-sessions$/iu.exec(url.pathname);
@@ -145,7 +154,10 @@ export function createWorkbenchConversations({pool,query,itemQuery,commands,enab
       invalid(404);
     }
     keys(url,['state','cursor','limit']);
-    const page=await query.listConversations({authContext,state:url.searchParams.get('state') as WorkbenchListState|null??'open',cursor:url.searchParams.get('cursor'),limit:url.searchParams.get('limit')});
-    json(response,200,{items:await enrich(authContext,page.items),next_cursor:page.next_cursor});return true;
+    const result=await readBeforeTransient(async()=>{
+      const page=await query.listConversations({authContext,state:url.searchParams.get('state') as WorkbenchListState|null??'open',cursor:url.searchParams.get('cursor'),limit:url.searchParams.get('limit')});
+      return {items:await enrich(authContext,page.items),next_cursor:page.next_cursor};
+    });
+    json(response,200,result);return true;
   }};
 }

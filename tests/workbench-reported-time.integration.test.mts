@@ -25,11 +25,21 @@ test('detail report time comes from the original chat or initial H5 submission, 
 test('detail and delivery reads recheck current READ after their final database wait',async()=>{
   await withT24Fixture(async f=>{
     const principal=f.principals[0];assert.ok(principal);const http=await t11Http(f),original=f.pool.query;
-    let target:'time'|'delivery'|null='time',hits=0;
+    let target:'time'|'afterSnapshot'|'delivery'|null='time',hits=0;
     f.pool.query=new Proxy(original,{apply(fn,thisArg,args:unknown[]){
-      const value:unknown=Reflect.apply(fn,thisArg,args),sql=typeof args[0]==='string'?args[0]:'';
-      if(target==='time'&&sql.includes("CASE WHEN i.source_provider='STAFF_MANUAL_REPORT'")||target==='delivery'&&sql.includes('FROM communication.ticket_notification_binding b')){
-        target=null;hits++;return Promise.resolve(value).then(async rows=>{await f.pool.query('UPDATE pilot_ticket.pilot_principal SET is_active=false WHERE id=$1::uuid',[principal.id]);return rows;});
+      const sql=typeof args[0]==='string'?args[0]:'';
+      const revoke=()=>f.pool.query('UPDATE pilot_ticket.pilot_principal SET is_active=false WHERE id=$1::uuid',[principal.id]);
+      // Item records, report time and current READ are selected in one final statement.
+      if(target==='time'&&sql.includes("CASE WHEN i.source_provider='STAFF_MANUAL_REPORT'")){
+        target=null;hits++;return revoke().then(()=>Reflect.apply(fn,thisArg,args));
+      }
+      const value:unknown=Reflect.apply(fn,thisArg,args);
+      if(target==='afterSnapshot'&&sql.includes("CASE WHEN i.source_provider='STAFF_MANUAL_REPORT'")){
+        target=null;hits++;return Promise.resolve(value).then(async rows=>{await revoke();return rows;});
+      }
+      if(target==='delivery'&&sql.includes('FROM communication.ticket_notification_binding b')){
+        // Delivery has a separate final READ after this intermediate query.
+        target=null;hits++;return Promise.resolve(value).then(async rows=>{await revoke();return rows;});
       }
       return value;
     }});
@@ -37,6 +47,10 @@ test('detail and delivery reads recheck current READ after their final database 
       const detail=await http.get('/api/workbench/items/ticket/'+f.ticketId);assert.ok([401,403,404].includes(detail.status));await detail.arrayBuffer();assert.equal(hits,1);
       await f.pool.query('UPDATE pilot_ticket.pilot_principal SET is_active=true WHERE id=$1::uuid',[principal.id]);target='delivery';
       const deliveries=await http.get('/api/tickets/'+f.ticketId+'/deliveries');assert.ok([401,403,404].includes(deliveries.status));await deliveries.arrayBuffer();assert.equal(hits,2);
+      await f.pool.query('UPDATE pilot_ticket.pilot_principal SET is_active=true WHERE id=$1::uuid',[principal.id]);target='afterSnapshot';
+      const path='/api/workbench/items/ticket/'+f.ticketId;
+      const authorized=await http.get(path);assert.equal(authorized.status,200);await authorized.arrayBuffer();assert.equal(hits,3);
+      const next=await http.get(path);assert.ok([401,403,404].includes(next.status));await next.arrayBuffer();
     }finally{f.pool.query=original;}
   });
 });

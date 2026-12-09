@@ -61,6 +61,7 @@ export function createP2016ReporterHttp({access,timeline,enabled=false,publicOri
     const match=/^\/api\/reporter\/tickets\/([A-Za-z0-9_-]{32})(\/timeline)?$/u.exec(url.pathname);
     if(request.method==='GET'&&match){
       const input={sessionToken:cookie(request),publicRef:match[1]};
+      if(match[2]&&['cursor','limit'].some(key=>url.searchParams.getAll(key).length>1))failP2016('INPUT_INVALID');
       const result=match[2]?await timeline.timeline({...input,cursor:url.searchParams.get('cursor'),limit:url.searchParams.get('limit')}):await timeline.detail(input);
       const etag='"'+textHashP2016(JSON.stringify(result))+'"';
       json(response,request.headers['if-none-match']===etag?304:200,result,{etag});return true;

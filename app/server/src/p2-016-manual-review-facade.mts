@@ -1,3 +1,4 @@
+import {readBeforeTransient} from './platform/transient-storage-failure.mjs';
 import {retentionLocalSql,type RetentionClock} from './platform/time-contract.mjs';
 import {lockReviewCommandParents} from './workbench-command-parents.mjs';
 import {recheckCommandPermission} from './workbench-realtime-tail.mjs';
@@ -37,7 +38,7 @@ import {readManualReportSource} from './workbench-manual-report-source.mjs';
 import { projectContactJourney,projectDecision } from './p2-015-projections.mjs';
 import { createP2016CommandLedger } from './p2-016-ticket-command-ledger.mjs';
 import { createP2016TicketQuery,ticketPredicateP2016,ticketReadSql,liveReader,currentItemReaderSql,currentReviewRouteSql,readableReviewJourneysSql,REVIEW_JOURNEY_SCOPE_LIMIT } from './p2-016-ticket-query.mjs';
-import { failP2016,guardP2016,exactP2016,uuidP2016,codeP2016,limitP2016,publicP2016,stampP2016,cursorP2016,decodeCursorP2016,textHashP2016,localP2016,transactionP2016 } from './p2-016-domain-contracts.mjs';
+import { failP2016,guardP2016,exactP2016,uuidP2016,codeP2016,limitP2016,publicP2016,stampP2016,cursorP2016,cursorTimestampP2016,decodeCursorP2016,textHashP2016,localP2016,transactionP2016 } from './p2-016-domain-contracts.mjs';
 import {normalizeClosureInput,intakeClosureSnapshot} from './service-closure-records.mjs';
 const ACTIONS: Readonly<Record<FacadeResolutionCode, SafeActionType[]>>=Object.freeze({
   CONFIRM_TICKET_ELIGIBLE:['APPLY_INTAKE_CLASSIFICATION','CREATE_MINIMAL_TICKET'],
@@ -226,24 +227,27 @@ export function createP2016ManualReviewFacade({pool,enabled=false,workspaceEnabl
   }
   return Object.freeze({
     async listManualReviews({authContext,priority=null,cursor=null,limit,status='PENDING'}: { authContext: unknown; priority?: string | null; cursor?: string | null; limit?: unknown; status?: string }) {
-      guardP2016(enabled);if(status!=='PENDING')failP2016();
-      if(priority!==null&&!['LOW','NORMAL','HIGH','URGENT'].includes(priority))failP2016();
-      const principal=await query.principal(authContext),store=storeFor(principal);
-      const decoded=cursor?decodeCursorP2016(cursor,['priority','page']) as { priority: unknown; page: { priority_rank: number; created_at: string; id: string } }:null;
-      if(decoded&&decoded.priority!==priority)failP2016('CURSOR_INVALID');
-      if(decoded){
-        const page=exactP2016(decoded.page,['priority_rank','created_at','id']) as { priority_rank: number; created_at: unknown; id: unknown };
-        if(!Number.isInteger(page.priority_rank)||page.priority_rank<1||page.priority_rank>4)failP2016('CURSOR_INVALID');
-        uuidP2016(page.id);localP2016(page.created_at);
-      }
-      const result=await store.list({transaction:pool,principal,priority:priority as ReviewPriority | null,cursor:decoded?.page??null,limit:limitP2016(limit)});
-      return publicP2016({items:result.items,next_cursor:result.next_cursor?cursorP2016({priority,page:result.next_cursor}):null});
+      return readBeforeTransient(() => query.principal(authContext), async () => {
+        guardP2016(enabled);if(status!=='PENDING')failP2016();
+        if(priority!==null&&!['LOW','NORMAL','HIGH','URGENT'].includes(priority))failP2016();
+        const principal=await query.principal(authContext),store=storeFor(principal);
+        const decoded=cursor?decodeCursorP2016(cursor,['priority','page']) as { priority: unknown; page: { priority_rank: number; created_at: string; id: string } }:null;
+        if(decoded&&decoded.priority!==priority)failP2016('CURSOR_INVALID');
+        if(decoded){
+          const page=exactP2016(decoded.page,['priority_rank','created_at','id']) as { priority_rank: number; created_at: unknown; id: unknown };
+          if(!Number.isInteger(page.priority_rank)||page.priority_rank<1||page.priority_rank>4)failP2016('CURSOR_INVALID');
+          uuidP2016(page.id);cursorTimestampP2016(page.created_at);
+        }
+        const result=await store.list({transaction:pool,principal,priority:priority as ReviewPriority | null,cursor:decoded?.page??null,limit:limitP2016(limit)});
+        return publicP2016({items:result.items,next_cursor:result.next_cursor?cursorP2016({priority,page:result.next_cursor}):null});
+      });
     },
     canonicalItem,
     async manualReviewReceipt({authContext,reviewId:inputReview,commandId:inputCommand}:{authContext:unknown;reviewId:unknown;commandId:unknown}):Promise<ReviewReceipt>{
       guardP2016(enabled);guardP2016(workspaceEnabled&&draftRecoveryEnabled);
       const reviewId=uuidP2016(inputReview),commandId=uuidP2016(inputCommand);
-      return transactionP2016(pool,async transaction=>{
+      const finalRead=async()=>materialFor(await detail({authContext,reviewId}),pool);
+      return readBeforeTransient(finalRead,()=>transactionP2016(pool,async transaction=>{
         await transaction.query('SET TRANSACTION READ ONLY');
         const context=await detail({authContext,reviewId,transaction});
         await materialFor(context,transaction);
@@ -264,27 +268,39 @@ export function createP2016ManualReviewFacade({pool,enabled=false,workspaceEnabl
           }
         }catch{failP2016('ACTION_FAILED',503);}
         failP2016('ACTION_FAILED',503);
-      });
+      }));
     },
     async getManualReviewDetail(input: DetailInput) {
-      guardP2016(enabled);const {review,principal,store}=await detail(input),transaction=input.transaction??pool;
-      const report=await webReportForIntake(transaction,review.service_intake_id,input.clock);
-      if(!workspaceEnabled)return publicP2016({...review,...(report?{web_report:report}:{}),allowed_resolutions:Object.keys(ACTIONS),unsupported_resolutions:['LINK_EXISTING_JOURNEY']});
-      const material=await materialFor({review,principal,store},transaction,input.clock);
-      const manual=manualSourceEnabled&&material.material_basis.source_kind==='MANUAL'?await readManualReportSource(transaction,review.service_intake_id,input.clock):null;
-      const allowed=review.status!=='PENDING'?[]:material.material_basis.stale?['CANCEL_REVIEW']:Object.keys(ACTIONS);
-      return publicP2016({...review,...(report?{web_report:report}:{}),...(manual?{manual_report:manual.report}:{}),...material,canonical_item:await canonicalItem(input),allowed_resolutions:allowed,unsupported_resolutions:['LINK_EXISTING_JOURNEY']});
+      const currentRead=()=>workspaceEnabled?canonicalItem({authContext:input.authContext,reviewId:input.reviewId,clock:'physical'}):
+        detail({authContext:input.authContext,reviewId:input.reviewId});
+      async function readDetail(){
+        guardP2016(enabled);const {review,principal,store}=await detail(input),transaction=input.transaction??pool;
+        const report=await webReportForIntake(transaction,review.service_intake_id,input.clock);
+        if(!workspaceEnabled)return publicP2016({...review,...(report?{web_report:report}:{}),allowed_resolutions:Object.keys(ACTIONS),unsupported_resolutions:['LINK_EXISTING_JOURNEY']});
+        const material=await materialFor({review,principal,store},transaction,input.clock);
+        const manual=manualSourceEnabled&&material.material_basis.source_kind==='MANUAL'?await readManualReportSource(transaction,review.service_intake_id,input.clock):null;
+        const allowed=review.status!=='PENDING'?[]:material.material_basis.stale?['CANCEL_REVIEW']:Object.keys(ACTIONS);
+        return publicP2016({...review,...(report?{web_report:report}:{}),...(manual?{manual_report:manual.report}:{}),...material,canonical_item:await canonicalItem(input),allowed_resolutions:allowed,unsupported_resolutions:['LINK_EXISTING_JOURNEY']});
+      }
+      // A composing transaction owns its rollback and the full route's recheck.
+      return input.transaction?readDetail():readBeforeTransient(currentRead,readDetail);
     },
     async journey({authContext,journeyId,part=null}: { authContext: unknown; journeyId: unknown; part?: string | null }) {
-      const principal=await query.principal(authContext),predicate=ticketPredicateP2016(principal,2);
-      const q=await pool.query<JourneyProjectionRow>(`SELECT j.* FROM intake.contact_journey j LEFT JOIN pilot_ticket.ticket t ON t.id=j.linked_ticket_id
-        WHERE j.id=$1::uuid AND ${predicate.sql}`,[uuidP2016(journeyId),...predicate.values]);
-      if(q.rowCount!==1)failP2016('NOT_FOUND',404);
-      if(part===null)return projectContactJourney(q.rows[0] as JourneyProjectionRow);
-      if(part==='legs')return publicP2016((await pool.query(`SELECT id::text,journey_id::text,leg_ordinal,leg_type,source_intake_id::text,
-        conversation_session_id::text,status,row_version::text,opened_at,closed_at FROM intake.channel_leg WHERE journey_id=$1::uuid ORDER BY leg_ordinal LIMIT 100`,[journeyId])).rows);
-      if(part==='decisions')return publicP2016((await pool.query<DecisionRow>('SELECT * FROM intake.deterministic_decision WHERE journey_id=$1::uuid ORDER BY decision_ordinal LIMIT 100',[journeyId])).rows.map(projectDecision));
-      failP2016();
+      async function currentJourney(){
+        const principal=await query.principal(authContext),predicate=ticketPredicateP2016(principal,2);
+        const q=await pool.query<JourneyProjectionRow>(`SELECT j.* FROM intake.contact_journey j LEFT JOIN pilot_ticket.ticket t ON t.id=j.linked_ticket_id
+          WHERE j.id=$1::uuid AND ${predicate.sql}`,[uuidP2016(journeyId),...predicate.values]);
+        if(q.rowCount!==1)failP2016('NOT_FOUND',404);
+        return q.rows[0] as JourneyProjectionRow;
+      }
+      return readBeforeTransient(currentJourney,async()=>{
+        const journey=await currentJourney();
+        if(part===null)return projectContactJourney(journey);
+        if(part==='legs')return publicP2016((await pool.query(`SELECT id::text,journey_id::text,leg_ordinal,leg_type,source_intake_id::text,
+          conversation_session_id::text,status,row_version::text,opened_at,closed_at FROM intake.channel_leg WHERE journey_id=$1::uuid ORDER BY leg_ordinal LIMIT 100`,[journeyId])).rows);
+        if(part==='decisions')return publicP2016((await pool.query<DecisionRow>('SELECT * FROM intake.deterministic_decision WHERE journey_id=$1::uuid ORDER BY decision_ordinal LIMIT 100',[journeyId])).rows.map(projectDecision));
+        failP2016();
+      });
     },
     async resolveManualReviewInTransaction({authContext,reviewId,body,transaction,afterResolution,creationResolverTeamId}:{authContext:unknown;reviewId:unknown;body:unknown;transaction:PostgresTransaction;afterResolution?:(result:ManualReviewCurrentResult)=>Promise<void>;creationResolverTeamId?:string}):Promise<ManualReviewCurrentResult>{
       const normalized=normalizeResolution(reviewId,body),context=await authorizeResolution(authContext,reviewId,transaction);

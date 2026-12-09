@@ -1,3 +1,4 @@
+import {readBeforeTransient} from './platform/transient-storage-failure.mjs';
 import type {IncomingMessage} from 'node:http';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {P2016TicketQuery} from './p2-016-ticket-query.mjs';
@@ -122,7 +123,7 @@ export function createWorkbenchPersonalRead({pool,query,reviews,manualReviewEnab
   async function ready(tx:PostgresTransaction){if(!await personalReadSchemaReady(tx))failP2016('ACTION_FAILED',503);}
   return Object.freeze({
     async page(input:ItemInput&{cursor?:unknown;limit?:unknown}):Promise<PersonalReadPage>{
-      guardP2016(enabled);return transactionP2016(pool,async tx=>{
+      guardP2016(enabled);return readBeforeTransient(()=>authorize(pool,input),()=>transactionP2016(pool,async tx=>{
         await tx.query('SET TRANSACTION READ ONLY');await ready(tx);const c=await authorize(tx,input),n=limitP2016(input.limit??'50');
         const cursor=input.cursor?decodeCursorP2016(input.cursor,['scope','after_kind','after_id']):null;
         if(cursor&&cursor.scope!==c.scope)failP2016('CURSOR_INVALID');
@@ -130,7 +131,7 @@ export function createWorkbenchPersonalRead({pool,query,reviews,manualReviewEnab
         const rows=await sources(tx,c,cursor?{kind:cursor.after_kind as PersonalReadSourceKind,id:uuidP2016(cursor.after_id)}:null,n),visible=rows.slice(0,n),last=visible.at(-1);
         const positions:PersonalReadPosition[]=visible.map(row=>({source_key:sourceKey(row.source_kind,row.intake_id),source_kind:row.source_kind,last_read_position:personalReadRevision(row.last_read_position,true),latest_position:personalReadRevision(row.latest_position),row_version:personalReadRevision(row.row_version,true),has_unread_material:BigInt(row.latest_position)>BigInt(row.last_read_position)}));
         return {canonical_item:c.canonical,sources:positions,next_cursor:rows.length>n&&last?cursorP2016({scope:c.scope,after_kind:last.source_kind,after_id:last.intake_id}):null};
-      });
+      }));
     },
     async perform(input:ItemInput&{command:unknown}):Promise<PersonalReadAcknowledgement>{
       guardP2016(enabled);const command=personalReadCommand(input.command);
@@ -160,7 +161,7 @@ export function createWorkbenchPersonalRead({pool,query,reviews,manualReviewEnab
       });
     },
     async receipt(input:ItemInput&{commandId:unknown}):Promise<PersonalReadReceipt>{
-      guardP2016(enabled);return transactionP2016(pool,async tx=>{
+      guardP2016(enabled);return readBeforeTransient(()=>transactionP2016(pool,async tx=>{
         await tx.query('SET TRANSACTION READ ONLY');await ready(tx);const c=await authorize(tx,input),commandId=uuidP2016(input.commandId),r=readable(c);
         const receipt=(await tx.query<{result_snapshot:unknown}>(r.sql+`SELECT l.result_snapshot FROM pilot_ticket.ticket_command_receipt l JOIN readable r ON r.id=l.source_intake_id
           JOIN intake.service_intake i ON i.id=r.id LEFT JOIN intake.web_request_binding b ON b.intake_id=r.id
@@ -169,7 +170,7 @@ export function createWorkbenchPersonalRead({pool,query,reviews,manualReviewEnab
               OR ($10::boolean AND i.source_provider='STAFF_MANUAL_REPORT' AND i.manual_report_snapshot IS NOT NULL)
               OR (i.source_provider='WECOM_AIBOT' AND EXISTS(SELECT 1 FROM intake.service_intake_message rel JOIN channel.message_inbox m ON m.id=rel.channel_message_id WHERE rel.intake_id=i.id AND m.retention_until>platform.local_now())))`,[...r.values,PURPOSE+':'+c.principal.principal_id,commandId,PURPOSE,manualSourceEnabled])).rows[0];
         return receipt?{client_command_id:commandId,state:'COMMITTED',result:{...acknowledgement(receipt.result_snapshot),replayed:true}}:{client_command_id:commandId,state:'UNKNOWN'};
-      });
+      }));
     },
   });
 }

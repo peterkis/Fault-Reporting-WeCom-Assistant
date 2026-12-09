@@ -76,7 +76,17 @@ export function guard(enabled: unknown){if(enabled!==true)fail('DISABLED',503);}
 export function limit(v: unknown,maximum=100){if(v===undefined||v===null)return 30;if(!['number','string'].includes(typeof v))fail('LIMIT_INVALID');if(typeof v==='string'&&!/^[1-9][0-9]{0,2}$/u.test(v))fail('LIMIT_INVALID');const n=Number(v);if(!Number.isInteger(n)||n<1||n>maximum)fail('LIMIT_INVALID');return n;}
 export function flags(input: unknown={}): P2012Flags{const keys=['INCIDENT_CORRELATION_ENABLED','INCIDENT_PUBLIC_NOTICE_ENABLED','INCIDENT_PRIVATE_NOTICE_ENABLED'],v=exact(input,keys,[]),out: Record<string, boolean>={};for(const k of keys){if(v[k]!==undefined&&![true,false,'true','false'].includes(v[k] as boolean | string))fail('FLAG_INVALID',503);out[k]=v[k]===true||v[k]==='true';}return frozen(out) as P2012Flags;}
 export const cursor=(v: unknown)=>Buffer.from(JSON.stringify(snapshot(v))).toString('base64url');
-export function decodeCursor(v: unknown,keys: readonly string[]){try{if(typeof v!=='string'||v.length>2048)fail();const p=exact(JSON.parse(Buffer.from(v,'base64url').toString('utf8')),keys);if(cursor(p)!==v)fail();return p;}catch{fail('CURSOR_INVALID');}}
+export function decodeCursor(v: unknown,keys: readonly string[]){
+  try {
+    if(typeof v!=='string'||v.length>2048)fail();
+    const p=exact(JSON.parse(Buffer.from(v,'base64url').toString('utf8')),keys);
+    if(cursor(p)!==v)fail();
+    if(Object.hasOwn(p,'id'))uuid(p.id);
+    if(Object.hasOwn(p,'at'))assertLocalDateTime(p.at);
+    if(Object.hasOwn(p,'ordinal'))version(p.ordinal); // Incident event ordinals are BIGINT decimal strings.
+    return p;
+  } catch { fail('CURSOR_INVALID'); }
+}
 export async function transaction<T>(pool: PostgresPool,run: (tx: PostgresTransaction) => Promise<T>): Promise<T>{const tx=await pool.connect();let destroy=false;try{await tx.query('BEGIN');await tx.query("SET LOCAL lock_timeout='5s'");const r=await run(tx);await tx.query('COMMIT');return r;}catch(e){try{await tx.query('ROLLBACK');}catch{destroy=true;}throw e;}finally{tx.release(destroy);}}
 export function normalizeCommand(input: unknown): NormalizedIncidentCommand{
   const base=['action','client_command_id','reason_code'];

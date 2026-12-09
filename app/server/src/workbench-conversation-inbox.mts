@@ -1,3 +1,4 @@
+import {readBeforeTransient} from './platform/transient-storage-failure.mjs';
 import {createHmac,timingSafeEqual} from 'node:crypto';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {WorkbenchAuthorizationAdapter,WorkbenchPrincipal} from './p2-006-workbench-authorization.mjs';
@@ -5,7 +6,7 @@ import type {WorkbenchAuthContext} from './p2-006-workbench-query.mjs';
 import type {createWeComWorkbenchAuthentication} from './p2-016-workbench-wecom-auth.mjs';
 import type {ConversationWorkspaceDelivery} from '../../../contracts/workbench_conversation_workspace_contracts.js';
 import type {ConversationInboxState,ConversationInboxSource,ConversationInboxPage,ConversationInboxEntry,ConversationInboxSummary,ConversationChatEntry,ConversationRelatedPage,ConversationSourceBadge,ConversationChatItemPage,ConversationChatDeliveryPage} from '../../../contracts/workbench_conversation_inbox_contracts.js';
-import {WorkbenchError,WORKBENCH_ERROR_CODES} from './p2-006-workbench-query.mjs';
+import {conversationSequence,WorkbenchError,WORKBENCH_ERROR_CODES} from './p2-006-workbench-query.mjs';
 import {transactionP2016,uuidP2016} from './p2-016-domain-contracts.mjs';
 import {assertLocalDateTime} from './platform/time-contract.mjs';
 import {GROUP_REF_SQL} from './workbench-source-groups.mjs';
@@ -51,8 +52,15 @@ export function createConversationInbox({pool,authorization,enabled=false,identi
       return {v:2,binding:c.binding,criteria:c.criteria,scope:c.scope,at:assertLocalDateTime(c.at),anchor:uuidP2016(c.anchor)};
     }catch{invalid(WORKBENCH_ERROR_CODES.cursorInvalid);}
   }
-  async function read<T>(auth:WorkbenchAuthContext,body:(p:WorkbenchPrincipal,params:Params)=>ReadQuery):Promise<{rows:T[];principal:WorkbenchPrincipal;scope:string}>{
-    guard();return transactionP2016(pool,async tx=>{
+  async function read<T>(auth:WorkbenchAuthContext,body:(p:WorkbenchPrincipal,params:Params)=>ReadQuery,sessionId?:string):Promise<{rows:T[];principal:WorkbenchPrincipal;scope:string}>{
+    guard();
+    const currentRead=()=>select((p,params)=>({
+      prefix:relation(p,params),
+      anchor:sessionId===undefined?'TRUE':'EXISTS(SELECT 1 FROM eligible WHERE session_id='+params.add(uuidP2016(sessionId),'::text')+')',
+      sql:'SELECT 1 WHERE FALSE',
+    }));
+    return readBeforeTransient(currentRead,()=>select(body));
+    function select(build:typeof body){return transactionP2016(pool,async tx=>{
       await tx.query('SET TRANSACTION READ ONLY');await tx.query("SET LOCAL statement_timeout='2000ms'");
       const p=await authorization.resolvePrincipal(auth,{queryable:tx});if(!p)invalid(WORKBENCH_ERROR_CODES.forbidden,403);
       const sourceGroups=(await tx.query<{present:boolean}>("SELECT to_regclass('workbench.source_group_name') IS NOT NULL AS present")).rows[0]?.present===true;
@@ -63,7 +71,7 @@ export function createConversationInbox({pool,authorization,enabled=false,identi
       // Keep the expiry bind in the query when adding the real Session fence.
       // Replacing it leaves an untyped parameter hole under PostgreSQL Parse.
       if(currentSessionPredicate){const s=currentSessionPredicate(auth,p.principal_id,params.values.length+1);params.values.push(...s.values);sessionSql='('+sessionSql+') AND ('+s.sql+')';}
-      const spec=body(p,params);
+      const spec=build(p,params);
       const scopeRelation=spec.scope===true?'eligible':spec.scope;
       const scopeSql=scopeRelation?`(SELECT encode(sha256(convert_to(COALESCE(string_agg(session_id,',' ORDER BY session_id),''),'UTF8')),'hex') FROM ${scopeRelation})`:"''::text";
       const cursorSql=spec.cursorScope===undefined?(spec.cursor??'TRUE'):`(${spec.cursor??'TRUE'}) AND ${scopeSql}=${params.add(spec.cursorScope)}`;
@@ -77,7 +85,7 @@ export function createConversationInbox({pool,authorization,enabled=false,identi
       if(!proof?.authenticated)invalid(WORKBENCH_ERROR_CODES.unauthenticated,401);if(!proof.scope_valid)invalid(WORKBENCH_ERROR_CODES.cursorInvalid);
       if(!proof.anchor_valid)invalid(WORKBENCH_ERROR_CODES.notFound,404);if(!proof.cursor_valid)invalid(WORKBENCH_ERROR_CODES.cursorInvalid);
       return {rows:proof.items,principal:p,scope:proof.readable_scope};
-    });
+    });}
   }
   function relation(p:WorkbenchPrincipal,params:Params,filterDeliveryException=false){
     const access=authorization.sessionAccessPredicate(p,{start:params.values.length+1,ticketAlias:'tk'});params.values.push(...access.values);
@@ -132,7 +140,7 @@ export function createConversationInbox({pool,authorization,enabled=false,identi
   }
   async function detail(auth:WorkbenchAuthContext,id:string,url?:URL):Promise<ConversationChatEntry>{
     guard();if(url)keys(url,['view','include_waiting_since']);const includeWaiting=url?includeWaitingSince(url):false;
-    const result=await read<SessionRow>(auth,(p,v)=>({prefix:relation(p,v),sql:'SELECT * FROM eligible WHERE session_id='+v.add(uuidP2016(id),'::text')}));
+    const result=await read<SessionRow>(auth,(p,v)=>({prefix:relation(p,v),sql:'SELECT * FROM eligible WHERE session_id='+v.add(uuidP2016(id),'::text')}),id);
     const row=result.rows[0];if(!row)invalid(WORKBENCH_ERROR_CODES.notFound,404);return entry(row,result.principal,includeWaiting);
   }
   async function summary(auth:WorkbenchAuthContext,url:URL):Promise<ConversationInboxSummary>{
@@ -221,7 +229,7 @@ export function createConversationInbox({pool,authorization,enabled=false,identi
       }
       return {prefix,anchor,cursor:valid,scope:'contact_sessions',...(cursor?{cursorScope:cursor.scope}:{}),sql:`SELECT * FROM contact_sessions
         ${boundary} ORDER BY last_activity_at DESC,session_id DESC LIMIT ${v.add(limit+1)}`};
-    });
+    },id);
     const rows=result.rows.slice(0,limit),last=rows.at(-1);
     return {items:rows.map(r=>entry(r,result.principal,includeWaiting)),next_cursor:result.rows.length>limit&&last?encode({v:2,binding:binding(auth,result.principal),criteria,scope:result.scope,at:last.last_activity_at,anchor:last.session_id}):null};
   }
@@ -229,7 +237,7 @@ export function createConversationInbox({pool,authorization,enabled=false,identi
     guard();keys(url,['view','before_sequence','after_sequence','limit']);
     const before=url.searchParams.get('before_sequence'),after=url.searchParams.get('after_sequence'),limit=integer(url.searchParams.get('limit'),50,200);
     if(before!==null&&after!==null)invalid();
-    for(const sequence of [before,after])if(sequence!==null&&(!/^(0|[1-9][0-9]{0,18})$/u.test(sequence)||BigInt(sequence)>9223372036854775807n))invalid();
+    for(const sequence of [before,after])if(sequence!==null)conversationSequence(sequence);
     const result=await read<ConversationChatItemPage['items'][number]>(auth,(p,v)=>{
       const base=relation(p,v),boundary=before!==null?' AND item.sequence_no<'+v.add(before,'::bigint'):after!==null?' AND item.sequence_no>'+v.add(after,'::bigint'):'';
       const session=v.add(uuidP2016(id));
@@ -275,7 +283,7 @@ export function createConversationInbox({pool,authorization,enabled=false,identi
           AND (item.visibility IN ('EXTERNAL','INTERNAL') OR 'ADMIN'=ANY($3::text[]))
           AND (COALESCE(binding.source_type,item.source_type)<>'COMMUNICATION_MESSAGE' OR m.id IS NOT NULL)
           ${boundary} ORDER BY item.sequence_no ${after!==null?'ASC':'DESC'} LIMIT ${v.add(limit+1)}`};
-    });
+    },id);
     const items=result.rows.slice(0,limit);if(after===null)items.reverse();
     return {session_id:id,items,before_sequence:items[0]?.sequence_no??null,after_sequence:items.at(-1)?.sequence_no??null,has_more:result.rows.length>limit};
   }
@@ -296,7 +304,7 @@ export function createConversationInbox({pool,authorization,enabled=false,identi
         CASE WHEN d.sent_at IS NOT NULL THEN to_char(d.sent_at,'YYYY-MM-DD HH24:MI:SS') END AS sent_at,to_char(m.created_at,'YYYY-MM-DD HH24:MI:SS') AS created_at
         ${eligible} ${cursor?'AND d.id<'+v.add(cursor.anchor,'::uuid'):''}
         ORDER BY d.id DESC LIMIT ${v.add(limit+1)}`};
-    });
+    },id);
     const rows=result.rows.slice(0,limit),last=rows.at(-1);
     return {items:rows,next_cursor:result.rows.length>limit&&last?encode({v:2,binding:binding(auth,result.principal),criteria,scope:result.scope,at:last.created_at,anchor:last.delivery_id}):null};
   }
