@@ -1,6 +1,6 @@
 # 卡 42D · 数据库与查询验收证据
 
-2026-12-09 首轮采集时，GitHub `main`、本地制品及首次 CI full 的提交均为 `e1437deaaa95416541b405a406052bfdcc924386`。**2026-12-10 已在该提交补采新旧 SQL 对拍与静默 P50/P95（Mac 代理）。三次 CI full 均失败，剩余失败均为 main 既有问题。** 本地采集使用 Node 24.18.0、Homebrew PostgreSQL 18.6 和合成数据。
+2026-12-09 首轮采集时，GitHub `main`、本地制品及首次 CI full 的提交均为 `e1437deaaa95416541b405a406052bfdcc924386`。**2026-12-10 已在该提交补采新旧 SQL 对拍与静默 P50/P95（Mac 代理）。四次 CI full 均失败，剩余失败均为 main 既有问题。** 本地采集使用 Node 24.18.0、Homebrew PostgreSQL 18.6 和合成数据。
 
 | 42D 要求 | 证据文件 | 来源提交与 PG 版本 | 42D 状态 |
 | --- | --- | --- | --- |
@@ -31,6 +31,8 @@ ARCH-006 用例 2、3 仍因 YXX 范围漂移失败（固定 49 个 SQL 文件�
 编排者在 macOS 快照中运行其余 266 个浏览器、Chrome 驱动及 `p2_015_*` 套件（Mac 仅作代理，部署目标为 Windows 10/11）：247 个通过；19 个在 main `e1437dea` 上以相同首个失败用例复现，属既有失败，由 [#270](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/issues/270) 跟踪。`wbint-t17-manual-authority` 偶发等待超时，main 与分支均可复现（main 10 次失败 2 次，分支 11 次失败 4 次），同样由 #270 跟踪。
 
 第三次 CI full 48425425641（`d577ad43`）仍失败，但 42 卡引入的失败均已消失。Windows 桌面片首次在原生 PostgreSQL 18.7 上通过：三个 Windows 专属套件分别为 1、26、23 个用例，登记数与 TAP 数一致，打包完成。Ubuntu 四片各停在一个 main 上已有的失败：第 1 片 `t04-self-handling.browser`（#270），第 2 片 `p1-008-first-acknowledgement`（#267），第 3 片 ARCH-006 40/42（#268），第 4 片 `p2-012-client-contract-review` 找不到 `tsc`（#271）。Ubuntu 结构工具报 `CURRENT_SCOPE_INVALID`（#268）。Windows 结构工具两次运行均在 `batches.test` 的两个 360 秒子进程上超时，main `e1437dea` 的 full 同样超时，仅较快的 `7b456ff9` 跑机通过，由 #271 跟踪。分片遇首个失败即停，同片后续文件本次未执行。全量汇总因上游失败提前退出，五份回执的核验尚未在 CI 上取证。#271 的两项已在本分支修复：P2-012 改用项目固定的 TypeScript 5.9.3（经 `process.execPath`，不依赖 PATH）；Windows 批处理子进程仅在 Windows `full` 下放宽至 11 分钟、作业上限 50 分钟，其余模式保持 360 秒与 40 分钟。本地已通过，托管 Windows 待下次 full 取证。[第三次 CI 运行](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/actions/runs/48425425641) · [Issue #271](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/issues/271)
+
+第四次 CI full 48474762494（`68e291fa`）仍失败，所有失败都来自 main 上已有的问题。Windows 桌面片再次通过。Windows 结构工具的 `batches.test` 全部通过，包括原先超时的改名和包装器子进程，所以 #271 的 Windows 超时修复已在托管跑机上取证。两个结构工具作业的测试全部通过，制品校验也通过，最后都只停在 SS010 `CURRENT_SCOPE_INVALID`（#268）。本次分片顺序与第三次不同，四片各停在一个既有失败上。第 1 片停在 `t04-self-handling.browser` 的 2/6（#270），第 2 片停在 ARCH-006 的 40/42（#268），第 3 片停在 `p1-008-first-acknowledgement`（#267），第 4 片停在 `p2-g2-direct-leg` 的 4/5（#267 已列）。`p2-g2-direct-leg` 用例 5 期望受理后新增 1 条 PERSON 投递，实际为 0。编排者在 main `e1437dea` 快照上复跑，以同一断言复现。`p2-012-client-contract-review` 本次排在停止点之后，没有执行，它在托管跑机上的结果仍待取证。全量汇总再次因上游失败提前退出。[第四次 CI 运行](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/actions/runs/48474762494) · [Issue #267](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/issues/267)
 
 825 个路由入口中有 824 个 current，另有 1 个历史入口。第三轮复用 PR 的 Windows 桌面路由，Ubuntu 四片各选 206、205、205、205 个文件，Windows 承接 Electron 集成和两个登录图形入口，归集器要求五份回执恰好覆盖这 824 个路径。全量清单包含下列 18/18 个 36A–39C 套件，以及 18/18 个 `tests/card42*.test.mts`。UI 套件中 14 个使用 Chrome、3 个为单元测试、1 个为 PG 集成测试。卡 38 已延后。[首轮失败、清单差异与分片核验](42d-full-selection.txt) · [选择器](../../../../tools/ts-migration/current-acceptance.mts) · [显式清单](../../../../plans/yxx-current-readiness-acceptance.v2.json)
 
@@ -75,7 +77,7 @@ node .build/runtime/app/server/scripts/perf-board.mjs --check-evidence "$out"
 
 ## 待办与负责人
 
-- **编排者、CI 维护者**在 #267–#271 修复后重跑 full，回填各分片后续文件、全量汇总的五份回执核验、UI、卡 42 及对拍结果。Windows 两个 360 秒子进程超时见 #271。
+- **编排者、CI 维护者**在 #267–#271 修复后重跑 full，回填各分片后续文件、全量汇总的五份回执核验、UI、卡 42 及对拍结果。#271 的 Windows 超时已在第四次 full 取证，P2-012 待取证。
 - **CI 维护者**在下次 `certify` 运行时处理原四分片合同中的平台冲突。Ubuntu 第 3 片仍安排 Windows 专属 Electron 入口，该入口会因平台跳过而使分片失败。
 - **42A 查询负责人**跟进 Windows 请求延迟：i7-1260P 上 6/8 个受控场景超出 75 ms，Peter 已接受，不阻塞上线。i3/i5 目标机尚未实测，预计不会更快。跟踪近期文本搜索的双计划。全年子串搜索单列，本机 `pg_jit_available()=false`，LLVM 环境与目标机器仍须分别取证。[#229](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/issues/229)
 - **42B Worker 维护者**更新 S5 采集器的锁语句标签与顺序后，方可重采同一 S5 夹具的 077/079 成对比较。42D 已附现行 SQL 的默认计划。[S5 采集入口](../../../../tests/helpers/skip-locked-claims-explain.mts)
