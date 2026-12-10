@@ -1,0 +1,35 @@
+TAP version 13
+# T06_TEMPORARY_RESTORE {"actual_503":true,"encrypted_before_count":1,"encrypted_after_count":1}
+# T06_BROWSER_DIAGNOSTIC {"file":"/var/folders/d3/mkb5svlx6r32xdhb9tjj_km40000gn/T/t06-restoration-boundary-diagnostic-2f433916-18c3-44de-8022-cf61cbb597d8.json"}
+# WEB01_BROWSER {"api":"REAL_LOOPBACK_HTTP_PG","staff_handler":true,"safe_explicit_choices":true,"screenshots":[{"file":"/var/folders/d3/mkb5svlx6r32xdhb9tjj_km40000gn/T/web01-ui-9856a078-704e-4500-995d-b64e4525e927/new-detail-1280.png","width":1280,"height":900,"sha256":"5ce891953cdd91e40da840eaf1794768344cf38adfebc70b98cfa05e329fd6b7"},{"file":"/var/folders/d3/mkb5svlx6r32xdhb9tjj_km40000gn/T/web01-ui-9856a078-704e-4500-995d-b64e4525e927/new-detail-page-1280.png","width":1280,"height":900,"sha256":"719617f908d2d1cf2cb7010461cc60d46474b99e880bd8675623e765cfb4c309"}]}
+# Subtest: production assignment preserves safe explicit choices at temporary-selector-503
+ok 1 - production assignment preserves safe explicit choices at temporary-selector-503
+  ---
+  duration_ms: 3146.591625
+  type: 'test'
+  ...
+# T06_BROWSER_DIAGNOSTIC {"file":"/var/folders/d3/mkb5svlx6r32xdhb9tjj_km40000gn/T/t06-restoration-boundary-diagnostic-9bb9e297-4b6b-4f07-8ea2-732bb5158541.json"}
+# WEB01_BROWSER {"api":"REAL_LOOPBACK_HTTP_PG","staff_handler":true,"safe_explicit_choices":true,"screenshots":[{"file":"/var/folders/d3/mkb5svlx6r32xdhb9tjj_km40000gn/T/web01-ui-e625a3d8-6863-44f4-baa6-805620fd71af/new-detail-1280.png","width":1280,"height":900,"sha256":"f6e2ff81e0a785398e110029a529c30f88b328f260bb2b56ec3384b2a14c591f"},{"file":"/var/folders/d3/mkb5svlx6r32xdhb9tjj_km40000gn/T/web01-ui-e625a3d8-6863-44f4-baa6-805620fd71af/new-detail-page-1280.png","width":1280,"height":900,"sha256":"ece197c471adbecc6b6d95abea1d099e6435b7fb863a9ab1185d8a4e951d4652"}]}
+# Subtest: production assignment preserves safe explicit choices at selected-session-revoked
+ok 2 - production assignment preserves safe explicit choices at selected-session-revoked
+  ---
+  duration_ms: 2594.70125
+  type: 'test'
+  ...
+# T06_BROWSER_DIAGNOSTIC {"file":"/var/folders/d3/mkb5svlx6r32xdhb9tjj_km40000gn/T/t06-restoration-boundary-diagnostic-81bc6fa6-e034-4c82-b0fd-51d337803629.json"}
+# WEB01_BROWSER {"api":"REAL_LOOPBACK_HTTP_PG","staff_handler":true,"safe_explicit_choices":true,"screenshots":[{"file":"/var/folders/d3/mkb5svlx6r32xdhb9tjj_km40000gn/T/web01-ui-38edf9fc-96ca-4427-89ed-4d702427eeee/new-detail-1280.png","width":1280,"height":900,"sha256":"712672e328eb645617180bf356dda5200e083b037b99e9cf850d3d0f89a1eb03"},{"file":"/var/folders/d3/mkb5svlx6r32xdhb9tjj_km40000gn/T/web01-ui-38edf9fc-96ca-4427-89ed-4d702427eeee/new-detail-page-1280.png","width":1280,"height":900,"sha256":"0c027ab53709e76b603cc62770ecd0bc3457ca0ae504f0db436528baccb9d1cf"}]}
+# Subtest: production assignment preserves safe explicit choices at version-conflict
+ok 3 - production assignment preserves safe explicit choices at version-conflict
+  ---
+  duration_ms: 2521.940917
+  type: 'test'
+  ...
+1..3
+# tests 3
+# suites 0
+# pass 3
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 8440.864292

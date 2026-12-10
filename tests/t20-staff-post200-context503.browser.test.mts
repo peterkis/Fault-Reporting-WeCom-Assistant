@@ -8,6 +8,7 @@ import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {launchSystemBrowser,closeBrowserTestResources} from './helpers/p2-006-browser-harness.mjs';
 import {withT11Fixture,t11Http,t11NewTicket} from './helpers/t11-completion-fixture.mjs';
+import {assertReadOnlyWorkbenchControl,observeReadOnlyWorkbenchState} from './helpers/heroui-workbench-controls.mjs';
 import {createP2016Runtime} from '../app/server/src/p2-016-runtime.mjs';
 type Browser=NonNullable<Awaited<ReturnType<typeof launchSystemBrowser>>>;
 
@@ -28,11 +29,14 @@ test('production HANDLER retains original reopen UUID when a delivered POST200 i
    await tab.waitFor("document.querySelector('.ticket-reopen')?.textContent.includes('工单版本')&&document.querySelector('#reopen-reason')?.matches(':disabled')===false");
    const ticketPath='/api/tickets/'+ticketId;
    // Existing native-CDP/fetch tracer: real POST is never mocked/lost; one later read fault is controlled.
-   await tab.evaluate(`(()=>{const original=globalThis.fetch;globalThis.__t20Posts=[];globalThis.__t20Reads=[];globalThis.__t20Faults=[];let afterPost=false,injected=false;
-    globalThis.fetch=async(path,options)=>{const target=String(path);if(options?.method==='POST'){const response=await original(path,options);const body=await response.clone().json();globalThis.__t20Posts.push({path:target,input:JSON.parse(options.body),status:response.status,response:body});if(target===${JSON.stringify(ticketPath+'/reopen')}&&response.status===200)afterPost=true;return response;}
+   await tab.evaluate(`(()=>{const original=globalThis.fetch;globalThis.__t20PostAttempts=0;globalThis.__t20Posts=[];globalThis.__t20Reads=[];globalThis.__t20Faults=[];let afterPost=false,injected=false;
+    globalThis.fetch=async(path,options)=>{const target=String(path);if(options?.method==='POST'){globalThis.__t20PostAttempts++;const response=await original(path,options);const body=await response.clone().json();globalThis.__t20Posts.push({path:target,input:JSON.parse(options.body),status:response.status,response:body});if(target===${JSON.stringify(ticketPath+'/reopen')}&&response.status===200)afterPost=true;return response;}
      const response=await original(path,options);globalThis.__t20Reads.push({path:target,status:response.status,...(target.includes('/reopen/commands/')?{state:(await response.clone().json()).state}:{})});
      if(afterPost&&!injected&&target===${JSON.stringify(ticketPath)}){injected=true;const body={error:{code:'P2_016_ACTION_FAILED',retryable:true}};globalThis.__t20Faults.push({path:target,actual_http_status:response.status,injected_client_status:503,body});return new Response(JSON.stringify(body),{status:503,headers:{'content-type':'application/json'}});}return response;};})()`);
    await tab.evaluate("(()=>{const input=document.querySelector('#reopen-reason');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,'已核实同一故障仍需要工作人员处理');input.dispatchEvent(new Event('input',{bubbles:true}));})()");
+   const reopenButton='[data-action=reopen-ticket]';
+   await tab.command('Page.bringToFront');
+   await tab.evaluate(observeReadOnlyWorkbenchState(reopenButton,"document.querySelector('[data-reopen-state]')?.textContent.includes('结果未知')"));
    await tab.evaluate("document.querySelector('[data-action=reopen-ticket]').click()");
    await tab.waitFor('globalThis.__t20Posts.length===1&&globalThis.__t20Faults.length===1');
    const posts=await tab.evaluate('globalThis.__t20Posts') as {path:string;input:{client_command_id:string;expected_version:number};status:number;response:{ticket_version:number}}[];
@@ -44,7 +48,11 @@ test('production HANDLER retains original reopen UUID when a delivered POST200 i
    await tab.waitFor("Boolean(document.querySelector('[data-reopen-state]'))&&!document.querySelector('[data-reopen-state]')?.textContent.includes('正在提交')");
    assert.equal(await tab.evaluate("document.querySelector('[data-reopen-state]')?.textContent.includes('结果未知')"),true,'a later GET503 cannot turn a delivered POST200 into a known refusal');
    assert.equal(await tab.evaluate("Boolean(document.querySelector('[data-action=check-reopen-command]'))"),true,'post-success read failure must retain the original read-only UUID control');
-   assert.equal(await tab.evaluate("(()=>{const button=document.querySelector('[data-action=reopen-ticket]');return !button||button.disabled;})()"),true,'a read failure cannot allow a fresh command');
+   const activeTab=tab;
+   await assertReadOnlyWorkbenchControl(activeTab,reopenButton,'.ticket-reopen','submit',async()=>{
+    assert.equal(await activeTab.evaluate('globalThis.__t20PostAttempts'),1,'a read failure cannot allow a fresh command');
+    assert.equal(await activeTab.evaluate("Boolean(document.querySelector('[data-action=check-reopen-command]'))"),true);
+   });
    assert.equal(await tab.evaluate('globalThis.__t20Posts.length'),1);
    await tab.evaluate("document.querySelector('[data-action=check-reopen-command]').click()");
    await tab.waitFor(`globalThis.__t20Reads.some(row=>row.path===${JSON.stringify(ticketPath+'/reopen/commands/'+original.input.client_command_id)}&&row.status===200&&row.state==='COMMITTED')&&document.querySelector('[data-reopen-follow-up]')?.checkVisibility()===true&&document.querySelector('.ticket-handling-cycle')?.textContent.includes('处理轮次 2')&&!document.querySelector('[data-action=check-reopen-command]')`);

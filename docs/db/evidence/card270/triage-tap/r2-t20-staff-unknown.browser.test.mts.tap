@@ -1,0 +1,37 @@
+TAP version 13
+# T20_PC_UNKNOWN {"directory":"/var/folders/d3/mkb5svlx6r32xdhb9tjj_km40000gn/T/t20-staff-browser-953845d6-6e7d-4dee-8125-aa5572ef776e","role":"HANDLER","production_asset":true,"real_http_pg":true,"external_calls":0,"png":[{"file":"/var/folders/d3/mkb5svlx6r32xdhb9tjj_km40000gn/T/t20-staff-browser-953845d6-6e7d-4dee-8125-aa5572ef776e/staff-explicit-reopen-1920.png","sha256":"f2d85ec3ac6f58aa9f1932c90d0e4227b243d7f8f4cc249e4259982442aa4e34"},{"file":"/var/folders/d3/mkb5svlx6r32xdhb9tjj_km40000gn/T/t20-staff-browser-953845d6-6e7d-4dee-8125-aa5572ef776e/staff-new-round-1920.png","sha256":"5a3a83b302c13bc39923ef3abd01e74b99597e26b6b4932c1fb660f4a93efd20"}]}
+# Subtest: production PC HANDLER checks its original unknown STAFF_REOPEN by GET without raw storage or resending
+ok 1 - production PC HANDLER checks its original unknown STAFF_REOPEN by GET without raw storage or resending
+  ---
+  duration_ms: 1721.230208
+  type: 'test'
+  ...
+# Subtest: raw OFF HANDLER clears its mounted original UUID on same-scope native invalidation and ignores a late receipt after actual READ loss
+not ok 2 - raw OFF HANDLER clears its mounted original UUID on same-scope native invalidation and ignores a late receipt after actual READ loss
+  ---
+  duration_ms: 31546.706333
+  type: 'test'
+  location: '/private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/t20-staff-unknown.browser.test.mjs:87:1'
+  failureType: 'testCodeFailure'
+  error: 'P2_006_BROWSER_WAIT_TIMEOUT'
+  code: 'ERR_TEST_FAILURE'
+  stack: |-
+    waitFor (file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/helpers/p2-006-browser-harness.mjs:42:20)
+    async file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/t20-staff-unknown.browser.test.mjs:146:13
+    async withWeb01Fixture.ticketSelfHandlingEnabled (file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/helpers/t11-completion-fixture.mjs:26:13)
+    async run (file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/helpers/web01-workbench-fixture.mjs:340:12)
+    async withP2015IsolatedDatabase (file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/helpers/p2-015-postgres-harness.mjs:40:14)
+    async withT11Fixture (file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/helpers/t11-completion-fixture.mjs:18:5)
+    async TestContext.<anonymous> (file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/t20-staff-unknown.browser.test.mjs:88:5)
+    async Test.run (node:internal/test_runner/test:1332:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:911:7)
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 1
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 33449.37675

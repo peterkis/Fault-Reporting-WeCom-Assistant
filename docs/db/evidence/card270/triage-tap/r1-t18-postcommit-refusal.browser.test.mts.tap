@@ -1,0 +1,37 @@
+TAP version 13
+# WBINT_T17_FIXTURE_BASELINE {"source_stream":"CHANNEL_MESSAGE_INBOX","scanned":15,"inserted":15,"replayed":0,"channel_failures":0,"other_stream_failures":3}
+# T18_POSTCOMMIT_REFUSAL_DIAGNOSTIC {"evidence":"/var/folders/d3/mkb5svlx6r32xdhb9tjj_km40000gn/T/t18-postcommit-refusal-ChYI8I","stage":"ACCESS_TRIGGER_INSTALLED"}
+# Subtest: a real post-commit 403 preserves the original verified command for explicit GET reconciliation without duplicate admission
+not ok 1 - a real post-commit 403 preserves the original verified command for explicit GET reconciliation without duplicate admission
+  ---
+  duration_ms: 2778.176125
+  type: 'test'
+  location: '/private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/t18-postcommit-refusal.browser.test.mjs:103:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    The expression evaluated to a falsy value:
+    
+      assert.ok(receipt)
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  operator: '=='
+  stack: |-
+    withWeb01Fixture.workbenchManualReportsEnabled (file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/t18-postcommit-refusal.browser.test.mjs:159:20)
+    process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    async run (file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/helpers/web01-workbench-fixture.mjs:287:16)
+    async withP2015IsolatedDatabase (file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/helpers/p2-015-postgres-harness.mjs:40:14)
+    async TestContext.<anonymous> (file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/t18-postcommit-refusal.browser.test.mjs:107:5)
+    async Test.run (node:internal/test_runner/test:1332:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3)
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2964.680875

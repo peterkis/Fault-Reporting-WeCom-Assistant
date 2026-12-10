@@ -1,0 +1,56 @@
+TAP version 13
+# Subtest: checking a failed peer assignment keeps independent local choices visible
+ok 1 - checking a failed peer assignment keeps independent local choices visible
+  ---
+  duration_ms: 2362.63825
+  type: 'test'
+  ...
+# Subtest: checking a failed peer assignment keeps independent local choices visible after replacement
+ok 2 - checking a failed peer assignment keeps independent local choices visible after replacement
+  ---
+  duration_ms: 2399.968791
+  type: 'test'
+  ...
+# Subtest: assignment retained choices stay locked while the restored target is reauthorized
+ok 3 - assignment retained choices stay locked while the restored target is reauthorized
+  ---
+  duration_ms: 2401.107792
+  type: 'test'
+  ...
+# Subtest: assignment retained choices cannot delete a peer draft when their target is revoked
+ok 4 - assignment retained choices cannot delete a peer draft when their target is revoked
+  ---
+  duration_ms: 2400.304584
+  type: 'test'
+  ...
+# Subtest: assignment retained choices remain visible if target reauthorization is unavailable
+ok 5 - assignment retained choices remain visible if target reauthorization is unavailable
+  ---
+  duration_ms: 2495.064792
+  type: 'test'
+  ...
+# T06_BROWSER_DIAGNOSTIC {"file":"/var/folders/d3/mkb5svlx6r32xdhb9tjj_km40000gn/T/t06-recovery-browser-diagnostic-8eb8a0ea-1c65-4f36-b200-4935188a95c8.json"}
+# WEB01_BROWSER {"api":"REAL_LOOPBACK_HTTP_PG","staff_handler":true,"unknown_original_uuid":true,"read_only_ack":true,"expired_24h":false,"screenshots":[{"file":"/var/folders/d3/mkb5svlx6r32xdhb9tjj_km40000gn/T/web01-ui-8d097942-6e8d-49bc-ad64-082511ebfa62/new-detail-1280.png","width":1280,"height":900,"sha256":"0aa47fa06b1d754f5c831c818f79d0fcbe1e1c3fdadc9124236559eae66e1e59"},{"file":"/var/folders/d3/mkb5svlx6r32xdhb9tjj_km40000gn/T/web01-ui-8d097942-6e8d-49bc-ad64-082511ebfa62/new-detail-page-1280.png","width":1280,"height":900,"sha256":"cc720039eed87459ddb323e19788e2b26ae1db50b145e9c9a72192b48e1ea0a5"}]}
+# Subtest: an UNKNOWN assignment keeps the original UUID through reload and restores only the currently authorized encrypted purpose
+ok 6 - an UNKNOWN assignment keeps the original UUID through reload and restores only the currently authorized encrypted purpose
+  ---
+  duration_ms: 2814.686334
+  type: 'test'
+  ...
+# T06_BROWSER_DIAGNOSTIC {"file":"/var/folders/d3/mkb5svlx6r32xdhb9tjj_km40000gn/T/t06-recovery-browser-diagnostic-adcbeba1-b1be-4e03-b48f-e437c9ef8f92.json"}
+# WEB01_BROWSER {"api":"REAL_LOOPBACK_HTTP_PG","staff_handler":true,"unknown_original_uuid":true,"read_only_ack":true,"expired_24h":true,"screenshots":[{"file":"/var/folders/d3/mkb5svlx6r32xdhb9tjj_km40000gn/T/web01-ui-8269392c-ea5e-40b3-aa96-5336b28e1b7d/new-detail-1280.png","width":1280,"height":900,"sha256":"7a6d4f23fc911793adbfcb5540381df4e18e43de2f7bda37a15b0489300e3354"},{"file":"/var/folders/d3/mkb5svlx6r32xdhb9tjj_km40000gn/T/web01-ui-8269392c-ea5e-40b3-aa96-5336b28e1b7d/new-detail-page-1280.png","width":1280,"height":900,"sha256":"5b2afc5724e65055914c370ca031e17261c939113d4d48fb047d99351eee7373"}]}
+# Subtest: an UNKNOWN assignment keeps the original UUID through reload and 24h expiry retains only opaque read-only reconciliation
+ok 7 - an UNKNOWN assignment keeps the original UUID through reload and 24h expiry retains only opaque read-only reconciliation
+  ---
+  duration_ms: 2808.302625
+  type: 'test'
+  ...
+1..7
+# tests 7
+# suites 0
+# pass 7
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 17860.902875

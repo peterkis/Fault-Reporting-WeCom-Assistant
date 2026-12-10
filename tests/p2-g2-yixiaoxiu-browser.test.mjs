@@ -18,7 +18,7 @@ for(const [width,height] of [[1440,900],[390,844]])test('YXX-02 YXX-19 YXX-35 YX
   await withYxxDatabase(async({pool,seed})=>{
     const a=await seed(),before=await businessDigest(pool);let fixture,browser,error;
     try{
-      fixture=await createYxxBrowserFixture({pool});browser=await fixture.launch({width,height});
+      fixture=await createYxxBrowserFixture({pool,language:'zh-CN'});browser=await fixture.launch({width,height});
       const path='/wecom/yixiaoxiu/tickets/'+a.grant.public_ref;
       await browser.command('Page.navigate',{url:'about:blank'});await browser.waitFor("location.href==='about:blank'");
       await navigate(browser,fixture.origin,path);
@@ -56,7 +56,7 @@ test('YXX-13 YXX-25 YXX-36 old fragment reaches canonical member page and failed
   await withYxxDatabase(async({pool,seed})=>{
     const a=await seed(),before=await businessDigest(pool);let fixture,browser,error;
     try{
-      fixture=await createYxxBrowserFixture({pool});browser=await fixture.launch();fixture.failNextTimeline();
+      fixture=await createYxxBrowserFixture({pool,language:'zh-CN'});browser=await fixture.launch();fixture.failNextTimeline();
       await navigate(browser,fixture.origin,'/reporter/open#grant='+a.grant.token);
       await browser.waitFor("document.querySelector('#status')?.textContent.includes('重试')");
       assert.equal(await browser.evaluate('location.pathname'),'/wecom/yixiaoxiu/tickets/'+a.grant.public_ref);
@@ -74,7 +74,7 @@ test('YXX-15 simultaneous first-tab logins retain separate refs and same-context
   await withYxxDatabase(async({pool,seed})=>{
     const a=await seed(),b=await seed();let fixture,browser,tab,error;
     try{
-      fixture=await createYxxBrowserFixture({pool});browser=await fixture.launch();fixture.holdLogins();
+      fixture=await createYxxBrowserFixture({pool,language:'zh-CN'});browser=await fixture.launch();fixture.holdLogins();
       const firstNavigation=navigate(browser,fixture.origin,'/wecom/yixiaoxiu/tickets/'+a.grant.public_ref).then(()=>null,error=>error);
       await pollYxx(()=>fixture.pendingLogins===1);
       tab=await yxxTab(browser,fixture.origin+'/wecom/yixiaoxiu/tickets/'+b.grant.public_ref);await pollYxx(()=>fixture.pendingLogins===2);
@@ -83,9 +83,11 @@ test('YXX-15 simultaneous first-tab logins retain separate refs and same-context
       await browser.waitFor('location.pathname==='+JSON.stringify('/wecom/yixiaoxiu/tickets/'+a.grant.public_ref));
       fixture.releaseLogin();await pollYxx(()=>fixture.providerCalls===2);fixture.releaseLogins();
       await tab.command('Page.bringToFront');await tab.waitFor("document.querySelector('#ticket')?.hidden===false");
+      assert.deepEqual(await tab.evaluate('[navigator.language,document.documentElement.lang]'),['zh-CN','zh-CN']);
       assert.ok((await tab.evaluate("document.querySelector('#number').textContent")).includes(b.ticket.ticket_no));
       assert.ok(!(await tab.evaluate('document.body.textContent')).includes(a.ticket.ticket_no));
       await browser.command('Page.bringToFront');await browser.waitFor("document.querySelector('#ticket')?.hidden===false");
+      assert.deepEqual(await browser.evaluate('[navigator.language,document.documentElement.lang]'),['zh-CN','zh-CN']);
       assert.ok((await browser.evaluate("document.querySelector('#number').textContent")).includes(a.ticket.ticket_no));
       assert.ok(!(await browser.evaluate('document.body.textContent')).includes(b.ticket.ticket_no));
       assert.equal(fixture.providerCalls,2);
@@ -97,7 +99,7 @@ test('YXX-22 YXX-23 YXX-24 late detail, logout, identity switch and browser hist
   await withYxxDatabase(async({pool,seed})=>{
     const a=await seed(),b=await seed('synthetic-B');let fixture,browser,error;
     try{
-      fixture=await createYxxBrowserFixture({pool});browser=await fixture.launch();
+      fixture=await createYxxBrowserFixture({pool,language:'zh-CN'});browser=await fixture.launch();
       const path='/wecom/yixiaoxiu/tickets/'+a.grant.public_ref;
       await navigate(browser,fixture.origin,path);await browser.waitFor("document.querySelector('#ticket')?.hidden===false");
       fixture.holdDetails();await browser.evaluate("document.querySelector('#refresh').click()");await pollYxx(()=>fixture.pendingDetails===1);

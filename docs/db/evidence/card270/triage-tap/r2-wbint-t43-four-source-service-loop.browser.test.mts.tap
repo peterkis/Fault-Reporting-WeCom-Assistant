@@ -1,0 +1,31 @@
+TAP version 13
+# T43_JOURNEY_PHASE {"source":"WECOM_GROUP","index":0,"phase":"STARTED"}
+# T43_LOOP_DIAGNOSTIC {"text":"医小修\\n信息服务团队\\n搜索工作区\\n⌘\\nK\\n\\n工作空间\\n\\n工作台\\n会话\\n公共故障\\n通知异常\\n在线同事\\n暂无\\nT\\nT43合成人员0\\n人工协作\\n信息服务团队 / 工作台\\n实时更新中\\n连接已断开，正在重新连接…\\n团队工作台\\n刷新\\n新报修\\nN\\n全部\\n4\\n我负责\\n1\\n与我有关\\n已超时\\n0\\n今日完成\\n0\\n看板\\n列表\\n/\\n编号、描述、报修时资料或位置\\n搜索全部\\n搜索选项\\n\\n提交条件后检索全部当前可读事项；空条件可查询全部。搜索不改变报修或回复草稿。\\n\\n类别\\n类别\\n：\\n \\n全部\\n核心临床与病历工作流\\n挂号、签到、叫号与诊间预约\\n检验与影像结果\\n药品、审方与合理用药\\n收费、支付、退费与医保\\n互联网医院与线上服务\\n终端、显示与打印\\n网络与连接\\n身份、签名与安全策略\\n主数据、规则与客户端配置\\n非 IT 与跨部门转办\\n未分类\\n处理人\\n处理人\\n：\\n \\n全部\\n未领取\\nT43合成人员0\\n已处理\\n今天\\n近两天\\n近 7 天\\n本月\\n自定义\\n待受理\\n3\\n等待最久\\n待判断\\n0\\n待接单\\n3\\nIT-20261210-0004\\n终端、显示与打印 · 打印机设备与耗材\\n合成门诊电话打印机打印不了。\\n\\nT43合成电话位置 · T43合成电话报修人（身份未核实）\\n·\\n电话代录\\n\\n刚刚\\n查看详情\\n业务动作\\nIT-20261210-0003\\n终端、显示与打印 · 打印机设备与耗材\\n合成门诊网页打印机打印不了。\\n\\nT43合成网页位置\\n·\\nH5报修\\n\\n刚刚\\n查看详情\\n业务动作\\nIT-20261210-0002\\n终端、显示与打印 · 打印机设备与耗材\\n信息系统故障报修\\n\\n企业微信私聊\\n\\n待补位置\\n刚刚\\n查看详情\\n业务动作\\n处理中\\n1\\nIT-20261210-0001\\n终端、显示与打印 · 打印机设备与耗材\\n信息系统故障报修\\n\\n群聊报修\\n\\n我负责\\n待补位置\\n刚刚\\n查看详情\\nT\\nT43合成人员0\\n业务动作\\n已处理\\n0\\n最新完成\\n已完成\\n0\\n12/09–12/10 没有已处理的工单\\n查看更早\\n已关闭\\n0\\n不计入完成数\\n已加载 4 项\\n工单\\n/\\nIT-20261210-0001\\n4 / 4\\n终端、显示与打印 · 打印机设备与耗材\\n信息系统故障报修\\n处理中\\n报修于 12-10 14:33 · 群聊报修 · 企微群聊\\n下一步\\n\\n你正在处理 · 故障排除后登记完工\\n\\n登记完工\\n转交\\n等待补充\\n草稿仅在当前浏览器恢复，最长24小时。\\n草稿仅在当前浏览器恢复，最长24小时。\\n处理中\\n处理人\\nT\\nT43合成人员0\\n来源\\n群聊报修 · 企微群聊\\n报修时间\\n12-10 14:33\\n缺失资料\\n未提供：报修人姓名、报修部门、位置、联系电话\\n动态\\n附件\\n会话 1\\n报修描述\\n人\\n报修人\\n·\\n12-10 14:33\\n提交报修\\n合成门诊群打印机打印不了。\\n今天12月10日\\nT\\nT43合成人员0\\n更新状态\\n已领取\\n→\\n处理中\\n12-10 14:33\\nT\\nT43合成人员0\\n接单\\n待接单\\n→\\n已领取\\n沟通交接：无人 → T43合成人员0\\n12-10 14:33\\n系统\\n已记录处理操作。\\n12-10 14:33\\n报修人通知\\n\\n暂无轮次通知记录。\\n\\n内部备注 · 仅信息科可见\\n\\n仅信息科可见，不向报修人发送。\\n\\n草稿仅在当前浏览器恢复，最长24小时。\\n0 / 2000\\n保存\\nCtrl ↵","url":"https://127.0.0.1:64766/workbench/app/items/ticket/01a25ea8-53af-7d89-b4d2-12a0bf186feb"}
+# Subtest: T43 four normal origins traverse the same current Core, explicit human responsibility, waiting, completion and legitimate next round with the production React artifact
+not ok 1 - T43 four normal origins traverse the same current Core, explicit human responsibility, waiting, completion and legitimate next round with the production React artifact
+  ---
+  duration_ms: 31886.273
+  type: 'test'
+  location: '/private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/wbint-t43-four-source-service-loop.browser.test.mjs:6:1'
+  failureType: 'testCodeFailure'
+  error: 'P2_006_BROWSER_WAIT_TIMEOUT'
+  code: 'ERR_TEST_FAILURE'
+  stack: |-
+    waitFor (file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/helpers/p2-006-browser-harness.mjs:42:20)
+    async observe (file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/helpers/t43-service-actions.mjs:92:200)
+    async withT43Fixture.syntheticDelivery (file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/wbint-t43-four-source-service-loop.browser.test.mjs:19:13)
+    async run (file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/helpers/t43-full-service-fixture.mjs:173:21)
+    async withP2015IsolatedDatabase (file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/helpers/p2-015-postgres-harness.mjs:40:14)
+    async withT43Fixture (file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/helpers/t43-full-service-fixture.mjs:86:9)
+    async Test.run (node:internal/test_runner/test:1332:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3)
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 32067.925458

@@ -1,0 +1,42 @@
+TAP version 13
+# YXX_SCREENSHOT {"event_time":"2026-12-10 18:26:41","event_epoch_ms":"1796898401841","width":1440,"path":"/var/folders/d3/mkb5svlx6r32xdhb9tjj_km40000gn/T/yxx-browser-screenshots-7fd0d9f7-8fef-4aaf-b3f4-d5d5451881ce/1440.png","sha256":"199eae01c8e35bb74f62c2af0b4d30ff5b885067f78b95d1d48bee5fa15c844c"}
+# Subtest: YXX-02 YXX-19 YXX-35 YXX-40 YXX-41 real Edge HTTPS member entry 1440x900
+ok 1 - YXX-02 YXX-19 YXX-35 YXX-40 YXX-41 real Edge HTTPS member entry 1440x900
+  ---
+  duration_ms: 1632.0775
+  type: 'test'
+  ...
+# YXX_SCREENSHOT {"event_time":"2026-12-10 18:26:43","event_epoch_ms":"1796898403485","width":390,"path":"/var/folders/d3/mkb5svlx6r32xdhb9tjj_km40000gn/T/yxx-browser-screenshots-7fd0d9f7-8fef-4aaf-b3f4-d5d5451881ce/390.png","sha256":"b20bcfcd9ce7546cdad30459e56014e581efbb9cd9d8857a4825f6d25c112cd7"}
+# Subtest: YXX-02 YXX-19 YXX-35 YXX-40 YXX-41 real Edge HTTPS member entry 390x844
+ok 2 - YXX-02 YXX-19 YXX-35 YXX-40 YXX-41 real Edge HTTPS member entry 390x844
+  ---
+  duration_ms: 1595.503917
+  type: 'test'
+  ...
+# Subtest: YXX-13 YXX-25 YXX-36 old fragment reaches canonical member page and failed Timeline retries without accepting ETag
+ok 3 - YXX-13 YXX-25 YXX-36 old fragment reaches canonical member page and failed Timeline retries without accepting ETag
+  ---
+  duration_ms: 1136.571625
+  type: 'test'
+  ...
+# Subtest: YXX-15 simultaneous first-tab logins retain separate refs and same-context cookies in real Edge
+ok 4 - YXX-15 simultaneous first-tab logins retain separate refs and same-context cookies in real Edge
+  ---
+  duration_ms: 1082.048875
+  type: 'test'
+  ...
+# Subtest: YXX-22 YXX-23 YXX-24 late detail, logout, identity switch and browser history clear old data
+ok 5 - YXX-22 YXX-23 YXX-24 late detail, logout, identity switch and browser history clear old data
+  ---
+  duration_ms: 1166.271584
+  type: 'test'
+  ...
+1..5
+# tests 5
+# suites 0
+# pass 5
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 6729.123208

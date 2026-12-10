@@ -1,0 +1,3 @@
+TAP version 13
+# WBINT_T17_FIXTURE_BASELINE {"source_stream":"CHANNEL_MESSAGE_INBOX","scanned":15,"inserted":15,"replayed":0,"channel_failures":0,"other_stream_failures":3}
+# T18_POSTCOMMIT_REFUSAL_DIAGNOSTIC {"evidence":"/var/folders/d3/mkb5svlx6r32xdhb9tjj_km40000gn/T/t18-postcommit-refusal-uV95M7","stage":"AWAITING_POSTCOMMIT_AUTHORITY_READ"}

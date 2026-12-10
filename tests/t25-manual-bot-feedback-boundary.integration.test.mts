@@ -42,7 +42,7 @@ test('MANUAL owned reading never authorizes a Bot feedback receipt or Bot reopen
   const memberApp=(oauth:WeComOAuth,publicOrigin:string)=>createYxxProfile({profile:'MEMBER_SELF_SERVICE',pool:context.pool,oauth,publicOrigin,reporterMemberEntry:config,identityMapping:mapping,reporterHmacSecret:entryKey,appNotifications,botReporterFeedbackEnabled:true,yxxSelfService:{featureFlags:{YIXIAOXIU_SELF_SERVICE_ENABLED:true,YIXIAOXIU_MY_REPORTS_ENABLED:true},pollMilliseconds:100}});
   let browserFixture:Awaited<ReturnType<typeof createYxxBrowserFixture>>|undefined,browser:Awaited<ReturnType<NonNullable<typeof browserFixture>['launch']>>|undefined,memberRuntime:ReturnType<typeof memberApp>|undefined,browserError:unknown;
   try{
-   browserFixture=await createYxxBrowserFixture({pool:context.pool,createApp:({oauth,origin})=>{memberRuntime=memberApp(oauth,origin);return memberRuntime.server;}});
+   browserFixture=await createYxxBrowserFixture({pool:context.pool,language:'zh-CN',createApp:({oauth,origin})=>{memberRuntime=memberApp(oauth,origin);return memberRuntime.server;}});
    assert.ok(browserFixture);
    browserFixture.setMember('T25_MANUAL_FEEDBACK_OPEN_A');browser=await browserFixture.launch({width:390,height:844});assert.ok(browser);
    await browser.evaluate('location.assign('+JSON.stringify(path)+')',{awaitPromise:false});

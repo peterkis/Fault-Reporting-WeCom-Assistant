@@ -1,0 +1,18 @@
+TAP version 13
+# WBINT_T17_FIXTURE_BASELINE {"source_stream":"CHANNEL_MESSAGE_INBOX","scanned":15,"inserted":15,"replayed":0,"channel_failures":0,"other_stream_failures":3}
+# T18_POSTCOMMIT_REFUSAL_EVIDENCE {"evidence":"/var/folders/d3/mkb5svlx6r32xdhb9tjj_km40000gn/T/t18-postcommit-refusal-8AX5dx","stage":"ORIGINAL_UUID_EXPLICIT_GET_SETTLED","post_status":403,"post_403_order":4,"held_capability_get_order":5,"receipt_state":"COMMITTED","post_count":1,"external_notification":false}
+# Subtest: a real post-commit 403 preserves the original verified command for explicit GET reconciliation without duplicate admission
+ok 1 - a real post-commit 403 preserves the original verified command for explicit GET reconciliation without duplicate admission
+  ---
+  duration_ms: 2985.711333
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 3167.551083

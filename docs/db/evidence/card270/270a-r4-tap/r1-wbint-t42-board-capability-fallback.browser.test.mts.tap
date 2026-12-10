@@ -1,0 +1,24 @@
+TAP version 13
+# WEB01_BROWSER {"api":"REAL_LOOPBACK_HTTP_PG","board_boundaries":true,"screenshots":[{"file":"/var/folders/d3/mkb5svlx6r32xdhb9tjj_km40000gn/T/web01-ui-804f9a82-dce8-41a5-8c72-e5266e3395f4/new-detail-1920.png","width":1920,"height":1080,"sha256":"52e2065525d24f5ef6d4d42deab209eb20d2103de97b471f56e603d008a232b8"}]}
+# Subtest: T42 capability fallback preserves the mounted original UNKNOWN controller and exact explicit replay
+ok 1 - T42 capability fallback preserves the mounted original UNKNOWN controller and exact explicit replay
+  ---
+  duration_ms: 2319.573125
+  type: 'test'
+  ...
+# WEB01_BROWSER {"api":"REAL_LOOPBACK_HTTP_PG","board_boundaries":true,"screenshots":[{"file":"/var/folders/d3/mkb5svlx6r32xdhb9tjj_km40000gn/T/web01-ui-b8f3d415-7f47-4d83-a049-8d048c125369/new-detail-1920.png","width":1920,"height":1080,"sha256":"7975b1dc097d29e252e282afa462f458acb5d9cd291c094f982aa236ba4805aa"}]}
+# Subtest: T42 capability fallback preserves an ordinary unsaved input and its original DOM without a business POST
+ok 2 - T42 capability fallback preserves an ordinary unsaved input and its original DOM without a business POST
+  ---
+  duration_ms: 6631.456667
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 9129.778875

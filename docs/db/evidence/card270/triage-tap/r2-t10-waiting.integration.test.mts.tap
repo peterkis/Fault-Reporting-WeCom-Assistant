@@ -1,0 +1,557 @@
+TAP version 13
+# Subtest: Card 27C-A migration applies once, rejects checksum drift, rolls back an empty fixture, and reapplies
+ok 1 - Card 27C-A migration applies once, rejects checksum drift, rolls back an empty fixture, and reapplies
+  ---
+  duration_ms: 424.600667
+  type: 'test'
+  ...
+# Subtest: Card 27C-A six reasons close Tickets and Intakes, enforce the notification matrix, and keep internal notes private
+    # Subtest: TICKET FALSE_REPORT_OR_TEST
+    ok 1 - TICKET FALSE_REPORT_OR_TEST
+      ---
+      duration_ms: 50.683708
+      type: 'test'
+      ...
+    # Subtest: TICKET DUPLICATE
+    ok 2 - TICKET DUPLICATE
+      ---
+      duration_ms: 27.310959
+      type: 'test'
+      ...
+    # Subtest: TICKET NOT_IT_SCOPE
+    ok 3 - TICKET NOT_IT_SCOPE
+      ---
+      duration_ms: 23.588334
+      type: 'test'
+      ...
+    # Subtest: TICKET REPORTER_WITHDREW
+    ok 4 - TICKET REPORTER_WITHDREW
+      ---
+      duration_ms: 24.349875
+      type: 'test'
+      ...
+    # Subtest: TICKET REPORTER_UNREACHABLE
+    ok 5 - TICKET REPORTER_UNREACHABLE
+      ---
+      duration_ms: 21.41625
+      type: 'test'
+      ...
+    # Subtest: TICKET OTHER
+    ok 6 - TICKET OTHER
+      ---
+      duration_ms: 18.233959
+      type: 'test'
+      ...
+    # Subtest: INTAKE FALSE_REPORT_OR_TEST
+    ok 7 - INTAKE FALSE_REPORT_OR_TEST
+      ---
+      duration_ms: 10.530708
+      type: 'test'
+      ...
+    # Subtest: INTAKE DUPLICATE
+    ok 8 - INTAKE DUPLICATE
+      ---
+      duration_ms: 10.477208
+      type: 'test'
+      ...
+    # Subtest: INTAKE NOT_IT_SCOPE
+    ok 9 - INTAKE NOT_IT_SCOPE
+      ---
+      duration_ms: 10.273041
+      type: 'test'
+      ...
+    # Subtest: INTAKE REPORTER_WITHDREW
+    ok 10 - INTAKE REPORTER_WITHDREW
+      ---
+      duration_ms: 9.536833
+      type: 'test'
+      ...
+    # Subtest: INTAKE REPORTER_UNREACHABLE
+    ok 11 - INTAKE REPORTER_UNREACHABLE
+      ---
+      duration_ms: 9.640875
+      type: 'test'
+      ...
+    # Subtest: INTAKE OTHER
+    ok 12 - INTAKE OTHER
+      ---
+      duration_ms: 8.964375
+      type: 'test'
+      ...
+    # Subtest: REVIEW FALSE_REPORT_OR_TEST
+    ok 13 - REVIEW FALSE_REPORT_OR_TEST
+      ---
+      duration_ms: 24.380458
+      type: 'test'
+      ...
+    # Subtest: REVIEW DUPLICATE
+    ok 14 - REVIEW DUPLICATE
+      ---
+      duration_ms: 23.4585
+      type: 'test'
+      ...
+    # Subtest: REVIEW NOT_IT_SCOPE
+    ok 15 - REVIEW NOT_IT_SCOPE
+      ---
+      duration_ms: 26.655833
+      type: 'test'
+      ...
+    # Subtest: REVIEW REPORTER_WITHDREW
+    ok 16 - REVIEW REPORTER_WITHDREW
+      ---
+      duration_ms: 25.918292
+      type: 'test'
+      ...
+    # Subtest: REVIEW REPORTER_UNREACHABLE
+    ok 17 - REVIEW REPORTER_UNREACHABLE
+      ---
+      duration_ms: 22.955667
+      type: 'test'
+      ...
+    # Subtest: REVIEW OTHER
+    ok 18 - REVIEW OTHER
+      ---
+      duration_ms: 21.595417
+      type: 'test'
+      ...
+    1..18
+ok 2 - Card 27C-A six reasons close Tickets and Intakes, enforce the notification matrix, and keep internal notes private
+  ---
+  duration_ms: 984.12825
+  type: 'test'
+  ...
+# Subtest: Card 27C-A all open Ticket states close and restore their state, owner and cycle while ending every active schedule
+    # Subtest: NEW
+    ok 1 - NEW
+      ---
+      duration_ms: 52.156958
+      type: 'test'
+      ...
+    # Subtest: QUEUED
+    ok 2 - QUEUED
+      ---
+      duration_ms: 45.706125
+      type: 'test'
+      ...
+    # Subtest: ACCEPTED
+    ok 3 - ACCEPTED
+      ---
+      duration_ms: 53.696209
+      type: 'test'
+      ...
+    # Subtest: IN_PROGRESS
+    ok 4 - IN_PROGRESS
+      ---
+      duration_ms: 58.601375
+      type: 'test'
+      ...
+    # Subtest: WAITING_REQUESTER
+    ok 5 - WAITING_REQUESTER
+      ---
+      duration_ms: 63.506375
+      type: 'test'
+      ...
+    # Subtest: WAITING_VENDOR
+    ok 6 - WAITING_VENDOR
+      ---
+      duration_ms: 56.528875
+      type: 'test'
+      ...
+    # Subtest: REOPENED
+    ok 7 - REOPENED
+      ---
+      duration_ms: 51.980875
+      type: 'test'
+      ...
+    # Subtest: System duplicate dismissal (ADR-0058, formerly DUPLICATE_LINKED) restores its prior state
+    ok 8 - System duplicate dismissal (ADR-0058, formerly DUPLICATE_LINKED) restores its prior state
+      ---
+      duration_ms: 24.5585
+      type: 'test'
+      ...
+    1..8
+ok 3 - Card 27C-A all open Ticket states close and restore their state, owner and cycle while ending every active schedule
+  ---
+  duration_ms: 1117.119958
+  type: 'test'
+  ...
+# Subtest: Card 27C-A staff visibility, readonly denial, input validation, idempotency and If-Match conflicts remain enforced
+    # Subtest: HANDLER close and restore
+    ok 1 - HANDLER close and restore
+      ---
+      duration_ms: 38.111042
+      type: 'test'
+      ...
+    # Subtest: DISPATCHER close and restore
+    ok 2 - DISPATCHER close and restore
+      ---
+      duration_ms: 28.302625
+      type: 'test'
+      ...
+    # Subtest: ADMIN close and restore
+    ok 3 - ADMIN close and restore
+      ---
+      duration_ms: 25.8645
+      type: 'test'
+      ...
+    1..3
+ok 4 - Card 27C-A staff visibility, readonly denial, input validation, idempotency and If-Match conflicts remain enforced
+  ---
+  duration_ms: 750.2435
+  type: 'test'
+  ...
+# CARD27C_LEGACY_RECEIPT_WAIT {"legacy":"queue","closure":"dismiss","wait_event":"advisory","waiting_on_stream":true}
+# CARD27C_STREAM_BEFORE_RECEIPT {"legacy":"queue","closure":"dismiss","wait_event":"advisory","stream_before_ticket":true,"receipts":[{"action":"dismiss","state":"COMMITTED","error":null},{"action":"queue","state":"COMMITTED","error":null}]}
+# Subtest: Card 27C-A legacy default-off runtime locks the stream before receipts for closure concurrency
+    # Subtest: queue then dismiss
+    ok 1 - queue then dismiss
+      ---
+      duration_ms: 63.671708
+      type: 'test'
+      ...
+# CARD27C_LEGACY_RECEIPT_WAIT {"legacy":"accept","closure":"dismiss","wait_event":"advisory","waiting_on_stream":true}
+# CARD27C_STREAM_BEFORE_RECEIPT {"legacy":"accept","closure":"dismiss","wait_event":"advisory","stream_before_ticket":true,"receipts":[{"action":"accept","state":"COMMITTED","error":null},{"action":"dismiss","state":"COMMITTED","error":null}]}
+    # Subtest: accept then dismiss
+    ok 2 - accept then dismiss
+      ---
+      duration_ms: 63.393541
+      type: 'test'
+      ...
+# CARD27C_LEGACY_RECEIPT_WAIT {"legacy":"notes","closure":"dismiss","wait_event":"advisory","waiting_on_stream":true}
+# CARD27C_STREAM_BEFORE_RECEIPT {"legacy":"notes","closure":"dismiss","wait_event":"advisory","stream_before_ticket":true,"receipts":[{"action":"add-note","state":"COMMITTED","error":null},{"action":"dismiss","state":"COMMITTED","error":null}]}
+    # Subtest: notes then dismiss
+    ok 3 - notes then dismiss
+      ---
+      duration_ms: 51.404334
+      type: 'test'
+      ...
+# CARD27C_LEGACY_RECEIPT_WAIT {"legacy":"notes","closure":"restore","wait_event":"advisory","waiting_on_stream":true}
+# CARD27C_STREAM_BEFORE_RECEIPT {"legacy":"notes","closure":"restore","wait_event":"advisory","stream_before_ticket":true,"receipts":[{"action":"add-note","state":"FAILED","error":"INVALID_STATE_TRANSITION"},{"action":"restore","state":"COMMITTED","error":null}]}
+    # Subtest: notes then restore
+    ok 4 - notes then restore
+      ---
+      duration_ms: 55.125709
+      type: 'test'
+      ...
+# WEB01_MANUAL_PROJECTION_CLEANUP {"http_listening":false,"http_connections":0,"sse_clients":0}
+    1..4
+ok 5 - Card 27C-A legacy default-off runtime locks the stream before receipts for closure concurrency
+  ---
+  duration_ms: 1061.558
+  type: 'test'
+  ...
+# Subtest: Card 27C-A active global owners restore their prior state without a team membership
+    # Subtest: ADMIN
+    ok 1 - ADMIN
+      ---
+      duration_ms: 57.822042
+      type: 'test'
+      ...
+    # Subtest: DISPATCHER
+    ok 2 - DISPATCHER
+      ---
+      duration_ms: 41.49225
+      type: 'test'
+      ...
+    1..2
+ok 6 - Card 27C-A active global owners restore their prior state without a team membership
+  ---
+  duration_ms: 635.507666
+  type: 'test'
+  ...
+# Subtest: Card 27C-A inactive or out-of-team owners restore as unclaimed and repeated closures append separate records
+ok 7 - Card 27C-A inactive or out-of-team owners restore as unclaimed and repeated closures append separate records
+  ---
+  duration_ms: 660.2215
+  type: 'test'
+  ...
+# Subtest: Card 27C-A restoration notices require acknowledged close delivery and never duplicate the legacy P1 cancellation notice
+ok 8 - Card 27C-A restoration notices require acknowledged close delivery and never duplicate the legacy P1 cancellation notice
+  ---
+  duration_ms: 612.128709
+  type: 'test'
+  ...
+# Subtest: Card 27C-A system classification records the physical close time and a pending Review restores its original column
+ok 9 - Card 27C-A system classification records the physical close time and a pending Review restores its original column
+  ---
+  duration_ms: 618.541625
+  type: 'test'
+  ...
+# Subtest: standalone intake closure context keeps its transaction retention clock across the record read
+ok 10 - standalone intake closure context keeps its transaction retention clock across the record read
+  ---
+  duration_ms: 4349.179875
+  type: 'test'
+  ...
+# Subtest: intake restore rechecks retention after waiting on the active closure record
+ok 11 - intake restore rechecks retention after waiting on the active closure record
+  ---
+  duration_ms: 3993.324291
+  type: 'test'
+  ...
+# Subtest: Card 27C-A Bot and Web workers preserve closed Intakes and resume the ordinary workflow only after restoration
+    # Subtest: BOT
+    ok 1 - BOT
+      ---
+      duration_ms: 60.489958
+      type: 'test'
+      ...
+    # Subtest: WEB
+    ok 2 - WEB
+      ---
+      duration_ms: 31.468208
+      type: 'test'
+      ...
+    1..2
+ok 12 - Card 27C-A Bot and Web workers preserve closed Intakes and resume the ordinary workflow only after restoration
+  ---
+  duration_ms: 658.012875
+  type: 'test'
+  ...
+# Subtest: Card 27C-A closing processing terminates pending supplemental follow-up and cards without destroying material
+ok 13 - Card 27C-A closing processing terminates pending supplemental follow-up and cards without destroying material
+  ---
+  duration_ms: 594.45025
+  type: 'test'
+  ...
+# Subtest: Card 29 restore target reports a closure that chose not to notify, so restoring sends nothing
+ok 14 - Card 29 restore target reports a closure that chose not to notify, so restoring sends nothing
+  ---
+  duration_ms: 587.001208
+  type: 'test'
+  ...
+# Subtest: Card 27C-B closure history reads real delivery facts, effective owners and bounded version-ordered history
+ok 15 - Card 27C-B closure history reads real delivery facts, effective owners and bounded version-ordered history
+  ---
+  duration_ms: 1001.937375
+  type: 'test'
+  ...
+# Subtest: Card 27C-B restore requires renewed confirmation when the closing delivery becomes acknowledged
+ok 16 - Card 27C-B restore requires renewed confirmation when the closing delivery becomes acknowledged
+  ---
+  duration_ms: 1910.642333
+  type: 'test'
+  ...
+# Subtest: Card 27C-B failed later history page keeps the first twenty records visible and permits retry
+ok 17 - Card 27C-B failed later history page keeps the first twenty records visible and permits retry
+  ---
+  duration_ms: 1865.949666
+  type: 'test'
+  ...
+# Subtest: Card 27C-A review R4 real Bot sender qualifies closure and restoration text for both subjects without a static target allowlist
+    # Subtest: TICKET
+    ok 1 - TICKET
+      ---
+      duration_ms: 49.176333
+      type: 'test'
+      ...
+    # Subtest: INTAKE
+    ok 2 - INTAKE
+      ---
+      duration_ms: 33.514208
+      type: 'test'
+      ...
+    1..2
+ok 18 - Card 27C-A review R4 real Bot sender qualifies closure and restoration text for both subjects without a static target allowlist
+  ---
+  duration_ms: 589.783125
+  type: 'test'
+  ...
+# Subtest: Card 32D-L dismissal and restoration notices bind TICKET_DISMISSED and TICKET_RESTORED; reopening keeps TICKET_REOPENED
+ok 19 - Card 32D-L dismissal and restoration notices bind TICKET_DISMISSED and TICKET_RESTORED; reopening keeps TICKET_REOPENED
+  ---
+  duration_ms: 528.58125
+  type: 'test'
+  ...
+# Subtest: Card 32D-L a reopened completed Ticket persists a TICKET_REOPENED binding through the current notification projector
+ok 20 - Card 32D-L a reopened completed Ticket persists a TICKET_REOPENED binding through the current notification projector
+  ---
+  duration_ms: 502.66525
+  type: 'test'
+  ...
+# Subtest: Card 27C-A review R4 closure qualification denial and changed source binding never reach the synthetic SDK
+    # Subtest: TICKET close denied
+    ok 1 - TICKET close denied
+      ---
+      duration_ms: 24.780208
+      type: 'test'
+      ...
+    # Subtest: TICKET close binding-changed
+    ok 2 - TICKET close binding-changed
+      ---
+      duration_ms: 20.457833
+      type: 'test'
+      ...
+    # Subtest: TICKET restore denied
+    ok 3 - TICKET restore denied
+      ---
+      duration_ms: 35.855125
+      type: 'test'
+      ...
+    # Subtest: TICKET restore binding-changed
+    ok 4 - TICKET restore binding-changed
+      ---
+      duration_ms: 36.3485
+      type: 'test'
+      ...
+    # Subtest: INTAKE close denied
+    ok 5 - INTAKE close denied
+      ---
+      duration_ms: 21.827208
+      type: 'test'
+      ...
+    # Subtest: INTAKE close binding-changed
+    ok 6 - INTAKE close binding-changed
+      ---
+      duration_ms: 17.197042
+      type: 'test'
+      ...
+    # Subtest: INTAKE restore denied
+    ok 7 - INTAKE restore denied
+      ---
+      duration_ms: 30.305292
+      type: 'test'
+      ...
+    # Subtest: INTAKE restore binding-changed
+    ok 8 - INTAKE restore binding-changed
+      ---
+      duration_ms: 30.911042
+      type: 'test'
+      ...
+    1..8
+ok 21 - Card 27C-A review R4 closure qualification denial and changed source binding never reach the synthetic SDK
+  ---
+  duration_ms: 709.345041
+  type: 'test'
+  ...
+# Subtest: Card 27C-A review R4 final closure basis rechecks real close or restore transitions after member qualification waits
+    # Subtest: TICKET close then restore
+    ok 1 - TICKET close then restore
+      ---
+      duration_ms: 45.221167
+      type: 'test'
+      ...
+    # Subtest: TICKET restore then close
+    ok 2 - TICKET restore then close
+      ---
+      duration_ms: 54.9495
+      type: 'test'
+      ...
+    # Subtest: INTAKE close then restore
+    ok 3 - INTAKE close then restore
+      ---
+      duration_ms: 35.7665
+      type: 'test'
+      ...
+    # Subtest: INTAKE restore then close
+    ok 4 - INTAKE restore then close
+      ---
+      duration_ms: 42.850083
+      type: 'test'
+      ...
+    1..4
+ok 22 - Card 27C-A review R4 final closure basis rechecks real close or restore transitions after member qualification waits
+  ---
+  duration_ms: 676.323209
+  type: 'test'
+  ...
+# Subtest: Card 27C-A review R4 ordinary lifecycle text cannot borrow dynamic closure recipient qualification
+ok 23 - Card 27C-A review R4 ordinary lifecycle text cannot borrow dynamic closure recipient qualification
+  ---
+  duration_ms: 504.182291
+  type: 'test'
+  ...
+# Subtest: Card 27C-A review R5 reconciliation of an earlier UNKNOWN close never enqueues a superseded restoration
+    # Subtest: TICKET
+    ok 1 - TICKET
+      ---
+      duration_ms: 61.706709
+      type: 'test'
+      ...
+    # Subtest: INTAKE
+    ok 2 - INTAKE
+      ---
+      duration_ms: 46.565
+      type: 'test'
+      ...
+    1..2
+ok 24 - Card 27C-A review R5 reconciliation of an earlier UNKNOWN close never enqueues a superseded restoration
+  ---
+  duration_ms: 610.869541
+  type: 'test'
+  ...
+# Subtest: Card 27C-A review R5 an already queued restoration is rejected after the next closure
+    # Subtest: TICKET
+    ok 1 - TICKET
+      ---
+      duration_ms: 64.846459
+      type: 'test'
+      ...
+    # Subtest: INTAKE
+    ok 2 - INTAKE
+      ---
+      duration_ms: 46.925041
+      type: 'test'
+      ...
+    1..2
+ok 25 - Card 27C-A review R5 an already queued restoration is rejected after the next closure
+  ---
+  duration_ms: 607.19125
+  type: 'test'
+  ...
+# Subtest: Card 27C-A review R5 an Intake restoration cannot announce acceptance after its canonical Ticket has closed
+ok 26 - Card 27C-A review R5 an Intake restoration cannot announce acceptance after its canonical Ticket has closed
+  ---
+  duration_ms: 565.066458
+  type: 'test'
+  ...
+# Subtest: waiting for the Reporter preserves current responsibility and binds its real Action to the existing handling cycle
+not ok 27 - waiting for the Reporter preserves current responsibility and binds its real Action to the existing handling cycle
+  ---
+  duration_ms: 844.111292
+  type: 'test'
+  location: '/private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/t10-waiting.integration.test.mjs:9:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    
+      {
+        error: {
+    +     code: 'WORKBENCH_STORAGE_FAILED',
+    -     code: 'P2_016_SELF_HANDLING_UNAVAILABLE',
+          retryable: true
+        }
+      }
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    error:
+      code: 'P2_016_SELF_HANDLING_UNAVAILABLE'
+      retryable: true
+  actual:
+    error:
+      code: 'WORKBENCH_STORAGE_FAILED'
+      retryable: true
+  operator: 'deepStrictEqual'
+  stack: |-
+    file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/t10-waiting.integration.test.mjs:27:20
+    process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    async withWeb01Fixture.ticketSelfHandlingEnabled (file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/helpers/t10-waiting-fixture.mjs:13:13)
+    async run (file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/helpers/web01-workbench-fixture.mjs:340:12)
+    async withP2015IsolatedDatabase (file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/helpers/p2-015-postgres-harness.mjs:40:14)
+    async withT10Fixture (file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/helpers/t10-waiting-fixture.mjs:5:5)
+    async TestContext.<anonymous> (file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/t10-waiting.integration.test.mjs:10:5)
+    async Test.run (node:internal/test_runner/test:1332:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:911:7)
+  ...
+1..27
+# tests 82
+# suites 0
+# pass 81
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 28171.678875

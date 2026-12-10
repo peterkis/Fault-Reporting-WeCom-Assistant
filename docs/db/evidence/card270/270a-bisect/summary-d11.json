@@ -1,0 +1,90 @@
+[
+ {
+  "id": "t06rb",
+  "anchorFailed": null,
+  "lastGood": "b4cfb031af7667a911e66ba57d6c6c58035c40ef",
+  "firstBad": "4d7bd6cb06dba47d60dc29c3a7b38147e17733c1",
+  "skippedBetween": [],
+  "firstBadSubject": "Merge pull request #248 from peterkis/claude/v232-card42b-s4-lock-order"
+ },
+ {
+  "id": "t10w",
+  "anchorFailed": null,
+  "lastGood": "4efae9e0c31880cdc562112fcff730c099ace621",
+  "firstBad": "e1437deaaa95416541b405a406052bfdcc924386",
+  "skippedBetween": [],
+  "firstBadSubject": "Merge pull request #265 from peterkis/claude/v232-card42b-s2b-5"
+ },
+ {
+  "id": "t25",
+  "anchorFailed": "BAD",
+  "lastGood": "59f52261476e0eaa4670137af2264bfad346a985",
+  "firstBad": "e1437deaaa95416541b405a406052bfdcc924386",
+  "skippedBetween": [],
+  "firstBadSubject": "Merge pull request #265 from peterkis/claude/v232-card42b-s2b-5"
+ },
+ {
+  "id": "t43f",
+  "anchorFailed": null,
+  "lastGood": "3bd9f037af6933f3717a95e173cacfcd0ea4bd4e",
+  "firstBad": "ff040732de9f1769acdefc8feecce0557055c3c4",
+  "skippedBetween": [],
+  "firstBadSubject": "Merge pull request #123 from peterkis/codex/pc-admin-electron-mvp"
+ },
+ {
+  "id": "hwp",
+  "anchorFailed": "BAD",
+  "lastGood": "a4d64d41aa85bb1c838164ed61bacd70bb9c82a0",
+  "firstBad": "e1437deaaa95416541b405a406052bfdcc924386",
+  "skippedBetween": [],
+  "firstBadSubject": "Merge pull request #265 from peterkis/claude/v232-card42b-s2b-5"
+ },
+ {
+  "id": "actors",
+  "anchorFailed": null,
+  "lastGood": "56ccf94895856b57bd8026d9d56c1e6716557ef4",
+  "firstBad": "8da63bddcd137023ec4161fc8522c6c91b249f34",
+  "skippedBetween": [],
+  "firstBadSubject": "Merge pull request #140 from peterkis/codex/pc-admin-v211-card18"
+ },
+ {
+  "id": "t06r",
+  "anchorFailed": null,
+  "lastGood": "4efae9e0c31880cdc562112fcff730c099ace621",
+  "firstBad": "e1437deaaa95416541b405a406052bfdcc924386",
+  "skippedBetween": [],
+  "firstBadSubject": "Merge pull request #265 from peterkis/claude/v232-card42b-s2b-5"
+ },
+ {
+  "id": "t20p",
+  "anchorFailed": null,
+  "lastGood": "67999466deedacea714812f7cc23884c2a5b7db1",
+  "firstBad": "30eb2fc80353d1ab834c5da4bcc183c6415311c6",
+  "skippedBetween": [],
+  "firstBadSubject": "Merge pull request #192 from peterkis/codex/v228-card35a"
+ },
+ {
+  "id": "p2012",
+  "anchorFailed": null,
+  "lastGood": "9031ddd8a9bbb5165ca86cef3d77dc6fd5c1d4a5",
+  "firstBad": "2cc7eec5a4ffaedc25da1d2279ee7481f86aa44b",
+  "skippedBetween": [],
+  "firstBadSubject": "Merge pull request #175 from peterkis/codex/v225-card32d-l"
+ },
+ {
+  "id": "t42cf",
+  "anchorFailed": null,
+  "lastGood": "67999466deedacea714812f7cc23884c2a5b7db1",
+  "firstBad": "30eb2fc80353d1ab834c5da4bcc183c6415311c6",
+  "skippedBetween": [],
+  "firstBadSubject": "Merge pull request #192 from peterkis/codex/v228-card35a"
+ },
+ {
+  "id": "t18",
+  "anchorFailed": null,
+  "lastGood": "b4cfb031af7667a911e66ba57d6c6c58035c40ef",
+  "firstBad": "4d7bd6cb06dba47d60dc29c3a7b38147e17733c1",
+  "skippedBetween": [],
+  "firstBadSubject": "Merge pull request #248 from peterkis/claude/v232-card42b-s4-lock-order"
+ }
+]

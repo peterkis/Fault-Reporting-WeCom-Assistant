@@ -130,6 +130,96 @@ export async function clickWorkbenchControl(browser:Browser,selector:string){
   await browser.command('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,x:point.x,y:point.y});
 }
 
+/** Install before the transition (before hydration for a reload). Keep the first render, including a missing or enabled button. */
+export function observeReadOnlyWorkbenchState(selector:string,businessState:string,stateChangeEvent?:string){
+  return `(()=>{
+    const stateChangeEvent=${JSON.stringify(stateChangeEvent??null)};
+    let captured=false;
+    const capture=()=>{
+      if(captured||!(${businessState}))return;
+      captured=true;
+      const button=document.querySelector(${JSON.stringify(selector)});
+      globalThis.__readOnlyAtTransition={selector:${JSON.stringify(selector)},button:button instanceof HTMLButtonElement,
+        ariaDisabled:button?.getAttribute('aria-disabled')??null,disabled:button?.disabled??null};
+      observer.disconnect();
+      if(stateChangeEvent)document.removeEventListener(stateChangeEvent,capture);
+    };
+    const observer=new MutationObserver(capture);
+    observer.observe(document,{subtree:true,childList:true,characterData:true,attributes:true});
+    if(stateChangeEvent)document.addEventListener(stateChangeEvent,capture);
+    capture();
+  })()`;
+}
+
+/** Probe the real button and the edge of its read-only wrapper, before the feature's own command guard. */
+export async function assertReadOnlyWorkbenchControl(browser:Browser,selector:string,scopeSelector:string,action:'button'|'submit',assertUnchanged:()=>Promise<void>){
+  assert.deepEqual(await browser.evaluate('globalThis.__readOnlyAtTransition'),
+    {selector,button:true,ariaDisabled:'true',disabled:false},'the first render of the business state must already be read-only');
+  const control=`document.querySelector(${JSON.stringify(selector)})`;
+  const wrap=`document.querySelector(${JSON.stringify('[data-readonly-disabled]:has(> :is('+selector+'))')})`;
+  await browser.evaluate(`(()=>{
+    const button=${control},wrapper=${wrap},form=button.form;
+    if(!wrapper||button.parentElement!==wrapper||button.type!==${JSON.stringify(action)}||
+       (button.type==='submit'&&!(form instanceof HTMLFormElement)))throw Error('READ_ONLY_ACTION_BOUNDARY_MISSING');
+    const seen=[],options=new AbortController(),listen={signal:options.signal};
+    let escaped=0,submits=0;
+    function input(event){
+      if(!event.isTrusted||!wrapper.contains(event.target))return null;
+      if(event.type==='click')return 'click';
+      if(event.target===button&&(event.key==='Enter'||event.key===' '))return event.code;
+      return null;
+    }
+    for(const name of ['click','keydown']){
+      window.addEventListener(name,event=>{const kind=input(event);if(kind)seen.push(kind);},{...listen,capture:true});
+      wrapper.parentElement.addEventListener(name,event=>{if(input(event))escaped++;},listen);
+    }
+    // These two buttons have onClick handlers. A click reaching the actual target is already past the capture guard.
+    button.addEventListener('click',()=>{escaped++;},listen);
+    form?.addEventListener('submit',()=>{submits++;},{...listen,capture:true});
+    globalThis.__readOnlyInput={read:()=>({seen,escaped,submits,sameButton:button===${control}}),close:()=>options.abort()};
+  })()`);
+  const seen:string[]=[];
+  const check=async(input:string)=>{
+    seen.push(input);
+    assert.deepEqual(await browser.evaluate('globalThis.__readOnlyInput.read()'),{seen,escaped:0,submits:0,sameButton:true},input+' must stop at the read-only control');
+    await assertUnchanged();
+  };
+  try{
+    const point:unknown=await browser.waitFor(`(async()=>{
+      const button=${control},wrapper=${wrap};
+      if(!button?.checkVisibility()||!wrapper)return false;
+      button.scrollIntoView({block:'nearest',inline:'nearest'});
+      const before=button.getBoundingClientRect();
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      const rect=button.getBoundingClientRect();
+      if(!button.isConnected||!rect.width||!rect.height||['x','y','width','height'].some(k=>before[k]!==rect[k]))return false;
+      const x=rect.x+rect.width/2,y=rect.y+rect.height/2,hit=document.elementFromPoint(x,y);
+      return hit&&(button.contains(hit)||hit===wrapper)?{x,y}:false;
+    })()`);
+    assert.ok(point&&typeof point==='object'&&'x' in point&&'y' in point&&typeof point.x==='number'&&typeof point.y==='number');
+    for(const type of ['mousePressed','mouseReleased'])await browser.command('Input.dispatchMouseEvent',{type,button:'left',clickCount:1,x:point.x,y:point.y});
+    await check('click');
+
+    const direction:unknown=await browser.evaluate(`(()=>{
+      const button=${control},scope=button.closest(${JSON.stringify(scopeSelector)});
+      const stops=[...scope.querySelectorAll('button,a[href],input,select,textarea,summary,[tabindex]')].filter(node=>
+        node instanceof HTMLElement&&node.tabIndex>=0&&node.checkVisibility({visibilityProperty:true})&&!node.matches(':disabled')&&!node.closest('[inert]'));
+      const index=stops.indexOf(button),next=stops[index+1],neighbor=next??stops[index-1];
+      if(index<0||!neighbor||neighbor===button)throw Error('READ_ONLY_TAB_NEIGHBOR_MISSING');
+      neighbor.focus();
+      if(document.activeElement!==neighbor)throw Error('READ_ONLY_TAB_START_NOT_FOCUSED');
+      return next?'backward':'forward';
+    })()`);
+    assert.ok(direction==='backward'||direction==='forward');
+    for(const type of ['rawKeyDown','keyUp'])await browser.command('Input.dispatchKeyEvent',{type,key:'Tab',code:'Tab',windowsVirtualKeyCode:9,modifiers:direction==='backward'?8:0});
+    for(const [key,code,keyCode] of [['Enter','Enter',13],[' ','Space',32]] as const){
+      assert.equal(await browser.evaluate(`document.activeElement===${control}&&${control}.tabIndex>=0`),true,'real Tab navigation must reach the action');
+      for(const type of ['keyDown','keyUp'])await browser.command('Input.dispatchKeyEvent',{type,key,code,windowsVirtualKeyCode:keyCode});
+      await check(code);
+    }
+  }finally{await browser.evaluate('globalThis.__readOnlyInput.close()');}
+}
+
 export async function chooseWorkbenchSelect(browser:Browser,selector:string,value:string){
   await clickWorkbenchControl(browser,selector+' [data-slot=select-trigger]');
   await clickWorkbenchControl(browser,'[role=option][data-key='+JSON.stringify(value)+']');

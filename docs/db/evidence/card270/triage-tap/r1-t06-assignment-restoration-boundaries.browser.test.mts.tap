@@ -1,0 +1,50 @@
+TAP version 13
+# T06_TEMPORARY_RESTORE {"actual_503":true,"encrypted_before_count":1,"encrypted_after_count":1}
+# T06_BROWSER_DIAGNOSTIC {"file":"/var/folders/d3/mkb5svlx6r32xdhb9tjj_km40000gn/T/t06-restoration-boundary-diagnostic-da2ab077-a9c1-43d6-87e0-1385b701a0b3.json"}
+# WEB01_BROWSER {"api":"REAL_LOOPBACK_HTTP_PG","staff_handler":true,"safe_explicit_choices":true,"screenshots":[{"file":"/var/folders/d3/mkb5svlx6r32xdhb9tjj_km40000gn/T/web01-ui-5b32959c-eb40-4c59-bc6e-7ceff69a8fb7/new-detail-1280.png","width":1280,"height":900,"sha256":"edb9f848d554f188a806e0f21caeadd818997d60de583fa1a50f576ee096ec98"},{"file":"/var/folders/d3/mkb5svlx6r32xdhb9tjj_km40000gn/T/web01-ui-5b32959c-eb40-4c59-bc6e-7ceff69a8fb7/new-detail-page-1280.png","width":1280,"height":900,"sha256":"467f78b0bb08e6bcfdf8127754ed512a9ea46836cb6d31e7ab178ec798af71e0"}]}
+# Subtest: production assignment preserves safe explicit choices at temporary-selector-503
+ok 1 - production assignment preserves safe explicit choices at temporary-selector-503
+  ---
+  duration_ms: 3447.750041
+  type: 'test'
+  ...
+# T06_BROWSER_DIAGNOSTIC {"file":"/var/folders/d3/mkb5svlx6r32xdhb9tjj_km40000gn/T/t06-restoration-boundary-diagnostic-8e643321-c0f5-4c30-827c-4cd1ccedbd7a.json"}
+# WEB01_BROWSER {"api":"REAL_LOOPBACK_HTTP_PG","staff_handler":true,"safe_explicit_choices":true,"screenshots":[{"file":"/var/folders/d3/mkb5svlx6r32xdhb9tjj_km40000gn/T/web01-ui-1d711c9d-6a7e-49ea-aaf6-7f45660482fb/new-detail-1280.png","width":1280,"height":900,"sha256":"b560ff22e751f6e8c75df0f8a6820957916b2537511dd22a0d820049c46dedb0"},{"file":"/var/folders/d3/mkb5svlx6r32xdhb9tjj_km40000gn/T/web01-ui-1d711c9d-6a7e-49ea-aaf6-7f45660482fb/new-detail-page-1280.png","width":1280,"height":900,"sha256":"447c3475ae411949e5bcad5ca0de11dc4fc4ee3ae64e9d63fd91674fc98f92cf"}]}
+# Subtest: production assignment preserves safe explicit choices at selected-session-revoked
+ok 2 - production assignment preserves safe explicit choices at selected-session-revoked
+  ---
+  duration_ms: 2642.298916
+  type: 'test'
+  ...
+# T06_BROWSER_PRIMARY {"name":"AssertionError","message":"the original production command must freeze v3 and reach the real Ticket foreign-key lock","stack":"AssertionError [ERR_ASSERTION]: the original production command must freeze v3 and reach the real Ticket foreign-key lock\\n    at withWeb01Fixture.ticketAssignmentEnabled (file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/t06-assignment-restoration-boundaries.browser.test.mjs:102:28)\\n    at async run (file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/helpers/web01-workbench-fixture.mjs:340:12)\\n    at async withP2015IsolatedDatabase (file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/helpers/p2-015-postgres-harness.mjs:40:14)\\n    at async TestContext.<anonymous> (file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/t06-assignment-restoration-boundaries.browser.test.mjs:22:9)\\n    at async Test.run (node:internal/test_runner/test:1332:7)\\n    at async Test.processPendingSubtests (node:internal/test_runner/test:911:7)"}
+# T06_BROWSER_FAILURE_DIR {"directory":"/var/folders/d3/mkb5svlx6r32xdhb9tjj_km40000gn/T/web01-ui-133232cf-dc1c-4073-8dde-12e936bdb528"}
+# Subtest: production assignment preserves safe explicit choices at version-conflict
+not ok 3 - production assignment preserves safe explicit choices at version-conflict
+  ---
+  duration_ms: 7379.8435
+  type: 'test'
+  location: '/private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/t06-assignment-restoration-boundaries.browser.test.mjs:21:5'
+  failureType: 'testCodeFailure'
+  error: 'the original production command must freeze v3 and reach the real Ticket foreign-key lock'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: '=='
+  stack: |-
+    withWeb01Fixture.ticketAssignmentEnabled (file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/t06-assignment-restoration-boundaries.browser.test.mjs:102:28)
+    async run (file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/helpers/web01-workbench-fixture.mjs:340:12)
+    async withP2015IsolatedDatabase (file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/helpers/p2-015-postgres-harness.mjs:40:14)
+    async TestContext.<anonymous> (file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/t06-assignment-restoration-boundaries.browser.test.mjs:22:9)
+    async Test.run (node:internal/test_runner/test:1332:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:911:7)
+  ...
+1..3
+# tests 3
+# suites 0
+# pass 2
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 13685.015459

@@ -1,0 +1,69 @@
+TAP version 13
+# {"event":"ready","profile":"human-v1","process_count":3,"transport_enabled":false}
+# HUMAN_WORKBENCH_RECEIVE_ONLY_PROOF {"compiled_roles":3,"configured_h5_members":0,"h5_mapping_loaded":false,"new_sender_in_roster":false,"new_group_in_routes":false,"admitted_messages":2,"tickets":2,"automatic_reporter_profiles":2,"duplicates_collapsed":true,"outsider_denied":true,"wrong_bot_denied":true,"staff_count":1,"provider_send_attempts":0}
+# {"event":"stopped","stopped":true,"process_count":0}
+# Subtest: compiled receive-only Bot admits a new visible sender and group, deduplicates, denies outsiders and never sends
+ok 1 - compiled receive-only Bot admits a new visible sender and group, deduplicates, denies outsiders and never sends
+  ---
+  duration_ms: 1713.531333
+  type: 'test'
+  ...
+# Subtest: compiled parent aggregates APP and peer schema failures in role order and stops all children
+ok 2 - compiled parent aggregates APP and peer schema failures in role order and stops all children
+  ---
+  duration_ms: 1802.501833
+  type: 'test'
+  ...
+# {"event":"stopped","stopped":true,"process_count":0}
+# {"event":"stopped","stopped":true,"process_count":0}
+# {"event":"stopped","stopped":true,"process_count":0}
+# Subtest: compiled parent rejects missing personal-read schema or migration before reporting ready and stops all roles
+ok 3 - compiled parent rejects missing personal-read schema or migration before reporting ready and stops all roles
+  ---
+  duration_ms: 1329.36525
+  type: 'test'
+  ...
+# {"event":"ready","profile":"human-v1","process_count":3,"transport_enabled":true}
+# HUMAN_RELATED_SCOPE {"compiled_parent_and_app":true,"follow_adds_once":true,"unfollow_removes":true,"ownership_unchanged":true,"draft_recovery":false}
+# {"event":"stopped","stopped":true,"process_count":0}
+# HUMAN_WORKBENCH_WIRING {"bootstrap":true,"personal_read_schema":true,"worker_fixed_group_receipt":true,"real_oauth_sessions":true,"compiled_roles":3,"react_inbox":true,"sse_live":true,"web_reporter_feedback":true,"bot_reporter_feedback":true,"sender_routes":["WECOM_APP","WECOM_MESSAGE_PUSH","WECOM_AIBOT"],"credentials_isolated":true}
+# HUMAN_WORKBENCH_BOUNDARY_TRACE [{"role":"APP","event":"environment"},{"role":"GATEWAY","event":"environment"},{"role":"GATEWAY","event":"gateway-input-boundary"},{"role":"GATEWAY","event":"bot-send"},{"role":"GATEWAY","event":"bot-send"},{"role":"APP","event":"member-read"},{"role":"APP","event":"department-read"},{"role":"APP","event":"member-read"},{"role":"APP","event":"department-read"},{"role":"GATEWAY","event":"bot-send"},{"role":"GATEWAY","event":"bot-send"},{"role":"GATEWAY","event":"group-send"},{"role":"GATEWAY","event":"bot-send"},{"role":"GATEWAY","event":"app-send"},{"role":"WORKER","event":"environment"}]
+# Subtest: compiled parent and three compiled roles wire real OAuth sessions, bootstrap, React inbox/SSE, reporter feedback and three Sender adapters
+ok 4 - compiled parent and three compiled roles wire real OAuth sessions, bootstrap, React inbox/SSE, reporter feedback and three Sender adapters
+  ---
+  duration_ms: 6443.963958
+  type: 'test'
+  ...
+# {"event":"ready","profile":"human-v1","process_count":3,"transport_enabled":true}
+# HUMAN_WORKBENCH_LOOP_PHASE A_GATEWAY_GROUP_AND_PRIVATE
+# HUMAN_WORKBENCH_LOOP_PHASE B_REAL_WORKER_RULE_ADMISSION
+# HUMAN_WORKBENCH_LOOP_PHASE E_WEB_AND_UNVERIFIED_MANUAL
+# HUMAN_WORKBENCH_LOOP_PHASE B_HANDLING_private
+# HUMAN_WORKBENCH_LOOP_PHASE C_COMPLETION_private
+# HUMAN_WORKBENCH_LOOP_PHASE D_REPORTER_FEEDBACK_private
+# HUMAN_WORKBENCH_LOOP_PHASE B_HANDLING_group
+# HUMAN_WORKBENCH_LOOP_PHASE C_COMPLETION_group
+# HUMAN_WORKBENCH_LOOP_PHASE D_REPORTER_FEEDBACK_group
+# HUMAN_WORKBENCH_LOOP_PHASE B_HANDLING_web
+# HUMAN_WORKBENCH_LOOP_PHASE C_COMPLETION_web
+# HUMAN_WORKBENCH_LOOP_PHASE D_REPORTER_FEEDBACK_web
+# HUMAN_WORKBENCH_LOOP_PHASE B_HANDLING_manual
+# HUMAN_WORKBENCH_LOOP_PHASE C_COMPLETION_manual
+# HUMAN_WORKBENCH_LOOP_PHASE F_LOST_COMMITTED_RESPONSE
+# {"event":"stopped","stopped":true,"process_count":0}
+# HUMAN_WORKBENCH_CLOSURE_PROOF {"production_ready":false,"external_calls":false,"scenarios":[{"name":"A","result":"PASS"},{"name":"B","result":"PASS"},{"name":"C","result":"PASS"},{"name":"D","result":"PASS"},{"name":"E","result":"PASS"},{"name":"F","result":"PASS"}],"migrations":["022_arch_005_asia_shanghai_time_contract","030_p2_015_rule_first_intake_orchestration","031_p2_016_ticket_lifecycle_workbench_notifications","032_p2_012_human_confirmed_incident","033_yxx_self_service_intake","034_yxx_self_service_direct_chat_check","035_p2_016_workbench_wecom_auth","036_p2_007_third_party_staff_directory","037_workbench_source_group_names","039_ticket_self_handling_cycles","040_ticket_staff_completion","041_ticket_round_notifications","042_workbench_manual_reports","043_ticket_reopen_rounds","044_workbench_item_follow","045_workbench_verified_manual_reports","046_ticket_unassign","047_workbench_personal_read","049_workbench_follow_up_schedules","050_bot_reporter_feedback","051_workbench_verified_manual_report_candidate_ref_check","052_ticket_group_round_notifications","053_workbench_follow_up_due_signals","054_workbench_incident_owner_transfer","055_workbench_incident_internal_notes","057_ticket_return_follow_up_compatibility","058_workbench_incident_public_progress","060_workbench_incident_delivery_control","061_workbench_conversation_delivery_commands","062_workbench_supplement_follow_up","063_mvp_notifications_app_members","064_yixiaoxiu_h5_member_service","065_yixiaoxiu_h5_web_media","066_yixiaoxiu_h5_media_previews","067_ticket_reporter_profiles","068_workbench_actor_avatar_cache","069_h5_media_conversion_diagnostics","070_workbench_media_video_thumbnails","071_unified_service_closure","072_ticket_completion_dismissal","073_notification_vocabulary","074_system_closure_restore","075_ticket_terminal_at","076_fk_indexes","077_retention_and_time_contract","078_realtime_stream_tail","079_skip_locked_claims"],"A":{"normal_gateway_frames":true,"duplicate_inbox_rows":1,"duplicate_ticket_rows":1,"group_ticket":"01a25ed1-643b-704b-ae85-f9a4c39643f5","private_ticket":"01a25ed1-6725-78af-a12e-91555d4db861","production_react":true,"sse":true},"resources":{"ports":{"app":51543,"https":51544,"sdk":51549},"roles":[{"role":"APP","pid":27463},{"role":"GATEWAY","pid":27462},{"role":"WORKER","pid":27464}]},"B":{"explicit_communication_retained":true,"web_system_resume":true,"bot_explicit_resume":true,"personal_read_independent":true,"team_follow_up_explicit":true,"paused_rules":2,"paused_rule_deliveries":0,"paused_rule_sender_calls":0},"C":{"closed_by_current_handler":true,"channels":["WECOM_AIBOT","WECOM_MESSAGE_PUSH","WECOM_APP"],"observed_delivery_state":"SENT","user_read_evidence":"NOT_ASSERTED","internal_material_not_sent":true},"D":{"original_reporter_http_feedback":true,"same_ticket_new_round":true,"assignee_cleared":true,"explicit_reaccept":true,"ordinary_supplement_does_not_reopen":true},"E":{"own_web_read":true,"other_reporter_404":true,"unverified_manual_no_notification":true},"F":{"actual_http_response_lost":true,"original_uuid_receipt":"COMMITTED","explicit_identical_replay":true,"assignment_events_added":1},"journeys":[{"source":"private","ticket_id":"01a25ed1-6725-78af-a12e-91555d4db861","ticket_no":"IT-20261210-0002","old_cycle":"01a25ed1-747c-7403-9ef0-52039b7f3a5d","reporter_feedback":true,"unverified_manual":false},{"source":"group","ticket_id":"01a25ed1-643b-704b-ae85-f9a4c39643f5","ticket_no":"IT-20261210-0001","old_cycle":"01a25ed1-7a0b-7da5-8fcc-4931b5507333","reporter_feedback":true,"unverified_manual":false},{"source":"web","ticket_id":"01a25ed1-73d0-79ae-b281-5fee86c0bb35","ticket_no":"IT-20261210-0003","old_cycle":"01a25ed1-7f29-7ac7-8f13-0552f5b6932d","reporter_feedback":true,"unverified_manual":false},{"source":"manual","ticket_id":"01a25ed1-743d-72f1-a7f8-143be29cc59a","ticket_no":"IT-20261210-0004","old_cycle":"01a25ed1-82f9-7c80-bd98-675bda86915a","reporter_feedback":false,"unverified_manual":true}],"compiled_parent_and_roles":true,"process_count_started":3,"process_count_stopped":0,"owned_database_removed":true}
+# Subtest: compiled entry completes normal Gateway intake, human handling, original reporter feedback and lost-response recovery across four sources
+ok 5 - compiled entry completes normal Gateway intake, human handling, original reporter feedback and lost-response recovery across four sources
+  ---
+  duration_ms: 9534.384375
+  type: 'test'
+  ...
+1..5
+# tests 5
+# suites 0
+# pass 5
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 30869.616375

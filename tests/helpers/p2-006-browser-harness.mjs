@@ -67,8 +67,8 @@ export async function closeBrowserTestResources(closers,primaryError=null){
   if(errors.length>1)throw new AggregateError(errors,'P2_006_BROWSER_TEST_AND_CLEANUP_FAILED');
 }
 
-/** @param {{url:string,width:number,height:number,nativeDpr2?:boolean,graphics?:boolean,fullRaster?:boolean,cookies?:Array<{name:string,value:string,url:string,httpOnly?:boolean,secure?:boolean,sameSite?:string,expires?:number}>,redirectPaths?:string[],signal?:AbortSignal,certificateSpki?:string|null,socketFactory?:(address:string)=>WebSocket,onCdpEvent?:(method:string,params:unknown)=>void}} options */
-export async function launchSystemBrowser({url,width,height,nativeDpr2=false,graphics=false,fullRaster=false,cookies=[],redirectPaths=[],signal,certificateSpki=null,socketFactory=address=>new WebSocket(address),onCdpEvent}){
+/** @param {{url:string,width:number,height:number,language?:string,nativeDpr2?:boolean,graphics?:boolean,fullRaster?:boolean,cookies?:Array<{name:string,value:string,url:string,httpOnly?:boolean,secure?:boolean,sameSite?:string,expires?:number}>,redirectPaths?:string[],signal?:AbortSignal,certificateSpki?:string|null,socketFactory?:(address:string)=>WebSocket,onCdpEvent?:(method:string,params:unknown)=>void}} options */
+export async function launchSystemBrowser({url,width,height,language,nativeDpr2=false,graphics=false,fullRaster=false,cookies=[],redirectPaths=[],signal,certificateSpki=null,socketFactory=address=>new WebSocket(address),onCdpEvent}){
   signal?.throwIfAborted();
   assert.ok(certificateSpki===null||typeof certificateSpki==='string'&&/^[A-Za-z0-9+/]{43}=$/u.test(certificateSpki));
   selectBrowserTarget([],{url,redirectPaths});
@@ -204,6 +204,8 @@ export async function launchSystemBrowser({url,width,height,nativeDpr2=false,gra
     });
     await command('Page.enable');
     await command('Runtime.enable');
+    const languageOverride=language?{userAgent:(await command('Browser.getVersion')).userAgent,acceptLanguage:language}:null;
+    if(languageOverride)await command('Emulation.setUserAgentOverride',languageOverride);
     if(onCdpEvent)await command('Inspector.enable').catch(()=>onCdpEvent('Inspector.enableFailed',{}));
     if(cookies.length){
       assert.ok(Array.isArray(cookies)&&cookies.length<=4&&cookies.every(cookie=>new URL(cookie.url).origin===new URL(url).origin));
@@ -232,7 +234,7 @@ export async function launchSystemBrowser({url,width,height,nativeDpr2=false,gra
     async function pressTab(){
       for(const type of ['rawKeyDown','keyUp'])await command('Input.dispatchKeyEvent',{type,key:'Tab',code:'Tab',windowsVirtualKeyCode:9,nativeVirtualKeyCode:9});
     }
-    return Object.freeze({executable,evaluate,pressTab,command,waitForEvent,ownershipReceipt:ownership?.receiptDirectory??null,
+    return Object.freeze({executable,evaluate,pressTab,command,waitForEvent,languageOverride,ownershipReceipt:ownership?.receiptDirectory??null,
       ownedResourceState,
       setTimezone:timezoneId=>command('Emulation.setTimezoneOverride',{timezoneId}),
       screenshot:async()=>(await command('Page.captureScreenshot',{format:'png',captureBeyondViewport:false})).data,

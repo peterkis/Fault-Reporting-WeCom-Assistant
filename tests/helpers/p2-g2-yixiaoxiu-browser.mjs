@@ -13,8 +13,8 @@ import {createYxxReadonlyServer} from '../../app/server/src/p2-g2-yixiaoxiu-serv
 import {entryConfig,entryKey,listenYxx,stopYxx} from './p2-g2-yixiaoxiu-fixture.mjs';
 import {launchSystemBrowser,closeBrowserTestResources} from './p2-006-browser-harness.mjs';
 
-/** @param {{pool: import('../../src/platform/postgres-pool.mjs').PostgresPool, createApp?: ((input: {oauth: ReturnType<typeof createWeComWebOAuth>, origin: string}) => import('node:http').Server) | null, startApp?: typeof listenYxx, stopApp?: typeof stopYxx}} options */
-export async function createYxxBrowserFixture({pool,createApp=null,startApp=listenYxx,stopApp=stopYxx}){
+/** @param {{pool: import('../../src/platform/postgres-pool.mjs').PostgresPool, language?:string, createApp?: ((input: {oauth: ReturnType<typeof createWeComWebOAuth>, origin: string}) => import('node:http').Server) | null, startApp?: typeof listenYxx, stopApp?: typeof stopYxx}} options */
+export async function createYxxBrowserFixture({pool,language,createApp=null,startApp=listenYxx,stopApp=stopYxx}){
   const openssl=['D:/Program Files/Git/usr/bin/openssl.exe','C:/Program Files/Git/usr/bin/openssl.exe','/usr/bin/openssl','/bin/openssl','/usr/local/bin/openssl'].find(existsSync);
   if(!openssl)throw new Error('YXX_TEST_OPENSSL_REQUIRED');
   const directory=await mkdtemp(join(tmpdir(),'p2-g2-yxx-tls-'));
@@ -68,7 +68,7 @@ export async function createYxxBrowserFixture({pool,createApp=null,startApp=list
       setMember:value=>{currentMember=value;},expireAuth:()=>{authClock+=900001;},holdLogins:()=>{hold=true;},releaseLogin:()=>{held.shift()?.();},
       releaseLogins:()=>{hold=false;for(const send of held.splice(0))send();},
       failNextTimeline:()=>{failTimeline=true;},holdDetails:()=>{holdDetail=true;},releaseDetails:()=>{holdDetail=false;for(const send of heldDetail.splice(0))send();},
-      launch:({width=1440,height=900,path='/synthetic-start'}={})=>launchSystemBrowser({url:origin+path,width,height,certificateSpki}),
+      launch:({width=1440,height=900,path='/synthetic-start'}={})=>launchSystemBrowser({url:origin+path,width,height,certificateSpki,...(language?{language}:{})}),
       async restart(){await stopApp(app);newApp();base=await startApp(app);},
       async close(){await closeBrowserTestResources([async()=>{oauth.close();},async()=>{for(const socket of sockets)socket.destroy();await stopYxx(proxy);},async()=>{await stopApp(app);},cleanup]);},
     };
@@ -76,11 +76,24 @@ export async function createYxxBrowserFixture({pool,createApp=null,startApp=list
   async function cleanup(){const owned=relative(resolve(tmpdir()),resolve(directory));assert.ok(!isAbsolute(owned)&&/^p2-g2-yxx-tls-[A-Za-z0-9]+$/u.test(owned));await rm(directory,{recursive:true,force:true});}
 }
 export async function yxxTab(browser,url){
-  const {targetId}=await browser.command('Target.createTarget',{url});
-  const {sessionId}=await browser.command('Target.attachToTarget',{targetId,flatten:true});
-  const command=(method,params={})=>browser.command(method,params,sessionId);
-  await command('Runtime.enable');
-  return {command,async evaluate(expression){const r=await command('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});if(r.exceptionDetails)throw new Error('YXX_TAB_EVALUATION_FAILED');return r.result.value;},
-    async waitFor(expression){await pollYxx(()=>this.evaluate(expression));},close:()=>browser.command('Target.closeTarget',{targetId})};
+  const {languageOverride}=browser;
+  const {targetId}=await browser.command('Target.createTarget',{url:languageOverride?'about:blank':url});
+  const close=()=>browser.command('Target.closeTarget',{targetId});
+  try{
+    const {sessionId}=await browser.command('Target.attachToTarget',{targetId,flatten:true});
+    const command=(method,params={})=>browser.command(method,params,sessionId);
+    await command('Runtime.enable');
+    async function evaluate(expression){
+      const r=await command('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});
+      if(r.exceptionDetails)throw new Error('YXX_TAB_EVALUATION_FAILED');
+      return r.result.value;
+    }
+    if(languageOverride){
+      await command('Emulation.setUserAgentOverride',languageOverride);
+      // Start navigation without waiting for the OAuth response the two-tab fixture holds.
+      await evaluate('location.assign('+JSON.stringify(url)+')');
+    }
+    return {command,evaluate,async waitFor(expression){await pollYxx(()=>evaluate(expression));},close};
+  }catch(error){await closeBrowserTestResources([close],error);throw error;}
 }
 export async function pollYxx(fn){const deadline=Date.now()+20000;while(Date.now()<deadline){if(await fn())return;await new Promise(r=>setTimeout(r,40));}throw new Error('YXX_TEST_WAIT_TIMEOUT');}

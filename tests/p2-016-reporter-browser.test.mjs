@@ -24,7 +24,7 @@ for(const [width,height] of [[1440,900],[390,844]])test('Reporter browser '+widt
     const notification=await transactionP2016(pool,async tx=>{const event=await appendTicketEvent({transaction:tx,ticket,eventType:'ticket.created',actor:{type:'SYSTEM',id:null},traceId:'synthetic-browser'});return runtime.notifications.project({transaction:tx,ticket,event});});
     const grant=await runtime.reporterAccess.deliveryGrant({deliveryId:notification.delivery_id});let browser,primaryError=null;
     try{
-      await runtime.start();browser=await launchSystemBrowser({url:origin+'/reporter/open#grant='+grant.token,width,height,redirectPaths:['/reporter/']});
+      await runtime.start();browser=await launchSystemBrowser({url:origin+'/reporter/open#grant='+grant.token,width,height,language:'zh-CN',redirectPaths:['/reporter/']});
       async function reloadReporter(predicate){
         await browser.evaluate("document.documentElement.dataset.reporterReloading='1';location.reload()",{awaitPromise:false});
         await browser.waitFor("!document.documentElement.dataset.reporterReloading && document.readyState==='complete' && ("+predicate+")");

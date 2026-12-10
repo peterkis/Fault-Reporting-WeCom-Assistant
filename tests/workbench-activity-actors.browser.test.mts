@@ -38,7 +38,26 @@ test('v2 activity names stay neutral, avatars retain stable identity colors and 
     await browser.waitFor("document.querySelector('.activity-list')?.textContent.includes('ACTOR_COLOR_BROWSER_REFRESH')&&document.querySelector('.activity-list')?.textContent.includes('王五')");
     assert.equal(await browser.evaluate('performance.timeOrigin'),origin);
     assert.equal(await browser.evaluate(snapshot),before,'existing participants retain colors after a new actor and current detail refetch');
-    assert.equal(await browser.evaluate("(()=>{const colors=new Map();for(const row of document.querySelectorAll('.detail-record')){const name=row.querySelector('.record-name').textContent,avatar=row.querySelector('.record-avatar'),color=getComputedStyle(avatar).backgroundColor;if(color==='rgba(0, 0, 0, 0)'||(colors.has(name)&&colors.get(name)!==color))return false;colors.set(name,color);}return colors.size>=3&&new Set(colors.values()).size<=4&&[...document.querySelectorAll('.record-avatar')].every(avatar=>/^av[1-4]$/.test([...avatar.classList].find(name=>/^av[1-4]$/.test(name))??'')&&avatar.getBoundingClientRect().width===20&&avatar.getBoundingClientRect().height===20);})()"),true,'three real actor labels use four stable avatar tones; hash collisions are valid');
+    const records=await browser.evaluate(`Array.from(document.querySelectorAll('.detail-record'),row=>({
+      name:row.querySelector('.record-name').textContent,color:getComputedStyle(row.querySelector('.record-avatar')).backgroundColor
+    }))`);
+    assert.ok(Array.isArray(records));const colors=new Map<string,string>();
+    for(const {name,color} of records){
+      assert.notEqual(color,'rgba(0, 0, 0, 0)',name+' has a visible avatar background');
+      if(colors.has(name))assert.equal(color,colors.get(name),name+' keeps the same tone across records');
+      colors.set(name,color);
+    }
+    for(const actor of ['张三','报修人','王五'])assert.ok(colors.has(actor),actor);
+    assert.ok(new Set(colors.values()).size<=4,'actor hashes may share one of four tones');
+    const avatars=await browser.evaluate(`Array.from(document.querySelectorAll('.record-avatar'),avatar=>{
+      const rect=avatar.getBoundingClientRect();
+      return {tones:[...avatar.classList].filter(name=>/^av[1-4]$/.test(name)),width:rect.width,height:rect.height};
+    })`);
+    assert.ok(Array.isArray(avatars)&&avatars.length>=records.length);
+    for(const {tones,width,height} of avatars){
+      assert.equal(tones.length,1,'each avatar has one of the four identity tones');
+      assert.deepEqual([width,height],[22,22],'Card 18 detail timeline avatar size');
+    }
     await browser.evaluate("document.querySelector('.detail-main').scrollIntoView({block:'start'})");
     const bytes=Buffer.from(await browser.screenshot(),'base64'),file=join(directory,'distinct-actors.png');await writeFile(file,bytes);
     await context.pool.query('UPDATE pilot_ticket.pilot_principal SET is_active=false WHERE id=$1::uuid',[first.id]);

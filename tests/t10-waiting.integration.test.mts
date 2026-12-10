@@ -20,7 +20,7 @@ test('waiting for the Reporter preserves current responsibility and binds its re
           hits++;await owner.query("DO $s4$ BEGIN RAISE EXCEPTION '（合成）readiness' USING ERRCODE='40P01'; END $s4$");
         }
       });
-      assert.equal(hits,1);assert.equal(failed.status,503);assert.deepEqual(await failed.json(),{error:{code:purpose==='read'?'P2_016_SELF_HANDLING_UNAVAILABLE':'WORKBENCH_STORAGE_FAILED',retryable:true}});
+      assert.equal(hits,1);assert.equal(failed.status,503);assert.deepEqual(await failed.json(),{error:{code:'WORKBENCH_STORAGE_FAILED',retryable:true}});
       assert.equal((await context.pool.query('SELECT 1 FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$1',[command.client_command_id])).rowCount,0);
     }
     const response=await http.post(target.ticket.id,'request-information',command);assert.equal(response.status,200);
