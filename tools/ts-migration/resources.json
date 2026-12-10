@@ -418,6 +418,7 @@
     "tests/fixtures/p2-015/rule-first-safe-route-manifest.v1.json",
     "tests/fixtures/p2-g2-yixiaoxiu-scenarios.json",
     "tests/fixtures/p2-g2/gold-adjudications.v1.jsonl",
+    "tests/fixtures/p2-g2/gold-adjudications.v2.jsonl",
     "tests/fixtures/p2-g2/mechanism-adjudications.v1.json",
     "tests/fixtures/p2-g2/multichannel-adjudications.v1.json",
     "tests/fixtures/p2-g2/scenarios-manifest.v1.json",
