@@ -1,0 +1,146 @@
+{
+  "attempt": "02",
+  "tested_commit": "e1437deaaa95416541b405a406052bfdcc924386",
+  "scope": "Primary statement text plans written by the fixed benchmark with --diag-dir after all nine latency scenarios finished.",
+  "gated_outcome": "FAIL",
+  "formal_evidence_run_id": null,
+  "source_file_sha256_verified": true,
+  "count": 9,
+  "files": [
+    {
+      "scenario": "pending_p1",
+      "file": "pending.txt",
+      "bytes": 49086,
+      "sha256": "e17dd3de5eb79204c02342508f5b75f32c43fa85b81434ea66be4a1ea20afed7",
+      "text_plans": 1,
+      "planning_ms": [
+        4.944
+      ],
+      "execution_ms": [
+        20.242
+      ],
+      "buffers_present": true,
+      "jit_section_present": false
+    },
+    {
+      "scenario": "active_p1",
+      "file": "active.txt",
+      "bytes": 31884,
+      "sha256": "cb350d601c38a962053ef0070e35d355c8d34c2a6fa7a7faf4ad2fb23afa053a",
+      "text_plans": 1,
+      "planning_ms": [
+        3.679
+      ],
+      "execution_ms": [
+        1.697
+      ],
+      "buffers_present": true,
+      "jit_section_present": false
+    },
+    {
+      "scenario": "handled_recent_p1",
+      "file": "handled.txt",
+      "bytes": 51315,
+      "sha256": "6a7efe74ee74c3d588064daa2cf31e8f39b828b7c0dfbc91d00123a494bb9a35",
+      "text_plans": 1,
+      "planning_ms": [
+        6.825
+      ],
+      "execution_ms": [
+        20.961
+      ],
+      "buffers_present": true,
+      "jit_section_present": false
+    },
+    {
+      "scenario": "handled_all_p1",
+      "file": "handled-all.txt",
+      "bytes": 66416,
+      "sha256": "d0dcd2ccb24421568b650f6bc81e6d11b9bb18f07b85439b83f0aff8fdcf5f46",
+      "text_plans": 1,
+      "planning_ms": [
+        6.406
+      ],
+      "execution_ms": [
+        6.317
+      ],
+      "buffers_present": true,
+      "jit_section_present": false
+    },
+    {
+      "scenario": "handled_all_p2",
+      "file": "handled-page2.txt",
+      "bytes": 67990,
+      "sha256": "0f04bb7d4f19ba6119f9a4f02e09ffc83e3ee472d95ebd296a051ca78b50b99a",
+      "text_plans": 1,
+      "planning_ms": [
+        6.389
+      ],
+      "execution_ms": [
+        6.802
+      ],
+      "buffers_present": true,
+      "jit_section_present": false
+    },
+    {
+      "scenario": "item_ticket",
+      "file": "item.txt",
+      "bytes": 14852,
+      "sha256": "ab457bf309709e9539c696ae70cadc083ec5e7b786ac368368ca7dae5514098a",
+      "text_plans": 1,
+      "planning_ms": [
+        1.188
+      ],
+      "execution_ms": [
+        0.27
+      ],
+      "buffers_present": true,
+      "jit_section_present": false
+    },
+    {
+      "scenario": "search_handled_recent",
+      "file": "search.txt",
+      "bytes": 63123,
+      "sha256": "c019fdb306ca1816c752dede6cb7c28bc99d71c5305c7a25aba168493d177cf2",
+      "text_plans": 1,
+      "planning_ms": [
+        10.966
+      ],
+      "execution_ms": [
+        8.536
+      ],
+      "buffers_present": true,
+      "jit_section_present": false
+    },
+    {
+      "scenario": "search_text_recent",
+      "file": "search-text.txt",
+      "bytes": 72745,
+      "sha256": "9d7974d04761e2c1329e44fdd3f8fede3ce42a06699cb71ef4487a9c41e2ec96",
+      "text_plans": 1,
+      "planning_ms": [
+        14.485
+      ],
+      "execution_ms": [
+        37.955
+      ],
+      "buffers_present": true,
+      "jit_section_present": false
+    },
+    {
+      "scenario": "search_text_all",
+      "file": "search-text-all.txt",
+      "bytes": 70428,
+      "sha256": "dcf381e7790e1f2e40d78bff6ca63a8596e49c79d6211edb6b08475bc4dd058d",
+      "text_plans": 1,
+      "planning_ms": [
+        14.773
+      ],
+      "execution_ms": [
+        1319.197
+      ],
+      "buffers_present": true,
+      "jit_section_present": false
+    }
+  ]
+}

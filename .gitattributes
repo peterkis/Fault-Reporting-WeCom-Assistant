@@ -17,3 +17,5 @@
 # Preserve the supplied vector bytes on Windows and macOS.
 /app/h5/src/assets/yixiaoxiu-*.svg text eol=lf
 /app/pc-admin/src/assets/yixiaoxiu-*.svg text eol=lf
+# Card 42D Windows target-machine originals are raw bytes, including CRLF logs hashed in index.json.
+/docs/db/evidence/v232-card42/42d-windows-*/** -text -whitespace

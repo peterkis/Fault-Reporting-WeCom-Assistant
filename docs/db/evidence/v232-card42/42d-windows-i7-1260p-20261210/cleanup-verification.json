@@ -1,0 +1,33 @@
+{
+  "checked_at": "2026-12-10T12:10:55.5206907+08:00",
+  "owned_pgdata_remaining": [],
+  "listeners_at_55432": 0,
+  "repo_node_cache_cleanup_status": "retained",
+  "requested_cleanup": "Remove only the disposable clone (including .build and node_modules), task npm-cache and task temp",
+  "automatic_review": "rejected: blocked by policy",
+  "retained": [
+    {
+      "child": "repo",
+      "exists": true,
+      "logical_bytes": 1180595527,
+      "files": 76634,
+      "reparse_points": 0
+    },
+    {
+      "child": "npm-cache",
+      "exists": true,
+      "logical_bytes": 115384089,
+      "files": 1264,
+      "reparse_points": 0
+    },
+    {
+      "child": "temp",
+      "exists": true,
+      "logical_bytes": 7154444,
+      "files": 776,
+      "reparse_points": 0
+    }
+  ],
+  "total_retained_logical_gib": 1.214,
+  "first_zip_sha256": "cfbeacf49e14e1533cb1984b80a9ff2bf2995cdaf7611b55ee9862ac6be40c7b"
+}

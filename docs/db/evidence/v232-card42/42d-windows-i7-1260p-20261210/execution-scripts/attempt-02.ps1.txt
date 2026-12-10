@@ -1,0 +1,203 @@
+#Requires -Version 7
+param([ValidateSet('02')][string]$Attempt='02',[switch]$PerfOnly,[switch]$SetupRetry)
+Set-StrictMode -Version Latest
+$ErrorActionPreference='Stop'
+$PSNativeCommandUseErrorActionPreference=$false
+$work=(Resolve-Path -LiteralPath $PSScriptRoot).ProviderPath
+if ($work -ne 'D:\card42d\r-20261210-112630-i7') { throw 'Unexpected work root' }
+$repo=Join-Path $work 'repo'
+$deliver=Join-Path $work 'second-round'
+$here=$deliver
+$runLog=Join-Path $deliver 'run.log'
+$dataLeaf=if($SetupRetry){'pg18-data-'+$Attempt+'-setup2'}else{'pg18-data-'+$Attempt}
+$pgData=Join-Path $work $dataLeaf
+$pgLog=Join-Path $here 'pg18.log'
+$pgBin='D:\Program Files\PostgreSQL\18\bin'
+$statePath=Join-Path $work ('state-'+$Attempt+'.json')
+$clockInfo=Get-Content -LiteralPath (Join-Path $deliver 'env.json') -Raw | ConvertFrom-Json
+$deadline=[DateTimeOffset]::Parse($clockInfo.started_at).AddHours(2)
+$state=[ordered]@{attempt=$Attempt; started_at=[DateTimeOffset]::Now.ToString('o'); stage='preflight'; init_exit=$null; start_exit=$null; postmaster_pid=$null; build_exit=$null; parity_exit=$null; perf_exit=$null; check_exit=$null; check_output=$null; output_name=$null; error=$null; cleanup='not_started'; cleanup_error=$null; finished_at=$null}
+$ownsData=$false
+$runtime=Join-Path $repo '.build/runtime'
+$env:TEMP=Join-Path $work 'temp'
+$env:TMP=$env:TEMP
+$env:npm_config_cache=Join-Path $work 'npm-cache'
+$env:ELECTRON_CACHE=Join-Path $work 'electron-cache'
+$env:PLAYWRIGHT_BROWSERS_PATH=Join-Path $work 'playwright-cache'
+$env:PILOT_DATABASE_URL='postgresql://postgres@127.0.0.1:55432/postgres'
+$env:TS_MIGRATION_TEST_DB_ISOLATED='1'
+$env:TS_MIGRATION_TEST_SOURCE_ROOT=$repo
+$env:TS_MIGRATION_TEST_RUNTIME_ROOT=$runtime
+function Save-State { $state | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $statePath -Encoding utf8NoBOM }
+function LogLine([string]$line) {
+  Add-Content -LiteralPath $runLog -Encoding utf8 -Value $line
+  Write-Output $line
+}
+function Stage([string]$name) {
+  $state.stage=$name
+  Save-State
+  LogLine ("ATTEMPT="+$Attempt+" "+$name+" "+[DateTimeOffset]::Now.ToString('o'))
+}
+function Listening { @(Get-NetTCPConnection -State Listen -ErrorAction Stop | Where-Object LocalPort -eq 55432) }
+function Verify-Owner {
+  $pidFile=Join-Path $pgData 'postmaster.pid'
+  $lines=@(Get-Content -LiteralPath $pidFile)
+  if ($lines.Count -lt 4 -or [IO.Path]::GetFullPath($lines[1]) -ne [IO.Path]::GetFullPath($pgData) -or $lines[3] -ne '55432') { throw 'Instance PID file does not match owned data and port' }
+  $serverPid=[int]$lines[0]
+  $server=Get-Process -Id $serverPid -ErrorAction Stop
+  if ($server.Path -ne (Join-Path $pgBin 'postgres.exe')) { throw 'Postmaster executable mismatch' }
+  $state.postmaster_pid=$serverPid
+}
+function Get-QuietRecord {
+  $inputTick=$null
+  try {$inputTick=[Card42InputClock]::Read()} catch {}
+  $activityNames=@('chrome','msedge','firefox','Code','devenv','idea64','OneDrive','TiWorker','MoUsoCoreWorker','MpCmdRun')
+  $seen=@(Get-Process -Name $activityNames -ErrorAction SilentlyContinue | Select-Object -ExpandProperty ProcessName -Unique)
+  $power=@(Get-CimInstance -Namespace root/wmi -ClassName BatteryStatus -ErrorAction SilentlyContinue | ForEach-Object { $_.PowerOnline })
+  [ordered]@{captured_at=[DateTimeOffset]::Now.ToString('o');last_input_tick=$inputTick; ac_online=$power; power_scheme=((powercfg /getactivescheme) -join ' '); observed_apps_or_maintenance=$seen; monitor='Codex desktop and its WebView2 host active'}
+}
+try {
+  Set-Location -LiteralPath $repo
+  if ((git rev-parse HEAD).Trim() -cne 'e1437deaaa95416541b405a406052bfdcc924386') { throw 'Unexpected checkout HEAD' }
+  foreach($dir in @((Split-Path -Parent $work),$work,$repo,$here)) {
+    if(((Get-Item -LiteralPath $dir).Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0){ throw 'Unexpected reparse point in work directories' }
+  }
+  if(Test-Path -LiteralPath $pgData){ throw 'PGDATA already present before initialization' }
+  if(@(Listening).Count -ne 0){ throw 'Port 55432 already occupied before initialization' }
+  $ownsData=$true
+  Stage 'initdb'
+  & (Join-Path $pgBin 'initdb.exe') -U postgres -A trust -D $pgData --encoding=UTF8 2>&1 | Out-File -LiteralPath $runLog -Append -Encoding utf8
+  $state.init_exit=$LASTEXITCODE
+  LogLine ("INITDB_EXIT="+$state.init_exit)
+  if($state.init_exit -ne 0){throw 'initdb failed'}
+  Stage 'pg_start'
+  $pgLaunch=[Diagnostics.ProcessStartInfo]::new()
+  $pgLaunch.FileName=Join-Path $pgBin 'pg_ctl.exe'
+  $pgLaunch.UseShellExecute=$true
+  $pgLaunch.WindowStyle=[Diagnostics.ProcessWindowStyle]::Hidden
+  foreach($argValue in @('-D',$pgData,'-l',$pgLog,'-o','-h 127.0.0.1 -p 55432','-w','start')){
+    $pgLaunch.ArgumentList.Add($argValue)
+  }
+  $launcher=[Diagnostics.Process]::Start($pgLaunch)
+  try {
+    if(!$launcher.WaitForExit(90000)){throw 'pg_ctl startup process did not exit within 90 seconds'}
+    $state.start_exit=$launcher.ExitCode
+  } finally {$launcher.Dispose()}
+  LogLine ("PG_START_EXIT="+$state.start_exit)
+  if($state.start_exit -ne 0){throw 'pg_ctl start failed'}
+  Verify-Owner
+  $listeners=@(Listening)
+  if($listeners.Count -ne 1 -or $listeners[0].LocalAddress -ne '127.0.0.1' -or $listeners[0].OwningProcess -ne $state.postmaster_pid){throw 'Listener does not match the owned loopback instance'}
+  $sql="SELECT json_build_object('version',version(),'version_num',current_setting('server_version_num'),'data_directory',current_setting('data_directory'),'port',inet_server_port(),'address',host(inet_server_addr()),'encoding',current_setting('server_encoding'),'collation',datcollate,'ctype',datctype) FROM pg_database WHERE datname=current_database()"
+  $identity=(& (Join-Path $pgBin 'psql.exe') -X -w -h 127.0.0.1 -p 55432 -U postgres -d postgres -At -v ON_ERROR_STOP=1 -c $sql)
+  $psqlExit=$LASTEXITCODE
+  if($psqlExit -ne 0){throw 'Instance identity query failed'}
+  $db=$identity | ConvertFrom-Json
+  if([IO.Path]::GetFullPath($db.data_directory) -ne [IO.Path]::GetFullPath($pgData) -or $db.port -ne 55432 -or $db.address -ne '127.0.0.1' -or [math]::Floor([int]$db.version_num / 10000) -ne 18){throw 'Live server identity mismatch'}
+  LogLine ("OWNED_PG_PID="+$state.postmaster_pid)
+  LogLine ("SERVER_IDENTITY="+($db | ConvertTo-Json -Compress))
+  if(!$PerfOnly){
+    Stage 'build'
+    npm.cmd run migration:build 2>&1 | Out-File -LiteralPath (Join-Path $here 'build.log') -Encoding utf8
+    $state.build_exit=$LASTEXITCODE
+    LogLine ("BUILD_EXIT="+$state.build_exit)
+    if($state.build_exit -ne 0){throw 'migration:build failed'}
+    Stage 'parity'
+    Push-Location -LiteralPath $runtime
+    try {
+      node --test --test-reporter=tap tests/card42a-board-query-parity.integration.test.mjs 2>&1 | Out-File -LiteralPath (Join-Path $here '42d-parity-windows.tap') -Encoding utf8
+      $state.parity_exit=$LASTEXITCODE
+    } finally { Pop-Location }
+    LogLine ("PARITY_EXIT="+$state.parity_exit)
+  }
+  try {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class Card42InputClock {
+    [StructLayout(LayoutKind.Sequential)] struct LastInput { public uint cbSize; public uint dwTime; }
+    [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LastInput input);
+    public static long Read() {
+        var input = new LastInput();
+        input.cbSize = (uint)Marshal.SizeOf(input);
+        if (!GetLastInputInfo(ref input)) throw new InvalidOperationException();
+        return input.dwTime;
+    }
+}
+'@
+  } catch { LogLine 'Last-input observation unavailable' }
+  $ready=Get-QuietRecord
+  $ready | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $work ('quiet-ready-'+$Attempt+'.json')) -Encoding utf8NoBOM
+  Stage 'ready_for_perf'
+  $signal=Join-Path $work ('start-perf-'+$Attempt+'.signal')
+  while(!(Test-Path -LiteralPath $signal)) {
+    if([DateTimeOffset]::Now -gt $deadline){throw 'Two-hour run deadline reached before performance sampling'}
+    Start-Sleep -Seconds 2
+  }
+  $stamp=Get-Date -Format 'yyyyMMddHHmmss'
+  $state.output_name='42d-perf-win-'+$stamp+'-'+$Attempt
+  $relativeOut='docs/db/evidence/v232-card42/'+$state.output_name
+  $out=Join-Path $repo $relativeOut
+  if(Test-Path -LiteralPath $out){throw 'Evidence output already exists'}
+  New-Item -ItemType Directory -Path $out -ErrorAction Stop | Out-Null
+  $before=Get-QuietRecord
+  $before | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $work ('quiet-before-'+$Attempt+'.json')) -Encoding utf8NoBOM
+  if($before.ac_online -notcontains $true){throw 'AC power unavailable before sampling'}
+  Stage 'perf'
+  $diagPath=Join-Path $work 'diagnostics-02'
+  if(Test-Path -LiteralPath $diagPath){throw 'Diagnostic output already exists'}
+  $diagArg='--diag-dir='+$diagPath
+  LogLine ("PERF_COMMAND=npm run perf:board -- --warmup 3 --iterations 100 --write-evidence "+$relativeOut+' '+$diagArg)
+  npm.cmd run perf:board -- --warmup 3 --iterations 100 --write-evidence $relativeOut $diagArg 2>&1 | Out-File -LiteralPath (Join-Path $here 'perf.log') -Encoding utf8
+  $state.perf_exit=$LASTEXITCODE
+  LogLine ("PERF_EXIT="+$state.perf_exit)
+  $after=Get-QuietRecord
+  $after | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $work ('quiet-after-'+$Attempt+'.json')) -Encoding utf8NoBOM
+  Stage 'evidence'
+  $message=@(node .build/runtime/app/server/scripts/perf-board.mjs --check-evidence $relativeOut 2>&1)
+  $state.check_exit=$LASTEXITCODE
+  $state.check_output=($message | ForEach-Object { $_.ToString() }) -join [Environment]::NewLine
+  $state.check_output | Out-File -LiteralPath $runLog -Append -Encoding utf8
+  LogLine ("CHECK_EXIT="+$state.check_exit)
+  $available=@(Get-ChildItem -LiteralPath $out -File -Force)
+  if($available.Count -gt 0){Copy-Item -LiteralPath $out -Destination (Join-Path $here $state.output_name) -Recurse -ErrorAction Stop}
+  LogLine ("EVIDENCE_FILE_COUNT="+$available.Count)
+} catch {
+  $state.error=$_.Exception.Message
+  LogLine ("RUN_ERROR="+$state.error)
+} finally {
+  Stage 'cleanup'
+  Set-Location -LiteralPath $work
+  try {
+    if($ownsData -and (Test-Path -LiteralPath $pgData)){
+      $resolved=(Resolve-Path -LiteralPath $pgData).ProviderPath
+      if($resolved -ne (Join-Path $work $dataLeaf) -or (Split-Path -Parent $resolved) -ne $work){throw 'PG cleanup target mismatch'}
+      foreach($dir in @((Split-Path -Parent $work),$work,$resolved)){
+        if(((Get-Item -LiteralPath $dir).Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0){throw 'Unexpected reparse point at cleanup'}
+      }
+      if(Test-Path -LiteralPath (Join-Path $resolved 'postmaster.pid')){
+        Verify-Owner
+        & (Join-Path $pgBin 'pg_ctl.exe') -D $resolved -m fast -w stop 2>&1 | Out-File -LiteralPath $runLog -Append -Encoding utf8
+        $stopExit=$LASTEXITCODE
+        LogLine ("PG_STOP_EXIT="+$stopExit)
+        if($stopExit -ne 0){throw 'pg_ctl stop failed'}
+      }
+      if(@(Listening).Count -ne 0 -or (Test-Path -LiteralPath (Join-Path $resolved 'postmaster.pid'))){throw 'Port or PID file still present after shutdown'}
+      if($null -ne $state.postmaster_pid -and (Get-Process -Id $state.postmaster_pid -ErrorAction SilentlyContinue)){throw 'Postmaster PID still active'}
+      $reparse=@(Get-ChildItem -LiteralPath $resolved -Attributes ReparsePoint -Recurse -Force -ErrorAction Stop)
+      if($reparse.Count -ne 0){throw 'Unexpected reparse point below PGDATA'}
+      Remove-Item -LiteralPath $resolved -Recurse -Force -ErrorAction Stop
+      if(Test-Path -LiteralPath $resolved){throw 'Owned PGDATA remains'}
+      $state.cleanup='stopped_or_never_started; listener_absent; owned_data_removed'
+    } elseif($ownsData) { $state.cleanup='no_owned_data_created' } else { $state.cleanup='no_owned_instance' }
+  } catch {
+    $state.cleanup_error=$_.Exception.Message
+    $state.cleanup='incomplete'
+  }
+  LogLine ("PG_CLEANUP="+$state.cleanup)
+  if($state.cleanup_error){LogLine ("CLEANUP_ERROR="+$state.cleanup_error)}
+  $state.finished_at=[DateTimeOffset]::Now.ToString('o')
+  Stage 'finished'
+}
+if($state.error -or $state.cleanup_error -or ($null -ne $state.parity_exit -and $state.parity_exit -ne 0) -or $null -eq $state.perf_exit -or $state.perf_exit -ne 0 -or $null -eq $state.check_exit -or $state.check_exit -ne 0){exit 1}
+exit 0
