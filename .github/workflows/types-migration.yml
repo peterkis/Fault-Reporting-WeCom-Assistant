@@ -374,7 +374,9 @@ jobs:
         - ubuntu-latest
         - windows-latest
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    # Windows full: 4 min setup + 20.3 min tooling scaled by the observed
+    # 60/34 strict-time ratio, with 25% headroom for the remaining steps.
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && inputs.mode == 'full' && 50 || 40 }}
     steps:
     - name: Preserve the recorded current-source SQL checkout representation
       run: git config --global core.autocrlf true
@@ -395,6 +397,8 @@ jobs:
     - run: npm ci --ignore-scripts --no-audit --no-fund
     - name: Strict tools, real compiler canary and host rejection tests
       shell: bash
+      env:
+        DISPATCH_MODE: ${{ inputs.mode }}
       run: |
         set -euo pipefail
         OUT="$RUNNER_TEMP/types-review"

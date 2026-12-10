@@ -1,12 +1,12 @@
 # 卡 42D · 数据库与查询验收证据
 
-2026-12-09 首轮采集时，GitHub `main`、本地制品及首次 CI full 的提交均为 `e1437deaaa95416541b405a406052bfdcc924386`。**该提交的新旧 SQL 对拍与静默 P50/P95 待补。两次 CI full 均失败。** 本地采集使用 Node 24.18.0、Homebrew PostgreSQL 18.6 和合成数据。
+2026-12-09 首轮采集时，GitHub `main`、本地制品及首次 CI full 的提交均为 `e1437deaaa95416541b405a406052bfdcc924386`。**2026-12-10 已在该提交补采新旧 SQL 对拍与静默 P50/P95（Mac 代理）。三次 CI full 均失败，剩余失败均为 main 既有问题。** 本地采集使用 Node 24.18.0、Homebrew PostgreSQL 18.6 和合成数据。
 
 | 42D 要求 | 证据文件 | 来源提交与 PG 版本 | 42D 状态 |
 | --- | --- | --- | --- |
 | 1. 075、076 执行日志 | [42D CLI 原文与索引定义](42d-migrations.txt) · [075 旧回填样例](42a-migration-075.log) · [42C 的 076/077](42c-pg18-execution.md) | `e1437dea`，18.6。旧 075 日志收录于 `653e6258`，旧 076 收录于 `abdfe0c6`，均为 18.6 | **42D 重采。** 两个 CLI 各 8 次调用均退出 0，覆盖首次、重复、回滚与重新应用。075 实装索引按整秒时间和 UUID 排序。 |
-| 2. 新旧 SQL 对拍 | [结果、比较字段与游标规则](42a-parity.md) · [对拍入口](../../../../tests/card42a-board-query-parity.integration.test.mts) | 旧侧 `5bc972fb`，新侧原记 42A dev8 后，结果收录于 `653e6258`，18.6。原记录未给新侧完整运行 SHA | **缺口。** 原对拍 1/1。`e1437dea` 的新版读取路径已有变化，测试明确断言库名为 `p2_015_web01_*`，由编排者复跑。 |
-| 3. 看板 P50/P95 | [42A 逐场景原始输出](42a-perf-board.txt) · [交替 A/B](42a-perf-ab-two-plans.md) | `019a8821` 加 075 索引与 LF 修正，归档 `10dddcc6`，18.6，运行号 `e9b23778` | **缺口。** 当次 100 个样本中，近期文本搜索 P50/P95 为 69.13/70.74 ms，全年为 562.83/574.05 ms（观察项）。当前提交待静默计时。 |
+| 2. 新旧 SQL 对拍 | [结果、比较字段与游标规则](42a-parity.md) · [对拍入口](../../../../tests/card42a-board-query-parity.integration.test.mts) | 旧侧 `5bc972fb`，新侧原记 42A dev8 后，结果收录于 `653e6258`，18.6。原记录未给新侧完整运行 SHA | **42D 重采。** 2026-12-10 编排者在 `e1437dea` 快照、隔离 `p2_015_*` 夹具上复跑：2/2 通过（看板列表与单卡、多页游标、关注、提醒、搜索及单卡查询与旧 SQL 一致；撤销页键排序保持）。[对拍 TAP](42d-perf-e1437dea.bU2PZfKg/42d-parity.tap) |
+| 3. 看板 P50/P95 | [42A 逐场景原始输出](42a-perf-board.txt) · [交替 A/B](42a-perf-ab-two-plans.md) | `019a8821` 加 075 索引与 LF 修正，归档 `10dddcc6`，18.6，运行号 `e9b23778` | **42D 重采（Mac 代理）。** `e1437dea`，18.6，运行号 `c1ba42da`，预热 3、每场景 100 次，`jit=off`。八个受控场景 P95 均 ≤ 75 ms：最高为近期文本搜索 P50/P95 70.80/72.47 ms，全部已处理首页 58.13/59.81 ms。全年文本搜索 562.49/576.11 ms 仍为观察项。证据校验 `PERF_BOARD_EVIDENCE_VERIFIED`。Windows 目标机待补。[逐场景输出与九份计划](42d-perf-e1437dea.bU2PZfKg/42a-perf-board.txt) |
 | 4. 每条主查询的实际执行计划 | [看板、单卡和搜索 9 份](42d-board-explain.txt) · [领取路径 5 份](42d-claims-explain.txt) · [S5 的 079 默认计划](42b-claims-079.txt) · [实时流尾](42b-stream-tail-explain.txt) | `e1437dea`，18.6，schema 至 079。S5 原件收录于 `13fa88c8`。S1 记录为 `7982b4f7` 加 dev6。两者均为 18.6 | **42D 重采。** 八个受控主计划通过原计划检查。全年文本搜索的 Aggregate 仍有 56,000 次循环。S4 变动路径已补齐，S5 其余九条领取 SQL 和 S1 流尾 SQL 沿用原件。 |
 | 5. 实时流锁持有时间 | [42D 输出、断言和复跑命令](42d-lock-hold.txt) · [S1 历史静默测量](42b-README.md) | `e1437dea`，18.6。S1 含 COMMIT 的原测量为 `7982b4f7` 加 dev6，归档 `dc0b455d`，18.6 | **42D 重采。** 20 写者，P50 2.652、P95 3.141、最大 4.998 ms，低于 50 ms。20 个事件 ID 连续，流尾和重放水位断言通过。 |
 | 6. FOR SHARE 甄别与 FK 清单 | [88 个锁站点及 S4 增补](42b-for-share.md) · [076 前](42c-fk-index-list.md) · [076 后](42c-fk-index-list-post-076.md) · [目录复核与摘要](42d-migrations.txt) | S3b `91427d57`，静态表，配套用例记录为 PG18。FK 原件 `abdfe0c6`、复核 `e1437dea`，均为 18.6 | **锁表现行，FK 已重采。** 16 个首版站点的锁强度沿用 S3b。208 个 FK 中，完整支撑数 104 → 179，74 个物理索引覆盖 75 条，余 29 条逐项说明。两表重生成后分别与原文件逐字节一致，至 079 再核仍一致。 |
@@ -30,7 +30,7 @@ ARCH-006 用例 2、3 仍因 YXX 范围漂移失败（固定 49 个 SQL 文件�
 
 编排者在 macOS 快照中运行其余 266 个浏览器、Chrome 驱动及 `p2_015_*` 套件（Mac 仅作代理，部署目标为 Windows 10/11）：247 个通过；19 个在 main `e1437dea` 上以相同首个失败用例复现，属既有失败，由 [#270](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/issues/270) 跟踪。`wbint-t17-manual-authority` 偶发等待超时，main 与分支均可复现（main 10 次失败 2 次，分支 11 次失败 4 次），同样由 #270 跟踪。
 
-第三次 CI full 48425425641（`d577ad43`）仍失败，但 42 卡引入的失败均已消失。Windows 桌面片首次在原生 PostgreSQL 18.7 上通过：三个 Windows 专属套件分别为 1、26、23 个用例，登记数与 TAP 数一致，打包完成。Ubuntu 四片各停在一个 main 上已有的失败：第 1 片 `t04-self-handling.browser`（#270），第 2 片 `p1-008-first-acknowledgement`（#267），第 3 片 ARCH-006 40/42（#268），第 4 片 `p2-012-client-contract-review` 找不到 `tsc`（#271）。Ubuntu 结构工具报 `CURRENT_SCOPE_INVALID`（#268）。Windows 结构工具两次运行均在 `batches.test` 的两个 360 秒子进程上超时，main `e1437dea` 的 full 同样超时，仅较快的 `7b456ff9` 跑机通过，由 #271 跟踪。分片遇首个失败即停，同片后续文件本次未执行。全量汇总因上游失败提前退出，五份回执的核验尚未在 CI 上取证。[第三次 CI 运行](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/actions/runs/48425425641) · [Issue #271](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/issues/271)
+第三次 CI full 48425425641（`d577ad43`）仍失败，但 42 卡引入的失败均已消失。Windows 桌面片首次在原生 PostgreSQL 18.7 上通过：三个 Windows 专属套件分别为 1、26、23 个用例，登记数与 TAP 数一致，打包完成。Ubuntu 四片各停在一个 main 上已有的失败：第 1 片 `t04-self-handling.browser`（#270），第 2 片 `p1-008-first-acknowledgement`（#267），第 3 片 ARCH-006 40/42（#268），第 4 片 `p2-012-client-contract-review` 找不到 `tsc`（#271）。Ubuntu 结构工具报 `CURRENT_SCOPE_INVALID`（#268）。Windows 结构工具两次运行均在 `batches.test` 的两个 360 秒子进程上超时，main `e1437dea` 的 full 同样超时，仅较快的 `7b456ff9` 跑机通过，由 #271 跟踪。分片遇首个失败即停，同片后续文件本次未执行。全量汇总因上游失败提前退出，五份回执的核验尚未在 CI 上取证。#271 的两项已在本分支修复：P2-012 改用项目固定的 TypeScript 5.9.3（经 `process.execPath`，不依赖 PATH）；Windows 批处理子进程仅在 Windows `full` 下放宽至 11 分钟、作业上限 50 分钟，其余模式保持 360 秒与 40 分钟。本地已通过，托管 Windows 待下次 full 取证。[第三次 CI 运行](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/actions/runs/48425425641) · [Issue #271](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/issues/271)
 
 825 个路由入口中有 824 个 current，另有 1 个历史入口。第三轮复用 PR 的 Windows 桌面路由，Ubuntu 四片各选 206、205、205、205 个文件，Windows 承接 Electron 集成和两个登录图形入口，归集器要求五份回执恰好覆盖这 824 个路径。全量清单包含下列 18/18 个 36A–39C 套件，以及 18/18 个 `tests/card42*.test.mts`。UI 套件中 14 个使用 Chrome、3 个为单元测试、1 个为 PG 集成测试。卡 38 已延后。[首轮失败、清单差异与分片核验](42d-full-selection.txt) · [选择器](../../../../tools/ts-migration/current-acceptance.mts) · [显式清单](../../../../plans/yxx-current-readiness-acceptance.v2.json)
 
@@ -40,7 +40,7 @@ ARCH-006 用例 2、3 仍因 YXX 范围漂移失败（固定 49 个 SQL 文件�
 - **37C**　`pc-admin-card37c-hovercard.browser.test.mts`、`pc-admin-card37c-people-profile.integration.test.mts`。
 - **39A–C**　`pc-admin-card39a-ring-room.browser.test.mts`、`pc-admin-card39b-arrival.browser.test.mts`、`pc-admin-card39c-bridge.test.mts`、`pc-admin-card39c-owner.browser.test.mts`。
 
-编排者可在 `e1437dea` 仓库根目录、获准使用 `p2_015_*` 夹具的环境补采该提交的 SQL 对拍。待其他负载结束后静默采集性能。八个受控场景的 P95 须低于 100 ms，仓库脚本另要求 P95 ≤ 75 ms。新摘要与九份计划写入独立子目录，保留 42A 原件。
+2026-12-10 编排者已在 `e1437dea` 快照按下列命令补采（macOS arm64，负载约 1.2，结果见 [42d-perf-e1437dea.bU2PZfKg](42d-perf-e1437dea.bU2PZfKg/42a-perf-board.txt)）。Windows 10/11 目标机可沿用同一命令复采。八个受控场景的 P95 须低于 100 ms，仓库脚本另要求 P95 ≤ 75 ms。新摘要与九份计划写入独立子目录，保留 42A 原件。
 
 ```bash
 set -euo pipefail
@@ -59,7 +59,7 @@ node .build/runtime/app/server/scripts/perf-board.mjs --check-evidence "$out"
 
 - **编排者、CI 维护者**在 #267–#271 修复后重跑 full，回填各分片后续文件、全量汇总的五份回执核验、UI、卡 42 及对拍结果。Windows 两个 360 秒子进程超时见 #271。
 - **CI 维护者**在下次 `certify` 运行时处理原四分片合同中的平台冲突。Ubuntu 第 3 片仍安排 Windows 专属 Electron 入口，该入口会因平台跳过而使分片失败。
-- **42A 查询负责人、编排者**补当前静默分位数，跟踪近期文本搜索的双计划。全年子串搜索单列，本机 `pg_jit_available()=false`，LLVM 环境与目标机器仍须分别取证。[#229](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/issues/229)
+- **42A 查询负责人、Peter**在 Windows 10/11 目标机补静默分位数（Mac 代理已采），跟踪近期文本搜索的双计划。全年子串搜索单列，本机 `pg_jit_available()=false`，LLVM 环境与目标机器仍须分别取证。[#229](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/issues/229)
 - **42B Worker 维护者**更新 S5 采集器的锁语句标签与顺序后，方可重采同一 S5 夹具的 077/079 成对比较。42D 已附现行 SQL 的默认计划。[S5 采集入口](../../../../tests/helpers/skip-locked-claims-explain.mts)
 - **#266 · r3 #2**　公共故障通知异常列表在 ADMIN 降为 HANDLER 且终检取消时返回 503，待恢复权限拒绝语义。[原记录](42b-timeouts.md#open)
 - **#266 · r3 #3**　跟进计划回执查询中失去工单组权限时，待补回执对应的工单 READ。[原记录](42b-timeouts.md#open)

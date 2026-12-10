@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {execFileSync} from 'node:child_process';
 import {readFile,mkdir,mkdtemp,writeFile,unlink,rmdir} from 'node:fs/promises';
+import {createRequire} from 'node:module';
+import path from 'node:path';
 import {INCIDENT_STATES} from '../app/server/src/p2-012-domain-contracts.mjs';
+import {testRoots} from './helpers/migration-roots.mjs';
 
 test('P2-012 real TypeScript consumers accept nullable cursors and optional owner teams',async()=>{
   await mkdir('tmp',{recursive:true});const directory=await mkdtemp('tmp/p2012-contract-'),file=directory+'/consumer.ts';
@@ -17,8 +20,8 @@ test('P2-012 real TypeScript consumers accept nullable cursors and optional owne
       // @ts-expect-error numeric cursors are outside the wire contract
       const bad:IncidentList={items:[],next_cursor:123};
     `);
-    if(process.platform==='win32')execFileSync('cmd.exe',['/d','/s','/c','tsc --noEmit --strict --skipLibCheck '+file],{encoding:'utf8'});
-    else execFileSync('tsc',['--noEmit','--strict','--skipLibCheck',file],{encoding:'utf8'});
+    const compiler = createRequire(path.join(testRoots().sourceRoot, 'package.json')).resolve('typescript/bin/tsc');
+    execFileSync(process.execPath, [compiler, '--noEmit', '--strict', '--skipLibCheck', file], {encoding:'utf8'});
   }finally{await unlink(file);await rmdir(directory);}
 });
 
