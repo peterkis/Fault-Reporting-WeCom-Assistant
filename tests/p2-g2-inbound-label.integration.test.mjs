@@ -42,12 +42,31 @@ test('P2-G2 scope label remains in raw evidence but cannot become a classificati
       msgid: randomUUID(), aibotid: f.botId, chattype: chatType, ...(chatType === 'group' ? { chatid: f.groupId } : {}),
       from: { userid: person }, msgtype: 'text', text: { content: text },
     } });
-    for (const [index, [text, code]] of [['@测试助手', 'NEEDS_DESCRIPTION'], ['处方提交不了', 'TICKET_ELIGIBLE'], ['谢谢', 'ACKNOWLEDGEMENT']].entries()) {
+    for (const [index, [text, expectedDecision]] of [['@测试助手', 'NEEDS_DESCRIPTION'], ['处方提交不了', 'TICKET_ELIGIBLE'], ['谢谢', null]].entries()) {
       const input = frame('【p2-g2测试】' + text, f.reporters[index]);
-      assert.equal((await assembly.handleFrame(input)).ok, true);
+      const accepted = await assembly.handleFrame(input);
+      assert.equal(accepted.ok, true);
       const row = (await f.pool.query('SELECT raw_text,clean_text FROM channel.message_inbox WHERE msg_id=$1', [input.body.msgid])).rows[0];
       assert.ok(row.raw_text.startsWith('【p2-g2测试】')); assert.equal(row.clean_text, text);
-      const result = await f.pump(); assert.equal(result.results[0].result_code, code);
+      const result = await f.pump();
+      if (expectedDecision !== null) {
+        assert.equal(result.results[0].result_code, expectedDecision);
+        continue;
+      }
+      assert.equal(accepted.result.intake.status, 'DISMISSED');
+      assert.equal(result.processed, 0);
+      assert.deepEqual(result.results, []);
+      const { rows: closures } = await f.pool.query(
+        `SELECT i.status, c.subject_type, c.reason_code, c.secondary_reason_code, c.source,
+                (SELECT count(*)::integer FROM intake.deterministic_decision WHERE service_intake_id=i.id) AS decisions
+           FROM intake.service_intake i JOIN pilot_ticket.closure_record c ON c.intake_id=i.id
+          WHERE i.id=$1::uuid`,
+        [accepted.result.intake.id],
+      );
+      assert.deepEqual(closures, [{
+        status: 'DISMISSED', subject_type: 'INTAKE', reason_code: 'NOT_IT_SCOPE',
+        secondary_reason_code: 'ACKNOWLEDGED', source: 'SYSTEM', decisions: 0,
+      }]);
     }
     const before = (await f.pool.query('SELECT count(*)::integer AS n FROM channel.message_inbox')).rows[0].n;
     for (const text of ['处方提交不了', '无关【p2-g2测试】处方提交不了', '【p2-g2测试】未批准的额外指令'])

@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
+import { migrateCurrentBaseline } from '../app/server/scripts/migrate-current-baseline.mjs';
+import { migrateServiceClosure } from '../app/server/scripts/service-closure-migrate.mjs';
+import { migrateCompletionDismissal } from '../app/server/scripts/completion-dismissal-migrate.mjs';
+import { migrateNotificationVocabulary } from '../app/server/scripts/notification-vocabulary-migrate.mjs';
+import { migrateSystemClosureRestore } from '../app/server/scripts/system-closure-restore-migrate.mjs';
+import { migrateTicketTerminalAt } from '../app/server/scripts/ticket-terminal-at-migrate.mjs';
+import { assertLoopbackDatabaseUrl, loopbackFixtureUrl } from '../app/server/src/platform/loopback-database.mjs';
 import { createPostgresPool } from '../app/server/src/platform/postgres-pool.mjs';
 import { formatEpochMsToShanghaiLocal } from '../app/server/src/platform/time-contract.mjs';
 import { adaptWeComSdkFrame } from '../app/server/src/p1-002-wecom-sdk-adapter.mjs';
@@ -13,29 +20,21 @@ import {
   createServiceIntakeProcessor,
 } from '../app/server/src/p1-004-service-intake.mjs';
 import {
-  applyPilotTicketCoreMigration,
   createPilotTicketCore,
   createPilotTicketProcessor,
 } from '../app/server/src/p1-005-pilot-ticket-core.mjs';
+import { appendTicketEvent } from '../app/server/src/p1-006-ticket-state-actions.mjs';
 import {
-  appendTicketEvent,
-  applyTicketStateActionMigration,
-} from '../app/server/src/p1-006-ticket-state-actions.mjs';
-import {
-  applyNotificationOutboxMigration,
   createNotificationDeliveryWorker,
   createNotificationOutbox,
 } from '../app/server/src/p1-007-notification-outbox.mjs';
 import { createFirstAcknowledgementService } from '../app/server/src/p1-008-first-acknowledgement.mjs';
 
-const databaseUrl = process.env.PILOT_DATABASE_URL;
+const databaseUrl = process.env.PILOT_DATABASE_URL && loopbackFixtureUrl(process.env.PILOT_DATABASE_URL);
 const integrationTest = databaseUrl ? test : test.skip;
-const messageIds = new Set();
-const intakeIds = new Set();
-const ticketIds = new Set();
-const pool = databaseUrl
-  ? createPostgresPool({ connectionString: databaseUrl, max: 8, connectionTimeoutMillis: 2_000 })
-  : null;
+let admin;
+let pool;
+let isolatedName;
 
 function normalizedMessage(msgId, text) {
   const adapted = adaptWeComSdkFrame({
@@ -52,7 +51,6 @@ function normalizedMessage(msgId, text) {
     },
   }, { receivedAt: new Date().toISOString() });
   assert.equal(adapted.ok, true);
-  messageIds.add(msgId);
   return adapted.message;
 }
 
@@ -109,40 +107,37 @@ function makeAcknowledgement({ sender, clock = () => new Date() }) {
 }
 
 before(async () => {
-  if (!pool) {
+  if (!databaseUrl) {
     return;
   }
+  admin = createPostgresPool({ ...assertLoopbackDatabaseUrl(databaseUrl), max: 1 });
+  isolatedName = `p1_008_${randomUUID().replaceAll('-', '_')}`;
+  await admin.query(`CREATE DATABASE "${isolatedName}" TEMPLATE template0`);
+  const isolated = new URL(databaseUrl);
+  isolated.pathname = `/${isolatedName}`;
+  const migrationDatabase = assertLoopbackDatabaseUrl(isolated.toString());
+  pool = createPostgresPool({ ...migrationDatabase, max: 8, connectionTimeoutMillis: 2_000 });
+
   await applyChannelMessageInboxMigration({ pool });
   await applyServiceIntakeMigration({ pool });
-  await applyPilotTicketCoreMigration({ pool });
-  await applyTicketStateActionMigration({ pool });
-  await applyNotificationOutboxMigration({ pool });
+  await migrateCurrentBaseline({ databaseUrl: migrationDatabase });
+  await migrateServiceClosure({ databaseUrl: migrationDatabase, mode: 'apply' });
+  await migrateCompletionDismissal({ databaseUrl: migrationDatabase, mode: 'apply' });
+  await migrateNotificationVocabulary({ databaseUrl: migrationDatabase, mode: 'apply' });
+  await migrateSystemClosureRestore({ databaseUrl: migrationDatabase, mode: 'apply' });
+  await migrateTicketTerminalAt({ databaseUrl: migrationDatabase, mode: 'apply' });
 });
 
 after(async () => {
-  if (!pool) {
-    return;
+  try {
+    await pool?.end();
+    if (isolatedName) {
+      await admin.query('SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname=$1 AND pid<>pg_backend_pid()', [isolatedName]);
+      await admin.query(`DROP DATABASE IF EXISTS "${isolatedName}"`);
+    }
+  } finally {
+    await admin?.end();
   }
-  if (ticketIds.size > 0) {
-    await pool.query(
-      `UPDATE intake.service_intake
-          SET pilot_ticket_id = NULL,
-              status = CASE WHEN status = 'TICKET_CREATED' THEN 'RECEIVED' ELSE status END
-        WHERE pilot_ticket_id = ANY($1::uuid[])`,
-      [[...ticketIds]],
-    );
-    await pool.query('DELETE FROM pilot_ticket.ticket WHERE id = ANY($1::uuid[])', [[...ticketIds]]);
-  }
-  if (intakeIds.size > 0) {
-    await pool.query('DELETE FROM intake.service_intake WHERE id = ANY($1::uuid[])', [[...intakeIds]]);
-  }
-  if (messageIds.size > 0) {
-    await pool.query(
-      'DELETE FROM channel.message_inbox WHERE provider = $1 AND msg_id = ANY($2::text[])',
-      ['WECOM_AIBOT', [...messageIds]],
-    );
-  }
-  await pool.end();
 });
 
 integrationTest('first acknowledgement is sent only after commit and a reconnect replay does not create or send twice', async () => {
@@ -157,8 +152,6 @@ integrationTest('first acknowledgement is sent only after commit and a reconnect
   const message = normalizedMessage(`p1-008-success-${randomUUID()}`, 'HIS 登录失败');
 
   const first = await acknowledgement.accept(request(message));
-  intakeIds.add(first.result.intake.id);
-  ticketIds.add(first.result.ticket.id);
   const replay = await acknowledgement.accept(request(message));
 
   assert.equal(first.ok, true);
@@ -192,8 +185,6 @@ integrationTest('temporary delivery failure preserves a real Ticket for retry, w
   const report = normalizedMessage(`p1-008-retry-${randomUUID()}`, 'HIS 登录失败');
 
   const first = await acknowledgement.accept(request(report));
-  intakeIds.add(first.result.intake.id);
-  ticketIds.add(first.result.ticket.id);
   assert.equal(first.acknowledgement.state, 'PENDING');
   assert.deepEqual(first.reply, {
     template_code: 'TICKET_CREATED_DELIVERY_PENDING',
@@ -212,7 +203,17 @@ integrationTest('temporary delivery failure preserves a real Ticket for retry, w
 
   const question = normalizedMessage(`p1-008-question-${randomUUID()}`, '谢谢');
   const noTicket = await acknowledgement.accept(request(question));
-  intakeIds.add(noTicket.result.intake.id);
+  assert.equal(noTicket.ok, true);
+  assert.equal(noTicket.result.intake.status, 'DISMISSED');
+  const { rows: closures } = await pool.query(
+    `SELECT subject_type, before_status, reason_code, secondary_reason_code, source, ended_by
+       FROM pilot_ticket.closure_record WHERE intake_id=$1::uuid`,
+    [noTicket.result.intake.id],
+  );
+  assert.deepEqual(closures, [{
+    subject_type: 'INTAKE', before_status: 'WAITING_DESCRIPTION', reason_code: 'NOT_IT_SCOPE',
+    secondary_reason_code: 'ACKNOWLEDGED', source: 'SYSTEM', ended_by: null,
+  }]);
   assert.equal(noTicket.result.ticket, null);
   assert.equal(noTicket.reply, null);
   assert.equal(noTicket.acknowledgement.state, 'NO_TICKET');
