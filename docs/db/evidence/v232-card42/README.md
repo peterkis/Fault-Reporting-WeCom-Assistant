@@ -30,7 +30,7 @@ ARCH-006 用例 2、3 仍因 YXX 范围漂移失败（固定 49 个 SQL 文件�
 
 编排者在 macOS 快照中运行其余 266 个浏览器、Chrome 驱动及 `p2_015_*` 套件（Mac 仅作代理，部署目标为 Windows 10/11）：247 个通过；19 个在 main `e1437dea` 上以相同首个失败用例复现，属既有失败，由 [#270](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/issues/270) 跟踪。`wbint-t17-manual-authority` 偶发等待超时，main 与分支均可复现（main 10 次失败 2 次，分支 11 次失败 4 次），同样由 #270 跟踪。
 
-**CI full 重跑 ·【待编排者回填】** 修复合入后，编排者填写运行链接、提交、四个 Ubuntu 分片和 Windows 桌面分片的实际执行数、失败或跳过项及 Windows 工具测试结果。各执行环境使用 PG18。[CI 工作流](../../../../.github/workflows/types-migration.yml)
+第三次 CI full 48425425641（`d577ad43`）仍失败，但 42 卡引入的失败均已消失。Windows 桌面片首次在原生 PostgreSQL 18.7 上通过：三个 Windows 专属套件分别为 1、26、23 个用例，登记数与 TAP 数一致，打包完成。Ubuntu 四片各停在一个 main 上已有的失败：第 1 片 `t04-self-handling.browser`（#270），第 2 片 `p1-008-first-acknowledgement`（#267），第 3 片 ARCH-006 40/42（#268），第 4 片 `p2-012-client-contract-review` 找不到 `tsc`（#271）。Ubuntu 结构工具报 `CURRENT_SCOPE_INVALID`（#268）。Windows 结构工具两次运行均在 `batches.test` 的两个 360 秒子进程上超时，main `e1437dea` 的 full 同样超时，仅较快的 `7b456ff9` 跑机通过，由 #271 跟踪。分片遇首个失败即停，同片后续文件本次未执行。全量汇总因上游失败提前退出，五份回执的核验尚未在 CI 上取证。[第三次 CI 运行](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/actions/runs/48425425641) · [Issue #271](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/issues/271)
 
 825 个路由入口中有 824 个 current，另有 1 个历史入口。第三轮复用 PR 的 Windows 桌面路由，Ubuntu 四片各选 206、205、205、205 个文件，Windows 承接 Electron 集成和两个登录图形入口，归集器要求五份回执恰好覆盖这 824 个路径。全量清单包含下列 18/18 个 36A–39C 套件，以及 18/18 个 `tests/card42*.test.mts`。UI 套件中 14 个使用 Chrome、3 个为单元测试、1 个为 PG 集成测试。卡 38 已延后。[首轮失败、清单差异与分片核验](42d-full-selection.txt) · [选择器](../../../../tools/ts-migration/current-acceptance.mts) · [显式清单](../../../../plans/yxx-current-readiness-acceptance.v2.json)
 
@@ -57,7 +57,7 @@ node .build/runtime/app/server/scripts/perf-board.mjs --check-evidence "$out"
 
 ## 待办与负责人
 
-- **编排者、CI 维护者**重跑 full，回填实际分片、UI、卡 42 及对拍结果，并复核 Windows 两个 360 秒子进程超时。
+- **编排者、CI 维护者**在 #267–#271 修复后重跑 full，回填各分片后续文件、全量汇总的五份回执核验、UI、卡 42 及对拍结果。Windows 两个 360 秒子进程超时见 #271。
 - **CI 维护者**在下次 `certify` 运行时处理原四分片合同中的平台冲突。Ubuntu 第 3 片仍安排 Windows 专属 Electron 入口，该入口会因平台跳过而使分片失败。
 - **42A 查询负责人、编排者**补当前静默分位数，跟踪近期文本搜索的双计划。全年子串搜索单列，本机 `pg_jit_available()=false`，LLVM 环境与目标机器仍须分别取证。[#229](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/issues/229)
 - **42B Worker 维护者**更新 S5 采集器的锁语句标签与顺序后，方可重采同一 S5 夹具的 077/079 成对比较。42D 已附现行 SQL 的默认计划。[S5 采集入口](../../../../tests/helpers/skip-locked-claims-explain.mts)
