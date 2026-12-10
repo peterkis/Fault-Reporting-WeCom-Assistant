@@ -12,13 +12,15 @@ const bridge=`(()=>{window.__loginRequests=0;window.__desktopContext=null;window
 for(const mode of ['initial-401','draft-401','cleanup-failure','permission-403','service-503','ordinary-browser'] as const)test('desktop automatic QR login respects '+mode,{timeout:90_000},async()=>{
  await withWeb01Fixture(async(f:T11Fixture)=>{
   const target=f.tickets[5],cookie=f.browserCookies[0];assert.ok(target&&cookie?.url);
-  const original=f.runtime.server.listeners('request');let qrRequests=0,posts=0;
+  const original=f.runtime.server.listeners('request');let qrRequests=0,posts=0,bootstrap503Responses=0;
   f.runtime.server.removeAllListeners('request');
   f.runtime.server.on('request',(request:IncomingMessage,response:ServerResponse)=>{
    if(request.method==='POST')posts++;
    if(request.url==='/workbench/desktop'){qrRequests++;response.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store'});response.end('<!doctype html><h1>合成企业微信二维码登录</h1>');return;}
    if(request.url==='/api/lifecycle/bootstrap'&&['initial-401','permission-403','service-503'].includes(mode)){
-    const status=mode==='initial-401'?401:mode==='permission-403'?403:503;response.writeHead(status,{'content-type':'application/json','cache-control':'no-store'});response.end(JSON.stringify({error:{code:status===401?'P2_016_AUTH_REQUIRED':status===403?'P2_016_FORBIDDEN':'P2_016_ACTION_FAILED',retryable:false}}));return;
+    const status=mode==='initial-401'?401:mode==='permission-403'?403:503;
+    if(status===503)bootstrap503Responses++;
+    response.writeHead(status,{'content-type':'application/json','cache-control':'no-store'});response.end(JSON.stringify({error:{code:status===401?'P2_016_AUTH_REQUIRED':status===403?'P2_016_FORBIDDEN':'P2_016_ACTION_FAILED',retryable:false}}));return;
    }
    for(const listener of original)Reflect.apply(listener,f.runtime.server,[request,response]);
   });
@@ -26,10 +28,48 @@ for(const mode of ['initial-401','draft-401','cleanup-failure','permission-403',
   try{
    browser=await launchSystemBrowser({url:f.origin+'/workbench/app/',width:1280,height:900,cookies:[{...cookie,url:cookie.url}]});assert.ok(browser);
    await browser.command('Page.enable');if(mode!=='ordinary-browser')await browser.command('Page.addScriptToEvaluateOnNewDocument',{source:bridge});
-   const previous=await browser.evaluate('performance.timeOrigin');await browser.command('Page.navigate',{url:f.origin+'/workbench/app/items/ticket/'+target.ticket.id});
+   const targetPath='/workbench/app/items/ticket/'+target.ticket.id;
+   if(mode==='service-503')await browser.command('Page.addScriptToEvaluateOnNewDocument',{source:`(() => {
+     if(location.pathname!==${JSON.stringify(targetPath)})return;
+     const send=window.fetch;
+     window.fetch=async(input,init)=>{
+       const url=new URL(input instanceof Request?input.url:input,location.href);
+       const method=init?.method??(input instanceof Request?input.method:'GET');
+       if(method!=='GET'||url.href!==location.origin+'/api/lifecycle/bootstrap')return send(input,init);
+       const read=window.__desktopBootstrap={status:null};
+       const response=await send(input,init);
+       read.status=response.status;
+       return response;
+     };
+   })()`});
+   const previous=await browser.evaluate('performance.timeOrigin');await browser.command('Page.navigate',{url:f.origin+targetPath});
    await browser.waitFor(`performance.timeOrigin!==${previous}&&document.readyState==='complete'`);
    if(mode==='permission-403'||mode==='service-503'){
-    await browser.waitFor(mode==='permission-403'?"document.body.innerText.includes('无法查看工作台')":"document.body.innerText.includes('503')");
+    if(mode==='permission-403'){
+     await browser.waitFor("document.body.innerText.includes('无法查看工作台')");
+    }else{
+     const page='.entry-state .ds-error-state[data-error-size=page][role=alert]';
+     const copy=await browser.waitFor(`(() => {
+       const error=document.querySelector(${JSON.stringify(page)});
+       const visible=node=>node?.isConnected&&!node.closest('[hidden],[inert],[aria-hidden=true i]')
+         &&node.checkVisibility({visibilityProperty:true,opacityProperty:true});
+       const title=error?.querySelector('h1'),description=error?.querySelector(':scope > p');
+       if(!visible(error)||!visible(title)||!visible(description))return false;
+       const retry=error.querySelector('.ds-error-actions button[data-tone=primary]');
+       const diagnostics=error.querySelector('.ds-error-actions button[data-tone=secondary]');
+       const login=document.querySelector('.entry-state a[href="/workbench/desktop"]');
+       return {
+         title:title.innerText,description:description.innerText,
+         retry:retry?.checkVisibility()&&!retry.matches(':disabled,[aria-disabled=true]')?retry.innerText:null,
+         diagnostics:diagnostics?.checkVisibility()?diagnostics.innerText:null,
+         manualLogin:login?.checkVisibility()?login.innerText:null,
+         rawStatus:document.body.innerText.includes('503'),
+       };
+     })()`);
+     assert.ok(bootstrap503Responses>0,'the bootstrap served the fixture 503');
+     assert.deepEqual(await browser.evaluate('({path:location.pathname,status:window.__desktopBootstrap?.status})'),{path:targetPath,status:503});
+     assert.deepEqual(copy,{title:'工作台没有打开',description:'请检查网络后重试。',retry:'重试',diagnostics:'复制诊断信息',manualLogin:'重新扫码登录',rawStatus:false});
+    }
     assert.equal(qrRequests,0);assert.equal(await browser.evaluate('window.__loginRequests'),0);assert.equal(posts,0);return;
    }
    if(mode!=='initial-401'){

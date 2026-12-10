@@ -1,0 +1,40 @@
+TAP version 13
+# Subtest: production Ticket-only controls use one POST, GET refresh, and reuse the accept-for-later cycle
+not ok 1 - production Ticket-only controls use one POST, GET refresh, and reuse the accept-for-later cycle
+  ---
+  duration_ms: 31833.127666
+  type: 'test'
+  location: '<snapshot>/.build/runtime/tests/t04-self-handling.browser.test.mjs:25:1'
+  failureType: 'testCodeFailure'
+  error: 'P2_006_BROWSER_WAIT_TIMEOUT'
+  code: 'ERR_TEST_FAILURE'
+  stack: |-
+    waitFor (file://<snapshot>/.build/runtime/tests/helpers/p2-006-browser-harness.mjs:42:20)
+    async withWeb01Fixture.ticketSelfHandlingEnabled (file://<snapshot>/.build/runtime/tests/t04-self-handling.browser.test.mjs:37:7)
+    async run (file://<snapshot>/.build/runtime/tests/helpers/web01-workbench-fixture.mjs:340:12)
+    async withP2015IsolatedDatabase (file://<snapshot>/.build/runtime/tests/helpers/p2-015-postgres-harness.mjs:40:14)
+    async TestContext.<anonymous> (file://<snapshot>/.build/runtime/tests/t04-self-handling.browser.test.mjs:26:3)
+    async Test.run (node:internal/test_runner/test:1332:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3)
+  ...
+# Subtest: formal self handling keeps the original intent and verifies one cycle after disconnect
+not ok 2 - formal self handling keeps the original intent and verifies one cycle after disconnect
+  ---
+  duration_ms: 193826.877292
+  type: 'test'
+  location: '<snapshot>/.build/runtime/tests/t04-self-handling.browser.test.mjs:62:53'
+  failureType: 'testCodeFailure'
+  error: 'BROWSER_FAILURE_DIAGNOSTICS'
+  code: 'ERR_TEST_FAILURE'
+  name: 'AggregateError'
+  stack: |-
+    handlingBrowser (file://<snapshot>/.build/runtime/tests/t04-self-handling.browser.test.mjs:20:332)
+    runNextTicks (node:internal/process/task_queues:65:5)
+    process.processTimers (node:internal/timers:538:9)
+    async withWeb01Fixture.ticketSelfHandlingEnabled (file://<snapshot>/.build/runtime/tests/t04-self-handling.browser.test.mjs:64:5)
+    async run (file://<snapshot>/.build/runtime/tests/helpers/web01-workbench-fixture.mjs:340:12)
+    async withP2015IsolatedDatabase (file://<snapshot>/.build/runtime/tests/helpers/p2-015-postgres-harness.mjs:40:14)
+    async TestContext.<anonymous> (file://<snapshot>/.build/runtime/tests/t04-self-handling.browser.test.mjs:63:3)
+    async Test.run (node:internal/test_runner/test:1332:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:911:7)
+  ...

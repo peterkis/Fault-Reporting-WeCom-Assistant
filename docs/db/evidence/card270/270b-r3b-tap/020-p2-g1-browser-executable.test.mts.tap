@@ -1,0 +1,16 @@
+TAP version 13
+# Subtest: P2-G1 validates the explicit browser before searching the ordered system candidates
+ok 1 - P2-G1 validates the explicit browser before searching the ordered system candidates
+  ---
+  duration_ms: 1.276625
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 44.236625

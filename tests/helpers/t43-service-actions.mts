@@ -41,6 +41,31 @@ export async function consumeRound(f:T43Fixture,id:string,sourceIndex:number,cyc
  return {node,cycle,local_recording_sender_only:true,routes:targets};
 }
 export async function launch(f:T43Fixture,path='/workbench/app/'):Promise<Browser>{const cookie=f.browserCookies[0];assert.ok(cookie);const browser=await launchSystemBrowser({url:f.origin+path,width:1280,height:900,cookies:[cookie],certificateSpki:f.certificateSpki});assert.ok(browser);try{await browser.waitFor('Boolean(document.querySelector("[data-realtime-status=live]"))');return browser;}catch(error){await browser.close();throw error;}}
-export async function observe(browser:Browser,f:T43Fixture,id:string,number:string,status:string){await browser.command('Page.enable');await browser.command('Page.navigate',{url:f.origin+'/workbench/app/items/ticket/'+id});await browser.waitFor('Boolean(document.querySelector(".detail-body"))&&document.querySelector(".detail-heading")?.textContent.includes('+JSON.stringify(number)+')');await browser.waitFor('document.querySelector(".detail-body")?.textContent.includes('+JSON.stringify(status)+')');}
+export async function observe(browser:Browser,f:T43Fixture,ticket:{id:string;number:string;title:string},status:string){
+  await browser.command('Page.enable');
+  const previous=await browser.evaluate('performance.timeOrigin');
+  await browser.command('Page.navigate',{url:f.origin+'/workbench/app/items/ticket/'+ticket.id});
+  const breadcrumb='.detail-navigation .detail-breadcrumb .breadcrumb-slash + span';
+  await browser.waitFor(`(() => {
+    const body=document.querySelector('.detail-body');
+    const number=document.querySelector(${JSON.stringify(breadcrumb)});
+    return performance.timeOrigin!==${JSON.stringify(previous)}
+      &&body?.checkVisibility()&&!body.classList.contains('ds-detail-skeleton')
+      &&body.querySelector('.detail-heading')?.querySelector('#detail-title')?.checkVisibility()
+      &&number?.checkVisibility()&&number.innerText!=='读取中';
+  })()`);
+  assert.equal(await browser.evaluate(`document.querySelector(${JSON.stringify(breadcrumb)}).innerText`),ticket.number);
+  assert.equal(await browser.evaluate("document.querySelector('.detail-heading').querySelector('#detail-title').innerText"),ticket.title);
+  await browser.waitFor(`(() => {
+    const header=document.querySelector('.detail-body .detail-heading .ds-detail-state');
+    const statusSlot=header?.querySelector('.ds-drawer-status');
+    // When the secondary status is hidden, the stage (or dismissal) pill supplies the label.
+    const label=statusSlot?.hidden
+      ?header.querySelector(':scope > .ds-stage-pill > .ds-status-text')
+      :statusSlot?.querySelector('.status-chip > .ds-status-text');
+    return label?.checkVisibility({visibilityProperty:true,opacityProperty:true})&&!label.closest('[hidden],[inert],[aria-hidden=true]')
+      &&label.innerText===${JSON.stringify(status)};
+  })()`);
+}
 export async function screenshot(browser:Browser,name:'new-detail-1280.png'|'new-detail-page-1280.png'|'new-board-1280.png'|'new-board-900.png'):Promise<Screenshot>{const directory=join(tmpdir(),'web01-ui-'+randomUUID());await mkdir(directory);const bytes=Buffer.from(await browser.screenshot(),'base64'),file=join(directory,name);await writeFile(file,bytes);return {file,width:bytes.readUInt32BE(16),height:bytes.readUInt32BE(20),sha256:createHash('sha256').update(bytes).digest('hex')};}
 export async function close(browser:Browser|undefined,error:unknown){await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],error);}

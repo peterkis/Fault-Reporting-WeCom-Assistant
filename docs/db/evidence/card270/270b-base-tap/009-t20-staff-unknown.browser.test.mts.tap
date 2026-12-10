@@ -1,0 +1,37 @@
+TAP version 13
+# T20_PC_UNKNOWN {"directory":"<tmp>/T/t20-staff-browser-5515bfc6-774a-435a-943a-d962105b157a","role":"HANDLER","production_asset":true,"real_http_pg":true,"external_calls":0,"png":[{"file":"<tmp>/T/t20-staff-browser-5515bfc6-774a-435a-943a-d962105b157a/staff-explicit-reopen-1920.png","sha256":"79c84bc0b29bf9b757fb87739092c10c160fcd17dfe3c71abee18adc97b983e9"},{"file":"<tmp>/T/t20-staff-browser-5515bfc6-774a-435a-943a-d962105b157a/staff-new-round-1920.png","sha256":"b19131d703ba7ff39eb88b48338938d9150fcb0d42103d810fb02f2f7bde4d08"}]}
+# Subtest: production PC HANDLER checks its original unknown STAFF_REOPEN by GET without raw storage or resending
+ok 1 - production PC HANDLER checks its original unknown STAFF_REOPEN by GET without raw storage or resending
+  ---
+  duration_ms: 1690.879125
+  type: 'test'
+  ...
+# Subtest: raw OFF HANDLER clears its mounted original UUID on same-scope native invalidation and ignores a late receipt after actual READ loss
+not ok 2 - raw OFF HANDLER clears its mounted original UUID on same-scope native invalidation and ignores a late receipt after actual READ loss
+  ---
+  duration_ms: 31562.806458
+  type: 'test'
+  location: '<snapshot>/.build/runtime/tests/t20-staff-unknown.browser.test.mjs:87:1'
+  failureType: 'testCodeFailure'
+  error: 'P2_006_BROWSER_WAIT_TIMEOUT'
+  code: 'ERR_TEST_FAILURE'
+  stack: |-
+    waitFor (file://<snapshot>/.build/runtime/tests/helpers/p2-006-browser-harness.mjs:42:20)
+    async file://<snapshot>/.build/runtime/tests/t20-staff-unknown.browser.test.mjs:146:13
+    async withWeb01Fixture.ticketSelfHandlingEnabled (file://<snapshot>/.build/runtime/tests/helpers/t11-completion-fixture.mjs:26:13)
+    async run (file://<snapshot>/.build/runtime/tests/helpers/web01-workbench-fixture.mjs:340:12)
+    async withP2015IsolatedDatabase (file://<snapshot>/.build/runtime/tests/helpers/p2-015-postgres-harness.mjs:40:14)
+    async withT11Fixture (file://<snapshot>/.build/runtime/tests/helpers/t11-completion-fixture.mjs:18:5)
+    async TestContext.<anonymous> (file://<snapshot>/.build/runtime/tests/t20-staff-unknown.browser.test.mjs:88:5)
+    async Test.run (node:internal/test_runner/test:1332:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:911:7)
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 1
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 33429.187958

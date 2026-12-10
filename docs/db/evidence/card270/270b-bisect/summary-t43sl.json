@@ -1,0 +1,10 @@
+[
+ {
+  "id": "t43sl",
+  "anchorFailed": null,
+  "lastGood": "3bd9f037af6933f3717a95e173cacfcd0ea4bd4e",
+  "firstBad": "ff040732de9f1769acdefc8feecce0557055c3c4",
+  "skippedBetween": [],
+  "firstBadSubject": "Merge pull request #123 from peterkis/codex/pc-admin-electron-mvp"
+ }
+]

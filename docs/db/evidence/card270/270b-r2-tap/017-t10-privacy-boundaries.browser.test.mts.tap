@@ -1,0 +1,26 @@
+TAP version 13
+# T10_PRIVACY_BOUNDARY {"mode":"cold-raw-off","originalUuid":"7d713d92-8ecc-47ca-b921-be975720240a","requests":[{"method":"GET","path":"/api/tickets/01a26140-e9ca-7c11-b144-39bd1c28e3af","status":200},{"method":"GET","path":"/api/tickets/01a26140-e9ca-7c11-b144-39bd1c28e3af","status":200},{"method":"POST","path":"/api/tickets/01a26140-e9ca-7c11-b144-39bd1c28e3af/request-information","status":200},{"method":"GET","path":"/api/tickets/01a26140-e9ca-7c11-b144-39bd1c28e3af","status":200},{"method":"GET","path":"/api/tickets/01a26140-e9ca-7c11-b144-39bd1c28e3af","status":200},{"method":"GET","path":"/api/tickets/01a26140-e9ca-7c11-b144-39bd1c28e3af/request-information/commands/7d713d92-8ecc-47ca-b921-be975720240a","status":200},{"method":"GET","path":"/api/tickets/01a26140-e9ca-7c11-b144-39bd1c28e3af","status":200}]}
+# WEB01_BROWSER {"api":"REAL_LOOPBACK_HTTP_PG","purpose":"T10_PRIVACY_cold-raw-off","screenshots":[{"file":"<tmp>/T/web01-ui-247b3a01-4e3d-427c-b70d-2eae38069c5c/new-detail-1920.png","width":1920,"height":1080,"sha256":"31e5dff45b8c0a12b7114fef24bf7c948a919a489dbca63b5549d0826e1f46df"}]}
+# Subtest: T10 production cold-raw-off keeps original UNKNOWN reconciliation within its current read and storage boundary
+ok 1 - T10 production cold-raw-off keeps original UNKNOWN reconciliation within its current read and storage boundary
+  ---
+  duration_ms: 1903.217542
+  type: 'test'
+  ...
+# T10_PRIVACY_BOUNDARY {"mode":"current-read-revoked","originalUuid":"9b990a70-df39-4f8f-ab2c-8b08872f9e53","requests":[{"method":"GET","path":"/api/tickets/01a26140-f0e2-79eb-b12c-6e8377d8de3b","status":200},{"method":"GET","path":"/api/tickets/01a26140-f0e2-79eb-b12c-6e8377d8de3b","status":200},{"method":"GET","path":"/api/tickets/01a26140-f0e2-79eb-b12c-6e8377d8de3b","status":200},{"method":"GET","path":"/api/tickets/01a26140-f0e2-79eb-b12c-6e8377d8de3b","status":200},{"method":"GET","path":"/api/tickets/01a26140-f0e2-79eb-b12c-6e8377d8de3b","status":200},{"method":"POST","path":"/api/tickets/01a26140-f0e2-79eb-b12c-6e8377d8de3b/request-information","status":200},{"method":"GET","path":"/api/tickets/01a26140-f0e2-79eb-b12c-6e8377d8de3b","status":200},{"method":"GET","path":"/api/tickets/01a26140-f0e2-79eb-b12c-6e8377d8de3b","status":404},{"method":"GET","path":"/api/tickets/01a26140-f0e2-79eb-b12c-6e8377d8de3b","status":404}]}
+# WEB01_BROWSER {"api":"REAL_LOOPBACK_HTTP_PG","purpose":"T10_PRIVACY_current-read-revoked","screenshots":[{"file":"<tmp>/T/web01-ui-0f3f9083-8069-4074-b675-62fa5db21775/new-detail-1920.png","width":1920,"height":1080,"sha256":"99db2cb6fd6eec25b2afe2f3f31f70aab9ef423c92f0387d0d4b192474886240"}]}
+# Subtest: T10 production current-read-revoked keeps original UNKNOWN reconciliation within its current read and storage boundary
+ok 2 - T10 production current-read-revoked keeps original UNKNOWN reconciliation within its current read and storage boundary
+  ---
+  duration_ms: 2283.437417
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 4363.124625

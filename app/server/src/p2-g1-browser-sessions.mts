@@ -8,18 +8,20 @@ interface BrowserTelemetry { telemetry?: { sse?: SseTelemetry[]; fetch?: FetchTe
 interface BrowserTarget { type: string; webSocketDebuggerUrl: string }
 interface BrowserOptions { origin?: string; cookies?: readonly BrowserCookie[]; headless?: boolean; initialPath?: string; requireCleanupSuccess?: boolean }
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { accessSync, constants, existsSync, statSync } from 'node:fs';
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve, sep } from 'node:path';
+import { isAbsolute, join, resolve, sep } from 'node:path';
 
-const BROWSER_CANDIDATES = Object.freeze([
+export const BROWSER_CANDIDATES = Object.freeze([
   'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
   'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
   'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
   'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
   '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable',
   '/usr/bin/chromium', '/usr/bin/chromium-browser', '/opt/google/chrome/chrome',
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
 ]);
 
 const SAFE_REALTIME_EVENT_TYPES = Object.freeze([
@@ -81,8 +83,18 @@ async function waitFor<T>(operation: () => T | Promise<T>, { timeoutMs = 30_000,
   throw new Error('P2_G1_TEST_BROWSER_START_TIMEOUT');
 }
 
-function browserExecutable() {
-  const executable = BROWSER_CANDIDATES.find(existsSync);
+export function browserExecutable(candidates: readonly string[] = BROWSER_CANDIDATES) {
+  const configured = process.env.TS_MIGRATION_BROWSER_EXECUTABLE;
+  if (configured !== undefined) {
+    try {
+      if (isAbsolute(configured) && statSync(configured).isFile()) {
+        accessSync(configured, process.platform === 'win32' ? constants.F_OK : constants.X_OK);
+        return configured;
+      }
+    } catch { /* Missing or inaccessible explicit paths use the same launcher error. */ }
+    throw new Error('P2_G1_TEST_BROWSER_EXECUTABLE_INVALID');
+  }
+  const executable = candidates.find(existsSync);
   if (!executable) throw new Error('P2_G1_TEST_BROWSER_REQUIRED');
   return executable;
 }

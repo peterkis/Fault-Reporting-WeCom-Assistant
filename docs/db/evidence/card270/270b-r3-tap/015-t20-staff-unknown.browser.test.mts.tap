@@ -1,0 +1,24 @@
+TAP version 13
+# T20_PC_UNKNOWN {"directory":"<tmp>/T/t20-staff-browser-85a10872-2efb-4e18-b60a-01c7d926a6f2","role":"HANDLER","production_asset":true,"real_http_pg":true,"external_calls":0,"png":[{"file":"<tmp>/T/t20-staff-browser-85a10872-2efb-4e18-b60a-01c7d926a6f2/staff-explicit-reopen-1920.png","sha256":"01b6ff09b9dc69f400b3b903e8ac4ec13c58c36d3555c9d263caaf3971427acf"},{"file":"<tmp>/T/t20-staff-browser-85a10872-2efb-4e18-b60a-01c7d926a6f2/staff-new-round-1920.png","sha256":"8d7bb958043a66697bff3352f02ff43f9cc86f0397ae75489192cc92ec65ce90"}]}
+# Subtest: production PC HANDLER checks its original unknown STAFF_REOPEN by GET without raw storage or resending
+ok 1 - production PC HANDLER checks its original unknown STAFF_REOPEN by GET without raw storage or resending
+  ---
+  duration_ms: 1658.990584
+  type: 'test'
+  ...
+# T20_STAFF_MEMORY_REVOKED {"directory":"<tmp>/T/t20-staff-memory-revoked-efd0b970-0282-41d6-a7e3-12272c1ddaf2","role":"HANDLER","raw_enabled":false,"native_transport_control":true,"current_http_read_status":404}
+# Subtest: raw OFF HANDLER clears its mounted original UUID on same-scope native invalidation and ignores a late receipt after actual READ loss
+ok 2 - raw OFF HANDLER clears its mounted original UUID on same-scope native invalidation and ignores a late receipt after actual READ loss
+  ---
+  duration_ms: 1637.935167
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 3472.000583

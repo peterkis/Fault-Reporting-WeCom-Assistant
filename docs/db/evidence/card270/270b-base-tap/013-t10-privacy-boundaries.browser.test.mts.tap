@@ -1,0 +1,40 @@
+TAP version 13
+# T10_PRIVACY_BOUNDARY {"mode":"cold-raw-off","originalUuid":"f8b88c01-00c0-48f6-a7cf-ec6458c9693f","requests":[{"method":"GET","path":"/api/tickets/01a2604b-1b82-7951-9cd2-e13f851a8310","status":200},{"method":"GET","path":"/api/tickets/01a2604b-1b82-7951-9cd2-e13f851a8310","status":200},{"method":"POST","path":"/api/tickets/01a2604b-1b82-7951-9cd2-e13f851a8310/request-information","status":200},{"method":"GET","path":"/api/tickets/01a2604b-1b82-7951-9cd2-e13f851a8310","status":200},{"method":"GET","path":"/api/tickets/01a2604b-1b82-7951-9cd2-e13f851a8310","status":200},{"method":"GET","path":"/api/tickets/01a2604b-1b82-7951-9cd2-e13f851a8310/request-information/commands/f8b88c01-00c0-48f6-a7cf-ec6458c9693f","status":200},{"method":"GET","path":"/api/tickets/01a2604b-1b82-7951-9cd2-e13f851a8310","status":200}]}
+# WEB01_BROWSER {"api":"REAL_LOOPBACK_HTTP_PG","purpose":"T10_PRIVACY_cold-raw-off","screenshots":[{"file":"<tmp>/T/web01-ui-e982d83b-3a6b-4998-a88d-0b76d95bd2f3/new-detail-1920.png","width":1920,"height":1080,"sha256":"6879a9d4f2656cdf8b936827be83c451ef7540129a5a0f3d55ae4c43c7e462ef"}]}
+# Subtest: T10 production cold-raw-off keeps original UNKNOWN reconciliation within its current read and storage boundary
+ok 1 - T10 production cold-raw-off keeps original UNKNOWN reconciliation within its current read and storage boundary
+  ---
+  duration_ms: 1924.706666
+  type: 'test'
+  ...
+# T10_BROWSER_FAILURE {"directory":"<tmp>/T/web01-ui-ac968f46-2676-452a-b49d-a877bbddffa1"}
+# Subtest: T10 production current-read-revoked keeps original UNKNOWN reconciliation within its current read and storage boundary
+not ok 2 - T10 production current-read-revoked keeps original UNKNOWN reconciliation within its current read and storage boundary
+  ---
+  duration_ms: 32313.111041
+  type: 'test'
+  location: '<snapshot>/.build/runtime/tests/t10-privacy-boundaries.browser.test.mjs:8:5'
+  failureType: 'testCodeFailure'
+  error: 'P2_006_BROWSER_WAIT_TIMEOUT'
+  code: 'ERR_TEST_FAILURE'
+  stack: |-
+    waitFor (file://<snapshot>/.build/runtime/tests/helpers/p2-006-browser-harness.mjs:42:20)
+    async file://<snapshot>/.build/runtime/tests/t10-privacy-boundaries.browser.test.mjs:56:25
+    async withT10Browser (file://<snapshot>/.build/runtime/tests/helpers/t10-browser-fixture.mjs:22:9)
+    async withT10Fixture.recoveryEnabled (file://<snapshot>/.build/runtime/tests/t10-privacy-boundaries.browser.test.mjs:21:17)
+    async withWeb01Fixture.ticketSelfHandlingEnabled (file://<snapshot>/.build/runtime/tests/helpers/t10-waiting-fixture.mjs:13:13)
+    async run (file://<snapshot>/.build/runtime/tests/helpers/web01-workbench-fixture.mjs:340:12)
+    async withP2015IsolatedDatabase (file://<snapshot>/.build/runtime/tests/helpers/p2-015-postgres-harness.mjs:40:14)
+    async withT10Fixture (file://<snapshot>/.build/runtime/tests/helpers/t10-waiting-fixture.mjs:5:5)
+    async TestContext.<anonymous> (file://<snapshot>/.build/runtime/tests/t10-privacy-boundaries.browser.test.mjs:9:9)
+    async Test.run (node:internal/test_runner/test:1332:7)
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 1
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 34413.566833
