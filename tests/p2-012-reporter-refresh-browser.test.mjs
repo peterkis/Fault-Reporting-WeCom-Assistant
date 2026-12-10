@@ -63,7 +63,13 @@ test('Reporter browser retries incomplete ETag render after transient timeline f
       for(const [state,dismissal] of [['DISMISSED','GENERIC'],['DISMISSED','PUBLIC_NOTE'],['COMPLETED',null],['RESOLVED',null],['QUEUED',null],['WAITING_REQUESTER',null],['WAITING_VENDOR',null]]){
         ticketStatus=state;closureText=dismissal==='GENERIC'?'已关闭':dismissal==='PUBLIC_NOTE'?'公开重复说明（合成）':null;version++;
         await browser.evaluate('window.pollReporter()');
-        const view=await browser.evaluate("({state:document.querySelector('#state').textContent,tone:document.querySelector('#state').className,theme:document.documentElement.dataset.theme,closure:document.querySelector('#closure-text').textContent,hidden:document.querySelector('#closure-text').hidden,body:document.querySelector('#ticket').textContent,closedMark:!!document.querySelector('#state>[data-h5-status-icon=\"closed\"]'),noteAfterTimes:!!(document.querySelector('#times').compareDocumentPosition(document.querySelector('#closure-text'))&Node.DOCUMENT_POSITION_FOLLOWING)})");
+        const view=await browser.evaluate(`({
+          state:document.querySelector('#state').textContent,tone:document.querySelector('#state').className,theme:document.documentElement.dataset.theme,
+          closure:document.querySelector('#closure-text').textContent,hidden:document.querySelector('#closure-text').hidden,body:document.querySelector('#ticket').textContent,
+          closedMark:!!document.querySelector('#state>[data-h5-status-icon="closed"]'),
+          dismissedMarks:document.querySelectorAll('#state>[data-h5-status-icon="dismissed"]').length,
+          noteAfterTimes:!!(document.querySelector('#times').compareDocumentPosition(document.querySelector('#closure-text'))&Node.DOCUMENT_POSITION_FOLLOWING)
+        })`);
         if(state==='WAITING_VENDOR')assert.equal(view.state,mode.lang==='en'?'Awaiting vendor':'等待厂商');
         if(state==='WAITING_REQUESTER')assert.equal(view.state,mode.lang==='en'?'Awaiting details':'待补充资料');
         if(state==='DISMISSED'){assert.equal(view.state,mode.closed);assert.match(view.tone,/\bbadge-status-neutral\b/);}
@@ -72,7 +78,9 @@ test('Reporter browser retries incomplete ETag render after transient timeline f
           assert.match(view.tone,/\bbadge-status-done\b/);
         }
         assert.equal(view.theme,mode.theme);
-        assert.equal(view.closedMark,state==='DISMISSED');assert.equal(view.noteAfterTimes,true,'closure note sits at the bottom of the header card');
+        assert.equal(view.dismissedMarks,state==='DISMISSED'?1:0,'only dismissal carries the dismissal icon');
+        assert.equal(view.closedMark,false,'ADR-0058 retired the closed icon marker');
+        assert.equal(view.noteAfterTimes,true,'closure note sits at the bottom of the header card');
         assert.equal(view.hidden,dismissal!=='PUBLIC_NOTE');assert.equal(view.closure,dismissal==='PUBLIC_NOTE'?'公开重复说明（合成）':'');
         assert.equal(view.body.includes('内部说明（合成）'),false);
       }

@@ -1,0 +1,17 @@
+TAP version 13
+# ACTIVITY_ACTOR_COLORS {"real_http":true,"distinct_names":true,"same_page_stability":true,"csp_unchanged":true,"read_loss_cleared":true,"screenshot":{"file":"/var/folders/d3/mkb5svlx6r32xdhb9tjj_km40000gn/T/activity-actor-colors-b570de24-94f6-49de-bcab-f146f244ee61/distinct-actors.png","sha256":"d188dc5a298904f6f03766a69dfd7ce45288239965c21a380f68280ea618317d"}}
+# Subtest: v2 activity names stay neutral, avatars retain stable identity colors and clear on READ loss
+ok 1 - v2 activity names stay neutral, avatars retain stable identity colors and clear on READ loss
+  ---
+  duration_ms: 1487.508375
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1662.343625

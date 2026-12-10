@@ -1,0 +1,64 @@
+TAP version 13
+# YXX_SCREENSHOT {"event_time":"2026-12-10 14:22:32","event_epoch_ms":"1796883752776","width":1440,"path":"/var/folders/d3/mkb5svlx6r32xdhb9tjj_km40000gn/T/yxx-browser-screenshots-7ca7fd03-b2f8-4927-92cc-cae061b88ba7/1440.png","sha256":"1d9702d7155e5e991043845935d74adf8408bf90f0ca99920e0e261611f9a866"}
+# Subtest: YXX-02 YXX-19 YXX-35 YXX-40 YXX-41 real Edge HTTPS member entry 1440x900
+ok 1 - YXX-02 YXX-19 YXX-35 YXX-40 YXX-41 real Edge HTTPS member entry 1440x900
+  ---
+  duration_ms: 1681.268208
+  type: 'test'
+  ...
+# YXX_SCREENSHOT {"event_time":"2026-12-10 14:22:34","event_epoch_ms":"1796883754239","width":390,"path":"/var/folders/d3/mkb5svlx6r32xdhb9tjj_km40000gn/T/yxx-browser-screenshots-7ca7fd03-b2f8-4927-92cc-cae061b88ba7/390.png","sha256":"192d3e207f11f2d63bf54e873010816f5dd2ac42e5100534459b108b3e8e3b58"}
+# Subtest: YXX-02 YXX-19 YXX-35 YXX-40 YXX-41 real Edge HTTPS member entry 390x844
+ok 2 - YXX-02 YXX-19 YXX-35 YXX-40 YXX-41 real Edge HTTPS member entry 390x844
+  ---
+  duration_ms: 1464.084
+  type: 'test'
+  ...
+# Subtest: YXX-13 YXX-25 YXX-36 old fragment reaches canonical member page and failed Timeline retries without accepting ETag
+not ok 3 - YXX-13 YXX-25 YXX-36 old fragment reaches canonical member page and failed Timeline retries without accepting ETag
+  ---
+  duration_ms: 30862.610375
+  type: 'test'
+  location: '/private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/p2-g2-yixiaoxiu-browser.test.mjs:55:1'
+  failureType: 'testCodeFailure'
+  error: 'P2_006_BROWSER_WAIT_TIMEOUT'
+  code: 'ERR_TEST_FAILURE'
+  stack: |-
+    waitFor (file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/helpers/p2-006-browser-harness.mjs:42:20)
+    async file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/p2-g2-yixiaoxiu-browser.test.mjs:61:7
+    async withP2015IsolatedDatabase (file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/helpers/p2-015-postgres-harness.mjs:40:14)
+    async TestContext.<anonymous> (file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/p2-g2-yixiaoxiu-browser.test.mjs:56:3)
+    async Test.run (node:internal/test_runner/test:1332:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:911:7)
+  ...
+# Subtest: YXX-15 simultaneous first-tab logins retain separate refs and same-context cookies in real Edge
+ok 4 - YXX-15 simultaneous first-tab logins retain separate refs and same-context cookies in real Edge
+  ---
+  duration_ms: 994.345416
+  type: 'test'
+  ...
+# Subtest: YXX-22 YXX-23 YXX-24 late detail, logout, identity switch and browser history clear old data
+not ok 5 - YXX-22 YXX-23 YXX-24 late detail, logout, identity switch and browser history clear old data
+  ---
+  duration_ms: 30941.98
+  type: 'test'
+  location: '/private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/p2-g2-yixiaoxiu-browser.test.mjs:96:1'
+  failureType: 'testCodeFailure'
+  error: 'P2_006_BROWSER_WAIT_TIMEOUT'
+  code: 'ERR_TEST_FAILURE'
+  stack: |-
+    waitFor (file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/helpers/p2-006-browser-harness.mjs:42:20)
+    async file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/p2-g2-yixiaoxiu-browser.test.mjs:104:75
+    async withP2015IsolatedDatabase (file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/helpers/p2-015-postgres-harness.mjs:40:14)
+    async TestContext.<anonymous> (file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/p2-g2-yixiaoxiu-browser.test.mjs:97:3)
+    async Test.run (node:internal/test_runner/test:1332:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:911:7)
+  ...
+1..5
+# tests 5
+# suites 0
+# pass 3
+# fail 2
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 66065.449417

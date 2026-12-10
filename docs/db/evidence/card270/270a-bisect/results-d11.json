@@ -1,0 +1,141 @@
+{
+ "e1437deaaa95416541b405a406052bfdcc924386": {
+  "t06rb": "BAD",
+  "t10w": "BAD",
+  "t25": "BAD",
+  "t43f": "BAD",
+  "hwp": "BAD",
+  "actors": "BAD",
+  "t06r": "BAD",
+  "t20p": "BAD",
+  "p2012": "BAD",
+  "t42cf": "BAD",
+  "t18": "BAD"
+ },
+ "f76fffef7c693ddcee0139b4f6f03bf59376e358": {
+  "t06rb": "GOOD",
+  "t06r": "GOOD",
+  "t42cf": "GOOD",
+  "t18": "GOOD",
+  "t20p": "GOOD"
+ },
+ "4d7bd6cb06dba47d60dc29c3a7b38147e17733c1": {
+  "t10w": "GOOD",
+  "t06rb": "BAD",
+  "t18": "BAD"
+ },
+ "59f52261476e0eaa4670137af2264bfad346a985": {
+  "t25": "BAD"
+ },
+ "5f245d2e0f34b4c1c3bf27509454e8b0af7c2834": {
+  "t43f": "GOOD"
+ },
+ "a4d64d41aa85bb1c838164ed61bacd70bb9c82a0": {
+  "hwp": "BAD",
+  "t06rb": "GOOD",
+  "t06r": "GOOD",
+  "t18": "GOOD"
+ },
+ "8f96f2af0bbb7bbdf08ec5881c4239957cc4bb99": {
+  "actors": "GOOD"
+ },
+ "b9d76b69b939602a5d5c05f9f0a419d767e5318c": {
+  "t20p": "GOOD",
+  "p2012": "GOOD",
+  "t43f": "BAD",
+  "actors": "BAD"
+ },
+ "c2ab09b518fe97e5b9b6b910455b66a5b746a02d": {
+  "t43f": "BAD",
+  "actors": "GOOD"
+ },
+ "89121df13289f8280bb93fdf3da015d3faa901b6": {
+  "t06rb": "GOOD",
+  "t06r": "GOOD",
+  "t20p": "BAD",
+  "p2012": "BAD",
+  "t42cf": "BAD",
+  "t18": "GOOD"
+ },
+ "d3b7fda4f2cfb4291f550a9ed0952812dcf9a18f": {
+  "t43f": "GOOD"
+ },
+ "728d9d9fa95edf7e911b8bd51891df5e802296a7": {
+  "actors": "BAD"
+ },
+ "30eb2fc80353d1ab834c5da4bcc183c6415311c6": {
+  "t20p": "BAD",
+  "p2012": "BAD",
+  "t42cf": "BAD"
+ },
+ "db50f340987db7886dcfacef4d8ea7580869bacc": {
+  "t06rb": "GOOD",
+  "t06r": "GOOD",
+  "t18": "GOOD"
+ },
+ "f1b7592e893b2aebc70a185cd82c28a9870a4bb1": {
+  "t43f": "BAD"
+ },
+ "f71a1cb8e51a2731ca72be78429a281b4fcbbebf": {
+  "actors": "BAD"
+ },
+ "18460b02b061b72931638461ad57d90e7598d4b0": {
+  "t20p": "GOOD",
+  "p2012": "BAD"
+ },
+ "90f488ff83066b5474099ad2bc7a4aca4d23b8e2": {
+  "t43f": "BAD"
+ },
+ "b98d7cdae02b1e33a6beb379f18dba8894492a74": {
+  "actors": "BAD"
+ },
+ "a8758a0b33eba1e15184011c2e85cf1cbff7b691": {
+  "p2012": "GOOD"
+ },
+ "100b162186623f8852419790451a4fd37f4c1818": {
+  "t06rb": "BAD",
+  "t10w": "GOOD",
+  "t06r": "GOOD",
+  "t18": "BAD"
+ },
+ "310fa42191592c1bac0c41d7a51efeef1bd991f2": {
+  "t20p": "GOOD"
+ },
+ "ff040732de9f1769acdefc8feecce0557055c3c4": {
+  "t43f": "BAD"
+ },
+ "9184c5ddff3eb67bdfccded7d9024d3b4b6754cc": {
+  "actors": "BAD"
+ },
+ "ab94b9a6cd711bf78563af9135a804d15d83f7f3": {
+  "t10w": "GOOD",
+  "t06r": "GOOD"
+ },
+ "2cc7eec5a4ffaedc25da1d2279ee7481f86aa44b": {
+  "p2012": "BAD"
+ },
+ "3bd9f037af6933f3717a95e173cacfcd0ea4bd4e": {
+  "t43f": "GOOD"
+ },
+ "8da63bddcd137023ec4161fc8522c6c91b249f34": {
+  "actors": "BAD"
+ },
+ "b4cfb031af7667a911e66ba57d6c6c58035c40ef": {
+  "t06rb": "GOOD",
+  "t18": "GOOD"
+ },
+ "4efae9e0c31880cdc562112fcff730c099ace621": {
+  "t10w": "GOOD",
+  "t06r": "GOOD"
+ },
+ "56ccf94895856b57bd8026d9d56c1e6716557ef4": {
+  "actors": "GOOD"
+ },
+ "67999466deedacea714812f7cc23884c2a5b7db1": {
+  "t20p": "GOOD",
+  "t42cf": "GOOD"
+ },
+ "9031ddd8a9bbb5165ca86cef3d77dc6fd5c1d4a5": {
+  "p2012": "GOOD"
+ }
+}

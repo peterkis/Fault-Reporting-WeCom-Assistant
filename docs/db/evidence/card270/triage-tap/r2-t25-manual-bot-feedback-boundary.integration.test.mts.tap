@@ -1,0 +1,39 @@
+TAP version 13
+# T25_MANUAL_BOT_TRACE MANUAL_READ_AND_EXISTING_BOT_PROFILE_REACHED
+# WEB01_MANUAL_PROJECTION_CLEANUP {"http_listening":false,"http_connections":0,"sse_clients":0}
+# Subtest: MANUAL owned reading never authorizes a Bot feedback receipt or Bot reopen command
+not ok 1 - MANUAL owned reading never authorizes a Bot feedback receipt or Bot reopen command
+  ---
+  duration_ms: 1417.355666
+  type: 'test'
+  location: '/private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/t25-manual-bot-feedback-boundary.integration.test.mjs:20:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    false !== true
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: 'strictEqual'
+  stack: |-
+    withT25ManualFixture.reporterOrigin (file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/t25-manual-bot-feedback-boundary.integration.test.mjs:93:20)
+    async withWeb01Fixture.ticketSelfHandlingEnabled (file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/helpers/t25-app-notification-fixture.mjs:26:13)
+    async run (file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/helpers/web01-workbench-fixture.mjs:340:12)
+    async withP2015IsolatedDatabase (file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/helpers/p2-015-postgres-harness.mjs:40:14)
+    async withT25ManualFixture (file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/helpers/t25-app-notification-fixture.mjs:13:5)
+    async TestContext.<anonymous> (file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/t25-manual-bot-feedback-boundary.integration.test.mjs:30:5)
+    async Test.run (node:internal/test_runner/test:1332:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3)
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1600.55

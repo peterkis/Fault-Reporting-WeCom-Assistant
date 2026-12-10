@@ -1,0 +1,18 @@
+TAP version 13
+# T43_FOUR_SOURCES {"surface":"REAL_FULL_SERVICE_APP_PG_HTTP_PRODUCTION_REACT","normal_ingress":true,"sources":["WECOM_GROUP","WECOM_DIRECT","PORTAL","MANUAL"],"intake_ids":["01a25f38-edb7-7ea6-b9cc-d1d6d9088b14","01a25f38-ee0d-79b5-9fab-539ae6a96e64","a659609f-37fc-43cb-8246-880e9acc3cfa","01a25f38-ee8d-74ee-b2a8-0552ee1ea047"],"canonical":[{"kind":"ticket","id":"01a25f38-edd8-7a0f-b45c-d3cd2616e9b3","number":"IT-20261210-0001","title":"信息系统故障报修"},{"kind":"ticket","id":"01a25f38-ee21-773c-99b6-206ed6bb22d8","number":"IT-20261210-0002","title":"信息系统故障报修"},{"kind":"ticket","id":"01a25f38-ee4e-7e88-ab53-8b2a8b15c4f6","number":"IT-20261210-0003","title":"T43网页来源：合成门诊打印机打印不了。"},{"kind":"ticket","id":"01a25f38-ee93-732e-a12d-9e334f91b5e9","number":"IT-20261210-0004","title":"T43电话来源：合成门诊打印机打印不了。"}],"external_directory_calls":0,"ai_enabled":false}
+# WEB01_BROWSER {"api":"REAL_LOOPBACK_HTTP_PG","purpose":"t43-four-source-first","screenshots":[{"file":"/var/folders/d3/mkb5svlx6r32xdhb9tjj_km40000gn/T/web01-ui-5116073d-a314-4dcf-9143-fe873365a0e8/new-board-900.png","width":900,"height":900,"sha256":"be574658cc7c805dfd3e1e57c1b804bece568ef4fde470c6597f33240dcfab2b"}]}
+# Subtest: T43 same original full service App admits group, direct, H5 and manual reports before the production React board reads their authorized canonical facts
+ok 1 - T43 same original full service App admits group, direct, H5 and manual reports before the production React board reads their authorized canonical facts
+  ---
+  duration_ms: 2117.8545
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2300.011417

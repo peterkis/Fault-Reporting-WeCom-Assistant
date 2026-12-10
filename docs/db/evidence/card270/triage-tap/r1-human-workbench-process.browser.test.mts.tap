@@ -1,0 +1,98 @@
+TAP version 13
+# {"event":"ready","profile":"human-v1","process_count":3,"transport_enabled":false}
+# HUMAN_WORKBENCH_RECEIVE_ONLY_PROOF {"compiled_roles":3,"configured_h5_members":0,"h5_mapping_loaded":false,"new_sender_in_roster":false,"new_group_in_routes":false,"admitted_messages":2,"tickets":2,"automatic_reporter_profiles":2,"duplicates_collapsed":true,"outsider_denied":true,"wrong_bot_denied":true,"staff_count":1,"provider_send_attempts":0}
+# {"event":"stopped","stopped":true,"process_count":0}
+# Subtest: compiled receive-only Bot admits a new visible sender and group, deduplicates, denies outsiders and never sends
+ok 1 - compiled receive-only Bot admits a new visible sender and group, deduplicates, denies outsiders and never sends
+  ---
+  duration_ms: 1891.2885
+  type: 'test'
+  ...
+# Subtest: compiled parent aggregates APP and peer schema failures in role order and stops all children
+ok 2 - compiled parent aggregates APP and peer schema failures in role order and stops all children
+  ---
+  duration_ms: 2145.487291
+  type: 'test'
+  ...
+# {"event":"stopped","stopped":true,"process_count":0}
+# {"event":"stopped","stopped":true,"process_count":0}
+# {"event":"stopped","stopped":true,"process_count":0}
+# Subtest: compiled parent rejects missing personal-read schema or migration before reporting ready and stops all roles
+ok 3 - compiled parent rejects missing personal-read schema or migration before reporting ready and stops all roles
+  ---
+  duration_ms: 1542.271208
+  type: 'test'
+  ...
+# {"event":"ready","profile":"human-v1","process_count":3,"transport_enabled":true}
+# HUMAN_RELATED_SCOPE {"compiled_parent_and_app":true,"follow_adds_once":true,"unfollow_removes":true,"ownership_unchanged":true,"draft_recovery":false}
+# {"event":"stopped","stopped":true,"process_count":0}
+# HUMAN_WORKBENCH_BOUNDARY_TRACE [{"role":"APP","event":"environment"},{"role":"GATEWAY","event":"environment"},{"role":"GATEWAY","event":"gateway-input-boundary"},{"role":"GATEWAY","event":"bot-send"},{"role":"GATEWAY","event":"bot-send"},{"role":"APP","event":"member-read"},{"role":"APP","event":"department-read"},{"role":"APP","event":"member-read"},{"role":"APP","event":"department-read"},{"role":"GATEWAY","event":"bot-send"},{"role":"GATEWAY","event":"bot-send"},{"role":"GATEWAY","event":"group-send"},{"role":"GATEWAY","event":"bot-send"},{"role":"GATEWAY","event":"app-send"}]
+# Subtest: compiled parent and three compiled roles wire real OAuth sessions, bootstrap, React inbox/SSE, reporter feedback and three Sender adapters
+not ok 4 - compiled parent and three compiled roles wire real OAuth sessions, bootstrap, React inbox/SSE, reporter feedback and three Sender adapters
+  ---
+  duration_ms: 6598.627375
+  type: 'test'
+  location: '/private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/human-workbench-process.browser.test.mjs:293:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    2 !== 3
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 3
+  actual: 2
+  operator: 'strictEqual'
+  stack: |-
+    run (file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/human-workbench-process.browser.test.mjs:483:28)
+    async withP2015IsolatedDatabase (file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/helpers/p2-015-postgres-harness.mjs:40:14)
+    async TestContext.<anonymous> (file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/human-workbench-process.browser.test.mjs:297:9)
+    async Test.run (node:internal/test_runner/test:1332:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:911:7)
+  ...
+# {"event":"ready","profile":"human-v1","process_count":3,"transport_enabled":true}
+# HUMAN_WORKBENCH_LOOP_PHASE A_GATEWAY_GROUP_AND_PRIVATE
+# HUMAN_WORKBENCH_LOOP_PHASE B_REAL_WORKER_RULE_ADMISSION
+# HUMAN_WORKBENCH_LOOP_PHASE E_WEB_AND_UNVERIFIED_MANUAL
+# HUMAN_WORKBENCH_LOOP_PHASE B_HANDLING_private
+# HUMAN_WORKBENCH_LOOP_PHASE C_COMPLETION_private
+# HUMAN_WORKBENCH_LOOP_PHASE D_REPORTER_FEEDBACK_private
+# HUMAN_WORKBENCH_LOOP_PHASE B_HANDLING_group
+# HUMAN_WORKBENCH_LOOP_PHASE C_COMPLETION_group
+# HUMAN_WORKBENCH_LOOP_PHASE D_REPORTER_FEEDBACK_group
+# HUMAN_WORKBENCH_LOOP_PHASE B_HANDLING_web
+# HUMAN_WORKBENCH_LOOP_PHASE C_COMPLETION_web
+# HUMAN_WORKBENCH_LOOP_PHASE D_REPORTER_FEEDBACK_web
+# HUMAN_WORKBENCH_LOOP_PHASE B_HANDLING_manual
+# HUMAN_WORKBENCH_LOOP_PHASE C_COMPLETION_manual
+# HUMAN_WORKBENCH_LOOP_PHASE F_LOST_COMMITTED_RESPONSE
+# HUMAN_WORKBENCH_LOOP_FAILED {"phase":"F_LOST_COMMITTED_RESPONSE","message":"ENOENT: no such file or directory, open '/var/folders/d3/mkb5svlx6r32xdhb9tjj_km40000gn/T/p2_015_humanloop_7fcab766_51ea_407b_958a_b9c88f30ca65-worker-boundaries.jsonl'"}
+# {"event":"stopped","stopped":true,"process_count":0}
+# Subtest: compiled entry completes normal Gateway intake, human handling, original reporter feedback and lost-response recovery across four sources
+not ok 5 - compiled entry completes normal Gateway intake, human handling, original reporter feedback and lost-response recovery across four sources
+  ---
+  duration_ms: 10753.812417
+  type: 'test'
+  location: '/private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/human-workbench-process.browser.test.mjs:509:1'
+  failureType: 'testCodeFailure'
+  error: "ENOENT: no such file or directory, open '/var/folders/d3/mkb5svlx6r32xdhb9tjj_km40000gn/T/p2_015_humanloop_7fcab766_51ea_407b_958a_b9c88f30ca65-worker-boundaries.jsonl'"
+  code: 'ENOENT'
+  stack: |-
+    async open (node:internal/fs/promises:640:25)
+    async readFile (node:internal/fs/promises:1290:14)
+    async run (file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/human-workbench-process.browser.test.mjs:798:60)
+    async withP2015IsolatedDatabase (file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/helpers/p2-015-postgres-harness.mjs:40:14)
+    async TestContext.<anonymous> (file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/human-workbench-process.browser.test.mjs:517:9)
+    async Test.run (node:internal/test_runner/test:1332:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:911:7)
+  ...
+1..5
+# tests 5
+# suites 0
+# pass 3
+# fail 2
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 33027.628

@@ -1,0 +1,991 @@
+diff --git a/tests/helpers/heroui-workbench-controls.mts b/tests/helpers/heroui-workbench-controls.mts
+index e2993025..e3439b28 100644
+--- a/tests/helpers/heroui-workbench-controls.mts
++++ b/tests/helpers/heroui-workbench-controls.mts
+@@ -130,6 +130,96 @@ export async function clickWorkbenchControl(browser:Browser,selector:string){
+   await browser.command('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,x:point.x,y:point.y});
+ }
+ 
++/** Install before the transition (before hydration for a reload). Keep the first render, including a missing or enabled button. */
++export function observeReadOnlyWorkbenchState(selector:string,businessState:string,stateChangeEvent?:string){
++  return `(()=>{
++    const stateChangeEvent=${JSON.stringify(stateChangeEvent??null)};
++    let captured=false;
++    const capture=()=>{
++      if(captured||!(${businessState}))return;
++      captured=true;
++      const button=document.querySelector(${JSON.stringify(selector)});
++      globalThis.__readOnlyAtTransition={selector:${JSON.stringify(selector)},button:button instanceof HTMLButtonElement,
++        ariaDisabled:button?.getAttribute('aria-disabled')??null,disabled:button?.disabled??null};
++      observer.disconnect();
++      if(stateChangeEvent)document.removeEventListener(stateChangeEvent,capture);
++    };
++    const observer=new MutationObserver(capture);
++    observer.observe(document,{subtree:true,childList:true,characterData:true,attributes:true});
++    if(stateChangeEvent)document.addEventListener(stateChangeEvent,capture);
++    capture();
++  })()`;
++}
++
++/** Probe the real button and the edge of its read-only wrapper, before the feature's own command guard. */
++export async function assertReadOnlyWorkbenchControl(browser:Browser,selector:string,scopeSelector:string,action:'button'|'submit',assertUnchanged:()=>Promise<void>){
++  assert.deepEqual(await browser.evaluate('globalThis.__readOnlyAtTransition'),
++    {selector,button:true,ariaDisabled:'true',disabled:false},'the first render of the business state must already be read-only');
++  const control=`document.querySelector(${JSON.stringify(selector)})`;
++  const wrap=`document.querySelector(${JSON.stringify('[data-readonly-disabled]:has(> :is('+selector+'))')})`;
++  await browser.evaluate(`(()=>{
++    const button=${control},wrapper=${wrap},form=button.form;
++    if(!wrapper||button.parentElement!==wrapper||button.type!==${JSON.stringify(action)}||
++       (button.type==='submit'&&!(form instanceof HTMLFormElement)))throw Error('READ_ONLY_ACTION_BOUNDARY_MISSING');
++    const seen=[],options=new AbortController(),listen={signal:options.signal};
++    let escaped=0,submits=0;
++    function input(event){
++      if(!event.isTrusted||!wrapper.contains(event.target))return null;
++      if(event.type==='click')return 'click';
++      if(event.target===button&&(event.key==='Enter'||event.key===' '))return event.code;
++      return null;
++    }
++    for(const name of ['click','keydown']){
++      window.addEventListener(name,event=>{const kind=input(event);if(kind)seen.push(kind);},{...listen,capture:true});
++      wrapper.parentElement.addEventListener(name,event=>{if(input(event))escaped++;},listen);
++    }
++    // These two buttons have onClick handlers. A click reaching the actual target is already past the capture guard.
++    button.addEventListener('click',()=>{escaped++;},listen);
++    form?.addEventListener('submit',()=>{submits++;},{...listen,capture:true});
++    globalThis.__readOnlyInput={read:()=>({seen,escaped,submits,sameButton:button===${control}}),close:()=>options.abort()};
++  })()`);
++  const seen:string[]=[];
++  const check=async(input:string)=>{
++    seen.push(input);
++    assert.deepEqual(await browser.evaluate('globalThis.__readOnlyInput.read()'),{seen,escaped:0,submits:0,sameButton:true},input+' must stop at the read-only control');
++    await assertUnchanged();
++  };
++  try{
++    const point:unknown=await browser.waitFor(`(async()=>{
++      const button=${control},wrapper=${wrap};
++      if(!button?.checkVisibility()||!wrapper)return false;
++      button.scrollIntoView({block:'nearest',inline:'nearest'});
++      const before=button.getBoundingClientRect();
++      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
++      const rect=button.getBoundingClientRect();
++      if(!button.isConnected||!rect.width||!rect.height||['x','y','width','height'].some(k=>before[k]!==rect[k]))return false;
++      const x=rect.x+rect.width/2,y=rect.y+rect.height/2,hit=document.elementFromPoint(x,y);
++      return hit&&(button.contains(hit)||hit===wrapper)?{x,y}:false;
++    })()`);
++    assert.ok(point&&typeof point==='object'&&'x' in point&&'y' in point&&typeof point.x==='number'&&typeof point.y==='number');
++    for(const type of ['mousePressed','mouseReleased'])await browser.command('Input.dispatchMouseEvent',{type,button:'left',clickCount:1,x:point.x,y:point.y});
++    await check('click');
++
++    const direction:unknown=await browser.evaluate(`(()=>{
++      const button=${control},scope=button.closest(${JSON.stringify(scopeSelector)});
++      const stops=[...scope.querySelectorAll('button,a[href],input,select,textarea,summary,[tabindex]')].filter(node=>
++        node instanceof HTMLElement&&node.tabIndex>=0&&node.checkVisibility({visibilityProperty:true})&&!node.matches(':disabled')&&!node.closest('[inert]'));
++      const index=stops.indexOf(button),next=stops[index+1],neighbor=next??stops[index-1];
++      if(index<0||!neighbor||neighbor===button)throw Error('READ_ONLY_TAB_NEIGHBOR_MISSING');
++      neighbor.focus();
++      if(document.activeElement!==neighbor)throw Error('READ_ONLY_TAB_START_NOT_FOCUSED');
++      return next?'backward':'forward';
++    })()`);
++    assert.ok(direction==='backward'||direction==='forward');
++    for(const type of ['rawKeyDown','keyUp'])await browser.command('Input.dispatchKeyEvent',{type,key:'Tab',code:'Tab',windowsVirtualKeyCode:9,modifiers:direction==='backward'?8:0});
++    for(const [key,code,keyCode] of [['Enter','Enter',13],[' ','Space',32]] as const){
++      assert.equal(await browser.evaluate(`document.activeElement===${control}&&${control}.tabIndex>=0`),true,'real Tab navigation must reach the action');
++      for(const type of ['keyDown','keyUp'])await browser.command('Input.dispatchKeyEvent',{type,key,code,windowsVirtualKeyCode:keyCode});
++      await check(code);
++    }
++  }finally{await browser.evaluate('globalThis.__readOnlyInput.close()');}
++}
++
+ export async function chooseWorkbenchSelect(browser:Browser,selector:string,value:string){
+   await clickWorkbenchControl(browser,selector+' [data-slot=select-trigger]');
+   await clickWorkbenchControl(browser,'[role=option][data-key='+JSON.stringify(value)+']');
+diff --git a/tests/helpers/p2-006-browser-harness.mjs b/tests/helpers/p2-006-browser-harness.mjs
+index cc087fd4..4049d8be 100644
+--- a/tests/helpers/p2-006-browser-harness.mjs
++++ b/tests/helpers/p2-006-browser-harness.mjs
+@@ -67,8 +67,8 @@ export async function closeBrowserTestResources(closers,primaryError=null){
+   if(errors.length>1)throw new AggregateError(errors,'P2_006_BROWSER_TEST_AND_CLEANUP_FAILED');
+ }
+ 
+-/** @param {{url:string,width:number,height:number,nativeDpr2?:boolean,graphics?:boolean,fullRaster?:boolean,cookies?:Array<{name:string,value:string,url:string,httpOnly?:boolean,secure?:boolean,sameSite?:string,expires?:number}>,redirectPaths?:string[],signal?:AbortSignal,certificateSpki?:string|null,socketFactory?:(address:string)=>WebSocket,onCdpEvent?:(method:string,params:unknown)=>void}} options */
+-export async function launchSystemBrowser({url,width,height,nativeDpr2=false,graphics=false,fullRaster=false,cookies=[],redirectPaths=[],signal,certificateSpki=null,socketFactory=address=>new WebSocket(address),onCdpEvent}){
++/** @param {{url:string,width:number,height:number,language?:string,nativeDpr2?:boolean,graphics?:boolean,fullRaster?:boolean,cookies?:Array<{name:string,value:string,url:string,httpOnly?:boolean,secure?:boolean,sameSite?:string,expires?:number}>,redirectPaths?:string[],signal?:AbortSignal,certificateSpki?:string|null,socketFactory?:(address:string)=>WebSocket,onCdpEvent?:(method:string,params:unknown)=>void}} options */
++export async function launchSystemBrowser({url,width,height,language,nativeDpr2=false,graphics=false,fullRaster=false,cookies=[],redirectPaths=[],signal,certificateSpki=null,socketFactory=address=>new WebSocket(address),onCdpEvent}){
+   signal?.throwIfAborted();
+   assert.ok(certificateSpki===null||typeof certificateSpki==='string'&&/^[A-Za-z0-9+/]{43}=$/u.test(certificateSpki));
+   selectBrowserTarget([],{url,redirectPaths});
+@@ -204,6 +204,8 @@ export async function launchSystemBrowser({url,width,height,nativeDpr2=false,gra
+     });
+     await command('Page.enable');
+     await command('Runtime.enable');
++    const languageOverride=language?{userAgent:(await command('Browser.getVersion')).userAgent,acceptLanguage:language}:null;
++    if(languageOverride)await command('Emulation.setUserAgentOverride',languageOverride);
+     if(onCdpEvent)await command('Inspector.enable').catch(()=>onCdpEvent('Inspector.enableFailed',{}));
+     if(cookies.length){
+       assert.ok(Array.isArray(cookies)&&cookies.length<=4&&cookies.every(cookie=>new URL(cookie.url).origin===new URL(url).origin));
+@@ -232,7 +234,7 @@ export async function launchSystemBrowser({url,width,height,nativeDpr2=false,gra
+     async function pressTab(){
+       for(const type of ['rawKeyDown','keyUp'])await command('Input.dispatchKeyEvent',{type,key:'Tab',code:'Tab',windowsVirtualKeyCode:9,nativeVirtualKeyCode:9});
+     }
+-    return Object.freeze({executable,evaluate,pressTab,command,waitForEvent,ownershipReceipt:ownership?.receiptDirectory??null,
++    return Object.freeze({executable,evaluate,pressTab,command,waitForEvent,languageOverride,ownershipReceipt:ownership?.receiptDirectory??null,
+       ownedResourceState,
+       setTimezone:timezoneId=>command('Emulation.setTimezoneOverride',{timezoneId}),
+       screenshot:async()=>(await command('Page.captureScreenshot',{format:'png',captureBeyondViewport:false})).data,
+diff --git a/tests/helpers/p2-g2-yixiaoxiu-browser.mjs b/tests/helpers/p2-g2-yixiaoxiu-browser.mjs
+index 8062e513..3dae1ac5 100644
+--- a/tests/helpers/p2-g2-yixiaoxiu-browser.mjs
++++ b/tests/helpers/p2-g2-yixiaoxiu-browser.mjs
+@@ -13,8 +13,8 @@ import {createYxxReadonlyServer} from '../../app/server/src/p2-g2-yixiaoxiu-serv
+ import {entryConfig,entryKey,listenYxx,stopYxx} from './p2-g2-yixiaoxiu-fixture.mjs';
+ import {launchSystemBrowser,closeBrowserTestResources} from './p2-006-browser-harness.mjs';
+ 
+-/** @param {{pool: import('../../src/platform/postgres-pool.mjs').PostgresPool, createApp?: ((input: {oauth: ReturnType<typeof createWeComWebOAuth>, origin: string}) => import('node:http').Server) | null, startApp?: typeof listenYxx, stopApp?: typeof stopYxx}} options */
+-export async function createYxxBrowserFixture({pool,createApp=null,startApp=listenYxx,stopApp=stopYxx}){
++/** @param {{pool: import('../../src/platform/postgres-pool.mjs').PostgresPool, language?:string, createApp?: ((input: {oauth: ReturnType<typeof createWeComWebOAuth>, origin: string}) => import('node:http').Server) | null, startApp?: typeof listenYxx, stopApp?: typeof stopYxx}} options */
++export async function createYxxBrowserFixture({pool,language,createApp=null,startApp=listenYxx,stopApp=stopYxx}){
+   const openssl=['D:/Program Files/Git/usr/bin/openssl.exe','C:/Program Files/Git/usr/bin/openssl.exe','/usr/bin/openssl','/bin/openssl','/usr/local/bin/openssl'].find(existsSync);
+   if(!openssl)throw new Error('YXX_TEST_OPENSSL_REQUIRED');
+   const directory=await mkdtemp(join(tmpdir(),'p2-g2-yxx-tls-'));
+@@ -68,7 +68,7 @@ export async function createYxxBrowserFixture({pool,createApp=null,startApp=list
+       setMember:value=>{currentMember=value;},expireAuth:()=>{authClock+=900001;},holdLogins:()=>{hold=true;},releaseLogin:()=>{held.shift()?.();},
+       releaseLogins:()=>{hold=false;for(const send of held.splice(0))send();},
+       failNextTimeline:()=>{failTimeline=true;},holdDetails:()=>{holdDetail=true;},releaseDetails:()=>{holdDetail=false;for(const send of heldDetail.splice(0))send();},
+-      launch:({width=1440,height=900,path='/synthetic-start'}={})=>launchSystemBrowser({url:origin+path,width,height,certificateSpki}),
++      launch:({width=1440,height=900,path='/synthetic-start'}={})=>launchSystemBrowser({url:origin+path,width,height,certificateSpki,...(language?{language}:{})}),
+       async restart(){await stopApp(app);newApp();base=await startApp(app);},
+       async close(){await closeBrowserTestResources([async()=>{oauth.close();},async()=>{for(const socket of sockets)socket.destroy();await stopYxx(proxy);},async()=>{await stopApp(app);},cleanup]);},
+     };
+@@ -76,11 +76,24 @@ export async function createYxxBrowserFixture({pool,createApp=null,startApp=list
+   async function cleanup(){const owned=relative(resolve(tmpdir()),resolve(directory));assert.ok(!isAbsolute(owned)&&/^p2-g2-yxx-tls-[A-Za-z0-9]+$/u.test(owned));await rm(directory,{recursive:true,force:true});}
+ }
+ export async function yxxTab(browser,url){
+-  const {targetId}=await browser.command('Target.createTarget',{url});
+-  const {sessionId}=await browser.command('Target.attachToTarget',{targetId,flatten:true});
+-  const command=(method,params={})=>browser.command(method,params,sessionId);
+-  await command('Runtime.enable');
+-  return {command,async evaluate(expression){const r=await command('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});if(r.exceptionDetails)throw new Error('YXX_TAB_EVALUATION_FAILED');return r.result.value;},
+-    async waitFor(expression){await pollYxx(()=>this.evaluate(expression));},close:()=>browser.command('Target.closeTarget',{targetId})};
++  const {languageOverride}=browser;
++  const {targetId}=await browser.command('Target.createTarget',{url:languageOverride?'about:blank':url});
++  const close=()=>browser.command('Target.closeTarget',{targetId});
++  try{
++    const {sessionId}=await browser.command('Target.attachToTarget',{targetId,flatten:true});
++    const command=(method,params={})=>browser.command(method,params,sessionId);
++    await command('Runtime.enable');
++    async function evaluate(expression){
++      const r=await command('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});
++      if(r.exceptionDetails)throw new Error('YXX_TAB_EVALUATION_FAILED');
++      return r.result.value;
++    }
++    if(languageOverride){
++      await command('Emulation.setUserAgentOverride',languageOverride);
++      // Start navigation without waiting for the OAuth response the two-tab fixture holds.
++      await evaluate('location.assign('+JSON.stringify(url)+')');
++    }
++    return {command,evaluate,async waitFor(expression){await pollYxx(()=>evaluate(expression));},close};
++  }catch(error){await closeBrowserTestResources([close],error);throw error;}
+ }
+ export async function pollYxx(fn){const deadline=Date.now()+20000;while(Date.now()<deadline){if(await fn())return;await new Promise(r=>setTimeout(r,40));}throw new Error('YXX_TEST_WAIT_TIMEOUT');}
+diff --git a/tests/p2-012-reporter-refresh-browser.test.mjs b/tests/p2-012-reporter-refresh-browser.test.mjs
+index c96a6ee4..36eefeb4 100644
+--- a/tests/p2-012-reporter-refresh-browser.test.mjs
++++ b/tests/p2-012-reporter-refresh-browser.test.mjs
+@@ -63,7 +63,13 @@ test('Reporter browser retries incomplete ETag render after transient timeline f
+       for(const [state,dismissal] of [['DISMISSED','GENERIC'],['DISMISSED','PUBLIC_NOTE'],['COMPLETED',null],['RESOLVED',null],['QUEUED',null],['WAITING_REQUESTER',null],['WAITING_VENDOR',null]]){
+         ticketStatus=state;closureText=dismissal==='GENERIC'?'已关闭':dismissal==='PUBLIC_NOTE'?'公开重复说明（合成）':null;version++;
+         await browser.evaluate('window.pollReporter()');
+-        const view=await browser.evaluate("({state:document.querySelector('#state').textContent,tone:document.querySelector('#state').className,theme:document.documentElement.dataset.theme,closure:document.querySelector('#closure-text').textContent,hidden:document.querySelector('#closure-text').hidden,body:document.querySelector('#ticket').textContent,closedMark:!!document.querySelector('#state>[data-h5-status-icon=\"closed\"]'),noteAfterTimes:!!(document.querySelector('#times').compareDocumentPosition(document.querySelector('#closure-text'))&Node.DOCUMENT_POSITION_FOLLOWING)})");
++        const view=await browser.evaluate(`({
++          state:document.querySelector('#state').textContent,tone:document.querySelector('#state').className,theme:document.documentElement.dataset.theme,
++          closure:document.querySelector('#closure-text').textContent,hidden:document.querySelector('#closure-text').hidden,body:document.querySelector('#ticket').textContent,
++          closedMark:!!document.querySelector('#state>[data-h5-status-icon="closed"]'),
++          dismissedMarks:document.querySelectorAll('#state>[data-h5-status-icon="dismissed"]').length,
++          noteAfterTimes:!!(document.querySelector('#times').compareDocumentPosition(document.querySelector('#closure-text'))&Node.DOCUMENT_POSITION_FOLLOWING)
++        })`);
+         if(state==='WAITING_VENDOR')assert.equal(view.state,mode.lang==='en'?'Awaiting vendor':'等待厂商');
+         if(state==='WAITING_REQUESTER')assert.equal(view.state,mode.lang==='en'?'Awaiting details':'待补充资料');
+         if(state==='DISMISSED'){assert.equal(view.state,mode.closed);assert.match(view.tone,/\bbadge-status-neutral\b/);}
+@@ -72,7 +78,9 @@ test('Reporter browser retries incomplete ETag render after transient timeline f
+           assert.match(view.tone,/\bbadge-status-done\b/);
+         }
+         assert.equal(view.theme,mode.theme);
+-        assert.equal(view.closedMark,state==='DISMISSED');assert.equal(view.noteAfterTimes,true,'closure note sits at the bottom of the header card');
++        assert.equal(view.dismissedMarks,state==='DISMISSED'?1:0,'only dismissal carries the dismissal icon');
++        assert.equal(view.closedMark,false,'ADR-0058 retired the closed icon marker');
++        assert.equal(view.noteAfterTimes,true,'closure note sits at the bottom of the header card');
+         assert.equal(view.hidden,dismissal!=='PUBLIC_NOTE');assert.equal(view.closure,dismissal==='PUBLIC_NOTE'?'公开重复说明（合成）':'');
+         assert.equal(view.body.includes('内部说明（合成）'),false);
+       }
+diff --git a/tests/p2-016-reporter-browser.test.mjs b/tests/p2-016-reporter-browser.test.mjs
+index 1e510d83..d5d8bdc6 100644
+--- a/tests/p2-016-reporter-browser.test.mjs
++++ b/tests/p2-016-reporter-browser.test.mjs
+@@ -24,7 +24,7 @@ for(const [width,height] of [[1440,900],[390,844]])test('Reporter browser '+widt
+     const notification=await transactionP2016(pool,async tx=>{const event=await appendTicketEvent({transaction:tx,ticket,eventType:'ticket.created',actor:{type:'SYSTEM',id:null},traceId:'synthetic-browser'});return runtime.notifications.project({transaction:tx,ticket,event});});
+     const grant=await runtime.reporterAccess.deliveryGrant({deliveryId:notification.delivery_id});let browser,primaryError=null;
+     try{
+-      await runtime.start();browser=await launchSystemBrowser({url:origin+'/reporter/open#grant='+grant.token,width,height,redirectPaths:['/reporter/']});
++      await runtime.start();browser=await launchSystemBrowser({url:origin+'/reporter/open#grant='+grant.token,width,height,language:'zh-CN',redirectPaths:['/reporter/']});
+       async function reloadReporter(predicate){
+         await browser.evaluate("document.documentElement.dataset.reporterReloading='1';location.reload()",{awaitPromise:false});
+         await browser.waitFor("!document.documentElement.dataset.reporterReloading && document.readyState==='complete' && ("+predicate+")");
+diff --git a/tests/p2-g2-yixiaoxiu-browser.test.mjs b/tests/p2-g2-yixiaoxiu-browser.test.mjs
+index 63fcf7ba..fc6a13eb 100644
+--- a/tests/p2-g2-yixiaoxiu-browser.test.mjs
++++ b/tests/p2-g2-yixiaoxiu-browser.test.mjs
+@@ -18,7 +18,7 @@ for(const [width,height] of [[1440,900],[390,844]])test('YXX-02 YXX-19 YXX-35 YX
+   await withYxxDatabase(async({pool,seed})=>{
+     const a=await seed(),before=await businessDigest(pool);let fixture,browser,error;
+     try{
+-      fixture=await createYxxBrowserFixture({pool});browser=await fixture.launch({width,height});
++      fixture=await createYxxBrowserFixture({pool,language:'zh-CN'});browser=await fixture.launch({width,height});
+       const path='/wecom/yixiaoxiu/tickets/'+a.grant.public_ref;
+       await browser.command('Page.navigate',{url:'about:blank'});await browser.waitFor("location.href==='about:blank'");
+       await navigate(browser,fixture.origin,path);
+@@ -56,7 +56,7 @@ test('YXX-13 YXX-25 YXX-36 old fragment reaches canonical member page and failed
+   await withYxxDatabase(async({pool,seed})=>{
+     const a=await seed(),before=await businessDigest(pool);let fixture,browser,error;
+     try{
+-      fixture=await createYxxBrowserFixture({pool});browser=await fixture.launch();fixture.failNextTimeline();
++      fixture=await createYxxBrowserFixture({pool,language:'zh-CN'});browser=await fixture.launch();fixture.failNextTimeline();
+       await navigate(browser,fixture.origin,'/reporter/open#grant='+a.grant.token);
+       await browser.waitFor("document.querySelector('#status')?.textContent.includes('重试')");
+       assert.equal(await browser.evaluate('location.pathname'),'/wecom/yixiaoxiu/tickets/'+a.grant.public_ref);
+@@ -74,7 +74,7 @@ test('YXX-15 simultaneous first-tab logins retain separate refs and same-context
+   await withYxxDatabase(async({pool,seed})=>{
+     const a=await seed(),b=await seed();let fixture,browser,tab,error;
+     try{
+-      fixture=await createYxxBrowserFixture({pool});browser=await fixture.launch();fixture.holdLogins();
++      fixture=await createYxxBrowserFixture({pool,language:'zh-CN'});browser=await fixture.launch();fixture.holdLogins();
+       const firstNavigation=navigate(browser,fixture.origin,'/wecom/yixiaoxiu/tickets/'+a.grant.public_ref).then(()=>null,error=>error);
+       await pollYxx(()=>fixture.pendingLogins===1);
+       tab=await yxxTab(browser,fixture.origin+'/wecom/yixiaoxiu/tickets/'+b.grant.public_ref);await pollYxx(()=>fixture.pendingLogins===2);
+@@ -83,9 +83,11 @@ test('YXX-15 simultaneous first-tab logins retain separate refs and same-context
+       await browser.waitFor('location.pathname==='+JSON.stringify('/wecom/yixiaoxiu/tickets/'+a.grant.public_ref));
+       fixture.releaseLogin();await pollYxx(()=>fixture.providerCalls===2);fixture.releaseLogins();
+       await tab.command('Page.bringToFront');await tab.waitFor("document.querySelector('#ticket')?.hidden===false");
++      assert.deepEqual(await tab.evaluate('[navigator.language,document.documentElement.lang]'),['zh-CN','zh-CN']);
+       assert.ok((await tab.evaluate("document.querySelector('#number').textContent")).includes(b.ticket.ticket_no));
+       assert.ok(!(await tab.evaluate('document.body.textContent')).includes(a.ticket.ticket_no));
+       await browser.command('Page.bringToFront');await browser.waitFor("document.querySelector('#ticket')?.hidden===false");
++      assert.deepEqual(await browser.evaluate('[navigator.language,document.documentElement.lang]'),['zh-CN','zh-CN']);
+       assert.ok((await browser.evaluate("document.querySelector('#number').textContent")).includes(a.ticket.ticket_no));
+       assert.ok(!(await browser.evaluate('document.body.textContent')).includes(b.ticket.ticket_no));
+       assert.equal(fixture.providerCalls,2);
+@@ -97,7 +99,7 @@ test('YXX-22 YXX-23 YXX-24 late detail, logout, identity switch and browser hist
+   await withYxxDatabase(async({pool,seed})=>{
+     const a=await seed(),b=await seed('synthetic-B');let fixture,browser,error;
+     try{
+-      fixture=await createYxxBrowserFixture({pool});browser=await fixture.launch();
++      fixture=await createYxxBrowserFixture({pool,language:'zh-CN'});browser=await fixture.launch();
+       const path='/wecom/yixiaoxiu/tickets/'+a.grant.public_ref;
+       await navigate(browser,fixture.origin,path);await browser.waitFor("document.querySelector('#ticket')?.hidden===false");
+       fixture.holdDetails();await browser.evaluate("document.querySelector('#refresh').click()");await pollYxx(()=>fixture.pendingDetails===1);
+diff --git a/tests/t06-assignment-recovery.browser.test.mts b/tests/t06-assignment-recovery.browser.test.mts
+index 7279b0fd..20b0ee82 100644
+--- a/tests/t06-assignment-recovery.browser.test.mts
++++ b/tests/t06-assignment-recovery.browser.test.mts
+@@ -10,6 +10,7 @@ import type {P2016EnabledRuntime} from '../app/server/src/p2-016-runtime.mjs';
+ import {withWeb01Fixture} from './helpers/web01-workbench-fixture.mjs';
+ import {launchSystemBrowser,closeBrowserTestResources} from './helpers/p2-006-browser-harness.mjs';
+ import {yxxTab} from './helpers/p2-g2-yixiaoxiu-browser.mjs';
++import {assertReadOnlyWorkbenchControl,observeReadOnlyWorkbenchState} from './helpers/heroui-workbench-controls.mjs';
+ type Browser=NonNullable<Awaited<ReturnType<typeof launchSystemBrowser>>>;
+ type Fixture={pool:PostgresPool;runtime:P2016EnabledRuntime;origin:string;cookies:string[];browserCookies:{name:string;value:string;url:string}[];tickets:{ticket:{id:string}}[];principals:{id:string;display_name:string}[]};
+ function object(value:unknown):Record<string,unknown>{assert.ok(value&&typeof value==='object'&&!Array.isArray(value));return value as Record<string,unknown>;}
+@@ -17,6 +18,9 @@ function string(value:unknown):string{assert.equal(typeof value,'string');return
+ function failure(value:unknown):unknown{return value instanceof Error?{name:value.name,message:value.message,stack:value.stack}:String(value);}
+ async function choose(browser:Browser,label:string,value:string){await browser.waitFor("document.querySelector('[data-action=open-assignment]')?.disabled===false");await browser.evaluate("(()=>{if(!document.querySelector('.detail-assignment-dialog'))document.querySelector('[data-action=open-assignment]').click();})()");await browser.waitFor("Boolean(document.querySelector('.detail-assignment-dialog'))");const select=`Array.from(document.querySelectorAll('.detail-assignment-dialog select')).find(input=>(input.closest('.workbench-select')?[input.closest('.workbench-select').querySelector('[data-slot=label]')]:Array.from(input.labels??[])).some(label=>label.textContent?.includes(${JSON.stringify(label)})))`;await browser.waitFor(`Boolean((${select})&&(${select}).checkVisibility()&&!(${select}).disabled&&Array.from((${select}).options).some(option=>option.value===${JSON.stringify(value)}))`);await browser.evaluate(`(()=>{const input=${select};Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(input,${JSON.stringify(value)});input.dispatchEvent(new Event('change',{bubbles:true}));})()`);}
+ const stored="new Promise((resolve,reject)=>{const open=indexedDB.open('wecom-workbench-drafts-v1');open.onerror=()=>reject(open.error);open.onsuccess=()=>{const db=open.result,tx=db.transaction(['drafts','operations']),drafts=tx.objectStore('drafts').getAll(),operations=tx.objectStore('operations').getAll();tx.oncomplete=()=>{db.close();resolve({drafts:drafts.result.map(row=>({purpose:row.purpose,keys:Object.keys(row)})),operations:operations.result});};};})";
++const transferButton='.detail-assignment-dialog [data-action=transfer-assignment]';
++const replacementShown="document.body.innerText.includes('另一个页面已开始新的派单操作')";
++const restoredUnknown="Boolean(document.querySelector('[data-action=check-assignment-command]'))&&document.querySelector('[data-toast-source=ticket-assignment]')?.innerText.match(/结果未知|结果未确认/u)";
+ 
+ for(const replacement of [false,true])test(`checking a failed peer assignment keeps independent local choices visible${replacement?' after replacement':''}`,{timeout:240000},async()=>{
+  await withWeb01Fixture(async(context:Fixture)=>{
+@@ -30,14 +34,28 @@ for(const replacement of [false,true])test(`checking a failed peer assignment ke
+    await browser.evaluate("(()=>{const timer=window.setTimeout;globalThis.__restoreT06CheckTimer=()=>{window.setTimeout=timer;};window.setTimeout=(fn,ms,...args)=>ms===500?timer(()=>{},2147483647):timer(fn,ms,...args);})()");await browser.evaluate("document.querySelector('.detail-assignment-dialog input[value=TRANSFER_SELECTED]').click()");
+    await tab.evaluate(`(async()=>{const store=await import(${JSON.stringify(recovery)}),copy=await store.openDraft(${JSON.stringify(scope)}),value=JSON.parse(copy.text);value.pending={action:'transfer-assignment',command:{client_command_id:${JSON.stringify(id)},expected_version:3,reason_code:'WORKBENCH_ASSIGN',target_principal_id:value.value.person,resolver_team_id:value.value.team,communication_choice:value.value.choice,sessions:[]}};await store.saveDraft(copy.handle,JSON.stringify(value),{commandId:${JSON.stringify(id)}});})()`);
+    await browser.waitFor("Boolean(document.querySelector('[data-action=check-assignment-command]'))");await browser.evaluate('globalThis.__restoreT06CheckTimer()');
+-   await browser.evaluate(`(()=>{const read=fetch;fetch=(url,options)=>String(url).endsWith('/assignment/commands/${id}')?${replacement?"new Promise(resolve=>{globalThis.__releaseT06Old=()=>resolve(Response.json({state:'FAILED',error:{code:'P2_016_VERSION_CONFLICT',retryable:false}}));})":"Promise.resolve(Response.json({state:'FAILED',error:{code:'P2_016_VERSION_CONFLICT',retryable:false}}))"}:read(url,options);})()`);
++   await browser.evaluate(`(()=>{const read=fetch;globalThis.__t06PostAttempts=0;fetch=(url,options)=>{
++     if(options?.method==='POST')globalThis.__t06PostAttempts++;
++     return String(url).endsWith('/assignment/commands/${id}')?${replacement?"new Promise(resolve=>{globalThis.__releaseT06Old=()=>resolve(Response.json({state:'FAILED',error:{code:'P2_016_VERSION_CONFLICT',retryable:false}}));})":"Promise.resolve(Response.json({state:'FAILED',error:{code:'P2_016_VERSION_CONFLICT',retryable:false}}))"}:read(url,options);
++   };})()`);
+    await browser.evaluate("document.querySelector('[data-action=check-assignment-command]').click()");
+-   if(replacement){
+-    await browser.waitFor('typeof globalThis.__releaseT06Old==="function"');const next=randomUUID();
++   const next=replacement?randomUUID():null;
++   if(next){
++    await browser.waitFor('typeof globalThis.__releaseT06Old==="function"');
+     await tab.evaluate(`(async()=>{const store=await import(${JSON.stringify(recovery)}),old=await store.openDraft(${JSON.stringify(scope)}),value=JSON.parse(old.text),post=BroadcastChannel.prototype.postMessage;BroadcastChannel.prototype.postMessage=function(){};try{await store.settleDraft(old.handle,${JSON.stringify(id)},old.handle.record.revision);const copy=await store.openDraft(${JSON.stringify(scope)});value.pending.command.client_command_id=${JSON.stringify(next)};await store.saveDraft(copy.handle,JSON.stringify(value),{commandId:${JSON.stringify(next)}});}finally{BroadcastChannel.prototype.postMessage=post;}})()`);
+-    await browser.evaluate('globalThis.__releaseT06Old()');await browser.waitFor("document.body.innerText.includes('另一个页面已开始新的派单操作')");
++    await browser.command('Page.bringToFront');
++    await browser.evaluate(observeReadOnlyWorkbenchState(transferButton,replacementShown));
++    await browser.evaluate('globalThis.__releaseT06Old()');await browser.waitFor(replacementShown);
+    }else await browser.waitFor("document.body.innerText.includes('本页输入未保存')");
+-   assert.equal(await browser.evaluate("Boolean(document.querySelector('.detail-assignment-dialog'))"),true);assert.equal(await browser.evaluate("document.querySelector('.detail-assignment-dialog input[value=TRANSFER_SELECTED]')?.checked"),true);assert.equal(await browser.evaluate("document.querySelector('.detail-assignment-dialog [data-action=transfer-assignment]')?.disabled"),true);
++   assert.equal(await browser.evaluate("Boolean(document.querySelector('.detail-assignment-dialog'))"),true);
++   assert.equal(await browser.evaluate("document.querySelector('.detail-assignment-dialog input[value=TRANSFER_SELECTED]')?.checked"),true);
++   if(next){
++    const active=browser;
++    await assertReadOnlyWorkbenchControl(active,transferButton,'.detail-assignment-dialog','button',async()=>{
++      assert.equal(await active.evaluate('globalThis.__t06PostAttempts'),0,'a replacement must never dispatch a new assignment');
++      assert.deepEqual(await active.evaluate(`(async()=> (await (${stored})).operations.map(row=>row.commandId))()`),[next]);
++    });
++   }else assert.equal(await browser.evaluate("document.querySelector('.detail-assignment-dialog [data-action=transfer-assignment]')?.disabled"),true);
+   }catch(error){primary=error;}
+   await closeBrowserTestResources([async()=>{await tab?.close();},async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],primary);
+  },{ticketSelfHandlingEnabled:true,ticketAssignmentEnabled:true,workbenchDraftRecoveryEnabled:true});
+@@ -100,9 +118,15 @@ for(const expired of [false,true])test('an UNKNOWN assignment keeps the original
+    const crypto=object(await browser.evaluate("(async()=>{const row=await new Promise((resolve,reject)=>{const open=indexedDB.open('wecom-workbench-drafts-v1');open.onerror=()=>reject(open.error);open.onsuccess=()=>{const db=open.result,read=db.transaction('drafts').objectStore('drafts').getAll();read.onsuccess=()=>{db.close();resolve(read.result.find(row=>row.purpose==='ticket-assignment'));};};});let exportError=null;try{await globalThis.crypto.subtle.exportKey('raw',row.key);}catch(error){exportError=error.name;}return {purpose:row.purpose,extractable:row.key.extractable,algorithm:row.key.algorithm.name,exportError,ttl:row.expiresAt-row.firstSavedAt,bytes:row.ciphertext.byteLength,plaintext:JSON.stringify(row).includes("+JSON.stringify(target.id)+")};})()"));assert.deepEqual({...crypto,bytes:undefined},{purpose:'ticket-assignment',extractable:false,algorithm:'AES-GCM',exportError:'InvalidAccessError',ttl:86400000,plaintext:false,bytes:undefined});assert.ok(Number(crypto.bytes)<=16400);
+    await browser.evaluate("document.querySelector('.detail-assignment-dialog [data-action=transfer-assignment]').click()");await browser.waitFor("document.querySelector('[data-toast-source=ticket-assignment]')?.innerText.match(/结果未知|结果未确认/u)");const posts=requests.filter(row=>row.method==='POST');assert.equal(posts.length,1);const original=object(posts[0]?.body);assert.equal(original.expected_version,3);assert.equal(original.target_principal_id,target.id);assert.equal((await get(path)).value.assignee_id,target.id);
+    assert.equal((await context.pool.query("SELECT count(*)::int AS n FROM pilot_ticket.ticket_event WHERE ticket_id=$1::uuid AND event_type='ticket.assignment_transferred'",[first.ticket.id])).rows[0]?.n,2);
+-   await browser.command('Page.enable');if(expired)await browser.command('Page.addScriptToEvaluateOnNewDocument',{source:'(()=>{const now=Date.now;Date.now=()=>now()+86400001;})()'});const timeOrigin=await browser.evaluate('performance.timeOrigin');await browser.command('Page.reload');await browser.waitFor(`performance.timeOrigin!==${timeOrigin}&&document.readyState==='complete'`);await browser.waitFor("Boolean(document.querySelector('[data-action=check-assignment-command]'))&&document.querySelector('[data-toast-source=ticket-assignment]')?.innerText.match(/结果未知|结果未确认/u)");
++   await browser.command('Page.bringToFront');await browser.command('Page.enable');
++   await browser.command('Page.addScriptToEvaluateOnNewDocument',{source:observeReadOnlyWorkbenchState(transferButton,restoredUnknown)});
++   if(expired)await browser.command('Page.addScriptToEvaluateOnNewDocument',{source:'(()=>{const now=Date.now;Date.now=()=>now()+86400001;})()'});const timeOrigin=await browser.evaluate('performance.timeOrigin');await browser.command('Page.reload');await browser.waitFor(`performance.timeOrigin!==${timeOrigin}&&document.readyState==='complete'`);await browser.waitFor(restoredUnknown);
+    const state=object(await browser.evaluate(stored));assert.ok(Array.isArray(state.operations));assert.equal(state.operations.length,1);const operation=object(state.operations[0]);assert.equal(operation.commandId,original.client_command_id);assert.equal(operation.purpose,'ticket-assignment');assert.equal(JSON.stringify(state.operations).includes(target.id),false);assert.deepEqual(Object.keys(operation).sort(),['commandId','createdAt','id','kind','principal','purpose','scope']);
+-   assert.equal(requests.filter(row=>row.method==='POST').length,1);assert.equal(requests.some(row=>row.method==='GET'&&row.path.includes('/assignment/commands/')),false,'restoring an unknown intent must not submit or reconcile automatically');assert.equal(await browser.evaluate("document.querySelector('.detail-assignment-dialog [data-action=transfer-assignment]').disabled"),true);
++   assert.equal(requests.filter(row=>row.method==='POST').length,1);assert.equal(requests.some(row=>row.method==='GET'&&row.path.includes('/assignment/commands/')),false,'restoring an unknown intent must not submit or reconcile automatically');
++   await assertReadOnlyWorkbenchControl(active,transferButton,'.detail-assignment-dialog','button',async()=>{
++    assert.equal(requests.filter(row=>row.method==='POST').length,1,'the restored assignment cannot submit a fresh command');
++    assert.deepEqual(await active.evaluate(`(async()=> (await (${stored})).operations.map(row=>row.commandId))()`),[original.client_command_id]);
++   });
+    if(expired){assert.deepEqual(state.drafts,[]);assert.equal(await browser.evaluate("document.querySelector('.detail-assignment-dialog select').value"),'');assert.ok(await browser.evaluate("document.querySelector('[data-assignment-draft-status]').textContent.includes('过期')"));}else{
+     assert.ok(Array.isArray(state.drafts)&&state.drafts.length===1);
+     await browser.waitFor(`(()=>{const inputs=Array.from(document.querySelectorAll('.detail-assignment-dialog select')),team=inputs.find(input=>(input.closest('.workbench-select')?[input.closest('.workbench-select').querySelector('[data-slot=label]')]:Array.from(input.labels??[])).some(label=>label.textContent.includes('处理组'))),person=inputs.find(input=>(input.closest('.workbench-select')?[input.closest('.workbench-select').querySelector('[data-slot=label]')]:Array.from(input.labels??[])).some(label=>label.textContent.includes('处理人')));return team?.value==='PILOT_IT'&&Array.from(team.options).some(option=>option.value==='PILOT_IT')&&person?.value===${JSON.stringify(target.id)}&&Array.from(person.options).some(option=>option.value===${JSON.stringify(target.id)})&&document.querySelector('.detail-assignment-dialog input[value=RETAIN_CURRENT]')?.checked===true&&!document.querySelector('[data-assignment-draft-status]')?.textContent.includes('正在核对恢复选择');})()`);
+diff --git a/tests/t06-assignment-restoration-boundaries.browser.test.mts b/tests/t06-assignment-restoration-boundaries.browser.test.mts
+index 71d71ac2..18b1fa92 100644
+--- a/tests/t06-assignment-restoration-boundaries.browser.test.mts
++++ b/tests/t06-assignment-restoration-boundaries.browser.test.mts
+@@ -37,7 +37,24 @@ for(const mode of modes)test('production assignment preserves safe explicit choi
+    const reload=async()=>{const timeOrigin=await active.evaluate('performance.timeOrigin');await active.command('Page.enable');await active.command('Page.reload');await active.waitFor(`performance.timeOrigin!==${timeOrigin}&&document.readyState==='complete'&&Boolean(document.querySelector('.ticket-assignment'))`);};
+    await browser.waitFor("Boolean(document.querySelector('.ticket-assignment'))&&document.querySelector('[data-realtime-status]')?.dataset.realtimeStatus==='live'");await choose(browser,'处理组','PILOT_IT');await choose(browser,'处理人',target.id);await browser.evaluate("document.querySelector('.detail-assignment-dialog input[value=TRANSFER_SELECTED]').click()");await browser.waitFor(`Boolean(document.querySelector('.detail-assignment-dialog [data-session-choice="${sessionId}"] input[type=checkbox]'))`);await browser.evaluate(`document.querySelector('.detail-assignment-dialog [data-session-choice="${sessionId}"] input[type=checkbox]').click()`);await browser.waitFor("document.querySelector('[data-assignment-draft-status]')?.textContent.includes('草稿已保存')&&document.querySelector('[data-action=transfer-assignment]').disabled===false");const encrypted=object(await browser.evaluate(stored));assert.ok(Array.isArray(encrypted.drafts)&&encrypted.drafts.length===1);assert.equal(requests.filter(row=>row.method==='POST').length,0);
+    if(mode==='version-conflict'){
+-    gate=await context.pool.connect();await gate.query('BEGIN');await gate.query('SELECT id FROM pilot_ticket.ticket WHERE id=$1::uuid FOR UPDATE',[first.ticket.id]);const pid=(await gate.query<{pid:number}>('SELECT pg_backend_pid() AS pid')).rows[0]?.pid;assert.ok(pid);await browser.evaluate("document.querySelector('[data-action=transfer-assignment]').click()");let reached=false;const until=Date.now()+5000;while(Date.now()<until){const waiting=await context.pool.query("SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND $1::int=ANY(pg_blocking_pids(pid)) AND query LIKE 'INSERT INTO pilot_ticket.ticket_command_receipt%'",[pid]);if(waiting.rowCount){reached=true;break;}await new Promise(resolve=>setTimeout(resolve,20));}assert.ok(reached,'the original production command must freeze v3 and reach the real Ticket foreign-key lock');
++    gate=await context.pool.connect();await gate.query('BEGIN');
++    await gate.query('SELECT id FROM pilot_ticket.ticket WHERE id=$1::uuid FOR UPDATE',[first.ticket.id]);
++    const pid=(await gate.query<{pid:number}>('SELECT pg_backend_pid() AS pid')).rows[0]?.pid;assert.ok(pid);
++    await browser.evaluate("document.querySelector('[data-action=transfer-assignment]').click()");
++    // ADR-0062 takes the Ticket parent lock before inserting the receipt.
++    const parentLock='SELECT id FROM pilot_ticket.ticket WHERE id=$1::uuid FOR NO KEY UPDATE';
++    let reached=false;const until=Date.now()+5000;
++    while(Date.now()<until){
++      const waiting=await context.pool.query(`SELECT 1 FROM pg_stat_activity
++        WHERE datname=current_database() AND wait_event_type='Lock'
++          AND $1::int=ANY(pg_blocking_pids(pid)) AND query=$2`,[pid,parentLock]);
++      if(waiting.rowCount){reached=true;break;}
++      await new Promise(resolve=>setTimeout(resolve,20));
++    }
++    assert.ok(reached,'the original transfer must wait on this connection at the Ticket parent lock');
++    const inFlight=requests.filter(row=>row.method==='POST');assert.equal(inFlight.length,1);
++    assert.equal(inFlight[0]?.path,path+'/transfer-assignment');assert.equal(inFlight[0]?.status,null);
++    assert.equal(object(inFlight[0]?.body).expected_version,3,'the command froze v3 before the competing edit');
+     const authorization=createPilotWorkbenchAuthorizationAdapter({pool:context.pool});await createTicketActionService({authorize:async input=>{const current=await authorization.resolvePrincipal({principal_id:actor.id},{queryable:input.transaction});return ticketActionAllowedP2016(current,input.ticket,input.action);}}).performInTransaction({ticketId:first.ticket.id,action:'add-note',actor:{type:'PILOT_USER',id:actor.id},expectedVersion:3,reasonCode:'T06_CONFLICT_NOTE',note:'Synthetic internal note establishes a real concurrent v4.',externalVisible:false,traceId:'t06-conflict'},gate);await gate.query('COMMIT');gate.release();gate=null;await browser.waitFor("document.querySelector('[data-toast-source=ticket-assignment]')?.innerText.includes('操作冲突')");assert.equal(requests.filter(row=>row.method==='POST').length,1);assert.equal(requests.find(row=>row.method==='POST')?.status,409);assert.equal(await browser.evaluate(`(${select('处理组')}).value`),'PILOT_IT');assert.equal(await browser.evaluate(`(${select('处理人')}).value`),target.id);assert.equal(await browser.evaluate(`document.querySelector('[data-session-choice="${sessionId}"] input[type=checkbox]').checked`),true);await capture('new-detail-1280.png');await browser.waitFor("(()=>{const button=document.querySelector('[data-action=transfer-assignment]');if(!button||button.disabled)return false;button.click();return true;})()");await browser.waitFor("document.querySelector('[data-toast-source=ticket-assignment]')?.innerText.includes('责任已交接')");const posts=requests.filter(row=>row.method==='POST');assert.equal(posts.length,2);const original=object(posts[0]?.body),retry=object(posts[1]?.body);assert.equal(original.expected_version,3);assert.equal(retry.expected_version,4);assert.notEqual(retry.client_command_id,original.client_command_id);assert.deepEqual(retry.sessions,original.sessions);assert.equal(posts[1]?.status,200);assert.equal((await get(path)).value.version,5);
+    }else if(mode==='selected-session-revoked'){
+     await context.pool.query("DELETE FROM pilot_ticket.pilot_team_member WHERE principal_id=$1::uuid AND team_id='PILOT_IT'",[actor.id]);assert.equal((await get(path)).status,200,'Ticket remains readable through the actual current owner');assert.equal((await get('/api/conversations/'+sessionId)).status,404);await reload();await browser.waitFor(`(async()=>{const state=await (${stored});return state.drafts.length===0&&state.operations.length===0;})()`);assert.deepEqual(object(await browser.evaluate(stored)),{drafts:[],operations:[]});assert.equal(await browser.evaluate(`(${select('处理组')})?.value??''`),'');assert.equal(await browser.evaluate("Boolean(document.querySelector('.detail-assignment-dialog input[value=TRANSFER_SELECTED]:checked'))"),false);assert.equal(requests.filter(row=>row.method==='POST').length,0);assert.equal((await get(path)).value.version,3);await capture('new-detail-1280.png');
+diff --git a/tests/t10-waiting.integration.test.mts b/tests/t10-waiting.integration.test.mts
+index 8893245a..1706a477 100644
+--- a/tests/t10-waiting.integration.test.mts
++++ b/tests/t10-waiting.integration.test.mts
+@@ -20,7 +20,7 @@ test('waiting for the Reporter preserves current responsibility and binds its re
+           hits++;await owner.query("DO $s4$ BEGIN RAISE EXCEPTION '（合成）readiness' USING ERRCODE='40P01'; END $s4$");
+         }
+       });
+-      assert.equal(hits,1);assert.equal(failed.status,503);assert.deepEqual(await failed.json(),{error:{code:purpose==='read'?'P2_016_SELF_HANDLING_UNAVAILABLE':'WORKBENCH_STORAGE_FAILED',retryable:true}});
++      assert.equal(hits,1);assert.equal(failed.status,503);assert.deepEqual(await failed.json(),{error:{code:'WORKBENCH_STORAGE_FAILED',retryable:true}});
+       assert.equal((await context.pool.query('SELECT 1 FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$1',[command.client_command_id])).rowCount,0);
+     }
+     const response=await http.post(target.ticket.id,'request-information',command);assert.equal(response.status,200);
+diff --git a/tests/t18-postcommit-refusal.browser.test.mts b/tests/t18-postcommit-refusal.browser.test.mts
+index ebb35a93..3bcdad62 100644
+--- a/tests/t18-postcommit-refusal.browser.test.mts
++++ b/tests/t18-postcommit-refusal.browser.test.mts
+@@ -3,6 +3,8 @@
+ // Only isolated access grants change; no response or business fact is replaced.
+ import {test} from 'node:test';
+ import assert from 'node:assert/strict';
++import {AsyncLocalStorage} from 'node:async_hooks';
++import type {IncomingMessage,ServerResponse} from 'node:http';
+ import {mkdtemp,readFile,writeFile} from 'node:fs/promises';
+ import {tmpdir} from 'node:os';
+ import {join,resolve} from 'node:path';
+@@ -11,37 +13,77 @@ import {launchSystemBrowser,closeBrowserTestResources} from './helpers/p2-006-br
+ import {chooseWorkbenchSelect} from './helpers/heroui-workbench-controls.mjs';
+ import {createT18Directory,applyT18ForwardCheck} from './helpers/t18-verified-fixture.mjs';
+ import {createPilotAccessService} from '../app/server/src/p1-009-pilot-access-workbench.mjs';
+-import type {PostgresPool} from '../app/server/src/platform/postgres-pool.mjs';
++import type {PostgresPool,PostgresPoolClient,PostgresQueryResult} from '../app/server/src/platform/postgres-pool.mjs';
++import type {P2016EnabledRuntime} from '../app/server/src/p2-016-runtime.mjs';
+ 
+ type Browser=NonNullable<Awaited<ReturnType<typeof launchSystemBrowser>>>;
+-interface Fixture {origin:string;pool:PostgresPool;principals:{id:string}[];certificateSpki:string;browserCookies:{name:string;value:string;url:string}[]}
++interface Fixture {origin:string;pool:PostgresPool;runtime:P2016EnabledRuntime;principals:{id:string}[];certificateSpki:string;browserCookies:{name:string;value:string;url:string}[]}
+ function isObject(value:unknown):value is Record<string,unknown>{return value!==null&&typeof value==='object'&&!Array.isArray(value);}
+ function object(value:unknown):Record<string,unknown>{if(!isObject(value))assert.fail('object required');return value;}
+ function string(value:unknown):string{if(typeof value!=='string'||!value)assert.fail('nonempty string required');return value;}
+ const description='合成经核实代录：打印机无法打印',location='合成门诊二楼';
++const holdTimeoutMs=30_000; // Shared by the original 403 and the start of the held GET.
+ 
+ const trace=`(()=>{
+   if(globalThis.__t18PostcommitInstalled)return;
+   globalThis.__t18PostcommitInstalled=true;globalThis.__t18PostcommitRows=[];
+-  globalThis.__t18Postcommit403=false;globalThis.__t18PostcommitAllowCapability=false;
+-  const original=globalThis.fetch;
++  const original=globalThis.fetch,inFlightCapabilities=new Set(),gate=Promise.withResolvers();
++  let sequence=0,restoreCommitOrder=null,submitting=false,allowCapabilities=false;
++  globalThis.__t18PendingCapabilityOrders=after=>globalThis.__t18PostcommitRows.filter(row=>
++    row.method==='GET'&&row.path==='/api/workbench/reports/capabilities'&&row.startOrder>after&&
++    row.held&&row.heldAt<=globalThis.__t18HoldDeadline&&row.aborted===false&&row.status===null).map(row=>row.startOrder);
++  globalThis.__t18ReleaseCapabilities=()=>{allowCapabilities=true;gate.resolve();};
++  globalThis.__t18MarkRestoreCommit=function markT18RestoreCommit(){
++    if(restoreCommitOrder!==null)throw Error('T18_DUPLICATE_RESTORE_COMMIT');
++    restoreCommitOrder=++sequence;
++    debugger; // The fixture holds this frame through the database's COMMIT reply.
++  };
++  globalThis.__t18ReleaseRestoredCapabilities=after=>{
++    if(restoreCommitOrder===null||allowCapabilities)throw Error('T18_INVALID_RESTORE_RELEASE');
++    const orders=globalThis.__t18PendingCapabilityOrders(after).filter(order=>order<restoreCommitOrder);
++    const releaseOrder=++sequence;
++    globalThis.__t18ReleaseCapabilities();
++    return {restoreCommitOrder,releaseOrder,orders};
++  };
+   globalThis.fetch=async(input,options)=>{
+     const url=new URL(input instanceof Request?input.url:String(input),location.href),method=options?.method??(input instanceof Request?input.method:'GET');
+     const tracked=url.origin===location.origin&&(url.pathname==='/api/workbench/reporter-candidates'||url.pathname.startsWith('/api/workbench/reports'));
+-    const row={path:url.pathname,method,status:null,body:method==='POST'&&options?.body?JSON.parse(options.body):null,result:null,held:false};
++    const row={path:url.pathname,method,startOrder:++sequence,responseOrder:null,status:null,
++      body:method==='POST'&&options?.body?JSON.parse(options.body):null,result:null,held:false,networkFailed:false};
+     if(tracked)globalThis.__t18PostcommitRows.push(row);
+-    // Scheduling barrier only: this GET has not left the browser yet. Restore
+-    // the actual access grant before forwarding it unchanged to the real server.
+-    if(tracked&&method==='GET'&&url.pathname==='/api/workbench/reports/capabilities'&&globalThis.__t18Postcommit403&&!globalThis.__t18PostcommitAllowCapability){
+-      row.held=true;await new Promise(resolve=>{(globalThis.__t18PostcommitCapabilityWaiters??=[]).push(resolve);});
++    const capability=tracked&&method==='GET'&&url.pathname==='/api/workbench/reports/capabilities';
++    if(tracked&&method==='POST'&&url.pathname==='/api/workbench/reports'){
++      submitting=true;await Promise.allSettled([...inFlightCapabilities]);
++    }
++    let heldSignal;
++    const onAbort=()=>{row.aborted=true;};
++    if(capability&&submitting&&!allowCapabilities){
++      heldSignal=options?.signal;
++      if(heldSignal===undefined&&input instanceof Request)heldSignal=input.signal;
++      row.held=true;row.heldAt=performance.now();row.aborted=heldSignal?.aborted===true;
++      heldSignal?.addEventListener('abort',onAbort,{once:true});
++      await gate.promise;
++    }
++    const send=(async()=>{
++      try{
++        const response=await original(input,options);
++        if(tracked){
++          row.status=response.status;
++          try{row.result=await response.clone().json();}catch{}
++          // Record delivery to the application after decoding the trace copy of the real response.
++          row.responseOrder=++sequence;
++        }
++        return response;
++      }catch(error){row.networkFailed=true;throw error;}
++    })();
++    if(capability)inFlightCapabilities.add(send);
++    try{return await send;}finally{
++      heldSignal?.removeEventListener('abort',onAbort);
++      if(capability)inFlightCapabilities.delete(send);
+     }
+-    const response=await original(input,options);
+-    if(tracked){try{row.result=await response.clone().json();}catch{}row.status=response.status;}
+-    if(tracked&&method==='POST'&&url.pathname==='/api/workbench/reports'&&response.status===403)globalThis.__t18Postcommit403=true;
+-    return response;
+   };
+ })()`;
+-const releaseCapabilities=`(()=>{globalThis.__t18PostcommitAllowCapability=true;for(const resolve of globalThis.__t18PostcommitCapabilityWaiters??[])resolve();globalThis.__t18PostcommitCapabilityWaiters=[];})()`;
++const releaseCapabilities='globalThis.__t18ReleaseCapabilities?.()';
+ // Inspect only real IndexedDB metadata. Never seed a pending command/draft or
+ // alter the real encrypted contents/key, and never restore data during denial.
+ const copies=`new Promise((resolve,reject)=>{
+@@ -75,38 +117,191 @@ async function admissionFacts(pool:PostgresPool,actorId:string){
+       (SELECT count(*)::integer FROM pilot_ticket.ticket_event e JOIN core t ON t.id=e.ticket_id) AS ticket_events,
+       COALESCE((SELECT jsonb_agg(jsonb_build_object('id',id::text,'number',ticket_no,'status',status,'version',version) ORDER BY id) FROM core),'[]'::jsonb) AS ticket_rows`,[actorId])).rows[0];assert.ok(row);return row;
+ }
+-async function installRevocation(pool:PostgresPool,actorId:string){
+-  assert.match(actorId,/^[0-9a-f-]{36}$/iu);
+-  // The AFTER trigger changes access configuration only, after admit's last
+-  // in-transaction authority read, in the same real transaction as COMMITTED.
+-  // It does not fabricate a receipt, write result_snapshot or touch business rows.
+-  await pool.query(`CREATE FUNCTION intake.t18_revoke_creation_after_receipt_commit() RETURNS trigger LANGUAGE plpgsql AS $t18$
+-    BEGIN
+-      IF OLD.state IS DISTINCT FROM NEW.state AND NEW.state='COMMITTED' AND NEW.command_type='WORKBENCH_MANUAL_REPORT'
+-        AND NEW.actor_principal_id=TG_ARGV[0]::uuid THEN
+-        DELETE FROM pilot_ticket.pilot_team_member WHERE principal_id=NEW.actor_principal_id;
+-      END IF;
+-      RETURN NEW;
+-    END;
+-    $t18$`);
+-  await pool.query(`CREATE TRIGGER t18_revoke_creation_after_receipt_commit AFTER UPDATE OF state ON pilot_ticket.ticket_command_receipt
+-    FOR EACH ROW EXECUTE FUNCTION intake.t18_revoke_creation_after_receipt_commit('${actorId}')`);
++async function commitAtBrowserCutoff(browser:Browser,client:PostgresPoolClient){
++  await browser.command('Debugger.enable');
++  let paused=false;
++  let result:PostgresQueryResult|undefined;
++  let error:unknown;
++  try{
++    // Post a page task so the evaluate command can finish before the breakpoint.
++    const [event]=await Promise.all([
++      browser.waitForEvent('Debugger.paused'),
++      browser.evaluate('void scheduler.postTask(globalThis.__t18MarkRestoreCommit)'),
++    ]);
++    paused=true;
++    const frames=object(event).callFrames;
++    assert.ok(Array.isArray(frames));
++    assert.equal(object(frames[0]).functionName,'markT18RestoreCommit');
++    result=await client.query('COMMIT');
++    assert.equal(result.command,'COMMIT');
++  }catch(failure){error=failure;}
++  await closeBrowserTestResources([
++    ()=>paused&&browser.command('Debugger.resume'),
++    ()=>browser.command('Debugger.disable'),
++  ],error);
++  assert.ok(result);
++  return result;
+ }
+-async function removeRevocation(pool:PostgresPool){
+-  await pool.query('DROP TRIGGER IF EXISTS t18_revoke_creation_after_receipt_commit ON pilot_ticket.ticket_command_receipt');
+-  await pool.query('DROP FUNCTION IF EXISTS intake.t18_revoke_creation_after_receipt_commit()');
++
++function markRestoreClient(client:PostgresPoolClient,browser:Browser):PostgresPoolClient{
++  // Only this checkout belongs to the measured upsert. Its preparatory SQL runs with the page live.
++  const query=new Proxy(client.query,{apply(execute,_receiver,args:unknown[]){
++    if(args.length===1&&args[0]==='COMMIT')return commitAtBrowserCutoff(browser,client);
++    return Reflect.apply(execute,client,args);
++  }});
++  return new Proxy(client,{get(target,key){
++    if(key==='query')return query;
++    const value:unknown=Reflect.get(target,key,target);
++    return typeof value==='function'?value.bind(target):value;
++  }});
++}
++
++function isolatePostcommitRead(server:P2016EnabledRuntime['server'],pool:PostgresPool,actorId:string){
++  const listeners=server.listeners('request');
++  assert.equal(listeners.length,1);
++  const listener=listeners.find((fn):fn is (request:IncomingMessage,response:ServerResponse)=>unknown=>typeof fn==='function');
++  assert.ok(listener);
++  const handler=listener.bind(server);
++  const checkoutScope=new AsyncLocalStorage<string|{restorePage:Browser}>(),admittedRequests=new Set<Promise<unknown>>();
++  const originalConnect=pool.connect,connect=originalConnect.bind(pool);
++  const pendingHttp=new Map<ServerResponse,IncomingMessage>();
++  const revocations:Promise<void>[]=[],grantClients=new Set<PostgresPoolClient>();
++  const revocationBudgetMs=5_000; // The isolated fixture pool's checkout budget.
++  const postStopped=new Error('T18_ORIGINAL_POST_STOPPED');
++  let resume!:()=>void;
++  const restored=new Promise<void>(resolve=>{resume=resolve;});
++  let post:Promise<unknown>|undefined,revokedFor:string|null=null,open=false,stopped=false;
++  let postActive=false,membershipMayBeRevoked=false;
++
++  async function revokeCommitted(commandId:string){
++    const grant=await connect();
++    if(stopped){grant.release();return;}
++    grantClients.add(grant);
++    let committed=false;
++    try{
++      // A blocked DELETE stays reversible. Only a COMMIT already sent before stop can take effect.
++      await grant.query(`BEGIN;
++        SELECT pg_catalog.set_config('statement_timeout',LEAST(NULLIF(setting::integer,0),${revocationBudgetMs})::text,true)
++        FROM pg_catalog.pg_settings WHERE name='statement_timeout'`);
++      if(stopped)return;
++      const revoked=await grant.query<{client_command_id:string}>(`DELETE FROM pilot_ticket.pilot_team_member m
++        USING pilot_ticket.ticket_command_receipt r
++        WHERE m.team_id='PILOT_IT' AND m.principal_id=$1::uuid AND r.actor_principal_id=m.principal_id
++          AND r.command_scope=$2 AND r.client_command_id=$3::uuid AND r.command_type='WORKBENCH_MANUAL_REPORT' AND r.state='COMMITTED'
++        RETURNING r.client_command_id`,[actorId,'P2_016:'+actorId,commandId]);
++      if(stopped)return;
++      // Once COMMIT is sent, a missing acknowledgement cannot rule out the deletion.
++      if(revoked.rowCount!==0)membershipMayBeRevoked=true;
++      await grant.query('COMMIT');
++      committed=true;
++      if(revoked.rowCount){assert.equal(revoked.rowCount,1);revokedFor=string(revoked.rows[0]?.client_command_id);}
++    }finally{if(grantClients.delete(grant))grant.release(!committed);}
++  }
++  async function checkReceipt(commandId:string){
++    // The original POST still gets its native client only after the separate receipt check settles.
++    if(stopped)throw postStopped;
++    const client=await connect();
++    try{
++      if(!stopped&&commandId&&revokedFor===null){
++        const revocation=revokeCommitted(commandId);
++        revocations.push(revocation);
++        await revocation;
++      }
++      if(stopped)throw postStopped;
++      return client;
++    }catch(error){client.release();throw error;}
++  }
++  type CheckoutCallback=Parameters<PostgresPool['connect']>[0];
++  function checkout():Promise<PostgresPoolClient>;
++  function checkout(callback:CheckoutCallback):Promise<void>;
++  function checkout(callback?:CheckoutCallback){
++    const scope=checkoutScope.getStore();
++    if(scope===undefined)return callback?connect(callback):connect();
++    if(typeof scope!=='string'){
++      const mark=(client:PostgresPoolClient)=>markRestoreClient(client,scope.restorePage);
++      return callback?connect((error,client,release)=>callback(error,client&&mark(client),release)):connect().then(mark);
++    }
++    if(callback){
++      const refuse=()=>callback(postStopped,undefined,()=>{});
++      if(stopped)return Promise.resolve().then(refuse);
++      return connect((error,client,release)=>{
++        if(!error&&client&&stopped){client.release();refuse();return;}
++        callback(error,client,release); // pg's pool.query owns a delivered client and its release.
++      });
++    }
++    return checkReceipt(scope);
++  }
++  function restoreCheckout(){pool.connect=originalConnect;checkoutScope.disable();}
++  async function dispatch(request:IncomingMessage,response:ServerResponse){
++    if(stopped){request.destroy();response.destroy();return;}
++    pendingHttp.set(response,request);
++    response.once('close',()=>pendingHttp.delete(response));
++    if(!open&&!post&&request.method==='POST'&&request.url==='/api/workbench/reports'){
++      const id=request.headers['idempotency-key'];
++      post=Promise.all([...admittedRequests]).then(async()=>{
++        if(stopped||response.destroyed){response.destroy();return;}
++        postActive=true;
++        try{return await checkoutScope.run(typeof id==='string'?id:'',()=>handler(request,response));}
++        finally{postActive=false;if(stopped)restoreCheckout();}
++      });
++      return post;
++    }
++    // An EventSource keeps authorizing after its handshake. Queue that real handshake from first
++    // navigation; finite requests already inside the server must finish before the POST is admitted.
++    if(!open&&(post||request.url?.split('?')[0]==='/api/realtime/events'))await restored;
++    if(stopped||response.destroyed){response.destroy();return;}
++    const running=Promise.resolve(handler(request,response));
++    admittedRequests.add(running);
++    try{return await running;}finally{admittedRequests.delete(running);}
++  }
++  async function drainPostWork(){
++    const pending=post?[post,...revocations]:revocations;
++    if(!pending.length)return;
++    let timer:NodeJS.Timeout|undefined;
++    let drainError:unknown;
++    try{
++      const settled=await Promise.race([
++        Promise.allSettled(pending),
++        new Promise<never>((_,reject)=>{
++          timer=setTimeout(()=>reject(new Error('T18_POST_AND_REVOCATION_DRAIN_TIMEOUT')),revocationBudgetMs);
++        }),
++      ]);
++      const errors=settled.flatMap(result=>result.status==='rejected'?[result.reason]:[]);
++      if(errors.length)throw new AggregateError(errors,'T18_POST_OR_REVOCATION_FAILED');
++    }catch(error){drainError=error;}finally{clearTimeout(timer);}
++    await closeBrowserTestResources([...grantClients].map(grant=>()=>{
++      if(grantClients.delete(grant))grant.release(true);
++    }),drainError);
++  }
++  server.removeListener('request',listener);server.on('request',dispatch);pool.connect=checkout;
++  return {
++    get revokedFor(){return revokedFor;},
++    get membershipMayBeRevoked(){return membershipMayBeRevoked;},
++    get postActive(){return postActive;},
++    restoreWithCutoff<T>(page:Browser,restore:()=>Promise<T>){return checkoutScope.run({restorePage:page},restore);},
++    grantRestored(){open=true;resume();},
++    stop(){
++      stopped=true;if(!postActive)restoreCheckout();resume();
++      return closeBrowserTestResources([...pendingHttp].flatMap(([response,request])=>[
++        ()=>request.destroy(),()=>response.destroy(),
++      ]));
++    },
++    drainPostWork,
++    detach(){server.removeListener('request',dispatch);server.on('request',listener);},
++  };
+ }
+ 
+ test('a real post-commit 403 preserves the original verified command for explicit GET reconciliation without duplicate admission',{timeout:240000},async()=>{
+   if(process.platform==='win32')assert.match(resolve(tmpdir()),/^D:[\\/]/iu,'browser profile and evidence must stay on D');
+   const evidence=await mkdtemp(join(tmpdir(),'t18-postcommit-refusal-')),authority=createT18Directory();
+-  await withWeb01Fixture(async({origin,pool,principals,certificateSpki,browserCookies}:Fixture)=>{
++  await withWeb01Fixture(async({origin,pool,runtime,principals,certificateSpki,browserCookies}:Fixture)=>{
+     const principal=principals[0];assert.ok(principal);authority.setPrincipal(principal.id);await applyT18ForwardCheck(pool);
+     const access=createPilotAccessService({pool});
+     // Preserve the real authenticated principal ID while making creation depend
+     // on membership. ADMIN/DISPATCHER would legitimately bypass this condition.
+     const restore=()=>access.upsertPrincipal({wecomUserId:'web01-synthetic-0',displayName:'林舟',roles:['HANDLER'],resolverTeamIds:['PILOT_IT']});
+     const handler=await restore();assert.equal(handler.id,principal.id);assert.deepEqual(handler.roles,['HANDLER']);assert.deepEqual(handler.resolver_team_ids,['PILOT_IT']);
++    const gate=isolatePostcommitRead(runtime.server,pool,principal.id);
+     let browser:Browser|undefined,error:unknown,stage='FIXTURE_READY';
+     try{
+       browser=await launchSystemBrowser({url:origin+'/workbench/app/reports/new',width:900,height:900,cookies:browserCookies,certificateSpki});assert.ok(browser);
+@@ -124,14 +319,30 @@ test('a real post-commit 403 preserves the original verified command for explici
+       const before=await admissionFacts(pool,principal.id),outward=await externalCounts(pool);
+       assert.equal(before.receipts,0);assert.equal(before.intakes,0);assert.equal(before.tickets,0);
+       assert.deepEqual(outward,{communications:0,outbox:0,deliveries:0,notifications:0,notification_deliveries:0});
+-      await image(browser,evidence,'01-explicit-verified-intent.png');await installRevocation(pool,principal.id);stage='ACCESS_TRIGGER_INSTALLED';
+-      await browser.evaluate("document.querySelector('[data-action=submit-manual-report]').click()");
+-      await browser.waitFor("globalThis.__t18PostcommitRows.some(row=>row.method==='POST'&&row.path==='/api/workbench/reports'&&row.status===403)&&globalThis.__t18PostcommitRows.some(row=>row.path==='/api/workbench/reports/capabilities'&&row.held)");
+-      const posts:unknown=await browser.evaluate("globalThis.__t18PostcommitRows.filter(row=>row.method==='POST'&&row.path==='/api/workbench/reports')");assert.ok(Array.isArray(posts)&&posts.length===1);
+-      const post=object(posts[0]),command=object(post.body),commandId=string(command.client_command_id);assert.equal(post.status,403);
++      await image(browser,evidence,'01-explicit-verified-intent.png');stage='AWAITING_POSTCOMMIT_AUTHORITY_READ';
++      await browser.evaluate(`globalThis.__t18HoldDeadline=performance.now()+${holdTimeoutMs};document.querySelector('[data-action=submit-manual-report]').click()`);
++      // This single wait owns both phases. Return terminal failures to Node assertions immediately.
++      const observed=object(await browser.waitFor(`(()=>{
++        const rows=globalThis.__t18PostcommitRows,posts=rows.filter(row=>row.method==='POST'&&row.path==='/api/workbench/reports');
++        const post=posts[0];
++        if(!post)return false;
++        if(posts.length!==1||post.networkFailed||(post.status!==null&&post.status!==403))return {posts};
++        if(post.responseOrder===null)return false;
++        if(post.result?.error?.code!=='P2_016_FORBIDDEN')return {posts};
++        const [firstHeldOrder]=globalThis.__t18PendingCapabilityOrders(post.responseOrder);
++        return firstHeldOrder&&{posts,firstHeldOrder};
++      })()`,{timeoutMs:holdTimeoutMs}));
++      const {posts,firstHeldOrder}=observed;assert.ok(Array.isArray(posts)&&posts.length===1);
++      const post=object(posts[0]);
++      assert.equal(post.networkFailed,false,'the original POST must receive an HTTP response');
++      assert.equal(post.status,403,'the original POST must return a real post-commit 403');
+       assert.equal(object(object(post.result).error).code,'P2_016_FORBIDDEN');
+-      assert.deepEqual(command.reporter,{verification:'VERIFIED_SELECTION',candidate_ref:authority.candidate.candidate_ref,candidate_version:authority.candidate.candidate_version});
+-      assert.equal(command.description,description);assert.deepEqual(command.location,{text:location,unknown:false});assert.equal(command.source,'ON_SITE');
++      assert.ok(typeof post.responseOrder==='number'&&typeof firstHeldOrder==='number'&&firstHeldOrder>post.responseOrder,
++        'the held capability GET must start after the original 403');
++      const command=object(post.body),commandId=string(command.client_command_id);
++      assert.equal(gate.revokedFor,commandId,'the revoking connection saw this exact committed command before the 403');
++      assert.deepEqual(command,{schema_version:1,client_command_id:commandId,source:'ON_SITE',description,location:{text:location,unknown:false},
++        reporter:{verification:'VERIFIED_SELECTION',candidate_ref:authority.candidate.candidate_ref,candidate_version:authority.candidate.candidate_version}});
+       const receipt=(await pool.query<{state:string;result:unknown}>(`SELECT state,result_snapshot AS result FROM pilot_ticket.ticket_command_receipt
+         WHERE command_scope=$1 AND client_command_id=$2::uuid AND command_type='WORKBENCH_MANUAL_REPORT'`,['P2_016:'+principal.id,commandId])).rows[0];assert.ok(receipt);
+       assert.equal(receipt.state,'COMMITTED','the actual ledger committed before the observed 403; this is not a rejected admission');
+@@ -144,9 +355,19 @@ test('a real post-commit 403 preserves the original verified command for explici
+       // The server has genuinely revoked creation. Restore via the existing
+       // access Port, then release the still-unissued capability GET unchanged.
+       // No private data is seeded or restored while creation is revoked.
+-      const restored=await restore();assert.equal(restored.id,principal.id);assert.deepEqual(restored.resolver_team_ids,['PILOT_IT']);
+-      await browser.evaluate(releaseCapabilities);
+-      await browser.waitFor("globalThis.__t18PostcommitRows.some(row=>row.path==='/api/workbench/reports/capabilities'&&row.held&&row.status===200&&row.result?.can_create===true)&&document.querySelector('[data-toast-source=manual-report]')?.textContent.includes('结果未知')");
++      const restored=await gate.restoreWithCutoff(browser,restore);assert.equal(restored.id,principal.id);assert.deepEqual(restored.resolver_team_ids,['PILOT_IT']);
++      gate.grantRestored();
++      const {restoreCommitOrder,releaseOrder,orders:releasedOrders}=object(await browser.evaluate(`globalThis.__t18ReleaseRestoredCapabilities(${post.responseOrder})`));
++      assert.ok(typeof restoreCommitOrder==='number'&&typeof releaseOrder==='number'&&post.responseOrder<restoreCommitOrder&&restoreCommitOrder<releaseOrder,
++        'the 403, restoration COMMIT and capability release must be ordered in the page trace');
++      assert.ok(Array.isArray(releasedOrders)&&releasedOrders.length>0,'a capability GET held before restoration must still be pending at release');
++      const heldStartOrder:unknown=await browser.waitFor(`(()=>{
++        const completed=globalThis.__t18PostcommitRows.find(row=>${JSON.stringify(releasedOrders)}.includes(row.startOrder)&&row.method==='GET'&&
++          row.path==='/api/workbench/reports/capabilities'&&row.held&&row.aborted===false&&row.networkFailed===false&&
++          row.responseOrder>${releaseOrder}&&row.status===200&&row.result?.can_create===true);
++        return completed&&document.querySelector('[data-toast-source=manual-report]')?.textContent.includes('结果未知')&&completed.startOrder;
++      })()`);
++      assert.ok(typeof heldStartOrder==='number'&&heldStartOrder>post.responseOrder&&heldStartOrder<restoreCommitOrder&&releasedOrders.includes(heldStartOrder));
+       stage='ACTUAL_CREATION_GRANT_RESTORED';await image(browser,evidence,'02-committed-403-reconciliation-required.png');
+       const retained=object(await browser.evaluate(copies));assert.ok(Array.isArray(retained.operations));
+       assert.equal(retained.operations.length,1,'a post-commit refusal cannot erase the original operation UUID as a known failure');
+@@ -171,12 +392,26 @@ test('a real post-commit 403 preserves the original verified command for explici
+         WHERE command_scope=$1 AND client_command_id=$2::uuid AND command_type='WORKBENCH_MANUAL_REPORT'`,['P2_016:'+principal.id,commandId])).rows[0],receipt,'the original committed receipt is unchanged by GET');
+       assert.deepEqual(await externalCounts(pool),outward,'admission and receipt GET do not create external communication/outbox/delivery');
+       stage='ORIGINAL_UUID_EXPLICIT_GET_SETTLED';await image(browser,evidence,'03-original-receipt-cleared.png');
+-      console.log('T18_POSTCOMMIT_REFUSAL_EVIDENCE '+JSON.stringify({evidence,stage,post_status:403,receipt_state:'COMMITTED',post_count:1,external_notification:false}));
+-    }catch(failure){error=failure;if(browser)try{await image(browser,evidence,'failure-actual-ui.png');}catch{/* Preserve the primary failure. */}
++      console.log('T18_POSTCOMMIT_REFUSAL_EVIDENCE '+JSON.stringify({evidence,stage,post_status:403,post_403_order:post.responseOrder,
++        held_capability_get_order:heldStartOrder,restore_commit_order:restoreCommitOrder,capability_release_order:releaseOrder,
++        receipt_state:'COMMITTED',post_count:1,external_notification:false}));
++    }catch(failure){error=failure;if(browser)try{await image(browser,evidence,'failure-actual-ui.png');}
++      catch(captureError){error=new AggregateError([failure,captureError],'T18_FAILURE_CAPTURE_FAILED');}
+       console.log('T18_POSTCOMMIT_REFUSAL_DIAGNOSTIC '+JSON.stringify({evidence,stage}));}
+     await closeBrowserTestResources([
+-      async()=>{await browser?.evaluate(releaseCapabilities).catch(()=>{});await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});},
+-      async()=>{await removeRevocation(pool);const restored=await restore();assert.deepEqual(restored.resolver_team_ids,['PILOT_IT']);},
++      ()=>gate.stop(),
++      ()=>gate.drainPostWork(),
++      async()=>{await browser?.evaluate(releaseCapabilities);},
++      async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});},
++      ()=>gate.detach(),
++      async()=>{
++        if(gate.membershipMayBeRevoked){
++          assert.ok(!gate.postActive,'membership restoration requires the original POST to have settled');
++          const restored=await restore();assert.deepEqual(restored.resolver_team_ids,['PILOT_IT']);return;
++        }
++        const teams=await pool.query<{team_id:string}>('SELECT team_id FROM pilot_ticket.pilot_team_member WHERE principal_id=$1::uuid',[principal.id]);
++        assert.deepEqual(teams.rows.map(row=>row.team_id),['PILOT_IT']);
++      },
+     ],error);
+   },{workbenchManualReportsEnabled:true,workbenchReporterCandidatesEnabled:true,manualReporterDirectory:authority.directory,workbenchDraftRecoveryEnabled:true,
+     workbenchManualReviewEnabled:true,workbenchRealtimeEnabled:true,realWorkbenchAuthentication:true});
+diff --git a/tests/t20-staff-post200-context503.browser.test.mts b/tests/t20-staff-post200-context503.browser.test.mts
+index 7afb3eca..b1975a74 100644
+--- a/tests/t20-staff-post200-context503.browser.test.mts
++++ b/tests/t20-staff-post200-context503.browser.test.mts
+@@ -8,6 +8,7 @@ import {join} from 'node:path';
+ import {randomUUID} from 'node:crypto';
+ import {launchSystemBrowser,closeBrowserTestResources} from './helpers/p2-006-browser-harness.mjs';
+ import {withT11Fixture,t11Http,t11NewTicket} from './helpers/t11-completion-fixture.mjs';
++import {assertReadOnlyWorkbenchControl,observeReadOnlyWorkbenchState} from './helpers/heroui-workbench-controls.mjs';
+ import {createP2016Runtime} from '../app/server/src/p2-016-runtime.mjs';
+ type Browser=NonNullable<Awaited<ReturnType<typeof launchSystemBrowser>>>;
+ 
+@@ -28,11 +29,14 @@ test('production HANDLER retains original reopen UUID when a delivered POST200 i
+    await tab.waitFor("document.querySelector('.ticket-reopen')?.textContent.includes('工单版本')&&document.querySelector('#reopen-reason')?.matches(':disabled')===false");
+    const ticketPath='/api/tickets/'+ticketId;
+    // Existing native-CDP/fetch tracer: real POST is never mocked/lost; one later read fault is controlled.
+-   await tab.evaluate(`(()=>{const original=globalThis.fetch;globalThis.__t20Posts=[];globalThis.__t20Reads=[];globalThis.__t20Faults=[];let afterPost=false,injected=false;
+-    globalThis.fetch=async(path,options)=>{const target=String(path);if(options?.method==='POST'){const response=await original(path,options);const body=await response.clone().json();globalThis.__t20Posts.push({path:target,input:JSON.parse(options.body),status:response.status,response:body});if(target===${JSON.stringify(ticketPath+'/reopen')}&&response.status===200)afterPost=true;return response;}
++   await tab.evaluate(`(()=>{const original=globalThis.fetch;globalThis.__t20PostAttempts=0;globalThis.__t20Posts=[];globalThis.__t20Reads=[];globalThis.__t20Faults=[];let afterPost=false,injected=false;
++    globalThis.fetch=async(path,options)=>{const target=String(path);if(options?.method==='POST'){globalThis.__t20PostAttempts++;const response=await original(path,options);const body=await response.clone().json();globalThis.__t20Posts.push({path:target,input:JSON.parse(options.body),status:response.status,response:body});if(target===${JSON.stringify(ticketPath+'/reopen')}&&response.status===200)afterPost=true;return response;}
+      const response=await original(path,options);globalThis.__t20Reads.push({path:target,status:response.status,...(target.includes('/reopen/commands/')?{state:(await response.clone().json()).state}:{})});
+      if(afterPost&&!injected&&target===${JSON.stringify(ticketPath)}){injected=true;const body={error:{code:'P2_016_ACTION_FAILED',retryable:true}};globalThis.__t20Faults.push({path:target,actual_http_status:response.status,injected_client_status:503,body});return new Response(JSON.stringify(body),{status:503,headers:{'content-type':'application/json'}});}return response;};})()`);
+    await tab.evaluate("(()=>{const input=document.querySelector('#reopen-reason');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,'已核实同一故障仍需要工作人员处理');input.dispatchEvent(new Event('input',{bubbles:true}));})()");
++   const reopenButton='[data-action=reopen-ticket]';
++   await tab.command('Page.bringToFront');
++   await tab.evaluate(observeReadOnlyWorkbenchState(reopenButton,"document.querySelector('[data-reopen-state]')?.textContent.includes('结果未知')"));
+    await tab.evaluate("document.querySelector('[data-action=reopen-ticket]').click()");
+    await tab.waitFor('globalThis.__t20Posts.length===1&&globalThis.__t20Faults.length===1');
+    const posts=await tab.evaluate('globalThis.__t20Posts') as {path:string;input:{client_command_id:string;expected_version:number};status:number;response:{ticket_version:number}}[];
+@@ -44,7 +48,11 @@ test('production HANDLER retains original reopen UUID when a delivered POST200 i
+    await tab.waitFor("Boolean(document.querySelector('[data-reopen-state]'))&&!document.querySelector('[data-reopen-state]')?.textContent.includes('正在提交')");
+    assert.equal(await tab.evaluate("document.querySelector('[data-reopen-state]')?.textContent.includes('结果未知')"),true,'a later GET503 cannot turn a delivered POST200 into a known refusal');
+    assert.equal(await tab.evaluate("Boolean(document.querySelector('[data-action=check-reopen-command]'))"),true,'post-success read failure must retain the original read-only UUID control');
+-   assert.equal(await tab.evaluate("(()=>{const button=document.querySelector('[data-action=reopen-ticket]');return !button||button.disabled;})()"),true,'a read failure cannot allow a fresh command');
++   const activeTab=tab;
++   await assertReadOnlyWorkbenchControl(activeTab,reopenButton,'.ticket-reopen','submit',async()=>{
++    assert.equal(await activeTab.evaluate('globalThis.__t20PostAttempts'),1,'a read failure cannot allow a fresh command');
++    assert.equal(await activeTab.evaluate("Boolean(document.querySelector('[data-action=check-reopen-command]'))"),true);
++   });
+    assert.equal(await tab.evaluate('globalThis.__t20Posts.length'),1);
+    await tab.evaluate("document.querySelector('[data-action=check-reopen-command]').click()");
+    await tab.waitFor(`globalThis.__t20Reads.some(row=>row.path===${JSON.stringify(ticketPath+'/reopen/commands/'+original.input.client_command_id)}&&row.status===200&&row.state==='COMMITTED')&&document.querySelector('[data-reopen-follow-up]')?.checkVisibility()===true&&document.querySelector('.ticket-handling-cycle')?.textContent.includes('处理轮次 2')&&!document.querySelector('[data-action=check-reopen-command]')`);
+diff --git a/tests/t25-manual-bot-feedback-boundary.integration.test.mts b/tests/t25-manual-bot-feedback-boundary.integration.test.mts
+index 515be4d5..01d67359 100644
+--- a/tests/t25-manual-bot-feedback-boundary.integration.test.mts
++++ b/tests/t25-manual-bot-feedback-boundary.integration.test.mts
+@@ -42,7 +42,7 @@ test('MANUAL owned reading never authorizes a Bot feedback receipt or Bot reopen
+   const memberApp=(oauth:WeComOAuth,publicOrigin:string)=>createYxxProfile({profile:'MEMBER_SELF_SERVICE',pool:context.pool,oauth,publicOrigin,reporterMemberEntry:config,identityMapping:mapping,reporterHmacSecret:entryKey,appNotifications,botReporterFeedbackEnabled:true,yxxSelfService:{featureFlags:{YIXIAOXIU_SELF_SERVICE_ENABLED:true,YIXIAOXIU_MY_REPORTS_ENABLED:true},pollMilliseconds:100}});
+   let browserFixture:Awaited<ReturnType<typeof createYxxBrowserFixture>>|undefined,browser:Awaited<ReturnType<NonNullable<typeof browserFixture>['launch']>>|undefined,memberRuntime:ReturnType<typeof memberApp>|undefined,browserError:unknown;
+   try{
+-   browserFixture=await createYxxBrowserFixture({pool:context.pool,createApp:({oauth,origin})=>{memberRuntime=memberApp(oauth,origin);return memberRuntime.server;}});
++   browserFixture=await createYxxBrowserFixture({pool:context.pool,language:'zh-CN',createApp:({oauth,origin})=>{memberRuntime=memberApp(oauth,origin);return memberRuntime.server;}});
+    assert.ok(browserFixture);
+    browserFixture.setMember('T25_MANUAL_FEEDBACK_OPEN_A');browser=await browserFixture.launch({width:390,height:844});assert.ok(browser);
+    await browser.evaluate('location.assign('+JSON.stringify(path)+')',{awaitPromise:false});
+diff --git a/tests/wbint-t42-board-capability-fallback.browser.test.mts b/tests/wbint-t42-board-capability-fallback.browser.test.mts
+index 63433d41..45a0d41f 100644
+--- a/tests/wbint-t42-board-capability-fallback.browser.test.mts
++++ b/tests/wbint-t42-board-capability-fallback.browser.test.mts
+@@ -1,11 +1,30 @@
+ import assert from 'node:assert/strict';
+ import {test} from 'node:test';
+ import {withT42BoardBrowser} from './helpers/t42-board-browser-fixture.mjs';
++import {assertReadOnlyWorkbenchControl,observeReadOnlyWorkbenchState} from './helpers/heroui-workbench-controls.mjs';
+ 
+ // Public browser capability-transition seam only. Every request still reaches
+ // the real server; only the successful bootstrap's optional T42 field changes.
+ // Actor/session/READ and original business flags, commands and results stay real.
+-const installCapabilityFallback=`(()=>{const original=globalThis.fetch;globalThis.__t42CapabilityOff=false;globalThis.__t42OffBootstraps=0;globalThis.__t42OriginalCapability=null;globalThis.fetch=async(path,options)=>{const response=await original(path,options);if(String(path)==='/api/lifecycle/bootstrap'&&response.status===200&&globalThis.__t42CapabilityOff){const body=await response.json();globalThis.__t42OriginalCapability={board:body.board_actions_enabled,selfHandling:body.ticket_self_handling_enabled,notes:body.internal_notes_enabled};const headers=new Headers(response.headers);headers.delete('content-length');globalThis.__t42OffBootstraps++;return new Response(JSON.stringify({...body,board_actions_enabled:false}),{status:response.status,statusText:response.statusText,headers});}return response;};})()`;
++const bootstrapChange='t42-off-bootstrap';
++const installCapabilityFallback=`(()=>{
++  const original=globalThis.fetch;
++  globalThis.__t42CapabilityOff=false;globalThis.__t42OffBootstraps=0;globalThis.__t42OriginalCapability=null;
++  globalThis.__t42DisableBoardCapability=()=>{
++    if(!document.querySelector('[data-action=board-drag-handle]'))throw Error('T42_DRAG_HANDLE_MISSING_BEFORE_FALLBACK');
++    globalThis.__t42CapabilityOff=true;
++  };
++  globalThis.fetch=async(path,options)=>{
++    const response=await original(path,options);
++    if(String(path)!=='/api/lifecycle/bootstrap'||response.status!==200||!globalThis.__t42CapabilityOff)return response;
++    const body=await response.json();
++    globalThis.__t42OriginalCapability={board:body.board_actions_enabled,selfHandling:body.ticket_self_handling_enabled,notes:body.internal_notes_enabled};
++    const headers=new Headers(response.headers);headers.delete('content-length');
++    globalThis.__t42OffBootstraps++;
++    document.dispatchEvent(new Event(${JSON.stringify(bootstrapChange)}));
++    return new Response(JSON.stringify({...body,board_actions_enabled:false}),{status:response.status,statusText:response.statusText,headers});
++  };
++})()`;
+ 
+ test('T42 capability fallback preserves the mounted original UNKNOWN controller and exact explicit replay',{timeout:240000},async()=>{
+   await withT42BoardBrowser(async(f,browser,card,get)=>{
+@@ -18,13 +37,19 @@ test('T42 capability fallback preserves the mounted original UNKNOWN controller
+     await browser.waitFor("document.querySelector('.ticket-handling-state')?.textContent.includes('结果未确认')");
+     const before=await browser.evaluate('globalThis.__t42Writes');assert.ok(Array.isArray(before));assert.equal(before.length,1);
+     const committed=await get(path);assert.equal(committed.status,'IN_PROGRESS');
+-    await browser.evaluate("globalThis.__t42OriginalDetail=document.querySelector('.detail-dialog');globalThis.__t42OriginalController=document.querySelector('.ticket-self-handling');globalThis.__t42CapabilityOff=true");
+-    await browser.waitFor("globalThis.__t42OffBootstraps>0&&!document.querySelector('[data-action=board-drag-handle]')");
++    const closeButton='[aria-label=关闭详情]',fallbackShown="globalThis.__t42OffBootstraps>0&&!document.querySelector('[data-action=board-drag-handle]')";
++    await browser.command('Page.bringToFront');
++    await browser.evaluate(observeReadOnlyWorkbenchState(closeButton,fallbackShown,bootstrapChange));
++    await browser.evaluate("globalThis.__t42OriginalDetail=document.querySelector('.detail-dialog');globalThis.__t42OriginalController=document.querySelector('.ticket-self-handling');globalThis.__t42DisableBoardCapability()");
++    await browser.waitFor(fallbackShown);
+     assert.deepEqual(await browser.evaluate('globalThis.__t42OriginalCapability'),{board:true,selfHandling:true,notes:true},'only the optional T42 capability is changed at the browser seam');
+     assert.equal(await browser.evaluate("globalThis.__t42OriginalDetail.isConnected&&document.querySelector('.detail-dialog')===globalThis.__t42OriginalDetail"),true,'capability fallback must preserve the original Detail instance');
+     assert.equal(await browser.evaluate("globalThis.__t42OriginalController.isConnected&&document.querySelector('.ticket-self-handling')===globalThis.__t42OriginalController"),true,'the original command controller must not unmount');
+     assert.equal(await browser.evaluate("Boolean(document.querySelector('[data-action=check-self-handling]'))"),true);
+-    assert.equal(await browser.evaluate("document.querySelector('[aria-label=关闭详情]')?.disabled"),true,'UNKNOWN remains an unresolved original command');
++    await assertReadOnlyWorkbenchControl(browser,closeButton,'.detail-toolbar-actions','button',async()=>{
++      assert.equal(await browser.evaluate("document.querySelector('.detail-dialog')===globalThis.__t42OriginalDetail&&document.querySelector('.ticket-self-handling')===globalThis.__t42OriginalController&&Boolean(document.querySelector('[data-action=check-self-handling]'))"),true,'UNKNOWN keeps the original detail and command controller mounted');
++      assert.deepEqual(await browser.evaluate('globalThis.__t42Writes'),before,'attempting to close must not replay the command');
++    });
+     assert.deepEqual(await browser.evaluate('globalThis.__t42Writes'),before,'capability change cannot submit or automatically replay');
+     f.restoreSelfHandlingResponses();await browser.evaluate("document.querySelector('[data-action=check-self-handling]').click()");
+     await browser.waitFor("document.querySelector('.ticket-handling-state')?.textContent.includes('已核对')");
+@@ -44,7 +69,7 @@ test('T42 capability fallback preserves an ordinary unsaved input and its origin
+     await browser.evaluate("document.querySelector('textarea[aria-label=内部备注]').focus()");
+     assert.equal(await browser.evaluate("document.activeElement===document.querySelector('textarea[aria-label=内部备注]')"),true);
+     const note='T42仅关闭拖动能力，原未保存备注和业务控制器保持挂载。';await browser.command('Input.insertText',{text:note});
+-    await browser.evaluate("globalThis.__t42OriginalDetail=document.querySelector('.detail-dialog');globalThis.__t42OriginalInput=document.querySelector('textarea[aria-label=内部备注]');globalThis.__t42CapabilityOff=true");
++    await browser.evaluate("globalThis.__t42OriginalDetail=document.querySelector('.detail-dialog');globalThis.__t42OriginalInput=document.querySelector('textarea[aria-label=内部备注]');globalThis.__t42DisableBoardCapability()");
+     await browser.waitFor("globalThis.__t42OffBootstraps>0&&!document.querySelector('[data-action=board-action-menu]')");
+     assert.deepEqual(await browser.evaluate('globalThis.__t42OriginalCapability'),{board:true,selfHandling:true,notes:true});
+     assert.equal(await browser.evaluate("globalThis.__t42OriginalDetail.isConnected&&document.querySelector('.detail-dialog')===globalThis.__t42OriginalDetail"),true);
+diff --git a/tests/wbint-t43-four-source-first.browser.test.mts b/tests/wbint-t43-four-source-first.browser.test.mts
+index d7676249..3002b9e1 100644
+--- a/tests/wbint-t43-four-source-first.browser.test.mts
++++ b/tests/wbint-t43-four-source-first.browser.test.mts
+@@ -21,7 +21,7 @@ test('T43 same original full service App admits group, direct, H5 and manual rep
+   for(const report of all){
+    const kind=report.ticketId?'ticket':'review',id=report.ticketId??report.reviewId;assert.ok(id,'normal accepted source must yield a real visible Ticket or pending Review');
+    const detail:HttpResponse=await admin.get('/api/workbench/items/'+kind+'/'+id);assert.equal(detail.status,200,detail.raw);
+-   const item=object(detail.body.item);assert.equal(item.id,id);assert.equal(item.kind,kind);canonical.push({kind,id,number:text(item.number)});
++   const item=object(detail.body.item);assert.equal(item.id,id);assert.equal(item.kind,kind);canonical.push({kind,id,number:text(item.number),title:text(item.title)});
+   }
+   assert.equal(f.directoryCalls(),0,'normal unverified/manual and base service intake must not need a remote personnel directory');
+   let browser:NonNullable<Awaited<ReturnType<typeof launchSystemBrowser>>>|undefined,failure:unknown;
+@@ -37,8 +37,10 @@ test('T43 same original full service App admits group, direct, H5 and manual rep
+    const directory=join(tmpdir(),'web01-ui-'+randomUUID());await mkdir(directory);
+    const image=Buffer.from(await browser.screenshot(),'base64'),file=join(directory,'new-board-900.png');await writeFile(file,image);screenshots.push({file,width:image.readUInt32BE(16),height:image.readUInt32BE(20),sha256:createHash('sha256').update(image).digest('hex')});
+    const target=canonical[0];assert.ok(target);await browser.evaluate(`document.querySelector('article.ticket-card[data-item-id="${target.id}"] .card-open').click()`);
+-   await browser.waitFor('Boolean(document.querySelector(".detail-body"))');
+-   assert.equal(await browser.evaluate('document.querySelector(".detail-heading")?.textContent.includes('+JSON.stringify(target.number)+')'),true);
++   await browser.waitFor(`(()=>{const body=document.querySelector(".detail-body");return body?.checkVisibility()&&!body.classList.contains("ds-detail-skeleton")&&Boolean(body.querySelector(".detail-heading"));})()`);
++   assert.equal(await browser.evaluate('document.querySelector(".detail-heading").querySelector("#detail-title").innerText'),target.title);
++   const number=await browser.evaluate(`(()=>{const node=document.querySelector('.detail-navigation .detail-breadcrumb .breadcrumb-slash + span');return node?.checkVisibility()?node.innerText:null;})()`);
++   assert.equal(number,target.number,'the open detail toolbar shows the exact number from the authorized item');
+    const visible=await admin.get('/api/workbench/items/'+target.kind+'/'+target.id);assert.equal(visible.status,200);assert.deepEqual(object(visible.body.item).id,target.id);
+    console.log('T43_FOUR_SOURCES '+JSON.stringify({surface:'REAL_FULL_SERVICE_APP_PG_HTTP_PRODUCTION_REACT',normal_ingress:true,sources:all.map(x=>x.source),intake_ids:all.map(x=>x.intakeId),canonical,external_directory_calls:f.directoryCalls(),ai_enabled:false}));
+   }catch(error){failure=error;if(browser){try{console.log('T43_FIRST_DIAGNOSTIC '+JSON.stringify(await browser.evaluate('({text:document.body.innerText,url:location.href})')));}catch(diagnosticFailure){console.log('T43_SECONDARY_DIAGNOSTIC_FAILURE '+JSON.stringify({message:diagnosticFailure instanceof Error?diagnosticFailure.message:String(diagnosticFailure)}));}}}
+diff --git a/tests/workbench-activity-actors.browser.test.mts b/tests/workbench-activity-actors.browser.test.mts
+index 4c42fbd6..d2203239 100644
+--- a/tests/workbench-activity-actors.browser.test.mts
++++ b/tests/workbench-activity-actors.browser.test.mts
+@@ -38,7 +38,26 @@ test('v2 activity names stay neutral, avatars retain stable identity colors and
+     await browser.waitFor("document.querySelector('.activity-list')?.textContent.includes('ACTOR_COLOR_BROWSER_REFRESH')&&document.querySelector('.activity-list')?.textContent.includes('王五')");
+     assert.equal(await browser.evaluate('performance.timeOrigin'),origin);
+     assert.equal(await browser.evaluate(snapshot),before,'existing participants retain colors after a new actor and current detail refetch');
+-    assert.equal(await browser.evaluate("(()=>{const colors=new Map();for(const row of document.querySelectorAll('.detail-record')){const name=row.querySelector('.record-name').textContent,avatar=row.querySelector('.record-avatar'),color=getComputedStyle(avatar).backgroundColor;if(color==='rgba(0, 0, 0, 0)'||(colors.has(name)&&colors.get(name)!==color))return false;colors.set(name,color);}return colors.size>=3&&new Set(colors.values()).size<=4&&[...document.querySelectorAll('.record-avatar')].every(avatar=>/^av[1-4]$/.test([...avatar.classList].find(name=>/^av[1-4]$/.test(name))??'')&&avatar.getBoundingClientRect().width===20&&avatar.getBoundingClientRect().height===20);})()"),true,'three real actor labels use four stable avatar tones; hash collisions are valid');
++    const records=await browser.evaluate(`Array.from(document.querySelectorAll('.detail-record'),row=>({
++      name:row.querySelector('.record-name').textContent,color:getComputedStyle(row.querySelector('.record-avatar')).backgroundColor
++    }))`);
++    assert.ok(Array.isArray(records));const colors=new Map<string,string>();
++    for(const {name,color} of records){
++      assert.notEqual(color,'rgba(0, 0, 0, 0)',name+' has a visible avatar background');
++      if(colors.has(name))assert.equal(color,colors.get(name),name+' keeps the same tone across records');
++      colors.set(name,color);
++    }
++    for(const actor of ['张三','报修人','王五'])assert.ok(colors.has(actor),actor);
++    assert.ok(new Set(colors.values()).size<=4,'actor hashes may share one of four tones');
++    const avatars=await browser.evaluate(`Array.from(document.querySelectorAll('.record-avatar'),avatar=>{
++      const rect=avatar.getBoundingClientRect();
++      return {tones:[...avatar.classList].filter(name=>/^av[1-4]$/.test(name)),width:rect.width,height:rect.height};
++    })`);
++    assert.ok(Array.isArray(avatars)&&avatars.length>=records.length);
++    for(const {tones,width,height} of avatars){
++      assert.equal(tones.length,1,'each avatar has one of the four identity tones');
++      assert.deepEqual([width,height],[22,22],'Card 18 detail timeline avatar size');
++    }
+     await browser.evaluate("document.querySelector('.detail-main').scrollIntoView({block:'start'})");
+     const bytes=Buffer.from(await browser.screenshot(),'base64'),file=join(directory,'distinct-actors.png');await writeFile(file,bytes);
+     await context.pool.query('UPDATE pilot_ticket.pilot_principal SET is_active=false WHERE id=$1::uuid',[first.id]);

@@ -1,0 +1,19 @@
+TAP version 13
+# T25_MANUAL_BOT_TRACE MANUAL_READ_AND_EXISTING_BOT_PROFILE_REACHED
+# SS010_BROWSER {"screenshots":[{"file":"/var/folders/d3/mkb5svlx6r32xdhb9tjj_km40000gn/T/ss010-ui-eaa399be-dbfa-4535-8551-40e40dbaea63/62f64e08-6581-43b4-a1b0-9b382fd88de7.png","width":390,"height":844,"sha256":"b6b704785782170aa70e8701bb7eba15ccb7c5b48c2df27c9e2b96da934b3317"}]}
+# WEB01_MANUAL_PROJECTION_CLEANUP {"http_listening":false,"http_connections":0,"sse_clients":0}
+# Subtest: MANUAL owned reading never authorizes a Bot feedback receipt or Bot reopen command
+ok 1 - MANUAL owned reading never authorizes a Bot feedback receipt or Bot reopen command
+  ---
+  duration_ms: 1551.51475
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1731.9205

@@ -1,0 +1,16 @@
+TAP version 13
+# Subtest: production HANDLER retains original reopen UUID when a delivered POST200 is followed by a context GET503
+ok 1 - production HANDLER retains original reopen UUID when a delivered POST200 is followed by a context GET503
+  ---
+  duration_ms: 1659.432583
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1838.398958

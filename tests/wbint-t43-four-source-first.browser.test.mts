@@ -21,7 +21,7 @@ test('T43 same original full service App admits group, direct, H5 and manual rep
   for(const report of all){
    const kind=report.ticketId?'ticket':'review',id=report.ticketId??report.reviewId;assert.ok(id,'normal accepted source must yield a real visible Ticket or pending Review');
    const detail:HttpResponse=await admin.get('/api/workbench/items/'+kind+'/'+id);assert.equal(detail.status,200,detail.raw);
-   const item=object(detail.body.item);assert.equal(item.id,id);assert.equal(item.kind,kind);canonical.push({kind,id,number:text(item.number)});
+   const item=object(detail.body.item);assert.equal(item.id,id);assert.equal(item.kind,kind);canonical.push({kind,id,number:text(item.number),title:text(item.title)});
   }
   assert.equal(f.directoryCalls(),0,'normal unverified/manual and base service intake must not need a remote personnel directory');
   let browser:NonNullable<Awaited<ReturnType<typeof launchSystemBrowser>>>|undefined,failure:unknown;
@@ -37,8 +37,10 @@ test('T43 same original full service App admits group, direct, H5 and manual rep
    const directory=join(tmpdir(),'web01-ui-'+randomUUID());await mkdir(directory);
    const image=Buffer.from(await browser.screenshot(),'base64'),file=join(directory,'new-board-900.png');await writeFile(file,image);screenshots.push({file,width:image.readUInt32BE(16),height:image.readUInt32BE(20),sha256:createHash('sha256').update(image).digest('hex')});
    const target=canonical[0];assert.ok(target);await browser.evaluate(`document.querySelector('article.ticket-card[data-item-id="${target.id}"] .card-open').click()`);
-   await browser.waitFor('Boolean(document.querySelector(".detail-body"))');
-   assert.equal(await browser.evaluate('document.querySelector(".detail-heading")?.textContent.includes('+JSON.stringify(target.number)+')'),true);
+   await browser.waitFor(`(()=>{const body=document.querySelector(".detail-body");return body?.checkVisibility()&&!body.classList.contains("ds-detail-skeleton")&&Boolean(body.querySelector(".detail-heading"));})()`);
+   assert.equal(await browser.evaluate('document.querySelector(".detail-heading").querySelector("#detail-title").innerText'),target.title);
+   const number=await browser.evaluate(`(()=>{const node=document.querySelector('.detail-navigation .detail-breadcrumb .breadcrumb-slash + span');return node?.checkVisibility()?node.innerText:null;})()`);
+   assert.equal(number,target.number,'the open detail toolbar shows the exact number from the authorized item');
    const visible=await admin.get('/api/workbench/items/'+target.kind+'/'+target.id);assert.equal(visible.status,200);assert.deepEqual(object(visible.body.item).id,target.id);
    console.log('T43_FOUR_SOURCES '+JSON.stringify({surface:'REAL_FULL_SERVICE_APP_PG_HTTP_PRODUCTION_REACT',normal_ingress:true,sources:all.map(x=>x.source),intake_ids:all.map(x=>x.intakeId),canonical,external_directory_calls:f.directoryCalls(),ai_enabled:false}));
   }catch(error){failure=error;if(browser){try{console.log('T43_FIRST_DIAGNOSTIC '+JSON.stringify(await browser.evaluate('({text:document.body.innerText,url:location.href})')));}catch(diagnosticFailure){console.log('T43_SECONDARY_DIAGNOSTIC_FAILURE '+JSON.stringify({message:diagnosticFailure instanceof Error?diagnosticFailure.message:String(diagnosticFailure)}));}}}

@@ -1,0 +1,45 @@
+TAP version 13
+# WEB01_BROWSER {"api":"REAL_LOOPBACK_HTTP_PG","board_boundaries":true,"screenshots":[{"file":"/var/folders/d3/mkb5svlx6r32xdhb9tjj_km40000gn/T/web01-ui-d9211ad3-e501-49be-a85c-bef80ac55a31/new-detail-1920.png","width":1920,"height":1080,"sha256":"47130a875e41f7d331d8da89b826f439033afc9694e89e0d2c49d677b16cbc1b"}]}
+# Subtest: T42 capability fallback preserves the mounted original UNKNOWN controller and exact explicit replay
+not ok 1 - T42 capability fallback preserves the mounted original UNKNOWN controller and exact explicit replay
+  ---
+  duration_ms: 2178.494791
+  type: 'test'
+  location: '/private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/wbint-t42-board-capability-fallback.browser.test.mjs:8:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    UNKNOWN remains an unresolved original command
+    
+    false !== true
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: 'strictEqual'
+  stack: |-
+    withT42BoardBrowser.dropSelfHandlingResponses (file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/wbint-t42-board-capability-fallback.browser.test.mjs:30:16)
+    async file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/helpers/t42-board-browser-fixture.mjs:45:13
+    async run (file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/helpers/web01-workbench-fixture.mjs:340:12)
+    async withP2015IsolatedDatabase (file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/helpers/p2-015-postgres-harness.mjs:40:14)
+    async withT42BoardBrowser (file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/helpers/t42-board-browser-fixture.mjs:12:5)
+    async TestContext.<anonymous> (file:///private/tmp/claude-501/s/458341496192/scratchpad/snap-main-e1437dea/.build/runtime/tests/wbint-t42-board-capability-fallback.browser.test.mjs:9:5)
+    async Test.run (node:internal/test_runner/test:1332:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3)
+  ...
+# WEB01_BROWSER {"api":"REAL_LOOPBACK_HTTP_PG","board_boundaries":true,"screenshots":[{"file":"/var/folders/d3/mkb5svlx6r32xdhb9tjj_km40000gn/T/web01-ui-2c56475f-626c-45a5-bd1e-35b9484d343c/new-detail-1920.png","width":1920,"height":1080,"sha256":"4234abb6c69f7ad4ab992669f989d15307df6cd9e11b0353a734de615a50eacb"}]}
+# Subtest: T42 capability fallback preserves an ordinary unsaved input and its original DOM without a business POST
+ok 2 - T42 capability fallback preserves an ordinary unsaved input and its original DOM without a business POST
+  ---
+  duration_ms: 6615.1995
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 1
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 8976.224542

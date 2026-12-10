@@ -1,0 +1,13 @@
+[
+ {"id":"t06rb","test":"tests/t06-assignment-restoration-boundaries.browser.test","case":"production assignment preserves safe explicit choices at version-conflict","good":"f76fffef"},
+ {"id":"t10w","test":"tests/t10-waiting.integration.test","case":"waiting for the Reporter preserves current responsibility","good":"4d7bd6cb"},
+ {"id":"t25","test":"tests/t25-manual-bot-feedback-boundary.integration.test","case":"MANUAL owned reading never authorizes a Bot feedback receipt","good":"59f52261"},
+ {"id":"t43f","test":"tests/wbint-t43-four-source-first.browser.test","case":"T43 same original full service App admits group, direct, H5 and manual","good":"5f245d2e"},
+ {"id":"hwp","test":"tests/human-workbench-process.browser.test","case":"compiled parent and three compiled roles wire real OAuth sessions","good":"a4d64d41"},
+ {"id":"actors","test":"tests/workbench-activity-actors.browser.test","case":"v2 activity names stay neutral","good":"8f96f2af"},
+ {"id":"t06r","test":"tests/t06-assignment-recovery.browser.test","case":"checking a failed peer assignment keeps independent local choices","good":"f76fffef"},
+ {"id":"t20p","test":"tests/t20-staff-post200-context503.browser.test","case":"production HANDLER retains original reopen UUID when a delivered POST200","good":"b9d76b69"},
+ {"id":"p2012","test":"tests/p2-012-reporter-refresh-browser.test","case":"Reporter browser retries incomplete ETag render","good":"b9d76b69"},
+ {"id":"t42cf","test":"tests/wbint-t42-board-capability-fallback.browser.test","case":"T42 capability fallback preserves the mounted original UNKNOWN controller","good":"f76fffef"},
+ {"id":"t18","test":"tests/t18-postcommit-refusal.browser.test","case":"a real post-commit 403 preserves the original verified command","good":"f76fffef"}
+]
