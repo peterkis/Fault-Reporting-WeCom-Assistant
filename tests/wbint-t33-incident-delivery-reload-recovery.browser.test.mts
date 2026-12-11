@@ -3,7 +3,6 @@ import {test} from 'node:test';
 import {readFile} from 'node:fs/promises';
 import {t33IncidentBrowser} from './helpers/t33-incident-delivery-browser-fixture.mjs';
 import {yxxTab} from './helpers/p2-g2-yixiaoxiu-browser.mjs';
-import {clickWorkbenchControl} from './helpers/heroui-workbench-controls.mjs';
 
 function record(value:unknown):Record<string,unknown>{assert.ok(value&&typeof value==='object'&&!Array.isArray(value));return value as Record<string,unknown>;}
 function records(value:unknown):Record<string,unknown>[]{assert.ok(Array.isArray(value));return value.map(record);}
@@ -35,7 +34,8 @@ for(const source of ['observer','peer','retained'] as const)test(`T33 ${source==
    if(source!=='peer'){
     await browser.evaluate(`(()=>{const read=fetch;fetch=(path,options)=>String(path).endsWith('/notification-commands/${id}')?Promise.resolve(Response.json({incident_id:${JSON.stringify(incidentId)},client_command_id:${JSON.stringify(id)},state:'FAILED',error:{code:'P2_012_VERSION_CONFLICT',retryable:false}})):read(path,options);})()`);
     await browser.command('Page.bringToFront');
-    await clickWorkbenchControl(browser,root+' [data-action="check-incident-delivery-operation"]');
+    const check=root+' [data-action="check-incident-delivery-operation"]';
+    await browser.waitFor(`(()=>{const button=document.querySelector(${JSON.stringify(check)});if(!(button instanceof HTMLButtonElement)||button.disabled||button.getAttribute('aria-disabled')==='true')return false;button.click();return true;})()`);
    }else{await tab.evaluate('globalThis.__t33Reject()');}
    await browser.waitFor('!document.querySelector('+JSON.stringify(root+' [data-action="check-incident-delivery-operation"]')+')');await browser.evaluate('new Promise(resolve=>setTimeout(resolve,600))');
    const manifest=JSON.parse(await readFile(new URL('../web/admin-workbench/.vite/manifest.json',import.meta.url),'utf8')) as Record<string,{file:string}>,recovery='/workbench/app/'+manifest['src/feedback-recovery.ts']?.file,scope={principal:adminId,kind:'incident',id:incidentId,purpose:'incident-delivery-lifecycle'};
