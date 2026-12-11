@@ -246,9 +246,19 @@ test('compiled embedded login keeps one iframe during badge interaction and rene
     const a=center();await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));const b=center();
     return Math.abs(b.x-${point.x})<8&&Math.hypot(b.x-a.x,b.y-a.y)<1&&document.elementFromPoint(b.x,b.y)?.classList.contains('lanyard-interaction');})()`);
   const flipPoint=await browser.evaluate('(()=>{const r=document.querySelector(".lanyard-front").getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()') as {x:number;y:number};
-  // Deliver one short, trusted mouse tap without inserting a host round trip
-  // between press and release (the badge distinguishes taps from holds).
-  await browser.command('Input.synthesizeTapGesture',{...flipPoint,gestureSourceType:'mouse',duration:50});
+  await browser.evaluate(`(()=>{window.__longBadgeHold=new Promise(resolve=>{
+    window.addEventListener('pointerdown',down=>window.addEventListener('pointerup',up=>{
+      resolve(down.isTrusted&&up.isTrusted&&up.pointerId===down.pointerId&&up.target.hasPointerCapture(up.pointerId)&&up.timeStamp-down.timeStamp>=450);
+    },{once:true,capture:true}),{once:true,capture:true});});})()`);
+  await browser.command('Input.synthesizeTapGesture',{...flipPoint,gestureSourceType:'mouse',duration:600});
+  assert.equal(await browser.evaluate('window.__longBadgeHold'),true,'the card captured a genuine long press and release');
+  assert.equal(await browser.evaluate('document.querySelector(".lanyard-front")?.getAttribute("aria-hidden")'),'false','a long hold leaves the front visible');
+  // Hosted Windows delivered a real 50ms press with its up handler delayed by
+  // over 700ms. Keep the input timestamps and delivery interval independent.
+  const pressedAt=Date.now()/1000;
+  await browser.command('Input.dispatchMouseEvent',{type:'mousePressed',...flipPoint,button:'left',clickCount:1,timestamp:pressedAt});
+  await new Promise(resolve=>setTimeout(resolve,500));
+  await browser.command('Input.dispatchMouseEvent',{type:'mouseReleased',...flipPoint,button:'left',clickCount:1,timestamp:pressedAt+0.050});
   await browser.waitFor('document.querySelector(".lanyard-front")?.getAttribute("aria-hidden")==="true"');
   assert.equal(await browser.evaluate('document.querySelector(".lanyard-hint").getAttribute("aria-hidden")'), 'true','the front caption disappears on the back side');
   assert.equal(await browser.evaluate('window.__originalHint===document.getElementById("login-gesture")'),true,'dragging and flipping preserve the same caption element');
