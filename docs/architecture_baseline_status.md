@@ -1,5 +1,7 @@
 # Architecture Baseline Status
 
+2026-12-11 YXX当前就绪检查按[ADR-0064](../adr/0064_yxx_current_readiness_scope_v3.md)固定第三版范围（62个SQL，main `72800381`），接替[ADR-0045](../adr/0045_versioned_current_readiness_scope.md)的49文件v2；v1、v2合同与历史证据逐字节保留，仅作前身诊断。自080起新增迁移的卡同时交付下一版scope。当前结果为结构有效、未就绪，`live_authorized=false`；严格认证后继证据另见[Issue 282](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/issues/282)，不代表现场授权或Gate批准。
+
 2026-11-03 前向交付规则按 [ADR-0053](../adr/0053_mvp_delivery_and_test_policy.md) 收敛到[人工首版](../plans/mvp-release-simplification/README.md)：报修、人工处理、本人结果与必要通知。完整 P2/P3 是阶段路线，历史任务不自动增加当前前置；业务安全底线、当前阶段文件及下文旧日期事实保持。不代表人工首版已验收或获准部署。
 
 2026-10-28 PC员工媒体优化按[ADR-0050](../adr/0050_pc_media_employee_read_and_server_previews.md)前向实施：独立默认关闭的员工读取、请求级到期及服务端视频封面；H5原授权保持。实现/验证状态见[交付清单](../plans/pc-admin-electron/media-employee-read-2026-10-28.md)，不表示云端部署或Gate批准。

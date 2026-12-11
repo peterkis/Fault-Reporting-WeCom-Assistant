@@ -2,6 +2,8 @@
 
 Status: Accepted for implementation by the user's explicit repair-plan request, 2026-10-24. Local checks, strict certification, live permission and Gate approval remain separate.
 
+Successor: since 2026-12-11 the current readiness check is governed by [ADR-0064](0064_yxx_current_readiness_scope_v3.md) (scope v3, 62 SQL files). The v2 contract, JSON inputs and historical evidence of this ADR stay byte-for-byte unchanged and remain readable only as an explicit predecessor for diagnosis; they no longer prove current readiness.
+
 The current application has 49 accepted SQL files, while [ADR-0027](0027_yxx_current_readiness.md) deliberately pins an earlier 22-file combination. Its exact rejection is correct. Updating a count or accepting the directory contents would lose that boundary, so the current CLI moves to an explicit versioned successor; the predecessor inputs and historical evidence stay unchanged.
 
 ## Current contract
