@@ -4,7 +4,7 @@ import { constants, copyFileSync, lstatSync, mkdirSync, mkdtempSync, readFileSyn
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { hash, record, safeFile, slash, sourceRoot, outputPath, codeFiles, strings, git } from './common.mjs';
+import { hash, isRuntimeCodeFile, record, safeFile, slash, sourceRoot, outputPath, codeFiles, strings, git } from './common.mjs';
 import { build } from './build.mjs';
 import { verifyArtifact } from './verify-artifact.mjs';
 import { desktopIntegrationEntry, loadRoutes, select, testEnvironment, execution, type Selection } from './routing.mjs';
@@ -161,7 +161,10 @@ export function runSelection(root: string, selection: Selection, options: { refe
         .filter(relative => relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative))
         .map(slash);
       fileResult.loaded_project_files = projectLoaded;
-      if (!options.reference && projectLoaded.some(p => p.endsWith('.mts') || p.startsWith('src/') || p.startsWith('app/server/src/') || p.startsWith('shared/'))) throw new Error('MIGRATION_SOURCE_IMPLEMENTATION_LOADED: ' + entry.path);
+      // Reject source implementations in the runtime and test graph. Development
+      // tooling, including the Stylelint configuration plugin, stays in the load receipt.
+      if (!options.reference && projectLoaded.some(p => p.startsWith('src/') || p.startsWith('app/server/src/') || p.startsWith('shared/')
+        || p.endsWith('.mts') && (isRuntimeCodeFile(p) || p.startsWith('app/pc-admin/desktop/') || p.startsWith('app/h5/src/')))) throw new Error('MIGRATION_SOURCE_IMPLEMENTATION_LOADED: ' + entry.path);
       if (!options.reference && entry.mode !== 'SOURCE_HOST' && projectLoaded.some(p => /^(?:(?:app\/server\/)?(?:src|scripts)|tests)\//u.test(p))) throw new Error('MIGRATION_RUNTIME_LOADED_SOURCE: ' + entry.path);
       const requiredChildren = strings(routes.subprocesses[entry.path] ?? []).map(p => options.reference ? p : '.build/runtime/' + outputPath(p));
       if (requiredChildren.some(p => !projectLoaded.includes(p))) throw new Error('MIGRATION_SUBPROCESS_NOT_OBSERVED: ' + entry.path);

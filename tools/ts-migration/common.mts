@@ -22,8 +22,12 @@ export function relativePath(p: string): string {
 }
 export function safeFile(root: string, relative: string): string {
   const parts = relativePath(relative).split('/'); let current = root;
-  for (const part of parts) { current = path.join(current, part); if (lstatSync(current).isSymbolicLink()) throw new Error('MIGRATION_INPUT_SYMLINK: ' + relative); }
-  if (!lstatSync(current).isFile()) throw new Error('MIGRATION_NOT_FILE: ' + relative);
+  for (const [index, part] of parts.entries()) {
+    current = path.join(current, part);
+    const entry = lstatSync(current);
+    if (entry.isSymbolicLink()) throw new Error('MIGRATION_INPUT_SYMLINK: ' + relative);
+    if (index === parts.length - 1 && !entry.isFile()) throw new Error('MIGRATION_NOT_FILE: ' + relative);
+  }
   return current;
 }
 export function readJson(file: string): unknown { return JSON.parse(readFileSync(file, 'utf8')); }
@@ -53,7 +57,7 @@ export function assertProductionSources(root: string): void {
   if (git(root, ['rev-parse', '--is-shallow-repository']) !== 'false') throw new Error('MIGRATION_FULL_HISTORY_REQUIRED');
   const retired = new Set(git(root, ['log', '--format=', '--name-only', '--diff-filter=A', '--no-renames', '-z', LEGACY_POLICY_BASE + '..HEAD', '--', 'src', 'scripts', 'app/server', 'shared', 'app/pc-admin/src', 'tools', '.github/review'])
     .split('\0').map(p => logicalSource(p.trim())).filter(p => p.endsWith('.mts') && !p.endsWith('.d.mts')).map(p => p.slice(0, -4) + '.mjs'));
-  const files=workspaceFiles(root);
+  const files=workspaceFiles(root, file => isProductionSource(file) || /^(src|scripts|tools|\.github\/review)\//u.test(file));
   for (const file of files.filter(f => (isProductionSource(f)||/^(src|scripts|tools|\.github\/review)\//u.test(f)) && /\.(?:[cm]?js|[cm]?ts|jsx|tsx)$/iu.test(f))) {
     const tooling = /^(tools|\.github\/review)\//u.test(file);
     const logical=logicalSource(file);
@@ -74,8 +78,12 @@ function unwrapAssertionOperand(node: ts.Expression): ts.Expression {
 }
 const isAssertion = (node: ts.Node): node is ts.AsExpression | ts.TypeAssertion => ts.isAsExpression(node) || ts.isTypeAssertionExpression(node);
 
+export function isRuntimeCodeFile(file: string): boolean {
+  return (isProductionSource(file) || /^(src|scripts|tests|tools\/visual-regression)\//u.test(file))
+    && /\.(mjs|mts)$/u.test(file) && !file.startsWith('tests/types/') && !file.endsWith('.d.mts');
+}
 export function codeFiles(root: string): string[] {
-  return workspaceFiles(root, p => (isProductionSource(p)||/^(src|scripts|tests|tools\/visual-regression)\//u.test(p)) && /\.(mjs|mts)$/u.test(p) && !p.startsWith('tests/types/') && !p.endsWith('.d.mts'));
+  return workspaceFiles(root, isRuntimeCodeFile);
 }
 export function resources(root: string): string[] {
   const manifest = record(readJson(safeFile(root, 'tools/ts-migration/resources.json')));
