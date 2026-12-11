@@ -9,7 +9,7 @@ import { verifyArtifact } from './verify-artifact.mjs';
 import { runTests, runSelection } from './run-tests.mjs';
 import { batchSelection } from './batches.mjs';
 import { testEnvironment } from './routing.mjs';
-import {typecheckWeb} from './web.mjs';
+import {typecheckWeb,withWebTypecheckCache} from './web.mjs';
 import {designVariables,featureSyntax} from './design-system.mjs';
 
 function measured<T>(phase:string,operation:()=>T):T{
@@ -42,9 +42,7 @@ export function negativeTypes(root: string): void {
     if (bad ? !errors.some(e => e.code === 2322 && e.file?.fileName === filename) : errors.length !== 0) throw new Error('MIGRATION_NEGATIVE_TYPE_CANARY_FAILED\n' + ts.formatDiagnosticsWithColorAndContext(errors, diagnosticHost(root)));
   }
 }
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const root = sourceRoot();
-  const args = process.argv.slice(2);
+function runGate(root: string, args: string[]): void {
   if (args[0] === '--batch') {
     const id = args[1];
     if (!id || id.startsWith('--') || ![2, 4].includes(args.length) || (args.length === 4 && (args[2] !== '--report-dir' || !args[3] || args[3].startsWith('--')))) throw new Error('MIGRATION_BATCH_ARGUMENTS');
@@ -92,4 +90,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   }
   console.log(JSON.stringify({ status: 'MIGRATION_GATE_PASS', scope: action, compiler: ts.version, production_ready: false }));
   }
+}
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const root = sourceRoot();
+  withWebTypecheckCache(root, () => runGate(root, process.argv.slice(2)));
 }

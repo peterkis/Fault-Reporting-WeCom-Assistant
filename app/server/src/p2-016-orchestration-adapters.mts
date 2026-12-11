@@ -42,9 +42,6 @@ export function createP2016OrchestrationWorker({pool,identityHmacKey,notificatio
     return group;
   }};
   const journeyStore=createP2016GuidedJourneyStore({now});
-  // A ticket this transaction created is row-locked by it, so a second ticket action of the same
-  // decision (CREATE_MINIMAL_TICKET then ROUTE_SERVICE_REQUEST) reuses it instead of reporting a changed claim.
-  const createdInTransaction=new WeakMap<PostgresTransaction,Set<string>>();
   const executor=createSafeActionExecutor({intakeDecisionPort:createServiceIntakeDecisionPort(),decisionStore:decisions,communicationPort,
     manualReviewStore:{enqueue:async input=>{const review=await reviews.enqueue(input);await realtime.review({transaction:input.transaction,reviewId:review.id});return review;}},
     ticketCommandPort:{createMinimalTicket:async({transaction,intake_id,occurred_at,trace_id,lockedParents})=>{
@@ -52,10 +49,13 @@ export function createP2016OrchestrationWorker({pool,identityHmacKey,notificatio
       if(lockedParents){
         if(!lockedParents.intakes.includes(intakeId))throw new WorkerClaimChanged();
         const existing=(await transaction.query<{id:string}>('SELECT id FROM pilot_ticket.ticket WHERE source_intake_id=$1::uuid',[intakeId])).rows[0];
-        if(existing&&!lockedParents.tickets.includes(existing.id)&&!createdInTransaction.get(transaction)?.has(existing.id))throw new WorkerClaimChanged();
+        if(existing&&!lockedParents.tickets.includes(existing.id))throw new WorkerClaimChanged();
       }
       const result=await core.createForIntakeInTransaction({transaction,intakeId,occurredAt:occurred_at,traceId:trace_id});
-      if(result.created){const created=createdInTransaction.get(transaction)??new Set<string>();created.add(result.ticket.id);createdInTransaction.set(transaction,created);const event=await appendTicketEvent({transaction,ticket:result.ticket,eventType:'ticket.created',actor:{type:'SYSTEM',id:null},traceId:trace_id});
+      if(result.created){
+        // A later action in the same claim can reuse the ticket this transaction just inserted.
+        lockedParents?.tickets.push(result.ticket.id);
+        const event=await appendTicketEvent({transaction,ticket:result.ticket,eventType:'ticket.created',actor:{type:'SYSTEM',id:null},traceId:trace_id});
         await notifications.project({transaction,ticket:result.ticket,event});await realtime.ticket({transaction,ticket:result.ticket,event});}
       return result;
     }},

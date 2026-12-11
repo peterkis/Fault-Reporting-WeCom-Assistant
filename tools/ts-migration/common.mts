@@ -38,9 +38,9 @@ export function strings(value: unknown): string[] {
 export function git(root: string, args: string[]): string {
   return execFileSync('git', args, { cwd: root, encoding: 'utf8', windowsHide: true, stdio: ['ignore','pipe','pipe'], maxBuffer: GIT_MAX_BUFFER }).trim();
 }
-export function workspaceFiles(root: string): string[] {
+export function workspaceFiles(root: string, include?: (file: string) => boolean): string[] {
   const raw = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { cwd: root, encoding: 'utf8', windowsHide: true, maxBuffer: GIT_MAX_BUFFER });
-  return [...new Set(raw.split('\0').filter(Boolean))].filter(p => existsSync(path.join(root, p))).sort();
+  return [...new Set(raw.split('\0').filter(Boolean))].filter(p => (!include || include(p)) && existsSync(path.join(root, p))).sort();
 }
 // T00 was independently reviewed and merged; current policy edits cannot silently
 // grow the set of JavaScript files grandfathered into the migration.
@@ -75,7 +75,7 @@ function unwrapAssertionOperand(node: ts.Expression): ts.Expression {
 const isAssertion = (node: ts.Node): node is ts.AsExpression | ts.TypeAssertion => ts.isAsExpression(node) || ts.isTypeAssertionExpression(node);
 
 export function codeFiles(root: string): string[] {
-  return workspaceFiles(root).filter(p => (isProductionSource(p)||/^(src|scripts|tests|tools\/visual-regression)\//u.test(p)) && /\.(mjs|mts)$/u.test(p) && !p.startsWith('tests/types/') && !p.endsWith('.d.mts'));
+  return workspaceFiles(root, p => (isProductionSource(p)||/^(src|scripts|tests|tools\/visual-regression)\//u.test(p)) && /\.(mjs|mts)$/u.test(p) && !p.startsWith('tests/types/') && !p.endsWith('.d.mts'));
 }
 export function resources(root: string): string[] {
   const manifest = record(readJson(safeFile(root, 'tools/ts-migration/resources.json')));
@@ -220,7 +220,7 @@ export function mappings(root: string): { source: string; path: string; kind: Ou
   return [...outputs.values()].sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
 }
 export function inputs(root: string): FileDigest[] {
-  const files = workspaceFiles(root).filter(p => isProductionSource(p) || /^(src|scripts|tests|contracts|database\/migrations|config_examples|tools\/ts-migration|web\/p2-(workbench|reporter)|app\/pc-admin)\//u.test(p)
+  const files = workspaceFiles(root, p => isProductionSource(p) || /^(src|scripts|tests|contracts|database\/migrations|config_examples|tools\/ts-migration|web\/p2-(workbench|reporter)|app\/pc-admin)\//u.test(p)
     || p.startsWith('tools/visual-regression/') || isH5ProductionInput(p) || CONFIGS.includes(p as typeof CONFIGS[number]) || ['package.json','package-lock.json','.env.example','.gitattributes'].includes(p)
     || p.startsWith('plans/typescript-migration/') || p.startsWith('.github/workflows/') || p.startsWith('.github/actions/') || p === 'plans/testing-policy.json'
     || ['plans/yxx-current-readiness-scope.json', 'plans/yxx-current-readiness-acceptance.json', 'plans/yxx-current-readiness-scope.v2.json', 'plans/yxx-current-readiness-acceptance.v2.json', 'plans/yxx-current-readiness-scope.v3.json', 'plans/yxx-current-readiness-acceptance.v3.json', 'plans/yxx-ss-009-acceptance.json', '.github/review/pr21-evidence-exceptions.json',
@@ -253,15 +253,17 @@ export function program(root: string, name: string): ts.Program {
   const locked = record(readJson(safeFile(root, 'package.json'))), dev = record(locked.devDependencies);
   if (dev.typescript !== ts.version || typeof dev['@types/node'] !== 'string' || !/^24\.\d+\.\d+$/u.test(dev['@types/node']) || typeof dev['@types/pg'] !== 'string' || !/^8\.\d+\.\d+$/u.test(dev['@types/pg'])) throw new Error('MIGRATION_COMPILER_VERSION_MISMATCH');
   const p = parsedConfig(root, name); const result = ts.createProgram(p.fileNames, p.options);
-  const typed = workspaceFiles(root).filter(f => name === 'tsconfig.tools.json' ? /^tools\/ts-migration\/.+\.mts$/u.test(f)
+  const typed = workspaceFiles(root, f => name === 'tsconfig.tools.json' ? /^tools\/ts-migration\/.+\.mts$/u.test(f)
     : name === 'tsconfig.type-tests.json' ? /^tests\/types\/.+\.mts$/u.test(f)
     : (isProductionSource(f)||/^(src|scripts|tests|tools\/visual-regression)\//u.test(f)) && f.endsWith('.mts') && !f.startsWith('tests/types/'));
   if (!typed.length) throw new Error('MIGRATION_EMPTY_PROGRAM: ' + name);
+  const configuredFiles = new Set(p.fileNames.map(slash));
   for (const f of typed) {
-    if (!result.getSourceFile(slash(path.join(root, f))) || !p.fileNames.some(input => slash(input) === slash(path.join(root, f)))) throw new Error('MIGRATION_UNCHECKED_TARGET: ' + f);
+    const filename = slash(path.join(root, f));
+    if (!result.getSourceFile(filename) || !configuredFiles.has(filename)) throw new Error('MIGRATION_UNCHECKED_TARGET: ' + f);
   }
   if (name === 'tsconfig.type-tests.json') {
-    for (const f of workspaceFiles(root).filter(f => /^contracts\/.+\.d\.(?:ts|mts)$/u.test(f))) {
+    for (const f of workspaceFiles(root, f => /^contracts\/.+\.d\.(?:ts|mts)$/u.test(f))) {
       if (!result.getSourceFile(slash(path.join(root, f)))) throw new Error('MIGRATION_UNCHECKED_CONTRACT: ' + f);
     }
   }

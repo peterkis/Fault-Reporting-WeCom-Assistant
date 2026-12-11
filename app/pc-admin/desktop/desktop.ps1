@@ -1,7 +1,8 @@
 param(
   [ValidateSet('Env','Setup','Check','Build','Dev','Package','Test','Integration')][string]$Action='Env',
   [string]$ServerOrigin,
-  [string]$Profile='development'
+  [string]$Profile='development',
+  [string]$CurrentShardReport
 )
 $ErrorActionPreference='Stop'
 $desktopRoot=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../..'))
@@ -78,7 +79,12 @@ try{
   }
   if($Action -eq 'Integration'){
     $env:WECOM_DESKTOP_INTEGRATION='true'
-    Invoke-DesktopNode @('--test','--test-reporter=tap','--test-concurrency=1',(Join-Path $desktopRoot '.build/runtime/tests/pc-admin-electron.browser.test.mjs'))
+    if($CurrentShardReport){
+      # Full CI needs the routed per-file receipts for Electron and both graphics tests.
+      Invoke-DesktopNode @((Join-Path $desktopRoot '.build/tools/run-tests.mjs'),'--current-full','--shard','windows','--report-dir',$CurrentShardReport)
+    }else{
+      Invoke-DesktopNode @('--test','--test-reporter=tap','--test-concurrency=1',(Join-Path $desktopRoot '.build/runtime/tests/pc-admin-electron.browser.test.mjs'))
+    }
     return
   }
   if(-not $ServerOrigin){throw 'DESKTOP_SERVER_ORIGIN_REQUIRED'}

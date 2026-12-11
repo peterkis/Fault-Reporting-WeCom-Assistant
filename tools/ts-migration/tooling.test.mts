@@ -12,7 +12,7 @@ import { build,buildSyntaxEvidence,strictTypeProof } from './build.mjs';
 import { verifyArtifact,runtimeOutputInventory } from './verify-artifact.mjs';
 import { GIT_MAX_BUFFER, cleanGenerated, controlledBuildRoot, program, sourceRoot, workspaceFiles,runNode,git as runGit,hash,record } from './common.mjs';
 import {checkCompiledSyntax} from './syntax-check.mjs';
-import {typecheckWeb,finalizeDesktopLogin} from './web.mjs';
+import {typecheckWeb,withWebTypecheckCache,finalizeDesktopLogin} from './web.mjs';
 import {ownedSpawnSync,launchOwnedProcess} from './owned-process.mjs';
 import {cssGate} from './gate.mjs';
 
@@ -212,7 +212,11 @@ test('T01 build and negative checks run on an owned full clone, never on user so
       alter(root,source,readFileSync(path.join(root,source),'utf8')+'\n// changed input\n',()=>assert.throws(()=>verifyArtifact(root),/MIGRATION_INPUT_DRIFT/u));
     });
     await t.test('PC source relocation preserves strict checking and complete source coverage',()=>{
-      alter(root,'app/pc-admin/src/migration-layout-probe.ts','export const checked: string = 42;\n',()=>assert.throws(()=>typecheckWeb(root)));
+      const probe='app/pc-admin/src/migration-layout-probe.ts';
+      withWebTypecheckCache(root,()=>{
+        alter(root,probe,'export const checked: string = "valid";\n',()=>typecheckWeb(root));
+        alter(root,probe,'export const checked: string = 42;\n',()=>assert.throws(()=>typecheckWeb(root),/TS2322/u));
+      });
       // Outside tsconfig.include: a valid TS file must still be rejected as unchecked.
       alter(root,'app/pc-admin/migration-layout-probe.ts','export const checked: string = "synthetic";\n',()=>assert.throws(()=>typecheckWeb(root),/WEB01_UNCHECKED_SOURCE/u));
       alter(root,'app/pc-admin/src/unimported-layout-probe.mts','export const checked = "synthetic";\n',()=>assert.throws(()=>program(root,'tsconfig.migration.json'),/MIGRATION_UNCHECKED_TARGET/u));

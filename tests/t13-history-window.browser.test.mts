@@ -32,10 +32,13 @@ test('production keyset pages retain at most 200 of 205 real serial responsibili
    // Card 34B: the chain enriches the 「处理记录」 timeline. Its oldest-first keyset pages are read in the background up to the same
    // bound as before (ten pages of 20, 200 of the 205 real facts); the timeline's own 「显示更早的记录」 pages its newest-first records.
    await browser.waitFor("Boolean(document.querySelector('#detail-title'))");
+   const earlier='[data-action=view-earlier-records]',recordCount="document.querySelectorAll('.activity-list [data-record-id]').length";
+   await browser.waitFor(`Boolean(document.querySelector(${JSON.stringify(earlier)}))`);
    for(let guard=0;guard<20;guard++){
-    const more=await browser.evaluate("Boolean(document.querySelector('[data-action=view-earlier-records]'))");if(!more)break;
-    await browser.waitFor("document.querySelector('[data-action=view-earlier-records]')?.disabled===false||!document.querySelector('[data-action=view-earlier-records]')");
-    await browser.evaluate("document.querySelector('[data-action=view-earlier-records]')?.click()");await browser.waitFor("!document.querySelector('[data-action=view-earlier-records]')?.disabled");
+    if(!await browser.evaluate(`Boolean(document.querySelector(${JSON.stringify(earlier)}))`))break;
+    const before=Number(await browser.evaluate(recordCount));
+    await clickWorkbenchControl(browser,earlier);
+    await browser.waitFor(`${recordCount}>${before}`);
    }
    assert.equal(await browser.evaluate("Boolean(document.querySelector('[data-action=view-earlier-records]'))"),false,'every timeline record is loaded');
    await browser.waitFor("document.querySelectorAll('.activity-list [data-assignment-history-row]').length===200");

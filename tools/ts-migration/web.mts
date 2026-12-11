@@ -1,11 +1,43 @@
 import path from 'node:path';
-import {writeFileSync,readFileSync,existsSync} from 'node:fs';
-import {execFileSync} from 'node:child_process';
+import {writeFileSync,readFileSync,existsSync,mkdtempSync,rmSync,rmdirSync} from 'node:fs';
+import {execFileSync,spawnSync} from 'node:child_process';
+import {tmpdir} from 'node:os';
 import {brotliCompressSync,constants,gzipSync,gunzipSync} from 'node:zlib';
 import {controlledBuildRoot,runNode,outputFiles,record,hash,safeFile,workspaceFiles,slash,isH5ProductionInput,h5OutputFiles,h5StartupMetrics} from './common.mjs';
 type WebProject = 'app/pc-admin' | 'app/h5';
 const ENV_ASSET=/^assets\/login-environment-v1-[A-Za-z0-9_-]+\.pmrem$/u;
 const BRAND_ASSET=/^assets\/yixiaoxiu-(?:logo|favicon)-[A-Za-z0-9_-]+\.svg$/u;
+const typecheckProjects = ['pc', 'h5', 'desktop'] as const;
+type TypecheckProject = typeof typecheckProjects[number];
+let activeTypecheck: {root: string; directory: string} | undefined;
+
+// The synchronous gate checks these projects before each independent emit. Only
+// TypeScript's own incremental state is shared, for the lifetime of this gate.
+export function withWebTypecheckCache<T>(root: string, run: () => T): T {
+  const directory = mkdtempSync(path.join(tmpdir(), 'migration-web-types-'));
+  const previous = activeTypecheck;
+  activeTypecheck = {root, directory};
+  try { return run(); }
+  finally {
+    activeTypecheck = previous;
+    for (const name of typecheckProjects) rmSync(path.join(directory, name + '.tsbuildinfo'), {force:true});
+    rmdirSync(directory);
+  }
+}
+
+function checkedFiles(root: string, project: TypecheckProject, args: string[]): Set<string> {
+  const cache = activeTypecheck?.root === root ? activeTypecheck.directory : undefined;
+  const incremental = cache ? ['--incremental', '--tsBuildInfoFile', path.join(cache, project + '.tsbuildinfo')] : [];
+  const result = spawnSync(process.execPath, [...args, ...incremental, '--listFiles'], {
+    cwd:root, encoding:'utf8', windowsHide:true, maxBuffer:16 * 1024 * 1024,
+  });
+  if (result.error) throw result.error;
+  if (result.status !== 0) {
+    const diagnostics = result.stdout.split(/\r?\n/u).filter(line => !path.isAbsolute(line) || /error TS\d+:/u.test(line));
+    throw new Error('MIGRATION_COMMAND_FAILED: ' + result.status + '\n' + diagnostics.join('\n') + result.stderr);
+  }
+  return new Set(result.stdout.trimEnd().split(/\r?\n/u).map(slash));
+}
 function typecheckProject(root:string,relative:WebProject):void {
   const project=path.join(root,relative),code=relative==='app/h5'?'H5':'WEB01';
   const declared=record(JSON.parse(readFileSync(safeFile(project,'package.json'),'utf8')) as unknown);
@@ -22,21 +54,20 @@ function typecheckProject(root:string,relative:WebProject):void {
   // are also checked by the existing strict root type program with skipLibCheck=false.
   if(options.noCheck||['noImplicitAny','strictNullChecks',...(relative==='app/h5'?['strictFunctionTypes','strictBindCallApply','strictPropertyInitialization','noImplicitThis','alwaysStrict']:[])].some(k=>options[k]===false))throw new Error(code+'_TYPE_BYPASS');
   const args=[path.join(root,'node_modules/typescript-web/bin/tsc'),'-p',path.join(project,'tsconfig.json')];
-  runNode(root,args);
-  const checked=new Set(execFileSync(process.execPath,[...args,'--listFilesOnly'],{cwd:root,encoding:'utf8',windowsHide:true}).split(/\r?\n/u).map(slash));
-  const sources=workspaceFiles(root).filter(f=>relative==='app/h5'?isH5ProductionInput(f)&&/\.(mts|ts|tsx)$/u.test(f):/^app\/pc-admin\/(?!desktop\/).+\.(mts|ts|tsx)$/u.test(f));
+  const checked=checkedFiles(root,relative==='app/h5'?'h5':'pc',args);
+  const sources=workspaceFiles(root, f=>relative==='app/h5'?isH5ProductionInput(f)&&/\.(mts|ts|tsx)$/u.test(f):/^app\/pc-admin\/(?!desktop\/).+\.(mts|ts|tsx)$/u.test(f));
   if(!sources.length||relative==='app/h5'&&!sources.some(f=>f.startsWith('app/h5/src/'))||sources.some(f=>!checked.has(slash(path.join(root,f)))))throw new Error(code+'_UNCHECKED_SOURCE');
 }
 export function typecheckH5(root:string):void { typecheckProject(root,'app/h5'); }
 export function typecheckDesktop(root:string):void {
-  const sources=workspaceFiles(root).filter(file=>/^app\/pc-admin\/desktop\/.+\.(?:mts|cts)$/u.test(file));
+  const sources=workspaceFiles(root, file=>/^app\/pc-admin\/desktop\/.+\.(?:mts|cts)$/u.test(file));
   if(!sources.length)return;
   const config=path.join(root,'app/pc-admin/desktop/tsconfig.json');if(!existsSync(config))throw Error('DESKTOP_TYPES_CONFIG_MISSING');
-  const args=[path.join(root,'node_modules/typescript/bin/tsc'),'-p',config,'--noEmit'];runNode(root,args);
+  const args=[path.join(root,'node_modules/typescript/bin/tsc'),'-p',config,'--noEmit'];
   const effective=record(record(JSON.parse(execFileSync(process.execPath,[...args,'--showConfig'],{cwd:root,encoding:'utf8',windowsHide:true}))).compilerOptions);
   for(const key of ['strict','noUncheckedIndexedAccess','exactOptionalPropertyTypes','useUnknownInCatchVariables','noEmitOnError'])if(effective[key]!==true)throw Error('DESKTOP_STRICT_FLAG_REQUIRED:'+key);
   if(effective.noCheck||effective.skipLibCheck)throw Error('DESKTOP_TYPE_BYPASS');
-  const checked=new Set(execFileSync(process.execPath,[...args,'--listFilesOnly'],{cwd:root,encoding:'utf8',windowsHide:true}).split(/\r?\n/u).map(slash));
+  const checked=checkedFiles(root,'desktop',args);
   if(sources.some(file=>!checked.has(slash(path.join(root,file)))))throw Error('DESKTOP_UNCHECKED_SOURCE');
 }
 export function typecheckWeb(root:string):void { typecheckProject(root,'app/pc-admin'); typecheckH5(root); typecheckDesktop(root); }
