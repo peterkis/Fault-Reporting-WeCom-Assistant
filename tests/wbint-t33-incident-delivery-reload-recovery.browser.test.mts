@@ -31,6 +31,16 @@ for(const source of ['observer','peer','retained'] as const)test(`T33 ${source==
    await tab.evaluate('document.querySelector('+JSON.stringify(root+' [data-action="submit-incident-delivery-control"]')+').click()');await tab.waitFor('Boolean(globalThis.__t33PeerCommand?.client_command_id)');
    await browser.waitFor('Boolean(document.querySelector('+JSON.stringify(root+' [data-action="check-incident-delivery-operation"]')+'))');
    const command=record(await tab.evaluate('globalThis.__t33PeerCommand')),id=text(command.client_command_id);
+   if(source==='retained'){
+    // Hold only the live list response. Session, Incident and per-route
+    // authorization reads still go to the server during receipt reconciliation.
+    await browser.evaluate(`(()=>{const read=window.fetch.bind(window),list=${JSON.stringify('/api/incidents/'+incidentId+'/notifications')};
+      const gate=new Promise(resolve=>{window.__releaseT33List=resolve;});
+      window.fetch=async(input,options)=>{const response=await read(input,options);
+        if(new URL(input instanceof Request?input.url:String(input),location.href).pathname===list){window.__t33ListHeld=true;await gate;}
+        return response;};document.querySelector('[data-action=refresh-incident]').click();})()`);
+    await browser.waitFor('window.__t33ListHeld===true');
+   }
    if(source!=='peer'){
     await browser.evaluate(`(()=>{const read=fetch;fetch=(path,options)=>String(path).endsWith('/notification-commands/${id}')?Promise.resolve(Response.json({incident_id:${JSON.stringify(incidentId)},client_command_id:${JSON.stringify(id)},state:'FAILED',error:{code:'P2_012_VERSION_CONFLICT',retryable:false}})):read(path,options);})()`);
     await browser.command('Page.bringToFront');
@@ -39,11 +49,11 @@ for(const source of ['observer','peer','retained'] as const)test(`T33 ${source==
    }else{await tab.evaluate('globalThis.__t33Reject()');}
    await browser.waitFor('!document.querySelector('+JSON.stringify(root+' [data-action="check-incident-delivery-operation"]')+')');await browser.evaluate('new Promise(resolve=>setTimeout(resolve,600))');
    const manifest=JSON.parse(await readFile(new URL('../web/admin-workbench/.vite/manifest.json',import.meta.url),'utf8')) as Record<string,{file:string}>,recovery='/workbench/app/'+manifest['src/feedback-recovery.ts']?.file,scope={principal:adminId,kind:'incident',id:incidentId,purpose:'incident-delivery-lifecycle'};
-   await tab.waitFor(`(async()=>{const store=await import(${JSON.stringify(recovery)}),copy=await store.openDraft(${JSON.stringify(scope)});return copy.handle.operation===null;})()`);
+   await tab.waitFor(`(async()=>{const store=await import(${JSON.stringify(recovery)}),copy=await store.openDraft(${JSON.stringify(scope)},{restore:false});return copy.handle.operation===null;})()`);
    const saved=await tab.evaluate(`(async()=>{const store=await import(${JSON.stringify(recovery)}),copy=await store.openDraft(${JSON.stringify(scope)});return {text:copy.text,operation:copy.handle.operation};})()`) as {text:string|null;operation:unknown};
    assert.ok(saved.text);const copy=JSON.parse(saved.text) as {value:{deliveryId:string;reason:string};pending:unknown};assert.equal(copy.value.deliveryId,deliveryId);assert.equal(copy.value.reason,'OPERATOR_VERIFIED_DELIVERY');assert.equal(copy.pending,null);assert.equal(saved.operation,null);
    if(source==='retained')assert.equal(await browser.evaluate('document.querySelector('+JSON.stringify(root+' .workbench-select[data-field-label="选择通知路"] select')+')?.value'),siblingId);
-  }finally{await browser.evaluate('globalThis.__restoreT33ObserverTimer?.()');await tab.close();}
+  }finally{await browser.evaluate('globalThis.__releaseT33List?.();globalThis.__restoreT33ObserverTimer?.()');await tab.close();}
  },{draftRecovery:true});
 });
 
