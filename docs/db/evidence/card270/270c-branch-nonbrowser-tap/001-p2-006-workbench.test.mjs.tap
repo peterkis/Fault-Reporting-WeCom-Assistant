@@ -1,0 +1,179 @@
+TAP version 13
+# Subtest: workbench schemas parse and OpenAPI 3.1 exposes every implemented route
+ok 1 - workbench schemas parse and OpenAPI 3.1 exposes every implemented route
+  ---
+  duration_ms: 0.763708
+  type: 'test'
+  ...
+# Subtest: opaque cursor round-trips normalized timestamp and session id
+ok 2 - opaque cursor round-trips normalized timestamp and session id
+  ---
+  duration_ms: 0.590458
+  type: 'test'
+  ...
+# Subtest: opaque cursor rejects malformed, oversized, and structurally extended values
+ok 3 - opaque cursor rejects malformed, oversized, and structurally extended values
+  ---
+  duration_ms: 0.266958
+  type: 'test'
+  ...
+# Subtest: disabled query service performs zero database and authorization calls
+ok 4 - disabled query service performs zero database and authorization calls
+  ---
+  duration_ms: 0.3625
+  type: 'test'
+  ...
+# Subtest: list SQL applies authorization in WHERE before keyset ORDER BY and LIMIT
+ok 5 - list SQL applies authorization in WHERE before keyset ORDER BY and LIMIT
+  ---
+  duration_ms: 0.20875
+  type: 'test'
+  ...
+# Subtest: query page limit and state filters fail closed
+ok 6 - query page limit and state filters fail closed
+  ---
+  duration_ms: 0.087084
+  type: 'test'
+  ...
+# Subtest: real item query construction preserves normal time ordering and safe sequence ordering in both directions
+ok 7 - real item query construction preserves normal time ordering and safe sequence ordering in both directions
+  ---
+  duration_ms: 0.353958
+  type: 'test'
+  ...
+# Subtest: HTTP server construction fails when authentication port is absent
+ok 8 - HTTP server construction fails when authentication port is absent
+  ---
+  duration_ms: 0.156042
+  type: 'test'
+  ...
+# Subtest: HTTP API rejects unauthenticated and expired contexts without fallback
+ok 9 - HTTP API rejects unauthenticated and expired contexts without fallback
+  ---
+  duration_ms: 16.238291
+  type: 'test'
+  ...
+# Subtest: catalog serializes final proof and principal lookup outcomes at the public HTTP boundary
+ok 10 - catalog serializes final proof and principal lookup outcomes at the public HTTP boundary
+  ---
+  duration_ms: 21.655458
+  type: 'test'
+  ...
+# Subtest: Cookie writes require exact origin, same-site context, constant-time CSRF and matching idempotency
+ok 11 - Cookie writes require exact origin, same-site context, constant-time CSRF and matching idempotency
+  ---
+  duration_ms: 8.48175
+  type: 'test'
+  ...
+# Subtest: Bearer mode requires Authorization header and tokens in query are forbidden
+ok 12 - Bearer mode requires Authorization header and tokens in query are forbidden
+  ---
+  duration_ms: 1.460833
+  type: 'test'
+  ...
+# Subtest: HTTP security headers contain strict CSP without inline or eval and no wildcard CORS
+ok 13 - HTTP security headers contain strict CSP without inline or eval and no wildcard CORS
+  ---
+  duration_ms: 0.828625
+  type: 'test'
+  ...
+# Subtest: non-JSON and oversized write bodies are rejected with stable public errors
+ok 14 - non-JSON and oversized write bodies are rejected with stable public errors
+  ---
+  duration_ms: 1.521708
+  type: 'test'
+  ...
+# Subtest: command facade delegates frozen control and communication ports without sender access
+ok 15 - command facade delegates frozen control and communication ports without sender access
+  ---
+  duration_ms: 0.392958
+  type: 'test'
+  ...
+# Subtest: retiring the reference UI creates no Workbench database migration or preview command
+ok 16 - retiring the reference UI creates no Workbench database migration or preview command
+  ---
+  duration_ms: 0.173042
+  type: 'test'
+  ...
+# Subtest: SSE pre-stream HTTP 503 bodies validate against the route OpenAPI response
+ok 17 - SSE pre-stream HTTP 503 bodies validate against the route OpenAPI response
+  ---
+  duration_ms: 39.608417
+  type: 'test'
+  ...
+# Subtest: conversation list SQL preserves a typed denial, maps storage timeouts to 503 and other failures to 500
+ok 18 - conversation list SQL preserves a typed denial, maps storage timeouts to 503 and other failures to 500
+  ---
+  duration_ms: 0.247584
+  type: 'test'
+  ...
+# Subtest: employee media verification keeps typed denials and reports database timeouts before headers
+ok 19 - employee media verification keeps typed denials and reports database timeouts before headers
+  ---
+  duration_ms: 4.619917
+  type: 'test'
+  ...
+# Subtest: every authenticated dispatcher rule binds the original Cookie unless it names a specific mutation and reason
+ok 20 - every authenticated dispatcher rule binds the original Cookie unless it names a specific mutation and reason
+  ---
+  duration_ms: 138.583792
+  type: 'test'
+  ...
+# Subtest: employee media GET and HEAD recheck the bound Cookie before a pre-header storage response
+    # Subtest: GET active
+    ok 1 - GET active
+      ---
+      duration_ms: 1.346667
+      type: 'test'
+      ...
+    # Subtest: GET revoked
+    ok 2 - GET revoked
+      ---
+      duration_ms: 0.874125
+      type: 'test'
+      ...
+    # Subtest: HEAD active
+    ok 3 - HEAD active
+      ---
+      duration_ms: 0.807959
+      type: 'test'
+      ...
+    # Subtest: HEAD revoked
+    ok 4 - HEAD revoked
+      ---
+      duration_ms: 0.660375
+      type: 'test'
+      ...
+    1..4
+ok 21 - employee media GET and HEAD recheck the bound Cookie before a pre-header storage response
+  ---
+  duration_ms: 4.167708
+  type: 'test'
+  ...
+# Subtest: legacy list limits bind the same SQL page size for all accepted integer spellings
+ok 22 - legacy list limits bind the same SQL page size for all accepted integer spellings
+  ---
+  duration_ms: 0.384375
+  type: 'test'
+  ...
+# Subtest: legacy reporter timeline rejects either order of a repeated cursor or limit before calling the timeline
+ok 23 - legacy reporter timeline rejects either order of a repeated cursor or limit before calling the timeline
+  ---
+  duration_ms: 7.823583
+  type: 'test'
+  ...
+# Subtest: source-group list rechecks ADMIN before returning a failed required lookup
+ok 24 - source-group list rechecks ADMIN before returning a failed required lookup
+  ---
+  duration_ms: 1.090709
+  type: 'test'
+  ...
+1..24
+# tests 28
+# suites 0
+# pass 28
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 359.3005

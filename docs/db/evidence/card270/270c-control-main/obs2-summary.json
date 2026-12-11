@@ -1,0 +1,7776 @@
+[
+ {
+  "run": "000",
+  "failed": false,
+  "marks_ms": {
+   "launched": -1679,
+   "nav-new-report-1": -929,
+   "revoke": -148,
+   "revoke-done": -145,
+   "reload": -115,
+   "restore": 0,
+   "restore-done": 1,
+   "nav-final-ticket": 134
+  },
+  "drafts_at_end": {
+   "drafts": [
+    {
+     "id": "01a26274-5017-72d2-865a-69dcc8849bfe",
+     "purpose": "internal-note"
+    }
+   ],
+   "operations": []
+  },
+  "events": [
+   {
+    "k": "board",
+    "t0_ms": -1610,
+    "end_ms": -1570,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1609,
+    "end_ms": -1567,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1610,
+    "end_ms": -1567,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1518,
+    "end_ms": -1492,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1518,
+    "end_ms": -1492,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1517,
+    "end_ms": -1491,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1486,
+    "end_ms": -1471,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1486,
+    "end_ms": -1468,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1486,
+    "end_ms": -1466,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1037,
+    "end_ms": -1006,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1038,
+    "end_ms": -1004,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1037,
+    "end_ms": -999,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -996,
+    "end_ms": -982,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -996,
+    "end_ms": -980,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -996,
+    "end_ms": -977,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -224,
+    "end_ms": -195,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -224,
+    "end_ms": -194,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -224,
+    "end_ms": -173,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "idb-delete",
+    "key": "[\"01a26274-4fe8-7286-9de4-2a78577debad\",\"intake\",\"00000000-0000-4000-8000-000000000072\",\"manual-report\"]",
+    "t_ms": -80
+   },
+   {
+    "k": "bc",
+    "ch": "wecom-workbench-drafts-v1",
+    "m": {
+     "principal": "01a26274-4fe8-7286-9de4-2a78577debad",
+     "kind": "intake",
+     "id": "00000000-0000-4000-8000-000000000072",
+     "purpose": "manual-report",
+     "reason": "revoked"
+    },
+    "t_ms": -78
+   },
+   {
+    "k": "bc",
+    "ch": "wecom-workbench-drafts-v1",
+    "m": {
+     "principal": "01a26274-4fe8-7286-9de4-2a78577debad",
+     "kind": "intake",
+     "id": "00000000-0000-4000-8000-000000000072",
+     "purpose": "manual-report",
+     "reason": "revoked"
+    },
+    "t_ms": -47
+   },
+   {
+    "k": "board",
+    "t0_ms": -55,
+    "end_ms": -43,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "bc",
+    "ch": "wecom-workbench-drafts-v1",
+    "m": {
+     "principal": "01a26274-4fe8-7286-9de4-2a78577debad",
+     "kind": "intake",
+     "id": "00000000-0000-4000-8000-000000000072",
+     "purpose": "manual-report",
+     "reason": "revoked"
+    },
+    "t_ms": -39
+   },
+   {
+    "k": "board",
+    "t0_ms": -54,
+    "end_ms": -24,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -39,
+    "end_ms": -24,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -54,
+    "end_ms": -23,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 201,
+    "end_ms": 232,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 201,
+    "end_ms": 251,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 201,
+    "end_ms": 268,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 270,
+    "end_ms": 291,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 270,
+    "end_ms": 292,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   }
+  ]
+ },
+ {
+  "run": "001",
+  "failed": false,
+  "marks_ms": {
+   "launched": -1638,
+   "nav-new-report-1": -890,
+   "revoke": -113,
+   "revoke-done": -112,
+   "reload": -86,
+   "restore": 0,
+   "restore-done": 2,
+   "nav-final-ticket": 143
+  },
+  "drafts_at_end": {
+   "drafts": [
+    {
+     "id": "01a26274-664b-7fc3-a60d-9c46beccbc84",
+     "purpose": "internal-note"
+    }
+   ],
+   "operations": []
+  },
+  "events": [
+   {
+    "k": "board",
+    "t0_ms": -1566,
+    "end_ms": -1525,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1566,
+    "end_ms": -1525,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1566,
+    "end_ms": -1525,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1480,
+    "end_ms": -1441,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1480,
+    "end_ms": -1441,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1480,
+    "end_ms": -1441,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1434,
+    "end_ms": -1417,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1434,
+    "end_ms": -1414,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1434,
+    "end_ms": -1406,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -982,
+    "end_ms": -949,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -982,
+    "end_ms": -946,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -982,
+    "end_ms": -942,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -938,
+    "end_ms": -920,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -938,
+    "end_ms": -917,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -938,
+    "end_ms": -913,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -189,
+    "end_ms": -161,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -189,
+    "end_ms": -144,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -189,
+    "end_ms": -143,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "idb-delete",
+    "key": "[\"01a26274-661c-7481-bb38-eda00e605997\",\"intake\",\"00000000-0000-4000-8000-000000000072\",\"manual-report\"]",
+    "t_ms": -49
+   },
+   {
+    "k": "bc",
+    "ch": "wecom-workbench-drafts-v1",
+    "m": {
+     "principal": "01a26274-661c-7481-bb38-eda00e605997",
+     "kind": "intake",
+     "id": "00000000-0000-4000-8000-000000000072",
+     "purpose": "manual-report",
+     "reason": "revoked"
+    },
+    "t_ms": -49
+   },
+   {
+    "k": "bc",
+    "ch": "wecom-workbench-drafts-v1",
+    "m": {
+     "principal": "01a26274-661c-7481-bb38-eda00e605997",
+     "kind": "intake",
+     "id": "00000000-0000-4000-8000-000000000072",
+     "purpose": "manual-report",
+     "reason": "revoked"
+    },
+    "t_ms": -16
+   },
+   {
+    "k": "board",
+    "t0_ms": -27,
+    "end_ms": -12,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -26,
+    "end_ms": 2,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -26,
+    "end_ms": 25,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 403,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 205,
+    "end_ms": 230,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 205,
+    "end_ms": 266,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 205,
+    "end_ms": 267,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 270,
+    "end_ms": 292,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 270,
+    "end_ms": 295,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   }
+  ]
+ },
+ {
+  "run": "002",
+  "failed": true,
+  "marks_ms": {
+   "launched": -1630,
+   "nav-new-report-1": -886,
+   "revoke": -107,
+   "revoke-done": -105,
+   "reload": -72,
+   "restore": 0,
+   "restore-done": 3,
+   "nav-final-ticket": 143
+  },
+  "drafts_at_end": {
+   "drafts": [],
+   "operations": []
+  },
+  "events": [
+   {
+    "k": "board",
+    "t0_ms": -1558,
+    "end_ms": -1514,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1558,
+    "end_ms": -1513,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1558,
+    "end_ms": -1513,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1470,
+    "end_ms": -1444,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1470,
+    "end_ms": -1444,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1470,
+    "end_ms": -1444,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1439,
+    "end_ms": -1424,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1439,
+    "end_ms": -1421,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1439,
+    "end_ms": -1417,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -974,
+    "end_ms": -941,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -974,
+    "end_ms": -937,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -974,
+    "end_ms": -933,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -929,
+    "end_ms": -909,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -929,
+    "end_ms": -906,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -929,
+    "end_ms": -900,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -182,
+    "end_ms": -155,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -182,
+    "end_ms": -147,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -182,
+    "end_ms": -147,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "idb-delete",
+    "key": "[\"01a26274-7c59-7905-a720-c79fbce3a68a\",\"intake\",\"00000000-0000-4000-8000-000000000072\",\"manual-report\"]",
+    "t_ms": -32
+   },
+   {
+    "k": "bc",
+    "ch": "wecom-workbench-drafts-v1",
+    "m": {
+     "principal": "01a26274-7c59-7905-a720-c79fbce3a68a",
+     "kind": "intake",
+     "id": "00000000-0000-4000-8000-000000000072",
+     "purpose": "manual-report",
+     "reason": "revoked"
+    },
+    "t_ms": -31
+   },
+   {
+    "k": "bc",
+    "ch": "wecom-workbench-drafts-v1",
+    "m": {
+     "principal": "01a26274-7c59-7905-a720-c79fbce3a68a",
+     "kind": "intake",
+     "id": "00000000-0000-4000-8000-000000000072",
+     "purpose": "manual-report",
+     "reason": "revoked"
+    },
+    "t_ms": -1
+   },
+   {
+    "k": "board",
+    "t0_ms": -12,
+    "end_ms": 4,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 403,
+    "body": {
+     "error": {
+      "code": "P2_016_SCOPE_SNAPSHOT_CHANGED",
+      "retryable": true
+     }
+    },
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "idb-delete",
+    "key": "[\"01a26274-7c59-7905-a720-c79fbce3a68a\",\"ticket\",\"01a26274-7c8a-7440-b995-4fd6233a797c\",\"internal-note\"]",
+    "t_ms": 8
+   },
+   {
+    "k": "bc",
+    "ch": "wecom-workbench-drafts-v1",
+    "m": {
+     "principal": "01a26274-7c59-7905-a720-c79fbce3a68a",
+     "reason": "revoked"
+    },
+    "t_ms": 9
+   },
+   {
+    "k": "board",
+    "t0_ms": 207,
+    "end_ms": 237,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 206,
+    "end_ms": 241,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 207,
+    "end_ms": 275,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 292,
+    "end_ms": 316,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 292,
+    "end_ms": 319,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 292,
+    "end_ms": 321,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 5334,
+    "end_ms": 5366,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": 5334,
+    "end_ms": 5369,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": 5334,
+    "end_ms": 5375,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": 10390,
+    "end_ms": 10423,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": 10390,
+    "end_ms": 10428,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": 10390,
+    "end_ms": 10431,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": 15443,
+    "end_ms": 15474,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": 15443,
+    "end_ms": 15478,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": 15443,
+    "end_ms": 15482,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": 20496,
+    "end_ms": 20530,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": 20496,
+    "end_ms": 20535,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": 20496,
+    "end_ms": 20539,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": 25553,
+    "end_ms": 25583,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": 25553,
+    "end_ms": 25588,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": 25553,
+    "end_ms": 25592,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   }
+  ]
+ },
+ {
+  "run": "003",
+  "failed": false,
+  "marks_ms": {
+   "launched": -1649,
+   "nav-new-report-1": -884,
+   "revoke": -112,
+   "revoke-done": -110,
+   "reload": -78,
+   "restore": 0,
+   "restore-done": 1,
+   "nav-final-ticket": 139
+  },
+  "drafts_at_end": {
+   "drafts": [
+    {
+     "id": "01a26275-043b-7617-9b9c-85323bb0ea11",
+     "purpose": "internal-note"
+    }
+   ],
+   "operations": []
+  },
+  "events": [
+   {
+    "k": "board",
+    "t0_ms": -1555,
+    "end_ms": -1518,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1555,
+    "end_ms": -1518,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1554,
+    "end_ms": -1515,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1468,
+    "end_ms": -1445,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1468,
+    "end_ms": -1440,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1468,
+    "end_ms": -1439,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1434,
+    "end_ms": -1420,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1434,
+    "end_ms": -1417,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1434,
+    "end_ms": -1415,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -987,
+    "end_ms": -953,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -987,
+    "end_ms": -949,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -987,
+    "end_ms": -945,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -940,
+    "end_ms": -922,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -940,
+    "end_ms": -919,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -940,
+    "end_ms": -915,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -187,
+    "end_ms": -161,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -187,
+    "end_ms": -145,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -187,
+    "end_ms": -144,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "idb-delete",
+    "key": "[\"01a26275-040d-7095-be78-e91b26c4bd35\",\"intake\",\"00000000-0000-4000-8000-000000000072\",\"manual-report\"]",
+    "t_ms": -37
+   },
+   {
+    "k": "bc",
+    "ch": "wecom-workbench-drafts-v1",
+    "m": {
+     "principal": "01a26275-040d-7095-be78-e91b26c4bd35",
+     "kind": "intake",
+     "id": "00000000-0000-4000-8000-000000000072",
+     "purpose": "manual-report",
+     "reason": "revoked"
+    },
+    "t_ms": -37
+   },
+   {
+    "k": "bc",
+    "ch": "wecom-workbench-drafts-v1",
+    "m": {
+     "principal": "01a26275-040d-7095-be78-e91b26c4bd35",
+     "kind": "intake",
+     "id": "00000000-0000-4000-8000-000000000072",
+     "purpose": "manual-report",
+     "reason": "revoked"
+    },
+    "t_ms": -7
+   },
+   {
+    "k": "board",
+    "t0_ms": -18,
+    "end_ms": -5,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -17,
+    "end_ms": 15,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 403,
+    "body": {
+     "error": {
+      "code": "P2_016_SCOPE_SNAPSHOT_CHANGED",
+      "retryable": true
+     }
+    },
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -17,
+    "end_ms": 16,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 409,
+    "body": {
+     "error": {
+      "code": "P2_016_VERSION_CONFLICT",
+      "retryable": false
+     }
+    },
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 203,
+    "end_ms": 229,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 203,
+    "end_ms": 233,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 203,
+    "end_ms": 263,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 280,
+    "end_ms": 297,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 280,
+    "end_ms": 300,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 280,
+    "end_ms": 303,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   }
+  ]
+ },
+ {
+  "run": "004",
+  "failed": false,
+  "marks_ms": {
+   "launched": -1641,
+   "nav-new-report-1": -901,
+   "revoke": -122,
+   "revoke-done": -119,
+   "reload": -84,
+   "restore": 0,
+   "restore-done": 2,
+   "nav-final-ticket": 138
+  },
+  "drafts_at_end": {
+   "drafts": [
+    {
+     "id": "01a26275-19c1-7f36-800a-697e3debea80",
+     "purpose": "internal-note"
+    }
+   ],
+   "operations": []
+  },
+  "events": [
+   {
+    "k": "board",
+    "t0_ms": -1572,
+    "end_ms": -1534,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1572,
+    "end_ms": -1533,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1572,
+    "end_ms": -1519,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1488,
+    "end_ms": -1463,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1488,
+    "end_ms": -1463,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1488,
+    "end_ms": -1452,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1445,
+    "end_ms": -1431,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1445,
+    "end_ms": -1427,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1445,
+    "end_ms": -1423,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -984,
+    "end_ms": -950,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -984,
+    "end_ms": -947,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -984,
+    "end_ms": -943,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -939,
+    "end_ms": -919,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -939,
+    "end_ms": -919,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -939,
+    "end_ms": -914,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -198,
+    "end_ms": -174,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -198,
+    "end_ms": -157,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -198,
+    "end_ms": -157,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "idb-delete",
+    "key": "[\"01a26275-1993-7ecd-bfb8-9f36d2821fcf\",\"intake\",\"00000000-0000-4000-8000-000000000072\",\"manual-report\"]",
+    "t_ms": -44
+   },
+   {
+    "k": "bc",
+    "ch": "wecom-workbench-drafts-v1",
+    "m": {
+     "principal": "01a26275-1993-7ecd-bfb8-9f36d2821fcf",
+     "kind": "intake",
+     "id": "00000000-0000-4000-8000-000000000072",
+     "purpose": "manual-report",
+     "reason": "revoked"
+    },
+    "t_ms": -44
+   },
+   {
+    "k": "bc",
+    "ch": "wecom-workbench-drafts-v1",
+    "m": {
+     "principal": "01a26275-1993-7ecd-bfb8-9f36d2821fcf",
+     "kind": "intake",
+     "id": "00000000-0000-4000-8000-000000000072",
+     "purpose": "manual-report",
+     "reason": "revoked"
+    },
+    "t_ms": -9
+   },
+   {
+    "k": "board",
+    "t0_ms": -24,
+    "end_ms": -9,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -24,
+    "end_ms": 17,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -23,
+    "end_ms": 18,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 403,
+    "body": {
+     "error": {
+      "code": "P2_016_SCOPE_SNAPSHOT_CHANGED",
+      "retryable": true
+     }
+    },
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 188,
+    "end_ms": 214,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 188,
+    "end_ms": 218,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 188,
+    "end_ms": 243,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 263,
+    "end_ms": 284,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 263,
+    "end_ms": 289,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 263,
+    "end_ms": 291,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   }
+  ]
+ },
+ {
+  "run": "005",
+  "failed": false,
+  "marks_ms": {
+   "launched": -1623,
+   "nav-new-report-1": -881,
+   "revoke": -108,
+   "revoke-done": -106,
+   "reload": -75,
+   "restore": 0,
+   "restore-done": 2,
+   "nav-final-ticket": 140
+  },
+  "drafts_at_end": {
+   "drafts": [
+    {
+     "id": "01a26275-2f6b-7896-a85f-99531aa2218e",
+     "purpose": "internal-note"
+    }
+   ],
+   "operations": []
+  },
+  "events": [
+   {
+    "k": "board",
+    "t0_ms": -1552,
+    "end_ms": -1509,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1552,
+    "end_ms": -1509,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1552,
+    "end_ms": -1508,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1466,
+    "end_ms": -1442,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1466,
+    "end_ms": -1442,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1466,
+    "end_ms": -1439,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1436,
+    "end_ms": -1421,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1436,
+    "end_ms": -1419,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1436,
+    "end_ms": -1417,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -961,
+    "end_ms": -928,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -961,
+    "end_ms": -925,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -961,
+    "end_ms": -921,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -917,
+    "end_ms": -899,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -917,
+    "end_ms": -896,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -916,
+    "end_ms": -893,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -184,
+    "end_ms": -155,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -184,
+    "end_ms": -140,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -184,
+    "end_ms": -140,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "idb-delete",
+    "key": "[\"01a26275-2f3d-7553-b576-afd9b0eac938\",\"intake\",\"00000000-0000-4000-8000-000000000072\",\"manual-report\"]",
+    "t_ms": -36
+   },
+   {
+    "k": "bc",
+    "ch": "wecom-workbench-drafts-v1",
+    "m": {
+     "principal": "01a26275-2f3d-7553-b576-afd9b0eac938",
+     "kind": "intake",
+     "id": "00000000-0000-4000-8000-000000000072",
+     "purpose": "manual-report",
+     "reason": "revoked"
+    },
+    "t_ms": -35
+   },
+   {
+    "k": "bc",
+    "ch": "wecom-workbench-drafts-v1",
+    "m": {
+     "principal": "01a26275-2f3d-7553-b576-afd9b0eac938",
+     "kind": "intake",
+     "id": "00000000-0000-4000-8000-000000000072",
+     "purpose": "manual-report",
+     "reason": "revoked"
+    },
+    "t_ms": -5
+   },
+   {
+    "k": "board",
+    "t0_ms": -15,
+    "end_ms": -3,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -15,
+    "end_ms": 13,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -15,
+    "end_ms": 13,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 409,
+    "body": {
+     "error": {
+      "code": "P2_016_VERSION_CONFLICT",
+      "retryable": false
+     }
+    },
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 204,
+    "end_ms": 227,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 204,
+    "end_ms": 230,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 204,
+    "end_ms": 263,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 266,
+    "end_ms": 287,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 266,
+    "end_ms": 287,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   }
+  ]
+ },
+ {
+  "run": "006",
+  "failed": false,
+  "marks_ms": {
+   "launched": -1640,
+   "nav-new-report-1": -905,
+   "revoke": -136,
+   "revoke-done": -134,
+   "reload": -100,
+   "restore": 0,
+   "restore-done": 1,
+   "nav-final-ticket": 139
+  },
+  "drafts_at_end": {
+   "drafts": [
+    {
+     "id": "01a26275-44fa-7817-8d0c-f40096cc4037",
+     "purpose": "internal-note"
+    }
+   ],
+   "operations": []
+  },
+  "events": [
+   {
+    "k": "board",
+    "t0_ms": -1571,
+    "end_ms": -1533,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1571,
+    "end_ms": -1521,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1571,
+    "end_ms": -1520,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1489,
+    "end_ms": -1454,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1489,
+    "end_ms": -1450,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1489,
+    "end_ms": -1450,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1443,
+    "end_ms": -1423,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1443,
+    "end_ms": -1422,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1443,
+    "end_ms": -1418,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -976,
+    "end_ms": -949,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -977,
+    "end_ms": -946,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -976,
+    "end_ms": -942,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -938,
+    "end_ms": -920,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -938,
+    "end_ms": -918,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -938,
+    "end_ms": -915,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -211,
+    "end_ms": -185,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -212,
+    "end_ms": -185,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -211,
+    "end_ms": -161,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "idb-delete",
+    "key": "[\"01a26275-44cc-701c-a00d-208ae11d16a5\",\"intake\",\"00000000-0000-4000-8000-000000000072\",\"manual-report\"]",
+    "t_ms": -62
+   },
+   {
+    "k": "bc",
+    "ch": "wecom-workbench-drafts-v1",
+    "m": {
+     "principal": "01a26275-44cc-701c-a00d-208ae11d16a5",
+     "kind": "intake",
+     "id": "00000000-0000-4000-8000-000000000072",
+     "purpose": "manual-report",
+     "reason": "revoked"
+    },
+    "t_ms": -62
+   },
+   {
+    "k": "board",
+    "t0_ms": -40,
+    "end_ms": -26,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "bc",
+    "ch": "wecom-workbench-drafts-v1",
+    "m": {
+     "principal": "01a26275-44cc-701c-a00d-208ae11d16a5",
+     "kind": "intake",
+     "id": "00000000-0000-4000-8000-000000000072",
+     "purpose": "manual-report",
+     "reason": "revoked"
+    },
+    "t_ms": -19
+   },
+   {
+    "k": "board",
+    "t0_ms": -40,
+    "end_ms": 0,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -40,
+    "end_ms": 1,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -19,
+    "end_ms": 1,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 202,
+    "end_ms": 226,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 202,
+    "end_ms": 246,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 202,
+    "end_ms": 264,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 266,
+    "end_ms": 287,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 266,
+    "end_ms": 289,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   }
+  ]
+ },
+ {
+  "run": "007",
+  "failed": false,
+  "marks_ms": {
+   "launched": -1618,
+   "nav-new-report-1": -883,
+   "revoke": -106,
+   "revoke-done": -104,
+   "reload": -71,
+   "restore": 0,
+   "restore-done": 3,
+   "nav-final-ticket": 142
+  },
+  "drafts_at_end": {
+   "drafts": [
+    {
+     "id": "01a26275-5aa5-700a-8fd8-3f09e9bdc8e0",
+     "purpose": "internal-note"
+    }
+   ],
+   "operations": []
+  },
+  "events": [
+   {
+    "k": "board",
+    "t0_ms": -1544,
+    "end_ms": -1503,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1544,
+    "end_ms": -1501,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1544,
+    "end_ms": -1500,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1456,
+    "end_ms": -1431,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1456,
+    "end_ms": -1431,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1456,
+    "end_ms": -1430,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1423,
+    "end_ms": -1407,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1423,
+    "end_ms": -1401,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1423,
+    "end_ms": -1400,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -949,
+    "end_ms": -916,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -949,
+    "end_ms": -913,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -949,
+    "end_ms": -908,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -904,
+    "end_ms": -885,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -904,
+    "end_ms": -883,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -904,
+    "end_ms": -873,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -183,
+    "end_ms": -156,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -183,
+    "end_ms": -139,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -183,
+    "end_ms": -138,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "idb-delete",
+    "key": "[\"01a26275-5a76-7b2c-b11d-df5fd75230eb\",\"intake\",\"00000000-0000-4000-8000-000000000072\",\"manual-report\"]",
+    "t_ms": -37
+   },
+   {
+    "k": "bc",
+    "ch": "wecom-workbench-drafts-v1",
+    "m": {
+     "principal": "01a26275-5a76-7b2c-b11d-df5fd75230eb",
+     "kind": "intake",
+     "id": "00000000-0000-4000-8000-000000000072",
+     "purpose": "manual-report",
+     "reason": "revoked"
+    },
+    "t_ms": -36
+   },
+   {
+    "k": "bc",
+    "ch": "wecom-workbench-drafts-v1",
+    "m": {
+     "principal": "01a26275-5a76-7b2c-b11d-df5fd75230eb",
+     "kind": "intake",
+     "id": "00000000-0000-4000-8000-000000000072",
+     "purpose": "manual-report",
+     "reason": "revoked"
+    },
+    "t_ms": -2
+   },
+   {
+    "k": "board",
+    "t0_ms": -13,
+    "end_ms": 1,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 189,
+    "end_ms": 220,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 189,
+    "end_ms": 221,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 189,
+    "end_ms": 253,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 270,
+    "end_ms": 293,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 270,
+    "end_ms": 296,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 270,
+    "end_ms": 300,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   }
+  ]
+ },
+ {
+  "run": "008",
+  "failed": false,
+  "marks_ms": {
+   "launched": -1676,
+   "nav-new-report-1": -906,
+   "revoke": -125,
+   "revoke-done": -123,
+   "reload": -90,
+   "restore": 0,
+   "restore-done": 2,
+   "nav-final-ticket": 143
+  },
+  "drafts_at_end": {
+   "drafts": [
+    {
+     "id": "01a26275-705b-7097-bed4-1d8507a073b8",
+     "purpose": "internal-note"
+    }
+   ],
+   "operations": []
+  },
+  "events": [
+   {
+    "k": "board",
+    "t0_ms": -1603,
+    "end_ms": -1569,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1603,
+    "end_ms": -1551,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1603,
+    "end_ms": -1551,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1550,
+    "end_ms": -1515,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1550,
+    "end_ms": -1515,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1550,
+    "end_ms": -1514,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1491,
+    "end_ms": -1475,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1491,
+    "end_ms": -1472,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1491,
+    "end_ms": -1470,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1018,
+    "end_ms": -985,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1019,
+    "end_ms": -981,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1018,
+    "end_ms": -977,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -973,
+    "end_ms": -955,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -973,
+    "end_ms": -952,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -973,
+    "end_ms": -948,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -203,
+    "end_ms": -175,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -203,
+    "end_ms": -159,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -203,
+    "end_ms": -159,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "idb-delete",
+    "key": "[\"01a26275-702d-73d1-9ae9-51da59626e6e\",\"intake\",\"00000000-0000-4000-8000-000000000072\",\"manual-report\"]",
+    "t_ms": -55
+   },
+   {
+    "k": "bc",
+    "ch": "wecom-workbench-drafts-v1",
+    "m": {
+     "principal": "01a26275-702d-73d1-9ae9-51da59626e6e",
+     "kind": "intake",
+     "id": "00000000-0000-4000-8000-000000000072",
+     "purpose": "manual-report",
+     "reason": "revoked"
+    },
+    "t_ms": -54
+   },
+   {
+    "k": "board",
+    "t0_ms": -32,
+    "end_ms": -22,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "bc",
+    "ch": "wecom-workbench-drafts-v1",
+    "m": {
+     "principal": "01a26275-702d-73d1-9ae9-51da59626e6e",
+     "kind": "intake",
+     "id": "00000000-0000-4000-8000-000000000072",
+     "purpose": "manual-report",
+     "reason": "revoked"
+    },
+    "t_ms": -18
+   },
+   {
+    "k": "board",
+    "t0_ms": -32,
+    "end_ms": -1,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -32,
+    "end_ms": -1,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -17,
+    "end_ms": -1,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 208,
+    "end_ms": 238,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 207,
+    "end_ms": 241,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 208,
+    "end_ms": 265,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 282,
+    "end_ms": 301,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 281,
+    "end_ms": 303,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 282,
+    "end_ms": 312,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   }
+  ]
+ },
+ {
+  "run": "009",
+  "failed": false,
+  "marks_ms": {
+   "launched": -1635,
+   "nav-new-report-1": -895,
+   "revoke": -110,
+   "revoke-done": -108,
+   "reload": -74,
+   "restore": 0,
+   "restore-done": 2,
+   "nav-final-ticket": 141
+  },
+  "drafts_at_end": {
+   "drafts": [
+    {
+     "id": "01a26275-8606-71b5-bca8-a764297a4c21",
+     "purpose": "internal-note"
+    }
+   ],
+   "operations": []
+  },
+  "events": [
+   {
+    "k": "board",
+    "t0_ms": -1561,
+    "end_ms": -1523,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1561,
+    "end_ms": -1520,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1561,
+    "end_ms": -1520,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1473,
+    "end_ms": -1447,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1473,
+    "end_ms": -1447,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1473,
+    "end_ms": -1444,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1438,
+    "end_ms": -1423,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1438,
+    "end_ms": -1421,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1438,
+    "end_ms": -1415,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -968,
+    "end_ms": -936,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -969,
+    "end_ms": -932,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -968,
+    "end_ms": -928,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -923,
+    "end_ms": -905,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -923,
+    "end_ms": -903,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -923,
+    "end_ms": -900,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -188,
+    "end_ms": -159,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -188,
+    "end_ms": -143,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -188,
+    "end_ms": -142,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "idb-delete",
+    "key": "[\"01a26275-85d8-75d5-b02f-311c7de74984\",\"intake\",\"00000000-0000-4000-8000-000000000072\",\"manual-report\"]",
+    "t_ms": -39
+   },
+   {
+    "k": "bc",
+    "ch": "wecom-workbench-drafts-v1",
+    "m": {
+     "principal": "01a26275-85d8-75d5-b02f-311c7de74984",
+     "kind": "intake",
+     "id": "00000000-0000-4000-8000-000000000072",
+     "purpose": "manual-report",
+     "reason": "revoked"
+    },
+    "t_ms": -38
+   },
+   {
+    "k": "bc",
+    "ch": "wecom-workbench-drafts-v1",
+    "m": {
+     "principal": "01a26275-85d8-75d5-b02f-311c7de74984",
+     "kind": "intake",
+     "id": "00000000-0000-4000-8000-000000000072",
+     "purpose": "manual-report",
+     "reason": "revoked"
+    },
+    "t_ms": -6
+   },
+   {
+    "k": "bc",
+    "ch": "wecom-workbench-drafts-v1",
+    "m": {
+     "principal": "01a26275-85d8-75d5-b02f-311c7de74984",
+     "kind": "intake",
+     "id": "00000000-0000-4000-8000-000000000072",
+     "purpose": "manual-report",
+     "reason": "revoked"
+    },
+    "t_ms": -4
+   },
+   {
+    "k": "board",
+    "t0_ms": -14,
+    "end_ms": -1,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 204,
+    "end_ms": 230,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 204,
+    "end_ms": 233,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 204,
+    "end_ms": 264,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 281,
+    "end_ms": 300,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 281,
+    "end_ms": 302,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 281,
+    "end_ms": 307,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   }
+  ]
+ },
+ {
+  "run": "010",
+  "failed": false,
+  "marks_ms": {
+   "launched": -1665,
+   "nav-new-report-1": -899,
+   "revoke": -130,
+   "revoke-done": -127,
+   "reload": -94,
+   "restore": 0,
+   "restore-done": 2,
+   "nav-final-ticket": 142
+  },
+  "drafts_at_end": {
+   "drafts": [
+    {
+     "id": "01a26275-9b98-75b6-ae66-37c9c91b34a4",
+     "purpose": "internal-note"
+    }
+   ],
+   "operations": []
+  },
+  "events": [
+   {
+    "k": "board",
+    "t0_ms": -1580,
+    "end_ms": -1543,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1580,
+    "end_ms": -1543,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1581,
+    "end_ms": -1543,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1496,
+    "end_ms": -1472,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1496,
+    "end_ms": -1470,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1496,
+    "end_ms": -1465,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1461,
+    "end_ms": -1447,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1461,
+    "end_ms": -1444,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1461,
+    "end_ms": -1441,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1001,
+    "end_ms": -967,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1001,
+    "end_ms": -964,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1000,
+    "end_ms": -960,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -955,
+    "end_ms": -937,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -955,
+    "end_ms": -935,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -955,
+    "end_ms": -930,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -205,
+    "end_ms": -179,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -205,
+    "end_ms": -163,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -205,
+    "end_ms": -163,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "idb-delete",
+    "key": "[\"01a26275-9b6a-74a2-84ea-9d0d9d2d7907\",\"intake\",\"00000000-0000-4000-8000-000000000072\",\"manual-report\"]",
+    "t_ms": -57
+   },
+   {
+    "k": "bc",
+    "ch": "wecom-workbench-drafts-v1",
+    "m": {
+     "principal": "01a26275-9b6a-74a2-84ea-9d0d9d2d7907",
+     "kind": "intake",
+     "id": "00000000-0000-4000-8000-000000000072",
+     "purpose": "manual-report",
+     "reason": "revoked"
+    },
+    "t_ms": -56
+   },
+   {
+    "k": "bc",
+    "ch": "wecom-workbench-drafts-v1",
+    "m": {
+     "principal": "01a26275-9b6a-74a2-84ea-9d0d9d2d7907",
+     "kind": "intake",
+     "id": "00000000-0000-4000-8000-000000000072",
+     "purpose": "manual-report",
+     "reason": "revoked"
+    },
+    "t_ms": -24
+   },
+   {
+    "k": "board",
+    "t0_ms": -34,
+    "end_ms": -19,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -34,
+    "end_ms": 2,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -34,
+    "end_ms": 2,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 205,
+    "end_ms": 231,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 205,
+    "end_ms": 263,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 205,
+    "end_ms": 264,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 282,
+    "end_ms": 304,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 282,
+    "end_ms": 304,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 282,
+    "end_ms": 309,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   }
+  ]
+ },
+ {
+  "run": "011",
+  "failed": false,
+  "marks_ms": {
+   "launched": -1632,
+   "nav-new-report-1": -881,
+   "revoke": -109,
+   "revoke-done": -107,
+   "reload": -79,
+   "restore": 0,
+   "restore-done": 1,
+   "nav-final-ticket": 145
+  },
+  "drafts_at_end": {
+   "drafts": [
+    {
+     "id": "01a26275-b147-7bad-9e10-e004fe78cab5",
+     "purpose": "internal-note"
+    }
+   ],
+   "operations": []
+  },
+  "events": [
+   {
+    "k": "board",
+    "t0_ms": -1561,
+    "end_ms": -1527,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1561,
+    "end_ms": -1477,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1561,
+    "end_ms": -1477,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1476,
+    "end_ms": -1452,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1476,
+    "end_ms": -1451,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1476,
+    "end_ms": -1451,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1445,
+    "end_ms": -1431,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1445,
+    "end_ms": -1427,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1445,
+    "end_ms": -1423,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -982,
+    "end_ms": -948,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -982,
+    "end_ms": -944,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -982,
+    "end_ms": -940,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -936,
+    "end_ms": -918,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -936,
+    "end_ms": -915,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -936,
+    "end_ms": -911,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -187,
+    "end_ms": -159,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -187,
+    "end_ms": -142,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -186,
+    "end_ms": -142,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "idb-delete",
+    "key": "[\"01a26275-b119-793e-b671-edfe17887421\",\"intake\",\"00000000-0000-4000-8000-000000000072\",\"manual-report\"]",
+    "t_ms": -43
+   },
+   {
+    "k": "bc",
+    "ch": "wecom-workbench-drafts-v1",
+    "m": {
+     "principal": "01a26275-b119-793e-b671-edfe17887421",
+     "kind": "intake",
+     "id": "00000000-0000-4000-8000-000000000072",
+     "purpose": "manual-report",
+     "reason": "revoked"
+    },
+    "t_ms": -43
+   },
+   {
+    "k": "bc",
+    "ch": "wecom-workbench-drafts-v1",
+    "m": {
+     "principal": "01a26275-b119-793e-b671-edfe17887421",
+     "kind": "intake",
+     "id": "00000000-0000-4000-8000-000000000072",
+     "purpose": "manual-report",
+     "reason": "revoked"
+    },
+    "t_ms": -11
+   },
+   {
+    "k": "board",
+    "t0_ms": -21,
+    "end_ms": -10,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -21,
+    "end_ms": 2,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 208,
+    "end_ms": 236,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 208,
+    "end_ms": 242,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 208,
+    "end_ms": 267,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 263,
+    "end_ms": 294,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 263,
+    "end_ms": 295,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   }
+  ]
+ },
+ {
+  "run": "012",
+  "failed": false,
+  "marks_ms": {
+   "launched": -1663,
+   "nav-new-report-1": -931,
+   "revoke": -157,
+   "revoke-done": -155,
+   "reload": -122,
+   "restore": 0,
+   "restore-done": 1,
+   "nav-final-ticket": 125
+  },
+  "drafts_at_end": {
+   "drafts": [
+    {
+     "id": "01a26275-c6cc-7e76-bbbb-0fa0afe2167f",
+     "purpose": "internal-note"
+    }
+   ],
+   "operations": []
+  },
+  "events": [
+   {
+    "k": "board",
+    "t0_ms": -1594,
+    "end_ms": -1558,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1595,
+    "end_ms": -1555,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1595,
+    "end_ms": -1515,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1505,
+    "end_ms": -1480,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1505,
+    "end_ms": -1480,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1504,
+    "end_ms": -1477,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1473,
+    "end_ms": -1458,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1473,
+    "end_ms": -1456,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1473,
+    "end_ms": -1454,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -997,
+    "end_ms": -963,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -997,
+    "end_ms": -960,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -996,
+    "end_ms": -956,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -951,
+    "end_ms": -932,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -951,
+    "end_ms": -932,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -951,
+    "end_ms": -928,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -232,
+    "end_ms": -208,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -232,
+    "end_ms": -201,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -232,
+    "end_ms": -182,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "idb-delete",
+    "key": "[\"01a26275-c69e-7f1b-99a4-a39e0b93d08c\",\"intake\",\"00000000-0000-4000-8000-000000000072\",\"manual-report\"]",
+    "t_ms": -86
+   },
+   {
+    "k": "bc",
+    "ch": "wecom-workbench-drafts-v1",
+    "m": {
+     "principal": "01a26275-c69e-7f1b-99a4-a39e0b93d08c",
+     "kind": "intake",
+     "id": "00000000-0000-4000-8000-000000000072",
+     "purpose": "manual-report",
+     "reason": "revoked"
+    },
+    "t_ms": -85
+   },
+   {
+    "k": "board",
+    "t0_ms": -62,
+    "end_ms": -38,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "bc",
+    "ch": "wecom-workbench-drafts-v1",
+    "m": {
+     "principal": "01a26275-c69e-7f1b-99a4-a39e0b93d08c",
+     "kind": "intake",
+     "id": "00000000-0000-4000-8000-000000000072",
+     "purpose": "manual-report",
+     "reason": "revoked"
+    },
+    "t_ms": -34
+   },
+   {
+    "k": "board",
+    "t0_ms": -61,
+    "end_ms": -16,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -61,
+    "end_ms": -15,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -33,
+    "end_ms": -15,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 189,
+    "end_ms": 218,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 189,
+    "end_ms": 219,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 189,
+    "end_ms": 251,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 254,
+    "end_ms": 289,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 254,
+    "end_ms": 289,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 254,
+    "end_ms": 293,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   }
+  ]
+ },
+ {
+  "run": "013",
+  "failed": false,
+  "marks_ms": {
+   "launched": -1638,
+   "nav-new-report-1": -902,
+   "revoke": -126,
+   "revoke-done": -124,
+   "reload": -92,
+   "restore": 0,
+   "restore-done": 2,
+   "nav-final-ticket": 146
+  },
+  "drafts_at_end": {
+   "drafts": [
+    {
+     "id": "01a26275-dc61-77f6-a35c-4a8e2f545157",
+     "purpose": "internal-note"
+    }
+   ],
+   "operations": []
+  },
+  "events": [
+   {
+    "k": "board",
+    "t0_ms": -1564,
+    "end_ms": -1523,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1565,
+    "end_ms": -1523,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1564,
+    "end_ms": -1523,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1467,
+    "end_ms": -1444,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1468,
+    "end_ms": -1441,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1467,
+    "end_ms": -1439,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1436,
+    "end_ms": -1420,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1436,
+    "end_ms": -1418,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1436,
+    "end_ms": -1415,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -971,
+    "end_ms": -939,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -971,
+    "end_ms": -936,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -971,
+    "end_ms": -932,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -927,
+    "end_ms": -909,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -928,
+    "end_ms": -907,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -927,
+    "end_ms": -904,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -200,
+    "end_ms": -171,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -201,
+    "end_ms": -170,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -200,
+    "end_ms": -149,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "idb-delete",
+    "key": "[\"01a26275-dc32-7466-95b4-a54d540e9dbb\",\"intake\",\"00000000-0000-4000-8000-000000000072\",\"manual-report\"]",
+    "t_ms": -52
+   },
+   {
+    "k": "bc",
+    "ch": "wecom-workbench-drafts-v1",
+    "m": {
+     "principal": "01a26275-dc32-7466-95b4-a54d540e9dbb",
+     "kind": "intake",
+     "id": "00000000-0000-4000-8000-000000000072",
+     "purpose": "manual-report",
+     "reason": "revoked"
+    },
+    "t_ms": -52
+   },
+   {
+    "k": "bc",
+    "ch": "wecom-workbench-drafts-v1",
+    "m": {
+     "principal": "01a26275-dc32-7466-95b4-a54d540e9dbb",
+     "kind": "intake",
+     "id": "00000000-0000-4000-8000-000000000072",
+     "purpose": "manual-report",
+     "reason": "revoked"
+    },
+    "t_ms": -19
+   },
+   {
+    "k": "board",
+    "t0_ms": -32,
+    "end_ms": -18,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -31,
+    "end_ms": -3,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -31,
+    "end_ms": 14,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 208,
+    "end_ms": 232,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 207,
+    "end_ms": 258,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 208,
+    "end_ms": 263,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 266,
+    "end_ms": 285,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 266,
+    "end_ms": 297,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   }
+  ]
+ },
+ {
+  "run": "014",
+  "failed": false,
+  "marks_ms": {
+   "launched": -1636,
+   "nav-new-report-1": -876,
+   "revoke": -106,
+   "revoke-done": -104,
+   "reload": -72,
+   "restore": 0,
+   "restore-done": 2,
+   "nav-final-ticket": 140
+  },
+  "drafts_at_end": {
+   "drafts": [
+    {
+     "id": "01a26275-f216-70a2-a642-1cf877b5bff5",
+     "purpose": "internal-note"
+    }
+   ],
+   "operations": []
+  },
+  "events": [
+   {
+    "k": "board",
+    "t0_ms": -1560,
+    "end_ms": -1526,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1560,
+    "end_ms": -1476,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1560,
+    "end_ms": -1476,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1475,
+    "end_ms": -1450,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1475,
+    "end_ms": -1450,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1475,
+    "end_ms": -1449,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1441,
+    "end_ms": -1426,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1441,
+    "end_ms": -1424,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1441,
+    "end_ms": -1423,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -979,
+    "end_ms": -945,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -979,
+    "end_ms": -941,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -979,
+    "end_ms": -937,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -933,
+    "end_ms": -914,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -933,
+    "end_ms": -911,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -932,
+    "end_ms": -909,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -184,
+    "end_ms": -157,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -184,
+    "end_ms": -140,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -184,
+    "end_ms": -140,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "idb-delete",
+    "key": "[\"01a26275-f1e7-718a-b46a-83aaeb11234c\",\"intake\",\"00000000-0000-4000-8000-000000000072\",\"manual-report\"]",
+    "t_ms": -36
+   },
+   {
+    "k": "bc",
+    "ch": "wecom-workbench-drafts-v1",
+    "m": {
+     "principal": "01a26275-f1e7-718a-b46a-83aaeb11234c",
+     "kind": "intake",
+     "id": "00000000-0000-4000-8000-000000000072",
+     "purpose": "manual-report",
+     "reason": "revoked"
+    },
+    "t_ms": -36
+   },
+   {
+    "k": "bc",
+    "ch": "wecom-workbench-drafts-v1",
+    "m": {
+     "principal": "01a26275-f1e7-718a-b46a-83aaeb11234c",
+     "kind": "intake",
+     "id": "00000000-0000-4000-8000-000000000072",
+     "purpose": "manual-report",
+     "reason": "revoked"
+    },
+    "t_ms": -3
+   },
+   {
+    "k": "board",
+    "t0_ms": -13,
+    "end_ms": -1,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -13,
+    "end_ms": 14,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -13,
+    "end_ms": 14,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 409,
+    "body": {
+     "error": {
+      "code": "P2_016_VERSION_CONFLICT",
+      "retryable": false
+     }
+    },
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 189,
+    "end_ms": 218,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 189,
+    "end_ms": 242,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 189,
+    "end_ms": 248,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 268,
+    "end_ms": 290,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 268,
+    "end_ms": 293,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 268,
+    "end_ms": 296,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   }
+  ]
+ },
+ {
+  "run": "015",
+  "failed": false,
+  "marks_ms": {
+   "launched": -1634,
+   "nav-new-report-1": -886,
+   "revoke": -107,
+   "revoke-done": -105,
+   "reload": -71,
+   "restore": 0,
+   "restore-done": 3,
+   "nav-final-ticket": 138
+  },
+  "drafts_at_end": {
+   "drafts": [
+    {
+     "id": "01a26276-079e-7aa2-809d-9c23204ab7a4",
+     "purpose": "internal-note"
+    }
+   ],
+   "operations": []
+  },
+  "events": [
+   {
+    "k": "board",
+    "t0_ms": -1564,
+    "end_ms": -1520,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1564,
+    "end_ms": -1520,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1564,
+    "end_ms": -1520,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1478,
+    "end_ms": -1453,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1478,
+    "end_ms": -1452,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1478,
+    "end_ms": -1450,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1446,
+    "end_ms": -1431,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1446,
+    "end_ms": -1429,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1446,
+    "end_ms": -1424,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -961,
+    "end_ms": -927,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -962,
+    "end_ms": -923,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -961,
+    "end_ms": -918,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -914,
+    "end_ms": -895,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -914,
+    "end_ms": -892,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -914,
+    "end_ms": -886,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -183,
+    "end_ms": -156,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -184,
+    "end_ms": -139,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -183,
+    "end_ms": -139,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "idb-delete",
+    "key": "[\"01a26276-0770-762c-9c81-4374b2424694\",\"intake\",\"00000000-0000-4000-8000-000000000072\",\"manual-report\"]",
+    "t_ms": -36
+   },
+   {
+    "k": "bc",
+    "ch": "wecom-workbench-drafts-v1",
+    "m": {
+     "principal": "01a26276-0770-762c-9c81-4374b2424694",
+     "kind": "intake",
+     "id": "00000000-0000-4000-8000-000000000072",
+     "purpose": "manual-report",
+     "reason": "revoked"
+    },
+    "t_ms": -35
+   },
+   {
+    "k": "bc",
+    "ch": "wecom-workbench-drafts-v1",
+    "m": {
+     "principal": "01a26276-0770-762c-9c81-4374b2424694",
+     "kind": "intake",
+     "id": "00000000-0000-4000-8000-000000000072",
+     "purpose": "manual-report",
+     "reason": "revoked"
+    },
+    "t_ms": -3
+   },
+   {
+    "k": "board",
+    "t0_ms": -13,
+    "end_ms": 1,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 201,
+    "end_ms": 227,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 201,
+    "end_ms": 245,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 201,
+    "end_ms": 264,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 280,
+    "end_ms": 302,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 280,
+    "end_ms": 306,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 280,
+    "end_ms": 309,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   }
+  ]
+ },
+ {
+  "run": "016",
+  "failed": false,
+  "marks_ms": {
+   "launched": -1655,
+   "nav-new-report-1": -904,
+   "revoke": -128,
+   "revoke-done": -125,
+   "reload": -93,
+   "restore": 0,
+   "restore-done": 1,
+   "nav-final-ticket": 150
+  },
+  "drafts_at_end": {
+   "drafts": [
+    {
+     "id": "01a26276-1d1b-7e39-b903-85005247e2e3",
+     "purpose": "internal-note"
+    }
+   ],
+   "operations": []
+  },
+  "events": [
+   {
+    "k": "board",
+    "t0_ms": -1582,
+    "end_ms": -1539,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1582,
+    "end_ms": -1539,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1582,
+    "end_ms": -1539,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1496,
+    "end_ms": -1472,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1496,
+    "end_ms": -1472,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1496,
+    "end_ms": -1470,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1466,
+    "end_ms": -1451,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1466,
+    "end_ms": -1448,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1466,
+    "end_ms": -1447,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -996,
+    "end_ms": -963,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -996,
+    "end_ms": -960,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -995,
+    "end_ms": -956,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -952,
+    "end_ms": -935,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -952,
+    "end_ms": -932,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -952,
+    "end_ms": -929,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -206,
+    "end_ms": -178,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -206,
+    "end_ms": -161,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -206,
+    "end_ms": -160,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "idb-delete",
+    "key": "[\"01a26276-1ced-7697-8e90-f26e4854312e\",\"intake\",\"00000000-0000-4000-8000-000000000072\",\"manual-report\"]",
+    "t_ms": -57
+   },
+   {
+    "k": "bc",
+    "ch": "wecom-workbench-drafts-v1",
+    "m": {
+     "principal": "01a26276-1ced-7697-8e90-f26e4854312e",
+     "kind": "intake",
+     "id": "00000000-0000-4000-8000-000000000072",
+     "purpose": "manual-report",
+     "reason": "revoked"
+    },
+    "t_ms": -56
+   },
+   {
+    "k": "bc",
+    "ch": "wecom-workbench-drafts-v1",
+    "m": {
+     "principal": "01a26276-1ced-7697-8e90-f26e4854312e",
+     "kind": "intake",
+     "id": "00000000-0000-4000-8000-000000000072",
+     "purpose": "manual-report",
+     "reason": "revoked"
+    },
+    "t_ms": -23
+   },
+   {
+    "k": "board",
+    "t0_ms": -33,
+    "end_ms": -22,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -33,
+    "end_ms": -3,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -33,
+    "end_ms": -3,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 213,
+    "end_ms": 240,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 213,
+    "end_ms": 244,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 214,
+    "end_ms": 275,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 292,
+    "end_ms": 311,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 292,
+    "end_ms": 314,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 292,
+    "end_ms": 316,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   }
+  ]
+ },
+ {
+  "run": "017",
+  "failed": false,
+  "marks_ms": {
+   "launched": -1698,
+   "nav-new-report-1": -923,
+   "revoke": -148,
+   "revoke-done": -146,
+   "reload": -116,
+   "restore": 0,
+   "restore-done": 1,
+   "nav-final-ticket": 124
+  },
+  "drafts_at_end": {
+   "drafts": [
+    {
+     "id": "01a26276-32db-7491-91ca-1932a01c2019",
+     "purpose": "internal-note"
+    }
+   ],
+   "operations": []
+  },
+  "events": [
+   {
+    "k": "board",
+    "t0_ms": -1593,
+    "end_ms": -1557,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1593,
+    "end_ms": -1556,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1594,
+    "end_ms": -1556,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1512,
+    "end_ms": -1488,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1513,
+    "end_ms": -1488,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1512,
+    "end_ms": -1485,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1481,
+    "end_ms": -1466,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1481,
+    "end_ms": -1464,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1481,
+    "end_ms": -1462,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1048,
+    "end_ms": -1015,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1048,
+    "end_ms": -1011,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1048,
+    "end_ms": -1008,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1003,
+    "end_ms": -986,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1003,
+    "end_ms": -983,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1003,
+    "end_ms": -981,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -223,
+    "end_ms": -195,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -223,
+    "end_ms": -180,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -223,
+    "end_ms": -180,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "idb-delete",
+    "key": "[\"01a26276-32ab-7084-9924-bf120111dab2\",\"intake\",\"00000000-0000-4000-8000-000000000072\",\"manual-report\"]",
+    "t_ms": -80
+   },
+   {
+    "k": "bc",
+    "ch": "wecom-workbench-drafts-v1",
+    "m": {
+     "principal": "01a26276-32ab-7084-9924-bf120111dab2",
+     "kind": "intake",
+     "id": "00000000-0000-4000-8000-000000000072",
+     "purpose": "manual-report",
+     "reason": "revoked"
+    },
+    "t_ms": -80
+   },
+   {
+    "k": "bc",
+    "ch": "wecom-workbench-drafts-v1",
+    "m": {
+     "principal": "01a26276-32ab-7084-9924-bf120111dab2",
+     "kind": "intake",
+     "id": "00000000-0000-4000-8000-000000000072",
+     "purpose": "manual-report",
+     "reason": "revoked"
+    },
+    "t_ms": -48
+   },
+   {
+    "k": "board",
+    "t0_ms": -56,
+    "end_ms": -45,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "bc",
+    "ch": "wecom-workbench-drafts-v1",
+    "m": {
+     "principal": "01a26276-32ab-7084-9924-bf120111dab2",
+     "kind": "intake",
+     "id": "00000000-0000-4000-8000-000000000072",
+     "purpose": "manual-report",
+     "reason": "revoked"
+    },
+    "t_ms": -29
+   },
+   {
+    "k": "board",
+    "t0_ms": -56,
+    "end_ms": -28,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -56,
+    "end_ms": -28,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -29,
+    "end_ms": -6,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 186,
+    "end_ms": 211,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 186,
+    "end_ms": 244,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 186,
+    "end_ms": 244,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 262,
+    "end_ms": 282,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 262,
+    "end_ms": 285,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 262,
+    "end_ms": 288,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   }
+  ]
+ },
+ {
+  "run": "018",
+  "failed": false,
+  "marks_ms": {
+   "launched": -1639,
+   "nav-new-report-1": -904,
+   "revoke": -132,
+   "revoke-done": -129,
+   "reload": -96,
+   "restore": 0,
+   "restore-done": 2,
+   "nav-final-ticket": 140
+  },
+  "drafts_at_end": {
+   "drafts": [
+    {
+     "id": "01a26276-48be-7d1b-9864-6b3f1873cb07",
+     "purpose": "internal-note"
+    }
+   ],
+   "operations": []
+  },
+  "events": [
+   {
+    "k": "board",
+    "t0_ms": -1568,
+    "end_ms": -1523,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1568,
+    "end_ms": -1523,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1569,
+    "end_ms": -1523,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1481,
+    "end_ms": -1454,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1481,
+    "end_ms": -1454,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1481,
+    "end_ms": -1454,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1450,
+    "end_ms": -1436,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1450,
+    "end_ms": -1434,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1450,
+    "end_ms": -1429,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -992,
+    "end_ms": -959,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -992,
+    "end_ms": -955,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -992,
+    "end_ms": -950,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -945,
+    "end_ms": -928,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -946,
+    "end_ms": -925,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -945,
+    "end_ms": -922,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -210,
+    "end_ms": -181,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -210,
+    "end_ms": -166,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -209,
+    "end_ms": -166,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "idb-delete",
+    "key": "[\"01a26276-488a-7f2f-8a24-9cafa6f0b553\",\"intake\",\"00000000-0000-4000-8000-000000000072\",\"manual-report\"]",
+    "t_ms": -59
+   },
+   {
+    "k": "bc",
+    "ch": "wecom-workbench-drafts-v1",
+    "m": {
+     "principal": "01a26276-488a-7f2f-8a24-9cafa6f0b553",
+     "kind": "intake",
+     "id": "00000000-0000-4000-8000-000000000072",
+     "purpose": "manual-report",
+     "reason": "revoked"
+    },
+    "t_ms": -58
+   },
+   {
+    "k": "bc",
+    "ch": "wecom-workbench-drafts-v1",
+    "m": {
+     "principal": "01a26276-488a-7f2f-8a24-9cafa6f0b553",
+     "kind": "intake",
+     "id": "00000000-0000-4000-8000-000000000072",
+     "purpose": "manual-report",
+     "reason": "revoked"
+    },
+    "t_ms": -26
+   },
+   {
+    "k": "board",
+    "t0_ms": -37,
+    "end_ms": -25,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -37,
+    "end_ms": -1,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -37,
+    "end_ms": 0,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 203,
+    "end_ms": 229,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 203,
+    "end_ms": 249,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 203,
+    "end_ms": 267,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 269,
+    "end_ms": 291,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 269,
+    "end_ms": 292,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   }
+  ]
+ },
+ {
+  "run": "019",
+  "failed": false,
+  "marks_ms": {
+   "launched": -1623,
+   "nav-new-report-1": -887,
+   "revoke": -114,
+   "revoke-done": -112,
+   "reload": -82,
+   "restore": 0,
+   "restore-done": 3,
+   "nav-final-ticket": 137
+  },
+  "drafts_at_end": {
+   "drafts": [
+    {
+     "id": "01a26276-5e3a-7b3f-b7af-78843ae2223d",
+     "purpose": "internal-note"
+    }
+   ],
+   "operations": []
+  },
+  "events": [
+   {
+    "k": "board",
+    "t0_ms": -1552,
+    "end_ms": -1513,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1552,
+    "end_ms": -1512,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1552,
+    "end_ms": -1499,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": []
+   },
+   {
+    "k": "board",
+    "t0_ms": -1471,
+    "end_ms": -1439,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1470,
+    "end_ms": -1439,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1470,
+    "end_ms": -1436,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1432,
+    "end_ms": -1418,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1433,
+    "end_ms": -1416,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -1432,
+    "end_ms": -1413,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:conversation.item.created",
+     "sse:conversation.item.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -964,
+    "end_ms": -930,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -964,
+    "end_ms": -926,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -964,
+    "end_ms": -923,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -919,
+    "end_ms": -900,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -919,
+    "end_ms": -900,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -919,
+    "end_ms": -895,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -189,
+    "end_ms": -163,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -189,
+    "end_ms": -149,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": -189,
+    "end_ms": -148,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "idb-delete",
+    "key": "[\"01a26276-5e0c-7938-8cd2-faafc75b4f29\",\"intake\",\"00000000-0000-4000-8000-000000000072\",\"manual-report\"]",
+    "t_ms": -46
+   },
+   {
+    "k": "bc",
+    "ch": "wecom-workbench-drafts-v1",
+    "m": {
+     "principal": "01a26276-5e0c-7938-8cd2-faafc75b4f29",
+     "kind": "intake",
+     "id": "00000000-0000-4000-8000-000000000072",
+     "purpose": "manual-report",
+     "reason": "revoked"
+    },
+    "t_ms": -46
+   },
+   {
+    "k": "bc",
+    "ch": "wecom-workbench-drafts-v1",
+    "m": {
+     "principal": "01a26276-5e0c-7938-8cd2-faafc75b4f29",
+     "kind": "intake",
+     "id": "00000000-0000-4000-8000-000000000072",
+     "purpose": "manual-report",
+     "reason": "revoked"
+    },
+    "t_ms": -16
+   },
+   {
+    "k": "bc",
+    "ch": "wecom-workbench-drafts-v1",
+    "m": {
+     "principal": "01a26276-5e0c-7938-8cd2-faafc75b4f29",
+     "kind": "intake",
+     "id": "00000000-0000-4000-8000-000000000072",
+     "purpose": "manual-report",
+     "reason": "revoked"
+    },
+    "t_ms": -12
+   },
+   {
+    "k": "board",
+    "t0_ms": -23,
+    "end_ms": -4,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:open"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 199,
+    "end_ms": 225,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 199,
+    "end_ms": 245,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 199,
+    "end_ms": 263,
+    "q": "?column=handled&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 265,
+    "end_ms": 280,
+    "q": "?column=active&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   },
+   {
+    "k": "board",
+    "t0_ms": 265,
+    "end_ms": 284,
+    "q": "?column=pending&range=recent&limit=50",
+    "status": 200,
+    "body": null,
+    "trigger_before": [
+     "sse:conversation.item.created",
+     "sse:manual_review.created",
+     "sse:manual_review.created"
+    ]
+   }
+  ]
+ }
+]

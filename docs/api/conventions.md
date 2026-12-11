@@ -45,7 +45,7 @@ W 写入要求 `application/json` 对象，32 KiB 上限，URL 2048 bytes。M �
 | 200 / 201 / 202 | 按模块读取对象；202 表示已受理/入队，不能推断业务处理或外发完成 |
 | 304 | ETag 命中，无 JSON 正文；使用已有缓存（仅相应详情/时间线接口支持） |
 | 400 / 413 / 414 / 415 | 输入、长度、Content-Type；修正输入再提交。包括非法看板/详情游标时间（`P2_016_CURSOR_INVALID`）和非字符串 `client_command_id`（`WORKBENCH_IDEMPOTENCY_MISMATCH`），均返回 400（`retryable:false`），不映射为 500/503 |
-| 403 `P2_016_SCOPE_SNAPSHOT_CHANGED` | 卡片终检时主体、会话和员工准入仍有效，但角色或处理组集合与本次读取的快照不同。错误体为 `retryable:true`，可按当前权限重试。未单独识别该码的客户端沿用原 403 处理。 |
+| 403 `P2_016_SCOPE_SNAPSHOT_CHANGED` | 卡片终检时主体、会话和员工准入仍有效，但角色或处理组集合与本次读取的快照不同。错误体为 `retryable:true`。PC 的看板、服务目录和事项详情查询撤下旧结果，保留会话、对象授权及草稿，按当前权限重读一次。再次漂移则停在查询错误状态。其他入口见 [ADR-0063 的范围外说明](../../adr/0063_scope_drift_is_not_authority_loss.md#范围外后续)。 |
 | 401 / 其他 403 | 真实身份或权限拒绝：无效/过期会话或 Cookie 查询前已停用触发撤销为 `401 WORKBENCH_UNAUTHENTICATED`（已提交撤销后即使审计写入遇暂态故障仍保持明确 401）；Cookie 查询通过后主体停用或无权按路由返回 `403`（`/api/lifecycle/bootstrap` 为 `P2_016_FORBIDDEN`，`/api/workbench/bootstrap` 为 `WORKBENCH_FORBIDDEN`；`GET /api/realtime/events` 若在两次 Cookie 查询之间停用则提交撤销并返回 `401 CONVERSATION_REALTIME_UNAUTHENTICATED`，仅在第二次 Cookie 查询通过后停用/失权返回 `403 CONVERSATION_REALTIME_FORBIDDEN`）；不能以轮询/刷新循环掩盖 |
 | 404 | 路径不存在、对象不可见或不可用；具体业务中还可能是恢复查询的暂未发现 |
 | 409 | 版本、动作、幂等内容冲突；重新读取权威状态，不盲造新命令重试 |

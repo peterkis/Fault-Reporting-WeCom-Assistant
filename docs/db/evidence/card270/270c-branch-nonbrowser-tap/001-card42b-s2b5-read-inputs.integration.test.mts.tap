@@ -1,0 +1,3068 @@
+TAP version 13
+# Subtest: PG18 workbench board and authorized detail routes reject invalid READ inputs with stable HTTP 400
+ok 1 - PG18 workbench board and authorized detail routes reject invalid READ inputs with stable HTTP 400
+  ---
+  duration_ms: 1080.898292
+  type: 'test'
+  ...
+# WEB01_MANUAL_PROJECTION_CLEANUP {"http_listening":false,"http_connections":0,"sse_clients":0}
+# Subtest: item detail sees committed revocation before exposing a cancelled projection
+ok 2 - item detail sees committed revocation before exposing a cancelled projection
+  ---
+  duration_ms: 917.494375
+  type: 'test'
+  ...
+# Subtest: incident internal notes see committed role revocation before exposing a cancelled note SELECT
+ok 3 - incident internal notes see committed role revocation before exposing a cancelled note SELECT
+  ---
+  duration_ms: 509.544334
+  type: 'test'
+  ...
+# Subtest: PG18 failure rechecks cover the complete staff READ under the original Cookie
+    # Subtest: read-only people profile POST checks the original Cookie on a target failure
+        # Subtest: active
+        ok 1 - active
+          ---
+          duration_ms: 5.870583
+          type: 'test'
+          ...
+        # Subtest: revoked
+        ok 2 - revoked
+          ---
+          duration_ms: 6.601209
+          type: 'test'
+          ...
+        1..2
+    ok 1 - read-only people profile POST checks the original Cookie on a target failure
+      ---
+      duration_ms: 20.4165
+      type: 'test'
+      ...
+    # Subtest: incident child validation preserves main parent-first HTTP errors
+    ok 2 - incident child validation preserves main parent-first HTTP errors
+      ---
+      duration_ms: 24.743666
+      type: 'test'
+      ...
+    # Subtest: board
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 19.779166
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 17.785042
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 21.547209
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 18.818625
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 30.887833
+          type: 'test'
+          ...
+        1..5
+    ok 3 - board
+      ---
+      duration_ms: 132.597541
+      type: 'test'
+      ...
+    # Subtest: item detail
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 8.45375
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 8.112917
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 9.299375
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 5.731917
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 13.245458
+          type: 'test'
+          ...
+        1..5
+    ok 4 - item detail
+      ---
+      duration_ms: 72.539458
+      type: 'test'
+      ...
+    # Subtest: search
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 31.141417
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 32.566417
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 36.296542
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 31.760375
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 41.936333
+          type: 'test'
+          ...
+        1..5
+    ok 5 - search
+      ---
+      duration_ms: 224.6495
+      type: 'test'
+      ...
+    # Subtest: ticket events
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 6.20175
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 6.7595
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 7.871125
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 4.522334
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 8.754041
+          type: 'test'
+          ...
+        1..5
+    ok 6 - ticket events
+      ---
+      duration_ms: 37.961291
+      type: 'test'
+      ...
+    # Subtest: responsibility owner
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 5.456541
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 7.243459
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 8.116959
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 5.508417
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 11.414916
+          type: 'test'
+          ...
+        1..5
+    ok 7 - responsibility owner
+      ---
+      duration_ms: 43.444834
+      type: 'test'
+      ...
+    # Subtest: assignment groups
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 7.596875
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 8.545958
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 9.632458
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 4.458875
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 12.708208
+          type: 'test'
+          ...
+        1..5
+    ok 8 - assignment groups
+      ---
+      duration_ms: 49.069541
+      type: 'test'
+      ...
+    # Subtest: assignment schema
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 7.733
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 8.39725
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 8.2745
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 4.740708
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 11.004042
+          type: 'test'
+          ...
+        1..5
+    ok 9 - assignment schema
+      ---
+      duration_ms: 51.542
+      type: 'test'
+      ...
+    # Subtest: legacy conversations
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 6.245917
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 6.442916
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 7.642
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 4.295834
+          type: 'test'
+          ...
+        1..4
+    ok 10 - legacy conversations
+      ---
+      duration_ms: 32.7595
+      type: 'test'
+      ...
+    # Subtest: legacy items
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 8.315
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 6.74925
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 7.383083
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 2.942208
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 10.09975
+          type: 'test'
+          ...
+        1..5
+    ok 11 - legacy items
+      ---
+      duration_ms: 46.100291
+      type: 'test'
+      ...
+    # Subtest: workspace session
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 11.377792
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 6.2385
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 7.745375
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 3.550083
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 9.837125
+          type: 'test'
+          ...
+        1..5
+    ok 12 - workspace session
+      ---
+      duration_ms: 48.416084
+      type: 'test'
+      ...
+    # Subtest: inbox chat
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 5.724625
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 2.8395
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 4.161125
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 1.673834
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 5.304917
+          type: 'test'
+          ...
+        1..5
+    ok 13 - inbox chat
+      ---
+      duration_ms: 31.548
+      type: 'test'
+      ...
+    # Subtest: source group ADMIN
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 5.355792
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 4.355167
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 13.602958
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 2.258
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 9.22325
+          type: 'test'
+          ...
+        1..5
+    ok 14 - source group ADMIN
+      ---
+      duration_ms: 36.533209
+      type: 'test'
+      ...
+    # Subtest: review detail
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 12.381625
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 5.7995
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 7.929834
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 4.625416
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 11.158333
+          type: 'test'
+          ...
+        1..5
+    ok 15 - review detail
+      ---
+      duration_ms: 55.358125
+      type: 'test'
+      ...
+    # Subtest: journey decisions
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 6.110709
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 5.92
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 8.047917
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 4.430875
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 10.5535
+          type: 'test'
+          ...
+        1..5
+    ok 16 - journey decisions
+      ---
+      duration_ms: 37.740916
+      type: 'test'
+      ...
+    # Subtest: ticket receipt
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 4.162791
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 3.937667
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 3.812792
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 3.424625
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 4.544834
+          type: 'test'
+          ...
+        1..5
+    ok 17 - ticket receipt
+      ---
+      duration_ms: 23.734625
+      type: 'test'
+      ...
+    # Subtest: review start context
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 11.008458
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 3.227083
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 2.076042
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 2.689083
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 4.375333
+          type: 'test'
+          ...
+        1..5
+    ok 18 - review start context
+      ---
+      duration_ms: 37.69875
+      type: 'test'
+      ...
+    # Subtest: review start related Session
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 10.994
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 3.254542
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 3.57475
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 2.685916
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 4.833834
+          type: 'test'
+          ...
+        1..5
+    ok 19 - review start related Session
+      ---
+      duration_ms: 36.842042
+      type: 'test'
+      ...
+    # Subtest: subscription destinations
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 6.842083
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 5.535166
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 6.922875
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 3.611125
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 9.821625
+          type: 'test'
+          ...
+        1..5
+    ok 20 - subscription destinations
+      ---
+      duration_ms: 36.223333
+      type: 'test'
+      ...
+    # Subtest: review start receipt
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 8.636625
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 4.013125
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 4.084208
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 3.276166
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 5.77175
+          type: 'test'
+          ...
+        1..5
+    ok 21 - review start receipt
+      ---
+      duration_ms: 40.502583
+      type: 'test'
+      ...
+    # Subtest: manual receipt
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 5.209541
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 2.176084
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 3.466417
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 2.514917
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 4.026959
+          type: 'test'
+          ...
+        1..5
+    ok 22 - manual receipt
+      ---
+      duration_ms: 23.194416
+      type: 'test'
+      ...
+    # Subtest: personal material
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 4.33825
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 4.230708
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 4.132541
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 3.542167
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 5.066709
+          type: 'test'
+          ...
+        1..5
+    ok 23 - personal material
+      ---
+      duration_ms: 27.100583
+      type: 'test'
+      ...
+    # Subtest: personal receipt
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 5.854458
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 2.842083
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 5.887875
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 2.632959
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 6.125
+          type: 'test'
+          ...
+        1..5
+    ok 24 - personal receipt
+      ---
+      duration_ms: 28.291375
+      type: 'test'
+      ...
+    # Subtest: closure history
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 3.371125
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 3.391125
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 1.974167
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 1.322
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 4.039708
+          type: 'test'
+          ...
+        1..5
+    ok 25 - closure history
+      ---
+      duration_ms: 19.790458
+      type: 'test'
+      ...
+    # Subtest: supplement page
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 7.123791
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 2.224125
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 3.562208
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 2.695042
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 3.951458
+          type: 'test'
+          ...
+        1..5
+    ok 26 - supplement page
+      ---
+      duration_ms: 33.072625
+      type: 'test'
+      ...
+    # Subtest: supplement binding
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 10.889042
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 7.360042
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 7.490417
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 7.121833
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 17.833708
+          type: 'test'
+          ...
+        1..5
+    ok 27 - supplement binding
+      ---
+      duration_ms: 59.306333
+      type: 'test'
+      ...
+    # Subtest: notification exceptions
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 5.609667
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 4.491292
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 3.0445
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 2.982041
+          type: 'test'
+          ...
+        1..4
+    ok 28 - notification exceptions
+      ---
+      duration_ms: 36.031375
+      type: 'test'
+      ...
+    # Subtest: candidate
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 14.782084
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 7.88025
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 8.758542
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 3.925958
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 13.216417
+          type: 'test'
+          ...
+        1..5
+    ok 29 - candidate
+      ---
+      duration_ms: 56.895542
+      type: 'test'
+      ...
+    # Subtest: incident note schema
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 9.835875
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 8.627208
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 9.010667
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 4.153167
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 14.53125
+          type: 'test'
+          ...
+        1..5
+    ok 30 - incident note schema
+      ---
+      duration_ms: 75.908334
+      type: 'test'
+      ...
+    # Subtest: incident receipt
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 9.738375
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 8.701166
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 10.072208
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 4.760041
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 14.604375
+          type: 'test'
+          ...
+        1..5
+    ok 31 - incident receipt
+      ---
+      duration_ms: 54.915875
+      type: 'test'
+      ...
+    # Subtest: ticket list
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 6.149125
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 8.207208
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 10.088916
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 3.457125
+          type: 'test'
+          ...
+        1..4
+    ok 32 - ticket list
+      ---
+      duration_ms: 32.316458
+      type: 'test'
+      ...
+    # Subtest: ticket detail
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 9.210292
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 9.06825
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 9.180625
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 3.366958
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 13.179375
+          type: 'test'
+          ...
+        1..5
+    ok 33 - ticket detail
+      ---
+      duration_ms: 59.32275
+      type: 'test'
+      ...
+    # Subtest: ticket /reporter-contact
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 9.251875
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 7.915041
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 9.178875
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 3.418709
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 14.245125
+          type: 'test'
+          ...
+        1..5
+    ok 34 - ticket /reporter-contact
+      ---
+      duration_ms: 52.060792
+      type: 'test'
+      ...
+    # Subtest: ticket /deliveries
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 9.252542
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 8.677333
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 11.29825
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 18.83325
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 14.26375
+          type: 'test'
+          ...
+        1..5
+    ok 35 - ticket /deliveries
+      ---
+      duration_ms: 69.501959
+      type: 'test'
+      ...
+    # Subtest: ticket /eligible-principals
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 7.020625
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 7.589417
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 8.593584
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 3.980625
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 12.551916
+          type: 'test'
+          ...
+        1..5
+    ok 36 - ticket /eligible-principals
+      ---
+      duration_ms: 44.601167
+      type: 'test'
+      ...
+    # Subtest: ticket /related-conversations
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 8.003875
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 8.257333
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 8.301459
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 4.503458
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 12.276125
+          type: 'test'
+          ...
+        1..5
+    ok 37 - ticket /related-conversations
+      ---
+      duration_ms: 48.096292
+      type: 'test'
+      ...
+    # Subtest: selected assignment group
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 10.704208
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 10.529167
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 11.996042
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 6.226709
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 16.192833
+          type: 'test'
+          ...
+        1..5
+    ok 38 - selected assignment group
+      ---
+      duration_ms: 62.633084
+      type: 'test'
+      ...
+    # Subtest: lifecycle bootstrap
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 6.248167
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 8.947166
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 10.476375
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 3.21675
+          type: 'test'
+          ...
+        1..4
+    ok 39 - lifecycle bootstrap
+      ---
+      duration_ms: 34.142459
+      type: 'test'
+      ...
+    # Subtest: own profile
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 10.961666
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 9.244708
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 10.965792
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 6.303583
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 16.032417
+          type: 'test'
+          ...
+        1..5
+    ok 40 - own profile
+      ---
+      duration_ms: 65.435875
+      type: 'test'
+      ...
+    # Subtest: service catalog
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 9.254833
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 9.269042
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 9.78875
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 5.1245
+          type: 'test'
+          ...
+        1..4
+    ok 41 - service catalog
+      ---
+      duration_ms: 40.071417
+      type: 'test'
+      ...
+    # Subtest: staff bootstrap
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 8.000542
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 9.266209
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 10.785917
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 5.360167
+          type: 'test'
+          ...
+        1..4
+    ok 42 - staff bootstrap
+      ---
+      duration_ms: 42.963709
+      type: 'test'
+      ...
+    # Subtest: workspace list
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 19.227708
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 8.822167
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 10.279041
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 5.206166
+          type: 'test'
+          ...
+        1..4
+    ok 43 - workspace list
+      ---
+      duration_ms: 66.442917
+      type: 'test'
+      ...
+    # Subtest: inbox
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 5.522041
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 4.897667
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 5.21475
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 3.473583
+          type: 'test'
+          ...
+        1..4
+    ok 44 - inbox
+      ---
+      duration_ms: 43.721167
+      type: 'test'
+      ...
+    # Subtest: inbox summary
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 5.730291
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 4.476667
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 5.075458
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 3.710208
+          type: 'test'
+          ...
+        1..4
+    ok 45 - inbox summary
+      ---
+      duration_ms: 26.759791
+      type: 'test'
+      ...
+    # Subtest: legacy detail
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 11.653542
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 11.001209
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 12.609625
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 5.4995
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 17.352916
+          type: 'test'
+          ...
+        1..5
+    ok 46 - legacy detail
+      ---
+      duration_ms: 64.064542
+      type: 'test'
+      ...
+    # Subtest: legacy /eligible-principals
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 16.604625
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 11.374542
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 10.768
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 4.219042
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 17.067208
+          type: 'test'
+          ...
+        1..5
+    ok 47 - legacy /eligible-principals
+      ---
+      duration_ms: 72.020792
+      type: 'test'
+      ...
+    # Subtest: legacy /deliveries
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 9.545458
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 9.907083
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 10.6115
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 4.526459
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 15.485583
+          type: 'test'
+          ...
+        1..5
+    ok 48 - legacy /deliveries
+      ---
+      duration_ms: 60.774125
+      type: 'test'
+      ...
+    # Subtest: workspace /eligible-principals
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 14.246917
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 8.43975
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 10.848584
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 4.777833
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 17.304291
+          type: 'test'
+          ...
+        1..5
+    ok 49 - workspace /eligible-principals
+      ---
+      duration_ms: 65.508458
+      type: 'test'
+      ...
+    # Subtest: workspace /items
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 11.075167
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 9.60375
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 11.489916
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 4.043083
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 16.832041
+          type: 'test'
+          ...
+        1..5
+    ok 50 - workspace /items
+      ---
+      duration_ms: 65.047625
+      type: 'test'
+      ...
+    # Subtest: workspace /deliveries
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 15.899666
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 11.966041
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 13.249791
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 5.79725
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 21.252459
+          type: 'test'
+          ...
+        1..5
+    ok 51 - workspace /deliveries
+      ---
+      duration_ms: 79.565375
+      type: 'test'
+      ...
+    # Subtest: workspace ?view=chat
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 7.597833
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 5.914
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 6.29825
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 2.749833
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 9.039875
+          type: 'test'
+          ...
+        1..5
+    ok 52 - workspace ?view=chat
+      ---
+      duration_ms: 47.987584
+      type: 'test'
+      ...
+    # Subtest: workspace /deliveries?view=chat
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 10.803916
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 5.455459
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 6.496166
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 4.928667
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 9.816333
+          type: 'test'
+          ...
+        1..5
+    ok 53 - workspace /deliveries?view=chat
+      ---
+      duration_ms: 48.967709
+      type: 'test'
+      ...
+    # Subtest: workspace /related-sessions
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 7.708584
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 4.485333
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 5.323042
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 3.945292
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 7.238625
+          type: 'test'
+          ...
+        1..5
+    ok 54 - workspace /related-sessions
+      ---
+      duration_ms: 36.320125
+      type: 'test'
+      ...
+    # Subtest: workspace /messages
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 18.505083
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 10.596583
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 14.128041
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 5.285084
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 21.958042
+          type: 'test'
+          ...
+        1..5
+    ok 55 - workspace /messages
+      ---
+      duration_ms: 77.877166
+      type: 'test'
+      ...
+    # Subtest: workspace /internal-notes
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 16.356708
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 10.889083
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 12.382167
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 5.187417
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 19.221667
+          type: 'test'
+          ...
+        1..5
+    ok 56 - workspace /internal-notes
+      ---
+      duration_ms: 76.886333
+      type: 'test'
+      ...
+    # Subtest: item conversations
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 13.426917
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 8.60025
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 11.576292
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 5.509833
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 18.043667
+          type: 'test'
+          ...
+        1..5
+    ok 57 - item conversations
+      ---
+      duration_ms: 67.613042
+      type: 'test'
+      ...
+    # Subtest: review list
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 9.84825
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 10.804958
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 12.213625
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 5.245583
+          type: 'test'
+          ...
+        1..4
+    ok 58 - review list
+      ---
+      duration_ms: 47.508708
+      type: 'test'
+      ...
+    # Subtest: journey detail
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 12.029416
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 9.300291
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 14.008625
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 6.078917
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 17.154791
+          type: 'test'
+          ...
+        1..5
+    ok 59 - journey detail
+      ---
+      duration_ms: 71.108334
+      type: 'test'
+      ...
+    # Subtest: journey /legs
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 10.3935
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 8.582541
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 11.380042
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 3.905708
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 14.954959
+          type: 'test'
+          ...
+        1..5
+    ok 60 - journey /legs
+      ---
+      duration_ms: 55.075667
+      type: 'test'
+      ...
+    # Subtest: receipt /restore/commands/
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 6.06
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 5.403834
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 4.390791
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 3.959958
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 6.300125
+          type: 'test'
+          ...
+        1..5
+    ok 61 - receipt /restore/commands/
+      ---
+      duration_ms: 35.674833
+      type: 'test'
+      ...
+    # Subtest: receipt /reopen/commands/
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 4.663541
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 4.577375
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 4.428458
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 3.344708
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 5.011208
+          type: 'test'
+          ...
+        1..5
+    ok 62 - receipt /reopen/commands/
+      ---
+      duration_ms: 25.834875
+      type: 'test'
+      ...
+    # Subtest: receipt /request-information/commands/
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 6.529583
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 5.102958
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 5.044416
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 3.519625
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 5.662291
+          type: 'test'
+          ...
+        1..5
+    ok 63 - receipt /request-information/commands/
+      ---
+      duration_ms: 29.19975
+      type: 'test'
+      ...
+    # Subtest: receipt /conversation-handling-commands/
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 4.843792
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 4.711708
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 5.120291
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 3.652208
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 5.807583
+          type: 'test'
+          ...
+        1..5
+    ok 64 - receipt /conversation-handling-commands/
+      ---
+      duration_ms: 28.242625
+      type: 'test'
+      ...
+    # Subtest: intake /closure-context
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 4.951625
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 4.0975
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 4.462333
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 3.373916
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 6.225375
+          type: 'test'
+          ...
+        1..5
+    ok 65 - intake /closure-context
+      ---
+      duration_ms: 35.676667
+      type: 'test'
+      ...
+    # Subtest: intake /closure-history
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 4.844208
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 4.295417
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 4.446709
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 3.578833
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 21.444209
+          type: 'test'
+          ...
+        1..5
+    ok 66 - intake /closure-history
+      ---
+      duration_ms: 47.351042
+      type: 'test'
+      ...
+    # Subtest: intake /restore
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 5.129542
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 4.307083
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 4.37025
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 3.127666
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 6.014958
+          type: 'test'
+          ...
+        1..5
+    ok 67 - intake /restore
+      ---
+      duration_ms: 29.98625
+      type: 'test'
+      ...
+    # Subtest: intake /close
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 5.11425
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 4.252208
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 4.389917
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 3.359
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 4.791792
+          type: 'test'
+          ...
+        1..5
+    ok 68 - intake /close
+      ---
+      duration_ms: 28.414125
+      type: 'test'
+      ...
+    # Subtest: supplement receipt binding
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 19.163583
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 10.55875
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 11.596833
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 9.242084
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 22.6105
+          type: 'test'
+          ...
+        1..5
+    ok 69 - supplement receipt binding
+      ---
+      duration_ms: 100.153416
+      type: 'test'
+      ...
+    # Subtest: supplement expired binding
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 22.734916
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 15.37275
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 17.161583
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 13.479
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 19.962917
+          type: 'test'
+          ...
+        1..5
+    ok 70 - supplement expired binding
+      ---
+      duration_ms: 106.5335
+      type: 'test'
+      ...
+    # Subtest: exception detail
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 8.797708
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 4.933042
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 4.985125
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 3.5025
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 5.794292
+          type: 'test'
+          ...
+        1..5
+    ok 71 - exception detail
+      ---
+      duration_ms: 39.987917
+      type: 'test'
+      ...
+    # Subtest: list /api/incident-candidates
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 12.425625
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 13.341042
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 15.897875
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 7.418708
+          type: 'test'
+          ...
+        1..4
+    ok 72 - list /api/incident-candidates
+      ---
+      duration_ms: 54.8805
+      type: 'test'
+      ...
+    # Subtest: list /api/incidents
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 11.174541
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 12.686916
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 14.453208
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 6.484416
+          type: 'test'
+          ...
+        1..4
+    ok 73 - list /api/incidents
+      ---
+      duration_ms: 58.920042
+      type: 'test'
+      ...
+    # Subtest: candidate receipt
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 18.332584
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 12.156375
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 16.543292
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 7.934
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 22.618333
+          type: 'test'
+          ...
+        1..5
+    ok 74 - candidate receipt
+      ---
+      duration_ms: 97.234375
+      type: 'test'
+      ...
+    # Subtest: incident detail
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 11.806333
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 10.803042
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 12.971583
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 5.721167
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 19.819917
+          type: 'test'
+          ...
+        1..5
+    ok 75 - incident detail
+      ---
+      duration_ms: 69.26725
+      type: 'test'
+      ...
+    # Subtest: incident /reports
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 13.207708
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 11.833542
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 12.075625
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 5.282042
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 19.039375
+          type: 'test'
+          ...
+        1..5
+    ok 76 - incident /reports
+      ---
+      duration_ms: 68.65825
+      type: 'test'
+      ...
+    # Subtest: incident /events
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 10.838167
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 10.899584
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 12.661791
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 5.445792
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 21.698083
+          type: 'test'
+          ...
+        1..5
+    ok 77 - incident /events
+      ---
+      duration_ms: 69.24875
+      type: 'test'
+      ...
+    # Subtest: incident /subscriptions
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 9.730708
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 9.559292
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 14.013
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 5.5635
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 16.415458
+          type: 'test'
+          ...
+        1..5
+    ok 78 - incident /subscriptions
+      ---
+      duration_ms: 61.386625
+      type: 'test'
+      ...
+    # Subtest: incident /notifications
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 10.99575
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 9.854292
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 11.21425
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 3.805458
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 16.141375
+          type: 'test'
+          ...
+        1..5
+    ok 79 - incident /notifications
+      ---
+      duration_ms: 59.816125
+      type: 'test'
+      ...
+    # Subtest: incident /linkable-reports
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 11.326917
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 9.421042
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 10.888208
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 5.099
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 16.406917
+          type: 'test'
+          ...
+        1..5
+    ok 80 - incident /linkable-reports
+      ---
+      duration_ms: 60.632958
+      type: 'test'
+      ...
+    # Subtest: incident /direct-destinations
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 11.879375
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 8.263334
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 10.902917
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 4.904916
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 15.752291
+          type: 'test'
+          ...
+        1..5
+    ok 81 - incident /direct-destinations
+      ---
+      duration_ms: 59.377791
+      type: 'test'
+      ...
+    # Subtest: incident /owner-transfer-targets
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 13.412625
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 11.15825
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 12.247542
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 3.891375
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 19.42875
+          type: 'test'
+          ...
+        1..5
+    ok 82 - incident /owner-transfer-targets
+      ---
+      duration_ms: 99.154542
+      type: 'test'
+      ...
+    # Subtest: incident /public-progress
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 13.758208
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 12.396666
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 29.834917
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 5.782417
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 18.123542
+          type: 'test'
+          ...
+        1..5
+    ok 83 - incident /public-progress
+      ---
+      duration_ms: 118.038083
+      type: 'test'
+      ...
+    # Subtest: incident /public-progress/a73d0397-711d-44ae-b481-9ee1a1b85eaa/deliveries
+        # Subtest: authorized
+        ok 1 - authorized
+          ---
+          duration_ms: 11.933583
+          type: 'test'
+          ...
+        # Subtest: original Cookie revoked
+        ok 2 - original Cookie revoked
+          ---
+          duration_ms: 9.859875
+          type: 'test'
+          ...
+        # Subtest: principal revoked
+        ok 3 - principal revoked
+          ---
+          duration_ms: 13.13575
+          type: 'test'
+          ...
+        # Subtest: recheck outage
+        ok 4 - recheck outage
+          ---
+          duration_ms: 4.642708
+          type: 'test'
+          ...
+        # Subtest: resource or required role lost
+        ok 5 - resource or required role lost
+          ---
+          duration_ms: 20.259541
+          type: 'test'
+          ...
+        1..5
+    ok 84 - incident /public-progress/a73d0397-711d-44ae-b481-9ee1a1b85eaa/deliveries
+      ---
+      duration_ms: 99.227792
+      type: 'test'
+      ...
+    # Subtest: confirmed missing assignment schema keeps its feature code
+    ok 85 - confirmed missing assignment schema keeps its feature code
+      ---
+      duration_ms: 6.517208
+      type: 'test'
+      ...
+    # Subtest: related conversation permissions release the sibling before the first recovery query
+    ok 86 - related conversation permissions release the sibling before the first recovery query
+      ---
+      duration_ms: 29.596041
+      type: 'test'
+      ...
+# WEB01_MANUAL_PROJECTION_CLEANUP {"http_listening":false,"http_connections":0,"sse_clients":0}
+    1..86
+ok 4 - PG18 failure rechecks cover the complete staff READ under the original Cookie
+  ---
+  duration_ms: 5756.380291
+  type: 'test'
+  ...
+# Subtest: reporter detail and timeline recheck the original member or bound grant without writes
+    # Subtest: legacy detail
+    ok 1 - legacy detail
+      ---
+      duration_ms: 15.268542
+      type: 'test'
+      ...
+    # Subtest: legacy timeline
+    ok 2 - legacy timeline
+      ---
+      duration_ms: 14.678416
+      type: 'test'
+      ...
+    # Subtest: member detail
+    ok 3 - member detail
+      ---
+      duration_ms: 18.858625
+      type: 'test'
+      ...
+    # Subtest: member timeline
+    ok 4 - member timeline
+      ---
+      duration_ms: 11.141917
+      type: 'test'
+      ...
+# WEB01_MANUAL_PROJECTION_CLEANUP {"http_listening":false,"http_connections":0,"sse_clients":0}
+    1..4
+ok 5 - reporter detail and timeline recheck the original member or bound grant without writes
+  ---
+  duration_ms: 865.469625
+  type: 'test'
+  ...
+1..5
+# tests 495
+# suites 0
+# pass 495
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 9333.128833

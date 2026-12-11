@@ -1,0 +1,53 @@
+TAP version 13
+# Subtest: Bot directory converts the exact source identity and only retains name and department
+ok 1 - Bot directory converts the exact source identity and only retains name and department
+  ---
+  duration_ms: 3.158834
+  type: 'test'
+  ...
+# Subtest: a late personnel Provider cannot release the actual directory slot at its caller deadline
+ok 2 - a late personnel Provider cannot release the actual directory slot at its caller deadline
+  ---
+  duration_ms: 2002.201125
+  type: 'test'
+  ...
+# Subtest: 067 checks the exact database and rejects unreceipted or damaged schema
+ok 3 - 067 checks the exact database and rejects unreceipted or damaged schema
+  ---
+  duration_ms: 1357.034416
+  type: 'test'
+  ...
+# Subtest: deferred Bot details recover after restart and remain authorized years after source expiry and Ticket closure
+ok 4 - deferred Bot details recover after restart and remain authorized years after source expiry and Ticket closure
+  ---
+  duration_ms: 838.182834
+  type: 'test'
+  ...
+# WBINT_T17_FIXTURE_BASELINE {"source_stream":"CHANNEL_MESSAGE_INBOX","scanned":15,"inserted":15,"replayed":0,"channel_failures":0,"other_stream_failures":3}
+# Subtest: manual Ticket name, department and source persist without retaining contact numbers or requesting a Provider
+ok 5 - manual Ticket name, department and source persist without retaining contact numbers or requesting a Provider
+  ---
+  duration_ms: 960.5465
+  type: 'test'
+  ...
+# Subtest: retained profile reads recheck current READ after the database wait, including an empty profile
+ok 6 - retained profile reads recheck current READ after the database wait, including an empty profile
+  ---
+  duration_ms: 859.059
+  type: 'test'
+  ...
+# Subtest: persistent attempt limits and claim tokens fence restarts and stale profile completions
+ok 7 - persistent attempt limits and claim tokens fence restarts and stale profile completions
+  ---
+  duration_ms: 799.973667
+  type: 'test'
+  ...
+1..7
+# tests 7
+# suites 0
+# pass 7
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 7023.796667

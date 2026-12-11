@@ -17,7 +17,7 @@ T42 [合法动作与原表单路由](board-legal-actions-design.md)已完成本�
 
 | HTTP / 错误码 | 条件与客户端处理 |
 | --- | --- |
-| 403 `P2_016_SCOPE_SNAPSHOT_CHANGED` | 三列看板（含空页和已处理计数）、服务目录及详情在最终 SQL 发现角色或处理组集合变化，且主体、会话和员工准入仍有效。详情在规范路由复核后执行此证明。`retryable:true`。当前 PC 按原 403 行为清理看板／目录的会话或详情对应的事项。 |
+| 403 `P2_016_SCOPE_SNAPSHOT_CHANGED` | 三列看板（含空页和已处理计数）、服务目录及详情在最终 SQL 发现角色或处理组集合变化，且主体、会话和员工准入仍有效。详情在规范路由复核后执行此证明。`retryable:true`。PC 保留会话、事项授权及草稿，清空被拒查询的旧数据，按当前权限重读一次。连续漂移则停在错误状态。重读遇到 401、FORBIDDEN 或对象 404 时按原范围清除。 |
 
 仅允许表内query，重复参数也拒绝。board列表cursor绑定principal、当前授权范围、column/range/时间窗口；责任查询能力开启时另绑定team/related，切换范围或能力须重置。关注开关false时所有显式scope均拒绝；日期范围与关注开关独立。detail cursor绑定kind/id/at/record_id，访问仍每次授权。权限过滤先于LIMIT；不能用intake卡片旁路读到不可见工单。
 

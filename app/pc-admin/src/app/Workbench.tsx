@@ -329,7 +329,7 @@ function Workbench({principal,realtime}:{principal:Principal;realtime:RealtimeVi
   const scope: 'team'|'related'|undefined=principal.workbench_follow_enabled?(params.get('scope')==='related'?'related':'team'):undefined;
   const searchRequested=params.get('search')==='1',searchMode=principal.workbench_search_enabled===true&&searchRequested;
   const catalog=useQuery({queryKey:['workbench-service-catalog',principal.principal_id,principal.authorization_revision],queryFn:({signal})=>readServiceCatalog(signal),enabled:!fullPage&&!searchMode,retry:false,staleTime:300_000});
-  useEffect(()=>{const error=catalog.error;if(error instanceof ApiError&&error.status===403)void clearSessionAuthorization(client,principal.principal_id,403,'revoked');},[catalog.error,client,principal.principal_id]);
+  // QueryCache handles catalog denials once, even if this page unmounts before the reread settles.
   const parsed=useMemo(()=>criteriaFromUrl(params,params.has('range')?range:'all',scope??'team'),[params,range,scope]),searchKey=parsed.criteria?searchCriteriaKey(parsed.criteria):'invalid';
   const searched=useWorkbenchSearch(principal,parsed.criteria,searchMode);
   const currentConditions=conditionLocationKey(params),searchConditionsBusy=conditionsTransition||searchMode&&searched.isFetching;

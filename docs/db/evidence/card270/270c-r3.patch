@@ -1,0 +1,392 @@
+diff --git a/adr/0063_scope_drift_is_not_authority_loss.md b/adr/0063_scope_drift_is_not_authority_loss.md
+new file mode 100644
+index 00000000..e678d456
+--- /dev/null
++++ b/adr/0063_scope_drift_is_not_authority_loss.md
+@@ -0,0 +1,28 @@
++# ADR-0063：PC 工作台按当前权限重读范围漂移的查询
++
++Status: Accepted（2026-12-11，决策人 Peter）
++
++## 背景
++
++t17 在撤权后恢复员工角色。SSE 建连触发的看板读取跨过恢复事务时，服务端终检拒绝返回旧卡片。服务端自 `5b9d1d4e` 起用可重试的 403 区分这种范围变化。PC 仍按会话失权清除了该员工有权使用的内部备注草稿。main 的 macOS 对照中有 3/40 轮失败。
++
++## 决策
++
++PC 的 QueryCache 先核对查询主体与当前会话，再对 `board`、`workbench-service-catalog`、`detail` 三个查询族识别 HTTP 403 且错误码为 `P2_016_SCOPE_SNAPSHOT_CHANGED` 的响应。此时会话、事项授权和草稿均保留。目录的其他 403 由 QueryCache 统一清理会话一次，页面卸载后收到拒绝也能生效。
++
++分派器清空被拒查询的数据及更新时间，按当前权限重读一次。分页查询从首页开始。重读仍遇到漂移时，查询保留错误且数据为空。每次读取最多触发一次额外的只读请求，全局失败重试继续关闭。依据见[工作台架构，第 78 行](../docs/ui/admin-workbench-architecture.md#L78)。
++
++## 隐私边界
++
++重读得到 401 时清理该主体的会话缓存及全部草稿。看板或目录得到 `P2_016_FORBIDDEN` 时执行相同范围的清理。详情重读得到对象 403 或 404 时清理该事项及其草稿，保留会话与独立获权事项。若范围变化导致对象 READ 丢失，由重读的拒绝落实对象清理。依据见 [T03 草稿清理合同，第 19 行](../plans/admin-workbench-integration/execution/t03.md#L19)。
++
++## 范围外（后续）
++
++[个人已读 API 第 56 行](../docs/api/workbench/personal-read.md#L56)关于同页看板或详情漂移仍清理会话或事项的旧表述已由本决策取代。原页修订留给后续卡片。
++
++以下入口保留现有的 403 处理，留给后续卡片评估：
++
++- 悬停搜索（`ticket-hover-search`）收到 403 会清理会话。悬停摘要虽复用 `detail` 查询族，组件自身仍会标记 403 拒访，生效的拒绝 effect 也会清理事项。
++- 提醒定位（`reminder-locate`）继续按定位入口的拒绝规则处理事项。
++- 命令前直接读取详情或其他前置材料时，仍由各调用方处理拒绝。
++- `useRealtime` 保留既有的建连、失权和刷新逻辑。之后独立触发的刷新仍可发起新的读取。
+diff --git a/app/pc-admin/src/app/Workbench.tsx b/app/pc-admin/src/app/Workbench.tsx
+index 33340321..bb4e46a5 100644
+--- a/app/pc-admin/src/app/Workbench.tsx
++++ b/app/pc-admin/src/app/Workbench.tsx
+@@ -329,7 +329,7 @@ function Workbench({principal,realtime}:{principal:Principal;realtime:RealtimeVi
+   const scope: 'team'|'related'|undefined=principal.workbench_follow_enabled?(params.get('scope')==='related'?'related':'team'):undefined;
+   const searchRequested=params.get('search')==='1',searchMode=principal.workbench_search_enabled===true&&searchRequested;
+   const catalog=useQuery({queryKey:['workbench-service-catalog',principal.principal_id,principal.authorization_revision],queryFn:({signal})=>readServiceCatalog(signal),enabled:!fullPage&&!searchMode,retry:false,staleTime:300_000});
+-  useEffect(()=>{const error=catalog.error;if(error instanceof ApiError&&error.status===403)void clearSessionAuthorization(client,principal.principal_id,403,'revoked');},[catalog.error,client,principal.principal_id]);
++  // QueryCache handles catalog denials once, even if this page unmounts before the reread settles.
+   const parsed=useMemo(()=>criteriaFromUrl(params,params.has('range')?range:'all',scope??'team'),[params,range,scope]),searchKey=parsed.criteria?searchCriteriaKey(parsed.criteria):'invalid';
+   const searched=useWorkbenchSearch(principal,parsed.criteria,searchMode);
+   const currentConditions=conditionLocationKey(params),searchConditionsBusy=conditionsTransition||searchMode&&searched.isFetching;
+diff --git a/app/pc-admin/src/main.tsx b/app/pc-admin/src/main.tsx
+index 17d19186..25fe36b9 100644
+--- a/app/pc-admin/src/main.tsx
++++ b/app/pc-admin/src/main.tsx
+@@ -20,12 +20,24 @@ import './design/motion/controls.css';
+ import './design/components/Popover/details-popover.css';
+ initMotionPreferences();
+ if(import.meta.env.DEV)void import('./design/motion/debug').then(module=>module.installMotionDebug());
++const scopeReadFamilies=new Set(['board','detail','workbench-service-catalog']);
++const scopeRereadMeta=Object.freeze({});
+ let client:QueryClient;
+ const sessionPrincipal=()=>client.getQueryData<Principal>(['session'])?.principal_id;
+ client=new QueryClient({queryCache:new QueryCache({onError(error,query){
+   if(query.queryKey[0]!=='session'&&typeof query.queryKey[1]==='string'&&query.queryKey[1]!==sessionPrincipal())return;
++  if(scopeReadFamilies.has(String(query.queryKey[0]))&&error instanceof ApiError&&
++    error.status===403&&error.code==='P2_016_SCOPE_SNAPSHOT_CHANGED'){
++    // ADR-0063 and admin-workbench-architecture §4: keep retry:false. Start a fresh first
++    // page, without a rejected cursor or cached cards, once per rejected read.
++    query.setState({data:undefined,dataUpdatedAt:0});
++    if(query.state.fetchMeta!==scopeRereadMeta){
++      void query.fetch(undefined,{meta:scopeRereadMeta}).catch(()=>{/* QueryCache handles the result. */});
++    }
++    return;
++  }
+   if(error instanceof ApiError&&error.status===401)void clearSessionAuthorization(client,sessionPrincipal(),401,'revoked');
+-  else if(error instanceof ApiError&&error.status===403&&['session','board','conversations'].includes(String(query.queryKey[0])))void clearSessionAuthorization(client,sessionPrincipal(),403,'revoked');
++  else if(error instanceof ApiError&&error.status===403&&['session','board','conversations','workbench-service-catalog'].includes(String(query.queryKey[0])))void clearSessionAuthorization(client,sessionPrincipal(),403,'revoked');
+   else if(error instanceof ApiError&&[403,404].includes(error.status)){
+     if(query.queryKey[0]==='source-groups')void clearSourceGroupAuthorization(client,query.queryKey[1],error);
+     else if(query.queryKey[0]==='ticket-unassign-targets')void clearTicketUnassignView(client,query.queryKey[1],query.queryKey[2],error);
+diff --git a/docs/api/README.md b/docs/api/README.md
+index 2414e6ca..4e9d5dbf 100644
+--- a/docs/api/README.md
++++ b/docs/api/README.md
+@@ -8,7 +8,7 @@
+ 
+ | HTTP / 错误码 | 适用入口与处理 |
+ | --- | --- |
+-| 403 `P2_016_SCOPE_SNAPSHOT_CHANGED` | 看板、服务目录、事项详情、搜索卡片和人工复核编辑续租在终检时发现角色或处理组变化。可重试，按状态处理的客户端沿用原 403 行为。见[公共约定](conventions.md#请求响应与错误)。 |
++| 403 `P2_016_SCOPE_SNAPSHOT_CHANGED` | PC 的看板、服务目录和事项详情查询在角色或处理组快照变化时丢弃被拒查询的旧数据，保留会话、事项授权及草稿，按当前权限重读一次。连续漂移则停在错误状态。见[公共约定](conventions.md#请求响应与错误)。 |
+ 
+ ## 按业务查找
+ 
+diff --git a/docs/api/conventions.md b/docs/api/conventions.md
+index 35481fba..f0c221bd 100644
+--- a/docs/api/conventions.md
++++ b/docs/api/conventions.md
+@@ -45,7 +45,7 @@ W 写入要求 `application/json` 对象，32 KiB 上限，URL 2048 bytes。M 
+ | 200 / 201 / 202 | 按模块读取对象；202 表示已受理/入队，不能推断业务处理或外发完成 |
+ | 304 | ETag 命中，无 JSON 正文；使用已有缓存（仅相应详情/时间线接口支持） |
+ | 400 / 413 / 414 / 415 | 输入、长度、Content-Type；修正输入再提交。包括非法看板/详情游标时间（`P2_016_CURSOR_INVALID`）和非字符串 `client_command_id`（`WORKBENCH_IDEMPOTENCY_MISMATCH`），均返回 400（`retryable:false`），不映射为 500/503 |
+-| 403 `P2_016_SCOPE_SNAPSHOT_CHANGED` | 卡片终检时主体、会话和员工准入仍有效，但角色或处理组集合与本次读取的快照不同。错误体为 `retryable:true`，可按当前权限重试。未单独识别该码的客户端沿用原 403 处理。 |
++| 403 `P2_016_SCOPE_SNAPSHOT_CHANGED` | 卡片终检时主体、会话和员工准入仍有效，但角色或处理组集合与本次读取的快照不同。错误体为 `retryable:true`。PC 的看板、服务目录和事项详情查询撤下旧结果，保留会话、对象授权及草稿，按当前权限重读一次。再次漂移则停在查询错误状态。其他入口见 [ADR-0063 的范围外说明](../../adr/0063_scope_drift_is_not_authority_loss.md#范围外后续)。 |
+ | 401 / 其他 403 | 真实身份或权限拒绝：无效/过期会话或 Cookie 查询前已停用触发撤销为 `401 WORKBENCH_UNAUTHENTICATED`（已提交撤销后即使审计写入遇暂态故障仍保持明确 401）；Cookie 查询通过后主体停用或无权按路由返回 `403`（`/api/lifecycle/bootstrap` 为 `P2_016_FORBIDDEN`，`/api/workbench/bootstrap` 为 `WORKBENCH_FORBIDDEN`；`GET /api/realtime/events` 若在两次 Cookie 查询之间停用则提交撤销并返回 `401 CONVERSATION_REALTIME_UNAUTHENTICATED`，仅在第二次 Cookie 查询通过后停用/失权返回 `403 CONVERSATION_REALTIME_FORBIDDEN`）；不能以轮询/刷新循环掩盖 |
+ | 404 | 路径不存在、对象不可见或不可用；具体业务中还可能是恢复查询的暂未发现 |
+ | 409 | 版本、动作、幂等内容冲突；重新读取权威状态，不盲造新命令重试 |
+diff --git a/docs/api/workbench/board.md b/docs/api/workbench/board.md
+index b4fb4b0e..09d05d35 100644
+--- a/docs/api/workbench/board.md
++++ b/docs/api/workbench/board.md
+@@ -17,7 +17,7 @@ T42 [合法动作与原表单路由](board-legal-actions-design.md)已完成本
+ 
+ | HTTP / 错误码 | 条件与客户端处理 |
+ | --- | --- |
+-| 403 `P2_016_SCOPE_SNAPSHOT_CHANGED` | 三列看板（含空页和已处理计数）、服务目录及详情在最终 SQL 发现角色或处理组集合变化，且主体、会话和员工准入仍有效。详情在规范路由复核后执行此证明。`retryable:true`。当前 PC 按原 403 行为清理看板／目录的会话或详情对应的事项。 |
++| 403 `P2_016_SCOPE_SNAPSHOT_CHANGED` | 三列看板（含空页和已处理计数）、服务目录及详情在最终 SQL 发现角色或处理组集合变化，且主体、会话和员工准入仍有效。详情在规范路由复核后执行此证明。`retryable:true`。PC 保留会话、事项授权及草稿，清空被拒查询的旧数据，按当前权限重读一次。连续漂移则停在错误状态。重读遇到 401、FORBIDDEN 或对象 404 时按原范围清除。 |
+ 
+ 仅允许表内query，重复参数也拒绝。board列表cursor绑定principal、当前授权范围、column/range/时间窗口；责任查询能力开启时另绑定team/related，切换范围或能力须重置。关注开关false时所有显式scope均拒绝；日期范围与关注开关独立。detail cursor绑定kind/id/at/record_id，访问仍每次授权。权限过滤先于LIMIT；不能用intake卡片旁路读到不可见工单。
+ 
+diff --git a/tests/fixtures/web01-scope-proof.tsx b/tests/fixtures/web01-scope-proof.tsx
+index 4d1b1218..3a3d3839 100644
+--- a/tests/fixtures/web01-scope-proof.tsx
++++ b/tests/fixtures/web01-scope-proof.tsx
+@@ -1,11 +1,14 @@
+ import assert from 'node:assert/strict';
+ import {DOMParser} from '@xmldom/xmldom';
++import type {purgeDrafts} from '../../app/pc-admin/src/features/drafts/encrypted-drafts';
+ import {flushSync} from 'react-dom';
+ import {createRoot} from 'react-dom/client';
+ import {MemoryRouter} from 'react-router';
+-import {QueryClientProvider,type QueryClient} from '@tanstack/react-query';
++import {InfiniteQueryObserver,notifyManager,QueryClientProvider,type InfiniteData,type QueryClient} from '@tanstack/react-query';
+ import {api,ApiError,type BoardColumn,type BoardCompletionRange,type Principal} from '../../app/pc-admin/src/api/client';
+ import {WorkbenchPage} from '../../app/pc-admin/src/app/Workbench';
++import {readServiceCatalog} from '../../app/pc-admin/src/features/board-filters/client';
++import {getHoverItemDeniedStatus} from '../../app/pc-admin/src/features/hover-cards/denied-items';
+ import {useUiStore} from '../../app/pc-admin/src/app/ui-store';
+ 
+ const actor='cccccccc-cccc-4ccc-8ccc-cccccccccccc', id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+@@ -31,6 +34,20 @@ const principal:Principal={
+   incident_candidate_draft_recovery_enabled:false,logout_enabled:false,
+ };
+ 
++// Vite instruments the real purge entry in the fixture bundle, before its first storage operation.
++const purgeObserved=gate();
++const purges:Parameters<typeof purgeDrafts>[0][]=[];
++export function recordDraftPurge(scope:Parameters<typeof purgeDrafts>[0]){
++  purges.push(scope);
++  purgeObserved.open();
++}
++
++function gate(){
++  let open=()=>{};
++  const promise=new Promise<void>(resolve=>{open=resolve;});
++  return {promise,open};
++}
++
+ function Session(){
+   const denied=useUiStore(state=>state.sessionError);
+   return denied?null:<WorkbenchPage principal={principal} realtime={{status:'disabled',lastReadAt:null}}
+@@ -40,7 +57,7 @@ function Session(){
+ export async function verifyScopeProof(client:QueryClient,moduleUrl:string){
+   const params=new URLSearchParams(new URL(moduleUrl).hash.slice(1)),route=params.get('route'),code=params.get('code');
+   assert.ok(route==='board'||route==='detail'||route==='catalog');
+-  assert.ok(code==='P2_016_FORBIDDEN'||code==='P2_016_SCOPE_SNAPSHOT_CHANGED');
++  assert.ok(code==='P2_016_FORBIDDEN'||code==='P2_016_SCOPE_SNAPSHOT_CHANGED'||code==='WORKBENCH_UNAUTHENTICATED');
+ 
+   const doc=new DOMParser().parseFromString('<html><body/></html>','text/html'),container=doc.createDocumentFragment();
+   for(const target of [doc,container]){
+@@ -51,6 +68,24 @@ export async function verifyScopeProof(client:QueryClient,moduleUrl:string){
+   Object.defineProperty(doc,'defaultView',{value:view});
+   Object.assign(doc.documentElement,{toggleAttribute:(name:string,on:boolean)=>on?doc.documentElement.setAttribute(name,''):doc.documentElement.removeAttribute(name)});
+   Object.assign(doc,{querySelector:()=>null,querySelectorAll:()=>[]});
++  const drift=code==='P2_016_SCOPE_SNAPSHOT_CHANGED',next=params.get('next');
++  const rereadDenials={
++    forbidden:{status:403,code:'P2_016_FORBIDDEN'},
++    unauthenticated:{status:401,code:'WORKBENCH_UNAUTHENTICATED'},
++    missing:{status:404,code:'P2_016_NOT_FOUND'},
++  } as const;
++  const denial=next==='forbidden'||next==='unauthenticated'||next==='missing'?rereadDenials[next]:undefined;
++  const headlessCatalog=route==='catalog'&&drift&&next==='forbidden';
++  const status=code==='WORKBENCH_UNAUTHENTICATED'?401:403;
++  const rejectedKey=route==='board'?board:route==='detail'?detail:catalog;
++  const rereadStarted=gate(),finishReread=gate();
++  const freshCatalog={schema_version:1,catalog_version:'after',categories:[]};
++  const at='2026-11-01 00:00:00';
++  const freshPage={column,items:[],next_cursor:null,range:{mode:range,from:at,until:at,timezone:'Asia/Shanghai'}};
++  const freshDetail={item:{kind:'ticket',id,intake_id:id,column,number:'T-1',title:'重新读取',status:'IN_PROGRESS',
++    priority:null,closure:null,source:'WECOM_DIRECT',source_label:'合成来源',source_group:null,location:null,reporter_name:null,
++    assignee_name:null,review_reason:null,created_at:at,updated_at:at,completed_at:null},records:[],description:null,next_cursor:null,
++    responsibility:{ticket_assignee_name:null,conversation_assignees:[]}};
+   let release=()=>{},calls=0;
+   const pending=new Promise<void>(resolve=>{release=resolve;});
+   const target=route==='catalog'?'/api/workbench/service-catalog':route==='board'?'/api/workbench/board':'/api/workbench/items/ticket/'+id;
+@@ -63,8 +98,16 @@ export async function verifyScopeProof(client:QueryClient,moduleUrl:string){
+     }
+     assert.equal(url.pathname,target);
+     calls++;
+-    if(route==='catalog')await pending;
+-    return Response.json({error:{code,retryable:code==='P2_016_SCOPE_SNAPSHOT_CHANGED'}},{status:403});
++    assert.ok(calls<=2,'scope reread budget');
++    if(drift&&route!=='catalog')assert.equal(url.searchParams.get('cursor'),calls===1?'old-cursor':null);
++    if(calls===2){
++      rereadStarted.open();
++      await finishReread.promise;
++      if(next==='success')return Response.json(route==='board'?freshPage:route==='catalog'?freshCatalog:freshDetail);
++      if(denial)return Response.json({error:{code:denial.code}},{status:denial.status});
++    }
++    if(route==='catalog'&&!headlessCatalog)await pending;
++    return Response.json({error:{code,retryable:code==='P2_016_SCOPE_SNAPSHOT_CHANGED'}},{status});
+   };
+   const restore=new Map<string,PropertyDescriptor|undefined>();
+   for(const [key,value] of Object.entries({window:view,document:doc,getComputedStyle:()=>({getPropertyValue:()=>''}),
+@@ -78,12 +121,16 @@ export async function verifyScopeProof(client:QueryClient,moduleUrl:string){
+   });
+   let root:ReturnType<typeof createRoot>|undefined;
+   try{
++    notifyManager.setScheduler(callback=>queueMicrotask(()=>flushSync(callback)));
+     client.setQueryDefaults([],{gcTime:Infinity});
+     for(const key of [detail,command,unrelated])client.setQueryData(key,'cached');
+     client.setQueryData(['session'],principal);
+     client.setQueryData(board,route==='catalog'?{pages:[],pageParams:[]}:'cached');
+-    if(route==='catalog'){
+-      client.setQueryData(catalog,{schema_version:1,catalog_version:'before',categories:[]},{updatedAt:1});
++    if(route==='catalog')client.setQueryData(catalog,{schema_version:1,catalog_version:'before',categories:[]},{updatedAt:1});
++    if(headlessCatalog){
++      // Navigation can leave no Workbench observer to run an error effect.
++      await assert.rejects(client.fetchQuery({queryKey:catalog,queryFn:({signal})=>readServiceCatalog(signal)}),{code,status:403});
++    }else if(route==='catalog'){
+       const mounted=createRoot(container);
+       root=mounted;
+       flushSync(()=>mounted.render(<QueryClientProvider client={client}><MemoryRouter><Session/></MemoryRouter></QueryClientProvider>));
+@@ -91,17 +138,99 @@ export async function verifyScopeProof(client:QueryClient,moduleUrl:string){
+       assert.equal(useUiStore.getState().sessionError,null);
+       assert.deepEqual(errors,[]);
+       release();
+-      const start=performance.now();
+-      while(useUiStore.getState().sessionError===null && performance.now()-start<2000){
+-        await new Promise(resolve=>setTimeout(resolve,10));
+-      }
++    }else if(drift&&route==='board'){
++      // Start with an actual append. Its old pages and cursor must disappear before the fresh first page.
++      client.setQueryData(board,{pages:[{...freshPage,items:[{title:'旧卡片'}],next_cursor:'old-cursor'}],pageParams:[null]});
++      const observer=new InfiniteQueryObserver(client,{queryKey:board,initialPageParam:null as string|null,
++        queryFn:({signal,pageParam})=>api.board(column,range,pageParam,signal),getNextPageParam:page=>page.next_cursor??undefined});
++      await observer.fetchNextPage();
++    }else if(route==='detail'){
++      client.setQueryData(detail,{pages:[{...freshDetail,item:{...freshDetail.item,title:'旧标题'},next_cursor:'old-cursor'}],pageParams:[null]});
++      const observer=new InfiniteQueryObserver(client,{queryKey:detail,initialPageParam:null as string|null,
++        queryFn:({signal,pageParam})=>api.detail('ticket',id,pageParam,signal),getNextPageParam:page=>page.next_cursor??undefined});
++      const read=drift?observer.fetchNextPage({throwOnError:true}):observer.refetch({throwOnError:true});
++      await assert.rejects(read,
++        {code,status:403});
++    }else if(status===401){
++      assert.equal(route,'board');
++      await assert.rejects(client.fetchQuery({queryKey:board,queryFn:({signal})=>api.board(column,range,null,signal)}),
++        {code,status:401});
+     }else{
+-      const read:(signal:AbortSignal)=>Promise<unknown>=route==='board'?(signal)=>api.board(column,range,null,signal)
+-        :(signal)=>api.detail('ticket',id,null,signal);
+-      await assert.rejects(client.fetchQuery({queryKey:route==='board'?board:detail,queryFn:({signal})=>read(signal)}),
++      await assert.rejects(client.fetchQuery({queryKey:board,queryFn:({signal})=>api.board(column,range,null,signal)}),
+         {code,status:403});
+     }
+-    await new Promise(resolve=>setTimeout(resolve,0));
++    if(drift){
++      await rereadStarted.promise;
++      assert.equal(calls,2);
++      assert.equal(client.getQueryState(rejectedKey)?.status,'pending');
++      assert.equal(getHoverItemDeniedStatus(actor,{kind:'ticket',id}),null);
++      assert.equal(client.getQueryData(rejectedKey),undefined,'no stale result while rereading');
++      assert.equal(useUiStore.getState().sessionError,null);
++      assert.deepEqual(client.getQueryData(['session']),principal);
++      assert.equal(client.getQueryData(unrelated),'cached');
++      assert.equal(client.getQueryData(command),'cached','object authority survives drift');
++      assert.deepEqual(purges,[]);
++      const query=client.getQueryCache().find({queryKey:rejectedKey,exact:true});
++      assert.ok(query?.state.fetchMeta,'reread carries the QueryCache marker');
++      if(headlessCatalog)assert.equal(query.getObserversCount(),0);
++      const reread=query.promise;
++      assert.ok(reread);
++      finishReread.open();
++      if(next==='success')await reread;
++      else await assert.rejects(reread,denial??{status:403,code});
++      if(denial)await purgeObserved.promise;
++      flushSync(()=>{});
++      assert.equal(calls,2);
++      assert.deepEqual(errors.map(err=>[err.status,err.code]),next==='success'?[[403,code]]:
++        [[403,code],denial?[denial.status,denial.code]:[403,code]]);
++      if(denial&&(route!=='detail'||denial.status===401)){
++        assert.equal(useUiStore.getState().sessionError,denial.status);
++        for(const key of [['session'],board,catalog,detail,command,unrelated])assert.equal(client.getQueryData(key),undefined);
++        assert.deepEqual(purges,[{principal:actor,reason:'revoked'}]);
++        return;
++      }
++      assert.equal(useUiStore.getState().sessionError,null);
++      assert.deepEqual(client.getQueryData(['session']),principal);
++      assert.equal(client.getQueryData(unrelated),'cached');
++      if(denial){
++        assert.equal(route,'detail');
++        assert.equal(getHoverItemDeniedStatus(actor,{kind:'ticket',id}),denial.status);
++        assert.equal(client.getQueryData(board),'cached');
++        assert.equal(client.getQueryState(board)?.isInvalidated,true);
++        assert.equal(client.getQueryData(command),undefined);
++        assert.deepEqual(purges,[{principal:actor,kind:'ticket',id,reason:'revoked'}]);
++      }else{
++        assert.equal(getHoverItemDeniedStatus(actor,{kind:'ticket',id}),null);
++        assert.deepEqual(purges,[]);
++        assert.equal(client.getQueryData(command),'cached');
++        if(route!=='detail')assert.equal(client.getQueryData(detail),'cached');
++        if(route==='detail')assert.equal(client.getQueryData(board),'cached');
++      }
++      if(next==='success'){
++        assert.equal(client.getQueryState(rejectedKey)?.status,'success');
++        if(route==='board')assert.deepEqual(client.getQueryData(board),{pages:[freshPage],pageParams:[null]});
++        else if(route==='catalog')assert.deepEqual(client.getQueryData(catalog),freshCatalog);
++        else{
++          const data=client.getQueryData<InfiniteData<typeof freshDetail>>(detail);
++          assert.ok(data);
++          assert.deepEqual(data.pageParams,[null]);
++          assert.deepEqual(data.pages.map(page=>page.item.title),['重新读取']);
++        }
++      }else{
++        assert.equal(client.getQueryState(rejectedKey)?.status,'error');
++        assert.equal(client.getQueryData(rejectedKey),undefined);
++      }
++      return;
++    }
++    await purgeObserved.promise;
++    if(status===401){
++      assert.equal(calls,1);
++      assert.deepEqual(errors.map(err=>[err.status,err.code]),[[401,code]]);
++      assert.equal(useUiStore.getState().sessionError,401);
++      for(const key of [['session'],board,catalog,detail,command,unrelated])assert.equal(client.getQueryData(key),undefined);
++      assert.deepEqual(purges,[{principal:actor,reason:'revoked'}]);
++      return;
++    }
+     assert.deepEqual(errors.map(err=>[err.status,err.code]),[[403,code]]);
+     const lost=route!=='detail';
+     assert.equal(useUiStore.getState().sessionError,lost?403:null,route+' '+code+' session cleanup');
+@@ -113,6 +242,7 @@ export async function verifyScopeProof(client:QueryClient,moduleUrl:string){
+     if(route==='catalog')assert.equal(client.getQueryData(catalog),undefined);
+     if(!lost)assert.equal(client.getQueryState(board)?.isInvalidated,true);
+     assert.equal(calls,1);
++    assert.deepEqual(purges,[lost?{principal:actor,reason:'revoked'}:{principal:actor,kind:'ticket',id,reason:'revoked'}]);
+   }finally{
+     try{root?.unmount();}finally{
+       unsubscribe();client.clear();
+diff --git a/tests/web01-workbench.test.mts b/tests/web01-workbench.test.mts
+index d5a36555..7b839f56 100644
+--- a/tests/web01-workbench.test.mts
++++ b/tests/web01-workbench.test.mts
+@@ -198,7 +198,7 @@ test('final card proof classifies the same statement for empty pages, handled co
+ 
+ // Mount WorkbenchPage in ReactDOM. Its visual Shell is a leaf in this unit test.
+ // The production component, hooks, effects, transports and QueryClient run together.
+-test('PC production dispatch applies identical cleanup for both final-proof 403 codes',async t=>{
++test('PC production dispatch preserves authority on scope drift and purges on actual denial',async t=>{
+   const {build}=await import('vite');
+   const {resolve,join}=await import('node:path');
+   const {mkdtemp,writeFile,rm}=await import('node:fs/promises');
+@@ -210,6 +210,14 @@ test('PC production dispatch applies identical cleanup for both final-proof 403
+   const result=await build({root:source,configFile:false,logLevel:'error',
+     plugins:[{name:'workbench-scope-proof-fixture',enforce:'pre',transform(code,rawId){
+       const id=rawId.replaceAll('\\','/');
++      if(id===src+'/features/drafts/encrypted-drafts.ts'){
++        const file=ts.createSourceFile(id,code,ts.ScriptTarget.Latest,true);
++        const body=file.statements.filter(ts.isFunctionDeclaration).find(fn=>fn.name?.text==='purgeDrafts')?.body;
++        assert.ok(body);
++        const start=body.getStart(file)+1;
++        return "import {recordDraftPurge} from '../../../../../tests/fixtures/web01-scope-proof.tsx';\n"+
++          code.slice(0,start)+'recordDraftPurge(filter);'+code.slice(start);
++      }
+       if(id===src+'/app/Workbench.tsx'){
+         const file=ts.createSourceFile(id,code,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
+         const shell=file.statements.filter(ts.isFunctionDeclaration).find(fn=>fn.name?.text==='Shell')?.body;
+@@ -236,9 +244,15 @@ test('PC production dispatch applies identical cleanup for both final-proof 403
+   const bundle=pathToFileURL(modulePath).href;
+   const prior=Object.getOwnPropertyDescriptor(globalThis,'window');
+   t.after(()=>{if(prior)Object.defineProperty(globalThis,'window',prior);else Reflect.deleteProperty(globalThis,'window');});
+-  for(const route of ['board','detail','catalog'])for(const code of ['P2_016_FORBIDDEN','P2_016_SCOPE_SNAPSHOT_CHANGED']){
+-    await t.test(route+' '+code,async()=>{
++  for(const route of ['board','detail','catalog']){
++    const run=async(code:string,next='')=>{
+       Object.defineProperty(globalThis,'window',{configurable:true,value:new EventTarget()});
+-      await import(bundle+'#'+new URLSearchParams({route,code}));});
++      await import(bundle+'#'+new URLSearchParams({route,code,next}));
++    };
++    await t.test(route+' P2_016_FORBIDDEN',{timeout:2000},()=>run('P2_016_FORBIDDEN'));
++    if(route!=='detail')await t.test(route+' 401',{timeout:2000},()=>run('WORKBENCH_UNAUTHENTICATED'));
++    for(const next of ['success','drift','forbidden','unauthenticated',...(route==='detail'?['missing']:[])]){
++      await t.test(route+' scope drift then '+next,{timeout:2000},()=>run('P2_016_SCOPE_SNAPSHOT_CHANGED',next));
++    }
+   }
+ });

@@ -1,0 +1,32 @@
+TAP version 13
+# WEB01_MANUAL_PROJECTION_CLEANUP {"http_listening":false,"http_connections":0,"sse_clients":0}
+# WEB01_MANUAL_PROJECTION_CLEANUP {"http_listening":false,"http_connections":0,"sse_clients":0}
+# Subtest: activity default off and independent realtime prerequisite allocate no usable presence capability
+ok 1 - activity default off and independent realtime prerequisite allocate no usable presence capability
+  ---
+  duration_ms: 1866.681875
+  type: 'test'
+  ...
+# WEB01_MANUAL_PROJECTION_CLEANUP {"http_listening":false,"http_connections":0,"sse_clients":0}
+# Subtest: real activity HTTP enforces closed inputs, CSRF, current READ and independent field authority
+ok 2 - real activity HTTP enforces closed inputs, CSRF, current READ and independent field authority
+  ---
+  duration_ms: 865.930791
+  type: 'test'
+  ...
+# WEB01_MANUAL_PROJECTION_CLEANUP {"http_listening":false,"http_connections":0,"sse_clients":0}
+# Subtest: a real shared SSE activity frame has no durable id or private fields, TTL expires and business facts do not change
+ok 3 - a real shared SSE activity frame has no durable id or private fields, TTL expires and business facts do not change
+  ---
+  duration_ms: 16387.148458
+  type: 'test'
+  ...
+1..3
+# tests 3
+# suites 0
+# pass 3
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 19316.22775

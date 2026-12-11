@@ -1,0 +1,185 @@
+TAP version 13
+# Subtest: Card 27C-A Core and closure storage load in either entry order without eager circular state bindings
+ok 1 - Card 27C-A Core and closure storage load in either entry order without eager circular state bindings
+  ---
+  duration_ms: 122.914041
+  type: 'test'
+  ...
+# Subtest: WEB01 grouping preserves terminal meaning and rejects unknown states
+ok 2 - WEB01 grouping preserves terminal meaning and rejects unknown states
+  ---
+  duration_ms: 0.374209
+  type: 'test'
+  ...
+# Subtest: Card 27A closure maps all six states and both proven sources without inventing reasons or restore paths
+ok 3 - Card 27A closure maps all six states and both proven sources without inventing reasons or restore paths
+  ---
+  duration_ms: 0.65175
+  type: 'test'
+  ...
+# Subtest: Card 27A restore projection reuses the current Ticket action authority and never grants dismissed or Intake restoration
+ok 4 - Card 27A restore projection reuses the current Ticket action authority and never grants dismissed or Intake restoration
+  ---
+  duration_ms: 0.144084
+  type: 'test'
+  ...
+# Subtest: Card 11 service evidence preserves source priority without promoting a classification
+ok 5 - Card 11 service evidence preserves source priority without promoting a classification
+  ---
+  duration_ms: 3.933083
+  type: 'test'
+  ...
+# Subtest: Card 11 refuses conflicting, stale, inherited, disabled and absent service facts
+ok 6 - Card 11 refuses conflicting, stale, inherited, disabled and absent service facts
+  ---
+  duration_ms: 5.104792
+  type: 'test'
+  ...
+# Subtest: Card 11 directory is a bounded whitelist with enabled services only
+ok 7 - Card 11 directory is a bounded whitelist with enabled services only
+  ---
+  duration_ms: 6.825792
+  type: 'test'
+  ...
+# Subtest: source group directory search accepts bounded Unicode and literal punctuation but rejects injected control input
+ok 8 - source group directory search accepts bounded Unicode and literal punctuation but rejects injected control input
+  ---
+  duration_ms: 0.120125
+  type: 'test'
+  ...
+# Subtest: source group naming validates bounded text and decimal versions without losing precision
+ok 9 - source group naming validates bounded text and decimal versions without losing precision
+  ---
+  duration_ms: 0.299833
+  type: 'test'
+  ...
+# Subtest: final card proof classifies the same statement for empty pages, handled counts and projected cards
+ok 10 - final card proof classifies the same statement for empty pages, handled counts and projected cards
+  ---
+  duration_ms: 1.798167
+  type: 'test'
+  ...
+# Subtest: PC production dispatch preserves authority on scope drift and purges on actual denial
+    # Subtest: board P2_016_FORBIDDEN
+    ok 1 - board P2_016_FORBIDDEN
+      ---
+      duration_ms: 54.774209
+      type: 'test'
+      ...
+    # Subtest: board 401
+    ok 2 - board 401
+      ---
+      duration_ms: 50.82775
+      type: 'test'
+      ...
+    # Subtest: board scope drift then success
+    ok 3 - board scope drift then success
+      ---
+      duration_ms: 60.248959
+      type: 'test'
+      ...
+    # Subtest: board scope drift then drift
+    ok 4 - board scope drift then drift
+      ---
+      duration_ms: 62.500125
+      type: 'test'
+      ...
+    # Subtest: board scope drift then forbidden
+    ok 5 - board scope drift then forbidden
+      ---
+      duration_ms: 52.232708
+      type: 'test'
+      ...
+    # Subtest: board scope drift then unauthenticated
+    ok 6 - board scope drift then unauthenticated
+      ---
+      duration_ms: 52.230166
+      type: 'test'
+      ...
+    # Subtest: detail P2_016_FORBIDDEN
+    ok 7 - detail P2_016_FORBIDDEN
+      ---
+      duration_ms: 50.959583
+      type: 'test'
+      ...
+    # Subtest: detail scope drift then success
+    ok 8 - detail scope drift then success
+      ---
+      duration_ms: 58.48725
+      type: 'test'
+      ...
+    # Subtest: detail scope drift then drift
+    ok 9 - detail scope drift then drift
+      ---
+      duration_ms: 51.740042
+      type: 'test'
+      ...
+    # Subtest: detail scope drift then forbidden
+    ok 10 - detail scope drift then forbidden
+      ---
+      duration_ms: 51.618375
+      type: 'test'
+      ...
+    # Subtest: detail scope drift then unauthenticated
+    ok 11 - detail scope drift then unauthenticated
+      ---
+      duration_ms: 51.10875
+      type: 'test'
+      ...
+    # Subtest: detail scope drift then missing
+    ok 12 - detail scope drift then missing
+      ---
+      duration_ms: 60.519417
+      type: 'test'
+      ...
+    # Subtest: catalog P2_016_FORBIDDEN
+    ok 13 - catalog P2_016_FORBIDDEN
+      ---
+      duration_ms: 59.7455
+      type: 'test'
+      ...
+    # Subtest: catalog 401
+    ok 14 - catalog 401
+      ---
+      duration_ms: 58.877292
+      type: 'test'
+      ...
+    # Subtest: catalog scope drift then success
+    ok 15 - catalog scope drift then success
+      ---
+      duration_ms: 59.9805
+      type: 'test'
+      ...
+    # Subtest: catalog scope drift then drift
+    ok 16 - catalog scope drift then drift
+      ---
+      duration_ms: 69.98775
+      type: 'test'
+      ...
+    # Subtest: catalog scope drift then forbidden
+    ok 17 - catalog scope drift then forbidden
+      ---
+      duration_ms: 51.094417
+      type: 'test'
+      ...
+    # Subtest: catalog scope drift then unauthenticated
+    ok 18 - catalog scope drift then unauthenticated
+      ---
+      duration_ms: 59.675875
+      type: 'test'
+      ...
+    1..18
+ok 11 - PC production dispatch preserves authority on scope drift and purges on actual denial
+  ---
+  duration_ms: 1454.960334
+  type: 'test'
+  ...
+1..11
+# tests 29
+# suites 0
+# pass 29
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1920.771958

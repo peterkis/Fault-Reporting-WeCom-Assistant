@@ -1,0 +1,39 @@
+TAP version 13
+# WEB01_BROWSER {"api":"REAL_LOOPBACK_HTTP_PG","effective_scope_revoke":true,"malformed_credible_denial":true,"new_grant_reauth":true,"automatic_posts":0,"screenshots":[]}
+# Subtest: effective scope changes revoke facts and draft authority without relying on a visible SSE event, and a later grant re-reads
+ok 1 - effective scope changes revoke facts and draft authority without relying on a visible SSE event, and a later grant re-reads
+  ---
+  duration_ms: 2368.323875
+  type: 'test'
+  ...
+# T38_AUTHORITY_READS [{"kind":"bootstrap","phase":"initial","started_ms":317,"status":200,"finished_ms":326,"closed_ms":326},{"kind":"item","phase":"initial","started_ms":343,"status":200,"finished_ms":384,"closed_ms":384},{"kind":"realtime","phase":"initial","started_ms":387,"status":null,"finished_ms":null,"closed_ms":null},{"kind":"command-context","phase":"initial","started_ms":404,"status":200,"finished_ms":406,"closed_ms":406},{"kind":"bootstrap","phase":"initial","started_ms":405,"status":200,"finished_ms":407,"closed_ms":407},{"kind":"bootstrap","phase":"initial","started_ms":425,"status":200,"finished_ms":427,"closed_ms":427},{"kind":"command-context","phase":"initial","started_ms":436,"status":200,"finished_ms":438,"closed_ms":438},{"kind":"item","phase":"initial","started_ms":442,"status":200,"finished_ms":460,"closed_ms":460},{"kind":"command-context","phase":"initial","started_ms":442,"status":200,"finished_ms":445,"closed_ms":445},{"kind":"bootstrap","phase":"preparing-current-read","started_ms":1061,"status":200,"finished_ms":1293,"closed_ms":1293},{"kind":"command-context","phase":"preparing-current-read","started_ms":1231,"status":404,"finished_ms":1234,"closed_ms":1234},{"kind":"bootstrap","phase":"revoked-bootstrap","started_ms":1286,"status":200,"finished_ms":1288,"closed_ms":1288},{"kind":"item","phase":"regrant-wait","started_ms":1294,"status":200,"finished_ms":1316,"closed_ms":1316},{"kind":"command-context","phase":"regrant-wait","started_ms":1319,"status":200,"finished_ms":1321,"closed_ms":1321},{"kind":"bootstrap","phase":"regrant-wait","started_ms":1320,"status":200,"finished_ms":1320,"closed_ms":1320},{"kind":"bootstrap","phase":"regrant-wait","started_ms":1325,"status":200,"finished_ms":1326,"closed_ms":1326},{"kind":"command-context","phase":"regrant-wait","started_ms":1325,"status":200,"finished_ms":1326,"closed_ms":1326},{"kind":"item","phase":"regrant-wait","started_ms":1335,"status":null,"finished_ms":null,"closed_ms":null},{"kind":"command-context","phase":"regrant-wait","started_ms":1335,"status":200,"finished_ms":1336,"closed_ms":1336}]
+# WEB01_BROWSER {"api":"REAL_LOOPBACK_TLS_HTTP_PG","real_session_expiry":true,"automatic_posts":0,"screenshots":[]}
+# Subtest: a genuinely expired current Cookie session stops its production stream, facts and editor
+ok 2 - a genuinely expired current Cookie session stops its production stream, facts and editor
+  ---
+  duration_ms: 2132.561667
+  type: 'test'
+  ...
+# WEB01_BROWSER {"api":"REAL_LOOPBACK_HTTP_PG","real_cookie_principal_change":true,"old_get_fenced":true,"former_draft_not_inherited":true,"automatic_posts":0,"screenshots":[]}
+# Subtest: a real Cookie principal change fences an old in-flight GET and does not carry the former draft into the newly authorized page
+ok 3 - a real Cookie principal change fences an old in-flight GET and does not carry the former draft into the newly authorized page
+  ---
+  duration_ms: 2139.537625
+  type: 'test'
+  ...
+# WEB01_BROWSER {"api":"REAL_LOOPBACK_TLS_HTTP_PG","valid_cookie_nullable_csrf_reads":true,"missing_csrf_write403":true,"automatic_posts":0,"screenshots":[]}
+# Subtest: a valid current Cookie without the independent CSRF cookie can still read production GET/SSE facts; writes retain the original CSRF requirement
+ok 4 - a valid current Cookie without the independent CSRF cookie can still read production GET/SSE facts; writes retain the original CSRF requirement
+  ---
+  duration_ms: 1410.847583
+  type: 'test'
+  ...
+1..4
+# tests 4
+# suites 0
+# pass 4
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 8229.525959

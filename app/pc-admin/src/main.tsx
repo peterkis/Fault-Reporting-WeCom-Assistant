@@ -20,12 +20,24 @@ import './design/motion/controls.css';
 import './design/components/Popover/details-popover.css';
 initMotionPreferences();
 if(import.meta.env.DEV)void import('./design/motion/debug').then(module=>module.installMotionDebug());
+const scopeReadFamilies=new Set(['board','detail','workbench-service-catalog']);
+const scopeRereadMeta=Object.freeze({});
 let client:QueryClient;
 const sessionPrincipal=()=>client.getQueryData<Principal>(['session'])?.principal_id;
 client=new QueryClient({queryCache:new QueryCache({onError(error,query){
   if(query.queryKey[0]!=='session'&&typeof query.queryKey[1]==='string'&&query.queryKey[1]!==sessionPrincipal())return;
+  if(scopeReadFamilies.has(String(query.queryKey[0]))&&error instanceof ApiError&&
+    error.status===403&&error.code==='P2_016_SCOPE_SNAPSHOT_CHANGED'){
+    // ADR-0063 and admin-workbench-architecture §4: keep retry:false. Start a fresh first
+    // page, without a rejected cursor or cached cards, once per rejected read.
+    query.setState({data:undefined,dataUpdatedAt:0});
+    if(query.state.fetchMeta!==scopeRereadMeta){
+      void query.fetch(undefined,{meta:scopeRereadMeta}).catch(()=>{/* QueryCache handles the result. */});
+    }
+    return;
+  }
   if(error instanceof ApiError&&error.status===401)void clearSessionAuthorization(client,sessionPrincipal(),401,'revoked');
-  else if(error instanceof ApiError&&error.status===403&&['session','board','conversations'].includes(String(query.queryKey[0])))void clearSessionAuthorization(client,sessionPrincipal(),403,'revoked');
+  else if(error instanceof ApiError&&error.status===403&&['session','board','conversations','workbench-service-catalog'].includes(String(query.queryKey[0])))void clearSessionAuthorization(client,sessionPrincipal(),403,'revoked');
   else if(error instanceof ApiError&&[403,404].includes(error.status)){
     if(query.queryKey[0]==='source-groups')void clearSourceGroupAuthorization(client,query.queryKey[1],error);
     else if(query.queryKey[0]==='ticket-unassign-targets')void clearTicketUnassignView(client,query.queryKey[1],query.queryKey[2],error);

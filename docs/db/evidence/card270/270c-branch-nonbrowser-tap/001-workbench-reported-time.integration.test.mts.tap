@@ -1,0 +1,22 @@
+TAP version 13
+# Subtest: detail report time comes from the original chat or initial H5 submission, not Ticket creation or later activity
+ok 1 - detail report time comes from the original chat or initial H5 submission, not Ticket creation or later activity
+  ---
+  duration_ms: 681.935958
+  type: 'test'
+  ...
+# Subtest: detail and delivery reads recheck current READ after their final database wait
+ok 2 - detail and delivery reads recheck current READ after their final database wait
+  ---
+  duration_ms: 518.847209
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1384.61075

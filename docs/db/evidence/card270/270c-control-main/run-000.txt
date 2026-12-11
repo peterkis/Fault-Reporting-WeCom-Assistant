@@ -1,0 +1,110 @@
+failed False copies {'drafts': [{'id': '01a2626d-6283-70cf-875d-334d9bf8a605', 'purpose': 'internal-note'}], 'operations': []}
+     0 {"k": "MARK", "m": "launched"}
+     0 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "doc"}
+    87 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/lifecycle/bootstrap", "m": "GET", "s": 200, "actions": null, "roles": ["ADMIN"]}
+   141 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/workbench/reports/capabilities", "m": "GET", "s": 200, "actions": null, "roles": null}
+   146 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/workbench/board", "m": "GET", "s": 200, "actions": null, "roles": null}
+   147 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/workbench/board", "m": "GET", "s": 200, "actions": null, "roles": null}
+   152 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/workbench/board", "m": "GET", "s": 200, "actions": null, "roles": null}
+   152 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/workbench/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605", "m": "GET", "s": 200, "actions": null, "roles": null}
+   197 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/lifecycle/bootstrap", "m": "GET", "s": 200, "actions": null, "roles": ["ADMIN"]}
+   197 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/tickets/01a2626d-6283-70cf-875d-334d9bf8a605", "m": "GET", "s": 200, "actions": ["request-information", "wait-vendor
+   197 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/lifecycle/bootstrap", "m": "GET", "s": 200, "actions": null, "roles": ["ADMIN"]}
+   197 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/tickets/01a2626d-6283-70cf-875d-334d9bf8a605/reporter-contact", "m": "GET", "s": 200, "actions": null, "roles": null
+   198 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/workbench/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605/attachments", "m": "GET", "s": 200, "actions": null, "ro
+   199 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/tickets/01a2626d-6283-70cf-875d-334d9bf8a605/closure-history", "m": "GET", "s": 200, "actions": null, "roles": null}
+   217 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/workbench/reports/capabilities", "m": "GET", "s": 200, "actions": null, "roles": null}
+   219 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/tickets/01a2626d-6283-70cf-875d-334d9bf8a605", "m": "GET", "s": 200, "actions": ["request-information", "wait-vendor
+   221 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/workbench/board", "m": "GET", "s": 200, "actions": null, "roles": null}
+   224 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/workbench/board", "m": "GET", "s": 200, "actions": null, "roles": null}
+   224 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/workbench/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605", "m": "GET", "s": 200, "actions": null, "roles": null}
+   230 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/workbench/board", "m": "GET", "s": 200, "actions": null, "roles": null}
+   233 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/lifecycle/bootstrap", "m": "GET", "s": 200, "actions": null, "roles": ["ADMIN"]}
+   237 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/workbench/reports/capabilities", "m": "GET", "s": 200, "actions": null, "roles": null}
+   241 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/tickets/01a2626d-6283-70cf-875d-334d9bf8a605", "m": "GET", "s": 200, "actions": ["request-information", "wait-vendor
+   243 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/workbench/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605/attachments", "m": "GET", "s": 200, "actions": null, "ro
+   249 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/workbench/board", "m": "GET", "s": 200, "actions": null, "roles": null}
+   251 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/workbench/board", "m": "GET", "s": 200, "actions": null, "roles": null}
+   251 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/workbench/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605", "m": "GET", "s": 200, "actions": null, "roles": null}
+   254 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/workbench/board", "m": "GET", "s": 200, "actions": null, "roles": null}
+   646 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/lifecycle/bootstrap", "m": "GET", "s": 200, "actions": null, "roles": ["ADMIN"]}
+   657 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/workbench/reports/capabilities", "m": "GET", "s": 200, "actions": null, "roles": null}
+   663 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/tickets/01a2626d-6283-70cf-875d-334d9bf8a605", "m": "GET", "s": 200, "actions": ["request-information", "wait-vendor
+   669 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/workbench/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605/attachments", "m": "GET", "s": 200, "actions": null, "ro
+   680 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/workbench/board", "m": "GET", "s": 200, "actions": null, "roles": null}
+   683 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/workbench/board", "m": "GET", "s": 200, "actions": null, "roles": null}
+   683 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/workbench/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605", "m": "GET", "s": 200, "actions": null, "roles": null}
+   686 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/workbench/board", "m": "GET", "s": 200, "actions": null, "roles": null}
+   690 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/lifecycle/bootstrap", "m": "GET", "s": 200, "actions": null, "roles": ["ADMIN"]}
+   695 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/workbench/reports/capabilities", "m": "GET", "s": 200, "actions": null, "roles": null}
+   699 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/tickets/01a2626d-6283-70cf-875d-334d9bf8a605", "m": "GET", "s": 200, "actions": ["request-information", "wait-vendor
+   703 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/workbench/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605/attachments", "m": "GET", "s": 200, "actions": null, "ro
+   709 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/workbench/board", "m": "GET", "s": 200, "actions": null, "roles": null}
+   711 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/workbench/board", "m": "GET", "s": 200, "actions": null, "roles": null}
+   711 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/workbench/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605", "m": "GET", "s": 200, "actions": null, "roles": null}
+   714 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/workbench/board", "m": "GET", "s": 200, "actions": null, "roles": null}
+   762 {"k": "MARK", "m": "nav-new-report-1"}
+   769 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "pagehide"}
+   774 {"href": "/workbench/app/reports/new", "k": "doc"}
+   796 {"href": "/workbench/app/reports/new", "k": "fetch", "p": "/api/lifecycle/bootstrap", "m": "GET", "s": 200, "actions": null, "roles": ["ADMIN"]}
+   801 {"href": "/workbench/app/reports/new", "k": "fetch", "p": "/api/workbench/reports/capabilities", "m": "GET", "s": 200, "actions": null, "roles": null}
+   808 {"href": "/workbench/app/reports/new", "k": "fetch", "p": "/api/lifecycle/bootstrap", "m": "GET", "s": 200, "actions": null, "roles": ["ADMIN"]}
+   822 {"href": "/workbench/app/reports/new", "k": "fetch", "p": "/api/workbench/reports/capabilities", "m": "GET", "s": 200, "actions": null, "roles": null}
+   823 {"href": "/workbench/app/reports/new", "k": "fetch", "p": "/api/lifecycle/bootstrap", "m": "GET", "s": 200, "actions": null, "roles": ["ADMIN"]}
+   831 {"href": "/workbench/app/reports/new", "k": "fetch", "p": "/api/lifecycle/bootstrap", "m": "GET", "s": 200, "actions": null, "roles": ["ADMIN"]}
+   831 {"href": "/workbench/app/reports/new", "k": "fetch", "p": "/api/workbench/reports/capabilities", "m": "GET", "s": 200, "actions": null, "roles": null}
+   853 {"href": "/workbench/app/reports/new", "k": "fetch", "p": "/api/workbench/reports/capabilities", "m": "GET", "s": 200, "actions": null, "roles": null}
+  1456 {"href": "/workbench/app/", "k": "fetch", "p": "/api/workbench/service-catalog", "m": "GET", "s": 200, "actions": null, "roles": null}
+  1456 {"href": "/workbench/app/", "k": "fetch", "p": "/api/workbench/reports/capabilities", "m": "GET", "s": 200, "actions": null, "roles": null}
+  1476 {"href": "/workbench/app/", "k": "fetch", "p": "/api/workbench/board", "m": "GET", "s": 200, "actions": null, "roles": null}
+  1493 {"href": "/workbench/app/", "k": "fetch", "p": "/api/workbench/board", "m": "GET", "s": 200, "actions": null, "roles": null}
+  1493 {"href": "/workbench/app/", "k": "fetch", "p": "/api/workbench/board", "m": "GET", "s": 200, "actions": null, "roles": null}
+  1528 {"k": "MARK", "m": "revoke"}
+  1562 {"k": "MARK", "m": "reload"}
+  1568 {"href": "/workbench/app/", "k": "pagehide"}
+  1571 {"href": "/workbench/app/", "k": "doc"}
+  1592 {"href": "/workbench/app/", "k": "fetch", "p": "/api/lifecycle/bootstrap", "m": "GET", "s": 200, "actions": null, "roles": ["HANDLER"]}
+  1596 {"href": "/workbench/app/", "k": "fetch", "p": "/api/workbench/reports/capabilities", "m": "GET", "s": 403, "actions": null, "roles": null}
+  1597 {"href": "/workbench/app/", "k": "idb-delete", "key": "[\"01a2626d-6252-77e2-80b7-f132281adf78\",\"intake\",\"00000000-0000-4000-8000-000000000072\",\"manual-report\"]"}
+        STACK at IDBObjectStore.delete (<anonymous>:1:983) | at IDBRequest.u (https://127.0.0.1:59598/workbench/app/assets/encrypted-drafts-tGsc8o6g.js:1:16450)
+  1597 {"href": "/workbench/app/", "k": "bc", "ch": "wecom-workbench-drafts-v1", "m": {"principal": "01a2626d-6252-77e2-80b7-f132281adf78", "kind": "intake", "id": "00000000-0000-4000-8000-000000000072", "purpose": "manual-report", "reas
+  1626 {"href": "/workbench/app/", "k": "fetch", "p": "/api/lifecycle/bootstrap", "m": "GET", "s": 200, "actions": null, "roles": ["HANDLER"]}
+  1629 {"href": "/workbench/app/", "k": "fetch", "p": "/api/workbench/service-catalog", "m": "GET", "s": 200, "actions": null, "roles": null}
+  1629 {"href": "/workbench/app/", "k": "fetch", "p": "/api/workbench/reports/capabilities", "m": "GET", "s": 403, "actions": null, "roles": null}
+  1632 {"href": "/workbench/app/", "k": "bc", "ch": "wecom-workbench-drafts-v1", "m": {"principal": "01a2626d-6252-77e2-80b7-f132281adf78", "kind": "intake", "id": "00000000-0000-4000-8000-000000000072", "purpose": "manual-report", "reas
+  1633 {"href": "/workbench/app/", "k": "fetch", "p": "/api/workbench/board", "m": "GET", "s": 200, "actions": null, "roles": null}
+  1653 {"href": "/workbench/app/", "k": "fetch", "p": "/api/workbench/board", "m": "GET", "s": 200, "actions": null, "roles": null}
+  1653 {"href": "/workbench/app/", "k": "fetch", "p": "/api/workbench/board", "m": "GET", "s": 200, "actions": null, "roles": null}
+  1655 {"k": "MARK", "m": "restore"}
+  1675 {"href": "/workbench/app/", "k": "pagehide"}
+  1678 {"href": "/workbench/app/reports/new", "k": "doc"}
+  1698 {"href": "/workbench/app/reports/new", "k": "fetch", "p": "/api/lifecycle/bootstrap", "m": "GET", "s": 200, "actions": null, "roles": ["ADMIN"]}
+  1704 {"href": "/workbench/app/reports/new", "k": "fetch", "p": "/api/workbench/reports/capabilities", "m": "GET", "s": 200, "actions": null, "roles": null}
+  1709 {"href": "/workbench/app/reports/new", "k": "fetch", "p": "/api/lifecycle/bootstrap", "m": "GET", "s": 200, "actions": null, "roles": ["ADMIN"]}
+  1719 {"href": "/workbench/app/reports/new", "k": "fetch", "p": "/api/workbench/reports/capabilities", "m": "GET", "s": 200, "actions": null, "roles": null}
+  1722 {"href": "/workbench/app/reports/new", "k": "fetch", "p": "/api/lifecycle/bootstrap", "m": "GET", "s": 200, "actions": null, "roles": ["ADMIN"]}
+  1722 {"href": "/workbench/app/reports/new", "k": "fetch", "p": "/api/lifecycle/bootstrap", "m": "GET", "s": 200, "actions": null, "roles": ["ADMIN"]}
+  1728 {"href": "/workbench/app/reports/new", "k": "fetch", "p": "/api/workbench/reports/capabilities", "m": "GET", "s": 200, "actions": null, "roles": null}
+  1728 {"href": "/workbench/app/reports/new", "k": "fetch", "p": "/api/workbench/reports/capabilities", "m": "GET", "s": 200, "actions": null, "roles": null}
+  1751 {"k": "MARK", "m": "nav-final-ticket"}
+  1756 {"href": "/workbench/app/reports/new", "k": "pagehide"}
+  1760 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "doc"}
+  1781 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/lifecycle/bootstrap", "m": "GET", "s": 200, "actions": null, "roles": ["ADMIN"]}
+  1787 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/workbench/reports/capabilities", "m": "GET", "s": 200, "actions": null, "roles": null}
+  1792 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/lifecycle/bootstrap", "m": "GET", "s": 200, "actions": null, "roles": ["ADMIN"]}
+  1804 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/workbench/reports/capabilities", "m": "GET", "s": 200, "actions": null, "roles": null}
+  1826 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/workbench/board", "m": "GET", "s": 200, "actions": null, "roles": null}
+  1829 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/workbench/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605", "m": "GET", "s": 200, "actions": null, "roles": null}
+  1854 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/workbench/board", "m": "GET", "s": 200, "actions": null, "roles": null}
+  1855 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/lifecycle/bootstrap", "m": "GET", "s": 200, "actions": null, "roles": ["ADMIN"]}
+  1855 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/workbench/board", "m": "GET", "s": 200, "actions": null, "roles": null}
+  1859 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/lifecycle/bootstrap", "m": "GET", "s": 200, "actions": null, "roles": ["ADMIN"]}
+  1859 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/tickets/01a2626d-6283-70cf-875d-334d9bf8a605", "m": "GET", "s": 200, "actions": ["request-information", "wait-vendor
+  1859 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/tickets/01a2626d-6283-70cf-875d-334d9bf8a605/reporter-contact", "m": "GET", "s": 200, "actions": null, "roles": null
+  1859 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/tickets/01a2626d-6283-70cf-875d-334d9bf8a605/closure-history", "m": "GET", "s": 200, "actions": null, "roles": null}
+  1860 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/workbench/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605/attachments", "m": "GET", "s": 200, "actions": null, "ro
+  1867 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/workbench/reports/capabilities", "m": "GET", "s": 200, "actions": null, "roles": null}
+  1867 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/tickets/01a2626d-6283-70cf-875d-334d9bf8a605", "m": "GET", "s": 200, "actions": ["request-information", "wait-vendor
+  1880 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/workbench/board", "m": "GET", "s": 200, "actions": null, "roles": null}
+  1880 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/workbench/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605", "m": "GET", "s": 200, "actions": null, "roles": null}
+  1880 {"href": "/workbench/app/items/ticket/01a2626d-6283-70cf-875d-334d9bf8a605?detail=page", "k": "fetch", "p": "/api/workbench/board", "m": "GET", "s": 200, "actions": null, "roles": null}

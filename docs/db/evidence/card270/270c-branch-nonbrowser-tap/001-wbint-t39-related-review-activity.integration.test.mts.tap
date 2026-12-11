@@ -1,0 +1,17 @@
+TAP version 13
+# WEB01_MANUAL_PROJECTION_CLEANUP {"http_listening":false,"http_connections":0,"sse_clients":0}
+# Subtest: current linked Review edit authority belongs to the canonical Ticket and disappears when the Review resolves
+ok 1 - current linked Review edit authority belongs to the canonical Ticket and disappears when the Review resolves
+  ---
+  duration_ms: 1083.412083
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1266.341041
