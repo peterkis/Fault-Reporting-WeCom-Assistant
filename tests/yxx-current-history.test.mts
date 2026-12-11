@@ -5,7 +5,8 @@ import path from 'node:path';
 import {readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {withScopeCheckout} from './helpers/yxx-current-scope-checkout.mjs';
 import {checkSS010} from '../app/server/src/yxx-self-service-readiness.mjs';
-import {verifyCurrentYxxEvidenceHistory} from '../app/server/src/yxx-current-evidence-history.mjs';
+import {V2_YXX_BASE} from '../app/server/src/yxx-current-readiness-scope.mjs';
+import {verifyCurrentYxxEvidenceHistory,verifyV2YxxEvidenceHistory} from '../app/server/src/yxx-current-evidence-history.mjs';
 test('current readiness rejects a later working-tree rewrite of the adjudicated G0 path', () => {
   withScopeCheckout(root => {
     assert.equal(checkSS010({ root }).status, 'STRUCTURE_VALID_NOT_READY');
@@ -65,4 +66,25 @@ test('current evidence history rejects expanding the precise adjudication record
     writeFileSync(file, readFileSync(file, 'utf8').replace('"does_not_authorize_future_changes": true', '"does_not_authorize_future_changes": false'));
     assert.throws(() => verifyCurrentYxxEvidenceHistory(root), { code: 'CURRENT_EVIDENCE_HISTORY_INVALID' });
   });
+});
+
+test('v3 history rejects edits to the frozen predecessor scope, acceptance and catalog', () => {
+  withScopeCheckout(root => {
+    verifyCurrentYxxEvidenceHistory(root);
+    for (const relative of ['plans/yxx-current-readiness-scope.json', 'plans/yxx-current-readiness-acceptance.json',
+      'plans/yxx-current-readiness-scope.v2.json', 'plans/yxx-current-readiness-acceptance.v2.json',
+      'contracts/yxx_current_migration_catalog.v2.json']) {
+      const filename = path.join(root, relative), original = readFileSync(filename);
+      writeFileSync(filename, Buffer.concat([original, Buffer.from('\n')]));
+      assert.throws(() => verifyCurrentYxxEvidenceHistory(root), {code: 'CURRENT_EVIDENCE_HISTORY_INVALID'});
+      writeFileSync(filename, original);
+    }
+  });
+});
+
+test('the explicit v2 history diagnostic cannot stand in for current history', () => {
+  withScopeCheckout(root => {
+    verifyV2YxxEvidenceHistory(root);
+    assert.throws(() => verifyCurrentYxxEvidenceHistory(root), {code: 'CURRENT_EVIDENCE_HISTORY_INVALID'});
+  }, V2_YXX_BASE);
 });

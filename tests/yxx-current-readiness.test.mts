@@ -6,7 +6,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { testRoots } from './helpers/migration-roots.mjs';
-import { CURRENT_YXX_SCOPE, LEGACY_YXX_BASE, LEGACY_YXX_SCOPE, readCurrentYxxScope, readLegacyYxxScope } from '../app/server/src/yxx-current-readiness-scope.mjs';
+import { CURRENT_YXX_SCOPE, CURRENT_YXX_ACCEPTANCE, CURRENT_YXX_BASE, CURRENT_YXX_TREE, V2_YXX_BASE, V2_YXX_SCOPE, readV2YxxScope, LEGACY_YXX_BASE, LEGACY_YXX_SCOPE, readCurrentYxxScope, readLegacyYxxScope } from '../app/server/src/yxx-current-readiness-scope.mjs';
 import { checkSS010 } from '../app/server/src/yxx-self-service-readiness.mjs';
 import { withScopeCheckout,freezeCurrentCandidateFixture } from './helpers/yxx-current-scope-checkout.mjs';
 import { CURRENT_YXX_POINTER, readCurrentYxxReport, verifyCurrentYxxReportBinding } from '../app/server/src/yxx-current-evidence.mjs';
@@ -71,13 +71,19 @@ test('current raw evidence survives Git checkout without newline conversion', ()
 
 test('current strict readiness rejects a report bound to another candidate', () => {
   withScopeCheckout(root => {
-    freezeCurrentCandidateFixture(root);
     const git=(args:string[]):string=>execFileSync('git',args,{cwd:root,encoding:'utf8',windowsHide:true}).trim();
+    const ignoreFile=path.join(root,'.gitignore'),originalIgnore=readFileSync(ignoreFile);
+    writeFileSync(ignoreFile,Buffer.concat([originalIgnore,Buffer.from('\n# synthetic tested commit\n')]));
+    const changedIgnoreHead=freezeCurrentCandidateFixture(root);
+    writeFileSync(ignoreFile,originalIgnore);
+    const cleanHead=freezeCurrentCandidateFixture(root);
+    assert.equal(git(['diff','--name-only',changedIgnoreHead,cleanHead]),'.gitignore');
+    assert.equal(git(['rev-parse','HEAD:.gitignore']),git(['rev-parse',CURRENT_YXX_BASE+':.gitignore']));
     const digest=(text:string):string=>createHash('sha256').update(text.replaceAll('\r\n','\n')).digest('hex');
-    const report={schema_version:1,contract:'ADR-0045',run_id:'fixture',tested_head:git(['rev-parse','HEAD']),
+    const report={schema_version:1,contract:'ADR-0064',run_id:'fixture',tested_head:git(['rev-parse','HEAD']),
       tested_tree:git(['rev-parse','HEAD^{tree}']),candidate_fingerprint:g2CandidateInventory(root).fingerprint,
       scope_sha256:digest(readFileSync(path.join(root,CURRENT_YXX_SCOPE),'utf8')),
-      acceptance_sha256:digest(readFileSync(path.join(root,'plans/yxx-current-readiness-acceptance.v2.json'),'utf8'))};
+      acceptance_sha256:digest(readFileSync(path.join(root,CURRENT_YXX_ACCEPTANCE),'utf8'))};
     const relative='evidence/yxx-current-fixture/report.json';mkdirSync(path.dirname(path.join(root,relative)),{recursive:true});
     const publish=(value:unknown):void=>{
       const bytes=Buffer.from(JSON.stringify(value));writeFileSync(path.join(root,relative),bytes);
@@ -87,38 +93,88 @@ test('current strict readiness rejects a report bound to another candidate', () 
     assert.throws(()=>checkSS010({root,requireReady:true}),{code:'CURRENT_CANDIDATE_MISMATCH'});
     publish(report);
     assert.throws(()=>checkSS010({root,requireReady:true}),{code:'CURRENT_EVIDENCE_INCOMPLETE'});
+    const changedIgnoreReport={...report,tested_head:changedIgnoreHead,tested_tree:git(['rev-parse',changedIgnoreHead+'^{tree}'])};
+    publish(changedIgnoreReport);
+    assert.throws(()=>verifyCurrentYxxReportBinding(root,readCurrentYxxReport(root).report),{code:'CURRENT_CANDIDATE_MISMATCH'});
+    assert.throws(()=>checkSS010({root,requireReady:true}),{code:'CURRENT_CANDIDATE_MISMATCH'});
     const orphan=git(['-c','user.name=Synthetic Fixture','-c','user.email=fixture@example.invalid',
       '-c','commit.gpgsign=false','commit-tree',report.tested_tree,'-m','synthetic non-ancestor negative control']);
-    for(const changed of [{...report,contract:'ADR-0027'},{...report,tested_tree:'0'.repeat(40)},{...report,scope_sha256:'0'.repeat(64)},
+    for(const changed of [{...report,contract:'ADR-0045'},{...report,contract:'ADR-0027'},{...report,tested_tree:'0'.repeat(40)},{...report,scope_sha256:'0'.repeat(64)},
       {...report,acceptance_sha256:'0'.repeat(64)},{...report,tested_head:orphan},
       {...report,tested_head:'562a96ffdd7148d729ab0eed9d215abe894f12c2',tested_tree:'fc20b1021291aca44b45ba3be461423a61bcee48'}]){
       publish(changed);
+      assert.deepEqual(readCurrentYxxReport(root).report,changed);
       assert.throws(()=>verifyCurrentYxxReportBinding(root,readCurrentYxxReport(root).report),{code:'CURRENT_CANDIDATE_MISMATCH'});
     }
   });
 });
 
-test('the explicit ADR0027 predecessor keeps its 22-file positive and rejects the current 49-file checkout',()=>{
-  const source=testRoots().sourceRoot,root=mkdtempSync(path.join(tmpdir(),'yxx-predecessor-scope-'));
-  const git=(args:string[]):void=>{execFileSync('git',args,{cwd:source,windowsHide:true,stdio:'pipe'});};let attached=false;
-  assert.throws(()=>readLegacyYxxScope(source),{code:'CURRENT_SCOPE_INVALID'});
-  try{
-    git(['worktree','add','--detach',root,LEGACY_YXX_BASE]);attached=true;
-    copyFileSync(path.join(source,LEGACY_YXX_SCOPE),path.join(root,LEGACY_YXX_SCOPE));
-    const legacy=readLegacyYxxScope(root);assert.equal(legacy.contract,'ADR-0027');assert.equal(legacy.migration_files.length,22);
-    copyFileSync(path.join(source,'database/migrations/037_workbench_source_group_names.sql'),path.join(root,'database/migrations/037_workbench_source_group_names.sql'));
-    assert.throws(()=>readLegacyYxxScope(root),{code:'CURRENT_SCOPE_INVALID'});
-  }finally{
-    assert.equal(path.dirname(root),path.resolve(tmpdir()));assert.ok(path.basename(root).startsWith('yxx-predecessor-scope-'));
-    if(attached)git(['worktree','remove','--force',root]);else rmSync(root,{recursive:true,force:true});
-  }
+for (const [name, contract, base, file, read, count, extra] of [
+  ['the explicit ADR0027 predecessor keeps its 22-file positive and rejects the current 49-file checkout',
+    'ADR-0027', LEGACY_YXX_BASE, LEGACY_YXX_SCOPE, readLegacyYxxScope, 22, '037_workbench_source_group_names.sql'],
+  ['the explicit ADR0045 predecessor keeps its 49-file positive and rejects the current 62-file checkout',
+    'ADR-0045', V2_YXX_BASE, V2_YXX_SCOPE, readV2YxxScope, 49, '067_ticket_reporter_profiles.sql'],
+] as const) {
+  test(name, () => {
+    const source = testRoots().sourceRoot;
+    assert.throws(() => read(source), {code: 'CURRENT_SCOPE_INVALID'});
+    withScopeCheckout(root => {
+      copyFileSync(path.join(source, file), path.join(root, file));
+      const predecessor = read(root);
+      assert.equal(predecessor.contract, contract);
+      assert.equal(predecessor.migration_files.length, count);
+      copyFileSync(path.join(source, CURRENT_YXX_SCOPE), path.join(root, CURRENT_YXX_SCOPE));
+      assert.throws(() => readCurrentYxxScope(root), {code: 'CURRENT_SCOPE_INVALID'});
+      const addition = path.join('database/migrations', extra);
+      copyFileSync(path.join(source, addition), path.join(root, addition));
+      assert.throws(() => read(root), {code: 'CURRENT_SCOPE_INVALID'});
+    }, base);
+    if (contract === 'ADR-0027') {
+      // Preserve the original 49-file refusal at its own checkout as well as the 62-file refusal above.
+      withScopeCheckout(root => {
+        copyFileSync(path.join(source, V2_YXX_SCOPE), path.join(root, V2_YXX_SCOPE));
+        assert.equal(readV2YxxScope(root).migration_files.length, 49);
+        assert.throws(() => readLegacyYxxScope(root), {code: 'CURRENT_SCOPE_INVALID'});
+      }, V2_YXX_BASE);
+    }
+  });
+}
+
+test('v3 pins the base, tree, contract, blob and exact 62-file SQL inventory', () => {
+  withScopeCheckout(root => {
+    const scope = readCurrentYxxScope(root);
+    assert.equal(scope.contract, 'ADR-0064');
+    assert.equal(scope.base_head, CURRENT_YXX_BASE);
+    assert.equal(scope.base_tree, CURRENT_YXX_TREE);
+    assert.equal(scope.migration_files.length, 62);
+    const file = path.join(root, CURRENT_YXX_SCOPE);
+    const original = readFileSync(file);
+    const doc = JSON.parse(original.toString()) as {files: Array<{path: string; blob: string}>};
+    const last = doc.files.find(entry => entry.path.endsWith('/079_skip_locked_claims.sql'));
+    assert.ok(last);
+    for (const mutation of [{base_head: V2_YXX_BASE}, {base_tree: '0'.repeat(40)}, {contract: 'ADR-0045'},
+      {files: doc.files.filter(item => item !== last)}, {files: [...doc.files, last]},
+      {files: doc.files.map(item => item === last ? {...item, blob: '0'.repeat(40)} : item)}]) {
+      writeFileSync(file, JSON.stringify({...doc, ...mutation}));
+      assert.throws(() => readCurrentYxxScope(root), {code: 'CURRENT_SCOPE_INVALID'});
+    }
+    writeFileSync(file, original);
+    rmSync(path.join(root, last.path));
+    assert.throws(() => readCurrentYxxScope(root), {code: 'CURRENT_SCOPE_INVALID'});
+  });
 });
 
-
-
-
-
-
+test('v3 scope accepts checkout line endings and rejects a worktree-only BOM on .gitignore', () => {
+  withScopeCheckout(root => {
+    const file = path.join(root, '.gitignore');
+    const original = readFileSync(file);
+    assert.equal(readCurrentYxxScope(root).contract, 'ADR-0064');
+    writeFileSync(file, Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), original]));
+    assert.throws(() => readCurrentYxxScope(root), {code: 'CURRENT_SCOPE_INVALID'});
+    writeFileSync(file, original.toString('utf8').replaceAll('\r\n', '\n').replaceAll('\n', '\r\n'));
+    assert.equal(readCurrentYxxScope(root).contract, 'ADR-0064');
+  });
+});
 
 test('current scope rejects enabling AI in the checked default configuration', () => {
   withScopeCheckout(root => {
@@ -132,7 +188,7 @@ test('current scope rejects enabling AI in the checked default configuration', (
 
 test('current scope keeps SQL content and inventory pinned even when a local manifest is edited', () => {
   withScopeCheckout(root => {
-    assert.equal(readCurrentYxxScope(root).migration_files.length, 49);
+    assert.equal(readCurrentYxxScope(root).migration_files.length, 62);
     const file = path.join(root, 'database/migrations/035_p2_016_workbench_wecom_auth.sql');
     const original = readFileSync(file), changed = Buffer.concat([original, Buffer.from('\n-- unapproved SQL change\n')]);
     const hash = (bytes: Buffer): string => createHash('sha256').update(bytes.toString('utf8').replaceAll('\r\n', '\n')).digest('hex');
@@ -142,8 +198,12 @@ test('current scope keeps SQL content and inventory pinned even when a local man
     writeFileSync(file, changed); writeFileSync(scopeFile, rewritten);
     assert.throws(() => readCurrentYxxScope(root), { code: 'CURRENT_SCOPE_INVALID' });
     writeFileSync(file, original); writeFileSync(scopeFile, scope);
-    writeFileSync(path.join(root, 'database/migrations/037_unapproved.sql'), 'SELECT 1;\n');
+    const extra='database/migrations/037_unapproved.sql';
+    writeFileSync(path.join(root, extra), 'SELECT 1;\n');
     assert.throws(() => readCurrentYxxScope(root), { code: 'CURRENT_SCOPE_INVALID' });
+    execFileSync('git', ['add', '--', extra], {cwd: root, windowsHide: true});
+    rmSync(path.join(root, extra));
+    assert.throws(() => readCurrentYxxScope(root), {code: 'CURRENT_SCOPE_INVALID'});
   });
 });
 

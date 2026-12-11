@@ -8,7 +8,8 @@ import { G2_ROOT,g2CandidateInventory, isG2CandidatePath } from './p2-g2-candida
 import { assertG2EvidenceTime } from './p2-g2-evidence-time.mjs';
 import { SS009_VALIDATORS, verifyYxxReceipts, historicalYxxBindings } from './yxx-self-service-verification.mjs';
 import { createG2SourceAudit } from './p2-g2-source-audit.mjs';
-import {CURRENT_YXX_SCOPE,CURRENT_YXX_ACCEPTANCE,CURRENT_YXX_CONTRACT} from './yxx-current-readiness-scope.mjs';
+import {formatEpochMsToShanghaiLocal} from './platform/time-contract.mjs';
+import {CURRENT_YXX_BASE,CURRENT_YXX_SCOPE,CURRENT_YXX_ACCEPTANCE,CURRENT_YXX_CONTRACT} from './yxx-current-readiness-scope.mjs';
 
 export const CURRENT_YXX_POINTER='plans/yxx-current-readiness.json';
 /** Complete namespace provenance is a separate public verification obligation. */
@@ -123,15 +124,25 @@ function artifact(root:string,runId:string,value:unknown):{path:string;bytes:Buf
 }
 
 type LimitedAcceptance=ReadonlyArray<{id:string;tests:ReadonlyArray<string>}>;
-/** Derive scenario bindings from executed-file traces without inventing source lines. */
-export function deriveCurrentYxxScenarios(root:string,report:Record<string,unknown>,limited:LimitedAcceptance){
+type ScenarioTest = {name:string; file?:string};
+type TracedCase = {file:string; name:string; line:number; sourceHost:boolean};
+class ScenarioMappingError extends Error {
+  readonly code = 'CURRENT_SCENARIOS_INVALID';
+  readonly stage = 'SCENARIOS';
+  readonly scenario_id: string | undefined;
+  constructor(id?:string) { super('CURRENT_SCENARIOS_INVALID'); this.scenario_id=id; }
+}
+
+/** Read the archived trace once. A binding always resolves through its recorded execution host. */
+export function readCurrentYxxScenarioCases(root:string,report:Record<string,unknown>){
   assert.ok(typeof report.run_id==='string');assert.match(report.run_id,/^[a-z0-9][a-z0-9-]{0,63}$/u);
   const build=json(artifact(root,report.run_id,report.build).bytes);assert.ok(Array.isArray(build.outputs));
   const outputs=build.outputs.map(object),inventory=g2CandidateInventory(root);
   const sourceFor=(logical:string):string=>{
     const output=outputs.find(item=>item.path===logical);assert.ok(output&&typeof output.source==='string');return output.source;
   };
-  const cases:Array<{file:string;name:string;sha256:string;executed_path:string;executed_line:number;line_basis:'EXECUTED_FILE'}>=[];
+  const sources=new Map(inventory.files.map(entry=>[entry.path,entry]));
+  const cases:TracedCase[]=[];
   assert.ok(Array.isArray(report.current_runs)&&report.current_runs.length>0);
   for(const reference of report.current_runs){
     const summary=artifact(root,report.run_id,reference),run=json(summary.bytes);assert.ok(Array.isArray(run.files));
@@ -147,29 +158,52 @@ export function deriveCurrentYxxScenarios(root:string,report:Record<string,unkno
         assert.equal(row.time_basis,'REPORTER_OBSERVED_AT');assert.ok(typeof row.file==='string'&&typeof row.name==='string');
         assert.ok(!path.posix.isAbsolute(row.file)&&!row.file.includes('\\')&&!row.file.split('/').some(part=>!part||part==='..'||part==='.'));
         assert.ok(typeof row.line==='number'&&Number.isSafeInteger(row.line)&&row.line>0);
-        const source=file.mode==='SOURCE_HOST'?row.file:sourceFor(row.file),entry=inventory.files.find(item=>item.path===source);assert.ok(entry);
-        cases.push({file:source,name:row.name,sha256:entry.sha256,executed_path:file.mode==='SOURCE_HOST'?row.file:'.build/runtime/'+row.file,
-          executed_line:row.line,line_basis:'EXECUTED_FILE'});
+        cases.push({file:row.file,name:row.name,line:row.line,sourceHost:file.mode==='SOURCE_HOST'});
       }
     }
   }
+  const resolve=(row:TracedCase)=>{
+    const source=row.sourceHost?row.file:sourceFor(row.file),entry=sources.get(source);assert.ok(entry);
+    return {file:source,name:row.name,sha256:entry.sha256,executed_path:row.sourceHost?row.file:'.build/runtime/'+row.file,
+      executed_line:row.line,line_basis:'EXECUTED_FILE' as const};
+  };
+  const forScenario=(id:string,tests:readonly ScenarioTest[])=>{
+    try {
+      return tests.map(({name,file})=>{
+        const source=file===undefined||sources.has(file)?file:sourceFor(file);
+        const matches=cases.filter(row=>row.name===name).map(resolve).filter(row=>source===undefined||row.file===source);
+        assert.equal(matches.length,1,name);
+        const found=matches[0];assert.ok(found);return found;
+      });
+    } catch { throw new ScenarioMappingError(id); }
+  };
+  const historicalBindings=()=>{
+    // Full derivation also requires every execution row, including those outside the planned scenarios.
+    const all=cases.map(row=>({...resolve(row),event:'test:pass',skip:false,todo:false}));
+    return historicalYxxBindings({root,inventory,cases:all});
+  };
+  return {forScenario,historicalBindings};
+}
+
+/** Derive all required bindings before issuing a scenario proof. */
+export function deriveCurrentYxxScenarios(root:string,report:Record<string,unknown>,limited:LimitedAcceptance){
+  const bindings=readCurrentYxxScenarioCases(root,report);
   const planned=json(read(root,'plans/yxx-ss-009-acceptance.json'));assert.equal(planned.schema_version,1);assert.equal(planned.kind,'PLANNED_MAPPING_NOT_EXECUTION');
   assert.ok(Array.isArray(planned.scenarios)&&planned.scenarios.length===102);
   const plans=planned.scenarios.map(object);plans.forEach((item,index)=>assert.equal(item.id,'YXX-AC-'+String(index+1).padStart(3,'0')));
-  const match=(name:string,file?:string)=>{
-    const matches=cases.filter(item=>item.name===name&&(file===undefined||item.file===file));assert.equal(matches.length,1,name);
-    const found=matches[0];assert.ok(found);return found;
-  };
   const scenarios=plans.slice(0,90).map(item=>{
     assert.ok(Array.isArray(item.tests));assert.ok(item.tests.length>0||item.id==='YXX-AC-086'||item.id==='YXX-AC-090');
+    const id=String(item.id);
     const tests=item.tests.map(value=>{const test=object(value);assert.ok(typeof test.file==='string'&&typeof test.name==='string');
-      const source=inventory.files.some(entry=>entry.path===test.file)?test.file:sourceFor(test.file);return match(test.name,source);});
-    return {id:String(item.id),status:'PASS',tests,...(item.evidence_kind===undefined?{}:{evidence_kind:item.evidence_kind})};
+      return {file:test.file,name:test.name};});
+    return {id,status:'PASS',tests:bindings.forScenario(id,tests),...(item.evidence_kind===undefined?{}:{evidence_kind:item.evidence_kind})};
   });
   assert.deepEqual(limited.map(item=>item.id),['YXX-AC-091','YXX-AC-092','YXX-AC-093','YXX-AC-094']);
-  for(const item of limited){assert.ok(item.tests.length>0);scenarios.push({id:item.id,status:'PASS',tests:item.tests.map(name=>match(name))});}
-  const historical=historicalYxxBindings({root,inventory,cases:cases.map(item=>({...item,event:'test:pass',skip:false,todo:false}))});
-  return {scenarios,historical_bindings:historical};
+  for(const item of limited){
+    assert.ok(item.tests.length>0);
+    scenarios.push({id:item.id,status:'PASS',tests:bindings.forScenario(item.id,item.tests.map(name=>({name})))});
+  }
+  return {scenarios,historical_bindings:bindings.historicalBindings()};
 }
 
 export function verifyCurrentYxxScenarios(root:string,report:Record<string,unknown>,limited:LimitedAcceptance):void {
@@ -181,9 +215,7 @@ export function verifyCurrentYxxScenarios(root:string,report:Record<string,unkno
     assert.equal(proof.technical_only,true);assert.equal(proof.live_authorized,false);assert.equal(proof.historical_live_facts,'PRESERVED_NOT_REVALIDATED');
     const expected=deriveCurrentYxxScenarios(root,report,limited);
     assert.deepEqual(proof.scenarios,expected.scenarios);assert.deepEqual(proof.historical_bindings,expected.historical_bindings);
-  }catch{
-    throw Object.assign(new Error('CURRENT_SCENARIOS_INVALID'),{code:'CURRENT_SCENARIOS_INVALID',stage:'SCENARIOS'});
-  }
+  }catch(error){throw error instanceof ScenarioMappingError?error:new ScenarioMappingError();}
 }
 
 /** Derived audit input; originals remain separate, hashed, per-file artifacts. */
@@ -256,7 +288,7 @@ export function verifyCurrentYxxMigrationProof(root:string,report:Record<string,
     const sql=scope.files.map(object).filter(item=>typeof item.path==='string'&&item.path.startsWith('database/migrations/')).map(item=>{
       assert.ok(typeof item.path==='string'&&typeof item.sha256_utf8_lf==='string');return {path:item.path,sha256_utf8_lf:item.sha256_utf8_lf};
     });
-    assert.equal(sql.length,49);
+    assert.equal(sql.length,62);
     assert.ok(Array.isArray(report.current_runs));const candidates:Array<{tapPath:string;receipt:Record<string,unknown>}>=[];
     for(const reference of report.current_runs){
       const summary=artifact(root,runId,reference),run=json(summary.bytes);assert.ok(Array.isArray(run.files));
@@ -278,6 +310,10 @@ export function verifyCurrentYxxMigrationProof(root:string,report:Record<string,
     assert.ok(typeof receipt.postgres_version_num==='number'&&Number.isInteger(receipt.postgres_version_num)&&receipt.postgres_version_num>=180000&&receipt.postgres_version_num<190000);
     assert.deepEqual(receipt.migration_files,sql);assert.deepEqual(receipt.legacy_applied,sql.slice(0,14).map(item=>path.posix.basename(item.path).slice(0,3)));
     assert.deepEqual(receipt.markers,sql.slice(14).map(item=>({migration_id:path.posix.basename(item.path,'.sql'),checksum_sha256:hash(read(root,'.build/runtime/'+item.path)),time_pair:true})));
+    assert.ok(Array.isArray(receipt.marker_times));
+    const times=receipt.marker_times.map(object);
+    assert.deepEqual(times.map(row=>row.migration_id),sql.slice(14).map(item=>path.posix.basename(item.path,'.sql')));
+    for(const row of times)assert.equal(row.applied_at,formatEpochMsToShanghaiLocal(row.applied_epoch_ms));
     assert.deepEqual(receipt.initial,{baseline:'APPLIED',yxx:'APPLIED',workbench_auth:'APPLIED',directory:'APPLIED'});
     assert.equal(receipt.replay,'ALL_NOOP_MARKERS_UNCHANGED');assert.equal(receipt.catalog_verified,true);assert.deepEqual(receipt.business_rows,{tickets:0,intakes:0});
   }catch{
@@ -359,7 +395,7 @@ export function verifyCurrentYxxHistoricalProof(root:string,report:Record<string
     };
     const contract=json(read(root,CURRENT_YXX_ACCEPTANCE));
     const head='41edd855e7bc55149facb6a4b2e0076776c22e66',base='375d47b013017edb858206cc5f3475c9aed77dfd';
-    assert.equal(contract.historical_head,head);assert.equal(contract.historical_base,base);
+    assert.equal(contract.contract,CURRENT_YXX_CONTRACT);assert.equal(contract.historical_head,head);assert.equal(contract.historical_base,base);
     const regressions=['tests/yxx-ss-008-validation-scope.test.mjs','tests/yxx-ss-009-evidence.test.mjs',
       'tests/yxx-ss-009-evidence-history.test.mjs','tests/yxx-ss-009-governance.test.mjs'];
     assert.deepEqual(contract.historical_regression_files,regressions);
@@ -676,10 +712,13 @@ export function verifyCurrentYxxReportBinding(root:string,report:Record<string,u
     const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.startsWith('GIT_')));env.GIT_NO_REPLACE_OBJECTS='1';
     const git=(args:string[]):string=>execFileSync('git',args,{cwd:root,env,encoding:'utf8',windowsHide:true,maxBuffer:32*1024*1024,stdio:['ignore','pipe','pipe']});
     assert.equal(git(['rev-parse',report.tested_head+'^{tree}']).trim(),report.tested_tree);
+    git(['merge-base','--is-ancestor',CURRENT_YXX_BASE,report.tested_head]);
     git(['merge-base','--is-ancestor',report.tested_head,'HEAD']);
     const entries=new Map(git(['ls-tree','-r','-z',report.tested_head]).split('\0').filter(Boolean).map(line=>{
       const tab=line.indexOf('\t');assert.ok(tab>0);return [line.slice(tab+1),line.slice(0,tab).split(' ')];
     }));
+    // The v3 scope pins this checkout rule to its base blob, outside the build inventory.
+    assert.deepEqual(entries.get('.gitignore'), ['100644', 'blob', git(['rev-parse', CURRENT_YXX_BASE + ':.gitignore']).trim()]);
     const indexed=new Map(git(['ls-files','--stage','-z']).split('\0').filter(Boolean).map(line=>{
       const tab=line.indexOf('\t');assert.ok(tab>0);return [line.slice(tab+1),line.slice(0,tab).split(' ')];
     }));

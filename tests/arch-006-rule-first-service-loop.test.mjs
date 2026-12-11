@@ -106,12 +106,17 @@ test('ARCH-006 logical source migration allows the approved inventory and reject
   const core='src/p2-004-communication-core.mjs',coreTyped=core.replace(/\.mjs$/u,'.mts');
   const predecessor=spawnSync('git',['show','d3b7fda4f2cfb4291f550a9ed0952812dcf9a18f:'+coreTyped],{cwd:root,encoding:'utf8',windowsHide:true});
   assert.equal(predecessor.status,0,predecessor.stderr);
-  const currentCore=text(physicalSource(coreTyped)),approvedFiles=new Set([coreTyped,repairPath]);
+  // ADR-0046 authorizes only the query change in its original successor. Later
+  // receipt-writer changes (42B-S2b-2) must not inherit that authorization.
+  const successor=spawnSync('git',['show','1342fbd93d7329408941c2df46da22c4c9283e7b:'+physicalSource(coreTyped)],{cwd:root,encoding:'utf8',windowsHide:true});
+  assert.equal(successor.status,0,successor.stderr);
+  const currentCore=successor.stdout,approvedFiles=new Set([coreTyped,repairPath]);
   const scoped=inspect([physicalSource(coreTyped)],approvedFiles,predecessor.stdout,currentCore,true);
   assert.deepEqual(scoped.errors,[]);
   assert.deepEqual(Array.from(scoped.result.localCommunicationRepairs),[core]);
   assert.deepEqual(Array.from(scoped.result.languageMigrations),[],'the runtime repair must not borrow a type-only exemption');
   for(const rejected of [
+    inspect([physicalSource(coreTyped)],approvedFiles,predecessor.stdout,text(physicalSource(coreTyped)),true),
     inspect([physicalSource(coreTyped)],new Set([coreTyped]),predecessor.stdout,currentCore,true),
     inspect([physicalSource(coreTyped)],approvedFiles,predecessor.stdout,currentCore,true,[],true),
     inspect([physicalSource(coreTyped)],approvedFiles,predecessor.stdout,currentCore,true,[],false,{...approvedRepairRecord,live_authorized:true}),
@@ -128,6 +133,27 @@ test('ARCH-006 logical source migration allows the approved inventory and reject
 
 });
 
+test('current loadSessionAndThread uses the approved thread-first lock query exactly once', () => {
+  const file = 'app/server/src/p2-004-communication-core.mts';
+  const source = text(file).replaceAll('\r\n', '\n');
+  const repair = json('contracts/communication_lock_order_repair.v1.json');
+  assert.equal(source.split(repair.replacement_query).length - 1, 1);
+  assert.equal(source.split(repair.original_query).length - 1, 0);
+  const module = ts.createSourceFile(file, source, ts.ScriptTarget.Latest);
+  const loader = module.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === repair.function);
+  assert.ok(loader?.body);
+  const queries = [];
+  function visit(node) {
+    if (ts.isCallExpression(node) && node.expression.getText(module) === 'transaction.query') {
+      const [sql] = node.arguments;
+      if (sql && ts.isNoSubstitutionTemplateLiteral(sql)) queries.push(sql.text);
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(loader.body);
+  assert.equal(queries.filter(sql => sql === repair.replacement_query).length, 1);
+});
+
 test('ARCH-006 validator passes', () => {
   const result = spawnSync(process.execPath, ['app/server/scripts/validate-arch-006-rule-first-service-loop.mjs'], { cwd: root, encoding: 'utf8' });
   assert.equal(result.status, 0, result.stdout + result.stderr);
@@ -137,7 +163,7 @@ test('ARCH-006 current structure rejects missing scope and changed historical ev
   const { sourceRoot, runtimeRoot } = testRoots();
   const {withScopeCheckout}=await import(new URL('../.build/runtime/tests/helpers/yxx-current-scope-checkout.mjs',import.meta.url));
   const {checkSS010}=await import(new URL('../.build/runtime/app/server/src/yxx-self-service-readiness.mjs',import.meta.url));
-  const scope='plans/yxx-current-readiness-scope.v2.json',history='evidence/g0-005-active-push-matrix.md';
+  const scope='plans/yxx-current-readiness-scope.v3.json',history='evidence/g0-005-active-push-matrix.md';
   const originals=new Map([scope,history].map(file=>[file,fs.readFileSync(path.join(sourceRoot,file))]));
   const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
   const receipt=fs.mkdtempSync(path.join(tmpdir(),'arch006-negative-receipt-'));
@@ -173,7 +199,7 @@ test('ARCH-006 current structure rejects missing scope and changed historical ev
         assert.ifError(result.error);
         assert.equal(result.status, 1, result.stdout + result.stderr);
         assert.deepEqual(result.stderr.split(/\r?\n/u).filter(line=>line.startsWith('- ')).sort(),[
-          '- current ADR-0045 structure and protected history are valid',
+          '- current ADR-0064 structure and protected history are valid',
           '- historical Evidence is immutable; current receipts are append-only',
         ].sort());
         fs.writeFileSync(path.join(receipt,'refusals.json'),JSON.stringify({scope:'CURRENT_SCOPE_INVALID',history:'CURRENT_EVIDENCE_HISTORY_INVALID',cli_exit_code:result.status,cli_denials:2,original_files_written:false})+'\n');

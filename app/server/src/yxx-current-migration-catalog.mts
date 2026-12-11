@@ -1,22 +1,37 @@
 import assert from 'node:assert/strict';
 import {isDeepStrictEqual} from 'node:util';
 import {createHash} from 'node:crypto';
-import {readFileSync} from 'node:fs';
+import {readFileSync,readdirSync} from 'node:fs';
 import path from 'node:path';
-import type {PostgresPool} from './platform/postgres-pool.mjs';
-import {CURRENT_YXX_BASE,CURRENT_YXX_TREE,CURRENT_YXX_CONTRACT} from './yxx-current-readiness-scope.mjs';
+import type {PostgresTransaction} from './platform/postgres-pool.mjs';
+import {CURRENT_YXX_BASE,CURRENT_YXX_TREE,CURRENT_YXX_CONTRACT,V2_YXX_BASE,V2_YXX_TREE} from './yxx-current-readiness-scope.mjs';
 
 const record=(value:unknown):value is Record<string,unknown>=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 const digest=(value:Uint8Array|string)=>createHash('sha256').update(value).digest('hex');
 
+const profiles = {
+  CURRENT_V2_49: {contract: 'ADR-0045', base: V2_YXX_BASE, tree: V2_YXX_TREE, count: 49,
+    file: 'yxx_current_migration_catalog.v2.json', sha256: '432cb1544b4050383a59c23b4ecb95a625ad48239a73bc4221e34454b312a165'},
+  CURRENT_V3_62: {contract: CURRENT_YXX_CONTRACT, base: CURRENT_YXX_BASE, tree: CURRENT_YXX_TREE, count: 62,
+    file: 'yxx_current_migration_catalog.v3.json', sha256: '06b57065652c5cc289b4dbc219e7d326416098f19b3070c47338a8ac8c1608ba'},
+} as const;
+
 /** Explicit offline replay profile; never substitutes for a historical default. */
-export async function assertCurrentMigrationCatalog(tx:Pick<PostgresPool,'query'>,kind:'yxx'|'p2012',inventory:unknown):Promise<void>{
+export async function assertCurrentMigrationCatalog(tx: Pick<PostgresTransaction,'query'>, kind: 'yxx'|'p2012',
+  inventory: unknown, profile: keyof typeof profiles): Promise<void> {
   try{
+    assert.ok(typeof profile === 'string' && (profile === 'CURRENT_V2_49' || profile === 'CURRENT_V3_62'));
     assert.ok(['yxx','p2012'].includes(kind));
-    const bytes=readFileSync(new URL('../../../contracts/yxx_current_migration_catalog.v2.json',import.meta.url));assert.ok(bytes.length<=16*1024*1024);
-    const contract:unknown=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));assert.ok(record(contract));
-    assert.equal(contract.schema_version,1);assert.equal(contract.contract,CURRENT_YXX_CONTRACT);
-    assert.equal(contract.base_head,CURRENT_YXX_BASE);assert.equal(contract.base_tree,CURRENT_YXX_TREE);
+    const expectedProfile = profiles[profile];
+    // The v3 generator includes a leading BOM in the hashed text. The v2 decoder strips it.
+    const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: profile === 'CURRENT_V3_62'});
+    const utf8Lf = (input: Uint8Array): string => decoder.decode(input).replaceAll('\r\n', '\n');
+    const bytes=readFileSync(new URL('../../../contracts/'+expectedProfile.file,import.meta.url));assert.ok(bytes.length<=16*1024*1024);
+    const text = utf8Lf(bytes);
+    assert.equal(digest(text), expectedProfile.sha256);
+    const contract:unknown=JSON.parse(text);assert.ok(record(contract));
+    assert.equal(contract.schema_version,1);assert.equal(contract.contract,expectedProfile.contract);
+    assert.equal(contract.base_head,expectedProfile.base);assert.equal(contract.base_tree,expectedProfile.tree);
     assert.equal(contract.live_authorized,false);assert.equal(contract.sql_changes_authorized,false);
     assert.ok(record(contract.catalogs));assert.deepEqual(Object.keys(contract.catalogs).sort(),['p2012','yxx']);
     assert.ok(record(contract.catalogs[kind]));assert.ok(isDeepStrictEqual(inventory,contract.catalogs[kind]),'current catalog differs');
@@ -26,10 +41,14 @@ export async function assertCurrentMigrationCatalog(tx:Pick<PostgresPool,'query'
       assert.ok(typeof value.path==='string'&&/^database\/migrations\/[0-9]{3}_[a-z0-9_]+\.sql$/u.test(value.path));
       assert.ok(typeof value.sha256_utf8_lf==='string'&&/^[a-f0-9]{64}$/u.test(value.sha256_utf8_lf));
       const sql=readFileSync(new URL('../../../'+value.path,import.meta.url));
-      assert.equal(digest(new TextDecoder('utf-8',{fatal:true}).decode(sql).replaceAll('\r\n','\n')),value.sha256_utf8_lf);
+      assert.equal(digest(utf8Lf(sql)),value.sha256_utf8_lf);
       return {path:value.path,checksum_sha256:digest(sql)};
     });
-    assert.equal(files.length,49);assert.deepEqual(files.map(file=>file.path),[...new Set(files.map(file=>file.path))].sort());
+    assert.equal(files.length,expectedProfile.count);assert.deepEqual(files.map(file=>file.path),[...new Set(files.map(file=>file.path))].sort());
+    if (profile === 'CURRENT_V3_62') {
+      assert.deepEqual(readdirSync(new URL('../../../database/migrations/', import.meta.url)).sort(),
+        files.map(file => path.posix.basename(file.path)));
+    }
     const expected=files.slice(14).map(file=>({migration_id:path.posix.basename(file.path,'.sql'),checksum_sha256:file.checksum_sha256,time_pair:true}));
     const markers=await tx.query<{migration_id:string;checksum_sha256:string;time_pair:boolean}>(
       'SELECT migration_id,checksum_sha256,applied_at=platform.local_from_epoch_ms(applied_epoch_ms) AS time_pair FROM platform.schema_migration ORDER BY migration_id');

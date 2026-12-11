@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, realpathSync, symlinkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
+import { withScopeCheckout } from './helpers/yxx-current-scope-checkout.mjs';
 import { testRoots } from './helpers/migration-roots.mjs';
 import { checkSS010 } from '../app/server/src/yxx-self-service-readiness.mjs';
 import { g2CandidateInventory } from '../app/server/src/p2-g2-candidate.mjs';
@@ -30,6 +31,7 @@ test('current readiness CLI validates the accepted successor structure without c
   const value: unknown = JSON.parse(result.stdout);
   assert.ok(value && typeof value === 'object' && 'status' in value && 'live_authorized' in value);
   assert.equal(value.status, 'STRUCTURE_VALID_NOT_READY');
+  assert.ok('contract' in value);assert.equal(value.contract, 'ADR-0064');
   assert.equal(value.live_authorized, false);
 });
 
@@ -84,26 +86,36 @@ test('current readiness CLI distinguishes a missing build from evidence or histo
 });
 
 test('current readiness CLI rejects builds predating a scope or historical adjudication control change', () => {
-  const roots = testRoots();
-  for (const relative of ['plans/yxx-current-readiness-scope.v2.json', 'plans/yxx-current-readiness-acceptance.v2.json', 'plans/yxx-current-readiness-scope.json', '.github/review/pr21-evidence-exceptions.json', '.github/review/yxx-current-evidence-adjudication.json', 'plans/yxx-current-readiness-acceptance.json', 'plans/yxx-ss-009-acceptance.json', '.gitattributes', '.github/review/pr-evidence-delta.test.mjs', '.github/review/verify-published-history.test.mjs', '.github/review/pr-evidence-delta.mjs', '.github/review/verify-published-history.mjs']) {
-    const file = path.join(roots.sourceRoot, relative), original = readFileSync(file);
-    const fingerprint = g2CandidateInventory(roots.sourceRoot).fingerprint;
-    try {
-      writeFileSync(file, Buffer.concat([original, Buffer.from('\n')]));
-      assert.notEqual(g2CandidateInventory(roots.sourceRoot).fingerprint, fingerprint, relative);
-      const result = spawnSync(process.execPath, [path.join(roots.runtimeRoot, 'app/server/scripts/yxx-self-service-readiness.mjs')], {
-        cwd: roots.sourceRoot, encoding: 'utf8', windowsHide: true, timeout: 60_000,
-      });
-      assert.equal(result.status, 1, relative + ': ' + result.stdout);
-      assert.equal(result.stderr, '');
-      assert.deepEqual(JSON.parse(result.stdout), {
-        ok: false, error_code: 'SS010_NOT_READY', stage: 'BUILD', reason_code: 'CURRENT_BUILD_INVALID', live_authorized: false,
-      });
-    } finally {
-      writeFileSync(file, original);
-      assert.ok(readFileSync(file).equals(original));
+  const {sourceRoot} = testRoots();
+  withScopeCheckout(root => {
+    // Mutate only the fixture. Start with a verified identical artifact so
+    // CURRENT_BUILD_INVALID can be attributed to each individual control.
+    cpSync(path.join(sourceRoot, '.build'), path.join(root, '.build'), {recursive: true});
+    symlinkSync(path.join(sourceRoot, 'node_modules'), path.join(root, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
+    const cli = realpathSync(path.join(root, '.build/runtime/app/server/scripts/yxx-self-service-readiness.mjs'));
+    const positive = spawnSync(process.execPath, [cli], {cwd: root, encoding: 'utf8', windowsHide: true, timeout: 60_000});
+    assert.equal(positive.status, 0, positive.stdout + positive.stderr);
+    assert.equal(JSON.parse(positive.stdout).status,'STRUCTURE_VALID_NOT_READY');
+    for (const relative of ['plans/yxx-current-readiness-scope.v3.json', 'plans/yxx-current-readiness-acceptance.v3.json', 'contracts/yxx_current_migration_catalog.v3.json', 'plans/yxx-current-readiness-scope.v2.json', 'plans/yxx-current-readiness-acceptance.v2.json', 'plans/yxx-current-readiness-scope.json', '.github/review/pr21-evidence-exceptions.json', '.github/review/yxx-current-evidence-adjudication.json', 'plans/yxx-current-readiness-acceptance.json', 'plans/yxx-ss-009-acceptance.json', '.gitattributes', '.github/review/pr-evidence-delta.test.mjs', '.github/review/verify-published-history.test.mjs', '.github/review/pr-evidence-delta.mjs', '.github/review/verify-published-history.mjs']) {
+      const file = path.join(root, relative), original = readFileSync(file);
+      const fingerprint = g2CandidateInventory(root).fingerprint;
+      try {
+        writeFileSync(file, Buffer.concat([original, Buffer.from('\n')]));
+        assert.notEqual(g2CandidateInventory(root).fingerprint, fingerprint, relative);
+        const result = spawnSync(process.execPath, [cli], {
+          cwd: root, encoding: 'utf8', windowsHide: true, timeout: 60_000,
+        });
+        assert.equal(result.status, 1, relative + ': ' + result.stdout);
+        assert.equal(result.stderr, '');
+        assert.deepEqual(JSON.parse(result.stdout), {
+          ok: false, error_code: 'SS010_NOT_READY', stage: 'BUILD', reason_code: 'CURRENT_BUILD_INVALID', live_authorized: false,
+        });
+      } finally {
+        writeFileSync(file, original);
+        assert.ok(readFileSync(file).equals(original));
+      }
     }
-  }
+  });
 });
 
 test('current readiness structural checking remains offline and never starts business processes', () => {
