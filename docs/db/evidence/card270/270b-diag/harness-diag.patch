@@ -1,0 +1,58 @@
+--- <scratch>/harness-270b.orig.mjs	2026-12-10 21:48:51
++++ <scratch>/harness-270b-diag.mjs	2026-12-10 21:48:51
+@@ -73,6 +73,30 @@
+   assert.ok(certificateSpki===null||typeof certificateSpki==='string'&&/^[A-Za-z0-9+/]{43}=$/u.test(certificateSpki));
+   selectBrowserTarget([],{url,redirectPaths});
+   const executable=findSystemBrowser(),profile=await mkdtemp(join(tmpdir(),'p2-006-browser-'));
++  const __net=[],__sse=new Map(),__t0=Date.now();
++  const __path=u=>{try{const x=new URL(u);return x.pathname;}catch{return String(u).slice(0,80);}};
++  function __diagNet(method,p){
++    const t=Date.now()-__t0;
++    if(method==='Network.requestWillBeSent'){__net.push({t,ev:'req',id:p.requestId,m:p.request?.method,path:__path(p.request?.url),type:p.type});if(p.type==='EventSource')__sse.set(p.requestId,{path:__path(p.request?.url),opened_t:t,state:'requested',events:0});}
++    else if(method==='Network.responseReceived'){__net.push({t,ev:'res',id:p.requestId,status:p.response?.status,path:__path(p.response?.url),type:p.type});const e=__sse.get(p.requestId);if(e){e.state='open';e.status=p.response?.status;}}
++    else if(method==='Network.loadingFailed'){__net.push({t,ev:'fail',id:p.requestId,err:p.errorText,canceled:p.canceled,type:p.type});const e=__sse.get(p.requestId);if(e){e.state='failed';e.closed_t=t;}}
++    else if(method==='Network.loadingFinished'){const e=__sse.get(p.requestId);if(e){e.state='finished';e.closed_t=t;}}
++    else if(method==='Network.eventSourceMessageReceived'){const e=__sse.get(p.requestId);if(e){e.events++;e.last_event=p.eventName;e.last_t=t;}}
++    else return;
++    if(__net.length>40)__net.shift();
++  }
++  async function __diag(expression,evaluate,error){
++    try{
++      const sels=[...new Set([...String(expression).matchAll(/querySelector(?:All)?\((['"])(.+?)\1\)/g)].map(m=>m[2]))].slice(0,12);
++      const dom=await evaluate(`(()=>{const sels=${JSON.stringify(sels)};return {href:location.href,readyState:document.readyState,title:document.title,
++        selectors:sels.map(s=>{let n=null;try{n=document.querySelector(s);}catch(e){return {s,invalid:true};}return {s,exists:!!n,count:document.querySelectorAll(s).length,disabled:n?.disabled??null,ariaDisabled:n?.getAttribute?.('aria-disabled')??null,text:n?(n.innerText??n.textContent??'').slice(0,160):null};}),
++        body:(document.body?.innerText??'').slice(0,900)};})()`).catch(e=>({evalError:String(e?.message??e)}));
++      const {appendFileSync,mkdirSync}=await import('node:fs');
++      const dir=join(process.env.TS_MIGRATION_TEST_SOURCE_ROOT??'.','.diag270b');mkdirSync(dir,{recursive:true});
++      const stack=(new Error().stack??'').split('\n').filter(l=>/tests\//.test(l)&&!/p2-006-browser-harness/.test(l)).slice(0,4).map(l=>l.trim().replace(/file:\/\/\/[^ ]*\.build\/runtime\//g,''));
++      appendFileSync(join(dir,`diag-${process.pid}.jsonl`),JSON.stringify({at_ms:Date.now()-__t0,error:String(error?.message??error),expression:String(expression).slice(0,600),stack,dom,sse:[...__sse.values()],net:__net.slice(-40)})+'\n');
++    }catch(e){console.error('DIAG270B_FAILED',e);}
++  }
+   const windowsSoftwareGraphics = graphics && process.platform === 'win32' && process.env.TS_MIGRATION_WINDOWS_SOFTWARE_GRAPHICS === '1';
+   const args=[
+     '--headless=new','--remote-debugging-port=0',`--user-data-dir=${profile}`,'--no-first-run',
+@@ -196,6 +220,7 @@
+     socket.addEventListener('message',event=>{
+       const message=JSON.parse(String(event.data));
+       if(message.method)onCdpEvent?.(message.method,message.params);
++      if(message.method&&/^Network\./.test(message.method))__diagNet(message.method,message.params);
+       if(message.method)for(const [id,request] of pending)if(request.eventMethod===message.method){pending.delete(id);clearTimeout(request.timer);request.resolve(message.params);}
+       if(!message.id||!pending.has(message.id))return;
+       const request=pending.get(message.id);pending.delete(message.id);clearTimeout(request.timer);
+@@ -204,6 +229,7 @@
+     });
+     await command('Page.enable');
+     await command('Runtime.enable');
++    await command('Network.enable').catch(()=>{});
+     const languageOverride=language?{userAgent:(await command('Browser.getVersion')).userAgent,acceptLanguage:language}:null;
+     if(languageOverride)await command('Emulation.setUserAgentOverride',languageOverride);
+     if(onCdpEvent)await command('Inspector.enable').catch(()=>onCdpEvent('Inspector.enableFailed',{}));
+@@ -238,7 +264,7 @@
+       ownedResourceState,
+       setTimezone:timezoneId=>command('Emulation.setTimezoneOverride',{timezoneId}),
+       screenshot:async()=>(await command('Page.captureScreenshot',{format:'png',captureBeyondViewport:false})).data,
+-      waitFor:(expression,options)=>waitFor(()=>evaluate(expression),options),close});
++      waitFor:async(expression,options)=>{try{return await waitFor(()=>evaluate(expression),options);}catch(error){await __diag(expression,evaluate,error);throw error;}},close});
+   }catch(error){
+     try{await closeBrowserTestResources([close],error);}catch(failure){
+       if(failure instanceof Error)Object.assign(failure,{browser_executable:executable,browser_owned_resource_state:ownedResourceState()});

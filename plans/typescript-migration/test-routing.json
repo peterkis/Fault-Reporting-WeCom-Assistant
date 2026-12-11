@@ -4766,6 +4766,15 @@
       "requires_pyyaml": false
     },
     {
+      "path": "tests/p2-g1-browser-executable.test.mts",
+      "mode": "STAGED_RUNTIME",
+      "node_flags": [],
+      "requires_database": false,
+      "requires_browser": false,
+      "requires_powershell": false,
+      "requires_pyyaml": false
+    },
+    {
       "path": "tests/p2-g1-human-only-assembly-browser.test.mjs",
       "mode": "STAGED_RUNTIME",
       "node_flags": [],

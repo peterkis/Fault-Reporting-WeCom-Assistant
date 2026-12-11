@@ -1,0 +1,59 @@
+TAP version 13
+# Subtest: desktop automatic QR login respects initial-401
+ok 1 - desktop automatic QR login respects initial-401
+  ---
+  duration_ms: 1517.356375
+  type: 'test'
+  ...
+# Subtest: desktop automatic QR login respects draft-401
+ok 2 - desktop automatic QR login respects draft-401
+  ---
+  duration_ms: 2230.706042
+  type: 'test'
+  ...
+# Subtest: desktop automatic QR login respects cleanup-failure
+ok 3 - desktop automatic QR login respects cleanup-failure
+  ---
+  duration_ms: 2131.142791
+  type: 'test'
+  ...
+# Subtest: desktop automatic QR login respects permission-403
+ok 4 - desktop automatic QR login respects permission-403
+  ---
+  duration_ms: 1324.408042
+  type: 'test'
+  ...
+# DESKTOP_AUTH_FAILURE {"mode":"service-503","state":{"text":"工作台没有打开\\n\\n请检查网络后重试。\\n\\n重试\\n复制诊断信息\\n重新扫码登录","calls":0,"path":"/workbench/app/items/ticket/01a26045-ca59-77ac-b1ae-4bbf9ba3990b"}}
+# Subtest: desktop automatic QR login respects service-503
+not ok 5 - desktop automatic QR login respects service-503
+  ---
+  duration_ms: 31340.637541
+  type: 'test'
+  location: '<snapshot>/.build/runtime/tests/workbench-desktop-session-auth.browser.test.mjs:8:5'
+  failureType: 'testCodeFailure'
+  error: 'P2_006_BROWSER_WAIT_TIMEOUT'
+  code: 'ERR_TEST_FAILURE'
+  stack: |-
+    waitFor (file://<snapshot>/.build/runtime/tests/helpers/p2-006-browser-harness.mjs:42:20)
+    async withWeb01Fixture.workbenchInternalNotesEnabled (file://<snapshot>/.build/runtime/tests/workbench-desktop-session-auth.browser.test.mjs:44:21)
+    async run (file://<snapshot>/.build/runtime/tests/helpers/web01-workbench-fixture.mjs:340:12)
+    async withP2015IsolatedDatabase (file://<snapshot>/.build/runtime/tests/helpers/p2-015-postgres-harness.mjs:40:14)
+    async TestContext.<anonymous> (file://<snapshot>/.build/runtime/tests/workbench-desktop-session-auth.browser.test.mjs:9:9)
+    async Test.run (node:internal/test_runner/test:1332:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:911:7)
+  ...
+# Subtest: desktop automatic QR login respects ordinary-browser
+ok 6 - desktop automatic QR login respects ordinary-browser
+  ---
+  duration_ms: 1523.091417
+  type: 'test'
+  ...
+1..6
+# tests 6
+# suites 0
+# pass 5
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 40262.799375

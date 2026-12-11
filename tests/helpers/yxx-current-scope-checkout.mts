@@ -43,7 +43,7 @@ export function freezeCurrentCandidateFixture(checkout:string):string {
 export function copyCurrentApplicationSources(source:string,checkout:string):void {
   assert.equal(path.dirname(checkout),path.resolve(tmpdir()));
   assert.match(path.basename(checkout),/^yxx-(?:current-scope|execution-evidence)-/u);
-  const listed=(root:string):string[]=>execFileSync('git',['ls-files','-z','--cached','--others','--exclude-standard'],{cwd:root,encoding:'utf8',windowsHide:true}).split('\0').filter(Boolean);
+  const listed=(root:string):string[]=>execFileSync('git',['ls-files','-z','--cached','--others','--exclude-standard'],{cwd:root,encoding:'utf8',windowsHide:true,maxBuffer:16_000_000}).split('\0').filter(Boolean);
   const files=new Set(listed(source).filter(file=>isG2CandidatePath(file)&&existsSync(path.join(source,file))));
   for(const file of listed(checkout)){
     if(!isG2CandidatePath(file)||files.has(file))continue;

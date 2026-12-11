@@ -1,0 +1,9 @@
+[
+ {"id":"t04c1","test":"tests/t04-self-handling.browser.test","case":"production Ticket-only controls use one POST","good":"f76fffef"},
+ {"id":"t04c2","test":"tests/t04-self-handling.browser.test","case":"formal self handling keeps the original intent and verifies one cycle after disconnect","good":"f76fffef"},
+ {"id":"t04c4","test":"tests/t04-self-handling.browser.test","case":"another actor winning causes a refreshed conflict","good":"f76fffef"},
+ {"id":"t20u","test":"tests/t20-staff-unknown.browser.test","case":"raw OFF HANDLER clears its mounted original UUID","good":"f76fffef"},
+ {"id":"auth503","test":"tests/workbench-desktop-session-auth.browser.test","case":"desktop automatic QR login respects service-503","good":"f76fffef"},
+ {"id":"t10p","test":"tests/t10-privacy-boundaries.browser.test","case":"T10 production current-read-revoked","good":"f76fffef"},
+ {"id":"t43sl","test":"tests/wbint-t43-four-source-service-loop.browser.test","case":"T43 four normal origins traverse","good":"f76fffef"}
+]

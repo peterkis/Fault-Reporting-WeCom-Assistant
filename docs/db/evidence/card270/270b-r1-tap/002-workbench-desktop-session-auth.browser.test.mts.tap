@@ -1,0 +1,46 @@
+TAP version 13
+# Subtest: desktop automatic QR login respects initial-401
+ok 1 - desktop automatic QR login respects initial-401
+  ---
+  duration_ms: 1401.211458
+  type: 'test'
+  ...
+# Subtest: desktop automatic QR login respects draft-401
+ok 2 - desktop automatic QR login respects draft-401
+  ---
+  duration_ms: 2125.040375
+  type: 'test'
+  ...
+# Subtest: desktop automatic QR login respects cleanup-failure
+ok 3 - desktop automatic QR login respects cleanup-failure
+  ---
+  duration_ms: 2073.528292
+  type: 'test'
+  ...
+# Subtest: desktop automatic QR login respects permission-403
+ok 4 - desktop automatic QR login respects permission-403
+  ---
+  duration_ms: 1311.297417
+  type: 'test'
+  ...
+# Subtest: desktop automatic QR login respects service-503
+ok 5 - desktop automatic QR login respects service-503
+  ---
+  duration_ms: 1259.126209
+  type: 'test'
+  ...
+# Subtest: desktop automatic QR login respects ordinary-browser
+ok 6 - desktop automatic QR login respects ordinary-browser
+  ---
+  duration_ms: 1470.356042
+  type: 'test'
+  ...
+1..6
+# tests 6
+# suites 0
+# pass 6
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 9820.743125

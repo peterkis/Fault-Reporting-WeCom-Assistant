@@ -1,0 +1,9 @@
+TAP version 13
+# T20_PC_UNKNOWN {"directory":"<tmp>/T/t20-staff-browser-60670182-371c-47e2-a75b-ef0703541b30","role":"HANDLER","production_asset":true,"real_http_pg":true,"external_calls":0,"png":[{"file":"<tmp>/T/t20-staff-browser-60670182-371c-47e2-a75b-ef0703541b30/staff-explicit-reopen-1920.png","sha256":"2cdbffa57fda9cbca679737cd55369bcd9dcb4b48c23eb9cd1bfb87a04ebdf41"},{"file":"<tmp>/T/t20-staff-browser-60670182-371c-47e2-a75b-ef0703541b30/staff-new-round-1920.png","sha256":"7fa3dc4a2c23411878cef6ea7f37ea37b78f839b1e5706de9a88389701f077ec"}]}
+# Subtest: production PC HANDLER checks its original unknown STAFF_REOPEN by GET without raw storage or resending
+ok 1 - production PC HANDLER checks its original unknown STAFF_REOPEN by GET without raw storage or resending
+  ---
+  duration_ms: 1812.08925
+  type: 'test'
+  ...
+# Subtest: raw OFF HANDLER clears its mounted original UUID on same-scope native invalidation and ignores a late receipt after actual READ loss

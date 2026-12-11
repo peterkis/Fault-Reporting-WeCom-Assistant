@@ -1,0 +1,52 @@
+TAP version 13
+# WEB01_BROWSER {"api":"REAL_LOOPBACK_HTTP_PG","ticket_self_handling":true,"screenshots":[{"file":"<tmp>/T/web01-ui-fd581882-4bec-4cd9-a082-7bb28ebf8dbe/new-detail-1920.png","width":1920,"height":1080,"sha256":"713cf4ac36feebe194d334b659cea178ba1e8367c895a2919d8e6e49f65971c5"},{"file":"<tmp>/T/web01-ui-fd581882-4bec-4cd9-a082-7bb28ebf8dbe/new-detail-page-1920.png","width":1920,"height":1080,"sha256":"5fcd36f5d60b0e49b18ed99574249415f8512af438da6bbd287e7287b2326768"}]}
+# Subtest: production Ticket-only controls use one POST, GET refresh, and reuse the accept-for-later cycle
+ok 1 - production Ticket-only controls use one POST, GET refresh, and reuse the accept-for-later cycle
+  ---
+  duration_ms: 2096.786042
+  type: 'test'
+  ...
+# WEB01_BROWSER {"api":"REAL_LOOPBACK_HTTP_PG","ticket_self_handling":true,"screenshots":[{"file":"<tmp>/T/web01-ui-9bfe0999-2340-43f9-b45c-adde26b5d06b/new-detail-1920.png","width":1920,"height":1080,"sha256":"0d2e987a867a02f56d11760fca0aa8e238c644c78610f4cd2d36ab9b39670235"},{"file":"<tmp>/T/web01-ui-9bfe0999-2340-43f9-b45c-adde26b5d06b/new-detail-page-1920.png","width":1920,"height":1080,"sha256":"55f7bde1ef3b264fb902ec7e17865f16f00237ee32e0e8234f552050f0a7e0cc"}]}
+# Subtest: formal self handling keeps the original intent and verifies one cycle after disconnect
+ok 2 - formal self handling keeps the original intent and verifies one cycle after disconnect
+  ---
+  duration_ms: 1704.336375
+  type: 'test'
+  ...
+# WEB01_BROWSER {"api":"REAL_LOOPBACK_HTTP_PG","ticket_self_handling":true,"screenshots":[{"file":"<tmp>/T/web01-ui-45b16237-95ca-4f26-90bc-72f3493a1bb4/new-detail-1920.png","width":1920,"height":1080,"sha256":"df0d68f87f2ab801a46a6187d9d62d96bd61293850d88b72d345b85684f7b507"},{"file":"<tmp>/T/web01-ui-45b16237-95ca-4f26-90bc-72f3493a1bb4/new-detail-page-1920.png","width":1920,"height":1080,"sha256":"55f7bde1ef3b264fb902ec7e17865f16f00237ee32e0e8234f552050f0a7e0cc"}]}
+# Subtest: formal self handling keeps the original intent and verifies one cycle after invalid-success
+ok 3 - formal self handling keeps the original intent and verifies one cycle after invalid-success
+  ---
+  duration_ms: 1904.882167
+  type: 'test'
+  ...
+# WEB01_BROWSER {"api":"REAL_LOOPBACK_HTTP_PG","ticket_self_handling":true,"screenshots":[{"file":"<tmp>/T/web01-ui-ecf542f5-204d-424d-9beb-16fe397b48b3/new-detail-900.png","width":900,"height":1080,"sha256":"a6a783df90f96752c3978eb6ad19105ac68d72f2a71a6e9fa3d40c4ffc8c5779"}]}
+# Subtest: another actor winning causes a refreshed conflict, and later identity loss clears all cached actions
+ok 4 - another actor winning causes a refreshed conflict, and later identity loss clears all cached actions
+  ---
+  duration_ms: 1926.373875
+  type: 'test'
+  ...
+# WEB01_BROWSER {"api":"REAL_LOOPBACK_HTTP_PG","ticket_self_handling":true,"screenshots":[{"file":"<tmp>/T/web01-ui-e901b482-35bb-4106-92ba-918daf5e6345/new-detail-1920.png","width":1920,"height":1080,"sha256":"09716b616824903190cea9d558dab1452e425708e1c45bd35c364dfeaeef99d6"}]}
+# Subtest: malformed object denial is authoritative and the original 720px shell stays bounded
+ok 5 - malformed object denial is authoritative and the original 720px shell stays bounded
+  ---
+  duration_ms: 1678.948667
+  type: 'test'
+  ...
+# ALL43_BROWSER_DIAGNOSTIC_CLEANUP {"messages":["ALL43_ORIGINAL_BUSINESS_FAILURE","P2_006_BROWSER_DISCONNECTED"],"owned":{"processes":0,"profiles":0,"commandTimers":0,"sockets":0}}
+# Subtest: ALL43 disconnected diagnostics retain the primary failure and close the owned browser
+ok 6 - ALL43 disconnected diagnostics retain the primary failure and close the owned browser
+  ---
+  duration_ms: 3339.005458
+  type: 'test'
+  ...
+1..6
+# tests 6
+# suites 0
+# pass 6
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 12845.092958

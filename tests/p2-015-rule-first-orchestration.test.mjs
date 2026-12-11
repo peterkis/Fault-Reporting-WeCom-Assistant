@@ -97,7 +97,7 @@ test('public P2-015 validator accepts a committed type migration and rejects run
   const validator = path.join(runtimeRoot, 'app/server/scripts/validate-p2-015-rule-first-intake.mjs');
   const run = () => spawnSync(process.execPath, [validator], { cwd: fixture, encoding: 'utf8', windowsHide: true, timeout: 15_000 });
   try {
-    const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { cwd: sourceRoot, encoding: 'utf8', windowsHide: true }).split('\0').filter(file =>
+    const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { cwd: sourceRoot, encoding: 'utf8', windowsHide: true, maxBuffer: 16_000_000 }).split('\0').filter(file =>
       /^(?:contracts\/|app\/server\/(?:src|scripts)\/p2-015-|tests\/p2-015-|tests\/helpers\/p2-015-|tests\/fixtures\/p2-015\/|docs\/(?:55_|56_|57_)|evidence\/p2-015-(?:start-authorization|rule-first-intake-orchestration-report)\.md$|database\/migrations\/(?:001_|030_)|plans\/typescript-migration\/scope\.json$|\.env\.example$)/u.test(file));
     for (const file of files) {
       const target = path.join(fixture, file); fs.mkdirSync(path.dirname(target), { recursive: true }); fs.copyFileSync(path.join(sourceRoot, file), target);

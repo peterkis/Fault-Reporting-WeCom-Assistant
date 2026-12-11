@@ -1,0 +1,751 @@
+diff --git a/app/server/src/p2-g1-browser-sessions.mts b/app/server/src/p2-g1-browser-sessions.mts
+index 49c4c301..0946504f 100644
+--- a/app/server/src/p2-g1-browser-sessions.mts
++++ b/app/server/src/p2-g1-browser-sessions.mts
+@@ -8,18 +8,20 @@ interface BrowserTelemetry { telemetry?: { sse?: SseTelemetry[]; fetch?: FetchTe
+ interface BrowserTarget { type: string; webSocketDebuggerUrl: string }
+ interface BrowserOptions { origin?: string; cookies?: readonly BrowserCookie[]; headless?: boolean; initialPath?: string; requireCleanupSuccess?: boolean }
+ import { spawn } from 'node:child_process';
+-import { existsSync } from 'node:fs';
++import { accessSync, constants, existsSync, statSync } from 'node:fs';
+ import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+ import { tmpdir } from 'node:os';
+-import { join, resolve, sep } from 'node:path';
++import { isAbsolute, join, resolve, sep } from 'node:path';
+ 
+-const BROWSER_CANDIDATES = Object.freeze([
++export const BROWSER_CANDIDATES = Object.freeze([
+   'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+   'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+   'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+   'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+   '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable',
+   '/usr/bin/chromium', '/usr/bin/chromium-browser', '/opt/google/chrome/chrome',
++  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
++  '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+ ]);
+ 
+ const SAFE_REALTIME_EVENT_TYPES = Object.freeze([
+@@ -81,8 +83,18 @@ async function waitFor<T>(operation: () => T | Promise<T>, { timeoutMs = 30_000,
+   throw new Error('P2_G1_TEST_BROWSER_START_TIMEOUT');
+ }
+ 
+-function browserExecutable() {
+-  const executable = BROWSER_CANDIDATES.find(existsSync);
++export function browserExecutable(candidates: readonly string[] = BROWSER_CANDIDATES) {
++  const configured = process.env.TS_MIGRATION_BROWSER_EXECUTABLE;
++  if (configured !== undefined) {
++    try {
++      if (isAbsolute(configured) && statSync(configured).isFile()) {
++        accessSync(configured, process.platform === 'win32' ? constants.F_OK : constants.X_OK);
++        return configured;
++      }
++    } catch { /* Missing or inaccessible explicit paths use the same launcher error. */ }
++    throw new Error('P2_G1_TEST_BROWSER_EXECUTABLE_INVALID');
++  }
++  const executable = candidates.find(existsSync);
+   if (!executable) throw new Error('P2_G1_TEST_BROWSER_REQUIRED');
+   return executable;
+ }
+diff --git a/plans/typescript-migration/test-routing.json b/plans/typescript-migration/test-routing.json
+index a2132b35..77805cea 100644
+--- a/plans/typescript-migration/test-routing.json
++++ b/plans/typescript-migration/test-routing.json
+@@ -4765,6 +4765,15 @@
+       "requires_powershell": false,
+       "requires_pyyaml": false
+     },
++    {
++      "path": "tests/p2-g1-browser-executable.test.mts",
++      "mode": "STAGED_RUNTIME",
++      "node_flags": [],
++      "requires_database": false,
++      "requires_browser": false,
++      "requires_powershell": false,
++      "requires_pyyaml": false
++    },
+     {
+       "path": "tests/p2-g1-human-only-assembly-browser.test.mjs",
+       "mode": "STAGED_RUNTIME",
+diff --git a/tests/helpers/t43-service-actions.mts b/tests/helpers/t43-service-actions.mts
+index 99305408..7780e44a 100644
+--- a/tests/helpers/t43-service-actions.mts
++++ b/tests/helpers/t43-service-actions.mts
+@@ -41,6 +41,31 @@ export async function consumeRound(f:T43Fixture,id:string,sourceIndex:number,cyc
+  return {node,cycle,local_recording_sender_only:true,routes:targets};
+ }
+ export async function launch(f:T43Fixture,path='/workbench/app/'):Promise<Browser>{const cookie=f.browserCookies[0];assert.ok(cookie);const browser=await launchSystemBrowser({url:f.origin+path,width:1280,height:900,cookies:[cookie],certificateSpki:f.certificateSpki});assert.ok(browser);try{await browser.waitFor('Boolean(document.querySelector("[data-realtime-status=live]"))');return browser;}catch(error){await browser.close();throw error;}}
+-export async function observe(browser:Browser,f:T43Fixture,id:string,number:string,status:string){await browser.command('Page.enable');await browser.command('Page.navigate',{url:f.origin+'/workbench/app/items/ticket/'+id});await browser.waitFor('Boolean(document.querySelector(".detail-body"))&&document.querySelector(".detail-heading")?.textContent.includes('+JSON.stringify(number)+')');await browser.waitFor('document.querySelector(".detail-body")?.textContent.includes('+JSON.stringify(status)+')');}
++export async function observe(browser:Browser,f:T43Fixture,ticket:{id:string;number:string;title:string},status:string){
++  await browser.command('Page.enable');
++  const previous=await browser.evaluate('performance.timeOrigin');
++  await browser.command('Page.navigate',{url:f.origin+'/workbench/app/items/ticket/'+ticket.id});
++  const breadcrumb='.detail-navigation .detail-breadcrumb .breadcrumb-slash + span';
++  await browser.waitFor(`(() => {
++    const body=document.querySelector('.detail-body');
++    const number=document.querySelector(${JSON.stringify(breadcrumb)});
++    return performance.timeOrigin!==${JSON.stringify(previous)}
++      &&body?.checkVisibility()&&!body.classList.contains('ds-detail-skeleton')
++      &&body.querySelector('.detail-heading')?.querySelector('#detail-title')?.checkVisibility()
++      &&number?.checkVisibility()&&number.innerText!=='读取中';
++  })()`);
++  assert.equal(await browser.evaluate(`document.querySelector(${JSON.stringify(breadcrumb)}).innerText`),ticket.number);
++  assert.equal(await browser.evaluate("document.querySelector('.detail-heading').querySelector('#detail-title').innerText"),ticket.title);
++  await browser.waitFor(`(() => {
++    const header=document.querySelector('.detail-body .detail-heading .ds-detail-state');
++    const statusSlot=header?.querySelector('.ds-drawer-status');
++    // When the secondary status is hidden, the stage (or dismissal) pill supplies the label.
++    const label=statusSlot?.hidden
++      ?header.querySelector(':scope > .ds-stage-pill > .ds-status-text')
++      :statusSlot?.querySelector('.status-chip > .ds-status-text');
++    return label?.checkVisibility({visibilityProperty:true,opacityProperty:true})&&!label.closest('[hidden],[inert],[aria-hidden=true]')
++      &&label.innerText===${JSON.stringify(status)};
++  })()`);
++}
+ export async function screenshot(browser:Browser,name:'new-detail-1280.png'|'new-detail-page-1280.png'|'new-board-1280.png'|'new-board-900.png'):Promise<Screenshot>{const directory=join(tmpdir(),'web01-ui-'+randomUUID());await mkdir(directory);const bytes=Buffer.from(await browser.screenshot(),'base64'),file=join(directory,name);await writeFile(file,bytes);return {file,width:bytes.readUInt32BE(16),height:bytes.readUInt32BE(20),sha256:createHash('sha256').update(bytes).digest('hex')};}
+ export async function close(browser:Browser|undefined,error:unknown){await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],error);}
+diff --git a/tests/helpers/ticket-read-denied.mts b/tests/helpers/ticket-read-denied.mts
+new file mode 100644
+index 00000000..544888bc
+--- /dev/null
++++ b/tests/helpers/ticket-read-denied.mts
+@@ -0,0 +1,32 @@
++import assert from 'node:assert/strict';
++import type {launchSystemBrowser} from './p2-006-browser-harness.mjs';
++
++type Browser = NonNullable<Awaited<ReturnType<typeof launchSystemBrowser>>>;
++
++export async function assertTicketReadDenied(browser: Pick<Browser, 'waitFor' | 'evaluate'>) {
++  const page = '.ds-detail .ds-error-state[data-error-size=page][role=alert]';
++  await browser.waitFor(`document.querySelector(${JSON.stringify(page)})?.checkVisibility()`);
++  assert.deepEqual(await browser.evaluate(`(() => {
++    const error = document.querySelector(${JSON.stringify(page)});
++    const title = error.querySelector('#detail-title');
++    const titles = document.querySelectorAll('#detail-title');
++    const description = error.querySelector(':scope > p');
++    return {
++      titleCount: titles.length,
++      sameTitle: titles[0] === title,
++      title: title?.checkVisibility() ? title.innerText : null,
++      description: description?.checkVisibility() ? description.innerText : null,
++      detailBody: Boolean(document.querySelector('.detail-body')),
++      reopen: Boolean(document.querySelector('.ticket-reopen')),
++      waiting: Boolean(document.querySelector('[data-waiting-purpose]')),
++    };
++  })()`), {
++    titleCount: 1,
++    sameTitle: true,
++    title: '详情没有打开',
++    description: '找不到这条事项，或您目前无法查看。',
++    detailBody: false,
++    reopen: false,
++    waiting: false,
++  });
++}
+diff --git a/tests/p2-g1-browser-executable.test.mts b/tests/p2-g1-browser-executable.test.mts
+new file mode 100644
+index 00000000..4d2b94a2
+--- /dev/null
++++ b/tests/p2-g1-browser-executable.test.mts
+@@ -0,0 +1,44 @@
++import assert from 'node:assert/strict';
++import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
++import {tmpdir} from 'node:os';
++import {join} from 'node:path';
++import {test} from 'node:test';
++import {BROWSER_CANDIDATES, browserExecutable} from '../app/server/src/p2-g1-browser-sessions.mjs';
++
++test('P2-G1 validates the explicit browser before searching the ordered system candidates', t => {
++  const previous = process.env.TS_MIGRATION_BROWSER_EXECUTABLE;
++  const directory = mkdtempSync(join(tmpdir(), 'p2-g1-executable-'));
++  t.after(() => {
++    if (previous === undefined) delete process.env.TS_MIGRATION_BROWSER_EXECUTABLE;
++    else process.env.TS_MIGRATION_BROWSER_EXECUTABLE = previous;
++    rmSync(directory, {recursive: true, force: true});
++  });
++  const missing = join(directory, 'missing');
++  const file = join(directory, 'non-executable-file');
++  writeFileSync(file, '', {mode: 0o600});
++  assert.deepEqual(BROWSER_CANDIDATES, [
++    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
++    'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
++    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
++    'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
++    '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable',
++    '/usr/bin/chromium', '/usr/bin/chromium-browser', '/opt/google/chrome/chrome',
++    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
++    '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
++  ]);
++
++  process.env.TS_MIGRATION_BROWSER_EXECUTABLE = process.execPath;
++  assert.equal(browserExecutable([file]), process.execPath);
++  const invalid = {message: 'P2_G1_TEST_BROWSER_EXECUTABLE_INVALID'};
++  for (const path of ['', 'relative-browser', missing, directory]) {
++    process.env.TS_MIGRATION_BROWSER_EXECUTABLE = path;
++    assert.throws(() => browserExecutable([process.execPath]), invalid);
++  }
++  process.env.TS_MIGRATION_BROWSER_EXECUTABLE = file;
++  if (process.platform === 'win32') assert.equal(browserExecutable([process.execPath]), file);
++  else assert.throws(() => browserExecutable([process.execPath]), invalid);
++
++  delete process.env.TS_MIGRATION_BROWSER_EXECUTABLE;
++  assert.equal(browserExecutable([missing, file, process.execPath]), file);
++  assert.throws(() => browserExecutable([missing]), {message: 'P2_G1_TEST_BROWSER_REQUIRED'});
++});
+diff --git a/tests/t04-self-handling.browser.test.mjs b/tests/t04-self-handling.browser.test.mjs
+index 5946be71..71879cd9 100644
+--- a/tests/t04-self-handling.browser.test.mjs
++++ b/tests/t04-self-handling.browser.test.mjs
+@@ -6,21 +6,219 @@ import {join} from 'node:path';
+ import {randomUUID,createHash} from 'node:crypto';
+ import {withWeb01Fixture} from './helpers/web01-workbench-fixture.mjs';
+ import {launchSystemBrowser,closeBrowserTestResources} from './helpers/p2-006-browser-harness.mjs';
++import {assertReadOnlyWorkbenchControl,clickWorkbenchControl,observeReadOnlyWorkbenchState} from './helpers/heroui-workbench-controls.mjs';
+ import {createPilotAccessService} from '../app/server/src/p1-009-pilot-access-workbench.mjs';
+ 
+-async function handlingBrowser(context,run,{width=1920,page=true}={}){
++async function handlingBrowser(context,run,{width=1920,page=true,onCdpEvent}={}){
+   const directory=join(tmpdir(),'web01-ui-'+randomUUID());await mkdir(directory);
+   const screenshots=[];let browser,error;
+   try{
+-    browser=await launchSystemBrowser({url:context.origin+'/workbench/app/items/ticket/'+context.tickets[0].ticket.id+(page?'?detail=page':''),width,height:1080,cookies:[context.browserCookies[0]]});
++    browser=await launchSystemBrowser({url:context.origin+'/workbench/app/items/ticket/'+context.tickets[0].ticket.id+(page?'?detail=page':''),width,height:1080,cookies:[context.browserCookies[0]],onCdpEvent});
+     await browser.waitFor("document.querySelector('.ticket-handling-version')?.textContent==='工单版本 2'&&document.querySelector('[data-action=take-and-start]')?.disabled===false");
+     const capture=async name=>{const bytes=Buffer.from(await browser.screenshot(),'base64'),file=join(directory,name);await writeFile(file,bytes);screenshots.push({file,width:bytes.readUInt32BE(16),height:bytes.readUInt32BE(20),sha256:createHash('sha256').update(bytes).digest('hex')});};
+     await run(browser,capture);
+     console.log('WEB01_BROWSER '+JSON.stringify({api:'REAL_LOOPBACK_HTTP_PG',ticket_self_handling:true,screenshots}));
+-  }catch(failure){error=failure;try{if(browser){await writeFile(join(directory,'failure.png'),Buffer.from(await browser.screenshot(),'base64'));await writeFile(join(directory,'failure.json'),JSON.stringify(await browser.evaluate("({text:document.body.innerText,commands:globalThis.__t04Posts})")));}}catch(diagnosticFailure){error=new AggregateError([error,diagnosticFailure],'BROWSER_FAILURE_DIAGNOSTICS');}}
++  }catch(failure){error=failure;try{if(browser){await writeFile(join(directory,'failure.png'),Buffer.from(await browser.screenshot(),'base64'));await writeFile(join(directory,'failure.json'),JSON.stringify(await browser.evaluate("({path:location.pathname,text:document.body.innerText,commands:globalThis.__t04Posts,fault:globalThis.__t04Fault,feedback:globalThis.__t04Feedback})")));}}catch(diagnosticFailure){error=new AggregateError([error,diagnosticFailure],'BROWSER_FAILURE_DIAGNOSTICS');}}
+   await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],error);
+ }
+-const instrument="(()=>{const original=globalThis.fetch;globalThis.__t04Posts=[];globalThis.fetch=(path,options)=>{if(options?.method==='POST')globalThis.__t04Posts.push({path:String(path),body:JSON.parse(options.body)});return original(path,options);};})()";
++// ADR-0059 §2.5 sets the deadline for a pending optimistic command. This is an assertion bound.
++const OPTIMISTIC_UNKNOWN_TIMEOUT_MS=8_000;
++
++function recordHandlingRequests(ticketPath,pendingFault){
++  const send=globalThis.fetch;
++  const posts=globalThis.__t04Posts=[];
++  globalThis.__t04PostStatuses=[];
++  const reads=globalThis.__t04ConflictReads=[];
++  const bodyReads=[];
++  globalThis.__t04ReadPosts=async()=>{await Promise.all(bodyReads);return posts;};
++  let claimConflict=false;
++  globalThis.fetch=async(input,init)=>{
++    const request=input instanceof Request?input:null;
++    const url=new URL(request?.url??input,document.baseURI);
++    const method=String(init?.method??request?.method??'GET').toUpperCase();
++    const signal=init?.signal===undefined?request?.signal:init.signal;
++    const isClaim=method==='POST'&&url.origin===location.origin&&url.pathname===ticketPath+'/take-and-start';
++    // A GET already in flight when the 409 arrives cannot prove the conflict refresh.
++    const afterConflict=claimConflict&&method==='GET'&&url.origin===location.origin&&url.pathname===ticketPath;
++    const fault=isClaim?pendingFault:null;
++    let post,bodyCopy;
++    if(method==='POST'){
++      post={path:url.href};
++      posts.push(post);
++    }
++    if(isClaim){
++      pendingFault=null;
++      fault?.start(signal);
++      // A Request body must be cloned before dispatch. A one-shot init stream belongs to fetch.
++      try{
++        if(init?.body==null)bodyCopy=request?.clone();
++        else if(!(init.body instanceof ReadableStream))bodyCopy=new Response(init.body);
++      }catch{/* An unavailable copy must not change the original request. */}
++    }
++    let response;
++    try{
++      const pending=send(input,init);
++      if(bodyCopy){
++        const read=Promise.resolve().then(()=>bodyCopy.json());
++        bodyReads.push(read.then(body=>{post.body=body;},()=>{}));
++      }
++      response=await pending;
++    }catch(error){
++      fault?.finish({error:error.name});
++      throw error;
++    }
++    if(method==='POST'){
++      globalThis.__t04PostStatuses.push(response.status);
++      if(isClaim&&response.status===409)claimConflict=true;
++    }
++    if(fault){
++      // Observe the original body when the command client consumes it for receipt validation.
++      const json=response.json.bind(response);
++      response.json=async()=>{
++        try{
++          const body=await json();
++          fault.finish({status:response.status,body});
++          return body;
++        }catch(error){
++          fault.finish({status:response.status,error:error.name});
++          throw error;
++        }
++      };
++    }
++    if(afterConflict){
++      const httpStatus=response.status;
++      void response.clone().json().then(
++        ticket=>reads.push({httpStatus,id:ticket?.id,version:ticket?.version,status:ticket?.status,assignee_id:ticket?.assignee_id}),
++        ()=>reads.push({httpStatus,invalidJson:true}),
++      );
++    }
++    return response;
++  };
++}
++const instrument=(ticketPath,faulted=false)=>`(${recordHandlingRequests})(${JSON.stringify(ticketPath)},${faulted?`(${observeFaultedClaim})()`:'null'})`;
++
++function toastPartVisible(node){
++  return Boolean(node?.isConnected&&!node.closest('[hidden],[inert],[aria-hidden=true i]')
++    &&node.checkVisibility({visibilityProperty:true,opacityProperty:true}));
++}
++
++function readHandlingToast(content,visible){
++  if(!visible(content))return null;
++  const heading=content.querySelector('.workbench-toast-purpose'),reason=content.querySelector(':scope > span');
++  const titleVisible=visible(heading),messageVisible=visible(reason);
++  if(!titleVisible||!messageVisible)return null;
++  return {source:content.dataset.toastSource,state:content.dataset.toastState,
++    role:content.closest('.workbench-toast').getAttribute('role'),title:heading.innerText,message:reason.innerText,titleVisible,messageVisible};
++}
++
++function observeHandlingFeedback(selector,forbidLocal,visible,readToast){
++  const local='.ticket-handling-state';
++  const containsLocal=node=>node instanceof Element&&(node.matches(local)||Boolean(node.querySelector(local)));
++  const trace=globalThis.__t04Feedback={snapshot:null,localSeen:false};
++  let visibilityFrame;
++  function capture(records){
++    if(forbidLocal&&!trace.localSeen){
++      trace.localSeen=Boolean(document.querySelector(local))||records.some(record=>
++        [...record.addedNodes,...record.removedNodes].some(containsLocal)||
++        (record.attributeName==='class'&&record.oldValue?.split(/\s+/).includes('ticket-handling-state')));
++      if(trace.localSeen)globalThis.__t04ReportLocal?.('ticket-handling-state');
++    }
++    if(trace.snapshot)return;
++    const candidates=document.querySelectorAll(selector);
++    for(const content of candidates){
++      const snapshot=readToast(content,visible);
++      if(!snapshot)continue;
++      if(snapshot.state==='unknown')globalThis.__t04RecordVisibleUnknown();
++      trace.snapshot=snapshot;
++      if(!forbidLocal)observer.disconnect();
++      if(visibilityFrame!==undefined)cancelAnimationFrame(visibilityFrame);
++      return;
++    }
++    // A CSS transition can make an already inserted UNKNOWN visible without another DOM mutation.
++    if(!forbidLocal&&candidates.length&&visibilityFrame===undefined){
++      visibilityFrame=requestAnimationFrame(()=>{visibilityFrame=undefined;capture([]);});
++    }
++  }
++  const observer=new MutationObserver(capture);
++  observer.observe(document,{subtree:true,childList:true,characterData:true,attributes:true,attributeOldValue:true,
++    attributeFilter:['class','style','hidden','inert','aria-hidden','data-visible','data-toast-source','data-toast-state','data-toast-id','role']});
++  globalThis.__t04FinishFeedback=()=>{
++    capture(observer.takeRecords());
++    observer.disconnect();
++    if(visibilityFrame!==undefined)cancelAnimationFrame(visibilityFrame);
++    return trace.localSeen;
++  };
++  capture([]);
++}
++
++async function clickAndExpectHandlingToast(browser,state,role,title,message,toastId){
++  const toast=`.workbench-toast[data-visible=true][role=${role}]`+(toastId?`[data-toast-id=${JSON.stringify(toastId)}]`:'');
++  const selector=toast+` .workbench-toast-content[data-toast-source=ticket-self-handling][data-toast-state=${state}]`+(state==='unknown'?'.ticket-handling-state':'');
++  const observe=`(${observeHandlingFeedback})(${JSON.stringify(selector)},${Boolean(toastId)},${toastPartVisible},${readHandlingToast})`;
++  await browser.evaluate(`${observe};
++    document.querySelector('[data-action=take-and-start]').click()`);
++  const copy=await browser.waitFor('globalThis.__t04Feedback.snapshot');
++  assert.deepEqual(copy,{source:'ticket-self-handling',state,role,title,message,titleVisible:true,messageVisible:true});
++  return {toast,selector,observe};
++}
++
++async function assertNoLocalHandlingState(browser){
++  assert.equal(await browser.evaluate('globalThis.__t04FinishFeedback()'),false,'the claim must only show its global toast');
++}
++
++function observeFaultedClaim(){
++  const trace=globalThis.__t04Fault={postedAt:null,lockedAt:null,unlocks:[],frames:[],end:null,unknown:null};
++  let signal,frameId;
++  let lastTake=document.querySelector('[data-action=take-and-start]');
++  function takeButton(){
++    lastTake=document.querySelector('[data-action=take-and-start]')??lastTake;
++    return lastTake?.isConnected?lastTake:null;
++  }
++  // TicketSelfHandling applies the movement overlay to the item. Its action is disabled
++  // by blocked or omitted when take-and-start is unavailable. A present, enabled action is a failure.
++  function claimLock(take){
++    if(!take)return 'removed';
++    if(take.disabled)return 'disabled';
++    if(take.matches('[aria-disabled=true i]'))return 'aria-disabled';
++    return 'enabled';
++  }
++  const controls=take=>({claim:claimLock(take),
++    acceptForLater:Boolean(document.querySelector('[data-action=accept-for-later]')),
++    resubmit:Boolean(document.querySelector('[data-action=check-self-handling]'))});
++  // Keep watching until the original request settles: after the first lock, any
++  // mutation that leaves the claim enabled is an unlock, even between two frames.
++  function recordLockState(){
++    const state=claimLock(takeButton());
++    if(trace.lockedAt===null){if(state!=='enabled')trace.lockedAt=performance.now();return;}
++    if(state==='enabled')trace.unlocks.push({at:performance.now(),controls:controls(takeButton())});
++  }
++  const observer=new MutationObserver(recordLockState);
++  observer.observe(document,{subtree:true,childList:true,attributes:true,attributeFilter:['disabled','aria-disabled','data-action']});
++  recordLockState();
++  function probeFrame(){
++    const take=takeButton();
++    const frame={at:performance.now(),controls:controls(take),postsBefore:globalThis.__t04Posts.length};
++    take?.click();
++    frame.posts=globalThis.__t04Posts.length;
++    trace.frames.push(frame);
++    frameId=requestAnimationFrame(probeFrame);
++  }
++  globalThis.__t04RecordVisibleUnknown=()=>{
++    trace.unknown={at:performance.now(),end:trace.end,aborted:signal?.aborted};
++  };
++  return {
++    start(originalSignal){
++      signal=originalSignal;
++      trace.postedAt=performance.now();
++      frameId=requestAnimationFrame(probeFrame);
++    },
++    finish(outcome){
++      cancelAnimationFrame(frameId);
++      observer.disconnect();
++      trace.end={at:performance.now(),outcome,controls:controls(takeButton()),posts:globalThis.__t04Posts.length};
++    },
++  };
++}
+ 
+ test('production Ticket-only controls use one POST, GET refresh, and reuse the accept-for-later cycle',async()=>{
+   await withWeb01Fixture(async({origin,browserCookies,tickets,cookies})=>{
+@@ -33,11 +231,13 @@ test('production Ticket-only controls use one POST, GET refresh, and reuse the a
+       await browser.waitFor("Boolean(document.querySelector('[data-action=take-and-start]'))");
+       assert.equal(await browser.evaluate("document.querySelector('[data-action=take-and-start]')?.textContent"),'领取并开始');
+       assert.equal(await browser.evaluate("Boolean(document.querySelector('[data-action=accept-for-later]'))"),false);
+-      await browser.evaluate("(()=>{const original=globalThis.fetch;globalThis.__t04Posts=[];globalThis.fetch=(path,options)=>{if(options?.method==='POST')globalThis.__t04Posts.push({path:String(path),body:JSON.parse(options.body)});return original(path,options);};document.querySelector('[data-action=take-and-start]').click();})()");
+-      await browser.waitFor("document.querySelector('.ticket-handling-state')?.textContent.includes('已开始处理')&&document.querySelector('.properties')?.innerText.includes('处理中')&&document.querySelector('.properties')?.innerText.includes('林舟')&&document.querySelector('.ticket-handling-version')?.textContent==='工单版本 4'&&document.querySelector('.ticket-handling-cycle')?.textContent.includes('处理轮次 1')");
++      await browser.evaluate(instrument('/api/tickets/'+tickets[0].ticket.id));
++      await clickAndExpectHandlingToast(browser,'succeeded','status','已领取',tickets[0].ticket.ticket_no+' 已移到「处理中」','claim:'+tickets[0].ticket.id);
++      await browser.waitFor("document.querySelector('.properties')?.innerText.includes('处理中')&&document.querySelector('.properties')?.innerText.includes('林舟')&&document.querySelector('.ticket-handling-version')?.textContent==='工单版本 4'&&document.querySelector('.ticket-handling-cycle')?.textContent==='处理轮次 1'");
+       assert.equal(await browser.evaluate('globalThis.__t04Posts.length'),1);
+       assert.ok(await browser.evaluate("document.querySelector('.ticket-handling-cycle')?.textContent.includes('处理轮次 1')"));
+       await capture('new-detail-1920.png');
++      await assertNoLocalHandlingState(browser);
+       await browser.command('Page.navigate',{url:origin+'/workbench/app/items/ticket/'+tickets[1].ticket.id+'?detail=page'});
+       // A pre-upgrade command is still accepted by the original API; the new UI only starts its existing cycle.
+       const bootstrap=await (await fetch(origin+'/api/lifecycle/bootstrap',{headers:{cookie:cookies[0]}})).json();
+@@ -48,11 +248,14 @@ test('production Ticket-only controls use one POST, GET refresh, and reuse the a
+       const accepted=await browser.evaluate(`fetch('/api/tickets/${tickets[1].ticket.id}').then(r=>r.json())`);
+       assert.equal(accepted.status,'ACCEPTED');assert.equal(accepted.handling_cycle.cycle_no,1);
+       await browser.waitFor("document.querySelector('[data-action=take-and-start]')?.disabled===false");
+-      await browser.evaluate("document.querySelector('[data-action=take-and-start]').click()");
+-      await browser.waitFor("document.querySelector('.ticket-handling-state')?.textContent.includes('已开始处理')&&document.querySelector('.properties')?.innerText.includes('处理中')");
++      await browser.evaluate(instrument('/api/tickets/'+tickets[1].ticket.id));
++      await clickAndExpectHandlingToast(browser,'succeeded','status','已领取',tickets[1].ticket.ticket_no+' 已移到「处理中」','claim:'+tickets[1].ticket.id);
++      await browser.waitFor("document.querySelector('.properties')?.innerText.includes('处理中')");
++      assert.equal(await browser.evaluate('globalThis.__t04Posts.length'),1);
+       const started=await browser.evaluate(`fetch('/api/tickets/${tickets[1].ticket.id}').then(r=>r.json())`);
+       assert.deepEqual(started.handling_cycle,accepted.handling_cycle);assert.equal(started.version,5);
+       await capture('new-detail-page-1920.png');
++      await assertNoLocalHandlingState(browser);
+       console.log('WEB01_BROWSER '+JSON.stringify({api:'REAL_LOOPBACK_HTTP_PG',ticket_self_handling:true,screenshots}));
+     }catch(failure){error=failure;try{if(browser){await writeFile(join(directory,'failure.png'),Buffer.from(await browser.screenshot(),'base64'));await writeFile(join(directory,'failure.json'),JSON.stringify(await browser.evaluate(`(async()=>({text:document.body.innerText,commands:globalThis.__t04Posts,context:await fetch('/api/tickets/${tickets[0].ticket.id}').then(r=>r.json()),responsibility:await fetch('/api/tickets/${tickets[0].ticket.id}/responsibility').then(r=>r.json())}))()`)));}}catch(diagnosticFailure){error=new AggregateError([error,diagnosticFailure],'BROWSER_FAILURE_DIAGNOSTICS');}}
+     await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],error);
+@@ -62,21 +265,43 @@ test('production Ticket-only controls use one POST, GET refresh, and reuse the a
+ for(const fault of ['disconnect','invalid-success'])test('formal self handling keeps the original intent and verifies one cycle after '+fault,async()=>{
+   await withWeb01Fixture(async context=>{
+     await handlingBrowser(context,async(browser,capture)=>{
+-      await browser.evaluate(instrument);
+       await browser.command('Network.enable');await browser.command('Network.emulateNetworkConditions',{offline:false,latency:250,downloadThroughput:-1,uploadThroughput:-1});
+-      await browser.evaluate("(()=>{const original=fetch;globalThis.fetch=async(url,options)=>{if(options?.method==='POST')await new Promise(resolve=>setTimeout(resolve,600));return original(url,options);};})()");
+-      await browser.evaluate("document.querySelector('[data-action=take-and-start]').click()");
+-      await browser.waitFor("document.querySelector('.ticket-handling-state')?.textContent.includes('正在提交')");
+-      assert.equal(await browser.evaluate("document.querySelector('[data-action=take-and-start]').disabled"),true);assert.equal(await browser.evaluate("Boolean(document.querySelector('[data-action=accept-for-later]'))"),false);
+-      await browser.waitFor("document.querySelector('.ticket-handling-state')?.textContent.includes('结果未确认')");
++      const closeButton='[aria-label="关闭详情"]';
++      await browser.command('Page.bringToFront');
++      await browser.evaluate(observeReadOnlyWorkbenchState(closeButton,"Boolean(document.querySelector('.ticket-handling-state[data-toast-state=unknown]'))"));
++      await browser.evaluate(instrument('/api/tickets/'+context.tickets[0].ticket.id,true));
++      await clickAndExpectHandlingToast(browser,'unknown','status','接单','结果未确认：网络中断，暂不确定是否已提交。点击「重新提交」，会按原操作编号提交，已提交的不会重复办理。');
++      const trace=await browser.evaluate('globalThis.__t04Fault');
++      assert.ok(Number.isFinite(trace.postedAt)&&trace.frames.length>0&&trace.end&&trace.unknown,'the page recorded the first POST, in-flight frames, outcome and visible UNKNOWN');
++      for(const sample of [...trace.frames,trace.end]){
++        assert.ok(['disabled','aria-disabled','removed'].includes(sample.controls.claim),'claim was actionable while its POST was in flight: '+JSON.stringify(sample));
++        assert.equal(sample.controls.acceptForLater,false);
++        assert.equal(sample.controls.resubmit,false);
++        assert.equal(sample.posts,1,'duplicate in-flight POST: '+JSON.stringify(sample));
++      }
++      for(const frame of trace.frames){
++        assert.equal(frame.postsBefore,1);
++        assert.ok(trace.postedAt<=frame.at&&frame.at<=trace.end.at,'each activation belongs to the original request');
++      }
++      assert.ok(Number.isFinite(trace.lockedAt)&&trace.lockedAt<=trace.frames[0].at,'the claim was locked by the first interactive frame');
++      assert.deepEqual(trace.unlocks,[],'the claim became actionable between the first lock and the original outcome: '+JSON.stringify(trace.unlocks));
++      assert.deepEqual(trace.end.outcome,fault==='disconnect'?{error:'TypeError'}:{status:200,body:{ok:true}});
++      assert.deepEqual(trace.unknown.end,trace.end,'the original outcome was already known at the first visible UNKNOWN');
++      assert.equal(trace.unknown.aborted,false,'the fallback must not have aborted the original request');
++      assert.ok(trace.end.at<=trace.unknown.at&&trace.unknown.at-trace.postedAt<OPTIMISTIC_UNKNOWN_TIMEOUT_MS,
++        'fault handoff must precede the eight-second deadline: '+JSON.stringify(trace));
++      assert.equal(await browser.evaluate("Boolean(document.querySelector('[data-toast-action=undo]'))"),false);
+       await browser.command('Network.emulateNetworkConditions',{offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1});
+       assert.equal(await browser.evaluate('globalThis.__t04Posts.length'),1);
+-      assert.equal(await browser.evaluate("document.querySelector('[aria-label=\"关闭详情\"]').disabled"),true);
++      await assertReadOnlyWorkbenchControl(browser,closeButton,'.detail-page','button',async()=>{
++        assert.equal(await browser.evaluate("document.querySelector('[data-action=check-self-handling]')?.innerText"),'重新提交');
++        assert.equal(await browser.evaluate('globalThis.__t04Posts.length'),1);
++      });
+       const before=await browser.evaluate(`fetch('/api/tickets/${context.tickets[0].ticket.id}').then(r=>r.json())`);assert.equal(before.version,4);assert.equal(before.handling_cycle.cycle_no,1);
+       await capture('new-detail-1920.png');context.restoreSelfHandlingResponses();
+       await browser.evaluate("document.querySelector('[data-action=check-self-handling]').click()");
+       await browser.waitFor("document.querySelector('.ticket-handling-state')?.textContent.includes('已核对：原操作已开始处理')&&document.querySelector('.ticket-handling-version')?.textContent==='工单版本 4'&&document.querySelector('.properties')?.innerText.includes('林舟')");
+-      const intents=await browser.evaluate('globalThis.__t04Posts');assert.equal(intents.length,2);assert.deepEqual(intents[1],intents[0]);assert.equal(intents[0].body.expected_version,2);
++      const intents=await browser.evaluate('globalThis.__t04ReadPosts()');assert.equal(intents.length,2);assert.deepEqual(intents[1],intents[0]);assert.equal(intents[0].body?.expected_version,2);
+       const after=await browser.evaluate(`fetch('/api/tickets/${context.tickets[0].ticket.id}').then(r=>r.json())`);assert.deepEqual(after.handling_cycle,before.handling_cycle);assert.equal(after.version,4);
+       assert.equal((await context.pool.query('SELECT count(*)::int AS n FROM pilot_ticket.ticket_handling_cycle WHERE ticket_id=$1::uuid',[context.tickets[0].ticket.id])).rows[0].n,1);
+       await capture('new-detail-page-1920.png');
+@@ -86,21 +311,77 @@ for(const fault of ['disconnect','invalid-success'])test('formal self handling k
+ 
+ test('another actor winning causes a refreshed conflict, and later identity loss clears all cached actions',async()=>{
+   await withWeb01Fixture(async context=>{
++    let browserPosts=0,localSeen=false;
++    function onCdpEvent(method,params){
++      if(method==='Network.requestWillBeSent'&&params.request.method==='POST')browserPosts++;
++      if(method==='Runtime.bindingCalled'&&params.name==='__t04ReportLocal')localSeen=true;
++    }
+     await handlingBrowser(context,async(browser,capture)=>{
+       const bootstrap=await (await fetch(context.origin+'/api/lifecycle/bootstrap',{headers:{cookie:context.cookies[2]}})).json();
++      assert.equal(bootstrap.display_name,'陈悦');
++      assert.equal(bootstrap.principal_id,context.principals[1].id);
+       const body={client_command_id:randomUUID(),expected_version:2,reason_code:'T04_COMPETING_ACTOR',resolver_team_id:'PILOT_IT'};
+-      const response=await fetch(context.origin+'/api/tickets/'+context.tickets[0].ticket.id+'/accept-for-later',{method:'POST',headers:{cookie:context.cookies[2],origin:context.origin,'content-type':'application/json','idempotency-key':body.client_command_id,'if-match':'"2"','x-csrf-token':bootstrap.csrf_token},body:JSON.stringify(body)});assert.equal(response.status,200);
+-      await browser.evaluate(instrument);await browser.evaluate("document.querySelector('[data-action=take-and-start]').click()");
+-      await browser.waitFor("document.querySelector('.ticket-handling-state')?.textContent.includes('操作冲突')&&document.querySelector('.ticket-handling-version')?.textContent==='工单版本 3'&&document.querySelector('.properties')?.innerText.includes('陈悦')");
++      const ticketUrl=context.origin+'/api/tickets/'+context.tickets[0].ticket.id;
++      const response=await fetch(ticketUrl+'/accept-for-later',{method:'POST',headers:{cookie:context.cookies[2],origin:context.origin,'content-type':'application/json','idempotency-key':body.client_command_id,'if-match':'"2"','x-csrf-token':bootstrap.csrf_token},body:JSON.stringify(body)});assert.equal(response.status,200);
++      const winner=await response.json();assert.equal(winner.ticket_version,3);
++      const target=context.tickets[0].ticket;
++      const detailPath='/workbench/app/items/ticket/'+target.id;
++      await browser.evaluate(instrument('/api/tickets/'+target.id));
++      await browser.command('Runtime.addBinding',{name:'__t04ReportLocal'});
++      const postsBeforeClaim=browserPosts;
++      const conflict=await clickAndExpectHandlingToast(browser,'conflict','alert','没有领取成功','陈悦刚刚已经领取了这张工单','claim-error:'+target.id);
++      await browser.waitFor("document.querySelector('.properties')?.innerText.includes('陈悦')&&!document.querySelector('[data-action=take-and-start]')");
+       assert.equal(await browser.evaluate('globalThis.__t04Posts.length'),1);assert.equal(await browser.evaluate("Boolean(document.querySelector('[data-action=take-and-start]'))"),false);
++      assert.deepEqual(await browser.evaluate('globalThis.__t04PostStatuses'),[409]);
++      const reads=await browser.waitFor('globalThis.__t04ConflictReads.length&&globalThis.__t04ConflictReads');
++      for(const read of reads)assert.deepEqual(read,{httpStatus:200,id:target.id,version:3,status:'ACCEPTED',assignee_id:bootstrap.principal_id},'the losing browser refreshed this Ticket after its 409');
++      const current=await fetch(ticketUrl,{headers:{cookie:context.cookies[0]}});assert.equal(current.status,200);
++      const ticket=await current.json();
++      assert.equal(ticket.assignee_id,bootstrap.principal_id);assert.equal(ticket.version,winner.ticket_version);assert.equal(ticket.status,'ACCEPTED');
+       assert.equal(await browser.evaluate('document.documentElement.scrollWidth<=innerWidth'),true);await capture('new-detail-900.png');
++      const viewSelector=conflict.toast+' button[data-toast-action=view]';
++      const viewState=`(() => {
++        const view=document.querySelector(${JSON.stringify(viewSelector)});
++        return {label:view?.innerText,visible:(${toastPartVisible})(view),
++          enabled:Boolean(view&&!view.closest('[inert],[aria-disabled=true i],:disabled,[disabled]'))};
++      })()`;
++      const availableView={label:'查看',visible:true,enabled:true};
++      assert.deepEqual(await browser.evaluate(viewState),availableView);
++      // Keep the loser's evidence in the test process before View navigates (it may unmount the detail controller).
++      // Leaving the detail clears its route-scoped toasts (ADR-0029:27; ADR-0059:79 keeps only undo windows),
++      // so View is activated where the conflict was shown. Known gap: in page mode the target equals the
++      // current Ticket, so this cannot prove View targets the conflicted Ticket rather than the current route.
++      const beforeLeave=await browser.evaluate('({path:location.pathname,timeOrigin:performance.timeOrigin,feedback:globalThis.__t04Feedback,posts:globalThis.__t04Posts.length})');
++      assert.equal(beforeLeave.path,detailPath);
++      assert.equal(beforeLeave.feedback.localSeen,false);
++      assert.equal(beforeLeave.posts,1);
++      assert.equal(browserPosts-postsBeforeClaim,beforeLeave.posts);
++      // We already occupy this URL. A new router history entry (or a new document) proves that the click navigated.
++      const beforeView=await browser.evaluate('history.state?.key??null');
++      // Keep watching for forbidden local feedback even if View opens a new document.
++      const {identifier}=await browser.command('Page.addScriptToEvaluateOnNewDocument',{source:conflict.observe});
++      await clickWorkbenchControl(browser,viewSelector);
++      await browser.waitFor(`(() => {
++        const visible=${toastPartVisible};
++        const number=document.querySelector('.detail-navigation .detail-breadcrumb .breadcrumb-slash + span');
++        const title=document.querySelector('.ds-detail-view .detail-heading #detail-title');
++        return (performance.timeOrigin!==${JSON.stringify(beforeLeave.timeOrigin)}||typeof history.state?.key==='string'&&history.state.key!==${JSON.stringify(beforeView)})
++          &&location.pathname===${JSON.stringify(detailPath)}
++          &&visible(number)&&number.innerText===${JSON.stringify(target.ticket_no)}
++          &&visible(title)&&title.innerText===${JSON.stringify(target.title)};
++      })()`);
++      assert.equal(browserPosts-postsBeforeClaim,1,'the losing browser sent one POST across the View navigation');
++      await assertNoLocalHandlingState(browser);
++      assert.equal(localSeen,false,'no document reported a local claim toast');
++      await browser.command('Page.removeScriptToEvaluateOnNewDocument',{identifier});
++      await browser.command('Runtime.removeBinding',{name:'__t04ReportLocal'});
+       await browser.command('Page.navigate',{url:context.origin+'/workbench/app/items/ticket/'+context.tickets[1].ticket.id+'?detail=page'});
+       await browser.waitFor("document.querySelector('.ticket-handling-version')?.textContent==='工单版本 2'&&document.querySelector('[data-action=take-and-start]')?.disabled===false");
+       await context.pool.query('UPDATE pilot_ticket.pilot_principal SET is_active=false WHERE id=$1::uuid',[context.principals[0].id]);
+       await browser.evaluate("document.querySelector('[data-action=take-and-start]').click()");
+       await browser.waitFor("(document.body.innerText.includes('会话已失效')||document.body.innerText.includes('当前账号无法查看工作台'))&&!document.querySelector('.sidebar')&&!document.querySelector('.ticket-self-handling')");
+       assert.equal(await browser.evaluate("Boolean(document.querySelector('#detail-title'))"),false);
+-    },{width:900});
++    },{width:900,onCdpEvent});
+   },{ticketSelfHandlingEnabled:true});
+ });
+ 
+diff --git a/tests/t10-privacy-boundaries.browser.test.mts b/tests/t10-privacy-boundaries.browser.test.mts
+index 9f6de0f8..935704ab 100644
+--- a/tests/t10-privacy-boundaries.browser.test.mts
++++ b/tests/t10-privacy-boundaries.browser.test.mts
+@@ -3,6 +3,7 @@ import {test} from 'node:test';
+ import type {IncomingMessage,ServerResponse} from 'node:http';
+ import {createPilotAccessService} from '../app/server/src/p1-009-pilot-access-workbench.mjs';
+ import {withT10Fixture} from './helpers/t10-waiting-fixture.mjs';
++import {assertTicketReadDenied} from './helpers/ticket-read-denied.mjs';
+ import {t11Http} from './helpers/t11-completion-fixture.mjs';
+ import {withT10Browser,fillWaiting} from './helpers/t10-browser-fixture.mjs';
+ 
+@@ -22,7 +23,8 @@ for(const mode of ['cold-raw-off','current-read-revoked'] as const)test('T10 pro
+         assert.deepEqual(await browser.evaluate('indexedDB.databases().then(rows=>rows.map(row=>row.name))'),[]);await browser.evaluate("document.querySelector('[data-action=check-request-information-command]').click()");await browser.waitFor("document.querySelector('[data-toast-source=ticket-waiting-request-information]')?.innerText.includes('原操作已核对为提交')");assert.deepEqual(requests.filter(row=>row.path.startsWith(path+'/commands/')).map(row=>({method:row.method,path:row.path,status:row.status})),[{method:'GET',path:path+'/commands/'+original.client_command_id,status:200}]);assert.deepEqual(await browser.evaluate('indexedDB.databases().then(rows=>rows.map(row=>row.name))'),[]);
+       }else{
+         const actor=context.principals[0];assert.ok(actor);const identity=(await context.pool.query<{wecom_user_id:string;display_name:string}>('SELECT wecom_user_id,display_name FROM pilot_ticket.pilot_principal WHERE id=$1::uuid',[actor.id])).rows[0];assert.ok(identity);await createPilotAccessService({pool:context.pool}).upsertPrincipal({wecomUserId:identity.wecom_user_id,displayName:identity.display_name,roles:['HANDLER'],resolverTeamIds:[]});assert.equal((await admin.get('/api/tickets/'+target.ticket.id)).status,404);
+-        await browser.evaluate("Array.from(document.querySelectorAll('button')).find(button=>button.textContent==='刷新可用操作').click()");await browser.waitFor(`globalThis.__t10Reads.some(row=>row.path===${JSON.stringify('/api/tickets/'+target.ticket.id)}&&row.status===404)`);await browser.waitFor("!document.querySelector('[data-waiting-purpose]')&&!document.querySelector('#detail-title')");
++        await browser.evaluate("Array.from(document.querySelectorAll('button')).find(button=>button.textContent==='刷新可用操作').click()");await browser.waitFor(`globalThis.__t10Reads.some(row=>row.path===${JSON.stringify('/api/tickets/'+target.ticket.id)}&&row.status===404)`);
++        await assertTicketReadDenied(browser);
+         const copies="new Promise((resolve,reject)=>{const request=indexedDB.open('wecom-workbench-drafts-v1');request.onerror=()=>reject(request.error);request.onsuccess=()=>{const db=request.result,tx=db.transaction(['drafts','operations']),drafts=tx.objectStore('drafts').getAll(),operations=tx.objectStore('operations').getAll();tx.oncomplete=()=>{db.close();resolve({drafts:drafts.result.filter(row=>row.id==="+JSON.stringify(target.ticket.id)+").length,operations:operations.result.filter(row=>row.id==="+JSON.stringify(target.ticket.id)+").length});};};})";
+         await browser.waitFor(`(async()=>{const rows=await (${copies});return rows.drafts===0&&rows.operations===0;})()`);assert.deepEqual(await browser.evaluate(copies),{drafts:0,operations:0});assert.equal(await browser.evaluate("document.body.innerText.includes('INTERNAL_T10_PRIVACY_CANARY')"),false);assert.ok(requests.some(row=>row.path==='/api/tickets/'+target.ticket.id&&row.status===404),'actual current Ticket denial reached the production consumer');
+       }
+diff --git a/tests/t20-staff-unknown.browser.test.mts b/tests/t20-staff-unknown.browser.test.mts
+index adcc09a2..b9417249 100644
+--- a/tests/t20-staff-unknown.browser.test.mts
++++ b/tests/t20-staff-unknown.browser.test.mts
+@@ -8,6 +8,7 @@ import {launchSystemBrowser,closeBrowserTestResources} from './helpers/p2-006-br
+ import {withT11Fixture,t11Http,t11NewTicket} from './helpers/t11-completion-fixture.mjs';
+ import {createP2016Runtime} from '../app/server/src/p2-016-runtime.mjs';
+ import {yxxTab} from './helpers/p2-g2-yixiaoxiu-browser.mjs';
++import {assertTicketReadDenied} from './helpers/ticket-read-denied.mjs';
+ type Browser=NonNullable<Awaited<ReturnType<typeof launchSystemBrowser>>>;
+ 
+ test('production PC HANDLER checks its original unknown STAFF_REOPEN by GET without raw storage or resending',async()=>{
+@@ -66,7 +67,9 @@ test('raw OFF HANDLER clears its mounted original UUID on same-scope native inva
+    // Native transport control after genuine server READ loss; this message grants no business authority.
+    other=await yxxTab(tab,context.origin+'/workbench/app');await other.waitFor(`location.origin===${JSON.stringify(context.origin)}&&document.readyState==='complete'`);await other.evaluate(`(()=>{globalThis.__t20Invalidation=new BroadcastChannel('wecom-workbench-drafts-v1');globalThis.__t20Invalidation.postMessage(${JSON.stringify({principal:bootstrap.principal_id,kind:'ticket',id,purpose:'staff-reopen',reason:'revoked'})});})()`);
+    await tab.waitFor("document.querySelector('#reopen-reason')?.value===''&&!document.querySelector('[data-action=check-reopen-command]')");await tab.evaluate('globalThis.__releaseT20Receipt()');await tab.waitFor('globalThis.__releasedT20Receipt===true');await tab.evaluate('Promise.resolve().then(()=>Promise.resolve())');assert.equal(await tab.evaluate("Boolean(document.querySelector('[data-action=check-reopen-command]'))"),false);assert.equal(await tab.evaluate("document.querySelector('#reopen-reason')?.value??''"),'');assert.equal(await tab.evaluate("document.body.innerText.includes('T20_MEMORY_PRIVATE_CANARY')"),false);assert.equal(await tab.evaluate('globalThis.__t20Posts.length'),1);assert.deepEqual(await tab.evaluate('indexedDB.databases().then(values=>values.map(value=>value.name))'),[]);
+-   await tab.evaluate("document.querySelector('[data-action=refresh-reopen]').click()");await tab.waitFor("!document.querySelector('#detail-title')&&!document.querySelector('.ticket-reopen')");const admin=await t11Http(current,0),final=await admin.detail(id);assert.equal(final.status,'REOPENED');assert.equal(final.version,closed.version+1);await writeFile(join(directory,'terminal-facts.json'),JSON.stringify({original_uuid:original.input.client_command_id,post_status:200,held_receipt_status:200,current_read_status:404,native_same_scope_invalidation:true,late_receipt_not_restored:true,new_post_count:0,no_idb:true}));await writeFile(join(directory,'terminal.png'),Buffer.from(await tab.screenshot(),'base64'));console.log('T20_STAFF_MEMORY_REVOKED '+JSON.stringify({directory,role:'HANDLER',raw_enabled:false,native_transport_control:true,current_http_read_status:404}));
++   await tab.evaluate("document.querySelector('[data-action=refresh-reopen]').click()");
++   await assertTicketReadDenied(tab);
++   const admin=await t11Http(current,0),final=await admin.detail(id);assert.equal(final.status,'REOPENED');assert.equal(final.version,closed.version+1);await writeFile(join(directory,'terminal-facts.json'),JSON.stringify({original_uuid:original.input.client_command_id,post_status:200,held_receipt_status:200,current_read_status:404,native_same_scope_invalidation:true,late_receipt_not_restored:true,new_post_count:0,no_idb:true}));await writeFile(join(directory,'terminal.png'),Buffer.from(await tab.screenshot(),'base64'));console.log('T20_STAFF_MEMORY_REVOKED '+JSON.stringify({directory,role:'HANDLER',raw_enabled:false,native_transport_control:true,current_http_read_status:404}));
+   }catch(failure){error=failure;try{await writeFile(join(directory,'primary-error.json'),JSON.stringify(failure instanceof Error?{name:failure.name,message:failure.message,stack:failure.stack}:String(failure)));if(tab){try{await writeFile(join(directory,'failure.png'),Buffer.from(await tab.screenshot(),'base64'));}catch(observation){error=new AggregateError([failure,observation],'T20_MEMORY_OBSERVATION_FAILED');}}}catch(diagnosticFailure){error=new AggregateError([error,diagnosticFailure],'BROWSER_FAILURE_DIAGNOSTICS');}}
+   await closeBrowserTestResources([async()=>{await other?.close();},async()=>{await tab?.close();if(tab)assert.deepEqual(tab.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});},async()=>{await runtime.stop();assert.equal(runtime.server.listening,false);}],error);
+  });
+diff --git a/tests/wbint-t43-four-source-service-loop.browser.test.mts b/tests/wbint-t43-four-source-service-loop.browser.test.mts
+index 2797bc77..803a1564 100644
+--- a/tests/wbint-t43-four-source-service-loop.browser.test.mts
++++ b/tests/wbint-t43-four-source-service-loop.browser.test.mts
+@@ -13,7 +13,10 @@ test('T43 four normal origins traverse the same current Core, explicit human res
+   browser=await launch(f);
+   for(let index=0;index<reports.length;index++){
+    const source=reports[index];assert.ok(source);const active=await start(f,source),id=text(active.id),number=text(active.ticket_no),path='/api/tickets/'+id,canary='T43_PRIVATE_ONLY_'+index+'_'+randomUUID();
+-   console.log('T43_JOURNEY_PHASE '+JSON.stringify({source:source.source,index,phase:'STARTED'}));await observe(browser,f,id,number,'处理中');
++   const item=object((await get(admin,'/api/workbench/items/ticket/'+id)).item);
++   assert.equal(item.id,id);assert.equal(item.number,number);
++   const expectedDetail={id,number,title:text(item.title)};
++   console.log('T43_JOURNEY_PHASE '+JSON.stringify({source:source.source,index,phase:'STARTED'}));await observe(browser,f,expectedDetail,'处理中');
+    const firstNotice=await consumeRound(f,id,index,1,'FIRST_RESPONSIBILITY',canary);
+    // Assignment and communication choices remain explicit and independent.
+    const beforeCommunication:Record<string,unknown>[]=rows((await get(admin,path+'/responsibility')).conversations);
+@@ -22,21 +25,21 @@ test('T43 four normal origins traverse the same current Core, explicit human res
+    await f.project();let current=await get(handler,path);assert.equal(current.assignee_id,f.principals[1]);const afterCommunication=rows((await get(admin,path+'/responsibility')).conversations);assert.deepEqual(afterCommunication,beforeCommunication);if(index<2)assert.ok(afterCommunication.every(session=>session.conversation_principal_id===f.principals[0]&&session.conversation_principal_id!==current.assignee_id),'the original communicator stays while another actual person owns the Ticket');
+    await post(handler,path+'/request-information',{client_command_id:randomUUID(),expected_version:version(current.version),reason_code:'WORKBENCH_REQUEST_INFORMATION',note:canary,external_visible:false});
+    await f.project();current=await get(handler,path);assert.equal(current.status,'WAITING_REQUESTER');
+-   const waitingEvents:Record<string,unknown>[]=rows((await get(admin,path+'/events?limit=200')).items).filter(event=>event.event_type==='ticket.waiting_requester');assert.equal(waitingEvents.length,1);const waitingEvent:Record<string,unknown>|undefined=waitingEvents[0];assert.ok(waitingEvent);assert.equal(waitingEvent.handling_cycle_id,object(current.handling_cycle).id);const cardTasks=await f.pool.query<{actor_wecom_user_id:string;expected_version:number}>("SELECT actor_wecom_user_id,expected_version FROM notification.card_action_task WHERE ticket_id=$1::uuid AND ticket_event_id=$2::uuid AND action_key='add_information'",[id,text(waitingEvent.event_id)]);assert.equal(cardTasks.rowCount,index<2?1:0,'only the original Bot recipient may receive a Bot card capability');if(index<2){assert.equal(cardTasks.rows[0]?.actor_wecom_user_id,index===0?'synthetic-A':'synthetic-B');assert.equal(cardTasks.rows[0]?.expected_version,current.version);}console.log('T43_WAITING_CARD_ELIGIBILITY '+JSON.stringify({source:source.source,event:waitingEvent.event_id,status:current.status,original_bot_card_tasks:cardTasks.rowCount}));await observe(browser,f,id,number,'等待补充');
++   const waitingEvents:Record<string,unknown>[]=rows((await get(admin,path+'/events?limit=200')).items).filter(event=>event.event_type==='ticket.waiting_requester');assert.equal(waitingEvents.length,1);const waitingEvent:Record<string,unknown>|undefined=waitingEvents[0];assert.ok(waitingEvent);assert.equal(waitingEvent.handling_cycle_id,object(current.handling_cycle).id);const cardTasks=await f.pool.query<{actor_wecom_user_id:string;expected_version:number}>("SELECT actor_wecom_user_id,expected_version FROM notification.card_action_task WHERE ticket_id=$1::uuid AND ticket_event_id=$2::uuid AND action_key='add_information'",[id,text(waitingEvent.event_id)]);assert.equal(cardTasks.rowCount,index<2?1:0,'only the original Bot recipient may receive a Bot card capability');if(index<2){assert.equal(cardTasks.rows[0]?.actor_wecom_user_id,index===0?'synthetic-A':'synthetic-B');assert.equal(cardTasks.rows[0]?.expected_version,current.version);}console.log('T43_WAITING_CARD_ELIGIBILITY '+JSON.stringify({source:source.source,event:waitingEvent.event_id,status:current.status,original_bot_card_tasks:cardTasks.rowCount}));await observe(browser,f,expectedDetail,'等待补充');
+    if(source.requestRef){const waiting=current,detail=await get(f.member,'/api/yixiaoxiu/requests/'+source.requestRef);await f.member.get('/api/yixiaoxiu/bootstrap');const response=await f.member.post('/api/yixiaoxiu/requests/'+source.requestRef+'/supplements',{schema_version:1,client_command_id:randomUUID(),expected_input_revision:text(detail.input_revision),text:'合成报修人补充：已重新连接，仍需继续检查。'});assert.equal(response.status,202,response.raw);await f.pump();
+     const resumed=await get(handler,path);assert.equal(resumed.id,id);assert.equal(resumed.status,'IN_PROGRESS','the existing Web supplement orchestrator performs its explicit SYSTEM resume action');assert.equal(resumed.assignee_id,waiting.assignee_id);assert.equal(resumed.resolver_team_id,waiting.resolver_team_id);assert.deepEqual(resumed.handling_cycle,waiting.handling_cycle);assert.deepEqual(rows((await get(admin,path+'/responsibility')).conversations),afterCommunication);
+     const resumeEvents=await f.pool.query<{event_id:string;old_status:string;new_status:string;actor_type:string;actor_id:string|null;reason_code:string}>("SELECT event_id::text,old_status,new_status,operator_type AS actor_type,operator_id::text AS actor_id,reason_code FROM pilot_ticket.ticket_event WHERE ticket_id=$1::uuid AND aggregate_version>$2 AND event_type='ticket.resumed' AND reason_code='WEB_SUPPLEMENT_RECEIVED'",[id,version(waiting.version)]);assert.equal(resumeEvents.rowCount,1);const originalResume=resumeEvents.rows[0];assert.ok(originalResume);assert.equal(originalResume.old_status,'WAITING_REQUESTER');assert.equal(originalResume.new_status,'IN_PROGRESS');assert.equal(originalResume.actor_type,'SYSTEM');assert.equal(originalResume.actor_id,null);assert.ok(rows((await get(admin,path+'/events?limit=200')).items).some(event=>event.event_id===originalResume.event_id));console.log('T43_WEB_SUPPLEMENT_RESUME '+JSON.stringify({ticket:id,cycle:object(resumed.handling_cycle).id,original_event:originalResume,same_responsibility:true,no_new_round:true}));
+-    await post(handler,path+'/wait-vendor',{client_command_id:randomUUID(),expected_version:version(resumed.version),reason_code:'WORKBENCH_WAIT_VENDOR',note:'人工核对后等待合成厂商处理，再明确恢复。',external_visible:false});await f.project();assert.equal((await get(handler,path)).status,'WAITING_VENDOR');await observe(browser,f,id,number,'等待厂商');
++    await post(handler,path+'/wait-vendor',{client_command_id:randomUUID(),expected_version:version(resumed.version),reason_code:'WORKBENCH_WAIT_VENDOR',note:'人工核对后等待合成厂商处理，再明确恢复。',external_visible:false});await f.project();assert.equal((await get(handler,path)).status,'WAITING_VENDOR');await observe(browser,f,expectedDetail,'等待厂商');
+    }
+    else if(index<2){const reporter=index===0?'synthetic-A':'synthetic-B';const refs=await f.pool.query<{public_ref:string}>('SELECT public_ref FROM pilot_ticket.reporter_public_ref WHERE ticket_id=$1::uuid',[id]);const ref=refs.rows[0];assert.ok(ref,'the original notification projector must create its source-bound public reference');const supplement=await f.inbound('single','续接工单 '+ref.public_ref+'：已重新连接，仍需检查。',reporter);assert.equal(supplement.ticketId,id);assert.equal((await get(handler,path)).status,'WAITING_REQUESTER');}
+    current=await get(handler,path);await post(handler,path+'/resume',{client_command_id:randomUUID(),expected_version:version(current.version),reason_code:'WORKBENCH_RESUME',note:'人工核对补充后明确恢复。',external_visible:false});await f.project();current=await get(handler,path);assert.equal(current.status,'IN_PROGRESS');
+-   const closed=await complete(handler,current,canary),oldCycle=object(closed.handling_cycle);await f.project();await observe(browser,f,id,number,'已关闭');
++   const completed=await complete(handler,current,canary),oldCycle=object(completed.handling_cycle);await f.project();await observe(browser,f,expectedDetail,'已完成');
+    const completedNotice=await consumeRound(f,id,index,1,'STAFF_COMPLETED',canary),oldNotices=rows((await get(admin,path+'/deliveries')).items);
+    if(source.requestRef){await f.member.get('/api/yixiaoxiu/bootstrap');const detail=await get(f.member,'/api/yixiaoxiu/requests/'+source.requestRef),context=object(detail.feedback_context);assert.equal(context.can_feedback,true);assert.ok(!JSON.stringify(detail).includes(canary));const body={schema_version:1,client_command_id:randomUUID(),feedback:'STILL_UNRESOLVED',completed_round_ref:text(context.completed_round_ref),expected_ticket_version:version(context.ticket_version)};await post(f.member,'/api/yixiaoxiu/requests/'+source.requestRef+'/feedback',body);}
+    else if(index<2){const owner=f.members[index];assert.ok(owner);const ref=(await f.pool.query<{public_ref:string}>('SELECT public_ref FROM pilot_ticket.reporter_public_ref WHERE ticket_id=$1::uuid',[id])).rows[0];assert.ok(ref);const publicPath='/api/reporter/tickets/'+ref.public_ref;const detail=await get(owner,publicPath),context=object(detail.feedback_context);assert.equal(context.can_feedback,true);assert.ok(!JSON.stringify(detail).includes(canary));await owner.get('/api/reporter/feedback/bootstrap');const body={schema_version:1,client_command_id:randomUUID(),feedback:'STILL_UNRESOLVED',completed_round_ref:text(context.completed_round_ref),expected_ticket_version:version(context.ticket_version)};await post(owner,publicPath+'/feedback',body);const other=f.members[index===0?1:0];assert.ok(other);assert.equal((await other.get(publicPath)).status,404,'a known opaque reference does not grant another reporter access');}
+-   else await post(admin,path+'/reopen',{client_command_id:randomUUID(),expected_version:version(closed.version),reason_code:'STAFF_REOPEN',note:'未核验电话来源由工作人员核实后明确重新处理，不伪造报修人身份。'});
+-   await f.project();const reopened=await get(admin,path);assert.equal(reopened.status,'REOPENED');assert.equal(reopened.assignee_id,null);assert.equal(reopened.ticket_no,number);assert.equal(object(reopened.handling_cycle).cycle_no,version(oldCycle.cycle_no)+1);assert.equal(object(reopened.handling_cycle).first_responsibility_event_id,null);await observe(browser,f,id,number,'重新报障');
+-   await post(handler,path+(index<2?'/take-and-start-with-conversations':'/take-and-start'),{client_command_id:randomUUID(),expected_version:version(reopened.version),reason_code:'T43_REACCEPT',resolver_team_id:'PILOT_IT',...(index<2?{communication_choice:'RETAIN_CURRENT',sessions:[]}:{})});await f.project();const next=await get(handler,path);assert.equal(next.status,'IN_PROGRESS');assert.equal(next.assignee_id,f.principals[1]);assert.equal(object(next.handling_cycle).id,object(reopened.handling_cycle).id);await observe(browser,f,id,number,'处理中');
++   else await post(admin,path+'/reopen',{client_command_id:randomUUID(),expected_version:version(completed.version),reason_code:'STAFF_REOPEN',note:'未核验电话来源由工作人员核实后明确重新处理，不伪造报修人身份。'});
++   await f.project();const reopened=await get(admin,path);assert.equal(reopened.status,'REOPENED');assert.equal(reopened.assignee_id,null);assert.equal(reopened.ticket_no,number);assert.equal(object(reopened.handling_cycle).cycle_no,version(oldCycle.cycle_no)+1);assert.equal(object(reopened.handling_cycle).first_responsibility_event_id,null);await observe(browser,f,expectedDetail,'重新报障');
++   await post(handler,path+(index<2?'/take-and-start-with-conversations':'/take-and-start'),{client_command_id:randomUUID(),expected_version:version(reopened.version),reason_code:'T43_REACCEPT',resolver_team_id:'PILOT_IT',...(index<2?{communication_choice:'RETAIN_CURRENT',sessions:[]}:{})});await f.project();const next=await get(handler,path);assert.equal(next.status,'IN_PROGRESS');assert.equal(next.assignee_id,f.principals[1]);assert.equal(object(next.handling_cycle).id,object(reopened.handling_cycle).id);await observe(browser,f,expectedDetail,'处理中');
+    const nextNotice=await consumeRound(f,id,index,2,'FIRST_RESPONSIBILITY',canary),allNotices=rows((await get(admin,path+'/deliveries')).items);for(const old of oldNotices)assert.deepEqual(allNotices.find(row=>row.delivery_id===old.delivery_id),old,'a next round never repeats an earlier delivery intent');
+    const events=rows((await get(admin,path+'/events?limit=200')).items);assert.ok(events.some(e=>e.event_type==='ticket.reopened'));assert.ok(events.some(e=>e.event_type==='ticket.assignment_transferred'));journeys.push({source:source.source,intake_id:source.intakeId,ticket_id:id,ticket_no:number,old_cycle:oldCycle.id,new_cycle:object(next.handling_cycle).id,events:events.map(e=>e.event_type),reporter_feedback:index<3,manual_unverified_no_external_identity:index===3,notifications:[firstNotice,completedNotice,nextNotice]});
+   }
+diff --git a/tests/workbench-desktop-session-auth.browser.test.mts b/tests/workbench-desktop-session-auth.browser.test.mts
+index 9480b41c..47870527 100644
+--- a/tests/workbench-desktop-session-auth.browser.test.mts
++++ b/tests/workbench-desktop-session-auth.browser.test.mts
+@@ -12,13 +12,15 @@ const bridge=`(()=>{window.__loginRequests=0;window.__desktopContext=null;window
+ for(const mode of ['initial-401','draft-401','cleanup-failure','permission-403','service-503','ordinary-browser'] as const)test('desktop automatic QR login respects '+mode,{timeout:90_000},async()=>{
+  await withWeb01Fixture(async(f:T11Fixture)=>{
+   const target=f.tickets[5],cookie=f.browserCookies[0];assert.ok(target&&cookie?.url);
+-  const original=f.runtime.server.listeners('request');let qrRequests=0,posts=0;
++  const original=f.runtime.server.listeners('request');let qrRequests=0,posts=0,bootstrap503Responses=0;
+   f.runtime.server.removeAllListeners('request');
+   f.runtime.server.on('request',(request:IncomingMessage,response:ServerResponse)=>{
+    if(request.method==='POST')posts++;
+    if(request.url==='/workbench/desktop'){qrRequests++;response.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store'});response.end('<!doctype html><h1>合成企业微信二维码登录</h1>');return;}
+    if(request.url==='/api/lifecycle/bootstrap'&&['initial-401','permission-403','service-503'].includes(mode)){
+-    const status=mode==='initial-401'?401:mode==='permission-403'?403:503;response.writeHead(status,{'content-type':'application/json','cache-control':'no-store'});response.end(JSON.stringify({error:{code:status===401?'P2_016_AUTH_REQUIRED':status===403?'P2_016_FORBIDDEN':'P2_016_ACTION_FAILED',retryable:false}}));return;
++    const status=mode==='initial-401'?401:mode==='permission-403'?403:503;
++    if(status===503)bootstrap503Responses++;
++    response.writeHead(status,{'content-type':'application/json','cache-control':'no-store'});response.end(JSON.stringify({error:{code:status===401?'P2_016_AUTH_REQUIRED':status===403?'P2_016_FORBIDDEN':'P2_016_ACTION_FAILED',retryable:false}}));return;
+    }
+    for(const listener of original)Reflect.apply(listener,f.runtime.server,[request,response]);
+   });
+@@ -26,10 +28,48 @@ for(const mode of ['initial-401','draft-401','cleanup-failure','permission-403',
+   try{
+    browser=await launchSystemBrowser({url:f.origin+'/workbench/app/',width:1280,height:900,cookies:[{...cookie,url:cookie.url}]});assert.ok(browser);
+    await browser.command('Page.enable');if(mode!=='ordinary-browser')await browser.command('Page.addScriptToEvaluateOnNewDocument',{source:bridge});
+-   const previous=await browser.evaluate('performance.timeOrigin');await browser.command('Page.navigate',{url:f.origin+'/workbench/app/items/ticket/'+target.ticket.id});
++   const targetPath='/workbench/app/items/ticket/'+target.ticket.id;
++   if(mode==='service-503')await browser.command('Page.addScriptToEvaluateOnNewDocument',{source:`(() => {
++     if(location.pathname!==${JSON.stringify(targetPath)})return;
++     const send=window.fetch;
++     window.fetch=async(input,init)=>{
++       const url=new URL(input instanceof Request?input.url:input,location.href);
++       const method=init?.method??(input instanceof Request?input.method:'GET');
++       if(method!=='GET'||url.href!==location.origin+'/api/lifecycle/bootstrap')return send(input,init);
++       const read=window.__desktopBootstrap={status:null};
++       const response=await send(input,init);
++       read.status=response.status;
++       return response;
++     };
++   })()`});
++   const previous=await browser.evaluate('performance.timeOrigin');await browser.command('Page.navigate',{url:f.origin+targetPath});
+    await browser.waitFor(`performance.timeOrigin!==${previous}&&document.readyState==='complete'`);
+    if(mode==='permission-403'||mode==='service-503'){
+-    await browser.waitFor(mode==='permission-403'?"document.body.innerText.includes('无法查看工作台')":"document.body.innerText.includes('503')");
++    if(mode==='permission-403'){
++     await browser.waitFor("document.body.innerText.includes('无法查看工作台')");
++    }else{
++     const page='.entry-state .ds-error-state[data-error-size=page][role=alert]';
++     const copy=await browser.waitFor(`(() => {
++       const error=document.querySelector(${JSON.stringify(page)});
++       const visible=node=>node?.isConnected&&!node.closest('[hidden],[inert],[aria-hidden=true i]')
++         &&node.checkVisibility({visibilityProperty:true,opacityProperty:true});
++       const title=error?.querySelector('h1'),description=error?.querySelector(':scope > p');
++       if(!visible(error)||!visible(title)||!visible(description))return false;
++       const retry=error.querySelector('.ds-error-actions button[data-tone=primary]');
++       const diagnostics=error.querySelector('.ds-error-actions button[data-tone=secondary]');
++       const login=document.querySelector('.entry-state a[href="/workbench/desktop"]');
++       return {
++         title:title.innerText,description:description.innerText,
++         retry:retry?.checkVisibility()&&!retry.matches(':disabled,[aria-disabled=true]')?retry.innerText:null,
++         diagnostics:diagnostics?.checkVisibility()?diagnostics.innerText:null,
++         manualLogin:login?.checkVisibility()?login.innerText:null,
++         rawStatus:document.body.innerText.includes('503'),
++       };
++     })()`);
++     assert.ok(bootstrap503Responses>0,'the bootstrap served the fixture 503');
++     assert.deepEqual(await browser.evaluate('({path:location.pathname,status:window.__desktopBootstrap?.status})'),{path:targetPath,status:503});
++     assert.deepEqual(copy,{title:'工作台没有打开',description:'请检查网络后重试。',retry:'重试',diagnostics:'复制诊断信息',manualLogin:'重新扫码登录',rawStatus:false});
++    }
+     assert.equal(qrRequests,0);assert.equal(await browser.evaluate('window.__loginRequests'),0);assert.equal(posts,0);return;
+    }
+    if(mode!=='initial-401'){

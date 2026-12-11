@@ -1,0 +1,17 @@
+TAP version 13
+# Subtest: P2-G1 live browser sessions navigate to the actual Workbench route with isolated cookies
+ok 1 - P2-G1 live browser sessions navigate to the actual Workbench route with isolated cookies
+  ---
+  duration_ms: 668.997375
+  type: 'test'
+  ...
+# {"browser_sessions":2,"workbench_route_requests":2,"isolated_cookie_headers":true,"root_not_requested":true,"safe_telemetry":true}
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2690.981917
