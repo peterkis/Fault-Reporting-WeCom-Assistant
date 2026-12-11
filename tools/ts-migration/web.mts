@@ -1,5 +1,5 @@
 import path from 'node:path';
-import {writeFileSync,readFileSync,existsSync,mkdtempSync,rmSync,rmdirSync} from 'node:fs';
+import {writeFileSync,readFileSync,existsSync,mkdtempSync,realpathSync,rmSync,rmdirSync} from 'node:fs';
 import {execFileSync,spawnSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import {brotliCompressSync,constants,gzipSync,gunzipSync} from 'node:zlib';
@@ -74,7 +74,9 @@ export function typecheckWeb(root:string):void { typecheckProject(root,'app/pc-a
 export function buildWeb(root:string):void {
   typecheckWeb(root);
   // Source layout is independent of the established runtime asset location.
-  const project=path.join(root,'app/pc-admin'),output=path.join(controlledBuildRoot(root),'emit/web/admin-workbench');
+  // Vite resolves the config through the physical path. Use the same project
+  // spelling for its root, including Windows temp paths with 8.3 aliases.
+  const project=realpathSync.native(path.join(root,'app/pc-admin')),output=path.join(controlledBuildRoot(root),'emit/web/admin-workbench');
   runNode(root,[path.join(root,'node_modules/vite/bin/vite.js'),'build',project,'--outDir',output,'--emptyOutDir']);
   const files=outputFiles(output);
   if(!files.includes('index.html')||!files.includes('.vite/manifest.json')||files.some(f=>!['index.html','.vite/manifest.json'].includes(f)&&!/^assets\/[A-Za-z0-9_-]+\.(js|css|woff2)$/u.test(f)&&!BRAND_ASSET.test(f)))throw new Error('WEB01_BUILD_OUTPUT_INVALID');
