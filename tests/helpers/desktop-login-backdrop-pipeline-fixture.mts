@@ -19,11 +19,11 @@ export function createNeutralProviderFixture(){
   try{await call(method,params,sessionId);return true;}catch(error){
    if(!ownedIframeSessions.has(sessionId)||!(error instanceof Error))throw error;
    const details=record(error.cause);
-   const resumeTimedOut=method==='Runtime.runIfWaitingForDebugger'
+   const setupTimedOut=(method==='Runtime.runIfWaitingForDebugger'||method==='Network.enable')
     && error.message==='P2_006_BROWSER_COMMAND_TIMEOUT'
     && details?.method===method && details?.sessionKind==='attached';
    const invalidFetch=error.message==='Invalid InterceptionId.'&&(method==='Fetch.fulfillRequest'||method==='Fetch.failRequest');
-   if(error.message!=='Session with given id not found.'&&!resumeTimedOut&&!invalidFetch)throw error;
+   if(error.message!=='Session with given id not found.'&&!setupTimedOut&&!invalidFetch)throw error;
    let source='detached-event';
    if(!detachedSessions.has(sessionId)){
     // Confirm retirement through a read-only session command; a still-usable
@@ -49,9 +49,12 @@ export function createNeutralProviderFixture(){
    if(info.type==='iframe'){
     ownedIframeSessions.add(id);
     const interceptionReady=await iframeOperation('Fetch.enable',{patterns},id);
-    const networkReady=interceptionReady&&await iframeOperation('Network.enable',{},id);
-    if(networkReady&&waitingForDebugger&&liveSessions.has(id)){
-     await iframeOperation('Runtime.runIfWaitingForDebugger',{},id);
+    if(interceptionReady){
+     // Fetch protection is installed before the frame can run. Network
+     // observation must not keep a waiting renderer paused until its own reply.
+     const setup=[iframeOperation('Network.enable',{},id)];
+     if(waitingForDebugger&&liveSessions.has(id))setup.push(iframeOperation('Runtime.runIfWaitingForDebugger',{},id));
+     for(const result of await Promise.allSettled(setup))if(result.status==='rejected')throw result.reason;
     }
    }else if(waitingForDebugger&&liveSessions.has(id)){
     await call('Runtime.runIfWaitingForDebugger',{},id);

@@ -197,7 +197,7 @@ function providerDeferred(){
  const promise=new Promise<void>((ok,bad)=>{resolve=ok;reject=bad;});
  return {promise,resolve,reject};
 }
-async function exerciseProviderRetirement(mode:ProviderRetirementMode){
+async function exerciseProviderRetirement(mode:ProviderRetirementMode,operation:'Runtime.runIfWaitingForDebugger'|'Network.enable'){
  const server=new WebSocketServer({host:'127.0.0.1',port:0});
  await once(server,'listening');
  const address=server.address();assert.ok(address&&typeof address==='object');
@@ -207,7 +207,7 @@ async function exerciseProviderRetirement(mode:ProviderRetirementMode){
  const [connectionResult]=await Promise.all([connection,once(client,'open')]);
  const peer:unknown=connectionResult[0];assert.ok(peer instanceof WebSocket);
  const seedEnabled=providerDeferred(),seedFulfilled=providerDeferred(),resumeEntered=providerDeferred(),resume=providerDeferred(),barrier=providerDeferred();
- const timeout=new Error('P2_006_BROWSER_COMMAND_TIMEOUT',{cause:{method:'Runtime.runIfWaitingForDebugger',sessionKind:'attached'}});
+ const timeout=new Error('P2_006_BROWSER_COMMAND_TIMEOUT',{cause:{method:operation,sessionKind:'attached'}});
  const missing=new Error('Session with given id not found.');
  const unknown=new Error('SYNTHETIC_ISOLATE_CHECK_UNAVAILABLE');
  let probeCount=0,resumeCount=0,seedResumeCount=0,healthSettled=false;
@@ -215,7 +215,7 @@ async function exerciseProviderRetirement(mode:ProviderRetirementMode){
  const send=(method:string,params:Record<string,unknown>,sessionId?:string)=>peer.send(JSON.stringify({method,params,...(sessionId?{sessionId}:{})}));
  try{
   await fixture.install(async(method,params={},sessionId=null)=>{
-   if(method==='Network.enable')return {};
+   if(method==='Network.enable')return sessionId!=='probe'?{}:operation==='Network.enable'?resume.promise:resumeEntered.promise;
    if(sessionId===null&&['Fetch.enable','Target.setAutoAttach'].includes(method))return {};
    if(method==='Fetch.enable'){
     assert.ok(typeof sessionId==='string');assert.ok(['seed','probe'].includes(sessionId));
@@ -224,7 +224,7 @@ async function exerciseProviderRetirement(mode:ProviderRetirementMode){
    }
    if(method==='Runtime.runIfWaitingForDebugger'&&sessionId==='seed'){seedResumeCount++;return {};}
    if(method==='Runtime.runIfWaitingForDebugger'&&sessionId==='probe'){
-    resumeCount++;resumeEntered.resolve();return resume.promise;
+    resumeCount++;resumeEntered.resolve();return operation==='Runtime.runIfWaitingForDebugger'?resume.promise:{};
    }
    if(method==='Fetch.fulfillRequest'){
     assert.equal(sessionId,'seed');assert.equal(params.responseCode,200);seedFulfilled.resolve();return {};
@@ -266,8 +266,8 @@ async function exerciseProviderRetirement(mode:ProviderRetirementMode){
   assert.equal(seedResumeCount,0,'a non-waiting target receives zero resume commands');
   assert.equal(probeCount,mode==='retired-detached'?0:1);
   assert.equal(receipt.retiredIframeSessions,mode.startsWith('retired-')?1:0);
-  assert.deepEqual(receipt.retiredOperations,mode==='retired-detached'?[{operation:'Runtime.runIfWaitingForDebugger',source:'detached-event'}]:mode==='retired-not-found'?[{operation:'Runtime.runIfWaitingForDebugger',source:'authoritative-session-not-found'}]:[]);
-  summary={mode,resumeCount,seedResumeCount,probeCount,lateHealthObserved:healthSettled,fulfilledDocuments:receipt.fulfilledDocuments,retiredIframeSessions:receipt.retiredIframeSessions,retiredOperations:receipt.retiredOperations,expectedFailureObserved:!mode.startsWith('retired-')};
+  assert.deepEqual(receipt.retiredOperations,mode==='retired-detached'?[{operation,source:'detached-event'}]:mode==='retired-not-found'?[{operation,source:'authoritative-session-not-found'}]:[]);
+  summary={mode,operation,resumeCount,seedResumeCount,probeCount,lateHealthObserved:healthSettled,fulfilledDocuments:receipt.fulfilledDocuments,retiredIframeSessions:receipt.retiredIframeSessions,retiredOperations:receipt.retiredOperations,expectedFailureObserved:!mode.startsWith('retired-')};
  }finally{
   fixture.dispose();
   resume.resolve();
@@ -282,10 +282,12 @@ async function exerciseProviderRetirement(mode:ProviderRetirementMode){
 
 for(const mode of providerRetirementModes){
  test('unit neutral provider retirement evidence '+mode,{timeout:5000},async context=>{
-  const proof=await exerciseProviderRetirement(mode);
-  assert.equal(proof.clientClosed,true);
-  assert.equal(proof.serverClients,0);
-  context.diagnostic(JSON.stringify(proof));
+  for(const operation of ['Runtime.runIfWaitingForDebugger','Network.enable'] as const){
+   const proof=await exerciseProviderRetirement(mode,operation);
+   assert.equal(proof.clientClosed,true);
+   assert.equal(proof.serverClients,0);
+   context.diagnostic(JSON.stringify(proof));
+  }
  });
 }
 

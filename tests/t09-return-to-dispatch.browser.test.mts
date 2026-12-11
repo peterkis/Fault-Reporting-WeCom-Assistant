@@ -65,7 +65,7 @@ test('T09 blank observer keeps a peer failed return draft',{timeout:240000},asyn
     await browser.evaluate(`(()=>{const read=fetch;fetch=(url,options)=>String(url).endsWith('/return-to-dispatch/commands/${id}')?Promise.resolve(Response.json({state:'FAILED',error:{code:'P2_016_VERSION_CONFLICT',retryable:false}})):read(url,options);})()`);
     await browser.evaluate(`(${check}).click()`);
     const manifest=JSON.parse(await readFile(new URL('../web/admin-workbench/.vite/manifest.json',import.meta.url),'utf8')) as Record<string,{file:string}>,recovery='/workbench/app/'+manifest['src/feedback-recovery.ts']?.file,scope={principal:fixture.handler,kind:'ticket',id:ticketId,purpose:'ticket-return-to-dispatch'};
-    await tab.waitFor(`(async()=>{const store=await import(${JSON.stringify(recovery)}),copy=await store.openDraft(${JSON.stringify(scope)});return copy.handle.operation===null;})()`);
+    await tab.waitFor(`(async()=>{const store=await import(${JSON.stringify(recovery)}),copy=await store.openDraft(${JSON.stringify(scope)},{restore:false});return copy.handle.operation===null;})()`);
     const saved=await tab.evaluate(`(async()=>{const store=await import(${JSON.stringify(recovery)}),copy=await store.openDraft(${JSON.stringify(scope)});return {text:copy.text,operation:copy.handle.operation};})()`) as {text:string|null;operation:unknown};
     assert.ok(saved.text);const copy=object(JSON.parse(saved.text)),value=object(copy.value);assert.equal(value.reason,'T09_FAILED_PEER_REASON');assert.equal(value.unfinished,'T09_FAILED_PEER_WORK');assert.equal(copy.pending,null);assert.equal(saved.operation,null);
    }finally{await tab.close();}

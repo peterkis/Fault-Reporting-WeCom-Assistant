@@ -30,7 +30,7 @@ test('closure FAILED uses freshly authorized context while the cached context is
     await browser.waitFor("Boolean(document.querySelector('[data-action=check-cancel-command]'))");const command=await tab.evaluate('globalThis.__closurePeer') as {client_command_id:string},id=command.client_command_id;
     await browser.evaluate(`(()=>{const read=fetch;fetch=(url,options)=>String(url).endsWith('/dismiss/commands/${id}')?Promise.resolve(Response.json({state:'FAILED',error:{code:'P2_016_VERSION_CONFLICT',retryable:false}})):read(url,options);})()`);await browser.evaluate("document.querySelector('[data-action=check-cancel-command]').click()");
     const recovery=await recoveryModule(),scope={principal:bootstrap.principal_id,kind:'ticket',id:ticketId,purpose:'waiting-cancel'};
-    await tab.waitFor(`(async()=>{const store=await import(${JSON.stringify(recovery)}),copy=await store.openDraft(${JSON.stringify(scope)});return copy.handle.operation===null;})()`);
+    await tab.waitFor(`(async()=>{const store=await import(${JSON.stringify(recovery)}),copy=await store.openDraft(${JSON.stringify(scope)},{restore:false});return copy.handle.operation===null;})()`);
     const saved=await tab.evaluate(`(async()=>{const store=await import(${JSON.stringify(recovery)}),copy=await store.openDraft(${JSON.stringify(scope)});return copy.text;})()`) as string|null;assert.ok(saved);const copy=JSON.parse(saved) as {value:{note:string};pending:unknown};assert.equal(copy.value.note,'T10_FAILED_CLOSURE_PEER');assert.equal(copy.pending,null);
    }finally{await browser.evaluate('globalThis.__releaseClosureContext?.()');await tab.close();}
   });

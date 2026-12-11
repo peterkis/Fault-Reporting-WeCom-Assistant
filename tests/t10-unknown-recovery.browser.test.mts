@@ -23,7 +23,7 @@ test('T10 blank observer preserves a peer failed waiting draft',{timeout:240000}
     await browser.evaluate(`(()=>{const read=fetch;fetch=(url,options)=>String(url).endsWith('/request-information/commands/${id}')?Promise.resolve(Response.json({state:'FAILED',error:{code:'P2_016_VERSION_CONFLICT',retryable:false}})):read(url,options);})()`);
     await browser.evaluate("document.querySelector('[data-action=check-request-information-command]').click()");
     const manifest=JSON.parse(await readFile(new URL('../web/admin-workbench/.vite/manifest.json',import.meta.url),'utf8')) as Record<string,{file:string}>,recovery='/workbench/app/'+manifest['src/feedback-recovery.ts']?.file,scope={principal:bootstrap.principal_id,kind:'ticket',id:ticketId,purpose:'waiting-requester'};
-    await tab.waitFor(`(async()=>{const store=await import(${JSON.stringify(recovery)}),copy=await store.openDraft(${JSON.stringify(scope)});return copy.handle.operation===null;})()`);
+    await tab.waitFor(`(async()=>{const store=await import(${JSON.stringify(recovery)}),copy=await store.openDraft(${JSON.stringify(scope)},{restore:false});return copy.handle.operation===null;})()`);
     const saved=await tab.evaluate(`(async()=>{const store=await import(${JSON.stringify(recovery)}),copy=await store.openDraft(${JSON.stringify(scope)});return copy.text;})()`) as string|null;assert.ok(saved);const copy=JSON.parse(saved) as {note:string;pending:unknown};assert.equal(copy.note,'T10_FAILED_PEER_NOTE');assert.equal(copy.pending,null);
    }finally{await tab.close();}
   });
