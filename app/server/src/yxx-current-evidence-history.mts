@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
+import {CURRENT_YXX_BASE, V2_YXX_BASE, LEGACY_YXX_SCOPE, V2_YXX_SCOPE} from './yxx-current-readiness-scope.mjs';
 
 const records = (text: string): string[] => text.split('\0').filter(Boolean);
 const blobHash = (bytes: Buffer): string => createHash('sha1').update('blob ' + bytes.length + '\0').update(bytes).digest('hex');
@@ -13,6 +14,15 @@ const transitionKeys = ['commit', 'parent', 'path', 'before', 'after', 'oldMode'
 
 /** Checks published evidence bytes and modes without trusting the Git stat cache. */
 export function verifyCurrentYxxEvidenceHistory(root: string): void {
+  verifyEvidenceHistory(root, CURRENT_YXX_BASE);
+}
+
+/** Original ADR-0045 history check for an explicitly selected diagnostic checkout. */
+export function verifyV2YxxEvidenceHistory(root: string): void {
+  verifyEvidenceHistory(root, V2_YXX_BASE);
+}
+
+function verifyEvidenceHistory(root: string, base: typeof CURRENT_YXX_BASE | typeof V2_YXX_BASE): void {
   try {
     const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
     env.GIT_NO_REPLACE_OBJECTS = '1';
@@ -25,6 +35,15 @@ export function verifyCurrentYxxEvidenceHistory(root: string): void {
     const graft = path.resolve(root, git(['rev-parse', '--git-path', 'info/grafts']).trim());
     assert.ok(!existsSync(graft) || readFileSync(graft, 'utf8').trim() === '');
     git(['merge-base', '--is-ancestor', anchor, 'HEAD']);
+    git(['merge-base', '--is-ancestor', base, 'HEAD']);
+    // The predecessor contracts are diagnostic originals. Any successor must
+    // have its own path, including when an edit and its reversal share a PR.
+    const predecessors = base === CURRENT_YXX_BASE ? [LEGACY_YXX_SCOPE, V2_YXX_SCOPE, 'plans/yxx-current-readiness-acceptance.json',
+      'plans/yxx-current-readiness-acceptance.v2.json', 'contracts/yxx_current_migration_catalog.v2.json'] : [];
+    if (predecessors.length) {
+      assert.equal(git(['log', '--format=', '--name-only', '--no-renames', '--full-history', '--diff-merges=separate',
+        base+'..HEAD', '--', ...predecessors]).trim(), '');
+    }
     const approved: Transition[] = [];
     for (const [file, hash] of [
       ['.github/review/pr21-evidence-exceptions.json', '97a99da46bbe9c00fd30579d6e4e1f5c02f2f426ebf04004a9a64ea63b012c02'],
@@ -93,18 +112,20 @@ export function verifyCurrentYxxEvidenceHistory(root: string): void {
       const tab = entry.indexOf('\t'); assert.ok(tab > 0);
       return [entry.slice(tab + 1), entry.slice(0, tab).split(' ')];
     };
-    const indexed = new Map(records(git(['ls-files', '--stage', '-z', '--', 'evidence/'])).map(entry => {
+    const indexed = new Map(records(git(['ls-files', '--stage', '-z', '--', 'evidence/', ...predecessors])).map(entry => {
       const [file, values] = parse(entry); assert.equal(values[2], '0'); return [file, values];
     }));
     const committed = records(git(['ls-tree', '-r', '-z', '--full-tree', 'HEAD', '--', 'evidence/']));
+    const frozen = predecessors.length ? records(git(['ls-tree', '-r', '-z', base, '--', ...predecessors])) : [];
+    assert.equal(frozen.length, predecessors.length);
     assert.ok(committed.length > 0);
     const directories = new Set<string>();
-    for (const entry of committed) {
+    for (const entry of [...committed, ...frozen]) {
       const [file, [mode, type, oid]] = parse(entry);
       assert.equal(type, 'blob'); assert.ok(mode === '100644' || mode === '100755');
       assert.ok(typeof oid === 'string'); assert.match(oid, /^[a-f0-9]{40}$/u);
       const index = indexed.get(file); assert.ok(index); assert.equal(index[0], mode); assert.equal(index[1], oid);
-      assert.ok(file.startsWith('evidence/') && !file.includes('\\') && !path.isAbsolute(file));
+      assert.ok((file.startsWith('evidence/') || predecessors.includes(file)) && !file.includes('\\') && !path.isAbsolute(file));
       let current = root;
       const components = file.split('/');
       for (const part of components.slice(0, -1)) {

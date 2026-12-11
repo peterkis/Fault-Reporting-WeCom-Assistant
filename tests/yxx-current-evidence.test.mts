@@ -6,12 +6,12 @@ import {cpSync,mkdirSync,mkdtempSync,readFileSync,readdirSync,rmSync,symlinkSync
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {testRoots} from './helpers/migration-roots.mjs';
-import {copyCurrentApplicationSources,freezeCurrentCandidateFixture} from './helpers/yxx-current-scope-checkout.mjs';
+import {withScopeCheckout,freezeCurrentCandidateFixture} from './helpers/yxx-current-scope-checkout.mjs';
 import {g2CandidateInventory} from '../app/server/src/p2-g2-candidate.mjs';
 import {checkSS010,SS010_ACCEPTANCE} from '../app/server/src/yxx-self-service-readiness.mjs';
 import {verifyCurrentYxxExecution,verifyCurrentYxxReviews,verifyCurrentYxxCleanup,verifyCurrentYxxHistoricalProof,verifyCurrentYxxSpecializedProof,deriveCurrentYxxSourceAudit,verifyCurrentYxxSourceAccounting,deriveCurrentYxxScenarios,verifyCurrentYxxScenarios,verifyCurrentYxxArtifact,verifyCurrentYxxMigrationProof} from '../app/server/src/yxx-current-evidence.mjs';
 import {SS009_VALIDATORS} from '../app/server/src/yxx-self-service-verification.mjs';
-import {verifyCurrentYxxCatalog,currentRuntimeFingerprint} from '../app/server/src/yxx-current-evidence.mjs';
+import {verifyCurrentYxxCatalog,currentRuntimeFingerprint,readCurrentYxxScenarioCases} from '../app/server/src/yxx-current-evidence.mjs';
 import {g2EvidenceTime} from '../app/server/src/p2-g2-evidence-time.mjs';
 
 function syntheticExecution(root:string){
@@ -30,7 +30,7 @@ function syntheticExecution(root:string){
     source:{head:'a'.repeat(40),tree:'b'.repeat(40),dirty:false,inputs,input_hash:digest(Buffer.from(JSON.stringify(inputs)))},
     outputs:[{source:declared,path:declared,kind:'LEGACY',sha256:output.sha256}]};
   const build=save('evidence/yxx-current-fixture/build-manifest.json',manifest);save('.build/runtime/build-manifest.json',manifest);
-  save('plans/yxx-current-readiness-acceptance.v2.json',{schema_version:1,contract:'ADR-0045',live_authorized:false,current_files:[declared],historical_registered_files:[historical]});
+  save('plans/yxx-current-readiness-acceptance.v3.json',{schema_version:1,contract:'ADR-0064',live_authorized:false,current_files:[declared],historical_registered_files:[historical]});
   save('plans/typescript-migration/test-routing.json',{entries:[{path:declared,mode:'STAGED_RUNTIME'},{path:historical,mode:'SOURCE_HOST'}]});
   const tap=save(directory+'/one.tap','TAP version 13\nok 1 - synthetic consistency case\n1..1\n# tests 1\n# suites 0\n# pass 1\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n');
   const stderr=save(directory+'/one.stderr','');
@@ -126,8 +126,8 @@ test('combined migration proof rejects incomplete SQL scope wrong markers and fa
   try{
     // Synthetic parser fixture. The actual owned-PG characterization is separate.
     const source=testRoots().sourceRoot,fixture=syntheticExecution(root),runtime=path.join(root,'.build/runtime');
-    const scopeText=readFileSync(path.join(source,'plans/yxx-current-readiness-scope.v2.json'),'utf8');
-    fixture.save('plans/yxx-current-readiness-scope.v2.json',scopeText);
+    const scopeText=readFileSync(path.join(source,'plans/yxx-current-readiness-scope.v3.json'),'utf8');
+    fixture.save('plans/yxx-current-readiness-scope.v3.json',scopeText);
     const scope=JSON.parse(scopeText) as {files:Array<{path:string;sha256_utf8_lf:string}>};
     const sql=scope.files.filter(item=>item.path.startsWith('database/migrations/')).map(item=>({path:item.path,sha256_utf8_lf:item.sha256_utf8_lf}));
     for(const dir of ['app/server/src','app/server/scripts','shared','web','contracts','config_examples','database/migrations'])mkdirSync(path.join(runtime,dir),{recursive:true});
@@ -140,6 +140,7 @@ test('combined migration proof rejects incomplete SQL scope wrong markers and fa
       scope_sha256:report.scope_sha256,database_scope:'OWNED_ISOLATED_DATABASE',postgres_version_num:180004,migration_files:sql,
       legacy_applied:sql.slice(0,14).map(item=>path.posix.basename(item.path).slice(0,3)),
       markers:sql.slice(14).map(item=>({migration_id:path.posix.basename(item.path,'.sql'),checksum_sha256:digest(readFileSync(path.join(runtime,item.path))),time_pair:true})),
+      marker_times:sql.slice(14).map(item=>({migration_id:path.posix.basename(item.path,'.sql'),applied_epoch_ms:'0',applied_at:'1970-01-01 08:00:00'})),
       initial:{baseline:'APPLIED',yxx:'APPLIED',workbench_auth:'APPLIED',directory:'APPLIED'},replay:'ALL_NOOP_MARKERS_UNCHANGED',catalog_verified:true,
       business_rows:{tickets:0,intakes:0},live_authorized:false};
     const file=fixture.document.files[0];assert.ok(file);file.path='tests/yxx-current-migrations.integration.test.mts';file.mode='MIXED_EXPLICIT_ROOTS';
@@ -153,6 +154,7 @@ test('combined migration proof rejects incomplete SQL scope wrong markers and fa
     verify(receipt);assert.throws(()=>checkSS010({root,requireReady:true}));
     for(const changed of [{...receipt,migration_files:sql.slice(1)},{...receipt,legacy_applied:receipt.legacy_applied.slice(1)},
       {...receipt,markers:receipt.markers.map(item=>({...item,checksum_sha256:'0'.repeat(64)}))},
+      {...receipt,marker_times:receipt.marker_times.map(item=>({...item,applied_epoch_ms:'1000'}))},
       {...receipt,markers:receipt.markers.map(item=>({...item,time_pair:false}))},{...receipt,replay:'NOT_RUN'},
       {...receipt,initial:{...receipt.initial,directory:'NOT_RUN'}},{...receipt,catalog_verified:false},{...receipt,postgres_version_num:170000},
       {...receipt,business_rows:{tickets:1,intakes:0}},{...receipt,candidate_fingerprint:report.candidate_fingerprint},{...receipt,scope_sha256:'0'.repeat(64)}])
@@ -178,20 +180,145 @@ test('current evidence artifact guard rejects changed runtime bytes and a missin
   finally{assert.equal(path.dirname(root),path.resolve(tmpdir()));assert.ok(path.basename(root).startsWith('yxx-no-artifact-'));rmSync(root,{recursive:true,force:true});}
 });
 
+type ScenarioTraceRow = {file:string; name:string; line:number};
+type ScenarioObligation = {id:string; tests:ReadonlyArray<{name:string; file?:string}>};
+
+function scenarioFixture(root:string) {
+  const source=testRoots().sourceRoot,fixture=syntheticExecution(root),file=fixture.document.files[0];assert.ok(file);
+  for(const dir of ['app/server/src','app/server/scripts','shared','web','contracts','config_examples','database/migrations'])mkdirSync(path.join(root,dir),{recursive:true});
+  for(const name of ['package.json','package-lock.json','.env.example'])fixture.save(name,'{}');
+  for(const name of ['plans/yxx-ss-009-acceptance.json','evidence/p2-g2-yxx-entry-creation-v2-scenario-matrix.json','evidence/p2-g2-yxx-entry-creation-v2-g2-scenario-matrix.json'])
+    fixture.save(name,readFileSync(path.join(source,name),'utf8'));
+  const report010=JSON.parse(readFileSync(path.join(source,'evidence/yxx-ss-010-report.json'),'utf8')) as {
+    tested_head:string; tested_tree:string; case_trace:{path:string;sha256:string};
+  };
+  const git=(args:string[])=>execFileSync('git',['--no-replace-objects',...args],{cwd:source,encoding:'utf8',windowsHide:true});
+  assert.equal(git(['rev-parse',report010.tested_head+'^{tree}']).trim(),report010.tested_tree);
+  assert.equal(report010.case_trace.path,'evidence/yxx-ss-010-full-cases.jsonl');
+  const trace=readFileSync(path.join(source,report010.case_trace.path),'utf8').replaceAll('\r\n','\n');
+  assert.equal(createHash('sha256').update(trace).digest('hex'),report010.case_trace.sha256);
+  const cases=trace.trim().split('\n').map(line=>JSON.parse(line) as ScenarioTraceRow);
+  const capture=(rows=cases)=>{
+    const ref=fixture.save('evidence/yxx-current-fixture/current/one.cases.jsonl',rows.map(item=>JSON.stringify(item)).join('\n')+'\n');
+    file.case_count=rows.length;file.case_trace_sha256=ref.sha256;file.case_trace_bytes=ref.bytes;fixture.commit();
+  };
+  return {source,fixture,cases,capture,git,report010};
+}
+
 test('scenario mapping requires unique executed cases and preserves execution line provenance and historical limits',()=>{
   const root=mkdtempSync(path.join(tmpdir(),'yxx-scenario-proof-'));
-  try{
-    // Historical trace replay tests the mapping parser, not current acceptance.
-    const source=testRoots().sourceRoot,fixture=syntheticExecution(root),file=fixture.document.files[0];assert.ok(file);
+  try {
+    const {source,fixture,cases,capture}=scenarioFixture(root);
     cpSync(path.join(source,'tests'),path.join(root,'tests'),{recursive:true});
-    for(const dir of ['app/server/src','app/server/scripts','shared','web','contracts','config_examples','database/migrations'])mkdirSync(path.join(root,dir),{recursive:true});
-    for(const name of ['package.json','package-lock.json','.env.example'])fixture.save(name,'{}');
-    for(const name of ['plans/yxx-ss-009-acceptance.json','evidence/p2-g2-yxx-entry-creation-v2-scenario-matrix.json','evidence/p2-g2-yxx-entry-creation-v2-g2-scenario-matrix.json'])
-      fixture.save(name,readFileSync(path.join(source,name),'utf8'));
-    fixture.report.build=fixture.save('evidence/yxx-current-fixture/build-manifest.json',readFileSync(path.join(source,'.build/runtime/build-manifest.json'),'utf8'));
-    const cases=readFileSync(path.join(source,'evidence/yxx-ss-010-full-cases.jsonl'),'utf8').trim().split('\n').map(line=>JSON.parse(line) as Record<string,unknown>);
-    const capture=()=>{const ref=fixture.save('evidence/yxx-current-fixture/current/one.cases.jsonl',cases.map(item=>JSON.stringify(item)).join('\n')+'\n');
-      file.case_count=cases.length;file.case_trace_sha256=ref.sha256;file.case_trace_bytes=ref.bytes;fixture.commit();};
+    const runtime=testRoots().runtimeRoot;
+    const manifestText=readFileSync(path.join(runtime,'build-manifest.json'),'utf8');
+    fixture.report.build=fixture.save('evidence/yxx-current-fixture/build-manifest.json',manifestText);
+    fixture.document.manifest_sha256=fixture.report.build.sha256;
+    const manifest=JSON.parse(manifestText) as {outputs:{source:string;path:string;sha256:string;kind:string}[]};
+    const outputs=new Map(manifest.outputs.map(output=>[output.path,output]));
+    capture();
+    const report={...fixture.report,candidate_fingerprint:'c'.repeat(64)};
+    const bindings=()=>readCurrentYxxScenarioCases(root,report);
+    const current=bindings();
+    const refusal=(id:string)=>({code:'CURRENT_SCENARIOS_INVALID',stage:'SCENARIOS',scenario_id:id});
+    const planned=JSON.parse(readFileSync(path.join(root,'plans/yxx-ss-009-acceptance.json'),'utf8')) as {scenarios:ScenarioObligation[]};
+    const obligations=[...planned.scenarios.slice(0,90),...SS010_ACCEPTANCE.map(({id,tests})=>({id,tests:tests.map(name=>({name}))}))];
+    const blocked=new Set(['YXX-AC-064','YXX-AC-065','YXX-AC-066','YXX-AC-067','YXX-AC-068',
+      'YXX-AC-069','YXX-AC-070','YXX-AC-071','YXX-AC-072','YXX-AC-073','YXX-AC-093']);
+    assert.deepEqual(obligations.map(item=>item.id),Array.from({length:94},(_,i)=>'YXX-AC-'+String(i+1).padStart(3,'0')));
+    for (const {id,tests} of obligations) {
+      const map=()=>current.forScenario(id,tests);
+      if (blocked.has(id)) {
+        assert.throws(map,refusal(id));
+      } else {
+        const expected=tests.map(({name})=>{
+          const rows=cases.filter(row=>row.name===name);assert.equal(rows.length,1,name);
+          const [row]=rows;assert.ok(row);
+          const output=outputs.get(row.file);assert.ok(output,row.file);
+          const sourceText=readFileSync(path.join(root,output.source),'utf8').replaceAll('\r\n','\n');
+          assert.ok(sourceText.includes(name),id);
+          return {file:output.source,name,sha256:createHash('sha256').update(sourceText).digest('hex'),
+            executed_path:'.build/runtime/'+row.file,executed_line:row.line,line_basis:'EXECUTED_FILE'};
+        });
+        assert.deepEqual(map(),expected,id);
+      }
+    }
+    // A complete proof must reject even though individual scenarios still bind.
+    assert.throws(()=>deriveCurrentYxxScenarios(root,report,SS010_ACCEPTANCE),refusal('YXX-AC-064'));
+    const header={...g2EvidenceTime(),...report,schema_version:1,kind:'CURRENT_SCENARIO_MAPPING',
+      technical_only:true,live_authorized:false,historical_live_facts:'PRESERVED_NOT_REVALIDATED'};
+    assert.throws(()=>verifyCurrentYxxScenarios(root,{...report,scenarios:fixture.save('evidence/yxx-current-fixture/scenarios.json',header)},
+      SS010_ACCEPTANCE),refusal('YXX-AC-064'));
+
+    for (const [matrix,count,unmapped] of [
+      ['evidence/p2-g2-yxx-entry-creation-v2-scenario-matrix.json',48,[]],
+      ['evidence/p2-g2-yxx-entry-creation-v2-g2-scenario-matrix.json',37,
+        ['G2-E06','G2-E07','G2-T01','G2-T02','G2-T03','G2-T04','G2-I01','G2-I02','G2-I03','G2-I07','G2-C01']],
+    ] as const) {
+      const history=JSON.parse(readFileSync(path.join(root,matrix),'utf8')) as {scenarios:{scenario_id:string;test_names:string[]}[]};
+      assert.equal(history.scenarios.length,count);
+      const missing=new Set<string>(unmapped);
+      for (const {scenario_id:id,test_names:names} of history.scenarios) {
+        const map=()=>current.forScenario(id,names.map(name=>({name})));
+        if (missing.delete(id)) assert.throws(map,refusal(id));
+        else assert.deepEqual(map().map(binding=>binding.name),names,id);
+      }
+      assert.equal(missing.size,0);
+    }
+    const ac093=SS010_ACCEPTANCE.find(item=>item.id==='YXX-AC-093');assert.ok(ac093);
+    const [browser,revocation]=ac093.tests;assert.ok(browser&&revocation);
+    const available=cases.filter(row=>outputs.has(row.file));
+    assert.equal(available.some(row=>row.name===browser),false);
+    capture(available);
+    const availableBindings=bindings();
+    assert.throws(()=>availableBindings.forScenario(ac093.id,[{name:browser}]),refusal(ac093.id));
+    assert.equal(availableBindings.forScenario(ac093.id,[{name:revocation}])[0]?.name,revocation);
+
+    const limited=SS010_ACCEPTANCE.find(item=>item.id==='YXX-AC-091');assert.ok(limited);
+    const [name]=limited.tests;assert.ok(name);
+    const required=cases.find(row=>row.name===name);assert.ok(required);
+    const checkRequired=()=>bindings().forScenario(limited.id,[{name}]);
+    capture([...cases,required]);assert.throws(checkRequired,refusal(limited.id));
+    capture(cases.filter(row=>row!==required));assert.throws(checkRequired,refusal(limited.id));
+    capture();assert.equal(checkRequired().length,1);
+    const governance=planned.scenarios[0];assert.ok(governance);
+    const original=cases.find(row=>row.name===governance.tests[0]?.name);assert.ok(original);
+    capture(cases.map(row=>row===original?{...row,file:'tests/yxx-ss-009-evidence.test.mjs'}:row));
+    assert.throws(()=>bindings().forScenario(governance.id,governance.tests),refusal('YXX-AC-001'));
+    capture();assert.equal(bindings().forScenario(governance.id,governance.tests).length,1);
+
+    // SS010 predates the TS migration. This separately archived execution supplies a real compiled-file line.
+    const typed=JSON.parse(readFileSync(path.join(source,'evidence/yxx-current-r01-fb93999-20261006/current/shard-1/005-migration-canary.test.mts.cases.jsonl'),'utf8')) as ScenarioTraceRow;
+    const output=outputs.get(typed.file);assert.ok(output);
+    assert.equal(output.kind,'COMPILED');assert.equal(output.source,'tests/migration-canary.test.mts');
+    assert.equal(output.path,'tests/migration-canary.test.mjs');
+    const emitted=readFileSync(path.join(runtime,output.path));
+    assert.equal(createHash('sha256').update(emitted).digest('hex'),output.sha256);
+    assert.ok(emitted.toString('utf8').includes(typed.name));
+    capture([typed]);
+    const sourceBytes=readFileSync(path.join(root,output.source),'utf8').replaceAll('\r\n','\n');
+    assert.deepEqual(bindings().forScenario('migration-canary',[{file:output.path,name:typed.name}]),[{
+      file:output.source,name:typed.name,sha256:createHash('sha256').update(sourceBytes).digest('hex'),
+      executed_path:'.build/runtime/'+output.path,executed_line:typed.line,line_basis:'EXECUTED_FILE'}]);
+  } finally {
+    assert.equal(path.dirname(root),path.resolve(tmpdir()));assert.ok(path.basename(root).startsWith('yxx-scenario-proof-'));
+    rmSync(root,{recursive:true,force:true});
+  }
+});
+
+test('historical SS010 parser binds all original scenarios and preserves the historical limits',()=>{
+  const root=mkdtempSync(path.join(tmpdir(),'yxx-scenario-proof-'));
+  try{
+    const {fixture,cases,capture,git,report010}=scenarioFixture(root);
+    // Materialize the actual sources for every recorded case, including tests retired since SS010.
+    // Only this parser fixture stages the historical JS. It never executes these modules.
+    for(const file of new Set(cases.map(row=>row.file))){
+      assert.ok(typeof file==='string' && /^tests\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+(?:\.[a-z0-9_-]+)*\.mjs$/u.test(file));
+      const original=git(['show',report010.tested_head+':'+file]);
+      fixture.save(file,original);
+      fixture.save('.build/runtime/'+file,original);
+    }
+    fixture.sealRuntime();
     capture();
     const report={...fixture.report,candidate_fingerprint:'c'.repeat(64)};
     const proof={schema_version:1,...g2EvidenceTime(),tested_head:report.tested_head,tested_tree:report.tested_tree,candidate_fingerprint:report.candidate_fingerprint,
@@ -209,6 +336,10 @@ test('scenario mapping requires unique executed cases and preserves execution li
     const governance=cases.find(item=>item.name==='SS-009 governance preserves historical baseline user files parent gate and full collector coverage');assert.ok(governance);
     const originalFile=governance.file;governance.file='tests/yxx-ss-009-evidence.test.mjs';capture();assert.throws(verify,{code:'CURRENT_SCENARIOS_INVALID'});
     governance.file=originalFile;capture();verify();
+    // Every row must bind before a complete proof can pass, including cases outside the scenario plan.
+    capture([...cases,{...required,name:'unplanned case',file:'tests/unmapped-case.test.mjs'}]);
+    assert.throws(verify,{code:'CURRENT_SCENARIOS_INVALID',stage:'SCENARIOS'});
+    capture();verify();
   }finally{
     assert.equal(path.dirname(root),path.resolve(tmpdir()));assert.ok(path.basename(root).startsWith('yxx-scenario-proof-'));
     rmSync(root,{recursive:true,force:true});
@@ -310,8 +441,8 @@ test('historical proof verifies originals and rejects rehashed wrong identity om
   try{
     // Synthetic consistency fixture only; no checkout or actual acceptance is claimed.
     const fixture=syntheticExecution(root),source=testRoots().sourceRoot;
-    for(const file of ['plans/yxx-current-readiness-acceptance.v2.json','evidence/yxx-ss-009-r7-report.json'])fixture.save(file,readFileSync(path.join(source,file),'utf8'));
-    const contract=JSON.parse(readFileSync(path.join(root,'plans/yxx-current-readiness-acceptance.v2.json'),'utf8')) as {historical_head:string;historical_base:string;historical_regression_files:string[]};
+    for(const file of ['plans/yxx-current-readiness-acceptance.v3.json','evidence/yxx-ss-009-r7-report.json'])fixture.save(file,readFileSync(path.join(source,file),'utf8'));
+    const contract=JSON.parse(readFileSync(path.join(root,'plans/yxx-current-readiness-acceptance.v3.json'),'utf8')) as {historical_head:string;historical_base:string;historical_regression_files:string[]};
     const r7=JSON.parse(readFileSync(path.join(root,'evidence/yxx-ss-009-r7-report.json'),'utf8')) as {candidate_fingerprint:string;tested_head:string;tested_tree:string};
     const save=(name:string,value:object|string)=>{const ref=fixture.save('evidence/yxx-current-fixture/historical/'+name,value);return {...ref,path:name};};
     const identity={schema_version:1,head:contract.historical_head,base:contract.historical_base,historical_only:true,production_ready:false};
@@ -531,12 +662,8 @@ test('execution proof checks original TAP bytes instead of trusting PASS counts'
 });
 
 test('strict current readiness rejects a PASS summary without the complete current execution set',()=>{
-  const source=testRoots().sourceRoot,root=mkdtempSync(path.join(tmpdir(),'yxx-execution-evidence-'));
-  const git=(args:string[]):string=>execFileSync('git',args,{cwd:root,encoding:'utf8',windowsHide:true,stdio:'pipe'}).trim();
-  let attached=false;
-  try{
-    execFileSync('git',['worktree','add','--detach',root,'HEAD'],{cwd:source,windowsHide:true,stdio:'pipe'});attached=true;
-    copyCurrentApplicationSources(source,root);
+  withScopeCheckout(root=>{
+    const git=(args:string[]):string=>execFileSync('git',args,{cwd:root,encoding:'utf8',windowsHide:true,stdio:'pipe'}).trim();
     freezeCurrentCandidateFixture(root);
     const digest=(bytes:Buffer):string=>createHash('sha256').update(bytes).digest('hex');
     const canonical=(file:string):string=>digest(Buffer.from(readFileSync(path.join(root,file),'utf8').replaceAll('\r\n','\n')));
@@ -549,9 +676,9 @@ test('strict current readiness rejects a PASS summary without the complete curre
       counts:{tests:1,pass:1,fail:0,cancelled:0,skipped:0,todo:0},production_ready:false,
     });
     const header={
-      schema_version:1,contract:'ADR-0045',run_id:'fixture',tested_head:git(['rev-parse','HEAD']),tested_tree:git(['rev-parse','HEAD^{tree}']),
-      candidate_fingerprint:g2CandidateInventory(root).fingerprint,scope_sha256:canonical('plans/yxx-current-readiness-scope.v2.json'),
-      acceptance_sha256:canonical('plans/yxx-current-readiness-acceptance.v2.json'),
+      schema_version:1,contract:'ADR-0064',run_id:'fixture',tested_head:git(['rev-parse','HEAD']),tested_tree:git(['rev-parse','HEAD^{tree}']),
+      candidate_fingerprint:g2CandidateInventory(root).fingerprint,scope_sha256:canonical('plans/yxx-current-readiness-scope.v3.json'),
+      acceptance_sha256:canonical('plans/yxx-current-readiness-acceptance.v3.json'),
     };
     const report=save('evidence/yxx-current-fixture/report.json',{...header,current_runs:[run]});
     save('plans/yxx-current-readiness.json',{schema_version:1,report});
@@ -589,9 +716,5 @@ test('strict current readiness rejects a PASS summary without the complete curre
     save('plans/yxx-current-readiness.json',{schema_version:2,report:unsupportedCatalog,
       artifact_catalog:artifactCatalog,artifact_catalog_attestation:artifactCatalogAttestation});
     assert.throws(()=>checkSS010({root,requireReady:true}),{code:'CURRENT_ARTIFACT_CATALOG_INVALID'});
-  }finally{
-    assert.equal(path.dirname(root),path.resolve(tmpdir()));assert.ok(path.basename(root).startsWith('yxx-execution-evidence-'));
-    if(attached)execFileSync('git',['worktree','remove','--force',root],{cwd:source,windowsHide:true,stdio:'pipe'});
-    else rmSync(root,{recursive:true,force:true});
-  }
+  });
 });

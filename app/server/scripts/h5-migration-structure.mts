@@ -142,7 +142,7 @@ function memberStructure(s:Surface){
   check(s,progress,or(and(isNull('estimated_at'),isNull('estimated_epoch_ms')),and(notNull('estimated_at'),notNull('estimated_epoch_ms'),pair('estimated_at','estimated_epoch_ms'))));
   index(s,progress,'ticket_public_progress_latest_idx',['ticket_id','ticket_version'],[0,3],['pg_catalog.uuid_ops','pg_catalog.int4_ops']);
 }
-function mediaStructure(s:Surface,stage:2|3){
+function mediaStructure(s:Surface,stage:2|3,catalogProfile?:'CURRENT_V3_62'){
   const media='intake.web_media_upload';
   columns(s,media,[C('media_ref','uuid'),C('scope_hash','text'),C('source_corp_scope','text'),C('source_app_scope','text'),C('client_command_id','uuid'),C('command_hash','text'),C('kind','text'),C('mime_type','text'),C('expected_byte_size','bigint',false),C('byte_size','bigint',false),C('sha256','text',false),C('duration_ms','integer',false),C('state','text'),C('write_lease','uuid',false),C('write_started_epoch_ms','bigint',false),C('transcode_lease','uuid',false),C('transcode_started_epoch_ms','bigint',false),C('playback_status','text',true,"'PENDING'::text"),C('playback_mime_type','text',false),C('playback_byte_size','bigint',false),C('playback_sha256','text',false),C('created_epoch_ms','bigint',true,'physical_epoch_ms()'),C('expires_epoch_ms','bigint'),C('intake_id','uuid',false),C('submission_id','uuid',false),C('request_ref','text',false),C('purged_epoch_ms','bigint',false)]);
   key(s,media,'p',['media_ref']);key(s,media,'u',['scope_hash','client_command_id'],'web_media_idempotency');
@@ -167,13 +167,14 @@ function mediaStructure(s:Surface,stage:2|3){
   if(stage===2)return;
   columns(s,media,[C('thumbnail_status','text',true,"'PENDING'::text"),C('thumbnail_mime_type','text',false),C('thumbnail_byte_size','bigint',false),C('thumbnail_sha256','text',false)]);
   check(s,media,anyText('thumbnail_status',['PENDING','READY','UNAVAILABLE']));check(s,media,between('thumbnail_byte_size',1,163840));check(s,media,hex('thumbnail_sha256'));
-  check(s,media,or(and(equalText('thumbnail_status','READY'),equalText('kind','IMAGE'),equalText('thumbnail_mime_type','image/jpeg'),notNull('thumbnail_byte_size'),notNull('thumbnail_sha256')),and(notEqualText('thumbnail_status','READY'),isNull('thumbnail_mime_type'),isNull('thumbnail_byte_size'),isNull('thumbnail_sha256'))),'web_media_thumbnail_state');
-  index(s,media,'web_media_pending_thumbnail',['created_epoch_ms','media_ref'],[0,0],['pg_catalog.int8_ops','pg_catalog.uuid_ops'],and(equalText('kind','IMAGE'),anyText('state',['READY','BOUND']),equalText('thumbnail_status','PENDING')));
+  const thumbnailKind = catalogProfile === 'CURRENT_V3_62' ? anyText('kind',['IMAGE','VIDEO']) : equalText('kind','IMAGE');
+  check(s,media,or(and(equalText('thumbnail_status','READY'),thumbnailKind,equalText('thumbnail_mime_type','image/jpeg'),notNull('thumbnail_byte_size'),notNull('thumbnail_sha256')),and(notEqualText('thumbnail_status','READY'),isNull('thumbnail_mime_type'),isNull('thumbnail_byte_size'),isNull('thumbnail_sha256'))),'web_media_thumbnail_state');
+  index(s,media,'web_media_pending_thumbnail',['created_epoch_ms','media_ref'],[0,0],['pg_catalog.int8_ops','pg_catalog.uuid_ops'],and(thumbnailKind,anyText('state',['READY','BOUND']),equalText('thumbnail_status','PENDING')));
   index(s,media,'web_media_pending_playback',['created_epoch_ms','media_ref'],[0,0],['pg_catalog.int8_ops','pg_catalog.uuid_ops'],and(anyText('kind',['VOICE','VIDEO']),anyText('state',['READY','BOUND']),equalText('playback_status','PENDING')));
 }
 
 /** Validate just the installed stages. No whole-catalog counts or fingerprint. */
-export async function assertH5MigrationStructure(tx:PostgresTransaction,stage:Stage,mediaSqlBody:string){
+export async function assertH5MigrationStructure(tx:PostgresTransaction,stage:Stage,mediaSqlBody:string,catalogProfile?:'CURRENT_V3_62'){
   const relations=requiredRelations.slice(0,stage===1?3:4);
   const tables=(await tx.query<{relation:string;kind:string;persistence:string;row_security:boolean;force_row_security:boolean;is_partition:boolean}>(`SELECT n.nspname||'.'||c.relname AS relation,c.relkind AS kind,c.relpersistence AS persistence,
     c.relrowsecurity AS row_security,c.relforcerowsecurity AS force_row_security,c.relispartition AS is_partition
@@ -186,7 +187,7 @@ export async function assertH5MigrationStructure(tx:PostgresTransaction,stage:St
       AND to_regprocedure('intake.guard_web_media_identity()') IS NULL AS ready`)).rows[0];
     need(absent?.ready===true);return;
   }
-  mediaStructure(s,stage);
+  mediaStructure(s,stage,catalogProfile);
   if(stage===2){
     need(!s.columns.some(row=>row.relation==='intake.web_media_upload'&&['thumbnail_status','thumbnail_mime_type','thumbnail_byte_size','thumbnail_sha256'].includes(row.name)));
     need(!s.constraints.some(row=>row.relation==='intake.web_media_upload'&&row.name==='web_media_thumbnail_state'));

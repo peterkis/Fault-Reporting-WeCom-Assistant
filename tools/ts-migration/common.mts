@@ -223,7 +223,7 @@ export function inputs(root: string): FileDigest[] {
   const files = workspaceFiles(root).filter(p => isProductionSource(p) || /^(src|scripts|tests|contracts|database\/migrations|config_examples|tools\/ts-migration|web\/p2-(workbench|reporter)|app\/pc-admin)\//u.test(p)
     || p.startsWith('tools/visual-regression/') || isH5ProductionInput(p) || CONFIGS.includes(p as typeof CONFIGS[number]) || ['package.json','package-lock.json','.env.example','.gitattributes'].includes(p)
     || p.startsWith('plans/typescript-migration/') || p.startsWith('.github/workflows/') || p.startsWith('.github/actions/') || p === 'plans/testing-policy.json'
-    || ['plans/yxx-current-readiness-scope.json', 'plans/yxx-current-readiness-acceptance.json', 'plans/yxx-current-readiness-scope.v2.json', 'plans/yxx-current-readiness-acceptance.v2.json', 'plans/yxx-ss-009-acceptance.json', '.github/review/pr21-evidence-exceptions.json',
+    || ['plans/yxx-current-readiness-scope.json', 'plans/yxx-current-readiness-acceptance.json', 'plans/yxx-current-readiness-scope.v2.json', 'plans/yxx-current-readiness-acceptance.v2.json', 'plans/yxx-current-readiness-scope.v3.json', 'plans/yxx-current-readiness-acceptance.v3.json', 'plans/yxx-ss-009-acceptance.json', '.github/review/pr21-evidence-exceptions.json',
       '.github/review/yxx-current-evidence-adjudication.json', '.github/review/pr-evidence-delta.test.mjs',
       '.github/review/verify-published-history.test.mjs', '.github/review/pr-evidence-delta.mjs',
       '.github/review/verify-published-history.mjs'].includes(p));
@@ -313,11 +313,12 @@ export function runNode(root: string, args: string[]): void {
   if (r.status !== 0) throw new Error('MIGRATION_COMMAND_FAILED: ' + String(r.status));
 }
 export function outputFiles(root: string): string[] {
+  const physicalRoot = realpathSync(root);
   const found: string[] = [];
   const walk = (dir: string): void => { for (const name of readdirSync(dir).sort()) {
     const f = path.join(dir, name), stat = lstatSync(f);
     if (stat.isSymbolicLink()) throw new Error('MIGRATION_OUTPUT_SYMLINK');
-    if (stat.isDirectory()) walk(f); else if (stat.isFile()) found.push(slash(path.relative(root, f))); else throw new Error('MIGRATION_SPECIAL_OUTPUT');
+    if (stat.isDirectory()) walk(f); else if (stat.isFile()) found.push(slash(path.relative(physicalRoot, f))); else throw new Error('MIGRATION_SPECIAL_OUTPUT');
   }};
-  walk(realpathSync(root)); return found.sort();
+  walk(physicalRoot); return found.sort();
 }

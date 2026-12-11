@@ -1,0 +1,51 @@
+$ python3 tools/ts-migration/generate-yxx-scope-v3.py
+plans/yxx-current-readiness-scope.v3.json  sha256=28e43d16b4240771b7163d6dce0b61d9bcd6cbcf233d1814e6f00e27b8d86246
+plans/yxx-current-readiness-acceptance.v3.json  sha256=c82223b7117b73edbdba4ae15ac47df3d6846691d0e4156d59f3ef4d8546333b
+72800381b3ca7d38f1ca6c1747ddbb416f831ec8 tree=28328814f58e985c3874a41ab985e0c77f8be6ff SQL=62 states=6 defaults=2 checkout=1 current=825 historical=1
+
+$ TS_MIGRATION_TEST_DB_ISOLATED=1 PILOT_DATABASE_URL="$PILOT_DATABASE_URL" node tools/ts-migration/generate-yxx-catalog-v3.mts
+{"owned_database":"p2_015_yxxcatalog_588934d1_60fd_4758_b416_cfb633664d89","postgres_version_num":180006,"sql":62,"markers":48}
+contracts/yxx_current_migration_catalog.v3.json sha256=06b57065652c5cc289b4dbc219e7d326416098f19b3070c47338a8ac8c1608ba owned_database_removed=true
+
+同命令另建夹具复核（合成）
+{"owned_database":"p2_015_yxxcatalog_615df4fb_6b8b_451f_8b39_26b0c9720b94","postgres_version_num":180006,"sql":62,"markers":48}
+contracts/yxx_current_migration_catalog.v3.json sha256=06b57065652c5cc289b4dbc219e7d326416098f19b3070c47338a8ac8c1608ba owned_database_removed=true
+
+按 base Git 对象独立复核
+base 72800381b3ca7d38f1ca6c1747ddbb416f831ec8 tree 28328814f58e985c3874a41ab985e0c77f8be6ff SQL 62 v2 SQL entries identical 49
+v3 current 825 historical 1 registry 826
+v2-to-v3 current added 101 removed 17 removed registered retirements 12
+explicit v3 catalog file and sha list matches base SQL
+yxx relations=9 columns=186 constraints=302 indexes=72
+p2012 relations=7 columns=146 constraints=248 indexes=34 triggers=0 routines=0
+{"registered":826,"current":825,"historical":["tests/yxx-ss-008-validation-scope.test.mjs"],"shards":[207,206,206,206],"acceptance_sha256":"c82223b7117b73edbdba4ae15ac47df3d6846691d0e4156d59f3ef4d8546333b"}
+
+050–079 范围的每个实际文件，git log --diff-filter=A --format='%h %s' -- database/migrations/<file>
+050_bot_reporter_feedback.sql | v2 已有 | 8cc93b49 feat(t21): add source-bound Bot completed-round feedback
+051_workbench_verified_manual_report_candidate_ref_check.sql | v2 已有 | 60139391 fix(t18): add forward candidate reference check migration
+052_ticket_group_round_notifications.sql | v2 已有 | 6384627c feat(workbench): persist independent group round notification intents
+053_workbench_follow_up_due_signals.sql | v2 已有 | a05d065b feat(t37): publish durable bounded shared follow-up due hints
+054_workbench_incident_owner_transfer.sql | v2 已有 | 72792a75 Implement Incident owner transfer on the existing ledger and exact 054 catalog
+055_workbench_incident_internal_notes.sql | v2 已有 | 2ce9a431 feat: append private Incident dispositions through original ledger
+057_ticket_return_follow_up_compatibility.sql | v2 已有 | 7eef2373 fix(t09): preserve follow-up constraints and independent return contracts
+058_workbench_incident_public_progress.sql | v2 已有 | be418048 Implement explicit Incident publication on existing event and personal Outbox
+060_workbench_incident_delivery_control.sql | v2 已有 | 3acd4192 Implement independent Incident notification reconciliation on original receipt
+061_workbench_conversation_delivery_commands.sql | v2 已有 | d536f66d Bind Conversation delivery UUID commands to existing Session ledger
+062_workbench_supplement_follow_up.sql | v2 已有 | 478ad39e feat(t36): exact supplemental disposition vertical slice
+063_mvp_notifications_app_members.sql | v2 已有 | a2157b15 feat(mvp): simplify notifications and verify H5 application members
+064_yixiaoxiu_h5_member_service.sql | v2 已有 | fc6baaa5 Implement H5 V2 intake, member lifecycle and safe queries
+065_yixiaoxiu_h5_web_media.sql | v2 已有 | 61c98443 feat(h5): add private Web media and WeCom device bridge ports
+066_yixiaoxiu_h5_media_previews.sql | v2 已有 | a2956bee feat(h5): add scoped entry loading, bounded media and prototype sources
+067_ticket_reporter_profiles.sql | v3 新增 | 3da6a783 feat(pc-admin): deliver Electron workbench and HeroUI refinements
+068_workbench_actor_avatar_cache.sql | v3 新增 | c38f746b feat(workbench): refine details, cache avatars and compress media
+069_h5_media_conversion_diagnostics.sql | v3 新增 | c38f746b feat(workbench): refine details, cache avatars and compress media
+070_workbench_media_video_thumbnails.sql | v3 新增 | bc8e2615 perf(workbench): add employee media reads and server previews
+071_unified_service_closure.sql | v3 新增 | 344aac7a feat(closure): unify service closure reasons, notifications and restore
+072_ticket_completion_dismissal.sql | v3 新增 | 4146d73f feat(32C-D): 拆分「完成」与「关闭」：COMPLETED / DISMISSED、migration 072
+073_notification_vocabulary.sql | v3 新增 | fc85474b feat(32D-L): clear the remaining completion / dismissal vocabulary
+074_system_closure_restore.sql | v3 新增 | 9c1e83dc feat(closure): restore a system out-of-scope Web closure when the reporter supplements it
+075_ticket_terminal_at.sql | v3 新增 | 44f3eda6 Card 42A: board query rewrite (WIP, review in progress)
+076_fk_indexes.sql | v3 新增 | abdfe0c6 Card 42C: FK indexes, retention ADR and dry-run cleaner, inline local_now, drop duplicate realtime expiry index
+077_retention_and_time_contract.sql | v3 新增 | abdfe0c6 Card 42C: FK indexes, retention ADR and dry-run cleaner, inline local_now, drop duplicate realtime expiry index
+078_realtime_stream_tail.sql | v3 新增 | 49861856 feat(db): card 42B-S1 realtime stream tail index (078) and stream-lock inventory
+079_skip_locked_claims.sql | v3 新增 | 74e653a1 feat(db): card 42B-S5 partial indexes for SKIP LOCKED worker claims (079)

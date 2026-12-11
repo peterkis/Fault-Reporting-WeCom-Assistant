@@ -5,22 +5,21 @@ import {copyFileSync,existsSync,lstatSync,mkdirSync,mkdtempSync,rmSync} from 'no
 import {isG2CandidatePath} from '../../app/server/src/p2-g2-candidate.mjs';
 import {tmpdir} from 'node:os';
 import {testRoots} from './migration-roots.mjs';
-import {CURRENT_YXX_SCOPE} from '../../app/server/src/yxx-current-readiness-scope.mjs';
-export function withScopeCheckout(run: (root: string) => void): void {
+// The fixture owns its index, refs and new objects. The source object store is read-only.
+export function withScopeCheckout(run: (root: string) => void, revision?: string): void {
   const source = testRoots().sourceRoot;
-  const temporary = mkdtempSync(path.join(tmpdir(), 'yxx-current-scope-'));
-  const git = (args: string[]): void => { execFileSync('git', args, { cwd: source, windowsHide: true, stdio: 'pipe' }); };
-  let attached = false;
+  const root = mkdtempSync(path.join(tmpdir(), 'yxx-current-scope-'));
+  const git = (cwd: string, args: string[]) => execFileSync('git', args, {cwd, encoding: 'utf8', windowsHide: true, stdio: 'pipe'}).trim();
   try {
-    git(['worktree', 'add', '--detach', temporary, 'HEAD']); attached = true;
-    copyCurrentApplicationSources(source,temporary);
-    copyFileSync(path.join(source, CURRENT_YXX_SCOPE), path.join(temporary, CURRENT_YXX_SCOPE));
-    run(temporary);
+    git(source, ['clone', '--quiet', '--shared', '--no-checkout', '--', source, root]);
+    git(root, ['checkout', '--quiet', '--detach', git(source, ['rev-parse', revision ?? 'HEAD'])]);
+    git(root, ['update-ref', 'refs/remotes/origin/main', git(source, ['rev-parse', 'origin/main'])]);
+    if (revision === undefined) copyCurrentApplicationSources(source, root);
+    run(root);
   } finally {
-    assert.equal(path.dirname(temporary), path.resolve(tmpdir()));
-    assert.ok(path.basename(temporary).startsWith('yxx-current-scope-'));
-    if (attached) git(['worktree', 'remove', '--force', temporary]);
-    else rmSync(temporary, { recursive: true, force: true });
+    assert.equal(path.dirname(root), path.resolve(tmpdir()));
+    assert.ok(path.basename(root).startsWith('yxx-current-scope-'));
+    rmSync(root, {recursive: true, force: true});
   }
 }
 

@@ -19,7 +19,7 @@ const migrations=[
 ] as const;
 type MigrationId=typeof migrations[number];
 type Stage=0|1|2|3;
-interface Options {databaseUrl:string;expectedDatabase:string;mode?:'check'|'apply';includePreviews?:boolean}
+interface Options {databaseUrl:string;expectedDatabase:string;mode?:'check'|'apply';includePreviews?:boolean;catalogProfile?:'CURRENT_V3_62'}
 interface Migration {id:MigrationId;body:string;checksum:string}
 interface Marker {migration_id:string;checksum_sha256:string;time_pair:boolean}
 const prerequisites=[
@@ -73,8 +73,9 @@ async function assertPristine(tx:PostgresTransaction){
 }
 
 
-export async function migrateYxxH5({databaseUrl,expectedDatabase,mode='check',includePreviews=false}:Options){
+export async function migrateYxxH5({databaseUrl,expectedDatabase,mode='check',includePreviews=false,catalogProfile}:Options){
   if(typeof databaseUrl!=='string'||!databaseUrl||!['check','apply'].includes(mode)
+    ||(catalogProfile!==undefined&&(catalogProfile!=='CURRENT_V3_62'||!includePreviews))
     ||typeof includePreviews!=='boolean'||typeof expectedDatabase!=='string'||!/^[A-Za-z0-9_][A-Za-z0-9_-]{0,62}$/u.test(expectedDatabase))invalid();
   const inputs=await Promise.all(migrations.map(sqlInput));
   const media=inputs.find(input=>input.id===migrations[1]);if(!media)invalid('H5_MIGRATION_FILE_INVALID');
@@ -86,9 +87,19 @@ export async function migrateYxxH5({databaseUrl,expectedDatabase,mode='check',in
     const database=(await tx.query<{name:string}>('SELECT current_database() AS name')).rows[0];
     if(database?.name!==expectedDatabase)invalid('H5_MIGRATION_DATABASE_MISMATCH');
     await tx.query("SELECT pg_advisory_xact_lock(hashtext('YXX_H5_MIGRATION'))");
+    if (catalogProfile === 'CURRENT_V3_62') {
+      const {assertCurrentMigrationCatalog} = await import('../src/yxx-current-migration-catalog.mjs');
+      const {yxxCatalogInventory} = await import('./yxx-self-service-migrate.mjs');
+      // Match the qualified PG catalog representation used to freeze v3. The
+      // H5 structure checker uses its original platform search path below.
+      await tx.query('SET LOCAL search_path=pg_catalog');
+      await assertCurrentMigrationCatalog(tx, 'yxx', await yxxCatalogInventory(tx), catalogProfile);
+      await tx.query('SET LOCAL search_path=pg_catalog,platform');
+    }
     await assertPrerequisites(tx);
     let stage=await stageOf(tx,inputs);
-    if(stage===0)await assertPristine(tx);else await assertH5MigrationStructure(tx,stage,media.body);
+    if (catalogProfile === 'CURRENT_V3_62' && stage !== 3) invalid('H5_MIGRATION_RECEIPT_DRIFT');
+    if(stage===0)await assertPristine(tx);else await assertH5MigrationStructure(tx,stage,media.body,catalogProfile);
     const desired=includePreviews?3:2;
     const pending=inputs.slice(stage,desired);
     if(!pending.length)return {status:'NOOP_ALREADY_APPLIED',migrations:inputs.slice(0,stage).map(input=>({migration_id:input.id,checksum_sha256:input.checksum}))};

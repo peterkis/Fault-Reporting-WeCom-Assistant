@@ -40,13 +40,13 @@ export async function p2012CatalogInventory(tx){
 export const p2012CatalogHash=inventory=>sha(JSON.stringify(inventory));
 export async function validateP2012Catalog(tx,{catalogProfile='LEGACY'}={}){
   const inventory=await p2012CatalogInventory(tx);
-  if(catalogProfile==='CURRENT_V2_49')await(await import('../src/yxx-current-migration-catalog.mjs')).assertCurrentMigrationCatalog(tx,'p2012',inventory);
+  if(catalogProfile==='CURRENT_V2_49'||catalogProfile==='CURRENT_V3_62')await(await import('../src/yxx-current-migration-catalog.mjs')).assertCurrentMigrationCatalog(tx,'p2012',inventory,catalogProfile);
   else if(catalogProfile!=='LEGACY'||p2012CatalogHash(inventory)!==EXPECTED_CATALOG_SHA256&&!await (await import('../src/p2-006-delivery-command-schema.mjs')).conversationDeliveryBaseCatalogReady(tx,inventory,'032'))fail('P2_012_SCHEMA_DRIFT');
   return inventory;
 }
-/** @param {{databaseUrl?: import("./migration-database.mjs").MigrationDatabase, mode?: string, PoolFactory?: typeof createPostgresPool, catalogProfile?: 'LEGACY'|'CURRENT_V2_49'}} [options] */
+/** @param {{databaseUrl?: import("./migration-database.mjs").MigrationDatabase, mode?: string, PoolFactory?: typeof createPostgresPool, catalogProfile?: 'LEGACY'|'CURRENT_V2_49'|'CURRENT_V3_62'}} [options] */
 export async function migrateP2012({databaseUrl,mode='apply',PoolFactory=createPostgresPool,catalogProfile='LEGACY'}={}){
-  if(!isMigrationDatabase(databaseUrl)||!['apply','check','status'].includes(mode)||!['LEGACY','CURRENT_V2_49'].includes(catalogProfile))fail('P2_012_MIGRATION_INPUT_INVALID');
+  if(!isMigrationDatabase(databaseUrl)||!['apply','check','status'].includes(mode)||!['LEGACY','CURRENT_V2_49','CURRENT_V3_62'].includes(catalogProfile))fail('P2_012_MIGRATION_INPUT_INVALID');
   const sql=await readFile(FILE,'utf8'),body=/^\s*BEGIN;\s*([\s\S]*?)\s*COMMIT;\s*$/u.exec(sql)?.[1];
   if(!body)fail('P2_012_MIGRATION_FILE_INVALID');
   const checksum=sha(sql),pool=PoolFactory({...migrationConnection(databaseUrl),max:1,connectionTimeoutMillis:5000,application_name:'p2_012_migrator'});

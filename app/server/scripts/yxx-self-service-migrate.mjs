@@ -110,7 +110,7 @@ async function insertMigrationMarker(client, migrationId, checksum) {
 export async function migrateYxxSelfService({databaseUrl,mode='apply',PoolFactory=createPostgresPool,catalogProfile='LEGACY'}={}){
   if(!isMigrationDatabase(databaseUrl))fail('YXX_SELF_SERVICE_DATABASE_URL_REQUIRED');
   if(!['apply','check','status'].includes(mode))fail('YXX_SELF_SERVICE_MIGRATION_MODE_INVALID');
-  if(!['LEGACY','CURRENT_V2_49'].includes(catalogProfile))fail('YXX_SELF_SERVICE_CATALOG_PROFILE_INVALID');
+  if(!['LEGACY','CURRENT_V2_49','CURRENT_V3_62'].includes(catalogProfile))fail('YXX_SELF_SERVICE_CATALOG_PROFILE_INVALID');
   const sql=await readFile(FILE,'utf8'),correctionSql=await readFile(CORRECTIVE_FILE,'utf8');
   const body=migrationBody(sql,'YXX_SELF_SERVICE_MIGRATION_FILE_INVALID');
   const correctionBody=migrationBody(correctionSql,'YXX_SELF_SERVICE_CORRECTION_FILE_INVALID');
@@ -125,10 +125,10 @@ export async function migrateYxxSelfService({databaseUrl,mode='apply',PoolFactor
     if(markerById.has(YXX_CORRECTIVE_MIGRATION_ID)&&markerById.get(YXX_CORRECTIVE_MIGRATION_ID)!==correctionChecksum)fail('YXX_SELF_SERVICE_CORRECTION_CHECKSUM_MISMATCH');
     const pending033=!markerById.has(YXX_MIGRATION_ID),pending034=!markerById.has(YXX_CORRECTIVE_MIGRATION_ID);
     let currentInventory;
-    if(catalogProfile==='CURRENT_V2_49'){
+    if(catalogProfile==='CURRENT_V2_49'||catalogProfile==='CURRENT_V3_62'){
       if(pending033||pending034)fail('YXX_SELF_SERVICE_CURRENT_REPLAY_REQUIRES_APPLIED_SCHEMA');
       currentInventory=await yxxCatalogInventory(client);
-      await(await import('../src/yxx-current-migration-catalog.mjs')).assertCurrentMigrationCatalog(client,'yxx',currentInventory);
+      await(await import('../src/yxx-current-migration-catalog.mjs')).assertCurrentMigrationCatalog(client,'yxx',currentInventory,catalogProfile);
     }
     const status=pending033?'READY_FOR_033':pending034?'READY_FOR_034':'NOOP_ALREADY_APPLIED';
     if(mode==='status'){

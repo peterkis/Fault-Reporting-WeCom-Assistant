@@ -153,7 +153,7 @@ export async function migrateCurrentBaseline({
 } = {}) {
   if (!isMigrationDatabase(databaseUrl)) throw failure('ARCH_005_DATABASE_URL_REQUIRED');
   if (!['apply', 'check', 'status'].includes(mode)) throw failure('ARCH_005_MIGRATION_MODE_INVALID');
-  if(!['LEGACY','CURRENT_V2_49'].includes(catalogProfile))throw failure('ARCH_005_CATALOG_PROFILE_INVALID');
+  if(!['LEGACY','CURRENT_V2_49','CURRENT_V3_62'].includes(catalogProfile))throw failure('ARCH_005_CATALOG_PROFILE_INVALID');
 
   const migrationSql = await readFile(ARCH005_URL, 'utf8');
   const checksum = createHash('sha256').update(migrationSql).digest('hex');
@@ -168,7 +168,7 @@ export async function migrateCurrentBaseline({
   try {
     client = await pool.connect();
     const marker = await arch005Marker(client);
-    if(catalogProfile==='CURRENT_V2_49'){
+    if(catalogProfile==='CURRENT_V2_49'||catalogProfile==='CURRENT_V3_62'){
       if(marker===null)throw failure('ARCH_005_CURRENT_REPLAY_REQUIRES_APPLIED_BASE');
       await validateP2012Catalog(client,{catalogProfile});
     }

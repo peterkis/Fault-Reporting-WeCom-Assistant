@@ -317,17 +317,17 @@ check(forbidden.length === 0, 'no forbidden Runtime Migration web archive or sec
 const historicalEvidence=execFileSync('git',['-c','safe.directory=D:/Projects/Fault-Reporting-WeCom-Assistant','-c','core.safecrlf=false',
   'diff','--name-status','--diff-filter=MDR','origin/main','--','evidence'],{cwd:root,encoding:'utf8'}).trim().split(/\r?\n/u).filter(Boolean)
   .map(line=>{const [status,file]=line.split('\t');return {status,path:file};});
-// ADR-0045: architecture checks must run before the current evidence packet exists.
+// ADR-0064: architecture checks must run before the current evidence packet exists.
 // The final strict readiness gate separately verifies execution and review evidence.
 // Always require the current contract; removing its scope must not select legacy rules.
 const currentSourceRoot=path.basename(path.resolve(root))==='runtime'
   &&path.basename(path.dirname(path.resolve(root)))==='.build'?path.resolve(root,'../..'):root;
 try{
   const current=checkSS010({root:currentSourceRoot,requireReady:false});
-  check(current.status==='STRUCTURE_VALID_NOT_READY'&&current.live_authorized===false
-    &&current.parent_gate_advanced===false,'current ADR-0045 structure and protected history are valid');
+  check(current.contract==='ADR-0064'&&current.status==='STRUCTURE_VALID_NOT_READY'&&current.live_authorized===false
+    &&current.parent_gate_advanced===false,'current ADR-0064 structure and protected history are valid');
 }catch{
-  check(false,'current ADR-0045 structure and protected history are valid');
+  check(false,'current ADR-0064 structure and protected history are valid');
 }
 check(historicalEvidence.length===0,'historical Evidence is immutable; current receipts are append-only');
 
