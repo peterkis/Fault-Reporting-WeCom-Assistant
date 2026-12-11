@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
-import { copyFileSync, cpSync, realpathSync, symlinkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, cpSync, realpathSync, symlinkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { withScopeCheckout } from './helpers/yxx-current-scope-checkout.mjs';
@@ -92,6 +92,9 @@ test('current readiness CLI rejects builds predating a scope or historical adjud
     // CURRENT_BUILD_INVALID can be attributed to each individual control.
     cpSync(path.join(sourceRoot, '.build'), path.join(root, '.build'), {recursive: true});
     symlinkSync(path.join(sourceRoot, 'node_modules'), path.join(root, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
+    // `.gitignore` has `node_modules/`, which does not match a symlink or junction.
+    // Keep the fixture's Git identity (`dirty`) equal to the copied build's clean source.
+    appendFileSync(path.join(root, '.git/info/exclude'), '\n/node_modules\n');
     const cli = realpathSync(path.join(root, '.build/runtime/app/server/scripts/yxx-self-service-readiness.mjs'));
     const positive = spawnSync(process.execPath, [cli], {cwd: root, encoding: 'utf8', windowsHide: true, timeout: 60_000});
     assert.equal(positive.status, 0, positive.stdout + positive.stderr);
