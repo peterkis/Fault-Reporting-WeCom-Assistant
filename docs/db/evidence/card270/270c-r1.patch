@@ -1,0 +1,987 @@
+diff --git a/adr/0063_scope_drift_is_not_authority_loss.md b/adr/0063_scope_drift_is_not_authority_loss.md
+new file mode 100644
+index 00000000..4f46855f
+--- /dev/null
++++ b/adr/0063_scope_drift_is_not_authority_loss.md
+@@ -0,0 +1,17 @@
++# ADR-0063：PC 工作台按当前权限重读范围漂移的查询
++
++Status: Accepted（2026-12-11，产品负责人 Peter 决定）
++
++## 背景
++
++t17 在撤权并恢复员工角色时，SSE 建连后的看板读取可能横跨恢复事务。main 的 40 轮对照中失败 3 轮。服务端终检发现范围变化时拒绝返回旧卡片，PC 却据此清除了该员工仍有权使用的内部备注草稿。服务端自 `5b9d1d4e` 起已能分别报告范围漂移和真实拒绝。
++
++## 决策
++
++PC 按 HTTP 403 与 `ApiError.code === 'P2_016_SCOPE_SNAPSHOT_CHANGED'` 识别漂移。该响应带有 `retryable:true`，说明主体、会话与员工准入仍然有效。丢弃被拒查询的旧结果，按当前权限重读一次；连续两次漂移则进入该查询的错误状态。会话、对象授权、其他查询和草稿均保留。全局失败重试继续关闭。见[工作台架构第 4 节，第 78 行](../docs/ui/admin-workbench-architecture.md)。
++
++## 隐私边界与后果
++
++401、其他 403（包括 `P2_016_FORBIDDEN`）及对象 404 继续沿原入口清除对应的会话或对象及其草稿。若漂移后确实失去某个对象的 READ，由重读的 404 或 FORBIDDEN 执行清除。重读成功前，该次被拒的投影不能继续供界面使用。分页从当前权限下的首页重新开始，旧游标和分页结果一起舍弃。
++
++一次漂移最多增加一次只读请求。活动字段续租失败继续收起活动提示；工作台不会据此重发命令。错误合同见[工作台公共约定](../docs/api/conventions.md#请求响应与错误)与[看板及详情](../docs/api/workbench/board.md)。
+diff --git a/app/pc-admin/src/api/client.ts b/app/pc-admin/src/api/client.ts
+index 8f295670..d7a01cb8 100644
+--- a/app/pc-admin/src/api/client.ts
++++ b/app/pc-admin/src/api/client.ts
+@@ -100,6 +100,19 @@ export class ApiError extends Error {
+   readonly requestId:string;readonly requestIdSource:'response'|'local';readonly retryableStorage:boolean;
+   constructor(public status:number,public code:string,requestId?:string,retryableStorage=false){super(code);this.requestId=requestId||crypto.randomUUID();this.requestIdSource=requestId?'response':'local';this.retryableStorage=retryableStorage;}
+ }
++export function isScopeSnapshotChanged(error:unknown):boolean {
++  return error instanceof ApiError && error.status===403 && error.code==='P2_016_SCOPE_SNAPSHOT_CHANGED';
++}
++
++// Imperative card reads have no Query cache. Recheck the original epoch before the one ADR-0063 reread.
++async function readCurrentScope<T>(signal:AbortSignal,read:()=>Promise<T>):Promise<T> {
++  const current=captureWorkbenchRead(signal);
++  try{return await read();}catch(error){
++    if(!isScopeSnapshotChanged(error))throw error;
++    current();
++    return read();
++  }
++}
+ export class UnconfirmedClaimReplay extends UnknownCommandOutcome {}
+ export class ConfirmedClaimRejection extends ApiError {constructor(status:number,code:string,readonly commandId:string){super(status,code);}}
+ export class ConfirmedManualReportRejection extends ApiError {constructor(status:number,code:string,readonly commandId:string){super(status,code);}}
+@@ -688,9 +701,16 @@ export const api={
+     }catch(error){if(error instanceof RetryableStorageOutcome||error instanceof ApiError&&([401,403,404].includes(error.status)||error.code!=='INVALID_RESPONSE'))throw error;throw new UnknownCommandOutcome();}
+   },
+ };
++export function readCurrentItem(kind:string,id:string,signal:AbortSignal) {
++  return readCurrentScope(signal,()=>api.detail(kind,id,null,signal));
++}
++export function searchCurrentItems(criteria:WorkbenchSearchCriteria,signal:AbortSignal,csrfToken:string|null) {
++  return readCurrentScope(signal,()=>api.search(criteria,null,signal,csrfToken));
++}
+ export const statusLabels:Record<string,string>={NEW:'待接单',QUEUED:'待接单',ACCEPTED:'已领取',REOPENED:'重新报障',PENDING:'待复核',RECEIVED:'已受理待建单',WAITING_DESCRIPTION:'待补充报修信息',WAITING_TRIAGE:'待判断',FAILED:'受理处理失败',IN_PROGRESS:'处理中',WAITING_REQUESTER:'等待补充',WAITING_VENDOR:'等待厂商',RESOLVED:'已解决待确认',COMPLETED:'已完成',DISMISSED:'已关闭'};
+ export const sourceLabels:Record<string,string>={WECOM_GROUP:'群聊报修',WECOM_DIRECT:'医小修私聊',YIXIAOXIU_WEB:'医小修',WEB_REQUEST:'医小修'};
+ export function errorMessage(error:unknown):string {
++  if(isScopeSnapshotChanged(error))return '可读范围已变化，请重新读取。';
+   if(error instanceof ApiError){if(error.retryableStorage)return RETRYABLE_STORAGE_READ_MESSAGE;if(error.code==='SEARCH_REFRESH_REQUIRED')return '事项资料已变化，请重新提交搜索或点击刷新。';if(error.status===401)return '会话已失效，请重新进入工作台。';if(error.status===403)return '当前账号无法执行此操作。';if(error.status===404)return '找不到这条事项，或您目前无法查看。';if(error.status===409)return '资料已被其他人修改，请重新读取后再保存。';return '服务请求失败（'+error.status+'），请重试。';}
+   return '连接失败，暂时无法读取服务端数据。';
+ }
+diff --git a/app/pc-admin/src/app/Workbench.tsx b/app/pc-admin/src/app/Workbench.tsx
+index 33340321..a2961ae1 100644
+--- a/app/pc-admin/src/app/Workbench.tsx
++++ b/app/pc-admin/src/app/Workbench.tsx
+@@ -14,7 +14,7 @@ import { useLocation,useNavigate,useParams,useSearchParams } from 'react-router'
+ import type { WorkbenchSearchCriteria } from '../../../../contracts/workbench_search_contracts';
+ import { SEARCH_KEYS,hasSearchCriteria,searchCriteriaKey,searchParameters } from '../../../../shared/workbench-search-contracts.mjs';
+ import type { BoardColumn,BoardCompletionRange,Principal,WorkbenchCard } from '../api/client';
+-import { api,ApiError,errorMessage } from '../api/client';
++import {isScopeSnapshotChanged, api,ApiError,errorMessage } from '../api/client';
+ import type { BoardSort,BoardSummaryFilter } from '../design/board-presentation';
+ import { matchesBoardSummary,sortBoardItems } from '../design/board-presentation';
+ import { Avatar } from '../design/components/Avatar/Avatar';
+@@ -228,7 +228,7 @@ function Shell({principal,children,navigationBlocked=false,realtime}:{principal:
+     <main><ShellTopbar teamLabel={teamLabel} collapsed={collapsed} toggle={toggle} settings={settings} conversationPage={conversationPage} exceptionPage={exceptionPage} newReport={newReport} realtimeStatus={realtime.status} navigationBlocked={navigationBlocked} openSettings={openSettings} displayName={displayName} department={department} collaboration={collaboration} logoutEnabled={principal.logout_enabled===true} logoutPending={logout.isPending} onLogout={onLogout}/><ConnectionBar realtime={realtime}/><WorkbenchReminders principal={principal} realtime={realtime} navigationBlocked={navigationBlocked} desktopEpoch={desktopEpoch}/>{children}</main></div></WorkbenchEfficiency></HoverCardsProvider>;
+ }
+ interface ColumnQuery {
+- isPending:boolean;isError:boolean;isFetching:boolean;error:unknown;isFetchingNextPage:boolean;hasNextPage:boolean;dataUpdatedAt:number;
++ isPending:boolean;isError:boolean;isFetching:boolean;error:unknown;failureReason:unknown;isFetchingNextPage:boolean;hasNextPage:boolean;dataUpdatedAt:number;
+  data:{pages:{items:WorkbenchCard[];range:{mode:BoardCompletionRange;from:string;until:string;timezone:'Asia/Shanghai'};group_counts?:{completed:number;dismissed:number}}[]}|undefined;
+  refetch:()=>Promise<unknown>;fetchNextPage:()=>Promise<unknown>;
+ }
+@@ -315,7 +315,7 @@ function Workbench({principal,realtime}:{principal:Principal;realtime:RealtimeVi
+   const client=useQueryClient();
+   const located=useQuery({queryKey:['reminder-locate',principal.principal_id,selected.kind,selected.id,principal.authorization_revision,principal.expires_epoch_ms],enabled:validLocation,retry:false,gcTime:0,
+     queryFn:async({signal})=>{const detail=await api.detail(selected.kind??'',selected.id??'',null,signal);clearHoverItemDenied(principal.principal_id,detail.item.kind,detail.item.id,detail.item.number);return detail;}});
+-  useEffect(()=>{const error=located.error;if(!(error instanceof ApiError)||![401,403,404].includes(error.status))return;
++  useEffect(()=>{const error=located.error;if(isScopeSnapshotChanged(error)||!(error instanceof ApiError)||![401,403,404].includes(error.status))return;
+     if(error.status===401)void clearSessionAuthorization(client,principal.principal_id,401,'revoked');
+     else void clearItemView(client,principal.principal_id,selected.kind,selected.id,error);
+   },[located.error,client,principal.principal_id,selected.kind,selected.id]);
+@@ -329,7 +329,7 @@ function Workbench({principal,realtime}:{principal:Principal;realtime:RealtimeVi
+   const scope: 'team'|'related'|undefined=principal.workbench_follow_enabled?(params.get('scope')==='related'?'related':'team'):undefined;
+   const searchRequested=params.get('search')==='1',searchMode=principal.workbench_search_enabled===true&&searchRequested;
+   const catalog=useQuery({queryKey:['workbench-service-catalog',principal.principal_id,principal.authorization_revision],queryFn:({signal})=>readServiceCatalog(signal),enabled:!fullPage&&!searchMode,retry:false,staleTime:300_000});
+-  useEffect(()=>{const error=catalog.error;if(error instanceof ApiError&&error.status===403)void clearSessionAuthorization(client,principal.principal_id,403,'revoked');},[catalog.error,client,principal.principal_id]);
++  useEffect(()=>{const error=catalog.error;if(error instanceof ApiError&&error.status===403&&!isScopeSnapshotChanged(error))void clearSessionAuthorization(client,principal.principal_id,403,'revoked');},[catalog.error,client,principal.principal_id]);
+   const parsed=useMemo(()=>criteriaFromUrl(params,params.has('range')?range:'all',scope??'team'),[params,range,scope]),searchKey=parsed.criteria?searchCriteriaKey(parsed.criteria):'invalid';
+   const searched=useWorkbenchSearch(principal,parsed.criteria,searchMode);
+   const currentConditions=conditionLocationKey(params),searchConditionsBusy=conditionsTransition||searchMode&&searched.isFetching;
+@@ -367,7 +367,8 @@ function Workbench({principal,realtime}:{principal:Principal;realtime:RealtimeVi
+   const handoffRetention=useRef(createConfirmedHandoffRetention());
+   const handoffScope=JSON.stringify([principal.principal_id,principal.authorization_revision,principal.expires_epoch_ms,rangeKey,scope,searchMode,searchKey]);
+   const boardReadsOutstanding=searchMode?searched.isFetching:basePending.isFetching||baseActive.isFetching||baseHandled.isFetching;
+-  const fresh=useMemo(()=>retainConfirmedHandoffs(applyOptimisticOverlay(serverFresh,optimisticSnapshot),optimisticSnapshot,handoffRetention.current,handoffScope,boardReadsOutstanding),[serverFresh,optimisticSnapshot,handoffScope,boardReadsOutstanding]);
++  const retainDuringRefresh=boardReadsOutstanding&&!queries.some(query=>isScopeSnapshotChanged(query.failureReason));
++  const fresh=useMemo(()=>retainConfirmedHandoffs(applyOptimisticOverlay(serverFresh,optimisticSnapshot),optimisticSnapshot,handoffRetention.current,handoffScope,retainDuringRefresh),[serverFresh,optimisticSnapshot,handoffScope,retainDuringRefresh]);
+   useEffect(()=>{reconcileConfirmedOverlays(principal.principal_id,serverFresh,optimisticSnapshot);},[principal.principal_id,serverFresh,optimisticSnapshot]);
+   const handledDismissedDelta=useMemo(()=>computeHandledDismissedDelta(serverFresh,fresh),[serverFresh,fresh]);
+   const summaryScope=JSON.stringify([rangeKey,scope,searchMode,searchKey,principal.authorization_revision]);
+@@ -546,7 +547,7 @@ function Workbench({principal,realtime}:{principal:Principal;realtime:RealtimeVi
+     {searchMode&&searched.isError?<InlineAlert tone="danger" data-search-state="error">查询未完成，请重新读取。搜索输入仍保留。</InlineAlert>:null}
+     {searchMode&&filteredEmpty?<EmptyState title={searchEmptyMessage(parsed.criteria)} {...(searchHasCriteria?{variant:'filtered',summary:filterSummary,onClear:clearFilters}:{})} data-search-state="empty"/>:null}
+     {locationMode?<section ref={locatedSection} className="reminder-location" aria-label="已定位事项"><div className="column-heading"><h2>已定位事项</h2><Link to={returnBoard}>返回当前工作台</Link></div>
+-      {!validLocation?<Message text="当前提醒定位不可用，请重新选择有效事项。"/>:located.isPending?<Message text="正在加载…"/>:located.isError?<Message text={located.error instanceof ApiError&&[403,404].includes(located.error.status)?'该事项当前不可读取，旧定位资料已清除。':'本次定位未完成，原定位目标已保留。'} {...(located.error instanceof ApiError&&[401,403,404].includes(located.error.status)?{}:{retry:()=>{void located.refetch();}})}/>:locatedItem?<Card item={locatedItem} principal={principal} search={location.search} selected={true} now={now} blocked={navigationBlocked} located={true}/>:null}
++      {!validLocation?<Message text="当前提醒定位不可用，请重新选择有效事项。"/>:located.isPending?<Message text="正在加载…"/>:located.isError?<Message text={located.error instanceof ApiError&&!isScopeSnapshotChanged(located.error)&&[403,404].includes(located.error.status)?'该事项当前不可读取，旧定位资料已清除。':'本次定位未完成，原定位目标已保留。'} {...(located.error instanceof ApiError&&!isScopeSnapshotChanged(located.error)&&[401,403,404].includes(located.error.status)?{}:{retry:()=>{void located.refetch();}})}/>:locatedItem?<Card item={locatedItem} principal={principal} search={location.search} selected={true} now={now} blocked={navigationBlocked} located={true}/>:null}
+     </section>:null}
+     {searchMode&&searched.error instanceof ApiError&&searched.error.code==='SEARCH_REFRESH_REQUIRED'?<InlineAlert tone="warning" data-search-refresh-required>{errorMessage(searched.error)}</InlineAlert>:null}
+     {searchMode&&parsed.error?<Message text={parsed.error}/>:filteredEmpty&&!searchMode?<EmptyState variant="filtered" title="没有符合条件的工单" summary={filterSummary} onClear={clearFilters}/>:view==='board'?<div className="board" data-search-state={searchMode&&searched.isError?'error':undefined}>{columns.map((column,index)=>{const query=queries[index];const counts=query?.data?.pages[0]?.group_counts;const adjustedCounts=column==='handled'&&counts?{completed:counts.completed,dismissed:Math.max(0,counts.dismissed+handledDismissedDelta)}:counts;return query?<BoardSection key={column+':'+rangeKey+':'+scope+':'+(searchMode?searchKey:'board')} principal={principal} isPending={query.isPending} isError={query.isError} hasData={Boolean(query.data)} isFetching={query.isFetching} isFetchingNextPage={query.isFetchingNextPage} hasNextPage={query.hasNextPage} firstPageRange={query.data?.pages[0]?.range} firstPageGroupCounts={adjustedCounts} refetch={query.refetch} fetchNextPage={query.fetchNextPage} loaded={columnLoaded[column]} column={column} label={label(column)} earlierAction={column==='handled'?handledEarlierAction:null} search={location.search} selected={selected.id} now={now} filtered={filtered} blocked={navigationBlocked} preserveOrder={Boolean(holdOrder)} newCount={motion.boardChips[column].count} newDirection={motion.boardChips[column].direction} onReveal={motion.boardChips[column].activate} animateCount={animateCounts} sort={sorts[column]} onSort={sortHandlers[column]}/>:null;})}</div>:<>
+diff --git a/app/pc-admin/src/app/WorkbenchDetail.tsx b/app/pc-admin/src/app/WorkbenchDetail.tsx
+index ebb1fbdb..7cacdce4 100644
+--- a/app/pc-admin/src/app/WorkbenchDetail.tsx
++++ b/app/pc-admin/src/app/WorkbenchDetail.tsx
+@@ -13,7 +13,7 @@ import type { ReturnCueHandle } from '../design/motion/return-cue';
+ import { startDetailBodyEnter,startDetailBodyExit,startFullPageDetailEnter } from '../design/motion/detail-switch';
+ import type { DetailSwitchDirection } from '../design/motion/detail-switch';
+ import type { Principal,WorkbenchCard,WorkbenchDetail } from '../api/client';
+-import { api,ApiError,errorMessage,statusLabels } from '../api/client';
++import { api,ApiError,errorMessage,isScopeSnapshotChanged,statusLabels } from '../api/client';
+ import { Button,Button as HButton } from '../design/components/Button/Button';
+ import { Drawer,DrawerMoreActions } from '../design/components/Drawer/Drawer';
+ import { DrawerTabs } from '../design/components/Drawer/DrawerTabs';
+@@ -91,7 +91,7 @@ function DetailProperties({detail,principal}:{detail:WorkbenchDetail;principal:P
+   </PropertyList>;
+ }
+ type DetailProps={principal:Principal;items:WorkbenchCard[];now:number;fullPage:boolean;open?:boolean;itemKind?:string;itemId?:string;onNavigationBlocked:(blocked:boolean)=>void};
+-type HeaderMeta={targetKey:string;kind?:string;number?:string;title?:string;denied:boolean};
++type HeaderMeta={targetKey:string;kind?:string;number?:string;title?:string;hideBoardFallback:boolean};
+ type SwitchState={seq:number;targetKey:string;direction:DetailSwitchDirection;byButton:boolean;menuShown:boolean};
+ 
+ function escapeAttr(value:string):string{
+@@ -228,8 +228,7 @@ function WorkbenchDetailSurface(props:DetailProps){
+   },[isOpen,targetKind,targetId,props.principal.principal_id]);
+   if(!target)return null;
+   const matchedHeader=headerMeta&&headerMeta.targetKey===targetKey?headerMeta:null;
+-  const denied=matchedHeader?.denied===true;
+-  const openedItem=denied?undefined:props.items.find(item=>item.kind===target.kind&&item.id===target.id);
++  const openedItem=matchedHeader?.hideBoardFallback?undefined:props.items.find(item=>item.kind===target.kind&&item.id===target.id);
+   const displayKind=matchedHeader?.kind??openedItem?.kind??target.kind;
+   const displayNumber=matchedHeader?.number??openedItem?.number;
+   const displayTitle=matchedHeader?.title??openedItem?.title;
+@@ -298,12 +297,14 @@ function WorkbenchDetailContent({principal,items,now,fullPage,open,kind,id,onNav
+   if(detail?.item.kind==='ticket'&&principal.follow_up_schedules_enabled)states.push(scheduleRead.isPending?'pending':scheduleRead.isError?'unknown':'ready');
+   if(principal.manual_review_enabled&&(kind==='review'||Boolean(detail?.review_refs?.length)))states.push(reviewReadState);
+   const stepReadState:StepReadState=states.includes('pending')?'pending':states.includes('unknown')?'unknown':'ready';
+-  const denied=result.error instanceof ApiError&&result.error.status===403;
+-  const openedItem=denied?undefined:items.find(item=>item.kind===kind&&item.id===id);
++  const scopeChanged=isScopeSnapshotChanged(result.error??result.failureReason);
++  const denied=result.error instanceof ApiError&&result.error.status===403&&!scopeChanged;
++  const hideBoardFallback=denied||scopeChanged;
++  const openedItem=hideBoardFallback?undefined:items.find(item=>item.kind===kind&&item.id===id);
+   const targetKey=kind+':'+id;
+   useLayoutEffect(()=>{
+-    onHeaderMeta({targetKey,denied,...(detail?{kind:detail.item.kind,number:detail.item.number,title:detail.item.title}:{})});
+-  },[onHeaderMeta,targetKey,denied,detail?.item.kind,detail?.item.number,detail?.item.title]);
++    onHeaderMeta({targetKey,hideBoardFallback,...(detail?{kind:detail.item.kind,number:detail.item.number,title:detail.item.title}:{})});
++  },[onHeaderMeta,targetKey,hideBoardFallback,detail?.item.kind,detail?.item.number,detail?.item.title]);
+   // Re-reading an open item must not take focus from an editor or move its target.
+   // Button-driven prev/next keeps focus on the pressed navigation button only while it stays the active,
+   // connected, enabled element inside the drawer; otherwise fall back to focusing the new item's heading.
+diff --git a/app/pc-admin/src/app/authorization.ts b/app/pc-admin/src/app/authorization.ts
+index 46251d7a..21de0862 100644
+--- a/app/pc-admin/src/app/authorization.ts
++++ b/app/pc-admin/src/app/authorization.ts
+@@ -1,5 +1,5 @@
+ import type {QueryClient} from '@tanstack/react-query';
+-import {ApiError,advanceWorkbenchAuthorizationEpoch} from '../api/client';
++import {ApiError,advanceWorkbenchAuthorizationEpoch,isScopeSnapshotChanged} from '../api/client';
+ import {useUiStore} from './ui-store';
+ import {purgeDrafts} from '../features/drafts/encrypted-drafts';
+ import {closeDesktopSession,desktopHost} from '../desktop/host';
+@@ -54,8 +54,9 @@ export async function clearItemView(client:QueryClient,principal:unknown,kind:un
+     const {status,data,error:currentError}=query.state;
+     // Keep an equal denial's identity so effects watching query.error don't repeat
+     // clearItemAuthorization -> purgeDrafts -> subscriber -> clearItemView.
++    // A real denial must also replace a scope-drift 403, even when the HTTP status matches.
+     // A changed status must reach WorkbenchDetail, whose board-card fallback distinguishes 403 from 404.
+-    if(status==='error'&&data===undefined&&currentError instanceof ApiError&&(currentError.status===403||currentError.status===404)&&currentError.status===error.status)continue;
++    if(status==='error'&&data===undefined&&currentError instanceof ApiError&&(currentError.status===403||currentError.status===404)&&currentError.status===error.status&&!isScopeSnapshotChanged(currentError))continue;
+     query.setState({data:undefined,dataUpdatedAt:0,error,status:'error',fetchStatus:'idle'});
+   }
+   for(const mutation of client.getMutationCache().findAll({predicate:mutation=>{
+diff --git a/app/pc-admin/src/features/attachments/AttachmentSection.tsx b/app/pc-admin/src/features/attachments/AttachmentSection.tsx
+index bdcc3138..15b83e39 100644
+--- a/app/pc-admin/src/features/attachments/AttachmentSection.tsx
++++ b/app/pc-admin/src/features/attachments/AttachmentSection.tsx
+@@ -8,7 +8,7 @@ import {DialogAlert,useDialogToast} from '../../app/DialogFeedback';
+ import {useEffect,useRef,useState} from 'react';
+ import {useQuery,useQueryClient} from '@tanstack/react-query';
+ import {CloudOff,Download,Image as ImageIcon,Pause,Play,TriangleAlert,Volume2} from 'lucide-react';
+-import {ApiError,captureWorkbenchRead,errorMessage} from '../../api/client';
++import {isScopeSnapshotChanged,ApiError,captureWorkbenchRead,errorMessage} from '../../api/client';
+ import type {Principal} from '../../api/client';
+ import {clearItemAuthorization,clearSessionAuthorization} from '../../app/authorization';
+ import {attachmentApi,attachmentParentDenied} from './client';
+@@ -69,7 +69,7 @@ export function AttachmentSection({principal,kind,id,requested,readReady,reporte
+   useEffect(()=>{if(!readReady)clear();},[readReady]);
+   useEffect(()=>{denied(legacy.error);},[legacy.error]);
+   useEffect(()=>{denied(web.error);},[web.error]);
+-  useEffect(()=>client.getQueryCache().subscribe(event=>{const q=event.query.queryKey,error=event.query.state.error;if(event.type==='updated'&&q[1]===principal.principal_id&&(q[0]==='detail'||q[0]==='web-report')&&(q[2]===kind&&q[3]===id||q[2]===requested.kind&&q[3]===requested.id)&&error instanceof ApiError&&[401,403,404].includes(error.status))clear();}),[client,principal.principal_id,kind,id,requested.kind,requested.id]);
++  useEffect(()=>client.getQueryCache().subscribe(event=>{const q=event.query.queryKey,error=event.query.state.error;if(event.type==='updated'&&q[1]===principal.principal_id&&(q[0]==='detail'&&!isScopeSnapshotChanged(error)||q[0]==='web-report')&&(q[2]===kind&&q[3]===id||q[2]===requested.kind&&q[3]===requested.id)&&error instanceof ApiError&&[401,403,404].includes(error.status))clear();}),[client,principal.principal_id,kind,id,requested.kind,requested.id]);
+   const modal=preview!==null&&preview.item.kind!=='VOICE';
+   // Card 34A: a download started from the preview reports inside it; later notices are page toasts.
+   const noticeToast=useDialogToast(modal,noticeRevision);
+diff --git a/app/pc-admin/src/features/board-actions/BoardActions.tsx b/app/pc-admin/src/features/board-actions/BoardActions.tsx
+index 35946aeb..9b992b81 100644
+--- a/app/pc-admin/src/features/board-actions/BoardActions.tsx
++++ b/app/pc-admin/src/features/board-actions/BoardActions.tsx
+@@ -15,7 +15,7 @@ import {useCommandRecoveryRevision} from '../optimistic/command-recovery';
+ import {DragDropProvider,useDroppable} from '@dnd-kit/react';
+ import {AutoScroller,Cursor,Draggable,Feedback,KeyboardSensor,PointerSensor,PointerActivationConstraints,PreventSelection} from '@dnd-kit/dom';
+ import type {DragDropManager} from '@dnd-kit/dom';
+-import {api,ApiError,captureWorkbenchRead,errorMessage} from '../../api/client';
++import {readCurrentItem,isScopeSnapshotChanged,api,ApiError,captureWorkbenchRead,errorMessage} from '../../api/client';
+ import type {Principal,WorkbenchCard,BoardColumn} from '../../api/client';
+ import {reviewApi} from '../manual-review/client';
+ import {clearItemAuthorization,clearSessionAuthorization} from '../../app/authorization';
+@@ -202,7 +202,7 @@ export function BoardActions({principal,blocked,selectionKey,onOpen,onClaimBlock
+       client.setQueryData(['session'],fresh);
+       if(fresh.principal_id!==principal.principal_id)throw new ApiError(401,'AUTHORIZATION_REJECTED');
+       if(!fresh.board_actions_enabled){setMessage('拖动入口已关闭；原表单、输入及未确认操作继续保留。');return;}
+-      const detail=await api.detail(intent.kind,intent.id,null,controller.signal);if(!current())return;
++      const detail=await readCurrentItem(intent.kind,intent.id,controller.signal);if(!current())return;
+       if(detail.item.column!==intent.source_column){setMessage('事项的当前状态已变化，请按官方查询重新选择操作。');return;}
+       let selector='';
+       const needsReview=plan.action==='REVIEW_RESOLVE_AND_START'||plan.action==='SELF_HANDLE'&&detail.review_refs?.some(ref=>ref.status==='PENDING');
+@@ -231,7 +231,7 @@ export function BoardActions({principal,blocked,selectionKey,onOpen,onClaimBlock
+       if(!current())return;
+       if(error instanceof ApiError){
+         if(error.status===401||sessionRead&&[403,404].includes(error.status))await clearSessionAuthorization(client,principal.principal_id,error.status===401?401:error.status===403?403:undefined,'revoked');
+-        else if(!sessionRead&&[403,404].includes(error.status))await clearItemAuthorization(client,principal.principal_id,intent.kind,intent.id,error);
++        else if(!sessionRead&&!isScopeSnapshotChanged(error)&&[403,404].includes(error.status))await clearItemAuthorization(client,principal.principal_id,intent.kind,intent.id,error);
+       }
+       if(current())setMessage(error instanceof ApiError&&error.status===409?'当前没有适用此落点的合法动作，请读取当前事实后重新选择。':errorMessage(error));
+     }
+diff --git a/app/pc-admin/src/features/hover-cards/TicketHoverCard.tsx b/app/pc-admin/src/features/hover-cards/TicketHoverCard.tsx
+index e7fc9780..079e4894 100644
+--- a/app/pc-admin/src/features/hover-cards/TicketHoverCard.tsx
++++ b/app/pc-admin/src/features/hover-cards/TicketHoverCard.tsx
+@@ -1,6 +1,6 @@
+ import {useCallback,useEffect,useLayoutEffect,useMemo,useState,type ReactElement,type RefAttributes} from 'react';
+ import {useQuery,useQueryClient} from '@tanstack/react-query';
+-import {ApiError,api,statusLabels,type Principal,type WorkbenchCard,type WorkbenchDetail} from '../../api/client';
++import {isScopeSnapshotChanged,ApiError,api,statusLabels,type Principal,type WorkbenchCard,type WorkbenchDetail} from '../../api/client';
+ import {activityActorName} from '../../app/activity-actors.mjs';
+ import {clearSessionAuthorization} from '../../app/authorization';
+ import {Avatar} from '../../design/components/Avatar/Avatar';
+@@ -93,7 +93,7 @@ function TicketHoverCardBody({
+   });
+ 
+   useEffect(()=>{
+-    if(!useSearch||!(searchQuery.error instanceof ApiError))return;
++    if(!useSearch||isScopeSnapshotChanged(searchQuery.error)||!(searchQuery.error instanceof ApiError))return;
+     if(searchQuery.error.status===401||searchQuery.error.status===403){
+       void clearSessionAuthorization(client,principal.principal_id,searchQuery.error.status as 401|403,'revoked');
+     }
+@@ -110,8 +110,8 @@ function TicketHoverCardBody({
+   const isPending=(useSummary&&summaryQuery.isPending)||(useSearch&&searchQuery.isPending);
+   const delayed=useDelayedLoading(isPending&&!card&&fencedStatus===null);
+ 
+-  const summaryStatus=summaryQuery.error instanceof ApiError?summaryQuery.error.status:null;
+-  const searchStatus=searchQuery.error instanceof ApiError?searchQuery.error.status:null;
++  const summaryStatus=summaryQuery.error instanceof ApiError&&!isScopeSnapshotChanged(summaryQuery.error)?summaryQuery.error.status:null;
++  const searchStatus=searchQuery.error instanceof ApiError&&!isScopeSnapshotChanged(searchQuery.error)?searchQuery.error.status:null;
+   const isDenied=(useSummary&&summaryStatus===403)||(useSearch&&searchStatus===403)||(fencedStatus===403&&!(useSearch&&searchQuery.isSuccess&&!searchedCard));
+   const isMissing=(useSummary&&summaryStatus===404)||(useSearch&&searchQuery.isSuccess&&!searchedCard)||(useSearch&&searchStatus===404)||(fencedStatus===404);
+   const hasOtherError=Boolean((useSummary&&summaryQuery.isError&&!isDenied&&!isMissing)||(useSearch&&searchQuery.isError&&!isDenied&&!isMissing));
+diff --git a/app/pc-admin/src/features/hover-cards/use-item-summary.ts b/app/pc-admin/src/features/hover-cards/use-item-summary.ts
+index b7723924..321c05e9 100644
+--- a/app/pc-admin/src/features/hover-cards/use-item-summary.ts
++++ b/app/pc-admin/src/features/hover-cards/use-item-summary.ts
+@@ -1,6 +1,6 @@
+ import {useEffect} from 'react';
+ import {useQuery,useQueryClient} from '@tanstack/react-query';
+-import {api,ApiError,type WorkbenchCard} from '../../api/client';
++import {isScopeSnapshotChanged,api,ApiError,type WorkbenchCard} from '../../api/client';
+ import {clearItemAuthorization,clearSessionAuthorization} from '../../app/authorization';
+ import {clearHoverItemDenied,markHoverItemDenied} from './denied-items';
+ 
+@@ -32,7 +32,7 @@ export function useItemSummary({
+         clearHoverItemDenied(principalId,detail.item.kind,detail.item.id,detail.item.number);
+         return detail;
+       }catch(error){
+-        if(!signal.aborted&&error instanceof ApiError&&(error.status===403||error.status===404)){
++        if(!signal.aborted&&!isScopeSnapshotChanged(error)&&error instanceof ApiError&&(error.status===403||error.status===404)){
+           markHoverItemDenied(principalId,item.kind,item.id,error.status as 403|404);
+         }
+         throw error;
+@@ -41,10 +41,10 @@ export function useItemSummary({
+     enabled:active,
+   });
+ 
+-  const denied=query.error instanceof ApiError&&[403,404].includes(query.error.status);
++  const denied=!isScopeSnapshotChanged(query.error)&&query.error instanceof ApiError&&[403,404].includes(query.error.status);
+ 
+   useEffect(()=>{
+-    if(!active||!item||!(query.error instanceof ApiError))return;
++    if(!active||!item||isScopeSnapshotChanged(query.error)||!(query.error instanceof ApiError))return;
+     if(query.error.status===401){
+       void clearSessionAuthorization(client,principalId,401,'revoked');
+       return;
+diff --git a/app/pc-admin/src/features/item-follow/ItemFollow.tsx b/app/pc-admin/src/features/item-follow/ItemFollow.tsx
+index c187371b..79f00857 100644
+--- a/app/pc-admin/src/features/item-follow/ItemFollow.tsx
++++ b/app/pc-admin/src/features/item-follow/ItemFollow.tsx
+@@ -11,7 +11,7 @@ import {registerDetailFollow} from '../efficiency/keyboard-store';
+ import {useLocation,useNavigate} from 'react-router';
+ import {useQueryClient} from '@tanstack/react-query';
+ import type {InfiniteData} from '@tanstack/react-query';
+-import {api,ApiError,captureWorkbenchRead,errorMessage,unknownCommandMessage,workbenchTransportWritable} from '../../api/client';
++import {readCurrentItem,isScopeSnapshotChanged,api,ApiError,captureWorkbenchRead,errorMessage,unknownCommandMessage,workbenchTransportWritable} from '../../api/client';
+ import type {Principal,WorkbenchCard,WorkbenchDetail} from '../../api/client';
+ import {clearItemAuthorization,clearItemView,clearSessionAuthorization,clearSessionView} from '../../app/authorization';
+ import {DRAFT_TTL_MS,DraftError,hasExistingDraft,matchesDraft,subscribeDrafts} from '../drafts/encrypted-drafts';
+@@ -68,13 +68,13 @@ export function ItemFollow({requested,item,principal,readReady,onBlockedChange,h
+   if(error instanceof DraftError&&error.message==='DRAFT_IDENTITY_CHANGED')void clearSessionAuthorization(client,principal.principal_id,undefined,'revoked');
+   else if(error instanceof FollowSessionRejected)void clearSessionAuthorization(client,principal.principal_id,403,'revoked');
+   else if(error instanceof ApiError&&error.status===401)void clearSessionAuthorization(client,principal.principal_id,401,'revoked');
+-  else if(error instanceof ApiError&&[403,404].includes(error.status))void clearItemAuthorization(client,principal.principal_id,requested.kind,requested.id,error);
++  else if(error instanceof ApiError&&!isScopeSnapshotChanged(error)&&[403,404].includes(error.status))void clearItemAuthorization(client,principal.principal_id,requested.kind,requested.id,error);
+  };
+  async function authorize(signal:AbortSignal){
+   const currentRead=captureWorkbenchRead(signal),startIdentity=latestIdentity.current;
+   const fresh=await readSession(signal);currentRead();if(startIdentity!==latestIdentity.current)throw new DOMException('AUTHORIZATION_EPOCH_CHANGED','AbortError');
+   if(fresh.principal_id!==principal.principal_id)throw new DraftError('DRAFT_IDENTITY_CHANGED');
+-  const detail=await api.detail(requested.kind,requested.id,null,signal);currentRead();if(startIdentity!==latestIdentity.current)throw new DOMException('AUTHORIZATION_EPOCH_CHANGED','AbortError');
++  const detail=await readCurrentItem(requested.kind,requested.id,signal);currentRead();if(startIdentity!==latestIdentity.current)throw new DOMException('AUTHORIZATION_EPOCH_CHANGED','AbortError');
+   // Current object READ precedes restoration; a switched-off purpose keeps only the old operation.
+   return fresh.workbench_follow_enabled===true&&fresh.workbench_follow_draft_recovery_enabled===true&&detail.item.attention!==undefined;
+  }
+@@ -134,7 +134,7 @@ export function ItemFollow({requested,item,principal,readReady,onBlockedChange,h
+  }
+  const refresh=()=>{void client.invalidateQueries({queryKey:detailKey});void client.invalidateQueries({queryKey:['board',principal.principal_id]});};
+  async function readLatest(signal:AbortSignal,current:()=>boolean){
+-  await verifySession(signal,current);const fresh=await api.detail(requested.kind,requested.id,null,signal);if(!current())throw new DOMException('AUTHORIZATION_EPOCH_CHANGED','AbortError');await verifySession(signal,current);
++  await verifySession(signal,current);const fresh=await readCurrentItem(requested.kind,requested.id,signal);if(!current())throw new DOMException('AUTHORIZATION_EPOCH_CHANGED','AbortError');await verifySession(signal,current);
+   client.setQueryData<InfiniteData<WorkbenchDetail,string|null>>(detailKey,{pages:[fresh],pageParams:[null]});setNeedsRead(false);return fresh;
+  }
+  async function settle(id:string){settling.current=true;try{return await draft.success(id);}finally{settling.current=false;}}
+@@ -186,13 +186,13 @@ export function ItemFollow({requested,item,principal,readReady,onBlockedChange,h
+   }
+   setState(result?'succeeded':'conflict');setMessage(result?'原操作已提交；正在读取当前关注状态…':'原操作已被拒绝；请读取当前资料后确认新的操作。');
+   try{await readLatest(controller.signal,current);if(!current())return;setMessage(result?'已确认原操作，当前关注状态已重新读取。':'原操作已被拒绝，当前资料已重新读取。');}
+-  catch(error){if(!current())return;if(error instanceof DraftError&&error.message==='DRAFT_IDENTITY_CHANGED'||error instanceof ApiError&&[401,403,404].includes(error.status)){authorityFailure(error);return;}setMessage(result?'原操作已确认提交，当前状态暂未读回，请重新读取。':'原操作已被拒绝，当前状态暂未读回，请重新读取。');}
++  catch(error){if(!current())return;if(error instanceof DraftError&&error.message==='DRAFT_IDENTITY_CHANGED'||error instanceof ApiError&&!isScopeSnapshotChanged(error)&&[401,403,404].includes(error.status)){authorityFailure(error);return;}setMessage(result?'原操作已确认提交，当前状态暂未读回，请重新读取。':'原操作已被拒绝，当前状态暂未读回，请重新读取。');}
+   if(current())refresh();
+  }
+  async function rejectedPurpose(error:ApiError,id:string,controller:AbortController,current:()=>boolean){
+   if(error.status===401||error instanceof FollowSessionRejected){removeOptimisticOverlay(principal.principal_id,itemKey,'follow',id);authorityFailure(error);return;}
+   // A purpose OFF404 is not loss of the underlying object READ and never settles an UNKNOWN intent.
+-  try{await readLatest(controller.signal,current);}catch(readError){if(!current())return;if(readError instanceof DraftError&&readError.message==='DRAFT_IDENTITY_CHANGED'||readError instanceof ApiError&&[401,403,404].includes(readError.status)){removeOptimisticOverlay(principal.principal_id,itemKey,'follow',id);authorityFailure(readError);return;}}
++  try{await readLatest(controller.signal,current);}catch(readError){if(!current())return;if(readError instanceof DraftError&&readError.message==='DRAFT_IDENTITY_CHANGED'||readError instanceof ApiError&&!isScopeSnapshotChanged(readError)&&[401,403,404].includes(readError.status)){removeOptimisticOverlay(principal.principal_id,itemKey,'follow',id);authorityFailure(readError);return;}}
+   if(!current())return;setSuppressToast(false);markOptimisticUnknown(principal.principal_id,itemKey,'follow',id);setOpaque(id);setState('unknown');setMessage('当前关注操作或核对不可用；原操作仍保留，不会发送新的操作。');
+  }
+  async function send(command:WorkbenchFollowCommand,replay=false){
+@@ -368,7 +368,7 @@ export function ItemFollow({requested,item,principal,readReady,onBlockedChange,h
+  async function refreshCurrent(){
+   if(request.current)return;const controller=new AbortController(),token=++generation.current,current=currentRequest(controller,token,latestIdentity.current,captureWorkbenchRead(controller.signal));request.current=controller;setSuppressToast(false);setState('reading');
+   try{await readLatest(controller.signal,current);if(current()){setState(commandId?'unknown':'idle');setMessage(commandId?'当前资料已读取；原操作仍须只读核对。':'');refresh();}}
+-  catch(error){if(current()){if(error instanceof DraftError&&error.message==='DRAFT_IDENTITY_CHANGED'||error instanceof ApiError&&[401,403,404].includes(error.status))authorityFailure(error);else{setNeedsRead(true);setState(commandId?'unknown':'denied');setMessage(errorMessage(error));}}}
++  catch(error){if(current()){if(error instanceof DraftError&&error.message==='DRAFT_IDENTITY_CHANGED'||error instanceof ApiError&&!isScopeSnapshotChanged(error)&&[401,403,404].includes(error.status))authorityFailure(error);else{setNeedsRead(true);setState(commandId?'unknown':'denied');setMessage(errorMessage(error));}}}
+   finally{if(generation.current===token)request.current=null;}
+  }
+  const displayFollowing=followOpt.followTarget??attention?.following??false;
+diff --git a/app/pc-admin/src/features/manual-review/ReviewWorkspace.tsx b/app/pc-admin/src/features/manual-review/ReviewWorkspace.tsx
+index d03f7ca5..73b80ab9 100644
+--- a/app/pc-admin/src/features/manual-review/ReviewWorkspace.tsx
++++ b/app/pc-admin/src/features/manual-review/ReviewWorkspace.tsx
+@@ -17,7 +17,7 @@ import {PersonalReadMaterial} from '../personal-read/PersonalReadMaterial';
+ import {useEffect,useRef,useState} from 'react';
+ 
+ import {useMutation,useQuery,useQueryClient} from '@tanstack/react-query';
+-import {api,ApiError,errorMessage,unknownCommandMessage} from '../../api/client';
++import {readCurrentItem,isScopeSnapshotChanged,ApiError,errorMessage,unknownCommandMessage} from '../../api/client';
+ import type {Principal,WorkbenchCard} from '../../api/client';
+ import type {CanonicalItem,ReviewReference} from '../../../../../contracts/workbench_review_contracts';
+ import {clearReviewAuthorization,clearSessionAuthorization} from '../../app/authorization';
+@@ -95,8 +95,8 @@ function ReviewForm({principal,item,reviewId,onBlockedChange,expanded,onReadStat
+     const cleaned=await draft.success(commandId,preserve);if(!mounted.current)return;
+     setPending(null);if(!preserve)setValue(emptyReviewInput(reviewId));setState('succeeded');setMessage(label+(preserve?' 较新的未提交选择已保留。':'')+(cleaned?'':' 草稿未能清空：为避免重复提交，暂时只能查看。点击重试。'));
+     const controller=new AbortController();request.current=controller;
+-    try{const current=await reviewApi.detail(reviewId,controller.signal);if(!mounted.current)return;markSelfWrite(principal.principal_id,{kind:current.canonical_item.kind,id:current.canonical_item.id,intakeId:item.intake_id});client.setQueryData(key,current);await api.detail(current.canonical_item.kind,current.canonical_item.id,null,controller.signal);}
+-    catch(error){if(error instanceof ApiError&&[401,403,404].includes(error.status))deny(error);else if(mounted.current)setMessage(previous=>previous+' 当前事项暂未重新读取，请重试读取。');}
++    try{const current=await reviewApi.detail(reviewId,controller.signal);if(!mounted.current)return;markSelfWrite(principal.principal_id,{kind:current.canonical_item.kind,id:current.canonical_item.id,intakeId:item.intake_id});client.setQueryData(key,current);await readCurrentItem(current.canonical_item.kind,current.canonical_item.id,controller.signal);}
++    catch(error){if(error instanceof ApiError&&!isScopeSnapshotChanged(error)&&[401,403,404].includes(error.status))deny(error);else if(mounted.current)setMessage(previous=>previous+' 当前事项暂未重新读取，请重试读取。');}
+     finally{request.current=null;refresh();}
+   };
+   const mutation=useMutation({mutationKey:['manual-review-command',principal.principal_id,item.kind,item.id,reviewId],
+diff --git a/app/pc-admin/src/features/manual-review/use-review-draft.ts b/app/pc-admin/src/features/manual-review/use-review-draft.ts
+index f3e78472..d815973b 100644
+--- a/app/pc-admin/src/features/manual-review/use-review-draft.ts
++++ b/app/pc-admin/src/features/manual-review/use-review-draft.ts
+@@ -1,6 +1,6 @@
+ import {useRef} from 'react';
+ import {useQueryClient} from '@tanstack/react-query';
+-import {api,ApiError} from '../../api/client';
++import {readCurrentItem,isScopeSnapshotChanged,api,ApiError} from '../../api/client';
+ import type {Principal} from '../../api/client';
+ import type {CanonicalItem} from '../../../../../contracts/workbench_review_contracts';
+ import {useAuthorizedDraft} from '../drafts/use-note-draft';
+@@ -35,13 +35,13 @@ export function useReviewDraft({principal,item,reviewId,value,pending,onRestore,
+       stage.current='session';const fresh=await api.bootstrap(signal);client.setQueryData(['session'],fresh);
+       if(fresh.principal_id!==principal.principal_id)throw new DraftError('DRAFT_IDENTITY_CHANGED');
+       if(!fresh.manual_review_enabled||!fresh.manual_review_draft_recovery_enabled)throw new DraftError('DRAFT_DISABLED');
+-      stage.current='item';await api.detail(item.kind,item.id,null,signal);
++      stage.current='item';await readCurrentItem(item.kind,item.id,signal);
+       stage.current='review';const current=await reviewApi.detail(reviewId,signal);client.setQueryData(['manual-review',principal.principal_id,item.kind,item.id,reviewId],current);
+       // A readable terminal Review may still have the immutable UNKNOWN command.
+       return true;
+     },onAuthorityFailure:error=>{
+       if(error instanceof ApiError&&error.status===401)void clearSessionAuthorization(client,principal.principal_id,401,'revoked');
+       else if(error instanceof ApiError&&error.status===403&&stage.current==='session')void clearSessionAuthorization(client,principal.principal_id,403,'revoked');
+-      else if(error instanceof ApiError&&[403,404].includes(error.status))void clearReviewAuthorization(client,principal.principal_id,reviewId,item,error);
++      else if(error instanceof ApiError&&!isScopeSnapshotChanged(error)&&[403,404].includes(error.status))void clearReviewAuthorization(client,principal.principal_id,reviewId,item,error);
+     },onRestore,onOperation,onSensitiveClear});
+ }
+diff --git a/app/pc-admin/src/features/optimistic/undo-actions.ts b/app/pc-admin/src/features/optimistic/undo-actions.ts
+index 3f7579bd..befa1a61 100644
+--- a/app/pc-admin/src/features/optimistic/undo-actions.ts
++++ b/app/pc-admin/src/features/optimistic/undo-actions.ts
+@@ -1,5 +1,5 @@
+ import type {QueryClient} from '@tanstack/react-query';
+-import {api,ApiError,errorMessage,statusLabels,unknownCommandMessage,workbenchTransportWritable} from '../../api/client';
++import {readCurrentItem,api,ApiError,errorMessage,statusLabels,unknownCommandMessage,workbenchTransportWritable} from '../../api/client';
+ import type {BoardColumn,Principal,WorkbenchCard} from '../../api/client';
+ import {closureApi} from '../closure/client';
+ import {decodeFollowCommand} from '../../contracts/workbench-follow-browser-contracts.mjs';
+@@ -42,7 +42,7 @@ export function currentUserDisplayName(principal:Principal,client:QueryClient):s
+ /** Only the current authorized read can identify a competing claimant. */
+ export async function lookupClaimWinnerName(ticketId:string):Promise<string|null>{
+   try{
+-    const detail=await api.detail('ticket',ticketId,null,AbortSignal.timeout(3000));
++    const detail=await readCurrentItem('ticket',ticketId,AbortSignal.timeout(3000));
+     return detail.item.assignee_name?.trim()||detail.responsibility.ticket_assignee_name?.trim()||null;
+   }catch{return null;}
+ }
+@@ -395,7 +395,7 @@ export async function executeFollowUndo({
+   },OPTIMISTIC_UNKNOWN_TIMEOUT_MS);
+ 
+   try{
+-    const detail=await api.detail(requested.kind,requested.id,null,controller.signal);
++    const detail=await readCurrentItem(requested.kind,requested.id,controller.signal);
+     const attention=detail.item.attention;
+     if(!attention)throw new ApiError(403,'WORKBENCH_FOLLOW_DISABLED');
+     if(attention.follow_version!==committedFollowVersion||attention.following===targetFollowing)throw new ApiError(409,'WORKBENCH_FOLLOW_CONFLICT');
+diff --git a/app/pc-admin/src/features/reminders/WorkbenchReminders.tsx b/app/pc-admin/src/features/reminders/WorkbenchReminders.tsx
+index 8d75328a..68e60237 100644
+--- a/app/pc-admin/src/features/reminders/WorkbenchReminders.tsx
++++ b/app/pc-admin/src/features/reminders/WorkbenchReminders.tsx
+@@ -10,7 +10,7 @@ import {useQuery,useQueryClient} from '@tanstack/react-query';
+ import {useLocation,useNavigate} from 'react-router';
+ import {Bell,Volume2,X,ArrowUpRight} from 'lucide-react';
+ import {useUiStore} from '../../app/ui-store';
+-import {api,ApiError,readWorkbench} from '../../api/client';
++import {readCurrentItem,isScopeSnapshotChanged,ApiError,readWorkbench} from '../../api/client';
+ import type {Principal} from '../../api/client';
+ import type {RealtimeView} from '../../realtime/useRealtime';
+ import {clearSessionAuthorization} from '../../app/authorization';
+@@ -71,9 +71,9 @@ export function WorkbenchReminders({principal,realtime,navigationBlocked,desktop
+     // Reuse the original READ seam once per current queued object, at most 40, within this existing refresh.
+     const targets=[...new Map(queue.current.slice(-40).map(item=>[itemKey(item.canonical_item),item.canonical_item])).values()];
+     for(const requested of targets){
+-      try{const detail=await api.detail(requested.kind,requested.id,null,signal);rechecked.push({requested,canonical:{kind:detail.item.kind,id:detail.item.id}});}
++      try{const detail=await readCurrentItem(requested.kind,requested.id,signal);rechecked.push({requested,canonical:{kind:detail.item.kind,id:detail.item.id}});}
+       catch(error){signal.throwIfAborted();if(error instanceof ApiError&&error.status===401)throw error;
+-        if(error instanceof ApiError&&(error.status===403||error.status===404))rechecked.push({requested,canonical:null});
++        if(error instanceof ApiError&&!isScopeSnapshotChanged(error)&&(error.status===403||error.status===404))rechecked.push({requested,canonical:null});
+         // Temporary failure is not evidence of authority loss. Keep that original visual intent, without replaying it.
+       }
+     }
+@@ -108,7 +108,7 @@ export function WorkbenchReminders({principal,realtime,navigationBlocked,desktop
+   },[page.error]);
+   useEffect(()=>client.getQueryCache().subscribe(event=>{
+     const key=event.query.queryKey,error=event.query.state.error;
+-    if(event.type!=='updated'||key[0]!=='reminder-locate'||key[1]!==principal.principal_id||!(error instanceof ApiError)||![403,404].includes(error.status))return;
++    if(event.type!=='updated'||key[0]!=='reminder-locate'||isScopeSnapshotChanged(error)||key[1]!==principal.principal_id||!(error instanceof ApiError)||![403,404].includes(error.status))return;
+     setItems(previous=>previous.filter(item=>item.canonical_item.kind!==key[2]||item.canonical_item.id!==key[3]));closeNotifications();
+   }),[client,principal.principal_id]);
+   useEffect(()=>{
+@@ -163,12 +163,12 @@ export function WorkbenchReminders({principal,realtime,navigationBlocked,desktop
+   },[page.dataUpdatedAt]);
+   const locate=async(item:WorkbenchReminderItem)=>{
+     if(navigationBlocked)return;locateRequest.current?.abort();const epoch=generation.current,abort=new AbortController();locateRequest.current=abort;
+-    try{const detail=await api.detail(item.canonical_item.kind,item.canonical_item.id,null,abort.signal);if(epoch!==generation.current||abort.signal.aborted||blockedNavigation.current)return;
++    try{const detail=await readCurrentItem(item.canonical_item.kind,item.canonical_item.id,abort.signal);if(epoch!==generation.current||abort.signal.aborted||blockedNavigation.current)return;
+       const target=document.querySelector<HTMLElement>('article.ticket-card[data-kind="'+detail.item.kind+'"][data-item-id="'+detail.item.id+'"]');
+       if(target){target.dataset.reminderLocated='true';target.scrollIntoView({block:'nearest',behavior:'auto'});setMessage('已定位当前事项。');}
+       else {const parameters=new URLSearchParams(location.search);parameters.delete('detail');parameters.set('locate','1');
+         void navigate('/items/'+detail.item.kind+'/'+detail.item.id+'?'+parameters);setMessage('正在定位当前事项。');}
+-    }catch(error){if(epoch!==generation.current||abort.signal.aborted)return;if(error instanceof ApiError&&[403,404].includes(error.status)){setItems(previous=>previous.filter(row=>row.reminder_id!==item.reminder_id));closeNotifications();setMessage('该事项当前不可读取，提醒已移除。');}
++    }catch(error){if(epoch!==generation.current||abort.signal.aborted)return;if(error instanceof ApiError&&!isScopeSnapshotChanged(error)&&[403,404].includes(error.status)){setItems(previous=>previous.filter(row=>row.reminder_id!==item.reminder_id));closeNotifications();setMessage('该事项当前不可读取，提醒已移除。');}
+       else if(error instanceof ApiError&&error.status===401)await clearSessionAuthorization(client,principal.principal_id,401,'revoked');else setMessage('本次定位未完成，请重试。');}
+     finally{if(locateRequest.current===abort)locateRequest.current=null;}
+   };
+diff --git a/app/pc-admin/src/features/ticket-waiting/ClosureLinks.tsx b/app/pc-admin/src/features/ticket-waiting/ClosureLinks.tsx
+index b441196e..4540018a 100644
+--- a/app/pc-admin/src/features/ticket-waiting/ClosureLinks.tsx
++++ b/app/pc-admin/src/features/ticket-waiting/ClosureLinks.tsx
+@@ -5,7 +5,7 @@ import {useClosureNavigationBlocked} from './ClosureActions';
+ import {useEffect,useRef,useState} from 'react';
+ import {useLocation,useNavigate} from 'react-router';
+ import {useQueryClient} from '@tanstack/react-query';
+-import {api,ApiError,captureWorkbenchRead,errorMessage} from '../../api/client';
++import {searchCurrentItems,api,ApiError,captureWorkbenchRead,errorMessage} from '../../api/client';
+ import type {Principal} from '../../api/client';
+ import type {WorkbenchSearchCriteria} from '../../../../../contracts/workbench_search_contracts';
+ import {Button} from '../../design/components/Button/Button';
+@@ -20,7 +20,7 @@ export function ClosureOriginalLink({number}:{number:string}){
+  const open=async()=>{
+   if(request.current||blocked)return;const controller=new AbortController(),current=captureWorkbenchRead(controller.signal);request.current=controller;setBusy(true);setMessage('');
+   try{const session=await api.bootstrap(controller.signal);current();const cached=client.getQueryData<Principal>(['session']);if(cached&&cached.principal_id!==session.principal_id)throw new ApiError(401,'WORKBENCH_UNAUTHENTICATED');
+-   const result=await api.search(closureSearchCriteria(number),null,controller.signal,session.csrf_token);current();const item=result.items.find(item=>item.kind==='ticket'&&item.number===number);
++   const result=await searchCurrentItems(closureSearchCriteria(number),controller.signal,session.csrf_token);current();const item=result.items.find(item=>item.kind==='ticket'&&item.number===number);
+    if(!item){setMessage('原单当前不可见或未找到。');return;}void navigate(itemLink(item,location.search),{state:{fromBoard:true}});
+   }catch(error){if(controller.signal.aborted)return;if(error instanceof ApiError&&error.status===401)void clearSessionAuthorization(client,client.getQueryData<Principal>(['session'])?.principal_id,401,'revoked');else setMessage(errorMessage(error));}
+   finally{if(request.current===controller){request.current=null;setBusy(false);}}
+@@ -45,7 +45,7 @@ export function ClosureTicketSearch({principal,subjectId,selected,disabled,onSel
+   if(cached&&q.includes(cached.q)){const needle=q.toLowerCase();show(cached.items.filter(item=>item.number.toLowerCase().includes(needle)||item.title.toLowerCase().includes(needle)));return;}
+   const timer=window.setTimeout(()=>{
+    const controller=new AbortController(),current=captureWorkbenchRead(controller.signal);request.current=controller;setBusy(true);
+-   void api.search(closureSearchCriteria(q),null,controller.signal,principal.csrf_token).then(result=>{current();
++   void searchCurrentItems(closureSearchCriteria(q),controller.signal,principal.csrf_token).then(result=>{current();
+     const found=result.items.filter(item=>item.kind==='ticket'&&item.id!==subjectId&&externalTicketNumber(item.number)).map(item=>({id:item.id,number:item.number,title:item.title,service:item.service??null,column:item.column}));
+     complete.current=result.next_cursor===null?{q,items:found}:null;show(found);
+    }).catch((error:unknown)=>{if(!controller.signal.aborted)setMessage(errorMessage(error));}).finally(()=>{if(request.current===controller){request.current=null;setBusy(false);}});
+diff --git a/app/pc-admin/src/features/web-report/WebReportSection.tsx b/app/pc-admin/src/features/web-report/WebReportSection.tsx
+index f94fe0c0..db74ee54 100644
+--- a/app/pc-admin/src/features/web-report/WebReportSection.tsx
++++ b/app/pc-admin/src/features/web-report/WebReportSection.tsx
+@@ -4,7 +4,7 @@ import {ToastFeedback,useFeedbackState} from '../../app/ToastFeedback';
+ import {DialogAlert,useDialogToast} from '../../app/DialogFeedback';
+ import {useEffect,useRef,useState,useSyncExternalStore} from 'react';
+ import {useQueryClient} from '@tanstack/react-query';
+-import {api,ApiError,captureWorkbenchRead,errorMessage,subscribeWorkbenchTransport,unknownCommandMessage,workbenchTransportWritable} from '../../api/client';
++import {isScopeSnapshotChanged,api,ApiError,captureWorkbenchRead,errorMessage,subscribeWorkbenchTransport,unknownCommandMessage,workbenchTransportWritable} from '../../api/client';
+ import type {Principal} from '../../api/client';
+ import type {WorkbenchMemberProgressInput} from '../../../../../contracts/workbench_web_report_contracts';
+ import {clearItemAuthorization,clearSessionAuthorization} from '../../app/authorization';
+@@ -38,7 +38,7 @@ export function WebReportSection({principal,kind,id,requested,readReady,otherBlo
+  useEffect(()=>{if(view.error instanceof ApiError&&[401,403,404].includes(view.error.status))revokeRead(view.error);},[view.error]);
+  useEffect(()=>{if(view.data&&!view.data.applicable){epoch.current++;request.current?.abort();setSummary('');setEta('');setConfirmed(false);setPending(null);setCapturedVersion(null);setOutcome(receiptId?'unknown':'idle');}},[view.dataUpdatedAt]);
+  // Public-progress input shares the canonical and original-route READ boundary.
+- useEffect(()=>client.getQueryCache().subscribe(event=>{const q=event.query.queryKey,error=event.query.state.error;if(event.type==='updated'&&q[1]===principal.principal_id&&(q[0]==='detail'||q[0]==='web-report')&&(q[2]===kind&&q[3]===id||q[2]===requested.kind&&q[3]===requested.id)&&error instanceof ApiError&&[401,403,404].includes(error.status))clearSensitive();}),[client,principal.principal_id,kind,id,requested.kind,requested.id]);
++ useEffect(()=>client.getQueryCache().subscribe(event=>{const q=event.query.queryKey,error=event.query.state.error;if(event.type==='updated'&&q[1]===principal.principal_id&&(q[0]==='detail'&&!isScopeSnapshotChanged(error)||q[0]==='web-report')&&(q[2]===kind&&q[3]===id||q[2]===requested.kind&&q[3]===requested.id)&&error instanceof ApiError&&[401,403,404].includes(error.status))clearSensitive();}),[client,principal.principal_id,kind,id,requested.kind,requested.id]);
+  const refresh=()=>{void client.invalidateQueries({queryKey:key,exact:true});void client.invalidateQueries({queryKey:['detail',principal.principal_id,kind,id]});void client.invalidateQueries({queryKey:['board',principal.principal_id]});void client.invalidateQueries({queryKey:['ticket-command-context',principal.principal_id,id]});};
+  const settle=()=>{setOutcome('committed');setPending(null);setReceiptId(null);setSummary('');setEta('');setConfirmed(false);setCapturedVersion(null);setChecked(false);setNotice('公开进度已保存，报修人可在页面查看。');setOpen(false);refresh();};
+  async function authorize(signal:AbortSignal,write:boolean){const current=captureWorkbenchRead(signal),fresh=await api.bootstrap(signal);current();if(fresh.principal_id!==principal.principal_id||!fresh.web_reports_enabled)throw new ApiError(401,'AUTHORIZATION_REJECTED');client.setQueryData(['session'],fresh);const detail=await webReportApi.view(kind,id,signal);current();client.setQueryData(key,detail);if(write&&!detail.can_publish_progress)throw new ApiError(403,'WRITE_AUTHORIZATION_REJECTED');return {fresh,detail};}
+diff --git a/app/pc-admin/src/main.tsx b/app/pc-admin/src/main.tsx
+index 17d19186..3c62e4de 100644
+--- a/app/pc-admin/src/main.tsx
++++ b/app/pc-admin/src/main.tsx
+@@ -5,7 +5,7 @@ import {StrictMode} from 'react';
+ import {createRoot} from 'react-dom/client';
+ import {BrowserRouter} from 'react-router';
+ import {MutationCache,QueryCache,QueryClient,QueryClientProvider} from '@tanstack/react-query';
+-import {ApiError,ConfirmedClaimRejection} from './api/client';
++import {ApiError,ConfirmedClaimRejection,isScopeSnapshotChanged} from './api/client';
+ import type {Principal} from './api/client';
+ import {clearSessionAuthorization,clearItemAuthorization,clearReviewAuthorization,clearTicketUnassignView} from './app/authorization';
+ import {attachmentParentDenied} from './features/attachments/client';
+@@ -20,10 +20,24 @@ import './design/motion/controls.css';
+ import './design/components/Popover/details-popover.css';
+ initMotionPreferences();
+ if(import.meta.env.DEV)void import('./design/motion/debug').then(module=>module.installMotionDebug());
++// These query families read board/search projections, the catalog, or canonical item detail.
++const scopeReadFamilies=new Set(['board','detail','workbench-service-catalog','ticket-hover-search','reminder-locate']);
++const scopeRereadMeta=Object.freeze({});
+ let client:QueryClient;
+ const sessionPrincipal=()=>client.getQueryData<Principal>(['session'])?.principal_id;
+ client=new QueryClient({queryCache:new QueryCache({onError(error,query){
+   if(query.queryKey[0]!=='session'&&typeof query.queryKey[1]==='string'&&query.queryKey[1]!==sessionPrincipal())return;
++  if(isScopeSnapshotChanged(error)&&scopeReadFamilies.has(String(query.queryKey[0]))){
++    // ADR-0063 and admin-workbench-architecture §4: keep retry:false. Start a fresh first
++    // page, without a rejected cursor or cached cards, once for this query instance.
++    query.setState({data:undefined,dataUpdatedAt:0});
++    if(query.state.fetchMeta!==scopeRereadMeta){
++      void query.fetch(undefined,{meta:scopeRereadMeta}).catch(()=>{/* QueryCache handles the result. */});
++      // Keep the reason during loading so card fallbacks stay hidden until the read settles.
++      query.setState({fetchFailureReason:error});
++    }
++    return;
++  }
+   if(error instanceof ApiError&&error.status===401)void clearSessionAuthorization(client,sessionPrincipal(),401,'revoked');
+   else if(error instanceof ApiError&&error.status===403&&['session','board','conversations'].includes(String(query.queryKey[0])))void clearSessionAuthorization(client,sessionPrincipal(),403,'revoked');
+   else if(error instanceof ApiError&&[403,404].includes(error.status)){
+diff --git a/app/pc-admin/src/realtime/useRealtime.ts b/app/pc-admin/src/realtime/useRealtime.ts
+index 1890cbdb..3b4ede87 100644
+--- a/app/pc-admin/src/realtime/useRealtime.ts
++++ b/app/pc-admin/src/realtime/useRealtime.ts
+@@ -3,7 +3,7 @@ import {activityTransport,flushActivity} from '../features/activity/client';
+ import {presenceHint} from '../features/activity/presence-store';
+ import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
+ import {useQueryClient} from '@tanstack/react-query';
+-import {api,ApiError,advanceWorkbenchAuthorizationEpoch,setWorkbenchTransportWritable} from '../api/client';
++import {isScopeSnapshotChanged,api,ApiError,advanceWorkbenchAuthorizationEpoch,setWorkbenchTransportWritable} from '../api/client';
+ import type {Principal} from '../api/client';
+ import type {WorkbenchRealtimeStatus} from '../../../../contracts/workbench_realtime_contracts';
+ import {createWorkbenchRealtimeClient} from './workbench-realtime-client.mjs';
+@@ -40,9 +40,9 @@ export function useWorkbenchRealtime(principal:Principal|undefined):RealtimeView
+       };
+       const refresh=()=>{
+         cancel();if(!active||!canRunWorkbenchTransport())return;
+-        void client.invalidateQueries({predicate:query=>isBusinessQuery(query.queryKey,principal.principal_id)&&query.isActive(),refetchType:'active'},{throwOnError:true}).then(()=>{
++        void client.invalidateQueries({predicate:query=>isBusinessQuery(query.queryKey,principal.principal_id)&&query.isActive()&&!isScopeSnapshotChanged(query.state.error),refetchType:'active'},{throwOnError:true}).then(()=>{
+           if(!active)return;retryCount=0;disconnectedAt=null;setView({status:'disabled',lastReadAt:Date.now(),retryCount,disconnectedAt});
+-        }).catch(()=>{if(!active)return;disconnectedAt??=Date.now();report();schedule();});
++        }).catch(error=>{if(!active||isScopeSnapshotChanged(error))return;disconnectedAt??=Date.now();report();schedule();});
+       };
+       const offline=()=>{cancel();disconnectedAt??=Date.now();retryCount=0;report();schedule();};
+       const online=()=>{retryCount=0;refresh();};
+@@ -93,7 +93,7 @@ export function useWorkbenchRealtime(principal:Principal|undefined):RealtimeView
+             signal.removeEventListener('abort',abort);signal.throwIfAborted();
+             setWorkbenchTransportWritable(false);return {available:fresh.realtime_sse_available};
+           }
+-          try{await client.invalidateQueries({predicate:query=>isBusinessQuery(query.queryKey,principal.principal_id)&&query.isActive(),refetchType:'active'},{cancelRefetch:false,throwOnError:false});}
++          try{await client.invalidateQueries({predicate:query=>isBusinessQuery(query.queryKey,principal.principal_id)&&query.isActive()&&!isScopeSnapshotChanged(query.state.error),refetchType:'active'},{cancelRefetch:false,throwOnError:false});}
+           finally{signal.removeEventListener('abort',abort);}
+           signal.throwIfAborted();
+           const failed=client.getQueryCache().findAll({predicate:query=>isBusinessQuery(query.queryKey,principal.principal_id)&&query.isActive()}).find(query=>query.state.status==='error'&&!(query.state.error instanceof ApiError&&[403,404].includes(query.state.error.status)));
+diff --git a/docs/api/README.md b/docs/api/README.md
+index 2414e6ca..484d6182 100644
+--- a/docs/api/README.md
++++ b/docs/api/README.md
+@@ -8,7 +8,7 @@
+ 
+ | HTTP / 错误码 | 适用入口与处理 |
+ | --- | --- |
+-| 403 `P2_016_SCOPE_SNAPSHOT_CHANGED` | 看板、服务目录、事项详情、搜索卡片和人工复核编辑续租在终检时发现角色或处理组变化。可重试，按状态处理的客户端沿用原 403 行为。见[公共约定](conventions.md#请求响应与错误)。 |
++| 403 `P2_016_SCOPE_SNAPSHOT_CHANGED` | 看板、服务目录、事项详情、搜索卡片和人工复核编辑续租在终检时发现角色或处理组变化。PC 保留会话、事项授权及草稿，仅对被拒的卡片或目录查询按当前权限重读一次。见[公共约定](conventions.md#请求响应与错误)。 |
+ 
+ ## 按业务查找
+ 
+diff --git a/docs/api/conventions.md b/docs/api/conventions.md
+index 35481fba..c9a1dbdd 100644
+--- a/docs/api/conventions.md
++++ b/docs/api/conventions.md
+@@ -45,7 +45,7 @@ W 写入要求 `application/json` 对象，32 KiB 上限，URL 2048 bytes。M 
+ | 200 / 201 / 202 | 按模块读取对象；202 表示已受理/入队，不能推断业务处理或外发完成 |
+ | 304 | ETag 命中，无 JSON 正文；使用已有缓存（仅相应详情/时间线接口支持） |
+ | 400 / 413 / 414 / 415 | 输入、长度、Content-Type；修正输入再提交。包括非法看板/详情游标时间（`P2_016_CURSOR_INVALID`）和非字符串 `client_command_id`（`WORKBENCH_IDEMPOTENCY_MISMATCH`），均返回 400（`retryable:false`），不映射为 500/503 |
+-| 403 `P2_016_SCOPE_SNAPSHOT_CHANGED` | 卡片终检时主体、会话和员工准入仍有效，但角色或处理组集合与本次读取的快照不同。错误体为 `retryable:true`，可按当前权限重试。未单独识别该码的客户端沿用原 403 处理。 |
++| 403 `P2_016_SCOPE_SNAPSHOT_CHANGED` | 卡片终检时主体、会话和员工准入仍有效，但角色或处理组集合与本次读取的快照不同。错误体为 `retryable:true`，可按当前权限重试。PC 保留会话、对象授权和草稿，丢弃被拒查询的旧结果，按当前权限重读一次。再次漂移时停在查询错误状态。见 [ADR-0063](../../adr/0063_scope_drift_is_not_authority_loss.md)。 |
+ | 401 / 其他 403 | 真实身份或权限拒绝：无效/过期会话或 Cookie 查询前已停用触发撤销为 `401 WORKBENCH_UNAUTHENTICATED`（已提交撤销后即使审计写入遇暂态故障仍保持明确 401）；Cookie 查询通过后主体停用或无权按路由返回 `403`（`/api/lifecycle/bootstrap` 为 `P2_016_FORBIDDEN`，`/api/workbench/bootstrap` 为 `WORKBENCH_FORBIDDEN`；`GET /api/realtime/events` 若在两次 Cookie 查询之间停用则提交撤销并返回 `401 CONVERSATION_REALTIME_UNAUTHENTICATED`，仅在第二次 Cookie 查询通过后停用/失权返回 `403 CONVERSATION_REALTIME_FORBIDDEN`）；不能以轮询/刷新循环掩盖 |
+ | 404 | 路径不存在、对象不可见或不可用；具体业务中还可能是恢复查询的暂未发现 |
+ | 409 | 版本、动作、幂等内容冲突；重新读取权威状态，不盲造新命令重试 |
+diff --git a/docs/api/endpoint-index.md b/docs/api/endpoint-index.md
+index 40d8aa71..ead7778b 100644
+--- a/docs/api/endpoint-index.md
++++ b/docs/api/endpoint-index.md
+@@ -54,7 +54,7 @@ H5 V2 的 **F** 表示 `FULL_SERVICE_LOOP` 中的 W 成员扩展，与 M 共用
+ 
+ | HTTP / 错误码 | 入口 | 处理 |
+ | --- | --- | --- |
+-| 403 `P2_016_SCOPE_SNAPSHOT_CHANGED` | B01 三列（含空页和已处理计数）、B04 服务目录、B02 详情、WB-T41-Q1/Q2 非空页卡片投影、A01 人工复核字段编辑续租 | `retryable:true`，按状态处理的客户端沿用原 403 行为。 |
++| 403 `P2_016_SCOPE_SNAPSHOT_CHANGED` | B01 三列（含空页和已处理计数）、B04 服务目录、B02 详情、WB-T41-Q1/Q2 非空页卡片投影、A01 人工复核字段编辑续租 | `retryable:true`，PC 保留会话、对象授权及草稿，对卡片和目录查询丢弃旧结果并按当前权限重读一次。 |
+ 
+ ## 工作台REST
+ 
+diff --git a/docs/api/workbench/activity.md b/docs/api/workbench/activity.md
+index e334d731..99ffc7b4 100644
+--- a/docs/api/workbench/activity.md
++++ b/docs/api/workbench/activity.md
+@@ -53,7 +53,7 @@
+ 
+ | HTTP / 错误码 | 字段准入与处理 |
+ | --- | --- |
+-| 403 `P2_016_SCOPE_SNAPSHOT_CHANGED` | `RENEW / EDITING / manual-review` 读取规范事项详情时，最终角色或处理组快照变化，`retryable:true`。本次续租未生效。未识别该码的客户端沿用原 403 处理。复核其他员工的已有租约时，该 403 会移除相应活动提示。 |
++| 403 `P2_016_SCOPE_SNAPSHOT_CHANGED` | `RENEW / EDITING / manual-review` 复核规范事项的人工复核引用时，最终角色或处理组快照变化，`retryable:true`。本次续租未生效。PC 收起此次活动提示，保留会话、事项授权和草稿。复核其他员工的已有租约时，该 403 会移除相应活动提示。 |
+ 
+ 200 返回 `{schema_version:1,accepted:true,expires_epoch_ms:string|null}`；续租返回服务器期限，释放返回 null。400 非法输入；401 认证无效；403 身份／CSRF 或字段编辑权限拒绝；404 不存在／不可读对象共用；503 开关关闭或容量不可用。不能泄漏另一个主体的浏览器注册或目标存在性。
+ 
+diff --git a/docs/api/workbench/board-legal-actions-design.md b/docs/api/workbench/board-legal-actions-design.md
+index dd32c5b3..4d322c33 100644
+--- a/docs/api/workbench/board-legal-actions-design.md
++++ b/docs/api/workbench/board-legal-actions-design.md
+@@ -1,6 +1,6 @@
+ # T42 看板合法动作与本地表单路由
+ 
+-本页涉及的看板和事项详情读取在角色或处理组快照变化时可返回可重试的 403 `P2_016_SCOPE_SNAPSHOT_CHANGED`。按状态处理的客户端沿用各读取入口的 403 行为。见[看板与详情](board.md)。
++本页涉及的看板和事项详情读取在角色或处理组快照变化时可返回可重试的 403 `P2_016_SCOPE_SNAPSHOT_CHANGED`。PC 保留授权和草稿，仅对被拒查询丢弃旧结果并按当前权限重读一次。见[看板与详情](board.md)。
+ 
+ 本页对应 Issue97／WBINT-15 A15。本地隔离实现和定向验证已完成，父原七验收、独立合并及 GitHub 关闭另行执行。功能被测提交 `86190fc4d8fd96a6300d3f4b7c6c19e0638fa662`，MF `4a4d4826870894067e156d313043cc6bd52d72482d54cfb0a65f6c8e9bee9aa3`；文档普通后继不重绑该对象。运行范围和历史失败见 [本票执行记录](../../../plans/admin-workbench-integration/execution/t42.md)。所有持久开关仍默认 false，无真实外部发送或部署。
+ 
+diff --git a/docs/api/workbench/board.md b/docs/api/workbench/board.md
+index b4fb4b0e..42b0d730 100644
+--- a/docs/api/workbench/board.md
++++ b/docs/api/workbench/board.md
+@@ -17,7 +17,7 @@ T42 [合法动作与原表单路由](board-legal-actions-design.md)已完成本
+ 
+ | HTTP / 错误码 | 条件与客户端处理 |
+ | --- | --- |
+-| 403 `P2_016_SCOPE_SNAPSHOT_CHANGED` | 三列看板（含空页和已处理计数）、服务目录及详情在最终 SQL 发现角色或处理组集合变化，且主体、会话和员工准入仍有效。详情在规范路由复核后执行此证明。`retryable:true`。当前 PC 按原 403 行为清理看板／目录的会话或详情对应的事项。 |
++| 403 `P2_016_SCOPE_SNAPSHOT_CHANGED` | 三列看板（含空页和已处理计数）、服务目录及详情在最终 SQL 发现角色或处理组集合变化，且主体、会话和员工准入仍有效。详情在规范路由复核后执行此证明。`retryable:true`。PC 保留会话、事项授权及草稿，仅丢弃被拒查询的旧数据并按当前权限重读一次，连续漂移则显示读取失败。 |
+ 
+ 仅允许表内query，重复参数也拒绝。board列表cursor绑定principal、当前授权范围、column/range/时间窗口；责任查询能力开启时另绑定team/related，切换范围或能力须重置。关注开关false时所有显式scope均拒绝；日期范围与关注开关独立。detail cursor绑定kind/id/at/record_id，访问仍每次授权。权限过滤先于LIMIT；不能用intake卡片旁路读到不可见工单。
+ 
+@@ -104,7 +104,7 @@ WBINT-T14启用时 Detail另含有界 `review_refs:[{id,status,row_version:strin
+ - 无 query/body；未知/重复 query 或 body 拒绝400，其他方法404。成功和错误使用 no-store。
+ - 返回 `{schema_version:1,catalog_version,categories:[{category,category_name_zh,services:[{service_code,name_zh}]}]}`，见 [Schema](../../../contracts/workbench_service_catalog.schema.json)。只包含启用服务及非空大类，不返回别名、责任组、规则或哈希。
+ - 版本/代码最多64字符，名称最多80字符，启用服务总数/大类数组各最多200项，超限或目录不可用为503 `P2_016_ACTION_FAILED`，不截断；无目录时卡片 service 为 null，状态时间仍可读取。身份错误不降级为503。
+-- 前端筛选接入留给后续卡；503时可不显示筛选，401/403仍按原身份处理。只读，无命令、回执、Provider请求或发送，不改变 Ticket 事实和责任。
++- 前端筛选接入留给后续卡；503时可不显示筛选，401 与真实权限拒绝仍按原身份处理，范围漂移按上表重读。只读，无命令、回执、Provider请求或发送，不改变 Ticket 事实和责任。
+ 
+ 
+ 卡11审查终检：看板/详情材料读取及详情规范路由等待结束后，最后一条只读 SQL 将当前有效人员、完整角色/处理组快照、既有真实 Cookie 会话谓词、当前 canonical READ 与来源有效性放在同一快照。退出/物理或空闲到期401，主体失效或失去全部员工角色返回 403 `P2_016_FORBIDDEN`，仍具员工准入的范围变化见上表，事项READ丢失404，规范对象/状态变更409；拒绝不携带旧卡片。来源撤销、保留期或当前判定在等待期间变化时，service为null，内部指纹不对外暴露。目录同样在最后一个只读权限证明通过后同步生成白名单；不重新认证或更新last_seen。来源与授权检查保持集合查询，不增加业务写入、回执或外部请求。
+diff --git a/docs/api/workbench/follow-current-contract.md b/docs/api/workbench/follow-current-contract.md
+index 1b9b284f..7d608ffa 100644
+--- a/docs/api/workbench/follow-current-contract.md
++++ b/docs/api/workbench/follow-current-contract.md
+@@ -1,6 +1,6 @@
+ # T34 当前显式关注合同（2026-10-14）
+ 
+-本页涉及的看板和事项详情读取在角色或处理组快照变化时可返回可重试的 403 `P2_016_SCOPE_SNAPSHOT_CHANGED`。按状态处理的客户端沿用各读取入口的 403 行为。见[看板与详情](board.md)。
++本页涉及的看板和事项详情读取在角色或处理组快照变化时可返回可重试的 403 `P2_016_SCOPE_SNAPSHOT_CHANGED`。PC 保留授权和草稿，仅对被拒查询丢弃旧结果并按当前权限重读一次。见[看板与详情](board.md)。
+ 
+ 本地合成实现与适用定向验证已完成，默认关闭，父级整票验收待定。功能源为 `2ea282127202945ad2021029f39596f14fb12d9d`，tree `9bd0d5ea503bc76da2586d3a35f3a099b82ad533`；当前制品 MF `0ccbfd177005b19a84ef4d4c938b15554a85f4346b7cc1d549cb5182c0e043b8`。这不表示生产授权、真实外发、部署或 Gate。旧设计与下方初次冻结原文保持历史。
+ 
+diff --git a/docs/api/workbench/manual-reports.md b/docs/api/workbench/manual-reports.md
+index 1f36b837..ab7ac3aa 100644
+--- a/docs/api/workbench/manual-reports.md
++++ b/docs/api/workbench/manual-reports.md
+@@ -1,6 +1,6 @@
+ # 电话／现场代录接口（T17 手填、T18 核实选择与 T19 本人处理）
+ 
+-本页涉及的看板和事项详情读取在角色或处理组快照变化时可返回可重试的 403 `P2_016_SCOPE_SNAPSHOT_CHANGED`。按状态处理的客户端沿用各读取入口的 403 行为。见[看板与详情](board.md)。
++本页涉及的看板和事项详情读取在角色或处理组快照变化时可返回可重试的 403 `P2_016_SCOPE_SNAPSHOT_CHANGED`。PC 保留授权和草稿，仅对被拒查询丢弃旧结果并按当前权限重读一次。见[看板与详情](board.md)。
+ 
+ 返回[API 导航](../README.md) · [入口索引](../endpoint-index.md) · [T17 执行记录](../../../plans/admin-workbench-integration/execution/t17.md) · [T18 执行记录](../../../plans/admin-workbench-integration/execution/t18.md) · [T19 执行记录](../../../plans/admin-workbench-integration/execution/t19.md)
+ 
+diff --git a/docs/api/workbench/personal-read.md b/docs/api/workbench/personal-read.md
+index 65a3aaaa..83f094ef 100644
+--- a/docs/api/workbench/personal-read.md
++++ b/docs/api/workbench/personal-read.md
+@@ -53,7 +53,7 @@ Review 原材料与普通详情 REPORT 记录消费精确 read_material。普通
+ 
+ 非 Session 传输未知保留 QueryClient 内 UUID/ref/revision 安全元数据，无正文/凭据明文持久化。下次实际前景观察先 fresh page，再按当前授权核对同一原 UUID receipt，只 GET、不自动重试 POST；跨 Review/Ticket alias 仍按同 principal/ref/revision 找到原意图。上限100，未核对 UNKNOWN 不静默淘汰，容量满暂停新增命令；真实前景核对已提交结果后释放容量。已知结果只清其精确 UUID。
+ 
+-个人已读材料、推进与回执各自核验当前事项 READ。同一页面另行读取看板或详情时，卡片终检可返回可重试的 403 `P2_016_SCOPE_SNAPSHOT_CHANGED`。当前 PC 仍按原 403 行为清理看板会话或详情事项。
++个人已读材料、推进与回执各自核验当前事项 READ。同一页面另行读取看板或详情时，卡片终检可返回可重试的 403 `P2_016_SCOPE_SNAPSHOT_CHANGED`。PC 仅丢弃被拒查询的旧卡片并按当前权限重读一次，保留会话、事项授权和草稿。
+ 
+ 401或可信403 WORKBENCH_CSRF_INVALID 沿原会话/epoch清理；普通对象403/404清当前精确恢复意图和原事项显示，包括 canonical 移动后、初始 fresh page 先失败的时序，保留其它仍获权项目。账号切换取消旧观察、请求和该主体恢复权。personal-read-position 纳入现有 realtime family；迟到成功与403正文在真实新账号显示、旧 signal 已中止的生命周期得到验证，不把静态调度推断替代运行证据。Session继续原 current cursor GET/CAS恢复，不添加个人材料 receipt 路由。
+ 
+diff --git a/docs/api/workbench/search-source-forward.md b/docs/api/workbench/search-source-forward.md
+index 07055cc6..efd668f1 100644
+--- a/docs/api/workbench/search-source-forward.md
++++ b/docs/api/workbench/search-source-forward.md
+@@ -98,7 +98,7 @@ SQL 先得到当前获权且规范去重的全集，再执行条件、keyset 排
+ | `400 P2_016_INPUT_INVALID / P2_016_LIMIT_INVALID / P2_016_CURSOR_INVALID` | 修正输入；游标失效须保留输入并从首页显式重读，不能当无匹配。 |
+ | `400 WORKBENCH_REQUEST_INVALID`、`413 WORKBENCH_REQUEST_TOO_LARGE`、`415 WORKBENCH_CONTENT_TYPE_INVALID` | 沿 W JSON／body 规则修正请求。 |
+ | `401 WORKBENCH_UNAUTHENTICATED / WORKBENCH_AUTH_EXPIRED`、`403 WORKBENCH_FORBIDDEN` | 沿原认证／权限清理；不得保留旧搜索敏感卡片。 |
+-| `403 P2_016_SCOPE_SNAPSHOT_CHANGED` | GET 与只读 POST 的非空页卡片投影终检发现角色或处理组变化，`retryable:true`。未识别该码的客户端沿用原 403 处理。搜索自身的范围、游标和锚点仍按原合同校验。 |
++| `403 P2_016_SCOPE_SNAPSHOT_CHANGED` | GET 与只读 POST 的非空页卡片投影终检发现角色或处理组变化，`retryable:true`。PC 丢弃旧搜索页，按当前权限从首页重读一次，保留会话和草稿。搜索自身的范围、游标和锚点仍按原合同校验。 |
+ | `403 WORKBENCH_ORIGIN_INVALID / WORKBENCH_CSRF_INVALID` | 重新取得合法同源身份与 CSRF，不能绕过读 POST 校验。 |
+ | `404 P2_016_NOT_FOUND` | 新能力关闭或路径／方法不受支持；回到原工作台能力。 |
+ | `429 P2_016_SEARCH_RATE_LIMITED` | `Retry-After: 60`、`retryable:true`；保留输入，等待后明确重读。 |
+diff --git a/docs/api/workbench/source-groups-design.md b/docs/api/workbench/source-groups-design.md
+index e4eddc42..05023025 100644
+--- a/docs/api/workbench/source-groups-design.md
++++ b/docs/api/workbench/source-groups-design.md
+@@ -1,6 +1,6 @@
+ # 管理端来源群名称
+ 
+-本页涉及的看板和事项详情读取在角色或处理组快照变化时可返回可重试的 403 `P2_016_SCOPE_SNAPSHOT_CHANGED`。按状态处理的客户端沿用各读取入口的 403 行为。见[看板与详情](board.md)。
++本页涉及的看板和事项详情读取在角色或处理组快照变化时可返回可重试的 403 `P2_016_SCOPE_SNAPSHOT_CHANGED`。PC 保留授权和草稿，仅对被拒查询丢弃旧结果并按当前权限重读一次。见[看板与详情](board.md)。
+ 
+ 日期：2026-10-07。状态：本地实现，新宿主选项 `sourceGroupDirectoryEnabled` 默认 false；真实库迁移、启用和部署尚未执行。名称由管理员确认，不冒充企业微信自动返回的群名。
+ 
+diff --git a/tests/fixtures/web01-scope-proof.tsx b/tests/fixtures/web01-scope-proof.tsx
+index 4d1b1218..d348ac53 100644
+--- a/tests/fixtures/web01-scope-proof.tsx
++++ b/tests/fixtures/web01-scope-proof.tsx
+@@ -1,11 +1,13 @@
+ import assert from 'node:assert/strict';
+ import {DOMParser} from '@xmldom/xmldom';
++import type {purgeDrafts} from '../../app/pc-admin/src/features/drafts/encrypted-drafts';
+ import {flushSync} from 'react-dom';
+ import {createRoot} from 'react-dom/client';
+ import {MemoryRouter} from 'react-router';
+-import {QueryClientProvider,type QueryClient} from '@tanstack/react-query';
++import {InfiniteQueryObserver,notifyManager,QueryClientProvider,type QueryClient} from '@tanstack/react-query';
+ import {api,ApiError,type BoardColumn,type BoardCompletionRange,type Principal} from '../../app/pc-admin/src/api/client';
+ import {WorkbenchPage} from '../../app/pc-admin/src/app/Workbench';
++import {getHoverItemDeniedStatus} from '../../app/pc-admin/src/features/hover-cards/denied-items';
+ import {useUiStore} from '../../app/pc-admin/src/app/ui-store';
+ 
+ const actor='cccccccc-cccc-4ccc-8ccc-cccccccccccc', id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+@@ -31,6 +33,20 @@ const principal:Principal={
+   incident_candidate_draft_recovery_enabled:false,logout_enabled:false,
+ };
+ 
++// Vite instruments the real purge entry in the fixture bundle, before its first storage operation.
++const purgeObserved=gate();
++const purges:Parameters<typeof purgeDrafts>[0][]=[];
++export function recordDraftPurge(scope:Parameters<typeof purgeDrafts>[0]){
++  purges.push(scope);
++  purgeObserved.open();
++}
++
++function gate(){
++  let open=()=>{};
++  const promise=new Promise<void>(resolve=>{open=resolve;});
++  return {promise,open};
++}
++
+ function Session(){
+   const denied=useUiStore(state=>state.sessionError);
+   return denied?null:<WorkbenchPage principal={principal} realtime={{status:'disabled',lastReadAt:null}}
+@@ -51,6 +67,16 @@ export async function verifyScopeProof(client:QueryClient,moduleUrl:string){
+   Object.defineProperty(doc,'defaultView',{value:view});
+   Object.assign(doc.documentElement,{toggleAttribute:(name:string,on:boolean)=>on?doc.documentElement.setAttribute(name,''):doc.documentElement.removeAttribute(name)});
+   Object.assign(doc,{querySelector:()=>null,querySelectorAll:()=>[]});
++  const drift=code==='P2_016_SCOPE_SNAPSHOT_CHANGED',next=params.get('next');
++  const rejectedKey=route==='board'?board:route==='detail'?detail:catalog;
++  const rereadStarted=gate(),finishReread=gate();
++  const freshCatalog={schema_version:1,catalog_version:'after',categories:[]};
++  const at='2026-11-01 00:00:00';
++  const freshPage={column,items:[],next_cursor:null,range:{mode:range,from:at,until:at,timezone:'Asia/Shanghai'}};
++  const freshDetail={item:{kind:'ticket',id,intake_id:id,column,number:'T-1',title:'重新读取',status:'IN_PROGRESS',
++    priority:null,closure:null,source:'WECOM_DIRECT',source_label:'合成来源',source_group:null,location:null,reporter_name:null,
++    assignee_name:null,review_reason:null,created_at:at,updated_at:at,completed_at:null},records:[],description:null,next_cursor:null,
++    responsibility:{ticket_assignee_name:null,conversation_assignees:[]}};
+   let release=()=>{},calls=0;
+   const pending=new Promise<void>(resolve=>{release=resolve;});
+   const target=route==='catalog'?'/api/workbench/service-catalog':route==='board'?'/api/workbench/board':'/api/workbench/items/ticket/'+id;
+@@ -63,6 +89,14 @@ export async function verifyScopeProof(client:QueryClient,moduleUrl:string){
+     }
+     assert.equal(url.pathname,target);
+     calls++;
++    assert.ok(calls<=2,'scope reread budget');
++    if(drift&&route==='board')assert.equal(url.searchParams.get('cursor'),calls===1?'old-cursor':null);
++    if(calls===2){
++      rereadStarted.open();
++      await finishReread.promise;
++      if(next==='success')return Response.json(route==='board'?freshPage:route==='catalog'?freshCatalog:freshDetail);
++      if(next==='missing')return Response.json({error:{code:'P2_016_NOT_FOUND'}},{status:404});
++    }
+     if(route==='catalog')await pending;
+     return Response.json({error:{code,retryable:code==='P2_016_SCOPE_SNAPSHOT_CHANGED'}},{status:403});
+   };
+@@ -78,6 +112,7 @@ export async function verifyScopeProof(client:QueryClient,moduleUrl:string){
+   });
+   let root:ReturnType<typeof createRoot>|undefined;
+   try{
++    notifyManager.setScheduler(callback=>queueMicrotask(()=>flushSync(callback)));
+     client.setQueryDefaults([],{gcTime:Infinity});
+     for(const key of [detail,command,unrelated])client.setQueryData(key,'cached');
+     client.setQueryData(['session'],principal);
+@@ -91,17 +126,66 @@ export async function verifyScopeProof(client:QueryClient,moduleUrl:string){
+       assert.equal(useUiStore.getState().sessionError,null);
+       assert.deepEqual(errors,[]);
+       release();
+-      const start=performance.now();
+-      while(useUiStore.getState().sessionError===null && performance.now()-start<2000){
+-        await new Promise(resolve=>setTimeout(resolve,10));
+-      }
++    }else if(drift&&route==='board'){
++      // Start with an actual append. Its old pages and cursor must disappear before the fresh first page.
++      client.setQueryData(board,{pages:[{...freshPage,items:[{title:'旧卡片'}],next_cursor:'old-cursor'}],pageParams:[null]});
++      const observer=new InfiniteQueryObserver(client,{queryKey:board,initialPageParam:null as string|null,
++        queryFn:({signal,pageParam})=>api.board(column,range,pageParam,signal),getNextPageParam:page=>page.next_cursor??undefined});
++      await observer.fetchNextPage();
+     }else{
+       const read:(signal:AbortSignal)=>Promise<unknown>=route==='board'?(signal)=>api.board(column,range,null,signal)
+         :(signal)=>api.detail('ticket',id,null,signal);
+       await assert.rejects(client.fetchQuery({queryKey:route==='board'?board:detail,queryFn:({signal})=>read(signal)}),
+         {code,status:403});
+     }
+-    await new Promise(resolve=>setTimeout(resolve,0));
++    if(drift){
++      await rereadStarted.promise;
++      assert.equal(calls,2);
++      assert.equal(client.getQueryState(rejectedKey)?.status,'pending');
++      assert.equal(getHoverItemDeniedStatus(actor,{kind:'ticket',id}),null);
++      assert.equal(client.getQueryData(rejectedKey),undefined,'no stale result while rereading');
++      assert.equal(useUiStore.getState().sessionError,null);
++      assert.deepEqual(client.getQueryData(['session']),principal);
++      assert.equal(client.getQueryData(unrelated),'cached');
++      assert.equal(client.getQueryData(command),'cached','object authority survives drift');
++      assert.deepEqual(purges,[]);
++      const reread=client.getQueryCache().find({queryKey:rejectedKey,exact:true})?.promise;
++      assert.ok(reread);
++      finishReread.open();
++      if(next==='success')await reread;
++      else await assert.rejects(reread,{status:next==='missing'?404:403,code:next==='missing'?'P2_016_NOT_FOUND':code});
++      if(next==='missing')await purgeObserved.promise;
++      flushSync(()=>{});
++      assert.equal(calls,2);
++      assert.equal(useUiStore.getState().sessionError,null);
++      assert.deepEqual(client.getQueryData(['session']),principal);
++      assert.equal(client.getQueryData(unrelated),'cached');
++      if(next==='missing'){
++        assert.equal(route,'detail');
++        assert.equal(getHoverItemDeniedStatus(actor,{kind:'ticket',id}),404);
++        assert.equal(client.getQueryData(command),undefined);
++        assert.deepEqual(purges,[{principal:actor,kind:'ticket',id,reason:'revoked'}]);
++      }else{
++        assert.equal(getHoverItemDeniedStatus(actor,{kind:'ticket',id}),null);
++        assert.deepEqual(purges,[]);
++        assert.equal(client.getQueryData(command),'cached');
++        if(route!=='detail')assert.equal(client.getQueryData(detail),'cached');
++        if(route==='detail')assert.equal(client.getQueryData(board),'cached');
++      }
++      if(next==='success'){
++        assert.equal(client.getQueryState(rejectedKey)?.status,'success');
++        if(route==='board')assert.deepEqual(client.getQueryData(board),{pages:[freshPage],pageParams:[null]});
++        else if(route==='catalog')assert.deepEqual(client.getQueryData(catalog),freshCatalog);
++        else assert.equal(client.getQueryData<typeof freshDetail>(detail)?.item.title,'重新读取');
++      }else{
++        assert.equal(client.getQueryState(rejectedKey)?.status,'error');
++        assert.equal(client.getQueryData(rejectedKey),undefined);
++      }
++      assert.deepEqual(errors.map(err=>[err.status,err.code]),next==='success'?[[403,code]]:
++        [[403,code],next==='missing'?[404,'P2_016_NOT_FOUND']:[403,code]]);
++      return;
++    }
++    await purgeObserved.promise;
+     assert.deepEqual(errors.map(err=>[err.status,err.code]),[[403,code]]);
+     const lost=route!=='detail';
+     assert.equal(useUiStore.getState().sessionError,lost?403:null,route+' '+code+' session cleanup');
+@@ -113,6 +197,7 @@ export async function verifyScopeProof(client:QueryClient,moduleUrl:string){
+     if(route==='catalog')assert.equal(client.getQueryData(catalog),undefined);
+     if(!lost)assert.equal(client.getQueryState(board)?.isInvalidated,true);
+     assert.equal(calls,1);
++    assert.deepEqual(purges,[lost?{principal:actor,reason:'revoked'}:{principal:actor,kind:'ticket',id,reason:'revoked'}]);
+   }finally{
+     try{root?.unmount();}finally{
+       unsubscribe();client.clear();
+diff --git a/tests/web01-workbench.test.mts b/tests/web01-workbench.test.mts
+index d5a36555..2a69a821 100644
+--- a/tests/web01-workbench.test.mts
++++ b/tests/web01-workbench.test.mts
+@@ -198,7 +198,7 @@ test('final card proof classifies the same statement for empty pages, handled co
+ 
+ // Mount WorkbenchPage in ReactDOM. Its visual Shell is a leaf in this unit test.
+ // The production component, hooks, effects, transports and QueryClient run together.
+-test('PC production dispatch applies identical cleanup for both final-proof 403 codes',async t=>{
++test('PC production dispatch preserves authority on scope drift and purges on actual denial',async t=>{
+   const {build}=await import('vite');
+   const {resolve,join}=await import('node:path');
+   const {mkdtemp,writeFile,rm}=await import('node:fs/promises');
+@@ -210,6 +210,14 @@ test('PC production dispatch applies identical cleanup for both final-proof 403
+   const result=await build({root:source,configFile:false,logLevel:'error',
+     plugins:[{name:'workbench-scope-proof-fixture',enforce:'pre',transform(code,rawId){
+       const id=rawId.replaceAll('\\','/');
++      if(id===src+'/features/drafts/encrypted-drafts.ts'){
++        const file=ts.createSourceFile(id,code,ts.ScriptTarget.Latest,true);
++        const body=file.statements.filter(ts.isFunctionDeclaration).find(fn=>fn.name?.text==='purgeDrafts')?.body;
++        assert.ok(body);
++        const start=body.getStart(file)+1;
++        return "import {recordDraftPurge} from '../../../../../tests/fixtures/web01-scope-proof.tsx';\n"+
++          code.slice(0,start)+'recordDraftPurge(filter);'+code.slice(start);
++      }
+       if(id===src+'/app/Workbench.tsx'){
+         const file=ts.createSourceFile(id,code,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
+         const shell=file.statements.filter(ts.isFunctionDeclaration).find(fn=>fn.name?.text==='Shell')?.body;
+@@ -236,9 +244,14 @@ test('PC production dispatch applies identical cleanup for both final-proof 403
+   const bundle=pathToFileURL(modulePath).href;
+   const prior=Object.getOwnPropertyDescriptor(globalThis,'window');
+   t.after(()=>{if(prior)Object.defineProperty(globalThis,'window',prior);else Reflect.deleteProperty(globalThis,'window');});
+-  for(const route of ['board','detail','catalog'])for(const code of ['P2_016_FORBIDDEN','P2_016_SCOPE_SNAPSHOT_CHANGED']){
+-    await t.test(route+' '+code,async()=>{
++  for(const route of ['board','detail','catalog']){
++    const run=async(code:string,next='')=>{
+       Object.defineProperty(globalThis,'window',{configurable:true,value:new EventTarget()});
+-      await import(bundle+'#'+new URLSearchParams({route,code}));});
++      await import(bundle+'#'+new URLSearchParams({route,code,next}));
++    };
++    await t.test(route+' P2_016_FORBIDDEN',{timeout:2000},()=>run('P2_016_FORBIDDEN'));
++    for(const next of ['success','drift',...(route==='detail'?['missing']:[])]){
++      await t.test(route+' scope drift then '+next,{timeout:2000},()=>run('P2_016_SCOPE_SNAPSHOT_CHANGED',next));
++    }
+   }
+ });

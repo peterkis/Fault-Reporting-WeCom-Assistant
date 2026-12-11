@@ -1,0 +1,59 @@
+TAP version 13
+# Subtest: pool guard destroys checked-out clients on real PG18 25P03 and on direct 25P03 query failure
+ok 1 - pool guard destroys checked-out clients on real PG18 25P03 and on direct 25P03 query failure
+  ---
+  duration_ms: 664.023458
+  type: 'test'
+  ...
+# Subtest: HTTP boundary, WeCom cookie auth bootstrap, malformed 400 inputs, and readiness diagnostics on PG18
+    # Subtest: bootstrap cookie-session and staff-principal transient timeouts return 503 retryable while genuine denials stay 401/403
+    ok 1 - bootstrap cookie-session and staff-principal transient timeouts return 503 retryable while genuine denials stay 401/403
+      ---
+      duration_ms: 1350.573667
+      type: 'test'
+      ...
+    # Subtest: SSE pre-stream checks return retryable storage 503 on second cookie lookup and staff lookup transients while keeping genuine 401/403
+    ok 2 - SSE pre-stream checks return retryable storage 503 on second cookie lookup and staff lookup transients while keeping genuine 401/403
+      ---
+      duration_ms: 689.880625
+      type: 'test'
+      ...
+    # Subtest: T41 search principal rechecks propagate classified transient 503 WORKBENCH_STORAGE_FAILED in both phases
+    ok 3 - T41 search principal rechecks propagate classified transient 503 WORKBENCH_STORAGE_FAILED in both phases
+      ---
+      duration_ms: 538.226833
+      type: 'test'
+      ...
+    # Subtest: ordinary Error with WORKBENCH_STORAGE_FAILED/503 from auth port gives 503, typed WorkbenchErrors keep status/code with or without nested 57014, and R-C aggregate cases map to 503/500
+    ok 4 - ordinary Error with WORKBENCH_STORAGE_FAILED/503 from auth port gives 503, typed WorkbenchErrors keep status/code with or without nested 57014, and R-C aggregate cases map to 503/500
+      ---
+      duration_ms: 111.290792
+      type: 'test'
+      ...
+    # Subtest: malformed board/detail cursor timestamp and numeric client_command_id return 400 instead of 500/503
+    ok 5 - malformed board/detail cursor timestamp and numeric client_command_id return 400 instead of 500/503
+      ---
+      duration_ms: 149.874167
+      type: 'test'
+      ...
+    # Subtest: GET /health/ready preserves full readiness object and checks.* on transient failure, SS-010 checkout, Incident 032, and 42P01 control
+    ok 6 - GET /health/ready preserves full readiness object and checks.* on transient failure, SS-010 checkout, Incident 032, and 42P01 control
+      ---
+      duration_ms: 838.984375
+      type: 'test'
+      ...
+    1..6
+ok 2 - HTTP boundary, WeCom cookie auth bootstrap, malformed 400 inputs, and readiness diagnostics on PG18
+  ---
+  duration_ms: 4595.751792
+  type: 'test'
+  ...
+1..2
+# tests 8
+# suites 0
+# pass 8
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 5464.41525

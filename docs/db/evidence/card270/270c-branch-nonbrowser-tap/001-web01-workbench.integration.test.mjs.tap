@@ -1,0 +1,232 @@
+TAP version 13
+# Subtest: WEB01 real HTTP: scope, duplicate review, natural-day completion range, keyset and protected static
+ok 1 - WEB01 real HTTP: scope, duplicate review, natural-day completion range, keyset and protected static
+  ---
+  duration_ms: 1967.189708
+  type: 'test'
+  ...
+# Subtest: WEB01 current communication responsibility excludes a retained assignment after a real topic boundary
+ok 2 - WEB01 current communication responsibility excludes a retained assignment after a real topic boundary
+  ---
+  duration_ms: 961.779667
+  type: 'test'
+  ...
+# Subtest: source group HTTP: ADMIN metadata, scoped group identity, replay, conflict, origin and retention
+ok 3 - source group HTTP: ADMIN metadata, scoped group identity, replay, conflict, origin and retention
+  ---
+  duration_ms: 1078.781833
+  type: 'test'
+  ...
+# {"card11_projection_queries":{"one_card":5,"full_page":5}}
+# Subtest: Card 11 HTTP catalog, source projections, state events and legacy search shape
+ok 4 - Card 11 HTTP catalog, source projections, state events and legacy search shape
+  ---
+  duration_ms: 1160.164291
+  type: 'test'
+  ...
+# Subtest: Card 11 Web explicit selection respects source revocation; unavailable catalog is HTTP 503
+ok 5 - Card 11 Web explicit selection respects source revocation; unavailable catalog is HTTP 503
+  ---
+  duration_ms: 1713.985583
+  type: 'test'
+  ...
+# Subtest: Card 11 preserves terminal Intake detail and resolved Review aliases
+ok 6 - Card 11 preserves terminal Intake detail and resolved Review aliases
+  ---
+  duration_ms: 927.473458
+  type: 'test'
+  ...
+# CARD27A_SYNTHETIC {"states":6,"manual_intake":"DISMISSED","automatic_intake":"DISMISSED","cancelled_reason_note_visible":true,"duplicate_original_available":false,"dismissed_restore":true,"retained_closure_time":true,"post_wait_record_stable":true,"all_group_counts":{"completed":6,"dismissed":5},"pages":6}
+# Subtest: Card 27A closure facts, default groups, date boundaries and list filters share the authorized canonical items
+ok 7 - Card 27A closure facts, default groups, date boundaries and list filters share the authorized canonical items
+  ---
+  duration_ms: 1643.841375
+  type: 'test'
+  ...
+# Subtest: Card 27A review rejects a newly matching prefix or sentinel after a real follow commit
+ok 8 - Card 27A review rejects a newly matching prefix or sentinel after a real follow commit
+  ---
+  duration_ms: 3159.986417
+  type: 'test'
+  ...
+# Subtest: Card 27A review normalizes valid legacy whitespace without changing stored internal facts
+ok 9 - Card 27A review normalizes valid legacy whitespace without changing stored internal facts
+  ---
+  duration_ms: 858.783583
+  type: 'test'
+  ...
+# Subtest: Card 27A review initial ignored closing time is its creation fact, not delayed input time
+ok 10 - Card 27A review initial ignored closing time is its creation fact, not delayed input time
+  ---
+  duration_ms: 807.30075
+  type: 'test'
+  ...
+# Subtest: Card 11 final statement rejects a revoked Principal after source, route or postflight waits
+ok 11 - Card 11 final statement rejects a revoked Principal after source, route or postflight waits
+  ---
+  duration_ms: 0.807292
+  type: 'test'
+  ...
+# WEB01_MANUAL_PROJECTION_CLEANUP {"http_listening":false,"http_connections":0,"sse_clients":0}
+# Subtest: 42A fixture terminal pairs match the stored transition (precision=false, chronological=false)
+ok 12 - 42A fixture terminal pairs match the stored transition (precision=false, chronological=false)
+  ---
+  duration_ms: 796.926042
+  type: 'test'
+  ...
+# WEB01_MANUAL_PROJECTION_CLEANUP {"http_listening":false,"http_connections":0,"sse_clients":0}
+# Subtest: 42A fixture terminal pairs match the stored transition (precision=false, chronological=true)
+ok 13 - 42A fixture terminal pairs match the stored transition (precision=false, chronological=true)
+  ---
+  duration_ms: 792.54225
+  type: 'test'
+  ...
+# WEB01_MANUAL_PROJECTION_CLEANUP {"http_listening":false,"http_connections":0,"sse_clients":0}
+# Subtest: 42A fixture terminal pairs match the stored transition (precision=true, chronological=false)
+ok 14 - 42A fixture terminal pairs match the stored transition (precision=true, chronological=false)
+  ---
+  duration_ms: 784.543083
+  type: 'test'
+  ...
+# WEB01_MANUAL_PROJECTION_CLEANUP {"http_listening":false,"http_connections":0,"sse_clients":0}
+# Subtest: 42A fixture terminal pairs match the stored transition (precision=true, chronological=true)
+ok 15 - 42A fixture terminal pairs match the stored transition (precision=true, chronological=true)
+  ---
+  duration_ms: 828.491834
+  type: 'test'
+  ...
+# WEB01_MANUAL_PROJECTION_CLEANUP {"http_listening":false,"http_connections":0,"sse_clients":0}
+# Subtest: 42A source group expires between board selection and the registered group read
+ok 16 - 42A source group expires between board selection and the registered group read
+  ---
+  duration_ms: 2461.930625
+  type: 'test'
+  ...
+# WEB01_MANUAL_PROJECTION_CLEANUP {"http_listening":false,"http_connections":0,"sse_clients":0}
+# Subtest: 42A Journey reporter expires before the board card read
+ok 17 - 42A Journey reporter expires before the board card read
+  ---
+  duration_ms: 1999.938916
+  type: 'test'
+  ...
+# WEB01_MANUAL_PROJECTION_CLEANUP {"http_listening":false,"http_connections":0,"sse_clients":0}
+# Subtest: 42A Journey reporter expires before the detail card read
+ok 18 - 42A Journey reporter expires before the detail card read
+  ---
+  duration_ms: 2017.073459
+  type: 'test'
+  ...
+# WEB01_MANUAL_PROJECTION_CLEANUP {"http_listening":false,"http_connections":0,"sse_clients":0}
+# Subtest: 42A detail reads bounded review references after the responsibility wait
+ok 19 - 42A detail reads bounded review references after the responsibility wait
+  ---
+  duration_ms: 2020.782417
+  type: 'test'
+  ...
+# WEB01_MANUAL_PROJECTION_CLEANUP {"http_listening":false,"http_connections":0,"sse_clients":0}
+# Subtest: 42A secondary follow anchor expires before related selection
+ok 20 - 42A secondary follow anchor expires before related selection
+  ---
+  duration_ms: 1964.819459
+  type: 'test'
+  ...
+# WEB01_MANUAL_PROJECTION_CLEANUP {"http_listening":false,"http_connections":0,"sse_clients":0}
+# Subtest: 42A secondary follow anchor expires before batch attention
+ok 21 - 42A secondary follow anchor expires before batch attention
+  ---
+  duration_ms: 2011.934958
+  type: 'test'
+  ...
+# WEB01_MANUAL_PROJECTION_CLEANUP {"http_listening":false,"http_connections":0,"sse_clients":0}
+# Subtest: 42A secondary follow anchor expires before single attention
+ok 22 - 42A secondary follow anchor expires before single attention
+  ---
+  duration_ms: 2008.562166
+  type: 'test'
+  ...
+# WEB01_MANUAL_PROJECTION_CLEANUP {"http_listening":false,"http_connections":0,"sse_clients":0}
+# Subtest: Card 42A ticket detail revalidates intake retention during the final read wait
+ok 23 - Card 42A ticket detail revalidates intake retention during the final read wait
+  ---
+  duration_ms: 1971.100083
+  type: 'test'
+  ...
+# WEB01_MANUAL_PROJECTION_CLEANUP {"http_listening":false,"http_connections":0,"sse_clients":0}
+# Subtest: Card 42A ticket detail revalidates message retention during the final read wait
+ok 24 - Card 42A ticket detail revalidates message retention during the final read wait
+  ---
+  duration_ms: 2004.866583
+  type: 'test'
+  ...
+# WEB01_MANUAL_PROJECTION_CLEANUP {"http_listening":false,"http_connections":0,"sse_clients":0}
+# Subtest: Card 42A ticket detail revalidates web retention during the final read wait
+ok 25 - Card 42A ticket detail revalidates web retention during the final read wait
+  ---
+  duration_ms: 2005.807167
+  type: 'test'
+  ...
+# Subtest: Card 11 real Cookie board rejects logout during its read wait
+ok 26 - Card 11 real Cookie board rejects logout during its read wait
+  ---
+  duration_ms: 966.291875
+  type: 'test'
+  ...
+# Subtest: Card 11 real Cookie board rejects physical-expiry during its read wait
+ok 27 - Card 11 real Cookie board rejects physical-expiry during its read wait
+  ---
+  duration_ms: 3927.141875
+  type: 'test'
+  ...
+# Subtest: Card 11 real Cookie detail rejects logout during its read wait
+ok 28 - Card 11 real Cookie detail rejects logout during its read wait
+  ---
+  duration_ms: 865.101875
+  type: 'test'
+  ...
+# Subtest: Card 11 real Cookie detail rejects physical-expiry during its read wait
+ok 29 - Card 11 real Cookie detail rejects physical-expiry during its read wait
+  ---
+  duration_ms: 3910.699083
+  type: 'test'
+  ...
+# Subtest: Card 11 real Cookie catalog rejects logout during its read wait
+ok 30 - Card 11 real Cookie catalog rejects logout during its read wait
+  ---
+  duration_ms: 923.185959
+  type: 'test'
+  ...
+# Subtest: Card 11 real Cookie catalog rejects physical-expiry during its read wait
+ok 31 - Card 11 real Cookie catalog rejects physical-expiry during its read wait
+  ---
+  duration_ms: 3883.102208
+  type: 'test'
+  ...
+# WEB01_MANUAL_PROJECTION_CLEANUP {"http_listening":false,"http_connections":0,"sse_clients":0}
+# Subtest: 42A Follow-enabled Web Review detail denies a binding revoked during projection
+ok 32 - 42A Follow-enabled Web Review detail denies a binding revoked during projection
+  ---
+  duration_ms: 857.830666
+  type: 'test'
+  ...
+# WEB01_MANUAL_PROJECTION_CLEANUP {"http_listening":false,"http_connections":0,"sse_clients":0}
+# Subtest: 42A Follow-enabled Web Review detail denies a binding revoked during final proof
+ok 33 - 42A Follow-enabled Web Review detail denies a binding revoked during final proof
+  ---
+  duration_ms: 865.935625
+  type: 'test'
+  ...
+# Subtest: real cookie classifies role and team changes at each final card proof
+ok 34 - real cookie classifies role and team changes at each final card proof
+  ---
+  duration_ms: 1023.665584
+  type: 'test'
+  ...
+1..34
+# tests 34
+# suites 0
+# pass 34
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 55369.607125

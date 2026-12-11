@@ -198,7 +198,7 @@ test('final card proof classifies the same statement for empty pages, handled co
 
 // Mount WorkbenchPage in ReactDOM. Its visual Shell is a leaf in this unit test.
 // The production component, hooks, effects, transports and QueryClient run together.
-test('PC production dispatch applies identical cleanup for both final-proof 403 codes',async t=>{
+test('PC production dispatch preserves authority on scope drift and purges on actual denial',async t=>{
   const {build}=await import('vite');
   const {resolve,join}=await import('node:path');
   const {mkdtemp,writeFile,rm}=await import('node:fs/promises');
@@ -210,6 +210,14 @@ test('PC production dispatch applies identical cleanup for both final-proof 403 
   const result=await build({root:source,configFile:false,logLevel:'error',
     plugins:[{name:'workbench-scope-proof-fixture',enforce:'pre',transform(code,rawId){
       const id=rawId.replaceAll('\\','/');
+      if(id===src+'/features/drafts/encrypted-drafts.ts'){
+        const file=ts.createSourceFile(id,code,ts.ScriptTarget.Latest,true);
+        const body=file.statements.filter(ts.isFunctionDeclaration).find(fn=>fn.name?.text==='purgeDrafts')?.body;
+        assert.ok(body);
+        const start=body.getStart(file)+1;
+        return "import {recordDraftPurge} from '../../../../../tests/fixtures/web01-scope-proof.tsx';\n"+
+          code.slice(0,start)+'recordDraftPurge(filter);'+code.slice(start);
+      }
       if(id===src+'/app/Workbench.tsx'){
         const file=ts.createSourceFile(id,code,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
         const shell=file.statements.filter(ts.isFunctionDeclaration).find(fn=>fn.name?.text==='Shell')?.body;
@@ -236,9 +244,15 @@ test('PC production dispatch applies identical cleanup for both final-proof 403 
   const bundle=pathToFileURL(modulePath).href;
   const prior=Object.getOwnPropertyDescriptor(globalThis,'window');
   t.after(()=>{if(prior)Object.defineProperty(globalThis,'window',prior);else Reflect.deleteProperty(globalThis,'window');});
-  for(const route of ['board','detail','catalog'])for(const code of ['P2_016_FORBIDDEN','P2_016_SCOPE_SNAPSHOT_CHANGED']){
-    await t.test(route+' '+code,async()=>{
+  for(const route of ['board','detail','catalog']){
+    const run=async(code:string,next='')=>{
       Object.defineProperty(globalThis,'window',{configurable:true,value:new EventTarget()});
-      await import(bundle+'#'+new URLSearchParams({route,code}));});
+      await import(bundle+'#'+new URLSearchParams({route,code,next}));
+    };
+    await t.test(route+' P2_016_FORBIDDEN',{timeout:2000},()=>run('P2_016_FORBIDDEN'));
+    if(route!=='detail')await t.test(route+' 401',{timeout:2000},()=>run('WORKBENCH_UNAUTHENTICATED'));
+    for(const next of ['success','drift','forbidden','unauthenticated',...(route==='detail'?['missing']:[])]){
+      await t.test(route+' scope drift then '+next,{timeout:2000},()=>run('P2_016_SCOPE_SNAPSHOT_CHANGED',next));
+    }
   }
 });

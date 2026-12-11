@@ -1,0 +1,103 @@
+TAP version 13
+# WEB01_MANUAL_PROJECTION_CLEANUP {"http_listening":false,"http_connections":0,"sse_clients":0}
+# Subtest: v2.1 SSE arrival keeps the frozen detail navigation inside the rendered intake group
+ok 1 - v2.1 SSE arrival keeps the frozen detail navigation inside the rendered intake group
+  ---
+  duration_ms: 2069.788792
+  type: 'test'
+  ...
+# WBINT_T17_FIXTURE_BASELINE {"source_stream":"CHANNEL_MESSAGE_INBOX","scanned":15,"inserted":15,"replayed":0,"channel_failures":0,"other_stream_failures":3}
+# Subtest: v2.1 board summary, sorting and intake groups only filter loaded authorized HTTP data
+ok 2 - v2.1 board summary, sorting and intake groups only filter loaded authorized HTTP data
+  ---
+  duration_ms: 4037.591792
+  type: 'test'
+  ...
+# Subtest: v2.1 displayed order drives detail navigation; SSE=false
+ok 3 - v2.1 displayed order drives detail navigation; SSE=false
+  ---
+  duration_ms: 2768.745958
+  type: 'test'
+  ...
+# Subtest: v2.1 displayed order drives detail navigation; SSE=true
+ok 4 - v2.1 displayed order drives detail navigation; SSE=true
+  ---
+  duration_ms: 2767.054875
+  type: 'test'
+  ...
+# WORKBENCH_FILTER_VIEWPORTS {"samples":[{"width":1920,"mode":"board","collapsed":false,"left":1565.444580078125,"right":1646,"toolbarLeft":272,"toolbarRight":1648,"panelOverflow":false,"pageOverflow":false},{"width":1440,"mode":"board","collapsed":false,"left":768,"right":1408,"toolbarLeft":272,"toolbarRight":1408,"panelOverflow":false,"pageOverflow":false},{"width":1280,"mode":"board","collapsed":false,"left":616,"right":1256,"toolbarLeft":264,"toolbarRight":1256,"panelOverflow":false,"pageOverflow":false},{"width":1000,"mode":"board","collapsed":false,"left":328,"right":968,"toolbarLeft":264,"toolbarRight":968,"panelOverflow":false,"pageOverflow":false},{"width":900,"mode":"board","collapsed":false,"left":16,"right":656,"toolbarLeft":16,"toolbarRight":876,"panelOverflow":false,"pageOverflow":false},{"width":600,"mode":"board","collapsed":false,"left":16,"right":576,"toolbarLeft":16,"toolbarRight":576,"panelOverflow":false,"pageOverflow":false},{"width":390,"mode":"board","collapsed":false,"left":16,"right":366,"toolbarLeft":16,"toolbarRight":366,"panelOverflow":false,"pageOverflow":false},{"width":1920,"mode":"search","collapsed":false,"left":1552.970703125,"right":1646,"toolbarLeft":272,"toolbarRight":1648,"panelOverflow":false,"pageOverflow":false},{"width":1440,"mode":"search","collapsed":false,"left":760,"right":1400,"toolbarLeft":272,"toolbarRight":1400,"panelOverflow":false,"pageOverflow":false},{"width":1280,"mode":"search","collapsed":false,"left":608,"right":1248,"toolbarLeft":264,"toolbarRight":1248,"panelOverflow":false,"pageOverflow":false},{"width":1000,"mode":"search","collapsed":false,"left":328,"right":968,"toolbarLeft":264,"toolbarRight":968,"panelOverflow":false,"pageOverflow":false},{"width":900,"mode":"search","collapsed":false,"left":16,"right":656,"toolbarLeft":16,"toolbarRight":876,"panelOverflow":false,"pageOverflow":false},{"width":600,"mode":"search","collapsed":false,"left":16,"right":576,"toolbarLeft":16,"toolbarRight":576,"panelOverflow":false,"pageOverflow":false},{"width":390,"mode":"search","collapsed":false,"left":16,"right":366,"toolbarLeft":16,"toolbarRight":366,"panelOverflow":false,"pageOverflow":false},{"width":1920,"mode":"board","collapsed":true,"left":1381.8377685546875,"right":1462,"toolbarLeft":88,"toolbarRight":1464,"panelOverflow":false,"pageOverflow":false},{"width":1440,"mode":"board","collapsed":true,"left":768,"right":1408,"toolbarLeft":88,"toolbarRight":1408,"panelOverflow":false,"pageOverflow":false},{"width":1280,"mode":"board","collapsed":true,"left":616,"right":1256,"toolbarLeft":80,"toolbarRight":1256,"panelOverflow":false,"pageOverflow":false},{"width":1000,"mode":"board","collapsed":true,"left":328,"right":968,"toolbarLeft":80,"toolbarRight":968,"panelOverflow":false,"pageOverflow":false},{"width":900,"mode":"board","collapsed":true,"left":16,"right":656,"toolbarLeft":16,"toolbarRight":876,"panelOverflow":false,"pageOverflow":false},{"width":600,"mode":"board","collapsed":true,"left":16,"right":576,"toolbarLeft":16,"toolbarRight":576,"panelOverflow":false,"pageOverflow":false},{"width":390,"mode":"board","collapsed":true,"left":16,"right":366,"toolbarLeft":16,"toolbarRight":366,"panelOverflow":false,"pageOverflow":false},{"width":1920,"mode":"search","collapsed":true,"left":1368.9742431640625,"right":1462,"toolbarLeft":88,"toolbarRight":1464,"panelOverflow":false,"pageOverflow":false},{"width":1440,"mode":"search","collapsed":true,"left":760,"right":1400,"toolbarLeft":88,"toolbarRight":1400,"panelOverflow":false,"pageOverflow":false},{"width":1280,"mode":"search","collapsed":true,"left":608,"right":1248,"toolbarLeft":80,"toolbarRight":1248,"panelOverflow":false,"pageOverflow":false},{"width":1000,"mode":"search","collapsed":true,"left":328,"right":968,"toolbarLeft":80,"toolbarRight":968,"panelOverflow":false,"pageOverflow":false},{"width":900,"mode":"search","collapsed":true,"left":16,"right":656,"toolbarLeft":16,"toolbarRight":876,"panelOverflow":false,"pageOverflow":false},{"width":600,"mode":"search","collapsed":true,"left":16,"right":576,"toolbarLeft":16,"toolbarRight":576,"panelOverflow":false,"pageOverflow":false},{"width":390,"mode":"search","collapsed":true,"left":16,"right":366,"toolbarLeft":16,"toolbarRight":366,"panelOverflow":false,"pageOverflow":false}],"screenshots":[{"file":"<tmp>/T/toolbar-filter-ac10fb99-3a37-4ce7-8929-c09ab074b432/filters-board-1920.png","width":1920,"height":900,"sha256":"291f69c4db4508cda729f0895380e1e3d45530b2d5c4d457a92f571f9096a4bd"},{"file":"<tmp>/T/toolbar-filter-ac10fb99-3a37-4ce7-8929-c09ab074b432/filters-board-1440.png","width":1440,"height":900,"sha256":"2d15391d186f2cce3f330eeaff2bc6df66066cd2cd296adb75279109ebc81c63"},{"file":"<tmp>/T/toolbar-filter-ac10fb99-3a37-4ce7-8929-c09ab074b432/filters-board-1280.png","width":1280,"height":900,"sha256":"5bf23f5f3829d5452c7ae0df2ad3a41421aa18bd080817dfffe35b3d12483bb0"},{"file":"<tmp>/T/toolbar-filter-ac10fb99-3a37-4ce7-8929-c09ab074b432/filters-board-900.png","width":900,"height":900,"sha256":"9ff63594530993c5c514c1c41fab61234a73d5f8a59e06b8404dbdf4cce3a3dc"},{"file":"<tmp>/T/toolbar-filter-ac10fb99-3a37-4ce7-8929-c09ab074b432/filters-board-600.png","width":600,"height":900,"sha256":"35710f3bc077e9f863a5298dcd90b97456946f007733d6509b291a1f03ede085"},{"file":"<tmp>/T/toolbar-filter-ac10fb99-3a37-4ce7-8929-c09ab074b432/filters-board-390.png","width":390,"height":900,"sha256":"893d840d7a6f22e80ea9af411f0be0230376b7a97d488a312c68fa374242aebd"},{"file":"<tmp>/T/toolbar-filter-ac10fb99-3a37-4ce7-8929-c09ab074b432/filters-search-1920.png","width":1920,"height":900,"sha256":"99aeafa80e9c7f213c9d7054333eef24bd94e3c5eabf0d0d2d15d00b366bab02"},{"file":"<tmp>/T/toolbar-filter-ac10fb99-3a37-4ce7-8929-c09ab074b432/filters-search-1440.png","width":1440,"height":900,"sha256":"4629ae89f872e03808b41bbe75f867c0c97d9265f36f261b8513f48aba646935"},{"file":"<tmp>/T/toolbar-filter-ac10fb99-3a37-4ce7-8929-c09ab074b432/filters-search-1280.png","width":1280,"height":900,"sha256":"d7b6b7200600199f80f3e5df133e44c58a33a0d6bbdd6ebc4585f2bed07d7eab"},{"file":"<tmp>/T/toolbar-filter-ac10fb99-3a37-4ce7-8929-c09ab074b432/filters-search-900.png","width":900,"height":900,"sha256":"f72b2bdc0c930bed099c3ab81e8d6ad618b1b58b04bdec638f224fdff9f156c9"},{"file":"<tmp>/T/toolbar-filter-ac10fb99-3a37-4ce7-8929-c09ab074b432/filters-search-600.png","width":600,"height":900,"sha256":"c2350008d40b0f4da485374a06c3acd9c1e363ac70c2febeb9ae74f661817d77"},{"file":"<tmp>/T/toolbar-filter-ac10fb99-3a37-4ce7-8929-c09ab074b432/filters-search-390.png","width":390,"height":900,"sha256":"0fe4f51110980265a3e9a62a091dec0ca0729dad01b62c12a0d232b9d96f9d66"}]}
+# Subtest: open workbench filters stay inside content bounds with reachable search and date controls
+ok 5 - open workbench filters stay inside content bounds with reachable search and date controls
+  ---
+  duration_ms: 5885.032334
+  type: 'test'
+  ...
+# WEB01_BROWSER {"api":"REAL_LOOPBACK_HTTP_PG","source_group_command_basis":true,"screenshots":[]}
+# Subtest: source group name editing keeps an exact version basis, reconciles the original unknown command, and fences revoked ADMIN authority
+ok 6 - source group name editing keeps an exact version basis, reconciles the original unknown command, and fences revoked ADMIN authority
+  ---
+  duration_ms: 2532.065583
+  type: 'test'
+  ...
+# Subtest: the default-off source group settings stays closed without requesting directory storage
+ok 7 - the default-off source group settings stays closed without requesting directory storage
+  ---
+  duration_ms: 1267.052958
+  type: 'test'
+  ...
+# WEB01_BROWSER {"api":"REAL_LOOPBACK_HTTP_PG","source_group_directory":true,"screenshots":[{"file":"<tmp>/T/web01-ui-dddf18ef-9fbd-4557-b8d2-0ec4b7e65f11/new-list-1920.png","width":1920,"height":1080,"sha256":"795597dc1ca7d2ebf687531cd74ec549d6fe5b07bb5f7c18310af6097a51bf9e"},{"file":"<tmp>/T/web01-ui-dddf18ef-9fbd-4557-b8d2-0ec4b7e65f11/new-list-900.png","width":900,"height":900,"sha256":"4b566937658413b2fd1d10de141bb557dcb7dd011652067ef4d08c3bb6718f13"}]}
+# Subtest: administrator source group settings searches the real directory across pages and keeps same-name identities separate
+ok 8 - administrator source group settings searches the real directory across pages and keeps same-name identities separate
+  ---
+  duration_ms: 2737.704625
+  type: 'test'
+  ...
+# Subtest: a real object denial clears cached note actions even when the rejection body is unreadable
+ok 9 - a real object denial clears cached note actions even when the rejection body is unreadable
+  ---
+  duration_ms: 1386.913584
+  type: 'test'
+  ...
+# WEB01_BROWSER {"api":"REAL_LOOPBACK_HTTP_PG","ticket_internal_notes":true,"fault":"disconnect","screenshots":[{"file":"<tmp>/T/web01-ui-fbd0bbb7-8a48-45b7-8b83-90ac1a151f82/new-detail-1920.png","width":1920,"height":1080,"sha256":"dded0dadd144f3ea3123392f4a69cabc424412ee5dd392f63d2e54dcfccb32ee"},{"file":"<tmp>/T/web01-ui-fbd0bbb7-8a48-45b7-8b83-90ac1a151f82/new-detail-page-1920.png","width":1920,"height":1080,"sha256":"60c40652beb474655ba2d93dd6c256840199e2315e31092eb3528f1a2b12a82e"}]}
+# Subtest: Ticket internal note production form preserves the original command after disconnect
+ok 10 - Ticket internal note production form preserves the original command after disconnect
+  ---
+  duration_ms: 1815.347125
+  type: 'test'
+  ...
+# WEB01_BROWSER {"api":"REAL_LOOPBACK_HTTP_PG","ticket_internal_notes":true,"fault":"invalid-success","screenshots":[{"file":"<tmp>/T/web01-ui-bd4eeeff-d2e6-4297-9d3d-0a75c1f9eaef/new-detail-1920.png","width":1920,"height":1080,"sha256":"0ab25b89e316c2953ba3e33ccc6c986ee101bad72c586ba6ae3ef30b74676230"},{"file":"<tmp>/T/web01-ui-bd4eeeff-d2e6-4297-9d3d-0a75c1f9eaef/new-detail-page-1920.png","width":1920,"height":1080,"sha256":"60c40652beb474655ba2d93dd6c256840199e2315e31092eb3528f1a2b12a82e"}]}
+# Subtest: Ticket internal note production form preserves the original command after invalid-success
+ok 11 - Ticket internal note production form preserves the original command after invalid-success
+  ---
+  duration_ms: 1926.351375
+  type: 'test'
+  ...
+# Subtest: Ticket note conflict retains input without resending and a later identity rejection clears the session
+ok 12 - Ticket note conflict retains input without resending and a later identity rejection clears the session
+  ---
+  duration_ms: 1528.005
+  type: 'test'
+  ...
+# WEB01_BROWSER {"api":"REAL_LOOPBACK_HTTP_PG","screenshots":[{"file":"<tmp>/T/web01-ui-484aa913-37c9-4dfe-88a8-337629b98ddd/new-board-1920.png","width":1920,"height":1080,"sha256":"dfc2c52bc6eeee3840f48a45f5a7403e48c0415f404eab6b7ee360a861022fc4"},{"file":"<tmp>/T/web01-ui-484aa913-37c9-4dfe-88a8-337629b98ddd/new-board-1280.png","width":1280,"height":900,"sha256":"f85ad6a4933ffc57566d8863f41c820ed2540f9bdc09023014eda677e4564a0e"},{"file":"<tmp>/T/web01-ui-484aa913-37c9-4dfe-88a8-337629b98ddd/new-detail-1920.png","width":1920,"height":1080,"sha256":"cdba20d1e59b45e9c02dd05d78166175465ff024a7f27720967c17672b8afd43"},{"file":"<tmp>/T/web01-ui-484aa913-37c9-4dfe-88a8-337629b98ddd/new-detail-page-1920.png","width":1920,"height":1080,"sha256":"c0b554c6f7dbbb75fae2266d3cfdbe4b807839034ab01accfe9b3fb518bcec77"},{"file":"<tmp>/T/web01-ui-484aa913-37c9-4dfe-88a8-337629b98ddd/new-list-1920.png","width":1920,"height":1080,"sha256":"15524f61624f08054a9167849fb4a29477ba52e1a031038124dd92377c179ce5"},{"file":"<tmp>/T/web01-ui-484aa913-37c9-4dfe-88a8-337629b98ddd/new-list-900.png","width":900,"height":900,"sha256":"a7121db60ba0cc2b60b4252834a706e5f4075bc21d5d2b50868b172575c107b3"},{"file":"<tmp>/T/web01-ui-484aa913-37c9-4dfe-88a8-337629b98ddd/new-detail-900.png","width":900,"height":900,"sha256":"5716cc6349fe55ecf2e043222cbe36c4715dca599fc6129f007e5bcf61104c23"},{"file":"<tmp>/T/web01-ui-484aa913-37c9-4dfe-88a8-337629b98ddd/new-offline-900.png","width":900,"height":900,"sha256":"090a5d3e56d45ec3fba1cf918f510fa2c4dc4042e32fcb917099bf8c79fb6367"},{"file":"<tmp>/T/web01-ui-484aa913-37c9-4dfe-88a8-337629b98ddd/new-board-900.png","width":900,"height":900,"sha256":"8863fb7c0df4711f2dc67869cff622419243f6933787bb15fe095f79f6df305f"}]}
+# Subtest: WEB01 Chromium production bundle reads real HTTP, board/list/detail/back/refresh and denied state
+ok 13 - WEB01 Chromium production bundle reads real HTTP, board/list/detail/back/refresh and denied state
+  ---
+  duration_ms: 5057.032583
+  type: 'test'
+  ...
+# WEB01_BROWSER {"api":"REAL_LOOPBACK_HTTP_PG","source_group_names":true,"screenshots":[{"file":"<tmp>/T/web01-ui-95c03c18-cc8c-4878-be7f-6951682ee4af/new-detail-1920.png","width":1920,"height":1080,"sha256":"29ab5b2d2d7ebbbcf1f252d53db028a01d39996b6d17c41f2887c3ad01ed5744"}]}
+# Subtest: source group administrator edits real HTTP metadata and refreshes card, list and detail
+ok 14 - source group administrator edits real HTTP metadata and refreshes card, list and detail
+  ---
+  duration_ms: 2203.970833
+  type: 'test'
+  ...
+1..14
+# tests 14
+# suites 0
+# pass 14
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 38162.393583

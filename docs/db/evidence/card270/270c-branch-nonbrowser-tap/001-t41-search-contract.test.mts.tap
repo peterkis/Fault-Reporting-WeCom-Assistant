@@ -1,0 +1,76 @@
+TAP version 13
+# Subtest: search canonicalizes complete criteria without treating literal wildcard characters as a pattern
+ok 1 - search canonicalizes complete criteria without treating literal wildcard characters as a pattern
+  ---
+  duration_ms: 0.957
+  type: 'test'
+  ...
+# Subtest: search rejects unknown or duplicate keys, array duplicates, controls and invalid enum instead of silently changing criteria
+ok 2 - search rejects unknown or duplicate keys, array duplicates, controls and invalid enum instead of silently changing criteria
+  ---
+  duration_ms: 0.342583
+  type: 'test'
+  ...
+# Subtest: search bounds limit and opaque cursor separately
+ok 3 - search bounds limit and opaque cursor separately
+  ---
+  duration_ms: 0.125333
+  type: 'test'
+  ...
+# Subtest: closure_kind is optional, closed, round-tripped and bound into canonical search criteria
+ok 4 - closure_kind is optional, closed, round-tripped and bound into canonical search criteria
+  ---
+  duration_ms: 0.252458
+  type: 'test'
+  ...
+# Subtest: B5 custom dates round-trip GET and POST with closure kind while legacy criteria keep their original shape
+ok 5 - B5 custom dates round-trip GET and POST with closure kind while legacy criteria keep their original shape
+  ---
+  duration_ms: 0.444667
+  type: 'test'
+  ...
+# Subtest: B5 custom date guards reject impossible calendars, missing pairs, duplicates and dates on other ranges
+ok 6 - B5 custom date guards reject impossible calendars, missing pairs, duplicates and dates on other ranges
+  ---
+  duration_ms: 0.268916
+  type: 'test'
+  ...
+# Subtest: default board and list decoders preserve closure and grouped counts, with no compatibility query
+ok 7 - default board and list decoders preserve closure and grouped counts, with no compatibility query
+  ---
+  duration_ms: 207.8345
+  type: 'test'
+  ...
+# Subtest: board decoder rejects missing closure or counts, false lifecycle kind, impossible time and private extensions
+ok 8 - board decoder rejects missing closure or counts, false lifecycle kind, impossible time and private extensions
+  ---
+  duration_ms: 143.107625
+  type: 'test'
+  ...
+# Subtest: Card 27B contracts reject the removed cancelled range for board and list
+ok 9 - Card 27B contracts reject the removed cancelled range for board and list
+  ---
+  duration_ms: 1.265916
+  type: 'test'
+  ...
+# Subtest: B5 custom date Schema requires the pair only for custom and keeps response mode consistent
+ok 10 - B5 custom date Schema requires the pair only for custom and keeps response mode consistent
+  ---
+  duration_ms: 1.628083
+  type: 'test'
+  ...
+# Subtest: B5 browser decoder accepts the exact custom half-open window and rejects shifted, mismatched or extended dates
+ok 11 - B5 browser decoder accepts the exact custom half-open window and rejects shifted, mismatched or extended dates
+  ---
+  duration_ms: 137.410125
+  type: 'test'
+  ...
+1..11
+# tests 11
+# suites 0
+# pass 11
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 671.451458

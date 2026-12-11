@@ -1,0 +1,40 @@
+TAP version 13
+# Subtest: T40 a genuine READ team withdrawal during its original table wait resets the stale reminder window
+ok 1 - T40 a genuine READ team withdrawal during its original table wait resets the stale reminder window
+  ---
+  duration_ms: 766.737625
+  type: 'test'
+  ...
+# Subtest: T40 removing the only staff role during its original reminder table wait returns no old canonical item
+ok 2 - T40 removing the only staff role during its original reminder table wait returns no old canonical item
+  ---
+  duration_ms: 539.139958
+  type: 'test'
+  ...
+# Subtest: T40 a team granted immediately before the final facts statement requires a new reminder baseline
+ok 3 - T40 a team granted immediately before the final facts statement requires a new reminder baseline
+  ---
+  duration_ms: 583.823334
+  type: 'test'
+  ...
+# Subtest: T40 official current Cookie logout during the original reminder table wait fences the old response
+ok 4 - T40 official current Cookie logout during the original reminder table wait fences the old response
+  ---
+  duration_ms: 577.1875
+  type: 'test'
+  ...
+# Subtest: T40 a retained Bot item and realtime event physically expire during a real reminder table wait
+ok 5 - T40 a retained Bot item and realtime event physically expire during a real reminder table wait
+  ---
+  duration_ms: 2663.264667
+  type: 'test'
+  ...
+1..5
+# tests 5
+# suites 0
+# pass 5
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 5323.182666
