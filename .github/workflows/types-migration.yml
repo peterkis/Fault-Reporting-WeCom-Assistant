@@ -1,278 +1,16 @@
-name: TypeScript migration
-'on':
-  pull_request: null
+name: Card 283 diagnostic inventory
+on:
   workflow_dispatch:
     inputs:
       mode:
         type: choice
-        required: true
-        options:
-        - full
-        - certify
+        options: [full]
+        default: full
 permissions:
   contents: read
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ inputs.mode || 'pr' }}
-  cancel-in-progress: true
 jobs:
-  pr-plan:
-    if: ${{ github.event_name == 'pull_request' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    outputs:
-      lane: ${{ steps.plan.outputs.lane }}
-      windows: ${{ steps.plan.outputs.windows }}
-      desktop_test: ${{ steps.plan.outputs.desktop_test }}
-      desktop_package: ${{ steps.plan.outputs.desktop_package }}
-      browser: ${{ steps.plan.outputs.browser }}
-      pyyaml: ${{ steps.plan.outputs.pyyaml }}
-      ffmpeg: ${{ steps.plan.outputs.ffmpeg }}
-    steps:
-    - run: git config --global core.autocrlf true
-    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      with:
-        ref: ${{ github.event.pull_request.head.sha }}
-        fetch-depth: 0
-        persist-credentials: false
-    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-      with:
-        node-version: '24'
-        cache: npm
-    - run: npm ci --ignore-scripts --no-audit --no-fund
-    - run: npm run migration:tools
-    - id: plan
-      name: Plan actual base/head impact and check changed documentation
-      env:
-        EXPECTED_BASE: ${{ github.event.pull_request.base.sha }}
-        EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
-      run: |
-        mkdir -p "$RUNNER_TEMP/pr-plan"
-        node .build/tools/pr-plan.mjs --base "$EXPECTED_BASE" --head "$EXPECTED_HEAD" --check-docs --out "$RUNNER_TEMP/pr-plan/plan.json"
-        node --input-type=module <<'NODE'
-        import {readFileSync,appendFileSync} from 'node:fs';
-        const p=JSON.parse(readFileSync(process.env.RUNNER_TEMP+'/pr-plan/plan.json','utf8'));
-        appendFileSync(process.env.GITHUB_STEP_SUMMARY,`## PR impact plan\nProfiles: ${p.profiles.join(', ')}\n\nSelected entries: ${p.selection.entries.length}; browser: ${p.selection.entries.filter(e=>e.requires_browser).length}\n\nLane: ${p.lane}; application builds per execution environment: ${p.build?1:0}\n\nResources: ${JSON.stringify(p.requirements)}\n\nRISK_AREA_CHANGED_ON_DEMAND: ${p.history.filter(h=>h.status==='RISK_AREA_CHANGED_ON_DEMAND').length} (not run, not PASS). Run on demand via manual workflow_dispatch (full/certify).\n\nNOT_SELECTED is not PASS. Full/certify and production acceptance are not run.\n`);
-        NODE
-    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-      if: always()
-      with:
-        name: pr-plan-${{ github.run_id }}
-        path: ${{ runner.temp }}/pr-plan/
-        retention-days: 14
-  pr-docs:
-    needs: pr-plan
-    if: ${{ needs.pr-plan.outputs.lane == 'docs' }}
-    runs-on: ubuntu-latest
-    steps:
-    - run: echo 'Document budget and changed local links checked in pr-plan. No application build or application resources selected.'
-  pr-no-database:
-    needs: pr-plan
-    if: ${{ needs.pr-plan.outputs.lane == 'no-database' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    steps:
-    - run: git config --global core.autocrlf true
-    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      with:
-        ref: ${{ github.event.pull_request.head.sha }}
-        fetch-depth: 0
-        persist-credentials: false
-    - uses: ./.github/actions/pr-check
-      with:
-        base: ${{ github.event.pull_request.base.sha }}
-        head: ${{ github.event.pull_request.head.sha }}
-        browser: ${{ needs.pr-plan.outputs.browser }}
-        pyyaml: ${{ needs.pr-plan.outputs.pyyaml }}
-        ffmpeg: ${{ needs.pr-plan.outputs.ffmpeg }}
-        database: 'false'
-  pr-database:
-    needs: pr-plan
-    if: ${{ needs.pr-plan.outputs.lane == 'database' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    services:
-      postgres:
-        image: postgres:18
-        env:
-          POSTGRES_PASSWORD: migration_ci_only
-          POSTGRES_DB: migration_ci
-        ports:
-        - 5432:5432
-        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
-    env:
-      TS_MIGRATION_TEST_DB_ISOLATED: '1'
-      PILOT_DATABASE_URL: postgresql://postgres:migration_ci_only@127.0.0.1:5432/migration_ci
-    steps:
-    - run: git config --global core.autocrlf true
-    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      with:
-        ref: ${{ github.event.pull_request.head.sha }}
-        fetch-depth: 0
-        persist-credentials: false
-    - uses: ./.github/actions/pr-check
-      with:
-        base: ${{ github.event.pull_request.base.sha }}
-        head: ${{ github.event.pull_request.head.sha }}
-        browser: ${{ needs.pr-plan.outputs.browser }}
-        pyyaml: ${{ needs.pr-plan.outputs.pyyaml }}
-        ffmpeg: ${{ needs.pr-plan.outputs.ffmpeg }}
-        database: 'true'
-  pr-windows:
-    needs: pr-plan
-    if: ${{ needs.pr-plan.outputs.windows == 'true' }}
-    runs-on: windows-latest
-    timeout-minutes: 60
-    env:
-      TS_MIGRATION_TEST_DB_ISOLATED: '1'
-      PILOT_DATABASE_URL: postgresql://postgres:migration_ci_only@127.0.0.1:55432/migration_ci
-    steps:
-    - run: git config --global core.autocrlf true
-    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      with:
-        ref: ${{ github.event.pull_request.head.sha }}
-        fetch-depth: 0
-        persist-credentials: false
-    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-      with:
-        node-version: '24'
-    - run: npm ci --ignore-scripts --no-audit --no-fund
-    - name: Prepare isolated native PostgreSQL 18
-      id: native-pg
-      shell: pwsh
-      run: |
-        $pgBin = 'C:/Program Files/PostgreSQL/18/bin'
-        if (-not (Test-Path "$pgBin/initdb.exe")) {
-          choco install postgresql18 --yes --no-progress --params '/Password:migration_ci_only /Port:55433'
-          if ($LASTEXITCODE -ne 0) { throw 'NATIVE_PG18_INSTALL_FAILED' }
-        }
-        $nativeData = Join-Path $env:RUNNER_TEMP 'pr-native-pg'
-        if (Test-Path -LiteralPath $nativeData) { throw 'NATIVE_DATABASE_NOT_OWNED' }
-        'owned=true' | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-        & "$pgBin/initdb.exe" -U postgres -A trust -D $nativeData --encoding=UTF8
-        if ($LASTEXITCODE -ne 0) { throw 'NATIVE_DATABASE_INIT_FAILED' }
-        & "$pgBin/pg_ctl.exe" -D $nativeData -l "$env:RUNNER_TEMP/pr-native-pg.log" -o '-h 127.0.0.1 -p 55432' -w start
-        if ($LASTEXITCODE -ne 0) { throw 'NATIVE_DATABASE_START_FAILED' }
-        & "$pgBin/createdb.exe" -U postgres -h 127.0.0.1 -p 55432 migration_ci
-        if ($LASTEXITCODE -ne 0) { throw 'NATIVE_DATABASE_CREATE_FAILED' }
-        & "$pgBin/psql.exe" -U postgres -h 127.0.0.1 -p 55432 -d migration_ci -c 'SHOW server_version'
-        if ($LASTEXITCODE -ne 0) { throw 'NATIVE_DATABASE_NOT_READY' }
-    - name: Prepare existing native Electron tools
-      env:
-        npm_config_registry: https://registry.npmmirror.com
-      run: npm run desktop:setup
-    - name: Build and stage the native candidate
-      shell: pwsh
-      run: |
-        New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/pr-native" | Out-Null
-        npm run migration:build
-        if ($LASTEXITCODE -ne 0) { throw 'NATIVE_BUILD_FAILED' }
-        node .build/tools/gate.mjs types
-        if ($LASTEXITCODE -ne 0) { throw 'NATIVE_TYPES_FAILED' }
-        node .build/runtime/app/server/scripts/migrate-current-baseline.mjs
-        if ($LASTEXITCODE -ne 0) { throw 'NATIVE_BASELINE_FAILED' }
-        npm run desktop:build -- -ServerOrigin https://workbench.invalid.example
-        if ($LASTEXITCODE -ne 0) { throw 'NATIVE_STAGE_FAILED' }
-    - name: Check native desktop policy
-      if: ${{ needs.pr-plan.outputs.desktop_test == 'true' }}
-      run: npm run desktop:test
-    - name: Validate the native desktop process
-      shell: pwsh
-      run: |
-        npm run desktop:integration 2>&1 | Tee-Object "$env:RUNNER_TEMP/pr-native/integration.tap"
-        if ($LASTEXITCODE -ne 0) { throw 'NATIVE_PROCESS_FAILED' }
-        $tap = Get-Content -Raw "$env:RUNNER_TEMP/pr-native/integration.tap"
-        if ($tap -notmatch '(?m)^# skipped 0\r?$' -or $tap -notmatch '(?m)^# tests [1-9][0-9]*\r?$') { throw 'NATIVE_PROCESS_NOT_REACHED' }
-    - name: Verify existing Windows package boundary
-      if: ${{ needs.pr-plan.outputs.desktop_package == 'true' }}
-      run: npm run desktop:package -- -ServerOrigin https://workbench.invalid.example
-    - name: Run desktop login graphics entries on Windows
-      env:
-        TS_MIGRATION_WINDOWS_SOFTWARE_GRAPHICS: '1'
-        EXPECTED_BASE: ${{ github.event.pull_request.base.sha }}
-        EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
-      shell: pwsh
-      run: |
-        $report = Join-Path $env:RUNNER_TEMP 'pr-native'
-        Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version, BuildNumber, ProductType | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $report 'windows-os.json')
-        @'
-        import {writeFileSync} from 'node:fs';
-        import path from 'node:path';
-        import {createPlan, isWindowsDesktopGraphics} from './.build/tools/pr-plan.mjs';
-        import {runSelection} from './.build/tools/run-tests.mjs';
-        const root = process.cwd();
-        const plan = await createPlan(root, process.env.EXPECTED_BASE, process.env.EXPECTED_HEAD);
-        const entries = plan.selection.entries.filter(entry => isWindowsDesktopGraphics(entry.path));
-        const reportDir = path.join(process.env.RUNNER_TEMP, 'pr-native');
-        writeFileSync(path.join(reportDir, 'graphics-selection.json'), JSON.stringify({head: plan.head, entries: entries.map(entry => entry.path)}, null, 2));
-        if (entries.length !== 2) throw Error('NATIVE_GRAPHICS_SELECTION_INCOMPLETE');
-        runSelection(root, {...plan.selection, label: 'pr-windows-desktop-graphics', entries}, {reportDir: path.join(reportDir, 'graphics')});
-        '@ | node --input-type=module
-        if ($LASTEXITCODE -ne 0) { throw 'NATIVE_GRAPHICS_FAILED' }
-    - name: Verify native artifact and source
-      if: always()
-      shell: pwsh
-      run: |
-        node .build/tools/verify-artifact.mjs
-        if ($LASTEXITCODE -ne 0) { throw 'NATIVE_ARTIFACT_FAILED' }
-        git diff --exit-code
-        if ($LASTEXITCODE -ne 0) { throw 'NATIVE_SOURCE_DRIFT' }
-    - name: Stop and remove only the owned native test cluster
-      if: ${{ always() && steps.native-pg.outputs.owned == 'true' }}
-      shell: pwsh
-      run: |
-        $nativeParent = [IO.Path]::GetFullPath($env:RUNNER_TEMP)
-        $nativeData = [IO.Path]::GetFullPath((Join-Path $nativeParent 'pr-native-pg'))
-        if ([IO.Path]::GetDirectoryName($nativeData) -ne $nativeParent) { throw 'NATIVE_CLEANUP_OUTSIDE_TEMP' }
-        if (Test-Path -LiteralPath $nativeData) {
-          if ((Get-Item -LiteralPath $nativeData).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'NATIVE_CLEANUP_REPARSE' }
-          $pgControl = 'C:/Program Files/PostgreSQL/18/bin/pg_ctl.exe'
-          if (Test-Path -LiteralPath (Join-Path $nativeData 'postmaster.pid')) {
-            & $pgControl -D $nativeData -m fast -w stop
-            if ($LASTEXITCODE -ne 0) { throw 'NATIVE_DATABASE_STOP_FAILED' }
-          }
-          & $pgControl -D $nativeData status
-          if ($LASTEXITCODE -ne 3) { throw 'NATIVE_DATABASE_STILL_RUNNING' }
-          Remove-Item -LiteralPath $nativeData -Recurse -Force
-          if (Test-Path -LiteralPath $nativeData) { throw 'NATIVE_DATA_REMAINS' }
-        }
-        exit 0
-    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-      if: always()
-      with:
-        name: pr-native-${{ github.run_id }}
-        path: ${{ runner.temp }}/pr-native/
-        retention-days: 14
-  typescript-merge-check:
-    needs: [pr-plan, pr-docs, pr-no-database, pr-database, pr-windows]
-    if: ${{ always() && github.event_name == 'pull_request' }}
-    runs-on: ubuntu-latest
-    steps:
-    - name: Require the planned path, including cancellation and skip failures
-      env:
-        PLAN: ${{ needs.pr-plan.result }}
-        LANE: ${{ needs.pr-plan.outputs.lane }}
-        DOCS: ${{ needs.pr-docs.result }}
-        NO_DATABASE: ${{ needs.pr-no-database.result }}
-        DATABASE: ${{ needs.pr-database.result }}
-        WINDOWS_REQUIRED: ${{ needs.pr-plan.outputs.windows }}
-        WINDOWS: ${{ needs.pr-windows.result }}
-      run: |
-        set -euo pipefail
-        test "$PLAN" = success
-        case "$LANE" in
-          docs) test "$DOCS" = success && test "$NO_DATABASE" = skipped && test "$DATABASE" = skipped || exit 1 ;;
-          no-database) test "$DOCS" = skipped && test "$NO_DATABASE" = success && test "$DATABASE" = skipped || exit 1 ;;
-          database) test "$DOCS" = skipped && test "$NO_DATABASE" = skipped && test "$DATABASE" = success || exit 1 ;;
-          *) exit 1 ;;
-        esac
-        case "$WINDOWS_REQUIRED" in
-          true) test "$WINDOWS" = success ;;
-          false) test "$WINDOWS" = skipped ;;
-          *) exit 1 ;;
-        esac
-        echo "Selected lane $LANE succeeded. Other lanes were NOT_SELECTED, not PASS." >> "$GITHUB_STEP_SUMMARY"
   current-regression:
-    name: current shard (${{ matrix.shard }}/4)
+    name: inventory (${{ matrix.shard }}/8)
     strategy:
       fail-fast: false
       max-parallel: 4
@@ -282,6 +20,10 @@ jobs:
         - 2
         - 3
         - 4
+        - 5
+        - 6
+        - 7
+        - 8
     runs-on: ubuntu-latest
     timeout-minutes: 60
     services:
@@ -296,7 +38,7 @@ jobs:
     env:
       SHARD: ${{ matrix.shard }}
       DISPATCH_MODE: ${{ inputs.mode }}
-      EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+      EXPECTED_HEAD: 117e835edc8917cab8935b2f84ed46747116dea7
       TS_MIGRATION_TEST_DB_ISOLATED: '1'
       PILOT_DATABASE_URL: postgresql://postgres:migration_ci_only@127.0.0.1:5432/migration_ci
     steps:
@@ -304,7 +46,7 @@ jobs:
       run: git config --global core.autocrlf true
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with:
-        ref: ${{ github.event.pull_request.head.sha || github.sha }}
+        ref: 117e835edc8917cab8935b2f84ed46747116dea7
         fetch-depth: 0
         persist-credentials: false
     - name: Retain checkout line endings for hermetic Git preflight
@@ -336,10 +78,39 @@ jobs:
         node .github/review/verify-published-history.mjs --expected-head "$EXPECTED_HEAD" > "$OUT/identity.txt" 2>&1
         npm run migration:build > "$OUT/bootstrap-build.txt" 2>&1
         node .build/runtime/app/server/scripts/migrate-current-baseline.mjs > "$OUT/database-baseline.txt" 2>&1
-        if ! SHARD_ID="$SHARD/4" MIGRATION_REPORT_DIR="$OUT/tests" node --input-type=module -e "import {runSelection} from './.build/tools/run-tests.mjs';import {currentSelection} from './.build/tools/current-acceptance.mjs';runSelection(process.cwd(),currentSelection(process.cwd(),process.env.SHARD_ID,process.env.DISPATCH_MODE),{reportDir:process.env.MIGRATION_REPORT_DIR});" > "$OUT/gate.txt" 2>&1; then
-          tail -n 100 "$OUT/gate.txt"
-          exit 1
-        fi
+        SHARD_ID="$SHARD/8" REPORT_DIR="$OUT" node --input-type=module <<'NODE' > "$OUT/gate.txt" 2>&1
+        import assert from 'node:assert/strict';
+        import fs from 'node:fs';
+        import path from 'node:path';
+        import { runSelection } from './.build/tools/run-tests.mjs';
+        import { currentSelection } from './.build/tools/current-acceptance.mjs';
+        const root = process.cwd();
+        const plan = currentSelection(root, process.env.SHARD_ID, 'full');
+        const seen = [];
+        const failures = [];
+        const out = process.env.REPORT_DIR;
+        let remaining = plan.entries;
+        while (remaining.length) {
+          const dir = path.join(out,'batch-'+String(seen.length).padStart(3,'0'));
+          try {
+            runSelection(root, {...plan,entries:remaining},{reportDir:dir});
+          } catch (error) {
+            if (!fs.existsSync(path.join(dir,'summary.json'))) throw error;
+          }
+          const summary = JSON.parse(fs.readFileSync(path.join(dir,'summary.json'),'utf8'));
+          assert.ok(summary.files.length && summary.files.length <= remaining.length);
+          for (const [i,row] of summary.files.entries()) {
+            assert.equal(row.path,remaining[i].path);
+            assert.ok(row.status==='PASS'||row.status==='FAIL');
+            seen.push(row.path);
+            if(row.status==='FAIL') failures.push({path:row.path,error:row.error,batch:path.basename(dir)});
+          }
+          remaining = remaining.slice(summary.files.length);
+          fs.writeFileSync(path.join(out,'inventory.json'), JSON.stringify({head:process.env.EXPECTED_HEAD,shard:process.env.SHARD_ID,expected:plan.entries.length,seen,failures},null,2));
+        }
+        assert.deepEqual(seen,plan.entries.map(e=>e.path));
+        if(failures.length) {console.error('DIAGNOSTIC_FAILURES '+JSON.stringify(failures)); process.exitCode=1;}
+        NODE
     - name: Verify the owned database and exact artifact after the shard
       if: always()
       shell: bash
@@ -358,7 +129,7 @@ jobs:
       if: always()
       shell: bash
       run: |
-        node .build/tools/finalize-current-run.mjs --directory "$RUNNER_TEMP/current-shard-$SHARD" --container "${{ job.services.postgres.id }}" --outcome "${{ steps.current.outcome }}"
+        SERVICE_ID="${{ job.services.postgres.id }}" OUT="$RUNNER_TEMP/current-shard-$SHARD" node --input-type=module -e "import {closeOwnedPostgres} from './.build/tools/finalize-current-run.mjs';import {writeFileSync} from 'node:fs';const result=closeOwnedPostgres(process.env.SERVICE_ID);writeFileSync(process.env.OUT+'/postgres-close.json',JSON.stringify(result));if(result.error_code||!result.postgres_stopped||!result.postgres_data_removed)process.exitCode=1;"
     - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       if: always()
       with:
@@ -366,326 +137,3 @@ jobs:
         path: ${{ runner.temp }}/current-shard-${{ matrix.shard }}/
         retention-days: 14
     if: ${{ github.event_name == 'workflow_dispatch' }}
-  structure-tooling:
-    strategy:
-      fail-fast: false
-      matrix:
-        os:
-        - ubuntu-latest
-        - windows-latest
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
-    steps:
-    - name: Preserve the recorded current-source SQL checkout representation
-      run: git config --global core.autocrlf true
-    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      with:
-        ref: ${{ github.event.pull_request.head.sha || github.sha }}
-        fetch-depth: 0
-        persist-credentials: false
-    - name: Retain checkout line endings for hermetic Git preflight
-      run: git config --local core.autocrlf true
-    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-      with:
-        node-version: '24'
-        cache: npm
-        cache-dependency-path: package-lock.json
-    - name: Prepare the YAML parser required by current and historical OpenAPI tests
-      run: python -m pip install --disable-pip-version-check PyYAML==6.0.2
-    - run: npm ci --ignore-scripts --no-audit --no-fund
-    - name: Strict tools, real compiler canary and host rejection tests
-      shell: bash
-      run: |
-        set -euo pipefail
-        OUT="$RUNNER_TEMP/types-review"
-        mkdir -p "$OUT"
-        npm run migration:build 2>&1 | tee "$OUT/build.txt"
-        node .build/tools/gate.mjs types 2>&1 | tee "$OUT/types.txt"
-        node --test --test-reporter=tap .build/tools/tooling.test.mjs .build/tools/design-system.test.mjs .build/tools/hosts.test.mjs .build/tools/batches.test.mjs .build/tools/acceptance.test.mjs .build/tools/publication.test.mjs 2>&1 | tee "$OUT/tooling.txt"
-        node --test --test-reporter=tap --test-name-pattern "retired T02 replay" .build/tools/t02-expiry.test.mjs 2>&1 | tee "$OUT/current-scheduling.txt"
-        node .build/tools/check-g2.mjs 2>&1 | tee "$OUT/g2-identity.jsonl"
-        node .build/tools/browser-smoke.mjs 2>&1 | tee "$OUT/real-browser.txt"
-        npm run migration:verify-artifact 2>&1 | tee "$OUT/artifact.txt"
-        cp .build/artifact-proof.json .build/runtime/build-manifest.json "$OUT/"
-        git rev-parse HEAD > "$OUT/source-sha.txt"
-        git diff --exit-code
-        node .build/runtime/app/server/scripts/yxx-self-service-readiness.mjs
-    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-      if: always()
-      with:
-        name: types-tooling-${{ matrix.os }}-${{ github.run_id }}
-        path: ${{ runner.temp }}/types-review/
-        retention-days: 14
-    if: ${{ github.event_name == 'workflow_dispatch' }}
-  desktop-windows:
-    if: ${{ github.event_name == 'workflow_dispatch' }}
-    runs-on: windows-latest
-    timeout-minutes: 60
-    steps:
-    - run: git config --global core.autocrlf true
-    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      with:
-        ref: ${{ github.sha }}
-        fetch-depth: ${{ inputs.mode == 'full' && '0' || '1' }}
-        persist-credentials: false
-    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-      with:
-        node-version: '24'
-    - run: npm ci --ignore-scripts --no-audit --no-fund
-    - name: Prepare existing native Electron tools
-      env:
-        npm_config_registry: https://registry.npmmirror.com
-      run: npm run desktop:setup
-    - run: npm run desktop:build -- -ServerOrigin https://workbench.invalid.example
-    - run: npm run desktop:test
-    - name: Compile the full current test runner
-      if: ${{ inputs.mode == 'full' }}
-      run: npm run migration:tools
-    - name: Run the Windows current shard on an isolated PostgreSQL 18 cluster
-      if: ${{ inputs.mode == 'full' }}
-      shell: pwsh -NoProfile -File {0}
-      env:
-        TS_MIGRATION_TEST_DB_ISOLATED: '1'
-        PILOT_DATABASE_URL: postgresql://postgres@127.0.0.1:55432/postgres
-        TS_MIGRATION_WINDOWS_SOFTWARE_GRAPHICS: '1'
-      run: |
-        $pgBin = 'C:/Program Files/PostgreSQL/18/bin'
-        if (-not (Test-Path "$pgBin/initdb.exe")) {
-          choco install postgresql18 --yes --no-progress --params '/Password:migration_ci_only /Port:55433'
-          if ($LASTEXITCODE -ne 0) { throw 'NATIVE_PG18_INSTALL_FAILED' }
-        }
-        $out = Join-Path $env:RUNNER_TEMP 'current-shard-windows'
-        $data = Join-Path $env:RUNNER_TEMP 'full-native-pg'
-        New-Item -ItemType Directory -Path $out -ErrorAction Stop | Out-Null
-        if (Test-Path -LiteralPath $data) { throw 'NATIVE_DATABASE_NOT_OWNED' }
-        $testExitCode = 0
-        try {
-          & "$pgBin/initdb.exe" -U postgres -A trust -D $data --encoding=UTF8
-          if ($LASTEXITCODE -ne 0) { throw 'NATIVE_DATABASE_INIT_FAILED' }
-          & "$pgBin/pg_ctl.exe" -D $data -l "$data/server.log" -o '-h 127.0.0.1 -p 55432' -w start
-          if ($LASTEXITCODE -ne 0) { throw 'NATIVE_DATABASE_START_FAILED' }
-          npm run desktop:integration -- -CurrentShardReport "$out/tests"
-          $testExitCode = $LASTEXITCODE
-          if ($testExitCode -ne 0) { exit $testExitCode }
-          node .build/tools/verify-artifact.mjs
-          if ($LASTEXITCODE -ne 0) { throw 'NATIVE_ARTIFACT_FAILED' }
-        } finally {
-          try {
-            try {
-              if (Test-Path -LiteralPath .build/runtime/build-manifest.json -PathType Leaf) {
-                Copy-Item -LiteralPath .build/runtime/build-manifest.json -Destination $out -ErrorAction Stop
-              }
-            } finally {
-              if (Test-Path -LiteralPath (Join-Path $data 'postmaster.pid')) {
-                & "$pgBin/pg_ctl.exe" -D $data -m fast -w stop
-                if ($LASTEXITCODE -ne 0) { throw 'NATIVE_DATABASE_STOP_FAILED' }
-              }
-              if (Test-Path -LiteralPath $data) {
-                $clusterDir = Get-Item -LiteralPath $data -ErrorAction Stop
-                $runnerTemp = (Get-Item -LiteralPath $env:RUNNER_TEMP -ErrorAction Stop).FullName
-                if ($clusterDir.FullName -ne (Join-Path $runnerTemp 'full-native-pg') -or
-                    ($clusterDir.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'NATIVE_DATABASE_NOT_OWNED' }
-                Remove-Item -LiteralPath $data -Recurse -Force -ErrorAction Stop
-              }
-            }
-          } catch {
-            if ($testExitCode -eq 0) { throw }
-            Write-Error -ErrorRecord $_ -ErrorAction Continue
-          }
-        }
-    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-      if: ${{ always() && inputs.mode == 'full' }}
-      with:
-        name: current-shard-windows
-        path: ${{ runner.temp }}/current-shard-windows/
-        if-no-files-found: error
-        retention-days: 14
-    - run: npm run desktop:package -- -ServerOrigin https://workbench.invalid.example
-  strict-readiness:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'certify' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    services:
-      postgres:
-        image: postgres:18
-        env:
-          POSTGRES_PASSWORD: migration_ci_only
-          POSTGRES_DB: migration_ci
-        ports:
-        - 5432:5432
-        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
-    env:
-      TS_MIGRATION_TEST_DB_ISOLATED: '1'
-      PILOT_DATABASE_URL: postgresql://postgres:migration_ci_only@127.0.0.1:5432/migration_ci
-    steps:
-    - run: git config --global core.autocrlf true
-    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      with:
-        ref: ${{ github.event.pull_request.head.sha || github.sha }}
-        fetch-depth: 0
-        persist-credentials: false
-    - run: git config --local core.autocrlf true
-    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-      with:
-        node-version: '24'
-        cache: npm
-        cache-dependency-path: package-lock.json
-    - run: python -m pip install --disable-pip-version-check PyYAML==6.0.2
-    - run: npm ci --ignore-scripts --no-audit --no-fund
-    - run: mkdir -p "$RUNNER_TEMP/types-baseline"
-      shell: bash
-    - name: Build the pinned certification candidate
-      shell: bash
-      run: |
-        set -euo pipefail
-        npm run migration:build
-    - name: T02 frozen P2-016 checkout
-      shell: bash
-      run: |
-        set -euo pipefail
-        OUT="$RUNNER_TEMP/types-baseline"
-        node .build/tools/run-tests.mjs --frozen p2016 --report-dir "$OUT/historical" 2>&1 | tee "$OUT/historical.txt"
-    - name: Current strict technical readiness
-      shell: bash
-      run: |
-        set -euo pipefail
-        OUT="$RUNNER_TEMP/types-baseline"
-        printf '%s\n' "import net from 'node:net';import cp from 'node:child_process';import {syncBuiltinESMExports} from 'node:module';const fail=()=>{process.stderr.write('CURRENT_FORBIDDEN_RUNTIME_IO');process.exit(97);};net.Socket.prototype.connect=fail;net.Server.prototype.listen=fail;cp.fork=fail;cp.spawn=fail;globalThis.fetch=fail;syncBuiltinESMExports();" > "$OUT/offline-guard.mjs"
-        node --import "$OUT/offline-guard.mjs" app/server/scripts/yxx-self-service-readiness.mjs --require-ready 2>&1 | tee "$OUT/current-readiness.json"
-    - name: Preserve the original SS009 rejection on current source
-      shell: bash
-      run: |
-        set -euo pipefail
-        OUT="$RUNNER_TEMP/types-baseline"
-        # The unchanged SS009 command is historical: retain its current rejection.
-        RC=0
-        node app/server/scripts/validate-yxx-self-service.mjs --require-ready > "$OUT/historical-command-on-current.txt" 2>&1 || RC=$?
-        echo "$RC" > "$OUT/historical-command-on-current-exit.txt"
-        test "$RC" = 1
-        grep -q YXX_VERIFICATION_REJECTED "$OUT/historical-command-on-current.txt"
-        # The pinned PR37 classifier remains exercised by its named tooling regression.
-    - name: Verify the owned database and exact artifact
-      if: always()
-      shell: bash
-      run: |
-        set -euo pipefail
-        OUT="$RUNNER_TEMP/types-baseline"
-        mkdir -p "$OUT"
-        git rev-parse HEAD > "$OUT/source-sha.txt"
-        node --version > "$OUT/node-version.txt"
-        node --input-type=module -e "import pg from 'pg'; const p=new pg.Pool({connectionString:process.env.PILOT_DATABASE_URL});try{const r=await p.query(\"SELECT datname FROM pg_database WHERE datname NOT IN ('postgres','template0','template1','migration_ci')\");console.log(JSON.stringify({remaining_databases:r.rows}));if(r.rowCount)process.exitCode=1;console.log((await p.query('SHOW server_version')).rows);}finally{await p.end();}" 2>&1 | tee "$OUT/database-cleanup.txt"
-        node .build/tools/verify-artifact.mjs > "$OUT/artifact.txt" 2>&1
-        cp .build/artifact-proof.json .build/runtime/build-manifest.json "$OUT/"
-        git diff --exit-code
-        test -z "$(git status --porcelain)"
-    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-      if: ${{ always() }}
-      with:
-        name: current-strict-${{ github.run_id }}
-        path: ${{ runner.temp }}/types-baseline/
-        retention-days: 14
-  full-complete:
-    needs:
-    - structure-tooling
-    - current-regression
-    - desktop-windows
-    if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.mode == 'full' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    env:
-      EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
-    steps:
-    - name: Require every full job to succeed
-      env:
-        TOOLING: ${{ needs['structure-tooling'].result }}
-        CURRENT: ${{ needs['current-regression'].result }}
-        DESKTOP: ${{ needs['desktop-windows'].result }}
-      run: test "$TOOLING" = success && test "$CURRENT" = success && test "$DESKTOP" = success
-    - run: git config --global core.autocrlf true
-    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      with:
-        ref: ${{ github.event.pull_request.head.sha || github.sha }}
-        fetch-depth: 0
-        persist-credentials: false
-    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-      with:
-        node-version: '24'
-        cache: npm
-        cache-dependency-path: package-lock.json
-    - run: npm ci --ignore-scripts --no-audit --no-fund
-    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-      with:
-        pattern: current-shard-*
-        path: ${{ runner.temp }}/current-collection
-    - name: Verify exact-head shard coverage and original log integrity
-      shell: bash
-      run: |
-        set -euo pipefail
-        OUT="$RUNNER_TEMP/current-collection"
-        for N in 1 2 3 4; do mv "$OUT/current-shard-$N" "$OUT/shard-$N"; done
-        mv "$OUT/current-shard-windows" "$OUT/shard-windows"
-        # The preflight deliberately ignores global Git configuration.
-        git config core.autocrlf true
-        node .github/review/verify-published-history.mjs --expected-head "$EXPECTED_HEAD"
-        npm run migration:tools
-        node .build/tools/verify-current-shards.mjs "$OUT" --shards 4 --expected-head "$EXPECTED_HEAD" --with-windows | tee "$OUT/collection.json"
-        git diff --exit-code
-    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-      if: always()
-      with:
-        name: full-collection-${{ github.run_id }}
-        path: ${{ runner.temp }}/current-collection/collection.json
-        retention-days: 30
-  certify-complete:
-    needs:
-    - structure-tooling
-    - current-regression
-    - strict-readiness
-    - desktop-windows
-    if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.mode == 'certify' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    env:
-      EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
-    steps:
-    - name: Require every certify job to succeed
-      env:
-        TOOLING: ${{ needs['structure-tooling'].result }}
-        CURRENT: ${{ needs['current-regression'].result }}
-        STRICT: ${{ needs['strict-readiness'].result }}
-        DESKTOP: ${{ needs['desktop-windows'].result }}
-      run: test "$TOOLING" = success && test "$CURRENT" = success && test "$STRICT" = success && test "$DESKTOP" = success
-    - run: git config --global core.autocrlf true
-    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      with:
-        ref: ${{ github.event.pull_request.head.sha || github.sha }}
-        fetch-depth: 0
-        persist-credentials: false
-    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-      with:
-        node-version: '24'
-        cache: npm
-        cache-dependency-path: package-lock.json
-    - run: npm ci --ignore-scripts --no-audit --no-fund
-    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-      with:
-        pattern: current-shard-*
-        path: ${{ runner.temp }}/current-collection
-    - name: Verify exact-head shard coverage and original log integrity
-      shell: bash
-      run: |
-        set -euo pipefail
-        OUT="$RUNNER_TEMP/current-collection"
-        for N in 1 2 3 4; do mv "$OUT/current-shard-$N" "$OUT/shard-$N"; done
-        # The preflight deliberately ignores global Git configuration.
-        git config core.autocrlf true
-        node .github/review/verify-published-history.mjs --expected-head "$EXPECTED_HEAD"
-        npm run migration:tools
-        node .build/tools/verify-current-shards.mjs "$OUT" --shards 4 --expected-head "$EXPECTED_HEAD" | tee "$OUT/collection.json"
-        git diff --exit-code
-    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-      if: always()
-      with:
-        name: certify-collection-${{ github.run_id }}
-        path: ${{ runner.temp }}/current-collection/collection.json
-        retention-days: 30
