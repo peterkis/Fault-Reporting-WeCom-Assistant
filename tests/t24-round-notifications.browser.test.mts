@@ -43,8 +43,9 @@ test('production Ticket detail reads actual personal round Delivery facts and ex
       browser=await launchSystemBrowser({url:context.origin+'/workbench/app/items/ticket/'+id,width:1920,height:1080,cookies:[{...cookie,url:cookie.url}]});assert.ok(browser);
       await browser.command('Page.enable');await browser.command('Page.addScriptToEvaluateOnNewDocument',{source:instrument});
       const before=await browser.evaluate('performance.timeOrigin');await browser.command('Page.reload');
-      await browser.waitFor(`performance.timeOrigin!==${before}&&document.readyState==='complete'&&Boolean(document.querySelector('#detail-title'))`);
+      await browser.waitFor(`performance.timeOrigin!==${before}&&document.readyState==='complete'&&Boolean(document.querySelector('.ds-detail-view #detail-title'))`);
       const selector='[role="region"][aria-label="报修人通知"]';
+      await browser.waitFor(`Boolean(document.querySelector(${JSON.stringify(selector)}))`);
       assert.equal(await browser.evaluate(`Boolean(document.querySelector(${JSON.stringify(selector)}))`),true,'the formal production detail must expose its actual round Delivery facts');
       assert.equal(await browser.evaluate(`Boolean(document.querySelector(${JSON.stringify(selector)}).querySelector('details'))`),false,'actual delivery nodes are immediately visible');
       await browser.waitFor(`(()=>{const region=document.querySelector(${JSON.stringify(selector)});return region?.innerText.includes('首次责任')&&region.innerText.includes('完工通知')&&(region.innerText.match(/待发送/g)??[]).length===2;})()`);

@@ -251,6 +251,10 @@ test('native startup gates real playback, isolates input, preserves prepared fra
 
     mode='manual';const callback=await launch('covered-oauth-callback');
     await callback.wait('startup-evaluate','document.body.dataset.firstFrame==="true"');
+    // A real OAuth callback starts from the loaded login page. The cover can
+    // draw its first frame before Electron has started the initial navigation.
+    await callback.wait('evaluate','location.pathname==="/workbench/desktop/embedded"&&document.body?.dataset.fixture==="manual"&&typeof window.prepare==="function"');
+    assert.equal((await callback.command('state') as {startupVisible:boolean}).startupVisible,true);
     await callback.command('navigate',origin+'/workbench/callback?code=synthetic&state=synthetic');
     const callbackDeadline=Date.now()+3000;
     while(!releaseCoveredCallback&&Date.now()<callbackDeadline)await delay(25);
