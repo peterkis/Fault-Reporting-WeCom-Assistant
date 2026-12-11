@@ -4,7 +4,7 @@ on:
     inputs:
       mode:
         type: choice
-        options: [full]
+        options: [full, windows]
         default: full
 permissions:
   contents: read
@@ -136,4 +136,56 @@ jobs:
         name: current-shard-${{ matrix.shard }}
         path: ${{ runner.temp }}/current-shard-${{ matrix.shard }}/
         retention-days: 14
-    if: ${{ github.event_name == 'workflow_dispatch' }}
+    if: ${{ inputs.mode == 'full' }}
+  login-diagnostic:
+    if: ${{ inputs.mode == 'windows' }}
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        ref: 117e835edc8917cab8935b2f84ed46747116dea7
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: '24'
+        cache: npm
+    - run: npm ci --ignore-scripts --no-audit --no-fund
+    - run: npm run migration:build
+    - name: Observe trusted pointer delivery after the badge drag
+      shell: pwsh
+      env:
+        TS_MIGRATION_WINDOWS_SOFTWARE_GRAPHICS: '1'
+      run: |
+        @'
+        import {registerHooks} from 'node:module';
+        const install=`(()=>{const log=window.__flipInputs=[];const front=document.querySelector('.lanyard-front');const state=()=>{const r=front.getBoundingClientRect();return {front:front.getAttribute('aria-hidden'),back:document.querySelector('.lanyard-back')?.getAttribute('aria-hidden'),cx:Math.round(r.x+r.width/2),cy:Math.round(r.y+r.height/2),scene:document.body.dataset.loginScene};};for(const kind of ['pointerdown','pointerup','pointermove','gotpointercapture','lostpointercapture','pointercancel'])window.addEventListener(kind,e=>{log.push({kind,id:e.pointerId,buttons:e.buttons,device:e.timeStamp,handler:performance.now(),x:e.clientX,y:e.clientY,target:String(e.target.className).slice(0,70),...state()});},true);new MutationObserver(()=>log.push({kind:'face-change',handler:performance.now(),...state()})).observe(front,{attributes:true,attributeFilter:['aria-hidden']});})()`;
+        const result=`({events:window.__flipInputs,front:document.querySelector('.lanyard-front')?.getAttribute('aria-hidden'),scene:document.body.dataset.loginScene,reduced:matchMedia('(prefers-reduced-motion:reduce)').matches,visible:document.visibilityState})`;
+        registerHooks({load(url,ctx,next){
+          const v=next(url,ctx);if(!url.endsWith('/tests/workbench-desktop-session.browser.test.mjs'))return v;
+          const source=String(v.source),press='const flipPoint = await browser.evaluate(';
+          const end='await browser.waitFor(\'document.querySelector(".lanyard-front")?.getAttribute("aria-hidden")==="true"\');';
+          if(!source.includes(press)||!source.includes(end))throw Error('Unexpected compiled login test');
+          return {...v,source:source.replace(press,'await browser.evaluate('+JSON.stringify(install)+');'+press).replace(end,'try{'+end+'}finally{console.log("FLIP_INPUT",JSON.stringify(await browser.evaluate('+JSON.stringify(result)+')));} ')};
+        }});
+        '@ | Set-Content -LiteralPath "$env:RUNNER_TEMP/login-sensor.mjs" -Encoding utf8NoBOM
+        $sensor=([uri]"$env:RUNNER_TEMP/login-sensor.mjs").AbsoluteUri
+        $env:TS_MIGRATION_TEST_SOURCE_ROOT=(Get-Location).Path
+        $env:TS_MIGRATION_TEST_RUNTIME_ROOT=(Resolve-Path .build/runtime).Path
+        Set-Location .build/runtime
+        $failed=0
+        foreach($round in 1..3){
+          $log="$env:RUNNER_TEMP/tap-gesture-$round.tap"
+          node --import $sensor --test --test-reporter=tap '--test-name-pattern=compiled embedded login keeps one iframe' tests/workbench-desktop-session.browser.test.mjs *> $log
+          $code=$LASTEXITCODE
+          Get-Content $log | Select-String -Pattern 'FLIP_INPUT|^not ok|^  error:|^# (pass|fail)'
+          if($code -ne 0){$failed=1}
+        }
+        exit $failed
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: always()
+      with:
+        name: login-gesture-probes
+        path: ${{ runner.temp }}/tap-gesture-*.tap
+        retention-days: 14
