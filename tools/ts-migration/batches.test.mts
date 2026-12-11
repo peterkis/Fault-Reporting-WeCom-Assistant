@@ -7,11 +7,42 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { loadRoutes, testEnvironment } from './routing.mjs';
 import { batchSelection } from './batches.mjs';
-import { GIT_MAX_BUFFER, record, sourceRoot, workspaceFiles } from './common.mjs';
+import { GIT_MAX_BUFFER, record, sourceRoot, strings, workspaceFiles } from './common.mjs';
 import { findNpmLauncher, runNpm } from './npm-launcher.mjs';
 import {ownedSpawnSync} from './owned-process.mjs';
+import { runSelection } from './run-tests.mjs';
 
 const original = sourceRoot();
+test('source-host routes typed helpers and rejects checkout TypeScript observed in a child', () => {
+  const entry = loadRoutes(original).entries.find(item => item.path === 'tests/p2-012-schema-live-guards.test.mjs');
+  assert.ok(entry);
+  const directory = mkdtempSync(path.join(tmpdir(), 'source-host-coverage-'));
+  const helpers = ['app/server/scripts/migration-database', 'tests/helpers/capacity-dataset'];
+  const fileUrl = (relative: string) => pathToFileURL(path.join(original, relative)).href;
+  const probe = path.join(directory, 'imports.mjs');
+  const receipt = (run: string) => record(JSON.parse(readFileSync(
+    path.join(directory, run, '001-p2-012-schema-live-guards.test.mjs.json'), 'utf8')) as unknown);
+  const selection = { entries: [entry], label: entry.path,
+    flags: ['--test-name-pattern=^P2-012 live runner fails before network', '--import=' + pathToFileURL(probe).href] };
+  try {
+    writeFileSync(probe, helpers.map(helper => 'import ' + JSON.stringify(fileUrl(helper + '.mts')) + ';').join('\n'));
+    const reportDir = path.join(directory, 'routed');
+    assert.equal(runSelection(original, selection, { reportDir }).pass, 1);
+    const loaded = strings(receipt('routed').loaded_project_files);
+    for (const helper of helpers) assert.ok(loaded.includes('.build/runtime/' + helper + '.mjs'));
+    assert.ok(loaded.every(file => !file.endsWith('.mts')));
+
+    // A subprocess can execute a typed entry without installing the source-host hook.
+    const leaf = path.join(original, 'tests/helpers/blocked-control.mts');
+    writeFileSync(probe, "import { execFileSync } from 'node:child_process';\nexecFileSync(process.execPath, [" + JSON.stringify(leaf) + "]);\n");
+    assert.throws(() => runSelection(original, selection, { reportDir: path.join(directory, 'refused') }),
+      /MIGRATION_SOURCE_IMPLEMENTATION_LOADED/u);
+    assert.ok(strings(receipt('refused').loaded_project_files).includes('tests/helpers/blocked-control.mts'));
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test('the Foundation npm seam accepts real wrappers and JavaScript symlinks', async t => {
   const root = mkdtempSync(path.join(tmpdir(), 'npm %SYNTHETIC_VARIABLE% wrapper '));
   try {
@@ -95,7 +126,8 @@ test('a historical batch naming a registered retirement runs its declared replac
 });
 test('T04-04 selection covers SDK, Intake, access, subprocesses and the retained baseline', () => {
   const selected = batchSelection(original, 'T04-04');
-  assert.equal(selected.entries.length, 131);
+  // Of the original 131 paths, the replacements in #145 yield a net loss of two and #179 breaks even.
+  assert.equal(selected.entries.length, 129);
   for (const name of ['tests/p1-002-wecom-sdk-adapter.test.mjs', 'tests/p1-004-service-intake.test.mjs', 'tests/p1-009-pilot-access-workbench.test.mjs', 'tests/p1-003-channel-message-inbox.test.mjs', 'tests/p2-g2-process-assembly.integration.test.mjs', 'tests/yxx-ss-010-runtime.integration.test.mjs', 'tests/p2-007-third-party-staff-directory.integration.test.mjs']) assert.ok(selected.entries.some(e => e.path === name));
 });
 test('batch selection includes every T03 reverse dependency and the personnel baseline', () => {
@@ -105,16 +137,22 @@ test('batch selection includes every T03 reverse dependency and the personnel ba
   assert.throws(() => batchSelection(original, 'unknown'), /UNKNOWN_BATCH/u);
 });
 
+// The workflow's `gate.mjs types` strict preflight took 34s and 60s on two
+// hosted Windows runs. Use their ratio as a runner-speed proxy for the longest
+// completed batch call (285s), with 25% headroom rounded up to whole minutes.
+// ceil(285 * 60 / 34 * 1.25 / 60) = 11.
+const gateTimeout = process.platform === 'win32' && process.env.DISPATCH_MODE === 'full' ? 11 * 60_000 : 360_000;
+
 function createBatchFixture(){
   const root = mkdtempSync(path.join(tmpdir(), 'migration-batch-test-'));
-  execFileSync('git', ['clone', '--quiet', '--no-hardlinks', original, root], { windowsHide: true, stdio: 'pipe' });
-  // Overlay deletions as well as additions, so uncommitted renames cannot create dual sources.
-  { const current = new Set(workspaceFiles(original)); for (const relative of workspaceFiles(root)) if (!current.has(relative)) rmSync(path.join(root, relative)); for (const directory of ['src','scripts']) if (!workspaceFiles(original).some(file=>file.startsWith(directory+'/'))) rmSync(path.join(root,directory),{recursive:true,force:true}); }
+  // Populate the index from HEAD and the worktree once from the actual source.
+  // This preserves checkout bytes, additions and deletions, including real renames.
+  execFileSync('git', ['clone', '--quiet', '--no-hardlinks', '--no-checkout', original, root], { windowsHide: true, stdio: 'pipe' });
+  execFileSync('git', ['read-tree', 'HEAD'], { cwd: root, windowsHide: true, stdio: 'pipe' });
   for (const relative of workspaceFiles(original)) {
     const target = path.join(root, relative); mkdirSync(path.dirname(target), { recursive: true }); copyFileSync(path.join(original, relative), target);
   }
   symlinkSync(path.join(original, 'node_modules'), path.join(root, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
-  execFileSync(process.execPath, ['--experimental-strip-types', 'tools/ts-migration/bootstrap.mts'], { cwd: root, windowsHide: true, stdio: 'pipe' });
   // Finish the copied clone's index refresh before timing each real gate.
   // Every gate still rechecks the complete current source identity.
   execFileSync('git', ['status', '--porcelain'], { cwd: root, windowsHide: true, stdio: 'pipe', maxBuffer: GIT_MAX_BUFFER });
@@ -129,10 +167,6 @@ function createBatchFixture(){
 }
 
 test('batch CLI runs non-canary tests and reports failure without certifying review', async t => {
-  // A current gate performs strict preflight and two complete backend/PC/H5
-  // builds. Bound the real Windows cold-clone command at six minutes; never
-  // mutate its next probe after an incomplete or unexpected subprocess result.
-  const gateTimeout=360_000;
   const {root,file,fixture,setBatch}=createBatchFixture();
   await t.test('empty and unregistered selections fail closed', () => {
     setBatch({ ...fixture, impacted_tests: [] }); assert.throws(() => batchSelection(root, 'T03-01'), /EMPTY_BATCH/u);
@@ -161,6 +195,7 @@ test('batch CLI runs non-canary tests and reports failure without certifying rev
   }
   await t.test('npm wrapper rejects unknown batches and preserves the no-argument gate', () => {
     const rejected = runNpm(['run', 'migration:gate', '--', '--batch', 'UNKNOWN'], { cwd: root, encoding: 'utf8', windowsHide: true, timeout: gateTimeout });
+    assert.ifError(rejected.error); assert.equal(rejected.signal, null);
     assert.notEqual(rejected.status, 0);
     assert.match(rejected.stderr, /MIGRATION_UNKNOWN_BATCH/u);
     const normal = runNpm(['run', 'migration:gate'], { cwd: root, encoding: 'utf8', windowsHide: true, timeout: gateTimeout });
@@ -174,12 +209,15 @@ test('batch CLI runs non-canary tests and reports failure without certifying rev
 
 test('T04-03 selection includes operations, reverse dependencies, baseline and compatibility tests', () => {
   const selected = batchSelection(original, 'T04-03');
-  assert.equal(selected.entries.length, 96);
+  // Of the original 96 paths, #145 removes two net and #179 adds one after deduplication.
+  assert.equal(selected.entries.length, 95);
   for (const name of ['tests/p1-011-typescript-compatibility.test.mjs', 'tests/p1-011-encrypted-backup.test.mjs', 'tests/p2-007-third-party-staff-directory.integration.test.mjs', 'tests/yxx-ss-010-runtime.integration.test.mjs']) assert.ok(selected.entries.some(e => e.path === name));
 });
 
 test('source review executes only the emitted implementation after a real rename',()=>{
-  const gateTimeout=360_000,{root,file,fixture,setBatch}=createBatchFixture();setBatch(fixture);
+  const {root,file,fixture,setBatch}=createBatchFixture();setBatch(fixture);
+  // This direct CLI needs the fixture's source hook. The npm wrapper builds its own tools.
+  execFileSync(process.execPath, ['--experimental-strip-types', 'tools/ts-migration/bootstrap.mts'], { cwd: root, windowsHide: true, stdio: 'pipe' });
     // Use a retained legacy module independent of the forthcoming platform type tests.
     rmSync(path.join(root, 'app/server/src/g0-003-frame-capture.mjs'));
     writeFileSync(path.join(root, 'app/server/src/g0-003-frame-capture.mts'), "export const migratedProbe: string = 'compiled-platform';\n");

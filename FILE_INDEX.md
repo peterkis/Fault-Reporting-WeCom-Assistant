@@ -71,6 +71,7 @@
 - `adr/0012_greenfield_p3_no_historical_ticket_compatibility.md`：P3 绿地化、取消历史 Ticket 兼容。
 - `adr/0017_ai_optional_rule_first_service_loop.md`：规则/人工主路径、AI 可选以及 P2-G2 至 P2-G5 新顺序。
 - `adr/0025_third_party_staff_directory_provider.md`：正式三方人员目录 Provider、UID Resolver、当前目录与报修时快照边界；
+- 通信核心回执重放的本地授权与 ADR-0046 前序校验。[ADR-0063](adr/0063_scoped_communication_receipt_rollback_repair.md)
 
 ## 阶段计划
 

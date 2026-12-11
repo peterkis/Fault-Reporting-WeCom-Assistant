@@ -1,0 +1,11 @@
+2026-12-10 11:36:19.766 CST [24352] 日志:  正在启动 PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+2026-12-10 11:36:19.767 CST [24352] 日志:  正在监听IPv4地址"127.0.0.1"，端口 55432
+2026-12-10 11:36:19.852 CST [2868] 日志:  数据库上次关闭时间为 2026-12-10 11:36:15 CST
+2026-12-10 11:36:19.857 CST [24352] 日志:  数据库系统准备接受连接
+2026-12-10 11:38:53.200 CST [24352] 日志:  接收到快速 (fast) 停止请求
+2026-12-10 11:38:53.201 CST [24352] 日志:  中断任何激活事务
+2026-12-10 11:38:53.209 CST [24352] 日志:  后台工作进程 "logical replication launcher" (PID 15416) 已退出, 退出代码 1
+2026-12-10 11:38:53.211 CST [30860] 日志:  正在关闭
+2026-12-10 11:38:53.211 CST [30860] 日志:  checkpoint starting: shutdown immediate
+2026-12-10 11:38:53.222 CST [30860] 日志:  checkpoint complete: wrote 43 buffers (0.3%), wrote 3 SLRU buffers; 0 WAL file(s) added, 0 removed, 0 recycled; write=0.003 s, sync=0.005 s, total=0.012 s; sync files=11, longest=0.001 s, average=0.001 s; distance=333 kB, estimate=333 kB; lsn=0/1844908, redo lsn=0/1844908
+2026-12-10 11:38:53.259 CST [24352] 日志:  数据库系统已关闭

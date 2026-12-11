@@ -1,9 +1,9 @@
 import {AsyncLocalStorage} from 'node:async_hooks';
 import {Socket,type NetConnectOpts} from 'node:net';
-import type {ClientConfig} from 'pg';
+import type {PostgresClientConfig} from './postgres-pool.mjs';
 import {parse as parsePgConnectionString,toClientConfig} from 'pg-connection-string';
 
-export interface LocalMigrationDatabase extends Pick<ClientConfig,'database'|'user'|'password'|'ssl'|'sslnegotiation'|'client_encoding'|'options'|'stream'> {
+export interface LocalMigrationDatabase extends Pick<PostgresClientConfig,'database'|'user'|'password'|'ssl'|'sslnegotiation'|'client_encoding'|'options'|'stream'> {
   host:string;
   hostaddr:'127.0.0.1'|'::1';
   port:number;
@@ -85,7 +85,7 @@ export function withFixtureMigrations<T>(databaseUrl:string, run:()=>T):T {
   return ownedMigrationTarget.run(new URL(databaseUrl),run);
 }
 
-export function fixtureMigrationConnection(raw:string):ClientConfig {
+export function fixtureMigrationConnection(raw:string):PostgresClientConfig {
   const owned=ownedMigrationTarget.getStore();
   if(!owned)return {connectionString:raw};
   const url=URL.parse(raw);

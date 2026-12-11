@@ -1,0 +1,126 @@
+Card 42D · 075 / 076 CLI and FK audit · synthetic fixture （合成）
+Capture UTC: 2026-12-09T06:45:56+00:00
+Source: e1437deaaa95416541b405a406052bfdcc924386
+Fixture: ticket_card42d_audit_6rmeyxdv (template0, applyFullSchemaThrough074; no business rows)
+PILOT_DATABASE_URL points to this fixture for every command below.
+075_ticket_terminal_at.sql sha256=e7377c2efd43f8f50b7b5587f20503506200af50833f2b9382b5e52c8ea61d59
+076_fk_indexes.sql sha256=2d41f08b119a7e47c186194ae6fe4a2eff792dc4ca699f39792be97ad81b498a
+
+$ psql -XwAt -v ON_ERROR_STOP=1 -d postgresql://petervans@127.0.0.1:5432/ticket_card42d_audit_6rmeyxdv -c 'SELECT current_database(), version()'
+ticket_card42d_audit_6rmeyxdv|PostgreSQL 18.6 (Homebrew) on aarch64-apple-darwin25.6.0, compiled by Apple clang version 21.0.0 (clang-2100.3.34.2), 64-bit
+exit=0
+
+$ node .build/runtime/app/server/scripts/ticket-terminal-at-migrate.mjs --check
+{"status":"PENDING","migration_id":"075_ticket_terminal_at"}
+exit=0
+
+$ node .build/runtime/app/server/scripts/ticket-terminal-at-migrate.mjs --apply
+{"status":"APPLIED","migration_id":"075_ticket_terminal_at"}
+exit=0
+
+$ node .build/runtime/app/server/scripts/ticket-terminal-at-migrate.mjs --apply
+{"status":"NOOP_ALREADY_APPLIED","migration_id":"075_ticket_terminal_at"}
+exit=0
+
+$ node .build/runtime/app/server/scripts/ticket-terminal-at-migrate.mjs --check
+{"status":"NOOP_ALREADY_APPLIED","migration_id":"075_ticket_terminal_at"}
+exit=0
+
+$ node .build/runtime/app/server/scripts/ticket-terminal-at-migrate.mjs --rollback
+{"status":"ROLLED_BACK","migration_id":"075_ticket_terminal_at"}
+exit=0
+
+$ node .build/runtime/app/server/scripts/ticket-terminal-at-migrate.mjs --check
+{"status":"PENDING","migration_id":"075_ticket_terminal_at"}
+exit=0
+
+$ node .build/runtime/app/server/scripts/ticket-terminal-at-migrate.mjs --apply
+{"status":"APPLIED","migration_id":"075_ticket_terminal_at"}
+exit=0
+
+$ node .build/runtime/app/server/scripts/ticket-terminal-at-migrate.mjs --check
+{"status":"NOOP_ALREADY_APPLIED","migration_id":"075_ticket_terminal_at"}
+exit=0
+
+$ psql -XwAt -v ON_ERROR_STOP=1 -d postgresql://petervans@127.0.0.1:5432/ticket_card42d_audit_6rmeyxdv -c 'SELECT pg_get_indexdef('"'"'pilot_ticket.ticket_open_updated_idx'"'"'::regclass)'
+CREATE INDEX ticket_open_updated_idx ON pilot_ticket.ticket USING btree (date_trunc('second'::text, updated_at) DESC, id DESC) WHERE (status <> ALL (ARRAY['RESOLVED'::text, 'COMPLETED'::text, 'DISMISSED'::text]))
+exit=0
+
+$ node .build/runtime/app/server/scripts/fk-index-audit.mjs --phase=pre-076 --write=/private/tmp/card42d-r1.6rMeYxDV/42d-pre-076.md
+{"ok":true,"wrote":"/private/tmp/card42d-r1.6rMeYxDV/42d-pre-076.md","phase":"pre-076","summary":{"total":208,"supported":104,"missing":104,"missing_with_partial_only":11,"missing_without_any_leading_index":93,"add_count":75,"skip_count":29,"distinct_indexes_proposed":74,"distinct_076_indexes_created":0}}
+exit=0
+
+pre-076 generated SHA-256: 5f2404031710148b6ba958303df6ff63b67f196a973bc7d90b713f8d8dcee968
+42c-fk-index-list.md byte-identical: true
+
+$ node .build/runtime/app/server/scripts/fk-indexes-migrate.mjs --check
+{"status":"PENDING","migration_id":"076_fk_indexes"}
+exit=0
+
+$ node .build/runtime/app/server/scripts/fk-indexes-migrate.mjs --apply
+{"status":"APPLIED","migration_id":"076_fk_indexes"}
+exit=0
+
+$ node .build/runtime/app/server/scripts/fk-indexes-migrate.mjs --apply
+{"status":"NOOP_ALREADY_APPLIED","migration_id":"076_fk_indexes"}
+exit=0
+
+$ node .build/runtime/app/server/scripts/fk-indexes-migrate.mjs --check
+{"status":"NOOP_ALREADY_APPLIED","migration_id":"076_fk_indexes"}
+exit=0
+
+$ node .build/runtime/app/server/scripts/fk-indexes-migrate.mjs --rollback
+{"status":"ROLLED_BACK","migration_id":"076_fk_indexes"}
+exit=0
+
+$ node .build/runtime/app/server/scripts/fk-indexes-migrate.mjs --check
+{"status":"PENDING","migration_id":"076_fk_indexes"}
+exit=0
+
+$ node .build/runtime/app/server/scripts/fk-indexes-migrate.mjs --apply
+{"status":"APPLIED","migration_id":"076_fk_indexes"}
+exit=0
+
+$ node .build/runtime/app/server/scripts/fk-indexes-migrate.mjs --check
+{"status":"NOOP_ALREADY_APPLIED","migration_id":"076_fk_indexes"}
+exit=0
+
+$ node .build/runtime/app/server/scripts/fk-index-audit.mjs --phase=post-076 --write=/private/tmp/card42d-r1.6rMeYxDV/42d-post-076.md
+{"ok":true,"wrote":"/private/tmp/card42d-r1.6rMeYxDV/42d-post-076.md","phase":"post-076","summary":{"total":208,"supported":179,"missing":29,"missing_with_partial_only":0,"missing_without_any_leading_index":29,"add_count":0,"skip_count":29,"distinct_indexes_proposed":0,"distinct_076_indexes_created":74}}
+exit=0
+
+post-076 generated SHA-256: 47141439b15959cf459d5661af6fb16691c280c3c7576c1843c1bbd9ecd22de4
+42c-fk-index-list-post-076.md byte-identical: true
+
+Release-schema follow-up (same owned fixture, after applying 077, 078 and 079)
+$ node .build/runtime/app/server/scripts/fk-index-audit.mjs --phase=post-076 --write=/private/tmp/card42d-r1.6rMeYxDV/42d-through-079.md
+{"ok":true,"wrote":"/private/tmp/card42d-r1.6rMeYxDV/42d-through-079.md","phase":"post-076","summary":{"total":208,"supported":179,"missing":29,"missing_with_partial_only":0,"missing_without_any_leading_index":29,"add_count":0,"skip_count":29,"distinct_indexes_proposed":0,"distinct_076_indexes_created":74}}
+cmp with 42c-fk-index-list-post-076.md: exit=0
+
+$ node .build/runtime/app/server/scripts/retention-cleanup-check.mjs --check
+{"ok":true,"task":"42C-2","mode":"DRY_RUN","policy_id":"ADR_0060_UNDECIDED","now_epoch_ms":"1796799327552","batch_size":1000,"max_batches_per_table":10,"total_candidates":0,"write_performed":false,"tables":[{"table":"intake.web_report_urge","index_name":"web_report_urge_retention_epoch_idx","batches_scanned":1,"candidate_count":0,"exhausted":true,"sample_first_key":null,"sample_last_key":null,"write_performed":false},{"table":"intake.web_report_evaluation","index_name":"web_report_evaluation_retention_epoch_idx","batches_scanned":1,"candidate_count":0,"exhausted":true,"sample_first_key":null,"sample_last_key":null,"write_performed":false},{"table":"intake.web_request_binding","index_name":"web_request_binding_retention_epoch_idx","batches_scanned":1,"candidate_count":0,"exhausted":true,"sample_first_key":null,"sample_last_key":null,"write_performed":false},{"table":"intake.web_submission","index_name":"web_submission_retention_epoch_idx","batches_scanned":1,"candidate_count":0,"exhausted":true,"sample_first_key":null,"sample_last_key":null,"write_performed":false},{"table":"intake.contact_journey","index_name":"contact_journey_retention_epoch_idx","batches_scanned":1,"candidate_count":0,"exhausted":true,"sample_first_key":null,"sample_last_key":null,"write_performed":false},{"table":"intake.service_intake","index_name":"service_intake_retention_epoch_idx","batches_scanned":1,"candidate_count":0,"exhausted":true,"sample_first_key":null,"sample_last_key":null,"write_performed":false},{"table":"channel.message_inbox","index_name":"channel_message_inbox_retention_epoch_idx","batches_scanned":1,"candidate_count":0,"exhausted":true,"sample_first_key":null,"sample_last_key":null,"write_performed":false},{"table":"conversation.item","index_name":"conversation_item_retention_epoch_idx","batches_scanned":1,"candidate_count":0,"exhausted":true,"sample_first_key":null,"sample_last_key":null,"write_performed":false},{"table":"communication.message","index_name":"communication_message_retention_epoch_idx","batches_scanned":1,"candidate_count":0,"exhausted":true,"sample_first_key":null,"sample_last_key":null,"write_performed":false},{"table":"incident.incident","index_name":"incident_retention_epoch_idx","batches_scanned":1,"candidate_count":0,"exhausted":true,"sample_first_key":null,"sample_last_key":null,"write_performed":false},{"table":"operations.backup_checkpoint","index_name":"operations_backup_retention_epoch_id_idx","batches_scanned":1,"candidate_count":0,"exhausted":true,"sample_first_key":null,"sample_last_key":null,"write_performed":false}]}
+exit=0
+
+Ownership and cleanup after collecting all 42D evidence
+Owned fixtures (each matched its creation OID before DROP DATABASE): ticket_card42d_audit_6rmeyxdv, ticket_card42d_claims_6rmeyxdv, ticket_card42d_lock_6rmeyxdv
+Control connection: loopback postgres / SELECT (SELECT count(*) FROM pg_database WHERE starts_with(datname,'ticket_card42d_')) AS databases, (SELECT count(*) FROM pg_roles WHERE starts_with(rolname,'ticket_card42d_')) AS roles
+0|0
+exit=0
+
+FK inventory replay from the repository root (keep the same shell across the three schema stages).
+With PILOT_DATABASE_URL set to the new owned fixture, create one fresh output directory:
+
+set -eu
+fk_out=$(mktemp -d "${TMPDIR:-/tmp}/ticket_card42d_fk.XXXXXXXX")
+
+# After 075, before applying 076:
+node .build/runtime/app/server/scripts/fk-index-audit.mjs --phase=pre-076 --write="$fk_out/42d-pre-076.md"
+cmp "$fk_out/42d-pre-076.md" docs/db/evidence/v232-card42/42c-fk-index-list.md
+
+# After applying 076:
+node .build/runtime/app/server/scripts/fk-index-audit.mjs --phase=post-076 --write="$fk_out/42d-post-076.md"
+cmp "$fk_out/42d-post-076.md" docs/db/evidence/v232-card42/42c-fk-index-list-post-076.md
+
+# After applying through 079:
+node .build/runtime/app/server/scripts/fk-index-audit.mjs --phase=post-076 --write="$fk_out/42d-through-079.md"
+cmp "$fk_out/42d-through-079.md" docs/db/evidence/v232-card42/42c-fk-index-list-post-076.md

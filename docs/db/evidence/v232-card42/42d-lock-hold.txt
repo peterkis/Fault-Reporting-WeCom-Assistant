@@ -1,0 +1,43 @@
+Card 42D · lock hold including COMMIT acknowledgement · 20 concurrent writers （合成）
+Git e1437deaaa95416541b405a406052bfdcc924386 / Node v24.18.0 / 2026-12-09
+One local PG18 run. Measure from immediately after acquiring the stream advisory lock to a server clock read after successful COMMIT acknowledgement.
+The benchmark body, native writer pools, appender, nearest-rank threshold, sequence and retained-tail assertions are from the compiled repository.
+The standalone CLI allocates ticket_card42b_s1_*. This run supplies a fresh owned ticket_card42d_* database to the same measurement callback. No lock observation, SQL, cutoff or assertion was replaced.
+
+Output (exit 0)
+{"db":"ticket_card42d_lock_6rmeyxdv","version":"PostgreSQL 18.6 (Homebrew) on aarch64-apple-darwin25.6.0, compiled by Apple clang version 21.0.0 (clang-2100.3.34.2), 64-bit","version_num":"180006","synchronous_commit":"on","fsync":"on","wal_sync_method":"open_datasync"}
+{"writers":20,"unit":"ms","max":4.998,"p95":3.141,"p50":2.652}
+
+Post-run SQL: SELECT count(*),min(event_id),max(event_id),count(DISTINCT event_id) FROM conversation.realtime_event
+20|1|20|20
+
+Reproduce from repo root after npm run migration:build. Set PILOT_DATABASE_URL to a new, empty, owned ticket_card42d_lock_* fixture on the loopback PG18 server created from template0. Drop that fixture after the run.
+The following uses the checked-in benchmark from its threshold through its final assertion and supplies only the database lifecycle.
+
+set -o pipefail
+{
+  cat <<'JS'
+import assert from 'node:assert/strict';
+import {insertWriter,writers} from './.build/runtime/tests/helpers/card42b-realtime-stream-fixture.mjs';
+import {applyFullSchemaThrough077} from './.build/runtime/tests/helpers/full-schema-migrations.mjs';
+import {assertLoopbackDatabaseUrl,withFixtureMigrations} from './.build/runtime/app/server/src/platform/loopback-database.mjs';
+import {createPostgresPool} from './.build/runtime/app/server/src/platform/postgres-pool.mjs';
+async function isolated(measure) {
+  const url=process.env.PILOT_DATABASE_URL;
+  const config=assertLoopbackDatabaseUrl(url);
+  assert.match(config.database,/^ticket_card42d_lock_[a-z0-9_]+$/u);
+  const pool=createPostgresPool({...config,max:4});
+  try {
+    const info=(await pool.query("SELECT current_database() AS db,version(),current_setting('server_version_num') AS version_num,current_setting('synchronous_commit') AS synchronous_commit,current_setting('fsync') AS fsync,current_setting('wal_sync_method') AS wal_sync_method")).rows[0];
+    assert.equal(info.db,config.database);assert.equal(info.version_num.slice(0,2),'18');
+    console.log(JSON.stringify(info));
+    await withFixtureMigrations(url,async()=>{
+      await applyFullSchemaThrough077(url);
+      assert.equal((await pool.query('SELECT count(*)::int AS n FROM conversation.realtime_event')).rows[0].n,0);
+      await measure(pool,url);
+    });
+  } finally {await pool.end();}
+}
+JS
+  sed -n '/^const MAX_STREAM_LOCK_HOLD_MS/,$p' .build/runtime/tests/helpers/card42b-realtime-stream-benchmark.mjs
+} | node --input-type=module -

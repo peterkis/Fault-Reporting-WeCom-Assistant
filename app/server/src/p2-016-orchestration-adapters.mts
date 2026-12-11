@@ -52,7 +52,10 @@ export function createP2016OrchestrationWorker({pool,identityHmacKey,notificatio
         if(existing&&!lockedParents.tickets.includes(existing.id))throw new WorkerClaimChanged();
       }
       const result=await core.createForIntakeInTransaction({transaction,intakeId,occurredAt:occurred_at,traceId:trace_id});
-      if(result.created){const event=await appendTicketEvent({transaction,ticket:result.ticket,eventType:'ticket.created',actor:{type:'SYSTEM',id:null},traceId:trace_id});
+      if(result.created){
+        // A later action in the same claim can reuse the ticket this transaction just inserted.
+        lockedParents?.tickets.push(result.ticket.id);
+        const event=await appendTicketEvent({transaction,ticket:result.ticket,eventType:'ticket.created',actor:{type:'SYSTEM',id:null},traceId:trace_id});
         await notifications.project({transaction,ticket:result.ticket,event});await realtime.ticket({transaction,ticket:result.ticket,event});}
       return result;
     }},

@@ -1,0 +1,375 @@
+
+> fault-reporting-wecom-assistant@0.0.0-p1 perf:board
+> npm run migration:build && node .build/tools/verify-artifact.mjs && node .build/runtime/app/server/scripts/perf-board.mjs --warmup 3 --iterations 100 --write-evidence docs/db/evidence/v232-card42/42d-perf-win-20261210115936-02 --diag-dir=D:\card42d\r-20261210-112630-i7\diagnostics-02
+
+
+> fault-reporting-wecom-assistant@0.0.0-p1 migration:build
+> npm run migration:tools && node .build/tools/build.mjs
+
+
+> fault-reporting-wecom-assistant@0.0.0-p1 migration:tools
+> node --experimental-strip-types tools/ts-migration/bootstrap.mts
+
+MIGRATION_EMIT_CHILD {"pid":26040,"executable":"C:\\Program Files\\nodejs\\node.exe","argv":["D:\\card42d\\r-20261210-112630-i7\\repo\\.build\\tools\\emit.mjs","--root","D:\\card42d\\r-20261210-112630-i7\\repo"],"root":"D:\\card42d\\r-20261210-112630-i7\\repo"}
+MIGRATION_EMIT_COMPLETED {"pid":26040,"status":"STRICT_EMIT_SUCCEEDED"}
+vite v8.3.0 building client environment for production...
+transforming...
+✓ 5838 modules transformed.
+rendering chunks...
+computing gzip size...
+.build/emit/web/admin-workbench/index.html                                                  0.85 kB │ gzip:   0.47 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-97-wght-normal-9u6Aiav-.woff2           2.07 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-98-wght-normal-BR-H2C0V.woff2           3.41 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-4-wght-normal-AR5bdDjz.woff2            3.76 kB
+.build/emit/web/admin-workbench/assets/yixiaoxiu-logo-R_gqPPgq.svg                          4.57 kB │ gzip:   1.41 kB
+.build/emit/web/admin-workbench/assets/yixiaoxiu-favicon-DQprI6II.svg                       4.59 kB │ gzip:   1.44 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-88-wght-normal-BXYxwf2t.woff2           7.22 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-87-wght-normal-DioZSHnU.woff2           7.95 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-91-wght-normal-DTr9RQcS.woff2           8.61 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-90-wght-normal-BnOlPreP.woff2           9.22 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-99-wght-normal-BI6XPoxp.woff2           9.69 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-89-wght-normal-ClMFrFaL.woff2          10.79 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-21-wght-normal-D0x9-yBt.woff2          11.27 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-6-wght-normal-ChnZIQfQ.woff2           11.38 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-5-wght-normal-CfWugllB.woff2           20.04 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-85-wght-normal-CjI3qdxG.woff2          26.76 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-80-wght-normal-Bje1Fxy1.woff2          32.44 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-84-wght-normal-zMBmUocm.woff2          32.51 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-86-wght-normal-BHY8TVEH.woff2          33.42 kB
+.build/emit/web/admin-workbench/.vite/manifest.json                                        35.03 kB │ gzip:   2.72 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-41-wght-normal-Hthm7FFi.woff2          36.28 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-77-wght-normal-B3MVY9Ax.woff2          36.66 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-73-wght-normal-B1ZoOTgM.woff2          39.09 kB
+.build/emit/web/admin-workbench/assets/jetbrains-mono-latin-wght-normal-B9CIFXIH.woff2     40.40 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-79-wght-normal-BIoZy8fr.woff2          41.06 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-60-wght-normal-B7QOYsXJ.woff2          41.30 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-68-wght-normal-DGbCD9xu.woff2          41.38 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-65-wght-normal-DMPCXBvK.woff2          41.39 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-64-wght-normal-DVB11t7j.woff2          41.40 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-51-wght-normal-BlFLOjcP.woff2          41.47 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-36-wght-normal-CkITyjoT.woff2          41.69 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-70-wght-normal-RgTO941D.woff2          42.08 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-53-wght-normal-CwyWNT6x.woff2          43.28 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-83-wght-normal-99rD8YO-.woff2          43.35 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-75-wght-normal-Cp2wp4si.woff2          43.82 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-61-wght-normal-C8JjQS7w.woff2          45.09 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-42-wght-normal-eaS2gKds.woff2          45.43 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-50-wght-normal-DAOGW-Dr.woff2          45.72 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-118-wght-normal-xhBB7f6V.woff2         45.99 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-82-wght-normal-CUggNZi4.woff2          46.00 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-40-wght-normal-BQ5xpS5j.woff2          46.43 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-43-wght-normal-o-T53XXV.woff2          46.48 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-34-wght-normal-Bspba0wC.woff2          46.74 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-72-wght-normal-C4oWy3ul.woff2          46.91 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-31-wght-normal-Wfi_lutW.woff2          47.08 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-27-wght-normal-COFdrquJ.woff2          47.32 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-33-wght-normal-CUVQXNAJ.woff2          47.33 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-59-wght-normal-BS4Kwzxx.woff2          47.50 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-81-wght-normal-B2NN7Qi3.woff2          47.50 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-71-wght-normal-D9sG-CWv.woff2          47.76 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-55-wght-normal-DBK2wUOR.woff2          47.94 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-76-wght-normal-B494D7xS.woff2          48.24 kB
+.build/emit/web/admin-workbench/assets/inter-latin-wght-normal-Dx4kXJAl.woff2              48.25 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-78-wght-normal-5jX7iNMC.woff2          48.91 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-63-wght-normal-BJr8P-OB.woff2          49.05 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-28-wght-normal-DMgdNu1o.woff2          50.01 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-35-wght-normal-K8fX_YPG.woff2          50.46 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-48-wght-normal-BNMfTR6k.woff2          50.61 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-26-wght-normal-C0sF2Z2f.woff2          50.74 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-39-wght-normal-BMZNLWQU.woff2          51.61 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-52-wght-normal-OZjrybnw.woff2          51.77 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-54-wght-normal-DM0nRe18.woff2          51.81 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-117-wght-normal-siZzFqgK.woff2         52.22 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-32-wght-normal-BRJQ4PY5.woff2          52.36 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-67-wght-normal-Dzk7WhCR.woff2          52.46 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-66-wght-normal-BobaG10V.woff2          52.62 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-49-wght-normal-DX-0y7wg.woff2          52.76 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-116-wght-normal-B4HVAfHo.woff2         52.79 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-56-wght-normal-C-VKK1LS.woff2          53.33 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-37-wght-normal-WCZ2zfEe.woff2          53.35 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-29-wght-normal-Cmq8em30.woff2          53.84 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-44-wght-normal-BJH5J4Ez.woff2          54.09 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-30-wght-normal-CZWqZ3yU.woff2          54.41 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-38-wght-normal-DeM7CUce.woff2          54.42 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-57-wght-normal-Cdbfh5kq.woff2          55.34 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-69-wght-normal-Ctrv1EqA.woff2          55.52 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-47-wght-normal-CyY7gKNX.woff2          55.97 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-74-wght-normal-F7dH_rZJ.woff2          56.26 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-115-wght-normal-BWy07H14.woff2         56.26 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-23-wght-normal-Du1oYWkE.woff2          56.70 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-112-wght-normal-BcFuP3w6.woff2         57.46 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-58-wght-normal-CflMKARZ.woff2          57.46 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-46-wght-normal-BR_5Mu6e.woff2          57.52 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-114-wght-normal-CO_5Xo-i.woff2         57.74 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-101-wght-normal-CPkZHnw0.woff2         58.02 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-25-wght-normal-BFHiqilg.woff2          58.22 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-113-wght-normal-Dk932kmj.woff2         58.42 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-62-wght-normal-bS4wq1Gg.woff2          58.95 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-109-wght-normal-Dsp-De_0.woff2         60.20 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-102-wght-normal-gzIulUH6.woff2         60.51 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-107-wght-normal-D7fvVprN.woff2         60.82 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-110-wght-normal-DE_6NUrb.woff2         61.18 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-104-wght-normal-B3QMglgE.woff2         61.40 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-105-wght-normal-xXh_OMfk.woff2         61.61 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-111-wght-normal-C4S-TlTn.woff2         62.40 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-106-wght-normal-B9n3jMjP.woff2         62.44 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-24-wght-normal-CmWjJ0gt.woff2          62.55 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-103-wght-normal-CJfSBxFo.woff2         63.73 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-108-wght-normal-J0_LhxVo.woff2         64.34 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-100-wght-normal-DluiXYzi.woff2         64.37 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-22-wght-normal-BBUVTShg.woff2          65.22 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-45-wght-normal-BKuxSCOJ.woff2          67.43 kB
+.build/emit/web/admin-workbench/assets/noto-sans-sc-119-wght-normal-Ck_g2FGz.woff2         76.32 kB
+.build/emit/web/admin-workbench/assets/details-popover-DbvAi0pm.css                        62.45 kB │ gzip:   9.60 kB
+.build/emit/web/admin-workbench/assets/Workbench-CJtwkfQE.css                             165.34 kB │ gzip:  24.17 kB
+.build/emit/web/admin-workbench/assets/workbench-BfA84-8A.css                             639.86 kB │ gzip:  94.14 kB
+.build/emit/web/admin-workbench/assets/feedbackRecovery-C2GE7y6T.js                         0.25 kB │ gzip:   0.17 kB
+.build/emit/web/admin-workbench/assets/encrypted-drafts-tGsc8o6g.js                        17.04 kB │ gzip:   5.19 kB
+.build/emit/web/admin-workbench/assets/workbench-8vEfV0WA.js                              223.05 kB │ gzip:  69.97 kB
+.build/emit/web/admin-workbench/assets/details-popover-BlxdZCQl.js                        759.85 kB │ gzip: 232.40 kB
+.build/emit/web/admin-workbench/assets/Workbench-Bw5K8NCf.js                            1,407.96 kB │ gzip: 390.42 kB
+
+[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 1.44s
+(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+  - import "./desktop-login-prepare-plugin" without a file extension (vite.login.config.ts:4:41). Add the file extension
+Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+vite v8.3.0 building client environment for production...
+transforming...
+✓ 2096 modules transformed.
+rendering chunks...
+computing gzip size...
+.build/emit/web/desktop-login/assets/noto-sans-sc-97-wght-normal-9u6Aiav-.woff2           2.07 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-98-wght-normal-BR-H2C0V.woff2           3.41 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-4-wght-normal-AR5bdDjz.woff2            3.76 kB
+.build/emit/web/desktop-login/assets/yixiaoxiu-logo-R_gqPPgq.svg                          4.57 kB │ gzip:   1.41 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-88-wght-normal-BXYxwf2t.woff2           7.22 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-87-wght-normal-DioZSHnU.woff2           7.95 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-91-wght-normal-DTr9RQcS.woff2           8.61 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-90-wght-normal-BnOlPreP.woff2           9.22 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-99-wght-normal-BI6XPoxp.woff2           9.69 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-89-wght-normal-ClMFrFaL.woff2          10.79 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-21-wght-normal-D0x9-yBt.woff2          11.27 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-6-wght-normal-ChnZIQfQ.woff2           11.38 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-5-wght-normal-CfWugllB.woff2           20.04 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-85-wght-normal-CjI3qdxG.woff2          26.76 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-80-wght-normal-Bje1Fxy1.woff2          32.44 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-84-wght-normal-zMBmUocm.woff2          32.51 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-86-wght-normal-BHY8TVEH.woff2          33.42 kB
+.build/emit/web/desktop-login/.vite/manifest.json                                        34.69 kB │ gzip:   2.68 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-41-wght-normal-Hthm7FFi.woff2          36.28 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-77-wght-normal-B3MVY9Ax.woff2          36.66 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-73-wght-normal-B1ZoOTgM.woff2          39.09 kB
+.build/emit/web/desktop-login/assets/jetbrains-mono-latin-wght-normal-B9CIFXIH.woff2     40.40 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-79-wght-normal-BIoZy8fr.woff2          41.06 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-60-wght-normal-B7QOYsXJ.woff2          41.30 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-68-wght-normal-DGbCD9xu.woff2          41.38 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-65-wght-normal-DMPCXBvK.woff2          41.39 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-64-wght-normal-DVB11t7j.woff2          41.40 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-51-wght-normal-BlFLOjcP.woff2          41.47 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-36-wght-normal-CkITyjoT.woff2          41.69 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-70-wght-normal-RgTO941D.woff2          42.08 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-53-wght-normal-CwyWNT6x.woff2          43.28 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-83-wght-normal-99rD8YO-.woff2          43.35 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-75-wght-normal-Cp2wp4si.woff2          43.82 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-61-wght-normal-C8JjQS7w.woff2          45.09 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-42-wght-normal-eaS2gKds.woff2          45.43 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-50-wght-normal-DAOGW-Dr.woff2          45.72 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-118-wght-normal-xhBB7f6V.woff2         45.99 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-82-wght-normal-CUggNZi4.woff2          46.00 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-40-wght-normal-BQ5xpS5j.woff2          46.43 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-43-wght-normal-o-T53XXV.woff2          46.48 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-34-wght-normal-Bspba0wC.woff2          46.74 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-72-wght-normal-C4oWy3ul.woff2          46.91 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-31-wght-normal-Wfi_lutW.woff2          47.08 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-27-wght-normal-COFdrquJ.woff2          47.32 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-33-wght-normal-CUVQXNAJ.woff2          47.33 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-59-wght-normal-BS4Kwzxx.woff2          47.50 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-81-wght-normal-B2NN7Qi3.woff2          47.50 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-71-wght-normal-D9sG-CWv.woff2          47.76 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-55-wght-normal-DBK2wUOR.woff2          47.94 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-76-wght-normal-B494D7xS.woff2          48.24 kB
+.build/emit/web/desktop-login/assets/inter-latin-wght-normal-Dx4kXJAl.woff2              48.25 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-78-wght-normal-5jX7iNMC.woff2          48.91 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-63-wght-normal-BJr8P-OB.woff2          49.05 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-28-wght-normal-DMgdNu1o.woff2          50.01 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-35-wght-normal-K8fX_YPG.woff2          50.46 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-48-wght-normal-BNMfTR6k.woff2          50.61 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-26-wght-normal-C0sF2Z2f.woff2          50.74 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-39-wght-normal-BMZNLWQU.woff2          51.61 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-52-wght-normal-OZjrybnw.woff2          51.77 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-54-wght-normal-DM0nRe18.woff2          51.81 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-117-wght-normal-siZzFqgK.woff2         52.22 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-32-wght-normal-BRJQ4PY5.woff2          52.36 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-67-wght-normal-Dzk7WhCR.woff2          52.46 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-66-wght-normal-BobaG10V.woff2          52.62 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-49-wght-normal-DX-0y7wg.woff2          52.76 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-116-wght-normal-B4HVAfHo.woff2         52.79 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-56-wght-normal-C-VKK1LS.woff2          53.33 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-37-wght-normal-WCZ2zfEe.woff2          53.35 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-29-wght-normal-Cmq8em30.woff2          53.84 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-44-wght-normal-BJH5J4Ez.woff2          54.09 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-30-wght-normal-CZWqZ3yU.woff2          54.41 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-38-wght-normal-DeM7CUce.woff2          54.42 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-57-wght-normal-Cdbfh5kq.woff2          55.34 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-69-wght-normal-Ctrv1EqA.woff2          55.52 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-47-wght-normal-CyY7gKNX.woff2          55.97 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-74-wght-normal-F7dH_rZJ.woff2          56.26 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-115-wght-normal-BWy07H14.woff2         56.26 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-23-wght-normal-Du1oYWkE.woff2          56.70 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-112-wght-normal-BcFuP3w6.woff2         57.46 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-58-wght-normal-CflMKARZ.woff2          57.46 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-46-wght-normal-BR_5Mu6e.woff2          57.52 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-114-wght-normal-CO_5Xo-i.woff2         57.74 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-101-wght-normal-CPkZHnw0.woff2         58.02 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-25-wght-normal-BFHiqilg.woff2          58.22 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-113-wght-normal-Dk932kmj.woff2         58.42 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-62-wght-normal-bS4wq1Gg.woff2          58.95 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-109-wght-normal-Dsp-De_0.woff2         60.20 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-102-wght-normal-gzIulUH6.woff2         60.51 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-107-wght-normal-D7fvVprN.woff2         60.82 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-110-wght-normal-DE_6NUrb.woff2         61.18 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-104-wght-normal-B3QMglgE.woff2         61.40 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-105-wght-normal-xXh_OMfk.woff2         61.61 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-111-wght-normal-C4S-TlTn.woff2         62.40 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-106-wght-normal-B9n3jMjP.woff2         62.44 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-24-wght-normal-CmWjJ0gt.woff2          62.55 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-103-wght-normal-CJfSBxFo.woff2         63.73 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-108-wght-normal-J0_LhxVo.woff2         64.34 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-100-wght-normal-DluiXYzi.woff2         64.37 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-22-wght-normal-BBUVTShg.woff2          65.22 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-45-wght-normal-BKuxSCOJ.woff2          67.43 kB
+.build/emit/web/desktop-login/assets/noto-sans-sc-119-wght-normal-Ck_g2FGz.woff2         76.32 kB
+.build/emit/web/desktop-login/assets/login-environment-v1-DGxlGJlV.pmrem                880.17 kB
+.build/emit/web/desktop-login/assets/Lanyard-DUPadfyl.css                                 0.72 kB │ gzip:   0.29 kB
+.build/emit/web/desktop-login/assets/main-B2j0BAX-.css                                  120.46 kB │ gzip:  40.42 kB
+.build/emit/web/desktop-login/assets/jsx-runtime-D83wMX6Y.js                              0.37 kB │ gzip:   0.27 kB
+.build/emit/web/desktop-login/assets/main-CBi3PAdR.js                                   250.32 kB │ gzip:  79.93 kB
+.build/emit/web/desktop-login/assets/Lanyard-F8sumUjF.js                                602.58 kB │ gzip: 156.33 kB
+.build/emit/web/desktop-login/assets/LoginBackdrop-BC0k4qZj.js                        2,565.99 kB │ gzip: 712.58 kB
+
+[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 993ms
+(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+  - import "./compile-i18n" without a file extension (vite.config.ts:8:28). Add the file extension
+Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+vite v8.3.0 building client environment for production...
+transforming...
+✓ 215 modules transformed.
+rendering chunks...
+computing gzip size...
+.build/emit/h5/assets/prepaint-88e07a0272a4d194.js        0.67 kB
+.build/emit/h5/index.html                                 0.69 kB │ gzip:   0.40 kB
+.build/emit/h5/assets/yixiaoxiu-logo-R_gqPPgq.svg         4.57 kB │ gzip:   1.41 kB
+.build/emit/h5/assets/yixiaoxiu-favicon-DQprI6II.svg      4.59 kB │ gzip:   1.44 kB
+.build/emit/h5/assets/yixiaoxiu-logo-dark-DPKdKsFw.svg    4.78 kB │ gzip:   1.53 kB
+.build/emit/h5/.vite/manifest.json                        9.37 kB │ gzip:   1.52 kB
+.build/emit/h5/assets/inter-4-CBcvBZtf.woff2             10.25 kB
+.build/emit/h5/assets/inter-2-DlzME5K_.woff2             11.23 kB
+.build/emit/h5/assets/inter-1-DqGufNeO.woff2             18.74 kB
+.build/emit/h5/assets/inter-3-CkhJZR-_.woff2             18.99 kB
+.build/emit/h5/assets/inter-0-BOeWTOD4.woff2             25.96 kB
+.build/emit/h5/assets/inter-6-Dx4kXJAl.woff2             48.25 kB
+.build/emit/h5/assets/symbols-0-DrYhfNI4.woff2           75.03 kB
+.build/emit/h5/assets/inter-5-DO1Apj_S.woff2             85.06 kB
+.build/emit/h5/assets/ReporterPage-CyT229GP.css           1.65 kB │ gzip:   0.59 kB
+.build/emit/h5/assets/index-DauxW-fd.css                 51.21 kB │ gzip:  10.80 kB
+.build/emit/h5/assets/useQuery-V-wb8szP.js                0.09 kB │ gzip:   0.10 kB
+.build/emit/h5/assets/PageFailure-BhyuqUCZ.js             0.60 kB │ gzip:   0.39 kB
+.build/emit/h5/assets/report-DNu6JNgj.js                  0.64 kB │ gzip:   0.36 kB
+.build/emit/h5/assets/ProfileDialog-CIX-YduI.js           0.83 kB │ gzip:   0.42 kB
+.build/emit/h5/assets/useDisplayProfile-DoYsZXCk.js       1.07 kB │ gzip:   0.59 kB
+.build/emit/h5/assets/useInfiniteQuery-BPKfbpBE.js        1.15 kB │ gzip:   0.49 kB
+.build/emit/h5/assets/CommandNotice-C9FRZF3k.js           1.15 kB │ gzip:   0.55 kB
+.build/emit/h5/assets/raw-upload-BSVkugjH.js              1.32 kB │ gzip:   0.74 kB
+.build/emit/h5/assets/Common-BoGbT5ub.js                  1.39 kB │ gzip:   0.74 kB
+.build/emit/h5/assets/Department-AVTKMm5R.js              1.67 kB │ gzip:   0.81 kB
+.build/emit/h5/assets/HelpDialog-B0i4cmWi.js              2.12 kB │ gzip:   1.12 kB
+.build/emit/h5/assets/legacy-entry-CH835vtc.js            2.21 kB │ gzip:   0.85 kB
+.build/emit/h5/assets/ReportCard-C4TbPmgM.js              2.38 kB │ gzip:   1.02 kB
+.build/emit/h5/assets/Reports-EJWPIUmZ.js                 3.16 kB │ gzip:   1.26 kB
+.build/emit/h5/assets/action-client-S8DB71Rm.js           3.78 kB │ gzip:   1.48 kB
+.build/emit/h5/assets/DetailDialogs-DiwvvRae.js           4.08 kB │ gzip:   1.67 kB
+.build/emit/h5/assets/command-messages-B0sIcHRG.js        4.14 kB │ gzip:   1.58 kB
+.build/emit/h5/assets/AuthState-BAuve6HT.js               4.72 kB │ gzip:   2.17 kB
+.build/emit/h5/assets/Home-wHLcjirq.js                    5.06 kB │ gzip:   1.89 kB
+.build/emit/h5/assets/voice-capture-CuOK52yw.js           5.37 kB │ gzip:   2.32 kB
+.build/emit/h5/assets/useBaseQuery-D8Ju5GNf.js            7.91 kB │ gzip:   2.91 kB
+.build/emit/h5/assets/feedback-BHbZPVXw.js                9.89 kB │ gzip:   3.82 kB
+.build/emit/h5/assets/ReporterPage-5r_uwuHS.js           11.41 kB │ gzip:   4.29 kB
+.build/emit/h5/assets/recovery-SPEVdSm5.js               13.93 kB │ gzip:   4.49 kB
+.build/emit/h5/assets/Detail-Cw-bkUZH.js                 21.59 kB │ gzip:   7.21 kB
+.build/emit/h5/assets/Report-CzMh7xja.js                 26.11 kB │ gzip:   9.46 kB
+.build/emit/h5/assets/dialog-_vrbyeyD.js                 30.35 kB │ gzip:   9.53 kB
+.build/emit/h5/assets/wecom-7lv8BPc5.js                  53.41 kB │ gzip:  17.84 kB
+.build/emit/h5/assets/index-9OEIoPpR.js                 350.47 kB │ gzip: 110.26 kB
+
+✓ built in 431ms
+{"status":"MIGRATION_ALL_COMPILED_NODE_SYNTAX_CHECKS_PASS","started":1084,"checked":1084,"active":0,"max_active":2,"concurrency_limit":2}
+{"status":"STAGED_NOT_ACTIVATED","source":"e1437deaaa95416541b405a406052bfdcc924386","input_hash":"d5bc611b9b4554b47186ca91583064bcd1a64489e8c9964d968a8fce4dc76ca7","typed":1084,"unchecked_legacy":329,"outputs":3279}
+{"status":"ARTIFACT_VERIFIED_NOT_ACTIVATED","manifest_sha256":"aca26e6278896a4a42b4dcf5d1c5956b7ce1667ffd8e2686b589ece1fffdd36d"}
+Run: p2_015_perfboard_2d4f30f2_8891_4a6d_98f1_26ce6eed7b13 | Gated outcome: FAIL
+PostgreSQL Version: PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+Read profile: HUMAN_WORKBENCH_OPTIONS, search enabled, synthetic session, personalRead=true; features={"manual":true,"manualReview":true,"supplements":true,"sourceGroups":true,"follow":false,"schedules":false}
+Dataset (synthetic 「（合成）」, actual row counts): service_intake=56000, ticket=50400 (COMPLETED=46667, DISMISSED=3356, IN_PROGRESS=25, QUEUED=35, RESOLVED=317), ticket_event=302235, closure_record=3356, journeys=56000, origin_legs=56000, resolved_profiles=56000, reviews=11200, pending_reviews=22, linked_reviews=10068, seed_ms=38746.6
+Warmup=3, Iterations=100, jit=off (database setting, verified on the timed connections), search principals rotated=16
+
+Scenario                     Rows   Min(ms)   P50(ms)   P95(ms)   Max(ms)
+pending_p1                     50     76.47     84.81     94.69     152.5
+active_p1                      25     55.94     61.05     68.59     72.69
+handled_recent_p1              50    101.96    112.64    126.73    150.49
+handled_all_p1                 50    131.76    143.28    158.33    191.23
+handled_all_p2                 50     133.9    145.84    165.72    188.92
+item_ticket                     1     19.06     22.95     32.74      37.3
+search_handled_recent          50    145.61     157.4     176.7    184.07
+search_text_recent             50    176.81    190.13    210.84    310.13
+Informational (not asserted):
+search_text_all                50   1267.59   1329.34   1392.72   1420.02
+
+Informational plan findings (not asserted): search_text_all-stmt-17: PERF_BOARD_HIGH_LOOPS:search_text_all-stmt-17:Aggregate::loops=56000
+Single-pass ticket scans (1 loop; allowed): search_text_all-stmt-17:examined=50400
+pending_p1 max reads/request=16
+pending_p1 P95 request dominant read: 24.87ms pending_p1-stmt-03 WITH final_clock AS MATERIALIZED ( SELECT now_epoch,platform.local_from_epoch_ms(now_epoch) AS n
+  EXPLAIN execution: pending_p1-stmt-01=0.084ms, pending_p1-stmt-02=0.039ms, pending_p1-stmt-03=18.702ms, pending_p1-stmt-04=0.956ms, pending_p1-stmt-05=0.018ms, pending_p1-stmt-06=0.07ms, pending_p1-stmt-07=2.348ms, pending_p1-stmt-08=0.011ms, pending_p1-stmt-09=0.017ms, pending_p1-stmt-10=0.046ms, pending_p1-stmt-11=1.272ms, pending_p1-stmt-12=0.009ms, pending_p1-stmt-13=0.069ms, pending_p1-stmt-14=4.77ms, pending_p1-stmt-15=0.074ms, pending_p1-stmt-16=10.264ms
+active_p1 max reads/request=16
+active_p1 P95 request dominant read: 17.59ms active_p1-stmt-14 WITH requested_cards AS ( SELECT DISTINCT kind,id::uuid AS id,intake_id::uuid AS intake_id FROM
+  EXPLAIN execution: active_p1-stmt-01=0.067ms, active_p1-stmt-02=0.044ms, active_p1-stmt-03=1.654ms, active_p1-stmt-04=0.466ms, active_p1-stmt-05=0.008ms, active_p1-stmt-06=0.035ms, active_p1-stmt-07=1.609ms, active_p1-stmt-08=0.01ms, active_p1-stmt-09=0.015ms, active_p1-stmt-10=0.039ms, active_p1-stmt-11=1.148ms, active_p1-stmt-12=0.009ms, active_p1-stmt-13=0.05ms, active_p1-stmt-14=3.301ms, active_p1-stmt-15=0.052ms, active_p1-stmt-16=5.708ms
+handled_recent_p1 max reads/request=16
+handled_recent_p1 P95 request dominant read: 37.85ms handled_recent_p1-stmt-16 WITH final_clock AS MATERIALIZED ( SELECT now_epoch,platform.local_from_epoch_ms(now_epoch) AS n
+  EXPLAIN execution: handled_recent_p1-stmt-01=0.072ms, handled_recent_p1-stmt-02=0.041ms, handled_recent_p1-stmt-03=21.524ms, handled_recent_p1-stmt-04=1.098ms, handled_recent_p1-stmt-05=0.007ms, handled_recent_p1-stmt-06=0.039ms, handled_recent_p1-stmt-07=2.626ms, handled_recent_p1-stmt-08=0.011ms, handled_recent_p1-stmt-09=0.016ms, handled_recent_p1-stmt-10=0.058ms, handled_recent_p1-stmt-11=2.698ms, handled_recent_p1-stmt-12=0.009ms, handled_recent_p1-stmt-13=0.057ms, handled_recent_p1-stmt-14=6.284ms, handled_recent_p1-stmt-15=0.073ms, handled_recent_p1-stmt-16=22.632ms
+handled_all_p1 max reads/request=16
+handled_all_p1 P95 request dominant read: 96.06ms handled_all_p1-stmt-16 WITH final_clock AS MATERIALIZED ( SELECT now_epoch,platform.local_from_epoch_ms(now_epoch) AS n
+  EXPLAIN execution: handled_all_p1-stmt-01=0.142ms, handled_all_p1-stmt-02=0.064ms, handled_all_p1-stmt-03=4.96ms, handled_all_p1-stmt-04=1.165ms, handled_all_p1-stmt-05=0.008ms, handled_all_p1-stmt-06=0.099ms, handled_all_p1-stmt-07=2.462ms, handled_all_p1-stmt-08=0.014ms, handled_all_p1-stmt-09=0.017ms, handled_all_p1-stmt-10=0.065ms, handled_all_p1-stmt-11=2.639ms, handled_all_p1-stmt-12=0.01ms, handled_all_p1-stmt-13=0.047ms, handled_all_p1-stmt-14=6.127ms, handled_all_p1-stmt-15=0.059ms, handled_all_p1-stmt-16=75.718ms
+handled_all_p2 max reads/request=16
+handled_all_p2 P95 request dominant read: 101.27ms handled_all_p2-stmt-16 WITH final_clock AS MATERIALIZED ( SELECT now_epoch,platform.local_from_epoch_ms(now_epoch) AS n
+  EXPLAIN execution: handled_all_p2-stmt-01=0.074ms, handled_all_p2-stmt-02=0.038ms, handled_all_p2-stmt-03=6.521ms, handled_all_p2-stmt-04=0.934ms, handled_all_p2-stmt-05=0.007ms, handled_all_p2-stmt-06=0.043ms, handled_all_p2-stmt-07=1.561ms, handled_all_p2-stmt-08=0.011ms, handled_all_p2-stmt-09=0.014ms, handled_all_p2-stmt-10=0.05ms, handled_all_p2-stmt-11=2.164ms, handled_all_p2-stmt-12=0.009ms, handled_all_p2-stmt-13=0.039ms, handled_all_p2-stmt-14=6.531ms, handled_all_p2-stmt-15=0.058ms, handled_all_p2-stmt-16=70.091ms
+item_ticket max reads/request=10
+item_ticket P95 request dominant read: 6.54ms item_ticket-stmt-10 SELECT t.id::text,summary.pending AS has_pending_supplements FROM jsonb_to_recordset($1::jsonb)
+  EXPLAIN execution: item_ticket-stmt-01=0.066ms, item_ticket-stmt-02=0.37ms, item_ticket-stmt-03=0.144ms, item_ticket-stmt-04=0.008ms, item_ticket-stmt-05=0.042ms, item_ticket-stmt-06=1.757ms, item_ticket-stmt-07=0.012ms, item_ticket-stmt-08=0.017ms, item_ticket-stmt-09=0.04ms, item_ticket-stmt-10=0.218ms
+search_handled_recent max reads/request=29
+search_handled_recent P95 request dominant read: 46.21ms search_handled_recent-stmt-39 WITH final_clock AS MATERIALIZED ( SELECT now_epoch,platform.local_from_epoch_ms(now_epoch) AS n
+  EXPLAIN execution: search_handled_recent-stmt-01=0.055ms, search_handled_recent-stmt-07=0.034ms, search_handled_recent-stmt-08=0.022ms, search_handled_recent-stmt-09=0.034ms, search_handled_recent-stmt-10=0.031ms, search_handled_recent-stmt-11=0.009ms, search_handled_recent-stmt-12=0.006ms, search_handled_recent-stmt-13=0.04ms, search_handled_recent-stmt-14=1.615ms, search_handled_recent-stmt-15=0.015ms, search_handled_recent-stmt-16=0.016ms, search_handled_recent-stmt-17=7.903ms, search_handled_recent-stmt-18=3.958ms, search_handled_recent-stmt-20=1.242ms, search_handled_recent-stmt-21=0.008ms, search_handled_recent-stmt-22=0.04ms, search_handled_recent-stmt-23=1.913ms, search_handled_recent-stmt-24=0.023ms, search_handled_recent-stmt-25=0.016ms, search_handled_recent-stmt-26=0.093ms, search_handled_recent-stmt-27=1.604ms, search_handled_recent-stmt-28=0.013ms, search_handled_recent-stmt-29=0.045ms, search_handled_recent-stmt-30=6.166ms, search_handled_recent-stmt-31=0.067ms, search_handled_recent-stmt-32=7.484ms, search_handled_recent-stmt-37=0.059ms, search_handled_recent-stmt-38=0.014ms, search_handled_recent-stmt-39=8.963ms
+search_text_recent max reads/request=29
+search_text_recent P95 request dominant read: 51.98ms search_text_recent-stmt-17 WITH candidate_keys AS ( (SELECT 'ticket'::text AS kind,t.id,t.source_intake_id AS intake_id,t.t
+  EXPLAIN execution: search_text_recent-stmt-01=0.077ms, search_text_recent-stmt-07=0.04ms, search_text_recent-stmt-08=0.014ms, search_text_recent-stmt-09=0.024ms, search_text_recent-stmt-10=0.054ms, search_text_recent-stmt-11=0.012ms, search_text_recent-stmt-12=0.006ms, search_text_recent-stmt-13=0.049ms, search_text_recent-stmt-14=1.96ms, search_text_recent-stmt-15=0.011ms, search_text_recent-stmt-16=0.017ms, search_text_recent-stmt-17=38.089ms, search_text_recent-stmt-18=2.983ms, search_text_recent-stmt-20=1.024ms, search_text_recent-stmt-21=0.008ms, search_text_recent-stmt-22=0.042ms, search_text_recent-stmt-23=1.77ms, search_text_recent-stmt-24=0.013ms, search_text_recent-stmt-25=0.017ms, search_text_recent-stmt-26=0.058ms, search_text_recent-stmt-27=1.795ms, search_text_recent-stmt-28=0.009ms, search_text_recent-stmt-29=0.059ms, search_text_recent-stmt-30=7.502ms, search_text_recent-stmt-31=0.055ms, search_text_recent-stmt-32=7.968ms, search_text_recent-stmt-37=0.06ms, search_text_recent-stmt-38=0.014ms, search_text_recent-stmt-39=8.757ms
+search_text_all max reads/request=29
+search_text_all P95 request dominant read: 1250.49ms search_text_all-stmt-17 WITH candidate_keys AS ( (SELECT 'ticket'::text AS kind,t.id,t.source_intake_id AS intake_id,t.t
+  EXPLAIN execution: search_text_all-stmt-01=0.066ms, search_text_all-stmt-07=0.036ms, search_text_all-stmt-08=0.015ms, search_text_all-stmt-09=0.027ms, search_text_all-stmt-10=0.031ms, search_text_all-stmt-11=0.009ms, search_text_all-stmt-12=0.006ms, search_text_all-stmt-13=0.045ms, search_text_all-stmt-14=1.893ms, search_text_all-stmt-15=0.011ms, search_text_all-stmt-16=0.016ms, search_text_all-stmt-17=1373.49ms, search_text_all-stmt-18=2.979ms, search_text_all-stmt-20=1.093ms, search_text_all-stmt-21=0.008ms, search_text_all-stmt-22=0.078ms, search_text_all-stmt-23=1.834ms, search_text_all-stmt-24=0.011ms, search_text_all-stmt-25=0.014ms, search_text_all-stmt-26=0.041ms, search_text_all-stmt-27=1.591ms, search_text_all-stmt-28=0.008ms, search_text_all-stmt-29=0.047ms, search_text_all-stmt-30=6.566ms, search_text_all-stmt-31=0.049ms, search_text_all-stmt-32=7.477ms, search_text_all-stmt-37=0.061ms, search_text_all-stmt-38=0.014ms, search_text_all-stmt-39=8.568ms
+Gated failures: PERF_BOARD_MARGIN_MISSED:pending_p1:p95=94.69ms | PERF_BOARD_P95_EXCEEDED:handled_recent_p1:p95=126.73ms | PERF_BOARD_P95_EXCEEDED:handled_all_p1:p95=158.33ms | PERF_BOARD_P95_EXCEEDED:handled_all_p2:p95=165.72ms | PERF_BOARD_P95_EXCEEDED:search_handled_recent:p95=176.7ms | PERF_BOARD_P95_EXCEEDED:search_text_recent:p95=210.84ms
+Assertions: every asserted P95 < 100ms and at most 75ms for margin; no repeated ticket Seq Scan; no ticket node with >= 1000 loops; no node with >= 50000 loops; ZERO JIT functions.
+Error: PERF_BOARD_MARGIN_MISSED:pending_p1:p95=94.69ms
+PERF_BOARD_P95_EXCEEDED:handled_recent_p1:p95=126.73ms
+PERF_BOARD_P95_EXCEEDED:handled_all_p1:p95=158.33ms
+PERF_BOARD_P95_EXCEEDED:handled_all_p2:p95=165.72ms
+PERF_BOARD_P95_EXCEEDED:search_handled_recent:p95=176.7ms
+PERF_BOARD_P95_EXCEEDED:search_text_recent:p95=210.84ms
+    at runPerfBoard (file:///D:/card42d/r-20261210-112630-i7/repo/.build/runtime/app/server/scripts/perf-board.mjs:487:19)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)

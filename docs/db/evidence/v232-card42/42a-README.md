@@ -68,7 +68,7 @@
 
 负责人确认，文本搜索的 100 ms 验收门槛适用于默认 `recent` 范围，精简配置当时的 P95 为 **63.51 ms**。该精简配置的全年子串搜索（`column=all&range=all&q=…`）P95 为 **597.58 ms**，合并目录读取前的完整配置第一次为 **548.99 ms**。两轮计划中的 `Aggregate` 执行了 56,000 次。该场景的延迟和高循环提示单列记录。按已确认的范围，42A 沿用现有索引，trigram / FTS 索引不在本次范围内。[全年文本搜索计划](42a-explain-search-text-all.txt)
 
-**CI 与生产的已知差异。** CI 测试库沿用 PostgreSQL 默认的 `jit=on`，夹具不执行 `db-role-settings`。生产应用连接角色配置为 `jit=off`，`perf:board` 单独在自建压测库设置 `jit=off`。第 29 轮在分支和主线重放会话主题分页，最高计划成本均为 219.12，远低于 `jit_above_cost=100000`。该配置差异可接受的结论限于这组分页计划。
+**CI 与目标角色的 JIT 配置。** CI 测试库沿用 PostgreSQL 默认的 `jit=on`，夹具不执行 `db-role-settings`。生产应用连接角色的目标值为 `jit=off`，现场下发需 Peter 具名授权。`perf:board` 在自建压测库设置并回读 `jit=off`。第 29 轮在分支和主线重放会话主题分页，最高计划成本均为 219.12，远低于 `jit_above_cost=100000`。该配置差异可接受的结论限于这组分页计划。
 
 **本地 PostgreSQL 不含 LLVM（已知证据缺口）。** 本地 Homebrew PostgreSQL 18.6 虽显示 `jit=on`、`jit_provider=llvmjit`，但 `pg_jit_available()` 为 `false`，任何计划在本地都不会 JIT 编译。因此本地压测与集成测试无法暴露 JIT 编译造成的延迟，上述「生成的 JIT 函数为 0 个」也不能证明 CI 或其他启用 LLVM 的环境同样为 0。CI 的 Linux PostgreSQL 18 很可能带 LLVM。实例：T41 验收第 4 例在未 ANALYZE 的新夹具上，main 的搜索计划总成本为 1,353,022（超过 `jit_above_cost=100000` 与 inline/optimize 的 500,000），本地 3 次执行约 8 ms，CI 则超过 2000 ms 上限；本分支同一用例计划总成本为 14,462，低于全部阈值。生产搜索在两个只读阶段均执行 `SET LOCAL jit=off`（`app/server/src/workbench-search.mts`），该测试的修正另由 main 上的独立 PR 处理。
 
@@ -107,9 +107,9 @@ TS_MIGRATION_TEST_DB_ISOLATED=1 PILOT_DATABASE_URL=postgresql://<user>@127.0.0.1
 TS_MIGRATION_TEST_DB_ISOLATED=1 PILOT_DATABASE_URL=postgresql://<user>@127.0.0.1:5432/<own-db> \
   node --test .build/runtime/tests/card42a-board-query-parity.integration.test.mjs
 # 自建并删除 p2_015_perfboard_* 库；写证据时要求 PG18 且至少 30 次计时
-PILOT_DATABASE_URL=postgresql://<user>@127.0.0.1:5432/<own-db> npm run perf:board -- --diag-dir=tmp/perfdiag-board --write-evidence docs/db/evidence/v232-card42
+PILOT_DATABASE_URL=postgresql://<user>@127.0.0.1:5432/<own-db> npm run perf:board -- --iterations 100 --diag-dir=tmp/perfdiag-board --write-evidence tmp/perf-board-evidence
 # 发布后核对摘要与九份计划的 run_id；此检查可离线运行
-node .build/runtime/app/server/scripts/perf-board.mjs --check-evidence docs/db/evidence/v232-card42
+node .build/runtime/app/server/scripts/perf-board.mjs --check-evidence tmp/perf-board-evidence
 ```
 
-每个运行使用独立的证据目录，重试时复用原目录。新发布的文件首行带有同一个 `run_id`，摘要最后替换。替换中断时，检查会报告 `PERF_BOARD_EVIDENCE_MIXED_GENERATION`；首次发布尚缺文件时报告 `PERF_BOARD_INCOMPLETE_EVIDENCE`。重新完成一次压测即可补齐。历史归档没有运行编号，检查会报告 `PERF_BOARD_EVIDENCE_RUN_ID_MISSING`。
+每次采集使用独立证据目录，恢复同一次发布时复用原目录。发布文件首行带有同一个 `run_id`，摘要最后替换。跨代混合、中断后缺件、早期文件缺少运行编号分别报告 `PERF_BOARD_EVIDENCE_MIXED_GENERATION`、`PERF_BOARD_INCOMPLETE_EVIDENCE`、`PERF_BOARD_EVIDENCE_RUN_ID_MISSING`。本目录的 42A 历史归档带有运行编号 `e9b23778`。

@@ -1,0 +1,19 @@
+2026-12-10 11:39:56.808 CST [32756] 日志:  正在启动 PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+2026-12-10 11:39:56.809 CST [32756] 日志:  正在监听IPv4地址"127.0.0.1"，端口 55432
+2026-12-10 11:39:56.893 CST [21864] 日志:  数据库上次关闭时间为 2026-12-10 11:39:52 CST
+2026-12-10 11:39:56.898 CST [32756] 日志:  数据库系统准备接受连接
+2026-12-10 11:42:18.281 CST [18748] 日志:  checkpoint starting: immediate force wait
+2026-12-10 11:42:18.302 CST [18748] 日志:  checkpoint complete: wrote 3 buffers (0.0%), wrote 4 SLRU buffers; 0 WAL file(s) added, 0 removed, 1 recycled; write=0.002 s, sync=0.004 s, total=0.022 s; sync files=6, longest=0.001 s, average=0.001 s; distance=14311 kB, estimate=14311 kB; lsn=0/25EB280, redo lsn=0/25EB228
+2026-12-10 11:42:23.774 CST [18748] 日志:  checkpoint starting: immediate force wait
+2026-12-10 11:42:23.787 CST [18748] 日志:  checkpoint complete: wrote 3 buffers (0.0%), wrote 1 SLRU buffers; 0 WAL file(s) added, 0 removed, 1 recycled; write=0.003 s, sync=0.002 s, total=0.013 s; sync files=4, longest=0.001 s, average=0.001 s; distance=13725 kB, estimate=14253 kB; lsn=0/3352848, redo lsn=0/33527F0
+2026-12-10 11:44:43.107 CST [18748] 日志:  checkpoint starting: wal
+2026-12-10 11:49:00.973 CST [18748] 日志:  checkpoint complete: wrote 1700 buffers (10.4%), wrote 1 SLRU buffers; 0 WAL file(s) added, 0 removed, 33 recycled; write=257.759 s, sync=0.033 s, total=257.867 s; sync files=16, longest=0.010 s, average=0.002 s; distance=539134 kB, estimate=539134 kB; lsn=0/3B1A9890, redo lsn=0/241D2230
+2026-12-10 11:49:00.973 CST [18748] 日志:  checkpoint starting: immediate force wait
+2026-12-10 11:49:01.074 CST [18748] 日志:  checkpoint complete: wrote 2 buffers (0.0%), wrote 1 SLRU buffers; 0 WAL file(s) added, 0 removed, 23 recycled; write=0.002 s, sync=0.002 s, total=0.101 s; sync files=3, longest=0.001 s, average=0.001 s; distance=376669 kB, estimate=522888 kB; lsn=0/3B1A9960, redo lsn=0/3B1A9908
+2026-12-10 11:49:01.935 CST [32756] 日志:  接收到快速 (fast) 停止请求
+2026-12-10 11:49:01.937 CST [32756] 日志:  中断任何激活事务
+2026-12-10 11:49:01.944 CST [32756] 日志:  后台工作进程 "logical replication launcher" (PID 32680) 已退出, 退出代码 1
+2026-12-10 11:49:01.952 CST [18748] 日志:  正在关闭
+2026-12-10 11:49:01.953 CST [18748] 日志:  checkpoint starting: shutdown immediate
+2026-12-10 11:49:01.960 CST [18748] 日志:  checkpoint complete: wrote 0 buffers (0.0%), wrote 1 SLRU buffers; 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.008 s; sync files=1, longest=0.001 s, average=0.001 s; distance=0 kB, estimate=470599 kB; lsn=0/3B1A9AB0, redo lsn=0/3B1A9AB0
+2026-12-10 11:49:01.993 CST [32756] 日志:  数据库系统已关闭

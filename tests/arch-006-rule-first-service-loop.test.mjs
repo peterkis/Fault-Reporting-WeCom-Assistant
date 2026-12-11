@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { tmpdir } from 'node:os';
@@ -18,6 +18,7 @@ test('ARCH-006 logical source migration allows the approved inventory and reject
   const gate = source.slice(source.indexOf('function erasedMigrationRuntime('), source.indexOf('const historicalEvidence='));
   const scope = json('plans/typescript-migration/scope.json');
   const repairPath='contracts/communication_lock_order_repair.v1.json',approvedRepairRecord=json(repairPath);
+  const receiptPath='contracts/communication_lock_order_repair.v2.json',receiptRecord=json(receiptPath);
   const {logicalSource,physicalSource,canonicalSourceText}=await import(new URL('../.build/tools/backend-layout.mjs',import.meta.url));
   const logical = 'src/p2-001-conversation-contracts.mjs', typed = logical.replace(/\.mjs$/u, '.mts');
   // Model the first conversion before its completed mapping exists.
@@ -25,10 +26,12 @@ test('ARCH-006 logical source migration allows the approved inventory and reject
   assert.equal(scope.current_module_map[logical], undefined, 'approval comes from the full inventory, before completion mapping');
   function inspect(changes, files, before = 'export const allowed = false;', after = 'export const allowed: boolean = false;', alreadyTyped = false, extraBaseline = [], linked = false, repairRecord = approvedRepairRecord) {
     const errors = [], inventory = Object.values(scope.migration_batches).flat();
-    const context = { root, path, ts, createHash, errors, logicalSource,physicalSource,canonicalSourceText,json: relative => relative===repairPath?repairRecord:scope, read: () => after,
+    const context = { root, path, ts, createHash, errors, logicalSource,physicalSource,canonicalSourceText,json: relative => relative===repairPath?repairRecord:scope,
+      read: relative => relative===receiptPath ? JSON.stringify(receiptRecord) : relative===receiptRecord.authorization_record ? text(relative) : after,
       fs: { existsSync: file => files.has(logicalSource(path.relative(root, file).replaceAll('\\', '/'))), readFileSync: () => after,
         lstatSync:()=>({isFile:()=>true,isSymbolicLink:()=>linked}) },
-      execFileSync: (_git, args) => args.includes('ls-tree') ? [...inventory.map(file => alreadyTyped ? file.replace(/\.mjs$/u, '.mts') : file), ...extraBaseline].join('\n')
+      execFileSync: (_git, args) => args[0]==='--no-replace-objects' && !args.includes('show') ? execFileSync('git',args,{cwd:root,encoding:'utf8'})
+        : args.includes('ls-tree') ? [...inventory.map(file => alreadyTyped ? file.replace(/\.mjs$/u, '.mts') : file), ...extraBaseline].join('\n')
         : args.includes('diff') ? changes.join('\0') : args.includes('show') ? before : '',
       check: (accepted, reason) => { if (!accepted) errors.push(reason); },
       p2016Authorized: true, p2g2Authorized: true,
@@ -106,7 +109,7 @@ test('ARCH-006 logical source migration allows the approved inventory and reject
   const core='src/p2-004-communication-core.mjs',coreTyped=core.replace(/\.mjs$/u,'.mts');
   const predecessor=spawnSync('git',['show','d3b7fda4f2cfb4291f550a9ed0952812dcf9a18f:'+coreTyped],{cwd:root,encoding:'utf8',windowsHide:true});
   assert.equal(predecessor.status,0,predecessor.stderr);
-  const currentCore=text(physicalSource(coreTyped)),approvedFiles=new Set([coreTyped,repairPath]);
+  const currentCore=text(physicalSource(coreTyped)),approvedFiles=new Set([coreTyped,repairPath,receiptPath,receiptRecord.authorization_record]);
   const scoped=inspect([physicalSource(coreTyped)],approvedFiles,predecessor.stdout,currentCore,true);
   assert.deepEqual(scoped.errors,[]);
   assert.deepEqual(Array.from(scoped.result.localCommunicationRepairs),[core]);
@@ -153,6 +156,8 @@ test('ARCH-006 current structure rejects missing scope and changed historical ev
       const retirement='adr/0043_h5_notification_entry_and_legacy_ui_retirement.md';
       assert.equal(fs.lstatSync(path.join(sourceRoot,retirement)).isSymbolicLink(),false);
       fs.copyFileSync(path.join(sourceRoot,retirement),path.join(fixture,retirement));
+      const receiptAdr='adr/0063_scoped_communication_receipt_rollback_repair.md';
+      fs.copyFileSync(path.join(sourceRoot,receiptAdr),path.join(fixture,receiptAdr));
       const owner={fixture,source_root:sourceRoot,pid:process.pid,scope_sha256:digest(originals.get(scope)),history_sha256:digest(originals.get(history)),retirement_adr_sha256:digest(fs.readFileSync(path.join(fixture,retirement)))};
       fs.writeFileSync(path.join(receipt,'owner.json'),JSON.stringify(owner,null,2)+'\n');
       console.log('ARCH006_NEGATIVE_FIXTURE '+JSON.stringify({fixture,receipt,pid:process.pid}));
@@ -283,4 +288,173 @@ test('AI-off readiness and feature flags are closed by default', () => {
   assert.match(gate, /DeepSeek Key 不存在/u);
   assert.match(gate, /模型网络不可达/u);
   assert.match(gate, /model_provider_calls = 0/u);
+});
+
+test('ARCH-006 enforces the receipt approval chain on the protected source', async t => {
+  const { withScopeCheckout } = await import('../.build/runtime/tests/helpers/yxx-current-scope-checkout.mjs');
+  const layout = await import('../.build/tools/backend-layout.mjs');
+  const validator = text('app/server/scripts/validate-arch-006-rule-first-service-loop.mjs');
+  const gate = validator.slice(validator.indexOf('function erasedMigrationRuntime('), validator.indexOf('const historicalEvidence='));
+  const v1 = 'contracts/communication_lock_order_repair.v1.json';
+  const v2 = 'contracts/communication_lock_order_repair.v2.json';
+  const record = json(v2);
+  const observations = [];
+  withScopeCheckout(fixture => {
+    const file = name => path.join(fixture, name);
+    const read = name => fs.readFileSync(file(name), 'utf8');
+    const writeRecord = changes => fs.writeFileSync(file(v2), JSON.stringify({ ...record, ...changes }));
+    const removeV2 = () => fs.unlinkSync(file(v2));
+    const corePath = 'app/server/src/p2-004-communication-core.mts';
+    const adr = 'adr/0063_scoped_communication_receipt_rollback_repair.md';
+    const source = file(corePath);
+    const repairCommit = '10f9227c58501a62846f4e9308f393111479fd6e';
+    const blobAt = commit => execFileSync('git', ['--no-replace-objects', 'show', commit + ':' + corePath], { cwd: fixture });
+    const before = blobAt(repairCommit + '^'), after = blobAt(repairCommit);
+    const linkedTarget = file('contracts/arch006-receipt-link-target.json');
+    fs.copyFileSync(path.join(root, v2), linkedTarget);
+
+    function observe(name, expected, change) {
+      fs.rmSync(file(v2), { force: true });
+      fs.copyFileSync(path.join(root, v2), file(v2));
+      fs.copyFileSync(path.join(root, v1), file(v1));
+      fs.copyFileSync(path.join(root, adr), file(adr));
+      fs.writeFileSync(source, after);
+      change();
+      const errors = [];
+      const result = runInNewContext(gate + '\n[localCommunicationRepairs.has(communicationCore), forbidden.includes(communicationCore)]', {
+        ...layout, root: fixture, path, ts, createHash, fs, execFileSync, errors, read,
+        json: name => JSON.parse(read(name)), p2016Authorized: true, p2g2Authorized: true,
+        check: (ok, reason) => { if (!ok) errors.push(reason); },
+      });
+      observations.push({ name, expected, actual: Array.from(result), errors });
+    }
+
+    observe('v2 accepts the S2b-2 source', true, () => {});
+    observe('one extra source byte is refused even when the compiler erases it', false, () => fs.appendFileSync(source, ' '));
+    for (const [key, value] of Object.entries({
+      before_erased_sha256: record.after_erased_sha256, after_erased_sha256: record.before_erased_sha256,
+      before_blob: record.after_blob, after_blob: record.before_blob, repair_commit: record.after_blob,
+      predecessor_approval: v2, authorization_id: 'UNAPPROVED', authorization_record: json(v1).authorization_record,
+      local_only: false, live_authorized: true, parent_gate_advanced: true, extra_key: true,
+    })) observe('v2 refuses an altered ' + key, false, () => writeRecord({ [key]: value }));
+    observe('v2 refuses malformed JSON', false, () => fs.writeFileSync(file(v2), '{'));
+    observe('v2 refuses a duplicate authorization field', false, () => {
+      fs.writeFileSync(file(v2), '{"live_authorized":true,' + JSON.stringify(record).slice(1));
+    });
+    observe('v2 refuses a symlink to the approved bytes', false, () => {
+      removeV2();
+      fs.symlinkSync(linkedTarget, file(v2), 'file');
+    });
+    observe('the S2b-2 source requires the v2 record', false, removeV2);
+    observe('the S2b-2 source requires valid v1 authorization', false, () => {
+      fs.writeFileSync(file(v1), JSON.stringify({ ...json(v1), live_authorized: true }));
+    });
+    observe('the v1-repaired predecessor is accepted without v2', true, () => {
+      fs.writeFileSync(source, before);
+      removeV2();
+    });
+    observe('the v1-repaired predecessor still requires v1', false, () => {
+      fs.writeFileSync(source, before);
+      fs.unlinkSync(file(v1));
+    });
+    observe('v2 refuses an altered ADR digest in the record', false, () => writeRecord({ authorization_record_sha256: '0'.repeat(64) }));
+    observe('v2 refuses an empty authorization ADR', false, () => fs.writeFileSync(file(adr), ''));
+    observe('v2 refuses an edited authorization ADR', false, () => fs.appendFileSync(file(adr), ' '));
+    observe('v2 accepts the approved ADR in a CRLF checkout', true, () => {
+      fs.writeFileSync(file(adr), read(adr).replace(/\r?\n/gu, '\r\n'));
+    });
+    observe('approval covers only the physical communication core', false, () => {
+      fs.mkdirSync(file('src'), { recursive: true });
+      fs.writeFileSync(file('src/p2-004-communication-core.mts'), after);
+    });
+  });
+  for (const { name, expected, actual, errors } of observations) {
+    await t.test(name, () => assert.deepEqual(actual, [expected, !expected], errors.join('\n')));
+  }
+});
+
+test('ARCH-006 binds the v2 approval to the reviewed Git history, tree and index', async t => {
+  const fixture = fs.mkdtempSync(path.join(tmpdir(), 'arch006-repair-history-'));
+  const record = json('contracts/communication_lock_order_repair.v2.json');
+  const source = record.physical_source;
+  const core = path.join(fixture, source);
+  const validator = path.join(testRoots().runtimeRoot, 'app/server/scripts/validate-arch-006-rule-first-service-loop.mjs');
+  const git = (...args) => execFileSync('git', args, { cwd: fixture, encoding: 'utf8', stdio: 'pipe' }).trimEnd();
+  const commitTree = (tree, parent) => git('-c', 'user.name=ARCH-006 Fixture', '-c', 'user.email=fixture@example.invalid',
+    '-c', 'commit.gpgsign=false', 'commit-tree', tree, '-p', parent, '-m', 'synthetic ARCH-006 candidate');
+  const indexEntry = (mode, blob) => git('update-index', '--add', '--cacheinfo', mode + ',' + blob + ',' + source);
+  const denied = 'no forbidden Runtime Migration web archive or secret path changed';
+  function coreDenials() {
+    const result = spawnSync(process.execPath, [validator], { cwd: fixture, encoding: 'utf8', windowsHide: true });
+    assert.ifError(result.error);
+    assert.match(result.stdout + result.stderr, /ARCH-006 (?:validation failed|rule-first service loop validation passed)/u);
+    return result.stderr.split(/\r?\n/u).filter(line => line.startsWith('- ')).map(line => line.slice(2))
+      .filter(reason => reason === denied || reason.startsWith('ARCH006_REPAIR_') || reason === source + ' exists');
+  }
+  try {
+    git('clone', '--shared', '--no-checkout', root, '.');
+    const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
+    git('checkout', '--detach', head);
+    git('update-ref', 'refs/remotes/origin/main', head);
+    for (const relative of ['contracts/communication_lock_order_repair.v2.json', record.authorization_record, '.build/tools/backend-layout.mjs']) {
+      const target = path.join(fixture, relative);
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.copyFileSync(path.join(root, relative), target);
+    }
+    fs.symlinkSync(path.join(root, 'node_modules'), path.join(fixture, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
+    const after = execFileSync('git', ['cat-file', 'blob', record.after_blob], { cwd: fixture, encoding: 'utf8' });
+    const crlf = after.replaceAll('\n', '\r\n');
+    const headTree = git('rev-parse', head + '^{tree}');
+    await t.test('the approved tree accepts both working-tree line endings', () => {
+      for (const checkout of [after, crlf]) {
+        fs.writeFileSync(core, checkout);
+        assert.deepEqual(coreDenials(), []);
+      }
+    });
+    await t.test('a different repair commit with the same before and after blobs is refused', () => {
+      const repair = record.repair_commit;
+      const other = commitTree(git('rev-parse', repair + '^{tree}'), git('rev-parse', repair + '^'));
+      assert.notEqual(other, repair);
+      assert.equal(git('rev-parse', other + '^:' + source), record.before_blob);
+      assert.equal(git('rev-parse', other + ':' + source), record.after_blob);
+      git('update-ref', 'HEAD', commitTree(headTree, other));
+      assert.deepEqual(coreDenials(), ['ARCH006_REPAIR_NOT_ANCESTOR', denied]);
+    });
+    git('update-ref', 'HEAD', head);
+    await t.test('incomplete ancestry is refused with a history diagnostic', () => {
+      const shallow = path.join(fixture, '.git/shallow');
+      fs.writeFileSync(shallow, head + '\n');
+      try { assert.deepEqual(coreDenials(), ['ARCH006_REPAIR_HISTORY_UNAVAILABLE', denied]); }
+      finally { fs.unlinkSync(shallow); }
+    });
+    await t.test('a CRLF blob is refused in the index and in HEAD with a corrected index', () => {
+      fs.writeFileSync(core, crlf);
+      const blob = git('hash-object', '--no-filters', '-w', core);
+      assert.notEqual(blob, record.after_blob);
+      indexEntry('100644', blob);
+      assert.deepEqual(coreDenials(), [denied]);
+      git('update-ref', 'HEAD', commitTree(git('write-tree'), head));
+      indexEntry('100644', record.after_blob);
+      assert.deepEqual(coreDenials(), [denied]);
+    });
+    git('update-ref', 'HEAD', head);
+    await t.test('an executable core is refused in both the index and the committed tree', () => {
+      indexEntry('100755', record.after_blob);
+      assert.deepEqual(coreDenials(), [denied]);
+      git('update-ref', 'HEAD', commitTree(git('write-tree'), head));
+      indexEntry('100644', record.after_blob);
+      assert.deepEqual(coreDenials(), [denied]);
+    });
+    await t.test('the protected path is required when HEAD and origin/main both omit it', () => {
+      fs.unlinkSync(core);
+      git('update-index', '--force-remove', '--', source);
+      const missing = commitTree(git('write-tree'), head);
+      git('update-ref', 'HEAD', missing);
+      git('update-ref', 'refs/remotes/origin/main', missing);
+      assert.equal(git('diff', '--name-only', 'origin/main', '--', source), '');
+      assert.deepEqual(coreDenials(), [source + ' exists']);
+    });
+  } finally {
+    fs.rmSync(fixture, { recursive: true, force: true });
+  }
 });

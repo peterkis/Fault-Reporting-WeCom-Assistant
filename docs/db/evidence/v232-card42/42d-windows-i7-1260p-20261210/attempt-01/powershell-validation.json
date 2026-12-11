@@ -1,0 +1,26 @@
+{
+  "checked_at": "2026-12-10T11:40:52.8648017+08:00",
+  "powershell": "7.7.0",
+  "attachment_sha256": "6C6FE1C1E7C604F8B4494AA7436BFC2D70E07075455F15B8D4494EC6690D3ACC",
+  "original_fenced_script": {
+    "parse_errors": [],
+    "commands": 94
+  },
+  "executed_runner_sha256": "B2D088E202CB24CAC2B219FFDC24829AD88B6D907CA7646C60AE6E119A650890",
+  "executed_runner": {
+    "parse_errors": [],
+    "commands": 134
+  },
+  "npm_argv_forwarding": true,
+  "forwarded_args": [
+    "--warmup",
+    "3",
+    "--iterations",
+    "100",
+    "--write-evidence",
+    "docs/db/evidence/probe"
+  ],
+  "native_nonzero_exit_after_piping": 7,
+  "tee_append_parameter_binding": true,
+  "startup_correction": "Windows inherited the pipeline handle after pg_ctl had exited. The revised runner starts pg_ctl in a hidden process, waits for its exit code, then checks the PGDATA, binary path, listening PID, address, port and server version."
+}
