@@ -301,7 +301,7 @@ export function program(root: string, name: string): ts.Program {
 }
 export function runNode(root: string, args: string[]): void {
   const compilerChild = args[1]==='--root' && args[2]===root && (
-    args[0]===fileURLToPath(new URL('./emit.mjs',import.meta.url)) && (args.length===3 || args.length===4 && args[3]==='--types')
+    args[0]===fileURLToPath(new URL('./emit.mjs',import.meta.url)) && (args.length===3 || args.length===4 && args[3]==='--types' || args.length===5 && args[3]==='--after-strict-proof' && /^[0-9a-f]{64}$/u.test(args[4]??''))
     || args[0]===fileURLToPath(new URL('./syntax-check.mjs',import.meta.url)) && args.length===3);
   const parseOnly = args[0]==='--check' && args.length===2;
   // Outer coverage observes execution. Compiling or parsing the full program

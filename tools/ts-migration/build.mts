@@ -8,6 +8,19 @@ import {buildWeb} from './web.mjs';
 interface BuildSyntaxEvidence {actual_node_checks:number;reused_checks:number;covered_files:number;node_sha256:string}
 interface SyntaxProof {root:string;source_identity:string;node_identity:string;compiled_identity:string;evidence:Readonly<BuildSyntaxEvidence>}
 const syntaxProofs=new WeakMap<BuildManifest,SyntaxProof>();
+/** Minted only after the complete strict child passed for one unchanged source identity in this process. */
+export type StrictTypeProof=Readonly<{input_hash:string}>;
+const strictProofs=new WeakMap<StrictTypeProof,{root:string;source_identity:string}>();
+export function strictTypeProof(root:string):StrictTypeProof {
+  sourceRoot(root);
+  const before=identity(root);
+  runNode(root,[fileURLToPath(new URL('./emit.mjs',import.meta.url)),'--root',root,'--types']);
+  const after=identity(root);
+  if(JSON.stringify(before)!==JSON.stringify(after))throw new Error('MIGRATION_SOURCE_CHANGED_DURING_TYPES');
+  const proof:StrictTypeProof=Object.freeze({input_hash:before.input_hash});
+  strictProofs.set(proof,{root:path.resolve(root),source_identity:JSON.stringify(before)});
+  return proof;
+}
 const nodeParser=()=>({executable:process.execPath,sha256:hash(readFileSync(process.execPath)),version:process.versions.node,options:process.env.NODE_OPTIONS??'',argv:['--check']});
 function compiledIdentity(runtime:string,map:readonly Pick<OutputFile,'path'|'kind'>[]):string{
   return JSON.stringify(map.filter(item=>item.kind==='COMPILED'&&item.path.endsWith('.mjs'))
@@ -18,18 +31,25 @@ export function buildSyntaxEvidence(manifest:BuildManifest):Readonly<BuildSyntax
   return Object.freeze({...proof.evidence});
 }
 
-export function build(root: string,options:{syntaxReference?:BuildManifest}={}): BuildManifest {
+export function build(root: string,options:{syntaxReference?:BuildManifest;strictReference?:StrictTypeProof}={}): BuildManifest {
   sourceRoot(root);
   // Invalidate first: a failed configuration, resource or compile must not leave a usable old artifact.
   for (const name of ['artifact-proof.json', 'runtime', 'emit'] as const) cleanGenerated(root, name);
   const reference=options.syntaxReference===undefined?undefined:syntaxProofs.get(options.syntaxReference);
   if(options.syntaxReference!==undefined&&!reference)throw Error('MIGRATION_SYNTAX_PROOF_NOT_OWNED');
+  const strict=options.strictReference===undefined?undefined:strictProofs.get(options.strictReference);
+  if(options.strictReference!==undefined&&!strict)throw Error('MIGRATION_STRICT_PROOF_NOT_OWNED');
   const before = identity(root);
   // Preserve source collisions and resource guards before compiling or invoking Vite.
   mappings(root);
   // Wait for the full strict emit child to exit before Go/Vite starts. Its AST
   // need not remain in the parent while the frontend allocates its build graph.
-  runNode(root,[fileURLToPath(new URL('./emit.mjs',import.meta.url)),'--root',root]);
+  // A strict proof for this exact source identity replaces only the repeated type check, never the emit.
+  const strictReused=strict?.root===path.resolve(root)&&strict.source_identity===JSON.stringify(before);
+  if(strictReused){
+    console.log(JSON.stringify({status:'MIGRATION_STRICT_TYPE_PROOF_REUSED',input_hash:before.input_hash}));
+    runNode(root,[fileURLToPath(new URL('./emit.mjs',import.meta.url)),'--root',root,'--after-strict-proof',before.input_hash]);
+  }else runNode(root,[fileURLToPath(new URL('./emit.mjs',import.meta.url)),'--root',root]);
   const output = path.join(controlledBuildRoot(root), 'runtime');
   try {
     buildWeb(root);

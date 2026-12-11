@@ -8,7 +8,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSy
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
-import { build,buildSyntaxEvidence } from './build.mjs';
+import { build,buildSyntaxEvidence,strictTypeProof } from './build.mjs';
 import { verifyArtifact,runtimeOutputInventory } from './verify-artifact.mjs';
 import { GIT_MAX_BUFFER, cleanGenerated, controlledBuildRoot, program, sourceRoot, workspaceFiles,runNode,git as runGit,hash,record } from './common.mjs';
 import {checkCompiledSyntax} from './syntax-check.mjs';
@@ -230,6 +230,19 @@ test('T01 build and negative checks run on an owned full clone, never on user so
       assert.deepEqual(buildSyntaxEvidence(first),{actual_node_checks:first.typed_implementations.length,reused_checks:0,covered_files:first.typed_implementations.length,node_sha256:hash(readFileSync(process.execPath))});
       const second=build(root,{syntaxReference:first});assert.equal(verifyArtifact(root), digest);
       assert.deepEqual(buildSyntaxEvidence(second),{actual_node_checks:0,reused_checks:first.typed_implementations.length,covered_files:first.typed_implementations.length,node_sha256:hash(readFileSync(process.execPath))});
+    });
+    await t.test('a strict proof replaces only the repeated type check and yields the checked artifact', () => {
+      const proof=strictTypeProof(root);
+      assert.throws(()=>build(root,{strictReference:{...proof}}),/MIGRATION_STRICT_PROOF_NOT_OWNED/u);
+      const proven=build(root,{strictReference:proof});assert.equal(verifyArtifact(root),digest,'emit after the strict proof is byte-identical to the checked emit');
+      assert.deepEqual(proven.outputs,first.outputs);
+      const source='app/server/src/migration-canary.mts';
+      // A type error introduced after the proof changes the source identity, so the build checks again and fails.
+      alter(root,source,"export const wrong: number = 'bad';\n",()=>{
+        assert.throws(()=>build(root,{strictReference:proof}),/MIGRATION_COMMAND_FAILED/u);
+        assert.equal(existsSync(path.join(root,'.build/runtime/build-manifest.json')),false);
+      });
+      build(root);assert.equal(verifyArtifact(root),digest);
     });
     await t.test('every legacy file preserves exact source bytes', () => {
       for (const f of first.outputs.filter(x => x.kind === 'LEGACY' || x.kind === 'RESOURCE')) assert.deepEqual(readFileSync(path.join(root, '.build/runtime', f.path)), readFileSync(path.join(root, f.source)));

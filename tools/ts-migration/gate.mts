@@ -4,7 +4,7 @@ import ts from 'typescript';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { diagnosticHost, hash, parsedConfig, program, slash, sourceRoot,runNode } from './common.mjs';
-import { build } from './build.mjs';
+import { build, strictTypeProof, type StrictTypeProof } from './build.mjs';
 import { verifyArtifact } from './verify-artifact.mjs';
 import { runTests, runSelection } from './run-tests.mjs';
 import { batchSelection } from './batches.mjs';
@@ -17,13 +17,14 @@ function measured<T>(phase:string,operation:()=>T):T{
   try{const result=operation();completed=true;return result;}
   finally{const after=process.memoryUsage();console.log(JSON.stringify({event:'MIGRATION_GATE_PHASE',phase,status:completed?'PASS':'FAIL',elapsed_ms:Math.round(performance.now()-started),rss_before:before.rss,rss_after:after.rss,heap_used_after:after.heapUsed}));}
 }
-export function typeGate(root: string): void {
+export function typeGate(root: string): StrictTypeProof {
   measured('css',()=>cssGate(root));
   measured('design-variables',()=>designVariables(root));
   measured('feature-syntax',()=>featureSyntax(root));
   // Keep every original strict program; release all backend ASTs before Go.
-  runNode(root,[fileURLToPath(new URL('./emit.mjs',import.meta.url)),'--root',root,'--types']);
+  const proof=strictTypeProof(root);
   typecheckWeb(root);
+  return proof;
 }
 export function cssGate(root: string): void {
   // Same locked CLI, cwd and glob as app/pc-admin's lint:css script.
@@ -56,9 +57,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const receipt: Record<string, unknown> = { batch: id, status: 'FAIL', selected_files: selected.entries.map(e => e.path), not_run: selected.entries.map(e => e.path), behavior: 'NOT_RUN', review: 'NOT_RUN', production_ready: false };
     try {
       testEnvironment(root, selected.entries);
-      measured('strict',()=>typeGate(root));measured('negative-types',()=>negativeTypes(root));
-      const first=measured('first-build',()=>build(root)),digest=measured('first-verify',()=>verifyArtifact(root));
-      const second=measured('second-build',()=>build(root,{syntaxReference:first}));
+      const strict=measured('strict',()=>typeGate(root));measured('negative-types',()=>negativeTypes(root));
+      const first=measured('first-build',()=>build(root,{strictReference:strict})),digest=measured('first-verify',()=>verifyArtifact(root));
+      const second=measured('second-build',()=>build(root,{syntaxReference:first,strictReference:strict}));
       measured('determinism',()=>{if(digest!==verifyArtifact(root)||hash(JSON.stringify(first.outputs))!==hash(JSON.stringify(second.outputs)))throw new Error('MIGRATION_NONDETERMINISTIC_BUILD');});
       receipt.manifest_sha256 = digest;
       receipt.source = second.source;
@@ -82,10 +83,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   if (args.length > 1) throw new Error('MIGRATION_UNKNOWN_GATE_ARGUMENT');
   const action = args[0] ?? 'all';
   if (!['all','types','type-tests'].includes(action)) throw new Error('MIGRATION_UNKNOWN_GATE');
-  measured('strict',()=>typeGate(root));measured('negative-types',()=>negativeTypes(root));
+  const strict=measured('strict',()=>typeGate(root));measured('negative-types',()=>negativeTypes(root));
   if (action === 'all') {
-    const first=measured('first-build',()=>build(root)),firstDigest=measured('first-verify',()=>verifyArtifact(root));
-    const second=measured('second-build',()=>build(root,{syntaxReference:first})),secondDigest=measured('second-verify',()=>verifyArtifact(root));
+    const first=measured('first-build',()=>build(root,{strictReference:strict})),firstDigest=measured('first-verify',()=>verifyArtifact(root));
+    const second=measured('second-build',()=>build(root,{syntaxReference:first,strictReference:strict})),secondDigest=measured('second-verify',()=>verifyArtifact(root));
     measured('determinism',()=>{if(firstDigest!==secondDigest||hash(JSON.stringify(first.outputs))!==hash(JSON.stringify(second.outputs)))throw new Error('MIGRATION_NONDETERMINISTIC_BUILD');});
     measured('canary',()=>runTests(root));
   }
