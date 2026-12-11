@@ -9,6 +9,7 @@ import {request as httpRequest} from 'node:http';
 import type {PostgresPool} from '../app/server/src/platform/postgres-pool.mjs';
 import {withWeb01Fixture} from './helpers/web01-workbench-fixture.mjs';
 import {launchSystemBrowser,closeBrowserTestResources} from './helpers/p2-006-browser-harness.mjs';
+import {boardColumnReady} from './helpers/workbench-board-readiness.mjs';
 type Browser=Awaited<ReturnType<typeof launchSystemBrowser>>;
 interface Fixture {pool:PostgresPool;origin:string;cookies:string[];browserCookies:{name:string;value:string;url:string}[];tickets:{ticket:{id:string}}[];runtime:{server:Server;observability:{metrics:()=>Promise<{sse_clients:number}>};disconnectRealtimePrincipal:(index?:number)=>unknown}}
 test('native 32 admission preserves the budget; the 33rd production client polls bounded GET and permits a human command while REST stays authorized',async()=>{
@@ -61,6 +62,7 @@ test('an actual colleague update does not reorder the card being operated on whi
       await browser.waitFor('Boolean(document.querySelector("textarea"))&&document.querySelector("[data-realtime-status]")?.dataset.realtimeStatus==="live"');
       await browser.evaluate(`(()=>{const input=document.querySelector('textarea');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,'T38 open target draft');input.dispatchEvent(new Event('input',{bubbles:true}));input.focus();input.setSelectionRange(2,6);})()`);
       const positionExpression=`[...document.querySelectorAll('.board-column.active .ticket-card')].findIndex(card=>card.dataset.itemId===${JSON.stringify(ticket.ticket.id)})`;
+      await browser.waitFor(`${boardColumnReady('active')}&&(${positionExpression})>=0`);
       const before=await browser.evaluate(positionExpression);assert.ok(typeof before==='number'&&before>0,'the target starts after another real server-ordered card');
       const response=await fetch(origin+'/api/lifecycle/bootstrap',{headers:{cookie:cookies[0]??''}}),bootstrap=await response.json() as {csrf_token:string};assert.equal(response.status,200);
       const contextResponse=await fetch(origin+'/api/tickets/'+ticket.ticket.id,{headers:{cookie:cookies[0]??''}}),context=await contextResponse.json() as {version:number};assert.equal(contextResponse.status,200);

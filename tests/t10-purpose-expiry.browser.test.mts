@@ -36,6 +36,9 @@ test('four production waiting purposes retain independent original UNKNOWN opera
       assert.equal(requests.filter(row=>row.method==='POST').length,4);assert.equal(new Set(originals.map(row=>row.uuid)).size,4);
       await browser.command('Page.addScriptToEvaluateOnNewDocument',{source:"(()=>{const now=Date.now;Date.now=()=>now()+86400001;})()"});const origin=await browser.evaluate('performance.timeOrigin');await browser.command('Page.reload');await browser.waitFor(`performance.timeOrigin!==${origin}&&Boolean(document.querySelector('[data-action=cancel]'))`);
       await browser.waitFor("document.querySelector('[data-action=cancel]')?.disabled===false");await browser.evaluate("document.querySelector('[data-action=cancel]').click()");await browser.waitFor("Boolean(document.querySelector('.detail-cancel-dialog'))");
+      // The dialog mounts before its asynchronous vault read. The original-ID
+      // recovery control appears after that read and the expiry transaction.
+      await browser.waitFor("document.querySelector('[data-action=check-cancel-command]')?.disabled===false");
       const expired=await browser.evaluate(stored) as Snapshot;assert.equal(expired.drafts.length,0);assert.deepEqual(expired.operations,unresolved.operations,'expiry clears only sensitive bytes and preserves all original operation IDs');assert.equal(await browser.evaluate("document.querySelector('.detail-cancel-dialog textarea')?.value??''"),'');assert.equal(requests.filter(row=>row.method==='GET').length,0);
       for(const original of originals)assert.equal(await browser.evaluate('document.body.innerText.includes('+JSON.stringify(original.uuid)+')'),false,'the retained operation identifier must not appear in operator copy');
       for(const original of [...originals].reverse()){

@@ -33,7 +33,7 @@ test('Card 29 list, search, board and drawer closure presentation use real HTTP/
    assert.equal(context.direct,true,'data rows must be direct children of the outer table row groups');
    assert.equal(context.columnContext,true,'every data cell must share the outer scope=col headers');
   };
-  const listReady="document.querySelectorAll('.ds-list-stage').length===3&&document.querySelectorAll('.ds-work-row').length>=8";
+  const listReady=`document.querySelectorAll('.ds-list-stage').length===3&&document.querySelectorAll('.ds-work-row[data-item-id]').length>=8&&Boolean(document.querySelector(${JSON.stringify(row(ids.longOwner)+' .ds-list-owner-name')}))`;
   await b.waitFor(listReady);
   await assertNativeTable('initial');
   // L1: a missing reporter or location never renders as 「— · 位置」; both missing renders a single dash.
