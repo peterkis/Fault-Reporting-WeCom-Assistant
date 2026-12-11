@@ -4,7 +4,7 @@ on:
     inputs:
       mode:
         type: choice
-        options: [full, windows]
+        options: [full, windows, epochs]
         default: full
 permissions:
   contents: read
@@ -188,4 +188,89 @@ jobs:
       with:
         name: login-gesture-probes
         path: ${{ runner.temp }}/tap-gesture-*.tap
+        retention-days: 14
+  epoch-probe:
+    if: ${{ inputs.mode == 'epochs' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: migration_ci_only
+          POSTGRES_DB: migration_ci
+        ports:
+        - 5432:5432
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DISPATCH_MODE: ${{ inputs.mode }}
+      EXPECTED_HEAD: 6949d563d16f1d57f58edb37d4c3c130f131cffb
+      TS_MIGRATION_TEST_DB_ISOLATED: '1'
+      PILOT_DATABASE_URL: postgresql://postgres:migration_ci_only@127.0.0.1:5432/migration_ci
+    steps:
+    - name: Preserve the recorded current-source SQL checkout representation
+      run: git config --global core.autocrlf true
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        ref: 6949d563d16f1d57f58edb37d4c3c130f131cffb
+        fetch-depth: 0
+        persist-credentials: false
+    - name: Retain checkout line endings for hermetic Git preflight
+      run: git config --local core.autocrlf true
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: '24'
+        cache: npm
+        cache-dependency-path: package-lock.json
+    - name: Prepare the YAML parser required by current and historical OpenAPI tests
+      run: python -m pip install --disable-pip-version-check PyYAML==6.0.2
+    - run: npm ci --ignore-scripts --no-audit --no-fund
+    - name: Prepare media tools for the registered H5 tests
+      shell: bash
+      run: |
+        set -euo pipefail
+        if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+        fi
+        printf 'H5_MEDIA_FFMPEG=%s\nH5_MEDIA_FFPROBE=%s\n' "$(command -v ffmpeg)" "$(command -v ffprobe)" >> "$GITHUB_ENV"
+    - name: Capture delayed-command stages on the tested Linux runtime
+      shell: bash
+      run: |
+        set -euo pipefail
+        OUT="$RUNNER_TEMP/epoch-probe"
+        mkdir "$OUT"
+        node .github/review/verify-published-history.mjs --expected-head "$EXPECTED_HEAD"
+        npm run migration:build > "$OUT/build.log" 2>&1
+        node .build/runtime/app/server/scripts/migrate-current-baseline.mjs > "$OUT/database.log" 2>&1
+        cat > "$OUT/sensor.mjs" <<'SENSOR'
+        import {registerHooks} from 'node:module';
+        registerHooks({load(url,c,next){
+         const r=next(url,c);if(!url.endsWith('/tests/all43-command-epoch.browser.test.mjs'))return r;
+         const marks=[['await withWeb01Fixture','fixture'],['browser = await launchSystemBrowser','browser'],['await browser.waitFor(\'Boolean(document.querySelector("textarea','editor'],['await browser.waitFor(\'document.querySelector("[data-realtime-status]','live'],['await role([\'HANDLER\'])','revoke'],['await role([\'DISPATCHER\'])','grant'],['const before = await browser.evaluate(drafts)','snapshot'],["await browser.evaluate('globalThis.__all43Body()')",'releaseOldReply'],['await closeBrowserTestResources','cleanup']];
+         let source=String(r.source);
+         for(const [key,label] of marks){ source=source.replace(key,'console.log("ALL43_PROBE '+label+'");'+key); }
+         return {...r,source};
+        }});
+        SENSOR
+        cat > "$OUT/report.mjs" <<'REPORT'
+        import {tap} from 'node:test/reporters';
+        function safe(error,depth=0){if(!error||depth>3)return null;const message=String(error.message||'');return {name:error.name,code:error.code,classification:/^[A-Z][A-Z0-9_]{3,}/.exec(message)?.[0]??null,site:String(error.stack||'').split('\n').find(l=>l.includes('.mjs:'))?.replace(/^.*\/(tests|app\/server)\//,'$1/').slice(0,190),cause:safe(error.cause,depth+1),nested:Array.isArray(error.errors)?error.errors.slice(0,4).map(e=>safe(e,depth+1)):[]};}
+        export default async function* report(events){async function* inspect(){for await(const e of events){if(e.type==='test:fail')console.log('ALL43_FAILURE_CAUSE',JSON.stringify(safe(e.data.details?.error)));yield e;}}yield* tap(inspect());}
+        REPORT
+        export TS_MIGRATION_TEST_SOURCE_ROOT="$PWD" TS_MIGRATION_TEST_RUNTIME_ROOT="$PWD/.build/runtime"
+        cd .build/runtime
+        failed=0
+        for n in 1 2 3 4 5; do
+          mkdir -p "$OUT/coverage-$n"
+          if ! NODE_V8_COVERAGE="$OUT/coverage-$n" node --import "$OUT/sensor.mjs" --test --test-concurrency=1 --test-reporter="$OUT/report.mjs" tests/all43-command-epoch.browser.test.mjs > "$OUT/run-$n.tap" 2>&1; then failed=1; fi
+          grep -E 'ALL43_PROBE|ALL43_FAILURE_CAUSE|^not ok|^# (pass|fail)' "$OUT/run-$n.tap" | cut -c1-1400 || true
+        done
+        exit "$failed"
+
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: always()
+      with:
+        name: epoch-probes
+        path: ${{ runner.temp }}/epoch-probe/run-*.tap
         retention-days: 14
