@@ -366,6 +366,15 @@ test('T02 routes, actual roots and candidate coverage reject invalid inputs',asy
       const result=spawnSync(process.execPath,['app/server/scripts/validate-arch-005-time-contract.mjs'],{cwd:root,encoding:'utf8',windowsHide:true});
       assert.equal(result.status,1);assert.match(result.stdout,/ARCH_005_DIRECT_PG_FACTORY_BYPASS:app\/server\/src\/migration-business-violation.mts/u);
     });
+    // A type-only pg import is erased and is not a factory bypass; a value import beside it still is.
+    alter(root,'app/server/src/migration-business-violation.mts',"import type {PoolConfig} from 'pg';\nexport const config: PoolConfig = {};",()=>{
+      const result=spawnSync(process.execPath,['app/server/scripts/validate-arch-005-time-contract.mjs'],{cwd:root,encoding:'utf8',windowsHide:true});
+      assert.doesNotMatch(result.stdout,/migration-business-violation/u);
+    });
+    alter(root,'app/server/src/migration-business-violation.mts',"import type {PoolConfig} from 'pg';\nimport {Client} from 'pg';\nexport const client = new Client({} as PoolConfig);",()=>{
+      const result=spawnSync(process.execPath,['app/server/scripts/validate-arch-005-time-contract.mjs'],{cwd:root,encoding:'utf8',windowsHide:true});
+      assert.equal(result.status,1);assert.match(result.stdout,/ARCH_005_DIRECT_PG_FACTORY_BYPASS:app\/server\/src\/migration-business-violation.mts/u);
+    });
   });
   await t.test('candidate binds MTS, declaration and build-control bytes',()=>{
     const probe="import {g2CandidateInventory} from './.build/runtime/app/server/src/p2-g2-candidate.mjs'; console.log(g2CandidateInventory(process.cwd()).fingerprint);";

@@ -93,10 +93,20 @@ test('a historical batch naming a registered retirement runs its declared replac
   assert.ok(selected.entries.every(e => !routes.retired?.some(r => r.path === e.path)));
   assert.equal(new Set(selected.entries.map(e => e.path)).size, selected.entries.length);
 });
+function assertRetiredResolved(selected: ReturnType<typeof batchSelection>): void {
+  const routes = loadRoutes(original), names = new Set(selected.entries.map(e => e.path));
+  for (const retired of routes.retired ?? []) {
+    assert.ok(!names.has(retired.path), retired.path);
+  }
+  for (const name of ['tests/pc-admin-legacy-retirement.browser.test.mts', 'tests/web01-workbench.integration.test.mjs', 'tests/workbench-detail-restructure.browser.test.mts', 'tests/t10-unknown-recovery.browser.test.mts', 'tests/yxx-h5-flow.integration.test.mts', 'tests/human-workbench-process.browser.test.mts']) assert.ok(names.has(name), name);
+}
 test('T04-04 selection covers SDK, Intake, access, subprocesses and the retained baseline', () => {
   const selected = batchSelection(original, 'T04-04');
-  assert.equal(selected.entries.length, 131);
+  // 131 before the registered retirements of #147 and #181 resolved six plus two legacy UI files
+  // to their current replacements; the deduplicated selection is 129 and stays exact.
+  assert.equal(selected.entries.length, 129);
   for (const name of ['tests/p1-002-wecom-sdk-adapter.test.mjs', 'tests/p1-004-service-intake.test.mjs', 'tests/p1-009-pilot-access-workbench.test.mjs', 'tests/p1-003-channel-message-inbox.test.mjs', 'tests/p2-g2-process-assembly.integration.test.mjs', 'tests/yxx-ss-010-runtime.integration.test.mjs', 'tests/p2-007-third-party-staff-directory.integration.test.mjs']) assert.ok(selected.entries.some(e => e.path === name));
+  assertRetiredResolved(selected);
 });
 test('batch selection includes every T03 reverse dependency and the personnel baseline', () => {
   const selected = batchSelection(original, 'T03-01');
@@ -174,7 +184,9 @@ test('batch CLI runs non-canary tests and reports failure without certifying rev
 
 test('T04-03 selection includes operations, reverse dependencies, baseline and compatibility tests', () => {
   const selected = batchSelection(original, 'T04-03');
-  assert.equal(selected.entries.length, 96);
+  // 96 before the same registered retirements; the deduplicated selection is 95.
+  assert.equal(selected.entries.length, 95);
+  assertRetiredResolved(selected);
   for (const name of ['tests/p1-011-typescript-compatibility.test.mjs', 'tests/p1-011-encrypted-backup.test.mjs', 'tests/p2-007-third-party-staff-directory.integration.test.mjs', 'tests/yxx-ss-010-runtime.integration.test.mjs']) assert.ok(selected.entries.some(e => e.path === name));
 });
 

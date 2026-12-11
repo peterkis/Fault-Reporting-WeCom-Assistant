@@ -110,7 +110,8 @@ export async function validateArch005TimeContract() {
   const directPg = [];
   for (const file of runtimeFiles) {
     if (/^app\/server\/src\/platform\/postgres-(?:pool|types)\.(?:mjs|mts)$/u.test(rel(file))) continue;
-    const text = await readFile(file, 'utf8');
+    // A type-only import is erased at compile time and constructs nothing; every value import still counts.
+    const text = (await readFile(file, 'utf8')).replace(/^\s*import\s+type\s+[^;'"]*from\s*['"]pg['"]\s*;?/gmu, '');
     if (/from ['"]pg['"]|\bnew Pool\s*\(/u.test(text)) directPg.push(rel(file));
   }
   check(directPg.length === 0, `ARCH_005_DIRECT_PG_FACTORY_BYPASS:${directPg.join(',')}`);
