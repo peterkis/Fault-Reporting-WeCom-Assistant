@@ -11,8 +11,7 @@ export function createNeutralProviderFixture(){
  const cancelledNetworkRequests=new Set<string>();
  const invalidInterceptions:{sessionId:string|null;networkId:string|null;error:Error}[]=[];
  const confirmedCancellation=(entry:typeof invalidInterceptions[number])=>
-  entry.networkId!==null&&cancelledNetworkRequests.has(JSON.stringify([entry.sessionId,entry.networkId]))
-  ||entry.sessionId!==null&&ownedIframeSessions.has(entry.sessionId)&&(detachedSessions.has(entry.sessionId)||retiredSessions.has(entry.sessionId));
+  entry.networkId!==null&&cancelledNetworkRequests.has(JSON.stringify([entry.sessionId,entry.networkId]));
  const record=(value:unknown):Record<string,unknown>|null=>value&&typeof value==='object'&&!Array.isArray(value)?{...value}:null;
  const patterns=[{urlPattern:'https://login.work.weixin.qq.com/wwlogin/sso/login*',resourceType:'Document',requestStage:'Request'},{urlPattern:'https://login.work.weixin.qq.com/*',requestStage:'Request'}];
  const call=async(method:string,params:Record<string,unknown>,sessionId:string|null)=>{if(!command||closed)throw Error('NEUTRAL_PROVIDER_NOT_ACTIVE');return command(method,params,sessionId);};
@@ -23,7 +22,8 @@ export function createNeutralProviderFixture(){
    const resumeTimedOut=method==='Runtime.runIfWaitingForDebugger'
     && error.message==='P2_006_BROWSER_COMMAND_TIMEOUT'
     && details?.method===method && details?.sessionKind==='attached';
-   if(error.message!=='Session with given id not found.'&&!resumeTimedOut)throw error;
+   const invalidFetch=error.message==='Invalid InterceptionId.'&&(method==='Fetch.fulfillRequest'||method==='Fetch.failRequest');
+   if(error.message!=='Session with given id not found.'&&!resumeTimedOut&&!invalidFetch)throw error;
    let source='detached-event';
    if(!detachedSessions.has(sessionId)){
     // Confirm retirement through a read-only session command; a still-usable

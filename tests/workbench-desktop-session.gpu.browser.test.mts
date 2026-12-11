@@ -297,12 +297,13 @@ test('neutral provider counts only fulfilled documents and verifies a cancelled 
  const [peer]=await connection;assert.ok(peer instanceof WebSocket);
  const invalid=new Error('Invalid InterceptionId.');let barrier=providerDeferred();
  const send=(method:string,params:Record<string,unknown>,sessionId?:string)=>peer.send(JSON.stringify({method,params,...(sessionId?{sessionId}:{})}));
- const pause=(requestId:string,networkId:string,url:string)=>send('Fetch.requestPaused',{requestId,networkId,resourceType:'Document',request:{method:'GET',url}});
+ const pause=(requestId:string,networkId:string,url:string,sessionId?:string)=>send('Fetch.requestPaused',{requestId,networkId,resourceType:'Document',request:{method:'GET',url}},sessionId);
  const flush=async()=>{barrier=providerDeferred();pause('barrier','barrier','https://login.work.weixin.qq.com/not-neutral');await barrier.promise;await nextTurn();};
  const url='https://login.work.weixin.qq.com/wwlogin/sso/login';
  try{
   await fixture.install(async(method,params={})=>{
    if(['Fetch.enable','Network.enable','Target.setAutoAttach'].includes(method))return {};
+   if(method==='Runtime.getIsolateId')return {id:'still-live'};
    if(method==='Fetch.fulfillRequest'){if(params.requestId==='seed')return {};throw invalid;}
    if(method==='Fetch.failRequest'&&params.requestId==='barrier'){barrier.resolve();return {};}
    throw Error('UNEXPECTED_SYNTHETIC_COMMAND');
@@ -311,9 +312,13 @@ test('neutral provider counts only fulfilled documents and verifies a cancelled 
   send('Network.loadingFailed',{requestId:'cancelled',canceled:true,errorText:'net::ERR_ABORTED'});
   await flush();await fixture.assertHealthy();
   assert.equal(fixture.receipt().fulfilledDocuments,1);assert.equal(fixture.receipt().cancelledInterceptions,1);
-  pause('unconfirmed','other',url);
+  send('Target.attachedToTarget',{sessionId:'live-target',targetInfo:{type:'iframe'},waitingForDebugger:false});
+  await flush();
+  pause('unconfirmed','other',url,'live-target');
   send('Network.loadingFailed',{requestId:'other',canceled:true},'different-session');
-  send('Network.loadingFailed',{requestId:'other',errorText:'net::ERR_FAILED'});
+  send('Network.loadingFailed',{requestId:'other',errorText:'net::ERR_FAILED'},'live-target');
+  await flush();
+  send('Target.detachedFromTarget',{sessionId:'live-target'});
   await flush();await assert.rejects(fixture.assertHealthy(),error=>error===invalid);
   assert.equal(fixture.receipt().fulfilledDocuments,1);assert.equal(fixture.receipt().cancelledInterceptions,1);
  }finally{
