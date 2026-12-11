@@ -215,6 +215,7 @@ async function exerciseProviderRetirement(mode:ProviderRetirementMode){
  const send=(method:string,params:Record<string,unknown>,sessionId?:string)=>peer.send(JSON.stringify({method,params,...(sessionId?{sessionId}:{})}));
  try{
   await fixture.install(async(method,params={},sessionId=null)=>{
+   if(method==='Network.enable')return {};
    if(sessionId===null&&['Fetch.enable','Target.setAutoAttach'].includes(method))return {};
    if(method==='Fetch.enable'){
     assert.ok(typeof sessionId==='string');assert.ok(['seed','probe'].includes(sessionId));
@@ -287,3 +288,36 @@ for(const mode of providerRetirementModes){
   context.diagnostic(JSON.stringify(proof));
  });
 }
+
+test('neutral provider counts only fulfilled documents and verifies a cancelled interception in its own session',{timeout:5000},async()=>{
+ const server=new WebSocketServer({host:'127.0.0.1',port:0});
+ await once(server,'listening');const address=server.address();assert.ok(address&&typeof address==='object');
+ const connection=once(server,'connection'),fixture=createNeutralProviderFixture();
+ const client=fixture.socketFactory('ws://127.0.0.1:'+address.port);
+ const [peer]=await connection;assert.ok(peer instanceof WebSocket);
+ const invalid=new Error('Invalid InterceptionId.');let barrier=providerDeferred();
+ const send=(method:string,params:Record<string,unknown>,sessionId?:string)=>peer.send(JSON.stringify({method,params,...(sessionId?{sessionId}:{})}));
+ const pause=(requestId:string,networkId:string,url:string)=>send('Fetch.requestPaused',{requestId,networkId,resourceType:'Document',request:{method:'GET',url}});
+ const flush=async()=>{barrier=providerDeferred();pause('barrier','barrier','https://login.work.weixin.qq.com/not-neutral');await barrier.promise;await nextTurn();};
+ const url='https://login.work.weixin.qq.com/wwlogin/sso/login';
+ try{
+  await fixture.install(async(method,params={})=>{
+   if(['Fetch.enable','Network.enable','Target.setAutoAttach'].includes(method))return {};
+   if(method==='Fetch.fulfillRequest'){if(params.requestId==='seed')return {};throw invalid;}
+   if(method==='Fetch.failRequest'&&params.requestId==='barrier'){barrier.resolve();return {};}
+   throw Error('UNEXPECTED_SYNTHETIC_COMMAND');
+  });
+  pause('seed','live',url);pause('stale','cancelled',url);
+  send('Network.loadingFailed',{requestId:'cancelled',canceled:true,errorText:'net::ERR_ABORTED'});
+  await flush();await fixture.assertHealthy();
+  assert.equal(fixture.receipt().fulfilledDocuments,1);assert.equal(fixture.receipt().cancelledInterceptions,1);
+  pause('unconfirmed','other',url);
+  send('Network.loadingFailed',{requestId:'other',canceled:true},'different-session');
+  send('Network.loadingFailed',{requestId:'other',errorText:'net::ERR_FAILED'});
+  await flush();await assert.rejects(fixture.assertHealthy(),error=>error===invalid);
+  assert.equal(fixture.receipt().fulfilledDocuments,1);assert.equal(fixture.receipt().cancelledInterceptions,1);
+ }finally{
+  fixture.dispose();const closed=once(peer,'close');client.close();await closed;
+  await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));
+ }
+});

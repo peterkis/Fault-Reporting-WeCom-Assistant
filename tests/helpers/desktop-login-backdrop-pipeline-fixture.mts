@@ -8,6 +8,11 @@ const neutralProviderHtml='<!doctype html><html lang="en"><meta charset="utf-8">
 export function createNeutralProviderFixture(){
  let socket:WebSocket|null=null,command:ProviderCommand|null=null,closed=false,failure:Error|null=null,fulfilledDocuments=0,blockedRequests=0;
  const liveSessions=new Set<string>(),ownedIframeSessions=new Set<string>(),detachedSessions=new Set<string>(),retiredSessions=new Set<string>(),retiredOperations:{operation:string;source:string}[]=[],tasks=new Set<Promise<void>>();
+ const cancelledNetworkRequests=new Set<string>();
+ const invalidInterceptions:{sessionId:string|null;networkId:string|null;error:Error}[]=[];
+ const confirmedCancellation=(entry:typeof invalidInterceptions[number])=>
+  entry.networkId!==null&&cancelledNetworkRequests.has(JSON.stringify([entry.sessionId,entry.networkId]))
+  ||entry.sessionId!==null&&ownedIframeSessions.has(entry.sessionId)&&(detachedSessions.has(entry.sessionId)||retiredSessions.has(entry.sessionId));
  const record=(value:unknown):Record<string,unknown>|null=>value&&typeof value==='object'&&!Array.isArray(value)?{...value}:null;
  const patterns=[{urlPattern:'https://login.work.weixin.qq.com/wwlogin/sso/login*',resourceType:'Document',requestStage:'Request'},{urlPattern:'https://login.work.weixin.qq.com/*',requestStage:'Request'}];
  const call=async(method:string,params:Record<string,unknown>,sessionId:string|null)=>{if(!command||closed)throw Error('NEUTRAL_PROVIDER_NOT_ACTIVE');return command(method,params,sessionId);};
@@ -44,7 +49,8 @@ export function createNeutralProviderFixture(){
    if(info.type==='iframe'){
     ownedIframeSessions.add(id);
     const interceptionReady=await iframeOperation('Fetch.enable',{patterns},id);
-    if(interceptionReady&&waitingForDebugger&&liveSessions.has(id)){
+    const networkReady=interceptionReady&&await iframeOperation('Network.enable',{},id);
+    if(networkReady&&waitingForDebugger&&liveSessions.has(id)){
      await iframeOperation('Runtime.runIfWaitingForDebugger',{},id);
     }
    }else if(waitingForDebugger&&liveSessions.has(id)){
@@ -53,28 +59,46 @@ export function createNeutralProviderFixture(){
    return;
   }
   if(event.method==='Target.detachedFromTarget'){if(typeof params.sessionId==='string'){liveSessions.delete(params.sessionId);detachedSessions.add(params.sessionId);}return;}
+  const sessionId=typeof event.sessionId==='string'?event.sessionId:null;
+  if(event.method==='Network.loadingFailed'){
+   if(typeof params.requestId==='string'&&(params.canceled===true||params.errorText==='net::ERR_ABORTED'))cancelledNetworkRequests.add(JSON.stringify([sessionId,params.requestId]));
+   return;
+  }
   if(event.method!=='Fetch.requestPaused')return;
-  const request=record(params.request),id=params.requestId,sessionId=typeof event.sessionId==='string'?event.sessionId:null;
+  const request=record(params.request),id=params.requestId;
   if(!request||typeof id!=='string'||typeof request.url!=='string')throw Error('NEUTRAL_PROVIDER_REQUEST_INVALID');
   let allowed=false;try{const url=new URL(request.url);allowed=params.resourceType==='Document'&&request.method==='GET'&&url.origin==='https://login.work.weixin.qq.com'&&url.pathname==='/wwlogin/sso/login'&&!url.username&&!url.password;}catch{}
-  const operation=async(method:string,body:Record<string,unknown>)=>{if(sessionId===null){await call(method,body,null);return true;}return iframeOperation(method,body,sessionId);};
+  const operation=async(method:string,body:Record<string,unknown>)=>{
+   try{
+    if(sessionId===null){await call(method,body,null);return true;}
+    return await iframeOperation(method,body,sessionId);
+   }catch(error){
+    if(!(error instanceof Error)||error.message!=='Invalid InterceptionId.')throw error;
+    // Navigation and Fetch replies arrive on separate CDP domains. Verify the
+    // same request's cancellation at the final barrier, without counting a reply.
+    invalidInterceptions.push({sessionId,networkId:typeof params.networkId==='string'?params.networkId:null,error});
+    return false;
+   }
+  };
   if(allowed){const completed=await operation('Fetch.fulfillRequest',{requestId:id,responseCode:200,responseHeaders:[{name:'Content-Type',value:'text/html; charset=utf-8'},{name:'Cache-Control',value:'no-store'},{name:'Content-Security-Policy',value:"default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'"},{name:'X-Content-Type-Options',value:'nosniff'}],body:Buffer.from(neutralProviderHtml,'utf8').toString('base64')});if(completed)fulfilledDocuments++;}
   else{const completed=await operation('Fetch.failRequest',{requestId:id,errorReason:'BlockedByClient'});if(completed)blockedRequests++;}
  };
  const onMessage=(event:WebSocket.MessageEvent)=>{
   let value:unknown;try{value=JSON.parse(String(event.data)) as unknown;}catch{return;}
-  const task=handle(value).catch(error=>{if(!closed)failure=error instanceof Error?error:Error('NEUTRAL_PROVIDER_EVENT_FAILED');});tasks.add(task);void task.finally(()=>tasks.delete(task));
+  const task=handle(value).catch(error=>{if(!closed)failure??=error instanceof Error?error:Error('NEUTRAL_PROVIDER_EVENT_FAILED');});tasks.add(task);void task.finally(()=>tasks.delete(task));
  };
  return {
   socketFactory(address:string){assert.equal(socket,null);socket=new WebSocket(address);socket.addEventListener('message',onMessage);return socket;},
-  async install(execute:ProviderCommand){assert.equal(command,null);command=execute;await call('Fetch.enable',{patterns},null);await call('Target.setAutoAttach',{autoAttach:true,waitForDebuggerOnStart:true,flatten:true},null);},
+  async install(execute:ProviderCommand){assert.equal(command,null);command=execute;await call('Fetch.enable',{patterns},null);await call('Network.enable',{},null);await call('Target.setAutoAttach',{autoAttach:true,waitForDebuggerOnStart:true,flatten:true},null);},
   async assertHealthy(){
    // Check the operations already handed to this fixture before its caller closes it.
    await Promise.all([...tasks]);
    if(failure)throw failure;
+   const unconfirmed=invalidInterceptions.find(entry=>!confirmedCancellation(entry));
+   if(unconfirmed)throw unconfirmed.error;
    assert.ok(fulfilledDocuments>0,'the actual SDK iframe document must be fulfilled by the neutral endpoint fixture');
   },
-  receipt(){return {kind:'NEUTRAL_PROVIDER_DOCUMENT_ONLY',fulfilledDocuments,blockedRequests,pendingHandlers:tasks.size,retiredIframeSessions:retiredSessions.size,retiredOperations,callbackScript:false,qrContent:false,realProvider:false};},
+  receipt(){return {kind:'NEUTRAL_PROVIDER_DOCUMENT_ONLY',fulfilledDocuments,blockedRequests,pendingHandlers:tasks.size,retiredIframeSessions:retiredSessions.size,retiredOperations,cancelledInterceptions:invalidInterceptions.filter(confirmedCancellation).length,callbackScript:false,qrContent:false,realProvider:false};},
   dispose(){closed=true;socket?.removeEventListener('message',onMessage);socket=null;command=null;liveSessions.clear();}
  };
 }
