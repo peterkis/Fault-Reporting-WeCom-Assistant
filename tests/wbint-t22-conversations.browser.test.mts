@@ -58,14 +58,23 @@ test('Card24 F1–F4 C1–C9 G1–G3 measure local fonts, four conversation stat
    await browser.command('Page.navigate',{url:f.origin+'/workbench/app/conversations/'+other.id});await browser.waitFor("document.querySelector('[data-chat-assignment]')?.textContent==='接待中 · 只读值班'");assert.equal(await browser.evaluate("document.querySelector('[data-chat-assignment]').dataset.tone"),'brand');
    const ended=f.sessions[2];assert.ok(ended);await browser.command('Page.navigate',{url:f.origin+'/workbench/app/conversations/'+ended.id});await browser.waitFor("document.querySelector('[data-chat-assignment]')?.textContent==='已结束'");assert.equal(await browser.evaluate("document.querySelector('[data-chat-assignment]').dataset.tone"),'neutral');
    // Same fixture, current production board and drawer. No browser-mocked API or command.
-   await seedCard22Board(f);await browser.command('Network.clearBrowserCache');await browser.command('Network.setCacheDisabled',{cacheDisabled:true});await browser.command('Page.navigate',{url:f.origin+'/workbench/app/'});await browser.waitFor("document.querySelectorAll('.ticket-card').length>=3");
+   await seedCard22Board(f);await browser.command('Network.clearBrowserCache');await browser.command('Network.setCacheDisabled',{cacheDisabled:true});await browser.command('Page.navigate',{url:f.origin+'/workbench/app/'});
+   // Skeleton cards share the card class but do not paint ticket-number glyphs.
+   const populatedBoard=`document.querySelectorAll('.ticket-card').length>=3
+     &&document.querySelectorAll('.ticket-card[data-item-id]').length>=3&&!document.querySelector('.board [data-skeleton]')
+     &&[...document.querySelectorAll('.ticket-card[data-kind=ticket] .card-top>a,.ticket-card[data-kind=ticket] .card-top>span:first-child')]
+       .some(node=>node.checkVisibility()&&node.textContent.trim())`;
+   await browser.waitFor(populatedBoard);
    metrics.push({page:'board',fonts:await card24Fonts(browser)});assert.deepEqual(await card24Kbd(browser,'.ds-board-search kbd'),kbd);
    const boardHeader=await browser.evaluate("({title:document.querySelector('h1').getBoundingClientRect().toJSON(),icon:document.querySelector('.page-icon').getBoundingClientRect().toJSON()})") as {title:{x:number;y:number};icon:{width:number;height:number}};assert.equal(boardHeader.title.x,header.x);assert.equal(boardHeader.title.y,header.y);assert.equal(boardHeader.icon.width,36);assert.equal(boardHeader.icon.height,36);metrics.push({G1:boardHeader});
    await captureCard22(browser,directory,'board-1440');await captureCard22(browser,directory,'glyph-card-x2','.ticket-card');await captureCard22(browser,directory,'glyph-account-x2','.sidebar .account');
    await browser.command('Emulation.setDeviceMetricsOverride',{width:1920,height:1080,deviceScaleFactor:1,mobile:false});await browser.evaluate('scrollTo(0,0)');await captureCard22(browser,directory,'board-1920');await browser.command('Emulation.setDeviceMetricsOverride',{width:1440,height:1080,deviceScaleFactor:1,mobile:false});
-   await browser.command('Page.navigate',{url:f.origin+'/workbench/app/?view=list'});await browser.waitFor("document.querySelectorAll('.work-table tbody.list-group td').length>0");
+   await browser.command('Page.navigate',{url:f.origin+'/workbench/app/?view=list'});
+   await browser.waitFor(`document.querySelectorAll('.work-table tbody.list-group td').length>0
+     &&document.querySelector('.work-table tr[data-item-id]')&&!document.querySelector('.work-table [data-skeleton]')
+     &&[...document.querySelectorAll('.list-group .column-heading>span')].some(node=>node.checkVisibility()&&/[0-9]/.test(node.textContent))`);
    const listNumeric=await card24Numeric(browser);assert.ok(listNumeric.some(n=>n.selector==='.list-group .column-heading>span'));metrics.push({F1ListNumeric:listNumeric});
-   await browser.command('Page.navigate',{url:f.origin+'/workbench/app/'});await browser.waitFor("document.querySelectorAll('.ticket-card').length>=3");
+   await browser.command('Page.navigate',{url:f.origin+'/workbench/app/'});await browser.waitFor(populatedBoard);
    await clickWorkbenchControl(browser,'.ticket-card .card-open');await browser.waitFor("Boolean(document.querySelector('.detail-body'))");await captureCard22(browser,directory,'drawer-1440');
    await browser.command('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});await browser.evaluate('document.fonts.ready');assert.equal(await browser.evaluate('document.fonts.check(\'14px "Noto Sans SC Variable"\')'),true);await captureCard22(browser,directory,'offline-loaded-fonts-1440');metrics.push({F4:'already loaded page, full browser network offline; this is not a cold Electron start'});await browser.command('Network.emulateNetworkConditions',{offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1});
    assert.deepEqual(posts,[],'presentation verification never POSTs');

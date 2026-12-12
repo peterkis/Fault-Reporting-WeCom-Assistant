@@ -18,6 +18,7 @@ import {assertMotion,assertNoTransformAnimations} from './helpers/motion-assert.
 import {boardReady,query,refreshBoard,seedMotionTicket,ticketCard,ticketRow} from './helpers/motion-board-fixture.mjs';
 import {createFilmstripCapture} from './helpers/motion-filmstrip.mjs';
 import {closeBrowserTestResources,launchSystemBrowser} from './helpers/p2-006-browser-harness.mjs';
+import {pollYxx} from './helpers/p2-g2-yixiaoxiu-browser.mjs';
 import type {T11Fixture} from './helpers/t11-completion-fixture.mjs';
 import {object} from './helpers/t42-board-browser-fixture.mjs';
 import {seedWeb01NoConversationIntake,withWeb01Fixture} from './helpers/web01-workbench-fixture.mjs';
@@ -302,17 +303,37 @@ async function assertPresenceHighlight(palette:Record<string,unknown>,diag:Visua
         await finishFrozenMove(b,presActiveSel,'active');
         await b.waitFor(`Boolean(${query(presActiveSel)}?.dataset.highlightTone==='active'&&${query(presActiveSel)}?.dataset.presence==='viewing')`);
         await holdVisibleOverlay(b,presActiveSel,100,true);
-        const presInfo=object(await b.evaluate(`(()=>{
-          const node=${query(presActiveSel)},r=node.getBoundingClientRect();
-          const cs=getComputedStyle(node),after=getComputedStyle(node,'::after');
-          const probe=document.createElement('i');probe.style.boxShadow='var(--shadow-presence-viewing)';document.body.append(probe);
-          const expectedShadow=getComputedStyle(probe).boxShadow;probe.remove();
-          return {afterOpacity:Number(after.opacity),presence:node.dataset.presence,shadow:cs.boxShadow,expectedShadow,
-            rect:{left:r.left,top:r.top,right:r.right,vw:innerWidth,vh:innerHeight}};
-        })()`));
+        // A real refresh dims the entire column to 60%. Only sample a frame
+        // whose card and column stayed fully rendered throughout the screenshot.
+        const captured:{info?:Record<string,unknown>;frame?:Awaited<ReturnType<typeof decodePng>>}={};
+        await pollYxx(async()=>{
+          const reading=await b.evaluate(`(()=>{
+            const node=${query(presActiveSel)},region=node?.closest('.ds-state-region'),content=node?.closest('.ds-state-content');
+            const settled=()=>node?.isConnected&&region&&content&&!region.matches('[data-refreshing],[data-stale]')&&getComputedStyle(content).opacity==='1';
+            if(!settled())return null;
+            let changed=false;
+            const observer=new MutationObserver(()=>{changed=true;});
+            observer.observe(region,{attributes:true,attributeFilter:['data-refreshing','data-stale']});
+            const r=node.getBoundingClientRect();
+            window.__finishPresenceCapture=()=>{
+              const pending=observer.takeRecords().length;observer.disconnect();delete window.__finishPresenceCapture;
+              const current=node.getBoundingClientRect();
+              return !changed&&!pending&&settled()&&${query(presActiveSel)}===node&&current.left===r.left&&current.top===r.top&&current.right===r.right;
+            };
+            const cs=getComputedStyle(node),after=getComputedStyle(node,'::after');
+            const probe=document.createElement('i');probe.style.boxShadow='var(--shadow-presence-viewing)';document.body.append(probe);
+            const expectedShadow=getComputedStyle(probe).boxShadow;probe.remove();
+            return {afterOpacity:Number(after.opacity),presence:node.dataset.presence,shadow:cs.boxShadow,expectedShadow,
+              rect:{left:r.left,top:r.top,right:r.right,vw:innerWidth,vh:innerHeight}};
+          })()`);
+          if(!reading)return false;
+          const frame=await decodePng(b);
+          if(!await b.evaluate('window.__finishPresenceCapture()'))return false;
+          captured.info=object(reading);captured.frame=frame;return true;
+        });
+        const {info:presInfo,frame:png}=captured;assert.ok(presInfo&&png);
         diag.record({presInfo,palette});
         const prect=object(presInfo.rect);
-        const png=await decodePng(b);
         const {fillRgb,edgeRgb,edge}=sampleCardPixels(png,prect,0.5,diag);
         const owners=await cardOwnersAtPixels(b,[edge],png.info);
         diag.record({owners});

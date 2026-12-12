@@ -379,12 +379,24 @@ test('Card 36C C5 browser acceptance and filmstrips',{timeout:600_000},t=>withWe
       assert.ok(maxConcurrent>=1&&maxConcurrent<=2,JSON.stringify(burst.counts));
       await b.waitFor(textIs(heading,sixth.title));
       await settleOverlay();
-      assert.equal(await b.evaluate(q(position)+'.textContent'),'6'+initialPosition.slice(1));
-      assert.equal(await b.evaluate('location.pathname.endsWith('+JSON.stringify('/'+sixth.id)+')'),true);
-      assert.equal(await b.evaluate("document.querySelectorAll('[data-detail-body-exit],.ds-detail-body-exit,[data-detail-body-enter]').length"),0);
-      assert.equal(await b.evaluate(q(stage)+'.getAnimations({subtree:true}).length'),0);
-      assert.equal(await b.evaluate(q(scrollBody)+'.scrollTop'),0);
-      assert.ok(burst.focus&&await b.evaluate('document.activeElement==='+q(next)),'focus stays on the enabled next control');
+      // The title can precede the rest of the sixth detail. Capture one
+      // settled frame so a later child read cannot split the final assertions.
+      const final=object(await b.waitFor(`(()=>{
+        const root=${q(stage)},body=${q(scrollBody)};
+        if(!root||!body||[...root.querySelectorAll('[data-skeleton],[data-refreshing]')].some(node=>node.checkVisibility()))return false;
+        const animations=root.getAnimations({subtree:true});
+        if(animations.some(a=>(a.playState==='running'||a.pending)&&a.effect?.getComputedTiming().iterations!==Infinity))return false;
+        return {position:${q(position)}.textContent,path:location.pathname,
+          transitions:document.querySelectorAll('[data-detail-body-exit],.ds-detail-body-exit,[data-detail-body-enter]').length,
+          animations:animations.map(a=>({name:a.animationName??a.transitionProperty??'WAAPI',state:a.playState,target:a.effect?.target?.className})),
+          scrollTop:body.scrollTop,focused:document.activeElement===${q(next)}};
+      })()`));
+      assert.equal(final.position,'6'+initialPosition.slice(1));
+      assert.equal(String(final.path).endsWith('/'+sixth.id),true);
+      assert.equal(final.transitions,0);
+      assert.ok(Array.isArray(final.animations));assert.equal(final.animations.length,0,JSON.stringify(final.animations));
+      assert.equal(final.scrollTop,0);
+      assert.ok(burst.focus&&final.focused,'focus stays on the enabled next control');
     };
     await check('C5.4 five next presses in 200ms show item six, cap body animations and preserve focus',()=>checkNextBurst(false));
     await check('C5.4 next presses interleaved with rendering cancel old body animations and preserve focus',()=>checkNextBurst(true));

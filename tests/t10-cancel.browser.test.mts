@@ -195,12 +195,17 @@ test('Card 27C-B closing the dialog preserves the unsaved draft navigation fence
   const target=context.tickets[0];assert.ok(target);const http=await t11Http(context,0),before=await http.detail(target.ticket.id);let posts=0;
   const observe=(request:IncomingMessage)=>{if(request.method==='POST'&&request.url==='/api/tickets/'+target.ticket.id+'/dismiss')posts++;};context.runtime.server.on('request',observe);
   try{await withT10Browser(context,target.ticket.id,0,'CARD27CB_UNSAVED_CLOSURE_FENCE',async(browser,capture)=>{
-   await browser.command('Page.bringToFront');await browser.waitFor("document.querySelector('[data-action=cancel]')?.disabled===false");await clickWorkbenchControl(browser,'[data-action=cancel]');await browser.waitFor("document.querySelector('[data-waiting-draft-status]')?.textContent.includes('草稿仅在当前浏览器')");
+   const closeControl='[data-action=cancel]';
+   const draftStatus='.detail-cancel-dialog [data-waiting-draft-status]';
+   await browser.command('Page.bringToFront');
+   await browser.waitFor(`document.querySelector(${JSON.stringify(closeControl)})?.disabled===false`);
+   await clickWorkbenchControl(browser,closeControl);
+   await browser.waitFor(`document.querySelector('.detail-cancel-dialog')?.checkVisibility()===true&&document.querySelector(${JSON.stringify(draftStatus)})?.textContent.includes('草稿仅在当前浏览器')`);
    await browser.evaluate("(()=>{const original=crypto.subtle.encrypt.bind(crypto.subtle);const gate=new Promise(resolve=>globalThis.__releaseClosureEncryption=resolve);crypto.subtle.encrypt=async(...args)=>{globalThis.__closureEncryptionWaiting=true;await gate;return original(...args);};})()");
    await clickWorkbenchControl(browser,'.detail-cancel-dialog input[value=OTHER]');await browser.evaluate(fillWaiting('.detail-cancel-dialog textarea','尚未保存的关闭说明（合成）'));await browser.waitFor('globalThis.__closureEncryptionWaiting===true');
    await clickWorkbenchControl(browser,'[aria-label="关闭取消窗口"]');await browser.waitFor("!document.querySelector('.detail-cancel-dialog')");assert.equal(await browser.evaluate("document.querySelector('.nav-item.current').getAttribute('aria-disabled')"),'true');
-   await browser.waitFor("document.querySelector('[data-action=cancel]')?.disabled===false");await clickWorkbenchControl(browser,'[data-action=cancel]');await browser.waitFor("document.querySelector('.detail-cancel-dialog textarea')?.value==='尚未保存的关闭说明（合成）'");
-   await browser.evaluate('globalThis.__releaseClosureEncryption()');await browser.waitFor("document.querySelector('[data-waiting-draft-status]')?.textContent.includes('草稿已保存')");
+   await browser.waitFor(`document.querySelector(${JSON.stringify(closeControl)})?.disabled===false`);await clickWorkbenchControl(browser,closeControl);await browser.waitFor("document.querySelector('.detail-cancel-dialog textarea')?.value==='尚未保存的关闭说明（合成）'");
+   await browser.evaluate('globalThis.__releaseClosureEncryption()');await browser.waitFor(`document.querySelector(${JSON.stringify(draftStatus)})?.textContent.includes('草稿已保存')`);
    await clickWorkbenchControl(browser,'[aria-label="关闭取消窗口"]');await browser.waitFor("!document.querySelector('.detail-cancel-dialog')&&document.querySelector('.nav-item.current').getAttribute('aria-disabled')==='false'");assert.equal(posts,0);assert.equal((await http.detail(target.ticket.id)).version,before.version);await capture('new-detail-1920.png');
   });}finally{context.runtime.server.removeListener('request',observe);}
  },{closureUi:true});

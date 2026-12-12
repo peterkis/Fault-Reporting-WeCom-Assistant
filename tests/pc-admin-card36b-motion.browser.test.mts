@@ -12,7 +12,7 @@ import {launchSystemBrowser,closeBrowserTestResources} from './helpers/p2-006-br
 import {chooseWorkbenchSelect,clickWorkbenchControl} from './helpers/heroui-workbench-controls.mjs';
 import {waitForAnimationsSettled} from './helpers/browser-animations.mjs';
 import {boardColumnsReady} from './helpers/workbench-board-readiness.mjs';
-import {assertMotion,assertNoTransformAnimations} from './helpers/motion-assert.mjs';
+import {assertMotion,assertNoTransformAnimations,motionProbe} from './helpers/motion-assert.mjs';
 import {createFilmstripCapture} from './helpers/motion-filmstrip.mjs';
 import {calibrateCard36bCpu} from './helpers/motion-cpu-calibration-36b.mjs';
 import {boardReady,captureMotionReadingPosition,expandPendingBoard,query,refreshBoard,scrollPastMotionItem,seedMotionTicket,ticketCard,ticketRow} from './helpers/motion-board-fixture.mjs';
@@ -138,9 +138,24 @@ test('36B B5.1–3 board claim: move, make-room, endpoints and actor-specific hi
     assert.ok(Number((await position(actor,makeup)).top)>Number(old.top),'fixture card must follow the moving card');
     let layout:Record<string,unknown>={};
     await frozen(actor,async()=>{
-      // Sample the first active card on its first rendering opportunity. A later
-      // column response can remount the same ticket while CDP's motion clock is frozen.
+      // The follow-up column response can remount the same ticket between CDP
+      // calls. Read geometry and each actual effect on the frames that display it.
+      const checks={
+        move:motionProbe(active(card),'--dur-move','--ease-soft',{animationName:'WAAPI'}),
+        shadow:motionProbe(active(card),'--dur-fast','--ease-standard',{animationName:'box-shadow',cssExceptions:['boxShadow']}),
+        makeRoom:motionProbe(makeup,'--dur-base','--ease-standard'),
+        numberRoll:motionProbe('.board-column.active .ds-stage-count','--dur-base','--ease-standard',{subtree:true}),
+      };
+      const readers=Object.entries(checks).map(([key,check])=>JSON.stringify(key)+':()=>'+check.expression).join(',');
       await actor.evaluate(`(() => {
+        const readers={${readers}},samples={};window.claimMotionSamples=samples;
+        const sampleEffects=()=>{
+          for(const [key,read] of Object.entries(readers)){
+            if(samples[key])continue;
+            const value=read();if(value?.observable)samples[key]=value;
+          }
+          if(Object.keys(samples).length<Object.keys(readers).length)requestAnimationFrame(sampleEffects);
+        };
         const observer = new MutationObserver(() => {
           const node = ${query(active(card))};
           if (!node) return;
@@ -153,22 +168,24 @@ test('36B B5.1–3 board claim: move, make-room, endpoints and actor-specific hi
               visual: {left: rect.left, top: rect.top},
               layout: {left: rect.left - matrix.m41, top: rect.top - matrix.m42},
             };
+            sampleEffects();
           });
         });
         observer.observe(document.querySelector('.board'), {childList:true, subtree:true});
       })()`);
       await claim(actor,card);
-      await waitEffect(actor,active(card),moveFrame);
+      await actor.waitFor('window.claimFirstFrame&&Object.keys(window.claimMotionSamples).length===4');
       await actor.evaluate(frames);
-      const move=await assertMotion(actor,active(card),'--dur-move','--ease-soft',{animationName:'WAAPI'});
+      const samples=object(await actor.evaluate('window.claimMotionSamples'));
+      const move=checks.move.check(samples.move);
       assert.deepEqual(move.map(animation=>animation.properties),[['transform']]);
       measurements.move=move;
       // E6 CSS exception: lifting to --shadow-3 also runs the existing card shadow transition.
-      const shadow=await assertMotion(actor,active(card),'--dur-fast','--ease-standard',{animationName:'box-shadow',cssExceptions:['boxShadow']});
+      const shadow=checks.shadow.check(samples.shadow);
       assert.deepEqual(shadow.map(animation=>animation.properties),[['boxShadow']]);
       measurements.e6LiftShadow=shadow;
-      measurements.makeRoom=await assertMotion(actor,makeup,'--dur-base','--ease-standard');
-      measurements.numberRoll=await assertMotion(actor,'.board-column.active .ds-stage-count','--dur-base','--ease-standard',{subtree:true});
+      measurements.makeRoom=checks.makeRoom.check(samples.makeRoom);
+      measurements.numberRoll=checks.numberRoll.check(samples.numberRoll);
       await actor.waitFor('Boolean(window.claimFirstFrame)');
       const firstFrame=object(await actor.evaluate('window.claimFirstFrame'));
       assert.equal(firstFrame.current,true,'the moving card is still mounted on its first frame');
