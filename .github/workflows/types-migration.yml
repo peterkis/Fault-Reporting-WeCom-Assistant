@@ -4,7 +4,7 @@ on:
     inputs:
       mode:
         type: choice
-        options: [full, windows, epochs, settlement, cluster]
+        options: [full, windows, epochs, settlement, cluster, smoke]
         default: full
 permissions:
   contents: read
@@ -422,4 +422,45 @@ jobs:
         path: |
           ${{ runner.temp }}/cluster-probe/run-*.tap
           ${{ runner.temp }}/cluster-probe/postgres-counts.txt
+        retention-days: 14
+  browser-startup-probe:
+    if: ${{ inputs.mode == 'smoke' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        replica: [1, 2]
+    steps:
+    - run: git config --global core.autocrlf true
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        ref: 1fe543153821b1865a20951b5a0ff0b55a8d5f2c
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: '24'
+        cache: npm
+    - run: npm ci --ignore-scripts --no-audit --no-fund
+    - name: Exercise the original browser command and cleanup in separate processes
+      shell: bash
+      run: |
+        set -euo pipefail
+        OUT="$RUNNER_TEMP/smoke-probe"
+        mkdir -p "$OUT"
+        node .github/review/verify-published-history.mjs --expected-head 1fe543153821b1865a20951b5a0ff0b55a8d5f2c
+        google-chrome --version
+        npm run migration:build > "$OUT/build.log" 2>&1
+        failed=0
+        for n in 1 2 3 4 5 6 7 8; do
+          if ! node .build/tools/browser-smoke.mjs > "$OUT/run-$n.log" 2>&1; then failed=1; fi
+          cat "$OUT/run-$n.log"
+        done
+        exit "$failed"
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: always()
+      with:
+        name: browser-startup-probes-${{ matrix.replica }}
+        path: ${{ runner.temp }}/smoke-probe/run-*.log
         retention-days: 14
