@@ -2,7 +2,7 @@
 
 ## 卡 42　上线前数据库与查询验收
 
-- [证据总表](docs/db/evidence/v232-card42/README.md)与[主线全量摘要](docs/db/evidence/v232-card42/42d-full-48959256979.json)
+- [证据总表](docs/db/evidence/v232-card42/README.md)与[合并前基线](docs/db/evidence/v232-card42/42d-full-48959256979.json)及[合并后全量回执](docs/db/evidence/v232-card42/42d-full-49024567288.json)
 - [运行手册](docs/runbooks/human-workbench-runtime.md)、[业务数据留存](adr/0060_data_retention_and_cleanup_policy.md)、[事务锁序](adr/0062_global_lock_order.md)
 - [通信回执增量校验](adr/0065_scoped_communication_receipt_rollback_repair.md)及其 [v2 记录](contracts/communication_lock_order_repair.v2.json)
 
