@@ -488,6 +488,8 @@ test('Card 12 category, state heat, missing fields and loaded filters use the re
   assert.equal(await browser.evaluate(`document.querySelector(${JSON.stringify(card)}).dataset.ring`),'danger');
   assert.match(String(await browser.evaluate(`document.querySelector(${JSON.stringify(card+' .ds-ticket-heat')}).textContent`)),/^超时 \d+ 天$/u);
   assert.equal(await browser.evaluate(`document.querySelector(${JSON.stringify(card)}).textContent.includes('待补位置')`),false);
+  // The updated pending card can render while another column still shows its loading state.
+  await browser.waitFor(boardColumnsReady);
   assert.equal(await browser.evaluate("[...document.querySelectorAll('.ticket-card')].some(n=>/未提供|未登记/.test(n.innerText))"),false);
   assert.equal(await browser.evaluate("document.querySelectorAll('.board-column.handled .ds-ticket-heat').length"),0);
   assert.ok(Number(await browser.evaluate("document.querySelectorAll('.board-column.handled .ds-ticket-completed').length"))>0);
