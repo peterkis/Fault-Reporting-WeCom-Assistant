@@ -81,7 +81,20 @@ type T16Fixture=Parameters<Parameters<typeof withT16Fixture>[0]>[0];
 type Browser=NonNullable<Awaited<ReturnType<typeof launchSystemBrowser>>>;
 async function withAttachmentBrowser(f:T16Fixture,run:(browser:Browser,directory:string)=>Promise<void>,reviewId?:string){
   const ticket=f.tickets[0];assert.ok(ticket);const directory=join(tmpdir(),'web01-ui-'+randomUUID());await mkdir(directory);let browser:Browser|undefined,error:unknown;
-  try{const cookie=f.browserCookie;assert.equal(typeof cookie.url,'string');browser=await launchSystemBrowser({url:f.origin+'/workbench/app/items/'+(reviewId?'review/'+reviewId:'ticket/'+ticket.ticket.id)+'?detail=page',width:1920,height:1080,cookies:[{...cookie,url:cookie.url as string}]});assert.ok(browser);await clickWorkbenchControl(browser,'#detail-tab-trigger-attachments');await browser.waitFor("Boolean(document.querySelector('.attachment-section'))");await run(browser,directory);}
+  try{
+    const cookie=f.browserCookie;assert.equal(typeof cookie.url,'string');
+    browser=await launchSystemBrowser({url:f.origin+'/workbench/app/items/'+(reviewId?'review/'+reviewId:'ticket/'+ticket.ticket.id)+'?detail=page',width:1920,height:1080,cookies:[{...cookie,url:cookie.url as string}]});assert.ok(browser);
+    const tab='#detail-tab-trigger-attachments';
+    await clickWorkbenchControl(browser,tab);
+    // An inactive panel is already mounted. A moving tab can miss the pointer,
+    // so finish opening this read-only view through its keyboard control if needed.
+    if(!await browser.evaluate(`document.querySelector(${JSON.stringify(tab)})?.getAttribute('aria-selected')==='true'`)){
+      await browser.waitFor(`(()=>{const button=document.querySelector(${JSON.stringify(tab)});if(!button?.checkVisibility()||button.disabled)return false;button.focus();return document.activeElement===button;})()`);
+      for(const type of ['rawKeyDown','keyUp'])await browser.command('Input.dispatchKeyEvent',{type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+    }
+    await browser.waitFor("document.querySelector('#detail-tab-trigger-attachments')?.getAttribute('aria-selected')==='true'&&document.querySelector('#detail-tab-attachments:not([hidden]) .attachment-section')?.checkVisibility()===true");
+    await run(browser,directory);
+  }
   catch(failure){error=failure;try{if(browser)await writeFile(join(directory,'failure.png'),Buffer.from(await browser.screenshot(),'base64'));}catch(diagnosticFailure){error=new AggregateError([error,diagnosticFailure],'BROWSER_FAILURE_DIAGNOSTICS');}}
   await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],error);
 }
@@ -138,6 +151,7 @@ test('attachment READ loss also clears the requested Review alias of its canonic
     const detail=await response.json() as {item:{kind:string;id:string};requested_item:{kind:string;id:string}};
     assert.deepEqual({kind:detail.item.kind,id:detail.item.id},{kind:'ticket',id:ticket.ticket.id});assert.deepEqual(detail.requested_item,{kind:'review',id:review.id});
     await withAttachmentBrowser(f,async browser=>{
+      await browser.waitFor("(()=>{const card=document.querySelector('#detail-tab-attachments:not([hidden]) .detail-media-card');if(!card?.checkVisibility()||card.disabled)return false;card.scrollIntoView({block:'center',behavior:'instant'});return true;})()");
       await browser.waitFor("document.querySelector('.detail-media-card img')?.naturalWidth>0");
       await f.pool.query("DELETE FROM pilot_ticket.pilot_principal_role WHERE principal_id=$1::uuid AND role='ADMIN'",[principal.id]);await f.pool.query("INSERT INTO pilot_ticket.pilot_principal_role(principal_id,role) VALUES($1::uuid,'HANDLER')",[principal.id]);await f.pool.query('DELETE FROM pilot_ticket.pilot_team_member WHERE principal_id=$1::uuid',[principal.id]);
       await browser.evaluate(download);await browser.waitFor(deniedDetail);
