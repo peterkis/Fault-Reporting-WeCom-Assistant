@@ -21,7 +21,8 @@ test('effective scope changes revoke facts and draft authority without relying o
     // Order an actual object READ rejection before unrelated refreshes can clear the whole view.
     const handlers=runtime.server.listeners('request'),activeReads=new Set<ServerResponse>();
     let holdReads=false,allowObjectRead=false;
-    const isObjectRead=(request:IncomingMessage)=>(request.url??'').split('?')[0]==='/api/tickets/'+ticket.ticket.id;
+    const objectPath='/api/tickets/'+ticket.ticket.id;
+    const isObjectRead=(request:IncomingMessage)=>(request.url??'').split('?')[0]===objectPath;
     const held:{request:IncomingMessage;response:ServerResponse}[]=[];
     const dispatch=(request:IncomingMessage,response:ServerResponse)=>{
       if(response.destroyed)return;
@@ -29,7 +30,11 @@ test('effective scope changes revoke facts and draft authority without relying o
       for(const handler of handlers)Reflect.apply(handler,runtime.server,[request,response]);
     };
     runtime.server.removeAllListeners('request');
-    runtime.server.on('request',(request,response)=>{if(holdReads&&request.method==='GET'&&typeof request.headers['sec-fetch-site']==='string'&&!(allowObjectRead&&isObjectRead(request))){held.push({request,response});return;}dispatch(request,response);});
+    runtime.server.on('request',(request,response)=>{
+      const needsOrdering=isObjectRead(request)?!allowObjectRead:request.url?.startsWith('/api/realtime/events');
+      if(holdReads&&request.method==='GET'&&typeof request.headers['sec-fetch-site']==='string'&&needsOrdering){held.push({request,response});return;}
+      dispatch(request,response);
+    });
     const releaseHeld=(objectOnly=false)=>{for(let index=held.length-1;index>=0;index--){const item=held[index];if(!item||objectOnly&&!isObjectRead(item.request))continue;held.splice(index,1);dispatch(item.request,item.response);}};
     const prepared=async(condition:()=>boolean,label:string)=>{const until=performance.now()+5000;while(!condition()&&performance.now()<until)await new Promise(resolve=>setTimeout(resolve,10));assert.ok(condition(),label);};
     const reads:{kind:'bootstrap'|'item'|'command-context'|'realtime';phase:string;started_ms:number;status:number|null;finished_ms:number|null;closed_ms:number|null}[]=[];
@@ -43,7 +48,7 @@ test('effective scope changes revoke facts and draft authority without relying o
         response.once('close',()=>{read.status=response.statusCode;read.closed_ms=Math.round(performance.now()-started);});
       }
       if(request.method!=='GET'||!((request.url??'').startsWith('/api/workbench/items/ticket/'+ticket.ticket.id)||(request.url??'')==='/api/tickets/'+ticket.ticket.id))return;
-      response.once('finish',()=>{if([401,403,404].includes(response.statusCode))denials++;});
+      response.once('finish',()=>{if(isObjectRead(request)&&[401,403,404].includes(response.statusCode))denials++;});
       const end=response.end;response.end=(...args:unknown[])=>{const rejected=[401,403,404].includes(response.statusCode);Reflect.apply(end,response,deniedBodies&&rejected?['{']:args);return response;};
     });
     const directory=join(tmpdir(),'web01-ui-'+randomUUID());await mkdir(directory);let browser:Browser|undefined,error:unknown;
@@ -61,7 +66,22 @@ test('effective scope changes revoke facts and draft authority without relying o
       await browser.waitFor('document.querySelector("[data-draft-status]")?.textContent.includes("草稿已保存")');
       const menu='details.ds-drawer-more:has(.ds-note-actions)';
       if(await browser.evaluate(`Boolean(document.querySelector(${JSON.stringify(menu+':not([open])')}))`))await clickWorkbenchControl(browser,menu+'>summary');
-      phase='preparing-current-read';holdReads=true;
+      phase='preparing-current-read';
+      // Park competing reads before they acquire HTTP connections. The original object
+      // request still reaches the server and crosses the real scope change in flight.
+      await browser.evaluate(`(()=>{
+        const original=globalThis.fetch;
+        let resume;
+        const gate=new Promise(resolve=>{resume=resolve;});
+        globalThis.__t38ResumeReads=()=>{globalThis.fetch=original;resume();};
+        globalThis.fetch=async function(input,options){
+          const url=new URL(input instanceof Request?input.url:String(input),location.href);
+          const method=options?.method??(input instanceof Request?input.method:'GET');
+          if(method.toUpperCase()==='GET'&&url.origin===location.origin&&url.pathname.startsWith('/api/')&&url.pathname!==${JSON.stringify(objectPath)})await gate;
+          return original.call(this,input,options);
+        };
+      })()`);
+      holdReads=true;
       await prepared(()=>activeReads.size===0,'earlier authorized GETs must settle before changing their scope');
       await clickWorkbenchControl(browser,'.ds-note-actions button');
       await prepared(()=>held.some(item=>!item.response.destroyed&&isObjectRead(item.request)),'the browser must start the original current-object READ');
@@ -77,7 +97,7 @@ test('effective scope changes revoke facts and draft authority without relying o
       assert.equal(posts,0);
       const bootstrap=await fetch(origin+'/api/lifecycle/bootstrap',{headers:{cookie:cookie.name+'='+cookie.value}});assert.equal(bootstrap.status,200);
       phase='regranting';deniedBodies=false;await access.upsertPrincipal({wecomUserId:principal.wecom_user_id,displayName:principal.display_name,roles:['ADMIN'],resolverTeamIds:['PILOT_IT']});
-      holdReads=false;releaseHeld();
+      holdReads=false;releaseHeld();await browser.evaluate('globalThis.__t38ResumeReads()');
       phase='regrant-wait';
       await browser.waitFor('Boolean(document.querySelector("textarea"))&&document.querySelector("[data-realtime-status]")?.dataset.realtimeStatus==="live"');
       assert.equal(await browser.evaluate('document.querySelector("textarea").value'),'','lost authorization must not restore revoked plaintext after a new grant');
