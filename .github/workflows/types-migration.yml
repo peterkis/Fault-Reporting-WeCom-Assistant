@@ -4,7 +4,7 @@ on:
     inputs:
       mode:
         type: choice
-        options: [full, windows, epochs, settlement, cluster, smoke, provider, locate, authority, pagination]
+        options: [full, windows, epochs, settlement, cluster, smoke, provider, locate, authority, pagination, input-ack]
         default: full
 permissions:
   contents: read
@@ -772,4 +772,57 @@ jobs:
       with:
         name: pagination-probes
         path: ${{ runner.temp }}/pagination-probe/*.tap
+        retention-days: 14
+  input-ack-probe:
+    if: ${{ inputs.mode == 'input-ack' }}
+    name: Windows input acknowledgement (${{ matrix.replica }})
+    runs-on: windows-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        replica: [1, 2]
+    env:
+      TS_MIGRATION_WINDOWS_SOFTWARE_GRAPHICS: '1'
+    steps:
+    - run: git config --global core.autocrlf true
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        ref: 2ec0b00ad5f66400939340ee23438454ffee3f50
+        fetch-depth: 0
+        persist-credentials: false
+    - run: git config --local core.autocrlf true
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: '24'
+        cache: npm
+    - run: npm ci --ignore-scripts --no-audit --no-fund
+    - run: npm run migration:build
+    - name: Exercise the original embedded-login test and observe native input acknowledgements
+      shell: pwsh
+      run: |
+        if ((git rev-parse HEAD) -ne '2ec0b00ad5f66400939340ee23438454ffee3f50') { throw 'INPUT_PROBE_HEAD_MISMATCH' }
+        $out=Join-Path $env:RUNNER_TEMP 'input-ack'
+        New-Item -ItemType Directory -Path $out -ErrorAction Stop | Out-Null
+        $sensor=Join-Path $out 'observer.mjs'
+        git show "${env:GITHUB_SHA}:.github/diagnostics/card283-input-ack.mjs" | Set-Content -LiteralPath $sensor -Encoding utf8NoBOM
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        $env:TS_MIGRATION_TEST_SOURCE_ROOT=(Get-Location).Path
+        $env:TS_MIGRATION_TEST_RUNTIME_ROOT=(Resolve-Path .build/runtime).Path
+        Set-Location .build/runtime
+        $failed=0
+        foreach($mode in @('bare-1','observed','bare-2')){
+          $opts=@()
+          if($mode -eq 'observed') { $opts=@('--import',([uri]$sensor).AbsoluteUri) }
+          $log=Join-Path $out ($mode+'.tap')
+          node @opts --test --test-reporter=tap '--test-name-pattern=compiled embedded login keeps one iframe' tests/workbench-desktop-session.browser.test.mjs *> $log
+          if($LASTEXITCODE -ne 0) { $failed=1 }
+          Select-String -LiteralPath $log -Pattern 'P2_006_BROWSER_COMMAND_TIMEOUT_CONTEXT','LOGIN_INPUT_ACK.*rejected','^not ok','^  error:','^# (pass|fail|skipped)' | ForEach-Object { $_.Line.Substring(0,[Math]::Min(400,$_.Line.Length)) }
+        }
+        exit $failed
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: always()
+      with:
+        name: input-ack-${{ matrix.replica }}
+        path: ${{ runner.temp }}/input-ack/*.tap
         retention-days: 14
