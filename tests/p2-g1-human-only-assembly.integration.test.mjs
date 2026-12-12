@@ -259,6 +259,67 @@ test('P2-G1 fault paths serialize takeover, isolate internal note, deduplicate r
   } });
 });
 
+test('P2-G1 projects older control before delivery and keeps both states of a same-second send', { timeout: TIMEOUT }, async () => {
+  await withP2006IsolatedDatabase({ databaseUrl, purpose: 'g1cursor', run: async ({ pool, databaseUrl: isolated }) => {
+    await base(pool, isolated);
+    const coordinator = createP2G1InboundProjectionCoordinator({ pool, enabled: true });
+    const assembly = createP2G1HumanOnlyAssembly({ operationalIntake: operational(pool), coordinator });
+    await assembly.handleFrame(frame({ msgId: randomUUID(), sender: 'synthetic-cursor', text: '新报修：合成工作站异常。' }));
+    const session = (await pool.query('SELECT id::text,row_version::integer FROM conversation.session')).rows[0];
+    assert.ok(session);
+    const expiry = (await pool.query("SELECT platform.local_now()+interval '30 days' AS expiry")).rows[0].expiry;
+    const message = await createCommunicationService({ pool, enabled: true }).commitSystemNotification({
+      command: { client_command_id: randomUUID(), session_id: session.id, expected_row_version: session.row_version, sender_system_code: 'TICKET_LIFECYCLE',
+        message_type: 'text', text: '通知（合成）', privacy_class: 'INTERNAL', retention_until: expiry },
+      trustedDestinations: [{ provider: 'WECOM_APP', channel_account_id: 'g1-cursor', target_type: 'PERSON', target_id: 'synthetic-member' }],
+    });
+    assert.ok('message_id' in message, JSON.stringify(message.error));
+    const deliveryId = message.delivery_ids[0];
+    assert.ok(deliveryId);
+    assert.equal((await coordinator.runOnce()).failures, 0);
+    const actor = await principal(pool, 'cursor');
+    const version = (await pool.query('SELECT row_version::integer AS version FROM conversation.session WHERE id=$1', [session.id])).rows[0].version;
+    const control = createConversationControlService({ pool, enabled: true, authorize: createPilotConversationControlAuthorization({ pool }), realtimeAppender: appendRealtimeEvent });
+    const taken = await control.takeoverSession({ command_type: 'TAKEOVER', session_id: session.id, client_command_id: randomUUID(),
+      idempotency_scope: 'P2_G1_TAKEOVER', expected_row_version: version, actor_principal_id: actor.id, target_principal_id: actor.id, reason_code: 'HUMAN_TAKEOVER' });
+    assert.ok(taken.ok);
+
+    const epoch = String(Date.now() + 2_000);
+    let calls = 0;
+    let legacyCursor;
+    const observations = [];
+    const sender = createMockCommunicationSender({ behavior: async () => {
+      calls++;
+      // The queued control predates this send. Let the normal projector run
+      // while the database still holds SENDING; the SDK acknowledgement follows.
+      observations.push(await coordinator.runOnce(), await coordinator.runOnce());
+      // Start the final pass from the two-field checkpoint stored by older builds.
+      const checkpoint = await pool.query(`UPDATE conversation.projection_checkpoint
+        SET cursor_value=split_part(cursor_value,'|',1)||'|'||split_part(cursor_value,'|',2)
+        WHERE projector_name='CONVERSATION_TIMELINE' AND source_stream='COMMUNICATION_DELIVERY' RETURNING cursor_value`);
+      legacyCursor = checkpoint.rows[0]?.cursor_value;
+      return { outcome: 'ACKNOWLEDGED', provider_message_id: 'synthetic-ack', error_code: null };
+    } });
+    const worker = createCommunicationDeliveryWorker({ pool, sender, enabled: true, nowEpochMs: () => epoch });
+    assert.equal((await worker.deliver({ deliveryId })).status, 'SENT');
+    observations.push(await coordinator.runOnce());
+    assert.deepEqual(observations.map(run => run.failures), [0, 0, 0]);
+    assert.ok(legacyCursor.endsWith('|' + deliveryId));
+    const rows = (await pool.query(`SELECT source_type,projection_variant,occurred_at FROM conversation.item
+      WHERE session_id=$1 AND (source_type='HANDOFF_EVENT' OR (source_type='DELIVERY' AND source_id=$2))
+      ORDER BY sequence_no`, [session.id, deliveryId])).rows;
+    assert.deepEqual(rows.filter(row => row.source_type === 'DELIVERY').map(row => row.projection_variant),
+      ['PENDING_ATTEMPT_0', 'SENDING_ATTEMPT_1', 'SENT_ATTEMPT_1']);
+    const inFlight = rows.findIndex(row => row.projection_variant === 'SENDING_ATTEMPT_1');
+    const handoff = rows.findIndex(row => row.source_type === 'HANDOFF_EVENT');
+    assert.ok(handoff >= 0 && handoff < inFlight);
+    assert.equal(rows[inFlight].occurred_at, rows[inFlight + 1].occurred_at);
+    assert.equal((await coordinator.backlog()).total, 0);
+    assert.equal((await coordinator.runOnce()).processed, 0);
+    assert.equal(calls, 1);
+  } });
+});
+
 test('P2-G1 local runtime binds one loopback App and reports human-only readiness with strict Test Auth', { timeout: TIMEOUT }, async (t) => {
   await withP2006IsolatedDatabase({ databaseUrl, purpose: 'g1runtime', run: async ({ pool, databaseUrl: isolatedDatabaseUrl }) => {
     await base(pool, isolatedDatabaseUrl);

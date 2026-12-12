@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {AsyncLocalStorage} from 'node:async_hooks';
 import {test} from 'node:test';
 import {observeWorkbenchRequest} from './helpers/card42a-sql-observer.mjs';
 import {addInboxSession,INBOX_IDENTITY_KEY} from './helpers/conversation-inbox-fixture.mjs';
@@ -176,6 +177,7 @@ interface RecheckCase {
 }
 const storageFailure={code:'WORKBENCH_STORAGE_FAILED',retryable:true};
 const failedRead=()=>Object.assign(new Error('读取中断（合成）'),{code:'57014'});
+const authInitialization=new AsyncLocalStorage<boolean>();
 
 function assertReadOnly(statements:readonly string[]) {
   for(const statement of statements){
@@ -191,6 +193,9 @@ async function interruptRead<T>(pool:PostgresPool,request:()=>Promise<T>,target:
   let hit=false,interrupted=false,second=false;
   const after:string[]=[];
   const result=await observeWorkbenchRequest(pool,request,async(sql,owner)=>{
+    // The auth expiry timer inherits its initializer's context. It shares the pool
+    // with the HTTP server, and can run while the interrupted request is rechecked.
+    if(authInitialization.getStore())return;
     if(interrupted){
       after.push(sql);
       if(double&&!second&&/^\s*(?:SELECT|WITH)\b/iu.test(sql)){second=true;throw failedRead();}
@@ -303,7 +308,7 @@ test('PG18 failure rechecks cover the complete staff READ under the original Coo
         assert.ok(Array.isArray(users));
         return Response.json({errcode:0,open_userid_list:users.map(userid=>({userid,open_userid:'open-'+userid}))});
       }});
-    await auth.initialize();
+    await authInitialization.run(true,()=>auth.initialize());
     const hash=(v:string)=>createHash('sha256').update(v).digest('hex');
     async function session(){
       const token=randomBytes(32).toString('base64url'),csrf=randomBytes(32).toString('base64url'),issued=Date.now(),expiry=issued+3600000;
