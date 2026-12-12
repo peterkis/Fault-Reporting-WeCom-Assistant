@@ -106,9 +106,20 @@ test('Card 27C-B six closure reasons, original links, history and board/list res
    await browser.command('Page.bringToFront');await browser.command('Emulation.setDeviceMetricsOverride',{width:1440,height:1400,deviceScaleFactor:1,mobile:false});
    const evidence=process.env.CARD29_EVIDENCE_DIR??join(tmpdir(),'card27cb-ui-'+randomUUID()),shots:{file:string;sha256:string;width:number;height:number}[]=[];
    // Card 32 B5: capture only after running enter/exit animations settle, so dialogs are not shot half transparent.
-   const shot=async(name:string)=>{if(evidence){await mkdir(evidence,{recursive:true});await waitForAnimationsSettled(browser);const bytes=Buffer.from(await browser.screenshot(),'base64');await writeFile(join(evidence,name),bytes);shots.push({file:name,sha256:createHash('sha256').update(bytes).digest('hex'),width:bytes.readUInt32BE(16),height:bytes.readUInt32BE(20)});}};
+   const shot=async(name:string,observe?:()=>Promise<void>)=>{
+    if(!evidence){await observe?.();return;}
+    await mkdir(evidence,{recursive:true});await waitForAnimationsSettled(browser);await observe?.();
+    const bytes=Buffer.from(await browser.screenshot(),'base64');await writeFile(join(evidence,name),bytes);
+    shots.push({file:name,sha256:createHash('sha256').update(bytes).digest('hex'),width:bytes.readUInt32BE(16),height:bytes.readUInt32BE(20)});
+   };
    const open=async()=>{await browser.waitFor("document.querySelector('[data-action=cancel]')?.disabled===false");await clickWorkbenchControl(browser,'[data-action=cancel]');await browser.waitFor("document.querySelector('.detail-cancel-dialog')?.checkVisibility()===true");};
    const choose=async(reason:string)=>{await clickWorkbenchControl(browser,'.detail-cancel-dialog input[value='+reason+']');await browser.waitFor(`document.querySelector('.detail-cancel-dialog input[value=${reason}]')?.checked===true`);};
+   const openClosedGroup=async()=>{
+    const toggle="([...document.querySelectorAll('[data-board-group]')].find(n=>n.getAttribute('data-board-group')==='已关闭')?.querySelector('button[aria-expanded]'))";
+    await browser.waitFor(`Boolean(${toggle})`);
+    await browser.evaluate(`(()=>{const button=${toggle};if(button?.getAttribute('aria-expanded')==='false')button.click();})()`);
+    await browser.waitFor(`${toggle}?.getAttribute('aria-expanded')==='true'`);
+   };
    await open();assert.equal(await browser.evaluate("document.querySelectorAll('.detail-cancel-dialog fieldset[aria-label=关闭原因] input[type=radio]').length"),6);
    await browser.waitFor("(()=>{const d=document.querySelector('.detail-cancel-dialog'),r=d?.querySelector('.ds-closure-reason-option');return d?.getBoundingClientRect().width===440&&r?.getBoundingClientRect().height===36;})()");
    const metrics=await browser.evaluate("(()=>{const d=document.querySelector('.detail-cancel-dialog'),s=getComputedStyle(d),r=d.querySelector('.ds-closure-reason-option').getBoundingClientRect();return {width:d.getBoundingClientRect().width,radius:s.borderRadius,padding:s.padding,row:r.height,dpr:devicePixelRatio,zoom:visualViewport.scale};})()");
@@ -145,21 +156,30 @@ test('Card 27C-B six closure reasons, original links, history and board/list res
    assert.equal(await browser.waitFor(`(()=>{const link=document.querySelector(${JSON.stringify(originalLink)});return link?.textContent.includes(${JSON.stringify(originalTicket.ticket_no)})===true&&link.closest('[data-closure-record]')?.textContent.includes('内部说明不可外发（合成）')===true;})()`),true);
    await clickWorkbenchControl(browser,originalLink);await browser.waitFor('location.pathname.endsWith('+JSON.stringify('/ticket/'+original.ticket.id)+')&&document.querySelector(".detail-breadcrumb")?.textContent.includes('+JSON.stringify(originalTicket.ticket_no)+')');await clickWorkbenchControl(browser,'[aria-label="关闭详情"]');await browser.waitFor('location.pathname.endsWith('+JSON.stringify('/ticket/'+target.ticket.id)+')&&Boolean(document.querySelector("[data-closure-record]"))');
    await clickWorkbenchControl(browser,'[aria-label="关闭详情"]');await browser.waitFor("!document.querySelector('#detail-title')");
-   await browser.evaluate("(()=>{const group=[...document.querySelectorAll('[data-board-group]')].find(n=>n.getAttribute('data-board-group')==='已关闭'),b=group?.querySelector('button[aria-expanded]');if(b?.getAttribute('aria-expanded')==='false')b.click();})()");
-   const card='[data-item-id="'+target.ticket.id+'"]';await browser.waitFor(`document.querySelector(${JSON.stringify(card+' [data-action=restore-dismissed]')})?.checkVisibility()===true`);
-   assert.equal(await browser.evaluate(`document.querySelector(${JSON.stringify(card+' [data-closure-reason]')}).textContent.includes(${JSON.stringify('重复 · '+originalTicket.ticket_no)})`),true);
+   await openClosedGroup();
+   const card='[data-item-id="'+target.ticket.id+'"]';
+   const boardReason=await browser.waitFor(`document.querySelector(${JSON.stringify(card+' [data-action=restore-dismissed]')})?.checkVisibility()===true&&document.querySelector(${JSON.stringify(card+' [data-closure-reason]')})?.textContent`);
+   assert.equal(String(boardReason).includes('重复 · '+originalTicket.ticket_no),true);
    await browser.evaluate(`(()=>{const n=document.querySelector(${JSON.stringify(card)}),r=n.getBoundingClientRect();n.scrollIntoView({block:'center'});})()`);
    await clickWorkbenchControl(browser,card+' [data-action=restore-dismissed]');await browser.waitFor("document.querySelector('[data-restore-confirmation]')?.textContent.includes('处理中')");await shot('04-restore-confirm.png');
    // Card 29 R1: the follow-up footnote never overlaps the restore facts.
    assert.equal(await browser.evaluate("(()=>{const a=document.querySelector('[data-restore-confirmation]').getBoundingClientRect(),b=document.querySelector('.ds-restore-followups').getBoundingClientRect();return b.top>=a.bottom;})()"),true);
    await clickWorkbenchControl(browser,'[data-action=confirm-restore-dismissed]');await browser.waitFor(`document.querySelector(${JSON.stringify(card)})?.getAttribute('data-closure-highlight')==='true'`);await shot('05-restored-highlight.png');assert.equal((await http.detail(target.ticket.id)).status,'IN_PROGRESS');
    await clickWorkbenchControl(browser,card+' .card-open');await browser.waitFor("Boolean(document.querySelector('#detail-title'))");await open();await choose('NOT_IT_SCOPE');await clickWorkbenchControl(browser,'.detail-cancel-dialog input[value=OUT_OF_SCOPE_CONFIRMED]');await clickWorkbenchControl(browser,'.detail-cancel-dialog button[type=submit]');
-   await browser.waitFor("!document.querySelector('.detail-cancel-dialog')&&document.querySelectorAll('[data-closure-history] [data-closure-record]').length===2&&Boolean(document.querySelector('[data-closure-history] [data-closure-restored-event]'))");assert.equal(await browser.evaluate("document.querySelectorAll('[data-closure-restored-event]').length"),1);await shot('06-history.png');
+   // A new history revision may unmount the old section between CDP commands.
+   // Count every restored event in the same DOM read that sees both closure records.
+   await shot('06-history.png',async()=>{
+    const restoredEvents=await browser.waitFor(`!document.querySelector('.detail-cancel-dialog')
+      &&document.querySelectorAll('[data-closure-history] [data-closure-record]').length===2
+      &&Boolean(document.querySelector('[data-closure-history] [data-closure-restored-event]'))
+      &&document.querySelectorAll('[data-closure-restored-event]').length`);
+    assert.equal(restoredEvents,1);
+   });
    await clickWorkbenchControl(browser,'[aria-label="关闭详情"]');await browser.command('Page.navigate',{url:context.origin+'/workbench/app/?view=list&range=all'});await browser.waitFor("Boolean(document.querySelector('.ds-work-table'))");
-   await browser.evaluate("(()=>{const group=[...document.querySelectorAll('[data-board-group]')].find(n=>n.getAttribute('data-board-group')==='已关闭'),b=group?.querySelector('button[aria-expanded]');if(b?.getAttribute('aria-expanded')==='false')b.click();})()");
+   await openClosedGroup();
    const row='.ds-work-row'+card;
-   await browser.waitFor(`Boolean(document.querySelector(${JSON.stringify(row+' [data-action=restore-dismissed]')}))`);
-   assert.equal(await browser.evaluate(`document.querySelector(${JSON.stringify(row+' [data-closure-reason]')}).title`),'非 IT 范围 · 其他部门职责');
+   const listReason=await browser.waitFor(`Boolean(document.querySelector(${JSON.stringify(row+' [data-action=restore-dismissed]')}))&&document.querySelector(${JSON.stringify(row+' [data-closure-reason]')})?.title`);
+   assert.equal(listReason,'非 IT 范围 · 其他部门职责');
    await browser.evaluate(`document.querySelector(${JSON.stringify(row+' .row-link')}).focus()`);
    assert.equal(await browser.evaluate(`document.activeElement.matches(${JSON.stringify(row+' .row-link')})`),true);
    await clickWorkbenchControl(browser,row+' [data-action=restore-dismissed]');await browser.waitFor("Boolean(document.querySelector('[data-restore-confirmation]'))");await clickWorkbenchControl(browser,'[data-action=confirm-restore-dismissed]');await browser.waitFor(`document.querySelector(${JSON.stringify(row)})?.getAttribute('data-column')==='active'`);
