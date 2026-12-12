@@ -7,6 +7,7 @@ import {join} from 'node:path';
 import type {Server} from 'node:http';
 import {withWeb01Fixture} from './helpers/web01-workbench-fixture.mjs';
 import {launchSystemBrowser,closeBrowserTestResources} from './helpers/p2-006-browser-harness.mjs';
+import {boardColumnsReady} from './helpers/workbench-board-readiness.mjs';
 type Browser=Awaited<ReturnType<typeof launchSystemBrowser>>;
 interface Fixture {origin:string;cookies:string[];browserCookies:{name:string;value:string;url:string}[];tickets:{ticket:{id:string}}[];runtime:{server:Server;observability:{metrics:()=>Promise<{sse_clients:number}>};disconnectRealtimePrincipal:(index?:number)=>unknown}}
 test('navigation retains cards and resolved reporter profiles during refresh, then clears them on READ denial',async()=>{
@@ -17,6 +18,7 @@ test('navigation retains cards and resolved reporter profiles during refresh, th
       // The board is real HTTP/PG. Only the external profile response and its UI capability are synthetic.
       await browser.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
         const original=window.fetch;window.__profileGets=0;window.__currentProfileGets=0;window.__holdBoard=false;window.__heldBoard=[];window.__denyBoard=false;
+        window.__boardProfileNeeded=new Map();
         window.fetch=async(input,options)=>{
           const url=new URL(input instanceof Request?input.url:String(input),location.href);
           if(url.pathname==='/api/workbench/profile'){window.__currentProfileGets++;return Response.json({name:'合成当前员工',department:'合成当前科室'});}
@@ -26,13 +28,35 @@ test('navigation retains cards and resolved reporter profiles during refresh, th
             if(window.__denyBoard)return Response.json({error:'FORBIDDEN'},{status:403});
           }
           const response=await original(input,options);
+          if(url.pathname==='/api/workbench/board'&&response.ok){
+            const page=await response.clone().json();
+            for(const item of page.items)window.__boardProfileNeeded.set(item.kind+'/'+item.id,item.source==='PORTAL'&&!item.reporter_name&&!item.reporter_department);
+          }
           if(url.pathname==='/api/lifecycle/bootstrap'&&response.ok){const data=await response.json();return Response.json({...data,web_reports_enabled:true,current_profile_available:true,conversation_workspace_enabled:true});}
           return response;
         };
       })()`});
       await browser.command('Page.navigate',{url:origin+'/workbench/app/'});
-      await browser.waitFor('document.querySelector(".board")?.innerText.includes("合成导航报修人")&&document.body.innerText.includes("合成当前员工")');
-      const before=await browser.evaluate('({cards:document.querySelectorAll("article.ticket-card").length,profiles:window.__profileGets,currentProfiles:window.__currentProfileGets})') as {cards:number;profiles:number;currentProfiles:number};
+      // Each column can mount its cards independently. A single visible name does
+      // not establish a resolved cached profile for the other rendered items.
+      const resolvedBoard=`${boardColumnsReady}&&(()=>{
+        const cards=[...document.querySelectorAll('.board article.ticket-card[data-kind][data-item-id]')];
+        let profiles=0;
+        for(const card of cards){
+          const needed=window.__boardProfileNeeded.get(card.dataset.kind+'/'+card.dataset.itemId);
+          if(needed===undefined)return false;
+          if(needed){
+            if(!card.textContent.includes('合成导航报修人')||!card.textContent.includes('合成导航科室'))return false;
+            profiles++;
+          }
+        }
+        return profiles>0&&document.body.innerText.includes('合成当前员工');
+      })()`;
+      const snapshot=`(()=>{const cards=[...document.querySelectorAll('article.ticket-card')];
+        return {cards:cards.length,ids:cards.map(card=>card.dataset.kind+'/'+card.dataset.itemId).sort(),profiles:window.__profileGets,currentProfiles:window.__currentProfileGets};
+      })()`;
+      await browser.waitFor(resolvedBoard);
+      const before=await browser.evaluate(snapshot) as {cards:number;ids:string[];profiles:number;currentProfiles:number};
       assert.ok(before.cards>0&&before.profiles>0);
       for(let turn=0;turn<2;turn++){
         await browser.evaluate('document.querySelector("[data-action=open-conversations]").click()');
@@ -40,11 +64,11 @@ test('navigation retains cards and resolved reporter profiles during refresh, th
         await browser.evaluate('window.__holdBoard=true;document.querySelector("a[title=工作台]").click()');
         await browser.waitFor('window.__heldBoard.length>0');
         await browser.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
-        assert.deepEqual(await browser.evaluate('({cards:document.querySelectorAll("article.ticket-card").length,profiles:window.__profileGets,currentProfiles:window.__currentProfileGets})'),before);
+        assert.deepEqual(await browser.evaluate(snapshot),before);
         assert.equal(await browser.evaluate('document.querySelector(".board").innerText.includes("合成导航报修人")&&document.querySelector(".board").innerText.includes("合成导航科室")'),true);
         assert.equal(await browser.evaluate('document.body.innerText.includes("合成当前员工")&&document.body.innerText.includes("合成当前科室")'),true);
         await browser.evaluate(`window.__denyBoard=${turn===1};window.__holdBoard=false;window.__heldBoard.splice(0).forEach(resolve=>resolve())`);
-        if(turn===0)await browser.waitFor('document.querySelector(".board")?.innerText.includes("合成导航报修人")');
+        if(turn===0)await browser.waitFor(`${resolvedBoard}&&!document.querySelector('.board [data-refreshing="true"]')`);
       }
       await browser.waitFor('!document.querySelector(".board")&&!document.body.innerText.includes("合成导航报修人")');
       assert.equal(await browser.evaluate('document.body.innerText.includes("合成导航科室")'),false);
