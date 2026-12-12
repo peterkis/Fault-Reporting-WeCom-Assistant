@@ -438,6 +438,7 @@ jobs:
         ref: 1fe543153821b1865a20951b5a0ff0b55a8d5f2c
         fetch-depth: 0
         persist-credentials: false
+    - run: git config --local core.autocrlf true
     - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
       with:
         node-version: '24'
