@@ -4,6 +4,28 @@
 
 **MVP 例外。** Windows 11 参考机两轮都有 5 项超过原卡 100 ms 上限，Peter 于 2026-12-10 接受本次延迟。原始判定保留 FAIL，脚本门槛不变。实际目标 i3/i5 仍缺实测。页面响应、候选认证和现场授权分别验收。
 
+## 2026-12-13 合并后正式验收
+
+[正式 full](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/actions/runs/49024567288)在 main [`9773df19`](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/commit/9773df19f36cdda6aa6bba3e0f570d105db6836f) 的第二次尝试中完成。**825 个入口、4,543/4,543 个用例通过**，失败、跳过、取消和待办均为 0。基线 `7c83cd88` 的 4,506 个用例增加到 4,543 个，增量来自 ARCH-006（9 → 46）。[归集作业](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/actions/runs/49024567288/job/150817671576)逐文件核验了五份回执。[验收摘要](42d-full-49024567288.json)保留 Git 提交、源码树、清单、制品摘要、逐片计数、关键 TAP 和上次未执行的文件。
+
+| 执行环境 | 文件 | 通过用例 |
+| --- | ---: | ---: |
+| [Linux 第 1 片](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/actions/runs/49024567288/job/150793949318) | 206 | 1,122 |
+| [Linux 第 2 片](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/actions/runs/49024567288/job/150806459158) | 206 | 1,489 |
+| [Linux 第 3 片](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/actions/runs/49024567288/job/150793949356) | 205 | 890 |
+| [Linux 第 4 片](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/actions/runs/49024567288/job/150793949374) | 205 | 991 |
+| [Windows 原生](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/actions/runs/49024567288/job/150793949056) | 3 | 51 |
+
+[首次运行的第 2 片](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/actions/runs/49024567288/job/150793949437)在 T29 工单交接恢复测试等待预期的 401 响应时超时，前 163 个文件通过，后 42 个未执行。本机在同一提交、独立 PG18 和 Chrome 下按原路由连续 5 轮通过 15/15。此次未定位到确定根因。只重跑失败作业及汇总，代码、断言和时限不变。第 2 片完整复跑 206 个文件，T29 为 3/3，后 42 个文件均已执行。其他四片沿用同一提交的首次成功回执。
+
+卡 42 的 18 个文件（608 个用例）、36A～39C 的 18 个 UI 文件（277 个用例，38 延后）、#267 的 4 个文件和 #270 的 20 个文件均在通过清单内。SQL 对拍与 P2-012 客户端检查均为 2/2。[Ubuntu](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/actions/runs/49024567288/job/150793949345) 和 [Windows](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/actions/runs/49024567288/job/150793949269) 工具检查均通过。ADR-0064 返回 `STRUCTURE_VALID_NOT_READY`，`live_authorized=false`。本次验收没有执行严格 certify 或现场操作。
+
+### 合并后的两次失败与修正
+
+[PR #290](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/pull/290) 将 42D 证据与 ADR-0065 校验合入 `9932520e`。该提交的 full 第 4 片两次都在通过 191 个文件后停在 `workbench-detail-media.browser.test.mts`。[首次](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/actions/runs/48997097257/job/150704791941) 等待附件图像及转换提示超时，[重跑](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/actions/runs/48997097257/job/150720317661) 等待存储提示超时。两次各有 13 个后续文件未运行。
+
+[PR #291](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/pull/291) 只修正该浏览器测试。本机降速复现中，指针未命中附件标签，面板保持隐藏。另观察到头像请求返回 204 时界面可能尚未显示回退文字。现在先确认工单文档，再通过既有交互辅助打开附件面板，并在头像回退可见后核对文字。保留原业务断言和等待上限。隔离 PG18 与 Chrome 下原路由连续 10/10、四倍 CPU 降速单文件 8/8 通过。新 full 在第 4 片重新执行了全部 205 个文件，含原失败入口及后 13 个文件。
+
 ## 42D 交付清单
 
 | 项目 | 结果与原始证据 |
@@ -45,7 +67,7 @@ Mac 的 8 个受控场景均达到脚本的 P95 ≤ 75 ms 要求，最高一项 
 
 **Windows 复采注意事项。** 初始手册仅用于追溯，不可直接执行。首次启动时 PowerShell 管道未返回。实际复采使用独立进程等待 `pg_ctl` 退出，见[当次执行与恢复记录](42d-windows-i7-1260p-20261210/REPORT.md#powershell-与清理)。复采必须新建隔离目录和实例。先核对端口、PID、数据目录和本次创建记录，匹配后才能停用自有实例，确认已停止才能清理。不得根据路径存在就停库或删除。
 
-## 主线全量与历史失败
+## 变更前的主线全量与历史失败
 
 [汇总任务](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/actions/runs/48959256979/job/150595953551)报告 `CURRENT_CI_SHARDS_COMPLETE`。四个 Linux 分片分别运行 206、206、205、205 个文件，Windows 原生运行 3 个文件共 51 个用例。两端结构工具均通过。五份回执按 [ADR-0064 的显式清单](../../../../plans/yxx-current-readiness-acceptance.v3.json)合并后共 825 项，各出现一次。失败、跳过、取消和待办均为 0。另 1 项为历史义务。
 
@@ -63,7 +85,7 @@ Mac 的 8 个受控场景均达到脚本的 P95 ≤ 75 ms 要求，最高一项 
 
 ## 42D 增量验证
 
-本地验证时间为 2026-12-12。对象是 `7c83cd88` 上的未提交增量，Node 24.18.0、macOS、独立 PostgreSQL 18.6 和本机 Chrome，全部数据由测试夹具生成（合成）。构建输入 SHA-256 为 `58e881798d76470eb816a28d3f13356d9865371394bfcda75cfa6661ffcee537`，制品 manifest SHA-256 为 `6521da6c6319c1008b2d2c20dfdf4a7ad6c0b8aa2b5ad581a9f7d9328ca52f93`。本节只记录本机验证，合并后的 main 需另外运行 full。
+本地验证时间为 2026-12-12。对象是 `7c83cd88` 上的未提交增量，Node 24.18.0、macOS、独立 PostgreSQL 18.6 和本机 Chrome，全部数据由测试夹具生成（合成）。构建输入 SHA-256 为 `58e881798d76470eb816a28d3f13356d9865371394bfcda75cfa6661ffcee537`，制品 manifest SHA-256 为 `6521da6c6319c1008b2d2c20dfdf4a7ad6c0b8aa2b5ad581a9f7d9328ca52f93`。本节只记录本机验证，合并后的结果见上文。
 
 | 经 `runSelection` 路由的范围 | 文件 | 通过用例 |
 | --- | ---: | ---: |

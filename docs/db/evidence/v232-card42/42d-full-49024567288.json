@@ -1,0 +1,573 @@
+{
+  "workflow": "TypeScript migration",
+  "mode": "full",
+  "run": "https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/actions/runs/49024567288",
+  "branch": "main",
+  "tested_head": "9773df19f36cdda6aa6bba3e0f570d105db6836f",
+  "tree": "d16ff8649fbc1b7aca4f603830a7aec02f93ebc3",
+  "acceptance_sha256": "c82223b7117b73edbdba4ae15ac47df3d6846691d0e4156d59f3ef4d8546333b",
+  "jobs": [
+    {
+      "name": "current shard (2/4)",
+      "id": 150806459158,
+      "conclusion": "success"
+    },
+    {
+      "name": "structure-tooling (windows-latest)",
+      "id": 150806460145,
+      "conclusion": "success"
+    },
+    {
+      "name": "desktop-windows",
+      "id": 150806460612,
+      "conclusion": "success"
+    },
+    {
+      "name": "current shard (3/4)",
+      "id": 150806460724,
+      "conclusion": "success"
+    },
+    {
+      "name": "current shard (1/4)",
+      "id": 150806492779,
+      "conclusion": "success"
+    },
+    {
+      "name": "current shard (4/4)",
+      "id": 150806494658,
+      "conclusion": "success"
+    },
+    {
+      "name": "structure-tooling (ubuntu-latest)",
+      "id": 150806504868,
+      "conclusion": "success"
+    },
+    {
+      "name": "full-complete",
+      "id": 150817671576,
+      "conclusion": "success"
+    }
+  ],
+  "artifacts": [
+    {
+      "name": "current-shard-1",
+      "id": 16639473492,
+      "size_in_bytes": 22429515,
+      "digest": "sha256:fc9d23c160e4779c84c81b721f996994b880e442a0be73e12dd6be0221ea4979"
+    },
+    {
+      "name": "current-shard-2",
+      "id": 16640868742,
+      "size_in_bytes": 21775707,
+      "digest": "sha256:369750ac7ba1aa9e26d7a27cc6f6603793bd0161e0fb8ef28863fa39fb3dd18e"
+    },
+    {
+      "name": "current-shard-3",
+      "id": 16639406852,
+      "size_in_bytes": 23949740,
+      "digest": "sha256:a858bee011f09e72b1546739a7eb68ec68c958b7d1ad31ddd61b3336c3f2f30e"
+    },
+    {
+      "name": "current-shard-4",
+      "id": 16638669086,
+      "size_in_bytes": 24545423,
+      "digest": "sha256:878eb50dce7a27183eb7674dc7ee7b196d508bfaf16b12d45aaf46ea76370d06"
+    },
+    {
+      "name": "current-shard-windows",
+      "id": 16638489948,
+      "size_in_bytes": 370500,
+      "digest": "sha256:1e2acbf5b776ec7b21685f03e5773a39ff32abf60ce7bd56c9180ccf86f9ff68"
+    },
+    {
+      "name": "full-collection-49024567288",
+      "id": 16640384200,
+      "size_in_bytes": 271,
+      "digest": "sha256:efa4415e8fb617dd0b34732e5fb795618973bfa3cd2e4ed26fea6ca54976c694"
+    }
+  ],
+  "summary_log_utc": "2026-12-12T22:03:23.0186501Z",
+  "collection": {
+    "status": "CURRENT_CI_SHARDS_COMPLETE",
+    "files": 825,
+    "counts": {
+      "tests": 4543,
+      "pass": 4543,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    "readiness": false
+  },
+  "entry_count_by_shard": {
+    "1": 206,
+    "2": 206,
+    "3": 205,
+    "4": 205,
+    "windows": 3
+  },
+  "shard_checks": [
+    {
+      "shard": "1",
+      "platform": "linux",
+      "manifest_sha256": "6cdaced5da32b0994bbcbad60c05b78f88d6984daa25c5187f5a54e6115900c6",
+      "summary_sha256": "51e7e20f628381fe802fea9fd3f37dc5aa2a4977397646bb58869653c48d5c02",
+      "counts": {
+        "tests": 1122,
+        "pass": 1122,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      }
+    },
+    {
+      "shard": "2",
+      "platform": "linux",
+      "manifest_sha256": "6cdaced5da32b0994bbcbad60c05b78f88d6984daa25c5187f5a54e6115900c6",
+      "summary_sha256": "75470cbd478ea59b2fcff2958665435dd6098f73d2714c52d7dd86e1f3100f5e",
+      "counts": {
+        "tests": 1489,
+        "pass": 1489,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      }
+    },
+    {
+      "shard": "3",
+      "platform": "linux",
+      "manifest_sha256": "6cdaced5da32b0994bbcbad60c05b78f88d6984daa25c5187f5a54e6115900c6",
+      "summary_sha256": "79cf932627b4258ca5f7f22b96fa5e751c41dc4d6a19ef452c8460a31f6e3dc4",
+      "counts": {
+        "tests": 890,
+        "pass": 890,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      }
+    },
+    {
+      "shard": "4",
+      "platform": "linux",
+      "manifest_sha256": "6cdaced5da32b0994bbcbad60c05b78f88d6984daa25c5187f5a54e6115900c6",
+      "summary_sha256": "c6e8b716b836ed68a80bc18be7ecf92bd9ed27e2cbc267c21de6f01b6b4454bc",
+      "counts": {
+        "tests": 991,
+        "pass": 991,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      }
+    },
+    {
+      "shard": "windows",
+      "platform": "win32",
+      "manifest_sha256": "4fe4b071187d29287630f92bb946c682941853a4d55b5e74418409bbd2e6d514",
+      "summary_sha256": "21bac7fbea25964c319ace237e42efc45bb79df87ab67f72bf3de6821dfd4095",
+      "counts": {
+        "tests": 51,
+        "pass": 51,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      }
+    }
+  ],
+  "coverage": {
+    "card42": {
+      "files": 18,
+      "pass": 608
+    },
+    "ui36-39": {
+      "files": 18,
+      "pass": 277
+    },
+    "card37a_integration": {
+      "files": 2,
+      "pass": 13
+    },
+    "issue267": {
+      "files": 4,
+      "pass": 89
+    },
+    "issue270": {
+      "files": 20,
+      "pass": 131
+    }
+  },
+  "selected_tap_counts": [
+    {
+      "path": "tests/card42a-board-query-parity.integration.test.mts",
+      "shard": "1",
+      "tests": 2,
+      "pass": 2,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    {
+      "path": "tests/p2-g2-single-text-gold.integration.test.mjs",
+      "shard": "1",
+      "tests": 78,
+      "pass": 78,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    {
+      "path": "tests/arch-006-rule-first-service-loop.test.mjs",
+      "shard": "2",
+      "tests": 46,
+      "pass": 46,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    {
+      "path": "tests/wbint-t29-recovery.browser.test.mts",
+      "shard": "2",
+      "tests": 3,
+      "pass": 3,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    {
+      "path": "tests/yxx-current-evidence.test.mts",
+      "shard": "2",
+      "tests": 15,
+      "pass": 15,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    {
+      "path": "tests/yxx-h5-read-batch.integration.test.mts",
+      "shard": "2",
+      "tests": 9,
+      "pass": 9,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    {
+      "path": "tests/wbint-t17-manual-authority.browser.test.mts",
+      "shard": "3",
+      "tests": 1,
+      "pass": 1,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    {
+      "path": "tests/p2-012-client-contract-review.test.mjs",
+      "shard": "4",
+      "tests": 2,
+      "pass": 2,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    {
+      "path": "tests/workbench-detail-media.browser.test.mts",
+      "shard": "4",
+      "tests": 1,
+      "pass": 1,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    {
+      "path": "tests/pc-admin-electron.browser.test.mts",
+      "shard": "windows",
+      "tests": 1,
+      "pass": 1,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    {
+      "path": "tests/workbench-desktop-session.browser.test.mts",
+      "shard": "windows",
+      "tests": 26,
+      "pass": 26,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    {
+      "path": "tests/workbench-desktop-session.gpu.browser.test.mts",
+      "shard": "windows",
+      "tests": 24,
+      "pass": 24,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    }
+  ],
+  "predecessor_full": {
+    "head": "9932520e215da80727f13a0d5855eea1ea827892",
+    "run": 48997097257,
+    "conclusion": "failure",
+    "attempts": [
+      {
+        "run": 48997097257,
+        "attempt": 1,
+        "job": 150704791941,
+        "artifact_id": 16628203008,
+        "zip_digest": "sha256:dac794c62262f6d36c39812b6a2726be71d48cf422637c3b34c7d7eeb1e5d211",
+        "manifest_sha256": "389bb2096a2b3dc1a10bed843d4a8a7ebca52f67c2108082c12a95998a977230",
+        "shard": 4,
+        "selected_files": 205,
+        "finished_before_failure": 191,
+        "failed_entry": "tests/workbench-detail-media.browser.test.mts",
+        "failed_tap_sha256": "5c0781f6b87d3463bee5989387a1d41a65f817c72045c0e6db280f0686e2940a",
+        "failure": "P2_006_BROWSER_WAIT_TIMEOUT",
+        "failed_line": "workbench-detail-media.browser.test.mjs:150:9",
+        "not_run_count": 13,
+        "not_run": [
+          "tests/workbench-media-employee-read.browser.test.mts",
+          "tests/workbench-toast-feedback.browser.test.mts",
+          "tests/yxx-current-migrations.integration.test.mts",
+          "tests/yxx-h5-application-auth.test.mts",
+          "tests/yxx-h5-frontend.test.mts",
+          "tests/yxx-h5-media.integration.test.mts",
+          "tests/yxx-h5-page-runtime.test.mts",
+          "tests/yxx-h5-runtime.test.mts",
+          "tests/yxx-ss-001-homepage-oauth.test.mjs",
+          "tests/yxx-ss-005-member-queries.integration.test.mjs",
+          "tests/yxx-ss-008-native-boundary.test.mjs",
+          "tests/yxx-ss-009-evidence-history.test.mjs",
+          "tests/yxx-ss-009-review-regressions.integration.test.mjs"
+        ],
+        "counts": {
+          "tests": 775,
+          "pass": 774,
+          "fail": 1,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        }
+      },
+      {
+        "run": 48997097257,
+        "attempt": 2,
+        "job": 150720317661,
+        "artifact_id": 16630221381,
+        "zip_digest": "sha256:71df3689be6060dbcbfc403fffa089dcba40673dbd51f3ea98228b71a7ba7fc8",
+        "manifest_sha256": "389bb2096a2b3dc1a10bed843d4a8a7ebca52f67c2108082c12a95998a977230",
+        "shard": 4,
+        "selected_files": 205,
+        "finished_before_failure": 191,
+        "failed_entry": "tests/workbench-detail-media.browser.test.mts",
+        "failed_tap_sha256": "f53f1556098229f2cfa091f9e516ed75cc5ce7b53a5b4e28cc21c05d9a6e271a",
+        "failure": "P2_006_BROWSER_WAIT_TIMEOUT",
+        "failed_line": "workbench-detail-media.browser.test.mjs:143:9",
+        "not_run_count": 13,
+        "not_run": [
+          "tests/workbench-media-employee-read.browser.test.mts",
+          "tests/workbench-toast-feedback.browser.test.mts",
+          "tests/yxx-current-migrations.integration.test.mts",
+          "tests/yxx-h5-application-auth.test.mts",
+          "tests/yxx-h5-frontend.test.mts",
+          "tests/yxx-h5-media.integration.test.mts",
+          "tests/yxx-h5-page-runtime.test.mts",
+          "tests/yxx-h5-runtime.test.mts",
+          "tests/yxx-ss-001-homepage-oauth.test.mjs",
+          "tests/yxx-ss-005-member-queries.integration.test.mjs",
+          "tests/yxx-ss-008-native-boundary.test.mjs",
+          "tests/yxx-ss-009-evidence-history.test.mjs",
+          "tests/yxx-ss-009-review-regressions.integration.test.mjs"
+        ],
+        "counts": {
+          "tests": 775,
+          "pass": 774,
+          "fail": 1,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        }
+      }
+    ]
+  },
+  "related_prs": [
+    {
+      "number": 290,
+      "head": "567aa90c30b573fb65e058cce329f74997b5bb43",
+      "checks": [
+        48994253404,
+        48994253543
+      ]
+    },
+    {
+      "number": 291,
+      "head": "7e8dfb108efc48d76ab5dc405a3db29f3c3feed0",
+      "checks": [
+        49005746158,
+        49005746089
+      ]
+    }
+  ],
+  "run_attempt": 2,
+  "first_attempt": {
+    "conclusion": "failure",
+    "successful_jobs": [
+      {
+        "name": "desktop-windows",
+        "id": 150793949056,
+        "conclusion": "success"
+      },
+      {
+        "name": "structure-tooling (windows-latest)",
+        "id": 150793949269,
+        "conclusion": "success"
+      },
+      {
+        "name": "current shard (1/4)",
+        "id": 150793949318,
+        "conclusion": "success"
+      },
+      {
+        "name": "structure-tooling (ubuntu-latest)",
+        "id": 150793949345,
+        "conclusion": "success"
+      },
+      {
+        "name": "current shard (3/4)",
+        "id": 150793949356,
+        "conclusion": "success"
+      },
+      {
+        "name": "current shard (4/4)",
+        "id": 150793949374,
+        "conclusion": "success"
+      }
+    ],
+    "failed_jobs": [
+      {
+        "id": 150793949437,
+        "name": "current shard (2/4)",
+        "conclusion": "failure"
+      },
+      {
+        "id": 150806332965,
+        "name": "full-complete",
+        "conclusion": "failure"
+      }
+    ],
+    "shard2": {
+      "run": 49024567288,
+      "attempt": 1,
+      "job": 150793949437,
+      "artifact_id": 16638544888,
+      "zip_digest": "sha256:d6a4fd06fd825d47c345ac94d72a0894a2e17cba9fae6e0a870d3c39eba4afe5",
+      "manifest_sha256": "6cdaced5da32b0994bbcbad60c05b78f88d6984daa25c5187f5a54e6115900c6",
+      "shard": 2,
+      "selected_files": 206,
+      "finished_before_failure": 163,
+      "failed_entry": "tests/wbint-t29-recovery.browser.test.mts",
+      "failed_tap_sha256": "cffd908a18c52547d85c30ff065946abcd04db46d5a65e70120ec5b5b33a0809",
+      "failure": "P2_006_BROWSER_WAIT_TIMEOUT",
+      "failed_line": "wbint-t29-recovery.browser.test.mjs:82:9",
+      "not_run_count": 42,
+      "not_run": [
+        "tests/wbint-t30-internal-note.browser.test.mts",
+        "tests/wbint-t30-review-recovery.browser.test.mts",
+        "tests/wbint-t31-delivery-results.integration.test.mts",
+        "tests/wbint-t31-public-progress.integration.test.mts",
+        "tests/wbint-t32-exception-authorization.browser.test.mts",
+        "tests/wbint-t32-incident-exceptions.integration.test.mts",
+        "tests/wbint-t33-conversation-delivery-aba.integration.test.mts",
+        "tests/wbint-t33-g1-delivery-command-compat.integration.test.mts",
+        "tests/wbint-t33-incident-delivery-control-risks.integration.test.mts",
+        "tests/wbint-t33-incident-delivery-response-loss.browser.test.mts",
+        "tests/wbint-t33-public-progress-pause-control.integration.test.mts",
+        "tests/wbint-t34-follow-production.browser.test.mts",
+        "tests/wbint-t35-visible-read.browser.test.mts",
+        "tests/wbint-t38-protocol.browser.test.mts",
+        "tests/wbint-t38-unknown.browser.test.mts",
+        "tests/wbint-t39-activity-capacity.test.mts",
+        "tests/wbint-t39-activity-service.test.mts",
+        "tests/wbint-t39-online-session.integration.test.mts",
+        "tests/wbint-t40-reminder-first.browser.test.mts",
+        "tests/wbint-t40-reminder-preferences.browser.test.mts",
+        "tests/wbint-t42-board-authority-navigation.browser.test.mts",
+        "tests/wbint-t42-board-complete-reopen.browser.test.mts",
+        "tests/wbint-t43-competition-recovery.browser.test.mts",
+        "tests/wbint-t43-material-projection.integration.test.mts",
+        "tests/web01-draft-contract.test.mjs",
+        "tests/web01-drafts.integration.test.mjs",
+        "tests/workbench-activity-actors.browser.test.mts",
+        "tests/workbench-desktop-session-auth.browser.test.mts",
+        "tests/workbench-media-compression.integration.test.mts",
+        "tests/workbench-reported-time.integration.test.mts",
+        "tests/yxx-current-evidence.test.mts",
+        "tests/yxx-current-readiness.test.mts",
+        "tests/yxx-h5-entry.test.mts",
+        "tests/yxx-h5-media-controller.test.mts",
+        "tests/yxx-h5-member-scheduler.test.mts",
+        "tests/yxx-h5-read-batch.integration.test.mts",
+        "tests/yxx-h5-v2-contract.test.mts",
+        "tests/yxx-ss-003-schema.test.mjs",
+        "tests/yxx-ss-007-native-http-errors.test.mjs",
+        "tests/yxx-ss-009-catalog.integration.test.mjs",
+        "tests/yxx-ss-009-governance.test.mjs",
+        "tests/yxx-ss-010-runtime.integration.test.mjs"
+      ],
+      "counts": {
+        "tests": 1282,
+        "pass": 1281,
+        "fail": 1,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      }
+    }
+  },
+  "structure_tooling": {
+    "ubuntu": {
+      "job_id": 150793949345,
+      "ok": true,
+      "status": "STRUCTURE_VALID_NOT_READY",
+      "contract": "ADR-0064",
+      "scope_base": "72800381b3ca7d38f1ca6c1747ddbb416f831ec8",
+      "candidate_fingerprint": "4fd6124350b933ef1fd2bd1a1d3e25b3d66c4c8a95f776f10888786febfcba98",
+      "database_connections": 0,
+      "provider_calls": 0,
+      "listener_started": false,
+      "live_authorized": false,
+      "parent_gate_advanced": false
+    },
+    "windows": {
+      "job_id": 150793949269,
+      "ok": true,
+      "status": "STRUCTURE_VALID_NOT_READY",
+      "contract": "ADR-0064",
+      "scope_base": "72800381b3ca7d38f1ca6c1747ddbb416f831ec8",
+      "candidate_fingerprint": "4fd6124350b933ef1fd2bd1a1d3e25b3d66c4c8a95f776f10888786febfcba98",
+      "database_connections": 0,
+      "provider_calls": 0,
+      "listener_started": false,
+      "live_authorized": false,
+      "parent_gate_advanced": false
+    }
+  }
+}
