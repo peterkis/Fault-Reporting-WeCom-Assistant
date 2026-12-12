@@ -52,6 +52,30 @@ export const P2_G1_PROJECTION_ERROR_CODES = Object.freeze({
 
 const PROJECTOR_NAME = 'CONVERSATION_TIMELINE';
 const PROJECTOR_VERSION = 'P2-G1.1';
+// A control change and its delivery can await the same session projector. Each
+// query must see earlier outstanding facts before choosing its bounded batch.
+const pendingDeliveryAndControl = `WITH pending_delivery AS (
+  SELECT d.id,d.status,d.attempt_count,d.last_error_code,d.side_effect_state,d.updated_at,
+         m.session_id,m.privacy_class,m.retention_until
+    FROM communication.delivery d
+    JOIN communication.outbox o ON o.id=d.outbox_id
+    JOIN communication.message m ON m.id=o.message_id
+   WHERE m.session_id IS NOT NULL AND NOT EXISTS (
+     SELECT 1 FROM conversation.item_source_binding b
+      WHERE b.projector_name=$1 AND b.source_stream=$2 AND b.source_type='DELIVERY'
+        AND b.source_id=d.id::text AND b.session_id=m.session_id
+        AND b.projection_variant=(d.status||'_ATTEMPT_'||d.attempt_count::text))
+), pending_control AS (
+  SELECT ce.id,ce.session_id,ce.event_type,ce.event_ordinal,ce.new_assignment_status,
+         ce.new_control_mode,ce.reason_code,ce.occurred_at
+    FROM conversation.control_event ce
+   WHERE ce.event_type IN ('HANDOFF_REQUESTED','HANDOFF_ACCEPTED','HANDOFF_RELEASED','HANDOFF_CANCELLED',
+                           'ASSIGNMENT_ASSIGNED','ASSIGNMENT_TRANSFERRED','ASSIGNMENT_RELEASED')
+     AND NOT EXISTS (
+       SELECT 1 FROM conversation.item_source_binding b
+        WHERE b.projector_name=$1 AND b.source_stream=$3 AND b.source_type='HANDOFF_EVENT'
+          AND b.source_id=ce.id::text AND b.projection_variant=ce.event_type AND b.session_id=ce.session_id)
+)`;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 
 function sha256(value: unknown) {
@@ -416,26 +440,21 @@ export function createP2G1InboundProjectionCoordinator({
 
   async function communicationDeliveries() {
     const rows = await (pool as PostgresPool).query<DeliveryRow>(
-      `SELECT d.id::text,d.status,d.attempt_count,d.last_error_code,d.side_effect_state,d.updated_at,
-              m.session_id::text,m.privacy_class,m.retention_until
-         FROM communication.delivery d
-         JOIN communication.outbox o ON o.id=d.outbox_id
-         JOIN communication.message m ON m.id=o.message_id
-        WHERE m.session_id IS NOT NULL AND NOT EXISTS(
-          SELECT 1 FROM conversation.item_source_binding b
-           WHERE b.projector_name=$1 AND b.source_stream=$2 AND b.source_type='DELIVERY'
-             AND b.source_id=d.id::text
-             AND b.projection_variant=(d.status||'_ATTEMPT_'||d.attempt_count::text)
-             AND b.session_id=m.session_id)
-        ORDER BY d.updated_at,d.id LIMIT $3::integer`,
-      [PROJECTOR_NAME, P2_G1_PROJECTION_STREAMS.communicationDelivery, size],
+      `${pendingDeliveryAndControl}
+       SELECT d.id::text,d.status,d.attempt_count,d.last_error_code,d.side_effect_state,d.updated_at,
+              d.session_id::text,d.privacy_class,d.retention_until
+         FROM pending_delivery d
+        WHERE NOT EXISTS (SELECT 1 FROM pending_control c WHERE c.session_id=d.session_id AND c.occurred_at<d.updated_at)
+        ORDER BY d.updated_at,d.id LIMIT $4::integer`,
+      [PROJECTOR_NAME, P2_G1_PROJECTION_STREAMS.communicationDelivery, P2_G1_PROJECTION_STREAMS.controlEvent, size],
     );
     const groups = rows.rows.map((row) => {
       const base = mapCommunicationDeliveryToTimelineSourceRecord(row);
+      const variant = `${row.status}_ATTEMPT_${row.attempt_count}`;
       return {
-        cursor: `${iso(row.updated_at)}|${row.id}`,
+        cursor: `${iso(row.updated_at)}|${row.id}|${variant}`,
         session_id: row.session_id,
-        records: [mappedRecord({ ...base, projection_variant: `${row.status}_ATTEMPT_${row.attempt_count}` }, {
+        records: [mappedRecord({ ...base, projection_variant: variant }, {
           source_ordinal: stableOrdinal(row.id),
           safe_content: base.content,
         })],
@@ -446,21 +465,14 @@ export function createP2G1InboundProjectionCoordinator({
 
   async function controlEvents() {
     const rows = await (pool as PostgresPool).query<ControlRow>(
-      `SELECT ce.id::text,ce.session_id::text,ce.event_type,ce.event_ordinal,
-              ce.new_assignment_status,ce.new_control_mode,ce.reason_code,ce.occurred_at,
-              'INTERNAL'::text AS privacy_class,
+      `${pendingDeliveryAndControl}
+       SELECT ce.id::text,ce.session_id::text,ce.event_type,ce.event_ordinal,ce.new_assignment_status,
+              ce.new_control_mode,ce.reason_code,ce.occurred_at,'INTERNAL'::text AS privacy_class,
               ce.occurred_at+interval '365 days' AS retention_until
-         FROM conversation.control_event ce
-        WHERE ce.event_type IN(
-          'HANDOFF_REQUESTED','HANDOFF_ACCEPTED','HANDOFF_RELEASED','HANDOFF_CANCELLED',
-          'ASSIGNMENT_ASSIGNED','ASSIGNMENT_TRANSFERRED','ASSIGNMENT_RELEASED')
-          AND NOT EXISTS(
-            SELECT 1 FROM conversation.item_source_binding b
-             WHERE b.projector_name=$1 AND b.source_stream=$2 AND b.source_type='HANDOFF_EVENT'
-               AND b.source_id=ce.id::text AND b.projection_variant=ce.event_type
-               AND b.session_id=ce.session_id)
-        ORDER BY ce.occurred_at,ce.event_ordinal,ce.id LIMIT $3::integer`,
-      [PROJECTOR_NAME, P2_G1_PROJECTION_STREAMS.controlEvent, size],
+         FROM pending_control ce
+        WHERE NOT EXISTS (SELECT 1 FROM pending_delivery d WHERE d.session_id=ce.session_id AND d.updated_at<ce.occurred_at)
+        ORDER BY ce.occurred_at,ce.event_ordinal,ce.id LIMIT $4::integer`,
+      [PROJECTOR_NAME, P2_G1_PROJECTION_STREAMS.communicationDelivery, P2_G1_PROJECTION_STREAMS.controlEvent, size],
     );
     const groups = rows.rows.map((row) => {
       const mapped = mapControlEventToTimelineSourceRecord(row);

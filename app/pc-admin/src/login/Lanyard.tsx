@@ -132,7 +132,7 @@ interface Applied {
 interface Press {
   x: number;
   y: number;
-  time: number;
+  timeStamp: number;
   point: THREE.Vector3;
 }
 // Every indexed value belongs to a fixed, locally created algorithmic array.
@@ -1591,7 +1591,7 @@ const Lanyard = ({
         from: hit.point.clone(),
         target: hit.point.clone()
       };
-      press = { x: event.clientX, y: event.clientY, time: performance.now(), point: hit.point.clone() };
+      press = { x: event.clientX, y: event.clientY, timeStamp: event.timeStamp, point: hit.point.clone() };
       capturedPointer = event.pointerId;
       container.setPointerCapture(event.pointerId);
       setCursor('grabbing');
@@ -1615,7 +1615,10 @@ const Lanyard = ({
 
     const onPointerUp = (event: PointerEvent): void => {
       if (!sim.grab || capturedPointer !== event.pointerId) return;
-      if (press && event.type === 'pointerup' && performance.now() - press.time < 450) flip(press.point);
+      if (press && event.type === 'pointerup') {
+        const heldMs = event.timeStamp - press.timeStamp;
+        if (heldMs >= 0 && heldMs < 450) flip(press.point);
+      }
       sim.grab = null;
       press = null;
       capturedPointer = null;

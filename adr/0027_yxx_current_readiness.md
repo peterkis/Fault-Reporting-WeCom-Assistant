@@ -3,6 +3,8 @@
 Status: Accepted for implementation by the user's staged execution request, 2026-10-02.
 Readiness, live permission, and PR completion remain unproven until their respective checks finish.
 
+Successor: its 22-file current scope was succeeded on 2026-10-24 by [ADR-0045](0045_versioned_current_readiness_scope.md) (v2, 49 SQL files) and on 2026-12-11 by [ADR-0064](0064_yxx_current_readiness_scope_v3.md) (v3, 62 SQL files). The v1 inputs and historical evidence of this ADR stay byte-for-byte unchanged and are readable only as an explicit predecessor for diagnosis. Its separation of current technical readiness from immutable historical SS009 acceptance continues to apply.
+
 ## Baseline and problem
 
 The GitHub-verified main baseline is `562a96ffdd7148d729ab0eed9d215abe894f12c2`,

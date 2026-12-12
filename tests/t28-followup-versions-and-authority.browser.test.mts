@@ -3,7 +3,7 @@ import {randomUUID} from 'node:crypto';
 import {test} from 'node:test';
 import {createPilotAccessService} from '../app/server/src/p1-009-pilot-access-workbench.mjs';
 import {candidateBrowser,record,text} from './helpers/wbint-t27-browser-fixture.mjs';
-import {prepareFollowup,confirmIncident,followupHttp,personalSnapshots,rows} from './helpers/t28-followup-source-fixture.mjs';
+import {prepareFollowup,confirmIncident,followupHttp,initialPersonalSnapshots,personalSnapshots,rows} from './helpers/t28-followup-source-fixture.mjs';
 
 // SOURCE_ONLY / NOT_BUILT_NOT_RUN. Future counter faults retain real SQL/Core/ledger and public HTTP.
 test('T28 exact parent/child versions, foreign targets and same-parent competition remain atomic',{timeout:240000},async()=>{
@@ -58,7 +58,7 @@ test('T28 current Incident purpose and scope authority do not follow owner ident
     for(const scope of ['CAMPUS','HOSPITAL_WIDE'])await http.post(candidatePath+'/confirm',confirm(scope),403);
     assert.equal((await http.get(candidatePath)).row_version,candidate.row_version);
     const confirmed=await http.post(candidatePath+'/confirm',confirm('LOCAL')),path='/api/incidents/'+text(confirmed.body.result_ref_id);
-    const personal=await personalSnapshots(http,context.f.reports),before=await http.get(path),events=await http.get(path+'/events?limit=200'),reports=await http.get(path+'/reports?limit=100'),subscriptions=await http.get(path+'/subscriptions?limit=100');
+    const personal=await initialPersonalSnapshots(http,context),before=await http.get(path),events=await http.get(path+'/events?limit=200'),reports=await http.get(path+'/reports?limit=100'),subscriptions=await http.get(path+'/subscriptions?limit=100');
     const report=rows(reports.items)[0],sub=rows(subscriptions.items)[0];assert.ok(report&&sub);
     const intent=(extra:Record<string,unknown>={})=>({client_command_id:randomUUID(),expected_row_version:'1',reason_code:'WORKBENCH_CONFIRMED',...extra});
     await http.post(path+'/correct-scope',intent({reason_code:'SCOPE_CORRECTION',confirmed_scope:'BUILDING'}),403);

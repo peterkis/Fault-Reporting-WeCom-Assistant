@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {record,text} from './wbint-t27-browser-fixture.mjs';
 import type {Browser,Context} from './wbint-t27-browser-fixture.mjs';
+import {pollYxx} from './p2-g2-yixiaoxiu-browser.mjs';
 
 // SOURCE_ONLY / NOT_BUILT_NOT_RUN: existing authenticated HTTP and compiled UI seams.
 export function rows(value:unknown):Record<string,unknown>[]{assert.ok(Array.isArray(value));return value.map(record);}
@@ -31,6 +32,17 @@ export async function confirmIncident(http:FollowupHttp,candidateId:string,owner
 export async function prepareFollowup(context:Context,selectedCount=context.f.reports.length){
   const http=await followupHttp(context.browser),id=await confirmIncident(http,context.candidateId,text(record(context.f.handler).id),context.f.reports.slice(0,selectedCount).map(report=>text(record(report).decisionId)));
   return {http,id,path:'/api/incidents/'+id};
+}
+export async function initialPersonalSnapshots(http:FollowupHttp,context:Context){
+  // The fixture seeds intakes before the background projector creates their sessions.
+  // Establish that baseline without assuming which conversations the actor may see.
+  const intakes=context.f.reports.map(report=>text(record(report).intakeId));
+  await pollYxx(async()=>{
+    const result=await context.pool.query<{count:number}>(`SELECT count(DISTINCT service_intake_id)::integer AS count
+      FROM conversation.session WHERE service_intake_id=ANY($1::uuid[])`,[intakes]);
+    return result.rows[0]?.count===intakes.length;
+  });
+  return personalSnapshots(http,context.f.reports);
 }
 export async function personalSnapshots(http:FollowupHttp,reports:readonly unknown[]){
   return Promise.all(reports.map(async value=>{const ticketId=text(record(value).ticketId),path='/api/tickets/'+ticketId;

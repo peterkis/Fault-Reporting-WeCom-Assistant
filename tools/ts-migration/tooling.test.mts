@@ -8,11 +8,11 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSy
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
-import { build,buildSyntaxEvidence } from './build.mjs';
+import { build,buildSyntaxEvidence,strictTypeProof } from './build.mjs';
 import { verifyArtifact,runtimeOutputInventory } from './verify-artifact.mjs';
 import { GIT_MAX_BUFFER, cleanGenerated, controlledBuildRoot, program, sourceRoot, workspaceFiles,runNode,git as runGit,hash,record } from './common.mjs';
 import {checkCompiledSyntax} from './syntax-check.mjs';
-import {typecheckWeb,finalizeDesktopLogin} from './web.mjs';
+import {typecheckWeb,withWebTypecheckCache,finalizeDesktopLogin} from './web.mjs';
 import {ownedSpawnSync,launchOwnedProcess} from './owned-process.mjs';
 import {cssGate} from './gate.mjs';
 
@@ -212,7 +212,11 @@ test('T01 build and negative checks run on an owned full clone, never on user so
       alter(root,source,readFileSync(path.join(root,source),'utf8')+'\n// changed input\n',()=>assert.throws(()=>verifyArtifact(root),/MIGRATION_INPUT_DRIFT/u));
     });
     await t.test('PC source relocation preserves strict checking and complete source coverage',()=>{
-      alter(root,'app/pc-admin/src/migration-layout-probe.ts','export const checked: string = 42;\n',()=>assert.throws(()=>typecheckWeb(root)));
+      const probe='app/pc-admin/src/migration-layout-probe.ts';
+      withWebTypecheckCache(root,()=>{
+        alter(root,probe,'export const checked: string = "valid";\n',()=>typecheckWeb(root));
+        alter(root,probe,'export const checked: string = 42;\n',()=>assert.throws(()=>typecheckWeb(root),/TS2322/u));
+      });
       // Outside tsconfig.include: a valid TS file must still be rejected as unchecked.
       alter(root,'app/pc-admin/migration-layout-probe.ts','export const checked: string = "synthetic";\n',()=>assert.throws(()=>typecheckWeb(root),/WEB01_UNCHECKED_SOURCE/u));
       alter(root,'app/pc-admin/src/unimported-layout-probe.mts','export const checked = "synthetic";\n',()=>assert.throws(()=>program(root,'tsconfig.migration.json'),/MIGRATION_UNCHECKED_TARGET/u));
@@ -230,6 +234,19 @@ test('T01 build and negative checks run on an owned full clone, never on user so
       assert.deepEqual(buildSyntaxEvidence(first),{actual_node_checks:first.typed_implementations.length,reused_checks:0,covered_files:first.typed_implementations.length,node_sha256:hash(readFileSync(process.execPath))});
       const second=build(root,{syntaxReference:first});assert.equal(verifyArtifact(root), digest);
       assert.deepEqual(buildSyntaxEvidence(second),{actual_node_checks:0,reused_checks:first.typed_implementations.length,covered_files:first.typed_implementations.length,node_sha256:hash(readFileSync(process.execPath))});
+    });
+    await t.test('a strict proof replaces only the repeated type check and yields the checked artifact', () => {
+      const proof=strictTypeProof(root);
+      assert.throws(()=>build(root,{strictReference:{...proof}}),/MIGRATION_STRICT_PROOF_NOT_OWNED/u);
+      const proven=build(root,{strictReference:proof});assert.equal(verifyArtifact(root),digest,'emit after the strict proof is byte-identical to the checked emit');
+      assert.deepEqual(proven.outputs,first.outputs);
+      const source='app/server/src/migration-canary.mts';
+      // A type error introduced after the proof changes the source identity, so the build checks again and fails.
+      alter(root,source,"export const wrong: number = 'bad';\n",()=>{
+        assert.throws(()=>build(root,{strictReference:proof}),/MIGRATION_COMMAND_FAILED/u);
+        assert.equal(existsSync(path.join(root,'.build/runtime/build-manifest.json')),false);
+      });
+      build(root);assert.equal(verifyArtifact(root),digest);
     });
     await t.test('every legacy file preserves exact source bytes', () => {
       for (const f of first.outputs.filter(x => x.kind === 'LEGACY' || x.kind === 'RESOURCE')) assert.deepEqual(readFileSync(path.join(root, '.build/runtime', f.path)), readFileSync(path.join(root, f.source)));

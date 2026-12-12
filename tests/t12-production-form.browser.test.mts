@@ -76,12 +76,23 @@ for(const failed of ['context','targets'] as const)test('takeover completion '+f
    browser=await launchSystemBrowser({url:f.origin+'/workbench/app/',width:1280,height:900,cookies:[{...cookie,url:cookie.url}]});assert.ok(browser);const b=browser;
    await b.command('Page.enable');
    const lostPath=s.path+(failed==='targets'?'/takeover-completion-targets':'');
-   // Fail the form's own first read only: the board prefetches the same command context for the keyboard target before the detail opens (Workbench.tsx), and on a slow runner that prefetch would consume the one-shot failure.
-   await b.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{const original=fetch;globalThis.__t12ReadLost=false;globalThis.__t12RetryPosts=0;globalThis.fetch=async(url,options)=>{if(options?.method==='POST')globalThis.__t12RetryPosts++;const formRead=Boolean(document.querySelector('.ticket-takeover-completion'));const response=await original(url,options);if(formRead&&new URL(String(url),location.href).pathname===${JSON.stringify(lostPath)}&&!globalThis.__t12ReadLost){globalThis.__t12ReadLost=true;await response.arrayBuffer();throw new TypeError('SYNTHETIC_INITIAL_PERMISSION_RESPONSE_LOST');}return response;};})()`});
+   // The board and the form share the context query. Its GET can start before
+   // the form mounts. Keep that first read unavailable until the visible retry.
+   await b.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
+    const original=fetch;globalThis.__t12ReadLost=false;globalThis.__t12RetryPosts=0;globalThis.__t12AllowRetry=false;
+    globalThis.fetch=async(url,options)=>{
+     const method=options?.method??'GET';if(method==='POST')globalThis.__t12RetryPosts++;
+     const failInitial=method==='GET'&&!globalThis.__t12AllowRetry&&new URL(String(url),location.href).pathname===${JSON.stringify(lostPath)};
+     const response=await original(url,options);if(!failInitial)return response;
+     await response.arrayBuffer();globalThis.__t12ReadLost=true;throw new TypeError('SYNTHETIC_INITIAL_PERMISSION_RESPONSE_LOST');
+    };
+   })()`});
    await b.command('Page.navigate',{url:f.origin+'/workbench/app/items/ticket/'+s.first.ticket.id});await b.command('Page.bringToFront');
    await b.waitFor("document.querySelector('.ticket-takeover-completion [role=alert]')?.checkVisibility()===true");
    assert.equal(await b.evaluate("document.querySelector('.ds-next-step').getAttribute('data-read-state')"),'unknown');
    assert.equal(await b.evaluate("document.querySelector('[data-action=refresh-takeover-completion]').checkVisibility()"),true);
+   assert.equal(await b.evaluate('globalThis.__t12ReadLost'),true);
+   await b.evaluate('globalThis.__t12AllowRetry=true');
    await clickWorkbenchControl(b,'[data-action=refresh-takeover-completion]');
    await b.waitFor("document.querySelector('.ds-next-step')?.getAttribute('data-read-state')==='ready'&&Boolean(document.querySelector('[data-step-action=takeover-complete]'))");
    assert.equal(await b.evaluate('globalThis.__t12RetryPosts'),0);

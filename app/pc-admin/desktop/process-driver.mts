@@ -11,6 +11,15 @@ const stage=process.env.WECOM_DESKTOP_TEST_STAGE,spki=process.env.WECOM_DESKTOP_
 if(!process.send||!stage||!spki||!path.resolve(stage).startsWith(path.resolve('.local/electron')+path.sep))throw Error('DESKTOP_TEST_CONTEXT_REQUIRED');
 const loginControlsUrl=pathToFileURL(path.join(stage,'login-chrome.html')).href;
 const startupUrl=pathToFileURL(path.join(stage,'startup.html')).href;
+const pendingStartupLoads=new WeakSet<Electron.WebContents>();
+const firstShowCovered=new WeakMap<BrowserWindow,boolean>();
+function nativeStartupView(window:BrowserWindow){
+  return window.contentView.children.find((child):child is WebContentsView=>{
+    if(!(child instanceof WebContentsView))return false;
+    const page=child.webContents,url=page.getURL();
+    return url===startupUrl||pendingStartupLoads.has(page)&&(url===''||url==='about:blank');
+  });
+}
 const notices:Notification[]=[];
 const actualIsOnline=net.isOnline.bind(net);
 const downloads:{allowed:boolean;name:string;state?:string;sha256?:string;bytes?:number;dialogTitle?:string}[]=[];let downloadObserver=false;
@@ -20,7 +29,13 @@ const trace=(event:string)=>appendFileSync(path.join(process.env.WECOM_DESKTOP_D
 app.on('before-quit',()=>{diagnostics.push({event:'test-before-quit'});trace('before-quit');});
 app.on('will-quit',()=>{diagnostics.push({event:'test-will-quit'});trace('will-quit');});
 app.on('window-all-closed',()=>{diagnostics.push({event:'test-window-all-closed'});trace('window-all-closed');});
-app.on('browser-window-created',(_event,window)=>{window.on('close',()=>trace('window-close'));window.on('closed',()=>trace('window-closed'));});
+app.on('browser-window-created',(_event,window)=>{
+  window.once('show',()=>{
+    const cover=nativeStartupView(window);
+    firstShowCovered.set(window,!!cover?.getVisible()&&window.contentView.children.at(-1)===cover);
+  });
+  window.on('close',()=>trace('window-close'));window.on('closed',()=>trace('window-closed'));
+});
 const nativeShow=Notification.prototype.show;
 Notification.prototype.show=function(){notices.push(this);nativeShow.call(this);};
 app.once('ready',()=>{
@@ -33,10 +48,18 @@ app.once('ready',()=>{
   });
 });
 app.on('web-contents-created',(_event,contents)=>{
-  if(process.env.WECOM_DESKTOP_TEST_BOOTSTRAP_STALL==='true'){
-    const load=contents.loadURL.bind(contents);
-    contents.loadURL=(url,options)=>url==='about:blank'?new Promise<void>(()=>{}):load(url,options);
-  }
+  const load=contents.loadURL.bind(contents);
+  contents.loadURL=async(url,options)=>{
+    if(url===startupUrl){
+      // Native mounting precedes local document commit. Retain the exact view
+      // asked to load the trusted file for the duration of its navigation.
+      pendingStartupLoads.add(contents);
+      try{await load(url,options);}finally{pendingStartupLoads.delete(contents);}
+      return;
+    }
+    if(url==='about:blank'&&process.env.WECOM_DESKTOP_TEST_BOOTSTRAP_STALL==='true')return new Promise<void>(()=>{});
+    return load(url,options);
+  };
   contents.on('did-start-navigation',(_event,url,_inPlace,mainFrame)=>{
     if(!mainFrame||url!==startupUrl||process.env.WECOM_DESKTOP_TEST_OS_REDUCE!=='true')return;
     // A dedicated negative-input case supplies OS reduce. Ordinary startup cases
@@ -59,6 +82,7 @@ process.on('message',async(value:unknown)=>{
     const page=view?.webContents??window.webContents;
     const loginControls=window.contentView.children.find((child):child is WebContentsView=>child instanceof WebContentsView&&child.webContents.getURL()===loginControlsUrl);
     const startup=window.contentView.children.find((child):child is WebContentsView=>child instanceof WebContentsView&&child.webContents.getURL()===startupUrl);
+    const nativeStartup=nativeStartupView(window);
     let result:unknown;
     switch(command.action){
       case 'arm-downloads':{
@@ -121,7 +145,7 @@ process.on('message',async(value:unknown)=>{
         }
         break;
       }
-      case 'state':result={url:page.getURL().split('?')[0],chromeUrl:window.webContents.getURL(),windows:BrowserWindow.getAllWindows().length,visible:window.isVisible(),minimized:window.isMinimized(),maximized:window.isMaximized(),windowBounds:window.getBounds(),contentSize:window.getContentSize(),viewBounds:view?.getBounds(),viewVisible:view?.getVisible(),loginControlsVisible:loginControls?.getVisible()??false,loginControlsBounds:loginControls?.getBounds(),startupVisible:startup?.getVisible()??false,startupBounds:startup?.getBounds(),startupUrl:startup?.webContents.getURL()??null,viewCount:window.contentView.children.length,focusedURL:webContents.getFocusedWebContents()?.getURL()??null,nativeMenuRemoved:Menu.getApplicationMenu()===null&&!window.isMenuBarVisible(),dialogs,notifications:notices.length,paths:{userData:app.getPath('userData'),sessionData:app.getPath('sessionData'),temp:app.getPath('temp')}};break;
+      case 'state':result={url:page.getURL().split('?')[0],chromeUrl:window.webContents.getURL(),windows:BrowserWindow.getAllWindows().length,visible:window.isVisible(),minimized:window.isMinimized(),maximized:window.isMaximized(),windowBounds:window.getBounds(),contentSize:window.getContentSize(),viewBounds:view?.getBounds(),viewVisible:view?.getVisible(),loginControlsVisible:loginControls?.getVisible()??false,loginControlsBounds:loginControls?.getBounds(),firstShowCovered:firstShowCovered.get(window)??null,startupVisible:nativeStartup?.getVisible()??false,startupBounds:nativeStartup?.getBounds(),startupUrl:startup?.webContents.getURL()??null,viewCount:window.contentView.children.length,focusedURL:webContents.getFocusedWebContents()?.getURL()??null,nativeMenuRemoved:Menu.getApplicationMenu()===null&&!window.isMenuBarVisible(),dialogs,notifications:notices.length,paths:{userData:app.getPath('userData'),sessionData:app.getPath('sessionData'),temp:app.getPath('temp')}};break;
       case 'quit':page.close({waitForBeforeUnload:true});result=true;break;
       default:throw Error('TEST_ACTION_UNKNOWN');
     }

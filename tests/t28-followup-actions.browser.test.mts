@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {test} from 'node:test';
 import {candidateBrowser,record,text} from './helpers/wbint-t27-browser-fixture.mjs';
-import {prepareFollowup,personalSnapshots,navigateFollowup,observeFollowupPosts,submitFollowup,assertClosedUiCommand,rows} from './helpers/t28-followup-source-fixture.mjs';
+import {prepareFollowup,initialPersonalSnapshots,personalSnapshots,navigateFollowup,observeFollowupPosts,submitFollowup,assertClosedUiCommand,rows} from './helpers/t28-followup-source-fixture.mjs';
 
 // Nine independent future tracers at the existing public POST/production-bundle seam.
 // SOURCE_ONLY / NOT_BUILT_NOT_RUN; no missing selector is labelled a current RED.
@@ -16,7 +16,7 @@ for(const action of actions)test('T28 production follow-up '+action+' uses its o
     if(action==='RESUME_SUBSCRIPTION')await http.post(path+'/subscriptions/'+text(active.id)+'/pause',{client_command_id:randomUUID(),expected_row_version:'1',expected_subscription_version:text(active.row_version),reason_code:'SUBSCRIPTION_REQUEST'});
     if(action==='RESOLVE_INCIDENT'||action==='CLOSE_INCIDENT')await http.post(path+'/start-investigating',{client_command_id:randomUUID(),expected_row_version:'1',reason_code:'OPERATOR_REVIEWED'});
     if(action==='CLOSE_INCIDENT')await http.post(path+'/resolve',{client_command_id:randomUUID(),expected_row_version:'2',reason_code:'RECOVERY_CONFIRMED'});
-    const before=await http.get(path),personal=await personalSnapshots(http,context.f.reports),notifications=await http.get(path+'/notifications?limit=100');
+    const before=await http.get(path),personal=await initialPersonalSnapshots(http,context),notifications=await http.get(path+'/notifications?limit=100');
     reports=rows((await http.get(path+'/reports?limit=100')).items);subscriptions=rows((await http.get(path+'/subscriptions?limit=100')).items);
     const currentReport=reports.find(item=>item.id===report.id),currentSub=subscriptions.find(item=>item.id===active.id);assert.ok(currentReport&&currentSub);
     let suffix='',reason='',extra:Record<string,unknown>={},controls:ReadonlyArray<readonly[string,string]>=[];

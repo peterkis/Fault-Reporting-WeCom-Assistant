@@ -38,7 +38,7 @@ test('T08 blank observer keeps a peer failed unassign draft',{timeout:240000},as
     await browser.evaluate(`(()=>{const read=fetch;fetch=(url,options)=>String(url).endsWith('/unassign/commands/${id}')?Promise.resolve(Response.json({state:'FAILED',error:{code:'P2_016_VERSION_CONFLICT',retryable:false}})):read(url,options);})()`);
     await browser.evaluate("document.querySelector('[data-action=check-unassign-command]').click()");
     const manifest=JSON.parse(await readFile(new URL('../web/admin-workbench/.vite/manifest.json',import.meta.url),'utf8')) as Record<string,{file:string}>,recovery='/workbench/app/'+manifest['src/feedback-recovery.ts']?.file,scope={principal:fixture.admin,kind:'ticket',id:ticket,purpose:'ticket-unassign'};
-    await tab.waitFor(`(async()=>{const store=await import(${JSON.stringify(recovery)}),copy=await store.openDraft(${JSON.stringify(scope)});return copy.handle.operation===null;})()`);
+    await tab.waitFor(`(async()=>{const store=await import(${JSON.stringify(recovery)}),copy=await store.openDraft(${JSON.stringify(scope)},{restore:false});return copy.handle.operation===null;})()`);
     const saved=await tab.evaluate(`(async()=>{const store=await import(${JSON.stringify(recovery)}),copy=await store.openDraft(${JSON.stringify(scope)});return {text:copy.text,operation:copy.handle.operation};})()`) as {text:string|null;operation:unknown};
     assert.ok(saved.text);const copy=object(JSON.parse(saved.text));assert.equal(object(copy.value).reason,'T08_FAILED_PEER_REASON');assert.equal(copy.pending,null);assert.equal(saved.operation,null);
    }finally{await tab.close();}

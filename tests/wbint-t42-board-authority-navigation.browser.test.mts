@@ -73,10 +73,16 @@ test('T42 preflight real object404 after official assignment clears cached facts
 test('T42 preflight real401 clears the session view rather than retain the cached board',{timeout:240000},async()=>{
   await withT42BoardBrowser(async(f,browser,card)=>{
     const cookie=f.browserCookies[0];assert.ok(cookie);
-    await browser.evaluate("(()=>{const original=globalThis.fetch;globalThis.__t42SessionDenied=0;globalThis.fetch=async(path,options)=>{const response=await original(path,options);if(String(path)==='/api/lifecycle/bootstrap'&&response.status===401)globalThis.__t42SessionDenied++;return response;};})()");
+    await browser.evaluate("(()=>{const original=globalThis.fetch;globalThis.__t42SessionDenied=0;globalThis.__t42DeniedPaths=[];globalThis.fetch=async(path,options)=>{const response=await original(path,options);if(response.status===401&&(String(path)==='/api/lifecycle/bootstrap'||String(path).startsWith('/api/tickets/'))){globalThis.__t42SessionDenied++;globalThis.__t42DeniedPaths.push(String(path));}return response;};})()");
     await browser.command('Network.deleteCookies',{name:cookie.name,url:f.origin+'/'});
-    await browser.evaluate(`document.querySelector(${JSON.stringify(card+' [data-action=board-action-menu]')}).click()`);await browser.evaluate(`document.querySelector(${JSON.stringify(card+' [data-board-action-target=active]')}).click()`);
+    // Since card 37B a worker opening the menu reads the ticket command context. That real read is now the
+    // first preflight, so the 401 clears the session before any business column can be offered.
+    await browser.evaluate(`document.querySelector(${JSON.stringify(card+' [data-action=board-action-menu]')}).click()`);
     await browser.waitFor("globalThis.__t42SessionDenied>0&&!document.querySelector('.workspace')");
+    const denied=await browser.evaluate('globalThis.__t42DeniedPaths') as string[];
+    assert.ok(denied.length>0&&denied.every(path=>path==='/api/lifecycle/bootstrap'||/^\/api\/tickets\/[0-9a-f-]{36}$/u.test(path)),JSON.stringify(denied));
+    assert.equal(await browser.evaluate(`Boolean(document.querySelector(${JSON.stringify(card)}))`),false,'no cached card survives the real 401');
+    assert.match(String(await browser.evaluate('document.body.innerText')),/登录已过期/u);
     assert.deepEqual(await browser.evaluate('globalThis.__t42Writes'),[]);
   });
 });

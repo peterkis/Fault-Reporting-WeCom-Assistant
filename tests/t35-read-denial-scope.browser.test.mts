@@ -9,6 +9,7 @@ import {t35ApiReadScript,withSettledApiReads} from './helpers/t35-board-reads.mj
 import {createPilotAccessService} from '../app/server/src/p1-009-pilot-access-workbench.mjs';
 import {launchSystemBrowser,closeBrowserTestResources} from './helpers/p2-006-browser-harness.mjs';
 import {clickWorkbenchControl} from './helpers/heroui-workbench-controls.mjs';
+import {waitForAnimationsSettled} from './helpers/browser-animations.mjs';
 
 test('T35 a genuine Review denial clears its moved read intent while another authorized Item keeps its original recovery',{timeout:180_000},()=>withT35Fixture(async f=>{
   const retained=f.tickets[8];assert.ok(retained);
@@ -26,16 +27,22 @@ test('T35 a genuine Review denial clears its moved read intent while another aut
         if((options?.method??'GET')==='GET'&&value===globalThis.__t35HoldPath&&response.status===404)globalThis.__t35ApiReads.markReviewDenial();
         return response;});if(receipt)globalThis.__t35ReceiptAttempts.push(value);if(receipt&&globalThis.__t35HoldRetained&&value===globalThis.__t35RetainedPath){globalThis.__t35OtherHeld++;return new Promise(resolve=>globalThis.__t35OtherRelease.push(()=>resolve(fetchActual())));}if(receipt&&globalThis.__t35HoldReceipt&&value===globalThis.__t35HoldPath){globalThis.__t35Held++;return new Promise(resolve=>globalThis.__t35Release.push(()=>resolve(fetchActual())));}return fetchActual();};})()`});
     await browser.command('Page.navigate',{url:f.origin+'/workbench/app/items/ticket/'+retained.ticket.id+'?detail=page'});await browser.waitFor("Boolean(document.querySelector('.activity-list .record-text[data-personal-read-ref]'))");
-    const show=async(selector:string)=>{await browser?.evaluate(`(async()=>{
-      globalThis.__t35Visible=false;document.dispatchEvent(new Event('visibilitychange'));await document.fonts.ready;
-      const target=document.querySelector(${JSON.stringify(selector)});if(!target)throw Error('T35_ORIGINAL_MATERIAL_REQUIRED');
-      for(let parent=target.parentElement;parent;parent=parent.parentElement){if(parent.matches('.workbench-disclosure')&&!parent.hasAttribute('data-expanded'))parent.querySelector(':scope > .disclosure__heading > button')?.click();}await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-      target.scrollIntoView({block:'center'});await new Promise(resolve=>requestAnimationFrame(resolve));
-      const visible=node=>{const rect=node.getBoundingClientRect();return node.checkVisibility({checkVisibilityCSS:true})&&rect.width>0&&rect.height>0&&rect.top>=0&&rect.left>=0&&rect.bottom<=innerHeight&&rect.right<=innerWidth;};
-      const copies=[...document.querySelectorAll('[data-personal-read-ref]')].filter(node=>node.dataset.personalReadRef===target.dataset.personalReadRef);
-      if(!visible(target)||copies.some(node=>node!==target&&visible(node)))throw Error('T35_ONE_ORIGINAL_MATERIAL_COPY_MUST_BE_VISIBLE');
-      globalThis.__t35Visible=true;document.dispatchEvent(new Event('visibilitychange'));window.dispatchEvent(new Event('focus'));
-    })()`);};
+    const show=async(selector:string)=>{
+      assert.ok(browser);
+      const find=`(document.querySelector('.detail-dialog .ds-detail-body-live')??document.querySelector('.detail-page'))?.querySelector(${JSON.stringify(selector)})`;
+      await browser.evaluate(`(async()=>{globalThis.__t35Visible=false;document.dispatchEvent(new Event('visibilitychange'));await document.fonts.ready;})()`);
+      await browser.waitFor(`Boolean(${find})`);
+      await browser.evaluate(`(()=>{const target=${find};for(let parent=target.parentElement;parent;parent=parent.parentElement){if(parent.matches('.workbench-disclosure')&&!parent.hasAttribute('data-expanded'))parent.querySelector(':scope > .disclosure__heading > button')?.click();}})()`);
+      await waitForAnimationsSettled(browser);
+      const oneVisible=`(()=>{const target=${find};if(!target)return false;
+        target.scrollIntoView({block:'center',behavior:'instant'});
+        const visible=node=>{const r=node.getBoundingClientRect();return node.checkVisibility({checkVisibilityCSS:true})&&r.width>0&&r.height>0&&r.top>=0&&r.left>=0&&r.bottom<=innerHeight&&r.right<=innerWidth;};
+        const copies=[...document.querySelectorAll('[data-personal-read-ref]')].filter(node=>node.dataset.personalReadRef===target.dataset.personalReadRef);
+        return visible(target)&&copies.every(node=>node===target||!visible(node));})()`;
+      await browser.waitFor(oneVisible);
+      await browser.evaluate(`(()=>{if(!(${oneVisible}))throw Error('T35_ONE_ORIGINAL_MATERIAL_COPY_MUST_BE_VISIBLE');
+        globalThis.__t35Visible=true;document.dispatchEvent(new Event('visibilitychange'));window.dispatchEvent(new Event('focus'));})()`);
+    };
     const card=async(id:string,column:'pending'|'active')=>{
       await browser?.evaluate("globalThis.__t35Visible=false;document.dispatchEvent(new Event('visibilitychange'));document.querySelector('.sidebar a[title=\"工作台\"]').click()");await browser?.waitFor("Boolean(document.querySelector('.tools button'))");
       await browser?.evaluate("[...document.querySelectorAll('.tools button')].find(button=>button.textContent.includes('刷新')).click()");

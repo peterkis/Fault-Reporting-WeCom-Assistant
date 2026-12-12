@@ -204,7 +204,14 @@ test('bounded H5 read batches use real PostgreSQL leases, native HTTP cancellati
     try{
      const read=app.start(a);targetId=read.id;
      await within(entered.promise,3000,'fresh terminal query must finish before the deliberately held outer local READ recheck');
-     const peer=app.start(b);assert.equal((await peer.result).status,200,'other members do not wait for a completed batch or another outer recheck');read.disconnect();assert.equal((await read.result).status,0);release.release();await until(()=>getH5ReadBatchTiming(requestOf(read))?.closed_at_ms!==undefined,'outer completion must observe the aborted budget');assert.equal(getH5ReadBatchTiming(requestOf(read))?.outcome,'cancelled');assert.equal(app.responses.has(read.id),false);
+     const peer=app.start(b);assert.equal((await peer.result).status,200,'other members do not wait for a completed batch or another outer recheck');
+     const serverClosed=gate();
+     requestOf(read).socket.once('close',serverClosed.release);
+     read.disconnect();assert.equal((await read.result).status,0);
+     await within(serverClosed.promise,3000,'the server must observe this socket close while the outer READ recheck is held');
+     release.release();
+     await until(()=>getH5ReadBatchTiming(requestOf(read))?.closed_at_ms!==undefined,'outer completion must observe the aborted budget');
+     assert.equal(getH5ReadBatchTiming(requestOf(read))?.outcome,'cancelled');assert.equal(app.responses.has(read.id),false);
      t.diagnostic(JSON.stringify({phase:'H5_READ_OUTER_RECHECK_ABORT',participant_id:participantOf(read),timing:getH5ReadBatchTiming(requestOf(read)),peer_participant_id:participantOf(peer),peer_timing:getH5ReadBatchTiming(requestOf(peer))}));
     }finally{release.release();await app.close();}
    });

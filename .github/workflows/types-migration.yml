@@ -295,6 +295,7 @@ jobs:
         options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       SHARD: ${{ matrix.shard }}
+      DISPATCH_MODE: ${{ inputs.mode }}
       EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
       TS_MIGRATION_TEST_DB_ISOLATED: '1'
       PILOT_DATABASE_URL: postgresql://postgres:migration_ci_only@127.0.0.1:5432/migration_ci
@@ -335,7 +336,7 @@ jobs:
         node .github/review/verify-published-history.mjs --expected-head "$EXPECTED_HEAD" > "$OUT/identity.txt" 2>&1
         npm run migration:build > "$OUT/bootstrap-build.txt" 2>&1
         node .build/runtime/app/server/scripts/migrate-current-baseline.mjs > "$OUT/database-baseline.txt" 2>&1
-        if ! SHARD_ID="$SHARD/4" MIGRATION_REPORT_DIR="$OUT/tests" node --input-type=module -e "import {runSelection} from './.build/tools/run-tests.mjs';import {currentSelection} from './.build/tools/current-acceptance.mjs';runSelection(process.cwd(),currentSelection(process.cwd(),process.env.SHARD_ID),{reportDir:process.env.MIGRATION_REPORT_DIR});" > "$OUT/gate.txt" 2>&1; then
+        if ! SHARD_ID="$SHARD/4" MIGRATION_REPORT_DIR="$OUT/tests" node --input-type=module -e "import {runSelection} from './.build/tools/run-tests.mjs';import {currentSelection} from './.build/tools/current-acceptance.mjs';runSelection(process.cwd(),currentSelection(process.cwd(),process.env.SHARD_ID,process.env.DISPATCH_MODE),{reportDir:process.env.MIGRATION_REPORT_DIR});" > "$OUT/gate.txt" 2>&1; then
           tail -n 100 "$OUT/gate.txt"
           exit 1
         fi
@@ -425,6 +426,7 @@ jobs:
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with:
         ref: ${{ github.sha }}
+        fetch-depth: ${{ inputs.mode == 'full' && '0' || '1' }}
         persist-credentials: false
     - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
       with:
@@ -436,6 +438,68 @@ jobs:
       run: npm run desktop:setup
     - run: npm run desktop:build -- -ServerOrigin https://workbench.invalid.example
     - run: npm run desktop:test
+    - name: Compile the full current test runner
+      if: ${{ inputs.mode == 'full' }}
+      run: npm run migration:tools
+    - name: Run the Windows current shard on an isolated PostgreSQL 18 cluster
+      if: ${{ inputs.mode == 'full' }}
+      shell: pwsh -NoProfile -File {0}
+      env:
+        TS_MIGRATION_TEST_DB_ISOLATED: '1'
+        PILOT_DATABASE_URL: postgresql://postgres@127.0.0.1:55432/postgres
+        TS_MIGRATION_WINDOWS_SOFTWARE_GRAPHICS: '1'
+      run: |
+        $pgBin = 'C:/Program Files/PostgreSQL/18/bin'
+        if (-not (Test-Path "$pgBin/initdb.exe")) {
+          choco install postgresql18 --yes --no-progress --params '/Password:migration_ci_only /Port:55433'
+          if ($LASTEXITCODE -ne 0) { throw 'NATIVE_PG18_INSTALL_FAILED' }
+        }
+        $out = Join-Path $env:RUNNER_TEMP 'current-shard-windows'
+        $data = Join-Path $env:RUNNER_TEMP 'full-native-pg'
+        New-Item -ItemType Directory -Path $out -ErrorAction Stop | Out-Null
+        if (Test-Path -LiteralPath $data) { throw 'NATIVE_DATABASE_NOT_OWNED' }
+        $testExitCode = 0
+        try {
+          & "$pgBin/initdb.exe" -U postgres -A trust -D $data --encoding=UTF8
+          if ($LASTEXITCODE -ne 0) { throw 'NATIVE_DATABASE_INIT_FAILED' }
+          & "$pgBin/pg_ctl.exe" -D $data -l "$data/server.log" -o '-h 127.0.0.1 -p 55432' -w start
+          if ($LASTEXITCODE -ne 0) { throw 'NATIVE_DATABASE_START_FAILED' }
+          npm run desktop:integration -- -CurrentShardReport "$out/tests"
+          $testExitCode = $LASTEXITCODE
+          if ($testExitCode -ne 0) { exit $testExitCode }
+          node .build/tools/verify-artifact.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'NATIVE_ARTIFACT_FAILED' }
+        } finally {
+          try {
+            try {
+              if (Test-Path -LiteralPath .build/runtime/build-manifest.json -PathType Leaf) {
+                Copy-Item -LiteralPath .build/runtime/build-manifest.json -Destination $out -ErrorAction Stop
+              }
+            } finally {
+              if (Test-Path -LiteralPath (Join-Path $data 'postmaster.pid')) {
+                & "$pgBin/pg_ctl.exe" -D $data -m fast -w stop
+                if ($LASTEXITCODE -ne 0) { throw 'NATIVE_DATABASE_STOP_FAILED' }
+              }
+              if (Test-Path -LiteralPath $data) {
+                $clusterDir = Get-Item -LiteralPath $data -ErrorAction Stop
+                $runnerTemp = (Get-Item -LiteralPath $env:RUNNER_TEMP -ErrorAction Stop).FullName
+                if ($clusterDir.FullName -ne (Join-Path $runnerTemp 'full-native-pg') -or
+                    ($clusterDir.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'NATIVE_DATABASE_NOT_OWNED' }
+                Remove-Item -LiteralPath $data -Recurse -Force -ErrorAction Stop
+              }
+            }
+          } catch {
+            if ($testExitCode -eq 0) { throw }
+            Write-Error -ErrorRecord $_ -ErrorAction Continue
+          }
+        }
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() && inputs.mode == 'full' }}
+      with:
+        name: current-shard-windows
+        path: ${{ runner.temp }}/current-shard-windows/
+        if-no-files-found: error
+        retention-days: 14
     - run: npm run desktop:package -- -ServerOrigin https://workbench.invalid.example
   strict-readiness:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'certify' }}
@@ -559,11 +623,12 @@ jobs:
         set -euo pipefail
         OUT="$RUNNER_TEMP/current-collection"
         for N in 1 2 3 4; do mv "$OUT/current-shard-$N" "$OUT/shard-$N"; done
+        mv "$OUT/current-shard-windows" "$OUT/shard-windows"
         # The preflight deliberately ignores global Git configuration.
         git config core.autocrlf true
         node .github/review/verify-published-history.mjs --expected-head "$EXPECTED_HEAD"
         npm run migration:tools
-        node .build/tools/verify-current-shards.mjs "$OUT" --shards 4 --expected-head "$EXPECTED_HEAD" | tee "$OUT/collection.json"
+        node .build/tools/verify-current-shards.mjs "$OUT" --shards 4 --expected-head "$EXPECTED_HEAD" --with-windows | tee "$OUT/collection.json"
         git diff --exit-code
     - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       if: always()

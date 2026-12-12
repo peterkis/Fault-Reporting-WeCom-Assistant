@@ -91,12 +91,13 @@ test('T33 production detail keeps one committed-but-unacknowledged command and r
   await choose('投递操作原因','OPERATOR_VERIFIED_DELIVERY');
   await choose('未知发送核对结论','CONFIRMED_SENT');
   const submit=root+' [data-action="submit-incident-delivery-control"]';
+  const clickEnabled=(selector:string)=>browser.waitFor(`(()=>{const button=document.querySelector(${JSON.stringify(selector)});if(!(button instanceof HTMLButtonElement)||button.disabled||button.getAttribute('aria-disabled')==='true'||!button.checkVisibility())return false;button.click();return true;})()`);
   assert.equal(await browser.evaluate('document.querySelector('+JSON.stringify(submit)+').disabled'),true);
   assert.equal(posts(await trace()).length,0,'selecting route, reason and resolution is never a POST');
   await browser.evaluate('document.querySelector('+JSON.stringify(root+' input[aria-label="确认本路投递操作"]')+').click()');
   await browser.waitFor('document.querySelector('+JSON.stringify(submit)+')?.disabled===false');
   await capture('response-loss-explicit-confirmation');
-  await browser.evaluate('document.querySelector('+JSON.stringify(submit)+').click()');
+  await clickEnabled(submit);
   const outcome='[data-incident-delivery-outcome]';
    await browser.waitFor('document.querySelectorAll('+JSON.stringify(outcome)+').length===1');
   await browser.waitFor('document.querySelector('+JSON.stringify(outcome)+')?.dataset.incidentDeliveryState==="unknown"');
@@ -168,7 +169,7 @@ test('T33 production detail keeps one committed-but-unacknowledged command and r
 
   const check=root+' [data-action="check-incident-delivery-operation"]';
   await browser.waitFor('document.querySelector('+JSON.stringify(check)+')?.disabled===false');
-  await browser.evaluate('document.querySelector('+JSON.stringify(check)+').click()');
+  await clickEnabled(check);
   await browser.waitFor('document.querySelector('+JSON.stringify(outcome)+')?.dataset.incidentDeliveryState==="committed"');
   await browser.waitFor('Boolean(document.querySelector('+JSON.stringify(root+' [data-incident-delivery-receipt]')+'))');
   await quiet();

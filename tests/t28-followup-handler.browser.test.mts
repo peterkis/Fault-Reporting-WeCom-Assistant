@@ -4,7 +4,7 @@ import {test} from 'node:test';
 import {createPilotAccessService} from '../app/server/src/p1-009-pilot-access-workbench.mjs';
 import {createP2016TicketCommandFacade} from '../app/server/src/p2-016-ticket-command-facade.mjs';
 import {candidateBrowser,record,text} from './helpers/wbint-t27-browser-fixture.mjs';
-import {prepareFollowup,navigateFollowup,chooseFollowup,personalSnapshots,rows,observeFollowupPosts} from './helpers/t28-followup-source-fixture.mjs';
+import {prepareFollowup,navigateFollowup,chooseFollowup,initialPersonalSnapshots,personalSnapshots,rows,observeFollowupPosts} from './helpers/t28-followup-source-fixture.mjs';
 
 test('T28 current-assignee HANDLER records only one recovery through the formal form; transfer revokes its original receipt and replay',{timeout:240000},async()=>{
   await candidateBrowser({purpose:'t28handler',reporters:3},async context=>{
@@ -16,7 +16,7 @@ test('T28 current-assignee HANDLER records only one recovery through the formal 
     const beforeReports=rows((await http.get(path+'/reports?limit=100')).items),target=beforeReports.find(row=>row.ticket_id===ticketId);assert.ok(target);
     const beforeSubs=rows((await http.get(path+'/subscriptions?limit=100')).items);
     await createPilotAccessService({pool:context.pool}).upsertPrincipal({wecomUserId:'synthetic-incident-admin',displayName:'合成管理员',roles:['HANDLER'],resolverTeamIds:['PILOT_IT']});
-    const personal=await personalSnapshots(http,context.f.reports);
+    const personal=await initialPersonalSnapshots(http,context);
     await navigateFollowup(context,id);await observeFollowupPosts(context.browser);
     assert.equal((await http.get(path)).owner_principal_id,undefined,'owner fields remain cropped for HANDLER');
     assert.equal(await context.browser.evaluate('Boolean(document.querySelector("section[aria-label=通知订阅窗口]"))'),false);

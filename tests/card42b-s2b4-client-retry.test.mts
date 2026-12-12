@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { dirname, relative, resolve, sep } from 'node:path';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { ModuleKind, ScriptTarget, transpileModule } from 'typescript';
@@ -162,13 +162,12 @@ function createHarness(fetchImpl: FetchStub): FeatureClients {
           throw new Error(`unexpected external dependency ${specifier}`);
         }
         const resolved = resolve(baseDir, specifier);
-        const relFromRepo = resolved.startsWith(`${repoRoot}/`) ? resolved.slice(repoRoot.length + 1) : resolved;
+        const relFromRepo = relative(repoRoot, resolved).split(sep).join('/');
         if (Object.hasOwn(externalModules, relFromRepo)) {
           return externalModules[relFromRepo];
         }
         const tsCandidate = resolved.endsWith('.ts') ? resolved : `${resolved}.ts`;
-        const relFromSrc = tsCandidate.startsWith(`${SOURCE_ROOT}/`) ? tsCandidate.slice(SOURCE_ROOT.length + 1) : tsCandidate;
-        return loadTs(relFromSrc);
+        return loadTs(relative(SOURCE_ROOT, tsCandidate));
       },
     });
     return moduleExports;

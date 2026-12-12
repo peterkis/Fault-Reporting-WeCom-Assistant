@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {setTimeout as delay} from 'node:timers/promises';
 import {launchSystemBrowser,closeBrowserTestResources} from './helpers/p2-006-browser-harness.mjs';
+import {waitForAnimationsSettled} from './helpers/browser-animations.mjs';
 import {withT40ReminderRiskFixture,object,text} from './helpers/t40-reminder-risk-fixture.mjs';
 
 type Browser=NonNullable<Awaited<ReturnType<typeof launchSystemBrowser>>>;
@@ -36,9 +37,18 @@ async function wait(browser:Browser,expression:string,sessionId:string|null=null
   const until=performance.now()+30_000;while(performance.now()<until){if(await evaluate(browser,expression,sessionId))return;await delay(25);}throw Error('T40_PEER_CONDITION_TIMEOUT: '+expression);
 }
 async function click(browser:Browser,selector:string,sessionId:string|null=null){
+  await browser.command('Page.bringToFront',{},sessionId);
   if(selector.includes('open-settings')){await wait(browser,'[...document.querySelectorAll("[data-action=open-user-menu]")].some(node=>node.checkVisibility())',sessionId);const where=await evaluate(browser,'[...document.querySelectorAll("[data-action=open-user-menu]")].find(node=>node.checkVisibility()).dataset.menuLocation',sessionId);await click(browser,'[data-action="open-user-menu"][data-menu-location="'+where+'"]',sessionId);await wait(browser,'document.querySelector("[role=menu][aria-label=用户操作]")?.checkVisibility()===true',sessionId);}
 
-  const box=object(await evaluate(browser,`(()=>{const e=[...document.querySelectorAll(${JSON.stringify(selector)})].find(node=>node.getClientRects().length>0);if(!e)throw Error('T40_CLICK_TARGET_MISSING');const r=e.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};})()`,sessionId));
+  const target=`(()=>{const control=[...document.querySelectorAll(${JSON.stringify(selector)})].find(node=>node.checkVisibility());
+    if(!control||control.disabled||control.getAttribute('aria-disabled')==='true')return null;
+    return control.matches('input[type=checkbox]')?(control.closest('label')??control):control;})()`;
+  await wait(browser,`(()=>{const node=${target};if(!node)return false;node.scrollIntoView({block:'nearest'});return true;})()`,sessionId);
+  await waitForAnimationsSettled({evaluate:expression=>evaluate(browser,expression,sessionId)});
+  const point=`(()=>{const node=${target};if(!node)return null;const r=node.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
+    const hit=document.elementFromPoint(x,y);return hit&&node.contains(hit)?{x,y}:null;})()`;
+  await wait(browser,`Boolean(${point})`,sessionId);
+  const box=object(await evaluate(browser,point,sessionId));
   assert.equal(typeof box.x,'number');assert.equal(typeof box.y,'number');
   await browser.command('Input.dispatchMouseEvent',{type:'mousePressed',x:box.x,y:box.y,button:'left',clickCount:1},sessionId);
   await browser.command('Input.dispatchMouseEvent',{type:'mouseReleased',x:box.x,y:box.y,button:'left',clickCount:1},sessionId);

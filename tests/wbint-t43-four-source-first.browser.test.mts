@@ -7,6 +7,7 @@ import {tmpdir} from 'node:os';
 import {withT43Fixture,object,text} from './helpers/t43-full-service-fixture.mjs';
 import type {HttpResponse} from './helpers/t43-full-service-fixture.mjs';
 import {launchSystemBrowser,closeBrowserTestResources} from './helpers/p2-006-browser-harness.mjs';
+import {boardColumnsReady} from './helpers/workbench-board-readiness.mjs';
 
 test('T43 same original full service App admits group, direct, H5 and manual reports before the production React board reads their authorized canonical facts',async()=>{
  await withT43Fixture(async f=>{
@@ -30,8 +31,8 @@ test('T43 same original full service App admits group, direct, H5 and manual rep
    const cookie=f.browserCookies[0];assert.ok(cookie);
    browser=await launchSystemBrowser({url:f.origin+'/workbench/app/',width:900,height:900,cookies:[cookie],certificateSpki:f.certificateSpki});assert.ok(browser);
    await browser.waitFor('Boolean(document.querySelector(".page-title h1"))&&document.querySelector("[data-realtime-status]")?.dataset.realtimeStatus==="live"');
-   await browser.waitFor('document.querySelectorAll(".board-column .column-cards").length===3');
-   await browser.evaluate('document.querySelectorAll("button[aria-controls^=cards-][aria-expanded=false]").forEach(button=>button.click())');
+   await browser.waitFor(`document.querySelectorAll(".board-column .column-cards").length===3&&${boardColumnsReady}`);
+   await browser.evaluate('document.querySelectorAll("button[aria-controls^=cards-][aria-expanded=false],button[data-action=expand-column][aria-expanded=false]").forEach(button=>button.click())');
    for(const target of canonical)await browser.waitFor(`Boolean(document.querySelector('article.ticket-card[data-kind="${target.kind}"][data-item-id="${target.id}"]'))`);
    assert.equal(await browser.evaluate('document.querySelectorAll("article.ticket-card").length'),4,'one canonical card per admitted source, no Ticket/review duplicate');
    const directory=join(tmpdir(),'web01-ui-'+randomUUID());await mkdir(directory);

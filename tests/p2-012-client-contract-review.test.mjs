@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {execFileSync} from 'node:child_process';
+import {createRequire} from 'node:module';
 import {readFile,mkdir,mkdtemp,writeFile,unlink,rmdir} from 'node:fs/promises';
 import {INCIDENT_STATES} from '../app/server/src/p2-012-domain-contracts.mjs';
 
@@ -17,8 +18,8 @@ test('P2-012 real TypeScript consumers accept nullable cursors and optional owne
       // @ts-expect-error numeric cursors are outside the wire contract
       const bad:IncidentList={items:[],next_cursor:123};
     `);
-    if(process.platform==='win32')execFileSync('cmd.exe',['/d','/s','/c','tsc --noEmit --strict --skipLibCheck '+file],{encoding:'utf8'});
-    else execFileSync('tsc',['--noEmit','--strict','--skipLibCheck',file],{encoding:'utf8'});
+    // Use the project's locked compiler on every platform; a global tsc is not part of the test environment.
+    execFileSync(process.execPath,[createRequire(import.meta.url).resolve('typescript/bin/tsc'),'--noEmit','--strict','--skipLibCheck',file],{encoding:'utf8',windowsHide:true});
   }finally{await unlink(file);await rmdir(directory);}
 });
 

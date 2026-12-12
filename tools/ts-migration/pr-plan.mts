@@ -2,8 +2,12 @@ import {execFileSync,spawnSync} from 'node:child_process';
 import {appendFileSync,readFileSync,writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import type {Entry,Routes,Selection} from './routing.mjs';
+import {
+  desktopIntegrationEntry, isWindowsDesktopEntry, isWindowsDesktopGraphics, windowsGraphics,
+  type Entry, type Routes, type Selection,
+} from './routing.mjs';
 import {GIT_MAX_BUFFER} from './common.mjs';
+export {isWindowsDesktopGraphics};
 
 type Requirements={database:boolean;browser:boolean;pyyaml:boolean;ffmpeg:boolean;windows:boolean;desktop_test:boolean;desktop_package:boolean};
 type Profile={selections:string[];tools:string[];build:boolean;pyyaml:boolean;windows:boolean};
@@ -20,8 +24,6 @@ export type Change={status:string;paths:string[]};
 export type Plan={base:string;head:string;changes:Change[];profiles:string[];reasons:{path:string;profiles:string[];reason:string}[];selection:Selection;selections:string[];tools:string[];build:boolean;requirements:Requirements;lane:'docs'|'no-database'|'database';not_selected:{profile:string;reason:string}[];history:{path:string;class:string;status:HistoryStatus;reason:string}[];gated:GateDecision[]};
 export type HistoryStatus='DIRECT_CHANGE_REQUIRES_CHECK'|'RISK_AREA_CHANGED_SELECTED'|'RISK_AREA_CHANGED_ON_DEMAND'|'EDITED_NOT_SELECTED'|'HISTORICAL_ONLY_NOT_SELECTED';
 
-const windowsGraphics=new Set(['tests/workbench-desktop-session.browser.test.mts','tests/workbench-desktop-session.gpu.browser.test.mts']);
-export function isWindowsDesktopGraphics(entryPath:string):boolean{return windowsGraphics.has(entryPath);}
 const desktopSteps=new Set(['desktop:test','desktop:package']);
 const protectedRouteName=/(?:[.-](?:integration|browser)|\/visual-regression)\.test\.m[jt]s$/u;
 const documentPath=/(?:\.(?:md|mdx|markdown)|(?:^|\/)readme(?:\.[^/]*)?)$/iu;
@@ -150,7 +152,7 @@ export function planChanges(policy:Policy,routes:Routes,changes:Change[],base='s
     for(const s of p.selections){selections.add(s);for(const e of resolve(s))if(!excluded.has(e.path))entries.set(e.path,e);}}
   const candidates=[...entries.values()];
   requirements.windows ||= candidates.some(e=>e.requires_powershell);
-  if(entries.has('tests/pc-admin-electron.browser.test.mts')&&!requirements.windows)throw Error('PR_NATIVE_RESOURCE_REQUIRED');
+  if(entries.has(desktopIntegrationEntry)&&!requirements.windows)throw Error('PR_NATIVE_RESOURCE_REQUIRED');
   requirements.windows ||= candidates.some(e=>isWindowsDesktopGraphics(e.path));
   if(requirements.windows)for(const p of windowsGraphics){
     const entry=registered.get(p);if(!entry)throw Error('PR_MISSING_ENTRY: '+p);entries.set(p,entry);
@@ -181,7 +183,7 @@ export async function createPlan(root:string,base:string,head='HEAD'):Promise<Pl
 async function run(root:string,plan:Plan,reportDir:string):Promise<void>{
   const {runSelection}=await import('./run-tests.mjs');
   // The caller has built once; runSelection retains exact artifact/host/flags/cleanup checks.
-  const entries=plan.selection.entries.filter(e=>e.path!=='tests/pc-admin-electron.browser.test.mts'&&!isWindowsDesktopGraphics(e.path));
+  const entries=plan.selection.entries.filter(e=>!isWindowsDesktopEntry(e.path));
   if(entries.length)runSelection(root,{...plan.selection,entries},{reportDir});
   if(plan.tools.length){const result=spawnSync(process.execPath,['--test','--test-reporter=tap','--test-concurrency=1',...plan.tools.map(p=>path.join(root,'.build/tools',path.basename(p).replace(/\.mts$/u,'.mjs')))],{cwd:root,stdio:'inherit',windowsHide:true});if(result.error||result.status!==0)throw Error('PR_TOOL_TESTS_FAILED');}
 }

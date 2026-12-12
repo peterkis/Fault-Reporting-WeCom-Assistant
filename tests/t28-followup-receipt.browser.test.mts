@@ -3,11 +3,11 @@ import {randomUUID} from 'node:crypto';
 import {test} from 'node:test';
 import {createPilotAccessService} from '../app/server/src/p1-009-pilot-access-workbench.mjs';
 import {candidateBrowser,record,text} from './helpers/wbint-t27-browser-fixture.mjs';
-import {prepareFollowup,rows,personalSnapshots} from './helpers/t28-followup-source-fixture.mjs';
+import {prepareFollowup,rows,initialPersonalSnapshots,personalSnapshots} from './helpers/t28-followup-source-fixture.mjs';
 
 test('T28 Incident receipt reads the original ledger and requires current action purpose before exposing its outcome',{timeout:240000},async()=>{
   await candidateBrowser({purpose:'t28receipt',reporters:3},async context=>{
-    const {http,id,path}=await prepareFollowup(context),before=await personalSnapshots(http,context.f.reports),missing=randomUUID();
+    const {http,id,path}=await prepareFollowup(context),before=await initialPersonalSnapshots(http,context),missing=randomUUID();
     assert.deepEqual(await http.get(path+'/commands/'+missing),{incident_id:id,client_command_id:missing,state:'UNKNOWN'});
     const command={client_command_id:randomUUID(),expected_row_version:'1',reason_code:'SCOPE_CORRECTION',confirmed_scope:'BUILDING'},result=await http.post(path+'/correct-scope',command);
     const receipt=await http.get(path+'/commands/'+command.client_command_id);

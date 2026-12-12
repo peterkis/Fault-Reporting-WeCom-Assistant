@@ -366,20 +366,22 @@ test('37A A5.6 Windows Control+Z routes only the newest Undo and preserves nativ
 
 test('37A confirmed claim keeps the moving card visible while the 处理中 refresh lags the 待受理 refresh',options,()=>withScene(async({b,card})=>{
   const lagMs=460;
+  await routeWrite(b,claimPath,0);
   // Delay only the 处理中 page after the real claim. The 待受理 page then lands first without the card.
   await b.evaluate(`(()=>{
     const fetch=window.fetch,card=${JSON.stringify('.board '+card)},lag=${lagMs};
     const trace=window.handoffTrace={armed:true,stop:false,frames:0,missingFrames:0,missingMutations:0,pendingAt:[],activeAt:[],activeStarted:0};
+    let pendingReturned;const pendingResponse=new Promise(resolve=>{pendingReturned=resolve;});
     window.fetch=async(input,init)=>{
       const url=new URL(input instanceof Request?input.url:input,location.href);
       if(!trace.stop&&card37Route.ack>0&&url.pathname==='/api/workbench/board'){
         const column=url.searchParams.get('column');
         if(column==='active'){
           trace.activeStarted++;
-          const [response]=await Promise.all([fetch(input,init),new Promise(resolve=>setTimeout(resolve,lag))]);
+          const [response]=await Promise.all([fetch(input,init),pendingResponse.then(()=>new Promise(resolve=>setTimeout(resolve,lag)))]);
           trace.activeAt.push(performance.now());return response;
         }
-        if(column==='pending'){const response=await fetch(input,init);trace.pendingAt.push(performance.now());return response;}
+        if(column==='pending'){const response=await fetch(input,init);trace.pendingAt.push(performance.now());pendingReturned();return response;}
       }
       return fetch(input,init);
     };
@@ -389,7 +391,6 @@ test('37A confirmed claim keeps the moving card visible while the 处理中 refr
     const tick=()=>{if(trace.stop)return;if(card37Route.ack>0){trace.frames++;if(!present())trace.missingFrames++;}requestAnimationFrame(tick);};
     requestAnimationFrame(tick);
   })()`);
-  await routeWrite(b,claimPath,0);
   await claim(b,card);
   await b.waitFor(heading('ticket-self-handling')+'==="已领取"');
   await b.waitFor('handoffTrace.pendingAt.length>0&&handoffTrace.activeAt.length>0');

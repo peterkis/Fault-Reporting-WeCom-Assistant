@@ -4,7 +4,18 @@ import { record, strings, readJson, safeFile, workspaceFiles, git, outputPath } 
 export const ROUTING_BASE = '84d39b964d02db335c6c0c900d56d5b0a383f621';
 export type Host = 'SOURCE_HOST' | 'STAGED_RUNTIME' | 'MIXED_EXPLICIT_ROOTS';
 export type Entry = { path: string; mode: Host; node_flags: string[]; requires_database: boolean; requires_browser: boolean; requires_powershell: boolean; requires_pyyaml: boolean;requires_ffmpeg?:boolean };
-export type Selection = { entries: Entry[]; flags: string[]; label: string };
+export type Selection = { entries: Entry[]; flags: string[]; label: string; currentFull?: true };
+export const desktopIntegrationEntry = 'tests/pc-admin-electron.browser.test.mts';
+export const windowsGraphics: ReadonlySet<string> = new Set([
+  'tests/workbench-desktop-session.browser.test.mts',
+  'tests/workbench-desktop-session.gpu.browser.test.mts',
+]);
+export function isWindowsDesktopGraphics(entryPath: string): boolean {
+  return windowsGraphics.has(entryPath);
+}
+export function isWindowsDesktopEntry(entryPath: string): boolean {
+  return entryPath === desktopIntegrationEntry || isWindowsDesktopGraphics(entryPath);
+}
 export type RetiredEntry = {path:string;replacements:string[]};
 export type Routes = { entries: Entry[]; selections: Record<string, unknown>; aliases: Record<string, unknown>; frozen: Record<string, unknown>; subprocesses: Record<string, unknown>;retired?:RetiredEntry[] };
 // Each retirement class names the legacy UI its original queued file must have driven.
@@ -30,7 +41,7 @@ export function loadRoutes(root: string): Routes {
     return { path: e.path, mode: e.mode as Host, node_flags: flags(e.node_flags), requires_database: e.requires_database === true,
       requires_browser: e.requires_browser === true, requires_powershell: e.requires_powershell === true, requires_pyyaml: e.requires_pyyaml === true,...(e.requires_ffmpeg===undefined?{}:{requires_ffmpeg:e.requires_ffmpeg===true}) };
   });
-  const current = workspaceFiles(root).filter(p => /^(?:tests\/|\.github\/review\/).+\.test\.(?:mjs|mts)$/u.test(p)).sort();
+  const current = workspaceFiles(root, p => /^(?:tests\/|\.github\/review\/).+\.test\.(?:mjs|mts)$/u.test(p)).sort();
   const declared = entries.map(e => e.path).sort();
   if (new Set(declared.map(logical)).size !== declared.length || JSON.stringify(current) !== JSON.stringify(declared)) throw new Error('MIGRATION_TEST_INVENTORY_MISMATCH');
   const old = record(JSON.parse(git(root, ['show', ROUTING_BASE + ':plans/typescript-migration/test-routing.json'])) as unknown);

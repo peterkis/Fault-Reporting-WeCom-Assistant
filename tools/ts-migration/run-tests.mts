@@ -4,15 +4,15 @@ import { constants, copyFileSync, lstatSync, mkdirSync, mkdtempSync, readFileSyn
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { hash, record, safeFile, slash, sourceRoot, outputPath, codeFiles, strings, git } from './common.mjs';
+import { hash, isRuntimeCodeFile, record, safeFile, slash, sourceRoot, outputPath, codeFiles, strings, git } from './common.mjs';
 import { build } from './build.mjs';
 import { verifyArtifact } from './verify-artifact.mjs';
-import { loadRoutes, select, testEnvironment, execution, type Selection } from './routing.mjs';
+import { desktopIntegrationEntry, loadRoutes, select, testEnvironment, execution, type Selection } from './routing.mjs';
 import { currentAcceptance, currentSelection, currentShardPlan } from './current-acceptance.mjs';
 import {isProductionSource} from './backend-layout.mjs';
 
 export type Counts = { tests: number; pass: number; fail: number; cancelled: number; skipped: number; todo: number };
-export function counts(tap: string): Counts {
+export function counts(tap: string, requireRegisteredCases = false): Counts {
   const result = { tests: 0, pass: 0, fail: 0, cancelled: 0, skipped: 0, todo: 0 };
   for (const key of Object.keys(result) as (keyof Counts)[]) {
     const matches = [...tap.matchAll(new RegExp('^# ' + key + ' (\\d+)\\r?$', 'gmu'))];
@@ -20,7 +20,13 @@ export function counts(tap: string): Counts {
     if (match === undefined) throw new Error('MIGRATION_TEST_REPORT_INCOMPLETE: ' + key);
     result[key] = Number(match);
   }
+  if (requireRegisteredCases && (!result.tests || !tap.trimEnd().endsWith('\n# registered tests ' + result.tests))) {
+    throw new Error('MIGRATION_REGISTERED_TEST_COUNT_MISMATCH');
+  }
   return result;
+}
+export function fileReportPrefix(index: number, entryPath: string): string {
+  return String(index + 1).padStart(3, '0') + '-' + path.posix.basename(entryPath);
 }
 function loadedFiles(coverage: string): string[] {
   const urls = new Set<string>();
@@ -66,12 +72,15 @@ export function archiveScreenshots(tap:string,directory:string,prefix:string):Re
   for(const folder of folders)if(readdirSync(folder).length===0)rmdirSync(folder);
   return archived;
 }
-export function entryEnvironment(env: NodeJS.ProcessEnv, entryPath: string, log: string): NodeJS.ProcessEnv {
+export function entryEnvironment(env: NodeJS.ProcessEnv, entryPath: string, log: string, currentFull = false, platform = process.platform): NodeJS.ProcessEnv {
   const { CARD39B_DIAG_DIR: _parentDir, T12_PRODUCTION_FORM_DIAG_DIR: _parentT12Dir, ...childEnv } = env;
   if (entryPath === 'tests/pc-admin-card39b-arrival.browser.test.mts') {
     childEnv.CARD39B_DIAG_DIR = path.resolve(log, 'card39b-diag');
   } else if (entryPath === 'tests/t12-production-form.browser.test.mts') {
     childEnv.T12_PRODUCTION_FORM_DIAG_DIR = path.resolve(log, 't12-production-form-diag');
+  }
+  if (currentFull && platform === 'win32' && entryPath === desktopIntegrationEntry && process.env.WECOM_DESKTOP_INTEGRATION === 'true') {
+    childEnv.WECOM_DESKTOP_INTEGRATION = 'true';
   }
   return childEnv;
 }
@@ -88,6 +97,7 @@ export function runSelection(root: string, selection: Selection, options: { refe
   let completed = false;
   const summary = (): void => writeFileSync(path.join(log, 'summary.json'), JSON.stringify({
     selection: selection.label, status: completed ? 'SELECTED_TESTS_PASS' : 'SELECTED_TESTS_FAIL',
+    ...(selection.currentFull ? { platform: process.platform } : {}),
     representation: options.reference ? 'REFERENCE_SOURCE' : 'EXPLICIT_ROUTED_HOSTS', manifest_sha256: manifest,
     selected_files: selection.entries.map(e => e.path), files,
     not_run: selection.entries.filter(e => !files.some(f => f.path === e.path)).map(e => e.path),
@@ -103,10 +113,11 @@ export function runSelection(root: string, selection: Selection, options: { refe
     const sourceHook = !options.reference && entry.mode === 'SOURCE_HOST' ? ['--import', pathToFileURL(path.join(root, '.build/tools/source-hook.mjs')).href] : [];
     // Preserve the serial browser recovery and two 360-second capacity case budgets.
     const timeoutMs = entry.path === 'tests/yxx-ss-009-capacity.integration.test.mjs' ? 900_000 : 240_000;
-    const prefix = String(index + 1).padStart(3, '0') + '-' + path.basename(entry.path);
+    const prefix = fileReportPrefix(index, entry.path);
     const casePath = prefix + '.cases.jsonl';
     const reporterRoot = options.reference ? root : path.join(root, '.build/runtime');
-    const args = [...sourceHook, ...nodeFlags, '--test', '--test-reporter=tap', '--test-reporter-destination=stdout',
+    const tapReporter = selection.currentFull ? new URL('./current-tap-reporter.mjs', import.meta.url).href : 'tap';
+    const args = [...sourceHook, ...nodeFlags, '--test', '--test-reporter=' + tapReporter, '--test-reporter-destination=stdout',
       '--test-reporter=' + pathToFileURL(path.join(reporterRoot, 'app/server/scripts/p2-g2-case-reporter.mjs')).href,
       '--test-reporter-destination=' + path.resolve(log, casePath), target.file];
     const fileResult: Record<string, unknown> = { path: entry.path, runtime_path: outputPath(entry.path),
@@ -114,7 +125,7 @@ export function runSelection(root: string, selection: Selection, options: { refe
       executable: process.execPath, argv: args,
       source_sha256: hash(readFileSync(path.join(root, entry.path))), executed_sha256: hash(readFileSync(target.file)),
       case_line_basis: 'EXECUTED_FILE', mode: target.mode, node_flags: [...sourceHook, ...nodeFlags], status: 'RUNNING', timeout_ms: timeoutMs };
-    const childEnv = entryEnvironment({ ...env, NODE_V8_COVERAGE: coverage }, entry.path, log);
+    const childEnv = entryEnvironment({ ...env, NODE_V8_COVERAGE: coverage }, entry.path, log, selection.currentFull);
     const diagnosticsDir = childEnv.CARD39B_DIAG_DIR ?? childEnv.T12_PRODUCTION_FORM_DIAG_DIR;
     if (diagnosticsDir) fileResult.diagnostics_dir = path.relative(log, diagnosticsDir);
     files.push(fileResult);
@@ -137,7 +148,7 @@ export function runSelection(root: string, selection: Selection, options: { refe
       const trace = redact(readFileSync(path.join(log, casePath), 'utf8'));
       writeFileSync(path.join(log, casePath), trace);
       Object.assign(fileResult, { case_trace_path: casePath, case_trace_sha256: hash(trace), case_trace_bytes: Buffer.byteLength(trace) });
-      const c = counts(text), loaded = loadedFiles(coverage);
+      const c = counts(text, selection.currentFull), loaded = loadedFiles(coverage);
       // Preserve the already observed V8 load provenance before its owned scratch is removed.
       fileResult.loaded_files = loaded.map(file => {
         try {const bytes=readFileSync(file);return {path:file,bytes:bytes.length,sha256:hash(bytes)};}
@@ -146,10 +157,15 @@ export function runSelection(root: string, selection: Selection, options: { refe
       fileResult.counts = c;
       for (const key of Object.keys(total) as (keyof Counts)[]) total[key] += c[key];
       if (!loaded.some(p => path.relative(p, target.file) === '')) throw new Error('MIGRATION_TEST_NOT_EXECUTED: ' + entry.path);
-      const projectLoaded = loaded.filter(p => !path.relative(root, p).startsWith('..') && !path.isAbsolute(path.relative(root,p))).map(p => slash(path.relative(root, p)));
-      if (!options.reference && projectLoaded.some(p => p.startsWith('src/') || p.startsWith('app/server/src/') || p.startsWith('shared/') || /^app\/pc-admin\/src\/.+\.mts$/u.test(p))) throw new Error('MIGRATION_SOURCE_IMPLEMENTATION_LOADED: ' + entry.path);
-      if (!options.reference && entry.mode !== 'SOURCE_HOST' && projectLoaded.some(p => /^(?:(?:app\/server\/)?(?:src|scripts)|tests)\//u.test(p))) throw new Error('MIGRATION_RUNTIME_LOADED_SOURCE: ' + entry.path);
+      const projectLoaded = loaded.map(file => path.relative(root, file))
+        .filter(relative => relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative))
+        .map(slash);
       fileResult.loaded_project_files = projectLoaded;
+      // Reject source implementations in the runtime and test graph. Development
+      // tooling, including the Stylelint configuration plugin, stays in the load receipt.
+      if (!options.reference && projectLoaded.some(p => p.startsWith('src/') || p.startsWith('app/server/src/') || p.startsWith('shared/')
+        || p.endsWith('.mts') && (isRuntimeCodeFile(p) || p.startsWith('app/pc-admin/desktop/') || p.startsWith('app/h5/src/')))) throw new Error('MIGRATION_SOURCE_IMPLEMENTATION_LOADED: ' + entry.path);
+      if (!options.reference && entry.mode !== 'SOURCE_HOST' && projectLoaded.some(p => /^(?:(?:app\/server\/)?(?:src|scripts)|tests)\//u.test(p))) throw new Error('MIGRATION_RUNTIME_LOADED_SOURCE: ' + entry.path);
       const requiredChildren = strings(routes.subprocesses[entry.path] ?? []).map(p => options.reference ? p : '.build/runtime/' + outputPath(p));
       if (requiredChildren.some(p => !projectLoaded.includes(p))) throw new Error('MIGRATION_SUBPROCESS_NOT_OBSERVED: ' + entry.path);
       fileResult.observed_subprocess_entries = requiredChildren;

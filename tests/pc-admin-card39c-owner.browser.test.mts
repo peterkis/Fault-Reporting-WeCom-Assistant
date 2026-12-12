@@ -572,15 +572,17 @@ test('39C C1 owner truncation and C2 follow-ups in Chrome',{timeout:220000},t=>w
 
       const before=Number(await b.evaluate('window.__hoverBridgeProbe.comparisons'));
       const visited=new Set<string>([String(await b.evaluate('location.pathname'))]);
+      const next='.detail-next:enabled:not([aria-disabled=true])';
+      const previous='.detail-previous:enabled:not([aria-disabled=true])';
+      const navigation=`.detail-dialog ${next},.detail-dialog:not(:has(${next})) ${previous}`;
 
       for(let i=0;i<10;i++){
         const currentPath=String(await b.evaluate('location.pathname'));
-        // Next/Previous stay disabled until the previous switch fully commits (PR #202); wait for readiness, then assert as before.
-        await b.waitFor("document.querySelector('.detail-next')?.disabled===false||document.querySelector('.detail-previous')?.disabled===false");
-        const nextDisabled=Boolean(await b.evaluate("document.querySelector('.detail-next')?.disabled!==false"));
-        const selector=nextDisabled?'.detail-previous':'.detail-next';
-        assert.equal(await b.evaluate(`document.querySelector(${JSON.stringify(selector)})?.disabled`),false,`step ${i} requires enabled ${selector}`);
-        await clickWorkbenchControl(b,selector);
+        // The previous switch can settle at the end of the results while the
+        // pointer is being positioned. Resolve the enabled direction at the click.
+        await b.waitFor(`Boolean(document.querySelector(${JSON.stringify(navigation)}))`);
+        assert.equal(await b.evaluate(`document.querySelector(${JSON.stringify(navigation)})?.disabled`),false,`step ${i} requires enabled navigation`);
+        await clickWorkbenchControl(b,navigation);
         await wait('C2.1 detail switch '+i,{pathChanged:`location.pathname!==${JSON.stringify(currentPath)}`,detailReady});
         await waitForAnimationsSettled(b,'.detail-dialog');
         visited.add(String(await b.evaluate('location.pathname')));

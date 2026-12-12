@@ -23,8 +23,20 @@ test('Card 32B draft copy, single combobox frame, menu closes before the dialog,
    const shot=async(name:string)=>{await waitForAnimationsSettled(browser);const bytes=Buffer.from(await browser.screenshot(),'base64');await writeFile(join(directory,name+'.png'),bytes);screenshots.push({file:name+'.png',sha256:createHash('sha256').update(bytes).digest('hex'),width:bytes.readUInt32BE(16),height:bytes.readUInt32BE(20)});};
    const dialog='.detail-cancel-dialog',menu='details.ds-drawer-more:has(>summary[aria-label="更多工单操作"])',summary=menu+'>summary';
    await browser.waitFor("document.querySelector('.ds-next-step [data-action=request-information],.ds-next-step [data-action=wait-vendor],.ds-next-step button')!==null&&document.querySelector('[data-waiting-purpose][data-routine-draft=true]')!==null");
+   await browser.waitFor("[...document.querySelectorAll('[data-waiting-purpose][data-routine-draft]')].every(node=>node.dataset.routineDraft==='true')");
    // B4: the routine draft notices of the waiting controllers are present but draw nothing above 「处理人」.
-   metrics.assignee=object(await browser.evaluate("(()=>{const label=[...document.querySelectorAll('.ds-detail dt')].find(n=>n.textContent.trim()==='处理人');const top=label?label.getBoundingClientRect().top:0;const visible=[...document.querySelectorAll('.ds-detail .workbench-draft-status')].filter(n=>{const r=n.getBoundingClientRect();return r.width>1&&r.height>1&&n.checkVisibility()&&r.bottom<=top;});return {routine:document.querySelectorAll('[data-waiting-purpose][data-routine-draft=true]').length,routineText:[...document.querySelectorAll('[data-waiting-purpose][data-routine-draft=true] [data-waiting-draft-status]')].map(n=>n.getAttribute('aria-label')),visibleIcons:visible.length,labelTop:Math.round(top)};})()"));
+   metrics.assignee=object(await browser.evaluate(`(async()=>{
+     const label=[...document.querySelectorAll('.ds-detail dt')].find(n=>n.textContent.trim()==='处理人');
+     const top=label?.getBoundingClientRect().top??0;
+     const statuses=[...document.querySelectorAll('.ds-detail .workbench-draft-status')];
+     // An accessible notice can keep a 20px layout box inside a fully clipped parent.
+     const visible=await Promise.all(statuses.map(node=>new Promise(resolve=>{
+       const observer=new IntersectionObserver(([entry])=>{observer.disconnect();const r=entry.intersectionRect;
+         resolve(node.checkVisibility()&&r.width>1&&r.height>1&&entry.boundingClientRect.bottom<=top);});observer.observe(node);
+     })));
+     const routine=[...document.querySelectorAll('[data-waiting-purpose][data-routine-draft=true]')];
+     return {routine:routine.length,routineText:routine.flatMap(node=>[...node.querySelectorAll('[data-waiting-draft-status]')].map(n=>n.getAttribute('aria-label'))),visibleIcons:visible.filter(Boolean).length,labelTop:Math.round(top)};
+   })()`));
    const assignee=object(metrics.assignee);
    assert.ok(Number(assignee.routine)>=1,JSON.stringify(assignee));assert.ok((assignee.routineText as string[]).every(text=>text.includes('草稿仅在当前浏览器')),'routine notices stay readable to assistive technology');assert.equal(assignee.visibleIcons,0);assert.ok(Number(assignee.labelTop)>0);
    await shot('drawer-1440-assignee');

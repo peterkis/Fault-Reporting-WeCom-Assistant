@@ -5,6 +5,7 @@ import {createHash,createPublicKey,randomUUID} from 'node:crypto';
 import {spawn,execFileSync} from 'node:child_process';
 import {mkdirSync,readFileSync,writeFileSync,copyFileSync,existsSync,rmSync} from 'node:fs';
 import path from 'node:path';
+import {pathToFileURL} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
 
 const frameFiles=['startup-frames/manifest.json',...Array.from({length:68},(_,index)=>'startup-frames/'+String(index).padStart(3,'0')+'.webp')];
@@ -251,6 +252,10 @@ test('native startup gates real playback, isolates input, preserves prepared fra
 
     mode='manual';const callback=await launch('covered-oauth-callback');
     await callback.wait('startup-evaluate','document.body.dataset.firstFrame==="true"');
+    // A real OAuth callback starts from the loaded login page. The cover can
+    // draw its first frame before Electron has started the initial navigation.
+    await callback.wait('evaluate','location.pathname==="/workbench/desktop/embedded"&&document.body?.dataset.fixture==="manual"&&typeof window.prepare==="function"');
+    assert.equal((await callback.command('state') as {startupVisible:boolean}).startupVisible,true);
     await callback.command('navigate',origin+'/workbench/callback?code=synthetic&state=synthetic');
     const callbackDeadline=Date.now()+3000;
     while(!releaseCoveredCallback&&Date.now()<callbackDeadline)await delay(25);
@@ -443,15 +448,24 @@ test('real Electron navigation recovers offline/crashes and keeps authentication
   const command=(action:string,expression?:string):Promise<unknown>=>new Promise((resolve,reject)=>{const id=next++,timer=setTimeout(()=>{pending.delete(id);reject(Error('TEST_COMMAND_TIMEOUT'));},5000);pending.set(id,{resolve,reject,timer});child.send({id,action,expression});});
   const wait=async(expression:string)=>{const deadline=Date.now()+6000;while(Date.now()<deadline){try{if(await command('evaluate',expression))return;}catch(error){if(!(error instanceof Error)||!/Render frame was disposed|frame was destroyed|Script failed to execute/u.test(error.message))throw error;}await delay(50);}throw Error('EXPECTED_FRIENDLY_HTTP_ERROR_NOT_RENDERED');};
   const waitChrome=async(expression:string)=>{const deadline=Date.now()+6000;while(Date.now()<deadline){if(await command('chrome-evaluate',expression))return;await delay(50);}throw Error('EXPECTED_LOCAL_RECOVERY_NOT_RENDERED');};
-  const waitStartup=async(expression:string)=>{const deadline=Date.now()+8000;while(Date.now()<deadline){if(await command('startup-evaluate',expression))return;await delay(50);}throw Error('EXPECTED_STARTUP_FRAME_STATE_NOT_RENDERED');};
+  const waitStartup=async(expression:string)=>{const deadline=Date.now()+8000;while(Date.now()<deadline){
+    const state=await command('state') as {startupUrl:string|null};
+    if(state.startupUrl===pathToFileURL(path.join(stage,'startup.html')).href&&await command('startup-evaluate',expression))return;
+    await delay(50);
+  }throw Error('EXPECTED_STARTUP_FRAME_STATE_NOT_RENDERED');};
   try{
     const deadline=Date.now()+10000;while(!ready&&Date.now()<deadline)await delay(50);assert.ok(ready);
     assert.equal(await command('chrome-evaluate','document.querySelector(".titlebar")!==null'),true);
     assert.equal(await command('chrome-evaluate','document.querySelector(".surface-name").textContent'),'v'+packageInfo.version,'the trusted titlebar renders the actual package version');
     assert.equal(await command('chrome-evaluate','(()=>{const button=document.getElementById("menu");button.focus();return getComputedStyle(button).outlineStyle;})()'),'none','titlebar controls follow the app focus policy');
     const showDeadline=Date.now()+5000;
-    while(!(await command('state') as {visible:boolean}).visible&&Date.now()<showDeadline)await delay(50);
+    while(Date.now()<showDeadline){
+      const state=await command('state') as {visible:boolean;firstShowCovered:boolean|null};
+      if(state.visible&&state.firstShowCovered!==null)break;
+      await delay(50);
+    }
     assert.equal((await command('state') as {visible:boolean}).visible,true,'the local startup window must become visible without waiting for a remote response');
+    assert.equal((await command('state') as {firstShowCovered:boolean}).firstShowCovered,true,'the trusted native cover is visible above the remote view on the first native show');
     assert.equal((await command('state') as {startupVisible:boolean}).startupVisible,true,'a trusted native child view covers remote loading before the first response');
     assert.equal((await command('state') as {viewVisible:boolean}).viewVisible,true,'remote login stays visible beneath the cover so its preparation can make progress');
     const startupBounds=await command('state') as {startupBounds:{x:number;y:number;width:number;height:number};contentSize:number[];windowBounds:{width:number;height:number}};

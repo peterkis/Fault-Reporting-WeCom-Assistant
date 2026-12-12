@@ -4,7 +4,7 @@ import {runNode,workspaceFiles} from './common.mjs';
 
 /** Check application CSS only; login is an independent, unchanged visual surface. */
 export function designVariables(root:string):void {
-  const files=workspaceFiles(root).filter(file=>/^app\/pc-admin\/src\/(?!login\/).*\.css$/u.test(file));
+  const files=workspaceFiles(root, file=>/^app\/pc-admin\/src\/(?!login\/).*\.css$/u.test(file));
   if(!files.length)throw Error('DESIGN_CSS_SCOPE_EMPTY');
   const sources=files.map(file=>({file,text:readFileSync(path.join(root,file),'utf8').replace(/\/\*[\s\S]*?\*\//gu,'')}));
   const definitions=new Set(sources.flatMap(({text})=>[...text.matchAll(/(--[\w-]+)\s*:/gu)].map(match=>match[1])));
