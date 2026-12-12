@@ -897,7 +897,7 @@ jobs:
         options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       DISPATCH_MODE: ${{ inputs.mode }}
-      EXPECTED_HEAD: 0cee434d07c7fb832fdd8d06ce8556eea9fac05f
+      EXPECTED_HEAD: 793fbffa96dc4270d4e8074aebdebadb75abe74c
       TS_MIGRATION_TEST_DB_ISOLATED: '1'
       PILOT_DATABASE_URL: postgresql://postgres:migration_ci_only@127.0.0.1:5432/migration_ci
     steps:
@@ -905,7 +905,7 @@ jobs:
       run: git config --global core.autocrlf true
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with:
-        ref: 0cee434d07c7fb832fdd8d06ce8556eea9fac05f
+        ref: 793fbffa96dc4270d4e8074aebdebadb75abe74c
         fetch-depth: 0
         persist-credentials: false
     - name: Retain checkout line endings for hermetic Git preflight
@@ -933,6 +933,7 @@ jobs:
         set -euo pipefail
         OUT="$RUNNER_TEMP/browser-contracts"
         mkdir "$OUT"
+        git show "${GITHUB_SHA}:.github/diagnostics/card283-cached-parent.mjs" > "$OUT/parent.mjs"
         npm run migration:build > "$OUT/build.log" 2>&1
         npm run migration:verify-artifact > "$OUT/artifact.log" 2>&1
         node .build/runtime/app/server/scripts/migrate-current-baseline.mjs > "$OUT/database.log" 2>&1
@@ -943,6 +944,17 @@ jobs:
           log="$OUT/$suite.tap"
           if ! node --test --test-concurrency=1 --test-reporter=tap "tests/$suite.test.mjs" > "$log" 2>&1; then failed=1; fi
           grep -E '^not ok|^  error:|^# (tests|pass|fail|skipped)' "$log" | cut -c1-480 || true
+        done
+        export CARD283_T16_PARENT_ORDER=pending-thumbnail
+        for revision in first fixed; do
+          export CARD283_T16_PARENT_REVISION="$revision"
+          log="$OUT/ordered-$revision.tap"
+          passed=0
+          if node --import "$OUT/parent.mjs" --test --test-reporter=tap '--test-name-pattern=real parent scope loss' tests/wbint-t16-attachments.browser.test.mjs > "$log" 2>&1; then passed=1; fi
+          if [[ "$revision" == first ]]; then
+            if [[ "$passed" == 1 ]] || ! grep -q 'T16_INITIAL_BYTES 401' "$log"; then failed=1; fi
+          elif [[ "$passed" == 0 ]] || ! grep -q 'T16_INITIAL_BYTES 200' "$log" || ! grep -q '"status":404' "$log"; then failed=1; fi
+          grep -E 'T16_INITIAL_BYTES|T16_PARENT_AFTER_CLICK|^not ok|^  error:|^# (pass|fail)' "$log" | cut -c1-1200 || true
         done
         exit "$failed"
     - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
