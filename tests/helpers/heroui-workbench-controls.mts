@@ -154,6 +154,18 @@ export async function clickWorkbenchControl(browser:Browser,selector:string){
   await browser.command('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,x:point.x,y:point.y});
 }
 
+export async function openWorkbenchAttachmentTab(browser:Browser){
+  const tab='#detail-tab-trigger-attachments';
+  await clickWorkbenchControl(browser,tab);
+  // An inactive panel is already mounted. A moving tab can miss the pointer,
+  // so finish opening this read-only view through its keyboard control if needed.
+  if(!await browser.evaluate(`document.querySelector(${JSON.stringify(tab)})?.getAttribute('aria-selected')==='true'`)){
+    await browser.waitFor(`(()=>{const button=document.querySelector(${JSON.stringify(tab)});if(!button?.checkVisibility()||button.disabled)return false;button.focus();return document.activeElement===button;})()`);
+    for(const type of ['rawKeyDown','keyUp'])await browser.command('Input.dispatchKeyEvent',{type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+  }
+  await browser.waitFor("document.querySelector('#detail-tab-trigger-attachments')?.getAttribute('aria-selected')==='true'&&document.querySelector('#detail-tab-attachments:not([hidden])')?.checkVisibility()===true");
+}
+
 /** Install before the transition (before hydration for a reload). Keep the first render, including a missing or enabled button. */
 export function observeReadOnlyWorkbenchState(selector:string,businessState:string,stateChangeEvent?:string){
   return `(()=>{

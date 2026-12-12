@@ -9,7 +9,7 @@ import sharp from 'sharp';
 import {withDetailRestructureFixture} from './helpers/detail-restructure-fixture.mjs';
 import {seedEmployeeMedia,paddedEmployeePng,observeEmployeeMediaHttp} from './helpers/employee-media-fixture.mjs';
 import {launchSystemBrowser,closeBrowserTestResources} from './helpers/p2-006-browser-harness.mjs';
-import {clickWorkbenchControl,assertWorkbenchMediaPreviewGeometry} from './helpers/heroui-workbench-controls.mjs';
+import {clickWorkbenchControl,openWorkbenchAttachmentTab,assertWorkbenchMediaPreviewGeometry} from './helpers/heroui-workbench-controls.mjs';
 import {createYxxH5MediaFFmpegTranscoder} from '../app/server/src/yxx-h5-media-transcode.mjs';
 import {migrateWorkbenchDisplayMedia} from '../app/server/scripts/workbench-display-media-migrate.mjs';
 
@@ -21,7 +21,7 @@ const skip=!process.env.PILOT_DATABASE_URL||!process.env.H5_MEDIA_FFMPEG||!proce
 test('voice action buttons preserve complete icons at v2 control sizes',{timeout:60000},()=>withDetailRestructureFixture(async f=>{
  const bytes=Buffer.alloc(8044,128);bytes.write('RIFF',0);bytes.writeUInt32LE(8036,4);bytes.write('WAVEfmt ',8);bytes.writeUInt32LE(16,16);bytes.writeUInt16LE(1,20);bytes.writeUInt16LE(1,22);bytes.writeUInt32LE(8000,24);bytes.writeUInt32LE(8000,28);bytes.writeUInt16LE(1,32);bytes.writeUInt16LE(8,34);bytes.write('data',36);bytes.writeUInt32LE(8000,40);
  const seeded=await seedEmployeeMedia(f,[{bytes,kind:'VOICE',mime:'audio/wav',duration:1000}]);let browser:Browser|undefined,failure:unknown;
- try{const cookie=f.browserCookies[0];assert.ok(cookie);browser=await launchSystemBrowser({url:f.origin+'/workbench/app/items/ticket/'+seeded.ticketId,width:1280,height:900,cookies:[{...cookie,url:f.origin}]});assert.ok(browser);await clickWorkbenchControl(browser,'#detail-tab-trigger-attachments');await browser.waitFor('document.querySelectorAll(".voice-controls button svg").length===2');
+ try{const cookie=f.browserCookies[0];assert.ok(cookie);browser=await launchSystemBrowser({url:f.origin+'/workbench/app/items/ticket/'+seeded.ticketId,width:1280,height:900,cookies:[{...cookie,url:f.origin}]});assert.ok(browser);await openWorkbenchAttachmentTab(browser);await browser.waitFor('document.querySelectorAll(".voice-controls button svg").length===2');
   for(const width of [1280,600,390]){await browser.command('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});await browser.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');assert.equal(await browser.evaluate(`(()=>{const root=document.querySelector('.voice-controls'),columns=getComputedStyle(root).gridTemplateColumns.split(' '),buttons=[...root.querySelectorAll('button')];return columns[0]==='32px'&&columns.at(-1)==='32px'&&buttons.length===2&&buttons.every(n=>{const label=n.querySelector('.ds-button-label'),icon=label?.querySelector('svg');return n.dataset.iconOnly==='true'&&n.getBoundingClientRect().width===32&&getComputedStyle(n).padding==='0px'&&label&&icon&&label.getBoundingClientRect().width>=icon.getBoundingClientRect().width;});})()`),true,'voice icons remain fully visible at '+width);}
  }catch(error){failure=error;}finally{await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});},async()=>{await seeded.media.close();}],failure);}
 },{employeeReadEnabled:true}));
@@ -45,9 +45,12 @@ test('PC server posters and native media reduce same-data preview cost with old-
    await active.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{globalThis.__pcMediaTiming={start:performance.now(),first:null,all:null,frame:null};document.addEventListener('load',event=>{if(event.target?.matches?.('.detail-media-card img')){const t=globalThis.__pcMediaTiming;if(t.first===null)t.first=performance.now()-t.start;}},true);const check=()=>{const cards=[...document.querySelectorAll('.detail-media-card')];if(cards.length===7&&cards.every(card=>{const img=card.querySelector('img');return img?.complete&&img.naturalWidth>0;})){globalThis.__pcMediaTiming.all=performance.now()-globalThis.__pcMediaTiming.start;}else requestAnimationFrame(check);};requestAnimationFrame(check);})()`});
    for(let round=0;round<11;round++){
     const offset=observation.records.length;
-    await active.command('Page.navigate',{url:f.origin+'/workbench/app/items/ticket/'+seeded.ticketId+'?detail=page'});await clickWorkbenchControl(active,'#detail-tab-trigger-attachments');
-    await active.waitFor('Boolean(document.querySelector(".detail-media-grid"))');await active.evaluate('document.querySelector(".detail-media-grid").scrollIntoView({block:"center"})');
-    await active.waitFor('globalThis.__pcMediaTiming?.all!==null&&document.querySelectorAll(".detail-media-card img").length===7');
+    const previousDocument=await active.evaluate('performance.timeOrigin');
+    await active.command('Page.navigate',{url:f.origin+'/workbench/app/items/ticket/'+seeded.ticketId+'?detail=page'});
+    await active.waitFor(`performance.timeOrigin!==${JSON.stringify(previousDocument)}&&typeof globalThis.__pcMediaTiming?.start==='number'`);
+    await openWorkbenchAttachmentTab(active);
+    await active.waitFor('document.querySelector("#detail-tab-attachments .detail-media-grid")?.checkVisibility()===true');await active.evaluate('document.querySelector(".detail-media-grid").scrollIntoView({block:"center"})');
+    await active.waitFor('typeof globalThis.__pcMediaTiming?.all==="number"&&document.querySelectorAll(".detail-media-card img").length===7');
     if(round===0)await assertWorkbenchMediaPreviewGeometry(active,1280);
     const preview=observation.records.slice(offset).filter(record=>record.path.includes('/media/'));
     assert.equal(preview.length,7);assert.ok(preview.every(record=>record.status===200));
@@ -57,7 +60,7 @@ test('PC server posters and native media reduce same-data preview cost with old-
     // Measure the existing click-to-frame contract; scroll/hit-test preconditions belong to the driver.
     await active.evaluate(`globalThis.__pcMediaClick=null;document.addEventListener('click',event=>{if(event.target instanceof Element&&event.target.closest('.detail-media-card:has(.media-video-play)')){globalThis.__pcMediaClick=performance.now();globalThis.__pcMediaTiming.trusted_click=event.isTrusted;}},{once:true,capture:true});document.addEventListener('playing',event=>{if(event.target?.tagName==='VIDEO')event.target.requestVideoFrameCallback(()=>{if(typeof globalThis.__pcMediaClick==='number')globalThis.__pcMediaTiming.frame=performance.now()-globalThis.__pcMediaClick;});},{once:true,capture:true});`);
     await clickWorkbenchControl(active,'.detail-media-card:has(.media-video-play)');
-    await active.waitFor('globalThis.__pcMediaTiming?.frame!==null');
+    await active.waitFor('typeof globalThis.__pcMediaTiming?.frame==="number"');
     assert.equal(await active.evaluate('globalThis.__pcMediaTiming.trusted_click===true'),true,'first-frame timing starts at the trusted video-card click');
     if(enabled){assert.equal(await active.evaluate('document.querySelector("video").preload'),'none');assert.equal(await active.evaluate('new URL(document.querySelector("video").src).pathname.startsWith("/api/workbench/media/web/")'),true);assert.ok(observation.records.slice(beforeVideo).some(record=>record.path.includes('variant=PLAYABLE')&&record.range!==null));}
     else assert.equal(await active.evaluate('document.querySelector("video").src.startsWith("blob:")'),true);
