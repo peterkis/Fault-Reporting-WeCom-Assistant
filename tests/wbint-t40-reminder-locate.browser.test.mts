@@ -10,19 +10,30 @@ import {withT40LocateFixture,object,text} from './helpers/t40-reminder-locate-fi
 type Browser=NonNullable<Awaited<ReturnType<typeof launchSystemBrowser>>>;
 interface ImageReceipt {file:string;width:number;height:number;sha256:string;phase:string}
 function observe(target:string,failLocateOnce=false):string{return `(()=>{
-  globalThis.__t40Locate={posts:0,reminderReads:0,itemReads:0,transportFailures:0};
+  const state=globalThis.__t40Locate={posts:0,reminderReads:0,itemReads:0,authorizedItemReads:0,deniedItemReads:0,transportFailures:0};
   let fail=${JSON.stringify(failLocateOnce)};const original=globalThis.fetch;
+  let sessionRead=false;
+  const manualRetry=fail?new Promise(resolve=>{state.resumeBootstrap=resolve;}):null;
   globalThis.fetch=async function(input,options){
     const url=new URL(input instanceof Request?input.url:String(input),location.href);
     const method=(options?.method??(input instanceof Request?input.method:'GET')).toUpperCase();
     if(url.origin===location.origin&&url.pathname.startsWith('/api/')&&method==='POST')globalThis.__t40Locate.posts++;
-    if(url.origin===location.origin&&url.pathname===${JSON.stringify('/api/workbench/items/ticket/'+target)}&&method==='GET'){
+    const targetRead=url.origin===location.origin&&url.pathname===${JSON.stringify('/api/workbench/items/ticket/'+target)}&&method==='GET';
+    if(targetRead){
       globalThis.__t40Locate.itemReads++;
       if(fail&&new URLSearchParams(location.search).get('locate')==='1'){
         fail=false;globalThis.__t40Locate.transportFailures++;throw new TypeError('T40_CONTROLLED_CLIENT_TRANSPORT_FAILURE');
       }
     }
     const response=await original(input,options);
+    if(targetRead&&response.ok)state.authorizedItemReads++;
+    if(targetRead&&[403,404].includes(response.status))state.deniedItemReads++;
+    // Admit the initial session. Deliver later successful bootstrap reads after the explicit
+    // retry so a concurrent realtime refresh cannot satisfy the retry assertion itself.
+    if(manualRetry&&response.ok&&url.origin===location.origin&&url.pathname==='/api/lifecycle/bootstrap'&&method==='GET'){
+      if(sessionRead)await manualRetry;
+      sessionRead=true;
+    }
     if(url.origin===location.origin&&url.pathname==='/api/workbench/reminders'&&response.ok)globalThis.__t40Locate.reminderReads++;
     return response;
   };
@@ -67,10 +78,13 @@ test('T40 a real reminder locates a card beyond the first server page, preserves
       assert.equal(failureBeforeRetry.href,locatedUrl);assert.equal(failureBeforeRetry.targetVisible,false);
       assert.equal(failureBeforeRetry.transportFailures,1);
       await browser.waitFor('document.querySelector('+JSON.stringify(card)+')?.dataset.reminderLocated==="true"');
+      assert.equal(await browser.evaluate('globalThis.__t40Locate.authorizedItemReads'),1,'the button completed the real authorized target GET');
       assert.equal(await browser.evaluate('location.href'),locatedUrl);assert.equal(await browser.evaluate('globalThis.__t40Locate.posts'),0);
 
+      await browser.evaluate('globalThis.__t40Locate.resumeBootstrap()');
       await fixture.revokeTargetRead();
       await browser.waitFor('document.body.innerText.includes("该事项当前不可读取，旧定位资料已清除。")');
+      assert.ok(await browser.evaluate('globalThis.__t40Locate.deniedItemReads>0'),'a fresh target GET observed the real loss of READ');
       assert.equal(await browser.evaluate('Boolean(document.querySelector('+JSON.stringify(card)+'))'),false);
       // These synthetic Core tickets share the fallback title. The target's
       // unique number proves its removal even while another board read settles.
