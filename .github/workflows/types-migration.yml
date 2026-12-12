@@ -4,7 +4,7 @@ on:
     inputs:
       mode:
         type: choice
-        options: [full, windows, epochs, settlement]
+        options: [full, windows, epochs, settlement, cluster]
         default: full
 permissions:
   contents: read
@@ -345,4 +345,81 @@ jobs:
       with:
         name: settlement-probes
         path: ${{ runner.temp }}/settlement-probe/run-*.tap
+        retention-days: 14
+  cluster-probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        replica: [1, 2]
+    if: ${{ inputs.mode == 'cluster' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: migration_ci_only
+          POSTGRES_DB: migration_ci
+        ports:
+        - 5432:5432
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DISPATCH_MODE: ${{ inputs.mode }}
+      EXPECTED_HEAD: 64e678b4937394bc487e322dc4a8e1041568b74d
+      TS_MIGRATION_TEST_DB_ISOLATED: '1'
+      PILOT_DATABASE_URL: postgresql://postgres:migration_ci_only@127.0.0.1:5432/migration_ci
+    steps:
+    - name: Preserve the recorded current-source SQL checkout representation
+      run: git config --global core.autocrlf true
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        ref: 64e678b4937394bc487e322dc4a8e1041568b74d
+        fetch-depth: 0
+        persist-credentials: false
+    - name: Retain checkout line endings for hermetic Git preflight
+      run: git config --local core.autocrlf true
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: '24'
+        cache: npm
+        cache-dependency-path: package-lock.json
+    - name: Prepare the YAML parser required by current and historical OpenAPI tests
+      run: python -m pip install --disable-pip-version-check PyYAML==6.0.2
+    - run: npm ci --ignore-scripts --no-audit --no-fund
+    - name: Prepare media tools for the registered H5 tests
+      shell: bash
+      run: |
+        set -euo pipefail
+        if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+        fi
+        printf 'H5_MEDIA_FFMPEG=%s\nH5_MEDIA_FFPROBE=%s\n' "$(command -v ffmpeg)" "$(command -v ffprobe)" >> "$GITHUB_ENV"
+    - name: Observe synthetic Worker restart and original send receipt
+      shell: bash
+      run: |
+        set -euo pipefail
+        OUT="$RUNNER_TEMP/cluster-probe"
+        mkdir -p "$OUT"
+        node .github/review/verify-published-history.mjs --expected-head "$EXPECTED_HEAD"
+        git show "${GITHUB_SHA}:.github/diagnostics/card283-g2-probe.mjs" > "$OUT/sensor.mjs"
+        npm run migration:build > "$OUT/build.log" 2>&1
+        node .build/runtime/app/server/scripts/migrate-current-baseline.mjs > "$OUT/database.log" 2>&1
+        export TS_MIGRATION_TEST_SOURCE_ROOT="$PWD" TS_MIGRATION_TEST_RUNTIME_ROOT="$PWD/.build/runtime"
+        cd .build/runtime
+        failed=0
+        for n in 1 2 3 4 5 6 7 8; do
+          if ! node --import "$OUT/sensor.mjs" --test --test-concurrency=1 --test-reporter=tap tests/p2-g2-process-assembly.integration.test.mjs > "$OUT/run-$n.tap" 2>&1; then failed=1; fi
+          grep -E 'G2_CLUSTER_CHECK|G2_ROLE_EVENT|^not ok|^# (pass|fail)' "$OUT/run-$n.tap" || true
+        done
+        docker logs "${{ job.services.postgres.id }}" 2>&1 | grep -Eo 'deadlock detected|could not serialize access|duplicate key value violates unique constraint|canceling statement due to statement timeout' | sort | uniq -c > "$OUT/postgres-counts.txt" || true
+        cat "$OUT/postgres-counts.txt"
+        exit "$failed"
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: always()
+      with:
+        name: cluster-probes-${{ matrix.replica }}
+        path: |
+          ${{ runner.temp }}/cluster-probe/run-*.tap
+          ${{ runner.temp }}/cluster-probe/postgres-counts.txt
         retention-days: 14
