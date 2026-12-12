@@ -364,7 +364,8 @@ test('native startup gates real playback, isolates input, preserves prepared fra
 
     const reduced=await launch('reduced-motion','normal',true);
     await reduced.wait('evaluate','typeof window.prepare==="function"');
-    await reduced.wait('startup-evaluate','document.body.dataset.reducedMotion==="true"');
+    // The mode is selected before the static frame is decoded and drawn.
+    await reduced.wait('startup-evaluate','document.body.dataset.reducedMotion==="true"&&document.body.dataset.firstFrame==="true"');
     assert.equal(await reduced.command('startup-evaluate','window.desktopStartup.state().then(state=>state.firstPlaybackComplete)'),false,'reduced motion is an explicit bypass, not a completed viewing');
     assert.equal(await reduced.command('startup-evaluate','document.body.dataset.frameIndex'),'30','the manual emergency option displays the chosen source frame');
     assert.deepEqual(await reduced.command('startup-evaluate','window.__startupNativeFrames.observations.map(frame=>[frame.method,frame.index])'),[['putImageData',30]],'the manual still uses one proven native display write for source frame 30');
