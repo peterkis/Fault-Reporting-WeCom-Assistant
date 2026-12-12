@@ -4,7 +4,7 @@ import {test} from 'node:test';
 import {createPilotAccessService} from '../app/server/src/p1-009-pilot-access-workbench.mjs';
 import {candidateBrowser,record,text} from './helpers/wbint-t27-browser-fixture.mjs';
 import {candidateCopies} from './helpers/wbint-t27-draft-observation.mjs';
-import {prepareFollowup,confirmIncident,navigateFollowup,chooseFollowup,rows,submitFollowup,observeFollowupPosts,personalSnapshots} from './helpers/t28-followup-source-fixture.mjs';
+import {prepareFollowup,confirmIncident,navigateFollowup,chooseFollowup,rows,submitFollowup,observeFollowupPosts,initialPersonalSnapshots,personalSnapshots} from './helpers/t28-followup-source-fixture.mjs';
 
 test('T28 purpose-only denial fences a held native encryption and preserves a separate still-authorized Incident draft',{timeout:240000},async()=>{
   await candidateBrowser({purpose:'t28latestore',reporters:6,recovery:true},async context=>{
@@ -37,7 +37,7 @@ test('T28 an actual UNKNOWN receipt permits only explicit replay with the origin
 
 test('T28 a clean committed result permits an explicit next intent in the same mounted detail with a fresh UUID and current version',{timeout:240000},async()=>{
   await candidateBrowser({purpose:'t28next',reporters:3,recovery:true},async context=>{
-    const {http,id,path}=await prepareFollowup(context),before=await personalSnapshots(http,context.f.reports);
+    const {http,id,path}=await prepareFollowup(context),before=await initialPersonalSnapshots(http,context);
     await navigateFollowup(context,id);await observeFollowupPosts(context.browser);
     await submitFollowup(context,id,'START_INVESTIGATING','OPERATOR_REVIEWED',[],'2');
     await context.browser.waitFor('document.querySelector("[data-incident-outcome]")?.textContent.includes("已提交")');

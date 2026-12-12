@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import {createCommunicationDeliveryWorker} from '../app/server/src/p2-004-communication-delivery-worker.mjs';
 import {createCommunicationSenderPort} from '../app/server/src/p2-004-communication-sender-port.mjs';
 import {enabledIncidentBrowser} from './helpers/t28-enabled-browser-fixture.mjs';
-import {prepareFollowup,navigateFollowup,personalSnapshots,rows} from './helpers/t28-followup-source-fixture.mjs';
+import {prepareFollowup,navigateFollowup,initialPersonalSnapshots,personalSnapshots,rows} from './helpers/t28-followup-source-fixture.mjs';
 import {record,text} from './helpers/wbint-t27-browser-fixture.mjs';
 function assertNoticeContent(content:string){assert.equal(/reporter_identity|synthetic-reporter|source_decision|owner_|patient/u.test(content),false);}
 
@@ -19,7 +19,7 @@ test('T28 real independent fixed-notice deliveries show each safe result and rea
       return ticket_id===ticketId&&Array.isArray(conversations)&&conversations.length===1
         &&typeof conversations[0]?.session_id==='string'&&conversations[0].session_id.length>0;
     })).then(projected=>projected.every(Boolean))`);
-    const before=await personalSnapshots(http,context.f.reports),initial=rows((await http.get(path+'/notifications?limit=30')).items);assert.equal(initial.length,2);assert.ok(initial.every(row=>row.status==='PENDING'));let calls=0;const sentContents:string[]=[];
+    const before=await initialPersonalSnapshots(http,context),initial=rows((await http.get(path+'/notifications?limit=30')).items);assert.equal(initial.length,2);assert.ok(initial.every(row=>row.status==='PENDING'));let calls=0;const sentContents:string[]=[];
     const sender=createCommunicationSenderPort(request=>{calls++;sentContents.push(JSON.stringify(request.message.content));return calls===1?{outcome:'UNKNOWN',provider_message_id:null,error_code:'SYNTHETIC_ACK_LOST',retryable:false}:{outcome:'ACKNOWLEDGED',provider_message_id:'synthetic-ack',error_code:null,retryable:false};});
     const worker=createCommunicationDeliveryWorker({pool:context.pool,sender,enabled:true}),one=initial[0],two=initial[1];assert.ok(one&&two);const firstDelivery=await worker.deliver({deliveryId:text(one.delivery_id)});assert.ok(firstDelivery&&'status' in firstDelivery);assert.equal(firstDelivery.status,'RECONCILIATION_REQUIRED');const secondDelivery=await worker.deliver({deliveryId:text(two.delivery_id)});assert.ok(secondDelivery&&'status' in secondDelivery);assert.equal(secondDelivery.status,'SENT');assert.equal(await worker.deliver({deliveryId:text(one.delivery_id)}),null);assert.equal(calls,2);
     assert.equal(sentContents.length,2);for(const content of sentContents)assertNoticeContent(content);

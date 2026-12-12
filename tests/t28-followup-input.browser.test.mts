@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {test} from 'node:test';
 import {candidateBrowser,record,text} from './helpers/wbint-t27-browser-fixture.mjs';
-import {prepareFollowup,personalSnapshots,navigateFollowup,chooseFollowup,observeFollowupPosts,assertClosedUiCommand,rows} from './helpers/t28-followup-source-fixture.mjs';
+import {prepareFollowup,initialPersonalSnapshots,personalSnapshots,navigateFollowup,chooseFollowup,observeFollowupPosts,assertClosedUiCommand,rows} from './helpers/t28-followup-source-fixture.mjs';
 
 // SOURCE_ONLY / NOT_BUILT_NOT_RUN: future reply loss leaves the actual HTTP command unchanged.
 test('T28 follow-up preserves unsubmitted input across parent conflict and retains exact UNKNOWN intent',{timeout:240000},async()=>{
@@ -16,7 +16,7 @@ test('T28 follow-up preserves unsubmitted input across parent conflict and retai
       return ticket_id===ticketId&&Array.isArray(conversations)&&conversations.length===1
         &&typeof conversations[0]?.session_id==='string'&&conversations[0].session_id.length>0;
     })).then(projected=>projected.every(Boolean))`);
-    const personal=await personalSnapshots(http,context.f.reports);
+    const personal=await initialPersonalSnapshots(http,context);
     await navigateFollowup(context,id);await observeFollowupPosts(context.browser);
     await chooseFollowup(context.browser,'公共故障操作','CORRECT_SCOPE');await chooseFollowup(context.browser,'决定原因','SCOPE_CORRECTION');await chooseFollowup(context.browser,'确认范围','BUILDING');
     await http.post(path+'/start-investigating',{client_command_id:randomUUID(),expected_row_version:'1',reason_code:'OPERATOR_REVIEWED'});

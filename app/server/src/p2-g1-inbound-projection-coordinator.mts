@@ -466,12 +466,12 @@ export function createP2G1InboundProjectionCoordinator({
   async function controlEvents() {
     const rows = await (pool as PostgresPool).query<ControlRow>(
       `${pendingDeliveryAndControl}
-       SELECT c.id::text,c.session_id::text,c.event_type,c.event_ordinal,c.new_assignment_status,
-              c.new_control_mode,c.reason_code,c.occurred_at,'INTERNAL'::text AS privacy_class,
-              c.occurred_at+interval '365 days' AS retention_until
-         FROM pending_control c
-        WHERE NOT EXISTS (SELECT 1 FROM pending_delivery d WHERE d.session_id=c.session_id AND d.updated_at<c.occurred_at)
-        ORDER BY c.occurred_at,c.event_ordinal,c.id LIMIT $4::integer`,
+       SELECT ce.id::text,ce.session_id::text,ce.event_type,ce.event_ordinal,ce.new_assignment_status,
+              ce.new_control_mode,ce.reason_code,ce.occurred_at,'INTERNAL'::text AS privacy_class,
+              ce.occurred_at+interval '365 days' AS retention_until
+         FROM pending_control ce
+        WHERE NOT EXISTS (SELECT 1 FROM pending_delivery d WHERE d.session_id=ce.session_id AND d.updated_at<ce.occurred_at)
+        ORDER BY ce.occurred_at,ce.event_ordinal,ce.id LIMIT $4::integer`,
       [PROJECTOR_NAME, P2_G1_PROJECTION_STREAMS.communicationDelivery, P2_G1_PROJECTION_STREAMS.controlEvent, size],
     );
     const groups = rows.rows.map((row) => {

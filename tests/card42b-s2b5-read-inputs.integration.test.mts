@@ -33,6 +33,11 @@ import {t11Http,type T11Fixture} from './helpers/t11-completion-fixture.mjs';
 test('PG18 workbench board and authorized detail routes reject invalid READ inputs with stable HTTP 400',async()=>{
   assert.ok(process.env.PILOT_DATABASE_URL,'PILOT_DATABASE_URL is required');
   await withWeb01Fixture(async(f:T11Fixture)=>{
+    // Compare both spellings against the same real, populated conversation projection.
+    const projected=await f.runtime.coordinator.runOnce();
+    assert.ok('failures' in projected);
+    assert.equal(projected.failures,0);
+    assert.equal((await f.runtime.coordinator.backlog()).total,0);
     const http=await t11Http(f),id=f.tickets[0]?.ticket.id;
     assert.ok(id);
     const invalid=async(path:string,code='P2_016_CURSOR_INVALID')=>{
@@ -72,9 +77,13 @@ test('PG18 workbench board and authorized detail routes reject invalid READ inpu
       assert.ok(legacy&&canonical);
       const response=await http.get(legacy),reference=await http.get(canonical);
       assert.equal(response.status,200);assert.equal(reference.status,200);
-      assert.deepEqual(await response.json(),await reference.json());
+      const expected=await reference.json();
+      if(canonical.startsWith('/api/conversations?')){
+        const items=record(expected).items;assert.ok(Array.isArray(items));assert.equal(items.length,1);
+      }
+      assert.deepEqual(await response.json(),expected);
     }
-  },{namePrefix:'ticket_card42b_s2b5_'});
+  },{namePrefix:'ticket_card42b_s2b5_',manualProjection:true,chronologicalTicketEvents:true});
 });
 
 // Arm the table lock only at the required SELECT, after the route's initial READ.
