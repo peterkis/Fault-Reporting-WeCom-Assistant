@@ -557,7 +557,7 @@ jobs:
         options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       DISPATCH_MODE: ${{ inputs.mode }}
-      EXPECTED_HEAD: 6c1c1195f9c373a5ceb4114ddd3ecf08ec9c0b82
+      EXPECTED_HEAD: 07e7ceaca2ae391fd37fab008306d82ffb6f63e1
       TS_MIGRATION_TEST_DB_ISOLATED: '1'
       PILOT_DATABASE_URL: postgresql://postgres:migration_ci_only@127.0.0.1:5432/migration_ci
     steps:
@@ -565,7 +565,7 @@ jobs:
       run: git config --global core.autocrlf true
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with:
-        ref: 6c1c1195f9c373a5ceb4114ddd3ecf08ec9c0b82
+        ref: 07e7ceaca2ae391fd37fab008306d82ffb6f63e1
         fetch-depth: 0
         persist-credentials: false
     - name: Retain checkout line endings for hermetic Git preflight
