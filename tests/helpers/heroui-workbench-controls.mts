@@ -114,17 +114,34 @@ export async function clickWorkbenchControl(browser:Browser,selector:string){
   const workflow=await browser.evaluate(`(()=>{const panel=document.querySelector(${JSON.stringify(selector)})?.closest('.ds-step-workflow');return Boolean(panel&&panel.getAttribute('data-step-read-state')!=='unknown');})()`);
   if(workflow)await openWorkbenchStep(browser,selector);
   const target=`(()=>{const root=document.querySelector(${JSON.stringify(selector)});return root?.matches('[data-slot=checkbox],[data-slot=radio]')?root.querySelector('label'):root?.matches('input[type=checkbox],input[type=radio]')?root.closest('label'):root;})()`;
+  const reportTimeout=async(error:unknown):Promise<never>=>{
+    if(error instanceof Error&&error.message==='P2_006_BROWSER_WAIT_TIMEOUT')await reportClickTimeout(browser,selector).catch(()=>{});
+    throw error;
+  };
   await browser.waitFor(`(()=>{
     const node=${target};
     if(!node?.isConnected||!node.checkVisibility()||node.disabled===true||node.closest('[data-disabled=true]'))return false;
     node.scrollIntoView({block:'nearest',inline:'nearest'});
     return true;
-  })()`).catch(async(error:unknown)=>{
-    if(error instanceof Error&&error.message==='P2_006_BROWSER_WAIT_TIMEOUT')await reportClickTimeout(browser,selector).catch(()=>{});
-    throw error;
-  });
-  await browser.waitFor(`(async()=>{const node=${target};if(!node?.checkVisibility()||node.disabled===true||node.closest('[data-disabled=true]'))return false;const before=node.getBoundingClientRect();await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));if(!node.isConnected)return false;const after=node.getBoundingClientRect();if(['x','y','width','height'].some(key=>before[key]!==after[key]))return false;const hit=document.elementFromPoint(after.x+after.width/2,after.y+after.height/2);return hit!==null&&(hit===node||node.contains(hit));})()`);
-  const point:unknown=await browser.evaluate(`(()=>{const node=${target},r=node.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()`);
+  })()`).catch(reportTimeout);
+  const point:unknown=await browser.waitFor(`(async()=>{
+    const node=${target};
+    if(!node?.isConnected||!node.checkVisibility()||node.disabled===true||node.closest('[data-disabled=true]'))return false;
+    const center=rect=>({x:rect.x+rect.width/2,y:rect.y+rect.height/2});
+    const hits=point=>node.contains(document.elementFromPoint(point.x,point.y));
+    let before=node.getBoundingClientRect();
+    // New rows can move an already-scrolled control outside its scroll container.
+    if(!hits(center(before))){
+      node.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+      before=node.getBoundingClientRect();
+    }
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    if(!node.isConnected||!node.checkVisibility()||node.disabled===true||node.closest('[data-disabled=true]'))return false;
+    const after=node.getBoundingClientRect();
+    if(['x','y','width','height'].some(key=>before[key]!==after[key]))return false;
+    const point=center(after);
+    return hits(point)?point:false;
+  })()`).catch(reportTimeout);
   assert.ok(point&&typeof point==='object'&&'x' in point&&'y' in point&&typeof point.x==='number'&&typeof point.y==='number');
   await browser.command('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,x:point.x,y:point.y});
   await browser.command('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,x:point.x,y:point.y});
