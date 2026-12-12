@@ -1,6 +1,8 @@
 # 42B-4 · Worker row claims (migration 079)
 
-**Inventory:** 11 executable statements in eight modules: four run in the human workbench, four depend on configuration, and three are not mounted. A case-insensitive multiline search of application and migration SQL found no additional stored-function claims. `validate-p2-015-rule-first-intake.mjs` checks source text; it is not a claim. Reachable does not mean a flag is enabled or a real send is authorized.
+The S5 inventory at `13fa88c8` covered 11 executable statements in eight modules. Four ran in the human workbench, four depended on configuration, and three were outside that wiring. The inventory and timings below describe that revision.
+
+At `e1437dea`, S4 also claims source intake parents in ID order, uses `FOR NO KEY UPDATE SKIP LOCKED` for the intake, and discovers binding candidates before locking their journeys and then their legs. The other nine S5 claim statements retain their SQL. The original harness consumes one label per locking SELECT and has the S5 list. Its archived labels apply to that list. [42D plans for the changed paths](42d-claims-explain.txt) · [S4 lock order](42b-lock-order.md)
 
 ## Per-site decisions
 
@@ -78,6 +80,6 @@ With the planner unforced at 079, each 079 index is chosen for its claim:
 
 `web_media_pending_playback_claim_idx` is the variant for 065 without previews. It is absent here because the harness schema includes 066.
 
-The remaining seven claims are unchanged, as expected. They already used existing indexes, or they are the p1-007 `CASE` priority claim, which by owner decision gets no index. Every claim runs under 0.5 ms at this scale.
+In the S5 comparison the other seven claims used existing indexes, or used the p1-007 `CASE` priority ordering for which the owner chose to keep the existing schema. All 11 single-run execution times in the unforced 079 file were below 0.5 ms.
 
 Every timing above is one run on a development machine; none is a production latency figure. The plan shapes, meaning which index serves each claim's `WHERE` and `ORDER BY`, are the evidence. The single-run times are not.

@@ -1,0 +1,36 @@
+{
+  "attempt": "02",
+  "method": "Windows GetLastInputInfo tick, WMI AC status, power scheme, and selected process names before and after the complete npm performance command.",
+  "apps_checked": [
+    "chrome",
+    "msedge",
+    "firefox",
+    "Code",
+    "devenv",
+    "idea64",
+    "OneDrive",
+    "TiWorker",
+    "MoUsoCoreWorker",
+    "MpCmdRun"
+  ],
+  "before": {
+    "captured_at": "2026-12-10T11:59:36.1097118+08:00",
+    "last_input_tick": 323692609,
+    "ac_online": [
+      true
+    ],
+    "power_scheme": "电源方案 GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (平衡)",
+    "observed_apps_or_maintenance": [],
+    "monitor": "Codex desktop and its WebView2 host active"
+  },
+  "after": {
+    "captured_at": "2026-12-10T12:05:51.5550086+08:00",
+    "last_input_tick": 323692609,
+    "ac_online": [
+      true
+    ],
+    "power_scheme": "电源方案 GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (平衡)",
+    "observed_apps_or_maintenance": [],
+    "monitor": "Codex desktop and its WebView2 host active"
+  }
+}

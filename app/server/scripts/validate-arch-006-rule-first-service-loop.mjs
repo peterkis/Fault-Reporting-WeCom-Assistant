@@ -242,6 +242,64 @@ function approvedCommunicationLockOrderRepair(logical,before,beforePath,after,af
   } catch { return false; }
 }
 
+// ADR-0065 is independent of the diff against origin/main. A clean checkout
+// still has to prove the parent covered by v1 and the exact successor from #262.
+function approvedCommunicationReceiptRepair() {
+  const contract = 'contracts/communication_lock_order_repair.v2.json';
+  const digest = text => createHash('sha256').update(text).digest('hex');
+  const git = (...args) => {
+    try {
+      return execFileSync('git', ['--no-replace-objects', ...args], {
+        cwd: root, encoding: 'utf8', stdio: 'pipe', windowsHide: true,
+      });
+    } catch (error) {
+      errors.push(args[0] === 'merge-base' && error.status === 1
+        ? 'ARCH006_REPAIR_NOT_ANCESTOR' : 'ARCH006_REPAIR_HISTORY_UNAVAILABLE');
+      throw error;
+    }
+  };
+  function regularText(relative) {
+    let file = root;
+    for (const part of relative.split('/')) {
+      file = path.join(file, part);
+      if (fs.lstatSync(file).isSymbolicLink()) throw Error('ARCH006_REPAIR_SYMLINK');
+    }
+    if (!fs.lstatSync(file).isFile()) throw Error('ARCH006_REPAIR_NOT_FILE');
+    return read(relative);
+  }
+  try {
+    // Pin the entire canonical record, including the commit, paths, approval
+    // flags and both compiler digests. Even duplicate JSON keys change the hash.
+    const contents = regularText(contract).replaceAll('\r\n', '\n');
+    if (digest(contents) !== 'da4f7bb268bfdd8c2f8902b8b01f51612f8e92f6cc9f21ded9bd40b8b35bbf3b') return false;
+    const record = JSON.parse(contents);
+    const source = record.physical_source;
+    const predecessor = regularText(record.predecessor_approval).replaceAll('\r\n', '\n');
+    if (digest(predecessor) !== '89faf2a76bdc10d19cded4e624dcde134be36676948b2492c299db5eca2bb5d6') return false;
+    if (digest(regularText(record.authorization_record).replaceAll('\r\n', '\n')) !== record.authorization_record_sha256) return false;
+    const originalPath = logicalSource(source);
+    if ([originalPath, record.logical_source, physicalSource(record.logical_source)]
+      .some(file => fs.existsSync(path.join(root, file)))) return false;
+    if (git('rev-parse', '--is-shallow-repository').trim() !== 'false') {
+      errors.push('ARCH006_REPAIR_HISTORY_UNAVAILABLE');
+      return false;
+    }
+    git('merge-base', '--is-ancestor', record.repair_commit, 'HEAD');
+    const matches = (ref, blob) => git('ls-tree', ref, '--', source).trimEnd() === `100644 blob ${blob}\t${source}`;
+    if (!matches(record.repair_commit + '^', record.before_blob) || !matches(record.repair_commit, record.after_blob)
+      || !matches('HEAD', record.after_blob)
+      || git('ls-files', '--stage', '--', source).trimEnd() !== `100644 ${record.after_blob} 0\t${source}`) return false;
+    const current = regularText(source);
+    const before = git('cat-file', 'blob', record.before_blob);
+    const after = git('cat-file', 'blob', record.after_blob);
+    if (current !== after && current !== after.replaceAll('\n', '\r\n')) return false;
+    const original = git('show', JSON.parse(predecessor).predecessor_commit + ':' + originalPath);
+    return approvedCommunicationLockOrderRepair(record.logical_source, original, originalPath, before, source)
+      && digest(erasedMigrationRuntime(before, source)) === record.before_erased_sha256
+      && digest(erasedMigrationRuntime(current, source)) === record.after_erased_sha256;
+  } catch { return false; }
+}
+
 let changedPaths = [];
 const languageMigrations = new Set();
 // ADR-0046 records one exact runtime query repair, not a suffix exemption.
@@ -317,6 +375,7 @@ check(forbidden.length === 0, 'no forbidden Runtime Migration web archive or sec
 const historicalEvidence=execFileSync('git',['-c','safe.directory=D:/Projects/Fault-Reporting-WeCom-Assistant','-c','core.safecrlf=false',
   'diff','--name-status','--diff-filter=MDR','origin/main','--','evidence'],{cwd:root,encoding:'utf8'}).trim().split(/\r?\n/u).filter(Boolean)
   .map(line=>{const [status,file]=line.split('\t');return {status,path:file};});
+check(approvedCommunicationReceiptRepair(), 'communication core matches the ADR-0046 and ADR-0065 approval chain');
 // ADR-0064: architecture checks must run before the current evidence packet exists.
 // The final strict readiness gate separately verifies execution and review evidence.
 // Always require the current contract; removing its scope must not select legacy rules.

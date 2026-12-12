@@ -1,0 +1,10 @@
+✔ Card 42A parity: board list/item, multi-page cursors, follow, reminders, search, and single card query execution match legacy SQL (7237.567459ms)
+✔ 42A active board preserves revoked page keys ahead of a readable Ticket (864.2875ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 8260.406042

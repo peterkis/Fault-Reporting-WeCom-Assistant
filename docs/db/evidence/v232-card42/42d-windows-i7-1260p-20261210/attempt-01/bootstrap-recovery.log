@@ -1,0 +1,6 @@
+2026-12-10T11:38:53.1787023+08:00 First startup launched verified local PG18.4, but the Windows PowerShell pipe did not reach EOF after pg_ctl exited.
+PID=24352, PGDATA=D:\card42d\r-20261210-112630-i7\pg18-data-01, endpoint=127.0.0.1:55432, stage=pg_start; no tests or sampling started.
+From this point the first wrapper will finish its own cleanup.
+waiting for server to shut down.... done
+server stopped
+CONTROLLED_STOP_EXIT=0

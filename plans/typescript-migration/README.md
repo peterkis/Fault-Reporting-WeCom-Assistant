@@ -2,6 +2,12 @@
 
 ACTIVE_SELECTION: v3-p09
 
+## 当前 full 与构建（2026-12-12）
+
+[ADR-0064](../../adr/0064_yxx_current_readiness_scope_v3.md) 的 [v3 清单](../yxx-current-readiness-acceptance.v3.json)逐项登记 825 个当前入口，另 1 个历史入口单列。手动 full 把 Electron 与两个登录图形入口交给 Windows 原生任务，其余 822 个入口由 Linux 四片分担。两端结构检查通过后，`full-complete` 用 `verify-current-shards.mjs --with-windows` 对齐五份回执的提交、源码树、平台及逐文件结果，拒绝重复、遗漏和跳过。[卡 42D 主线记录](../../docs/db/evidence/v232-card42/README.md)保留当次基线。严格认证继续沿原合同单列。
+
+按 [ADR-0045 工程预算补充](../../adr/0045_versioned_current_readiness_scope.md)执行同一 gate 内的严格检查复用。两次构建均实际生成并验证制品，普通构建逐文件运行 `node --check`，子进程并发上限 2，批处理测试预算 360 秒。下文各日期的统计仅适用于相应历史对象。
+
 ## 当前普通 PR 策略（2026-11-03）
 
 普通 PR 从 [testing-policy.json](../testing-policy.json) 及 [pr-plan.mts](../../tools/ts-migration/pr-plan.mts) 按真实差异选检查，执行顺序见[验证规则](../../docs/agents/validation.md)。上面的唯一 `ACTIVE_SELECTION` 和下文旧 selection 保留历史/兼容用途，不再是普通 PR 的固定全集；不因旧名称或编号扩大当前义务。路由仍是入口、host、flags、资源的唯一库存；构建后复用 `runSelection` API，CLI 会先构建。手动 full/certify、历史对象及旧运行结果保持原合同，下文带日期的“普通 PR”表述属于当时记录。

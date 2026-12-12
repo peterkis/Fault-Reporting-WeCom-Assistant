@@ -1,0 +1,18 @@
+{
+  "attempt": "01",
+  "started_at": "2026-12-10T11:36:11.2034817+08:00",
+  "stage": "finished",
+  "init_exit": 0,
+  "start_exit": 0,
+  "postmaster_pid": null,
+  "build_exit": null,
+  "parity_exit": null,
+  "perf_exit": null,
+  "check_exit": null,
+  "check_output": null,
+  "output_name": null,
+  "error": "Cannot find path 'D:\\card42d\\r-20261210-112630-i7\\pg18-data-01\\postmaster.pid' because it does not exist.",
+  "cleanup": "stopped_or_never_started; listener_absent; owned_data_removed",
+  "cleanup_error": null,
+  "finished_at": "2026-12-10T11:38:53.8651982+08:00"
+}

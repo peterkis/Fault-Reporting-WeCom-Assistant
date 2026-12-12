@@ -77,6 +77,17 @@ App 内 `gatewayEnabled/senderEnabled=false`，不是发信角色。原轮次消
 
 配置检查不连接数据库或 Provider；实际启动沿 Runtime schema readiness 拒绝缺少迁移。先用仓库已有 `migrate-current-baseline`／各工作包 migrate 的 check/status 核对，再在获得数据库授权时使用其 apply。所需扩展包括 063_mvp_notifications_app_members、workbench-auth、ticket-self-handling、staff-completion、round-notifications（包含052）、manual-reports、reopen-rounds、bot-feedback、personal-read、follow（既有回执依赖，关注功能仍关闭）、supplement-follow-up、source-groups、conversation-delivery-commands，以及当前发布基线依次要求的 [075 工单终态时间](../../database/migrations/075_ticket_terminal_at.sql)、[076 外键索引](../../database/migrations/076_fk_indexes.sql) 和 [077 留存索引与时间契约](../../database/migrations/077_retention_and_time_contract.sql)（前置表迁移全部就绪后，先对 075 执行 `node .build/runtime/app/server/scripts/ticket-terminal-at-migrate.mjs --check` → `--apply` → `--check`，再按 `node .build/runtime/app/server/scripts/fk-indexes-migrate.mjs --check` → `--apply` → `--check` 与 `node .build/runtime/app/server/scripts/retention-and-time-contract-migrate.mjs --check` → `--apply` → `--check` 顺序对授权全量库执行并校验 checksum 与索引/函数结构）。启动命令保留只读 readiness 核验，不会补写迁移账本。
 
+### 升级顺序与角色 JIT（卡 42）
+
+以下是授权窗口内的操作说明。卡 42 的 CI、合并和[验收记录](../db/evidence/v232-card42/README.md)均不授权真实库变更。先确认 Peter 批准的实例、数据库、角色和窗口。备份可恢复的数据及原配置，核实恢复路径，暂停相关写入和自动重启。
+
+1. 先核对前置迁移及 074，再按本手册顺序逐项检查 075、076、077、078、079。075 依赖历史状态事件及关闭事实，回填不一致就停下查明原因。每步均使用同一已验证制品，执行前后检查回执与实际结构，只有检查确认待安装且授权包含该项才执行应用。默认运行时不会代装。
+2. 为应用角色记录 PostgreSQL 全局角色配置、指定库覆盖及新登录的 `SHOW jit` 原值。JIT 对短事务有额外的编译成本，可能超过单次看板查询本身。新连接目标为 `jit=off`。使用 `npm run db:role:settings -- --role <应用登录角色> --check` 查看，获批后才可使用同一入口的 `--apply`。
+3. **JIT 脚本修改整个登录角色的默认值，会影响该角色连接的其他库。** 共用角色须先核清影响并获得相应批准。指定库的覆盖可以优先于全局默认值。若返回 `PENDING`，先检查覆盖来源，暂停切换。下面的三个超时按角色和数据库单独配置。
+4. 下发后排空并重建 App、Worker 和 Gateway 的连接池，以应用身份重新连接到目标库，核对 JIT 和三个超时的实际值、只读 readiness 及看板读请求。已有连接不会自动获得新配置。
+
+回退时停止依赖新结构的进程和自动重启，按原值恢复角色配置并重建连接池。只有原先无全局 JIT 覆盖时才用 `--reset`，它会移除角色默认值，不能恢复自定义旧值。保留并核对库级覆盖。需要撤销迁移时单独审批，按 079、078、077、076、075 的逆序逐步验证依赖、可回退条件和结果，禁止手工删除索引或改写账本。
+
 ### 078 实时流尾索引
 
 安装 078 前，先等目标库上的其他 DDL 和维护任务结束；安装期间不要启动新任务。除已验证的场景外，078 不支持与其他 DDL 并发执行。

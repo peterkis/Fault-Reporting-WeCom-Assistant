@@ -1,0 +1,100 @@
+STARTED_AT=2026-12-10T11:27:58.8390647+08:00
+D_FREE_BYTES=11046739968
+REQUIRED_BYTES=10737418240
+WORK_ROOT=D:\card42d\r-20261210-112630-i7
+TARGET_HEAD=e1437deaaa95416541b405a406052bfdcc924386
+AC=true; POWER=balanced; PORT_55432_AVAILABLE_BEFORE_START=true
+CPU_SCOPE=local i7-1260P explicitly accepted by user
+CLONE_STARTED=2026-12-10T11:27:59.1717787+08:00
+CLONE_EXIT=0
+CHECKOUT_EXIT=0
+VERIFIED_HEAD=e1437deaaa95416541b405a406052bfdcc924386
+NPM_CI_STARTED=2026-12-10T11:35:39.5263434+08:00
+NPM_CI_EXIT=0
+NPM_CI_FINISHED=2026-12-10T11:36:06.9159597+08:00
+ATTEMPT=01 initdb 2026-12-10T11:36:12.7244383+08:00
+The files belonging to this database system will be owned by user "[local Windows account redacted]".
+This user must also own the server process.
+
+The database cluster will be initialized with locale "Chinese (Simplified)_China.936".
+The default text search configuration will be set to "simple".
+
+Data page checksums are enabled.
+
+initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+creating directory D:/card42d/r-20261210-112630-i7/pg18-data-01 ... ok
+creating subdirectories ... ok
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ... 100
+selecting default "shared_buffers" ... 128MB
+selecting default time zone ... Asia/Shanghai
+creating configuration files ... ok
+running bootstrap script ... ok
+performing post-bootstrap initialization ... ok
+syncing data to disk ... ok
+
+Success. You can now start the database server using:
+
+    ^"D^:^\Program^ Files^\PostgreSQL^\18^\bin^\pg^_ctl^" -D ^"D^:^\card42d^\r^-20261210^-112630^-i7^\pg18^-data^-01^" -l logfile start
+
+INITDB_EXIT=0
+ATTEMPT=01 pg_start 2026-12-10T11:36:19.5120043+08:00
+waiting for server to start.... done
+server started
+PG_START_EXIT=0
+RUN_ERROR=Cannot find path 'D:\card42d\r-20261210-112630-i7\pg18-data-01\postmaster.pid' because it does not exist.
+ATTEMPT=01 cleanup 2026-12-10T11:38:53.3035990+08:00
+PG_CLEANUP=stopped_or_never_started; listener_absent; owned_data_removed
+ATTEMPT=01 finished 2026-12-10T11:38:53.8664612+08:00
+SETUP_RETRY_STARTED=2026-12-10T11:39:49.6114793+08:00; prior owned instance stopped; same verified checkout and npm ci; fresh PGDATA; pg_ctl exit read from its own process
+ATTEMPT=01 initdb 2026-12-10T11:39:50.9022491+08:00
+The files belonging to this database system will be owned by user "[local Windows account redacted]".
+This user must also own the server process.
+
+The database cluster will be initialized with locale "Chinese (Simplified)_China.936".
+The default text search configuration will be set to "simple".
+
+Data page checksums are enabled.
+
+initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+creating directory D:/card42d/r-20261210-112630-i7/pg18-data-01-setup2 ... ok
+creating subdirectories ... ok
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ... 100
+selecting default "shared_buffers" ... 128MB
+selecting default time zone ... Asia/Shanghai
+creating configuration files ... ok
+running bootstrap script ... ok
+performing post-bootstrap initialization ... ok
+syncing data to disk ... ok
+
+Success. You can now start the database server using:
+
+    ^"D^:^\Program^ Files^\PostgreSQL^\18^\bin^\pg^_ctl^" -D ^"D^:^\card42d^\r^-20261210^-112630^-i7^\pg18^-data^-01^-setup2^" -l logfile start
+
+INITDB_EXIT=0
+ATTEMPT=01 pg_start 2026-12-10T11:39:56.4194968+08:00
+PG_START_EXIT=0
+OWNED_PG_PID=32756
+SERVER_IDENTITY={"version":"PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit","version_num":"180004","data_directory":"D:/card42d/r-20261210-112630-i7/pg18-data-01-setup2","port":55432,"address":"127.0.0.1","encoding":"UTF8","collation":"Chinese (Simplified)_China.936","ctype":"Chinese (Simplified)_China.936"}
+ATTEMPT=01 build 2026-12-10T11:39:57.6649912+08:00
+BUILD_EXIT=0
+ATTEMPT=01 parity 2026-12-10T11:41:52.9098512+08:00
+PARITY_EXIT=0
+ATTEMPT=01 ready_for_perf 2026-12-10T11:42:25.3875282+08:00
+ATTEMPT=01 perf 2026-12-10T11:42:45.5184283+08:00
+PERF_COMMAND=npm run perf:board -- --warmup 3 --iterations 100 --write-evidence docs/db/evidence/v232-card42/42d-perf-win-20261210114245-01
+PERF_EXIT=1
+ATTEMPT=01 evidence 2026-12-10T11:49:01.3283734+08:00
+Error: PERF_BOARD_INCOMPLETE_EVIDENCE:42a-explain-pending.txt
+    at checkEvidenceGeneration (file:///D:/card42d/r-20261210-112630-i7/repo/.build/runtime/app/server/scripts/perf-evidence-publication.mjs:16:19)
+    at runPerfBoard (file:///D:/card42d/r-20261210-112630-i7/repo/.build/runtime/app/server/scripts/perf-board.mjs:261:62)
+    at file:///D:/card42d/r-20261210-112630-i7/repo/.build/runtime/app/server/scripts/perf-board.mjs:521:5
+CHECK_EXIT=1
+EVIDENCE_FILE_COUNT=0
+ATTEMPT=01 cleanup 2026-12-10T11:49:01.9060559+08:00
+waiting for server to shut down.... done
+server stopped
+PG_STOP_EXIT=0
+PG_CLEANUP=stopped_or_never_started; listener_absent; owned_data_removed
+ATTEMPT=01 finished 2026-12-10T11:49:02.7689424+08:00

@@ -1,0 +1,189 @@
+{
+  "workflow": "TypeScript migration",
+  "mode": "full",
+  "run": "https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/actions/runs/48959256979",
+  "branch": "main",
+  "tested_head": "7c83cd8834dbd5898808014f84b6f5ccaf10182e",
+  "tree": "0912bda138c04be0b34a90ba22f77e557d8b9fea",
+  "acceptance_sha256": "c82223b7117b73edbdba4ae15ac47df3d6846691d0e4156d59f3ef4d8546333b",
+  "jobs": [
+    {
+      "name": "desktop-windows",
+      "id": 150584401475,
+      "conclusion": "success"
+    },
+    {
+      "name": "current shard (3/4)",
+      "id": 150584401566,
+      "conclusion": "success"
+    },
+    {
+      "name": "current shard (2/4)",
+      "id": 150584401641,
+      "conclusion": "success"
+    },
+    {
+      "name": "structure-tooling (ubuntu-latest)",
+      "id": 150584401674,
+      "conclusion": "success"
+    },
+    {
+      "name": "structure-tooling (windows-latest)",
+      "id": 150584401677,
+      "conclusion": "success"
+    },
+    {
+      "name": "current shard (1/4)",
+      "id": 150584401678,
+      "conclusion": "success"
+    },
+    {
+      "name": "current shard (4/4)",
+      "id": 150584401751,
+      "conclusion": "success"
+    },
+    {
+      "name": "full-complete",
+      "id": 150595953551,
+      "conclusion": "success"
+    }
+  ],
+  "artifacts": [
+    {
+      "name": "current-shard-1",
+      "id": 16611637378,
+      "size_in_bytes": 22399811,
+      "digest": "sha256:b9e2f8ff3c2a08fccb8050bd5c2d44158c43c3c9c5cfff472f7ef3c3a61189af"
+    },
+    {
+      "name": "current-shard-2",
+      "id": 16611618364,
+      "size_in_bytes": 21873260,
+      "digest": "sha256:83e503a5f18423b8b7121190375cd787db4a011cbe9c53d6d92b629b7ddefff1"
+    },
+    {
+      "name": "current-shard-3",
+      "id": 16611797691,
+      "size_in_bytes": 23893931,
+      "digest": "sha256:1249298653276293def7d854b47ff93e2f0b48ea869bf32778ff193a02549700"
+    },
+    {
+      "name": "current-shard-4",
+      "id": 16611594344,
+      "size_in_bytes": 24491928,
+      "digest": "sha256:48f6283695ffe9488fe5d201da29e83f23dde0193e87a9596021e623d99dc3dc"
+    },
+    {
+      "name": "current-shard-windows",
+      "id": 16611006499,
+      "size_in_bytes": 370243,
+      "digest": "sha256:ad38fe25a88ca8a9a1a55ec947cf306e75f9a0cd7b851e3bee24c2bb82c33615"
+    },
+    {
+      "name": "full-collection-48959256979",
+      "id": 16611718686,
+      "size_in_bytes": 271,
+      "digest": "sha256:b122705d0b78d318f338a66432d8d357d824a44122f124c697f210115eb69fd9"
+    }
+  ],
+  "summary_log_utc": "2026-12-12T10:24:19.3662933Z",
+  "collection": {
+    "status": "CURRENT_CI_SHARDS_COMPLETE",
+    "files": 825,
+    "counts": {
+      "tests": 4506,
+      "pass": 4506,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    "readiness": false
+  },
+  "entry_count_by_shard": {
+    "1": 206,
+    "2": 206,
+    "3": 205,
+    "4": 205,
+    "windows": 3
+  },
+  "selected_tap_counts": [
+    {
+      "shard": "1",
+      "path": "tests/card42a-board-query-parity.integration.test.mts",
+      "pass": 2,
+      "fail": 0,
+      "skipped": 0
+    },
+    {
+      "shard": "1",
+      "path": "tests/p2-g2-single-text-gold.integration.test.mjs",
+      "pass": 78,
+      "fail": 0,
+      "skipped": 0
+    },
+    {
+      "shard": "2",
+      "path": "tests/arch-006-rule-first-service-loop.test.mjs",
+      "pass": 9,
+      "fail": 0,
+      "skipped": 0
+    },
+    {
+      "shard": "2",
+      "path": "tests/yxx-current-evidence.test.mts",
+      "pass": 15,
+      "fail": 0,
+      "skipped": 0
+    },
+    {
+      "shard": "2",
+      "path": "tests/yxx-h5-read-batch.integration.test.mts",
+      "pass": 9,
+      "fail": 0,
+      "skipped": 0
+    },
+    {
+      "shard": "3",
+      "path": "tests/wbint-t17-manual-authority.browser.test.mts",
+      "pass": 1,
+      "fail": 0,
+      "skipped": 0
+    },
+    {
+      "shard": "3",
+      "path": "tests/yxx-h5-read-batch.test.mts",
+      "pass": 8,
+      "fail": 0,
+      "skipped": 0
+    },
+    {
+      "shard": "4",
+      "path": "tests/p2-012-client-contract-review.test.mjs",
+      "pass": 2,
+      "fail": 0,
+      "skipped": 0
+    },
+    {
+      "shard": "windows",
+      "path": "tests/pc-admin-electron.browser.test.mts",
+      "pass": 1,
+      "fail": 0,
+      "skipped": 0
+    },
+    {
+      "shard": "windows",
+      "path": "tests/workbench-desktop-session.browser.test.mts",
+      "pass": 26,
+      "fail": 0,
+      "skipped": 0
+    },
+    {
+      "shard": "windows",
+      "path": "tests/workbench-desktop-session.gpu.browser.test.mts",
+      "pass": 24,
+      "fail": 0,
+      "skipped": 0
+    }
+  ]
+}
