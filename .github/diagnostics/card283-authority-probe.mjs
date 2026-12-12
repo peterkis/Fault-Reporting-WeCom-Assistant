@@ -1,0 +1,28 @@
+import {registerHooks} from 'node:module';
+import {pathToFileURL} from 'node:url';
+import path from 'node:path';
+import {execFileSync} from 'node:child_process';
+const root=process.env.TS_MIGRATION_TEST_SOURCE_ROOT;
+const entry='tests/wbint-t38-authority.browser.test.mts';
+const variant=process.env.CARD283_AUTH_REVISION;
+const ts=(await import(pathToFileURL(path.join(root,'node_modules/typescript/lib/typescript.js')).href)).default;
+const readAt=rev=>execFileSync('git',['-C',root,'show',rev+':'+entry],{encoding:'utf8'});
+let source=variant==='old'?readAt('4dfe37095880258076d8bc67c8f88f622dae0906'):readAt('4fc9a23c57c03767beabc7c9067e441a9e73634f');
+const replace=(from,to)=>{if(!source.includes(from))throw Error('T38 diagnostic anchor missing: '+from);source=source.replace(from,to);};
+const click="await clickWorkbenchControl(browser,'.ds-note-actions button');";
+const prep=`await browser.evaluate(${JSON.stringify(`(()=>{for(const column of ['pending','active','handled'])for(const range of ['all','recent']){
+      const url=new URL('/api/workbench/board',location.href);url.searchParams.set('column',column);url.searchParams.set('range',range);
+      void fetch(url.href,{credentials:'same-origin',cache:'no-store'}).then(r=>r.arrayBuffer()).catch(()=>{});
+    }return true;})()`)});
+    await new Promise(resolve=>setTimeout(resolve,250));`;
+const ordering=process.env.CARD283_AUTH_ORDER;
+const firstClick=click+"await prepared(()=>held.some(item=>!item.response.destroyed&&isObjectRead(item.request)),'first real current-object GET did not arrive before replacement');console.log('T38_FIRST_OBJECT_AT_SERVER');";
+replace(click,(ordering==='replace-current'?firstClick+prep:ordering==='parallel-board'?prep:'')+click);
+const receipt="phase='revoked-bootstrap';";
+replace(receipt,"console.log('T38_ORDER_ACCEPTED',JSON.stringify({denials,posts,objectDenied:reads.some(x=>x.kind==='command-context'&&[401,403,404].includes(x.status)&&x.finished_ms!==null)}));"+receipt);
+const start="runtime.server.removeAllListeners('request');";
+replace(start,start+`runtime.server.prependListener('request',(request,response)=>{if(phase==='initial'||phase==='saving-draft'||request.method!=='GET')return;
+ const path=(request.url??'').split('?')[0];const kind=path==='/api/tickets/'+ticket.ticket.id?'object':path.includes('/workbench/board')?'board':path.includes('bootstrap')?'session':'other';const at=Math.round(performance.now()-started);console.log('T38_ORDER_HTTP',JSON.stringify({phase,kind,at}));
+ response.once('close',()=>console.log('T38_ORDER_HTTP_END',JSON.stringify({at,kind,finished:response.writableFinished,status:response.statusCode})));});`);
+const js=ts.transpileModule(source,{fileName:entry,compilerOptions:{target:ts.ScriptTarget.ES2023,module:ts.ModuleKind.ESNext}}).outputText;
+registerHooks({load(url,context,next){return url.endsWith('/tests/wbint-t38-authority.browser.test.mjs')?{format:'module',source:js,shortCircuit:true}:next(url,context);}});
