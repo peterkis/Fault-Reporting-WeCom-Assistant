@@ -49,3 +49,7 @@ Ubuntu 和 Windows 尚未取证，留给 PR 的 Windows 路由或下一次 full�
 ## 决策状态更新
 
 第 3 轮独立审查通过后，编排会话按 Peter 事先同意（2026-12-11），把 ADR-0064 改为 Accepted。上文第 1 轮记录中的“决策状态为 Proposed”保留原样，作为当时的状态。
+
+## 2026-12-12 主线补充验证
+
+[正式 full 的五份回执](../v232-card42/README.md)对应 `7c83cd88`。[#281](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/pull/281) 合并后，Ubuntu、Windows 两项 structure-tooling 均通过，无参检查为 `STRUCTURE_VALID_NOT_READY`、ADR-0064，`live_authorized=false`。当前清单的 825 个入口由四个 Linux 分片和一个 Windows 分片实际执行。历史映射拒绝用例保持有效，严格认证仍需 [#282](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/issues/282) 的后继证据。

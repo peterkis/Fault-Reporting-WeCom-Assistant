@@ -1,0 +1,50 @@
+-- run_id=c1ba42da-4611-41ee-a9c6-fe6905117af3
+Run: p2_015_perfboard_1ecb3ef5_58ef_41a2_add2_0a1d0449d833 | Gated outcome: PASS
+PostgreSQL Version: PostgreSQL 18.6 (Homebrew) on aarch64-apple-darwin25.6.0, compiled by Apple clang version 21.0.0 (clang-2100.3.34.2), 64-bit
+Read profile: HUMAN_WORKBENCH_OPTIONS, search enabled, synthetic session, personalRead=true; features={"manual":true,"manualReview":true,"supplements":true,"sourceGroups":true,"follow":false,"schedules":false}
+Dataset (synthetic 「（合成）」, actual row counts): service_intake=56000, ticket=50400 (COMPLETED=46667, DISMISSED=3356, IN_PROGRESS=25, QUEUED=35, RESOLVED=317), ticket_event=302235, closure_record=3356, journeys=56000, origin_legs=56000, resolved_profiles=56000, reviews=11200, pending_reviews=22, linked_reviews=10068, seed_ms=20244.5
+Warmup=3, Iterations=100, jit=off (database setting, verified on the timed connections), search principals rotated=16
+
+Scenario                     Rows   Min(ms)   P50(ms)   P95(ms)   Max(ms)
+pending_p1                     50     27.88     30.69     32.25     34.69
+active_p1                      25     18.41     20.72     23.01     24.75
+handled_recent_p1              50     40.06     42.93      45.8     49.74
+handled_all_p1                 50     56.05     58.13     59.81     85.13
+handled_all_p2                 50     56.25     58.93     60.04     61.86
+item_ticket                     1      6.54      7.95      9.67     10.04
+search_handled_recent          50      52.1     55.26     56.33     56.82
+search_text_recent             50     68.69      70.8     72.47     73.06
+Informational (not asserted):
+search_text_all                50    555.31    562.49    576.11    579.87
+
+Informational plan findings (not asserted): search_text_all-stmt-17: PERF_BOARD_HIGH_LOOPS:search_text_all-stmt-17:Aggregate::loops=56000
+Single-pass ticket scans (1 loop; allowed): search_text_all-stmt-17:examined=50400
+pending_p1 max reads/request=16
+pending_p1 P95 request dominant read: 9.57ms pending_p1-stmt-03 WITH final_clock AS MATERIALIZED ( SELECT now_epoch,platform.local_from_epoch_ms(now_epoch) AS n
+  EXPLAIN execution: pending_p1-stmt-01=0.017ms, pending_p1-stmt-02=0.013ms, pending_p1-stmt-03=7.728ms, pending_p1-stmt-04=0.283ms, pending_p1-stmt-05=0.002ms, pending_p1-stmt-06=0.016ms, pending_p1-stmt-07=0.701ms, pending_p1-stmt-08=0.003ms, pending_p1-stmt-09=0.004ms, pending_p1-stmt-10=0.017ms, pending_p1-stmt-11=0.472ms, pending_p1-stmt-12=0.002ms, pending_p1-stmt-13=0.013ms, pending_p1-stmt-14=2.479ms, pending_p1-stmt-15=0.011ms, pending_p1-stmt-16=3.294ms
+active_p1 max reads/request=16
+active_p1 P95 request dominant read: 4.83ms active_p1-stmt-16 WITH final_clock AS MATERIALIZED ( SELECT now_epoch,platform.local_from_epoch_ms(now_epoch) AS n
+  EXPLAIN execution: active_p1-stmt-01=0.013ms, active_p1-stmt-02=0.009ms, active_p1-stmt-03=0.722ms, active_p1-stmt-04=0.145ms, active_p1-stmt-05=0.002ms, active_p1-stmt-06=0.015ms, active_p1-stmt-07=0.682ms, active_p1-stmt-08=0.002ms, active_p1-stmt-09=0.004ms, active_p1-stmt-10=0.013ms, active_p1-stmt-11=0.347ms, active_p1-stmt-12=0.002ms, active_p1-stmt-13=0.012ms, active_p1-stmt-14=1.617ms, active_p1-stmt-15=0.013ms, active_p1-stmt-16=2.129ms
+handled_recent_p1 max reads/request=16
+handled_recent_p1 P95 request dominant read: 15.12ms handled_recent_p1-stmt-16 WITH final_clock AS MATERIALIZED ( SELECT now_epoch,platform.local_from_epoch_ms(now_epoch) AS n
+  EXPLAIN execution: handled_recent_p1-stmt-01=0.012ms, handled_recent_p1-stmt-02=0.009ms, handled_recent_p1-stmt-03=8.511ms, handled_recent_p1-stmt-04=0.288ms, handled_recent_p1-stmt-05=0.002ms, handled_recent_p1-stmt-06=0.015ms, handled_recent_p1-stmt-07=0.674ms, handled_recent_p1-stmt-08=0.002ms, handled_recent_p1-stmt-09=0.004ms, handled_recent_p1-stmt-10=0.013ms, handled_recent_p1-stmt-11=0.721ms, handled_recent_p1-stmt-12=0.002ms, handled_recent_p1-stmt-13=0.012ms, handled_recent_p1-stmt-14=2.944ms, handled_recent_p1-stmt-15=0.012ms, handled_recent_p1-stmt-16=9.973ms
+handled_all_p1 max reads/request=16
+handled_all_p1 P95 request dominant read: 34.70ms handled_all_p1-stmt-16 WITH final_clock AS MATERIALIZED ( SELECT now_epoch,platform.local_from_epoch_ms(now_epoch) AS n
+  EXPLAIN execution: handled_all_p1-stmt-01=0.014ms, handled_all_p1-stmt-02=0.009ms, handled_all_p1-stmt-03=2.294ms, handled_all_p1-stmt-04=0.283ms, handled_all_p1-stmt-05=0.002ms, handled_all_p1-stmt-06=0.017ms, handled_all_p1-stmt-07=0.681ms, handled_all_p1-stmt-08=0.002ms, handled_all_p1-stmt-09=0.004ms, handled_all_p1-stmt-10=0.012ms, handled_all_p1-stmt-11=0.675ms, handled_all_p1-stmt-12=0.002ms, handled_all_p1-stmt-13=0.011ms, handled_all_p1-stmt-14=2.832ms, handled_all_p1-stmt-15=0.012ms, handled_all_p1-stmt-16=33.951ms
+handled_all_p2 max reads/request=16
+handled_all_p2 P95 request dominant read: 35.40ms handled_all_p2-stmt-16 WITH final_clock AS MATERIALIZED ( SELECT now_epoch,platform.local_from_epoch_ms(now_epoch) AS n
+  EXPLAIN execution: handled_all_p2-stmt-01=0.023ms, handled_all_p2-stmt-02=0.012ms, handled_all_p2-stmt-03=2.475ms, handled_all_p2-stmt-04=0.288ms, handled_all_p2-stmt-05=0.002ms, handled_all_p2-stmt-06=0.015ms, handled_all_p2-stmt-07=0.702ms, handled_all_p2-stmt-08=0.002ms, handled_all_p2-stmt-09=0.003ms, handled_all_p2-stmt-10=0.013ms, handled_all_p2-stmt-11=0.71ms, handled_all_p2-stmt-12=0.002ms, handled_all_p2-stmt-13=0.012ms, handled_all_p2-stmt-14=2.986ms, handled_all_p2-stmt-15=0.013ms, handled_all_p2-stmt-16=32.935ms
+item_ticket max reads/request=10
+item_ticket P95 request dominant read: 2.09ms item_ticket-stmt-10 SELECT t.id::text,summary.pending AS has_pending_supplements FROM jsonb_to_recordset($1::jsonb)
+  EXPLAIN execution: item_ticket-stmt-01=0.015ms, item_ticket-stmt-02=0.116ms, item_ticket-stmt-03=0.041ms, item_ticket-stmt-04=0.002ms, item_ticket-stmt-05=0.014ms, item_ticket-stmt-06=0.685ms, item_ticket-stmt-07=0.003ms, item_ticket-stmt-08=0.004ms, item_ticket-stmt-09=0.013ms, item_ticket-stmt-10=0.074ms
+search_handled_recent max reads/request=29
+search_handled_recent P95 request dominant read: 14.30ms search_handled_recent-stmt-39 WITH final_clock AS MATERIALIZED ( SELECT now_epoch,platform.local_from_epoch_ms(now_epoch) AS n
+  EXPLAIN execution: search_handled_recent-stmt-01=0.011ms, search_handled_recent-stmt-07=0.012ms, search_handled_recent-stmt-08=0.004ms, search_handled_recent-stmt-09=0.003ms, search_handled_recent-stmt-10=0.008ms, search_handled_recent-stmt-11=0.003ms, search_handled_recent-stmt-12=0.002ms, search_handled_recent-stmt-13=0.014ms, search_handled_recent-stmt-14=0.669ms, search_handled_recent-stmt-15=0.002ms, search_handled_recent-stmt-16=0.004ms, search_handled_recent-stmt-17=3.651ms, search_handled_recent-stmt-18=1.482ms, search_handled_recent-stmt-20=0.28ms, search_handled_recent-stmt-21=0.002ms, search_handled_recent-stmt-22=0.014ms, search_handled_recent-stmt-23=0.683ms, search_handled_recent-stmt-24=0.002ms, search_handled_recent-stmt-25=0.004ms, search_handled_recent-stmt-26=0.013ms, search_handled_recent-stmt-27=0.673ms, search_handled_recent-stmt-28=0.002ms, search_handled_recent-stmt-29=0.011ms, search_handled_recent-stmt-30=2.938ms, search_handled_recent-stmt-31=0.013ms, search_handled_recent-stmt-32=3.334ms, search_handled_recent-stmt-37=0.012ms, search_handled_recent-stmt-38=0.004ms, search_handled_recent-stmt-39=3.261ms
+search_text_recent max reads/request=29
+search_text_recent P95 request dominant read: 22.56ms search_text_recent-stmt-17 WITH candidate_keys AS ( (SELECT 'ticket'::text AS kind,t.id,t.source_intake_id AS intake_id,t.t
+  EXPLAIN execution: search_text_recent-stmt-01=0.013ms, search_text_recent-stmt-07=0.013ms, search_text_recent-stmt-08=0.004ms, search_text_recent-stmt-09=0.004ms, search_text_recent-stmt-10=0.008ms, search_text_recent-stmt-11=0.002ms, search_text_recent-stmt-12=0.001ms, search_text_recent-stmt-13=0.013ms, search_text_recent-stmt-14=0.678ms, search_text_recent-stmt-15=0.002ms, search_text_recent-stmt-16=0.003ms, search_text_recent-stmt-17=17.277ms, search_text_recent-stmt-18=1.437ms, search_text_recent-stmt-20=0.298ms, search_text_recent-stmt-21=0.001ms, search_text_recent-stmt-22=0.014ms, search_text_recent-stmt-23=0.688ms, search_text_recent-stmt-24=0.002ms, search_text_recent-stmt-25=0.004ms, search_text_recent-stmt-26=0.013ms, search_text_recent-stmt-27=0.643ms, search_text_recent-stmt-28=0.002ms, search_text_recent-stmt-29=0.013ms, search_text_recent-stmt-30=3.133ms, search_text_recent-stmt-31=0.013ms, search_text_recent-stmt-32=3.466ms, search_text_recent-stmt-37=0.014ms, search_text_recent-stmt-38=0.004ms, search_text_recent-stmt-39=3.429ms
+search_text_all max reads/request=29
+search_text_all P95 request dominant read: 526.11ms search_text_all-stmt-17 WITH candidate_keys AS ( (SELECT 'ticket'::text AS kind,t.id,t.source_intake_id AS intake_id,t.t
+  EXPLAIN execution: search_text_all-stmt-01=0.014ms, search_text_all-stmt-07=0.012ms, search_text_all-stmt-08=0.004ms, search_text_all-stmt-09=0.004ms, search_text_all-stmt-10=0.008ms, search_text_all-stmt-11=0.003ms, search_text_all-stmt-12=0.001ms, search_text_all-stmt-13=0.013ms, search_text_all-stmt-14=0.693ms, search_text_all-stmt-15=0.002ms, search_text_all-stmt-16=0.004ms, search_text_all-stmt-17=576.535ms, search_text_all-stmt-18=1.527ms, search_text_all-stmt-20=0.313ms, search_text_all-stmt-21=0.002ms, search_text_all-stmt-22=0.016ms, search_text_all-stmt-23=0.704ms, search_text_all-stmt-24=0.002ms, search_text_all-stmt-25=0.004ms, search_text_all-stmt-26=0.013ms, search_text_all-stmt-27=0.714ms, search_text_all-stmt-28=0.002ms, search_text_all-stmt-29=0.013ms, search_text_all-stmt-30=3.384ms, search_text_all-stmt-31=0.013ms, search_text_all-stmt-32=3.48ms, search_text_all-stmt-37=0.014ms, search_text_all-stmt-38=0.004ms, search_text_all-stmt-39=3.5ms
+Gated failures: none
+Assertions: every asserted P95 < 100ms and at most 75ms for margin; no repeated ticket Seq Scan; no ticket node with >= 1000 loops; no node with >= 50000 loops; ZERO JIT functions.

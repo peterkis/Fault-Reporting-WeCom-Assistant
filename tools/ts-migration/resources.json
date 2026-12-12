@@ -46,6 +46,7 @@
     "contracts/communication_delivery.schema.json",
     "contracts/communication_internal_note_command.schema.json",
     "contracts/communication_lock_order_repair.v1.json",
+    "contracts/communication_lock_order_repair.v2.json",
     "contracts/communication_message.schema.json",
     "contracts/communication_system_notification.schema.json",
     "contracts/conversation_assignment.schema.json",

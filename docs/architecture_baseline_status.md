@@ -1,5 +1,7 @@
 # Architecture Baseline Status
 
+2026-12-12　[卡 42 验收](db/evidence/v232-card42/README.md)记录人工工作台 075～079 的索引、终态时间、锁序与重试语义。主线 `7c83cd88` 的 full 通过 825 个当前入口、4,506 个用例。Windows i7 参考机性能仍有已接受的超限项。[ADR-0065](../adr/0065_scoped_communication_receipt_rollback_repair.md) 单独校验回执变更。真实库、发送和部署仍须具名授权。
+
 2026-12-11 YXX当前就绪检查按[ADR-0064](../adr/0064_yxx_current_readiness_scope_v3.md)固定第三版范围（62个SQL，main `72800381`），接替[ADR-0045](../adr/0045_versioned_current_readiness_scope.md)的49文件v2；v1、v2合同与历史证据逐字节保留，仅作前身诊断。自080起新增迁移的卡同时交付下一版scope。当前结果为结构有效、未就绪，`live_authorized=false`；严格认证后继证据另见[Issue 282](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/issues/282)，不代表现场授权或Gate批准。
 
 2026-11-03 前向交付规则按 [ADR-0053](../adr/0053_mvp_delivery_and_test_policy.md) 收敛到[人工首版](../plans/mvp-release-simplification/README.md)：报修、人工处理、本人结果与必要通知。完整 P2/P3 是阶段路线，历史任务不自动增加当前前置；业务安全底线、当前阶段文件及下文旧日期事实保持。不代表人工首版已验收或获准部署。

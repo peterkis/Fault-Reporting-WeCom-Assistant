@@ -6,10 +6,10 @@ dev8 后，编排方在 PostgreSQL 18.6 上用同一份合成数据（「（合�
 
 ## 旧实现从哪里来
 
-旧实现不是手写的“近似 SQL”，而是 `5bc972fb` 上这 10 个模块的原样拷贝：[tests/fixtures/card42a-legacy/](../../../../tests/fixtures/card42a-legacy/)。拷贝只改写了相对 import 路径，使其能在当前仓库里解析；每个文件头部都有说明。这些模块在 `5bc972fb` 与当前合并基线 main `1dfcdb08` 之间没有改动（`git diff 5bc972fb 1dfcdb08` 为空），因此拷贝仍等同于 main 的现行实现。被拷贝的模块：
+旧侧取自 `5bc972fb` 的 11 个模块。每个文件头部标明来源，相对 import 路径适配夹具目录。这些模块从 `5bc972fb` 到当时的合并基线 `1dfcdb08` 没有改动。42D 核对了全部 11 份拷贝；其中的区别仅为来源注释与相对导入路径。[旧实现夹具](../../../../tests/fixtures/card42a-legacy/)
 
 - `web01-workbench-query`、`workbench-card-projections`、`workbench-search`、`workbench-follow`、`workbench-reminders`
-- `workbench-source-groups`、`workbench-supplement-follow-up`、`workbench-actor-avatars`、`workbench-attachments`、`workbench-web-report`
+- `workbench-source-groups`、`workbench-supplement-follow-up`、`workbench-actor-avatars`、`workbench-attachments`、`workbench-web-report`、`p2-016-manual-review-facade`
 
 旧卡片投影从 `service-closure-records` 引用关闭原因词表，旧单卡查询从 `ticket-reporter-profiles` 引用报修人资料读取函数。关闭记录的写入路径由 075 与写路径测试另行覆盖。
 

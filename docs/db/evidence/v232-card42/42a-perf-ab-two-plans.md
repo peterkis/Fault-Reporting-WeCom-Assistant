@@ -1,6 +1,6 @@
 # 42A `search_text_recent` 交替 A/B 与双计划记录
 
-本文件记录 `perf:board` 在 `search_text_recent` 上的交替 A/B 复测，说明 75 ms 余量为何偶尔失败。同目录归档证据为本文第 3 组的 run 0（`run_id=c1e67020-63dd-4405-ab56-4c8143b84c9a`）。
+本文件记录 `perf:board` 在 `search_text_recent` 上的交替 A/B 复测，说明 75 ms 余量为何偶尔失败。第 3 组 run 0（`run_id=c1e67020-63dd-4405-ab56-4c8143b84c9a`）保存在提交 `019a8821`。同目录现存的 42A 摘要是索引顺序修正后的 `e9b23778`。[42A 压测原文](42a-perf-board.txt)
 
 所有运行均在同一台本地机器上进行：PostgreSQL 18.6 (Homebrew)，每次计时 100 次。被测版本为：
 

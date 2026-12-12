@@ -1,0 +1,209 @@
+Card 42D · local selection preflight only · e1437deaaa95416541b405a406052bfdcc924386
+Node v24.18.0 / plans/yxx-current-readiness-acceptance.v2.json / plans/typescript-migration/test-routing.json
+current_files=741 historical_registered_files=1 routing.entries=825
+Only in routing=100; only in current+historical contract=17
+currentSelection(root, 1/4) -> ERR_ASSERTION deepStrictEqual (contract paths vs routing paths); no selection returned
+currentSelection(root, 2/4) -> ERR_ASSERTION deepStrictEqual (contract paths vs routing paths); no selection returned
+currentSelection(root, 3/4) -> ERR_ASSERTION deepStrictEqual (contract paths vs routing paths); no selection returned
+currentSelection(root, 4/4) -> ERR_ASSERTION deepStrictEqual (contract paths vs routing paths); no selection returned
+tests/pc-admin-card36a-motion.browser.test.mts  current_files=false  registered=true  browser=true  database=false
+tests/pc-admin-card36b-motion.browser.test.mts  current_files=false  registered=true  browser=true  database=true
+tests/pc-admin-card36c-motion.browser.test.mts  current_files=false  registered=true  browser=true  database=true
+tests/pc-admin-card37a-motion.browser.test.mts  current_files=false  registered=true  browser=true  database=true
+tests/pc-admin-card37a-optimistic.browser.test.mts  current_files=false  registered=true  browser=true  database=true
+tests/pc-admin-card37a-recovery.browser.test.mts  current_files=false  registered=true  browser=true  database=true
+tests/pc-admin-card37a-store.test.mts  current_files=false  registered=true  browser=false  database=false
+tests/pc-admin-card37b-keys.browser.test.mts  current_files=false  registered=true  browser=true  database=true
+tests/pc-admin-card37b-pauses.browser.test.mts  current_files=false  registered=true  browser=true  database=true
+tests/pc-admin-card37b-recovery.browser.test.mts  current_files=false  registered=true  browser=true  database=true
+tests/pc-admin-card37b-shortcuts.test.mts  current_files=false  registered=true  browser=false  database=false
+tests/pc-admin-card37b-surfaces.browser.test.mts  current_files=false  registered=true  browser=true  database=true
+tests/pc-admin-card37c-hovercard.browser.test.mts  current_files=false  registered=true  browser=true  database=true
+tests/pc-admin-card37c-people-profile.integration.test.mts  current_files=false  registered=true  browser=false  database=true
+tests/pc-admin-card39a-ring-room.browser.test.mts  current_files=false  registered=true  browser=true  database=true
+tests/pc-admin-card39b-arrival.browser.test.mts  current_files=false  registered=true  browser=true  database=true
+tests/pc-admin-card39c-bridge.test.mts  current_files=false  registered=true  browser=false  database=false
+tests/pc-admin-card39c-owner.browser.test.mts  current_files=false  registered=true  browser=true  database=true
+UI suites=18 browser=14 source files for card38=0
+Additional tests/card42* in routing=18 in current_files=0
+
+Round 2 · local selection after repair · uncommitted changes on e1437deaaa95416541b405a406052bfdcc924386
+Failed CI run 48245572358 used the original contract recorded above.
+ADR-0045 acceptance SHA-256 (UTF-8/LF)
+  before  c1a6999311df2f44fd2d036163515d531b035ce97c895fe77c8451ef97cdd6b7
+  after   c04dc90d3546b28fe7988eda78f29c755638371215ec3cadb1efb54361f65e68
+Only current_files changed. The historical path, head, base, strict command and regressions match the base contract.
+current_files 741 + 100 - 17 = 824. With the separate historical obligation, the registry accounts for 825.
+
+Added to current_files (100). Each path is active in routing and was missing from the prior list.
+The commit beside each path added it to routing.entries.
++ tests/card37a-notification-undo-window.integration.test.mts  e7c19d5c
++ tests/card37a-notification-undo-window.test.mts  e7c19d5c
++ tests/card42a-board-query-parity.integration.test.mts  44f3eda6
++ tests/card42a-reminder-grant.integration.test.mts  653e6258
++ tests/card42a-sql-contract.test.mts  44f3eda6
++ tests/card42b-for-share.integration.test.mts  27a642b8
++ tests/card42b-realtime-stream-lock.integration.test.mts  49861856
++ tests/card42b-role-timeouts.integration.test.mts  5fe92be2
++ tests/card42b-s2b1-transient-boundary.integration.test.mts  5cbfe639
++ tests/card42b-s2b2-receipt-writers.integration.test.mts  10f9227c
++ tests/card42b-s2b3-enrichment-read.integration.test.mts  156c0b22
++ tests/card42b-s2b3-enrichment-read.test.mts  156c0b22
++ tests/card42b-s2b4-bootstrap-login-ref.integration.test.mts  abf4abc3
++ tests/card42b-s2b4-client-retry.browser.test.mts  abf4abc3
++ tests/card42b-s2b4-client-retry.test.mts  abf4abc3
++ tests/card42b-s2b5-read-inputs.integration.test.mts  acec3a77
++ tests/card42b-s2b5-read-inputs.test.mts  acec3a77
++ tests/card42b-s2b5-role-proof.integration.test.mts  acec3a77
++ tests/card42c-fk-index-audit.test.mts  abdfe0c6
++ tests/card42c-retention-cleanup-skeleton.test.mts  abdfe0c6
++ tests/completion-dismissal-migration.integration.test.mts  4146d73f
++ tests/fk-indexes-migration.integration.test.mts  abdfe0c6
++ tests/notification-vocabulary-migration.integration.test.mts  fc85474b
++ tests/pc-admin-card12-review.browser.test.mts  108e89d0
++ tests/pc-admin-card12.browser.test.mts  c1286726
++ tests/pc-admin-card13.browser.test.mts  342b535a
++ tests/pc-admin-card16-arrivals.browser.test.mts  f2f12da9
++ tests/pc-admin-card16.browser.test.mts  f2f12da9
++ tests/pc-admin-card29.browser.test.mts  7e961078
++ tests/pc-admin-card30b.browser.test.mts  b6d2d163
++ tests/pc-admin-card31.browser.test.mts  cd10a884
++ tests/pc-admin-card32a.browser.test.mts  de9c4b09
++ tests/pc-admin-card32b.browser.test.mts  02dbc25d
++ tests/pc-admin-card32c-d.browser.test.mts  4146d73f
++ tests/pc-admin-card32d-toast.browser.test.mts  bd8c54cf
++ tests/pc-admin-card34a-toast-modal.browser.test.mts  805eae5d
++ tests/pc-admin-card34b-detail.browser.test.mts  fd3ad84d
++ tests/pc-admin-card34c-copy.browser.test.mts  68b67270
++ tests/pc-admin-card35a-states.browser.test.mts  6e4a59b1
++ tests/pc-admin-card35c-states.browser.test.mts  6a9db799
++ tests/pc-admin-card36a-motion.browser.test.mts  bfeb7251
++ tests/pc-admin-card36b-motion.browser.test.mts  4bfa2876
++ tests/pc-admin-card36c-motion.browser.test.mts  98ac791f
++ tests/pc-admin-card37a-motion.browser.test.mts  834c3979
++ tests/pc-admin-card37a-optimistic.browser.test.mts  e7c19d5c
++ tests/pc-admin-card37a-recovery.browser.test.mts  834c3979
++ tests/pc-admin-card37a-store.test.mts  e7c19d5c
++ tests/pc-admin-card37b-keys.browser.test.mts  f4d63bb7
++ tests/pc-admin-card37b-pauses.browser.test.mts  f4d63bb7
++ tests/pc-admin-card37b-recovery.browser.test.mts  f4d63bb7
++ tests/pc-admin-card37b-shortcuts.test.mts  be2a80c5
++ tests/pc-admin-card37b-surfaces.browser.test.mts  f4d63bb7
++ tests/pc-admin-card37c-hovercard.browser.test.mts  e7c4a71f
++ tests/pc-admin-card37c-people-profile.integration.test.mts  e7c4a71f
++ tests/pc-admin-card39a-ring-room.browser.test.mts  a1b28ec1
++ tests/pc-admin-card39b-arrival.browser.test.mts  599b439b
++ tests/pc-admin-card39c-bridge.test.mts  51937248
++ tests/pc-admin-card39c-owner.browser.test.mts  51937248
++ tests/pc-admin-copy-terms.test.mts  68b67270
++ tests/pc-admin-design-foundation.test.mts  60641bbb
++ tests/pc-admin-electron.browser.test.mts  3da6a783
++ tests/pc-admin-legacy-retirement.browser.test.mts  36fa800a
++ tests/pc-admin-motion-policy.test.mts  bfeb7251
++ tests/pc-admin-motion-tools.test.mts  bfeb7251
++ tests/pc-admin-navigation-guard.test.mts  45039ad1
++ tests/pc-admin-presence-store.test.mts  7ffdfab1
++ tests/pc-admin-toast-policy.test.mts  bd8c54cf
++ tests/readiness-cost-drift.integration.test.mts  0c8bc927
++ tests/retention-and-time-contract-migration.integration.test.mts  abdfe0c6
++ tests/skip-locked-claims-migration.integration.test.mts  74e653a1
++ tests/system-closure-restore-migration.integration.test.mts  9c1e83dc
++ tests/t25-h5-member-card.integration.test.mts  c1492d44
++ tests/ticket-reporter-profiles.test.mts  3da6a783
++ tests/ticket-terminal-at-migration.integration.test.mts  44f3eda6
++ tests/transient-storage-failure.test.mts  5cbfe639
++ tests/visual-regression.test.mts  7ea9e17c
++ tests/wbint-t39-activity-batch-view.integration.test.mts  6591f1e0
++ tests/wbint-t39-activity-batch-view.test.mts  6591f1e0
++ tests/wbint-t39-activity-hint-throttle.test.mts  6591f1e0
++ tests/wbint-t39-online-colleagues.test.mts  cd10a884
++ tests/wbint-t39-online-session.integration.test.mts  ff631498
++ tests/web01-closed-range.browser.test.mts  3da6a783
++ tests/workbench-activity-actors.browser.test.mts  3da6a783
++ tests/workbench-activity-actors.test.mts  3da6a783
++ tests/workbench-activity-time.test.mts  3da6a783
++ tests/workbench-actor-avatars.test.mts  c38f746b
++ tests/workbench-desktop-session-auth.browser.test.mts  3b96789e
++ tests/workbench-desktop-session-logout.browser.test.mts  3b96789e
++ tests/workbench-desktop-session.browser.test.mts  3da6a783
++ tests/workbench-desktop-session.gpu.browser.test.mts  a55bc1d3
++ tests/workbench-detail-media.browser.test.mts  c38f746b
++ tests/workbench-detail-restructure.browser.test.mts  3da6a783
++ tests/workbench-media-compression.integration.test.mts  c38f746b
++ tests/workbench-media-compression.test.mts  c38f746b
++ tests/workbench-media-employee-read.browser.test.mts  bc8e2615
++ tests/workbench-media-employee-read.integration.test.mts  bc8e2615
++ tests/workbench-reported-time.integration.test.mts  3da6a783
++ tests/workbench-startup.browser.test.mts  11c21c9e
++ tests/workbench-toast-feedback.browser.test.mts  3da6a783
++ tests/yxx-catalog-successors.test.mts  3ed75959
+
+Removed from current_files (17). Source decisions: plans/pc-admin-design-v21/legacy-{workbench,h5}-retirement.md.
+- tests/p2-006-workbench-browser.test.mjs  #145 36fa800a, retired_entries: legacy green PC UI
+- tests/p2-012-workbench-browser.test.mjs  #145 36fa800a, retired_entries: legacy green PC UI
+- tests/p2-016-ticket-browser.integration.test.mjs  #145 36fa800a, retired_entries: legacy green PC UI
+- tests/p2-016-workbench-browser.test.mjs  #145 36fa800a, retired_entries: legacy green PC UI
+- tests/p2-g2-command-outcome-browser.test.mjs  #145 36fa800a, retired_entries: legacy green PC UI
+- tests/p2-g2-responsibility-browser.integration.test.mjs  #145 36fa800a, retired_entries: legacy green PC UI
+- tests/p2-g2-review-real-browser.integration.test.mjs  #145 36fa800a, retired_entries: legacy green PC UI
+- tests/p2-g2-service-loop-browser.integration.test.mjs  #145 36fa800a, retired_entries: legacy green PC UI
+- tests/t20-feedback-first.browser.test.mts  #179 c1492d44, V1 feedback DOM retired; current H5 feedback and Ticket transitions covered
+- tests/t20-feedback-recovery-first.browser.test.mts  #179 c1492d44, V1-only draft recovery retired; server receipt/idempotency coverage retained
+- tests/t20-feedback-unknown.browser.test.mts  #179 c1492d44, V1 fixture retired; current H5 feedback and same-UUID receipt recovery covered
+- tests/t20-member-privacy-store.browser.test.mts  #179 c1492d44, V1 encrypted client journal retired; Bot and logout coverage retained
+- tests/t25-h5-member-card.browser.test.mts  #179 c1492d44, browser fixture rewritten as tests/t25-h5-member-card.integration.test.mts (HTTP/PG)
+- tests/yxx-ss-007-native-ui-acceptance.browser.test.mjs  #179 c1492d44, retired_entries: legacy V1 H5 fixture replay
+- tests/yxx-ss-007-native-ui.browser.test.mjs  #179 c1492d44, retired_entries: legacy V1 H5 fixture replay
+- tests/yxx-ss-009-browser.integration.test.mjs  #179 c1492d44, retired_entries: legacy V1 H5 fixture replay
+- tests/yxx-ss-010-browser.integration.test.mjs  #179 c1492d44, retired_entries: legacy V1 H5 fixture replay
+
+Selection-only proof · Node 24.18.0 on macOS
+shard   files  pc-admin 36A–39C  tests/card42*
+1/4       206                 4              5
+2/4       206                 4              5
+3/4       206                 5              4
+4/4       206                 5              4
+union     824                18             18
+Duplicate paths 0. Missing or extra current paths 0. Historical paths in union 0.
+
+node --input-type=module - <<'NODE'
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {currentAcceptance, currentSelection} from './.build/tools/current-acceptance.mjs';
+const root = process.cwd(), plan = currentAcceptance(root);
+const rows = JSON.parse(readFileSync('plans/typescript-migration/test-routing.json', 'utf8')).entries;
+const current = rows.map(r => r.path).filter(p => !plan.historical_registered_files.includes(p)).sort();
+const shards = ['1/4', '2/4', '3/4', '4/4'].map(id => currentSelection(root, id).entries.map(e => e.path));
+const all = shards.flat();
+assert.deepEqual(shards.map(files => files.length), [206, 206, 206, 206]);
+assert.equal(new Set(all).size, all.length);
+assert.deepEqual([...all].sort(), current);
+assert.deepEqual(current, plan.current_files);
+console.table(shards.map((s,i) => ({shard: i+1, files: s.length, ui: s.filter(p => /^tests\/pc-admin-card3[6-9]/u.test(p)).length, card42: s.filter(p => p.startsWith('tests/card42')).length})));
+NODE
+
+Round 3 · full platform partition · Node 24.18.0 on macOS, selection only
+The four-way proof above records round 2. In round 3 the explicit ADR-0045 inventory hash is still
+c04dc90d3546b28fe7988eda78f29c755638371215ec3cadb1efb54361f65e68.
+
+currentSelection id   files   pc-admin 36A–39C   tests/card42*
+1/4                     206                  4              5
+2/4                     205                  4              5
+3/4                     205                  5              4
+4/4                     205                  5              4
+windows                   3                  0              0
+union                   824                 18             18
+
+The Windows selection uses the same three paths that PR excludes from its Ubuntu runner:
+  tests/pc-admin-electron.browser.test.mts
+  tests/workbench-desktop-session.browser.test.mts
+  tests/workbench-desktop-session.gpu.browser.test.mts
+Only the Electron test has an OS skip. PR assigns the other two to Windows for desktop login graphics.
+The PowerShell plan test skips when pwsh is unavailable. Its plan-only cases also run on Ubuntu with pwsh.
+The remaining conditional skips require the registered database or media tools.
+
+Reproduce the disjoint-union and collection checks after npm run migration:build:
+  node .build/tools/run-tests.mjs --current-plan --shards 4
+  node --test .build/tools/acceptance.test.mjs
+The union matched both the 824 explicit current paths and routing minus its single historical entry.
+Duplicate, missing, extra and historical paths in the union: 0 each. CI execution is pending.

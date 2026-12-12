@@ -24,6 +24,14 @@ Source, compiled runtime and fixed historical roots retain separate identities. 
 
 The 2048-file G2 inventory remains a source-candidate limit. Compiled runtime receipts use the existing artifact verifier's complete physical-output inventory, including every source map and frontend asset, plus its canonical manifest hash. The C/H evidence rule substitutes only C's archived manifest after checking identical outputs and controlled inputs. Physical output count is reported separately; no map is discarded and no source limit is raised.
 
+## 2026-12-12 工程预算补充
+
+[ADR-0064](0064_yxx_current_readiness_scope_v3.md) 接替当前范围和验收清单。本节记录 [#284](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/pull/284) 已合入的构建行为，更新下文 Local engineering budget 中对两次严格编译的说明。历史 v2 校验输入保持原字节。
+
+- 一次完整 gate 先运行严格类型检查和负向类型用例。两次构建仍分别生成输出、验证制品并比较确定性。后端仅在同一进程、工作目录和完整源码身份一致时复用此次严格检查结果。身份变化时执行严格编译，外部伪造的证明对象会被拒绝。
+- 普通独立构建保留严格编译。首次语法检查对每个编译出的 MJS 调用 `node --check`，最多两个子进程并行。同一 gate 的第二次构建只在源码、路径、产物字节和 Node 身份一致时复用语法检查结果。批处理测试保留 360 秒预算。
+- 手动 full 在四个 Linux 分片外增加一个 Windows 原生分片，按同一份完整清单逐文件归集。普通 PR 仍按差异选择，严格 certify 的证据与批准要求保持独立。详见[执行入口](../plans/typescript-migration/README.md)。
+
 ## Local engineering budget
 
 The measured two-build gate retains its 360-second subprocess budget, both strict emits, every build/resource guard, complete artifact verification, determinism comparison and real selected/canary execution. Every ordinary build starts all compiled-file `node --check` commands with the existing two-child bound. Only the second build in the same gate process may reuse the first build's successful syntax proof when the full source identity, root, actual compiled path/byte set and actual Node executable hash/options are identical. The proof is an in-memory capability created after successful checks and sealing; a JSON manifest cannot supply it. Changed inputs, outputs or Node identity require real checks again. Logs distinguish actual checks from reused coverage. All current source, index, history, catalog and physical-output checks continue to read their actual inputs; this does not cache a readiness decision or replace either compilation.

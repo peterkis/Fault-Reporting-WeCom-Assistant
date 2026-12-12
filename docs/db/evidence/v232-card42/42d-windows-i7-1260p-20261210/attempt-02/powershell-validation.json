@@ -1,0 +1,17 @@
+{
+  "checked_at": "2026-12-10T11:57:11.2692549+08:00",
+  "pwsh": "7.7.0",
+  "parse_errors": 0,
+  "runner_sha256": "A78F3A4856745C1F29707EA359A55F4D5D72E82493344AD1BAF4D651A38FB3F2",
+  "forwarded_args": [
+    "--warmup",
+    "3",
+    "--iterations",
+    "100",
+    "--write-evidence",
+    "docs/db/evidence/probe",
+    "--diag-dir=D:\\card42d\\r-20261210-112630-i7\\diagnostics-02"
+  ],
+  "args_verified": true,
+  "post_timing_diagnostic_export": true
+}

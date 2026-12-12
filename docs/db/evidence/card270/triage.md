@@ -94,3 +94,7 @@
 - T 类的 `p2-016-reporter-browser` 和 `p2-g2-yixiaoxiu-browser` 的根因与 `t25` 相同，都是浏览器语言未固定，已并入 270-A。见 [270a.md](270a.md)。
 
 上面各节的原始分诊记录保持原样，没有改动。
+
+## 2026-12-12 主线补充验证
+
+[正式 full 的五份回执](../v232-card42/README.md)对应 `7c83cd88`。[#276](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/pull/276)、[#277](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/pull/277) 和 [#278](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/pull/278) 合并后，上表 19 个套件和 t17 均在托管 Linux 分片通过，无跳过。Windows 原生分片只承接 Electron 与两个图形入口，这 20 个套件未在 Windows 10/11 参考机单独复核。

@@ -1,0 +1,17 @@
+{
+  "schema_version": 2,
+  "authorization_id": "LOCAL_COMMUNICATION_RECEIPT_ROLLBACK_REPAIR_2026_12_09",
+  "authorization_record": "adr/0065_scoped_communication_receipt_rollback_repair.md",
+  "authorization_record_sha256": "74eaac0f5cae15ba179d0c6c351cc75c6b27a107722f53df7497ea9052d0119b",
+  "predecessor_approval": "contracts/communication_lock_order_repair.v1.json",
+  "repair_commit": "10f9227c58501a62846f4e9308f393111479fd6e",
+  "logical_source": "src/p2-004-communication-core.mjs",
+  "physical_source": "app/server/src/p2-004-communication-core.mts",
+  "before_blob": "a57dd478aaf92636b03dae3a83b3cc4fa0e2480e",
+  "after_blob": "2a40b5e72a37c63c182cc0b566021573f50e8387",
+  "before_erased_sha256": "268211f08ba15b1e952e76b6ded9c954cd944193c91dca06b3593d8db75f0909",
+  "after_erased_sha256": "edc3a710d8be54b52f7274082aff4ecb755cf5d9cf44b77edb798a13d9fdd199",
+  "local_only": true,
+  "live_authorized": false,
+  "parent_gate_advanced": false
+}
