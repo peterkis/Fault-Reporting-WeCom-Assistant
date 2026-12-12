@@ -79,6 +79,7 @@ export function createP2G1ProcessCluster(configuration: Partial<G1ClusterConfigu
   const exits = new Map<string, Promise<ExitRecord>>();
   const gatewayStatus = { enabled: configuration.gatewayEnabled, authenticated: false, reconnect_total: 0 };
   let workerReady = false;
+  let workerReplyPrefix: string | null = null;
   let workerFailureCount = 0;
   let workerLastError: string | null = null;
   let started = false;
@@ -120,13 +121,28 @@ export function createP2G1ProcessCluster(configuration: Partial<G1ClusterConfigu
 
   function sendRole(role: string, message: G1RoleCommand) {
     const child = children.get(role);
-    if (!child || child.connected !== true || child.exitCode !== null || child.signalCode !== null) throw new Error(`P2_G1_${role}_PROCESS_UNAVAILABLE`);
+    if (!connected(child)) throw new Error(`P2_G1_${role}_PROCESS_UNAVAILABLE`);
     child.send(message);
+  }
+
+  function connected(child: ChildProcess | undefined): child is ChildProcess {
+    return child !== undefined && child.connected && child.exitCode === null && child.signalCode === null;
+  }
+
+  function replyToWorker(worker: ChildProcess | undefined, message: G1ProviderResponse) {
+    if (!connected(worker) || children.get('WORKER') !== worker) return;
+    // A disconnect can race the write. The original Worker's own send deadline
+    // keeps an undeliverable result unknown. A successor must never receive it.
+    worker.send(message, error => {
+      if (error && connected(worker) && children.get('WORKER') === worker) {
+        console.error('P2_G1_WORKER_PROVIDER_REPLY_UNDELIVERED');
+      }
+    });
   }
 
   function relayPeerStatus() {
     const app = children.get('APP');
-    if (stopping || !app || app.connected !== true || app.exitCode !== null || app.signalCode !== null) return;
+    if (stopping || !connected(app)) return;
     // IPC can close after the connected check. Handle that asynchronous failure
     // through the role waiter, without replacing an already reported shutdown.
     app.send({ type: 'peer-status', gateway_authenticated: gatewayStatus.authenticated, worker_ready: workerReady }, error => {
@@ -144,8 +160,8 @@ export function createP2G1ProcessCluster(configuration: Partial<G1ClusterConfigu
     return true;
   }
 
-  function onMessage(role: string, message: ClusterMessage) {
-    if (!message || typeof message !== 'object') return;
+  function onMessage(role: string, source: ChildProcess, message: ClusterMessage) {
+    if (!message || typeof message !== 'object' || children.get(role) !== source) return;
     if (message.type === 'role-ready' && message.role === role) {
       if (role === 'APP') appCookies = message.cookies;
       if (role === 'WORKER') workerReady = message.worker_ready !== false;
@@ -167,15 +183,23 @@ export function createP2G1ProcessCluster(configuration: Partial<G1ClusterConfigu
       relayPeerStatus(); return;
     }
     if (message.type === 'provider-send-request' && role === 'WORKER') {
-      if (!gatewayStatus.authenticated) {
-        sendRole('WORKER', { type: 'provider-send-response', request_id: message.request_id, ok: false, error_code: 'GATEWAY_UNAVAILABLE_BEFORE_SEND' });
+      if (!connected(source) || workerReplyPrefix === null) return;
+      const gateway = children.get('GATEWAY');
+      if (!gatewayStatus.authenticated || !connected(gateway)) {
+        replyToWorker(source, { type: 'provider-send-response', request_id: message.request_id, ok: false, error_code: 'GATEWAY_UNAVAILABLE_BEFORE_SEND' });
       } else {
-        sendRole('GATEWAY', { type: 'provider-send-request', request_id: message.request_id, request: message.request });
+        // The Gateway echoes this private IPC id. The business request and its
+        // persistent idempotency key are carried verbatim, including on replay.
+        gateway.send({ type: 'provider-send-request', request_id: workerReplyPrefix + message.request_id, request: message.request }, error => {
+          if (error) replyToWorker(source, { type: 'provider-send-response', request_id: message.request_id, ok: false, error_code: 'P2_G1_GATEWAY_SEND_FAILED' });
+        });
       }
       return;
     }
     if (message.type === 'provider-send-response' && role === 'GATEWAY') {
-      sendRole('WORKER', message);
+      if (workerReplyPrefix !== null && typeof message.request_id === 'string' && message.request_id.startsWith(workerReplyPrefix)) {
+        replyToWorker(children.get('WORKER'), { ...message, request_id: message.request_id.slice(workerReplyPrefix.length) });
+      }
       return;
     }
     if (['metrics-response','control-response'].includes(message.type)) {
@@ -197,11 +221,13 @@ export function createP2G1ProcessCluster(configuration: Partial<G1ClusterConfigu
       windowsHide: true,
     });
     children.set(role, child);
+    if (role === 'WORKER') workerReplyPrefix = randomUUID() + ':';
     const exitPromise = new Promise<ExitRecord>((resolve) => child.once('exit', (code, signal) => resolve({ code, signal })));
     exits.set(role, exitPromise);
-    child.on('message', (message: ClusterMessage) => onMessage(role, message));
+    child.on('message', (message: ClusterMessage) => onMessage(role, child, message));
     child.once('exit', () => {
-      if (role === 'WORKER') workerReady = false;
+      if (children.get(role) !== child) return;
+      if (role === 'WORKER') { workerReady = false; workerReplyPrefix = null; }
       if (role === 'GATEWAY') gatewayStatus.authenticated = false;
       relayPeerStatus();
       if (!stopping) ready.get(role)?.reject(new Error(`P2_G1_${role}_PROCESS_EXITED`));

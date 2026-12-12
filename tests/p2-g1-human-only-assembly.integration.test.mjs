@@ -320,6 +320,39 @@ test('P2-G1 projects older control before delivery and keeps both states of a sa
   } });
 });
 
+test('P2-G1 a delayed Gateway reply belongs to the original Worker process across stop and restart', async () => {
+  const cluster = createP2G1ProcessCluster({
+    databaseUrl: 'postgresql://127.0.0.1/unused_ipc_fixture', identityHashKey: 'synthetic-ipc-identity',
+    principalIds: [], externalAuthentication: true, listenPort: await reservePort(),
+    baseEnvironment: process.env.SystemRoot ? {SystemRoot:process.env.SystemRoot} : {},
+    gatewayEnabled: true, senderEnabled: true, allowedTargetHashes: ['a'.repeat(64)],
+    botId: 'synthetic', secret: 'synthetic-unused', wsUrl: 'wss://synthetic.invalid',
+    allowRoleRestart: true, controlledMessageTypes: ['g2-probe-send','g2-probe-release','g2-probe-state'],
+    roleScriptUrl: new URL('./helpers/g1-provider-reply-role.mjs', import.meta.url),
+  });
+  const request = (role, type, body) => cluster.controlledRequest(role, 'g2-probe-' + type, body);
+  const reused = randomUUID(), liveDelivery = randomUUID();
+  try {
+    await cluster.start();
+    await request('WORKER','send',{token:randomUUID(),deliveryId:randomUUID(),key:'stopped'});
+    await request('WORKER','send',{token:reused,deliveryId:randomUUID(),key:'replaced'});
+    assert.equal((await request('GATEWAY','state')).held, 2);
+    await cluster.controlledStopRole('WORKER');
+    assert.equal(await request('GATEWAY','release'), 'stopped');
+    assert.equal(cluster.status().process_count, 2);
+
+    await cluster.controlledRestartRole('WORKER');
+    await request('WORKER','send',{token:reused,deliveryId:liveDelivery,key:'live'});
+    assert.equal(await request('GATEWAY','release'), 'replaced');
+    assert.deepEqual((await request('WORKER','state')).replies, []);
+    assert.equal(await request('GATEWAY','release'), 'live');
+    assert.deepEqual((await request('WORKER','state')).replies, [{id:reused,receipt:liveDelivery}]);
+    assert.deepEqual(await request('GATEWAY','state'), {received:3,held:0,replies:[]});
+  } finally {
+    assert.equal((await cluster.stop()).process_count, 0);
+  }
+});
+
 test('P2-G1 local runtime binds one loopback App and reports human-only readiness with strict Test Auth', { timeout: TIMEOUT }, async (t) => {
   await withP2006IsolatedDatabase({ databaseUrl, purpose: 'g1runtime', run: async ({ pool, databaseUrl: isolatedDatabaseUrl }) => {
     await base(pool, isolatedDatabaseUrl);
