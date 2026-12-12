@@ -19,6 +19,7 @@ import {waitForAnimationsSettled} from './helpers/browser-animations.mjs';
 // one connection scheduler, and the existing permission / UNKNOWN owners. No real external sends.
 const fakeEndpoint=`(()=>{
  const config=JSON.parse(sessionStorage.getItem('card35a')||'{}');window.__card35a=config;
+ const layoutGate=config.holdForLayout?new Promise(resolve=>{window.__finishLayout=resolve;}):null;
  const real=window.fetch.bind(window),captured=JSON.parse(sessionStorage.getItem('card35aResponses')||'{}'),batches=new Map();window.__stateTimes=[];window.__controlledReads=[];window.__busySeen=false;window.__busyNodes=[];let start=null;
  const observe=()=>{const busy=Boolean(document.querySelector('[aria-busy="true"]'));window.__busySeen||=busy;if(busy)window.__busyNodes.push([...document.querySelectorAll('[aria-busy=\"true\"]')].map(node=>node.className));const has=Boolean(document.querySelector('[data-skeleton]'));if(has&&start===null)start=performance.now();if(!has&&start!==null){window.__stateTimes.push(performance.now()-start);start=null;}};
  new MutationObserver(observe).observe(document,{subtree:true,childList:true,attributes:true,attributeFilter:['aria-busy']});
@@ -39,6 +40,7 @@ const fakeEndpoint=`(()=>{
    });
    response=new Response(stored.body,{status:stored.status,headers:{'content-type':'application/json'}});window.__controlledReads.push({key,target:delay,elapsed:performance.now()-began});
   }else response=await real(input,init);
+  if(column&&column===cfg.holdForLayout)await layoutGate;
   if(boot&&cfg.hideNotes){const body=await response.clone().json();body.internal_notes_enabled=false;return new Response(JSON.stringify(body),{status:200,headers:response.headers});}
   if(detail&&cfg.detailForbidden)return new Response('{"error":{"code":"AUTHORIZATION_REJECTED"}}',{status:403,headers:{'content-type':'application/json'}});
   if(boot&&cfg.bootstrapFail||column&&cfg.failColumn===column||detail&&cfg.detailFail)return new Response(JSON.stringify({error:{code:'CARD35A_SYNTHETIC_READ_FAILED',retryable:true}}),{status:503,headers:{'content-type':'application/json','x-request-id':'card35a-request-synthetic'}});
@@ -159,6 +161,8 @@ test('Card 35A A4.1-5,8: controllable 80/400/9000ms reads, zero-shift headers, r
   await b.command('Page.addScriptToEvaluateOnNewDocument',{source:fakeEndpoint});
   const navigate=async(config:Record<string,unknown>,path='/workbench/app/?range=all')=>{const nonce=randomUUID();await b.evaluate(`sessionStorage.setItem('card35a',${JSON.stringify(JSON.stringify({...config,nonce}))})`);await b.command('Page.navigate',{url:f.origin+path});await b.waitFor('window.__card35a?.nonce==='+JSON.stringify(nonce));};
   const loaded="document.querySelectorAll('.board .column-cards').length===3&&document.querySelectorAll('.board .ticket-card[data-item-id]').length>3&&!document.querySelector('[data-skeleton]')";
+  // One stage can paint several rows before another stage reaches its skeleton delay.
+  const listLoaded="document.querySelectorAll('.ds-work-row[data-item-id]').length>3&&!document.querySelector('[data-skeleton]')&&['pending','active','handled'].every(stage=>document.querySelector('#list-'+stage+' .ds-work-row[data-item-id]'))";
   // Mount the code/layout first, then request a genuinely uncached query key. Cold module work is not response time.
   await navigate({});await b.waitFor(loaded);await waitForAnimationsSettled(b);
   await b.evaluate("window.__card35a.boardDelay={pending:80,active:80,handled:80};window.__controlledReads=[];window.__stateTimes=[];window.__busyNodes=[];window.__busySeen=false");
@@ -168,13 +172,19 @@ test('Card 35A A4.1-5,8: controllable 80/400/9000ms reads, zero-shift headers, r
   assert.equal(await b.evaluate('window.__busySeen'),false,'80ms never sets busy or renders a skeleton');assert.deepEqual(await b.evaluate('window.__stateTimes'),[]);
   await navigate({bootstrapDelay:400});await b.waitFor("Boolean(document.querySelector('[data-startup] [data-skeleton]'))");await b.waitFor(loaded);
   await navigate({boardDelay:{active:400}});await b.waitFor("Boolean(document.querySelector('.board .active [data-skeleton]'))");
-  const heading=await box(b,'.board .board-column.active>.column-heading'),first=await box(b,'.board .active .ds-ticket-skeleton');
-  await b.waitFor(loaded);sameBox(heading,await box(b,'.board .board-column.active>.column-heading'),'board heading');assert.ok(Math.abs(first.y-(await box(b,'.board .active .ticket-card')).y)<=1,'first card top');
+  await b.waitFor(loaded);
   const durations=await b.evaluate('window.__stateTimes') as number[];assert.ok(durations.length&&durations.every(ms=>ms>=300),'shown skeleton lasts at least 300ms '+JSON.stringify(durations));metrics.timing=durations;metrics.mediumReads=await b.evaluate('window.__controlledReads');
+  // Measure the transient geometry separately from the uninterrupted 400 ms read.
+  // The same initial response stays pending until the settled-frame measurements finish.
+  await navigate({holdForLayout:'active'});await b.waitFor("Boolean(document.querySelector('.board .active [data-skeleton]'))");
+  const heading=await box(b,'.board .board-column.active>.column-heading'),first=await box(b,'.board .active .ds-ticket-skeleton');
+  await b.evaluate('window.__finishLayout()');
+  await b.waitFor(loaded);sameBox(heading,await box(b,'.board .board-column.active>.column-heading'),'board heading');assert.ok(Math.abs(first.y-(await box(b,'.board .active .ticket-card')).y)<=1,'first card top');
   const subgroupGeometry:Record<string,unknown>[]=[];
   for(const column of ['pending','handled']){
-   await navigate({boardDelay:{[column]:1400}});await b.waitFor("Boolean(document.querySelector('.board ."+column+" [data-skeleton]'))");
+   await navigate({boardDelay:{[column]:1400},holdForLayout:column});await b.waitFor("Boolean(document.querySelector('.board ."+column+" [data-skeleton]'))");
    const beforeHead=await box(b,'.board .'+column+'>.column-heading'),beforeCard=await box(b,'.board .'+column+' .ds-ticket-skeleton');
+   await b.evaluate('window.__finishLayout()');
    await b.waitFor(loaded);const afterHead=await box(b,'.board .'+column+'>.column-heading'),afterCard=await box(b,'.board .'+column+' .ticket-card[data-item-id]');sameBox(beforeHead,afterHead,column+' board heading');assert.ok(Math.abs(beforeCard.y-afterCard.y)<=1,column+' first grouped card top '+JSON.stringify({beforeCard,afterCard}));
    subgroupGeometry.push({view:'board',column,before:beforeCard.y,after:afterCard.y,delta:afterCard.y-beforeCard.y});
   }
@@ -185,14 +195,15 @@ test('Card 35A A4.1-5,8: controllable 80/400/9000ms reads, zero-shift headers, r
   assert.equal(await b.evaluate("getComputedStyle(document.querySelector('[data-skeleton]')).animationName"),'none','reduced motion is static');
   await b.waitFor("document.body.innerText.includes('比平时慢，仍在读取…')");assert.equal(await b.evaluate("[...document.querySelectorAll('.ds-loading-slow button')].some(button=>button.textContent==='重试')"),true);
   await b.waitFor(loaded);
-  await navigate({boardDelay:{pending:1000,active:1000,handled:1000}},'/workbench/app/?view=list&range=all');await b.waitFor("document.querySelectorAll('.ds-work-skeleton-row').length===5");assert.equal(await b.evaluate("document.querySelectorAll('.ds-work-skeleton-row').length"),5,'the entire grouped table shares exactly five skeleton rows');const allLoadingHead=await box(b,'.work-table thead');screenshots.push(await shot(b,directory,'list-loading.png'));await b.waitFor("document.querySelectorAll('.ds-work-row[data-item-id]').length>3&&!document.querySelector('[data-skeleton]')");const allLoadedHead=await box(b,'.work-table thead');metrics.initialListHeader={before:allLoadingHead,after:allLoadedHead};sameBox(allLoadingHead,allLoadedHead,'all-loading table head including scrollbar space');
+  await navigate({boardDelay:{pending:1000,active:1000,handled:1000}},'/workbench/app/?view=list&range=all');await b.waitFor("document.querySelectorAll('.ds-work-skeleton-row').length===5");assert.equal(await b.evaluate("document.querySelectorAll('.ds-work-skeleton-row').length"),5,'the entire grouped table shares exactly five skeleton rows');const allLoadingHead=await box(b,'.work-table thead');screenshots.push(await shot(b,directory,'list-loading.png'));await b.waitFor(listLoaded);const allLoadedHead=await box(b,'.work-table thead');metrics.initialListHeader={before:allLoadingHead,after:allLoadedHead};sameBox(allLoadingHead,allLoadedHead,'all-loading table head including scrollbar space');
   await navigate({boardDelay:{active:9000}},'/workbench/app/?view=list&range=all');await b.waitFor("Boolean(document.querySelector('#list-active [data-skeleton]'))&&['pending','handled'].every(column=>document.querySelectorAll('#list-'+column+' .ds-work-row[data-item-id]').length>0)");
   const tableHead=await box(b,'.work-table thead'),row=await box(b,'#list-active .ds-work-skeleton-row');
-  await b.waitFor("document.querySelectorAll('.ds-work-row[data-item-id]').length>3&&!document.querySelector('[data-skeleton]')");sameBox(tableHead,await box(b,'.work-table thead'),'table head');assert.ok(Math.abs(row.y-(await box(b,'.ds-work-row[data-column=active]')).y)<=1,'first list row top');
+  await b.waitFor(listLoaded);sameBox(tableHead,await box(b,'.work-table thead'),'table head');assert.ok(Math.abs(row.y-(await box(b,'.ds-work-row[data-column=active]')).y)<=1,'first list row top');
   for(const column of ['pending','handled']){
-   await navigate({boardDelay:{[column]:1400}},'/workbench/app/?view=list&range=all');await b.waitFor("Boolean(document.querySelector('#list-"+column+" [data-skeleton]'))&&"+JSON.stringify(['pending','active','handled'].filter(value=>value!==column))+".every(other=>document.querySelectorAll('#list-'+other+' .ds-work-row[data-item-id]').length>0)");
+   await navigate({boardDelay:{[column]:1400},holdForLayout:column},'/workbench/app/?view=list&range=all');await b.waitFor("Boolean(document.querySelector('#list-"+column+" [data-skeleton]'))&&"+JSON.stringify(['pending','active','handled'].filter(value=>value!==column))+".every(other=>document.querySelectorAll('#list-'+other+' .ds-work-row[data-item-id]').length>0)");
    const beforeHead=await box(b,'.work-table thead'),beforeStage=await box(b,'#list-'+column+' .ds-list-stage'),beforeRow=await box(b,'#list-'+column+' .ds-work-skeleton-row');
-   await b.waitFor("document.querySelectorAll('.ds-work-row[data-item-id]').length>3&&!document.querySelector('[data-skeleton]')");const afterRow=await box(b,'#list-'+column+' .ds-work-row[data-item-id]');sameBox(beforeHead,await box(b,'.work-table thead'),column+' table heading');sameBox(beforeStage,await box(b,'#list-'+column+' .ds-list-stage'),column+' table stage');assert.ok(Math.abs(beforeRow.y-afterRow.y)<=1,column+' first grouped list row top '+JSON.stringify({beforeRow,afterRow}));
+   await b.evaluate('window.__finishLayout()');
+   await b.waitFor(listLoaded);const afterRow=await box(b,'#list-'+column+' .ds-work-row[data-item-id]');sameBox(beforeHead,await box(b,'.work-table thead'),column+' table heading');sameBox(beforeStage,await box(b,'#list-'+column+' .ds-list-stage'),column+' table stage');assert.ok(Math.abs(beforeRow.y-afterRow.y)<=1,column+' first grouped list row top '+JSON.stringify({beforeRow,afterRow}));
    subgroupGeometry.push({view:'list',column,before:beforeRow.y,after:afterRow.y,delta:afterRow.y-beforeRow.y});
   }
   await navigate({detailDelay:9000});await b.waitFor(loaded);await clickWorkbenchControl(b,'.ticket-card[data-item-id="'+own.ticket.id+'"] a.card-open');await b.waitFor("Boolean(document.querySelector('.ds-detail-skeleton'))");
@@ -202,7 +213,7 @@ test('Card 35A A4.1-5,8: controllable 80/400/9000ms reads, zero-shift headers, r
   // No empty standalone sections in a fresh synthetic ticket.
   assert.equal(await b.evaluate("Boolean(document.querySelector('.ds-detail-view .ds-empty-state'))"),false,'empty drawer sections are absent');
   await b.evaluate("window.__card35a.detailDelay=500");await b.evaluate("document.querySelector('.detail-next')?.click()");await b.waitFor("!document.querySelector('.ds-detail-skeleton')");
-  await navigate({});await b.waitFor(loaded);await b.evaluate("window.__card35a.boardDelay={pending:1000,active:1000,handled:1000}");await clickWorkbenchControl(b,'.ds-board-page-header button[aria-label="刷新"]');
+  await navigate({});await b.waitFor(loaded+"&&['pending','active','handled'].every(stage=>document.querySelector('.board .'+stage+' .ticket-card[data-item-id]'))");await b.evaluate("window.__card35a.boardDelay={pending:1000,active:1000,handled:1000}");await clickWorkbenchControl(b,'.ds-board-page-header button[aria-label="刷新"]');
   await b.waitFor("Boolean(document.querySelector('.board [data-refreshing]'))");assert.equal(await b.evaluate("Boolean(document.querySelector('.board [data-skeleton]'))"),false,'refresh retains cards');screenshots.push(await shot(b,directory,'board-refreshing.png'));await b.waitFor("!document.querySelector('.board [data-refreshing]')");
   await b.evaluate("window.__card35a.boardDelay={};window.__card35a.failColumn='active'");const oldCount=await b.evaluate("document.querySelectorAll('.active .ticket-card[data-item-id]').length");await clickWorkbenchControl(b,'.ds-board-page-header button[aria-label="刷新"]');
   await b.waitFor("Boolean(document.querySelector('.active .ds-stale-retry'))");assert.equal(await b.evaluate("document.querySelectorAll('.active .ticket-card[data-item-id]').length"),oldCount);assert.equal(await b.evaluate("getComputedStyle(document.querySelector('.active .ds-state-content')).opacity"),'0.6');assert.equal(await b.evaluate("document.querySelector('.board').innerText.includes('读取未完成')"),false,'the header retry replaces scattered board error text');screenshots.push(await shot(b,directory,'board-stale-retry.png'));
@@ -217,7 +228,9 @@ test('Card 35A A4.1-5,8: controllable 80/400/9000ms reads, zero-shift headers, r
   const copied=text(await b.evaluate('navigator.clipboard.readText()'));assert.match(copied,/card35a-request-synthetic/u);assert.match(copied,/"time": "\d{4}-\d\d-\d\dT/u);assert.match(copied,/CARD35A_SYNTHETIC_READ_FAILED/u);assert.equal(JSON.parse(copied).requestIdSource,'response');
   const visible=text(await b.evaluate('document.body.innerText'));assert.ok(!visible.includes('card35a-request-synthetic')&&!visible.includes('CARD35A_SYNTHETIC_READ_FAILED')&&!visible.includes(JSON.parse(copied).time),'diagnostics are never visible');
   await b.evaluate("window.__card35a.bootstrapFail=false");await clickWorkbenchControl(b,'.ds-error-actions button:first-child');await b.waitFor(loaded);
-  await navigate({},'/workbench/app/?view=list&range=all');await b.waitFor("document.querySelectorAll('.ds-work-row[data-item-id]').length>3&&!document.querySelector('[data-skeleton]')");await b.evaluate("window.__card35a.boardDelay={active:1000}");await clickWorkbenchControl(b,'.ds-board-page-header button[aria-label="刷新"]');await b.waitFor("Boolean(document.querySelector('.ds-state-region[data-refreshing]'))");assert.equal(await b.evaluate("Boolean(document.querySelector('.ds-work-table [data-skeleton]'))"),false,'list refresh has no skeleton');await b.waitFor("!document.querySelector('[data-refreshing]')");
+  await navigate({boardDelay:{active:1000}},'/workbench/app/?view=list&range=all');await b.waitFor(listLoaded);
+  await clickWorkbenchControl(b,'.ds-board-page-header button[aria-label="刷新"]');await b.waitFor("Boolean(document.querySelector('.ds-state-region[data-refreshing]'))");
+  assert.equal(await b.evaluate("Boolean(document.querySelector('.ds-work-table [data-skeleton]'))"),false,'list refresh has no skeleton');await b.waitFor("!document.querySelector('[data-refreshing]')");
   const activityHeader=await box(b,'.ds-work-table thead th:last-child');assert.ok(Math.abs(activityHeader.width-92)<=1,'the activity column retains the main 92px width');
   await b.evaluate("window.__card35a.boardDelay={};window.__card35a.failColumn='active'");await clickWorkbenchControl(b,'.ds-board-page-header button[aria-label="刷新"]');await b.waitFor("Boolean(document.querySelector('.ds-work-table .ds-stale-retry'))");
   sameBox(activityHeader,await box(b,'.ds-work-table thead th:last-child'),'activity header does not grow for the retry marker');
