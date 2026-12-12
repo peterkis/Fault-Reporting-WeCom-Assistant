@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
 import {once} from 'node:events';
 import type {launchSystemBrowser} from './p2-006-browser-harness.mjs';
 import {captureWeb01Screenshot} from './web01-browser-screenshot.mjs';
@@ -124,7 +125,10 @@ export async function clickWorkbenchControl(browser:Browser,selector:string){
     node.scrollIntoView({block:'nearest',inline:'nearest'});
     return true;
   })()`).catch(reportTimeout);
-  const point:unknown=await browser.waitFor(`(async()=>{
+  // Some tab adapters resolve waitFor without a value. Keep the verified coordinates
+  // in the evaluated document until this click consumes them.
+  const pointKey=JSON.stringify('__workbenchClick_'+randomUUID());
+  await browser.waitFor(`(async()=>{
     const node=${target};
     if(!node?.isConnected||!node.checkVisibility()||node.disabled===true||node.closest('[data-disabled=true]'))return false;
     const center=rect=>({x:rect.x+rect.width/2,y:rect.y+rect.height/2});
@@ -140,8 +144,11 @@ export async function clickWorkbenchControl(browser:Browser,selector:string){
     const after=node.getBoundingClientRect();
     if(['x','y','width','height'].some(key=>before[key]!==after[key]))return false;
     const point=center(after);
-    return hits(point)?point:false;
+    if(!hits(point))return false;
+    globalThis[${pointKey}]=point;
+    return true;
   })()`).catch(reportTimeout);
+  const point:unknown=await browser.evaluate(`(()=>{const point=globalThis[${pointKey}];delete globalThis[${pointKey}];return point;})()`);
   assert.ok(point&&typeof point==='object'&&'x' in point&&'y' in point&&typeof point.x==='number'&&typeof point.y==='number');
   await browser.command('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,x:point.x,y:point.y});
   await browser.command('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,x:point.x,y:point.y});

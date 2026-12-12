@@ -5,6 +5,7 @@ import {mkdtemp,mkdir,readFile,writeFile,rm,readdir,unlink} from 'node:fs/promis
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {randomUUID,createHash} from 'node:crypto';
+import type {IncomingMessage,ServerResponse} from 'node:http';
 import {withT16Fixture,T16_PNG} from './helpers/wbint-t16-fixture.mjs';
 import {launchSystemBrowser,closeBrowserTestResources} from './helpers/p2-006-browser-harness.mjs';
 async function clickReadyDownload(browser:Browser){
@@ -81,7 +82,20 @@ type T16Fixture=Parameters<Parameters<typeof withT16Fixture>[0]>[0];
 type Browser=NonNullable<Awaited<ReturnType<typeof launchSystemBrowser>>>;
 async function withAttachmentBrowser(f:T16Fixture,run:(browser:Browser,directory:string)=>Promise<void>,reviewId?:string){
   const ticket=f.tickets[0];assert.ok(ticket);const directory=join(tmpdir(),'web01-ui-'+randomUUID());await mkdir(directory);let browser:Browser|undefined,error:unknown;
-  try{const cookie=f.browserCookie;assert.equal(typeof cookie.url,'string');browser=await launchSystemBrowser({url:f.origin+'/workbench/app/items/'+(reviewId?'review/'+reviewId:'ticket/'+ticket.ticket.id)+'?detail=page',width:1920,height:1080,cookies:[{...cookie,url:cookie.url as string}]});assert.ok(browser);await clickWorkbenchControl(browser,'#detail-tab-trigger-attachments');await browser.waitFor("Boolean(document.querySelector('.attachment-section'))");await run(browser,directory);}
+  try{
+    const cookie=f.browserCookie;assert.equal(typeof cookie.url,'string');
+    browser=await launchSystemBrowser({url:f.origin+'/workbench/app/items/'+(reviewId?'review/'+reviewId:'ticket/'+ticket.ticket.id)+'?detail=page',width:1920,height:1080,cookies:[{...cookie,url:cookie.url as string}]});assert.ok(browser);
+    const tab='#detail-tab-trigger-attachments';
+    await clickWorkbenchControl(browser,tab);
+    // An inactive panel is already mounted. A moving tab can miss the pointer,
+    // so finish opening this read-only view through its keyboard control if needed.
+    if(!await browser.evaluate(`document.querySelector(${JSON.stringify(tab)})?.getAttribute('aria-selected')==='true'`)){
+      await browser.waitFor(`(()=>{const button=document.querySelector(${JSON.stringify(tab)});if(!button?.checkVisibility()||button.disabled)return false;button.focus();return document.activeElement===button;})()`);
+      for(const type of ['rawKeyDown','keyUp'])await browser.command('Input.dispatchKeyEvent',{type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+    }
+    await browser.waitFor("document.querySelector('#detail-tab-trigger-attachments')?.getAttribute('aria-selected')==='true'&&document.querySelector('#detail-tab-attachments:not([hidden]) .attachment-section')?.checkVisibility()===true");
+    await run(browser,directory);
+  }
   catch(failure){error=failure;try{if(browser)await writeFile(join(directory,'failure.png'),Buffer.from(await browser.screenshot(),'base64'));}catch(diagnosticFailure){error=new AggregateError([error,diagnosticFailure],'BROWSER_FAILURE_DIAGNOSTICS');}}
   await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],error);
 }
@@ -122,25 +136,50 @@ const deniedDetail=`(()=>{
     && ['当前账号无法执行此操作。','找不到这条事项，或您目前无法查看。'].includes(description.innerText)
     && !document.querySelector('.ds-detail-view,.attachment-section,.detail-media-dialog');
 })()`;
+async function revokeCachedAttachmentRead(f:T16Fixture,browser:Browser){
+  const principal=f.principals[0],ticket=f.tickets[0];assert.ok(principal&&ticket);
+  const card='#detail-tab-attachments:not([hidden]) .detail-media-card';
+  await browser.waitFor(`(()=>{const card=document.querySelector(${JSON.stringify(card)});if(!card?.checkVisibility()||card.disabled)return false;card.scrollIntoView({block:'center',behavior:'instant'});return true;})()`);
+  await browser.waitFor(`document.querySelector(${JSON.stringify(card+' img')})?.naturalWidth>0`);
+  const opens=f.reads.opens;
+  // Change directly from the original authority to the intended restricted authority.
+  await f.pool.query(`WITH removed_admin AS (
+    DELETE FROM pilot_ticket.pilot_principal_role WHERE principal_id=$1::uuid AND role='ADMIN'
+  ), granted_handler AS (
+    INSERT INTO pilot_ticket.pilot_principal_role(principal_id,role) VALUES($1::uuid,'HANDLER')
+  )
+  DELETE FROM pilot_ticket.pilot_team_member WHERE principal_id=$1::uuid`,[principal.id]);
+  let rejected=false;
+  const observe=(request:IncomingMessage,response:ServerResponse)=>{
+    const url=new URL(request.url??'/',f.origin);
+    if(request.method==='GET'&&url.pathname==='/api/attachments/'+f.asset.ref&&url.searchParams.get('kind')==='ticket'&&url.searchParams.get('id')===ticket.ticket.id){
+      response.once('finish',()=>{if([403,404].includes(response.statusCode))rejected=true;});
+    }
+  };
+  f.runtime.server.on('request',observe);
+  try{
+    assert.equal(await browser.evaluate(`(()=>{const button=document.querySelector(${JSON.stringify(card)});if(!button||button.disabled)return false;button.click();return true;})()`),true,'the authorized preview is present when the next read is requested');
+    await browser.waitFor(deniedDetail);
+    assert.equal(rejected,true,'the canonical attachment GET actually rejected the withdrawn parent READ');
+    assert.equal(f.reads.opens,opens,'lost parent authority must not reopen saved bytes');
+  }finally{f.runtime.server.off('request',observe);}
+}
 test('real parent scope loss fences cached detail and attachment download authority together',async()=>{
   await withT16Fixture(async f=>withAttachmentBrowser(f,async(browser,directory)=>{
-    await browser.waitFor("document.querySelector('.detail-media-card')?.disabled===false");const principal=f.principals[0];assert.ok(principal);
-    await f.pool.query("DELETE FROM pilot_ticket.pilot_principal_role WHERE principal_id=$1::uuid AND role='ADMIN'",[principal.id]);await f.pool.query("INSERT INTO pilot_ticket.pilot_principal_role(principal_id,role) VALUES($1::uuid,'HANDLER')",[principal.id]);await f.pool.query('DELETE FROM pilot_ticket.pilot_team_member WHERE principal_id=$1::uuid',[principal.id]);const opens=f.reads.opens;
-    await browser.evaluate(download);await browser.waitFor(deniedDetail);assert.equal(f.reads.opens,opens,'lost parent authority must not reopen saved bytes');assert.equal(await browser.evaluate("document.body.textContent.includes('报修附件.png')"),false);await shot(browser,directory);
+    await revokeCachedAttachmentRead(f,browser);
+    assert.equal(await browser.evaluate("document.body.textContent.includes('报修附件.png')"),false);await shot(browser,directory);
   }));
 });
 
 test('attachment READ loss also clears the requested Review alias of its canonical Ticket',async()=>{
   await withT16Fixture(async f=>{
-    const ticket=f.tickets[0],principal=f.principals[0];assert.ok(ticket&&principal);
+    const ticket=f.tickets[0];assert.ok(ticket);
     const review=(await f.pool.query<{id:string}>('SELECT id::text FROM intake.manual_review_item WHERE linked_ticket_id=$1::uuid',[ticket.ticket.id])).rows[0];assert.ok(review);
     const response=await fetch(f.origin+'/api/workbench/items/review/'+review.id,{headers:{cookie:f.cookie}});assert.equal(response.status,200);
     const detail=await response.json() as {item:{kind:string;id:string};requested_item:{kind:string;id:string}};
     assert.deepEqual({kind:detail.item.kind,id:detail.item.id},{kind:'ticket',id:ticket.ticket.id});assert.deepEqual(detail.requested_item,{kind:'review',id:review.id});
     await withAttachmentBrowser(f,async browser=>{
-      await browser.waitFor("document.querySelector('.detail-media-card img')?.naturalWidth>0");
-      await f.pool.query("DELETE FROM pilot_ticket.pilot_principal_role WHERE principal_id=$1::uuid AND role='ADMIN'",[principal.id]);await f.pool.query("INSERT INTO pilot_ticket.pilot_principal_role(principal_id,role) VALUES($1::uuid,'HANDLER')",[principal.id]);await f.pool.query('DELETE FROM pilot_ticket.pilot_team_member WHERE principal_id=$1::uuid',[principal.id]);
-      await browser.evaluate(download);await browser.waitFor(deniedDetail);
+      await revokeCachedAttachmentRead(f,browser);
       assert.equal(await browser.evaluate("document.body.textContent.includes('仅供内部的合成处理记录')"),false);
     },review.id);
   },{manualReviewEnabled:true});
