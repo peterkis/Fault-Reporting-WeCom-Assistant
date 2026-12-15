@@ -145,6 +145,11 @@ export function createP2016ManualReviewFacade({pool,enabled=false,workspaceEnabl
         c=await detail({authContext,reviewId,transaction});if(workspaceEnabled)await materialFor(c,transaction,'physical');
         return {...c,ticket:null,authContext};
   }
+  async function checkWebRetention(tx:PostgresTransaction,review:ReviewRow,code:ReviewResolutionCode){
+    if(code==='CANCEL_REVIEW')return;
+    const source=await tx.query("SELECT 1 FROM intake.service_intake WHERE id=$1::uuid AND source_provider='YIXIAOXIU_WEB'",[review.service_intake_id]);
+    if(source.rowCount)await assertRetainedWebReview(tx,review.service_intake_id,review.journey_id);
+  }
   async function runResolution(transaction:PostgresTransaction,{principal,review,store,authContext}:Awaited<ReturnType<typeof authorizeResolution>>,reviewId:unknown,{command,v}:ReturnType<typeof normalizeResolution>,afterResolution?: (result:ManualReviewCurrentResult)=>Promise<void>,creationResolverTeamId?:string):Promise<ManualReviewCurrentResult>{
         const closureInput=v.resolution_code==='MARK_OUT_OF_SCOPE'?normalizeClosureInput(Object.fromEntries(['reason_code','secondary_reason_code','note','duplicate_of_ref','notify_reporter'].filter(key=>Object.hasOwn(v,key)).map(key=>[key,v[key]]))):null;
         const closureSnapshot=closureInput?await intakeClosureSnapshot(transaction,review.service_intake_id):null;
@@ -153,12 +158,6 @@ export function createP2016ManualReviewFacade({pool,enabled=false,workspaceEnabl
           const current=await detail({authContext,reviewId,transaction});principal=current.principal;store=current.store;
           if(!principal.is_active||!principal.roles.some(role=>['ADMIN','DISPATCHER','HANDLER'].includes(role)))failP2016('FORBIDDEN',403);
           if(closureInput.duplicate_of_ref){const predicate=ticketPredicateP2016(principal,2);if(!(await transaction.query(`SELECT t.id FROM pilot_ticket.ticket t WHERE t.ticket_no=$1 AND ${predicate.sql}`,[closureInput.duplicate_of_ref,...predicate.values])).rowCount)failP2016('NOT_FOUND',404);}
-        }
-        if(v.resolution_code!=='CANCEL_REVIEW'&&(await transaction.query("SELECT 1 FROM intake.service_intake WHERE id=$1::uuid AND source_provider='YIXIAOXIU_WEB'",[review.service_intake_id])).rowCount){
-          recheckCommandPermission(transaction,async()=>{
-            await assertRetainedWebReview(transaction,review.service_intake_id,review.journey_id);
-            return true;
-          });
         }
         const resolvedAt=stampP2016(now).local;
         const resolution=await store.resolve({transaction,principal,command:{...command,resolved_at:resolvedAt}});
@@ -304,6 +303,11 @@ export function createP2016ManualReviewFacade({pool,enabled=false,workspaceEnabl
     },
     async resolveManualReviewInTransaction({authContext,reviewId,body,transaction,afterResolution,creationResolverTeamId}:{authContext:unknown;reviewId:unknown;body:unknown;transaction:PostgresTransaction;afterResolution?:(result:ManualReviewCurrentResult)=>Promise<void>;creationResolverTeamId?:string}):Promise<ManualReviewCurrentResult>{
       const normalized=normalizeResolution(reviewId,body),context=await authorizeResolution(authContext,reviewId,transaction);
+      // Nested resolutions share the outer command's final checks, after its realtime writes.
+      recheckCommandPermission(transaction,async()=>{
+        await checkWebRetention(transaction,context.review,normalized.v.resolution_code);
+        return true;
+      });
       return runResolution(transaction,context,reviewId,normalized,afterResolution,creationResolverTeamId===undefined?undefined:codeP2016(creationResolverTeamId));
     },
     async resolveManualReview({authContext,reviewId,body}: { authContext: unknown; reviewId: unknown; body: unknown }): Promise<ManualReviewLedgerResult> {
@@ -314,6 +318,8 @@ export function createP2016ManualReviewFacade({pool,enabled=false,workspaceEnabl
         beforeCommit:async tx=>{
           const current=await detail({authContext,reviewId,transaction:tx});
           if(workspaceEnabled)await materialFor(current,tx,'physical');
+          // The ledger reaches this hook on success, early business refusal and receipt replay.
+          await checkWebRetention(tx,current.review,normalized.v.resolution_code);
         },
         run:(transaction,context)=>runResolution(transaction,context,reviewId,normalized)});
     },

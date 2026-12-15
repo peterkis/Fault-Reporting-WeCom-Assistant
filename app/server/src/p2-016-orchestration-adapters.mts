@@ -71,7 +71,21 @@ export function createP2016OrchestrationWorker({pool,identityHmacKey,notificatio
     realtimeProjector:realtime,
     featureFlags:yxxSelfService.featureFlags??{YIXIAOXIU_SELF_SERVICE_ENABLED:false,YIXIAOXIU_MY_REPORTS_ENABLED:false}});
   return createP2015Worker({pool,orchestrator:{...orchestrator,async processInTransaction(input){
-    return withRealtimeTail(input.transaction,()=>orchestrator.processInTransaction(input));
+    const result=await withRealtimeTail(input.transaction,()=>orchestrator.processInTransaction(input));
+    if(result.leg.leg_type==='DIRECT_GUIDED'){
+      // The claim already locked the new intake, Journey origin and any distinct Ticket source.
+      // Check their deadlines together after the last realtime append, without extending the lock set.
+      const parents=input.lockedParents;
+      if(!parents||parents.selectedJourney!==result.journey.id)throw new WorkerClaimChanged();
+      const current=await input.transaction.query(`SELECT j.id FROM intake.contact_journey j
+        JOIN intake.service_intake i ON i.id=ANY($2::uuid[])
+        WHERE j.id=$1::uuid GROUP BY j.id
+        HAVING count(*)=cardinality($2::uuid[])
+          AND LEAST(j.retention_until_epoch_ms,min(i.retention_until_epoch_ms))>platform.physical_epoch_ms()`,
+        [result.journey.id,parents.intakes]);
+      if(current.rowCount!==1)throw new WorkerClaimChanged();
+    }
+    return result;
   }},webOrchestrator,directorySyncJob,beforeClaim:async(tx,intakeId,reporterHash)=>{
     await realtime.lock(tx);return journeyStore.lockParents(tx,intakeId,reporterHash,true);
   },afterBatch:async()=>{

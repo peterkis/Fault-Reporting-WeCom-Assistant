@@ -135,7 +135,7 @@ async function scopeClosure(f:Fixture,nested:boolean){
       JOIN intake.contact_journey j ON j.id=r.journey_id WHERE r.id=$1`,[review.id,uuid])).rows;
     const post=()=>fetch(f.origin+path,{method:'POST',headers:{cookie,origin:f.origin,'content-type':'application/json','idempotency-key':uuid,
       'if-match':'"'+(nested?review.version:review.row_version)+'"','x-csrf-token':csrf},body:JSON.stringify(body)});
-    return {facts,post,intakeId,reviewId:review.id};
+    return {facts,post,intakeId,reviewId:review.id,version:review.row_version,csrf};
 }
 
 async function checkTailExpiry(subject:'binding'|'journey'){
@@ -184,5 +184,79 @@ test('S4 dev9 plain WEB resolve does not retain a failed UUID when the binding e
       await f.pool.query('UPDATE intake.web_request_binding SET retention_until_epoch_ms=$2,retention_until=platform.local_from_epoch_ms($2) WHERE intake_id=$1',[intakeId,original.epoch]);
       const accepted=await post();assert.equal(accepted.status,200);assert.equal(object(await accepted.json()).replayed,false);
     }finally{await gate.query('ROLLBACK');gate.release();await pending?.catch(()=>{});}
+  },{manualProjection:true,workbenchManualReviewEnabled:false});
+});
+
+test('plain WEB resolve rechecks the binding on stored receipt replay with the workspace off',async()=>{
+  await withWeb01Fixture(async(f:Fixture)=>{
+    const {facts,post,intakeId,reviewId}=await scopeClosure(f,false);
+    const fresh=await post();assert.equal(fresh.status,200);assert.equal(object(await fresh.json()).replayed,false);
+    const replay=await post();assert.equal(replay.status,200);assert.equal(object(await replay.json()).replayed,true);
+    const before=await facts(),gate=await f.pool.connect();let pending:Promise<Response>|undefined;
+    try{
+      await gate.query('BEGIN');
+      const receipt=await gate.query("SELECT id FROM pilot_ticket.ticket_command_receipt WHERE review_id=$1 AND state='COMMITTED' FOR UPDATE",[reviewId]);
+      assert.equal(receipt.rowCount,1);
+      pending=post();
+      await observeBlockedQuery(gate,/FROM pilot_ticket\.ticket_command_receipt WHERE command_scope=.*FOR UPDATE/u);
+      const expired=await gate.query(`WITH d AS MATERIALIZED (SELECT platform.physical_epoch_ms() AS epoch)
+        UPDATE intake.web_request_binding SET retention_until_epoch_ms=d.epoch,retention_until=platform.local_from_epoch_ms(d.epoch)
+        FROM d WHERE intake_id=$1`,[intakeId]);
+      assert.equal(expired.rowCount,1);await gate.query('COMMIT');
+      const denied=await pending;assert.equal(denied.status,404);
+      assert.deepEqual(await denied.json(),{error:{code:'P2_016_NOT_FOUND',retryable:false}});
+      assert.deepEqual(await facts(),before);
+      assert.equal((await f.pool.query("SELECT id FROM pilot_ticket.ticket_command_receipt WHERE review_id=$1 AND state='COMMITTED'",[reviewId])).rows[0]?.id,receipt.rows[0]?.id);
+    }finally{await gate.query('ROLLBACK');gate.release();await pending?.catch(()=>{});}
+  },{manualProjection:true,workbenchManualReviewEnabled:false});
+});
+
+test('workspace-off cancellation can retire an expired WEB review without reviving its source',async()=>{
+  await withWeb01Fixture(async(f:Fixture)=>{
+    const {intakeId,reviewId,version,csrf}=await scopeClosure(f,false);
+    const cookie=f.cookies[0];assert.ok(cookie);
+    const expired=await f.pool.query(`WITH d AS MATERIALIZED (SELECT platform.physical_epoch_ms() AS epoch)
+      UPDATE intake.web_request_binding SET retention_until_epoch_ms=d.epoch,retention_until=platform.local_from_epoch_ms(d.epoch)
+      FROM d WHERE intake_id=$1`,[intakeId]);assert.equal(expired.rowCount,1);
+    const uuid=randomUUID();
+    const cancel=()=>fetch(f.origin+'/api/manual-reviews/'+reviewId+'/resolve',{method:'POST',
+      headers:{cookie,origin:f.origin,'content-type':'application/json','idempotency-key':uuid,'if-match':'"'+version+'"','x-csrf-token':csrf},
+      body:JSON.stringify({client_command_id:uuid,expected_row_version:version,resolution_code:'CANCEL_REVIEW',resolution_reason_code:'EXPLICIT_RETIREMENT'})});
+    for(const replayed of [false,true]){
+      const response=await cancel();assert.equal(response.status,200);assert.equal(object(await response.json()).replayed,replayed);
+    }
+    assert.equal((await f.pool.query(`SELECT 1 FROM intake.manual_review_item r JOIN intake.web_request_binding b ON b.intake_id=r.service_intake_id
+      WHERE r.id=$1 AND r.status='CANCELLED' AND b.retention_until_epoch_ms<=platform.physical_epoch_ms()`,[reviewId])).rowCount,1);
+  },{manualProjection:true,workbenchManualReviewEnabled:false});
+});
+
+test('plain WEB resolve rejects expired material even when closure authorization fails before store.resolve',async()=>{
+  await withWeb01Fixture(async(f:Fixture)=>{
+    const {facts,post,intakeId}=await scopeClosure(f,false);
+    const actor=f.principals[0];assert.ok(actor);const actorId=actor.id;
+    const original=(await f.pool.query<{epoch:string}>('SELECT retention_until_epoch_ms::text AS epoch FROM intake.web_request_binding WHERE intake_id=$1',[intakeId])).rows[0];assert.ok(original);
+    await f.pool.query(`WITH d AS MATERIALIZED (SELECT platform.physical_epoch_ms() AS epoch)
+      UPDATE intake.web_request_binding SET retention_until_epoch_ms=d.epoch,retention_until=platform.local_from_epoch_ms(d.epoch)
+      FROM d WHERE intake_id=$1`,[intakeId]);
+    const before=await facts();
+    async function refuseClosure(){
+      let injected=0;
+      const {value}=await observeWorkbenchRequest(f.pool,post,async(sql,tx)=>{
+        if(sql.startsWith('SELECT p.id FROM pilot_ticket.pilot_principal p')&&sql.endsWith('FOR SHARE OF p,r')){
+          // Use the business savepoint: its rollback restores the actor before the ledger's final checks.
+          const changed=await tx.query('UPDATE pilot_ticket.pilot_principal SET is_active=false WHERE id=$1 AND is_active',[actorId]);
+          assert.equal(changed.rowCount,1);injected++;
+        }
+      });
+      assert.equal(injected,1);
+      assert.equal((await f.pool.query('SELECT is_active FROM pilot_ticket.pilot_principal WHERE id=$1',[actorId])).rows[0]?.is_active,true);
+      return value;
+    }
+    const denied=await refuseClosure();assert.equal(denied.status,404);
+    assert.deepEqual(await denied.json(),{error:{code:'P2_016_NOT_FOUND',retryable:false}});
+    assert.deepEqual(await facts(),before);
+    await f.pool.query('UPDATE intake.web_request_binding SET retention_until_epoch_ms=$2,retention_until=platform.local_from_epoch_ms($2) WHERE intake_id=$1',[intakeId,original.epoch]);
+    const refused=await refuseClosure();assert.equal(refused.status,403);
+    assert.deepEqual(await facts(),[{...before[0],receipts:1}]);
   },{manualProjection:true,workbenchManualReviewEnabled:false});
 });
