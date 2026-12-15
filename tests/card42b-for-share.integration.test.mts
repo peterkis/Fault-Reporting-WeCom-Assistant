@@ -709,6 +709,66 @@ async function postManualReport(
   return {status: capturedStatus, payload: capturedPayload};
 }
 
+test('own-403 assignment keeps the failed UUID across lost and restored Ticket READ',()=>withS3bDatabase(async h=>{
+  const target=await h.createTicket({team:h.teamA,status:'QUEUED',assigneeId:null});
+  const authContext={principal_id:h.handlerAId},id=randomUUID();
+  const assign=(commandId:string)=>h.assignment.perform({authContext,command:{
+    ticket_id:target.ticketId,action:'assign',expected_version:target.version,client_command_id:commandId,
+    reason_code:'WORKBENCH_ASSIGN',target_principal_id:h.handlerBId,resolver_team_id:h.teamA,communication_choice:'RETAIN_CURRENT',sessions:[],
+  }});
+  const gate=await h.pool.connect();
+  let pending:ReturnType<typeof assign>|undefined;
+  try{
+    await gate.query('BEGIN');
+    assert.equal((await gate.query('DELETE FROM pilot_ticket.pilot_team_member WHERE principal_id=$1 AND team_id=$2',[h.handlerAId,h.teamA])).rowCount,1);
+    pending=assign(id);void pending.catch(()=>{});
+    await observeBlockedQuery(gate,/SELECT m\.principal_id FROM pilot_ticket\.pilot_team_member m [\s\S]*FOR KEY SHARE OF m,rt/u);
+    await gate.query('COMMIT');
+    const refusal={ok:false,error:{code:'P2_016_FORBIDDEN',retryable:false},replayed:false};
+    assert.deepEqual(await pending,refusal);
+    const receipt=()=>h.assignment.acknowledgement({authContext,ticketId:target.ticketId,commandId:id});
+    await assert.rejects(receipt(),{status:404,code:'P2_016_NOT_FOUND'});
+    assert.deepEqual((await gate.query('SELECT state,error_code,retryable FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$1',[id])).rows,
+      [{state:'FAILED',error_code:'P2_016_FORBIDDEN',retryable:false}]);
+    await h.resetAuthority();
+    assert.deepEqual(await receipt(),{state:'FAILED',error:refusal.error});
+    assert.deepEqual(await assign(id),{...refusal,replayed:true});
+    assert.deepEqual((await gate.query('SELECT assignee_id,version FROM pilot_ticket.ticket WHERE id=$1',[target.ticketId])).rows,
+      [{assignee_id:null,version:target.version}]);
+    assert.equal((await assign(randomUUID())).ok,true);
+  }finally{await gate.query('ROLLBACK');gate.release();await pending?.catch(()=>{});}
+}));
+
+test('split team maintenance commits the first change before conflicting assignment can wait on the second',()=>withS3bDatabase(async h=>{
+  for(const cross of [true,false]){
+    const target=await h.createTicket({team:h.teamA,status:'QUEUED',assigneeId:null});
+    const team=cross?h.teamB:h.teamA,initial=await readDatabaseDeadlocks(h.pool);
+    const gate=await h.pool.connect();let pending:ReturnType<typeof h.assignment.perform>|undefined;
+    try{
+      await gate.query('BEGIN');
+      const step=cross
+        ?await gate.query("UPDATE pilot_ticket.resolver_team SET display_name=display_name||'（合成改名）' WHERE team_id=$1",[team])
+        :await gate.query('DELETE FROM pilot_ticket.pilot_team_member WHERE principal_id=$1 AND team_id=$2',[h.handlerBId,team]);
+      assert.equal(step.rowCount,1);
+      pending=h.assignment.perform({authContext:{principal_id:h.adminId},command:{
+        action:'assign',ticket_id:target.ticketId,expected_version:target.version,client_command_id:randomUUID(),
+        reason_code:'WORKBENCH_ASSIGN',target_principal_id:h.handlerBId,resolver_team_id:team,communication_choice:'RETAIN_CURRENT',sessions:[],
+      }});
+      void pending.catch(()=>{});
+      await observeBlockedQuery(gate,/FOR SHARE OF p FOR KEY SHARE OF m FOR SHARE OF rt FOR KEY SHARE OF r/u);
+      await gate.query('COMMIT');
+      const result=await pending;
+      if(cross)assert.equal(result.ok,true);
+      else assert.deepEqual(result,{ok:false,error:{code:'P2_016_TARGET_INVALID',retryable:false},replayed:false});
+      const after=await gate.query('SELECT assignee_id,resolver_team_id,version FROM pilot_ticket.ticket WHERE id=$1',[target.ticketId]);
+      assert.deepEqual(after.rows,[{assignee_id:cross?h.handlerBId:null,resolver_team_id:team,version:target.version+(cross?1:0)}]);
+      // A successful cross-team assignment must be handed over before removing that member.
+      if(!cross)assert.equal((await gate.query('UPDATE pilot_ticket.resolver_team SET is_active=false WHERE team_id=$1',[team])).rowCount,1);
+      assert.equal(await readDatabaseDeadlocks(h.pool),initial);
+    }finally{await gate.query('ROLLBACK');gate.release();await pending?.catch(()=>{});await h.resetAuthority();}
+  }
+}));
+
 test('Card 42B S3b: all 16 MVP FOR SHARE / FOR KEY SHARE sites enforce exact lock strength on PG18', async () => {
   await withS3bDatabase(async h => {
     // -------------------------------------------------------------------------
