@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {observeBlockedQuery} from './helpers/card42b-parent-prelock-timeout.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -26,6 +27,57 @@ test('D12-017 existing Direct association wins implicit precedence; explicit new
     assert.equal(Number((await f.pool.query('SELECT count(*) FROM pilot_ticket.ticket')).rows[0].count),2);
     t.diagnostic(JSON.stringify({source_case_id:'D12-017',surface:'PURE_PRECEDENCE_PLUS_PERSISTED_EXPLICIT_NEW_TOPIC',
       old_leg_binding_unchanged:true,explicit_user_command_required:true,provider_calls:f.providerCalls.length}));
+  });
+});
+
+for(const subject of ['journey','origin','direct'])test('guided worker rolls back when '+subject+' expires at the realtime insert',async()=>{
+  await withG2Runtime(async f=>{
+    const explicit=subject!=='direct';
+    await f.inbound(explicit?'打印机卡纸了':'@故障助手');await f.pump();
+    const journey=(await f.pool.query('SELECT id,origin_intake_id FROM intake.contact_journey')).rows[0];assert.ok(journey);
+    const ref=explicit?await receiptRef(f):null;if(explicit)assert.ok(ref);
+    await f.inbound(explicit?'续接工单 '+ref+'：打印机依然卡纸。':'处方提交不了',{chatType:'single'});
+    const direct=(await f.pool.query("SELECT id FROM intake.service_intake WHERE source_chat_type='single'")).rows[0];assert.ok(direct);
+    // Force a real review append for an existing Ticket. The implicit continuation creates a new Ticket.
+    const worker=explicit?createP2016OrchestrationWorker({pool:f.pool,identityHmacKey:'synthetic-g2-identity-key',
+      notifications:f.runtime.notifications,realtime:f.runtime.realtimeProjector,
+      ruleEngine:{catalog_version:'SYNTHETIC',rule_set_version:'SYNTHETIC',evaluate(){throw Error('synthetic review');}}}):f.worker;
+    const pump=()=>worker.processDueBatch({feature_flags:G2_RULE_FLAGS,now_epoch_ms:String(Date.now()+15000)});
+    const table=subject==='journey'?'intake.contact_journey':'intake.service_intake';
+    const target=subject==='journey'?journey.id:subject==='origin'?journey.origin_intake_id:direct.id;
+    const expiry=(await f.pool.query(`WITH d AS MATERIALIZED (SELECT platform.physical_epoch_ms()+600000 AS epoch)
+      UPDATE ${table} SET retention_until_epoch_ms=d.epoch,retention_until=platform.local_from_epoch_ms(d.epoch)
+      FROM d WHERE id=$1 RETURNING d.epoch::text`,[target])).rows[0];assert.ok(expiry);
+    const facts=async()=>(await f.pool.query(`SELECT j.row_version,j.current_channel,j.linked_ticket_id,
+      (SELECT count(*)::int FROM intake.channel_leg WHERE source_intake_id=$2) AS legs,
+      (SELECT count(*)::int FROM intake.deterministic_decision WHERE service_intake_id=$2) AS decisions,
+      (SELECT count(*)::int FROM intake.safe_action_suggestion) AS actions,
+      (SELECT count(*)::int FROM intake.manual_review_item) AS reviews,
+      (SELECT count(*)::int FROM pilot_ticket.ticket) AS tickets,
+      (SELECT count(*)::int FROM communication.outbox) AS messages,
+      (SELECT count(*)::int FROM conversation.realtime_event) AS events
+      FROM intake.contact_journey j WHERE j.id=$1`,[journey.id,direct.id])).rows[0];
+    const before=await facts();assert.equal(before.legs,0);assert.equal(before.decisions,0);
+    const gate=await f.pool.connect();let pending;
+    try{
+      await gate.query('BEGIN');await gate.query('LOCK TABLE conversation.realtime_event IN SHARE MODE');
+      pending=pump();void pending.catch(()=>{});
+      await observeBlockedQuery(gate,/INSERT INTO conversation\.realtime_event/u);
+      // Move only the isolated fixture's physical clock, leaving the Worker clock and locked parents alone.
+      await gate.query('CREATE TABLE public.guided_expiry(epoch bigint NOT NULL)');
+      await gate.query('INSERT INTO public.guided_expiry VALUES ($1)',[expiry.epoch]);
+      await gate.query(`CREATE OR REPLACE FUNCTION platform.physical_epoch_ms() RETURNS bigint LANGUAGE sql VOLATILE
+        AS $clock$ SELECT epoch FROM public.guided_expiry $clock$`);
+      await gate.query('COMMIT');
+      const batch=await pending;assert.equal(batch.claimed,1);assert.equal(batch.processed,0);
+      assert.deepEqual(batch.results,[]);assert.deepEqual(await facts(),before);
+      await gate.query('UPDATE public.guided_expiry SET epoch=epoch-60000');
+      assert.equal((await pump()).processed,1);
+      assert.deepEqual((await gate.query('SELECT leg_type,journey_id FROM intake.channel_leg WHERE source_intake_id=$1',[direct.id])).rows,
+        [{leg_type:'DIRECT_GUIDED',journey_id:journey.id}]);
+      const after=await facts();assert.equal(after.decisions,1);assert.equal(after.tickets,1);
+      assert.ok(after.events>before.events);
+    }finally{await gate.query('ROLLBACK');gate.release();await pending?.catch(()=>{});if(explicit)await worker.stop();}
   });
 });
 

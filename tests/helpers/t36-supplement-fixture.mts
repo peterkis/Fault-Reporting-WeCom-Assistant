@@ -43,6 +43,32 @@ export interface T36WebFixture {
  setStaffRead(enabled:boolean):Promise<void>;
  deactivateStaff():Promise<void>;
 }
+export async function seedT36WebTicket(pool:PostgresPool){
+   const flags={YIXIAOXIU_SELF_SERVICE_ENABLED:true,YIXIAOXIU_MY_REPORTS_ENABLED:true};
+   const member={profile:'MEMBER_SELF_SERVICE',write_flag:true,flags,csrf_token:'t36-synthetic-member-csrf',
+    canonical_reporter_binding:createHash('sha256').update(randomUUID()).digest('hex'),source_corp_scope:'t36-synthetic-corp',
+    source_app_scope:'t36-synthetic-app',proof_ref:'tests/t36-synthetic-web'};
+   const authorization=createYxxSelfServiceAuthorization<null>({profile:'MEMBER_SELF_SERVICE',flags,authenticate:async()=>member,
+    recheck:Object.assign(async()=>member,{localOnly:true as const})});
+   const store=createYxxSelfServiceStore({pool,scopeSecret:'t36-synthetic-web-source-secret'});
+   const orchestrator=createYxxSelfServiceOrchestrator({pool,profile:'MEMBER_SELF_SERVICE',featureFlags:flags});
+   const initial=await authorization.read({request:null,operation:'WEB_COMMAND',source:'WEB',run:context=>store.accept({scope:context.scope,
+    input:{schema_version:1,client_command_id:randomUUID(),description:'处方提交不了',location:{text:'本部8层',unknown:false},
+     service_code:null,impact_scope:'SINGLE_WORKSTATION',reported_department_text:null,extension:null}})});
+   assert.equal(initial.receipt.accepted_revision,'1');
+   const created=await orchestrator.processOne({requestRef:initial.receipt.request_ref});assert.equal(created.processed,true);
+   assert.ok('ticket_id' in created);assert.ok(created.ticket_id);assert.equal(created.result_code,'TICKET_ELIGIBLE');
+   const ticketId=created.ticket_id;
+   async function appendSupplement(expectedRevision:string,text:string){
+    const accepted=await authorization.read({request:null,operation:'WEB_COMMAND',source:'WEB',run:context=>store.accept({scope:context.scope,
+     kind:'SUPPLEMENT',requestRef:initial.receipt.request_ref,input:{schema_version:1,client_command_id:randomUUID(),expected_input_revision:expectedRevision,text}})});
+    const processed=await orchestrator.processOne({requestRef:initial.receipt.request_ref});assert.equal(processed.processed,true);
+    assert.ok('ticket_id' in processed);assert.equal(processed.ticket_id,ticketId);
+    return accepted.receipt.accepted_revision;
+   }
+   return {ticketId,appendSupplement};
+}
+
 export function withT36WebFixture(run:(f:T36WebFixture)=>Promise<void>,
  {prepareSchema}:{prepareSchema?:(f:Pick<T35Fixture,'pool'|'databaseUrl'>)=>Promise<void>}={}){
  return withT35Fixture(async base=>{
@@ -66,21 +92,8 @@ export function withT36WebFixture(run:(f:T36WebFixture)=>Promise<void>,
    const csrf:Record<Reader,string>={admin:(await read<{csrf_token:string}>('/api/lifecycle/bootstrap','admin')).csrf_token,
     staff:(await read<{csrf_token:string}>('/api/lifecycle/bootstrap')).csrf_token,
     outsider:(await read<{csrf_token:string}>('/api/lifecycle/bootstrap','outsider')).csrf_token};
-   const flags={YIXIAOXIU_SELF_SERVICE_ENABLED:true,YIXIAOXIU_MY_REPORTS_ENABLED:true};
-   const member={profile:'MEMBER_SELF_SERVICE',write_flag:true,flags,csrf_token:'t36-synthetic-member-csrf',
-    canonical_reporter_binding:createHash('sha256').update(randomUUID()).digest('hex'),source_corp_scope:'t36-synthetic-corp',
-    source_app_scope:'t36-synthetic-app',proof_ref:'tests/t36-synthetic-web'};
-   const authorization=createYxxSelfServiceAuthorization<null>({profile:'MEMBER_SELF_SERVICE',flags,authenticate:async()=>member,
-    recheck:Object.assign(async()=>member,{localOnly:true as const})});
-   const store=createYxxSelfServiceStore({pool:base.pool,scopeSecret:'t36-synthetic-web-source-secret'});
-   const orchestrator=createYxxSelfServiceOrchestrator({pool:base.pool,profile:'MEMBER_SELF_SERVICE',featureFlags:flags});
-   const initial=await authorization.read({request:null,operation:'WEB_COMMAND',source:'WEB',run:context=>store.accept({scope:context.scope,
-    input:{schema_version:1,client_command_id:randomUUID(),description:'处方提交不了',location:{text:'本部8层',unknown:false},
-     service_code:null,impact_scope:'SINGLE_WORKSTATION',reported_department_text:null,extension:null}})});
-   assert.equal(initial.receipt.accepted_revision,'1');
-   const created=await orchestrator.processOne({requestRef:initial.receipt.request_ref});assert.equal(created.processed,true);
-   assert.ok('ticket_id' in created);assert.ok(created.ticket_id);assert.equal(created.result_code,'TICKET_ELIGIBLE');
-   const ticketId=created.ticket_id,ticketPath='/api/tickets/'+ticketId,itemPath='/api/workbench/items/ticket/'+ticketId;
+   const {ticketId,appendSupplement}=await seedT36WebTicket(base.pool);
+   const ticketPath='/api/tickets/'+ticketId,itemPath='/api/workbench/items/ticket/'+ticketId;
    const followPath=ticketPath+'/supplement-follow-up';
    const initialTicket=await read<Ticket>(ticketPath,'admin');assert.ok(initialTicket.resolver_team_id);
    const access=createPilotAccessService({pool:base.pool});
@@ -91,12 +104,9 @@ export function withT36WebFixture(run:(f:T36WebFixture)=>Promise<void>,
    await setStaffRead(true);
    assert.equal((await get(itemPath)).status,200,'active actual HANDLER has current material READ without owning this Ticket');
    const supplement=async(expectedRevision:string,text:string):Promise<SupplementFollowUpTarget>=>{
-    const accepted=await authorization.read({request:null,operation:'WEB_COMMAND',source:'WEB',run:context=>store.accept({scope:context.scope,
-     kind:'SUPPLEMENT',requestRef:initial.receipt.request_ref,input:{schema_version:1,client_command_id:randomUUID(),expected_input_revision:expectedRevision,text}})});
-    const processed=await orchestrator.processOne({requestRef:initial.receipt.request_ref});assert.equal(processed.processed,true);
-    assert.ok('ticket_id' in processed);assert.equal(processed.ticket_id,ticketId);
+    const revision=await appendSupplement(expectedRevision,text);
     const detail=await read<MaterialDetail>(itemPath,'admin'),target=detail.records.find(record=>record.audience==='REPORT'&&record.text===text)?.read_material;
-    assert.ok(target);assert.equal(target.revision,accepted.receipt.accepted_revision);assert.match(target.source_ref,/^web:[a-f0-9-]{36}$/u);return target;
+    assert.ok(target);assert.equal(target.revision,revision);assert.match(target.source_ref,/^web:[a-f0-9-]{36}$/u);return target;
    };
    const post=(command:SupplementFollowUpCommand,reader:Reader='staff')=>{const c=cookieFor(reader);return ownedHttp(base.origin+followPath,
     {method:'POST',headers:{cookie:c.name+'='+c.value,origin:base.origin,'content-type':'application/json',

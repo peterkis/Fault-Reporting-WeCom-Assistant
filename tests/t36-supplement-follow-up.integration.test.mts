@@ -17,7 +17,9 @@ function ownedHttp(url:string,options:{method?:string;headers:Record<string,stri
 import assert from 'node:assert/strict';
 import {createHash,randomUUID} from 'node:crypto';
 import {withT35Fixture} from './helpers/t35-read-fixture.mjs';
-import {withT36WebFixture} from './helpers/t36-supplement-fixture.mjs';
+import type {PostgresPool} from '../app/server/src/platform/postgres-pool.mjs';
+import {withWeb01Fixture} from './helpers/web01-workbench-fixture.mjs';
+import {seedT36WebTicket,withT36WebFixture} from './helpers/t36-supplement-fixture.mjs';
 import {observeBlockedQuery,withParentTimeout} from './helpers/card42b-parent-prelock-timeout.mjs';
 import {observeWorkbenchRequest} from './helpers/card42a-sql-observer.mjs';
 import {createP2016Runtime} from '../app/server/src/p2-016-runtime.mjs';
@@ -30,6 +32,71 @@ import type {PersonalReadPage} from '../contracts/workbench_personal_read_contra
 interface MaterialDetail {records:{audience:string;text:string;read_material?:{source_ref:string;revision:string}}[];responsibility:unknown}
 interface TicketFacts {id:string;ticket_no:string;status:string;version:number;resolver_team_id:string;assignee_id:string|null;updated_at:string}
 interface Responsibility {ticket_assignee_id:string|null;conversations:unknown[]}
+
+interface AuthenticatedFixture {pool:PostgresPool;origin:string;backendOrigin:string;cookies:string[];sessionId:string}
+async function staffDisposition(f:AuthenticatedFixture){
+ const cookie=f.cookies[0];assert.ok(cookie);
+ const {ticketId,appendSupplement}=await seedT36WebTicket(f.pool);
+ const revision=await appendSupplement('1','待跟进的合成补充');
+ const path=f.backendOrigin+'/api/tickets/'+ticketId+'/supplement-follow-up';
+ const boot=await fetch(f.backendOrigin+'/api/lifecycle/bootstrap',{headers:{cookie}});
+ assert.equal(boot.status,200);
+ const csrf=(await boot.json() as {csrf_token:string}).csrf_token;assert.ok(csrf);
+ const list=await fetch(path,{headers:{cookie}});assert.equal(list.status,200);
+ const target=(await list.json() as SupplementFollowUpPage).items.find(item=>item.revision===revision);
+ assert.ok(target);assert.equal(target.follow_up_state,'PENDING');
+ const id=randomUUID(),headers={cookie,origin:f.origin,'x-csrf-token':csrf};
+ const body:SupplementFollowUpCommand={client_command_id:id,action:'RECORD_DISPOSITION',source_ref:target.source_ref,
+  revision,disposition_note:'已核对（合成）',mark_followed_up:true};
+ const post=()=>fetch(path,{method:'POST',headers:{...headers,'content-type':'application/json','idempotency-key':id},body:JSON.stringify(body)});
+ const facts=async()=>(await f.pool.query(`SELECT
+  (SELECT count(*)::int FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$1) AS receipts,
+  (SELECT count(*)::int FROM pilot_ticket.workbench_supplement_disposition WHERE ticket_id=$2) AS dispositions`,[id,ticketId])).rows[0];
+ return {ticketId,post,facts,headers};
+}
+const staffOptions={realWorkbenchAuthentication:true,workbenchSupplementFollowUpEnabled:true};
+
+for(const stage of ['parent','disposition'] as const)test('T36 logout during '+stage+' wait rolls back staff disposition and receipt',()=>
+ withWeb01Fixture(async(f:AuthenticatedFixture)=>{
+  const {ticketId,post,facts,headers}=await staffDisposition(f);
+  const gate=await f.pool.connect();let pending:Promise<Response>|undefined;
+  try{
+   await gate.query('BEGIN');
+   if(stage==='parent'){
+    const held=await gate.query('SELECT id FROM intake.service_intake WHERE id=(SELECT source_intake_id FROM pilot_ticket.ticket WHERE id=$1) FOR NO KEY UPDATE',[ticketId]);
+    assert.equal(held.rowCount,1);
+   }else await gate.query('LOCK TABLE pilot_ticket.workbench_supplement_disposition IN SHARE MODE');
+   pending=post();
+   await observeBlockedQuery(gate,stage==='parent'?/SELECT id FROM intake\.service_intake WHERE id=ANY.*FOR SHARE/u:/INSERT INTO pilot_ticket\.workbench_supplement_disposition/u);
+   const logout=await fetch(f.backendOrigin+'/workbench/logout',{method:'POST',headers,signal:AbortSignal.timeout(5000)});
+   assert.equal(logout.status,200);assert.deepEqual(await logout.json(),{logged_out:true});
+   assert.equal((await gate.query('SELECT state FROM pilot_ticket.workbench_auth_session WHERE session_id=$1',[f.sessionId])).rows[0]?.state,'REVOKED');
+   await gate.query('COMMIT');
+   const response=await pending;assert.equal(response.status,401);
+   assert.deepEqual(await response.json(),{error:{code:'WORKBENCH_UNAUTHENTICATED',retryable:false}});
+   assert.deepEqual(await facts(),{receipts:0,dispositions:0});
+  }finally{await gate.query('ROLLBACK');gate.release();await pending?.catch(()=>{});}
+ },staffOptions));
+
+test('T36 principal lookup deadlock leaves the original UUID available for one disposition',()=>
+ withWeb01Fixture(async(f:AuthenticatedFixture)=>{
+  const {post,facts}=await staffDisposition(f);
+  let injected=0;
+  const {value}=await observeWorkbenchRequest(f.pool,post,async(sql,owner)=>{
+   if(sql.includes('FROM pilot_ticket.workbench_auth_session s')&&sql.includes('JOIN pilot_ticket.pilot_principal p')){
+    injected++;
+    await owner.query("DO $test$ BEGIN RAISE EXCEPTION 'synthetic principal deadlock' USING ERRCODE='40P01'; END $test$");
+   }
+  });
+  assert.equal(injected,1);assert.equal(value.status,503);
+  assert.deepEqual(await value.json(),{error:{code:'WORKBENCH_STORAGE_FAILED',retryable:true}});
+  assert.deepEqual(await facts(),{receipts:0,dispositions:0});
+  for(const replayed of [false,true]){
+   const response=await post();assert.equal(response.status,200);
+   assert.equal((await response.json() as SupplementFollowUpResult).replayed,replayed);
+   assert.deepEqual(await facts(),{receipts:1,dispositions:1});
+  }
+ },staffOptions));
 
 test('S4 dev10 staff disposition maps Journey lock cancellation but not Journey discovery cancellation',context=>{
  context.mock.timers.enable({apis:['setInterval']});
