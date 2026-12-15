@@ -25,6 +25,10 @@ WBINT-T37 的[共享跟进安排合同](follow-up-schedules.md)完整业务仍�
 
 工作台登录引用 `login_ref` 是必填返回字段。员工 Cookie 每次登录使用数据库为该会话分配的 UUID，按 SHA-256 对 UTF-8 域前缀 `workbench-login-ref:v1`、一个 NUL 字节和小写 UUID 顺序取摘要，返回 64 位小写十六进制。同一登录反复读取结果相同，同一员工再次登录获得新的引用。正式 Cookie 上下文缺失或携带无效的会话 UUID 时返回 401。Bearer 和本地无持久会话的合成认证适配器返回 `null`。登录引用只供识别本次登录，现有 Cookie、Bearer 与 CSRF 校验各自继续校验原凭据。
 
+**原操作编号的处理（#255）。** 保持 [ADR-0062](../../../adr/0062_global_lock_order.md) 和现有命令账本语义。命令执行期间自身的授权判断已明确返回 `P2_016_FORBIDDEN` 时，在原登录会话终检仍通过的条件下，可以保存该次操作不可重试的失败回执。即使在等待期间失去工单读取资格，原 UUID 仍可被该拒绝占用。读取回执、重放前继续执行该入口现有的当前读取权限检查；无权时不返回原回执，恢复资格后用原 UUID 和相同正文只会重放原拒绝。需要重新办理时，先核实当前工单与操作结果，再由工作人员明确发起新命令。会话终检未通过应回滚新事务。HTTP 层拒绝（例如 CSRF 失败）不能证明已产生业务失败回执，结果未知时继续按原 UUID 核对。见[派单并发验证](../../../tests/card42b-for-share.integration.test.mts)。
+
+**登录切换（#219）。** 工作台使用 `login_ref` 区分同一员工前后两次登录。在支持 BroadcastChannel 的浏览器中，同一次 Cookie 登录的标签页接收退出或失效通知，无需先有草稿数据库。另一登录的消息不关闭当前工作台。当前页面通过 bootstrap 发现同一员工换了登录时，结束旧视图，要求重新进入，不自动重发原命令。无持久登录引用的适配器沿用原处理。人工首版关闭跨刷新草稿恢复；本次未迁移或改为按登录存储既有的 IndexedDB 草稿。见[登录隔离测试](../../../tests/workbench-desktop-session-logout.browser.test.mts)。
+
 **PC 操作反馈**。当响应为 HTTP 503、Content-Type 的媒体类型（忽略大小写与分号后的参数）恰好为 `application/json`，且 JSON 正好是 `{"error":{"code":"WORKBENCH_STORAGE_FAILED","retryable":true}}`，前台读取显示「服务暂时繁忙，请稍后重试。」命令结果仍待确认。发生操作的表单只显示一条「稍后重试」提示，保留输入、原 `client_command_id` 和已有按钮。「核对结果」查询回执，「重新提交」沿用原操作和原编号。后台轮询、预取与 SSE 重连继续使用各自的既有状态。逐入口行为见[PC 命令与读取审计](../../db/evidence/v232-card42/42b-s2b-4-client-retry.md)。
 
 state：`queued|accepted|in_progress|waiting_requester|waiting_vendor|resolved|completed|reopened|dismissed|unassigned|mine|failed_delivery`；queued 包含 NEW/QUEUED。未知 query 参数拒绝。ADMIN/DISPATCHER 广域读取；HANDLER 按处理人/团队读取。对象越权以不可见处理，不能由猜测 Ticket UUID 扩大范围。

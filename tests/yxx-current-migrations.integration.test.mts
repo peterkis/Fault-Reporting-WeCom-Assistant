@@ -1,4 +1,6 @@
 import test from 'node:test';
+import {execFileSync} from 'node:child_process';
+import {checkMigrationReceipts,compareMigrationReceipts} from '../app/server/scripts/check-migration-receipts.mjs';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {cpSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
@@ -19,6 +21,25 @@ import {yxxCatalogInventory,validateYxxCatalog} from '../app/server/scripts/yxx-
 import {migrateYxxH5} from '../app/server/scripts/yxx-h5-migrate.mjs';
 import {currentReplaySteps} from './helpers/yxx-current-replay.mjs';
 
+test('new migration receipts use the same Git bytes under both autocrlf settings',t=>{
+  const {sourceRoot,runtimeRoot}=testRoots(),files=readCurrentYxxScope(sourceRoot).migration_files.slice(14);
+  const dir=mkdtempSync(path.join(tmpdir(),'release-lf-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const git=(...args:string[])=>execFileSync('git',args,{cwd:dir,windowsHide:true,stdio:'pipe'});
+  git('init','--quiet');
+  cpSync(path.join(sourceRoot,'.gitattributes'),path.join(dir,'.gitattributes'));
+  for(const file of files){
+    const bytes=readFileSync(path.join(runtimeRoot,file));
+    assert.ok(!bytes.includes(13),'non-LF release SQL: '+file);
+    cpSync(path.join(runtimeRoot,file),path.join(dir,file));
+  }
+  git('-c','core.autocrlf=false','add','--','.gitattributes',...files);
+  for(const autocrlf of ['true','false']){
+    git('-c','core.autocrlf='+autocrlf,'checkout-index','--prefix='+autocrlf+'/','--',...files);
+    for(const file of files)assert.ok(readFileSync(path.join(dir,autocrlf,file)).equals(readFileSync(path.join(runtimeRoot,file))),file);
+  }
+});
+
 test('current authorized 49 migrations coexist and replay after the preserved 22-file predecessor positive',async t=>{
   const {sourceRoot,runtimeRoot}=testRoots(),scope=readCurrentYxxScope(sourceRoot);
   const replayRoot = mkdtempSync(path.join(tmpdir(), 'yxx-catalog-replay-'));
@@ -28,8 +49,16 @@ test('current authorized 49 migrations coexist and replay after the preserved 22
     'contracts/yxx_current_migration_catalog.v2.json', 'contracts/yxx_current_migration_catalog.v3.json', 'database/migrations']) {
     cpSync(path.join(runtimeRoot, relative), path.join(replayRoot, relative), {recursive: true, dereference: true});
   }
-  const assertCopiedCatalog: typeof assertCurrentMigrationCatalog =
-    (await import(pathToFileURL(path.join(replayRoot, catalogModule)).href)).assertCurrentMigrationCatalog;
+  const copy:typeof import('../app/server/src/yxx-current-migration-catalog.mjs')=await import(pathToFileURL(path.join(replayRoot,catalogModule)).href);
+  const assertCopiedCatalog:typeof assertCurrentMigrationCatalog=copy.assertCurrentMigrationCatalog;
+  await t.test('a stale CRLF checkout cannot supply the new LF release even when the text matches',()=>{
+    const sql=path.join(replayRoot,'database/migrations/076_fk_indexes.sql'),original=readFileSync(sql);
+    try{
+      writeFileSync(sql,original.toString('utf8').replaceAll('\n','\r\n'));
+      assert.throws(()=>copy.releaseMigrationReceipts(),/NON_CANONICAL_MIGRATION_BYTES/u);
+    }finally{writeFileSync(sql,original);}
+    assert.equal(copy.releaseMigrationReceipts().size,48);
+  });
   const cleanupReceipts:Record<string,unknown>[]=[];
   const testContext={diagnostic(message:string){
     t.diagnostic(message);
@@ -62,6 +91,11 @@ test('current authorized 49 migrations coexist and replay after the preserved 22
       const predecessorSql=predecessor.files.filter(file=>file.path.startsWith('database/migrations/')).map(({path,sha256_utf8_lf})=>({path,sha256_utf8_lf}));
       assert.equal(predecessorSql.length,22);assert.deepEqual(files.slice(0,22),predecessorSql);
       const predecessorMarkers=await readMarkers();assert.deepEqual(predecessorMarkers.map(row=>row.migration_id),predecessorSql.slice(14).map(file=>path.posix.basename(file.path,'.sql')));
+      const partial=await checkMigrationReceipts(databaseUrl,databaseName,'applied');
+      assert.ok(partial.ok);assert.equal(partial.pending.length,40);
+      assert.equal((await checkMigrationReceipts(databaseUrl,databaseName,'complete-v3')).ok,false);
+      await assert.rejects(checkMigrationReceipts(databaseUrl,databaseName+'_other','applied'),/RECEIPT_DATABASE_MISMATCH/u);
+      assert.deepEqual(await readMarkers(),predecessorMarkers);
       validateYxxCatalog(await yxxCatalogInventory(pool));await validateThirdPartyStaffDirectoryCatalog(pool);
       assert.equal((await migrateCurrentBaselineWithYxx(options)).status,'NOOP_ALREADY_APPLIED');
       assert.equal((await migrateWorkbenchAuth(options))?.status,'NOOP_ALREADY_APPLIED');assert.equal((await migrateThirdPartyStaffDirectory(options))?.status,'NOOP_ALREADY_APPLIED');
@@ -152,6 +186,16 @@ test('current authorized 49 migrations coexist and replay after the preserved 22
         const markers=await readMarkers();
         assert.deepEqual(markers.map(row=>row.migration_id),scope.migration_files.slice(14).map(file=>path.posix.basename(file,'.sql')));
         for(const marker of markers){assert.equal(marker.checksum_sha256,digest(readFileSync(path.join(runtimeRoot,'database/migrations/'+marker.migration_id+'.sql'))));assert.equal(marker.time_pair,true,marker.migration_id);}
+        const exact=await checkMigrationReceipts(databaseUrl,databaseName,'complete-v3');
+        assert.deepEqual(exact,{ok:true,mode:'complete-v3',registered:48,unexpected:0,crlf:[],different:[],pending:[],write_performed:false,readiness:false});
+        const id='076_fk_indexes';
+        const simulate=(hash:string)=>compareMigrationReceipts(markers.map(row=>row.migration_id===id?{...row,checksum_sha256:hash}:row),'applied');
+        const crlf=simulate(digest(readFileSync(path.join(runtimeRoot,'database/migrations/'+id+'.sql'),'utf8').replaceAll('\n','\r\n')));
+        assert.equal(crlf.ok,false);assert.deepEqual(crlf.crlf,[id]);assert.deepEqual(crlf.different,[]);
+        const drift=simulate('a'.repeat(64));assert.equal(drift.ok,false);assert.deepEqual(drift.different,[id]);
+        assert.equal(compareMigrationReceipts([],'applied').ok,false);
+        assert.equal(compareMigrationReceipts([...markers,{migration_id:'UNKNOWN',checksum_sha256:'b'.repeat(64)}],'applied').ok,false);
+        assert.deepEqual(await readMarkers(),markers);
         await checkCatalogDrift('CURRENT_V3_62',markers);
         for (const file of ['database/migrations/001_p1_003_channel_message_inbox.sql', 'contracts/yxx_current_migration_catalog.v3.json']) {
           await v3.test(`v3 rejects a leading UTF-8 BOM in ${file} and accepts the restored bytes`, async () => {

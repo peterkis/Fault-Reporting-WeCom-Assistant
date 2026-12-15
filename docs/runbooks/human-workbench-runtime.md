@@ -77,6 +77,37 @@ App 内 `gatewayEnabled/senderEnabled=false`，不是发信角色。原轮次消
 
 配置检查不连接数据库或 Provider；实际启动沿 Runtime schema readiness 拒绝缺少迁移。先用仓库已有 `migrate-current-baseline`／各工作包 migrate 的 check/status 核对，再在获得数据库授权时使用其 apply。所需扩展包括 063_mvp_notifications_app_members、workbench-auth、ticket-self-handling、staff-completion、round-notifications（包含052）、manual-reports、reopen-rounds、bot-feedback、personal-read、follow（既有回执依赖，关注功能仍关闭）、supplement-follow-up、source-groups、conversation-delivery-commands，以及当前发布基线依次要求的 [075 工单终态时间](../../database/migrations/075_ticket_terminal_at.sql)、[076 外键索引](../../database/migrations/076_fk_indexes.sql) 和 [077 留存索引与时间契约](../../database/migrations/077_retention_and_time_contract.sql)（前置表迁移全部就绪后，先对 075 执行 `node .build/runtime/app/server/scripts/ticket-terminal-at-migrate.mjs --check` → `--apply` → `--check`，再按 `node .build/runtime/app/server/scripts/fk-indexes-migrate.mjs --check` → `--apply` → `--check` 与 `node .build/runtime/app/server/scripts/retention-and-time-contract-migrate.mjs --check` → `--apply` → `--check` 顺序对授权全量库执行并校验 checksum 与索引/函数结构）。启动命令保留只读 readiness 核验，不会补写迁移账本。
 
+### 人工首版发布前检查（#234、#255、#259、#260、#219、#256）
+
+按本次冻结制品记录提交、manifest SHA-256、已开入口、设备、目标库与角色的审批记录、值守人和回退制品。普通 CI、合成演练和本页检查均不授予现场操作权限。真实数据库下发、真实发送和部署沿各自批准窗口执行。
+
+#### 迁移字节与存量回执
+
+1. 从已审提交全新检出并构建。022 起的 SQL 由根 `.gitattributes` 固定为 LF。切换旧工作目录后，Git 可能沿用原 CRLF 文件，即使 `git status` 没有差异。用原编译制品中的 SQL 与迁移器做全部检查、应用及验证，禁止混用其他检出的 SQL。回退使用独立冻结的兼容制品。
+2. 在具名目标的只读预检窗口，先独立核对实例、库、角色和备份恢复能力。由受控环境提供 `PILOT_DATABASE_URL` 与事先确定的 `WORKBENCH_EXPECTED_DATABASE`，不从连接串反推期望名称，也不在命令行或日志中输出连接串。执行 `node .build/runtime/app/server/scripts/check-migration-receipts.mjs --check-applied`。本命令在限时只读事务中检查目标库及登记的原始字节哈希。无 022 基线、未知或重复登记、读库失败、文件集或字节漂移均应停止。全新空库按独立首装流程建立基线后再查。
+3. 检查输出。非零退出或 `ok=false` 均不得继续。若 `crlf` 非空，旧回执与对应 SQL 的 CRLF 字节匹配，保留旧制品和原回执，另行决定兼容方案。若 `different` 非空或 `unexpected` 大于零，核对部署来源与变更记录。禁止重写回执、直接对生产库重放迁移或把文本等价当成校验通过。
+4. `--check-applied` 核对已登记部分。逐项将 `pending` 与本次启用能力和具名增量清单对照；缺少计划外的必要迁移时停止。仅在要求完整 ADR-0064 v3 的环境中另跑 `--check-complete-v3`，要求 48 条账本记录全部匹配。两种模式均不判断结构和业务就绪，仍须逐项执行原迁移器检查和下文的连接池、就绪及业务读回。
+5. 变更前后各保存一份脱敏输出。按下文 075～079 顺序升级，任一步不一致停止后续切换；先停依赖进程，再按批准的逆序及各迁移器实际回退前提处理。回退后对原制品和原登记重新核对。保留原始数据库、旧制品与失败记录。
+
+#### 值班人员的操作结果判断
+
+| 观察到的事实 | 操作 |
+| --- | --- |
+| 命令自身明确拒绝并已记录不可重试的 403 失败回执 | 该操作已结束。恢复权限后先读现状，经本人再次确认后以新 UUID 发起新操作。重放原 UUID 仍返回原失败。 |
+| 查询暂时被拒、读取权限已失或会话到期 | 停止展示相应内容。不能仅凭 HTTP 403 判断回执已落库。重新获权后先核对原操作，禁止绕过读取权限。 |
+| 存储暂态失败或提交结果未知 | 未确认提交时先按原 UUID 核对；确认可重试时复用原 UUID 和相同正文。禁止换号盲重发。 |
+
+#### 处理组维护
+
+- 指定一名维护者，记录源组、目标组、涉及成员和仍在处理的工单。暂停向受影响组派单，等在途操作结束，核对已有责任并完成交接。无法暂停或核清时延期。
+- 组改名和停用各自单独提交，成员增删另起事务。跨组派单也要覆盖目标组。每次提交后读回当前成员、组状态和实际工单责任；如果两步之间出现新派单，先处理新责任再继续，禁止把两步拼回一个事务。
+- 任一方回滚后分别核对派单原 UUID 与维护结果。派单成功并不代表组维护成功。异常时保持暂停，核对状态或按独立授权恢复，确认组有效、成员和责任一致后再恢复派单。具体并发限制见下文「处理组维护事务」。本期仍无自动串行化的维护入口。
+
+#### 工作台和恢复通知
+
+- 同一登录出现可重试的权限漂移时，看板、目录、详情最多额外读一次。保持原 UUID，只读核对已有提交。真正撤权后核对受保护数据已清除。验证同次登录的其他标签页退出、同一员工新登录不受旧退出广播影响；升级窗口要求旧页面全部退出并重新打开，跨刷新完整草稿恢复仍保持关闭。
+- 在隔离环境用模拟发送端验证，恢复工单后若已解决、完成或再次关闭，旧恢复通知不得到达发送接口。原关闭投递结果未知时先人工核对，禁止自动重发。上线窗口未单独获准时保持真实发送关闭。
+
 ### 升级顺序与角色 JIT（卡 42）
 
 以下是授权窗口内的操作说明。卡 42 的 CI、合并和[验收记录](../db/evidence/v232-card42/README.md)均不授权真实库变更。先确认 Peter 批准的实例、数据库、角色和窗口。备份可恢复的数据及原配置，核实恢复路径，暂停相关写入和自动重启。

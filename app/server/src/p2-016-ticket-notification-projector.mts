@@ -31,7 +31,10 @@ export function createP2016TicketNotificationProjector({enabled=false,cardEnable
          AND (c.notification_message_id IS NULL OR NOT EXISTS(SELECT 1 FROM communication.outbox o JOIN communication.delivery d ON d.outbox_id=o.id WHERE o.message_id=c.notification_message_id AND (d.status='SENDING' OR d.side_effect_state='UNKNOWN')))
         ORDER BY id,restoring LIMIT 20`)).rows;
       for(const record of pending)await transactionP2016(pool,async transaction=>{
-        if(record.ticket_id)await transaction.query('SELECT id FROM pilot_ticket.ticket WHERE id=$1::uuid FOR KEY SHARE',[record.ticket_id]);
+        // Restoration eligibility depends on mutable Ticket status. Keep Ticket before closure_record.
+        if(record.ticket_id)await transaction.query(record.restoring
+          ?'SELECT id FROM pilot_ticket.ticket WHERE id=$1::uuid FOR SHARE'
+          :'SELECT id FROM pilot_ticket.ticket WHERE id=$1::uuid FOR KEY SHARE',[record.ticket_id]);
         return projectServiceClosureNotification({transaction,recordId:record.id,restoring:record.restoring,communicationAppend,personDestinationAuthorizer,closureNotificationUndoWindowMs:closureWindowMs,now});
       });
       return {scanned:pending.length};

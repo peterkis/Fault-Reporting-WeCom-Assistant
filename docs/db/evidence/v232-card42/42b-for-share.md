@@ -54,6 +54,10 @@
 > - `workbench-command-session.mts:9-19` (`assertCommandSession`)：普通 `SELECT <proof.sql> AS current`，无行锁子句。
 > - 审计站点 83（`workbench-ticket-takeover.mts` 原 `FOR SHARE OF t`）已由 S4 移除，改由 `lockTakeoverTickets` 在回执前以 `FOR NO KEY UPDATE` 统一预锁。
 
+## #256 后继变更（站点 36）
+
+下表保留 #257 审计时点的原始判定。后继 [projectPendingClosures](../../../../app/server/src/p2-016-ticket-notification-projector.mts) 在处理工单恢复通知时先持有工单 `FOR SHARE`，再锁关闭记录，直到通知投影事务结束。恢复资格依赖当前工单状态，终态变更先取得写锁时，投影等待提交并重新读取状态。原关闭分支继续使用 `FOR KEY SHARE`。投影完成后状态仍可能改变，发送前的两次绑定核验保留。受理事项没有工单行时不追加工单锁。[并发与模拟发送测试](../../../../tests/helpers/card27c-notification-review-cases.mts)覆盖正在提交解决结果的工单，以及收件人核验期间工单已解决的情形。
+
 ## 三、全部 88 个 S3a 审计站点完整对照表（含 C / N 与 #256）
 
 | # | 当前位置 (`app/server/src/...`) | 函数 / 命令 | 变更前 → 变更后 | MVP | Changed? | 说明 / 处置 | 覆盖测试 |
