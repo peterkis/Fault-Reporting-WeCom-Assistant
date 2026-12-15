@@ -119,6 +119,7 @@ test('manual admission rechecks creation authority after the final Session share
       console.log('T17_BOUND_LOCK_WAIT '+JSON.stringify({intake_pid:intakePid,session_pid:sessionPid,command_pid:commandPid,application_pool_max:fixture.pool.options.max,independent_control_pool_max:control.options.max,original_uuid:body.client_command_id}));
       const actor=fixture.principals[0];assert.ok(actor);await createPilotAccessService({pool:control}).upsertPrincipal({wecomUserId:actor.wecom_user_id,displayName:actor.display_name,roles:['HANDLER'],resolverTeamIds:[]});
       await sessionLock.query('ROLLBACK');const response=await pending;assert.equal(response.status,403);assert.equal(object(object(await response.json()).error).code,'P2_016_FORBIDDEN');
+      assert.ok(typeof before.receipts==='number');
       const after=await facts(fixture.pool);assert.deepEqual(after,{...before,receipts:before.receipts+1});
       assert.equal((await fixture.pool.query('SELECT state FROM pilot_ticket.workbench_auth_session WHERE session_id=$1::uuid',[fixture.sessionId])).rows[0]?.state,'ACTIVE');
       const receipt=await fixture.pool.query(`SELECT state,error_code,retryable FROM pilot_ticket.ticket_command_receipt
