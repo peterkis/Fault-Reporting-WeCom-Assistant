@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {test} from 'node:test';
+import {observeBlockedQuery} from './card42b-parent-prelock-timeout.mjs';
 import {withT24Fixture} from './t24-round-notification-fixture.mjs';
 import {t11Http} from './t11-completion-fixture.mjs';
 import type {T11Fixture} from './t11-completion-fixture.mjs';
@@ -181,6 +182,53 @@ test('Card 27C-A review R5 reconciliation of an earlier UNKNOWN close never enqu
   const old=await closure(f,notice.record.id);assert.equal(old.restoration_notification_message_id,null);assert.ok(old.restoration_notification_processed_at,'superseded work is durably consumed');
   assert.equal((await subjectState(f,notice.subject)).status,'DISMISSED');assert.deepEqual(ack.payloads.map(wireText),[CLOSE_TEXT]);
  });
+},fixtureOptions));
+
+async function resolveRestoredTicket(f:T11Fixture,id:string){
+ const http=await t11Http(f,0,{closeConnections:true}),started=await http.start(id);
+ const response=await http.post(id,'resolve',{client_command_id:randomUUID(),expected_version:started.version,
+  reason_code:'SYNTHETIC_RESOLVED',note:'已恢复打印（合成）',external_visible:true});
+ await json(response);
+ assert.equal((await http.detail(id)).status,'RESOLVED');
+}
+
+test('restoration delivery rechecks a resolved Ticket after member qualification without a second closure',async()=>withT24Fixture(async f=>{
+ const notice=await preparedNotice(f,'TICKET',true);
+ const sender=senderHarness(f,{qualify:async()=>{await resolveRestoredTicket(f,notice.subject.id);return true;}});
+ await sender.worker.deliver({deliveryId:notice.deliveryId});
+ assert.equal(sender.qualifications,1);assert.equal(sender.payloads.length,0);await assertUnsent(f,notice.deliveryId);
+},fixtureOptions));
+
+test('pending restoration waits for an in-flight resolution before creating any notification intent',async()=>withT24Fixture(async f=>{
+ const notice=await preparedNotice(f,'TICKET'),unknown=senderHarness(f,{unknown:true});
+ const unresolved=await unknown.worker.deliver({deliveryId:notice.deliveryId});
+ assert.ok(unresolved&&'status'in unresolved);assert.equal(unresolved.status,'RECONCILIATION_REQUIRED');
+ await transition(f,notice.subject,true);
+ const http=await t11Http(f,0,{closeConnections:true}),started=await http.start(notice.subject.id);
+ const reconciled=await createCommunicationReconciliationPort({pool:f.pool}).reconcileUnknownDelivery({
+  deliveryId:notice.deliveryId,expectedStatus:'RECONCILIATION_REQUIRED',resolution:'CONFIRMED_SENT',
+  reasonCode:'SYNTHETIC_CONFIRMED_SENT',authorized:true});
+ assert.ok(reconciled&&'status'in reconciled);assert.equal(reconciled.status,'SENT');
+ assert.equal((await closure(f,notice.record.id)).restoration_notification_processed_at,null);
+ const gate=await f.pool.connect();
+ let resolution:Promise<Response>|undefined,sweep:Promise<unknown>|undefined;
+ try{
+  await gate.query('BEGIN');
+  await gate.query('LOCK TABLE conversation.realtime_event IN SHARE MODE');
+  resolution=http.post(notice.subject.id,'resolve',{client_command_id:randomUUID(),expected_version:started.version,
+   reason_code:'SYNTHETIC_RESOLVED',note:'打印恢复（合成）',external_visible:true});
+  const writer=await observeBlockedQuery(gate,/INSERT INTO conversation\.realtime_event/u);
+  sweep=f.runtime.notifications.projectPendingClosures({pool:f.pool});
+  void sweep.catch(()=>{});
+  await observeBlockedQuery(gate,/SELECT id FROM pilot_ticket\.ticket WHERE id=.*FOR SHARE/u,writer);
+  await gate.query('COMMIT');
+  await json(await resolution);await sweep;
+  assert.equal((await http.detail(notice.subject.id)).status,'RESOLVED');
+  const record=await closure(f,notice.record.id);
+  assert.ok(record.restoration_notification_processed_at);
+  assert.equal(record.restoration_notification_message_id,null);
+  assert.equal((await gate.query("SELECT 1 FROM communication.ticket_notification_binding WHERE ticket_id=$1 AND notification_type='TICKET_RESTORED'",[notice.subject.id])).rowCount,0);
+ }finally{await gate.query('ROLLBACK');gate.release();await Promise.allSettled([resolution,sweep]);}
 },fixtureOptions));
 
 test('Card 27C-A review R5 an already queued restoration is rejected after the next closure',{timeout:300000},async t=>withT24Fixture(async f=>{
