@@ -35,6 +35,8 @@ import type {WorkbenchReporterCandidates} from '../../../../contracts/workbench_
 import {decodeVerifiedManualReportRejection,decodeReporterCandidates,decodeManualReportCapabilities,decodeManualReportReceipt,decodeManualReportResult} from '../contracts/workbench-manual-report-browser-contracts.mjs';
 import type {SharedFollowUpCommand,SharedFollowUpActive} from '../../../../contracts/workbench_follow_up_schedule_contracts';
 import type {CanonicalItem,ReviewReference} from '../../../../contracts/workbench_review_contracts';
+let loginCheck:((fresh:Principal)=>void)|undefined;
+export function registerLoginCheck(check:(fresh:Principal)=>void){loginCheck=check;}
 let authorizationEpoch=0,transportWritable=true;
 const transportListeners=new Set<()=>void>();
 export function setWorkbenchTransportWritable(value:boolean){
@@ -658,7 +660,9 @@ export const api={
   }),
 
   sourceGroups:(q:string,cursor:string|null,signal:AbortSignal)=>get('/api/workbench/source-groups?'+new URLSearchParams({limit:'50',q,...(cursor?{cursor}:{})}),signal,decodeGroupPage),
-  bootstrap:(signal:AbortSignal)=>get('/api/lifecycle/bootstrap',signal,decodePrincipal),
+  bootstrap:(signal:AbortSignal)=>get('/api/lifecycle/bootstrap',signal,value=>{
+    const fresh=decodePrincipal(value);loginCheck?.(fresh);return fresh;
+  }),
   assignmentHistory:(ticketId:string,cursor:string|null,signal:AbortSignal)=>get('/api/tickets/'+encodeURIComponent(ticketId)+'/assignment-history?'+new URLSearchParams({limit:'20',...(cursor?{cursor}:{})}),signal,value=>{try{return decodeAssignmentHistory(value,ticketId);}catch{throw new ApiError(502,'INVALID_RESPONSE');}}),
   ticketNotifications:(ticketId:string,signal:AbortSignal)=>get('/api/tickets/'+encodeURIComponent(ticketId)+'/deliveries',signal,decodeTicketNotifications),
   ticketCommandContext:(ticketId:string,signal:AbortSignal)=>get('/api/tickets/'+encodeURIComponent(ticketId),signal,value=>decodeTicketContext(value,ticketId)),

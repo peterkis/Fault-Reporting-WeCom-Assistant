@@ -53,7 +53,7 @@ Review 原材料与普通详情 REPORT 记录消费精确 read_material。普通
 
 非 Session 传输未知保留 QueryClient 内 UUID/ref/revision 安全元数据，无正文/凭据明文持久化。下次实际前景观察先 fresh page，再按当前授权核对同一原 UUID receipt，只 GET、不自动重试 POST；跨 Review/Ticket alias 仍按同 principal/ref/revision 找到原意图。上限100，未核对 UNKNOWN 不静默淘汰，容量满暂停新增命令；真实前景核对已提交结果后释放容量。已知结果只清其精确 UUID。
 
-个人已读材料、推进与回执各自核验当前事项 READ。同一页面另行读取看板或详情时，卡片终检可返回可重试的 403 `P2_016_SCOPE_SNAPSHOT_CHANGED`。当前 PC 仍按原 403 行为清理看板会话或详情事项。
+个人已读材料、推进与回执各自核验当前事项 READ。依照 [ADR-0063](../../../adr/0063_scope_drift_is_not_authority_loss.md)，PC 看板、详情与服务目录收到可重试的 403 `P2_016_SCOPE_SNAPSHOT_CHANGED` 时，清空被拒查询的旧数据，按当前权限重读一次。仍可读时保留本次登录的个人已读操作 UUID，在下一次符合前台阅读条件时按原回执核对；不得自动用新编号重复推进。重读再次漂移时保持空数据与错误状态。真实撤权仍按会话或事项范围清理。
 
 401或可信403 WORKBENCH_CSRF_INVALID 沿原会话/epoch清理；普通对象403/404清当前精确恢复意图和原事项显示，包括 canonical 移动后、初始 fresh page 先失败的时序，保留其它仍获权项目。账号切换取消旧观察、请求和该主体恢复权。personal-read-position 纳入现有 realtime family；迟到成功与403正文在真实新账号显示、旧 signal 已中止的生命周期得到验证，不把静态调度推断替代运行证据。Session继续原 current cursor GET/CAS恢复，不添加个人材料 receipt 路由。
 

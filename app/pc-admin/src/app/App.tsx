@@ -7,7 +7,7 @@ import {Button} from '../design/components/Button/Button';
 import {Link as HLink} from '@heroui/react/link';
 import {WorkbenchLink as Link} from './WorkbenchLink';
 import {api} from '../api/client';
-import {clearSessionAuthorization} from './authorization';
+import {clearSessionAuthorization,listenForSessionEnd} from './authorization';
 import {useUiStore} from './ui-store';
 import {desktopHost} from '../desktop/host';
 import {useWorkbenchRealtime} from '../realtime/useRealtime';
@@ -65,6 +65,8 @@ function LoggedOutLogin(){
 function Session(){const failure=useUiStore(s=>s.sessionError),closedNotice=useUiStore(s=>s.sessionClosedNotice),loginAfterLogout=useUiStore(s=>s.loginAfterLogout),reset=useUiStore(s=>s.reset);
   const [navigationBlocked,setNavigationBlocked]=useState(false);
   const bootstrap=useQuery({queryKey:['session'],queryFn:({signal})=>api.bootstrap(signal),enabled:failure===null&&closedNotice===null});
+  const ref=bootstrap.data?.login_ref,client=useQueryClient();
+  useEffect(()=>listenForSessionEnd(client,ref),[client,ref]);
   const workbench=useWorkbenchModule();
   const startup=useDelayedLoading(bootstrap.isPending||!workbench.module&&!workbench.failed);
   const realtime=useWorkbenchRealtime(failure===null&&closedNotice===null?bootstrap.data:undefined);

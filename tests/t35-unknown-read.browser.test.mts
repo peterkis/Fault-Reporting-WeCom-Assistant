@@ -8,7 +8,7 @@ import {withT35Fixture} from './helpers/t35-read-fixture.mjs';
 import {launchSystemBrowser,closeBrowserTestResources} from './helpers/p2-006-browser-harness.mjs';
 import {clickWorkbenchControl} from './helpers/heroui-workbench-controls.mjs';
 
-test('T35 a real committed read with lost ACK delivery keeps its UUID across remount and checks only its safe receipt',{timeout:120_000},()=>withT35Fixture(async f=>{
+for(const drift of [false,true])test(drift?'T35 scope drift on detail reread keeps the original UNKNOWN UUID through receipt verification':'T35 a real committed read with lost ACK delivery keeps its UUID across remount and checks only its safe receipt',{timeout:120_000},()=>withT35Fixture(async f=>{
   const selected=f.tickets[1];assert.ok(selected);const path='/api/workbench/items/ticket/'+selected.ticket.id+'/read-position';
   const position=async(reader:0|1)=>(await (await f.get(path,reader)).json() as {sources:{last_read_position:string}[]}).sources[0]?.last_read_position;
   assert.equal(await position(0),'0');assert.equal(await position(1),'0');
@@ -39,9 +39,24 @@ test('T35 a real committed read with lost ACK delivery keeps its UUID across rem
     await browser.waitFor("!document.querySelector('.board-column.pending [data-loading-status]')&&Boolean(document.querySelector('.board-column.pending .ticket-card[data-item-id]'))");
     await browser.evaluate("(()=>{for(const button of document.querySelectorAll('.board-column.pending [data-action=\"expand-column\"]'))if(button.getAttribute('aria-expanded')==='false')button.click();})()");
     await browser.waitFor(`Boolean(document.querySelector('.ticket-card[data-item-id="${selected.ticket.id}"] .card-open'))`);
+    if(drift)await browser.evaluate(`(()=>{
+      const read=fetch,detail=${JSON.stringify('/api/workbench/items/ticket/'+selected.ticket.id)};
+      globalThis.__scopeReads=[];
+      globalThis.fetch=async(input,options)=>{
+        if(new URL(input instanceof Request?input.url:String(input),location.href).pathname!==detail)return read(input,options);
+        if(!globalThis.__scopeReads.length){
+          globalThis.__scopeReads.push(403);
+          return Response.json({error:{code:'P2_016_SCOPE_SNAPSHOT_CHANGED',retryable:true}},{status:403});
+        }
+        const response=await read(input,options);
+        globalThis.__scopeReads.push(response.status);
+        return response;
+      };
+    })()`);
     await clickWorkbenchControl(browser,'.ticket-card[data-item-id="'+selected.ticket.id+'"] .card-open');
     await browser.waitFor("Boolean(document.querySelector('[role=dialog].detail-dialog.ds-drawer .activity-list .record-text[data-personal-read-ref]'))");await browser.waitFor(show(true));
     await browser.waitFor(`globalThis.__t35ReceiptResults.some(response=>response.status===200&&response.body.client_command_id===${JSON.stringify(original.client_command_id)}&&response.body.state==='COMMITTED')`);
+    if(drift)assert.deepEqual(await browser.evaluate('globalThis.__scopeReads'),[403,200]);
     assert.deepEqual(await browser.evaluate('globalThis.__t35Posts'),[original],'UNKNOWN must not be replaced by a second UUID or a repeated body POST');
     assert.equal(await position(0),'1');assert.equal(await position(1),'0');
     await writeFile(join(directory,'original-read-safe-receipt-1280.png'),Buffer.from(await browser.screenshot(),'base64'));console.log('T35_READ_UNKNOWN_RECOVERED '+JSON.stringify({directory,original_uuid:true,read_only_receipt:true,posts:1}));

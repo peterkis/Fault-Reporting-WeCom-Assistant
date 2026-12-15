@@ -198,8 +198,9 @@ function Shell({principal,children,navigationBlocked=false,realtime}:{principal:
   const displayName=profile.data?.name??principal.display_name,department=profile.data?.department;
   const client=useQueryClient();
   const logout=useMutation({mutationKey:['session-logout',principal.principal_id],mutationFn:()=>api.logout(principal.csrf_token),
-    onSuccess:()=>clearSessionAuthorization(client,principal.principal_id,undefined,'logout','已退出登录。'),
-    onError:()=>clearSessionAuthorization(client,principal.principal_id,undefined,'logout-unknown','退出结果未确认，请重新登录。')});
+    onMutate:()=>principal.login_ref,
+    onSuccess:(_data,_vars,login)=>clearSessionAuthorization(client,principal.principal_id,undefined,'logout','已退出登录。',login),
+    onError:(_error,_vars,login)=>clearSessionAuthorization(client,principal.principal_id,undefined,'logout-unknown','退出结果未确认，请重新登录。',login)});
   const logoutMutateRef=useRef(logout.mutate);logoutMutateRef.current=logout.mutate;
   const onLogout=useCallback(()=>{logoutMutateRef.current();},[]);
   useEffect(()=>{

@@ -1,4 +1,5 @@
 import type {QueryClient} from '@tanstack/react-query';
+import type {Principal} from '../api/client';
 import {ApiError,advanceWorkbenchAuthorizationEpoch} from '../api/client';
 import {useUiStore} from './ui-store';
 import {purgeDrafts} from '../features/drafts/encrypted-drafts';
@@ -122,14 +123,47 @@ export function clearSessionView(client:QueryClient,status:401|403|undefined,not
   if(status)useUiStore.getState().failSession(status);else useUiStore.getState().closeSession(notice??'登录已过期，请重新登录。');
   void client.cancelQueries();client.clear();
 }
-export function clearSessionAuthorization(client:QueryClient,principal:unknown,status:401|403|undefined,reason:'revoked'|'logout'|'logout-unknown',notice?:string):Promise<void>{
+type SessionEnd='revoked'|'logout'|'logout-unknown';
+
+// The opaque login reference isolates successive logins by the same employee.
+// The channel is independent of draft recovery and IndexedDB availability.
+function sessionChannel(ref:string):BroadcastChannel|undefined{
+  try{return new BroadcastChannel('workbench-session-end-v1:'+ref);}catch{return undefined;}
+}
+
+export function listenForSessionEnd(client:QueryClient,ref:string|null|undefined){
+  if(!ref)return;
+  const channel=sessionChannel(ref);if(!channel)return;
+  channel.onmessage=({data}:MessageEvent<unknown>)=>{
+    if(client.getQueryData<Principal>(['session'])?.login_ref!==ref)return;
+    if(data==='logout')clearSessionView(client,undefined,'已退出登录。');
+    else if(data==='logout-unknown')clearSessionView(client,undefined,'退出结果未确认，请重新登录。');
+    else if(data==='revoked')clearSessionView(client,undefined,'登录已过期，请重新登录。');
+  };
+  return ()=>channel.close();
+}
+
+function publishSessionEnd(ref:string,reason:SessionEnd){
+  const channel=sessionChannel(ref);if(!channel)return;
+  try{channel.postMessage(reason);}catch{/* A failed broadcast cannot prevent local cleanup. */}finally{channel.close();}
+}
+
+export function clearSessionAuthorization(client:QueryClient,principal:unknown,status:401|403|undefined,reason:SessionEnd,notice?:string,originLogin?:string|null):Promise<void>{
   const expired=Boolean(desktopHost&&status===401&&reason==='revoked');
   if(expired&&expiredDesktopCleanup)return expiredDesktopCleanup;
+  const active=client.getQueryData<Principal>(['session']);
+  const ref=active&&active.principal_id===principal?active.login_ref:null;
+  if(originLogin&&originLogin!==ref){
+    // A late logout result belongs to the initiating login, even after a same-employee sign-in.
+    publishSessionEnd(originLogin,reason);
+    return Promise.resolve();
+  }
   const cleanup=(async()=>{
     clearSessionView(client,status,notice?'正在退出…':undefined);
+    if(ref)publishSessionEnd(ref,reason);
     // Codex review: a sign-out notice states the server's result; the local draft state is added here, only once it is known.
     const signOut=reason==='logout'||reason==='logout-unknown';
-    try{if(typeof principal==='string')await purgeDrafts({principal,reason});if(notice){const text=signOut?notice+' 本机草稿已清除。':notice;if(reason==='logout')useUiStore.getState().finishLogout(text);else useUiStore.getState().closeSession(text);}}
+    try{if(typeof principal==='string')await purgeDrafts({principal,reason},{notifyOtherTabs:!ref});if(notice){const text=signOut?notice+' 本机草稿已清除。':notice;if(reason==='logout')useUiStore.getState().finishLogout(text);else useUiStore.getState().closeSession(text);}}
     // Codex review: one consistent instruction for both results. Signing out again purges every local draft, so uncleared drafts
     // always lead to 「重新登录后再退出一次」, never to both 「重新登录」 and 「保持退出状态」.
     catch{useUiStore.getState().closeSession(reason==='logout'?'已退出登录，但本机草稿还没清除完。请重新登录后再退出一次。':reason==='logout-unknown'?'退出结果未确认，本机草稿也还没清除完。请重新登录后再退出一次。':(notice??'登录已过期，请重新登录。')+' 本机草稿还没清除完，重新登录后再退出一次即可清除。');}

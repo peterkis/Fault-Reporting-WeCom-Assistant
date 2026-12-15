@@ -321,7 +321,7 @@ export async function releaseUnsentOperation(handle:DraftHandle,commandId:string
   });
   if(removed)publishReleased(scope,true);
 }
-export async function purgeDrafts(filter:DraftInvalidation,{preserveOperations=false}:{preserveOperations?:boolean}={}):Promise<void>{
+export async function purgeDrafts(filter:DraftInvalidation,{preserveOperations=false,notifyOtherTabs=true}:{preserveOperations?:boolean;notifyOtherTabs?:boolean}={}):Promise<void>{
   if(!invalidation(filter))throw new DraftError('DRAFT_SCOPE_INVALID');
   // A disabled application must not create a draft database just to clear it.
   if(!globalThis.indexedDB?.databases)throw new DraftError('DRAFT_STORAGE_UNAVAILABLE');
@@ -345,5 +345,6 @@ export async function purgeDrafts(filter:DraftInvalidation,{preserveOperations=f
       try{const suffix=key.startsWith(EXPIRED_MARKER)?key.slice(EXPIRED_MARKER.length):JSON.parse(key.slice(PREPARED_MARKER.length))[0];const fields:unknown=JSON.parse(suffix);if(Array.isArray(fields)&&fields.length===4&&fields.every(field=>typeof field==='string')&&matchesDraft(filter,{principal:fields[0],kind:fields[1],id:fields[2],purpose:fields[3]} as DraftScope))control.delete(key);}catch{control.delete(key);}}};
     control.put(crypto.randomUUID(),'epoch');
   });
-  publish(filter);
+  if(notifyOtherTabs)publish(filter);
+  else for(const listener of listeners)listener(filter);
 }

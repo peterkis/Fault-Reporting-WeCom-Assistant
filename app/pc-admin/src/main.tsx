@@ -5,9 +5,9 @@ import {StrictMode} from 'react';
 import {createRoot} from 'react-dom/client';
 import {BrowserRouter} from 'react-router';
 import {MutationCache,QueryCache,QueryClient,QueryClientProvider} from '@tanstack/react-query';
-import {ApiError,ConfirmedClaimRejection} from './api/client';
+import {ApiError,ConfirmedClaimRejection,registerLoginCheck} from './api/client';
 import type {Principal} from './api/client';
-import {clearSessionAuthorization,clearItemAuthorization,clearReviewAuthorization,clearTicketUnassignView} from './app/authorization';
+import {clearSessionView,clearSessionAuthorization,clearItemAuthorization,clearReviewAuthorization,clearTicketUnassignView} from './app/authorization';
 import {attachmentParentDenied} from './features/attachments/client';
 import {clearSourceGroupAuthorization} from './features/source-groups/authority';
 import {App} from './app/App';
@@ -49,6 +49,7 @@ client=new QueryClient({queryCache:new QueryCache({onError(error,query){
     else {void client.cancelQueries({queryKey:query.queryKey,exact:true});query.setState({data:undefined,dataUpdatedAt:0});if(query.queryKey[0]==='detail')void client.invalidateQueries({queryKey:['board',query.queryKey[1]],refetchType:'active'});}
   }
 }}),mutationCache:new MutationCache({onError(error,_variables,_context,mutation){
+  if(mutation.options.mutationKey?.[0]==='session-logout')return; // The mutation captures the initiating login.
   const principal=mutation.options.mutationKey?.[1];if(typeof principal==='string'&&principal!==sessionPrincipal())return;
   if(error instanceof ApiError&&error.status===401)return clearSessionAuthorization(client,sessionPrincipal(),401,'revoked');
   else if(error instanceof ApiError&&!(error instanceof ConfirmedClaimRejection)&&[403,404].includes(error.status)&&mutation.options.mutationKey&&['ticket-internal-note','ticket-self-handling','ticket-completion'].includes(String(mutation.options.mutationKey[0])))return clearItemAuthorization(client,mutation.options.mutationKey[1],'ticket',mutation.options.mutationKey[2],error);
@@ -58,6 +59,14 @@ client=new QueryClient({queryCache:new QueryCache({onError(error,query){
   else if(attachmentParentDenied(error)&&mutation.options.mutationKey?.[0]==='attachment-download')return clearItemAuthorization(client,mutation.options.mutationKey[1],mutation.options.mutationKey[2],mutation.options.mutationKey[3],error);
   else if(error instanceof ApiError&&[403,404].includes(error.status)&&mutation.options.mutationKey?.[0]==='source-group-name')return clearSourceGroupAuthorization(client,mutation.options.mutationKey[1],error);
 }}),defaultOptions:{queries:{networkMode:'always',retry:false,staleTime:0,refetchOnWindowFocus:false,refetchOnReconnect:false},mutations:{networkMode:'always',retry:false}}});
+registerLoginCheck(fresh=>{
+  const current=client.getQueryData<Principal>(['session']);
+  if(current?.login_ref&&current.principal_id===fresh.principal_id&&current.login_ref!==fresh.login_ref){
+    // Never replay the previous login's pending actions under a replacement Cookie.
+    clearSessionView(client,undefined,'登录已切换，请重新进入工作台。');
+    throw new DOMException('LOGIN_CHANGED','AbortError');
+  }
+});
 const root=document.getElementById('root');if(!root)throw new Error('WORKBENCH_ROOT_MISSING');
 installNavigationGuard(window);
 createRoot(root).render(<StrictMode><I18nProvider locale="zh-CN"><QueryClientProvider client={client}><BrowserRouter basename="/workbench/app"><WorkbenchToasts/><App/></BrowserRouter></QueryClientProvider></I18nProvider></StrictMode>);

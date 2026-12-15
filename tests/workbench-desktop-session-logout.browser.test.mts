@@ -10,6 +10,69 @@ import type {T11Fixture} from './helpers/t11-completion-fixture.mjs';
 import {withWeb01Fixture} from './helpers/web01-workbench-fixture.mjs';
 import {launchSystemBrowser,closeBrowserTestResources} from './helpers/p2-006-browser-harness.mjs';
 
+import {yxxTab} from './helpers/p2-g2-yixiaoxiu-browser.mjs';
+
+for(const logout of [true,false])test(logout?'MVP logout reaches the same login without an IndexedDB draft and spares a new login of the same employee':
+ 'MVP realtime refresh stops the original view on a same-employee replacement login',{timeout:120_000},async()=>{
+ const code='synthetic-replacement-219';
+ await withWeb01Fixture(async(f:T11Fixture&{certificateSpki:string;backendOrigin:string})=>{
+  const url=f.origin+'/workbench/app/',mounted='Boolean(document.querySelector(".board"))&&Boolean(document.querySelector("[data-action=open-user-menu]"))';
+  const browser=await launchSystemBrowser({url,width:1280,height:900,certificateSpki:f.certificateSpki,
+   cookies:f.browserCookies.map(c=>{assert.ok(c.url);return {...c,url:c.url};})});assert.ok(browser);
+  let peer:Awaited<ReturnType<typeof yxxTab>>|undefined,next:Awaited<ReturnType<typeof yxxTab>>|undefined,failure:unknown;
+  try{
+   await browser.waitFor(mounted);
+   const identity=`fetch('/api/lifecycle/bootstrap').then(r=>r.json()).then(({principal_id,login_ref})=>({principal_id,login_ref}))`;
+   const first=await browser.evaluate(identity) as {principal_id:string;login_ref:string};assert.match(first.login_ref,/^[a-f0-9]{64}$/u);
+   if(logout){
+    peer=await yxxTab(browser,url);await peer.waitFor(mounted);
+    assert.deepEqual(await peer.evaluate(identity),first);
+    await browser.command('Page.bringToFront');
+    await browser.evaluate(`(()=>{
+      const send=fetch;
+      window.fetch=async(input,options)=>{
+       const response=await send(input,options);
+       if(String(input).endsWith('/workbench/logout')&&response.ok){
+        await new Promise(resolve=>{window.releaseLogout=resolve;});
+       }
+       return response;
+      };
+    })()`);
+    await openWorkbenchUserMenu(browser);await clickWorkbenchControl(browser,'[data-action="logout-workbench"]');
+    await browser.waitFor('Boolean(window.releaseLogout)');
+   }
+   // Only the OAuth provider is synthetic. Issue the replacement Cookie via the real application callback.
+   const start=await fetch(f.backendOrigin+'/workbench/login',{redirect:'manual'});
+   assert.equal(start.status,302);const location=start.headers.get('location');assert.ok(location);
+   const state=new URL(location).searchParams.get('state');assert.ok(state);
+   const intent=start.headers.getSetCookie().find(c=>c.startsWith('__Host-wecom_workbench_intent='))?.split(';')[0];assert.ok(intent);
+   const cb=await fetch(f.backendOrigin+'/workbench/callback?'+new URLSearchParams({code,state}),{redirect:'manual',headers:{cookie:intent}});
+   assert.equal(cb.status,303);
+   const cookies=f.browserCookies.map(c=>{
+    const value=cb.headers.getSetCookie().find(entry=>entry.startsWith(c.name+'='))?.split(';')[0]?.slice(c.name.length+1);
+    assert.ok(value);return {...c,url:f.origin+'/',value};
+   });
+   await browser.command('Network.setCookies',{cookies});
+   next=await yxxTab(browser,url);await next.waitFor(mounted);
+   const replacement=await next.evaluate(identity) as {principal_id:string;login_ref:string};
+   assert.equal(replacement.principal_id,first.principal_id);assert.notEqual(replacement.login_ref,first.login_ref);
+   assert.equal(await next.evaluate("indexedDB.databases().then(list=>list.some(d=>d.name==='wecom-workbench-drafts-v1'))"),false);
+   if(logout){
+    assert.ok(peer);
+    await browser.evaluate('window.releaseLogout()');
+    await peer.waitFor('!document.querySelector(".board")&&document.body.innerText.includes("当前登录已结束")');
+   }else{
+    await browser.command('Page.bringToFront');
+    await browser.evaluate("document.dispatchEvent(new Event('visibilitychange'))");
+    await browser.waitFor('!document.querySelector(".board")&&document.body.innerText.includes("登录已切换")');
+   }
+   assert.equal(await next.evaluate(mounted),true);
+   assert.deepEqual(await next.evaluate(identity),replacement);
+  }catch(error){failure=error;}
+  finally{await closeBrowserTestResources([async()=>{await next?.close();},async()=>{await peer?.close();},async()=>{await browser.close();}],failure);}
+ },{realWorkbenchAuthentication:true,workbenchLoginCodes:[code],workbenchRealtimeEnabled:!logout,workbenchDraftRecoveryEnabled:false});
+});
+
 const draftCounts=`new Promise((resolve,reject)=>{const request=indexedDB.open('wecom-workbench-drafts-v1');request.onerror=()=>reject(request.error);request.onsuccess=()=>{const db=request.result,tx=db.transaction(['drafts','operations']),a=tx.objectStore('drafts').count(),b=tx.objectStore('operations').count();tx.oncomplete=()=>{db.close();resolve({drafts:a.result,operations:b.result});};};})`;
 
 const bridge=`(()=>{window.__loginRequests=0;window.__desktopContext=null;window.workbenchDesktop={version:1,getState:async()=>({version:1,visible:true,focused:true,locked:false,suspended:false,remindersEnabled:false,revision:0}),onState:()=>()=>{},updateContext:async value=>{window.__desktopContext=value;},setReminders:async()=>false,showReminder:async()=>false,clearReminders:async()=>{},onReminderClick:()=>()=>{},requestLogin:async()=>{window.__loginRequests++;const counts=(await indexedDB.databases()).some(row=>row.name==='wecom-workbench-drafts-v1')?await (${draftCounts}):{drafts:0,operations:0};const event=new Event('beforeunload',{cancelable:true});window.dispatchEvent(event);sessionStorage.setItem('synthetic-login-proof',JSON.stringify({calls:window.__loginRequests,counts,blocked:event.defaultPrevented,context:window.__desktopContext,oldTextVisible:document.body.innerText.includes('PRIVATE_AUTH_DRAFT')}));location.replace('/workbench/desktop');}};})()`;
