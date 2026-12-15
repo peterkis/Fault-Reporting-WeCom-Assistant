@@ -16,39 +16,56 @@ const profiles = {
     file: 'yxx_current_migration_catalog.v3.json', sha256: '06b57065652c5cc289b4dbc219e7d326416098f19b3070c47338a8ac8c1608ba'},
 } as const;
 
+function readCatalog(profile:keyof typeof profiles) {
+  const expectedProfile = profiles[profile];
+  // The v3 generator includes a leading BOM in the hashed text. The v2 decoder strips it.
+  const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: profile === 'CURRENT_V3_62'});
+  const utf8Lf = (input: Uint8Array): string => decoder.decode(input).replaceAll('\r\n', '\n');
+  const bytes=readFileSync(new URL('../../../contracts/'+expectedProfile.file,import.meta.url));assert.ok(bytes.length<=16*1024*1024);
+  const text = utf8Lf(bytes);
+  assert.equal(digest(text), expectedProfile.sha256);
+  const contract:unknown=JSON.parse(text);assert.ok(record(contract));
+  assert.equal(contract.schema_version,1);assert.equal(contract.contract,expectedProfile.contract);
+  assert.equal(contract.base_head,expectedProfile.base);assert.equal(contract.base_tree,expectedProfile.tree);
+  assert.equal(contract.live_authorized,false);assert.equal(contract.sql_changes_authorized,false);
+  assert.ok(record(contract.catalogs));assert.deepEqual(Object.keys(contract.catalogs).sort(),['p2012','yxx']);
+  assert.ok(Array.isArray(contract.migration_files));
+  const files=contract.migration_files.map((value:unknown)=>{
+    assert.ok(record(value));assert.deepEqual(Object.keys(value).sort(),['path','sha256_utf8_lf']);
+    assert.ok(typeof value.path==='string'&&/^database\/migrations\/[0-9]{3}_[a-z0-9_]+\.sql$/u.test(value.path));
+    assert.ok(typeof value.sha256_utf8_lf==='string'&&/^[a-f0-9]{64}$/u.test(value.sha256_utf8_lf));
+    const sql=readFileSync(new URL('../../../'+value.path,import.meta.url));
+    assert.equal(digest(utf8Lf(sql)),value.sha256_utf8_lf);
+    return {path:value.path,checksum_sha256:digest(sql),canonical:value.sha256_utf8_lf};
+  });
+  assert.equal(files.length,expectedProfile.count);assert.deepEqual(files.map(file=>file.path),[...new Set(files.map(file=>file.path))].sort());
+  if (profile === 'CURRENT_V3_62') {
+    assert.deepEqual(readdirSync(new URL('../../../database/migrations/', import.meta.url)).sort(),
+      files.map(file => path.posix.basename(file.path)));
+  }
+  return {catalogs:contract.catalogs,files};
+}
+
+// New releases use exact LF bytes. Historical replay retains its original raw-byte contract.
+export function releaseMigrationReceipts(){
+  const {files}=readCatalog('CURRENT_V3_62');
+  const receipts=new Map<string,string>();
+  for(const file of files.slice(14)){
+    const id=path.posix.basename(file.path,'.sql');
+    if(file.checksum_sha256!==file.canonical)throw Error('NON_CANONICAL_MIGRATION_BYTES');
+    receipts.set(id,file.checksum_sha256);
+  }
+  return receipts;
+}
+
 /** Explicit offline replay profile; never substitutes for a historical default. */
 export async function assertCurrentMigrationCatalog(tx: Pick<PostgresTransaction,'query'>, kind: 'yxx'|'p2012',
   inventory: unknown, profile: keyof typeof profiles): Promise<void> {
   try{
     assert.ok(typeof profile === 'string' && (profile === 'CURRENT_V2_49' || profile === 'CURRENT_V3_62'));
     assert.ok(['yxx','p2012'].includes(kind));
-    const expectedProfile = profiles[profile];
-    // The v3 generator includes a leading BOM in the hashed text. The v2 decoder strips it.
-    const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: profile === 'CURRENT_V3_62'});
-    const utf8Lf = (input: Uint8Array): string => decoder.decode(input).replaceAll('\r\n', '\n');
-    const bytes=readFileSync(new URL('../../../contracts/'+expectedProfile.file,import.meta.url));assert.ok(bytes.length<=16*1024*1024);
-    const text = utf8Lf(bytes);
-    assert.equal(digest(text), expectedProfile.sha256);
-    const contract:unknown=JSON.parse(text);assert.ok(record(contract));
-    assert.equal(contract.schema_version,1);assert.equal(contract.contract,expectedProfile.contract);
-    assert.equal(contract.base_head,expectedProfile.base);assert.equal(contract.base_tree,expectedProfile.tree);
-    assert.equal(contract.live_authorized,false);assert.equal(contract.sql_changes_authorized,false);
-    assert.ok(record(contract.catalogs));assert.deepEqual(Object.keys(contract.catalogs).sort(),['p2012','yxx']);
-    assert.ok(record(contract.catalogs[kind]));assert.ok(isDeepStrictEqual(inventory,contract.catalogs[kind]),'current catalog differs');
-    assert.ok(Array.isArray(contract.migration_files));
-    const files=contract.migration_files.map((value:unknown)=>{
-      assert.ok(record(value));assert.deepEqual(Object.keys(value).sort(),['path','sha256_utf8_lf']);
-      assert.ok(typeof value.path==='string'&&/^database\/migrations\/[0-9]{3}_[a-z0-9_]+\.sql$/u.test(value.path));
-      assert.ok(typeof value.sha256_utf8_lf==='string'&&/^[a-f0-9]{64}$/u.test(value.sha256_utf8_lf));
-      const sql=readFileSync(new URL('../../../'+value.path,import.meta.url));
-      assert.equal(digest(utf8Lf(sql)),value.sha256_utf8_lf);
-      return {path:value.path,checksum_sha256:digest(sql)};
-    });
-    assert.equal(files.length,expectedProfile.count);assert.deepEqual(files.map(file=>file.path),[...new Set(files.map(file=>file.path))].sort());
-    if (profile === 'CURRENT_V3_62') {
-      assert.deepEqual(readdirSync(new URL('../../../database/migrations/', import.meta.url)).sort(),
-        files.map(file => path.posix.basename(file.path)));
-    }
+    const {catalogs,files}=readCatalog(profile);
+    assert.ok(record(catalogs[kind]));assert.ok(isDeepStrictEqual(inventory,catalogs[kind]),'current catalog differs');
     const expected=files.slice(14).map(file=>({migration_id:path.posix.basename(file.path,'.sql'),checksum_sha256:file.checksum_sha256,time_pair:true}));
     const markers=await tx.query<{migration_id:string;checksum_sha256:string;time_pair:boolean}>(
       'SELECT migration_id,checksum_sha256,applied_at=platform.local_from_epoch_ms(applied_epoch_ms) AS time_pair FROM platform.schema_migration ORDER BY migration_id');
