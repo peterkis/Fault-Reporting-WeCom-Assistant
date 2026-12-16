@@ -36,6 +36,7 @@ import { migrateTicketTerminalAt } from '../../app/server/scripts/ticket-termina
 import { migrateFkIndexes } from '../../app/server/scripts/fk-indexes-migrate.mjs';
 import { migrateRetentionTimeContract } from '../../app/server/scripts/retention-and-time-contract-migrate.mjs';
 import { migrateRealtimeStreamTail } from '../../app/server/scripts/realtime-stream-tail-migrate.mjs';
+import { migrateWorkbenchReadIndexes } from '../../app/server/scripts/workbench-read-indexes-migrate.mjs';
 import { migrateClaimIndexes } from '../../app/server/scripts/skip-locked-claims-migrate.mjs';
 
 export interface FullSchemaMigrationOptions {
@@ -161,8 +162,14 @@ export async function applyFullSchemaThrough078(databaseUrl: string, options: Fu
   await migrateRealtimeStreamTail({databaseUrl, mode:'apply'});
 }
 
-/** Full release schema: through 078, then 079 (SKIP LOCKED claim indexes), which the Human Worker additionally requires. */
+/** Pre-080 release fixture: through 078, then 079 (SKIP LOCKED claim indexes), which the Human Worker additionally requires. */
 export async function applyFullReleaseSchema(databaseUrl: string, options: FullSchemaMigrationOptions = {}): Promise<void> {
   await applyFullSchemaThrough078(databaseUrl, options);
   await migrateClaimIndexes({databaseUrl, mode:'apply'});
+}
+
+/** The v4 acceptance fixture includes the original 048 receipt before 049 and 057. */
+export async function applyFullV4Schema(databaseUrl: string): Promise<void> {
+  await applyFullReleaseSchema(databaseUrl, { include048Receipt: true });
+  await migrateWorkbenchReadIndexes({databaseUrl, mode:'apply'});
 }

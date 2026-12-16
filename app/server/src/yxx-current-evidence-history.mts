@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
-import {CURRENT_YXX_BASE, V2_YXX_BASE, LEGACY_YXX_SCOPE, V2_YXX_SCOPE} from './yxx-current-readiness-scope.mjs';
+import {CURRENT_YXX_BASE, V3_YXX_BASE, V2_YXX_BASE, LEGACY_YXX_SCOPE, V2_YXX_SCOPE, V3_YXX_SCOPE} from './yxx-current-readiness-scope.mjs';
 
 const records = (text: string): string[] => text.split('\0').filter(Boolean);
 const blobHash = (bytes: Buffer): string => createHash('sha1').update('blob ' + bytes.length + '\0').update(bytes).digest('hex');
@@ -17,12 +17,17 @@ export function verifyCurrentYxxEvidenceHistory(root: string): void {
   verifyEvidenceHistory(root, CURRENT_YXX_BASE);
 }
 
+/** Original ADR-0064 history check for an explicitly selected diagnostic checkout. */
+export function verifyV3YxxEvidenceHistory(root: string): void {
+  verifyEvidenceHistory(root, V3_YXX_BASE);
+}
+
 /** Original ADR-0045 history check for an explicitly selected diagnostic checkout. */
 export function verifyV2YxxEvidenceHistory(root: string): void {
   verifyEvidenceHistory(root, V2_YXX_BASE);
 }
 
-function verifyEvidenceHistory(root: string, base: typeof CURRENT_YXX_BASE | typeof V2_YXX_BASE): void {
+function verifyEvidenceHistory(root: string, base: typeof CURRENT_YXX_BASE | typeof V3_YXX_BASE | typeof V2_YXX_BASE): void {
   try {
     const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
     env.GIT_NO_REPLACE_OBJECTS = '1';
@@ -36,13 +41,21 @@ function verifyEvidenceHistory(root: string, base: typeof CURRENT_YXX_BASE | typ
     assert.ok(!existsSync(graft) || readFileSync(graft, 'utf8').trim() === '');
     git(['merge-base', '--is-ancestor', anchor, 'HEAD']);
     git(['merge-base', '--is-ancestor', base, 'HEAD']);
-    // The predecessor contracts are diagnostic originals. Any successor must
-    // have its own path, including when an edit and its reversal share a PR.
-    const predecessors = base === CURRENT_YXX_BASE ? [LEGACY_YXX_SCOPE, V2_YXX_SCOPE, 'plans/yxx-current-readiness-acceptance.json',
-      'plans/yxx-current-readiness-acceptance.v2.json', 'contracts/yxx_current_migration_catalog.v2.json'] : [];
-    if (predecessors.length) {
+    // Keep each generation protected since the base that first froze it.
+    // Check committed changes even if a subsequent edit restored the original bytes.
+    const predecessors: string[] = [];
+    const protect = (since: string, files: string[]): void => {
       assert.equal(git(['log', '--format=', '--name-only', '--no-renames', '--full-history', '--diff-merges=separate',
-        base+'..HEAD', '--', ...predecessors]).trim(), '');
+        since+'..HEAD', '--', ...files]).trim(), '');
+      predecessors.push(...files);
+    };
+    if (base === V3_YXX_BASE || base === CURRENT_YXX_BASE) {
+      protect(V3_YXX_BASE, [LEGACY_YXX_SCOPE, V2_YXX_SCOPE, 'plans/yxx-current-readiness-acceptance.json',
+        'plans/yxx-current-readiness-acceptance.v2.json', 'contracts/yxx_current_migration_catalog.v2.json']);
+    }
+    if (base === CURRENT_YXX_BASE) {
+      protect(CURRENT_YXX_BASE, [V3_YXX_SCOPE, 'plans/yxx-current-readiness-acceptance.v3.json',
+        'contracts/yxx_current_migration_catalog.v3.json']);
     }
     const approved: Transition[] = [];
     for (const [file, hash] of [

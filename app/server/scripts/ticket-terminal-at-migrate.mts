@@ -1,3 +1,4 @@
+import {requireWorkbenchReadIndexesRemoved} from './workbench-read-index-receipt.mjs';
 import {readCatalogRow} from '../src/platform/postgres-catalog.mjs';
 import {migrationConnection,type MigrationDatabase} from './migration-database.mjs';
 import {createHash} from 'node:crypto';
@@ -114,7 +115,9 @@ export async function migrateTicketTerminalAt({databaseUrl, mode = 'check'}: {da
   const pool = createPostgresPool({...migrationConnection(databaseUrl), max: 1, application_name: 'ticket_terminal_at_migrator'});
   try {
     return await transactionP2016(pool, async tx => {
+      if (mode==='rollback') await tx.query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED; SET LOCAL lock_timeout='3s'");
       await tx.query("SELECT pg_advisory_xact_lock(hashtext('TICKET_TERMINAL_AT_MIGRATION'))");
+      if (mode==='rollback') await requireWorkbenchReadIndexesRemoved(tx);
       const existing = (await tx.query<{checksum_sha256: string}>(
         'SELECT checksum_sha256 FROM platform.schema_migration WHERE migration_id = $1',
         [TICKET_TERMINAL_AT_MIGRATION_ID],

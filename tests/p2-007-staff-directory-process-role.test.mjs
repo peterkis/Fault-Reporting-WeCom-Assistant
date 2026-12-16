@@ -24,6 +24,8 @@ const pool = { query: async (_sql,values=[]) => values[0]==='071_unified_service
   ? {rows:[{snapshot:terminal==='missing'?null:{checksum_sha256:terminalChecksum,ready:terminal==='ready'}}],rowCount:1}
   : values[1]==='076_fk_indexes'
   ? {rows:[{checksum_sha256:fkChecksum,structural_match_count:74}],rowCount:1}
+  : values[0]==='080_workbench_read_indexes'
+  ? {rows:[{snapshot:{receipts:null,objects:[]}}],rowCount:1}
   : values[0]==='078_realtime_stream_tail'
   ? {rows:[{checksum_sha256:tailChecksum,ready:true}],rowCount:1}
   : values[2]==='077_retention_and_time_contract'

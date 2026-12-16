@@ -30,7 +30,7 @@ function syntheticExecution(root:string){
     source:{head:'a'.repeat(40),tree:'b'.repeat(40),dirty:false,inputs,input_hash:digest(Buffer.from(JSON.stringify(inputs)))},
     outputs:[{source:declared,path:declared,kind:'LEGACY',sha256:output.sha256}]};
   const build=save('evidence/yxx-current-fixture/build-manifest.json',manifest);save('.build/runtime/build-manifest.json',manifest);
-  save('plans/yxx-current-readiness-acceptance.v3.json',{schema_version:1,contract:'ADR-0064',live_authorized:false,current_files:[declared],historical_registered_files:[historical]});
+  save('plans/yxx-current-readiness-acceptance.v4.json',{schema_version:1,contract:'ADR-0066',live_authorized:false,current_files:[declared],historical_registered_files:[historical]});
   save('plans/typescript-migration/test-routing.json',{entries:[{path:declared,mode:'STAGED_RUNTIME'},{path:historical,mode:'SOURCE_HOST'}]});
   const tap=save(directory+'/one.tap','TAP version 13\nok 1 - synthetic consistency case\n1..1\n# tests 1\n# suites 0\n# pass 1\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n');
   const stderr=save(directory+'/one.stderr','');
@@ -126,8 +126,8 @@ test('combined migration proof rejects incomplete SQL scope wrong markers and fa
   try{
     // Synthetic parser fixture. The actual owned-PG characterization is separate.
     const source=testRoots().sourceRoot,fixture=syntheticExecution(root),runtime=path.join(root,'.build/runtime');
-    const scopeText=readFileSync(path.join(source,'plans/yxx-current-readiness-scope.v3.json'),'utf8');
-    fixture.save('plans/yxx-current-readiness-scope.v3.json',scopeText);
+    const scopeText=readFileSync(path.join(source,'plans/yxx-current-readiness-scope.v4.json'),'utf8');
+    fixture.save('plans/yxx-current-readiness-scope.v4.json',scopeText);
     const scope=JSON.parse(scopeText) as {files:Array<{path:string;sha256_utf8_lf:string}>};
     const sql=scope.files.filter(item=>item.path.startsWith('database/migrations/')).map(item=>({path:item.path,sha256_utf8_lf:item.sha256_utf8_lf}));
     for(const dir of ['app/server/src','app/server/scripts','shared','web','contracts','config_examples','database/migrations'])mkdirSync(path.join(runtime,dir),{recursive:true});
@@ -152,7 +152,11 @@ test('combined migration proof rejects incomplete SQL scope wrong markers and fa
       verifyCurrentYxxMigrationProof(root,{...report,migration_scope:fixture.save('evidence/yxx-current-fixture/migration-scope.json',proof)});
     };
     verify(receipt);assert.throws(()=>checkSS010({root,requireReady:true}));
+    assert.equal(sql.length,63);assert.equal(receipt.markers.length,49);
+    assert.equal(receipt.markers.at(-1)?.migration_id,'080_workbench_read_indexes');
     for(const changed of [{...receipt,migration_files:sql.slice(1)},{...receipt,legacy_applied:receipt.legacy_applied.slice(1)},
+      {...receipt,migration_files:sql.slice(0,-1),markers:receipt.markers.slice(0,-1),marker_times:receipt.marker_times.slice(0,-1)},
+      {...receipt,markers:receipt.markers.slice(0,-1)},{...receipt,marker_times:receipt.marker_times.slice(0,-1)},
       {...receipt,markers:receipt.markers.map(item=>({...item,checksum_sha256:'0'.repeat(64)}))},
       {...receipt,marker_times:receipt.marker_times.map(item=>({...item,applied_epoch_ms:'1000'}))},
       {...receipt,markers:receipt.markers.map(item=>({...item,time_pair:false}))},{...receipt,replay:'NOT_RUN'},
@@ -441,8 +445,8 @@ test('historical proof verifies originals and rejects rehashed wrong identity om
   try{
     // Synthetic consistency fixture only; no checkout or actual acceptance is claimed.
     const fixture=syntheticExecution(root),source=testRoots().sourceRoot;
-    for(const file of ['plans/yxx-current-readiness-acceptance.v3.json','evidence/yxx-ss-009-r7-report.json'])fixture.save(file,readFileSync(path.join(source,file),'utf8'));
-    const contract=JSON.parse(readFileSync(path.join(root,'plans/yxx-current-readiness-acceptance.v3.json'),'utf8')) as {historical_head:string;historical_base:string;historical_regression_files:string[]};
+    for(const file of ['plans/yxx-current-readiness-acceptance.v4.json','evidence/yxx-ss-009-r7-report.json'])fixture.save(file,readFileSync(path.join(source,file),'utf8'));
+    const contract=JSON.parse(readFileSync(path.join(root,'plans/yxx-current-readiness-acceptance.v4.json'),'utf8')) as {historical_head:string;historical_base:string;historical_regression_files:string[]};
     const r7=JSON.parse(readFileSync(path.join(root,'evidence/yxx-ss-009-r7-report.json'),'utf8')) as {candidate_fingerprint:string;tested_head:string;tested_tree:string};
     const save=(name:string,value:object|string)=>{const ref=fixture.save('evidence/yxx-current-fixture/historical/'+name,value);return {...ref,path:name};};
     const identity={schema_version:1,head:contract.historical_head,base:contract.historical_base,historical_only:true,production_ready:false};
@@ -676,9 +680,9 @@ test('strict current readiness rejects a PASS summary without the complete curre
       counts:{tests:1,pass:1,fail:0,cancelled:0,skipped:0,todo:0},production_ready:false,
     });
     const header={
-      schema_version:1,contract:'ADR-0064',run_id:'fixture',tested_head:git(['rev-parse','HEAD']),tested_tree:git(['rev-parse','HEAD^{tree}']),
-      candidate_fingerprint:g2CandidateInventory(root).fingerprint,scope_sha256:canonical('plans/yxx-current-readiness-scope.v3.json'),
-      acceptance_sha256:canonical('plans/yxx-current-readiness-acceptance.v3.json'),
+      schema_version:1,contract:'ADR-0066',run_id:'fixture',tested_head:git(['rev-parse','HEAD']),tested_tree:git(['rev-parse','HEAD^{tree}']),
+      candidate_fingerprint:g2CandidateInventory(root).fingerprint,scope_sha256:canonical('plans/yxx-current-readiness-scope.v4.json'),
+      acceptance_sha256:canonical('plans/yxx-current-readiness-acceptance.v4.json'),
     };
     const report=save('evidence/yxx-current-fixture/report.json',{...header,current_runs:[run]});
     save('plans/yxx-current-readiness.json',{schema_version:1,report});

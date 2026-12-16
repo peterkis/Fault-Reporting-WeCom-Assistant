@@ -17,8 +17,14 @@ test('SS-009 governance preserves historical baseline user files parent gate and
   const t02='7eefaa99591bfaa2e787701efd315ff701c51f35';
   const t02Ignore=git(['rev-parse',t02+':.gitignore']);
   assert.equal(t02Ignore,'aa57596e5110d368ed27f59bf698f5433670544b');
-  const scope=json('plans/yxx-current-readiness-scope.v3.json');
-  assert.equal(scope.contract,'ADR-0064');
+  const scope=json('plans/yxx-current-readiness-scope.v4.json');
+  assert.equal(scope.contract,'ADR-0066');
+  const previous=json('plans/yxx-current-readiness-scope.v3.json');
+  assert.equal(previous.contract,'ADR-0064');
+  const added='database/migrations/080_workbench_read_indexes.sql';
+  assert.equal(scope.files.filter(file=>file.path===added).length,1);
+  assert.deepEqual(scope.files.filter(file=>file.path!==added),previous.files);
+  assert.deepEqual(scope.default_files,previous.default_files);
   const pinned=scope.files.find(file=>file.path==='.gitignore');
   assert.equal(pinned.blob,'861ab26f11665993eb7f62adfc10d7892ed184db');
   assert.equal(git(['hash-object','.gitignore']),pinned.blob);
@@ -36,7 +42,8 @@ test('SS-009 governance preserves historical baseline user files parent gate and
   const historicalFiles=new Set(git(['ls-tree','-r','--name-only',t02,'--','tests/']).split('\n'));
   const {loadRoutes,expandPatterns}=await import(new URL('../.build/tools/routing.mjs',import.meta.url));
   const routes=loadRoutes(process.cwd());
-  const acceptance=json('plans/yxx-current-readiness-acceptance.v3.json');
+  const acceptance=json('plans/yxx-current-readiness-acceptance.v4.json');
+  assert.equal(acceptance.contract,'ADR-0066');
   const obligations=new Set([...acceptance.current_files,...acceptance.historical_registered_files]);
   for(const name of ['evidence/p2-g2-yxx-entry-creation-v2-regression-run.json','evidence/yxx-ss-008-pr18-full-regression-run.json']){
     for(const file of json(name).files){

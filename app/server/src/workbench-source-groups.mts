@@ -1,5 +1,6 @@
 import {readBeforeTransient} from './platform/transient-storage-failure.mjs';
 import {FINAL_EPOCH_SQL,FINAL_LOCAL_SQL,intakeJourneyIdsSql,withFinalStatementClock} from './workbench-card-projections.mjs';
+import {reusableRead} from './platform/postgres-pool.mjs';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {P2016TicketQuery} from './p2-016-ticket-query.mjs';
 import type {WorkbenchCard,SourceGroupDisplay,SourceGroupPage,SourceGroupNameResult} from '../../../contracts/web01_workbench_contracts.js';
@@ -60,7 +61,7 @@ export function createWorkbenchSourceGroups({pool,query}:{pool:PostgresPool;quer
       // A retained Journey owns the origin; a conflicting/expired origin cannot fall back to a later leg.
       const validGroup=validGroupSql(FINAL_LOCAL_SQL);
       const originBinding=sourceGroupOriginBindingSql(FINAL_EPOCH_SQL);
-      const result=await pool.query<SourceRow>(withFinalStatementClock(`WITH requested AS (
+      const result=await pool.query<SourceRow>(reusableRead(withFinalStatementClock(`WITH requested AS (
         SELECT * FROM jsonb_to_recordset($1::jsonb) AS r(id text,kind text,intake_id text)
       ), origins AS (
         SELECT r.*,CASE WHEN binding.count=0 THEN r.intake_id::uuid
@@ -77,7 +78,7 @@ export function createWorkbenchSourceGroups({pool,query}:{pool:PostgresPool;quer
         FROM intake.service_intake origin
         WHERE origin.id=r.origin_intake_id AND origin.retention_until>${FINAL_LOCAL_SQL} LIMIT 1
       ) i ON TRUE
-      LEFT JOIN workbench.source_group_name n ON ${validGroup} AND n.ref=${GROUP_REF_SQL}`),
+      LEFT JOIN workbench.source_group_name n ON ${validGroup} AND n.ref=${GROUP_REF_SQL}`)),
       [JSON.stringify(cards.map(({id,kind,intake_id})=>({id,kind,intake_id})))]);
       const rows=new Map(result.rows.map(row=>[row.kind+':'+row.id,row]));
       return cards.map(card=>{

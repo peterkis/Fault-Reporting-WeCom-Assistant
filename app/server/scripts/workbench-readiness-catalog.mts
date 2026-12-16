@@ -143,7 +143,7 @@ export async function readWorkbenchCatalog(tx: PostgresTransaction, targets: rea
       (SELECT COALESCE(pg_catalog.json_agg(c ORDER BY c.relation, c.name), '[]')::text FROM constraints c) AS constraints,
       (SELECT COALESCE(pg_catalog.json_agg(i ORDER BY i.relation, i.name), '[]')::text FROM indexes i) AS indexes,
       (SELECT COALESCE(pg_catalog.json_agg(t ORDER BY t.relation, t.name), '[]')::text FROM triggers t) AS triggers
-  `, fkNames.length > 0 ? [targets, [...suffixes], checkClosure, fkNames] : [targets, [...suffixes], checkClosure]);
+  `, fkNames.length > 0 ? [targets, [...suffixes], checkClosure, fkNames] : [targets, [...suffixes], checkClosure], {reusePlan: true});
   if (typeof row?.closure_present !== 'boolean') throw Error('CONVERSATION_DELIVERY_CATALOG_INVALID');
   return {
     relations: parseRows(row.relations, relationRow),

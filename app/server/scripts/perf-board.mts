@@ -10,7 +10,8 @@ import {assertLoopbackDatabaseUrl,loopbackFixtureTarget,withFixtureMigrations} f
 export {assertLoopbackDatabaseUrl};
 import {createPostgresPool,isReusableRead,type PostgresPoolClient} from '../src/platform/postgres-pool.mjs';
 import type {PostgresPool} from '../src/platform/postgres-pool.mjs';
-import {applyFullReleaseSchema} from '../../../tests/helpers/full-schema-migrations.mjs';
+import {workbenchReadIndexesSchemaReady} from './workbench-read-indexes-migrate.mjs';
+import {applyFullV4Schema} from '../../../tests/helpers/full-schema-migrations.mjs';
 import {checkMigrationReceipts} from './check-migration-receipts.mjs';
 import {ticketTerminalAtSchemaReady} from './ticket-terminal-at-migrate.mjs';
 import {fkIndexesSchemaReady} from './fk-indexes-migrate.mjs';
@@ -336,8 +337,8 @@ export async function runPerfBoard(argv: readonly string[] = process.argv.slice(
     created = true;
     const target=new URL(fixtureUrl);target.pathname='/'+dbName;
     const receipts=await withFixtureMigrations(target.href,async()=>{
-      await applyFullReleaseSchema(target.href,{include048Receipt:true});
-      return checkMigrationReceipts(target.href,dbName,'complete-v3');
+      await applyFullV4Schema(target.href);
+      return checkMigrationReceipts(target.href,dbName,'complete-v4');
     });
     if(!receipts.ok) throw Error('PERF_BOARD_MIGRATION_RECEIPTS_FAILED');
     // 42A-7 in miniature: the deployment sets jit=off on the application role (db-role-settings). This throwaway
@@ -346,7 +347,8 @@ export async function runPerfBoard(argv: readonly string[] = process.argv.slice(
 
     const targetConfig = {...isolatedDatabase, connectionTimeoutMillis: 10_000};
     pool = createPostgresPool({...targetConfig, max: 1, application_name: 'perf_board_setup', onConnect: initializeMaintenanceSession});
-    if(!await ticketTerminalAtSchemaReady(pool) || !await fkIndexesSchemaReady(pool) || !await retentionTimeContractSchemaReady(pool))
+    if(!await ticketTerminalAtSchemaReady(pool) || !await fkIndexesSchemaReady(pool) || !await retentionTimeContractSchemaReady(pool)
+        || !await workbenchReadIndexesSchemaReady(pool))
       throw Error('PERF_BOARD_SCHEMA_DRIFT');
     const setupAccess = createPilotAccessService({pool});
     const adminPrincipal = await setupAccess.upsertPrincipal({wecomUserId: 'perf-admin', displayName: '压测管理员（合成）', roles: ['ADMIN'], resolverTeamIds: ['PILOT_IT']});
@@ -522,7 +524,7 @@ export async function runPerfBoard(argv: readonly string[] = process.argv.slice(
     const summaryLines = [
       `Run: ${dbName} | Gated outcome: ${failures.length?'FAIL':'PASS'}`,
       `PostgreSQL Version: ${versionRow.version}`,
-      `Release migrations: ${receipts.registered} receipts, 075/076/077 physical checks passed. Reusable reads checked with both custom and generic plans.`,
+      `Release migrations: ${receipts.registered} receipts, 075/076/077/080 physical checks passed. Reusable reads checked with both custom and generic plans.`,
       'Read profile: HUMAN_WORKBENCH_OPTIONS, search enabled, synthetic session, personalRead='+HUMAN_WORKBENCH_OPTIONS.workbenchPersonalReadEnabled+'; features='+JSON.stringify(features),
       `Dataset (synthetic 「（合成）」, actual row counts): service_intake=${counts.intakes}, ticket=${counts.tickets} (${byStatus}), ticket_event=${counts.events}, closure_record=${counts.closures}, journeys=${counts.journeys}, origin_legs=${counts.legs}, resolved_profiles=${counts.profiles}, reviews=${counts.reviews}, pending_reviews=${counts.pending_reviews}, linked_reviews=${counts.linked_reviews}, seed_ms=${seedMs}`,
       `Warmup=${warmup}, Iterations=${iterations}, jit=${effectiveJit} (database setting, verified on the timed connections), search principals rotated=${searchAdmins.length}`,

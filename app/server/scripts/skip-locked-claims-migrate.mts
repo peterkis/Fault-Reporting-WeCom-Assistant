@@ -1,3 +1,4 @@
+import {requireWorkbenchReadIndexesRemoved} from './workbench-read-index-receipt.mjs';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
@@ -72,6 +73,7 @@ export async function migrateClaimIndexes({databaseUrl, mode = 'check'}: {databa
         if (mode === 'apply') throw Error('CLAIM_INDEX_PREREQUISITE_MISSING');
         return mode === 'rollback' ? 'NOT_APPLIED' : 'PENDING';
       }
+      if (mode==='rollback') await requireWorkbenchReadIndexesRemoved(tx);
       const row = await state(tx);
       if (row.marker !== null) {
         const installed = profile(row);

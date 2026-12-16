@@ -1,3 +1,4 @@
+import {requireWorkbenchReadIndexesRemoved} from './workbench-read-index-receipt.mjs';
 import {createHash, randomUUID} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
@@ -89,6 +90,7 @@ export async function migrateRealtimeStreamTail({databaseUrl, mode = 'check'}: {
         if (registry?.occupied) throw Error('REALTIME_STREAM_TAIL_TARGET_NAME_OCCUPIED');
         return absent;
       }
+      if (mode==='rollback') await requireWorkbenchReadIndexesRemoved(tx);
       const before = ownership(await snapshot(tx, source));
       if (before.registered && mode !== 'rollback') {
         return {status: 'NOOP_ALREADY_APPLIED', migration_id: migrationId};
