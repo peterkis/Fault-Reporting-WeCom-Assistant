@@ -4,11 +4,15 @@ import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 
-export const CURRENT_YXX_BASE = '72800381b3ca7d38f1ca6c1747ddbb416f831ec8';
-export const CURRENT_YXX_TREE = '28328814f58e985c3874a41ab985e0c77f8be6ff';
-export const CURRENT_YXX_CONTRACT = 'ADR-0064';
-export const CURRENT_YXX_SCOPE = 'plans/yxx-current-readiness-scope.v3.json';
-export const CURRENT_YXX_ACCEPTANCE = 'plans/yxx-current-readiness-acceptance.v3.json';
+export const CURRENT_YXX_BASE = '9033ae067ecf8606f061ca7d650b33a9be9b4d38';
+export const CURRENT_YXX_TREE = '7cab8645d72c3efff603a3827a93912b8a8ed0ee';
+export const CURRENT_YXX_CONTRACT = 'ADR-0066';
+export const CURRENT_YXX_SCOPE = 'plans/yxx-current-readiness-scope.v4.json';
+export const CURRENT_YXX_ACCEPTANCE = 'plans/yxx-current-readiness-acceptance.v4.json';
+export const CURRENT_YXX_SQL_COUNT = 63;
+export const V3_YXX_BASE = '72800381b3ca7d38f1ca6c1747ddbb416f831ec8';
+export const V3_YXX_TREE = '28328814f58e985c3874a41ab985e0c77f8be6ff';
+export const V3_YXX_SCOPE = 'plans/yxx-current-readiness-scope.v3.json';
 export const V2_YXX_BASE = 'd3b7fda4f2cfb4291f550a9ed0952812dcf9a18f';
 export const V2_YXX_TREE = '0f9c36124459cf681902c39c1002636d9e5f17a9';
 export const V2_YXX_SCOPE = 'plans/yxx-current-readiness-scope.v2.json';
@@ -26,10 +30,14 @@ const digest = (value: string): string => createHash('sha256').update(value).dig
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 type ScopeProfile = {
-  base: string; tree: string; file: string; contract: 'ADR-0027' | 'ADR-0045' | 'ADR-0064'; sqlCount: 22 | 49 | 62;
+  base: string; tree: string; file: string; contract: 'ADR-0027' | 'ADR-0045' | 'ADR-0064' | typeof CURRENT_YXX_CONTRACT;
+  sqlCount: 22 | 49 | 62 | typeof CURRENT_YXX_SQL_COUNT;
 };
 const currentProfile: ScopeProfile = {
-  base: CURRENT_YXX_BASE, tree: CURRENT_YXX_TREE, file: CURRENT_YXX_SCOPE, contract: CURRENT_YXX_CONTRACT, sqlCount: 62,
+  base: CURRENT_YXX_BASE, tree: CURRENT_YXX_TREE, file: CURRENT_YXX_SCOPE, contract: CURRENT_YXX_CONTRACT, sqlCount: CURRENT_YXX_SQL_COUNT,
+};
+const v3Profile: ScopeProfile = {
+  base: V3_YXX_BASE, tree: V3_YXX_TREE, file: V3_YXX_SCOPE, contract: 'ADR-0064', sqlCount: 62,
 };
 const v2Profile: ScopeProfile = {
   base: V2_YXX_BASE, tree: V2_YXX_TREE, file: V2_YXX_SCOPE, contract: 'ADR-0045', sqlCount: 49,
@@ -45,6 +53,7 @@ export type CurrentYxxScope = {
 /** Current structural contract only; a valid scope is never runtime acceptance. */
 export function readCurrentYxxScope(root:string):CurrentYxxScope{return readYxxScope(root,currentProfile);}
 /** Explicit predecessor diagnostics; never selected by current readiness. */
+export function readV3YxxScope(root: string): CurrentYxxScope { return readYxxScope(root, v3Profile); }
 export function readV2YxxScope(root: string): CurrentYxxScope { return readYxxScope(root, v2Profile); }
 export function readLegacyYxxScope(root:string):CurrentYxxScope{return readYxxScope(root,legacyProfile);}
 
@@ -63,6 +72,8 @@ function readYxxScope(root: string,profile:ScopeProfile): CurrentYxxScope {
     assert.equal(git(['rev-parse', profile.base + '^{tree}']).trim(), profile.tree);
     git(['merge-base', '--is-ancestor', profile.base, 'HEAD']);
     git(['merge-base', '--is-ancestor', HISTORICAL_SS009_HEAD, profile.base]);
+    // Both v3 and v4 preserve a leading BOM in the hash and pin .gitignore.
+    const pinsCheckout = profile.contract === 'ADR-0064' || profile.contract === CURRENT_YXX_CONTRACT;
     const read = (relative: string): string => {
       let current = root;
       for (const part of relative.split('/')) {
@@ -70,7 +81,7 @@ function readYxxScope(root: string,profile:ScopeProfile): CurrentYxxScope {
         current = path.join(current, part); assert.equal(lstatSync(current).isSymbolicLink(), false);
       }
       const stat = lstatSync(current); assert.ok(stat.isFile() && stat.size <= 16 * 1024 * 1024);
-      return utf8Lf(readFileSync(current), profile.contract === 'ADR-0064');
+      return utf8Lf(readFileSync(current), pinsCheckout);
     };
     const scopeText = read(profile.file);
     const scope: unknown = JSON.parse(scopeText);
@@ -85,7 +96,7 @@ function readYxxScope(root: string,profile:ScopeProfile): CurrentYxxScope {
     // Batch immutable object and index reads. Each file still gets independent
     // mode/blob/LF-content checks; spawning Git three times per file made valid
     // 49-file positives exceed the unchanged Windows test budget.
-    const protectedFiles = profile.contract === 'ADR-0064' ? [...states, '.gitignore'] : states;
+    const protectedFiles = pinsCheckout ? [...states, '.gitignore'] : states;
     const tree=new Map<string,{mode:string;blob:string}>();
     for(const entry of git(['ls-tree','-r','-z',profile.base,'--','database/migrations',...protectedFiles,...defaults]).split('\0').filter(Boolean)){
       const tab=entry.indexOf('\t');assert.ok(tab>0);const [mode,type,blob]=entry.slice(0,tab).split(' '),file=entry.slice(tab+1);

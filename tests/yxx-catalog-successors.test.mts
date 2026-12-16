@@ -6,7 +6,7 @@ import {validateYxxCatalog,validateYxxCatalogWithSuccessors} from '../app/server
 type Constraint={relation:string;name:string;type:string;validated:boolean;deferrable:boolean;deferred:boolean;definition:string};
 type IndexEntry={relation:string;name:string;unique_index:boolean;valid:boolean;ready:boolean;definition:string};
 type Catalog={relations:unknown[];columns:unknown[];constraints:Constraint[];indexes:IndexEntry[];forbidden_timezone_columns:number};
-type SuccessorMap={'071':Constraint[];'072':Constraint[];'076_indexes':IndexEntry[];'077_indexes':IndexEntry[]};
+type SuccessorMap={'071':Constraint[];'072':Constraint[];'076_indexes':IndexEntry[];'077_indexes':IndexEntry[];'079_indexes':IndexEntry[];'080_indexes':IndexEntry[]};
 
 const readJson=(name:string):unknown=>JSON.parse(readFileSync(new URL('../contracts/'+name,import.meta.url),'utf8'));
 const frozenMap=readJson('yxx_self_service_catalog.json') as Record<string,Catalog>;
@@ -103,4 +103,32 @@ test('SS-010 catalog: any drift outside the recorded successor constraints or in
  ];
  for(const [name,inventory,claimed] of cases)assert.throws(()=>validateYxxCatalogWithSuccessors(inventory,{successors:claimed}),drift,name);
  assert.throws(()=>validateYxxCatalogWithSuccessors(null,{successors:[]}),drift);
+});
+
+test('SS-010 catalog binds 079 and 080 to their complete PG18 Intake inventories',()=>{
+ const v3=['071','072','076','077','079'];
+ const v4=[...v3,'080'];
+ const indexes=[...successors['076_indexes'],...successors['077_indexes'],...successors['079_indexes']];
+ const previous=withSuccessors(successors['072'],indexes);
+ const current=withSuccessors(successors['072'],[...indexes,...successors['080_indexes']]);
+ assert.deepEqual(successors['080_indexes'].map(row=>row.name),[
+  'decision_intake_journey_ordinal_idx','manual_review_pending_board_idx',
+  'manual_review_resolved_board_idx','service_intake_open_board_idx',
+ ]);
+ for(const [inventory,profile,version] of [[previous,v3,'v3'],[current,v4,'v4']] as const){
+  const contract=readJson('yxx_current_migration_catalog.'+version+'.json');
+  assert.ok(contract&&typeof contract==='object'&&'catalogs' in contract);
+  assert.ok(contract.catalogs&&typeof contract.catalogs==='object'&&'yxx' in contract.catalogs);
+  assert.deepEqual(inventory,contract.catalogs.yxx);
+  assert.equal(validateYxxCatalogWithSuccessors(inventory,{successors:profile}),inventory);
+ }
+ assert.throws(()=>validateYxxCatalogWithSuccessors(previous,{successors:v4}),drift);
+ for(const profile of [v3,['080'],['071','072','076','077','080'],[...v4,'080'],[...v3,'081']]){
+  assert.throws(()=>validateYxxCatalogWithSuccessors(current,{successors:profile}),drift);
+ }
+ const wrong=structuredClone(current);
+ const resolved=wrong.indexes.find(i=>i.name==='manual_review_resolved_board_idx');
+ assert.ok(resolved);
+ resolved.definition=resolved.definition.replace('RESOLVED','CANCELLED');
+ assert.throws(()=>validateYxxCatalogWithSuccessors(wrong,{successors:v4}),drift);
 });

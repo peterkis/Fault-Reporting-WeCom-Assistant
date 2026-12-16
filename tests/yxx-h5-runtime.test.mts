@@ -20,6 +20,7 @@ import type {CatalogSnapshot} from '../app/server/src/platform/postgres-catalog.
 import {TICKET_TERMINAL_AT_MIGRATION_ID,type TicketTerminalCatalogRow} from '../app/server/scripts/ticket-terminal-at-migrate.mjs';
 import {FK_INDEXES_MIGRATION_ID,FK_INDEX_TARGETS} from '../app/server/scripts/fk-indexes-migrate.mjs';
 import {CLAIM_INDEX_MIGRATION} from '../app/server/scripts/skip-locked-claims-migrate.mjs';
+import {WORKBENCH_READ_INDEXES_MIGRATION_ID} from '../app/server/scripts/workbench-read-indexes-migrate.mjs';
 import {RETENTION_TIME_CONTRACT_MIGRATION_ID,RETENTION_INDEX_TARGETS} from '../app/server/scripts/retention-and-time-contract-migrate.mjs';
 import {REALTIME_STREAM_TAIL_MIGRATION_ID} from '../app/server/scripts/realtime-stream-tail-migrate.mjs';
 
@@ -30,7 +31,11 @@ const pool=()=>createPostgresPool({connectionString:'postgres://synthetic:synthe
 
 interface SchemaRow {migration_id?:string;checksum_sha256?:string;record?:boolean;termination?:boolean;baseline?:boolean;column?:boolean;ready?:boolean;structural_match_count?:number;retention_index_count?:number;local_now_ok?:boolean;physical_epoch_ok?:boolean;legacy_expiry_absent?:boolean;epoch_expiry_valid?:boolean}
 interface ClaimCatalog {marker:string|null;prerequisites:boolean;previews:boolean;thumbnail:boolean;objects:{qualified:string;oid:string;exact:boolean}[]}
-interface SchemaDatabase {query:(sql:string,values?:readonly unknown[])=>Promise<{rowCount:number;rows:(SchemaRow|CatalogSnapshot<TicketTerminalCatalogRow|ClaimCatalog>)[]}>}
+interface AbsentReadIndexCatalog {receipts:null;objects:[]}
+function absentReadIndexes(){
+  return {rowCount:1,rows:[{snapshot:{receipts:null,objects:[]}} satisfies CatalogSnapshot<AbsentReadIndexCatalog>]};
+}
+interface SchemaDatabase {query:(sql:string,values?:readonly unknown[])=>Promise<{rowCount:number;rows:(SchemaRow|CatalogSnapshot<TicketTerminalCatalogRow|ClaimCatalog|AbsentReadIndexCatalog>)[]}>}
 const moduleData=(body:string)=>'data:text/javascript;base64,'+Buffer.from(body).toString('base64');
 /** Preserve compiled business imports; replace only named process/DB launch leaves. */
 async function importRole(moduleName:string,overrides:Readonly<Record<string,string>>,processUrl:string){
@@ -108,6 +113,10 @@ function schemaPool(migrations:ReadonlySet<string>,catalog:{record?:boolean;term
       const snapshot=migrations.has(TICKET_TERMINAL_AT_MIGRATION_ID)?{checksum_sha256:catalog.terminalChecksum??checksum,ready:catalog.terminalColumns!==false&&catalog.terminalConstraint!==false&&catalog.terminalIndex!==false}:null;
       return {rowCount:1,rows:[{snapshot} satisfies CatalogSnapshot<TicketTerminalCatalogRow>]};
     }
+    if(values?.[0]===WORKBENCH_READ_INDEXES_MIGRATION_ID){
+      queried.push([WORKBENCH_READ_INDEXES_MIGRATION_ID]);
+      return absentReadIndexes();
+    }
     if(values?.[0]===CLAIM_INDEX_MIGRATION){
       queried.push([CLAIM_INDEX_MIGRATION]);
       const checksum=createHash('sha256').update(await readFile(new URL('../database/migrations/079_skip_locked_claims.sql',import.meta.url))).digest('hex');
@@ -184,7 +193,7 @@ test('performance Worker refuses readiness before 066 and accepts the same datab
     const migrations=new Set([SERVICE_CLOSURE_MIGRATION_ID,COMPLETION_DISMISSAL_MIGRATION_ID,NOTIFICATION_VOCABULARY_MIGRATION_ID,SYSTEM_CLOSURE_RESTORE_MIGRATION_ID,TICKET_TERMINAL_AT_MIGRATION_ID,FK_INDEXES_MIGRATION_ID,RETENTION_TIME_CONTRACT_MIGRATION_ID,REALTIME_STREAM_TAIL_MIGRATION_ID,CLAIM_INDEX_MIGRATION,'064_yixiaoxiu_h5_member_service','065_yixiaoxiu_h5_web_media']),database=schemaPool(migrations);
     await assert.rejects(ready(database),{message:'HUMAN_WORKBENCH_SCHEMA_REQUIRED:yxx_h5_schema'});
     migrations.add('066_yixiaoxiu_h5_media_previews');await ready(database);
-    assert.deepEqual(database.queried,[[SERVICE_CLOSURE_MIGRATION_ID],['064_yixiaoxiu_h5_member_service','065_yixiaoxiu_h5_web_media','066_yixiaoxiu_h5_media_previews'],[SERVICE_CLOSURE_MIGRATION_ID],['064_yixiaoxiu_h5_member_service','065_yixiaoxiu_h5_web_media','066_yixiaoxiu_h5_media_previews'],[COMPLETION_DISMISSAL_MIGRATION_ID],[NOTIFICATION_VOCABULARY_MIGRATION_ID],[SYSTEM_CLOSURE_RESTORE_MIGRATION_ID],[TICKET_TERMINAL_AT_MIGRATION_ID],[FK_INDEXES_MIGRATION_ID],[RETENTION_TIME_CONTRACT_MIGRATION_ID],[REALTIME_STREAM_TAIL_MIGRATION_ID],[CLAIM_INDEX_MIGRATION]]);
+    assert.deepEqual(database.queried,[[SERVICE_CLOSURE_MIGRATION_ID],['064_yixiaoxiu_h5_member_service','065_yixiaoxiu_h5_web_media','066_yixiaoxiu_h5_media_previews'],[SERVICE_CLOSURE_MIGRATION_ID],['064_yixiaoxiu_h5_member_service','065_yixiaoxiu_h5_web_media','066_yixiaoxiu_h5_media_previews'],[COMPLETION_DISMISSAL_MIGRATION_ID],[NOTIFICATION_VOCABULARY_MIGRATION_ID],[SYSTEM_CLOSURE_RESTORE_MIGRATION_ID],[TICKET_TERMINAL_AT_MIGRATION_ID],[FK_INDEXES_MIGRATION_ID],[RETENTION_TIME_CONTRACT_MIGRATION_ID],[REALTIME_STREAM_TAIL_MIGRATION_ID],[WORKBENCH_READ_INDEXES_MIGRATION_ID],[CLAIM_INDEX_MIGRATION]]);
     assert.equal(fetch.mock.callCount(),0);
   }finally{fetch.mock.restore();}
 });
@@ -195,7 +204,7 @@ test('nonperformance Worker keeps the 064/065 requirement without requiring 066'
     for(const performance of [undefined,'false']){
       const ready=await workerBeforeReady({...h5Env,...(performance===undefined?{}:{YIXIAOXIU_H5_PERFORMANCE_ENABLED:performance})});
       const migrations=new Set([SERVICE_CLOSURE_MIGRATION_ID,COMPLETION_DISMISSAL_MIGRATION_ID,NOTIFICATION_VOCABULARY_MIGRATION_ID,SYSTEM_CLOSURE_RESTORE_MIGRATION_ID,TICKET_TERMINAL_AT_MIGRATION_ID,FK_INDEXES_MIGRATION_ID,RETENTION_TIME_CONTRACT_MIGRATION_ID,REALTIME_STREAM_TAIL_MIGRATION_ID,CLAIM_INDEX_MIGRATION,'064_yixiaoxiu_h5_member_service','065_yixiaoxiu_h5_web_media']),database=schemaPool(migrations);
-      await ready(database);assert.deepEqual(database.queried,[[SERVICE_CLOSURE_MIGRATION_ID],['064_yixiaoxiu_h5_member_service','065_yixiaoxiu_h5_web_media'],[COMPLETION_DISMISSAL_MIGRATION_ID],[NOTIFICATION_VOCABULARY_MIGRATION_ID],[SYSTEM_CLOSURE_RESTORE_MIGRATION_ID],[TICKET_TERMINAL_AT_MIGRATION_ID],[FK_INDEXES_MIGRATION_ID],[RETENTION_TIME_CONTRACT_MIGRATION_ID],[REALTIME_STREAM_TAIL_MIGRATION_ID],[CLAIM_INDEX_MIGRATION]]);
+      await ready(database);assert.deepEqual(database.queried,[[SERVICE_CLOSURE_MIGRATION_ID],['064_yixiaoxiu_h5_member_service','065_yixiaoxiu_h5_web_media'],[COMPLETION_DISMISSAL_MIGRATION_ID],[NOTIFICATION_VOCABULARY_MIGRATION_ID],[SYSTEM_CLOSURE_RESTORE_MIGRATION_ID],[TICKET_TERMINAL_AT_MIGRATION_ID],[FK_INDEXES_MIGRATION_ID],[RETENTION_TIME_CONTRACT_MIGRATION_ID],[REALTIME_STREAM_TAIL_MIGRATION_ID],[WORKBENCH_READ_INDEXES_MIGRATION_ID],[CLAIM_INDEX_MIGRATION]]);
       for(const missing of ['064_yixiaoxiu_h5_member_service','065_yixiaoxiu_h5_web_media']){
         migrations.delete(missing);await assert.rejects(ready(database),{message:'HUMAN_WORKBENCH_SCHEMA_REQUIRED:yxx_h5_schema'});migrations.add(missing);
       }
@@ -207,7 +216,7 @@ test('nonperformance Worker keeps the 064/065 requirement without requiring 066'
 test('disabled H5 Worker readiness does not query schema or call a Provider',async()=>{
   const fetch=mock.method(globalThis,'fetch',async()=>{throw Error('UNEXPECTED_PROVIDER_CALL');});
   // U3/U4 closure is a current runtime dependency even when optional H5 is off.
-  try{const ready=await workerBeforeReady({}),database=schemaPool(new Set([SERVICE_CLOSURE_MIGRATION_ID,COMPLETION_DISMISSAL_MIGRATION_ID,NOTIFICATION_VOCABULARY_MIGRATION_ID,SYSTEM_CLOSURE_RESTORE_MIGRATION_ID,TICKET_TERMINAL_AT_MIGRATION_ID,FK_INDEXES_MIGRATION_ID,RETENTION_TIME_CONTRACT_MIGRATION_ID,REALTIME_STREAM_TAIL_MIGRATION_ID,CLAIM_INDEX_MIGRATION]));await ready(database);assert.deepEqual(database.queried,[[SERVICE_CLOSURE_MIGRATION_ID],[COMPLETION_DISMISSAL_MIGRATION_ID],[NOTIFICATION_VOCABULARY_MIGRATION_ID],[SYSTEM_CLOSURE_RESTORE_MIGRATION_ID],[TICKET_TERMINAL_AT_MIGRATION_ID],[FK_INDEXES_MIGRATION_ID],[RETENTION_TIME_CONTRACT_MIGRATION_ID],[REALTIME_STREAM_TAIL_MIGRATION_ID],[CLAIM_INDEX_MIGRATION]]);assert.equal(fetch.mock.callCount(),0);}finally{fetch.mock.restore();}
+  try{const ready=await workerBeforeReady({}),database=schemaPool(new Set([SERVICE_CLOSURE_MIGRATION_ID,COMPLETION_DISMISSAL_MIGRATION_ID,NOTIFICATION_VOCABULARY_MIGRATION_ID,SYSTEM_CLOSURE_RESTORE_MIGRATION_ID,TICKET_TERMINAL_AT_MIGRATION_ID,FK_INDEXES_MIGRATION_ID,RETENTION_TIME_CONTRACT_MIGRATION_ID,REALTIME_STREAM_TAIL_MIGRATION_ID,CLAIM_INDEX_MIGRATION]));await ready(database);assert.deepEqual(database.queried,[[SERVICE_CLOSURE_MIGRATION_ID],[COMPLETION_DISMISSAL_MIGRATION_ID],[NOTIFICATION_VOCABULARY_MIGRATION_ID],[SYSTEM_CLOSURE_RESTORE_MIGRATION_ID],[TICKET_TERMINAL_AT_MIGRATION_ID],[FK_INDEXES_MIGRATION_ID],[RETENTION_TIME_CONTRACT_MIGRATION_ID],[REALTIME_STREAM_TAIL_MIGRATION_ID],[WORKBENCH_READ_INDEXES_MIGRATION_ID],[CLAIM_INDEX_MIGRATION]]);assert.equal(fetch.mock.callCount(),0);}finally{fetch.mock.restore();}
 });
 
 test('current Human and P2016 Worker/Gateway require 071-078 and Human Worker also requires 079 even with H5 disabled',async()=>{
@@ -242,7 +251,7 @@ test('current Human and P2016 Worker/Gateway require 071-078 and Human Worker al
       for(const catalog of [{terminalChecksum:'0'.repeat(64)},{terminalColumns:false},{terminalConstraint:false},{terminalIndex:false}])await assert.rejects(guard(schemaPool(migrations,catalog)),{message:'TICKET_TERMINAL_AT_SCHEMA_REQUIRED'});
       for(const catalog of [{fkChecksum:'0'.repeat(64)},{fkMatchCount:FK_INDEX_TARGETS.length-1}])await assert.rejects(guard(schemaPool(migrations,catalog)),{message:schemaRequired+'fk_indexes_schema'});
       for(const catalog of [{retentionChecksum:'0'.repeat(64)},{retentionIndexCount:RETENTION_INDEX_TARGETS.length-1},{localNowOk:false},{physicalEpochOk:false},{legacyExpiryAbsent:false},{epochExpiryValid:false}])await assert.rejects(guard(schemaPool(migrations,catalog)),{message:schemaRequired+'retention_time_contract_schema'});
-      assert.ok(database.queried.every(ids=>ids.length===1&&[SERVICE_CLOSURE_MIGRATION_ID,COMPLETION_DISMISSAL_MIGRATION_ID,NOTIFICATION_VOCABULARY_MIGRATION_ID,SYSTEM_CLOSURE_RESTORE_MIGRATION_ID,TICKET_TERMINAL_AT_MIGRATION_ID,FK_INDEXES_MIGRATION_ID,RETENTION_TIME_CONTRACT_MIGRATION_ID,REALTIME_STREAM_TAIL_MIGRATION_ID,...(guard===humanWorker?[CLAIM_INDEX_MIGRATION]:[])].includes(ids[0]??'')),'disabled H5 does not gain any optional schema dependency');
+      assert.ok(database.queried.every(ids=>ids.length===1&&[SERVICE_CLOSURE_MIGRATION_ID,COMPLETION_DISMISSAL_MIGRATION_ID,NOTIFICATION_VOCABULARY_MIGRATION_ID,SYSTEM_CLOSURE_RESTORE_MIGRATION_ID,TICKET_TERMINAL_AT_MIGRATION_ID,FK_INDEXES_MIGRATION_ID,RETENTION_TIME_CONTRACT_MIGRATION_ID,REALTIME_STREAM_TAIL_MIGRATION_ID,WORKBENCH_READ_INDEXES_MIGRATION_ID,...(guard===humanWorker?[CLAIM_INDEX_MIGRATION]:[])].includes(ids[0]??'')),'disabled H5 does not gain any optional schema dependency');
     }
     await assert.rejects(requireServiceClosureSchema({pool:{query:async()=>{throw Error('SYNTHETIC_DATABASE_UNAVAILABLE');}}}),{message:'SERVICE_CLOSURE_SCHEMA_REQUIRED'});
     assert.equal(fetch.mock.callCount(),0);
@@ -479,6 +488,7 @@ test('H5-enabled P2016 readiness checks reminder tables even when follow-up acti
     }
     if(values?.[1]===fkId){const rows=migrations.has(fkId)?[{checksum_sha256:checksums.get(fkId),structural_match_count:fkMatchCount}]:[];return {rows,rowCount:rows.length};}
     if(values?.[2]===retId){const rows=migrations.has(retId)?[{checksum_sha256:checksums.get(retId),retention_index_count:11,local_now_ok:localNowOk,physical_epoch_ok:true,legacy_expiry_absent:true,epoch_expiry_valid:true}]:[];return {rows,rowCount:rows.length};}
+    if(id===WORKBENCH_READ_INDEXES_MIGRATION_ID)return absentReadIndexes();
     if(id===tailId){const rows=migrations.has(tailId)?[{checksum_sha256:checksums.get(tailId),ready:true}]:[];return {rows,rowCount:rows.length};}
     if(typeof id==='string'&&[scheduleId,dueId].includes(id)){
       queriedIds.push(id);const rows=migrations.has(id)?[{checksum_sha256:checksums.get(id),current_table:'pilot_ticket.follow_up_schedule',revision_table:'pilot_ticket.follow_up_schedule_revision',current_time_pair:true,revision_time_pair:true}]:[];

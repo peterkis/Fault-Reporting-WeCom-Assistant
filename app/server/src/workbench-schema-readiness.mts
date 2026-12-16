@@ -3,6 +3,7 @@ import {isTransientStorageFailure} from './platform/transient-storage-failure.mj
 import {fkIndexesSchemaReady} from '../scripts/fk-indexes-migrate.mjs';
 import {retentionTimeContractSchemaReady} from '../scripts/retention-and-time-contract-migrate.mjs';
 import {realtimeStreamTailSchemaReady} from '../scripts/realtime-stream-tail-migrate.mjs';
+import {workbenchReadIndexesCompatible} from '../scripts/workbench-read-indexes-migrate.mjs';
 
 async function releaseSchemaReady(check:()=>Promise<boolean>):Promise<boolean>{
  try{return await check();}
@@ -14,6 +15,7 @@ export async function workbenchReleaseSchemaChecks(pool:Pick<PostgresTransaction
   fk_indexes_schema:await releaseSchemaReady(()=>fkIndexesSchemaReady(pool)),
   retention_time_contract_schema:await releaseSchemaReady(()=>retentionTimeContractSchemaReady(pool)),
   realtime_stream_tail_schema:await releaseSchemaReady(()=>realtimeStreamTailSchemaReady(pool)),
+  workbench_read_indexes_schema:await releaseSchemaReady(()=>workbenchReadIndexesCompatible(pool)),
  };
 }
 

@@ -163,7 +163,7 @@ test('ARCH-006 current structure rejects missing scope and changed historical ev
   const { sourceRoot, runtimeRoot } = testRoots();
   const {withScopeCheckout}=await import(new URL('../.build/runtime/tests/helpers/yxx-current-scope-checkout.mjs',import.meta.url));
   const {checkSS010}=await import(new URL('../.build/runtime/app/server/src/yxx-self-service-readiness.mjs',import.meta.url));
-  const scope='plans/yxx-current-readiness-scope.v3.json',history='evidence/g0-005-active-push-matrix.md';
+  const scope='plans/yxx-current-readiness-scope.v4.json',history='evidence/g0-005-active-push-matrix.md';
   const originals=new Map([scope,history].map(file=>[file,fs.readFileSync(path.join(sourceRoot,file))]));
   const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
   const receipt=fs.mkdtempSync(path.join(tmpdir(),'arch006-negative-receipt-'));
@@ -201,7 +201,7 @@ test('ARCH-006 current structure rejects missing scope and changed historical ev
         assert.ifError(result.error);
         assert.equal(result.status, 1, result.stdout + result.stderr);
         assert.deepEqual(result.stderr.split(/\r?\n/u).filter(line=>line.startsWith('- ')).sort(),[
-          '- current ADR-0064 structure and protected history are valid',
+          '- current ADR-0066 structure and protected history are valid',
           '- historical Evidence is immutable; current receipts are append-only',
         ].sort());
         fs.writeFileSync(path.join(receipt,'refusals.json'),JSON.stringify({scope:'CURRENT_SCOPE_INVALID',history:'CURRENT_EVIDENCE_HISTORY_INVALID',cli_exit_code:result.status,cli_denials:2,original_files_written:false})+'\n');

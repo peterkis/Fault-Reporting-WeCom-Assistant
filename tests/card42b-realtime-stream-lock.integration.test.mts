@@ -48,7 +48,7 @@ async function assertReleaseReady(pool: PostgresPool, expected: boolean) {
   await transactionP2016(pool, async transaction => {
     await transaction.query('SET TRANSACTION READ ONLY');
     const checks = await workbenchReleaseSchemaChecks(transaction);
-    assert.deepEqual(checks, {fk_indexes_schema:true, retention_time_contract_schema:true, realtime_stream_tail_schema:expected});
+    assert.deepEqual(checks, {fk_indexes_schema:true, retention_time_contract_schema:true, realtime_stream_tail_schema:expected, workbench_read_indexes_schema:true});
     for (const profile of ['HUMAN_WORKBENCH','P2_016'] as const) {
       if (expected) requireWorkbenchSchemas(checks,profile);
       else assert.throws(()=>requireWorkbenchSchemas(checks,profile), {message:profile+'_SCHEMA_REQUIRED:realtime_stream_tail_schema'});

@@ -56,9 +56,16 @@ export function ticketReadSql(ticket:string,reader:CardReaderSql):string {
   return `(${reader.broad} OR ${ticket}.assignee_id=${reader.id} OR ${ticket}.resolver_team_id=ANY(${reader.teams}))`;
 }
 export function ticketReviewReasonSql(ticketId:string,sourceIntakeId:string,nowEpochParam:string,reader:CardReaderSql):string {
+  // Probe the review and Journey links independently. ANY avoids duplicate reasons
+  // when the same review is reachable through more than one of these paths.
   return `SELECT r.review_reason_code FROM intake.manual_review_item r
    JOIN intake.contact_journey j ON j.id=r.journey_id LEFT JOIN pilot_ticket.ticket jt ON jt.id=j.linked_ticket_id
-   WHERE r.status='PENDING' AND (r.linked_ticket_id=${ticketId} OR r.service_intake_id=${sourceIntakeId} OR j.linked_ticket_id=${ticketId})
+   WHERE r.status='PENDING' AND r.id=ANY(ARRAY(
+       SELECT direct.id FROM intake.manual_review_item direct WHERE direct.status='PENDING'
+        AND (direct.linked_ticket_id=${ticketId} OR direct.service_intake_id=${sourceIntakeId})
+       UNION ALL SELECT via.id FROM intake.contact_journey journey JOIN intake.manual_review_item via ON via.journey_id=journey.id
+        WHERE journey.linked_ticket_id=${ticketId} AND via.status='PENDING'
+     ))
      AND j.retention_until_epoch_ms>${nowEpochParam}
      AND ${ticketReadSql('jt',reader)}
    ORDER BY r.created_at,r.id LIMIT 1`;

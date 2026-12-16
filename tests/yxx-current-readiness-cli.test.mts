@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { appendFileSync, copyFileSync, cpSync, realpathSync, symlinkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -31,7 +31,7 @@ test('current readiness CLI validates the accepted successor structure without c
   const value: unknown = JSON.parse(result.stdout);
   assert.ok(value && typeof value === 'object' && 'status' in value && 'live_authorized' in value);
   assert.equal(value.status, 'STRUCTURE_VALID_NOT_READY');
-  assert.ok('contract' in value);assert.equal(value.contract, 'ADR-0064');
+  assert.ok('contract' in value);assert.equal(value.contract, 'ADR-0066');
   assert.equal(value.live_authorized, false);
 });
 
@@ -95,11 +95,18 @@ test('current readiness CLI rejects builds predating a scope or historical adjud
     // `.gitignore` has `node_modules/`, which does not match a symlink or junction.
     // Keep the fixture's Git identity (`dirty`) equal to the copied build's clean source.
     appendFileSync(path.join(root, '.git/info/exclude'), '\n/node_modules\n');
+    // A fresh Windows checkout has thousands of copied inputs with new timestamps.
+    // Verify the same clean/dirty state before testing CLI rejection of each mutation.
+    const dirty = (cwd: string) => execFileSync('git', ['status', '--porcelain'], {
+      cwd, encoding: 'utf8', windowsHide: true, stdio: 'pipe',
+    }).length > 0;
+    assert.equal(dirty(root), dirty(sourceRoot), 'The fixture must match the source Git state');
     const cli = realpathSync(path.join(root, '.build/runtime/app/server/scripts/yxx-self-service-readiness.mjs'));
     const positive = spawnSync(process.execPath, [cli], {cwd: root, encoding: 'utf8', windowsHide: true, timeout: 60_000});
+    assert.ifError(positive.error);
     assert.equal(positive.status, 0, positive.stdout + positive.stderr);
     assert.equal(JSON.parse(positive.stdout).status,'STRUCTURE_VALID_NOT_READY');
-    for (const relative of ['plans/yxx-current-readiness-scope.v3.json', 'plans/yxx-current-readiness-acceptance.v3.json', 'contracts/yxx_current_migration_catalog.v3.json', 'plans/yxx-current-readiness-scope.v2.json', 'plans/yxx-current-readiness-acceptance.v2.json', 'plans/yxx-current-readiness-scope.json', '.github/review/pr21-evidence-exceptions.json', '.github/review/yxx-current-evidence-adjudication.json', 'plans/yxx-current-readiness-acceptance.json', 'plans/yxx-ss-009-acceptance.json', '.gitattributes', '.github/review/pr-evidence-delta.test.mjs', '.github/review/verify-published-history.test.mjs', '.github/review/pr-evidence-delta.mjs', '.github/review/verify-published-history.mjs']) {
+    for (const relative of ['plans/yxx-current-readiness-scope.v4.json', 'plans/yxx-current-readiness-acceptance.v4.json', 'contracts/yxx_current_migration_catalog.v4.json', 'plans/yxx-current-readiness-scope.v3.json', 'plans/yxx-current-readiness-acceptance.v3.json', 'contracts/yxx_current_migration_catalog.v3.json', 'plans/yxx-current-readiness-scope.v2.json', 'plans/yxx-current-readiness-acceptance.v2.json', 'plans/yxx-current-readiness-scope.json', '.github/review/pr21-evidence-exceptions.json', '.github/review/yxx-current-evidence-adjudication.json', 'plans/yxx-current-readiness-acceptance.json', 'plans/yxx-ss-009-acceptance.json', '.gitattributes', '.github/review/pr-evidence-delta.test.mjs', '.github/review/verify-published-history.test.mjs', '.github/review/pr-evidence-delta.mjs', '.github/review/verify-published-history.mjs']) {
       const file = path.join(root, relative), original = readFileSync(file);
       const fingerprint = g2CandidateInventory(root).fingerprint;
       try {

@@ -1,4 +1,4 @@
-import {propagateCommandDeadlock} from './platform/postgres-pool.mjs';
+import {propagateCommandDeadlock,reusableRead} from './platform/postgres-pool.mjs';
 import {isNonProxyInstance,isTransientStorageFailure} from './platform/transient-storage-failure.mjs';
 import {WorkbenchError} from './p2-006-workbench-query.mjs';
 import type { PostgresTransaction } from './platform/postgres-pool.mjs';
@@ -57,14 +57,14 @@ function actionsFor(principal: WorkbenchPrincipal | null | undefined, { assigned
 
 async function loadPrincipal(queryable: PostgresTransaction, principalId: unknown): Promise<WorkbenchPrincipal | null> {
   const result = await queryable.query<PrincipalRow>(
-    `SELECT p.id::text, p.display_name, p.is_active,
+    reusableRead(`SELECT p.id::text, p.display_name, p.is_active,
             COALESCE(array_agg(DISTINCT r.role) FILTER (WHERE r.role IS NOT NULL), '{}') AS roles,
             COALESCE(array_agg(DISTINCT m.team_id) FILTER (WHERE m.team_id IS NOT NULL), '{}') AS team_ids
        FROM pilot_ticket.pilot_principal AS p
        LEFT JOIN pilot_ticket.pilot_principal_role AS r ON r.principal_id = p.id
        LEFT JOIN pilot_ticket.pilot_team_member AS m ON m.principal_id = p.id
       WHERE p.id = $1::uuid
-      GROUP BY p.id, p.display_name, p.is_active`,
+      GROUP BY p.id, p.display_name, p.is_active`),
     [uuid(principalId)],
   );
   // PostgreSQL SELECT rowCount=1 proves the first row; preserve the original guard.

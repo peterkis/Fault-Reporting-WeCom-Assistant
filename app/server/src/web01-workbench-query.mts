@@ -756,8 +756,8 @@ export function createWeb01WorkbenchQuery({pool,query,sourceGroups=null,workbenc
       const principalId=readerId??(await query.principal(authContext)).principal_id;
       const reason=recheckReason?`,CASE WHEN cards.kind='ticket' THEN (${ticketReviewReasonSql('cards.id::uuid','cards.intake_id::uuid',FINAL_EPOCH_SQL,boundReader)}) END AS review_reason`:'';
       // Keep a valid reader's row even when none of the requested cards is readable.
-      const current=await pool.query<{kind:string|null;id:string|null;review_reason?:string|null}>(withCurrentCardReader(
-        finalCardReadSql(targetedProjectionSql()+' SELECT cards.kind,cards.id'+reason+' FROM card_reader LEFT JOIN cards ON TRUE')),
+      const current=await pool.query<{kind:string|null;id:string|null;review_reason?:string|null}>(reusableRead(withCurrentCardReader(
+        finalCardReadSql(targetedProjectionSql()+' SELECT cards.kind,cards.id'+reason+' FROM card_reader LEFT JOIN cards ON TRUE'))),
         [principalId,JSON.stringify(sourced.map(({kind,id,intake_id})=>({kind,id,intake_id})))]);
       if(!current.rows.length)failP2016('FORBIDDEN',403);
       if(current.rows[0]?.id===null||current.rows.length!==sourced.length)failP2016('NOT_FOUND',404);
@@ -810,7 +810,7 @@ export function createWeb01WorkbenchQuery({pool,query,sourceGroups=null,workbenc
     let row:CardRow|null|undefined,reader:ReaderFacts|undefined;
     const params=[principal.principal_id,typedId];
     if(kind==='review'&&manualReviewEnabled&&reviews){
-      const result=await pool.query<ReaderFacts&{projected_card:CardRow|null}>(withFinalStatementClock(reviewItemCardSql()),params);
+      const result=await pool.query<ReaderFacts&{projected_card:CardRow|null}>(reusableRead(withFinalStatementClock(reviewItemCardSql())),params);
       const projected=result.rows[0];
       row=projected?.projected_card;reader=projected;
       if(!row||row.kind!=='review'||row.id!==typedId){
@@ -823,7 +823,7 @@ export function createWeb01WorkbenchQuery({pool,query,sourceGroups=null,workbenc
       const branch=buildSingleCardSql(kind,'$2::uuid',FINAL_EPOCH_SQL,FINAL_LOCAL_SQL,liveReader,manualReviewEnabled);
       const sql=`SELECT projected.*,reader.roles,reader.teams FROM (${currentItemReaderSql('$1::uuid')}) reader
         CROSS JOIN LATERAL (${branch}) projected`;
-      const result=await pool.query<CardRow&ReaderFacts>(withFinalStatementClock(sql),params);
+      const result=await pool.query<CardRow&ReaderFacts>(reusableRead(withFinalStatementClock(sql)),params);
       const projected=result.rows[0];row=projected;reader=projected;
     }
     if(!row||!reader){
@@ -864,13 +864,19 @@ export function createWeb01WorkbenchQuery({pool,query,sourceGroups=null,workbenc
   }
   async function reviewReferences(authContext:unknown,selected:ItemIdentity){
     const principal=await query.principal(authContext);
-    const refs=await pool.query<ReviewReference>(withFinalStatementClock(`SELECT r.id::text,r.status,r.row_version::text FROM (${currentItemReaderSql('$1::uuid')}) reader CROSS JOIN intake.manual_review_item r
+    // Collect IDs by each indexed link. Check live visibility and retention on
+    // the union before applying a single order and the 101st-row sentinel.
+    const refs=await pool.query<ReviewReference>(reusableRead(withFinalStatementClock(`SELECT r.id::text,r.status,r.row_version::text FROM (${currentItemReaderSql('$1::uuid')}) reader CROSS JOIN intake.manual_review_item r
       JOIN intake.contact_journey j ON j.id=r.journey_id LEFT JOIN pilot_ticket.ticket t ON t.id=j.linked_ticket_id
       JOIN intake.service_intake i ON i.id=r.service_intake_id
-      WHERE ($2='ticket' AND (r.service_intake_id=$3::uuid OR r.linked_ticket_id=$4::uuid OR j.linked_ticket_id=$4::uuid)
-        OR $2<>'ticket' AND r.service_intake_id=$3::uuid)
+      WHERE r.id=ANY(ARRAY(
+        SELECT direct.id FROM intake.manual_review_item direct WHERE direct.service_intake_id=$3::uuid
+        UNION ALL SELECT linked.id FROM intake.manual_review_item linked WHERE $2='ticket' AND linked.linked_ticket_id=$4::uuid
+        UNION ALL SELECT via.id FROM intake.contact_journey journey JOIN intake.manual_review_item via ON via.journey_id=journey.id
+          WHERE $2='ticket' AND journey.linked_ticket_id=$4::uuid
+      ))
         AND ${ticketReadSql('t',liveReader)} AND i.retention_until>${FINAL_LOCAL_SQL}
-        AND j.retention_until_epoch_ms>${FINAL_EPOCH_SQL} ORDER BY r.created_at,r.id LIMIT 101`),
+        AND j.retention_until_epoch_ms>${FINAL_EPOCH_SQL} ORDER BY r.created_at,r.id LIMIT 101`)),
     [principal.principal_id,selected.kind,selected.intake_id,selected.id]);
     if(refs.rows.length>100)failP2016('REVIEW_SCOPE_TOO_LARGE',503);
     return refs.rows;

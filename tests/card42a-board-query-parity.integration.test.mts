@@ -461,6 +461,22 @@ test('Card 42A parity: board list/item, multi-page cursors, follow, reminders, s
     spy.queries.length=0;
     assert.deepEqual(await newQuery.authorizedItem(adminAuth,'review',aliasInput.id),await legacyQuery.authorizedItem(adminAuth,'review',aliasInput.id));
     assert.equal(spy.queries.filter(isFullCardProjection).length,1);
+    // The same Review now reaches this Ticket through the Journey and a direct
+    // link. Reuse of the plan must neither duplicate the reference nor alter its
+    // precedence. Restore the single link before exercising permission changes.
+    const directLink=await f.pool.query(
+      'UPDATE intake.manual_review_item SET linked_ticket_id=$2 WHERE id=$1 AND linked_ticket_id IS NULL',
+      [pendingReviewRow.id,extraTicket.id]);
+    assert.equal(directLink.rowCount,1);
+    try {
+      const twiceLinked=await newQuery.detail(detailInput);
+      assert.equal(twiceLinked.review_refs?.filter(ref=>ref.id===pendingReviewRow.id).length,1);
+      assert.deepEqual(twiceLinked.review_refs, (await legacyQuery.detail(detailInput)).review_refs);
+      assert.equal(twiceLinked.item.review_reason,alias.item.review_reason);
+    } finally {
+      await f.pool.query('UPDATE intake.manual_review_item SET linked_ticket_id=NULL WHERE id=$1',[pendingReviewRow.id]);
+    }
+
     // Change the real grant after scope() and before the atomic Review projection.
     await f.pool.query("UPDATE pilot_ticket.ticket SET assignee_id=NULL,resolver_team_id='PILOT_IT' WHERE id=$1",[extraTicket.id]);
     const removed=await f.pool.query("DELETE FROM pilot_ticket.pilot_team_member WHERE principal_id=$1 AND team_id='PILOT_IT'",[handlerId]);

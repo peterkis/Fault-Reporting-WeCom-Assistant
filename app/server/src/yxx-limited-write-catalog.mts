@@ -7,6 +7,7 @@ import {
 } from '../scripts/yxx-self-service-migrate.mjs';
 import { FK_INDEXES_MIGRATION_ID, fkIndexesSchemaReady } from '../scripts/fk-indexes-migrate.mjs';
 import { CLAIM_INDEX_MIGRATION, claimIndexesSchemaReady } from '../scripts/skip-locked-claims-migrate.mjs';
+import { WORKBENCH_READ_INDEXES_MIGRATION_ID, workbenchReadIndexesCompatible } from '../scripts/workbench-read-indexes-migrate.mjs';
 import {
   RETENTION_TIME_CONTRACT_MIGRATION_ID, retentionTimeContractSchemaReady,
 } from '../scripts/retention-and-time-contract-migrate.mjs';
@@ -19,7 +20,8 @@ const intakePrerequisites = [
 ];
 const closure = '071_unified_service_closure';
 const completion = '072_ticket_completion_dismissal';
-const successors = [closure, completion, FK_INDEXES_MIGRATION_ID, RETENTION_TIME_CONTRACT_MIGRATION_ID, CLAIM_INDEX_MIGRATION];
+const successors = [closure, completion, FK_INDEXES_MIGRATION_ID, RETENTION_TIME_CONTRACT_MIGRATION_ID,
+  CLAIM_INDEX_MIGRATION, WORKBENCH_READ_INDEXES_MIGRATION_ID];
 const migrationIds = [YXX_MIGRATION_ID, YXX_CORRECTIVE_MIGRATION_ID, ...intakePrerequisites, ...successors];
 const checksums = new Map(migrationIds.map(id => [
   id, createHash('sha256').update(readFileSync(new URL('../../../database/migrations/' + id + '.sql', import.meta.url))).digest('hex'),
@@ -44,7 +46,9 @@ export async function verifyLimitedCatalog(client: PostgresPoolClient): Promise<
     }
     const profile = successors.filter(id => installed.has(id)).map(id => id.slice(0, 3));
     validateYxxCatalogWithSuccessors(await yxxCatalogInventory(client), { successors: profile });
-    if ((hasFkIndexes && !await fkIndexesSchemaReady(client)) || (hasRetention && !await retentionTimeContractSchemaReady(client))
+    // The Intake inventory covers four of the five 080 indexes. Check the entire set in
+    // this snapshot even without a marker, so an orphaned Ticket Event index fails closed.
+    if (!await workbenchReadIndexesCompatible(client) || (hasFkIndexes && !await fkIndexesSchemaReady(client)) || (hasRetention && !await retentionTimeContractSchemaReady(client))
         || (installed.has(CLAIM_INDEX_MIGRATION) && !await claimIndexesSchemaReady(client))) {
       reject('MIGRATION_NOT_READY');
     }

@@ -9,7 +9,7 @@ import { assertG2EvidenceTime } from './p2-g2-evidence-time.mjs';
 import { SS009_VALIDATORS, verifyYxxReceipts, historicalYxxBindings } from './yxx-self-service-verification.mjs';
 import { createG2SourceAudit } from './p2-g2-source-audit.mjs';
 import {formatEpochMsToShanghaiLocal} from './platform/time-contract.mjs';
-import {CURRENT_YXX_BASE,CURRENT_YXX_SCOPE,CURRENT_YXX_ACCEPTANCE,CURRENT_YXX_CONTRACT} from './yxx-current-readiness-scope.mjs';
+import {CURRENT_YXX_BASE,CURRENT_YXX_SCOPE,CURRENT_YXX_ACCEPTANCE,CURRENT_YXX_CONTRACT,CURRENT_YXX_SQL_COUNT} from './yxx-current-readiness-scope.mjs';
 
 export const CURRENT_YXX_POINTER='plans/yxx-current-readiness.json';
 /** Complete namespace provenance is a separate public verification obligation. */
@@ -288,7 +288,7 @@ export function verifyCurrentYxxMigrationProof(root:string,report:Record<string,
     const sql=scope.files.map(object).filter(item=>typeof item.path==='string'&&item.path.startsWith('database/migrations/')).map(item=>{
       assert.ok(typeof item.path==='string'&&typeof item.sha256_utf8_lf==='string');return {path:item.path,sha256_utf8_lf:item.sha256_utf8_lf};
     });
-    assert.equal(sql.length,62);
+    assert.equal(sql.length,CURRENT_YXX_SQL_COUNT);
     assert.ok(Array.isArray(report.current_runs));const candidates:Array<{tapPath:string;receipt:Record<string,unknown>}>=[];
     for(const reference of report.current_runs){
       const summary=artifact(root,runId,reference),run=json(summary.bytes);assert.ok(Array.isArray(run.files));
@@ -717,7 +717,7 @@ export function verifyCurrentYxxReportBinding(root:string,report:Record<string,u
     const entries=new Map(git(['ls-tree','-r','-z',report.tested_head]).split('\0').filter(Boolean).map(line=>{
       const tab=line.indexOf('\t');assert.ok(tab>0);return [line.slice(tab+1),line.slice(0,tab).split(' ')];
     }));
-    // The v3 scope pins this checkout rule to its base blob, outside the build inventory.
+    // The current scope pins this checkout rule to its base blob, outside the build inventory.
     assert.deepEqual(entries.get('.gitignore'), ['100644', 'blob', git(['rev-parse', CURRENT_YXX_BASE + ':.gitignore']).trim()]);
     const indexed=new Map(git(['ls-files','--stage','-z']).split('\0').filter(Boolean).map(line=>{
       const tab=line.indexOf('\t');assert.ok(tab>0);return [line.slice(tab+1),line.slice(0,tab).split(' ')];

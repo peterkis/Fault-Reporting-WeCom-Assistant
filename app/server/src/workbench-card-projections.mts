@@ -229,7 +229,10 @@ export async function readWorkbenchCardProjections(pool:PostgresTransaction,auth
   const webJoins=web?`LEFT JOIN intake.web_request_binding b ON b.intake_id=i.id AND b.revoked_at IS NULL AND b.retention_until>${nowLocal}
     LEFT JOIN LATERAL (SELECT s.id::text AS submission_id,s.safe_content->>'service_code' AS code FROM intake.web_submission s
       WHERE s.intake_id=i.id AND s.kind='SUBMIT' AND s.retention_until>${nowLocal} ORDER BY s.input_revision LIMIT 1) initial ON TRUE`:'';
-  const webCurrent=web?`b.intake_id IS NOT NULL AND to_jsonb(d)->>'basis_input_revision'=b.input_revision::text`:'false';
+  const webCurrent=web?'b.intake_id IS NOT NULL AND d.basis_input_revision=b.input_revision':'false';
+  // Migration 033 adds both fields with the Web relations. Earlier schemas
+  // retain their JSON fallback without serializing whole decisions on v3/v4.
+  const decisionSource=web?'d.source_kind':"to_jsonb(d)->>'source_kind'";
   const currentAuthority=await access.authority();
   const baseCardsSql=access.targetedCardsSql??authorizedCardsSql;
   // Each bounded source survives the LEFT review join at least once. Cap again after expansion so
@@ -257,8 +260,8 @@ export async function readWorkbenchCardProjections(pool:PostgresTransaction,auth
           FROM (${intakeJourneyIdsSql('i.id')}) candidate JOIN intake.contact_journey j ON j.id=candidate.id
           WHERE j.retention_until_epoch_ms>${nowEpoch})) AS journey_id,
         CASE WHEN d.id IS NULL THEN true
-          WHEN to_jsonb(d)->>'source_kind'='WEB' THEN ${webCurrent}
-          WHEN to_jsonb(d)->>'source_kind'='MANUAL' THEN $7::boolean
+          WHEN ${decisionSource}='WEB' THEN ${webCurrent}
+          WHEN ${decisionSource}='MANUAL' THEN $7::boolean
           ELSE d.source_window_start_sequence=message_window.first AND d.source_window_end_sequence=message_window.last
             AND d.source_message_count=message_window.count AND message_window.retained END AS current
       FROM intake.service_intake i
@@ -272,7 +275,7 @@ export async function readWorkbenchCardProjections(pool:PostgresTransaction,auth
       LEFT JOIN LATERAL (SELECT min(rel.sequence_no) AS first,max(rel.sequence_no) AS last,count(*)::integer AS count,
         bool_and(m.retention_until>${nowLocal}) AS retained
         FROM intake.service_intake_message rel JOIN channel.message_inbox m ON m.id=rel.channel_message_id
-        WHERE rel.intake_id=i.id) message_window ON TRUE
+        WHERE d.id IS NOT NULL AND rel.intake_id=i.id) message_window ON TRUE
       WHERE i.retention_until>${nowLocal} AND (i.source_provider<>'YIXIAOXIU_WEB' OR ${web?'b.intake_id IS NOT NULL':'false'})
         AND (i.source_provider<>'STAFF_MANUAL_REPORT' OR $7::boolean)
         AND i.id IN (SELECT c.intake_id::uuid UNION

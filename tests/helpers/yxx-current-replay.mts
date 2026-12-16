@@ -31,12 +31,13 @@ import {migrateFkIndexes} from '../../app/server/scripts/fk-indexes-migrate.mjs'
 import {migrateRetentionTimeContract} from '../../app/server/scripts/retention-and-time-contract-migrate.mjs';
 import {migrateRealtimeStreamTail} from '../../app/server/scripts/realtime-stream-tail-migrate.mjs';
 import {migrateClaimIndexes} from '../../app/server/scripts/skip-locked-claims-migrate.mjs';
+import {migrateWorkbenchReadIndexes} from '../../app/server/scripts/workbench-read-indexes-migrate.mjs';
 
 type ReplayStep = [migration: string, apply: () => Promise<{status: string}>];
 
 // A 049-first installation lacks the 048 receipt. Keep both calls to the
 // return-to-dispatch migrator on opposite sides of the 049 installation.
-export function currentReplaySteps(databaseUrl: string, catalogProfile?: 'CURRENT_V3_62'): {v2: ReplayStep[]; v3: ReplayStep[]} {
+export function currentReplaySteps(databaseUrl: string, catalogProfile?: 'CURRENT_V3_62'|'CURRENT_V4_63'): {v2: ReplayStep[]; v3: ReplayStep[]; v4: ReplayStep[]} {
   const options = {databaseUrl, mode: 'apply' as const};
   const targeted = {...options, expectedDatabase: new URL(databaseUrl).pathname.slice(1)};
   return {
@@ -79,6 +80,9 @@ export function currentReplaySteps(databaseUrl: string, catalogProfile?: 'CURREN
       ['077', () => migrateRetentionTimeContract(options)],
       ['078', () => migrateRealtimeStreamTail(options)],
       ['079', () => migrateClaimIndexes(options)],
+    ],
+    v4: [
+      ['080', () => migrateWorkbenchReadIndexes(options)],
     ],
   };
 }

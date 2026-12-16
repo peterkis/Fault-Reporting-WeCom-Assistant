@@ -9,6 +9,8 @@ import {withSS009Database,closeSS009Resources} from './helpers/yxx-ss-009-resour
 import {runtimeFixture,scopedBrowser} from './helpers/yxx-ss-010-fixture.mjs';
 import {migrateFkIndexes} from '../app/server/scripts/fk-indexes-migrate.mjs';
 import {migrateRetentionTimeContract} from '../app/server/scripts/retention-and-time-contract-migrate.mjs';
+import {WORKBENCH_READ_INDEXES_MIGRATION_ID,migrateWorkbenchReadIndexes} from '../app/server/scripts/workbench-read-indexes-migrate.mjs';
+import {workbenchReleaseSchemaChecks,requireWorkbenchSchemas} from '../app/server/src/workbench-schema-readiness.mjs';
 import {startLimitedRuntime} from '../app/server/src/yxx-limited-write-runner.mjs';
 import {createLimitedGuard} from '../app/server/src/yxx-limited-write-guard.mjs';
 import {createYxxSelfServiceStore} from '../app/server/src/yxx-self-service-store.mjs';
@@ -259,6 +261,58 @@ test('SS010 current PG18 catalog starts the limited roles and rejects index, con
       }
       await pool.query("UPDATE platform.schema_migration SET checksum_sha256=repeat('0',64) WHERE migration_id='064_yixiaoxiu_h5_member_service'");
       await assert.rejects(start,{code:'SS010_MIGRATION_NOT_READY'});
+    }finally{rmSync(directory,{recursive:true,force:true});}
+  }});
+});
+
+test('SS010 accepts the v4 release and v3 rollback, rejects partial or unregistered 080 indexes',{timeout:180000},async t=>{
+  await withSS009Database({testContext:t,databaseUrl:process.env.PILOT_DATABASE_URL,purpose:'ss010',run:async context=>{
+    const setup=await runtimeFixture({...context,fullSchema:'v4'});
+    const directory=mkdtempSync(path.join(tmpdir(),'ss010-v4-'));
+    const start=()=>startLimitedRuntime({...setup,stateDirectory:path.join(directory,randomUUID()),synthetic:true});
+    const {pool,databaseUrl}=context;
+    async function checkRoles(){
+      const checks=await workbenchReleaseSchemaChecks(pool);
+      assert.equal(checks.workbench_read_indexes_schema,true);
+      requireWorkbenchSchemas(checks,'HUMAN_WORKBENCH');
+      const runtime=await start();
+      try{
+        const staff=scopedBrowser({address:()=>({port:runtime.port})},'http://127.0.0.1:'+runtime.port,runtime.cookies[0]);
+        const health=await staff.request('/health/ready');
+        assert.equal(health.status,200,health.text);
+        assert.equal(health.json().checks.ss010_catalog,true);
+      }finally{assert.equal((await runtime.stop()).cleanup_passed,true);}
+    }
+    async function rejectsDrift(code){
+      const checks=await workbenchReleaseSchemaChecks(pool);
+      assert.equal(checks.workbench_read_indexes_schema,false);
+      for(const profile of ['HUMAN_WORKBENCH','P2_016']){
+        assert.throws(()=>requireWorkbenchSchemas(checks,profile),{message:profile+'_SCHEMA_REQUIRED:workbench_read_indexes_schema'});
+      }
+      await assert.rejects(start,{code});
+    }
+    try{
+      await checkRoles();
+      const ticketIndex='pilot_ticket.ticket_event_last_transition_idx';
+      const intakeIndex='intake.manual_review_resolved_board_idx';
+      const definition=async name=>(await pool.query('SELECT pg_get_indexdef($1::regclass) AS ddl',[name])).rows[0].ddl;
+      const ticketDdl=await definition(ticketIndex);
+      for(const [name,code] of [[intakeIndex,'YXX_SELF_SERVICE_CATALOG_DRIFT'],[ticketIndex,'SS010_MIGRATION_NOT_READY']]){
+        const ddl=await definition(name);
+        await pool.query('DROP INDEX '+name);
+        try{await rejectsDrift(code);}finally{await pool.query(ddl);}
+      }
+      const marker=[WORKBENCH_READ_INDEXES_MIGRATION_ID];
+      const original=(await pool.query('SELECT checksum_sha256 FROM platform.schema_migration WHERE migration_id=$1',marker)).rows[0];
+      await pool.query("UPDATE platform.schema_migration SET checksum_sha256=repeat('0',64) WHERE migration_id=$1",marker);
+      try{await rejectsDrift('SS010_MIGRATION_NOT_READY');}
+      finally{await pool.query('UPDATE platform.schema_migration SET checksum_sha256=$2 WHERE migration_id=$1',[...marker,original.checksum_sha256]);}
+
+      assert.equal((await migrateWorkbenchReadIndexes({databaseUrl,mode:'rollback'})).status,'ROLLED_BACK');
+      await checkRoles();
+      // A lone Ticket Event index would pass a check limited to the nine Intake relations.
+      await pool.query(ticketDdl);
+      await rejectsDrift('SS010_MIGRATION_NOT_READY');
     }finally{rmSync(directory,{recursive:true,force:true});}
   }});
 });

@@ -93,7 +93,7 @@ App 内 `gatewayEnabled/senderEnabled=false`，不是发信角色。原轮次消
 1. 从已审提交全新检出并构建。022 起的 SQL 由根 `.gitattributes` 固定为 LF。切换旧工作目录后，Git 可能沿用原 CRLF 文件，即使 `git status` 没有差异。用原编译制品中的 SQL 与迁移器做全部检查、应用及验证，禁止混用其他检出的 SQL。回退使用独立冻结的兼容制品。
 2. 在具名目标的只读预检窗口，先独立核对实例、库、角色和备份恢复能力。由受控环境提供 `PILOT_DATABASE_URL` 与事先确定的 `WORKBENCH_EXPECTED_DATABASE`，不从连接串反推期望名称，也不在命令行或日志中输出连接串。执行 `node .build/runtime/app/server/scripts/check-migration-receipts.mjs --check-applied`。本命令在限时只读事务中检查目标库及登记的原始字节哈希。无 022 基线、未知或重复登记、读库失败、文件集或字节漂移均应停止。全新空库按独立首装流程建立基线后再查。
 3. 检查输出。非零退出或 `ok=false` 均不得继续。若 `crlf` 非空，旧回执与对应 SQL 的 CRLF 字节匹配，保留旧制品和原回执，另行决定兼容方案。若 `different` 非空或 `unexpected` 大于零，核对部署来源与变更记录。禁止重写回执、直接对生产库重放迁移或把文本等价当成校验通过。
-4. `--check-applied` 核对已登记部分。逐项将 `pending` 与本次启用能力和具名增量清单对照；缺少计划外的必要迁移时停止。仅在要求完整 ADR-0064 v3 的环境中另跑 `--check-complete-v3`，要求 48 条账本记录全部匹配。两种模式均不判断结构和业务就绪，仍须逐项执行原迁移器检查和下文的连接池、就绪及业务读回。
+4. `--check-applied` 核对已登记部分。逐项将 `pending` 与本次启用能力和具名增量清单对照；缺少计划外的必要迁移时停止。原 ADR-0064 v3 使用 `--check-complete-v3`，要求全部 48 条登记。新 ADR-0066 v4 使用 `--check-complete-v4`，要求全部 49 条登记。回执检查均不判断结构和业务就绪，仍须逐项执行原迁移器检查和下文的连接池、就绪及业务读回。
 5. 变更前后各保存一份脱敏输出。按下文 075～079 顺序升级，任一步不一致停止后续切换；先停依赖进程，再按批准的逆序及各迁移器实际回退前提处理。回退后对原制品和原登记重新核对。保留原始数据库、旧制品与失败记录。
 
 #### 值班人员的操作结果判断
@@ -149,6 +149,15 @@ Peter 于 2026-11-25 决定永久保留生产工单及全部关联数据行，�
 065 未启用预览时，079 只安装待播放媒体索引，不要求缩略图列。以后安装 066 时，应在同一维护窗口、重启 Worker 和恢复受限写入前，再执行 079 的 `--check` → `--apply` → `--check`：完整的旧索引组合返回 `PENDING`，只替换媒体索引，其余三个索引不重建。070 无需再次切换。回退会先按投递、会话分支、媒体表的固定顺序加排他锁，等待后重新核验索引和账本；若等待超时或发现替换，事务整体回滚，不能按名称手工清理。
 
 若需回退 076 或 077，先停用依赖 Worker，并回退 079；否则前置迁移返回 `CLAIM_INDEX_ROLLBACK_REQUIRED`，不提交回退。若已登记 079 但缺少任一前置回执，079 的 `--check` 和 `--apply` 拒绝就绪；仍可用 `--rollback` 核验并撤销其自有索引，不要手工补写回执。
+
+### 080 工作台读取索引和 v4 核对
+
+遵循 [ADR-0066](../../adr/0066_workbench_read_indexes_and_yxx_scope_v4.md)。本节只供具名授权的专用应用库维护窗口使用。性能对照、结构验证或 PR 合并均不授予现场操作权限。运行时不会自动安装 [080](../../database/migrations/080_workbench_read_indexes.sql)。
+
+1. 确认实例、数据库、维护角色和冻结制品。在受控环境中提供 `PILOT_DATABASE_URL` 及独立确定的 `WORKBENCH_EXPECTED_DATABASE`。按前文完成恢复演练、核对回退制品、暂停写入及自动重启。先用编译版 `check-migration-receipts.mjs --check-applied` 判断已安装范围。若尚无 080，应通过 `--check-complete-v3`。049 先于 048 的旧安装可能缺少 048，遇到任何缺口需按原安装历史单独制定方案，严禁伪造登记。
+2. 使用 `node .build/runtime/app/server/scripts/workbench-read-indexes-migrate.mjs --check`。三个 CLI 模式都要求提供事先确定的 `WORKBENCH_EXPECTED_DATABASE`，会在迁移器事务中比对实际库名。新装返回 `PENDING` 后方可在已批准的变更窗口执行同一入口的 `--apply`。首次执行应为 `APPLIED`。建索引使用事务内普通 DDL，写入会等待。在数据副本测量空间、WAL、建索引耗时，锁超时或错误立即停止并核对实际状态。不得手工补索引或登记，不得跳过迁移器直接执行裸 SQL。
+3. 再次 `--check` 应为 `NOOP_ALREADY_APPLIED`。使用 `node .build/runtime/app/server/scripts/check-migration-receipts.mjs --check-complete-v4` 核对登记，另核当前角色就绪、看板、工单详情、复核与检索。v4 制品允许原 079 版本在完全没有 080 对象和标记时运行。部分安装、同名错误对象和登记漂移都要停机核对。旧版 SS010 对新增目录不兼容，不混用两个版本。
+4. 经授权回退时先停止依赖进程，用同一 v4 迁移器 `--rollback`。回退要获取更强的表锁并移除本次索引和回执。确认 `ROLLED_BACK`，再次检查为 `PENDING`，原 v3 全部 48 条登记和业务读回通过，再切换回旧制品。继续回退 075～079 前须先完成 080 回退。保留原发布与诊断记录。
 
 ## MVP 通知切换
 
