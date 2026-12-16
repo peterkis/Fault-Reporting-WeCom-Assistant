@@ -40,6 +40,8 @@ import { migrateClaimIndexes } from '../../app/server/scripts/skip-locked-claims
 
 export interface FullSchemaMigrationOptions {
   readonly beforeClosureMigration?: () => Promise<void>;
+  // Existing compatibility suites start with 049. Release rehearsals also exercise 048 first.
+  readonly include048Receipt?: boolean;
   readonly includeWorkbenchAuth?: boolean;
   readonly includeThirdPartyStaffDirectory?: boolean;
   readonly includeMediaPreviews?: boolean;
@@ -101,6 +103,7 @@ export async function applyFullSchemaThrough074(
     migrateWorkbenchPersonalRead,
     migrateWorkbenchFollow,
     migrateTicketUnassign,
+    ...(options.include048Receipt ? [migrateTicketReturnToDispatch] : []),
     // With 049 present, return-to-dispatch installs the 057 compatibility migration.
     migrateWorkbenchFollowUpSchedules,
     migrateTicketReturnToDispatch,

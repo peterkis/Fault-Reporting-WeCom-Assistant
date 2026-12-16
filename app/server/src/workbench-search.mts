@@ -3,10 +3,11 @@ import {createHash,createHmac,randomBytes,timingSafeEqual} from 'node:crypto';
 import type {WorkbenchPrincipal} from './p2-006-workbench-authorization.mjs';
 import {WorkbenchError,WORKBENCH_ERROR_CODES} from './p2-006-workbench-query.mjs';
 import {isNonProxyInstance,isTransientStorageFailure,readBeforeTransient} from './platform/transient-storage-failure.mjs';
+import {reusableRead} from './platform/postgres-pool.mjs';
 import type {PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {P2016TicketQuery} from './p2-016-ticket-query.mjs';
 import type {createWeb01WorkbenchQuery,WorkbenchClock} from './web01-workbench-query.mjs';
-import {standaloneIntakePredicateSql,TICKET_SOURCE_SET_SQL,TICKET_SOURCE_PROBE_SQL,canonicalWebMaterialSql,buildCardSignaturesSql,buildCommunicationPredicateSql,buildFollowPredicateSql,createParamBuilder} from './web01-workbench-query.mjs';
+import {intakeCompletedClosingSql,windowTicketExclusionSql,standaloneIntakePredicateSql,TICKET_SOURCE_SET_SQL,TICKET_SOURCE_PROBE_SQL,canonicalWebMaterialSql,buildCardSignaturesSql,buildCommunicationPredicateSql,buildFollowPredicateSql,createParamBuilder} from './web01-workbench-query.mjs';
 import type {SqlParamBuilder} from './web01-workbench-query.mjs';
 import type {WorkbenchSessionPredicate,createWeComWorkbenchAuthentication} from './p2-016-workbench-wecom-auth.mjs';
 import {sourceGroupOriginBindingSql,GROUP_REF_SQL,validGroupSql} from './workbench-source-groups.mjs';
@@ -138,7 +139,7 @@ export function createWorkbenchSearch({pool,query,cards,enabled=false,localTestP
 
   const canPushBranchLimit=Boolean(keyLimitParam)&&c.q===''&&c.sources.length===0&&c.source_group_ref===null&&c.supplement==='any'&&c.schedule==='any';
   const branchKeyset=(groupExpr:string,atExpr:string,kindLiteral:string,idExpr:string)=>
-   canPushBranchLimit&&keyset?` AND (${groupExpr},${atExpr},${kindLiteral}::text,${idExpr})<(${keyset.groupParam},${keyset.atParam},${keyset.kindParam},${keyset.idParam})`:'';
+   keyset?` AND (${groupExpr},${atExpr},${kindLiteral}::text,${idExpr})<(${keyset.groupParam},${keyset.atParam},${keyset.kindParam},${keyset.idParam})`:'';
   const branchLimit=(orderBy:string)=>canPushBranchLimit&&keyLimitParam?` ORDER BY ${orderBy} LIMIT ${keyLimitParam}`:'';
 
   const ticketBranches:string[]=[];
@@ -247,34 +248,15 @@ export function createWorkbenchSearch({pool,query,cards,enabled=false,localTestP
    }
    if(completedIntakes){
     const rangeWhere=c.range==='all'?'':` AND closing_review.id IS NOT NULL AND closing_review.resolved_at>=${fromParam()} AND closing_review.resolved_at<${untilParam()}`;
-    let sourceCheck=targetIdsParam?TICKET_SOURCE_PROBE_SQL:TICKET_SOURCE_SET_SQL;
-    if(!targetIdsParam&&c.range==='recent'){
-      // Recent completed candidates must have a review in this window. Probe small windows by key;
-      // at the existing 1,000-probe plan ceiling, build the Ticket source set once instead.
-      sourceCheck=`CASE WHEN EXISTS (SELECT 1 FROM intake.manual_review_item window_review
-        WHERE window_review.status='RESOLVED' AND window_review.resolved_at>=${fromParam()} AND window_review.resolved_at<${untilParam()}
-        LIMIT 1 OFFSET 999) THEN ${TICKET_SOURCE_SET_SQL}
-        ELSE (SELECT actual.source_intake_id FROM pilot_ticket.ticket actual WHERE actual.source_intake_id=closing_review.service_intake_id) IS NULL END`;
-    }
+    const sourceCheck=targetIdsParam?TICKET_SOURCE_PROBE_SQL:c.range==='recent'
+     ?windowTicketExclusionSql(fromParam(),untilParam()):TICKET_SOURCE_SET_SQL;
     const compGroup=c.column==='all'?'0::integer':'CASE WHEN closing_review.id IS NOT NULL THEN 1 ELSE 0 END';
     const compAt=`date_trunc('second',COALESCE(closing_review.resolved_at,i.updated_at))`;
     candidateBranches.push(`(SELECT 'intake'::text AS kind,i.id,i.id AS intake_id,i.intake_no AS number,COALESCE(NULLIF(i.summary,''),'未提供报修描述') AS title,
      i.status,i.reported_location_text AS location,NULL::text AS handling_team,NULL::text AS handling_person,FALSE AS ticket_handling,
      ${compGroup} AS order_group,${compAt} AS order_at,CASE WHEN closing_review.id IS NOT NULL THEN closing_review.resolved_at END AS ended_at,i.updated_at AS sort_at
      FROM intake.service_intake i
-     LEFT JOIN LATERAL (SELECT e.event_type,e.occurred_at,e.payload,e.aggregate_version,e.event_ordinal
-       FROM intake.service_intake_event e WHERE e.intake_id=i.id AND i.status='COMPLETED'
-         AND (e.event_type='intake.rule_decision_applied' AND e.payload->>'new_status'=i.status AND e.payload->>'old_status' IS DISTINCT FROM e.payload->>'new_status'
-           OR e.event_type='intake.received' AND e.payload->>'status'=i.status)
-       ORDER BY e.aggregate_version DESC,e.event_ordinal DESC LIMIT 1) closing ON TRUE
-     LEFT JOIN intake.deterministic_decision closing_decision ON closing_decision.id=CASE
-       WHEN closing.payload->>'decision_id' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN (closing.payload->>'decision_id')::uuid END
-       AND closing_decision.service_intake_id=i.id
-       AND EXISTS(SELECT 1 FROM intake.contact_journey retained WHERE retained.id=closing_decision.journey_id AND retained.retention_until_epoch_ms>${nowEpoch()})
-     LEFT JOIN intake.manual_review_item closing_review ON closing_review.resolution_decision_id=closing_decision.id
-       AND closing_review.service_intake_id=i.id AND closing_review.journey_id=closing_decision.journey_id
-       AND closing_review.status='RESOLVED' AND closing_decision.status='HUMAN_OVERRIDDEN'
-       AND closing_review.resolved_by_principal_id::text=closing_decision.safe_result#>>'{human_override,principal_id}'
+     ${intakeCompletedClosingSql(nowEpoch())}
      WHERE i.status='COMPLETED'${rangeWhere} AND ${intakeCommon(sourceCheck)}${branchKeyset(compGroup,compAt,"'intake'",'i.id')}${branchLimit('order_group DESC,order_at DESC,i.id DESC')})`);
    }
   }
@@ -282,7 +264,8 @@ export function createWorkbenchSearch({pool,query,cards,enabled=false,localTestP
   const candidateSql=candidateBranches.length?candidateBranches.join('\n  UNION ALL\n  '):`SELECT NULL::text AS kind,NULL::uuid AS id,NULL::uuid AS intake_id,NULL::text AS number,NULL::text AS title,NULL::text AS status,NULL::text AS location,NULL::text AS handling_team,NULL::text AS handling_person,FALSE AS ticket_handling,0::integer AS order_group,NULL::timestamp without time zone AS order_at,NULL::timestamp without time zone AS ended_at,NULL::timestamp without time zone AS sort_at WHERE FALSE`;
 
   const commCards=buildCommunicationPredicateSql({kind:'any',idExpr:'cards.id',intakeIdExpr:'cards.intake_id',principalParam:principalId(),nowEpochParam:nowEpoch(),nowLocalParam:nowLocal()});
-  const handlingCards=`cards.kind='ticket' AND EXISTS(SELECT 1 FROM pilot_ticket.ticket handling WHERE handling.id=cards.id AND handling.assignee_id=${principalId()})`;
+  // The same READ already carries the assignee comparison from the authorized ticket branch.
+  const handlingCards='COALESCE(cards.ticket_handling,FALSE)';
   const followed=features.follow?buildFollowPredicateSql({kind:'any',idExpr:'cards.id',intakeIdExpr:'cards.intake_id',principalParam:principalId(),nowEpochParam:nowEpoch(),nowLocalParam:nowLocal()}):'FALSE';
   const supplement=supplements?`LEFT JOIN LATERAL (
    ${supplementMaterialsSql('cards.intake_id','cards.id',nowEpoch())}
@@ -337,7 +320,7 @@ export function createWorkbenchSearch({pool,query,cards,enabled=false,localTestP
 
   // Keep the resolved Intake lookup parameterized by its primary key. Flattening this join lets PG replay a spool of all Intakes for each candidate.
   return `WITH ${ctePrefix}candidate_keys AS (
-  ${candidateSql}
+  ${candidateSql}${c.q!==''&&!targetIdsParam&&!ctePrefix?' ORDER BY order_group DESC,order_at DESC,kind DESC,id DESC OFFSET 0':''}
   ), ${ctePrefix}origins AS (
    SELECT r.*,CASE WHEN binding.count=0 THEN r.intake_id
      WHEN binding.count=1 AND binding.retained THEN binding.origin::uuid ELSE NULL END AS origin_intake_id
@@ -435,8 +418,8 @@ export function createWorkbenchSearch({pool,query,cards,enabled=false,localTestP
     const keyset=cursor?{atParam:pagePb.add(cursor.at,'timestamp without time zone'),groupParam:pagePb.add(cursor.order_group,'integer'),kindParam:pagePb.add(cursor.kind,'text'),idParam:pagePb.add(cursor.id,'uuid')}:undefined;
     const pageRelation=sql({...baseOpts,pb:pagePb,keyLimitParam:limitParam,...(keyset?{keyset}:{})});
     const keysetWhere=keyset?`\n     WHERE (order_group,order_at,kind,id)<(${keyset.groupParam},${keyset.atParam},${keyset.kindParam},${keyset.idParam})`:'';
-    const result=await tx.query<SearchRow>(pageRelation+` SELECT kind,id::text,intake_id::text,to_char(order_at,'YYYY-MM-DD HH24:MI:SS') AS order_at,order_group,encode(sha256(convert_to(to_jsonb(matched)::text,'UTF8')),'hex') AS safety_signature FROM matched${keysetWhere}
-     ORDER BY matched.order_group DESC,matched.order_at DESC,matched.kind DESC,matched.id DESC LIMIT ${limitParam}`,pagePb.values);
+    const result=await tx.query<SearchRow>(reusableRead(pageRelation+` SELECT kind,id::text,intake_id::text,to_char(order_at,'YYYY-MM-DD HH24:MI:SS') AS order_at,order_group,encode(sha256(convert_to(to_jsonb(matched)::text,'UTF8')),'hex') AS safety_signature FROM matched${keysetWhere}
+     ORDER BY matched.order_group DESC,matched.order_at DESC,matched.kind DESC,matched.id DESC LIMIT ${limitParam}`),pagePb.values);
     const selected=result.rows.slice(0,limit);
     keys=cursor?[cursor,...selected]:selected;
     const hydrated=await cards.readSearchCards(tx,p,clock,selected);
@@ -487,7 +470,7 @@ export function createWorkbenchSearch({pool,query,cards,enabled=false,localTestP
        ?`COALESCE((SELECT jsonb_agg(jsonb_build_object('kind',m.kind,'id',m.id::text,'safety_signature',encode(sha256(convert_to(to_jsonb(m)::text,'UTF8')),'hex')))
            FROM matched m WHERE (m.kind||':'||m.id::text)=ANY(${selectedPairsParam})),'[]'::jsonb) AS items`
        :`'[]'::jsonb AS items`);
-    const proof=(await tx.query<SearchProof>(withFinalStatementClock(finalSql),finalValues)).rows[0];
+    const proof=(await tx.query<SearchProof>(reusableRead(withFinalStatementClock(finalSql)),finalValues)).rows[0];
     if(proof?.session_valid!==true)throw new WorkbenchError(WORKBENCH_ERROR_CODES.unauthenticated,401);
     if(proof.scope_valid!==true)failP2016('CURSOR_INVALID');
     if(!proof.anchor_valid)failP2016('CURSOR_INVALID');

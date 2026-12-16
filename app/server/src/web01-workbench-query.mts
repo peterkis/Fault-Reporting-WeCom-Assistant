@@ -6,12 +6,13 @@ import {FINAL_EPOCH_SQL,FINAL_LOCAL_SQL,finalCardReadSql,intakeJourneyIdsSql,wit
 import type {ClosureEvidence,WorkbenchClock,WorkbenchReadAccess} from './workbench-card-projections.mjs';
 import type {WorkbenchPrincipal} from './p2-006-workbench-authorization.mjs';
 import type {FollowProjectionPort} from './workbench-follow.mjs';
+import {reusableRead} from './platform/postgres-pool.mjs';
 import type { PostgresTransaction } from './platform/postgres-pool.mjs';
 import type { P2016TicketQuery } from './p2-016-ticket-query.mjs';
 import type { BoardColumn, BoardCompletionRange, BoardPage, WorkbenchCard, WorkbenchDetail } from '../../../contracts/web01_workbench_contracts.js';
 import {assertLocalDate} from './platform/time-contract.mjs';
 import { boundReader,liveReader,ticketReadSql,ticketReviewReasonSql,currentItemReaderSql,withCurrentCardReader,currentReviewRouteSql,ticketPredicateP2016 } from './p2-016-ticket-query.mjs';
-import { failP2016, uuidP2016, localP2016, limitP2016, cursorP2016, cursorTimestampP2016, decodeCursorP2016, publicP2016 } from './p2-016-domain-contracts.mjs';
+import { P2016_LIMITS, failP2016, uuidP2016, localP2016, limitP2016, cursorP2016, cursorTimestampP2016, decodeCursorP2016, publicP2016 } from './p2-016-domain-contracts.mjs';
 import {sourceLabel} from './workbench-source-groups.mjs';
 import type {createWorkbenchSourceGroups} from './workbench-source-groups.mjs';
 import type {createWorkbenchFollowUpSchedules} from './workbench-follow-up-schedules.mjs';
@@ -81,7 +82,7 @@ function reporterProfileSql(nowEpochParam:string):string{
 }
 // Manual BOT decisions retain their original observed_at. The resolved review is
 // the actual human closing instant; updated_at is never a closing-time fallback.
-function intakeCompletedClosingSql(nowEpochParam:string,eventIntakeId='i.id'):string{
+export function intakeCompletedClosingSql(nowEpochParam:string,eventIntakeId='i.id'):string{
   return `LEFT JOIN LATERAL (SELECT e.event_type,e.occurred_at,e.payload,e.aggregate_version,e.event_ordinal
   FROM intake.service_intake_event e WHERE e.intake_id=${eventIntakeId}
     AND i.status='COMPLETED'
@@ -185,9 +186,11 @@ const REVIEW_ELIGIBLE_WHERE_SQL=(nowEpochParam:string,nowLocalParam:string,reade
 export const TICKET_SOURCE_SET_SQL="i.id NOT IN (SELECT actual.source_intake_id FROM pilot_ticket.ticket actual)";
 // A scalar lookup on the UNIQUE NOT NULL source key cannot be flattened to a nested-loop anti join.
 export const TICKET_SOURCE_PROBE_SQL='(SELECT actual.source_intake_id FROM pilot_ticket.ticket actual WHERE actual.source_intake_id=i.id) IS NULL';
+// Migration 003 enforces both service_intake_ticket_link_check and the ticket FK.
+// An unlinked Intake has a null key. Keep the independent reverse and Journey checks.
 export const standaloneIntakePredicateSql=(nowLocalParam:string,isAdminParam='$1::boolean',sourceCheck='NOT EXISTS (SELECT 1 FROM pilot_ticket.ticket actual WHERE actual.source_intake_id=i.id)')=>`${isAdminParam} AND i.retention_until>${nowLocalParam}
    AND ${sourceCheck}
-   AND (i.pilot_ticket_id IS NULL OR NOT EXISTS (SELECT 1 FROM pilot_ticket.ticket actual WHERE actual.id=i.pilot_ticket_id))
+   AND i.pilot_ticket_id IS NULL
    AND NOT EXISTS (SELECT 1 FROM intake.channel_leg l JOIN intake.contact_journey j ON j.id=l.journey_id
      WHERE l.source_intake_id=i.id AND j.linked_ticket_id IS NOT NULL)
    AND NOT EXISTS (SELECT 1 FROM intake.manual_review_item r WHERE r.service_intake_id=i.id AND r.status='PENDING')`;
@@ -266,28 +269,58 @@ function buildBranchScopeSql({kind,idExpr,intakeIdExpr,ticketAssigneeExpr,includ
 
 interface HandledScope {relatedOnly:boolean;includeFollow:boolean;nowEpochParam?:string;nowLocalParam?:string;allRangeParam?:string;fromParam?:string;untilParam?:string}
 
+// For a bounded window only a resolved review can qualify. Large windows use a single
+// exclusion set instead of issuing a ticket probe per review.
+export function windowTicketExclusionSql(from:string,until:string):string {
+  return `CASE WHEN EXISTS (SELECT 1 FROM intake.manual_review_item window_review
+    WHERE window_review.status='RESOLVED' AND window_review.resolved_at>=${from} AND window_review.resolved_at<${until}
+    LIMIT 1 OFFSET 999) THEN ${TICKET_SOURCE_SET_SQL}
+    ELSE (SELECT actual.source_intake_id FROM pilot_ticket.ticket actual WHERE actual.source_intake_id=closing_review.service_intake_id) IS NULL END`;
+}
+
 /** Only a matching RESOLVED review supplies a closing time. Other completed Intakes belong to group zero. */
-function completedIntakeKeysSql({relatedOnly,includeFollow,nowEpochParam='$4::bigint',nowLocalParam='$5::timestamp without time zone',allRangeParam='$6::boolean',fromParam='$7::timestamp without time zone',untilParam='$8::timestamp without time zone'}:HandledScope,options:{allRange?:boolean;candidates?:string}={}):string{
+function completedIntakeKeysSql({relatedOnly,includeFollow,nowEpochParam='$4::bigint',nowLocalParam='$5::timestamp without time zone',allRangeParam='$6::boolean',fromParam='$7::timestamp without time zone',untilParam='$8::timestamp without time zone'}:HandledScope,options:{allRange?:boolean;candidates?:string;floor?:string}={}):string{
   const related=relatedOnly?' AND '+buildBranchScopeSql({kind:'intake',idExpr:'i.id',intakeIdExpr:'i.id',includeFollow,nowEpochParam,nowLocalParam}):'';
-  const eligible=`i.status='COMPLETED' AND ${standaloneIntakePredicateSql(nowLocalParam,'$1::boolean',options.candidates?TICKET_SOURCE_PROBE_SQL:TICKET_SOURCE_SET_SQL)}${related}`;
-  const range=`(${allRangeParam} OR (closing_review.id IS NOT NULL AND closing_review.resolved_at>=${fromParam} AND closing_review.resolved_at<${untilParam}))`;
+  const exclusion=options.candidates?TICKET_SOURCE_PROBE_SQL:options.allRange===false
+    ?windowTicketExclusionSql(fromParam,untilParam):TICKET_SOURCE_SET_SQL;
+  const eligible=`i.status='COMPLETED' AND ${standaloneIntakePredicateSql(nowLocalParam,'$1::boolean',exclusion)}${related}`;
+  const inWindow=`closing_review.id IS NOT NULL AND closing_review.resolved_at>=${fromParam} AND closing_review.resolved_at<${untilParam}`;
+  const range=options.allRange===false?`(NOT ${allRangeParam} AND ${inWindow})`:`(${allRangeParam} OR (${inWindow}))`;
   const keys=`SELECT CASE WHEN closing_review.id IS NOT NULL THEN 1 ELSE 0 END AS order_group,
     date_trunc('second',COALESCE(closing_review.resolved_at,i.updated_at)) AS order_at,'intake'::text AS kind,i.id,i.id AS intake_id,i.status`;
   if(options.allRange){
-    // The post-wait count includes every eligible Intake. Only reviewed ones can require an event/decision lookup.
-    return `WITH eligible AS MATERIALIZED (
-      SELECT i.id,i.updated_at,i.status,i.id IN (SELECT r.service_intake_id FROM intake.manual_review_item r WHERE r.status='RESOLVED') AS reviewed
-      FROM intake.service_intake i WHERE ${eligible}
+    // Keep every eligible Intake in the total. When K authorized tickets set a page floor,
+    // a single older review cannot affect membership or multiplicity. Multiple reviews still
+    // need the canonical decision join. A missing floor admits the entire cohort.
+    const competitive=options.floor?` GROUP BY r.service_intake_id
+      HAVING count(*)>1 OR max(r.resolved_at)>=COALESCE((${options.floor}),'-infinity'::timestamp)`:'';
+    return `WITH standalone AS MATERIALIZED (
+      SELECT i.id,i.updated_at,i.status FROM intake.service_intake i
+      WHERE $1::boolean AND i.pilot_ticket_id IS NULL AND i.status='COMPLETED'
+        AND i.retention_until>${nowLocalParam}${related}
+    ), legs AS MATERIALIZED (
+      SELECT l.source_intake_id,l.journey_id FROM intake.channel_leg l
+      WHERE l.source_intake_id=ANY(ARRAY(SELECT id FROM standalone))
+    ), linked AS MATERIALIZED (
+      SELECT j.id FROM intake.contact_journey j
+      WHERE j.id=ANY(ARRAY(SELECT journey_id FROM legs)) AND j.linked_ticket_id IS NOT NULL
+    ), eligible AS MATERIALIZED (
+      SELECT i.id,i.updated_at,i.status,i.id IN (SELECT r.service_intake_id FROM intake.manual_review_item r WHERE r.status='RESOLVED'${competitive}) AS reviewed
+      FROM standalone i
+      WHERE i.id NOT IN (SELECT actual.source_intake_id FROM pilot_ticket.ticket actual
+        WHERE actual.source_intake_id=ANY(ARRAY(SELECT id FROM standalone)))
+        AND NOT EXISTS (SELECT 1 FROM intake.manual_review_item r WHERE r.service_intake_id=i.id AND r.status='PENDING')
+        AND i.id NOT IN (SELECT l.source_intake_id FROM legs l JOIN linked j ON j.id=l.journey_id)
     ), reviewed_intakes AS MATERIALIZED (
       SELECT id,updated_at,status FROM eligible WHERE reviewed
     ) ${keys} FROM reviewed_intakes i ${intakeCompletedClosingSql(nowEpochParam)} WHERE ${range}
       UNION ALL SELECT 0,date_trunc('second',i.updated_at),'intake'::text,i.id,i.id,i.status
         FROM eligible i WHERE NOT i.reviewed AND ${allRangeParam}`;
   }
-  const reviewedIntake=options.candidates?'i.id':`CASE WHEN i.id IN (SELECT r.service_intake_id FROM intake.manual_review_item r WHERE r.status='RESOLVED') THEN i.id END`;
-  return `${keys} FROM intake.service_intake i ${options.candidates?'JOIN ('+options.candidates+') candidate ON candidate.service_intake_id=i.id':''}
+  const reviewedIntake=options.candidates||options.allRange===false?'i.id':`CASE WHEN i.id IN (SELECT r.service_intake_id FROM intake.manual_review_item r WHERE r.status='RESOLVED') THEN i.id END`;
+  return `${keys} FROM intake.service_intake i
     ${intakeCompletedClosingSql(nowEpochParam,reviewedIntake)}
-    WHERE ${eligible} AND ${range}`;
+    WHERE ${options.candidates?'i.id=ANY(ARRAY('+options.candidates+')) AND ':''}${eligible} AND ${range}`;
 }
 
 function terminalTicketCursorSql(kind:string|undefined,atParam:string,idParam:string):string{
@@ -343,6 +376,9 @@ export function buildBoardKeysSql({column,relatedOnly,includeFollow,hasCursor,cu
   const intakeCompletedCursor=hasCursor
     ?`WHERE (order_group,order_at,kind,id)<(${cursorGroupParam},${cursorAtParam},${cursorKindParam},${cursorIdParam})`
     :'';
+  // Bound each terminal index walk even when the planner cannot see a bound LIMIT.
+  // The merged result still applies the requested limit including the sentinel.
+  const terminalLimit=allRangeParam==='TRUE'?P2016_LIMITS.maximumList+1:limitParam;
   const branches:string[]=[];
   if(groupOneOnly){
     branches.push(`(SELECT 1::integer AS order_group,t.terminal_at AS order_at,'ticket'::text AS kind,t.id,t.source_intake_id AS intake_id,t.status
@@ -350,12 +386,12 @@ export function buildBoardKeysSql({column,relatedOnly,includeFollow,hasCursor,cu
   WHERE t.status IN ('COMPLETED','DISMISSED')
     AND (${allRangeParam} OR (t.terminal_at>=${fromParam} AND t.terminal_at<${untilParam}))
     AND ($1::boolean OR t.assignee_id=$2::uuid OR t.resolver_team_id=ANY($3::text[]))${ticketRelated}${ticketCursor}
-  ORDER BY t.terminal_at DESC,t.id DESC LIMIT ${limitParam})`);
+  ORDER BY t.terminal_at DESC,t.id DESC LIMIT ${terminalLimit})`);
     branches.push(`(SELECT 1::integer,t.terminal_at,'ticket'::text,t.id,t.source_intake_id,t.status
   FROM pilot_ticket.ticket t
   WHERE t.status='RESOLVED'
     AND ($1::boolean OR t.assignee_id=$2::uuid OR t.resolver_team_id=ANY($3::text[]))${ticketRelated}${ticketCursor}
-  ORDER BY t.terminal_at DESC,t.id DESC LIMIT ${limitParam})`);
+  ORDER BY t.terminal_at DESC,t.id DESC LIMIT ${terminalLimit})`);
     branches.push(`(SELECT 1::integer,date_trunc('second',intake_closure.ended_at),'intake'::text,i.id,i.id,i.status
   FROM pilot_ticket.closure_record intake_closure JOIN intake.service_intake i ON i.id=intake_closure.intake_id
   WHERE intake_closure.subject_type='INTAKE' AND intake_closure.restored_at IS NULL
@@ -372,7 +408,7 @@ export function buildBoardKeysSql({column,relatedOnly,includeFollow,hasCursor,cu
 interface BoardKeysQuery {
   sql:string;
   values:unknown[];
-  handled?:Pick<NonNullable<WorkbenchReadAccess['groupCounts']>,'completedIntakesSql'|'pageKeysSql'|'countsSql'>;
+  handled?:Pick<NonNullable<WorkbenchReadAccess['groupCounts']>,'completedIntakesSql'|'pageKeysSql'|'countsSql'|'broadCountsSql'>;
 }
 
 /** Builds board key SQL + contiguous $6..$N parameter array matching only referenced placeholders. */
@@ -380,10 +416,11 @@ export function buildBoardKeysQuery({column,relatedOnly,includeFollow,allRange,f
   if(column==='handled'){
     const values:unknown[]=[allRange,from,until,limit];
     if(cursor)values.push(cursor.order_group,cursor.at,cursor.kind,cursor.id);
-    const completedIntakesSql=completedIntakeKeysSql({relatedOnly,includeFollow},{allRange});
+    const rangeParam=allRange?'TRUE':'FALSE';
+    let completedIntakesSql=completedIntakeKeysSql({relatedOnly,includeFollow},{allRange});
     const relation='handled_completed_intakes';
     const pageKeysSql=buildBoardKeysSql({
-      column,relatedOnly,includeFollow,hasCursor:Boolean(cursor),
+      column,relatedOnly,includeFollow,hasCursor:Boolean(cursor),allRangeParam:rangeParam,
       ...(cursor?{cursorOrderGroup:cursor.order_group,cursorKind:cursor.kind}:{}),
     },relation);
     let selectionCompleted=completedIntakesSql;
@@ -392,21 +429,26 @@ export function buildBoardKeysQuery({column,relatedOnly,includeFollow,allRange,f
       // A completed Intake can compete only with a RESOLVED review at or after that second (ties included).
       // Without K tickets, group zero may enter the page and the full cohort is required.
       const ticketCursor=cursor?terminalTicketCursorSql(cursor.kind,'$11::timestamp without time zone','$13::uuid'):'';
+      const ticketFloor=`SELECT terminal_at FROM (
+        SELECT t.terminal_at,t.id FROM pilot_ticket.ticket t WHERE t.status IN ('COMPLETED','DISMISSED')
+          AND ($1::boolean OR t.assignee_id=$2::uuid OR t.resolver_team_id=ANY($3::text[])) ${ticketCursor}
+        ORDER BY t.terminal_at DESC,t.id DESC LIMIT ${P2016_LIMITS.maximumList+1}
+      ) top_tickets ORDER BY terminal_at DESC,id DESC LIMIT 1 OFFSET ($9::integer-1)`;
+      completedIntakesSql=completedIntakeKeysSql({relatedOnly,includeFollow},{allRange,floor:ticketFloor});
       const floor='(SELECT terminal_at FROM ticket_page_floor)';
-      const candidates=`SELECT DISTINCT r.service_intake_id FROM intake.manual_review_item r
+      const candidates=`SELECT r.service_intake_id FROM intake.manual_review_item r
         WHERE r.status='RESOLVED' AND r.resolved_at>=${floor}`;
       const contenders=completedIntakeKeysSql({relatedOnly,includeFollow},{candidates});
       selectionCompleted=`WITH ticket_page_floor AS MATERIALIZED (
-        SELECT t.terminal_at FROM pilot_ticket.ticket t WHERE t.status IN ('COMPLETED','DISMISSED')
-          AND ($1::boolean OR t.assignee_id=$2::uuid OR t.resolver_team_id=ANY($3::text[])) ${ticketCursor}
-        ORDER BY t.terminal_at DESC,t.id DESC LIMIT 1 OFFSET ($9::integer-1)
+        ${ticketFloor}
       ) SELECT * FROM (${contenders}) ranked WHERE ${floor} IS NOT NULL AND ranked.order_group=1 AND ranked.order_at>=${floor}
-        UNION ALL SELECT * FROM (${completedIntakesSql}) unbounded WHERE ${floor} IS NULL`;
+        UNION ALL SELECT * FROM (${completedIntakeKeysSql({relatedOnly,includeFollow})}) unbounded WHERE ${floor} IS NULL`;
     }
     return {
       sql:`WITH ${relation} AS (${selectionCompleted}) ${pageKeysSql}`,values,
       handled:{
-        completedIntakesSql,countsSql:buildHandledGroupCountsSql({relatedOnly,includeFollow},relation),
+        completedIntakesSql,countsSql:buildHandledGroupCountsSql({relatedOnly,includeFollow,allRangeParam:rangeParam},relation),
+        broadCountsSql:buildHandledGroupCountsSql({relatedOnly,includeFollow,allRangeParam:rangeParam},relation,true),
         pageKeysSql,
       },
     };
@@ -440,22 +482,23 @@ export function buildEnrichSelectedCardsSql(keysCteName:string,nowEpochParam='$4
 }
 
 /** Lightweight aggregate for handled column group_counts without LATERAL enrichment. */
-export function buildHandledGroupCountsSql({relatedOnly,includeFollow,nowEpochParam='$4::bigint',nowLocalParam='$5::timestamp without time zone',allRangeParam='$6::boolean',fromParam='$7::timestamp without time zone',untilParam='$8::timestamp without time zone'}:HandledScope,completedIntakes?:string):string{
+export function buildHandledGroupCountsSql({relatedOnly,includeFollow,nowEpochParam='$4::bigint',nowLocalParam='$5::timestamp without time zone',allRangeParam='$6::boolean',fromParam='$7::timestamp without time zone',untilParam='$8::timestamp without time zone'}:HandledScope,completedIntakes?:string,broad=false):string{
   const completed=completedIntakes??'('+completedIntakeKeysSql({relatedOnly,includeFollow,nowEpochParam,nowLocalParam,allRangeParam,fromParam,untilParam})+')';
   const ticketRelated=relatedOnly?' AND '+buildBranchScopeSql({kind:'ticket',idExpr:'t.id',intakeIdExpr:'t.source_intake_id',ticketAssigneeExpr:'t.assignee_id',includeFollow,nowEpochParam,nowLocalParam}):'';
   const intakeRelated=relatedOnly?' AND '+buildBranchScopeSql({kind:'intake',idExpr:'i.id',intakeIdExpr:'i.id',includeFollow,nowEpochParam,nowLocalParam}):'';
+  const ticketVisibility=broad?'$1::boolean':ticketReadSql('t',boundReader);
   return `SELECT jsonb_build_object(
    'completed',(
      (SELECT count(*) FROM pilot_ticket.ticket t WHERE t.status='RESOLVED'
-       AND ($1::boolean OR t.assignee_id=$2::uuid OR t.resolver_team_id=ANY($3::text[]))${ticketRelated})
+       AND ${ticketVisibility}${ticketRelated})
      +(SELECT count(*) FROM pilot_ticket.ticket t WHERE t.status='COMPLETED'
-       AND ($1::boolean OR t.assignee_id=$2::uuid OR t.resolver_team_id=ANY($3::text[]))
+       AND ${ticketVisibility}
        AND (${allRangeParam} OR (t.terminal_at>=${fromParam} AND t.terminal_at<${untilParam}))${ticketRelated})
      +(SELECT count(*) FROM ${completed} completed)
    )::integer,
    'dismissed',(
      (SELECT count(*) FROM pilot_ticket.ticket t WHERE t.status='DISMISSED'
-       AND ($1::boolean OR t.assignee_id=$2::uuid OR t.resolver_team_id=ANY($3::text[]))
+       AND ${ticketVisibility}
        AND (${allRangeParam} OR (t.terminal_at>=${fromParam} AND t.terminal_at<${untilParam}))${ticketRelated})
      +CASE WHEN $1::boolean THEN (SELECT count(*) FROM pilot_ticket.closure_record intake_closure JOIN intake.service_intake i ON i.id=intake_closure.intake_id
        WHERE intake_closure.subject_type='INTAKE' AND intake_closure.restored_at IS NULL
@@ -840,8 +883,8 @@ export function createWeb01WorkbenchQuery({pool,query,sourceGroups=null,workbenc
   async function readSearchCards(tx:PostgresTransaction,principal:WorkbenchPrincipal,clock:WorkbenchClock,targets:readonly {kind:string;id:string}[]) {
     if(!targets.length)return [];
     const scope=ticketPredicateP2016(principal);
-    const result=await tx.query<CardRow&{card_signature:string}>(buildTargetedCardsByIdsSql()+
-      ` SELECT cards.*,${CARD_SIGNATURE_SQL} AS card_signature FROM cards`,
+    const result=await tx.query<CardRow&{card_signature:string}>(reusableRead(buildTargetedCardsByIdsSql()+
+      ` SELECT cards.*,${CARD_SIGNATURE_SQL} AS card_signature FROM cards`),
       [...scope.values,clock.nowEpoch,clock.nowLocal,JSON.stringify(targets.map(({kind,id})=>({kind,id})))]);
     const byKey=new Map(result.rows.map(row=>[row.kind+':'+row.id,row]));
     return targets.map(target=>{
@@ -925,7 +968,7 @@ export function createWeb01WorkbenchQuery({pool,query,sourceGroups=null,workbenc
       const keyQuery=buildBoardKeysQuery({column:selectedColumn,relatedOnly,includeFollow,allRange,from:window.from,until:window.until,limit:limit+1,cursor:keyCursor});
       const pageSql=`WITH page_keys AS (\n${keyQuery.sql}\n)\n${buildEnrichSelectedCardsSql('page_keys')}`;
       type PageKey={key_kind:WorkbenchCard['kind'];key_id:string;order_at:string;order_group:number;reader_valid:boolean};
-      const r=await pool.query<PageKey & (CardRow|{id:null})>(finalCardReadSql(pageSql),[...authorized.values,...keyQuery.values]);
+      const r=await pool.query<PageKey & (CardRow|{id:null})>(reusableRead(finalCardReadSql(pageSql)),[...authorized.values,...keyQuery.values]);
       // Membership, complete totals and the limit+1 sentinel are re-read after decoration.
       const groupCounts:WorkbenchReadAccess['groupCounts']=keyQuery.handled?{
         ...keyQuery.handled,

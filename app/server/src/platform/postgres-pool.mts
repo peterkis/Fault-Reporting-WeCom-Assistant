@@ -1,4 +1,5 @@
 import {AsyncLocalStorage} from 'node:async_hooks';
+import {createHash} from 'node:crypto';
 import { Pool, Client } from 'pg';
 import { types as utilTypes } from 'node:util';
 import { stringPreservingPgTypes } from './postgres-types.mjs';
@@ -211,6 +212,38 @@ function detachListener(
   }
 }
 
+// The tag travels with the SQL through query observers. Name only parameterized
+// reads explicitly opted in by their author, and only on a real checked-out pg client.
+// PostgreSQL chooses custom vs generic plans. Every execution still binds fresh values.
+const reusableReadTag = ' /* reuse-read-plan */ ';
+const readStart = /^(WITH [a-z_]+ AS (?:MATERIALIZED )?\(|SELECT )/u;
+export function reusableRead(sql: string): string {
+  // Only mark the opening of our static CTEs and SELECT lists, never a literal.
+  return sql.replace(readStart, '$1' + reusableReadTag);
+}
+export function isReusableRead(sql: string): boolean {
+  const start = readStart.exec(sql);
+  return start !== null && sql.startsWith(reusableReadTag, start[0].length);
+}
+
+function statementFor(client: Client, text: string): string | { name: string; text: string } {
+  let plans = clientPlans.get(client);
+  if (!plans) {
+    plans = new Map();
+    clientPlans.set(client, plans);
+  }
+  let name = plans.get(text);
+  if (!name) {
+    // Many combinations of optional filters can share one connection. Continue
+    // with the unnamed statement when its fixed budget has been used.
+    if (plans.size >= 24) return text;
+    name = 'read_' + createHash('sha256').update(text).digest('hex').slice(0, 40);
+    plans.set(text, name);
+  }
+  return { name, text };
+}
+const clientPlans = new WeakMap<Client, Map<string, string>>();
+
 function guardQuery<T>(target: T): T {
   // Preserve this dynamic adapter's pass-through for absent/non-query targets.
   const candidate = target as { query?: Callable } | null | undefined;
@@ -219,7 +252,10 @@ function guardQuery<T>(target: T): T {
   const guarded = function guardedPostgresQuery(first: unknown, second: unknown, third: unknown): unknown {
     assertNoDateQueryParameters(valuesFromQueryArguments(first, second));
     const checkout = activeCheckouts.get(candidate);
-    const result: unknown = Reflect.apply(original, undefined, [first, second, third]);
+    const statement = checkout && typeof first === 'string' && isReusableRead(first)
+      && Array.isArray(second) && isNonProxyInstance(candidate, Client)
+      ? statementFor(candidate, first) : first;
+    const result: unknown = Reflect.apply(original, undefined, [statement, second, third]);
     if (!checkout || result === first) return result;
     if (isNonProxyInstance(result, Promise)) {
       return result.catch((error: unknown) => {

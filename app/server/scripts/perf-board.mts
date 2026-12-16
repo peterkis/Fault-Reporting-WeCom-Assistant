@@ -8,9 +8,13 @@ import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {assertLoopbackDatabaseUrl,loopbackFixtureTarget,withFixtureMigrations} from '../src/platform/loopback-database.mjs';
 export {assertLoopbackDatabaseUrl};
-import {createPostgresPool} from '../src/platform/postgres-pool.mjs';
+import {createPostgresPool,isReusableRead,type PostgresPoolClient} from '../src/platform/postgres-pool.mjs';
 import type {PostgresPool} from '../src/platform/postgres-pool.mjs';
-import {applyFullSchemaThrough077} from '../../../tests/helpers/full-schema-migrations.mjs';
+import {applyFullReleaseSchema} from '../../../tests/helpers/full-schema-migrations.mjs';
+import {checkMigrationReceipts} from './check-migration-receipts.mjs';
+import {ticketTerminalAtSchemaReady} from './ticket-terminal-at-migrate.mjs';
+import {fkIndexesSchemaReady} from './fk-indexes-migrate.mjs';
+import {retentionTimeContractSchemaReady} from './retention-and-time-contract-migrate.mjs';
 import {seedCapacityDataset} from '../../../tests/helpers/capacity-dataset.mjs';
 import {createPilotAccessService} from '../src/p1-009-pilot-access-workbench.mjs';
 import {createPilotWorkbenchAuthorizationAdapter} from '../src/p2-006-workbench-authorization.mjs';
@@ -100,7 +104,7 @@ function assertPlanNodeSafe(label: string, node: PlanNode, singlePass: string[])
   }
 }
 interface RecordedRead {sql: string; values: readonly unknown[]; elapsedMs: number}
-interface StatementPlan {text: string; root: ExplainJsonRoot}
+interface StatementPlan {text: string; root: ExplainJsonRoot; generic?: ExplainJsonRoot}
 
 // Count every application statement except the transaction controls that have no query plan.
 const transactionControl=/^\s*(?:BEGIN|COMMIT|ROLLBACK|SET TRANSACTION READ ONLY|SET TRANSACTION ISOLATION LEVEL REPEATABLE READ|SET LOCAL statement_timeout='2000ms'|SET LOCAL jit=off)\s*$/iu;
@@ -124,7 +128,7 @@ export async function inspectPerfScenario(
     if (index < representativeLength && (!dominant || statement.elapsedMs > dominant.elapsedMs)) dominant = {label:label+' '+description,elapsedMs:statement.elapsedMs};
     let obtainedPlan=false;
     try {
-      const {root,text} = await explain(label,statement,isPrimary);
+      const {root,text,generic} = await explain(label,statement,isPrimary);
       if (!root.Plan?.['Node Type']) throw new Error('PERF_BOARD_EXPLAIN_EMPTY');
       if(isPrimary){
         if(!text.trim())throw new Error('PERF_BOARD_PRIMARY_EXPLAIN_EMPTY');
@@ -134,6 +138,11 @@ export async function inspectPerfScenario(
       obtainedPlan=true;
       if ((root.JIT?.Functions ?? 0) > 0) throw new Error('PERF_BOARD_JIT_USED:functions='+root.JIT?.Functions);
       assertPlanNodeSafe(label,root.Plan,singlePass);
+      if (generic) {
+        if (!generic.Plan?.['Node Type']) throw Error('PERF_BOARD_GENERIC_EXPLAIN_EMPTY');
+        if ((generic.JIT?.Functions ?? 0)>0) throw Error('PERF_BOARD_GENERIC_JIT_USED');
+        assertPlanNodeSafe(label+'-generic',generic.Plan,singlePass);
+      }
     } catch (error) {
       const failure=label+': '+(error instanceof Error ? error.message : String(error));
       failures.push(failure);
@@ -144,9 +153,31 @@ export async function inspectPerfScenario(
   return {failures,explainErrors,singlePass,primaryText,timings,dominant};
 }
 
+// EXPLAIN of the original SQL checks its custom plan. Also exercise the generic
+// plan that pg may choose on subsequent calls, outside the measured requests.
+// EXECUTE cannot take bind placeholders. Let PostgreSQL quote the same wire
+// values on this same session, including arrays, nulls and strings.
+async function explainGenericRead(client: PostgresPoolClient, statement: RecordedRead, label: string): Promise<ExplainJsonRoot> {
+  const literals = statement.values.map((_, i) => `quote_nullable($${i+1}::text)`);
+  const params = (await client.query<{args:string}>(
+    `SELECT array_to_string(ARRAY[${literals.join(',')}], ',') AS args`, [...statement.values],
+  )).rows[0];
+  if (!params) throw Error('PERF_BOARD_GENERIC_PARAMS:'+label);
+  await client.query('SET LOCAL plan_cache_mode=force_generic_plan');
+  await client.query('PREPARE perf_read_probe AS '+statement.sql);
+  const result = await client.query<{'QUERY PLAN':ExplainJsonRoot[]}>(
+    'EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) EXECUTE perf_read_probe('+params.args+')',
+  );
+  await client.query('DEALLOCATE perf_read_probe');
+  const root = result.rows[0]?.['QUERY PLAN']?.[0];
+  if (!root?.Plan?.['Node Type']) throw Error('PERF_BOARD_GENERIC_EXPLAIN_EMPTY:'+label);
+  return root;
+}
+
 async function explainQuery(pool:PostgresPool,label:string,statement:RecordedRead,primary:boolean,diagDir:string|null):Promise<StatementPlan> {
   const client = await pool.connect();
   let plan: StatementPlan;
+  let discard = false;
   try {
     await client.query('BEGIN READ ONLY');
     await client.query(maintenanceLocalSql);
@@ -159,17 +190,20 @@ async function explainQuery(pool:PostgresPool,label:string,statement:RecordedRea
       const result = await client.query<{'QUERY PLAN':string}>('EXPLAIN (ANALYZE, BUFFERS, FORMAT TEXT) '+statement.sql,values);
       text = result.rows.map(row=>row['QUERY PLAN']).join('\n');
     }
+    const generic = isReusableRead(statement.sql) ? await explainGenericRead(client,statement,label) : null;
     await client.query('COMMIT');
-    plan = {root,text};
+    plan = generic ? {root,text,generic} : {root,text};
   } catch (error) {
+    discard = true; // Never return an incomplete PREPARE to the pool.
     await client.query('ROLLBACK');
     throw error;
   } finally {
-    client.release();
+    client.release(discard);
   }
   if (diagDir) {
     mkdirSync(diagDir,{recursive:true});
     writeFileSync(path.join(diagDir,label+'.txt'),plan.text+'\n','utf8');
+    if (plan.generic) writeFileSync(path.join(diagDir,label+'-generic.json'),JSON.stringify(plan.generic,null,2)+'\n','utf8');
   }
   return plan;
 }
@@ -301,13 +335,19 @@ export async function runPerfBoard(argv: readonly string[] = process.argv.slice(
     await adminPool.query(`CREATE DATABASE ${quoted} TEMPLATE template0`);
     created = true;
     const target=new URL(fixtureUrl);target.pathname='/'+dbName;
-    await withFixtureMigrations(target.href,()=>applyFullSchemaThrough077(target.href));
+    const receipts=await withFixtureMigrations(target.href,async()=>{
+      await applyFullReleaseSchema(target.href,{include048Receipt:true});
+      return checkMigrationReceipts(target.href,dbName,'complete-v3');
+    });
+    if(!receipts.ok) throw Error('PERF_BOARD_MIGRATION_RECEIPTS_FAILED');
     // 42A-7 in miniature: the deployment sets jit=off on the application role (db-role-settings). This throwaway
     // database gets the same setting at database level, so no cluster-wide role is touched by a benchmark.
     await adminPool.query(`ALTER DATABASE ${quoted} SET jit = off`);
 
     const targetConfig = {...isolatedDatabase, connectionTimeoutMillis: 10_000};
     pool = createPostgresPool({...targetConfig, max: 1, application_name: 'perf_board_setup', onConnect: initializeMaintenanceSession});
+    if(!await ticketTerminalAtSchemaReady(pool) || !await fkIndexesSchemaReady(pool) || !await retentionTimeContractSchemaReady(pool))
+      throw Error('PERF_BOARD_SCHEMA_DRIFT');
     const setupAccess = createPilotAccessService({pool});
     const adminPrincipal = await setupAccess.upsertPrincipal({wecomUserId: 'perf-admin', displayName: '压测管理员（合成）', roles: ['ADMIN'], resolverTeamIds: ['PILOT_IT']});
     const handlerPrincipal = await setupAccess.upsertPrincipal({wecomUserId: 'perf-handler', displayName: '压测处理人（合成）', roles: ['HANDLER'], resolverTeamIds: ['PILOT_IT']});
@@ -482,6 +522,7 @@ export async function runPerfBoard(argv: readonly string[] = process.argv.slice(
     const summaryLines = [
       `Run: ${dbName} | Gated outcome: ${failures.length?'FAIL':'PASS'}`,
       `PostgreSQL Version: ${versionRow.version}`,
+      `Release migrations: ${receipts.registered} receipts, 075/076/077 physical checks passed. Reusable reads checked with both custom and generic plans.`,
       'Read profile: HUMAN_WORKBENCH_OPTIONS, search enabled, synthetic session, personalRead='+HUMAN_WORKBENCH_OPTIONS.workbenchPersonalReadEnabled+'; features='+JSON.stringify(features),
       `Dataset (synthetic 「（合成）」, actual row counts): service_intake=${counts.intakes}, ticket=${counts.tickets} (${byStatus}), ticket_event=${counts.events}, closure_record=${counts.closures}, journeys=${counts.journeys}, origin_legs=${counts.legs}, resolved_profiles=${counts.profiles}, reviews=${counts.reviews}, pending_reviews=${counts.pending_reviews}, linked_reviews=${counts.linked_reviews}, seed_ms=${seedMs}`,
       `Warmup=${warmup}, Iterations=${iterations}, jit=${effectiveJit} (database setting, verified on the timed connections), search principals rotated=${searchAdmins.length}`,

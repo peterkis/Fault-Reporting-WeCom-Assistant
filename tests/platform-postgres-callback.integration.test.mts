@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Pool } from 'pg';
 import type { PoolClient, QueryResult } from 'pg';
-import { createPostgresPool } from '../app/server/src/platform/postgres-pool.mjs';
+import { createPostgresPool, reusableRead } from '../app/server/src/platform/postgres-pool.mjs';
 
 const connectionString = process.env.PILOT_DATABASE_URL;
 if (!connectionString) throw new Error('POSTGRES_CALLBACK_TEST_DATABASE_REQUIRED');
@@ -136,4 +136,28 @@ test('Promise acquisition continues to guard Date and preserves transaction clie
       assert.equal(typeof client.release, 'function');
     } finally { client.release(); }
   } finally { await pool.end(); await Promise.all(disconnects); }
+});
+
+test('named reads bind current values, retain guards and fall back after the per-connection budget', async () => {
+  const pool = createPostgresPool({ connectionString, max: 1 });
+  const sql = reusableRead('WITH requested AS (\n SELECT $1::text AS subject) SELECT subject FROM requested');
+  try {
+    for (const subject of ['a','b','a','b','b','c','d']) {
+      assert.deepEqual((await pool.query(sql, [subject])).rows, [{subject}]);
+    }
+    const client = await pool.connect();
+    try {
+      assert.throws(() => client.query(sql, [new Date()]), {code:'POSTGRES_DATE_PARAMETER_FORBIDDEN'});
+      const entries = async () => (await client.query<{statement:string}>(
+        "SELECT statement FROM pg_prepared_statements WHERE name LIKE 'read_%'")).rows;
+      await client.query("SELECT ' /* reuse-read-plan */ '::text, $1::int", [1]);
+      assert.deepEqual(await entries(), [{statement:sql}]);
+      for (let i=0; i<30; ++i) {
+        const probe = reusableRead(`WITH probe AS (\n SELECT $1::int + ${i} AS n) SELECT n FROM probe`);
+        assert.equal((await client.query(probe, [3])).rows[0]?.n, i+3);
+      }
+      assert.equal((await entries()).length, 24);
+      assert.deepEqual((await client.query(sql, ['last'])).rows, [{subject:'last'}]);
+    } finally { client.release(); }
+  } finally { await pool.end(); }
 });

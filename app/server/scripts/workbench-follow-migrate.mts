@@ -45,8 +45,12 @@ type ReceiptRequest = {
 
 export async function readReadyFollowReceipt(tx: PostgresTransaction, request: ReceiptRequest = {}) {
   const {prerequisite,checksums,catalogRelations = []} = request;
-  const checksumMatches=async(marker:Marker)=>marker.checksum_sha256===(checksums?checksums(marker.migration_id):await fileChecksum(marker.migration_id));
   const parentIds = [...RECEIPT_PREDECESSORS, BOT_MIGRATION_ID];
+  const fallbackIds = [...parentIds, CONVERSATION_DELIVERY_MIGRATION_ID];
+  // SQL equality can match a blank-padded identifier. Prepared checksums apply
+  // only to exact spellings. Preserve the original file lookup for every other match.
+  const checksumMatches = async ({migration_id:id,checksum_sha256:actual}:Marker) =>
+    actual === (checksums && fallbackIds.includes(id) ? checksums(id) : await fileChecksum(id));
   const markers = (await tx.query<ReceiptMarker>(
     `SELECT * FROM (
        SELECT migration_id, checksum_sha256,
@@ -58,7 +62,7 @@ export async function readReadyFollowReceipt(tx: PostgresTransaction, request: R
      ) AS matches
      WHERE parent OR fallback OR prerequisite OR closure
      ORDER BY migration_id`,
-    [parentIds, [...parentIds, CONVERSATION_DELIVERY_MIGRATION_ID], prerequisite?.migrationId ?? null, SERVICE_CLOSURE_MIGRATION_ID],
+    [parentIds, fallbackIds, prerequisite?.migrationId ?? null, SERVICE_CLOSURE_MIGRATION_ID],
   )).rows;
   const checksumsMatch = (rows: Marker[], expected: string) =>
     rows.length > 0 && rows.every(row => row.checksum_sha256 === expected);

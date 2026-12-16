@@ -3,6 +3,9 @@ import { randomBytes } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import test from 'node:test';
+import { withP2015IsolatedDatabase } from './helpers/p2-015-postgres-harness.mjs';
+import { applyFullReleaseSchema } from './helpers/full-schema-migrations.mjs';
+import { captureBackupSnapshot } from '../app/server/scripts/backup-snapshot.mjs';
 import {
   buildPgConnectionArgs,
   parseBackupRestoreArgs,
@@ -39,6 +42,9 @@ test('backup retains the caller’s IPv6 host address and native localhost resol
     const env=connection.environmentFor({PGHOST:'localhost',PGHOSTADDR:'::1',PGSSLMODE:'verify-full'});
     assert.equal(env.PGHOST,'localhost');assert.equal(env.PGHOSTADDR,'::1');assert.equal(env.PGSSLMODE,'verify-full');
     assert.equal(connection.environmentFor({}).PGHOSTADDR,undefined);
+    const ipv6=buildPgConnectionArgs('postgresql://pilot:synthetic@[::1]:5432/pilot');
+    assert.equal(ipv6.args[1],'::1');
+    assert.equal(ipv6.poolConfigFor('restored').host,'::1');
     const options=connection.poolConfigFor('restored');
     assert.equal(options.host,'localhost');assert.ok(!Object.hasOwn(options,'stream'));
   }finally{
@@ -92,4 +98,65 @@ test('P1-011 emits a fixed restore alert and failure context when a drill cannot
   assert.deepEqual(alerts.snapshot().map((alert) => alert.code), ['PILOT_RESTORE_DRILL_FAILED']);
   assert.equal(JSON.stringify(alerts.snapshot()).includes('database-secret'), false);
   assert.equal(JSON.stringify(alerts.snapshot()).includes(backupKey), false);
+});
+
+test('an unapproved CLI drill refuses before attempting a connection or migration', () => {
+  const result = spawnSync(process.execPath, [script, '--drill'], {
+    cwd: root, encoding: 'utf8',
+    env: {
+      ...process.env, PILOT_DATABASE_URL: 'postgresql://pilot:synthetic@127.0.0.1:1/pilot',
+      PILOT_BACKUP_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
+      PILOT_BACKUP_ENCRYPTION_KEY_ID: 'lab', PILOT_BACKUP_RETENTION_DAYS: '3',
+      PILOT_BACKUP_RESTORE_DRILL_APPROVED: 'false',
+    },
+  });
+  assert.equal(result.status, 1);
+  assert.equal(JSON.parse(result.stdout).error_code, 'P1_011_BACKUP_RESTORE_DRILL_APPROVAL_REQUIRED');
+});
+
+test('the drill compares all tables at the exported snapshot and audits a failed CLI dump', async () => {
+  await withP2015IsolatedDatabase({
+    databaseUrl: process.env.PILOT_DATABASE_URL, purpose: 'backup',
+    run: async ({pool, databaseConnection, databaseUrl}) => {
+      await applyFullReleaseSchema(databaseUrl, {include048Receipt: true});
+      const config = {...databaseConnection, max: 1};
+      const {rows: [expected]} = await pool.query(`
+        SELECT count(*)::int AS count FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE relkind IN ('r','p') AND nspname !~ '^pg_' AND nspname <> 'information_schema'`);
+      assert.ok(expected.count > 13);
+      await pool.query('CREATE TABLE public."Drill sample"(body text)');
+      await pool.query("INSERT INTO public.\"Drill sample\" VALUES ('before')");
+      const verify = await captureBackupSnapshot(config, async snapshot => {
+        assert.ok(snapshot);
+        await pool.query("UPDATE public.\"Drill sample\" SET body = 'after'");
+      });
+      await assert.rejects(verify(config), {code: 'P1_011_RESTORE_VERIFICATION_FAILED'});
+      await pool.query("UPDATE public.\"Drill sample\" SET body = 'before'");
+      assert.equal(await verify(config), expected.count + 1);
+      await pool.query('DROP TABLE public."Drill sample"');
+      await assert.rejects(verify(config), {code: 'P1_011_RESTORE_VERIFICATION_FAILED'});
+
+      // A trust-authenticated local fixture may omit credentials. The CLI still
+      // requires a password and the same loopback transport as the fixture.
+      const cliUrl = new URL(databaseUrl);
+      cliUrl.hostname = databaseConnection.hostaddr==='::1' ? '[::1]' : '127.0.0.1';
+      if (!cliUrl.password) cliUrl.password = process.env.PGPASSWORD || 'synthetic';
+      const result = spawnSync(process.execPath, [script, '--drill'], {
+        cwd: root, encoding: 'utf8',
+        env: {
+          ...process.env, PILOT_DATABASE_URL: cliUrl.href,
+          PILOT_BACKUP_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
+          PILOT_BACKUP_ENCRYPTION_KEY_ID: 'lab', PILOT_BACKUP_RETENTION_DAYS: '3',
+          PILOT_BACKUP_RESTORE_DRILL_APPROVED: 'true',
+          PILOT_PG_BIN: resolve(root, 'tests', 'fixtures', 'p1-011-missing-pg-bin'),
+        },
+      });
+      assert.equal(result.status, 1);
+      const outcome = JSON.parse(result.stdout);
+      assert.equal(outcome.error_code, 'P1_011_BACKUP_COMMAND_FAILED');
+      assert.equal(outcome.operations_failure_recorded, true);
+      const audit = await pool.query("SELECT metadata FROM operations.audit_event WHERE event_type='backup.restore_drill_failed'");
+      assert.equal(audit.rows[0].metadata.failure_code, outcome.error_code);
+    },
+  });
 });
