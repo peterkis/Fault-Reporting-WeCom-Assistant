@@ -375,7 +375,16 @@ async function persistCheckpoint(operations, checkpoint) {
   });
 }
 
-async function persistDrillFailure(operations, context) {
+export async function persistDrillResult(operations, context) {
+  // occurred_at belongs to the backup. Let the operations clock timestamp
+  // the restore result after verification and cleanup, including failures.
+  if (context.status === 'SUCCEEDED') {
+    return operations.recordRestoreDrill({
+      backupId: context.backup_id,
+      restoreId: context.restore_id,
+      verifiedObjectCount: context.verified_object_count,
+    });
+  }
   if (context.backup_checkpoint !== null && context.checkpoint_persisted !== true) {
     try {
       await persistCheckpoint(operations, context.backup_checkpoint);
@@ -384,22 +393,14 @@ async function persistDrillFailure(operations, context) {
     }
   }
   const backupId = context.backup_checkpoint?.backup_id ?? null;
+  const failedDrill = { restoreId: context.restore_id, failureCode: context.failure_code };
   try {
-    return await operations.recordRestoreDrillFailure({
-      backupId,
-      restoreId: context.restore_id,
-      failureCode: context.failure_code,
-      completedAt: new Date(context.occurred_at),
-    });
+    return await operations.recordRestoreDrillFailure({ ...failedDrill, backupId });
   } catch (error) {
     if (backupId === null) {
       throw error;
     }
-    return operations.recordRestoreDrillFailure({
-      restoreId: context.restore_id,
-      failureCode: context.failure_code,
-      completedAt: new Date(context.occurred_at),
-    });
+    return operations.recordRestoreDrillFailure(failedDrill);
   }
 }
 
@@ -445,12 +446,7 @@ async function main() {
     await operations.assessBackupFreshness({
       maximumAgeMs: config.retentionDays * 86_400_000,
     });
-    await operations.recordRestoreDrill({
-      backupId: completedDrill.backup_id,
-      restoreId: completedDrill.restore_id,
-      verifiedObjectCount: completedDrill.verified_object_count,
-      completedAt: new Date(completedDrill.occurred_at),
-    });
+    await persistDrillResult(operations, completedDrill);
     console.log(JSON.stringify({
       test_id: 'P1-011',
       event: 'p1_011_backup_restore_drill_succeeded',
@@ -476,13 +472,12 @@ async function main() {
         },
         checkpoint_persisted: true,
         restore_id: completedDrill.restore_id,
-        occurred_at: completedDrill.occurred_at,
         failure_code: stableErrorCode(error),
       });
     let failureRecorded = false;
     if (operations !== null && context !== null) {
       try {
-        await persistDrillFailure(operations, context);
+        await persistDrillResult(operations, context);
         failureRecorded = true;
       } catch {
         // The CLI still emits a fixed alert code when the audit store itself is unavailable.

@@ -3,15 +3,16 @@ import { randomBytes } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import test from 'node:test';
-import { withP2015IsolatedDatabase } from './helpers/p2-015-postgres-harness.mjs';
+import { applyThrough022, withP2015IsolatedDatabase } from './helpers/p2-015-postgres-harness.mjs';
 import { applyFullReleaseSchema } from './helpers/full-schema-migrations.mjs';
 import { captureBackupSnapshot } from '../app/server/scripts/backup-snapshot.mjs';
 import {
   buildPgConnectionArgs,
   parseBackupRestoreArgs,
+  persistDrillResult,
   runBackupRestoreDrill,
 } from '../app/server/scripts/p1-011-backup-restore.mjs';
-import { createPilotAlertRegistry } from '../app/server/src/p1-011-pilot-operations-baseline.mjs';
+import { createPilotAlertRegistry, createPilotOperationsService } from '../app/server/src/p1-011-pilot-operations-baseline.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const script = resolve(root, 'app/server/scripts/p1-011-backup-restore.mjs');
@@ -112,6 +113,55 @@ test('an unapproved CLI drill refuses before attempting a connection or migratio
   });
   assert.equal(result.status, 1);
   assert.equal(JSON.parse(result.stdout).error_code, 'P1_011_BACKUP_RESTORE_DRILL_APPROVAL_REQUIRED');
+});
+
+test('restore records and audit events use the outcome time, even without a linked checkpoint', async () => {
+  await withP2015IsolatedDatabase({
+    databaseUrl: process.env.PILOT_DATABASE_URL, purpose: 'drillclock',
+    run: async ({ pool }) => {
+      await applyThrough022(pool);
+      let clock = new Date('2030-08-29T02:00:00Z');
+      const operations = createPilotOperationsService({ pool, now: () => clock });
+      const checkpoint = { backup_id: 'backup-clock', occurred_at: clock.toISOString() };
+      await operations.recordBackupCheckpoint({
+        backupId: checkpoint.backup_id, checksumSha256: 'a'.repeat(64), sizeBytes: 1,
+        encryptionKeyId: 'lab', retentionUntil: new Date('2030-09-01T02:00:00Z'),
+      });
+
+      clock = new Date('2030-08-29T02:15:00Z');
+      await persistDrillResult(operations, {
+        ...checkpoint, status: 'SUCCEEDED', restore_id: 'restore-ok', verified_object_count: 13,
+      });
+      clock = new Date('2030-08-29T02:20:00Z');
+      const failed = {
+        occurred_at: checkpoint.occurred_at, backup_checkpoint: checkpoint, checkpoint_persisted: true,
+        restore_id: 'restore-failed', failure_code: 'P1_011_RESTORE_CLEANUP_FAILED',
+      };
+      await persistDrillResult(operations, failed);
+      clock = new Date('2030-08-29T02:25:00Z');
+      await persistDrillResult(operations, {
+        ...failed, restore_id: 'restore-fallback', backup_checkpoint: { backup_id: 'backup-missing' },
+      });
+      clock = new Date('2030-08-29T02:30:00Z');
+      await persistDrillResult(operations, {
+        occurred_at: checkpoint.occurred_at, backup_checkpoint: null, checkpoint_persisted: false,
+        restore_id: 'restore-dump', failure_code: 'P1_011_BACKUP_COMMAND_FAILED',
+      });
+
+      const { rows } = await pool.query(`
+        SELECT a.event_key, a.occurred_at::text, r.completed_at::text
+        FROM operations.audit_event a
+        LEFT JOIN operations.restore_drill r ON r.restore_id = a.metadata->>'restore_id'
+        ORDER BY a.occurred_at`);
+      assert.deepEqual(rows, [
+        { event_key: 'backup:backup-clock', occurred_at: '2030-08-29 10:00:00', completed_at: null },
+        { event_key: 'restore:restore-ok', occurred_at: '2030-08-29 10:15:00', completed_at: '2030-08-29 10:15:00' },
+        { event_key: 'restore:restore-failed', occurred_at: '2030-08-29 10:20:00', completed_at: '2030-08-29 10:20:00' },
+        { event_key: 'restore:restore-fallback', occurred_at: '2030-08-29 10:25:00', completed_at: null },
+        { event_key: 'restore:restore-dump', occurred_at: '2030-08-29 10:30:00', completed_at: null },
+      ]);
+    },
+  });
 });
 
 test('the drill compares all tables at the exported snapshot and audits a failed CLI dump', async () => {
