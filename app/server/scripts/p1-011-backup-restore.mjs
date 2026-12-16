@@ -201,12 +201,12 @@ async function transfer({ child, completed }, stream, code) {
   const pump = Promise.resolve().then(() => stream(child));
   try {
     await Promise.all([completed, pump]);
-  } catch {
+  } catch (error) {
     child.stdin?.destroy();
     child.stdout?.destroy();
     if (child.exitCode === null && child.pid) child.kill();
     await Promise.allSettled([completed, pump]);
-    throw failure(code);
+    throw failure(stableErrorCode(error, code));
   }
 }
 
