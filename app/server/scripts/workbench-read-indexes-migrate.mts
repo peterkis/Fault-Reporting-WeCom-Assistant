@@ -7,6 +7,8 @@ import {transactionP2016} from '../src/p2-016-domain-contracts.mjs';
 import {releaseMigrationReceipts} from '../src/yxx-current-migration-catalog.mjs';
 import {migrationConnection, type MigrationDatabase} from './migration-database.mjs';
 import {claimIndexesSchemaReady} from './skip-locked-claims-migrate.mjs';
+import {RETURN_TO_DISPATCH_MIGRATION_ID, RETURN_FOLLOW_UP_COMPATIBILITY_MIGRATION_ID} from './ticket-return-to-dispatch-migrate.mjs';
+import {FOLLOW_UP_MIGRATION_ID} from './workbench-follow-up-schedules-migrate.mjs';
 import {
   WORKBENCH_READ_INDEXES_MIGRATION_ID as id, hasWorkbenchReadIndexObjects,
   lockWorkbenchReadIndexes, workbenchReadIndexes,
@@ -15,7 +17,7 @@ import {
 export {id as WORKBENCH_READ_INDEXES_MIGRATION_ID};
 type Reader = Pick<PostgresTransaction, 'query'>;
 type Mode = 'check' | 'apply' | 'rollback';
-type Receipt = {migration_id:string; checksum_sha256:string; time_pair:boolean};
+type Receipt = {migration_id:string; checksum_sha256:string; applied_epoch_ms:string; time_pair:boolean};
 interface State {
   receipts: Receipt[] | null;
   objects: {qualified:string; oid:string; exact:boolean}[];
@@ -42,7 +44,8 @@ async function state(tx: Reader, inspectPredecessors = false) {
   const row = await readCatalogRow<State>(tx, `
     SELECT CASE WHEN $3::boolean OR EXISTS (SELECT 1 FROM platform.schema_migration WHERE migration_id=$1)
       THEN (SELECT pg_catalog.json_agg(m ORDER BY m.migration_id COLLATE "C") FROM (
-        SELECT migration_id,checksum_sha256,applied_at=platform.local_from_epoch_ms(applied_epoch_ms) AS time_pair
+        SELECT migration_id,checksum_sha256,applied_epoch_ms::text AS applied_epoch_ms,
+          applied_at=platform.local_from_epoch_ms(applied_epoch_ms) AS time_pair
         FROM platform.schema_migration LIMIT 50
       ) m) END AS receipts,
       COALESCE(pg_catalog.json_agg(pg_catalog.json_build_object(
@@ -61,8 +64,16 @@ async function state(tx: Reader, inspectPredecessors = false) {
 
 function hasPredecessors(row: State) {
   const previous = row.receipts?.filter(entry=>entry.migration_id!==id);
-  return previous?.length===48 && previous.every(entry=>entry.time_pair)
-    && hash(JSON.stringify(previous.map(entry=>[entry.migration_id,entry.checksum_sha256])))===predecessorHash;
+  if (previous?.length!==48 || !previous.every(entry=>entry.time_pair)
+    || hash(JSON.stringify(previous.map(entry=>[entry.migration_id,entry.checksum_sha256])))!==predecessorHash) return false;
+
+  // After 049 the return migrator installs 057 instead of 048. The clock can tie within a millisecond.
+  const epoch = (migrationId:string) => previous.find(entry=>entry.migration_id===migrationId)?.applied_epoch_ms;
+  const dispatch = epoch(RETURN_TO_DISPATCH_MIGRATION_ID);
+  const followUp = epoch(FOLLOW_UP_MIGRATION_ID);
+  const compatibility = epoch(RETURN_FOLLOW_UP_COMPATIBILITY_MIGRATION_ID);
+  return dispatch!==undefined && followUp!==undefined && compatibility!==undefined
+    && BigInt(dispatch)<=BigInt(followUp) && BigInt(followUp)<=BigInt(compatibility);
 }
 
 function ownsIndexes(row: State) {

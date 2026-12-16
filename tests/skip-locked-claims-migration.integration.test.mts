@@ -334,6 +334,37 @@ test('080 requires the full release, verifies each marked index and leaves every
     }
   }));
 
+// Keep the checksums and Shanghai time pairs valid, even for inversions within one second.
+const setReturnTimes = `UPDATE platform.schema_migration m
+  SET applied_epoch_ms=t.epoch, applied_at=platform.local_from_epoch_ms(t.epoch)
+  FROM (VALUES ('048_ticket_return_to_dispatch',$1::bigint),
+               ('049_workbench_follow_up_schedules',$2::bigint),
+               ('057_ticket_return_follow_up_compatibility',$3::bigint)) AS t(id,epoch)
+  WHERE m.migration_id=t.id`;
+
+test('080 rejects inverted 048/049/057 receipts before and after installation but allows ties and rollback', () =>
+  isolated('order080', async ({databaseUrl,pool}) => {
+    await applyFullReleaseSchema(databaseUrl,{include048Receipt:true});
+    const migrate = (mode:'apply'|'check'|'rollback') => migrateWorkbenchReadIndexes({databaseUrl,mode});
+    const stamp = 1_700_000_000_000;
+    const rejectInversions = async (installed:boolean) => {
+      for (const times of [[stamp+1,stamp,stamp+2],[stamp,stamp+2,stamp+1]]) {
+        assert.equal((await pool.query(setReturnTimes,times)).rowCount,3);
+        for (const mode of ['check','apply'] as const) {
+          await assert.rejects(migrate(mode),/WORKBENCH_READ_INDEX_PREREQUISITE_MISSING/u);
+        }
+        assert.equal(await workbenchReadIndexesSchemaReady(pool),false);
+        assert.equal(await workbenchReadIndexesCompatible(pool),!installed);
+      }
+    };
+    await rejectInversions(false);
+    await pool.query(setReturnTimes,[stamp,stamp,stamp]);
+    assert.equal((await migrate('apply')).status,'APPLIED');
+    assert.equal(await workbenchReadIndexesSchemaReady(pool),true);
+    await rejectInversions(true);
+    assert.equal((await migrate('rollback')).status,'ROLLED_BACK');
+  }));
+
 test('080 rechecks the 048 prerequisite after a table-lock wait and never deletes a replacement index', () =>
   isolated('wait080', async ({databaseUrl,databaseName,pool}) => {
     await applyFullReleaseSchema(databaseUrl,{include048Receipt:true});
@@ -345,13 +376,13 @@ test('080 rechecks the 048 prerequisite after a table-lock wait and never delete
     try {
       const pid=(await blocker.query<{pid:number}>('SELECT pg_backend_pid() AS pid')).rows[0]?.pid;
       assert.ok(pid);
-      const race = async (mode:'apply'|'rollback',change:string) => {
+      const race = async (mode:'apply'|'rollback',change:string,values:number[]=[]) => {
         await blocker.query('BEGIN');
         await blocker.query('LOCK TABLE intake.deterministic_decision IN ROW EXCLUSIVE MODE');
         const result=migrateWorkbenchReadIndexes({databaseUrl,mode}).catch((error:unknown)=>error);
         try {
           await waitForBlock(pool,'workbench_read_index_migrator',pid);
-          await blocker.query(change);
+          await blocker.query(change,values);
           await blocker.query('COMMIT');
         } finally {await blocker.query('ROLLBACK');await result;}
         const error=await result;
@@ -362,6 +393,9 @@ test('080 rechecks the 048 prerequisite after a table-lock wait and never delete
         "UPDATE platform.schema_migration SET checksum_sha256=repeat('0',64) WHERE migration_id='048_ticket_return_to_dispatch'"),/PREREQUISITE_MISSING/u);
       assert.equal(await workbenchReadIndexesCompatible(pool),true);
       await pool.query("UPDATE platform.schema_migration SET checksum_sha256=$1 WHERE migration_id='048_ticket_return_to_dispatch'",[receipt.checksum_sha256]);
+      assert.match(await race('apply',setReturnTimes,[9,11,10]),/WORKBENCH_READ_INDEX_PREREQUISITE_MISSING/u);
+      assert.equal(await workbenchReadIndexesCompatible(pool),true);
+      await pool.query(setReturnTimes,[9,10,11]);
       assert.equal((await migrateWorkbenchReadIndexes({databaseUrl,mode:'apply'})).status,'APPLIED');
       const index=workbenchReadIndexes[4];
       const oid=async()=> (await pool.query<{oid:number}>('SELECT to_regclass($1)::oid AS oid',[index.qualified])).rows[0]?.oid;
