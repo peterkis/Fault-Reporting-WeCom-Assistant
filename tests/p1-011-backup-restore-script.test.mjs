@@ -191,22 +191,47 @@ test('the drill compares all tables at the exported snapshot and audits a failed
       const cliUrl = new URL(databaseUrl);
       cliUrl.hostname = databaseConnection.hostaddr==='::1' ? '[::1]' : '127.0.0.1';
       if (!cliUrl.password) cliUrl.password = process.env.PGPASSWORD || 'synthetic';
-      const result = spawnSync(process.execPath, [script, '--drill'], {
-        cwd: root, encoding: 'utf8',
-        env: {
-          ...process.env, PILOT_DATABASE_URL: cliUrl.href,
-          PILOT_BACKUP_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
-          PILOT_BACKUP_ENCRYPTION_KEY_ID: 'lab', PILOT_BACKUP_RETENTION_DAYS: '3',
-          PILOT_BACKUP_RESTORE_DRILL_APPROVED: 'true',
-          PILOT_PG_BIN: resolve(root, 'tests', 'fixtures', 'p1-011-missing-pg-bin'),
-        },
-      });
-      assert.equal(result.status, 1);
-      const outcome = JSON.parse(result.stdout);
-      assert.equal(outcome.error_code, 'P1_011_BACKUP_COMMAND_FAILED');
-      assert.equal(outcome.operations_failure_recorded, true);
+      const env = {
+        ...process.env, PILOT_DATABASE_URL: cliUrl.href,
+        PILOT_BACKUP_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
+        PILOT_BACKUP_ENCRYPTION_KEY_ID: 'lab', PILOT_BACKUP_RETENTION_DAYS: '3',
+        PILOT_BACKUP_RESTORE_DRILL_APPROVED: 'true',
+      };
+      // Only the CLI subprocess gets a synthetic dump and a failing GCM tag write.
+      const hook = 'data:text/javascript,' + encodeURIComponent(`
+        import cp from 'node:child_process';
+        import fs from 'node:fs/promises';
+        import { syncBuiltinESMExports } from 'node:module';
+        const { spawn } = cp;
+        cp.spawn = (command, _args, options) => {
+          if (command !== 'pg_dump') throw new Error('Unexpected utility');
+          return spawn(process.execPath, ['-e', 'process.stdout.write("dump")'], options);
+        };
+        fs.appendFile = async () => {
+          throw Object.assign(new Error('private write detail'), { code: process.env.TEST_WRITE_ERROR });
+        };
+        syncBuiltinESMExports();
+      `);
+      const commandFailed = 'P1_011_BACKUP_COMMAND_FAILED';
+      const missingBin = resolve(root, 'tests', 'fixtures', 'p1-011-missing-pg-bin');
+      for (const [writeError, expectedCode] of [
+        [null, commandFailed],
+        ['ENOSPC', 'ENOSPC'],
+        ['invalid code', commandFailed],
+      ]) {
+        const flags = writeError ? ['--import', hook] : [];
+        const result = spawnSync(process.execPath, [...flags, script, '--drill'], {
+          cwd: root, encoding: 'utf8',
+          env: { ...env, PILOT_PG_BIN: writeError ? '' : missingBin, TEST_WRITE_ERROR: writeError ?? '' },
+        });
+        assert.equal(result.status, 1);
+        assert.doesNotMatch(result.stdout + result.stderr, /private write detail|invalid code/u);
+        const outcome = JSON.parse(result.stdout);
+        assert.equal(outcome.error_code, expectedCode);
+        assert.equal(outcome.operations_failure_recorded, true);
+      }
       const audit = await pool.query("SELECT metadata FROM operations.audit_event WHERE event_type='backup.restore_drill_failed'");
-      assert.equal(audit.rows[0].metadata.failure_code, outcome.error_code);
+      assert.deepEqual(audit.rows.map(row => row.metadata.failure_code).sort(), ['ENOSPC', commandFailed, commandFailed]);
     },
   });
 });
