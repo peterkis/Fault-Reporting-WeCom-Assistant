@@ -4,6 +4,7 @@ import type {WorkbenchCard, WorkbenchRecord, WorkbenchService, WorkbenchServiceC
 import type {WorkbenchPrincipal} from './p2-006-workbench-authorization.mjs';
 import {boundReader,ticketReviewReasonSql,ticketActionAllowedP2016} from './p2-016-ticket-query.mjs';
 import type {ServiceCatalog} from './p2-007-service-catalog.mjs';
+import {reusableRead} from './platform/postgres-pool.mjs';
 import type {PostgresTransaction} from './platform/postgres-pool.mjs';
 import {failP2016, localP2016} from './p2-016-domain-contracts.mjs';
 import {CLOSURE_REASONS,CLOSURE_SECONDARY_REASONS} from './service-closure-records.mjs';
@@ -144,7 +145,7 @@ export interface WorkbenchReadAccess {
   /** PK-targeted card CTE (uses $1..$3 authority, $4 nowEpoch, $5 nowLocal, $6 requested jsonb). */
   targetedCardsSql?:string;
   /** Same final snapshot as card READ; parameters after authority ($1..$3) and clock ($4..$5). */
-  groupCounts?:{completedIntakesSql:string;countsSql:string;pageKeysSql:string;values:unknown[];expectedPage:{kind:string;id:string;order_group:number;order_at:string}[];value:{completed:number;dismissed:number}|null};
+  groupCounts?:{completedIntakesSql:string;countsSql:string;broadCountsSql:string;pageKeysSql:string;values:unknown[];expectedPage:{kind:string;id:string;order_group:number;order_at:string}[];value:{completed:number;dismissed:number}|null};
 }
 interface ReadProof {principal_valid:boolean;staff_admitted:boolean;scope_valid:boolean;session_valid:boolean}
 export type ProjectionProof=ReadProof&{detail_source?:DetailSource;review_source_valid?:boolean;group_counts?:{completed:number;dismissed:number};page_matches?:boolean;items:{kind:string;id:string;status:string;stage_entered_at:string|null;safety_signature:string;closure_evidence:ClosureEvidence|null;review_reason?:string|null}[]};
@@ -285,7 +286,7 @@ export async function readWorkbenchCardProjections(pool:PostgresTransaction,auth
     -- Test membership against the whole page before joining reviewers back to individual cards.
     SELECT r.resolution_decision_id,r.id,r.resolved_by_principal_id
     FROM intake.manual_review_item r WHERE r.status='RESOLVED'
-      AND (r.resolution_decision_id IN (SELECT decision_id FROM page_material WHERE decision_id IS NOT NULL)) IS TRUE
+      AND r.resolution_decision_id=ANY(ARRAY(SELECT decision_id FROM page_material WHERE decision_id IS NOT NULL))
   ), reviewed_material AS (
     SELECT m.*,r.resolved_by_principal_id::text AS resolved_by,
       row_number() OVER (PARTITION BY m.kind,m.id,m.intake_id
@@ -300,7 +301,7 @@ export async function readWorkbenchCardProjections(pool:PostgresTransaction,auth
       encode(sha256(convert_to(COALESCE(material.evidence,'[]'::jsonb)::text,'UTF8')),'hex') AS safety_signature
     FROM selected c LEFT JOIN page_evidence material USING (kind,id,intake_id))`;
   const requested=JSON.stringify(items.map(({kind,id,intake_id})=>({kind,id,intake_id})));
-  const result=await pool.query<ProjectionRow>(projectionSql+' SELECT * FROM projected_sources',[...currentAuthority.values,clock.nowEpoch,clock.nowLocal,requested,manualReportsEnabled]);
+  const result=await pool.query<ProjectionRow>(reusableRead(projectionSql+' SELECT * FROM projected_sources'),[...currentAuthority.values,clock.nowEpoch,clock.nowLocal,requested,manualReportsEnabled]);
   await access.finalRouteCheck?.();
   await finalRouteCheck?.();
   const current=await access.authority(),session=access.session?.(10)??{sql:'TRUE',values:[]};
@@ -308,7 +309,7 @@ export async function readWorkbenchCardProjections(pool:PostgresTransaction,auth
   const shiftPageParameters=(sql:string)=>sql.replace(/\$(\d+)/gu,(token,index:string)=>Number(index)<=5?token:'$'+(10+session.values.length+Number(index)-6));
   const expectedPageParameter=10+session.values.length+(counts?.values.length??0);
   const completedCte=counts?`, handled_completed_intakes AS MATERIALIZED (${shiftPageParameters(counts.completedIntakesSql)})`:'';
-  const countsSql=counts?`,(${shiftPageParameters(counts.countsSql)}) AS group_counts,
+  const countsSql=counts?`,(${shiftPageParameters(current.values[0]===true?counts.broadCountsSql:counts.countsSql)}) AS group_counts,
     ${orderedHandledPageSql(shiftPageParameters(counts.pageKeysSql))}=$${expectedPageParameter}::jsonb AS page_matches`:'';
   const detail=access.detailSource;
   const detailOffset=expectedPageParameter+(counts?1:0)-1;
@@ -325,14 +326,14 @@ export async function readWorkbenchCardProjections(pool:PostgresTransaction,auth
   // (Codex 42A r1 H1), not the request-start clock used for selection.
   const recheckReason=!access.searchRoute&&items.some(item=>item.kind==='ticket'&&item.review_reason!==null);
   const reasonField=recheckReason?`,'review_reason',CASE WHEN c.kind='ticket' THEN (${ticketReviewReasonSql('c.id::uuid','selected.intake_id::uuid',FINAL_EPOCH_SQL,boundReader)}) END`:'';
-  const proof=(await pool.query<ProjectionProof>(finalCardReadSql(projectionSql+completedCte+`
+  const proof=(await pool.query<ProjectionProof>(reusableRead(finalCardReadSql(projectionSql+completedCte+`
     SELECT ${proofColumns(8,9,session.sql)},COALESCE((SELECT jsonb_agg(jsonb_build_object(
       'kind',c.kind,'id',c.id,'status',c.status,'safety_signature',c.safety_signature,'closure_evidence',selected.closure_evidence,'stage_entered_at',
       CASE WHEN state.new_status=c.status THEN to_char(state.created_at,'YYYY-MM-DD HH24:MI:SS') END${reasonField}))
       FROM projected_sources c JOIN selected ON selected.kind=c.kind AND selected.id=c.id
       LEFT JOIN LATERAL(SELECT e.new_status,e.created_at FROM pilot_ticket.ticket_event e
         WHERE c.kind='ticket' AND e.ticket_id=c.id::uuid AND e.old_status IS DISTINCT FROM e.new_status
-        ORDER BY e.aggregate_version DESC,e.event_ordinal DESC LIMIT 1) state ON TRUE),'[]'::jsonb) AS items${countsSql}${detailSql}${reviewSourceSql}`),
+        ORDER BY e.aggregate_version DESC,e.event_ordinal DESC LIMIT 1) state ON TRUE),'[]'::jsonb) AS items${countsSql}${detailSql}${reviewSourceSql}`)),
   [...current.values,requested,manualReportsEnabled,[...current.roles],[...current.teams],...session.values,...(counts?.values??[]),...(counts?[JSON.stringify(counts.expectedPage)]:[]),...(detail?.values??[]),...(detail?.reviewIds?[detail.reviewIds]:[])])).rows[0];
   checkReadProof(proof);
   if(detail?.reviewIds&&proof.review_source_valid!==true)failP2016('NOT_FOUND',404);

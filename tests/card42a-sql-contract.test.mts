@@ -425,7 +425,7 @@ test('Card 42A: runtime mock execution verifies contiguous params and single pro
       assert.equal(proof.sql.split('i.id NOT IN (SELECT actual.source_intake_id FROM pilot_ticket.ticket actual)').length-1,1);
       const projection=executed.find(q=>q.sql.includes('SELECT * FROM projected_sources'));assert.ok(projection);
       for(const {sql} of [projection,proof]){
-        assert.match(sql,/page_reviews AS MATERIALIZED \([\s\S]+?r\.resolution_decision_id IN \(SELECT decision_id FROM page_material/u);
+        assert.match(sql,/page_reviews AS MATERIALIZED \([\s\S]+?r\.resolution_decision_id=ANY\(ARRAY\(SELECT decision_id FROM page_material WHERE decision_id IS NOT NULL\)\)/u);
         assert.ok(sql.includes('FROM reviewed_material source WHERE source.ordinal<=101'),'the overflow sentinel applies after reviewer expansion');
       }
     }
@@ -1012,6 +1012,14 @@ test('42A acceptance counts secondary plan, JIT and EXPLAIN failures without dia
   assert.equal(result.failures.length,3);
   assert.match(result.failures.join(' '),/stmt-03.*SEQ_SCAN_TICKET_REPEATED.*stmt-05.*JIT_USED.*stmt-06.*explain failed/u);
   assert.match(result.dominant?.label??'',/stmt-06 SELECT schema/u);
+});
+
+test('42A applies the same ticket loop protection to the generic plan', async () => {
+  const result=await inspectPerfScenario('generic',[{sql:'SELECT page',values:[],elapsedMs:1}],()=>true,
+    async()=>({text:'custom',root:{Plan:{'Node Type':'Result'}},
+      generic:{Plan:{'Node Type':'Index Scan','Relation Name':'ticket','Actual Loops':1000}}}));
+  assert.equal(result.failures.length,1);
+  assert.match(result.failures.join(' '),/PERF_BOARD_TICKET_HIGH_LOOPS:generic-stmt-01-generic/u);
 });
 
 test('42A rejects an empty middle request even when the preceding page was full',async()=>{

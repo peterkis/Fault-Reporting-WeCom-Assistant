@@ -1,6 +1,6 @@
 import {migrationConnection,type MigrationDatabase} from './migration-database.mjs';
 import {createHash} from 'node:crypto';
-import {readReadyFollowReceipt} from './workbench-follow-migrate.mjs';
+import {prepareFollowChecksums,readReadyFollowReceipt} from './workbench-follow-migrate.mjs';
 import {projectWorkbenchCatalog,workbenchReadinessCatalog} from './workbench-readiness-catalog.mjs';
 import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
@@ -19,8 +19,10 @@ export async function supplementFollowUpCatalog(tx:PostgresTransaction){
 const sha=(value:string)=>createHash('sha256').update(value).digest('hex');
 export async function supplementFollowUpSchemaReady(tx:PostgresTransaction):Promise<boolean>{
  const present=(await tx.query<{present:boolean}>("SELECT to_regclass('platform.schema_migration') IS NOT NULL AS present")).rows[0];if(!present?.present)return false;
+ // Read the current files together for this check only. Never reuse a catalog or receipt across waits.
+ const [checksums,sql]=await Promise.all([prepareFollowChecksums(),readFile(FILE,'utf8')]);
  const receipt=await readReadyFollowReceipt(tx, {
-   prerequisite: {migrationId: SUPPLEMENT_FOLLOW_UP_MIGRATION_ID, checksum: async () => sha(await readFile(FILE,'utf8'))},
+   checksums, prerequisite: {migrationId: SUPPLEMENT_FOLLOW_UP_MIGRATION_ID, checksum: async () => sha(sql)},
    catalogRelations: RELATIONS,
  });
  if(!receipt)return false;

@@ -4,6 +4,7 @@ import {WorkbenchError} from './p2-006-workbench-query.mjs';
 import type {SupplementFollowUpMaterial} from '../../../contracts/workbench_supplement_follow_up_material_contracts.js';
 import {CommunicationError,COMMUNICATION_ERROR_CODES} from './p2-004-communication-core.mjs';
 import type {WorkbenchAuthorizationAdapter} from './p2-006-workbench-authorization.mjs';
+import {reusableRead} from './platform/postgres-pool.mjs';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {P2016TicketQuery} from './p2-016-ticket-query.mjs';
 import {currentItemReaderSql,liveReader,ticketReadSql} from './p2-016-ticket-query.mjs';
@@ -161,12 +162,12 @@ export function createWorkbenchSupplementFollowUp({pool,query,enabled=false}:{po
    // correlated to a bounded authorized page instead of issuing one Tx per card.
    const materialSql=SUPPLEMENT_MATERIALS_SQL.replaceAll('$1::uuid','t.source_intake_id').replaceAll('$2::uuid','t.id');
    const resolutionSql=SUPPLEMENT_RESOLUTION_SQL.replaceAll('$2::uuid','t.id');
-   const rows=(await pool.query<{id:string;has_pending_supplements:boolean}>(`SELECT t.id::text,summary.pending AS has_pending_supplements
+   const rows=(await pool.query<{id:string;has_pending_supplements:boolean}>(reusableRead(`SELECT t.id::text,summary.pending AS has_pending_supplements
     FROM jsonb_to_recordset($1::jsonb) AS page(id uuid,intake_id uuid)
     JOIN pilot_ticket.ticket t ON t.id=page.id AND t.source_intake_id=page.intake_id
     CROSS JOIN (${currentItemReaderSql('$2::uuid')}) reader
     CROSS JOIN LATERAL (${materialSql} SELECT EXISTS(SELECT 1 FROM materials m WHERE NOT EXISTS(${resolutionSql})) AS pending) summary
-    WHERE ${ticketReadSql('t',liveReader)}`,[JSON.stringify(items),principal.principal_id])).rows;
+    WHERE ${ticketReadSql('t',liveReader)}`),[JSON.stringify(items),principal.principal_id])).rows;
    if(!rows.length)await query.principal(authContext);
    if(rows.length!==items.length)failP2016('NOT_FOUND',404);
    return new Map(rows.map(row=>[row.id,{has_pending_supplements:row.has_pending_supplements}]));

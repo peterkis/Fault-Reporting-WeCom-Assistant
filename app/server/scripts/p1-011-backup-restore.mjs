@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { access, mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -12,23 +12,7 @@ import {
   createPilotAlertRegistry,
   createPilotOperationsService,
 } from '../src/p1-011-pilot-operations-baseline.mjs';
-
-const REQUIRED_TABLES = Object.freeze([
-  ['channel', 'message_inbox'],
-  ['intake', 'service_intake'],
-  ['intake', 'service_intake_event'],
-  ['pilot_ticket', 'ticket'],
-  ['pilot_ticket', 'ticket_event'],
-  ['pilot_ticket', 'pilot_principal'],
-  ['notification', 'outbox'],
-  ['notification', 'delivery'],
-  ['notification', 'delivery_attempt'],
-  ['notification', 'card_action_task'],
-  ['operations', 'audit_event'],
-  ['operations', 'backup_checkpoint'],
-  ['operations', 'restore_drill'],
-]);
-const BACKUP_SCHEMAS = Object.freeze(['channel', 'intake', 'pilot_ticket', 'notification', 'operations']);
+import { captureBackupSnapshot } from './backup-snapshot.mjs';
 
 function failure(code) {
   const error = new Error(code);
@@ -106,8 +90,9 @@ export function buildPgConnectionArgs(databaseUrl) {
   if (username.length === 0 || password.length === 0 || username.length > 256) {
     throw failure('P1_011_DATABASE_URL_INVALID');
   }
+  const host = parsed.hostname.startsWith('[') ? parsed.hostname.slice(1, -1) : parsed.hostname;
   const commonArgs = Object.freeze([
-    '--host', parsed.hostname,
+    '--host', host,
     '--port', port,
     '--username', username,
   ]);
@@ -122,7 +107,7 @@ export function buildPgConnectionArgs(databaseUrl) {
     argsForDatabase,
     environmentFor: (baseEnvironment = process.env) => commandEnvironment(baseEnvironment, password),
     poolConfigFor: (targetDatabase) => Object.freeze({
-      host: parsed.hostname,
+      host,
       port: Number(port),
       user: username,
       password,
@@ -210,44 +195,21 @@ function assertRestoreDatabaseName(value) {
   }
 }
 
-async function verifyRestoredDatabase(connection, restoreDatabase) {
-  const pool = createPostgresPool(connection.poolConfigFor(restoreDatabase));
+// A stream can fail before any bytes are piped (for example GCM authentication).
+// Always close the pipe and reap the utility before dropping the temporary database.
+async function transfer({ child, completed }, stream, code) {
+  const pump = Promise.resolve().then(() => stream(child));
   try {
-    const verified = await pool.query(
-      `SELECT count(*)::integer AS verified_object_count
-         FROM (VALUES
-           ('channel', 'message_inbox'),
-           ('intake', 'service_intake'),
-           ('intake', 'service_intake_event'),
-           ('pilot_ticket', 'ticket'),
-           ('pilot_ticket', 'ticket_event'),
-           ('pilot_ticket', 'pilot_principal'),
-           ('notification', 'outbox'),
-           ('notification', 'delivery'),
-           ('notification', 'delivery_attempt'),
-           ('notification', 'card_action_task'),
-           ('operations', 'audit_event'),
-           ('operations', 'backup_checkpoint'),
-           ('operations', 'restore_drill')
-         ) AS expected(schema_name, table_name)
-        WHERE to_regclass(format('%I.%I', expected.schema_name, expected.table_name)) IS NOT NULL`,
-    );
-    const objectCount = verified.rows[0].verified_object_count;
-    if (objectCount !== REQUIRED_TABLES.length) {
-      throw failure('P1_011_RESTORE_VERIFICATION_FAILED');
-    }
-    return objectCount;
-  } finally {
-    await pool.end();
+    await Promise.all([completed, pump]);
+  } catch {
+    child.stdin?.destroy();
+    child.stdout?.destroy();
+    if (child.exitCode === null && child.pid) child.kill();
+    await Promise.allSettled([completed, pump]);
+    throw failure(code);
   }
 }
 
-/**
- * Performs an encrypted, temporary logical backup and isolated restore drill.
- * It never places the source credential in an argument vector or writes a
- * plaintext dump. The generated restoration database has a fixed random name
- * and is dropped during cleanup.
- */
 function stableErrorCode(error, fallback = 'P1_011_BACKUP_RESTORE_FAILED') {
   const code = error?.code;
   return typeof code === 'string' && /^[A-Z][A-Z0-9_]{1,127}$/u.test(code)
@@ -298,32 +260,28 @@ export async function runBackupRestoreDrill({
   let temporaryDirectory = null;
   let restoreCreated = false;
   let primaryFailure = null;
+  const cleanupErrors = [];
   let checkpoint = null;
   let checkpointPersisted = false;
   let outcome = null;
   try {
     temporaryDirectory = await mkdtemp(join(root, 'p1-011-backup-'));
     const artifactPath = join(temporaryDirectory, 'pilot-core.backup');
-    const dump = runQuiet(
-      executable('pg_dump', config.pgBinDirectory),
-      [
-        '--format=custom', '--no-owner', '--no-privileges',
-        ...BACKUP_SCHEMAS.map((schema) => `--schema=${schema}`),
+    const pgDump = executable('pg_dump', config.pgBinDirectory);
+    const dumpFailure = 'P1_011_BACKUP_COMMAND_FAILED';
+    if (config.pgBinDirectory) await access(pgDump).catch(() => { throw failure(dumpFailure); });
+    const verifyRestore = await captureBackupSnapshot(
+      config.connection.poolConfigFor(config.connection.database),
+      (snapshot) => transfer(runQuiet(pgDump, [
+        '--format=custom', '--no-owner', '--no-privileges', '--snapshot', snapshot,
         ...config.connection.args,
-      ],
-      environment,
-      'P1_011_BACKUP_COMMAND_FAILED',
-      { stdout: 'pipe' },
-    );
-    await Promise.all([
-      dump.completed,
-      encryptBackupStream({
-        input: dump.child.stdout,
+      ], environment, dumpFailure, { stdout: 'pipe' }), (child) => encryptBackupStream({
+        input: child.stdout,
         artifactPath,
         encryptionKey: config.encryptionKey,
         iv: randomBytes(12),
-      }),
-    ]);
+      }), dumpFailure),
+    );
     const checksumSha256 = await hashArtifact(artifactPath);
     const resolvedSizeBytes = (await stat(artifactPath)).size;
     checkpoint = Object.freeze({
@@ -342,27 +300,23 @@ export async function runBackupRestoreDrill({
     assertRestoreDatabaseName(restoreDatabase);
     await runQuiet(
       executable('createdb', config.pgBinDirectory),
-      ['--maintenance-db=postgres', ...config.connection.common_args, restoreDatabase],
+      ['--maintenance-db=postgres', '--template=template0', ...config.connection.common_args, restoreDatabase],
       environment,
       'P1_011_RESTORE_DATABASE_CREATE_FAILED',
     ).completed;
     restoreCreated = true;
-    const restore = runQuiet(
+    const restoreFailure = 'P1_011_RESTORE_COMMAND_FAILED';
+    await transfer(runQuiet(
       executable('pg_restore', config.pgBinDirectory),
-      ['--format=custom', '--no-owner', '--no-privileges', ...config.connection.argsForDatabase(restoreDatabase)],
-      environment,
-      'P1_011_RESTORE_COMMAND_FAILED',
-      { stdin: 'pipe' },
-    );
-    await Promise.all([
-      restore.completed,
-      decryptBackupStream({
-        artifactPath,
-        encryptionKey: config.encryptionKey,
-        output: restore.child.stdin,
-      }),
-    ]);
-    const verifiedObjectCount = await verifyRestoredDatabase(config.connection, restoreDatabase);
+      ['--format=custom', '--no-owner', '--no-privileges', '--single-transaction', '--exit-on-error',
+        ...config.connection.argsForDatabase(restoreDatabase)],
+      environment, restoreFailure, { stdin: 'pipe' },
+    ), (child) => decryptBackupStream({
+      artifactPath,
+      encryptionKey: config.encryptionKey,
+      output: child.stdin,
+    }), restoreFailure);
+    const verifiedObjectCount = await verifyRestore(config.connection.poolConfigFor(restoreDatabase));
     outcome = Object.freeze({
       ...checkpoint,
       restore_id: restoreId,
@@ -382,18 +336,23 @@ export async function runBackupRestoreDrill({
         'P1_011_RESTORE_CLEANUP_FAILED',
       ).completed;
     }
+  } catch {
+    cleanupErrors.push('P1_011_RESTORE_CLEANUP_FAILED');
+    primaryFailure ??= failure('P1_011_RESTORE_CLEANUP_FAILED');
+  }
+  try {
     if (temporaryDirectory !== null) {
       await rm(temporaryDirectory, { recursive: true, force: true });
     }
-  } catch (cleanupError) {
-    if (primaryFailure === null) {
-      primaryFailure = cleanupError;
-    }
+  } catch {
+    cleanupErrors.push('P1_011_ARTIFACT_CLEANUP_FAILED');
+    primaryFailure ??= failure('P1_011_ARTIFACT_CLEANUP_FAILED');
   }
   if (primaryFailure !== null) {
     alerts?.raise('PILOT_RESTORE_DRILL_FAILED', 'restore');
     throw attachDrillFailure(primaryFailure, {
       backup_checkpoint: checkpoint,
+      cleanup_error_codes: Object.freeze(cleanupErrors),
       checkpoint_persisted: checkpointPersisted,
       restore_id: restoreId,
       occurred_at: occurredAt.toISOString(),
@@ -411,12 +370,21 @@ async function persistCheckpoint(operations, checkpoint) {
     checksumSha256: checkpoint.checksum_sha256,
     sizeBytes: checkpoint.size_bytes,
     encryptionKeyId: checkpoint.encryption_key_id,
-    retentionUntil: checkpoint.retention_until,
-    occurredAt: checkpoint.occurred_at,
+    retentionUntil: new Date(checkpoint.retention_until),
+    occurredAt: new Date(checkpoint.occurred_at),
   });
 }
 
-async function persistDrillFailure(operations, context) {
+export async function persistDrillResult(operations, context) {
+  // occurred_at belongs to the backup. Let the operations clock timestamp
+  // the restore result after verification and cleanup, including failures.
+  if (context.status === 'SUCCEEDED') {
+    return operations.recordRestoreDrill({
+      backupId: context.backup_id,
+      restoreId: context.restore_id,
+      verifiedObjectCount: context.verified_object_count,
+    });
+  }
   if (context.backup_checkpoint !== null && context.checkpoint_persisted !== true) {
     try {
       await persistCheckpoint(operations, context.backup_checkpoint);
@@ -425,22 +393,14 @@ async function persistDrillFailure(operations, context) {
     }
   }
   const backupId = context.backup_checkpoint?.backup_id ?? null;
+  const failedDrill = { restoreId: context.restore_id, failureCode: context.failure_code };
   try {
-    return await operations.recordRestoreDrillFailure({
-      backupId,
-      restoreId: context.restore_id,
-      failureCode: context.failure_code,
-      completedAt: context.occurred_at,
-    });
+    return await operations.recordRestoreDrillFailure({ ...failedDrill, backupId });
   } catch (error) {
     if (backupId === null) {
       throw error;
     }
-    return operations.recordRestoreDrillFailure({
-      restoreId: context.restore_id,
-      failureCode: context.failure_code,
-      completedAt: context.occurred_at,
-    });
+    return operations.recordRestoreDrillFailure(failedDrill);
   }
 }
 
@@ -450,6 +410,9 @@ async function main() {
   try {
     options = parseBackupRestoreArgs(process.argv.slice(2));
     config = validateBackupRestoreConfig(process.env);
+    if (options.mode === 'drill' && !config.drillApproved) {
+      throw failure('P1_011_BACKUP_RESTORE_DRILL_APPROVAL_REQUIRED');
+    }
   } catch (error) {
     console.log(JSON.stringify({ test_id: 'P1-011', event: 'p1_011_backup_restore_failed', error_code: error.code ?? 'P1_011_BACKUP_CONFIG_INVALID' }));
     process.exitCode = 1;
@@ -461,6 +424,8 @@ async function main() {
       event: 'p1_011_backup_restore_ready',
       encryption: 'AES_256_GCM',
       drill_requires_explicit_approval: true,
+      scope: 'DATABASE_ONLY',
+      restore_verified: false,
       retention_days_configured: config.retentionDays,
     }));
     return;
@@ -478,18 +443,14 @@ async function main() {
       alerts,
       onCheckpoint: (checkpoint) => persistCheckpoint(operations, checkpoint),
     });
-    await operations.recordRestoreDrill({
-      backupId: completedDrill.backup_id,
-      restoreId: completedDrill.restore_id,
-      verifiedObjectCount: completedDrill.verified_object_count,
-      completedAt: completedDrill.occurred_at,
-    });
     await operations.assessBackupFreshness({
       maximumAgeMs: config.retentionDays * 86_400_000,
     });
+    await persistDrillResult(operations, completedDrill);
     console.log(JSON.stringify({
       test_id: 'P1-011',
       event: 'p1_011_backup_restore_drill_succeeded',
+      scope: 'DATABASE_ONLY',
       backup_id: completedDrill.backup_id,
       checksum_sha256: completedDrill.checksum_sha256,
       size_bytes: completedDrill.size_bytes,
@@ -511,13 +472,12 @@ async function main() {
         },
         checkpoint_persisted: true,
         restore_id: completedDrill.restore_id,
-        occurred_at: completedDrill.occurred_at,
         failure_code: stableErrorCode(error),
       });
     let failureRecorded = false;
     if (operations !== null && context !== null) {
       try {
-        await persistDrillFailure(operations, context);
+        await persistDrillResult(operations, context);
         failureRecorded = true;
       } catch {
         // The CLI still emits a fixed alert code when the audit store itself is unavailable.
@@ -531,6 +491,7 @@ async function main() {
       event: 'p1_011_backup_restore_failed',
       error_code: stableErrorCode(error),
       ...(context === null ? {} : { alert_codes: alerts.snapshot().map((alert) => alert.code) }),
+      ...(context?.cleanup_error_codes?.length ? { cleanup_error_codes: context.cleanup_error_codes } : {}),
       ...(failureRecorded ? { operations_failure_recorded: true } : {}),
     }));
     process.exitCode = 1;
