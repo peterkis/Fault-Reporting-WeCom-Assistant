@@ -273,6 +273,8 @@ test('Card 42A: runtime mock execution verifies contiguous params and single pro
   const makeQuery = async (sqlText: string, values: unknown[] = []) => {
     executed.push({sql: sqlText, values});
     assertContiguousParams(sqlText, values, `mockQuery(${sqlText.slice(0, 60)})`);
+    if (sqlText.trim().replace(/\s+/gu,' ') === "SELECT pg_catalog.set_config('plan_cache_mode','force_generic_plan',true) WHERE pg_catalog.current_setting('plan_cache_mode')='auto'") return result([{set_config:'force_generic_plan'}]);
+    if (sqlText === "SELECT pg_catalog.set_config('plan_cache_mode','auto',true)") return result([{set_config:'auto'}]);
     if(convertAtProjection&&isFullCardProjection(sqlText)){
       convertedReview='ticket';convertAtProjection=false;
     }
@@ -568,6 +570,7 @@ test('Card 42A: runtime mock execution verifies contiguous params and single pro
     for (const criteria of [
       searchCriteria({column: 'all', range: 'recent', q: ''}),
       searchCriteria({column: 'all', range: 'recent', q: '打印机'}),
+      searchCriteria({column: 'handled', range: 'recent', q: ''}),
       searchCriteria({column: 'pending', range: 'recent', q: '打印', responsibility: 'handling'}),
       searchCriteria({column: 'active', range: 'all', q: ''}),
       searchCriteria({column: 'handled', range: 'recent', q: '', closure_kind: 'completed'}),
@@ -590,6 +593,19 @@ test('Card 42A: runtime mock execution verifies contiguous params and single pro
       assert.match(pageSql??'',/ORDER BY matched\.order_group DESC,matched\.order_at DESC,matched\.kind DESC,matched\.id DESC LIMIT/u);
       const originReads=executed.filter(q=>q.sql.includes('candidate_keys AS ('));
       assert.equal(originReads.length,empty?1:2,'selection and the nonempty final proof both use the origin binding');
+      const optimized=criteria.q==='打印机' || (criteria.column==='handled' && criteria.range==='recent' && !criteria.closure_kind && !criteria.statuses.length);
+      const policy=executed.filter(q=>q.sql.includes("set_config('plan_cache_mode'"));
+      assert.equal(policy.length,optimized?(empty?2:3):0);
+      assert.equal(executed.filter(q=>q.sql.includes('/* priority-read */')).length,optimized?originReads.length:0);
+      if(optimized){
+        const selection=originReads[0];
+        assert.ok(selection && proof);
+        const pageIndex=executed.indexOf(selection);
+        assert.equal(executed[pageIndex-1],policy[0]);
+        assert.equal(executed[pageIndex+1],policy[1]);
+        if(!empty)assert.equal(executed[executed.indexOf(proof)-1],policy[2]);
+        assert.equal(executed[executed.indexOf(proof)+1]?.sql,'COMMIT');
+      }
       if(criteria.q==='打印机'){
         const selection=originReads[0]?.sql??'';
         assert.match(selection,/\(SELECT actual\.source_intake_id FROM pilot_ticket\.ticket actual WHERE actual\.source_intake_id=i\.id\) IS NULL/u);

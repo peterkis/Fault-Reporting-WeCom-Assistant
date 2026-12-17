@@ -3,9 +3,40 @@ import { test } from 'node:test';
 import { Pool } from 'pg';
 import type { PoolClient, QueryResult } from 'pg';
 import { createPostgresPool, reusableRead } from '../app/server/src/platform/postgres-pool.mjs';
+import { createAppPool } from '../app/server/scripts/p2-g1-process-role.mjs';
 
 const connectionString = process.env.PILOT_DATABASE_URL;
 if (!connectionString) throw new Error('POSTGRES_CALLBACK_TEST_DATABASE_REQUIRED');
+
+test('only the interactive APP keeps a warm connection and reserves four of its 24 named reads', async () => {
+  const app = createAppPool(connectionString, true);
+  const other = createAppPool(connectionString, false);
+  try {
+    assert.equal(app.options.max, 4);
+    assert.equal(app.options.connectionTimeoutMillis, 2000);
+    assert.equal(app.options.min, 1);
+    assert.equal(app.options.idleTimeoutMillis, 60_000);
+    assert.equal(other.options.min, 0);
+    assert.equal(other.options.idleTimeoutMillis, 10_000);
+    const client = await app.connect();
+    try {
+      for (let i=0;i<30;i++) {
+        const sql = reusableRead(`SELECT $1::int + ${i} AS n`, i >= 24);
+        assert.equal((await client.query(sql,[3])).rows[0]?.n, i+3);
+      }
+      const rows = (await client.query<{statement:string}>(
+        "SELECT statement FROM pg_prepared_statements WHERE name LIKE 'read_%'")).rows;
+      assert.equal(rows.length, 24);
+      assert.equal(rows.filter(r=>r.statement.includes('/* priority-read */')).length, 4);
+    } finally { client.release(true); }
+    // min must not keep a damaged client or transfer its plan map to a fresh backend.
+    assert.equal(app.totalCount, 0);
+    const sql = reusableRead('SELECT $1::text AS subject', true);
+    assert.equal((await app.query(sql,['new-user'])).rows[0]?.subject, 'new-user');
+    assert.equal((await app.query("SELECT name FROM pg_prepared_statements WHERE name LIKE 'read_%'")).rowCount, 1);
+  } finally { await Promise.all([app.end(),other.end()]); }
+  assert.equal(app.totalCount, 0);
+});
 
 test('callback-acquired PostgreSQL client rejects Date before SQL and retains valid query/release behavior', async () => {
   const pool = createPostgresPool({ connectionString, max: 1 });

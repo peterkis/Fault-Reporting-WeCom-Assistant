@@ -5,6 +5,8 @@ import {test} from 'node:test';
 import {withWeb01Fixture, seedCard28Board, seedWeb01NoConversationIntake} from './helpers/web01-workbench-fixture.mjs';
 import {createWeb01WorkbenchQuery} from '../app/server/src/web01-workbench-query.mjs';
 import {createPerfBoardReads,PERF_BOARD_READ_LIMITS,perfReadCount} from '../app/server/scripts/perf-board.mjs';
+import {createAppPool} from '../app/server/scripts/p2-g1-process-role.mjs';
+import {reusableRead} from '../app/server/src/platform/postgres-pool.mjs';
 import {createWorkbenchSearch} from '../app/server/src/workbench-search.mjs';
 import {createWorkbenchFollow} from '../app/server/src/workbench-follow.mjs';
 import {createWorkbenchReminders} from '../app/server/src/workbench-reminders.mjs';
@@ -386,6 +388,43 @@ test('Card 42A parity: board list/item, multi-page cursors, follow, reminders, s
     const humanSearch=await human.search.search({authContext:adminAuth,request:{criteria:fullCriteria({q:extraTicket.ticket_no}),cursor:null,limit:50}});
     assert.ok(humanSearch.items.some(item=>item.id===extraTicket.id));
     assert.ok(perfReadCount(spy.queries)<=PERF_BOARD_READ_LIMITS.search+Number(humanSearch.items.some(item=>item.source==='MANUAL')));
+    // A long-lived APP connection can already have seen many other SQL shapes.
+    // Validate the actual protocol plans, not only the SQL markers on the mock.
+    const app=createAppPool(f.databaseUrl,true);
+    try {
+      const mode=async()=>(await app.query('SHOW plan_cache_mode')).rows[0]?.plan_cache_mode;
+      const plans=async()=>(await app.query<{statement:string;generic:number;custom:number}>(`
+        SELECT statement, generic_plans::int AS generic, custom_plans::int AS custom
+        FROM pg_prepared_statements WHERE name LIKE 'read_%'`)).rows;
+      for(let i=0;i<26;i++)await app.query(reusableRead(`SELECT $1::int + ${i} AS n`),[1]);
+      assert.equal((await plans()).length,20);
+      let failProof=false;
+      const observed=spyPool(app,async (sql,owner)=>{
+        if(failProof && sql.includes('AS anchor_valid')) {
+          failProof=false;
+          await owner.query('SELECT 1/0');
+        }
+      });
+      const fresh=createPerfBoardReads(observed.pool,catalog).search;
+      const lookup=(q:string)=>fresh.search({authContext:adminAuth,request:{criteria:fullCriteria({q}),cursor:null,limit:50}});
+      assert.deepEqual((await lookup(extraTicket.ticket_no)).items,humanSearch.items);
+      assert.equal(await mode(),'auto');
+      const named=(await plans()).filter(p=>p.statement.includes('/* priority-read */'));
+      assert.equal(named.length,2);
+      assert.ok(named.every(p=>p.generic===1 && p.custom===0));
+      assert.equal((await lookup('no-match-'+extraTicket.ticket_no)).items.length,0);
+      failProof=true;
+      await assert.rejects(lookup(extraTicket.ticket_no),{status:503,code:'P2_016_ACTION_FAILED'});
+      assert.equal(failProof,false);
+      assert.equal(await mode(),'auto');
+      await app.query('SET plan_cache_mode=force_custom_plan');
+      assert.deepEqual((await lookup(extraTicket.ticket_no)).items,humanSearch.items);
+      assert.equal(await mode(),'force_custom_plan');
+      const forced=(await plans()).filter(p=>p.statement.includes('/* priority-read */'));
+      assert.equal(forced.length,2);
+      assert.ok(forced.every(p=>p.custom===1));
+      assert.equal(app.totalCount,1);
+    } finally {await app.end();}
     const searchCases: WorkbenchSearchCriteria[] = [
       fullCriteria({column: 'all', range: 'recent', q: ''}),
       fullCriteria({column: 'pending', range: 'recent', q: '合成'}),

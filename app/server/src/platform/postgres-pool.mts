@@ -4,7 +4,7 @@ import { Pool, Client } from 'pg';
 import { types as utilTypes } from 'node:util';
 import { stringPreservingPgTypes } from './postgres-types.mjs';
 import { isNonProxyInstance } from './transient-storage-failure.mjs';
-import type { PoolConfig, ClientConfig, PoolClient, QueryConfig, QueryArrayConfig, QueryResult, QueryArrayResult, QueryResultRow, Submittable } from 'pg';
+import type { PoolConfig, ClientBase, ClientConfig, PoolClient, QueryConfig, QueryArrayConfig, QueryResult, QueryArrayResult, QueryResultRow, Submittable } from 'pg';
 
 // Defaults are deliberately unknown: PG row values have not been schema-validated.
 export interface PostgresQuery {
@@ -214,35 +214,48 @@ function detachListener(
 
 // The tag travels with the SQL through query observers. Name only parameterized
 // reads explicitly opted in by their author, and only on a real checked-out pg client.
-// PostgreSQL chooses custom vs generic plans. Every execution still binds fresh values.
+// Only statement definitions are retained. Every execution binds fresh values.
 const reusableReadTag = ' /* reuse-read-plan */ ';
+const priorityReadTag = '/* priority-read */ ';
 const readStart = /^(WITH [a-z_]+ AS (?:MATERIALIZED )?\(|SELECT )/u;
-export function reusableRead(sql: string): string {
+export function reusableRead(sql: string, priority = false): string {
   // Only mark the opening of our static CTEs and SELECT lists, never a literal.
-  return sql.replace(readStart, '$1' + reusableReadTag);
+  return sql.replace(readStart, '$1' + reusableReadTag + (priority ? priorityReadTag : ''));
 }
 export function isReusableRead(sql: string): boolean {
   const start = readStart.exec(sql);
   return start !== null && sql.startsWith(reusableReadTag, start[0].length);
 }
 
+const maxReadPlans = 24;
+const clientPlans = new WeakMap<ClientBase, { names: Map<string, string>; reserved: number }>();
+
+/** Use on a new connection only. Never evict statements known to the driver's protocol cache. */
+export function reserveReadPlans(client: ClientBase, count: number): void {
+  if (clientPlans.has(client) || !Number.isInteger(count) || count < 0 || count > maxReadPlans) {
+    fail('POSTGRES_READ_PLAN_RESERVE_INVALID');
+  }
+  clientPlans.set(client, {names: new Map(), reserved: count});
+}
+
 function statementFor(client: Client, text: string): string | { name: string; text: string } {
   let plans = clientPlans.get(client);
   if (!plans) {
-    plans = new Map();
+    plans = {names: new Map(), reserved: 0};
     clientPlans.set(client, plans);
   }
-  let name = plans.get(text);
+  let name = plans.names.get(text);
   if (!name) {
-    // Many combinations of optional filters can share one connection. Continue
-    // with the unnamed statement when its fixed budget has been used.
-    if (plans.size >= 24) return text;
+    const priority = plans.reserved > 0 && text.startsWith(
+      reusableReadTag + priorityReadTag, readStart.exec(text)?.[0].length,
+    );
+    if (plans.names.size >= maxReadPlans - (priority ? 0 : plans.reserved)) return text;
+    if (priority) plans.reserved--;
     name = 'read_' + createHash('sha256').update(text).digest('hex').slice(0, 40);
-    plans.set(text, name);
+    plans.names.set(text, name);
   }
   return { name, text };
 }
-const clientPlans = new WeakMap<Client, Map<string, string>>();
 
 function guardQuery<T>(target: T): T {
   // Preserve this dynamic adapter's pass-through for absent/non-query targets.

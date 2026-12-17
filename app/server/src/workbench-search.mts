@@ -14,7 +14,7 @@ import {sourceGroupOriginBindingSql,GROUP_REF_SQL,validGroupSql} from './workben
 import {supplementMaterialsSql,SUPPLEMENT_RESOLUTION_SQL} from './workbench-supplement-follow-up.mjs';
 import {ticketPredicateP2016} from './p2-016-ticket-query.mjs';
 import {failP2016,cursorTimestampP2016,uuidP2016,limitP2016,publicP2016,transactionP2016} from './p2-016-domain-contracts.mjs';
-import {normalizeSearchCriteria,searchCriteriaKey} from '../../../shared/workbench-search-contracts.mjs';
+import {hasSearchCriteria,normalizeSearchCriteria,searchCriteriaKey} from '../../../shared/workbench-search-contracts.mjs';
 import type {WorkbenchSearchCriteria,WorkbenchSearchStatus,WorkbenchSearchRequest,WorkbenchSearchPage} from '../../../contracts/workbench_search_contracts.js';
 import {FOLLOW_UP_ACTIVE_SQL} from './workbench-follow-up-schedules.mjs';
 import {manualReportsSchemaReady} from './workbench-manual-reports.mjs';
@@ -48,6 +48,22 @@ export function searchCursorFields(raw:unknown):Cursor{
   return {v:1,binding:c.binding,criteria:c.criteria,from:cursorTimestampP2016(c.from),until:cursorTimestampP2016(c.until),at:cursorTimestampP2016(c.at),
    order_group:c.order_group,kind:c.kind,id:uuidP2016(c.id)};
 }
+// Two common first pages, each with one candidate query and one nonempty
+// final proof. Keep custom dates, extra filters and cursor plans adaptive.
+function commonRecentSearch(c: WorkbenchSearchCriteria): boolean {
+ return c.range==='recent' && c.scope==='team'
+  && ((c.column==='all' && c.q!=='') || (c.column==='handled' && c.q===''))
+  && !hasSearchCriteria({...c,q:''});
+}
+
+async function preferGenericPlan(tx: PostgresTransaction): Promise<boolean> {
+ // Respect an explicit session policy. The local change is unwound even if
+ // the next statement fails and the transaction must be rolled back.
+ const result=await tx.query(`SELECT pg_catalog.set_config('plan_cache_mode','force_generic_plan',true)
+   WHERE pg_catalog.current_setting('plan_cache_mode')='auto'`);
+ return result.rowCount===1;
+}
+
 export function createWorkbenchSearch({pool,query,cards,enabled=false,localTestProfile=false,features,currentSessionPredicate}:Options):WorkbenchSearchPort{
  if(typeof enabled!=='boolean')failP2016('FLAG_INVALID',503);
  const secret=randomBytes(32),rates=new Map<string,{started:number;count:number}>();let busy=false;
@@ -372,6 +388,7 @@ export function createWorkbenchSearch({pool,query,cards,enabled=false,localTestP
    finally{busy=false;}
   });
   async function runSearch(){
+   const priority=cursor===null && commonRecentSearch(c);
    const prepared=await transactionP2016(pool,async tx=>{
     await tx.query('SET TRANSACTION READ ONLY');
     // Selection and hydration share one snapshot. The independent final transaction still checks current READ.
@@ -418,8 +435,10 @@ export function createWorkbenchSearch({pool,query,cards,enabled=false,localTestP
     const keyset=cursor?{atParam:pagePb.add(cursor.at,'timestamp without time zone'),groupParam:pagePb.add(cursor.order_group,'integer'),kindParam:pagePb.add(cursor.kind,'text'),idParam:pagePb.add(cursor.id,'uuid')}:undefined;
     const pageRelation=sql({...baseOpts,pb:pagePb,keyLimitParam:limitParam,...(keyset?{keyset}:{})});
     const keysetWhere=keyset?`\n     WHERE (order_group,order_at,kind,id)<(${keyset.groupParam},${keyset.atParam},${keyset.kindParam},${keyset.idParam})`:'';
+    const restorePlan=priority && await preferGenericPlan(tx);
     const result=await tx.query<SearchRow>(reusableRead(pageRelation+` SELECT kind,id::text,intake_id::text,to_char(order_at,'YYYY-MM-DD HH24:MI:SS') AS order_at,order_group,encode(sha256(convert_to(to_jsonb(matched)::text,'UTF8')),'hex') AS safety_signature FROM matched${keysetWhere}
-     ORDER BY matched.order_group DESC,matched.order_at DESC,matched.kind DESC,matched.id DESC LIMIT ${limitParam}`),pagePb.values);
+     ORDER BY matched.order_group DESC,matched.order_at DESC,matched.kind DESC,matched.id DESC LIMIT ${limitParam}`,priority),pagePb.values);
+    if(restorePlan)await tx.query("SELECT pg_catalog.set_config('plan_cache_mode','auto',true)");
     const selected=result.rows.slice(0,limit);
     keys=cursor?[cursor,...selected]:selected;
     const hydrated=await cards.readSearchCards(tx,p,clock,selected);
@@ -470,7 +489,10 @@ export function createWorkbenchSearch({pool,query,cards,enabled=false,localTestP
        ?`COALESCE((SELECT jsonb_agg(jsonb_build_object('kind',m.kind,'id',m.id::text,'safety_signature',encode(sha256(convert_to(to_jsonb(m)::text,'UTF8')),'hex')))
            FROM matched m WHERE (m.kind||':'||m.id::text)=ANY(${selectedPairsParam})),'[]'::jsonb) AS items`
        :`'[]'::jsonb AS items`);
-    const proof=(await tx.query<SearchProof>(reusableRead(withFinalStatementClock(finalSql)),finalValues)).rows[0];
+    const priorityProof=priority && prepared.selected.length>0;
+    if(priorityProof)await preferGenericPlan(tx);
+    // Keep this as the final statement. COMMIT or ROLLBACK restores the mode.
+    const proof=(await tx.query<SearchProof>(reusableRead(withFinalStatementClock(finalSql),priorityProof),finalValues)).rows[0];
     if(proof?.session_valid!==true)throw new WorkbenchError(WORKBENCH_ERROR_CODES.unauthenticated,401);
     if(proof.scope_valid!==true)failP2016('CURSOR_INVALID');
     if(!proof.anchor_valid)failP2016('CURSOR_INVALID');
