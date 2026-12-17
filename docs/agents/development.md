@@ -10,19 +10,7 @@
 
 `AGENTS.md`、`README.md`、`docs/architecture_baseline_status.md` 和 Accepted ADR 共同构成 V1.4 执行基线。冲突时必须先修正文档或新增 ADR，再实现代码。
 
-上一阶段结论固定为：
-
-```text
-P1 / P1-012 / DONE / GO
-```
-
-当前阶段状态固定为：
-
-```text
-P2 / P2-012 / DONE / P2-G2 READY_FOR_LIVE_E2E
-```
-
-阶段历史和具名批准见[基线与交接](baseline-history.md)。业务状态仍以[架构基线](../architecture_baseline_status.md)、`plans/current_phase.json` 和对应原始 Evidence 为准。
+从[基线与交接](baseline-history.md)追溯历史结论。当前任务读对应 Issue 和依赖，阶段状态核对 [current_phase.json](../../plans/current_phase.json) 与原始 Evidence。已合并、已部署、现场获准是三个独立判断。
 
 ## 2. 长期事实源
 
@@ -189,9 +177,10 @@ phase3/unified-operations
 
 ## 9. 每个任务的完成标准
 
-每个任务默认说明改动、实际验证、结果与未执行范围、已知限制、回退或关闭方式。按实际影响补充：输入/输出与 Schema/Contract、数据库与迁移安全、相关 Unit/Contract/Integration、安全/隐私、资源上限、Feature Flag、必要 Evidence、关联 Issue/Backlog。UI 文案等小改动不机械填全部栏目；没有关联 Issue 时不为套表新建票。
+以本次行为和实际验证为准。按影响说明合同与 Schema、数据迁移与恢复、隐私、资源上限、开关和关联 Issue。纯记录更新按差异验收。
 
-以适用合同和实际验证完成为准。保留当前身份、权限、事务、并发、幂等、内部隔离和 UNKNOWN/原 UUID 恢复底线；范围外问题记录后另行处理。纯记录后继不自动生成业务候选或重复完整验收。
+- 等待、重放或再次读取时，按原用途复核当前会话、对象权限和材料有效期。权限拒绝、暂态失败、提交结果未知分别核对最终状态和回执。参见[值班人员的操作结果判断](../runbooks/human-workbench-runtime.md#值班人员的操作结果判断)。
+- 状态变化、事件和通知意图保持原事务边界。重复请求核对原 UUID 和原正文，投递前按当前资格终检。内部备注与公开摘要独立验证。
 
 ## 10. 禁止行为
 

@@ -4,23 +4,17 @@
 
 ## 普通 PR
 
-先说明本次影响，用 `pr-plan.mjs --base <base> --head <head>` 读取真实差异，按类别说明所选与 NOT_SELECTED。默认 head 为 HEAD，本地必须显式提供有效 base；PR 使用事件完整 base/head。重命名双方、删除、多模块和未知生产路径均纳入；坏 base/profile/入口、应执行空集失败。新增业务入口仍登记路由，不能只改策略绕开库存保护。
+用 [pr-plan](../../tools/ts-migration/pr-plan.mts) 读取真实差异。先用 `npm.cmd run migration:tools` 准备缺少的工具，再核对 `base` 与当前检出的 `head`，PR 使用事件完整 SHA。本地运行 `node .build/tools/pr-plan.mjs --base <base> --head <head> --check-docs --out <plan.json>`。未提交改动另查工作区和暂存区。`--run` 要求干净检出，按实际提交重算计划。
 
-文档路径只准备严格工具和文档检查，不做应用构建、PG、浏览器或媒体准备。代码/策略路径执行 strict、一次统一应用构建、相关工具/业务与制品校验；PG、浏览器、PyYAML、ffmpeg 从选中入口推导，工具/构建特殊依赖显式登记。构建后用 `runSelection` API 执行去重并集，避免 run-tests CLI 再构建；host、flags、超时、隔离和清理合同保持。Windows 原生由桌面边界或入口需求追加。CI 汇总必须确认计划及所选路径成功；意外跳过、取消、未完成、失败均拒绝。
+| 计划 | 交付条件 |
+| --- | --- |
+| 仅 `docs` | 检查变更文档链接和指令预算。无需应用构建。 |
+| 代码或 `policy` | 一次 `npm.cmd run migration:build`，再执行 `node .build/tools/gate.mjs types`。按[现有工作流](../../.github/actions/pr-check/action.yml)用同一计划的 `--run --report-dir <目录>` 跑去重后的测试及工具，完成对应专项检查，最后执行 `node .build/tools/verify-artifact.mjs` 并释放自有资源。 |
+| Windows 任务 | 以[工作流](../../.github/workflows/types-migration.yml)选中的原生、登录图形和打包步骤为准。发布前在 Win10、Win11 目标机分别验收安装、启动、登录。Windows Server runner 的结果单列。 |
 
-策略中的 `gated` 按实际依赖筛选普通 PR 的单元测试、工具和原生步骤。修改测试本身、它加载的模块或夹具会选中该项。计划为每项记录 `GATED_SELECTED` 或 `GATED_NOT_SELECTED`、理由及命中的路径。设计规范等被测试读取的文档也可触发执行。`required` 入口禁止加入此表，手动 full/certify 沿原有选择执行。
+`AGENTS.md` 和本页会触发 `policy`。设计规范等被测试读取的文档也可能选中业务入口。按计划准备 PG、浏览器、PyYAML 或媒体工具。新增入口登记路由。核对所选任务、未选择原因及汇总，所选检查失败、取消、意外跳过或未执行时查明原因。历史保护沿 [SS009](../../.github/workflows/ss009-evidence-history.yml) 执行。手动 full 和两类 certify 保持各自合同。
 
-普通 PR 的 Linux 任务保留服务端、数据库与通用浏览器回归。每次 Windows 任务都执行桌面构建、原生集成及两个登录图形入口 `workbench-desktop-session.browser.test.mts` 和 `workbench-desktop-session.gpu.browser.test.mts`，并上传逐例和系统版本回执。桌面宿主、打包依赖或发布工作流变更时，另执行 `desktop:test` 与 `desktop:package`。发布前分别在 Win10、Win11 目标机验收安装、启动和登录。Windows Server runner 的结果单列。
-
-历史来源与差异保护仍由 SS009 单一 Linux PR job 执行。完整 current 回归为手动 full；当前严格 readiness 与固定历史证明分别为独立 workflow 的手动 certify，不自动运行或成为普通 PR 前置。
-
-TypeScript 迁移工作流的手动 `full` 和 `certify` 均在 `windows-latest` 上依次执行 `desktop:build`、`desktop:test` 和 `desktop:package`。Windows 任务失败、取消或跳过时，对应模式的最终汇总均失败。
-
-下文“预检后执行严格 ready”适用于固定历史复现和发布认证，不是普通迁移 PR 的日常要求。认证器、候选指纹、历史证据、SQL、业务状态、默认 Feature Flag 和生产授权保持原约束。P00 只创建 PR，不运行 full/certify、不自动合并或推进后续阶段；不修改分支保护或 ruleset。
-
-代码适用的本地顺序：`npm.cmd run migration:build` 一次；`node .build/tools/gate.mjs types`；执行计划和直接风险入口（仅需要时准备自有 loopback PG18）；相关工具检查；`node .build/tools/verify-artifact.mjs`；关闭自有资源。已编译工具直接调用 `.build/tools/`，避免 bootstrap/build 旧别名。纯文档用 `migration:tools` 后检查链接及指令预算。
-
-本地子集记录完整路径/数量；新 head 的 CI 结果独立报告。SQL、共享核心/宿主、身份、事务、通知和依赖按影响扩大。新增验证先说明具体风险、现有覆盖缺口及停止条件；旧编号、测试名、验收记录或重复评论不能单独扩大。适用检查通过且缺口关闭即停止扩验；用户明确要求可扩大。本次引入的失败本次修，范围外问题另记，不能以历史分类掩盖。目标变化先收口旧批次的实际执行/未执行，再绑定新范围。
+本次引入的缺陷直接修复并复验。新增验证针对具体风险和覆盖缺口，满足验收条件后收口。目标调整时先保存旧批次已测和未测结果。报告明确本地子集、当前提交 CI 和未覆盖项。
 
 ## 四类验证与测试生命周期
 
@@ -37,6 +31,10 @@ TypeScript 迁移工作流的手动 `full` 和 `certify` 均在 `windows-latest`
 
 ## 按风险选择已有验证入口
 
+异步测试以可观察的业务事件同步。比较同义请求时固定测试时钟，投递用数据库记录的到期时刻并核对尝试次数，跨标签截图前确认目标页可见。多次重跑通过只说明当次结果。见[本次复盘](../retrospectives/2026-12-17.md#回归与性能)。
+
+优化前定义主指标和退化边界。看板按日常并发下的接单、派发、处理和详情选优，另列检索、峰值、写入和空间。比较相同数据、默认计划、多轮冷热结果与业务等价性，记录每轮基线。用户调整选优目标时保留旧预算的实测结论。见 [ADR-0066](../../adr/0066_workbench_read_indexes_and_yxx_scope_v4.md)。
+
 查询或媒体性能改动，复用相关真实 PG/HTTP 测试，在相同装配下比较不同卡片数或文件大小的实际 SQL 次数与耗时；数量断言、端到端时延及资源采样分别记录。夹具准备后的首次请求、预热请求与云端测量各按实际口径报告；数据和既有入口见[性能复盘](../retrospectives/2026-10-29.md#r29-02)。
 
 工作台控件变更沿[共享真实交互辅助](../../tests/helpers/heroui-workbench-controls.mts)，相关入口覆盖可用性、稳定/遮挡、焦点及折叠区域；[已注册回归](../../tests/workbench-detail-restructure.browser.test.mts)提供移动/遮挡的负向与正向证明。修复共用辅助后搜索全部调用方，包括[完整 H5 流程](../../tests/yxx-h5-flow.integration.test.mts)，保留原业务、权限、原 UUID 和资源清理断言。
@@ -45,9 +43,7 @@ Electron 下载、认证跳转或窗口边界改动还运行 `package.json` 的�
 
 ## 指令与复盘文档检查
 
-若尚未准备工具且不需要完整构建，先用 `npm.cmd run migration:tools` 准备既有严格工具。已经构建则直接运行 `npm.cmd run docs:agents:check` 和 `node --test .build/tools/check-agent-docs.test.mjs`，同一批检查不再次 bootstrap。普通 PR 在现有构建与类型步骤后运行这两项，不新增工作流，不改变手动 full/certify。
-
-文档检查验证根 AGENTS 的本项目 8 KiB 预算与适用本地 Markdown 路径/锚点；不探测外部网络，不能证明合同覆盖或现场就绪。8 KiB 是本项目预算。
+已编译后可直接运行 `npm.cmd run docs:agents:check` 和 `node --test .build/tools/check-agent-docs.test.mjs`。检查器覆盖根 AGENTS 的项目预算（8 KiB）、指令和复盘目录、[导航](README.md)直接引用的通用提示词及计划中变更的 Markdown 文件。它检查本地路径和锚点，业务语义与外部链接另行核对。
 
 ## 历史复现与认证
 

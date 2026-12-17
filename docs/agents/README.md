@@ -1,19 +1,30 @@
 # Agent 文档导航
 
-根 [AGENTS.md](../../AGENTS.md) 只保留跨任务边界和触发指针。本目录按实际任务读取，不要求每次加载所有文件。
+[根指令](../../AGENTS.md)给出默认工作方式。按任务选入口，遇到具体合同再追到实现或原始证据。
 
-当前从[人工首版范围](../../plans/mvp-release-simplification/README.md)和[风险驱动验证](validation.md)进入；历史执行过程只在具体交接/认证/证据问题触发时读取。[ADR-0053](../../adr/0053_mvp_delivery_and_test_policy.md) 是本次前向默认规则。
+## 可复用提示词
 
-| 任务 | 入口 | 主要内容 |
+| 目的 | 可直接使用的模板 | 验收重点 |
 | --- | --- | --- |
-| 领域探索、写票、接口变更 | [domain.md](domain.md) | CONTEXT、Accepted ADR、Conversation Center 前置、工作台/API 导航 |
-| Issue 发布与领取 | [issue-tracker.md](issue-tracker.md)、[triage-labels.md](triage-labels.md) | 授权、依赖 frontier、状态与标签 |
-| 业务实现与装配 | [development.md](development.md) | 唯一核心、阶段、隐私、2C4G、Lane、Gate、按影响完成 |
-| TypeScript 与检查 | [validation.md](validation.md) | 差异计划、单构建、风险/停止条件、候选验收、full/certify 与历史复现 |
-| 长任务调试与交付 | [session-operations.md](session-operations.md) | 实际装配诊断、来源身份、凭据、单写者、异步测试、工具输出、发布预检与清理 |
-| 阶段或历史交接 | [baseline-history.md](baseline-history.md) | 原阶段快照、具名证据、r7 与历史适用范围 |
-| 历史身份与审查收口 | [历史审查规范](../../.github/review/README.md) | 权威 SHA、真实祖先、审核快照、严格 ready 的适用范围 |
-| 回顾已发生的错误 | [复盘索引](../retrospectives/README.md) | 事故、证据、已补防线及尚未实施事项 |
-| 修改指令本身 | [本次拆分映射](refactor-20261016.md) | 原条款去向、官方依据、兼容点与验证范围 |
+| 读项目、评估风险、交接 | [接手](../../prompts/agent_bootstrap_prompt.md) | 当前对象、优先级和可执行范围 |
+| 修复或交付 | [实施](../../prompts/implement_phase_prompt.md) | 用户可见结果与回归证据 |
+| 找缺陷或复审 | [审查](../../prompts/code_review_prompt.md) | 当前差异、触发条件与影响 |
+| 设计或补充验证 | [测试](../../prompts/test_generation_prompt.md) | 用例能发现目标回归 |
 
-规则只在对应权威入口维护。状态读取实际计划/Issue/Evidence，命令读取 `package.json` 与工作流，测试集合读取 `test-routing.json`；本索引不缓存计数或批准。
+模板可直接引用当前请求。只在有帮助时补充目标用户、已知现象、交付物、验收条件和授权边界。带版本的设计卡、P2 专项提示及现场手册仅用于对应任务。分诊模型的 JSON 输出合同独立维护。
+
+## 按影响查证
+
+| 任务 | 权威入口 |
+| --- | --- |
+| 业务、接口或写票 | [领域与合同](domain.md) · [架构基线](../architecture_baseline_status.md) · [工作台 API](../api/README.md) |
+| Issue 发布、领取和收口 | [任务状态与依赖](issue-tracker.md) · [标签](triage-labels.md) |
+| 代码、Schema、跨层装配、集成或资源 | [开发边界与交付](development.md) · [TypeScript 约定](../../adr/0026_typescript_strict_incremental_migration.md) |
+| PC 界面与桌面宿主 | [设计系统](../ui/design-system.md) · [登录、安装与设备验证](desktop-login.md) |
+| 构建、测试与认证 | [验证规则](validation.md) · [路径策略](../../plans/testing-policy.json) · [迁移执行入口](../../plans/typescript-migration/README.md) |
+| 排错、并行、合并与清理 | [会话运行与交付](session-operations.md) · [历史身份审查](../../.github/review/README.md) |
+| 发布、备份、恢复与回退 | [人工工作台运行手册](../runbooks/human-workbench-runtime.md#发布前只读预检与失败后续作) |
+| 旧计数、阶段交接与现场批准 | [历史适用范围](baseline-history.md)及对应原始证据 |
+| 复盘或调整指令 | [复盘索引](../retrospectives/README.md) · [本轮取舍](../retrospectives/2026-12-17.md#指令与工作流审查) · [首次拆分映射](refactor-20261016.md) |
+
+重复出现的项目经验放入对应主题。能通过程序判断的错误优先接入现有检查，审查者集中判断跨层语义。
