@@ -68,7 +68,11 @@ export function checkAgentDocs(root: string, changed: readonly string[] = []): A
     if (/\.md$/iu.test(file) && existsSync(file) && !files.includes(file)) files.push(file);
   }
   const cache = new Map<string, DocumentFacts>();
-  for (const file of files) {
+  const index = path.join(base, 'docs', 'agents', 'README.md');
+  const prompts = path.join(base, 'prompts');
+  // Only the index selects reusable prompts. Versioned task records stay outside this traversal.
+  const pending = new Set(files);
+  for (const file of pending) {
     let text: string;
     try {
       if (!inside(base, realpathSync(file))) { add(file, 'DOC_OUTSIDE_REPOSITORY'); continue; }
@@ -92,6 +96,7 @@ export function checkAgentDocs(root: string, changed: readonly string[] = []): A
       if (!existsSync(target)) { add(file, 'LOCAL_LINK_MISSING', raw); continue; }
       try {
         if (!inside(base, realpathSync(target))) { add(file, 'LOCAL_LINK_OUTSIDE_REPOSITORY', raw); continue; }
+        if (file === index && path.dirname(target) === prompts && /\.md$/iu.test(target)) pending.add(target);
         if (fragment && /\.md$/iu.test(target)) {
           const targetFacts = cache.get(target) ?? documentFacts(readFileSync(target, 'utf8'));
           cache.set(target, targetFacts);

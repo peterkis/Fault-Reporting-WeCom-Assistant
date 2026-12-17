@@ -30,6 +30,18 @@ test('a missing local document is reported at its referring file', () => fixture
   assert.deepEqual(checkAgentDocs(root), [{file: 'docs/retrospectives/one/README.md', code: 'LOCAL_LINK_MISSING', target: 'missing.md'}]);
 }));
 
+test('check prompts linked from the agent index even when only the destination changes', () => fixture((root, write) => {
+  write('docs/agents/README.md', '[implementation](../../prompts/implement_phase_prompt.md)\n');
+  write('prompts/implement_phase_prompt.md', '[contract](../docs/runtime.md#old)\n');
+  write('prompts/old-card.md', '[archived](gone.md)\n');
+  write('docs/runtime.md', '# New\n');
+  assert.deepEqual(checkAgentDocs(root, ['docs/runtime.md']), [
+    {file: 'prompts/implement_phase_prompt.md', code: 'LOCAL_ANCHOR_MISSING', target: '../docs/runtime.md#old'},
+  ]);
+  write('docs/runtime.md', '# Old\n');
+  assert.deepEqual(checkAgentDocs(root), []);
+}));
+
 test('an existing document with a stale fragment fails while its valid link remains accepted', () => fixture((root, write) => {
   write('AGENTS.md', '[good](docs/agents/rules.md#rules)\n[stale](docs/agents/rules.md#removed)\n');
   write('docs/agents/rules.md', '# Rules\n');
