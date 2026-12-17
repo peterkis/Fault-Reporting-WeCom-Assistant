@@ -3,13 +3,13 @@ import {adaptWeComSdkFrame} from '../app/server/src/p1-002-wecom-sdk-adapter.mjs
 import {createServiceIntakeProcessor} from '../app/server/src/p1-004-service-intake.mjs';
 import {formatEpochMsToShanghaiLocal} from '../app/server/src/platform/time-contract.mjs';
 import {insertClosureRecord,normalizeClosureInput} from '../app/server/src/service-closure-records.mjs';
-import {test} from 'node:test';
+import {after,before,test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import {createYxxSelfServiceOrchestrator} from '../app/server/src/yxx-self-service-orchestrator.mjs';
-import {withWeb01Fixture,seedWeb01NoConversationIntake} from './helpers/web01-workbench-fixture.mjs';
-import {seedPersistedIntake} from './helpers/p2-015-postgres-harness.mjs';
+import {createWeb01SchemaTemplate,withWeb01Fixture as isolatedWeb01,seedWeb01NoConversationIntake} from './helpers/web01-workbench-fixture.mjs';
+import {assertNoP2015Residual,seedPersistedIntake} from './helpers/p2-015-postgres-harness.mjs';
 import {createP2G1InboundProjectionCoordinator,P2_G1_PROJECTION_STREAMS} from '../app/server/src/p2-g1-inbound-projection-coordinator.mjs';
 import {createConversationControlService,createPilotConversationControlAuthorization} from '../app/server/src/p2-005-conversation-control.mjs';
 import {appendRealtimeEvent} from '../app/server/src/p2-003-realtime-event-log.mjs';
@@ -19,6 +19,17 @@ import {assertP2016Schema} from './helpers/p2-016-schema-assert.mjs';
 import {createDecisionStore} from '../app/server/src/p2-015-decision-store.mjs';
 import {createServiceIntakeDecisionPort} from '../app/server/src/p2-015-service-intake-decision-port.mjs';
 import {safeHash} from '../app/server/src/p2-015-domain-contracts.mjs';
+// Migrate the empty schema once. All seeds, mutations, real HTTP and
+// independent sessions still run against a fresh database for each case.
+let schemaTemplate;
+before(async()=>{schemaTemplate=await createWeb01SchemaTemplate();});
+after(async()=>{
+  await schemaTemplate?.close();
+  await assertNoP2015Residual({databaseUrl:process.env.PILOT_DATABASE_URL});
+});
+function withWeb01Fixture(run,options){
+  return isolatedWeb01(run,options,schemaTemplate);
+}
 test('WEB01 real HTTP: scope, duplicate review, natural-day completion range, keyset and protected static',async()=>{
   for(const partialSchemaOnly of [true,false])await withWeb01Fixture(async({origin,cookies,tickets,waiting,pool,principals,databaseUrl})=>{
     const get=(path,index=0)=>fetch(origin+path,{headers:{cookie:cookies[index]}});

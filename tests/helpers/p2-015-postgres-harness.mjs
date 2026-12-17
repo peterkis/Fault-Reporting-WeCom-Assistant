@@ -20,7 +20,51 @@ const migrations = [
 
 function app(purpose) { const value = `p2_015_${purpose}_${RUN}`.slice(0, 63); applicationNames.add(value); return value; }
 
-export async function withP2015IsolatedDatabase({ databaseUrl, purpose, namePrefix = process.env.TICKET_TEST_DB_PREFIX ?? 'p2_015_', max = 4, run }) {
+export async function withP2015IsolatedDatabase(options) {
+  return withDatabase(options, 'template0');
+}
+
+// Only a freshly migrated database owned here can be a template. Callers
+// receive a clone function, never a template name or a writable connection.
+export async function createP2015SchemaTemplate(databaseUrl, migrate) {
+  const {connection,databaseUrl:fixtureUrl}=loopbackFixtureTarget(databaseUrl);
+  const name = 'p2_015_schema_' + randomUUID().replaceAll('-', '_');
+  const admin = createPostgresPool({...connection, max:1, connectionTimeoutMillis:5_000, application_name:app('schema')});
+  let created=false;
+  async function close(){
+    try {
+      if(created){
+        await admin.query(`DROP DATABASE "${name}"`);
+        created=false;
+      }
+    } finally { await admin.end(); }
+  }
+  try {
+    await admin.query(`CREATE DATABASE "${name}" TEMPLATE template0`);
+    created=true;
+    databases.add(name);
+    const isolated=new URL(fixtureUrl);
+    isolated.pathname='/'+name;
+    await withFixtureMigrations(isolated.href,()=>migrate(isolated.href));
+    await admin.query(`ALTER DATABASE "${name}" ALLOW_CONNECTIONS false`);
+    // Driver shutdown can precede the backend's final disconnect.
+    for(let attempt=0;attempt<40;attempt++){
+      const remaining=await admin.query('SELECT 1 FROM pg_stat_activity WHERE datname=$1',[name]);
+      if(!remaining.rowCount)return {close,clone(options){
+        assert.ok(created);
+        assert.equal(options.databaseUrl,databaseUrl);
+        return withDatabase(options,`"${name}"`);
+      }};
+      await new Promise(resolve=>setTimeout(resolve,25));
+    }
+    throw Error('SCHEMA_TEMPLATE_STILL_CONNECTED');
+  } catch(error){
+    try {await close();} catch(cleanup){throw new AggregateError([error,cleanup]);}
+    throw error;
+  }
+}
+
+async function withDatabase({ databaseUrl, purpose, namePrefix = process.env.TICKET_TEST_DB_PREFIX ?? 'p2_015_', max = 4, run }, template) {
   assert.equal(typeof databaseUrl, 'string'); assert.match(purpose, /^[a-z0-9]{1,12}$/u);
   assert.ok(Number.isInteger(max) && max >= 1 && max <= 4);
   assert.ok(['p2_015_', 'ticket_card42b_s5_', 'ticket_card42b_s2a_', 'ticket_card42b_s2b1_', 'ticket_card42b_s2b2_', 'ticket_card42b_s2b3_', 'ticket_card42b_s2b4_', 'ticket_card42b_s2b5_', 'ticket_card42b_s4_'].includes(namePrefix));
@@ -31,7 +75,7 @@ export async function withP2015IsolatedDatabase({ databaseUrl, purpose, namePref
   let created = false;
   let pool; let result; let runError; let cleanupError;
   try {
-    await admin.query(`CREATE DATABASE ${quoted} TEMPLATE template0`);
+    await admin.query(`CREATE DATABASE ${quoted} TEMPLATE ${template}`);
     created = true;
     databases.add(name);
     const isolated = new URL(fixtureUrl); isolated.pathname = `/${name}`;
