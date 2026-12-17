@@ -19,7 +19,15 @@ async function completionBrowser(context:T11Fixture,run:(browser:Browser,capture
   try{
     browser=await launchSystemBrowser({url:context.origin+'/workbench/app/items/ticket/'+ticket.ticket.id+(page?'?detail=page':''),width,height:1080,cookies:[{...cookie,url:cookie.url as string}]});assert.ok(browser);
     await browser.command('Page.enable');await browser.waitFor("Boolean(document.querySelector('#detail-title'))");
-    const active=browser,capture=async(name:string)=>{const pixels=Buffer.from(await active.screenshot(),'base64'),file=join(directory,name);await writeFile(file,pixels);screenshots.push({file,width:pixels.readUInt32BE(16),height:pixels.readUInt32BE(20),sha256:createHash('sha256').update(pixels).digest('hex')});};
+    const active=browser,capture=async(name:string)=>{
+      // A peer tab may still be active after the cross-tab assertions. Chrome
+      // needs a visible surface to capture the original window.
+      await active.command('Page.bringToFront');
+      await active.waitFor("document.visibilityState==='visible'");
+      const pixels=Buffer.from(await active.screenshot(),'base64'),file=join(directory,name);
+      await writeFile(file,pixels);
+      screenshots.push({file,width:pixels.readUInt32BE(16),height:pixels.readUInt32BE(20),sha256:createHash('sha256').update(pixels).digest('hex')});
+    };
     await run(browser,capture);
     console.log('WEB01_BROWSER '+JSON.stringify({api:'REAL_LOOPBACK_HTTP_PG',staff_completion:true,screenshots}));
   }catch(failure){error=failure;try{if(browser){await writeFile(join(directory,'failure.png'),Buffer.from(await browser.screenshot(),'base64'));await writeFile(join(directory,'failure.json'),JSON.stringify(await browser.evaluate('({text:document.body.innerText,commands:globalThis.__t11Commands})')));}}catch(diagnosticFailure){error=new AggregateError([error,diagnosticFailure],'BROWSER_FAILURE_DIAGNOSTICS');}}

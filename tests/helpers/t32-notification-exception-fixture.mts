@@ -54,6 +54,7 @@ export async function seedN3SessionProfile(f:T32Fixture,sessionId:string,name='æ
 }
 /** N2/S11: six real queue rows, with synthetic providers and the existing append/binding path. */
 export async function seedCard21Exceptions(f:T32Fixture){
+  type PendingAttempt={due:string;attempt_count:number};
   const session=await seedT32SessionExceptions(f,2),deliveryIds=[...session.deliveryIds];let calls=0;
   for(let index=0;index<4;index++){
     const ticket=f.tickets[index];assert.ok(ticket);
@@ -71,11 +72,20 @@ export async function seedCard21Exceptions(f:T32Fixture){
     });
     const id=result.delivery_ids[0];assert.ok(id);deliveryIds.push(id);
     const attempts=index%3+1;let attempt=0;
-    const worker=createCommunicationDeliveryWorker({pool:f.pool,enabled:true,sender:createCommunicationSenderPort(()=>{attempt++;calls++;return {outcome:attempt===attempts&&index%2?'UNKNOWN':'REJECTED_NOT_APPLIED',provider_message_id:null,error_code:'V212_SYNTHETIC_FAILURE',retryable:attempt<attempts};})});
+    const sender=createCommunicationSenderPort(()=>{
+      attempt++;calls++;
+      return {outcome:attempt===attempts&&index%2?'UNKNOWN':'REJECTED_NOT_APPLIED',provider_message_id:null,error_code:'V212_SYNTHETIC_FAILURE',retryable:attempt<attempts};
+    });
     for(let n=0;n<attempts;n++){
-      if(n)await f.pool.query('WITH stamp AS(SELECT platform.physical_epoch_ms()-1000 AS epoch) UPDATE communication.delivery SET next_attempt_epoch_ms=epoch,next_attempt_at=platform.local_from_epoch_ms(epoch) FROM stamp WHERE id=$1::uuid',[id]);
+      // Run each synthetic attempt at its persisted due time. The host clock
+      // can lag PostgreSQL even immediately after a successful commit.
+      const pending:PendingAttempt|undefined=(await f.pool.query<PendingAttempt>(`SELECT next_attempt_epoch_ms::text AS due,attempt_count
+        FROM communication.delivery WHERE id=$1::uuid AND status='PENDING'`,[id])).rows[0];
+      assert.ok(pending);assert.equal(pending.attempt_count,n);
+      const worker=createCommunicationDeliveryWorker({pool:f.pool,enabled:true,sender,nowEpochMs:()=>pending.due});
       assert.ok(await worker.deliver({deliveryId:id}));
     }
+    assert.equal(attempt,attempts);
   }
   return {deliveryIds,sessionId:session.sessionId,senderCalls:()=>session.senderCalls()+calls};
 }

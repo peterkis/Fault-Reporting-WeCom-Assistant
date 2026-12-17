@@ -186,13 +186,25 @@ export function createWorkbenchNotificationExceptions({pool,query,enabled=false,
   }
   async function list(authContext:unknown,url:URL):Promise<NotificationExceptionPage> {
     const rows:ExceptionRow[]=[];
-    const finalRead=()=>read(authContext,(tx,p)=>sourceDisplays(tx,p,authContext,rows));
+    // Incident visibility was decided at selection. Preserve that role/team
+    // snapshot for the same scope_current proof used by the uninterrupted read.
+    let incidentReader:WorkbenchPrincipal|undefined;
+    const finalRead=()=>read(authContext,(tx,p)=>{
+      if(incidentReader&&incidentReader.principal_id!==p.principal_id)failP2016('FORBIDDEN',403);
+      return sourceDisplays(tx,incidentReader??p,authContext,rows);
+    });
     return readBeforeTransient(finalRead,()=>read(authContext,async(tx,p)=>{
       const f=filters(url),scope=['ALL','INCIDENT'].includes(f.domain)?await incidentScope?.({authContext,tx})??null:null;
       f.scopeKey=JSON.stringify(scope);const pos=decode(f.cursor,p,f);
       if(['ALL','TICKET'].includes(f.domain))rows.push(...await ticketRows(tx,p,f,pos));
       if(['ALL','SESSION'].includes(f.domain))rows.push(...await sessionRows(tx,p,f,pos));
-      if(['ALL','INCIDENT'].includes(f.domain)){rows.push(...await incidentRows(tx,f,pos,scope,false));rows.push(...await incidentRows(tx,f,pos,scope,true));}
+      if(['ALL','INCIDENT'].includes(f.domain)){
+        for(const publication of [false,true]){
+          const selected=await incidentRows(tx,f,pos,scope,publication);
+          if(selected.length)incidentReader=p;
+          rows.push(...selected);
+        }
+      }
       const displays=await sourceDisplays(tx,p,authContext,rows);
       rows.sort((a,b)=>a.created_at===b.created_at?(a.delivery_id<b.delivery_id?1:a.delivery_id>b.delivery_id?-1:0):a.created_at<b.created_at?1:-1);
       const hasMore=rows.length>f.limit,items=rows.slice(0,f.limit).map(row=>project(row,p,displays.get(row.domain+'/'+row.parent_id))),last=items.at(-1);

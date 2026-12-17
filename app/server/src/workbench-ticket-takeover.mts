@@ -1,3 +1,4 @@
+import {readBeforeTransient} from './platform/transient-storage-failure.mjs';
 import {canAssignOriginalTicket,staffTeamMember} from './p2-016-ticket-query.mjs';
 import {requireSameParentIds} from './workbench-command-parents.mjs';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
@@ -61,18 +62,36 @@ export function createTicketTakeoverService({pool,query,controlService=null,enab
     });
   },
   async targets({authContext,ticketId,resolverTeamId=null}:{authContext:unknown;ticketId:unknown;resolverTeamId?:unknown}){
-    guardP2016(enabled);if(!await selfHandlingSchemaReady(pool))failP2016('ASSIGNMENT_UNAVAILABLE',503);
-    const selected=resolverTeamId===null?null:codeP2016(resolverTeamId);
-    return transactionP2016(pool,async transaction=>{
-      await transaction.query('SET TRANSACTION READ ONLY');const {ticket,principal}=await query.authorizedTicket({authContext,ticketId,transaction});
-      if(!principal.is_active||!principal.roles.some(role=>['ADMIN','DISPATCHER','HANDLER'].includes(role)))failP2016('FORBIDDEN',403);
-      const own=`FROM pilot_ticket.resolver_team rt WHERE rt.is_active AND EXISTS(SELECT 1 FROM pilot_ticket.pilot_team_member m WHERE m.team_id=rt.team_id AND m.principal_id=$1::uuid)`;
-      const groups=await transaction.query<{team_id:string;display_name:string}>(`SELECT rt.team_id,rt.display_name ${own} ORDER BY rt.team_id LIMIT 100`,[principal.principal_id]);
+    guardP2016(enabled);
+    const selection=()=>resolverTeamId===null?null:codeP2016(resolverTeamId);
+    const own=`FROM pilot_ticket.resolver_team rt WHERE rt.is_active AND EXISTS(SELECT 1 FROM pilot_ticket.pilot_team_member m WHERE m.team_id=rt.team_id AND m.principal_id=$1::uuid)`;
+    const authorize=async(transaction:PostgresTransaction)=>{
+      await transaction.query('SET TRANSACTION READ ONLY');
+      const current=await query.authorizedTicket({authContext,ticketId,transaction});
+      if(!current.principal.is_active||!current.principal.roles.some(role=>['ADMIN','DISPATCHER','HANDLER'].includes(role)))failP2016('FORBIDDEN',403);
+      return current;
+    };
+    const selectedTeam=async(transaction:PostgresTransaction,principal:WorkbenchPrincipal,selected:string|null)=>{
       const chosen=selected===null?null:(await transaction.query<{team_id:string;display_name:string}>(`SELECT rt.team_id,rt.display_name ${own} AND rt.team_id=$2`,[principal.principal_id,selected])).rows[0];
       if(selected!==null&&!chosen)failP2016('TARGET_INVALID',403);
-      const teams=chosen&&!groups.rows.some(row=>row.team_id===chosen.team_id)?[...groups.rows.slice(0,99),chosen].sort((a,b)=>a.team_id.localeCompare(b.team_id)):groups.rows;
-      const actions=await takeoverAllowedActions(transaction,principal,ticket,selected);
-      return publicP2016({resolver_teams:teams,resolver_team_id:selected,allowed_actions:actions});
+      return chosen;
+    };
+    // Recheck only current authority, even if the original failure was the migration probe.
+    const finalRead=()=>transactionP2016(pool,async transaction=>{
+      const {principal}=await authorize(transaction);
+      await selectedTeam(transaction,principal,selection());
+    });
+    return readBeforeTransient(finalRead,async()=>{
+      if(!await selfHandlingSchemaReady(pool))failP2016('ASSIGNMENT_UNAVAILABLE',503);
+      const selected=selection();
+      return transactionP2016(pool,async transaction=>{
+        const {ticket,principal}=await authorize(transaction);
+        const groups=await transaction.query<{team_id:string;display_name:string}>(`SELECT rt.team_id,rt.display_name ${own} ORDER BY rt.team_id LIMIT 100`,[principal.principal_id]);
+        const chosen=await selectedTeam(transaction,principal,selected);
+        const teams=chosen&&!groups.rows.some(row=>row.team_id===chosen.team_id)?[...groups.rows.slice(0,99),chosen].sort((a,b)=>a.team_id.localeCompare(b.team_id)):groups.rows;
+        const actions=await takeoverAllowedActions(transaction,principal,ticket,selected);
+        return publicP2016({resolver_teams:teams,resolver_team_id:selected,allowed_actions:actions});
+      });
     });
   },async perform({authContext,command:input}:{authContext:unknown;command:unknown}){
     guardP2016(enabled);const command=normalizeTicketTakeoverCommand(input);

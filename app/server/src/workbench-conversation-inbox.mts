@@ -19,6 +19,7 @@ interface SessionRow extends Identity {session_id:string;status:string;control_m
 interface InboxRow extends Identity {anchor_session_id:string;participant_label:string;department_label:string|null;latest_activity_at:string;waiting_since:string|null;matching_topic_count:number;unread_count:number;last_item:ConversationInboxEntry['last_item_preview'];sources:ConversationSourceBadge[];source_count:number;owner_count:number;mine_count:number;assigned_count:number;session_count:number;owner_name:string|null;has_delivery_exception:boolean}
 interface Cursor {v:2;binding:string;criteria:string;scope:string;at:string;anchor:string}
 type Params={sourceGroups:boolean;values:unknown[];add(value:unknown,cast?:string):string};
+type BuildRead=(p:WorkbenchPrincipal,params:Params)=>ReadQuery;
 interface ReadQuery {prefix:string;sql:string;anchor?:string;cursor?:string;scope?:true|'contact_sessions';cursorScope?:string}
 function invalid(code:string=WORKBENCH_ERROR_CODES.requestInvalid,status=400):never{throw new WorkbenchError(code,status);}
 function integer(v:string|null,fallback:number,max:number):number{if(v===null)return fallback;if(!/^[1-9][0-9]*$/u.test(v)||!Number.isSafeInteger(Number(v))||Number(v)>max)invalid();return Number(v);}
@@ -52,15 +53,15 @@ export function createConversationInbox({pool,authorization,enabled=false,identi
       return {v:2,binding:c.binding,criteria:c.criteria,scope:c.scope,at:assertLocalDateTime(c.at),anchor:uuidP2016(c.anchor)};
     }catch{invalid(WORKBENCH_ERROR_CODES.cursorInvalid);}
   }
-  async function read<T>(auth:WorkbenchAuthContext,body:(p:WorkbenchPrincipal,params:Params)=>ReadQuery,sessionId?:string):Promise<{rows:T[];principal:WorkbenchPrincipal;scope:string}>{
+  async function read<T>(auth:WorkbenchAuthContext,body:BuildRead,recheck?:string|BuildRead):Promise<{rows:T[];principal:WorkbenchPrincipal;scope:string}>{
     guard();
-    const currentRead=()=>select((p,params)=>({
+    const currentRead=()=>select(typeof recheck==='function'?recheck:(p,params)=>({
       prefix:relation(p,params),
-      anchor:sessionId===undefined?'TRUE':'EXISTS(SELECT 1 FROM eligible WHERE session_id='+params.add(uuidP2016(sessionId),'::text')+')',
+      anchor:recheck===undefined?'TRUE':'EXISTS(SELECT 1 FROM eligible WHERE session_id='+params.add(uuidP2016(recheck),'::text')+')',
       sql:'SELECT 1 WHERE FALSE',
     }));
     return readBeforeTransient(currentRead,()=>select(body));
-    function select(build:typeof body){return transactionP2016(pool,async tx=>{
+    function select(build:BuildRead){return transactionP2016(pool,async tx=>{
       await tx.query('SET TRANSACTION READ ONLY');await tx.query("SET LOCAL statement_timeout='2000ms'");
       const p=await authorization.resolvePrincipal(auth,{queryable:tx});if(!p)invalid(WORKBENCH_ERROR_CODES.forbidden,403);
       const sourceGroups=(await tx.query<{present:boolean}>("SELECT to_regclass('workbench.source_group_name') IS NOT NULL AS present")).rows[0]?.present===true;
@@ -158,7 +159,7 @@ export function createConversationInbox({pool,authorization,enabled=false,identi
   }
   async function inbox(auth:WorkbenchAuthContext,url:URL):Promise<ConversationInboxPage>{
     guard();const c=conversationInboxCriteria(url),includeWaiting=includeWaitingSince(url),cursor=decode(url.searchParams.get('cursor')),criteria=digest(c,'INBOX_FILTER_V1');
-    const result=await read<InboxRow>(auth,(p,v)=>{
+    function page(p:WorkbenchPrincipal,v:Params,proofOnly=false):ReadQuery{
       if(cursor&&(cursor.binding!==binding(auth,p)||cursor.criteria!==criteria))invalid(WORKBENCH_ERROR_CODES.cursorInvalid);
       const base=relation(p,v,c.state==='failed_delivery'),predicates=[c.state==='ended'?"status='ENDED'":"status<>'ENDED'"];
       if(c.state==='mine')predicates.push("assignment_status='ASSIGNED' AND assigned_principal_id=$1::text");
@@ -180,6 +181,10 @@ export function createConversationInbox({pool,authorization,enabled=false,identi
         FROM matched GROUP BY provider,channel_account_id,participant_key)`;
       let boundary='',valid='TRUE';if(cursor){const anchor=v.add(cursor.anchor),at=v.add(cursor.at);valid=`EXISTS(SELECT 1 FROM grouped WHERE anchor_session_id=${anchor} AND latest_activity_at=${at})`;
         boundary=` WHERE (g.latest_activity_at,g.provider,g.channel_account_id,g.participant_key)<(${at},(SELECT provider FROM grouped WHERE anchor_session_id=${anchor}),(SELECT channel_account_id FROM grouped WHERE anchor_session_id=${anchor}),(SELECT participant_key FROM grouped WHERE anchor_session_id=${anchor}))`;}
+      // A cancelled page still needs the same filtered contact anchor and readable scope.
+      // Stop before binding LIMIT or reading any page messages, receipts or deliveries.
+      const proof:ReadQuery={prefix:filtered,sql:'SELECT 1 WHERE FALSE',cursor:valid,scope:true,...(cursor?{cursorScope:cursor.scope}:{})};
+      if(proofOnly)return proof;
       const order=' ORDER BY g.latest_activity_at DESC,g.provider DESC,g.channel_account_id DESC,g.participant_key DESC';
       const prefix=filtered+`, page AS MATERIALIZED(SELECT g.* FROM grouped g ${boundary}${order} LIMIT ${v.add(c.limit+1)}),
         page_sessions AS MATERIALIZED(SELECT m.* FROM matched m JOIN page p USING(provider,channel_account_id,participant_key)),
@@ -202,8 +207,9 @@ export function createConversationInbox({pool,authorization,enabled=false,identi
         ARRAY(SELECT source FROM origins o WHERE (o.provider,o.channel_account_id,o.participant_key)=(g.provider,g.channel_account_id,g.participant_key) ORDER BY source::text LIMIT 8) AS sources
         FROM page g JOIN contact_waiting cw USING(provider,channel_account_id,participant_key)
         LEFT JOIN material m USING(provider,channel_account_id,participant_key) LEFT JOIN exceptions ex USING(provider,channel_account_id,participant_key)${order}`;
-      return {prefix,sql,cursor:valid,scope:true,...(cursor?{cursorScope:cursor.scope}:{})};
-    });
+      return {...proof,prefix,sql};
+    }
+    const result=await read<InboxRow>(auth,page,cursor?(p,v)=>page(p,v,true):undefined);
     const rows=result.rows.slice(0,c.limit),last=rows.at(-1);
     const items=rows.map((r):ConversationInboxEntry=>({contact_ref:conversationReference(key,'contact',r),participant_label:r.participant_label,department_label:r.department_label,anchor_session_id:r.anchor_session_id,
       matching_topic_count:r.matching_topic_count,latest_activity_at:assertLocalDateTime(r.latest_activity_at),last_item_preview:r.last_item,unread_count:r.unread_count,source_badges:r.sources,additional_source_count:Math.max(0,r.source_count-r.sources.length),
