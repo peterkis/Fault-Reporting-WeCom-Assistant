@@ -903,10 +903,10 @@ export function createWeb01WorkbenchQuery({pool,query,sourceGroups=null,workbenc
     return decorate(items,authContext,false,'search',true);
   }
   /** Card 29 L6: search results carry the same read-only service and stage timing as board cards. */
-  async function projectSearchItems(authContext:unknown,items:WorkbenchCard[],clock?:WorkbenchClock):Promise<WorkbenchCard[]>{
+  async function projectSearchItems(authContext:unknown,items:WorkbenchCard[],clock?:WorkbenchClock,readSourceStatement?:WorkbenchReadAccess['readSourceStatement']):Promise<WorkbenchCard[]>{
     if(!items.length)return items;
     const resolvedClock=clock??await readWorkbenchClock(pool);
-    return readWorkbenchCardProjections(pool,CARD_SQL,{authority:()=>scope(authContext),session:start=>sessionProof(authContext,start),clock:resolvedClock,searchRoute:item=>authorizedIdentity(authContext,item.kind,item.id),targetedCardsSql:targetedProjectionSql()},items,serviceCatalog,manualReportsEnabled);
+    return readWorkbenchCardProjections(pool,CARD_SQL,{authority:()=>scope(authContext),session:start=>sessionProof(authContext,start),clock:resolvedClock,searchRoute:item=>authorizedIdentity(authContext,item.kind,item.id),targetedCardsSql:targetedProjectionSql(),...(readSourceStatement?{readSourceStatement}:{})},items,serviceCatalog,manualReportsEnabled);
   }
   function verifyPageRead(authContext:unknown,keys:readonly {kind:string;id:string}[]=[]){
     const access={authority:()=>scope(authContext),session:(start:number)=>sessionProof(authContext,start)};

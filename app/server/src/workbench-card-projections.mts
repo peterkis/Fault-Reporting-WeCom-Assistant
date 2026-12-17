@@ -136,6 +136,7 @@ export function orderedHandledPageSql(pageKeysSql:string):string {
       FROM (${pageKeysSql}) page),'[]'::jsonb)`;
 }
 export interface WorkbenchReadAccess {
+  readSourceStatement?: <T>(read:(tx:PostgresTransaction)=>Promise<T>)=>Promise<T>;
   detailSource?:{sql:string;values:unknown[];value:DetailSource|null;reviewIds?:string[]};
   authority:()=>Promise<WorkbenchReadAuthority>;
   session?:(start:number)=>WorkbenchSessionPredicate;
@@ -306,7 +307,8 @@ export async function readWorkbenchCardProjections(pool:PostgresTransaction,auth
   const requested=JSON.stringify(items.map(({kind,id,intake_id})=>({kind,id,intake_id})));
   // Keep the same named source query when moving between the board and search.
   // Its final proof varies by route, so only reserve the fixed search variant.
-  const result=await pool.query<ProjectionRow>(reusableRead(projectionSql+' SELECT * FROM projected_sources',Boolean(access.targetedCardsSql)),[...currentAuthority.values,clock.nowEpoch,clock.nowLocal,requested,manualReportsEnabled]);
+  const readSource=access.readSourceStatement??(<T,>(read:(tx:PostgresTransaction)=>Promise<T>)=>read(pool));
+  const result=await readSource(tx=>tx.query<ProjectionRow>(reusableRead(projectionSql+' SELECT * FROM projected_sources',Boolean(access.targetedCardsSql)),[...currentAuthority.values,clock.nowEpoch,clock.nowLocal,requested,manualReportsEnabled]));
   await access.finalRouteCheck?.();
   await finalRouteCheck?.();
   const current=await access.authority(),session=access.session?.(10)??{sql:'TRUE',values:[]};
@@ -331,7 +333,7 @@ export async function readWorkbenchCardProjections(pool:PostgresTransaction,auth
   // (Codex 42A r1 H1), not the request-start clock used for selection.
   const recheckReason=!access.searchRoute&&items.some(item=>item.kind==='ticket'&&item.review_reason!==null);
   const reasonField=recheckReason?`,'review_reason',CASE WHEN c.kind='ticket' THEN (${ticketReviewReasonSql('c.id::uuid','selected.intake_id::uuid',FINAL_EPOCH_SQL,boundReader)}) END`:'';
-  const proof=(await pool.query<ProjectionProof>(reusableRead(finalCardReadSql(projectionSql+completedCte+`
+  const proof=(await readSource(tx=>tx.query<ProjectionProof>(reusableRead(finalCardReadSql(projectionSql+completedCte+`
     SELECT ${proofColumns(8,9,session.sql)},COALESCE((SELECT jsonb_agg(jsonb_build_object(
       'kind',c.kind,'id',c.id,'status',c.status,'safety_signature',c.safety_signature,'closure_evidence',selected.closure_evidence,'stage_entered_at',
       CASE WHEN state.new_status=c.status THEN to_char(state.created_at,'YYYY-MM-DD HH24:MI:SS') END${reasonField}))
@@ -339,7 +341,7 @@ export async function readWorkbenchCardProjections(pool:PostgresTransaction,auth
       LEFT JOIN LATERAL(SELECT e.new_status,e.created_at FROM pilot_ticket.ticket_event e
         WHERE c.kind='ticket' AND e.ticket_id=c.id::uuid AND e.old_status IS DISTINCT FROM e.new_status
         ORDER BY e.aggregate_version DESC,e.event_ordinal DESC LIMIT 1) state ON TRUE),'[]'::jsonb) AS items${countsSql}${detailSql}${reviewSourceSql}`),Boolean(access.searchRoute)),
-  [...current.values,requested,manualReportsEnabled,[...current.roles],[...current.teams],...session.values,...(counts?.values??[]),...(counts?[JSON.stringify(counts.expectedPage)]:[]),...(detail?.values??[]),...(detail?.reviewIds?[detail.reviewIds]:[])])).rows[0];
+  [...current.values,requested,manualReportsEnabled,[...current.roles],[...current.teams],...session.values,...(counts?.values??[]),...(counts?[JSON.stringify(counts.expectedPage)]:[]),...(detail?.values??[]),...(detail?.reviewIds?[detail.reviewIds]:[])]))).rows[0];
   checkReadProof(proof);
   if(detail?.reviewIds&&proof.review_source_valid!==true)failP2016('NOT_FOUND',404);
   const visible=new Map(proof.items.map(row=>[row.kind+':'+row.id,row]));

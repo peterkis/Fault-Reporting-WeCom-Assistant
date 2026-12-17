@@ -595,7 +595,7 @@ test('Card 42A: runtime mock execution verifies contiguous params and single pro
       assert.equal(originReads.length,empty?1:2,'selection and the nonempty final proof both use the origin binding');
       const optimized=criteria.q==='打印机' || (criteria.column==='handled' && criteria.range==='recent' && !criteria.closure_kind && !criteria.statuses.length);
       const policy=executed.filter(q=>q.sql.includes("set_config('plan_cache_mode'"));
-      assert.equal(policy.length,optimized?(empty?2:3):0);
+      assert.equal(policy.length,optimized?(empty?1:4):0);
       assert.equal(originReads.filter(q=>q.sql.includes('/* priority-read */')).length,optimized?originReads.length:0);
       assert.equal(executed.filter(q=>q.sql.includes('/* priority-read */')).length,(optimized?originReads.length:0)+(empty?0:3));
       if(optimized){
@@ -603,8 +603,15 @@ test('Card 42A: runtime mock execution verifies contiguous params and single pro
         assert.ok(selection && proof);
         const pageIndex=executed.indexOf(selection);
         assert.equal(executed[pageIndex-1],policy[0]);
-        assert.equal(executed[pageIndex+1],policy[1]);
-        if(!empty)assert.equal(executed[executed.indexOf(proof)-1],policy[2]);
+        if(!empty){
+          assert.ok(executed[pageIndex+1]?.sql.includes('AS card_signature FROM cards'));
+          for(const change of policy.slice(1,3)){
+            const i=executed.indexOf(change);
+            assert.ok(executed[i+1]?.sql.includes('projected_sources'));
+            assert.equal(executed[i+2]?.sql,'COMMIT');
+          }
+          assert.equal(executed[executed.indexOf(proof)-1],policy[3]);
+        }
         assert.equal(executed[executed.indexOf(proof)+1]?.sql,'COMMIT');
       }
       if(criteria.q==='打印机'){

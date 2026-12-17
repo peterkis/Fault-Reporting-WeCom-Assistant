@@ -397,7 +397,7 @@ test('Card 42A parity: board list/item, multi-page cursors, follow, reminders, s
         SELECT statement, generic_plans::int AS generic, custom_plans::int AS custom
         FROM pg_prepared_statements WHERE name LIKE 'read_%'`)).rows;
       for(let i=0;i<26;i++)await app.query(reusableRead(`SELECT $1::int + ${i} AS n`),[1]);
-      assert.equal((await plans()).length,17);
+      assert.equal((await plans()).length,16);
       let failProof=false;
       const observed=spyPool(app,async (sql,owner)=>{
         if(failProof && sql.includes('AS anchor_valid')) {
@@ -414,6 +414,7 @@ test('Card 42A parity: board list/item, multi-page cursors, follow, reminders, s
       const named=reserved.filter(p=>p.statement.includes('candidate_keys AS ('));
       assert.equal(named.length,2);
       assert.ok(named.every(p=>p.generic===1 && p.custom===0));
+      assert.ok(reserved.every(p=>p.generic===1 && p.custom===0));
       assert.equal((await lookup('no-match-'+extraTicket.ticket_no)).items.length,0);
       failProof=true;
       await assert.rejects(lookup(extraTicket.ticket_no),{status:503,code:'P2_016_ACTION_FAILED'});
@@ -427,6 +428,46 @@ test('Card 42A parity: board list/item, multi-page cursors, follow, reminders, s
       assert.ok(forced.every(p=>p.custom===1));
       assert.equal(app.totalCount,1);
     } finally {await app.end();}
+    // Change the extra match on another connection after selection. Neither
+    // its old membership nor the bounded proof can authorize a stale page.
+    const probeIds=(await f.pool.query<{id:string;title:string}>(`
+      SELECT id::text,title FROM pilot_ticket.ticket
+      WHERE status NOT IN ('RESOLVED','COMPLETED','DISMISSED')
+      ORDER BY date_trunc('second',updated_at) DESC,id DESC LIMIT 3`)).rows;
+    const [first,second,third]=probeIds;
+    assert.ok(first && second && third);
+    const word='tail'+randomUUID().slice(0,8);
+    const rename=(id:string,title:string)=>f.pool.query('UPDATE pilot_ticket.ticket SET title=$2 WHERE id=$1::uuid',[id,title]);
+    try {
+      for(const change of ['none','replace','last','selected'] as const){
+        for(const row of probeIds)await rename(row.id,word);
+        const checks:string[]=[];
+        const watched=spyPool(f.pool,async sql=>{
+          if(!sql.includes('AS anchor_valid'))return;
+          checks.push(sql);
+          if(checks.length===1 && change!=='none'){
+            await rename(second.id,second.title);
+            if(change==='last')await rename(third.id,third.title);
+          }
+          if(checks.length===2 && change==='selected')await rename(first.id,first.title);
+        });
+        const page=createPerfBoardReads(watched.pool,catalog).search.search({
+          authContext:adminAuth,request:{criteria:fullCriteria({q:word}),cursor:null,limit:1},
+        });
+        if(change==='selected')await assert.rejects(page,{status:400,code:'P2_016_CURSOR_INVALID'});
+        else {
+          const value=await page;
+          assert.deepEqual(value.items.map(item=>item.id),[first.id]);
+          assert.equal(Boolean(value.next_cursor),change!=='last');
+        }
+        assert.equal(checks.length,change==='none'?1:2);
+        assert.ok(checks[0]?.includes('FROM matched WHERE (order_group,order_at,kind,id)<'));
+        if(change!=='none')assert.ok(checks[1]?.includes('FROM more_matched WHERE'));
+        assert.ok(perfReadCount(watched.queries)<=PERF_BOARD_READ_LIMITS.search);
+      }
+    } finally {
+      for(const row of probeIds)await rename(row.id,row.title);
+    }
     const searchCases: WorkbenchSearchCriteria[] = [
       fullCriteria({column: 'all', range: 'recent', q: ''}),
       fullCriteria({column: 'pending', range: 'recent', q: '合成'}),

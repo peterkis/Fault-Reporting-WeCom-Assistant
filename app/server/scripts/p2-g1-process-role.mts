@@ -95,8 +95,9 @@ export function createAppPool(connectionString: string, retainSearchPlans: boole
     ...(retainSearchPlans ? {
       min: 1,
       idleTimeoutMillis: 60_000,
-      // Two page/proof pairs plus three shared card and source reads.
-      onConnect: client => reserveReadPlans(client, 7),
+      // Two pages, three final proofs (including the bounded text proof)
+      // and three shared card/source reads, within the existing cap of 24.
+      onConnect: client => reserveReadPlans(client, 8),
     } : {}),
   });
   // pg-pool has already removed the failed idle client. Never log its URL,

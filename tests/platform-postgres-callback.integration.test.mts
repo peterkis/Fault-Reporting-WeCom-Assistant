@@ -8,7 +8,7 @@ import { createAppPool } from '../app/server/scripts/p2-g1-process-role.mjs';
 const connectionString = process.env.PILOT_DATABASE_URL;
 if (!connectionString) throw new Error('POSTGRES_CALLBACK_TEST_DATABASE_REQUIRED');
 
-test('only the interactive APP keeps a warm connection and reserves seven of its 24 named reads', async () => {
+test('only the interactive APP keeps a warm connection and reserves eight of its 24 named reads', async () => {
   const app = createAppPool(connectionString, true);
   const other = createAppPool(connectionString, false);
   try {
@@ -27,7 +27,7 @@ test('only the interactive APP keeps a warm connection and reserves seven of its
       const rows = (await client.query<{statement:string}>(
         "SELECT statement FROM pg_prepared_statements WHERE name LIKE 'read_%'")).rows;
       assert.equal(rows.length, 24);
-      assert.equal(rows.filter(r=>r.statement.includes('/* priority-read */')).length, 7);
+      assert.equal(rows.filter(r=>r.statement.includes('/* priority-read */')).length, 8);
     } finally { client.release(true); }
     // min must not keep a damaged client or transfer its plan map to a fresh backend.
     assert.equal(app.totalCount, 0);
