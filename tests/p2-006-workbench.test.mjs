@@ -381,3 +381,59 @@ test('source-group list rechecks ADMIN before returning a failed required lookup
     assert.equal(checks,2);
   },{authenticatedHandler:createWeb01WorkbenchHttp({},groups)});
 });
+
+test('concrete staff HTTP reads recheck the very Cookie revoked at the query port',async t=>{
+  const {authenticatedWorkbenchRoutes,workbenchReadPosts}=await import('../app/server/src/p2-006-workbench-http.mjs');
+  const {READ_SESSION}=await import('../app/server/src/platform/transient-storage-failure.mjs');
+  const {createWorkbenchSearchHttp}=await import('../app/server/src/workbench-search-http.mjs');
+  const {createWorkbenchActivityHttp}=await import('../app/server/src/workbench-activity-http.mjs');
+  const {createP2016WorkbenchHttp}=await import('../app/server/src/p2-016-workbench-http.mjs');
+  const {parseSearchRequest}=await import('../shared/workbench-search-contracts.mjs');
+
+  // These are end-user requests. Their verb, path and expected access are independent of
+  // the dispatch classifier. A new read POST requires a working request and fault site.
+  const reads=[
+    ['GET','/api/workbench/search','search'],
+    ['GET','/api/workbench/online','online'],
+    ['GET','/api/workbench/items/ticket/'+sessionId+'/activity','view'],
+    ['GET','/api/tickets','list'],
+    ['POST','/api/workbench/search','search',parseSearchRequest(new URLSearchParams('column=pending&limit=1'))],
+    ['POST','/api/workbench/activity/batch-view','batchView',{schema_version:1,targets:[{kind:'ticket',id:sessionId}]}],
+    ['POST','/api/workbench/people/profile','lookup',{display_name:'Synthetic'}],
+  ];
+  const posts=reads.filter(([method])=>method==='POST').map(([,path])=>path).sort();
+
+  // Only the downstream ports fail. Body validation, CSRF checks, local catches
+  // and serialization all run inside the concrete production HTTP handlers.
+  for(const [method,path,port,body] of reads)for(const revoke of [false,true]){
+    await t.test(method+' '+path+(revoke?' revoked':' active'),async()=>{
+      const events=[];
+      let active=true;
+      const fault=name=>async()=>{
+        events.push(name);
+        if(revoke)active=false;
+        throw Object.assign(new Error('storage interrupted'),{code:'57014'});
+      };
+      const search=createWorkbenchSearchHttp({search:fault('search')},true);
+      const activity=createWorkbenchActivityHttp({batchView:fault('batchView'),view:fault('view'),online:fault('online')});
+      const tickets=createP2016WorkbenchHttp({enabled:true,query:{list:fault('list')},peopleProfile:{lookup:fault('lookup')}});
+      const authenticate=request=>{
+        events.push(request.headers.cookie);
+        return {auth_method:'COOKIE',principal_id:principalId,expires_epoch_ms:expiresEpochMs(),csrf_token:'synthetic',
+          [READ_SESSION]:()=>{
+            events.push('original Cookie');
+            if(!active)throw new WorkbenchError(WORKBENCH_ERROR_CODES.unauthenticated,401);
+          }};
+      };
+      await withServer(authenticate,async origin=>{
+        const response=await fetch(origin+path,{method,headers:{cookie:'session=synthetic',origin:'http://127.0.0.1',
+          'content-type':'application/json','x-csrf-token':'synthetic'},body:JSON.stringify(body)});
+        assert.deepEqual(events,['session=synthetic',port,'original Cookie']);
+        assert.equal(response.status,revoke?401:503);
+        assert.deepEqual(await response.json(),{error:{code:revoke?'WORKBENCH_UNAUTHENTICATED':'WORKBENCH_STORAGE_FAILED',retryable:!revoke}});
+      },{authenticatedHandler:async context=>(await search(context))||(await activity(context))||tickets(context)});
+    });
+  }
+  assert.deepEqual(Object.values(workbenchReadPosts).sort(),posts);
+  assert.deepEqual(authenticatedWorkbenchRoutes.filter(r=>r.method==='POST'&&!r.exemption).map(r=>r.path).sort(),posts);
+});

@@ -30,7 +30,7 @@ import {cursorP2016,transactionP2016} from '../app/server/src/p2-016-domain-cont
 import {withWeb01Fixture} from './helpers/web01-workbench-fixture.mjs';
 import {t11Http,type T11Fixture} from './helpers/t11-completion-fixture.mjs';
 
-test('PG18 workbench board and authorized detail routes reject invalid READ inputs with stable HTTP 400',async()=>{
+test('PG18 workbench board and authorized detail routes reject invalid READ inputs with stable HTTP 400',async t=>{
   assert.ok(process.env.PILOT_DATABASE_URL,'PILOT_DATABASE_URL is required');
   await withWeb01Fixture(async(f:T11Fixture)=>{
     // Compare both spellings against the same real, populated conversation projection.
@@ -75,6 +75,9 @@ test('PG18 workbench board and authorized detail routes reject invalid READ inpu
       ['/api/conversations?limit=01&limit=2&cursor=','/api/conversations?limit=1'],
     ]){
       assert.ok(legacy&&canonical);
+      // Both spellings must agree on waiting_duration_seconds as well as the
+      // stored fields. Compare the two live HTTP projections at one wall time.
+      if(canonical.startsWith('/api/conversations?'))t.mock.timers.enable({apis:['Date'],now:Date.now()});
       const response=await http.get(legacy),reference=await http.get(canonical);
       assert.equal(response.status,200);assert.equal(reference.status,200);
       const expected=await reference.json();
@@ -82,6 +85,7 @@ test('PG18 workbench board and authorized detail routes reject invalid READ inpu
         const items=record(expected).items;assert.ok(Array.isArray(items));assert.equal(items.length,1);
       }
       assert.deepEqual(await response.json(),expected);
+      if(canonical.startsWith('/api/conversations?'))t.mock.timers.reset();
     }
   },{namePrefix:'ticket_card42b_s2b5_',manualProjection:true,chronologicalTicketEvents:true});
 });
@@ -332,8 +336,9 @@ test('PG18 failure rechecks cover the complete staff READ under the original Coo
     await session(); // Another active Cookie for this same principal cannot authorize the request.
     const runtime=createP2012Runtime({pool,identityHmacKey:INBOX_IDENTITY_KEY,publicOrigin,listenPort:0,workbenchAuthentication:auth,
       flags:{TICKET_LIFECYCLE_WORKBENCH_ENABLED:true},externalSendEnabled:false,incidentTestLabel:true,incidentBackgroundMaintenance:false,
-      incidentFlags:{INCIDENT_CORRELATION_ENABLED:true},incidentCandidateWorkspaceEnabled:true,incidentInternalNotesEnabled:true,
-      incidentPublicProgressEnabled:true,incidentOwnerTransferEnabled:true,ticketAssignmentEnabled:true,ticketConversationSelfHandlingEnabled:true,
+      incidentFlags:{INCIDENT_CORRELATION_ENABLED:true,INCIDENT_PUBLIC_NOTICE_ENABLED:true,INCIDENT_PRIVATE_NOTICE_ENABLED:true},
+      incidentCandidateWorkspaceEnabled:true,incidentInternalNotesEnabled:true,incidentPublicProgressEnabled:true,incidentOwnerTransferEnabled:true,
+      ticketAssignmentEnabled:true,ticketConversationSelfHandlingEnabled:true,ticketTakeoverEnabled:true,
       workbenchConversationsEnabled:true,workbenchConversationInboxEnabled:true,workbenchPersonalReadEnabled:true,workbenchSupplementFollowUpEnabled:true,
       workbenchManualReviewEnabled:true,workbenchReviewResolveAndStartEnabled:true,workbenchSearchEnabled:true,notificationExceptionsEnabled:true,sourceGroupDirectoryEnabled:true,
       workbenchAssignmentHistoryEnabled:true,workbenchInternalNotesEnabled:true,workbenchDraftRecoveryEnabled:true});
@@ -392,6 +397,8 @@ test('PG18 failure rechecks cover the complete staff READ under the original Coo
           {name:'ticket events',path:tickets+'/events',target:/FROM pilot_ticket\.ticket_event e WHERE ticket_id=/u,...staffObject},
           {name:'responsibility owner',path:tickets+'/responsibility',target:/SELECT p\.display_name,rt\.display_name AS team_name/u,...staffObject},
           {name:'assignment groups',path:tickets+'/assignment-targets',target:/ORDER BY rt\.team_id LIMIT 100/u,...staffObject},
+          {name:'follow-up schedule receipt',path:tickets+'/follow-up-schedule/commands/'+command,target:/result_snapshot->>'schedule_version' AS schedule/u,...staffObject},
+          {name:'takeover targets schema',path:tickets+'/takeover-targets',target:/^SELECT 1 FROM platform\.schema_migration WHERE migration_id=\$1$/u,...staffObject},
           {name:'assignment schema',path:tickets+'/assignment-history',target:/^SELECT 1 FROM platform\.schema_migration WHERE migration_id=\$1$/u,...staffObject},
           {name:'legacy conversations',path:'/api/conversations',target:/ORDER BY s\.last_activity_at DESC, s\.id DESC LIMIT/u,domain:'WORKBENCH'},
           {name:'legacy items',path:legacy+'/items',domain:'WORKBENCH',...staffObject},
@@ -497,12 +504,24 @@ test('PG18 failure rechecks cover the complete staff READ under the original Coo
            }finally{await check.restore();}
           });
         });
+        await t.test('takeover targets recheck the explicit team even when the Ticket remains visible',async()=>{
+          const request=()=>get(tickets+'/takeover-targets?resolver_team_id=PILOT_IT');
+          assert.equal((await request()).status,200);
+          try{
+            const {response}=await interruptRead(pool,request,/ORDER BY rt\.team_id LIMIT 100/u,
+              ()=>control.query("DELETE FROM pilot_ticket.pilot_team_member WHERE principal_id=$1 AND team_id='PILOT_IT'",[actor]));
+            assert.deepEqual([response.status,await response.json()],[403,{error:{code:'P2_016_TARGET_INVALID',retryable:false}}]);
+            assert.equal((await get(tickets)).status,200);
+          }finally{await show(control);}
+        });
         await t.test('confirmed missing assignment schema keeps its feature code',async()=>{
           const key='039_ticket_self_handling_cycles',temporary='999_s2b5_fixture_absent';
           await control.query('UPDATE platform.schema_migration SET migration_id=$2 WHERE migration_id=$1',[key,temporary]);
           try{
             const response=await get(tickets+'/assignment-history');
             assert.deepEqual([response.status,await response.json()],[503,{error:{code:'P2_016_SELF_HANDLING_UNAVAILABLE',retryable:true}}]);
+            const takeover=await get(tickets+'/takeover-targets');
+            assert.deepEqual([takeover.status,await takeover.json()],[503,{error:{code:'P2_016_ASSIGNMENT_UNAVAILABLE',retryable:true}}]);
           }finally{await control.query('UPDATE platform.schema_migration SET migration_id=$2 WHERE migration_id=$1',[temporary,key]);}
         });
         for(const [path,target] of [[tickets+'/responsibility',/SELECT p\.display_name,rt\.display_name AS team_name/u],
@@ -510,6 +529,62 @@ test('PG18 failure rechecks cover the complete staff READ under the original Coo
           const denied=await cancelRequiredRead(pool,target,'LOCK TABLE pilot_ticket.resolver_team IN ACCESS EXCLUSIVE MODE',()=>get(path),()=>active(false));
           try{assert.deepEqual([denied.status,await denied.json()],[403,{error:{code:'P2_016_FORBIDDEN',retryable:false}}]);}finally{await active(true);}
         }
+        await t.test('follow-up schedule receipt loses only Ticket visibility when the handler leaves its team',async()=>{
+          const request=()=>get(tickets+'/follow-up-schedule/commands/'+command);
+          try{
+            await control.query("UPDATE pilot_ticket.pilot_principal_role SET role='HANDLER' WHERE principal_id=$1 AND role='ADMIN'",[actor]);
+            const before=await request();
+            assert.equal(before.status,200);
+            assert.equal(record(await before.json()).state,'UNKNOWN');
+            const {response,after}=await interruptRead(pool,request,/result_snapshot->>'schedule_version' AS schedule/u,
+              ()=>control.query("DELETE FROM pilot_ticket.pilot_team_member WHERE principal_id=$1 AND team_id='PILOT_IT'",[actor]));
+            assert.deepEqual([response.status,await response.json()],[404,{error:{code:'P2_016_NOT_FOUND',retryable:false}}]);
+            assert.ok(after.some(sql=>/FROM pilot_ticket\.ticket t WHERE t\.id=/u.test(sql)));
+            assert.equal((await request()).status,404);
+            assert.equal((await get('/api/lifecycle/bootstrap')).status,200);
+          }finally{await show(control);}
+        });
+        await t.test('incident exceptions retain the authority of the selected rows across a failed final READ',async()=>{
+          const fact=(await control.query<{id:string}>(`SELECT d.id::text FROM communication.incident_notification_binding b
+            JOIN communication.outbox o ON o.message_id=b.communication_message_id JOIN communication.delivery d ON d.outbox_id=o.id
+            WHERE b.incident_id=$1 AND b.template_code<>'INCIDENT_PUBLIC_PROGRESS_DIRECT' ORDER BY d.id LIMIT 1`,[confirmed.result_ref_id])).rows[0];
+          assert.ok(fact);assert.ok(await worker.deliver({deliveryId:fact.id}));
+          const request=()=>get('/api/notification-exceptions?domain=INCIDENT');
+          const selected=record(await (await request()).json()).items;
+          assert.ok(Array.isArray(selected)&&selected.some(item=>record(item).delivery_id===fact.id));
+          const final=/N3_SOURCE_DISPLAY_FINAL/u;
+          const activeRead=await interruptRead(pool,request,final,none);
+          assert.deepEqual([activeRead.response.status,await activeRead.response.json()],[503,{error:storageFailure}]);
+          try{
+            const {response}=await interruptRead(pool,request,final,()=>control.query(
+              "UPDATE pilot_ticket.pilot_principal_role SET role='HANDLER' WHERE principal_id=$1 AND role='ADMIN'",[actor]));
+            assert.deepEqual([response.status,await response.json()],[403,{error:{code:'P2_016_FORBIDDEN',retryable:false}}]);
+            assert.deepEqual(record(await (await request()).json()).items,[]);
+            assert.equal((await get('/api/notification-exceptions/incident/'+confirmed.result_ref_id+'/'+fact.id)).status,404);
+          }finally{await show(control);}
+        });
+        await t.test('inbox rechecks the signed contact anchor when a second-page READ fails',async()=>{
+          for(const reporter of ['s2b5-page-a','s2b5-page-b']){
+            await addInboxSession(pool,{reporter,group:null,text:'S2B5PAGE 会话分页（合成）'});
+          }
+          const first='/api/workbench/conversation-inbox?limit=1&q=S2B5PAGE';
+          const page=await get(first);assert.equal(page.status,200);
+          const {items,next_cursor}=record(await page.json());assert.ok(Array.isArray(items)&&items.length===1);
+          const anchor=text(record(items[0]).anchor_session_id);
+          const path=first+'&cursor='+encodeURIComponent(text(next_cursor)),request=()=>get(path);
+          const grouped=/FROM matched GROUP BY provider,channel_account_id,participant_key/u;
+          assert.equal((await request()).status,200);
+          const valid=await interruptRead(pool,request,grouped,none);
+          assert.deepEqual([valid.response.status,await valid.response.json()],[503,{error:storageFailure}]);
+          assert.doesNotMatch(valid.after.join('\n'),/JOIN conversation\.item\b/u,'recovery must not fetch the page messages');
+          const changed=await interruptRead(pool,request,grouped,()=>control.query(
+            "UPDATE conversation.session SET last_activity_at=last_activity_at+interval '1 second' WHERE id=$1::uuid",[anchor]));
+          const ordinary=await request();
+          for(const response of [ordinary,changed.response]){
+            assert.deepEqual([response.status,await response.json()],[400,{error:{code:'WORKBENCH_CURSOR_INVALID',retryable:false}}]);
+          }
+          assert.match(changed.after.find(sql=>/^\s*(SELECT|WITH)\b/iu.test(sql))??'',/FROM pilot_ticket\.workbench_auth_session session_guard/u);
+        });
         await t.test('related conversation permissions release the sibling before the first recovery query',async()=>{
           const second=await addInboxSession(pool,{reporter:'s2b5-second',group:null,text:'第二个关联会话（合成）'});
           await control.query('UPDATE conversation.session SET service_intake_id=$1 WHERE id=$2',[conversation.intakeId,second.id]);

@@ -1,3 +1,4 @@
+import {readBeforeTransient} from './platform/transient-storage-failure.mjs';
 import {lockCommandTicket} from './workbench-command-parents.mjs';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {P2016TicketQuery,P2016TicketRow} from './p2-016-ticket-query.mjs';
@@ -142,7 +143,7 @@ export function createWorkbenchFollowUpSchedules({pool,query,enabled=false,realt
     async acknowledgement({authContext,ticketId:input,commandId:inputCommand}:{authContext:unknown;ticketId:unknown;commandId:unknown}):Promise<SharedFollowUpReceipt>{
       // Always uses existing ledger/current Ticket READ; no 049/new-write/raw flag dependency.
       const ticketId=uuidP2016(input),commandId=uuidP2016(inputCommand);
-      return transactionP2016(pool,async transaction=>{
+      return readBeforeTransient(()=>transactionP2016(pool,async transaction=>{
         await transaction.query('SET TRANSACTION READ ONLY');const {principal}=await query.authorizedTicket({authContext,ticketId,transaction});
         const result=await transaction.query<{state:unknown;version:unknown;event:unknown;control:unknown;schedule:unknown;error:unknown;retryable:unknown}>(`SELECT state,result_ticket_version AS version,result_ticket_event_id::text AS event,result_control_event_id AS control,
           result_snapshot->>'schedule_version' AS schedule,error_code AS error,retryable FROM pilot_ticket.ticket_command_receipt
@@ -153,7 +154,7 @@ export function createWorkbenchFollowUpSchedules({pool,query,enabled=false,realt
         if(row.state==='COMMITTED'&&row.control===null)return {...base,state:'COMMITTED',result:{ok:true,ticket_id:ticketId,ticket_version:versionP2016(row.version),
           ticket_event_id:uuidP2016(row.event),control_event_id:null,schedule_version:followUpRevision(row.schedule,false),replayed:true}};
         failP2016('ACTION_FAILED',503);
-      });
+      }));
     },
     async perform({authContext,ticketId,input}:{authContext:unknown;ticketId:unknown;input:unknown}){
       guardP2016(enabled);const command=normalizeFollowUpCommand(ticketId,input),checksum=await followUpChecksum();
