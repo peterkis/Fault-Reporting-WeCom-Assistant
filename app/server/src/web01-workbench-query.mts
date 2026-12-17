@@ -890,7 +890,7 @@ export function createWeb01WorkbenchQuery({pool,query,sourceGroups=null,workbenc
     if(!targets.length)return [];
     const scope=ticketPredicateP2016(principal);
     const result=await tx.query<CardRow&{card_signature:string}>(reusableRead(buildTargetedCardsByIdsSql()+
-      ` SELECT cards.*,${CARD_SIGNATURE_SQL} AS card_signature FROM cards`),
+      ` SELECT cards.*,${CARD_SIGNATURE_SQL} AS card_signature FROM cards`,true),
       [...scope.values,clock.nowEpoch,clock.nowLocal,JSON.stringify(targets.map(({kind,id})=>({kind,id})))]);
     const byKey=new Map(result.rows.map(row=>[row.kind+':'+row.id,row]));
     return targets.map(target=>{

@@ -397,7 +397,7 @@ test('Card 42A parity: board list/item, multi-page cursors, follow, reminders, s
         SELECT statement, generic_plans::int AS generic, custom_plans::int AS custom
         FROM pg_prepared_statements WHERE name LIKE 'read_%'`)).rows;
       for(let i=0;i<26;i++)await app.query(reusableRead(`SELECT $1::int + ${i} AS n`),[1]);
-      assert.equal((await plans()).length,20);
+      assert.equal((await plans()).length,17);
       let failProof=false;
       const observed=spyPool(app,async (sql,owner)=>{
         if(failProof && sql.includes('AS anchor_valid')) {
@@ -409,7 +409,9 @@ test('Card 42A parity: board list/item, multi-page cursors, follow, reminders, s
       const lookup=(q:string)=>fresh.search({authContext:adminAuth,request:{criteria:fullCriteria({q}),cursor:null,limit:50}});
       assert.deepEqual((await lookup(extraTicket.ticket_no)).items,humanSearch.items);
       assert.equal(await mode(),'auto');
-      const named=(await plans()).filter(p=>p.statement.includes('/* priority-read */'));
+      const reserved=(await plans()).filter(p=>p.statement.includes('/* priority-read */'));
+      assert.equal(reserved.length,5);
+      const named=reserved.filter(p=>p.statement.includes('candidate_keys AS ('));
       assert.equal(named.length,2);
       assert.ok(named.every(p=>p.generic===1 && p.custom===0));
       assert.equal((await lookup('no-match-'+extraTicket.ticket_no)).items.length,0);
@@ -420,7 +422,7 @@ test('Card 42A parity: board list/item, multi-page cursors, follow, reminders, s
       await app.query('SET plan_cache_mode=force_custom_plan');
       assert.deepEqual((await lookup(extraTicket.ticket_no)).items,humanSearch.items);
       assert.equal(await mode(),'force_custom_plan');
-      const forced=(await plans()).filter(p=>p.statement.includes('/* priority-read */'));
+      const forced=(await plans()).filter(p=>p.statement.includes('candidate_keys AS ('));
       assert.equal(forced.length,2);
       assert.ok(forced.every(p=>p.custom===1));
       assert.equal(app.totalCount,1);

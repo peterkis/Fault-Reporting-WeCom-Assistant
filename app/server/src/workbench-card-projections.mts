@@ -304,7 +304,9 @@ export async function readWorkbenchCardProjections(pool:PostgresTransaction,auth
       encode(sha256(convert_to(COALESCE(material.evidence,'[]'::jsonb)::text,'UTF8')),'hex') AS safety_signature
     FROM selected c LEFT JOIN page_evidence material USING (kind,id,intake_id))`;
   const requested=JSON.stringify(items.map(({kind,id,intake_id})=>({kind,id,intake_id})));
-  const result=await pool.query<ProjectionRow>(reusableRead(projectionSql+' SELECT * FROM projected_sources'),[...currentAuthority.values,clock.nowEpoch,clock.nowLocal,requested,manualReportsEnabled]);
+  // Keep the same named source query when moving between the board and search.
+  // Its final proof varies by route, so only reserve the fixed search variant.
+  const result=await pool.query<ProjectionRow>(reusableRead(projectionSql+' SELECT * FROM projected_sources',Boolean(access.targetedCardsSql)),[...currentAuthority.values,clock.nowEpoch,clock.nowLocal,requested,manualReportsEnabled]);
   await access.finalRouteCheck?.();
   await finalRouteCheck?.();
   const current=await access.authority(),session=access.session?.(10)??{sql:'TRUE',values:[]};
@@ -336,7 +338,7 @@ export async function readWorkbenchCardProjections(pool:PostgresTransaction,auth
       FROM projected_sources c JOIN selected ON selected.kind=c.kind AND selected.id=c.id
       LEFT JOIN LATERAL(SELECT e.new_status,e.created_at FROM pilot_ticket.ticket_event e
         WHERE c.kind='ticket' AND e.ticket_id=c.id::uuid AND e.old_status IS DISTINCT FROM e.new_status
-        ORDER BY e.aggregate_version DESC,e.event_ordinal DESC LIMIT 1) state ON TRUE),'[]'::jsonb) AS items${countsSql}${detailSql}${reviewSourceSql}`)),
+        ORDER BY e.aggregate_version DESC,e.event_ordinal DESC LIMIT 1) state ON TRUE),'[]'::jsonb) AS items${countsSql}${detailSql}${reviewSourceSql}`),Boolean(access.searchRoute)),
   [...current.values,requested,manualReportsEnabled,[...current.roles],[...current.teams],...session.values,...(counts?.values??[]),...(counts?[JSON.stringify(counts.expectedPage)]:[]),...(detail?.values??[]),...(detail?.reviewIds?[detail.reviewIds]:[])])).rows[0];
   checkReadProof(proof);
   if(detail?.reviewIds&&proof.review_source_valid!==true)failP2016('NOT_FOUND',404);

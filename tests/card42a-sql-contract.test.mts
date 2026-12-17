@@ -596,7 +596,8 @@ test('Card 42A: runtime mock execution verifies contiguous params and single pro
       const optimized=criteria.q==='打印机' || (criteria.column==='handled' && criteria.range==='recent' && !criteria.closure_kind && !criteria.statuses.length);
       const policy=executed.filter(q=>q.sql.includes("set_config('plan_cache_mode'"));
       assert.equal(policy.length,optimized?(empty?2:3):0);
-      assert.equal(executed.filter(q=>q.sql.includes('/* priority-read */')).length,optimized?originReads.length:0);
+      assert.equal(originReads.filter(q=>q.sql.includes('/* priority-read */')).length,optimized?originReads.length:0);
+      assert.equal(executed.filter(q=>q.sql.includes('/* priority-read */')).length,(optimized?originReads.length:0)+(empty?0:3));
       if(optimized){
         const selection=originReads[0];
         assert.ok(selection && proof);
