@@ -269,7 +269,13 @@ test('Gateway awaits its explicit schema guard before constructing intake or sta
   Reflect.set(globalThis,key,{pool:fakePool,process:fakeProcess});
   const state='globalThis['+JSON.stringify(key)+']';
   const processUrl=moduleData('export default '+state+'.process;');
-  const poolUrl=moduleData('export function createPostgresPool(){return '+state+'.pool;}');
+  const poolUrl=moduleData(`
+    export function reserveReadPlans(){throw Error('Gateway must not reserve APP search plans');}
+    export function createPostgresPool(config){
+      if(config.max!==1 || config.min!==undefined || config.idleTimeoutMillis!==undefined || config.onConnect!==undefined)
+        throw Error('Gateway must keep its own connection policy');
+      return ${state}.pool;
+    }`);
   const metricsUrl=moduleData('export const P2_G1_PROCESS_ROLES=["APP","WORKER","GATEWAY"];export function createP2G1ProcessMetrics(){return {sample(){return {}},close(){}};}');
   try{
     const module=await importRole('p2-g1-process-role',{'../src/platform/postgres-pool.mjs':poolUrl,'../src/p2-g1-process-metrics.mjs':metricsUrl},processUrl);
