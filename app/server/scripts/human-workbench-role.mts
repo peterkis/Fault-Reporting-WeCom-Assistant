@@ -81,7 +81,7 @@ export async function main(argv=process.argv.slice(2),boundaries:WorkbenchExtern
  if(role==='APP'){
   const flags={TICKET_LIFECYCLE_WORKBENCH_ENABLED:true,REPORTER_TIMELINE_ENABLED:true,WECOM_TEMPLATE_CARD_ENABLED:true} as const;
   const mapping=['VERIFIED_DELEGATED_MAPPING','VERIFIED_APP_OPENID'].includes(s.memberEntry.identityMode)?await createYxxDelegatedIdentityMapping({config:s.memberEntry,accessTokenProvider:tokenProvider,fetchImpl}):null;
-  return runApp({publicOrigin:s.publicOrigin,externalSendEnabled:s.transportEnabled,
+  return runApp({publicOrigin:s.publicOrigin,externalSendEnabled:s.transportEnabled,retainSearchPlans:true,
    authenticationFactory:async({pool,publicOrigin})=>{
     const auth=createWeComWorkbenchAuthentication({pool,publicOrigin,corpId:s.memberEntry.corpId,agentId:s.memberEntry.agentId,identityHashKey:identityHmacKey,accessTokenProvider:tokenProvider,...(applicationMemberVerifier.profileRead?{profileReader:applicationMemberVerifier.profileRead}:{}),fetchImpl});
     try{await auth.initialize();return auth;}catch(error){await auth.close();throw error;}

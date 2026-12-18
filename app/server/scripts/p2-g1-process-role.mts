@@ -11,12 +11,18 @@ export type G1RoleCommand =
   | G1ProviderResponse
   | { type: 'gateway-disconnect' | 'gateway-reconnect'; request_id: string }
   | { type: 'stop' };
-interface AppOptions { runtimeFactory?: (input: G1RuntimeOptions & { pool: PostgresPool; publicOrigin: string; allowedTargetHashes: readonly string[] }) => Pick<ReturnType<typeof createP2G1Runtime>, 'start' | 'stop' | 'disconnectRealtimePrincipal'>; authenticationFactory?: ((input: { pool: PostgresPool; publicOrigin: string }) => G1AuthenticationPort | Promise<G1AuthenticationPort>) | null; publicOrigin?: string | null | undefined; externalSendEnabled?: boolean }
+interface AppOptions {
+  retainSearchPlans?: boolean;
+  runtimeFactory?: (input: G1RuntimeOptions & { pool: PostgresPool; publicOrigin: string; allowedTargetHashes: readonly string[] }) => Pick<ReturnType<typeof createP2G1Runtime>, 'start' | 'stop' | 'disconnectRealtimePrincipal'>;
+  authenticationFactory?: ((input: { pool: PostgresPool; publicOrigin: string }) => G1AuthenticationPort | Promise<G1AuthenticationPort>) | null;
+  publicOrigin?: string | null | undefined;
+  externalSendEnabled?: boolean;
+}
 interface GatewayOptions { beforeReady?: ((input:{pool:PostgresPool})=>unknown|Promise<unknown>)|null; intakeFactory?: (input: { pool: PostgresPool; identityHashKey?: string }) => Pick<ReturnType<typeof createP2G1PilotOperationalIntake>, 'accept'>; gatewayFactory?: typeof createP2G1WeComGateway; senderFactory?: (input: NonNullable<Parameters<typeof createP2G1WeComCommunicationSender>[0]> & { pool: PostgresPool; allowedTargetHashes: readonly string[]; gateway: ReturnType<typeof createP2G1WeComGateway> }) => ReturnType<typeof createP2G1WeComCommunicationSender> }
 interface WorkerOptions { deliveryAttemptAdmissionFactory?:((input:{pool:PostgresPool})=>DeliveryAttemptAdmission)|null; extensionFactory?: ((input: { pool: PostgresPool }) => { runOnce(): unknown | Promise<unknown>;close?():unknown|Promise<unknown> }) | null; reportCycleHealth?: boolean; beforeReady?: ((input: { pool: PostgresPool }) => unknown | Promise<unknown>) | null }
 import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
-import { createPostgresPool } from '../src/platform/postgres-pool.mjs';
+import { createPostgresPool, reserveReadPlans } from '../src/platform/postgres-pool.mjs';
 
 import { createCommunicationDeliveryWorker } from '../src/p2-004-communication-delivery-worker.mjs';
 import {composeConversationRuleAdmission} from '../src/conversation-rule-admission.mjs';
@@ -78,13 +84,30 @@ function configuredPrincipals() {
   return values;
 }
 
-export async function runApp({runtimeFactory=createP2G1Runtime,authenticationFactory=null,publicOrigin=null,externalSendEnabled=true}: AppOptions = {}) {
+export function createAppPool(connectionString: string, retainSearchPlans: boolean) {
   const pool = createPostgresPool({
-    connectionString: required('PILOT_DATABASE_URL'),
+    connectionString,
     max: 4,
     connectionTimeoutMillis: 2_000,
     application_name: 'p2_g1_app',
+    // Keep one established connection across quiet periods. Spare connections
+    // still expire, and a disconnected client is never kept to satisfy min.
+    ...(retainSearchPlans ? {
+      min: 1,
+      idleTimeoutMillis: 60_000,
+      // Two pages, three final proofs (including the bounded text proof)
+      // and three shared card/source reads, within the existing cap of 24.
+      onConnect: client => reserveReadPlans(client, 8),
+    } : {}),
   });
+  // pg-pool has already removed the failed idle client. Never log its URL,
+  // retry a command or let an idle disconnect crash the HTTP process.
+  if (retainSearchPlans) pool.on('error', () => console.error('WORKBENCH_IDLE_DB_CONNECTION_LOST'));
+  return pool;
+}
+
+export async function runApp({runtimeFactory=createP2G1Runtime,authenticationFactory=null,publicOrigin=null,externalSendEnabled=true,retainSearchPlans=false}: AppOptions = {}) {
+  const pool = createAppPool(required('PILOT_DATABASE_URL'), retainSearchPlans);
   const metrics = createP2G1ProcessMetrics({ role: 'APP' });
   const peer = { gatewayAuthenticated: !truth('P2_G1_REQUIRE_GATEWAY'), workerReady: false };
   const resolvedOrigin=publicOrigin??`http://127.0.0.1:${Number(required('P2_G1_LISTEN_PORT', /^[0-9]{4,5}$/u))}`;

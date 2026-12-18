@@ -14,7 +14,7 @@ import {sourceGroupOriginBindingSql,GROUP_REF_SQL,validGroupSql} from './workben
 import {supplementMaterialsSql,SUPPLEMENT_RESOLUTION_SQL} from './workbench-supplement-follow-up.mjs';
 import {ticketPredicateP2016} from './p2-016-ticket-query.mjs';
 import {failP2016,cursorTimestampP2016,uuidP2016,limitP2016,publicP2016,transactionP2016} from './p2-016-domain-contracts.mjs';
-import {normalizeSearchCriteria,searchCriteriaKey} from '../../../shared/workbench-search-contracts.mjs';
+import {hasSearchCriteria,normalizeSearchCriteria,searchCriteriaKey} from '../../../shared/workbench-search-contracts.mjs';
 import type {WorkbenchSearchCriteria,WorkbenchSearchStatus,WorkbenchSearchRequest,WorkbenchSearchPage} from '../../../contracts/workbench_search_contracts.js';
 import {FOLLOW_UP_ACTIVE_SQL} from './workbench-follow-up-schedules.mjs';
 import {manualReportsSchemaReady} from './workbench-manual-reports.mjs';
@@ -48,6 +48,21 @@ export function searchCursorFields(raw:unknown):Cursor{
   return {v:1,binding:c.binding,criteria:c.criteria,from:cursorTimestampP2016(c.from),until:cursorTimestampP2016(c.until),at:cursorTimestampP2016(c.at),
    order_group:c.order_group,kind:c.kind,id:uuidP2016(c.id)};
 }
+// Two common first pages, each with one candidate query and one nonempty
+// final proof. Keep custom dates, extra filters and cursor plans adaptive.
+function commonRecentSearch(c: WorkbenchSearchCriteria): boolean {
+ return c.range==='recent' && c.scope==='team'
+  && ((c.column==='all' && c.q!=='') || (c.column==='handled' && c.q===''))
+  && !hasSearchCriteria({...c,q:''});
+}
+
+async function preferGenericPlan(tx: PostgresTransaction): Promise<void> {
+ // Respect an explicit session policy. The local change is unwound even if
+ // the next statement fails and the transaction must be rolled back.
+ await tx.query(`SELECT pg_catalog.set_config('plan_cache_mode','force_generic_plan',true)
+   WHERE pg_catalog.current_setting('plan_cache_mode')='auto'`);
+}
+
 export function createWorkbenchSearch({pool,query,cards,enabled=false,localTestProfile=false,features,currentSessionPredicate}:Options):WorkbenchSearchPort{
  if(typeof enabled!=='boolean')failP2016('FLAG_INVALID',503);
  const secret=randomBytes(32),rates=new Map<string,{started:number;count:number}>();let busy=false;
@@ -372,6 +387,18 @@ export function createWorkbenchSearch({pool,query,cards,enabled=false,localTestP
    finally{busy=false;}
   });
   async function runSearch(){
+   const priority=cursor===null && commonRecentSearch(c);
+   // Preserve separate, fresh snapshots and release each lease before any
+   // authority or route lookup. The local plan policy cannot escape the read.
+   function readSourceStatement<T>(read:(tx:PostgresTransaction)=>Promise<T>){
+    return transactionP2016(pool,async tx=>{
+     await tx.query('SET TRANSACTION READ ONLY');
+     await tx.query("SET LOCAL statement_timeout='2000ms'");
+     await tx.query('SET LOCAL jit=off');
+     await preferGenericPlan(tx);
+     return read(tx);
+    });
+   }
    const prepared=await transactionP2016(pool,async tx=>{
     await tx.query('SET TRANSACTION READ ONLY');
     // Selection and hydration share one snapshot. The independent final transaction still checks current READ.
@@ -384,27 +411,27 @@ export function createWorkbenchSearch({pool,query,cards,enabled=false,localTestP
     if(valid?.valid!==true)throw new WorkbenchError(WORKBENCH_ERROR_CODES.unauthenticated,401);
     // The shared normalizer validates the calendar pair. Reuse the board's
     // inclusive civil-date convention and capture the transaction clock in one round trip.
+    const webSchema="to_regclass('intake.web_submission') IS NOT NULL AND to_regclass('intake.web_request_binding') IS NOT NULL AS web";
     const windowClock=c.range==='custom'
-     ?(await tx.query<WindowClock>(`SELECT to_char($1::date,'YYYY-MM-DD HH24:MI:SS') AS "from",
+     ?(await tx.query<WindowClock & {web:boolean}>(`SELECT to_char($1::date,'YYYY-MM-DD HH24:MI:SS') AS "from",
        to_char($2::date+interval '1 day','YYYY-MM-DD HH24:MI:SS') AS until,
-       platform.physical_epoch_ms()::text AS now_epoch,to_char(platform.local_now(),'YYYY-MM-DD HH24:MI:SS') AS now_local`,[c.handled_from,c.handled_to])).rows[0]
-     :(await tx.query<WindowClock>(`WITH stamp AS (SELECT platform.physical_epoch_ms()::text AS now_epoch,platform.local_now() AS local_ts)
+       platform.physical_epoch_ms()::text AS now_epoch,to_char(platform.local_now(),'YYYY-MM-DD HH24:MI:SS') AS now_local,${webSchema}`,[c.handled_from,c.handled_to])).rows[0]
+     :(await tx.query<WindowClock & {web:boolean}>(`WITH stamp AS (SELECT platform.physical_epoch_ms()::text AS now_epoch,platform.local_now() AS local_ts)
        SELECT to_char(date_trunc('day',stamp.local_ts)-interval '1 day','YYYY-MM-DD HH24:MI:SS') AS "from",
        to_char(date_trunc('day',stamp.local_ts)+interval '1 day','YYYY-MM-DD HH24:MI:SS') AS until,
-       stamp.now_epoch,to_char(stamp.local_ts,'YYYY-MM-DD HH24:MI:SS') AS now_local FROM stamp`)).rows[0];
+       stamp.now_epoch,to_char(stamp.local_ts,'YYYY-MM-DD HH24:MI:SS') AS now_local,${webSchema} FROM stamp`)).rows[0];
     if(!windowClock)failP2016('ACTION_FAILED',503);
     const window={from:windowClock.from,until:windowClock.until};
     const clock:WorkbenchClock={nowEpoch:windowClock.now_epoch,nowLocal:windowClock.now_local};
     if(cursor&&(cursor.binding!==bound||cursor.criteria!==criteria||cursor.from!==window.from||cursor.until!==window.until))failP2016('CURSOR_INVALID');
-    const optional=(await tx.query<{web:boolean}>(`SELECT to_regclass('intake.web_submission') IS NOT NULL AND to_regclass('intake.web_request_binding') IS NOT NULL AS web`)).rows[0];
     if(features.supplements&&!await supplementFollowUpSchemaReady(tx))failP2016('DISABLED',503);
     if(features.schedules&&!await followUpSchemaReady(tx))failP2016('DISABLED',503);
     if(features.follow&&!await followSchemaReady(tx))failP2016('DISABLED',503);
-    if(optional?.web!==true){
+    if(windowClock.web!==true){
      const material=await tx.query(canonicalWebMaterialSql(),scope.values);
      if(material.rowCount||c.sources.includes('WEB_REQUEST'))failP2016('DISABLED',503);
     }
-    const baseOpts={principal:p,clock,c,window,web:optional?.web===true,manual:features.manual,supplements:features.supplements,schedules:features.schedules};
+    const baseOpts={principal:p,clock,c,window,web:windowClock.web===true,manual:features.manual,supplements:features.supplements,schedules:features.schedules};
     if(cursor){
      const anchorPb=createParamBuilder();
      const anchorId=anchorPb.add(cursor.id,'uuid');
@@ -418,67 +445,81 @@ export function createWorkbenchSearch({pool,query,cards,enabled=false,localTestP
     const keyset=cursor?{atParam:pagePb.add(cursor.at,'timestamp without time zone'),groupParam:pagePb.add(cursor.order_group,'integer'),kindParam:pagePb.add(cursor.kind,'text'),idParam:pagePb.add(cursor.id,'uuid')}:undefined;
     const pageRelation=sql({...baseOpts,pb:pagePb,keyLimitParam:limitParam,...(keyset?{keyset}:{})});
     const keysetWhere=keyset?`\n     WHERE (order_group,order_at,kind,id)<(${keyset.groupParam},${keyset.atParam},${keyset.kindParam},${keyset.idParam})`:'';
+    if(priority)await preferGenericPlan(tx);
     const result=await tx.query<SearchRow>(reusableRead(pageRelation+` SELECT kind,id::text,intake_id::text,to_char(order_at,'YYYY-MM-DD HH24:MI:SS') AS order_at,order_group,encode(sha256(convert_to(to_jsonb(matched)::text,'UTF8')),'hex') AS safety_signature FROM matched${keysetWhere}
-     ORDER BY matched.order_group DESC,matched.order_at DESC,matched.kind DESC,matched.id DESC LIMIT ${limitParam}`),pagePb.values);
+     ORDER BY matched.order_group DESC,matched.order_at DESC,matched.kind DESC,matched.id DESC LIMIT ${limitParam}`,priority),pagePb.values);
+    // The same bounded card hydration is the last read in this transaction.
     const selected=result.rows.slice(0,limit);
     keys=cursor?[cursor,...selected]:selected;
     const hydrated=await cards.readSearchCards(tx,p,clock,selected);
-    return {selected,hydrated,web:optional?.web===true,bound,window,clock};
+    return {selected,hydrated,web:baseOpts.web,bound,window,clock,
+     witness:priority&&c.q!==''?result.rows[limit]:undefined};
    });
    // Release the transaction connection before public source and attention lookups.
    const items=await cards.decorateSearchCards(authContext,prepared.hydrated.map(row=>row.item));
-   const decoratedItems=await cards.decorateWebReportUrgency(await cards.projectSearchItems(authContext,items,prepared.clock));
+   const decoratedItems=await cards.decorateWebReportUrgency(await cards.projectSearchItems(authContext,items,prepared.clock,priority?readSourceStatement:undefined));
    const more=await transactionP2016(pool,async tx=>{
     await tx.query('SET TRANSACTION READ ONLY');await tx.query("SET LOCAL statement_timeout='2000ms'");
     await tx.query('SET LOCAL jit=off');
     const p=await query.principal(authContext,tx);if(binding(authContext,p)!==prepared.bound)failP2016('CURSOR_INVALID');await ready(tx,c);
-    const pb=createParamBuilder();
-    const principalCheckId=pb.once('principalId',p.principal_id,'uuid');
-    const rolesParam=pb.add([...p.roles],'text[]'),teamsParam=pb.add([...p.team_ids],'text[]');
-    const scopeCheck=`EXISTS(SELECT 1 FROM pilot_ticket.pilot_principal scope_principal
-      CROSS JOIN LATERAL (SELECT
-        ARRAY(SELECT DISTINCT r.role::text FROM pilot_ticket.pilot_principal_role r WHERE r.principal_id=scope_principal.id) AS roles,
-        ARRAY(SELECT DISTINCT m.team_id::text FROM pilot_ticket.pilot_team_member m WHERE m.principal_id=scope_principal.id) AS teams) scope_current
-      WHERE scope_principal.id=${principalCheckId} AND scope_principal.is_active
-        AND scope_current.roles @> ${rolesParam} AND scope_current.roles <@ ${rolesParam}
-        AND scope_current.teams @> ${teamsParam} AND scope_current.teams <@ ${teamsParam})`;
-    const baseOpts={principal:p,clock:null,c,window:prepared.window,web:prepared.web,manual:features.manual,supplements:features.supplements,schedules:features.schedules};
-    const targetIds=[...new Set([...(cursor?[cursor.id]:[]),...prepared.selected.map(row=>row.id)])];
-    const targetIdsParam=targetIds.length?pb.add(targetIds,'uuid[]'):undefined;
-    const targetedRelation=targetIdsParam?sql({...baseOpts,pb,targetIdsParam}):null;
-    const anchorSql=cursor&&targetedRelation?`EXISTS(SELECT 1 FROM matched WHERE kind=${pb.add(cursor.kind,'text')} AND id=${pb.add(cursor.id,'uuid')}
-      AND order_at=${pb.add(cursor.at,'timestamp without time zone')} AND order_group=${pb.add(cursor.order_group,'integer')})`:'TRUE';
-    const last=prepared.selected.at(-1);
-    const moreKeyset=last?{groupParam:pb.add(last.order_group,'integer'),atParam:pb.add(last.order_at,'timestamp without time zone'),kindParam:pb.add(last.kind,'text'),idParam:pb.add(last.id,'uuid')}:undefined;
-    const canPushMoreLimit=c.q===''&&c.sources.length===0&&c.source_group_ref===null&&c.supplement==='any'&&c.schedule==='any';
-    const moreLimitParam=last&&canPushMoreLimit?pb.add(1,'integer'):undefined;
-    const moreRelation=last&&moreKeyset?sql({...baseOpts,pb,...(moreLimitParam?{keyLimitParam:moreLimitParam}:{}),keyset:moreKeyset,ctePrefix:'more_'}):null;
-    const moreClause=moreRelation&&moreKeyset
-     ?`EXISTS(SELECT 1 FROM more_matched WHERE (order_group,order_at,kind,id)<(${moreKeyset.groupParam},${moreKeyset.atParam},${moreKeyset.kindParam},${moreKeyset.idParam}))`
-     :'FALSE';
-    const selectedPairsParam=prepared.selected.length&&targetedRelation?pb.add(prepared.selected.map(row=>row.kind+':'+row.id),'text[]'):null;
-    const cardSignaturesSql=prepared.selected.length?buildCardSignaturesSql(pb,ticketPredicateP2016(p).values,prepared.selected):null;
-    const session=sessionPredicate(authContext,p,pb.nextIndex());
-    const finalValues=[...pb.values,...session.values];
-    // The original principal role/member facts, session, anchor, selected items and next-page check
-    // share the exact same final READ statement, after any readiness or projection wait.
-    const ctes=[targetedRelation,moreRelation?moreRelation.replace(/^WITH /u,''):null].filter((v):v is string=>Boolean(v));
-    const finalSql=(ctes.length?ctes.join(', ')+' ':'')
-     +`SELECT (${session.sql}) AS session_valid,(${scopeCheck}) AS scope_valid,(${anchorSql}) AS anchor_valid,(${moreClause}) AS more,`
-     +(cardSignaturesSql?`${cardSignaturesSql} AS card_signatures,`:`'{}'::jsonb AS card_signatures,`)
-     +(selectedPairsParam
-       ?`COALESCE((SELECT jsonb_agg(jsonb_build_object('kind',m.kind,'id',m.id::text,'safety_signature',encode(sha256(convert_to(to_jsonb(m)::text,'UTF8')),'hex')))
-           FROM matched m WHERE (m.kind||':'||m.id::text)=ANY(${selectedPairsParam})),'[]'::jsonb) AS items`
-       :`'[]'::jsonb AS items`);
-    const proof=(await tx.query<SearchProof>(reusableRead(withFinalStatementClock(finalSql)),finalValues)).rows[0];
-    if(proof?.session_valid!==true)throw new WorkbenchError(WORKBENCH_ERROR_CODES.unauthenticated,401);
-    if(proof.scope_valid!==true)failP2016('CURSOR_INVALID');
-    if(!proof.anchor_valid)failP2016('CURSOR_INVALID');
-    const current=new Map(proof.items.map(row=>[row.kind+':'+row.id,row.safety_signature]));
-    if(proof.items.length!==prepared.selected.length||prepared.selected.some(row=>current.get(row.kind+':'+row.id)!==row.safety_signature))failP2016('CURSOR_INVALID');
-    const liveCards=proof.card_signatures??{};
-    if(prepared.hydrated.some(({item,signature})=>!signature||liveCards[item.kind+':'+item.id]!==signature))failP2016('CURSOR_INVALID');
-    return proof.more===true;
+    const priorityProof=priority && prepared.selected.length>0;
+    if(priorityProof)await preferGenericPlan(tx);
+    // A positive witness proves existence only after the fresh matched
+    // relation and strict tuple comparison. A miss proves nothing. Re-run
+    // the entire proof (including scope and signatures) with the full tail.
+    if(prepared.witness && await prove(prepared.witness))return true;
+    return prove();
+
+    async function prove(witness?:SearchRow){
+     const pb=createParamBuilder();
+     const principalCheckId=pb.once('principalId',p.principal_id,'uuid');
+     const rolesParam=pb.add([...p.roles],'text[]'),teamsParam=pb.add([...p.team_ids],'text[]');
+     const scopeCheck=`EXISTS(SELECT 1 FROM pilot_ticket.pilot_principal scope_principal
+       CROSS JOIN LATERAL (SELECT
+         ARRAY(SELECT DISTINCT r.role::text FROM pilot_ticket.pilot_principal_role r WHERE r.principal_id=scope_principal.id) AS roles,
+         ARRAY(SELECT DISTINCT m.team_id::text FROM pilot_ticket.pilot_team_member m WHERE m.principal_id=scope_principal.id) AS teams) scope_current
+       WHERE scope_principal.id=${principalCheckId} AND scope_principal.is_active
+         AND scope_current.roles @> ${rolesParam} AND scope_current.roles <@ ${rolesParam}
+         AND scope_current.teams @> ${teamsParam} AND scope_current.teams <@ ${teamsParam})`;
+     const baseOpts={principal:p,clock:null,c,window:prepared.window,web:prepared.web,manual:features.manual,supplements:features.supplements,schedules:features.schedules};
+     const targetIds=[...new Set([...(cursor?[cursor.id]:[]),...prepared.selected.map(row=>row.id),...(witness?[witness.id]:[])])];
+     const targetIdsParam=targetIds.length?pb.add(targetIds,'uuid[]'):undefined;
+     const targetedRelation=targetIdsParam?sql({...baseOpts,pb,targetIdsParam}):null;
+     const anchorSql=cursor&&targetedRelation?`EXISTS(SELECT 1 FROM matched WHERE kind=${pb.add(cursor.kind,'text')} AND id=${pb.add(cursor.id,'uuid')}
+       AND order_at=${pb.add(cursor.at,'timestamp without time zone')} AND order_group=${pb.add(cursor.order_group,'integer')})`:'TRUE';
+     const last=prepared.selected.at(-1);
+     const moreKeyset=last?{groupParam:pb.add(last.order_group,'integer'),atParam:pb.add(last.order_at,'timestamp without time zone'),kindParam:pb.add(last.kind,'text'),idParam:pb.add(last.id,'uuid')}:undefined;
+     const canPushMoreLimit=c.q===''&&c.sources.length===0&&c.source_group_ref===null&&c.supplement==='any'&&c.schedule==='any';
+     const moreLimitParam=!witness&&last&&canPushMoreLimit?pb.add(1,'integer'):undefined;
+     const moreRelation=!witness&&last&&moreKeyset?sql({...baseOpts,pb,...(moreLimitParam?{keyLimitParam:moreLimitParam}:{}),keyset:moreKeyset,ctePrefix:'more_'}):null;
+     const moreClause=moreKeyset
+      ?`EXISTS(SELECT 1 FROM ${witness?'matched':'more_matched'} WHERE (order_group,order_at,kind,id)<(${moreKeyset.groupParam},${moreKeyset.atParam},${moreKeyset.kindParam},${moreKeyset.idParam}))`
+      :'FALSE';
+     const selectedPairsParam=prepared.selected.length&&targetedRelation?pb.add(prepared.selected.map(row=>row.kind+':'+row.id),'text[]'):null;
+     const cardSignaturesSql=prepared.selected.length?buildCardSignaturesSql(pb,ticketPredicateP2016(p).values,prepared.selected):null;
+     const session=sessionPredicate(authContext,p,pb.nextIndex());
+     const finalValues=[...pb.values,...session.values];
+     // The original principal role/member facts, session, anchor, selected items and next-page check
+     // share the exact same final READ statement, after any readiness or projection wait.
+     const ctes=[targetedRelation,moreRelation?moreRelation.replace(/^WITH /u,''):null].filter((v):v is string=>Boolean(v));
+     const finalSql=(ctes.length?ctes.join(', ')+' ':'')
+      +`SELECT (${session.sql}) AS session_valid,(${scopeCheck}) AS scope_valid,(${anchorSql}) AS anchor_valid,(${moreClause}) AS more,`
+      +(cardSignaturesSql?`${cardSignaturesSql} AS card_signatures,`:`'{}'::jsonb AS card_signatures,`)
+      +(selectedPairsParam
+        ?`COALESCE((SELECT jsonb_agg(jsonb_build_object('kind',m.kind,'id',m.id::text,'safety_signature',encode(sha256(convert_to(to_jsonb(m)::text,'UTF8')),'hex')))
+            FROM matched m WHERE (m.kind||':'||m.id::text)=ANY(${selectedPairsParam})),'[]'::jsonb) AS items`
+        :`'[]'::jsonb AS items`);
+     // Only a complete proof can supply a response. No unchecked async tail.
+     const proof=(await tx.query<SearchProof>(reusableRead(withFinalStatementClock(finalSql),priorityProof),finalValues)).rows[0];
+     if(proof?.session_valid!==true)throw new WorkbenchError(WORKBENCH_ERROR_CODES.unauthenticated,401);
+     if(proof.scope_valid!==true)failP2016('CURSOR_INVALID');
+     if(!proof.anchor_valid)failP2016('CURSOR_INVALID');
+     const current=new Map(proof.items.map(row=>[row.kind+':'+row.id,row.safety_signature]));
+     if(proof.items.length!==prepared.selected.length||prepared.selected.some(row=>current.get(row.kind+':'+row.id)!==row.safety_signature))failP2016('CURSOR_INVALID');
+     const liveCards=proof.card_signatures??{};
+     if(prepared.hydrated.some(({item,signature})=>!signature||liveCards[item.kind+':'+item.id]!==signature))failP2016('CURSOR_INVALID');
+     return proof.more===true;
+    }
    });
    const last=prepared.selected.at(-1),next=more&&last?encode({v:1,binding:prepared.bound,criteria,...prepared.window,at:last.order_at,order_group:last.order_group===1?1:0,kind:last.kind,id:last.id}):null;
    return publicP2016({items:decoratedItems,next_cursor:next,column:c.column,range:{...prepared.window,mode:c.range,timezone:'Asia/Shanghai' as const},criteria:c});
