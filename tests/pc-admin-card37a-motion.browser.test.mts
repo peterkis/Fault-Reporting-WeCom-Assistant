@@ -100,13 +100,13 @@ test('37A A5.9 close dialog disappears on submit and restores the reason and not
   assert.equal(await b.evaluate(query(closeDialog+' textarea')+'.value'),noteText);
 }));
 
-test('the close action stays in place while the note action becomes available',{timeout:120000},()=>withScene(async({b,id,card,f})=>{
+for(const mode of ['production','off'] as const)test('the close action stays in place while the note action becomes available · '+mode,{timeout:120000},()=>withScene(async({b,id,card,f})=>{
   let writes=0;const observe=(request:import('node:http').IncomingMessage)=>{if(request.method==='POST')writes++;};f.runtime.server.on('request',observe);
   await b.evaluate(`(()=>{const original=fetch;let release;const gate=new Promise(resolve=>release=resolve);window.__releaseMenuContext=release;window.__menuContextHeld=false;window.fetch=async(input,init)=>{const response=await original(input,init);if((init?.method??'GET')==='GET'&&new URL(String(input),location.href).pathname===${JSON.stringify('/api/tickets/'+id)}){window.__menuContextHeld=true;await gate;}return response;};})()`);
   try{
     await clickWorkbenchControl(b,card+' .card-open');await b.waitFor('window.__menuContextHeld===true');
     await b.waitFor("document.querySelector('.ds-drawer-more [data-action=cancel]')?.disabled===false");
-    await clickWorkbenchControl(b,'[data-action=open-detail-actions]');await b.waitFor("document.querySelector('.ds-drawer-more [data-action=cancel]')?.checkVisibility()===true");
+    await clickWorkbenchControl(b,'[data-action=open-detail-actions]');await b.waitFor("document.querySelector('.ds-drawer-more [data-action=cancel]')?.checkVisibility()===true");await waitForAnimationsSettled(b,'.ds-drawer-content');
     const before=await b.evaluate("(()=>{const r=document.querySelector('.ds-drawer-more [data-action=cancel]').getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height};})()") as {x:number;y:number;width:number;height:number};
     await b.evaluate('window.__releaseMenuContext()');await b.waitFor("[...document.querySelectorAll('.ds-drawer-more button')].some(button=>button.textContent.includes('刷新可用操作'))");
     const after=await b.evaluate(`(()=>{const button=document.querySelector('.ds-drawer-more [data-action=cancel]'),r=button.getBoundingClientRect(),hit=document.elementFromPoint(${before.x+before.width/2},${before.y+before.height/2});return {x:r.x,y:r.y,width:r.width,height:r.height,originalPointHitsClose:hit===button||button.contains(hit)};})()`) as {x:number;y:number;width:number;height:number;originalPointHitsClose:boolean};
@@ -114,7 +114,7 @@ test('the close action stays in place while the note action becomes available',{
     for(const type of ['mousePressed','mouseReleased'])await b.command('Input.dispatchMouseEvent',{type,button:'left',clickCount:1,x:before.x+before.width/2,y:before.y+before.height/2});
     await b.waitFor(visible(closeDialog));assert.equal(writes,0,'opening the original confirmation does not write a business command');
   }finally{f.runtime.server.off('request',observe);await b.evaluate('window.__releaseMenuContext?.()');}
-},{motion:'off'}));
+},mode==='off'?{motion:'off'}:{}));
 
 test('the reserved menu row does not grant a missing note action or block closing',{timeout:120000},()=>withScene(async({b,id,card,f})=>{
   let writes=0;const observe=(request:import('node:http').IncomingMessage)=>{if(request.method==='POST')writes++;};f.runtime.server.on('request',observe);
