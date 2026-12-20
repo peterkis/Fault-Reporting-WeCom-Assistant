@@ -10,6 +10,7 @@ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42
 test('serial read-state and motion scenarios have sufficient file budgets without changing other entries',()=>{
   assert.equal(entryTimeoutMs('tests/pc-admin-card35a-states.browser.test.mts'),600_000);
   assert.equal(entryTimeoutMs('tests/pc-admin-card37a-motion.browser.test.mts'),600_000);
+  assert.equal(entryTimeoutMs('tests/pc-admin-card37a-optimistic.browser.test.mts'),600_000);
   assert.equal(entryTimeoutMs('tests/example.test.mts'),240_000);
   assert.equal(entryTimeoutMs('tests/yxx-ss-009-capacity.integration.test.mjs'),900_000);
 });

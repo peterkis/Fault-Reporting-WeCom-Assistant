@@ -31,7 +31,7 @@ export function fileReportPrefix(index: number, entryPath: string): string {
 /** These entries run several independent browser scenarios serially. */
 export function entryTimeoutMs(entryPath:string):number {
   if(entryPath==='tests/yxx-ss-009-capacity.integration.test.mjs')return 900_000;
-  if(entryPath==='tests/pc-admin-card35a-states.browser.test.mts'||entryPath==='tests/pc-admin-card37a-motion.browser.test.mts')return 600_000;
+  if(entryPath==='tests/pc-admin-card35a-states.browser.test.mts'||entryPath==='tests/pc-admin-card37a-motion.browser.test.mts'||entryPath==='tests/pc-admin-card37a-optimistic.browser.test.mts')return 600_000;
   return 240_000;
 }
 function loadedFiles(coverage: string): string[] {
