@@ -798,3 +798,34 @@ test('an uncertain personal Cursor remains GET-only across foreground observatio
     await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],failure);
   },{inbox:true,realtime:true,personalRead:true});
 });
+
+test('conversation feedback keeps the reply editor and send button reachable',{timeout:120000},()=>withT22Fixture(async f=>{
+  const session=f.sessions[0];assert.ok(session);let browser:Browser|undefined,failure:unknown;
+  try{
+    browser=await launchSystemBrowser({url:f.origin+'/workbench/app/conversations/'+session.id+'?state=unassigned',width:1440,height:900,cookies:[{...f.browserCookie,url:f.origin+'/'}]});assert.ok(browser);
+    await browser.waitFor(inboxLive);
+    await clickWorkbenchControl(browser,'[data-action=takeover-conversation]');
+    await browser.waitFor("document.querySelector('textarea[data-purpose=messages]')?.disabled===false&&Boolean(document.querySelector('.workbench-toast[data-visible=true]'))");
+    await browser.evaluate("document.querySelector('textarea[data-purpose=messages]').focus()");
+    await browser.command('Input.insertText',{text:'合成回复草稿，不发送。'});
+    await browser.waitFor("document.querySelector('[data-action=send-conversation-reply]')?.disabled===false");
+    const state=await browser.evaluate(`(()=>{const send=document.querySelector('[data-action=send-conversation-reply]'),area=document.querySelector('textarea[data-purpose=messages]'),toast=document.querySelector('.workbench-toast[data-visible=true]');
+      const box=e=>{const r=e.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom};};
+      const s=box(send),a=box(area),t=box(toast),hit=document.elementFromPoint((s.left+s.right)/2,(s.top+s.bottom)/2);
+      const overlap=(x,y)=>x.left<y.right&&y.left<x.right&&x.top<y.bottom&&y.top<x.bottom;
+      return {sendCovered:overlap(s,t),editorCovered:overlap(a,t),sendHit:hit===send||send.contains(hit)};})()`) as {sendCovered:boolean;editorCovered:boolean;sendHit:boolean};
+    assert.deepEqual(state,{sendCovered:false,editorCovered:false,sendHit:true});
+    await clickWorkbenchControl(browser,'#conversation-note-tab');
+    await browser.evaluate("document.querySelector('textarea[data-purpose=internal-notes]').focus()");
+    await browser.command('Input.insertText',{text:'合成内部草稿，不发送。'});
+    await browser.waitFor("document.querySelector('[data-action=save-conversation-note]')?.disabled===false");
+    for(const width of [900,640]){
+      await browser.command('Emulation.setDeviceMetricsOverride',{width,height:650,deviceScaleFactor:1,mobile:false});
+      await browser.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+      const note=await browser.evaluate(`(()=>{const save=document.querySelector('[data-action=save-conversation-note]'),area=document.querySelector('textarea[data-purpose=internal-notes]'),notices=[...document.querySelectorAll('.workbench-toast[data-visible=true]')];const rect=e=>e.getBoundingClientRect(),s=rect(save),a=rect(area),overlap=(x,y)=>x.left<y.right&&y.left<x.right&&x.top<y.bottom&&y.top<x.bottom,hit=document.elementFromPoint((s.left+s.right)/2,(s.top+s.bottom)/2);return {notices:notices.length,covered:notices.some(t=>overlap(s,rect(t))||overlap(a,rect(t))),saveHit:hit===save||save.contains(hit),reply:document.querySelector('textarea[data-purpose=messages]').value};})()`) as {notices:number;covered:boolean;saveHit:boolean;reply:string};
+      assert.ok(note.notices>0,'the toast remains visible while checking the narrow composer');
+      assert.deepEqual(note,{notices:note.notices,covered:false,saveHit:true,reply:'合成回复草稿，不发送。'},'the internal note remains distinct and reachable at '+width);
+    }
+  }catch(error){failure=error;}
+  await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],failure);
+},{inbox:true,realtime:true}));

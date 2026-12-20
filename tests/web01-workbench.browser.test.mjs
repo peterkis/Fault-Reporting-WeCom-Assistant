@@ -11,6 +11,21 @@ import {launchSystemBrowser,closeBrowserTestResources} from './helpers/p2-006-br
 import {createPilotAccessService} from '../app/server/src/p1-009-pilot-access-workbench.mjs';
 import {seedPersistedIntake} from './helpers/p2-015-postgres-harness.mjs';
 
+test('sidebar defaults to compact at 1280 and respects an explicit user choice on resize',{timeout:60000},()=>withWeb01Fixture(async f=>{
+  let browser,error;
+  try{
+    const cookie=f.browserCookies[0];assert.ok(cookie);
+    browser=await launchSystemBrowser({url:f.origin+'/workbench/app/',width:1280,height:900,cookies:[{...cookie,url:f.origin+'/'}]});
+    await browser.waitFor("Boolean(document.querySelector('.app .sidebar'))");
+    assert.equal(await browser.evaluate("document.querySelector('.app').classList.contains('sidebar-collapsed')"),true);
+    await clickWorkbenchControl(browser,'button[aria-label="展开侧栏"]');
+    await browser.command('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+    await browser.command('Emulation.setDeviceMetricsOverride',{width:1024,height:900,deviceScaleFactor:1,mobile:false});
+    assert.equal(await browser.evaluate("document.querySelector('.app').classList.contains('sidebar-collapsed')"),false,'an explicit expansion is not overridden by resizing');
+  }catch(failure){error=failure;}
+  await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],error);
+}));
+
 // A known title also appears in DetailSkeleton. Navigation resumes only after
 // the destination's real content and action reads have settled.
 async function waitForDisplayedDetail(browser,id){
@@ -323,6 +338,8 @@ test('administrator source group settings searches the real directory across pag
       await browser.waitFor('document.querySelectorAll("[data-source-group-ref]").length===2');
       assert.deepEqual(new Set(await browser.evaluate('[...document.querySelectorAll("[data-source-group-ref]")].map(row=>row.dataset.sourceGroupRef)')),new Set(refs));
       await browser.evaluate(`document.querySelector('[data-source-group-ref="${refs[0]}"] [data-action=edit-source-group]').click()`);
+      const editorGeometry=await browser.evaluate(`(()=>{const heading=document.querySelector('.source-group-selected h2').getBoundingClientRect(),input=document.querySelector('input[name=source-group-name]').getBoundingClientRect();return {offset:Math.abs(input.left-heading.left),width:input.width};})()`);
+      assert.ok(editorGeometry.offset<=1&&editorGeometry.width>=300,'group name editor aligns with its heading and provides a usable field: '+JSON.stringify(editorGeometry));
       await browser.waitFor('Boolean(document.querySelector("input[name=source-group-name]"))');
       const literal='<img src=x onerror=alert(1)>T23资料';
       await browser.evaluate(`(()=>{const input=document.querySelector('input[name="source-group-name"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(literal)});input.dispatchEvent(new Event('input',{bubbles:true}));})()`);

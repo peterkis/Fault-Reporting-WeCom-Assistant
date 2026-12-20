@@ -85,7 +85,7 @@ export function NotificationExceptions({principal}:{principal:Principal}){
       <p><Tag className="notification-result" tone={notificationTones[item.status]??'neutral'}>{item.status==='DEAD_LETTER'?<TriangleAlert aria-hidden="true"/>:<Clock aria-hidden="true"/>}{statuses[item.status]}</Tag> {domains[item.domain]} · {routes[item.route_kind]}</p>
       <p className="ds-preserve-lines">{item.safe_summary}</p>
       <p>尝试 {item.attempt_count} 次 · {item.side_effect_state==='UNKNOWN'?'尚不能确认是否送达':item.side_effect_state==='NOT_ATTEMPTED'?'已确认发送失败':'已有发送结果，请结合来源核对'}</p>
-      {item.last_attempt?<p>最近一次尝试：{item.last_attempt.started_at.replace('T',' ')}（北京时间）</p>:<p>暂时没有尝试记录。</p>}
+      {item.last_attempt?<p>最近一次尝试：<time dateTime={item.last_attempt.started_at.replace(' ','T')+'+08:00'} title={item.last_attempt.started_at.replace('T',' ')+'（北京时间）'}>{item.last_attempt.started_at.replace('T',' ').slice(0,19)}</time>（北京时间）</p>:<p>暂时没有尝试记录。</p>}
       <Link to={item.parent_link.slice('/workbench/app'.length)}>打开当前来源</Link>
       <p>当前仅可查看这条通知。</p>
     </>:null}

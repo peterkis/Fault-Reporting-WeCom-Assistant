@@ -5,7 +5,7 @@ import {useDelayedLoading} from '../../design/hooks/useDelayedLoading';
 import {copiedReadDiagnostics} from '../../app/read-state-diagnostics';
 import {EmptyState} from '../../design/components/EmptyState/EmptyState';
 import {DiagnosticCopy} from '../../app/DiagnosticCopy';
-import {label,manualReviewStatusLabels} from './labels';
+import {incidentServiceLabel,incidentSymptomLabel,incidentWindowLabel,label,manualReviewStatusLabels} from './labels';
 import {WorkbenchLink as Link} from '../../app/WorkbenchLink';
 import {Button as HButton} from '../../design/components/Button/Button';
 import {Link as HLink} from "@heroui/react";
@@ -43,8 +43,8 @@ export function CandidateDetail({principal,candidateId,onBlockedChange}:{princip
     {refreshError?<InlineAlert tone="danger">未更新。{refreshError}</InlineAlert>:null}
     {cleanupError?<p role="alert">{cleanupError}</p>:null}
     {loading.visible?<BlockSkeleton label="正在加载候选详情…" slow={loading.slow} onRetry={()=>{void refresh();}}/>:query.isPending?null:query.isError?<ErrorState size="page" title="候选详情没有打开" description="点击重试加载候选详情。" onRetry={()=>{void refresh();}} diagnostics={copiedReadDiagnostics(query.error,query.errorUpdatedAt)}/>:detail?<div className="detail-body">
-      <header className="detail-heading"><p className="context-line">人工公共故障候选 · {candidateLabels[detail.status]}</p><h1 id={'candidate-heading-'+candidateId} ref={heading} tabIndex={-1}>{detail.service_family} · {detail.symptom_family}</h1><p>候选并非已确认公共故障。</p><p hidden data-candidate-version>{detail.row_version}</p></header>
-      <section className="properties" aria-label="候选来源与数量"><dl><dt>来源观察人数</dt><dd>{detail.distinct_reporters??unavailable}</dd><dt>来源观察科室</dt><dd>{detail.distinct_departments??unavailable}</dd><dt>来源观察位置</dt><dd>{detail.distinct_locations??unavailable}</dd><dt>原观察窗口</dt><dd>{detail.correlation_window_ms===null?unavailable:detail.correlation_window_ms+' 毫秒'}</dd><dt>来源建议范围</dt><dd>{scopeLabels[detail.scope_candidate]??detail.scope_candidate}（尚未确认）</dd><dt>原观察时间</dt><dd>{detail.first_seen_at??unavailable} 至 {detail.last_seen_at??unavailable}</dd><dt>候选到期</dt><dd>{detail.expires_at}（北京时间）</dd></dl>
+      <header className="detail-heading"><p className="context-line">人工公共故障候选 · {candidateLabels[detail.status]}</p><h1 id={'candidate-heading-'+candidateId} ref={heading} tabIndex={-1}>{incidentServiceLabel(detail.service_family)} · {incidentSymptomLabel(detail.symptom_family)}</h1><p>候选并非已确认公共故障。</p><p hidden data-candidate-version>{detail.row_version}</p></header>
+      <section className="properties" aria-label="候选来源与数量"><dl><dt>来源观察人数</dt><dd>{detail.distinct_reporters??unavailable}</dd><dt>来源观察科室</dt><dd>{detail.distinct_departments??unavailable}</dd><dt>来源观察位置</dt><dd>{detail.distinct_locations??unavailable}</dd><dt>原观察窗口</dt><dd>{incidentWindowLabel(detail.correlation_window_ms)}</dd><dt>来源建议范围</dt><dd>{Object.hasOwn(scopeLabels,detail.scope_candidate)?scopeLabels[detail.scope_candidate]:'范围待识别（详见候选诊断）'}（尚未确认）</dd><dt>原观察时间</dt><dd>{detail.first_seen_at??unavailable} 至 {detail.last_seen_at??unavailable}</dd><dt>候选到期</dt><dd>{detail.expires_at}（北京时间）</dd></dl>
         <p>获权来源总数：{detail.visible_report_source_count}；已提供选项：{detail.report_sources.length}。{detail.report_sources_truncated?'选项已裁剪。':'当前获权选项已全部提供。'}以上来源观察不代表确认后的关联数或受影响全量。</p>
       </section>
       <section className="detail-main" aria-label="原候选证据"><h2>原候选证据</h2><dl className="candidate-evidence"><dt>原决定</dt><dd>规则发现了可能的公共故障</dd><dt>人工复核来源</dt><dd>{detail.manual_review?label(manualReviewStatusLabels,detail.manual_review.status):'没有关联的人工复核事项'}</dd></dl>
@@ -60,6 +60,10 @@ export function CandidateDetail({principal,candidateId,onBlockedChange}:{princip
         rule_set_version:detail.source_decision.rule_set_version,
         source_result_hash:detail.source_result_hash,
         reason_code:detail.source_decision.reason_code,
+        service_family:detail.service_family,
+        symptom_family:detail.symptom_family,
+        correlation_window_ms:detail.correlation_window_ms,
+        scope_candidate:detail.scope_candidate,
         ...(detail.manual_review?{manual_review_row_version:detail.manual_review.row_version}:{}),
         materials:detail.materials.map(material=>({
           source_decision_id:material.source_decision_id,

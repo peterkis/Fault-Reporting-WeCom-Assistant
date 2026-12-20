@@ -10,7 +10,7 @@ import {withWeb01Fixture} from './helpers/web01-workbench-fixture.mjs';
 import {withT43Fixture,text,version} from './helpers/t43-full-service-fixture.mjs';
 import {start,complete,get,post,close} from './helpers/t43-service-actions.mjs';
 import type {Browser} from './helpers/t43-service-actions.mjs';
-import {launchSystemBrowser} from './helpers/p2-006-browser-harness.mjs';
+import {launchSystemBrowser,closeBrowserTestResources} from './helpers/p2-006-browser-harness.mjs';
 import {clickWorkbenchControl,chooseWorkbenchSelect} from './helpers/heroui-workbench-controls.mjs';
 import {withT11Fixture,t11Http} from './helpers/t11-completion-fixture.mjs';
 import {waitForAnimationsSettled} from './helpers/browser-animations.mjs';
@@ -59,6 +59,26 @@ async function shot(b:Browser,directory:string,name:string){await b.evaluate('do
 
 // Each matrix run applies the requested CDP rate before the document used by any assertions.
 const cpuRate=Number(process.env.CARD35A_CPU_RATE??'1');
+
+test('an empty restricted board describes only the current visible scope',{timeout:120000},()=>withT43Fixture(async f=>{
+  await f.inbound('group','合成范围验证：门诊网络连接异常。','synthetic-A');
+  const admin=f.staff[0],limited=f.staff[3],cookie=f.browserCookies[3];assert.ok(admin&&limited&&cookie);
+  const path='/api/workbench/board?column=pending&range=all&limit=50',visible=await admin.get(path),restricted=await limited.get(path);
+  assert.equal(visible.status,200);assert.ok(Array.isArray(visible.body.items)&&visible.body.items.length>0);
+  assert.equal(restricted.status,200);assert.deepEqual(restricted.body.items,[]);
+  let browser:Browser|undefined,failure:unknown;
+  try{
+    browser=await launchSystemBrowser({url:f.origin+'/workbench/app/?range=all',width:1280,height:900,cookies:[cookie],certificateSpki:f.certificateSpki});assert.ok(browser);
+    await browser.waitFor("Boolean(document.querySelector('.board-column.pending .ds-empty-state'))");
+    assert.equal(await browser.evaluate("document.querySelector('.board-column.pending .ds-empty-state').innerText.includes('当前范围没有待受理')"),true);
+    assert.equal(await browser.evaluate("document.querySelector('.board-column.pending .ds-empty-state').innerText.includes('已清空')"),false);
+    await clickWorkbenchControl(browser,'.view-tabs button:nth-of-type(2)');
+    await browser.waitFor("Boolean(document.querySelector('#list-pending .ds-empty-state'))");
+    assert.equal(await browser.evaluate("document.querySelector('#list-pending .ds-empty-state').innerText.includes('当前范围没有待受理')"),true);
+  }catch(error){failure=error;}
+  await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],failure);
+},{syntheticDelivery:false}));
+
 async function launchStateBrowser(options:Parameters<typeof launchSystemBrowser>[0]){
  assert.ok(Number.isFinite(cpuRate)&&cpuRate>=1);
  const browser=await launchSystemBrowser(options);if(!browser)return browser;
@@ -214,7 +234,10 @@ test('Card 35A A4.1-5,8: controllable 80/400/9000ms reads, zero-shift headers, r
   assert.equal(await b.evaluate("Boolean(document.querySelector('.ds-detail-view .ds-empty-state'))"),false,'empty drawer sections are absent');
   await b.evaluate("window.__card35a.detailDelay=500");await b.evaluate("document.querySelector('.detail-next')?.click()");await b.waitFor("!document.querySelector('.ds-detail-skeleton')");
   await navigate({});await b.waitFor(loaded+"&&['pending','active','handled'].every(stage=>document.querySelector('.board .'+stage+' .ticket-card[data-item-id]'))");await b.evaluate("window.__card35a.boardDelay={pending:1000,active:1000,handled:1000}");await clickWorkbenchControl(b,'.ds-board-page-header button[aria-label="刷新"]');
-  await b.waitFor("Boolean(document.querySelector('.board [data-refreshing]'))");assert.equal(await b.evaluate("Boolean(document.querySelector('.board [data-skeleton]'))"),false,'refresh retains cards');screenshots.push(await shot(b,directory,'board-refreshing.png'));await b.waitFor("!document.querySelector('.board [data-refreshing]')");
+  await b.waitFor("Boolean(document.querySelector('.board [data-refreshing]'))");assert.equal(await b.evaluate("Boolean(document.querySelector('.board [data-skeleton]'))"),false,'refresh retains cards');
+  assert.equal(await b.evaluate("Boolean(document.querySelector('.ds-board-page-header button[data-pending=true] .ds-button-spinner'))"),true,'an explicitly requested refresh has local button feedback');
+  assert.deepEqual(await b.evaluate("(()=>{const region=document.querySelector('.board [data-refreshing]');return {opacity:getComputedStyle(region.querySelector('.ds-state-content')).opacity,progress:getComputedStyle(region,'::before').content};})()"),{opacity:'1',progress:'none'},'an existing board remains readable during refresh');
+  screenshots.push(await shot(b,directory,'board-refreshing.png'));await b.waitFor("!document.querySelector('.board [data-refreshing]')");
   await b.evaluate("window.__card35a.boardDelay={};window.__card35a.failColumn='active'");const oldCount=await b.evaluate("document.querySelectorAll('.active .ticket-card[data-item-id]').length");await clickWorkbenchControl(b,'.ds-board-page-header button[aria-label="刷新"]');
   await b.waitFor("Boolean(document.querySelector('.active .ds-stale-retry'))");assert.equal(await b.evaluate("document.querySelectorAll('.active .ticket-card[data-item-id]').length"),oldCount);assert.equal(await b.evaluate("getComputedStyle(document.querySelector('.active .ds-state-content')).opacity"),'0.6');assert.equal(await b.evaluate("document.querySelector('.board').innerText.includes('读取未完成')"),false,'the header retry replaces scattered board error text');screenshots.push(await shot(b,directory,'board-stale-retry.png'));
   await b.evaluate("window.__card35a.failColumn=null");await clickWorkbenchControl(b,'.active .ds-stale-retry button');await b.waitFor("!document.querySelector('.active .ds-stale-retry')");
@@ -303,14 +326,14 @@ test('Card 35A A4.6-8: five original read-only scenarios, focusable disabled too
   await b.evaluate(`(()=>{
    window.__documentToken='same-document-35a';window.__detailDelay=1000;window.__detailRefreshElapsed=0;
    const body=document.querySelector('.detail-body'),view=document.querySelector('.ds-detail-view');window.__refreshViolations=[];window.__refreshSamples=0;window.__watchRefresh=true;
-   const sample=()=>{if(!window.__watchRefresh)return;window.__refreshSamples++;if(!body.isConnected||document.querySelector('.detail-body')!==body||document.querySelector('.ds-detail-view')!==view)window.__refreshViolations.push('body replaced');if(document.querySelector('.ds-detail [data-skeleton]'))window.__refreshViolations.push('skeleton appeared');if(body.dataset.refreshing&&Number(getComputedStyle(body.querySelector('.ds-state-content')).opacity)!==0.6)window.__refreshViolations.push('refresh opacity');};
+   const sample=()=>{if(!window.__watchRefresh)return;window.__refreshSamples++;if(!body.isConnected||document.querySelector('.detail-body')!==body||document.querySelector('.ds-detail-view')!==view)window.__refreshViolations.push('body replaced');if(document.querySelector('.ds-detail [data-skeleton]'))window.__refreshViolations.push('skeleton appeared');if(body.dataset.refreshing&&Number(getComputedStyle(body.querySelector('.ds-state-content')).opacity)!==1)window.__refreshViolations.push('background refresh faded content');if(body.dataset.refreshing&&getComputedStyle(body,'::before').content!=='none')window.__refreshViolations.push('background refresh showed progress');};
    const observer=new MutationObserver(sample);observer.observe(document.querySelector('.ds-detail'),{childList:true,subtree:true,attributes:true,attributeFilter:['data-refreshing']});const frame=()=>{sample();if(window.__watchRefresh)requestAnimationFrame(frame);};requestAnimationFrame(frame);window.__stopRefreshWatch=()=>{sample();window.__watchRefresh=false;observer.disconnect();};
   })()`);
   await post(admin,'/api/tickets/'+text(assigned.id)+'/transfer-assignment',{client_command_id:randomUUID(),expected_version:version((await get(admin,'/api/tickets/'+text(assigned.id))).version),reason_code:'CARD35A_SYNTHETIC',target_principal_id:target,resolver_team_id:'PILOT_IT',communication_choice:'RETAIN_CURRENT',sessions:[]});await f.project();
   await b.waitFor("Boolean(document.querySelector('.detail-body[data-refreshing]'))");assert.equal(await b.evaluate("Boolean(document.querySelector('.ds-detail [data-skeleton]'))"),false,'SSE refresh retains the drawer body');
   await b.waitFor("!document.querySelector('.ds-read-only-bar')&&Boolean(document.querySelector('.detail-heading'))&&!document.querySelector('.detail-body[data-refreshing]')&&window.__detailRefreshElapsed>=1000");assert.equal(await b.evaluate('window.__documentToken'),'same-document-35a','SSE-driven re-read collapses the reason without navigation');
   await b.evaluate('window.__stopRefreshWatch();window.__detailDelay=0');metrics.sseRefresh=await b.evaluate('({samples:window.__refreshSamples,elapsed:window.__detailRefreshElapsed,violations:window.__refreshViolations})');metrics.cpuRate=cpuRate;
-  assert.deepEqual(await b.evaluate('window.__refreshViolations'),[],'the same drawer body stays mounted at 60% opacity without any skeleton throughout the slow SSE refresh');assert.ok(Number(await b.evaluate('window.__refreshSamples'))>1);
+  assert.deepEqual(await b.evaluate('window.__refreshViolations'),[],'the same drawer body stays fully visible without a progress bar or skeleton throughout the slow SSE refresh');assert.ok(Number(await b.evaluate('window.__refreshSamples'))>1);
   // Following can refresh the board order. Exercise it after the navigation round trip and the isolated SSE refresh.
   await b.waitFor("document.querySelector('[data-action=toggle-item-follow]')?.disabled===false");await clickWorkbenchControl(b,'[data-action=toggle-item-follow]');await b.waitFor("document.querySelector('[data-action=toggle-item-follow]')?.getAttribute('aria-pressed')==='true'");
   await clickWorkbenchControl(b,'button[aria-label=关闭详情]');await b.waitFor("!document.querySelector('.detail-navigation')");

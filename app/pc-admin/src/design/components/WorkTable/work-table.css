@@ -117,7 +117,7 @@
 .ds-work-table thead th:last-child:has(.ds-stale-retry) {white-space:nowrap;}
 .ds-work-table thead .ds-stale-retry {margin-left:var(--space-2);}
 
-.ds-table-state:is([data-refreshing],[data-stale]) .list-group {opacity:var(--state-content-opacity);}
+.ds-table-state[data-stale] .list-group {opacity:var(--state-content-opacity);}
 .ds-empty-state[data-tone=success][data-size=block] .ds-empty-icon>svg {width:var(--space-6);height:var(--space-6);}
 
 /* The label and retry share the existing 36px header, keeping every old row in place. */
