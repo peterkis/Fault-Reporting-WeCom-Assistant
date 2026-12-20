@@ -7,8 +7,9 @@ import path from 'node:path';
 import {archiveScreenshots, entryEnvironment,entryTimeoutMs} from './run-tests.mjs';
 
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jXmQAAAAASUVORK5CYII=','base64');
-test('serial read-state scenarios have a sufficient file budget without changing other entries',()=>{
+test('serial read-state and motion scenarios have sufficient file budgets without changing other entries',()=>{
   assert.equal(entryTimeoutMs('tests/pc-admin-card35a-states.browser.test.mts'),600_000);
+  assert.equal(entryTimeoutMs('tests/pc-admin-card37a-motion.browser.test.mts'),600_000);
   assert.equal(entryTimeoutMs('tests/example.test.mts'),240_000);
   assert.equal(entryTimeoutMs('tests/yxx-ss-009-capacity.integration.test.mjs'),900_000);
 });
