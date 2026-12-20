@@ -11,6 +11,7 @@ test('serial read-state and motion scenarios have sufficient file budgets withou
   assert.equal(entryTimeoutMs('tests/pc-admin-card35a-states.browser.test.mts'),600_000);
   assert.equal(entryTimeoutMs('tests/pc-admin-card37a-motion.browser.test.mts'),600_000);
   assert.equal(entryTimeoutMs('tests/pc-admin-card37a-optimistic.browser.test.mts'),600_000);
+  for(const entry of ['tests/pc-admin-card36b-motion.browser.test.mts','tests/pc-admin-card37b-keys.browser.test.mts','tests/pc-admin-card37b-pauses.browser.test.mts','tests/pc-admin-card37b-recovery.browser.test.mts','tests/pc-admin-card37b-surfaces.browser.test.mts','tests/web01-workbench.browser.test.mjs'])assert.equal(entryTimeoutMs(entry),600_000,entry);
   assert.equal(entryTimeoutMs('tests/example.test.mts'),240_000);
   assert.equal(entryTimeoutMs('tests/yxx-ss-009-capacity.integration.test.mjs'),900_000);
 });

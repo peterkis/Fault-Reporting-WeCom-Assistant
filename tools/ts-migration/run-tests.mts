@@ -28,10 +28,21 @@ export function counts(tap: string, requireRegisteredCases = false): Counts {
 export function fileReportPrefix(index: number, entryPath: string): string {
   return String(index + 1).padStart(3, '0') + '-' + path.posix.basename(entryPath);
 }
-/** These entries run several independent browser scenarios serially. */
+/** These measured long entries run independent browser scenarios serially. */
+const longSerialBrowserEntries=new Set([
+  'tests/pc-admin-card35a-states.browser.test.mts',
+  'tests/pc-admin-card36b-motion.browser.test.mts',
+  'tests/pc-admin-card37a-motion.browser.test.mts',
+  'tests/pc-admin-card37a-optimistic.browser.test.mts',
+  'tests/pc-admin-card37b-keys.browser.test.mts',
+  'tests/pc-admin-card37b-pauses.browser.test.mts',
+  'tests/pc-admin-card37b-recovery.browser.test.mts',
+  'tests/pc-admin-card37b-surfaces.browser.test.mts',
+  'tests/web01-workbench.browser.test.mjs',
+]);
 export function entryTimeoutMs(entryPath:string):number {
   if(entryPath==='tests/yxx-ss-009-capacity.integration.test.mjs')return 900_000;
-  if(entryPath==='tests/pc-admin-card35a-states.browser.test.mts'||entryPath==='tests/pc-admin-card37a-motion.browser.test.mts'||entryPath==='tests/pc-admin-card37a-optimistic.browser.test.mts')return 600_000;
+  if(longSerialBrowserEntries.has(entryPath))return 600_000;
   return 240_000;
 }
 function loadedFiles(coverage: string): string[] {
