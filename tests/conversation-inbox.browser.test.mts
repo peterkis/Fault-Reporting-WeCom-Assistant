@@ -829,3 +829,19 @@ test('conversation feedback keeps the reply editor and send button reachable',{t
   }catch(error){failure=error;}
   await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],failure);
 },{inbox:true,realtime:true}));
+
+test('explicit conversation list refresh shows progress without dimming existing results',{timeout:120000},()=>withT22Fixture(async f=>{
+  let browser:Browser|undefined,failure:unknown;
+  try{
+    browser=await launchSystemBrowser({url:f.origin+'/workbench/app/conversations',width:1440,height:900,cookies:[{...f.browserCookie,url:f.origin+'/'}]});assert.ok(browser);
+    await browser.waitFor("Boolean(document.querySelector('.conversation-list [data-conversation-id]'))");
+    await browser.evaluate(`(()=>{const original=fetch;globalThis.__conversationRefreshHeld=false;let release;const gate=new Promise(resolve=>release=resolve);globalThis.__releaseConversationRefresh=release;globalThis.fetch=async(...args)=>{const response=await original(...args),path=new URL(String(args[0]),location.href).pathname;if(path==='/api/workbench/conversations'){globalThis.__conversationRefreshHeld=true;await gate;}return response;};})()`);
+    await browser.evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent.includes('刷新列表')).click()");
+    await browser.waitFor('globalThis.__conversationRefreshHeld===true');
+    assert.equal(await browser.evaluate("document.querySelector('[data-action=refresh-conversation-list]').dataset.pending"),'true');
+    assert.equal(await browser.evaluate("getComputedStyle(document.querySelector('.conversation-list .ds-state-content')).opacity"),'1');
+    await browser.evaluate('globalThis.__releaseConversationRefresh()');
+    await browser.waitFor("document.querySelector('[data-action=refresh-conversation-list]')?.dataset.pending!=='true'");
+  }catch(error){failure=error;}
+  await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],failure);
+},{inbox:false,realtime:false}));

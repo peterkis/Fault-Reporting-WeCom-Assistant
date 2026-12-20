@@ -310,6 +310,22 @@ test('the default-off source group settings stays closed without requesting dire
   });
 });
 
+test('explicit source group refresh shows progress without dimming existing results',{timeout:60000},()=>withWeb01Fixture(async f=>{
+  let browser,error;
+  try{
+    browser=await launchSystemBrowser({url:f.origin+'/workbench/app/settings/source-groups',width:1440,height:900,cookies:[f.browserCookies[0]]});assert.ok(browser);
+    await browser.waitFor('Boolean(document.querySelector("[data-source-group-page]"))');
+    await browser.evaluate(`(()=>{const original=fetch;globalThis.__groupRefreshHeld=false;let release;const gate=new Promise(resolve=>release=resolve);globalThis.__releaseGroupRefresh=release;globalThis.fetch=async(...args)=>{const response=await original(...args),path=new URL(String(args[0]),location.href).pathname;if(path==='/api/workbench/source-groups'){globalThis.__groupRefreshHeld=true;await gate;}return response;};})()`);
+    await browser.evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent.includes('重新读取目录')).click()");
+    await browser.waitFor('globalThis.__groupRefreshHeld===true');
+    assert.equal(await browser.evaluate("document.querySelector('[data-action=refresh-source-groups]').dataset.pending"),'true');
+    assert.equal(await browser.evaluate("getComputedStyle(document.querySelector('.source-group-directory .ds-state-content')).opacity"),'1');
+    await browser.evaluate('globalThis.__releaseGroupRefresh()');
+    await browser.waitFor("document.querySelector('[data-action=refresh-source-groups]')?.dataset.pending!=='true'");
+  }catch(failure){error=failure;}
+  await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],error);
+},{sourceGroupDirectoryEnabled:true}));
+
 test('administrator source group settings searches the real directory across pages and keeps same-name identities separate',async()=>{
   await withWeb01Fixture(async({origin,cookies,browserCookies,tickets,pool})=>{
     for(let index=0;index<56;index++)await seedPersistedIntake({pool,text:'T23有界目录合成材料'+index,status:'WAITING_DESCRIPTION'});
