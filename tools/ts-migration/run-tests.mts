@@ -28,6 +28,12 @@ export function counts(tap: string, requireRegisteredCases = false): Counts {
 export function fileReportPrefix(index: number, entryPath: string): string {
   return String(index + 1).padStart(3, '0') + '-' + path.posix.basename(entryPath);
 }
+/** The read-state entry runs several independent, deliberately slow browser scenarios serially. */
+export function entryTimeoutMs(entryPath:string):number {
+  if(entryPath==='tests/yxx-ss-009-capacity.integration.test.mjs')return 900_000;
+  if(entryPath==='tests/pc-admin-card35a-states.browser.test.mts')return 600_000;
+  return 240_000;
+}
 function loadedFiles(coverage: string): string[] {
   const urls = new Set<string>();
   for (const name of readdirSync(coverage).filter(n => n.endsWith('.json'))) {
@@ -111,8 +117,8 @@ export function runSelection(root: string, selection: Selection, options: { refe
     const nodeFlags = [...new Set([...selection.flags, ...entry.node_flags])];
     if (!nodeFlags.some(f => f.startsWith('--test-concurrency='))) nodeFlags.push('--test-concurrency=1');
     const sourceHook = !options.reference && entry.mode === 'SOURCE_HOST' ? ['--import', pathToFileURL(path.join(root, '.build/tools/source-hook.mjs')).href] : [];
-    // Preserve the serial browser recovery and two 360-second capacity case budgets.
-    const timeoutMs = entry.path === 'tests/yxx-ss-009-capacity.integration.test.mjs' ? 900_000 : 240_000;
+    // Preserve each scenario's own deadline; the file budget must cover its serial scenarios.
+    const timeoutMs = entryTimeoutMs(entry.path);
     const prefix = fileReportPrefix(index, entry.path);
     const casePath = prefix + '.cases.jsonl';
     const reporterRoot = options.reference ? root : path.join(root, '.build/runtime');
