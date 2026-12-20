@@ -242,7 +242,7 @@ interface ColumnQuery {
 const BoardSection=memo(function BoardSection({principal,isPending,isError,hasData,isFetching,isFetchingNextPage,hasNextPage,firstPageRange,firstPageGroupCounts,refetch,fetchNextPage,column,label,search,selected,now,loaded,earlierAction,filtered,blocked,preserveOrder,sort,onSort,newCount,newDirection,onReveal,animateCount}:{principal:Principal;isPending:boolean;isError:boolean;hasData:boolean;isFetching:boolean;isFetchingNextPage:boolean;hasNextPage:boolean;firstPageRange:{mode:BoardCompletionRange;from:string;until:string;timezone:'Asia/Shanghai'}|undefined;firstPageGroupCounts:{completed:number;dismissed:number}|undefined;refetch:()=>Promise<unknown>;fetchNextPage:()=>Promise<unknown>;column:BoardColumn;label:string;search:string;selected:string|undefined;now:number;loaded:WorkbenchCard[];earlierAction:ReactNode;filtered:boolean;blocked:boolean;preserveOrder:boolean;sort:BoardSort;onSort:(value:BoardSort)=>void;newCount:number;newDirection:'up'|'down';onReveal:()=>void;animateCount:boolean}){
   const [expanded,setExpanded]=useState(false);
   const loading=useDelayedLoading(isPending&&!hasData);
-  const retry=useCallback(()=>{void refetch();},[refetch]);
+  const retry=useCallback(()=>refetch(),[refetch]);
   const toggleExpanded=useCallback(()=>setExpanded(value=>!value),[]);
   const {shown,completedCount,dismissedCount,pendingGroups,processedItems}=useMemo(()=>{
     let intakeCount=0,ticketCount=0,completed=0,dismissed=0;

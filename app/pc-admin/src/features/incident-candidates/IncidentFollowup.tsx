@@ -110,7 +110,7 @@ export function IncidentFollowup({principal,incidentId,onBlockedChange}:{princip
     return()=>{window.removeEventListener('beforeunload',warn);release();};
   },[blocked]);
   const capture=()=>{if(detail)setCapturedVersion(current=>current??detail.row_version);};
-  const refresh=()=>{void query.refetch();void reports.refetch();void history.refetch();if(wide){void subscriptions.refetch();void linkable.refetch();void notifications.refetch();}if(selectedTicket&&!wide)void assignee.refetch();if(selectedSubscription&&action==='RESUME_SUBSCRIPTION'&&admin(principal.roles))void destinations.refetch();};
+  const refresh=()=>{const reads:Promise<unknown>[]=[query.refetch(),reports.refetch(),history.refetch()];if(wide)reads.push(subscriptions.refetch(),linkable.refetch(),notifications.refetch());if(selectedTicket&&!wide)reads.push(assignee.refetch());if(selectedSubscription&&action==='RESUME_SUBSCRIPTION'&&admin(principal.roles))reads.push(destinations.refetch());return Promise.allSettled(reads);};
   const adoptReplacement=(id:string)=>{
     const next=draft.currentOperation();
     if(!next||next===id)return false;
