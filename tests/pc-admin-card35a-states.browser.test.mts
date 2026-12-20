@@ -431,6 +431,69 @@ test('Card 35A option A: unavailable live stream keeps healthy reads on the 5s c
  }catch(caught){error=caught;if(browser)metrics.failure=await browser.evaluate('({text:document.body.innerText,times:window.__bootstrapTimes,reads:window.__healthyBoardReads,notice:window.__connectionNoticeSeen})').catch(()=>null);}finally{await writeFile(join(directory,'receipt-35a-healthy-polling.json'),JSON.stringify({status:error?'FAIL':'PASS',metrics,error:error instanceof Error?error.message:null},null,2));await close(browser,error);}
 },{precisionV212:true,syntheticServiceCodes:true,workbenchFollowEnabled:true,workbenchRealtimeEnabled:true}));
 
+for(const reduced of [false,true])test('connection notices keep a pressed control stationary while opening or closing · '+(reduced?'reduced motion':'motion'),{timeout:90000},()=>withWeb01Fixture(async(f:Fixture)=>{
+ let browser:Browser|undefined,error:unknown;
+ try{
+  const cookie=f.browserCookies[0];assert.ok(cookie);
+  browser=await launchStateBrowser({url:f.origin+'/health',width:1440,height:1000,cookies:[cookie]});assert.ok(browser);const b=browser;
+  await b.command('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:reduced?'reduce':'no-preference'}]});
+  await b.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
+   const apply=()=>{if(!document.documentElement)return false;document.documentElement.style.setProperty('--connection-recovered','4.137s');document.documentElement.style.setProperty('--dur-base','1s');return true;};
+   if(!apply())new MutationObserver((_,observer)=>{if(apply())observer.disconnect();}).observe(document,{childList:true});
+   const schedule=window.setTimeout.bind(window),cancel=window.clearTimeout.bind(window);window.__recoveryTimers=[];
+   window.setTimeout=(callback,delay,...args)=>{if(delay!==4137)return schedule(callback,delay,...args);const handle=schedule(()=>{},60000);window.__recoveryTimers.push(()=>{cancel(handle);callback(...args);});return handle;};
+  })()`});
+  await b.command('Page.navigate',{url:f.origin+'/workbench/app/?range=all'});
+  await b.waitFor("document.querySelector('.app')?.dataset.realtimeStatus==='live'&&document.querySelectorAll('.ticket-card[data-item-id]').length>3");
+  await b.evaluate("window.__manualOnline=true;Object.defineProperty(navigator,'onLine',{configurable:true,get:()=>window.__manualOnline})");
+  const press=async(label:string)=>{
+   await b.waitFor(`Array.from(document.querySelectorAll('.view-tabs button')).some(node=>node.textContent.includes(${JSON.stringify(label)})&&node.getAttribute('aria-pressed')==='false')`);
+   const rect=await b.evaluate(`(()=>{const node=Array.from(document.querySelectorAll('.view-tabs button')).find(node=>node.textContent.includes(${JSON.stringify(label)}));const r=node.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height};})()`) as {x:number;y:number;width:number;height:number};
+   const point={x:rect.x+rect.width/2,y:rect.y+rect.height/2};await b.command('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,...point});
+   const pressed=await b.evaluate(`(()=>{const node=Array.from(document.querySelectorAll('.view-tabs button')).find(node=>node.textContent.includes(${JSON.stringify(label)}));const r=node.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height};})()`) as {x:number;y:number;width:number;height:number};return {rect:pressed,point};
+  };
+  const stationary=async(label:string,before:{x:number;y:number;width:number;height:number})=>{
+   await b.evaluate('new Promise(resolve=>setTimeout(resolve,250))');
+   const after=await b.evaluate(`(()=>{const node=Array.from(document.querySelectorAll('.view-tabs button')).find(node=>node.textContent.includes(${JSON.stringify(label)}));const r=node.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height};})()`) as {x:number;y:number;width:number;height:number};
+   assert.ok(Math.abs(before.x+before.width/2-after.x-after.width/2)<=1&&Math.abs(before.y+before.height/2-after.y-after.height/2)<=1,'a connection notice must not move a pressed control '+JSON.stringify({before,after}));
+  };
+  const release=async(point:{x:number;y:number},view:string)=>{await b.command('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,...point});await b.waitFor(`new URLSearchParams(location.search).get('view')===${JSON.stringify(view)}`);};
+  const offline=()=>b.evaluate("window.__manualOnline=false;dispatchEvent(new Event('offline'))");
+  const online=()=>b.evaluate("window.__manualOnline=true;dispatchEvent(new Event('online'))");
+  // An offline notice can arrive after the user presses a control.
+  const opening=await press('列表');await offline();
+  await b.waitFor("document.querySelector('.app')?.dataset.realtimeStatus==='offline'");
+  await stationary('列表',opening.rect);await release(opening.point,'list');
+  await b.waitFor("document.querySelector('[data-connection=offline]')?.checkVisibility()===true");await waitForAnimationsSettled(b,'.ds-connection-slot');
+  // If recovery happens during a press, its visible two-second notice starts
+  // after the press, rather than expiring before it can be seen.
+  const recovering=await press('看板');await online();await b.waitFor("document.querySelector('.app')?.dataset.realtimeStatus==='live'");
+  await stationary('看板',recovering.rect);assert.equal(await b.evaluate('window.__recoveryTimers.length'),0,'recovery notice duration starts when it becomes visible');
+  await release(recovering.point,'board');await b.waitFor("document.querySelector('[data-connection=recovered]')&&window.__recoveryTimers.length>0");
+  // The normal recovery deadline may arrive between pointer-down and pointer-up.
+  const closing=await press('列表');await b.evaluate('window.__recoveryTimers.shift()()');await stationary('列表',closing.rect);await release(closing.point,'list');
+  await b.waitFor("!document.querySelector('.ds-connection-slot[data-open]')");await waitForAnimationsSettled(b,'.ds-connection-slot');
+  if(!reduced){
+   // A press can also start while an already admitted height transition is moving.
+   await offline();await b.waitFor("document.querySelector('[data-connection=offline]')?.checkVisibility()===true");await waitForAnimationsSettled(b,'.ds-connection-slot');
+   await online();await b.waitFor("document.querySelector('[data-connection=recovered]')&&window.__recoveryTimers.length>0");
+   await b.evaluate('window.__recoveryTimers.shift()()');await b.waitFor("(()=>{const h=document.querySelector('.ds-connection-slot').getBoundingClientRect().height;return h>6&&h<26;})()",{intervalMs:5});
+   const moving=await press('看板');await stationary('看板',moving.rect);await release(moving.point,'board');
+   await b.waitFor("!document.querySelector('.ds-connection-slot[data-open]')");await waitForAnimationsSettled(b,'.ds-connection-slot');
+  }
+  // Cancelling one pointer must not release another still-pressed pointer;
+  // after the last cancellation the notice must not remain stuck.
+  await b.evaluate("document.addEventListener('pointerdown',event=>window.__guardPointer=event.pointerId,{once:true,capture:true})");
+  await press(reduced?'看板':'列表');
+  await b.evaluate("window.dispatchEvent(new PointerEvent('pointerdown',{pointerId:77,pointerType:'touch',isPrimary:false,button:0,buttons:1}))");await offline();
+  await b.evaluate("window.dispatchEvent(new PointerEvent('pointercancel',{pointerId:window.__guardPointer,isPrimary:true,button:0}))");
+  await b.command('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,x:1,y:1});
+  await b.evaluate('new Promise(resolve=>setTimeout(resolve,150))');assert.equal(await b.evaluate("Boolean(document.querySelector('.ds-connection-slot[data-open]'))"),false,'another pressed pointer keeps the notice stable');
+  await b.evaluate("window.dispatchEvent(new PointerEvent('pointercancel',{pointerId:77,pointerType:'touch',isPrimary:false,button:0}))");
+  await b.waitFor("document.querySelector('[data-connection=offline]')?.checkVisibility()===true");
+ }catch(caught){error=caught;}finally{await close(browser,error);}
+},{precisionV212:true,syntheticServiceCodes:true,workbenchRealtimeEnabled:true}));
+
 test('Card 35A backoff hints invalidate an open search through recovery without an extra read or automatic search restart',{timeout:60000},()=>withWeb01Fixture(async(f:Fixture)=>{
  const directory=await evidence(),metrics:Record<string,unknown>={};let browser:Browser|undefined,error:unknown;
  try{
