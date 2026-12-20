@@ -18,10 +18,26 @@ test('sidebar defaults to compact at 1280 and respects an explicit user choice o
     browser=await launchSystemBrowser({url:f.origin+'/workbench/app/',width:1280,height:900,cookies:[{...cookie,url:f.origin+'/'}]});
     await browser.waitFor("Boolean(document.querySelector('.app .sidebar'))");
     assert.equal(await browser.evaluate("document.querySelector('.app').classList.contains('sidebar-collapsed')"),true);
+    const sidebarAccount='[data-action="open-user-menu"][data-menu-location="sidebar"]';
+    await browser.waitFor("document.querySelector('[data-menu-location=sidebar] .account-copy strong')?.textContent==='林舟'");
+    assert.equal(await browser.evaluate(`document.querySelector(${JSON.stringify(sidebarAccount)}).getAttribute('aria-label')`),'用户菜单：林舟');
+    await clickWorkbenchControl(browser,sidebarAccount);
+    await browser.waitFor("document.querySelector('.user-account-identity strong')?.checkVisibility()===true");
+    assert.equal(await browser.evaluate("document.querySelector('.user-account-identity strong').textContent"),'林舟','the full current account is readable in the collapsed menu');
+    assert.deepEqual(await browser.evaluate("(()=>{const popup=document.querySelector('.user-account-menu'),menu=popup.querySelector('[role=menu]');return {popup:getComputedStyle(popup).outlineStyle,menu:getComputedStyle(menu).outlineStyle};})()"),{popup:'solid',menu:'none'},'the visible focus ring surrounds the whole account menu');
+    for(const type of ['rawKeyDown','keyUp'])await browser.command('Input.dispatchKeyEvent',{type,key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+    await browser.waitFor("!document.querySelector('.user-account-identity')?.checkVisibility()");
+    await browser.waitFor(`document.activeElement===document.querySelector(${JSON.stringify(sidebarAccount)})`);
     await clickWorkbenchControl(browser,'button[aria-label="展开侧栏"]');
     await browser.command('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
     await browser.command('Emulation.setDeviceMetricsOverride',{width:1024,height:900,deviceScaleFactor:1,mobile:false});
     assert.equal(await browser.evaluate("document.querySelector('.app').classList.contains('sidebar-collapsed')"),false,'an explicit expansion is not overridden by resizing');
+    await browser.command('Emulation.setDeviceMetricsOverride',{width:900,height:900,deviceScaleFactor:1,mobile:false});
+    const compactAccount='[data-action="open-user-menu"][data-menu-location="compact"]';
+    assert.equal(await browser.evaluate(`document.querySelector(${JSON.stringify(compactAccount)}).getAttribute('aria-label')`),'用户菜单：林舟');
+    await clickWorkbenchControl(browser,compactAccount);
+    await browser.waitFor("document.querySelector('.user-account-identity strong')?.checkVisibility()===true");
+    assert.equal(await browser.evaluate("document.querySelector('.user-account-identity strong').textContent"),'林舟','the full account is also readable in the narrow topbar menu');
   }catch(failure){error=failure;}
   await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],error);
 }));
