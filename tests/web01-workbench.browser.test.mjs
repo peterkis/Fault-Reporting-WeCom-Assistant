@@ -540,7 +540,9 @@ test('WEB01 Chromium production bundle reads real HTTP, board/list/detail/back/r
       assert.equal(await browser.evaluate("document.querySelector('.detail-dialog').contains(document.activeElement)"),true);
       await browser.evaluate('(()=>{globalThis.__web01DrawerScope=document.querySelector(".detail-dialog");return true;})()');
       assert.equal(await browser.evaluate("Math.round(document.querySelector('.detail-dialog').getBoundingClientRect().width)"),720);
-      assert.ok(await browser.evaluate("document.querySelector('.detail-dialog').innerText.includes('仅供内部的合成处理记录')"));
+      // The title can render from the selected card before the detail read has
+      // delivered its activity records. Wait for the protected record itself.
+      await browser.waitFor("document.querySelector('.detail-dialog')?.innerText.includes('仅供内部的合成处理记录')");
       await browser.evaluate("document.querySelector('[aria-label=\"关闭详情\"]').focus()");
       await browser.command('Input.dispatchKeyEvent',{type:'keyDown',key:'Tab',code:'Tab',windowsVirtualKeyCode:9,nativeVirtualKeyCode:9,modifiers:8});
       await browser.command('Input.dispatchKeyEvent',{type:'keyUp',key:'Tab',code:'Tab',windowsVirtualKeyCode:9,nativeVirtualKeyCode:9,modifiers:8});
