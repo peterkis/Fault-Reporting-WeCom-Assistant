@@ -8,6 +8,7 @@ import type {Server} from 'node:http';
 import {withWeb01Fixture} from './helpers/web01-workbench-fixture.mjs';
 import {launchSystemBrowser,closeBrowserTestResources} from './helpers/p2-006-browser-harness.mjs';
 import {boardColumnsReady} from './helpers/workbench-board-readiness.mjs';
+import {clickWorkbenchControl} from './helpers/heroui-workbench-controls.mjs';
 type Browser=Awaited<ReturnType<typeof launchSystemBrowser>>;
 interface Fixture {origin:string;cookies:string[];browserCookies:{name:string;value:string;url:string}[];tickets:{ticket:{id:string}}[];runtime:{server:Server;observability:{metrics:()=>Promise<{sse_clients:number}>};disconnectRealtimePrincipal:(index?:number)=>unknown}}
 test('pending or unavailable reporter profiles do not claim the person omitted their details',{timeout:120000},()=>withWeb01Fixture(async({origin,browserCookies,tickets}:Fixture)=>{
@@ -79,12 +80,17 @@ test('navigation retains cards and resolved reporter profiles during refresh, th
             profiles++;
           }
         }
-        return profiles>0&&document.body.innerText.includes('合成当前员工');
+        return profiles>0&&document.querySelector('[data-menu-location="sidebar"]')?.getAttribute('aria-label')==='用户菜单：合成当前员工';
       })()`;
       const snapshot=`(()=>{const cards=[...document.querySelectorAll('article.ticket-card')];
         return {cards:cards.length,ids:cards.map(card=>card.dataset.kind+'/'+card.dataset.itemId).sort(),profiles:window.__profileGets,currentProfiles:window.__currentProfileGets};
       })()`;
       await browser.waitFor(resolvedBoard);
+      await clickWorkbenchControl(browser,'[data-menu-location="sidebar"]');
+      await browser.waitFor("document.querySelector('.user-account-identity')?.innerText.includes('合成当前员工')&&document.querySelector('.user-account-identity')?.innerText.includes('合成当前科室')");
+      await browser.command('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+      await browser.command('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+      await browser.waitFor("!document.querySelector('.user-account-identity')?.checkVisibility()");
       const before=await browser.evaluate(snapshot) as {cards:number;ids:string[];profiles:number;currentProfiles:number};
       assert.ok(before.cards>0&&before.profiles>0);
       for(let turn=0;turn<2;turn++){
@@ -95,13 +101,14 @@ test('navigation retains cards and resolved reporter profiles during refresh, th
         await browser.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
         assert.deepEqual(await browser.evaluate(snapshot),before);
         assert.equal(await browser.evaluate('document.querySelector(".board").innerText.includes("合成导航报修人")&&document.querySelector(".board").innerText.includes("合成导航科室")'),true);
-        assert.equal(await browser.evaluate('document.body.innerText.includes("合成当前员工")&&document.body.innerText.includes("合成当前科室")'),true);
+        assert.equal(await browser.evaluate('document.querySelector(\'[data-menu-location="sidebar"]\')?.getAttribute("aria-label")==="用户菜单：合成当前员工"&&document.querySelector(\'[data-menu-location="sidebar"] .account-copy\')?.textContent.includes("合成当前科室")'),true);
         await browser.evaluate(`window.__denyBoard=${turn===1};window.__holdBoard=false;window.__heldBoard.splice(0).forEach(resolve=>resolve())`);
         if(turn===0)await browser.waitFor(`${resolvedBoard}&&!document.querySelector('.board [data-refreshing="true"]')`);
       }
       await browser.waitFor('!document.querySelector(".board")&&!document.body.innerText.includes("合成导航报修人")');
       assert.equal(await browser.evaluate('document.body.innerText.includes("合成导航科室")'),false);
       assert.equal(await browser.evaluate('document.body.innerText.includes("合成当前员工")'),false);
+      assert.equal(await browser.evaluate('document.body.textContent.includes("合成当前员工")||document.body.textContent.includes("合成当前科室")||Boolean(document.querySelector(\'[data-menu-location="sidebar"][aria-label="用户菜单：合成当前员工"]\'))'),false,'read denial clears the collapsed identity as well as visible text');
       console.log('WEB01_NAVIGATION_CACHE '+JSON.stringify({cards:before.cards,profile_requests:before.profiles,navigation_rounds:2,extra_profile_requests:0,read_denial_clears:true,profile_boundary:'SYNTHETIC',board:'REAL_HTTP_PG'}));
     }catch(failure){error=failure;}
     await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],error);
