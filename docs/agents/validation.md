@@ -39,6 +39,8 @@
 
 工作台控件变更沿[共享真实交互辅助](../../tests/helpers/heroui-workbench-controls.mts)，相关入口覆盖可用性、稳定/遮挡、焦点及折叠区域；[已注册回归](../../tests/workbench-detail-restructure.browser.test.mts)提供移动/遮挡的负向与正向证明。修复共用辅助后搜索全部调用方，包括[完整 H5 流程](../../tests/yxx-h5-flow.integration.test.mts)，保留原业务、权限、原 UUID 和资源清理断言。
 
+涉及提示、输入区或异步布局时，按受影响场景选用[详情提示](../../tests/pc-admin-card32d-toast.browser.test.mts)、[弹窗与提示胶囊](../../tests/pc-admin-card34a-toast-modal.browser.test.mts)、[会话输入](../../tests/conversation-inbox.browser.test.mts)、[读取与连接状态](../../tests/pc-admin-card35a-states.browser.test.mts)及[详情菜单](../../tests/pc-admin-card37a-motion.browser.test.mts)的现有回归。验证自动提示与用户主动展开分别适用的避让规则，检查目标矩形和真实指针命中；异步变化跨按下到释放时核对原目标。后台重读同时核对内容、输入和焦点稳定，失权仍立即清除。截图对比不能替代这些运行态断言。
+
 Electron 下载、认证跳转或窗口边界改动还运行 `package.json` 的实际桌面验证入口，沿[进程驱动](../../app/pc-admin/desktop/process-driver.mts)核文件字节、导航与原生事件。浏览器/接口结果和实际 Electron 结果分别报告；辅助任务的静态检查不替代整合后的编译与进程运行。两类缺口见[复盘](../retrospectives/2026-10-29.md#r29-03)。
 
 ## 指令与复盘文档检查

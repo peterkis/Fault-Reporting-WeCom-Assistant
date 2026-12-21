@@ -15,6 +15,7 @@ test('T35 an old visible scope cannot write for a switched account while fresh i
   const sourceRef='channel:'+selected.intake.messageId;
   const materialSelector=`.activity-list .record-text[data-personal-read-ref="${sourceRef}"][data-personal-read-revision="1"]`;
   const material=`document.querySelector(${JSON.stringify(materialSelector)})`;
+  const oldIdentity=`document.querySelector('[data-action="open-user-menu"][data-menu-location="sidebar"]')?.getAttribute('aria-label')==='用户菜单：林舟'`;
   const position=async(reader:0|1)=>(await (await f.get(path,reader)).json() as {sources:{last_read_position:string}[]}).sources[0]?.last_read_position;
   assert.equal(await position(0),'0');assert.equal(await position(1),'0');
   const directory=join(tmpdir(),'t35-account-switch-'+randomUUID());await mkdir(directory);let browser:Awaited<ReturnType<typeof launchSystemBrowser>>|undefined,failure:unknown;
@@ -54,7 +55,9 @@ test('T35 an old visible scope cannot write for a switched account while fresh i
       };
     })()`});
     await browser.command('Page.navigate',{url:f.origin+'/workbench/app/items/ticket/'+selected.ticket.id+'?detail=page'});
-    await browser.waitFor(`${material}&&document.body.innerText.includes('林舟')`);
+    // At 1280px the sidebar starts collapsed; its accessible account label
+    // still identifies the old session while the visible ticket is on screen.
+    await browser.waitFor(`${material}&&(${oldIdentity})`);
     // A collapsed timeline entry may ellipsize text. Use its real disclosure before scrolling.
     await browser.evaluate(`(()=>{
       const node=${material};
@@ -74,7 +77,7 @@ test('T35 an old visible scope cannot write for a switched account while fresh i
     // Reveal once, with the actual BOT text fully in view and the old identity still on screen.
     await browser.waitFor(`(()=>{
       const node=${material};
-      if(!node?.checkVisibility({opacityProperty:true})||!document.hasFocus()||!document.body.innerText.includes('林舟'))return false;
+      if(!node?.checkVisibility({opacityProperty:true})||!document.hasFocus()||!(${oldIdentity}))return false;
       node.scrollIntoView({block:'center',behavior:'instant'});
       if(node.scrollWidth>node.clientWidth+1||node.scrollHeight>node.clientHeight+1)return false;
       const box=node.getBoundingClientRect(),x=box.left+box.width/2;
@@ -92,10 +95,10 @@ test('T35 an old visible scope cannot write for a switched account while fresh i
     for(const response of responses)assert.partialDeepStrictEqual(response.body,{error:{code:'WORKBENCH_CSRF_INVALID'}});
     assert.deepEqual(await browser.evaluate('globalThis.__t35Posts.map(({source_ref,revision})=>[source_ref,revision])'),responses.map(()=>[sourceRef,'1']));
     assert.equal(await position(0),'0');assert.equal(await position(1),'0');
-    console.log('T35_ACCOUNT_REJECTED '+JSON.stringify({responses,A:'0',B:'0',old_identity_visible:await browser.evaluate("document.body.innerText.includes('林舟')")}));
-    await browser.waitFor("!document.body.innerText.includes('林舟')");
+    console.log('T35_ACCOUNT_REJECTED '+JSON.stringify({responses,A:'0',B:'0',old_identity_present:await browser.evaluate(oldIdentity)}));
+    await browser.waitFor(`!(${oldIdentity})&&!${material}`);
     await browser.evaluate('(()=>{globalThis.__t35HoldIdentity=false;for(const release of globalThis.__t35Release.splice(0))release();})()');
-    await browser.waitFor("!document.body.innerText.includes('林舟')");
+    await browser.waitFor(`!(${oldIdentity})&&!${material}`);
     await writeFile(join(directory,'switched-current-scope-1280.png'),Buffer.from(await browser.screenshot(),'base64'));console.log('T35_ACCOUNT_SWITCH '+JSON.stringify({directory,held_identity_delivery:true,rejected_responses:responses.length}));
   }catch(error){
     failure=error;

@@ -66,6 +66,8 @@ test('T32 production bundle reads the bounded real queue and exact item instead 
     assert.equal(await browser.evaluate('document.querySelectorAll("[data-exception-row][data-delivery-status=RECONCILIATION_REQUIRED]").length>0'),true);
     const selected=t32Text(ids[0]);await browser.evaluate('document.querySelector("[data-action=open-exception]").click()');
     await browser.waitFor(`document.querySelector('[data-exception-detail]')?.dataset.deliveryId===${JSON.stringify(selected)}`);await capture('detail');
+    await browser.waitFor("document.querySelector('[data-exception-detail]')?.innerText.includes('最近一次尝试：')");
+    assert.match(t32Text(await browser.evaluate("[...document.querySelectorAll('[data-exception-detail] p')].find(p=>p.textContent.startsWith('最近一次尝试：'))?.textContent")),/^最近一次尝试：\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}（北京时间）$/u,'the visible time keeps seconds without raw fractional precision');
     const reads=await browser.evaluate('globalThis.__t32Reads');assert.ok(Array.isArray(reads));assert.ok(reads.map(t32Record).some(r=>r.status===200&&r.id===selected),'the exact item GET completed with the selected fact');
     assert.equal(await browser.evaluate('document.querySelector("[data-action=next-exceptions]").disabled'),false);await browser.evaluate('document.querySelector("[data-action=next-exceptions]").click()');
     await browser.waitFor('document.querySelectorAll("[data-exception-row]").length===1');assert.equal(await browser.evaluate('Boolean(document.querySelector("[data-action=next-exceptions]"))'),false);

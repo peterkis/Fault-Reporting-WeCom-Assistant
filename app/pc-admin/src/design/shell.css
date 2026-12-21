@@ -151,10 +151,16 @@ strong {font-weight: var(--fw-semibold); }
 .attachment-status-tooltip {max-width:min(320px,calc(100vw - 24px));overflow-wrap:anywhere}
 .account-menu-trigger{width:100%;min-height:48px;text-align:left;border:0;background:transparent;cursor:pointer;color:inherit;border-radius:var(--radius-sm);padding-bottom:var(--space-2)}
 .account-menu-trigger:hover,.compact-account:hover{background:var(--bg-hover)}
+.account-icon{display:inline-flex;flex:none}
 .account-copy{flex:1;min-width:0}
 .account-menu-chevron{flex:none;color:var(--text-secondary)}
 .sidebar-collapsed .account-menu-chevron{display:none}
-.user-account-menu{min-width:200px;font-size:var(--fs-md)}
+.user-account-menu{min-width:200px;max-width:min(320px,calc(100vw - 16px));font-size:var(--fs-md)}
+.user-account-identity{display:grid;gap:var(--space-0-5);padding:var(--space-2) var(--space-3);border-bottom:1px solid var(--border-hair)}
+.user-account-identity strong,.user-account-identity small{overflow-wrap:anywhere}
+.user-account-identity small{font-size:var(--fs-xs);color:var(--text-secondary)}
+.user-account-menu:has([role=menu]:focus-visible){outline:2px solid var(--border-focus);outline-offset:2px}
+html body .user-account-menu [role=menu][tabindex]:focus-visible:not([aria-disabled=true]){outline:none}
 .user-account-menu [role=menuitem]{display:flex;align-items:center;gap:var(--space-2)}
 .compact-account{min-width:44px;min-height:44px;display:flex;align-items:center;justify-content:center;border-radius:var(--radius-sm);padding:var(--space-1-5);background:transparent;cursor:pointer}
 .account .read-only-badge {margin-left:0;padding:0;background:transparent;border-radius:0;}

@@ -4,9 +4,17 @@ import {randomUUID,createHash} from 'node:crypto';
 import {existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {archiveScreenshots, entryEnvironment} from './run-tests.mjs';
+import {archiveScreenshots, entryEnvironment,entryTimeoutMs} from './run-tests.mjs';
 
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jXmQAAAAASUVORK5CYII=','base64');
+test('serial read-state and motion scenarios have sufficient file budgets without changing other entries',()=>{
+  assert.equal(entryTimeoutMs('tests/pc-admin-card35a-states.browser.test.mts'),600_000);
+  assert.equal(entryTimeoutMs('tests/pc-admin-card37a-motion.browser.test.mts'),600_000);
+  assert.equal(entryTimeoutMs('tests/pc-admin-card37a-optimistic.browser.test.mts'),600_000);
+  for(const entry of ['tests/pc-admin-card36b-motion.browser.test.mts','tests/pc-admin-card37b-keys.browser.test.mts','tests/pc-admin-card37b-pauses.browser.test.mts','tests/pc-admin-card37b-recovery.browser.test.mts','tests/pc-admin-card37b-surfaces.browser.test.mts','tests/web01-workbench.browser.test.mjs'])assert.equal(entryTimeoutMs(entry),600_000,entry);
+  assert.equal(entryTimeoutMs('tests/example.test.mts'),240_000);
+  assert.equal(entryTimeoutMs('tests/yxx-ss-009-capacity.integration.test.mjs'),900_000);
+});
 function fixture(run:(source:string,output:string)=>void):void {
   const source=path.join(tmpdir(),'web01-ui-'+randomUUID()),output=mkdtempSync(path.join(tmpdir(),'t40-screenshot-test-'));
   mkdirSync(source);

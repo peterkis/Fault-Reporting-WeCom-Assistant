@@ -1,6 +1,6 @@
 # 医小修联系人会话界面
 
-沿[原视觉规范](yixiaoxiu-ui-design-spec.md)的外壳、字体、Token 和路由实现。新收件箱默认关闭；[接口和回退](../api/workbench/conversation-inbox.md)、[本地验收记录](../../plans/admin-workbench-integration/execution/conversation-inbox-v1.md)分别记录当前行为与实际证据。
+外壳、字体、Token 和会话交互沿[统一设计系统](design-system.md)；本页记录会话的数据与操作边界。新收件箱默认关闭；[接口和回退](../api/workbench/conversation-inbox.md)、[本地验收记录](../../plans/admin-workbench-integration/execution/conversation-inbox-v1.md)分别记录当前行为与实际证据。
 
 宽工作区为约300px联系人、聊天、约320px关联摘要三栏；以工作区实际可用宽度决定布局。空间不足时关联摘要收为“查看关联事项与来源”；窄屏按联系人与聊天分步查看，保留返回入口。当前选择始终是明确 Session，重读和排序不会自动切人或主题。联系人列表保留队列、原始来源、安全群引用、搜索和签名分页。
 

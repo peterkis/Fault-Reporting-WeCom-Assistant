@@ -2,11 +2,37 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {test} from 'node:test';
 import {candidateBrowser,record,text} from './helpers/wbint-t27-browser-fixture.mjs';
-import {prepareFollowup,initialPersonalSnapshots,personalSnapshots,navigateFollowup,observeFollowupPosts,submitFollowup,assertClosedUiCommand,rows} from './helpers/t28-followup-source-fixture.mjs';
+import {prepareFollowup,initialPersonalSnapshots,personalSnapshots,navigateFollowup,observeFollowupPosts,submitFollowup,assertClosedUiCommand,chooseFollowup,rows} from './helpers/t28-followup-source-fixture.mjs';
 
 // Nine independent future tracers at the existing public POST/production-bundle seam.
 // SOURCE_ONLY / NOT_BUILT_NOT_RUN; no missing selector is labelled a current RED.
 const actions=['CORRECT_SCOPE','SET_PRIMARY_TICKET','LINK_REPORT','UNLINK_REPORT','MARK_REPORTER_RECOVERED','PAUSE_SUBSCRIPTION','RESUME_SUBSCRIPTION','RESOLVE_INCIDENT','CLOSE_INCIDENT'] as const;
+
+test('incident list and detail identify the current navigation location',{timeout:120000},()=>candidateBrowser({purpose:'t28nav',reporters:3},async context=>{
+  const current=async()=>context.browser.evaluate(`(()=>({nav:document.querySelector('[data-action=open-incident-candidates]')?.getAttribute('aria-current'),breadcrumb:document.querySelector('.topbar strong')?.textContent,workbench:document.querySelector('aside a[title=工作台]')?.getAttribute('aria-current')}))()`);
+  assert.equal(await context.browser.evaluate("document.querySelector('.sidebar .read-only-badge')?.textContent"),'权限以事项为准','an account-level label must not claim that every feature is read-only');
+  assert.deepEqual(await current(),{nav:'page',breadcrumb:'公共故障',workbench:null});
+  const {id}=await prepareFollowup(context);await navigateFollowup(context,id);
+  assert.deepEqual(await current(),{nav:'page',breadcrumb:'公共故障',workbench:null});
+}));
+
+test('incident choices and candidate observations use readable labels without changing command values',{timeout:120000},()=>candidateBrowser({purpose:'t28copy',reporters:3},async context=>{
+  const candidateText=await context.browser.evaluate(`document.querySelector(${JSON.stringify(context.root)}).innerText`) as string;
+  assert.ok(candidateText.includes('登录失败'),'known symptom is understandable');
+  assert.ok(candidateText.includes('2 分钟'),'the observation window uses a human-readable exact duration');
+  const {id}=await prepareFollowup(context);
+  await navigateFollowup(context,id);
+  await context.browser.waitFor("Boolean(document.querySelector('section[aria-label=公共故障历史] li'))");
+  const history=await context.browser.evaluate("document.querySelector('section[aria-label=公共故障历史]').innerText") as string;
+  assert.ok(history.includes('已确认')&&history.includes('局部'),'history explains the recorded status and scope');
+  assert.doesNotMatch(history,/CONFIRMED_LOCAL|\bLOCAL\b/u,'history does not expose known internal codes in place of labels');
+  await context.browser.waitFor("Boolean(document.querySelector('.workbench-select[data-field-label=\"决定原因\"] select option[value=SCOPE_CORRECTION]'))");
+  assert.equal(await context.browser.evaluate("document.querySelector('.workbench-select[data-field-label=\"决定原因\"] select option[value=SCOPE_CORRECTION]').textContent"),'纠正影响范围');
+  await chooseFollowup(context.browser,'公共故障操作','CORRECT_SCOPE');
+  await context.browser.waitFor("Boolean(document.querySelector('.workbench-select[data-field-label=\"确认范围\"] select option[value=HOSPITAL_WIDE]'))");
+  assert.equal(await context.browser.evaluate("document.querySelector('.workbench-select[data-field-label=\"确认范围\"] select option[value=HOSPITAL_WIDE]').textContent"),'全院');
+}));
+
 for(const action of actions)test('T28 production follow-up '+action+' uses its original closed command and preserves individual Tickets',{timeout:240000},async()=>{
   await candidateBrowser({purpose:'t28action'+String(actions.indexOf(action)),reporters:3},async context=>{
     const {http,id,path}=await prepareFollowup(context,action==='LINK_REPORT'?2:3);

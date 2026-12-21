@@ -78,16 +78,18 @@ function DetailProperties({detail,principal}:{detail:WorkbenchDetail;principal:P
   const phone=contactError?null:contact.data?.phone,mobile=phone?.replace(/[\s+-]/gu,'').replace(/^86(?=1[3-9]\d{9}$)/u,''),formatted=mobile&&/^1[3-9]\d{9}$/u.test(mobile)?mobile.slice(0,3)+'-'+mobile.slice(3,7)+'-'+mobile.slice(7):phone;
   const name=item.reporter_name??profile.data?.name,department=item.reporter_department??profile.data?.department;
   const profileTitle=[name,department].filter(Boolean).join(' · ')+(item.reporter_profile?.source==='LATER_LOOKUP'?'（资料取得于 '+item.reporter_profile.captured_at+'）':profile.data?.current?'（当前企业微信资料）':'');
-  const missing=[!name?'报修人姓名':null,!department?'报修部门':null,!item.location?'位置':null,!formatted&&!contactPending&&!contactError?'联系电话':null].filter(Boolean);
+  // The optional directory lookup is not proof that the reporter supplied no
+  // other contact. Review/intake items do not perform this lookup at all.
+  const missing=[!name?'报修人姓名':null,!department?'报修部门':null,!item.location?'位置':null].filter(Boolean);
   return <PropertyList aria-label="事项信息" header={<span className="sr-only"><Status item={item}/></span>}>
     <div className="property-field" hidden={!name}><dt><UserRound size={17}/>报修人</dt><dd title={profileTitle}><Owner name={name??null}/></dd></div>
     <div className="property-field" hidden={!department}><dt><Building2 size={17}/>报修部门</dt><dd title={profileTitle}>{department}{profile.data?.current?<small>（当前资料）</small>:null}</dd></div>
     <div className="property-field"><dt><Headset size={17}/>处理人</dt><dd>{detail.responsibility.ticket_assignee_name?<PersonHoverCard name={detail.responsibility.ticket_assignee_name}><Owner name={detail.responsibility.ticket_assignee_name}/></PersonHoverCard>:<Owner name={null}/>}</dd></div>
     <div className="property-field"><dt><Radio size={17}/>来源</dt><dd><span className="detail-source-tag">{item.source_label}</span></dd></div>
     {item.location?<div className="property-field"><dt><MapPin size={17}/>位置</dt><dd>{item.location}</dd></div>:null}
-    <div className="property-field reporter-contact" hidden={!formatted&&!contactPending&&!contactError}><dt><Phone size={17}/>联系电话</dt><dd><span className="reporter-phone" data-empty={!formatted&&!contactPending&&!contactError}>{formatted??(contactPending?'正在读取…':contactError?'暂不可用':'未提供')}</span></dd></div>
+    <div className="property-field reporter-contact" hidden={item.kind!=='ticket'}><dt><Phone size={17}/>联系电话</dt><dd><span className="reporter-phone" data-empty={!formatted&&!contactPending&&!contactError}>{formatted??(contactPending?'正在读取…':contactError?'暂不可用':'暂未获取')}</span></dd></div>
     <div className="property-field"><dt><Clock3 size={17}/>报修时间</dt><dd>{detail.reported_at?<BeijingTime value={detail.reported_at}/>:<span>未记录</span>}</dd></div>
-    {missing.length?<div className="property-field property-wide ds-detail-missing"><dt className="sr-only">缺失资料</dt><dd><TriangleAlert size={15}/><span>未提供：{missing.join('、')}</span></dd></div>:null}
+    {missing.length?<div className="property-field property-wide ds-detail-missing"><dt className="sr-only">缺失资料</dt><dd><TriangleAlert size={15}/><span>当前资料暂缺：{missing.join('、')}</span></dd></div>:null}
   </PropertyList>;
 }
 type DetailProps={principal:Principal;items:WorkbenchCard[];now:number;fullPage:boolean;open?:boolean;itemKind?:string;itemId?:string;onNavigationBlocked:(blocked:boolean)=>void};
@@ -406,8 +408,13 @@ function WorkbenchDetailContent({principal,items,now,fullPage,open,kind,id,onNav
   },[pendingOperation]);
   const confirmOriginal=()=>confirmation?.click();
   const copyKeys=shortcutKeys('copy-number');
+  // Reserve presentation slots only. Each real action still owns its existing authorization and recovery checks.
+  const noteMenuSlot=detail?.item.kind==='ticket'&&principal.internal_notes_enabled;
+  const unassignMenuSlot=detail?.item.kind==='ticket'&&principal.ticket_unassign_enabled&&(principal.ticket_unassign_draft_recovery_enabled||principal.roles.some(role=>role==='ADMIN'||role==='DISPATCHER')&&['QUEUED','ACCEPTED'].includes(detail.item.status));
+  const noteMenuPreparing=commandRead.isPending||commandRead.isError||actions.includes('add-note');
+  const unassignMenuPreparing=commandRead.isPending||actions.includes('unassign');
   const breadcrumbExtras=<>{readonly?<ReadOnlyBadge/>:null}<ShortcutTooltip label={copied?'已复制编号':'复制编号'} keys={copyKeys} placement="bottom" enabled={Boolean(detail||openedItem)}><HButton tone="ghost" isIconOnly title="" aria-label={copied?'已复制编号':'复制编号'} aria-keyshortcuts={ariaKeyshortcuts('copy-number')} isDisabled={!detail&&!openedItem} onPress={()=>{const number=detail?.item.number??openedItem?.number;if(number)void copyItemNumber(number).then(ok=>setCopied(ok));}}>{copied?<Check size={16}/>:<Copy size={16}/>}</HButton></ShortcutTooltip></>;
-  const toolbarExtras=<>{detail?<ItemFollow key={principal.principal_id+':item-follow:'+kind+':'+id} requested={detail.requested_item??{kind:detail.item.kind,id:detail.item.id}} item={detail.item} principal={principal} readReady={open&&result.isSuccess&&!result.isError} onBlockedChange={setItemFollowBlocked}/>:null}<DrawerMoreActions holdPlace={holdMenuPlace&&!menuPlaceReleased}><div className="ticket-notes detail-note-composer ds-note-actions" ref={setNoteActionsTarget}/><div className="detail-menu-actions" ref={setMenuActionsTarget}/>{detail?<CloseItemButton item={detail.item} principal={principal}/>:null}{principal.source_group_directory_enabled&&principal.roles.includes('ADMIN')&&detail?.item.source_group?<GroupNameEditor tone="secondary" key={principal.principal_id+':'+detail.item.source_group.ref} group={detail.item.source_group} principal={principal} onBlockedChange={setGroupBlocked}/>:null}</DrawerMoreActions>{result.isError&&detail?<StaleRetry onRetry={()=>{void result.refetch();}}/>:null}</>;
+  const toolbarExtras=<>{detail?<ItemFollow key={principal.principal_id+':item-follow:'+kind+':'+id} requested={detail.requested_item??{kind:detail.item.kind,id:detail.item.id}} item={detail.item} principal={principal} readReady={open&&result.isSuccess&&!result.isError} onBlockedChange={setItemFollowBlocked}/>:null}<DrawerMoreActions holdPlace={holdMenuPlace&&!menuPlaceReleased}><div className="ticket-notes detail-note-composer ds-note-actions" ref={setNoteActionsTarget}>{noteMenuSlot?<span className="ds-menu-slot" role="status">{noteMenuPreparing?'正在核对可用操作…':'内部备注当前不可用'}</span>:null}</div><div className="detail-menu-actions" ref={setMenuActionsTarget}>{unassignMenuSlot?<span className="ds-menu-slot" role="status">{unassignMenuPreparing?'正在核对撤销派工…':'撤销派工当前不可用'}</span>:null}</div>{detail?<CloseItemButton item={detail.item} principal={principal}/>:null}{principal.source_group_directory_enabled&&principal.roles.includes('ADMIN')&&detail?.item.source_group?<GroupNameEditor tone="secondary" key={principal.principal_id+':'+detail.item.source_group.ref} group={detail.item.source_group} principal={principal} onBlockedChange={setGroupBlocked}/>:null}</DrawerMoreActions>{result.isError&&detail?<StaleRetry onRetry={()=>result.refetch()}/>:null}</>;
   const content=<DetailDialogProvider>
     {breadcrumbSlot?createPortal(breadcrumbExtras,breadcrumbSlot):null}
     {toolbarActionsSlot?createPortal(toolbarExtras,toolbarActionsSlot):null}

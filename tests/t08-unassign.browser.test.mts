@@ -12,6 +12,7 @@ import {withT08Fixture,object,rows,text} from './helpers/t08-fixture.mjs';
 import type {T08Http} from './helpers/t08-fixture.mjs';
 import {launchSystemBrowser,closeBrowserTestResources} from './helpers/p2-006-browser-harness.mjs';
 import {clickWorkbenchControl} from './helpers/heroui-workbench-controls.mjs';
+import {waitForAnimationsSettled} from './helpers/browser-animations.mjs';
 
 type Browser=NonNullable<Awaited<ReturnType<typeof launchSystemBrowser>>>;
 type RequestFact={order:number;method:string;path:string;status:number|null;body:unknown;idempotency_key:string|null;if_match:string|null;csrf_present:boolean;origin_same:boolean};
@@ -27,6 +28,25 @@ const property=(label:string)=>label==='状态'?`document.querySelector('.ds-dra
 const section="document.querySelector('[data-action=unassign]')?.closest('section')";
 const reasonInput=`Array.from((${section})?.querySelectorAll('textarea')??[]).find(input=>Array.from(input.labels??[]).some(label=>label.textContent?.includes('原因')))`;
 const queuedDom=`Boolean(document.querySelector('#detail-title'))&&(${property('状态')})==='待接单'&&(${property('处理人')})==='等待领取'`;
+
+test('a late unassign action cannot move the close target or submit a command',{timeout:120000},()=>withT08Fixture(async fixture=>{
+  const handler=await fixture.http(2),ticketId=await fixture.createTicket(),path='/api/tickets/'+ticketId;
+  assert.equal((await handler.post(path+'/accept',{client_command_id:randomUUID(),expected_version:1,reason_code:'T08_LEGACY_PUBLIC_ACCEPT'})).status,200);
+  const raw=fixture.runtime.authenticate.browserCookies?.()[0];assert.ok(raw);let browser:Browser|undefined,failure:unknown,writes=0;
+  const observe=(request:IncomingMessage)=>{if(request.method==='POST')writes++;};fixture.runtime.server.on('request',observe);
+  try{
+    browser=await launchSystemBrowser({url:fixture.origin+'/workbench/app/',width:1440,height:900,cookies:[{...raw,url:fixture.origin+'/'}]});assert.ok(browser);
+    await browser.command('Page.enable');await browser.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{const original=fetch;let release;const gate=new Promise(resolve=>release=resolve);window.__releaseUnassignRead=release;window.__unassignReadHeld=false;window.fetch=async(input,init)=>{const response=await original(input,init);if((init?.method??'GET')==='GET'&&new URL(String(input),location.href).pathname===${JSON.stringify(path)}){window.__unassignReadHeld=true;await gate;}return response;};})()`});
+    await browser.command('Page.navigate',{url:fixture.origin+'/workbench/app/items/ticket/'+ticketId});await browser.waitFor('window.__unassignReadHeld===true');
+    await browser.waitFor("document.querySelector('.ds-drawer-more [data-action=cancel]')?.disabled===false");await clickWorkbenchControl(browser,'[data-action=open-detail-actions]');await waitForAnimationsSettled(browser,'.ds-drawer-content');
+    const before=await browser.evaluate("(()=>{const r=document.querySelector('.ds-drawer-more [data-action=cancel]').getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height};})()") as {x:number;y:number;width:number;height:number};
+    await browser.evaluate('window.__releaseUnassignRead()');await browser.waitFor("document.querySelector('.ds-drawer-more [data-action=open-unassign]')?.checkVisibility()===true");
+    const after=await browser.evaluate(`(()=>{const button=document.querySelector('.ds-drawer-more [data-action=cancel]'),r=button.getBoundingClientRect(),hit=document.elementFromPoint(${before.x+before.width/2},${before.y+before.height/2});return {x:r.x,y:r.y,width:r.width,height:r.height,originalPointHitsClose:hit===button||button.contains(hit)};})()`) as {x:number;y:number;width:number;height:number;originalPointHitsClose:boolean};
+    assert.deepEqual(after,{...before,originalPointHitsClose:true});
+    for(const type of ['mousePressed','mouseReleased'])await browser.command('Input.dispatchMouseEvent',{type,button:'left',clickCount:1,x:before.x+before.width/2,y:before.y+before.height/2});
+    await browser.waitFor("document.querySelector('.ds-closure-dialog')?.checkVisibility()===true");assert.equal(writes,0,'opening confirmation cannot submit a business command');
+  }catch(error){failure=error;}finally{fixture.runtime.server.off('request',observe);if(browser)await browser.evaluate('window.__releaseUnassignRead?.()').catch(()=>{});await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],failure);}
+},{ticketUnassignEnabled:true,workbenchInternalNotesEnabled:false,workbenchRealtimeEnabled:false}));
 
 // Keep the existing routed-host 240s budget and launch/wait defaults; no timeout override.
 test('production ADMIN withdraws one legacy accepted unstarted Ticket with an internal reason and default retained communication',async()=>{

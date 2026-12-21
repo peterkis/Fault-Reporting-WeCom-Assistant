@@ -104,7 +104,7 @@ function WaitingActionController({action,ticketId,principal,onBlockedChange,othe
     {note&&!busy?<HButton type="button" data-action={'discard-'+action+'-draft'} onClick={()=>{void discard();}} tone="secondary">清空填写内容</HButton>:null}
 
   </>;
-  return <section className="ticket-notes ticket-waiting-actions" data-waiting-purpose={action} data-routine-draft={draft.enabled&&draft.canSubmit&&state==='idle'&&!open&&!originalId&&!note&&!draft.restoring&&!message&&!context.isPending&&!context.isFetching&&!context.isError&&draft.message==='草稿仅在当前浏览器恢复，最长24小时。'} aria-label={labels[action]}>
+  return <section className="ticket-notes ticket-waiting-actions" data-waiting-purpose={action} data-routine-draft={draft.enabled&&draft.canSubmit&&state==='idle'&&!open&&!originalId&&!note&&!draft.restoring&&!message&&!context.isPending&&!context.isError&&draft.message==='草稿仅在当前浏览器恢复，最长24小时。'} aria-label={labels[action]}>
     <>
       {allowed?<StepEntry action={action} label={labels[action]} fallbackTone={'secondary'}>{(tone,text)=><HButton type="button" data-action={action} isDisabled={blocked||otherBlocked} onClick={()=>setOpen(true)} tone={tone}>{text}</HButton>}</StepEntry>:null}
       {open?form:null}{recovery}

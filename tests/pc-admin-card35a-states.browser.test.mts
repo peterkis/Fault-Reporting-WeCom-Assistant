@@ -10,7 +10,7 @@ import {withWeb01Fixture} from './helpers/web01-workbench-fixture.mjs';
 import {withT43Fixture,text,version} from './helpers/t43-full-service-fixture.mjs';
 import {start,complete,get,post,close} from './helpers/t43-service-actions.mjs';
 import type {Browser} from './helpers/t43-service-actions.mjs';
-import {launchSystemBrowser} from './helpers/p2-006-browser-harness.mjs';
+import {launchSystemBrowser,closeBrowserTestResources} from './helpers/p2-006-browser-harness.mjs';
 import {clickWorkbenchControl,chooseWorkbenchSelect} from './helpers/heroui-workbench-controls.mjs';
 import {withT11Fixture,t11Http} from './helpers/t11-completion-fixture.mjs';
 import {waitForAnimationsSettled} from './helpers/browser-animations.mjs';
@@ -59,6 +59,26 @@ async function shot(b:Browser,directory:string,name:string){await b.evaluate('do
 
 // Each matrix run applies the requested CDP rate before the document used by any assertions.
 const cpuRate=Number(process.env.CARD35A_CPU_RATE??'1');
+
+test('an empty restricted board describes only the current visible scope',{timeout:120000},()=>withT43Fixture(async f=>{
+  await f.inbound('group','合成范围验证：门诊网络连接异常。','synthetic-A');
+  const admin=f.staff[0],limited=f.staff[3],cookie=f.browserCookies[3];assert.ok(admin&&limited&&cookie);
+  const path='/api/workbench/board?column=pending&range=all&limit=50',visible=await admin.get(path),restricted=await limited.get(path);
+  assert.equal(visible.status,200);assert.ok(Array.isArray(visible.body.items)&&visible.body.items.length>0);
+  assert.equal(restricted.status,200);assert.deepEqual(restricted.body.items,[]);
+  let browser:Browser|undefined,failure:unknown;
+  try{
+    browser=await launchSystemBrowser({url:f.origin+'/workbench/app/?range=all',width:1280,height:900,cookies:[cookie],certificateSpki:f.certificateSpki});assert.ok(browser);
+    await browser.waitFor("Boolean(document.querySelector('.board-column.pending .ds-empty-state'))");
+    assert.equal(await browser.evaluate("document.querySelector('.board-column.pending .ds-empty-state').innerText.includes('当前范围没有待受理')"),true);
+    assert.equal(await browser.evaluate("document.querySelector('.board-column.pending .ds-empty-state').innerText.includes('已清空')"),false);
+    await clickWorkbenchControl(browser,'.view-tabs button:nth-of-type(2)');
+    await browser.waitFor("Boolean(document.querySelector('#list-pending .ds-empty-state'))");
+    assert.equal(await browser.evaluate("document.querySelector('#list-pending .ds-empty-state').innerText.includes('当前范围没有待受理')"),true);
+  }catch(error){failure=error;}
+  await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],failure);
+},{syntheticDelivery:false}));
+
 async function launchStateBrowser(options:Parameters<typeof launchSystemBrowser>[0]){
  assert.ok(Number.isFinite(cpuRate)&&cpuRate>=1);
  const browser=await launchSystemBrowser(options);if(!browser)return browser;
@@ -214,10 +234,19 @@ test('Card 35A A4.1-5,8: controllable 80/400/9000ms reads, zero-shift headers, r
   assert.equal(await b.evaluate("Boolean(document.querySelector('.ds-detail-view .ds-empty-state'))"),false,'empty drawer sections are absent');
   await b.evaluate("window.__card35a.detailDelay=500");await b.evaluate("document.querySelector('.detail-next')?.click()");await b.waitFor("!document.querySelector('.ds-detail-skeleton')");
   await navigate({});await b.waitFor(loaded+"&&['pending','active','handled'].every(stage=>document.querySelector('.board .'+stage+' .ticket-card[data-item-id]'))");await b.evaluate("window.__card35a.boardDelay={pending:1000,active:1000,handled:1000}");await clickWorkbenchControl(b,'.ds-board-page-header button[aria-label="刷新"]');
-  await b.waitFor("Boolean(document.querySelector('.board [data-refreshing]'))");assert.equal(await b.evaluate("Boolean(document.querySelector('.board [data-skeleton]'))"),false,'refresh retains cards');screenshots.push(await shot(b,directory,'board-refreshing.png'));await b.waitFor("!document.querySelector('.board [data-refreshing]')");
+  await b.waitFor("Boolean(document.querySelector('.board [data-refreshing]'))");assert.equal(await b.evaluate("Boolean(document.querySelector('.board [data-skeleton]'))"),false,'refresh retains cards');
+  assert.equal(await b.evaluate("Boolean(document.querySelector('.ds-board-page-header button[data-pending=true] .ds-button-spinner'))"),true,'an explicitly requested refresh has local button feedback');
+  assert.deepEqual(await b.evaluate("(()=>{const region=document.querySelector('.board [data-refreshing]');return {opacity:getComputedStyle(region.querySelector('.ds-state-content')).opacity,progress:getComputedStyle(region,'::before').content};})()"),{opacity:'1',progress:'none'},'an existing board remains readable during refresh');
+  screenshots.push(await shot(b,directory,'board-refreshing.png'));await b.waitFor("!document.querySelector('.board [data-refreshing]')");
   await b.evaluate("window.__card35a.boardDelay={};window.__card35a.failColumn='active'");const oldCount=await b.evaluate("document.querySelectorAll('.active .ticket-card[data-item-id]').length");await clickWorkbenchControl(b,'.ds-board-page-header button[aria-label="刷新"]');
-  await b.waitFor("Boolean(document.querySelector('.active .ds-stale-retry'))");assert.equal(await b.evaluate("document.querySelectorAll('.active .ticket-card[data-item-id]').length"),oldCount);assert.equal(await b.evaluate("getComputedStyle(document.querySelector('.active .ds-state-content')).opacity"),'0.6');assert.equal(await b.evaluate("document.querySelector('.board').innerText.includes('读取未完成')"),false,'the header retry replaces scattered board error text');screenshots.push(await shot(b,directory,'board-stale-retry.png'));
-  await b.evaluate("window.__card35a.failColumn=null");await clickWorkbenchControl(b,'.active .ds-stale-retry button');await b.waitFor("!document.querySelector('.active .ds-stale-retry')");
+  await b.waitFor("Boolean(document.querySelector('.active .ds-stale-retry'))");assert.equal(await b.evaluate("document.querySelectorAll('.active .ticket-card[data-item-id]').length"),oldCount);assert.equal(await b.evaluate("getComputedStyle(document.querySelector('.active .ds-state-content')).opacity"),'1','stale content remains readable while the retry warning identifies it');
+  const staleContrast=await b.evaluate(`(()=>{const card=document.querySelector('.active .ticket-card[data-item-id]');const rgb=value=>value.match(/[\\d.]+/g).slice(0,3).map(Number),linear=value=>(value/=255)<=0.04045?value/12.92:((value+0.055)/1.055)**2.4,light=channels=>0.2126*linear(channels[0])+0.7152*linear(channels[1])+0.0722*linear(channels[2]),background=light(rgb(getComputedStyle(card).backgroundColor));return ['h3','.card-top>span:first-child'].map(selector=>{const node=card.querySelector(selector),foreground=light(rgb(getComputedStyle(node).color));return {selector,text:node.textContent,ratio:(Math.max(foreground,background)+0.05)/(Math.min(foreground,background)+0.05)};});})()`) as {selector:string;text:string;ratio:number}[];
+  for(const sample of staleContrast)assert.ok(sample.text&&sample.ratio>=4.5,'retained ticket text meets 4.5:1 against its card '+JSON.stringify(sample));assert.equal(await b.evaluate("document.querySelector('.board').innerText.includes('读取未完成')"),false,'the header retry replaces scattered board error text');screenshots.push(await shot(b,directory,'board-stale-retry.png'));
+  await b.evaluate('window.__card35a.boardDelay={active:1000}');const staleRetryBox=await box(b,'.active .ds-stale-retry button');await clickWorkbenchControl(b,'.active .ds-stale-retry button');
+  await b.waitFor("Boolean(document.querySelector('.active .ds-stale-retry button[data-pending=true] .ds-button-spinner'))");sameBox(staleRetryBox,await box(b,'.active .ds-stale-retry button'),'stale retry stays in place while running');assert.equal(await b.evaluate("document.querySelector('.active .ds-stale-retry .sr-only')?.textContent"),'正在重试');
+  assert.equal(await b.evaluate("document.querySelectorAll('.active .ticket-card[data-item-id]').length"),oldCount,'the retained content stays visible while retrying');
+  await b.waitFor("Boolean(document.querySelector('.active .ds-stale-retry button'))&&document.querySelector('.active .ds-stale-retry button').dataset.pending!=='true'");assert.equal(await b.evaluate("getComputedStyle(document.querySelector('.active .ds-state-content')).opacity"),'1','a failed retry retains the warning and readable content');
+  await b.evaluate('window.__card35a.failColumn=null');await clickWorkbenchControl(b,'.active .ds-stale-retry button');await b.waitFor("Boolean(document.querySelector('.active .ds-stale-retry button[data-pending=true]'))");await b.waitFor("!document.querySelector('.active .ds-stale-retry')");await b.evaluate('window.__card35a.boardDelay={}');
   await navigate({failColumn:'active'});await b.waitFor("Boolean(document.querySelector('.active [data-error-size=block]'))");await b.evaluate("window.__card35a.failColumn=null");await clickWorkbenchControl(b,'.active [data-error-size=block] button');await b.waitFor(loaded);
   await navigate({},'/workbench/app/?range=all&search=1&q='+encodeURIComponent('没有这个问题35A（合成）'));await b.waitFor("Boolean(document.querySelector('[data-empty-variant=filtered]'))");assert.equal(await b.evaluate("document.querySelectorAll('[data-empty-variant=filtered]').length"),1);assert.equal(await b.evaluate("document.querySelector('[data-empty-variant=filtered]')?.dataset.size"),'page');screenshots.push(await shot(b,directory,'board-empty-filtered.png'));await clickWorkbenchControl(b,'[data-empty-variant=filtered] button');await b.waitFor(loaded);
   await navigate({},'/workbench/app/?range=all&search=1&q='+encodeURIComponent('护士站'));await b.waitFor("document.querySelectorAll('.board .ticket-card[data-item-id]').length>0&&!document.querySelector('[data-skeleton]')");assert.equal(await b.evaluate("document.querySelector('.board .pending .ds-empty-state')?.dataset.tone"),'neutral','a search that excludes pending tickets never claims the intake was cleared');
@@ -235,7 +264,7 @@ test('Card 35A A4.1-5,8: controllable 80/400/9000ms reads, zero-shift headers, r
   await b.evaluate("window.__card35a.boardDelay={};window.__card35a.failColumn='active'");await clickWorkbenchControl(b,'.ds-board-page-header button[aria-label="刷新"]');await b.waitFor("Boolean(document.querySelector('.ds-work-table .ds-stale-retry'))");
   sameBox(activityHeader,await box(b,'.ds-work-table thead th:last-child'),'activity header does not grow for the retry marker');
   assert.equal(await b.evaluate("document.querySelector('.ds-work-table').innerText.includes('读取未完成')"),false,'the table header owns its refresh error');
-  const retryRect=await box(b,'.ds-work-table .ds-stale-retry button'),tableRect=await box(b,'.ds-work-table-wrap');assert.ok(retryRect.x>=tableRect.x&&retryRect.x+retryRect.width<=tableRect.x+tableRect.width,'table header retry stays inside its scroller');assert.equal(await b.evaluate("(()=>{const button=document.querySelector('.ds-work-table .ds-stale-retry button'),r=button.getBoundingClientRect();return button.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));})()"),true,'the table retry is not clipped or overlapped');await b.evaluate('window.__card35a.failColumn=null');await clickWorkbenchControl(b,'.ds-work-table .ds-stale-retry button');await b.waitFor("!document.querySelector('.ds-work-table .ds-stale-retry')");
+  const retryRect=await box(b,'.ds-work-table .ds-stale-retry button'),tableRect=await box(b,'.ds-work-table-wrap');assert.ok(retryRect.x>=tableRect.x&&retryRect.x+retryRect.width<=tableRect.x+tableRect.width,'table header retry stays inside its scroller');assert.equal(await b.evaluate("(()=>{const button=document.querySelector('.ds-work-table .ds-stale-retry button'),r=button.getBoundingClientRect();return button.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));})()"),true,'the table retry is not clipped or overlapped');await b.evaluate("window.__card35a.failColumn=null;window.__card35a.boardDelay={active:1000}");await clickWorkbenchControl(b,'.ds-work-table .ds-stale-retry button');await b.waitFor("Boolean(document.querySelector('.ds-work-table .ds-stale-retry button[data-pending=true] .ds-button-spinner'))");sameBox(retryRect,await box(b,'.ds-work-table .ds-stale-retry button'),'table retry stays in place while running');await b.waitFor("!document.querySelector('.ds-work-table .ds-stale-retry')");await b.evaluate('window.__card35a.boardDelay={}');
   await navigate({detailDelay:9000},'/workbench/app/items/ticket/'+own.ticket.id+'?detail=page&range=all');await b.waitFor("Boolean(document.querySelector('.detail-page .ds-detail-skeleton'))");const pageToolbar=await box(b,'.detail-page .detail-navigation'),pageBody=await box(b,'.detail-page .ds-detail-skeleton');await b.waitFor("Boolean(document.querySelector('.detail-page .ds-detail-view'))&&!document.querySelector('[data-skeleton]')");sameBox(pageToolbar,await box(b,'.detail-page .detail-navigation'),'full-page toolbar');const readBody=await box(b,'.detail-page .ds-detail-view>.detail-body');assert.ok(Math.abs(pageBody.x-readBody.x)<=1&&Math.abs(pageBody.width-readBody.width)<=1&&Math.abs(pageBody.y-readBody.y)<=1,'full-page skeleton uses the real reading column');
   await b.evaluate("window.__manualOnline=false;Object.defineProperty(navigator,'onLine',{configurable:true,get:()=>window.__manualOnline});dispatchEvent(new Event('offline'))");await b.waitFor("Boolean(document.querySelector('[data-connection=offline]'))");const offlineToolbar=await box(b,'.detail-page .detail-navigation');assert.equal(offlineToolbar.y-pageToolbar.y,32,'manual-mode full-page content shifts exactly 32px');const footer=await box(b,'.ds-detail-footer');assert.ok(footer.y+footer.height<=1001,'connection space never pushes the full-page composer outside the viewport');await b.evaluate("window.__manualOnline=true;dispatchEvent(new Event('online'))");await b.waitFor("Boolean(document.querySelector('[data-connection=recovered]'))");await b.waitFor("!document.querySelector('.ds-connection-slot[data-open]')");sameBox(pageToolbar,await box(b,'.detail-page .detail-navigation'),'manual-mode connection collapse');
   await navigate({hideNotes:true},'/workbench/app/items/ticket/'+own.ticket.id);await b.waitFor("Boolean(document.querySelector('.ds-detail-view'))&&!document.querySelector('[data-skeleton]')");assert.equal(await b.evaluate("document.querySelector('.ds-detail-footer').children.length"),0,'disabled note feature keeps the original empty footer');assert.equal(await b.evaluate("getComputedStyle(document.querySelector('.ds-detail-footer')).display"),'none','an empty wrapper must not add a blank footer');
@@ -303,14 +332,14 @@ test('Card 35A A4.6-8: five original read-only scenarios, focusable disabled too
   await b.evaluate(`(()=>{
    window.__documentToken='same-document-35a';window.__detailDelay=1000;window.__detailRefreshElapsed=0;
    const body=document.querySelector('.detail-body'),view=document.querySelector('.ds-detail-view');window.__refreshViolations=[];window.__refreshSamples=0;window.__watchRefresh=true;
-   const sample=()=>{if(!window.__watchRefresh)return;window.__refreshSamples++;if(!body.isConnected||document.querySelector('.detail-body')!==body||document.querySelector('.ds-detail-view')!==view)window.__refreshViolations.push('body replaced');if(document.querySelector('.ds-detail [data-skeleton]'))window.__refreshViolations.push('skeleton appeared');if(body.dataset.refreshing&&Number(getComputedStyle(body.querySelector('.ds-state-content')).opacity)!==0.6)window.__refreshViolations.push('refresh opacity');};
+   const sample=()=>{if(!window.__watchRefresh)return;window.__refreshSamples++;if(!body.isConnected||document.querySelector('.detail-body')!==body||document.querySelector('.ds-detail-view')!==view)window.__refreshViolations.push('body replaced');if(document.querySelector('.ds-detail [data-skeleton]'))window.__refreshViolations.push('skeleton appeared');if(body.dataset.refreshing&&Number(getComputedStyle(body.querySelector('.ds-state-content')).opacity)!==1)window.__refreshViolations.push('background refresh faded content');if(body.dataset.refreshing&&getComputedStyle(body,'::before').content!=='none')window.__refreshViolations.push('background refresh showed progress');};
    const observer=new MutationObserver(sample);observer.observe(document.querySelector('.ds-detail'),{childList:true,subtree:true,attributes:true,attributeFilter:['data-refreshing']});const frame=()=>{sample();if(window.__watchRefresh)requestAnimationFrame(frame);};requestAnimationFrame(frame);window.__stopRefreshWatch=()=>{sample();window.__watchRefresh=false;observer.disconnect();};
   })()`);
   await post(admin,'/api/tickets/'+text(assigned.id)+'/transfer-assignment',{client_command_id:randomUUID(),expected_version:version((await get(admin,'/api/tickets/'+text(assigned.id))).version),reason_code:'CARD35A_SYNTHETIC',target_principal_id:target,resolver_team_id:'PILOT_IT',communication_choice:'RETAIN_CURRENT',sessions:[]});await f.project();
   await b.waitFor("Boolean(document.querySelector('.detail-body[data-refreshing]'))");assert.equal(await b.evaluate("Boolean(document.querySelector('.ds-detail [data-skeleton]'))"),false,'SSE refresh retains the drawer body');
   await b.waitFor("!document.querySelector('.ds-read-only-bar')&&Boolean(document.querySelector('.detail-heading'))&&!document.querySelector('.detail-body[data-refreshing]')&&window.__detailRefreshElapsed>=1000");assert.equal(await b.evaluate('window.__documentToken'),'same-document-35a','SSE-driven re-read collapses the reason without navigation');
   await b.evaluate('window.__stopRefreshWatch();window.__detailDelay=0');metrics.sseRefresh=await b.evaluate('({samples:window.__refreshSamples,elapsed:window.__detailRefreshElapsed,violations:window.__refreshViolations})');metrics.cpuRate=cpuRate;
-  assert.deepEqual(await b.evaluate('window.__refreshViolations'),[],'the same drawer body stays mounted at 60% opacity without any skeleton throughout the slow SSE refresh');assert.ok(Number(await b.evaluate('window.__refreshSamples'))>1);
+  assert.deepEqual(await b.evaluate('window.__refreshViolations'),[],'the same drawer body stays fully visible without a progress bar or skeleton throughout the slow SSE refresh');assert.ok(Number(await b.evaluate('window.__refreshSamples'))>1);
   // Following can refresh the board order. Exercise it after the navigation round trip and the isolated SSE refresh.
   await b.waitFor("document.querySelector('[data-action=toggle-item-follow]')?.disabled===false");await clickWorkbenchControl(b,'[data-action=toggle-item-follow]');await b.waitFor("document.querySelector('[data-action=toggle-item-follow]')?.getAttribute('aria-pressed')==='true'");
   await clickWorkbenchControl(b,'button[aria-label=关闭详情]');await b.waitFor("!document.querySelector('.detail-navigation')");
@@ -403,6 +432,69 @@ test('Card 35A option A: unavailable live stream keeps healthy reads on the 5s c
   await b.evaluate('window.__liveOnlyUnavailable=false');await b.waitFor("document.querySelector('.app')?.dataset.realtimeStatus==='live'",{timeoutMs:12000});assert.equal(await b.evaluate('window.__sourceAttempts'),1,'a fresh read admits the existing live transport when it becomes available');assert.equal(await b.evaluate('window.__connectionNoticeSeen'),false,'returning to live after healthy polling is not network recovery');metrics.browser=await b.command('Browser.getVersion');
  }catch(caught){error=caught;if(browser)metrics.failure=await browser.evaluate('({text:document.body.innerText,times:window.__bootstrapTimes,reads:window.__healthyBoardReads,notice:window.__connectionNoticeSeen})').catch(()=>null);}finally{await writeFile(join(directory,'receipt-35a-healthy-polling.json'),JSON.stringify({status:error?'FAIL':'PASS',metrics,error:error instanceof Error?error.message:null},null,2));await close(browser,error);}
 },{precisionV212:true,syntheticServiceCodes:true,workbenchFollowEnabled:true,workbenchRealtimeEnabled:true}));
+
+for(const reduced of [false,true])test('connection notices keep a pressed control stationary while opening or closing · '+(reduced?'reduced motion':'motion'),{timeout:90000},()=>withWeb01Fixture(async(f:Fixture)=>{
+ let browser:Browser|undefined,error:unknown;
+ try{
+  const cookie=f.browserCookies[0];assert.ok(cookie);
+  browser=await launchStateBrowser({url:f.origin+'/health',width:1440,height:1000,cookies:[cookie]});assert.ok(browser);const b=browser;
+  await b.command('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:reduced?'reduce':'no-preference'}]});
+  await b.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
+   const apply=()=>{if(!document.documentElement)return false;document.documentElement.style.setProperty('--connection-recovered','4.137s');document.documentElement.style.setProperty('--dur-base','1s');return true;};
+   if(!apply())new MutationObserver((_,observer)=>{if(apply())observer.disconnect();}).observe(document,{childList:true});
+   const schedule=window.setTimeout.bind(window),cancel=window.clearTimeout.bind(window);window.__recoveryTimers=[];
+   window.setTimeout=(callback,delay,...args)=>{if(delay!==4137)return schedule(callback,delay,...args);const handle=schedule(()=>{},60000);window.__recoveryTimers.push(()=>{cancel(handle);callback(...args);});return handle;};
+  })()`});
+  await b.command('Page.navigate',{url:f.origin+'/workbench/app/?range=all'});
+  await b.waitFor("document.querySelector('.app')?.dataset.realtimeStatus==='live'&&document.querySelectorAll('.ticket-card[data-item-id]').length>3");
+  await b.evaluate("window.__manualOnline=true;Object.defineProperty(navigator,'onLine',{configurable:true,get:()=>window.__manualOnline})");
+  const press=async(label:string)=>{
+   await b.waitFor(`Array.from(document.querySelectorAll('.view-tabs button')).some(node=>node.textContent.includes(${JSON.stringify(label)})&&node.getAttribute('aria-pressed')==='false')`);
+   const rect=await b.evaluate(`(()=>{const node=Array.from(document.querySelectorAll('.view-tabs button')).find(node=>node.textContent.includes(${JSON.stringify(label)}));const r=node.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height};})()`) as {x:number;y:number;width:number;height:number};
+   const point={x:rect.x+rect.width/2,y:rect.y+rect.height/2};await b.command('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,...point});
+   const pressed=await b.evaluate(`(()=>{const node=Array.from(document.querySelectorAll('.view-tabs button')).find(node=>node.textContent.includes(${JSON.stringify(label)}));const r=node.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height};})()`) as {x:number;y:number;width:number;height:number};return {rect:pressed,point};
+  };
+  const stationary=async(label:string,before:{x:number;y:number;width:number;height:number})=>{
+   await b.evaluate('new Promise(resolve=>setTimeout(resolve,250))');
+   const after=await b.evaluate(`(()=>{const node=Array.from(document.querySelectorAll('.view-tabs button')).find(node=>node.textContent.includes(${JSON.stringify(label)}));const r=node.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height};})()`) as {x:number;y:number;width:number;height:number};
+   assert.ok(Math.abs(before.x+before.width/2-after.x-after.width/2)<=1&&Math.abs(before.y+before.height/2-after.y-after.height/2)<=1,'a connection notice must not move a pressed control '+JSON.stringify({before,after}));
+  };
+  const release=async(point:{x:number;y:number},view:string)=>{await b.command('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,...point});await b.waitFor(`new URLSearchParams(location.search).get('view')===${JSON.stringify(view)}`);};
+  const offline=()=>b.evaluate("window.__manualOnline=false;dispatchEvent(new Event('offline'))");
+  const online=()=>b.evaluate("window.__manualOnline=true;dispatchEvent(new Event('online'))");
+  // An offline notice can arrive after the user presses a control.
+  const opening=await press('列表');await offline();
+  await b.waitFor("document.querySelector('.app')?.dataset.realtimeStatus==='offline'");
+  await stationary('列表',opening.rect);await release(opening.point,'list');
+  await b.waitFor("document.querySelector('[data-connection=offline]')?.checkVisibility()===true");await waitForAnimationsSettled(b,'.ds-connection-slot');
+  // If recovery happens during a press, its visible two-second notice starts
+  // after the press, rather than expiring before it can be seen.
+  const recovering=await press('看板');await online();await b.waitFor("document.querySelector('.app')?.dataset.realtimeStatus==='live'");
+  await stationary('看板',recovering.rect);assert.equal(await b.evaluate('window.__recoveryTimers.length'),0,'recovery notice duration starts when it becomes visible');
+  await release(recovering.point,'board');await b.waitFor("document.querySelector('[data-connection=recovered]')&&window.__recoveryTimers.length>0");
+  // The normal recovery deadline may arrive between pointer-down and pointer-up.
+  const closing=await press('列表');await b.evaluate('window.__recoveryTimers.shift()()');await stationary('列表',closing.rect);await release(closing.point,'list');
+  await b.waitFor("!document.querySelector('.ds-connection-slot[data-open]')");await waitForAnimationsSettled(b,'.ds-connection-slot');
+  if(!reduced){
+   // A press can also start while an already admitted height transition is moving.
+   await offline();await b.waitFor("document.querySelector('[data-connection=offline]')?.checkVisibility()===true");await waitForAnimationsSettled(b,'.ds-connection-slot');
+   await online();await b.waitFor("document.querySelector('[data-connection=recovered]')&&window.__recoveryTimers.length>0");
+   await b.evaluate('window.__recoveryTimers.shift()()');await b.waitFor("(()=>{const h=document.querySelector('.ds-connection-slot').getBoundingClientRect().height;return h>6&&h<26;})()",{intervalMs:5});
+   const moving=await press('看板');await stationary('看板',moving.rect);await release(moving.point,'board');
+   await b.waitFor("!document.querySelector('.ds-connection-slot[data-open]')");await waitForAnimationsSettled(b,'.ds-connection-slot');
+  }
+  // Cancelling one pointer must not release another still-pressed pointer;
+  // after the last cancellation the notice must not remain stuck.
+  await b.evaluate("document.addEventListener('pointerdown',event=>window.__guardPointer=event.pointerId,{once:true,capture:true})");
+  await press(reduced?'看板':'列表');
+  await b.evaluate("window.dispatchEvent(new PointerEvent('pointerdown',{pointerId:77,pointerType:'touch',isPrimary:false,button:0,buttons:1}))");await offline();
+  await b.evaluate("window.dispatchEvent(new PointerEvent('pointercancel',{pointerId:window.__guardPointer,isPrimary:true,button:0}))");
+  await b.command('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,x:1,y:1});
+  await b.evaluate('new Promise(resolve=>setTimeout(resolve,150))');assert.equal(await b.evaluate("Boolean(document.querySelector('.ds-connection-slot[data-open]'))"),false,'another pressed pointer keeps the notice stable');
+  await b.evaluate("window.dispatchEvent(new PointerEvent('pointercancel',{pointerId:77,pointerType:'touch',isPrimary:false,button:0}))");
+  await b.waitFor("document.querySelector('[data-connection=offline]')?.checkVisibility()===true");
+ }catch(caught){error=caught;}finally{await close(browser,error);}
+},{precisionV212:true,syntheticServiceCodes:true,workbenchRealtimeEnabled:true}));
 
 test('Card 35A backoff hints invalidate an open search through recovery without an extra read or automatic search restart',{timeout:60000},()=>withWeb01Fixture(async(f:Fixture)=>{
  const directory=await evidence(),metrics:Record<string,unknown>={};let browser:Browser|undefined,error:unknown;

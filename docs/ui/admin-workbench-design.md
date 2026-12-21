@@ -6,6 +6,8 @@
 
 本文记录 grill-with-docs 讨论中已确认的需求和待决事项；不是最终设计冻结或运行验收。用户已授权进入合成数据视觉原型阶段。既有业务规则以 AGENTS.md、架构基线及 Accepted ADR 为准。领域术语见 [CONTEXT.md](../../CONTEXT.md)，目标与现状差异见 [领域设计](../domain-modeling/domain-design.md) 和 [探索记录](../domain-modeling/exploration.md)。原型入口与运行说明见 [原型说明](../../web/admin-workbench-prototype/README.md)。
 
+工作台当前视觉和交互规则见[统一设计系统](design-system.md)；本文的早期外观与验收建议仅作历史依据。
+
 ## 1. 已确认的产品边界
 
 - 首先打磨 PC 管理端 Web；完成后以 Tauri 2 提供桌面宿主体验。桌面登录、原生通知、升级等细节留待后续设计。

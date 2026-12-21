@@ -70,7 +70,7 @@ html[data-motion-reduced] body .ds-modal-backdrop *,html[data-motion-reduced] bo
 /* Portalled vendor descendants also obey the shared preference, including the dev override. */
 html[data-motion-reduced] body :is(.dropdown__popover,.select__popover,.popover,.date-picker__popover,.workbench-select-popover,.processed-date-popover,.tooltip) * {animation:none;transition:none;scroll-behavior:auto;}
 /* Mirror existing ambient reductions outside #root; Toast's opacity exit remains unchanged. */
-html[data-motion-reduced] body :is(.ds-skeleton,.ds-button-spinner,.workbench-toast,.detail-loading svg,.voice-play svg,.detail-voice.is-playing .voice-caption svg,.workbench-toast[data-tone=loading] .workbench-toast-icon svg),html[data-motion-reduced] body .ds-state-region[data-refreshing]::before {animation:none;}
+html[data-motion-reduced] body :is(.ds-skeleton,.ds-button-spinner,.workbench-toast,.detail-loading svg,.voice-play svg,.detail-voice.is-playing .voice-caption svg,.workbench-toast[data-tone=loading] .workbench-toast-icon svg) {animation:none;}
 @media(prefers-reduced-motion:reduce) {
   html body :is(.dropdown__popover,.select__popover,.popover,.date-picker__popover,.workbench-select-popover,.processed-date-popover,.ds-online-panel,.ds-closure-search-results,.ds-hover-card,.ds-shortcut-capsule,.board-action-options) {transform:none;transition-property:opacity;}
   html body :is(.ds-hover-card,.ds-shortcut-capsule,.board-action-options)[data-exiting] {transition:opacity var(--dur-instant) var(--ease-exit);}
