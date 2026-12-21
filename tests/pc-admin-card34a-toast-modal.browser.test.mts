@@ -18,10 +18,9 @@ import {createYxxH5MediaPrivateStore} from '../app/server/src/yxx-h5-media-store
 import {transactionP2016} from '../app/server/src/p2-016-domain-contracts.mjs';
 import type {YxxMemberScope} from '../app/server/src/yxx-self-service-authorization.mjs';
 
-// Card 34A: while a modal is open, page notices stay in the window's bottom-right corner and never enter the modal; with no room
-// beside the modal they collapse into a chip whose list opens above it (beside the modal when that room is at least 272 wide, as a
-// popover otherwise). Every notice here is real feedback from a real control; the page interceptor only turns a chosen request
-// into a conflict.
+// Card 34A: automatic notices and the collapsed chip stay outside the modal; an explicitly expanded list may overlay it when space is tight.
+// The list opens beside the modal when at least 272px is available, or as a popover otherwise. Every notice comes from a real
+// control; the page interceptor only turns a chosen request into a conflict.
 const WIDTHS=[1920,1440,1280,900] as const;
 const CONTROLS='button, input, textarea, select, [role=radio], [role=checkbox], [role=combobox], a[href]';
 const interceptor=`(()=>{const original=globalThis.fetch;globalThis.__toastMode={};globalThis.fetch=async function(input,options){
@@ -122,7 +121,7 @@ function modalHarness(b:Browser,directory:string,screenshots:Shots,table:Table,{
  return {size,shot,notices,scenario,persistent};
 }
 
-test('Card 34A page notices stay outside every open modal at four widths, collapsing to a keyboard chip when there is no room',{timeout:900000},()=>withT43Fixture(async f=>{
+test('Card 34A automatic notices avoid open modals; the keyboard chip opens a list at four widths',{timeout:900000},()=>withT43Fixture(async f=>{
  const directory=process.env.CARD34_EVIDENCE_DIR??join(tmpdir(),'card34a-'+randomUUID());await mkdir(directory,{recursive:true});
  const screenshots:Shots=[],table:Table=[];
  const closingTicket=await start(f,await f.manualReport('卡34A 合成：打印机卡纸（合成）')),closingId=text(closingTicket.id);

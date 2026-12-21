@@ -10,6 +10,35 @@ import {launchSystemBrowser,closeBrowserTestResources} from './helpers/p2-006-br
 import {boardColumnsReady} from './helpers/workbench-board-readiness.mjs';
 type Browser=Awaited<ReturnType<typeof launchSystemBrowser>>;
 interface Fixture {origin:string;cookies:string[];browserCookies:{name:string;value:string;url:string}[];tickets:{ticket:{id:string}}[];runtime:{server:Server;observability:{metrics:()=>Promise<{sse_clients:number}>};disconnectRealtimePrincipal:(index?:number)=>unknown}}
+test('pending or unavailable reporter profiles do not claim the person omitted their details',{timeout:120000},()=>withWeb01Fixture(async({origin,browserCookies,tickets}:Fixture)=>{
+  const ticket=tickets[0],cookie=browserCookies[0];assert.ok(ticket&&cookie);const id=ticket.ticket.id;
+  for(const result of ['resolved','unavailable'] as const){
+    let browser:Browser|undefined,error:unknown;
+    try{
+      browser=await launchSystemBrowser({url:origin+'/health',width:1280,height:900,cookies:[cookie]});assert.ok(browser);
+      await browser.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
+        const original=window.fetch.bind(window),id=${JSON.stringify(id)},result=${JSON.stringify(result)};window.__profileStarted=false;window.__profileConsumed=false;
+        window.fetch=async(input,options)=>{const url=new URL(input instanceof Request?input.url:String(input),location.href);
+          if(url.pathname==='/api/workbench/items/ticket/'+id+'/reporter-profile'){
+            window.__profileStarted=true;return new Promise(resolve=>{window.__releaseProfile=()=>{const response=result==='resolved'?Response.json({name:'合成报修人',department:'合成科室',source:'CURRENT_PROFILE'}):Response.json({error:{code:'PROFILE_UNAVAILABLE'}},{status:503});const parse=response.json.bind(response);response.json=async()=>{const value=await parse();window.__profileConsumed=true;return value;};resolve(response);};});
+          }
+          const response=await original(input,options);
+          if(url.pathname==='/api/lifecycle/bootstrap'&&response.ok){const value=await response.json();return Response.json({...value,web_reports_enabled:true});}
+          if(url.pathname==='/api/workbench/items/ticket/'+id&&response.ok){const value=await response.json();value.item.source='PORTAL';value.item.reporter_name=null;value.item.reporter_department=null;return Response.json(value);}
+          return response;
+        };
+      })()`});
+      await browser.command('Page.navigate',{url:origin+'/workbench/app/items/ticket/'+id});
+      await browser.waitFor("window.__profileStarted===true&&Boolean(document.querySelector('.ds-detail-missing'))");
+      const pending=await browser.evaluate("document.querySelector('.ds-detail-missing').innerText") as string;
+      assert.match(pending,/当前资料暂缺/);assert.doesNotMatch(pending,/未提供/);
+      await browser.evaluate('window.__releaseProfile()');await browser.waitFor('window.__profileConsumed===true');
+      if(result==='resolved')await browser.waitFor("document.querySelector('.ds-detail')?.innerText.includes('合成报修人')&&document.querySelector('.ds-detail')?.innerText.includes('合成科室')");
+      else {await browser.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');assert.doesNotMatch(await browser.evaluate("document.querySelector('.ds-detail-missing').innerText") as string,/未提供/);}
+    }catch(failure){error=failure;}
+    await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],error);
+  }
+}));
 test('navigation retains cards and resolved reporter profiles during refresh, then clears them on READ denial',async()=>{
   await withWeb01Fixture(async({origin,browserCookies}:Fixture)=>{
     const browserCookie=browserCookies[0];assert.ok(browserCookie);let browser:Browser|undefined,error:unknown;

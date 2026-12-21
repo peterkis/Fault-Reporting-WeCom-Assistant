@@ -13,7 +13,6 @@
 .ds-skeleton-timeline>div>div {display:grid;gap:var(--space-2);flex:1;}
 .ds-block-skeleton {display:grid;gap:var(--space-2);padding:var(--space-3) 0;}
 .ds-state-region {position:relative;}
-.ds-state-region[data-stale]>.ds-state-content {opacity:var(--state-content-opacity);}
 @media (prefers-reduced-motion:reduce) {.ds-skeleton {animation:none;}}
 
 .ds-detail>.ds-detail-skeleton.detail-body,.ds-detail-body-live>.ds-detail-skeleton.detail-body {flex:1;min-height:0;overflow:auto;padding:var(--space-5) calc(var(--space-6) + var(--space-1)) var(--space-6);}
