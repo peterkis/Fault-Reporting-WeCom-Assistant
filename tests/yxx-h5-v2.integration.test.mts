@@ -36,6 +36,8 @@ import {createWorkbenchWebReport} from '../app/server/src/workbench-web-report.m
 import {createWeb01WorkbenchQuery} from '../app/server/src/web01-workbench-query.mjs';
 import {migrateTicketReporterProfiles} from '../app/server/scripts/ticket-reporter-profiles-migrate.mjs';
 import {createTicketReporterProfileWorker,readTicketReporterProfiles} from '../app/server/src/ticket-reporter-profiles.mjs';
+import {createP2016TicketQuery} from '../app/server/src/p2-016-ticket-query.mjs';
+import {createReporterPhoneDirectory} from '../app/server/src/workbench-reporter-phones.mjs';
 import {createWorkbenchReporterDirectory} from '../app/server/src/workbench-reporter-directory.mjs';
 import {insertClosureRecord,normalizeClosureInput} from '../app/server/src/service-closure-records.mjs';
 import {appendTicketEvent} from '../app/server/src/p1-006-ticket-state-actions.mjs';
@@ -402,4 +404,54 @@ test('S4 stored unresolved feedback and the round notification worker share the 
     assert.equal((await f.pool.query("SELECT id FROM intake.web_command_receipt WHERE client_command_id=$1 AND command_kind='FEEDBACK'",[command.input.client_command_id])).rowCount,1);
   }finally{await worker?.catch(()=>{});}
  },{manualRoundConsumption:true,ticketReopenRoundsEnabled:true});
+});
+
+test('signed H5 phone lookup uses verified raw ID, preserves only mobile after expiry and rechecks READ',{timeout:120000},async()=>{
+ await withT24Fixture(async f=>{
+  await f.pool.query(await readFile(sourceFile('database/migrations/064_yixiaoxiu_h5_member_service.sql'),'utf8'));
+  await migrateTicketReporterProfiles({databaseUrl:f.databaseUrl,expectedDatabase:new URL(f.databaseUrl).pathname.slice(1),mode:'apply'});
+  const s=scope(),memberId='open-id',store=createYxxSelfServiceStore({pool:f.pool,scopeSecret:secret,h5Enabled:true});
+  const accepted=await store.accept({scope:s,input:{...request('合成报修'),media_refs:[]},notificationRecipient:{namespace:'APP_OPEN_USERID',member_id:memberId,proof_ref:applicationRecipientProof(secret,s,memberId),verified_epoch_ms:String(Date.now())}});
+  await createYxxSelfServiceOrchestrator({pool:f.pool,profile:'MEMBER_SELF_SERVICE',featureFlags:flags,ruleEngine:{evaluate(){throw Error('NO_RULES_FOR_EXPLICIT_H5');}}}).processOne({requestRef:accepted.receipt.request_ref});
+  const ticket=(await f.pool.query<{id:string;intake_id:string}>('SELECT t.id::text,t.source_intake_id::text AS intake_id FROM pilot_ticket.ticket t JOIN intake.web_request_binding b ON b.intake_id=t.source_intake_id WHERE b.request_ref=$1',[accepted.receipt.request_ref])).rows[0];assert.ok(ticket);
+  const applicationScope={corpId:s.sourceCorpScope,agentId:s.sourceAppScope,scopeSecret:secret};
+  const mobile='13800000000',name='合成甲',rawId='original-only';
+  let mode='unmapped',detailCalls=0;
+  const fetchImpl:typeof fetch=async(input,init)=>{
+   const url=new URL(String(input));
+   if(url.pathname.endsWith('/userid_to_openuserid'))return Response.json({errcode:0,open_userid_list:[{userid:rawId,open_userid:mode==='unmapped'?'other':memberId}]});
+   if(url.pathname.endsWith('/user/get'))return Response.json({errcode:0,userid:memberId,status:1,enable:1,name,department:[7]});
+   if(url.pathname.endsWith('/department/get'))return Response.json({errcode:0,department:{id:7,name:'合成部门'}});
+   if(url.pathname.endsWith('/getToken'))return Response.json({result:'TRUE',data:{token:'synthetic-token'}});
+   if(url.pathname.endsWith('/getOrganizationTree'))return Response.json({result:'TRUE',data:[{id:'org',name:'合成部门',users:[{user_id:'uid',tuishiben_id:rawId,nickname:name,phone:mobile}]}]});
+   assert.ok(url.pathname.endsWith('/getUserInfo'));assert.equal(new URLSearchParams(String(init?.body)).get('uid'),rawId);
+   detailCalls++;
+   if(mode==='revoke')await f.pool.query('UPDATE intake.web_request_binding SET revoked_at=platform.local_now() WHERE intake_id=$1',[ticket.intake_id]);
+   return Response.json({result:'TRUE',data:{user_id:'uid',employee_id:rawId,nickname:name,phoneno:mode==='conflict'?'13900000000':mobile}});
+  };
+  const accessTokenProvider=async()=> 'synthetic-token',botId='test-bot',identityHmacKey='synthetic-h5-identity-key';
+  const directoryPort=createWorkbenchReporterDirectory({applicationScope,botId,identityHmacKey,accessTokenProvider,fetchImpl});
+  await createTicketReporterProfileWorker({pool:f.pool,enabled:true,botId,identityHmacKey,directoryPort,applicationScope}).runOnce();
+  const phones=createReporterPhoneDirectory({scope:applicationScope,phones:{rootRef:'org'},keyProvider:()=> 'synthetic-key',accessTokenProvider,fetchImpl});
+  const enrich=createYxxH5ProfileEnricher({pool:f.pool,enabled:true,scopeSecret:secret,...phones});
+  const query=createP2016TicketQuery({pool:f.pool,enabled:true,workbenchReporterProfilesEnabled:true}),authContext={principal_id:f.principals[0]?.id};
+  const read=()=>query.reporterContact({authContext,ticketId:ticket.id});
+  try{
+   for(mode of ['unmapped','conflict','revoke','valid']){
+    await f.pool.query('UPDATE intake.web_request_binding SET h5_profile_next_attempt_epoch_ms=NULL,revoked_at=NULL WHERE intake_id=$1',[ticket.intake_id]);
+    const result=await enrich.runOnce();
+    assert.equal(result.claimed,1);assert.equal(result.resolved,Number(mode==='valid'),mode);
+    if(mode==='unmapped')assert.equal(detailCalls,0);
+    if(mode!=='valid')assert.equal((await read()).contact,null);
+   }
+   assert.equal(detailCalls,3);assert.equal((await enrich.runOnce()).claimed,0);
+   const before=await read();assert.equal(before.contact?.mobile,mobile);assert.doesNotMatch(JSON.stringify(before),/original-only|open-id|synthetic-token/u);
+   await f.pool.query("UPDATE pilot_ticket.ticket SET status='COMPLETED',terminal_at=platform.local_now(),terminal_epoch_ms=NULL WHERE id=$1",[ticket.id]);
+   await f.pool.query("CREATE OR REPLACE FUNCTION platform.physical_epoch_ms() RETURNS bigint LANGUAGE sql VOLATILE AS 'SELECT 2398377600000::bigint'");
+   const after=await read();assert.equal(after.contact,null);
+   assert.equal(JSON.parse(JSON.stringify(after)).retained_profile.mobile,mobile);
+   await f.pool.query('UPDATE pilot_ticket.pilot_principal SET is_active=false WHERE id=$1',[authContext.principal_id]);
+   await assert.rejects(read(),/FORBIDDEN/u);
+  }finally{phones.close();}
+ },{mvpNotificationsEnabled:true,manualRoundConsumption:true});
 });

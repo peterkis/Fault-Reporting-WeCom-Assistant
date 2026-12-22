@@ -9,10 +9,10 @@ import {h5Fail} from './yxx-h5-v2-contracts.mjs';
 
 export interface H5ProfileMemberIdentity {memberId:string;namespace:'APP_OPEN_USERID';corpId:string;appId:string}
 interface Pending {intake_id:string;journey_id:string;request_ref:string;canonical_reporter_binding:string;source_corp_scope:string;source_app_scope:string;proof_ref:string;notify_recipient_id:string;notify_proof_ref:string}
-export interface H5ProfileEnricherOptions {pool:PostgresPool;scopeSecret:string;directoryPort:ReporterDirectoryPort;enabled?:boolean;verifyCurrentMember?:LocalOnly<H5ProfileMemberIdentity,boolean>|null}
+export interface H5ProfileEnricherOptions {phoneScope?:{corpId:string;agentId:string}|undefined;pool:PostgresPool;scopeSecret:string;directoryPort:ReporterDirectoryPort;enabled?:boolean;verifyCurrentMember?:LocalOnly<H5ProfileMemberIdentity,boolean>|null}
 
 /** Worker-only finite job. All Provider calls occur after releasing the claim transaction. */
-export function createYxxH5ProfileEnricher({pool,scopeSecret,directoryPort,enabled=false,verifyCurrentMember=null}:H5ProfileEnricherOptions){
+export function createYxxH5ProfileEnricher({phoneScope,pool,scopeSecret,directoryPort,enabled=false,verifyCurrentMember=null}:H5ProfileEnricherOptions){
   if(typeof enabled!=='boolean'||typeof directoryPort?.resolve!=='function'||Buffer.byteLength(scopeSecret)<32||verifyCurrentMember!==null&&verifyCurrentMember.localOnly!==true)h5Fail('YXX_UNAVAILABLE',503);
   let running=false;
   async function runOnce({limit=1}:{limit?:number}={}){
@@ -30,8 +30,11 @@ export function createYxxH5ProfileEnricher({pool,scopeSecret,directoryPort,enabl
              AND b.retention_until_epoch_ms>platform.physical_epoch_ms() AND i.retention_until_epoch_ms>platform.physical_epoch_ms() AND j.retention_until_epoch_ms>platform.physical_epoch_ms()
              AND j.profile_resolution_status IN ('NOT_REQUIRED','DEFERRED','NOT_FOUND')
              AND (j.profile_snapshot='{}'::jsonb OR j.profile_snapshot->>'source'='YIXIAOXIU_WEB')
+             ${phoneScope?`AND b.source_corp_scope=$1 AND b.source_app_scope=$2 AND b.h5_profile_attempts<8
+              AND j.profile_snapshot IN ('{}'::jsonb,'{"source":"YIXIAOXIU_WEB"}'::jsonb,'{"source":"YIXIAOXIU_WEB","version":"v1","account_status":"ACTIVE"}'::jsonb)
+              AND EXISTS(SELECT 1 FROM pilot_ticket.ticket t WHERE t.id=j.linked_ticket_id AND t.source_intake_id=i.id)`:''}
              AND (b.h5_profile_next_attempt_epoch_ms IS NULL OR b.h5_profile_next_attempt_epoch_ms<=platform.physical_epoch_ms())
-            ORDER BY b.created_at,b.intake_id LIMIT 1 FOR UPDATE OF b SKIP LOCKED`)).rows[0];
+            ORDER BY b.created_at,b.intake_id LIMIT 1 FOR UPDATE OF b SKIP LOCKED`,phoneScope?[phoneScope.corpId,phoneScope.agentId]:[])).rows[0];
           if(r)await tx.query(`UPDATE intake.web_request_binding SET h5_profile_attempts=LEAST(h5_profile_attempts+1,1000),h5_profile_next_attempt_epoch_ms=platform.physical_epoch_ms()+LEAST(3600000,300000*(1+h5_profile_attempts)) WHERE intake_id=$1::uuid`,[r.intake_id]);
           return r??null;
         });
@@ -61,6 +64,8 @@ export function createYxxH5ProfileEnricher({pool,scopeSecret,directoryPort,enabl
             const updated=await tx.query(`UPDATE intake.contact_journey SET profile_resolution_status='RESOLVED',profile_snapshot=$2::jsonb,profile_snapshot_hash=$3,
               row_version=row_version+1,updated_at=GREATEST(updated_at,platform.local_now()) WHERE id=$1::uuid AND origin_intake_id=$4::uuid AND reporter_identity_hash=$5
                AND source_app_scope=$6 AND entry_mode='APP_WEB_SELF_SERVICE' AND retention_until_epoch_ms>platform.physical_epoch_ms()
+               ${phoneScope?`AND profile_snapshot IN ('{}'::jsonb,'{"source":"YIXIAOXIU_WEB"}'::jsonb,'{"source":"YIXIAOXIU_WEB","version":"v1","account_status":"ACTIVE"}'::jsonb)
+                AND EXISTS(SELECT 1 FROM pilot_ticket.ticket t WHERE t.id=linked_ticket_id AND t.source_intake_id=$4::uuid)`:''}
                AND profile_resolution_status IN ('NOT_REQUIRED','DEFERRED','NOT_FOUND') AND (profile_snapshot='{}'::jsonb OR profile_snapshot->>'source'='YIXIAOXIU_WEB')`,
               [row.journey_id,JSON.stringify(profile),hash,row.intake_id,row.canonical_reporter_binding,row.source_app_scope]);
             return updated.rowCount===1;

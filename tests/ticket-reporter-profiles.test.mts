@@ -4,6 +4,7 @@ import {randomUUID} from 'node:crypto';
 import type {PostgresPool,PostgresTransaction,PostgresQueryRow} from '../app/server/src/platform/postgres-pool.mjs';
 import type {ReporterDirectoryPort} from '../contracts/p2_015_contracts.js';
 import {withWeb01Fixture} from './helpers/web01-workbench-fixture.mjs';
+import {createReporterPhoneDirectory} from '../app/server/src/workbench-reporter-phones.mjs';
 import {createWorkbenchReporterDirectory} from '../app/server/src/workbench-reporter-directory.mjs';
 import {reporterIdentityHash} from '../app/server/src/p2-015-contact-journey.mjs';
 import {createTicketReporterProfileWorker,readTicketReporterProfiles,ticketReporterProfilesSchemaReady} from '../app/server/src/ticket-reporter-profiles.mjs';
@@ -148,4 +149,53 @@ test('persistent attempt limits and claim tokens fence restarts and stale profil
   assert.equal(calls,1);const row=(await f.pool.query<{attempts:number;state:string}>('SELECT attempts,state FROM intake.ticket_reporter_profile WHERE ticket_id=$1',[id])).rows[0];
   assert.deepEqual(row,{attempts:8,state:'UNAVAILABLE'});assert.equal((await readTicketReporterProfiles(f.pool,[id])).get(id)?.name,'新领取结果');
  });
+});
+
+test('hospital phone lookup handles large directories, both ID paths and conflicting identities without a roster',async()=>{
+ const open='open-synthetic',name='合成同名',mobile='13800000000';
+ for(const mode of ['direct','converted','duplicate-id','duplicate-employee','wrong-name','wrong-employee','ambiguous','missing','inactive','bot']){
+  const users=Array.from({length:4273},(_,i)=>({user_id:'person-'+i,tuishiben_id:'employee-'+i,wecom_id:'other-'+i,
+   nickname:i>=4200?name:'其他'+i,phone:i===4272?mobile:'13900000000'}));
+  const target=users[4272],other=users[4200];assert.ok(target&&other);
+  if(!['converted','ambiguous','missing'].includes(mode))target.wecom_id=open;
+  if(mode==='duplicate-id')other.wecom_id=open;
+  if(mode==='duplicate-employee')other.tuishiben_id=target.tuishiben_id.toUpperCase();
+  if(mode==='wrong-name')target.nickname='不同姓名';
+  let verifies=0,details=0;
+  const batches:string[][]=[];
+  const fetchImpl:typeof fetch=async(value,init)=>{
+   const path=new URL(String(value)).pathname;
+   if(path.endsWith('/user/get'))return Response.json({errcode:0,userid:open,status:mode==='inactive'&&verifies++>0?2:1,name,department:[7]});
+   if(path.endsWith('/department/get'))return Response.json({errcode:0,department:{id:7,name:'科室'}});
+   if(path.endsWith('/getToken'))return Response.json({result:'TRUE',data:{token:'synthetic'}});
+   if(path.endsWith('/getOrganizationTree'))return Response.json({result:'TRUE',data:[{id:'org',name:'科室',users}]});
+   if(path.endsWith('/userid_to_openuserid')){
+    const ids:string[]=JSON.parse(String(init?.body)).userid_list;batches.push(ids);
+    return Response.json({errcode:0,open_userid_list:ids.filter(id=>id!==other.tuishiben_id).map(id=>({userid:id,open_userid:
+     id===sender||mode!=='missing'&&id===target.tuishiben_id||mode==='ambiguous'&&id==='employee-4201'?open:'unrelated-'+id})),
+     invalid_userid_list:ids.filter(id=>id===other.tuishiben_id)});
+   }
+   assert.ok(path.endsWith('/getUserInfo'));details++;
+   assert.equal(new URLSearchParams(String(init?.body)).get('uid'),target.tuishiben_id);
+   return Response.json({result:'TRUE',data:{user_id:target.user_id,employee_id:mode==='wrong-employee'?'wrong':target.tuishiben_id,nickname:name,phoneno:mobile}});
+  };
+  const accessTokenProvider=async()=>'synthetic-token';
+  const phones=createReporterPhoneDirectory({scope:{corpId:'corp',agentId:'42'},phones:{rootRef:'org'},keyProvider:()=> 'synthetic',accessTokenProvider,fetchImpl});
+  try{
+   if(mode==='bot'){
+    const port=createWorkbenchReporterDirectory({botId,identityHmacKey:key,accessTokenProvider,fetchImpl,readBotPhone:phones.read});
+    const result=await port.resolve(input);
+    assert.equal(result.status,'RESOLVED');assert.deepEqual(result.snapshot.contact,{name,mobile});assert.deepEqual(batches,[[sender]]);
+    continue;
+   }
+   const result=await phones.read(open);
+   if(mode==='direct'||mode==='converted')assert.equal(result?.mobile,mobile,mode);
+   else assert.equal(result,null,mode);
+   if(['converted','missing'].includes(mode)){
+    assert.equal(batches.length,3);assert.equal(new Set(batches.flat()).size,73);
+    assert.ok(batches.every(b=>b.length<=32));
+   }else if(mode!=='ambiguous')assert.equal(batches.length,0,mode);
+   assert.equal(details,Number(['direct','converted','wrong-employee','inactive'].includes(mode)),mode);
+  }finally{phones.close();}
+ }
 });

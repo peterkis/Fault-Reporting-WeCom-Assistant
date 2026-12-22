@@ -205,3 +205,21 @@ test('Bot member queue is bounded and retains its serial fence until a late Prov
  await new Promise<void>(resolve=>setImmediate(resolve));assert.equal(calls,1);
  assert.equal(await admission.accepts(message),true,'new lookups recover after the original operation settles');assert.equal(calls,3);
 });
+
+test('phone lookup requires H5 and an explicit Worker-only directory scope',()=>fixture(f=>{
+ const env={...f.env,THIRD_STAFF_INFO_SYNC_KEY:'synthetic-directory-key',YIXIAOXIU_H5_ENABLED:'true',YIXIAOXIU_H5_PRIVATE_ROOT:join(tmpdir(),'synthetic-private-root'),YIXIAOXIU_H5_MEDIA_KEY_HEX:'ab'.repeat(32),YIXIAOXIU_H5_FFMPEG_PATH:join(tmpdir(),'ffmpeg.exe'),YIXIAOXIU_H5_FFPROBE_PATH:join(tmpdir(),'ffprobe.exe')};
+ const read=()=>{const value=readHumanWorkbenchConfiguration(env,{isolatedBoundaries:true});assert.ok(value.enabled);return value;};
+ assert.equal(readWorkbenchWorkerSettings(workbenchRoleEnvironment(read(),'WORKER')).reporterPhones,undefined);
+ const phones={rootRef:'approved-root'};
+ const settings={...f.settings,memberEntry:{...f.settings.memberEntry,identityMode:'VERIFIED_APP_OPENID'},workbenchReporterProfilesEnabled:true,workbenchReporterPhones:phones};
+ writeFileSync(f.file,JSON.stringify(settings));
+ const config=read();
+ assert.deepEqual(readWorkbenchWorkerSettings(workbenchRoleEnvironment(config,'WORKER')).reporterPhones,phones);
+ for(const role of ['APP','GATEWAY'] as const){
+  const roleEnv=workbenchRoleEnvironment(config,role);
+  assert.equal(roleEnv.THIRD_STAFF_INFO_SYNC_KEY,undefined);assert.doesNotMatch(JSON.stringify(roleEnv),/original-only|approved-root/u);
+ }
+ assert.throws(()=>readHumanWorkbenchConfiguration(f.env,{isolatedBoundaries:true}),/workbenchReporterPhones/u);
+ writeFileSync(f.file,JSON.stringify({...settings,workbenchReporterPhones:{...phones,userIds:['legacy-id']}}));
+ assert.throws(read,/workbenchReporterPhones/u);
+}));

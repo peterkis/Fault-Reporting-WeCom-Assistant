@@ -8,6 +8,7 @@
   "workbenchFollowEnabled": false,
   "workbenchSearchEnabled": true,
   "workbenchReporterProfilesEnabled": false,
+  "workbenchReporterPhones": null,
   "reporterOrigin": "https://reporter.example.invalid",
   "listenPort": 43166,
   "transportEnabled": false,

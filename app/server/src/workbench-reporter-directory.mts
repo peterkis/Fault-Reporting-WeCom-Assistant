@@ -7,12 +7,13 @@ import {applicationRecipientProof} from './yxx-application-member-auth.mjs';
 export interface ReporterApplicationScope {corpId:string;agentId:string;scopeSecret:string}
 
 /** Worker-only display material. No delivery permission or staff principal is created. */
-export function createWorkbenchReporterDirectory({botId,identityHmacKey,accessTokenProvider,fetchImpl=fetch,applicationScope}:{botId:string;identityHmacKey:string;accessTokenProvider:WeComAccessTokenProvider;fetchImpl?:typeof fetch;applicationScope?:ReporterApplicationScope}){
+export function createWorkbenchReporterDirectory({botId,identityHmacKey,accessTokenProvider,fetchImpl=fetch,applicationScope,readBotPhone}:{readBotPhone?:(id:string,signal:AbortSignal)=>Promise<{displayName:string;mobile:string}|null>;botId:string;identityHmacKey:string;accessTokenProvider:WeComAccessTokenProvider;fetchImpl?:typeof fetch;applicationScope?:ReporterApplicationScope}){
  if(!botId||botId.length>128||identityHmacKey.length<16||typeof accessTokenProvider!=='function')throw Error('WORKBENCH_REPORTER_DIRECTORY_CONFIG_INVALID');
  if(applicationScope&&(!applicationScope.corpId||!applicationScope.agentId||applicationScope.scopeSecret.length<32))throw Error('WORKBENCH_REPORTER_DIRECTORY_CONFIG_INVALID');
  const member=createApplicationMemberVerifier({accessTokenProvider,fetchImpl});
  return createReporterDirectoryPort({timeoutMs:2000,resolveProfile:async(input,{signal})=>{
   if(!applicationMemberId(input.reporter_external_id))return {status:'NOT_FOUND'};
+  const started=performance.now();
   let id:string|null;
   if(input.source_provider==='WECOM_AIBOT'){
    if(input.source_namespace!=='WECOM_AIBOT'||input.bot_id!==botId
@@ -28,7 +29,14 @@ export function createWorkbenchReporterDirectory({botId,identityHmacKey,accessTo
   if(!id)return {status:'NOT_FOUND'};
   const profile=await member.profileRead?.(id,signal);signal.throwIfAborted();if(!profile)return {status:'NOT_FOUND'};
   const stamp=formatEpochMsToShanghaiLocal(profile.checkedEpochMs);
-  return {status:'RESOLVED',snapshot:{source:'WECOM_DIRECTORY',version:'wecom-application-member/1',
-   contact:{name:profile.displayName},memberships:profile.departmentName?[{name:profile.departmentName,role:'MEMBER'}]:[],fetched_at:stamp,valid_at:stamp}};
+  // Use only a verified Bot sender. Reserve time for the ordinary name and
+  // department result even if the optional third-party request times out.
+  const remaining=Math.floor(1800-(performance.now()-started));
+  const phone=readBotPhone&&input.source_provider==='WECOM_AIBOT'&&remaining>0&&profile.displayName
+   ?await readBotPhone(id,AbortSignal.any([signal,AbortSignal.timeout(remaining)])).catch(()=>null):null;
+  signal.throwIfAborted();
+  const mobile=phone&&phone.displayName===profile.displayName?phone.mobile:null;
+  return {status:'RESOLVED',snapshot:{source:'WECOM_DIRECTORY',version:mobile?'bot-verified-mobile/1':'wecom-application-member/1',
+   contact:{name:profile.displayName,...(mobile?{mobile}:{})},memberships:profile.departmentName?[{name:profile.departmentName,role:'MEMBER'}]:[],fetched_at:stamp,valid_at:stamp}};
  }});
 }
