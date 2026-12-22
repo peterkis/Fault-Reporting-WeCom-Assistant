@@ -134,9 +134,21 @@ test('Windows Electron official fallback uses real staff sessions and formal bun
    assert.equal(await desktop.evaluate('(async()=> (await (await fetch("/api/lifecycle/bootstrap")).json()).principal_id)()'),principals[actor]);
    await desktop.wait('document.querySelector(".account")?.textContent.includes("企业微信合成姓名'+actor+'")&&document.querySelector(".account")?.textContent.includes("合成信息科")');
    assert.equal(await desktop.evaluate('Boolean(document.querySelector("aside .brand"))||document.querySelector(".topbar").innerText.includes("旧管理端")'),false);
-   // Card24 G2 keeps the current live-status contract and derives the brand's team from the breadcrumb.
+   // The fused header keeps the live status and a single team label in the sidebar.
    assert.equal(await desktop.evaluate('document.querySelector(".connection-status[data-realtime-status=live]")?.textContent'),'实时更新中');
-   assert.equal(await desktop.evaluate('document.querySelector("[data-sidebar-team]")?.textContent===document.querySelector("[data-breadcrumb-team]")?.textContent'),true);
+   assert.equal(await desktop.evaluate('document.querySelector("[data-sidebar-team]")?.textContent'),'信息服务团队');
+   await desktop.wait('document.querySelector(".desktop-header .ds-board-page-header h1")?.textContent==="团队工作台"');
+   assert.equal(await desktop.evaluate('document.querySelectorAll("h1").length===1&&!document.querySelector("[data-breadcrumb-team]")&&typeof window.desktopChrome==="undefined"'),true);
+   if(actor===0){
+    const native=object(await desktop.command('state')),corner=object(native.loginControlsBounds);
+    assert.equal(object(native.viewBounds).y,0);assert.equal(native.loginControlsVisible,true);
+    assert.equal(await desktop.command('login-chrome-evaluate','document.querySelectorAll(".window-actions button:not([hidden])").length'),4);
+    assert.equal(await desktop.evaluate(`(()=>{
+      const drag=document.querySelector('.desktop-drag'),end=document.querySelector('.topbar-actions').getBoundingClientRect().right;
+      return getComputedStyle(drag).getPropertyValue('app-region')==='drag'&&drag.offsetWidth>0&&end<=${Number(corner.x)}
+        &&document.querySelector('.desktop-header').offsetHeight===${Number(corner.height)};
+    })()`),true,'the drag target and web actions leave the native controls clear');
+   }
    assert.equal(await desktop.evaluate('typeof require+":"+typeof process'), 'undefined:undefined');
    assert.equal(await desktop.evaluate('window.workbenchDesktop.version'),1);
    const paths=object(object(await desktop.command('state')).paths);for(const value of Object.values(paths))assert.ok(String(value).startsWith(root+'\\.local\\electron\\profiles\\'));

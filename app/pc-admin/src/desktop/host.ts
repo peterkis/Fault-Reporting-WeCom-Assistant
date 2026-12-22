@@ -1,4 +1,4 @@
-import {useEffect,useMemo} from 'react';
+import {useEffect,useMemo,useSyncExternalStore} from 'react';
 import type {DesktopBridge,DesktopState} from '../../desktop/policy.mjs';
 import type {Principal} from '../api/client';
 import type {RealtimeView} from '../realtime/useRealtime';
@@ -8,8 +8,16 @@ let nativeState:DesktopState={version:1,visible:false,focused:false,locked:false
 const listeners=new Set<()=>void>();
 export const getDesktopState=()=>nativeState;
 export const subscribeDesktopState=(listener:()=>void)=>{listeners.add(listener);return()=>{listeners.delete(listener);};};
+const hasIntegratedHeader=()=>!!nativeState.header;
+export const useIntegratedHeader=()=>useSyncExternalStore(subscribeDesktopState,hasIntegratedHeader);
 function receive(state:DesktopState){
   if(JSON.stringify(state)===JSON.stringify(nativeState))return;
+  const root=document.documentElement;
+  root.toggleAttribute('data-desktop-header',!!state.header);
+  if(state.header){
+    root.style.setProperty('--desktop-controls-width',state.header.width+'px');
+    root.style.setProperty('--desktop-controls-height',state.header.height+'px');
+  }
   nativeState=state;for(const listener of listeners)listener();
   // Electron's backgroundThrottling=false keeps Chromium "visible". Fan out the real native change;
   // readers use isWorkbenchVisible/isWorkbenchForeground, never that synthetic Chromium visibility.
@@ -17,7 +25,7 @@ function receive(state:DesktopState){
 }
 if(desktopHost){
   let received=false;desktopHost.onState(state=>{received=true;receive(state);});
-  void desktopHost.getState().then(state=>{if(!received)receive(state);}).catch(()=>{});
+  void desktopHost.getState('integrated-v1').then(state=>{if(!received)receive(state);}).catch(()=>{});
 }
 export const isWorkbenchVisible=()=>desktopHost?nativeState.visible&&!nativeState.locked&&!nativeState.suspended:document.visibilityState!=='hidden';
 export const isWorkbenchForeground=()=>isWorkbenchVisible()&&document.hasFocus()&&(!desktopHost||nativeState.focused);

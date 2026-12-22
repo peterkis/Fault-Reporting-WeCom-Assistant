@@ -635,6 +635,30 @@ test('real Electron navigation recovers offline/crashes and keeps authentication
     await chrome('document.getElementById("maximize").click()');
     await chrome('document.getElementById("minimize").click()');assert.equal((await command('state') as {minimized:boolean}).minimized,true);
     await command('show');await chrome('document.getElementById("close").click()');assert.equal((await command('state') as {visible:boolean}).visible,false);await command('show');
+    // A legacy document just exercised the original 40px strip. Only an
+    // explicit opt-in moves the local controls over the reserved corner.
+    const controls=(expression:string)=>command('login-chrome-evaluate',expression);
+    assert.deepEqual(await command('evaluate',`window.workbenchDesktop.getState('integrated-v1').then(s=>s.header)`),{width:188,height:64});
+    const cornerDeadline=Date.now()+3000;
+    while(Date.now()<cornerDeadline&&!(await chrome("document.body.hasAttribute('data-integrated')")&&await controls("document.body.hasAttribute('data-integrated')")))await delay(40);
+    for(const read of [chrome,controls]){
+      assert.equal(await read('getComputedStyle(document.querySelector(".titlebar")).getPropertyValue("app-region")'),'no-drag','neither local layer may intercept clicks on the business header');
+    }
+    for(const [width,height] of [[900,650],[1440,960]]){
+      await command('resize',JSON.stringify([width,height]));
+      const state=await command('state') as {viewBounds:{y:number};loginControlsBounds:{x:number;y:number;width:number;height:number};loginControlsVisible:boolean;contentSize:number[]};
+      assert.equal(state.viewBounds.y,0);assert.equal(state.loginControlsVisible,true);
+      assert.deepEqual(state.loginControlsBounds,{x:Number(state.contentSize[0])-188,y:0,width:188,height:64});
+      assert.equal(await controls('Array.from(document.querySelectorAll(".window-actions button")).every(b=>b.checkVisibility()&&b.getBoundingClientRect().left>=0&&b.getBoundingClientRect().right<=innerWidth)'),true);
+    }
+    await controls('document.getElementById("maximize").click()');
+    const maximizeDeadline=Date.now()+5000;
+    while(Date.now()<maximizeDeadline&&await controls('document.body.dataset.maximized')!=='true')await delay(50);
+    assert.equal(await controls('document.getElementById("maximize").getAttribute("aria-label")'),'还原窗口');
+    await controls('document.getElementById("maximize").click()');
+    await controls('document.getElementById("minimize").click()');assert.equal((await command('state') as {minimized:boolean}).minimized,true);
+    await command('show');await controls('document.getElementById("close").click()');assert.equal((await command('state') as {visible:boolean}).visible,false);
+    await command('show');assert.equal((await command('state') as {visible:boolean}).visible,true);
     await command('evaluate','window.workbenchDesktop.updateContext({epoch:"11111111-1111-4111-8111-111111111111",blocked:true,live:true,remindersAvailable:true})');
     await command('attempt-quit');assert.equal((await command('state') as {windows:number}).windows,1,'protected input keeps the view alive');
     await command('evaluate','(async()=>{await window.workbenchDesktop.updateContext({epoch:"11111111-1111-4111-8111-111111111111",blocked:false,live:true,remindersAvailable:true});window.onbeforeunload=()=>false;return true;})()');

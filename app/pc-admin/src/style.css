@@ -1,5 +1,6 @@
 /* Shared layout entry. Component tokens and states live in design/components. */
 @import "./design/shell.css";
+@import "./desktop/integrated-header.css";
 @import "./design/components/BoardColumn/workbench-board.css";
 @import "./design/components/DataTable/workbench-table.css";
 @import "./design/components/Drawer/detail-content.css";

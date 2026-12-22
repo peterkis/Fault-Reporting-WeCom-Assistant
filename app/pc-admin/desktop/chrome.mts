@@ -10,7 +10,12 @@ function render(state:ChromeState){
   document.querySelector('[data-recovery]')?.toggleAttribute('hidden',!state.recovery);
   document.querySelector('[data-session-notice]')?.toggleAttribute('hidden',!state.loginExpired);
   document.querySelector('[data-compatibility-notice]')?.toggleAttribute('hidden',!state.loginCompatibility);
-  if(document.body.classList.contains('login-chrome'))document.getElementById('menu')?.toggleAttribute('hidden',!state.loginCompatibility);
+  document.body.toggleAttribute('data-integrated',state.integrated);
+  if(document.body.classList.contains('login-chrome')){
+    const menu=document.getElementById('menu');
+    menu?.toggleAttribute('hidden',!state.integrated&&!state.loginCompatibility);
+    menu?.setAttribute('title',state.integrated?'更多操作 (Alt+M)':'登录恢复选项');
+  }
   const title=document.querySelector('[data-connection-title]'),description=document.querySelector('[data-connection-description]');
   if(title)title.textContent=state.recovery==='failed'?'页面暂时无法恢复':state.recovery==='reconnecting'?'正在重新连接':state.recovery==='unavailable'?'暂时无法连接':'应用已离线';
   if(description)description.textContent=state.recovery==='failed'?'页面多次中断，请尝试重新连接。':state.recovery==='reconnecting'?'正在重新打开刚才的页面，请稍候。':state.recovery==='unavailable'?'暂时无法连接服务，正在自动重试。也可以检查网络后重新连接。':'请检查网络连接。连接恢复后，将自动重新打开刚才的页面。';

@@ -33,7 +33,7 @@ if(process.isMainFrame&&origin===location.origin&&(location.pathname==='/workben
     ipcRenderer.on('desktop:state',listener);return()=>{ipcRenderer.removeListener('desktop:state',listener);};
   };
   const bridge:DesktopBridge={version:1,
-    getState:()=>ipcRenderer.invoke('desktop:state'),onState:stateEvent,
+    getState:header=>header==='integrated-v1'?ipcRenderer.invoke('desktop:state',header):ipcRenderer.invoke('desktop:state'),onState:stateEvent,
     updateContext:context=>ipcRenderer.invoke('desktop:context',context),
     setReminders:enabled=>ipcRenderer.invoke('desktop:reminders',enabled),
     showReminder:reminder=>ipcRenderer.invoke('desktop:notify',reminder),

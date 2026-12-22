@@ -1,0 +1,63 @@
+/* The trusted view owns the upper-right corner. These dimensions are in
+   page pixels and already account for Electron's independent page zoom. */
+html[data-desktop-header] {scroll-padding-top:var(--desktop-controls-height);}
+.app .topbar.desktop-header {
+  position:sticky;top:0;z-index:var(--z-sticky);
+  height:var(--desktop-controls-height);padding-right:calc(var(--desktop-controls-width) + var(--space-1));
+  gap:var(--space-3);background:var(--bg-canvas);color:var(--text-primary);
+}
+.desktop-page-slot,.desktop-page-slot>.ds-page-header {display:contents;}
+.desktop-page-slot:not(:empty)+.desktop-fallback-title {display:none;}
+.desktop-header h1,.desktop-header .desktop-fallback-title {
+  min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  font-size:var(--fs-2xl);font-weight:var(--fw-semibold);line-height:var(--lh-2xl);
+}
+.desktop-header .connection-status {padding-left:var(--space-4);border-left:1px solid var(--border-hair);}
+.desktop-drag {align-self:stretch;flex:1;min-width:var(--space-8);app-region:drag;}
+.desktop-header .ds-page-actions {order:1;max-width:none;margin:0;flex-wrap:nowrap;}
+.desktop-header .topbar-actions {order:2;gap:var(--space-1);margin:0;flex:none;}
+.desktop-header .topbar-actions::before {content:"";width:1px;height:var(--space-4);margin-right:var(--space-2);background:var(--border-hair);}
+.desktop-page-description {margin-bottom:var(--space-3);color:var(--text-secondary);font-size:var(--fs-sm);}
+.desktop-brand {display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);margin-bottom:var(--space-2);}
+.desktop-brand .sidebar-brand {margin:0;flex:1;min-width:0;}
+.desktop-brand .sidebar-brand-copy {flex-direction:column;gap:0;}
+.desktop-brand .sidebar-brand-copy strong {font-size:var(--fs-lg);}
+.desktop-brand .sidebar-brand-icon {width:var(--space-8);height:var(--space-8);}
+html[data-desktop-header] .app .sidebar {padding-top:max(var(--space-1),calc((var(--desktop-controls-height) - var(--space-12)) / 2));}
+html[data-desktop-header] .workspace.ds-page>.ds-toolbar.ds-board-toolbar {margin-top:0;}
+html[data-desktop-header] .ds-detail.detail-page {--topbar-h:var(--desktop-controls-height);}
+html[data-desktop-header] .ds-detail.detail-page .detail-navigation {--topbar-h:var(--space-10);}
+
+/* Keep the drawer toolbar and dialog dismissal targets below native controls. */
+html[data-desktop-header] .workbench-drawer-content.ds-drawer-content {
+  top:calc(var(--desktop-controls-height) + var(--space-2));
+  height:calc(100dvh - var(--desktop-controls-height) - var(--space-4));
+}
+html[data-desktop-header] .ds-drawer-content>.ds-drawer.detail-dialog {height:100%;max-height:100%;}
+html[data-desktop-header] .workbench-modal-container.ds-modal-container,
+html[data-desktop-header] .ds-modal-container>.ds-modal {
+  max-height:calc(100dvh - var(--desktop-controls-height) - var(--space-8) - var(--workbench-toast-reserve,0px));
+}
+html[data-desktop-header] .workbench-modal-container.ds-modal-container {margin-top:var(--desktop-controls-height);}
+html[data-desktop-header]:has([role=dialog],dialog[open]) .desktop-drag {app-region:no-drag;}
+@media(max-width:1100px){
+  .app .topbar.desktop-header {gap:var(--space-2);}
+  .desktop-header h1,.desktop-header .desktop-fallback-title {font-size:var(--fs-xl);}
+}
+@media(max-width:900px){
+  .app .desktop-header.topbar>.icon-button {display:none;}
+}
+@media(max-width:720px){
+  .desktop-header .efficiency-entry-kbd,.desktop-header .ds-button-shortcut {display:none;}
+  .desktop-header .compact-account,.desktop-header .efficiency-compact.ds-button.button[data-tone] {
+    min-width:var(--space-8);width:var(--space-8);min-height:var(--space-8);padding:0;
+  }
+  .app .topbar.desktop-header {gap:var(--space-1);}
+
+  .desktop-header .connection-status {padding-left:0;border:0;width:var(--icon-sm);overflow:hidden;flex:none;}
+  .desktop-header .connection-status::before,.desktop-header .connection-status>svg {flex:none;}
+  .desktop-header .topbar-actions::before {display:none;}
+  .desktop-header .ds-page-actions {gap:var(--space-1);}
+  .desktop-header h1,.desktop-header .desktop-fallback-title {font-size:var(--fs-lg);}
+  .desktop-drag {min-width:var(--space-4);}
+}
