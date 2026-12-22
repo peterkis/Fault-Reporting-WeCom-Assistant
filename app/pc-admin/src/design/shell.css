@@ -1,11 +1,11 @@
+@import "../login/loader.css";
+
 /* Retained shell layout contracts; visual primitives belong to the v2 components. */
-.workbench-startup{min-height:100vh;background:var(--bg-canvas);color:var(--text-primary);padding:var(--space-16) var(--space-12);font-family:var(--font-sans)}
-.workbench-startup .startup-heading{max-width:1120px;margin:0 auto var(--space-10)}
-.workbench-startup .startup-heading strong{font-size:var(--fs-2xl);font-weight:var(--fw-semibold)}
-.startup-columns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-6);max-width:1120px;margin:auto}
-@media(max-width:700px){
-.workbench-startup{padding:var(--space-10) var(--space-6)}
- .startup-columns{grid-template-columns:1fr}}
+.workbench-startup {display:grid;place-items:center;min-height:100dvh;}
+.workbench-startup .ds-loading-status {position:relative;}
+.workbench-startup .loader {display:block;}
+.workbench-startup .ds-loading-slow {position:absolute;top:100%;left:50%;transform:translateX(-50%);width:max-content;margin-top:var(--space-3);}
+html[data-motion-reduced] .workbench-startup .loader {animation:none;border-right-color:transparent;}
 .ticket-note-state {margin-top:var(--space-3);}
 * {box-sizing: border-box; }
 body {margin: 0;background: var(--bg-canvas);color: var(--text-primary); }
