@@ -15,7 +15,7 @@ export const statusTones:Readonly<Record<string,Tone>>={
 };
 export const actionPresentation={
   urge:{label:'已催单',tone:'attention'},
-  supplement:{label:'待补充',tone:'attention'},
+  supplement:{label:'补充待跟进',tone:'attention'},
   review:{label:'待复核',tone:'review'},
   responsible:{label:'我负责',tone:'brand'},
 } as const;

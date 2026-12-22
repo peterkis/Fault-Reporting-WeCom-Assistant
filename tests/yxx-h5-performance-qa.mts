@@ -46,15 +46,15 @@ async function additionalScenarios(options:QaOptions,directory:string,results:Re
       results.push({scenario:'long-description',language,status:'PASS',characters:text.length,overflow:false});
     }
     const draft=await browser.evaluate(`document.querySelector('#fault-description').value`);assert.equal(typeof draft,'string');
-    // Finish one observable focus-recheck cycle before changing connectivity; a prior input focus may already have queued a refresh.
+    // Simulate a real window return, distinct from a bare focus delivered with the first touch.
     await browser.waitFor(`!!document.querySelector('[data-h5-ready="report"][data-h5-write-ready="true"][data-h5-checking="false"]')`,{timeoutMs:30000});
-    await browser.evaluate(`window.dispatchEvent(new Event('focus'))`);
+    await browser.evaluate(`window.dispatchEvent(new Event('blur'));window.dispatchEvent(new Event('focus'))`);
     await browser.waitFor(`!!document.querySelector('[data-h5-checking="true"]')`,{timeoutMs:15000});
     await browser.waitFor(`!!document.querySelector('[data-h5-ready="report"][data-h5-write-ready="true"][data-h5-checking="false"]')`,{timeoutMs:30000});
     const settledDeadline=performance.now()+30000;
     while(options.network().some(item=>item.path.startsWith('/api/')&&item.end_ms===0)){assert.ok(performance.now()<settledDeadline,'the prior API requests must finish before the offline scenario');await delay(20);}
     options.clearNetwork();await browser.command('Network.emulateNetworkConditions',{offline:true,latency:150,downloadThroughput:0,uploadThroughput:0,connectionType:'none'});
-    await browser.evaluate(`window.dispatchEvent(new Event('focus'))`);
+    await browser.evaluate(`window.dispatchEvent(new Event('blur'));window.dispatchEvent(new Event('focus'))`);
     await browser.waitFor(`!!document.querySelector('[data-h5-write-ready="false"]')&&document.querySelector('#fault-description').disabled&&!!document.querySelector('.session-warning')`,{timeoutMs:20000});
     assert.equal(await browser.evaluate(`document.querySelector('#fault-description').value`),draft);
     assert.ok(options.network().some(item=>item.path==='/api/yixiaoxiu/h5/entry'&&item.failure_code==='net::ERR_INTERNET_DISCONNECTED'),'the actual CDP connection must reject the protected entry fetch while offline');

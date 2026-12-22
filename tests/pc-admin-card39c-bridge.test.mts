@@ -71,7 +71,7 @@ test('Card 39C C2.1 hover-bridge avoids scans on stable refs and compares once w
   assert.deepEqual(folded.zeroRoom,{folded:4,shown:[],hidden:['已催单','待复核','等待中','待补位置']});
   assert.deepEqual(folded.widenedBack,{folded:0,shown:['已催单','待复核','等待中','待补位置'],hidden:[]});
   assert.deepEqual(folded.followUp,{folded:2,shown:['已催单','待复核'],hidden:['等待中','待补位置']});
-  assert.deepEqual(folded.supplement,{folded:1,shown:['已催单'],hidden:['待补充','待复核','我负责'],hasPendingSupplement:true});
+  assert.deepEqual(folded.supplement,{folded:1,shown:['已催单'],hidden:['补充待跟进','待复核','我负责'],hasPendingSupplement:true});
 
   const lifecycle=await mod.probeTicketCardFooterLifecycle();
   assert.equal(lifecycle.initialFolded,3,'initial wide glyphs fold down to one tag');

@@ -17,6 +17,7 @@ export class PageRuntime {
  private sequence=0;
  private stamps=new Map<string,EntryStamp>();
  private verificationPending=false;
+ private windowBlurred=false;
  private timer:ReturnType<typeof setTimeout>|null=null;
  private cleanupRecheck:(()=>void)|null=null;
  private cleanupEntry:(()=>void)|null=null;
@@ -41,10 +42,10 @@ export class PageRuntime {
  canDisplayCached=(route:PageRoute):boolean=>this.cachedWithin(route,BUSINESS_CACHE_TIME);
  start():void{
   authLost.addEventListener('lost',this.lost);this.cleanupRecheck=registerSessionRecheck(this.refresh);this.cleanupEntry=registerEntryConsumer(this.client,this.consumeEntry);this.cleanupRequestRefresh=registerRequestRefresh(this.client,(scope,ref,afterCommit)=>this.snapshot.session?.recovery_scope===scope&&this.snapshot.route.input.view==='request'&&this.snapshot.route.input.request_ref===ref?this.navigate(this.snapshot.route,true,afterCommit):null);
-  document.addEventListener('visibilitychange',this.scheduleRefresh);window.addEventListener('pageshow',this.scheduleRefresh);window.addEventListener('focus',this.scheduleRefresh);window.addEventListener('online',this.scheduleRefresh);
+  document.addEventListener('visibilitychange',this.scheduleRefresh);window.addEventListener('pageshow',this.scheduleRefresh);window.addEventListener('blur',this.onBlur);window.addEventListener('focus',this.scheduleRefresh);window.addEventListener('online',this.scheduleRefresh);
   void this.navigate(this.snapshot.route).catch(()=>undefined);
  }
- stop():void{this.sequence+=1;this.controller?.abort();this.task=null;this.taskKey=null;this.stamps.clear();if(this.timer!==null)clearTimeout(this.timer);this.timer=null;authLost.removeEventListener('lost',this.lost);this.cleanupRecheck?.();this.cleanupRecheck=null;this.cleanupEntry?.();this.cleanupEntry=null;this.cleanupRequestRefresh?.();this.cleanupRequestRefresh=null;document.removeEventListener('visibilitychange',this.scheduleRefresh);window.removeEventListener('pageshow',this.scheduleRefresh);window.removeEventListener('focus',this.scheduleRefresh);window.removeEventListener('online',this.scheduleRefresh);this.listeners.clear();}
+ stop():void{this.sequence+=1;this.controller?.abort();this.task=null;this.taskKey=null;this.stamps.clear();if(this.timer!==null)clearTimeout(this.timer);this.timer=null;authLost.removeEventListener('lost',this.lost);this.cleanupRecheck?.();this.cleanupRecheck=null;this.cleanupEntry?.();this.cleanupEntry=null;this.cleanupRequestRefresh?.();this.cleanupRequestRefresh=null;document.removeEventListener('visibilitychange',this.scheduleRefresh);window.removeEventListener('pageshow',this.scheduleRefresh);window.removeEventListener('blur',this.onBlur);window.removeEventListener('focus',this.scheduleRefresh);window.removeEventListener('online',this.scheduleRefresh);this.listeners.clear();}
  private async acceptEntry(entry:H5EntryResponse,input:H5EntryInput,current:()=>boolean):Promise<Bootstrap|null>{
   if(!current())return null;const previous=this.snapshot.session;let generation=captureAuthGeneration();
   if(previous&&(previous.recovery_scope!==entry.bootstrap.recovery_scope||this.snapshot.membershipRevision!==entry.membership_revision)){
@@ -67,8 +68,15 @@ export class PageRuntime {
   this.stamps.clear();
   if(this.snapshot.session&&this.snapshot.session.recovery_scope!==bootstrap.recovery_scope){const cancelling=this.client.cancelQueries();advanceAuthGeneration();this.update({session:bootstrap,displayRoute:null,membershipRevision:'legacy',ready:false});authLost.dispatchEvent(new Event('scope-change'));await cancelling;if(current())this.client.clear();}
  }
- private scheduleRefresh=()=>{
+ private onBlur=()=>{this.windowBlurred=true;};
+ private scheduleRefresh=(event:Event)=>{
   if(document.visibilityState!=='visible'||this.snapshot.denied)return;
+  // A WebView can send focus just before the first pointerdown on a continuously
+  // visible page. Disabling its controls here would swallow that gesture.
+  if(event.type==='focus'&&!this.windowBlurred&&this.snapshot.ready&&!this.snapshot.error)return;
+  // A visible return/pageshow already covers the preceding blur, even when
+  // the window receives focus only after that recheck completes.
+  if(event.type!=='online')this.windowBlurred=false;
   this.verificationPending=true;if(!this.snapshot.checking)this.update({checking:true});
   if(this.task)return;
   if(this.timer!==null)clearTimeout(this.timer);

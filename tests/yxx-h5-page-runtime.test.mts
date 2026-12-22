@@ -157,15 +157,49 @@ test('H5 route stamps are bounded to eight entries and warming a route does not 
  assert.equal(runtime.canUseCached(tabRoute('home')),false,'the ninth distinct successful entry evicts the oldest stamp');for(const route of routes)assert.equal(runtime.canUseCached(route),true);assert.equal(calls.length,9);
 });
 
+for(const view of ['report','request'] as const)test('H5 '+view+' stays interactive on a first tap focus after a long visible idle',async t=>{
+ const{runtime,calls,events}=await harness(t);
+ if(view==='report'){
+  const opening=runtime.navigate(tabRoute('report'));await until(()=>calls.length===2,'report form entry');
+  calls[1]?.reply.resolve(response(tabEntry('report')));await opening;
+ }
+ await setImmediate();
+ const before=runtime.getSnapshot(),count=calls.length;
+ assert.equal(before.ready,true);assert.equal(before.checking,false);assert.equal(before.route.input.view,view);
+ const later=Date.now()+16*60_000;t.mock.method(Date,'now',()=>later);
+ t.mock.timers.enable({apis:['setTimeout']});
+ assert.equal(runtime.canUseCached(before.route),false,'never refresh the original entry stamp on focus');
+ events.dispatchEvent(new Event('focus'));
+ assert.equal(runtime.getSnapshot().checking,false,'focus must not disable the control before pointerdown');
+ t.mock.timers.tick(250);await setImmediate();assert.equal(calls.length,count,'no delayed recheck interrupts the first gesture');
+ assert.equal(runtime.getSnapshot(),before);
+});
+
+test('H5 visible restoration locks writes without a blur, consumes paired focus and never replays a command',async t=>{
+ const{runtime,calls,document,events}=await harness(t);
+ await setImmediate();t.mock.timers.enable({apis:['setTimeout']});
+ document.documentElement.dataset.h5CommandPending='true';
+ document.visibilityState='hidden';document.dispatchEvent(new Event('visibilitychange'));
+ document.visibilityState='visible';document.dispatchEvent(new Event('visibilitychange'));
+ assert.equal(runtime.getSnapshot().checking,true);t.mock.timers.tick(250);
+ await until(()=>calls.length===2,'document restoration forces a current entry');
+ events.dispatchEvent(new Event('focus'));assert.equal(runtime.getSnapshot().checking,true);
+ calls[1]?.reply.resolve(response(entry(2,'scope-b','membership-b')));
+ await until(()=>runtime.getSnapshot().ready&&!runtime.getSnapshot().checking,'replacement membership');
+ await setImmediate();assert.equal(runtime.getSnapshot().session.recovery_scope,'scope-b');
+ events.dispatchEvent(new Event('focus'));t.mock.timers.tick(250);await setImmediate();
+ assert.equal(calls.length,2);assert.ok(calls.every(call=>(call.options.method??'GET')==='GET'));
+});
+
 test('H5 foreground events close writes immediately and merge into one entry without allowing a warm navigation escape',async t=>{
  const{runtime,calls,events}=await harness(t,{home:homeEntry(4)});t.mock.timers.enable({apis:['setTimeout']});
- events.dispatchEvent(new Event('focus'));assert.equal(runtime.getSnapshot().checking,true,'write gating precedes the 250ms debounce');assert.equal(runtime.canUseCached(tabRoute('home')),false);
+ events.dispatchEvent(new Event('blur'));events.dispatchEvent(new Event('focus'));assert.equal(runtime.getSnapshot().checking,true,'write gating precedes the 250ms debounce');assert.equal(runtime.canUseCached(tabRoute('home')),false);
  for(const name of ['pageshow','online','focus'])events.dispatchEvent(new Event(name));t.mock.timers.tick(249);assert.equal(calls.length,1);t.mock.timers.tick(1);await until(()=>calls.length===2,'one coalesced foreground entry starts');
  const same=runtime.navigate(tabRoute('home'));assert.equal(calls.length,2,'a route effect joins the actual pending entry');assert.equal(runtime.getSnapshot().checking,true);calls[1]?.reply.resolve(response(homeEntry(8)));await same;assert.equal(runtime.getSnapshot().checking,false);assert.equal(runtime.canUseCached(tabRoute('home')),true);
 });
 
 test('H5 a foreground recheck failure cannot be unlocked by a fresh warm-route stamp',async t=>{
- const{runtime,calls,events}=await harness(t,{home:homeEntry(4)});t.mock.timers.enable({apis:['setTimeout']});events.dispatchEvent(new Event('focus'));t.mock.timers.tick(250);await until(()=>calls.length===2,'recheck starts');calls[1]?.reply.resolve(response({error:{code:'YXX_UNAVAILABLE'}},503));await until(()=>runtime.getSnapshot().error!==null,'failure is observed');
+ const{runtime,calls,events}=await harness(t,{home:homeEntry(4)});t.mock.timers.enable({apis:['setTimeout']});events.dispatchEvent(new Event('blur'));events.dispatchEvent(new Event('focus'));t.mock.timers.tick(250);await until(()=>calls.length===2,'recheck starts');calls[1]?.reply.resolve(response({error:{code:'YXX_UNAVAILABLE'}},503));await until(()=>runtime.getSnapshot().error!==null,'failure is observed');
  assert.equal(runtime.canUseCached(tabRoute('home')),false);const retried=runtime.navigate(tabRoute('home'));await until(()=>calls.length===3,'navigation retries actual authorization rather than treating old data as current');calls[2]?.reply.resolve(response(homeEntry(8)));await retried;assert.equal(runtime.canUseCached(tabRoute('home')),true);
 });
 
@@ -177,7 +211,7 @@ for(const change of ['scope','revision','generation'] as const)test('H5 '+change
 
 test('H5 resume after an expired session permits a fresh authorization attempt instead of a permanent denied state',async t=>{
  const{runtime,calls,events}=await harness(t,{home:homeEntry(4)});t.mock.timers.enable({apis:['setTimeout']});
- events.dispatchEvent(new Event('focus'));t.mock.timers.tick(250);await until(()=>calls.length===2,'the first real focus refresh starts');
+ events.dispatchEvent(new Event('blur'));events.dispatchEvent(new Event('focus'));t.mock.timers.tick(250);await until(()=>calls.length===2,'the first real focus refresh starts');
  calls[1]?.reply.resolve(response({error:{code:'YXX_AUTH_REQUIRED'}},401));await until(()=>runtime.getSnapshot().session===null&&!runtime.getSnapshot().ready,'expired session clears protected content');await setImmediate();
  const expired=runtime.getSnapshot();assert.equal(expired.session,null);assert.equal(expired.ready,false);
  assert.equal(expired.expired,true);assert.equal(expired.denied,false);

@@ -6,7 +6,9 @@ interface NotificationEvent { event_id: string; event_type: string; new_status: 
 interface NotificationFact extends NotificationEvent { ticket_id: string; ticket_no: string; intake_id: string;trace_id:string;reason_code:string|null; handling_cycle_id:string|null }
 interface NotificationProjectionResult {created:boolean;replayed?:boolean;reason?:string;message_id?:string|null;outbox_id?:string|null;delivery_id?:string;group_receipt_created?:boolean}
 type AppendObservation = (CommunicationSuccess & { error?: never }) | { error: { code: string }; message_id?: never; outbox_id?: never; delivery_ids?: never };
-interface NotificationOptions {mvpPolicy?:boolean; roundNotificationBotId?:string|null;enabled?: boolean; cardEnabled?: boolean; reporterAccess?: Pick<ReporterAccess, 'ensurePublicRefInTransaction' | 'issueInTransaction'>; explicitReferenceEnabled?: boolean; personDestinationAuthorizer?: ((input: { transaction: PostgresTransaction; bot_id: string; reporter_user_id: string }) => boolean | Promise<boolean>) | null; additionalEventTypes?: readonly string[]; now?: () => string; communicationAppend?: typeof appendCommunication | undefined; closureNotificationUndoWindowMs?: number }
+import {projectSupplementNotification} from './workbench-supplement-notifications.mjs';
+import type {TicketAppNotificationOptions} from '../../../contracts/workbench_app_notification_contracts.js';
+interface NotificationOptions {supplementNotifications?:TicketAppNotificationOptions|null;mvpPolicy?:boolean; roundNotificationBotId?:string|null;enabled?: boolean; cardEnabled?: boolean; reporterAccess?: Pick<ReporterAccess, 'ensurePublicRefInTransaction' | 'issueInTransaction'>; explicitReferenceEnabled?: boolean; personDestinationAuthorizer?: ((input: { transaction: PostgresTransaction; bot_id: string; reporter_user_id: string }) => boolean | Promise<boolean>) | null; additionalEventTypes?: readonly string[]; now?: () => string; communicationAppend?: typeof appendCommunication | undefined; closureNotificationUndoWindowMs?: number }
 
 import { randomUUID } from 'node:crypto';
 import { appendCommunication } from './p2-004-communication-core.mjs';
@@ -17,7 +19,7 @@ import {readOriginalBotSource} from './workbench-ticket-round-notifications.mjs'
 import {projectServiceClosureNotification} from './service-closure-notifications.mjs';
 import {DEFAULT_CLOSURE_NOTIFICATION_UNDO_WINDOW_MS,normalizeNotificationUndoWindowMs} from './notification-undo-window.mjs';
 
-export function createP2016TicketNotificationProjector({enabled=false,cardEnabled=false,reporterAccess,mvpPolicy=false,explicitReferenceEnabled=false,
+export function createP2016TicketNotificationProjector({supplementNotifications=null,enabled=false,cardEnabled=false,reporterAccess,mvpPolicy=false,explicitReferenceEnabled=false,
   personDestinationAuthorizer=null,additionalEventTypes=[],now=()=>String(Date.now()),communicationAppend=appendCommunication,roundNotificationBotId=null,closureNotificationUndoWindowMs}: NotificationOptions) {
   if(personDestinationAuthorizer!==null&&typeof personDestinationAuthorizer!=='function')failP2016('INPUT_INVALID');
   const closureWindowMs=normalizeNotificationUndoWindowMs(closureNotificationUndoWindowMs,DEFAULT_CLOSURE_NOTIFICATION_UNDO_WINDOW_MS);
@@ -64,8 +66,11 @@ export function createP2016TicketNotificationProjector({enabled=false,cardEnable
       }
       const sourceFact=await tx.query(`SELECT source_channel,source_provider FROM intake.service_intake WHERE id=$1::uuid`,[ticket.intake_id]);
       if(sourceFact.rowCount!==1)failP2016('NOTIFICATION_BINDING_INVALID');
-      if((sourceFact.rows[0] as (typeof sourceFact.rows)[number]).source_channel==='PORTAL'&&(sourceFact.rows[0] as (typeof sourceFact.rows)[number]).source_provider==='YIXIAOXIU_WEB')
+      if((sourceFact.rows[0] as (typeof sourceFact.rows)[number]).source_channel==='PORTAL'&&(sourceFact.rows[0] as (typeof sourceFact.rows)[number]).source_provider==='YIXIAOXIU_WEB'){
+        if(nodeEvent.event_type==='ticket.waiting_requester'&&supplementNotifications?.enabled&&cardEnabled)
+          return projectSupplementNotification(tx,supplementNotifications,'WAITING_REQUESTER',nodeEvent.event_id,communicationAppend);
         return {created:false,reason:'WEB_APP_ONLY'};
+      }
       if((sourceFact.rows[0] as (typeof sourceFact.rows)[number]).source_channel==='MANUAL'&&(sourceFact.rows[0] as (typeof sourceFact.rows)[number]).source_provider==='STAFF_MANUAL_REPORT')
         return {created:false,reason:'MANUAL_APP_ONLY'};
       const policy=ticketNotificationP2016({event_type:(event as NotificationFact).event_type,new_status:(event as NotificationFact).new_status},{additionalEventTypes:[...configuredEvents,'ticket.created']});

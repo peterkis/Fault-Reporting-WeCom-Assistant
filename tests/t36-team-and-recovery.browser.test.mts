@@ -14,7 +14,8 @@ test('T36 unassigned team board and list both show pending supplements without c
   await browser.evaluate(`${showRemaining}.click()`);
   const card=`article[data-kind="ticket"][data-item-id="${f.ticketId}"]`;
   await browser.waitFor(`Boolean(document.querySelector(${JSON.stringify(card)})?.querySelector('[data-supplement-follow-up-pending="true"]'))`);
-  assert.match(await browser.evaluate(`document.querySelector(${JSON.stringify(card)}).textContent`),/待补充/u);await capture('new-board-1920.png');
+  const badge=await browser.evaluate(`document.querySelector(${JSON.stringify(card)}).querySelector('[data-supplement-follow-up-pending="true"]').textContent`);
+  assert.match(badge,/补充待跟进/u);assert.doesNotMatch(badge,/待补充/u);await capture('new-board-1920.png');
   await browser.evaluate(`Array.from(document.querySelectorAll('[aria-label="展示方式"] button')).find(b=>b.textContent.includes('列表')).click()`);
   await browser.waitFor(`new URL(location.href).searchParams.get('view')==='list'&&Array.from(document.querySelectorAll('tr')).some(row=>Array.from(row.querySelectorAll('a')).some(a=>a.getAttribute('href')?.includes(${JSON.stringify('/items/ticket/'+f.ticketId)}))&&row.querySelector('[data-supplement-follow-up-pending="true"]'))`);
   assert.equal(await browser.evaluate(`Array.from(document.querySelectorAll('tr')).filter(row=>Array.from(row.querySelectorAll('a')).some(a=>a.getAttribute('href')?.includes(${JSON.stringify('/items/ticket/'+f.ticketId)}))).length`),1);

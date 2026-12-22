@@ -325,8 +325,8 @@
     {
       "file": "features/efficiency/WorkbenchEfficiency.tsx",
       "kind": "jsx-p",
-      "sha256": "76220cff267bf790a67873001a33c92c1ee63b692c8310d5a25a73eb10a055eb",
-      "fragment": "<p className=\"efficiency-status\" role=\"status\">{blocked?'请先完成当前操作。':criteria===null?'搜索文字包含不支持的字符，请修改后重试。':principal.workbench_search_enabled&&(query&&!current||query&&searched.isPending)?'正在搜索…':query&&searched.isError?errorMessage(searched.error):query&&!options.length?'没有找到当前可查看的事项或操作。':searched.data?.next_cursor?'仅显示首批结果；缩小搜索范围可找到更多事项。':'↑ ↓ 选择 · Enter 打开 · Esc 关闭'}</p>",
+      "sha256": "b636d9a4b839eb0b43588cadc678841f41dd1277a58a22afe54c611858326bb8",
+      "fragment": "<p className=\"efficiency-status\" role=\"status\"> {blocked ? '请先完成当前操作。' : !canSearch && filterText && !options.length ? '没有匹配的快捷操作。' : canSearch && !current ? '正在搜索…' : canSearch && criteria === null ? '搜索文字包含不支持的字符，请修改后重试。' : canSearch && query && searched.isPending ? '正在搜索…' : canSearch && query && searched.isError ? errorMessage(searched.error) : canSearch && query && !options.length ? '没有找到当前可查看的事项或操作。' : canSearch && query && searched.data?.next_cursor ? '仅显示首批结果；缩小搜索范围可找到更多事项。' : '↑ ↓ 选择 · Enter 打开 · Esc 关闭'} </p>",
       "maxCount": 1,
       "inventory": [
         "O58",
@@ -335,7 +335,7 @@
         "W06",
         "W07"
       ],
-      "reason": "Command palette one-line loading/validation/result; not a page content block."
+      "reason": "搜索工作区保留同一个行内状态提示。检索未启用时仅说明快捷操作的匹配结果，启用后继续区分加载、错误和无结果。"
     },
     {
       "file": "features/follow-up/SharedFollowUp.tsx",
@@ -830,6 +830,17 @@
         "W14"
       ],
       "reason": "Original error kept during busy state; no active retry while original read button disabled, D05."
+    },
+    {
+      "file": "features/supplement-follow-up/SupplementFollowUp.tsx",
+      "kind": "jsx-p",
+      "sha256": "e3f17a51a3e9eff2801759f5ef019fe3f323999bb0fccb9e0747fe9032320b1a",
+      "fragment": "<p id={fieldId+'-audience'}>仅信息科可见。提交后只标记「{identifier}」。</p>",
+      "maxCount": 1,
+      "inventory": [
+        "W07"
+      ],
+      "reason": "与处置输入框通过 aria-describedby 关联的就近说明。动态值只标识本次跟进的材料，不承担加载、错误提示或重试。"
     },
     {
       "file": "features/ticket-assignment/TicketAssignment.tsx",

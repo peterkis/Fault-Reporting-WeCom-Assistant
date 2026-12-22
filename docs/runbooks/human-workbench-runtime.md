@@ -8,6 +8,7 @@
 
 | 业务能力 | 本入口显式 Runtime 选项 | 必要依赖／角色 |
 | --- | --- | --- |
+| 工单检索 | 显式选择 `human-v1` 后，APP 在本配方中启用 `workbenchSearchEnabled`。配置为 `false` 可关闭 | 只读 [T41 检索接口](../api/workbench/search-source-forward.md)，只返回当前员工可读的事项。Worker 和 Gateway 不接收该选项 |
 | PC员工媒体、小图和原生播放 | workbenchMediaEmployeeReadEnabled，JSON中默认false | APP/WORKER；原H5私有存储、066/070与Worker FFmpeg/FFprobe；规则见[员工媒体](../api/workbench/employee-media.md) |
 | 接单、开始、分派、等待／恢复、完工、同单重开 | ticketSelfHandlingEnabled、ticketConversationSelfHandlingEnabled、ticketAssignmentEnabled、ticketWaitingActionsEnabled、ticketStaffCompletionEnabled、ticketReopenRoundsEnabled | App；原 Core／039／040／043 |
 | 人工复核、明确结论并开始、人工代录 | workbenchManualReviewEnabled、workbenchReviewResolveAndStartEnabled、workbenchManualReportsEnabled | App；原复核／代录合同；手填联系人不自动获得应用发送资格 |
@@ -19,7 +20,7 @@
 | 报修人查询、仍未解决 | MEMBER_REQUIRED、已证明的成员映射与 OAuth；yxxSelfService 的两个原 flags、reporterFeedbackEnabled；botReporterFeedbackEnabled | App；Web requestRef 与 Bot publicRef 分别原报修人验证；无 H5 映射的单独接收模式不装配自助／反馈 |
 | 新版 H5、多媒体、催单／评价、管理端 Web 材料与催单提醒 | yxxH5.enabled；原成员 flags 保持；公开进度另需 workbenchProgressEnabled | 显式 H5 环境；App 的同源成员／工作人员双权限；Worker 的单并发转码与到期清理，064／065 |
 
-只启用上述组合。H5 显式开启时挂载 Web 材料读取，并复用站内提醒消费本轮催单；不是原通道附件开关的放宽。关注由运行配置的 `workbenchFollowEnabled` 单独显式开启，缺省为 false，不传入 Worker／Gateway；关闭时隐藏相关入口和关注操作，保留已有个人关系。原附件、核实目录候选、Incident、AI、预约、活动、搜索、看板拖动、接管工单、撤派／退回等未列选项保持原默认值。H5 关闭时原提醒默认值保持。原动作仍按当前授权和状态决定是否可用。
+只启用上述组合。H5 显式开启时挂载 Web 材料读取，并复用站内提醒消费本轮催单；不是原通道附件开关的放宽。关注由运行配置的 `workbenchFollowEnabled` 单独显式开启，缺省为 false，不传入 Worker／Gateway；关闭时隐藏相关入口和关注操作，保留已有个人关系。原附件、核实目录候选、Incident、AI、预约、活动、看板拖动、接管工单、撤派／退回等未列选项保持原默认值。H5 关闭时原提醒默认值保持。原动作仍按当前授权和状态决定是否可用。
 
 首期 MVP 只面向信息科操作人员。2026-10-19 按用户决定，本入口的 `workbenchDraftRecoveryEnabled`、`botReporterFeedbackDraftRecoveryEnabled` 与 `yxxSelfService.reporterFeedbackDraftRecoveryEnabled` 均显式为 `false`。暂不提供跨刷新、离开页面后的草稿恢复。填写内容保留在当前页面。重复提交保护、授权校验、版本校验与提交结果核对继续生效。已有加密草稿、历史证据及其他测试配置保持，不执行批量清理；原未确认操作仍按既有保护只核对一次原操作。未来恢复此功能须单独验证动作变为可用时的初始化与跨刷新流程。
 
@@ -44,6 +45,8 @@ flowchart LR
 App 内 `gatewayEnabled/senderEnabled=false`，不是发信角色。原轮次消费者仍位于 App 的现有调度；受理编排和 Delivery Worker 在 Worker，保留 `composeConversationRuleAdmission`。群路由／提及使用 T26 适配器；H5 使用 T25 应用适配器；Bot 私聊使用原 Sender。发送前仍执行每种适配器原绑定、留存和等待后终检。
 
 ## 配置与角色
+
+人工工作台的检索由 APP 接入，通用 Runtime 和持久 Feature Flag 继续默认关闭。仅在显式选择 `human-v1` 的宿主中，旧 JSON 省略 `workbenchSearchEnabled` 时也启用检索。该字段只接受布尔值。更换版本前用 `--check` 确认 `workbench_search_enabled` 的计划值。经批准重启后，另核员工 bootstrap 的实际值、当前权限和代理转发。用同一张可读测试单的完整编号和标题关键词，在看板顶部输入后按回车，再从侧栏「搜索工作区」分别查找，确认只有当前获权事项出现。无权账号不可见。回退时将字段设为 `false` 并重启，刷新后仅保留快捷操作，已登录员工的检索请求返回 404。若切换到旧程序，先从配置移除新字段。
 
 2026-10-26：[ADR-0048](../../adr/0048_ticket_reporter_profile_lifecycle.md)增加可选`workbenchReporterProfilesEnabled:boolean=false`。开启后App读取随Ticket保存的必要来源、姓名、部门；Worker接入人员读取及有界补全，获得最小corpId/agentId配置和已有APP_SECRET，不获得Bot密钥或通知路由。人工代录只投影原姓名、部门及核实标识，不调用人员Provider；H5只沿原签名应用身份读取。资料随工单持续保存，完结后不按30天清理。原消息、正文、媒体、会话和外发的留存与权限保持。
 
@@ -109,6 +112,15 @@ App 内 `gatewayEnabled/senderEnabled=false`，不是发信角色。原轮次消
 - 指定一名维护者，记录源组、目标组、涉及成员和仍在处理的工单。暂停向受影响组派单，等在途操作结束，核对已有责任并完成交接。无法暂停或核清时延期。
 - 组改名和停用各自单独提交，成员增删另起事务。跨组派单也要覆盖目标组。每次提交后读回当前成员、组状态和实际工单责任；如果两步之间出现新派单，先处理新责任再继续，禁止把两步拼回一个事务。
 - 任一方回滚后分别核对派单原 UUID 与维护结果。派单成功并不代表组维护成功。异常时保持暂停，核对状态或按独立授权恢复，确认组有效、成员和责任一致后再恢复派单。具体并发限制见下文「处理组维护事务」。本期仍无自动串行化的维护入口。
+
+#### H5 补充通知与试点范围
+
+本次人工首版在 H5、首版通知、轮次通知、应用卡片和外发均启用时，增加[双向补充提醒](../../adr/0067_field_acceptance_supplement_notifications.md)。升级前核准两个方向、企业、人员范围和窗口。旧环境外发已开启时，不能把历史试单许可沿用到新增提醒。未获准时不要在已开外发的站点切换本版本。
+
+1. 员工选择「等待补充」后，原报修人会收到固定应用提醒。内部原因不外发。需补充的具体内容由员工另行说明。
+2. 本人提交补充后，系统按每份材料通知当时的当前处理人。两向发送前均验证员工企微身份，非成员、无处理人、失权以及处理人变化时不转投。原单恢复后不再发送旧提醒。真实发送结果未知时在通知异常中核对，禁止另建操作重发。
+3. 用两份不同的合成材料逐条跟进，检查卡片「补充待跟进」随最后一条处置消失。跟进不代替工单完工，完工也不自动跟进材料。复核首接、完工和补充提醒分别去重。
+4. 无新增迁移。回退前核对新路由 WORKBENCH_SUPPLEMENT_APP 的在途和结果未知投递，避免旧发送器接管未处理的新类型。遵循既有停写、排空、核验及回退窗口。
 
 #### 工作台和恢复通知
 
