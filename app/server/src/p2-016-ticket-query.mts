@@ -312,19 +312,34 @@ export function createP2016TicketQuery({pool,currentSessionPredicate,enabled=fal
           departments:(Array.isArray(snapshot.memberships)?snapshot.memberships:[]).slice(0,20).map(m=>({
             name:string(m?.name),department_ref:snapshot.source==='THIRD_PARTY_STAFF_DIRECTORY'?null:string(m?.department_ref),role:historicalMembershipRole((snapshot.source as string),m?.role)})),
           ...(snapshot.source==='THIRD_PARTY_STAFF_DIRECTORY'?{sex:string(snapshot.sex)}:{}),fetched_at:string(snapshot.fetched_at)};
+        let retained={};
         if(workbenchReporterProfilesEnabled){
           const profile=(await readTicketReporterProfiles(pool,[ticket.id])).get(ticket.id);
-          await authorizedTicket(input);
-          if(profile&&(profile.name!==null||profile.department!==null)){
-            return publicP2016({...historical,retained_profile:{name:profile.name,department:profile.department,captured_at:profile.captured_at,source:profile.source}});
+          // ADR-0048: only the verified mobile survives the source message window.
+          // Never read the expired historical JSON into the application.
+          const mobile=!row&&profile&&profile.source_channel!=='MANUAL'?(await pool.query<{mobile:string}>(`
+            SELECT j.profile_snapshot#>>'{contact,mobile}' AS mobile
+            FROM intake.ticket_reporter_profile p JOIN pilot_ticket.ticket t ON t.id=p.ticket_id AND t.source_intake_id=p.source_intake_id
+            JOIN intake.service_intake i ON i.id=t.source_intake_id AND i.source_provider=p.source_provider AND i.source_channel=p.source_channel
+            JOIN intake.contact_journey j ON j.origin_intake_id=i.id AND j.linked_ticket_id=t.id AND j.reporter_identity_hash=p.reporter_identity_hash
+            WHERE t.id=$1 AND i.id=$2 AND j.profile_resolution_status='RESOLVED'
+              AND ((p.source_provider='YIXIAOXIU_WEB' AND j.entry_mode='APP_WEB_SELF_SERVICE'
+                AND i.canonical_reporter_binding=p.reporter_identity_hash AND i.source_app_scope=j.source_app_scope
+                AND j.profile_snapshot->>'source'='THIRD_PARTY_STAFF_DIRECTORY' AND j.profile_snapshot->>'version'='h5-verified-mobile/1')
+               OR (p.source_provider='WECOM_AIBOT' AND p.source_bot_id=i.source_bot_id
+                AND j.profile_snapshot->>'source'='WECOM_DIRECTORY' AND j.profile_snapshot->>'version'='bot-verified-mobile/1'))
+              AND jsonb_typeof(j.profile_snapshot#>'{contact,mobile}')='string'
+              AND (j.profile_snapshot#>>'{contact,mobile}') ~ '^([+]?86)?1[3-9][0-9]{9}$'`,[ticket.id,ticket.intake_id])).rows[0]?.mobile:null;
+          if(profile&&(profile.name!==null||profile.department!==null||mobile)){
+            retained={retained_profile:{name:profile.name,department:profile.department,captured_at:profile.captured_at,source:profile.source,...(mobile?{mobile}:{})}};
           }
         }
-        if(!directoryStore||!row?.reporter_identity_hash||(resolved&&snapshot.source!=='THIRD_PARTY_STAFF_DIRECTORY')){await authorizedTicket(input);return publicP2016(historical);}
+        if(!directoryStore||!row?.reporter_identity_hash||(resolved&&snapshot.source!=='THIRD_PARTY_STAFF_DIRECTORY')){await authorizedTicket(input);return publicP2016({...historical,...retained});}
         let current: StoredDirectoryMember | null=null;
         try { current=await directoryStore.findByReporterHash({source_scope:directorySourceScope,reporter_identity_hash:row.reporter_identity_hash}); }
         catch { current=null; }
         await authorizedTicket(input);
-        return publicP2016({...historical,current_profile:current?{
+        return publicP2016({...historical,...retained,current_profile:current?{
           status:'RESOLVED',contact:{name:string(current.nickname),mobile:string(current.phone)},sex:string(current.sex),
           avatar_url:url(current.avatar_url),departments:(Array.isArray(current.memberships)?current.memberships:[]).slice(0,20).map(m=>({
             name:string(m?.name),department_ref:null,role:'MEMBER'})),fetched_at:string(current.fetched_at),

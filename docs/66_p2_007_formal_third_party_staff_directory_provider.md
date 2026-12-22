@@ -14,9 +14,9 @@ https://rd-api.mobimedical.cn/8024
 
 正式脱敏证据：
 
-- [组织树与人员详情正式验证](../../evidence/third-party-staff-info-sync-formal-20260926.json)
-- [人员详情字段正式验证](../../evidence/third-party-staff-info-detail-formal-20260926.json)
-- [用户 A 正式 ID 对应验证](../../evidence/third-party-id-mapping-formal-direct-user-id-20260927.json)
+- [组织树与人员详情正式验证](../evidence/third-party-staff-info-sync-formal-20260926.json)
+- [人员详情字段正式验证](../evidence/third-party-staff-info-detail-formal-20260926.json)
+- [用户 A 正式 ID 对应验证](../evidence/third-party-id-mapping-formal-direct-user-id-20260927.json)
 
 测试地址和测试环境证据不属于本 Provider 的正式能力结论。原始响应、key、token、姓名、手机号、工号、用户 ID 和头像 URL 不写入本文。
 
@@ -145,6 +145,14 @@ uid=<ProviderUidResolver 输出>
 - 当前医小修 OAuth 现场对应为 `NOT_RUN`，历史证据不能升级为当前现场验证。
 
 因此不能把 Bot ID、`open_userid`、`wecom_id`、第三方 `user_id` 或工号宣称为同一命名空间。用户 A 的 Bot 原始 ID 路径只能作为显式、可插拔 Resolver Profile，不能推导为全员规则。
+
+### human-v1 全院报修电话（2026-12-22）
+
+[ADR-0048 修订](../adr/0048_ticket_reporter_profile_lifecycle.md) 增加范围独立的电话读取，配置见[运行手册](runbooks/human-workbench-runtime.md#h5-与-bot-联系电话)。组织根下无需配置个人名单。遵守原有应用可见范围、签名绑定、Bot 来源和当前成员资格。全院目录不下发给客户端，不按姓名直接关联。
+
+1. 对 H5 签名身份或 Bot 经官方转换的应用身份，先核对同一企业应用返回的在职成员身份。目录中的 `wecom_id` 只作为区分大小写的候选核验字段。有重复或与姓名冲突时停止。无精确候选时，姓名仅用于缩小候选范围，须经官方 `userid_to_openuserid` 转换并唯一匹配原应用 ID。
+2. 以上两条路径都使用目录唯一工号作为文档定义的 `getUserInfo.uid`，不传入应用开放 ID。必须交叉核验返回的用户 ID、工号、姓名和手机号，并在网络等待后复核当前成员。原通用 Provider 和旧工单归属规则不变。
+3. 现场只读核验得到 330 个部门、4,273 人，409 人涉及重名。4,271 条记录的目录密文 ID 在树内唯一，不代表均与当前应用身份一致。应用可见范围仅 3 人，无部门和标签。试转首批 5 个工号，1 个成功、4 个无效，停止批量转换。对可见的 3 人分别验证，2 人目录密文 ID 精确对应，另 1 人由工号转换确认。三份详情与目录均一致。此结果不代表已验收其他成员，也不授权变更应用范围。
 
 ## 5. 字段留存边界
 

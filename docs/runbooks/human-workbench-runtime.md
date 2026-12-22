@@ -48,6 +48,16 @@ App 内 `gatewayEnabled/senderEnabled=false`，不是发信角色。原轮次消
 
 人工工作台的检索由 APP 接入，通用 Runtime 和持久 Feature Flag 继续默认关闭。仅在显式选择 `human-v1` 的宿主中，旧 JSON 省略 `workbenchSearchEnabled` 时也启用检索。该字段只接受布尔值。更换版本前用 `--check` 确认 `workbench_search_enabled` 的计划值。经批准重启后，另核员工 bootstrap 的实际值、当前权限和代理转发。用同一张可读测试单的完整编号和标题关键词，在看板顶部输入后按回车，再从侧栏「搜索工作区」分别查找，确认只有当前获权事项出现。无权账号不可见。回退时将字段设为 `false` 并重启，刷新后仅保留快捷操作，已登录员工的检索请求返回 404。若切换到旧程序，先从配置移除新字段。
 
+### H5 与 Bot 联系电话
+
+2026-12-22 修订见 [ADR-0048](../../adr/0048_ticket_reporter_profile_lifecycle.md)。在 human-v1 的配置文件内，`workbenchReporterPhones` 省略或为 `null` 时停用。启用需先确认组织根和本次核验范围，配置 `{"rootRef":"获准的医院根节点"}`，只在站点私有配置中替换示例。另需启用 H5、`workbenchReporterProfilesEnabled`、`VERIFIED_APP_OPENID`，提供 `THIRD_STAFF_INFO_SYNC_KEY`。取号与头像开关彼此独立。禁用时移除本项并重启，已核实的号码按工单保留。
+
+- 不配置人员列表。企微侧须让应用可见范围覆盖预期部门，测试期间保持已批准范围。不要修改旧工单的 `memberEntry.reporterUserIds`、工作人员登录、通知或 Bot 发送规则。组织根不授予任何应用权限。
+- Worker 对发起报修的当前应用成员优先核对目录的唯一密文 ID。缺少匹配时只将同名候选工号按每批最多 32 个提交官方正向转换，逐批核验所有返回项。只有唯一转换到原账号、且详情与目录一致的成员可取号。避免全院盲转造成无效请求。冲突或无法匹配时，由管理员核实应用可见范围与源目录工号、密文 ID、姓名和电话，不手填映射。
+- Bot 在新受理资料读取的原有时间预算内尝试取号，失败保留已有姓名和部门。人工代录、历史 Bot 快照不做猜测性补写。
+- 每轮最多一份已有工单的有效原始 H5 占位资料。对尚在来源留存期限内的旧单同样适用。数据库记录重试时间，最多八次，超时或冲突留空。取号用组织树仅在 Worker 内存缓存五分钟，用户详情单次按需读取。第三方 ID、头像、凭据不写入报修快照。
+- 现场复核只记录原始成员映射是否唯一、详情与目录是否一致、授权详情是否显示手机。重开详情重新读取。本人、同科室、通知不新增号码。过期后仅授权 Ticket 联系人可继续读取固定版本的手机字段。无需迁移，使用既有 064 与 067。不得恢复过期消息或为验证发送通知。
+
 2026-10-26：[ADR-0048](../../adr/0048_ticket_reporter_profile_lifecycle.md)增加可选`workbenchReporterProfilesEnabled:boolean=false`。开启后App读取随Ticket保存的必要来源、姓名、部门；Worker接入人员读取及有界补全，获得最小corpId/agentId配置和已有APP_SECRET，不获得Bot密钥或通知路由。人工代录只投影原姓名、部门及核实标识，不调用人员Provider；H5只沿原签名应用身份读取。资料随工单持续保存，完结后不按30天清理。原消息、正文、媒体、会话和外发的留存与权限保持。
 
 开启前使用当前编译产物`app/server/scripts/ticket-reporter-profiles-migrate.mjs --check`核验067增量，沿受控`PILOT_DATABASE_URL`并显式提供`WORKBENCH_EXPECTED_DATABASE`；具名授权范围内再执行`--apply`。启动不自动迁移，App和Worker均拒绝缺失结构。每轮最多投影20条缺失记录、执行1个资料补全，持久尝试数最多8，失败间隔保留至重启后；`UNAVAILABLE`为已用尽补全次数或无法核实来源，应保留已有资料并人工核对原因。关闭开关停止新增采集和补全，不删除资料表；回退程序和配置时同样保留新资料及原快照。
