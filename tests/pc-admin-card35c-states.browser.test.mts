@@ -30,7 +30,7 @@ const controlled=String.raw`(()=>{
   const url=new URL(typeof input==='string'?input:input.url,location.href),method=init.method||'GET';
   if(method==='POST')__card35c.posts.push(url.pathname);
   if(!cfg||method!=='GET'||url.pathname!==cfg.path||cfg.passthroughAfterRelease&&__card35c.released)return real(input,init);
-  const began=performance.now();__card35c.reads.push({path:url.pathname,began});
+  const began=performance.now(),sample={path:url.pathname,began,returned:null,consumed:null};__card35c.reads.push(sample);
   await new Promise((resolve,reject)=>{
    const signal=init.signal;let timer;
    const end=()=>{clearTimeout(timer);signal?.removeEventListener('abort',abort);resolve();};
@@ -38,9 +38,11 @@ const controlled=String.raw`(()=>{
    if(signal?.aborted){abort();return;}signal?.addEventListener('abort',abort,{once:true});
    const tick=()=>{if(__card35c.released||cfg.delay!==null&&performance.now()-began>=cfg.delay)end();else timer=setTimeout(tick,10);};tick();
   });
+  sample.returned=performance.now();
   if(cfg.fail&&!__card35c.released)return new Response('{"error":{"code":"CARD35C_READ_FAILED","retryable":true}}',{status:503,headers:{'content-type':'application/json','x-request-id':'card35c-synthetic-request'}});
   const stored=JSON.parse(sessionStorage.getItem('card35c-response'));
-  return new Response(stored.body,{status:stored.status,headers:{'content-type':'application/json'}});
+  const response=new Response(stored.body,{status:stored.status,headers:{'content-type':'application/json'}}),parse=response.json.bind(response);
+  response.json=async()=>{const value=await parse();sample.consumed=performance.now();return value;};return response;
  };
 })();`;
 const cpu=Number(process.env.CARD35C_CPU_RATE??'1'),q=JSON.stringify;
@@ -144,7 +146,10 @@ test('Card 35C inbox: contacts skeleton, error, fast read and slow request notic
    await browser.waitFor('__card35c.reads.length>0&&Boolean(document.querySelector("[data-contact-ref]"))');
    await browser.evaluate('new Promise(r=>setTimeout(r,600))');
    assert.equal(await browser.evaluate('Boolean(document.querySelector(\'[data-loading-status][aria-label="正在加载联系人…"]\'))'),false);
-   assert.equal(await browser.evaluate('__card35c.visibleAt'),null,'80ms read never flashes a skeleton');
+   const fast=await browser.evaluate('({visible:__card35c.visibleAt,reads:__card35c.reads})') as {visible:number|null;reads:{began:number;returned:number|null;consumed:number|null}[]};
+   const first=fast.reads[0];assert.ok(first&&first.returned!==null&&first.consumed!==null,'the fast response was returned and parsed '+JSON.stringify(fast));
+   assert.ok(first.consumed-first.began>=80&&first.consumed-first.began<150,'the nominal 80ms read must actually complete inside the 150ms loading threshold '+JSON.stringify(fast));
+   assert.equal(fast.visible,null,'a read completed inside the loading threshold must not flash a skeleton '+JSON.stringify(fast));
    await browser.evaluate('sessionStorage.setItem("card35c-config",JSON.stringify({path:"/api/workbench/conversation-inbox",delay:400,fail:false,label:"正在加载联系人…",token:"inbox-400"}))');
    await browser.command('Page.navigate',{url:f.origin+'/workbench/app/conversations'});
    await browser.waitFor('globalThis.__card35c?.token==="inbox-400"');

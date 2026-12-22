@@ -738,8 +738,8 @@
     {
       "file": "features/notification-exceptions/NotificationExceptions.tsx",
       "kind": "jsx-p",
-      "sha256": "7cf9e54d51c121ac2006458f0818502ba51e5c9af7e64de56e49203779a718b7",
-      "fragment": "<p>最近一次尝试：{item.last_attempt.started_at.replace('T',' ')}（北京时间）</p>",
+      "sha256": "b5279291284d317ffb5ffb2a0c1dee82a7d6784a8804541044e8e2b343da863a",
+      "fragment": "<p>最近一次尝试：<time dateTime={item.last_attempt.started_at.replace(' ','T')+'+08:00'} title={item.last_attempt.started_at.replace('T',' ')+'（北京时间）'}>{item.last_attempt.started_at.replace('T',' ').slice(0,19)}</time>（北京时间）</p>",
       "maxCount": 1,
       "inventory": [
         "N08",

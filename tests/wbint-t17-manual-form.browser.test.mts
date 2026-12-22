@@ -24,6 +24,13 @@ test('the actual production staff form restores an encrypted manual draft and ex
       await browser.command('Page.enable');await browser.command('Page.addScriptToEvaluateOnNewDocument',{source:trace});await browser.evaluate(trace);
       await browser.evaluate("document.querySelector('[data-action=new-report]').click()");
       await browser.waitFor("Boolean(document.querySelector('[data-manual-report-form]'))");
+      assert.equal(await browser.evaluate("['报修人姓名','联系方式','故障描述','故障位置'].every(label=>document.querySelector('[aria-label=\"'+label+'\"]')?.closest('label')?.innerText.includes('*'))"),true,'required fields are identified before submission');
+      await browser.waitFor("document.querySelector('[data-action=submit-manual-report]')?.disabled===false");
+      await clickWorkbenchControl(browser,'[data-action=submit-manual-report]');
+      await browser.waitFor("document.querySelector('[aria-label=报修人姓名]')?.getAttribute('aria-invalid')==='true'");
+      assert.equal(await browser.evaluate("document.activeElement?.getAttribute('aria-label')"),'报修人姓名');
+      assert.equal(await browser.evaluate("document.querySelector('[aria-label=报修人姓名]').closest('label').innerText.includes('请填写报修人姓名')"),true);
+      assert.equal(await browser.evaluate("globalThis.__t17Requests.filter(row=>row.method==='POST').length"),0,'invalid input never sends a command');
       for(const label of ['身份未核实','需人工联系','不会自动通知','代录人：林舟'])assert.equal(await browser.evaluate(`document.querySelector('[data-manual-report-form]').textContent.includes(${JSON.stringify(label)})`),true);
       await fill(browser);await browser.waitFor("document.querySelector('[data-manual-report-draft-status]')?.textContent.includes('草稿已保存')");
       const stored=object(await browser.evaluate(copies)),drafts=stored.drafts;assert.ok(Array.isArray(drafts));assert.equal(drafts.length,1);const draft=object(drafts[0]);

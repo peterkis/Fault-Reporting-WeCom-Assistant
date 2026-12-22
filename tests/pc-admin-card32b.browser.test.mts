@@ -11,6 +11,33 @@ import {clickWorkbenchControl} from './helpers/heroui-workbench-controls.mjs';
 import {waitForAnimationsSettled} from './helpers/browser-animations.mjs';
 import {object} from './helpers/t42-board-browser-fixture.mjs';
 
+test('routine waiting draft notices stay hidden during a cached command refresh',{timeout:60000},()=>withT10Fixture(async context=>{
+ const target=context.tickets[0];assert.ok(target);
+ const http=await t11Http(context,2,{closeConnections:true});await http.start(target.ticket.id);
+ await withT10Browser(context,target.ticket.id,2,'CARD32B_REFRESH',async browser=>{
+  await browser.waitFor("[...document.querySelectorAll('[data-waiting-purpose][data-routine-draft]')].some(node=>node.dataset.routineDraft==='true')&&[...document.querySelectorAll('[data-waiting-purpose][data-routine-draft]')].every(node=>node.dataset.routineDraft==='true')");
+  const before=await browser.evaluate("[...document.querySelectorAll('.ds-detail dt')].find(node=>node.textContent.trim()==='处理人').getBoundingClientRect().top") as number;
+  await browser.evaluate(`(()=>{
+    const original=window.fetch.bind(window),gate=new Promise(resolve=>{window.__releaseWaitingContext=resolve;});window.__waitingContextHeld=false;
+    window.fetch=async(input,init)=>{const url=new URL(input instanceof Request?input.url:String(input),location.href);if(url.pathname===${JSON.stringify('/api/tickets/'+target.ticket.id)}){window.__waitingContextHeld=true;await gate;}return original(input,init);};
+  })()`);
+  const menu='details.ds-drawer-more:has(>summary[aria-label="更多工单操作"])';
+  await clickWorkbenchControl(browser,menu+'>summary');
+  await browser.waitFor("Boolean(document.querySelector('.ds-note-actions button'))");
+  await clickWorkbenchControl(browser,'.ds-note-actions button');await browser.waitFor('window.__waitingContextHeld===true');
+  await browser.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+  const during=object(await browser.evaluate(`(()=>{
+    const sections=[...document.querySelectorAll('[data-waiting-purpose][data-routine-draft]')];
+    const visible=sections.filter(node=>{const style=getComputedStyle(node),rect=node.getBoundingClientRect();return node.checkVisibility()&&style.clipPath==='none'&&rect.width>1&&rect.height>1;});
+    const label=[...document.querySelectorAll('.ds-detail dt')].find(node=>node.textContent.trim()==='处理人');
+    return {count:sections.length,routine:sections.filter(node=>node.dataset.routineDraft==='true').length,visible:visible.length,labelTop:label.getBoundingClientRect().top};
+  })()`));
+  assert.ok(Number(during.count)>0);assert.equal(during.routine,during.count,'cached rereads do not turn routine notices into visible content');
+  assert.equal(during.visible,0,'no orphan draft icon or empty row is shown');assert.ok(Math.abs(Number(during.labelTop)-before)<=1,'the detail properties do not move');
+  await browser.evaluate('window.__releaseWaitingContext()');
+ });
+},{closureUi:true}));
+
 test('Card 32B draft copy, single combobox frame, menu closes before the dialog, no orphan info icons, opaque restore confirm and closing labels',{timeout:240000},async()=>{
  await withT10Fixture(async context=>{
   const target=context.tickets[0],original=context.tickets[3];assert.ok(target&&original);

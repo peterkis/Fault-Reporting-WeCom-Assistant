@@ -7,6 +7,8 @@ import {tmpdir} from 'node:os';
 import type {PostgresPool} from '../app/server/src/platform/postgres-pool.mjs';
 import {withWeb01Fixture} from './helpers/web01-workbench-fixture.mjs';
 import {launchSystemBrowser,closeBrowserTestResources} from './helpers/p2-006-browser-harness.mjs';
+import {withT43Fixture} from './helpers/t43-full-service-fixture.mjs';
+import {clickWorkbenchControl} from './helpers/heroui-workbench-controls.mjs';
 type Browser=NonNullable<Awaited<ReturnType<typeof launchSystemBrowser>>>;
 interface Fixture {origin:string;backendOrigin:string;pool:PostgresPool;principals:{id:string;display_name:string}[];certificateSpki:string;browserCookies:{name:string;value:string;url:string}[];cookies:string[]}
 function object(value:unknown):Record<string,unknown>{assert.ok(value!==null&&typeof value==='object'&&!Array.isArray(value));return value as Record<string,unknown>;}
@@ -16,6 +18,19 @@ async function counts(pool:PostgresPool){return (await pool.query(`SELECT
   (SELECT count(*)::integer FROM conversation.session) AS conversations,(SELECT count(*)::integer FROM communication.message) AS communications,
   (SELECT count(*)::integer FROM communication.outbox) AS outbox,(SELECT count(*)::integer FROM communication.delivery) AS deliveries,
   (SELECT count(*)::integer FROM notification.outbox) AS notifications,(SELECT count(*)::integer FROM notification.delivery) AS notification_deliveries`)).rows[0];}
+test('a collapsed manual review does not leave an empty frame and still opens its authorized material',{timeout:120000},()=>withT43Fixture(async f=>{
+  const report=await f.manualReport('合成复核：设备状态不明确。'),cookie=f.browserCookies[0];assert.ok(report.reviewId&&cookie);let browser:Browser|undefined,error:unknown;
+  try{
+    browser=await launchSystemBrowser({url:f.origin+'/workbench/app/items/review/'+report.reviewId,width:1280,height:900,cookies:[cookie],certificateSpki:f.certificateSpki});assert.ok(browser);
+    await browser.waitFor("Boolean(document.querySelector('[data-review-workspace] .ds-step-workflow[hidden]'))&&Boolean(document.querySelector('[data-step-action=review]'))");
+    assert.equal(await browser.evaluate("document.querySelector('[data-review-workspace]').getBoundingClientRect().height"),0,'the closed review has no empty frame');
+    await clickWorkbenchControl(browser,'[data-step-action=review]');
+    await browser.waitFor("document.querySelector('[data-review-manual-report]')?.checkVisibility()===true");
+    assert.equal(await browser.evaluate("document.querySelector('[data-review-manual-report]').innerText.includes('合成内线9943')"),true,'authorized material remains available');
+  }catch(failure){error=failure;}
+  await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],error);
+},{syntheticDelivery:false}));
+
 test('the actual production Review workspace reads an on-site unverified reporter separately from its authenticated operator and lawfully acknowledges without messaging or forced Ticket',async()=>{
   await withWeb01Fixture(async({origin,backendOrigin,pool,principals,certificateSpki,browserCookies,cookies}:Fixture)=>{
     const principal=principals[0];assert.ok(principal);let browser:Browser|undefined,error:unknown;const get=(path:string)=>fetch(backendOrigin+path,{headers:{cookie:cookies[0]}});

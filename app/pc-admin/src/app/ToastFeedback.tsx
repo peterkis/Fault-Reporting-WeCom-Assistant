@@ -316,9 +316,9 @@ const COMPACT_CHIP=32;
  * (`data-toast-avoid="bottom"`) and below its top control bar (`data-toast-avoid="top"`), so the toolbar, the composer and dialog
  * actions stay reachable even when a short window or several notices waiting to be closed limit the stack's height; the stack then
  * scrolls. Card 33: the scroll box keeps a transparent shadow gutter around the notices so their shadows are drawn whole.
- * Card 34A: while a modal (`data-workbench-modal`) is open the notices stay in the window's bottom-right corner and never enter the
- * modal: beside it when the room to its right holds a notice plus 32, otherwise as a chip whose list opens above it, beside the
- * modal when that room is at least 272 wide and as a popover over it otherwise. The DOM stays inside the modal only because a
+ * Card 34A: while a modal (`data-workbench-modal`) is open, the automatically shown notices or collapsed chip stay outside it.
+ * When the user expands the chip, its list opens beside the modal if there is enough room, or as a popover over it otherwise.
+ * The DOM stays inside the modal only because a
  * modal makes the rest of the page inert. Positions are written as CSS variables only when the target, a size or the notices
  * change; nothing polls per frame.
  */

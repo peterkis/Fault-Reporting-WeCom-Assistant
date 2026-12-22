@@ -40,12 +40,12 @@ test('Card 13 next step preserves original commands, inline wait/resume, note UU
       assert.deepEqual(await b.evaluate("(()=>{const r=document.querySelector('.ds-drawer').getBoundingClientRect();return {width:r.width,top:r.top,right:innerWidth-r.right,running:document.querySelector('.ds-drawer-content').getAnimations({subtree:true}).filter(a=>a.animationName==='ds-drawer-enter').length};})()"),{width:720,top:8,right:8,running:0},'reduced-motion control at '+width);
     }
     await b.command('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
-    for(const width of [1920,1440,1280,900]){
+    for(const width of [1920,1440,1280,900,800,640]){
       await b.command('Emulation.setDeviceMetricsOverride',{width,height:1080,deviceScaleFactor:1,mobile:false});
       // A width change can replay the entry animation; wait for it, then the drawer must rest exactly in place (no residual transform).
       await waitForAnimationsSettled(b,'.ds-drawer-content');
       assert.ok(['none','matrix(1, 0, 0, 1, 0, 0)'].includes(String(await b.evaluate("getComputedStyle(document.querySelector('.ds-drawer-content')).transform"))),'entry animation ends at its resting position at '+width);
-      assert.deepEqual(await b.evaluate("(()=>{const r=document.querySelector('.ds-drawer').getBoundingClientRect();return {width:r.width,top:r.top,right:innerWidth-r.right,radius:getComputedStyle(document.querySelector('.ds-drawer')).borderRadius,overflow:document.documentElement.scrollWidth>innerWidth};})()"),{width:720,top:8,right:8,radius:'14px',overflow:false});
+      assert.deepEqual(await b.evaluate("(()=>{const r=document.querySelector('.ds-drawer').getBoundingClientRect();return {width:r.width,top:r.top,right:innerWidth-r.right,radius:getComputedStyle(document.querySelector('.ds-drawer')).borderRadius,overflow:document.documentElement.scrollWidth>innerWidth};})()"),{width:width<=900?width-16:720,top:8,right:8,radius:'14px',overflow:false});
       assert.equal(await b.evaluate("document.querySelector('[data-action=save-internal-note]').getBoundingClientRect().bottom<=innerHeight"),true);
       assert.equal(await b.evaluate("document.querySelector('.ds-detail-missing').getBoundingClientRect().height<=64"),true,'missing fields occupy one compact row at '+width);
     }
@@ -170,15 +170,37 @@ test('Card 13 reopening a cached read-only Review settles its permission read wi
     await b.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
     assert.equal(await b.evaluate("document.querySelector('.ds-next-step').textContent.includes('你当前为只读')"),true);
     assert.equal(await b.evaluate("document.querySelector('.ds-next-step').textContent.includes('正在核对可用操作')"),false);
+    await b.waitFor("document.querySelector('.reporter-phone')?.textContent==='暂未获取'");
+    assert.equal(await b.evaluate("document.querySelector('.ds-detail-missing')?.textContent.includes('联系电话')??false"),false,'a deferred directory read is not proof that no contact was provided');
     await clickWorkbenchControl(b,'[aria-label="关闭详情"]');await b.waitFor("!document.querySelector('.ds-drawer')");
     await clickWorkbenchControl(b,'.board-column.pending .ticket-card:is([data-kind=review],[data-kind=intake]) .card-open');
     await b.waitFor("document.querySelector('.detail-breadcrumb')?.textContent.includes('事项')&&Boolean(document.querySelector('.detail-properties'))");
     assert.equal(await b.evaluate("document.querySelector('.reporter-contact').checkVisibility()"),false,'non-Ticket contact reads are disabled and never appear pending');
-    assert.equal(await b.evaluate("document.querySelector('.ds-detail-missing').textContent.includes('联系电话')"),true);
+    assert.equal(await b.evaluate("document.querySelector('.ds-detail-missing')?.textContent.includes('联系电话')??false"),false,'a non-Ticket has not read phone data, so the UI cannot claim the phone was not provided');
     assert.equal(writes,0);
   }catch(error){failure=error;}
   await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],failure);
 },{workbenchManualReviewEnabled:true}));
+
+test('contact lookup distinguishes temporary failure from the whole-item authorization fence',{timeout:120000},()=>withWeb01Fixture(async(f:T11Fixture)=>{
+  const first=f.tickets[0],cookie=f.browserCookies[0];assert.ok(first&&cookie?.url);
+  let browser:NonNullable<Awaited<ReturnType<typeof launchSystemBrowser>>>|undefined,failure:unknown;
+  try{
+    browser=await launchSystemBrowser({url:f.origin+'/workbench/app/',width:1280,height:900,cookies:[{...cookie,url:cookie.url}]});assert.ok(browser);const b=browser;
+    await b.command('Page.enable');
+    await b.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{const original=fetch;globalThis.fetch=async(url,options)=>{const path=new URL(String(url),location.href).pathname,status=Number(sessionStorage.getItem('test-contact-status'));if(path.endsWith('/reporter-contact')&&status)return new Response(JSON.stringify({error:{code:status===403?'P2_016_FORBIDDEN':'WORKBENCH_STORAGE_FAILED',retryable:status===503}}),{status,headers:{'content-type':'application/json'}});return original(url,options);};})()`});
+    await b.evaluate("sessionStorage.setItem('test-contact-status','503')");
+    await b.command('Page.navigate',{url:f.origin+'/workbench/app/items/ticket/'+first.ticket.id});
+    await b.waitFor("document.querySelector('.reporter-phone')?.textContent==='暂不可用'");
+    assert.equal(await b.evaluate("document.querySelector('.ds-detail-missing')?.textContent.includes('联系电话')??false"),false);
+    await b.evaluate("sessionStorage.setItem('test-contact-status','403')");
+    await b.command('Page.navigate',{url:f.origin+'/workbench/app/items/ticket/'+first.ticket.id});
+    await b.waitFor("Boolean(document.querySelector('[data-error-size=page]'))&&!document.querySelector('.ds-detail-view')");
+    assert.equal(await b.evaluate("Boolean(document.querySelector('.reporter-phone'))"),false,'a 403 clears all cached item details, including contact');
+    assert.match(String(await b.evaluate("document.querySelector('[data-error-size=page]').innerText")),/当前账号无法执行此操作/u);
+  }catch(error){failure=error;}
+  await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],failure);
+}));
 
 
 for(const mode of ['retry','late-mount'] as const)test(mode==='retry'

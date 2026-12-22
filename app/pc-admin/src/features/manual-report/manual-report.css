@@ -8,6 +8,9 @@
 .manual-report-page label {display:grid;gap:var(--space-1-5);margin:var(--space-3) 0;font-size:var(--fs-sm);}
 .manual-report-page input,.manual-report-page textarea,.manual-report-page select {min-width:0;width:100%;min-height:var(--control-h-md);padding:var(--space-2);border:1px solid var(--border-default);border-radius:var(--radius-sm);background:var(--bg-canvas);font:inherit;}
 .manual-report-page textarea {resize:vertical;}
+.manual-report-page .manual-required,.manual-report-page .manual-field-error {color:var(--tone-danger-fg);}
+.manual-report-page .manual-field-error {font-size:var(--fs-xs);}
+.manual-report-page :is(input,textarea)[aria-invalid=true] {border-color:var(--tone-danger-fg);}
 .manual-report-page .manual-report-check {display:flex;align-items:center;gap:var(--space-2);}
 .manual-report-check input {width:18px;min-height:18px;}
 .manual-report-fields {display:grid;grid-template-columns:1fr 1fr;gap:var(--space-4);}

@@ -11,6 +11,37 @@ import {launchSystemBrowser,closeBrowserTestResources} from './helpers/p2-006-br
 import {createPilotAccessService} from '../app/server/src/p1-009-pilot-access-workbench.mjs';
 import {seedPersistedIntake} from './helpers/p2-015-postgres-harness.mjs';
 
+test('sidebar defaults to compact at 1280 and respects an explicit user choice on resize',{timeout:60000},()=>withWeb01Fixture(async f=>{
+  let browser,error;
+  try{
+    const cookie=f.browserCookies[0];assert.ok(cookie);
+    browser=await launchSystemBrowser({url:f.origin+'/workbench/app/',width:1280,height:900,cookies:[{...cookie,url:f.origin+'/'}]});
+    await browser.waitFor("Boolean(document.querySelector('.app .sidebar'))");
+    assert.equal(await browser.evaluate("document.querySelector('.app').classList.contains('sidebar-collapsed')"),true);
+    const sidebarAccount='[data-action="open-user-menu"][data-menu-location="sidebar"]';
+    await browser.waitFor("document.querySelector('[data-menu-location=sidebar] .account-copy strong')?.textContent==='林舟'");
+    assert.equal(await browser.evaluate(`document.querySelector(${JSON.stringify(sidebarAccount)}).getAttribute('aria-label')`),'用户菜单：林舟');
+    await clickWorkbenchControl(browser,sidebarAccount);
+    await browser.waitFor("document.querySelector('.user-account-identity strong')?.checkVisibility()===true");
+    assert.equal(await browser.evaluate("document.querySelector('.user-account-identity strong').textContent"),'林舟','the full current account is readable in the collapsed menu');
+    assert.deepEqual(await browser.evaluate("(()=>{const popup=document.querySelector('.user-account-menu'),menu=popup.querySelector('[role=menu]');return {popup:getComputedStyle(popup).outlineStyle,menu:getComputedStyle(menu).outlineStyle};})()"),{popup:'solid',menu:'none'},'the visible focus ring surrounds the whole account menu');
+    for(const type of ['rawKeyDown','keyUp'])await browser.command('Input.dispatchKeyEvent',{type,key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+    await browser.waitFor("!document.querySelector('.user-account-identity')?.checkVisibility()");
+    await browser.waitFor(`document.activeElement===document.querySelector(${JSON.stringify(sidebarAccount)})`);
+    await clickWorkbenchControl(browser,'button[aria-label="展开侧栏"]');
+    await browser.command('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+    await browser.command('Emulation.setDeviceMetricsOverride',{width:1024,height:900,deviceScaleFactor:1,mobile:false});
+    assert.equal(await browser.evaluate("document.querySelector('.app').classList.contains('sidebar-collapsed')"),false,'an explicit expansion is not overridden by resizing');
+    await browser.command('Emulation.setDeviceMetricsOverride',{width:900,height:900,deviceScaleFactor:1,mobile:false});
+    const compactAccount='[data-action="open-user-menu"][data-menu-location="compact"]';
+    assert.equal(await browser.evaluate(`document.querySelector(${JSON.stringify(compactAccount)}).getAttribute('aria-label')`),'用户菜单：林舟');
+    await clickWorkbenchControl(browser,compactAccount);
+    await browser.waitFor("document.querySelector('.user-account-identity strong')?.checkVisibility()===true");
+    assert.equal(await browser.evaluate("document.querySelector('.user-account-identity strong').textContent"),'林舟','the full account is also readable in the narrow topbar menu');
+  }catch(failure){error=failure;}
+  await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],error);
+}));
+
 // A known title also appears in DetailSkeleton. Navigation resumes only after
 // the destination's real content and action reads have settled.
 async function waitForDisplayedDetail(browser,id){
@@ -295,6 +326,22 @@ test('the default-off source group settings stays closed without requesting dire
   });
 });
 
+test('explicit source group refresh shows progress without dimming existing results',{timeout:60000},()=>withWeb01Fixture(async f=>{
+  let browser,error;
+  try{
+    browser=await launchSystemBrowser({url:f.origin+'/workbench/app/settings/source-groups',width:1440,height:900,cookies:[f.browserCookies[0]]});assert.ok(browser);
+    await browser.waitFor('Boolean(document.querySelector("[data-source-group-page]"))');
+    await browser.evaluate(`(()=>{const original=fetch;globalThis.__groupRefreshHeld=false;let release;const gate=new Promise(resolve=>release=resolve);globalThis.__releaseGroupRefresh=release;globalThis.fetch=async(...args)=>{const response=await original(...args),path=new URL(String(args[0]),location.href).pathname;if(path==='/api/workbench/source-groups'){globalThis.__groupRefreshHeld=true;await gate;}return response;};})()`);
+    await browser.evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent.includes('重新读取目录')).click()");
+    await browser.waitFor('globalThis.__groupRefreshHeld===true');
+    assert.equal(await browser.evaluate("document.querySelector('[data-action=refresh-source-groups]').dataset.pending"),'true');
+    assert.equal(await browser.evaluate("getComputedStyle(document.querySelector('.source-group-directory .ds-state-content')).opacity"),'1');
+    await browser.evaluate('globalThis.__releaseGroupRefresh()');
+    await browser.waitFor("document.querySelector('[data-action=refresh-source-groups]')?.dataset.pending!=='true'");
+  }catch(failure){error=failure;}
+  await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],error);
+},{sourceGroupDirectoryEnabled:true}));
+
 test('administrator source group settings searches the real directory across pages and keeps same-name identities separate',async()=>{
   await withWeb01Fixture(async({origin,cookies,browserCookies,tickets,pool})=>{
     for(let index=0;index<56;index++)await seedPersistedIntake({pool,text:'T23有界目录合成材料'+index,status:'WAITING_DESCRIPTION'});
@@ -323,6 +370,8 @@ test('administrator source group settings searches the real directory across pag
       await browser.waitFor('document.querySelectorAll("[data-source-group-ref]").length===2');
       assert.deepEqual(new Set(await browser.evaluate('[...document.querySelectorAll("[data-source-group-ref]")].map(row=>row.dataset.sourceGroupRef)')),new Set(refs));
       await browser.evaluate(`document.querySelector('[data-source-group-ref="${refs[0]}"] [data-action=edit-source-group]').click()`);
+      const editorGeometry=await browser.evaluate(`(()=>{const heading=document.querySelector('.source-group-selected h2').getBoundingClientRect(),input=document.querySelector('input[name=source-group-name]').getBoundingClientRect();return {offset:Math.abs(input.left-heading.left),width:input.width};})()`);
+      assert.ok(editorGeometry.offset<=1&&editorGeometry.width>=300,'group name editor aligns with its heading and provides a usable field: '+JSON.stringify(editorGeometry));
       await browser.waitFor('Boolean(document.querySelector("input[name=source-group-name]"))');
       const literal='<img src=x onerror=alert(1)>T23资料';
       await browser.evaluate(`(()=>{const input=document.querySelector('input[name="source-group-name"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(literal)});input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
@@ -491,7 +540,9 @@ test('WEB01 Chromium production bundle reads real HTTP, board/list/detail/back/r
       assert.equal(await browser.evaluate("document.querySelector('.detail-dialog').contains(document.activeElement)"),true);
       await browser.evaluate('(()=>{globalThis.__web01DrawerScope=document.querySelector(".detail-dialog");return true;})()');
       assert.equal(await browser.evaluate("Math.round(document.querySelector('.detail-dialog').getBoundingClientRect().width)"),720);
-      assert.ok(await browser.evaluate("document.querySelector('.detail-dialog').innerText.includes('仅供内部的合成处理记录')"));
+      // The title can render from the selected card before the detail read has
+      // delivered its activity records. Wait for the protected record itself.
+      await browser.waitFor("document.querySelector('.detail-dialog')?.innerText.includes('仅供内部的合成处理记录')");
       await browser.evaluate("document.querySelector('[aria-label=\"关闭详情\"]').focus()");
       await browser.command('Input.dispatchKeyEvent',{type:'keyDown',key:'Tab',code:'Tab',windowsVirtualKeyCode:9,nativeVirtualKeyCode:9,modifiers:8});
       await browser.command('Input.dispatchKeyEvent',{type:'keyUp',key:'Tab',code:'Tab',windowsVirtualKeyCode:9,nativeVirtualKeyCode:9,modifiers:8});
