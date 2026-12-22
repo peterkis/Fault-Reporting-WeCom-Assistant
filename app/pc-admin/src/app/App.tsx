@@ -16,7 +16,7 @@ import {WorkbenchLoading} from './WorkbenchLoading';
 import {useDelayedLoading} from '../design/hooks/useDelayedLoading';
 import {ErrorState,readDiagnostics} from '../design/components/ErrorState/ErrorState';
 
-// Preload in parallel with identity, but retain a shown startup skeleton until its own minimum settles.
+// Preload in parallel with identity, but retain a visible startup spinner until its own minimum settles.
 let loadedWorkbench:typeof import('./Workbench')|undefined;
 const workbenchModule=import('./Workbench').then(module=>{loadedWorkbench=module;return module;});
 void workbenchModule.catch(()=>{});

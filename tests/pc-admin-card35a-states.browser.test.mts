@@ -190,7 +190,7 @@ test('Card 35A A4.1-5,8: controllable 80/400/9000ms reads, zero-shift headers, r
   await b.evaluate("history.pushState(history.state,'','?range=recent');dispatchEvent(new PopStateEvent('popstate',{state:history.state}))");await b.waitFor("new URLSearchParams(location.search).get('range')==='recent'&&window.__controlledReads.length===3&&"+loaded);
   const fastReads=await b.evaluate('window.__controlledReads') as {target:number;elapsed:number}[];assert.equal(fastReads.length,3);assert.ok(fastReads.every(read=>read.target===80&&read.elapsed>=80&&read.elapsed<150),'the complete synthetic reads finish before the loading threshold '+JSON.stringify(fastReads));metrics.fastReads=fastReads;metrics.cpuRate=cpuRate;
   assert.equal(await b.evaluate('window.__busySeen'),false,'80ms never sets busy or renders a skeleton');assert.deepEqual(await b.evaluate('window.__stateTimes'),[]);
-  await navigate({bootstrapDelay:400});await b.waitFor("Boolean(document.querySelector('[data-startup] [data-skeleton]'))");await b.waitFor(loaded);
+  await navigate({bootstrapDelay:400});await b.waitFor("Boolean(document.querySelector('[data-startup] [aria-busy=true] .loader'))");await b.waitFor(loaded);
   await navigate({boardDelay:{active:400}});await b.waitFor("Boolean(document.querySelector('.board .active [data-skeleton]'))");
   await b.waitFor(loaded);
   const durations=await b.evaluate('window.__stateTimes') as number[];assert.ok(durations.length&&durations.every(ms=>ms>=300),'shown skeleton lasts at least 300ms '+JSON.stringify(durations));metrics.timing=durations;metrics.mediumReads=await b.evaluate('window.__controlledReads');

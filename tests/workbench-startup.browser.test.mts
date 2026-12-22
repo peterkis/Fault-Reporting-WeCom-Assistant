@@ -13,7 +13,7 @@ import {launchSystemBrowser,closeBrowserTestResources} from './helpers/p2-006-br
 function gate(){let release=()=>{};const promise=new Promise<void>(resolve=>{release=resolve;});return {promise,release};}
 async function observed(check:()=>boolean){const until=Date.now()+8000;while(!check()&&Date.now()<until)await delay(20);assert.ok(check(),'expected startup request did not arrive');}
 
-test('cold startup delays its skeleton and overlaps session validation with workbench loading',{timeout:90_000},async()=>{
+test('cold startup delays its spinner and overlaps session validation with workbench loading',{timeout:90_000},async()=>{
   const manifest:unknown=JSON.parse(await readFile(new URL('../web/admin-workbench/.vite/manifest.json',import.meta.url),'utf8'));
   assert.ok(manifest&&typeof manifest==='object');
   const assets=Object.entries(manifest).filter((entry):entry is [string,{file:string}]=>Boolean(entry[1]&&typeof entry[1]==='object'&&typeof entry[1].file==='string'));
@@ -77,14 +77,25 @@ test('cold startup delays its skeleton and overlaps session validation with work
           return column.checkVisibility()&&cards.length===3&&cards.every(card=>card.checkVisibility({visibilityProperty:true,opacityProperty:true}));
         });
       })()`;
-      await browser.waitFor(threeCardsPerColumn('[data-startup]'));
+      const startupSpinner=`(()=>{
+        const loader=document.querySelector('[data-startup] [role=status][aria-busy=true][aria-label="正在进入工作台"] .loader[aria-hidden=true]');
+        if(!loader?.checkVisibility()||document.querySelector('[data-skeleton],.board-column'))return false;
+        const rect=loader.getBoundingClientRect(),style=getComputedStyle(loader);
+        return loader.offsetWidth===50&&loader.offsetHeight===50&&style.borderTopColor==='rgb(81, 75, 130)'&&style.borderTopWidth==='8px'
+          &&Math.abs(rect.x+rect.width/2-innerWidth/2)<1&&Math.abs(rect.y+rect.height/2-innerHeight/2)<1;
+      })()`;
+      await browser.waitFor(startupSpinner);
+      assert.deepEqual(await browser.evaluate(`[...document.querySelector('[data-startup] .loader').getAnimations()].map(a=>[a.animationName,a.effect.getTiming().duration,a.playState])`),[['l20-1',800,'running'],['l20-2',1600,'running']]);
       assert.equal(await browser.evaluate('window.__startupInitiallyClear'),true);
       assert.ok(Math.ceil(await browser.evaluate('window.__startupDelay'))>=150,'startup waits for the loading delay');
-      const snapshot=Buffer.from(await browser.screenshot(),'base64'),file=join(directory,'startup-delayed-skeleton.png');await writeFile(file,snapshot);
+      const snapshot=Buffer.from(await browser.screenshot(),'base64'),file=join(directory,'startup-delayed-spinner.png');await writeFile(file,snapshot);
       assert.equal(boardColumns.size,0,'no business read starts before the session is authorized');
       uiGate.release();
       await browser.evaluate(`import(${JSON.stringify('/workbench/app/'+workbench)}).then(()=>true)`);
-      assert.equal(await browser.evaluate(threeCardsPerColumn('[data-startup]')),true);
+      assert.equal(await browser.evaluate(startupSpinner),true);
+      await browser.command('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+      await browser.waitFor("document.querySelector('[data-startup] .loader')?.getAnimations().length===0");
+      assert.equal(await browser.evaluate(startupSpinner),true);
       assert.equal(boardColumns.size,0,'loading the workbench module alone cannot authorize a board read');
       assert.equal(sessionRequests,1,'session loading stays deduplicated across the UI boundary');
       sessionGate.release();
@@ -92,7 +103,6 @@ test('cold startup delays its skeleton and overlaps session validation with work
       assert.deepEqual([...boardColumns].sort(),['active','handled','pending'],'all three independent reads start without waiting for another column');
       assert.equal(earlyBoardReads,0,'board reads follow the successful bootstrap response');
       await browser.waitFor(threeCardsPerColumn('.board'));
-      await browser.command('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
       assert.equal(await browser.evaluate(`(()=>{
         const blocks=[...document.querySelectorAll('.board .ds-ticket-skeleton .ds-skeleton')];
         return blocks.length>0&&blocks.every(block=>getComputedStyle(block).animationName==='none');

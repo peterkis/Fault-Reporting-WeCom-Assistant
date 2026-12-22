@@ -3,7 +3,7 @@ import {mkdirSync,readFileSync,statSync,lstatSync,existsSync,appendFileSync} fro
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {randomUUID} from 'node:crypto';
-import {allowedNavigation,allowedAttachmentDownload,businessDocument,embeddedLoginDocument,loginEntryPath,recoveryTarget,connectionFailure,EMBEDDED_LOGIN_PATH,OFFICIAL_LOGIN_PATH,navigationFailure,loginRefreshDelay,readConfig,readContext,readReminder,readChromeAction,motionPreference,TITLEBAR_HEIGHT} from './policy.mjs';
+import {allowedNavigation,allowedAttachmentDownload,businessDocument,embeddedLoginDocument,loginEntryPath,recoveryTarget,connectionFailure,EMBEDDED_LOGIN_PATH,OFFICIAL_LOGIN_PATH,navigationFailure,loginRefreshDelay,readConfig,readContext,readReminder,readChromeAction,motionPreference,TITLEBAR_HEIGHT,HEADER_CONTROLS} from './policy.mjs';
 import type {LoginEntryPath} from './policy.mjs';
 import type {DesktopContext,DesktopState,ChromeState,RecoveryState} from './policy.mjs';
 import {readLoginPrepared,readLoginLease,readStartupSignal} from './policy.mjs';
@@ -44,8 +44,16 @@ let connectLogin:((event:Electron.IpcMainInvokeEvent,value:unknown)=>void)=()=>{
 let recovery:RecoveryState=null,loginExpired=false,reconnect=()=>{};
 let context:DesktopContext={epoch:null,blocked:true,live:false,remindersAvailable:false};
 const notices=new Map<string,Notification>(),seen=new Map<string,number>();
-const state=():DesktopState=>({version:1,visible:startup.phase==='released'&&!!window?.isVisible()&&!window.isMinimized()&&!recovery,focused:startup.phase==='released'&&!!window?.isFocused()&&!recovery,locked,suspended,remindersEnabled:enabled,revision});
-const chromeState=():ChromeState=>({maximized:!!window?.isMaximized(),focused:!!window?.isFocused(),menuOpen,appVersion:app.getVersion(),booting:startup.phase!=='released',recovery:startup.phase==='released'?recovery:null,loginExpired,loginCompatibility:startup.phase==='released'&&startup.scene==='compatibility',reducedMotion:desktopMotion==='reduce'});
+// Only the current business document can opt into the reserved corner. The
+// local view keeps every window command, even when the page stops responding.
+let requestedHeader=false,integrated=false;
+let layout=()=>{};
+function headerSize(){
+  const zoom=content?.webContents.getZoomFactor()??1;
+  return {width:Math.ceil(HEADER_CONTROLS.width/zoom),height:Math.ceil(HEADER_CONTROLS.height/zoom)};
+}
+const state=():DesktopState=>({version:1,...(integrated?{header:headerSize()}:{}),visible:startup.phase==='released'&&!!window?.isVisible()&&!window.isMinimized()&&!recovery,focused:startup.phase==='released'&&!!window?.isFocused()&&!recovery,locked,suspended,remindersEnabled:enabled,revision});
+const chromeState=():ChromeState=>({integrated,maximized:!!window?.isMaximized(),focused:!!window?.isFocused(),menuOpen,appVersion:app.getVersion(),booting:startup.phase!=='released',recovery:startup.phase==='released'?recovery:null,loginExpired,loginCompatibility:startup.phase==='released'&&startup.scene==='compatibility',reducedMotion:desktopMotion==='reduce'});
 const startupState=():StartupState=>({version:1,generation:startup.generation,active:startup.active,releasing:startup.phase==='releasing',reducedMotion:desktopMotion==='reduce',firstPlaybackComplete:startup.firstPlaybackComplete,scene:startup.scene,failure:startup.failure});
 const startupNativeActive=()=>!!window?.isVisible()&&!window.isMinimized()&&!locked&&!suspended&&!quitting;
 function focusContent(){const target=startupView?.webContents??content?.webContents;if(target&&!target.isDestroyed())target.focus();}
@@ -54,7 +62,7 @@ function sendState(){
   if(!window||window.isDestroyed())return;
   if(content&&!content.webContents.isDestroyed()&&!content.webContents.isCrashed()&&businessDocument(content.webContents.getURL(),config.serverOrigin))content.webContents.send('desktop:state',state());
   if(!window.webContents.isDestroyed()&&window.webContents.getURL()===chromeUrl)window.webContents.send('chrome:state',chromeState());
-  if(loginChrome&&!loginChrome.webContents.isDestroyed()&&loginChrome.webContents.getURL()===loginChromeUrl)loginChrome.webContents.send('chrome:state',{...chromeState(),menuOpen:false});
+  if(loginChrome&&!loginChrome.webContents.isDestroyed()&&loginChrome.webContents.getURL()===loginChromeUrl)loginChrome.webContents.send('chrome:state',chromeState());
   if(startupView&&!startupView.webContents.isDestroyed()&&startupView.webContents.getURL()===startupUrl)startupView.webContents.send('startup:state',startupState());
 }
 function show(){if(!window)return;if(window.isMinimized())window.restore();window.show();window.focus();focusContent();}
@@ -76,11 +84,11 @@ function requestQuit(){
 }
 function login(entry:LoginEntryPath=defaultLoginEntry){if(!content||content.webContents.isDestroyed()||!guardLeave())return;void content.webContents.loadURL(config.serverOrigin+entry).catch(()=>{});}
 function reload(){if(content&&!content.webContents.isDestroyed()&&guardLeave())content.webContents.reload();}
-function zoom(delta:number|null){const target=content?.webContents;if(target&&!target.isDestroyed())target.setZoomLevel(delta===null?0:Math.min(3,Math.max(-1,target.getZoomLevel()+delta)));}
+function zoom(delta:number|null){const target=content?.webContents;if(target&&!target.isDestroyed()){target.setZoomLevel(delta===null?0:Math.min(3,Math.max(-1,target.getZoomLevel()+delta)));if(integrated)sendState();}}
 function edit(action:'undo'|'redo'|'cut'|'copy'|'paste'|'selectAll'){const target=content?.webContents;if(target&&!target.isDestroyed()){target.focus();target[action]();}}
 function openMenu(){
   if(!window||!applicationMenu||menuOpen)return;menuOpen=true;sendState();
-  applicationMenu.popup({window,x:Math.max(0,window.getContentBounds().width-246),y:TITLEBAR_HEIGHT,callback:()=>{menuOpen=false;sendState();if(!quitting&&window?.isVisible())focusContent();}});
+  applicationMenu.popup({window,x:Math.max(0,window.getContentBounds().width-246),y:integrated?HEADER_CONTROLS.height:TITLEBAR_HEIGHT,callback:()=>{menuOpen=false;sendState();if(!quitting&&window?.isVisible())focusContent();}});
 }
 function admit(event:Electron.IpcMainInvokeEvent){
   if(!content||event.sender!==content.webContents||event.senderFrame!==content.webContents.mainFrame||!businessDocument(event.senderFrame.url,config.serverOrigin))throw Error('DESKTOP_SENDER_REJECTED');
@@ -95,8 +103,15 @@ function admitChrome(event:Electron.IpcMainInvokeEvent):'standard'|'login'{
   throw Error('DESKTOP_CHROME_SENDER_REJECTED');
 }
 ipcMain.handle('chrome:state',event=>{admitChrome(event);return chromeState();});
-ipcMain.handle('chrome:command',(event,value:unknown)=>{const sender=admitChrome(event),action=readChromeAction(value);if(sender==='login'&&(action==='reconnect'||action==='menu'&&!chromeState().loginCompatibility))throw Error('DESKTOP_CHROME_ACTION_REJECTED');switch(action){case 'reconnect':reconnect();break;case 'menu':openMenu();break;case 'minimize':window?.minimize();break;case 'maximize':if(window?.isMaximized())window.unmaximize();else window?.maximize();break;case 'close':window?.close();break;}});
-ipcMain.handle('desktop:state',event=>{admit(event);return state();});
+ipcMain.handle('chrome:command',(event,value:unknown)=>{const sender=admitChrome(event),action=readChromeAction(value);if(sender==='login'&&(action==='reconnect'||action==='menu'&&!integrated&&!chromeState().loginCompatibility))throw Error('DESKTOP_CHROME_ACTION_REJECTED');switch(action){case 'reconnect':reconnect();break;case 'menu':openMenu();break;case 'minimize':window?.minimize();break;case 'maximize':if(window?.isMaximized())window.unmaximize();else window?.maximize();break;case 'close':window?.close();break;}});
+ipcMain.handle('desktop:state',(event,header:unknown)=>{
+  admit(event);
+  if(header!==undefined&&header!=='integrated-v1')throw Error('DESKTOP_INPUT_INVALID');
+  if(header==='integrated-v1'&&!requestedHeader){
+    requestedHeader=true;layout();sendState();
+  }
+  return state();
+});
 ipcMain.handle('desktop-login:version',event=>{admitLogin(event);return app.getVersion();});
 ipcMain.handle('desktop-login:quit',event=>{admitLogin(event);requestQuit();});
 ipcMain.handle('desktop-login:prepared',(event,value:unknown)=>{admitLogin(event);return prepareLogin(event,value);});
@@ -163,7 +178,10 @@ else{
   loginChromePage.setWindowOpenHandler(()=>({action:'deny'}));loginChromePage.on('will-attach-webview',event=>event.preventDefault());
   loginChromePage.on('will-navigate',(event,url)=>{if(url!==loginChromeUrl)event.preventDefault();});
   loginChromePage.on('will-redirect',(event,url)=>{if(url!==loginChromeUrl)event.preventDefault();});
-  loginChromePage.once('destroyed',()=>{loginChrome=null;});
+  let controlsReady=false;
+  const controlsUnavailable=()=>{controlsReady=false;if(!quitting){layout();sendState();}};
+  loginChromePage.on('render-process-gone',controlsUnavailable);
+  loginChromePage.once('destroyed',()=>{loginChrome=null;controlsUnavailable();});
   void loginChromePage.loadURL(loginChromeUrl).catch(()=>{});
   content.setBackgroundColor('#ffffff');
   // Prepare at final bounds without hiding the owned remote view. Native
@@ -177,14 +195,26 @@ else{
   startupPage.on('will-navigate',(event,url)=>{if(url!==startupUrl)event.preventDefault();});
   startupPage.on('will-redirect',(event,url)=>{if(url!==startupUrl)event.preventDefault();});
   let loginPresentation=false,initializingContent=true;
-  const layout=()=>{if(window&&content){
-    const {width,height}=window.getContentBounds(),top=loginPresentation?0:TITLEBAR_HEIGHT;
+  layout=()=>{if(window&&content){
+    const {width,height}=window.getContentBounds();
+    const wasIntegrated=integrated;
+    integrated=requestedHeader&&controlsReady&&startup.phase==='released'&&!recovery&&!loginPresentation
+      &&content.getVisible()&&businessDocument(content.webContents.getURL(),config.serverOrigin);
+    // A fully covered parent is throttled before it can commit no-drag.
+    // Its stale Windows hit regions would swallow clicks on the page below.
+    if(integrated!==wasIntegrated)window.webContents.setBackgroundThrottling(!integrated);
+    const top=loginPresentation||integrated?0:TITLEBAR_HEIGHT;
     // Electron 45 marks an otherwise-visible native child as document.hidden
     // under this cover (see the retained native visibility probe). Temporarily
     // allow preparation only while active and waiting for this login scene.
     const preparing=initializingContent||!!startupView&&startup.active&&startup.phase==='covering'&&startup.scene==='loading'&&loginPresentation;
     content.webContents.setBackgroundThrottling((loginPresentation||startup.phase!=='released')&&!preparing);
-    content.setBounds({x:0,y:top,width,height:Math.max(0,height-top)});loginChrome?.setBounds({x:0,y:0,width,height:TITLEBAR_HEIGHT});loginChrome?.setVisible(startup.phase!=='released'||loginPresentation&&content.getVisible());startupView?.setBounds({x:0,y:TITLEBAR_HEIGHT,width,height:Math.max(0,height-TITLEBAR_HEIGHT)});
+    content.setBounds({x:0,y:top,width,height:Math.max(0,height-top)});
+    loginChrome?.setBounds(integrated
+      ?{x:Math.max(0,width-HEADER_CONTROLS.width),y:0,...HEADER_CONTROLS}
+      :{x:0,y:0,width,height:TITLEBAR_HEIGHT});
+    loginChrome?.setVisible(integrated||startup.phase!=='released'||loginPresentation&&content.getVisible());
+    startupView?.setBounds({x:0,y:TITLEBAR_HEIGHT,width,height:Math.max(0,height-TITLEBAR_HEIGHT)});
   }};
   layout();window.on('resize',layout);
   const page=content.webContents;
@@ -377,6 +407,7 @@ else{
   });
   let rejectedDocument=false;
   page.on('did-navigate',(_event,url,status)=>{
+    requestedHeader=false;
     const failure=navigationFailure(url,config.serverOrigin,status);
     rejectedDocument=failure!==null;
     if(failure&&window&&!window.isDestroyed()){
@@ -416,7 +447,7 @@ else{
     if(loginEntryPath(url,config.serverOrigin)){loginPresentation=true;layout();}
     if(callbackDocument(url))stopLoginTimer();else if(embeddedLoginDocument(url,config.serverOrigin)||url===config.serverOrigin+OFFICIAL_LOGIN_PATH){stopLoginTimer();pendingLogin=false;}resetContext();
   }});
-  page.on('did-finish-load',()=>{if(window?.isFocused()&&!menuOpen&&!recovery)focusContent();sendState();});window.webContents.on('did-finish-load',sendState);loginChromePage.on('did-finish-load',sendState);
+  page.on('did-finish-load',()=>{if(window?.isFocused()&&!menuOpen&&!recovery)focusContent();sendState();});window.webContents.on('did-finish-load',sendState);loginChromePage.on('did-finish-load',()=>{controlsReady=true;layout();sendState();});
   page.on('did-fail-load',(_event,code,_description,url,mainFrame)=>{if(mainFrame&&code!==-3&&window&&!window.isDestroyed()){
     rejectedDocument=true;
     const safeTarget=recoveryTarget(url,config.serverOrigin,requestedDocument?.url===url?requestedDocument.method:'',activeLoginEntry);
@@ -429,7 +460,7 @@ else{
   page.on('will-prevent-unload',()=>{quitting=false;finishRecovery();content?.setVisible(true);layout();sendState();show();void dialog.showMessageBox(window!,{type:'info',message:'当前页面有未保存或未确认的内容，请先在工作台完成核对。',buttons:['返回工作台']});});
   page.on('render-process-gone',()=>{
     if(quitting||page.isDestroyed())return;
-    resetContext();clearRecoveryTimers();if(Date.now()-crashWindow>60_000){crashWindow=Date.now();rendererCrashes=0;}
+    requestedHeader=false;resetContext();clearRecoveryTimers();if(Date.now()-crashWindow>60_000){crashWindow=Date.now();rendererCrashes=0;}
     beginRecovery(recoveryTarget(lastDocument,config.serverOrigin,'GET',activeLoginEntry)??config.serverOrigin+activeLoginEntry,++rendererCrashes<=3?'reconnecting':'failed');
   });
   // A destroyed WebContentsView no longer exposes webContents. Drop the view before parent cleanup.

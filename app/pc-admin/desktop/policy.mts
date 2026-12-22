@@ -1,11 +1,13 @@
 export interface DesktopState {
   version:1; visible:boolean; focused:boolean; locked:boolean; suspended:boolean;
   remindersEnabled:boolean; revision:number;
+  header?:{width:number;height:number}; // Reserved area in CSS pixels, after page zoom.
 }
 export const TITLEBAR_HEIGHT=40;
+export const HEADER_CONTROLS={width:188,height:64} as const;
 export type ChromeAction='menu'|'minimize'|'maximize'|'close'|'reconnect';
 export type RecoveryState='offline'|'unavailable'|'reconnecting'|'failed'|null;
-export interface ChromeState {maximized:boolean;focused:boolean;menuOpen:boolean;appVersion:string;booting:boolean;recovery:RecoveryState;loginExpired:boolean;loginCompatibility:boolean;reducedMotion:boolean}
+export interface ChromeState {integrated:boolean;maximized:boolean;focused:boolean;menuOpen:boolean;appVersion:string;booting:boolean;recovery:RecoveryState;loginExpired:boolean;loginCompatibility:boolean;reducedMotion:boolean}
 export interface ChromeBridge {state():Promise<ChromeState>;command(action:ChromeAction):Promise<void>;onState(callback:(state:ChromeState)=>void):()=>void}
 export function readChromeAction(value:unknown):ChromeAction {
   if(value==='menu'||value==='minimize'||value==='maximize'||value==='close'||value==='reconnect')return value;
@@ -35,7 +37,7 @@ export interface StartupBridge {state():Promise<StartupState>;onState(callback:(
 export function motionPreference(args:readonly string[]):'reduce'|'no-preference'{return args.includes('--wecom-reduced-motion')?'reduce':'no-preference';}
 export interface DesktopBridge {
   version:1;
-  getState():Promise<DesktopState>;
+  getState(header?:'integrated-v1'):Promise<DesktopState>;
   onState(callback:(state:DesktopState)=>void):()=>void;
   updateContext(context:DesktopContext):Promise<void>;
   setReminders(enabled:boolean):Promise<boolean>;
