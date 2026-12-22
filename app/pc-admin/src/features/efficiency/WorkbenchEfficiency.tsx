@@ -1488,6 +1488,7 @@ function CommandPanel({
     /* Invalid pasted text stays in the input and never becomes a request. */
   }
 
+  const canSearch = principal.workbench_search_enabled === true;
   const searched = useQuery({
     queryKey: [
       'board',
@@ -1500,7 +1501,7 @@ function CommandPanel({
       [...principal.roles].sort().join(','),
     ],
     enabled:
-      principal.workbench_search_enabled === true &&
+      canSearch &&
       Boolean(query) &&
       criteria !== null &&
       !blocked,
@@ -1516,7 +1517,7 @@ function CommandPanel({
 
   const current = query === text.trim();
   const items =
-    principal.workbench_search_enabled === true &&
+    canSearch &&
     criteria !== null &&
     !blocked &&
     current &&
@@ -1784,12 +1785,12 @@ function CommandPanel({
           <SearchField
             autoFocus
             role="combobox"
-            aria-label="搜索工单号、报修人或科室"
+            aria-label={canSearch ? '搜索工单号、报修人或科室' : '查找快捷操作'}
             aria-expanded="true"
             aria-controls={id}
             aria-autocomplete="list"
             aria-activedescendant={options.length ? id + '-' + index : undefined}
-            placeholder="工单号、报修人、科室，或输入操作名称"
+            placeholder={canSearch ? '工单号、标题、报修人、科室或操作名称' : '输入操作名称'}
             value={text}
             maxLength={128}
             disabled={blocked}
@@ -1819,9 +1820,9 @@ function CommandPanel({
             }}
           />
           <p className="efficiency-hint">
-            {principal.workbench_search_enabled
+            {canSearch
               ? '搜索全部当前可查看的事项。'
-              : '当前可使用以下工作区操作。'}
+              : '工单检索未启用，此处只能查找快捷操作。'}
           </p>
           <div className="efficiency-results" id={id} role="listbox" aria-label="工单和操作">
             {options.map((option, i) => {
@@ -1854,7 +1855,17 @@ function CommandPanel({
               );
             })}
           </div>
-          <p className="efficiency-status" role="status">{blocked?'请先完成当前操作。':criteria===null?'搜索文字包含不支持的字符，请修改后重试。':principal.workbench_search_enabled&&(query&&!current||query&&searched.isPending)?'正在搜索…':query&&searched.isError?errorMessage(searched.error):query&&!options.length?'没有找到当前可查看的事项或操作。':searched.data?.next_cursor?'仅显示首批结果；缩小搜索范围可找到更多事项。':'↑ ↓ 选择 · Enter 打开 · Esc 关闭'}</p>
+          <p className="efficiency-status" role="status">
+            {blocked ? '请先完成当前操作。'
+              : !canSearch && filterText && !options.length ? '没有匹配的快捷操作。'
+              : canSearch && !current ? '正在搜索…'
+              : canSearch && criteria === null ? '搜索文字包含不支持的字符，请修改后重试。'
+              : canSearch && query && searched.isPending ? '正在搜索…'
+              : canSearch && query && searched.isError ? errorMessage(searched.error)
+              : canSearch && query && !options.length ? '没有找到当前可查看的事项或操作。'
+              : canSearch && query && searched.data?.next_cursor ? '仅显示首批结果；缩小搜索范围可找到更多事项。'
+              : '↑ ↓ 选择 · Enter 打开 · Esc 关闭'}
+          </p>
         </Modal.Dialog>
       </Modal.Container>
     </Modal.Backdrop>

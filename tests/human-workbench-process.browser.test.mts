@@ -242,6 +242,7 @@ test('compiled parent and three compiled roles wire real OAuth sessions, bootstr
    const boot=await staff.get('/api/lifecycle/bootstrap');assert.equal(boot.status,200,boot.raw);
    assert.equal(object(object(controller?.readiness).checks).workbench_personal_read_schema,true);
    assert.equal(object(object(controller?.readiness).checks).workbench_follow_schema,true);
+   assert.equal(boot.body.workbench_search_enabled,true);
    assert.equal(boot.body.workbench_follow_enabled,true);assert.equal(boot.body.workbench_follow_draft_recovery_enabled,false);
    for(const key of ['ticket_self_handling_enabled','ticket_assignment_enabled','ticket_waiting_actions_enabled','ticket_staff_completion_enabled','ticket_reopen_rounds_enabled','ticket_round_notifications_enabled','manual_reports_enabled','manual_review_enabled','conversation_workspace_enabled','conversation_inbox_enabled','personal_read_enabled','realtime_sse_enabled','source_group_directory_enabled','internal_notes_enabled','notification_exceptions_enabled'])assert.equal(boot.body[key],true,key);
    for(const key of ['draft_recovery_enabled','manual_review_draft_recovery_enabled','ticket_conversation_draft_recovery_enabled','staff_completion_draft_recovery_enabled','conversation_draft_recovery_enabled','manual_report_draft_recovery_enabled','supplement_follow_up_draft_recovery_enabled'])assert.equal(boot.body[key],false,key);
@@ -270,6 +271,16 @@ test('compiled parent and three compiled roles wire real OAuth sessions, bootstr
    const relatedItems=async()=>{const result=await staff.get('/api/workbench/board?column=pending&scope=related');assert.equal(result.status,200,result.raw);assert.ok(Array.isArray(result.body.items));return result.body.items.map(object);};
    assert.equal((await relatedItems()).some(item=>item.id===groupTicketId),false,'team visibility alone is not a personal relationship');
    const beforeFollow=await staff.get('/api/tickets/'+groupTicketId);assert.equal(beforeFollow.status,200);
+   const number=beforeFollow.body.ticket_no;
+   assert.ok(typeof number==='string'&&number.length>0);
+   const searchPath=(q:string)=>'/api/workbench/search?'+new URLSearchParams({q,scope:'team',column:'all',range:'all'});
+   for(const q of ['处方提交不了',number]){
+    const page=await staff.get(searchPath(q));
+    assert.equal(page.status,200);assert.ok(Array.isArray(page.body.items));
+    assert.deepEqual(page.body.items.map(item=>object(item).id),[groupTicketId]);
+   }
+   // An H5 member cookie alone cannot search the employee workspace.
+   assert.equal((await member.get(searchPath(number))).status,401);
    await browser.command('Page.navigate',{url:tls.origin+'/workbench/app/items/ticket/'+groupTicketId+'?detail=page'});
    await browser.waitFor("document.querySelector('[data-action=toggle-item-follow]')?.getAttribute('aria-pressed')==='false'");
    await clickWorkbenchControl(browser,'[data-action=toggle-item-follow]');
@@ -280,6 +291,7 @@ test('compiled parent and three compiled roles wire real OAuth sessions, bootstr
    await browser.waitFor("document.querySelector('[data-toast-source=item-follow]')?.closest('.workbench-toast')?.dataset.visible==='true'");
    assert.equal(await browser.evaluate("(()=>{const follow=document.querySelector('[data-action=toggle-item-follow]').getBoundingClientRect();return document.elementFromPoint(follow.x+follow.width/2,follow.y+follow.height/2)?.closest('[data-action=toggle-item-follow]')!==null;})()"),true,'the pointer is still on 「关注」 and nothing covers it');
    await clickWorkbenchControl(browser,'button[aria-label=关闭详情]');await browser.waitFor("Boolean(document.querySelector('[data-action=related-scope]'))");
+   await browser.waitFor("document.querySelector('.workbench-search input[name=q]')?.checkVisibility()===true");
    await clickWorkbenchControl(browser,'[data-action=related-scope]');
    await browser.command('Page.bringToFront');
    const relatedCount=(await relatedItems()).length;
@@ -366,6 +378,7 @@ test('compiled entry completes normal Gateway intake, human handling, original r
    const second=await access.upsertPrincipal({wecomUserId:'runtime-handler',displayName:'闭环合成处理人',roles:['HANDLER'],resolverTeamIds:['PILOT_IT']});
    const port=await unusedPort(),f=workbenchTestSettings(directory,port);
    f.env.PILOT_DATABASE_URL=databaseUrl;f.env.PILOT_LOG_IDENTITY_HASH_KEY=INBOX_IDENTITY_KEY;f.settings.transportEnabled=true;f.settings.workbenchRemindersEnabled=true;
+   f.settings.workbenchSearchEnabled=false;
    f.settings.claimNotificationUndoWindowMs=0; // This multi-process scenario consumes FIRST_HANDLING immediately.
    f.settings.memberEntry={...f.settings.memberEntry,reporterUserIds:['synthetic-A','synthetic-B']};
    f.settings.bot.personTargetHashes.push(hashTarget('synthetic-B'));
@@ -387,6 +400,8 @@ test('compiled entry completes normal Gateway intake, human handling, original r
      await read(http,path==='/workbench'?'/api/lifecycle/bootstrap':'/api/yixiaoxiu/bootstrap');
     }
     const bootstrap=await read(staff,'/api/lifecycle/bootstrap');
+    assert.equal(bootstrap.workbench_search_enabled,false);
+    assert.equal((await staff.get('/api/workbench/search?q=example')).status,404);
     for(const flag of ['conversation_workspace_enabled','conversation_inbox_enabled','ticket_waiting_actions_enabled','ticket_staff_completion_enabled','ticket_reopen_rounds_enabled','personal_read_enabled','realtime_sse_enabled','manual_reports_enabled','workbench_reminders_enabled'])assert.equal(bootstrap[flag],true,flag);
     assert.equal(bootstrap.ai_enabled,false);assert.equal(bootstrap.incident_candidate_workspace_enabled,false);
     const trace=async()=>list((await readFile(join(directory,'boundaries.jsonl'),'utf8')).split('\n').filter(Boolean).map(line=>JSON.parse(line) as unknown));

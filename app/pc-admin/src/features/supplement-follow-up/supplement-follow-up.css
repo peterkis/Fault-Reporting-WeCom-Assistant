@@ -6,3 +6,7 @@
 .supplement-follow-up-list>li[data-follow-up-state="PENDING"]>header>span{color:var(--tone-attention-fg)}
 .supplement-follow-up-list textarea{display:block;width:100%;min-height:88px;margin:var(--space-2) 0;resize:vertical}
 .supplement-follow-up-list p{color:var(--text-secondary);font-size:var(--fs-xs);line-height:1.7}
+
+.supplement-source{margin:var(--space-2) 0 var(--space-3);padding:var(--space-2) var(--space-3);border-inline-start:2px solid var(--border-hair);overflow-wrap:anywhere}
+.supplement-source time{display:block;color:var(--text-secondary);font-size:var(--fs-xs);margin-bottom:var(--space-1)}
+.supplement-source div{white-space:pre-wrap;line-height:1.6}

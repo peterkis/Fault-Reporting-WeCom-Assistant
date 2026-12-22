@@ -65,6 +65,10 @@ test('T36 real production viewing reads a WEB supplement without clearing it; ex
   await browser.waitFor(`Boolean(document.querySelector(${JSON.stringify(row(r2.source_ref,'2'))})&&document.querySelector(${JSON.stringify(row(r3.source_ref,'3'))}))`);
   assert.equal(await browser.evaluate(`document.querySelector(${JSON.stringify(row(r2.source_ref,'2'))})?.getAttribute('data-follow-up-state')`),'FOLLOWED_UP');
   assert.equal(await browser.evaluate(`document.querySelector(${JSON.stringify(row(r3.source_ref,'3'))})?.getAttribute('data-follow-up-state')`),'PENDING');
+  const preview=async(ref:string,revision:string)=>browser?.evaluate(`(()=>{const source=document.querySelector(${JSON.stringify(row(ref,revision))})?.querySelector('.supplement-source');return [source?.querySelector('div')?.textContent,source?.querySelector('time')?.dateTime];})()`) as Promise<string[]>;
+  const [first,at]=await preview(r2.source_ref,'2'),[second]=await preview(r3.source_ref,'3');
+  assert.equal(first,text);assert.match(at??'',/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+08:00$/u);
+  assert.equal(second,'T36明确处置之后新补充仍待跟进');
   const current=await f.page();assert.equal(current.has_pending_supplements,true);assert.equal(current.items.find(item=>item.source_ref===r3.source_ref)?.follow_up_state,'PENDING');
   assert.deepEqual((await f.read<{items:unknown[]}>(f.itemPath+'/conversations')).items,[]);await capture(browser,directory,'new-detail-page-1920.png');
  }catch(error){primaryError=error;}

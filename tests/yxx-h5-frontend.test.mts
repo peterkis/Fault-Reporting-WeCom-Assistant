@@ -170,7 +170,7 @@ test('H5 greeting periods translate with a member name in Simplified Chinese and
  }
 });
 
-test('H5 official compiled catalogs preserve all 456 bilingual messages and their interpolation',async t=>{
+test('H5 official compiled catalogs preserve all 502 bilingual messages and their interpolation',async t=>{
  const loader=createH5PureModuleLoader(),{compileH5Catalog}=await import(await loader.moduleUrl('../compile-i18n.ts')),{default:i18n}=await import(await loader.moduleUrl('i18n.ts')),language=i18n.language;
  const sources={translation:'i18n.ts',auth:'components/auth-messages.ts',command:'components/command-messages.ts',help:'components/help-messages.ts',voice:'components/voice-messages.ts'};let count=0;
  for(const[namespace,path]of Object.entries(sources)){
@@ -180,7 +180,7 @@ test('H5 official compiled catalogs preserve all 456 bilingual messages and thei
    const expected=message.replace(/\{\{\s*([\w]+)\s*\}\}/gu,(_token:string,name:string)=>{const value=parameters[name];assert.notEqual(value,undefined);return value??'';}),id=namespace+':'+key;assert.ok(Array.isArray(catalog[id]),'Browser catalog must be official precompiled data');assert.equal(i18n.t(id,{...parameters,lng}),expected,id+' '+lng);count++;
   }
  }
- assert.equal(count,472);assert.equal(i18n.language,language,'Explicit translation reads must not activate another page language');t.diagnostic('OFFICIAL_LINGUI_COMPILED_MESSAGE_CONTROLS: 236 keys in two languages (card 32D-L removed the duplicate closed key), full literal text and interpolation; no browser/runtime compiler is invoked.');
+ assert.equal(count,502);assert.equal(i18n.language,language,'Explicit translation reads must not activate another page language');t.diagnostic('OFFICIAL_LINGUI_COMPILED_MESSAGE_CONTROLS: 251 keys in two languages, full literal text and interpolation; no browser/runtime compiler is invoked.');
 });
 
 test('H5 catalog compiler fails closed on executable sources duplicate keys and malformed interpolation',async()=>{
@@ -283,6 +283,37 @@ test('H5 timeline keeps external safe summaries and orders loaded facts by their
  assert.equal(rows[0],updated);assert.equal(input[0],accepted,'presentation must not mutate the cached API page');
  assert.deepEqual(timeline.timelinePresentation(updated),{titleKey:'eventUpdated',summary:updated.summary});
  assert.deepEqual(timeline.timelinePresentation({...updated,event_type:'FUTURE_SAFE_EVENT'}),{titleKey:null,summary:updated.summary});
+});
+test('H5 detail distinguishes milestones, same-state supplements and two completion results without inventing partial round numbers',async()=>{
+ const {timelineRows,latestFirst}=await import(await moduleUrl('lib/timeline.ts'));
+ const at=(minute:number,status:string,summary='工单状态已更新',event_type='TICKET_UPDATED')=>Object.freeze({
+  event_type,summary,occurred_at:'2026-12-18 10:'+String(minute).padStart(2,'0')+':00',
+  occurred_epoch_ms:String(Date.UTC(2026,11,18,2,minute)),ticket:status?{ticket_no:'SYNTHETIC',status}:null
+ });
+ const input=Object.freeze([
+  at(33,'COMPLETED','工作人员已完成本轮处理：已更换模拟纸盒'),at(33,'IN_PROGRESS'),at(33,'ACCEPTED'),
+  at(31,'REOPENED'),at(24,'COMPLETED','工作人员已完成本轮处理：已清理进纸口'),
+  at(20,'IN_PROGRESS','工单资料已更新'),at(20,'','补充说明已收到','SUPPLEMENT_ACCEPTED'),
+  at(19,'IN_PROGRESS','已恢复处理'),at(19,'','补充说明已收到','SUPPLEMENT_ACCEPTED'),
+  at(15,'WAITING_REQUESTER'),at(14,'IN_PROGRESS'),at(14,'ACCEPTED'),
+  at(9,'','报修已收到','REQUEST_ACCEPTED'),at(9,'QUEUED','工单已创建','TICKET_CREATED'),at(9,'','报修正在处理中','PROCESSING')
+ ]);
+ const ordered=latestFirst(input);
+ const rows=timelineRows(ordered,null,true);
+ type Row={event:unknown;titleKey:string|null;summary:string;icon:string;round:number};
+ assert.deepEqual(rows.map((row:Row)=>row.event),ordered);
+ assert.deepEqual(rows.map((row:Row)=>row.titleKey),[
+  'eventCompleted','eventStarted','eventAssigned','eventReopened','eventCompleted','eventInformation','eventSupplement',
+  'eventResumed','eventSupplement','eventWaiting','eventStarted','eventAssigned','eventRegistered','eventCreated','eventSubmitted'
+ ]);
+ assert.deepEqual(rows.filter((row:Row)=>row.summary).map((row:Row)=>[row.round,row.summary,row.icon]),
+  [[2,'已更换模拟纸盒','check_circle'],[1,'已清理进纸口','check_circle']]);
+ assert.deepEqual([rows[6].supplement,rows[8].supplement],[2,1]);
+ assert.ok(timelineRows(ordered.slice(0,10),null,false).every((row:{supplement:number})=>row.supplement===0));
+ assert.equal(rows[3].icon,'replay');assert.equal(rows[9].icon,'chat');
+ assert.ok(timelineRows(ordered.slice(0,10),null,false).every((row:Row)=>row.round===0));
+ const [future,unknown,closed]=timelineRows([at(25,'UNRECOGNIZED','安全摘要'),at(24,'','保留摘要','FUTURE_SAFE_EVENT'),at(23,'DISMISSED')],null,true);
+ assert.equal(future.summary,'安全摘要');assert.equal(unknown.titleKey,null);assert.equal(unknown.summary,'保留摘要');assert.equal(closed.titleKey,'eventDismissed');
 });
 test('H5 timeline presents closed-out Ticket updates as report closed and the next active update as accepted again',async()=>{
  const timeline=await import(await moduleUrl('lib/timeline.ts'));
@@ -774,10 +805,10 @@ test('H5 production router purity preserves used component metadata and real Lin
 
 test('H5 detail ETA follows the canonical queued DTO and excludes terminal states',async()=>{
  const compile=async(file:string)=>transpileModule(await readFile(resolve(sourceRoot,'app/h5/src',file),'utf8'),{fileName:file,compilerOptions:{module:ModuleKind.ESNext,target:ScriptTarget.ES2022,jsx:JsxEmit.ReactJSX,verbatimModuleSyntax:true}}).outputText;
- const loader=createH5PureModuleLoader({overrides:{'pages/Detail.tsx':await compile('pages/Detail.tsx')+'\nexport{DetailTimeline,Overview,detailActionVisibility};','components/ui/primitives.ts':await compile('components/ui/primitives.tsx'),
+ const loader=createH5PureModuleLoader({overrides:{'pages/Detail.tsx':await compile('pages/Detail.tsx')+'\nexport{DetailTimeline,Overview,Supplements,detailActionVisibility};','components/ui/primitives.ts':await compile('components/ui/primitives.tsx'),
   'navigation.ts':'export function useParams(){return{};}',
   'api/client.ts':'export const api={};export class ApiError extends Error{}',
-  'api/query.ts':"export function detailOptions(){}export function supplementsOptions(){}export function firstPage(){}export async function refreshRequest(){}export const queryKeys={timelineSection:()=>['timeline-section']};export function timelineOptions(){return{queryKey:['timeline'],queryFn:async()=>({items:[],next_cursor:null}),initialPageParam:null,getNextPageParam:()=>undefined,initialData:{pages:[{items:[],next_cursor:null}],pageParams:[null]}};}",
+  'api/query.ts':"export function detailOptions(){}export function supplementsOptions(){return{queryKey:['supplements'],queryFn:async()=>({items:[],next_cursor:null}),initialPageParam:null,getNextPageParam:()=>undefined};}export function firstPage(page){return{pages:[page],pageParams:[null]};}export async function refreshRequest(){}export const queryKeys={timelineSection:()=>['timeline-section']};export function timelineOptions(){return{queryKey:['timeline'],queryFn:async()=>({items:[],next_cursor:null}),initialPageParam:null,getNextPageParam:()=>undefined,initialData:{pages:[{items:[],next_cursor:null}],pageParams:[null]}};}",
   'session.ts':"export function useIdentity(){return{recovery_scope:'synthetic'};}export function useSession(){}export function useSessionStatus(){}",
   'hooks/useCommand.ts':'export function useCommand(){}export function useCommandActions(){}export function useCommandSnapshot(){}',
   'hooks/detail-command-receipt.ts':'export function detailReceipt(){}',
@@ -787,10 +818,37 @@ test('H5 detail ETA follows the canonical queued DTO and excludes terminal state
   'components/DetailDialogs.ts':'export default function DetailDialogs(){return null;}',
   'components/Icon.ts':'export function Icon(){return null;}',
   'eta-render-test.ts':[
-   "import{createElement as h}from'react';import{renderToStaticMarkup}from'react-dom/server';import{QueryClient,QueryClientProvider}from'@tanstack/react-query';import{DetailTimeline,Overview,detailActionVisibility}from'./pages/Detail.tsx';import{reportState}from'./lib/report.ts';import{I18nProvider}from'./i18n-react.ts';import i18n from'./i18n.ts';",
+   "import{createElement as h}from'react';import{renderToStaticMarkup}from'react-dom/server';import{QueryClient,QueryClientProvider}from'@tanstack/react-query';import{DetailTimeline,Overview,Supplements,detailActionVisibility}from'./pages/Detail.tsx';import{reportState}from'./lib/report.ts';import{I18nProvider}from'./i18n-react.ts';import i18n from'./i18n.ts';",
+   "export async function renderHistory(language,items,supplements,older){await i18n.changeLanguage(language);const client=new QueryClient();client.setQueryData(['timeline'],{pages:[{items,next_cursor:null}],pageParams:[null]});if(older)client.setQueryData(['supplements'],{pages:[{items:supplements,next_cursor:'older'},{items:older,next_cursor:null}],pageParams:[null,'older']});try{return renderToStaticMarkup(h(QueryClientProvider,{client},h(I18nProvider,null,h(DetailTimeline,{requestRef:'SYNTHETIC',progress:null,state:'completed'}),h(Supplements,{value:{supplements},requestRef:'SYNTHETIC'}))));}finally{client.clear();}}",
    "export async function renderClosure(status,language,text){await i18n.changeLanguage(language);const value={display_status:status===null?'NOT_SERVICE':'TICKET_CREATED',ticket:status===null?null:{ticket_no:'SYNTHETIC',status},intake_no:'SYNTHETIC-INTAKE',safe_description:'报修（合成）',created_epoch_ms:'1792641600000',closure_text:text,note:'INTERNAL_NOTE（合成）',can_supplement:true,h5:{intent:'FAULT',ticket_version:1,evaluation:{rating:null,can_evaluate:false}}};return{html:renderToStaticMarkup(h(I18nProvider,null,h(Overview,{value}))),actions:detailActionVisibility(value,true)};}export async function render(status){await i18n.changeLanguage('zh-CN');const client=new QueryClient(),value={display_status:'TICKET_CREATED',ticket:{ticket_no:'SYNTHETIC',status}},state=reportState(value),progress={summary:'Synthetic public progress',updated_epoch_ms:'1792641600000',estimated_epoch_ms:'1792642500000'};try{return{state,html:renderToStaticMarkup(h(QueryClientProvider,{client},h(I18nProvider,null,h(DetailTimeline,{requestRef:'11111111111111111111111111111111',progress,state}))))};}finally{client.clear();}}"
   ].join('\n')
- }}),{render,renderClosure}=await import(await loader.moduleUrl('eta-render-test.ts'));
+ }}),{render,renderClosure,renderHistory}=await import(await loader.moduleUrl('eta-render-test.ts'));
+ const event=(status:string,minute:number,summary:string,event_type='TICKET_UPDATED')=>({event_type,summary,occurred_epoch_ms:String(Date.UTC(2026,11,18,2,minute)),occurred_at:'2026-12-18 10:'+minute+':00',ticket:{ticket_no:'SYNTHETIC',status},internal_note:'INTERNAL_ONLY'});
+ const history=[
+  event('COMPLETED',33,'工作人员已完成本轮处理：已更换 <模拟纸盒>'),event('REOPENED',31,'工单状态已更新'),
+  event('COMPLETED',24,'工作人员已完成本轮处理：已清理进纸口'),event('IN_PROGRESS',19,'已恢复处理'),
+  event('WAITING_REQUESTER',15,'工单状态已更新'),event('QUEUED',10,'工单已创建','TICKET_CREATED')
+ ];
+ for(const language of ['zh-CN','en']){
+  const markup=await renderHistory(language,history,[{input_revision:'2',text:'纸盒入口'},{input_revision:'3',text:'第二次仅作补充'}]);
+  assert.equal((markup.match(/data-stage=/gu)??[]).length,6);
+  assert.equal((markup.match(/class="timeline-narrative selectable"/gu)??[]).length,2);
+  assert.equal((markup.match(/<time /gu)??[]).length,6);
+  for(const text of (language==='en'?['Round 2 completed','Round 1 completed','Work resumed','Waiting for your information','Update 1','Update 2']:['第 2 轮已完工','第 1 轮已完工','已恢复处理','等待您补充资料','补充 1','补充 2']))assert.ok(markup.includes(text),text);
+  assert.match(markup,/已更换 &lt;模拟纸盒&gt;.*已清理进纸口.*纸盒入口.*第二次仅作补充/u);
+  // The newest page arrives first, in ascending order. Loading older pages must not renumber it.
+  const label=language==='en'?'Update':'补充';
+  const newest=Array.from({length:20},(_,i)=>({input_revision:String(i+3),text:'material-'+(i+2)}));
+  const oldest={input_revision:'2',text:'material-1'};
+  for(const older of [undefined,[oldest]]){
+   const html:string=await renderHistory(language,[],newest,older);
+   const pairs=Array.from(html.matchAll(/<strong>([^<]+)<\/strong><p class="selectable">(material-\d+)<\/p>/gu),m=>[m[1],m[2]]);
+   assert.deepEqual(pairs,[...newest,...(older??[])].map(({text})=>[label+' '+text.slice('material-'.length),text]));
+  }
+  const sparse:string=await renderHistory(language,[],[{input_revision:'2',text:null},{input_revision:'9007199254740994',text:'kept'}]);
+  assert.ok(sparse.includes(label+' 9007199254740993</strong>'));
+  assert.doesNotMatch(markup,/INTERNAL_ONLY|工单状态已更新|工单进度已更新|工作人员已完成本轮处理|Ticket progress updated/);
+ }
  for(const[status,visible]of [['QUEUED',true],['NEW',true],['OPEN',true],['ACCEPTED',true],['IN_PROGRESS',true],['REOPENED',true],['RESOLVED',false],['COMPLETED',false],['DISMISSED',false]]as const){const view=await render(status);assert.equal(view.html.includes('预计修复时间'),visible,status);if(status==='QUEUED')assert.equal(view.state,'queued');}
  for(const status of ['DISMISSED',null])for(const language of ['zh-CN','en']){
   const view=await renderClosure(status,language,'已按您的要求撤销本次报修。');assert.match(view.html,/data-h5-closure-text/);

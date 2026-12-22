@@ -1,3 +1,4 @@
+import {ticketDeliveryBindingsSql} from './workbench-supplement-notifications.mjs';
 import {readBeforeTransient} from './platform/transient-storage-failure.mjs';
 import {createHmac, randomBytes, timingSafeEqual} from 'node:crypto';
 import type {PostgresPool, PostgresTransaction} from './platform/postgres-pool.mjs';
@@ -110,7 +111,7 @@ export function createWorkbenchNotificationExceptions({pool,query,enabled=false,
     const predicate=ticketPredicateP2016(p);
     const values:unknown[]=[...predicate.values,f.route,f.state,pos?.at??null,pos?.id??null,item?.parent??null,item?.delivery??null,f.limit+1];
     const result=await tx.query<ExceptionRow>(`WITH visible AS (
-      SELECT d.*,b.ticket_id,b.destination_type,t.assignee_id FROM communication.ticket_notification_binding b
+      SELECT d.*,b.ticket_id,b.destination_type,t.assignee_id FROM ${ticketDeliveryBindingsSql} b
       JOIN pilot_ticket.ticket t ON t.id=b.ticket_id JOIN communication.delivery d ON d.id=b.delivery_id
       WHERE ${predicate.sql} AND ${exception}
         AND ($4='ALL' OR ${route}=$4)

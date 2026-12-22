@@ -1,3 +1,4 @@
+import type {WorkbenchRecord} from '../../../../../contracts/web01_workbench_contracts';
 import {BlockSkeleton} from '../../design/components/Skeleton/Skeleton';
 import {ErrorState,StaleRetry} from '../../design/components/ErrorState/ErrorState';
 import {useDelayedLoading} from '../../design/hooks/useDelayedLoading';
@@ -25,7 +26,11 @@ function isStaff(principal:Principal){return principal.roles.some(role=>['ADMIN'
 export function SupplementFollowUpSummary({pending}:{pending:boolean|undefined}){
  return pending===true?<p className="supplement-pending-summary" data-supplement-follow-up-pending="true"><strong>补充待跟进</strong></p>:null;
 }
-export function SupplementFollowUp({ticketId,principal,readReady,onBlockedChange}:{ticketId:string;principal:Principal;readReady:boolean;onBlockedChange:(blocked:boolean)=>void}){
+// Keep the follow-up API metadata-only. Join only currently readable report records
+// to the exact immutable target, independent of presentation order or draft recovery.
+function materialKey(target:SupplementFollowUpTarget){return JSON.stringify([target.source_ref,target.revision]);}
+export function SupplementFollowUp({ticketId,principal,readReady,onBlockedChange,records,moreRecords,fetchingRecords,onEarlier}:{
+ records:readonly WorkbenchRecord[];moreRecords:boolean;fetchingRecords:boolean;onEarlier:()=>void;ticketId:string;principal:Principal;readReady:boolean;onBlockedChange:(blocked:boolean)=>void}){
  const client=useQueryClient(),request=useRef<AbortController|null>(null),generation=useRef(0),settling=useRef(false),original=useRef<string|null>(null),materialRead=useRef<AbortController|null>(null);
  const [value,setValue]=useState<SupplementDispositionInput>(EMPTY_SUPPLEMENT_INPUT),[pending,setPending]=useState<SupplementFollowUpCommand|null>(null),[operationId,setOperationId]=useState<string|null>(null),[state,setState]=useState<State>('idle'),[message,setMessage,messageRevision]=useFeedbackState('');
  const [bound,setBound]=useState<{target:SupplementFollowUpTarget;entry:ConversationWorkspaceEntry}|null>(null),[replyBlocked,setReplyBlocked]=useState(false),[restoredMaterial,setRestoredMaterial]=useState<SupplementFollowUpItem|null>(null);
@@ -34,7 +39,11 @@ export function SupplementFollowUp({ticketId,principal,readReady,onBlockedChange
  const replySessions=sessions.data?.items.filter(entry=>entry.capabilities.includes('REPLY')&&entry.session.status!=='ENDED')??[];
  const page=useInfiniteQuery({queryKey:['ticket-supplement-follow-up',principal.principal_id,ticketId,principal.authorization_revision,principal.expires_epoch_ms],enabled:enabled&&readReady,initialPageParam:null as string|null,
   queryFn:({pageParam,signal})=>api.supplementFollowUpPage(ticketId,pageParam,signal),getNextPageParam:current=>current.next_cursor??undefined});
- const rows=page.data?.pages.flatMap(current=>current.items)??[],unique=[...new Map([...(restoredMaterial?[restoredMaterial]:[]),...rows].map(item=>[JSON.stringify([item.source_ref,item.revision]),item])).values()];
+ const rows=page.data?.pages.flatMap(current=>current.items)??[],unique=[...new Map([...(restoredMaterial?[restoredMaterial]:[]),...rows].map(item=>[materialKey(item),item])).values()];
+ const reports=new Map<string,WorkbenchRecord>();
+ if(readReady)for(const record of records){
+  if(record.audience==='REPORT'&&record.read_material)reports.set(materialKey(record.read_material),record);
+ }
  const currentRead=readReady&&page.isSuccess&&!page.isFetching&&!page.isError,staff=isStaff(principal),stage=useRef<'session'|'purpose'>('purpose');
  const resetInput=()=>{setValue(EMPTY_SUPPLEMENT_INPUT);setPending(null);};
  const sensitiveClear=()=>{resetInput();if(!settling.current){generation.current++;request.current?.abort();materialRead.current?.abort();request.current=null;}};
@@ -137,11 +146,19 @@ export function SupplementFollowUp({ticketId,principal,readReady,onBlockedChange
  const canEdit=currentRead&&staff&&!locked&&!draft.probing&&!draft.restoring&&(!draft.rawEnabled||draft.canSubmit);
  return <section className="ticket-notes supplement-follow-up ds-state-region" data-refreshing={page.data&&page.isFetching?'true':undefined} data-stale={page.data&&page.isError?'true':undefined} aria-label="补充材料跟进" data-supplement-follow-up-state={state}>
   <WorkbenchDisclosure title={<>补充跟进</>} forceOpen={Boolean(!currentRead||unique.some(item=>item.follow_up_state==='PENDING')||pending||operationId||value.target||bound||locked)||undefined}><p>请核对补充内容，再记录处理情况。提交后将标记为已跟进。</p>{loading.visible?<BlockSkeleton label="正在加载补充材料…" slow={loading.slow}/>:page.isError?busy?<p role="alert">{errorMessage(page.error)}</p>:page.data?<StaleRetry onRetry={refresh}/>:<ErrorState title="补充材料没有读出来" onRetry={()=>{void refresh();}}/>:null}<SupplementFollowUpSummary pending={page.data?.pages[0]?.has_pending_supplements}/><ol className="supplement-follow-up-list ds-state-content">{unique.map(item=>{
+   const source=reports.get(materialKey(item));
+   // Web revision 1 is the initial report. Never renumber after paging or a late arrival.
+   const identifier=item.source_kind==='WEB'&&BigInt(item.revision)>1n?'网页补充 '+String(BigInt(item.revision)-1n)
+    :(item.source_kind==='WEB'?'网页补充':'企业微信补充')+' · 序号 '+item.revision;
    const selected=value.target!==null&&sameSupplementTarget(value.target,item),fieldId='supplement-note-'+item.source_ref.replace(':','-')+'-'+item.revision;
-   const note=selected?value.note:'',editable=canEdit&&(!hasInput||selected),canSubmit=editable&&selected&&Boolean(note.trim())&&Array.from(note).length<=2000;
-   return <li key={JSON.stringify([item.source_ref,item.revision])} data-supplement-source-ref={item.source_ref} data-supplement-revision={item.revision} data-follow-up-state={item.follow_up_state}>
-    <header><strong>{item.source_kind==='WEB'?'网页补充':'企业微信补充'}</strong><span>{item.follow_up_state==='PENDING'?'待跟进':'已跟进'}</span></header>
-    {item.resolution?<p>跟进依据：{item.resolution.basis==='RECORDED_DISPOSITION'?'明确记录处置':'已回复'} · {item.resolution.occurred_at}（北京时间）</p>:<HForm onSubmit={event=>{event.preventDefault();if(canSubmit)void submit(item);}}><HLabel htmlFor={fieldId}>处理情况（内部）</HLabel><p id={fieldId+'-audience'}>仅信息科可见；提交后明确标记本条补充已跟进。</p><HTextArea id={fieldId} name="disposition_note" aria-describedby={fieldId+'-audience'} disabled={!editable} value={note} onChange={event=>{setValue({target:{source_ref:item.source_ref,revision:item.revision},note:event.target.value});if(!locked){setState('idle');setMessage('');}}}/><HButton type="submit" data-action="record-supplement-disposition" isDisabled={!canSubmit} tone="secondary">保存并标记已跟进</HButton>{replySessions.length&&!bound&&!locked?<HButton type="button" data-action="reply-supplement" onClick={()=>{const entry=replySessions[0];if(entry)setBound({target:{source_ref:item.source_ref,revision:item.revision},entry});}} tone="secondary">通过已有会话回复本条补充</HButton>:null}</HForm>}
+   const note=selected?value.note:'',editable=canEdit&&(!principal.personal_read_enabled||Boolean(source))&&(!hasInput||selected),canSubmit=editable&&selected&&Boolean(note.trim())&&Array.from(note).length<=2000;
+   return <li key={materialKey(item)} data-supplement-source-ref={item.source_ref} data-supplement-revision={item.revision} data-follow-up-state={item.follow_up_state}>
+    <header><strong>{identifier}</strong><span>{item.follow_up_state==='PENDING'?'待跟进':'已跟进'}</span></header>
+    {source?<div className="supplement-source">
+      <time dateTime={source.at.replace(' ','T')+'+08:00'}>{source.at}（北京时间）</time>
+      <div dir="auto">{source.text?.trim()||'无文字说明，请核对原始材料。'}</div>
+    </div>:<p>当前记录中未找到这份材料，请先核对原文。{moreRecords?<HButton type="button" tone="secondary" isDisabled={fetchingRecords} onPress={onEarlier}>显示更早的记录</HButton>:null}</p>}
+    {item.resolution?<p>跟进依据：{item.resolution.basis==='RECORDED_DISPOSITION'?'明确记录处置':'已回复'} · {item.resolution.occurred_at}（北京时间）</p>:<HForm onSubmit={event=>{event.preventDefault();if(canSubmit)void submit(item);}}><HLabel htmlFor={fieldId}>处理情况（内部）</HLabel><p id={fieldId+'-audience'}>仅信息科可见。提交后只标记「{identifier}」。</p><HTextArea id={fieldId} name="disposition_note" aria-describedby={fieldId+'-audience'} disabled={!editable} value={note} onChange={event=>{setValue({target:{source_ref:item.source_ref,revision:item.revision},note:event.target.value});if(!locked){setState('idle');setMessage('');}}}/><HButton type="submit" data-action="record-supplement-disposition" isDisabled={!canSubmit} tone="secondary">保存并标记已跟进</HButton>{replySessions.length&&!bound&&!locked&&(!principal.personal_read_enabled||source)?<HButton type="button" data-action="reply-supplement" onClick={()=>{const entry=replySessions[0];if(entry)setBound({target:{source_ref:item.source_ref,revision:item.revision},entry});}} tone="secondary">通过已有会话回复本条补充</HButton>:null}</HForm>}
    </li>;
   })}</ol>{page.isSuccess&&!unique.length?<p>当前没有可见的补充材料。</p>:null}{page.hasNextPage?<HButton type="button" isDisabled={page.isFetchingNextPage||busy} onClick={()=>{void page.fetchNextPage();}} tone="secondary">加载更多补充</HButton>:null}{bound?<section data-supplement-bound-reply="" aria-label="精确补充回复">
    <p>请单独填写回复。内部处理情况不会自动填入回复。回复送达后，才会标记本条补充已跟进。</p>

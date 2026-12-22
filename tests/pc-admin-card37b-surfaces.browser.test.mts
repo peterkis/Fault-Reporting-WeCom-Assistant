@@ -302,6 +302,37 @@ test('37B R2 Ctrl K uses the owner-approved label on every shortcut surface',sui
   });
 }));
 
+test('S02 command panel searches the same visible ticket by title and by exact number',suite,()=>scene(async s=>{
+  const {b,id}=s;
+  const ticketNo=await number(s,id,'ticket');
+  await clickWorkbenchControl(b,'button.efficiency-entry');
+  const input=palette+' input[role=combobox]';
+  await b.waitFor(visible(input));
+  for(const text of ['待领取的打印机故障',ticketNo]){
+    await b.evaluate(query(input)+'.select()');
+    await b.command('Input.insertText',{text});
+    await b.waitFor(query(input)+'.value==='+JSON.stringify(text)+'&&'+query(palette+' [role=option] strong')+'?.textContent.startsWith('+JSON.stringify(ticketNo+' · ')+')');
+    assert.equal(await b.evaluate(query(palette)+'.querySelectorAll("[role=option]").length'),1);
+  }
+  await key(b,'Escape');
+}));
+
+test('S02 disabled search only filters shortcuts and never claims a ticket lookup missed',suite,()=>withScene(async({b})=>{
+  await record(b);
+  await key(b,'k',2);
+  const input=palette+' input[role=combobox]';
+  await b.waitFor(visible(input));
+  assert.equal(await b.evaluate(query(input)+'.placeholder'),'输入操作名称');
+  assert.equal(await b.evaluate(title(palette+' .efficiency-hint')),'工单检索未启用，此处只能查找快捷操作。');
+  await b.evaluate(query(input)+'.focus()');
+  await b.command('Input.insertText',{text:'打印机故障'});
+  await b.waitFor(title(palette+' .efficiency-status')+'==="没有匹配的快捷操作。"');
+  // Observe across the search debounce window. The disabled panel must never request ticket data.
+  await b.evaluate('new Promise(resolve=>setTimeout(resolve,300))');
+  assert.equal(await b.evaluate("window.b5log.calls.some(([,path])=>path==='/api/workbench/search')"),false);
+  await key(b,'Escape');
+}));
+
 test('37B R3 every menu item on the last pending card is fully visible and hit-testable',suite,()=>scene(async s=>{
   const {b}=s;
   await board(s,'board');

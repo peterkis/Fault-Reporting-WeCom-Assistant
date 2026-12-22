@@ -9,7 +9,7 @@ import type {YxxQuota} from './yxx-self-service-command.mjs';
 import type {YxxOrchestratorOptions} from './yxx-self-service-orchestrator.mjs';
 import type {ServiceCatalog} from './p2-007-service-catalog.mjs';
 import type {YxxH5Runtime,YxxH5RuntimeOptions} from './yxx-h5-runtime.mjs';
-export interface YxxSelfServiceExtensionOptions {h5Presentation?:ReturnType<typeof createYxxH5Static>|null;h5?:YxxH5RuntimeOptions|null;h5Runtime?:YxxH5Runtime|null;applicationMemberVerifier?:ApplicationMemberVerifier|null;h5EntryMemberVerifier?:ApplicationMemberVerifier|null;reporterFeedbackDraftRecoveryEnabled?:boolean;reporterFeedbackEnabled?:boolean;pool:PostgresPool;oauth:WeComOAuth;publicOrigin:string;reporterMemberEntry:unknown;identityMapping?:YxxIdentityMapping|null|undefined;reporterHmacSecret:string|undefined;profile?:Extract<YxxProfile,'MEMBER_SELF_SERVICE'|'FULL_SERVICE_LOOP'>;featureFlags?:Partial<YxxMemberFlags>|undefined;ruleEngine?:YxxOrchestratorOptions['ruleEngine'];realtimeProjector?:YxxOrchestratorOptions['realtimeProjector'];pollMilliseconds?:number|undefined;quota?:YxxQuota|undefined;serviceCatalog?:ServiceCatalog|null}
+export interface YxxSelfServiceExtensionOptions {supplementNotifications?:import('../../../contracts/workbench_app_notification_contracts.js').TicketAppNotificationOptions|null;h5Presentation?:ReturnType<typeof createYxxH5Static>|null;h5?:YxxH5RuntimeOptions|null;h5Runtime?:YxxH5Runtime|null;applicationMemberVerifier?:ApplicationMemberVerifier|null;h5EntryMemberVerifier?:ApplicationMemberVerifier|null;reporterFeedbackDraftRecoveryEnabled?:boolean;reporterFeedbackEnabled?:boolean;pool:PostgresPool;oauth:WeComOAuth;publicOrigin:string;reporterMemberEntry:unknown;identityMapping?:YxxIdentityMapping|null|undefined;reporterHmacSecret:string|undefined;profile?:Extract<YxxProfile,'MEMBER_SELF_SERVICE'|'FULL_SERVICE_LOOP'>;featureFlags?:Partial<YxxMemberFlags>|undefined;ruleEngine?:YxxOrchestratorOptions['ruleEngine'];realtimeProjector?:YxxOrchestratorOptions['realtimeProjector'];pollMilliseconds?:number|undefined;quota?:YxxQuota|undefined;serviceCatalog?:ServiceCatalog|null}
 import { createHmac } from 'node:crypto';
 import {createYxxSelfServiceFeedback} from './yxx-self-service-feedback.mjs';
 import { createYxxMemberAuthorizer } from './p2-g2-yixiaoxiu-authorizer.mjs';
@@ -42,7 +42,7 @@ export function resolveYxxServiceCatalog(selected:ServiceCatalog|null|undefined,
   try{return loadServiceCatalog();}catch{return null;}
 }
 
-export function createYxxSelfServiceExtension({ pool, oauth, publicOrigin, reporterMemberEntry,
+export function createYxxSelfServiceExtension({ pool, supplementNotifications=null, oauth, publicOrigin, reporterMemberEntry,
   identityMapping, reporterHmacSecret, applicationMemberVerifier=null,h5EntryMemberVerifier=null, profile = 'MEMBER_SELF_SERVICE', featureFlags = {},
   ruleEngine, realtimeProjector, pollMilliseconds = 5000, quota = Object.assign(async () => true, {localOnly:true as const}), serviceCatalog, reporterFeedbackEnabled=false,reporterFeedbackDraftRecoveryEnabled=false,h5=null,h5Runtime=null,h5Presentation=null }:YxxSelfServiceExtensionOptions & {reporterFeedbackEnabled?:boolean}={} as YxxSelfServiceExtensionOptions) {
   if(typeof reporterFeedbackEnabled!=='boolean'||typeof reporterFeedbackDraftRecoveryEnabled!=='boolean'||reporterFeedbackDraftRecoveryEnabled&&!reporterFeedbackEnabled)failYxx('CONFIG_INVALID');
@@ -78,7 +78,7 @@ export function createYxxSelfServiceExtension({ pool, oauth, publicOrigin, repor
     if(!oauth.enabled||typeof oauth.enableH5Session!=='function')failYxx('CONFIG_INVALID');
     oauth.enableH5Session();
   }
-  const store = createYxxSelfServiceStore({ pool, scopeSecret: reporterHmacSecret,h5Enabled:h5Extension.enabled,onBindMedia:h5Extension.media?.claimInTransaction??null });
+  const store = createYxxSelfServiceStore({ pool, supplementNotifications, scopeSecret: reporterHmacSecret,h5Enabled:h5Extension.enabled,onBindMedia:h5Extension.media?.claimInTransaction??null });
   const feedbackStore=reporterFeedbackEnabled?createYxxSelfServiceFeedback({pool,scopeSecret:reporterHmacSecret}):null;
   const command = createYxxMemberCommandContext({ store, feedbackStore,h5Lifecycle:h5Extension.lifecycle, profile, flags: featureFlags, authenticate,
     recheck: Object.assign(({ request }:{request:IncomingMessage}) => recheck(request), { localOnly: true as const }),

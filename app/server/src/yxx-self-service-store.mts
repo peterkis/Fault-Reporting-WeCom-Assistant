@@ -17,7 +17,9 @@ import type {BoundApplicationRecipient} from './yxx-application-member-auth.mjs'
 import {boundApplicationRecipient,applicationRecipientProof} from './yxx-application-member-auth.mjs';
 export interface YxxStoreCommand {notificationRecipient?:BoundApplicationRecipient;scope:YxxStoreScope;input:unknown;kind?:'SUBMIT'|'SUPPLEMENT';requestRef?:string|null|undefined;transaction?:PostgresTransaction;onNewCommand?:((input:YxxCommandHookInput)=>Promise<boolean>)|null;onBeforeCommit?:((input:YxxCommandHookInput)=>Promise<boolean>)|null}
 export interface YxxStoreRead<Member extends string=string> {scope:YxxStoreScope<Member>;requestRef?:string|undefined;limit?:number|undefined;cursor?:string|null;after?:string|null;before?:string|null}
-export interface YxxStoreOptions {pool:PostgresPool;scopeSecret?:string;now?:()=>string;retentionMs?:number;h5Enabled?:boolean;onBindMedia?:((input:YxxBindMediaInput)=>Promise<void>)|null}
+import {projectSupplementNotification} from './workbench-supplement-notifications.mjs';
+import type {TicketAppNotificationOptions} from '../../../contracts/workbench_app_notification_contracts.js';
+export interface YxxStoreOptions {supplementNotifications?:TicketAppNotificationOptions|null;pool:PostgresPool;scopeSecret?:string;now?:()=>string;retentionMs?:number;h5Enabled?:boolean;onBindMedia?:((input:YxxBindMediaInput)=>Promise<void>)|null}
 export type YxxSelfServiceStore = ReturnType<typeof createYxxSelfServiceStore>;
 type RawObject = Record<string,unknown>;
 interface TicketSummaryRow {ticket_no:string|null;ticket_status:TicketStatus|null;ticket_updated_at:string|null;updated_at?:string;status?:string}
@@ -92,7 +94,13 @@ function timelineItem(row:Pick<TimelineRow,'event_type'|'payload'|'occurred_at'|
     const eventType=row.event_type==='ticket.created'?'TICKET_CREATED':'TICKET_UPDATED';
     const ticket=row.ticket_no?{ticket_no:row.ticket_no,status:row.ticket_status,updated_at:String(row.ticket_updated_at)}:null;
     const completion=row.payload?.staff_completion_summary;
-    const summary=typeof completion==='string'&&completion.trim()&&completion.length<=500?'工作人员已完成本轮处理：'+completion:eventType==='TICKET_CREATED'?'工单已创建':'工单状态已更新';
+    // These updates can share the same new_status as a start or even leave it unchanged.
+    // Only constant public descriptions are projected here, never the waiting reason or note.
+    const summary=typeof completion==='string'&&completion.trim()&&completion.length<=500?'工作人员已完成本轮处理：'+completion
+      :eventType==='TICKET_CREATED'?'工单已创建'
+      :row.event_type==='ticket.resumed'?'已恢复处理'
+      :row.event_type==='ticket.information_added'?'工单资料已更新'
+      :'工单状态已更新';
     return {event_type:eventType,occurred_at:String(row.occurred_at),occurred_epoch_ms:localEpoch(row.occurred_at),summary,ticket};
   }
   const terminalStatus=row.payload?.new_status;
@@ -127,7 +135,7 @@ function ordinalState(base:number,ranges:[number,number][]|undefined,rows:number
 }
 function expandOrdinalRanges(ranges:[number,number][]|undefined){const values=[];for(const [start,end] of ranges??[])for(let ordinal=start;ordinal<=end;ordinal+=1)values.push(ordinal);return values;}
 
-export function createYxxSelfServiceStore({pool,scopeSecret='yxx-self-service-cursor-secret',now=()=>String(Date.now()),retentionMs=30*24*60*60*1000,h5Enabled=false,onBindMedia=null}:YxxStoreOptions={} as YxxStoreOptions){
+export function createYxxSelfServiceStore({pool,supplementNotifications=null,scopeSecret='yxx-self-service-cursor-secret',now=()=>String(Date.now()),retentionMs=30*24*60*60*1000,h5Enabled=false,onBindMedia=null}:YxxStoreOptions={} as YxxStoreOptions){
   if(!pool?.connect||typeof scopeSecret!=='string'||Buffer.byteLength(scopeSecret)<16)throw new TypeError('YXX_STORE_CONFIG_INVALID');
   const commandScope=(scope:YxxStoreScope)=>ensureHash(scope.scopeHash??scope.canonical_reporter_binding);
   const stamp=()=>stampP2016(now);
@@ -221,6 +229,7 @@ export function createYxxSelfServiceStore({pool,scopeSecret='yxx-self-service-cu
       await tx.query(`INSERT INTO intake.service_intake_event(event_type,intake_id,aggregate_version,event_ordinal,occurred_at,trace_id,payload)
         VALUES('intake.web_supplement_added',$1::uuid,$2,$3,$4::timestamp without time zone,$5,$6::jsonb)`,[intakeId,aggregateVersion,eventCount, current.local,receiptId,JSON.stringify({source_kind:'WEB_REQUEST',input_revision:String(revision)})]);
       const receipt:YxxCommandReceipt={client_command_id:value.client_command_id,status:'ACCEPTED',request_ref:requestRefValue as string,intake_no:row.intake_no,accepted_revision:String(revision),accepted_at:current.local,accepted_epoch_ms:current.epoch};
+      if(supplementNotifications?.enabled)await projectSupplementNotification(tx,supplementNotifications,'SUPPLEMENT_RECEIVED',submissionId);
       await beforeCommit({scope,value,kind,transaction:tx,replayed:false,receipt});await stillRetained();
       return {replayed:false,receipt};
   }

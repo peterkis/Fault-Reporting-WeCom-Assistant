@@ -2,11 +2,13 @@ import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mj
 import type {TicketAppNotificationOptions} from '../../../contracts/workbench_app_notification_contracts.js';
 import type {WeComAccessTokenProvider} from './p2-g2-wecom-oauth-provider.mjs';
 import type {CommunicationSenderResult} from './p2-004-communication-sender-port.mjs';
+import {supplementNode,currentSupplementDelivery} from './workbench-supplement-notifications.mjs';
+import {convertWorkbenchBotUserId} from './human-workbench-bot-member-admission.mjs';
 import {isDeepStrictEqual} from 'node:util';
 import {FIRST_HANDLING_EVENT_SQL} from './mvp-notification-policy.mjs';
 import {createCommunicationSenderPort,communicationPreSendCheck} from './p2-004-communication-sender-port.mjs';
 import {normalizeAppNotificationOptions,resolveOriginalAppTarget,readOriginalAppNotificationSource,qualifyOriginalAppTarget} from './workbench-app-notification-target.mjs';
-import {buildP2016TemplateCard} from './p2-016-template-card-builder.mjs';
+import {buildP2016TemplateCard,reporterCardLinkP2016} from './p2-016-template-card-builder.mjs';
 import {exactP2016,localP2016,textHashP2016,versionP2016,transactionP2016} from './p2-016-domain-contracts.mjs';
 
 export interface WorkbenchAppNotificationSenderOptions {
@@ -35,12 +37,69 @@ async function sdkReply(response:Response,signal:AbortSignal):Promise<unknown>{
 export function createWorkbenchAppNotificationSender({pool,notifications,agentId,accessTokenProvider,applicationMemberVerifier=null,enabled=false,fetchImpl=fetch,origin,allowedHosts,allowLocalHttp=false}:WorkbenchAppNotificationSenderOptions){
  const app=normalizeAppNotificationOptions(notifications);
  if(typeof enabled!=='boolean'||!app||!Number.isSafeInteger(agentId)||agentId<1||String(agentId)!==app.authority.sourceAppScope||typeof accessTokenProvider!=='function'||typeof fetchImpl!=='function')throw TypeError('APP_NOTIFICATION_CONFIGURATION_INVALID');
+ async function send(token:string,body:unknown,signal:AbortSignal):Promise<CommunicationSenderResult>{
+  try{
+   const endpoint=new URL('https://qyapi.weixin.qq.com/cgi-bin/message/send');endpoint.searchParams.set('access_token',token);
+   const receipt=exactP2016(await sdkReply(await sdkDeadline(fetchImpl(endpoint,{method:'POST',redirect:'error',signal,headers:{'content-type':'application/json'},body:JSON.stringify(body)}),signal),signal),['errcode','errmsg','msgid','invaliduser','invalidparty','invalidtag','unlicenseduser','response_code'],['errcode']);
+   if(receipt.errcode!==0||['invaliduser','invalidparty','invalidtag','unlicenseduser'].some(key=>receipt[key]!==undefined&&receipt[key]!==''))return unknown();
+   if(typeof receipt.msgid!=='string'||!receipt.msgid.trim()||receipt.msgid.length>512||/[\u0000-\u001f\u007f]/u.test(receipt.msgid))return unknown();
+   return {outcome:'ACKNOWLEDGED',provider_message_id:'app_ack_'+textHashP2016(receipt.msgid).slice(0,32),error_code:null,retryable:false};
+  }catch{return unknown();}
+ }
  return createCommunicationSenderPort(async request=>{
   if(!enabled||!app.enabled)return reject('APP_NOTIFICATION_DISABLED');
   if(request.provider!=='WECOM_APP'||request.channel_account_id!==app.authority.channelAccountId||request.target_type!=='PERSON'||!singleMember(request.target_id)||request.message.message_type!=='template_card')return reject('APP_NOTIFICATION_TARGET_INVALID');
   if(request.signal.aborted)return reject('APP_NOTIFICATION_ABORTED_BEFORE_SEND');
   const preparationSignal=AbortSignal.any([request.signal,AbortSignal.timeout(4000)]);
   const check=<T,>(operation:()=>Promise<T>)=>communicationPreSendCheck(operation,preparationSignal);
+  const node=supplementNode(request.message.content);
+  if(node){
+   if(!applicationMemberVerifier)return reject('APP_NOTIFICATION_RECIPIENT_UNQUALIFIED');
+   const first=await check(()=>currentSupplementDelivery(pool,app,request,node)).catch(()=>undefined);
+   if(first===undefined)return reject('APP_NOTIFICATION_BINDING_UNAVAILABLE',true);
+   if(!first)return reject('APP_NOTIFICATION_NOT_AUTHORIZED');
+   const signal=AbortSignal.any([request.signal,AbortSignal.timeout(5000)]);
+   let token:string,recipient:string;
+   try{
+    const credential=await check(()=>accessTokenProvider({signal:preparationSignal}));
+    if(typeof credential!=='string'||!credential||credential.length>4096||/[\r\n]/u.test(credential))return qualificationUnavailable();
+    token=credential;
+    const member=async(id:string,native=false)=>{
+     const open=native?id:await check(()=>convertWorkbenchBotUserId({sender:id,token,accessTokenProvider,fetchImpl,signal:preparationSignal}));
+     if(!singleMember(open))return null;
+     const verified=await check(()=>applicationMemberVerifier(open,preparationSignal));
+     return verified?.openUserId===open?open:null;
+    };
+    const staff=await member(first.employee);
+    if(!staff)return reject('APP_NOTIFICATION_RECIPIENT_UNQUALIFIED');
+    const to=node==='SUPPLEMENT_RECEIVED'?staff:await member(request.target_id,first.reporterNative);
+    if(!to)return reject('APP_NOTIFICATION_RECIPIENT_UNQUALIFIED');
+    recipient=to;
+   }catch{return qualificationUnavailable();}
+   // No network calls under locks. Both the producing actor and the destination
+   // must still match after every potentially slow member conversion.
+   const final=await check(()=>transactionP2016(pool,async tx=>{
+    await tx.query("SET LOCAL statement_timeout='2000ms'");await tx.query("SET LOCAL lock_timeout='1500ms'");
+    return currentSupplementDelivery(tx,app,request,node,first);
+   })).catch(()=>undefined);
+   if(final===undefined||preparationSignal.aborted)return reject('APP_NOTIFICATION_BINDING_UNAVAILABLE',true);
+   // A later supplement can extend retention. Compare identities, not a rolling deadline.
+   if(!final||!isDeepStrictEqual(first.content,final.content)||first.reporterNative!==final.reporterNative
+      ||first.suffix!==final.suffix||BigInt(final.expires)<=BigInt(Date.now()))return reject('APP_NOTIFICATION_NOT_AUTHORIZED');
+   const waiting=node==='WAITING_REQUESTER';
+   let url:string;
+   try{
+    const trusted=reporterCardLinkP2016({origin,allowedHosts,allowLocalHttp,linkMode:'MEMBER_REQUIRED',publicRef:final.requestRef});
+    url=new URL(waiting?'/wecom/yixiaoxiu/reports/'+final.requestRef:'/workbench/app/',trusted).href;
+   }catch{return reject('APP_NOTIFICATION_CARD_INVALID');}
+   return send(token,{touser:recipient,msgtype:'template_card',agentid:agentId,template_card:{
+    card_type:'text_notice',main_title:{title:waiting?'你的工单需要补充信息':'报修人补充了新信息'},
+    emphasis_content:{title:final.suffix,desc:'工单尾号'},
+    sub_title_text:waiting?'请打开原工单，按与工程师沟通的内容补充信息。':'请在工作台查看并跟进这张工单的新材料。',
+    jump_list:[{type:1,title:waiting?'去补充信息':'打开工作台',url}],card_action:{type:1,url},
+    task_id:'delivery_'+request.delivery_id.replaceAll('-','')
+   }},signal);
+  }
   const readBasis=(transaction:PostgresTransaction=pool,lock=false)=>transaction.query<Basis>(`SELECT c.source_intake_id::text,r.node,t.ticket_no,e.new_status AS status,e.created_at,e.aggregate_version AS version,
     ref.public_ref,m.content,b.recipient_binding_hash,CASE WHEN r.node='STAFF_COMPLETED' THEN e.external_note ELSE NULL END AS external_summary
     FROM communication.delivery d JOIN communication.outbox o ON o.id=d.outbox_id JOIN communication.message m ON m.id=o.message_id
@@ -114,12 +173,6 @@ export function createWorkbenchAppNotificationSender({pool,notifications,agentId
    if(preparationSignal.aborted)return reject('APP_NOTIFICATION_BINDING_UNAVAILABLE',true);
    if(BigInt(original.source.retention_epoch)<=BigInt(Date.now()))return reject('APP_NOTIFICATION_NOT_AUTHORIZED');
   }catch{return reject('APP_NOTIFICATION_CARD_INVALID');}
-  try{
-   const endpoint=new URL('https://qyapi.weixin.qq.com/cgi-bin/message/send');endpoint.searchParams.set('access_token',token);
-   const receipt=exactP2016(await sdkReply(await sdkDeadline(fetchImpl(endpoint,{method:'POST',redirect:'error',signal,headers:{'content-type':'application/json'},body:JSON.stringify(body)}),signal),signal),['errcode','errmsg','msgid','invaliduser','invalidparty','invalidtag','unlicenseduser','response_code'],['errcode']);
-   if(receipt.errcode!==0||['invaliduser','invalidparty','invalidtag','unlicenseduser'].some(key=>receipt[key]!==undefined&&receipt[key]!==''))return unknown();
-   if(typeof receipt.msgid!=='string'||!receipt.msgid.trim()||receipt.msgid.length>512||/[\u0000-\u001f\u007f]/u.test(receipt.msgid))return unknown();
-   return {outcome:'ACKNOWLEDGED',provider_message_id:'app_ack_'+textHashP2016(receipt.msgid).slice(0,32),error_code:null,retryable:false};
-  }catch{return unknown();}
+  return send(token,body,signal);
  });
 }

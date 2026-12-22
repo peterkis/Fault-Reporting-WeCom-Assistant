@@ -94,6 +94,31 @@ test('related scope and explicit follow default off and are admitted only by the
  for(const value of ['true',1,null]){writeFileSync(f.file,JSON.stringify({...f.settings,workbenchFollowEnabled:value}));assert.throws(read,/workbenchFollowEnabled/u);}
 }));
 
+test('human-v1 selects employee search only in APP, accepts explicit rollback and rejects non-booleans',()=>fixture(f=>{
+ const read=()=>{const c=readHumanWorkbenchConfiguration(f.env,{isolatedBoundaries:true});assert.ok(c.enabled);return c;};
+ const original=read();
+ assert.equal(original.settings.workbenchSearchEnabled,true);
+ for(const value of [false,true]){
+  f.settings.workbenchSearchEnabled=value;f.save();
+  const c=read(),app=workbenchRoleEnvironment(c,'APP');
+  assert.equal(readWorkbenchRoleSettings('APP',app).workbenchSearchEnabled,value);
+  for(const role of ['WORKER','GATEWAY'] as const){
+   const env=workbenchRoleEnvironment(c,role);
+   const settings=JSON.parse(env.WORKBENCH_ROLE_SETTINGS??'{}');
+   assert.equal(Object.hasOwn(settings,'workbenchSearchEnabled'),false);
+   env.WORKBENCH_ROLE_SETTINGS=JSON.stringify({...settings,workbenchSearchEnabled:value});
+   assert.throws(()=>role==='WORKER'?readWorkbenchWorkerSettings(env):readWorkbenchRoleSettings(role,env),/WORKBENCH_ROLE_SETTINGS|workbenchSearchEnabled/u);
+  }
+ }
+ const env=workbenchRoleEnvironment(original,'APP'),app=JSON.parse(env.WORKBENCH_ROLE_SETTINGS??'{}');
+ for(const value of ['true',1,null]){
+  writeFileSync(f.file,JSON.stringify({...f.settings,workbenchSearchEnabled:value}));
+  assert.throws(read,/workbenchSearchEnabled/u);
+  env.WORKBENCH_ROLE_SETTINGS=JSON.stringify({...app,workbenchSearchEnabled:value});
+  assert.throws(()=>readWorkbenchRoleSettings('APP',env),/workbenchSearchEnabled/u);
+ }
+}));
+
 test('reporter profiles are default off and only their enabled Worker receives the narrow read capability',async()=>fixture(f=>{
  const read=()=>{const c=readHumanWorkbenchConfiguration(f.env,{isolatedBoundaries:true});assert.ok(c.enabled);return c;};
  assert.equal(read().settings.workbenchReporterProfilesEnabled,false);

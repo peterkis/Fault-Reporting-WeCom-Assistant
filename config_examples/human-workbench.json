@@ -6,6 +6,7 @@
   "workbenchActorAvatarsEnabled": false,
   "workbenchActorAvatarRootRef": null,
   "workbenchFollowEnabled": false,
+  "workbenchSearchEnabled": true,
   "workbenchReporterProfilesEnabled": false,
   "reporterOrigin": "https://reporter.example.invalid",
   "listenPort": 43166,

@@ -1,3 +1,4 @@
+import {ticketDeliveryBindingsSql} from './workbench-supplement-notifications.mjs';
 import type { PostgresPool } from './platform/postgres-pool.mjs';
 import type { P2016TicketQuery } from './p2-016-ticket-query.mjs';
 interface DeliveryOptions { pool: PostgresPool; query: Pick<P2016TicketQuery, 'authorizedTicket'>; enabled?: boolean; externalSendEnabled?: boolean }
@@ -22,7 +23,7 @@ export function createP2016DeliveryControl({pool,query,enabled=false,externalSen
         ticket_id:uuidP2016(ticketId),delivery_id:uuidP2016(deliveryId),action:'DELIVERY_'+action.toUpperCase()};
       return ledger.execute({command,authorize:async transaction=>{
         const c=await query.authorizedTicket({authContext,ticketId,transaction});
-        const binding=await transaction.query('SELECT 1 FROM communication.ticket_notification_binding WHERE ticket_id=$1::uuid AND delivery_id=$2::uuid',[command.ticket_id,command.delivery_id]);
+        const binding=await transaction.query(`SELECT 1 FROM ${ticketDeliveryBindingsSql} binding WHERE ticket_id=$1::uuid AND delivery_id=$2::uuid`,[command.ticket_id,command.delivery_id]);
         if(!binding.rowCount)failP2016('NOT_FOUND',404);
         if(action==='reconcile'?!c.principal.roles.includes('ADMIN'):!c.principal.roles.some(r=>['ADMIN','DISPATCHER'].includes(r))&&c.ticket.assignee_id!==c.principal.principal_id)failP2016('FORBIDDEN',403);
         return c;

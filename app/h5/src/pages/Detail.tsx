@@ -10,7 +10,7 @@ import {useCommand,useCommandActions,useCommandSnapshot} from '../hooks/useComma
 import {detailReceipt} from '../hooks/detail-command-receipt';
 import {copyText,formatDate,safePhone,safeAvatarURL,safeMemberLink} from '../lib/utils';
 import {reportState,reportTone} from '../lib/report';
-import {latestFirst,reporterClosureNote,timelinePresentations} from '../lib/timeline';
+import {latestFirst,reporterClosureNote,timelineRows} from '../lib/timeline';
 import {Icon} from '../components/Icon';
 import {Material,MaterialsProvider} from '../components/Materials';
 import {ErrorPanel,Loading,RecoveryNotice} from '../components/Common';
@@ -29,7 +29,7 @@ const Overview=memo(function Overview({value}:{value:RequestDetail}){
 });
 const Handler=memo(function Handler({handler}:{handler:RequestDetail['h5']['handler']}){
  const {t}=useTranslation(),phone=safePhone(handler?.phone),chat=safeMemberLink(handler?.chat_url);
- return <Card className="handler-card"><CardHeader><CardTitle>{t('team')}</CardTitle></CardHeader><CardContent><div className="handler-profile"><Avatar src={safeAvatarURL(handler?.avatar_url)} fallback={handler?.name?.slice(0,1)||'修'} alt={handler?.name||t('team')}/><div><strong>{handler?.name?t('engineer',{name:handler.name}):t('handlerUnknown')}</strong>{handler?.team_name&&<p>{handler.team_name}</p>}</div></div>{(phone||chat)&&<div className="handler-contact-actions">{phone&&<ButtonLink variant="outline" href={phone}><Icon name="call" data-icon="inline-start"/>{t('callEngineer')}</ButtonLink>}{chat&&<ButtonLink variant="secondary" href={chat}><Icon name="chat" data-icon="inline-start"/>{t('contactEngineer')}</ButtonLink>}</div>}</CardContent></Card>;
+ return <Card className="handler-card"><CardHeader><CardTitle>{t('team')}</CardTitle></CardHeader><CardContent><div className="handler-profile"><Avatar src={safeAvatarURL(handler?.avatar_url)} fallback={handler?.name?.slice(0,1)||'修'} alt={handler?.name||t('team')}/><div><strong>{handler?.name?t('engineer',{name:handler.name}):handler?.team_name||t('handlerUnknown')}</strong>{handler?.name&&handler.team_name&&<p>{handler.team_name}</p>}</div></div>{(phone||chat)&&<div className="handler-contact-actions">{phone&&<ButtonLink variant="outline" href={phone}><Icon name="call" data-icon="inline-start"/>{t('callEngineer')}</ButtonLink>}{chat&&<ButtonLink variant="secondary" href={chat}><Icon name="chat" data-icon="inline-start"/>{t('contactEngineer')}</ButtonLink>}</div>}</CardContent></Card>;
 });
 const Materials=memo(function Materials({media,requestRef}:{media:RequestDetail['h5']['media'];requestRef:string}){
  const {t}=useTranslation();if(!media.length)return null;
@@ -42,16 +42,60 @@ const DetailTimeline=memo(function DetailTimeline({requestRef,progress,state,clo
  const timeline=useInfiniteQuery(timelineOptions(session.recovery_scope,requestRef));
  const section=useQuery({queryKey:queryKeys.timelineSection(session.recovery_scope,requestRef),queryFn:skipToken});
  const events=useMemo(()=>latestFirst(timeline.data?.pages.flatMap(page=>page.items)??[]),[timeline.data]);
- const presentations=useMemo(()=>timelinePresentations(events,state==='dismissed'?closureNote:null,!timeline.hasNextPage),[events,state,closureNote,timeline.hasNextPage]);
+ const rows=useMemo(()=>timelineRows(events,state==='dismissed'?closureNote:null,!timeline.hasNextPage),[events,state,closureNote,timeline.hasNextPage]);
  const unavailable=section.data==='UNAVAILABLE'&&!timeline.data;
- return <Card className="progress-card"><CardHeader><CardTitle>{t('progress')}</CardTitle>{progress?.estimated_epoch_ms&&['queued','processing','reopened'].includes(state)&&<Badge variant="blue">{t('estimated',{time:formatDate(progress.estimated_epoch_ms,i18n.language)})}</Badge>}</CardHeader><CardContent>{unavailable?<ErrorPanel error={new ApiError(503,'YXX_UNAVAILABLE')} retry={retry}/>:timeline.isPending?<Loading/>:timeline.isError?<ErrorPanel error={timeline.error} retry={retry}/>:events.length||progress?<ol className="timeline">{progress&&<li className="timeline-public-progress"><span className="timeline-icon"><Icon name="build"/></span><div><div className="timeline-top"><strong className="selectable">{t('publicProgress')}</strong><time>{formatDate(progress.updated_epoch_ms,i18n.language,true)}</time></div><div className="public-progress"><p className="selectable">{progress.summary}</p></div></div></li>}{events.map((event,index)=>{const presentation=presentations[index]??{titleKey:null,summary:event.summary},title=presentation.titleKey?t(presentation.titleKey):presentation.summary,narrative=presentation.summaryKey?t(presentation.summaryKey):presentation.summary;return <li key={event.event_type+event.occurred_epoch_ms+index}>{presentation.titleKey==='eventDismissed'?<span className="timeline-icon timeline-icon-dismissed"><span aria-hidden="true" className="status-icon-dismissed" data-h5-status-icon="dismissed"/></span>:<span className="timeline-icon"><Icon name={index===0&&!progress?'build':'check'}/></span>}<div><div className="timeline-top"><strong className="selectable">{title}</strong><time>{formatDate(event.occurred_epoch_ms,i18n.language,true)}</time></div>{narrative&&narrative!==title&&<p className="timeline-narrative selectable">{narrative}</p>}</div></li>;})}</ol>:<p className="muted">{t('noProgress')}</p>}{timeline.hasNextPage&&<Button variant="link" disabled={timeline.isFetchingNextPage} onClick={()=>void timeline.fetchNextPage()}>{t('more')}</Button>}</CardContent></Card>;
+ return <Card className="progress-card">
+  <CardHeader>
+   <CardTitle>{t('progress')}</CardTitle>
+   {progress?.estimated_epoch_ms&&['queued','processing','reopened'].includes(state)
+    ?<Badge variant="blue">{t('estimated',{time:formatDate(progress.estimated_epoch_ms,i18n.language)})}</Badge>
+    :rows.length>1&&<CardDescription>{t('ticketLatestFirst')}</CardDescription>}
+  </CardHeader>
+  <CardContent>
+   {unavailable?<ErrorPanel error={new ApiError(503,'YXX_UNAVAILABLE')} retry={retry}/>
+    :timeline.isPending?<Loading/>
+    :timeline.isError?<ErrorPanel error={timeline.error} retry={retry}/>
+    :rows.length||progress?<ol className="timeline">
+     {progress&&<li className="timeline-public-progress"><span className="timeline-icon"><Icon name="build"/></span>
+      <div><div className="timeline-top"><strong className="selectable">{t('publicProgress')}</strong><time>{formatDate(progress.updated_epoch_ms,i18n.language)}</time></div>
+       <div className="public-progress"><p className="selectable">{progress.summary}</p></div>
+      </div>
+     </li>}
+     {rows.map(({event,titleKey,summary,summaryKey,icon,round,supplement},index)=>{
+      const title=supplement?t('eventSupplementNumber',{count:supplement}):round?t('eventRoundCompleted',{count:round}):titleKey?t(titleKey):summary;
+      const narrative=summaryKey?t(summaryKey):summary;
+      const sameDay=rows[index-1]?.event.occurred_at.slice(0,10)===event.occurred_at.slice(0,10);
+      return <li key={event.event_type+event.occurred_epoch_ms+index} data-stage={titleKey}>
+       {titleKey==='eventDismissed'
+        ?<span className="timeline-icon timeline-icon-dismissed"><span aria-hidden="true" className="status-icon-dismissed" data-h5-status-icon="dismissed"/></span>
+        :<span className="timeline-icon"><Icon name={icon}/></span>}
+       <div>
+        <div className="timeline-top"><strong className="selectable">{title}</strong><time dateTime={event.occurred_at.replace(' ','T')+'+08:00'}>{formatDate(event.occurred_epoch_ms,i18n.language,sameDay)}</time></div>
+        {narrative&&narrative!==title&&<p className="timeline-narrative selectable">{narrative}</p>}
+       </div>
+      </li>;
+     })}
+    </ol>:<p className="muted">{t('noProgress')}</p>}
+   {timeline.hasNextPage&&<Button variant="link" disabled={timeline.isFetchingNextPage} onClick={()=>void timeline.fetchNextPage()}>{t('more')}</Button>}
+  </CardContent>
+ </Card>;
 });
 const Supplements=memo(function Supplements({value,requestRef}:{value:RequestDetail;requestRef:string}){
  const {t}=useTranslation(),session=useIdentity();
  const supplements=useInfiniteQuery({...supplementsOptions(session.recovery_scope,requestRef),initialData:()=>firstPage<H5SupplementPage>({items:value.supplements,next_cursor:value.supplements_cursor??null})});
  const items=useMemo(()=>supplements.data.pages.flatMap(page=>page.items).filter(item=>item.text),[supplements.data]);
  if(!items.length&&!supplements.hasNextPage)return null;
- return <Card className="supplements-card"><CardHeader><CardTitle>{t('supplement')}</CardTitle></CardHeader><CardContent>{items.map(item=><p key={item.input_revision} className="selectable">{item.text}</p>)}{supplements.isError&&<ErrorPanel error={supplements.error} retry={()=>void supplements.fetchNextPage()}/>} {supplements.hasNextPage&&<Button variant="link" disabled={supplements.isFetchingNextPage} onClick={()=>void supplements.fetchNextPage()}>{t('more')}</Button>}</CardContent></Card>;
+ return <Card className="supplements-card"><CardHeader><CardTitle>{t('supplement')}</CardTitle></CardHeader>
+  <CardContent>
+   <ol className="supplement-history">{items.map(item=><li key={item.input_revision}>
+    <strong>{/^[1-9][0-9]{0,18}$/u.test(item.input_revision)&&item.input_revision!=='1'
+     ?t('supplementNumber',{count:String(BigInt(item.input_revision)-1n)}):t('supplement')}</strong>
+    <p className="selectable">{item.text}</p>
+   </li>)}</ol>
+   {supplements.isError&&<ErrorPanel error={supplements.error} retry={()=>void supplements.fetchNextPage()}/>}
+   {supplements.hasNextPage&&<Button variant="link" disabled={supplements.isFetchingNextPage} onClick={()=>void supplements.fetchNextPage()}>{t('more')}</Button>}
+  </CardContent>
+ </Card>;
 });
 const Evaluation=memo(function Evaluation({evaluation}:{evaluation:RequestDetail['h5']['evaluation']}){const {t}=useTranslation();return evaluation.rating!==null?<div className="evaluation-done"><Icon name="verified"/><strong>{t('alreadyEvaluated')}</strong><span role="img" aria-label={t('rating',{count:evaluation.rating})}><span aria-hidden="true">{'★'.repeat(evaluation.rating)}</span></span>{evaluation.comment&&<p>{evaluation.comment}</p>}</div>:null;});
 function detailActionVisibility(value:RequestDetail,canUrge:boolean){
@@ -82,5 +126,6 @@ export default function Detail(){
  if(detail.isPending)return <Loading/>;
  if(detail.isError)return <div className="detail-page"><ErrorPanel error={detail.error} retry={()=>void refreshRequest(client,session.recovery_scope,requestRef).catch(()=>undefined)}/></div>;
  const value=detail.data,state=reportState(value),visible=detailActionVisibility(value,session.h5.can_urge),hasActionBar=Object.values(visible).some(Boolean);
- return <div className={'detail-page'+(hasActionBar?' has-action-bar':'')}><Overview key={value.ticket?.ticket_no||value.intake_no} value={value}/>{(state!=='dismissed'||value.h5.handler?.name)&&<Handler handler={value.h5.handler}/>}<Materials media={value.h5.media} requestRef={requestRef}/><DetailTimeline requestRef={requestRef} progress={value.h5.public_progress} state={state} closureNote={reporterClosureNote(value.closure_text)}/>{value.safe_clarification&&<Card><CardContent><p className="selectable">{value.safe_clarification}</p></CardContent></Card>}<Supplements value={value} requestRef={requestRef}/><DetailActions value={value} requestRef={requestRef} visible={visible}/><ManualRefresh requestRef={requestRef}/></div>;
+ const showHandler=value.h5.handler?.name||(state!=='dismissed'&&value.h5.handler?.team_name)||state==='queued'||state==='reopened';
+ return <div className={'detail-page'+(hasActionBar?' has-action-bar':'')}><Overview key={value.ticket?.ticket_no||value.intake_no} value={value}/>{showHandler&&<Handler handler={value.h5.handler}/>}<Materials media={value.h5.media} requestRef={requestRef}/><DetailTimeline requestRef={requestRef} progress={value.h5.public_progress} state={state} closureNote={reporterClosureNote(value.closure_text)}/>{value.safe_clarification&&<Card><CardContent><p className="selectable">{value.safe_clarification}</p></CardContent></Card>}<Supplements value={value} requestRef={requestRef}/><DetailActions value={value} requestRef={requestRef} visible={visible}/><ManualRefresh requestRef={requestRef}/></div>;
 }

@@ -265,6 +265,11 @@ test('SS-005 lists owned Web roots and legacy Bot Tickets with bound cursors and
       input: { schema_version: 1, client_command_id: randomUUID(), expected_input_revision: '2', text: '进行中的网页补充' } });
     assert.equal((await orchestrator.processOne({ requestRef: secondA.receipt.request_ref })).processed, true);
     assert.equal((await pool.query("SELECT count(*)::integer AS n FROM pilot_ticket.ticket_event WHERE ticket_id=$1::uuid AND event_type='ticket.information_added'", [processed.ticket_id])).rows[0].n, 1);
+    const history = await store.timeline({ scope: scopeA, requestRef: secondA.receipt.request_ref, limit: 100 });
+    const updates = history.items.filter(item => item.event_type === 'TICKET_UPDATED' && item.ticket?.status === 'IN_PROGRESS');
+    assert.deepEqual(updates.map(item => item.summary).sort(), ['工单状态已更新', '已恢复处理', '工单资料已更新'].sort());
+    assert.doesNotMatch(JSON.stringify(history), /SS005_WAIT|WEB_SUPPLEMENT_RECEIVED|internal_note|进行中的网页补充/u);
+
     assert.equal((await pool.query(`SELECT count(*)::integer AS n FROM conversation.realtime_event
       WHERE publisher_name='P2_016_WORKBENCH' AND source_type='TICKET_EVENT' AND event_type='ticket.updated'
         AND aggregate_id=$1`, [processed.ticket_id])).rows[0].n, 1);

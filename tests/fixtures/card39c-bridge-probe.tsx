@@ -2,7 +2,7 @@ import {act} from 'react';
 import {createRoot} from 'react-dom/client';
 import {DOMParser} from '@xmldom/xmldom';
 import type {Principal,WorkbenchCard} from '../../app/pc-admin/src/api/client';
-import {visibleCardTags,type CardTag} from '../../app/pc-admin/src/design/status-map';
+import {actionPresentation,visibleCardTags,type CardTag} from '../../app/pc-admin/src/design/status-map';
 import {
   HoverCardsBoardBridge,
   HoverCardsStoreProvider,
@@ -201,7 +201,7 @@ export async function verifyCardTagFolding(){
 
     const withExcessColored=visibleCardTags([
       {key:'urge',label:'已催单',tone:'attention',icon:'bell'},
-      {key:'supplement',label:'待补充',tone:'attention'},
+      {key:'supplement',...actionPresentation.supplement},
       {key:'review',label:'待复核',tone:'review'},
       {key:'responsible',label:'我负责',tone:'brand'},
     ]);

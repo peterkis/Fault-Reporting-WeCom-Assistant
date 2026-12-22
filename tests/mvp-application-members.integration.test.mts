@@ -1,4 +1,7 @@
+import {createWorkbenchNotificationExceptions} from '../app/server/src/workbench-notification-exceptions.mjs';
 import {test} from 'node:test';
+import {createP2016TicketCommandFacade} from '../app/server/src/p2-016-ticket-command-facade.mjs';
+import {createP2016TicketNotificationProjector} from '../app/server/src/p2-016-ticket-notification-projector.mjs';
 import assert from 'node:assert/strict';
 import {request as httpRequest} from 'node:http';
 import {randomUUID} from 'node:crypto';
@@ -125,5 +128,242 @@ test('MVP H5 admits unlisted visible members through real OAuth and HTTP; durabl
    assert.equal((await after.post('/api/yixiaoxiu/requests',{...input,client_command_id:randomUUID()})).status,403);
    assert.equal((await context.pool.query<{n:number}>('SELECT count(*)::integer AS n FROM intake.web_request_binding')).rows[0]?.n,count);
   }finally{await orchestration.stop();app.oauth.close();await stopYxx(app.server);app.extension.close();}
+ },{mvpNotificationsEnabled:true,ticketReopenRoundsEnabled:true,manualRoundConsumption:true});
+});
+
+// The only synthetic boundary is the provider. The ticket, accepted H5 material,
+// staff actions, immutable message, outbox, lease and attempts are in PostgreSQL.
+test('MVP H5 supplement notices bind both directions to the original reporter and the current, verified assignee',{timeout:240000},async()=>{
+ await withT24Fixture(async context=>{
+  const {pool}=context;
+  await migrateBotReporterFeedback({databaseUrl:context.databaseUrl,mode:'apply'});
+  await ensureCompletionDismissal(pool);
+  const config=validateYxxEntryConfig({...entryConfig,identityMode:'VERIFIED_APP_OPENID'});
+  assert.ok(config.enabled);
+  const staff=context.principals[0],other=context.principals[1];
+  assert.ok(staff&&other);
+  const raw=(await pool.query<{wecom_user_id:string}>('SELECT wecom_user_id FROM pilot_ticket.pilot_principal WHERE id=$1::uuid',[staff.id])).rows[0];
+  assert.ok(raw);
+  const staffId=raw.wecom_user_id,staffOpen='n04-open-operator',reporterOpen='n04-open-reporter',origin='https://entry.test';
+  const sent:Record<string,unknown>[]=[],converted:string[]=[],verified:string[]=[];
+  const visible=new Set([staffOpen,reporterOpen]);
+  let loseResponse=false,unmapped=false,stall=false,release:(()=>void)|undefined,afterStaffCheck:(()=>Promise<void>)|undefined;
+  const fetchImpl:typeof fetch=async(input,init)=>{
+   const url=new URL(input instanceof Request?input.url:String(input));
+   assert.equal(url.origin,'https://qyapi.weixin.qq.com');
+   if(url.pathname==='/cgi-bin/batch/userid_to_openuserid'){
+    const ids=object(JSON.parse(String(init?.body))).userid_list;
+    assert.deepEqual(ids,[staffId],'only a bound operator needs raw user ID conversion');
+    converted.push(staffId);
+    return Response.json(unmapped?{errcode:0,open_userid_list:[],invalid_userid_list:[staffId]}:
+     {errcode:0,open_userid_list:[{userid:staffId,open_userid:staffOpen}]});
+   }
+   if(url.pathname==='/cgi-bin/user/get'){
+    const id=url.searchParams.get('userid');assert.ok(id);
+    verified.push(id);
+    const reply=()=>Response.json(visible.has(id)?{errcode:0,userid:id,status:1,enable:1}:{errcode:60011});
+    if(stall&&id===staffOpen)return new Promise<Response>(resolve=>{release=()=>resolve(reply());});
+    return reply();
+   }
+   assert.equal(url.pathname,'/cgi-bin/message/send');
+   sent.push(object(JSON.parse(String(init?.body))));
+   if(loseResponse)throw Error('SYNTHETIC_UNKNOWN');
+   return Response.json({errcode:0,msgid:'n04-ack-'+sent.length});
+  };
+  const token=async()=> 'N04_SYNTHETIC_TOKEN';
+  const verify=createApplicationMemberVerifier({accessTokenProvider:token,fetchImpl});
+  const mapping=await createYxxDelegatedIdentityMapping({config,accessTokenProvider:token,fetchImpl});
+  const app=createWorkbenchNotificationOptions({memberEntry:config,appChannelAccountId:'n04-app',notificationBindingsFile:'D:/synthetic-missing-not-used.json'},entryKey);
+  const oauth=createWeComWebOAuth({enabled:true,corpId:config.corpId,agentId:config.agentId,publicOrigin:origin,resolveCode:async()=>({userid:reporterOpen})});
+  assert.ok(oauth.enabled);
+  const extension=createYxxSelfServiceExtension({pool,oauth,publicOrigin:origin,reporterMemberEntry:config,identityMapping:mapping,reporterHmacSecret:entryKey,
+   profile:'FULL_SERVICE_LOOP',featureFlags:{YIXIAOXIU_SELF_SERVICE_ENABLED:true,YIXIAOXIU_MY_REPORTS_ENABLED:true},applicationMemberVerifier:verify,
+   supplementNotifications:app});
+  const server=createWeComOAuthServer({oauth,publicOrigin:origin,profile:'MEMBER_SELF_SERVICE',memberHandler:extension.handler});
+  const projector=createP2016TicketNotificationProjector({enabled:true,cardEnabled:true,mvpPolicy:true,explicitReferenceEnabled:true,
+   reporterAccess:context.runtime.reporterAccess,supplementNotifications:app});
+  const facade=createP2016TicketCommandFacade({pool,enabled:true,ticketWaitingActionsEnabled:true,notificationProjector:projector});
+  const orchestration=createP2016OrchestrationWorker({pool,mvpPolicy:true,identityHmacKey:'n04-synthetic-identity',notifications:projector,
+   realtime:context.runtime.realtimeProjector,yxxSelfService:{featureFlags:{YIXIAOXIU_SELF_SERVICE_ENABLED:true,YIXIAOXIU_MY_REPORTS_ENABLED:true}}});
+  const sender=createP2016WeComSender({mvpPolicy:true,gateway:{getAuthenticatedClient:()=>{throw Error('N04_NO_BOT');}},
+   enabled:true,cardEnabled:true,reporterAccess:context.runtime.reporterAccess,origin,allowedHosts:['entry.test'],linkMode:'MEMBER_REQUIRED',
+   appRoundNotifications:{pool,notifications:app,agentId:Number(config.agentId),accessTokenProvider:token,fetchImpl,
+    applicationMemberVerifier:async(id,signal)=>{
+     const result=await verify(id,signal);
+     if(result&&id===staffOpen&&afterStaffCheck){
+      const run=afterStaffCheck;afterStaffCheck=undefined;await run();
+     }
+     return result;
+    }}});
+  const delivery=createCommunicationDeliveryWorker({pool,enabled:true,sender,attemptAdmission:composeConversationRuleAdmission(createMvpNotificationAdmission())});
+  try{
+   const a=nativeClient(await listenYxx(server),origin);await a.login('A');
+   const accepted=await a.post('/api/yixiaoxiu/requests',{schema_version:1,client_command_id:randomUUID(),description:'合成门诊打印机打印不了。',
+    location:{text:'N04_PRIVATE_LOCATION',unknown:false},service_code:null,impact_scope:'SELF',reported_department_text:null,extension:null});
+   assert.equal(accepted.status,202,accepted.raw);
+   const ref=String(object(accepted.body.receipt).request_ref);
+   const processRevision=async()=>{
+    // The fixture also seeds web intake. A single worker tick can advance
+    // only one Web request, and this request need not be among the first ten.
+    const pending=(await pool.query<{n:number}>('SELECT count(*)::integer AS n FROM intake.web_request_binding WHERE revoked_at IS NULL AND processed_revision<input_revision')).rows[0]?.n??0;
+    assert.ok(pending>=1&&pending<=50);
+    for(let batch=0;batch<=pending;batch++){
+     await orchestration.processDueBatch({feature_flags:{RULE_FIRST_ORCHESTRATION_ENABLED:true,MANUAL_REVIEW_QUEUE_ENABLED:true},now_epoch_ms:String(Date.now()+15000)});
+     const processed=await pool.query('SELECT 1 FROM intake.web_request_binding WHERE request_ref=$1 AND processed_revision=input_revision',[ref]);
+     if(processed.rowCount===1)return;
+    }
+    const diagnostic=await pool.query('SELECT input_revision,processed_revision,retry_count,last_safe_error_code, next_attempt_epoch_ms-platform.physical_epoch_ms() AS retry_in_ms FROM intake.web_request_binding WHERE request_ref=$1',[ref]);
+    assert.fail('Unprocessed H5 revision '+JSON.stringify(diagnostic.rows));
+   };
+   await processRevision();
+   const ticket=(await pool.query<{id:string}>('SELECT t.id::text FROM pilot_ticket.ticket t JOIN intake.web_request_binding b ON b.intake_id=t.source_intake_id WHERE b.request_ref=$1',[ref])).rows[0];
+   assert.ok(ticket);
+   const http=await t11Http(context),started=await http.start(ticket.id);
+   assert.equal(started.assignee_id,staff.id);
+   const authContext={principal_id:staff.id};
+   const rows=async()=> (await pool.query<{id:string;node:string;content:unknown;provider:string;target_type:string;route_policy:string}>(
+    `SELECT d.id::text,m.content->>'node' AS node,m.content,d.provider,d.target_type,o.route_policy
+     FROM communication.message m JOIN communication.outbox o ON o.message_id=m.id
+     JOIN communication.delivery d ON d.outbox_id=o.id WHERE m.sender_system_code='TICKET_SUPPLEMENT'`)).rows;
+   const uniqueNotice=async(node:'WAITING_REQUESTER'|'SUPPLEMENT_RECEIVED',operation:()=>Promise<void>)=>{
+    const prior=new Set((await rows()).map(r=>r.id));
+    await operation();
+    const fresh=(await rows()).filter(row=>!prior.has(row.id));
+    assert.equal(fresh.length,1,'one outbox delivery per accepted command including its replay');
+    const notice=fresh[0];assert.ok(notice);
+    assert.equal(notice.route_policy,'WORKBENCH_SUPPLEMENT_APP');
+    assert.equal(notice.provider,'WECOM_APP');assert.equal(notice.target_type,'PERSON');assert.equal(notice.node,node);
+    assert.doesNotMatch(JSON.stringify(notice.content),/N04_PRIVATE/u);
+    return notice.id;
+   };
+   const waiting=()=>uniqueNotice('WAITING_REQUESTER',async()=>{
+    const command={action:'request-information',ticket_id:ticket.id,client_command_id:randomUUID(),expected_version:(await http.detail(ticket.id)).version,
+     reason_code:'WAITING_REPORTER',note:'N04_PRIVATE_WAITING_REASON',external_visible:false};
+    for(const replayed of [false,true]){
+     const result=object(await facade.perform({authContext,command}));
+     assert.equal(result.ok,true);assert.equal(result.replayed,replayed);
+    }
+   });
+   let revision=1;
+   const supplement=()=>uniqueNotice('SUPPLEMENT_RECEIVED',async()=>{
+    const input={schema_version:1,client_command_id:randomUUID(),expected_input_revision:String(revision),text:'N04_PRIVATE_SUPPLEMENT_'+revision};
+    for(const replayed of [false,true]){
+     const result=await a.post('/api/yixiaoxiu/requests/'+ref+'/supplements',input);
+     assert.equal(result.status,replayed?200:202,result.raw);assert.equal(result.body.replayed,replayed);
+    }
+    revision++;
+    await processRevision();
+   });
+   const expectSent=async(deliveryId:string,to:string)=>{
+    const before=sent.length,checks=verified.length,conversions=converted.length;
+    const result=await delivery.deliver({deliveryId});
+    assert.ok(result&&'status'in result);assert.equal(result.status,'SENT');
+    assert.equal(await delivery.deliver({deliveryId}),null);
+    assert.equal(sent.length,before+1);
+    const body=sent[before];assert.ok(body);
+    assert.equal(body.touser,to);assert.equal(body.msgtype,'template_card');assert.equal(body.agentid,Number(config.agentId));
+    assert.ok(converted.length>conversions);assert.ok(verified.slice(checks).includes(staffOpen));
+    assert.doesNotMatch(JSON.stringify(body),/N04_PRIVATE|合成门诊打印机/u);
+    const card=object(body.template_card),link=new URL(String(object(card.card_action).url));
+    assert.equal(link.origin,origin);assert.equal(link.search,'');
+    if(to===reporterOpen){
+     assert.ok(verified.slice(checks).includes(reporterOpen));
+     assert.equal(link.pathname,'/wecom/yixiaoxiu/reports/'+ref);
+    }else{
+     assert.match(link.pathname,/^\/workbench\/app\//u);
+     assert.ok(!JSON.stringify(body).includes(ref),'the assignee never receives the reporter link');
+    }
+   };
+   const expectSuppressed=async(deliveryId:string)=>{
+    const before=sent.length;
+    await delivery.deliver({deliveryId});
+    const row=(await pool.query<{status:string;side_effect_state:string}>('SELECT status,side_effect_state FROM communication.delivery WHERE id=$1::uuid',[deliveryId])).rows[0];
+    assert.ok(row);assert.ok(['DEAD_LETTER','CANCELLED'].includes(row.status),row.status);
+    assert.equal(row.side_effect_state,'NOT_ATTEMPTED');assert.equal(sent.length,before);
+   };
+   await expectSent(await waiting(),reporterOpen);
+   await expectSent(await supplement(),staffOpen);
+   assert.equal((await http.detail(ticket.id)).status,'IN_PROGRESS');
+
+   const revokedReporter=await waiting();
+   visible.delete(reporterOpen);
+   await expectSuppressed(revokedReporter);
+   visible.add(reporterOpen);
+   await expectSent(await supplement(),staffOpen);
+
+   // The queued request for more information becomes stale even when the
+   // same operator requests additional material again in the same cycle.
+   const stale=await waiting(),missingRecipient=await supplement();
+   const secondWait=await waiting();
+   await expectSuppressed(stale);
+   visible.delete(staffOpen);
+   const checks=verified.length;
+   await expectSuppressed(secondWait);
+   assert.ok(verified.slice(checks).includes(staffOpen),'a non-member operator cannot prompt a reporter');
+   visible.add(staffOpen);
+   unmapped=true;
+   const conversions=converted.length;
+   await expectSuppressed(missingRecipient);
+   assert.ok(converted.length>conversions,'an invalid conversion cannot fall back to a raw staff ID');
+   unmapped=false;
+
+   // A late member response cannot complete the old attempt. Only the worker
+   // may requalify the same delivery, with the original target still current.
+   const late=await supplement(),before=sent.length;
+   stall=true;
+   const delayed=await delivery.deliver({deliveryId:late});
+   stall=false;assert.ok(release);release();
+   assert.ok(delayed&&'status'in delayed);
+   assert.equal(delayed.status,'PENDING');assert.equal(delayed.side_effect_state,'NOT_ATTEMPTED');
+   assert.equal(sent.length,before);
+   await pool.query(`WITH stamp AS(SELECT platform.physical_epoch_ms()-1000 AS epoch)
+    UPDATE communication.delivery SET next_attempt_epoch_ms=epoch,next_attempt_at=platform.local_from_epoch_ms(epoch)
+    FROM stamp WHERE id=$1::uuid`,[late]);
+   await expectSent(late,staffOpen);
+
+   assert.deepEqual(sent.map(body=>body.touser),[reporterOpen,staffOpen,staffOpen,staffOpen]);
+   const unknown=await supplement();
+   loseResponse=true;
+   const dispatched=await delivery.deliver({deliveryId:unknown});
+   loseResponse=false;
+   assert.ok(dispatched&&'status'in dispatched);assert.equal(dispatched.status,'RECONCILIATION_REQUIRED');
+   const beforeRetry=sent.length;
+   assert.equal(beforeRetry,5);
+   assert.equal(sent[4]?.touser,staffOpen);
+   assert.doesNotMatch(JSON.stringify(sent[4]),/N04_PRIVATE|合成门诊打印机/u);
+   assert.equal(await delivery.deliver({deliveryId:unknown}),null);
+   assert.equal(sent.length,beforeRetry);
+   const exceptions=createWorkbenchNotificationExceptions({pool,enabled:true,query:context.runtime.query});
+   const exception=await exceptions.item(authContext,'ticket',ticket.id,unknown);
+   assert.equal(exception.error_code,'RESULT_UNCONFIRMED');
+   assert.equal(exception.route_kind,'YIXIAOXIU_APP');
+   assert.doesNotMatch(JSON.stringify(exception),/N04_PRIVATE|n04-open/u);
+   const revoked=await supplement();
+   let deactivated=false;
+   afterStaffCheck=async()=>{
+    const change=await pool.query('UPDATE pilot_ticket.pilot_principal SET is_active=false WHERE id=$1::uuid AND is_active',[staff.id]);
+    deactivated=change.rowCount===1;
+   };
+   try{
+    await expectSuppressed(revoked);
+    assert.ok(deactivated,'revoked the actual handler during final member qualification');
+   }finally{
+    await pool.query('UPDATE pilot_ticket.pilot_principal SET is_active=true WHERE id=$1::uuid',[staff.id]);
+   }
+
+   const moved=await supplement(),current=await http.detail(ticket.id);
+   let transferred=false;
+   afterStaffCheck=async()=>{
+    const result=object(await facade.perform({authContext,command:{action:'transfer-assignment',ticket_id:ticket.id,client_command_id:randomUUID(),
+     target_principal_id:other.id,expected_version:current.version,reason_code:'WORKBENCH_TRANSFER'}}));
+    transferred=result.ok===true;
+   };
+   await expectSuppressed(moved);
+   assert.ok(transferred,'a transfer after member qualification prevents stale delivery and must not retarget');
+   assert.equal((await http.detail(ticket.id)).assignee_id,other.id);
+   assert.deepEqual(sent.map(body=>body.touser),[reporterOpen,staffOpen,staffOpen,staffOpen,staffOpen]);
+  }finally{
+   release?.();await orchestration.stop();oauth.close();await stopYxx(server);await extension.close();
+  }
  },{mvpNotificationsEnabled:true,ticketReopenRoundsEnabled:true,manualRoundConsumption:true});
 });
