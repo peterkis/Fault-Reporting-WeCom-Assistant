@@ -1,6 +1,10 @@
-/* The trusted view owns the upper-right corner. These dimensions are in
-   page pixels and already account for Electron's independent page zoom. */
-html[data-desktop-header] {scroll-padding-top:var(--desktop-controls-height);}
+/* Reserve the native corner at 100% zoom. Electron overrides both values
+   on the root element with the current size in page pixels. */
+html[data-desktop-header] {
+  --desktop-controls-width:188px;
+  --desktop-controls-height:64px;
+  scroll-padding-top:var(--desktop-controls-height);
+}
 .app .topbar.desktop-header {
   position:sticky;top:0;z-index:var(--z-sticky);
   height:var(--desktop-controls-height);padding-right:calc(var(--desktop-controls-width) + var(--space-1));
