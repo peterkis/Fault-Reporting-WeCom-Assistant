@@ -14,9 +14,9 @@ https://rd-api.mobimedical.cn/8024
 
 正式脱敏证据：
 
-- [组织树与人员详情正式验证](../../evidence/third-party-staff-info-sync-formal-20260926.json)
-- [人员详情字段正式验证](../../evidence/third-party-staff-info-detail-formal-20260926.json)
-- [用户 A 正式 ID 对应验证](../../evidence/third-party-id-mapping-formal-direct-user-id-20260927.json)
+- [组织树与人员详情正式验证](../evidence/third-party-staff-info-sync-formal-20260926.json)
+- [人员详情字段正式验证](../evidence/third-party-staff-info-detail-formal-20260926.json)
+- [用户 A 正式 ID 对应验证](../evidence/third-party-id-mapping-formal-direct-user-id-20260927.json)
 
 测试地址和测试环境证据不属于本 Provider 的正式能力结论。原始响应、key、token、姓名、手机号、工号、用户 ID 和头像 URL 不写入本文。
 
