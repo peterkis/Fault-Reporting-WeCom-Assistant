@@ -87,8 +87,9 @@ const Supplements=memo(function Supplements({value,requestRef}:{value:RequestDet
  if(!items.length&&!supplements.hasNextPage)return null;
  return <Card className="supplements-card"><CardHeader><CardTitle>{t('supplement')}</CardTitle></CardHeader>
   <CardContent>
-   <ol className="supplement-history">{items.map((item,index)=><li key={item.input_revision}>
-    <strong>{t('supplementNumber',{count:index+1})}</strong>
+   <ol className="supplement-history">{items.map(item=><li key={item.input_revision}>
+    <strong>{/^[1-9][0-9]{0,18}$/u.test(item.input_revision)&&item.input_revision!=='1'
+     ?t('supplementNumber',{count:String(BigInt(item.input_revision)-1n)}):t('supplement')}</strong>
     <p className="selectable">{item.text}</p>
    </li>)}</ol>
    {supplements.isError&&<ErrorPanel error={supplements.error} retry={()=>void supplements.fetchNextPage()}/>}

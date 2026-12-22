@@ -819,7 +819,7 @@ test('H5 detail ETA follows the canonical queued DTO and excludes terminal state
   'components/Icon.ts':'export function Icon(){return null;}',
   'eta-render-test.ts':[
    "import{createElement as h}from'react';import{renderToStaticMarkup}from'react-dom/server';import{QueryClient,QueryClientProvider}from'@tanstack/react-query';import{DetailTimeline,Overview,Supplements,detailActionVisibility}from'./pages/Detail.tsx';import{reportState}from'./lib/report.ts';import{I18nProvider}from'./i18n-react.ts';import i18n from'./i18n.ts';",
-   "export async function renderHistory(language,items,supplements){await i18n.changeLanguage(language);const client=new QueryClient();client.setQueryData(['timeline'],{pages:[{items,next_cursor:null}],pageParams:[null]});try{return renderToStaticMarkup(h(QueryClientProvider,{client},h(I18nProvider,null,h(DetailTimeline,{requestRef:'SYNTHETIC',progress:null,state:'completed'}),h(Supplements,{value:{supplements},requestRef:'SYNTHETIC'}))));}finally{client.clear();}}",
+   "export async function renderHistory(language,items,supplements,older){await i18n.changeLanguage(language);const client=new QueryClient();client.setQueryData(['timeline'],{pages:[{items,next_cursor:null}],pageParams:[null]});if(older)client.setQueryData(['supplements'],{pages:[{items:supplements,next_cursor:'older'},{items:older,next_cursor:null}],pageParams:[null,'older']});try{return renderToStaticMarkup(h(QueryClientProvider,{client},h(I18nProvider,null,h(DetailTimeline,{requestRef:'SYNTHETIC',progress:null,state:'completed'}),h(Supplements,{value:{supplements},requestRef:'SYNTHETIC'}))));}finally{client.clear();}}",
    "export async function renderClosure(status,language,text){await i18n.changeLanguage(language);const value={display_status:status===null?'NOT_SERVICE':'TICKET_CREATED',ticket:status===null?null:{ticket_no:'SYNTHETIC',status},intake_no:'SYNTHETIC-INTAKE',safe_description:'报修（合成）',created_epoch_ms:'1792641600000',closure_text:text,note:'INTERNAL_NOTE（合成）',can_supplement:true,h5:{intent:'FAULT',ticket_version:1,evaluation:{rating:null,can_evaluate:false}}};return{html:renderToStaticMarkup(h(I18nProvider,null,h(Overview,{value}))),actions:detailActionVisibility(value,true)};}export async function render(status){await i18n.changeLanguage('zh-CN');const client=new QueryClient(),value={display_status:'TICKET_CREATED',ticket:{ticket_no:'SYNTHETIC',status}},state=reportState(value),progress={summary:'Synthetic public progress',updated_epoch_ms:'1792641600000',estimated_epoch_ms:'1792642500000'};try{return{state,html:renderToStaticMarkup(h(QueryClientProvider,{client},h(I18nProvider,null,h(DetailTimeline,{requestRef:'11111111111111111111111111111111',progress,state}))))};}finally{client.clear();}}"
   ].join('\n')
  }}),{render,renderClosure,renderHistory}=await import(await loader.moduleUrl('eta-render-test.ts'));
@@ -836,6 +836,17 @@ test('H5 detail ETA follows the canonical queued DTO and excludes terminal state
   assert.equal((markup.match(/<time /gu)??[]).length,6);
   for(const text of (language==='en'?['Round 2 completed','Round 1 completed','Work resumed','Waiting for your information','Update 1','Update 2']:['第 2 轮已完工','第 1 轮已完工','已恢复处理','等待您补充资料','补充 1','补充 2']))assert.ok(markup.includes(text),text);
   assert.match(markup,/已更换 &lt;模拟纸盒&gt;.*已清理进纸口.*纸盒入口.*第二次仅作补充/u);
+  // The newest page arrives first, in ascending order. Loading older pages must not renumber it.
+  const label=language==='en'?'Update':'补充';
+  const newest=Array.from({length:20},(_,i)=>({input_revision:String(i+3),text:'material-'+(i+2)}));
+  const oldest={input_revision:'2',text:'material-1'};
+  for(const older of [undefined,[oldest]]){
+   const html:string=await renderHistory(language,[],newest,older);
+   const pairs=Array.from(html.matchAll(/<strong>([^<]+)<\/strong><p class="selectable">(material-\d+)<\/p>/gu),m=>[m[1],m[2]]);
+   assert.deepEqual(pairs,[...newest,...(older??[])].map(({text})=>[label+' '+text.slice('material-'.length),text]));
+  }
+  const sparse:string=await renderHistory(language,[],[{input_revision:'2',text:null},{input_revision:'9007199254740994',text:'kept'}]);
+  assert.ok(sparse.includes(label+' 9007199254740993</strong>'));
   assert.doesNotMatch(markup,/INTERNAL_ONLY|工单状态已更新|工单进度已更新|工作人员已完成本轮处理|Ticket progress updated/);
  }
  for(const[status,visible]of [['QUEUED',true],['NEW',true],['OPEN',true],['ACCEPTED',true],['IN_PROGRESS',true],['REOPENED',true],['RESOLVED',false],['COMPLETED',false],['DISMISSED',false]]as const){const view=await render(status);assert.equal(view.html.includes('预计修复时间'),visible,status);if(status==='QUEUED')assert.equal(view.state,'queued');}
