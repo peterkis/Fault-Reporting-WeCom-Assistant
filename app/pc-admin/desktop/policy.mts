@@ -5,12 +5,12 @@ export interface DesktopState {
 }
 export const TITLEBAR_HEIGHT=40;
 export const HEADER_CONTROLS={width:188,height:64} as const;
-export type ChromeAction='menu'|'minimize'|'maximize'|'close'|'reconnect';
+export type ChromeAction='installUpdate'|'menu'|'minimize'|'maximize'|'close'|'reconnect';
 export type RecoveryState='offline'|'unavailable'|'reconnecting'|'failed'|null;
-export interface ChromeState {integrated:boolean;maximized:boolean;focused:boolean;menuOpen:boolean;appVersion:string;booting:boolean;recovery:RecoveryState;loginExpired:boolean;loginCompatibility:boolean;reducedMotion:boolean}
+export interface ChromeState {updateVersion?:string;integrated:boolean;maximized:boolean;focused:boolean;menuOpen:boolean;appVersion:string;booting:boolean;recovery:RecoveryState;loginExpired:boolean;loginCompatibility:boolean;reducedMotion:boolean}
 export interface ChromeBridge {state():Promise<ChromeState>;command(action:ChromeAction):Promise<void>;onState(callback:(state:ChromeState)=>void):()=>void}
 export function readChromeAction(value:unknown):ChromeAction {
-  if(value==='menu'||value==='minimize'||value==='maximize'||value==='close'||value==='reconnect')return value;
+  if(value==='installUpdate'||value==='menu'||value==='minimize'||value==='maximize'||value==='close'||value==='reconnect')return value;
   throw Error('DESKTOP_CHROME_ACTION_INVALID');
 }
 export interface DesktopContext {epoch:string|null;blocked:boolean;live:boolean;remindersAvailable:boolean}
@@ -100,10 +100,12 @@ export function serverOrigin(value:unknown):string {
   if(url.protocol!=='https:'||url.origin!==value||url.username||url.password||url.hostname.endsWith('.invalid'))throw Error('DESKTOP_ORIGIN_INVALID');
   return url.origin;
 }
-export function readConfig(value:unknown):{schemaVersion:1;serverOrigin:string}{
-  const r=object(value,['schemaVersion','serverOrigin']);
+export function readConfig(value:unknown):{schemaVersion:1;serverOrigin:string;testUpdatePublicKey?:string}{
+  const withKey=!!value&&typeof value==='object'&&Object.hasOwn(value,'testUpdatePublicKey');
+  const r=object(value,withKey?['schemaVersion','serverOrigin','testUpdatePublicKey']:['schemaVersion','serverOrigin']);
+  if(withKey&&(typeof r.testUpdatePublicKey!=='string'||!/^[A-Za-z0-9+/]{122}==$/u.test(r.testUpdatePublicKey)))throw Error('DESKTOP_UPDATE_KEY_INVALID');
   if(r.schemaVersion!==1)throw Error('DESKTOP_CONFIG_VERSION_INVALID');
-  return {schemaVersion:1,serverOrigin:serverOrigin(r.serverOrigin)};
+  return {schemaVersion:1,serverOrigin:serverOrigin(r.serverOrigin),...(typeof r.testUpdatePublicKey==='string'?{testUpdatePublicKey:r.testUpdatePublicKey}:{})};
 }
 export function businessDocument(value:string,origin:string):boolean {
   try{const url=new URL(value);return url.origin===origin&&!url.username&&!url.password&&(url.pathname==='/workbench/app'||url.pathname.startsWith('/workbench/app/'));}catch{return false;}

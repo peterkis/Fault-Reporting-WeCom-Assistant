@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:https';
-import {createHash,createPublicKey,randomUUID} from 'node:crypto';
+import {createHash,createPublicKey,randomUUID,generateKeyPairSync,sign} from 'node:crypto';
 import {spawn,execFileSync} from 'node:child_process';
 import {mkdirSync,readFileSync,writeFileSync,copyFileSync,existsSync,rmSync} from 'node:fs';
 import path from 'node:path';
@@ -9,11 +9,11 @@ import {pathToFileURL} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
 
 const frameFiles=['startup-frames/manifest.json',...Array.from({length:68},(_,index)=>'startup-frames/'+String(index).padStart(3,'0')+'.webp')];
-const startupFiles=['main.mjs','policy.mjs','startup-state.mjs','frame-playback.mjs','preload.cjs','unavailable.html','package.json','icon.ico','icon.png','chrome.html','login-chrome.html','chrome.css','chrome.mjs','chrome-preload.cjs','startup.html','startup.css','startup.mjs','startup-preload.cjs','startup-video.mp4',...frameFiles];
+const startupFiles=['main.mjs','updates.mjs','policy.mjs','startup-state.mjs','frame-playback.mjs','preload.cjs','unavailable.html','package.json','icon.ico','icon.png','chrome.html','login-chrome.html','chrome.css','chrome.mjs','chrome-preload.cjs','startup.html','startup.css','startup.mjs','startup-preload.cjs','startup-video.mp4',...frameFiles];
 type FrameFault='normal'|'missing'|'decode-failed'|'canvas-unavailable'|'script-failed'|'bootstrap-stalled'|'os-reduce'|'slow-progress';
 const copyStartup=(root:string,stage:string)=>{
   for(const file of startupFiles){const target=path.join(stage,file);mkdirSync(path.dirname(target),{recursive:true});copyFileSync(path.join(root,'.local/electron/stage',file),target);}
-  for(const file of ['main.mjs','policy.mjs','startup-state.mjs','frame-playback.mjs','preload.cjs','chrome.mjs','chrome-preload.cjs','startup.mjs','startup-preload.cjs']){
+  for(const file of ['main.mjs','updates.mjs','policy.mjs','startup-state.mjs','frame-playback.mjs','preload.cjs','chrome.mjs','chrome-preload.cjs','startup.mjs','startup-preload.cjs']){
     const compiled=path.join(root,'.local/electron/compiled',file),target=path.join(stage,file);
     copyFileSync(compiled,target);
     assert.deepEqual(readFileSync(target),readFileSync(compiled),'startup fixture uses current compiled bytes for '+file);
@@ -158,13 +158,13 @@ interface StartupFixture {
   diagnostics:()=>string;
   close:()=>Promise<void>;
 }
-async function launchStartupFixture(root:string,origin:string,spki:string,name:string,media:FrameFault='normal',reduce=false):Promise<StartupFixture>{
+async function launchStartupFixture(root:string,origin:string,spki:string,name:string,media:FrameFault='normal',reduce=false,testUpdatePublicKey?:string):Promise<StartupFixture>{
   const stage=path.join(root,'.local/electron/temp',name),profile=path.join(root,'.local/electron/profiles',name);
   mkdirSync(stage,{recursive:true});mkdirSync(profile,{recursive:true});
   copyStartup(root,stage);installFrameProbe(stage,media);
   copyFileSync(path.join(root,'.local/electron/compiled/process-driver.mjs'),path.join(stage,'process-driver.mjs'));
-  const info=JSON.parse(readFileSync(path.join(stage,'package.json'),'utf8'));info.main='process-driver.mjs';writeFileSync(path.join(stage,'package.json'),JSON.stringify(info));
-  writeFileSync(path.join(stage,'desktop.config.json'),JSON.stringify({schemaVersion:1,serverOrigin:origin}));
+  const info=JSON.parse(readFileSync(path.join(stage,'package.json'),'utf8'));if(testUpdatePublicKey)info.version='0.1.21';info.main='process-driver.mjs';writeFileSync(path.join(stage,'package.json'),JSON.stringify(info));
+  writeFileSync(path.join(stage,'desktop.config.json'),JSON.stringify({schemaVersion:1,serverOrigin:origin,testUpdatePublicKey}));
   if(media==='missing')rmSync(path.join(stage,'startup-frames/000.webp'));
   if(media==='script-failed')writeFileSync(path.join(stage,'startup.mjs'),'const invalidStartupModule = ; // Deliberate test-only parse failure.');
   const env:NodeJS.ProcessEnv={...process.env,WECOM_DESKTOP_DATA_ROOT:profile,WECOM_DESKTOP_TEST_STAGE:stage,WECOM_DESKTOP_TEST_SPKI:spki};delete env.ELECTRON_RUN_AS_NODE;
@@ -433,7 +433,7 @@ test('real Electron navigation recovers offline/crashes and keeps authentication
   });
   await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));const address=server.address();assert.ok(address&&typeof address!=='string');const origin='https://127.0.0.1:'+address.port;
   copyStartup(root,stage);installFrameProbe(stage);
-  for(const file of ['main.mjs','policy.mjs','startup-state.mjs','frame-playback.mjs','preload.cjs','chrome.mjs','chrome-preload.cjs','startup.mjs','startup-preload.cjs']){copyFileSync(path.join(root,'.local/electron/compiled',file),path.join(stage,file));assert.deepEqual(readFileSync(path.join(stage,file)),readFileSync(path.join(root,'.local/electron/compiled',file)));}
+  for(const file of ['main.mjs','updates.mjs','policy.mjs','startup-state.mjs','frame-playback.mjs','preload.cjs','chrome.mjs','chrome-preload.cjs','startup.mjs','startup-preload.cjs']){copyFileSync(path.join(root,'.local/electron/compiled',file),path.join(stage,file));assert.deepEqual(readFileSync(path.join(stage,file)),readFileSync(path.join(root,'.local/electron/compiled',file)));}
   copyFileSync(path.join(root,'.local/electron/compiled/process-driver.mjs'),path.join(stage,'process-driver.mjs'));
   const packageInfo=JSON.parse(readFileSync(path.join(stage,'package.json'),'utf8'));packageInfo.main='process-driver.mjs';writeFileSync(path.join(stage,'package.json'),JSON.stringify(packageInfo));
   writeFileSync(path.join(stage,'desktop.config.json'),JSON.stringify({schemaVersion:1,serverOrigin:origin}));
@@ -649,7 +649,9 @@ test('real Electron navigation recovers offline/crashes and keeps authentication
       const state=await command('state') as {viewBounds:{y:number};loginControlsBounds:{x:number;y:number;width:number;height:number};loginControlsVisible:boolean;contentSize:number[]};
       assert.equal(state.viewBounds.y,0);assert.equal(state.loginControlsVisible,true);
       assert.deepEqual(state.loginControlsBounds,{x:Number(state.contentSize[0])-188,y:0,width:188,height:64});
-      assert.equal(await controls('Array.from(document.querySelectorAll(".window-actions button")).every(b=>b.checkVisibility()&&b.getBoundingClientRect().left>=0&&b.getBoundingClientRect().right<=innerWidth)'),true);
+      assert.equal(await controls('document.getElementById("installUpdate").hidden && !document.getElementById("installUpdate").checkVisibility()'),true);
+      assert.deepEqual(await controls('Array.from(document.querySelectorAll(".window-actions button:not(#installUpdate)"),b=>b.id)'),['menu','minimize','maximize','close']);
+      assert.equal(await controls('Array.from(document.querySelectorAll(".window-actions button:not(#installUpdate)")).every(b=>b.checkVisibility()&&b.getBoundingClientRect().left>=0&&b.getBoundingClientRect().right<=innerWidth)'),true);
     }
     await controls('document.getElementById("maximize").click()');
     const maximizeDeadline=Date.now()+5000;
@@ -679,4 +681,74 @@ test('real Electron navigation recovers offline/crashes and keeps authentication
     if(child.exitCode===null)await new Promise<void>(resolve=>{const timer=setTimeout(()=>{child.kill();resolve();},5000);child.once('exit',()=>{clearTimeout(timer);resolve();});});
     server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));
   }
+});
+
+test('native update pill waits for signed download and respects both exit guards',{timeout:60000,skip:process.platform!=='win32'},async()=>{
+  const root=process.cwd(),run='updater-'+randomUUID(),tlsDirectory=path.join(root,'.local/electron/temp',run+'-tls');
+  mkdirSync(tlsDirectory,{recursive:true});
+  const openssl=['D:/Program Files/Git/usr/bin/openssl.exe','C:/Program Files/Git/usr/bin/openssl.exe'].find(existsSync);assert.ok(openssl);
+  execFileSync(openssl,['req','-x509','-newkey','rsa:2048','-nodes','-keyout',path.join(tlsDirectory,'key.pem'),'-out',path.join(tlsDirectory,'cert.pem'),'-days','1','-subj','/CN=localhost','-addext','subjectAltName=IP:127.0.0.1'],{stdio:'ignore',windowsHide:true});
+  const cert=readFileSync(path.join(tlsDirectory,'cert.pem')),key=readFileSync(path.join(tlsDirectory,'key.pem'));
+  const spki=createHash('sha256').update(createPublicKey(cert).export({type:'spki',format:'der'})).digest('base64');
+  const keys=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+  const pub=keys.publicKey.export({type:'spki',format:'der'}).toString('base64');
+  const file='Yixiaoxiu-Workbench-0.1.22-x64-Setup.exe',fake=Buffer.from('not an executable');
+  const marker=path.join(root,'.local/electron/temp',run,'relaunch.json');
+  let origin='',downloads=0,checks=0,leaked=false;
+  const server=createServer({key,cert},(req,res)=>{
+    if(req.url?.startsWith('/desktop-updates/')){
+      if(req.headers.cookie||req.headers.authorization)leaked=true;
+      if(req.url==='/desktop-updates/latest.json'){
+        checks++;
+        const data=Buffer.from(JSON.stringify({channel:'yixiaoxiu-windows-x64-test-v1',origin,version:'0.1.22',bytes:fake.length,sha256:createHash('sha256').update(fake).digest('hex')}));
+        res.end(JSON.stringify({payload:data.toString('base64'),signature:sign('sha256',data,{key:keys.privateKey,dsaEncoding:'ieee-p1363'}).toString('base64')}));return;
+      }
+      if(req.url==='/desktop-updates/'+file){downloads++;res.end(fake);return;}
+      res.writeHead(404);res.end();return;
+    }
+    if(req.url!=='/workbench/app/'){res.writeHead(302,{location:'/workbench/app/'});res.end();return;}
+    res.writeHead(200,{'content-type':'text/html','set-cookie':'business=synthetic; Secure; Path=/'});
+    res.end('<!doctype html><input value="draft"><script>window.workbenchDesktop.getState("integrated-v1");</script>');
+  });
+  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const addr=server.address();assert.ok(addr&&typeof addr!=='string');origin='https://127.0.0.1:'+addr.port;
+  let native:StartupFixture|undefined;
+  try{
+    const f=native=await launchStartupFixture(root,origin,spki,run,'normal',true,pub);
+    const local=(expr:string)=>f.command('login-chrome-evaluate',expr);
+    const pill='document.getElementById("installUpdate")';
+    const waitFor=async(probe:()=>Promise<boolean>,reason:string)=>{
+      const deadline=Date.now()+22000;
+      while(Date.now()<deadline){if(await probe())return;await delay(80);}
+      throw Error(reason+' checks='+checks+' downloads='+downloads);
+    };
+    await f.waitReleased();
+    await waitFor(async()=>await local('!'+pill+'.hidden')===true,'No pill');
+    assert.equal(await local(pill+'.getBoundingClientRect().width'),112);
+    assert.equal(await local('innerWidth'),308);
+    assert.equal(await local(pill+'.getBoundingClientRect().right <= document.getElementById("menu").getBoundingClientRect().left'),true);
+    assert.equal(await local('Array.from(document.querySelectorAll(".window-actions button")).every(b=>b.checkVisibility()&&b.getBoundingClientRect().left>=0&&b.getBoundingClientRect().right<=innerWidth)'),true);
+    await f.command('resize',JSON.stringify([900,650]));
+    await waitFor(async()=>await local(pill+'.hidden && innerWidth===188')===true,'Narrow controls');
+    await f.command('resize',JSON.stringify([1440,960]));
+    await waitFor(async()=>await local('!'+pill+'.hidden && innerWidth===308')===true,'Restored controls');
+    assert.equal(downloads,1);assert.equal(leaked,false);
+    const context=(blocked:boolean)=>f.command('evaluate','window.workbenchDesktop.updateContext('+JSON.stringify({epoch:'11111111-1111-4111-8111-111111111111',blocked,live:false,remindersAvailable:false})+')');
+    const dialogs=async()=>Number((await f.command('state') as {dialogs:number}).dialogs);
+    const initial=await dialogs();
+    await context(true);await local(pill+'.click()');
+    await waitFor(async()=>await dialogs()>initial,'Draft was not protected');
+    assert.equal(checks,1);assert.ok(!existsSync(marker));
+    await context(false);
+    await f.command('evaluate','window.onbeforeunload=()=>"stay";true');
+    await local(pill+'.click()');
+    await waitFor(async()=>await dialogs()>initial+1,'Unload veto ignored');
+    assert.ok(!existsSync(marker));assert.equal(await f.command('evaluate','document.querySelector("input").value'),'draft');
+    await f.command('evaluate','window.onbeforeunload=null;true');
+    await local(pill+'.click()').catch(()=>{});
+    await waitFor(async()=>existsSync(marker),'Relaunch missing');
+    const handoff=JSON.parse(readFileSync(marker,'utf8'));
+    assert.equal(path.basename(handoff.execPath),file);assert.deepEqual(handoff.args,['/S','--updated','--force-run']);
+    assert.equal(checks,3);assert.equal(downloads,1);assert.equal(leaked,false);
+  }finally{await native?.close();server.closeAllConnections();server.close();}
 });

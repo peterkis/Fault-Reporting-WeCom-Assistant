@@ -42,7 +42,11 @@ app.once('ready',()=>{
   session.fromPartition('persist:workbench').webRequest.onBeforeRequest((request,callback)=>{
     const url=new URL(request.url);callback({cancel:['https:','http:'].includes(url.protocol)&&url.hostname!=='127.0.0.1'});
   });
-  session.fromPartition('persist:workbench').setCertificateVerifyProc((request,callback)=>{
+  // Only the isolated fixture can accept its own loopback certificate or record a relaunch.
+  app.relaunch=options=>{
+    writeFileSync(path.join(stage,'relaunch.json'),JSON.stringify(options));
+  };
+  for(const partition of ['persist:workbench','desktop-updates'])session.fromPartition(partition).setCertificateVerifyProc((request,callback)=>{
     const actual=createHash('sha256').update(createPublicKey(request.certificate.data).export({type:'spki',format:'der'})).digest('base64');
     callback(request.hostname==='127.0.0.1'&&actual===spki?0:-3);
   });
