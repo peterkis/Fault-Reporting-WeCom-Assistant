@@ -15,7 +15,7 @@
 .ds-button.button[data-tone=danger] {color: var(--tone-danger-fg); border-color: var(--tone-danger-fg);}
 .ds-button.button:hover:not(:disabled):not([aria-disabled=true]) {background: var(--bg-subtle); border-color: var(--border-strong);}
 .ds-button.button[data-tone=primary]:hover:not(:disabled):not([aria-disabled=true]) {background: var(--brand-hover); border-color: var(--brand-hover);}
-.ds-button.button[data-tone=ghost]:hover:not(:disabled):not([aria-disabled=true]) {background: var(--bg-hover); border-color: transparent;}
+.ds-button.button[data-tone=ghost]:hover:not(:disabled):not([aria-disabled=true]) {background: var(--bg-ghost-hover); border-color: transparent;}
 .ds-button.button[data-tone=danger]:hover:not(:disabled):not([aria-disabled=true]) {background: var(--tone-danger-bg); border-color: var(--tone-danger-fg);}
 .ds-button.button:is(:active,[data-pressed=true]):not(:disabled):not([aria-disabled=true]) {background: var(--bg-active);transform:scale(var(--press-scale));transition-duration:var(--dur-instant);}
 .ds-button.button[data-tone=primary]:is(:active,[data-pressed=true]):not(:disabled):not([aria-disabled=true]) {background: var(--brand-hover);}

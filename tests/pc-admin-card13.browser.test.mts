@@ -353,7 +353,16 @@ test('Card 20 T5 T7 S7 S8 S9 D2 D6 drawer refinements preserve focus, records an
    assert.ok(Math.abs(m.hero-16)<=1);assert.ok(Math.abs(m.tabs-16)<=1);assert.equal(m.message,'rgb(55, 53, 47)');assert.equal(m.title,'rgb(107, 105, 101)');assert.equal(m.font,'14px');assert.equal(m.weight,'600');assert.equal(m.icon,34);
    assert.equal(await b.evaluate("getComputedStyle(document.querySelector('.detail-body'),'::-webkit-scrollbar').width"),'8px');
    assert.equal(await b.evaluate("getComputedStyle(document.querySelector('.detail-body'),'::-webkit-scrollbar-button').display"),'none');
-   if(state==='IN_PROGRESS')assert.equal(await b.evaluate("Boolean(document.querySelector('[data-record-kind=status] .record-status-change'))"),true);
+   if(state==='IN_PROGRESS'){
+    assert.equal(await b.evaluate("Boolean(document.querySelector('[data-record-kind=status] .record-status-change'))"),true);
+    assert.equal(await b.evaluate(`(()=>{
+      const row=document.querySelector('[data-record-kind=status]');
+      const centres=['.record-name','.record-text','.record-status-change','.ds-status-badge','time'].map(selector=>{
+        const box=row.querySelector(selector).getBoundingClientRect();return box.top+box.height/2;
+      });
+      return Math.max(...centres)-Math.min(...centres)<=1;
+    })()`),true,'activity text, status badges and timestamp align to the actor');
+   }
   }
   assert.equal(writes,0);
  }catch(error){failure=error;}

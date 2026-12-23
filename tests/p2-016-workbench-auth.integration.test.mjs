@@ -17,7 +17,7 @@ async function authFixture(run) {
     await pool.query("INSERT INTO pilot_ticket.pilot_principal_role(principal_id,role) VALUES ($1,'HANDLER')",[principal]);
     const options={pool,publicOrigin:origin,corpId:'ww-fixture',agentId:'1000001',identityHashKey:'synthetic-identity-key-1234567890',accessTokenProvider:async()=> 'synthetic-token'};
     const mapped=()=>response({errcode:0,open_userid_list:[{userid:'raw-staff',open_userid:'open-staff'}]});
-    await run({pool,principal,options,mapped});
+    await run({pool,principal,options,mapped,databaseUrl});
   }});
 }
 async function loginIntent(auth,code='code') {
@@ -172,4 +172,100 @@ test('035 workbench auth migration is isolated, atomic, reentrant and schema-com
     await auth.close();
   }});
   await assertNoP2016Residual({ databaseUrl });
+});
+
+test('staff preauthorization needs admin, a unique live directory binding and first verified OAuth before assignment',async()=>{
+  const {createStaffAccess}=await import('../app/server/src/workbench-staff-access.mjs');
+  const {computerCentre}=await import('../app/server/src/workbench-staff-directory.mjs');
+  const {normalizeOrganizationTree}=await import('../app/server/src/p2-007-staff-directory-contracts.mjs');
+  const {createThirdPartyStaffDirectoryStore}=await import('../app/server/src/p2-007-staff-directory-store.mjs');
+  const {migrateThirdPartyStaffDirectory}=await import('../app/server/scripts/p2-007-migrate.mjs');
+  await authFixture(async({pool,principal,options,mapped,databaseUrl})=>{
+    await migrateThirdPartyStaffDirectory({databaseUrl});
+    const member={user_id:'provider-a',tuishiben_id:'001',nickname:'合成甲',phone:'private'};
+    const second={user_id:'provider-b',tuishiben_id:'002',nickname:'合成乙'};
+    const tree=normalizeOrganizationTree([{id:'root',name:'合成医院',users:[{user_id:'outside',tuishiben_id:'003'}],children:[
+      {id:'it',name:'计算机中心',users:[member],children:[{id:'net',name:'网络组',users:[member,second]}]}]}]);
+    const snapshot=computerCentre(tree);
+    assert.equal(snapshot.members.length,2);assert.equal(snapshot.memberships.length,3);
+    assert.ok(snapshot.members.every(m=>m.phone===null));
+    assert.throws(()=>computerCentre({...tree,departments:[...tree.departments,tree.departments.find(d=>d.name==='计算机中心')]}));
+    const scope='staff-test';
+    await createThirdPartyStaffDirectoryStore({pool}).publishSnapshot({source_scope:scope,root_ref:'root',snapshot});
+    let id='open-staff',visible=false;
+    const fetchImpl=async(url,init)=>{
+      if(!url.pathname.endsWith('userid_to_openuserid'))return response({errcode:0,userid:id});
+      if(JSON.parse(init.body).userid_list[0]==='raw-staff')return mapped();
+      return response({errcode:0,open_userid_list:[{userid:'001',open_userid:'open-a'}]});
+    };
+    const staff=createStaffAccess(pool,scope,async openUserId=>visible?{openUserId,displayName:'合成甲'}:null,options.accessTokenProvider,fetchImpl);
+    const auth=createWeComWorkbenchAuthentication({...options,staff,fetchImpl});
+    const signIn=async()=>{
+      const intent=await loginIntent(auth);
+      await auth.unauthenticatedHandler(intent);
+      const request={headers:{cookie:intent.response.headers['set-cookie'].map(v=>v.split(';')[0]).join('; ')}};
+      return {request,actor:await auth.authenticate(request)};
+    };
+    try{
+      await auth.initialize();
+      const {actor}=await signIn();
+      const manage=cmd=>auth.manageStaff(actor,principal,cmd);
+      await assert.rejects(manage(),{status:403});
+      await pool.query("INSERT INTO pilot_ticket.pilot_principal_role(principal_id,role) VALUES($1,'ADMIN')",[principal]);
+      let view=await manage();
+      assert.equal(view.people.length,2);
+      assert.deepEqual(view.people.find(p=>p.employee==='001').departments,['it','net']);
+      assert.doesNotMatch(JSON.stringify(view),/private|provider-a|outside/u);
+      const change=(action,team,employees=[],name='')=>({client_command_id:crypto.randomUUID(),revision:view.revision,action,team,employees,name});
+      const create=change('create','',[],'服务组');
+      view=await manage(create);
+      assert.deepEqual(await manage(create),view);
+      const group=view.teams.find(t=>t.name==='服务组').id;
+      view=await manage(change('rename',group,[],'网络组'));
+      await assert.rejects(manage(change('grant',group,['003'])),{status:400});
+      const grant=change('grant',group,['001','001','002']);
+      view=await manage(grant);
+      assert.ok(view.people.every(p=>p.status==='pending'));
+      assert.equal((await pool.query("SELECT 1 FROM pilot_ticket.pilot_principal WHERE wecom_user_id='001'")).rowCount,0);
+      await assert.rejects(manage({...grant,employees:['002']}),{status:409});
+      view=await manage(change('revoke','',['002']));
+      id='open-a';await assert.rejects(signIn(),{status:403});
+      visible=true;id='wrong';await assert.rejects(signIn(),{status:403});
+      id='open-a';const fresh=await signIn();
+      assert.ok(fresh.actor);
+      view=await manage();
+      const current=()=>view.people.find(p=>p.employee==='001');
+      assert.equal(current().status,'active');assert.deepEqual(current().teams,[group]);
+      assert.equal(view.people.find(p=>p.employee==='002').status,'none');
+      await assert.rejects(manage(change('leave',group,['001'])),{status:409});
+      view=await manage(change('join','PILOT_IT',['001']));
+      // The same principal/member locks as a live assignment. Member removal
+      // waits without a team rename lock and can proceed once the writer ends.
+      const writer=await pool.connect();
+      try{
+        await writer.query('BEGIN');
+        await writer.query(`SELECT p.id FROM pilot_ticket.pilot_principal p JOIN pilot_ticket.pilot_team_member m ON p.id=m.principal_id
+          JOIN pilot_ticket.resolver_team rt ON rt.team_id=m.team_id WHERE p.id=$1 AND rt.team_id=$2
+          FOR SHARE OF p,rt FOR KEY SHARE OF m`,[fresh.actor.principal_id,group]);
+        const removal=manage(change('leave',group,['001']));
+        try{
+          let blocked=false;
+          for(let n=0;n<50&&!blocked;n++){
+            await writer.query('SELECT pg_stat_clear_snapshot()');
+            const state=await writer.query('SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE pg_backend_pid()=ANY(pg_blocking_pids(pid))) AS blocked');
+            blocked=state.rows[0].blocked;
+            if(!blocked)await new Promise(resolve=>setTimeout(resolve,10));
+          }
+          assert.ok(blocked);
+        }finally{await writer.query('ROLLBACK');view=await removal;}
+      }finally{writer.release();}
+      assert.deepEqual(current().teams,['PILOT_IT']);
+      view=await manage(change('revoke','',['001']));
+      assert.equal(current().status,'none');
+      assert.equal(await auth.authenticate(fresh.request),null);
+      await assert.rejects(signIn(),{status:403});
+      await pool.query("DELETE FROM pilot_ticket.pilot_principal_role WHERE principal_id=$1 AND role='ADMIN'",[principal]);
+      await assert.rejects(manage(grant),{status:403});
+    }finally{await auth.close();}
+  });
 });

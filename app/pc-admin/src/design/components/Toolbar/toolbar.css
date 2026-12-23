@@ -5,7 +5,7 @@
 .ds-toolbar-filters>summary {display: flex; align-items: center; gap: var(--space-1-5); height: var(--control-h-md); padding: 0 var(--space-2); border-radius: var(--radius-sm); color: var(--text-secondary); cursor: pointer; list-style: none; white-space: nowrap;}
 .ds-toolbar-filters>summary::-webkit-details-marker {display: none;}
 .ds-toolbar-filters>summary>svg {width: var(--icon-md); height: var(--icon-md); stroke-width: 1.75;}
-.ds-toolbar-filters>summary:hover {background: var(--bg-hover);}
+.ds-toolbar-filters>summary:hover {background: var(--bg-ghost-hover);}
 .ds-toolbar-filters>summary:active {background: var(--bg-active);}
 .ds-toolbar-filters>summary:focus-visible {outline: 2px solid var(--border-focus); outline-offset: 2px;}
 .ds-toolbar-filters>summary[aria-disabled=true] {color: var(--text-tertiary); cursor: not-allowed;}

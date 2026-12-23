@@ -36,7 +36,7 @@
 .ds-drawer-more>summary {display: grid; place-items: center; list-style: none; width: var(--control-h-md); height: var(--control-h-md); border-radius: var(--radius-sm); color: var(--text-secondary); cursor: pointer; transition: background-color var(--dur-fast) var(--ease-standard);}
 .ds-drawer-more>summary::-webkit-details-marker {display: none;}
 .ds-drawer-more>summary svg {width: var(--icon-md); height: var(--icon-md); stroke-width: 1.75;}
-.ds-drawer-more>summary:hover {background: var(--bg-hover);}
+.ds-drawer-more>summary:hover {background: var(--bg-ghost-hover);}
 .ds-drawer-more>summary:active,.ds-drawer-more[open]>summary {background: var(--bg-active);}
 .ds-drawer-more>summary:focus-visible {outline: 2px solid var(--border-focus); outline-offset: 2px;}
 .ds-drawer-more-panel {position: absolute; top: calc(100% + var(--space-1)); right: 0; z-index: var(--z-dropdown); min-width: calc(var(--space-16) * 3); max-width: calc(100vw - var(--space-8)); padding: var(--space-2); border-radius: var(--radius-lg); background: var(--bg-canvas); box-shadow: var(--shadow-3);}
@@ -52,7 +52,7 @@
 /* Card 29 K6: the ⋯ disclosure reads as a standard menu; closing is a separated danger item. */
 .ds-drawer-more>.ds-drawer-more-panel {--radius-menu:calc(var(--radius-md) + var(--space-0-5));width:calc(var(--space-5) * 11);min-width:0;padding:var(--space-1);border-radius:var(--radius-menu);}
 .ds-drawer-more-panel :is(.ds-button,button).button {display:flex;align-items:center;gap:var(--space-2);width:100%;height:var(--space-8);min-height:var(--space-8);justify-content:flex-start;padding:0 var(--space-2);border:0;border-radius:var(--radius-sm);background:transparent;box-shadow:none;color:var(--text-primary);font-size:var(--fs-sm);font-weight:var(--fw-regular);}
-.ds-drawer-more-panel :is(.ds-button,button).button:hover {background:var(--bg-hover);}
+.ds-drawer-more-panel :is(.ds-button,button).button:hover {background:var(--bg-ghost-hover);}
 .ds-drawer-more-panel .ds-menu-slot {display:flex;align-items:center;height:var(--space-8);padding:0 var(--space-2);font-size:var(--fs-sm);color:var(--text-tertiary);}
 .ds-drawer-more-panel :is(.ds-note-actions,.detail-menu-actions):has(button)>.ds-menu-slot {display:none;}
 .ds-drawer-more-panel .ds-shortcut-tooltip-anchor {display:block;width:100%;}

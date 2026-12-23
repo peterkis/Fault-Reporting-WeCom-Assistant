@@ -67,6 +67,7 @@ import { ManualReportEntry,ManualReportForm } from '../features/manual-report/Ma
 import { NotificationExceptions } from '../features/notification-exceptions/NotificationExceptions';
 import { WorkbenchReminders } from '../features/reminders/WorkbenchReminders';
 import { criteriaFromUrl,SearchControls,searchEmptyMessage,useWorkbenchSearch } from '../features/search/WorkbenchSearch';
+import {StaffSettings} from '../features/staff/StaffSettings';
 import { SourceGroupDirectory } from '../features/source-groups/SourceGroupDirectory';
 import type { RealtimeView } from '../realtime/useRealtime';
 import { realtimeLabels } from '../realtime/useRealtime';
@@ -847,6 +848,7 @@ export function WorkbenchPage({principal,realtime,navigationBlocked,setNavigatio
   else if(/^\/notification-exceptions\/?$/iu.test(location.pathname))page=<Shell principal={principal} realtime={realtime}><NotificationExceptions key={principal.principal_id} principal={principal}/></Shell>;
   else if(/^\/incidents\/candidates\/[^/]+\/?$/iu.test(location.pathname))page=<Shell principal={principal} realtime={realtime} navigationBlocked={navigationBlocked}><CandidateDetailPage principal={principal} onBlockedChange={setNavigationBlocked}/></Shell>;
   else if(/^\/incidents\/[^/]+\/?$/iu.test(location.pathname))page=<Shell principal={principal} realtime={realtime} navigationBlocked={navigationBlocked}><IncidentResultPage principal={principal} onBlockedChange={setNavigationBlocked}/></Shell>;
+  else if(/^\/settings\/staff\/?$/iu.test(location.pathname))page=<Shell principal={principal} realtime={realtime} navigationBlocked={navigationBlocked}><StaffSettings key={principal.principal_id} principal={principal} onBlockedChange={setNavigationBlocked}/></Shell>;
   else page=/^\/settings\/source-groups\/?$/iu.test(location.pathname)?<Shell principal={principal} realtime={realtime} navigationBlocked={navigationBlocked}><SourceGroupDirectory key={principal.principal_id} principal={principal} onBlockedChange={setNavigationBlocked}/></Shell>:<Workbench key={principal.principal_id} principal={principal} realtime={realtime}/>;
   return <WorkbenchFollowHostProvider key={principal.principal_id} principal={principal}>{page}</WorkbenchFollowHostProvider>;
 }

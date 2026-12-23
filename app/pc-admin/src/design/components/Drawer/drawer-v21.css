@@ -35,7 +35,7 @@
 .ds-stage-pill[data-stage=active] {background:var(--stage-active-bg);color:var(--stage-active-fg);}
 .ds-stage-pill[data-stage=handled] {background:var(--stage-done-bg);color:var(--stage-done-fg);}
 .ds-next-step {display:flex;align-items:center;justify-content:space-between;gap:var(--space-4);padding:var(--space-4);border-radius:var(--radius-lg);margin:0 0 var(--space-4);background:var(--stage-intake-bg);color:var(--text-primary);}
-.ds-next-step[data-stage=active] {background:var(--stage-active-bg);}
+.ds-next-step[data-stage=active] {background:var(--stage-active-bg);--bg-ghost-hover:color-mix(in srgb,var(--stage-active-accent) 8%,transparent);}
 .ds-next-step[data-stage=handled] {background:var(--stage-done-bg);}
 .ds-next-step:is([data-status=WAITING_VENDOR],[data-status=WAITING_REQUESTER]) {gap:var(--space-3);padding:calc(var(--space-3) + var(--space-0-5)) var(--space-4);background:var(--drawer-waiting-bg);color:var(--text-primary);border:0;box-shadow:var(--shadow-drawer-waiting);}
 .ds-next-step-wait-icon {display:inline-grid;place-items:center;flex:none;width:calc(var(--space-8) + var(--space-0-5));height:calc(var(--space-8) + var(--space-0-5));border-radius:var(--radius-drawer-wait-icon);background:var(--tone-attention-bg);color:var(--tone-attention-fg);}
@@ -64,6 +64,14 @@
 .ds-step-workflow:not([hidden]),.ds-step-inline-form {margin:0 0 var(--space-6);padding:0 0 var(--space-6);border-bottom:1px solid var(--border-hair);}
 .ds-detail .ds-step-controllers .detail-workflows {border-bottom:0;padding:0;}
 .ds-detail .ds-step-inline-form {position:static;inset:auto;width:auto;max-width:none;height:auto;max-height:none;transform:none;border:0;border-bottom:1px solid var(--border-hair);border-radius:0;background:transparent;box-shadow:none;overflow:visible;}
+.detail-assignment-dialog .assignment-targets {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-3);margin-block:var(--space-3) var(--space-5);}
+.detail-assignment-dialog .assignment-targets>* {min-width:0;}
+.detail-assignment-dialog .assignment-contact {display:grid;gap:var(--space-3);}
+.detail-assignment-dialog .assignment-contact [data-slot=radio-content] {display:flex;align-items:center;gap:var(--space-2);}
+.detail-assignment-dialog .assignment-submit {display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);margin-top:var(--space-5);}
+.detail-assignment-dialog .assignment-submit p {margin:0;color:var(--text-secondary);font-size:var(--fs-sm);}
+.detail-assignment-dialog .assignment-submit .ds-button {flex:none;}
+@media(max-width:480px) {.detail-assignment-dialog .assignment-targets {grid-template-columns:minmax(0,1fr);}}
 .ds-step-inline-form>header {display:flex;align-items:center;justify-content:space-between;}
 .ds-step-inline-form>header h3 {margin:0;font-size:var(--fs-md);font-weight:var(--fw-semibold);}
 .ds-step-workflow>.ticket-notes {margin:0;border-top:0;border-bottom:0;}

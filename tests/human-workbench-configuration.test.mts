@@ -119,6 +119,20 @@ test('human-v1 selects employee search only in APP, accepts explicit rollback an
  }
 }));
 
+test('staff maintenance is opt-in and only Worker receives directory credentials',()=>fixture(f=>{
+ const read=()=>{const c=readHumanWorkbenchConfiguration({...f.env,THIRD_STAFF_INFO_SYNC_KEY:'staff-only-key'},{isolatedBoundaries:true});assert.ok(c.enabled);return c;};
+ assert.equal(read().settings.workbenchStaffRoot,undefined);
+ f.settings.workbenchStaffRoot='hospital';f.save();
+ assert.throws(read,/workbenchStaffRoot/u);
+ f.settings.workbenchReporterProfilesEnabled=true;f.save();
+ const config=read(),app=workbenchRoleEnvironment(config,'APP'),worker=workbenchRoleEnvironment(config,'WORKER'),gateway=workbenchRoleEnvironment(config,'GATEWAY');
+ assert.equal(readWorkbenchRoleSettings('APP',app).staffRoot,'hospital');
+ assert.equal(readWorkbenchWorkerSettings(worker).staffRoot,'hospital');
+ assert.equal(worker.THIRD_STAFF_INFO_SYNC_KEY,'staff-only-key');
+ assert.equal(app.THIRD_STAFF_INFO_SYNC_KEY,undefined);
+ assert.doesNotMatch(JSON.stringify(gateway),/staff-only-key|staffRoot/u);
+}));
+
 test('reporter profiles are default off and only their enabled Worker receives the narrow read capability',async()=>fixture(f=>{
  const read=()=>{const c=readHumanWorkbenchConfiguration(f.env,{isolatedBoundaries:true});assert.ok(c.enabled);return c;};
  assert.equal(read().settings.workbenchReporterProfilesEnabled,false);

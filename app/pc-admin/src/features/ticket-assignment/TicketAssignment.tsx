@@ -169,12 +169,14 @@ export function TicketAssignment({ticketId,principal,onBlockedChange,itemLabel='
   return <section className="ticket-notes ticket-assignment detail-action-controller" aria-label="工单派单与转派">
     {allowed.includes(action)||pending||draft.operationId||team||person||choice||selected.length?<StepEntry action="assign" label={assignButtonLabel} fallbackTone={'secondary'}>{(tone,text)=><ShortcutTooltip label={text} keys={shortcutKeys('transfer')} placement="top"><HButton type="button" data-action="open-assignment" aria-keyshortcuts={ariaKeyshortcuts('transfer')} isDisabled={state==='submitting'||draft.restoring||otherBlocked&&!pending&&!draft.operationId} onClick={()=>setOpen(true)} tone={tone}>{text}</HButton></ShortcutTooltip>}</StepEntry>:null}
     {context.isError&&!open?<HButton type="button" onClick={()=>{void context.refetch();}} tone="secondary">重试读取派单权限</HButton>:null}
-    <DetailDialog open={open} onClose={()=>setOpen(false)} closeBlocked={state==='submitting'||draft.restoring} title="派单" closeLabel="关闭派单窗口" className="detail-action-dialog detail-assignment-dialog">
+    <DetailDialog open={open} onClose={()=>setOpen(false)} closeBlocked={state==='submitting'||draft.restoring} title={action==='assign'?'派单':'转交工单'} closeLabel="关闭派单窗口" className="detail-action-dialog detail-assignment-dialog">
     <p className="detail-operation-context">{itemLabel}</p>{context.isPending||targets.isPending?<DetailLoading inline label="正在加载派单选项…"/>:null}
     {context.isError||targets.isError?<p role="alert">{errorMessage(context.error??targets.error)}</p>:null}
+    <div className="assignment-targets">
     <WorkbenchSelect label={<>处理组</>} value={team} isDisabled={blocked||(targets.isPending||targets.isError)} onChange={event=>{setTeam(event);setPerson('');}}><ListBox.Item id="" textValue={"请选择处理组"}>请选择处理组<ListBox.ItemIndicator/></ListBox.Item>{targets.data?.resolver_teams.map(group=><ListBox.Item key={group.team_id} id={group.team_id} textValue={String(group.display_name)}>{group.display_name}<ListBox.ItemIndicator/></ListBox.Item>)}</WorkbenchSelect>
     <WorkbenchSelect label={<>处理人</>} value={person} isDisabled={blocked||!team||(targets.isPending||targets.isError)} onChange={event=>setPerson(event)}><ListBox.Item id="" textValue={"请选择处理同事"}>请选择处理同事<ListBox.ItemIndicator/></ListBox.Item>{targets.data?.items.map(item=><ListBox.Item key={item.principal_id} id={item.principal_id} textValue={String(item.display_name)}>{item.display_name}<ListBox.ItemIndicator/></ListBox.Item>)}</WorkbenchSelect>
-    <HRadioGroup className="workbench-radio-group" name={'assignment-communication-'+ticketId} value={choice??''} onChange={next=>{if(next==="RETAIN_CURRENT"){setChoice('RETAIN_CURRENT');}if(next==="TRANSFER_SELECTED"){setChoice('TRANSFER_SELECTED');}}} isDisabled={blocked}><HLabel>沟通责任</HLabel><HRadio value={"RETAIN_CURRENT"}><HRadio.Content><HRadio.Control><HRadio.Indicator/></HRadio.Control>保留当前沟通责任</HRadio.Content></HRadio><HRadio value={"TRANSFER_SELECTED"}><HRadio.Content><HRadio.Control><HRadio.Indicator/></HRadio.Control>将下方明确选择的沟通交给承接同事</HRadio.Content></HRadio></HRadioGroup>
+    </div>
+    <HRadioGroup className="workbench-radio-group assignment-contact" name={'assignment-communication-'+ticketId} value={choice??''} onChange={next=>{if(next==="RETAIN_CURRENT"){setChoice('RETAIN_CURRENT');}if(next==="TRANSFER_SELECTED"){setChoice('TRANSFER_SELECTED');}}} isDisabled={blocked}><HLabel>谁来回复报修人？</HLabel><HRadio value={"RETAIN_CURRENT"}><HRadio.Content><HRadio.Control><HRadio.Indicator/></HRadio.Control>仍由原来的同事回复</HRadio.Content></HRadio><HRadio value={"TRANSFER_SELECTED"}><HRadio.Content><HRadio.Control><HRadio.Indicator/></HRadio.Control>由新处理人回复所选会话</HRadio.Content></HRadio></HRadioGroup>
     {choice==='TRANSFER_SELECTED'?<>
       {related.isError?<p role="alert">{errorMessage(related.error)}</p>:null}
       <p>已选择 {selected.length} 个会话（最多 8 个）。</p>
@@ -182,10 +184,12 @@ export function TicketAssignment({ticketId,principal,onBlockedChange,itemLabel='
       {cursor?<HButton type="button" isDisabled={blocked||(related.isPending||related.isError)} onClick={()=>setCursor(null)} tone="secondary">回到首批会话</HButton>:null}
       {related.data?.next_cursor?<HButton type="button" isDisabled={blocked||(related.isPending||related.isError)} onClick={()=>setCursor(related.data.next_cursor)} tone="secondary">下一批关联会话</HButton>:null}
     </>:null}
-    <p>责任交接不会接单或开始处理；沟通责任按明确选择处理。</p>
     {draft.enabled?<DraftStatus notify={false} data-assignment-draft-status role="status">{draft.message}</DraftStatus>:null}
     {modalOpen&&draft.enabled?<DialogDraftAlert>{draft.message}</DialogDraftAlert>:null}{modalOpen&&message?<DialogAlert source="ticket-assignment" state={state} role={['unknown','denied','conflict'].includes(state)?'alert':'status'}>{message}</DialogAlert>:null}
-    <HButton type="button" data-action={action} isDisabled={blocked||otherBlocked||!draft.canSubmit||context.isPending||context.isError||targets.isPending||targets.isError||!allowed.includes(action)||!team||!person||!choice||(choice==='TRANSFER_SELECTED'&&(!selected.length||related.isPending||related.isError))} onClick={submit} tone={step?'secondary':'primary'}>{action==='assign'?'确认派单':'确认转派'}</HButton>
+    <div className="assignment-submit">
+      <p>{action==='assign'?'派单后，处理人需要自行接单。':'只转交工单，不会自动开始处理。'}</p>
+      <HButton type="button" data-action={action} isDisabled={blocked||otherBlocked||!draft.canSubmit||context.isPending||context.isError||targets.isPending||targets.isError||!allowed.includes(action)||!team||!person||!choice||(choice==='TRANSFER_SELECTED'&&(!selected.length||related.isPending||related.isError))} onClick={submit} tone={step?'secondary':'primary'}>{action==='assign'?'确认派单':'确认转派'}</HButton>
+    </div>
     {(state==='unknown'||cleanupFailed)&&(pending||draft.operationId)?<HButton type="button" data-action="check-assignment-command" isDisabled={draft.restoring} onClick={check} tone="secondary">{!draft.enabled&&pending?'重新提交':'核对结果'}</HButton>:null}
     {draft.enabled&&Boolean(team||person||choice||selected.length)&&!blocked?<HButton type="button" data-action="discard-assignment-draft" onClick={()=>{void draft.discard();}} tone="secondary">丢弃选择内容</HButton>:null}
 

@@ -69,6 +69,7 @@ export const authenticatedWorkbenchRoutes=Object.freeze(([
   ...['ticket','review','intake'].flatMap(kind=>commands('workbench/items/'+kind+'/:id',['read-position'],ledger)),
   ...commands('incident-candidates/:id',['start-review','reject','confirm'],ledger),
   ...commands('incidents/:id',['start-investigating','correct-scope','primary-ticket','reports/link','resolve','close','transfer-owner','internal-notes','publish-update','reports/:id/unlink','reports/:id/mark-recovered','subscriptions/:id/pause','subscriptions/:id/resume','notifications/:id/retry','notifications/:id/reconcile'],ledger),
+  ...commands('workbench',['staff'],'Mutation: maintain staff access and teams'),
   ...commands('workbench/source-groups/:hash',['name'],'Mutation: update the source group name'),
   ...commands('workbench',['activity'],'Mutation: update an activity lease'),defaultRoute,
 ] satisfies DispatchRoute[]).map(route=>Object.freeze(route)));

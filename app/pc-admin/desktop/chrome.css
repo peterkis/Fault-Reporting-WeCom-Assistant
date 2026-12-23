@@ -24,7 +24,7 @@ button{transition:background-color 100ms ease-out,color 100ms ease-out}body[data
 /* Windows unions drag regions across child views, including the obscured parent. */
 body[data-integrated] .titlebar {-webkit-app-region:no-drag;app-region:no-drag}
 /* The trusted corner is the entire child view. The page reserves its bounds. */
-.login-chrome[data-integrated] .login-controls {height:100%;background:#fff}
+.login-chrome[data-integrated] .login-controls {height:100%;background:transparent;--chrome-hover:rgba(55,53,47,.06)}
 .login-chrome[data-integrated] .window-actions {height:100%}
 .login-chrome[data-integrated] button:not(.more) {width:44px;height:100%;order:2}
 .login-chrome[data-integrated] .more {width:32px;height:32px;margin:0 12px 0 0}

@@ -83,7 +83,9 @@
   --bg-group:    var(--gray-25);   /* 卡32 A1 列表分组行：浅于行悬停，靠上下 hairline 区分 */
   --bg-stage-count: color-mix(in srgb, var(--bg-canvas) 70%, transparent);
   --bg-muted:    var(--gray-100);  /* 中性标签、分段控件底、次按钮 */
-  --bg-hover:    var(--gray-150);  /* 幽灵按钮 / 导航悬停 */
+  --bg-hover:    var(--gray-150);  /* 导航悬停 */
+  --bg-ghost-hover: color-mix(in srgb, var(--text-primary) 5%, transparent);
+  --bg-record-hover: color-mix(in srgb, var(--text-primary) 3%, transparent);
   --bg-active:   var(--gray-200);  /* 按下、导航当前项 */
   --bg-selected: var(--blue-50);   /* 选中行 / 选中卡片 */
   --bg-overlay:  rgba(55, 53, 47, .16);

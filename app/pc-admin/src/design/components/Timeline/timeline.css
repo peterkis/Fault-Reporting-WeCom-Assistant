@@ -13,13 +13,13 @@
 .ds-timeline .record-avatar {width: var(--avatar-sm); min-width: var(--avatar-sm); height: var(--avatar-sm); font-size: var(--fs-avatar-sm);}
 .ds-timeline .record-avatar [data-slot=avatar-fallback] {font-size: inherit;}
 .ds-timeline .detail-record .record-content.button {display: grid; grid-template-columns: minmax(0,1fr); align-items: start; justify-content: start; width: 100%; height: auto; min-height: var(--avatar-sm); padding: 0; border: 0; box-shadow: none; border-radius: var(--radius-xs); background: transparent; white-space: normal; text-align: left;}
-.ds-timeline .record-content .ds-button-label {display: flex; align-items: baseline; justify-content: flex-start; flex-wrap: wrap; gap: 0 var(--space-1-5); width: 100%; min-width: 0; white-space: normal; overflow: hidden;}
+.ds-timeline .record-content .ds-button-label {display: flex; align-items: center; justify-content: flex-start; flex-wrap: wrap; gap: 0 var(--space-1-5); width: 100%; min-width: 0; white-space: normal; overflow: hidden;}
 .ds-timeline .record-content .record-name {max-width: 100%; padding: 0; margin: 0; border: 0; border-radius: 0; color: var(--text-primary); background: transparent; font-size: var(--fs-sm); font-weight: var(--fw-medium); line-height: var(--lh-sm); white-space: normal; overflow-wrap: anywhere;}
 .ds-timeline .record-content .record-text {min-width: 0; margin: 0; padding: 0; border-radius: 0; color: var(--text-secondary); background: transparent; font-size: var(--fs-sm); line-height: var(--lh-sm); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1;}
 .ds-timeline .is-expanded .record-content .record-text {flex-basis: 100%; white-space: pre-wrap; overflow: visible; overflow-wrap: anywhere;}
 .ds-timeline .record-content .record-audience {padding: 0; margin: 0; border: 0; border-radius: 0; background: transparent; color: var(--text-secondary); font-size: var(--fs-xs); font-weight: var(--fw-regular); line-height: var(--lh-xs); white-space: nowrap;}
 .ds-timeline .detail-record>time {padding: 0; margin: 0; color: var(--text-secondary); font-size: var(--fs-xs); line-height: var(--lh-sm); font-variant-numeric:var(--font-numeric-variant); text-align: right; white-space: nowrap;}
-.ds-timeline .record-content.button:hover:not(:disabled) {background: var(--bg-subtle);}
+.ds-timeline .record-content.button {--bg-ghost-hover: var(--bg-record-hover);}
 .ds-timeline .record-content.button:active:not(:disabled) {background: var(--bg-active);}
 .ds-timeline .record-content.button:disabled {color: var(--text-tertiary);}
 .ds-timeline .record-text .ds-status-badge {font-size: var(--fs-sm); vertical-align: baseline;}
@@ -46,8 +46,9 @@
 .ds-notification-summary.notification-node::before,.ds-notification-summary.notification-node::after {display: none;}
 .ds-notification-summary .ds-notification-icon {width: var(--icon-md); height: var(--icon-md); color: var(--text-secondary); stroke-width: 1.75;}
 .ds-notification-summary>strong {color: var(--text-primary); font-size: var(--fs-sm); font-weight: var(--fw-medium); line-height: var(--lh-sm); overflow-wrap: anywhere;}
-.ds-notification-summary .notification-delivery {grid-column: 2; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); margin: 0; min-width: 0; font-size: var(--fs-xs); line-height: var(--lh-xs); color: var(--text-secondary);}
+.ds-notification-summary .notification-delivery {grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); margin: 0; min-width: 0; font-size: var(--fs-xs); line-height: var(--lh-xs); color: var(--text-secondary);}
 .ds-notification-summary .notification-delivery p {display: flex; gap: var(--space-2); margin: 0; min-width: 0; overflow-wrap: anywhere;}
-.ds-notification-summary .notification-delivery time {font-variant-numeric:var(--font-numeric-variant); white-space: normal;}
+.ds-notification-summary .notification-delivery>span {display: inline-flex; align-items: center; gap: var(--space-1); margin-left: auto; white-space: nowrap;}
+.ds-notification-summary .notification-delivery time {font-variant-numeric:var(--font-numeric-variant); white-space: nowrap;}
 .ds-notification-summary .notification-delivery .notification-state {padding: 0 var(--space-1);}
 @media(max-width:640px) {.ds-timeline .record-content .record-text {flex-basis: 100%; order: 1;} .ds-timeline .record-content .record-audience {margin-left: auto;}}
