@@ -318,6 +318,15 @@ test('Card 35A A4.6-8: five original read-only scenarios, focusable disabled too
   screenshots.push(await shot(b,directory,'drawer-readonly-assigned.png'));
   const disabled='.ds-next-step [data-readonly-disabled] button';await b.evaluate(`document.querySelector(${JSON.stringify(disabled)}).focus()`);
   await b.waitFor("document.querySelector('.ds-next-step [data-tooltip-open=true] [role=tooltip]')!==null");await waitForAnimationsSettled(b,'.ds-next-step');
+  assert.deepEqual(await b.evaluate(`(()=>{
+    const button=document.querySelector(${JSON.stringify(disabled)}),step=button.closest('.ds-next-step');
+    let bubbled=false;
+    const observe=()=>{bubbled=true;};
+    step.addEventListener('click',observe);
+    const allowed=button.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}));
+    step.removeEventListener('click',observe);
+    return {allowed,bubbled};
+  })()`),{allowed:false,bubbled:false},'a read-only explanation must not let a click reach the enclosing action');
   assert.equal(await b.evaluate(`document.activeElement===document.querySelector(${JSON.stringify(disabled)})`),true);assert.equal(await b.evaluate(`document.querySelector(${JSON.stringify(disabled)}).disabled`),false);assert.equal(await b.evaluate(`document.querySelector(${JSON.stringify(disabled)}).getAttribute('aria-disabled')`),'true');assert.equal(await b.evaluate("document.querySelector('.ds-next-step [role=tooltip]')?.checkVisibility()"),true);screenshots.push(await shot(b,directory,'readonly-disabled-tooltip.png'));
   await b.command('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});await b.command('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});assert.equal(await b.evaluate("Boolean(document.querySelector('[data-readonly-reason=assigned]'))"),true,'disabled activation submits nothing');
   await b.command('Browser.grantPermissions',{origin:f.origin,permissions:['clipboardReadWrite','clipboardSanitizedWrite']});await clickWorkbenchControl(b,'button[aria-label=复制编号]');assert.equal(await b.evaluate('navigator.clipboard.readText()'),assigned.ticket_no);

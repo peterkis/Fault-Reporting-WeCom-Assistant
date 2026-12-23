@@ -29,7 +29,9 @@ export function useTooltipTrigger(){
     onPointerDownCapture:leave,
     onClickCapture:leave,
     onFocus:(event:FocusEvent<HTMLElement>)=>{
-      if(event.target.matches(':focus-visible'))setWaiting(true);
+      // A focusable unavailable action must explain why even after a pointer
+      // interaction, when Chromium may not match :focus-visible.
+      if(event.target.matches(':focus-visible,[aria-disabled="true"]'))setWaiting(true);
     },
     onBlur:(event:FocusEvent<HTMLElement>)=>{if(!event.currentTarget.contains(event.relatedTarget))leave();},
     onKeyDown:(event:KeyboardEvent)=>{if(event.key==='Escape')leave();},
@@ -37,7 +39,8 @@ export function useTooltipTrigger(){
 }
 export function TooltipAnchor({as='span',...props}:HTMLAttributes<HTMLElement>&{as?:'span'|'div'}){
   const attributes=useTooltipTrigger();
-  return as==='div'?<div {...props} {...attributes}/>:<span {...props} {...attributes}/>;
+  // Read-only controls own capture to prevent activation and bubbling to the card.
+  return as==='div'?<div {...attributes} {...props}/>:<span {...attributes} {...props}/>;
 }
 function Root({onOpenChange,...props}:ComponentProps<typeof HeroTooltip>){
   const isWarm=useWarm(),owner=useId();
