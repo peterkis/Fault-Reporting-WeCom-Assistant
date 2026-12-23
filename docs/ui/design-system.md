@@ -91,8 +91,8 @@ v2.2.9 / 卡36A、卡36B。
 
 | 后续动效 | 规格 | 减少动态效果 | 打断 |
 | --- | --- | --- | --- |
-| D1 抽屉与返回提示 | 进入lg + opacity，slow / soft；退出16px（既有space-4）+ opacity，base / exit；遮罩同步；返回brand浅色return | 仅opacity，≤fast；返回色保留后直接移除 | 打开途中Esc从当前状态退出 |
-| D2 上一张/下一张 | 正文md，出fast / exit、进base / standard；工具栏不动，方向相反 | 直接替换 | 连续按键只播最后一次 |
+| D1 抽屉与返回提示 | 进入 lg + opacity，slow / soft，退出 16px + opacity，base / exit，遮罩同步。原卡片保持底色，可见原卡返回时不闪亮。换单或需滚动定位时才高亮目标卡 | 仅 opacity，≤fast，定位提示保留后直接移除 | 打开途中 Esc 从当前状态退出 |
+| D2 上一张/下一张 | 工具栏固定，新旧正文在抽屉可视区内同步滑动一屏，slow / standard。下一张从下方进入，上一张从上方进入。数据慢时由骨架接续，切换期间只播放一次 | 直接替换 | 连续按键取消前一次，最终停在最后一张 |
 | D3 时间线新条目 | 他人条目同C2：md + base，同时叠加 `highlight`（`intake` 停留 240ms + 淡出 1.2s）；阅读不在顶部时复用共享 `NewItemsChip`（`noun="记录"`，「↑ N 条新记录」） | 不滑入，叠加层静态保留后移除；胶囊仅opacity | 同条目更新重计时，不改变阅读位置 |
 | D4 在场名牌 | 进xs + scale(.9)，fast；出opacity fast，离开后保留fast；模式颜色base | 仅opacity | 同人300ms内重复进出不重播 |
 
@@ -393,7 +393,7 @@ Token 分三层：**原始色板**（`--gray-*`、`--blue-*`，只在 tokens.css
 | `--bg-muted` | #F1F1EF | 次按钮、中性标签、分段控件底 | — |
 | `--bg-hover` | #EBEBE9 | 幽灵按钮 / 导航悬停 | — |
 | `--bg-active` | #E3E2DF | 按下、导航当前项 | — |
-| `--bg-selected` | #EEF4FD | 选中行、当前打开的卡片 | — |
+| `--bg-selected` | #EEF4FD | 选中行、当前打开的待判断报修卡片 | — |
 | `--border-hair` | rgba(55,53,47,.09) | 分隔线 | — |
 | `--border-default` | rgba(55,53,47,.16) | 输入框、次按钮描边 | — |
 | `--border-focus` | #2F6FDB | 键盘焦点环（2px，只在 `:focus-visible`） | 4.75 |
@@ -607,7 +607,7 @@ MUST NOT：9/15/18/22/26px 等任何其它字号；700 字重；rem 字号。头
 
 ### 6.5 工单卡片 TicketCard
 
-固定四行，内边距 12、行间距 6、圆角 8、`--shadow-1`，悬停 `--shadow-2`，当前打开时左侧 2px `--brand` 指示条 + `--bg-selected` 底。
+固定四行，内边距 12、行间距 6、圆角 8、`--shadow-1`，悬停 `--shadow-2`。打开详情时用 2px `--brand` 描边标记当前卡片。工单卡片保持原底色，待判断报修卡片（`intake`）使用 `--bg-selected` 底色，到达高亮淡出后仍保留选中态。
 
 ```text
 ① IT-20261027-0011 (12 mono secondary)                  ⏱ 3天 (12，超时红)

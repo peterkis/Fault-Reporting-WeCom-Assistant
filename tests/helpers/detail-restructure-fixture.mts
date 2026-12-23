@@ -19,7 +19,7 @@ import {migrateWorkbenchDisplayMedia} from '../../app/server/scripts/workbench-d
 import {ensureCompletionDismissal} from './completion-dismissal.mjs';
 
 export type DetailRestructureFixture=T11Fixture&{botTicketId:string;privateRoot:string;key:Buffer};
-export async function withDetailRestructureFixture(run:(context:DetailRestructureFixture)=>Promise<void>,{actorAvatarsEnabled=false,compressionEnabled=false,employeeReadEnabled=false}:{actorAvatarsEnabled?:boolean;compressionEnabled?:boolean;employeeReadEnabled?:boolean}={}){
+export async function withDetailRestructureFixture(run:(context:DetailRestructureFixture)=>Promise<void>,{actorAvatarsEnabled=false,compressionEnabled=false,employeeReadEnabled=false,draftRecoveryEnabled=true}:{actorAvatarsEnabled?:boolean;compressionEnabled?:boolean;employeeReadEnabled?:boolean;draftRecoveryEnabled?:boolean}={}){
   await withT24Fixture(async f=>{
     await f.runtime.stop();
     const options={databaseUrl:f.databaseUrl,mode:'apply' as const};
@@ -34,7 +34,7 @@ export async function withDetailRestructureFixture(run:(context:DetailRestructur
     let runtime:P2016EnabledRuntime|undefined,failure:unknown;
     try{const created=createP2016Runtime({pool:f.pool,publicOrigin:f.origin,listenPort:Number(new URL(f.origin).port),principalIds:[f.principals[0]?.id??'',f.principals[1]?.id??''],workbenchMediaEmployeeReadEnabled:employeeReadEnabled,workbenchActorAvatarsEnabled:actorAvatarsEnabled,
       flags:{TICKET_LIFECYCLE_WORKBENCH_ENABLED:true as const,REPORTER_TIMELINE_ENABLED:true,WECOM_TEMPLATE_CARD_ENABLED:true},externalSendEnabled:false,
-      ticketSelfHandlingEnabled:true,ticketStaffCompletionEnabled:true,ticketWaitingActionsEnabled:true,ticketAssignmentEnabled:true,ticketRoundNotificationsEnabled:true,ticketReopenRoundsEnabled:true,workbenchInternalNotesEnabled:true,workbenchDraftRecoveryEnabled:true,
+      ticketSelfHandlingEnabled:true,ticketStaffCompletionEnabled:true,ticketWaitingActionsEnabled:true,ticketAssignmentEnabled:true,ticketRoundNotificationsEnabled:true,ticketReopenRoundsEnabled:true,workbenchInternalNotesEnabled:true,workbenchDraftRecoveryEnabled:draftRecoveryEnabled,
       reporterOrigin:'https://reporter.example.test',reporterHmacSecret:entryKey,reporterPolicy:'MEMBER_REQUIRED',reporterMemberEntry:config,identityMapping,
       yxxSelfService:{featureFlags:{YIXIAOXIU_SELF_SERVICE_ENABLED:true,YIXIAOXIU_MY_REPORTS_ENABLED:true}},yxxH5:{enabled:true,privateRoot,key,workbenchProgressEnabled:true,compressionEnabled},
       wecomWebOAuth:{enabled:true,corpId:entryConfig.corpId,agentId:entryConfig.agentId,resolveCode:async()=>{throw Error('NO_REAL_OAUTH');}}});

@@ -11,6 +11,61 @@ import {waitForAnimationsSettled} from './helpers/browser-animations.mjs';
 import {withWeb01Fixture} from './helpers/web01-workbench-fixture.mjs';
 import {createP2016Runtime} from '../app/server/src/p2-016-runtime.mjs';
 
+test('Card 13 warms only the intended detail and keeps inactive waiting forms out of the layout',{timeout:90000},()=>withDetailRestructureFixture(async f=>{
+  const ticket=f.tickets[0],cookie=f.browserCookies[0];assert.ok(ticket&&cookie?.url);
+  const id=ticket.ticket.id,link='.ticket-card[data-item-id="'+id+'"] a.card-open';
+  const browser=await launchSystemBrowser({url:f.origin+'/workbench/app/?range=all',width:1440,height:960,cookies:[{...cookie,url:cookie.url}]});
+  assert.ok(browser);
+  let failure:unknown;
+  try{
+    await browser.waitFor('Boolean(document.querySelector('+JSON.stringify(link)+'))');
+    await waitForAnimationsSettled(browser,'.board');
+    const point=await browser.evaluate(`(()=>{
+      const node=document.querySelector(${JSON.stringify(link)});
+      node.scrollIntoView({block:'center'});
+      const r=node.getBoundingClientRect(),original=fetch;
+      window.__intentReads=[];
+      window.fetch=(url,options)=>{
+        const path=new URL(url,location.href).pathname;
+        if(path.includes(${JSON.stringify(id)}))window.__intentReads.push([options?.method??'GET',path]);
+        return original(url,options);
+      };
+      return {x:r.left+22,y:r.top+r.height/2};
+    })()`);
+    assert.ok(point&&typeof point==='object'&&'x' in point&&'y' in point);
+    await browser.command('Input.dispatchMouseEvent',{type:'mouseMoved',x:point.x,y:point.y});
+    await browser.waitFor('__intentReads.length>0');
+    assert.deepEqual(await browser.evaluate('__intentReads'),[['GET','/api/workbench/items/ticket/'+id]]);
+    assert.equal(await browser.evaluate('Boolean(document.querySelector(".detail-dialog"))'),false);
+    const card=`document.querySelector(${JSON.stringify(link)}).closest('.ticket-card')`;
+    const originalFill=await browser.evaluate(`getComputedStyle(${card}).backgroundColor`);
+    await clickWorkbenchControl(browser,link);
+    await browser.waitFor("document.querySelector('[data-action=take-and-start]')?.disabled===false");
+    assert.equal(await browser.evaluate(`${card}.matches('[data-kind=ticket].is-selected')`),true);
+    assert.equal(await browser.evaluate(`getComputedStyle(${card}).backgroundColor`),originalFill,'opening a ticket keeps its card background');
+    await clickWorkbenchControl(browser,'[data-action=take-and-start]');
+    await browser.waitFor("document.querySelector('.ds-next-step [data-tone=primary]')?.textContent==='登记完工'&&document.querySelectorAll('.detail-workflows>.ticket-waiting-actions').length===2");
+    assert.equal(await browser.evaluate("Array.from(document.querySelectorAll('.detail-workflows>.ticket-waiting-actions')).every(n=>!n.getClientRects().length)"),true);
+    assert.equal(await browser.evaluate(`(()=>{
+      const phone=getComputedStyle(document.querySelector('.reporter-phone')),time=getComputedStyle(document.querySelector('.reported-at time'));
+      return ['fontSize','fontWeight','fontFamily','fontVariantNumeric'].every(key=>phone[key]===time[key]);
+    })()`),true);
+    await clickWorkbenchControl(browser,'.ds-next-step .ds-drawer-more>summary');
+    await waitForAnimationsSettled(browser,'.ds-next-step');
+    assert.equal(await browser.evaluate(`(()=>{
+      const trigger=document.querySelector('.ds-next-step .ds-drawer-more[open]>summary');
+      const sample=document.createElement('span');
+      sample.style.background='var(--bg-ghost-hover)';
+      trigger.append(sample);
+      const same=getComputedStyle(trigger).backgroundColor===getComputedStyle(sample).backgroundColor;
+      sample.remove();return same;
+    })()`),true);
+    await clickWorkbenchControl(browser,'[data-action=wait-vendor]');
+    await browser.waitFor("document.querySelector('form[aria-label=等待厂商]')?.checkVisibility()===true");
+  }catch(error){failure=error;}
+  await closeBrowserTestResources([async()=>{await browser.close();assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],failure);
+},{draftRecoveryEnabled:false}));
+
 test('Card 13 next step preserves original commands, inline wait/resume, note UUID recovery and four-width drawer',{timeout:240000},()=>withDetailRestructureFixture(async f=>{
   const first=f.tickets[0],cookie=f.browserCookies[0];assert.ok(first&&cookie&&cookie.url);
   const http=await t11Http(f),before=await http.detail(first.ticket.id);

@@ -9,7 +9,7 @@
 .ds-detail-toolbar-slot {display: contents;}
 .ds-detail-body-stage {position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden;}
 .ds-detail-body-live {display: flex; flex-direction: column; flex: 1; min-height: 0;}
-.ds-detail-body-exit {position: absolute; inset: 0; z-index: 1; display: flex; flex-direction: column; overflow: hidden; pointer-events: none;}
+.ds-detail-body-exit {background: var(--bg-canvas); position: absolute; inset: 0; z-index: 1; display: flex; flex-direction: column; overflow: hidden; pointer-events: none;}
 .ds-detail .detail-navigation {min-width: 0; padding: var(--space-1-5) var(--space-4); gap: var(--space-2);}
 .ds-detail .detail-breadcrumb {min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;}
 .ds-detail .detail-toolbar-actions {margin-left: auto; flex: none; gap: var(--space-1);}
@@ -37,7 +37,7 @@
 .ds-drawer-more>summary::-webkit-details-marker {display: none;}
 .ds-drawer-more>summary svg {width: var(--icon-md); height: var(--icon-md); stroke-width: 1.75;}
 .ds-drawer-more>summary:hover {background: var(--bg-ghost-hover);}
-.ds-drawer-more>summary:active,.ds-drawer-more[open]>summary {background: var(--bg-active);}
+.ds-drawer-more>summary:active,.ds-drawer-more[open]>summary {background: var(--bg-ghost-hover); color: var(--text-primary);}
 .ds-drawer-more>summary:focus-visible {outline: 2px solid var(--border-focus); outline-offset: 2px;}
 .ds-drawer-more-panel {position: absolute; top: calc(100% + var(--space-1)); right: 0; z-index: var(--z-dropdown); min-width: calc(var(--space-16) * 3); max-width: calc(100vw - var(--space-8)); padding: var(--space-2); border-radius: var(--radius-lg); background: var(--bg-canvas); box-shadow: var(--shadow-3);}
 .ds-drawer-more-panel>.detail-action-controller {padding: 0; border: 0; margin: 0;}

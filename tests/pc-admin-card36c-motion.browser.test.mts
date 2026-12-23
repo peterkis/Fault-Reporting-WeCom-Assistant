@@ -131,7 +131,7 @@ test('Card 36C C5 browser acceptance and filmstrips',{timeout:600_000},t=>withWe
     ]);
     app=await createServer({
       root:appRoot,configFile:join(appRoot,'vite.config.ts'),cacheDir:join(cache,'app'),logLevel:'error',
-      server:{host:'127.0.0.1',port:0,proxy:{'/api':{target:f.origin,changeOrigin:true,headers:{origin:f.origin}}}},
+      server:{host:'127.0.0.1',port:0,fs:{allow:[appRoot,join(root,'node_modules/@fontsource-variable'),cache]},proxy:{'/api':{target:f.origin,changeOrigin:true,headers:{origin:f.origin}}}},
     });
     presence=await createServer({
       configFile:false,root:join(root,'tests/fixtures'),cacheDir:join(cache,'presence'),plugins:[react(),tailwind()],
@@ -168,6 +168,9 @@ test('Card 36C C5 browser acceptance and filmstrips',{timeout:600_000},t=>withWe
     const navigate=async(path:string)=>{
       await b.evaluate('window.__card36cPreviousDocument=true');
       await b.command('Page.navigate',{url:origin+path});
+      // Hidden documents deliberately cancel the drawer animation and return cue.
+      await b.command('Page.bringToFront');
+      await b.waitFor('document.visibilityState==="visible"');
       await b.waitFor('!window.__card36cPreviousDocument&&Boolean(document.querySelector("[data-realtime-status=live]"))');
     };
     const board=async(mode:'slow'|'off'|null=null,height=900)=>{
@@ -192,7 +195,14 @@ test('Card 36C C5 browser acceptance and filmstrips',{timeout:600_000},t=>withWe
     const click=async(selector:string)=>{
       await b.evaluate(`(()=>{const node=${q(selector)};if(!node||node.disabled)throw Error('Control unavailable: '+${JSON.stringify(selector)});node.focus({preventScroll:true});node.click();})()`);
     };
-    const open=async(id:string)=>{await clickWorkbenchControl(b,openControl(id));await b.waitFor('Boolean('+q(heading)+')');await settleOverlay();};
+    const settledItem=async(id:string)=>{
+      // Router updates the URL before the new live body and its controls commit.
+      await b.waitFor('document.visibilityState==="visible"&&location.pathname.endsWith('+JSON.stringify('/'+id)+')&&'+
+        q(boardCard(id))+'?.classList.contains("is-selected")&&Boolean('+q(heading)+')&&'+
+        q(liveBody+' .ds-next-step')+'?.dataset.readState==="ready"');
+      await settleOverlay();
+    };
+    const open=async(id:string)=>{await clickWorkbenchControl(b,openControl(id));await settledItem(id);};
     const expandLane=async(lane:string)=>{
       const expander='.board-column.'+lane+' [data-action=expand-column][aria-expanded=false]';
       if(await b.evaluate('Boolean('+q(expander)+')'))await clickWorkbenchControl(b,expander);
@@ -225,6 +235,8 @@ test('Card 36C C5 browser acceptance and filmstrips',{timeout:600_000},t=>withWe
       await board();
       await waitForAnimationsSettled(b);
       const [id]=await visibleActive();
+      const sourceColour='getComputedStyle('+q(boardCard(id))+').backgroundColor';
+      const initialColour=await b.evaluate(sourceColour);
       await freeze(b,async()=>{
         await clickWorkbenchControl(b,openControl(id));await waitEffect(panel);await waitEffect(backdrop);
         await measure('drawer-enter',panel,'--dur-slow','--ease-soft',['transform','opacity']);
@@ -233,6 +245,7 @@ test('Card 36C C5 browser acceptance and filmstrips',{timeout:600_000},t=>withWe
       });
       await b.waitFor('Boolean('+q(heading)+')');await settleOverlay();
       assert.equal(await b.evaluate(q(boardCard(id))+'?.classList.contains("is-selected")'),true);
+      assert.equal(await b.evaluate(sourceColour),initialColour,'opening a drawer keeps its source card background');
       await freeze(b,async()=>{
         await escape(b);await waitEffect(panel);await waitEffect(backdrop);
         await measure('drawer-exit',panel,'--dur-base','--ease-exit',['transform','opacity']);
@@ -240,6 +253,7 @@ test('Card 36C C5 browser acceptance and filmstrips',{timeout:600_000},t=>withWe
         await checkDrawerSync();
       });
       await overlayClosed();
+      assert.equal(await b.evaluate(q(boardCard(id)+cue)),null,'a visible unchanged source needs no locating flash');
       await open(id);
       const page='.detail-page .ds-detail-view';
       await freeze(b,async()=>{
@@ -254,13 +268,15 @@ test('Card 36C C5 browser acceptance and filmstrips',{timeout:600_000},t=>withWe
       const [first,second]=await visibleActive();
       await open(second);await close(); // Prime the target via its real route so 35A never substitutes a skeleton.
       await open(first);
+      const tabHeight=await b.evaluate(q(liveBody+' .ds-detail-tabs')+'.offsetHeight');
       const toolbarAtRest=await b.evaluate(`(()=>{const bar=${q(toolbar)};window.__card36cToolbar=bar;return bar.getBoundingClientRect().toJSON();})()`);
       await freeze(b,async()=>{
         await click(next);await waitEffect(exitBody);await waitEffect(enterBody);
-        await measure('body-exit',exitBody,'--dur-fast','--ease-exit',['transform','opacity']);
-        await measure('body-enter',enterBody,'--dur-base','--ease-standard',['transform','opacity']);
+        await measure('body-exit',exitBody,'--dur-slow','--ease-standard',['transform','opacity']);
+        await measure('body-enter',enterBody,'--dur-slow','--ease-standard',['transform','opacity']);
+        assert.equal(await b.evaluate(q(exitBody+' .ds-detail-tabs')+'.offsetHeight'),tabHeight,'the inert panel preserves tab geometry');
         assert.equal(await b.evaluate(q(toolbar)+'===window.__card36cToolbar&&'+q(toolbar)+'.getAnimations().length===0'),true);
-        const directions=await b.evaluate(`(()=>{const offset=(selector,index)=>new DOMMatrixReadOnly(document.querySelector(selector).getAnimations()[0].effect.getKeyframes().at(index).transform).m42;return [offset(${JSON.stringify(exitBody)},-1),offset(${JSON.stringify(enterBody)},0),parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--shift-md'))];})()`) as number[];
+        const directions=await b.evaluate(`(()=>{const offset=(selector,index)=>new DOMMatrixReadOnly(document.querySelector(selector).getAnimations()[0].effect.getKeyframes().at(index).transform).m42;return [offset(${JSON.stringify(exitBody)},-1),offset(${JSON.stringify(enterBody)},0),document.querySelector('.ds-detail-body-stage').clientHeight];})()`) as number[];
         assert.deepEqual(directions,[-Number(directions[2]),Number(directions[2]),Number(directions[2])]);
       });
       await settleOverlay();
@@ -277,8 +293,7 @@ test('Card 36C C5 browser acceptance and filmstrips',{timeout:600_000},t=>withWe
       await b.command('Emulation.setDeviceMetricsOverride',{width:1440,height:Math.min(900,Math.floor(secondBottom-24)),deviceScaleFactor:1,mobile:false});
       await open(first);
       await click(next);
-      await b.waitFor('location.pathname.endsWith('+JSON.stringify('/'+second)+')&&Boolean('+q(heading)+')');
-      await settleOverlay();
+      await settledItem(second);
       // Use the real board overflow, including any clipped column and the sticky topbar.
       const state=await b.evaluate(`(()=>{
         const a=${q(a)},b=${q(bCard)};
@@ -807,7 +822,7 @@ test('Card 36C C5 browser acceptance and filmstrips',{timeout:600_000},t=>withWe
     });
     await check('C5.9 drawer-return-cue filmstrip',async()=>{
       await board();await waitForAnimationsSettled(b);
-      const [id]=await visibleActive();await open(id);
+      const [first,id]=await visibleActive();await open(first);await click(next);await settledItem(id);
       await save('drawer-return-cue',async()=>{
         await escape(b);await waitEffect(panel);
         // The CDP clock is frozen. Finish only the prerequisite close so the cue can be captured.
@@ -824,7 +839,14 @@ test('Card 36C C5 browser acceptance and filmstrips',{timeout:600_000},t=>withWe
     await check('C5.9 timeline-arrival filmstrip',async()=>{
       await activeTimeline();await lookAtTimeline();
       const message='时间线胶片新增记录（合成）';
-      await save('timeline-arrival',async()=>{await note(zhou,message);await waitEffect((await noteSelector(message))+timelineEnter);},timelineEnter);
+      await save('timeline-arrival',async()=>{
+        await note(zhou,message);
+        const row=await noteSelector(message);
+        await waitEffect(row+timelineEnter);
+        // The enter attribute is removed on completion. Keep measuring the
+        // same record through the 100% sample, including its resting frame.
+        await b.evaluate(q(row)+'.setAttribute("data-filmstrip-record","arrival")');
+      },'[data-filmstrip-record="arrival"]');
     });
     await check('C5.9 presence-enter filmstrip',async()=>{
       const {viewing}=await input();
