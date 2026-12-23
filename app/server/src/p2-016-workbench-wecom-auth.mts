@@ -5,7 +5,8 @@ import type {ApplicationMemberVerifier} from './wecom-application-member.mjs';
 type AuthRequest = Pick<IncomingMessage, 'headers' | 'method'>;
 interface AuthHttpInput { request: AuthRequest; response: ServerResponse; url: URL }
 type TokenProvider = ((input?: { signal?: AbortSignal }) => Promise<string>) & { invalidate?: (token: string) => void };
-interface AuthOptions { pool: PostgresTransaction; publicOrigin: string; corpId: string; agentId: string; appSecret?: string; identityHashKey: string; accessTokenProvider?: TokenProvider | null; profileReader?:ApplicationMemberVerifier; fetchImpl?: typeof fetch; now?: () => number; absoluteTtlMs?: number; idleTtlMs?: number; maxAllowlist?: number; loginRequestsPerMinute?: number }
+import type {createStaffAccess} from './workbench-staff-access.mjs';
+interface AuthOptions { staff?:ReturnType<typeof createStaffAccess>;pool: PostgresTransaction; publicOrigin: string; corpId: string; agentId: string; appSecret?: string; identityHashKey: string; accessTokenProvider?: TokenProvider | null; profileReader?:ApplicationMemberVerifier; fetchImpl?: typeof fetch; now?: () => number; absoluteTtlMs?: number; idleTtlMs?: number; maxAllowlist?: number; loginRequestsPerMinute?: number }
 interface AuthSessionRow { session_id: string; principal_id: string; csrf_token_hash: string; last_seen_epoch_ms: string; expires_epoch_ms: string; expires_at: string; is_active: boolean; can_work: boolean }
 interface MappingResponse { errcode?: unknown; open_userid_list?: { userid?: unknown; open_userid?: unknown }[]; invalid_userid_list?: unknown }
 interface AuditInput { sessionId?: string | null; principalId?: string | null; identityHash?: string | null; eventType: string; reasonCode: string; providerErrcode?: number | null }
@@ -104,6 +105,7 @@ export function createWeComWorkbenchAuthentication({
   now = Date.now,
   absoluteTtlMs = DEFAULT_ABSOLUTE_TTL_MS,
   idleTtlMs = DEFAULT_IDLE_TTL_MS,
+  staff,
   maxAllowlist = MAX_ALLOWLIST,
   loginRequestsPerMinute = 30,
 }: AuthOptions = {} as AuthOptions) {
@@ -191,7 +193,9 @@ export function createWeComWorkbenchAuthentication({
       JOIN pilot_ticket.pilot_principal_role r ON r.principal_id=p.id
       WHERE p.is_active AND r.role=ANY($1::text[])
       ORDER BY p.id::text`, [STAFF_ROLES]);
-    if (!result.rowCount || result.rowCount > maxAllowlist) throw new Error('WORKBENCH_AUTH_ALLOWLIST_INVALID');
+    // The legacy fixed allowlist applies only to unmanaged profiles. A staged
+    // employee has no staff role and never participates in the startup mapping.
+    if (!result.rowCount || (!staff && result.rowCount > maxAllowlist)) throw new Error('WORKBENCH_AUTH_ALLOWLIST_INVALID');
     const rows = result.rows;
     const next = new Map<string, string>();
     const token = await tokenProvider();
@@ -211,6 +215,7 @@ export function createWeComWorkbenchAuthentication({
         const raw = byRaw.get(String(mapped?.userid ?? '').toLowerCase());
         const open = mapped?.open_userid;
         if (!raw || !validYxxUserId(open) || next.has(open as string)) throw new Error('WORKBENCH_AUTH_IDENTITY_MAPPING_AMBIGUOUS');
+        byRaw.delete(raw.wecom_user_id.toLowerCase());
         next.set(open as string, raw.principal_id);
       }
     }
@@ -287,7 +292,27 @@ export function createWeComWorkbenchAuthentication({
       fail(WORKBENCH_ERROR_CODES.authFailed, 502);
     }
     const userid = identity?.userid;
-    const principalId = typeof userid === 'string' ? principalByUserId.get(userid) : null;
+    let principalId = typeof userid === 'string' ? principalByUserId.get(userid) : null;
+    if(staff&&typeof userid==='string'){
+      if(principalId){
+        const active=await pool.query(`SELECT 1 FROM pilot_ticket.pilot_principal p WHERE p.id=$1 AND p.is_active AND p.wecom_user_id=$2
+          AND EXISTS(SELECT 1 FROM pilot_ticket.pilot_principal_role r WHERE r.principal_id=p.id AND r.role=ANY($3::text[]))`,
+          [principalId,rawUserIdByPrincipal.get(principalId),STAFF_ROLES]);
+        if(!active.rowCount){
+          rawUserIdByPrincipal.delete(principalId);principalByUserId.delete(userid);principalId=null;
+          mappingDigest=hash(JSON.stringify([...principalByUserId.entries()].sort(([a],[b])=>a.localeCompare(b))));
+        }
+      }
+      if(!principalId){
+        const activated=await staff.activate(userid).catch(()=>fail('P2_016_PROVIDER_UNAVAILABLE',503));
+        if(activated&&!closed){
+          principalId=activated.id;
+          principalByUserId.set(userid,principalId);
+          rawUserIdByPrincipal.set(principalId,activated.employee);
+          mappingDigest=hash(JSON.stringify([...principalByUserId.entries()].sort(([a],[b])=>a.localeCompare(b))));
+        }
+      }
+    }
     const identityHash = typeof userid === 'string'
       ? createHmac('sha256',identityHashKey).update(JSON.stringify(['workbench-identity-v1',corpId,agentId,userid])).digest('hex') : null;
     if (!principalId || !UUID.test(principalId)) {
@@ -298,10 +323,16 @@ export function createWeComWorkbenchAuthentication({
     const csrfToken = random();
     const issued = Number(now());
     const expires = issued + absoluteTtlMs;
+    const sessionSource=staff?`SELECT $1,$2,$3::uuid,$4,platform.local_from_epoch_ms($5),$5,platform.local_from_epoch_ms($5),$5,$6,platform.local_from_epoch_ms($6)
+      FROM pilot_ticket.pilot_principal p JOIN pilot_ticket.pilot_principal_role r ON r.principal_id=p.id
+      WHERE p.id=$3 AND p.is_active AND p.wecom_user_id=$7 AND r.role=ANY($8::text[])
+      ORDER BY r.role LIMIT 1 FOR SHARE OF p,r`:
+      'VALUES ($1,$2,$3::uuid,$4,platform.local_from_epoch_ms($5),$5,platform.local_from_epoch_ms($5),$5,$6,platform.local_from_epoch_ms($6))';
     const session = await pool.query<{ session_id: string }>(`INSERT INTO pilot_ticket.workbench_auth_session
       (session_token_hash,csrf_token_hash,principal_id,identity_hash,created_at,created_epoch_ms,last_seen_at,last_seen_epoch_ms,expires_epoch_ms,expires_at)
-      VALUES ($1,$2,$3::uuid,$4,platform.local_from_epoch_ms($5),$5,platform.local_from_epoch_ms($5),$5,$6,platform.local_from_epoch_ms($6)) RETURNING session_id::text`,
-    [hash(sessionToken), hash(csrfToken), principalId, identityHash, issued, expires]);
+      ${sessionSource} RETURNING session_id::text`,
+    [hash(sessionToken), hash(csrfToken), principalId, identityHash, issued, expires,...(staff?[rawUserIdByPrincipal.get(principalId),STAFF_ROLES]:[])]);
+    if(!session.rows[0])fail(WORKBENCH_ERROR_CODES.forbidden,403);
     await audit({ sessionId: (session.rows[0] as (typeof session.rows)[number]).session_id, principalId, identityHash,
       eventType: 'LOGIN_SUCCEEDED', reasonCode: 'OAUTH_LOGIN' });
     const savedReturnPath = (consumed.rows[0] as (typeof consumed.rows)[number]).return_path;
@@ -492,6 +523,7 @@ export function createWeComWorkbenchAuthentication({
     ...(profileReader?{currentDisplay:Object.assign((auth:unknown)=>currentDisplay(auth),{
       verify:async(auth:unknown)=>{await currentDisplay(auth,false);},
     }),colleagueDepartment}:{}),
+    ...(staff?{manageStaff:(auth:unknown,actor:string,input?:unknown)=>staff.manage(auth,actor,currentSessionPredicate,input)}:{}),
     supportsLogout:true,
     initialize: refreshIdentityMapping,
     mappingDigest: () => mappingDigest,

@@ -73,6 +73,11 @@ test('formal compiled PC reads actual round states, explicitly requeries, evicts
         assert.equal(await browser.evaluate(`Boolean(document.querySelector(${JSON.stringify(region)}).querySelector('.workbench-disclosure-trigger'))`),false,'round notifications remain visible without an extra disclosure action');
         await browser.waitFor(`document.querySelector(${JSON.stringify(region)})?.querySelector('.notification-delivery')?.checkVisibility()===true`);
         await browser.waitFor(render());
+      assert.equal(await browser.evaluate(`[...document.querySelectorAll('.notification-delivery')].every(el=>{
+        const date=el.querySelector('time'),info=el.querySelector('small');
+        return date.getClientRects().length===1&&Math.abs(date.getBoundingClientRect().right-el.getBoundingClientRect().right)<1
+          &&Math.abs(date.getBoundingClientRect().top-info.getBoundingClientRect().top)<=2;
+      })`),true,'the timestamp stays on the same line and reaches the right edge');
       const visible=await browser.evaluate(`document.querySelector(${JSON.stringify(region)}).innerText`) as string;
       assert.equal(visible.includes('处理轮次 1'),true);assert.equal(visible.includes('原报修人单聊'),true);assert.equal(visible.includes('0 次尝试'),true);assert.equal(visible.includes('尚未尝试'),true);
       assert.equal(await browser.evaluate(`document.querySelector(${JSON.stringify(region)}).querySelectorAll('.notification-delivery').length`),2);

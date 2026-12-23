@@ -71,8 +71,18 @@ test('production staff explicitly transfer an assigned queued Ticket with real g
       assert.equal(await browser.evaluate("document.querySelector('.detail-assignment-dialog [data-action=transfer-assignment]').textContent.trim()"),'确认转派');
       assert.equal(await browser.evaluate(`(${selectExpression('处理组')})?.value`),'','multiple effective groups must not be silently selected');
       assert.equal(await browser.evaluate("document.querySelector('.detail-assignment-dialog [data-action=transfer-assignment]').disabled"),true);
+      const layout=await browser.evaluate(`(()=>{
+        const form=document.querySelector('.detail-assignment-dialog');
+        const [team,person]=Array.from(form.querySelectorAll('.workbench-select'),el=>el.getBoundingClientRect());
+        const submit=form.querySelector('[data-action=transfer-assignment]').getBoundingClientRect();
+        const note=form.querySelector('.assignment-submit p').getBoundingClientRect();
+        const radio=form.querySelector('[data-slot=radio-content]');
+        return team.right<person.left&&Math.abs(team.top-person.top)<1&&submit.left>note.right
+          &&Math.abs((note.top+note.bottom-submit.top-submit.bottom)/2)<1&&parseFloat(getComputedStyle(radio).columnGap)>=8;
+      })()`);
+      assert.equal(layout,true,'assignment controls share a row, radio text has space, and submit aligns right');
       await choose(browser,'处理组',teamName);await choose(browser,'处理人',target.display_name);
-      await browser.evaluate("(()=>{const input=Array.from(document.querySelectorAll('.detail-assignment-dialog input[type=radio]')).find(input=>input.value==='RETAIN_CURRENT'&&(input.closest('.workbench-select')?[input.closest('.workbench-select').querySelector('[data-slot=label]')]:Array.from(input.labels??[])).some(label=>label.textContent?.includes('保留当前沟通')));if(!input)throw Error('EXPLICIT_RETAIN_CHOICE_REQUIRED');input.click();})()");
+      await browser.evaluate("(()=>{const input=Array.from(document.querySelectorAll('.detail-assignment-dialog input[type=radio]')).find(input=>input.value==='RETAIN_CURRENT'&&(input.closest('.workbench-select')?[input.closest('.workbench-select').querySelector('[data-slot=label]')]:Array.from(input.labels??[])).some(label=>label.textContent?.includes('仍由原来的同事回复')));if(!input)throw Error('EXPLICIT_RETAIN_CHOICE_REQUIRED');input.click();})()");
       await browser.waitFor("document.querySelector('.detail-assignment-dialog [data-action=transfer-assignment]')?.disabled===false");
       assert.equal(requests.filter(request=>request.method==='POST').length,0,'choosing group/person/communication must not submit a command');
       await capture('new-detail-1280.png');await browser.evaluate("document.querySelector('.detail-assignment-dialog [data-action=transfer-assignment]').click()");

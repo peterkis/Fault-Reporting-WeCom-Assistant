@@ -14,7 +14,7 @@ const record=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&
 
 // A name only limits which candidates are submitted for conversion. Even one
 // candidate must produce exactly the signed, case-sensitive application ID.
-async function convertedMember(candidates:DirectoryMember[],openId:string,tokenProvider:WeComAccessTokenProvider,fetchImpl:typeof fetch,signal:AbortSignal){
+export async function convertedMember(candidates:DirectoryMember[],openId:string,tokenProvider:WeComAccessTokenProvider,fetchImpl:typeof fetch,signal:AbortSignal){
  if(!candidates.length)return null;
  const token=await tokenProvider({signal});signal.throwIfAborted();
  if(typeof token!=='string'||!token||token.length>4096)return null;

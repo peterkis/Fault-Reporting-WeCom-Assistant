@@ -28,6 +28,8 @@ import {textHashP2016} from '../src/p2-016-domain-contracts.mjs';
 import {createMvpNotificationAdmission} from '../src/mvp-group-replies.mjs';
 import {createWorkbenchBotMemberAdmission} from '../src/human-workbench-bot-member-admission.mjs';
 import {createYxxH5Runtime,mediaVideoToolsReady} from '../src/yxx-h5-runtime.mjs';
+import {createStaffSync,staffScope} from '../src/workbench-staff-directory.mjs';
+import {createStaffAccess} from '../src/workbench-staff-access.mjs';
 import {createReporterPhoneDirectory} from '../src/workbench-reporter-phones.mjs';
 import {createWorkbenchReporterDirectory} from '../src/workbench-reporter-directory.mjs';
 import {createTicketReporterProfileWorker,ticketReporterProfilesSchemaReady} from '../src/ticket-reporter-profiles.mjs';
@@ -84,7 +86,8 @@ export async function main(argv=process.argv.slice(2),boundaries:WorkbenchExtern
   const mapping=['VERIFIED_DELEGATED_MAPPING','VERIFIED_APP_OPENID'].includes(s.memberEntry.identityMode)?await createYxxDelegatedIdentityMapping({config:s.memberEntry,accessTokenProvider:tokenProvider,fetchImpl}):null;
   return runApp({publicOrigin:s.publicOrigin,externalSendEnabled:s.transportEnabled,retainSearchPlans:true,
    authenticationFactory:async({pool,publicOrigin})=>{
-    const auth=createWeComWorkbenchAuthentication({pool,publicOrigin,corpId:s.memberEntry.corpId,agentId:s.memberEntry.agentId,identityHashKey:identityHmacKey,accessTokenProvider:tokenProvider,...(applicationMemberVerifier.profileRead?{profileReader:applicationMemberVerifier.profileRead}:{}),fetchImpl});
+    const staff=s.staffRoot?createStaffAccess(pool,staffScope(s.staffRoot,s.memberEntry.corpId,s.memberEntry.agentId),applicationMemberVerifier,tokenProvider,fetchImpl):null;
+    const auth=createWeComWorkbenchAuthentication({pool,publicOrigin,...(staff?{staff}:{}),corpId:s.memberEntry.corpId,agentId:s.memberEntry.agentId,identityHashKey:identityHmacKey,accessTokenProvider:tokenProvider,...(applicationMemberVerifier.profileRead?{profileReader:applicationMemberVerifier.profileRead}:{}),fetchImpl});
     try{await auth.initialize();return auth;}catch(error){await auth.close();throw error;}
    },
    runtimeFactory:options=>{
@@ -160,6 +163,7 @@ function runHumanWorkbenchWorker(s:WorkerRoleSettings,identityHmacKey:string,rep
   requireWorkbenchSchemas(await workbenchReleaseSchemaChecks(pool),'HUMAN_WORKBENCH');
   requireWorkbenchSchemas({skip_locked_claims_schema:await claimIndexesSchemaReady(pool)},'HUMAN_WORKBENCH');
  },extensionFactory:({pool})=>{
+  const staff=s.staffRoot&&s.reporterProfiles?createStaffSync(pool,staffScope(s.staffRoot,s.reporterProfiles.corpId,s.reporterProfiles.agentId),s.staffRoot,fetchImpl):null;
   const avatars=s.actorAvatars?.rootRef?createWorkbenchActorAvatarWorker({pool,keyProvider:()=>process.env.THIRD_STAFF_INFO_SYNC_KEY??'',rootRef:s.actorAvatars?.rootRef,fetchImpl,enabled:true}):null;
   const notifications=createP2016TicketNotificationProjector({mvpPolicy:true,enabled:true,cardEnabled:true,reporterAccess:access(pool),explicitReferenceEnabled:true,roundNotificationBotId:s.botId,...(s.closureNotificationUndoWindowMs!==undefined?{closureNotificationUndoWindowMs:s.closureNotificationUndoWindowMs}:{})});
   const realtime=createP2016RealtimeProjector({pool,enabled:true});
@@ -171,7 +175,7 @@ function runHumanWorkbenchWorker(s:WorkerRoleSettings,identityHmacKey:string,rep
    const n=await notifications.project(input);await realtime.ticket(input);return {...n,delivery_ids:n.delivery_id?[n.delivery_id]:[]};
   }}});
   const actions=createTicketActionService({pool,authorize:async({actor,action})=>actor.type==='SYSTEM'&&action==='auto-complete',afterAction:closure.afterTicketAction});
-  return {runOnce:async()=>{await orchestration.processDueBatch({feature_flags:{RULE_FIRST_ORCHESTRATION_ENABLED:true,MANUAL_REVIEW_QUEUE_ENABLED:true},batch_size:20});await notifications.projectPendingClosures({pool});await profiles?.runOnce();await closure.runAutoCompleteReminders({limit:20});await closure.runAutoComplete({actionService:actions,limit:20});await realtime.runOnce();await h5.runOnce();await avatars?.runOnce().catch(()=>{});},close:async()=>{phones?.close();await avatars?.close();await h5.close();}};
+  return {runOnce:async()=>{await orchestration.processDueBatch({feature_flags:{RULE_FIRST_ORCHESTRATION_ENABLED:true,MANUAL_REVIEW_QUEUE_ENABLED:true},batch_size:20});await notifications.projectPendingClosures({pool});await profiles?.runOnce();await closure.runAutoCompleteReminders({limit:20});await closure.runAutoComplete({actionService:actions,limit:20});await realtime.runOnce();await h5.runOnce();await avatars?.runOnce().catch(()=>{});staff?.tick();},close:async()=>{await staff?.close();phones?.close();await avatars?.close();await h5.close();}};
  }});
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)await main().catch(error=>{

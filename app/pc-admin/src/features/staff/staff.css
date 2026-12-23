@@ -1,0 +1,15 @@
+.staff-settings {font-size:var(--fs-md);}
+.staff-settings .staff-controls,.staff-settings .staff-actions {display:flex;align-items:end;flex-wrap:wrap;gap:var(--space-3);margin-block:var(--space-4);}
+.staff-settings .staff-controls>.workbench-select,.staff-settings .staff-controls>.input {width:min(100%,calc(var(--space-16) * 4));}
+.staff-settings .staff-controls .ds-search-field {min-width:0;}
+.staff-settings .staff-help,.staff-settings .staff-row small {color:var(--text-secondary);font-size:var(--fs-sm);}
+.staff-settings .staff-notice,.staff-settings .staff-confirm {margin-block:var(--space-3);padding:var(--space-4);background:var(--bg-subtle);border-radius:var(--radius-md);overflow-wrap:anywhere;}
+.staff-settings .staff-confirm>div {margin-block:var(--space-2);max-height:calc(var(--space-16) * 2);overflow:auto;}
+.staff-settings .staff-confirm .ds-button {margin:var(--space-2) var(--space-2) 0 0;}
+.staff-settings [data-slot=checkbox-control] {border:1px solid var(--border-strong);}
+.staff-settings .staff-list {overflow:auto;max-height:55vh;}
+.staff-settings .staff-row {display:grid;grid-template-columns:var(--space-6) 1.2fr 1.5fr 1fr 1.3fr;align-items:center;gap:var(--space-3);min-width:calc(var(--space-16) * 9);padding:var(--space-3);border-bottom:1px solid var(--border-hair);overflow-wrap:anywhere;}
+.staff-settings .staff-row:hover,.staff-settings .staff-head {background:var(--bg-subtle);}
+.staff-settings .staff-head {position:sticky;top:0;z-index:var(--z-sticky);color:var(--text-secondary);font-size:var(--fs-sm);}
+.staff-settings [data-access=active] {color:var(--tone-success-fg);}
+.staff-settings [data-access=pending] {color:var(--tone-attention-fg);}
