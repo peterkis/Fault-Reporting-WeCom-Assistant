@@ -1,3 +1,5 @@
+import {conversationTopicsSchema} from '../app/server/scripts/conversation-topics-migrate.mjs';
+import type {ContactChatPage} from '../contracts/workbench_conversation_inbox_contracts.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
@@ -395,4 +397,63 @@ test('chat reads a historical Message beyond the old 100-Delivery window and kee
     const projected=items.items.filter(item=>item.communication_message_id===receipt.message_id);assert.equal(projected.length,1);assert.equal(projected[0]?.sender_label,'林舟');assert.equal(projected[0]?.sender_category,'HUMAN');
     const ended=sessions[2];assert.ok(ended);const historic=await (await fetch(origin+'/api/workbench/conversations/'+ended.id+'?view=chat',{headers:{cookie}})).json() as ConversationChatEntry;assert.deepEqual(historic.capabilities,[]);
   },{inbox:true});
+});
+
+test('contact history spans channels and days, while manual topics follow the visible source and current assignee',async()=>{
+ await withT22Fixture(async f=>{
+  const group=await addInboxSession(f.pool,{reporter:'contact-one',group:'group-one',text:'原始报修'});
+  const direct=await addInboxSession(f.pool,{reporter:group.reporter,group:null,text:'本人回复'});
+  await addInboxSession(f.pool,{reporter:group.reporter,group:null,bot:'another-bot',text:'其他应用'});
+  await addInboxSession(f.pool,{reporter:'contact-two',group:group.group,text:'其他用户'});
+  const history=await addInboxSession(f.pool,{reporter:group.reporter,group:'old-group',status:'ENDED',text:'历史报修'});
+  await f.pool.query("UPDATE conversation.item SET occurred_at=occurred_at-interval '1 day' WHERE session_id=$1",[history.id]);
+  const path=f.origin+'/api/workbench/conversations/'+group.id+'/contact-items';
+  const get=async(query='',cookie=f.cookie)=>{
+    const response=await fetch(path+query,{headers:{cookie}});
+    assert.equal(response.status,200);return response.json() as Promise<ContactChatPage>;
+  };
+  const initial=await get();
+  assert.equal(initial.topics_enabled,false);
+  assert.deepEqual(new Set(initial.items.map(row=>row.session_id)),new Set([group.id,direct.id,history.id]));
+  assert.equal(initial.items[0]?.session_id,history.id);
+  assert.equal(await conversationTopicsSchema(f.pool,true),'APPLIED');
+  assert.equal(await conversationTopicsSchema(f.pool),'NOOP_ALREADY_APPLIED');
+  const latest=await get('?limit=2');assert.ok(latest.next_cursor);
+  const older=await get('?limit=2&cursor='+encodeURIComponent(latest.next_cursor));
+  assert.deepEqual([...older.items,...latest.items].map(x=>x.item_id),initial.items.map(x=>x.item_id));
+  assert.equal((await fetch(path,{headers:{cookie:f.outsiderCookie}})).status,404);
+  assert.equal((await conversationPost(f.origin,f.cookie,group.id,'takeover',freshCommand(group.rowVersion))).status,200);
+  const before=await get(),target=before.items.find(row=>row.session_id===group.id&&row.sender_category==='USER');
+  assert.ok(target?.can_split);
+  const split={...freshCommand(target.session_version),item_id:target.item_id};
+  const post=(cookie=f.cookie,session=group.id)=>conversationPost(f.origin,cookie,session,'topic-starts',split);
+  assert.equal((await post(f.outsiderCookie)).status,404);
+  assert.equal((await post(f.cookie,direct.id)).status,404);
+  assert.equal((await post()).status,200);
+  assert.deepEqual(await (await post()).json(),{ok:true,replayed:true});
+  const all=await get();
+  assert.equal(all.topics.length,1);assert.equal(all.topics[0]?.item_id,target.item_id);
+  assert.equal(all.items.filter(row=>row.starts_topic).length,1);
+  assert.deepEqual(all.items.map(row=>row.item_id),before.items.map(row=>row.item_id));
+  const prior=await get('?topic=first'),segment=await get('?topic='+target.item_id);
+  assert.equal(segment.items[0]?.item_id,target.item_id);
+  assert.deepEqual([...prior.items,...segment.items].map(row=>row.item_id),all.items.map(row=>row.item_id));
+  assert.equal((await fetch(path+'?topic='+randomUUID(),{headers:{cookie:f.cookie}})).status,400);
+  const handler=f.principals[1];assert.ok(handler);
+  assert.equal((await conversationPost(f.origin,f.cookie,group.id,'transfer',{...freshCommand(target.session_version),target_principal_id:handler.id})).status,200);
+  const colleague=await get('',f.handlerCookie);
+  assert.equal(colleague.topics[0]?.item_id,target.item_id,'handoff preserves shared divisions');
+  assert.ok(colleague.items.every(row=>row.session_id===group.id),'the recipient cannot see unrelated private or historical windows');
+  const added=await appendT22LiveItem(f.pool,group.id,'新接待人的分段');
+  const addedRow=(await get('',f.handlerCookie)).items.find(row=>row.item_id===added);
+  assert.ok(addedRow?.can_split);
+  const second={...freshCommand(addedRow.session_version),item_id:added};
+  assert.equal((await conversationPost(f.origin,f.handlerCookie,group.id,'topic-starts',second)).status,200);
+  assert.equal((await get()).topics.length,2,'current assignee can mark a second segment visible to the admin');
+  assert.equal((await get('?topic='+target.item_id)).items.some(row=>row.item_id===added),false);
+  const recipient=f.principals[2];assert.ok(recipient);
+  assert.equal((await conversationPost(f.origin,f.cookie,group.id,'transfer',{...freshCommand(addedRow.session_version),target_principal_id:recipient.id,force:true,reason_code:'SYNTHETIC_READ_REVOCATION'})).status,200);
+  assert.equal((await conversationPost(f.origin,f.handlerCookie,group.id,'topic-starts',second)).status,404,'lost access prevents replay');
+
+ },{inbox:true,personalRead:false,recovery:false});
 });

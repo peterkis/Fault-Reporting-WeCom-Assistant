@@ -1,3 +1,4 @@
+import {conversationTopicsSchema} from '../app/server/scripts/conversation-topics-migrate.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,writeFile} from 'node:fs/promises';
@@ -48,7 +49,7 @@ async function verifyCard26Presentation(f:T22Fixture,active:Browser){
     assert.deepEqual(corners.incoming,['4px','12px','12px','12px']);assert.deepEqual(corners.rest,['12px','12px','12px','12px']);assert.deepEqual(corners.outgoing,['12px','4px','12px','12px']);assert.ok(corners.backgrounds.every(color=>color!=='rgba(0, 0, 0, 0)'&&color!=='transparent'));
     assert.equal(await active.evaluate("[...document.querySelectorAll('.inbox-contact-bottom')].some(node=>/(?:^|[^\\d])0 个/u.test(node.textContent))"),false,'zero group or topic labels are omitted');
     assert.equal(await active.evaluate(`document.querySelector('[data-contact-ref] a[href^="/workbench/app/conversations/${data.direct.id}"] .inbox-source-badges').textContent`),'1 个主题');
-    assert.equal(await active.evaluate("[...document.querySelectorAll('.inbox-source-badges')].some(node=>node.textContent==='9 个主题 · 至少 8 个群')"),true,'truncated source list retains its lower bound');
+    assert.equal(await active.evaluate("[...document.querySelectorAll('.inbox-source-badges')].some(node=>node.textContent==='至少 8 个群')"),true,'truncated source list retains its lower bound');
     const alignment=await active.evaluate("(()=>{const link=document.querySelector('.inbox-business .inbox-open-summary'),card=document.querySelector('.inbox-business .inbox-mini-ticket'),range=document.createRange();range.selectNodeContents(link.firstChild);return {textLeft:range.getBoundingClientRect().left,cardLeft:card.getBoundingClientRect().left,paddingLeft:getComputedStyle(link).paddingLeft};})()") as {textLeft:number;cardLeft:number;paddingLeft:string};
     assert.ok(Math.abs(alignment.textLeft-alignment.cardLeft)<=1,JSON.stringify(alignment));assert.equal(alignment.paddingLeft,'0px');
     const separator=await active.evaluate("(()=>{const n=document.querySelector('.ds-conversation-separator'),s=getComputedStyle(n);return {text:n.textContent,color:s.color,left:s.marginLeft,right:s.marginRight};})()") as {text:string;color:string;left:string;right:string};
@@ -162,7 +163,8 @@ test('B1/B5 reply and internal notes remain available while summary remains pend
     assert.equal(await browser.evaluate("document.querySelector('[data-realtime-status]').dataset.realtimeStatus"),'live','only auxiliary summary is pending; core refresh must remain live');
     assert.equal(await browser.evaluate("Boolean(document.querySelector('.inbox-waiting-count')||document.querySelector('.conversation-unread-badge'))"),false);
     const reply='辅助计数仍在读取时正常回复（合成）',note='辅助计数仍在读取时保存内部协作记录（合成）';
-    await browser.evaluate(input('messages',reply));await clickWorkbenchControl(browser,'[data-action=send-conversation-reply]');await browser.waitFor('document.querySelector("[data-conversation-timeline]").textContent.includes('+JSON.stringify(reply)+')');
+    await browser.evaluate(input('messages',' '+reply+' '));await clickWorkbenchControl(browser,'[data-action=send-conversation-reply]');await browser.waitFor('document.querySelector("[data-conversation-timeline]").textContent.includes('+JSON.stringify(reply)+')');
+    await browser.waitFor("document.querySelector('textarea[data-purpose=messages]').value===''");
     await clickWorkbenchControl(browser,'#conversation-note-tab');await browser.evaluate(input('internal-notes',note));await clickWorkbenchControl(browser,'[data-action=save-conversation-note]');await browser.waitFor('document.querySelector("[data-conversation-timeline]").textContent.includes('+JSON.stringify(note)+')');
     assert.equal(posts.filter(path=>path.endsWith('/messages')).length,1);assert.equal(posts.filter(path=>path.endsWith('/internal-notes')).length,1);assert.equal(summaryRequests,1,'pending summary remains one shared read across command push refreshes');
     assert.equal(await browser.evaluate("document.querySelector('[data-realtime-status]').dataset.realtimeStatus"),'live');assert.equal((await f.runtime.observability.metrics()).sse_clients,1);
@@ -445,7 +447,7 @@ test('production inbox keeps one real SSE stream, exact delivery and draft scope
 
 type RequestTiming=[startMs:number,status:number|null,finishMs:number|null,failed?:boolean,cursor?:boolean];
 const cdpSignals=new Set(['Page.javascriptDialogOpening','Inspector.targetCrashed','Target.detachedFromTarget','Inspector.detached','Runtime.exceptionThrown']);
-const publicRouteParts=new Set(['summary','items','deliveries','related-sessions','read-cursor','eligible-principals']);
+const publicRouteParts=new Set(['summary','items','contact-items','topic-starts','deliveries','related-sessions','read-cursor','eligible-principals']);
 const isRecord=(value:unknown):value is Record<string,unknown>=>typeof value==='object'&&value!==null&&!Array.isArray(value);
 const sampleBinding='__inboxBrowserTestSample';
 const captureAlert=`(el,poll,matched)=>globalThis.${sampleBinding}?.(JSON.stringify({
@@ -777,23 +779,27 @@ test('summary drawer blocks covered conversation cursor writes and closing re-ob
 
 test('an uncertain personal Cursor remains GET-only across foreground observations and new projected material',async()=>{
   await withT22Fixture(async f=>{
-    const session=f.sessions[0];assert.ok(session);let browser:Browser|undefined,failure:unknown;
+    const session=f.sessions[0],history=f.sessions[2];assert.ok(session&&history);
+    const expected=[session.id,history.id].map(id=>'/api/conversations/'+id+'/read-cursor').sort();
+    const postPaths='globalThis.__inboxReadPosts.map(post=>post.name).sort()';
+    let browser:Browser|undefined,failure:unknown;
     try{
       browser=await launchSystemBrowser({url:f.origin+'/workbench/app/',width:1440,height:1200,cookies:[{...f.browserCookie,url:f.origin+'/'}]});assert.ok(browser);
       await browser.command('Emulation.setFocusEmulationEnabled',{enabled:true});
-      await browser.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{globalThis.__inboxVisible=false;globalThis.__inboxReadPosts=[];globalThis.__inboxOwnChecks=[];Object.defineProperty(document,'visibilityState',{configurable:true,get:()=>globalThis.__inboxVisible?'visible':'hidden'});const original=fetch;globalThis.fetch=(path,options)=>{const name=String(path);if(options?.method==='POST'&&name.endsWith('/read-cursor')){globalThis.__inboxReadPosts.push(JSON.parse(options.body));return Promise.reject(new TypeError('synthetic unknown Cursor delivery before transport'));}return original(path,options).then(async response=>{if(name===${JSON.stringify('/api/conversations/'+session.id)}&&response.status===200){const data=await response.clone().json();globalThis.__inboxOwnChecks.push(data.read_cursor.last_read_sequence);}return response;});};})()`});
+      await browser.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{globalThis.__inboxVisible=false;globalThis.__inboxReadPosts=[];globalThis.__inboxOwnChecks=[];Object.defineProperty(document,'visibilityState',{configurable:true,get:()=>globalThis.__inboxVisible?'visible':'hidden'});const original=fetch;globalThis.fetch=(path,options)=>{const name=String(path);if(options?.method==='POST'&&name.endsWith('/read-cursor')){globalThis.__inboxReadPosts.push({name,command:JSON.parse(options.body)});return Promise.reject(new TypeError('synthetic unknown Cursor delivery before transport'));}return original(path,options).then(async response=>{if(name===${JSON.stringify('/api/conversations/'+session.id)}&&response.status===200){const data=await response.clone().json();globalThis.__inboxOwnChecks.push(data.read_cursor.last_read_sequence);}return response;});};})()`});
       await browser.command('Page.navigate',{url:f.origin+'/workbench/app/conversations/'+session.id});await browser.waitFor("Boolean(document.querySelector('p[data-session-read-sequence=\"1\"]'))");
       const show="(()=>{globalThis.__inboxVisible=true;document.querySelector('p[data-session-read-sequence=\"1\"]').scrollIntoView({block:'center'});document.dispatchEvent(new Event('visibilitychange'));window.dispatchEvent(new Event('focus'));})()";
-      await browser.evaluate(show);await browser.waitFor("document.querySelector('[data-realtime-status]')?.dataset.realtimeStatus==='live'");await browser.evaluate(show);await browser.waitFor('globalThis.__inboxReadPosts.length===1');
+      await browser.evaluate(show);await browser.waitFor("document.querySelector('[data-realtime-status]')?.dataset.realtimeStatus==='live'");await browser.evaluate(show);await browser.waitFor('globalThis.__inboxReadPosts.length>=2');
+      assert.deepEqual(await browser.evaluate(postPaths),expected,'the two visible sessions each advance their own cursor once');
       const checkCount=await browser.evaluate('globalThis.__inboxOwnChecks.length') as number;
       await browser.evaluate("globalThis.__inboxVisible=false;document.dispatchEvent(new Event('visibilitychange'))");await browser.evaluate(show);
-      await browser.waitFor('globalThis.__inboxOwnChecks.length>'+checkCount);assert.equal(await browser.evaluate('globalThis.__inboxReadPosts.length'),1);
+      await browser.waitFor('globalThis.__inboxOwnChecks.length>'+checkCount);assert.deepEqual(await browser.evaluate(postPaths),expected);
       const entry=await (await fetch(f.origin+'/api/workbench/conversations/'+session.id+'?view=chat',{headers:{cookie:f.cookie}})).json() as ConversationChatEntry;
       assert.equal((await conversationPost(f.origin,f.cookie,session.id,'internal-notes',{...freshCommand(entry.session.row_version),text:'合成未知Cursor期间的新正文'})).status,201);await f.runtime.coordinator.runOnce();
       await browser.waitFor("document.querySelector('[data-conversation-timeline]').textContent.includes('合成未知Cursor期间的新正文')");await browser.evaluate(show);
-      assert.equal(await browser.evaluate('globalThis.__inboxReadPosts.length'),1,'new material must retain the uncertain original coordinate');
+      assert.deepEqual(await browser.evaluate(postPaths),expected,'new material must retain the uncertain original coordinate');
       const cursor=(await f.pool.query<{last:string}>('SELECT last_read_sequence::text AS last FROM conversation.read_cursor WHERE session_id=$1::uuid',[session.id])).rows[0]?.last??'0';assert.equal(cursor,'0');
-      console.log('CONVERSATION_CURSOR_GET_ONLY '+JSON.stringify({unknown_posts:1,current_cursor:cursor,observations:'FOREGROUND_AND_NEW_MATERIAL',automatic_repost:false}));
+      console.log('CONVERSATION_CURSOR_GET_ONLY '+JSON.stringify({unknown_posts:expected.length,current_cursor:cursor,observations:'FOREGROUND_AND_NEW_MATERIAL',automatic_repost:false}));
     }catch(error){failure=error;}
     await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],failure);
   },{inbox:true,realtime:true,personalRead:true});
@@ -845,3 +851,50 @@ test('explicit conversation list refresh shows progress without dimming existing
   }catch(error){failure=error;}
   await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],failure);
 },{inbox:false,realtime:false}));
+
+test('contact chat keeps group and incoming private messages together until a staff topic split',async()=>withT22Fixture(async f=>{
+  await conversationTopicsSchema(f.pool,true);
+  const group=await addInboxSession(f.pool,{reporter:'contact-flow',group:'group-one',text:'合成群报修',projectInbound:true});
+  await f.runtime.coordinator.runOnce();
+  assert.equal((await conversationPost(f.origin,f.cookie,group.id,'takeover',freshCommand())).status,200);
+  let b:Browser|undefined,failure:unknown;
+  try{
+    b=await launchSystemBrowser({url:f.origin+'/workbench/app/conversations/'+group.id,width:1440,height:900,cookies:[{...f.browserCookie,url:f.origin+'/'}]});
+    assert.ok(b);await b.waitFor(inboxLive);
+    const timeline="document.querySelector('[data-conversation-timeline]')?.textContent";
+    await b.waitFor(timeline+".includes('合成群报修')");
+    for(const mode of ['messages','internal-notes']){
+      if(mode==='internal-notes')await clickWorkbenchControl(b,'#conversation-note-tab');
+      await b.evaluate(input(mode,'合成草稿'));
+      await b.evaluate(afterPaint);
+      assert.equal(await b.evaluate(`(()=>{
+        const editor=document.querySelector('textarea[data-purpose="${mode}"]'),box=editor.closest('.inbox-composer');
+        return getComputedStyle(editor).outlineStyle==='none'&&editor.getBoundingClientRect().top>box.querySelector('[role=tablist]').getBoundingClientRect().bottom&&
+          editor.getBoundingClientRect().bottom<editor.closest('form').querySelector('.ds-composer-bottom').getBoundingClientRect().top;
+      })()`),true,mode+' has room around the editor and no overlapping focus ring');
+      await b.evaluate(input(mode,''));
+    }
+    await clickWorkbenchControl(b,'#conversation-reply-tab');
+    const direct=await addInboxSession(f.pool,{reporter:group.reporter,group:null,text:'合成私聊回应',projectInbound:true});
+    await f.runtime.coordinator.runOnce();
+    await appendT22LiveItem(f.pool,direct.id,'追加回复');await f.runtime.coordinator.runOnce();
+    await b.waitFor(timeline+".includes('追加回复')");
+    assert.equal(await b.evaluate(timeline+".includes('合成群报修')&&"+timeline+".includes('合成私聊回应')"),true);
+    assert.equal(await b.evaluate('location.pathname'),'/workbench/app/conversations/'+group.id);
+    assert.equal(await b.evaluate("document.querySelectorAll('[data-topic-start]').length"),0);
+    await clickWorkbenchControl(b,'.inbox-contact-rows a[aria-current=page]');
+    assert.equal(await b.evaluate('location.pathname'),'/workbench/app/conversations/'+group.id);
+    const target='[data-read-session="'+direct.id+'"].inbox-message-user .inbox-split-action';
+    await b.evaluate('document.querySelector('+JSON.stringify(target)+').focus()');
+    await clickWorkbenchControl(b,target);
+    await clickWorkbenchControl(b,'.inbox-split-confirm [data-tone=primary]');
+    await b.waitFor("Boolean(document.querySelector('[data-topic-start]'))");
+    await b.command('Page.reload',{ignoreCache:true});await b.waitFor(inboxLive);
+    await b.waitFor("Boolean(document.querySelector('[data-topic-start]'))");
+    await clickWorkbenchControl(b,'[data-topic-start] button');
+    await b.waitFor("document.querySelector('[data-topic-start]')?.textContent.includes('查看全部消息')");
+    await b.waitFor('!'+timeline+".includes('合成群报修')&&"+timeline+".includes('合成私聊回应')&&"+timeline+".includes('追加回复')");
+    await clickWorkbenchControl(b,'[data-topic-start] button');
+    await b.waitFor(timeline+".includes('合成群报修')&&"+timeline+".includes('追加回复')");
+  }catch(error){failure=error;}finally{await closeBrowserTestResources([async()=>{await b?.close();}],failure);}
+},{inbox:true,realtime:true,personalRead:false,recovery:false}));

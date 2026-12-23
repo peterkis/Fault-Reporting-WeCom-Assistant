@@ -66,7 +66,7 @@ export async function clearItemView(client:QueryClient,principal:unknown,kind:un
   }}))client.getMutationCache().remove(mutation);
   void client.invalidateQueries({queryKey:['board',principal],refetchType:'active'});
   if(kind==='conversation'){
-    const aggregate=(key:readonly unknown[])=>key[1]===principal&&['conversations','item-conversations','conversation-inbox','conversation-related'].includes(String(key[0]));
+    const aggregate=(key:readonly unknown[])=>key[1]===principal&&(['conversations','item-conversations','conversation-inbox','conversation-related'].includes(String(key[0]))||key[0]==='conversation-chat'&&key[2]!==id);
     await client.cancelQueries({predicate:q=>aggregate(q.queryKey)},{revert:false});
     for(const query of client.getQueryCache().findAll({predicate:q=>aggregate(q.queryKey)}))query.setState({data:undefined,dataUpdatedAt:0,error:null,status:'pending',fetchStatus:'idle'});
     void client.invalidateQueries({predicate:q=>aggregate(q.queryKey)&&q.isActive(),refetchType:'active'});

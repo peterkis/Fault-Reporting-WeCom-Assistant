@@ -102,6 +102,7 @@ function Composer({entry,principal,purpose,onBlockedChange,onCommitted,followUpT
     if(!saved&&!workbenchTransportWritable()){setOutcome('网络未就绪：网络恢复前不会提交，你的输入已保留。');return;}
     if(request.current)return;revokedNotice.current=null;const controller=new AbortController(),token=epoch.current;request.current=controller;setBusy(true);
     const attempt:AuthorityAttempt={stage:'session',signal:controller.signal,token},current=()=>request.current===controller&&isCurrent(attempt);
+    let original=saved?.command.text;
     let command=saved,dispatched=false,preparation:ReturnType<typeof draft.prepareSend>=null;
     let commandRefusal:ApiError|undefined;
     let readingPreflight=true;
@@ -110,7 +111,10 @@ function Composer({entry,principal,purpose,onBlockedChange,onCommitted,followUpT
       attempt.stage='conversation';const detail=await conversations.detail(session,controller.signal);if(!current())return;if(!detail.capabilities.includes(action))throw new ApiError(403,'AUTHORIZATION_REJECTED');
       if(followUpTarget){if(!fresh.supplement_follow_up_enabled)throw new ApiError(404,'AUTHORIZATION_REJECTED');await api.supplementFollowUpMaterial(followUpTarget.ticket_id,followUpTarget,controller.signal);if(!current())return;}
       readingPreflight=false;
-      if(!command)command={session_id:session,purpose,command:Object.freeze({client_command_id:crypto.randomUUID(),expected_row_version:detail.session.row_version,text:latest.current.trim(),...(followUpTarget?{follow_up_target:Object.freeze({...followUpTarget})}:{})})};
+      if(!command){
+        original=latest.current;
+        command={session_id:session,purpose,command:Object.freeze({client_command_id:crypto.randomUUID(),expected_row_version:detail.session.row_version,text:original.trim(),...(followUpTarget?{follow_up_target:Object.freeze({...followUpTarget})}:{})})};
+      }
       if(saved){
         if(!await draft.claimReplay(saved.command.client_command_id)){
           if(current())setOutcome('原操作已在另一页面处理，请重新打开详情后查看。');
@@ -128,7 +132,7 @@ function Composer({entry,principal,purpose,onBlockedChange,onCommitted,followUpT
         if(error instanceof ApiError&&error.status>=400&&error.status<500)commandRefusal=error;
         throw error;
       }),claiming=preparation?.claim().catch(()=>{});
-      const result=await sending.finally(async()=>{await claiming;});await confirmed(command.command.client_command_id,result,command.command.text,token,controller);
+      const result=await sending.finally(async()=>{await claiming;});await confirmed(command.command.client_command_id,result,original,token,controller);
     }catch(error){if(!current())return;
       if(authorityFailure(error,attempt))return;
       if(commandRefusal&&error===commandRefusal&&command){
