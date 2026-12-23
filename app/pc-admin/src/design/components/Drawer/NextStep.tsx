@@ -35,8 +35,8 @@ export function NextStep({status,stage,summary,readState,dismissed=false,childre
   return <Context.Provider value={scope}>
     <section className="ds-next-step" data-stage={stage} data-status={status} data-read-state={currentRead} data-dismissed={dismissed?'true':undefined} aria-label="下一步">
       {dismissed?<span className="ds-next-step-icon is-dismissed" aria-hidden="true"><CircleX/></span>:waiting?<span className="ds-next-step-wait-icon" aria-hidden="true"><Clock3/></span>:<span className="ds-next-step-icon" data-stage={stage} aria-hidden="true"><StageGlyph stage={stage}/></span>}
-      <div className="ds-next-step-copy"><h3 className={waiting?'sr-only':undefined}>下一步</h3><p>{summary}</p>{!entries.length&&!dismissed?<small>{currentRead==='pending'?'正在核对可用操作…':currentRead==='unknown'?'可用操作暂未确认，请刷新或选择复核项':'你当前为只读'}</small>:null}</div>
-      <div className="ds-next-step-actions ds-drawer-command-buttons">{unavailableAction}<div ref={setMain}/><div className="ds-next-step-secondary" ref={setSecondary}/><DrawerMoreActions label="更多处理操作"><div ref={setMore}/></DrawerMoreActions></div>
+      <div className="ds-next-step-copy"><h3 className={waiting?'sr-only':undefined}>下一步</h3><p>{summary}</p>{!entries.length&&!dismissed&&currentRead!=='pending'?<small>{currentRead==='unknown'?'可用操作暂未确认，请刷新或选择复核项':'你当前为只读'}</small>:null}</div>
+      <div className="ds-next-step-actions ds-drawer-command-buttons">{!entries.length&&!dismissed&&currentRead==='pending'?<small role="status">正在核对可用操作…</small>:null}{unavailableAction}<div ref={setMain}/><div className="ds-next-step-secondary" ref={setSecondary}/><DrawerMoreActions label="更多处理操作"><div ref={setMore}/></DrawerMoreActions></div>
     </section>
     <div className="ds-step-controllers">{children}</div>
   </Context.Provider>;

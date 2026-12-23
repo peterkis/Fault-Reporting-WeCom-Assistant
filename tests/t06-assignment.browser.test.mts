@@ -1,4 +1,5 @@
 import {test} from 'node:test';
+import {clickWorkbenchControl} from './helpers/heroui-workbench-controls.mjs';
 import assert from 'node:assert/strict';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -67,6 +68,11 @@ test('production staff explicitly transfer an assigned queued Ticket with real g
       await browser.waitFor(`Boolean(document.querySelector('#detail-title'))&&document.querySelector('.properties')?.innerText.includes(${JSON.stringify(originalOwner.display_name)})&&document.querySelector('[data-realtime-status]')?.dataset.realtimeStatus==='live'`);
       assert.equal(await browser.evaluate("Math.round(document.querySelector('.detail-dialog').getBoundingClientRect().width)"),720);
       await browser.waitFor("document.querySelector('[data-action=open-assignment]')?.disabled===false");await browser.evaluate("document.querySelector('[data-action=open-assignment]').click()");await browser.waitFor("Boolean(document.querySelector('.detail-assignment-dialog'))");
+      await clickWorkbenchControl(browser,'[aria-label="关闭派单窗口"]');
+      await browser.waitFor("!document.querySelector('.detail-assignment-dialog')");
+      await clickWorkbenchControl(browser,'[data-action=open-assignment]');
+      await browser.waitFor("Boolean(document.querySelector('.detail-assignment-dialog'))");
+      assert.equal(await browser.evaluate("Boolean(document.querySelector('[data-tooltip-open]:has([data-action=open-assignment])'))"),false);
       assert.equal(await browser.evaluate("Boolean(document.querySelector('.detail-assignment-dialog [data-action=transfer-assignment]'))"),true,'the real production transfer form must exist');
       assert.equal(await browser.evaluate("document.querySelector('.detail-assignment-dialog [data-action=transfer-assignment]').textContent.trim()"),'确认转派');
       assert.equal(await browser.evaluate(`(${selectExpression('处理组')})?.value`),'','multiple effective groups must not be silently selected');

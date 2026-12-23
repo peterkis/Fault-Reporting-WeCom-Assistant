@@ -1,6 +1,6 @@
 import {Tooltip as HeroTooltip} from '@heroui/react';
 import {useEffect,useId,useState,useSyncExternalStore} from 'react';
-import type {ComponentProps,FocusEvent,HTMLAttributes,KeyboardEvent,PointerEvent} from 'react';
+import type {ComponentProps,FocusEvent,HTMLAttributes,KeyboardEvent} from 'react';
 import {motionToken} from '../../motion/tokens';
 
 let warm=false,cooldown:ReturnType<typeof setTimeout>|undefined;
@@ -22,7 +22,18 @@ export function useTooltipTrigger(){
   },[waiting,isWarm]);
   useEffect(()=>()=>closed(owner),[owner]);
   const leave=()=>{setWaiting(false);setOpen(false);closed(owner);};
-  return {'data-tooltip-open':open?'true':undefined,onPointerEnter:()=>setWaiting(true),onPointerLeave:(event:PointerEvent<HTMLElement>)=>{if(!event.currentTarget.contains(document.activeElement))leave();},onFocus:()=>setWaiting(true),onBlur:(event:FocusEvent<HTMLElement>)=>{if(!event.currentTarget.contains(event.relatedTarget)&&!event.currentTarget.matches(':hover'))leave();},onKeyDown:(event:KeyboardEvent)=>{if(event.key==='Escape')leave();}};
+  return {
+    'data-tooltip-open':open?'true':undefined,
+    onPointerEnter:()=>setWaiting(true),
+    onPointerLeave:leave,
+    onPointerDownCapture:leave,
+    onClickCapture:leave,
+    onFocus:(event:FocusEvent<HTMLElement>)=>{
+      if(event.target.matches(':focus-visible'))setWaiting(true);
+    },
+    onBlur:(event:FocusEvent<HTMLElement>)=>{if(!event.currentTarget.contains(event.relatedTarget))leave();},
+    onKeyDown:(event:KeyboardEvent)=>{if(event.key==='Escape')leave();},
+  };
 }
 export function TooltipAnchor({as='span',...props}:HTMLAttributes<HTMLElement>&{as?:'span'|'div'}){
   const attributes=useTooltipTrigger();

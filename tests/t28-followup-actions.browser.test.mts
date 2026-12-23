@@ -10,7 +10,7 @@ const actions=['CORRECT_SCOPE','SET_PRIMARY_TICKET','LINK_REPORT','UNLINK_REPORT
 
 test('incident list and detail identify the current navigation location',{timeout:120000},()=>candidateBrowser({purpose:'t28nav',reporters:3},async context=>{
   const current=async()=>context.browser.evaluate(`(()=>({nav:document.querySelector('[data-action=open-incident-candidates]')?.getAttribute('aria-current'),breadcrumb:document.querySelector('.topbar strong')?.textContent,workbench:document.querySelector('aside a[title=工作台]')?.getAttribute('aria-current')}))()`);
-  assert.equal(await context.browser.evaluate("document.querySelector('.sidebar .read-only-badge')?.textContent"),'权限以事项为准','an account-level label must not claim that every feature is read-only');
+  assert.equal(await context.browser.evaluate("Boolean(document.querySelector('.sidebar .account-copy strong')?.textContent)&&!/(权限以事项为准|只读)/u.test(document.querySelector('.sidebar .account-copy').textContent)"),true,'the account identifies the user without an account-wide permission label');
   assert.deepEqual(await current(),{nav:'page',breadcrumb:'公共故障',workbench:null});
   const {id}=await prepareFollowup(context);await navigateFollowup(context,id);
   assert.deepEqual(await current(),{nav:'page',breadcrumb:'公共故障',workbench:null});

@@ -95,17 +95,17 @@ for(const scenario of ['initial','reset'] as const)test('T41 real hint fences a 
    // transfer. No EventSource event or successful fact response is fabricated.
    assert.equal((await commands.perform({authContext:{principal_id:admin.id},command:{action:'add-note',ticket_id:other.ticket.id,client_command_id:randomUUID(),expected_version:2,reason_code:'WORKBENCH_INTERNAL_NOTE',note:'T41 real pending-search hint',external_visible:false}})).ok,true);
    await waitFor(()=>hints>priorHints,'the production stream must actually write the committed authorized hint');
-   await browser.waitFor('Boolean(document.querySelector("[data-search-state=error]"))');
+   await browser.waitFor('Boolean(document.querySelector("[data-search-state=refresh-required]"))');
    assert.ok(release);release();release=undefined;
    await browser.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
    assert.equal(await browser.evaluate('Boolean(document.querySelector("article[data-item-id=\\"'+ticket.ticket.id+'\\"]"))'),false);
-   assert.equal(await browser.evaluate('Boolean(document.querySelector("[data-search-state=error]"))'),true);
+   assert.equal(await browser.evaluate('Boolean(document.querySelector("[data-search-state=refresh-required]"))'),true);
    const count=searches,start=await browser.evaluate('performance.now()');assert.ok(typeof start==='number');
    await browser.waitFor('performance.now()-'+start+'>6000',{timeoutMs:10000,intervalMs:50});
    assert.equal(searches,count,'a hint and periodic T38 reads must not automatically restart search');assert.equal(automaticPosts,0);
    console.log('WEB01_BROWSER '+JSON.stringify({api:'REAL_LOOPBACK_TLS_HTTP_PG',pending_search:scenario,real_hint:true,held_get_fenced:true,automatic_posts:0,screenshots:[]}));
   }catch(error){primary=error;console.log('T41_PENDING_SEARCH_OBSERVATION '+JSON.stringify({scenario,searches,hints,heldContainsTarget,
-    browser:await browser?.evaluate('({observation:globalThis.__t41Search,href:location.href,searchError:Boolean(document.querySelector("[data-search-state=error]")),searchPending:Boolean(document.querySelector("[data-search-state=loading]")),cards:document.querySelectorAll("article[data-kind=ticket]").length,realtime:document.querySelector("[data-realtime-status]")?.dataset.realtimeStatus})').catch(()=>null)}));}
+    browser:await browser?.evaluate('({observation:globalThis.__t41Search,href:location.href,searchError:Boolean(document.querySelector("[data-search-state=refresh-required]")),searchPending:Boolean(document.querySelector("[data-search-state=loading]")),cards:document.querySelectorAll("article[data-kind=ticket]").length,realtime:document.querySelector("[data-realtime-status]")?.dataset.realtimeStatus})').catch(()=>null)}));}
   finally{release?.();f.runtime.server.off('request',observe);await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],primary);}
  },{realWorkbenchAuthentication:true,workbenchRealtimeEnabled:true,workbenchSearchEnabled:true,chronologicalTicketEvents:true});
 });

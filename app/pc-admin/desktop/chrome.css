@@ -9,13 +9,13 @@
 .divider{width:1px;height:12px;background:rgba(55,53,47,.15);margin:0 2px}
 .window-actions{height:100%;display:flex;align-items:center;flex:none;-webkit-app-region:no-drag;app-region:no-drag}
 button{width:46px;height:39px;display:grid;place-items:center;border:0;background:transparent;color:var(--chrome-text);padding:0;cursor:default;-webkit-app-region:no-drag;app-region:no-drag}
-button:hover{background:var(--chrome-hover)}button:active{background:#dededb}button:focus{outline:none}button:focus-visible{background:var(--chrome-hover)}
+button:hover:where(:not([data-activated])){background:var(--chrome-hover)}button:active{background:#dededb}button:focus{outline:none}button:focus-visible{outline:2px solid currentColor;outline-offset:-4px}
 button svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.15;stroke-linecap:square;pointer-events:none}
 .more{width:36px;height:28px;margin:0 7px;border-radius:5px}.more svg{width:17px;height:17px;fill:currentColor;stroke:none}
 .actions-divider{height:16px;width:1px;background:var(--chrome-line);margin-right:3px}
-.close:hover{background:#c93d36;color:#fff}.close:active{background:#a52e29;color:#fff}
+.close:hover:not([data-activated]){background:#c93d36;color:#fff}.close:active{background:#a52e29;color:#fff}
 .restore-symbol{display:none}body[data-maximized=true] .maximize-symbol{display:none}body[data-maximized=true] .restore-symbol{display:block}
-body[data-focused=false] .product-name,body[data-focused=false] button{color:var(--chrome-muted)}body[data-focused=false] .close:hover{color:#fff}
+body[data-focused=false] .product-name,body[data-focused=false] button{color:var(--chrome-muted)}body[data-focused=false] .close:hover:not([data-activated]){color:#fff}
 button{transition:background-color 100ms ease-out,color 100ms ease-out}body[data-reduced-motion=true] button{transition:none}
 .app-chrome[data-booting=true],.login-chrome[data-booting=true]{background:#e9e9eb}.app-chrome[data-booting=true] .titlebar{justify-content:flex-end;border-bottom:0}.app-chrome[data-booting=true] .identity,.app-chrome[data-booting=true] #menu,.app-chrome[data-booting=true] .actions-divider{display:none}
 .startup{position:absolute;inset:0;display:grid;place-items:center;background:#e9e9eb;pointer-events:none}.startup[hidden]{display:none}.startup-mark{display:block;width:30px;height:30px;object-fit:contain}
@@ -24,12 +24,12 @@ button{transition:background-color 100ms ease-out,color 100ms ease-out}body[data
 #installUpdate[hidden]{display:none}
 .login-chrome[data-integrated] #installUpdate {
   order:-1;display:flex;align-items:center;justify-content:center;gap:6px;
-  width:112px;height:30px;margin-right:8px;border:1px solid #d9d7f9;border-radius:999px;
-  color:#5142a6;background:#f3f2ff;cursor:pointer;font:500 13px/1 "Microsoft YaHei",sans-serif;
+  width:112px;height:30px;margin-right:8px;border:1px solid #8036ed;border-radius:999px;
+  color:#fff;background:#8738f5;cursor:pointer;font:500 13px/1 "Microsoft YaHei",sans-serif;
 }
 .login-chrome[data-integrated] #installUpdate[hidden]{display:none}
-.login-chrome[data-integrated] #installUpdate:hover{background:#eae8ff}
-.login-chrome[data-integrated] #installUpdate:active{background:#e0dcff}
+.login-chrome[data-integrated] #installUpdate:hover{background:#7729e4}
+.login-chrome[data-integrated] #installUpdate:active{background:#6621cb}
 #installUpdate svg{width:15px;height:15px;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;fill:none}
 #installUpdate:focus-visible{outline:2px solid #6759c8;outline-offset:2px}
 /* Windows unions drag regions across child views, including the obscured parent. */

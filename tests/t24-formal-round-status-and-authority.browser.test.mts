@@ -75,7 +75,9 @@ test('formal compiled PC reads actual round states, explicitly requeries, evicts
         await browser.waitFor(render());
       assert.equal(await browser.evaluate(`[...document.querySelectorAll('.notification-delivery')].every(el=>{
         const date=el.querySelector('time'),info=el.querySelector('small');
-        return date.getClientRects().length===1&&Math.abs(date.getBoundingClientRect().right-el.getBoundingClientRect().right)<1
+        const center=node=>{const rect=node.getBoundingClientRect();return rect.top+rect.height/2;};
+        const aligned=el.previousElementSibling.matches('strong')?[el.previousElementSibling,el.parentElement.querySelector('.ds-notification-icon')].every(node=>Math.abs(center(node)-center(date))<=1):true;
+        return aligned&&date.getClientRects().length===1&&Math.abs(date.getBoundingClientRect().right-el.getBoundingClientRect().right)<1
           &&Math.abs(date.getBoundingClientRect().top-info.getBoundingClientRect().top)<=2;
       })`),true,'the timestamp stays on the same line and reaches the right edge');
       const visible=await browser.evaluate(`document.querySelector(${JSON.stringify(region)}).innerText`) as string;

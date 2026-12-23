@@ -30,6 +30,18 @@ function render(state:ChromeState){
   document.getElementById('menu')?.setAttribute('aria-expanded',String(state.menuOpen));
 }
 let received=false;window.desktopChrome.onState(state=>{received=true;render(state);});void window.desktopChrome.state().then(state=>{if(!received)render(state);});
-for(const action of ['installUpdate','menu','minimize','maximize','close','reconnect'] satisfies ChromeAction[]){document.getElementById(action)?.addEventListener('click',()=>{void window.desktopChrome.command(action);});}
+for(const action of ['installUpdate','menu','minimize','maximize','close','reconnect'] satisfies ChromeAction[]){
+  const button=document.getElementById(action);
+  if(!button)continue;
+  // Window state changes can interrupt pointerleave in the native titlebar.
+  button.addEventListener('pointermove',()=>button.removeAttribute('data-activated'));
+  button.addEventListener('click',event=>{
+    if(event.detail>0&&['minimize','maximize','close'].includes(action)){
+      button.toggleAttribute('data-activated',true);
+      button.blur();
+    }
+    void window.desktopChrome.command(action);
+  });
+}
 // The local parent remains alive when the remote login renderer fails or crashes.
 if(document.body.classList.contains('app-chrome'))window.addEventListener('online',()=>{void window.desktopChrome.command('reconnect');});

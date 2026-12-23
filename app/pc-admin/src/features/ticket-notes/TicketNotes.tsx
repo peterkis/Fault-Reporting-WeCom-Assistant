@@ -100,7 +100,7 @@ export function TicketNotes({ticketId,principal,onBlockedChange,actionsTarget}:{
       emitShortcutHint('暂时无法确认工单操作，请稍后再试');
     }
   },[pendingDetailIntent,principal.principal_id,ticketId,context.isSuccess,context.isError,context.data,allowed,blocked,focusInternalNote]);
-  if(context.isPending)return <DetailLoading inline label="正在加载可用操作…"/>;
+  if(context.isPending)return <div className="ds-note-input ds-note-pending" aria-busy="true"><span>内部备注</span></div>;
   if(context.isError&&!context.data)return <section data-activity-field="internal-note" className="ticket-notes"><p role="alert">{errorMessage(context.error)}</p>{actionsTarget?createPortal(<HButton type="button" onClick={()=>{void context.refetch();}} tone="ghost"><RefreshCw aria-hidden="true"/>刷新可用操作</HButton>,actionsTarget):null}</section>;
   if(!context.data)return <DetailLoading inline label="正在加载可用操作…"/>;
   const routineDraft=!note&&!pending&&!draft.operationId&&(draft.message===''||draft.message==='草稿仅在当前浏览器恢复，最长24小时。');

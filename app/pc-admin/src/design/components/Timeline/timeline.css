@@ -42,11 +42,11 @@
 .ds-timeline [data-timeline-empty] {margin: 0; padding: 0; background: none; color: var(--text-secondary); font-size: var(--fs-sm); overflow-wrap: anywhere;}
 .ds-notification-summaries .notification-timeline-scroll {overflow: visible; padding: 0;}
 .ds-notification-summaries .notification-timeline {display: grid; gap: var(--space-2); padding: 0; min-width: 0;}
-.ds-notification-summaries .ds-notification-summary {display: grid; grid-template-columns: var(--icon-md) minmax(0,1fr); gap: var(--space-1) var(--space-2); padding: 0; min-width: 0;}
+.ds-notification-summaries .ds-notification-summary {display: grid; grid-template-columns: var(--icon-md) auto minmax(0,1fr); align-items: center; gap: var(--space-1) var(--space-2); padding: 0; min-width: 0;}
 .ds-notification-summary.notification-node::before,.ds-notification-summary.notification-node::after {display: none;}
 .ds-notification-summary .ds-notification-icon {width: var(--icon-md); height: var(--icon-md); color: var(--text-secondary); stroke-width: 1.75;}
 .ds-notification-summary>strong {color: var(--text-primary); font-size: var(--fs-sm); font-weight: var(--fw-medium); line-height: var(--lh-sm); overflow-wrap: anywhere;}
-.ds-notification-summary .notification-delivery {grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); margin: 0; min-width: 0; font-size: var(--fs-xs); line-height: var(--lh-xs); color: var(--text-secondary);}
+.ds-notification-summary .notification-delivery {grid-column: 3; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); margin: 0; min-width: 0; font-size: var(--fs-xs); line-height: var(--lh-xs); color: var(--text-secondary);}
 .ds-notification-summary .notification-delivery p {display: flex; gap: var(--space-2); margin: 0; min-width: 0; overflow-wrap: anywhere;}
 .ds-notification-summary .notification-delivery>span {display: inline-flex; align-items: center; gap: var(--space-1); margin-left: auto; white-space: nowrap;}
 .ds-notification-summary .notification-delivery time {font-variant-numeric:var(--font-numeric-variant); white-space: nowrap;}
