@@ -37,8 +37,12 @@ test('Card 13 warms only the intended detail and keeps inactive waiting forms ou
     await browser.waitFor('__intentReads.length>0');
     assert.deepEqual(await browser.evaluate('__intentReads'),[['GET','/api/workbench/items/ticket/'+id]]);
     assert.equal(await browser.evaluate('Boolean(document.querySelector(".detail-dialog"))'),false);
+    const card=`document.querySelector(${JSON.stringify(link)}).closest('.ticket-card')`;
+    const originalFill=await browser.evaluate(`getComputedStyle(${card}).backgroundColor`);
     await clickWorkbenchControl(browser,link);
     await browser.waitFor("document.querySelector('[data-action=take-and-start]')?.disabled===false");
+    assert.equal(await browser.evaluate(`${card}.matches('[data-kind=ticket].is-selected')`),true);
+    assert.equal(await browser.evaluate(`getComputedStyle(${card}).backgroundColor`),originalFill,'opening a ticket keeps its card background');
     await clickWorkbenchControl(browser,'[data-action=take-and-start]');
     await browser.waitFor("document.querySelector('.ds-next-step [data-tone=primary]')?.textContent==='登记完工'&&document.querySelectorAll('.detail-workflows>.ticket-waiting-actions').length===2");
     assert.equal(await browser.evaluate("Array.from(document.querySelectorAll('.detail-workflows>.ticket-waiting-actions')).every(n=>!n.getClientRects().length)"),true);

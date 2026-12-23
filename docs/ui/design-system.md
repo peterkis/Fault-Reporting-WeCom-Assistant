@@ -393,7 +393,7 @@ Token 分三层：**原始色板**（`--gray-*`、`--blue-*`，只在 tokens.css
 | `--bg-muted` | #F1F1EF | 次按钮、中性标签、分段控件底 | — |
 | `--bg-hover` | #EBEBE9 | 幽灵按钮 / 导航悬停 | — |
 | `--bg-active` | #E3E2DF | 按下、导航当前项 | — |
-| `--bg-selected` | #EEF4FD | 选中行、当前打开的卡片 | — |
+| `--bg-selected` | #EEF4FD | 选中行、当前打开的待判断报修卡片 | — |
 | `--border-hair` | rgba(55,53,47,.09) | 分隔线 | — |
 | `--border-default` | rgba(55,53,47,.16) | 输入框、次按钮描边 | — |
 | `--border-focus` | #2F6FDB | 键盘焦点环（2px，只在 `:focus-visible`） | 4.75 |
@@ -607,7 +607,7 @@ MUST NOT：9/15/18/22/26px 等任何其它字号；700 字重；rem 字号。头
 
 ### 6.5 工单卡片 TicketCard
 
-固定四行，内边距 12、行间距 6、圆角 8、`--shadow-1`，悬停 `--shadow-2`，当前打开时左侧 2px `--brand` 指示条 + `--bg-selected` 底。
+固定四行，内边距 12、行间距 6、圆角 8、`--shadow-1`，悬停 `--shadow-2`。打开详情时用 2px `--brand` 描边标记当前卡片。工单卡片保持原底色，待判断报修卡片（`intake`）使用 `--bg-selected` 底色，到达高亮淡出后仍保留选中态。
 
 ```text
 ① IT-20261027-0011 (12 mono secondary)                  ⏱ 3天 (12，超时红)
