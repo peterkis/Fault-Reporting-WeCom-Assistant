@@ -13,8 +13,9 @@
 .ds-detail .detail-navigation {flex:none;height:calc(var(--space-12) + var(--space-1));min-height:calc(var(--space-12) + var(--space-1));padding:0 var(--space-3) 0 var(--space-5);border:0;box-shadow:inset 0 -1px 0 var(--border-drawer-hair);}
 .ds-detail .ds-detail-position {font-size:var(--fs-xs);font-variant-numeric:var(--font-numeric-variant);white-space:nowrap;}
 .ds-detail-toolbar-divider {flex:none;width:1px;height:var(--lh-xs);margin:0 var(--space-1);background:var(--border-drawer-line);}
+.detail-breadcrumb .ds-copy-number:focus-visible {outline:2px solid var(--border-strong);outline-offset:-2px;}
 .ds-detail-view {display:flex;flex-direction:column;flex:1;min-height:0;}
-.ds-detail .ds-detail-view>.detail-body {flex:1;overflow:auto;overscroll-behavior:contain;padding:var(--space-5) calc(var(--space-6) + var(--space-1)) var(--space-6);}
+.ds-detail .ds-detail-view>.detail-body {flex:1;overflow:auto;scrollbar-gutter:stable;overscroll-behavior:contain;padding:var(--space-5) calc(var(--space-6) + var(--space-1)) var(--space-6);}
 .ds-detail .ds-detail-hero {display:flex;align-items:flex-start;gap:calc(var(--space-3) + var(--space-0-5));margin-bottom:var(--space-4);}
 .ds-detail-hero>.ds-ticket-category {position:static;flex:none;width:var(--space-10);height:var(--space-10);border-radius:var(--radius-drawer-soft);}
 .ds-detail-hero>.ds-ticket-category svg {width:calc(var(--space-5) + var(--space-0-5));height:calc(var(--space-5) + var(--space-0-5));}
@@ -52,6 +53,7 @@
 .ds-next-step-actions,.ds-next-step-secondary {display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap;}
 .ds-next-step-actions {justify-content:flex-end;max-width:55%;}
 .ds-detail .ds-next-step-actions .ds-button {font-size:var(--fs-sm);}
+.ds-next-step-actions>small {font-size:var(--fs-xs);color:var(--text-secondary);}
 .ds-next-step-actions>div:first-child {order:1;}
 .ds-next-step-actions>.ds-drawer-more {order:2;}
 .ds-next-step .ds-drawer-more-panel {color:var(--text-primary);}
@@ -109,6 +111,9 @@
 .ds-note-composer-row {display:flex;align-items:flex-end;gap:calc(var(--space-2) + var(--space-0-5));}
 .ds-detail .ds-note-composer-row>.ds-avatar {width:var(--control-h-sm);height:var(--control-h-sm);font-size:var(--fs-md);}
 .ds-note-input {display:flex;flex-direction:column;gap:var(--space-1-5);min-width:0;flex:1;padding:var(--space-2) calc(var(--space-2) + var(--space-0-5));border:1px solid var(--border-default);border-radius:var(--radius-drawer-soft);background:var(--drawer-composer-bg);}
+/* Keep the initial composer footprint as the permission read settles. */
+.ds-detail-footer .ds-note-input {min-height:calc(var(--space-16) + var(--space-10) + var(--space-1));}
+.ds-detail-footer .ds-note-pending {color:var(--text-secondary);font-size:var(--fs-xs);}
 .ds-detail .ds-note-input label {align-self:flex-start;display:inline-flex;align-items:center;gap:var(--space-1);max-width:100%;height:var(--space-5);margin:0;padding:0 var(--space-1-5);border-radius:var(--radius-xs);background:var(--tone-warning-bg);color:var(--tone-warning-fg);font-size:var(--fs-xs);font-weight:var(--fw-medium);white-space:nowrap;overflow:hidden;}
 .ds-detail .ds-note-input .note-entry {display:flex;flex-direction:column;gap:var(--space-2);}
 .ds-detail .ds-note-input textarea {width:100%;min-height:var(--lh-md);max-height:calc(var(--space-16) * 2);padding:0;border:0;background:transparent;resize:vertical;field-sizing:content;}
@@ -121,6 +126,7 @@
 .ds-note-counter {color:var(--text-secondary);font-size:var(--fs-xs);line-height:var(--lh-xs);font-variant-numeric:var(--font-numeric-variant);}
 .ds-detail .ds-note-input .ds-button[data-action=save-internal-note] {height:var(--control-h-sm);min-height:var(--control-h-sm);font-size:var(--fs-sm);}
 .ds-note-input kbd {margin-left:var(--space-1);font-size:var(--fs-xs);color:var(--text-secondary);}
+.ds-detail .ds-detail-footer .note-controls:empty {display:none;}
 .ds-detail .ds-detail-footer .note-controls {margin:var(--space-1) 0 0;font-size:var(--fs-xs);}
 .ds-detail.detail-page {display:flex;flex-direction:column;height:calc(100dvh - var(--topbar-h));}
 .ds-detail.detail-page .ds-detail-view>.detail-body {width:100%;max-width:var(--reading-max);}

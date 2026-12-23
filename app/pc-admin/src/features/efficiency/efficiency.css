@@ -12,6 +12,7 @@
 .efficiency-result .ds-button-label>span:not(.ds-kbd-group) {display:block;min-width:0;}
 .efficiency-result-kbd {margin-left:auto;}
 .efficiency-panel .ds-search-field .input,.efficiency-help .ds-search-field .input {flex:1;width:100%;min-width:0;height:100%;min-height:0;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;font-size:var(--fs-sm);line-height:var(--lh-sm);}
+.efficiency-panel .ds-search-field:focus-within,.efficiency-help .ds-search-field:focus-within {border-color:var(--border-strong);background:var(--bg-subtle);}
 .efficiency-panel .ds-search-field .input:focus-visible,.efficiency-help .ds-search-field .input:focus-visible {outline:none;}
 .efficiency-result strong {display:block;font-size:var(--fs-md);overflow-wrap:anywhere;}
 .efficiency-result small {display:block;color:var(--text-secondary);font-size:var(--fs-xs);margin-top:var(--space-1);}

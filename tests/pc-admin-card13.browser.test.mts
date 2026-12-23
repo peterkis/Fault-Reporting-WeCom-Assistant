@@ -22,10 +22,14 @@ test('Card 13 next step preserves original commands, inline wait/resume, note UU
     await b.command('Page.navigate',{url:f.origin+'/workbench/app/items/ticket/'+first.ticket.id});
     await b.waitFor("document.querySelector('.ds-next-step')?.textContent.includes('正在核对可用操作')");
     assert.equal(await b.evaluate("document.querySelector('.ds-next-step').textContent.includes('你当前为只读')"),false);
+    await waitForAnimationsSettled(b,'.ds-drawer-content');
+    const geometry="['.ds-detail-hero','.ds-next-step','.detail-properties','.ds-detail-tabs','.ds-detail-footer'].map(selector=>{const {top,height,width}=document.querySelector(selector).getBoundingClientRect();return [selector,top,height,width]})";
+    const beforePermission=await b.evaluate(geometry);
     await b.evaluate('globalThis.__card13ReleaseContext()');
     await b.waitFor("document.querySelector('.ds-next-step [data-action=take-and-start]')?.disabled===false");
     // Card 32C-T: the drawer slides in (ds-drawer-enter, translateX 16px → 0); geometry is asserted only after it settles.
     await waitForAnimationsSettled(b,'.ds-drawer-content');
+    assert.deepEqual(await b.evaluate(geometry),beforePermission,'the initial permission read must not move the ticket body');
     assert.equal(await b.evaluate("document.querySelector('.ds-next-step [data-tone=primary]').textContent"),'领取并开始');
     assert.equal(await b.evaluate("[...document.querySelectorAll('.ds-next-step [data-tone=secondary]')].filter(n=>n.checkVisibility()).length<=2"),true);
     assert.equal(await b.evaluate("document.querySelectorAll('.ds-detail-hero .ds-ticket-category').length"),1);

@@ -1,6 +1,6 @@
 import {ErrorState} from '../../design/components/ErrorState/ErrorState';
 import {DetailLoading} from '../../app/DetailLoading';
-import {StepEntry} from '../../design/components/Drawer/NextStep';
+import {StepEntry,useNextStep} from '../../design/components/Drawer/NextStep';
 import {ShortcutTooltip} from '../../design/components/Kbd/Kbd';
 import {ariaKeyshortcuts,shortcutKeys} from '../efficiency/shortcuts';
 import {Button as HButton} from '../../design/components/Button/Button';
@@ -27,6 +27,7 @@ type State='idle'|'submitting'|'checking'|'succeeded'|'denied'|'conflict'|'unkno
 export function TicketSelfHandling({ticketId,item,principal,onBlockedChange,onPendingChange,boardMode=false,otherBlocked=false,cardActionTarget}:{ticketId:string;item?:WorkbenchCard|undefined;principal:Principal;boardMode?:boolean;otherBlocked?:boolean;onBlockedChange:(blocked:boolean)=>void;onPendingChange?:((pending:boolean,item:WorkbenchCard,reason?:'change'|'unmount')=>void)|undefined;cardActionTarget?:HTMLElement|null}){
   const client=useQueryClient(),navigate=useNavigate(),location=useLocation(),request=useRef<AbortController|null>(null);
   const [state,setState]=useState<State>('idle'),[message,setMessage,messageRevision]=useFeedbackState(''),[pending,setPending]=useState<Pending|null>(null),[suppressToast,setSuppressToast]=useState(false);
+  const inNextStep=useNextStep();
   const context=useQuery({queryKey:['ticket-command-context',principal.principal_id,ticketId],queryFn:({signal})=>api.ticketCommandContext(ticketId,signal)});
   const activeCard=item??getDisplayedCard(principal.principal_id,'ticket',ticketId)??client.getQueryData<{pages?:{item?:WorkbenchCard}[]}>(['detail',principal.principal_id,'ticket',ticketId])?.pages?.[0]?.item;
   const scope={principal:principal.principal_id,kind:'ticket',itemId:ticketId};
@@ -216,7 +217,7 @@ export function TicketSelfHandling({ticketId,item,principal,onBlockedChange,onPe
   if(context.isSuccess&&!context.isError&&!allowed.includes('take-and-start')&&!pending&&!replay&&state==='idle')return null;
   const action=allowed.includes('take-and-start')&&(!cardMode||context.isSuccess&&!context.isFetching)?<StepEntry action="take" label={cardMode?'领取':'接单'} fallbackTone={cardMode?'secondary':'primary'}>{(tone,text)=><ShortcutTooltip label={text} keys={shortcutKeys('claim')} placement={cardMode?'top-end':'top'}><HButton type="button" className="take-and-start" data-action="take-and-start" data-board-claim-action={cardMode?'true':undefined} aria-keyshortcuts={ariaKeyshortcuts('claim')} size={cardMode?'sm':'md'} isDisabled={blocked||otherBlocked||context.isPending||context.isError} onClick={()=>submit('take-and-start')} tone={tone}>{text}</HButton></ShortcutTooltip>}</StepEntry>:null;
   return <section data-activity-field="ticket-handling" data-board-claim-state={cardMode?state:undefined} className="ticket-notes ticket-self-handling detail-action-controller" aria-label="本人承接工单">
-    {context.isPending?<DetailLoading inline label="正在加载可用操作…"/>:context.isError?blocked?<p role="alert">{errorMessage(context.error)}</p>:<ErrorState title="可用操作没有读出来" onRetry={()=>{void context.refetch();}}/>:<p hidden className="ticket-handling-version">工单版本 {context.data.version}</p>}
+    {context.isPending?(inNextStep?null:<DetailLoading inline label="正在加载可用操作…"/>):context.isError?blocked?<p role="alert">{errorMessage(context.error)}</p>:<ErrorState title="可用操作没有读出来" onRetry={()=>{void context.refetch();}}/>:<p hidden className="ticket-handling-version">工单版本 {context.data.version}</p>}
     {cycle?<p hidden className="ticket-handling-cycle">处理轮次 {cycle.cycle_no}</p>:null}
     <div className="note-controls">
       {cardMode?(cardActionTarget?createPortal(action,cardActionTarget):null):action}

@@ -20,7 +20,7 @@ import {ShortcutTooltip} from '../../design/components/Kbd/Kbd';
 import {ariaKeyshortcuts,shortcutKeys} from '../efficiency/shortcuts';
 import {consumePendingDetailIntent,emitShortcutHint,registerDetailTransfer,usePendingDetailIntent} from '../efficiency/keyboard-store';
 
-export function TicketAssignment({ticketId,principal,onBlockedChange,itemLabel='工单',otherBlocked=false}:{ticketId:string;principal:Principal;itemLabel?:string;otherBlocked?:boolean;onBlockedChange:(blocked:boolean)=>void}){
+export function TicketAssignment({ticketId,principal,replyOwners,onBlockedChange,itemLabel='工单',otherBlocked=false}:{ticketId:string;principal:Principal;replyOwners:readonly string[];itemLabel?:string;otherBlocked?:boolean;onBlockedChange:(blocked:boolean)=>void}){
   const step=useNextStep();
   const client=useQueryClient(),request=useRef<AbortController|null>(null),generation=useRef(0);
   const [open,setOpen]=useState(false);
@@ -165,9 +165,11 @@ export function TicketAssignment({ticketId,principal,onBlockedChange,itemLabel='
   },[pendingDetailIntent,principal.principal_id,ticketId,context.isSuccess,context.isError,canOpenAssignment]);
   const toggle=(sessionId:string,version:string,permitted:boolean)=>{if(blocked)return;setSelected(previous=>previous.some(row=>row.session_id===sessionId)?previous.filter(row=>row.session_id!==sessionId):permitted&&previous.length<8?[...previous,{session_id:sessionId,expected_row_version:Number(version)}]:previous);};
   if(!allowed.includes(action)&&!pending&&!draft.operationId&&!team&&!person&&!choice&&!selected.length&&state==='idle'&&context.isSuccess&&!context.isError)return null;
+  // Communication owners belong to the linked sessions, independent of ticket assignment.
+  const ownerLabel=replyOwners.length?'（'+replyOwners.join('、')+'）':'';
   const assignButtonLabel=pending||draft.operationId?'核对派单':action==='assign'?'派单给…':'转交';
   return <section className="ticket-notes ticket-assignment detail-action-controller" aria-label="工单派单与转派">
-    {allowed.includes(action)||pending||draft.operationId||team||person||choice||selected.length?<StepEntry action="assign" label={assignButtonLabel} fallbackTone={'secondary'}>{(tone,text)=><ShortcutTooltip label={text} keys={shortcutKeys('transfer')} placement="top"><HButton type="button" data-action="open-assignment" aria-keyshortcuts={ariaKeyshortcuts('transfer')} isDisabled={state==='submitting'||draft.restoring||otherBlocked&&!pending&&!draft.operationId} onClick={()=>setOpen(true)} tone={tone}>{text}</HButton></ShortcutTooltip>}</StepEntry>:null}
+    {allowed.includes(action)||pending||draft.operationId||team||person||choice||selected.length?<StepEntry action="assign" label={assignButtonLabel} fallbackTone={'secondary'}>{(tone,text)=><ShortcutTooltip enabled={!open} label={text} keys={shortcutKeys('transfer')} placement="top"><HButton type="button" data-action="open-assignment" aria-keyshortcuts={ariaKeyshortcuts('transfer')} isDisabled={state==='submitting'||draft.restoring||otherBlocked&&!pending&&!draft.operationId} onClick={()=>setOpen(true)} tone={tone}>{text}</HButton></ShortcutTooltip>}</StepEntry>:null}
     {context.isError&&!open?<HButton type="button" onClick={()=>{void context.refetch();}} tone="secondary">重试读取派单权限</HButton>:null}
     <DetailDialog open={open} onClose={()=>setOpen(false)} closeBlocked={state==='submitting'||draft.restoring} title={action==='assign'?'派单':'转交工单'} closeLabel="关闭派单窗口" className="detail-action-dialog detail-assignment-dialog">
     <p className="detail-operation-context">{itemLabel}</p>{context.isPending||targets.isPending?<DetailLoading inline label="正在加载派单选项…"/>:null}
@@ -176,7 +178,7 @@ export function TicketAssignment({ticketId,principal,onBlockedChange,itemLabel='
     <WorkbenchSelect label={<>处理组</>} value={team} isDisabled={blocked||(targets.isPending||targets.isError)} onChange={event=>{setTeam(event);setPerson('');}}><ListBox.Item id="" textValue={"请选择处理组"}>请选择处理组<ListBox.ItemIndicator/></ListBox.Item>{targets.data?.resolver_teams.map(group=><ListBox.Item key={group.team_id} id={group.team_id} textValue={String(group.display_name)}>{group.display_name}<ListBox.ItemIndicator/></ListBox.Item>)}</WorkbenchSelect>
     <WorkbenchSelect label={<>处理人</>} value={person} isDisabled={blocked||!team||(targets.isPending||targets.isError)} onChange={event=>setPerson(event)}><ListBox.Item id="" textValue={"请选择处理同事"}>请选择处理同事<ListBox.ItemIndicator/></ListBox.Item>{targets.data?.items.map(item=><ListBox.Item key={item.principal_id} id={item.principal_id} textValue={String(item.display_name)}>{item.display_name}<ListBox.ItemIndicator/></ListBox.Item>)}</WorkbenchSelect>
     </div>
-    <HRadioGroup className="workbench-radio-group assignment-contact" name={'assignment-communication-'+ticketId} value={choice??''} onChange={next=>{if(next==="RETAIN_CURRENT"){setChoice('RETAIN_CURRENT');}if(next==="TRANSFER_SELECTED"){setChoice('TRANSFER_SELECTED');}}} isDisabled={blocked}><HLabel>谁来回复报修人？</HLabel><HRadio value={"RETAIN_CURRENT"}><HRadio.Content><HRadio.Control><HRadio.Indicator/></HRadio.Control>仍由原来的同事回复</HRadio.Content></HRadio><HRadio value={"TRANSFER_SELECTED"}><HRadio.Content><HRadio.Control><HRadio.Indicator/></HRadio.Control>由新处理人回复所选会话</HRadio.Content></HRadio></HRadioGroup>
+    <HRadioGroup className="workbench-radio-group assignment-contact" name={'assignment-communication-'+ticketId} value={choice??''} onChange={next=>{if(next==="RETAIN_CURRENT"){setChoice('RETAIN_CURRENT');}if(next==="TRANSFER_SELECTED"){setChoice('TRANSFER_SELECTED');}}} isDisabled={blocked}><HLabel>谁来回复报修人？</HLabel><HRadio value={"RETAIN_CURRENT"}><HRadio.Content><HRadio.Control><HRadio.Indicator/></HRadio.Control>仍由原来的同事{ownerLabel}回复</HRadio.Content></HRadio><HRadio value={"TRANSFER_SELECTED"}><HRadio.Content><HRadio.Control><HRadio.Indicator/></HRadio.Control>由新处理人回复所选会话</HRadio.Content></HRadio></HRadioGroup>
     {choice==='TRANSFER_SELECTED'?<>
       {related.isError?<p role="alert">{errorMessage(related.error)}</p>:null}
       <p>已选择 {selected.length} 个会话（最多 8 个）。</p>

@@ -653,13 +653,17 @@ test('real Electron navigation recovers offline/crashes and keeps authentication
       assert.deepEqual(await controls('Array.from(document.querySelectorAll(".window-actions button:not(#installUpdate)"),b=>b.id)'),['menu','minimize','maximize','close']);
       assert.equal(await controls('Array.from(document.querySelectorAll(".window-actions button:not(#installUpdate)")).every(b=>b.checkVisibility()&&b.getBoundingClientRect().left>=0&&b.getBoundingClientRect().right<=innerWidth)'),true);
     }
-    await controls('document.getElementById("maximize").click()');
+    const pointerClick=(id:string)=>controls('(()=>{const button=document.getElementById('+JSON.stringify(id)+');button.focus();button.dispatchEvent(new MouseEvent("click",{bubbles:true,detail:1}));return button.hasAttribute("data-activated")&&document.activeElement!==button;})()');
+    assert.equal(await pointerClick('maximize'),true);
     const maximizeDeadline=Date.now()+5000;
     while(Date.now()<maximizeDeadline&&await controls('document.body.dataset.maximized')!=='true')await delay(50);
     assert.equal(await controls('document.getElementById("maximize").getAttribute("aria-label")'),'还原窗口');
     await controls('document.getElementById("maximize").click()');
-    await controls('document.getElementById("minimize").click()');assert.equal((await command('state') as {minimized:boolean}).minimized,true);
-    await command('show');await controls('document.getElementById("close").click()');assert.equal((await command('state') as {visible:boolean}).visible,false);
+    assert.equal(await pointerClick('minimize'),true);assert.equal((await command('state') as {minimized:boolean}).minimized,true);
+    await command('show');
+    await delay(180);
+    assert.equal(await controls('["minimize","maximize"].every(id=>getComputedStyle(document.getElementById(id)).backgroundColor==="rgba(0, 0, 0, 0)")'),true);
+    await controls('document.getElementById("close").click()');assert.equal((await command('state') as {visible:boolean}).visible,false);
     await command('show');assert.equal((await command('state') as {visible:boolean}).visible,true);
     await command('evaluate','window.workbenchDesktop.updateContext({epoch:"11111111-1111-4111-8111-111111111111",blocked:true,live:true,remindersAvailable:true})');
     await command('attempt-quit');assert.equal((await command('state') as {windows:number}).windows,1,'protected input keeps the view alive');
@@ -725,6 +729,7 @@ test('native update pill waits for signed download and respects both exit guards
     await f.waitReleased();
     await waitFor(async()=>await local('!'+pill+'.hidden')===true,'No pill');
     assert.equal(await local(pill+'.getBoundingClientRect().width'),112);
+    assert.deepEqual(await local('[getComputedStyle('+pill+').backgroundColor,getComputedStyle('+pill+').color]'),['rgb(135, 56, 245)','rgb(255, 255, 255)']);
     assert.equal(await local('innerWidth'),308);
     assert.equal(await local(pill+'.getBoundingClientRect().right <= document.getElementById("menu").getBoundingClientRect().left'),true);
     assert.equal(await local('Array.from(document.querySelectorAll(".window-actions button")).every(b=>b.checkVisibility()&&b.getBoundingClientRect().left>=0&&b.getBoundingClientRect().right<=innerWidth)'),true);

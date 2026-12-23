@@ -57,9 +57,9 @@
 :where([data-slot="checkbox-content"],[data-slot="radio-content"],[data-slot="switch-content"])[data-focus-visible="true"] {background:var(--bg-hover);border-radius:var(--radius-sm)}
 
 /* The app scope beats feature rules; body also covers HeroUI's portal roots. */
-/* Card 32C-T: the closure combobox draws its own single focus frame, so its inner input is excluded here instead of out-specified later.
+/* Card 32C-T: composite inputs and the drawer copy control draw their own focus indicator, so its inner input is excluded here instead of out-specified later.
    :where() keeps this rule's original specificity, so quieter focus rules (e.g. programmatic focus on [tabindex="-1"]) still win. */
-html body :is(a,summary,button,input,textarea,select,[tabindex],[role="button"]):focus-visible:not(:disabled):not([aria-disabled="true"]):not(:where(.ds-closure-combobox input)) {outline:2px solid var(--border-focus);outline-offset:2px}
+html body :is(a,summary,button,input,textarea,select,[tabindex],[role="button"]):focus-visible:not(:disabled):not([aria-disabled="true"]):not(:where(.ds-closure-combobox input,.efficiency-panel .ds-search-field input,.efficiency-help .ds-search-field input,.detail-breadcrumb .ds-copy-number)) {outline:2px solid var(--border-focus);outline-offset:2px}
 html body .date-input-group:focus-within {background:var(--bg-canvas);border-color:var(--border-focus)}
 .workbench-drawer-backdrop {z-index:var(--z-drawer)}
 
@@ -70,11 +70,12 @@ html body .date-input-group:focus-within {background:var(--bg-canvas);border-col
 .ds-list-toolbar .ds-board-filter-row>.ds-filter-chip {flex:none;}
 .ds-list-toolbar .ds-board-dates {flex-basis:auto;justify-content:flex-end;margin-left:auto;}
 .ds-list-toolbar .ds-board-search {flex:0 1 calc(var(--space-16) * 4 + var(--space-1));min-width:calc(var(--space-16) * 2 + var(--space-8));}
-.ds-list-toolbar .ds-board-search .search-main {position:relative;width:100%;flex-wrap:nowrap;}
-.ds-list-toolbar .search-main .ds-search-leave-icon.button {position:absolute;right:var(--space-8);top:var(--space-1);width:var(--space-6);height:var(--space-6);min-height:var(--space-6);padding:0;color:var(--text-tertiary);}
-.ds-list-toolbar .ds-search-leave-icon svg {width:var(--icon-md);height:var(--icon-md);}
-.ds-list-toolbar .ds-board-search:has(.ds-search-leave-icon) input {padding-right:calc(var(--space-8) + var(--space-8));}
-.ds-list-toolbar .ds-board-search:has(.ds-search-leave-icon) .search-main button[type=submit]:focus-visible,.ds-list-toolbar .ds-board-search:has(.workbench-disclosure-trigger[aria-expanded=true]) .search-main button[type=submit] {right:var(--space-16);}
+.ds-board-search .search-main {position:relative;width:100%;flex-wrap:nowrap;}
+.ds-board-search:has(.ds-search-leave-icon) .workbench-disclosure>[data-slot=disclosure-heading] {right:calc(var(--space-8) + var(--space-1));}
+.ds-board-search .search-main .ds-search-leave-icon.button {position:absolute;right:var(--space-1);top:var(--space-1);width:var(--space-6);min-width:var(--space-6);height:var(--space-6);min-height:var(--space-6);padding:0;color:var(--text-tertiary);}
+.ds-board-search .ds-search-leave-icon svg {width:var(--icon-md);height:var(--icon-md);}
+.ds-board-search:has(.ds-search-leave-icon) .search-main input {padding-right:calc(var(--space-16) + var(--space-3));}
+.ds-board-search:has(.ds-search-leave-icon) .search-main button[type=submit]:focus-visible,.ds-board-search:has(.ds-search-leave-icon):has(.workbench-disclosure-trigger[aria-expanded=true]) .search-main button[type=submit] {right:calc(var(--space-16) + var(--space-3));}
 .inbox-chat-identity>p>.ds-conversation-separator {margin-inline:var(--space-1);color:var(--text-tertiary);}
 
 @media(prefers-reduced-motion:reduce){
