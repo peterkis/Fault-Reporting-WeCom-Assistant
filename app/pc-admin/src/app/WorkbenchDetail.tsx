@@ -119,8 +119,13 @@ function detailOptions(principalId:string,kind:string,id:string){
  * activity, read-position or command requests. Opening still revalidates. */
 export function useDetailIntent(principal:Principal,item:WorkbenchCard|undefined,blocked:boolean){
   const client=useQueryClient(),timer=useRef<number|undefined>(undefined);
-  const cancel=()=>{window.clearTimeout(timer.current);timer.current=undefined;};
-  useEffect(()=>cancel,[client,principal.principal_id,principal.authorization_revision,item?.kind,item?.id,blocked]);
+  const cancel=useCallback(function cancelPendingIntent(){
+    if(timer.current===undefined)return;
+    window.clearTimeout(timer.current);
+    timer.current=undefined;
+    window.removeEventListener('keydown',cancelPendingIntent,true);
+  },[]);
+  useEffect(()=>cancel,[cancel,client,principal.principal_id,principal.authorization_revision,item?.kind,item?.id,blocked]);
   const warm=()=>{
     cancel();
     if(blocked||!item||item.kind!=='ticket'||document.hidden||!navigator.onLine)return;
@@ -132,7 +137,14 @@ export function useDetailIntent(principal:Principal,item:WorkbenchCard|undefined
     if(client.getQueryState(options.queryKey)||client.isFetching({queryKey:['detail',principal.principal_id]}))return;
     void client.prefetchInfiniteQuery({...options,gcTime:3000});
   };
-  const schedule=()=>{cancel();if(!blocked&&item?.kind==='ticket')timer.current=window.setTimeout(warm,loadingTiming().delay);};
+  const schedule=()=>{
+    cancel();
+    if(blocked||item?.kind!=='ticket')return;
+    // Shortcuts can leave focus on the card. Cancel the pending read before
+    // shortcut dispatch, even when the action is unavailable and never blurs.
+    timer.current=window.setTimeout(warm,loadingTiming().delay);
+    window.addEventListener('keydown',cancel,true);
+  };
   return {onPointerEnter:schedule,onPointerLeave:cancel,onBlur:cancel,
     onFocus:(event:{currentTarget:HTMLElement})=>{if(event.currentTarget.matches(':focus-visible'))schedule();},
     onPointerDown:(event:{button:number})=>{if(event.button===0)warm();}};
