@@ -12,6 +12,12 @@ function render(state:ChromeState){
   document.querySelector('[data-compatibility-notice]')?.toggleAttribute('hidden',!state.loginCompatibility);
   document.body.toggleAttribute('data-integrated',state.integrated);
   if(document.body.classList.contains('login-chrome')){
+    const install=document.getElementById('installUpdate');
+    if(install){
+      install.hidden=!state.integrated||!state.updateVersion;
+      install.title=state.updateVersion?'重启以更新至 '+state.updateVersion:'重启以更新';
+      install.setAttribute('aria-label',install.title);
+    }
     const menu=document.getElementById('menu');
     menu?.toggleAttribute('hidden',!state.integrated&&!state.loginCompatibility);
     menu?.setAttribute('title',state.integrated?'更多操作 (Alt+M)':'登录恢复选项');
@@ -24,6 +30,6 @@ function render(state:ChromeState){
   document.getElementById('menu')?.setAttribute('aria-expanded',String(state.menuOpen));
 }
 let received=false;window.desktopChrome.onState(state=>{received=true;render(state);});void window.desktopChrome.state().then(state=>{if(!received)render(state);});
-for(const action of ['menu','minimize','maximize','close','reconnect'] satisfies ChromeAction[]){document.getElementById(action)?.addEventListener('click',()=>{void window.desktopChrome.command(action);});}
+for(const action of ['installUpdate','menu','minimize','maximize','close','reconnect'] satisfies ChromeAction[]){document.getElementById(action)?.addEventListener('click',()=>{void window.desktopChrome.command(action);});}
 // The local parent remains alive when the remote login renderer fails or crashes.
 if(document.body.classList.contains('app-chrome'))window.addEventListener('online',()=>{void window.desktopChrome.command('reconnect');});

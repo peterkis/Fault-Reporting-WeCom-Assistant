@@ -8,6 +8,8 @@ import type {LoginEntryPath} from './policy.mjs';
 import type {DesktopContext,DesktopState,ChromeState,RecoveryState} from './policy.mjs';
 import {readLoginPrepared,readLoginLease,readStartupSignal} from './policy.mjs';
 import type {LoginLease,StartupState,StartupSignal} from './policy.mjs';
+import {createUpdates,interval} from './updates.mjs';
+import type {UpdateStatus} from './updates.mjs';
 import {initialStartup,transitionStartup} from './startup-state.mjs';
 import type {StartupEvent} from './startup-state.mjs';
 
@@ -48,12 +50,21 @@ const notices=new Map<string,Notification>(),seen=new Map<string,number>();
 // local view keeps every window command, even when the page stops responding.
 let requestedHeader=false,integrated=false;
 let layout=()=>{};
+let updates:ReturnType<typeof createUpdates>|undefined;
+let updateStatus:UpdateStatus={phase:'idle',label:'检查更新'};
+let installer:(()=>string)|undefined;
+let buildMenu=()=>{};
+function offeredVersion(){
+  if(!integrated||!window||!content||updateStatus.phase!=='ready')return undefined;
+  return window.getContentBounds().width/content.webContents.getZoomFactor()>=1000?updateStatus.version:undefined;
+}
+function controlsWidth(){return HEADER_CONTROLS.width+(offeredVersion()?120:0);}
 function headerSize(){
   const zoom=content?.webContents.getZoomFactor()??1;
-  return {width:Math.ceil(HEADER_CONTROLS.width/zoom),height:Math.ceil(HEADER_CONTROLS.height/zoom)};
+  return {width:Math.ceil(controlsWidth()/zoom),height:Math.ceil(HEADER_CONTROLS.height/zoom)};
 }
 const state=():DesktopState=>({version:1,...(integrated?{header:headerSize()}:{}),visible:startup.phase==='released'&&!!window?.isVisible()&&!window.isMinimized()&&!recovery,focused:startup.phase==='released'&&!!window?.isFocused()&&!recovery,locked,suspended,remindersEnabled:enabled,revision});
-const chromeState=():ChromeState=>({integrated,maximized:!!window?.isMaximized(),focused:!!window?.isFocused(),menuOpen,appVersion:app.getVersion(),booting:startup.phase!=='released',recovery:startup.phase==='released'?recovery:null,loginExpired,loginCompatibility:startup.phase==='released'&&startup.scene==='compatibility',reducedMotion:desktopMotion==='reduce'});
+const chromeState=():ChromeState=>({...(offeredVersion()?{updateVersion:offeredVersion()!}:{}),integrated,maximized:!!window?.isMaximized(),focused:!!window?.isFocused(),menuOpen,appVersion:app.getVersion(),booting:startup.phase!=='released',recovery:startup.phase==='released'?recovery:null,loginExpired,loginCompatibility:startup.phase==='released'&&startup.scene==='compatibility',reducedMotion:desktopMotion==='reduce'});
 const startupState=():StartupState=>({version:1,generation:startup.generation,active:startup.active,releasing:startup.phase==='releasing',reducedMotion:desktopMotion==='reduce',firstPlaybackComplete:startup.firstPlaybackComplete,scene:startup.scene,failure:startup.failure});
 const startupNativeActive=()=>!!window?.isVisible()&&!window.isMinimized()&&!locked&&!suspended&&!quitting;
 function focusContent(){const target=startupView?.webContents??content?.webContents;if(target&&!target.isDestroyed())target.focus();}
@@ -77,17 +88,43 @@ function guardLeave():boolean {
   return true;
 }
 function requestQuit(){
-  if(!guardLeave())return;quitting=true;
+  if(quitting||!guardLeave())return;
+  closeAfterGuard();
+}
+function closeAfterGuard(){
+  quitting=true;
   // The business view has its own lifecycle. Give its beforeunload guard the first decision.
   if(content&&!content.webContents.isDestroyed())content.webContents.close({waitForBeforeUnload:true});
   else if(window)window.close();else app.quit();
 }
+async function installUpdate(){
+  if(!updates||updateStatus.phase!=='ready'||quitting||!guardLeave())return;
+  const page=content?.webContents,epoch=context.epoch;
+  if(!page||page.isDestroyed()||page.isCrashed())return;
+  const handoff=await updates.prepare();
+  if(!handoff)return;
+  if(quitting||locked||suspended||!window?.isVisible()||window.isMinimized()||page.isDestroyed()||page.isCrashed()||
+    page!==content?.webContents||page.isLoadingMainFrame()||epoch!==context.epoch||!guardLeave()){
+    updates.cancelInstall();return;
+  }
+  installer=handoff;
+  closeAfterGuard();
+}
+function updateMenu():Electron.MenuItemConstructorOptions[]{
+  if(!updates)return [];
+  const {phase,label}=updateStatus;
+  if(phase==='ready')return [{label,click:()=>void installUpdate()}];
+  if(phase==='checking'||phase==='downloading'||phase==='verifying')return [{label,enabled:false}];
+  return [...(phase==='current'?[{label,enabled:false}]:[]),
+    {label:phase==='failed'?label:'检查更新',click:()=>void updates?.check()}];
+}
 function login(entry:LoginEntryPath=defaultLoginEntry){if(!content||content.webContents.isDestroyed()||!guardLeave())return;void content.webContents.loadURL(config.serverOrigin+entry).catch(()=>{});}
 function reload(){if(content&&!content.webContents.isDestroyed()&&guardLeave())content.webContents.reload();}
-function zoom(delta:number|null){const target=content?.webContents;if(target&&!target.isDestroyed()){target.setZoomLevel(delta===null?0:Math.min(3,Math.max(-1,target.getZoomLevel()+delta)));if(integrated)sendState();}}
+function zoom(delta:number|null){const target=content?.webContents;if(target&&!target.isDestroyed()){target.setZoomLevel(delta===null?0:Math.min(3,Math.max(-1,target.getZoomLevel()+delta)));if(integrated){layout();sendState();}}}
 function edit(action:'undo'|'redo'|'cut'|'copy'|'paste'|'selectAll'){const target=content?.webContents;if(target&&!target.isDestroyed()){target.focus();target[action]();}}
 function openMenu(){
   if(!window||!applicationMenu||menuOpen)return;menuOpen=true;sendState();
+  if(updates)buildMenu();
   applicationMenu.popup({window,x:Math.max(0,window.getContentBounds().width-246),y:integrated?HEADER_CONTROLS.height:TITLEBAR_HEIGHT,callback:()=>{menuOpen=false;sendState();if(!quitting&&window?.isVisible())focusContent();}});
 }
 function admit(event:Electron.IpcMainInvokeEvent){
@@ -103,7 +140,10 @@ function admitChrome(event:Electron.IpcMainInvokeEvent):'standard'|'login'{
   throw Error('DESKTOP_CHROME_SENDER_REJECTED');
 }
 ipcMain.handle('chrome:state',event=>{admitChrome(event);return chromeState();});
-ipcMain.handle('chrome:command',(event,value:unknown)=>{const sender=admitChrome(event),action=readChromeAction(value);if(sender==='login'&&(action==='reconnect'||action==='menu'&&!integrated&&!chromeState().loginCompatibility))throw Error('DESKTOP_CHROME_ACTION_REJECTED');switch(action){case 'reconnect':reconnect();break;case 'menu':openMenu();break;case 'minimize':window?.minimize();break;case 'maximize':if(window?.isMaximized())window.unmaximize();else window?.maximize();break;case 'close':window?.close();break;}});
+ipcMain.handle('chrome:command',(event,value:unknown)=>{const sender=admitChrome(event),action=readChromeAction(value);if(sender==='login'&&(action==='reconnect'||action==='menu'&&!integrated&&!chromeState().loginCompatibility))throw Error('DESKTOP_CHROME_ACTION_REJECTED');switch(action){case 'installUpdate':
+  if(sender!=='login'||!offeredVersion())throw Error('DESKTOP_CHROME_ACTION_REJECTED');
+  void installUpdate();break;
+  case 'reconnect':reconnect();break;case 'menu':openMenu();break;case 'minimize':window?.minimize();break;case 'maximize':if(window?.isMaximized())window.unmaximize();else window?.maximize();break;case 'close':window?.close();break;}});
 ipcMain.handle('desktop:state',(event,header:unknown)=>{
   admit(event);
   if(header!==undefined&&header!=='integrated-v1')throw Error('DESKTOP_INPUT_INVALID');
@@ -211,12 +251,12 @@ else{
     content.webContents.setBackgroundThrottling((loginPresentation||startup.phase!=='released')&&!preparing);
     content.setBounds({x:0,y:top,width,height:Math.max(0,height-top)});
     loginChrome?.setBounds(integrated
-      ?{x:Math.max(0,width-HEADER_CONTROLS.width),y:0,...HEADER_CONTROLS}
+      ?{x:Math.max(0,width-controlsWidth()),y:0,width:controlsWidth(),height:HEADER_CONTROLS.height}
       :{x:0,y:0,width,height:TITLEBAR_HEIGHT});
     loginChrome?.setVisible(integrated||startup.phase!=='released'||loginPresentation&&content.getVisible());
     startupView?.setBounds({x:0,y:TITLEBAR_HEIGHT,width,height:Math.max(0,height-TITLEBAR_HEIGHT)});
   }};
-  layout();window.on('resize',layout);
+  layout();window.on('resize',()=>{layout();if(integrated)sendState();});
   const page=content.webContents;
   let lease:(LoginLease&{processId:number;routingId:number})|null=null;
   let mediaWatchdog:ReturnType<typeof setInterval>|null=null,overlayDocumentVisible=true,mediaTicks=0,mediaTick=performance.now(),observedFrame=false,observedDrawCount=0;
@@ -457,14 +497,22 @@ else{
     }
     finishRecovery();loginPresentation=false;layout();void page.loadFile(path.join(directory,'unavailable.html')).catch(()=>{});
   }});
-  page.on('will-prevent-unload',()=>{quitting=false;finishRecovery();content?.setVisible(true);layout();sendState();show();void dialog.showMessageBox(window!,{type:'info',message:'当前页面有未保存或未确认的内容，请先在工作台完成核对。',buttons:['返回工作台']});});
+  page.on('will-prevent-unload',()=>{quitting=false;if(installer){installer=undefined;updates?.cancelInstall();}finishRecovery();content?.setVisible(true);layout();sendState();show();void dialog.showMessageBox(window!,{type:'info',message:'当前页面有未保存或未确认的内容，请先在工作台完成核对。',buttons:['返回工作台']});});
   page.on('render-process-gone',()=>{
+    if(installer){installer=undefined;updates?.cancelInstall();}
     if(quitting||page.isDestroyed())return;
     requestedHeader=false;resetContext();clearRecoveryTimers();if(Date.now()-crashWindow>60_000){crashWindow=Date.now();rendererCrashes=0;}
     beginRecovery(recoveryTarget(lastDocument,config.serverOrigin,'GET',activeLoginEntry)??config.serverOrigin+activeLoginEntry,++rendererCrashes<=3?'reconnecting':'failed');
   });
   // A destroyed WebContentsView no longer exposes webContents. Drop the view before parent cleanup.
-  page.on('destroyed',()=>{clearInterval(connectionMonitor);if(mediaWatchdog)clearInterval(mediaWatchdog);clearRecoveryTimers();stopLoginTimer();stopSceneTimers();if(releaseTimer)clearTimeout(releaseTimer);lease=null;pendingLogin=false;content=null;reconnect=()=>{};prepareLogin=()=>{throw Error('DESKTOP_LOGIN_DOCUMENT_GONE');};connectLogin=()=>{throw Error('DESKTOP_LOGIN_DOCUMENT_GONE');};if(quitting)setImmediate(()=>window?.close());});
+  page.on('destroyed',()=>{clearInterval(connectionMonitor);if(mediaWatchdog)clearInterval(mediaWatchdog);clearRecoveryTimers();stopLoginTimer();stopSceneTimers();if(releaseTimer)clearTimeout(releaseTimer);lease=null;pendingLogin=false;content=null;
+    // Only after the business view has accepted beforeunload. Ordinary quits never arm a relaunch.
+    if(quitting&&installer){
+      try{app.relaunch({execPath:installer(),args:['/S','--updated','--force-run']});}
+      catch{dialog.showErrorBox('医小修工作台','更新未能启动，请重新打开工作台后重试。');}
+      installer=undefined;
+    }
+    reconnect=()=>{};prepareLogin=()=>{throw Error('DESKTOP_LOGIN_DOCUMENT_GONE');};connectLogin=()=>{throw Error('DESKTOP_LOGIN_DOCUMENT_GONE');};if(quitting)setImmediate(()=>window?.close());});
   const shortcut=(event:Electron.Event,input:Electron.Input)=>{
     if(input.type!=='keyDown')return;
     if(input.alt&&input.key.toLowerCase()==='m'){event.preventDefault();openMenu();return;}
@@ -484,7 +532,33 @@ else{
   const powerChanged=()=>{revision++;clearNotices();nativeActivity();sendState();};
   const onLock=()=>{locked=true;powerChanged();},onUnlock=()=>{locked=false;powerChanged();},onSuspend=()=>{suspended=true;powerChanged();},onResume=()=>{suspended=false;powerChanged();};
   powerMonitor.on('lock-screen',onLock);powerMonitor.on('unlock-screen',onUnlock);powerMonitor.on('suspend',onSuspend);powerMonitor.on('resume',onResume);
-  applicationMenu=Menu.buildFromTemplate([{label:'重新连接 / 登录',click:()=>login()},{label:'使用官方登录页',click:()=>login(OFFICIAL_LOGIN_PATH)},{label:'刷新工作台',accelerator:'Ctrl+R',click:reload},{type:'separator'},{label:'编辑',submenu:[{label:'撤销',click:()=>edit('undo')},{label:'重做',click:()=>edit('redo')},{type:'separator'},{label:'剪切',click:()=>edit('cut')},{label:'复制',click:()=>edit('copy')},{label:'粘贴',click:()=>edit('paste')},{label:'全选',click:()=>edit('selectAll')}]},{label:'页面缩放',submenu:[{label:'放大',accelerator:'Ctrl+=',click:()=>zoom(.5)},{label:'缩小',accelerator:'Ctrl+-',click:()=>zoom(-.5)},{label:'恢复默认大小',accelerator:'Ctrl+0',click:()=>zoom(null)}]},{type:'separator'},{label:'医小修 '+app.getVersion(),enabled:false},{label:'退出应用',click:requestQuit}]);
+  buildMenu=()=>{applicationMenu=Menu.buildFromTemplate([{label:'重新连接 / 登录',click:()=>login()},{label:'使用官方登录页',click:()=>login(OFFICIAL_LOGIN_PATH)},{label:'刷新工作台',accelerator:'Ctrl+R',click:reload},{type:'separator'},{label:'编辑',submenu:[{label:'撤销',click:()=>edit('undo')},{label:'重做',click:()=>edit('redo')},{type:'separator'},{label:'剪切',click:()=>edit('cut')},{label:'复制',click:()=>edit('copy')},{label:'粘贴',click:()=>edit('paste')},{label:'全选',click:()=>edit('selectAll')}]},{label:'页面缩放',submenu:[{label:'放大',accelerator:'Ctrl+=',click:()=>zoom(.5)},{label:'缩小',accelerator:'Ctrl+-',click:()=>zoom(-.5)},{label:'恢复默认大小',accelerator:'Ctrl+0',click:()=>zoom(null)}]},{type:'separator'},{label:'医小修 '+app.getVersion(),enabled:false},...updateMenu(),{label:'退出应用',click:requestQuit}]);};
+  if(config.testUpdatePublicKey){
+    const isolated=session.fromPartition('desktop-updates',{cache:false});
+    updates=createUpdates({current:app.getVersion(),origin:config.serverOrigin,key:config.testUpdatePublicKey,
+      cache:path.join(app.getPath('userData'),'desktop-updates'),
+      request:(url,signal)=>isolated.fetch(url,{method:'GET',credentials:'omit',cache:'no-store',redirect:'error',signal}),
+      notify:next=>{
+        const wasVisible=!!offeredVersion();
+        updateStatus=next;
+        if(!window||quitting)return;
+
+        if(wasVisible!==!!offeredVersion()){layout();sendState();}
+      },
+    });
+    let last=0,online=net.isOnline();
+    const tick=()=>{
+      if(quitting||suspended||startup.phase!=='released')return;
+      const connected=net.isOnline(),due=!online||Date.now()-last>=interval;
+      online=connected;
+      if(connected&&due){last=Date.now();void updates?.check();}
+    };
+    const timer=setInterval(tick,15000);
+    const first=setTimeout(tick,5000);
+    powerMonitor.on('resume',tick);
+    window.once('closed',()=>{clearInterval(timer);clearTimeout(first);powerMonitor.removeListener('resume',tick);updates?.close();});
+  }
+  buildMenu();
   tray=new Tray(path.join(directory,'icon.ico'));tray.setToolTip('医小修工作台');tray.on('double-click',show);refreshTray();
   void window.loadFile(path.join(directory,'chrome.html')).catch(()=>{});
   // Initialize only an empty owned target before applying the private presentation preference.

@@ -1,4 +1,9 @@
 import {test} from 'node:test';
+import {createHash,generateKeyPairSync,sign} from 'node:crypto';
+import {mkdtemp,rm,writeFile,readdir} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {createUpdates,newer,releaseInfo} from './updates.mjs';
 import assert from 'node:assert/strict';
 import {allowedNavigation,allowedAttachmentDownload,businessDocument,embeddedLoginDocument,recoveryTarget,connectionFailure,EMBEDDED_LOGIN_PATH,navigationFailure,loginRefreshDelay,readConfig,readContext,readReminder,readChromeAction,motionPreference,readLoginPrepared,readLoginLease,readStartupSignal} from './policy.mjs';
 const origin='https://workbench.test',epoch='11111111-1111-4111-8111-111111111111';
@@ -105,4 +110,42 @@ test('IPC accepts opaque bounded reminders, never raw message contents or identi
   const reminder={epoch,id:'a'.repeat(64),kind:'ticket' as const,itemId:epoch};
   assert.deepEqual(readReminder(reminder),reminder);
   for(const invalid of [{...reminder,body:'private'},{...reminder,kind:'url'},{...reminder,kind:['ticket']},{...reminder,itemId:'https://evil.test'},{...reminder,id:'a'.repeat(65)}])assert.throws(()=>readReminder(invalid));
+});
+
+test('desktop updates authenticate the release, cache only verified bytes and recheck before exit',async()=>{
+  const keys=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+  const key=keys.publicKey.export({type:'spki',format:'der'}).toString('base64');
+  const cache=await mkdtemp(path.join(tmpdir(),'workbench-updates-'));
+  const bytes='synthetic-package',sha256=createHash('sha256').update(bytes).digest('hex');
+  const manifest=(version:string)=>{
+    const data=Buffer.from(JSON.stringify({origin,channel:'yixiaoxiu-windows-x64-test-v1',version,bytes:bytes.length,sha256}));
+    return JSON.stringify({payload:data.toString('base64'),signature:sign('sha256',data,{key:keys.privateKey,dsaEncoding:'ieee-p1363'}).toString('base64')});
+  };
+  let content=bytes,raw=manifest('0.1.22'),count=0;
+  const phases:string[]=[];
+  const updater=createUpdates({key,cache,origin,current:'0.1.21',notify:s=>phases.push(s.phase),request:async url=>{
+    if(url===origin+'/desktop-updates/latest.json')return new Response(raw);
+    assert.equal(url,origin+'/desktop-updates/Yixiaoxiu-Workbench-0.1.22-x64-Setup.exe');
+    count++;return new Response(content);
+  }});
+  try{
+    assert.equal(newer('0.10.0','0.9.99'),true);
+    for(const value of ['0.1.20','0.1.21','../bad','1.0.0-beta','0.1.023'])assert.equal(newer(value,'0.1.21'),false);
+    assert.throws(()=>releaseInfo(raw,key,'https://wrong.test'));
+    assert.throws(()=>releaseInfo(raw.replace('"signature":"','"signature":"AA'),key,origin));
+    assert.throws(()=>releaseInfo(manifest('../1.2.3'),key,origin));
+    await Promise.all([updater.check(),updater.check()]);
+    assert.equal(count,1);assert.equal(phases.at(-1),'ready');
+    const handoff=await updater.prepare();assert.ok(handoff);const file=handoff();assert.equal(await updater.prepare(),undefined);
+    updater.cancelInstall();assert.equal(phases.at(-1),'ready');
+    await updater.check();assert.equal(count,1);
+    await writeFile(file,bytes.toUpperCase());assert.throws(handoff);assert.equal(await updater.prepare(),undefined);
+    assert.equal(phases.at(-1),'failed');
+    content='truncated';await updater.check();assert.equal(phases.at(-1),'failed');
+    content=bytes+'X';await updater.check();assert.equal(phases.at(-1),'failed');
+    content=bytes;await updater.check();assert.equal(phases.at(-1),'ready');
+    raw=manifest('0.1.21');assert.equal(await updater.prepare(),undefined);
+    await updater.check();assert.equal(phases.at(-1),'current');assert.deepEqual(await readdir(cache),[]);
+    raw='bad';await updater.check();assert.equal(phases.at(-1),'failed');
+  }finally{updater.close();await rm(cache,{recursive:true,force:true});}
 });
