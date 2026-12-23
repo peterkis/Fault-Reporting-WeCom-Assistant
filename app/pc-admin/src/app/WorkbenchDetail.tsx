@@ -2,7 +2,7 @@ import {useItemUndoRecovery} from '../features/optimistic/command-recovery';
 import {CloseItemButton,RestoreClosedItem} from '../features/ticket-waiting/ClosureActions';
 import {ClosureHistory} from '../features/ticket-waiting/ClosureHistory';
 import type {StepReadState} from '../design/components/Drawer/NextStep';
-import { useInfiniteQuery,useQuery } from '@tanstack/react-query';
+import { infiniteQueryOptions,useInfiniteQuery,useQuery,useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft,ArrowUpRight,Building2,Check,ChevronDown,ChevronUp,CircleX,Clock3,Copy,Headset,MapPin,Pause,Phone,Radio,Ticket,TriangleAlert,UserRound,X } from 'lucide-react';
 import { useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState } from 'react';
 import type { RefObject } from 'react';
@@ -10,7 +10,7 @@ import { createPortal } from 'react-dom';
 import { useLocation,useNavigate,useParams } from 'react-router';
 import { scrollIntoViewAndReturnCue } from '../design/motion/return-cue';
 import type { ReturnCueHandle } from '../design/motion/return-cue';
-import { startDetailBodyEnter,startDetailBodyExit,startFullPageDetailEnter } from '../design/motion/detail-switch';
+import { holdDetailBody,startDetailBodyEnter,startDetailBodyExit,startFullPageDetailEnter } from '../design/motion/detail-switch';
 import type { DetailSwitchDirection } from '../design/motion/detail-switch';
 import type { Principal,WorkbenchCard,WorkbenchDetail } from '../api/client';
 import { api,ApiError,errorMessage,statusLabels } from '../api/client';
@@ -42,7 +42,9 @@ import { SupplementFollowUp } from '../features/supplement-follow-up/SupplementF
 import { TicketAssignment } from '../features/ticket-assignment/TicketAssignment';
 import { TicketCompletion } from '../features/ticket-completion/TicketCompletion';
 import { PersonHoverCard } from '../features/hover-cards/PersonHoverCard';
-import { clearHoverItemDenied } from '../features/hover-cards/denied-items';
+import { clearHoverItemDenied,getHoverItemDeniedStatus } from '../features/hover-cards/denied-items';
+import { isWorkerAccount } from '../features/efficiency/shortcuts';
+import { loadingTiming } from '../design/hooks/state-timing';
 import { TicketConversationHandling } from '../features/ticket-handling/TicketConversationHandling';
 import { TicketSelfHandling } from '../features/ticket-handling/TicketSelfHandling';
 import { TicketNotes } from '../features/ticket-notes/TicketNotes';
@@ -88,7 +90,7 @@ function DetailProperties({detail,principal}:{detail:WorkbenchDetail;principal:P
     <div className="property-field"><dt><Radio size={17}/>来源</dt><dd><span className="detail-source-tag">{item.source_label}</span></dd></div>
     {item.location?<div className="property-field"><dt><MapPin size={17}/>位置</dt><dd>{item.location}</dd></div>:null}
     <div className="property-field reporter-contact" hidden={item.kind!=='ticket'}><dt><Phone size={17}/>联系电话</dt><dd><span className="reporter-phone" data-empty={!formatted&&!contactPending&&!contactError}>{formatted??(contactPending?'正在读取…':contactError?'暂不可用':'暂未获取')}</span></dd></div>
-    <div className="property-field"><dt><Clock3 size={17}/>报修时间</dt><dd>{detail.reported_at?<BeijingTime value={detail.reported_at}/>:<span>未记录</span>}</dd></div>
+    <div className="property-field reported-at"><dt><Clock3 size={17}/>报修时间</dt><dd>{detail.reported_at?<BeijingTime value={detail.reported_at}/>:<span>未记录</span>}</dd></div>
     {missing.length?<div className="property-field property-wide ds-detail-missing"><dt className="sr-only">缺失资料</dt><dd><TriangleAlert size={15}/><span>当前资料暂缺：{missing.join('、')}</span></dd></div>:null}
   </PropertyList>;
 }
@@ -98,6 +100,42 @@ type SwitchState={seq:number;targetKey:string;direction:DetailSwitchDirection;by
 
 function escapeAttr(value:string):string{
   return typeof CSS!=='undefined'&&typeof CSS.escape==='function'?CSS.escape(value):value.replace(/["\\]/gu,'\\$&');
+}
+
+function detailOptions(principalId:string,kind:string,id:string){
+  return infiniteQueryOptions({
+    queryKey:['detail',principalId,kind,id] as const,
+    initialPageParam:null as string|null,
+    queryFn:async({pageParam,signal})=>{
+      const page=await api.detail(kind,id,pageParam,signal);
+      clearHoverItemDenied(principalId,page.item.kind,page.item.id,page.item.number);
+      return page;
+    },
+    getNextPageParam:page=>page.next_cursor??undefined,
+  });
+}
+
+/** Share the first page with the drawer. No speculative phone, attachment,
+ * activity, read-position or command requests. Opening still revalidates. */
+export function useDetailIntent(principal:Principal,item:WorkbenchCard|undefined,blocked:boolean){
+  const client=useQueryClient(),timer=useRef<number|undefined>(undefined);
+  const cancel=()=>{window.clearTimeout(timer.current);timer.current=undefined;};
+  useEffect(()=>cancel,[client,principal.principal_id,principal.authorization_revision,item?.kind,item?.id,blocked]);
+  const warm=()=>{
+    cancel();
+    if(blocked||!item||item.kind!=='ticket'||document.hidden||!navigator.onLine)return;
+    const session=client.getQueryData<Principal>(['session']);
+    if(session?.principal_id!==principal.principal_id||session.authorization_revision!==principal.authorization_revision||
+      session.csrf_token!==principal.csrf_token||getHoverItemDeniedStatus(principal.principal_id,item))return;
+    const options=detailOptions(principal.principal_id,item.kind,item.id);
+    // Never replay an existing multi-page history or retry a failed read on hover.
+    if(client.getQueryState(options.queryKey)||client.isFetching({queryKey:['detail',principal.principal_id]}))return;
+    void client.prefetchInfiniteQuery({...options,gcTime:3000});
+  };
+  const schedule=()=>{cancel();if(!blocked&&item?.kind==='ticket')timer.current=window.setTimeout(warm,loadingTiming().delay);};
+  return {onPointerEnter:schedule,onPointerLeave:cancel,onBlur:cancel,
+    onFocus:(event:{currentTarget:HTMLElement})=>{if(event.currentTarget.matches(':focus-visible'))schedule();},
+    onPointerDown:(event:{button:number})=>{if(event.button===0)warm();}};
 }
 
 export function WorkbenchDetailDrawer(props:DetailProps){
@@ -117,6 +155,8 @@ function WorkbenchDetailSurface(props:DetailProps){
   const target=props.fullPage?activeTarget:(activeTarget??retained);
   const targetKey=target?target.kind+':'+target.id:'';
   const lastViewedRef=useRef<{kind:string;id:string}|null>(activeTarget);
+  const initialTarget=useRef<string|null>(null);
+  if(isOpen&&targetKey&&!initialTarget.current)initialTarget.current=targetKey;
   if(activeTarget)lastViewedRef.current=activeTarget;
   const fullPageRef=useRef(props.fullPage);fullPageRef.current=props.fullPage;
   const [dismissBlocked,setDismissBlocked]=useState(false),blocked=useRef(false);
@@ -178,6 +218,8 @@ function WorkbenchDetailSurface(props:DetailProps){
     requestedTargetRef.current=null;
     setSwitchState(null);
     setRetained(null);
+    const initial=initialTarget.current;
+    initialTarget.current=null;
     if(fullPageRef.current)return;
     const viewed=lastViewedRef.current;if(!viewed)return;
     const selector=`.ticket-card[data-kind="${escapeAttr(viewed.kind)}"][data-item-id="${escapeAttr(viewed.id)}"], .ds-work-row[data-kind="${escapeAttr(viewed.kind)}"][data-item-id="${escapeAttr(viewed.id)}"]`;
@@ -186,13 +228,16 @@ function WorkbenchDetailSurface(props:DetailProps){
     );
     if(!candidate)return;
     returnCueRef.current?.cancel();
-    returnCueRef.current=scrollIntoViewAndReturnCue(candidate);
+    const sameCard=candidate.matches('.ticket-card')&&initial===viewed.kind+':'+viewed.id;
+    returnCueRef.current=scrollIntoViewAndReturnCue(candidate,!sameCard);
   },[]);
   const close=()=>{if(blocked.current||!isOpen)return;const search=new URLSearchParams(location.search);search.delete('detail');if(!props.fullPage&&location.state&&typeof location.state==='object'&&'fromBoard' in location.state&&location.state.fromBoard===true)void navigate(-1);else void navigate('/'+(search.size?'?'+search:''),{replace:true});};
   const closeRef=useRef(close);closeRef.current=close;
   const stableClose=useCallback(()=>{closeRef.current();},[]);
   const index=target?props.items.findIndex(item=>item.kind===target.kind&&item.id===target.id):-1;
   const previous=index>0?props.items[index-1]:undefined,next=index>=0?props.items[index+1]:undefined;
+  const prevIntent=useDetailIntent(props.principal,previous,!isOpen||dismissBlocked);
+  const nextIntent=useDetailIntent(props.principal,next,!isOpen||dismissBlocked);
   const move=(direction:DetailSwitchDirection)=>{
     if(!isOpen||blocked.current)return;
     const cursor=requestedTargetRef.current??target;
@@ -244,7 +289,7 @@ function WorkbenchDetailSurface(props:DetailProps){
       <div className="detail-breadcrumb" title={displayTitle}><Ticket size={17}/><span>{displayKind==='ticket'?'工单':'事项'}</span><span className="breadcrumb-slash">/</span><span>{displayNumber??'读取中'}</span><span className="ds-detail-toolbar-slot" ref={setBreadcrumbSlot}/></div>
       <div className="detail-toolbar-actions">
         <span className="ds-presence-capsule-slot" ref={setPresenceTarget}/>
-        {!props.fullPage?<><HButton className="icon-button detail-previous" aria-label="上一项" title="上一项（已加载范围）" isDisabled={!previous||dismissBlocked} onClick={()=>move('prev')} tone="ghost"><ChevronUp size={17}/></HButton><span className="ds-detail-position" aria-label="已加载范围中的位置">{index>=0?index+1:'—'} / {props.items.length}</span><HButton className="icon-button detail-next" aria-label="下一项" title="下一项（已加载范围）" isDisabled={!next||dismissBlocked} onClick={()=>move('next')} tone="ghost"><ChevronDown size={17}/></HButton><span className="ds-detail-toolbar-divider" aria-hidden="true"/><Link className="icon-button" aria-label="展开完整页面" title="展开完整页面" onClick={event=>{if(dismissBlocked)event.preventDefault();}} to={location.pathname+'?'+pageParams} state={location.state} replace><ArrowUpRight size={18}/></Link></>:null}
+        {!props.fullPage?<><HButton {...prevIntent} className="icon-button detail-previous" aria-label="上一项" title="上一项（已加载范围）" isDisabled={!previous||dismissBlocked} onClick={()=>move('prev')} tone="ghost"><ChevronUp size={17}/></HButton><span className="ds-detail-position" aria-label="已加载范围中的位置">{index>=0?index+1:'—'} / {props.items.length}</span><HButton {...nextIntent} className="icon-button detail-next" aria-label="下一项" title="下一项（已加载范围）" isDisabled={!next||dismissBlocked} onClick={()=>move('next')} tone="ghost"><ChevronDown size={17}/></HButton><span className="ds-detail-toolbar-divider" aria-hidden="true"/><Link className="icon-button" aria-label="展开完整页面" title="展开完整页面" onClick={event=>{if(dismissBlocked)event.preventDefault();}} to={location.pathname+'?'+pageParams} state={location.state} replace><ArrowUpRight size={18}/></Link></>:null}
         <span className="ds-detail-toolbar-slot" ref={setToolbarActionsSlot}/>
         <HButton className="icon-button" aria-label="关闭详情" title="返回工作台" isDisabled={dismissBlocked} onClick={close} tone="ghost">{props.fullPage?<ArrowLeft size={18}/>:<X size={18}/>}</HButton>
       </div>
@@ -281,11 +326,9 @@ function WorkbenchDetailContent({principal,items,now,fullPage,open,kind,id,onNav
   const selectors=['.ticket-self-handling','.ticket-conversation-handling','.ticket-takeover','.ticket-completion','.ticket-takeover-completion','.ticket-reopen','[data-review-workspace]'];
   const boardSelector=typeof route?.boardActionSelector==='string'&&selectors.includes(route.boardActionSelector)?route.boardActionSelector:'';
   const boardMode=Boolean(boardIntent&&boardSelector),[cancelledBoardIntent,setCancelledBoardIntent]=useState<string|null>(null),boardIntentKey=boardIntent?JSON.stringify(boardIntent):'';
-  const result=useInfiniteQuery({queryKey:['detail',principal.principal_id,kind,id],initialPageParam:null as string|null,
-    queryFn:async({pageParam,signal})=>{const page=await api.detail(kind,id,pageParam,signal);clearHoverItemDenied(principal.principal_id,page.item.kind,page.item.id,page.item.number);return page;},getNextPageParam:p=>p.next_cursor??undefined});
+  const result=useInfiniteQuery(detailOptions(principal.principal_id,kind,id));
   const loading=useDelayedLoading(result.isPending&&!result.data);
-  const sawSkeletonRef=useRef(false),consumedSwitchSeqRef=useRef(-1);
-  if(loading.visible)sawSkeletonRef.current=true;
+  const consumedSwitchSeqRef=useRef(-1);
   const activityRoot=useRef<HTMLDivElement>(null);
   const detail=result.data?.pages[0],records=result.data?.pages.flatMap(p=>p.records)??[];
   const firstPageRecordIds=useMemo(()=>detail?new Set(detail.records.map(record=>record.id)):undefined,[detail]);
@@ -293,7 +336,8 @@ function WorkbenchDetailContent({principal,items,now,fullPage,open,kind,id,onNav
   // It reads only while the detail itself is readable, as the former card did by being mounted inside it.
   const assignments=useAssignmentHistory(detail?.item.id??id,principal,detail?.item.kind==='ticket'&&Boolean(principal.assignment_history_enabled)&&result.isSuccess&&!result.isError);
   // Observe the original permission queries; these do not infer action eligibility.
-  const commandRead=useQuery({queryKey:['ticket-command-context',principal.principal_id,detail?.item.id??id],queryFn:({signal})=>api.ticketCommandContext(detail?.item.id??id,signal),enabled:detail?.item.kind==='ticket'});
+  const boardTicket=open&&kind==='ticket'&&result.isPending&&isWorkerAccount(principal)&&items.some(item=>item.kind===kind&&item.id===id);
+  const commandRead=useQuery({queryKey:['ticket-command-context',principal.principal_id,detail?.item.id??id],queryFn:({signal})=>api.ticketCommandContext(detail?.item.id??id,signal),enabled:detail?.item.kind==='ticket'||boardTicket});
   const scheduleRead=useQuery({queryKey:['ticket-follow-up-schedule',principal.principal_id,detail?.item.id??id],queryFn:({signal})=>followUpApi.view(detail?.item.id??id,signal),enabled:false});
   const states:StepReadState[]=[];
   if(detail?.item.kind==='ticket')states.push(commandRead.isPending?'pending':commandRead.isError?'unknown':'ready');
@@ -351,14 +395,16 @@ function WorkbenchDetailContent({principal,items,now,fullPage,open,kind,id,onNav
       const body=activityRoot.current?.querySelector<HTMLElement>('.detail-body');
       if(body){body.scrollTop=0;scrolledTopRef.current=true;}
     }
-    const ready=detailPresent||errorWithoutDetail;
-    if(!ready||!switchDir||switchSeq<0||consumedSwitchSeqRef.current===switchSeq)return;
+  },[open,fullPage,loading.visible,detailPresent]);
+  const switchReady=loading.visible||detailPresent||errorWithoutDetail;
+  useLayoutEffect(()=>{
+    if(!open||fullPage||!switchDir||switchSeq<0||consumedSwitchSeqRef.current===switchSeq)return;
     const live=liveRef.current;if(!live)return;
-    const mode=sawSkeletonRef.current?'fade':switchDir;
-    const cancel=startDetailBodyEnter(live,mode,()=>{consumedSwitchSeqRef.current=switchSeq;});
+    if(!switchReady){holdDetailBody(live);return;}
+    const cancel=startDetailBodyEnter(live,switchDir,()=>{consumedSwitchSeqRef.current=switchSeq;});
     registerEnterCancel(cancel);
     return cancel;
-  },[open,fullPage,loading.visible,detailPresent,errorWithoutDetail,switchSeq,switchDir,liveRef,registerEnterCancel]);
+  },[open,fullPage,switchReady,switchSeq,switchDir,liveRef,registerEnterCancel]);
   const heat=detail?cardHeat(detail.item,now):null;
   // Card 29 D1/D2: a dismissed item is gray 「已关闭」, not the completed stage, and its next step is the neutral restore card.
   const dismissed=detail?.item.closure?.kind==='DISMISSED'?detail.item.closure:null,dismissedOriginal=externalTicketNumber(dismissed?.duplicate_of?.display_no);

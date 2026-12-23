@@ -73,7 +73,7 @@ import type { RealtimeView } from '../realtime/useRealtime';
 import { realtimeLabels } from '../realtime/useRealtime';
 import { clearItemView,clearSessionAuthorization,clearSessionView,clearTicketReturnView,clearTicketTakeoverView,clearTicketUnassignView } from './authorization';
 import { useUiStore } from './ui-store';
-import { WorkbenchDetailDrawer as Detail } from './WorkbenchDetail';
+import { WorkbenchDetailDrawer as Detail,useDetailIntent } from './WorkbenchDetail';
 import { itemLink,TeamAvatar,useReporterProfile } from './WorkbenchItemPresentation';
 import { WorkbenchCardLink as CardLink,WorkbenchLink as Link } from './WorkbenchLink';
 
@@ -116,6 +116,7 @@ function guardCardOwnerClick(event:MouseEvent<HTMLAnchorElement>,blocked:boolean
 }
 type CardProps={item:WorkbenchCard;principal:Principal;search:string;selected:boolean;now:number;blocked?:boolean;located?:boolean};
 const CardBase=memo(function CardBase({item,principal,search,selected,now,blocked=false,located=false,profileName,profileDepartment}:CardProps&{profileName?:string|null|undefined;profileDepartment?:string|null|undefined}){
+  const detailIntent=useDetailIntent(principal,item,blocked||selected);
   const highlighted=useClosureHighlight(item),cardRef=useRef<HTMLElement>(null);
   const keyboardCurrent=useIsKeyboardCurrent(item.kind,item.id);
   const opt=useItemOptimisticState(principal.principal_id,item.kind,item.id,item.intake_id);
@@ -148,7 +149,7 @@ const CardBase=memo(function CardBase({item,principal,search,selected,now,blocke
     :null;
   return <TicketCard ref={cardRef} className={selected?'is-selected':''} data-keyboard-current={keyboardCurrent?'true':undefined} aria-current={keyboardCurrent?'true':undefined} data-kind={item.kind} data-item-id={item.id} data-closure-highlight={highlighted?'true':undefined} data-ring={item.closure?.kind==='DISMISSED'||presenceMode?undefined:ring} data-presence={presenceMode} data-presence-transition={presenceTransition} data-closure-kind={item.closure?.kind} data-reminder-located={located?'true':undefined} data-optimistic-pending={opt.pendingKind??undefined} data-optimistic-state={opt.state??undefined}>
     {presenceEnabled?<TicketPresence people={presence} debounced={debouncedPresence} unclaimed={item.column==='pending'&&!item.assignee_name}/>:null}
-    {item.closure?.kind==='DISMISSED'?<><div className="ds-dismissed-card-content"><DismissedTicketCardBody item={item} now={now} metadata={metadata} badge={<OptimisticBadge pending={opt.pending} kind={opt.pendingKind??undefined}/>} titleLink={<CardLink draggable={false} className="card-open ds-dismissed-open" role="link" to={itemLink(item,search)} state={FROM_BOARD_STATE}>{item.title}<span className="sr-only">查看详情</span></CardLink>}/></div><RestoreClosedItem item={item} principal={principal}/></>:<BoardActionCard item={item}><div className="ds-ticket-card-surface"><CardLink draggable={false} className="card-open" role="link" to={itemLink(item,search)} state={FROM_BOARD_STATE}>
+    {item.closure?.kind==='DISMISSED'?<><div className="ds-dismissed-card-content"><DismissedTicketCardBody item={item} now={now} metadata={metadata} badge={<OptimisticBadge pending={opt.pending} kind={opt.pendingKind??undefined}/>} titleLink={<CardLink {...detailIntent} draggable={false} className="card-open ds-dismissed-open" role="link" to={itemLink(item,search)} state={FROM_BOARD_STATE}>{item.title}<span className="sr-only">查看详情</span></CardLink>}/></div><RestoreClosedItem item={item} principal={principal}/></>:<BoardActionCard item={item}><div className="ds-ticket-card-surface"><CardLink {...detailIntent} draggable={false} className="card-open" role="link" to={itemLink(item,search)} state={FROM_BOARD_STATE}>
       <TicketCardBody number={item.number} title={item.title} category={<TicketCategoryTile service={item.service}/>} heat={heat} heatStart={start??null} completedAt={item.column==='handled'?item.completed_at:null}
         metadata={metadata} tags={tags}
         followUp={followUpNode}

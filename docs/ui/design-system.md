@@ -91,8 +91,8 @@ v2.2.9 / 卡36A、卡36B。
 
 | 后续动效 | 规格 | 减少动态效果 | 打断 |
 | --- | --- | --- | --- |
-| D1 抽屉与返回提示 | 进入lg + opacity，slow / soft；退出16px（既有space-4）+ opacity，base / exit；遮罩同步；返回brand浅色return | 仅opacity，≤fast；返回色保留后直接移除 | 打开途中Esc从当前状态退出 |
-| D2 上一张/下一张 | 正文md，出fast / exit、进base / standard；工具栏不动，方向相反 | 直接替换 | 连续按键只播最后一次 |
+| D1 抽屉与返回提示 | 进入 lg + opacity，slow / soft，退出 16px + opacity，base / exit，遮罩同步。原卡片保持底色，可见原卡返回时不闪亮。换单或需滚动定位时才高亮目标卡 | 仅 opacity，≤fast，定位提示保留后直接移除 | 打开途中 Esc 从当前状态退出 |
+| D2 上一张/下一张 | 工具栏固定，新旧正文在抽屉可视区内同步滑动一屏，slow / standard。下一张从下方进入，上一张从上方进入。数据慢时由骨架接续，切换期间只播放一次 | 直接替换 | 连续按键取消前一次，最终停在最后一张 |
 | D3 时间线新条目 | 他人条目同C2：md + base，同时叠加 `highlight`（`intake` 停留 240ms + 淡出 1.2s）；阅读不在顶部时复用共享 `NewItemsChip`（`noun="记录"`，「↑ N 条新记录」） | 不滑入，叠加层静态保留后移除；胶囊仅opacity | 同条目更新重计时，不改变阅读位置 |
 | D4 在场名牌 | 进xs + scale(.9)，fast；出opacity fast，离开后保留fast；模式颜色base | 仅opacity | 同人300ms内重复进出不重播 |
 

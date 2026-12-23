@@ -70,12 +70,12 @@ function isOutOfView(el:HTMLElement,ancestors:readonly HTMLElement[]):boolean{
 }
 
 /** Scrolls an off-screen card/row into view first (smooth, or auto under reduced motion), then plays returnCue. */
-export function scrollIntoViewAndReturnCue(el:HTMLElement):ReturnCueHandle{
+export function scrollIntoViewAndReturnCue(el:HTMLElement,cueWhenVisible=true):ReturnCueHandle{
   pendingScroll.get(el)?.();
   running.get(el)?.();
   if(document.hidden)return {cancel:()=>{},finished:Promise.resolve()};
   const ancestors=scrollableAncestors(el);
-  if(!isOutOfView(el,ancestors))return returnCue(el);
+  if(!isOutOfView(el,ancestors))return cueWhenVisible?returnCue(el):{cancel:()=>{},finished:Promise.resolve()};
   const reduced=prefersReducedMotion();
   el.scrollIntoView({block:'center',behavior:reduced?'auto':'smooth'});
   if(reduced)return returnCue(el);
