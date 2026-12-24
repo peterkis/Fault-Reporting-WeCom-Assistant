@@ -68,8 +68,12 @@ test('Card 28 single table preserves read actions, grouped preferences and one-l
   await b.evaluate("document.querySelector('.ds-work-table-wrap').scrollTo(0,0)");
   const urgent=row(ids.pending[0]??'');await b.evaluate(`document.querySelector(${JSON.stringify(urgent)}).scrollIntoView({block:'center'})`);
   const hover=async(selector:string)=>{const point=object(await b.evaluate(`(()=>{const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()`));await b.command('Input.dispatchMouseEvent',{type:'mouseMoved',x:point.x,y:point.y});};
-  await hover(urgent);await b.waitFor(`document.querySelector(${JSON.stringify(urgent+' [data-board-claim-action]')})?.checkVisibility()===true`);assert.equal(await b.evaluate(`document.querySelector(${JSON.stringify(urgent+' kbd')})?.checkVisibility()`),true);await capture('hover-claim-x2',urgent);
-  metrics.claimAction=await b.evaluate(`document.querySelector(${JSON.stringify(urgent+' [data-board-claim-action]')}).getAttribute('data-action')`);
+  await hover(urgent);
+  // Capture can scroll the row and end hover. Sample the button and key together first.
+  metrics.claimAction=await b.waitFor(`(()=>{const row=document.querySelector(${JSON.stringify(urgent)}),action=row?.querySelector('[data-board-claim-action]');
+    if(!action?.checkVisibility()||!row.querySelector('kbd')?.checkVisibility())return false;
+    return action.getAttribute('data-action');})()`);
+  await capture('hover-claim-x2',urgent);
   for(const selector of ['.ds-work-row[data-column=active]',row(ids.manual),'.ds-work-row[data-kind=review]']){await b.evaluate(`document.querySelector(${JSON.stringify(selector)}).scrollIntoView({block:'center'})`);await hover(selector);assert.equal(await b.evaluate(`Boolean(document.querySelector(${JSON.stringify(selector+' [data-board-claim-action]')}))`),false,'only an eligible unassigned pending ticket may expose the existing claim action');assert.equal(await b.evaluate(`document.querySelector(${JSON.stringify(selector+' kbd')})?.checkVisibility()`),false,'the key hint follows the exact same eligibility');}
   const listOrder=await b.evaluate("[...document.querySelectorAll('.ds-work-row')].filter(n=>n.checkVisibility()).map(n=>({kind:n.dataset.kind,id:n.dataset.itemId,number:n.querySelector('.ds-list-number').textContent,closureKind:n.dataset.closureKind}))") as {kind:string;id:string;number:string;closureKind?:string}[];metrics.listOrder=listOrder;
   const waitDetail=(index:number)=>{const item=listOrder[index];assert.ok(item);return b.waitFor(`location.pathname.endsWith(${JSON.stringify('/'+item.kind+'/'+item.id)})&&document.querySelector('.ds-detail-position')?.textContent===${JSON.stringify((index+1)+' / '+listOrder.length)}&&document.querySelector('.detail-breadcrumb')?.textContent.includes(${JSON.stringify(item.number)})===true`);};
@@ -100,7 +104,16 @@ test('Card 28 single table preserves read actions, grouped preferences and one-l
   await click('[aria-label=结束搜索]');await b.waitFor("!new URLSearchParams(location.search).has('search')");await settle();await b.waitFor(ready);
   metrics.containerWidths=[];
   for(const width of [1280,900]){
-   await b.command('Emulation.setDeviceMetricsOverride',{width,height:1060,deviceScaleFactor:1,mobile:false});await b.evaluate("document.querySelector('.ds-work-table-wrap').scrollTo(0,0)");
+   await b.command('Emulation.setDeviceMetricsOverride',{width,height:1060,deviceScaleFactor:1,mobile:false});
+   // At 1280 the automatic sidebar collapse leaves enough room for the entire
+   // table. Select the expanded layout explicitly before exercising sticky cells.
+   if(width===1280){
+    await b.waitFor("!!document.querySelector('.app.sidebar-collapsed .topbar [aria-label=展开侧栏]')");
+    await click('.topbar [aria-label=展开侧栏]');
+    await b.waitFor("!!document.querySelector('.app:not(.sidebar-collapsed) .topbar [aria-label=收起侧栏]')");
+   }
+   await b.waitFor(`innerWidth===${width}&&document.querySelector('.ds-work-table-wrap')?.clientWidth<1080`);
+   await b.evaluate("document.querySelector('.ds-work-table-wrap').scrollTo(0,0)");
    const firstBefore=object(await b.evaluate("document.querySelector('.ds-work-row>th').getBoundingClientRect().toJSON()"));await b.evaluate("document.querySelector('.ds-work-table-wrap').scrollLeft=180");
    const firstAfter=object(await b.evaluate("document.querySelector('.ds-work-row>th').getBoundingClientRect().toJSON()")),area=object(await b.evaluate("(()=>{const n=document.querySelector('.ds-work-table-wrap');return {client:n.clientWidth,scroll:n.scrollWidth,left:n.scrollLeft};})()"));assert.ok(Number(area.client)<1080&&Number(area.scroll)>=1080&&Number(area.left)>0);assert.equal(firstBefore.left,firstAfter.left);
    const narrowHead=object(await b.evaluate("document.querySelector('.ds-list-stage .column-heading').getBoundingClientRect().toJSON()"));assert.ok(Number(narrowHead.left)>=Number(firstAfter.left)&&Number(narrowHead.right)<=width);const sample={width,firstBefore,firstAfter,narrowHead,area};(metrics.containerWidths as unknown[]).push(sample);if(width===900){metrics.narrow=sample;await capture('list-900-scroll');}
@@ -114,8 +127,13 @@ test('Card 28 single table preserves read actions, grouped preferences and one-l
    await b.command('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,x:point.x,y:point.y});await b.command('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,x:point.x,y:point.y});await b.waitFor(`location.pathname.endsWith(${JSON.stringify('/'+point.id)})&&document.querySelector('.detail-dialog')!==null`);await click('[aria-label=关闭详情]');await b.waitFor("!document.querySelector('.detail-dialog')");
   }
   metrics.stickyNumberPointer=true;
-  // Empty stages have one shared header and an explicit empty row, never per-group headers.
-  await b.command('Page.navigate',{url:f.origin+'/workbench/app/?view=list&range=all&search=1&q='+encodeURIComponent('无匹配的合成验收关键词')});await b.waitFor("document.querySelector('[data-search-state=empty]')!==null");assert.equal(await b.evaluate("document.querySelectorAll('.ds-work-table thead').length"),1);assert.equal(await b.evaluate("[...document.querySelectorAll('.ds-list-empty')].filter(n=>n.checkVisibility()).length"),3);metrics.emptyStages=3;
+  // A search with no matches has one page-level empty state, unlike an empty
+  // stage in a populated table.
+  await b.command('Page.navigate',{url:f.origin+'/workbench/app/?view=list&range=all&search=1&q='+encodeURIComponent('无匹配的合成验收关键词')});
+  await b.waitFor("document.querySelector('[data-search-state=empty]')?.checkVisibility()===true");
+  assert.equal(await b.evaluate("document.querySelectorAll('[data-search-state=empty]').length"),1);
+  assert.equal(await b.evaluate("document.querySelectorAll('.ds-work-table,.ds-list-empty,.board').length"),0);
+  metrics.emptyStages=0;
   assert.deepEqual(writes,[]);assert.deepEqual((await f.pool.query('SELECT id::text,status,version,assignee_id::text FROM pilot_ticket.ticket ORDER BY id')).rows,before);assert.deepEqual((await f.pool.query('SELECT count(*)::integer AS count FROM pilot_ticket.ticket_event')).rows,events);metrics.businessWrites=writes;
  }catch(error){failure=error;if(browser)metrics.failureState=await browser.evaluate("({path:location.pathname,query:location.search,q:document.querySelector('.search-main input')?.value,busy:document.querySelector('.workbench-search')?.getAttribute('aria-busy')})");}
  finally{await closeBrowserTestResources([async()=>{if(failure&&browser)await writeFile(join(directory,'failure.png'),Buffer.from(await browser.screenshot(),'base64'));},()=>writeFile(join(directory,'metrics.json'),JSON.stringify(metrics,null,2)),()=>writeFile(join(directory,'receipt.json'),JSON.stringify({api:'REAL_LOOPBACK_HTTP_PG_WITH_EXPLICIT_CARD28_SYNTHETIC_READ_FIELDS',syntheticFields:['web_report_urge','review_reason','reporter/location absent'],screenshots},null,2)),()=>{ids.restore();f.runtime.server.off('request',observe);},async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],failure);}
