@@ -1,4 +1,5 @@
 import {conversationTopicsSchema,TOPIC_MIGRATION_ID} from '../app/server/scripts/conversation-topics-migrate.mjs';
+import {createTimelineProjector,normalizeTimelineSourceRecord} from '../app/server/src/p2-002-timeline-projector.mjs';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import type {ContactChatPage} from '../contracts/workbench_conversation_inbox_contracts.js';
@@ -399,6 +400,51 @@ test('chat reads a historical Message beyond the old 100-Delivery window and kee
     const projected=items.items.filter(item=>item.communication_message_id===receipt.message_id);assert.equal(projected.length,1);assert.equal(projected[0]?.sender_label,'林舟');assert.equal(projected[0]?.sender_category,'HUMAN');
     const ended=sessions[2];assert.ok(ended);const historic=await (await fetch(origin+'/api/workbench/conversations/'+ended.id+'?view=chat',{headers:{cookie}})).json() as ConversationChatEntry;assert.deepEqual(historic.capabilities,[]);
   },{inbox:true});
+});
+
+test('timeline rebuild retains topic identity and command replay across reordering and rollback',async()=>{
+ await withT22Fixture(async f=>{
+  const {id}=await addInboxSession(f.pool,{reporter:'rebuild',group:null,projectInbound:true});
+  const options={pool:f.pool,enabled:true},projector=createTimelineProjector(options);
+  const rebuild={sessionId:id,projectorName:'CONVERSATION_TIMELINE',projectorVersion:'1',authorized:true};
+  const record=(n:number)=>normalizeTimelineSourceRecord({
+    schema_version:1,projector_name:rebuild.projectorName,projector_version:rebuild.projectorVersion,
+    source_stream:'CHANNEL_MESSAGE_INBOX',source_type:'CHANNEL_MESSAGE',source_id:randomUUID(),projection_variant:'MESSAGE',
+    session_id:id,item_type:'USER_MESSAGE',sender_kind:'USER',visibility:'EXTERNAL',text:'合成消息'+n,safe_content:{},
+    occurred_at:'2026-08-30 09:00:0'+n,source_ordinal:String(n),privacy_class:'INTERNAL',retention_until:'2099-08-30 09:00:00',
+  });
+  const first=record(1),second=record(2),third=record(3);
+  await projector.rebuildSession({...rebuild,records:[second,third]});
+  await conversationTopicsSchema(f.pool,true);
+  const timeline=async()=>{
+    const r=await fetch(f.origin+'/api/workbench/conversations/'+id+'/contact-items',{headers:{cookie:f.cookie}});
+    assert.equal(r.status,200);return r.json() as Promise<ContactChatPage>;
+  };
+  const target=(await timeline()).items[0];assert.ok(target?.can_split);
+  const command={...freshCommand(target.session_version),item_id:target.item_id};
+  const split=()=>conversationPost(f.origin,f.cookie,id,'topic-starts',command);
+  assert.equal((await split()).status,200);
+  const markers=async()=>(await f.pool.query('SELECT * FROM workbench_chat.topic_start WHERE session_id=$1',[id])).rows;
+  const before=await markers();assert.equal(before.length,1);
+  const input={...rebuild,records:[third,second,first]};
+  const failing=createTimelineProjector({...options,faultInjection:{beforeCommit:async()=>{throw Error('ROLLBACK');}}});
+  await assert.rejects(failing.rebuildSession(input));
+  assert.deepEqual(await markers(),before);
+  assert.equal((await timeline()).items.length,2);
+  await projector.rebuildSession(input);
+  assert.deepEqual(await markers(),before);
+  const after=await timeline();
+  assert.equal(after.items[1]?.item_id,target.item_id);
+  assert.deepEqual(after.items.map(item=>item.starts_topic),[false,true,false]);
+  assert.deepEqual(await (await split()).json(),{ok:true,replayed:true});
+  const last=after.items[2];assert.ok(last);
+  assert.equal((await conversationPost(f.origin,f.cookie,id,'topic-starts',{...freshCommand(last.session_version),item_id:last.item_id})).status,200);
+  assert.equal((await markers()).length,2);
+  await projector.rebuildSession({...rebuild,records:[first,second,{...third,retention_until:'2026-08-31 09:00:00'}]});
+  assert.deepEqual(await markers(),before,'only the expired boundary is removed');
+  await f.pool.query('DELETE FROM conversation.item WHERE session_id=$1 AND id=$2',[id,target.item_id]);
+  assert.deepEqual(await markers(),[]);
+ },{inbox:true,personalRead:false,recovery:false});
 });
 
 test('topic migration checks the target, preserves v4 receipts and refuses schema drift',async()=>{
