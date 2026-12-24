@@ -4,8 +4,8 @@ import {execFileSync,spawnSync} from 'node:child_process';
 import {mkdtempSync,readFileSync,rmSync,writeFileSync,mkdirSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {diff,isWindowsDesktopGraphics,parseDiff,parsePolicy,planChanges} from './pr-plan.mjs';
-import {loadRoutes} from './routing.mjs';
+import {databaseShards,diff,isWindowsDesktopGraphics,parseDiff,parsePolicy,planChanges,prExecution} from './pr-plan.mjs';
+import {isWindowsDesktopEntry,loadRoutes} from './routing.mjs';
 import {sourceRoot,record} from './common.mjs';
 
 const root=sourceRoot(),routes=loadRoutes(root);
@@ -350,6 +350,27 @@ test('a legacy test deleted without removing its classification fails instead of
 });
 
 function yaml(file:string):Record<string,unknown>{return record(JSON.parse(execFileSync('python',['-c',"import json,yaml,sys; print(json.dumps(yaml.load(open(sys.argv[1],encoding='utf-8'),Loader=yaml.BaseLoader)))",path.join(root,file)],{encoding:'utf8',windowsHide:true})) as unknown);}
+test('PR shards cover the Linux union and tools exactly once and reject stale matrix sizes',()=>{
+  const p=plan('app/pc-admin/src/app/App.tsx','app/pc-admin/desktop/policy.mts','tools/ts-migration/pr-plan.mts');
+  const browser=routes.entries.filter(e=>e.requires_browser&&!isWindowsDesktopEntry(e.path));
+  const other=p.selection.entries.filter(e=>!e.requires_browser||isWindowsDesktopEntry(e.path));
+  assert.ok(browser.length>=32&&p.requirements.windows&&p.tools.length>0);
+  for(const [count,size] of [[15,1],[16,2],[31,2],[32,4]] as const){
+    const entries=[...other,...browser.slice(0,count)];
+    const sample={...p,selection:{...p.selection,entries}};
+    const ids=databaseShards(sample);
+    assert.equal(ids.length,size);
+    const shards=ids.map(n=>prExecution(sample,`${n}-of-${size}`));
+    assert.ok(shards.every(s=>s.entries.length>0));
+    assert.deepEqual(shards.flatMap(s=>s.entries.map(e=>e.path)).sort(),entries.filter(e=>!isWindowsDesktopEntry(e.path)).map(e=>e.path).sort());
+    assert.deepEqual(shards.flatMap(s=>s.tools),p.tools);
+    assert.deepEqual(shards[0]?.tools,p.tools);
+    assert.deepEqual(prExecution(sample).entries,entries.filter(e=>!isWindowsDesktopEntry(e.path)));
+  }
+  const large={...p,selection:{...p.selection,entries:browser}};
+  for(const invalid of ['','0-of-4','5-of-4','1-of-2','1-of-1'])assert.throws(()=>prExecution(large,invalid),/PR_SHARD_INVALID/u);
+  assert.deepEqual(databaseShards({...large,lane:'no-database'}),[1]);
+});
 test('the actual workflow summary rejects failure, cancellation, skip and missing planned jobs',()=>{
   const workflow=yaml('.github/workflows/types-migration.yml'),jobs=record(workflow.jobs),job=record(jobs['typescript-merge-check']);
   assert.equal(job.if,"${{ always() && github.event_name == 'pull_request' }}");assert.deepEqual(job.needs,['pr-plan','pr-docs','pr-no-database','pr-database','pr-windows']);
@@ -415,7 +436,17 @@ test('resource preparation and builds stay on mutually exclusive actual workflow
   const jobs=record(yaml('.github/workflows/types-migration.yml').jobs),action=yaml('.github/actions/pr-check/action.yml');
   assert.equal(record(jobs['pr-docs']).services,undefined);assert.equal(record(jobs['pr-no-database']).services,undefined);
   assert.match(String(record(jobs['pr-no-database']).if),/lane == 'no-database'/u);assert.match(String(record(jobs['pr-database']).if),/lane == 'database'/u);
+  const database=record(jobs['pr-database']),strategy=record(database.strategy);
+  assert.equal(record(record(jobs['pr-plan']).outputs).database_shards,'${{ steps.plan.outputs.database_shards }}');
+  assert.equal(record(strategy.matrix).shard,'${{ fromJSON(needs.pr-plan.outputs.database_shards) }}');
+  assert.equal(strategy['fail-fast'],'false');
+  assert.ok(Array.isArray(database.steps));
+  const run=database.steps.map(record).find(s=>s.uses==='./.github/actions/pr-check');
+  assert.equal(record(run?.with).shard,'${{ matrix.shard }}-of-${{ strategy.job-total }}');
+  assert.equal(record(record(action.inputs).shard).default,'1-of-1');
   const steps=record(action.runs).steps;assert.ok(Array.isArray(steps));const code=steps.map(s=>String(record(s).run??'')).join('\n');
+  assert.ok(code.includes('--shard "$PR_SHARD"'));
+  assert.ok(steps.map(record).some(s=>s.with&&String(record(s.with).name).includes('${{ inputs.shard }}-attempt-${{ github.run_attempt }}')));
   for(const input of Object.values(record(action.inputs)))assert.equal(typeof record(input).description,'string','GitHub requires descriptions for every composite action input');
   assert.equal([...code.matchAll(/npm run migration:build/gu)].length,1);assert.doesNotMatch(code,/run-tests\.mjs|--require-ready/u);assert.match(code,/pr-plan\.mjs.*--run/u);assert.match(code,/verify-artifact\.mjs/u);
   for(const resource of ['browser','pyyaml','ffmpeg'])assert.ok(steps.some(s=>String(record(s).if??'').includes('inputs.'+resource+" == 'true'")));

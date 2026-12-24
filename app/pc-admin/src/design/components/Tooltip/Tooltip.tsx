@@ -15,7 +15,7 @@ function useWarm(){return useSyncExternalStore(subscribe,()=>warm,()=>false);}
 
 export function useWorkbenchTextTips(){
   useEffect(()=>installTextTips({
-    delay:()=>warm?0:motionToken('--delay-tooltip'),
+    warm:()=>warm,
     opened:()=>opened('workbench-text-tip'),
     closed:()=>closed('workbench-text-tip'),
   }),[]);

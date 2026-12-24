@@ -21,6 +21,7 @@ jobs:
     timeout-minutes: 15
     outputs:
       lane: ${{ steps.plan.outputs.lane }}
+      database_shards: ${{ steps.plan.outputs.database_shards }}
       windows: ${{ steps.plan.outputs.windows }}
       desktop_test: ${{ steps.plan.outputs.desktop_test }}
       desktop_package: ${{ steps.plan.outputs.desktop_package }}
@@ -88,6 +89,11 @@ jobs:
   pr-database:
     needs: pr-plan
     if: ${{ needs.pr-plan.outputs.lane == 'database' }}
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        shard: ${{ fromJSON(needs.pr-plan.outputs.database_shards) }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     services:
@@ -117,6 +123,7 @@ jobs:
         pyyaml: ${{ needs.pr-plan.outputs.pyyaml }}
         ffmpeg: ${{ needs.pr-plan.outputs.ffmpeg }}
         database: 'true'
+        shard: ${{ matrix.shard }}-of-${{ strategy.job-total }}
   pr-windows:
     needs: pr-plan
     if: ${{ needs.pr-plan.outputs.windows == 'true' }}

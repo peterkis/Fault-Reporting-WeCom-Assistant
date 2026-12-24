@@ -117,6 +117,10 @@ for(const mode of ['deadline','initial-401'] as const)test('WeCom browser return
     await browser.command('Network.setBlockedURLs',{urls:['https://login.work.weixin.qq.com/*']});
     await browser.waitFor("!!document.querySelector('.board')");
     assert.equal(await browser.evaluate("document.querySelector('meta[name=workbench-login]')?.content"),'embedded');
+    // Count authentication redirects only. A lanyard fallback on a GPU-less host
+    // legitimately renews the QR intent (covered by workbench-desktop-session.browser).
+    await browser.evaluate("sessionStorage.setItem('workbench-login-view-v2','flat')");
+    const loginReady='location.pathname==="/workbench/desktop/embedded"&&!!document.querySelector(\'#desktop-login[data-view="flat"][data-login-panel="created"] #wecom-panel iframe\')';
     reads=0;
     if(mode==='initial-401'){
       // Lose the cookie after the shell and modules load, just before the first bootstrap.
@@ -132,7 +136,7 @@ for(const mode of ['deadline','initial-401'] as const)test('WeCom browser return
     const previous=await browser.evaluate('performance.timeOrigin');
     await browser.command('Page.navigate',{url:f.origin+path});
     if(mode==='deadline')await browser.waitFor(`performance.timeOrigin!==${previous}&&!!document.querySelector('.board')`);
-    await browser.waitFor('location.pathname==="/workbench/desktop/embedded"&&!!document.querySelector("#desktop-login #wecom-panel")');
+    await browser.waitFor(loginReady);
     assert.ok(reads>=(mode==='deadline'?2:1));
     assert.equal(qr,1);assert.equal(posts,0);
     assert.equal(await browser.evaluate('!!document.querySelector(".workspace,.entry-state")'),false);
@@ -142,7 +146,7 @@ for(const mode of ['deadline','initial-401'] as const)test('WeCom browser return
     }
     const firstLogin=await browser.evaluate('performance.timeOrigin');
     await browser.command('Page.navigate',{url:f.origin+path+'conversations?return_to=other'});
-    await browser.waitFor(`performance.timeOrigin!==${firstLogin}&&location.pathname==="/workbench/desktop/embedded"&&!location.search&&!!document.querySelector("#desktop-login")`);
+    await browser.waitFor(`performance.timeOrigin!==${firstLogin}&&!location.search&&${loginReady}`);
     assert.equal(qr,2);assert.equal(posts,0);
   }catch(error){failure=error;}
   finally{await closeBrowserTestResources([async()=>browser.close()],failure);}

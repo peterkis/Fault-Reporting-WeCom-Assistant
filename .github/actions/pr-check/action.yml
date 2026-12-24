@@ -10,6 +10,9 @@ inputs:
   database:
     description: Whether the selected entries require the isolated database
     required: true
+  shard:
+    description: One-based PR partition and matrix size, verified against the recomputed plan
+    default: 1-of-1
   browser:
     description: Whether the selected entries require a system browser
     required: true
@@ -63,15 +66,16 @@ runs:
     if: ${{ inputs.database == 'true' }}
     shell: bash
     run: node .build/runtime/app/server/scripts/migrate-current-baseline.mjs
-  - name: Run the union through the existing API, without a CLI rebuild
+  - name: Run the assigned tests through the existing API, without a CLI rebuild
     shell: bash
     env:
       EXPECTED_BASE: ${{ inputs.base }}
       EXPECTED_HEAD: ${{ inputs.head }}
+      PR_SHARD: ${{ inputs.shard }}
     run: |
       set -euo pipefail
-      node .build/tools/pr-plan.mjs --base "$EXPECTED_BASE" --head "$EXPECTED_HEAD" --out "$RUNNER_TEMP/pr-check/plan.json" --run --report-dir "$RUNNER_TEMP/pr-check/tests" 2>&1 | tee "$RUNNER_TEMP/pr-check/tests.txt"
-      if node -e "const p=require(process.argv[1]);process.exit(p.profiles.includes('policy')?0:1)" "$RUNNER_TEMP/pr-check/plan.json"; then
+      node .build/tools/pr-plan.mjs --base "$EXPECTED_BASE" --head "$EXPECTED_HEAD" --out "$RUNNER_TEMP/pr-check/plan.json" --run --shard "$PR_SHARD" --report-dir "$RUNNER_TEMP/pr-check/tests" 2>&1 | tee "$RUNNER_TEMP/pr-check/tests.txt"
+      if [[ "$PR_SHARD" == 1-of-* ]] && node -e "const p=require(process.argv[1]);process.exit(p.profiles.includes('policy')?0:1)" "$RUNNER_TEMP/pr-check/plan.json"; then
         node --test --test-name-pattern 'retired T02 replay' .build/tools/t02-expiry.test.mjs 2>&1 | tee "$RUNNER_TEMP/pr-check/scheduling.txt"
       fi
   - name: Verify the selected database has no residual test databases
@@ -96,6 +100,6 @@ runs:
   - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
     if: always()
     with:
-      name: pr-check-${{ github.run_id }}
+      name: pr-check-${{ github.run_id }}-${{ inputs.shard }}-attempt-${{ github.run_attempt }}
       path: ${{ runner.temp }}/pr-check/
       retention-days: 14
