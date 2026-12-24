@@ -5,8 +5,18 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {createUpdates,newer,releaseInfo} from './updates.mjs';
 import assert from 'node:assert/strict';
-import {allowedNavigation,allowedAttachmentDownload,businessDocument,embeddedLoginDocument,recoveryTarget,connectionFailure,EMBEDDED_LOGIN_PATH,navigationFailure,loginRefreshDelay,readConfig,readContext,readReminder,readChromeAction,motionPreference,readLoginPrepared,readLoginLease,readStartupSignal} from './policy.mjs';
+import {shellIdentity,allowedNavigation,allowedAttachmentDownload,businessDocument,embeddedLoginDocument,recoveryTarget,connectionFailure,EMBEDDED_LOGIN_PATH,navigationFailure,loginRefreshDelay,readConfig,readContext,readReminder,readChromeAction,motionPreference,readLoginPrepared,readLoginLease,readStartupSignal} from './policy.mjs';
 const origin='https://workbench.test',epoch='11111111-1111-4111-8111-111111111111';
+
+test('Windows shell keeps development shortcuts out of the installed workbench group',()=>{
+  assert.deepEqual(shellIdentity(true),{
+    appId:'cn.mobimedical.yixiaoxiu.workbench',windowIcon:'icon.ico',trayIcon:'tray.ico',
+  });
+  const dev=shellIdentity(false),installed=shellIdentity(true);
+  assert.notEqual(dev.appId,installed.appId);
+  assert.equal(dev.windowIcon,installed.windowIcon);
+  assert.equal(dev.trayIcon,installed.trayIcon);
+});
 
 test('frame-cycle IPC accepts rendered-cycle completion and rejects the retired MP4 contract',()=>{
   const complete={version:1,type:'first-cycle-complete'};

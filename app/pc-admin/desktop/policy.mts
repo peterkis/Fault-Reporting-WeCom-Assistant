@@ -4,6 +4,12 @@ export interface DesktopState {
   header?:{width:number;height:number}; // Reserved area in CSS pixels, after page zoom.
 }
 export const TITLEBAR_HEIGHT=40;
+// A per-user Electron.lnk from a disposable checkout can shadow the installed
+// Start Menu shortcut if both register the same Windows AppUserModelID.
+export function shellIdentity(packaged:boolean){
+  const id='cn.mobimedical.yixiaoxiu.workbench';
+  return {appId:packaged?id:id+'.development',windowIcon:'icon.ico',trayIcon:'tray.ico'} as const;
+}
 export const HEADER_CONTROLS={width:188,height:64} as const;
 export type ChromeAction='installUpdate'|'menu'|'minimize'|'maximize'|'close'|'reconnect';
 export type RecoveryState='offline'|'unavailable'|'reconnecting'|'failed'|null;

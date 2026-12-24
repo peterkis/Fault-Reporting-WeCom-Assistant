@@ -1,5 +1,9 @@
 # 医小修 Electron 工作台
 
+0.1.24 使用双辫小修 A 版。窗口和安装包使用 `icon.ico`，折叠托盘使用单独绘制的 `tray.ico`，本地标题栏和通知使用配套的 `icon.png`。安装版在首次显示前向 Windows 声明 EXE 图标和重启命令。开发与测试进程使用带 `.development` 后缀的应用 ID，避免临时目录中的 Electron 快捷方式覆盖安装版。
+
+若旧电脑仍显示通用窗口图标，先用 `Get-StartApps` 和 `shell:AppsFolder` 核对 `cn.mobimedical.yixiaoxiu.workbench` 指向的程序。仅在确认用户开始菜单链接使用相同 ID、指向已不存在的开发版 Electron，且安装版快捷方式有效时，备份并移出这条失效链接。保存输入并核对未确认操作后，从托盘退出再打开工作台。客户端不会自动删除快捷方式或重置系统缓存。
+
 0.1.23 修复窗口最小化、最大化后按钮底色残留的问题，并将「重启以更新」改为紫底白字。
 
 0.1.21 起支持[测试站自动更新](../../../docs/runbooks/desktop-updates.md)。已启用测试通道的旧版客户端可在融合页头点击「重启以更新」升级。普通打包默认关闭更新，测试版打包需显式指定验签公钥。见 [ADR-0068](../../../adr/0068_workbench_desktop_updates.md)。
