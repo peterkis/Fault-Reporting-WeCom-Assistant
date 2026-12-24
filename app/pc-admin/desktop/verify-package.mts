@@ -6,7 +6,7 @@ import {updateKey} from './updates.mjs';
 import {readConfig,shellIdentity} from './policy.mjs';
 const root=process.cwd(),release=path.join(root,'.local/electron/releases'),archive=path.join(release,'win-unpacked/resources/app.asar');
 const framePaths=Array.from({length:68},(_,index)=>'startup-frames/'+String(index).padStart(3,'0')+'.webp');
-const allowedFiles=['desktop.config.json','icon.ico','tray.ico','icon.png','main.mjs','updates.mjs','update-window.mjs','package.json','policy.mjs','startup-state.mjs','preload.cjs','unavailable.html','chrome.html','login-chrome.html','chrome.css','chrome.mjs','chrome-preload.cjs','startup.html','startup.css','startup.mjs','startup-preload.cjs','frame-playback.mjs','startup-video.mp4','startup-frames/manifest.json',...framePaths];
+const allowedFiles=['desktop.config.json','icon.ico','tray.ico','icon.png','main.mjs','updates.mjs','update-window.mjs','package.json','policy.mjs','startup-state.mjs','preload.cjs','unavailable.html','chrome.html','login-chrome.html','chrome.css','recovery-valley.jpg','chrome.mjs','chrome-preload.cjs','startup.html','startup.css','startup.mjs','startup-preload.cjs','frame-playback.mjs','startup-video.mp4','startup-frames/manifest.json',...framePaths];
 // ASAR reports directory entries too. Only this exact directory and its 69 files are admitted.
 allowedFiles.push('updater.bin');
 const allowed=[...allowedFiles,'startup-frames'];
@@ -33,7 +33,7 @@ if(sha(extractFile(archive,shell.windowIcon))!=='c43afbfb59e37e5fa68c9dc5fe747f3
   ||sha(extractFile(archive,shell.trayIcon))!=='d4913461aa197dea0f24844c1c2131d45d6e79ed122f59197514a9e8ca837a41'){
   throw Error('DESKTOP_PACKAGE_ICON_ROLE_MISMATCH');
 }
-for(const file of ['unavailable.html','chrome.html','login-chrome.html','chrome.css','startup.html','startup.css','startup-video.mp4','icon.ico','tray.ico','icon.png']){
+for(const file of ['unavailable.html','chrome.html','login-chrome.html','chrome.css','recovery-valley.jpg','startup.html','startup.css','startup-video.mp4','icon.ico','tray.ico','icon.png']){
   if(!extractFile(archive,file).equals(readFileSync(path.join(root,'app/pc-admin/desktop',file))))throw Error('DESKTOP_PACKAGE_SOURCE_DRIFT:'+file);
 }
 const sourceVideo=readFileSync(path.join(root,'app/pc-admin/desktop/startup-video.mp4')),packagedVideo=extractFile(archive,'startup-video.mp4');

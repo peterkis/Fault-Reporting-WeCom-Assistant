@@ -9,7 +9,7 @@ import {pathToFileURL} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
 
 const frameFiles=['startup-frames/manifest.json',...Array.from({length:68},(_,index)=>'startup-frames/'+String(index).padStart(3,'0')+'.webp')];
-const startupFiles=['main.mjs','updates.mjs','update-window.mjs','policy.mjs','startup-state.mjs','frame-playback.mjs','preload.cjs','unavailable.html','package.json','icon.ico','tray.ico','icon.png','chrome.html','login-chrome.html','chrome.css','chrome.mjs','chrome-preload.cjs','startup.html','startup.css','startup.mjs','startup-preload.cjs','startup-video.mp4',...frameFiles];
+const startupFiles=['main.mjs','updates.mjs','update-window.mjs','policy.mjs','startup-state.mjs','frame-playback.mjs','preload.cjs','unavailable.html','package.json','icon.ico','tray.ico','icon.png','chrome.html','login-chrome.html','chrome.css','recovery-valley.jpg','chrome.mjs','chrome-preload.cjs','startup.html','startup.css','startup.mjs','startup-preload.cjs','startup-video.mp4',...frameFiles];
 type FrameFault='normal'|'missing'|'decode-failed'|'canvas-unavailable'|'script-failed'|'bootstrap-stalled'|'os-reduce'|'slow-progress';
 const copyStartup=(root:string,stage:string)=>{
   for(const file of startupFiles){const target=path.join(stage,file);mkdirSync(path.dirname(target),{recursive:true});copyFileSync(path.join(root,'.local/electron/stage',file),target);}
@@ -553,9 +553,12 @@ test('real Electron navigation recovers offline/crashes and keeps authentication
     await command('offline');
     await command('evaluate',"window.dispatchEvent(new Event('workbench-login-expired'))");
     await waitChrome('!document.querySelector("[data-recovery]").hidden&&document.body.innerText.includes("已离线")');
-    console.log('DESKTOP_OFFLINE '+JSON.stringify({state:await command('state'),screenshot:await command('screenshot')}));
     assert.equal(await command('chrome-evaluate','document.body.innerText.includes("已离线")'),true,'offline renewal must show a local offline surface independent of the remote renderer');
     assert.equal((await command('state') as {viewVisible:boolean}).viewVisible,false,'the failed remote renderer never covers the local offline surface');
+    // The first retry may already have started by the time the PNG is written.
+    const offlineImage=path.join(profile,'offline-default.png');
+    copyFileSync(String(await command('screenshot')),offlineImage);
+    console.log('DESKTOP_OFFLINE '+JSON.stringify({state:await command('state'),screenshot:offlineImage}));
     await command('chrome-evaluate','document.getElementById("minimize").click()');
     assert.equal((await command('state') as {minimized:boolean}).minimized,true,'offline window controls still work');await command('show');
     await delay(16_000);
@@ -608,8 +611,24 @@ test('real Electron navigation recovers offline/crashes and keeps authentication
     assert.equal(await command('evaluate','matchMedia("(prefers-reduced-motion: reduce)").matches'),false,'the motion preference survives navigation');
     await command('evaluate',`window.retainedDraft='synthetic draft';window.workbenchDesktop.updateContext({epoch:'00000000-0000-4000-8000-000000000123',blocked:true,live:true,remindersAvailable:false})`);
     await command('adapter-offline');await waitChrome('!document.querySelector("[data-recovery]").hidden');
+    await command('resize','[900,650]');
+    await waitChrome('innerWidth===900&&innerHeight===650&&document.querySelector(".connection-landscape").naturalWidth>0');
+    assert.equal(await command('chrome-evaluate',`(()=>{
+      const bar=document.querySelector('.titlebar'),style=getComputedStyle(bar);
+      const scene=document.querySelector('.connection-landscape').getBoundingClientRect();
+      const card=document.querySelector('.connection-copy').getBoundingClientRect();
+      const button=document.getElementById('reconnect'),r=button.getBoundingClientRect();
+      return scene.top===0&&scene.left===0&&scene.width===innerWidth&&scene.height===innerHeight
+        &&style.borderBottomWidth==='0px'&&style.getPropertyValue('app-region')==='drag'
+        &&document.querySelector('[data-connection-title]').textContent==='工作台已离线'
+        &&card.top>bar.getBoundingClientRect().bottom&&card.bottom<innerHeight&&card.left>0&&card.right<innerWidth
+        &&document.querySelector('.connection-note').innerText.includes('未完成的工单操作不会自动提交')
+        &&!button.disabled&&document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)===button;
+    })()`),true,'the offline scene extends behind its draggable header and keeps retry accessible at minimum size');
+    copyFileSync(String(await command('screenshot')),path.join(profile,'offline-minimum.png'));
     await command('adapter-online');await command('chrome-evaluate',"window.dispatchEvent(new Event('online'))");
     await waitChrome('document.querySelector("[data-recovery]").hidden');
+    assert.equal(await command('chrome-evaluate','document.querySelector(".titlebar").offsetHeight'),40);
     assert.equal(await command('evaluate','window.retainedDraft'),'synthetic draft','restoring a still-live protected document keeps its existing in-memory state without a forced reload');
     await command('evaluate',`window.workbenchDesktop.updateContext({epoch:'00000000-0000-4000-8000-000000000123',blocked:false,live:true,remindersAvailable:false})`);
     await command('evaluate',`window.workbenchDesktop.updateContext({epoch:'00000000-0000-4000-8000-000000000123',blocked:false,live:false,remindersAvailable:false})`);

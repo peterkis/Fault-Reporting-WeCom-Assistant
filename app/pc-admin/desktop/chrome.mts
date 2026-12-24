@@ -81,6 +81,27 @@ if(menu){
     if(next!==null){event.preventDefault();list[next]?.focus();}
   });
 }
+const recoveryMessages={
+  offline:['工作台已离线','网络恢复后，将自动返回刚才的页面。','重新连接'],
+  reconnecting:['正在重新连接','正在尝试打开刚才的页面，请稍候。','正在连接'],
+  unavailable:['暂时连不上工作台','正在自动重试，你也可以手动重新连接。','立即重试'],
+  failed:['页面暂时无法恢复','页面多次中断，请尝试重新连接。','再次尝试'],
+} as const satisfies Record<NonNullable<ChromeState['recovery']>,readonly [string,string,string]>;
+const recovery=document.querySelector<HTMLElement>('[data-recovery]');
+function renderRecovery(value:ChromeState['recovery']){
+  // Other window events also deliver ChromeState. Announce each transition just once.
+  if(!recovery||recovery.dataset.recovery===(value??''))return;
+  recovery.dataset.recovery=value??'';
+  recovery.hidden=!value;
+  if(!value)return;
+  const [title,description,label]=recoveryMessages[value];
+  recovery.querySelector('[data-connection-title]')!.textContent=title;
+  recovery.querySelector('[data-connection-description]')!.textContent=description;
+  const retry=recovery.querySelector<HTMLButtonElement>('#reconnect')!;
+  retry.disabled=value==='reconnecting';
+  retry.setAttribute('aria-busy',String(retry.disabled));
+  retry.textContent=label;
+}
 function render(state:ChromeState){
   if(!state.focused||state.menuOpen||state.maximized!==(document.body.dataset.maximized==='true'))hideHint();
   const version=document.querySelector('.surface-name');if(version)version.textContent='v'+state.appVersion;
@@ -88,7 +109,7 @@ function render(state:ChromeState){
   document.body.dataset.reducedMotion=String(state.reducedMotion);
   document.body.dataset.booting=String(state.booting);
   document.querySelector('[data-startup]')?.toggleAttribute('hidden',!state.booting||!!state.recovery);
-  document.querySelector('[data-recovery]')?.toggleAttribute('hidden',!state.recovery);
+  renderRecovery(state.recovery);
   document.querySelector('[data-session-notice]')?.toggleAttribute('hidden',!state.loginExpired);
   document.querySelector('[data-compatibility-notice]')?.toggleAttribute('hidden',!state.loginCompatibility);
   document.body.toggleAttribute('data-integrated',state.integrated);
@@ -103,10 +124,6 @@ function render(state:ChromeState){
     menu?.toggleAttribute('hidden',!state.integrated&&!state.loginCompatibility);
     menu?.setAttribute('data-tip',state.integrated?'更多操作 (Alt+M)':'登录恢复选项');
   }
-  const title=document.querySelector('[data-connection-title]'),description=document.querySelector('[data-connection-description]');
-  if(title)title.textContent=state.recovery==='failed'?'页面暂时无法恢复':state.recovery==='reconnecting'?'正在重新连接':state.recovery==='unavailable'?'暂时无法连接':'应用已离线';
-  if(description)description.textContent=state.recovery==='failed'?'页面多次中断，请尝试重新连接。':state.recovery==='reconnecting'?'正在重新打开刚才的页面，请稍候。':state.recovery==='unavailable'?'暂时无法连接服务，正在自动重试。也可以检查网络后重新连接。':'请检查网络连接。连接恢复后，将自动重新打开刚才的页面。';
-  const retry=document.getElementById('reconnect');if(retry instanceof HTMLButtonElement){retry.disabled=state.recovery==='reconnecting';retry.textContent=retry.disabled?'正在连接…':'重新连接';}
   maximize?.setAttribute('aria-label',state.maximized?'还原窗口':'最大化');maximize?.setAttribute('data-tip',state.maximized?'还原窗口':'最大化');
   document.getElementById('menu')?.setAttribute('aria-expanded',String(state.menuOpen));
   renderMenu(state);

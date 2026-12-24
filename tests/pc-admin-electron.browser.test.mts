@@ -29,7 +29,9 @@ async function launchDesktop(root:string,stage:string,spki:string,name:string,en
  const env:NodeJS.ProcessEnv={...process.env,WECOM_DESKTOP_DATA_ROOT:data,WECOM_DESKTOP_TEST_STAGE:stage,WECOM_DESKTOP_TEST_SPKI:spki};delete env.ELECTRON_RUN_AS_NODE;
  // Observe real GUI startup; the driver must not override a hidden-launch flag by showing it itself.
  // The provider stays blocked by the test driver; official is the default for the business scenario.
- const child=spawn(path.join(root,'node_modules/electron/dist/electron.exe'),[path.join(stage,'process-driver.mjs'),...(entry==='official'?['--wecom-login=official']:[])],{cwd:root,env,windowsHide:false,stdio:['ignore','pipe','pipe','ipc']});
+ // Match the native navigation fixture. Unrelated windows can occlude the startup player
+ // even when the test window is focused. Explicit hide/show is still exercised below.
+ const child=spawn(path.join(root,'node_modules/electron/dist/electron.exe'),[stage,'--disable-features=CalculateNativeWinOcclusion',...(entry==='official'?['--wecom-login=official']:[])],{cwd:root,env,windowsHide:false,stdio:['ignore','pipe','pipe','ipc']});
  let nextId=1,ready=false;const pending=new Map<number,{resolve:(v:unknown)=>void;reject:(e:Error)=>void;timer:NodeJS.Timeout}>();
  const log:string[]=[];child.stderr?.on('data',(chunk:Buffer)=>{if(log.length<50)log.push(chunk.toString());});
  child.on('message',value=>{if(!value||typeof value!=='object')return;const r=object(value);if(r.ready===true){ready=true;return;}if(typeof r.id!=='number')return;const slot=pending.get(r.id);if(!slot)return;pending.delete(r.id);clearTimeout(slot.timer);if(r.ok===true)slot.resolve(r.result);else slot.reject(Error(String(r.error)));});
@@ -56,6 +58,8 @@ test('Windows Electron official fallback uses real staff sessions and formal bun
  let actor=0,auth:ReturnType<typeof createWeComWorkbenchAuthentication>|undefined,runtime:P2016EnabledRuntime|undefined;
  let ready:Promise<unknown>=Promise.resolve();const codes=new Map<string,string>();let readWrites=0,activityWrites=0,holdQr=true,heldQrRequests=0,authOffset=-6*60_000,shortFirstIntent=true,confirmations=0;
  const realtimeResponses: Array<{path: string; status: number}> = [];
+ let heldPage:string|undefined,restoreRequests=0,releasePage=()=>{};
+ const resumePage=new Promise<void>(resolve=>{releasePage=resolve;});
  const tls=await createYxxBrowserFixture({pool:f.pool,createApp:({origin}:{origin:string})=>{
   auth=createWeComWorkbenchAuthentication({pool:f.pool,publicOrigin:origin,corpId:'desktop-test',agentId:'1000001',identityHashKey:'desktop-synthetic-identity-secret',now:()=>Date.now()+authOffset,accessTokenProvider:async()=> 'synthetic-only',fetchImpl:async(input,init)=>{
    const url=new URL(String(input));assert.equal(url.origin,'https://qyapi.weixin.qq.com');
@@ -67,8 +71,9 @@ test('Windows Electron official fallback uses real staff sessions and formal bun
    workbenchRealtimeEnabled:true,workbenchRemindersEnabled:true,workbenchPersonalReadEnabled:true,workbenchActivityEnabled:true,
    workbenchInternalNotesEnabled:true,ticketSelfHandlingEnabled:true,ticketAssignmentEnabled:true,ticketStaffCompletionEnabled:true,ticketReopenRoundsEnabled:true});
   runtime=created;
-  return createServer((request,response)=>{void ready.then(()=>{
+  return createServer((request,response)=>{void ready.then(async()=>{
    const url=new URL(request.url??'/',origin);
+   if(request.method==='GET'&&url.pathname===heldPage){restoreRequests++;await resumePage;}
    if(url.pathname==='/workbench/synthetic-provider'){
     if(holdQr){heldQrRequests++;response.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store'});response.end(`<!doctype html><h1 data-synthetic-qr-generation="${heldQrRequests}">合成企业微信二维码登录</h1>`);return;}
     const code=randomUUID();codes.set(code,'open-desktop-staff-'+actor);response.writeHead(303,{location:origin+'/workbench/callback?state='+url.searchParams.get('state')+'&code='+code});response.end();return;
@@ -94,9 +99,12 @@ test('Windows Electron official fallback uses real staff sessions and formal bun
  const processes:DesktopProcess[]=[],runId=randomUUID();
  try{
   const stage=path.join(root,'.local/electron/temp','process-stage-'+runId);mkdirSync(stage,{recursive:true});
-  const startupFiles=['main.mjs','updates.mjs','update-window.mjs','policy.mjs','startup-state.mjs','frame-playback.mjs','preload.cjs','unavailable.html','package.json','icon.ico','tray.ico','icon.png','chrome.html','login-chrome.html','chrome.css','chrome.mjs','chrome-preload.cjs','startup.html','startup.css','startup.mjs','startup-preload.cjs','startup-video.mp4','startup-frames/manifest.json',...Array.from({length:68},(_,index)=>'startup-frames/'+String(index).padStart(3,'0')+'.webp')];
+  const startupFiles=['main.mjs','updates.mjs','update-window.mjs','policy.mjs','startup-state.mjs','frame-playback.mjs','preload.cjs','unavailable.html','package.json','icon.ico','tray.ico','icon.png','chrome.html','login-chrome.html','chrome.css','recovery-valley.jpg','chrome.mjs','chrome-preload.cjs','startup.html','startup.css','startup.mjs','startup-preload.cjs','startup-video.mp4','startup-frames/manifest.json',...Array.from({length:68},(_,index)=>'startup-frames/'+String(index).padStart(3,'0')+'.webp')];
   for(const file of startupFiles){const target=path.join(stage,file);mkdirSync(path.dirname(target),{recursive:true});copyFileSync(path.join(root,'.local/electron/stage',file),target);}
   copyFileSync(path.join(root,'.local/electron/compiled/process-driver.mjs'),path.join(stage,'process-driver.mjs'));
+  // Load the staged app as a package so the local title bar uses the client version.
+  const manifest=path.join(stage,'package.json'),info=object(JSON.parse(readFileSync(manifest,'utf8')));
+  writeFileSync(manifest,JSON.stringify({...info,main:'process-driver.mjs'}));
   writeFileSync(path.join(stage,'desktop.config.json'),JSON.stringify({schemaVersion:1,serverOrigin:tls.origin}));
   // The real Electron window uses the embedded entry with its external provider blocked.
   // Check the failure/recovery surface at the native minimum without treating the synthetic failure as a provider outage.
@@ -148,6 +156,43 @@ test('Windows Electron official fallback uses real staff sessions and formal bun
       return getComputedStyle(drag).getPropertyValue('app-region')==='drag'&&drag.offsetWidth>0&&end<=${Number(corner.x)}
         &&document.querySelector('.desktop-header').offsetHeight===${Number(corner.height)};
     })()`),true,'the drag target and web actions leave the native controls clear');
+    // Hold only the document GET. The real retry timer must drive both transitions without a click.
+    const previousPath=text(await desktop.evaluate('location.pathname'));
+    const chrome=(expression:string)=>desktop.command('chrome-evaluate',expression);
+    const waitChrome=async(expression:string)=>{
+     const deadline=Date.now()+10000;
+     while(Date.now()<deadline){
+      if(await chrome(expression))return;
+      await delay(50);
+     }
+     assert.fail('Desktop recovery timed out waiting for '+expression);
+    };
+    const capture=async(phase:'offline'|'reconnecting')=>{
+     await waitChrome(`document.querySelector('[data-recovery="${phase}"]:not([hidden]) .connection-landscape')?.naturalWidth>0`);
+     assert.equal(await chrome('document.querySelector("[data-connection-title]").textContent'),phase==='offline'?'工作台已离线':'正在重新连接');
+     assert.equal(await chrome('document.getElementById("reconnect").disabled'),phase==='reconnecting');
+     assert.equal(await chrome('document.querySelector(".connection-spinner").checkVisibility()'),phase==='reconnecting');
+     const state=object(await desktop.command('state'));
+     assert.equal(state.viewVisible,false);assert.equal(state.loginControlsVisible,false);
+     const shot=text(await desktop.command('screenshot'));
+     copyFileSync(shot,path.join(path.dirname(shot),phase+'.png'));
+    };
+    await desktop.command('adapter-offline');
+    try{
+     await capture('offline');
+     heldPage=previousPath;
+     await desktop.command('adapter-online');
+     await capture('reconnecting');
+    }finally{releasePage();}
+    await waitChrome('document.querySelector("[data-recovery]").hidden');
+    await desktop.wait('document.querySelector("[data-realtime-status]")?.dataset.realtimeStatus==="live"&&document.querySelector(".desktop-header h1")?.textContent==="团队工作台"');
+    heldPage=undefined;
+    assert.equal(restoreRequests,1);assert.equal(await desktop.evaluate('location.pathname'),previousPath);
+    const restored=object(await desktop.command('state'));
+    assert.equal(restored.viewVisible,true);assert.equal(restored.loginControlsVisible,true);
+    assert.equal(object(restored.viewBounds).y,0);
+    await desktop.wait('document.querySelectorAll(".board .column-cards").length===3&&!document.querySelector(".board [data-skeleton]")');
+    await desktop.command('workbench-screenshot');
    }
    assert.equal(await desktop.evaluate('typeof require+":"+typeof process'), 'undefined:undefined');
    assert.equal(await desktop.evaluate('window.workbenchDesktop.version'),1);

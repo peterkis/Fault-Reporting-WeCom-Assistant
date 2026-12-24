@@ -142,7 +142,27 @@ process.on('message',async(value:unknown)=>{
       }
       case 'notification-click':notices.at(-1)?.emit('click');result=notices.length;break;
       case 'second-instance':result=await new Promise<number|null>((resolve,reject)=>{const child=spawn(process.execPath,[path.join(stage,'main.mjs')],{env:process.env,windowsHide:true,stdio:'ignore'});const timer=setTimeout(()=>{child.kill();reject(Error('SECOND_INSTANCE_TIMEOUT'));},10000);child.once('exit',code=>{clearTimeout(timer);resolve(code);});child.once('error',error=>{clearTimeout(timer);reject(error);});});break;
-      case 'screenshot':{window.show();window.focus();const image=await window.capturePage(undefined,{stayAwake:true});const target=path.join(process.env.WECOM_DESKTOP_DATA_ROOT!,'formal-workbench.png');writeFileSync(target,image.toPNG());result=target;break;}
+      case 'screenshot':{
+        if(!view?.getVisible()){
+          // Do not trigger focus-based retries. The IPC state arrives before the first painted frame.
+          await window.webContents.executeJavaScript(`(async()=>{
+            const scene=document.querySelector('[data-recovery]:not([hidden]) .connection-landscape');
+            if(!scene)return;
+            await scene.decode();
+            await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+          })()`);
+        }else{window.show();window.focus();}
+        const image=await window.capturePage(undefined,{stayAwake:true});
+        const target=path.join(process.env.WECOM_DESKTOP_DATA_ROOT!,'formal-workbench.png');
+        writeFileSync(target,image.toPNG());result=target;break;
+      }
+      // BrowserWindow.capturePage only sees the local parent behind the restored WebContentsView.
+      case 'workbench-screenshot':{
+        if(!view?.getVisible())throw Error('TEST_WORKBENCH_HIDDEN');
+        await page.executeJavaScript('document.fonts.ready.then(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))');
+        const target=path.join(process.env.WECOM_DESKTOP_DATA_ROOT!,'restored-workbench.png');
+        writeFileSync(target,(await page.capturePage()).toPNG());result=target;break;
+      }
       case 'reference-window-size': {
         // Apply the platform's display constraints to the existing default size.
         const reference = new BrowserWindow({width: 1440, height: 960, minWidth: 900, minHeight: 650, frame: false, show: false});
