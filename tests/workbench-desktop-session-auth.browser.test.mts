@@ -84,6 +84,7 @@ for(const mode of ['initial-401','draft-401','cleanup-failure','permission-403',
     await browser.command('Network.clearBrowserCookies');assert.equal((await fetch(f.origin+'/api/lifecycle/bootstrap')).status,401);
     // Another in-flight read can already have closed the view after cookie loss.
     await browser.evaluate("[...document.querySelectorAll('.ticket-notes button')].find(button=>button.textContent==='刷新可用操作')?.click()");
+    // This loopback auth port does not mount a WeCom login. Never send it to a missing page.
     if(mode==='ordinary-browser'){await browser.waitFor("document.body.innerText.includes('会话已失效')");assert.equal(qrRequests,0);return;}
     if(mode==='cleanup-failure'){await browser.waitFor("document.body.innerText.includes('还没清除完')");assert.equal(qrRequests,0);assert.equal(await browser.evaluate('window.__loginRequests'),0);assert.equal(posts,0);return;}
    }
@@ -93,4 +94,57 @@ for(const mode of ['initial-401','draft-401','cleanup-failure','permission-403',
   }catch(error){failure=error;if(browser)console.log('DESKTOP_AUTH_FAILURE',JSON.stringify({mode,state:await browser.evaluate('({text:document.body.innerText.slice(-700),calls:window.__loginRequests,path:location.pathname})')}));}
   finally{await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],failure);}
  },{workbenchInternalNotesEnabled:true,workbenchDraftRecoveryEnabled:true});
+});
+
+for(const mode of ['deadline','initial-401'] as const)test('WeCom browser returns directly to the badge on '+mode,{timeout:90_000},async()=>{
+ await withWeb01Fixture(async(f:T11Fixture&{certificateSpki:string;sessionId:string;backendOrigin:string})=>{
+  const original=f.runtime.server.listeners('request');
+  let qr=0,posts=0,reads=0;
+  f.runtime.server.removeAllListeners('request');
+  f.runtime.server.on('request',(request:IncomingMessage,response:ServerResponse)=>{
+    if(request.method==='POST')posts++;
+    if(request.url==='/workbench/desktop/embedded')qr++;
+    if(request.url==='/api/lifecycle/bootstrap')reads++;
+    for(const listener of original)Reflect.apply(listener,f.runtime.server,[request,response]);
+  });
+  const path='/workbench/app/';
+  const browser=await launchSystemBrowser({url:f.origin+path,width:1280,height:900,certificateSpki:f.certificateSpki,
+    cookies:f.browserCookies.map(c=>{assert.ok(c.url);return {...c,url:c.url};})});
+  assert.ok(browser);
+  let failure:unknown;
+  try{
+    await browser.command('Network.enable');
+    await browser.command('Network.setBlockedURLs',{urls:['https://login.work.weixin.qq.com/*']});
+    await browser.waitFor("!!document.querySelector('.board')");
+    assert.equal(await browser.evaluate("document.querySelector('meta[name=workbench-login]')?.content"),'embedded');
+    reads=0;
+    if(mode==='initial-401'){
+      // Lose the cookie after the shell and modules load, just before the first bootstrap.
+      f.runtime.server.prependListener('request',(request:IncomingMessage,response:ServerResponse)=>{
+        if(request.url!=='/api/lifecycle/bootstrap')return;
+        delete request.headers.cookie;
+        response.setHeader('set-cookie','__Host-wecom_workbench_session=; Path=/; Secure; HttpOnly; Max-Age=0');
+      });
+    }else{
+      // No SSE, polling, input or navigation after this reload.
+      await f.pool.query('UPDATE pilot_ticket.workbench_auth_session SET expires_epoch_ms=$2::bigint,expires_at=platform.local_from_epoch_ms($2::bigint) WHERE session_id=$1::uuid',[f.sessionId,String(Date.now()+5000)]);
+    }
+    const previous=await browser.evaluate('performance.timeOrigin');
+    await browser.command('Page.navigate',{url:f.origin+path});
+    if(mode==='deadline')await browser.waitFor(`performance.timeOrigin!==${previous}&&!!document.querySelector('.board')`);
+    await browser.waitFor('location.pathname==="/workbench/desktop/embedded"&&!!document.querySelector("#desktop-login #wecom-panel")');
+    assert.ok(reads>=(mode==='deadline'?2:1));
+    assert.equal(qr,1);assert.equal(posts,0);
+    assert.equal(await browser.evaluate('!!document.querySelector(".workspace,.entry-state")'),false);
+    for(const route of [path,'/api/lifecycle/bootstrap','/workbench/app/assets/unknown.js']){
+      const result=await fetch(f.backendOrigin+route,{redirect:'manual'});
+      assert.equal(result.status,401);await result.arrayBuffer();
+    }
+    const firstLogin=await browser.evaluate('performance.timeOrigin');
+    await browser.command('Page.navigate',{url:f.origin+path+'conversations?return_to=other'});
+    await browser.waitFor(`performance.timeOrigin!==${firstLogin}&&location.pathname==="/workbench/desktop/embedded"&&!location.search&&!!document.querySelector("#desktop-login")`);
+    assert.equal(qr,2);assert.equal(posts,0);
+  }catch(error){failure=error;}
+  finally{await closeBrowserTestResources([async()=>browser.close()],failure);}
+ },{realWorkbenchAuthentication:true,workbenchRealtimeEnabled:false});
 });

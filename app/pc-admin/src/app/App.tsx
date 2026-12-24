@@ -7,7 +7,7 @@ import {Button} from '../design/components/Button/Button';
 import {Link as HLink} from '@heroui/react/link';
 import {WorkbenchLink as Link} from './WorkbenchLink';
 import {api} from '../api/client';
-import {clearSessionAuthorization,listenForSessionEnd} from './authorization';
+import {listenForSessionEnd,waitForExpiredSessionCleanup} from './authorization';
 import {useUiStore} from './ui-store';
 import {desktopHost} from '../desktop/host';
 import {useWorkbenchRealtime} from '../realtime/useRealtime';
@@ -33,19 +33,28 @@ class WorkbenchLoadBoundary extends Component<{children:ReactNode},{failed:boole
   static getDerivedStateFromError(){return {failed:true};}
   render(){return this.state.failed?<div className="entry-state"><ErrorState size="page" heading="h1" title="工作台没有打开" onRetry={()=>location.reload()} diagnostics={readDiagnostics(null,Date.now())}/></div>:this.props.children;}
 }
-function ExpiredDesktopSession(){
-  const client=useQueryClient(),requested=useRef(false);
+function ExpiredSession(){
+  const requested=useRef(false);
   useEffect(()=>{
     let active=true;
     // Mount after the old business view unmounts, so its beforeunload guards are released.
-    void clearSessionAuthorization(client,undefined,401,'revoked').then(async()=>{
-      if(!active||!desktopHost||useUiStore.getState().sessionError!==401)return;
-      await desktopHost.updateContext({epoch:null,blocked:false,live:false,remindersAvailable:false});
+    const openLogin=()=>{
+      // Background tabs share one login-intent cookie. Don't replace the visible QR.
+      if(!desktopHost&&document.hidden)return;
       if(!active||requested.current||useUiStore.getState().sessionError!==401)return;
-      requested.current=true;await desktopHost.requestLogin();
+      requested.current=true;
+      if(desktopHost)return desktopHost.requestLogin();
+      location.replace('/workbench/desktop/embedded');
+    };
+    void waitForExpiredSessionCleanup().then(async()=>{
+      if(!active||useUiStore.getState().sessionError!==401)return;
+      if(desktopHost)await desktopHost.updateContext({epoch:null,blocked:false,live:false,remindersAvailable:false});
+      if(!active)return;
+      if(!desktopHost)document.addEventListener('visibilitychange',openLogin);
+      await openLogin();
     }).catch(()=>{if(active)useUiStore.getState().closeSession('自动打开扫码登录未完成，请重新进入企业微信登录。');});
-    return()=>{active=false;};
-  },[client]);
+    return()=>{active=false;document.removeEventListener('visibilitychange',openLogin);};
+  },[]);
   return <div className="entry-state" role="status">正在打开企业微信扫码登录…</div>;
 }
 function LoggedOutLogin(){
@@ -64,16 +73,43 @@ function LoggedOutLogin(){
 }
 function Session(){const failure=useUiStore(s=>s.sessionError),closedNotice=useUiStore(s=>s.sessionClosedNotice),loginAfterLogout=useUiStore(s=>s.loginAfterLogout),reset=useUiStore(s=>s.reset);
   const [navigationBlocked,setNavigationBlocked]=useState(false);
-  const bootstrap=useQuery({queryKey:['session'],queryFn:({signal})=>api.bootstrap(signal),enabled:failure===null&&closedNotice===null});
+  const clockOffset=useRef(0);
+  const bootstrap=useQuery({queryKey:['session'],queryFn:({signal})=>api.bootstrap(signal,at=>{clockOffset.current=at-Date.now();}),enabled:failure===null&&closedNotice===null});
   const ref=bootstrap.data?.login_ref,client=useQueryClient();
   useEffect(()=>listenForSessionEnd(client,ref),[client,ref]);
+  const expires=bootstrap.data?.expires_epoch_ms;
+  useEffect(()=>{
+    if(!ref||!expires||failure||closedNotice)return;
+    // Even without SSE or user activity, check once at the server deadline.
+    // Only the server can reject the login. A clock change must never purge drafts.
+    const due=Number(expires)-clockOffset.current;
+    const delay=Math.min(86_400_000,Math.max(1000,due-Date.now()));
+    let checking=false;
+    const check=()=>{
+      if(checking)return;
+      checking=true;
+      // A transient outage at the deadline can be retried on reconnect or resume.
+      void client.refetchQueries({queryKey:['session'],exact:true,type:'active'},{cancelRefetch:false}).finally(()=>{checking=false;});
+    };
+    const resume=()=>{if(!document.hidden&&Date.now()>=due)check();};
+    const timer=window.setTimeout(check,delay);
+    document.addEventListener('visibilitychange',resume);
+    window.addEventListener('pageshow',resume);
+    window.addEventListener('online',resume);
+    return()=>{
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange',resume);
+      window.removeEventListener('pageshow',resume);
+      window.removeEventListener('online',resume);
+    };
+  },[client,ref,expires,bootstrap.dataUpdatedAt,failure,closedNotice]);
   const workbench=useWorkbenchModule();
   const startup=useDelayedLoading(bootstrap.isPending||!workbench.module&&!workbench.failed);
   const realtime=useWorkbenchRealtime(failure===null&&closedNotice===null?bootstrap.data:undefined);
   useManualReportAuthority(failure===null&&closedNotice===null?bootstrap.data:undefined);
   if(closedNotice&&loginAfterLogout)return <LoggedOutLogin/>;
   if(closedNotice)return <div className="entry-state"><h1>医小修工作台</h1><Message title="当前登录已结束" text={closedNotice} retry={reset}/><HLink href="/workbench/desktop">重新扫码登录</HLink></div>;
-  if(desktopHost&&failure===401)return <ExpiredDesktopSession/>;
+  if(failure===401&&(desktopHost||document.querySelector('meta[name="workbench-login"][content="embedded"]')))return <ExpiredSession/>;
   if(failure)return <div className="entry-state"><h1>医小修工作台</h1><Message title={failure===401?'登录已过期':'无法查看工作台'} text={failure===401?'会话已失效，请重新进入工作台。':'当前账号无法查看工作台。'} retry={reset}/><HLink href="/workbench/desktop">重新扫码登录</HLink></div>;
   if(bootstrap.isPending||!workbench.module&&!workbench.failed||startup.visible)return startup.visible?<WorkbenchLoading slow={startup.slow} onRetry={()=>{void bootstrap.refetch();}}/>:null;
   if(bootstrap.isError&&!bootstrap.data||workbench.failed)return <div className="entry-state"><ErrorState size="page" heading="h1" title="工作台没有打开" onRetry={()=>{if(workbench.failed)location.reload();else void bootstrap.refetch();}} diagnostics={readDiagnostics(bootstrap.error,bootstrap.errorUpdatedAt)}/><HLink href="/workbench/desktop">重新扫码登录</HLink></div>;

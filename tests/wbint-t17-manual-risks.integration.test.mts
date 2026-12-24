@@ -63,7 +63,7 @@ for(const replay of [false,true])test(`manual ${replay?'original UUID replay':'a
       await blocker.query('ROLLBACK');const response=await pending;assert.equal(response.status,403);assert.equal(object(object(await response.json()).error).code,'P2_016_FORBIDDEN');assert.deepEqual(await facts(fixture.pool),before);
       assert.deepEqual((await fixture.pool.query("SELECT state,expires_epoch_ms>platform.physical_epoch_ms() AS absolute_valid,last_seen_epoch_ms+1800000<platform.physical_epoch_ms() AS idle_expired FROM pilot_ticket.workbench_auth_session WHERE session_id=$1::uuid",[fixture.sessionId])).rows[0],{state:'ACTIVE',absolute_valid:true,idle_expired:true});
     }finally{await blocker.query('ROLLBACK');blocker.release();await pending?.catch(()=>{});}
-  },enabled);
+  },{...enabled,workbenchIdleTtlMs:30*60_000}); // Exercise an idle deadline shorter than absolute expiry.
 });
 
 for(const replay of [false,true])for(const loss of ['session','creation'] as const)test(`manual admission rechecks ${loss} authority after a receipt lock for ${replay?'the original UUID replay':'a new command'}`,async()=>{

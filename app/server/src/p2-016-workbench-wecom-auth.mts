@@ -32,8 +32,7 @@ const SESSION_COOKIE = '__Host-wecom_workbench_session';
 const CSRF_COOKIE = '__Host-wecom_workbench_csrf';
 const INTENT_COOKIE = '__Host-wecom_workbench_intent';
 const STATE_TTL_MS = 5 * 60_000;
-const DEFAULT_ABSOLUTE_TTL_MS = 8 * 60 * 60_000;
-const DEFAULT_IDLE_TTL_MS = 30 * 60_000;
+const DEFAULT_ABSOLUTE_TTL_MS = 10 * 60 * 60_000;
 const MAX_ALLOWLIST = 32;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const PAGE_PATHS = new Set([ROOT, `${ROOT}/`, `${ROOT}/lifecycle`, `${ROOT}/incidents`]);
@@ -104,7 +103,8 @@ export function createWeComWorkbenchAuthentication({
   fetchImpl = fetch,
   now = Date.now,
   absoluteTtlMs = DEFAULT_ABSOLUTE_TTL_MS,
-  idleTtlMs = DEFAULT_IDLE_TTL_MS,
+  // A quiet shift lasts until the same fixed deadline as an active one.
+  idleTtlMs = absoluteTtlMs,
   staff,
   maxAllowlist = MAX_ALLOWLIST,
   loginRequestsPerMinute = 30,
@@ -525,6 +525,7 @@ export function createWeComWorkbenchAuthentication({
     }),colleagueDepartment}:{}),
     ...(staff?{manageStaff:(auth:unknown,actor:string,input?:unknown)=>staff.manage(auth,actor,currentSessionPredicate,input)}:{}),
     supportsLogout:true,
+    embeddedLoginPath:EMBEDDED_LOGIN_PATH,
     initialize: refreshIdentityMapping,
     mappingDigest: () => mappingDigest,
     authenticate,

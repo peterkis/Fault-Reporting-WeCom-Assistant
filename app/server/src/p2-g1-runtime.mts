@@ -6,7 +6,7 @@ import type { WorkbenchAuthenticate, WorkbenchHttpOptions } from './p2-006-workb
 import type { CommunicationWorkerOptions } from './p2-004-communication-delivery-worker.mjs';
 import type { G1GatewayStatusPort } from './p2-g1-observability.mjs';
 export type G1SenderPort = NonNullable<CommunicationWorkerOptions['sender']>;
-export interface G1AuthenticationPort { authenticate: WorkbenchAuthenticate; browserCookies?: () => ReturnType<ReturnType<typeof createP2G1TestAuthentication>['browserCookies']>; close?: () => unknown | Promise<unknown> }
+export interface G1AuthenticationPort { authenticate: WorkbenchAuthenticate; embeddedLoginPath?: '/workbench/desktop/embedded'; browserCookies?: () => ReturnType<ReturnType<typeof createP2G1TestAuthentication>['browserCookies']>; close?: () => unknown | Promise<unknown> }
 export interface G1RuntimeExtension {
   runOnce?: () => unknown | Promise<unknown>; stop?: () => unknown | Promise<unknown>;
   readiness?: (base: Awaited<ReturnType<ReturnType<typeof createP2G1Observability>['readiness']>>) => { ok: boolean } | Promise<{ ok: boolean }>;
@@ -195,6 +195,7 @@ export function createP2G1Runtime({
   };
   const server = createConversationWorkbenchHttpServer({
     enabled: true,
+    ...(authPort.embeddedLoginPath ? {embeddedLoginPath:authPort.embeddedLoginPath} : {}),
     queryService,
     commandFacade,
     authenticate: authPort.authenticate,

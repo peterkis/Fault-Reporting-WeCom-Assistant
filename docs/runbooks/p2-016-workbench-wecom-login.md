@@ -37,11 +37,15 @@ App 对登录开始和回调分别限制每分钟 30 次，超额在写库前返
 
 迁移 `035_p2_016_workbench_wecom_auth` 创建：
 
-- `pilot_ticket.workbench_auth_session`：会话 token/CSRF 哈希、Principal、8 小时绝对过期、30 分钟空闲过期、撤销状态；
+- `pilot_ticket.workbench_auth_session` 保存会话 token/CSRF 哈希、Principal、固定到期时间和撤销状态。
 - `pilot_ticket.workbench_login_intent`：一次性 state、浏览器绑定和回调目标；
 - `pilot_ticket.workbench_auth_event`：脱敏登录、拒绝、OAuth 错误、退出、过期和撤销审计。
 
-Cookie 使用 `__Host-`、`Secure`、`HttpOnly`、`SameSite=Lax`；CSRF Cookie 为非 HttpOnly，仅用于双提交校验。API 未认证固定返回 JSON `401`，不跳转 OAuth；写请求要求精确 Origin、非跨站 Fetch Metadata、幂等键、CSRF 和既有版本校验。
+PC 员工从扫码成功时起登录有效 **10 小时**。例如 08:00 登录，午休两小时后仍可使用，18:00 到期。空闲不会提前结束会话，操作或后台刷新不会延长到期时间。主动退出、停用和撤权仍立即生效。升级前签发的会话保留原到期时间，无需改表或回填。报修人 H5 登录、Bot 消息会话和扫码二维码各自沿用原有时限。
+
+会话和 CSRF Cookie 的 `Max-Age` 均为 36000 秒，使用 `__Host-`、`Secure`、`SameSite=Lax`。仅会话 Cookie 设置 `HttpOnly`，CSRF Cookie 用于双提交校验。API 未认证固定返回 JSON `401`，写请求要求精确 Origin、非跨站 Fetch Metadata、幂等键、CSRF 和既有版本校验。
+
+企业微信登录已挂载时，浏览器在确认过期并清理旧视图和本机恢复副本后自动回到工牌扫码页，后台标签等到前台再打开。Windows 客户端沿用原生扫码入口。遇到 403、服务故障或清理失败时保留对应提示。排查提前过期可对照 `expires_epoch_ms - created_epoch_ms` 和认证审计的 `reason_code`，无需导出会话凭据。
 
 新增身份审计摘要使用 `PILOT_LOG_IDENTITY_HASH_KEY`（至少 16 bytes）的 HMAC-SHA256，并绑定企业、应用和用途。旧审计摘要不回填；密钥变更影响新摘要，不改变会话凭证校验。
 

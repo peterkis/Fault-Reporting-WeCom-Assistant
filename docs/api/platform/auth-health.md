@@ -19,7 +19,9 @@
 
 Cookie：`__Host-wecom_workbench_session`、`__Host-wecom_workbench_csrf`。code/state不可记录到示例、日志或浏览器业务存储。登录成功仍需数据库活动内部角色与对象权限。[测试](../../../tests/p2-016-workbench-wecom-auth.test.mjs)。
 
-桌面 PC 页面收到认证失效 401 时，先沿既有撤权流程清空旧界面、关闭提醒并完成恢复副本清理，再自动调用原桌面扫码入口。无需点击中间的失效页；清理失败保持关闭，403 权限不足与网络/服务故障不触发自动扫码，业务 POST 不会自动重放。普通浏览器的被动认证失效保持原语义。显式退出收到成功回执且恢复副本清理确认后，PC直接进入固定 `/workbench/desktop` 扫码入口；退出结果未知或清理失败保持关闭并提供核对入口，不自动重放退出或业务命令。
+PC 员工扫码成功后，数据库会话及两个 Cookie 的有效期均为固定 10 小时，空闲不会提前过期，读写不会续期。到期时工作台按服务端时间复核登录。认证失效 401 后先清空旧界面、关闭提醒并完成恢复副本清理。桌面客户端调用原生扫码入口。挂载企业微信登录的浏览器工作台自动替换为同源 `/workbench/desktop/embedded` 工牌页，后台标签回前台再跳转。未挂载扫码入口的环境保留失效提示。403、网络或服务故障和清理失败不触发自动扫码，业务 POST 不自动重放。
+
+显式退出收到成功回执且恢复副本清理确认后，PC 直接进入固定 `/workbench/desktop` 扫码入口。退出结果未知或清理失败保持关闭并提供核对入口，不自动重放退出或业务命令。
 
 身份bootstrap为 `/api/workbench/bootstrap` 和 `/api/lifecycle/bootstrap`，见 [会话](../workbench/conversations.md)、[工单](../workbench/tickets.md)。没有公开 `/auth/wecom`、`/auth/bootstrap` 或test-auth HTTP登录；测试身份是注入端口/IPC。认证与主体核验按路由与查询阶段区分结果：真实无效/过期会话，或员工账号在 Cookie 会话查询**之前**已停用/失权时，服务端在会话查询阶段提交撤销会话并返回 `401 WORKBENCH_UNAUTHENTICATED`（即使紧随其后的审计写入发生暂态故障，已提交撤销仍保持明确 `401`，不转为 `503`，并单独记录仅包含安全 SQLSTATE 或 `UNKNOWN` 的审计失败日志）；员工账号在 Cookie 会话查询**通过后**才停用或失权，进入主体查询阶段时返回 `403`（`/api/lifecycle/bootstrap` 返回 `403 P2_016_FORBIDDEN`，`/api/workbench/bootstrap` 返回 `403 WORKBENCH_FORBIDDEN`）；对于 `GET /api/realtime/events`，若员工账号在两次 Cookie 会话查询**之间**停用/失权，第二次（SSE 内部）Cookie 查询会提交撤销会话并返回 `401 CONVERSATION_REALTIME_UNAUTHENTICATED`，仅在**第二次** Cookie 查询通过后的主体授权阶段才返回 `403 CONVERSATION_REALTIME_FORBIDDEN`；上述任一查询阶段发生暂态存储故障（`40P01`/`55P03`/`57014`/`40001`/`25P03`）或认证端口返回已分类的 `WORKBENCH_STORAGE_FAILED`（503）时，`/api/*`（含 `/api/lifecycle/bootstrap`、`/api/workbench/bootstrap` 与 `/api/workbench/search` 两阶段事务主体复核）及 `/workbench/app/*` 返回 `503 {"error":{"code":"WORKBENCH_STORAGE_FAILED","retryable":true}}`；工作台 HTTP 边界对显式抛出的 `WorkbenchError`（任意状态码，含身份映射刷新期的 `503 WORKBENCH_AUTH_NOT_READY` 与 `503 WORKBENCH_AUTH_BUSY`）保留自身状态码、错误码与重试语义，不检查诊断 `cause`。`GET /api/realtime/events` 在首次（外层 HTTP）Cookie 校验遵循上述工作台 HTTP 边界规则；在 SSE 内部二次 Cookie 校验与员工主体授权两个阶段同样不检查显式类型化错误（`WorkbenchError`/`RealtimeSseError`）的诊断 `cause`，并将任意显式 503 `WorkbenchError`（如身份映射刷新期间的 `503 WORKBENCH_AUTH_NOT_READY`）、`CONVERSATION_REALTIME_STORAGE_FAILED` 及非类型化暂态故障统一映射为 `503 CONVERSATION_REALTIME_STORAGE_FAILED`（`retryable:true` 且附带 `fallback`），而其余非 503 类型化错误沿既有阶段拒绝映射分别返回 `401 CONVERSATION_REALTIME_UNAUTHENTICATED`（内部 Cookie 校验）与 `403 CONVERSATION_REALTIME_FORBIDDEN`（员工主体授权，`retryable:false`）。
 
@@ -55,7 +57,7 @@ H5 401 可在无草稿／UNKNOWN 栅栏时单次自动 `snsapi_base` 认证；�
 | `/workbench`、`/workbench/` | W | 旧页已退役；正式PC宿主302/no-store到/workbench/app/，认证仍沿原流程 |
 | `/workbench/lifecycle` | W | 旧页已退役；正式PC宿主302/no-store到/workbench/app/ |
 | `/workbench/incidents` | W | 旧页已退役；正式PC宿主302/no-store到/workbench/app/incidents/candidates |
-| `/workbench/app`、`/workbench/app/` | W | WEB01 React shell；先验内部身份与bootstrap，未认证401 |
+| `/workbench/app`、`/workbench/app/` | W | WEB01 React shell 先验内部身份与 bootstrap。已挂载企业微信登录时，未认证的顶层 GET 文档导航（含下列深链接）303 到固定工牌页，丢弃原查询参数。API、资源和其他未认证读取仍返回 401 |
 | `/workbench/app/items/{kind}/{id}`（可尾斜杠） | W | WEB01详情deep link；kind=ticket/review/intake；同样先认证 |
 | `/workbench/app/conversations`、`/workbench/app/conversations/{sessionId}`（可尾斜杠） | W | 正式集中会话页与主题deep link；UUID、先验身份，`workbenchConversationsEnabled=false` 默认不挂载；不是任意SPA路径回退 |
 | `/workbench/app/assets/{buildAsset}.js` 或 `.css` | W | 仅当前asset-inventory中的编译资源，先认证；不是任意路径文件读取 |

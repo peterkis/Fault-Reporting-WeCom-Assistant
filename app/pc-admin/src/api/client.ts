@@ -686,8 +686,11 @@ export const api={
   }),
 
   sourceGroups:(q:string,cursor:string|null,signal:AbortSignal)=>get('/api/workbench/source-groups?'+new URLSearchParams({limit:'50',q,...(cursor?{cursor}:{})}),signal,decodeGroupPage),
-  bootstrap:(signal:AbortSignal)=>get('/api/lifecycle/bootstrap',signal,value=>{
-    const fresh=decodePrincipal(value);loginCheck?.(fresh);return fresh;
+  bootstrap:(signal:AbortSignal,onServerTime?:(time:number)=>void)=>get('/api/lifecycle/bootstrap',signal,(value,response)=>{
+    const fresh=decodePrincipal(value);loginCheck?.(fresh);
+    const at=Date.parse(response.headers.get('date')??'');
+    onServerTime?.(Number.isFinite(at)?at:Date.now());
+    return fresh;
   }),
   assignmentHistory:(ticketId:string,cursor:string|null,signal:AbortSignal)=>get('/api/tickets/'+encodeURIComponent(ticketId)+'/assignment-history?'+new URLSearchParams({limit:'20',...(cursor?{cursor}:{})}),signal,value=>{try{return decodeAssignmentHistory(value,ticketId);}catch{throw new ApiError(502,'INVALID_RESPONSE');}}),
   ticketNotifications:(ticketId:string,signal:AbortSignal)=>get('/api/tickets/'+encodeURIComponent(ticketId)+'/deliveries',signal,decodeTicketNotifications),

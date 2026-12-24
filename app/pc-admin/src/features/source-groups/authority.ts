@@ -1,9 +1,9 @@
 import type {QueryClient} from '@tanstack/react-query';
 import type {ApiError} from '../../api/client';
-import {useUiStore} from '../../app/ui-store';
+import {clearSessionAuthorization} from '../../app/authorization';
 
 export async function clearSourceGroupAuthorization(client:QueryClient,principal:unknown,error:ApiError){
-  if(error.status===401){useUiStore.getState().failSession(401);await client.cancelQueries();client.clear();return;}
+  if(error.status===401)return clearSessionAuthorization(client,principal,401,'revoked');
   const matches=(key:readonly unknown[])=>key[0]==='source-groups'&&key[1]===principal;
   await client.cancelQueries({predicate:query=>matches(query.queryKey)},{revert:false});
   for(const query of client.getQueryCache().findAll({predicate:query=>matches(query.queryKey)}))query.setState({data:undefined,dataUpdatedAt:0,error,status:'error',fetchStatus:'idle'});

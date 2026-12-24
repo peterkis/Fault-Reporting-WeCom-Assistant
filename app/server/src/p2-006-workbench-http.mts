@@ -12,6 +12,7 @@ type CommandFacade = ReturnType<typeof createConversationWorkbenchCommandFacade>
 type RequestContext = { request: IncomingMessage; response: ServerResponse; url: URL };
 type AuthenticatedContext = RequestContext & { authContext: WorkbenchHttpAuthContext; readJson: typeof readJson; validateWriteRequest: typeof validateWriteRequest; json: typeof json };
 export interface WorkbenchHttpOptions {
+  embeddedLoginPath?: '/workbench/desktop/embedded';
   enabled?: boolean; queryService?: QueryService; commandFacade?: CommandFacade; authenticate?: WorkbenchAuthenticate;
   sseHandler?: ((request: IncomingMessage, response: ServerResponse, url: URL) => unknown | Promise<unknown>) | null;
   healthProvider?: { live: () => { ok: boolean } | Promise<{ ok: boolean }>; ready: () => { ok: boolean } | Promise<{ ok: boolean }>; metrics?: () => unknown | Promise<unknown> } | null;
@@ -171,7 +172,7 @@ export function createWorkbenchAuthenticationPort({ authenticate }: { authentica
   return Object.freeze({ authenticate });
 }
 
-export function createConversationWorkbenchHttpServer({ enabled = false, queryService, commandFacade, authenticate,
+export function createConversationWorkbenchHttpServer({ enabled = false, queryService, commandFacade, authenticate, embeddedLoginPath,
   sseHandler = null, healthProvider = null, publicOrigin = 'http://127.0.0.1', staticHandler = createWorkbenchStaticHandler({ enabled }),
   unauthenticatedHandler = null, authenticatedHandler = null }: WorkbenchHttpOptions = {}) {
   if (typeof authenticate !== 'function') throw new TypeError('WorkbenchAuthenticationPort authenticate is required.');
@@ -211,7 +212,15 @@ export function createConversationWorkbenchHttpServer({ enabled = false, querySe
           }
           pageAuth = null;
         }
-        if (!pageAuth || authExpired(pageAuth)) throw new WorkbenchError(WORKBENCH_ERROR_CODES.unauthenticated, 401);
+        if (!pageAuth || authExpired(pageAuth)) {
+          // Only a top-level browser navigation can leave the SPA. Assets and fetches keep their 401.
+          if (embeddedLoginPath && request.method === 'GET' && request.headers['sec-fetch-mode'] === 'navigate'
+            && request.headers['sec-fetch-dest'] === 'document' && !url.pathname.startsWith('/workbench/app/assets/')) {
+            response.writeHead(303, { location: embeddedLoginPath, 'cache-control': 'no-store' });
+            response.end(); return;
+          }
+          throw new WorkbenchError(WORKBENCH_ERROR_CODES.unauthenticated, 401);
+        }
         const session = pageAuth;
         await withWorkbenchReadSession(session, Boolean(request.headers.cookie), true, () => queryService.getBootstrap({ authContext: session }));
       }

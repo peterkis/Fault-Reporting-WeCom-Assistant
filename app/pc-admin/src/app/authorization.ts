@@ -4,14 +4,15 @@ import type {ContactChatItem,ConversationChatEntry} from '../../../../contracts/
 import {ApiError,advanceWorkbenchAuthorizationEpoch} from '../api/client';
 import {useUiStore} from './ui-store';
 import {purgeDrafts} from '../features/drafts/encrypted-drafts';
-import {closeDesktopSession,desktopHost} from '../desktop/host';
+import {closeDesktopSession} from '../desktop/host';
 import {clearWorkbenchToasts} from './ToastFeedback';
 import {clearSelfWrites} from '../design/motion/self-write';
 import {markHoverItemDenied,resetHoverCardSessionState} from '../features/hover-cards/denied-items';
 import {clearItemOptimisticState,clearOptimisticState} from '../features/optimistic/store';
 import {clearCommandRecovery,clearItemCommandRecovery} from '../features/optimistic/command-recovery';
 
-let expiredDesktopCleanup:Promise<void>|undefined;
+let expiredSessionCleanup:Promise<void>|undefined;
+export function waitForExpiredSessionCleanup(){return expiredSessionCleanup??Promise.resolve();}
 
 function findCachedItemNumber(client:QueryClient,principal:string,kind:string,id:string):string|null{
   const lowerId=id.toLowerCase();
@@ -158,19 +159,20 @@ export function listenForSessionEnd(client:QueryClient,ref:string|null|undefined
     if(client.getQueryData<Principal>(['session'])?.login_ref!==ref)return;
     if(data==='logout')clearSessionView(client,undefined,'已退出登录。');
     else if(data==='logout-unknown')clearSessionView(client,undefined,'退出结果未确认，请重新登录。');
+    else if(data==='expired')clearSessionView(client,401);
     else if(data==='revoked')clearSessionView(client,undefined,'登录已过期，请重新登录。');
   };
   return ()=>channel.close();
 }
 
-function publishSessionEnd(ref:string,reason:SessionEnd){
+function publishSessionEnd(ref:string,reason:SessionEnd|'expired'){
   const channel=sessionChannel(ref);if(!channel)return;
   try{channel.postMessage(reason);}catch{/* A failed broadcast cannot prevent local cleanup. */}finally{channel.close();}
 }
 
 export function clearSessionAuthorization(client:QueryClient,principal:unknown,status:401|403|undefined,reason:SessionEnd,notice?:string,originLogin?:string|null):Promise<void>{
-  const expired=Boolean(desktopHost&&status===401&&reason==='revoked');
-  if(expired&&expiredDesktopCleanup)return expiredDesktopCleanup;
+  const expired=status===401&&reason==='revoked';
+  if(expired&&expiredSessionCleanup)return expiredSessionCleanup;
   const active=client.getQueryData<Principal>(['session']);
   const ref=active&&active.principal_id===principal?active.login_ref:null;
   if(originLogin&&originLogin!==ref){
@@ -180,7 +182,7 @@ export function clearSessionAuthorization(client:QueryClient,principal:unknown,s
   }
   const cleanup=(async()=>{
     clearSessionView(client,status,notice?'正在退出…':undefined);
-    if(ref)publishSessionEnd(ref,reason);
+    if(ref)publishSessionEnd(ref,expired?'expired':reason);
     // Codex review: a sign-out notice states the server's result; the local draft state is added here, only once it is known.
     const signOut=reason==='logout'||reason==='logout-unknown';
     try{if(typeof principal==='string')await purgeDrafts({principal,reason},{notifyOtherTabs:!ref});if(notice){const text=signOut?notice+' 本机草稿已清除。':notice;if(reason==='logout')useUiStore.getState().finishLogout(text);else useUiStore.getState().closeSession(text);}}
@@ -188,6 +190,6 @@ export function clearSessionAuthorization(client:QueryClient,principal:unknown,s
     // always lead to 「重新登录后再退出一次」, never to both 「重新登录」 and 「保持退出状态」.
     catch{useUiStore.getState().closeSession(reason==='logout'?'已退出登录，但本机草稿还没清除完。请重新登录后再退出一次。':reason==='logout-unknown'?'退出结果未确认，本机草稿也还没清除完。请重新登录后再退出一次。':(notice??'登录已过期，请重新登录。')+' 本机草稿还没清除完，重新登录后再退出一次即可清除。');}
   })();
-  if(expired){expiredDesktopCleanup=cleanup;void cleanup.finally(()=>{if(expiredDesktopCleanup===cleanup)expiredDesktopCleanup=undefined;});}
+  if(expired){expiredSessionCleanup=cleanup;void cleanup.finally(()=>{if(expiredSessionCleanup===cleanup)expiredSessionCleanup=undefined;});}
   return cleanup;
 }
