@@ -35,9 +35,9 @@ button{transition:background-color 100ms ease-out,color 100ms ease-out}body[data
 /* Windows unions drag regions across child views, including the obscured parent. */
 body[data-integrated] .titlebar {-webkit-app-region:no-drag;app-region:no-drag}
 /* The trusted corner is the entire child view. The page reserves its bounds. */
-.login-chrome[data-integrated] .login-controls {height:100%;background:transparent;--chrome-hover:rgba(55,53,47,.06)}
+.login-chrome[data-integrated] .login-controls {height:64px;background:transparent;--chrome-hover:rgba(55,53,47,.06)}
 .login-chrome[data-integrated] .window-actions {height:100%}
-.login-chrome[data-integrated] button:not(.more) {width:44px;height:100%;order:2}
+.login-chrome[data-integrated] .window-actions button:not(.more) {width:44px;height:100%;order:2}
 .login-chrome[data-integrated] .more {width:32px;height:32px;margin:0 12px 0 0}
 .login-chrome[data-integrated] .more[aria-expanded=true] {background:var(--chrome-hover)}
 .login-chrome[data-integrated] .window-actions::before {content:"";order:1;width:1px;height:17px;background:var(--chrome-line);margin-right:10px}
@@ -51,3 +51,25 @@ body[data-integrated] .titlebar {-webkit-app-region:no-drag;app-region:no-drag}
 .login-chrome[data-integrated] .chrome-tip:not([hidden]) {top:auto;bottom:0;padding-block:3px}
 body[data-reduced-motion=true] .chrome-tip:not([hidden]) {transition:none}
 @starting-style {.chrome-tip:not([hidden]) {opacity:0}}
+
+/* Only the open menu expands the trusted titlebar over the workbench. */
+body[data-menu-open] .titlebar {app-region:no-drag}
+.login-chrome[data-menu-open] .login-controls:has(#menu[hidden]) {visibility:hidden}
+#moreMenu {
+  position:absolute;top:40px;right:64px;width:max-content;min-width:204px;padding:6px;
+  background:#fff;border-radius:12px;box-shadow:0 0 0 1px rgba(55,53,47,.07),0 6px 18px rgba(0,0,0,.16);
+  font-size:13px;line-height:20px;user-select:none;app-region:no-drag;
+}
+[data-integrated] #moreMenu {top:54px}
+#moreMenu [hidden] {display:none}
+#moreMenu:focus {outline:none}
+#moreMenu button:not([hidden]),#menuVersion,#menuStatus:not([hidden]) {
+  display:flex;align-items:center;justify-content:space-between;width:100%;height:30px;
+  padding:0 12px;font:inherit;border-radius:6px;white-space:nowrap;
+}
+#moreMenu button:hover,#moreMenu button:focus-visible {background:var(--chrome-hover)}
+#moreMenu button:focus-visible {outline:2px solid #2563c9;outline-offset:-2px}
+#moreMenu [role=separator] {height:1px;margin:5px 6px;background:var(--chrome-line)}
+#menuVersion,#menuStatus {font:inherit;color:var(--chrome-muted)}
+#menuStatus {font-variant-numeric:tabular-nums}
+#moreMenu #menuInstall {color:#7729e4;font-weight:500}

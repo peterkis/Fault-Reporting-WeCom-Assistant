@@ -89,8 +89,8 @@ test('only bounded same-origin attachment Blobs can open a native save dialog',(
  for(const change of [{url:origin+'/api/attachments/'+epoch},{url:'blob:https://other.test/'+epoch},{url:'blob:null/'+epoch},{url:file.url+'?x=1'},{filename:'../report-attachment.png'},{filename:'arbitrary.exe'},{mime:'text/html'},{bytes:0},{bytes:10*1024*1024+1}])assert.equal(allowedAttachmentDownload({...file,...change},origin),false);
 });
 test('trusted titlebar exposes only fixed window and connection actions',()=>{
-  for(const action of ['menu','minimize','maximize','close','reconnect'])assert.equal(readChromeAction(action),action);
-  for(const input of [['close'],{action:'close'},'quit','openExternal',null,0])assert.throws(()=>readChromeAction(input));
+  for(const action of ['menu','minimize','maximize','close','reconnect','menuDismiss','menuLogin','menuOfficial','menuCheck','menuInstall','menuQuit'])assert.equal(readChromeAction(action),action);
+  for(const input of [['close'],{action:'close'},'quit','openExternal','menuRefresh','menuEdit','menuZoom',null,0])assert.throws(()=>readChromeAction(input));
 });
 test('main-frame HTTP errors have fixed safe presentation and never include response bodies',()=>{
   assert.equal(navigationFailure(origin+'/workbench/desktop',origin,404),'server');

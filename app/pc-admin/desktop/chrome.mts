@@ -36,6 +36,51 @@ window.addEventListener('blur',hideHint);
 window.addEventListener('resize',hideHint);
 document.addEventListener('keydown',hideHint,true);
 document.addEventListener('visibilitychange',hideHint);
+const menu=document.getElementById('moreMenu');
+const items=()=>Array.from(menu?.querySelectorAll<HTMLButtonElement>('button:not([hidden])')??[]);
+function renderMenu(state:ChromeState){
+  document.body.toggleAttribute('data-menu-open',state.menuOpen);
+  if(!menu)return;
+  const opening=menu.hidden&&state.menuOpen;
+  menu.hidden=!state.menuOpen;
+  if(!state.menuOpen)return;
+  const update=state.menuUpdate;
+  document.getElementById('menuOfficial')!.hidden=!state.loginCompatibility||state.integrated;
+  const check=document.getElementById('menuCheck')!;
+  const install=document.getElementById('menuInstall')!;
+  const status=document.getElementById('menuStatus')!;
+  const focused=document.activeElement;
+  if(opening)document.getElementById('menuVersion')!.textContent='医小修 '+state.appVersion;
+  check.hidden=!update||!['idle','current','failed'].includes(update.phase);
+  install.hidden=update?.phase!=='ready';
+  status.hidden=!update||!['checking','current','downloading','verifying'].includes(update.phase);
+  if(update){
+    if(!status.hidden&&status.textContent!==update.label)status.textContent=update.label;
+    if(!check.hidden)check.textContent=update.phase==='failed'?update.label:'检查更新';
+    if(!install.hidden)install.textContent=update.label;
+  }
+  if(opening||focused instanceof HTMLButtonElement&&menu.contains(focused)&&focused.hidden)menu.focus();
+}
+if(menu){
+  for(const action of ['menuLogin','menuOfficial','menuCheck','menuInstall','menuQuit'] satisfies ChromeAction[]){
+    document.getElementById(action)!.addEventListener('click',()=>void window.desktopChrome.command(action));
+  }
+  document.addEventListener('click',event=>{
+    if(!menu.hidden&&event.target instanceof Element&&!event.target.closest('#moreMenu,.window-actions button')){
+      void window.desktopChrome.command('menuDismiss');
+    }
+  });
+  document.addEventListener('keydown',event=>{
+    if(menu.hidden)return;
+    if(event.key==='Escape'||event.key==='Tab'){
+      event.preventDefault();void window.desktopChrome.command('menuDismiss');return;
+    }
+    const list=items(),index=list.findIndex(item=>item===document.activeElement);
+    const next=event.key==='Home'?0:event.key==='End'?list.length-1:
+      event.key==='ArrowDown'?(index+1)%list.length:event.key==='ArrowUp'?(index<=0?list.length-1:index-1):null;
+    if(next!==null){event.preventDefault();list[next]?.focus();}
+  });
+}
 function render(state:ChromeState){
   if(!state.focused||state.menuOpen||state.maximized!==(document.body.dataset.maximized==='true'))hideHint();
   const version=document.querySelector('.surface-name');if(version)version.textContent='v'+state.appVersion;
@@ -64,6 +109,7 @@ function render(state:ChromeState){
   const retry=document.getElementById('reconnect');if(retry instanceof HTMLButtonElement){retry.disabled=state.recovery==='reconnecting';retry.textContent=retry.disabled?'正在连接…':'重新连接';}
   maximize?.setAttribute('aria-label',state.maximized?'还原窗口':'最大化');maximize?.setAttribute('data-tip',state.maximized?'还原窗口':'最大化');
   document.getElementById('menu')?.setAttribute('aria-expanded',String(state.menuOpen));
+  renderMenu(state);
 }
 let received=false;window.desktopChrome.onState(state=>{received=true;render(state);});void window.desktopChrome.state().then(state=>{if(!received)render(state);});
 for(const action of ['installUpdate','menu','minimize','maximize','close','reconnect'] satisfies ChromeAction[]){

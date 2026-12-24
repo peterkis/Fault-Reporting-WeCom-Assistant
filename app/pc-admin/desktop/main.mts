@@ -42,7 +42,7 @@ const shell=shellIdentity(app.isPackaged);
 app.setAppUserModelId(shell.appId);
 app.commandLine.appendSwitch('disk-cache-size',String(128*1024*1024));
 let window:BrowserWindow|null=null,tray:Tray|null=null,quitting=false,locked=false,suspended=false,enabled=false,revision=0;
-let content:WebContentsView|null=null,loginChrome:WebContentsView|null=null,applicationMenu:Menu|null=null,menuOpen=false;
+let content:WebContentsView|null=null,loginChrome:WebContentsView|null=null,menuOpen=false,controlsReady=false;
 let startupView:WebContentsView|null=null,startup=initialStartup();
 let updateStartup:((event:StartupEvent)=>void)=()=>{},prepareLogin:((event:Electron.IpcMainInvokeEvent,value:unknown)=>{presented:boolean})=()=>{throw Error('DESKTOP_LOGIN_NOT_STARTED');};
 let connectLogin:((event:Electron.IpcMainInvokeEvent,value:unknown)=>void)=()=>{throw Error('DESKTOP_LOGIN_NOT_STARTED');};
@@ -57,7 +57,6 @@ let updates:ReturnType<typeof createUpdates>|undefined;
 let updateStatus:UpdateStatus={phase:'idle',label:'检查更新'};
 let updating=false;
 let installer:{progress:ProgressWindow;check:VerifiedInstall}|undefined;
-let buildMenu=()=>{};
 function offeredVersion(){
   if(!integrated||!window||!content||updateStatus.phase!=='ready')return undefined;
   return window.getContentBounds().width/content.webContents.getZoomFactor()>=1000?updateStatus.version:undefined;
@@ -68,17 +67,21 @@ function headerSize(){
   return {width:Math.ceil(controlsWidth()/zoom),height:Math.ceil(HEADER_CONTROLS.height/zoom)};
 }
 const state=():DesktopState=>({version:1,...(integrated?{header:headerSize()}:{}),visible:startup.phase==='released'&&!!window?.isVisible()&&!window.isMinimized()&&!recovery,focused:startup.phase==='released'&&!!window?.isFocused()&&!recovery,locked,suspended,remindersEnabled:enabled,revision});
-const chromeState=():ChromeState=>({...(offeredVersion()?{updateVersion:offeredVersion()!}:{}),integrated,maximized:!!window?.isMaximized(),focused:!!window?.isFocused(),menuOpen,appVersion:app.getVersion(),booting:startup.phase!=='released',recovery:startup.phase==='released'?recovery:null,loginExpired,loginCompatibility:startup.phase==='released'&&startup.scene==='compatibility',reducedMotion:desktopMotion==='reduce'});
+const chromeState=():ChromeState=>({...(offeredVersion()?{updateVersion:offeredVersion()!}:{}),integrated,maximized:!!window?.isMaximized(),focused:!!window?.isFocused(),menuOpen,...(menuOpen&&updates?{menuUpdate:updateStatus}:{}),appVersion:app.getVersion(),booting:startup.phase!=='released',recovery:startup.phase==='released'?recovery:null,loginExpired,loginCompatibility:startup.phase==='released'&&startup.scene==='compatibility',reducedMotion:desktopMotion==='reduce'});
 const startupState=():StartupState=>({version:1,generation:startup.generation,active:startup.active,releasing:startup.phase==='releasing',reducedMotion:desktopMotion==='reduce',firstPlaybackComplete:startup.firstPlaybackComplete,scene:startup.scene,failure:startup.failure});
 const startupNativeActive=()=>!!window?.isVisible()&&!window.isMinimized()&&!locked&&!suspended&&!quitting;
-function focusContent(){const target=startupView?.webContents??content?.webContents;if(target&&!target.isDestroyed())target.focus();}
+function focusContent(){const target=menuOpen?loginChrome?.webContents:startupView?.webContents??content?.webContents;if(target&&!target.isDestroyed())target.focus();}
 function clearNotices(){for(const notice of notices.values())notice.close();notices.clear();}
 function sendState(){
   if(!window||window.isDestroyed())return;
   if(content&&!content.webContents.isDestroyed()&&!content.webContents.isCrashed()&&businessDocument(content.webContents.getURL(),config.serverOrigin))content.webContents.send('desktop:state',state());
   if(!window.webContents.isDestroyed()&&window.webContents.getURL()===chromeUrl)window.webContents.send('chrome:state',chromeState());
-  if(loginChrome&&!loginChrome.webContents.isDestroyed()&&loginChrome.webContents.getURL()===loginChromeUrl)loginChrome.webContents.send('chrome:state',chromeState());
+  sendControlsState();
   if(startupView&&!startupView.webContents.isDestroyed()&&startupView.webContents.getURL()===startupUrl)startupView.webContents.send('startup:state',startupState());
+}
+function sendControlsState(){
+  const controls=loginChrome?.webContents;
+  if(controls&&!controls.isDestroyed()&&controls.getURL()===loginChromeUrl)controls.send('chrome:state',chromeState());
 }
 function show(){if(!window)return;if(window.isMinimized())window.restore();window.show();window.focus();focusContent();}
 function resetContext(){context={epoch:null,blocked:true,live:false,remindersAvailable:false};enabled=false;seen.clear();clearNotices();refreshTray();sendState();}
@@ -139,22 +142,21 @@ async function installUpdate(){
   installer={progress,check};
   closeAfterGuard();
 }
-function updateMenu():Electron.MenuItemConstructorOptions[]{
-  if(!updates)return [];
-  const {phase,label}=updateStatus;
-  if(phase==='ready')return [{label,click:()=>void installUpdate()}];
-  if(phase==='checking'||phase==='downloading'||phase==='verifying')return [{label,enabled:false}];
-  return [...(phase==='current'?[{label,enabled:false}]:[]),
-    {label:phase==='failed'?label:'检查更新',click:()=>void updates?.check()}];
-}
 function login(entry:LoginEntryPath=defaultLoginEntry){if(!content||content.webContents.isDestroyed()||!guardLeave())return;void content.webContents.loadURL(config.serverOrigin+entry).catch(()=>{});}
 function reload(){if(content&&!content.webContents.isDestroyed()&&guardLeave())content.webContents.reload();}
 function zoom(delta:number|null){const target=content?.webContents;if(target&&!target.isDestroyed()){target.setZoomLevel(delta===null?0:Math.min(3,Math.max(-1,target.getZoomLevel()+delta)));if(integrated){layout();sendState();}}}
-function edit(action:'undo'|'redo'|'cut'|'copy'|'paste'|'selectAll'){const target=content?.webContents;if(target&&!target.isDestroyed()){target.focus();target[action]();}}
-function openMenu(){
-  if(!window||!applicationMenu||menuOpen)return;menuOpen=true;sendState();
-  if(updates)buildMenu();
-  applicationMenu.popup({window,x:Math.max(0,window.getContentBounds().width-246),y:integrated?HEADER_CONTROLS.height:TITLEBAR_HEIGHT,callback:()=>{menuOpen=false;sendState();if(!quitting&&window?.isVisible())focusContent();}});
+function closeMenu(restoreFocus=true){
+  if(!menuOpen)return;
+  menuOpen=false;
+  layout();sendState();
+  if(restoreFocus&&!quitting&&window?.isVisible()&&!window.isMinimized())focusContent();
+}
+function toggleMenu(){
+  if(menuOpen){closeMenu();return;}
+  if(!window||quitting||updating||!controlsReady||!loginChrome||startup.phase!=='released')return;
+  menuOpen=true;
+  layout();sendState();
+  loginChrome.webContents.focus();
 }
 function admit(event:Electron.IpcMainInvokeEvent){
   if(!content||event.sender!==content.webContents||event.senderFrame!==content.webContents.mainFrame||!businessDocument(event.senderFrame.url,config.serverOrigin))throw Error('DESKTOP_SENDER_REJECTED');
@@ -169,10 +171,39 @@ function admitChrome(event:Electron.IpcMainInvokeEvent):'standard'|'login'{
   throw Error('DESKTOP_CHROME_SENDER_REJECTED');
 }
 ipcMain.handle('chrome:state',event=>{admitChrome(event);return chromeState();});
-ipcMain.handle('chrome:command',(event,value:unknown)=>{const sender=admitChrome(event),action=readChromeAction(value);if(sender==='login'&&(action==='reconnect'||action==='menu'&&!integrated&&!chromeState().loginCompatibility))throw Error('DESKTOP_CHROME_ACTION_REJECTED');switch(action){case 'installUpdate':
-  if(sender!=='login'||!offeredVersion())throw Error('DESKTOP_CHROME_ACTION_REJECTED');
-  void installUpdate();break;
-  case 'reconnect':reconnect();break;case 'menu':openMenu();break;case 'minimize':window?.minimize();break;case 'maximize':if(window?.isMaximized())window.unmaximize();else window?.maximize();break;case 'close':window?.close();break;}});
+ipcMain.handle('chrome:command',(event,value:unknown)=>{
+  const sender=admitChrome(event),action=readChromeAction(value);
+  if(sender==='login'&&(action==='reconnect'||action==='menu'&&!integrated&&!chromeState().loginCompatibility)){
+    throw Error('DESKTOP_CHROME_ACTION_REJECTED');
+  }
+  switch(action){
+    case 'menu':toggleMenu();return;
+    case 'installUpdate':
+      if(sender!=='login'||!offeredVersion())throw Error('DESKTOP_CHROME_ACTION_REJECTED');
+      closeMenu();void installUpdate();return;
+    case 'reconnect':reconnect();return;
+    case 'minimize':window?.minimize();return;
+    case 'maximize':closeMenu();if(window?.isMaximized())window.unmaximize();else window?.maximize();return;
+    case 'close':window?.hide();return;
+  }
+  // Only the open menu in the trusted controls view may issue these commands.
+  if(sender!=='login'||!menuOpen)throw Error('DESKTOP_CHROME_ACTION_REJECTED');
+  if(action==='menuOfficial'&&(integrated||!chromeState().loginCompatibility))throw Error('DESKTOP_CHROME_ACTION_REJECTED');
+  // A delayed check must never turn into an installation.
+  if(action==='menuCheck'){
+    if(!updates||!['idle','failed','current'].includes(updateStatus.phase))throw Error('DESKTOP_CHROME_ACTION_REJECTED');
+    void updates.check();return;
+  }
+  if(action==='menuInstall'&&updateStatus.phase!=='ready')throw Error('DESKTOP_CHROME_ACTION_REJECTED');
+  closeMenu();
+  switch(action){
+    case 'menuDismiss':break;
+    case 'menuLogin':login();break;
+    case 'menuOfficial':login(OFFICIAL_LOGIN_PATH);break;
+    case 'menuQuit':requestQuit();break;
+    case 'menuInstall':void installUpdate();break;
+  }
+});
 ipcMain.handle('desktop:state',(event,header:unknown)=>{
   admit(event);
   if(header!==undefined&&header!=='integrated-v1')throw Error('DESKTOP_INPUT_INVALID');
@@ -253,8 +284,7 @@ else{
   loginChromePage.setWindowOpenHandler(()=>({action:'deny'}));loginChromePage.on('will-attach-webview',event=>event.preventDefault());
   loginChromePage.on('will-navigate',(event,url)=>{if(url!==loginChromeUrl)event.preventDefault();});
   loginChromePage.on('will-redirect',(event,url)=>{if(url!==loginChromeUrl)event.preventDefault();});
-  let controlsReady=false;
-  const controlsUnavailable=()=>{controlsReady=false;if(!quitting){layout();sendState();}};
+  const controlsUnavailable=()=>{controlsReady=false;menuOpen=false;if(!quitting){layout();sendState();}};
   loginChromePage.on('render-process-gone',controlsUnavailable);
   loginChromePage.once('destroyed',()=>{loginChrome=null;controlsUnavailable();});
   void loginChromePage.loadURL(loginChromeUrl).catch(()=>{});
@@ -285,10 +315,10 @@ else{
     const preparing=initializingContent||!!startupView&&startup.active&&startup.phase==='covering'&&startup.scene==='loading'&&loginPresentation;
     content.webContents.setBackgroundThrottling((loginPresentation||startup.phase!=='released')&&!preparing);
     content.setBounds({x:0,y:top,width,height:Math.max(0,height-top)});
-    loginChrome?.setBounds(integrated
+    loginChrome?.setBounds(menuOpen?{x:0,y:0,width,height}:integrated
       ?{x:Math.max(0,width-controlsWidth()),y:0,width:controlsWidth(),height:HEADER_CONTROLS.height}
       :{x:0,y:0,width,height:TITLEBAR_HEIGHT});
-    loginChrome?.setVisible(integrated||startup.phase!=='released'||loginPresentation&&content.getVisible());
+    loginChrome?.setVisible(menuOpen||integrated||startup.phase!=='released'||loginPresentation&&content.getVisible());
     startupView?.setBounds({x:0,y:TITLEBAR_HEIGHT,width,height:Math.max(0,height-TITLEBAR_HEIGHT)});
   }};
   layout();window.on('resize',()=>{layout();if(integrated)sendState();});
@@ -424,7 +454,7 @@ else{
   let rendererCrashes=0,crashWindow=0;
   const clearRecoveryTimers=()=>{if(networkRetry)clearTimeout(networkRetry);if(loadDeadline)clearTimeout(loadDeadline);networkRetry=null;loadDeadline=null;};
   const finishRecovery=()=>{clearRecoveryTimers();networkAttempts=0;target=null;recovery=null;};
-  const displayRecovery=(value:RecoveryState)=>{recovery=value;lease=null;domReady=false;clearNotices();content?.setVisible(false);updateStartup({type:'scene',generation:startup.generation,scene:'error'});layout();sendState();};
+  const displayRecovery=(value:RecoveryState)=>{closeMenu(false);recovery=value;lease=null;domReady=false;clearNotices();content?.setVisible(false);updateStartup({type:'scene',generation:startup.generation,scene:'error'});layout();sendState();};
   const queueRecovery=()=>{if(networkRetry||recovery==='failed')return;networkRetry=setTimeout(()=>{networkRetry=null;retryRecovery();},Math.min(30_000,1000*2**Math.min(networkAttempts++,5)));networkRetry.unref();};
   const retryRecovery=()=>{
     if(!target||page.isDestroyed()||!window||window.isDestroyed()||quitting||suspended)return;
@@ -517,6 +547,7 @@ else{
     layout();sendState();
   });
   page.on('did-start-navigation',(_event,url,inPlace,mainFrame)=>{if(mainFrame&&!inPlace){
+    closeMenu(false);
     sceneDocument=url;lease=null;domReady=false;protocolConnected=false;stopSceneTimers();sceneBudget=20_000;compatibilityBudget=1_000;
     if(url!=='about:blank'){updateStartup({type:'navigation',generation:startup.generation+1});syncSceneTimers();}
     if(loginEntryPath(url,config.serverOrigin)){loginPresentation=true;layout();}
@@ -566,9 +597,9 @@ else{
     reconnect=()=>{};prepareLogin=()=>{throw Error('DESKTOP_LOGIN_DOCUMENT_GONE');};connectLogin=()=>{throw Error('DESKTOP_LOGIN_DOCUMENT_GONE');};if(quitting)setImmediate(()=>window?.close());});
   const shortcut=(event:Electron.Event,input:Electron.Input)=>{
     if(input.type!=='keyDown')return;
-    if(input.alt&&input.key.toLowerCase()==='m'){event.preventDefault();openMenu();return;}
-    if(input.key==='F5'||input.control&&!input.alt&&input.key.toLowerCase()==='r'){event.preventDefault();reload();return;}
-    if(input.control&&!input.alt&&['+','=','-','0'].includes(input.key)){event.preventDefault();zoom(input.key==='0'?null:input.key==='-'?-.5:.5);}
+    if(input.alt&&input.key.toLowerCase()==='m'){event.preventDefault();toggleMenu();return;}
+    if(input.key==='F5'||input.control&&!input.alt&&input.key.toLowerCase()==='r'){event.preventDefault();closeMenu();reload();return;}
+    if(input.control&&!input.alt&&['+','=','-','0'].includes(input.key)){event.preventDefault();closeMenu();zoom(input.key==='0'?null:input.key==='-'?-.5:.5);}
   };
   page.on('before-input-event',(event,input)=>{if(startupView){event.preventDefault();focusContent();return;}shortcut(event,input);});
   page.on('before-mouse-event',event=>{if(startupView)event.preventDefault();});
@@ -576,14 +607,15 @@ else{
   window.webContents.on('before-input-event',shortcut);loginChromePage.on('before-input-event',shortcut);startupPage.on('before-input-event',shortcut);
   window.on('close',event=>{if(!quitting){event.preventDefault();window?.hide();sendState();}});
   window.on('closed',()=>{stopSceneTimers();if(releaseTimer)clearTimeout(releaseTimer);if(!page.isDestroyed())page.close();if(!loginChromePage.isDestroyed())loginChromePage.close();if(!startupPage.isDestroyed())startupPage.close();startupView=null;content=null;loginChrome=null;window=null;clearNotices();powerMonitor.removeListener('resume',checkConnection);powerMonitor.removeListener('unlock-screen',checkConnection);powerMonitor.removeListener('resume',renewAfterIdle);powerMonitor.removeListener('unlock-screen',renewAfterIdle);powerMonitor.removeListener('lock-screen',onLock);powerMonitor.removeListener('unlock-screen',onUnlock);powerMonitor.removeListener('suspend',onSuspend);powerMonitor.removeListener('resume',onResume);});
+  const dismissMenu=()=>closeMenu(false);
+  window.on('blur',dismissMenu);window.on('hide',dismissMenu);window.on('minimize',dismissMenu);
   window.on('show',sendState);window.on('hide',sendState);window.on('minimize',sendState);window.on('restore',sendState);window.on('focus',sendState);window.on('blur',sendState);
   window.on('show',nativeActivity);window.on('hide',nativeActivity);window.on('minimize',nativeActivity);window.on('restore',nativeActivity);
   window.on('focus',nativeActivity);window.on('blur',nativeActivity);
   window.on('maximize',sendState);window.on('unmaximize',sendState);
-  const powerChanged=()=>{revision++;clearNotices();nativeActivity();sendState();};
+  const powerChanged=()=>{if(locked||suspended)dismissMenu();revision++;clearNotices();nativeActivity();sendState();};
   const onLock=()=>{locked=true;powerChanged();},onUnlock=()=>{locked=false;powerChanged();},onSuspend=()=>{suspended=true;powerChanged();},onResume=()=>{suspended=false;powerChanged();};
   powerMonitor.on('lock-screen',onLock);powerMonitor.on('unlock-screen',onUnlock);powerMonitor.on('suspend',onSuspend);powerMonitor.on('resume',onResume);
-  buildMenu=()=>{applicationMenu=Menu.buildFromTemplate([{label:'重新连接 / 登录',click:()=>login()},{label:'使用官方登录页',click:()=>login(OFFICIAL_LOGIN_PATH)},{label:'刷新工作台',accelerator:'Ctrl+R',click:reload},{type:'separator'},{label:'编辑',submenu:[{label:'撤销',click:()=>edit('undo')},{label:'重做',click:()=>edit('redo')},{type:'separator'},{label:'剪切',click:()=>edit('cut')},{label:'复制',click:()=>edit('copy')},{label:'粘贴',click:()=>edit('paste')},{label:'全选',click:()=>edit('selectAll')}]},{label:'页面缩放',submenu:[{label:'放大',accelerator:'Ctrl+=',click:()=>zoom(.5)},{label:'缩小',accelerator:'Ctrl+-',click:()=>zoom(-.5)},{label:'恢复默认大小',accelerator:'Ctrl+0',click:()=>zoom(null)}]},{type:'separator'},{label:'医小修 '+app.getVersion(),enabled:false},...updateMenu(),{label:'退出应用',click:requestQuit}]);};
   if(config.testUpdatePublicKey){
     const isolated=session.fromPartition('desktop-updates',{cache:false});
     updates=createUpdates({current:app.getVersion(),origin:config.serverOrigin,key:config.testUpdatePublicKey,
@@ -595,6 +627,7 @@ else{
         if(!window||quitting)return;
 
         if(wasVisible!==!!offeredVersion()){layout();sendState();}
+        else if(menuOpen)sendControlsState();
       },
     });
     let last=0,online=net.isOnline();
@@ -609,7 +642,6 @@ else{
     powerMonitor.on('resume',tick);
     window.once('closed',()=>{clearInterval(timer);clearTimeout(first);powerMonitor.removeListener('resume',tick);updates?.close();});
   }
-  buildMenu();
   tray=new Tray(path.join(directory,shell.trayIcon));tray.setToolTip('医小修工作台');tray.on('double-click',show);refreshTray();
   void window.loadFile(path.join(directory,'chrome.html')).catch(()=>{});
   // Initialize only an empty owned target before applying the private presentation preference.

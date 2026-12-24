@@ -308,6 +308,9 @@ test('native startup gates real playback, isolates input, preserves prepared fra
     assert.ok(Date.now()-compatibilityStarted<3000,'an old server gets the 1 second compatibility path rather than the retired 8 second wait');
     assert.match(legacy.diagnostics(),/compatibility-dom-ready-only/u,'DOM-only compatibility remains distinguishable from explicit prepared');
     assert.equal(await legacy.command('login-chrome-evaluate','!document.querySelector("[data-compatibility-notice]").hidden&&!document.getElementById("menu").hidden'),true,'a DOM-only compatibility handoff retains a visible explanation and native recovery menu');
+    await legacy.command('login-chrome-evaluate','window.desktopChrome.command("menu")');
+    assert.equal(await legacy.command('login-chrome-evaluate','document.getElementById("menuOfficial").checkVisibility()'),true,'compatibility login retains its emergency entry');
+    await legacy.command('login-chrome-evaluate','window.desktopChrome.command("menuDismiss")');
     assert.equal((await legacy.command('state') as {viewVisible:boolean}).viewVisible,true,'the old-server combination has a bounded compatibility path');
     await finish();
 
@@ -574,6 +577,12 @@ test('real Electron navigation recovers offline/crashes and keeps authentication
     embeddedRecovery=false;await command('navigate',origin+'/workbench/app/');await wait('document.body?.innerText.includes("可用管理端")');
     assert.equal((await command('state') as {viewBounds:{y:number}}).viewBounds.y,40,'business navigation restores the original titlebar');
     assert.equal(await command('chrome-evaluate','document.getElementById("menu").getBoundingClientRect().width>0'),true,'the real business document restores its normal local menu');
+    await command('chrome-evaluate','window.desktopChrome.command("menu")');
+    await waitChrome('document.getElementById("menu").getAttribute("aria-expanded")==="true"');
+    assert.deepEqual(await command('login-chrome-evaluate','Array.from(document.querySelectorAll("#moreMenu button")).filter(b=>b.checkVisibility()).map(b=>b.id)'),['menuLogin','menuQuit'],'standard title bar without updates');
+    await command('login-chrome-evaluate','window.desktopChrome.command("menuDismiss")');
+    await waitChrome('document.getElementById("menu").getAttribute("aria-expanded")==="false"');
+    assert.equal((await command('state') as {loginControlsVisible:boolean}).loginControlsVisible,false);
     await command('navigate',origin+'/workbench/app/');await wait('typeof window.workbenchDesktop==="object"');
     assert.equal(await command('evaluate','typeof window.workbenchLogin'),'undefined','business documents do not receive the login quit bridge');
     await command('offline');await command('navigate',origin+'/workbench/app/items/ticket/11111111-1111-4111-8111-111111111111');
@@ -696,7 +705,8 @@ test('native update pill waits for signed download and respects both exit guards
   const spki=createHash('sha256').update(createPublicKey(cert).export({type:'spki',format:'der'})).digest('base64');
   const keys=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
   const pub=keys.publicKey.export({type:'spki',format:'der'}).toString('base64');
-  const file='Yixiaoxiu-Workbench-0.1.22-x64-Setup.exe',fake=Buffer.from('not an executable');
+  const file='Yixiaoxiu-Workbench-0.1.22-x64-Setup.exe',fake=Buffer.alloc(100_000,0x61);
+  let advance:(percent:number)=>void=()=>{throw Error('DOWNLOAD_NOT_STARTED');};
   const marker=path.join(root,'.local/electron/temp',run,'relaunch.json');
   let origin='',downloads=0,checks=0,leaked=false;
   const server=createServer({key,cert},(req,res)=>{
@@ -707,7 +717,17 @@ test('native update pill waits for signed download and respects both exit guards
         const data=Buffer.from(JSON.stringify({channel:'yixiaoxiu-windows-x64-test-v1',origin,version:'0.1.22',bytes:fake.length,sha256:createHash('sha256').update(fake).digest('hex')}));
         res.end(JSON.stringify({payload:data.toString('base64'),signature:sign('sha256',data,{key:keys.privateKey,dsaEncoding:'ieee-p1363'}).toString('base64')}));return;
       }
-      if(req.url==='/desktop-updates/'+file){downloads++;res.end(fake);return;}
+      if(req.url==='/desktop-updates/'+file){
+        downloads++;
+        res.writeHead(200,{'content-length':fake.length,'content-type':'application/octet-stream'});
+        let offset=0;
+        advance=percent=>{
+          const end=percent*1000;
+          res.write(fake.subarray(offset,end));offset=end;
+          if(percent===100)res.end();
+        };
+        advance(8);return;
+      }
       res.writeHead(404);res.end();return;
     }
     if(req.url!=='/workbench/app/'){res.writeHead(302,{location:'/workbench/app/'});res.end();return;}
@@ -727,6 +747,33 @@ test('native update pill waits for signed download and respects both exit guards
       throw Error(reason+' checks='+checks+' downloads='+downloads);
     };
     await f.waitReleased();
+    const open='document.getElementById("menu").click()';
+    const shown='document.getElementById("moreMenu").checkVisibility()';
+    const rejected=(command:string)=>'window.desktopChrome.command("'+command+'").then(()=>false,()=>true)';
+    await waitFor(async()=>downloads===1,'No download');
+    assert.equal(await local(rejected('menuQuit')),true,'closed menu rejects actions');
+    await local(open);
+    const progress=async(percent:number)=>{
+      await waitFor(async()=>await local(shown+' && document.getElementById("menuStatus").innerText==="正在下载更新 '+percent+'%"')===true,'Menu progress '+percent);
+      assert.equal(await local('document.getElementById("menu").getAttribute("aria-expanded")'), 'true');
+      assert.equal(await local('document.getElementById("menuInstall").checkVisibility()'),false);
+    };
+    await progress(8);
+    assert.deepEqual(await local('Array.from(document.querySelectorAll("#moreMenu button")).filter(b=>b.checkVisibility()).map(b=>b.textContent)'),['重新连接 / 登录','退出应用']);
+    assert.equal(await local(rejected('menuOfficial')),true,'official login is only available for login recovery');
+    assert.equal(await local(rejected('menuInstall')),true,'busy menu cannot install');
+    assert.equal(await f.command('chrome-evaluate',rejected('menuQuit')),true,'the underlying title bar cannot issue menu actions');
+    await local('window.openStatus=document.getElementById("menuStatus");document.dispatchEvent(new KeyboardEvent("keydown",{key:"Home"}))');
+    for(const percent of [41,89]){
+      advance(percent);await progress(percent);
+      assert.equal(await local('window.openStatus===document.getElementById("menuStatus")&&document.activeElement.id==="menuLogin"'),true,'progress preserves the same row and keyboard focus');
+    }
+    advance(100);
+    await waitFor(async()=>await local(shown+' && document.getElementById("menuInstall").innerText==="重启以更新至 0.1.22"')===true,'Menu did not become ready');
+    assert.equal(await local(rejected('menuCheck')),true,'stale check cannot install');
+    assert.ok(!existsSync(marker));
+    await local('document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape"}))');
+    await waitFor(async()=>await local('!'+shown+' && innerWidth===308')===true,'Escape restores the header bounds');
     await waitFor(async()=>await local('!'+pill+'.hidden')===true,'No pill');
     assert.equal(await local(pill+'.getBoundingClientRect().width'),112);
     assert.deepEqual(await local('[getComputedStyle('+pill+').backgroundColor,getComputedStyle('+pill+').color]'),['rgb(135, 56, 245)','rgb(255, 255, 255)']);
@@ -735,11 +782,22 @@ test('native update pill waits for signed download and respects both exit guards
     assert.equal(await local('Array.from(document.querySelectorAll(".window-actions button")).every(b=>b.checkVisibility()&&b.getBoundingClientRect().left>=0&&b.getBoundingClientRect().right<=innerWidth)'),true);
     await f.command('resize',JSON.stringify([900,650]));
     await waitFor(async()=>await local(pill+'.hidden && innerWidth===188')===true,'Narrow controls');
+    await local(open);
+    await waitFor(async()=>await local(shown+' && document.getElementById("menuInstall").checkVisibility()')===true,'Narrow update menu unavailable');
+    await f.command('click',JSON.stringify({x:200,y:160}));
+    await waitFor(async()=>await local('!'+shown+' && innerWidth===188')===true,'Outside click failed to close menu');
     await f.command('resize',JSON.stringify([1440,960]));
     await waitFor(async()=>await local('!'+pill+'.hidden && innerWidth===308')===true,'Restored controls');
     assert.equal(downloads,1);assert.equal(leaked,false);
     const context=(blocked:boolean)=>f.command('evaluate','window.workbenchDesktop.updateContext('+JSON.stringify({epoch:'11111111-1111-4111-8111-111111111111',blocked,live:false,remindersAvailable:false})+')');
     const dialogs=async()=>Number((await f.command('state') as {dialogs:number}).dialogs);
+    await context(true);
+    const beforeMenu=await dialogs();
+    await local(open);
+    await waitFor(async()=>await local(shown)===true,'Cannot reopen menu');
+    await local('document.getElementById("menuInstall").click()');
+    await waitFor(async()=>await dialogs()>beforeMenu,'Menu install did not guard the draft');
+    assert.equal(checks,1);assert.ok(!existsSync(marker));
     const initial=await dialogs();
     await context(true);await local(pill+'.click()');
     await waitFor(async()=>await dialogs()>initial,'Draft was not protected');

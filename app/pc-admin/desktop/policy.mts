@@ -1,3 +1,5 @@
+import type {UpdateStatus} from './updates.mjs';
+
 export interface DesktopState {
   version:1; visible:boolean; focused:boolean; locked:boolean; suspended:boolean;
   remindersEnabled:boolean; revision:number;
@@ -11,12 +13,14 @@ export function shellIdentity(packaged:boolean){
   return {appId:packaged?id:id+'.development',windowIcon:'icon.ico',trayIcon:'tray.ico'} as const;
 }
 export const HEADER_CONTROLS={width:188,height:64} as const;
-export type ChromeAction='installUpdate'|'menu'|'minimize'|'maximize'|'close'|'reconnect';
+const chromeActions=['installUpdate','menu','minimize','maximize','close','reconnect',
+  'menuDismiss','menuLogin','menuOfficial','menuCheck','menuInstall','menuQuit'] as const;
+export type ChromeAction=typeof chromeActions[number];
 export type RecoveryState='offline'|'unavailable'|'reconnecting'|'failed'|null;
-export interface ChromeState {updateVersion?:string;integrated:boolean;maximized:boolean;focused:boolean;menuOpen:boolean;appVersion:string;booting:boolean;recovery:RecoveryState;loginExpired:boolean;loginCompatibility:boolean;reducedMotion:boolean}
+export interface ChromeState {updateVersion?:string;integrated:boolean;maximized:boolean;focused:boolean;menuOpen:boolean;menuUpdate?:UpdateStatus;appVersion:string;booting:boolean;recovery:RecoveryState;loginExpired:boolean;loginCompatibility:boolean;reducedMotion:boolean}
 export interface ChromeBridge {state():Promise<ChromeState>;command(action:ChromeAction):Promise<void>;onState(callback:(state:ChromeState)=>void):()=>void}
 export function readChromeAction(value:unknown):ChromeAction {
-  if(value==='installUpdate'||value==='menu'||value==='minimize'||value==='maximize'||value==='close'||value==='reconnect')return value;
+  for(const action of chromeActions)if(value===action)return action;
   throw Error('DESKTOP_CHROME_ACTION_INVALID');
 }
 export interface DesktopContext {epoch:string|null;blocked:boolean;live:boolean;remindersAvailable:boolean}
