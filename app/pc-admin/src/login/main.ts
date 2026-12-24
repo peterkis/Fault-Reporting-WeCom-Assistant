@@ -18,7 +18,7 @@ const frontHint=document.getElementById('login-gesture');
 const stage=document.getElementById('lanyard-stage');
 const viewButton=document.getElementById('switch-login-view');
 const moreButton=document.getElementById('login-more');
-installTextTips({delay:()=>400});
+installTextTips();
 const moreIcon=document.getElementById('login-more-icon');
 const options=document.getElementById('login-options-menu');
 const quitButton=document.getElementById('quit-desktop');

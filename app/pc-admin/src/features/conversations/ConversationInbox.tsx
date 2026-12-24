@@ -249,7 +249,7 @@ function ChatConversation({principal,id,now,onBlockedChange,onContactChange}:{pr
         aria-label="从这条消息拆分主题" title="从这条消息拆分主题" isDisabled={splitting||result.isPlaceholderData}
         onClick={()=>{setSplitError('');setSplit({item,nonce:crypto.randomUUID()});}}><Scissors aria-hidden="true" size={14}/></HButton>:null}
       {selectedSplit?.item_id===item.item_id?<div className="inbox-split-confirm" role="group" aria-label="确认拆分主题">
-        <span>从这条消息起划为新主题，直到下一条分隔线。团队可见，工单不变。新主题可由 Bot 应答，人工可再次接管。</span>
+        <span>从这条消息起划为新主题，直到下一条分隔线。团队可见，工单不变。新主题可恢复自动回复，人工可再次接管。</span>
         <HButton tone="ghost" isDisabled={splitting} onClick={()=>{setSplit(null);setSplitError('');}}>取消</HButton>
         <HButton tone="primary" isDisabled={splitting} onClick={()=>void confirmSplit()}>{splitting?'正在拆分…':'确认拆分'}</HButton>
       </div>:null}

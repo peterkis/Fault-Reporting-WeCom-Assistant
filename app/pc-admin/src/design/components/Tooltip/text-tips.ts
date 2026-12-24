@@ -1,8 +1,9 @@
+import {motionToken} from '../../motion/tokens';
 import './tooltip.css';
 
 // One surface per document. Cards and virtual rows need no additional wrappers,
 // subscriptions or tab stops, and the top layer escapes scroll containers.
-export function installTextTips(options:{delay:()=>number;opened?:()=>void;closed?:()=>void}){
+export function installTextTips(options:{warm?:()=>boolean;opened?:()=>void;closed?:()=>void}={}){
   const lifecycle=new AbortController();
   const events={capture:true,signal:lifecycle.signal};
   const tip=document.createElement('div');
@@ -73,7 +74,7 @@ export function installTextTips(options:{delay:()=>number;opened?:()=>void;close
     dismiss();
     anchor=node;
     focusTarget=keyboard?target:null;
-    timer=window.setTimeout(()=>show(node),options.delay());
+    timer=window.setTimeout(()=>show(node),options.warm?.()?0:motionToken('--delay-tooltip'));
   }
   // A stretched link covers the row with ::after. Read the field underneath
   // without changing the link's hit area or intercepting its click.
