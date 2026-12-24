@@ -11,7 +11,9 @@
 .ds-detail-body-live {display: flex; flex-direction: column; flex: 1; min-height: 0;}
 .ds-detail-body-exit {background: var(--bg-canvas); position: absolute; inset: 0; z-index: 1; display: flex; flex-direction: column; overflow: hidden; pointer-events: none;}
 .ds-detail .detail-navigation {min-width: 0; padding: var(--space-1-5) var(--space-4); gap: var(--space-2);}
-.ds-detail .detail-breadcrumb {min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;}
+.ds-detail .detail-breadcrumb {min-width: 0; white-space: nowrap;}
+/* Truncate just the number so the copy shortcut can open below the toolbar. */
+.ds-detail .detail-breadcrumb > .breadcrumb-slash + span {overflow: hidden; text-overflow: ellipsis;}
 .ds-detail .detail-toolbar-actions {margin-left: auto; flex: none; gap: var(--space-1);}
 .ds-detail .detail-toolbar-actions .icon-button {width: var(--control-h-md); min-height: var(--control-h-md); padding: 0; border-color: transparent; background: transparent; color: var(--text-secondary);}
 .ds-detail .detail-toolbar-actions .icon-button:hover:not(:disabled) {background: var(--bg-hover);}

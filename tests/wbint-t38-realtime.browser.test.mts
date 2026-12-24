@@ -96,7 +96,7 @@ test('navigation retains cards and resolved reporter profiles during refresh, th
       for(let turn=0;turn<2;turn++){
         await browser.evaluate('document.querySelector("[data-action=open-conversations]").click()');
         await browser.waitFor('location.pathname.endsWith("/conversations")');
-        await browser.evaluate('window.__holdBoard=true;document.querySelector("a[title=工作台]").click()');
+        await browser.evaluate('window.__holdBoard=true;document.querySelector("a[data-tip=工作台]").click()');
         await browser.waitFor('window.__heldBoard.length>0');
         await browser.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
         assert.deepEqual(await browser.evaluate(snapshot),before);

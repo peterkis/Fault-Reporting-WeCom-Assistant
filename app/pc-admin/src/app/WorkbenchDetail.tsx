@@ -84,8 +84,8 @@ function DetailProperties({detail,principal}:{detail:WorkbenchDetail;principal:P
   // other contact. Review/intake items do not perform this lookup at all.
   const missing=[!name?'报修人姓名':null,!department?'报修部门':null,!item.location?'位置':null].filter(Boolean);
   return <PropertyList aria-label="事项信息" header={<span className="sr-only"><Status item={item}/></span>}>
-    <div className="property-field" hidden={!name}><dt><UserRound size={17}/>报修人</dt><dd title={profileTitle}><Owner name={name??null}/></dd></div>
-    <div className="property-field" hidden={!department}><dt><Building2 size={17}/>报修部门</dt><dd title={profileTitle}>{department}{profile.data?.current?<small>（当前资料）</small>:null}</dd></div>
+    <div className="property-field" hidden={!name}><dt><UserRound size={17}/>报修人</dt><dd data-tip={profileTitle}><Owner name={name??null}/></dd></div>
+    <div className="property-field" hidden={!department}><dt><Building2 size={17}/>报修部门</dt><dd data-tip={profileTitle}>{department}{profile.data?.current?<small>（当前资料）</small>:null}</dd></div>
     <div className="property-field"><dt><Headset size={17}/>处理人</dt><dd>{detail.responsibility.ticket_assignee_name?<PersonHoverCard name={detail.responsibility.ticket_assignee_name}><Owner name={detail.responsibility.ticket_assignee_name}/></PersonHoverCard>:<Owner name={null}/>}</dd></div>
     <div className="property-field"><dt><Radio size={17}/>来源</dt><dd><span className="detail-source-tag">{item.source_label}</span></dd></div>
     {item.location?<div className="property-field"><dt><MapPin size={17}/>位置</dt><dd>{item.location}</dd></div>:null}
@@ -298,10 +298,10 @@ function WorkbenchDetailSurface(props:DetailProps){
   // Keep the overlay & toolbar persistent across prev/next while each requested item owns fresh controllers.
   const surface=<DisabledReasonContext.Provider value={pendingOperation?readOnlyCopy('pending').reason:null}>
     <div className="detail-navigation" data-toast-avoid="top" ref={navRef}>
-      <div className="detail-breadcrumb" title={displayTitle}><Ticket size={17}/><span>{displayKind==='ticket'?'工单':'事项'}</span><span className="breadcrumb-slash">/</span><span>{displayNumber??'读取中'}</span><span className="ds-detail-toolbar-slot" ref={setBreadcrumbSlot}/></div>
+      <div className="detail-breadcrumb" data-tip={displayTitle}><Ticket size={17}/><span>{displayKind==='ticket'?'工单':'事项'}</span><span className="breadcrumb-slash">/</span><span>{displayNumber??'读取中'}</span><span className="ds-detail-toolbar-slot" ref={setBreadcrumbSlot}/></div>
       <div className="detail-toolbar-actions">
         <span className="ds-presence-capsule-slot" ref={setPresenceTarget}/>
-        {!props.fullPage?<><HButton {...prevIntent} className="icon-button detail-previous" aria-label="上一项" title="上一项（已加载范围）" isDisabled={!previous||dismissBlocked} onClick={()=>move('prev')} tone="ghost"><ChevronUp size={17}/></HButton><span className="ds-detail-position" aria-label="已加载范围中的位置">{index>=0?index+1:'—'} / {props.items.length}</span><HButton {...nextIntent} className="icon-button detail-next" aria-label="下一项" title="下一项（已加载范围）" isDisabled={!next||dismissBlocked} onClick={()=>move('next')} tone="ghost"><ChevronDown size={17}/></HButton><span className="ds-detail-toolbar-divider" aria-hidden="true"/><Link className="icon-button" aria-label="展开完整页面" title="展开完整页面" onClick={event=>{if(dismissBlocked)event.preventDefault();}} to={location.pathname+'?'+pageParams} state={location.state} replace><ArrowUpRight size={18}/></Link></>:null}
+        {!props.fullPage?<><HButton {...prevIntent} className="icon-button detail-previous" aria-label="上一项" title="上一项（已加载范围）" isDisabled={!previous||dismissBlocked} onClick={()=>move('prev')} tone="ghost"><ChevronUp size={17}/></HButton><span className="ds-detail-position" aria-label="已加载范围中的位置">{index>=0?index+1:'—'} / {props.items.length}</span><HButton {...nextIntent} className="icon-button detail-next" aria-label="下一项" title="下一项（已加载范围）" isDisabled={!next||dismissBlocked} onClick={()=>move('next')} tone="ghost"><ChevronDown size={17}/></HButton><span className="ds-detail-toolbar-divider" aria-hidden="true"/><Link className="icon-button" aria-label="展开完整页面" data-tip="展开完整页面" onClick={event=>{if(dismissBlocked)event.preventDefault();}} to={location.pathname+'?'+pageParams} state={location.state} replace><ArrowUpRight size={18}/></Link></>:null}
         <span className="ds-detail-toolbar-slot" ref={setToolbarActionsSlot}/>
         <HButton className="icon-button" aria-label="关闭详情" title="返回工作台" isDisabled={dismissBlocked} onClick={close} tone="ghost">{props.fullPage?<ArrowLeft size={18}/>:<X size={18}/>}</HButton>
       </div>

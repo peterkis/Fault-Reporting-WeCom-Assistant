@@ -29,7 +29,7 @@ export function ClosureSearchField({query,selected,items,busy,disabled,message,o
  return <div className="ds-closure-search">
   <span id={labelId} className="ds-closure-search-label">关联原单<span className="ds-closure-optional">（选填）</span></span>
   {selected?<div className="ds-closure-combobox is-selected" data-closure-selected={selected.number}>
-   <Ticket aria-hidden="true"/><span className="ds-closure-number">{selected.number}</span>{selected.title?<span className="ds-closure-selected-title" title={selected.title}>{selected.title}</span>:null}
+   <Ticket aria-hidden="true"/><span className="ds-closure-number">{selected.number}</span>{selected.title?<span className="ds-closure-selected-title" data-tip={selected.title}>{selected.title}</span>:null}
    <span className="sr-only">已关联 {selected.number}</span>
    <Button tone="ghost" isIconOnly className="ds-closure-clear" aria-label="清除关联" isDisabled={disabled} onPress={()=>onSelect(null)}><X aria-hidden="true"/></Button>
   </div>:<div className="ds-closure-combobox">
@@ -39,7 +39,7 @@ export function ClosureSearchField({query,selected,items,busy,disabled,message,o
   </div>}
   {panel.present?<ul {...panel.attributes} className="ds-closure-search-results" id={listId} role="listbox" aria-label="可见原单搜索结果">
    {items.length?items.map((item,index)=>{const stage=stagePresentation[item.column];return <li key={item.id} id={listId+'-'+index} role="option" aria-selected={index===current} data-active={index===current||undefined} className="ds-closure-search-option" onMouseDown={event=>event.preventDefault()} onMouseEnter={()=>setActive(index)} onClick={()=>{if(!disabled)onSelect(item);}}>
-    <TicketCategoryTile service={item.service}/><span className="ds-closure-number">{item.number}</span><span className="ds-closure-option-title" title={item.title}>{item.title}</span><Tag tone={stage.tone} className="ds-closure-option-stage">{stage.label}</Tag>
+    <TicketCategoryTile service={item.service}/><span className="ds-closure-number">{item.number}</span><span className="ds-closure-option-title" data-tip={item.title}>{item.title}</span><Tag tone={stage.tone} className="ds-closure-option-stage">{stage.label}</Tag>
    </li>;}):<li className="ds-closure-search-empty" role="presentation">{message}</li>}
   </ul>:null}
   {busy?<DetailLoading inline label="正在查找原单…"/>:null}

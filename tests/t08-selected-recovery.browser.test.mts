@@ -127,7 +127,7 @@ for(const temporary of [false,true])test(temporary
     const renderedVersion=await browser.evaluate(`document.querySelector('[data-session-choice="${sessionId}"]')?.dataset.sessionRowVersion`);assert.equal(renderedVersion,String(sessionVersion));
     // Codex review: without the session number in the text, each choice still names itself 「会话尾号 XXXXXX · 沟通人」 (a stable suffix of its number) and keeps the
     // session number in its hover title, so two choices with the same colleague stay distinguishable.
-    const choice=await browser.evaluate(`(row=>({text:row?.innerText.replace(/\\s+/g,' ')??'',title:row?.title??''}))(document.querySelector('[data-session-choice="${sessionId}"]')?.closest('li'))`) as {text:string;title:string};
+    const choice=await browser.evaluate(`(row=>({text:row?.innerText.replace(/\\s+/g,' ')??'',title:row?.dataset.tip??''}))(document.querySelector('[data-session-choice="${sessionId}"]')?.closest('li'))`) as {text:string;title:string};
     assert.match(choice.text,/^会话尾号 [0-9A-F]{8,} · \S/u,'the choice names its stable session code and colleague '+JSON.stringify(choice));assert.ok(sessionId.replaceAll('-','').toUpperCase().endsWith(/^会话尾号 ([0-9A-F]+)/u.exec(choice.text)?.[1]??'#'),'the code is the session number\'s own suffix '+JSON.stringify(choice));
     // Codex review: keyboard and touch users can show the full session number without hovering.
     await browser.evaluate(`document.querySelector('[data-session-choice="${sessionId}"]').closest('ul').previousElementSibling.click()`);

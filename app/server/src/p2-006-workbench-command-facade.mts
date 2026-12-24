@@ -9,7 +9,7 @@ export interface WorkbenchCommandBody {
   client_command_id?: unknown; expected_row_version?: unknown; expected_cursor_row_version?: unknown; last_read_sequence?: unknown; reason_code?: unknown; force?: unknown;
   follow_up_target?:unknown; target_principal_id?: unknown; handoff_id?: unknown; message_type?: unknown; text?: unknown; reply_to_item_id?: unknown;
 }
-export interface WorkbenchCommandInput { authContext: unknown; sessionId: string; body: WorkbenchCommandBody }
+export interface WorkbenchCommandInput { teamTopic?:string; authContext: unknown; sessionId: string; body: WorkbenchCommandBody }
 type ControlType = 'REQUEST_HANDOFF' | 'TAKEOVER' | 'TRANSFER' | 'RELEASE' | 'CANCEL_HANDOFF' | 'ADVANCE_READ_CURSOR';
 type ControlPort = Pick<ReturnType<typeof createConversationControlService>, 'requestHandoff' | 'takeoverSession' | 'transferAssignment' | 'releaseAssignment' | 'cancelHandoff' | 'advanceReadCursor'>;
 type CommunicationPort = Pick<ReturnType<typeof createCommunicationService>, 'commitExternalMessage' | 'commitInternalNote'>;
@@ -18,6 +18,7 @@ type Authorizer = Pick<WorkbenchAuthorizationAdapter, 'resolvePrincipal' | 'auth
 export interface WorkbenchFacadeOptions { controlService?: ControlPort; communicationService?: CommunicationPort; deliveryControl?: DeliveryPort; authorize?: Authorizer; enabled?: boolean; now?: () => Date }
 type FailureObservation = { ok?: unknown; error?: { code?: string } } | null | undefined;
 
+import {TEAM_SCOPE} from './conversation-topic-scope.mjs';
 import {CommunicationError,COMMUNICATION_ERROR_CODES,normalizeSupplementReplyTarget} from './p2-004-communication-core.mjs';
 import { WORKBENCH_ERROR_CODES, WorkbenchError } from './p2-006-workbench-query.mjs';
 import { formatEpochMsToShanghaiLocal } from './platform/time-contract.mjs';
@@ -72,7 +73,7 @@ export function createConversationWorkbenchCommandFacade({ controlService, commu
     return value;
   }
 
-  async function control({ authContext, sessionId, commandType, body }: WorkbenchCommandInput & { commandType: ControlType }) {
+  async function control({ authContext, sessionId, commandType, body, teamTopic }: WorkbenchCommandInput & { commandType: ControlType }) {
     guard();
     const actor = await principal(authContext);
     const id = uuid(sessionId);
@@ -81,13 +82,13 @@ export function createConversationWorkbenchCommandFacade({ controlService, commu
     const force = body.force === true;
     if(force&&commandType==='TRANSFER'&&typeof body.reason_code!=='string')invalid();
     const authorizationAction = force && commandType === 'TRANSFER' ? 'FORCE_TRANSFER' : action;
-    if (!await (authorize as Authorizer).authorizeSession({ principal: actor, sessionId: id, action: authorizationAction })) {
+    if (!await (authorize as Authorizer).authorizeSession({ principal: actor, sessionId: id, action: teamTopic?'VIEW':authorizationAction })) {
       throw new WorkbenchError(WORKBENCH_ERROR_CODES.notFound, 404);
     }
     const common = {
       command_type: commandType, session_id: id, client_command_id: uuid(body.client_command_id),
-      idempotency_scope: `WORKBENCH_${commandType}`, actor_principal_id: actor.principal_id,
-      reason_code: code(body.reason_code, `WORKBENCH_${commandType}`),
+      idempotency_scope: teamTopic?TEAM_SCOPE:`WORKBENCH_${commandType}`, actor_principal_id: actor.principal_id,
+      reason_code: teamTopic??code(body.reason_code, `WORKBENCH_${commandType}`),
     };
     let result;
     if (commandType === 'ADVANCE_READ_CURSOR') {
@@ -118,15 +119,15 @@ export function createConversationWorkbenchCommandFacade({ controlService, commu
     return mapPortFailure(result);
   }
 
-  async function reply({ authContext, sessionId, body }: WorkbenchCommandInput) {
+  async function reply({ authContext, sessionId, body, teamTopic }: WorkbenchCommandInput) {
     guard();
     const actor = await principal(authContext);
     const id = uuid(sessionId);
-    if (!await (authorize as Authorizer).authorizeSession({ principal: actor, sessionId: id, action: 'REPLY' })) {
+    if (!await (authorize as Authorizer).authorizeSession({ principal: actor, sessionId: id, action: teamTopic?'VIEW':'REPLY' })) {
       throw new WorkbenchError(WORKBENCH_ERROR_CODES.notFound, 404);
     }
     const result = await (communicationService as CommunicationPort).commitExternalMessage({
-      actor: Object.freeze({ principal_id: actor.principal_id, admin_override: (authorize as Authorizer).isAdmin(actor) }),
+      actor: Object.freeze({ principal_id: actor.principal_id,...(teamTopic?{teamTopic}:{}), admin_override: (authorize as Authorizer).isAdmin(actor) }),
       command: {
         session_id: id, expected_row_version: version(body.expected_row_version), sender_kind: 'AGENT',
         ...(body.follow_up_target===undefined?{}:{follow_up_target:supplementReplyTarget(body.follow_up_target)}),
@@ -139,15 +140,15 @@ export function createConversationWorkbenchCommandFacade({ controlService, commu
     return mapPortFailure(result);
   }
 
-  async function internalNote({ authContext, sessionId, body }: WorkbenchCommandInput) {
+  async function internalNote({ authContext, sessionId, body, teamTopic }: WorkbenchCommandInput) {
     guard();
     const actor = await principal(authContext);
     const id = uuid(sessionId);
-    if (!await (authorize as Authorizer).authorizeSession({ principal: actor, sessionId: id, action: 'INTERNAL_NOTE' })) {
+    if (!await (authorize as Authorizer).authorizeSession({ principal: actor, sessionId: id, action: teamTopic?'VIEW':'INTERNAL_NOTE' })) {
       throw new WorkbenchError(WORKBENCH_ERROR_CODES.notFound, 404);
     }
     const result = await (communicationService as CommunicationPort).commitInternalNote({
-      actor: Object.freeze({ principal_id: actor.principal_id, admin_override: (authorize as Authorizer).isAdmin(actor) }),
+      actor: Object.freeze({ principal_id: actor.principal_id,...(teamTopic?{teamTopic}:{}), admin_override: (authorize as Authorizer).isAdmin(actor) }),
       command: {
         session_id: id, expected_row_version: version(body.expected_row_version), sender_kind: 'AGENT',
         client_command_id: uuid(body.client_command_id), text: text(body.text), reply_to_item_id: null,

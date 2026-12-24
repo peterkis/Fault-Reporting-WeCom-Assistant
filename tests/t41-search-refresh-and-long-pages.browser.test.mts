@@ -57,7 +57,7 @@ for(const scenario of ['short-with-T38','unicode128'] as const)test('T41 real pr
    seen.length=0;
    await browser.evaluate('(()=>{const input=document.querySelector("form[aria-label=\\"搜索全部获权事项\\"] input[name=q]");Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(input,'+JSON.stringify(q)+');input.dispatchEvent(new Event("input",{bubbles:true}));})()');
    await browser.evaluate('document.querySelector("form[aria-label=\\"搜索全部获权事项\\"]").requestSubmit()');
-   await browser.waitFor('new URL(location.href).searchParams.get("q")==='+JSON.stringify(q)+'&&document.querySelector(".board-column.pending .ds-column-footer")?.title==="已加载 50 项"');
+   await browser.waitFor('new URL(location.href).searchParams.get("q")==='+JSON.stringify(q)+'&&document.querySelector(".board-column.pending .ds-column-footer")?.dataset.tip==="已加载 50 项"');
    await clickWorkbenchControl(browser,'button[data-action=expand-column][aria-controls=cards-pending]');
    await browser.waitFor('document.querySelectorAll("article[data-kind=ticket]").length===50');
    const pendingColumn='.board-column.pending',loadMore=pendingColumn+' button.load-more:not(:disabled)';

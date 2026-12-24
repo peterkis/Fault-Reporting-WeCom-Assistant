@@ -534,3 +534,88 @@ test('contact history spans channels and days, while manual topics follow the vi
 
  },{inbox:true,personalRead:false,recovery:false});
 });
+
+test('dispatcher can split a related private message and reread only the exact receipt after team reception ends',()=>withT22Fixture(async f=>{
+  await conversationTopicsSchema(f.pool,true);
+  const group=f.sessions[0],actor=f.principals[1];assert.ok(group&&actor);
+  const direct=await addInboxSession(f.pool,{reporter:group.reporter,group:null,projectInbound:true});
+  await f.runtime.coordinator.runOnce();
+  const roles=await f.pool.query("UPDATE pilot_ticket.pilot_principal_role SET role='DISPATCHER' WHERE principal_id=$1 AND role='HANDLER'",[actor.id]);
+  assert.equal(roles.rowCount,1);
+  const get=async(id:string,suffix:string)=>{
+    const response=await fetch(f.origin+'/api/workbench/conversations/'+id+suffix,{headers:{cookie:f.handlerCookie}});
+    assert.equal(response.status,200);
+    return response;
+  };
+  const detail=async(id:string)=>await (await get(id,'?view=chat&team=true')).json() as ConversationChatEntry;
+  const first=await detail(group.id);
+  assert.equal((await conversationPost(f.origin,f.handlerCookie,group.id,'takeover',{
+    ...freshCommand(first.session.row_version),team_topic:first.team_topic,
+  })).status,200);
+  const timeline=await (await get(group.id,'/contact-items')).json() as ContactChatPage;
+  const target=timeline.items.find(item=>item.session_id===direct.id&&item.sender_category==='USER');
+  assert.ok(target?.can_split);
+  assert.equal((await detail(direct.id)).assignment.assigned_to_me,false);
+  const command={...freshCommand(target.session_version),item_id:target.item_id};
+  const split=(body=command)=>conversationPost(f.origin,f.handlerCookie,direct.id,'topic-starts',body);
+  const created=await split();assert.equal(created.status,200);
+  assert.deepEqual(await created.json(),{ok:true,replayed:false});
+  const next=await detail(direct.id);
+  assert.equal(next.team_taken,false);assert.ok(!next.capabilities.includes('REPLY'));
+  assert.deepEqual(await (await split()).json(),{ok:true,replayed:true});
+  assert.equal((await split({...command,expected_row_version:command.expected_row_version+1})).status,409);
+  assert.equal((await split({...command,client_command_id:randomUUID()})).status,404);
+  assert.equal((await f.pool.query('SELECT 1 FROM workbench_chat.topic_start WHERE session_id=$1',[direct.id])).rowCount,1);
+  await f.pool.query("UPDATE pilot_ticket.pilot_principal_role SET role='HANDLER' WHERE principal_id=$1 AND role='DISPATCHER'",[actor.id]);
+  assert.equal((await split()).status,404,'the receipt cannot replace current access to the private session');
+},{inbox:true,personalRead:false,recovery:false}));
+
+test('team reception permits two accountable authors, never crosses a manual split or the ticket team',()=>withT22Fixture(async f=>{
+  const session=f.sessions[0],owner=f.principals[0],peer=f.principals[1];assert.ok(session&&owner&&peer);
+  await conversationTopicsSchema(f.pool,true);
+  await f.pool.query("UPDATE pilot_ticket.ticket SET resolver_team_id='PILOT_IT' WHERE id=$1::uuid",[session.ticketId]);
+  const path=f.origin+'/api/workbench/conversations/'+session.id;
+  const detail=async(cookie=f.cookie)=>{
+    const response=await fetch(path+'?view=chat&team=true',{headers:{cookie}});
+    assert.equal(response.status,200);
+    const entry=await response.json() as ConversationChatEntry;
+    await assertP2016Schema('workbench_conversation_chat',entry);
+    return entry;
+  };
+  const post=(cookie:string,action:string,body:Record<string,unknown>)=>conversationPost(f.origin,cookie,session.id,action,body);
+  const first=await detail();
+  assert.equal(first.team_taken,false);assert.deepEqual(first.capabilities,['TAKEOVER']);
+  const claim={...freshCommand(first.session.row_version),team_topic:first.team_topic};
+  assert.equal((await post(f.cookie,'takeover',claim)).status,200);
+  assert.equal((await post(f.cookie,'takeover',claim)).status,200);
+  const b=await detail(f.handlerCookie);
+  assert.equal(b.team_taken,true);assert.ok(b.capabilities.includes('REPLY'));assert.equal(b.assignment.assigned_to_me,false);
+  const second={...freshCommand(b.session.row_version),team_topic:b.team_topic,text:'第二位同事跟进'};
+  assert.equal((await post(f.handlerCookie,'messages',second)).status,202);
+  assert.equal((await post(f.handlerCookie,'messages',second)).status,202);
+  const a=await detail();
+  assert.equal((await post(f.cookie,'messages',{...freshCommand(a.session.row_version),team_topic:a.team_topic,text:'第一位同事回复'})).status,202);
+  const sent=await f.pool.query<{actor:string;target:string;recipient:string}>(`SELECT m.sender_principal_id::text AS actor,d.target_type AS target,d.target_id AS recipient
+    FROM communication.message m JOIN communication.outbox o ON o.message_id=m.id JOIN communication.delivery d ON d.outbox_id=o.id WHERE m.session_id=$1`,[session.id]);
+  assert.equal(sent.rows.length,2);assert.deepEqual(new Set(sent.rows.map(r=>r.actor)),new Set([owner.id,peer.id]));
+  assert.ok(sent.rows.every(r=>r.target==='PERSON'&&r.recipient===session.reporter));
+  const note=await post(f.handlerCookie,'internal-notes',{...freshCommand((await detail()).session.row_version),team_topic:b.team_topic,text:'本条仅限内部'});
+  assert.equal(note.status,201);assert.equal((await note.json() as ConversationMessageResult).outbox_id,null);
+  await f.runtime.coordinator.runOnce();
+  const items=await (await fetch(path+'/contact-items',{headers:{cookie:f.cookie}})).json() as ContactChatPage;
+  const start=items.items.find(row=>row.sender_category==='USER');assert.ok(start);
+  assert.equal((await post(f.cookie,'topic-starts',{...freshCommand(start.session_version),item_id:start.item_id})).status,200);
+  const next=await detail();assert.equal(next.team_taken,false);assert.notEqual(next.team_topic,first.team_topic);
+  assert.equal((await post(f.handlerCookie,'messages',{...second,...freshCommand(next.session.row_version)})).status,403);
+  const pair=await Promise.all([f.cookie,f.handlerCookie].map(cookie=>
+    post(cookie,'takeover',{...freshCommand(next.session.row_version),team_topic:next.team_topic})));
+  assert.deepEqual(pair.map(response=>response.status).sort(),[200,409]);
+  assert.equal((await detail(f.handlerCookie)).team_taken,true);
+  if(pair[1]?.status===200){
+    const transfer=await post(f.cookie,'transfer',{...freshCommand((await detail()).session.row_version),target_principal_id:owner.id});
+    assert.equal(transfer.status,200);
+  }
+  await f.pool.query("DELETE FROM pilot_ticket.pilot_team_member WHERE principal_id=$1",[peer.id]);
+  assert.equal((await post(f.handlerCookie,'messages',{...second,...freshCommand((await detail()).session.row_version),team_topic:next.team_topic})).status,404);
+  assert.equal((await f.pool.query("SELECT 1 FROM communication.message WHERE session_id=$1 AND purpose='HUMAN_REPLY'",[session.id])).rowCount,2);
+},{inbox:true}));

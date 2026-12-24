@@ -45,7 +45,7 @@ test('sidebar defaults to compact at 1280 and respects an explicit user choice o
 // A known title also appears in DetailSkeleton. Navigation resumes only after
 // the destination's real content and action reads have settled.
 async function waitForDisplayedDetail(browser,id){
-  const title=await browser.evaluate("document.querySelector('[data-item-id=\""+id+"\"] h3')?.getAttribute('title')");
+  const title=await browser.evaluate("document.querySelector('[data-item-id=\""+id+"\"] h3')?.getAttribute('data-tip')");
   assert.equal(typeof title,'string');assert.ok(title);
   // Router URL commits can precede the destination render; the old heading is
   // still real content, so also match the selected card's authorized title.
@@ -98,9 +98,9 @@ test('v2.1 board summary, sorting and intake groups only filter loaded authorize
       assert.equal(await browser.evaluate("document.querySelector('[data-summary-filter=mine] .ds-summary-value').textContent"),String(mine.length));
       assert.ok(mine.length>0);
       // 「全部」 states the loaded count directly; every other summary card says the count is based on the loaded items.
-      assert.equal(await browser.evaluate("document.querySelector('.ds-summary-card[data-summary-filter=all]').title.includes('已加载 '+"+loaded.length+"+' 项')"),true);
-      assert.equal(await browser.evaluate("[...document.querySelectorAll('.ds-summary-card[data-summary-filter]:not([data-summary-filter=all])')].every(n=>n.title.includes('基于已加载的 '+"+loaded.length+"+' 项'))"),true);
-      assert.equal(await browser.evaluate("document.querySelector('[data-summary-filter=overdue]').title.includes('计入所有显示红色超时热度的事项')"),true);
+      assert.equal(await browser.evaluate("document.querySelector('.ds-summary-card[data-summary-filter=all]').dataset.tip.includes('已加载 '+"+loaded.length+"+' 项')"),true);
+      assert.equal(await browser.evaluate("[...document.querySelectorAll('.ds-summary-card[data-summary-filter]:not([data-summary-filter=all])')].every(n=>n.dataset.tip.includes('基于已加载的 '+"+loaded.length+"+' 项'))"),true);
+      assert.equal(await browser.evaluate("document.querySelector('[data-summary-filter=overdue]').dataset.tip.includes('计入所有显示红色超时热度的事项')"),true);
       assert.equal(await browser.evaluate("document.querySelector('[data-summary-filter=pending]').getAttribute('aria-label')"),'待受理 '+pages[0].items.length);
       assert.equal(await browser.evaluate("document.querySelectorAll('[data-board-group=待接单] .ticket-card').length"),1,'three-or-more intakes cannot starve the nonempty Ticket group');
       // 「待受理」 is the column count now, not a summary filter. A local summary filter (已超时) is selected by a real click, marked
@@ -241,7 +241,7 @@ test('source group name editing keeps an exact version basis, reconciles the ori
       await browser.waitFor('document.querySelector(".source-group-save-state")?.textContent.includes("结果未确认")');
       assert.equal(await browser.evaluate('document.querySelector("input[name=source-group-name]").disabled'),true);
       assert.equal(await browser.evaluate('document.querySelector("[data-action=search-source-groups]").disabled'),true);
-      await browser.evaluate('document.querySelector("aside a[title=工作台]").click()');
+      await browser.evaluate('document.querySelector("aside a[data-tip=工作台]").click()');
       await browser.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
       assert.equal(await browser.evaluate('location.pathname'),'/workbench/app/settings/source-groups','UNKNOWN must not silently lose its original command through the sidebar');
       assert.ok(await browser.evaluate('document.querySelector(".source-group-save-state")?.textContent.includes("结果未确认")'));
@@ -295,7 +295,7 @@ test('source group name editing keeps an exact version basis, reconciles the ori
       await browser.evaluate(`(()=>{const original=globalThis.fetch;globalThis.__t23DetailCommands=[];globalThis.__t23DropDetailSuccess=true;globalThis.fetch=async(path,options)=>{if(!String(path).includes('/api/workbench/source-groups/')||!String(path).endsWith('/name'))return original(path,options);globalThis.__t23DetailCommands.push(JSON.parse(options.body));const response=await original(path,options);if(response.status===200&&globalThis.__t23DropDetailSuccess){globalThis.__t23DropDetailSuccess=false;await response.text();return new Response('{"ok":true}',{status:200,headers:{'content-type':'application/json'}});}return response;};})()`);
       await change('T23详情未知结果名称');await browser.evaluate('document.querySelector("form[aria-label=维护来源群名称]").requestSubmit()');
       await browser.waitFor('document.querySelector(".source-group-save-state")?.textContent.includes("结果未确认")');
-      await browser.evaluate('document.querySelector("aside a[title=工作台]").click()');
+      await browser.evaluate('document.querySelector("aside a[data-tip=工作台]").click()');
       await browser.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
       assert.equal(await browser.evaluate('location.pathname'),'/workbench/app/items/ticket/'+tickets[0].ticket.id,'detail UNKNOWN must survive sidebar navigation attempts');
       await openWorkbenchUserMenu(browser);await browser.evaluate('document.querySelector("[data-action=open-settings]").click()');
@@ -531,7 +531,7 @@ test('WEB01 Chromium production bundle reads real HTTP, board/list/detail/back/r
       await capture('new-board-1280.png');
       await browser.command('Emulation.setDeviceMetricsOverride',{width:1920,height:1080,deviceScaleFactor:1,mobile:false});
       await expandAll();await browser.waitFor("document.querySelectorAll('.ticket-card').length===15");
-      assert.equal(await browser.evaluate("[...document.querySelectorAll('.ticket-card .card-tags .ds-tag')].some(tag=>tag.textContent==='待确认'&&tag.title==='已解决待确认')"),true,'resolved remains a distinct substatus after regrouping');
+      assert.equal(await browser.evaluate("[...document.querySelectorAll('.ticket-card .card-tags .ds-tag')].some(tag=>tag.textContent==='待确认'&&tag.dataset.tip==='已解决待确认')"),true,'resolved remains a distinct substatus after regrouping');
       const id=tickets[5].ticket.id;
       await browser.evaluate(`(()=>{const link=document.querySelector('[data-item-id="${id}"] .card-open');link.focus();link.click();})()`);
       await browser.waitFor(`document.querySelector('#detail-title')?.textContent==='住院部西区无线网络频繁断开'`);
@@ -691,7 +691,7 @@ test('source group administrator edits real HTTP metadata and refreshes card, li
       await browser.waitFor("!document.querySelector('.detail-dialog')");
       await browser.evaluate("[...document.querySelectorAll('.view-tabs button')].find(b=>b.textContent.includes('列表')).click()");
       // The list shows the source as an icon; its title carries the group name as plain text.
-      await browser.waitFor(`[...document.querySelectorAll('.work-table .ds-source-label')].some(node=>node.title.includes(${JSON.stringify(literal)}))&&document.querySelectorAll('.work-table img').length===0`);
+      await browser.waitFor(`[...document.querySelectorAll('.work-table .ds-source-label')].some(node=>node.dataset.tip.includes(${JSON.stringify(literal)}))&&document.querySelectorAll('.work-table img').length===0`);
       assert.equal(await browser.evaluate('document.documentElement.scrollWidth<=innerWidth'),true);
       await pool.query("DELETE FROM pilot_ticket.pilot_principal_role WHERE principal_id=(SELECT id FROM pilot_ticket.pilot_principal WHERE wecom_user_id='web01-synthetic-0') AND role='ADMIN'");
       await pool.query("INSERT INTO pilot_ticket.pilot_principal_role(principal_id,role) SELECT id,'HANDLER' FROM pilot_ticket.pilot_principal WHERE wecom_user_id='web01-synthetic-0'");

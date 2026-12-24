@@ -180,21 +180,38 @@ export async function createPlan(root:string,base:string,head='HEAD'):Promise<Pl
   for(const tool of plan.tools)readFileSync(path.join(root,tool));
   return plan;
 }
-async function run(root:string,plan:Plan,reportDir:string):Promise<void>{
+// Browser scenarios dominate the serial PR lane. Keep small plans on one runner.
+export function databaseShards(plan:Plan):number[]{
+  const browsers=plan.selection.entries.filter(e=>e.requires_browser&&!isWindowsDesktopEntry(e.path)).length;
+  if(plan.lane!=='database'||browsers<16)return [1];
+  return browsers<32?[1,2]:[1,2,3,4];
+}
+export function prExecution(plan:Plan,shard?:string){
+  const linux=plan.selection.entries.filter(e=>!isWindowsDesktopEntry(e.path));
+  if(shard===undefined)return {entries:linux,tools:plan.tools};
+  const ids=databaseShards(plan);
+  const id=ids.find(n=>shard===`${n}-of-${ids.length}`);
+  if(id===undefined)throw Error('PR_SHARD_INVALID');
+  // Partition the same sorted union on every host. Tool checks have a single owner.
+  return {entries:linux.filter((_,i)=>i%ids.length===id-1),tools:id===1?plan.tools:[]};
+}
+async function run(root:string,plan:Plan,reportDir:string,shard?:string):Promise<void>{
   const {runSelection}=await import('./run-tests.mjs');
   // The caller has built once; runSelection retains exact artifact/host/flags/cleanup checks.
-  const entries=plan.selection.entries.filter(e=>!isWindowsDesktopEntry(e.path));
-  if(entries.length)runSelection(root,{...plan.selection,entries},{reportDir});
-  if(plan.tools.length){const result=spawnSync(process.execPath,['--test','--test-reporter=tap','--test-concurrency=1',...plan.tools.map(p=>path.join(root,'.build/tools',path.basename(p).replace(/\.mts$/u,'.mjs')))],{cwd:root,stdio:'inherit',windowsHide:true});if(result.error||result.status!==0)throw Error('PR_TOOL_TESTS_FAILED');}
+  const {entries,tools}=prExecution(plan,shard);
+  const label=shard?`${plan.selection.label}-${shard}`:plan.selection.label;
+  if(entries.length)runSelection(root,{...plan.selection,label,entries},{reportDir});
+  if(tools.length){const result=spawnSync(process.execPath,['--test','--test-reporter=tap','--test-concurrency=1',...tools.map(p=>path.join(root,'.build/tools',path.basename(p).replace(/\.mts$/u,'.mjs')))],{cwd:root,stdio:'inherit',windowsHide:true});if(result.error||result.status!==0)throw Error('PR_TOOL_TESTS_FAILED');}
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
   const args=process.argv.slice(2),options=new Map<string,string>();let execute=false,docs=false;
-  while(args.length){const key=args.shift();if(key==='--run'){if(execute)throw Error('PR_ARGUMENTS');execute=true;continue;}if(key==='--check-docs'){if(docs)throw Error('PR_ARGUMENTS');docs=true;continue;}if(!key||!['--base','--head','--out','--report-dir'].includes(key)||options.has(key))throw Error('PR_ARGUMENTS');const value=args.shift();if(!value||value.startsWith('--'))throw Error('PR_ARGUMENTS');options.set(key,value);}
+  while(args.length){const key=args.shift();if(key==='--run'){if(execute)throw Error('PR_ARGUMENTS');execute=true;continue;}if(key==='--check-docs'){if(docs)throw Error('PR_ARGUMENTS');docs=true;continue;}if(!key||!['--base','--head','--out','--report-dir','--shard'].includes(key)||options.has(key))throw Error('PR_ARGUMENTS');const value=args.shift();if(!value||value.startsWith('--'))throw Error('PR_ARGUMENTS');options.set(key,value);}
+  if(options.has('--shard')&&!execute)throw Error('PR_ARGUMENTS');
   const base=options.get('--base');if(!base)throw Error('PR_BASE_REQUIRED');
   if(execute&&execFileSync('git',['status','--porcelain','-z'],{cwd:process.cwd(),encoding:'utf8',windowsHide:true,maxBuffer:GIT_MAX_BUFFER}).length)throw Error('PR_EXECUTION_REQUIRES_CLEAN_HEAD');
   const plan=await createPlan(process.cwd(),base,options.get('--head'));
   if(docs){const {checkAgentDocs}=await import('./check-agent-docs.mjs');const issues=checkAgentDocs(process.cwd(),plan.changes.flatMap(c=>c.paths));if(issues.length)throw Error('PR_DOCUMENT_LINKS: '+JSON.stringify(issues));}
   const json=JSON.stringify(plan,null,2)+'\n';const out=options.get('--out');if(out)writeFileSync(out,json);else process.stdout.write(json);
-  if(process.env.GITHUB_OUTPUT&&!execute)appendFileSync(process.env.GITHUB_OUTPUT,Object.entries({lane:plan.lane,...plan.requirements}).map(([key,value])=>`${key}=${value}\n`).join(''));
-  if(execute){const report=options.get('--report-dir');if(!report)throw Error('PR_REPORT_DIR_REQUIRED');await run(process.cwd(),plan,report);}
+  if(process.env.GITHUB_OUTPUT&&!execute)appendFileSync(process.env.GITHUB_OUTPUT,Object.entries({lane:plan.lane,...plan.requirements,database_shards:JSON.stringify(databaseShards(plan))}).map(([key,value])=>`${key}=${value}\n`).join(''));
+  if(execute){const report=options.get('--report-dir');if(!report)throw Error('PR_REPORT_DIR_REQUIRED');await run(process.cwd(),plan,report,options.get('--shard'));}
 }

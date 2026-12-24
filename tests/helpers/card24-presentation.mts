@@ -67,7 +67,7 @@ export async function card24Conversation(browser:Browser,mode:'allowed'|'denied'
   assert.equal(composer.background,mode==='denied'?composer.muted:composer.white);if(mode==='denied')assert.equal(composer.inputBackground,composer.muted);assert.equal(composer.shortcut,mode!=='denied');
   const b=record(sample.bubbles);assert.deepEqual(b.first,['4px','12px','12px','12px','10px','12px','10px','12px']);assert.deepEqual(b.second,['12px','12px','12px','12px','10px','12px','10px','12px']);assert.deepEqual(b.outgoing,['12px','4px','12px','12px','10px','12px','10px','12px']);assert.deepEqual(b.positions,['first','rest']);assert.equal(b.placeholder,28);
   assert.ok(Array.isArray(b.avatars)&&b.avatars.length>0);for(const avatar of b.avatars)assert.deepEqual(avatar,[28,28]);
-  assert.equal(header.tone,'brand');assert.equal(header.status,mode==='denied'?'接待中 · 林舟':'接待中 · 我');
+  assert.equal(header.tone,'brand');assert.equal(header.status,'团队接待中');
   const side=record(sample.sidebar);assert.deepEqual(side.titles,[['13px','600'],['13px','600'],['13px','600']]);assert.deepEqual(side.person,['14px','600']);assert.equal(side.department,'12px');assert.deepEqual(side.source,Array.from({length:3},()=>['13px','22px',colors.secondary,colors.primary]));
  }
  assert.ok(Array.isArray(sample.exceptions));for(const value of sample.exceptions){const e=record(value);assert.equal(e.svg,1);assert.equal(e.text,'');assert.equal(e.size,12);}

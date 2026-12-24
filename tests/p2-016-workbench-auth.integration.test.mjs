@@ -27,6 +27,35 @@ async function loginIntent(auth,code='code') {
     response:recorder(),url:new URL(`${origin}/workbench/callback?code=${code}&state=${new URL(start.headers.location).searchParams.get('state')}`)};
 }
 
+test('a workbench login survives a quiet shift but expires exactly ten hours after issuance',async()=>{
+  await authFixture(async({pool,options,mapped,principal})=>{
+    // Issue two hours ago to exercise the final command guard against the DB clock.
+    let now=Date.now()-7_200_000;
+    const auth=createWeComWorkbenchAuthentication({...options,now:()=>now,fetchImpl:async url=>url.pathname.endsWith('userid_to_openuserid')?mapped():response({errcode:0,userid:'open-staff'})});
+    try{
+      await auth.initialize();
+      const login=await loginIntent(auth);
+      await auth.unauthenticatedHandler(login);
+      const cookies=login.response.headers['set-cookie'].filter(value=>/^__Host-wecom_workbench_(session|csrf)=/u.test(value));
+      assert.equal(cookies.length,2);
+      for(const cookie of cookies)assert.match(cookie,/; Max-Age=36000$/u);
+      const request={headers:{cookie:cookies.map(value=>value.split(';')[0]).join('; ')}};
+      const deadline=now+36_000_000;
+      const initial=await auth.authenticate(request);
+      assert.equal(initial.expires_epoch_ms,String(deadline));
+      const guard=auth.currentSessionPredicate(initial,principal);
+      assert.equal((await pool.query('SELECT '+guard.sql+' AS ok',guard.values)).rows[0].ok,true);
+      now=deadline-1;
+      assert.equal((await auth.authenticate(request)).expires_epoch_ms,String(now+1));
+      now++;
+      assert.equal(await auth.authenticate(request),null);
+      assert.equal((await pool.query('SELECT '+guard.sql+' AS ok',guard.values)).rows[0].ok,false);
+      const result=await pool.query("SELECT reason_code FROM pilot_ticket.workbench_auth_event WHERE session_id=$1 AND event_type='SESSION_EXPIRED'",[initial.session_id]);
+      assert.deepEqual(result.rows,[{reason_code:'ABSOLUTE_TTL'}]);
+    }finally{await auth.close();}
+  });
+});
+
 test('verified staff name refresh preserves authority and rejects revoked, remapped or mismatched identities',async()=>{
  await authFixture(async({pool,principal,options,mapped})=>{
   let name='合成实际处理人',mode='valid';

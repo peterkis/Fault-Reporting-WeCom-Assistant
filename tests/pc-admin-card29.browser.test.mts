@@ -40,7 +40,7 @@ test('Card 29 list, search, board and drawer closure presentation use real HTTP/
   assert.equal(await b.evaluate("[...document.querySelectorAll('.ds-list-reporter')].some(n=>/—\\s·|·\\s—/u.test(n.textContent))"),false);
   assert.equal(await b.evaluate(`document.querySelector(${JSON.stringify(row(ids.pending[2]??'')+' .ds-list-reporter')})?.textContent`),'—');
   // L2: one-line owner with the full name in title.
-  metrics.longOwner=object(await b.evaluate(`(()=>{const n=document.querySelector(${JSON.stringify(row(ids.longOwner)+' .ds-list-owner-name')}),s=getComputedStyle(n);return {whiteSpace:s.whiteSpace,overflow:s.textOverflow,height:n.clientHeight,title:n.parentElement.title,row:n.closest('tr').getBoundingClientRect().height};})()`));
+  metrics.longOwner=object(await b.evaluate(`(()=>{const n=document.querySelector(${JSON.stringify(row(ids.longOwner)+' .ds-list-owner-name')}),s=getComputedStyle(n);return {whiteSpace:s.whiteSpace,overflow:s.textOverflow,height:n.clientHeight,title:n.parentElement.dataset.tip,row:n.closest('tr').getBoundingClientRect().height};})()`));
   assert.deepEqual(metrics.longOwner,{whiteSpace:'nowrap',overflow:'ellipsis',height:20,title:ids.longOwnerName,row:44});
   // L3: stage rows stay white; only subgroup rows are gray, also while hovered.
   const canvas=await b.evaluate("getComputedStyle(document.querySelector('.ds-work-table thead th')).backgroundColor");

@@ -1265,7 +1265,7 @@ test('Card 39B new card arrival highlight overlay, placeholders and reduced moti
           for(const sheet of document.styleSheets)readRules(sheet.cssRules);
           return {
             tile:{w:Math.round(tr.width),h:Math.round(tr.height),bg:ts.backgroundColor,fg:ts.color,bw:ts.borderTopWidth,bs:ts.borderTopStyle,bc:ts.borderTopColor},
-            avatar:{w:Math.round(ar.width),h:Math.round(ar.height),bg:as.backgroundColor,bw:as.borderTopWidth,bs:as.borderTopStyle,bc:as.borderTopColor,text:avatar.textContent,children:avatar.children.length,title:avatar.getAttribute('title')},
+            avatar:{w:Math.round(ar.width),h:Math.round(ar.height),bg:as.backgroundColor,bw:as.borderTopWidth,bs:as.borderTopStyle,bc:as.borderTopColor,text:avatar.textContent,children:avatar.children.length,title:avatar.getAttribute('data-tip')},
             declaredBorders,
           };
         })()`));

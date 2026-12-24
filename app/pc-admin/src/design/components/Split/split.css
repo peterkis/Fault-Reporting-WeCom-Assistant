@@ -34,11 +34,6 @@
 .inbox-chat-header p{margin:var(--space-1) 0;color:var(--text-secondary);font-size:var(--fs-xs);line-height:1.5}
 .inbox-reply-target{display:inline-block;color:var(--tone-info-fg);background:var(--tone-info-bg);font-size:var(--fs-xs);border-radius:var(--radius-xs);padding:var(--space-1) var(--space-1-5);margin-top:var(--space-1-5)}
 .inbox-topic-picker{margin-top:var(--space-3)}.inbox-topic-picker label{display:grid;gap:var(--space-1-5);font-size:var(--fs-xs);color:var(--text-secondary)}
-.inbox-topic-pages{display:flex;gap:var(--space-2);margin-top:var(--space-1)}.inbox-topic-pages:empty{display:none}
-.inbox-layout .inbox-new-direct{margin-top:var(--space-2);color:var(--brand)}
-.inbox-control-panel{margin-top:var(--space-3);font-size:var(--fs-xs)}.inbox-control-panel summary{cursor:pointer;min-height:30px;line-height:30px}
-.inbox-control-panel .conversation-controls h3{margin:var(--space-1-5) 0}.inbox-control-panel .conversation-controls{padding-bottom:var(--space-1)}
-.inbox-control-panel .note-controls{margin-top:var(--space-1-5)}.inbox-control-panel select{width:auto}.inbox-control-panel .transfer-controls{display:flex;flex-wrap:wrap;gap:var(--space-2)}
 .inbox-timeline{flex:1;min-height:100px;overflow-y:auto;overscroll-behavior:contain;padding:var(--space-4) var(--space-5);overflow-anchor:none}
 .inbox-timeline ol{list-style:none;margin:0;padding:0}.inbox-message{max-width:85%;margin:0 0 var(--space-5)}
 .inbox-message header{display:flex;align-items:center;gap:var(--space-2);font-size:var(--fs-xs);color:var(--text-secondary);margin-bottom:var(--space-1-5);flex-wrap:wrap}
@@ -67,7 +62,6 @@
 .inbox-associated dl{display:grid;grid-template-columns:64px minmax(0,1fr);gap:var(--space-3) var(--space-2);font-size:var(--fs-sm)}.inbox-associated dt{color:var(--text-secondary)}.inbox-associated dd{margin:0;overflow-wrap:anywhere}
 .inbox-associated a{display:inline-flex;align-items:center;gap:var(--space-1);color:var(--brand);margin:var(--space-4) 0}
 .inbox-meta{color:var(--text-secondary);font-size:var(--fs-xs);line-height:1.6}.inbox-origin{margin-top:var(--space-6);padding-top:var(--space-5);border-top:1px solid var(--border-hair)}.inbox-origin p{font-size:var(--fs-xs);line-height:1.6;overflow-wrap:anywhere}
-.inbox-business-compact{font-size:var(--fs-xs);margin-top:var(--space-2)}.inbox-business-compact summary{cursor:pointer;line-height:30px}.inbox-business-compact[open] .inbox-associated{padding:var(--space-3) 0;max-height:220px;overflow-y:auto}
 .inbox-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--space-3);color:var(--text-secondary);padding:var(--space-8);text-align:center}.inbox-empty h2{font-size:var(--fs-lg);color:var(--text-primary);margin:0}.inbox-empty p{margin:0;line-height:1.7;max-width:34ch}
 .inbox-back{display:none}
 
@@ -107,12 +101,11 @@
 .ds-split .inbox-composer [role=tab] {min-height:var(--control-h-sm);font-size:var(--fs-sm);}
 .ds-split .inbox-composer [aria-selected=true] {background:var(--bg-canvas);box-shadow:var(--shadow-2);font-weight:var(--fw-medium);}
 .ds-split .inbox-business {padding:0 0 0 var(--space-5);}
-.ds-split .inbox-business-compact {display:block;}
 .ds-split .inbox-associated h3 {font-size:var(--fs-md);font-weight:var(--fw-semibold);margin:0 0 var(--space-2);}
 .ds-split .inbox-associated h4 {margin-bottom:var(--space-4);}
 .ds-split .inbox-origin {border:0;padding:0;margin-top:var(--space-6);}
 .ds-split .inbox-associated a {overflow-wrap:anywhere;}
-@media(min-width:1360px){.ds-page .ds-split:has(>.inbox-business) {grid-template-columns:320px minmax(0,1fr) 320px;}.ds-split>.inbox-business {display:block;}.ds-split .inbox-business-compact {display:none;}}
+@media(min-width:1360px){.ds-page .ds-split:has(>.inbox-business) {grid-template-columns:320px minmax(0,1fr) 320px;}.ds-split>.inbox-business {display:block;}.ds-split .inbox-chat-tools .inbox-view-details {display:none;}}
 @media(max-width:1359px){.ds-split>.inbox-business {display:none;}}
 @media(max-width:900px){
  .ds-page .ds-split {display:flex;flex-direction:column;}

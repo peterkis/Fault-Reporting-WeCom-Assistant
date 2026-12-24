@@ -121,11 +121,13 @@ test('a genuinely expired current Cookie session stops its production stream, fa
     try{
       browser=await launchSystemBrowser({url:origin+'/workbench/app/items/ticket/'+ticket.ticket.id+'?detail=page',width:1280,height:900,cookies:browserCookies,certificateSpki});
       assert.ok(browser);
+      await browser.command('Network.enable');
+      await browser.command('Network.setBlockedURLs',{urls:['https://login.work.weixin.qq.com/*']});
       await browser.waitFor('Boolean(document.querySelector("textarea"))&&document.querySelector("[data-realtime-status]")?.dataset.realtimeStatus==="live"');
       await browser.evaluate(inputExpression('T38 current Cookie expiry draft'));
       await browser.waitFor('document.querySelector("[data-draft-status]")?.textContent.includes("草稿已保存")');
       await pool.query('UPDATE pilot_ticket.workbench_auth_session SET expires_epoch_ms=$2::bigint,expires_at=platform.local_from_epoch_ms($2::bigint) WHERE session_id=$1::uuid',[sessionId,String(Date.now()-1)]);
-      await browser.waitFor('document.body.innerText.includes("会话已失效")&&!document.querySelector("textarea")&&!document.querySelector(".activity-list")');
+      await browser.waitFor('location.pathname==="/workbench/desktop/embedded"&&!!document.querySelector("#desktop-login #wecom-panel")&&!document.querySelector("textarea")&&!document.querySelector(".activity-list")');
       assert.equal(await browser.evaluate('document.body.innerText.includes("T38 current Cookie expiry draft")'),false);assert.equal(posts,0);
       assert.equal((await runtime.observability.metrics()).sse_clients,0);
       console.log('WEB01_BROWSER '+JSON.stringify({api:'REAL_LOOPBACK_TLS_HTTP_PG',real_session_expiry:true,automatic_posts:0,screenshots:[]}));

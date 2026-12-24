@@ -58,3 +58,9 @@ summary 为一条聚合数据 SQL：active CTE 排除 ENDED，distinct 联系人
 `GET /api/notification-exceptions` 只有 items / has_more / next_cursor，精确 item GET 也无总数；没有当前可见范围内失败与结果待核对的直接全局计数接口。A4 记为契约缺口，本卡不实现。后续需明确：跨 TICKET/SESSION/INCIDENT 是否按 Delivery 去重；DEAD_LETTER、RECONCILIATION_REQUIRED 及 CANCELLED+UNKNOWN 的纳入规则；保留期、当前 READ 与维护权限的区别；筛选是否影响总数及实时刷新事件。不以页长冒充总数。
 
 本卡不修改前端、数据库、依赖、业务状态/命令或通知发送。关闭既有 inbox/workspace 选项可关闭新增读入口；本地未提交改动可逐文件撤回，保留业务事实和原用户文件。验证结果不推进真实发送、现场写库、部署、P2-G2-LIVE、P2-008、后续阶段或 Gate。
+
+## 联系人连续阅读后的未读口径修订
+
+沿用 [ADR-0069](0069_contact_chat_topics.md) 的原会话游标。前述计数中的 Item 限于聊天详情中当前可见、具有可阅读正文的条目，包括有明确展示文案的接待事件和可见内部备注。投递记录、无正文的事件、上游消息已过保留期而不能展示的条目不计未读。投递结果仍附在对应消息上，异常处理入口保持不变。
+
+联系人和侧栏共用该条件，保留各自的筛选、权限、保留期和历史范围。仅观察本人前台可读正文后推进对应会话游标，不因打开联系人而批量写入历史窗口或其他人的已读位置。此次调整不需要改表或回填。

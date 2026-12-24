@@ -2,6 +2,7 @@ import {Tooltip as HeroTooltip} from '@heroui/react';
 import {useEffect,useId,useState,useSyncExternalStore} from 'react';
 import type {ComponentProps,FocusEvent,HTMLAttributes,KeyboardEvent} from 'react';
 import {motionToken} from '../../motion/tokens';
+import {installTextTips} from './text-tips';
 
 let warm=false,cooldown:ReturnType<typeof setTimeout>|undefined;
 const listeners=new Set<()=>void>();
@@ -11,6 +12,14 @@ function setWarm(value:boolean){if(warm===value)return;warm=value;for(const list
 function opened(owner:string){owners.add(owner);clearTimeout(cooldown);setWarm(true);}
 function closed(owner:string){if(!owners.delete(owner)||owners.size)return;clearTimeout(cooldown);cooldown=setTimeout(()=>setWarm(false),motionToken('--delay-tooltip'));}
 function useWarm(){return useSyncExternalStore(subscribe,()=>warm,()=>false);}
+
+export function useWorkbenchTextTips(){
+  useEffect(()=>installTextTips({
+    warm:()=>warm,
+    opened:()=>opened('workbench-text-tip'),
+    closed:()=>closed('workbench-text-tip'),
+  }),[]);
+}
 
 /** Shared warmup includes custom CSS tooltips and HeroUI portal tooltips. */
 export function useTooltipTrigger(){

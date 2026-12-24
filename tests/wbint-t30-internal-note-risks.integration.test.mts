@@ -30,7 +30,7 @@ for(const scenario of [
       (SELECT count(*)::text FROM pilot_ticket.ticket_event) AS ticket_events,
       (SELECT count(*)::text FROM communication.delivery) AS deliveries`)).rows;
     const before=await facts(),migrationOptions={databaseUrl,mode:'apply'};await migrateWorkbenchAuth(migrationOptions);
-    const auth=createWeComWorkbenchAuthentication({pool,publicOrigin:'https://pr99-auth.invalid',corpId:'pr99-synthetic',agentId:'1',identityHashKey:'pr99-only-synthetic-identity-hash-key',accessTokenProvider:async()=> 'pr99-synthetic-token',fetchImpl:async(_url,init)=>{
+    const auth=createWeComWorkbenchAuthentication({pool,...(scenario.loss==='idle'?{idleTtlMs:30*60_000}:{}),publicOrigin:'https://pr99-auth.invalid',corpId:'pr99-synthetic',agentId:'1',identityHashKey:'pr99-only-synthetic-identity-hash-key',accessTokenProvider:async()=> 'pr99-synthetic-token',fetchImpl:async(_url,init)=>{
       const request=record(JSON.parse(typeof init?.body==='string'?init.body:'{}'));assert.ok(Array.isArray(request.userid_list));
       return new Response(JSON.stringify({errcode:0,open_userid_list:request.userid_list.map(user=>({userid:user,open_userid:'pr99-'+String(user)}))}),{headers:{'content-type':'application/json'}});
     }});await auth.initialize();

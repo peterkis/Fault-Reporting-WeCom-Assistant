@@ -1,6 +1,6 @@
 import type {PostgresTransaction} from './platform/postgres-pool.mjs';
 import {lockP2016Realtime} from './p2-016-realtime-appender.mjs';
-import {SESSION_JOURNEY_JOIN_SQL} from './conversation-topic-scope.mjs';
+import {SESSION_JOURNEY_JOIN_SQL,hasTeamTopics,teamJoins,teamTopicsSql} from './conversation-topic-scope.mjs';
 
 function derivedSql(prefix:string){const hash=`encode(sha256(convert_to('${prefix}'||a.id::text,'UTF8')),'hex')`;
   return `substr(${hash},1,8)||'-'||substr(${hash},9,4)||'-5'||substr(${hash},14,3)||'-8'||substr(${hash},18,3)||'-'||substr(${hash},21,12)`;
@@ -10,7 +10,25 @@ export const RULE_ACTION_MESSAGE_JOIN_SQL=`(a.id=m.client_command_id OR (a.resul
 export interface RuleAdmissionInput {transaction:PostgresTransaction;deliveryId:string}
 export type DeliveryAttemptAdmission=((input:RuleAdmissionInput)=>Promise<boolean>)&{readonly mvpRepliesEnabled?:boolean};
 /** Call while holding the shared control lock; release never resumes this topic's rules. */
-export async function conversationTopicRulesPaused(tx:PostgresTransaction,topic:{journey_id:string;session_id:string|null;source_intake_id:string}):Promise<boolean>{
+export async function conversationRulePolicy(tx:PostgresTransaction,topic:{journey_id:string;session_id:string|null;source_intake_id:string;source_message_id?:string|undefined;decision_id?:string}):Promise<'TEAM'|'LEGACY'|'OPEN'>{
+  // The contact-level decision also works before the private Session projection exists.
+  // A queued reply must still belong to a message received AFTER the last manual cut.
+  const state=await tx.query<{taken:boolean;split:boolean;stale:boolean}>(`WITH ${teamTopicsSql(await hasTeamTopics(tx))}
+    SELECT reception.actor_principal_id IS NOT NULL AS taken,boundary.topic_key IS NOT NULL AS split,
+      boundary.created_at IS NOT NULL AND NOT EXISTS(
+        SELECT 1 FROM channel.message_inbox cm
+        JOIN intake.service_intake_message link ON link.channel_message_id=cm.id AND link.intake_id=i.id
+        WHERE cm.received_at>boundary.created_at AND
+          CASE WHEN $3::uuid IS NOT NULL THEN EXISTS(
+            SELECT 1 FROM intake.deterministic_decision dec WHERE dec.id=$3 AND dec.service_intake_id=i.id
+              AND dec.source_window_end_sequence=link.sequence_no)
+          ELSE cm.id=COALESCE($2::bigint,i.primary_message_id) END
+      ) AS stale
+    FROM intake.service_intake i ${teamJoins('i.source_provider','i.source_bot_id','i.reporter_wecom_userid')}
+    WHERE i.id=$1::uuid`,[topic.source_intake_id,topic.source_message_id??null,topic.decision_id??null]);
+  const current=state.rows[0];
+  if(!current||current.taken||current.stale)return 'TEAM';
+  if(current.split)return 'OPEN';
   const accepted=await tx.query(`SELECT 1 FROM conversation.session s JOIN conversation.thread th ON th.id=s.thread_id
     JOIN intake.service_intake i ON i.id=s.service_intake_id
       AND i.source_provider=th.provider AND i.source_bot_id=th.channel_account_id AND i.reporter_wecom_userid=s.participant_key
@@ -19,7 +37,7 @@ export async function conversationTopicRulesPaused(tx:PostgresTransaction,topic:
       AND (EXISTS(SELECT 1 FROM conversation.assignment a WHERE a.session_id=s.id AND (a.assignment_status='ASSIGNED' OR a.released_at IS NOT NULL))
         OR EXISTS(SELECT 1 FROM conversation.control_event e WHERE e.session_id=s.id AND e.event_type IN ('ASSIGNMENT_ASSIGNED','ASSIGNMENT_TRANSFERRED','HANDOFF_ACCEPTED'))
         OR EXISTS(SELECT 1 FROM conversation.handoff h WHERE h.session_id=s.id AND h.status IN ('ACCEPTED','RELEASED'))) LIMIT 1`,[topic.journey_id,topic.session_id,topic.source_intake_id]);
-  return accepted.rows.length>0;
+  return accepted.rows.length>0?'LEGACY':'OPEN';
 }
 /** Existing producers' primary/derived command identities, never text/time correlation. */
 export function createConversationRuleAdmission({existingAdmissionMounted=false,mvpRepliesEnabled=false}:{existingAdmissionMounted?:boolean;mvpRepliesEnabled?:boolean}={}):DeliveryAttemptAdmission{
@@ -35,7 +53,7 @@ export function createConversationRuleAdmission({existingAdmissionMounted=false,
     // Control and binding writers already take this lock first. Hold it through
     // LEASED->SENDING/CANCELLED commit, never through the external Sender call.
     await lockP2016Realtime(tx);
-    const matches=await tx.query<{journey_id:string;session_id:string|null;decision_status:string;source_intake_id:string}>(`SELECT dec.journey_id::text,m.session_id::text,dec.status AS decision_status,i.id::text AS source_intake_id
+    const matches=await tx.query<{journey_id:string;session_id:string|null;decision_status:string;source_intake_id:string;decision_id:string}>(`SELECT dec.id::text AS decision_id,dec.journey_id::text,m.session_id::text,dec.status AS decision_status,i.id::text AS source_intake_id
       FROM communication.delivery delivery JOIN communication.outbox o ON o.id=delivery.outbox_id JOIN communication.message m ON m.id=o.message_id
       JOIN intake.safe_action_suggestion a ON ${RULE_ACTION_MESSAGE_JOIN_SQL}
       JOIN intake.deterministic_decision dec ON dec.id=a.decision_id JOIN intake.contact_journey journey ON journey.id=dec.journey_id
@@ -63,7 +81,7 @@ export function createConversationRuleAdmission({existingAdmissionMounted=false,
     const topic=matches.rows[0];if(!topic)return false;
     if(topic.decision_status==='HUMAN_OVERRIDDEN')return true;
     if(topic.decision_status!=='RECORDED')return false;
-    return !await conversationTopicRulesPaused(tx,topic);
+    return await conversationRulePolicy(tx,topic)==='OPEN';
   };
 }
 export function composeConversationRuleAdmission(existing:DeliveryAttemptAdmission|null=null):DeliveryAttemptAdmission{

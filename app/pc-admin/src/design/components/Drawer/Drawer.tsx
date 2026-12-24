@@ -37,7 +37,7 @@ export function DrawerMoreActions({children,label='更多工单操作',holdPlace
   document.addEventListener('pointerdown',close);menu?.addEventListener('keydown',escape,true);
   return()=>{document.removeEventListener('pointerdown',close);menu?.removeEventListener('keydown',escape,true);};},[]);
   return <details className="ds-drawer-more" data-hold-place={holdPlace?'true':undefined} ref={root}>
-    <summary data-action="open-detail-actions" aria-label={label} title={label}><MoreHorizontal aria-hidden="true"/></summary>
+    <summary data-action="open-detail-actions" aria-label={label} data-tip={label}><MoreHorizontal aria-hidden="true"/></summary>
     <div className="ds-drawer-more-panel" aria-label={label}>{children}</div>
   </details>;
 }

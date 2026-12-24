@@ -32,11 +32,11 @@ async function verifyCard26Presentation(f:T22Fixture,active:Browser){
     await active.command('Emulation.setDeviceMetricsOverride',{width:1440,height:1080,deviceScaleFactor:1,mobile:false});
     if(await active.evaluate("document.querySelector('.app').classList.contains('sidebar-collapsed')")){await clickWorkbenchControl(active,'.topbar [aria-label="展开侧栏"]');await active.waitFor("!document.querySelector('.app').classList.contains('sidebar-collapsed')");}
     await active.command('Page.navigate',{url:f.origin+'/workbench/app/conversations/'+fallback.id});
-    await active.waitFor(`location.pathname===${JSON.stringify('/workbench/app/conversations/'+fallback.id)}&&Boolean(document.querySelector('[data-conversation-ready]'))&&Boolean(document.querySelector('.inbox-chat-channel'))`);await active.evaluate('document.fonts.ready');
+    await active.waitFor(`location.pathname===${JSON.stringify('/workbench/app/conversations/'+fallback.id)}&&Boolean(document.querySelector('[data-conversation-ready]'))&&Boolean(document.querySelector('.inbox-chat-name'))`);await active.evaluate('document.fonts.ready');
     for(const width of [1360,1366,1440]){
       await active.command('Emulation.setDeviceMetricsOverride',{width,height:1080,deviceScaleFactor:1,mobile:false});await active.evaluate(afterPaint);
-      const sample=await active.evaluate("(()=>{const header=document.querySelector('.inbox-chat-header'),name=document.querySelector('.inbox-chat-name h2'),channel=document.querySelector('.inbox-chat-channel'),picker=document.querySelector('.inbox-topic-picker'),rect=node=>{const r=node.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height};};return {width:innerWidth,scale:visualViewport.scale,dpr:devicePixelRatio,name:name.textContent,channel:channel.textContent,channelClient:channel.clientWidth,channelScroll:channel.scrollWidth,headerRect:rect(header),nameRect:rect(name),lineRect:rect(channel.parentElement),channelRect:rect(channel),pickerRect:rect(picker)};})()") as {width:number;scale:number;dpr:number;name:string;channel:string;channelClient:number;channelScroll:number;headerRect:Rect;nameRect:Rect;lineRect:Rect;channelRect:Rect;pickerRect:Rect};
-      headerSamples.push(sample);assert.equal(sample.scale,1);assert.equal(sample.dpr,1);assert.equal(sample.name,'报修人');assert.equal(sample.channel,fallbackDetail.channel_label);assert.ok(sample.channelScroll<=sample.channelClient,'fallback channel text at '+width+': '+JSON.stringify(sample));assert.ok(sample.channelRect.left>=sample.lineRect.left-1&&sample.channelRect.right<=sample.lineRect.right+1&&sample.channelRect.top>=sample.lineRect.top-1&&sample.channelRect.bottom<=sample.lineRect.bottom+1,'fallback channel remains within its line at '+width+': '+JSON.stringify(sample));assert.ok(sample.pickerRect.width<=240,'fallback topic picker at '+width);
+      const sample=await active.evaluate("(()=>{const header=document.querySelector('.inbox-chat-header'),name=header.querySelector('h2'),picker=header.querySelector('.inbox-topic-picker'),rect=node=>{const r=node.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height};};return {width:innerWidth,scale:visualViewport.scale,dpr:devicePixelRatio,name:name.textContent,identity:header.querySelector('.inbox-chat-identity').textContent,headerRect:rect(header),nameRect:rect(name),pickerRect:rect(picker)};})()") as {width:number;scale:number;dpr:number;name:string;identity:string;headerRect:Rect;nameRect:Rect;pickerRect:Rect};
+      headerSamples.push(sample);assert.equal(sample.scale,1);assert.equal(sample.dpr,1);assert.equal(sample.name,'报修人');assert.ok(!sample.identity.includes(fallbackDetail.channel_label));assert.ok(sample.nameRect.left>=sample.headerRect.left&&sample.nameRect.right<=sample.pickerRect.left,'identity fits before picker at '+width);assert.ok(sample.pickerRect.width<=240,'fallback topic picker at '+width);
     }
     // Real synthetic setup commands are excluded from the presentation-only POST observation.
     f.runtime.server.off('request',observe);const data=await seedCard26Conversation(f);
@@ -52,14 +52,16 @@ async function verifyCard26Presentation(f:T22Fixture,active:Browser){
     assert.equal(await active.evaluate("[...document.querySelectorAll('.inbox-source-badges')].some(node=>node.textContent==='至少 8 个群')"),true,'truncated source list retains its lower bound');
     const alignment=await active.evaluate("(()=>{const link=document.querySelector('.inbox-business .inbox-open-summary'),card=document.querySelector('.inbox-business .inbox-mini-ticket'),range=document.createRange();range.selectNodeContents(link.firstChild);return {textLeft:range.getBoundingClientRect().left,cardLeft:card.getBoundingClientRect().left,paddingLeft:getComputedStyle(link).paddingLeft};})()") as {textLeft:number;cardLeft:number;paddingLeft:string};
     assert.ok(Math.abs(alignment.textLeft-alignment.cardLeft)<=1,JSON.stringify(alignment));assert.equal(alignment.paddingLeft,'0px');
-    const separator=await active.evaluate("(()=>{const n=document.querySelector('.ds-conversation-separator'),s=getComputedStyle(n);return {text:n.textContent,color:s.color,left:s.marginLeft,right:s.marginRight};})()") as {text:string;color:string;left:string;right:string};
-    assert.equal(separator.text,' · ');assert.equal(separator.left,'4px');assert.equal(separator.right,'4px');assert.equal(separator.color,'rgb(140, 138, 132)');console.log('CARD28_R3 '+JSON.stringify(separator));
+    assert.equal(await active.evaluate("document.querySelectorAll('.inbox-chat-header .ds-conversation-separator,.inbox-chat-channel').length"),0);
+    assert.equal(await active.evaluate("document.querySelector('.inbox-chat-department')?.textContent"),detail.department_label);
+    assert.equal(await active.evaluate("document.querySelector('.inbox-chat-identity').textContent.includes('医小修私聊')"),false);
+
     for(const width of [1440,1360,1359,1280,1100,1000,950,901,900,1920]){
       await active.command('Emulation.setDeviceMetricsOverride',{width,height:1080,deviceScaleFactor:1,mobile:false});await active.evaluate(afterPaint);
-      const sample=await active.evaluate("(()=>{const status=document.querySelector('.inbox-reception-status'),name=document.querySelector('.inbox-reception-name'),hint=document.querySelector('.inbox-reception-hint'),channel=document.querySelector('.inbox-chat-channel'),picker=document.querySelector('.inbox-topic-picker'),reception=document.querySelector('.inbox-reception'),box=status.getBoundingClientRect(),actions=document.querySelector('.inbox-reception-actions').getBoundingClientRect(),receptionBox=reception.getBoundingClientRect(),channelBox=channel.getBoundingClientRect(),paragraph=channel.parentElement.getBoundingClientRect(),rect=r=>({left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height}),inside=r=>r.left>=receptionBox.left-1&&r.right<=receptionBox.right+1&&r.top>=receptionBox.top-1&&r.bottom<=receptionBox.bottom+1;return {width:innerWidth,scale:visualViewport.scale,dpr:devicePixelRatio,status:status.textContent,statusClient:status.clientWidth,statusScroll:status.scrollWidth,statusInside:inside(box),statusRect:rect(box),actionsRect:rect(actions),bannerRect:rect(receptionBox),actionsInside:inside(actions),statusActionsOverlap:Math.min(box.right,actions.right)>Math.max(box.left,actions.left)&&Math.min(box.bottom,actions.bottom)>Math.max(box.top,actions.top),sameRow:Math.min(box.bottom,actions.bottom)>Math.max(box.top,actions.top),nameVisible:name.checkVisibility(),nameClient:name.clientWidth,nameScroll:name.scrollWidth,nameMax:getComputedStyle(name).maxWidth,hintVisible:hint.checkVisibility(),hintClient:hint.clientWidth,hintScroll:hint.scrollWidth,pickerWidth:picker.getBoundingClientRect().width,channel:channel.textContent,channelClient:channel.clientWidth,channelScroll:channel.scrollWidth,channelInside:channelBox.left>=paragraph.left&&channelBox.right<=paragraph.right,pageOverflow:document.documentElement.scrollWidth>innerWidth+1};})()") as {width:number;scale:number;dpr:number;status:string;statusClient:number;statusScroll:number;statusInside:boolean;statusRect:Rect;actionsRect:Rect;bannerRect:Rect;actionsInside:boolean;statusActionsOverlap:boolean;sameRow:boolean;nameVisible:boolean;nameClient:number;nameScroll:number;nameMax:string;hintVisible:boolean;hintClient:number;hintScroll:number;pickerWidth:number;channel:string;channelClient:number;channelScroll:number;channelInside:boolean;pageOverflow:boolean};
+      const sample=await active.evaluate("(()=>{const status=document.querySelector('.inbox-reception-status'),name=document.querySelector('.inbox-reception-name'),hint=document.querySelector('.inbox-reception-hint'),department=document.querySelector('.inbox-chat-department'),picker=document.querySelector('.inbox-topic-picker'),reception=document.querySelector('.inbox-reception'),box=status.getBoundingClientRect(),actions=document.querySelector('.inbox-reception-actions').getBoundingClientRect(),receptionBox=reception.getBoundingClientRect(),deptBox=department.getBoundingClientRect(),identity=department.parentElement.getBoundingClientRect(),rect=r=>({left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height}),inside=r=>r.left>=receptionBox.left-1&&r.right<=receptionBox.right+1&&r.top>=receptionBox.top-1&&r.bottom<=receptionBox.bottom+1;return {width:innerWidth,scale:visualViewport.scale,dpr:devicePixelRatio,status:status.textContent,statusClient:status.clientWidth,statusScroll:status.scrollWidth,statusInside:inside(box),statusRect:rect(box),actionsRect:rect(actions),bannerRect:rect(receptionBox),actionsInside:inside(actions),statusActionsOverlap:Math.min(box.right,actions.right)>Math.max(box.left,actions.left)&&Math.min(box.bottom,actions.bottom)>Math.max(box.top,actions.top),sameRow:Math.min(box.bottom,actions.bottom)>Math.max(box.top,actions.top),nameVisible:name.checkVisibility(),nameClient:name.clientWidth,nameScroll:name.scrollWidth,nameMax:getComputedStyle(name).maxWidth,hintVisible:hint.checkVisibility(),hintClient:hint.clientWidth,hintScroll:hint.scrollWidth,pickerWidth:picker.getBoundingClientRect().width,department:department.textContent,departmentInside:deptBox.left>=identity.left-1&&deptBox.right<=identity.right+1,pageOverflow:document.documentElement.scrollWidth>innerWidth+1};})()") as {width:number;scale:number;dpr:number;status:string;statusClient:number;statusScroll:number;statusInside:boolean;statusRect:Rect;actionsRect:Rect;bannerRect:Rect;actionsInside:boolean;statusActionsOverlap:boolean;sameRow:boolean;nameVisible:boolean;nameClient:number;nameScroll:number;nameMax:string;hintVisible:boolean;hintClient:number;hintScroll:number;pickerWidth:number;department:string;departmentInside:boolean;pageOverflow:boolean};
       samples.push(sample);assert.equal(sample.scale,1);assert.equal(sample.dpr,1);assert.equal(sample.status,'已等待 5 小时，尚无人接待');assert.ok(sample.statusScroll<=sample.statusClient,'complete reception status at '+width+': '+JSON.stringify(sample));assert.equal(sample.statusInside,true);assert.equal(sample.nameVisible,true);assert.equal(sample.pageOverflow,false);
       assert.ok(sample.nameClient>=26,'reception name keeps a readable width at '+width+': '+JSON.stringify(sample));assert.ok(sample.actionsRect.width>0&&sample.actionsRect.height>0,'reception action remains visible at '+width);assert.equal(sample.actionsInside,true,'reception action remains within the banner at '+width);assert.equal(sample.statusActionsOverlap,false,'reception status and action never overlap at '+width+': '+JSON.stringify(sample));if(sample.sameRow)assert.ok(sample.statusRect.right<=sample.actionsRect.left+1,'same-row reception status ends before its action at '+width);
-      assert.ok(sample.pickerWidth<=240,'topic picker at '+width+': '+sample.pickerWidth);assert.equal(sample.channel,detail.channel_label);assert.ok(sample.channelScroll<=sample.channelClient,'channel text at '+width);assert.equal(sample.channelInside,true);
+      assert.ok(sample.pickerWidth<=240,'topic picker at '+width+': '+sample.pickerWidth);assert.equal(sample.department,detail.department_label);assert.equal(sample.departmentInside,true);
       if(width===1920){assert.equal(sample.hintVisible,true);assert.ok(sample.hintScroll<=sample.hintClient);assert.ok(sample.nameScroll<=sample.nameClient,'wide banner shows complete name');}else if(width===1440)assert.equal(sample.hintVisible,false,'secondary hint yields before core status at '+width);
       if([1440,900,1920].includes(width)){const bytes=Buffer.from(await active.screenshot(),'base64'),file=join(directory,'conversation-'+width+'.png');await writeFile(file,bytes);shots.push({file,width:bytes.readUInt32BE(16),height:bytes.readUInt32BE(20),scale:1,sha256:createHash('sha256').update(bytes).digest('hex')});}
     }
@@ -96,11 +98,11 @@ test('B1–B5 global counts, waiting heat and banners survive filters and share 
     assert.equal(await active.evaluate("document.querySelector('.conversation-unread-badge').getBoundingClientRect().height"),18);
     for(const [contact,label,tone,token] of [[data.twelve,'12 分钟','neutral','--text-secondary'],[data.two,'2 小时','attention','--tone-attention-fg'],[data.five,'5 小时','danger','--tone-danger-fg']] as const){
       const selector='[data-contact-ref] a[href^="/workbench/app/conversations/'+contact.id+'"] time';
-      assert.deepEqual(await active.evaluate(`(()=>{const node=document.querySelector(${JSON.stringify(selector)}),probe=document.createElement('span');probe.style.color='var(${token})';document.body.append(probe);const result={label:node?.textContent,tone:node?.dataset.waitTone,color:node&&getComputedStyle(node).color===getComputedStyle(probe).color,title:node?.title.includes('最近活动')&&node.title.endsWith('（北京时间）')};probe.remove();return result;})()`),{label,tone,color:true,title:true});
+      assert.deepEqual(await active.evaluate(`(()=>{const node=document.querySelector(${JSON.stringify(selector)}),probe=document.createElement('span');probe.style.color='var(${token})';document.body.append(probe);const result={label:node?.textContent,tone:node?.dataset.waitTone,color:node&&getComputedStyle(node).color===getComputedStyle(probe).color,title:node?.dataset.tip.includes('最近活动')&&node.dataset.tip.endsWith('（北京时间）')};probe.remove();return result;})()`),{label,tone,color:true,title:true});
     }
     const assignedSelector='[data-contact-ref] a[href^="/workbench/app/conversations/'+data.assigned.id+'"] time';
     assert.equal(await active.evaluate(`document.querySelector(${JSON.stringify(assignedSelector)}).hasAttribute('data-wait-tone')`),false,'assigned contact retains activity clock');
-    assert.equal(await active.evaluate("document.querySelector('.inbox-reception p').textContent"),'何明（合成）已等待 5 小时，尚无人接待 · 接待后即可回复');
+    assert.equal(await active.evaluate("document.querySelector('.inbox-reception p').textContent"),'何明（合成）已等待 5 小时，尚无人接待 · 接管后团队可共同回复');
     assert.equal(await active.evaluate("document.querySelector('.inbox-wait-duration').dataset.waitTone"),'danger');
     assert.equal(await active.evaluate("getComputedStyle(document.querySelector('.inbox-wait-duration')).color===getComputedStyle(document.querySelector('.inbox-wait-time[data-wait-tone=danger]')).color"),true);
     const capture=async(name:string,width:number)=>{await active.command('Emulation.setDeviceMetricsOverride',{width,height:1080,deviceScaleFactor:1,mobile:false});await active.evaluate('document.fonts.ready');await active.evaluate(afterPaint);const bytes=Buffer.from(await active.screenshot(),'base64'),file=join(directory,name+'.png');await writeFile(file,bytes);shots.push({file,width,height:1080,sha256:createHash('sha256').update(bytes).digest('hex')});};
@@ -133,6 +135,43 @@ test('B1–B5 global counts, waiting heat and banners survive filters and share 
   }catch(error){failure=error;if(browser){await writeFile(join(directory,'failure.png'),Buffer.from(await browser.screenshot(),'base64'));await writeFile(join(directory,'failure.json'),JSON.stringify({state:await browser.evaluate('({text:document.body.innerText,url:location.href})'),requests}));console.log('CARD25B_DIAGNOSTICS '+directory);}}
   finally{await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],failure);}
 },{inbox:true,realtime:true,personalRead:false,recovery:false}));
+
+test('reading a contact clears its badge without counting two delivery records and an empty ticket event',async()=>withT22Fixture(async f=>{
+  const summary=async()=>{
+    const response=await fetch(f.origin+'/api/workbench/conversations/summary',{headers:{cookie:f.cookie}});
+    assert.equal(response.status,200);
+    const body:unknown=await response.json();
+    assert.ok(body&&typeof body==='object'&&'my_unread_count' in body&&typeof body.my_unread_count==='number');
+    return body.my_unread_count;
+  };
+  await f.runtime.coordinator.runOnce();
+  const start=await summary();
+  const session=await addInboxSession(f.pool,{reporter:'read-badge-fixture',group:null,text:'合成报修消息',projectInbound:true});
+  await attachInboxJourney(f.pool,session);
+  await f.runtime.coordinator.runOnce();
+  const path='/workbench/app/conversations/'+session.id;
+  const row='[data-contact-ref]:has(a[href^="'+path+'"])';
+  for(const type of ['DELIVERY_STATUS','DELIVERY_STATUS','TICKET_EVENT']){
+    const id=await appendT22LiveItem(f.pool,session.id,'合成技术记录');
+    await f.pool.query("UPDATE conversation.item SET item_type=$2,source_type=$3,sender_kind='SYSTEM',visibility='INTERNAL',text=NULL WHERE id=$1::uuid",
+      [id,type,type==='TICKET_EVENT'?'TICKET_EVENT':'DELIVERY']);
+  }
+  assert.equal(await summary(),start+1);
+  const browser=await launchSystemBrowser({url:f.origin+'/workbench/app/conversations',width:1440,height:900,cookies:[{...f.browserCookie,url:f.origin+'/'}]});
+  assert.ok(browser);
+  try{
+    const badge=`document.querySelector('${row} .inbox-unread')`;
+    await browser.waitFor(`${badge}?.textContent==='1'`);
+    await clickWorkbenchControl(browser,row+' a');
+    await browser.waitFor(`document.querySelector('[data-conversation-ready]')&&document.querySelector('${row} a[aria-current=page]')&&!${badge}`);
+    await browser.waitFor(`Number(document.querySelector('.conversation-unread-badge')?.dataset.conversationUnread??0)===${start}`);
+    assert.equal(await summary(),start);
+    const cursor=await f.pool.query<{last:string}>('SELECT last_read_sequence::text AS last FROM conversation.read_cursor WHERE session_id=$1 AND principal_id=$2',[session.id,f.principals[0]?.id]);
+    assert.equal(cursor.rows[0]?.last,'1','the reader never advances to hidden delivery records or an empty event');
+    await appendT22LiveItem(f.pool,session.id,'另一条未读消息');
+    assert.equal(await summary(),start+1);
+  }finally{await browser.close();}
+},{inbox:true,personalRead:true,realtime:false,recovery:false}));
 
 test('B2 reading a real contact decreases the global badge through the existing Cursor SSE',async()=>withT22Fixture(async f=>{
   const data=await seedCard25bConversation(f);let browser:Browser|undefined,failure:unknown;
@@ -179,7 +218,7 @@ test('v2.1 reception uses the original command and keeps message space, purpose 
     const posts:string[]=[];
     const observe=(request:import('node:http').IncomingMessage)=>{if(request.method==='POST')posts.push(new URL(request.url??'/',f.origin).pathname);};f.runtime.server.on('request',observe);
     try{
-      browser=await launchSystemBrowser({url:f.origin+'/workbench/app/conversations/'+session.id,width:1920,height:1080,cookies:[{...f.browserCookie,url:f.origin+'/'}]});assert.ok(browser);await browser.waitFor(ready);
+      browser=await launchSystemBrowser({url:f.origin+'/workbench/app/conversations/'+session.id,width:1920,height:1080,cookies:[{...f.browserCookie,url:f.origin+'/'}]});assert.ok(browser);await browser.waitFor(inboxLive);
       for(const width of [1920,1440,1280,900]){
         await browser.command('Emulation.setDeviceMetricsOverride',{width,height:1080,deviceScaleFactor:1,mobile:false});
         await browser.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
@@ -192,6 +231,7 @@ test('v2.1 reception uses the original command and keeps message space, purpose 
       assert.deepEqual([...posts],[],'resizing and presentation produce no commands');
       await clickWorkbenchControl(browser,'[data-action=takeover-conversation]');
       await browser.waitFor("document.querySelector('.inbox-reception').hidden&&!document.querySelector('textarea[data-purpose=messages]').disabled");
+      await browser.waitFor(ready);
       assert.deepEqual([...posts],['/api/workbench/conversations/'+session.id+'/takeover']);
       await browser.evaluate(input('messages','第一行'));
       await browser.command('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,text:'\r'});await browser.command('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
@@ -228,7 +268,7 @@ test('ended inbox preserves historical neutral labels and the selected Session r
   },{inbox:true,personalRead:false,recovery:false});
 });
 
-test('topic history and same-topic direct navigation remain separate, readable and reachable together',()=>withInboxDiagnostics('CONVERSATION_TOPIC_HISTORY',async trace=>{
+test('related items and sources stay accessible without switching the reply target',()=>withInboxDiagnostics('CONVERSATION_TOPIC_HISTORY',async trace=>{
   const cursorTrace=new TopicCursorDiagnostics();
   trace.topicCursor=cursorTrace;
   await withT22Fixture(async f=>{
@@ -244,14 +284,23 @@ test('topic history and same-topic direct navigation remain separate, readable a
       f.runtime.server.on('request',observe);
       browser=await launchSystemBrowser({url:f.origin+'/workbench/app/conversations/'+group.id,width:1440,height:1080,cookies:[{...f.browserCookie,url:f.origin+'/'}],onCdpEvent:trace.observer(f.origin,[group.id,direct.id])});assert.ok(browser);
       trace.topicBrowser=browser;await trace.bind(browser);
-      await browser.waitFor("Boolean(document.querySelector('.inbox-new-direct'))&&Boolean(document.querySelector('.inbox-topic-pages button'))");
-      await clickWorkbenchControl(browser,'.inbox-more-actions [data-action=open-detail-actions]');
+      await browser.waitFor("Boolean(document.querySelector('.inbox-other-item'))&&Boolean(document.querySelector('.inbox-item-pages button'))");
+      assert.equal(await browser.evaluate("document.querySelector('.inbox-more-actions,[aria-label=更多会话操作],[aria-label=服务主题与沟通窗口]')"),null);
       trace.topicPhase('layout-widths');
       for(const width of [1920,1440,1280,900]){
-        await browser.command('Emulation.setDeviceMetricsOverride',{width,height:1080,deviceScaleFactor:1,mobile:false});await browser.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
-        const sample=await browser.evaluate("(()=>{const a=document.querySelector('.inbox-topic-pages button'),b=document.querySelector('.inbox-new-direct'),x=a.getBoundingClientRect(),y=b.getBoundingClientRect(),label=b.querySelector('.ds-button-label');const hit=node=>{const r=node.getBoundingClientRect();return node.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));};return {overlap:Math.min(x.right,y.right)>Math.max(x.left,y.left)&&Math.min(x.bottom,y.bottom)>Math.max(x.top,y.top),clipped:b.scrollWidth>b.clientWidth||label.scrollWidth>label.clientWidth,reachable:hit(a)&&hit(b)};})()") as {overlap:boolean;clipped:boolean;reachable:boolean};
-        assert.equal(sample.overlap,false,'navigation overlap at '+width);assert.equal(sample.clipped,false,'direct navigation text clipping at '+width);assert.equal(sample.reachable,true,'both navigation targets at '+width);
+        await browser.command('Emulation.setDeviceMetricsOverride',{width,height:1080,deviceScaleFactor:1,mobile:false});
+        await browser.evaluate(afterPaint);
+        assert.equal(await browser.evaluate("document.querySelector('.inbox-business').checkVisibility()"),width>=1360);
+        assert.equal(await browser.evaluate("document.querySelector('.inbox-view-details').checkVisibility()"),width<1360);
+        if(width<1360){
+          await clickWorkbenchControl(browser,'.inbox-view-details');
+          await browser.waitFor("document.querySelector('[role=dialog] .inbox-other-item')?.checkVisibility()&&document.querySelector('[role=dialog] .inbox-origin')?.checkVisibility()");
+          await clickWorkbenchControl(browser,'[aria-label=关闭关联事项与来源]');
+          await browser.waitFor("!document.querySelector('[role=dialog]')");
+        }
       }
+      await browser.command('Emulation.setDeviceMetricsOverride',{width:1440,height:1080,deviceScaleFactor:1,mobile:false});
+      await browser.evaluate(afterPaint);
       trace.topicPhase('click-history');
       await browser.evaluate(`(()=>{
         const path=${JSON.stringify('/api/workbench/conversations/'+group.id+'/related-sessions')},original=globalThis.fetch;
@@ -261,9 +310,9 @@ test('topic history and same-topic direct navigation remain separate, readable a
           for(const record of records)for(const node of record.addedNodes){
             if(node instanceof Element&&(node.matches('[role=alert]')||node.querySelector('[role=alert]')))state.sawAlert=true;
           }
-          if(state.rejectedStatus===400&&state.latestCursor===null&&document.querySelector('.inbox-topic-pages')?.textContent.includes('返回最新主题'))state.sawBack=true;
+          if(state.rejectedStatus===400&&state.latestCursor===null&&document.querySelector('.inbox-item-pages')?.textContent.includes('返回最新事项'))state.sawBack=true;
         });
-        observer.observe(document.querySelector('.inbox-topic-navigation-host'),{childList:true,subtree:true});
+        observer.observe(document.querySelector('.inbox-business'),{childList:true,subtree:true});
         globalThis.fetch=async(input,options)=>{
           const url=new URL(input,location.href);
           if(url.pathname!==path)return original(input,options);
@@ -276,21 +325,20 @@ test('topic history and same-topic direct navigation remain separate, readable a
           return response;
         };
       })()`);
-      await clickWorkbenchControl(browser,'.inbox-topic-pages button');
-      await browser.waitFor("globalThis.__historyRecovery.rejectedStatus===400&&Boolean(globalThis.__historyRecovery.latestCursor)&&Boolean(document.querySelector('.inbox-new-direct'))&&document.querySelector('.inbox-topic-pages')?.textContent.includes('更多主题与窗口')");
-      assert.equal(await browser.evaluate("Boolean(document.querySelector('.inbox-topic-navigation [role=alert]'))||globalThis.__historyRecovery.sawAlert"),false,'cursor recovery never renders a navigation alert');
-      assert.equal(await browser.evaluate("document.querySelector('.inbox-topic-pages').textContent.includes('返回最新主题')"),false);
+      await clickWorkbenchControl(browser,'.inbox-item-pages button');
+      await browser.waitFor("globalThis.__historyRecovery.rejectedStatus===400&&Boolean(globalThis.__historyRecovery.latestCursor)&&Boolean(document.querySelector('.inbox-other-item'))&&document.querySelector('.inbox-item-pages')?.textContent.includes('查看更多事项')");
+      assert.equal(await browser.evaluate("Boolean(document.querySelector('.inbox-business [role=alert]'))||globalThis.__historyRecovery.sawAlert"),false,'cursor recovery never renders a navigation alert');
+      assert.equal(await browser.evaluate("document.querySelector('.inbox-item-pages').textContent.includes('返回最新事项')"),false);
       assert.equal(await browser.evaluate('globalThis.__historyRecovery.sawBack'),false,'a rejected history cursor never renders the back-to-latest control');
-      await clickWorkbenchControl(browser,'.inbox-topic-pages button');
-      await browser.waitFor("document.querySelector('.inbox-topic-pages')?.textContent.includes('返回最新主题')");
+      await clickWorkbenchControl(browser,'.inbox-item-pages button');
+      await browser.waitFor("document.querySelector('.inbox-item-pages')?.textContent.includes('返回最新事项')");
       await browser.waitFor("globalThis.__historyRecovery.historyStatus===200");
       assert.equal(await browser.evaluate('location.pathname'),'/workbench/app/conversations/'+group.id,'history paging keeps the current Session');
       trace.topicPhase('back');cursorTrace.samplePage(browser,'back-start',sampleBinding);
-      await clickWorkbenchControl(browser,'.inbox-topic-pages button');await browser.waitFor("Boolean(document.querySelector('.inbox-new-direct'))");
-      trace.topicPhase('direct-nav');
-      await clickWorkbenchControl(browser,'.inbox-new-direct');await browser.waitFor(`location.pathname==='/workbench/app/conversations/${direct.id}'&&Boolean(document.querySelector('[data-conversation-ready]'))`);
-      assert.equal(await browser.evaluate('location.pathname'),'/workbench/app/conversations/'+direct.id);
-      assert.deepEqual(writes,[],'topic history and direct-window navigation remain read-only');
+      await clickWorkbenchControl(browser,'.inbox-item-pages button');await browser.waitFor("Boolean(document.querySelector('.inbox-other-item'))");
+      assert.equal(await browser.evaluate("document.querySelector('.inbox-other-item').getAttribute('href').includes('/items/')"),true);
+      assert.equal(await browser.evaluate('location.pathname'),'/workbench/app/conversations/'+group.id);
+      assert.deepEqual(writes,[],'related items and source browsing remain read-only');
     }catch(error){failure=error;}finally{
       f.runtime.server.off('request',observe);await stopObserving();
       if(failure)trace.report('failed');
@@ -337,7 +385,7 @@ test('production inbox Split uses one viewport breakpoint with expanded and coll
       const current=await active.evaluate("document.querySelector('.app').classList.contains('sidebar-collapsed')");if(current!==collapsed)await clickWorkbenchControl(active,current?'.topbar button[aria-label="展开侧栏"]':'.topbar button[aria-label="收起侧栏"]');else if(!collapsed){await clickWorkbenchControl(active,'.topbar button[aria-label="收起侧栏"]');await clickWorkbenchControl(active,'.topbar button[aria-label="展开侧栏"]');}
       for(const width of [1920,1440,1360,1280,1100,1000,950,901,900,899,600,390]){
         await active.command('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});await active.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
-        const sample:unknown=await active.evaluate(`(()=>{const root=document.querySelector('.inbox-layout'),contacts=root.querySelector('.inbox-contacts'),chat=root.querySelector('.inbox-chat'),back=root.querySelector('.inbox-back'),business=root.querySelector('.inbox-business'),visible=n=>Boolean(n?.checkVisibility()),r=root.getBoundingClientRect(),c=contacts.getBoundingClientRect(),h=chat?.getBoundingClientRect(),mobile=innerWidth<=900,selected=${selected},display=getComputedStyle(root).display,overflow=document.documentElement.scrollWidth>innerWidth+1;const valid=display===(mobile?'flex':'grid')&&visible(contacts)===(!selected||!mobile)&&visible(back)===(selected&&mobile)&&visible(chat)===selected&&!overflow&&(mobile?(selected?Math.abs(h.width-r.width)<=1:Math.abs(c.width-r.width)<=1):(Math.abs(c.width-320)<=1&&(!selected||(h.width>200&&h.left>=c.right-1&&h.right<=r.right+1))))&&visible(business)===(selected&&innerWidth>=1360)&&document.querySelector('.app').classList.contains('sidebar-collapsed')===${collapsed};return {valid,width:innerWidth,collapsed:${collapsed},selected,display,layout:r.width,contacts:visible(contacts),back:visible(back),chatWidth:h?.width??null,business:visible(business),overflow};})()`);
+        const sample:unknown=await active.evaluate(`(()=>{const root=document.querySelector('.inbox-layout'),contacts=root.querySelector('.inbox-contacts'),chat=root.querySelector('.inbox-chat'),back=root.querySelector('.inbox-back'),business=root.querySelector('.inbox-business'),visible=n=>Boolean(n?.checkVisibility()),r=root.getBoundingClientRect(),c=contacts.getBoundingClientRect(),h=chat?.getBoundingClientRect(),mobile=innerWidth<=900,selected=${selected},display=getComputedStyle(root).display,overflow=document.documentElement.scrollWidth>innerWidth+1;const valid=Math.abs(innerHeight-r.bottom-8)<=1&&document.documentElement.scrollHeight<=innerHeight+1&&display===(mobile?'flex':'grid')&&visible(contacts)===(!selected||!mobile)&&visible(back)===(selected&&mobile)&&visible(chat)===selected&&!overflow&&(mobile?(selected?Math.abs(h.width-r.width)<=1:Math.abs(c.width-r.width)<=1):(Math.abs(c.width-320)<=1&&(!selected||(h.width>200&&h.left>=c.right-1&&h.right<=r.right+1))))&&visible(business)===(selected&&innerWidth>=1360)&&document.querySelector('.app').classList.contains('sidebar-collapsed')===${collapsed};return {valid,width:innerWidth,collapsed:${collapsed},selected,display,layout:r.width,contacts:visible(contacts),back:visible(back),chatWidth:h?.width??null,business:visible(business),overflow};})()`);
         assert.ok(sample&&typeof sample==='object'&&'valid' in sample);assert.equal(sample.valid,true,JSON.stringify(sample));samples.push(sample);
         if((!collapsed&&selected&&[1920,1440,1360,1280,1000,900,390].includes(width))||(width===1000&&collapsed)||(width===900&&!selected&&!collapsed)){const bytes=Buffer.from(await active.screenshot(),'base64'),file=join(directory,'split-'+width+'-'+(collapsed?'collapsed':'expanded')+'-'+(selected?'selected':'contacts')+'.png');await writeFile(file,bytes);screenshots.push({file,width,height:900,sha256:createHash('sha256').update(bytes).digest('hex')});}
       }
@@ -367,7 +415,7 @@ test('production inbox keeps one real SSE stream, exact delivery and draft scope
       browser=await launchSystemBrowser({url:f.origin+'/workbench/app/conversations/'+explicit.id,width:1920,height:1080,cookies:[{...f.browserCookie,url:f.origin+'/'}]});assert.ok(browser);await browser.waitFor(ready);
       await clickWorkbenchControl(browser,'.inbox-topic-picker [data-slot=select-trigger]');
       await browser.waitFor("Boolean(document.querySelector('[role=listbox] [role=group]'))&&document.querySelectorAll('[role=option]').length>0");
-      await clickWorkbenchControl(browser,'[role=option][data-key="'+explicit.id+'"]');
+      await clickWorkbenchControl(browser,'[role=option][data-key="all"]');
       await browser.waitFor(ready);
       await browser.waitFor("document.querySelectorAll('[data-contact-ref]').length>=3");assert.equal((await f.runtime.observability.metrics()).sse_clients,1);
       assert.equal(await browser.evaluate("document.querySelector('[data-conversation-timeline]').querySelectorAll('[data-conversation-item]').length"),50);
@@ -456,7 +504,7 @@ const captureAlert=`(el,poll,matched)=>globalThis.${sampleBinding}?.(JSON.string
 
 // Live regions and console arguments may contain conversation data. Keep UI copy
 // and diagnostic wording, never arbitrary payloads, variable substitutions or object previews.
-const topicUiCopy=/返回最新主题|更多主题与窗口|服务请求失败（[1-5]\d{2}），请重试。|连接失败，暂时无法读取服务端数据。|资料已被其他人修改，请重新读取后再保存。|会话已失效，请重新进入工作台。|当前账号无法执行此操作。|找不到这条事项，或您目前无法查看。|事项资料已变化，请重新提交搜索或点击刷新。|无法查看这段会话|选择其他会话继续处理。|正在加载会话…|比平时慢，仍在读取…|已重新连接，内容已更新|连接已断开，正在重新连接…|显示的是 \d{1,3} 分钟前的内容|手动刷新|正在连接|实时更新中|连接已断开，正在重试|实时暂不可用，定时重读|连接失败，显示最近已确认资料|会话需要重新核验|重试/gu;
+const topicUiCopy=/返回最新事项|查看更多事项|服务请求失败（[1-5]\d{2}），请重试。|连接失败，暂时无法读取服务端数据。|资料已被其他人修改，请重新读取后再保存。|会话已失效，请重新进入工作台。|当前账号无法执行此操作。|找不到这条事项，或您目前无法查看。|事项资料已变化，请重新提交搜索或点击刷新。|无法查看这段会话|选择其他会话继续处理。|正在加载会话…|比平时慢，仍在读取…|已重新连接，内容已更新|连接已断开，正在重新连接…|显示的是 \d{1,3} 分钟前的内容|手动刷新|正在连接|实时更新中|连接已断开，正在重试|实时暂不可用，定时重读|连接失败，显示最近已确认资料|会话需要重新核验|重试/gu;
 function topicUiText(value:unknown){
   if(typeof value!=='string')return null;
   const copy=value.trim().replace(/\s+/gu,' ');if(!copy)return '';
@@ -484,7 +532,7 @@ function topicConsoleText(params:Record<string,unknown>){
 }
 const safeHitToken=(token:unknown):token is string=>typeof token==='string'&&token.length<=64&&/^[a-z][a-z_-]*$/iu.test(token)&&!/[a-f0-9]{8}-[a-f0-9]{4}/iu.test(token);
 const topicPollSample=`(()=>{
-  const pages=document.querySelector('.inbox-topic-pages'),buttons=Array.from(pages?.querySelectorAll('button')??[]),button=buttons[0];
+  const pages=document.querySelector('.inbox-item-pages'),buttons=Array.from(pages?.querySelectorAll('button')??[]),button=buttons[0];
   const rect=button?.getBoundingClientRect(),hit=rect?document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2):null;
   const notice=role=>{
     const visible=Array.from(document.querySelectorAll('[role='+role+']')).find(node=>node.checkVisibility({visibilityProperty:true,opacityProperty:true}));
@@ -661,7 +709,7 @@ class InboxBrowserDiagnostics {
   async observeHistoryClick(browser:Browser){
     try{
       await browser.evaluate(`document.addEventListener('click',event=>{
-        const target=event.target,button=document.querySelector('.inbox-topic-pages button');
+        const target=event.target,button=document.querySelector('.inbox-item-pages button');
         globalThis.${sampleBinding}?.(JSON.stringify({kind:'click',trusted:event.isTrusted,tag:target?.localName,classes:Array.from(target?.classList??[]),onButton:button?.contains(target)===true}));
       },{once:true,capture:true,passive:true})`);
     }catch{this.unavailable.push('click target');}
@@ -890,9 +938,23 @@ test('a related delivery denial rereads the contact without purging the anchor d
   const cookie=f.runtime.authenticate.browserCookies?.()[2];
   assert.ok(anchor&&handler&&admin&&recipient&&cookie);
   const related=await addInboxSession(f.pool,{reporter:anchor.reporter,group:null,projectInbound:true});
+  // Split an earlier message to trigger a real refresh without changing the active
+  // topic. A new active boundary deliberately gives both editors fresh draft scopes.
+  const earlier=await appendT22LiveItem(f.pool,anchor.id,'历史消息，补划分界',1);
+  const current=await appendT22LiveItem(f.pool,anchor.id,'当前主题起点');
+  await f.pool.query("UPDATE pilot_ticket.ticket SET resolver_team_id='PILOT_IT' WHERE id=$1",[anchor.ticketId]);
+  const detail=async()=>await (await fetch(f.origin+'/api/workbench/conversations/'+anchor.id+'?view=chat&team=true',
+    {headers:{cookie:f.handlerCookie}})).json() as ConversationChatEntry;
+  assert.equal((await conversationPost(f.origin,f.cookie,anchor.id,'topic-starts',{
+    ...freshCommand((await detail()).session.row_version),item_id:current,
+  })).status,200);
+  const topic=await detail();assert.ok(topic.team_topic&&topic.team_topic!=='FIRST');
+  assert.equal((await conversationPost(f.origin,f.handlerCookie,anchor.id,'takeover',{
+    ...freshCommand(topic.session.row_version),team_topic:topic.team_topic,
+  })).status,200);
   const actor=(await f.pool.query<{wecom_user_id:string;display_name:string}>('SELECT wecom_user_id,display_name FROM pilot_ticket.pilot_principal WHERE id=$1::uuid',[handler.id])).rows[0];assert.ok(actor);
   await createPilotAccessService({pool:f.pool}).upsertPrincipal({wecomUserId:actor.wecom_user_id,displayName:actor.display_name,roles:['HANDLER'],resolverTeamIds:[]});
-  for(const session of [anchor,related])await f.pool.query("INSERT INTO conversation.assignment(session_id,assignment_status,assigned_principal_id,assigned_by_principal_id,assigned_at) VALUES($1::uuid,'ASSIGNED',$2::uuid,$3::uuid,platform.local_now())",[session.id,handler.id,admin.id]);
+  await f.pool.query("INSERT INTO conversation.assignment(session_id,assignment_status,assigned_principal_id,assigned_by_principal_id,assigned_at) VALUES($1::uuid,'ASSIGNED',$2::uuid,$3::uuid,platform.local_now())",[related.id,handler.id,admin.id]);
   await f.runtime.coordinator.runOnce();
   const path='/api/workbench/conversations/'+related.id;
   const version=async()=>((await (await fetch(f.origin+path+'?view=chat',{headers:{cookie:f.handlerCookie}})).json()) as ConversationChatEntry).session.row_version;
@@ -916,14 +978,15 @@ test('a related delivery denial rereads the contact without purging the anchor d
         }
         return original(url,options);
       };})()`);
-    const target='[data-read-session="'+anchor.id+'"].inbox-message-user .inbox-split-action';
+    const target='[data-conversation-item="'+earlier+'"].inbox-message-user .inbox-split-action';
     await b.evaluate('document.querySelector('+JSON.stringify(target)+').focus()');
     await clickWorkbenchControl(b,target);
     await clickWorkbenchControl(b,'.inbox-split-confirm [data-tone=primary]');
     await b.waitFor('globalThis.deliveryStarted');
     assert.equal((await conversationPost(f.origin,f.cookie,related.id,'transfer',{...freshCommand(await version()),target_principal_id:recipient.id,force:true,reason_code:'SYNTHETIC_READ_REVOCATION'})).status,200);
     await b.evaluate('globalThis.releaseDelivery()');
-    await b.waitFor("globalThis.deliveryStatus===404&&document.querySelector('[data-topic-start]')&&"+timeline+".includes('参与者甲的打印机主题')&&!"+timeline+".includes('RELATED_ONLY_CANARY')");
+    await b.waitFor("globalThis.deliveryStatus===404&&document.querySelectorAll('[data-topic-start]').length===2&&"+timeline+".includes('参与者甲的打印机主题')&&!"+timeline+".includes('RELATED_ONLY_CANARY')");
+    assert.equal((await detail()).team_topic,topic.team_topic);
     const drafts="[...document.querySelectorAll('.inbox-composer textarea')].map(n=>n.value)";
     assert.deepEqual(await b.evaluate(drafts),['未发送回复','未提交备注']);
     await b.waitFor("document.querySelectorAll('[data-conversation-draft]').length===2&&[...document.querySelectorAll('[data-conversation-draft]')].every(node=>node.textContent.includes('草稿已保存'))");
@@ -942,7 +1005,7 @@ test('contact chat keeps group and incoming private messages together until a st
   let b:Browser|undefined,failure:unknown;
   try{
     b=await launchSystemBrowser({url:f.origin+'/workbench/app/conversations/'+group.id,width:1440,height:900,cookies:[{...f.browserCookie,url:f.origin+'/'}]});
-    assert.ok(b);await b.waitFor(inboxLive);
+    assert.ok(b);await b.waitFor(ready);
     const timeline="document.querySelector('[data-conversation-timeline]')?.textContent";
     await b.waitFor(timeline+".includes('合成群报修')");
     for(const mode of ['messages','internal-notes']){
@@ -962,17 +1025,38 @@ test('contact chat keeps group and incoming private messages together until a st
     await appendT22LiveItem(f.pool,direct.id,'追加回复');await f.runtime.coordinator.runOnce();
     await b.waitFor(timeline+".includes('追加回复')");
     assert.equal(await b.evaluate(timeline+".includes('合成群报修')&&"+timeline+".includes('合成私聊回应')"),true);
+    assert.equal(await b.evaluate(`(()=>{
+      const tags=[...document.querySelectorAll('.inbox-item-source .inbox-channel-tag')];
+      const group=tags.find(tag=>tag.textContent==='企业群聊'),direct=tags.find(tag=>tag.textContent==='医小修私聊');
+      const lock=document.querySelector('#conversation-note-tab .inbox-composer-lock');
+      return !!group&&!!direct&&getComputedStyle(group).backgroundColor!==getComputedStyle(direct).backgroundColor
+        &&!!lock&&getComputedStyle(lock).overflow==='visible'&&lock.getBoundingClientRect().width>=14
+        &&!document.querySelector('.inbox-chat-header .inbox-channel-tag,.inbox-chat-channel');
+    })()`),true,'channel badges belong to messages and the note tab keeps a full lock icon');
     assert.equal(await b.evaluate('location.pathname'),'/workbench/app/conversations/'+group.id);
     assert.equal(await b.evaluate("document.querySelectorAll('[data-topic-start]').length"),0);
     await clickWorkbenchControl(b,'.inbox-contact-rows a[aria-current=page]');
     assert.equal(await b.evaluate('location.pathname'),'/workbench/app/conversations/'+group.id);
+    await b.evaluate(input('messages','上个主题的回复'));
+    await clickWorkbenchControl(b,'#conversation-note-tab');
+    await b.evaluate(input('internal-notes','上个主题的内部备注'));
+    await b.waitFor("document.querySelectorAll('[data-conversation-draft]').length===2&&[...document.querySelectorAll('[data-conversation-draft]')].every(node=>node.textContent.includes('草稿已保存'))");
+    const drafts="[...document.querySelectorAll('.inbox-composer textarea')].map(node=>node.value)";
+    assert.deepEqual(await b.evaluate(drafts),['上个主题的回复','上个主题的内部备注']);
+    await clickWorkbenchControl(b,'#conversation-reply-tab');
     const target='[data-read-session="'+direct.id+'"].inbox-message-user .inbox-split-action';
     await b.evaluate('document.querySelector('+JSON.stringify(target)+').focus()');
     await clickWorkbenchControl(b,target);
     await clickWorkbenchControl(b,'.inbox-split-confirm [data-tone=primary]');
     await b.waitFor("Boolean(document.querySelector('[data-topic-start]'))");
+    await b.waitFor("document.querySelector('[data-action=takeover-conversation]')?.checkVisibility()&&document.querySelector('textarea[data-purpose=messages]').disabled");
+    assert.deepEqual(await b.evaluate(drafts),['','']);
+    await clickWorkbenchControl(b,'[data-action=takeover-conversation]');
+    await b.waitFor("document.querySelector('[data-chat-assignment]')?.textContent==='团队接待中'&&!document.querySelector('textarea[data-purpose=messages]').disabled");
+    assert.deepEqual(await b.evaluate(drafts),['','']);
     const previousPage=await b.evaluate('performance.timeOrigin');
-    await b.command('Page.reload',{ignoreCache:true});await b.waitFor(`performance.timeOrigin!==${previousPage}&&${inboxLive}`);
+    await b.command('Page.reload',{ignoreCache:true});await b.waitFor(`performance.timeOrigin!==${previousPage}&&${ready}`);
+    assert.deepEqual(await b.evaluate(drafts),['','']);
     await b.waitFor("Boolean(document.querySelector('[data-topic-start]'))");
     await clickWorkbenchControl(b,'[data-topic-start] button');
     await b.waitFor("document.querySelector('[data-topic-start]')?.textContent.includes('查看全部消息')");
@@ -980,4 +1064,4 @@ test('contact chat keeps group and incoming private messages together until a st
     await clickWorkbenchControl(b,'[data-topic-start] button');
     await b.waitFor(timeline+".includes('合成群报修')&&"+timeline+".includes('追加回复')");
   }catch(error){failure=error;}finally{await closeBrowserTestResources([async()=>{await b?.close();}],failure);}
-},{inbox:true,realtime:true,personalRead:false,recovery:false}));
+},{inbox:true,realtime:true,personalRead:false,recovery:true}));

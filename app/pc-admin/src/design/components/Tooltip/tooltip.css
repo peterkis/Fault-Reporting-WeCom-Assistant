@@ -1,0 +1,36 @@
+/* One visual surface for simple hints, shortcuts and explanatory tooltips.
+   Each trigger keeps its own placement, content and accessible description. */
+html body :is(.ds-text-tip,.ds-shortcut-tooltip,.ds-read-only-tooltip,.follow-tooltip,.ds-presence-tooltip,.attachment-status-tooltip) {
+  padding: calc(var(--space-1) + 1px) var(--space-2) calc(var(--space-1) + 1px) calc(var(--space-2) + var(--space-0-5));
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--text-primary);
+  color: var(--text-inverse);
+  box-shadow: none;
+  font-family: var(--font-sans);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-regular);
+  line-height: var(--lh-xs);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.ds-text-tip {
+  position: fixed;
+  inset: auto;
+  z-index: var(--z-tooltip);
+  width: max-content;
+  max-width: min(360px, calc(100vw - 16px));
+  max-height: calc(100dvh - 16px);
+  overflow: hidden;
+  margin: 0;
+  pointer-events: none;
+  white-space: pre-line;
+  transition: opacity var(--dur-instant) var(--ease-standard);
+}
+@starting-style {
+  .ds-text-tip:popover-open {opacity: 0;}
+}
+html[data-motion-reduced] .ds-text-tip {transition: none;}
+@media (prefers-reduced-motion: reduce) {
+  .ds-text-tip {transition: none;}
+}

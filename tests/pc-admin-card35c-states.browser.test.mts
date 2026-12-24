@@ -53,6 +53,7 @@ async function shot(b:Browser,dir:string,file:string):Promise<Shot>{
  const bytes=Buffer.from(await b.screenshot(),'base64');assert.equal(bytes.readUInt32BE(16),1440);
  await writeFile(join(dir,file),bytes);return {file,width:1440,height:bytes.readUInt32BE(20),sha256:createHash('sha256').update(bytes).digest('hex')};
 }
+const teamChatRead=(id:string)=>'/api/workbench/conversations/'+id+'?view=chat&include_waiting_since=true&team=true';
 async function prepare(b:Browser){assert.ok(cpu===1||cpu===4);await b.command('Emulation.setCPUThrottlingRate',{rate:cpu});await b.command('Page.addScriptToEvaluateOnNewDocument',{source:controlled});}
 type Area={name:string;route:string;read:string;label:string;ready:string;error:string;activate?:string;panel?:string;view?:string;retry?:string;timing?:boolean};
 async function area(b:Browser,origin:string,dir:string,a:Area,shots:Shot[]){
@@ -165,7 +166,7 @@ test('Card 35C inbox: contacts skeleton, error, fast read and slow request notic
    await browser.waitFor('!document.querySelector(\'[data-loading-status][aria-label="正在加载联系人…"]\')');
    const session=f.sessions[0];assert.ok(session);
    await browser.evaluate('sessionStorage.removeItem("card35c-config")');
-   await area(browser,f.origin,dir,{name:'chat',route:'conversations/'+session.id,read:'/api/workbench/conversations/'+session.id+'?view=chat&include_waiting_since=true',label:'正在加载会话…',ready:'Boolean(document.querySelector("[data-conversation-ready]"))',error:'会话没有打开'},shots);
+   await area(browser,f.origin,dir,{name:'chat',route:'conversations/'+session.id,read:teamChatRead(session.id),label:'正在加载会话…',ready:'Boolean(document.querySelector("[data-conversation-ready]"))',error:'会话没有打开'},shots);
   }catch(error){failure=error;shots.push(await shot(browser,dir,'failure-inbox-1440.png'));await writeFile(join(dir,'failure-inbox.txt'),String(await browser.evaluate('document.body.innerText')));}
   await writeFile(join(dir,'inbox-shots.json'),JSON.stringify({cpu,shots},null,2));
   await closeBrowserTestResources([async()=>{await browser.close();assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],failure);
@@ -181,7 +182,7 @@ test('Card 35C delayed inbox timeline mounts at the latest message and keeps the
   const browser=await launchSystemBrowser({url:f.origin+'/workbench/app/',width:1440,height:1000,cookies:[{...f.browserCookie,url:f.origin}]});assert.ok(browser);let failure:unknown;
   try{
    await browser.waitFor('document.querySelector(".page-title h1")?.textContent==="团队工作台"');await prepare(browser);
-   const read='/api/workbench/conversations/'+session.id+'?view=chat&include_waiting_since=true';
+   const read=teamChatRead(session.id);
    const stored=await browser.evaluate('fetch('+q(read)+').then(async r=>({status:r.status,body:await r.text()}))');
    assert.ok(stored&&typeof stored==='object'&&'status' in stored&&stored.status===200);
    await browser.evaluate('sessionStorage.setItem("card35c-config",'+q(JSON.stringify({path:read.split('?')[0],delay:null,fail:false,label:'正在加载会话…',token:'chat-initial-scroll',passthroughAfterRelease:true}))+');sessionStorage.setItem("card35c-response",'+q(JSON.stringify(stored))+')');

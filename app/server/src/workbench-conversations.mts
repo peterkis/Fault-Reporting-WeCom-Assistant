@@ -133,14 +133,18 @@ export function createWorkbenchConversations({pool,query,itemQuery,commands,enab
     if(!enabled)throw new WorkbenchError(WORKBENCH_ERROR_CODES.disabled,503);
     if(request.method==='POST'&&session?.[2]){
       keys(url,[]);const action=session[2].toLowerCase(),body=await readJson(request);
+      const teamTopic=body.team_topic;
+      if(teamTopic!==undefined&&(!inbox?.enabled||!['takeover','messages','internal-notes'].includes(action)
+        ||typeof teamTopic!=='string'||! /^(FIRST|TOPIC_[A-F0-9]{32})$/u.test(teamTopic)
+        ||body.follow_up_target!==undefined||body.reason_code!==undefined))invalid();
       const common=['client_command_id','expected_row_version','reason_code'];
-      if(action==='messages'){exactP2016(body,['client_command_id','expected_row_version','text','follow_up_target'],['client_command_id','expected_row_version','text']);if(body.follow_up_target!==undefined&&!supplementFollowUpEnabled)invalid(404);}
-      else if(action==='internal-notes')exactP2016(body,['client_command_id','expected_row_version','text'],['client_command_id','expected_row_version','text']);
+      if(action==='messages'){exactP2016(body,['client_command_id','expected_row_version','text','follow_up_target','team_topic'],['client_command_id','expected_row_version','text']);if(body.follow_up_target!==undefined&&!supplementFollowUpEnabled)invalid(404);}
+      else if(action==='internal-notes')exactP2016(body,['client_command_id','expected_row_version','text','team_topic'],['client_command_id','expected_row_version','text']);
       else if(action==='transfer')exactP2016(body,[...common,'target_principal_id','force'],['client_command_id','expected_row_version','target_principal_id']);
-      else if(action==='takeover'||action==='handoff/cancel')exactP2016(body,[...common,'handoff_id'],['client_command_id','expected_row_version']);
+      else if(action==='takeover'||action==='handoff/cancel')exactP2016(body,[...common,'handoff_id','team_topic'],['client_command_id','expected_row_version']);
       else if(action==='release'||action==='handoff/request')exactP2016(body,common,['client_command_id','expected_row_version']);else invalid(404);
       validateWriteRequest(request,authContext,body,{sessionMutation:true});
-      const input={authContext,sessionId:uuidP2016(session[1]),body};
+      const input={authContext,sessionId:uuidP2016(session[1]),body,...(typeof teamTopic==='string'?{teamTopic}:{})};
       let result:unknown;
       try{result=action==='messages'?await commands.reply(input):action==='internal-notes'?await commands.internalNote(input):action==='handoff/request'?await commands.requestHandoff(input):action==='handoff/cancel'?await commands.cancelHandoff(input):action==='takeover'?await commands.takeover(input):action==='transfer'?await commands.transfer(input):await commands.release(input);}
       catch(error){
@@ -160,7 +164,7 @@ export function createWorkbenchConversations({pool,query,itemQuery,commands,enab
         if(url.searchParams.get('view')!=='chat'||part!==undefined&&part!=='items')invalid();
         if(!inbox?.enabled)throw new WorkbenchError(WORKBENCH_ERROR_CODES.disabled,503);
         if(part==='items')json(response,200,await inbox.chatItems(authContext,sessionId,url));
-        else{keys(url,['view','include_waiting_since']);const value=await inbox.detail(authContext,sessionId,url);json(response,200,value,{etag:'"'+value.session.row_version+'"'});}return true;
+        else{const value=await inbox.detail(authContext,sessionId,url);json(response,200,value,{etag:'"'+value.session.row_version+'"'});}return true;
       }
       if(!part){keys(url,[]);const result=await detail(authContext,sessionId);json(response,200,result,{etag:'"'+result.session.row_version+'"'});return true;}
       if(part==='eligible-principals'){keys(url,[]);json(response,200,await query.listEligiblePrincipals({authContext,sessionId}));return true;}

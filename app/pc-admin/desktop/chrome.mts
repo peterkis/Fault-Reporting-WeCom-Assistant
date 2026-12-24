@@ -1,7 +1,43 @@
 import type {ChromeBridge,ChromeState,ChromeAction} from './policy.mjs';
 declare global {interface Window {desktopChrome:ChromeBridge}}
 const maximize=document.getElementById('maximize');
+// The trusted title bar has its own document. Keep the hint within its bounds,
+// without enlarging the window-control hit area over the remote workbench.
+const hint=document.createElement('div');
+hint.className='chrome-tip';
+hint.setAttribute('role','tooltip');
+hint.hidden=true;
+document.body.append(hint);
+let pendingHint:number|undefined,warmUntil=0;
+function hideHint(){
+  clearTimeout(pendingHint);
+  if(!hint.hidden)warmUntil=performance.now()+400;
+  hint.hidden=true;
+}
+function queueHint(button:HTMLElement){
+  hideHint();
+  pendingHint=window.setTimeout(()=>{
+    const label=button.dataset.tip;
+    if(!label||button.hidden||button.getAttribute('aria-expanded')==='true'||!button.matches(':hover,:focus-visible'))return;
+    hint.textContent=label;
+    if(label==='更多操作 (Alt+M)'){
+      hint.textContent='更多操作';
+      const key=document.createElement('kbd');key.textContent='Alt+M';hint.append(key);
+    }
+    hint.hidden=false;
+    const box=button.getBoundingClientRect();
+    const left=document.body.hasAttribute('data-integrated')
+      ?box.left+(box.width-hint.offsetWidth)/2
+      :(button.closest('.window-actions')??button).getBoundingClientRect().left-hint.offsetWidth-8;
+    hint.style.left=Math.round(Math.max(2,Math.min(left,innerWidth-hint.offsetWidth-2)))+'px';
+  },performance.now()<warmUntil?0:400);
+}
+window.addEventListener('blur',hideHint);
+window.addEventListener('resize',hideHint);
+document.addEventListener('keydown',hideHint,true);
+document.addEventListener('visibilitychange',hideHint);
 function render(state:ChromeState){
+  if(!state.focused||state.menuOpen||state.maximized!==(document.body.dataset.maximized==='true'))hideHint();
   const version=document.querySelector('.surface-name');if(version)version.textContent='v'+state.appVersion;
   document.body.dataset.maximized=String(state.maximized);document.body.dataset.focused=String(state.focused);
   document.body.dataset.reducedMotion=String(state.reducedMotion);
@@ -15,24 +51,27 @@ function render(state:ChromeState){
     const install=document.getElementById('installUpdate');
     if(install){
       install.hidden=!state.integrated||!state.updateVersion;
-      install.title=state.updateVersion?'重启以更新至 '+state.updateVersion:'重启以更新';
-      install.setAttribute('aria-label',install.title);
+      install.dataset.tip=state.updateVersion?'重启以更新至 '+state.updateVersion:'重启以更新';
+      install.setAttribute('aria-label',install.dataset.tip);
     }
     const menu=document.getElementById('menu');
     menu?.toggleAttribute('hidden',!state.integrated&&!state.loginCompatibility);
-    menu?.setAttribute('title',state.integrated?'更多操作 (Alt+M)':'登录恢复选项');
+    menu?.setAttribute('data-tip',state.integrated?'更多操作 (Alt+M)':'登录恢复选项');
   }
   const title=document.querySelector('[data-connection-title]'),description=document.querySelector('[data-connection-description]');
   if(title)title.textContent=state.recovery==='failed'?'页面暂时无法恢复':state.recovery==='reconnecting'?'正在重新连接':state.recovery==='unavailable'?'暂时无法连接':'应用已离线';
   if(description)description.textContent=state.recovery==='failed'?'页面多次中断，请尝试重新连接。':state.recovery==='reconnecting'?'正在重新打开刚才的页面，请稍候。':state.recovery==='unavailable'?'暂时无法连接服务，正在自动重试。也可以检查网络后重新连接。':'请检查网络连接。连接恢复后，将自动重新打开刚才的页面。';
   const retry=document.getElementById('reconnect');if(retry instanceof HTMLButtonElement){retry.disabled=state.recovery==='reconnecting';retry.textContent=retry.disabled?'正在连接…':'重新连接';}
-  maximize?.setAttribute('aria-label',state.maximized?'还原窗口':'最大化');maximize?.setAttribute('title',state.maximized?'还原窗口':'最大化');
+  maximize?.setAttribute('aria-label',state.maximized?'还原窗口':'最大化');maximize?.setAttribute('data-tip',state.maximized?'还原窗口':'最大化');
   document.getElementById('menu')?.setAttribute('aria-expanded',String(state.menuOpen));
 }
 let received=false;window.desktopChrome.onState(state=>{received=true;render(state);});void window.desktopChrome.state().then(state=>{if(!received)render(state);});
 for(const action of ['installUpdate','menu','minimize','maximize','close','reconnect'] satisfies ChromeAction[]){
   const button=document.getElementById(action);
   if(!button)continue;
+  button.addEventListener('pointerenter',event=>{if(event.pointerType!=='touch')queueHint(button);});
+  button.addEventListener('focus',()=>{if(button.matches(':focus-visible'))queueHint(button);});
+  for(const event of ['blur','pointerleave','pointercancel','pointerdown','click'])button.addEventListener(event,hideHint);
   // Window state changes can interrupt pointerleave in the native titlebar.
   button.addEventListener('pointermove',()=>button.removeAttribute('data-activated'));
   button.addEventListener('click',event=>{

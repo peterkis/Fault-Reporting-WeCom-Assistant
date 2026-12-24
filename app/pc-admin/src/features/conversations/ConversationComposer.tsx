@@ -12,6 +12,7 @@ import type {Principal} from '../../api/client';
 import {clearItemAuthorization,clearSessionAuthorization} from '../../app/authorization';
 import {useAuthorizedDraft} from '../drafts/use-note-draft';
 import {DraftError,purgeDrafts} from '../drafts/encrypted-drafts';
+import {conversationInbox} from './inbox-client';
 import {conversations,UUID} from './client';
 import type {ConversationWorkspaceEntry,ConversationPurpose,ConversationTextCommand,ConversationMessageResult} from './client';
 import {decodeSupplementTarget,sameSupplementTarget} from '../supplement-follow-up/client';
@@ -34,7 +35,7 @@ function decode(text:string,session:string,purpose:ConversationPurpose,target?:B
     pending={session_id:session,purpose,command:Object.freeze({client_command_id:body.client_command_id,expected_row_version:body.expected_row_version,text:body.text,...(binding?{follow_up_target:binding}:{})})};
   }return {value:o.value,pending};
 }
-interface ComposerProps {followUpTarget?:BoundTarget;entry:ConversationWorkspaceEntry;principal:Principal;purpose:ConversationPurpose;onBlockedChange:(value:boolean)=>void;onCommitted:(result:ConversationMessageResult)=>void;compact?:boolean;receptionVisible?:boolean}
+interface ComposerProps {teamTopic?:string|undefined;readOnlyTopic?:boolean;followUpTarget?:BoundTarget;entry:ConversationWorkspaceEntry;principal:Principal;purpose:ConversationPurpose;onBlockedChange:(value:boolean)=>void;onCommitted:(result:ConversationMessageResult)=>void;compact?:boolean;receptionVisible?:boolean}
 export function ConversationComposer(props:ComposerProps){
   const target=props.followUpTarget,identity=target?JSON.stringify([props.entry.session.session_id,target.ticket_id,target.source_ref,target.revision]):null;
   const [binding,setBinding]=useState<{identity:string;purpose:string}|null>(null),[failure,setFailure]=useState<string|null>(null);
@@ -50,11 +51,16 @@ export function ConversationComposer(props:ComposerProps){
   },[identity]);
   const preparing=target!==undefined&&binding?.identity!==identity;
   useEffect(()=>{if(!preparing)return;props.onBlockedChange(true);return()=>props.onBlockedChange(false);},[preparing,props.onBlockedChange]);
-  if(!target)return <Composer {...props} draftPurpose={props.purpose==='messages'?'conversation-reply':'conversation-note'}/>;
+  if(!target){
+    const purpose=props.purpose==='messages'?'conversation-reply':'conversation-note';
+    // Draft purposes allow letters only. Encode the boundary without truncating its identity.
+    const suffix=props.teamTopic&&props.teamTopic!=='FIRST'?'-'+[...props.teamTopic.slice(6)].map(c=>String.fromCharCode(97+parseInt(c,16))).join(''):'';
+    return <Composer key={purpose+suffix+(props.receptionVisible?'-waiting':'')} {...props} draftPurpose={purpose+suffix}/>;
+  }
   if(preparing||failure||!binding)return <section className="conversation-composer" aria-label="回复报修人" data-conversation-draft={props.purpose}>{failure?<InlineAlert tone="danger">{failure}</InlineAlert>:<DetailLoading inline label="正在准备回复…"/>}</section>;
   return <Composer key={props.principal.principal_id+':'+binding.purpose} {...props} draftPurpose={binding.purpose}/>;
 }
-function Composer({entry,principal,purpose,onBlockedChange,onCommitted,followUpTarget,draftPurpose,compact=false,receptionVisible=false}:ComposerProps&{draftPurpose:string}){
+function Composer({entry,principal,purpose,onBlockedChange,onCommitted,followUpTarget,draftPurpose,teamTopic,readOnlyTopic=false,compact=false,receptionVisible=false}:ComposerProps&{draftPurpose:string}){
   const session=entry.session.session_id,action=purpose==='messages'?'REPLY':'INTERNAL_NOTE',client=useQueryClient();
   const [boundOperationId,setBoundOperationId]=useState<string|null>(null);
   const [value,setValue]=useState(''),[pending,setPending]=useState<SavedCommand|null>(null),[outcome,setOutcome,outcomeRevision]=useFeedbackState(''),[busy,setBusy]=useState(false);
@@ -81,13 +87,22 @@ function Composer({entry,principal,purpose,onBlockedChange,onCommitted,followUpT
     if(fresh.principal_id!==principal.principal_id){void clearSessionAuthorization(client,principal.principal_id,undefined,'revoked');throw new DraftError('DRAFT_IDENTITY_CHANGED');}
     client.setQueryData(['session'],fresh);return fresh;
   }
-  const draft=useAuthorizedDraft<string,SavedCommand>({scope:followUpTarget?{principal:principal.principal_id,kind:'ticket',id:followUpTarget.ticket_id,purpose:draftPurpose}:{principal:principal.principal_id,kind:'conversation',id:session,purpose:purpose==='messages'?'conversation-reply':'conversation-note'},enabled:principal.conversation_draft_recovery_enabled&&(!followUpTarget||principal.supplement_follow_up_draft_recovery_enabled===true),value,pending,emptyValue:'',hasInput:v=>Boolean(v),serialise:v=>JSON.stringify(followUpTarget?{schema:2,context:{principal_id:principal.principal_id,session_id:session,purpose,ticket_id:followUpTarget.ticket_id,source_ref:followUpTarget.source_ref,revision:followUpTarget.revision},...v}:{schema:1,...v}),decode:t=>decode(t,session,purpose,followUpTarget,principal.principal_id),commandId:v=>v.command.client_command_id,
+  const readDetail=async(signal:AbortSignal)=>{
+    if(!teamTopic)return conversations.detail(session,signal);
+    const latestEntry=await conversationInbox.detail(session,signal);
+    if(latestEntry.team_topic!==teamTopic){
+      void client.invalidateQueries({queryKey:['conversation-chat',principal.principal_id,session]});
+      throw new ApiError(409,'WORKBENCH_VERSION_CONFLICT');
+    }
+    return latestEntry;
+  };
+  const draft=useAuthorizedDraft<string,SavedCommand>({scope:followUpTarget?{principal:principal.principal_id,kind:'ticket',id:followUpTarget.ticket_id,purpose:draftPurpose}:{principal:principal.principal_id,kind:'conversation',id:session,purpose:draftPurpose},enabled:principal.conversation_draft_recovery_enabled&&(!followUpTarget||principal.supplement_follow_up_draft_recovery_enabled===true),value,pending,emptyValue:'',hasInput:v=>Boolean(v),serialise:v=>JSON.stringify(followUpTarget?{schema:2,context:{principal_id:principal.principal_id,session_id:session,purpose,ticket_id:followUpTarget.ticket_id,source_ref:followUpTarget.source_ref,revision:followUpTarget.revision},...v}:{schema:1,...v}),decode:t=>decode(t,session,purpose,followUpTarget,principal.principal_id),commandId:v=>v.command.client_command_id,
     authorize:async signal=>{const attempt:AuthorityAttempt={stage:'session',signal,token:epoch.current};draftAuthority.current=attempt;
-      try{const fresh=await freshBootstrap(attempt);if(!fresh.conversation_workspace_enabled||!fresh.conversation_draft_recovery_enabled)throw new DraftError('DRAFT_DISABLED');attempt.stage='conversation';const current=await conversations.detail(session,signal);if(!isCurrent(attempt))throw new DraftError('DRAFT_IDENTITY_CHANGED');if(followUpTarget){if(!fresh.supplement_follow_up_enabled||!fresh.supplement_follow_up_draft_recovery_enabled)throw new DraftError('DRAFT_DISABLED');await api.supplementFollowUpMaterial(followUpTarget.ticket_id,followUpTarget,signal);if(!isCurrent(attempt))throw new DraftError('DRAFT_IDENTITY_CHANGED');}return current.capabilities.includes(action);}
+      try{const fresh=await freshBootstrap(attempt);if(!fresh.conversation_workspace_enabled||!fresh.conversation_draft_recovery_enabled)throw new DraftError('DRAFT_DISABLED');attempt.stage='conversation';const current=await readDetail(signal);if(!isCurrent(attempt))throw new DraftError('DRAFT_IDENTITY_CHANGED');if(followUpTarget){if(!fresh.supplement_follow_up_enabled||!fresh.supplement_follow_up_draft_recovery_enabled)throw new DraftError('DRAFT_DISABLED');await api.supplementFollowUpMaterial(followUpTarget.ticket_id,followUpTarget,signal);if(!isCurrent(attempt))throw new DraftError('DRAFT_IDENTITY_CHANGED');}return current.capabilities.includes(action);}
       catch(error){attempt.failure=error;throw error;}
     },onAuthorityFailure:error=>{const attempt=draftAuthority.current;if(attempt&&attempt.failure===error)authorityFailure(error,attempt);},
     onRestore:v=>{revokedNotice.current=null;setValue(v.value);setPending(v.pending);setOutcome(v.pending?'结果未确认：网络中断，暂不确定是否已提交。点击「核对结果」，不要重复提交。':'');},onOperation:(_id,preserveInput)=>{if(preserveInput){epoch.current++;request.current?.abort();request.current=null;setPending(null);setBusy(false);}setOutcome(preserveInput?'另一个页面的操作尚待核对；本页输入未保存。':'结果未知：敏感内容不可用，只能只读核对原操作。');},onOperationCleared:conflict=>{epoch.current++;request.current?.abort();request.current=null;setPending(null);setBoundOperationId(null);setBusy(false);setOutcome(conflict?'本页输入未保存，请先自行留存。':'上次操作已结束，可继续处理。');},onSensitiveClear:sensitiveClear});
-  const unknown=Boolean(pending||draft.operationId||boundOperationId),recovering=draft.enabled&&draft.status==='loading',allowed=entry.capabilities.includes(action),blocked=(busy||unknown||recovering||(Boolean(value)&&draft.enabled))&&!draft.safeToLeave;
+  const unknown=Boolean(pending||draft.operationId||boundOperationId),recovering=draft.enabled&&draft.status==='loading',allowed=!readOnlyTopic&&entry.capabilities.includes(action),blocked=(busy||unknown||recovering||(Boolean(value)&&draft.enabled))&&!draft.safeToLeave;
   useEffect(()=>{onBlockedChange(blocked);return()=>onBlockedChange(false);},[blocked,onBlockedChange]);
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;epoch.current++;request.current?.abort();};},[]);
   useEffect(()=>{if(!blocked)return;const warn=(e:BeforeUnloadEvent)=>e.preventDefault();window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[blocked]);
@@ -99,6 +114,7 @@ function Composer({entry,principal,purpose,onBlockedChange,onCommitted,followUpT
     setOutcome((purpose==='messages'?'已受理发送；请查看本条回复的投递状态。':'已保存内部备注，仅供有权限的工作人员查看。')+(preserve?' 较新的输入已保留。':'')+(cleaned?'':' 草稿未能清空：为避免重复提交，暂时只能查看。点击重试。'));
   }
   async function send(saved?:SavedCommand){
+    if(readOnlyTopic)return;
     if(!saved&&!workbenchTransportWritable()){setOutcome('网络未就绪：网络恢复前不会提交，你的输入已保留。');return;}
     if(request.current)return;revokedNotice.current=null;const controller=new AbortController(),token=epoch.current;request.current=controller;setBusy(true);
     const attempt:AuthorityAttempt={stage:'session',signal:controller.signal,token},current=()=>request.current===controller&&isCurrent(attempt);
@@ -108,7 +124,7 @@ function Composer({entry,principal,purpose,onBlockedChange,onCommitted,followUpT
     let readingPreflight=true;
     try{
       const fresh=await freshBootstrap(attempt);if(!fresh.conversation_workspace_enabled)throw new DraftError('DRAFT_DISABLED');
-      attempt.stage='conversation';const detail=await conversations.detail(session,controller.signal);if(!current())return;if(!detail.capabilities.includes(action))throw new ApiError(403,'AUTHORIZATION_REJECTED');
+      attempt.stage='conversation';const detail=await readDetail(controller.signal);if(!current())return;if(!detail.capabilities.includes(action))throw new ApiError(403,'AUTHORIZATION_REJECTED');
       if(followUpTarget){if(!fresh.supplement_follow_up_enabled)throw new ApiError(404,'AUTHORIZATION_REJECTED');await api.supplementFollowUpMaterial(followUpTarget.ticket_id,followUpTarget,controller.signal);if(!current())return;}
       readingPreflight=false;
       if(!command){
@@ -128,7 +144,7 @@ function Composer({entry,principal,purpose,onBlockedChange,onCommitted,followUpT
       if(!current())return;
       if(followUpTarget)setBoundOperationId(command.command.client_command_id);
       setPending(command);setOutcome('正在提交原操作…');dispatched=true;
-      const sending=conversations.send(session,purpose,command.command,fresh.csrf_token,controller.signal).catch((error:unknown)=>{
+      const sending=conversations.send(session,purpose,{...command.command,...(teamTopic?{team_topic:teamTopic}:{})},fresh.csrf_token,controller.signal).catch((error:unknown)=>{
         if(error instanceof ApiError&&error.status>=400&&error.status<500)commandRefusal=error;
         throw error;
       }),claiming=preparation?.claim().catch(()=>{});
@@ -164,10 +180,10 @@ function Composer({entry,principal,purpose,onBlockedChange,onCommitted,followUpT
     catch(error){if(request.current===controller&&isCurrent(attempt)){if(authorityFailure(error,attempt))return;setOutcome(unknownCommandMessage(error,'只读核对失败，原操作仍未知。'));}}
     finally{if(request.current===controller){request.current=null;setBusy(false);}}
   }
-  const label=purpose==='messages'?'回复报修人':'内部备注',awaitingReception=compact&&entry.assignment.status!=='ASSIGNED';
-  const disabledReason=!allowed?(purpose==='messages'?'你当前没有回复权限':'你当前没有内部备注权限'):awaitingReception?(purpose==='messages'?'领取接待后可回复':'领取接待后可添加内部备注'):null;
+  const label=purpose==='messages'?'回复报修人':'内部备注',awaitingReception=compact&&(teamTopic?receptionVisible:entry.assignment.status!=='ASSIGNED');
+  const disabledReason=readOnlyTopic?'历史主题只读，回到全部消息继续沟通':awaitingReception?'人工接管后团队可共同回复':!allowed?(purpose==='messages'?'你当前没有回复权限':'你当前没有内部备注权限'):null;
   const reporter=entry.participant_label.replace(/（资料未提供）$/u,'').trim();
-  return <section className={'conversation-composer '+(purpose==='internal-notes'?'internal-composer':'')} aria-label={label} data-composer-disabled={!allowed||awaitingReception||busy||unknown||recovering?'true':undefined} data-composer-no-permission={!allowed?'true':undefined} data-composer-shortcut={allowed&&!awaitingReception&&!busy&&!recovering?'true':undefined}>
+  return <section className={'conversation-composer '+(purpose==='internal-notes'?'internal-composer':'')} aria-label={label} data-composer-disabled={!allowed||awaitingReception||busy||unknown||recovering?'true':undefined} data-composer-no-permission={!allowed&&!awaitingReception?'true':undefined} data-composer-shortcut={allowed&&!awaitingReception&&!busy&&!recovering?'true':undefined}>
     <HForm onSubmit={e=>{e.preventDefault();if(allowed&&!awaitingReception&&!busy&&!unknown&&draft.canSubmit&&value.trim())void send();}}><HLabel htmlFor={'conversation-'+purpose}>{label}</HLabel>{!disabledReason?<p className={compact?'sr-only':undefined} id={'audience-'+purpose}>{purpose==='messages'?'回复会发给报修人；在群里报修的，会通过医小修私聊回复。':'仅供有权限的工作人员协作，不向报修人发送。'}</p>:null}<HTextArea id={'conversation-'+purpose} data-purpose={purpose} aria-describedby={'audience-'+purpose} placeholder={purpose==='messages'?'回复将通过医小修私聊发送给'+(reporter&&reporter!=='报修人'?reporter:'报修人')+'…':'仅内部协作可见，不会发送给报修人…'} maxLength={2000} value={value} disabled={!allowed||awaitingReception||busy||unknown||recovering} onChange={e=>{latest.current=e.target.value;setValue(e.target.value);}} onCompositionStart={()=>{composing.current=true;}} onCompositionEnd={()=>{composing.current=false;}} onKeyDown={e=>{if(e.key!=='Enter'||!e.ctrlKey||e.shiftKey||composing.current||e.nativeEvent.isComposing||e.keyCode===229)return;e.preventDefault();e.currentTarget.form?.requestSubmit();}}/><div className="ds-composer-bottom"><div className="ds-composer-status">{disabledReason?<p className={'ds-composer-disabled-reason'+(receptionVisible?' sr-only':'')} id={'audience-'+purpose}><LockKeyhole aria-hidden="true"/>{disabledReason}</p>:null}<small className="ds-composer-count">{value.length} / 2000</small>{draft.enabled?<DraftStatus inlineText={compact} role="status" data-conversation-draft={purpose}>{draft.message}</DraftStatus>:null}{value&&draft.enabled&&!busy?<><span aria-hidden="true">·</span><HButton className="ds-composer-discard" type="button" data-action={'discard-'+purpose} onClick={()=>void draft.discard()} tone="ghost">清理敏感草稿</HButton></>:null}</div><div className="note-controls"><HButton type="submit" data-action={purpose==='messages'?'send-conversation-reply':'save-conversation-note'} isDisabled={!allowed||awaitingReception||busy||unknown||!draft.canSubmit||!value.trim()} tone={(purpose==='messages'||compact)&&allowed&&!awaitingReception?'primary':'secondary'}>{purpose==='messages'?<Send className="inbox-submit-icon" aria-hidden="true"/>:<Save className="inbox-submit-icon" aria-hidden="true"/>}{busy?'正在核对…':compact?(purpose==='messages'?'发送':'保存备注'):label}</HButton>{compact?<span className="ds-composer-shortcut"><Kbd keys={['Ctrl']} decorative={false}/> ↵ {purpose==='messages'?'发送':'保存'}</span>:null}
         {unknown?<HButton type="button" data-action={'check-'+purpose} isDisabled={busy} onClick={()=>void check()} tone="secondary">核对结果</HButton>:null}
         {pending&&allowed&&!followUpTarget?<HButton type="button" isDisabled={busy} onClick={()=>void send(pending)} tone="secondary">重新提交</HButton>:null}

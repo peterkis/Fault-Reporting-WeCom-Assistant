@@ -5,6 +5,7 @@ export type ConversationInboxState='open'|'mine'|'unassigned'|'waiting_human'|'w
 export type ConversationInboxSource='all'|'group'|'direct';
 export interface ConversationSourceBadge {kind:'group'|'direct'|'unknown';label:string;ref:string|null}
 export interface ConversationChatContext {
+  readonly team_topic?:string;readonly team_taken?:boolean;
   contact_ref:string;topic_ref:string;department_label:string|null;
   /** Present only with include_waiting_since=true; absent in the legacy response shape. */
   readonly waiting_since?:LocalDateTime|null;

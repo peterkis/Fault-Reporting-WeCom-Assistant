@@ -172,7 +172,7 @@ function TicketHoverCardBody({
       <TicketCategoryTile service={card.service}/>
       <div className="ds-ticket-hover-heading">
         <span id={titleId} className="ds-ticket-hover-number">{card.number}</span>
-        <span className="ds-ticket-hover-title" title={card.title}>{card.title}</span>
+        <span className="ds-ticket-hover-title" data-tip={card.title}>{card.title}</span>
       </div>
     </div>
     <div className="ds-ticket-hover-status-row">

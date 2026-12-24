@@ -213,7 +213,7 @@
       "reason": "Q7: existing eligible-person error, retry-only enhancement deferred."
     },
     {
-      "file": "features/conversations/ConversationInbox.tsx",
+      "file": "features/conversations/ConversationAssociatedItem.tsx",
       "kind": "jsx-p",
       "sha256": "698bc4e7ce5c93a7721d64da04ad9326dcb1b49e33e1c755820b629b10df8756",
       "fragment": "<p role=\"alert\">{errorMessage(related.error)}</p>",
@@ -227,7 +227,7 @@
         "W03",
         "W13"
       ],
-      "reason": "Q7 deferred menu error; media safety, per-message confirmation, ended-topic reason stay local."
+      "reason": "Q7: the related-item read error moved with the links into the right sidebar and compact drawer."
     },
     {
       "file": "features/conversations/ConversationInbox.tsx",
@@ -266,8 +266,8 @@
     {
       "file": "features/conversations/ConversationInbox.tsx",
       "kind": "jsx-p",
-      "sha256": "af1cad7ed3c4e2514c22ed80c11108ac4050d7ba5fcedee1c6a13c8f5304ad6c",
-      "fragment": "<p className=\"inbox-ended\">历史主题只读；新沟通请明确续接后继续接待。</p>",
+      "sha256": "b20ba25379630f45181d4f6a823f27ac961044a9b7ef79f6a1af9741d2e348bb",
+      "fragment": "<p className=\"inbox-ended\">历史主题只读。</p>",
       "maxCount": 1,
       "inventory": [
         "C22",
@@ -278,7 +278,7 @@
         "W03",
         "W13"
       ],
-      "reason": "Q7 deferred menu error; media safety, per-message confirmation, ended-topic reason stay local."
+      "reason": "Q7: the ended-topic notice remains next to the read-only editor without obsolete handoff instructions."
     },
     {
       "file": "features/conversations/Conversations.tsx",
@@ -738,8 +738,8 @@
     {
       "file": "features/notification-exceptions/NotificationExceptions.tsx",
       "kind": "jsx-p",
-      "sha256": "b5279291284d317ffb5ffb2a0c1dee82a7d6784a8804541044e8e2b343da863a",
-      "fragment": "<p>最近一次尝试：<time dateTime={item.last_attempt.started_at.replace(' ','T')+'+08:00'} title={item.last_attempt.started_at.replace('T',' ')+'（北京时间）'}>{item.last_attempt.started_at.replace('T',' ').slice(0,19)}</time>（北京时间）</p>",
+      "sha256": "2746e6fa70d80194ba919f5a763f77e4f83aede0b38f9e60f68472c301ad0cdc",
+      "fragment": "<p>最近一次尝试：<time dateTime={item.last_attempt.started_at.replace(' ','T')+'+08:00'} data-tip={item.last_attempt.started_at.replace('T',' ')+'（北京时间）'}>{item.last_attempt.started_at.replace('T',' ').slice(0,19)}</time>（北京时间）</p>",
       "maxCount": 1,
       "inventory": [
         "N08",

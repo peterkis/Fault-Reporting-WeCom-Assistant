@@ -10,7 +10,7 @@ type Props=Omit<ComponentProps<typeof FilterSelect>,'label'|'multiple'|'value'|'
 /** Presentation only: the caller owns the value, default and single-condition reset. */
 export function FilterChip({label,active,onClear,icon,title,className='',onOpenChange,...props}:Props){
   const root=useRef<HTMLDivElement>(null),[open,setOpen]=useState(false);
-  return <div ref={root} className={'ds-filter-chip ds-board-filter-pill '+className} data-filter-active={active?'true':undefined} data-filter-open={open?'true':undefined} data-filter-disabled={props.isDisabled?'true':undefined} title={title}>
+  return <div ref={root} className={'ds-filter-chip ds-board-filter-pill '+className} data-filter-active={active?'true':undefined} data-filter-open={open?'true':undefined} data-filter-disabled={props.isDisabled?'true':undefined} data-tip={title}>
     {icon?<span className="ds-filter-chip-icon ds-board-filter-icon" aria-hidden="true">{icon}</span>:null}
     <FilterSelect {...props} label={<span className="ds-board-filter-label">{label}</span>} onOpenChange={value=>{setOpen(value);onOpenChange?.(value);}}/>
     {active?<Button tone="ghost" isIconOnly size="sm" aria-label={'清除'+label+'筛选'} isDisabled={Boolean(props.isDisabled)} onPress={()=>{onClear();root.current?.querySelector<HTMLElement>('[data-slot=select-trigger]')?.focus();}}><X aria-hidden="true"/></Button>:null}

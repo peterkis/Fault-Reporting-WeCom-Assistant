@@ -23,7 +23,7 @@ const names=['hover-person','hover-person-self','hover-person-offline','hover-ti
 const delay=(ms:number)=>new Promise<void>(resolve=>setTimeout(resolve,ms));
 const away={x:2,y:2};
 const peerName='周宁（合成）',selfName='林舟（合成）',offlineName='陈悦（合成）';
-const owner=(name:string)=>'.board-column .ticket-card .owner[title='+JSON.stringify(name)+']';
+const owner=(name:string)=>'.board-column .ticket-card .owner[data-tip='+JSON.stringify(name)+']';
 
 async function beginPresence(f:T11Fixture,id:string){
   const cookie=f.cookies[2];assert.ok(cookie);

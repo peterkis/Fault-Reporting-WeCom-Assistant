@@ -62,6 +62,8 @@ test('Card 34C PC workbench copy has no banned technical words or English words'
     for(const match of source.matchAll(literal)){
       const text=(match.slice(1).find(Boolean)??'').trim();
       if(!cjk.test(text)||SERVER_VALUES.has(text)||FILE_NAMES.has(text))continue;
+      // ADR-0070, §6.10: only the exact automated sender label in the inbox.
+      if(name==='features/conversations/ConversationInbox.tsx'&&text==='医小修（Bot）')continue;
       const words=[...BANNED.filter(word=>text.includes(word)),...(/(?<![A-Za-z])ID(?![A-Za-z])/u.test(text)?['ID']:[]),
         ...[...text.replace(/\$\{[^}]*\}/gu,'').matchAll(/(?<![A-Za-z])[A-Za-z]{3,}(?![A-Za-z])/gu)].map(word=>word[0]).filter(word=>!ENGLISH_ALLOWED.has(word))];
       if(words.length)findings.push(name+':'+(source.slice(0,match.index).split('\n').length)+' 「'+text.slice(0,80)+'」 '+words.join(','));

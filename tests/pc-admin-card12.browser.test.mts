@@ -50,7 +50,7 @@ test('Card 28 single table preserves read actions, grouped preferences and one-l
   assert.equal(await b.evaluate("[...document.querySelectorAll('.ds-list-number')].every(n=>n.scrollWidth<=n.clientWidth+1)"),true);
   assert.ok(await b.evaluate("new Set([...document.querySelectorAll('.ds-ticket-category')].map(n=>n.dataset.category)).size>=4"));
   assert.equal(await b.evaluate(`document.querySelector(${JSON.stringify(row(ids.pending[2]??'')+' .ds-list-reporter')})?.textContent`),'—');
-  const ownerSample=object(await b.evaluate(`(()=>{const n=document.querySelector(${JSON.stringify(row(ids.longOwner)+' .ds-list-owner-name')}),s=getComputedStyle(n),avatar=n.parentElement.querySelector('.ds-avatar');return {text:n.textContent,title:n.parentElement.title,width:n.clientWidth,scrollWidth:n.scrollWidth,height:n.clientHeight,scrollHeight:n.scrollHeight,font:s.fontSize,avatar:avatar.getBoundingClientRect().width,row:n.closest('tr').getBoundingClientRect().height};})()`));assert.equal(ownerSample.text,'阿卜杜拉艾合买提');assert.equal(ownerSample.title,ids.longOwnerName);assert.equal(ownerSample.font,'13px');assert.equal(ownerSample.avatar,20);assert.equal(ownerSample.row,44);// Card 29 L2: a long name stays on one line (ellipsis), the full name in title; the row stays 44px.
+  const ownerSample=object(await b.evaluate(`(()=>{const n=document.querySelector(${JSON.stringify(row(ids.longOwner)+' .ds-list-owner-name')}),s=getComputedStyle(n),avatar=n.parentElement.querySelector('.ds-avatar');return {text:n.textContent,title:n.parentElement.dataset.tip,width:n.clientWidth,scrollWidth:n.scrollWidth,height:n.clientHeight,scrollHeight:n.scrollHeight,font:s.fontSize,avatar:avatar.getBoundingClientRect().width,row:n.closest('tr').getBoundingClientRect().height};})()`));assert.equal(ownerSample.text,'阿卜杜拉艾合买提');assert.equal(ownerSample.title,ids.longOwnerName);assert.equal(ownerSample.font,'13px');assert.equal(ownerSample.avatar,20);assert.equal(ownerSample.row,44);// Card 29 L2: a long name stays on one line (ellipsis), the full name in title; the row stays 44px.
   assert.equal(ownerSample.height,20);assert.ok(Number(ownerSample.scrollHeight)<=Number(ownerSample.height));metrics.longOwner=ownerSample;
 
   await click('.ds-list-subgroup[data-board-group="已关闭"] button');await b.waitFor("document.querySelector('.ds-list-subgroup[data-board-group=已关闭] button').getAttribute('aria-expanded')==='true'");
@@ -68,8 +68,12 @@ test('Card 28 single table preserves read actions, grouped preferences and one-l
   await b.evaluate("document.querySelector('.ds-work-table-wrap').scrollTo(0,0)");
   const urgent=row(ids.pending[0]??'');await b.evaluate(`document.querySelector(${JSON.stringify(urgent)}).scrollIntoView({block:'center'})`);
   const hover=async(selector:string)=>{const point=object(await b.evaluate(`(()=>{const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()`));await b.command('Input.dispatchMouseEvent',{type:'mouseMoved',x:point.x,y:point.y});};
-  await hover(urgent);await b.waitFor(`document.querySelector(${JSON.stringify(urgent+' [data-board-claim-action]')})?.checkVisibility()===true`);assert.equal(await b.evaluate(`document.querySelector(${JSON.stringify(urgent+' kbd')})?.checkVisibility()`),true);await capture('hover-claim-x2',urgent);
-  metrics.claimAction=await b.evaluate(`document.querySelector(${JSON.stringify(urgent+' [data-board-claim-action]')}).getAttribute('data-action')`);
+  await hover(urgent);
+  // Capture can scroll the row and end hover. Sample the button and key together first.
+  metrics.claimAction=await b.waitFor(`(()=>{const row=document.querySelector(${JSON.stringify(urgent)}),action=row?.querySelector('[data-board-claim-action]');
+    if(!action?.checkVisibility()||!row.querySelector('kbd')?.checkVisibility())return false;
+    return action.getAttribute('data-action');})()`);
+  await capture('hover-claim-x2',urgent);
   for(const selector of ['.ds-work-row[data-column=active]',row(ids.manual),'.ds-work-row[data-kind=review]']){await b.evaluate(`document.querySelector(${JSON.stringify(selector)}).scrollIntoView({block:'center'})`);await hover(selector);assert.equal(await b.evaluate(`Boolean(document.querySelector(${JSON.stringify(selector+' [data-board-claim-action]')}))`),false,'only an eligible unassigned pending ticket may expose the existing claim action');assert.equal(await b.evaluate(`document.querySelector(${JSON.stringify(selector+' kbd')})?.checkVisibility()`),false,'the key hint follows the exact same eligibility');}
   const listOrder=await b.evaluate("[...document.querySelectorAll('.ds-work-row')].filter(n=>n.checkVisibility()).map(n=>({kind:n.dataset.kind,id:n.dataset.itemId,number:n.querySelector('.ds-list-number').textContent,closureKind:n.dataset.closureKind}))") as {kind:string;id:string;number:string;closureKind?:string}[];metrics.listOrder=listOrder;
   const waitDetail=(index:number)=>{const item=listOrder[index];assert.ok(item);return b.waitFor(`location.pathname.endsWith(${JSON.stringify('/'+item.kind+'/'+item.id)})&&document.querySelector('.ds-detail-position')?.textContent===${JSON.stringify((index+1)+' / '+listOrder.length)}&&document.querySelector('.detail-breadcrumb')?.textContent.includes(${JSON.stringify(item.number)})===true`);};
@@ -100,7 +104,16 @@ test('Card 28 single table preserves read actions, grouped preferences and one-l
   await click('[aria-label=结束搜索]');await b.waitFor("!new URLSearchParams(location.search).has('search')");await settle();await b.waitFor(ready);
   metrics.containerWidths=[];
   for(const width of [1280,900]){
-   await b.command('Emulation.setDeviceMetricsOverride',{width,height:1060,deviceScaleFactor:1,mobile:false});await b.evaluate("document.querySelector('.ds-work-table-wrap').scrollTo(0,0)");
+   await b.command('Emulation.setDeviceMetricsOverride',{width,height:1060,deviceScaleFactor:1,mobile:false});
+   // At 1280 the automatic sidebar collapse leaves enough room for the entire
+   // table. Select the expanded layout explicitly before exercising sticky cells.
+   if(width===1280){
+    await b.waitFor("!!document.querySelector('.app.sidebar-collapsed .topbar [aria-label=展开侧栏]')");
+    await click('.topbar [aria-label=展开侧栏]');
+    await b.waitFor("!!document.querySelector('.app:not(.sidebar-collapsed) .topbar [aria-label=收起侧栏]')");
+   }
+   await b.waitFor(`innerWidth===${width}&&document.querySelector('.ds-work-table-wrap')?.clientWidth<1080`);
+   await b.evaluate("document.querySelector('.ds-work-table-wrap').scrollTo(0,0)");
    const firstBefore=object(await b.evaluate("document.querySelector('.ds-work-row>th').getBoundingClientRect().toJSON()"));await b.evaluate("document.querySelector('.ds-work-table-wrap').scrollLeft=180");
    const firstAfter=object(await b.evaluate("document.querySelector('.ds-work-row>th').getBoundingClientRect().toJSON()")),area=object(await b.evaluate("(()=>{const n=document.querySelector('.ds-work-table-wrap');return {client:n.clientWidth,scroll:n.scrollWidth,left:n.scrollLeft};})()"));assert.ok(Number(area.client)<1080&&Number(area.scroll)>=1080&&Number(area.left)>0);assert.equal(firstBefore.left,firstAfter.left);
    const narrowHead=object(await b.evaluate("document.querySelector('.ds-list-stage .column-heading').getBoundingClientRect().toJSON()"));assert.ok(Number(narrowHead.left)>=Number(firstAfter.left)&&Number(narrowHead.right)<=width);const sample={width,firstBefore,firstAfter,narrowHead,area};(metrics.containerWidths as unknown[]).push(sample);if(width===900){metrics.narrow=sample;await capture('list-900-scroll');}
@@ -114,8 +127,13 @@ test('Card 28 single table preserves read actions, grouped preferences and one-l
    await b.command('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,x:point.x,y:point.y});await b.command('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,x:point.x,y:point.y});await b.waitFor(`location.pathname.endsWith(${JSON.stringify('/'+point.id)})&&document.querySelector('.detail-dialog')!==null`);await click('[aria-label=关闭详情]');await b.waitFor("!document.querySelector('.detail-dialog')");
   }
   metrics.stickyNumberPointer=true;
-  // Empty stages have one shared header and an explicit empty row, never per-group headers.
-  await b.command('Page.navigate',{url:f.origin+'/workbench/app/?view=list&range=all&search=1&q='+encodeURIComponent('无匹配的合成验收关键词')});await b.waitFor("document.querySelector('[data-search-state=empty]')!==null");assert.equal(await b.evaluate("document.querySelectorAll('.ds-work-table thead').length"),1);assert.equal(await b.evaluate("[...document.querySelectorAll('.ds-list-empty')].filter(n=>n.checkVisibility()).length"),3);metrics.emptyStages=3;
+  // A search with no matches has one page-level empty state, unlike an empty
+  // stage in a populated table.
+  await b.command('Page.navigate',{url:f.origin+'/workbench/app/?view=list&range=all&search=1&q='+encodeURIComponent('无匹配的合成验收关键词')});
+  await b.waitFor("document.querySelector('[data-search-state=empty]')?.checkVisibility()===true");
+  assert.equal(await b.evaluate("document.querySelectorAll('[data-search-state=empty]').length"),1);
+  assert.equal(await b.evaluate("document.querySelectorAll('.ds-work-table,.ds-list-empty,.board').length"),0);
+  metrics.emptyStages=0;
   assert.deepEqual(writes,[]);assert.deepEqual((await f.pool.query('SELECT id::text,status,version,assignee_id::text FROM pilot_ticket.ticket ORDER BY id')).rows,before);assert.deepEqual((await f.pool.query('SELECT count(*)::integer AS count FROM pilot_ticket.ticket_event')).rows,events);metrics.businessWrites=writes;
  }catch(error){failure=error;if(browser)metrics.failureState=await browser.evaluate("({path:location.pathname,query:location.search,q:document.querySelector('.search-main input')?.value,busy:document.querySelector('.workbench-search')?.getAttribute('aria-busy')})");}
  finally{await closeBrowserTestResources([async()=>{if(failure&&browser)await writeFile(join(directory,'failure.png'),Buffer.from(await browser.screenshot(),'base64'));},()=>writeFile(join(directory,'metrics.json'),JSON.stringify(metrics,null,2)),()=>writeFile(join(directory,'receipt.json'),JSON.stringify({api:'REAL_LOOPBACK_HTTP_PG_WITH_EXPLICIT_CARD28_SYNTHETIC_READ_FIELDS',syntheticFields:['web_report_urge','review_reason','reporter/location absent'],screenshots},null,2)),()=>{ids.restore();f.runtime.server.off('request',observe);},async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],failure);}
@@ -484,7 +502,7 @@ test('Card 12 category, state heat, missing fields and loaded filters use the re
   await browser.waitFor(`Boolean(document.querySelector(${JSON.stringify(card+' [data-category=ENDPOINT_PRINT]')}))`);
   const dto=object((await get('/api/workbench/items/ticket/'+first.ticket.id)).item),projected=object(dto.service);
   assert.equal(projected.code,service.service_code);assert.equal(projected.category,'ENDPOINT_PRINT');
-  assert.equal(await browser.evaluate(`document.querySelector(${JSON.stringify(card+' .ds-ticket-category')}).title`),service.category_name_zh+' · '+service.name_zh);
+  assert.equal(await browser.evaluate(`document.querySelector(${JSON.stringify(card+' .ds-ticket-category')}).dataset.tip`),service.category_name_zh+' · '+service.name_zh);
   assert.equal(await browser.evaluate(`document.querySelector(${JSON.stringify(card)}).dataset.ring`),'danger');
   assert.match(String(await browser.evaluate(`document.querySelector(${JSON.stringify(card+' .ds-ticket-heat')}).textContent`)),/^超时 \d+ 天$/u);
   assert.equal(await browser.evaluate(`document.querySelector(${JSON.stringify(card)}).textContent.includes('待补位置')`),false);
@@ -649,12 +667,12 @@ test('Card 20 K3 K4 categories, spacing and clear filters use real synthetic pro
   const card26Directory=process.env.CARD26_EVIDENCE_DIR??await mkdtemp(join(tmpdir(),'card26-board-'));await mkdir(card26Directory,{recursive:true});
   await captureCard22(b,card26Directory,'board-1440');await writeFile(join(card26Directory,'board-metrics.json'),JSON.stringify(card26,null,2));
   console.log('CARD26_BOARD '+JSON.stringify({directory:card26Directory,...card26}));
-  assert.match(String(await b.evaluate("document.querySelector('[data-summary-filter=all]').title")),/已加载 15 项；计数基于已加载数据/u);
+  assert.match(String(await b.evaluate("document.querySelector('[data-summary-filter=all]').dataset.tip")),/已加载 15 项；计数基于已加载数据/u);
   assert.equal(await b.evaluate("getComputedStyle(document.querySelector('.range-bar')).position"),'absolute');
   assert.equal(await b.evaluate("document.querySelector('.search-main input').placeholder"),'搜索工单号、标题、报修人');
   assert.equal(await b.evaluate("(()=>{const input=document.querySelector('.search-main input').getBoundingClientRect(),trigger=document.querySelector('.workbench-search .workbench-disclosure-trigger').getBoundingClientRect(),icon=document.querySelector('.ds-search-options svg').getBoundingClientRect();return trigger.left>=input.left&&trigger.right<=input.right&&icon.width===16&&icon.height===16;})()"),true);
   assert.equal(await b.evaluate("document.querySelector('.workbench-search .workbench-disclosure-trigger').getAttribute('aria-label')"),'搜索选项');
-  assert.equal(await b.evaluate("document.querySelector('.workbench-search .workbench-disclosure-trigger').title"),'搜索选项');
+  assert.equal(await b.evaluate("document.querySelector('.workbench-search .workbench-disclosure-trigger').dataset.tip"),'搜索选项');
   // A Router transition can publish its URL before the new range owns the rendered controls.
   // Observe the existing date read so summary selection captures the current range scope.
   await b.evaluate("(()=>{const original=globalThis.fetch;globalThis.__card27CurrentDateRead=false;globalThis.fetch=async(path,options)=>{const response=await original(path,options);if(String(path).startsWith('/api/workbench/board?')){const q=new URL(String(path),location.href).searchParams;if(q.get('column')==='handled'&&q.get('range')==='custom'&&response.ok)globalThis.__card27CurrentDateRead=true;}return response;};})()");
@@ -681,7 +699,7 @@ test('Card 20 K3 K4 categories, spacing and clear filters use real synthetic pro
 test('Card 20 K3 unavailable ownership projection omits the count and explains why',{timeout:240000},()=>withWeb01Fixture(async(f:T11Fixture)=>{
  let browser:NonNullable<Awaited<ReturnType<typeof launchSystemBrowser>>>|undefined,failure:unknown;
  try{const cookie=f.browserCookies[0];assert.ok(cookie);browser=await launchSystemBrowser({url:f.origin+'/workbench/app/',width:1440,height:1080,cookies:[{...cookie,url:f.origin+'/'}]});assert.ok(browser);
-  await browser.waitFor(boardColumnsReady);assert.equal(await browser.evaluate("document.querySelector('[data-summary-filter=mine] .ds-summary-value')===null"),true);assert.match(String(await browser.evaluate("document.querySelector('[data-summary-filter=mine]').title")),/当前没有本人处理关系资料，暂无法统计/u);
+  await browser.waitFor(boardColumnsReady);assert.equal(await browser.evaluate("document.querySelector('[data-summary-filter=mine] .ds-summary-value')===null"),true);assert.match(String(await browser.evaluate("document.querySelector('[data-summary-filter=mine]').dataset.tip")),/当前没有本人处理关系资料，暂无法统计/u);
  }catch(error){failure=error;}await closeBrowserTestResources([async()=>{await browser?.close();}],failure);
 }));
 
@@ -713,7 +731,7 @@ test('R1 R2 R5 card22 avatars, shared overdue membership and aligned board filte
   await browser.waitFor("document.querySelectorAll('.board [data-item-id]').length===2");
   assert.deepEqual((await browser.evaluate("[...document.querySelectorAll('.board [data-item-id]')].map(n=>n.dataset.itemId)") as string[]).sort(),[ids.a,ids.b].sort());
   await browser.command('Emulation.setDeviceMetricsOverride',{width:1920,height:1080,deviceScaleFactor:1,mobile:false});await captureCard22(browser,directory,'board-overdue-1920');
-  await clickWorkbenchControl(browser,'.board [data-item-id="'+ids.b+'"] .card-open');await browser.waitFor("Boolean(document.querySelector('.property-field .ds-avatar[title=\"周宁（合成）\"]'))");
+  await clickWorkbenchControl(browser,'.board [data-item-id="'+ids.b+'"] .card-open');await browser.waitFor("Boolean(document.querySelector('.property-field .ds-avatar[data-tip=\"周宁（合成）\"]'))");
   metrics.push({R1:'drawer',avatars:await assertCard22Avatars(browser)});await captureCard22(browser,directory,'drawer-1920');await captureCard22(browser,directory,'avatar-drawer-owner','.property-field:has(.lucide-headset) dd');
   await browser.command('Emulation.setDeviceMetricsOverride',{width:1440,height:1080,deviceScaleFactor:1,mobile:false});await captureCard22(browser,directory,'drawer-1440');
   await f.pool.query("UPDATE intake.manual_review_item SET created_at=platform.local_now()-interval '5 hours' WHERE status='PENDING'");

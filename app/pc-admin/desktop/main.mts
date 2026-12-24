@@ -6,7 +6,7 @@ import {randomUUID} from 'node:crypto';
 import {allowedNavigation,allowedAttachmentDownload,businessDocument,embeddedLoginDocument,loginEntryPath,recoveryTarget,connectionFailure,EMBEDDED_LOGIN_PATH,OFFICIAL_LOGIN_PATH,navigationFailure,loginRefreshDelay,readConfig,readContext,readReminder,readChromeAction,motionPreference,TITLEBAR_HEIGHT,HEADER_CONTROLS} from './policy.mjs';
 import type {LoginEntryPath} from './policy.mjs';
 import type {DesktopContext,DesktopState,ChromeState,RecoveryState} from './policy.mjs';
-import {readLoginPrepared,readLoginLease,readStartupSignal} from './policy.mjs';
+import {readLoginPrepared,readLoginLease,readStartupSignal,shellIdentity} from './policy.mjs';
 import type {LoginLease,StartupState,StartupSignal} from './policy.mjs';
 import {createUpdates,interval} from './updates.mjs';
 import type {UpdateStatus} from './updates.mjs';
@@ -36,7 +36,8 @@ if(developmentRoot){
   for(const name of ['userData','sessionData','temp','crashDumps'] as const){const value=path.join(resolved,name);mkdirSync(value,{recursive:true});app.setPath(name,value);}
   app.setAppLogsPath(path.join(resolved,'logs'));
 }
-app.setAppUserModelId('cn.mobimedical.yixiaoxiu.workbench');
+const shell=shellIdentity(app.isPackaged);
+app.setAppUserModelId(shell.appId);
 app.commandLine.appendSwitch('disk-cache-size',String(128*1024*1024));
 let window:BrowserWindow|null=null,tray:Tray|null=null,quitting=false,locked=false,suspended=false,enabled=false,revision=0;
 let content:WebContentsView|null=null,loginChrome:WebContentsView|null=null,applicationMenu:Menu|null=null,menuOpen=false;
@@ -202,8 +203,14 @@ else{
     // native save dialog; the renderer has neither a path nor a native write API.
     item.setSaveDialogOptions({title:'保存报修附件',defaultPath:item.getFilename(),filters:[{name:'报修附件',extensions:[path.extname(item.getFilename()).slice(1)]}]});
   });
-  window=new BrowserWindow({width:1440,height:960,minWidth:900,minHeight:650,title:'医小修工作台',icon:path.join(directory,'icon.ico'),backgroundColor:'#f7f7f5',frame:false,show:false,
+  window=new BrowserWindow({width:1440,height:960,minWidth:900,minHeight:650,title:'医小修工作台',icon:path.join(directory,shell.windowIcon),backgroundColor:'#f7f7f5',frame:false,show:false,
     webPreferences:{preload:path.join(directory,'chrome-preload.cjs'),sandbox:true,contextIsolation:true,nodeIntegration:false,webSecurity:true,webviewTag:false}});
+  if(process.platform==='win32'&&app.isPackaged){
+    // Explorer needs a real icon resource outside ASAR. Use the installed EXE
+    // and never propagate session arguments into a pinned shortcut.
+    window.setAppDetails({appId:shell.appId,appIconPath:process.execPath,appIconIndex:0,
+      relaunchCommand:'"'+process.execPath+'"',relaunchDisplayName:app.getName()});
+  }
   window.removeMenu();
   window.once('ready-to-show',()=>{if(!quitting)window?.show();});
   window.webContents.setWindowOpenHandler(()=>({action:'deny'}));
@@ -559,7 +566,7 @@ else{
     window.once('closed',()=>{clearInterval(timer);clearTimeout(first);powerMonitor.removeListener('resume',tick);updates?.close();});
   }
   buildMenu();
-  tray=new Tray(path.join(directory,'icon.ico'));tray.setToolTip('医小修工作台');tray.on('double-click',show);refreshTray();
+  tray=new Tray(path.join(directory,shell.trayIcon));tray.setToolTip('医小修工作台');tray.on('double-click',show);refreshTray();
   void window.loadFile(path.join(directory,'chrome.html')).catch(()=>{});
   // Initialize only an empty owned target before applying the private presentation preference.
   // No debugging port or protocol capability is exposed to any renderer.
