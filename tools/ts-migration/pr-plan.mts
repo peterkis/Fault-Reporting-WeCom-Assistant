@@ -195,6 +195,18 @@ export function prExecution(plan:Plan,shard?:string){
   // Partition the same sorted union on every host. Tool checks have a single owner.
   return {entries:linux.filter((_,i)=>i%ids.length===id-1),tools:id===1?plan.tools:[]};
 }
+export function databaseMatrix(plan:Plan){
+  const ids=databaseShards(plan);
+  return ids.map(shard=>{
+    const {entries,tools}=prExecution(plan,`${shard}-of-${ids.length}`);
+    return {
+      shard,
+      browser:entries.some(e=>e.requires_browser),
+      ffmpeg:entries.some(e=>e.requires_ffmpeg),
+      pyyaml:entries.some(e=>e.requires_pyyaml)||(tools.length>0&&plan.requirements.pyyaml),
+    };
+  });
+}
 async function run(root:string,plan:Plan,reportDir:string,shard?:string):Promise<void>{
   const {runSelection}=await import('./run-tests.mjs');
   // The caller has built once; runSelection retains exact artifact/host/flags/cleanup checks.
@@ -212,6 +224,6 @@ if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.ur
   const plan=await createPlan(process.cwd(),base,options.get('--head'));
   if(docs){const {checkAgentDocs}=await import('./check-agent-docs.mjs');const issues=checkAgentDocs(process.cwd(),plan.changes.flatMap(c=>c.paths));if(issues.length)throw Error('PR_DOCUMENT_LINKS: '+JSON.stringify(issues));}
   const json=JSON.stringify(plan,null,2)+'\n';const out=options.get('--out');if(out)writeFileSync(out,json);else process.stdout.write(json);
-  if(process.env.GITHUB_OUTPUT&&!execute)appendFileSync(process.env.GITHUB_OUTPUT,Object.entries({lane:plan.lane,...plan.requirements,database_shards:JSON.stringify(databaseShards(plan))}).map(([key,value])=>`${key}=${value}\n`).join(''));
+  if(process.env.GITHUB_OUTPUT&&!execute)appendFileSync(process.env.GITHUB_OUTPUT,Object.entries({lane:plan.lane,...plan.requirements,database_shards:JSON.stringify(databaseMatrix(plan))}).map(([key,value])=>`${key}=${value}\n`).join(''));
   if(execute){const report=options.get('--report-dir');if(!report)throw Error('PR_REPORT_DIR_REQUIRED');await run(process.cwd(),plan,report,options.get('--shard'));}
 }
