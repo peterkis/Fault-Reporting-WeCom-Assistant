@@ -28,6 +28,7 @@ const nsis='nsis' in builder?builder.nsis:undefined;
 if(!nsis||typeof nsis!=='object'||!('oneClick' in nsis)||nsis.oneClick!==false
   ||!('perMachine' in nsis)||nsis.perMachine!==false
   ||!('selectPerMachineByDefault' in nsis)||nsis.selectPerMachineByDefault!==false)throw Error('DESKTOP_PACKAGE_INSTALL_SCOPE_MISMATCH');
+if(!('include' in nsis)||nsis.include!==path.join(root,'app/pc-admin/desktop/installer.nsh'))throw Error('DESKTOP_PACKAGE_INSTALL_HOOKS_MISSING');
 // Keep the approved multi-resolution cuts distinct even if both source and stage were swapped.
 if(sha(extractFile(archive,shell.windowIcon))!=='c43afbfb59e37e5fa68c9dc5fe747f38316cf145206b1ef3b74af6bb24d5b445'
   ||sha(extractFile(archive,shell.trayIcon))!=='d4913461aa197dea0f24844c1c2131d45d6e79ed122f59197514a9e8ca837a41'){
