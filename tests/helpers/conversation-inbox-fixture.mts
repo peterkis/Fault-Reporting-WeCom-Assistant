@@ -14,7 +14,7 @@ import {createConversationControlService,createPilotConversationControlAuthoriza
 import {appendRealtimeEvent} from '../../app/server/src/p2-003-realtime-event-log.mjs';
 export const INBOX_IDENTITY_KEY='conversation-inbox-synthetic-key-v1';
 export interface InboxSession {id:string;intakeId:string;ticketId:string;reporter:string;rowVersion:number;threadId:string;bot:string;group:string|null;chatType:'group'|'single'}
-export async function addInboxSession(pool:PostgresPool,{reporter,group,bot='t22-synthetic-bot',text='合成独立服务主题',status='OPEN'}:{reporter:string;group:string|null;bot?:string;text?:string;status?:'OPEN'|'ENDED'}):Promise<InboxSession>{
+export async function addInboxSession(pool:PostgresPool,{reporter,group,bot='t22-synthetic-bot',text='合成独立服务主题',status='OPEN',projectInbound=false}:{projectInbound?:boolean;reporter:string;group:string|null;bot?:string;text?:string;status?:'OPEN'|'ENDED'}):Promise<InboxSession>{
   // Keep Intake, identity, Session and initial item invisible to the live projector until complete.
   return transactionP2016(pool,async tx=>{
   const clock=(await tx.query<{at:string;until:string}>("SELECT platform.local_now() AS at,platform.local_now()+interval '30 days' AS until")).rows[0];assert.ok(clock);
@@ -27,7 +27,7 @@ export async function addInboxSession(pool:PostgresPool,{reporter,group,bot='t22
   const scope=buildConversationSessionScope({threadKey:identity.thread_key,participantKey:reporter,serviceIntakeId:intake.intakeId,creationIdempotencyKey:'P2-G1:CHANNEL_MESSAGE:'+intake.messageId});
   const row=(await tx.query<{id:string}>(`INSERT INTO conversation.session(thread_id,participant_key,service_intake_id,session_scope_key,creation_idempotency_key,status,control_mode,last_activity_at,ended_at,close_reason)
     VALUES($1::uuid,$2,$3::uuid,$4,$5,$6,'HUMAN',platform.local_now(),CASE WHEN $6='ENDED' THEN platform.local_now() END,CASE WHEN $6='ENDED' THEN 'SYNTHETIC_ENDED' END) RETURNING id::text`,[thread.id,reporter,intake.intakeId,scope.session_scope_key,scope.creation_idempotency_key,status])).rows[0];assert.ok(row);
-  await appendT22Item(tx,row.id,1,text);
+  if(!projectInbound)await appendT22Item(tx,row.id,1,text);
   return {id:row.id,intakeId:intake.intakeId,ticketId:'',reporter,rowVersion:1,threadId:thread.id,bot,group,chatType:group===null?'single':'group'};
   });
 }

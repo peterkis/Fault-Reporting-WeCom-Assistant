@@ -8,7 +8,7 @@ import type {ConversationWorkspaceEntry,ConversationCanonicalItem} from '../../.
 import type {ConversationCommandReceipt,ConversationWorkspaceDelivery} from '../../../contracts/workbench_conversation_workspace_contracts.js';
 import {WORKBENCH_ERROR_CODES,WorkbenchError} from './p2-006-workbench-query.mjs';
 import {assertLocalDateTime} from './platform/time-contract.mjs';
-import {exactP2016,uuidP2016} from './p2-016-domain-contracts.mjs';
+import {exactP2016,uuidP2016,versionP2016} from './p2-016-domain-contracts.mjs';
 import type {createConversationInbox} from './workbench-conversation-inbox.mjs';
 type Context=Parameters<NonNullable<WorkbenchHttpOptions['authenticatedHandler']>>[0];
 type Query=ReturnType<typeof createConversationWorkbenchQueryService>;
@@ -103,6 +103,21 @@ export function createWorkbenchConversations({pool,query,itemQuery,commands,enab
     });
   }
   return {async handler({request,response,url,authContext,json,readJson,validateWriteRequest}:Context){
+    const contact=/^\/api\/workbench\/conversations\/([a-f0-9-]{36})\/(contact-items|topic-starts)$/u.exec(url.pathname);
+    if(contact){
+      if(!enabled||!inbox?.enabled)throw new WorkbenchError(WORKBENCH_ERROR_CODES.disabled,503);
+      const id=uuidP2016(contact[1]);
+      if(request.method==='GET'&&contact[2]==='contact-items'){
+        json(response,200,await inbox.contactItems(authContext,id,url));return true;
+      }
+      if(request.method!=='POST'||contact[2]!=='topic-starts')invalid(404);
+      keys(url,[]);
+      const body=await readJson(request);
+      exactP2016(body,['client_command_id','expected_row_version','item_id'],['client_command_id','expected_row_version','item_id']);
+      validateWriteRequest(request,authContext,body,{sessionMutation:true});
+      json(response,200,await inbox.splitTopic(authContext,id,uuidP2016(body.item_id),uuidP2016(body.client_command_id),versionP2016(body.expected_row_version)));
+      return true;
+    }
     const related=/^\/api\/workbench\/conversations\/([a-f0-9-]{36})\/related-sessions$/iu.exec(url.pathname);
     const inboxSummary=url.pathname==='/api/workbench/conversations/summary';
     if(url.pathname==='/api/workbench/conversation-inbox'||related||inboxSummary){

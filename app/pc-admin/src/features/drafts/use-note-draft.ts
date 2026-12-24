@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {useQueryClient} from '@tanstack/react-query';
 import {api,ApiError} from '../../api/client';
 import type {P2016InternalNoteCommand,Principal} from '../../api/client';
-import {DraftError,claimDraftReplay,draftScopeKey,matchesDraft,openDraft,rebaseDraft,refreshEmptyDraft,releaseUnsentOperation,removeOwnedSensitiveDraft,removeSensitiveDraft,saveDraft,settleDraft,subscribeDrafts} from './encrypted-drafts';
+import {DraftError,canRebaseDraft,claimDraftReplay,draftScopeKey,matchesDraft,openDraft,rebaseDraft,refreshEmptyDraft,releaseUnsentOperation,removeOwnedSensitiveDraft,removeSensitiveDraft,saveDraft,settleDraft,subscribeDrafts} from './encrypted-drafts';
 import type {DraftHandle,DraftScope} from './encrypted-drafts';
 import {clearSessionAuthorization,clearTicketAuthorization} from '../../app/authorization';
 
@@ -107,7 +107,7 @@ export function useAuthorizedDraft<T,C>(options:AuthorizedDraftOptions<T,C>){
       let record;
       try{record=await saveDraft(target,text,saveOptions);}
       catch(error){
-        if(!(error instanceof DraftError)||error.message!=='DRAFT_CHANGED'||!target.record)throw error;
+        if(!(error instanceof DraftError)||error.message!=='DRAFT_CHANGED'||!canRebaseDraft(target))throw error;
         const controller=new AbortController();authorityRequest.current=controller;
         try{
           const allowed=await protocol.current.authorize(controller.signal,value);

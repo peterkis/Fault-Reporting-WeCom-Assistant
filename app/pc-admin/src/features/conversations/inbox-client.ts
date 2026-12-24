@@ -1,7 +1,7 @@
 import {ApiError,decodeWorkbenchDateTime,readWorkbench} from '../../api/client';
 import type {Principal} from '../../api/client';
 import {UUID,decodeConversation} from './client';
-import type {ConversationInboxPage,ConversationInboxEntry,ConversationInboxSummary,ConversationChatEntry,ConversationRelatedPage,ConversationChatItemPage,ConversationSourceBadge,ConversationChatDeliveryPage} from '../../../../../contracts/workbench_conversation_inbox_contracts';
+import type {ContactChatPage,ConversationChatItem,ConversationInboxPage,ConversationInboxEntry,ConversationInboxSummary,ConversationChatEntry,ConversationRelatedPage,ConversationChatItemPage,ConversationSourceBadge,ConversationChatDeliveryPage} from '../../../../../contracts/workbench_conversation_inbox_contracts';
 export type {ConversationInboxEntry,ConversationChatEntry,ConversationChatItem,ConversationSourceBadge} from '../../../../../contracts/workbench_conversation_inbox_contracts';
 function bad():never{throw new ApiError(502,'INVALID_RESPONSE');}
 function object(v:unknown):Record<string,unknown>{if(!v||typeof v!=='object'||Array.isArray(v))bad();return v as Record<string,unknown>;}
@@ -30,16 +30,32 @@ export function decodeChatEntry(v:unknown):ConversationChatEntry{
   const o=exact(v,['session','participant_label','topic','channel_label','canonical_item','assignment','handoff','capabilities','contact_ref','topic_ref','department_label','original_source','current_contact_channel','reply_channel_label'],['waiting_since']);
   return {...decodeConversation(o),contact_ref:ref(o.contact_ref,'cci'),topic_ref:ref(o.topic_ref,'ctp'),department_label:nullable(o.department_label,128),original_source:source(o.original_source),current_contact_channel:enumeration(o.current_contact_channel,['group','direct']),reply_channel_label:text(o.reply_channel_label,128),...waiting(o)};
 }
+function decodeChatItem(v:unknown):ConversationChatItem{
+  const i=exact(v,['item_id','sequence_no','item_type','sender_kind','visibility','text','occurred_at','sender_label','sender_category','communication_message_id','source_label','media_availability']);
+      return {item_id:uuid(i.item_id),sequence_no:sequence(i.sequence_no),item_type:text(i.item_type,64),sender_kind:text(i.sender_kind,32),visibility:enumeration(i.visibility,['EXTERNAL','INTERNAL','RESTRICTED']),text:nullable(i.text),occurred_at:time(i.occurred_at),sender_label:text(i.sender_label,256),sender_category:enumeration(i.sender_category,['USER','HUMAN','AUTOMATED_RULE','SYSTEM','INTERNAL_NOTE']),communication_message_id:i.communication_message_id===null?null:uuid(i.communication_message_id),source_label:text(i.source_label,256),media_availability:enumeration(i.media_availability,['NOT_MEDIA','DOWNLOAD_AVAILABLE','UNAVAILABLE'])};
+}
+function decodeContactPage(v:unknown):ContactChatPage{
+  const page=exact(v,['items','topics','next_cursor','topics_enabled']);
+  return {items:array(page.items,value=>{
+    const {session_id,session_version,ticket_number,group_label,can_split,starts_topic,...item}=object(value);
+    return {...decodeChatItem(item),session_id:uuid(session_id),session_version:integer(session_version),
+      ticket_number:nullable(ticket_number,128),group_label:nullable(group_label,256),can_split:bool(can_split),starts_topic:bool(starts_topic)};
+  }),topics:array(page.topics,value=>{
+    const marker=exact(value,['item_id','occurred_at','preview']);
+    return {item_id:uuid(marker.item_id),occurred_at:time(marker.occurred_at),preview:nullable(marker.preview,48)};
+  }),next_cursor:nullable(page.next_cursor,2048),topics_enabled:bool(page.topics_enabled)};
+}
 const base=(id:string)=>'/api/workbench/conversations/'+encodeURIComponent(id);
 export const conversationInbox={
   summary:(signal:AbortSignal):Promise<ConversationInboxSummary>=>readWorkbench('/api/workbench/conversations/summary',signal,decodeConversationSummary),
   list:(filters:{state:string;source:string;q:string;source_group_ref?:string},cursor:string|null,signal:AbortSignal):Promise<ConversationInboxPage>=>readWorkbench('/api/workbench/conversation-inbox?'+new URLSearchParams({...filters,limit:'30',include_waiting_since:'true',...(cursor?{cursor}:{})}),signal,v=>{const o=exact(v,['items','next_cursor']);return {items:array(o.items,decodeInboxEntry),next_cursor:nullable(o.next_cursor,2048)};}),
   detail:(id:string,signal:AbortSignal)=>readWorkbench(base(id)+'?view=chat&include_waiting_since=true',signal,v=>{const entry=decodeChatEntry(v);if(entry.session.session_id!==id)bad();return entry;}),
   related:(id:string,cursor:string|null,signal:AbortSignal):Promise<ConversationRelatedPage>=>readWorkbench(base(id)+'/related-sessions?'+new URLSearchParams({limit:'50',include_waiting_since:'true',...(cursor?{cursor}:{})}),signal,v=>{const o=exact(v,['items','next_cursor']);return {items:array(o.items,decodeChatEntry),next_cursor:nullable(o.next_cursor,2048)};}),
+  contactItems:(id:string,topic:string|null,cursor:string|null,signal:AbortSignal)=>
+    readWorkbench(base(id)+'/contact-items?'+new URLSearchParams({limit:'50',...(topic?{topic}:{}),...(cursor?{cursor}:{})}),signal,decodeContactPage),
   items:(id:string,signal:AbortSignal,before?:string):Promise<ConversationChatItemPage>=>readWorkbench(base(id)+'/items?'+new URLSearchParams({view:'chat',limit:'50',...(before?{before_sequence:before}:{})}),signal,v=>{
     const o=exact(v,['session_id','items','before_sequence','after_sequence','has_more']);if(uuid(o.session_id)!==id)bad();
-    return {session_id:id,items:array(o.items,v=>{const i=exact(v,['item_id','sequence_no','item_type','sender_kind','visibility','text','occurred_at','sender_label','sender_category','communication_message_id','source_label','media_availability']);
-      return {item_id:uuid(i.item_id),sequence_no:sequence(i.sequence_no),item_type:text(i.item_type,64),sender_kind:text(i.sender_kind,32),visibility:enumeration(i.visibility,['EXTERNAL','INTERNAL','RESTRICTED']),text:nullable(i.text),occurred_at:time(i.occurred_at),sender_label:text(i.sender_label,256),sender_category:enumeration(i.sender_category,['USER','HUMAN','AUTOMATED_RULE','SYSTEM','INTERNAL_NOTE']),communication_message_id:i.communication_message_id===null?null:uuid(i.communication_message_id),source_label:text(i.source_label,256),media_availability:enumeration(i.media_availability,['NOT_MEDIA','DOWNLOAD_AVAILABLE','UNAVAILABLE'])};},200),before_sequence:o.before_sequence===null?null:sequence(o.before_sequence),after_sequence:o.after_sequence===null?null:sequence(o.after_sequence),has_more:bool(o.has_more)};
+    return {session_id:id,items:array(o.items,v=>{return decodeChatItem(v);},200),before_sequence:o.before_sequence===null?null:sequence(o.before_sequence),after_sequence:o.after_sequence===null?null:sequence(o.after_sequence),has_more:bool(o.has_more)};
   }),
   deliveries:(id:string,messageIds:readonly string[],cursor:string|null,signal:AbortSignal):Promise<ConversationChatDeliveryPage>=>readWorkbench(base(id)+'/deliveries?'+new URLSearchParams({view:'chat',message_ids:messageIds.join(','),...(cursor?{cursor}:{})}),signal,v=>{
     const o=exact(v,['items','next_cursor']);return {items:array(o.items,v=>{const d=exact(v,['message_id','purpose','delivery_id','status','side_effect_state','channel','attempt_count','last_error_code','sent_at','created_at']);

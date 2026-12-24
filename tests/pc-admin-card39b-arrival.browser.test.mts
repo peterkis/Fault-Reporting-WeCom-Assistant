@@ -743,12 +743,15 @@ test('Card 39B new card arrival highlight overlay, placeholders and reduced moti
           wrap.scrollLeft=140;
           const th=wrap.querySelector('.ds-work-row>th');
           return {
+            hasBodyText:[...wrap.querySelectorAll('tbody.list-group')].some(body=>
+              [...body.childNodes].some(node=>node.nodeType===Node.TEXT_NODE)),
             wrapWidth:Math.round(wrap.getBoundingClientRect().width),
             scrollLeft:wrap.scrollLeft,
             thPosition:th?getComputedStyle(th).position:null,
             thLeft:th?Math.round(th.getBoundingClientRect().left-wrap.getBoundingClientRect().left):null,
           };
         })()`));
+        assert.equal(wrapCheck.hasBodyText,false,'list group bodies must not contain direct text nodes, including whitespace');
         assert.ok(Number(wrapCheck.wrapWidth)<=1080,'table container must be in narrow <=1080px container query');
         assert.ok(Number(wrapCheck.scrollLeft)>0,'narrow table must have real horizontal scroll');
         assert.equal(wrapCheck.thPosition,'sticky','first column must be sticky before arrival');

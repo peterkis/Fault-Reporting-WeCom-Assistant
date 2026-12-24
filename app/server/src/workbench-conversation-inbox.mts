@@ -5,7 +5,7 @@ import type {WorkbenchAuthorizationAdapter,WorkbenchPrincipal} from './p2-006-wo
 import type {WorkbenchAuthContext} from './p2-006-workbench-query.mjs';
 import type {createWeComWorkbenchAuthentication} from './p2-016-workbench-wecom-auth.mjs';
 import type {ConversationWorkspaceDelivery} from '../../../contracts/workbench_conversation_workspace_contracts.js';
-import type {ConversationInboxState,ConversationInboxSource,ConversationInboxPage,ConversationInboxEntry,ConversationInboxSummary,ConversationChatEntry,ConversationRelatedPage,ConversationSourceBadge,ConversationChatItemPage,ConversationChatDeliveryPage} from '../../../contracts/workbench_conversation_inbox_contracts.js';
+import type {ContactChatItem,ContactChatPage,ContactTopic,ConversationInboxState,ConversationInboxSource,ConversationInboxPage,ConversationInboxEntry,ConversationInboxSummary,ConversationChatEntry,ConversationRelatedPage,ConversationSourceBadge,ConversationChatItemPage,ConversationChatDeliveryPage} from '../../../contracts/workbench_conversation_inbox_contracts.js';
 import {conversationSequence,WorkbenchError,WORKBENCH_ERROR_CODES} from './p2-006-workbench-query.mjs';
 import {transactionP2016,uuidP2016} from './p2-016-domain-contracts.mjs';
 import {assertLocalDateTime} from './platform/time-contract.mjs';
@@ -18,7 +18,7 @@ interface Identity {provider:string;channel_account_id:string;participant_key:st
 interface SessionRow extends Identity {session_id:string;status:string;control_mode:string;generation_version:number;row_version:number;last_activity_at:string;waiting_since:string|null;journey_id:string|null;participant_label:string;department_label:string|null;topic:string;canonical_item:ConversationChatEntry['canonical_item'];source:ConversationSourceBadge;chat_type:'group'|'single';reply_binding:boolean;assignment_status:string;assigned_principal_id:string|null;assigned_display_name:string|null;handoff:ConversationChatEntry['handoff']}
 interface InboxRow extends Identity {anchor_session_id:string;participant_label:string;department_label:string|null;latest_activity_at:string;waiting_since:string|null;matching_topic_count:number;unread_count:number;last_item:ConversationInboxEntry['last_item_preview'];sources:ConversationSourceBadge[];source_count:number;owner_count:number;mine_count:number;assigned_count:number;session_count:number;owner_name:string|null;has_delivery_exception:boolean}
 interface Cursor {v:2;binding:string;criteria:string;scope:string;at:string;anchor:string}
-type Params={sourceGroups:boolean;values:unknown[];add(value:unknown,cast?:string):string};
+type Params={sourceGroups:boolean;topics:boolean;values:unknown[];add(value:unknown,cast?:string):string};
 type BuildRead=(p:WorkbenchPrincipal,params:Params)=>ReadQuery;
 interface ReadQuery {prefix:string;sql:string;anchor?:string;cursor?:string;scope?:true|'contact_sessions';cursorScope?:string}
 function invalid(code:string=WORKBENCH_ERROR_CODES.requestInvalid,status=400):never{throw new WorkbenchError(code,status);}
@@ -63,9 +63,13 @@ export function createConversationInbox({pool,authorization,enabled=false,identi
     return readBeforeTransient(currentRead,()=>select(body));
     function select(build:BuildRead){return transactionP2016(pool,async tx=>{
       await tx.query('SET TRANSACTION READ ONLY');await tx.query("SET LOCAL statement_timeout='2000ms'");
+      return snapshot<T>(tx,auth,build);
+    });}
+  }
+  async function snapshot<T>(tx:PostgresTransaction,auth:WorkbenchAuthContext,build:BuildRead){
       const p=await authorization.resolvePrincipal(auth,{queryable:tx});if(!p)invalid(WORKBENCH_ERROR_CODES.forbidden,403);
-      const sourceGroups=(await tx.query<{present:boolean}>("SELECT to_regclass('workbench.source_group_name') IS NOT NULL AS present")).rows[0]?.present===true;
-      const params:Params={sourceGroups,values:[p.principal_id,p.roles.some(r=>['ADMIN','DISPATCHER'].includes(r)),p.roles,p.team_ids],add(value,cast=''){this.values.push(value);return '$'+this.values.length+cast;}};
+      const tables=(await tx.query<{present:boolean;topics:boolean}>("SELECT to_regclass('workbench.source_group_name') IS NOT NULL AS present,to_regclass('workbench_chat.topic_start') IS NOT NULL AS topics")).rows[0];
+      const params:Params={sourceGroups:tables?.present===true,topics:tables?.topics===true,values:[p.principal_id,p.roles.some(r=>['ADMIN','DISPATCHER'].includes(r)),p.roles,p.team_ids],add(value,cast=''){this.values.push(value);return '$'+this.values.length+cast;}};
       const expiry=object(auth).expires_epoch_ms;
       if(typeof expiry!=='string'||!/^[0-9]{1,16}$/u.test(expiry))invalid(WORKBENCH_ERROR_CODES.unauthenticated,401);
       let sessionSql=params.add(expiry,'::bigint')+'>platform.physical_epoch_ms()';
@@ -86,7 +90,6 @@ export function createConversationInbox({pool,authorization,enabled=false,identi
       if(!proof?.authenticated)invalid(WORKBENCH_ERROR_CODES.unauthenticated,401);if(!proof.scope_valid)invalid(WORKBENCH_ERROR_CODES.cursorInvalid);
       if(!proof.anchor_valid)invalid(WORKBENCH_ERROR_CODES.notFound,404);if(!proof.cursor_valid)invalid(WORKBENCH_ERROR_CODES.cursorInvalid);
       return {rows:proof.items,principal:p,scope:proof.readable_scope};
-    });}
   }
   function relation(p:WorkbenchPrincipal,params:Params,filterDeliveryException=false){
     const access=authorization.sessionAccessPredicate(p,{start:params.values.length+1,ticketAlias:'tk'});params.values.push(...access.values);
@@ -221,12 +224,10 @@ export function createConversationInbox({pool,authorization,enabled=false,identi
     guard();keys(url,['cursor','limit','include_waiting_since']);const includeWaiting=includeWaitingSince(url),limit=integer(url.searchParams.get('limit'),50,100),cursor=decode(url.searchParams.get('cursor')),criteria=digest(['related',id,limit],'RELATED_FILTER_V1');
     const result=await read<SessionRow>(auth,(p,v)=>{
       if(cursor&&(cursor.binding!==binding(auth,p)||cursor.criteria!==criteria))invalid(WORKBENCH_ERROR_CODES.cursorInvalid);
-      const base=relation(p,v),anchorId=v.add(id);
+      const anchorId=v.add(id);
       const anchor=`EXISTS(SELECT 1 FROM eligible WHERE session_id=${anchorId})`;
       // History pages cover one contact, so other contacts' new sessions must not invalidate their cursors.
-      const prefix=base+`, contact_sessions AS (SELECT r.* FROM eligible r JOIN eligible a
-        ON (r.provider,r.channel_account_id,r.participant_key)=(a.provider,a.channel_account_id,a.participant_key)
-        WHERE a.session_id=${anchorId})`;
+      const prefix=contactPrefix(p,v,anchorId);
       let valid='TRUE',boundary='';
       if(cursor){
         const at=v.add(cursor.at),session=v.add(cursor.anchor);
@@ -239,15 +240,8 @@ export function createConversationInbox({pool,authorization,enabled=false,identi
     const rows=result.rows.slice(0,limit),last=rows.at(-1);
     return {items:rows.map(r=>entry(r,result.principal,includeWaiting)),next_cursor:result.rows.length>limit&&last?encode({v:2,binding:binding(auth,result.principal),criteria,scope:result.scope,at:last.last_activity_at,anchor:last.session_id}):null};
   }
-  async function chatItems(auth:WorkbenchAuthContext,id:string,url:URL):Promise<ConversationChatItemPage>{
-    guard();keys(url,['view','before_sequence','after_sequence','limit']);
-    const before=url.searchParams.get('before_sequence'),after=url.searchParams.get('after_sequence'),limit=integer(url.searchParams.get('limit'),50,200);
-    if(before!==null&&after!==null)invalid();
-    for(const sequence of [before,after])if(sequence!==null)conversationSequence(sequence);
-    const result=await read<ConversationChatItemPage['items'][number]>(auth,(p,v)=>{
-      const base=relation(p,v),boundary=before!==null?' AND item.sequence_no<'+v.add(before,'::bigint'):after!==null?' AND item.sequence_no>'+v.add(after,'::bigint'):'';
-      const session=v.add(uuidP2016(id));
-      return {prefix:base,anchor:`EXISTS(SELECT 1 FROM eligible WHERE session_id=${session})`,sql:`SELECT item.id::text AS item_id,item.sequence_no::text,item.item_type,item.sender_kind,item.visibility,
+  function chatProjection(source:'eligible'|'contact_sessions',filter:string,extra=''){
+    return `SELECT ${extra}item.id::text AS item_id,item.sequence_no::text,item.item_type,item.sender_kind,item.visibility,
         COALESCE(item.text,CASE WHEN item.item_type='HANDOFF_EVENT' THEN CASE item.safe_content->>'event_type'
           WHEN 'HANDOFF_REQUESTED' THEN '已请求人工接待' WHEN 'HANDOFF_ACCEPTED' THEN '已接受人工接待'
           WHEN 'HANDOFF_RELEASED' THEN '已释放沟通责任' WHEN 'HANDOFF_CANCELLED' THEN '已取消人工接待请求'
@@ -271,7 +265,7 @@ export function createConversationInbox({pool,authorization,enabled=false,identi
         CASE WHEN m.message_type IN ('image','file','mixed') OR item.item_type IN ('ATTACHMENT','MEDIA_MESSAGE')
           OR item.safe_content->>'has_media'='true' OR item.safe_content->>'msg_type' IN ('image','mixed','voice','file','video')
           OR item.safe_content ? 'attachment_ids' OR item.safe_content ? 'media_id' THEN 'UNAVAILABLE' ELSE 'NOT_MEDIA' END AS media_availability
-        FROM eligible e JOIN conversation.item item ON item.session_id=e.session_id::uuid
+        FROM ${source} e JOIN conversation.item item ON item.session_id=e.session_id::uuid
         LEFT JOIN conversation.item_source_binding binding ON binding.item_id=item.id AND binding.session_id=item.session_id
         LEFT JOIN communication.message m ON COALESCE(binding.source_type,item.source_type)='COMMUNICATION_MESSAGE'
           AND m.id::text=COALESCE(binding.source_id,item.source_id)
@@ -284,14 +278,118 @@ export function createConversationInbox({pool,authorization,enabled=false,identi
             AND ${RULE_ACTION_MESSAGE_JOIN_SQL}
           HAVING count(DISTINCT review.resolved_by_principal_id)=1) confirmed ON TRUE
         LEFT JOIN pilot_ticket.pilot_principal hp ON hp.id=confirmed.actor_id
-        WHERE e.session_id=${session} AND item.retention_until>platform.local_now()
+        WHERE ${filter} AND item.retention_until>platform.local_now()
           AND item.item_type<>'DELIVERY_STATUS' AND COALESCE(binding.source_type,item.source_type)<>'DELIVERY'
           AND (item.visibility IN ('EXTERNAL','INTERNAL') OR 'ADMIN'=ANY($3::text[]))
           AND (COALESCE(binding.source_type,item.source_type)<>'COMMUNICATION_MESSAGE' OR m.id IS NOT NULL)
+`;
+  }
+  function contactPrefix(p:WorkbenchPrincipal,v:Params,session:string){
+    return relation(p,v)+`, contact_sessions AS (SELECT r.* FROM eligible r JOIN eligible a
+      ON (r.provider,r.channel_account_id,r.participant_key)=(a.provider,a.channel_account_id,a.participant_key)
+      WHERE a.session_id=${session})`;
+  }
+  async function chatItems(auth:WorkbenchAuthContext,id:string,url:URL):Promise<ConversationChatItemPage>{
+    guard();keys(url,['view','before_sequence','after_sequence','limit']);
+    const before=url.searchParams.get('before_sequence'),after=url.searchParams.get('after_sequence'),limit=integer(url.searchParams.get('limit'),50,200);
+    if(before!==null&&after!==null)invalid();
+    for(const sequence of [before,after])if(sequence!==null)conversationSequence(sequence);
+    const result=await read<ConversationChatItemPage['items'][number]>(auth,(p,v)=>{
+      const base=relation(p,v),boundary=before!==null?' AND item.sequence_no<'+v.add(before,'::bigint'):after!==null?' AND item.sequence_no>'+v.add(after,'::bigint'):'';
+      const session=v.add(uuidP2016(id));
+      return {prefix:base,anchor:`EXISTS(SELECT 1 FROM eligible WHERE session_id=${session})`,sql:`${chatProjection('eligible','e.session_id='+session)}
           ${boundary} ORDER BY item.sequence_no ${after!==null?'ASC':'DESC'} LIMIT ${v.add(limit+1)}`};
     },id);
     const items=result.rows.slice(0,limit);if(after===null)items.reverse();
     return {session_id:id,items,before_sequence:items[0]?.sequence_no??null,after_sequence:items.at(-1)?.sequence_no??null,has_more:result.rows.length>limit};
+  }
+
+  // One read snapshot, including the anchor and every visible message. No identity
+  // supplied by the browser ever participates in the contact join.
+  async function contactItems(auth:WorkbenchAuthContext,id:string,url:URL):Promise<ContactChatPage>{
+    guard();keys(url,['cursor','limit','topic']);
+    const cursor=decode(url.searchParams.get('cursor')),limit=integer(url.searchParams.get('limit'),50,100);
+    const topic=url.searchParams.get('topic'),criteria=digest(['contact-items',id,topic,limit],'CONTACT_ITEMS_V1');
+    if(topic!==null&&topic!=='first')uuidP2016(topic);
+    type Page={items:ContactChatItem[];topics:ContactTopic[];topics_enabled:boolean};
+    const result=await read<Page>(auth,(p,v)=>{
+      if(cursor&&(cursor.binding!==binding(auth,p)||cursor.criteria!==criteria))invalid(WORKBENCH_ERROR_CODES.cursorInvalid);
+      const session=v.add(id),source=contactPrefix(p,v,session);
+      const anchor=`EXISTS(SELECT 1 FROM eligible WHERE session_id=${session})`;
+      const split=v.topics?"EXISTS(SELECT 1 FROM workbench_chat.topic_start mark WHERE mark.item_id=item.id AND mark.session_id=item.session_id)":"false";
+      const canSplit=v.topics?"('ADMIN'=ANY($3::text[]) OR (e.status<>'ENDED' AND e.assignment_status='ASSIGNED' AND e.assigned_principal_id=$1::text))":"false";
+      const projected=chatProjection('contact_sessions','TRUE',`e.session_id,e.row_version AS session_version,
+        CASE WHEN e.canonical_item->>'kind'='ticket' THEN e.canonical_item->>'number' END AS ticket_number,
+        CASE WHEN e.chat_type='group' AND e.source->>'kind'='group' THEN e.source->>'label' END AS group_label,
+        ${canSplit} AS can_split,${split} AS starts_topic,`);
+      const order='occurred_at,session_id,sequence_no::bigint';
+      const prefix=source+`, visible AS MATERIALIZED (${projected}),
+        marks AS (SELECT * FROM visible WHERE starts_topic)`;
+      const start=topic&&topic!=='first'?v.add(topic):null;
+      const from=start?`(${order}) >= (SELECT ${order} FROM marks WHERE item_id=${start})`:'TRUE';
+      const range=topic===null?'TRUE':`(${from}) AND NOT EXISTS (SELECT 1 FROM marks m WHERE
+          (m.occurred_at,m.session_id,m.sequence_no::bigint)<=(v.occurred_at,v.session_id,v.sequence_no::bigint)
+          ${start?`AND (m.occurred_at,m.session_id,m.sequence_no::bigint)>(SELECT ${order} FROM marks WHERE item_id=${start})`:''})`;
+      const before=cursor?v.add(cursor.anchor):null;
+      const page=prefix+`, segment AS (SELECT * FROM visible v WHERE ${range})`;
+      const boundary=before?`WHERE (${order})<(SELECT ${order} FROM segment WHERE item_id=${before})`:'';
+      return {prefix:page,anchor,scope:'contact_sessions',...(cursor?{cursorScope:cursor.scope}:{}),
+        cursor:[start?`EXISTS(SELECT 1 FROM marks WHERE item_id=${start})`:'TRUE',
+          before?`EXISTS(SELECT 1 FROM segment WHERE item_id=${before})`:'TRUE'].join(' AND '),
+        sql:`SELECT ${v.topics?'TRUE':'FALSE'} AS topics_enabled,
+          COALESCE((SELECT jsonb_agg(to_jsonb(page)) FROM (SELECT * FROM segment ${boundary}
+            ORDER BY occurred_at DESC,session_id DESC,sequence_no::bigint DESC LIMIT ${v.add(limit+1)}) page),'[]') AS items,
+          COALESCE((SELECT jsonb_agg(to_jsonb(m)) FROM (SELECT item_id,occurred_at,
+            CASE WHEN visibility='EXTERNAL' AND sender_category='USER' THEN left(text,24) END AS preview FROM marks
+            ORDER BY occurred_at DESC,session_id DESC,sequence_no::bigint DESC LIMIT 100) m),'[]') AS topics`};
+    },id);
+    const data=result.rows[0];if(!data)invalid();
+    const items=data.items.slice(0,limit).reverse(),first=items[0];
+    return {...data,items,next_cursor:data.items.length>limit&&first?encode({v:2,binding:binding(auth,result.principal),criteria,scope:result.scope,at:assertLocalDateTime(first.occurred_at),anchor:first.item_id}):null};
+  }
+
+  async function splitTopic(auth:WorkbenchAuthContext,id:string,itemId:string,commandId:string,version:number){
+    guard();
+    return transactionP2016(pool,async tx=>{
+      await tx.query("SET LOCAL lock_timeout='2s'");
+      await tx.query("SET LOCAL statement_timeout='4s'");
+      const actor=await authorization.resolvePrincipal(auth,{queryable:tx});
+      if(!actor)invalid(WORKBENCH_ERROR_CODES.forbidden,403);
+      const principal=actor.principal_id;
+      const check=async()=>{
+        const result=await snapshot<{row_version:number;allowed:boolean}>(tx,auth,(p,v)=>{
+          if(!v.topics)invalid(WORKBENCH_ERROR_CODES.disabled,503);
+          const session=v.add(id),item=v.add(itemId);
+          return {prefix:relation(p,v),sql:`SELECT e.row_version,
+            ('ADMIN'=ANY($3::text[]) OR (e.status<>'ENDED' AND e.assignment_status='ASSIGNED' AND e.assigned_principal_id=$1::text)) AS allowed
+            FROM eligible e JOIN (${chatProjection('eligible',`e.session_id=${session} AND item.id=${item}::uuid`)}) visible ON TRUE
+            WHERE e.session_id=${session}`};
+        });
+        const row=result.rows[0];
+        if(!row||!row.allowed||result.principal.principal_id!==principal)invalid(WORKBENCH_ERROR_CODES.notFound,404);
+        return row.row_version;
+      };
+      await check();
+      await tx.query("SELECT pg_advisory_xact_lock(hashtextextended('CHAT_TOPIC:'||$1::text||':'||$2::text,0))",[principal,commandId]);
+      await tx.query('SELECT id FROM conversation.session WHERE id=$1::uuid FOR UPDATE',[id]);
+      await tx.query('SELECT session_id FROM conversation.assignment WHERE session_id=$1::uuid FOR SHARE',[id]);
+      await tx.query('SELECT id FROM conversation.item WHERE id=$1::uuid AND session_id=$2::uuid FOR SHARE',[itemId,id]);
+      await tx.query('SELECT id FROM pilot_ticket.pilot_principal WHERE id=$1::uuid FOR SHARE',[principal]);
+      await tx.query('SELECT role FROM pilot_ticket.pilot_principal_role WHERE principal_id=$1::uuid FOR SHARE',[principal]);
+      const old=await tx.query<{same:boolean}>(`SELECT item_id=$3::uuid AND session_id=$4::uuid AND session_version=$5 AS same
+        FROM workbench_chat.topic_start WHERE actor_id=$1::uuid AND command_id=$2::uuid`,[principal,commandId,itemId,id,version]);
+      const current=await check();
+      if(old.rows.length){
+        if(!old.rows[0]?.same)invalid(WORKBENCH_ERROR_CODES.idempotencyMismatch,409);
+        return {ok:true,replayed:true};
+      }
+      if(current!==version)invalid(WORKBENCH_ERROR_CODES.versionConflict,409);
+      const inserted=await tx.query(`INSERT INTO workbench_chat.topic_start(item_id,session_id,actor_id,command_id,session_version)
+        VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`,[itemId,id,principal,commandId,version]);
+      if(inserted.rowCount!==1)invalid(WORKBENCH_ERROR_CODES.versionConflict,409);
+      await check();
+      return {ok:true,replayed:false};
+    });
   }
   async function chatDeliveries(auth:WorkbenchAuthContext,id:string,url:URL):Promise<ConversationChatDeliveryPage>{
     guard();keys(url,['view','message_ids','cursor','limit']);const limit=integer(url.searchParams.get('limit'),100,100),raw=url.searchParams.get('message_ids');
@@ -314,5 +412,5 @@ export function createConversationInbox({pool,authorization,enabled=false,identi
     const rows=result.rows.slice(0,limit),last=rows.at(-1);
     return {items:rows,next_cursor:result.rows.length>limit&&last?encode({v:2,binding:binding(auth,result.principal),criteria,scope:result.scope,at:last.created_at,anchor:last.delivery_id}):null};
   }
-  return {enabled,detail,inbox,summary,related,chatItems,chatDeliveries};
+  return {enabled,detail,inbox,summary,related,chatItems,chatDeliveries,contactItems,splitTopic};
 }

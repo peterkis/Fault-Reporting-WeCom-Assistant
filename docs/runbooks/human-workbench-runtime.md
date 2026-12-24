@@ -382,3 +382,13 @@ if ($LASTEXITCODE -ne 0) { throw 'PUBLIC_TLS_OR_H5_PREFLIGHT_FAILED' }
 H5 V2 的本地验证单独绑定本次源码／制品和原始输出，不把前述 A–F 的旧结果重记为新版验收。媒体、生命周期、HTTP、静态／制品、管理端消费及角色装配按本次注册选择执行；隔离数据库使用任务自有 loopback 合成库，Provider 和 SDK 明确使用模拟边界，记录失败、SKIP、NOT_RUN 与资源关闭结果，不调用真实企业 API 来补足自动化。
 
 标记 `requires_ffmpeg:true` 的测试还要求显式环境 `H5_MEDIA_FFMPEG`、`H5_MEDIA_FFPROBE`，两者均为受控 FFmpeg／FFprobe 的绝对程序路径。测试路由仅在选中此类入口时前递这两个字段，缺少字段直接拒绝；不根据 PATH 猜测，也不沿用生产密钥或输出数据库连接值。这是测试宿主合同，与运行时 `YIXIAOXIU_H5_FFMPEG_PATH`／`YIXIAOXIU_H5_FFPROBE_PATH` 分开。CI 准备系统程序不证明本地测试已执行。企业微信 iOS／Android 的录音、相机、语言／主题和实际收件须独立现场授权与实机记录，未执行项保持 `NOT_RUN`。
+
+## 联系人团队主题扩展
+
+[ADR-0069](../../adr/0069_contact_chat_topics.md) 为员工收件箱增加独立的团队阅读标记。[扩展迁移](../../app/server/scripts/conversation-topics-migrate.mts) 的编号为 `workbench_chat/001_topic_start`，随服务端制品交付。未安装时仍支持联系人连续阅读，隐藏拆分入口。此扩展使用独立命名空间，不更改 v4 的 63 个历史 SQL、49 条回执或原始消息。启动服务不自动安装。
+
+1. 在已授权窗口核对应用运行库、维护角色、备份和原有 v4 回执。使用实际运行库的所有者执行，以便应用能读写扩展。运行环境提供 `PILOT_DATABASE_URL` 和 `WORKBENCH_EXPECTED_DATABASE`。
+2. 在已验证的制品目录运行 `node app/server/scripts/conversation-topics-migrate.mjs --check`。核对输出的 `migration_id`。若为 `PENDING`，在停写窗口用同一脚本执行 `--apply`，再用 `--check` 确认 `NOOP_ALREADY_APPLIED`。首次应用返回 `APPLIED`，重复应用只核对结构。应用按迁移编号取事务锁，事务内创建 `workbench_chat.topic_start`，按消息去重，命令按操作人和 UUID 去重，原消息被清理时连带删除对应分界。
+3. 使用不同权限的合成账号核对分界共享、原窗口授权以及历史消息不可见时的隔离。版本回退只切换应用，保留已划分的主题，禁止直接清空团队记录。扩展的结构检查与 v4 回执检查分别记录。
+
+遇到 `TOPIC_DATABASE_MISMATCH` 核对实际库名，`TOPIC_PREREQUISITE_MISSING` 核对会话表和平台时钟。若命名空间已占用或列、默认值、约束异常，脚本报 `TOPIC_SCHEMA_DRIFT`，保留现场排查。锁等待上限 3 秒，单条语句上限 10 秒。失败时回滚事务，重新只读检查后再决定是否续作。

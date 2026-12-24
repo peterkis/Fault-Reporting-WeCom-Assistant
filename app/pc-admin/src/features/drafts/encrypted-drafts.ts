@@ -209,10 +209,31 @@ export async function saveDraft(handle:DraftHandle,text:string,{commandId,settle
   if(committed.settled)publishToOtherTabs({...handle.scope,reason:'released'});
   return record;
 }
-// The caller must freshly authorize its own scope. This only refreshes a still-existing
-// unchanged row's in-memory fence; cleared/expired rows and newer tab writes stay fenced.
+// A first edit may still be debouncing when another session loses access.
+// Trust only the exact epoch change committed by this tab, never a broadcast.
+let lastConversationPurge:{principal:string;session:string;before:string;after:string}|undefined;
+function unrelatedPurge(handle:DraftHandle){
+  const change=lastConversationPurge;
+  return change&&handle.scope.kind==='conversation'&&handle.scope.principal===change.principal&&
+    handle.scope.id!==change.session&&handle.epoch===change.before&&!handle.record&&!handle.operation?change:undefined;
+}
+export function canRebaseDraft(handle:DraftHandle){
+  return Boolean(handle.record||unrelatedPurge(handle));
+}
+// The caller must freshly authorize its own scope. Cleared/expired rows, other
+// invalidations and newer tab writes stay fenced.
 export async function rebaseDraft(handle:DraftHandle):Promise<void>{
   const key=draftScopeKey(handle.scope),record=handle.record,operation=handle.operation;
+  const change=unrelatedPurge(handle);
+  if(change){
+    await state(value=>{
+      if(value.epoch!==change.after||value.expired.has(key)||value.drafts.some(row=>row.scope===key)||
+        value.operations.some(row=>row.scope===key))throw new DraftError('DRAFT_CHANGED');
+    });
+    if(unrelatedPurge(handle)!==change)throw new DraftError('DRAFT_CHANGED');
+    handle.epoch=change.after;
+    return;
+  }
   if(!record||record.scope!==key||record.expiresAt<=Date.now())throw new DraftError('DRAFT_CHANGED');
   const epoch=await state(value=>{
     const current=value.drafts.find(row=>row.scope===key),pending=value.operations.find(row=>row.scope===key)??null;
@@ -327,6 +348,8 @@ export async function purgeDrafts(filter:DraftInvalidation,{preserveOperations=f
   if(!globalThis.indexedDB?.databases)throw new DraftError('DRAFT_STORAGE_UNAVAILABLE');
   if(!(await indexedDB.databases()).some(db=>db.name==='wecom-workbench-drafts-v1'))return;
   const db=await database();
+  const after=crypto.randomUUID();
+  let before:unknown;
   await new Promise<void>((resolve,reject)=>{
     let tx:IDBTransaction;try{tx=db.transaction(['drafts','operations','control'],'readwrite');}catch(error){db.close();reject(error);return;}
     let failure:unknown;tx.oncomplete=()=>{db.close();resolve();};tx.onabort=()=>{db.close();reject(failure??new DraftError('DRAFT_STORAGE_UNAVAILABLE'));};tx.onerror=()=>{};
@@ -343,8 +366,12 @@ export async function purgeDrafts(filter:DraftInvalidation,{preserveOperations=f
     // Expiry markers name their scope; a purge removes the ones it covers, so no scope key outlives its drafts.
     controlKeys.onsuccess=()=>{for(const key of controlKeys.result as readonly unknown[]){if(typeof key!=='string'||!key.startsWith(EXPIRED_MARKER)&&!key.startsWith(PREPARED_MARKER))continue;
       try{const suffix=key.startsWith(EXPIRED_MARKER)?key.slice(EXPIRED_MARKER.length):JSON.parse(key.slice(PREPARED_MARKER.length))[0];const fields:unknown=JSON.parse(suffix);if(Array.isArray(fields)&&fields.length===4&&fields.every(field=>typeof field==='string')&&matchesDraft(filter,{principal:fields[0],kind:fields[1],id:fields[2],purpose:fields[3]} as DraftScope))control.delete(key);}catch{control.delete(key);}}};
-    control.put(crypto.randomUUID(),'epoch');
+    const prior=control.get('epoch');
+    prior.onsuccess=()=>{before=prior.result;};
+    control.put(after,'epoch');
   });
+  lastConversationPurge=filter.reason==='revoked'&&filter.kind==='conversation'&&filter.id&&typeof before==='string'&&UUID.test(before)
+    ?{principal:filter.principal,session:filter.id,before,after}:undefined;
   if(notifyOtherTabs)publish(filter);
   else for(const listener of listeners)listener(filter);
 }

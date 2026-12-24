@@ -34,3 +34,9 @@ export interface ConversationChatItem extends ConversationWorkspaceItem {
 }
 export interface ConversationChatItemPage {session_id:string;items:ConversationChatItem[];before_sequence:string|null;after_sequence:string|null;has_more:boolean}
 export interface ConversationChatDeliveryPage {items:ConversationWorkspaceDelivery[];next_cursor:string|null}
+
+export interface ContactChatItem extends ConversationChatItem {
+  session_id:string;session_version:number;ticket_number:string|null;group_label:string|null;can_split:boolean;starts_topic:boolean;
+}
+export interface ContactTopic {item_id:string;occurred_at:string;preview:string|null}
+export interface ContactChatPage {items:ContactChatItem[];topics:ContactTopic[];next_cursor:string|null;topics_enabled:boolean}

@@ -88,7 +88,9 @@ test('the real production selection submits one POST and refreshes both authorit
     const current=await browser.evaluate(`fetch('/api/tickets/${tickets[0].ticket.id}').then(r=>r.json())`);assert.equal(current.assignee_id,principals[0].id);assert.equal(current.handling_cycle.cycle_no,1);
     const assignment=await browser.evaluate(`fetch('/api/tickets/${tickets[0].ticket.id}/responsibility').then(r=>r.json())`);assert.equal(assignment.conversations[0].conversation_principal_id,principals[0].id);
     await browser.command('Emulation.setDeviceMetricsOverride',{width:900,height:900,deviceScaleFactor:1,mobile:false});
-    assert.equal(await browser.evaluate('Math.round(document.querySelector(".detail-dialog").getBoundingClientRect().width)'),720);
+    // At the 900px breakpoint the drawer fills the viewport with 8px on each side.
+    await browser.waitFor('innerWidth===900&&matchMedia("(max-width:900px)").matches');
+    assert.deepEqual(await browser.evaluate('(()=>{const r=document.querySelector(".detail-dialog").getBoundingClientRect();return [r.left,r.width,innerWidth-r.right];})()'),[8,884,8]);
     assert.equal(await browser.evaluate('document.querySelector(".detail-dialog").scrollWidth<=document.querySelector(".detail-dialog").clientWidth'),true);await capture('new-detail-900.png');
   });
 });

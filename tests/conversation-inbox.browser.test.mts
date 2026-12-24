@@ -1,3 +1,4 @@
+import {conversationTopicsSchema} from '../app/server/scripts/conversation-topics-migrate.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,writeFile} from 'node:fs/promises';
@@ -47,8 +48,8 @@ async function verifyCard26Presentation(f:T22Fixture,active:Browser){
     const corners=await active.evaluate("(()=>{const radii=node=>{const s=getComputedStyle(node);return [s.borderTopLeftRadius,s.borderTopRightRadius,s.borderBottomRightRadius,s.borderBottomLeftRadius];};const first=document.querySelector('.ds-message-bubble[data-side=incoming][data-group-position=first]'),rest=document.querySelector('.ds-message-bubble[data-side=incoming][data-group-position=rest]'),outgoing=document.querySelector('.ds-message-bubble[data-side=outgoing][data-group-position=first]:not([data-internal])');return {incoming:radii(first),rest:radii(rest),outgoing:radii(outgoing),backgrounds:[first,rest,outgoing].map(node=>getComputedStyle(node).backgroundColor)};})()") as {incoming:string[];rest:string[];outgoing:string[];backgrounds:string[]};
     assert.deepEqual(corners.incoming,['4px','12px','12px','12px']);assert.deepEqual(corners.rest,['12px','12px','12px','12px']);assert.deepEqual(corners.outgoing,['12px','4px','12px','12px']);assert.ok(corners.backgrounds.every(color=>color!=='rgba(0, 0, 0, 0)'&&color!=='transparent'));
     assert.equal(await active.evaluate("[...document.querySelectorAll('.inbox-contact-bottom')].some(node=>/(?:^|[^\\d])0 个/u.test(node.textContent))"),false,'zero group or topic labels are omitted');
-    assert.equal(await active.evaluate(`document.querySelector('[data-contact-ref] a[href^="/workbench/app/conversations/${data.direct.id}"] .inbox-source-badges').textContent`),'1 个主题');
-    assert.equal(await active.evaluate("[...document.querySelectorAll('.inbox-source-badges')].some(node=>node.textContent==='9 个主题 · 至少 8 个群')"),true,'truncated source list retains its lower bound');
+    assert.equal(await active.evaluate(`document.querySelector('[data-contact-ref] a[href^="/workbench/app/conversations/${data.direct.id}"] .inbox-source-badges').textContent`),'医小修私聊','direct contacts show their source, not an automatic topic count');
+    assert.equal(await active.evaluate("[...document.querySelectorAll('.inbox-source-badges')].some(node=>node.textContent==='至少 8 个群')"),true,'truncated source list retains its lower bound');
     const alignment=await active.evaluate("(()=>{const link=document.querySelector('.inbox-business .inbox-open-summary'),card=document.querySelector('.inbox-business .inbox-mini-ticket'),range=document.createRange();range.selectNodeContents(link.firstChild);return {textLeft:range.getBoundingClientRect().left,cardLeft:card.getBoundingClientRect().left,paddingLeft:getComputedStyle(link).paddingLeft};})()") as {textLeft:number;cardLeft:number;paddingLeft:string};
     assert.ok(Math.abs(alignment.textLeft-alignment.cardLeft)<=1,JSON.stringify(alignment));assert.equal(alignment.paddingLeft,'0px');
     const separator=await active.evaluate("(()=>{const n=document.querySelector('.ds-conversation-separator'),s=getComputedStyle(n);return {text:n.textContent,color:s.color,left:s.marginLeft,right:s.marginRight};})()") as {text:string;color:string;left:string;right:string};
@@ -162,7 +163,8 @@ test('B1/B5 reply and internal notes remain available while summary remains pend
     assert.equal(await browser.evaluate("document.querySelector('[data-realtime-status]').dataset.realtimeStatus"),'live','only auxiliary summary is pending; core refresh must remain live');
     assert.equal(await browser.evaluate("Boolean(document.querySelector('.inbox-waiting-count')||document.querySelector('.conversation-unread-badge'))"),false);
     const reply='辅助计数仍在读取时正常回复（合成）',note='辅助计数仍在读取时保存内部协作记录（合成）';
-    await browser.evaluate(input('messages',reply));await clickWorkbenchControl(browser,'[data-action=send-conversation-reply]');await browser.waitFor('document.querySelector("[data-conversation-timeline]").textContent.includes('+JSON.stringify(reply)+')');
+    await browser.evaluate(input('messages',' '+reply+' '));await clickWorkbenchControl(browser,'[data-action=send-conversation-reply]');await browser.waitFor('document.querySelector("[data-conversation-timeline]").textContent.includes('+JSON.stringify(reply)+')');
+    await browser.waitFor("document.querySelector('textarea[data-purpose=messages]').value===''");
     await clickWorkbenchControl(browser,'#conversation-note-tab');await browser.evaluate(input('internal-notes',note));await clickWorkbenchControl(browser,'[data-action=save-conversation-note]');await browser.waitFor('document.querySelector("[data-conversation-timeline]").textContent.includes('+JSON.stringify(note)+')');
     assert.equal(posts.filter(path=>path.endsWith('/messages')).length,1);assert.equal(posts.filter(path=>path.endsWith('/internal-notes')).length,1);assert.equal(summaryRequests,1,'pending summary remains one shared read across command push refreshes');
     assert.equal(await browser.evaluate("document.querySelector('[data-realtime-status]').dataset.realtimeStatus"),'live');assert.equal((await f.runtime.observability.metrics()).sse_clients,1);
@@ -445,7 +447,7 @@ test('production inbox keeps one real SSE stream, exact delivery and draft scope
 
 type RequestTiming=[startMs:number,status:number|null,finishMs:number|null,failed?:boolean,cursor?:boolean];
 const cdpSignals=new Set(['Page.javascriptDialogOpening','Inspector.targetCrashed','Target.detachedFromTarget','Inspector.detached','Runtime.exceptionThrown']);
-const publicRouteParts=new Set(['summary','items','deliveries','related-sessions','read-cursor','eligible-principals']);
+const publicRouteParts=new Set(['summary','items','contact-items','topic-starts','deliveries','related-sessions','read-cursor','eligible-principals']);
 const isRecord=(value:unknown):value is Record<string,unknown>=>typeof value==='object'&&value!==null&&!Array.isArray(value);
 const sampleBinding='__inboxBrowserTestSample';
 const captureAlert=`(el,poll,matched)=>globalThis.${sampleBinding}?.(JSON.stringify({
@@ -777,23 +779,27 @@ test('summary drawer blocks covered conversation cursor writes and closing re-ob
 
 test('an uncertain personal Cursor remains GET-only across foreground observations and new projected material',async()=>{
   await withT22Fixture(async f=>{
-    const session=f.sessions[0];assert.ok(session);let browser:Browser|undefined,failure:unknown;
+    const session=f.sessions[0],history=f.sessions[2];assert.ok(session&&history);
+    const expected=[session.id,history.id].map(id=>'/api/conversations/'+id+'/read-cursor').sort();
+    const postPaths='globalThis.__inboxReadPosts.map(post=>post.name).sort()';
+    let browser:Browser|undefined,failure:unknown;
     try{
       browser=await launchSystemBrowser({url:f.origin+'/workbench/app/',width:1440,height:1200,cookies:[{...f.browserCookie,url:f.origin+'/'}]});assert.ok(browser);
       await browser.command('Emulation.setFocusEmulationEnabled',{enabled:true});
-      await browser.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{globalThis.__inboxVisible=false;globalThis.__inboxReadPosts=[];globalThis.__inboxOwnChecks=[];Object.defineProperty(document,'visibilityState',{configurable:true,get:()=>globalThis.__inboxVisible?'visible':'hidden'});const original=fetch;globalThis.fetch=(path,options)=>{const name=String(path);if(options?.method==='POST'&&name.endsWith('/read-cursor')){globalThis.__inboxReadPosts.push(JSON.parse(options.body));return Promise.reject(new TypeError('synthetic unknown Cursor delivery before transport'));}return original(path,options).then(async response=>{if(name===${JSON.stringify('/api/conversations/'+session.id)}&&response.status===200){const data=await response.clone().json();globalThis.__inboxOwnChecks.push(data.read_cursor.last_read_sequence);}return response;});};})()`});
+      await browser.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{globalThis.__inboxVisible=false;globalThis.__inboxReadPosts=[];globalThis.__inboxOwnChecks=[];Object.defineProperty(document,'visibilityState',{configurable:true,get:()=>globalThis.__inboxVisible?'visible':'hidden'});const original=fetch;globalThis.fetch=(path,options)=>{const name=String(path);if(options?.method==='POST'&&name.endsWith('/read-cursor')){globalThis.__inboxReadPosts.push({name,command:JSON.parse(options.body)});return Promise.reject(new TypeError('synthetic unknown Cursor delivery before transport'));}return original(path,options).then(async response=>{if(name===${JSON.stringify('/api/conversations/'+session.id)}&&response.status===200){const data=await response.clone().json();globalThis.__inboxOwnChecks.push(data.read_cursor.last_read_sequence);}return response;});};})()`});
       await browser.command('Page.navigate',{url:f.origin+'/workbench/app/conversations/'+session.id});await browser.waitFor("Boolean(document.querySelector('p[data-session-read-sequence=\"1\"]'))");
       const show="(()=>{globalThis.__inboxVisible=true;document.querySelector('p[data-session-read-sequence=\"1\"]').scrollIntoView({block:'center'});document.dispatchEvent(new Event('visibilitychange'));window.dispatchEvent(new Event('focus'));})()";
-      await browser.evaluate(show);await browser.waitFor("document.querySelector('[data-realtime-status]')?.dataset.realtimeStatus==='live'");await browser.evaluate(show);await browser.waitFor('globalThis.__inboxReadPosts.length===1');
+      await browser.evaluate(show);await browser.waitFor("document.querySelector('[data-realtime-status]')?.dataset.realtimeStatus==='live'");await browser.evaluate(show);await browser.waitFor('globalThis.__inboxReadPosts.length>=2');
+      assert.deepEqual(await browser.evaluate(postPaths),expected,'the two visible sessions each advance their own cursor once');
       const checkCount=await browser.evaluate('globalThis.__inboxOwnChecks.length') as number;
       await browser.evaluate("globalThis.__inboxVisible=false;document.dispatchEvent(new Event('visibilitychange'))");await browser.evaluate(show);
-      await browser.waitFor('globalThis.__inboxOwnChecks.length>'+checkCount);assert.equal(await browser.evaluate('globalThis.__inboxReadPosts.length'),1);
+      await browser.waitFor('globalThis.__inboxOwnChecks.length>'+checkCount);assert.deepEqual(await browser.evaluate(postPaths),expected);
       const entry=await (await fetch(f.origin+'/api/workbench/conversations/'+session.id+'?view=chat',{headers:{cookie:f.cookie}})).json() as ConversationChatEntry;
       assert.equal((await conversationPost(f.origin,f.cookie,session.id,'internal-notes',{...freshCommand(entry.session.row_version),text:'合成未知Cursor期间的新正文'})).status,201);await f.runtime.coordinator.runOnce();
       await browser.waitFor("document.querySelector('[data-conversation-timeline]').textContent.includes('合成未知Cursor期间的新正文')");await browser.evaluate(show);
-      assert.equal(await browser.evaluate('globalThis.__inboxReadPosts.length'),1,'new material must retain the uncertain original coordinate');
+      assert.deepEqual(await browser.evaluate(postPaths),expected,'new material must retain the uncertain original coordinate');
       const cursor=(await f.pool.query<{last:string}>('SELECT last_read_sequence::text AS last FROM conversation.read_cursor WHERE session_id=$1::uuid',[session.id])).rows[0]?.last??'0';assert.equal(cursor,'0');
-      console.log('CONVERSATION_CURSOR_GET_ONLY '+JSON.stringify({unknown_posts:1,current_cursor:cursor,observations:'FOREGROUND_AND_NEW_MATERIAL',automatic_repost:false}));
+      console.log('CONVERSATION_CURSOR_GET_ONLY '+JSON.stringify({unknown_posts:expected.length,current_cursor:cursor,observations:'FOREGROUND_AND_NEW_MATERIAL',automatic_repost:false}));
     }catch(error){failure=error;}
     await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],failure);
   },{inbox:true,realtime:true,personalRead:true});
@@ -845,3 +851,133 @@ test('explicit conversation list refresh shows progress without dimming existing
   }catch(error){failure=error;}
   await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],failure);
 },{inbox:false,realtime:false}));
+
+test('expired split targets refresh the timeline without purging readable session drafts',async()=>withT22Fixture(async f=>{
+  await conversationTopicsSchema(f.pool,true);
+  const anchor=f.sessions[0],history=f.sessions[2];assert.ok(anchor&&history);
+  assert.equal((await conversationPost(f.origin,f.cookie,anchor.id,'takeover',freshCommand())).status,200);
+  await f.runtime.coordinator.runOnce();
+  const targets=await Promise.all([anchor,history].map(session=>appendT22LiveItem(f.pool,session.id,'将过期的拆分目标',2)));
+  let b:Browser|undefined,failure:unknown;
+  try{
+    b=await launchSystemBrowser({url:f.origin+'/workbench/app/conversations/'+anchor.id,width:1440,height:900,cookies:[{...f.browserCookie,url:f.origin+'/'}]});
+    assert.ok(b);
+    await b.waitFor("document.querySelectorAll('[data-conversation-draft]').length===2&&[...document.querySelectorAll('[data-conversation-draft]')].every(node=>node.textContent.includes('草稿仅在当前浏览器恢复'))");
+    await b.evaluate(input('messages','保留回复'));
+    await clickWorkbenchControl(b,'#conversation-note-tab');
+    await b.evaluate(input('internal-notes','保留备注'));
+    await b.waitFor("[...document.querySelectorAll('[data-conversation-draft]')].every(node=>node.textContent.includes('草稿已保存'))");
+    for(const item of targets){
+      const selector='[data-conversation-item="'+item+'"] .inbox-split-action';
+      await b.evaluate('document.querySelector('+JSON.stringify(selector)+').focus()');
+      await clickWorkbenchControl(b,selector);
+      const expired=await f.pool.query("UPDATE conversation.item SET retention_until=platform.local_now()-interval '1 day' WHERE id=$1::uuid",[item]);
+      assert.equal(expired.rowCount,1);
+      await clickWorkbenchControl(b,'.inbox-split-confirm [data-tone=primary]');
+      await b.waitFor("document.querySelector('.inbox-split-alert[role=alert]')?.textContent.includes('消息或接待权限已变化')&&!document.querySelector("+JSON.stringify(selector)+")&&document.querySelector('[data-conversation-timeline]')?.textContent.includes('参与者甲的打印机主题')");
+      assert.deepEqual(await b.evaluate("[...document.querySelectorAll('.inbox-composer textarea')].map(n=>n.value)"),['保留回复','保留备注']);
+    }
+    assert.equal((await f.pool.query('SELECT 1 FROM workbench_chat.topic_start')).rowCount,0);
+    const previousPage=await b.evaluate('performance.timeOrigin');
+    await b.command('Page.reload',{ignoreCache:true});
+    await b.waitFor(`performance.timeOrigin!==${previousPage}&&document.querySelector('textarea[data-purpose=messages]')?.value==='保留回复'&&document.querySelector('textarea[data-purpose=internal-notes]')?.value==='保留备注'`);
+  }catch(error){failure=error;}finally{await closeBrowserTestResources([async()=>{await b?.close();}],failure);}
+},{inbox:true,personalRead:false}));
+
+test('a related delivery denial rereads the contact without purging the anchor drafts',async()=>withT22Fixture(async f=>{
+  await conversationTopicsSchema(f.pool,true);
+  const anchor=f.sessions[0],handler=f.principals[1],admin=f.principals[0],recipient=f.principals[2];
+  const cookie=f.runtime.authenticate.browserCookies?.()[2];
+  assert.ok(anchor&&handler&&admin&&recipient&&cookie);
+  const related=await addInboxSession(f.pool,{reporter:anchor.reporter,group:null,projectInbound:true});
+  const actor=(await f.pool.query<{wecom_user_id:string;display_name:string}>('SELECT wecom_user_id,display_name FROM pilot_ticket.pilot_principal WHERE id=$1::uuid',[handler.id])).rows[0];assert.ok(actor);
+  await createPilotAccessService({pool:f.pool}).upsertPrincipal({wecomUserId:actor.wecom_user_id,displayName:actor.display_name,roles:['HANDLER'],resolverTeamIds:[]});
+  for(const session of [anchor,related])await f.pool.query("INSERT INTO conversation.assignment(session_id,assignment_status,assigned_principal_id,assigned_by_principal_id,assigned_at) VALUES($1::uuid,'ASSIGNED',$2::uuid,$3::uuid,platform.local_now())",[session.id,handler.id,admin.id]);
+  await f.runtime.coordinator.runOnce();
+  const path='/api/workbench/conversations/'+related.id;
+  const version=async()=>((await (await fetch(f.origin+path+'?view=chat',{headers:{cookie:f.handlerCookie}})).json()) as ConversationChatEntry).session.row_version;
+  assert.equal((await conversationPost(f.origin,f.handlerCookie,related.id,'messages',{...freshCommand(await version()),text:'RELATED_ONLY_CANARY'})).status,202);
+  await f.runtime.coordinator.runOnce();
+  let b:Browser|undefined,failure:unknown;
+  try{
+    b=await launchSystemBrowser({url:f.origin+'/workbench/app/conversations/'+anchor.id,width:1440,height:900,cookies:[{...cookie,url:f.origin+'/'}]});
+    assert.ok(b);
+    const timeline="document.querySelector('[data-conversation-timeline]')?.textContent";
+    await b.waitFor(timeline+".includes('RELATED_ONLY_CANARY')&&document.querySelectorAll('[data-conversation-draft]').length===2&&[...document.querySelectorAll('[data-conversation-draft]')].every(node=>node.textContent.includes('草稿仅在当前浏览器恢复'))");
+    await b.evaluate(input('messages','未发送回复'));
+    await clickWorkbenchControl(b,'#conversation-note-tab');
+    await b.evaluate(input('internal-notes','未提交备注'));
+    // Hold the delivery GET until the actual admin transfer has revoked just B.
+    await b.evaluate(`(()=>{const original=fetch,gate=new Promise(resolve=>globalThis.releaseDelivery=resolve);
+      globalThis.fetch=async(url,options)=>{
+        if(new URL(url instanceof Request?url.url:url,document.baseURI).pathname===${JSON.stringify(path+'/deliveries')}){
+          globalThis.deliveryStarted=true;await gate;
+          const response=await original(url,options);globalThis.deliveryStatus=response.status;return response;
+        }
+        return original(url,options);
+      };})()`);
+    const target='[data-read-session="'+anchor.id+'"].inbox-message-user .inbox-split-action';
+    await b.evaluate('document.querySelector('+JSON.stringify(target)+').focus()');
+    await clickWorkbenchControl(b,target);
+    await clickWorkbenchControl(b,'.inbox-split-confirm [data-tone=primary]');
+    await b.waitFor('globalThis.deliveryStarted');
+    assert.equal((await conversationPost(f.origin,f.cookie,related.id,'transfer',{...freshCommand(await version()),target_principal_id:recipient.id,force:true,reason_code:'SYNTHETIC_READ_REVOCATION'})).status,200);
+    await b.evaluate('globalThis.releaseDelivery()');
+    await b.waitFor("globalThis.deliveryStatus===404&&document.querySelector('[data-topic-start]')&&"+timeline+".includes('参与者甲的打印机主题')&&!"+timeline+".includes('RELATED_ONLY_CANARY')");
+    const drafts="[...document.querySelectorAll('.inbox-composer textarea')].map(n=>n.value)";
+    assert.deepEqual(await b.evaluate(drafts),['未发送回复','未提交备注']);
+    await b.waitFor("document.querySelectorAll('[data-conversation-draft]').length===2&&[...document.querySelectorAll('[data-conversation-draft]')].every(node=>node.textContent.includes('草稿已保存'))");
+    const previousPage=await b.evaluate('performance.timeOrigin');
+    await b.command('Page.reload',{ignoreCache:true});
+    await b.waitFor(`performance.timeOrigin!==${previousPage}&&${timeline}.includes('参与者甲的打印机主题')&&document.querySelector('textarea[data-purpose=messages]')?.value==='未发送回复'&&document.querySelector('textarea[data-purpose=internal-notes]')?.value==='未提交备注'`);
+    assert.equal(await b.evaluate(timeline+".includes('RELATED_ONLY_CANARY')"),false);
+  }catch(error){failure=error;}finally{await closeBrowserTestResources([async()=>{await b?.close();}],failure);}
+},{inbox:true,personalRead:false}));
+
+test('contact chat keeps group and incoming private messages together until a staff topic split',async()=>withT22Fixture(async f=>{
+  await conversationTopicsSchema(f.pool,true);
+  const group=await addInboxSession(f.pool,{reporter:'contact-flow',group:'group-one',text:'合成群报修',projectInbound:true});
+  await f.runtime.coordinator.runOnce();
+  assert.equal((await conversationPost(f.origin,f.cookie,group.id,'takeover',freshCommand())).status,200);
+  let b:Browser|undefined,failure:unknown;
+  try{
+    b=await launchSystemBrowser({url:f.origin+'/workbench/app/conversations/'+group.id,width:1440,height:900,cookies:[{...f.browserCookie,url:f.origin+'/'}]});
+    assert.ok(b);await b.waitFor(inboxLive);
+    const timeline="document.querySelector('[data-conversation-timeline]')?.textContent";
+    await b.waitFor(timeline+".includes('合成群报修')");
+    for(const mode of ['messages','internal-notes']){
+      if(mode==='internal-notes')await clickWorkbenchControl(b,'#conversation-note-tab');
+      await b.evaluate(input(mode,'合成草稿'));
+      await b.evaluate(afterPaint);
+      assert.equal(await b.evaluate(`(()=>{
+        const editor=document.querySelector('textarea[data-purpose="${mode}"]'),box=editor.closest('.inbox-composer');
+        return getComputedStyle(editor).outlineStyle==='none'&&editor.getBoundingClientRect().top>box.querySelector('[role=tablist]').getBoundingClientRect().bottom&&
+          editor.getBoundingClientRect().bottom<editor.closest('form').querySelector('.ds-composer-bottom').getBoundingClientRect().top;
+      })()`),true,mode+' has room around the editor and no overlapping focus ring');
+      await b.evaluate(input(mode,''));
+    }
+    await clickWorkbenchControl(b,'#conversation-reply-tab');
+    const direct=await addInboxSession(f.pool,{reporter:group.reporter,group:null,text:'合成私聊回应',projectInbound:true});
+    await f.runtime.coordinator.runOnce();
+    await appendT22LiveItem(f.pool,direct.id,'追加回复');await f.runtime.coordinator.runOnce();
+    await b.waitFor(timeline+".includes('追加回复')");
+    assert.equal(await b.evaluate(timeline+".includes('合成群报修')&&"+timeline+".includes('合成私聊回应')"),true);
+    assert.equal(await b.evaluate('location.pathname'),'/workbench/app/conversations/'+group.id);
+    assert.equal(await b.evaluate("document.querySelectorAll('[data-topic-start]').length"),0);
+    await clickWorkbenchControl(b,'.inbox-contact-rows a[aria-current=page]');
+    assert.equal(await b.evaluate('location.pathname'),'/workbench/app/conversations/'+group.id);
+    const target='[data-read-session="'+direct.id+'"].inbox-message-user .inbox-split-action';
+    await b.evaluate('document.querySelector('+JSON.stringify(target)+').focus()');
+    await clickWorkbenchControl(b,target);
+    await clickWorkbenchControl(b,'.inbox-split-confirm [data-tone=primary]');
+    await b.waitFor("Boolean(document.querySelector('[data-topic-start]'))");
+    const previousPage=await b.evaluate('performance.timeOrigin');
+    await b.command('Page.reload',{ignoreCache:true});await b.waitFor(`performance.timeOrigin!==${previousPage}&&${inboxLive}`);
+    await b.waitFor("Boolean(document.querySelector('[data-topic-start]'))");
+    await clickWorkbenchControl(b,'[data-topic-start] button');
+    await b.waitFor("document.querySelector('[data-topic-start]')?.textContent.includes('查看全部消息')");
+    await b.waitFor('!'+timeline+".includes('合成群报修')&&"+timeline+".includes('合成私聊回应')&&"+timeline+".includes('追加回复')");
+    await clickWorkbenchControl(b,'[data-topic-start] button');
+    await b.waitFor(timeline+".includes('合成群报修')&&"+timeline+".includes('追加回复')");
+  }catch(error){failure=error;}finally{await closeBrowserTestResources([async()=>{await b?.close();}],failure);}
+},{inbox:true,realtime:true,personalRead:false,recovery:false}));

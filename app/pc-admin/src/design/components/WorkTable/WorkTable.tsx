@@ -119,7 +119,12 @@ function Stage({group,principalId,closureKind,skeletonRows,onLoadingChange,anima
 
   return <tbody className="list-group" aria-label={label} id={id}>
     <tr className="ds-list-stage" aria-label={label+'事项列表'}><th colSpan={7} scope="rowgroup"><div className="column-heading"><Button className="ds-list-stage-toggle" tone="ghost" isIconOnly aria-label={(expanded?'折叠':'展开')+label} aria-expanded={expanded} aria-controls={id} onPress={toggle}><CollapseChevron expanded={expanded} from="right"/></Button><h2 className={'stage-pill '+column}><StatusBadge tone={stagePresentation[column].tone}>{label}</StatusBadge></h2><span className="ds-list-stage-count" title="当前筛选后已加载的事项">{loading.visible||group.loading?'…':typeof count==='number'?<NumberRoll value={count} animate={animateCount}/>:count}</span></div></th></tr>
-    {expanded&&loading.visible?<>{column==='handled'&&closureKind!=='all'?<tr className="ds-list-note"><td colSpan={7}>按结束方式筛选时只显示已处理事项</td></tr>:null}{definitions.length?subgroups(true):<WorkTableSkeletonRows rows={skeletonRows} slow={loading.slow} onRetry={group.onRetry}/>}</>:expanded&&!group.loading?<>{column==='handled'&&closureKind!=='all'?<tr className="ds-list-note"><td colSpan={7}>按结束方式筛选时只显示已处理事项</td></tr>:null}{feedback?<tr className="ds-list-feedback"><td colSpan={7}>{feedback}</td></tr>:null}{feedback&&!items.length?null:definitions.length&&items.length?subgroups(false):<ListRows {...props} principalId={principalId} items={items} expanded id={id}/>} {nextPage?<tr className="ds-list-more"><td colSpan={7}>{nextPage}</td></tr>:null}</>:null}
+    {expanded&&loading.visible?<>{column==='handled'&&closureKind!=='all'?<tr className="ds-list-note"><td colSpan={7}>按结束方式筛选时只显示已处理事项</td></tr>:null}{definitions.length?subgroups(true):<WorkTableSkeletonRows rows={skeletonRows} slow={loading.slow} onRetry={group.onRetry}/>}</>:expanded&&!group.loading?<>
+      {column==='handled'&&closureKind!=='all'?<tr className="ds-list-note"><td colSpan={7}>按结束方式筛选时只显示已处理事项</td></tr>:null}
+      {feedback?<tr className="ds-list-feedback"><td colSpan={7}>{feedback}</td></tr>:null}
+      {feedback&&!items.length?null:definitions.length&&items.length?subgroups(false):<ListRows {...props} principalId={principalId} items={items} expanded id={id}/>}
+      {nextPage?<tr className="ds-list-more"><td colSpan={7}>{nextPage}</td></tr>:null}
+    </>:null}
   </tbody>;
 }
 /** Native row/column headers preserve table semantics for cross-column group rows. */

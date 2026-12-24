@@ -1378,9 +1378,9 @@ async function acquireAdvisoryLock(client: PostgresTransaction, identity: string
   );
 }
 
-async function requireSession(client: PostgresTransaction, sessionId: string) {
+async function requireSession(client: PostgresTransaction, sessionId: string, lockForRebuild = false) {
   const result = await client.query(
-    'SELECT id::text FROM conversation.session WHERE id = $1::uuid',
+    'SELECT id::text FROM conversation.session WHERE id = $1::uuid' + (lockForRebuild ? ' FOR UPDATE' : ''),
     [sessionId],
   );
   if (result.rowCount !== 1) {
@@ -1482,7 +1482,7 @@ async function sessionTail(client: PostgresTransaction, sessionId: string) {
   });
 }
 
-async function insertProjectedItem(client: PostgresTransaction, record: SourceRecord, sequenceNo: bigint, canonicalOrderKey: string) {
+async function insertProjectedItem(client: PostgresTransaction, record: SourceRecord, sequenceNo: bigint, canonicalOrderKey: string, retainedId?: string) {
   if (sequenceNo > BigInt(MAX_BIGINT_TEXT)) {
     fail(TIMELINE_ERROR_CODES.sequenceConflict);
   }
@@ -1491,12 +1491,12 @@ async function insertProjectedItem(client: PostgresTransaction, record: SourceRe
        session_id, sequence_no, item_type, sender_kind, visibility,
        text, safe_content, source_type, source_id, projection_variant,
         canonical_order_key, content_hash, privacy_class, retention_until,
-        occurred_at
+        occurred_at, id
      ) VALUES (
        $1::uuid, $2::bigint, $3, $4, $5,
        $6, $7::jsonb, $8, $9, $10,
         $11, $12, $13, $14::timestamp without time zone,
-        $15::timestamp without time zone
+        $15::timestamp without time zone, ${retainedId ? '$16::uuid' : 'DEFAULT'}
      ) RETURNING id::text, session_id::text, sequence_no::text, item_type,
                  sender_kind, visibility, occurred_at, retention_until`,
     [
@@ -1515,6 +1515,7 @@ async function insertProjectedItem(client: PostgresTransaction, record: SourceRe
       record.privacy_class,
       record.retention_until,
       record.occurred_at,
+      ...(retainedId ? [retainedId] : []),
     ],
   );
   if (inserted.rowCount !== 1) {
@@ -1774,7 +1775,7 @@ async function assertRebuildSnapshotCurrent(client: PostgresTransaction, prepare
   const authorized = new Map(prepared.sorted.map(
     (record) => [sourceBindingIdentity(record), record],
   ));
-  const seenItems = new Set();
+  const seenItems = new Map<string, string>();
   const seenIdentities = new Set();
   for (const row of result.rows) {
     if (
@@ -1798,9 +1799,31 @@ async function assertRebuildSnapshotCurrent(client: PostgresTransaction, prepare
     ) {
       fail(TIMELINE_ERROR_CODES.rebuildFailed);
     }
-    seenItems.add(row.item_id);
+    seenItems.set(row.item_id, identity);
     seenIdentities.add(identity);
   }
+  return seenItems;
+}
+
+// ADR-0069: a rebuild replaces the projection, not the source message. Preserve
+// the item UUID used by split commands only for an exact, verified binding.
+async function rebuildTopics(client: PostgresTransaction, sessionId: string, bindings: Map<string, string>) {
+  const ids = new Map<string, string>();
+  const markers: string[] = [];
+  if (bindings.size && (await client.query("SELECT 1 WHERE to_regclass('workbench_chat.topic_start') IS NOT NULL")).rowCount) {
+    const rows = await client.query<{item_id:string; marker:string}>(
+      `SELECT t.item_id::text, to_jsonb(t)::text AS marker
+         FROM workbench_chat.topic_start t WHERE t.session_id=$1::uuid FOR UPDATE`,
+      [sessionId],
+    );
+    for (const row of rows.rows) {
+      const identity = bindings.get(row.item_id);
+      if (!identity) fail(TIMELINE_ERROR_CODES.rebuildFailed);
+      ids.set(identity, row.item_id);
+      markers.push(row.marker);
+    }
+  }
+  return {ids, markers};
 }
 
 export function createTimelineProjector(options: TimelineProjectorOptions = {}) {
@@ -2181,8 +2204,10 @@ export function createTimelineProjector(options: TimelineProjectorOptions = {}) 
         );
       }
       await acquireAdvisoryLock(client, `P2_002_SESSION:${prepared.sessionId}`);
-      await requireSession(client, prepared.sessionId);
-      await assertRebuildSnapshotCurrent(client, prepared);
+      // splitTopic takes the same session row lock before locking its item.
+      await requireSession(client, prepared.sessionId, true);
+      const bindings = await assertRebuildSnapshotCurrent(client, prepared);
+      const topics = await rebuildTopics(client, prepared.sessionId, bindings);
       await client.query(
         'DELETE FROM conversation.item WHERE session_id = $1::uuid',
         [prepared.sessionId],
@@ -2196,6 +2221,16 @@ export function createTimelineProjector(options: TimelineProjectorOptions = {}) 
           record,
           sequence,
           computeTimelineCanonicalOrderKey(record),
+          topics.ids.get(sourceBindingIdentity(record)),
+        );
+      }
+      if (topics.markers.length) {
+        await client.query(
+          `INSERT INTO workbench_chat.topic_start
+             SELECT t.* FROM jsonb_populate_recordset(NULL::workbench_chat.topic_start, $1::jsonb) t
+             WHERE NOT EXISTS (SELECT 1 FROM conversation.item i WHERE i.id=t.item_id
+               AND i.session_id=t.session_id AND i.retention_until<=platform.local_now())`,
+          ['[' + topics.markers.join(',') + ']'],
         );
       }
       const persisted = await persistedCanonicalTimeline(client, prepared.sessionId);

@@ -6,7 +6,7 @@
 
 `createP2016Runtime` 新选项 `workbenchConversationInboxEnabled=false`；与 `workbenchConversationsEnabled` 同时开启才提供新视图。bootstrap 增加 `conversation_inbox_enabled:boolean`，旧客户端缺字段按 false。开启时要求已有 `identityHmacKey` 至少16字符。开关只控制入口与新增读取，不能撤销人工接管历史或恢复已暂停主题的普通规则回复。
 
-关闭新开关，新读取返回503，原 Session 页面、默认详情/Items/Delivery 响应及全部原命令保持原合同。没有新增业务表或数据库迁移；现有受理、Journey、消息、责任和事件仍是唯一事实来源。不存在新增联系人写接口、跨 Journey 关联命令或新 Bot 连接。
+关闭新开关，新读取返回503，原 Session 页面、默认详情/Items/Delivery 响应及全部原命令保持原合同。现有受理、Journey、消息、责任和事件仍是唯一事实来源。团队主题扩展单独安装，记录阅读分界，不修改跨 Journey 关联或 Bot 连接。
 
 ## 联系人分页
 
@@ -35,6 +35,15 @@
 参数为 `cursor、limit、include_waiting_since?`，默认50、最大100。等待选项仅接受 true/false，缺省/false 保持旧条目键集合；true 返回只读 nullable waiting_since，不参与游标身份。先证明锚点当前可读，再返回同一受保护身份的当前获权真实 Session，包含历史。每项为聊天详情及稳定 `topic_ref`。不跨 Bot、不按姓名、不按共同 Ticket 合并；纯 H5/电话事项没有真实 Session 时不制造聊天窗口。
 
 响应 `{items,next_cursor}`，按活动时间与 Session ID 降序。游标同样签名并绑定认证/范围/锚点/limit；锚点不存在或失权404，分页锚点变化400。新关联私聊仅提示“本主题有私聊补充”，由工作人员明确切换，再依据该 Session 当前 capabilities 继续接待。ENDED 只读，不复活旧 Session，也不因会话结束关闭 Ticket。
+
+## 连续消息和团队主题
+
+依据 [ADR-0069](../../../adr/0069_contact_chat_topics.md)，联系人打开后默认查看全部获权消息。左侧的来源、队列和搜索只用于定位联系人。旧的 `matching_topic_count` 仍表示原始服务范围，工作台不再用它表示人工划分的主题数。接待与回复窗口移至「更多会话操作」。切换阅读主题不切换操作窗口。
+
+- `GET /api/workbench/conversations/{sessionId}/contact-items` 用已授权 Session 定位联系人。每次按 provider、渠道账号、参与者及当前权限筛选可见 Session，保留历史及来源。在同一查询内核对登录、角色、团队、消息可见性与保留期。按时间、会话、原始序号排序。默认最新 50 条，`limit` 可取 1 到 100，`cursor` 向前翻页。游标签名绑定员工登录、锚点、可读会话集合、主题和页大小。
+- 不带 `topic` 显示全部。传 `first` 查看首个可见分界前的消息，传一个可见起点的消息 UUID 查看从该条起至下个可见起点之前的消息。不可见的分界不参与筛选。返回 `items`、`topics`、`next_cursor`、`topics_enabled`。每条保留消息原会话和序号、可读工单号、来源群标签、能否拆分及起点标志。下拉列表列出最近 100 个可见起点，更早的起点可从历史分隔线进入。预览只取当前可见的外部报修人文字前 24 字。投递状态、本人已读仍按各消息原 Session 核对。
+- `POST /api/workbench/conversations/{sessionId}/topic-starts` 指定消息的原 Session。请求包含 `item_id`、`expected_row_version` 和 `client_command_id`，沿用登录、CSRF、If-Match 及 Idempotency-Key。仅该窗口当前接待人或有读取权的管理员可操作。冲突返回 409，失权或消息不属本窗口返回 404，未安装扩展返回 503。重复同一命令须重新验证当前权限，成功响应为 `{ok:true,replayed:boolean}`。只保存团队起点。其他前台收件箱在刷新时同步，启用扩展后每 30 秒补查。
+- 安装说明见[工作台手册](../../runbooks/human-workbench-runtime.md#联系人团队主题扩展)。旧版 Session 详情、单窗口消息、接待与发送接口保持原合同。
 
 ## 显式聊天投影
 
