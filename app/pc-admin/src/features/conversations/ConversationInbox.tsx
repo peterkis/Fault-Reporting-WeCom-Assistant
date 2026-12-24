@@ -33,7 +33,7 @@ import {MessageSquare,ArrowLeft,Paperclip,LockKeyhole,CheckCheck,Clock,TriangleA
 import {formatListTime,formatWaitingTime,observeVisibleMinute,shanghaiDays} from '../../design/format-time';
 import {ApiError,errorMessage} from '../../api/client';
 import type {Principal} from '../../api/client';
-import {clearItemAuthorization} from '../../app/authorization';
+import {clearItemAuthorization,conversationAnchorOnly} from '../../app/authorization';
 import {ConversationControl} from './ConversationControl';
 import {ConversationComposer} from './ConversationComposer';
 import {ConversationReadTimeline} from './ConversationReadTimeline';
@@ -111,6 +111,7 @@ function ChatConversation({principal,id,now,onBlockedChange,onContactChange}:{pr
   };
   const blocked=replyBlocked||noteBlocked||controlBlocked||splitting;
   useEffect(()=>{onBlockedChange(blocked);return()=>onBlockedChange(false);},[blocked,onBlockedChange]);
+  const recheckingSession=useRef<string|null>(null);
   const result=useQuery({queryKey:['conversation-chat',principal.principal_id,id,pages,topic],queryFn:async({signal})=>{
     const [entry,first]=await Promise.all([conversationInbox.detail(id,signal),conversationInbox.contactItems(id,topic,null,signal)]);
     const all=[...first.items];let cursor=first.next_cursor;
@@ -129,14 +130,34 @@ function ChatConversation({principal,id,now,onBlockedChange,onContactChange}:{pr
     for(const [session,ids] of bySession)for(let offset=0;offset<ids.length;offset+=50){
       let token:string|null=null;
       for(let page=0;page<4;page++){
-        const delivery=await conversationInbox.deliveries(session,ids.slice(offset,offset+50),token,signal);
+        let delivery;
+        try{
+          delivery=await conversationInbox.deliveries(session,ids.slice(offset,offset+50),token,signal);
+        }catch(error){
+          if(session===id||!(error instanceof ApiError)||![403,404].includes(error.status))throw error;
+          // The contact snapshot predates the denial. Keep only the authorized anchor
+          // so its editors stay mounted while we obtain a new contact scope.
+          return {...conversationAnchorOnly(entry,topic),deniedSession:session,denial:error};
+        }
         deliveries.push(...delivery.items);token=delivery.next_cursor;
         if(!token)break;if(page===3)deliveryLimited=true;
       }
     }
-    return {entry,items,hasMore:Boolean(cursor),deliveries,deliveryLimited,topics:first.topics,topicsEnabled:first.topics_enabled,topic};
+    return {entry,items,hasMore:Boolean(cursor),deliveries,deliveryLimited,topics:first.topics,topicsEnabled:first.topics_enabled,topic,
+      deniedSession:null,denial:null};
   },gcTime:0,refetchInterval:query=>query.state.data?.topicsEnabled?30000:false,
     placeholderData:previous=>previous?.entry.session.session_id===id?previous:undefined});
+  useEffect(()=>{
+    if(!result.data||result.isPlaceholderData)return;
+    const {deniedSession,denial}=result.data;
+    if(!deniedSession){recheckingSession.current=null;return;}
+    // Clearing B also invalidates active contact queries, including A. Bound that
+    // automatic reread if the server keeps denying the same delivery window.
+    if(recheckingSession.current===deniedSession)return;
+    recheckingSession.current=deniedSession;
+    setSplit(null);
+    void clearItemAuthorization(client,principal.principal_id,'conversation',deniedSession,denial);
+  },[client,principal.principal_id,result.data,result.isPlaceholderData]);
   useEffect(()=>{
     if(result.error instanceof ApiError&&result.error.code==='WORKBENCH_CURSOR_INVALID'&&(pages>1||topic))selectTopic(null);
   },[result.error,pages,topic]);
@@ -236,7 +257,7 @@ function ChatConversation({principal,id,now,onBlockedChange,onContactChange}:{pr
   };
   return <><article className="inbox-chat ds-state-region" data-toast-host data-refreshing={result.isFetching?'true':undefined} data-stale={result.isError?'true':undefined} data-conversation-ready><header className="inbox-chat-header" data-toast-avoid="top"><div className="inbox-chat-person"><Avatar name={entry.participant_label} personId={entry.contact_ref} size={32}/><div className="inbox-chat-identity"><div className="inbox-chat-name"><h2>{entry.participant_label.replace(/（资料未提供）$/u,'')||'报修人'}</h2><Tag data-chat-assignment tone={entry.session.status==='ENDED'?'neutral':waiting?'warning':'brand'}>{entry.session.status==='ENDED'?'已结束':waiting?'待接待':entry.assignment.assigned_to_me?'接待中 · 我':'接待中 · '+(entry.assignment.assigned_display_name?.replace(/\s*[（(][^（）()]*[）)]\s*$/u,'').trim()||'工作人员')}</Tag></div><p title={[entry.department_label,publicChannelLabel(entry.channel_label)].filter(Boolean).join(' · ')}>{entry.department_label?<><span className="inbox-chat-department">{entry.department_label}</span>{entry.channel_label?<span className="ds-conversation-separator" aria-hidden="true"> · </span>:null}</>:null}<span className="inbox-chat-channel">{publicChannelLabel(entry.channel_label)}</span></p></div></div>
       <div className="inbox-chat-tools"><TopicPicker topics={topics} topic={topic} selectTopic={selectTopic} entry={entry} principal={principal} blocked={blocked} navigationTarget={navigationTarget}/><div className="inbox-more-actions"><DrawerMoreActions label="更多会话操作"><div className="inbox-topic-navigation-host" ref={setNavigationTarget}/><WorkbenchDisclosure title={<>查看关联事项与来源</>} className="inbox-business-compact"><AssociatedItem entry={entry} principal={principal} blocked={blocked}/></WorkbenchDisclosure><div className="inbox-control-panel"><ConversationControl entry={entry} principal={principal} onBlockedChange={setControlBlocked} chat receptionTarget={waiting?receptionTarget:null}/></div></DrawerMoreActions></div></div>
-    </header>{result.isError?<StaleRetry onRetry={()=>result.refetch()}/>:null}
+    </header>{result.isError||result.data.deniedSession?<StaleRetry onRetry={()=>result.refetch()}/>:null}
     {splitError?<p role="alert" className="inbox-split-alert">{splitError}</p>:null}
     <div className="inbox-timeline ds-state-content" ref={scroller} onScroll={rememberScroll} data-conversation-timeline aria-label={topic?"当前主题消息":"联系人全部消息"}>
       {hasMore?<HButton className="inbox-history" isDisabled={result.isFetching} onClick={()=>{rememberScroll();setPages(value=>value+1);}} tone="secondary">加载更早消息</HButton>:null}

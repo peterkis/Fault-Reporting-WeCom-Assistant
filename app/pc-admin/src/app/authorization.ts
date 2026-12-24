@@ -1,5 +1,6 @@
-import type {QueryClient} from '@tanstack/react-query';
+import {isCancelledError,type QueryClient} from '@tanstack/react-query';
 import type {Principal} from '../api/client';
+import type {ContactChatItem,ConversationChatEntry} from '../../../../contracts/workbench_conversation_inbox_contracts';
 import {ApiError,advanceWorkbenchAuthorizationEpoch} from '../api/client';
 import {useUiStore} from './ui-store';
 import {purgeDrafts} from '../features/drafts/encrypted-drafts';
@@ -37,6 +38,11 @@ function findCachedItemNumber(client:QueryClient,principal:string,kind:string,id
   return null;
 }
 
+export function conversationAnchorOnly(entry:ConversationChatEntry,topic:string|null){
+  const items:ContactChatItem[]=[];
+  return {entry,topic,items,topics:[],deliveries:[],hasMore:false,deliveryLimited:false,topicsEnabled:false};
+}
+
 export async function clearItemView(client:QueryClient,principal:unknown,kind:unknown,id:unknown,error:ApiError){
   if(typeof principal==='string'&&typeof kind==='string'&&typeof id==='string'){
     const cachedNumber=findCachedItemNumber(client,principal,kind,id);
@@ -68,7 +74,21 @@ export async function clearItemView(client:QueryClient,principal:unknown,kind:un
   if(kind==='conversation'){
     const aggregate=(key:readonly unknown[])=>key[1]===principal&&(['conversations','item-conversations','conversation-inbox','conversation-related'].includes(String(key[0]))||key[0]==='conversation-chat'&&key[2]!==id);
     await client.cancelQueries({predicate:q=>aggregate(q.queryKey)},{revert:false});
-    for(const query of client.getQueryCache().findAll({predicate:q=>aggregate(q.queryKey)}))query.setState({data:undefined,dataUpdatedAt:0,error:null,status:'pending',fetchStatus:'idle'});
+    for(const query of client.getQueryCache().findAll({predicate:q=>aggregate(q.queryKey)})){
+      // A revocation can also arrive via the draft subscription after a reread.
+      // Discard every cross-window field, retaining only the other window's
+      // own entry so an in-flight draft save is not interrupted by unmounting.
+      if(query.queryKey[0]==='conversation-chat'&&query.state.data&&
+        (query.state.status==='success'||isCancelledError(query.state.error))){
+        const chat=query.state.data as {entry:ConversationChatEntry;topic:string|null;deniedSession:string|null};
+        if(chat.deniedSession===id)continue; // Already stripped on the delivery denial.
+        if(chat.entry.session.session_id===query.queryKey[2]){
+          query.setState({data:{...conversationAnchorOnly(chat.entry,chat.topic),deniedSession:null,denial:null},dataUpdatedAt:0});
+          continue;
+        }
+      }
+      query.setState({data:undefined,dataUpdatedAt:0,error:null,status:'pending',fetchStatus:'idle'});
+    }
     void client.invalidateQueries({predicate:q=>aggregate(q.queryKey)&&q.isActive(),refetchType:'active'});
   }
 }
