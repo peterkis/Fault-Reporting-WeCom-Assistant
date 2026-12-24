@@ -6,6 +6,7 @@ import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {spawn} from 'node:child_process';
 import './main.mjs';
+import {updateWindow} from './update-window.mjs';
 
 const stage=process.env.WECOM_DESKTOP_TEST_STAGE,spki=process.env.WECOM_DESKTOP_TEST_SPKI;
 if(!process.send||!stage||!spki||!path.resolve(stage).startsWith(path.resolve('.local/electron')+path.sep))throw Error('DESKTOP_TEST_CONTEXT_REQUIRED');
@@ -42,10 +43,14 @@ app.once('ready',()=>{
   session.fromPartition('persist:workbench').webRequest.onBeforeRequest((request,callback)=>{
     const url=new URL(request.url);callback({cancel:['https:','http:'].includes(url.protocol)&&url.hostname!=='127.0.0.1'});
   });
-  // Only the isolated fixture can accept its own loopback certificate or record a relaunch.
-  app.relaunch=options=>{
-    writeFileSync(path.join(stage,'relaunch.json'),JSON.stringify(options));
-  };
+  // Record the handoff without ever executing an installer from a test feed.
+  updateWindow.open=async()=>({
+    alive:()=>true,
+    async finish(result){
+      if(result==='BLOCKED'){dialogs++;return;}
+      if(typeof result!=='string')writeFileSync(path.join(stage,'relaunch.json'),JSON.stringify(result));
+    },
+  });
   for(const partition of ['persist:workbench','desktop-updates'])session.fromPartition(partition).setCertificateVerifyProc((request,callback)=>{
     const actual=createHash('sha256').update(createPublicKey(request.certificate.data).export({type:'spki',format:'der'})).digest('base64');
     callback(request.hostname==='127.0.0.1'&&actual===spki?0:-3);

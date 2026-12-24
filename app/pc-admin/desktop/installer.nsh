@@ -1,3 +1,10 @@
+; Keep update mode silent even in an elevated inner instance. Direct installs keep the wizard.
+!macro customInit
+  ${if} ${isUpdated}
+    SetSilent silent
+  ${endif}
+!macroend
+
 ; Never terminate a running workbench during a manual upgrade: unsent input and UNKNOWN commands may exist.
 !macro customCheckAppRunning
   nsProcess::_FindProcess "医小修工作台.exe"

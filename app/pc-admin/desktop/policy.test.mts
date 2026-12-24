@@ -147,6 +147,7 @@ test('desktop updates authenticate the release, cache only verified bytes and re
     await Promise.all([updater.check(),updater.check()]);
     assert.equal(count,1);assert.equal(phases.at(-1),'ready');
     const handoff=await updater.prepare();assert.ok(handoff);const file=handoff();assert.equal(await updater.prepare(),undefined);
+    assert.deepEqual(handoff.release,{version:'0.1.22',bytes:bytes.length,sha256});
     updater.cancelInstall();assert.equal(phases.at(-1),'ready');
     await updater.check();assert.equal(count,1);
     await writeFile(file,bytes.toUpperCase());assert.throws(handoff);assert.equal(await updater.prepare(),undefined);

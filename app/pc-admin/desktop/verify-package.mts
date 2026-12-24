@@ -6,16 +6,19 @@ import {updateKey} from './updates.mjs';
 import {readConfig,shellIdentity} from './policy.mjs';
 const root=process.cwd(),release=path.join(root,'.local/electron/releases'),archive=path.join(release,'win-unpacked/resources/app.asar');
 const framePaths=Array.from({length:68},(_,index)=>'startup-frames/'+String(index).padStart(3,'0')+'.webp');
-const allowedFiles=['desktop.config.json','icon.ico','tray.ico','icon.png','main.mjs','updates.mjs','package.json','policy.mjs','startup-state.mjs','preload.cjs','unavailable.html','chrome.html','login-chrome.html','chrome.css','chrome.mjs','chrome-preload.cjs','startup.html','startup.css','startup.mjs','startup-preload.cjs','frame-playback.mjs','startup-video.mp4','startup-frames/manifest.json',...framePaths];
+const allowedFiles=['desktop.config.json','icon.ico','tray.ico','icon.png','main.mjs','updates.mjs','update-window.mjs','package.json','policy.mjs','startup-state.mjs','preload.cjs','unavailable.html','chrome.html','login-chrome.html','chrome.css','chrome.mjs','chrome-preload.cjs','startup.html','startup.css','startup.mjs','startup-preload.cjs','frame-playback.mjs','startup-video.mp4','startup-frames/manifest.json',...framePaths];
 // ASAR reports directory entries too. Only this exact directory and its 69 files are admitted.
+allowedFiles.push('updater.bin');
 const allowed=[...allowedFiles,'startup-frames'];
 const actual=listPackage(archive,{isPack:false}).map(file=>file.replaceAll('\\','/').replace(/^\//u,'')).sort();
 if(JSON.stringify(actual)!==JSON.stringify([...allowed].sort()))throw Error('DESKTOP_PACKAGE_ALLOWLIST_MISMATCH:'+actual.filter(file=>!allowed.includes(file)).slice(0,5).join(','));
 const config=readConfig(JSON.parse(extractFile(archive,'desktop.config.json').toString('utf8').replace(/^\uFEFF/u,'')) as unknown);
-for(const file of ['main.mjs','updates.mjs','policy.mjs','startup-state.mjs','preload.cjs','chrome.mjs','chrome-preload.cjs','startup.mjs','startup-preload.cjs','frame-playback.mjs']){
+for(const file of ['main.mjs','updates.mjs','update-window.mjs','policy.mjs','startup-state.mjs','preload.cjs','chrome.mjs','chrome-preload.cjs','startup.mjs','startup-preload.cjs','frame-playback.mjs']){
   if(!extractFile(archive,file).equals(readFileSync(path.join(root,'.local/electron/compiled',file))))throw Error('DESKTOP_PACKAGE_COMPILED_DRIFT:'+file);
 }
 const sha=(bytes:Buffer)=>createHash('sha256').update(bytes).digest('hex');
+const helper=extractFile(archive,'updater.bin');
+if(helper.toString('ascii',0,2)!=='MZ'||!helper.equals(readFileSync(path.join(root,'.local/electron/stage/updater.bin'))))throw Error('DESKTOP_UPDATER_DRIFT');
 const shell=shellIdentity(true);
 const builder:unknown=JSON.parse(readFileSync(path.join(root,'.local/electron/builder.json'),'utf8').replace(/^\uFEFF/u,''));
 if(!builder||typeof builder!=='object'||!('appId' in builder)||builder.appId!==shell.appId

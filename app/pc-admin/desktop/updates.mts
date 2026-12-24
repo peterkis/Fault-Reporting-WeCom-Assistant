@@ -9,7 +9,8 @@ const versionPattern=/^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$/u;
 const maxManifest=8192;
 export const interval=4*60*60*1000;
 export type UpdateStatus={phase:'idle'|'checking'|'current'|'downloading'|'ready'|'verifying'|'failed';label:string;version?:string};
-type Release={version:string;bytes:number;sha256:string};
+export type Release=Readonly<{version:string;bytes:number;sha256:string}>;
+export type VerifiedInstall=(()=>string)&{release:Release};
 type Request=(url:string,signal:AbortSignal)=>Promise<Response>;
 interface Options{origin:string;current:string;key:string;cache:string;request:Request;notify:(state:UpdateStatus)=>void}
 
@@ -129,7 +130,7 @@ export function createUpdates(o:Options){
       tell({phase:'failed',label:stage+'，点击重试'});
     }finally{busy=false;}
   }
-  async function prepare(){
+  async function prepare():Promise<VerifiedInstall|undefined>{
     if(!ready||busy||stopped)return;
     const r=ready;
     busy=true;
@@ -140,7 +141,7 @@ export function createUpdates(o:Options){
       if(fresh.version!==r.version||fresh.sha256!==r.sha256||fresh.bytes!==r.bytes||
         !(await lstat(o.cache)).isDirectory()||!await valid(file,r)||stopped)throw Error('STALE');
       // beforeunload can keep the window alive. Recheck the file immediately at handoff.
-      return ()=>{
+      return Object.assign(()=>{
         if(stopped||!lstatSync(o.cache).isDirectory()||!lstatSync(file).isFile())throw Error('CACHE_CHANGED');
         const handle=openSync(file,'r');
         try{
@@ -155,7 +156,7 @@ export function createUpdates(o:Options){
           if(hash.digest('hex')!==r.sha256)throw Error('PACKAGE_CHANGED');
           return file;
         }finally{closeSync(handle);}
-      };
+      },{release:r});
     }catch{
       ready=undefined;busy=false;
       tell({phase:'failed',label:'更新未通过复核，点击重试'});

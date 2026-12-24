@@ -9,7 +9,9 @@ import type {DesktopContext,DesktopState,ChromeState,RecoveryState} from './poli
 import {readLoginPrepared,readLoginLease,readStartupSignal,shellIdentity} from './policy.mjs';
 import type {LoginLease,StartupState,StartupSignal} from './policy.mjs';
 import {createUpdates,interval} from './updates.mjs';
-import type {UpdateStatus} from './updates.mjs';
+import type {UpdateStatus,VerifiedInstall} from './updates.mjs';
+import {updateWindow} from './update-window.mjs';
+import type {ProgressWindow} from './update-window.mjs';
 import {initialStartup,transitionStartup} from './startup-state.mjs';
 import type {StartupEvent} from './startup-state.mjs';
 
@@ -53,7 +55,8 @@ let requestedHeader=false,integrated=false;
 let layout=()=>{};
 let updates:ReturnType<typeof createUpdates>|undefined;
 let updateStatus:UpdateStatus={phase:'idle',label:'检查更新'};
-let installer:(()=>string)|undefined;
+let updating=false;
+let installer:{progress:ProgressWindow;check:VerifiedInstall}|undefined;
 let buildMenu=()=>{};
 function offeredVersion(){
   if(!integrated||!window||!content||updateStatus.phase!=='ready')return undefined;
@@ -89,7 +92,7 @@ function guardLeave():boolean {
   return true;
 }
 function requestQuit(){
-  if(quitting||!guardLeave())return;
+  if(quitting||updating||!guardLeave())return;
   closeAfterGuard();
 }
 function closeAfterGuard(){
@@ -98,17 +101,42 @@ function closeAfterGuard(){
   if(content&&!content.webContents.isDestroyed())content.webContents.close({waitForBeforeUnload:true});
   else if(window)window.close();else app.quit();
 }
+function resumeWorkbench(){
+  updating=false;
+  if(window&&!window.isDestroyed()){window.setEnabled(true);if(window.isVisible())focusContent();}
+}
+async function dismissProgress(progress:ProgressWindow,reason:'BLOCKED'|'CANCEL'|'FAILED'){
+  try{await progress.finish(reason);}
+  catch{if(window&&!window.isDestroyed())dialog.showErrorBox('医小修工作台','更新未启动，请先核对当前内容后重试。');}
+  finally{resumeWorkbench();}
+}
 async function installUpdate(){
-  if(!updates||updateStatus.phase!=='ready'||quitting||!guardLeave())return;
-  const page=content?.webContents,epoch=context.epoch;
+  if(!updates||updateStatus.phase!=='ready'||quitting||updating||!window)return;
+  const page=content?.webContents,epoch=context.epoch,owner=window;
   if(!page||page.isDestroyed()||page.isCrashed())return;
-  const handoff=await updates.prepare();
-  if(!handoff)return;
-  if(quitting||locked||suspended||!window?.isVisible()||window.isMinimized()||page.isDestroyed()||page.isCrashed()||
-    page!==content?.webContents||page.isLoadingMainFrame()||epoch!==context.epoch||!guardLeave()){
-    updates.cancelInstall();return;
+  const changed=()=>quitting||locked||suspended||owner!==window||owner.isDestroyed()||!owner.isVisible()||
+    owner.isMinimized()||page.isDestroyed()||page.isCrashed()||page!==content?.webContents||
+    page.isLoadingMainFrame()||epoch!==context.epoch;
+  if(changed())return;
+  updating=true;
+  owner.setEnabled(false);
+  let progress:ProgressWindow;
+  try{
+    progress=await updateWindow.open(path.join(app.getPath('userData'),'desktop-updates'),owner.getNativeWindowHandle());
+  }catch{
+    resumeWorkbench();
+    if(window)void dialog.showMessageBox(window,{type:'error',message:'无法打开更新窗口，工作台已保留。请重试或联系维护人员。'});
+    return;
   }
-  installer=handoff;
+  if(changed())return dismissProgress(progress,'CANCEL');
+  if(context.epoch&&context.blocked)return dismissProgress(progress,'BLOCKED');
+  const check=await updates.prepare();
+  if(!check)return dismissProgress(progress,'FAILED');
+  if(changed()||!progress.alive()||context.epoch&&context.blocked){
+    updates.cancelInstall();
+    return dismissProgress(progress,context.epoch&&context.blocked?'BLOCKED':'CANCEL');
+  }
+  installer={progress,check};
   closeAfterGuard();
 }
 function updateMenu():Electron.MenuItemConstructorOptions[]{
@@ -504,20 +532,36 @@ else{
     }
     finishRecovery();loginPresentation=false;layout();void page.loadFile(path.join(directory,'unavailable.html')).catch(()=>{});
   }});
-  page.on('will-prevent-unload',()=>{quitting=false;if(installer){installer=undefined;updates?.cancelInstall();}finishRecovery();content?.setVisible(true);layout();sendState();show();void dialog.showMessageBox(window!,{type:'info',message:'当前页面有未保存或未确认的内容，请先在工作台完成核对。',buttons:['返回工作台']});});
+  page.on('will-prevent-unload',()=>{
+    quitting=false;
+    finishRecovery();content?.setVisible(true);layout();sendState();
+    if(installer){
+      const {progress}=installer;installer=undefined;updates?.cancelInstall();
+      void dismissProgress(progress,'BLOCKED');return;
+    }
+    show();void dialog.showMessageBox(window!,{type:'info',message:'当前页面有未保存或未确认的内容，请先在工作台完成核对。',buttons:['返回工作台']});
+  });
   page.on('render-process-gone',()=>{
-    if(installer){installer=undefined;updates?.cancelInstall();}
+    if(installer){
+      const {progress}=installer;installer=undefined;quitting=false;updates?.cancelInstall();
+      void dismissProgress(progress,'CANCEL');
+    }
     if(quitting||page.isDestroyed())return;
     requestedHeader=false;resetContext();clearRecoveryTimers();if(Date.now()-crashWindow>60_000){crashWindow=Date.now();rendererCrashes=0;}
     beginRecovery(recoveryTarget(lastDocument,config.serverOrigin,'GET',activeLoginEntry)??config.serverOrigin+activeLoginEntry,++rendererCrashes<=3?'reconnecting':'failed');
   });
   // A destroyed WebContentsView no longer exposes webContents. Drop the view before parent cleanup.
-  page.on('destroyed',()=>{clearInterval(connectionMonitor);if(mediaWatchdog)clearInterval(mediaWatchdog);clearRecoveryTimers();stopLoginTimer();stopSceneTimers();if(releaseTimer)clearTimeout(releaseTimer);lease=null;pendingLogin=false;content=null;
+  page.on('destroyed',async()=>{clearInterval(connectionMonitor);if(mediaWatchdog)clearInterval(mediaWatchdog);clearRecoveryTimers();stopLoginTimer();stopSceneTimers();if(releaseTimer)clearTimeout(releaseTimer);lease=null;pendingLogin=false;content=null;
     // Only after the business view has accepted beforeunload. Ordinary quits never arm a relaunch.
     if(quitting&&installer){
-      try{app.relaunch({execPath:installer(),args:['/S','--updated','--force-run']});}
-      catch{dialog.showErrorBox('医小修工作台','更新未能启动，请重新打开工作台后重试。');}
-      installer=undefined;
+      const {progress,check}=installer;installer=undefined;
+      try{
+        if(locked||suspended||!window?.isVisible()||window.isMinimized()||context.epoch&&context.blocked)throw Error('UPDATE_INTERRUPTED');
+        await progress.finish({file:check(),release:check.release});
+      }catch{
+        if(progress.alive())await progress.finish('CANCEL').catch(()=>{});
+        dialog.showErrorBox('医小修工作台','更新未能启动，请重新打开工作台后重试。');
+      }
     }
     reconnect=()=>{};prepareLogin=()=>{throw Error('DESKTOP_LOGIN_DOCUMENT_GONE');};connectLogin=()=>{throw Error('DESKTOP_LOGIN_DOCUMENT_GONE');};if(quitting)setImmediate(()=>window?.close());});
   const shortcut=(event:Electron.Event,input:Electron.Input)=>{
@@ -555,7 +599,7 @@ else{
     });
     let last=0,online=net.isOnline();
     const tick=()=>{
-      if(quitting||suspended||startup.phase!=='released')return;
+      if(quitting||updating||suspended||startup.phase!=='released')return;
       const connected=net.isOnline(),due=!online||Date.now()-last>=interval;
       online=connected;
       if(connected&&due){last=Date.now();void updates?.check();}
