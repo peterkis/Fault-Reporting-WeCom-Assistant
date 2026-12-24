@@ -16,6 +16,6 @@ export function SelectedSessions({selected,page,seen,codes,fullShown,disabled,on
   return <ul className="selected-sessions">{selected.map(id=>{
     const onPage=page.find(row=>row.session_id===id),code=codes.get(id)??id,name=onPage?onPage.conversation_principal_name??'尚未分配沟通人':seen.get(id);
     const label='已选：会话尾号 '+code+(onPage?'':'（不在当前列表）')+(name?' · '+name:'');
-    return <li key={id} title={'会话编号 '+id}>{label}{fullShown?<small className="full-number"> · 会话编号 {id}</small>:null}<HButton type="button" aria-label={'取消选择：'+label} isDisabled={disabled} onClick={()=>onCancel(id)} tone="secondary">取消选择</HButton></li>;
+    return <li key={id} data-tip={'会话编号 '+id}>{label}{fullShown?<small className="full-number"> · 会话编号 {id}</small>:null}<HButton type="button" aria-label={'取消选择：'+label} isDisabled={disabled} onClick={()=>onCancel(id)} tone="secondary">取消选择</HButton></li>;
   })}</ul>;
 }

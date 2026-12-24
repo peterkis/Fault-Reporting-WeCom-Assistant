@@ -220,7 +220,7 @@ test('37A A5.3 a one-click clash leaves the board interactive and a move-form cl
       assert.equal(await b.evaluate(query(claimToast+' [data-toast-action=view]')+'.textContent.trim()'),'查看');
       assert.equal(await b.evaluate(query(bar)),null);
       assert.equal(await b.evaluate(query('.board-claim-controller [data-action=refresh-self-handling]')),null);
-      assert.equal(await b.evaluate(query('.nav-item[title="工作台"]')+'.getAttribute("aria-disabled")'),'false');
+      assert.equal(await b.evaluate(query('.nav-item[data-tip="工作台"]')+'.getAttribute("aria-disabled")'),'false');
       assert.equal(await b.evaluate(query(menu)+'.matches(":disabled,[aria-disabled=true],[data-disabled=true]")'),false);
       assert.equal(await b.evaluate(query(card+' [data-action=board-drag-handle]')+'.getAttribute("aria-disabled")'),'false');
       // Board reads run normally. The red ring must appear at the old index before the winner's projection replaces it.

@@ -324,7 +324,7 @@ test('39C C1 owner truncation and C2 follow-ups in Chrome',{timeout:220000},t=>w
             return {
               cardWidth:Math.round(cardEl.getBoundingClientRect().width),
               text:nameEl.textContent,
-              title:linkEl.getAttribute('title'),
+              title:linkEl.getAttribute('data-tip'),
               scrollWidth:nameEl.scrollWidth,
               clientWidth:nameEl.clientWidth,
               textOverflow:getComputedStyle(nameEl).textOverflow,
@@ -372,7 +372,7 @@ test('39C C1 owner truncation and C2 follow-ups in Chrome',{timeout:220000},t=>w
               overflow:overflowEl?{
                 text:overflowEl.textContent??'',
                 ariaLabel:overflowEl.getAttribute('aria-label')??'',
-                title:overflowEl.getAttribute('title')??'',
+                title:overflowEl.getAttribute('data-tip')??'',
                 scrollWidth:overflowContent.scrollWidth,
                 clientWidth:overflowContent.clientWidth,
                 right:overflowEl.getBoundingClientRect().right,
@@ -449,7 +449,7 @@ test('39C C1 owner truncation and C2 follow-ups in Chrome',{timeout:220000},t=>w
                 overflow:overflowEl?{
                   text:overflowEl.textContent??'',
                   ariaLabel:overflowEl.getAttribute('aria-label')??'',
-                  title:overflowEl.getAttribute('title')??'',
+                  title:overflowEl.getAttribute('data-tip')??'',
                   scrollWidth:overflowContent.scrollWidth,
                   clientWidth:overflowContent.clientWidth,
                   right:overflowEl.getBoundingClientRect().right,

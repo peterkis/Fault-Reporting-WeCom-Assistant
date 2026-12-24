@@ -1,4 +1,5 @@
 import '../design/fonts.css';
+import {installTextTips} from '../design/components/Tooltip/text-tips';
 import * as ww from '@wecom/jssdk';
 import {createElement} from 'react';
 import {createRoot} from 'react-dom/client';
@@ -17,6 +18,7 @@ const frontHint=document.getElementById('login-gesture');
 const stage=document.getElementById('lanyard-stage');
 const viewButton=document.getElementById('switch-login-view');
 const moreButton=document.getElementById('login-more');
+installTextTips({delay:()=>400});
 const moreIcon=document.getElementById('login-more-icon');
 const options=document.getElementById('login-options-menu');
 const quitButton=document.getElementById('quit-desktop');

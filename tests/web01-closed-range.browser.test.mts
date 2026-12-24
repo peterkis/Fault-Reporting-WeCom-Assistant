@@ -99,7 +99,7 @@ test('formal board applies a selected date range, preserves it across view, scop
     await typeWorkbenchDates(browser,'2024-03-02','2024-03-01');
     assert.equal(await browser.evaluate('document.querySelector("[aria-label=应用已处理日期]").disabled'),true);
     assert.equal(await browser.evaluate('new URLSearchParams(location.search).get("handled_from")'),'2024-02-29');
-    await clickWorkbenchControl(browser,'[aria-label="清除已处理日期和取消筛选"]');await browser.waitFor('new URLSearchParams(location.search).get("range")==="all"&&document.querySelector(".board-column.handled .ds-column-footer")?.title==="已加载 4 项"');
+    await clickWorkbenchControl(browser,'[aria-label="清除已处理日期和取消筛选"]');await browser.waitFor('new URLSearchParams(location.search).get("range")==="all"&&document.querySelector(".board-column.handled .ds-column-footer")?.dataset.tip==="已加载 4 项"');
     assert.equal(await browser.evaluate('new URLSearchParams(location.search).has("handled_from")||Boolean(document.querySelector("input[type=date]"))'),false);
     const emptyCookie=f.cookies[1];assert.ok(emptyCookie);const emptySeparator=emptyCookie.indexOf('=');assert.ok(emptySeparator>0);
     await browser.command('Network.deleteCookies',{name:cookieHeader.slice(0,separator),url:f.origin});

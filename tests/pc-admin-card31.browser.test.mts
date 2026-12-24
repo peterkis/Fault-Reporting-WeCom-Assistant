@@ -124,7 +124,7 @@ test('Card 31 sidebar online colleagues: SSE-based online set, status priority, 
   // Collapsed sidebar: icon + count badge with a title.
   await clickWorkbenchControl(b,'button[aria-label="收起侧栏"]');
   await b.waitFor("document.querySelector('.ds-online-collapsed')!==null");
-  metrics.collapsed=object(await b.evaluate("(()=>{const c=document.querySelector('.ds-online-collapsed');return {title:c.getAttribute('title'),badge:c.querySelector('.ds-online-badge')?.textContent,font:getComputedStyle(c.querySelector('.ds-online-badge')).fontSize};})()"));
+  metrics.collapsed=object(await b.evaluate("(()=>{const c=document.querySelector('.ds-online-collapsed');return {title:c.getAttribute('data-tip'),badge:c.querySelector('.ds-online-badge')?.textContent,font:getComputedStyle(c.querySelector('.ds-online-badge')).fontSize};})()"));
   assert.equal(object(metrics.collapsed).font,'11px');assert.match(String(object(metrics.collapsed).title),/^在线同事 \d+ 人$/u);
   await capture('sidebar-collapsed');
   // Codex review: team visibility can change with no connection change; a shown roster is revalidated within ~65 s.

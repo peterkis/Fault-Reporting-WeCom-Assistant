@@ -799,6 +799,10 @@ PageHeader 的原获权「新报修」primary 内附 `N` 提示；本卡只加�
 
 ### 6.16 键盘优先与键帽（v2.3.0 · 卡37B）
 
+**悬停提示**采用「看板 / 列表」的深灰底、白字、12px 字号和 6px 圆角，快捷键使用深色键帽。普通文本提示在实际元素上使用 `data-tip`，由 `design/components/Tooltip` 统一显示。保留图标按钮的无障碍名称和已有描述，避免再输出浏览器原生 `title`。组件用于展示标题的 `title` 属性照常使用。
+
+首次悬停或键盘聚焦等待 400ms，相邻提示可直接切换。点击、移出、失焦、按 Esc 或离开当前页面时收起。长文本在视口内换行。已有快捷键提示、禁用原因及人员和工单悬浮卡优先，同一位置只显示一份。独立登录页和 Electron 标题栏沿用同一外观，窗口控件提示限制在其原有区域内。
+
 - **键帽 `Kbd`**（`design/components/Kbd`）：高 20、最小宽 20、左右内距 5、圆角 `--radius-kbd`（5）、字号 `--fs-2xs`（11）/ 字重 `--fw-medium`（500）、字体 `--font-sans`；浅色态（`tone="light"`：`--bg-subtle` 底 + `--shadow-kbd-light` 内描边与底棱 + `--tone-neutral-fg`）与深色态（`tone="dark"`：`--bg-kbd-dark` + `--text-inverse`，用于深色按钮提示与底部提示胶囊）。组合键间距 3，序列键以「然后」分隔，替代键以「/」分隔；父级禁用时按 `--state-disabled-opacity` 置灰。
 - **单键位来源与按钮/菜单展示**：全局快捷键唯一来源为 `features/efficiency/shortcuts.ts`（mac 上 `Ctrl` 展示为 `⌘`）。主要操作按钮悬停提示沿用 36A Tooltip 显示「名称 + 深色键帽」；⋯ 菜单项右侧对齐显示浅色键帽，禁用项随菜单项置灰并携带 `aria-keyshortcuts`。
 - **键盘当前卡片与列表行**：`J`/`K`/`H`/`L`/`1`/`2`/`3` 移动产生的键盘当前卡片（`data-keyboard-current="true"`）使用 `--shadow-keyboard-current`（2px `--brand` + 3px `--brand-subtle` 外环），优先级为 `键盘当前 > 协作在场外圈 > 抽屉选中`，只绘制一层最外圈，并在 `forced-colors` 下补描边；列表当前行使用 `--brand-subtle` 底色与 2px `--brand` 围框。鼠标移动保留键盘当前态，点击别处清除。为避免被折叠裁切边（`overflow: clip / hidden`）截断 `--shadow-keyboard-current`、悬停 `--shadow-2` 与 `.card-open:focus-visible` 外描边，看板分组（`.ds-board-group`）与显示剩余容器（`.ds-column-remainder`）水平方向使用负外边距与等量内边距外扩 `--card-ring-room`（6px），保持卡片宽度与 x 坐标不变（列内边距 8px > 6px，不会再次裁切）；相邻分组的 `-8px` 折叠偏移仅在展开态 `[data-expanded=true]` 置于 `.disclosure__content`（随 `--dur-base / --ease-standard` 同步过渡），在保留末卡底部 8px 留白的同时保持收起态与展开态间距一致；顶部沿用 30B 10px 留白；列表分组（原生单表内描边）与抽屉可折叠区块经核查均无需外扩。

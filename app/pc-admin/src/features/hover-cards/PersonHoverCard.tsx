@@ -164,7 +164,7 @@ function PersonHoverCardBody({
       <Avatar name={trimmedName} personId={personId??undefined} size={36} aria-hidden="true"/>
       <div className="ds-person-hover-identity">
         <span id={titleId} className="ds-person-hover-name">{trimmedName}</span>
-        {deptLoading.visible&&!department?<span className="ds-person-hover-dept"><Skeleton w="6em" h="var(--lh-xs)"/></span>:department?<span className="ds-person-hover-dept" title={department}>{department}</span>:null}
+        {deptLoading.visible&&!department?<span className="ds-person-hover-dept"><Skeleton w="6em" h="var(--lh-xs)"/></span>:department?<span className="ds-person-hover-dept" data-tip={department}>{department}</span>:null}
       </div>
       {onlineState?<span className="ds-person-hover-online" data-person-online={onlineState}><span className="ds-person-hover-online-dot" aria-hidden="true"/>{onlineState==='online'?'在线':'离线'}</span>:null}
     </div>

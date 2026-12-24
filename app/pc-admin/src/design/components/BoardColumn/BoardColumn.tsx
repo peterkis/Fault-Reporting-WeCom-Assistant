@@ -37,7 +37,7 @@ export function BoardColumn({column,label,count,countTitle='当前筛选后已�
   const activateReveal=useCallback(()=>{onReveal?.();},[onReveal]);
   return <section {...props} ref={section} data-has-arrivals={newCount>0?'true':undefined} aria-label={label} className={'board-column ds-board-column '+column+' '+className}>
     {column==='handled'?<HandledDropCollisionMonitor section={section}/>:null}
-    <div className="column-heading" data-summary-filter={column==='pending'?'pending':undefined} data-summary-tone={column==='pending'?'warning':undefined} aria-label={label+' '+count}><h2 className={'stage-pill '+column}><StatusBadge tone={stagePresentation[column].tone}>{label}</StatusBadge></h2><span className="ds-stage-count ds-summary-value" title={countTitle}>{typeof count==='number'?<NumberRoll value={count} animate={animateCount}/>:count}</span>{feedback}
+    <div className="column-heading" data-summary-filter={column==='pending'?'pending':undefined} data-summary-tone={column==='pending'?'warning':undefined} aria-label={label+' '+count}><h2 className={'stage-pill '+column}><StatusBadge tone={stagePresentation[column].tone}>{label}</StatusBadge></h2><span className="ds-stage-count ds-summary-value" data-tip={countTitle}>{typeof count==='number'?<NumberRoll value={count} animate={animateCount}/>:count}</span>{feedback}
     {onSort&&column!=='active'?<ColumnSortDropdown column={column} label={label} sort={sort} onSort={onSort} blocked={blocked}/>:null}
     </div><div className="ds-column-chip-anchor"><NewItemsChip count={newCount} direction={newDirection} noun="工单" onActivate={activateReveal}/></div>{children}</section>;
 }

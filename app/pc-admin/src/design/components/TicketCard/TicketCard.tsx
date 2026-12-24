@@ -20,10 +20,10 @@ export function TicketCard({className='',...props}:ComponentPropsWithRef<'articl
 }
 export function TicketCategoryTile({service}:{service:WorkbenchCard['service']}){
   const category=categoryOf(service?.category,service?.code),Icon=category.icon;
-  return <span className="ds-ticket-category" data-category={service?.category??'unclassified'} title={category.label==='未分类'?'未分类':service?service.category_name_zh+' · '+service.name_zh:category.label} style={{background:category.bg,color:category.fg,border:category.border??undefined}}><Icon aria-hidden="true"/><span className="sr-only">{service?service.category_name_zh+' · '+service.name_zh:'未分类'}</span></span>;
+  return <span className="ds-ticket-category" data-category={service?.category??'unclassified'} data-tip={category.label==='未分类'?'未分类':service?service.category_name_zh+' · '+service.name_zh:category.label} style={{background:category.bg,color:category.fg,border:category.border??undefined}}><Icon aria-hidden="true"/><span className="sr-only">{service?service.category_name_zh+' · '+service.name_zh:'未分类'}</span></span>;
 }
 export function TicketHeat({heat,heatStart}:{heat:Heat;heatStart?:string|null|undefined}){
-  return <Tag className="ds-ticket-heat" data-heat-tone={heat.tone} title={heatStart?'自 '+heatStart.slice(5,16)+' 起计时':undefined} tone={heat.tone}><Clock3 aria-hidden="true"/>{heat.label}</Tag>;
+  return <Tag className="ds-ticket-heat" data-heat-tone={heat.tone} data-tip={heatStart?'自 '+heatStart.slice(5,16)+' 起计时':undefined} tone={heat.tone}><Clock3 aria-hidden="true"/>{heat.label}</Tag>;
 }
 
 function parseCssPx(value:string):number|null{
@@ -182,13 +182,13 @@ export function TicketCardFooter({tags,owner,hasOwnerName,activity,followUp,clas
     return ()=>observer.disconnect();
   },[canFold]);
 
-  return <footer className={'card-footer'+(className?' '+className:'')}><div ref={tagsRef} className="card-tags" data-folded-tag-count={foldedCount} data-single-tag={singleTag?'true':undefined}>{shown.map(tag=><Tag key={tag.key} tone={tag.tone} className={'status-chip '+(tag.className??'')} data-card-tag-key={tag.key} {...(tag.key==='supplement'?{'data-supplement-follow-up-pending':'true'}:{})} title={tag.title??tag.label}>{tag.icon==='bell'?<Bell aria-hidden="true"/>:tag.icon==='clock'?<Clock3 aria-hidden="true"/>:null}<span>{tag.label}</span></Tag>)}{hidden.length?<Tag data-card-tag-overflow="true" className={hidden.map(tag=>tag.className??'').join(' ')} {...(hidden.some(tag=>tag.key==='supplement')?{'data-supplement-follow-up-pending':'true'}:{})} title={hidden.map(tag=>tag.title??tag.label).join('；')} aria-label={'另有 '+hidden.length+' 项：'+hidden.map(tag=>tag.label).join('、')}>+{hidden.length}</Tag>:null}{followUp}</div><span className="ds-ticket-owner" data-has-owner-name={hasOwnerName?'true':undefined}>{owner}</span>{activity}</footer>;
+  return <footer className={'card-footer'+(className?' '+className:'')}><div ref={tagsRef} className="card-tags" data-folded-tag-count={foldedCount} data-single-tag={singleTag?'true':undefined}>{shown.map(tag=><Tag key={tag.key} tone={tag.tone} className={'status-chip '+(tag.className??'')} data-card-tag-key={tag.key} {...(tag.key==='supplement'?{'data-supplement-follow-up-pending':'true'}:{})} data-tip={tag.title??tag.label}>{tag.icon==='bell'?<Bell aria-hidden="true"/>:tag.icon==='clock'?<Clock3 aria-hidden="true"/>:null}<span>{tag.label}</span></Tag>)}{hidden.length?<Tag data-card-tag-overflow="true" className={hidden.map(tag=>tag.className??'').join(' ')} {...(hidden.some(tag=>tag.key==='supplement')?{'data-supplement-follow-up-pending':'true'}:{})} data-tip={hidden.map(tag=>tag.title??tag.label).join('；')} aria-label={'另有 '+hidden.length+' 项：'+hidden.map(tag=>tag.label).join('、')}>+{hidden.length}</Tag>:null}{followUp}</div><span className="ds-ticket-owner" data-has-owner-name={hasOwnerName?'true':undefined}>{owner}</span>{activity}</footer>;
 }
 type BodyProps={number:string;title:string;metadata:ReactNode;tags:readonly CardTag[];owner:ReactNode;hasOwnerName?:boolean;activity:ReactNode;followUp?:ReactNode;deadline?:{tone:'attention'|'danger';label:string};category?:ReactNode;heat?:Heat|null;heatStart?:string|null;completedAt?:string|null};
 export function TicketCardBody({number,title,metadata,tags,owner,hasOwnerName,activity,followUp,deadline,category,heat,heatStart,completedAt}:BodyProps){
   return <div className={'ds-ticket-body'+(category?' has-category':'')}>
-    <div className="card-top"><span title={number}>{number}</span>{completedAt?<time className="ds-ticket-completed" dateTime={completedAt.replace(' ','T')+'+08:00'} title={completedAt+'（北京时间）'}><Check aria-hidden="true"/>{completedAt.slice(11,16)} 完成</time>:heat?<TicketHeat heat={heat} heatStart={heatStart}/>:deadline?<span className="ds-ticket-deadline" data-tone={deadline.tone}><Clock3 aria-hidden="true"/>{deadline.label}</span>:null}{category}</div>
-    <h3 title={title}>{title||'待补充的问题描述'}</h3>
+    <div className="card-top"><span data-tip={number}>{number}</span>{completedAt?<time className="ds-ticket-completed" dateTime={completedAt.replace(' ','T')+'+08:00'} data-tip={completedAt+'（北京时间）'}><Check aria-hidden="true"/>{completedAt.slice(11,16)} 完成</time>:heat?<TicketHeat heat={heat} heatStart={heatStart}/>:deadline?<span className="ds-ticket-deadline" data-tone={deadline.tone}><Clock3 aria-hidden="true"/>{deadline.label}</span>:null}{category}</div>
+    <h3 data-tip={title}>{title||'待补充的问题描述'}</h3>
     <div className="ds-ticket-metadata">{metadata}</div>
     <TicketCardFooter tags={tags} owner={owner} {...(hasOwnerName===undefined?{}:{hasOwnerName})} activity={activity} followUp={followUp}/>
   </div>;
@@ -198,7 +198,7 @@ export function ClosureReason({closure}:{closure:WorkbenchCard['closure']}){
   if(!closure)return null;
   const original=externalTicketNumber(closure.duplicate_of?.display_no);
   const label=closure.reason_code==='DUPLICATE'&&original?'重复':closureReasonText(closure);
-  return <Tag className="ds-ticket-closure-reason" data-closure-reason title={label+(original?' · '+original:'')}>
+  return <Tag className="ds-ticket-closure-reason" data-closure-reason data-tip={label+(original?' · '+original:'')}>
     <span className="ds-closure-reason-label">{label}</span>{original?<><span aria-hidden="true" className="ds-closure-reason-separator"> · </span><ClosureOriginalLink number={original}/></>:null}
   </Tag>;
 }
@@ -208,10 +208,10 @@ export function DismissedTicketCardBody({item,now,followUp,badge,titleLink}:{ite
   if(closure?.kind!=='DISMISSED')return null;
   const name=closure.ended_by_display_name;
   return <div className="ds-ticket-body ds-ticket-dismissed-body has-category">
-    <div className="card-top"><span title={item.number}>{item.number}</span><span className="activity-time ds-ticket-dismissed-at" title={closure.ended_at?closure.ended_at+'（北京时间）':'关闭时间未记录'}><CircleX aria-hidden="true"/>{closure.ended_at?<time dateTime={closure.ended_at.replace(' ','T')+'+08:00'}>{formatListTime(closure.ended_at,now)} 关闭</time>:<span>时间未记录 关闭</span>}</span><TicketCategoryTile service={item.service}/></div>
-    <h3 title={item.title}>{titleLink??(item.title||'待补充的问题描述')}</h3>
+    <div className="card-top"><span data-tip={item.number}>{item.number}</span><span className="activity-time ds-ticket-dismissed-at" data-tip={closure.ended_at?closure.ended_at+'（北京时间）':'关闭时间未记录'}><CircleX aria-hidden="true"/>{closure.ended_at?<time dateTime={closure.ended_at.replace(' ','T')+'+08:00'}>{formatListTime(closure.ended_at,now)} 关闭</time>:<span>时间未记录 关闭</span>}</span><TicketCategoryTile service={item.service}/></div>
+    <h3 data-tip={item.title}>{titleLink??(item.title||'待补充的问题描述')}</h3>
     <footer className="card-footer"><div className="card-tags"><ClosureReason closure={closure}/>{followUp}{badge}</div><span className="ds-ticket-owner ds-ticket-closer" data-closure-source={closure.source??'unknown'}>
-      {closure.source==='SYSTEM'?<><Avatar size={20} systemIcon={<Bot aria-hidden="true"/>} aria-hidden="true"/><span className="ds-ticket-close-method">系统判定</span></>:closure.source==='MANUAL'?<>{name?<><Avatar name={name} size={20} aria-hidden="true"/><span className="owner-name" title={name}>{name}</span><span aria-hidden="true"> · </span></>:null}<span className="ds-ticket-close-method">人工关闭</span></>:name?<span className="owner-name" title={name}>{name}</span>:null}
+      {closure.source==='SYSTEM'?<><Avatar size={20} systemIcon={<Bot aria-hidden="true"/>} aria-hidden="true"/><span className="ds-ticket-close-method">系统判定</span></>:closure.source==='MANUAL'?<>{name?<><Avatar name={name} size={20} aria-hidden="true"/><span className="owner-name" data-tip={name}>{name}</span><span aria-hidden="true"> · </span></>:null}<span className="ds-ticket-close-method">人工关闭</span></>:name?<span className="owner-name" data-tip={name}>{name}</span>:null}
     </span></footer>
   </div>;
 }

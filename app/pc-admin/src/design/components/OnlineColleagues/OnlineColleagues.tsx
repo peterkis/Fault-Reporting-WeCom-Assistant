@@ -39,7 +39,7 @@ export function OnlineColleaguesView({view,collapsed}:{view:WorkbenchOnlineView;
   },[open]);
   useEffect(()=>{if(!total)setOpen(false);},[total]);
   const label='在线同事 '+total+' 人';
-  if(collapsed)return <div className="ds-online-colleagues is-collapsed" data-online-colleagues><span className="ds-online-collapsed" title={label} aria-label={label} role="img"><Users aria-hidden="true"/>{total?<span className="ds-online-badge"><NumberRoll value={total}/></span>:null}</span></div>;
+  if(collapsed)return <div className="ds-online-colleagues is-collapsed" data-online-colleagues><span className="ds-online-collapsed" data-tip={label} aria-label={label} role="img"><Users aria-hidden="true"/>{total?<span className="ds-online-badge"><NumberRoll value={total}/></span>:null}</span></div>;
   if(!total)return <div className="ds-online-colleagues" data-online-colleagues><div className="ds-online-row is-empty"><span className="ds-online-title">在线同事</span><span className="ds-online-none">暂无</span></div></div>;
   return <div className="ds-online-colleagues" data-online-colleagues ref={root}>
     <button ref={trigger} type="button" className="ds-online-row" aria-label={label} aria-expanded={open} aria-controls={panelId} data-action="open-online-colleagues" onClick={()=>setOpen(value=>!value)}>

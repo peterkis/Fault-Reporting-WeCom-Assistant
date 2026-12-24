@@ -50,7 +50,7 @@ test('Card 28 single table preserves read actions, grouped preferences and one-l
   assert.equal(await b.evaluate("[...document.querySelectorAll('.ds-list-number')].every(n=>n.scrollWidth<=n.clientWidth+1)"),true);
   assert.ok(await b.evaluate("new Set([...document.querySelectorAll('.ds-ticket-category')].map(n=>n.dataset.category)).size>=4"));
   assert.equal(await b.evaluate(`document.querySelector(${JSON.stringify(row(ids.pending[2]??'')+' .ds-list-reporter')})?.textContent`),'—');
-  const ownerSample=object(await b.evaluate(`(()=>{const n=document.querySelector(${JSON.stringify(row(ids.longOwner)+' .ds-list-owner-name')}),s=getComputedStyle(n),avatar=n.parentElement.querySelector('.ds-avatar');return {text:n.textContent,title:n.parentElement.title,width:n.clientWidth,scrollWidth:n.scrollWidth,height:n.clientHeight,scrollHeight:n.scrollHeight,font:s.fontSize,avatar:avatar.getBoundingClientRect().width,row:n.closest('tr').getBoundingClientRect().height};})()`));assert.equal(ownerSample.text,'阿卜杜拉艾合买提');assert.equal(ownerSample.title,ids.longOwnerName);assert.equal(ownerSample.font,'13px');assert.equal(ownerSample.avatar,20);assert.equal(ownerSample.row,44);// Card 29 L2: a long name stays on one line (ellipsis), the full name in title; the row stays 44px.
+  const ownerSample=object(await b.evaluate(`(()=>{const n=document.querySelector(${JSON.stringify(row(ids.longOwner)+' .ds-list-owner-name')}),s=getComputedStyle(n),avatar=n.parentElement.querySelector('.ds-avatar');return {text:n.textContent,title:n.parentElement.dataset.tip,width:n.clientWidth,scrollWidth:n.scrollWidth,height:n.clientHeight,scrollHeight:n.scrollHeight,font:s.fontSize,avatar:avatar.getBoundingClientRect().width,row:n.closest('tr').getBoundingClientRect().height};})()`));assert.equal(ownerSample.text,'阿卜杜拉艾合买提');assert.equal(ownerSample.title,ids.longOwnerName);assert.equal(ownerSample.font,'13px');assert.equal(ownerSample.avatar,20);assert.equal(ownerSample.row,44);// Card 29 L2: a long name stays on one line (ellipsis), the full name in title; the row stays 44px.
   assert.equal(ownerSample.height,20);assert.ok(Number(ownerSample.scrollHeight)<=Number(ownerSample.height));metrics.longOwner=ownerSample;
 
   await click('.ds-list-subgroup[data-board-group="已关闭"] button');await b.waitFor("document.querySelector('.ds-list-subgroup[data-board-group=已关闭] button').getAttribute('aria-expanded')==='true'");
@@ -484,7 +484,7 @@ test('Card 12 category, state heat, missing fields and loaded filters use the re
   await browser.waitFor(`Boolean(document.querySelector(${JSON.stringify(card+' [data-category=ENDPOINT_PRINT]')}))`);
   const dto=object((await get('/api/workbench/items/ticket/'+first.ticket.id)).item),projected=object(dto.service);
   assert.equal(projected.code,service.service_code);assert.equal(projected.category,'ENDPOINT_PRINT');
-  assert.equal(await browser.evaluate(`document.querySelector(${JSON.stringify(card+' .ds-ticket-category')}).title`),service.category_name_zh+' · '+service.name_zh);
+  assert.equal(await browser.evaluate(`document.querySelector(${JSON.stringify(card+' .ds-ticket-category')}).dataset.tip`),service.category_name_zh+' · '+service.name_zh);
   assert.equal(await browser.evaluate(`document.querySelector(${JSON.stringify(card)}).dataset.ring`),'danger');
   assert.match(String(await browser.evaluate(`document.querySelector(${JSON.stringify(card+' .ds-ticket-heat')}).textContent`)),/^超时 \d+ 天$/u);
   assert.equal(await browser.evaluate(`document.querySelector(${JSON.stringify(card)}).textContent.includes('待补位置')`),false);
@@ -649,12 +649,12 @@ test('Card 20 K3 K4 categories, spacing and clear filters use real synthetic pro
   const card26Directory=process.env.CARD26_EVIDENCE_DIR??await mkdtemp(join(tmpdir(),'card26-board-'));await mkdir(card26Directory,{recursive:true});
   await captureCard22(b,card26Directory,'board-1440');await writeFile(join(card26Directory,'board-metrics.json'),JSON.stringify(card26,null,2));
   console.log('CARD26_BOARD '+JSON.stringify({directory:card26Directory,...card26}));
-  assert.match(String(await b.evaluate("document.querySelector('[data-summary-filter=all]').title")),/已加载 15 项；计数基于已加载数据/u);
+  assert.match(String(await b.evaluate("document.querySelector('[data-summary-filter=all]').dataset.tip")),/已加载 15 项；计数基于已加载数据/u);
   assert.equal(await b.evaluate("getComputedStyle(document.querySelector('.range-bar')).position"),'absolute');
   assert.equal(await b.evaluate("document.querySelector('.search-main input').placeholder"),'搜索工单号、标题、报修人');
   assert.equal(await b.evaluate("(()=>{const input=document.querySelector('.search-main input').getBoundingClientRect(),trigger=document.querySelector('.workbench-search .workbench-disclosure-trigger').getBoundingClientRect(),icon=document.querySelector('.ds-search-options svg').getBoundingClientRect();return trigger.left>=input.left&&trigger.right<=input.right&&icon.width===16&&icon.height===16;})()"),true);
   assert.equal(await b.evaluate("document.querySelector('.workbench-search .workbench-disclosure-trigger').getAttribute('aria-label')"),'搜索选项');
-  assert.equal(await b.evaluate("document.querySelector('.workbench-search .workbench-disclosure-trigger').title"),'搜索选项');
+  assert.equal(await b.evaluate("document.querySelector('.workbench-search .workbench-disclosure-trigger').dataset.tip"),'搜索选项');
   // A Router transition can publish its URL before the new range owns the rendered controls.
   // Observe the existing date read so summary selection captures the current range scope.
   await b.evaluate("(()=>{const original=globalThis.fetch;globalThis.__card27CurrentDateRead=false;globalThis.fetch=async(path,options)=>{const response=await original(path,options);if(String(path).startsWith('/api/workbench/board?')){const q=new URL(String(path),location.href).searchParams;if(q.get('column')==='handled'&&q.get('range')==='custom'&&response.ok)globalThis.__card27CurrentDateRead=true;}return response;};})()");
@@ -681,7 +681,7 @@ test('Card 20 K3 K4 categories, spacing and clear filters use real synthetic pro
 test('Card 20 K3 unavailable ownership projection omits the count and explains why',{timeout:240000},()=>withWeb01Fixture(async(f:T11Fixture)=>{
  let browser:NonNullable<Awaited<ReturnType<typeof launchSystemBrowser>>>|undefined,failure:unknown;
  try{const cookie=f.browserCookies[0];assert.ok(cookie);browser=await launchSystemBrowser({url:f.origin+'/workbench/app/',width:1440,height:1080,cookies:[{...cookie,url:f.origin+'/'}]});assert.ok(browser);
-  await browser.waitFor(boardColumnsReady);assert.equal(await browser.evaluate("document.querySelector('[data-summary-filter=mine] .ds-summary-value')===null"),true);assert.match(String(await browser.evaluate("document.querySelector('[data-summary-filter=mine]').title")),/当前没有本人处理关系资料，暂无法统计/u);
+  await browser.waitFor(boardColumnsReady);assert.equal(await browser.evaluate("document.querySelector('[data-summary-filter=mine] .ds-summary-value')===null"),true);assert.match(String(await browser.evaluate("document.querySelector('[data-summary-filter=mine]').dataset.tip")),/当前没有本人处理关系资料，暂无法统计/u);
  }catch(error){failure=error;}await closeBrowserTestResources([async()=>{await browser?.close();}],failure);
 }));
 
@@ -713,7 +713,7 @@ test('R1 R2 R5 card22 avatars, shared overdue membership and aligned board filte
   await browser.waitFor("document.querySelectorAll('.board [data-item-id]').length===2");
   assert.deepEqual((await browser.evaluate("[...document.querySelectorAll('.board [data-item-id]')].map(n=>n.dataset.itemId)") as string[]).sort(),[ids.a,ids.b].sort());
   await browser.command('Emulation.setDeviceMetricsOverride',{width:1920,height:1080,deviceScaleFactor:1,mobile:false});await captureCard22(browser,directory,'board-overdue-1920');
-  await clickWorkbenchControl(browser,'.board [data-item-id="'+ids.b+'"] .card-open');await browser.waitFor("Boolean(document.querySelector('.property-field .ds-avatar[title=\"周宁（合成）\"]'))");
+  await clickWorkbenchControl(browser,'.board [data-item-id="'+ids.b+'"] .card-open');await browser.waitFor("Boolean(document.querySelector('.property-field .ds-avatar[data-tip=\"周宁（合成）\"]'))");
   metrics.push({R1:'drawer',avatars:await assertCard22Avatars(browser)});await captureCard22(browser,directory,'drawer-1920');await captureCard22(browser,directory,'avatar-drawer-owner','.property-field:has(.lucide-headset) dd');
   await browser.command('Emulation.setDeviceMetricsOverride',{width:1440,height:1080,deviceScaleFactor:1,mobile:false});await captureCard22(browser,directory,'drawer-1440');
   await f.pool.query("UPDATE intake.manual_review_item SET created_at=platform.local_now()-interval '5 hours' WHERE status='PENDING'");

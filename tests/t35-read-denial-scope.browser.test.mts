@@ -44,7 +44,7 @@ test('T35 a genuine Review denial clears its moved read intent while another aut
         globalThis.__t35Visible=true;document.dispatchEvent(new Event('visibilitychange'));window.dispatchEvent(new Event('focus'));})()`);
     };
     const card=async(id:string,column:'pending'|'active')=>{
-      await browser?.evaluate("globalThis.__t35Visible=false;document.dispatchEvent(new Event('visibilitychange'));document.querySelector('.sidebar a[title=\"工作台\"]').click()");await browser?.waitFor("Boolean(document.querySelector('.tools button'))");
+      await browser?.evaluate("globalThis.__t35Visible=false;document.dispatchEvent(new Event('visibilitychange'));document.querySelector('.sidebar a[data-tip=\"工作台\"]').click()");await browser?.waitFor("Boolean(document.querySelector('.tools button'))");
       await browser?.evaluate("[...document.querySelectorAll('.tools button')].find(button=>button.textContent.includes('刷新')).click()");
       await browser?.waitFor(`Boolean(document.querySelector('.ticket-card[data-item-id="${id}"], .board-column.${column} [data-action="expand-column"]'))`);
       await browser?.evaluate("(()=>{for(const button of document.querySelectorAll('[data-action=\"expand-column\"]'))if(button.getAttribute('aria-expanded')==='false')button.click();})()");

@@ -13,6 +13,57 @@ async function input(browser:Browser,value:string){
   await browser.evaluate(`(()=>{const input=document.querySelector('.efficiency-panel input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(value)});input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
 }
 
+test('Workbench text tips match the view switch and dismiss on activation, blur and removal',()=>withT42BoardBrowser(async(_f,browser)=>{
+  const move=async(selector:string)=>{
+    const point=object(await browser.evaluate(`(()=>{const box=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return {x:box.left+box.width/2,y:box.top+box.height/2}})()`));
+    await browser.command('Input.dispatchMouseEvent',{type:'mouseMoved',x:point.x,y:point.y});
+  };
+  const tip='.ds-text-tip[role=tooltip]',shortcut='.ds-shortcut-tooltip-anchor:has(.view-tabs) .ds-shortcut-tooltip';
+  const surface=async(selector:string)=>{
+    const q=`document.querySelector(${JSON.stringify(selector)})`;
+    await browser.waitFor(`!!${q}&&getComputedStyle(${q}).visibility==="visible"&&getComputedStyle(${q}).opacity==="1"`);
+    return browser.evaluate(`(()=>{const s=getComputedStyle(${q});return [s.backgroundColor,s.color,s.fontSize,s.borderRadius,s.padding]})()`);
+  };
+  const hidden=()=>browser.waitFor("!document.querySelector('.ds-text-tip')");
+  await move('.view-tabs button');
+  const reference=await surface(shortcut);
+  assert.equal(await browser.evaluate("document.querySelector('.ds-text-tip')===null"),true);
+  const refresh='button[aria-label="刷新"][data-tip="刷新"]';
+  await move(refresh);
+  // Overlay autofocus can move twice while a pointer tooltip is warming up.
+  await browser.evaluate("(()=>{const n=document.createElement('h2');n.tabIndex=-1;document.body.append(n);n.focus({preventScroll:true});n.blur();n.remove()})()");
+  assert.deepEqual(await surface(tip),reference);
+  assert.equal(await browser.evaluate("document.querySelector('.ds-text-tip').textContent"),'刷新');
+  assert.equal(await browser.evaluate("document.querySelectorAll('.app [title]:not([title=\"\"])').length"),0);
+  await key(browser,'Escape','Escape',27);
+  await hidden();
+  await move('[data-summary-filter=all]');
+  assert.deepEqual(await surface(tip),reference);
+  await clickWorkbenchControl(browser,'[data-summary-filter=all]');
+  await hidden();
+  await browser.evaluate(`document.querySelector('${refresh}').focus()`);
+  await key(browser,'Tab','Tab',9);
+  await key(browser,'Tab','Tab',9,8);
+  await browser.waitFor(`document.activeElement.matches('${refresh}')`);
+  assert.deepEqual(await surface(tip),reference);
+  await browser.evaluate('document.activeElement.blur()');
+  await hidden();
+  await browser.evaluate(`(()=>{const node=document.createElement('span');node.dataset.tip='<b>合成文本</b>'.repeat(28);node.id='tip-edge';node.textContent='边缘';Object.assign(node.style,{position:'fixed',top:'0',right:'0',zIndex:'999'});document.body.append(node)})()`);
+  await move('#tip-edge');
+  assert.deepEqual(await surface(tip),reference);
+  assert.equal(await browser.evaluate(`(()=>{const tip=document.querySelector('.ds-text-tip'),r=tip.getBoundingClientRect();return !tip.children.length&&tip.textContent.startsWith('<b>')&&r.right<=innerWidth&&r.top>0&&r.bottom<=innerHeight})()`),true);
+  await browser.evaluate("document.querySelector('#tip-edge').remove()");
+  await hidden();
+  await clickWorkbenchControl(browser,'.view-tabs button:last-of-type');
+  await browser.waitFor("!!document.querySelector('.ds-work-row:not([hidden]) .ds-list-number')");
+  for(const field of ['.ds-list-number','time.activity-time']){
+    const selector='.ds-work-row:not([hidden]) '+field;
+    await move(selector);
+    await browser.waitFor(`document.querySelector('.ds-text-tip')?.textContent===document.querySelector('${selector}').dataset.tip`);
+    assert.deepEqual(await surface(tip),reference);
+  }
+},{width:1440}));
+
 test('Card 16 board keys follow visible cards and pause in inputs, IME and detail overlays',{timeout:240000},()=>withT42BoardBrowser(async(_f,browser,card)=>{
   const cpuRate=process.env.CARD16_CPU_RATE;
   if(cpuRate!==undefined){

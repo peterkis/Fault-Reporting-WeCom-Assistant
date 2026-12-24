@@ -7,11 +7,11 @@
 .ds-presence-tag[data-mode=more] {background: var(--text-primary);}
 .ds-presence-more-value {display: inline-flex; align-items: center; gap: 0;}
 .ds-presence-tag>svg {width: calc(var(--space-2) + var(--space-0-5)); height: calc(var(--space-2) + var(--space-0-5)); flex: none; stroke-width: 2.25;}
-.ds-presence-tooltip {position: absolute; top: calc(100% + var(--space-1-5)); right: 0; z-index: var(--z-tooltip); display: grid; gap: var(--space-1-5); min-width: calc(var(--space-16) * 3); padding: var(--space-2); border-radius: var(--radius-md); background: var(--text-primary); color: var(--text-inverse); box-shadow: var(--shadow-3); font-size: var(--fs-xs); line-height: var(--lh-xs); white-space: nowrap; opacity: 0; visibility: hidden; pointer-events: none; transition: opacity var(--dur-instant) var(--ease-standard);}
+.ds-presence-tooltip {position: absolute; top: calc(100% + var(--space-1-5)); right: 0; z-index: var(--z-tooltip); display: grid; gap: var(--space-1-5); min-width: calc(var(--space-16) * 3); white-space: normal;max-width: min(360px, calc(100vw - 16px)); opacity: 0; visibility: hidden; pointer-events: none; transition: opacity var(--dur-instant) var(--ease-standard);}
 .ds-presence-tags[data-tooltip-open=true] .ds-presence-tooltip {opacity: 1; visibility: visible;}
 .ds-presence-tooltip-row {display: flex; align-items: center; gap: var(--space-1-5);}
 .ds-presence-tooltip-row strong {font-weight: var(--fw-semibold);}
-.ds-presence-tooltip-more {color: var(--text-tertiary);}
+.ds-presence-tooltip-more {color: var(--text-inverse);}
 @media (prefers-reduced-motion: reduce) {.ds-presence-tooltip {transition: none;}}
 /* Card 30B B4 / D4: drawer top-bar presence capsule and same-field editing banner. */
 .ds-presence-capsule-slot {display: contents;}

@@ -33,7 +33,7 @@ export function Button({ref,tone='secondary',size='md',title,role,tabIndex,'aria
       return <button
         {...buttonProps}
         ref={mergeButtonRefs(renderedRef,ref)}
-        title={title??(props.isIconOnly?props['aria-label']:undefined)}
+        data-tip={title??(props.isIconOnly?props['aria-label']:undefined)}
         role={role}
         tabIndex={tabIndex??buttonProps.tabIndex}
         aria-keyshortcuts={ariaKeyshortcuts}
@@ -77,7 +77,7 @@ export function CardActionButton({ref,tone='ghost',size='sm',isIconOnly=true,isD
     if(typeof ref==='function')return ref(node);
     if(ref)ref.current=node;
   },[ref]);
-  const button=<button {...props} ref={setRef} type={props.type??'button'} disabled={reason?false:isDisabled} data-slot="button" data-disabled={!reason&&isDisabled?'true':undefined} aria-disabled={reason?true:props['aria-disabled']} aria-describedby={reason?[props['aria-describedby'],tooltip].filter(Boolean).join(' '):props['aria-describedby']} data-tone={tone} data-size={size} data-icon-only={isIconOnly?'true':undefined} title={title??(isIconOnly?props['aria-label']:undefined)} className={`button button--${variant} button--${size}${isIconOnly?' button--icon-only':''} ds-button ${className}`}
+  const button=<button {...props} ref={setRef} type={props.type??'button'} disabled={reason?false:isDisabled} data-slot="button" data-disabled={!reason&&isDisabled?'true':undefined} aria-disabled={reason?true:props['aria-disabled']} aria-describedby={reason?[props['aria-describedby'],tooltip].filter(Boolean).join(' '):props['aria-describedby']} data-tone={tone} data-size={size} data-icon-only={isIconOnly?'true':undefined} data-tip={title??(isIconOnly?props['aria-label']:undefined)} className={`button button--${variant} button--${size}${isIconOnly?' button--icon-only':''} ds-button ${className}`}
     onPointerDown={event=>{
       onPointerDown?.(event);
       startPointerButtonPress(event,effectiveDisabled);

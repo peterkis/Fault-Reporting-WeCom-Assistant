@@ -178,7 +178,7 @@ test('Card 27C-B six closure reasons, original links, history and board/list res
    await clickWorkbenchControl(browser,'[aria-label="关闭详情"]');await browser.command('Page.navigate',{url:context.origin+'/workbench/app/?view=list&range=all'});await browser.waitFor("Boolean(document.querySelector('.ds-work-table'))");
    await openClosedGroup();
    const row='.ds-work-row'+card;
-   const listReason=await browser.waitFor(`Boolean(document.querySelector(${JSON.stringify(row+' [data-action=restore-dismissed]')}))&&document.querySelector(${JSON.stringify(row+' [data-closure-reason]')})?.title`);
+   const listReason=await browser.waitFor(`Boolean(document.querySelector(${JSON.stringify(row+' [data-action=restore-dismissed]')}))&&document.querySelector(${JSON.stringify(row+' [data-closure-reason]')})?.dataset.tip`);
    assert.equal(listReason,'非 IT 范围 · 其他部门职责');
    await browser.evaluate(`document.querySelector(${JSON.stringify(row+' .row-link')}).focus()`);
    assert.equal(await browser.evaluate(`document.activeElement.matches(${JSON.stringify(row+' .row-link')})`),true);
