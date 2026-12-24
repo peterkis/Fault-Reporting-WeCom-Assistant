@@ -852,6 +852,38 @@ test('explicit conversation list refresh shows progress without dimming existing
   await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],failure);
 },{inbox:false,realtime:false}));
 
+test('expired split targets refresh the timeline without purging readable session drafts',async()=>withT22Fixture(async f=>{
+  await conversationTopicsSchema(f.pool,true);
+  const anchor=f.sessions[0],history=f.sessions[2];assert.ok(anchor&&history);
+  assert.equal((await conversationPost(f.origin,f.cookie,anchor.id,'takeover',freshCommand())).status,200);
+  await f.runtime.coordinator.runOnce();
+  const targets=await Promise.all([anchor,history].map(session=>appendT22LiveItem(f.pool,session.id,'将过期的拆分目标',2)));
+  let b:Browser|undefined,failure:unknown;
+  try{
+    b=await launchSystemBrowser({url:f.origin+'/workbench/app/conversations/'+anchor.id,width:1440,height:900,cookies:[{...f.browserCookie,url:f.origin+'/'}]});
+    assert.ok(b);
+    await b.waitFor("document.querySelectorAll('[data-conversation-draft]').length===2&&[...document.querySelectorAll('[data-conversation-draft]')].every(node=>node.textContent.includes('草稿仅在当前浏览器恢复'))");
+    await b.evaluate(input('messages','保留回复'));
+    await clickWorkbenchControl(b,'#conversation-note-tab');
+    await b.evaluate(input('internal-notes','保留备注'));
+    await b.waitFor("[...document.querySelectorAll('[data-conversation-draft]')].every(node=>node.textContent.includes('草稿已保存'))");
+    for(const item of targets){
+      const selector='[data-conversation-item="'+item+'"] .inbox-split-action';
+      await b.evaluate('document.querySelector('+JSON.stringify(selector)+').focus()');
+      await clickWorkbenchControl(b,selector);
+      const expired=await f.pool.query("UPDATE conversation.item SET retention_until=platform.local_now()-interval '1 day' WHERE id=$1::uuid",[item]);
+      assert.equal(expired.rowCount,1);
+      await clickWorkbenchControl(b,'.inbox-split-confirm [data-tone=primary]');
+      await b.waitFor("document.querySelector('.inbox-split-alert[role=alert]')?.textContent.includes('消息或接待权限已变化')&&!document.querySelector("+JSON.stringify(selector)+")&&document.querySelector('[data-conversation-timeline]')?.textContent.includes('参与者甲的打印机主题')");
+      assert.deepEqual(await b.evaluate("[...document.querySelectorAll('.inbox-composer textarea')].map(n=>n.value)"),['保留回复','保留备注']);
+    }
+    assert.equal((await f.pool.query('SELECT 1 FROM workbench_chat.topic_start')).rowCount,0);
+    const previousPage=await b.evaluate('performance.timeOrigin');
+    await b.command('Page.reload',{ignoreCache:true});
+    await b.waitFor(`performance.timeOrigin!==${previousPage}&&document.querySelector('textarea[data-purpose=messages]')?.value==='保留回复'&&document.querySelector('textarea[data-purpose=internal-notes]')?.value==='保留备注'`);
+  }catch(error){failure=error;}finally{await closeBrowserTestResources([async()=>{await b?.close();}],failure);}
+},{inbox:true,personalRead:false}));
+
 test('a related delivery denial rereads the contact without purging the anchor drafts',async()=>withT22Fixture(async f=>{
   await conversationTopicsSchema(f.pool,true);
   const anchor=f.sessions[0],handler=f.principals[1],admin=f.principals[0],recipient=f.principals[2];
@@ -895,8 +927,9 @@ test('a related delivery denial rereads the contact without purging the anchor d
     const drafts="[...document.querySelectorAll('.inbox-composer textarea')].map(n=>n.value)";
     assert.deepEqual(await b.evaluate(drafts),['未发送回复','未提交备注']);
     await b.waitFor("document.querySelectorAll('[data-conversation-draft]').length===2&&[...document.querySelectorAll('[data-conversation-draft]')].every(node=>node.textContent.includes('草稿已保存'))");
+    const previousPage=await b.evaluate('performance.timeOrigin');
     await b.command('Page.reload',{ignoreCache:true});
-    await b.waitFor("document.querySelector('textarea[data-purpose=messages]')?.value==='未发送回复'&&document.querySelector('textarea[data-purpose=internal-notes]')?.value==='未提交备注'");
+    await b.waitFor(`performance.timeOrigin!==${previousPage}&&${timeline}.includes('参与者甲的打印机主题')&&document.querySelector('textarea[data-purpose=messages]')?.value==='未发送回复'&&document.querySelector('textarea[data-purpose=internal-notes]')?.value==='未提交备注'`);
     assert.equal(await b.evaluate(timeline+".includes('RELATED_ONLY_CANARY')"),false);
   }catch(error){failure=error;}finally{await closeBrowserTestResources([async()=>{await b?.close();}],failure);}
 },{inbox:true,personalRead:false}));
@@ -938,7 +971,8 @@ test('contact chat keeps group and incoming private messages together until a st
     await clickWorkbenchControl(b,target);
     await clickWorkbenchControl(b,'.inbox-split-confirm [data-tone=primary]');
     await b.waitFor("Boolean(document.querySelector('[data-topic-start]'))");
-    await b.command('Page.reload',{ignoreCache:true});await b.waitFor(inboxLive);
+    const previousPage=await b.evaluate('performance.timeOrigin');
+    await b.command('Page.reload',{ignoreCache:true});await b.waitFor(`performance.timeOrigin!==${previousPage}&&${inboxLive}`);
     await b.waitFor("Boolean(document.querySelector('[data-topic-start]'))");
     await clickWorkbenchControl(b,'[data-topic-start] button');
     await b.waitFor("document.querySelector('[data-topic-start]')?.textContent.includes('查看全部消息')");

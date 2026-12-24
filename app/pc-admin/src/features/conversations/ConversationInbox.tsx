@@ -175,7 +175,19 @@ function ChatConversation({principal,id,now,onBlockedChange,onContactChange}:{pr
       if(controller.signal.aborted)return;
       if(error instanceof ApiError&&[401,403,404,409].includes(error.status)){
         setSplit(null);setSplitError('消息或接待权限已变化，请刷新后重新选择。');
-        if(error.status===403||error.status===404)await clearItemAuthorization(client,principal.principal_id,'conversation',item.session_id,error);
+        // Split permission and message retention are narrower than session READ.
+        // The normal refresh checks the anchor. A related window needs its own GET.
+        if(item.session_id!==id&&(error.status===403||error.status===404)){
+          try{await conversationInbox.detail(item.session_id,controller.signal);}
+          catch(readError){
+            if(controller.signal.aborted)return;
+            if(readError instanceof ApiError&&[403,404].includes(readError.status)){
+              await clearItemAuthorization(client,principal.principal_id,'conversation',item.session_id,readError);
+              return; // This also invalidates the active contact timeline.
+            }
+          }
+          if(controller.signal.aborted)return;
+        }
         await result.refetch();
       }else setSplitError('拆分结果尚未确认，请核对分隔线或使用原操作重试。');
     }finally{splitRequest.current=null;if(!controller.signal.aborted)setSplitting(false);}
