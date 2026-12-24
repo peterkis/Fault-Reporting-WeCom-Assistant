@@ -251,8 +251,12 @@ function ChatConversation({principal,id,now,onBlockedChange,onContactChange}:{pr
       {values.filter(d=>d!==primary).map(d=><span key={d.delivery_id} data-delivery-id={d.delivery_id} className="sr-only" aria-hidden="true">{deliveryLabel(d)}</span>)}
       {values.some(d=>d.last_error_code)?<DiagnosticCopy data={{...copiedReadDiagnostics(null),deliveries:values.filter(d=>d.last_error_code).map(d=>({delivery_id:d.delivery_id,error_code:d.last_error_code}))}}/>:null}
     </span>:null;
-    const meta=!system&&(!merged||delivery&&!below)?<header data-message-meta>{!merged?<><strong>{item.sender_label}</strong><span aria-hidden="true">·</span>{time}
-      {messageContext(item)?<span className="inbox-item-source" title={messageContext(item)}>{messageContext(item)}</span>:null}</>:null}{delivery&&!below?<>{!merged&&label!=='渠道已确认发送'?<span aria-hidden="true">·</span>:null}{delivery}</>:null}</header>:null;
+    const source=merged?null:messageContext(item);
+    const meta=!system&&(!merged||delivery&&!below)?<header data-message-meta>
+      {!merged?<><strong>{item.sender_label}</strong><span aria-hidden="true">·</span>{time}</>:null}
+      {delivery&&!below?<>{!merged&&label!=='渠道已确认发送'?<span aria-hidden="true">·</span>:null}{delivery}</>:null}
+      {source?<span className="inbox-item-source" title={source}>{source}</span>:null}
+    </header>:null;
     const content=<MessageBubble side={system?'system':outgoing?'outgoing':'incoming'} groupPosition={merged?'rest':'first'} internal={internal} {...(!system?{avatar:merged?null:<Avatar name={item.sender_label} size={28}/>,meta,footer:below?<footer>{delivery}</footer>:null}:{})}>
       {internal?<LockKeyhole className="inbox-internal-lock inbox-internal-label" aria-hidden="true"/>:null}<p data-session-read-sequence={item.text?.trim()?item.sequence_no:undefined}>{system?(item.text??'本条消息暂无可展示的文本。').replace(/[。.\s]+$/u,''):item.text??'本条消息暂无可展示的文本。'}{system?<> · {time}</>:null}</p>{item.media_availability!=='NOT_MEDIA'?<p className="inbox-media"><Paperclip size={14}/> 媒体暂不可用；已保存附件请从关联事项受控下载。</p>:null}
     </MessageBubble>;
