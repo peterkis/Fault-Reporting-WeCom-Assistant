@@ -1,4 +1,6 @@
-import {conversationTopicsSchema} from '../app/server/scripts/conversation-topics-migrate.mjs';
+import {conversationTopicsSchema,TOPIC_MIGRATION_ID} from '../app/server/scripts/conversation-topics-migrate.mjs';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import type {ContactChatPage} from '../contracts/workbench_conversation_inbox_contracts.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -397,6 +399,35 @@ test('chat reads a historical Message beyond the old 100-Delivery window and kee
     const projected=items.items.filter(item=>item.communication_message_id===receipt.message_id);assert.equal(projected.length,1);assert.equal(projected[0]?.sender_label,'林舟');assert.equal(projected[0]?.sender_category,'HUMAN');
     const ended=sessions[2];assert.ok(ended);const historic=await (await fetch(origin+'/api/workbench/conversations/'+ended.id+'?view=chat',{headers:{cookie}})).json() as ConversationChatEntry;assert.deepEqual(historic.capabilities,[]);
   },{inbox:true});
+});
+
+test('topic migration checks the target, preserves v4 receipts and refuses schema drift',async()=>{
+ await withT22Fixture(async f=>{
+  const db=(await f.pool.query<{name:string}>('SELECT current_database() AS name')).rows[0]?.name;assert.ok(db);
+  const script=fileURLToPath(new URL('../app/server/scripts/conversation-topics-migrate.mjs',import.meta.url));
+  const run=(option:string,status:string,expected=db)=>{
+    const result=spawnSync(process.execPath,[script,option],{encoding:'utf8',timeout:20000,
+      env:{...process.env,PILOT_DATABASE_URL:f.databaseUrl,WORKBENCH_EXPECTED_DATABASE:expected}});
+    const error=status.startsWith('TOPIC_');
+    assert.equal(result.status,error?1:0,result.stderr);
+    assert.deepEqual(JSON.parse(error?result.stderr:result.stdout),{migration_id:TOPIC_MIGRATION_ID,[error?'error_code':'status']:status});
+  };
+  const receipts=async()=>(await f.pool.query('SELECT * FROM platform.schema_migration ORDER BY migration_id')).rows;
+  const before=await receipts();
+  run('--apply','TOPIC_DATABASE_MISMATCH',db+'_different');
+  run('--check','PENDING');
+  assert.equal((await f.pool.query("SELECT to_regnamespace('workbench_chat') AS schema")).rows[0]?.schema,null);
+  run('--apply','APPLIED');
+  run('--check','NOOP_ALREADY_APPLIED');
+  run('--apply','NOOP_ALREADY_APPLIED');
+  assert.deepEqual(await receipts(),before);
+  await f.pool.query('ALTER TABLE workbench_chat.topic_start ADD COLUMN unexpected text');
+  run('--check','TOPIC_SCHEMA_DRIFT');
+  run('--apply','TOPIC_SCHEMA_DRIFT');
+  await f.pool.query('ALTER TABLE workbench_chat.topic_start DROP COLUMN unexpected, ALTER COLUMN created_at DROP DEFAULT');
+  run('--check','TOPIC_SCHEMA_DRIFT');
+  assert.deepEqual(await receipts(),before);
+ },{inbox:true,personalRead:false,recovery:false});
 });
 
 test('contact history spans channels and days, while manual topics follow the visible source and current assignee',async()=>{

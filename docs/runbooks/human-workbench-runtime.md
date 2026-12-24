@@ -385,8 +385,10 @@ H5 V2 的本地验证单独绑定本次源码／制品和原始输出，不把�
 
 ## 联系人团队主题扩展
 
-[ADR-0069](../../adr/0069_contact_chat_topics.md) 为员工收件箱增加独立的团队阅读标记。未安装时仍支持联系人连续阅读，隐藏拆分入口。此扩展使用独立命名空间，不更改 v4 的 63 个历史 SQL、49 条回执或原始消息。启动服务不自动安装。
+[ADR-0069](../../adr/0069_contact_chat_topics.md) 为员工收件箱增加独立的团队阅读标记。[扩展迁移](../../app/server/scripts/conversation-topics-migrate.mts) 的编号为 `workbench_chat/001_topic_start`，随服务端制品交付。未安装时仍支持联系人连续阅读，隐藏拆分入口。此扩展使用独立命名空间，不更改 v4 的 63 个历史 SQL、49 条回执或原始消息。启动服务不自动安装。
 
 1. 在已授权窗口核对应用运行库、维护角色、备份和原有 v4 回执。使用实际运行库的所有者执行，以便应用能读写扩展。运行环境提供 `PILOT_DATABASE_URL` 和 `WORKBENCH_EXPECTED_DATABASE`。
-2. 在已验证的制品目录运行 `node app/server/scripts/conversation-topics-migrate.mjs --check`。若为 `PENDING`，在停写窗口用同一脚本执行 `--apply`，再用 `--check` 确认 `NOOP_ALREADY_APPLIED`。结构冲突、目标库不符或锁超时先排查。事务内创建 `workbench_chat.topic_start`，按消息去重，命令按操作人和 UUID 去重，原消息被清理时连带删除对应分界。
+2. 在已验证的制品目录运行 `node app/server/scripts/conversation-topics-migrate.mjs --check`。核对输出的 `migration_id`。若为 `PENDING`，在停写窗口用同一脚本执行 `--apply`，再用 `--check` 确认 `NOOP_ALREADY_APPLIED`。首次应用返回 `APPLIED`，重复应用只核对结构。应用按迁移编号取事务锁，事务内创建 `workbench_chat.topic_start`，按消息去重，命令按操作人和 UUID 去重，原消息被清理时连带删除对应分界。
 3. 使用不同权限的合成账号核对分界共享、原窗口授权以及历史消息不可见时的隔离。版本回退只切换应用，保留已划分的主题，禁止直接清空团队记录。扩展的结构检查与 v4 回执检查分别记录。
+
+遇到 `TOPIC_DATABASE_MISMATCH` 核对实际库名，`TOPIC_PREREQUISITE_MISSING` 核对会话表和平台时钟。若命名空间已占用或列、默认值、约束异常，脚本报 `TOPIC_SCHEMA_DRIFT`，保留现场排查。锁等待上限 3 秒，单条语句上限 10 秒。失败时回滚事务，重新只读检查后再决定是否续作。
