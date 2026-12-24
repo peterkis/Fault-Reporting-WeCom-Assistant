@@ -1,6 +1,6 @@
 import type {PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {DeliveryAttemptAdmission} from './conversation-rule-admission.mjs';
-import {conversationTopicRulesPaused} from './conversation-rule-admission.mjs';
+import {conversationRulePolicy} from './conversation-rule-admission.mjs';
 import {appendCommunication} from './p2-004-communication-core.mjs';
 import {textHashP2016,failP2016} from './p2-016-domain-contracts.mjs';
 import {formatEpochMsToShanghaiLocal} from './platform/time-contract.mjs';
@@ -63,7 +63,7 @@ export async function appendMvpGroupReplies({transaction:tx,intakeId,decisionId,
  for(const message of messages.rows)if(isPureGroupThanks(message.clean_text??''))await appendReply('THANKS',message.id,message.retention_epoch);
 }
 
-export interface MvpGroupReplyBasis {retention_epoch:string;kind:Kind;bot_id:string;group_id:string;reporter:string;journey_id:string;session_id:string|null;intake_id:string;content:unknown}
+export interface MvpGroupReplyBasis {source_message_id:string;retention_epoch:string;kind:Kind;bot_id:string;group_id:string;reporter:string;journey_id:string;session_id:string|null;intake_id:string;content:unknown}
 /** Validate persisted source + classifier + fixed template together; text equality is insufficient. */
 export async function readMvpGroupReplyBasis(tx:PostgresTransaction,deliveryId:string):Promise<MvpGroupReplyBasis|null>{
  const q=await tx.query<MvpGroupReplyBasis&{profile_snapshot:unknown;command_id:string;source_text:string|null;ticket_id:string|null;result_code:string;source_message_id:string;primary_message_id:string}>(`SELECT
@@ -104,8 +104,8 @@ export function createMvpNotificationAdmission(existing:DeliveryAttemptAdmission
   const row=q.rows[0];if(q.rowCount!==1||!row)return false;
   if(row.sender_system_code==='MVP_GROUP_REPLY'){
    await lockP2016Realtime(tx);const basis=await readMvpGroupReplyBasis(tx,deliveryId);if(!basis)return false;
-   if(basis.kind==='THANKS')return true;
-   return !await conversationTopicRulesPaused(tx,{journey_id:basis.journey_id,session_id:basis.session_id,source_intake_id:basis.intake_id});
+   const policy=await conversationRulePolicy(tx,{journey_id:basis.journey_id,session_id:basis.session_id,source_intake_id:basis.intake_id,source_message_id:basis.source_message_id});
+   return policy==='OPEN'||(policy==='LEGACY'&&basis.kind==='THANKS');
   }
   if(row.node==='FIRST_RESPONSIBILITY')return false;
   if(row.target_type==='GROUP')return row.sender_system_code==='TICKET_LIFECYCLE'&&row.node==='STAFF_COMPLETED'&&row.route_policy==='P2_016_ORIGIN_GROUP_ROUND';

@@ -27,8 +27,10 @@ export function decodeInboxEntry(v:unknown):ConversationInboxEntry{
     unread_count:integer(o.unread_count),source_badges:array(o.source_badges,source,8),additional_source_count:integer(o.additional_source_count),assignment_summary:{kind:enumeration(a.kind,['UNASSIGNED','MINE','SINGLE','MIXED']),label:text(a.label,256)},has_delivery_exception:bool(o.has_delivery_exception),...waiting(o)};
 }
 export function decodeChatEntry(v:unknown):ConversationChatEntry{
-  const o=exact(v,['session','participant_label','topic','channel_label','canonical_item','assignment','handoff','capabilities','contact_ref','topic_ref','department_label','original_source','current_contact_channel','reply_channel_label'],['waiting_since']);
-  return {...decodeConversation(o),contact_ref:ref(o.contact_ref,'cci'),topic_ref:ref(o.topic_ref,'ctp'),department_label:nullable(o.department_label,128),original_source:source(o.original_source),current_contact_channel:enumeration(o.current_contact_channel,['group','direct']),reply_channel_label:text(o.reply_channel_label,128),...waiting(o)};
+  const o=exact(v,['session','participant_label','topic','channel_label','canonical_item','assignment','handoff','capabilities','contact_ref','topic_ref','department_label','original_source','current_contact_channel','reply_channel_label'],['waiting_since','team_topic','team_taken']);
+  const team=o.team_topic===undefined?{}:{team_topic:text(o.team_topic,38),team_taken:bool(o.team_taken)};
+  if(team.team_topic!==undefined&&! /^(FIRST|TOPIC_[A-F0-9]{32})$/u.test(team.team_topic))bad();
+  return {...decodeConversation(o),...team,contact_ref:ref(o.contact_ref,'cci'),topic_ref:ref(o.topic_ref,'ctp'),department_label:nullable(o.department_label,128),original_source:source(o.original_source),current_contact_channel:enumeration(o.current_contact_channel,['group','direct']),reply_channel_label:text(o.reply_channel_label,128),...waiting(o)};
 }
 function decodeChatItem(v:unknown):ConversationChatItem{
   const i=exact(v,['item_id','sequence_no','item_type','sender_kind','visibility','text','occurred_at','sender_label','sender_category','communication_message_id','source_label','media_availability']);
@@ -49,7 +51,7 @@ const base=(id:string)=>'/api/workbench/conversations/'+encodeURIComponent(id);
 export const conversationInbox={
   summary:(signal:AbortSignal):Promise<ConversationInboxSummary>=>readWorkbench('/api/workbench/conversations/summary',signal,decodeConversationSummary),
   list:(filters:{state:string;source:string;q:string;source_group_ref?:string},cursor:string|null,signal:AbortSignal):Promise<ConversationInboxPage>=>readWorkbench('/api/workbench/conversation-inbox?'+new URLSearchParams({...filters,limit:'30',include_waiting_since:'true',...(cursor?{cursor}:{})}),signal,v=>{const o=exact(v,['items','next_cursor']);return {items:array(o.items,decodeInboxEntry),next_cursor:nullable(o.next_cursor,2048)};}),
-  detail:(id:string,signal:AbortSignal)=>readWorkbench(base(id)+'?view=chat&include_waiting_since=true',signal,v=>{const entry=decodeChatEntry(v);if(entry.session.session_id!==id)bad();return entry;}),
+  detail:(id:string,signal:AbortSignal)=>readWorkbench(base(id)+'?view=chat&include_waiting_since=true&team=true',signal,v=>{const entry=decodeChatEntry(v);if(entry.session.session_id!==id||!entry.team_topic)bad();return entry;}),
   related:(id:string,cursor:string|null,signal:AbortSignal):Promise<ConversationRelatedPage>=>readWorkbench(base(id)+'/related-sessions?'+new URLSearchParams({limit:'50',include_waiting_since:'true',...(cursor?{cursor}:{})}),signal,v=>{const o=exact(v,['items','next_cursor']);return {items:array(o.items,decodeChatEntry),next_cursor:nullable(o.next_cursor,2048)};}),
   contactItems:(id:string,topic:string|null,cursor:string|null,signal:AbortSignal)=>
     readWorkbench(base(id)+'/contact-items?'+new URLSearchParams({limit:'50',...(topic?{topic}:{}),...(cursor?{cursor}:{})}),signal,decodeContactPage),

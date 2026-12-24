@@ -152,19 +152,19 @@ export class TopicCursorDiagnostics {
     if(this.stopped)return;
     const ms=this.ms();
     const listen=binding?`document.addEventListener('click',event=>{
-      const b=event.target?.closest?.('.inbox-topic-pages button'),text=b?.textContent??'';
+      const b=event.target?.closest?.('.inbox-item-pages button'),text=b?.textContent??'';
       globalThis[${JSON.stringify(binding)}]?.(JSON.stringify({kind:'back-click',...read(),
-        action:text.includes('返回最新主题')?'back':text.includes('更多主题与窗口')?'more':'other'}));
+        action:text.includes('返回最新事项')?'back':text.includes('查看更多事项')?'more':'other'}));
     },{once:true,capture:true,passive:true});`:'';
-    this.track(browser.evaluate(`(()=>{const read=()=>{const pager=document.querySelector('.inbox-topic-pages');
-      return {present:!!pager,back:!!pager?.textContent.includes('返回最新主题'),more:!!pager?.textContent.includes('更多主题与窗口'),
-        direct:!!document.querySelector('.inbox-new-direct')};};${listen}return read();})()`)
+    this.track(browser.evaluate(`(()=>{const read=()=>{const pager=document.querySelector('.inbox-item-pages');
+      return {present:!!pager,back:!!pager?.textContent.includes('返回最新事项'),more:!!pager?.textContent.includes('查看更多事项'),
+        direct:!!document.querySelector('.inbox-other-item')};};${listen}return read();})()`)
       .then(v=>{if(record(v))this.recordPager(phase,v,ms);})
       .catch(()=>{this.pageStates.push({phase,ms,unavailable:true});}));
   }
   recordPager(phase:'back-start'|'after-400'|'back-click',v:Record<string,unknown>,ms=this.ms()){
     this.pageStates.push({phase,ms,doneMs:this.ms(),cursorHeldByPager:v.present===true?v.back===true:null,
-      pagerText:v.present===true?[(v.back===true?'返回最新主题':''),(v.more===true?'更多主题与窗口':'')].join(''):null,
+      pagerText:v.present===true?[(v.back===true?'返回最新事项':''),(v.more===true?'查看更多事项':'')].join(''):null,
       directExists:v.direct===true,...(phase==='back-click'?{action:v.action==='back'||v.action==='more'?v.action:'other'}:{})});
   }
 

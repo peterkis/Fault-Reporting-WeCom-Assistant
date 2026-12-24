@@ -34,7 +34,6 @@ small {font-size:var(--fs-xs);}
   .ds-page .inbox-has-selection>.inbox-contacts {display: none;}
   .ds-page .inbox-layout>.ds-empty-state {display: none;}
   .ds-page .inbox-business {display: none;}
-  .ds-page .inbox-business-compact {display: block;}
   .ds-page .inbox-has-selection .inbox-back {display: flex;}
 }
 

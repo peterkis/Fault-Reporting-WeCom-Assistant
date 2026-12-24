@@ -1,3 +1,4 @@
+import {conversationTopicsSchema} from '../app/server/scripts/conversation-topics-migrate.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {fork} from 'node:child_process';
@@ -112,3 +113,34 @@ test('a real split-process Worker mounts rule admission; the public no-hook fact
     let unprotected=0;const direct=createCommunicationDeliveryWorker({pool:f.pool,enabled:true,sender:{send:async()=>{unprotected++;return acknowledged;}}});await direct.deliver({deliveryId:unproven.id});assert.equal(unprotected,0);assert.equal((await saved(f.pool,unproven.id))?.status,'CANCELLED');
   },{inbox:true,realtime:true});
 });
+
+test('team takeover silences same-person private and other group replies until a new manual topic, without reviving old deliveries',()=>withT22Fixture(async f=>{
+  await conversationTopicsSchema(f.pool,true);
+  const group=await addInboxSession(f.pool,{reporter:'shared-manual',group:'shared-original',text:'系统不行'});
+  const other=await addInboxSession(f.pool,{reporter:group.reporter,group:'shared-other',text:'系统不行'});
+  const privateChat=await addInboxSession(f.pool,{reporter:group.reporter,group:null,text:'系统不行'});
+  await produce(f);
+  const queued=await deliveries(f.pool,other);assert.equal(queued.length,2);
+  const url=(id:string)=>f.origin+'/api/workbench/conversations/'+id;
+  const get=async(id:string)=>await (await fetch(url(id)+'?view=chat&team=true',{headers:{cookie:f.cookie}})).json() as {team_taken:boolean;team_topic:string;session:{row_version:number}};
+  const first=await get(group.id);
+  const claim={...freshCommand(first.session.row_version),team_topic:first.team_topic};
+  assert.equal((await conversationPost(f.origin,f.cookie,group.id,'takeover',claim)).status,200);
+  assert.equal((await get(privateChat.id)).team_taken,true);
+  assert.equal((await get(other.id)).team_taken,true);
+  const sends:string[]=[];
+  const worker=createCommunicationDeliveryWorker({pool:f.pool,enabled:true,attemptAdmission:composeConversationRuleAdmission(),sender:{send:async request=>{sends.push(request.delivery_id);return acknowledged;}}});
+  const [before,stale]=queued;assert.ok(before&&stale);
+  await worker.deliver({deliveryId:before.id});assert.deepEqual(sends,[]);
+  const page=await (await fetch(url(group.id)+'/contact-items',{headers:{cookie:f.cookie}})).json() as {items:{item_id:string;session_id:string;session_version:number}[]};
+  const marker=page.items.find(item=>item.session_id===privateChat.id);assert.ok(marker);
+  assert.equal((await conversationPost(f.origin,f.cookie,privateChat.id,'topic-starts',{...freshCommand(marker.session_version),item_id:marker.item_id})).status,200);
+  assert.equal((await get(group.id)).team_taken,false);
+  await worker.deliver({deliveryId:stale.id});assert.deepEqual(sends,[]);
+  // Channel clocks have whole-second resolution. Advance past the cut without falsifying the Intake time.
+  await f.pool.query('SELECT pg_sleep(1.05)');
+  const next=await addInboxSession(f.pool,{reporter:group.reporter,group:'shared-next',text:'系统不行'});
+  await produce(f);
+  const newer=(await deliveries(f.pool,next))[0];assert.ok(newer);
+  await worker.deliver({deliveryId:newer.id});assert.deepEqual(sends,[newer.id]);
+},{inbox:true}));

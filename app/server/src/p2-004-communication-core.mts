@@ -1,3 +1,4 @@
+import {lockP2016Realtime} from './p2-016-realtime-appender.mjs';
 
 import type { CommunicationSenderKind, CommunicationPurpose, CommunicationMessageType, CommunicationVisibility, CommunicationCommandResult as CommandResult } from '../../../contracts/communication_contracts.js';
 import type { ConversationChatType, ConversationSessionStatus, ConversationControlMode } from '../../../contracts/conversation_contracts.js';
@@ -16,7 +17,7 @@ export interface NormalizedCommunicationCommand {
   message_type: CommunicationMessageType; visibility: CommunicationVisibility; idempotency_scope: CommunicationSenderKind; client_command_id: string;
   content: Readonly<Record<string, CommunicationJson>>; reply_to_item_id: string | null; attachment_ids: readonly CommunicationJson[]; destination_policy: string; privacy_class: CommunicationCommand['privacy_class']; retention_until: string; retention_until_epoch_ms: string;
 }
-export interface CommunicationActor { principal_id?: string; admin_override?: boolean; generation_version_at_start?: number }
+export interface CommunicationActor { teamTopic?:string; principal_id?: string; admin_override?: boolean; generation_version_at_start?: number }
 export interface CommunicationDestination { provider: string; channel_account_id: string; target_type: 'PERSON' | 'GROUP'; target_id: string; target_hash?: string }
 export type CommunicationSuccess = Readonly<Omit<CommandResult, 'delivery_ids'> & { delivery_ids: readonly string[] }>;
 type PublicFailure = ReturnType<typeof publicError>;
@@ -578,6 +579,10 @@ export function createCommunicationService({
       if (!['HUMAN_REPLY', 'AI_REPLY'].includes(normalized.purpose) || normalized.visibility !== 'EXTERNAL') fail();
       if (MEDIA_TYPES.has(normalized.message_type) || normalized.attachment_ids.length > 0) return publicError(COMMUNICATION_ERROR_CODES.mediaNotAuthorized);
       return withTransaction(pool, async (transaction) => {
+        if(actor?.teamTopic){
+          if(!reporterPrivateReplies||normalized.follow_up_target)return publicError(COMMUNICATION_ERROR_CODES.senderUnauthorized);
+          await lockP2016Realtime(transaction);
+        }
         if(normalized.follow_up_target){
           if(!supplementReplyBinding||!reporterPrivateReplies)return publicError(COMMUNICATION_ERROR_CODES.senderUnauthorized);
           await supplementReplyBinding.prepare({transaction,command:normalized,actor});
@@ -589,7 +594,9 @@ export function createCommunicationService({
         if(normalized.follow_up_target&&await supplementReplyBinding?.authorize(bindingContext)!==true)return publicError(COMMUNICATION_ERROR_CODES.senderUnauthorized);
         const actorPrincipalId=normalized.sender_kind==='AGENT'?requiredUuid(actor?.principal_id):undefined;
         const existing=await readExistingCommand(transaction,normalized,actorPrincipalId);
-        if(existing!==null){if(normalized.follow_up_target&&'message_id' in existing)await supplementReplyBinding?.record(bindingContext,existing);return existing;}
+        if(existing!==null){
+          if(actor?.teamTopic&&!await authorizeCommand(bindingContext))fail(COMMUNICATION_ERROR_CODES.senderUnauthorized);
+          if(normalized.follow_up_target&&'message_id' in existing)await supplementReplyBinding?.record(bindingContext,existing);return existing;}
         if(context.session.row_version!==normalized.expected_row_version)return publicError(COMMUNICATION_ERROR_CODES.sessionVersionConflict);
         if(reporterPrivateReplies&&normalized.reply_to_item_id!==null){
           const quote=await transaction.query(`SELECT id FROM conversation.item WHERE id=$1::uuid AND session_id=$2::uuid
@@ -598,6 +605,7 @@ export function createCommunicationService({
         }
         const resolved = reporterPrivateReplies&&normalized.purpose==='HUMAN_REPLY'?await persistedReporterDestination(transaction,context,normalized):await destinationResolver({ command: normalized, ...context });
         const result=await appendCommunication({ transaction, command: normalized, actor, resolvedDestinations: resolved });
+        if(actor?.teamTopic&&!await authorizeCommand(bindingContext))fail(COMMUNICATION_ERROR_CODES.senderUnauthorized);
         if(normalized.follow_up_target&&result&&'message_id' in result)await supplementReplyBinding?.record(bindingContext,result);
         return result;
       });
@@ -611,13 +619,23 @@ export function createCommunicationService({
       const normalized = normalizeCommunicationCommand(withOverrides(command, { sender_kind: senderKind, purpose: 'INTERNAL_NOTE', message_type: 'text', visibility: 'INTERNAL' }));
       validateRetentionBoundary(normalized);
       return withTransaction(pool, async (transaction) => {
+        if(actor?.teamTopic){
+          if(!reporterPrivateReplies||normalized.follow_up_target)return publicError(COMMUNICATION_ERROR_CODES.senderUnauthorized);
+          await lockP2016Realtime(transaction);
+        }
         const context = await loadSessionAndThread(transaction, normalized,{checkVersion:false});
         if (context.ok === false) return context;
         if (await authorizeCommand({ transaction, command: normalized, actor, ...context }) !== true) return publicError(COMMUNICATION_ERROR_CODES.senderUnauthorized);
         const actorPrincipalId=normalized.sender_kind==='AGENT'?requiredUuid(actor?.principal_id):undefined;
-        const existing=await readExistingCommand(transaction,normalized,actorPrincipalId);if(existing!==null)return existing;
+        const existing=await readExistingCommand(transaction,normalized,actorPrincipalId);
+        if(existing!==null){
+          if(actor?.teamTopic&&!await authorizeCommand({transaction,command:normalized,actor,...context}))fail(COMMUNICATION_ERROR_CODES.senderUnauthorized);
+          return existing;
+        }
         if(context.session.row_version!==normalized.expected_row_version)return publicError(COMMUNICATION_ERROR_CODES.sessionVersionConflict);
-        return appendCommunication({ transaction, command: normalized, actor, resolvedDestinations: [] });
+        const result=await appendCommunication({ transaction, command: normalized, actor, resolvedDestinations: [] });
+        if(actor?.teamTopic&&!await authorizeCommand({transaction,command:normalized,actor,...context}))fail(COMMUNICATION_ERROR_CODES.senderUnauthorized);
+        return result;
       });
     });
   }

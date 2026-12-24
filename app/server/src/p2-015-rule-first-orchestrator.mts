@@ -23,7 +23,7 @@ export type RuleFirstOrchestrator = ReturnType<typeof createRuleFirstOrchestrato
 export interface OrchestrationOptions {reuseRecordedProfile?:boolean}
 export interface PersistedOrchestrationIntake {recorded_profile_status?:ReporterDirectoryResult['status']|null;recorded_profile_snapshot?:ReporterDirectoryResult['snapshot']|null}
 import {isPureGroupThanks,groupMessageDescription} from './mvp-group-replies.mjs';
-import {conversationTopicRulesPaused} from './conversation-rule-admission.mjs';
+import {conversationRulePolicy} from './conversation-rule-admission.mjs';
 import {lockP2016Realtime} from './p2-016-realtime-appender.mjs';
 import { freezeReporterProfileEnvelope } from './p2-015-reporter-profile.mjs';
 import { createRuleEngine } from './p2-007-rule-engine.mjs';
@@ -190,7 +190,8 @@ export function createRuleFirstOrchestrator({ pool, identityHmacKey, directoryPo
       channel_identity_hash: hmacIdentity(`${intake.source_bot_id}\u0000${intake.source_chat_type}\u0000${intake.source_chat_id ?? reporterHash}`, identityHmacKey),
       reporter_identity_hash: reporterHash, opened_at: intake.created_at,
     } });
-    const rulesPaused=mvpGroupReplies&&await conversationTopicRulesPaused(transaction,{journey_id:journey.id,session_id:intake.session_id,source_intake_id:intake.id});
+    const policy=await conversationRulePolicy(transaction,{journey_id:journey.id,session_id:intake.session_id,source_intake_id:intake.id,source_message_id:window.rows.at(-1)?.message_id});
+    const rulesPaused=policy==='TEAM'||(mvpGroupReplies&&policy==='LEGACY');
     let continuation = null;
     if (mode === 'GROUP_MENTION_TO_DIRECT_GUIDED'&&!rulesPaused) {
       continuation = await continuationService.issue({ transaction, input: {
@@ -284,8 +285,9 @@ export function createRuleFirstOrchestrator({ pool, identityHmacKey, directoryPo
       observed_at: observedAt, safe_action_suggestions: routed.safe_action_suggestions,
     } });
     const actionResults = await safeActionExecutor.execute({ transaction, decision,...(lockedParents?{lockedParents}:{}),
-      context: {...orchestrationContext({ intake, journey, window, traceId }),...(mvpGroupReplies?{suppress_group_fixed:true,rule_actions_paused:rulesPaused}:{})} });
-    if(afterDecision)await afterDecision({transaction,intakeId:intake.id,decisionId:decision.id,rulesPaused});
+      context: {...orchestrationContext({ intake, journey, window, traceId }),...(mvpGroupReplies?{suppress_group_fixed:true,rule_actions_paused:policy==='LEGACY'}:{}),
+        ...(policy==='TEAM'?{pause_chat_replies:true}:{})} });
+    if(afterDecision&&policy!=='TEAM')await afterDecision({transaction,intakeId:intake.id,decisionId:decision.id,rulesPaused});
     return freezePublic({ ok: true, flags, journey, leg, continuation, decision, action_results: actionResults,
       model_provider_calls: 0, sender_calls: 0, incident_writes: 0 });
   }

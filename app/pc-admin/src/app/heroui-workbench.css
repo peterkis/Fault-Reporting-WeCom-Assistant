@@ -76,7 +76,6 @@ html body .date-input-group:focus-within {background:var(--bg-canvas);border-col
 .ds-board-search .ds-search-leave-icon svg {width:var(--icon-md);height:var(--icon-md);}
 .ds-board-search:has(.ds-search-leave-icon) .search-main input {padding-right:calc(var(--space-16) + var(--space-3));}
 .ds-board-search:has(.ds-search-leave-icon) .search-main button[type=submit]:focus-visible,.ds-board-search:has(.ds-search-leave-icon):has(.workbench-disclosure-trigger[aria-expanded=true]) .search-main button[type=submit] {right:calc(var(--space-16) + var(--space-3));}
-.inbox-chat-identity>p>.ds-conversation-separator {margin-inline:var(--space-1);color:var(--text-tertiary);}
 
 @media(prefers-reduced-motion:reduce){
   html body #root *,html body #root *::before,html body #root *::after,

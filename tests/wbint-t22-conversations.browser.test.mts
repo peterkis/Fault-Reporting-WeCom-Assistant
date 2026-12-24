@@ -55,7 +55,7 @@ test('Card24 F1–F4 C1–C9 G1–G3 measure local fonts, four conversation stat
    await browser.command('Page.navigate',{url:f.origin+'/workbench/app/conversations/'+data.session.id});await browser.waitFor("Boolean(document.querySelector('[data-delivery-label=结果待核实] [data-diagnostics]'))");
    const errors=await browser.evaluate("[...document.querySelectorAll('[data-delivery-label=发送失败],[data-delivery-label=结果待核实]')].map(n=>({text:n.innerText,title:n.dataset.tip,diagnostic:JSON.parse(n.querySelector('[data-diagnostics]')?.dataset.diagnostics??'null')}))") as {text:string;title:string;diagnostic:{deliveries:{delivery_id:string;error_code:string}[]}|null}[];
    for(const [label,code] of [['发送失败','V23_SYNTHETIC_FAILURE'],['结果待核实','COMMUNICATION_SEND_TIMEOUT']])assert.ok(errors.some(n=>n.text.startsWith(label??'')&&n.text.includes('前往通知异常核对结果。')&&!n.text.includes(code??'')&&!n.title.includes(code??'')&&n.diagnostic?.deliveries.some(d=>d.error_code===code&&d.delivery_id)),String(label)+' retains the sending fact and copies its actual diagnostic only');metrics.push({C6:errors});await captureCard22(browser,directory,'detail-errors-x2','.inbox-message-human:has([data-delivery-label=结果待核实])');
-   await browser.command('Page.navigate',{url:f.origin+'/workbench/app/conversations/'+other.id});await browser.waitFor("document.querySelector('[data-chat-assignment]')?.textContent==='接待中 · 只读值班'");assert.equal(await browser.evaluate("document.querySelector('[data-chat-assignment]').dataset.tone"),'brand');
+   await browser.command('Page.navigate',{url:f.origin+'/workbench/app/conversations/'+other.id});await browser.waitFor("document.querySelector('[data-chat-assignment]')?.textContent==='团队接待中'");assert.equal(await browser.evaluate("document.querySelector('[data-chat-assignment]').dataset.tone"),'brand');
    const ended=f.sessions[2];assert.ok(ended);await browser.command('Page.navigate',{url:f.origin+'/workbench/app/conversations/'+ended.id});await browser.waitFor("document.querySelector('[data-chat-assignment]')?.textContent==='已结束'");assert.equal(await browser.evaluate("document.querySelector('[data-chat-assignment]').dataset.tone"),'neutral');
    // Same fixture, current production board and drawer. No browser-mocked API or command.
    await seedCard22Board(f);await browser.command('Network.clearBrowserCache');await browser.command('Network.setCacheDisabled',{cacheDisabled:true});await browser.command('Page.navigate',{url:f.origin+'/workbench/app/'});
@@ -105,7 +105,7 @@ test('V1–V13 card23 conversation details use real DTOs and measured geometry i
     const activity=/^已等待 (.+) · 最近活动 (\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})（北京时间）$/u.exec(contact.title);assert.ok(activity,name+' '+contact.title);assert.equal(activity[1],contact.time);
     assert.equal(expected==='昨天'?activity[2]===data.dates.yesterday:/^\d{2}-\d{2}$/u.test(expected)?activity[2]?.slice(5)===expected:activity[2]===data.dates.today&&activity[3]===expected,true,name+' latest activity '+contact.title);}
    assert.equal(contacts.find(n=>n.text==='宋岚（合成）')?.waiting,true,'the unreceived contact shows its waiting time');
-   assert.equal(contacts.find(n=>n.text==='宋岚（合成）')?.status,'待接待');assert.equal(contacts.find(n=>n.text==='欧阳慧敏（合成）')?.status,'接待中 · 我');assert.equal(contacts.find(n=>n.text==='何明（合成）')?.status,'接待中');
+   assert.equal(contacts.find(n=>n.text==='宋岚（合成）')?.status,'待接待');assert.equal(contacts.find(n=>n.text==='欧阳慧敏（合成）')?.status,'团队接待中');assert.equal(contacts.find(n=>n.text==='何明（合成）')?.status,'团队接待中');
    const colors=await browser.evaluate(`(()=>{const n=document.createElement('span');document.body.append(n);const result={};for(const tone of ['warning','brand']){n.style.backgroundColor='var(--tone-'+tone+'-dot)';result[tone]=getComputedStyle(n).backgroundColor;}n.remove();return result;})()`) as Record<string,string>;
    for(const contact of contacts)assert.equal(contact.color,colors[contact.tone]);
    metrics.push({V1V11:contacts});
@@ -132,7 +132,7 @@ test('V1–V13 card23 conversation details use real DTOs and measured geometry i
       await browser.evaluate(mode==='allowed'?"document.querySelector('.inbox-timeline').scrollTop=0":"document.querySelector('.inbox-timeline').scrollTop=document.querySelector('.inbox-timeline').scrollHeight");
      }else{
       const sample=await browser.evaluate(`(()=>{const b=document.querySelector('.inbox-reception'),input=document.querySelector('textarea[data-purpose=messages]'),reason=document.getElementById(input.getAttribute('aria-describedby')),draft=document.querySelector('#conversation-reply-panel .inbox-draft-status');return {width:innerWidth,text:b.textContent,visible:b.checkVisibility(),icon:b.querySelector('p>svg').getBoundingClientRect().width,takeover:b.querySelector('[data-action=takeover-conversation] svg').getBoundingClientRect().width,disabled:input.disabled,reason:reason.textContent,reasonHidden:getComputedStyle(reason).clipPath!=='none',described:input.getAttribute('aria-describedby')===reason.id,placeholder:input.placeholder,draftIconOnly:Boolean(draft&&getComputedStyle(draft).clipPath==='none'&&draft.querySelector('svg')&&!draft.querySelector('.inbox-draft-copy'))};})()`) as {text:string;visible:boolean;icon:number;takeover:number;disabled:boolean;reason:string;reasonHidden:boolean;described:boolean;placeholder:string;draftIconOnly:boolean};
-      assert.equal(sample.visible,true);assert.equal(sample.text.includes('（资料未提供）'),false);/* Since card 26 the banner states the waiting time from the read projection (design system: 等待横幅). */assert.match(sample.text,/已等待 \S+，尚无人接待/u);assert.equal(sample.icon,16);assert.equal(sample.takeover,14);assert.equal(sample.disabled,true);assert.equal(sample.reason,'领取接待后可回复');assert.equal(sample.reasonHidden,true);assert.equal(sample.described,true);assert.equal(sample.placeholder.includes('Ctrl'),false);assert.equal(sample.draftIconOnly,false);metrics.push({mode,...sample});
+      assert.equal(sample.visible,true);assert.equal(sample.text.includes('（资料未提供）'),false);/* Since card 26 the banner states the waiting time from the read projection (design system: 等待横幅). */assert.match(sample.text,/已等待 \S+，尚无人接待/u);assert.equal(sample.icon,16);assert.equal(sample.takeover,14);assert.equal(sample.disabled,true);assert.equal(sample.reason,'人工接管后团队可共同回复');assert.equal(sample.reasonHidden,true);assert.equal(sample.described,true);assert.equal(sample.placeholder.includes('Ctrl'),false);assert.equal(sample.draftIconOnly,false);metrics.push({mode,...sample});
      }
      await captureCard22(browser,directory,'conversation-'+mode+'-'+width);
     }
@@ -216,7 +216,7 @@ test('V5 card23 only groups a proven Session reporter and keeps same-name staff 
    for(const id of messages){
     await browser.waitFor('Boolean(document.querySelector('+JSON.stringify('[data-message-delivery="'+id+'"]')+'))');
     const author=await browser.evaluate('(()=>{const n=document.querySelector('+JSON.stringify('[data-message-delivery="'+id+'"]')+').closest(".inbox-message");return {merged:n.classList.contains("inbox-message-merged"),names:[...n.querySelectorAll("header strong")].map(x=>x.textContent),avatars:n.querySelectorAll(".ds-avatar").length};})()') as {merged:boolean;names:string[];avatars:number};
-    assert.equal(author.merged,false);assert.deepEqual(author.names,[label]);assert.equal(author.avatars,1);
+    assert.equal(author.merged,false);assert.deepEqual(author.names,['医小修（'+label+'）']);assert.equal(author.avatars,1);
    }
    // Keep the two reporter messages adjacent in chronological order. The next
    // control event occurs at 16:52 and must not interrupt the 300/301s boundary.
@@ -302,7 +302,7 @@ test('v2.1.2 G1 S10 C1–C10 use real long contacts, chronological fixtures and 
             &&url.searchParams.get('state')==='open'&&url.searchParams.get('source')==='group'&&!url.searchParams.has('source_group_ref');
         });
         const contact=document.querySelector(${JSON.stringify(assignedRow)});
-        if(!loaded||!contact?.checkVisibility()||contact.querySelector('.ds-status-badge')?.textContent.trim()!=='接待中 · 我')return false;
+        if(!loaded||!contact?.checkVisibility()||contact.querySelector('.ds-status-badge')?.textContent.trim()!=='团队接待中')return false;
         const select=document.querySelector(${JSON.stringify(groupField+' select')});
         return [...(select?.options??[])].find(option=>!option.disabled&&option.value===${JSON.stringify(group.ref)})?.value;
       })()`);
@@ -385,10 +385,10 @@ test('R1 R3 R4 R5 card22 merged dividers, actual reply capabilities and aligned 
      const active=await card22Filters(browser,'.inbox-search .ds-search-field');assertCard22Filters(active);assert.ok(active.chips.some(chip=>chip.active));metrics.push({R5:'conversation-active',...active});await captureCard22(browser,directory,'toolbar-conversation-1440','.conversation-inbox-workspace>.ds-toolbar');
      const id=await appendT22LiveItem(f.pool,session.id,'已回到群内补充现场进展（合成）。');await f.pool.query('UPDATE conversation.item SET occurred_at=$2::timestamp WHERE id=$1::uuid',[id,dates.today+' 10:00:00']);
      await browser.command('Page.navigate',{url:f.origin+'/workbench/app/conversations/'+session.id});await browser.waitFor("document.querySelectorAll('.inbox-message-divider').length===3");
-     const dividers=await browser.evaluate("[...document.querySelectorAll('.inbox-message-divider')].map(n=>n.textContent)");assert.deepEqual(dividers,['昨天','今天 · 切换到 医小修私聊','切换到 群内原始消息']);metrics.push({R3:'midday-switch',dividers});
+     const dividers=await browser.evaluate("[...document.querySelectorAll('.inbox-message-divider')].map(n=>n.textContent)");assert.deepEqual(dividers,['昨天','今天 · 切换到 医小修私聊','切换到 企业群聊']);metrics.push({R3:'midday-switch',dividers});
      await browser.evaluate("document.querySelector('.inbox-timeline').scrollTop=0");await captureCard22(browser,directory,'conversation-dividers-1440');
      const waiting=f.sessions[0];assert.ok(waiting);await browser.command('Page.navigate',{url:f.origin+'/workbench/app/conversations/'+waiting.id});await browser.waitFor("Boolean(document.querySelector('[data-conversation-ready]'))&&Boolean(document.querySelector('textarea[data-purpose=messages]'))");
-     assert.equal(await browser.evaluate("document.querySelector('#audience-messages').textContent==='领取接待后可回复'&&getComputedStyle(document.querySelector('#audience-messages')).clipPath!=='none'&&document.querySelector('textarea[data-purpose=messages]').disabled"),true,'V7 waiting reason remains accessible and visually hidden; original recovery-enabled half-screen regression also runs separately');
+     assert.equal(await browser.evaluate("document.querySelector('#audience-messages').textContent==='人工接管后团队可共同回复'&&getComputedStyle(document.querySelector('#audience-messages')).clipPath!=='none'&&document.querySelector('textarea[data-purpose=messages]').disabled"),true,'V7 waiting reason remains accessible and visually hidden; original recovery-enabled half-screen regression also runs separately');
     }
    }catch(error){failure=error;}
    finally{await closeBrowserTestResources([

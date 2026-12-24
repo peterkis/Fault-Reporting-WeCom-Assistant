@@ -66,6 +66,8 @@
         }
       }
     },
+    "team_topic": {"type":"string","pattern":"^(FIRST|TOPIC_[A-F0-9]{32})$"},
+    "team_taken": {"type":"boolean"},
     "waiting_since": {
       "readOnly": true,
       "x-business-timezone": "Asia/Shanghai",

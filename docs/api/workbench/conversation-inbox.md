@@ -26,6 +26,8 @@
 
 联系人身份为受保护的 provider/account/participant 元组。`contact_ref` 使用已有密钥和专用用途前缀生成 HMAC；`topic_ref` 另有用途前缀。两者不包含可解码身份，不复用内部 reporter hash。响应不输出渠道账号、用户ID、群ID或私有身份元组。列表不继承旧页面200个 Session 的上限。先授权、保留期、筛选与联系人聚合，再 keyset 分页；摘要、本人 Cursor 与投递异常按联系人页批量读取。
 
+联系人 `unread_count` 和侧栏 `my_unread_count` 只统计超过本人原会话游标、当前聊天中能读到正文的 EXTERNAL / INTERNAL 条目。纯投递状态、空白占位和已失效的通信来源不计数。接待事件有可展示文案时仍计入。切换到其他联系人不会自动清零，页面按前台实际阅读更新。侧栏汇总所有未结束会话，列表按当前筛选聚合。详见 [ADR-0054](../../../adr/0054_conversation_inbox_counts_and_waiting_since.md)。
+
 游标绑定主体、认证会话、角色/团队范围、全部筛选与安全 Session 锚点。锚点失权、排序时间/定位 Session 变化、筛选或授权范围变化返回400 `WORKBENCH_CURSOR_INVALID`；客户端从最新页重读，保留当前明确 Session 选择。读取事务的最终快照同时核验当前认证、角色/团队、锚点与返回材料。不得把聚合数或聚合责任解释为可写权限。新收件箱启用时，竞争接管导致TAKEOVER失效但仍有当前READ的请求返回409，重读真实负责人；真正失权仍沿原404/403清理。旧默认路径的关闭状态和响应保持原合同。
 
 ## 相关主题与窗口
@@ -34,11 +36,11 @@
 
 参数为 `cursor、limit、include_waiting_since?`，默认50、最大100。等待选项仅接受 true/false，缺省/false 保持旧条目键集合；true 返回只读 nullable waiting_since，不参与游标身份。先证明锚点当前可读，再返回同一受保护身份的当前获权真实 Session，包含历史。每项为聊天详情及稳定 `topic_ref`。不跨 Bot、不按姓名、不按共同 Ticket 合并；纯 H5/电话事项没有真实 Session 时不制造聊天窗口。
 
-响应 `{items,next_cursor}`，按活动时间与 Session ID 降序。游标同样签名并绑定认证/范围/锚点/limit；锚点不存在或失权404，分页锚点变化400。新关联私聊仅提示“本主题有私聊补充”，由工作人员明确切换，再依据该 Session 当前 capabilities 继续接待。ENDED 只读，不复活旧 Session，也不因会话结束关闭 Ticket。
+响应 `{items,next_cursor}`，按活动时间与 Session ID 降序。游标同样签名并绑定认证/范围/锚点/limit；锚点不存在或失权404，分页锚点变化400。同一报修人的私聊和群来源在时间线上连续显示。右栏按已获权的事项去重展示其他关联项，翻页不会改变回复目标。ENDED 只读，不复活旧 Session，也不因会话结束关闭 Ticket。
 
 ## 连续消息和团队主题
 
-依据 [ADR-0069](../../../adr/0069_contact_chat_topics.md)，联系人打开后默认查看全部获权消息。左侧的来源、队列和搜索只用于定位联系人。旧的 `matching_topic_count` 仍表示原始服务范围，工作台不再用它表示人工划分的主题数。接待与回复窗口移至「更多会话操作」。切换阅读主题不切换操作窗口。
+依据 [ADR-0069](../../../adr/0069_contact_chat_topics.md)，联系人打开后默认查看全部获权消息。左侧的来源、队列和搜索只用于定位联系人。旧的 `matching_topic_count` 仍表示原始服务范围，工作台不再用它表示人工划分的主题数。接待与发送按 [ADR-0070](../../../adr/0070_shared_topic_reception.md) 在当前手工主题处理，取消底层窗口切换。
 
 - `GET /api/workbench/conversations/{sessionId}/contact-items` 用已授权 Session 定位联系人。每次按 provider、渠道账号、参与者及当前权限筛选可见 Session，保留历史及来源。在同一查询内核对登录、角色、团队、消息可见性与保留期。按时间、会话、原始序号排序。默认最新 50 条，`limit` 可取 1 到 100，`cursor` 向前翻页。游标签名绑定员工登录、锚点、可读会话集合、主题和页大小。
 - 不带 `topic` 显示全部。传 `first` 查看首个可见分界前的消息，传一个可见起点的消息 UUID 查看从该条起至下个可见起点之前的消息。不可见的分界不参与筛选。返回 `items`、`topics`、`next_cursor`、`topics_enabled`。每条保留消息原会话和序号、可读工单号、来源群标签、能否拆分及起点标志。下拉列表列出最近 100 个可见起点，更早的起点可从历史分隔线进入。预览只取当前可见的外部报修人文字前 24 字。投递状态、本人已读仍按各消息原 Session 核对。
@@ -63,9 +65,16 @@
 
 闭合前向合同：[类型](../../../contracts/workbench_conversation_inbox_contracts.d.ts)、[收件箱](../../../contracts/workbench_conversation_inbox_page.schema.json)、[相关窗口](../../../contracts/workbench_conversation_related_page.schema.json)、[聊天详情](../../../contracts/workbench_conversation_chat.schema.json)、[聊天材料](../../../contracts/workbench_conversation_chat_item_page.schema.json)、[聊天投递](../../../contracts/workbench_conversation_chat_delivery_page.schema.json)。前端使用独立运行时守卫，输入异常在后台拒绝。
 
+## 团队接管
+
+- 收件箱详情用 `?view=chat&team=true` 读取 `team_topic` 和 `team_taken`。前者为首个主题的 `FIRST` 或最新手工分界的非授权标识，后者表示该主题已接管。真实 Session 的原指派仍独立保留。已有个人指派且没有手工分界时，原窗口可继续沟通。
+- `POST .../takeover`、`.../messages`、`.../internal-notes` 除原版本及幂等参数外传入 `team_topic`，不混用原因码或工单补充目标。接管在原控制事件中以 `WORKBENCH_TEAM_TAKEOVER` 和当前分界标识记录，同一主题的竞争操作只确认一次。分界键按同一提供方、渠道账号、参与者核对，不能代替当前身份或对象授权。手工分界、团队接管、沟通提交和发送前准入遵循同一实时锁顺序。
+- 先验证真实会话读取权，再核对当前主题及操作权限。管理员、接管人、原会话获指派人员和属于本工单处理组的处理员可在获权范围内协作。仅有调度查阅权的同事不因他人接管而自动获得回复权。内部备注不进入对外投递。群来源人工回复仅投递给本人。手工主题标识进入草稿作用域，原操作不自动跨主题重放。
+- 普通 Bot 对话包含群内固定回应和私聊追问。团队接管后阻止本主题自动接话。分界前已经收到的消息不重新触发，保留原工单流转与通知。原版会话接口继续保留兼容语义，早期单窗口接管仍适用原独立规则。
+
 ## 规则回复与发送事实
 
-见 [ADR-0032](../../../adr/0032_conversation_inbox_and_rule_admission.md)。单进程 Runtime 与分进程 Worker 都先执行既有准入，再根据持久 Safe Action/Decision/Journey 和确定性派生命令身份判断普通规则文字。与接管共用现有事务锁，等待后重读控制历史；接管先提交且尚未跨 LEASED→SENDING 的普通规则消息取消为 CANCELLED / NOT_ATTEMPTED。释放不会恢复自动问答；同人其他独立问题、同群其他人保持原行为。无法证明来源、目标或主题时阻止该规则发送。
+见 [ADR-0032](../../../adr/0032_conversation_inbox_and_rule_admission.md)。单进程 Runtime 与分进程 Worker 都先执行既有准入，再根据持久 Safe Action/Decision/Journey 和确定性派生命令身份判断普通规则文字。与接管共用现有事务锁，等待后重读控制历史；接管先提交且尚未跨 LEASED→SENDING 的普通规则消息取消为 CANCELLED / NOT_ATTEMPTED。释放不会恢复自动问答；团队接管的范围延续至同一联系人的下一手工主题，同群其他人保持原行为。无法证明来源、目标或主题时阻止该规则发送。
 
 人工明确复核产生的 HUMAN_OVERRIDDEN 安全动作继续走原权限/发送合同；Incident/工单节点通知保留原独立策略。已通过发送准入的尝试保留实际结果，UNKNOWN / RECONCILIATION_REQUIRED 不自动重发。202 / COMMITTED 只表示受理，SENT 只表示渠道确认，均不表示用户已读。精确恢复继续使用 T33 独立权限，不能由联系人责任推导。
 

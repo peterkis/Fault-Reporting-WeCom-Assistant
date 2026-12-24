@@ -4,7 +4,7 @@ import type {ReactNode} from 'react';
 import {Fragment,useEffect,useRef} from 'react';
 import {useQueryClient} from '@tanstack/react-query';
 import type {Principal} from '../../api/client';
-import {ApiError,captureWorkbenchRead,readWorkbench,workbenchTransportWritable,rejectAuthorization} from '../../api/client';
+import {ApiError,captureWorkbenchRead,readWorkbench,subscribeWorkbenchTransport,workbenchTransportWritable,rejectAuthorization} from '../../api/client';
 import {clearItemAuthorization,clearSessionAuthorization} from '../../app/authorization';
 import {foregroundTextReader,hasForegroundText,observeForegroundOverlays} from '../personal-read/foreground-text';
 import type {ConversationWorkspaceItem} from './client';
@@ -21,12 +21,14 @@ export function ConversationReadTimeline<T extends ConversationWorkspaceItem>({p
     })).filter(value=>Number.isSafeInteger(value.sequence)&&value.sequence>0);
     const controller=new AbortController(),current=captureWorkbenchRead(controller.signal);let disposed=false;
     // Sequence numbers and uncertain cursor writes have meaning only in their own Session.
-    const sessions=new Map<string,{busy:boolean;blocked:boolean;confirmed:number}>();
+    const sessions=new Map<string,{busy:boolean;blocked:boolean;confirmed:number;observed:number}>();
     const advance=async(target:typeof readers[number])=>{
       const id=target.session,key=principal.principal_id+':'+id;
-      const state=sessions.get(id)??{busy:false,blocked:false,confirmed:0};
-      if(state.busy||state.blocked||target.sequence<=state.confirmed)return;
+      const state=sessions.get(id)??{busy:false,blocked:false,confirmed:0,observed:0};
+      if(state.blocked||target.sequence<=state.confirmed)return;
+      if(state.busy){state.observed=Math.max(state.observed,target.sequence);return;}
       sessions.set(id,state);
+      state.observed=target.sequence;
       state.busy=true;
       let writing:number|null=null;
       try{
@@ -54,7 +56,12 @@ export function ConversationReadTimeline<T extends ConversationWorkspaceItem>({p
         // A transient GET/ACK delivery fault may be checked on the next genuine
         // foreground observation; permission and other definite denials stop it.
         if(error instanceof ApiError&&error.status<500&&error.status!==409)state.blocked=true;
-      }finally{state.busy=false;}
+      }finally{
+        state.busy=false;
+        // The initial scroll or another message may have advanced the viewport
+        // while this session was reading its cursor. Recheck actual visibility.
+        if(!disposed&&!state.blocked&&state.observed>Math.max(target.sequence,state.confirmed))changed();
+      }
     };
     const changed=()=>{
       if(disposed||!workbenchTransportWritable())return;
@@ -64,8 +71,9 @@ export function ConversationReadTimeline<T extends ConversationWorkspaceItem>({p
     };
     const observer=new IntersectionObserver(changed,{threshold:[0,1]});for(const {node}of readers)observer.observe(node);
     const stopOverlays=observeForegroundOverlays(changed);
+    const stopTransport=subscribeWorkbenchTransport(changed);
     document.addEventListener('visibilitychange',changed);window.addEventListener('focus',changed);window.addEventListener('scroll',changed,true);window.addEventListener('resize',changed);changed();
-    return()=>{disposed=true;controller.abort();observer.disconnect();stopOverlays();document.removeEventListener('visibilitychange',changed);window.removeEventListener('focus',changed);window.removeEventListener('scroll',changed,true);window.removeEventListener('resize',changed);};
+    return()=>{disposed=true;controller.abort();observer.disconnect();stopOverlays();stopTransport();document.removeEventListener('visibilitychange',changed);window.removeEventListener('focus',changed);window.removeEventListener('scroll',changed,true);window.removeEventListener('resize',changed);};
   },[client,principal.principal_id,principal.authorization_revision,principal.expires_epoch_ms,principal.csrf_token,principal.personal_read_enabled,id,signature]);
   return <Timeline><ol ref={root}>{items.map((item,index)=><Fragment key={item.item_id}>{renderBeforeItem?.(item,index)}<li className={itemClassName?.(item)} data-conversation-item={item.item_id} data-read-session={sessionOf?.(item)}>{renderItem?renderItem(item):<><header><strong>{item.visibility==='INTERNAL'?'内部协作':item.sender_kind==='USER'?'报修人':'工作人员'}</strong><time>{item.occurred_at}</time><span>{item.visibility==='INTERNAL'?'内部备注':'服务材料'}</span></header><MessageBubble side={item.sender_kind==='USER'?'incoming':'outgoing'} internal={item.visibility==='INTERNAL'}><p data-session-read-sequence={item.text?.trim()?item.sequence_no:undefined}>{item.text??'本条材料没有可展示的文本。'}</p></MessageBubble></>}</li></Fragment>)}</ol></Timeline>;
 }

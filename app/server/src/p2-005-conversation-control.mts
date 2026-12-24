@@ -6,6 +6,7 @@ import {appendAtRealtimeTail,recheckCommandPermission} from './workbench-realtim
 import type { PostgresPool, PostgresTransaction } from './platform/postgres-pool.mjs';
 import type { ConversationSessionStatus, ConversationControlMode } from '../../../contracts/conversation_contracts.js';
 import type { ConversationControlCommand, ConversationControlCommandType, ConversationControlEventType, ConversationAssignmentStatus, ConversationHandoffStatus } from '../../../contracts/conversation_control_contracts.js';
+import {TEAM_SCOPE,teamAccess} from './conversation-topic-scope.mjs';
 import type { CommunicationJson, CommunicationAuthorizationContext } from './p2-004-communication-core.mjs';
 export type ControlCommandFor<K extends ConversationControlCommandType> = Omit<ConversationControlCommand, 'command_type'> & { command_type: K };
 export interface NormalizedControlCommand {
@@ -221,7 +222,17 @@ export function createConversationControlService({ pool, enabled = false, author
       const inTransaction = async (tx: PostgresTransaction) => {
         if(transactionStartHook!==null)await transactionStartHook({transaction:tx});
         const session = await lockSession(tx, command.session_id);
-        const replay = await eventReplay(tx, command, hash); if (replay) return replay;
+        const shared=command.idempotency_scope===TEAM_SCOPE;
+        const access=shared&&command.actor_principal_id?await teamAccess(tx,command.session_id,command.actor_principal_id):null;
+        if(shared&&(!access||command.command_type!=='TAKEOVER'||command.target_principal_id!==command.actor_principal_id))
+          fail(CONVERSATION_CONTROL_ERROR_CODES.unauthorized);
+        const replay = await eventReplay(tx, command, hash);
+        if(replay){
+          if(shared&&command.actor_principal_id&&!await teamAccess(tx,command.session_id,command.actor_principal_id))
+            fail(CONVERSATION_CONTROL_ERROR_CODES.unauthorized);
+          return replay;
+        }
+        if(shared&&(access?.topic_key!==command.reason_code||access.taken))fail(CONVERSATION_CONTROL_ERROR_CODES.alreadyAssigned);
         if (command.command_type !== 'ADVANCE_READ_CURSOR') assertVersion(session, command.expected_row_version);
         return operation({ tx, command, hash, session, occurredAt: stamp() });
       };
@@ -245,10 +256,12 @@ export function createConversationControlService({ pool, enabled = false, author
   }); }
 
   async function takeoverSession(input: ControlCommandFor<'TAKEOVER'>, transaction: PostgresTransaction | null = null, acceptAssigned=false) { return execute(input, async ({tx,command,hash,session,occurredAt}) => {
-    const assignment = await currentAssignment(tx,command.session_id,true); if (assignment?.assignment_status==='ASSIGNED' && assignment.assigned_principal_id===command.target_principal_id) return result({session,assignment,handoff:await activeHandoff(tx,command.session_id,true),replayed:true,noOp:true});
+    const assignment = await currentAssignment(tx,command.session_id,true); const shared=command.idempotency_scope===TEAM_SCOPE;
+    if (!shared && assignment?.assignment_status==='ASSIGNED' && assignment.assigned_principal_id===command.target_principal_id) return result({session,assignment,handoff:await activeHandoff(tx,command.session_id,true),replayed:true,noOp:true});
     if(acceptAssigned&&assignment?.assignment_status==='ASSIGNED')return transferCurrentAssignment({tx,command,hash,session,occurredAt},assignment);
-    await authorizeCall(authorize,'authorizeTakeover',{transaction:tx,command,session,assignment}); if (assignment?.assignment_status==='ASSIGNED') fail(CONVERSATION_CONTROL_ERROR_CODES.alreadyAssigned);
-    const handoff = await activeHandoff(tx,command.session_id,true); if (command.handoff_id && handoff?.id!==command.handoff_id) fail(CONVERSATION_CONTROL_ERROR_CODES.handoffNotFound);
+    await authorizeCall(authorize,'authorizeTakeover',{transaction:tx,command,session,assignment}); if (!shared && assignment?.assignment_status==='ASSIGNED') fail(CONVERSATION_CONTROL_ERROR_CODES.alreadyAssigned);
+    const current = await activeHandoff(tx,command.session_id,true);
+    const handoff=shared&&current?.status==='ACCEPTED'?null:current; if (command.handoff_id && handoff?.id!==command.handoff_id) fail(CONVERSATION_CONTROL_ERROR_CODES.handoffNotFound);
     const nextAssignment = await tx.query<AssignmentViewRow>(`INSERT INTO conversation.assignment (session_id,assignment_status,assigned_principal_id,assigned_by_principal_id,assignment_version,assigned_at,released_at,updated_at) VALUES ($1::uuid,'ASSIGNED',$2::uuid,$3::uuid,1,$4::timestamp without time zone,NULL,$4::timestamp without time zone) ON CONFLICT (session_id) DO UPDATE SET assignment_status='ASSIGNED',assigned_principal_id=EXCLUDED.assigned_principal_id,assigned_by_principal_id=EXCLUDED.assigned_by_principal_id,assignment_version=conversation.assignment.assignment_version+1,assigned_at=EXCLUDED.assigned_at,released_at=NULL,updated_at=EXCLUDED.updated_at RETURNING assignment_status,assigned_principal_id::text,assignment_version::text,assigned_at,released_at`,[command.session_id,command.target_principal_id,command.actor_principal_id,occurredAt]);
     let nextHandoff=handoff; if(handoff){ const q=await tx.query<HandoffRow>(`UPDATE conversation.handoff SET status='ACCEPTED',assigned_principal_id=$2::uuid,row_version=row_version+1,accepted_at=$3::timestamp without time zone,updated_at=$3::timestamp without time zone WHERE id=$1::uuid AND status='REQUESTED' RETURNING id::text,status,reason_code,from_mode,to_mode,row_version::text,requested_at,accepted_at,released_at,cancelled_at`,[handoff.id,command.target_principal_id,occurredAt]); if(q.rowCount!==1) fail(CONVERSATION_CONTROL_ERROR_CODES.handoffStateConflict); nextHandoff=q.rows[0] as HandoffRow; }
     const next=await advanceSession(tx,command,occurredAt,{mode:'HUMAN'}); const event=await appendControlEvent(tx,command,hash,{event_type:handoff?'HANDOFF_ACCEPTED':'ASSIGNMENT_ASSIGNED',handoff_id:handoff?.id,old_assignment_status:assignment?.assignment_status??'UNASSIGNED',new_assignment_status:'ASSIGNED',old_control_mode:session.control_mode,new_control_mode:'HUMAN',generation_version_after:next.generation_version,session_row_version_after:next.row_version,occurred_at:occurredAt});
@@ -378,6 +391,11 @@ export function createAssignedCommunicationAuthorizer({controlService,featureFla
         const fence=await assertGenerationFence({transaction,sessionId:command.session_id as string,generationVersionAtStart:actor?.generation_version_at_start,allowedModes:['COPILOT','AUTO']}); return fence.ok===true;
       }
       const principalId=uuid(actor?.principal_id); const principal=await loadPilotPrincipal(transaction,principalId); if(!principal?.is_active) return false;
+      if(actor?.teamTopic){
+        if(command.sender_kind!=='AGENT'||!command.session_id||command.follow_up_target)return false;
+        const access=await teamAccess(transaction,command.session_id,principalId);
+        return access?.topic_key===actor.teamTopic&&access.taken&&access.can_write;
+      }
       const q=await transaction.query<{ assigned_principal_id: string }>('SELECT assigned_principal_id::text FROM conversation.assignment WHERE session_id=$1::uuid AND assignment_status=\'ASSIGNED\'',[command.session_id]);
       if(q.rowCount===1&&(q.rows[0] as { assigned_principal_id: string }).assigned_principal_id===principalId)return true;
       return actor?.admin_override===true&&principal.roles.includes('ADMIN')&&await authorization?.authorizeCommunication?.({transaction,command:{...command,actor_principal_id:principalId,session_id:command.session_id as string}})===true;
