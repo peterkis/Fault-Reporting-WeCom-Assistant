@@ -40,18 +40,12 @@
           </StackPanel>
         </DockPanel>
         <DockPanel Name="Progress" Margin="0,18,0,0">
-          <TextBlock Name="Stage" DockPanel.Dock="Right" FontSize="12" Foreground="#686572" Margin="14,0,0,0" Text="正在准备…"/>
-          <Grid Height="7">
-            <Border Background="#EEEDF2" CornerRadius="4"/>
-            <Border Width="114" Name="Bar" HorizontalAlignment="Left" CornerRadius="4">
-              <Border.Background>
-                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-                  <GradientStop Offset="0" Color="#AD79FF"/>
-                  <GradientStop Offset="1" Color="#8738F5"/>
-                </LinearGradientBrush>
-              </Border.Background>
-              <Border.RenderTransform><TranslateTransform/></Border.RenderTransform>
-            </Border>
+          <TextBlock Name="Stage" DockPanel.Dock="Right" MinWidth="84" FontSize="12" Foreground="#686572" Margin="14,0,0,0" Text="正在准备…"/>
+          <Grid Name="Track" Height="7">
+            <Border Background="#E8F0FC" CornerRadius="4"/>
+            <!-- Workbench primary action, blue-600 in design/tokens.css. -->
+            <Border Name="Bar" Width="0" HorizontalAlignment="Left" CornerRadius="4"
+                    Background="#2563C9" UseLayoutRounding="False"/>
           </Grid>
         </DockPanel>
         <StackPanel Name="Actions" Visibility="Collapsed" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">

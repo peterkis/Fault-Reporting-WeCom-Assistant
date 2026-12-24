@@ -79,6 +79,30 @@ internal sealed class Updater
         window.ContentRendered += Ready;
     }
 
+    // The installer only reports phases. The fill positions are visual milestones.
+    int SetStage(string label, double fraction, int durationMs)
+    {
+        UI<TextBlock>("Stage").Text = label;
+        var bar = UI<Border>("Bar");
+        double start = bar.Width; // Continue from the current frame even if a stage ends early.
+        double target = UI<Grid>("Track").ActualWidth * fraction;
+        if (!SystemParameters.ClientAreaAnimation) {
+            bar.Width = target;
+            bar.BeginAnimation(FrameworkElement.WidthProperty, null);
+            return 0;
+        }
+        // Keep the visible width until WPF ticks the new animation clock.
+        bar.Width = start;
+        var motion = new DoubleAnimation(start, target, TimeSpan.FromMilliseconds(durationMs)) {
+            AccelerationRatio = 0.18,
+            EasingFunction = fraction < 1
+                ? (IEasingFunction)new BackEase { Amplitude = 0.13, EasingMode = EasingMode.EaseOut }
+                : new CubicEase { EasingMode = EasingMode.EaseOut }
+        };
+        bar.BeginAnimation(FrameworkElement.WidthProperty, motion);
+        return durationMs;
+    }
+
     bool Position(int x, int y, int w, int h)
     {
         return SetWindowPos(new WindowInteropHelper(window).Handle, IntPtr.Zero, x, y, w, h, 0x0004);
@@ -104,6 +128,7 @@ internal sealed class Updater
         UI<TextBlock>("Heading").Text = title;
         UI<TextBlock>("Description").Text = body;
         UI<DockPanel>("Progress").Visibility = Visibility.Collapsed;
+        UI<Border>("Bar").BeginAnimation(FrameworkElement.WidthProperty, null);
         UI<StackPanel>("Actions").Visibility = Visibility.Visible;
         var back = UI<Button>("Back");
         var dismiss = UI<Button>("Dismiss");
@@ -133,16 +158,9 @@ internal sealed class Updater
     {
         if (shown) return;
         shown = true;
-        var transform = (TranslateTransform)UI<Border>("Bar").RenderTransform;
-        if (SystemParameters.ClientAreaAnimation) {
-            var slide = new DoubleAnimation(0, 148, TimeSpan.FromSeconds(1.4)) {
-                AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever,
-                EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
-            };
-            transform.BeginAnimation(TranslateTransform.XProperty, slide);
-        } else transform.X = 74;
         bool committed = false;
         try {
+            SetStage("正在准备…", 0.14, 620);
             Console.WriteLine("READY");
             Console.Out.Flush();
             string command = await Task.Run(() => Console.ReadLine());
@@ -166,7 +184,7 @@ internal sealed class Updater
             if (version <= original || size <= 0 || size > 256*1024*1024) throw new InvalidDataException();
             committed = true;
             Compact();
-            UI<TextBlock>("Stage").Text = "正在核对更新…";
+            SetStage("正在核对更新…", 0.36, 850);
             if (!await Task.Run(() => parent.WaitForExit(30000))) {
                 Notice("未能退出工作台", "请先返回工作台，核对未完成的操作后再试。", false);
                 return;
@@ -180,11 +198,12 @@ internal sealed class Updater
                     "未检测到目标版本。请返回工作台确认版本并重新检查更新。", true);
                 return;
             }
-            UI<TextBlock>("Stage").Text = "正在重启…";
+            SetStage("正在重启…", 0.92, 900);
             if (!await Task.Run(() => WaitForWindow(version))) {
                 Notice("请确认更新结果", "新版工作台尚未显示，请重新打开工作台确认版本。", true);
                 return;
             }
+            await Task.Delay(SetStage("更新完成", 1, 240));
             Finish();
         } catch {
             if (committed) Notice("更新未完成", "请返回工作台确认版本后重试。若无法打开，请联系维护人员。", true);
@@ -201,7 +220,7 @@ internal sealed class Updater
         using (var sha = SHA256.Create()) {
             if (file.Length != size || BitConverter.ToString(sha.ComputeHash(file)).Replace("-", "").ToLowerInvariant() != expected)
                 throw new InvalidDataException();
-            window.Dispatcher.Invoke(() => UI<TextBlock>("Stage").Text = "正在安装…");
+            window.Dispatcher.Invoke(() => SetStage("正在安装…", 0.78, 2600));
             using (var task = Process.Start(new ProcessStartInfo(setup, "/S --updated --force-run") {
                 UseShellExecute = false, WorkingDirectory = cache
             })) {
