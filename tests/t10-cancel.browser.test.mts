@@ -160,8 +160,19 @@ test('Card 27C-B six closure reasons, original links, history and board/list res
    const card='[data-item-id="'+target.ticket.id+'"]';
    const boardReason=await browser.waitFor(`document.querySelector(${JSON.stringify(card+' [data-action=restore-dismissed]')})?.checkVisibility()===true&&document.querySelector(${JSON.stringify(card+' [data-closure-reason]')})?.textContent`);
    assert.equal(String(boardReason).includes('重复 · '+originalTicket.ticket_no),true);
-   await browser.evaluate(`(()=>{const n=document.querySelector(${JSON.stringify(card)}),r=n.getBoundingClientRect();n.scrollIntoView({block:'center'});})()`);
-   await clickWorkbenchControl(browser,card+' [data-action=restore-dismissed]');await browser.waitFor("document.querySelector('[data-restore-confirmation]')?.textContent.includes('处理中')");await shot('04-restore-confirm.png');
+   // aria-expanded changes before the closed group finishes moving. Reveal
+   // the hover-only action at its final location, then click it exactly once.
+   await waitForAnimationsSettled(browser,'.board-column.handled');
+   const restoreButton=card+' [data-action=restore-dismissed]';
+   const center=await browser.evaluate(`(()=>{
+    const button=document.querySelector(${JSON.stringify(restoreButton)});
+    button.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+    const rect=button.getBoundingClientRect();return {x:rect.left+rect.width/2,y:rect.top+rect.height/2};
+   })()`) as {x:number;y:number};
+   await browser.command('Input.dispatchMouseEvent',{type:'mouseMoved',...center});
+   await browser.waitFor(`(()=>{const button=document.querySelector(${JSON.stringify(restoreButton)});
+    return button?.matches(':hover')&&!button.disabled&&getComputedStyle(button).opacity==='1';})()`);
+   await clickWorkbenchControl(browser,restoreButton);await browser.waitFor("document.querySelector('[data-restore-confirmation]')?.textContent.includes('处理中')");await shot('04-restore-confirm.png');
    // Card 29 R1: the follow-up footnote never overlaps the restore facts.
    assert.equal(await browser.evaluate("(()=>{const a=document.querySelector('[data-restore-confirmation]').getBoundingClientRect(),b=document.querySelector('.ds-restore-followups').getBoundingClientRect();return b.top>=a.bottom;})()"),true);
    await clickWorkbenchControl(browser,'[data-action=confirm-restore-dismissed]');await browser.waitFor(`document.querySelector(${JSON.stringify(card)})?.getAttribute('data-closure-highlight')==='true'`);await shot('05-restored-highlight.png');assert.equal((await http.detail(target.ticket.id)).status,'IN_PROGRESS');
