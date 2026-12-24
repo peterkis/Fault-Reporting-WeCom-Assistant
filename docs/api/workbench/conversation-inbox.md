@@ -44,7 +44,8 @@
 
 - `GET /api/workbench/conversations/{sessionId}/contact-items` 用已授权 Session 定位联系人。每次按 provider、渠道账号、参与者及当前权限筛选可见 Session，保留历史及来源。在同一查询内核对登录、角色、团队、消息可见性与保留期。按时间、会话、原始序号排序。默认最新 50 条，`limit` 可取 1 到 100，`cursor` 向前翻页。游标签名绑定员工登录、锚点、可读会话集合、主题和页大小。
 - 不带 `topic` 显示全部。传 `first` 查看首个可见分界前的消息，传一个可见起点的消息 UUID 查看从该条起至下个可见起点之前的消息。不可见的分界不参与筛选。返回 `items`、`topics`、`next_cursor`、`topics_enabled`。每条保留消息原会话和序号、可读工单号、来源群标签、能否拆分及起点标志。下拉列表列出最近 100 个可见起点，更早的起点可从历史分隔线进入。预览只取当前可见的外部报修人文字前 24 字。投递状态、本人已读仍按各消息原 Session 核对。
-- `POST /api/workbench/conversations/{sessionId}/topic-starts` 指定消息的原 Session。请求包含 `item_id`、`expected_row_version` 和 `client_command_id`，沿用登录、CSRF、If-Match 及 Idempotency-Key。仅该窗口当前接待人或有读取权的管理员可操作。冲突返回 409，失权或消息不属本窗口返回 404，未安装扩展返回 503。重复同一命令须重新验证当前权限，成功响应为 `{ok:true,replayed:boolean}`。只保存团队起点。其他前台收件箱在刷新时同步，启用扩展后每 30 秒补查。
+- `POST /api/workbench/conversations/{sessionId}/topic-starts` 指定消息的原 Session。请求包含 `item_id`、`expected_row_version` 和 `client_command_id`，沿用登录、CSRF、If-Match 及 Idempotency-Key。当前团队接待人（无团队接管记录时为原窗口获指派人）或有读取权的管理员可拆分可见消息。冲突返回 409，失权或消息不属本窗口返回 404，未安装扩展返回 503。只保存团队起点。其他前台收件箱在刷新时同步，启用扩展后每 30 秒补查。
+- 分界生效可能结束本次接待。原操作者核对原命令时仍须通过当前身份、原会话和消息可见性检查，并匹配原命令号、消息、会话和版本。无需具备新主题的回复权，回执也不授予该权限。成功响应为 `{ok:true,replayed:boolean}`。补划历史分界不影响当前主题草稿，切到新的当前主题时回复和备注分别使用新的草稿范围。
 - 安装说明见[工作台手册](../../runbooks/human-workbench-runtime.md#联系人团队主题扩展)。旧版 Session 详情、单窗口消息、接待与发送接口保持原合同。
 
 ## 显式聊天投影

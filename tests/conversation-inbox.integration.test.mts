@@ -535,6 +535,41 @@ test('contact history spans channels and days, while manual topics follow the vi
  },{inbox:true,personalRead:false,recovery:false});
 });
 
+test('dispatcher can split a related private message and reread only the exact receipt after team reception ends',()=>withT22Fixture(async f=>{
+  await conversationTopicsSchema(f.pool,true);
+  const group=f.sessions[0],actor=f.principals[1];assert.ok(group&&actor);
+  const direct=await addInboxSession(f.pool,{reporter:group.reporter,group:null,projectInbound:true});
+  await f.runtime.coordinator.runOnce();
+  const roles=await f.pool.query("UPDATE pilot_ticket.pilot_principal_role SET role='DISPATCHER' WHERE principal_id=$1 AND role='HANDLER'",[actor.id]);
+  assert.equal(roles.rowCount,1);
+  const get=async(id:string,suffix:string)=>{
+    const response=await fetch(f.origin+'/api/workbench/conversations/'+id+suffix,{headers:{cookie:f.handlerCookie}});
+    assert.equal(response.status,200);
+    return response;
+  };
+  const detail=async(id:string)=>await (await get(id,'?view=chat&team=true')).json() as ConversationChatEntry;
+  const first=await detail(group.id);
+  assert.equal((await conversationPost(f.origin,f.handlerCookie,group.id,'takeover',{
+    ...freshCommand(first.session.row_version),team_topic:first.team_topic,
+  })).status,200);
+  const timeline=await (await get(group.id,'/contact-items')).json() as ContactChatPage;
+  const target=timeline.items.find(item=>item.session_id===direct.id&&item.sender_category==='USER');
+  assert.ok(target?.can_split);
+  assert.equal((await detail(direct.id)).assignment.assigned_to_me,false);
+  const command={...freshCommand(target.session_version),item_id:target.item_id};
+  const split=(body=command)=>conversationPost(f.origin,f.handlerCookie,direct.id,'topic-starts',body);
+  const created=await split();assert.equal(created.status,200);
+  assert.deepEqual(await created.json(),{ok:true,replayed:false});
+  const next=await detail(direct.id);
+  assert.equal(next.team_taken,false);assert.ok(!next.capabilities.includes('REPLY'));
+  assert.deepEqual(await (await split()).json(),{ok:true,replayed:true});
+  assert.equal((await split({...command,expected_row_version:command.expected_row_version+1})).status,409);
+  assert.equal((await split({...command,client_command_id:randomUUID()})).status,404);
+  assert.equal((await f.pool.query('SELECT 1 FROM workbench_chat.topic_start WHERE session_id=$1',[direct.id])).rowCount,1);
+  await f.pool.query("UPDATE pilot_ticket.pilot_principal_role SET role='HANDLER' WHERE principal_id=$1 AND role='DISPATCHER'",[actor.id]);
+  assert.equal((await split()).status,404,'the receipt cannot replace current access to the private session');
+},{inbox:true,personalRead:false,recovery:false}));
+
 test('team reception permits two accountable authors, never crosses a manual split or the ticket team',()=>withT22Fixture(async f=>{
   const session=f.sessions[0],owner=f.principals[0],peer=f.principals[1];assert.ok(session&&owner&&peer);
   await conversationTopicsSchema(f.pool,true);

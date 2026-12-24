@@ -938,9 +938,23 @@ test('a related delivery denial rereads the contact without purging the anchor d
   const cookie=f.runtime.authenticate.browserCookies?.()[2];
   assert.ok(anchor&&handler&&admin&&recipient&&cookie);
   const related=await addInboxSession(f.pool,{reporter:anchor.reporter,group:null,projectInbound:true});
+  // Split an earlier message to trigger a real refresh without changing the active
+  // topic. A new active boundary deliberately gives both editors fresh draft scopes.
+  const earlier=await appendT22LiveItem(f.pool,anchor.id,'历史消息，补划分界',1);
+  const current=await appendT22LiveItem(f.pool,anchor.id,'当前主题起点');
+  await f.pool.query("UPDATE pilot_ticket.ticket SET resolver_team_id='PILOT_IT' WHERE id=$1",[anchor.ticketId]);
+  const detail=async()=>await (await fetch(f.origin+'/api/workbench/conversations/'+anchor.id+'?view=chat&team=true',
+    {headers:{cookie:f.handlerCookie}})).json() as ConversationChatEntry;
+  assert.equal((await conversationPost(f.origin,f.cookie,anchor.id,'topic-starts',{
+    ...freshCommand((await detail()).session.row_version),item_id:current,
+  })).status,200);
+  const topic=await detail();assert.ok(topic.team_topic&&topic.team_topic!=='FIRST');
+  assert.equal((await conversationPost(f.origin,f.handlerCookie,anchor.id,'takeover',{
+    ...freshCommand(topic.session.row_version),team_topic:topic.team_topic,
+  })).status,200);
   const actor=(await f.pool.query<{wecom_user_id:string;display_name:string}>('SELECT wecom_user_id,display_name FROM pilot_ticket.pilot_principal WHERE id=$1::uuid',[handler.id])).rows[0];assert.ok(actor);
   await createPilotAccessService({pool:f.pool}).upsertPrincipal({wecomUserId:actor.wecom_user_id,displayName:actor.display_name,roles:['HANDLER'],resolverTeamIds:[]});
-  for(const session of [anchor,related])await f.pool.query("INSERT INTO conversation.assignment(session_id,assignment_status,assigned_principal_id,assigned_by_principal_id,assigned_at) VALUES($1::uuid,'ASSIGNED',$2::uuid,$3::uuid,platform.local_now())",[session.id,handler.id,admin.id]);
+  await f.pool.query("INSERT INTO conversation.assignment(session_id,assignment_status,assigned_principal_id,assigned_by_principal_id,assigned_at) VALUES($1::uuid,'ASSIGNED',$2::uuid,$3::uuid,platform.local_now())",[related.id,handler.id,admin.id]);
   await f.runtime.coordinator.runOnce();
   const path='/api/workbench/conversations/'+related.id;
   const version=async()=>((await (await fetch(f.origin+path+'?view=chat',{headers:{cookie:f.handlerCookie}})).json()) as ConversationChatEntry).session.row_version;
@@ -964,14 +978,15 @@ test('a related delivery denial rereads the contact without purging the anchor d
         }
         return original(url,options);
       };})()`);
-    const target='[data-read-session="'+anchor.id+'"].inbox-message-user .inbox-split-action';
+    const target='[data-conversation-item="'+earlier+'"].inbox-message-user .inbox-split-action';
     await b.evaluate('document.querySelector('+JSON.stringify(target)+').focus()');
     await clickWorkbenchControl(b,target);
     await clickWorkbenchControl(b,'.inbox-split-confirm [data-tone=primary]');
     await b.waitFor('globalThis.deliveryStarted');
     assert.equal((await conversationPost(f.origin,f.cookie,related.id,'transfer',{...freshCommand(await version()),target_principal_id:recipient.id,force:true,reason_code:'SYNTHETIC_READ_REVOCATION'})).status,200);
     await b.evaluate('globalThis.releaseDelivery()');
-    await b.waitFor("globalThis.deliveryStatus===404&&document.querySelector('[data-topic-start]')&&"+timeline+".includes('参与者甲的打印机主题')&&!"+timeline+".includes('RELATED_ONLY_CANARY')");
+    await b.waitFor("globalThis.deliveryStatus===404&&document.querySelectorAll('[data-topic-start]').length===2&&"+timeline+".includes('参与者甲的打印机主题')&&!"+timeline+".includes('RELATED_ONLY_CANARY')");
+    assert.equal((await detail()).team_topic,topic.team_topic);
     const drafts="[...document.querySelectorAll('.inbox-composer textarea')].map(n=>n.value)";
     assert.deepEqual(await b.evaluate(drafts),['未发送回复','未提交备注']);
     await b.waitFor("document.querySelectorAll('[data-conversation-draft]').length===2&&[...document.querySelectorAll('[data-conversation-draft]')].every(node=>node.textContent.includes('草稿已保存'))");
@@ -990,7 +1005,7 @@ test('contact chat keeps group and incoming private messages together until a st
   let b:Browser|undefined,failure:unknown;
   try{
     b=await launchSystemBrowser({url:f.origin+'/workbench/app/conversations/'+group.id,width:1440,height:900,cookies:[{...f.browserCookie,url:f.origin+'/'}]});
-    assert.ok(b);await b.waitFor(inboxLive);
+    assert.ok(b);await b.waitFor(ready);
     const timeline="document.querySelector('[data-conversation-timeline]')?.textContent";
     await b.waitFor(timeline+".includes('合成群报修')");
     for(const mode of ['messages','internal-notes']){
@@ -1022,16 +1037,26 @@ test('contact chat keeps group and incoming private messages together until a st
     assert.equal(await b.evaluate("document.querySelectorAll('[data-topic-start]').length"),0);
     await clickWorkbenchControl(b,'.inbox-contact-rows a[aria-current=page]');
     assert.equal(await b.evaluate('location.pathname'),'/workbench/app/conversations/'+group.id);
+    await b.evaluate(input('messages','上个主题的回复'));
+    await clickWorkbenchControl(b,'#conversation-note-tab');
+    await b.evaluate(input('internal-notes','上个主题的内部备注'));
+    await b.waitFor("document.querySelectorAll('[data-conversation-draft]').length===2&&[...document.querySelectorAll('[data-conversation-draft]')].every(node=>node.textContent.includes('草稿已保存'))");
+    const drafts="[...document.querySelectorAll('.inbox-composer textarea')].map(node=>node.value)";
+    assert.deepEqual(await b.evaluate(drafts),['上个主题的回复','上个主题的内部备注']);
+    await clickWorkbenchControl(b,'#conversation-reply-tab');
     const target='[data-read-session="'+direct.id+'"].inbox-message-user .inbox-split-action';
     await b.evaluate('document.querySelector('+JSON.stringify(target)+').focus()');
     await clickWorkbenchControl(b,target);
     await clickWorkbenchControl(b,'.inbox-split-confirm [data-tone=primary]');
     await b.waitFor("Boolean(document.querySelector('[data-topic-start]'))");
     await b.waitFor("document.querySelector('[data-action=takeover-conversation]')?.checkVisibility()&&document.querySelector('textarea[data-purpose=messages]').disabled");
+    assert.deepEqual(await b.evaluate(drafts),['','']);
     await clickWorkbenchControl(b,'[data-action=takeover-conversation]');
     await b.waitFor("document.querySelector('[data-chat-assignment]')?.textContent==='团队接待中'&&!document.querySelector('textarea[data-purpose=messages]').disabled");
+    assert.deepEqual(await b.evaluate(drafts),['','']);
     const previousPage=await b.evaluate('performance.timeOrigin');
-    await b.command('Page.reload',{ignoreCache:true});await b.waitFor(`performance.timeOrigin!==${previousPage}&&${inboxLive}`);
+    await b.command('Page.reload',{ignoreCache:true});await b.waitFor(`performance.timeOrigin!==${previousPage}&&${ready}`);
+    assert.deepEqual(await b.evaluate(drafts),['','']);
     await b.waitFor("Boolean(document.querySelector('[data-topic-start]'))");
     await clickWorkbenchControl(b,'[data-topic-start] button');
     await b.waitFor("document.querySelector('[data-topic-start]')?.textContent.includes('查看全部消息')");
@@ -1039,4 +1064,4 @@ test('contact chat keeps group and incoming private messages together until a st
     await clickWorkbenchControl(b,'[data-topic-start] button');
     await b.waitFor(timeline+".includes('合成群报修')&&"+timeline+".includes('追加回复')");
   }catch(error){failure=error;}finally{await closeBrowserTestResources([async()=>{await b?.close();}],failure);}
-},{inbox:true,realtime:true,personalRead:false,recovery:false}));
+},{inbox:true,realtime:true,personalRead:false,recovery:true}));

@@ -388,8 +388,11 @@ export function createConversationInbox({pool,authorization,enabled=false,identi
         const result=await snapshot<{row_version:number;allowed:boolean}>(tx,auth,(p,v)=>{
           if(!v.topics)invalid(WORKBENCH_ERROR_CODES.disabled,503);
           const session=v.add(id),item=v.add(itemId);
+          // A split can end the actor's team reception. The original actor may
+          // still verify this receipt while the session and message are visible.
+          // The locked receipt lookup below also checks the original version.
           return {prefix:relation(p,v),sql:`SELECT e.row_version,
-            (${splitAllowed} OR (e.status<>'ENDED' AND e.can_write AND EXISTS(
+            (${splitAllowed} OR (e.status<>'ENDED' AND EXISTS(
               SELECT 1 FROM workbench_chat.topic_start prior WHERE prior.actor_id=$1::uuid AND prior.command_id=${v.add(commandId)}::uuid
               AND prior.item_id=${item}::uuid AND prior.session_id=e.session_id::uuid))) AS allowed
             FROM eligible e JOIN (${chatProjection('eligible',`e.session_id=${session} AND item.id=${item}::uuid`)}) visible ON TRUE
@@ -418,8 +421,6 @@ export function createConversationInbox({pool,authorization,enabled=false,identi
       const inserted=await tx.query(`INSERT INTO workbench_chat.topic_start(item_id,session_id,actor_id,command_id,session_version)
         VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`,[itemId,id,principal,commandId,version]);
       if(inserted.rowCount!==1)invalid(WORKBENCH_ERROR_CODES.versionConflict,409);
-      // A new boundary ends the actor's team reception by design. Check the
-      // original command receipt and current access, never a new topic's owner.
       await check();
       return {ok:true,replayed:false};
     });
