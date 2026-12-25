@@ -16,7 +16,18 @@
 
 本次引入的缺陷直接修复并复验。新增验证针对具体风险和覆盖缺口，满足验收条件后收口。目标调整时先保存旧批次已测和未测结果。报告明确本地子集、当前提交 CI 和未覆盖项。
 
-普通 PR 的数据库检查按 Linux 浏览器测试文件数分组，少于 16 个用一组，16～31 个用两组，32 个及以上用四组。每组使用独立的 PostgreSQL 和构建目录，按同一份选测清单轮流分配文件，工具测试由第一组执行。Windows 专项保持独立。每组的 `tests/summary.json` 只代表本组，合并检查要求全部选中组成功。同一提交遇到环境故障可只重跑失败任务。新提交按实际差异重新规划，旧结果保留在原提交。
+### CI 慢或失败时
+
+先核对 PR 当前 head、工作流运行号和尝试次数。展开耗时最长的任务，区分排队、依赖准备、构建、测试和清理。多组并行时标明计时起止点，比较相同口径。各组耗时之和反映机器占用，不能用来估算用户等了多久。
+
+| 看到的信号 | 下一步 |
+| --- | --- |
+| `typescript-merge-check` 失败 | 先看 `pr-plan` 和实际选中的上游任务。核对失败、取消和意外跳过。Windows 图形、原生进程与 Linux 测试分开查。 |
+| 长时间停在 `Run ./.github/actions/pr-check` | 展开实时日志，找最后一个带时间的步骤。APT 的 `Get:` 是依赖下载，`Fetched` 给出总量、耗时和速率。核对该组是否有 `requires_ffmpeg`，再决定排查镜像源或分组配置。只有外层状态时记录“阶段未确认”。 |
+| `MIGRATION_TEST_NOT_PASS` 或某个文件提前终止 | 从该次运行下载对应的 `pr-check-<运行号>-<组号>-of-<组数>-attempt-<次数>`。先核 `source-sha.txt`、`plan.json`，再按 `tests/summary.json` 中失败文件的 `tap_path` 找首条 `not ok`、期望值、实测值和调用栈。按 `executed_path` 区分编译产物与源码行号。保留 `not_run`。 |
+| 环境故障或用例失败 | 同一提交确认是临时环境故障时只重跑失败任务。断言失败先用原夹具和失败用例复现，修复后重跑该用例及直接相邻的反例。提交变化后重算 base/head，旧结果只能用于定位。 |
+
+普通 PR 的数据库检查按 Linux 浏览器测试文件数分组，少于 16 个用一组，16～31 个用两组，32 个及以上用四组。每组使用独立的 PostgreSQL 和构建目录，按同一份选测清单轮流分配文件，工具测试由第一组执行。Windows 专项保持独立。核对覆盖范围时，取各组成功尝试的 `tests/summary.json`，连同 Windows 专项与原计划逐项比对。文件应无重无漏，工具测试单列。见[分组实现](../../tools/ts-migration/pr-plan.mts)和[一次慢下载的实测](../retrospectives/2026-12-25.md#ci-耗时与覆盖)。
 
 按每组实际分到的测试准备浏览器、PyYAML 和 FFmpeg。H5 录音和视频转换用例保留 FFmpeg 及 FFprobe 检查。缺少工具时，软件源更新和下载分别限时 90 秒、120 秒，安装阶段使用已下载的包。下载超时记为失败，核实网络后只重跑受影响的任务。
 
@@ -34,6 +45,14 @@
 测试分当前必需、按需扩展、历史专用、后续可物理移除；少量历史处置理由只记策略文件。策略文件 `history` 每项写明 class（historical / on-demand / out-of-scope）、风险、处置和自身风险区 `triggers`：`applicable:false` 的旧测试只因改文案、选择器或措辞被编辑时不执行，计划以 `EDITED_NOT_SELECTED` 列出理由；命中风险区时，`out-of-scope` 入口在计划中标为 `RISK_AREA_CHANGED_ON_DEMAND`，普通 PR 不执行，可通过手动 workflow_dispatch（full/certify）按需验证。其余类别命中风险区时仍执行（`RISK_AREA_CHANGED_SELECTED`）。`required` 列出 UNKNOWN 核对、原 UUID 恢复、等待后授权终检、身份/失权、SSE 关键事实五类底线，必须留在默认并集且不能被分类移出。允许随产品更新操作步骤/布局前提，保留有效业务断言；权限、幂等、隐私、恢复退出旧测试前要有替代覆盖。禁止 skip、放宽断言、改报告换通过。物理删除逐项处理路由、别名和消费者；本次保留旧文件/注册库存保护。纯记录后继不要求再生成业务候选或全套复审，原 FAIL/NOT_RUN 与历史 tested_head 不改写。
 
 ## 按风险选择已有验证入口
+
+| 本次改动 | 优先复现的场景与入口 |
+| --- | --- |
+| 首次 401、会话到期、扫码页请求次数 | [会话恢复](../../tests/workbench-desktop-session-auth.browser.test.mts)固定平面扫码，等待面板就绪，核对一次跳转和零业务重放。另由 [Windows 工牌交互](../../tests/workbench-desktop-session.browser.test.mts)核对图形降级后的新扫码请求。 |
+| 侧栏、列表吸顶、空结果 | [看板与列表](../../tests/pc-admin-card12.browser.test.mts)先确认侧栏实际状态和可滚动距离，再验证滚动前后位置。无匹配时只留一个空状态，读失败仍有重试入口。 |
+| 会话高度、输入区、主题与权限 | 对照[布局核验](../ui/design-system.md#布局与交互走查)，按差异选[收件箱](../../tests/conversation-inbox.browser.test.mts)、[四种编辑器状态](../../tests/wbint-t22-conversations.browser.test.mts)或[主题权限与回执](../../tests/conversation-inbox.integration.test.mts)。 |
+
+只选受影响的行。定位测试失败时，先区分产品缺陷、测试前提变化和环境差异。举例来说，展开分组后恢复按钮仍在移动，应等动效结束并确认真实命中，保留单次点击和恢复结果断言。见[恢复工单](../../tests/t10-cancel.browser.test.mts)。
 
 异步测试以可观察的业务事件同步。比较同义请求时固定测试时钟，投递用数据库记录的到期时刻并核对尝试次数，跨标签截图前确认目标页可见。多次重跑通过只说明当次结果。见[本次复盘](../retrospectives/2026-12-17.md#回归与性能)。
 
