@@ -2,7 +2,7 @@
 
 返回 [导航](../README.md) · [路径索引](../endpoint-index.md) · [公共约定](../conventions.md)
 
-2026-10-17 会话增量：[联系人收件箱、相关主题与显式聊天投影](conversation-inbox.md)使用独立默认关闭开关；本页原默认接口与历史验证记录保持原合同。
+当前联系人收件箱按[手工主题](conversation-inbox.md#连续消息和团队主题)连续阅读，按[团队接待](conversation-inbox.md#团队接管)核验回复与内部备注。下文保留原服务会话的指派、转派、释放和取消接管请求等接口。它们不再是联系人收件箱的操作入口，工单转派仍按[工单合同](tickets.md)执行。
 
 宿主：W。调用方：[正式PC会话](../../../app/pc-admin/src/features/conversations/ConversationInbox.tsx)。实现：[HTTP 路由](../../../app/server/src/p2-006-workbench-http.mts)、[query](../../../app/server/src/p2-006-workbench-query.mts)、[command facade](../../../app/server/src/p2-006-workbench-command-facade.mts)、[授权](../../../app/server/src/p2-006-workbench-authorization.mts)。工厂使用enabled参数；持久政策Flag为默认false的 `HUMAN_WORKBENCH_V2_ENABLED`，获授权G1装配显式enabled:true。消息外发还受通信/实际sender授权和开关约束。
 
@@ -134,15 +134,15 @@ P2-G1 的现有 bootstrap / migrateCurrentBaseline 不自动安装 061。其组�
 
 ## 会话全局计数与等待起点（卡 25A）
 
-`GET /api/workbench/conversations/summary`：宿主 W，本地只读实现，调用方为后续 25B。沿现有 `workbenchConversationsEnabled=false` 和 `workbenchConversationInboxEnabled=false` 的默认关闭约束，内部认证、guard、当前会话有效性、Principal/角色/团队与对象 READ 的最终快照均复用[联系人收件箱](conversation-inbox.md)。不接受任何 query/body，不需要 CSRF、Idempotency-Key 或 If-Match；未知/重复参数 400，非 GET 404，未认证 401、无内部读取权限 403、关闭 503。成功 200，`Cache-Control: no-store`。
+`GET /api/workbench/conversations/summary`：宿主 W，本地只读实现，供侧栏和会话标题使用。沿现有 `workbenchConversationsEnabled=false` 和 `workbenchConversationInboxEnabled=false` 的默认关闭约束，内部认证、guard、当前会话有效性、Principal/角色/团队与对象 READ 的最终快照均复用[联系人收件箱](conversation-inbox.md)。不接受任何 query/body，不需要 CSRF、Idempotency-Key 或 If-Match；未知/重复参数 400，非 GET 404，未认证 401、无内部读取权限 403、关闭 503。成功 200，`Cache-Control: no-store`。
 
-成功响应三个必需只读字段：`unassigned_contact_count:number` 为可见范围内至少有一个未结束且无人接待 Session 的联系人数；`my_unread_count:number` 为当前 Principal 在全部可见未结束 Session 上的现有 unread_count 之和；`as_of:LocalDateTime` 为北京时间精确到秒的计算时刻。数字非负，空集合为 0。两个计数分别严格等于无其它筛选的 `state=unassigned` 完整翻页人数和 `state=open` 完整翻页未读之和；OPEN/WAITING_USER 均纳入，ENDED 排除。只数仍在保留期内的 EXTERNAL/INTERNAL Item，按当前个人 read_cursor 判断，RESTRICTED 仍不计未读。筛选、搜索、队列和 limit 不改变 summary。
+成功响应三个必需只读字段：`unassigned_contact_count:number` 为可见范围内至少有一段未结束且未接待沟通的去重联系人数，接待状态按[当前主题](conversation-inbox.md#团队接管)判定；`my_unread_count:number` 为当前 Principal 在全部可见未结束 Session 上的现有 unread_count 之和；`as_of:LocalDateTime` 为北京时间精确到秒的计算时刻。数字非负，空集合为 0。两个计数分别严格等于无其它筛选的 `state=unassigned` 完整翻页人数和 `state=open` 完整翻页未读之和；OPEN/WAITING_USER 均纳入，ENDED 排除。只数超过本人原会话阅读位置、仍在保留期内且来源可见、正文非空的 EXTERNAL / INTERNAL 条目。纯投递状态、空白事件和 RESTRICTED 不计入。筛选、搜索、队列和 limit 不改变 summary。
 
 ```json
 {"unassigned_contact_count":3,"my_unread_count":12,"as_of":"2026-11-05 09:00:00"}
 ```
 
-收件箱条目及 `?view=chat` / related entry 新增可选只读 `waiting_since:LocalDateTime|null`，仅显式 `include_waiting_since=true` 返回：未结束且 UNASSIGNED 时取最近一次 `assignment.released_at`，从未领取/无 assignment 行则取 `session.started_at`；ASSIGNED/ENDED 为 null。参数缺省或 false 保持旧响应键集合；只接受 true/false，空值、其它值和重复参数 400。该选项只控制投影字段，不参与筛选、排序或游标身份。普通 workspace、Items、Delivery 和 summary 均不接受它。联系人条目取**完整可见范围**该联系人所有待接待 Session 中最早的值，与筛选和页面 anchor 无关。`matching_topic_count` 等原字段仍按筛选聚合；不要据 anchor 或最后消息时间重算等待。
+收件箱条目及 `?view=chat` / related entry 新增可选只读 `waiting_since:LocalDateTime|null`，仅显式 `include_waiting_since=true` 返回：已结束或已接待的会话为 null。其余会话以最近释放时间为起点，未释放过则用会话开始时间。存在当前手工分界时，取这个起点和分界创建时间中较晚者。无分界时原窗口的有效指派仍算已接待。参数缺省或 false 保持旧响应键集合；只接受 true/false，空值、其它值和重复参数 400。该选项只控制投影字段，不参与筛选、排序或游标身份。普通 workspace、Items、Delivery 和 summary 均不接受它。联系人条目取**完整可见范围**该联系人所有待接待 Session 中最早的值，与筛选和页面 anchor 无关。`matching_topic_count` 等原字段仍按筛选聚合；不要据 anchor 或最后消息时间重算等待。
 
 数据聚合为单条 SQL，无按联系人查询；同原收件箱为只读事务、2000 ms statement_timeout、固定身份预检。没有新身份、目标或个人信息字段。沿既有 realtime 家族失效重读，25B 可用 conversation-inbox family 承载 summary、每分钟只本地更新等待显示。旧 Session 自动结束缺少其自身事件的补齐按停止线另待确认，不能宣称全部七类推送已闭合。
 

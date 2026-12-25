@@ -17,7 +17,7 @@
 
 | 任务 | 权威入口 |
 | --- | --- |
-| 业务、接口或写票 | [领域与合同](domain.md) · [架构基线](../architecture_baseline_status.md) · [工作台 API](../api/README.md) |
+| 业务、接口或写票 | [统一语言](../../CONTEXT.md) · [旧称与现行含义](../domain-modeling/README.md#已退役的说法) · [领域与合同](domain.md) · [架构基线](../architecture_baseline_status.md) · [工作台 API](../api/README.md) |
 | Issue 发布、领取和收口 | [任务状态与依赖](issue-tracker.md) · [标签](triage-labels.md) |
 | 代码、Schema、跨层装配、集成或资源 | [开发边界与交付](development.md) · [TypeScript 约定](../../adr/0026_typescript_strict_incremental_migration.md) |
 | PC 界面与桌面宿主 | [布局、排版、闪动与提示残留](../ui/design-system.md#布局与交互走查) · [登录、安装与设备验证](desktop-login.md) |

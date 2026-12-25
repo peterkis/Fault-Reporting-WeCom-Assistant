@@ -40,7 +40,7 @@ source_label提供统一来源显示，source_group提供管理员登记群名�
 
 沿 [ADR-0055](../../../adr/0055_workbench_closure_kind_projection.md)，第一、二列 closure=null；第三列包含 kind、source、reason_code、reason_label、reason_note、ended_by_display_name、ended_at、duplicate_of、can_restore。RESOLVED/COMPLETED 为 COMPLETED，DISMISSED 为 DISMISSED（Ticket 与 Intake 共用，[ADR-0058](../../../adr/0058_completion_and_dismissal_language.md)）。除 kind/can_restore 外均可按合同为 null；时间采用相同北京时间 LocalDateTime。
 
-原因只读已有事实；纯空白内部说明或人员名投影为 null，原记录不改。reason_note 仅在当前账号原可读时给出，Intake 的任意自由文本不外扩。人工 Intake 用匹配 Review.resolved_at；自动后续分类仅记录旧输入时间、无法证明实际关闭时刻时 ended_at=null，不能用 updated_at 推断；严格证明初始创建即 DISMISSED（原 IGNORED）时用该创建事实的 created_at。duplicate_of 当前无原单事实为 null；DISMISSED 无恢复，can_restore=false，完成 Ticket 的原 reopen 权限独立判断。
+原因只读已有事实；纯空白内部说明或人员名投影为 null，原记录不改。reason_note 仅在当前账号原可读时给出，Intake 的任意自由文本不外扩。人工 Intake 用匹配 Review.resolved_at；自动后续分类仅记录旧输入时间、无法证明实际关闭时刻时 ended_at=null，不能用 updated_at 推断；严格证明初始创建即 DISMISSED（原 IGNORED）时用该创建事实的 created_at。有可见原单引用时 `duplicate_of` 展示原单编号，否则为 null。`can_restore` 的解释取决于真实状态。对 `DISMISSED` 表示能否依据有效关闭记录执行[恢复](closure.md)，对 `RESOLVED`、`COMPLETED` 工单则按重开权限判定。执行时仍按对应动作复核权限。
 
 group_counts 使用当前获权完整匹配集合，分页前计算；不能以 items.length 替代。最终同一 SQL 同时保留原身份/角色/会话/对象 READ 终检，并复核当前有序页、排序键及 limit+1 后续页标志；等待期间新增/移出匹配事项或排序边界变化时返回 `409 P2_016_VERSION_CONFLICT`，不返回混合快照，调用方刷新重读。默认没有 include_* / closure_groups 兼容参数；当前严格解析与后端同批更新。卡27B 实现前端分组，移除 cancelled 参数值；旧值请求返回400。
 

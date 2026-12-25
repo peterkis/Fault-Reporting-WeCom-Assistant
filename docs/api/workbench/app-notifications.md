@@ -1,6 +1,14 @@
 # 医小修 App 原来源轮次通知（WBINT-T25）
 
-2026-10-20 前向调整见 [ADR-0034](../../../adr/0034_mvp_notifications_and_application_members.md)。human-v1 使用 `FIRST_HANDLING`（首次实际接单或开始）与 `STAFF_COMPLETED`，派单、转派、等待不通知。063 为原 Web Request 追加不可改投的应用收件绑定；新 `VERIFIED_APP_OPENID` 模式不依赖逐人名单或当前 OAuth 会话定位通知。发送前在事务外核验当前应用成员，随后保留原来源、绑定、物理留存和等待后终检。原生应用身份直接作为应用收件人，不能当作原始 userid 再转换。个人卡片没有顶部渠道来源，已受理标题为“工程师正在处理你的工单”。下文 T25 保留为原兼容模式合同和历史证据；新 H5 接口见[接入说明](../../../app/h5/README.md)。
+## 补充提醒与轮次通知
+
+人工首版按[轮次通知](../../../adr/0034_mvp_notifications_and_application_members.md)区分 `FIRST_HANDLING`（本轮首次实际接单或开始）和 `STAFF_COMPLETED`（员工完工）。派单、转派和等待不属于这两个节点。
+
+H5 另有[补充提醒与补充到达通知](../../../adr/0067_field_acceptance_supplement_notifications.md)。开启相应能力时，员工确认等待补充后提醒原报修人，本人提交补充后按每份材料提醒提交时的处理人。两向均要求当前处理人是经该应用核实的有效成员。内部原因和补充原文不随提醒发出，处理人变化不转投。等待厂商不适用。启用及回退见[运行手册](../../runbooks/human-workbench-runtime.md#h5-补充通知与试点范围)。
+
+## 原来源绑定与历史范围
+
+2026-10-20 前向调整见 [ADR-0034](../../../adr/0034_mvp_notifications_and_application_members.md)。063 为原 Web Request 追加不可改投的应用收件绑定；新 `VERIFIED_APP_OPENID` 模式不依赖逐人名单或当前 OAuth 会话定位通知。发送前在事务外核验当前应用成员，随后保留原来源、绑定、物理留存和等待后终检。原生应用身份直接作为应用收件人，不能当作原始 userid 再转换。个人卡片没有顶部渠道来源，已受理标题为“工程师正在处理你的工单”。下文 T25 保留为原兼容模式合同和历史证据；新 H5 接口见[接入说明](../../../app/h5/README.md)。
 
 已实现、默认关闭；仅本地隔离合成验证。实际实现和各被测祖先见 [T25 执行记录](../../../plans/admin-workbench-integration/execution/t25.md)。没有真实送达或现场批准。
 

@@ -1,12 +1,12 @@
-# Domain Docs
+# 领域语言与合同
 
 本仓库使用单一词汇入口和一套ADR目录。逻辑上有多个业务上下文，运行与代码仍为模块化单体；本次不因这些逻辑边界创建多套词汇或事实源。
 
 ## 探索与写票前读取
 
-- [CONTEXT.md](../../CONTEXT.md)：实际统一语言入口，等同这些技能所称的根 GLOSSARY；使用定义和Avoid约束。
+- [CONTEXT.md](../../CONTEXT.md) 是本项目的根词汇表。写需求、界面文案和审查意见时，沿用中文主词及英文对照。遇到同名异义的“接管”“恢复”“会话”，先写明业务对象。
 - [AGENTS.md](../../AGENTS.md)、[README](../../README.md)、[架构基线](../architecture_baseline_status.md)和根目录 adr/ 中与任务相关的 Accepted ADR。
-- [领域设计导航](../domain-modeling/README.md)：目标设计与当前实现的区别。
+- [领域导航](../domain-modeling/README.md)列出现行合同、退役用语和[边界场景](../domain-modeling/README.md#用场景核对边界)。旧资料中的当前状态只对应原日期。
 - 涉及会话身份、投影/重建、回放、通信、控制、受理编排或工单命令时，必须读 [Conversation Center 变更前置](../domain-modeling/conversation-context-reference.md)及它指向的契约文档。
 - 人工工作台任务另读 [已确认实施计划](../../plans/admin-workbench-integration/README.md)、来源工作包与验收组；实际HTTP以 [接口导航](../api/README.md)及真实handler/Schema为准。
 

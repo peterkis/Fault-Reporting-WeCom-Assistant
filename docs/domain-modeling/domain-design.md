@@ -1,5 +1,7 @@
 # 医院故障报修平台：领域与分层设计
 
+> **已退役为历史提案。** 下文保留 2026-09-22 的设计假设，不再作为实施或验收入口。术语与动作按[当前领域导航](README.md)核对，特别是[完成与关闭](../../adr/0058_completion_and_dismissal_language.md)、[补充通知](../../adr/0067_field_acceptance_supplement_notifications.md)和[团队接待](../../adr/0070_shared_topic_reception.md)。
+
 日期：2026-09-22。状态：PROPOSED，供业务与架构定稿。依据当前仓库及本次用户需求形成；术语见 [CONTEXT.md](../../CONTEXT.md)，现状证据见 [探索记录](exploration.md)。本文的新模块名、命令和事件是目标契约草案，不代表现有 API。
 
 2026-09-22 用户后续明确了按报修来源发送的通知策略，见 [ADR-0023](../../adr/0023_origin_based_notification_routing.md)。该项已作为业务设计决定记录，其余未定细节仍保持提案状态。

@@ -1,5 +1,7 @@
 # 联系人收件箱与聊天投影
 
+**阅读和操作使用不同范围。** [联系人分页](#联系人分页)和[相关窗口](#相关主题与窗口)中的 `matching_topic_count`、`topic_ref` 描述原服务范围。[连续消息](#连续消息和团队主题)的 `topic` 选择阅读段落。[团队接管](#团队接管)的 `team_topic` 核对当前手工主题。三者不能互换。接待权、发送权和拆分权分别核验。
+
 本次增量复用 `/workbench/app/conversations`、原 Session 命令、Communication/Outbox/Delivery、个人 Cursor 和唯一 Realtime controller。宿主 W，认证、CSRF、当前授权和时间约定沿[公共约定](../conventions.md)。本地实现的实际验证见[执行记录](../../../plans/admin-workbench-integration/execution/conversation-inbox-v1.md)。所有示例只使用合成资料。
 
 ## 开关与兼容
@@ -14,7 +16,7 @@
 
 | 参数 | 合同 |
 | --- | --- |
-| state | 默认 open；open/mine/unassigned/waiting_human/waiting_user/failed_delivery/ended。ended 只包含已结束对象，其他队列排除 ENDED；waiting_human 包含待接待或已请求人工的对象 |
+| state | 默认 open；open/mine/unassigned/waiting_human/waiting_user/failed_delivery/ended。ended 只包含已结束对象，其他队列排除 ENDED；当前收件箱的 waiting_human 和 unassigned 均按尚未接待筛选，mine 按接待人或适用的原指派人判断 |
 | source | all（默认）/group/direct；按原始来源筛选，可靠群转私聊仍为 group |
 | q | trim 后最多128 Unicode字符；只搜索姓名、主题和当前获权工单号；SQL 参数化，`%`/`_` 按字面匹配 |
 | source_group_ref | 现有64位小写十六进制安全群引用；从获权来源标签取得，不接受原始群ID |
@@ -22,13 +24,13 @@
 | limit | 默认30，1–100 |
 | include_waiting_since | 可选 true/false，默认 false。只有 true 增加只读 nullable waiting_since；不改变筛选、排序或游标身份，缺省/false 保持旧响应键集合 |
 
-响应 `{items,next_cursor}`。每项包含 `contact_ref`、姓名、核实部门或 null、定位 Session、当前筛选内的主题数/本人未读、最新安全文字摘要、活动时间、原始来源标签、责任摘要与投递异常。来源标签最多8个，额外数量单列。只有未过保留期且当前获权的真实 Session 进入筛选和聚合。可靠 Journey 的群/私聊窗口只计一个主题；不能证明关联的 Session 各自计数。
+响应 `{items,next_cursor}`。每项包含 `contact_ref`、姓名、核实部门或 null、定位 Session、当前筛选内的原服务范围数和本人未读数、最新安全文字摘要、活动时间、原始来源标签、责任摘要与投递异常。来源标签最多8个，额外数量单列。只有未过保留期且当前获权的真实 Session 进入筛选和聚合。`matching_topic_count` 中有可靠 Journey 关联的群聊和私聊窗口合计一次，无法证明关联的 Session 分别计数。这个数字不代表手工主题数。
 
 联系人身份为受保护的 provider/account/participant 元组。`contact_ref` 使用已有密钥和专用用途前缀生成 HMAC；`topic_ref` 另有用途前缀。两者不包含可解码身份，不复用内部 reporter hash。响应不输出渠道账号、用户ID、群ID或私有身份元组。列表不继承旧页面200个 Session 的上限。先授权、保留期、筛选与联系人聚合，再 keyset 分页；摘要、本人 Cursor 与投递异常按联系人页批量读取。
 
 联系人 `unread_count` 和侧栏 `my_unread_count` 只统计超过本人原会话游标、当前聊天中能读到正文的 EXTERNAL / INTERNAL 条目。纯投递状态、空白占位和已失效的通信来源不计数。接待事件有可展示文案时仍计入。切换到其他联系人不会自动清零，页面按前台实际阅读更新。侧栏汇总所有未结束会话，列表按当前筛选聚合。详见 [ADR-0054](../../../adr/0054_conversation_inbox_counts_and_waiting_since.md)。
 
-游标绑定主体、认证会话、角色/团队范围、全部筛选与安全 Session 锚点。锚点失权、排序时间/定位 Session 变化、筛选或授权范围变化返回400 `WORKBENCH_CURSOR_INVALID`；客户端从最新页重读，保留当前明确 Session 选择。读取事务的最终快照同时核验当前认证、角色/团队、锚点与返回材料。不得把聚合数或聚合责任解释为可写权限。新收件箱启用时，竞争接管导致TAKEOVER失效但仍有当前READ的请求返回409，重读真实负责人；真正失权仍沿原404/403清理。旧默认路径的关闭状态和响应保持原合同。
+游标绑定主体、认证会话、角色/团队范围、全部筛选与安全 Session 锚点。锚点失权、排序时间/定位 Session 变化、筛选或授权范围变化返回400 `WORKBENCH_CURSOR_INVALID`；客户端从最新页重读，重新核实联系人和当前阅读范围。读取事务的最终快照同时核验当前认证、角色/团队、锚点与返回材料。不得把聚合数或聚合责任解释为可写权限。新收件箱启用时，竞争接管导致TAKEOVER失效但仍有当前READ的请求返回409，重读当前主题接待状态与本人权限；真正失权仍沿原404/403清理。旧默认路径的关闭状态和响应保持原合同。
 
 ## 相关主题与窗口
 
