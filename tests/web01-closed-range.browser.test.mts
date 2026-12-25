@@ -1,4 +1,4 @@
-import {clickWorkbenchControl,typeWorkbenchDates} from './helpers/heroui-workbench-controls.mjs';
+import {clickWorkbenchControl,openWorkbenchDates,typeWorkbenchDates} from './helpers/heroui-workbench-controls.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdir,writeFile} from 'node:fs/promises';
@@ -62,7 +62,7 @@ test('formal board applies a selected date range, preserves it across view, scop
     browser=await launchSystemBrowser({url:f.origin+'/workbench/app/?scope=team',width:1920,height:1080,cookies:[{name:cookieHeader.slice(0,separator),value:cookieHeader.slice(separator+1),url:f.origin+'/',httpOnly:true,secure:f.origin.startsWith('https:'),sameSite:'Lax'}]});assert.ok(browser);
     const handledBoardCount=(count:number)=>`${boardColumnReady('handled')}&&document.querySelectorAll('.board-column.handled .ticket-card[data-item-id]').length===${count}`;
     const handledListReady=`!document.querySelector('.list-group[aria-label="已处理"] [data-loading-status]')&&document.querySelectorAll('.list-group[aria-label="已处理"] tr.ds-work-row[data-item-id]').length===3`;
-    await browser.waitFor('Boolean(document.querySelector(".processed-date-picker"))&&'+handledBoardCount(1));
+    await browser.waitFor(handledBoardCount(1));
     // Card 10 defaults to oldest-first; this date-boundary assertion retains its explicit newest-first sequence.
     await clickWorkbenchControl(browser,'.board-column.handled .ds-column-sort');
     await clickWorkbenchControl(browser,'[data-key=newest]');
@@ -84,8 +84,8 @@ test('formal board applies a selected date range, preserves it across view, scop
     await browser.evaluate('[...document.querySelectorAll(".view-tabs button")].find(button=>button.textContent.includes("列表")).click()');
     await browser.waitFor('new URLSearchParams(location.search).get("view")==="list"&&'+handledListReady);
     const priorDocument=await browser.evaluate('performance.timeOrigin');assert.equal(typeof priorDocument,'number');await browser.command('Page.reload');
-    await browser.waitFor(`performance.timeOrigin!==${JSON.stringify(priorDocument)}&&Boolean(document.querySelector('.processed-date-picker'))`);
-    await clickWorkbenchControl(browser,'.ds-toolbar-filters>summary');
+    await browser.waitFor(`performance.timeOrigin!==${JSON.stringify(priorDocument)}&&${handledListReady}`);
+    await openWorkbenchDates(browser);
     await browser.waitFor(`performance.timeOrigin!==${JSON.stringify(priorDocument)}&&document.querySelector('.processed-date-picker')?.innerText.includes('2024')&&new URLSearchParams(location.search).get('handled_from')==='2024-02-29'&&${handledListReady}`);
     await browser.waitFor('document.querySelector("[data-action=related-scope]")?.getAttribute("aria-disabled")==="false"');await clickWorkbenchControl(browser,'[data-action=related-scope]');
     await browser.waitFor('new URLSearchParams(location.search).get("scope")==="related"&&document.querySelector(".scope-tabs [data-action=related-scope]").getAttribute("aria-pressed")==="true"');

@@ -270,8 +270,20 @@ export async function openWorkbenchDialog(browser:Pick<Browser,'evaluate'|'waitF
   await browser.waitFor(`document.querySelector(${JSON.stringify(selector)})?.checkVisibility()===true`);
 }
 
+export async function openWorkbenchDates(browser:Browser){
+  const trigger='[data-action=open-handled-date-filter]';
+  await browser.waitFor(`document.querySelector('${trigger}:not([aria-disabled=true])')?.checkVisibility()===true`);
+  if(!await browser.evaluate(`document.querySelector('${trigger}').closest('details').open`))await clickWorkbenchControl(browser,trigger);
+  // The native disclosure opens before React mounts both ends of the date range.
+  await browser.waitFor(`(()=>{
+    const inputs=document.querySelectorAll('.processed-date-picker [data-slot=date-input-group-input]');
+    return inputs.length===2&&[...inputs].every(input=>['year','month','day'].every(part=>
+      input.querySelector('[data-type='+part+']')?.checkVisibility()===true));
+  })()`);
+}
+
 export async function typeWorkbenchDates(browser:Browser,start:string,end:string){
-  if(await browser.evaluate("Boolean(document.querySelector('.processed-date-picker')?.closest('details.ds-toolbar-filters:not([open])'))"))await clickWorkbenchControl(browser,'.ds-toolbar-filters>summary');
+  await openWorkbenchDates(browser);
   for(const [index,date] of [start,end].entries()){
     const pieces=date.split('-');assert.equal(pieces.length,3);
     for(const [part,value] of [['year',pieces[0]],['month',pieces[1]],['day',pieces[2]]]){

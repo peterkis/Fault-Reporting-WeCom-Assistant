@@ -5,6 +5,8 @@
 small {font-size:var(--fs-xs);}
 .workspace.ds-page {width: 100%; max-width: var(--page-max); margin: 0; padding: 0 var(--page-pad-x) var(--space-12);}
 .workspace.ds-page.team-workbench {max-width: none;}
+/* Moving cards can briefly overflow the viewport. Keep all three column widths stable. */
+html:has(.team-workbench > .board) {scrollbar-gutter: stable;}
 .ds-page>.ds-page-content {margin-top: var(--space-4);}
 .ds-page .ds-column-footer {display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-2) 0; color: var(--text-secondary); font-size: var(--fs-xs);}
 .ds-page .range-bar {margin: var(--space-4) 0 0; padding: 0; font-size: var(--fs-xs);}

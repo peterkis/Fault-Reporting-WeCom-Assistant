@@ -6,7 +6,7 @@ import {join,isAbsolute} from 'node:path';
 import {tmpdir} from 'node:os';
 import {withT41RiskFixture,object} from './helpers/t41-search-risk-fixture.mjs';
 import {launchSystemBrowser,closeBrowserTestResources} from './helpers/p2-006-browser-harness.mjs';
-import {clickWorkbenchControl,chooseWorkbenchSelect} from './helpers/heroui-workbench-controls.mjs';
+import {clickWorkbenchControl,chooseWorkbenchSelect,openWorkbenchDates} from './helpers/heroui-workbench-controls.mjs';
 type Browser=NonNullable<Awaited<ReturnType<typeof launchSystemBrowser>>>;
 async function input(browser:Browser,value:string){
  await browser.evaluate('(()=>{const input=document.querySelector("form[aria-label=\\"搜索全部获权事项\\"] input[name=q]");Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(input,'+JSON.stringify(value)+');input.dispatchEvent(new Event("input",{bubbles:true}));})()');
@@ -76,8 +76,9 @@ test('HeroUI search selectors keep multiple filters and a chosen or typed source
    await browser.evaluate("document.querySelector('.workbench-search').requestSubmit()");
    await browser.waitFor('new URLSearchParams(location.search).get("source_group_ref")==='+JSON.stringify(known));
    // Card 27B B5 retains the shared date controller in the committed search view.
-   await browser.waitFor("Boolean(document.querySelector('.processed-date-picker'))&&document.querySelector('.workbench-search')?.getAttribute('aria-busy')==='false'");
-   assert.equal(await browser.evaluate("Boolean(document.querySelector('.processed-date-picker'))"),true,'search retains the supported shared date controller');
+   await browser.waitFor("document.querySelector('.workbench-search')?.getAttribute('aria-busy')==='false'");
+   await openWorkbenchDates(browser);
+   assert.equal(await browser.evaluate("document.querySelector('.processed-date-picker')?.checkVisibility()"),true,'search retains the supported shared date controller');
    assert.equal(await browser.evaluate("new URLSearchParams(location.search).get('range')"),'all');
    assert.equal(await browser.evaluate("new URLSearchParams(location.search).get('column')"),'pending');
    assert.deepEqual(await browser.evaluate('globalThis.__heroSearchWrites'),[]);
