@@ -17,6 +17,31 @@ import {waitForAnimationsSettled} from './helpers/browser-animations.mjs';
 
 const handledListLoaded="!document.querySelector('.list-group[aria-label=已处理] [data-loading-status]')";
 
+test('Wide team board and list fill main while staff settings retain the page cap',{timeout:120000},()=>withT42BoardBrowser(async(f,b)=>{
+ const checkWidth=async(selector:string)=>{
+  const sizes=await b.evaluate(`(()=>{
+   const width=s=>document.querySelector(s).getBoundingClientRect().width;
+   return {main:width('main'),page:width('.workspace.ds-page'),toolbar:width('.ds-board-toolbar'),content:width(${JSON.stringify(selector)})};
+  })()`) as Record<'main'|'page'|'toolbar'|'content',number>;
+  assert.ok(sizes.main>1440,'exercise the wide layout');
+  assert.equal(sizes.page,sizes.main,selector);
+  assert.equal(sizes.toolbar,sizes.main-64,'keep 32px on each side');
+  assert.equal(sizes.content,sizes.toolbar,selector);
+ };
+ await b.waitFor(boardColumnsReady);
+ await checkWidth('.board');
+ await clickWorkbenchControl(b,'.view-tabs button[aria-pressed=false]');
+ await b.waitFor("Boolean(document.querySelector('.ds-work-table .ds-work-row'))");
+ await checkWidth('.ds-work-table-wrap');
+ await clickWorkbenchControl(b,'.topbar [aria-label=收起侧栏]');
+ await b.waitFor("Boolean(document.querySelector('.app.sidebar-collapsed'))");
+ await waitForAnimationsSettled(b,'.sidebar');
+ await checkWidth('.ds-work-table-wrap');
+ await b.command('Page.navigate',{url:f.origin+'/workbench/app/settings/staff'});
+ await b.waitFor("Boolean(document.querySelector('.staff-settings'))");
+ assert.equal(await b.evaluate("document.querySelector('.staff-settings').getBoundingClientRect().width"),1440);
+},{width:1920,search:true}));
+
 test('Card 28 single table preserves read actions, grouped preferences and one-line search across Windows widths',{timeout:240000},()=>withWeb01Fixture(async(f:T11Fixture)=>{
  const ids=await seedCard28Board(f),directory=process.env.CARD28_EVIDENCE_DIR??await mkdtemp(join(tmpdir(),'card28-list-'));await mkdir(directory,{recursive:true});
  const metrics:Record<string,unknown>={},screenshots:unknown[]=[],writes:string[]=[];
