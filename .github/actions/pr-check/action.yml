@@ -50,10 +50,14 @@ runs:
     run: |
       set -euo pipefail
       if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
-        sudo apt-get update
-        sudo apt-get install -y --no-install-recommends ffmpeg
+        # Bound slow mirrors without interrupting dpkg during installation.
+        sudo timeout --kill-after=10s 90s apt-get update
+        sudo timeout --kill-after=10s 120s apt-get install -y --download-only --no-install-recommends ffmpeg
+        sudo apt-get install -y --no-download --no-install-recommends ffmpeg
       fi
-      printf 'H5_MEDIA_FFMPEG=%s\nH5_MEDIA_FFPROBE=%s\n' "$(command -v ffmpeg)" "$(command -v ffprobe)" >> "$GITHUB_ENV"
+      FFMPEG="$(command -v ffmpeg)"
+      FFPROBE="$(command -v ffprobe)"
+      printf 'H5_MEDIA_FFMPEG=%s\nH5_MEDIA_FFPROBE=%s\n' "$FFMPEG" "$FFPROBE" >> "$GITHUB_ENV"
   - name: One application build and strict gates
     shell: bash
     run: |

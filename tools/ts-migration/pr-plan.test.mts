@@ -4,7 +4,7 @@ import {execFileSync,spawnSync} from 'node:child_process';
 import {mkdtempSync,readFileSync,rmSync,writeFileSync,mkdirSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {databaseShards,diff,isWindowsDesktopGraphics,parseDiff,parsePolicy,planChanges,prExecution} from './pr-plan.mjs';
+import {databaseMatrix,databaseShards,diff,isWindowsDesktopGraphics,parseDiff,parsePolicy,planChanges,prExecution} from './pr-plan.mjs';
 import {isWindowsDesktopEntry,loadRoutes} from './routing.mjs';
 import {sourceRoot,record} from './common.mjs';
 
@@ -371,6 +371,19 @@ test('PR shards cover the Linux union and tools exactly once and reject stale ma
   for(const invalid of ['','0-of-4','5-of-4','1-of-2','1-of-1'])assert.throws(()=>prExecution(large,invalid),/PR_SHARD_INVALID/u);
   assert.deepEqual(databaseShards({...large,lane:'no-database'}),[1]);
 });
+test('PR matrix prepares media only on the actual consumer and keeps policy tooling on shard one',()=>{
+  const p=plan('tools/ts-migration/pr-plan.mts','tests/yxx-h5-media.test.mts');
+  const media=p.selection.entries.find(e=>e.path==='tests/yxx-h5-media.test.mts');
+  assert.ok(media?.requires_ffmpeg&&p.requirements.pyyaml);
+  const browsers=routes.entries.filter(e=>e.requires_browser&&!isWindowsDesktopEntry(e.path)&&!e.requires_ffmpeg&&!e.requires_pyyaml).slice(0,32);
+  assert.equal(browsers.length,32);
+  const sample={...p,selection:{...p.selection,entries:[...browsers.slice(0,3),media,...browsers.slice(3)]}};
+  const matrix=databaseMatrix(sample);
+  assert.deepEqual(matrix.filter(s=>s.ffmpeg).map(s=>s.shard),[4]);
+  assert.deepEqual(matrix.filter(s=>s.pyyaml).map(s=>s.shard),[1]);
+  assert.ok(matrix.every(s=>s.browser));
+  assert.deepEqual(databaseMatrix(p).map(s=>s.ffmpeg),[true]);
+});
 test('the actual workflow summary rejects failure, cancellation, skip and missing planned jobs',()=>{
   const workflow=yaml('.github/workflows/types-migration.yml'),jobs=record(workflow.jobs),job=record(jobs['typescript-merge-check']);
   assert.equal(job.if,"${{ always() && github.event_name == 'pull_request' }}");assert.deepEqual(job.needs,['pr-plan','pr-docs','pr-no-database','pr-database','pr-windows']);
@@ -438,14 +451,16 @@ test('resource preparation and builds stay on mutually exclusive actual workflow
   assert.match(String(record(jobs['pr-no-database']).if),/lane == 'no-database'/u);assert.match(String(record(jobs['pr-database']).if),/lane == 'database'/u);
   const database=record(jobs['pr-database']),strategy=record(database.strategy);
   assert.equal(record(record(jobs['pr-plan']).outputs).database_shards,'${{ steps.plan.outputs.database_shards }}');
-  assert.equal(record(strategy.matrix).shard,'${{ fromJSON(needs.pr-plan.outputs.database_shards) }}');
+  assert.equal(record(strategy.matrix).include,'${{ fromJSON(needs.pr-plan.outputs.database_shards) }}');
   assert.equal(strategy['fail-fast'],'false');
   assert.ok(Array.isArray(database.steps));
   const run=database.steps.map(record).find(s=>s.uses==='./.github/actions/pr-check');
   assert.equal(record(run?.with).shard,'${{ matrix.shard }}-of-${{ strategy.job-total }}');
+  for(const resource of ['browser','pyyaml','ffmpeg'])assert.equal(record(run?.with)[resource],'${{ matrix.'+resource+' }}');
   assert.equal(record(record(action.inputs).shard).default,'1-of-1');
   const steps=record(action.runs).steps;assert.ok(Array.isArray(steps));const code=steps.map(s=>String(record(s).run??'')).join('\n');
   assert.ok(code.includes('--shard "$PR_SHARD"'));
+  assert.match(code,/timeout .*90s apt-get update[\s\S]*timeout .*120s apt-get install .*--download-only .*ffmpeg\s+sudo apt-get install .*--no-download .*ffmpeg/u);
   assert.ok(steps.map(record).some(s=>s.with&&String(record(s.with).name).includes('${{ inputs.shard }}-attempt-${{ github.run_attempt }}')));
   for(const input of Object.values(record(action.inputs)))assert.equal(typeof record(input).description,'string','GitHub requires descriptions for every composite action input');
   assert.equal([...code.matchAll(/npm run migration:build/gu)].length,1);assert.doesNotMatch(code,/run-tests\.mjs|--require-ready/u);assert.match(code,/pr-plan\.mjs.*--run/u);assert.match(code,/verify-artifact\.mjs/u);
