@@ -6,7 +6,6 @@ import {DiagnosticCopy} from '../../app/DiagnosticCopy';
 import {copiedReadDiagnostics} from '../../app/read-state-diagnostics';
 import {ConversationRowsLoading} from './ConversationLoading';
 import './conversations.css';
-import {SegmentedControl} from '../../design/components/SegmentedControl/SegmentedControl';
 import {Split} from '../../design/components/Split/Split';
 import {AssociatedItem} from './ConversationAssociatedItem';
 import {Avatar} from '../../design/components/Avatar/Avatar';
@@ -28,7 +27,7 @@ import {EmptyState} from '../../design/components/EmptyState/EmptyState';
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {useParams,useSearchParams} from 'react-router';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
-import {MessageSquare,ArrowLeft,Paperclip,LockKeyhole,CheckCheck,Clock,TriangleAlert,CircleHelp,Scissors,PanelRightOpen,X} from 'lucide-react';
+import {MessageSquare,ArrowLeft,Reply,Paperclip,LockKeyhole,CheckCheck,Clock,TriangleAlert,CircleHelp,Scissors,PanelRightOpen,X} from 'lucide-react';
 import {formatListTime,formatWaitingTime,observeVisibleMinute,shanghaiDays} from '../../design/format-time';
 import {ApiError} from '../../api/client';
 import type {Principal} from '../../api/client';
@@ -75,6 +74,17 @@ function TopicPicker({topics,topic,selectTopic}:TopicView){
 function ChatConversation({principal,id,now,onBlockedChange,onContactChange}:{principal:Principal;id:string;now:number;onBlockedChange:(value:boolean)=>void;onContactChange:(value:string|null)=>void}){
   const client=useQueryClient(),[pages,setPages]=useState(1),[tab,setTab]=useState<'messages'|'internal-notes'>('messages'),[showDetails,setShowDetails]=useState(false);
   const [replyBlocked,setReplyBlocked]=useState(false),[noteBlocked,setNoteBlocked]=useState(false),[controlBlocked,setControlBlocked]=useState(false),[receipts,setReceipts]=useState<ConversationMessageResult[]>([]),[newMessages,setNewMessages]=useState(false);
+  const composer=useRef<HTMLDivElement>(null);
+  const focusInput=()=>composer.current?.querySelector<HTMLTextAreaElement>('[role=tabpanel]:not([hidden]) textarea:enabled')?.focus({preventScroll:true});
+  const focusAfterSwitch=useRef(false);
+  function selectPurpose(next:typeof tab){
+    if(next===tab){focusInput();return;}
+    focusAfterSwitch.current=true;
+    setTab(next);
+  }
+  useLayoutEffect(()=>{
+    if(focusAfterSwitch.current){focusAfterSwitch.current=false;focusInput();}
+  },[tab]);
   const scroller=useRef<HTMLDivElement|null>(null),atBottom=useRef(true),anchor=useRef<{id:string;offset:number}|null>(null),initial=useRef(true);
   const latestItem=useRef<string|null>(null);
   const [topic,setTopic]=useState<string|null>(null);
@@ -274,7 +284,15 @@ function ChatConversation({principal,id,now,onBlockedChange,onContactChange}:{pr
     </div>
     {newMessages?<HButton className="inbox-new-messages" onClick={()=>{if(scroller.current)scroller.current.scrollTop=scroller.current.scrollHeight;atBottom.current=true;setNewMessages(false);}} tone="secondary">查看最新消息</HButton>:null}
     <div className="inbox-reception" hidden={!waiting&&!controlBlocked}><p><Clock aria-hidden="true"/><span className="inbox-reception-copy"><strong className="inbox-reception-main"><span className="inbox-reception-name" data-tip={entry.participant_label.replace(/（资料未提供）$/u,'').trim()||'报修人'}>{entry.participant_label.replace(/（资料未提供）$/u,'').trim()||'报修人'}</span><span className="inbox-reception-status">{waitTime?<>已等待 <span className="inbox-wait-duration" data-wait-tone={waitTime.tone}>{waitTime.label}</span>，尚无人接待</>:<>尚无人接待</>}</span></strong><span className="inbox-reception-hint"> · 接管后团队可共同回复</span></span></p><div className="inbox-reception-actions"><ConversationControl entry={entry} principal={principal} onBlockedChange={setControlBlocked} teamTopic={entry.team_topic}/></div></div>
-    <div className="inbox-composer" data-toast-avoid="bottom" data-purpose={tab}>{/* Keep selected state on the native root: the shared Button filters aria-selected. */}<SegmentedControl role="tablist" aria-label="消息用途"><HButton role="tab" ref={element=>{element?.setAttribute('aria-selected',String(tab==='messages'));}} id="conversation-reply-tab" aria-controls="conversation-reply-panel" aria-selected={tab==='messages'} onClick={()=>setTab('messages')} tone="secondary">回复报修人</HButton><HButton role="tab" ref={element=>{element?.setAttribute('aria-selected',String(tab==='internal-notes'));}} id="conversation-note-tab" aria-controls="conversation-note-panel" aria-selected={tab==='internal-notes'} onClick={()=>setTab('internal-notes')} tone="secondary"><LockKeyhole className="inbox-composer-lock" aria-hidden="true"/>内部备注</HButton></SegmentedControl>
+    <div ref={composer} className="inbox-composer" onClick={event=>{if(event.target===event.currentTarget)focusInput();}} data-toast-avoid="bottom" data-purpose={tab}>
+      <div className="inbox-composer-head">
+        {/* The shared Button filters aria-selected, so also set it on the native tab. */}
+        <div role="tablist" aria-label="消息用途">
+          <HButton role="tab" ref={element=>{element?.setAttribute('aria-selected',String(tab==='messages'));}} id="conversation-reply-tab" aria-controls="conversation-reply-panel" aria-selected={tab==='messages'} onClick={()=>selectPurpose('messages')} tone="ghost"><Reply aria-hidden="true"/>回复报修人</HButton>
+          <HButton role="tab" ref={element=>{element?.setAttribute('aria-selected',String(tab==='internal-notes'));}} id="conversation-note-tab" aria-controls="conversation-note-panel" aria-selected={tab==='internal-notes'} onClick={()=>selectPurpose('internal-notes')} tone="ghost"><LockKeyhole className="inbox-composer-lock" aria-hidden="true"/>内部备注</HButton>
+        </div>
+        <span className="inbox-composer-audience">{tab==='internal-notes'?'仅团队可见':'私聊发给'+(entry.participant_label.replace(/（资料未提供）$/u,'').trim()||'报修人')}</span>
+      </div>
       {entry.session.status==='ENDED'?<p className="inbox-ended">历史主题只读。</p>:null}
       <div role="tabpanel" id="conversation-reply-panel" aria-labelledby="conversation-reply-tab" hidden={tab!=='messages'}><ConversationComposer compact receptionVisible={waiting} readOnlyTopic={history||result.isPlaceholderData} teamTopic={entry.team_topic} entry={entry} principal={principal} purpose="messages" onBlockedChange={setReplyBlocked} onCommitted={committed}/></div>
       <div role="tabpanel" id="conversation-note-panel" aria-labelledby="conversation-note-tab" hidden={tab!=='internal-notes'}><ConversationComposer compact receptionVisible={waiting} readOnlyTopic={history||result.isPlaceholderData} teamTopic={entry.team_topic} entry={entry} principal={principal} purpose="internal-notes" onBlockedChange={setNoteBlocked} onCommitted={()=>void result.refetch()}/></div>

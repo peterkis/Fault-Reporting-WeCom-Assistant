@@ -363,7 +363,8 @@ function Workbench({principal,realtime}:{principal:Principal;realtime:RealtimeVi
     // query's own fetching state then keeps read controls locked until settle.
     pendingConditionsRef.current=null;setConditionsTransition(false);
   },[location]);
-  const basePending=useColumn(principal,'pending',range,scope,!searchMode,handledDates),baseActive=useColumn(principal,'active',range,scope,!searchMode,handledDates),baseHandled=useColumn(principal,'handled',range,scope,!searchMode,handledDates);
+  // Only handled rows depend on the date. Keep the other two cursors and query keys stable.
+  const basePending=useColumn(principal,'pending','recent',scope,!searchMode),baseActive=useColumn(principal,'active','recent',scope,!searchMode),baseHandled=useColumn(principal,'handled',range,scope,!searchMode,handledDates);
   const searchedDataByColumn=useMemo<Record<BoardColumn,ColumnQuery['data']>>(()=>{
     if(parsed.error||!searched.data)return {pending:undefined,active:undefined,handled:undefined};
     return {
