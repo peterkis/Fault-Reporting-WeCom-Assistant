@@ -51,7 +51,7 @@ export interface DesktopBridge {
   onState(callback:(state:DesktopState)=>void):()=>void;
   updateContext(context:DesktopContext):Promise<void>;
   setReminders(enabled:boolean):Promise<boolean>;
-  showReminder(reminder:DesktopReminder):Promise<boolean>;
+  showReminder(reminder:DesktopReminder,presentation?:'new-report'):Promise<boolean>;
   clearReminders(epoch:string):Promise<void>;
   onReminderClick(callback:(reminder:DesktopReminder)=>void):()=>void;
   requestLogin():Promise<void>;

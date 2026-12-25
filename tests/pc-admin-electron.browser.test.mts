@@ -99,7 +99,7 @@ test('Windows Electron official fallback uses real staff sessions and formal bun
  const processes:DesktopProcess[]=[],runId=randomUUID();
  try{
   const stage=path.join(root,'.local/electron/temp','process-stage-'+runId);mkdirSync(stage,{recursive:true});
-  const startupFiles=['main.mjs','updates.mjs','update-window.mjs','policy.mjs','startup-state.mjs','frame-playback.mjs','preload.cjs','unavailable.html','package.json','icon.ico','tray.ico','icon.png','chrome.html','login-chrome.html','chrome.css','recovery-valley.jpg','chrome.mjs','chrome-preload.cjs','startup.html','startup.css','startup.mjs','startup-preload.cjs','startup-video.mp4','startup-frames/manifest.json',...Array.from({length:68},(_,index)=>'startup-frames/'+String(index).padStart(3,'0')+'.webp')];
+  const startupFiles=['main.mjs','updates.mjs','update-window.mjs','policy.mjs','startup-state.mjs','valley-window.mjs','valley-preload.cjs','frame-playback.mjs','preload.cjs','unavailable.html','package.json','icon.ico','tray.ico','icon.png','chrome.html','login-chrome.html','chrome.css','recovery-valley.jpg','valley.html','valley.css','chrome.mjs','chrome-preload.cjs','startup.html','startup.css','startup.mjs','startup-preload.cjs','startup-video.mp4','startup-frames/manifest.json',...Array.from({length:68},(_,index)=>'startup-frames/'+String(index).padStart(3,'0')+'.webp')];
   for(const file of startupFiles){const target=path.join(stage,file);mkdirSync(path.dirname(target),{recursive:true});copyFileSync(path.join(root,'.local/electron/stage',file),target);}
   copyFileSync(path.join(root,'.local/electron/compiled/process-driver.mjs'),path.join(stage,'process-driver.mjs'));
   // Load the staged app as a package so the local title bar uses the client version.
@@ -225,10 +225,14 @@ test('Windows Electron official fallback uses real staff sessions and formal bun
   await a.wait('document.querySelector("[data-reminders-ready]")?.dataset.remindersReady==="true"');
   await a.command('hide');await delay(300);const reads=readWrites,activity=activityWrites;
   await f.manualReport('桌面后台提醒合成新报修：打印机无法连接。');
-  const until=Date.now()+35_000;while(Date.now()<until&&Number(object(await a.command('state')).notifications)===0)await delay(200);
-  assert.ok(Number(object(await a.command('state')).notifications)>0,'actual Electron Notification.show must be called while hidden');
+  const until=Date.now()+35_000;while(Date.now()<until&&!await a.command('valley-visible'))await delay(100);
+  assert.equal(await a.command('valley-visible'),true,'a new report displays the valley card while the workbench is hidden');
+  assert.deepEqual(await a.command('valley-card'),{
+   info:{width:340,height:156,title:'新报修到了',local:true,images:true},focusable:false,focused:false,native:0,
+  });
   assert.equal(object(await a.command('state')).visible,false);assert.equal(readWrites,reads);assert.equal(activityWrites,activity);
-  await a.command('notification-click');await a.wait('document.querySelector("[data-reminder-located=true]")!==null||location.search.includes("locate=1")');
+  await a.command('valley-open');await a.wait('document.querySelector("[data-reminder-located=true]")!==null||location.search.includes("locate=1")');
+  assert.equal(await a.command('valley-visible'),false);
   assert.equal(object(await a.command('state')).visible,true);
   await a.command('lock');await a.wait('(async()=> (await window.workbenchDesktop.getState()).locked)()');await a.command('unlock');
   assert.equal(await b.evaluate('(async()=>{await window.workbenchDesktop.updateContext({epoch:crypto.randomUUID(),blocked:false,live:true,remindersAvailable:false});return window.workbenchDesktop.setReminders(true);})()'),true,'a current user may choose native notifications while the server feed is unavailable');

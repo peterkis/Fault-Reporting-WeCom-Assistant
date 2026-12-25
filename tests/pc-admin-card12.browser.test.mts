@@ -32,11 +32,32 @@ test('Wide team board and list fill main while staff settings retain the page ca
  await checkWidth('.board');
  await clickWorkbenchControl(b,'.view-tabs button[aria-pressed=false]');
  await b.waitFor("Boolean(document.querySelector('.ds-work-table .ds-work-row'))");
- await checkWidth('.ds-work-table-wrap');
+ const checkList=async()=>{
+  await checkWidth('.ds-work-table');
+  const edges=await b.evaluate(`(()=>{
+   const wrap=document.querySelector('.ds-work-table-wrap'),rect=wrap.getBoundingClientRect();
+   const sample=document.createElement('span');
+   sample.style.color='color-mix(in srgb, var(--scrollbar-thumb) 50%, var(--bg-canvas))';
+   document.body.append(sample);
+   const lighter=getComputedStyle(wrap,'::-webkit-scrollbar-thumb').backgroundColor===getComputedStyle(sample).color;
+   sample.remove();
+   return {right:innerWidth-rect.right,bottom:innerHeight-rect.bottom,
+    pageOverflow:document.documentElement.scrollHeight-innerHeight,
+    inset:rect.right-document.querySelector('.ds-work-table').getBoundingClientRect().right,
+    lighter};
+  })()`);
+  assert.deepEqual(edges,{right:0,bottom:0,pageOverflow:0,inset:32,lighter:true});
+ };
+ await checkList();
+ await b.command('Emulation.setDeviceMetricsOverride',{width:1920,height:650,deviceScaleFactor:1,mobile:false});
+ await b.evaluate("document.querySelector('.ds-work-table-wrap').scrollTop=160");
+ await b.waitFor("document.querySelector('.ds-work-table-wrap').scrollTop>0");
+ assert.equal(await b.evaluate("document.querySelector('.ds-work-table thead').getBoundingClientRect().top===document.querySelector('.ds-work-table-wrap').getBoundingClientRect().top"),true);
+ await checkList();
  await clickWorkbenchControl(b,'.topbar [aria-label=收起侧栏]');
  await b.waitFor("Boolean(document.querySelector('.app.sidebar-collapsed'))");
  await waitForAnimationsSettled(b,'.sidebar');
- await checkWidth('.ds-work-table-wrap');
+ await checkList();
  await b.command('Page.navigate',{url:f.origin+'/workbench/app/settings/staff'});
  await b.waitFor("Boolean(document.querySelector('.staff-settings'))");
  assert.equal(await b.evaluate("document.querySelector('.staff-settings').getBoundingClientRect().width"),1440);

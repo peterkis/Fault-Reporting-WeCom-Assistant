@@ -36,7 +36,7 @@ if(process.isMainFrame&&origin===location.origin&&(location.pathname==='/workben
     getState:header=>header==='integrated-v1'?ipcRenderer.invoke('desktop:state',header):ipcRenderer.invoke('desktop:state'),onState:stateEvent,
     updateContext:context=>ipcRenderer.invoke('desktop:context',context),
     setReminders:enabled=>ipcRenderer.invoke('desktop:reminders',enabled),
-    showReminder:reminder=>ipcRenderer.invoke('desktop:notify',reminder),
+    showReminder:(reminder,presentation)=>ipcRenderer.invoke('desktop:notify',reminder,presentation),
     clearReminders:epoch=>ipcRenderer.invoke('desktop:clear',epoch),
     onReminderClick:callback=>{const listener=(_event:Electron.IpcRendererEvent,value:DesktopReminder)=>callback(value);ipcRenderer.on('desktop:locate',listener);return()=>{ipcRenderer.removeListener('desktop:locate',listener);};},
     requestLogin:()=>ipcRenderer.invoke('desktop:login'),

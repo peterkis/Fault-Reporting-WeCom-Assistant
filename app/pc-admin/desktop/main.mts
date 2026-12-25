@@ -11,6 +11,7 @@ import type {LoginLease,StartupState,StartupSignal} from './policy.mjs';
 import {createUpdates,interval} from './updates.mjs';
 import type {UpdateStatus,VerifiedInstall} from './updates.mjs';
 import {updateWindow} from './update-window.mjs';
+import {createValley} from './valley-window.mjs';
 import type {ProgressWindow} from './update-window.mjs';
 import {initialStartup,transitionStartup} from './startup-state.mjs';
 import type {StartupEvent} from './startup-state.mjs';
@@ -48,7 +49,8 @@ let updateStartup:((event:StartupEvent)=>void)=()=>{},prepareLogin:((event:Elect
 let connectLogin:((event:Electron.IpcMainInvokeEvent,value:unknown)=>void)=()=>{throw Error('DESKTOP_LOGIN_NOT_STARTED');};
 let recovery:RecoveryState=null,loginExpired=false,reconnect=()=>{};
 let context:DesktopContext={epoch:null,blocked:true,live:false,remindersAvailable:false};
-const notices=new Map<string,Notification>(),seen=new Map<string,number>();
+const seen=new Map<string,number>();
+let activeNotice:{close:()=>void}|undefined;
 // Only the current business document can opt into the reserved corner. The
 // local view keeps every window command, even when the page stops responding.
 let requestedHeader=false,integrated=false;
@@ -71,7 +73,7 @@ const chromeState=():ChromeState=>({...(offeredVersion()?{updateVersion:offeredV
 const startupState=():StartupState=>({version:1,generation:startup.generation,active:startup.active,releasing:startup.phase==='releasing',reducedMotion:desktopMotion==='reduce',firstPlaybackComplete:startup.firstPlaybackComplete,scene:startup.scene,failure:startup.failure});
 const startupNativeActive=()=>!!window?.isVisible()&&!window.isMinimized()&&!locked&&!suspended&&!quitting;
 function focusContent(){const target=menuOpen?loginChrome?.webContents:startupView?.webContents??content?.webContents;if(target&&!target.isDestroyed())target.focus();}
-function clearNotices(){for(const notice of notices.values())notice.close();notices.clear();}
+function clearNotices(){const notice=activeNotice;activeNotice=undefined;notice?.close();}
 function sendState(){
   if(!window||window.isDestroyed())return;
   if(content&&!content.webContents.isDestroyed()&&!content.webContents.isCrashed()&&businessDocument(content.webContents.getURL(),config.serverOrigin))content.webContents.send('desktop:state',state());
@@ -230,16 +232,44 @@ ipcMain.handle('desktop:context',(event,value:unknown)=>{
 ipcMain.handle('desktop:reminders',(event,value:unknown)=>{admit(event);if(typeof value!=='boolean')throw Error('DESKTOP_INPUT_INVALID');enabled=value&&context.epoch!==null;revision++;clearNotices();refreshTray();sendState();return enabled;});
 ipcMain.handle('desktop:clear',(event,value:unknown)=>{admit(event);if(typeof value!=='string')throw Error('DESKTOP_INPUT_INVALID');if(value===context.epoch)clearNotices();});
 ipcMain.handle('desktop:login',event=>{admit(event);login();});
-ipcMain.handle('desktop:notify',(event,value:unknown)=>{
+ipcMain.handle('desktop:notify',(event,value:unknown,presentation?:unknown)=>{
   admit(event);const reminder=readReminder(value);
-  if(recovery||!enabled||!context.remindersAvailable||!context.live||reminder.epoch!==context.epoch||locked||suspended||!Notification.isSupported())return false;
+  if(presentation!==undefined&&presentation!=='new-report')throw Error('DESKTOP_INPUT_INVALID');
+  const owner=window,page=event.sender;
+  const current=()=>!!owner&&owner===window&&!owner.isDestroyed()&&page===content?.webContents&&!page.isDestroyed()&&!page.isCrashed()
+    &&businessDocument(page.getURL(),config.serverOrigin)&&!quitting&&!recovery&&enabled&&context.remindersAvailable&&context.live
+    &&reminder.epoch===context.epoch&&!locked&&!suspended;
+  if(!owner||!current()||!Notification.isSupported())return false;
   const now=Date.now();for(const [id,at] of seen)if(now-at>600_000)seen.delete(id);
   if(seen.has(reminder.id)||seen.size>=256)return false;
   seen.set(reminder.id,now);clearNotices();
-  const notice=new Notification({title:'医小修工作台',body:'有新的服务事项，请打开工作台核验。',silent:true,icon:path.join(directory,'icon.png')});
-  notices.set(reminder.id,notice);
-  notice.once('click',()=>{if(reminder.epoch!==context.epoch||!context.remindersAvailable||!context.live||!enabled||locked||suspended)return;show();content?.webContents.send('desktop:locate',reminder);});
-  notice.once('close',()=>{notices.delete(reminder.id);});notice.once('failed',()=>{notices.delete(reminder.id);});notice.show();return true;
+  const locate=()=>{
+    if(!current())return;
+    show();
+    if(current())page.send('desktop:locate',reminder);
+  };
+  const nativeNotice=()=>{
+    if(!current()||activeNotice)return;
+    const notice=new Notification({title:'医小修工作台',body:'有新的服务事项，请打开工作台核验。',silent:true,icon:path.join(directory,'icon.png')});
+    activeNotice=notice;
+    const forget=()=>{if(activeNotice===notice)activeNotice=undefined;};
+    notice.once('click',()=>{if(activeNotice===notice){forget();locate();}});
+    notice.once('close',forget);notice.once('failed',forget);notice.show();
+  };
+  const background=()=>owner.isMinimized()||!owner.isVisible();
+  if(presentation==='new-report'&&background()){
+    try{
+      let card:ReturnType<typeof createValley>;
+      card=createValley(owner,{
+        reducedMotion:desktopMotion==='reduce',locate,fallback:nativeNotice,
+        canPresent:()=>activeNotice===card&&current()&&background(),
+        onClosed:()=>{if(activeNotice===card)activeNotice=undefined;},
+      });
+      activeNotice=card;
+      return true;
+    }catch{/* The local window could not be created. Keep the original native path. */}
+  }
+  nativeNotice();return true;
 });
 if(!app.requestSingleInstanceLock()){app.quit();}
 else{

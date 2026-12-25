@@ -9,11 +9,11 @@ import {pathToFileURL} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
 
 const frameFiles=['startup-frames/manifest.json',...Array.from({length:68},(_,index)=>'startup-frames/'+String(index).padStart(3,'0')+'.webp')];
-const startupFiles=['main.mjs','updates.mjs','update-window.mjs','policy.mjs','startup-state.mjs','frame-playback.mjs','preload.cjs','unavailable.html','package.json','icon.ico','tray.ico','icon.png','chrome.html','login-chrome.html','chrome.css','recovery-valley.jpg','chrome.mjs','chrome-preload.cjs','startup.html','startup.css','startup.mjs','startup-preload.cjs','startup-video.mp4',...frameFiles];
+const startupFiles=['main.mjs','updates.mjs','update-window.mjs','policy.mjs','startup-state.mjs','valley-window.mjs','valley-preload.cjs','frame-playback.mjs','preload.cjs','unavailable.html','package.json','icon.ico','tray.ico','icon.png','chrome.html','login-chrome.html','chrome.css','recovery-valley.jpg','valley.html','valley.css','chrome.mjs','chrome-preload.cjs','startup.html','startup.css','startup.mjs','startup-preload.cjs','startup-video.mp4',...frameFiles];
 type FrameFault='normal'|'missing'|'decode-failed'|'canvas-unavailable'|'script-failed'|'bootstrap-stalled'|'os-reduce'|'slow-progress';
 const copyStartup=(root:string,stage:string)=>{
   for(const file of startupFiles){const target=path.join(stage,file);mkdirSync(path.dirname(target),{recursive:true});copyFileSync(path.join(root,'.local/electron/stage',file),target);}
-  for(const file of ['main.mjs','updates.mjs','update-window.mjs','policy.mjs','startup-state.mjs','frame-playback.mjs','preload.cjs','chrome.mjs','chrome-preload.cjs','startup.mjs','startup-preload.cjs']){
+  for(const file of ['main.mjs','updates.mjs','update-window.mjs','policy.mjs','startup-state.mjs','valley-window.mjs','valley-preload.cjs','frame-playback.mjs','preload.cjs','chrome.mjs','chrome-preload.cjs','startup.mjs','startup-preload.cjs']){
     const compiled=path.join(root,'.local/electron/compiled',file),target=path.join(stage,file);
     copyFileSync(compiled,target);
     assert.deepEqual(readFileSync(target),readFileSync(compiled),'startup fixture uses current compiled bytes for '+file);
@@ -436,7 +436,7 @@ test('real Electron navigation recovers offline/crashes and keeps authentication
   });
   await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));const address=server.address();assert.ok(address&&typeof address!=='string');const origin='https://127.0.0.1:'+address.port;
   copyStartup(root,stage);installFrameProbe(stage);
-  for(const file of ['main.mjs','updates.mjs','update-window.mjs','policy.mjs','startup-state.mjs','frame-playback.mjs','preload.cjs','chrome.mjs','chrome-preload.cjs','startup.mjs','startup-preload.cjs']){copyFileSync(path.join(root,'.local/electron/compiled',file),path.join(stage,file));assert.deepEqual(readFileSync(path.join(stage,file)),readFileSync(path.join(root,'.local/electron/compiled',file)));}
+  for(const file of ['main.mjs','updates.mjs','update-window.mjs','policy.mjs','startup-state.mjs','valley-window.mjs','valley-preload.cjs','frame-playback.mjs','preload.cjs','chrome.mjs','chrome-preload.cjs','startup.mjs','startup-preload.cjs']){copyFileSync(path.join(root,'.local/electron/compiled',file),path.join(stage,file));assert.deepEqual(readFileSync(path.join(stage,file)),readFileSync(path.join(root,'.local/electron/compiled',file)));}
   copyFileSync(path.join(root,'.local/electron/compiled/process-driver.mjs'),path.join(stage,'process-driver.mjs'));
   const packageInfo=JSON.parse(readFileSync(path.join(stage,'package.json'),'utf8'));packageInfo.main='process-driver.mjs';writeFileSync(path.join(stage,'package.json'),JSON.stringify(packageInfo));
   writeFileSync(path.join(stage,'desktop.config.json'),JSON.stringify({schemaVersion:1,serverOrigin:origin}));
@@ -713,6 +713,68 @@ test('real Electron navigation recovers offline/crashes and keeps authentication
     if(child.exitCode===null)await new Promise<void>(resolve=>{const timer=setTimeout(()=>{child.kill();resolve();},5000);child.once('exit',()=>{clearTimeout(timer);resolve();});});
     server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));
   }
+});
+
+test('valley reminder keeps the window minimized, discards stale clicks and falls back to native delivery',{timeout:60000,skip:process.platform!=='win32'},async()=>{
+  const root=process.cwd(),run='valley-'+randomUUID(),tlsDirectory=path.join(root,'.local/electron/temp',run+'-tls');
+  mkdirSync(tlsDirectory,{recursive:true});
+  const openssl=['D:/Program Files/Git/usr/bin/openssl.exe','C:/Program Files/Git/usr/bin/openssl.exe'].find(existsSync);assert.ok(openssl);
+  execFileSync(openssl,['req','-x509','-newkey','rsa:2048','-nodes','-keyout',path.join(tlsDirectory,'key.pem'),'-out',path.join(tlsDirectory,'cert.pem'),'-days','1','-subj','/CN=localhost','-addext','subjectAltName=IP:127.0.0.1'],{stdio:'ignore',windowsHide:true});
+  const cert=readFileSync(path.join(tlsDirectory,'cert.pem')),key=readFileSync(path.join(tlsDirectory,'key.pem'));
+  const spki=createHash('sha256').update(createPublicKey(cert).export({type:'spki',format:'der'})).digest('base64');
+  const server=createServer({key,cert},(req,res)=>{
+    if(req.url!=='/workbench/app/'){res.writeHead(302,{location:'/workbench/app/'});res.end();return;}
+    res.writeHead(200,{'content-type':'text/html'});
+    res.end('<!doctype html><script>window.clicks=[];window.workbenchDesktop.onReminderClick(item=>clicks.push(item));</script>');
+  });
+  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const address=server.address();assert.ok(address&&typeof address!=='string');
+  let native:StartupFixture|undefined;
+  try{
+    const f=native=await launchStartupFixture(root,'https://127.0.0.1:'+address.port,spki,run);
+    await f.waitReleased();
+    const epoch=randomUUID(),itemId=randomUUID();
+    const probe=(expression:string)=>f.command('evaluate',expression);
+    const setContext=(id:string)=>probe(`workbenchDesktop.updateContext({epoch:'${id}',blocked:false,live:true,remindersAvailable:true})`);
+    const notify=(id:string)=>probe(`workbenchDesktop.showReminder({epoch:'${epoch}',id:'${id.repeat(64)}',kind:'ticket',itemId:'${itemId}'},'new-report')`);
+    const waitCard=async(visible:boolean)=>{
+      const deadline=Date.now()+10000;
+      while(Date.now()<deadline){if(await f.command('valley-visible')===visible)return;await delay(50);}
+      assert.fail('Expected valley visibility '+visible+' '+f.diagnostics());
+    };
+    await setContext(epoch);await probe('workbenchDesktop.setReminders(true)');
+    await f.command('minimize');
+    await f.wait('evaluate','workbenchDesktop.getState().then(s=>!s.visible)');
+    assert.equal(await notify('a'),true);await waitCard(true);
+    assert.deepEqual(await f.command('valley-card'),{info:{width:340,height:156,title:'新报修到了',local:true,images:true},focusable:false,focused:false,native:0});
+    assert.equal((await f.command('state') as {minimized:boolean}).minimized,true);
+    assert.equal(await notify('a'),false);
+    await f.command('valley-dismiss');await waitCard(false);
+    assert.equal(await notify('f'),true);await waitCard(true);
+    await f.command('valley-hover');
+    await delay(6300);
+    assert.equal(await f.command('valley-visible'),true,'hover pauses the six-second timeout');
+    await f.command('valley-leave');await waitCard(false);
+    assert.equal(await notify('b'),true);await waitCard(true);
+    await f.command('lock');await waitCard(false);assert.equal(await notify('c'),false);await f.command('unlock');
+    assert.equal(await notify('c'),true);await waitCard(true);
+    await setContext(randomUUID());await waitCard(false);
+    assert.deepEqual(await probe('window.clicks'),[]);
+    await setContext(epoch);await probe('workbenchDesktop.setReminders(true)');
+    assert.equal(await notify('d'),true);await waitCard(true);
+    await f.command('valley-open');await f.wait('evaluate','window.clicks.length===1');
+    assert.deepEqual(await probe('window.clicks'),[{epoch,id:'d'.repeat(64),kind:'ticket',itemId}]);
+    assert.equal((await f.command('state') as {visible:boolean}).visible,true);
+    await f.command('hide');
+    rmSync(path.join(root,'.local/electron/temp',run,'valley.css'));
+    assert.equal(await notify('e'),true);
+    const deadline=Date.now()+10000;
+    while(Date.now()<deadline&&(await f.command('state') as {notifications:number}).notifications===0)await delay(50);
+    assert.equal(await f.command('notification-click'),1);
+    await f.wait('evaluate','window.clicks.length===2');
+    assert.equal(await probe('window.clicks[1].id'),'e'.repeat(64));
+    await waitCard(false);
+  }finally{await native?.close();server.closeAllConnections();server.close();}
 });
 
 test('native update pill waits for signed download and respects both exit guards',{timeout:60000,skip:process.platform!=='win32'},async()=>{
