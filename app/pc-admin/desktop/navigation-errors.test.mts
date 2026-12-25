@@ -9,11 +9,11 @@ import {pathToFileURL} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
 
 const frameFiles=['startup-frames/manifest.json',...Array.from({length:68},(_,index)=>'startup-frames/'+String(index).padStart(3,'0')+'.webp')];
-const startupFiles=['main.mjs','updates.mjs','policy.mjs','startup-state.mjs','frame-playback.mjs','preload.cjs','unavailable.html','package.json','icon.ico','tray.ico','icon.png','chrome.html','login-chrome.html','chrome.css','chrome.mjs','chrome-preload.cjs','startup.html','startup.css','startup.mjs','startup-preload.cjs','startup-video.mp4',...frameFiles];
+const startupFiles=['main.mjs','updates.mjs','update-window.mjs','policy.mjs','startup-state.mjs','frame-playback.mjs','preload.cjs','unavailable.html','package.json','icon.ico','tray.ico','icon.png','chrome.html','login-chrome.html','chrome.css','recovery-valley.jpg','chrome.mjs','chrome-preload.cjs','startup.html','startup.css','startup.mjs','startup-preload.cjs','startup-video.mp4',...frameFiles];
 type FrameFault='normal'|'missing'|'decode-failed'|'canvas-unavailable'|'script-failed'|'bootstrap-stalled'|'os-reduce'|'slow-progress';
 const copyStartup=(root:string,stage:string)=>{
   for(const file of startupFiles){const target=path.join(stage,file);mkdirSync(path.dirname(target),{recursive:true});copyFileSync(path.join(root,'.local/electron/stage',file),target);}
-  for(const file of ['main.mjs','updates.mjs','policy.mjs','startup-state.mjs','frame-playback.mjs','preload.cjs','chrome.mjs','chrome-preload.cjs','startup.mjs','startup-preload.cjs']){
+  for(const file of ['main.mjs','updates.mjs','update-window.mjs','policy.mjs','startup-state.mjs','frame-playback.mjs','preload.cjs','chrome.mjs','chrome-preload.cjs','startup.mjs','startup-preload.cjs']){
     const compiled=path.join(root,'.local/electron/compiled',file),target=path.join(stage,file);
     copyFileSync(compiled,target);
     assert.deepEqual(readFileSync(target),readFileSync(compiled),'startup fixture uses current compiled bytes for '+file);
@@ -308,6 +308,9 @@ test('native startup gates real playback, isolates input, preserves prepared fra
     assert.ok(Date.now()-compatibilityStarted<3000,'an old server gets the 1 second compatibility path rather than the retired 8 second wait');
     assert.match(legacy.diagnostics(),/compatibility-dom-ready-only/u,'DOM-only compatibility remains distinguishable from explicit prepared');
     assert.equal(await legacy.command('login-chrome-evaluate','!document.querySelector("[data-compatibility-notice]").hidden&&!document.getElementById("menu").hidden'),true,'a DOM-only compatibility handoff retains a visible explanation and native recovery menu');
+    await legacy.command('login-chrome-evaluate','window.desktopChrome.command("menu")');
+    assert.equal(await legacy.command('login-chrome-evaluate','document.getElementById("menuOfficial").checkVisibility()'),true,'compatibility login retains its emergency entry');
+    await legacy.command('login-chrome-evaluate','window.desktopChrome.command("menuDismiss")');
     assert.equal((await legacy.command('state') as {viewVisible:boolean}).viewVisible,true,'the old-server combination has a bounded compatibility path');
     await finish();
 
@@ -433,7 +436,7 @@ test('real Electron navigation recovers offline/crashes and keeps authentication
   });
   await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));const address=server.address();assert.ok(address&&typeof address!=='string');const origin='https://127.0.0.1:'+address.port;
   copyStartup(root,stage);installFrameProbe(stage);
-  for(const file of ['main.mjs','updates.mjs','policy.mjs','startup-state.mjs','frame-playback.mjs','preload.cjs','chrome.mjs','chrome-preload.cjs','startup.mjs','startup-preload.cjs']){copyFileSync(path.join(root,'.local/electron/compiled',file),path.join(stage,file));assert.deepEqual(readFileSync(path.join(stage,file)),readFileSync(path.join(root,'.local/electron/compiled',file)));}
+  for(const file of ['main.mjs','updates.mjs','update-window.mjs','policy.mjs','startup-state.mjs','frame-playback.mjs','preload.cjs','chrome.mjs','chrome-preload.cjs','startup.mjs','startup-preload.cjs']){copyFileSync(path.join(root,'.local/electron/compiled',file),path.join(stage,file));assert.deepEqual(readFileSync(path.join(stage,file)),readFileSync(path.join(root,'.local/electron/compiled',file)));}
   copyFileSync(path.join(root,'.local/electron/compiled/process-driver.mjs'),path.join(stage,'process-driver.mjs'));
   const packageInfo=JSON.parse(readFileSync(path.join(stage,'package.json'),'utf8'));packageInfo.main='process-driver.mjs';writeFileSync(path.join(stage,'package.json'),JSON.stringify(packageInfo));
   writeFileSync(path.join(stage,'desktop.config.json'),JSON.stringify({schemaVersion:1,serverOrigin:origin}));
@@ -550,9 +553,12 @@ test('real Electron navigation recovers offline/crashes and keeps authentication
     await command('offline');
     await command('evaluate',"window.dispatchEvent(new Event('workbench-login-expired'))");
     await waitChrome('!document.querySelector("[data-recovery]").hidden&&document.body.innerText.includes("已离线")');
-    console.log('DESKTOP_OFFLINE '+JSON.stringify({state:await command('state'),screenshot:await command('screenshot')}));
     assert.equal(await command('chrome-evaluate','document.body.innerText.includes("已离线")'),true,'offline renewal must show a local offline surface independent of the remote renderer');
     assert.equal((await command('state') as {viewVisible:boolean}).viewVisible,false,'the failed remote renderer never covers the local offline surface');
+    // The first retry may already have started by the time the PNG is written.
+    const offlineImage=path.join(profile,'offline-default.png');
+    copyFileSync(String(await command('screenshot')),offlineImage);
+    console.log('DESKTOP_OFFLINE '+JSON.stringify({state:await command('state'),screenshot:offlineImage}));
     await command('chrome-evaluate','document.getElementById("minimize").click()');
     assert.equal((await command('state') as {minimized:boolean}).minimized,true,'offline window controls still work');await command('show');
     await delay(16_000);
@@ -574,6 +580,12 @@ test('real Electron navigation recovers offline/crashes and keeps authentication
     embeddedRecovery=false;await command('navigate',origin+'/workbench/app/');await wait('document.body?.innerText.includes("可用管理端")');
     assert.equal((await command('state') as {viewBounds:{y:number}}).viewBounds.y,40,'business navigation restores the original titlebar');
     assert.equal(await command('chrome-evaluate','document.getElementById("menu").getBoundingClientRect().width>0'),true,'the real business document restores its normal local menu');
+    await command('chrome-evaluate','window.desktopChrome.command("menu")');
+    await waitChrome('document.getElementById("menu").getAttribute("aria-expanded")==="true"');
+    assert.deepEqual(await command('login-chrome-evaluate','Array.from(document.querySelectorAll("#moreMenu button")).filter(b=>b.checkVisibility()).map(b=>b.id)'),['menuLogin','menuQuit'],'standard title bar without updates');
+    await command('login-chrome-evaluate','window.desktopChrome.command("menuDismiss")');
+    await waitChrome('document.getElementById("menu").getAttribute("aria-expanded")==="false"');
+    assert.equal((await command('state') as {loginControlsVisible:boolean}).loginControlsVisible,false);
     await command('navigate',origin+'/workbench/app/');await wait('typeof window.workbenchDesktop==="object"');
     assert.equal(await command('evaluate','typeof window.workbenchLogin'),'undefined','business documents do not receive the login quit bridge');
     await command('offline');await command('navigate',origin+'/workbench/app/items/ticket/11111111-1111-4111-8111-111111111111');
@@ -599,8 +611,24 @@ test('real Electron navigation recovers offline/crashes and keeps authentication
     assert.equal(await command('evaluate','matchMedia("(prefers-reduced-motion: reduce)").matches'),false,'the motion preference survives navigation');
     await command('evaluate',`window.retainedDraft='synthetic draft';window.workbenchDesktop.updateContext({epoch:'00000000-0000-4000-8000-000000000123',blocked:true,live:true,remindersAvailable:false})`);
     await command('adapter-offline');await waitChrome('!document.querySelector("[data-recovery]").hidden');
+    await command('resize','[900,650]');
+    await waitChrome('innerWidth===900&&innerHeight===650&&document.querySelector(".connection-landscape").naturalWidth>0');
+    assert.equal(await command('chrome-evaluate',`(()=>{
+      const bar=document.querySelector('.titlebar'),style=getComputedStyle(bar);
+      const scene=document.querySelector('.connection-landscape').getBoundingClientRect();
+      const card=document.querySelector('.connection-copy').getBoundingClientRect();
+      const button=document.getElementById('reconnect'),r=button.getBoundingClientRect();
+      return scene.top===0&&scene.left===0&&scene.width===innerWidth&&scene.height===innerHeight
+        &&style.borderBottomWidth==='0px'&&style.getPropertyValue('app-region')==='drag'
+        &&document.querySelector('[data-connection-title]').textContent==='工作台已离线'
+        &&card.top>bar.getBoundingClientRect().bottom&&card.bottom<innerHeight&&card.left>0&&card.right<innerWidth
+        &&document.querySelector('.connection-note').innerText.includes('未完成的工单操作不会自动提交')
+        &&!button.disabled&&document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)===button;
+    })()`),true,'the offline scene extends behind its draggable header and keeps retry accessible at minimum size');
+    copyFileSync(String(await command('screenshot')),path.join(profile,'offline-minimum.png'));
     await command('adapter-online');await command('chrome-evaluate',"window.dispatchEvent(new Event('online'))");
     await waitChrome('document.querySelector("[data-recovery]").hidden');
+    assert.equal(await command('chrome-evaluate','document.querySelector(".titlebar").offsetHeight'),40);
     assert.equal(await command('evaluate','window.retainedDraft'),'synthetic draft','restoring a still-live protected document keeps its existing in-memory state without a forced reload');
     await command('evaluate',`window.workbenchDesktop.updateContext({epoch:'00000000-0000-4000-8000-000000000123',blocked:false,live:true,remindersAvailable:false})`);
     await command('evaluate',`window.workbenchDesktop.updateContext({epoch:'00000000-0000-4000-8000-000000000123',blocked:false,live:false,remindersAvailable:false})`);
@@ -696,7 +724,8 @@ test('native update pill waits for signed download and respects both exit guards
   const spki=createHash('sha256').update(createPublicKey(cert).export({type:'spki',format:'der'})).digest('base64');
   const keys=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
   const pub=keys.publicKey.export({type:'spki',format:'der'}).toString('base64');
-  const file='Yixiaoxiu-Workbench-0.1.22-x64-Setup.exe',fake=Buffer.from('not an executable');
+  const file='Yixiaoxiu-Workbench-0.1.22-x64-Setup.exe',fake=Buffer.alloc(100_000,0x61);
+  let advance:(percent:number)=>void=()=>{throw Error('DOWNLOAD_NOT_STARTED');};
   const marker=path.join(root,'.local/electron/temp',run,'relaunch.json');
   let origin='',downloads=0,checks=0,leaked=false;
   const server=createServer({key,cert},(req,res)=>{
@@ -707,7 +736,17 @@ test('native update pill waits for signed download and respects both exit guards
         const data=Buffer.from(JSON.stringify({channel:'yixiaoxiu-windows-x64-test-v1',origin,version:'0.1.22',bytes:fake.length,sha256:createHash('sha256').update(fake).digest('hex')}));
         res.end(JSON.stringify({payload:data.toString('base64'),signature:sign('sha256',data,{key:keys.privateKey,dsaEncoding:'ieee-p1363'}).toString('base64')}));return;
       }
-      if(req.url==='/desktop-updates/'+file){downloads++;res.end(fake);return;}
+      if(req.url==='/desktop-updates/'+file){
+        downloads++;
+        res.writeHead(200,{'content-length':fake.length,'content-type':'application/octet-stream'});
+        let offset=0;
+        advance=percent=>{
+          const end=percent*1000;
+          res.write(fake.subarray(offset,end));offset=end;
+          if(percent===100)res.end();
+        };
+        advance(8);return;
+      }
       res.writeHead(404);res.end();return;
     }
     if(req.url!=='/workbench/app/'){res.writeHead(302,{location:'/workbench/app/'});res.end();return;}
@@ -727,6 +766,33 @@ test('native update pill waits for signed download and respects both exit guards
       throw Error(reason+' checks='+checks+' downloads='+downloads);
     };
     await f.waitReleased();
+    const open='document.getElementById("menu").click()';
+    const shown='document.getElementById("moreMenu").checkVisibility()';
+    const rejected=(command:string)=>'window.desktopChrome.command("'+command+'").then(()=>false,()=>true)';
+    await waitFor(async()=>downloads===1,'No download');
+    assert.equal(await local(rejected('menuQuit')),true,'closed menu rejects actions');
+    await local(open);
+    const progress=async(percent:number)=>{
+      await waitFor(async()=>await local(shown+' && document.getElementById("menuStatus").innerText==="正在下载更新 '+percent+'%"')===true,'Menu progress '+percent);
+      assert.equal(await local('document.getElementById("menu").getAttribute("aria-expanded")'), 'true');
+      assert.equal(await local('document.getElementById("menuInstall").checkVisibility()'),false);
+    };
+    await progress(8);
+    assert.deepEqual(await local('Array.from(document.querySelectorAll("#moreMenu button")).filter(b=>b.checkVisibility()).map(b=>b.textContent)'),['重新连接 / 登录','退出应用']);
+    assert.equal(await local(rejected('menuOfficial')),true,'official login is only available for login recovery');
+    assert.equal(await local(rejected('menuInstall')),true,'busy menu cannot install');
+    assert.equal(await f.command('chrome-evaluate',rejected('menuQuit')),true,'the underlying title bar cannot issue menu actions');
+    await local('window.openStatus=document.getElementById("menuStatus");document.dispatchEvent(new KeyboardEvent("keydown",{key:"Home"}))');
+    for(const percent of [41,89]){
+      advance(percent);await progress(percent);
+      assert.equal(await local('window.openStatus===document.getElementById("menuStatus")&&document.activeElement.id==="menuLogin"'),true,'progress preserves the same row and keyboard focus');
+    }
+    advance(100);
+    await waitFor(async()=>await local(shown+' && document.getElementById("menuInstall").innerText==="重启以更新至 0.1.22"')===true,'Menu did not become ready');
+    assert.equal(await local(rejected('menuCheck')),true,'stale check cannot install');
+    assert.ok(!existsSync(marker));
+    await local('document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape"}))');
+    await waitFor(async()=>await local('!'+shown+' && innerWidth===308')===true,'Escape restores the header bounds');
     await waitFor(async()=>await local('!'+pill+'.hidden')===true,'No pill');
     assert.equal(await local(pill+'.getBoundingClientRect().width'),112);
     assert.deepEqual(await local('[getComputedStyle('+pill+').backgroundColor,getComputedStyle('+pill+').color]'),['rgb(135, 56, 245)','rgb(255, 255, 255)']);
@@ -735,11 +801,22 @@ test('native update pill waits for signed download and respects both exit guards
     assert.equal(await local('Array.from(document.querySelectorAll(".window-actions button")).every(b=>b.checkVisibility()&&b.getBoundingClientRect().left>=0&&b.getBoundingClientRect().right<=innerWidth)'),true);
     await f.command('resize',JSON.stringify([900,650]));
     await waitFor(async()=>await local(pill+'.hidden && innerWidth===188')===true,'Narrow controls');
+    await local(open);
+    await waitFor(async()=>await local(shown+' && document.getElementById("menuInstall").checkVisibility()')===true,'Narrow update menu unavailable');
+    await f.command('click',JSON.stringify({x:200,y:160}));
+    await waitFor(async()=>await local('!'+shown+' && innerWidth===188')===true,'Outside click failed to close menu');
     await f.command('resize',JSON.stringify([1440,960]));
     await waitFor(async()=>await local('!'+pill+'.hidden && innerWidth===308')===true,'Restored controls');
     assert.equal(downloads,1);assert.equal(leaked,false);
     const context=(blocked:boolean)=>f.command('evaluate','window.workbenchDesktop.updateContext('+JSON.stringify({epoch:'11111111-1111-4111-8111-111111111111',blocked,live:false,remindersAvailable:false})+')');
     const dialogs=async()=>Number((await f.command('state') as {dialogs:number}).dialogs);
+    await context(true);
+    const beforeMenu=await dialogs();
+    await local(open);
+    await waitFor(async()=>await local(shown)===true,'Cannot reopen menu');
+    await local('document.getElementById("menuInstall").click()');
+    await waitFor(async()=>await dialogs()>beforeMenu,'Menu install did not guard the draft');
+    assert.equal(checks,1);assert.ok(!existsSync(marker));
     const initial=await dialogs();
     await context(true);await local(pill+'.click()');
     await waitFor(async()=>await dialogs()>initial,'Draft was not protected');
@@ -753,7 +830,9 @@ test('native update pill waits for signed download and respects both exit guards
     await local(pill+'.click()').catch(()=>{});
     await waitFor(async()=>existsSync(marker),'Relaunch missing');
     const handoff=JSON.parse(readFileSync(marker,'utf8'));
-    assert.equal(path.basename(handoff.execPath),file);assert.deepEqual(handoff.args,['/S','--updated','--force-run']);
+    assert.equal(path.basename(handoff.file),file);
+    assert.deepEqual(handoff.release,{version:'0.1.22',bytes:fake.length,sha256:createHash('sha256').update(fake).digest('hex')});
+    assert.ok(readFileSync(path.join(root,'app/pc-admin/desktop/Updater.cs'),'utf8').includes('"/S --updated --force-run"'));
     assert.equal(checks,3);assert.equal(downloads,1);assert.equal(leaked,false);
   }finally{await native?.close();server.closeAllConnections();server.close();}
 });

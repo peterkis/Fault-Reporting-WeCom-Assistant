@@ -89,8 +89,8 @@ test('only bounded same-origin attachment Blobs can open a native save dialog',(
  for(const change of [{url:origin+'/api/attachments/'+epoch},{url:'blob:https://other.test/'+epoch},{url:'blob:null/'+epoch},{url:file.url+'?x=1'},{filename:'../report-attachment.png'},{filename:'arbitrary.exe'},{mime:'text/html'},{bytes:0},{bytes:10*1024*1024+1}])assert.equal(allowedAttachmentDownload({...file,...change},origin),false);
 });
 test('trusted titlebar exposes only fixed window and connection actions',()=>{
-  for(const action of ['menu','minimize','maximize','close','reconnect'])assert.equal(readChromeAction(action),action);
-  for(const input of [['close'],{action:'close'},'quit','openExternal',null,0])assert.throws(()=>readChromeAction(input));
+  for(const action of ['menu','minimize','maximize','close','reconnect','menuDismiss','menuLogin','menuOfficial','menuCheck','menuInstall','menuQuit'])assert.equal(readChromeAction(action),action);
+  for(const input of [['close'],{action:'close'},'quit','openExternal','menuRefresh','menuEdit','menuZoom',null,0])assert.throws(()=>readChromeAction(input));
 });
 test('main-frame HTTP errors have fixed safe presentation and never include response bodies',()=>{
   assert.equal(navigationFailure(origin+'/workbench/desktop',origin,404),'server');
@@ -147,6 +147,7 @@ test('desktop updates authenticate the release, cache only verified bytes and re
     await Promise.all([updater.check(),updater.check()]);
     assert.equal(count,1);assert.equal(phases.at(-1),'ready');
     const handoff=await updater.prepare();assert.ok(handoff);const file=handoff();assert.equal(await updater.prepare(),undefined);
+    assert.deepEqual(handoff.release,{version:'0.1.22',bytes:bytes.length,sha256});
     updater.cancelInstall();assert.equal(phases.at(-1),'ready');
     await updater.check();assert.equal(count,1);
     await writeFile(file,bytes.toUpperCase());assert.throws(handoff);assert.equal(await updater.prepare(),undefined);

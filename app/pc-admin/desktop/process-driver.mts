@@ -6,6 +6,7 @@ import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {spawn} from 'node:child_process';
 import './main.mjs';
+import {updateWindow} from './update-window.mjs';
 
 const stage=process.env.WECOM_DESKTOP_TEST_STAGE,spki=process.env.WECOM_DESKTOP_TEST_SPKI;
 if(!process.send||!stage||!spki||!path.resolve(stage).startsWith(path.resolve('.local/electron')+path.sep))throw Error('DESKTOP_TEST_CONTEXT_REQUIRED');
@@ -42,10 +43,14 @@ app.once('ready',()=>{
   session.fromPartition('persist:workbench').webRequest.onBeforeRequest((request,callback)=>{
     const url=new URL(request.url);callback({cancel:['https:','http:'].includes(url.protocol)&&url.hostname!=='127.0.0.1'});
   });
-  // Only the isolated fixture can accept its own loopback certificate or record a relaunch.
-  app.relaunch=options=>{
-    writeFileSync(path.join(stage,'relaunch.json'),JSON.stringify(options));
-  };
+  // Record the handoff without ever executing an installer from a test feed.
+  updateWindow.open=async()=>({
+    alive:()=>true,
+    async finish(result){
+      if(result==='BLOCKED'){dialogs++;return;}
+      if(typeof result!=='string')writeFileSync(path.join(stage,'relaunch.json'),JSON.stringify(result));
+    },
+  });
   for(const partition of ['persist:workbench','desktop-updates'])session.fromPartition(partition).setCertificateVerifyProc((request,callback)=>{
     const actual=createHash('sha256').update(createPublicKey(request.certificate.data).export({type:'spki',format:'der'})).digest('base64');
     callback(request.hostname==='127.0.0.1'&&actual===spki?0:-3);
@@ -137,7 +142,27 @@ process.on('message',async(value:unknown)=>{
       }
       case 'notification-click':notices.at(-1)?.emit('click');result=notices.length;break;
       case 'second-instance':result=await new Promise<number|null>((resolve,reject)=>{const child=spawn(process.execPath,[path.join(stage,'main.mjs')],{env:process.env,windowsHide:true,stdio:'ignore'});const timer=setTimeout(()=>{child.kill();reject(Error('SECOND_INSTANCE_TIMEOUT'));},10000);child.once('exit',code=>{clearTimeout(timer);resolve(code);});child.once('error',error=>{clearTimeout(timer);reject(error);});});break;
-      case 'screenshot':{window.show();window.focus();const image=await window.capturePage(undefined,{stayAwake:true});const target=path.join(process.env.WECOM_DESKTOP_DATA_ROOT!,'formal-workbench.png');writeFileSync(target,image.toPNG());result=target;break;}
+      case 'screenshot':{
+        if(!view?.getVisible()){
+          // Do not trigger focus-based retries. The IPC state arrives before the first painted frame.
+          await window.webContents.executeJavaScript(`(async()=>{
+            const scene=document.querySelector('[data-recovery]:not([hidden]) .connection-landscape');
+            if(!scene)return;
+            await scene.decode();
+            await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+          })()`);
+        }else{window.show();window.focus();}
+        const image=await window.capturePage(undefined,{stayAwake:true});
+        const target=path.join(process.env.WECOM_DESKTOP_DATA_ROOT!,'formal-workbench.png');
+        writeFileSync(target,image.toPNG());result=target;break;
+      }
+      // BrowserWindow.capturePage only sees the local parent behind the restored WebContentsView.
+      case 'workbench-screenshot':{
+        if(!view?.getVisible())throw Error('TEST_WORKBENCH_HIDDEN');
+        await page.executeJavaScript('document.fonts.ready.then(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))');
+        const target=path.join(process.env.WECOM_DESKTOP_DATA_ROOT!,'restored-workbench.png');
+        writeFileSync(target,(await page.capturePage()).toPNG());result=target;break;
+      }
       case 'reference-window-size': {
         // Apply the platform's display constraints to the existing default size.
         const reference = new BrowserWindow({width: 1440, height: 960, minWidth: 900, minHeight: 650, frame: false, show: false});

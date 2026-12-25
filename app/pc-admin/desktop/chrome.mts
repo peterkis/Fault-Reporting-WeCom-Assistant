@@ -36,6 +36,72 @@ window.addEventListener('blur',hideHint);
 window.addEventListener('resize',hideHint);
 document.addEventListener('keydown',hideHint,true);
 document.addEventListener('visibilitychange',hideHint);
+const menu=document.getElementById('moreMenu');
+const items=()=>Array.from(menu?.querySelectorAll<HTMLButtonElement>('button:not([hidden])')??[]);
+function renderMenu(state:ChromeState){
+  document.body.toggleAttribute('data-menu-open',state.menuOpen);
+  if(!menu)return;
+  const opening=menu.hidden&&state.menuOpen;
+  menu.hidden=!state.menuOpen;
+  if(!state.menuOpen)return;
+  const update=state.menuUpdate;
+  document.getElementById('menuOfficial')!.hidden=!state.loginCompatibility||state.integrated;
+  const check=document.getElementById('menuCheck')!;
+  const install=document.getElementById('menuInstall')!;
+  const status=document.getElementById('menuStatus')!;
+  const focused=document.activeElement;
+  if(opening)document.getElementById('menuVersion')!.textContent='医小修 '+state.appVersion;
+  check.hidden=!update||!['idle','current','failed'].includes(update.phase);
+  install.hidden=update?.phase!=='ready';
+  status.hidden=!update||!['checking','current','downloading','verifying'].includes(update.phase);
+  if(update){
+    if(!status.hidden&&status.textContent!==update.label)status.textContent=update.label;
+    if(!check.hidden)check.textContent=update.phase==='failed'?update.label:'检查更新';
+    if(!install.hidden)install.textContent=update.label;
+  }
+  if(opening||focused instanceof HTMLButtonElement&&menu.contains(focused)&&focused.hidden)menu.focus();
+}
+if(menu){
+  for(const action of ['menuLogin','menuOfficial','menuCheck','menuInstall','menuQuit'] satisfies ChromeAction[]){
+    document.getElementById(action)!.addEventListener('click',()=>void window.desktopChrome.command(action));
+  }
+  document.addEventListener('click',event=>{
+    if(!menu.hidden&&event.target instanceof Element&&!event.target.closest('#moreMenu,.window-actions button')){
+      void window.desktopChrome.command('menuDismiss');
+    }
+  });
+  document.addEventListener('keydown',event=>{
+    if(menu.hidden)return;
+    if(event.key==='Escape'||event.key==='Tab'){
+      event.preventDefault();void window.desktopChrome.command('menuDismiss');return;
+    }
+    const list=items(),index=list.findIndex(item=>item===document.activeElement);
+    const next=event.key==='Home'?0:event.key==='End'?list.length-1:
+      event.key==='ArrowDown'?(index+1)%list.length:event.key==='ArrowUp'?(index<=0?list.length-1:index-1):null;
+    if(next!==null){event.preventDefault();list[next]?.focus();}
+  });
+}
+const recoveryMessages={
+  offline:['工作台已离线','网络恢复后，将自动返回刚才的页面。','重新连接'],
+  reconnecting:['正在重新连接','正在尝试打开刚才的页面，请稍候。','正在连接'],
+  unavailable:['暂时连不上工作台','正在自动重试，你也可以手动重新连接。','立即重试'],
+  failed:['页面暂时无法恢复','页面多次中断，请尝试重新连接。','再次尝试'],
+} as const satisfies Record<NonNullable<ChromeState['recovery']>,readonly [string,string,string]>;
+const recovery=document.querySelector<HTMLElement>('[data-recovery]');
+function renderRecovery(value:ChromeState['recovery']){
+  // Other window events also deliver ChromeState. Announce each transition just once.
+  if(!recovery||recovery.dataset.recovery===(value??''))return;
+  recovery.dataset.recovery=value??'';
+  recovery.hidden=!value;
+  if(!value)return;
+  const [title,description,label]=recoveryMessages[value];
+  recovery.querySelector('[data-connection-title]')!.textContent=title;
+  recovery.querySelector('[data-connection-description]')!.textContent=description;
+  const retry=recovery.querySelector<HTMLButtonElement>('#reconnect')!;
+  retry.disabled=value==='reconnecting';
+  retry.setAttribute('aria-busy',String(retry.disabled));
+  retry.textContent=label;
+}
 function render(state:ChromeState){
   if(!state.focused||state.menuOpen||state.maximized!==(document.body.dataset.maximized==='true'))hideHint();
   const version=document.querySelector('.surface-name');if(version)version.textContent='v'+state.appVersion;
@@ -43,7 +109,7 @@ function render(state:ChromeState){
   document.body.dataset.reducedMotion=String(state.reducedMotion);
   document.body.dataset.booting=String(state.booting);
   document.querySelector('[data-startup]')?.toggleAttribute('hidden',!state.booting||!!state.recovery);
-  document.querySelector('[data-recovery]')?.toggleAttribute('hidden',!state.recovery);
+  renderRecovery(state.recovery);
   document.querySelector('[data-session-notice]')?.toggleAttribute('hidden',!state.loginExpired);
   document.querySelector('[data-compatibility-notice]')?.toggleAttribute('hidden',!state.loginCompatibility);
   document.body.toggleAttribute('data-integrated',state.integrated);
@@ -58,12 +124,9 @@ function render(state:ChromeState){
     menu?.toggleAttribute('hidden',!state.integrated&&!state.loginCompatibility);
     menu?.setAttribute('data-tip',state.integrated?'更多操作 (Alt+M)':'登录恢复选项');
   }
-  const title=document.querySelector('[data-connection-title]'),description=document.querySelector('[data-connection-description]');
-  if(title)title.textContent=state.recovery==='failed'?'页面暂时无法恢复':state.recovery==='reconnecting'?'正在重新连接':state.recovery==='unavailable'?'暂时无法连接':'应用已离线';
-  if(description)description.textContent=state.recovery==='failed'?'页面多次中断，请尝试重新连接。':state.recovery==='reconnecting'?'正在重新打开刚才的页面，请稍候。':state.recovery==='unavailable'?'暂时无法连接服务，正在自动重试。也可以检查网络后重新连接。':'请检查网络连接。连接恢复后，将自动重新打开刚才的页面。';
-  const retry=document.getElementById('reconnect');if(retry instanceof HTMLButtonElement){retry.disabled=state.recovery==='reconnecting';retry.textContent=retry.disabled?'正在连接…':'重新连接';}
   maximize?.setAttribute('aria-label',state.maximized?'还原窗口':'最大化');maximize?.setAttribute('data-tip',state.maximized?'还原窗口':'最大化');
   document.getElementById('menu')?.setAttribute('aria-expanded',String(state.menuOpen));
+  renderMenu(state);
 }
 let received=false;window.desktopChrome.onState(state=>{received=true;render(state);});void window.desktopChrome.state().then(state=>{if(!received)render(state);});
 for(const action of ['installUpdate','menu','minimize','maximize','close','reconnect'] satisfies ChromeAction[]){

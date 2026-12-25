@@ -92,8 +92,14 @@ try{
   $parsed=[Uri]$ServerOrigin
   if($parsed.Scheme -ne 'https' -or $parsed.GetLeftPart([UriPartial]::Authority) -cne $ServerOrigin -or $parsed.UserInfo -or $parsed.Host.EndsWith('.invalid')){throw 'DESKTOP_HTTPS_ORIGIN_REQUIRED'}
   $stage=Assert-DesktopPath (Join-Path $desktopLocal 'stage')
+  # The .NET Framework compiler and WPF ship with the Windows x64 build host.
+  # Store the helper inside ASAR as data. Its running copy must not lock the install tree.
+  $framework=Join-Path $env:windir 'Microsoft.NET/Framework64/v4.0.30319'
+  $helper=Assert-DesktopPath (Join-Path $stage 'updater.bin')
+  & "$framework\csc.exe" /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /warnaserror+ "/out:$helper" "/win32icon:$PSScriptRoot\icon.ico" "/resource:$PSScriptRoot\icon.png,icon.png" "/resource:$PSScriptRoot\Updater.xaml,Updater.xaml" "/reference:$framework\WPF\PresentationCore.dll" "/reference:$framework\WPF\PresentationFramework.dll" "/reference:$framework\WPF\WindowsBase.dll" "/reference:$framework\System.Xaml.dll" "$PSScriptRoot\Updater.cs"
+  if($LASTEXITCODE -ne 0){throw 'UPDATER_BUILD_FAILED'}
   # The staging allowlist prevents root dependencies, private settings and server code entering the package.
-  foreach($file in @('main.mjs','updates.mjs','policy.mjs','startup-state.mjs','preload.cjs','chrome.mjs','chrome-preload.cjs','startup.mjs','startup-preload.cjs','frame-playback.mjs')){Copy-Item -LiteralPath (Join-Path $desktopLocal ('compiled/'+$file)) -Destination (Join-Path $stage $file) -Force}
+  foreach($file in @('main.mjs','updates.mjs','update-window.mjs','policy.mjs','startup-state.mjs','preload.cjs','chrome.mjs','chrome-preload.cjs','startup.mjs','startup-preload.cjs','frame-playback.mjs')){Copy-Item -LiteralPath (Join-Path $desktopLocal ('compiled/'+$file)) -Destination (Join-Path $stage $file) -Force}
   $startupVideo=Join-Path $PSScriptRoot 'startup-video.mp4'
   if((Get-Item -LiteralPath $startupVideo).Length -ne 350437 -or (Get-FileHash -LiteralPath $startupVideo -Algorithm SHA256).Hash.ToLowerInvariant() -ne '0b52ad1a40dc473a6e6adce5b4ea2297f1ecf62ce73ec87e69d7e15eb5fea65b'){throw 'DESKTOP_STARTUP_VIDEO_SOURCE_MISMATCH'}
   $startupFrames=Join-Path $PSScriptRoot 'startup-frames'
@@ -115,7 +121,7 @@ try{
   $stagedFrames=Assert-DesktopPath (Join-Path $stage 'startup-frames')
   New-Item -ItemType Directory -Path $stagedFrames -Force | Out-Null
   foreach($file in $startupFrameFiles){Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination (Join-Path $stage $file) -Force}
-  foreach($file in @('unavailable.html','chrome.html','login-chrome.html','chrome.css','startup.html','startup.css','startup-video.mp4','icon.ico','tray.ico','icon.png')){Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $stage -Force}
+  foreach($file in @('unavailable.html','chrome.html','login-chrome.html','chrome.css','recovery-valley.jpg','startup.html','startup.css','startup-video.mp4','icon.ico','tray.ico','icon.png')){Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $stage -Force}
   $desktopConfig=@{schemaVersion=1;serverOrigin=$ServerOrigin}
   if($TestUpdatePublicKeyFile){
     $desktopConfig.testUpdatePublicKey=(Get-Content -LiteralPath $TestUpdatePublicKeyFile -Raw).Trim()
@@ -125,7 +131,17 @@ try{
   @{name='wecom-it-workbench';productName='医小修工作台';version=$versions.application;private=$true;type='module';main='main.mjs';description='信息科工单工作台';author='Hospital IT';license='UNLICENSED';dependencies=@{}}|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $stage 'package.json') -Encoding utf8
   if($Action -eq 'Dev'){& (Join-Path $desktopRoot 'node_modules/electron/dist/electron.exe') $stage;return}
   if($Action -eq 'Package'){
-    $config=@{appId='cn.mobimedical.yixiaoxiu.workbench';productName='医小修工作台';electronVersion=$versions.electron;electronDist=(Join-Path $desktopRoot 'node_modules/electron/dist');electronDownload=@{cache=$env:electron_config_cache};asar=$true;directories=@{app=$stage;output=(Join-Path $desktopLocal 'releases')};files=(@('!node_modules/**/*','main.mjs','updates.mjs','policy.mjs','startup-state.mjs','preload.cjs','unavailable.html','chrome.html','login-chrome.html','chrome.css','chrome.mjs','chrome-preload.cjs','startup.html','startup.css','startup.mjs','startup-preload.cjs','frame-playback.mjs','startup-video.mp4','desktop.config.json','icon.ico','tray.ico','icon.png','package.json')+$startupFrameFiles);win=@{target=@(@{target='nsis';arch=@('x64')});icon=(Join-Path $stage 'icon.ico')};nsis=@{oneClick=$false;perMachine=$false;allowToChangeInstallationDirectory=$true;createDesktopShortcut=$true;createStartMenuShortcut=$true;include=(Join-Path $PSScriptRoot 'installer.nsh')};artifactName='Yixiaoxiu-Workbench-${version}-${arch}-Setup.${ext}'}
+    $config=@{appId='cn.mobimedical.yixiaoxiu.workbench';productName='医小修工作台';electronVersion=$versions.electron;electronDist=(Join-Path $desktopRoot 'node_modules/electron/dist');electronDownload=@{cache=$env:electron_config_cache};asar=$true;directories=@{app=$stage;output=(Join-Path $desktopLocal 'releases')};files=(@('!node_modules/**/*','main.mjs','updates.mjs','update-window.mjs','policy.mjs','startup-state.mjs','preload.cjs','unavailable.html','chrome.html','login-chrome.html','chrome.css','recovery-valley.jpg','chrome.mjs','chrome-preload.cjs','startup.html','startup.css','startup.mjs','startup-preload.cjs','frame-playback.mjs','startup-video.mp4','desktop.config.json','icon.ico','tray.ico','icon.png','package.json')+$startupFrameFiles);win=@{target=@(@{target='nsis';arch=@('x64')});icon=(Join-Path $stage 'icon.ico')};nsis=@{
+      # Preselect the current user on first install. NSIS keeps the existing scope on upgrade.
+      oneClick=$false
+      perMachine=$false
+      selectPerMachineByDefault=$false
+      allowToChangeInstallationDirectory=$true
+      createDesktopShortcut=$true
+      createStartMenuShortcut=$true
+      include=(Join-Path $PSScriptRoot 'installer.nsh')
+    };artifactName='Yixiaoxiu-Workbench-${version}-${arch}-Setup.${ext}'}
+    $config.files+='updater.bin'
     $configFile=Join-Path $desktopLocal 'builder.json';$config|ConvertTo-Json -Depth 8|Set-Content -LiteralPath $configFile -Encoding utf8
     Invoke-DesktopNode @((Join-Path $desktopRoot 'node_modules/electron-builder/cli.js'),'--config',$configFile,'--win','--x64','--publish','never')
     Invoke-DesktopNode @((Join-Path $desktopLocal 'compiled/verify-package.mjs'))

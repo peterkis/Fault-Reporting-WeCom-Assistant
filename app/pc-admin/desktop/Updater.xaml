@@ -1,0 +1,58 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        Title="医小修更新" WindowStyle="None" AllowsTransparency="True"
+        ResizeMode="NoResize" Background="Transparent" ShowInTaskbar="False"
+        FontFamily="Microsoft YaHei UI" UseLayoutRounding="True" Width="480" Height="250"
+        WindowStartupLocation="Manual">
+  <Window.Resources>
+    <Style TargetType="Button">
+      <Setter Property="Padding" Value="14,7"/>
+      <Setter Property="Background" Value="#37343C"/>
+      <Setter Property="Foreground" Value="White"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border CornerRadius="8" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter Property="Opacity" Value=".85"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </Window.Resources>
+  <Grid Name="Shade" Background="#352C3041">
+    <Border Name="Card" Width="422" Padding="23,21" CornerRadius="20" Background="White"
+            VerticalAlignment="Center" HorizontalAlignment="Center">
+      <Border.Effect>
+        <DropShadowEffect BlurRadius="23" ShadowDepth="5" Direction="270" Opacity=".18" Color="#1D1927"/>
+      </Border.Effect>
+      <StackPanel>
+        <DockPanel>
+          <Image Name="Logo" Width="43" Height="43" Margin="0,0,13,0" VerticalAlignment="Top"
+                 RenderOptions.BitmapScalingMode="HighQuality"/>
+          <StackPanel>
+            <TextBlock Name="Heading" Text="正在安装更新" FontSize="19" FontWeight="DemiBold" Foreground="#2E2B34"/>
+            <TextBlock Name="Description" Text="安装完成后，医小修工作台将自动重启。" FontSize="13"
+                       Foreground="#686572" TextWrapping="Wrap" LineHeight="20" Margin="0,5,0,0"/>
+          </StackPanel>
+        </DockPanel>
+        <DockPanel Name="Progress" Margin="0,18,0,0">
+          <TextBlock Name="Stage" DockPanel.Dock="Right" MinWidth="84" FontSize="12" Foreground="#686572" Margin="14,0,0,0" Text="正在准备…"/>
+          <Grid Name="Track" Height="7">
+            <Border Background="#E8F0FC" CornerRadius="4"/>
+            <!-- Workbench primary action, blue-600 in design/tokens.css. -->
+            <Border Name="Bar" Width="0" HorizontalAlignment="Left" CornerRadius="4"
+                    Background="#2563C9" UseLayoutRounding="False"/>
+          </Grid>
+        </DockPanel>
+        <StackPanel Name="Actions" Visibility="Collapsed" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
+          <Button Name="Dismiss" Margin="0,0,10,0" Background="#F3F2F5" Foreground="#37343C" Content="关闭"/>
+          <Button Name="Back" Content="返回工作台" IsDefault="True"/>
+        </StackPanel>
+      </StackPanel>
+    </Border>
+  </Grid>
+</Window>
