@@ -337,7 +337,16 @@ else{
   startupPage.on('will-navigate',(event,url)=>{if(url!==startupUrl)event.preventDefault();});
   startupPage.on('will-redirect',(event,url)=>{if(url!==startupUrl)event.preventDefault();});
   let loginPresentation=false,initializingContent=true;
+  // A committed document can still display the previous QR frame. Keep the
+  // transparent controls in place while its deferred entry module loads.
+  let awaitingHeader=false,legacyHeaderTimer:ReturnType<typeof setTimeout>|undefined;
+  const endHandoff=()=>{
+    awaitingHeader=false;
+    if(legacyHeaderTimer)clearTimeout(legacyHeaderTimer);
+    legacyHeaderTimer=undefined;
+  };
   layout=()=>{if(window&&content){
+    if(awaitingHeader&&(requestedHeader||recovery||!controlsReady))endHandoff();
     const {width,height}=window.getContentBounds();
     const wasIntegrated=integrated;
     integrated=requestedHeader&&controlsReady&&startup.phase==='released'&&!recovery&&!loginPresentation
@@ -345,7 +354,7 @@ else{
     // A fully covered parent is throttled before it can commit no-drag.
     // Its stale Windows hit regions would swallow clicks on the page below.
     if(integrated!==wasIntegrated)window.webContents.setBackgroundThrottling(!integrated);
-    const top=loginPresentation||integrated?0:TITLEBAR_HEIGHT;
+    const top=loginPresentation||awaitingHeader||integrated?0:TITLEBAR_HEIGHT;
     // Electron 45 marks an otherwise-visible native child as document.hidden
     // under this cover (see the retained native visibility probe). Temporarily
     // allow preparation only while active and waiting for this login scene.
@@ -356,7 +365,7 @@ else{
     loginChrome?.setBounds(menuOpen?{x:0,y:0,width,height}:integrated
       ?{x:Math.max(0,width-controlsWidth()),y:0,width:controlsWidth(),height:HEADER_CONTROLS.height+(updateHint?13:0)}
       :{x:0,y:0,width,height:TITLEBAR_HEIGHT});
-    loginChrome?.setVisible(menuOpen||integrated||startup.phase!=='released'||loginPresentation&&content.getVisible());
+    loginChrome?.setVisible(menuOpen||integrated||startup.phase!=='released'||(loginPresentation||awaitingHeader)&&content.getVisible());
     startupView?.setBounds({x:0,y:TITLEBAR_HEIGHT,width,height:Math.max(0,height-TITLEBAR_HEIGHT)});
   }};
   layout();window.on('resize',()=>{layout();if(integrated)sendState();});
@@ -563,13 +572,23 @@ else{
       void page.loadFile(path.join(directory,'unavailable.html'),{hash:failure}).catch(()=>{});
     }
     if(!failure&&allowedNavigation(url,config.serverOrigin))lastDocument=recoveryTarget(url,config.serverOrigin,'GET',activeLoginEntry)??lastDocument;
-    if(businessDocument(url,config.serverOrigin)){stopLoginTimer();pendingLogin=false;if(!failure){loginExpired=false;loginPresentation=false;layout();}}
+    if(businessDocument(url,config.serverOrigin)&&!failure){
+      stopLoginTimer();pendingLogin=false;loginExpired=false;
+      awaitingHeader=loginPresentation&&startup.phase==='released';
+      loginPresentation=false;layout();
+    }
   });
   page.on('did-navigate-in-page',(_event,url,mainFrame)=>{if(mainFrame&&businessDocument(url,config.serverOrigin))lastDocument=recoveryTarget(url,config.serverOrigin,'GET',activeLoginEntry)??lastDocument;});
   page.on('dom-ready',()=>{
     const url=page.getURL();if(rejectedDocument)return;
     traceStartup('dom-ready');if(url==='about:blank')return;
     domReady=true;
+    if(awaitingHeader){
+      // An older workbench never negotiates integrated-v1. Give it back
+      // the standard draggable titlebar, without delaying modern clients.
+      legacyHeaderTimer=setTimeout(()=>{endHandoff();layout();sendState();},1200);
+      legacyHeaderTimer.unref();
+    }
     if(embeddedLoginDocument(url,config.serverOrigin)){
       // A main document has reconnected even though its scene may still need
       // resources. Stop network retries here so they cannot repeatedly hide and
@@ -585,6 +604,7 @@ else{
     layout();sendState();
   });
   page.on('did-start-navigation',(_event,url,inPlace,mainFrame)=>{if(mainFrame&&!inPlace){
+    endHandoff();
     closeMenu(false);
     sceneDocument=url;lease=null;domReady=false;protocolConnected=false;stopSceneTimers();sceneBudget=20_000;compatibilityBudget=1_000;
     if(url!=='about:blank'){updateStartup({type:'navigation',generation:startup.generation+1});syncSceneTimers();}
@@ -620,7 +640,7 @@ else{
     beginRecovery(recoveryTarget(lastDocument,config.serverOrigin,'GET',activeLoginEntry)??config.serverOrigin+activeLoginEntry,++rendererCrashes<=3?'reconnecting':'failed');
   });
   // A destroyed WebContentsView no longer exposes webContents. Drop the view before parent cleanup.
-  page.on('destroyed',async()=>{clearInterval(connectionMonitor);if(mediaWatchdog)clearInterval(mediaWatchdog);clearRecoveryTimers();stopLoginTimer();stopSceneTimers();if(releaseTimer)clearTimeout(releaseTimer);lease=null;pendingLogin=false;content=null;
+  page.on('destroyed',async()=>{endHandoff();clearInterval(connectionMonitor);if(mediaWatchdog)clearInterval(mediaWatchdog);clearRecoveryTimers();stopLoginTimer();stopSceneTimers();if(releaseTimer)clearTimeout(releaseTimer);lease=null;pendingLogin=false;content=null;
     // Only after the business view has accepted beforeunload. Ordinary quits never arm a relaunch.
     if(quitting&&installer){
       const {progress,check}=installer;installer=undefined;

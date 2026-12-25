@@ -221,6 +221,17 @@ test('Windows Electron official fallback uses real staff sessions and formal bun
     await a.wait('document.querySelector(".workbench-settings input[aria-label=开启桌面通知]")?.disabled===false');
   };
   await openReminders();
+  const selectedTone='document.querySelector(".settings-tone select")?.value';
+  assert.equal(await a.evaluate(selectedTone),'02');
+  const clickToneControl=async(selector:string)=>{
+    const target='document.querySelector('+JSON.stringify(selector)+')';
+    await a.wait(target+'?.checkVisibility()===true');
+    const point=await a.evaluate('(async()=>{const el='+target+';await Promise.all(el.getAnimations({subtree:true}).map(a=>a.finished.catch(()=>{})));const r=el.getBoundingClientRect();return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)};})()');
+    await a.command('click',JSON.stringify(point));
+  };
+  await clickToneControl('.settings-tone [data-slot=select-trigger]');
+  await clickToneControl('[role=option][data-key="03"]');
+  await a.wait(selectedTone+'==="03"');
   const switches='[...document.querySelectorAll(".workbench-settings input[role=switch]")].map(el=>el.checked)';
   await a.wait('JSON.stringify('+switches+')==="[true,true]"');
   assert.equal(await a.evaluate('document.querySelector(".settings-footer").innerText.trim()'),'完成');
@@ -258,6 +269,7 @@ test('Windows Electron official fallback uses real staff sessions and formal bun
     await a.wait('document.querySelector("[data-realtime-status]")?.dataset.realtimeStatus==="live"');
     await openReminders();
     await a.wait('JSON.stringify('+switches+')==="['+expected+','+expected+']"');
+    assert.equal(await a.evaluate(selectedTone),'03');
     assert.deepEqual(await a.evaluate('JSON.parse(localStorage.getItem("wbint-reminder-preferences-v1"))'),{schema_version:1,sound_enabled:expected,desktop_enabled:expected});
     assert.equal(await a.evaluate('window.workbenchDesktop.getState().then(s=>s.remindersEnabled)'),expected);
   };
