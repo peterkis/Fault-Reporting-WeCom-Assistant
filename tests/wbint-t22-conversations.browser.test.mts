@@ -28,7 +28,10 @@ test('Card24 F1–F4 C1–C9 G1–G3 measure local fonts, four conversation stat
    browser=await launchSystemBrowser({url:f.origin+'/workbench/app/conversations/'+data.session.id,width:1440,height:1080,cookies:[{...f.browserCookie,url:f.origin+'/'}]});assert.ok(browser);
    await browser.waitFor("document.querySelectorAll('[data-message-delivery]').length===4&&Boolean(document.querySelector('.inbox-mini-stage'))");
    metrics.push({page:'conversation',fonts:await card24Fonts(browser)});
-   const kbd=await card24Kbd(browser,'.sidebar kbd');assert.deepEqual(await card24Kbd(browser,'#conversation-reply-panel kbd'),kbd);metrics.push({G3:kbd});
+   const kbd=await card24Kbd(browser,'.sidebar kbd');
+   const shortcut=await browser.evaluate("(()=>{const hint=document.querySelector('#conversation-reply-panel .ds-composer-shortcut');return [hint.textContent.trim(),getComputedStyle(hint).backgroundColor,Boolean(hint.querySelector('kbd'))];})()");
+   assert.deepEqual(shortcut,['Ctrl + Enter','rgba(0, 0, 0, 0)',false]);
+   metrics.push({G3:kbd,composerShortcut:shortcut});
    const team=await browser.evaluate("({sidebar:document.querySelector('[data-sidebar-team]').textContent,breadcrumb:document.querySelector('[data-breadcrumb-team]').textContent,height:document.querySelector('.sidebar-brand').getBoundingClientRect().height,icon:document.querySelector('.sidebar-brand-icon').getBoundingClientRect().width,size:getComputedStyle(document.querySelector('.sidebar-brand-copy strong')).fontSize})") as {sidebar:string;breadcrumb:string;height:number;icon:number;size:string};
    assert.equal(team.sidebar,team.breadcrumb);assert.equal(team.height,48);assert.equal(team.icon,28);assert.equal(team.size,'15px');metrics.push({G2:team});
    const header=await browser.evaluate("document.querySelector('h1').getBoundingClientRect().toJSON()") as {x:number;y:number};

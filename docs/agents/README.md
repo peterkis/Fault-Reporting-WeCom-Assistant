@@ -17,14 +17,14 @@
 
 | 任务 | 权威入口 |
 | --- | --- |
-| 业务、接口或写票 | [领域与合同](domain.md) · [架构基线](../architecture_baseline_status.md) · [工作台 API](../api/README.md) |
+| 业务、接口或写票 | [统一语言](../../CONTEXT.md) · [旧称与现行含义](../domain-modeling/README.md#已退役的说法) · [领域与合同](domain.md) · [架构基线](../architecture_baseline_status.md) · [工作台 API](../api/README.md) |
 | Issue 发布、领取和收口 | [任务状态与依赖](issue-tracker.md) · [标签](triage-labels.md) |
 | 代码、Schema、跨层装配、集成或资源 | [开发边界与交付](development.md) · [TypeScript 约定](../../adr/0026_typescript_strict_incremental_migration.md) |
-| PC 界面与桌面宿主 | [设计系统](../ui/design-system.md) · [登录、安装与设备验证](desktop-login.md) |
-| 构建、测试与认证 | [验证规则](validation.md) · [路径策略](../../plans/testing-policy.json) · [迁移执行入口](../../plans/typescript-migration/README.md) |
+| PC 界面与桌面宿主 | [布局、排版、闪动与提示残留](../ui/design-system.md#布局与交互走查) · [登录、安装与设备验证](desktop-login.md) |
+| 构建、测试与认证 | [验证规则](validation.md) · [CI 慢或失败](validation.md#ci-慢或失败时) · [路径策略](../../plans/testing-policy.json) · [迁移执行入口](../../plans/typescript-migration/README.md) |
 | 排错、并行、合并与清理 | [会话运行与交付](session-operations.md) · [历史身份审查](../../.github/review/README.md) |
-| 发布、备份、恢复与回退 | [人工工作台运行手册](../runbooks/human-workbench-runtime.md#发布前只读预检与失败后续作) |
+| 发布、备份、恢复与回退 | [服务、配置和迁移范围](../runbooks/human-workbench-runtime.md#先确定更新范围) · [桌面包与更新通道](../runbooks/desktop-updates.md#是否需要新安装包) |
 | 旧计数、阶段交接与现场批准 | [历史适用范围](baseline-history.md)及对应原始证据 |
-| 复盘或调整指令 | [复盘索引](../retrospectives/README.md) · [本轮取舍](../retrospectives/2026-12-17.md#指令与工作流审查) · [首次拆分映射](refactor-20261016.md) |
+| 复盘或调整指令 | [复盘索引](../retrospectives/README.md) · [指令与工作流取舍](../retrospectives/2026-12-17.md#指令与工作流审查) · [首次拆分映射](refactor-20261016.md) |
 
 重复出现的项目经验放入对应主题。能通过程序判断的错误优先接入现有检查，审查者集中判断跨层语义。

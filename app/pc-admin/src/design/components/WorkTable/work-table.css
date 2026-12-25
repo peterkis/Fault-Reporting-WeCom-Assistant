@@ -1,5 +1,35 @@
-:root:has(.ds-list-toolbar) {overflow-y:scroll;scrollbar-gutter:stable;}
-.ds-work-table-wrap {max-height:calc(100dvh - var(--space-16) * 3 - var(--space-12));overflow:auto;scrollbar-gutter:stable;isolation:isolate;container-type:inline-size;container-name:work-table;}
+/* Let the actual header and filter heights determine the remaining scroll area. */
+.app > main:has(> .team-workbench .ds-work-table-wrap) {
+  display:flex;
+  flex-direction:column;
+  height:100dvh;
+}
+.app > main:has(> .team-workbench .ds-work-table-wrap) > :not(.team-workbench) {flex-shrink:0;}
+.workspace.team-workbench:has(.ds-work-table-wrap) {
+  display:flex;
+  flex-direction:column;
+  flex:1 0 auto;
+  padding-bottom:0;
+  --list-thumb:color-mix(in srgb, var(--scrollbar-thumb) 50%, var(--bg-canvas));
+  --list-thumb-hover:color-mix(in srgb, var(--scrollbar-thumb-hover) 50%, var(--bg-canvas));
+}
+.team-workbench > .ds-table-state {
+  display:flex;
+  flex-direction:column;
+  flex:1 0 var(--space-16);
+  min-height:var(--space-16);
+}
+.ds-work-table-wrap {overflow:auto;scrollbar-gutter:stable;isolation:isolate;container-type:inline-size;container-name:work-table;}
+/* Only the scrollport reaches the right edge. The table stays aligned with the toolbar. */
+.team-workbench .ds-work-table-wrap {
+  flex:1 1 0;
+  min-height:0;
+  max-width:none;
+  margin-right:calc(-1 * var(--page-pad-x));
+  padding-right:calc(var(--page-pad-x) - var(--scrollbar-size));
+  --scrollbar-thumb:var(--list-thumb);
+  --scrollbar-thumb-hover:var(--list-thumb-hover);
+}
 .work-table.ds-work-table {--z-list-link:calc(var(--z-sticky) + 1);--z-list-claim:calc(var(--z-sticky) + 2);--shadow-list-row:inset 0 -1px 0 color-mix(in srgb,var(--border-hair) 78%,transparent);--shadow-list-selected:inset var(--space-0-5) 0 0 var(--brand),inset 0 -1px 0 var(--border-hair);--shadow-list-sticky:inset -1px 0 0 var(--border-hair),inset 0 -1px 0 var(--border-hair);--shadow-list-selected-sticky:inset var(--space-0-5) 0 0 var(--brand),inset -1px 0 0 var(--border-hair),inset 0 -1px 0 var(--border-hair);--shadow-list-keyboard-row:inset 0 2px 0 var(--brand),inset 0 -2px 0 var(--brand);--shadow-list-keyboard-first:inset 2px 0 0 var(--brand),inset 0 2px 0 var(--brand),inset 0 -2px 0 var(--brand);--shadow-list-keyboard-last:inset -2px 0 0 var(--brand),inset 0 2px 0 var(--brand),inset 0 -2px 0 var(--brand);--shadow-list-keyboard-sticky:inset 2px 0 0 var(--brand),inset -1px 0 0 var(--border-hair),inset 0 2px 0 var(--brand),inset 0 -2px 0 var(--brand);--list-number-width:calc(var(--space-16) * 3);--list-status-width:calc(var(--space-16) + var(--space-10) + var(--space-1));--list-time-width:calc(var(--space-16) + var(--space-12) + var(--space-3));--list-reporter-width:calc(var(--space-16) * 3 - var(--space-1));--list-activity-width:calc(var(--space-16) + var(--space-6) + var(--space-1));min-width:calc(var(--space-16) * 16 + var(--space-12) + var(--space-2));border-collapse:separate;border-spacing:0;}
 .ds-work-table .ds-work-col-0 {width:var(--list-number-width);}
 .ds-work-table .ds-work-col-2 {width:var(--list-status-width);}

@@ -1,5 +1,7 @@
 # 项目探索与目标差异
 
+> **已退役为历史快照。** 下文的代码现状、待定问题和默认建议仅对应 2026-09-22。查现行定义与后续决定请从[领域导航](README.md)进入，勿将旧缺口直接转成今天的任务。
+
 ## 核验范围
 
 2026-09-22 在 `D:/Projects/Fault-Reporting-WeCom-Assistant` 探索。开始时工作区干净，分支 `codex/workbench-auth-review-fixes`，本地 HEAD `87b12ab6d0929fc069326a58159917cda075a4a4`，origin 为 `peterkis/Fault-Reporting-WeCom-Assistant`。该 SHA 只标识此次本地设计输入，不是 GitHub 审核对象或被测发布头证明。
@@ -34,20 +36,20 @@
 
 | 主题 | 当前可核验依据 | 目标与缺口 |
 | --- | --- | --- |
-| 单一工单事实源 | [ADR-0010](../../adr/0010_unified_ticket_core_source_of_truth.md)、[工单动作](../../src/p1-006-ticket-state-actions.mjs) | 已有基础；禁止另建长期双写 Ticket |
-| 四条路径 | [ADR-0014](../../adr/0014_p2_007_hybrid_provider_context_continuation_ref.md)、[ADR-0021](../../adr/0021_yixiaoxiu_self_service_contracts.md)、[网页编排](../../src/yxx-self-service-orchestrator.mjs) | 三种 Bot 旅程模式加 WEB_FORM；网页不伪造 Bot 会话 |
-| 人工复核与最小工单 | [决策路由](../../src/p2-015-decision-router.mjs) | 已允许明确故障同时建最小 Ticket 和待复核项，不能改成低置信度一律不建单 |
-| 解决与关闭 | [状态动作](../../src/p1-006-ticket-state-actions.mjs)、[生命周期说明](../59_p2_016_ticket_lifecycle_and_responsibility.md) | 已有 RESOLVED / CLOSED / REOPENED；需统一产品用词和 H5 操作 |
-| 责任分配 | [转派](../../src/p2-016-ticket-assignment.mjs)、[命令门面](../../src/p2-016-ticket-command-facade.mjs) | 已有接单、转派；独立派单、撤销派单语义尚需新契约，不能用 cancel 代替 |
-| 通知时机 | [通知策略](../../src/p2-016-ticket-notification-policy.mjs) | 默认仅 accepted / closed；目标 assigned / resolved / 重开后 assigned 是行为变更 |
-| 通知渠道 | [现有发送器](../../src/p2-016-wecom-sender.mjs) | 现有模板卡片通过 WECOM_AIBOT 和 gateway client.sendMessage；不是医小修应用消息通道 |
+| 单一工单事实源 | [ADR-0010](../../adr/0010_unified_ticket_core_source_of_truth.md)、[工单动作](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/blob/87b12ab6d0929fc069326a58159917cda075a4a4/src/p1-006-ticket-state-actions.mjs) | 已有基础；禁止另建长期双写 Ticket |
+| 四条路径 | [ADR-0014](../../adr/0014_p2_007_hybrid_provider_context_continuation_ref.md)、[ADR-0021](../../adr/0021_yixiaoxiu_self_service_contracts.md)、[网页编排](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/blob/87b12ab6d0929fc069326a58159917cda075a4a4/src/yxx-self-service-orchestrator.mjs) | 三种 Bot 旅程模式加 WEB_FORM；网页不伪造 Bot 会话 |
+| 人工复核与最小工单 | [决策路由](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/blob/87b12ab6d0929fc069326a58159917cda075a4a4/src/p2-015-decision-router.mjs) | 已允许明确故障同时建最小 Ticket 和待复核项，不能改成低置信度一律不建单 |
+| 解决与关闭 | [状态动作](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/blob/87b12ab6d0929fc069326a58159917cda075a4a4/src/p1-006-ticket-state-actions.mjs)、[生命周期说明](../59_p2_016_ticket_lifecycle_and_responsibility.md) | 已有 RESOLVED / CLOSED / REOPENED；需统一产品用词和 H5 操作 |
+| 责任分配 | [转派](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/blob/87b12ab6d0929fc069326a58159917cda075a4a4/src/p2-016-ticket-assignment.mjs)、[命令门面](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/blob/87b12ab6d0929fc069326a58159917cda075a4a4/src/p2-016-ticket-command-facade.mjs) | 已有接单、转派；独立派单、撤销派单语义尚需新契约，不能用 cancel 代替 |
+| 通知时机 | [通知策略](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/blob/87b12ab6d0929fc069326a58159917cda075a4a4/src/p2-016-ticket-notification-policy.mjs) | 默认仅 accepted / closed；目标 assigned / resolved / 重开后 assigned 是行为变更 |
+| 通知渠道 | [现有发送器](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/blob/87b12ab6d0929fc069326a58159917cda075a4a4/src/p2-016-wecom-sender.mjs) | 现有模板卡片通过 WECOM_AIBOT 和 gateway client.sendMessage；不是医小修应用消息通道 |
 | 来源路由（用户后续决定） | [ADR-0023](../../adr/0023_origin_based_notification_routing.md) | Bot 来源私聊；H5 来源应用模板消息；群来源含转单聊采用“消息推送”强 @ 加 Bot 私聊；Bot 收到群 @ 后仅私聊回复。能力选择已明确，项目接入与现场效果本次未测 |
 | 网页不外发 | [ADR-0021](../../adr/0021_yixiaoxiu_self_service_contracts.md) | APP_ONLY 明确不生成 Message/Outbox/Delivery；新通知需求须先形成后继决策，不能默认启用 |
-| 身份映射 | [ADR-0013](../../adr/0013_p2_007_wecom_directory_person_identity_authority.md)、[ADR-0019](../../adr/0019_yixiaoxiu_delegated_identity_mapping.md)、[映射实现](../../src/p2-g2-yixiaoxiu-delegated-identity.mjs) | 长期 Person 已有设计，运行仍有绑定/快照/Principal 等不同表示；不能声称完整人员主数据已落地 |
-| 成员与员工认证 | [成员授权](../../src/p2-g2-yixiaoxiu-authorizer.mjs)、[工作台认证](../../src/p2-016-workbench-wecom-auth.mjs) | 同一个自然人不代表同一权限会话；H5 成员 Cookie 不能获得工作台角色 |
-| 补充和反馈 | [补充手册](../runbooks/yixiaoxiu-self-service-supplement.md)、[网页补充](../../src/yxx-self-service-supplement.mjs)、[H5 HTTP](../../src/yxx-self-service-native-http.mjs) | 已有补充和终态限制；已有底层 confirm/reopen 不等于已交付 H5 反馈、确认、申请重开闭环 |
-| 可靠外发 | [Sender Port](../../src/p2-004-communication-sender-port.mjs) | 已区分 ACKNOWLEDGED / REJECTED_NOT_APPLIED / UNKNOWN；API 接受不是用户已读 |
-| 企业微信基础能力 | [Token](../../src/p2-g2-wecom-app-token.mjs)、[SDK Gateway](../../src/p2-g1-wecom-gateway.mjs)、OAuth/身份/工作台认证模块 | 已有局部封装；SDK、HTTP 处理和业务组装仍散布于阶段命名模块，尚未形成目标模块布局 |
+| 身份映射 | [ADR-0013](../../adr/0013_p2_007_wecom_directory_person_identity_authority.md)、[ADR-0019](../../adr/0019_yixiaoxiu_delegated_identity_mapping.md)、[映射实现](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/blob/87b12ab6d0929fc069326a58159917cda075a4a4/src/p2-g2-yixiaoxiu-delegated-identity.mjs) | 长期 Person 已有设计，运行仍有绑定/快照/Principal 等不同表示；不能声称完整人员主数据已落地 |
+| 成员与员工认证 | [成员授权](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/blob/87b12ab6d0929fc069326a58159917cda075a4a4/src/p2-g2-yixiaoxiu-authorizer.mjs)、[工作台认证](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/blob/87b12ab6d0929fc069326a58159917cda075a4a4/src/p2-016-workbench-wecom-auth.mjs) | 同一个自然人不代表同一权限会话；H5 成员 Cookie 不能获得工作台角色 |
+| 补充和反馈 | [补充手册](../runbooks/yixiaoxiu-self-service-supplement.md)、[网页补充](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/blob/87b12ab6d0929fc069326a58159917cda075a4a4/src/yxx-self-service-supplement.mjs)、[H5 HTTP](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/blob/87b12ab6d0929fc069326a58159917cda075a4a4/src/yxx-self-service-native-http.mjs) | 已有补充和终态限制；已有底层 confirm/reopen 不等于已交付 H5 反馈、确认、申请重开闭环 |
+| 可靠外发 | [Sender Port](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/blob/87b12ab6d0929fc069326a58159917cda075a4a4/src/p2-004-communication-sender-port.mjs) | 已区分 ACKNOWLEDGED / REJECTED_NOT_APPLIED / UNKNOWN；API 接受不是用户已读 |
+| 企业微信基础能力 | [Token](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/blob/87b12ab6d0929fc069326a58159917cda075a4a4/src/p2-g2-wecom-app-token.mjs)、[SDK Gateway](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/blob/87b12ab6d0929fc069326a58159917cda075a4a4/src/p2-g1-wecom-gateway.mjs)、OAuth/身份/工作台认证模块 | 已有局部封装；SDK、HTTP 处理和业务组装仍散布于阶段命名模块，尚未形成目标模块布局 |
 
 ## 已发现的文档歧义
 

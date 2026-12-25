@@ -1,5 +1,7 @@
 # 服务接口导航
 
+查业务名称先读[统一语言](../../CONTEXT.md)。[术语对照](../domain-modeling/README.md#已退役的说法)标明哪些旧操作只适用于原单窗口或历史流程。
+
 本目录是前端、后端和 Agent 查找交互接口的统一入口。先从 [完整 HTTP 索引](endpoint-index.md) 找到 `METHOD + PATH`，再阅读对应模块的请求、响应、权限和失败处理。路径必须连同宿主、装配模式一起使用。
 
 初始清单核对日期：2026-10-07（Asia/Shanghai），源码基点：`3cf707945afac7392806f7d8dca3dfb6be94caad`。后续接口接入与验收见各模块文档及[逐票实施记录](../../plans/admin-workbench-integration/execution.md)。现场部署、开关、批准范围须另查当前运行配置和授权记录；接口已实现不表示已启用或允许真实发送。
@@ -19,9 +21,11 @@
 | PC员工媒体读取、服务端小图与原生播放 | [员工媒体](workbench/employee-media.md) |
 | 搜索所有 HTTP 方法和路径 | [HTTP 索引](endpoint-index.md) |
 | 确定宿主、认证、JSON、错误、时间、幂等、版本 | [公共约定与宿主](conventions.md) |
-| 会话列表、消息、接管、转派、内部备注、通信投递 | [会话工作台](workbench/conversations.md) |
-| 集中获权服务主题、独立沟通责任、当前浏览器回复恢复与专用安全收据 | [集中会话（T22，默认关闭）](workbench/conversations.md#集中服务会话工作区wbint-t22默认关闭) |
-| 按人收件箱、真实主题/窗口、显式聊天投影与主题级规则发送准入 | [会话收件箱增量（默认关闭）](workbench/conversation-inbox.md) |
+| 员工目录、预授权、首次核实与处理组 | [人员授权与处理组](workbench/staff.md) |
+| 联系人、全部消息、手工分界、本人未读 | [联系人收件箱](workbench/conversation-inbox.md) · [连续消息和团队主题](workbench/conversation-inbox.md#连续消息和团队主题) |
+| 人工接管、团队共享回复、内部备注、普通规则回复暂停 | [团队接管](workbench/conversation-inbox.md#团队接管) · [投递结果](workbench/conversation-inbox.md#规则回复与发送事实) |
+| 原服务会话、单窗口指派与交接、回复恢复和安全收据 | [会话命令](workbench/conversations.md#会话命令) · [集中会话原合同](workbench/conversations.md#集中服务会话工作区wbint-t22默认关闭) |
+| H5 等待补充通知报修人、提交补充通知处理人 | [补充提醒与轮次通知的区别](workbench/app-notifications.md#补充提醒与轮次通知) |
 | 工单列表、详情、状态动作、双责任、通知投递 | [工单生命周期](workbench/tickets.md) |
 | 获权通知异常队列、精确投递及工单编号/标题、会话报修人姓名 | [通知异常与关联来源（T32 / N3，默认关闭）](workbench/notification-exceptions.md) |
 | 原H5／已核实代录本人 App 通知、当前资格、独立投递与安全详情（默认关闭） | [原来源应用通知](workbench/app-notifications.md)／[T25 执行记录](../../plans/admin-workbench-integration/execution/t25.md) |

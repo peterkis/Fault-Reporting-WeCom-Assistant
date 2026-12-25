@@ -1,5 +1,12 @@
 # V1.4 文件索引
 
+## 统一语言与现行合同
+
+- [统一语言](CONTEXT.md)按业务概念查定义。[领域导航](docs/domain-modeling/README.md)按场景查对应决策、实现入口和[退役用语](docs/domain-modeling/README.md#已退役的说法)。
+- [员工预授权](docs/api/workbench/staff.md)与[报修人资料和取号](adr/0048_ticket_reporter_profile_lifecycle.md)分别核对。工单按[完成与关闭](adr/0058_completion_and_dismissal_language.md)区分恢复和重开。
+- 收件箱先看[联系人连续阅读](adr/0069_contact_chat_topics.md)和[团队接待](adr/0070_shared_topic_reception.md)。[个人未读](adr/0054_conversation_inbox_counts_and_waiting_since.md)与[逐份补充和双向提醒](adr/0067_field_acceptance_supplement_notifications.md)分开核对。
+- [工作台网页与客户端更新](adr/0068_workbench_desktop_updates.md)按[安装包判定](docs/runbooks/desktop-updates.md#是否需要新安装包)区分交付范围。
+
 ## 卡 42　上线前数据库与查询验收
 
 - [证据总表](docs/db/evidence/v232-card42/README.md)与[合并前基线](docs/db/evidence/v232-card42/42d-full-48959256979.json)及[合并后全量回执](docs/db/evidence/v232-card42/42d-full-49024567288.json)
@@ -93,7 +100,7 @@
 
 ## P2-001 契约与实现
 
-- [CONTEXT.md](CONTEXT.md)：全项目业务词汇及既有 P2 契约的必读入口；
+- [现行业务用语与技术合同的关系](docs/domain-modeling/README.md#技术合同与历史资料)；
 - [Conversation Center 技术词汇与变更前置要求](docs/domain-modeling/conversation-context-reference.md)：修改既有 P2 会话、投影/重建、实时回放、通信、控制、受理或工单命令时必须与根词汇表一起阅读，并跟随其中的实现文档入口；技术定义继续适用，阶段状态按当前基线核验；
 - `contracts/conversation_thread.schema.json`：Thread 契约；
 - `contracts/conversation_session.schema.json`：Session 契约；

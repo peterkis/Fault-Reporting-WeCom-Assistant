@@ -854,8 +854,8 @@ test('39A A3 geometry', suite, () =>
 
     const checkPair = (pair: GeometryPair, col: ColumnGeometry, name: string) => {
       assert.ok(Number.isFinite(pair.x) && Number.isFinite(pair.width), name + ' must be finite');
-      assert.ok(Math.abs(pair.x - col.contentLeft) <= 0.01, `${name} x=${pair.x} must equal column contentLeft=${col.contentLeft}`);
-      assert.ok(Math.abs(pair.width - col.contentWidth) <= 0.01, `${name} width=${pair.width} must equal column contentWidth=${col.contentWidth}`);
+      assert.equal(pair.x, col.contentLeft, name + ' must align with the column content edge');
+      assert.equal(pair.width, col.contentWidth, name + ' must fill the column content width');
     };
     checkPair(measured.groups.intake.first, measured.columns.pending, 'groups.intake.first');
     checkPair(measured.groups.intake.last, measured.columns.pending, 'groups.intake.last');
@@ -888,19 +888,19 @@ test('39A A3 geometry', suite, () =>
     );
     const baseline = JSON.parse(await readFile(baselinePath, 'utf8')) as BoardGeometrySnapshot;
     assert.deepEqual(measured.viewport, baseline.viewport, 'viewport must match main baseline');
-    assert.deepEqual(measured.columns, baseline.columns, 'column content boxes must match main baseline (deviation 0)');
-    for (const key of ['intake', 'dispatch', 'active', 'done'] as const) {
-      assert.equal(measured.groups[key].first.x, baseline.groups[key].first.x, `groups.${key}.first.x vs main`);
-      assert.equal(measured.groups[key].first.width, baseline.groups[key].first.width, `groups.${key}.first.width vs main`);
-      assert.equal(measured.groups[key].last.x, baseline.groups[key].last.x, `groups.${key}.last.x vs main`);
-      assert.equal(measured.groups[key].last.width, baseline.groups[key].last.width, `groups.${key}.last.width vs main`);
-    }
-    for (const key of ['dispatch', 'active', 'done'] as const) {
-      assert.equal(measured.remainders[key].first.x, baseline.remainders[key].first.x, `remainders.${key}.first.x vs main`);
-      assert.equal(measured.remainders[key].first.width, baseline.remainders[key].first.width, `remainders.${key}.first.width vs main`);
-      assert.equal(measured.remainders[key].last.x, baseline.remainders[key].last.x, `remainders.${key}.last.x vs main`);
-      assert.equal(measured.remainders[key].last.width, baseline.remainders[key].last.width, `remainders.${key}.last.width vs main`);
-    }
+    // The original snapshot capped the page at 1440px. Preserve its origin and
+    // gaps, but the three equal tracks must now reach the usable viewport edge.
+    const {pending, active, handled} = measured.columns;
+    const gap = (left: ColumnGeometry, right: ColumnGeometry) => right.contentLeft - left.contentLeft - left.contentWidth;
+    assert.equal(pending.contentLeft, baseline.columns.pending.contentLeft);
+    assert.equal(active.contentWidth, pending.contentWidth);
+    assert.equal(handled.contentWidth, pending.contentWidth);
+    assert.equal(gap(pending, active), gap(baseline.columns.pending, baseline.columns.active));
+    assert.equal(gap(active, handled), gap(baseline.columns.active, baseline.columns.handled));
+    const right = Number(await b.evaluate('document.body.getBoundingClientRect().right'));
+    // 32px page padding + 8px column padding, allowing one Chromium layout unit for thirds.
+    assert.ok(Math.abs(right - handled.contentLeft - handled.contentWidth - 40) <= 1 / 64,
+      `full-width board must leave only its right padding: ${JSON.stringify({right, handled})}`);
     assert.equal(measured.nextGroupHeadingY.expanded, baseline.nextGroupHeadingY.expanded, 'expanded 待接单 heading y must equal main');
     assert.equal(measured.nextGroupHeadingY.collapsed, baseline.nextGroupHeadingY.collapsed, 'collapsed 待接单 heading y must equal main');
   }, {keyboard: true}));

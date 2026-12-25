@@ -27,10 +27,10 @@
 .ds-board-filter-pill[data-filter-active] [data-slot=select-indicator] {display: none;}
 .ds-board-filter-pill>.ds-button.button {flex: none; width: var(--space-6); min-width: var(--space-6); height: var(--space-6); min-height: var(--space-6); padding: 0; margin-right: var(--space-1); border-radius: var(--radius-full); color: var(--tone-brand-fg);}
 .ds-board-dates {display: flex; align-items: center; gap: var(--space-2); flex: none; margin-left: auto;}
-.ds-board-date-label {font-size: var(--fs-xs); color: var(--text-secondary);}
+.ds-date-segments>.ds-date-presets[role] {padding: 0;}
 .ds-date-segments {display: flex; gap: var(--space-0-5); align-items: center; padding: var(--space-0-5); border-radius: var(--radius-md); background: var(--bg-muted);}
-.ds-date-segments>.ds-button.button,.ds-date-custom.ds-toolbar-filters>summary {height: var(--control-h-sm); min-height: var(--control-h-sm); padding: 0 var(--space-3); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-secondary); font-size: var(--fs-sm); white-space: nowrap;}
-.ds-date-segments>.ds-button.button[aria-pressed=true],.ds-date-custom.ds-toolbar-filters>summary[data-date-selected=true] {background: var(--bg-canvas); color: var(--text-primary); font-weight: var(--fw-semibold); box-shadow: var(--shadow-2);}
+.ds-date-presets>.ds-button.button,.ds-date-custom.ds-toolbar-filters>summary {height: var(--control-h-sm); min-height: var(--control-h-sm); padding: 0 var(--space-3); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-secondary); font-size: var(--fs-sm); white-space: nowrap;}
+.ds-date-custom.ds-toolbar-filters>summary[data-date-selected=true] {background: var(--bg-canvas); color: var(--text-primary); font-weight: var(--fw-semibold); box-shadow: var(--shadow-2);}
 .ds-date-custom[open]>summary {background: var(--bg-canvas); color: var(--text-primary);}
 .ds-date-wide {display: inline-flex; align-items: center; gap: var(--space-1);}
 .ds-date-wide>svg,.ds-date-compact>svg {width: var(--icon-sm); height: var(--icon-sm);}
@@ -60,7 +60,7 @@
   .ds-board-summary.scope-tabs {gap: var(--space-6); flex: 1;}
   .ds-board-toolbar .view-tabs,.ds-board-toolbar .ds-shortcut-tooltip-anchor:has(>.view-tabs) {margin-left: 0;}
   .ds-board-dates {justify-content: flex-start;}
-  .ds-board-date-label,.ds-date-segments>.ds-button.button[data-date-preset],.ds-date-wide {display: none;}
+  .ds-date-segments>.ds-date-presets[role],.ds-date-wide {display: none;}
   .ds-date-compact {display: inline-flex; align-items: center; gap: var(--space-1);}
   .ds-date-mobile-presets {display: flex; gap: var(--space-1); margin-bottom: var(--space-3); flex-wrap: wrap;}
   .ds-date-custom .ds-toolbar-filter-content {left: 0; right: auto;}

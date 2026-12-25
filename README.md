@@ -1,5 +1,7 @@
 # 医院信息故障智能报修与统一工单平台 Agent 开发包 V1.4
 
+业务名称与概念边界见[统一语言](CONTEXT.md)。区分受理与建单、接待与接单、补充与未解决反馈、完成与关闭时，查[现行合同与旧称对照](docs/domain-modeling/README.md)。
+
 [卡 42 数据库验收](docs/db/evidence/v232-card42/README.md)汇总 075～079 迁移、查询对拍、并发锁、Windows 性能例外和主线 full。升级和回退按[人工工作台运行手册](docs/runbooks/human-workbench-runtime.md)单独授权。
 
 当前研发围绕[人工首版服务链、能力范围与验收](plans/mvp-release-simplification/README.md)推进，按 [ADR-0053](adr/0053_mvp_delivery_and_test_policy.md) 采用风险驱动 PR 检查与渐进测试退役。完整 P2/P3 保留阶段规划用途；历史任务不自动成为首版前置。此入口不改变既有完成事实、阶段批准或部署授权。

@@ -17,6 +17,52 @@ import {waitForAnimationsSettled} from './helpers/browser-animations.mjs';
 
 const handledListLoaded="!document.querySelector('.list-group[aria-label=已处理] [data-loading-status]')";
 
+test('Wide team board and list fill main while staff settings retain the page cap',{timeout:120000},()=>withT42BoardBrowser(async(f,b)=>{
+ const checkWidth=async(selector:string)=>{
+  const sizes=await b.evaluate(`(()=>{
+   const width=s=>document.querySelector(s).getBoundingClientRect().width;
+   return {main:width('main'),page:width('.workspace.ds-page'),toolbar:width('.ds-board-toolbar'),content:width(${JSON.stringify(selector)})};
+  })()`) as Record<'main'|'page'|'toolbar'|'content',number>;
+  assert.ok(sizes.main>1440,'exercise the wide layout');
+  assert.equal(sizes.page,sizes.main,selector);
+  assert.equal(sizes.toolbar,sizes.main-64,'keep 32px on each side');
+  assert.equal(sizes.content,sizes.toolbar,selector);
+ };
+ await b.waitFor(boardColumnsReady);
+ await checkWidth('.board');
+ await clickWorkbenchControl(b,'.view-tabs button[aria-pressed=false]');
+ await b.waitFor("Boolean(document.querySelector('.ds-work-table .ds-work-row'))");
+ const checkList=async()=>{
+  await checkWidth('.ds-work-table');
+  const edges=await b.evaluate(`(()=>{
+   const wrap=document.querySelector('.ds-work-table-wrap'),rect=wrap.getBoundingClientRect();
+   const sample=document.createElement('span');
+   sample.style.color='color-mix(in srgb, var(--scrollbar-thumb) 50%, var(--bg-canvas))';
+   document.body.append(sample);
+   const lighter=getComputedStyle(wrap,'::-webkit-scrollbar-thumb').backgroundColor===getComputedStyle(sample).color;
+   sample.remove();
+   return {right:innerWidth-rect.right,bottom:innerHeight-rect.bottom,
+    pageOverflow:document.documentElement.scrollHeight-innerHeight,
+    inset:rect.right-document.querySelector('.ds-work-table').getBoundingClientRect().right,
+    lighter};
+  })()`);
+  assert.deepEqual(edges,{right:0,bottom:0,pageOverflow:0,inset:32,lighter:true});
+ };
+ await checkList();
+ await b.command('Emulation.setDeviceMetricsOverride',{width:1920,height:650,deviceScaleFactor:1,mobile:false});
+ await b.evaluate("document.querySelector('.ds-work-table-wrap').scrollTop=160");
+ await b.waitFor("document.querySelector('.ds-work-table-wrap').scrollTop>0");
+ assert.equal(await b.evaluate("document.querySelector('.ds-work-table thead').getBoundingClientRect().top===document.querySelector('.ds-work-table-wrap').getBoundingClientRect().top"),true);
+ await checkList();
+ await clickWorkbenchControl(b,'.topbar [aria-label=收起侧栏]');
+ await b.waitFor("Boolean(document.querySelector('.app.sidebar-collapsed'))");
+ await waitForAnimationsSettled(b,'.sidebar');
+ await checkList();
+ await b.command('Page.navigate',{url:f.origin+'/workbench/app/settings/staff'});
+ await b.waitFor("Boolean(document.querySelector('.staff-settings'))");
+ assert.equal(await b.evaluate("document.querySelector('.staff-settings').getBoundingClientRect().width"),1440);
+},{width:1920,search:true}));
+
 test('Card 28 single table preserves read actions, grouped preferences and one-line search across Windows widths',{timeout:240000},()=>withWeb01Fixture(async(f:T11Fixture)=>{
  const ids=await seedCard28Board(f),directory=process.env.CARD28_EVIDENCE_DIR??await mkdtemp(join(tmpdir(),'card28-list-'));await mkdir(directory,{recursive:true});
  const metrics:Record<string,unknown>={},screenshots:unknown[]=[],writes:string[]=[];
@@ -385,7 +431,7 @@ test('Card 27B pending searches lock date and closure controls until the genuine
  }
 },{precisionV212:true,serviceCatalog:loadServiceCatalog(),ticketSelfHandlingEnabled:true,workbenchBoardActionsEnabled:true,workbenchSearchEnabled:true}));
 
-test('Card 17 stages, date presets and custom calendar keep the original read-only range requests',{timeout:240000},()=>withT42BoardBrowser(async(f,browser)=>{
+test('Card 17 stages, date presets and custom calendar only request the handled range',{timeout:240000},()=>withT42BoardBrowser(async(f,browser)=>{
   await browser.command('Page.bringToFront');
   await browser.waitFor("document.querySelectorAll('.ds-stage-glyph').length===3");
   for(const stage of ['pending','active','handled']){
@@ -411,12 +457,14 @@ test('Card 17 stages, date presets and custom calendar keep the original read-on
   });
   const day=new Date(Date.now()+8*3600000).toISOString().slice(0,10),week=new Date(Date.parse(day+'T00:00:00Z')-6*86400000).toISOString().slice(0,10);
   try{
+    assert.equal(await browser.evaluate("document.querySelector('.ds-board-date-label,.ds-date-custom .processed-date-picker')===null"),true);
     for(const [preset,from] of [['today',day],['week',week],['month',day.slice(0,8)+'01'],['recent',null]] as const){
       await clickWorkbenchControl(browser,`[data-date-preset=${preset}]:not([data-compact])`);
       await browser.waitFor(`new URLSearchParams(location.search).get('range')===${JSON.stringify(from?'custom':'recent')}&&${from?`new URLSearchParams(location.search).get('handled_from')===${JSON.stringify(from)}`:'true'}`);
       await browser.waitFor(boardColumnReady('handled'));
       await waitRead(url=>{const p=new URL(url,f.origin).searchParams;return p.get('column')==='handled'&&p.get('range')===(from?'custom':'recent')&&(!from||p.get('handled_from')===from&&p.get('handled_to')===day);});
       assert.ok(reads.some(url=>{const p=new URL(url,f.origin).searchParams;return p.get('column')==='handled'&&p.get('range')===(from?'custom':'recent')&&(!from||p.get('handled_from')===from&&p.get('handled_to')===day);}),'preset must send its existing range parameters: '+preset);
+      await browser.waitFor("(()=>{const slider=document.querySelector('.ds-date-presets .ds-segmented-slider'),active=document.querySelector('.ds-date-presets [aria-pressed=true]');return slider&&active&&Math.abs(slider.getBoundingClientRect().left-active.getBoundingClientRect().left)<1;})()");
     }
     await clickWorkbenchControl(browser,'[data-action=open-handled-date-filter]');
     await browser.waitFor("document.querySelector('.processed-date-picker [role=spinbutton]')?.checkVisibility()");
@@ -435,6 +483,17 @@ test('Card 17 stages, date presets and custom calendar keep the original read-on
     await clickWorkbenchControl(browser,'[aria-label=应用已处理日期]');
     await browser.waitFor(`new URLSearchParams(location.search).get('handled_from')===${JSON.stringify(day)}&&new URLSearchParams(location.search).get('handled_to')===${JSON.stringify(day)}&&document.querySelector('[data-date-preset=custom]')?.dataset.dateSelected==='true'&&document.querySelector('[data-date-preset=today]').getAttribute('aria-pressed')==='false'&&document.querySelector('.ds-date-wide').textContent===${JSON.stringify(day.slice(5).replace('-','/')+'–'+day.slice(5).replace('-','/'))}`);
     assert.equal(await browser.evaluate("document.querySelector('.ds-date-wide').textContent"),day.slice(5).replace('-','/')+'–'+day.slice(5).replace('-','/'));
+    assert.deepEqual([...new Set(reads.map(url=>new URL(url,f.origin).searchParams.get('column')))],['handled']);
+    await clickWorkbenchControl(browser,'.view-tabs button[aria-pressed=false]');
+    await browser.waitFor("Boolean(document.querySelector('#list-pending .ds-work-row'))");
+    await clickWorkbenchControl(browser,'[data-summary-filter=overdue]');
+    await browser.waitFor("document.querySelector('#list-handled .ds-list-stage-count')?.textContent==='0'&&document.querySelector('#list-pending [data-board-group=待判断] .ds-board-group-count')?.textContent==='0'");
+    for(const selector of ['#list-pending [data-board-group=待判断] button','#list-handled .ds-list-stage-toggle']){
+      assert.equal(await browser.evaluate(`document.querySelector('${selector}').getAttribute('aria-expanded')`),'false');
+      await clickWorkbenchControl(browser,selector);
+      assert.equal(await browser.evaluate(`document.querySelector('${selector}').getAttribute('aria-expanded')`),'true');
+    }
+    assert.equal(await browser.evaluate("document.querySelectorAll(':is(#list-pending,#list-handled) tr.ds-list-empty:not([hidden])').length"),2);
     assert.equal(await browser.evaluate('globalThis.__t42Writes.length'),0);
   }finally{f.runtime.server.off('request',observe);}
 },{search:true}));

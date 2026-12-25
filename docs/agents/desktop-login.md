@@ -13,6 +13,8 @@
 | 工牌、官方面板与提示投影 | [Lanyard.tsx](../../app/pc-admin/src/login/Lanyard.tsx)、[Lanyard.css](../../app/pc-admin/src/login/Lanyard.css) | 同一活iframe、拖动/翻面/缩放回退和提示朝向 |
 | 背景生成器与帧率/像素预算 | [LoginBackdrop.tsx](../../app/pc-admin/src/login/LoginBackdrop.tsx)、[backdrop-renderer.ts](../../app/pc-admin/src/login/backdrop-renderer.ts) | 隐藏/离线暂停、销毁、背景提交与页面rAF分别测量 |
 | 会话续期、网络/渲染恢复和可信窗口 | [main.mts](../../app/pc-admin/desktop/main.mts)、[policy.mts](../../app/pc-admin/desktop/policy.mts)、[preload.cts](../../app/pc-admin/desktop/preload.cts) | 原生导航、安全边界及[Electron编译集成](../../tests/pc-admin-electron.browser.test.mts) |
+| 标题栏断层、下载数字停住、恢复截图空白 | [本地窗口](../../app/pc-admin/desktop/chrome.mts)、[进程驱动](../../app/pc-admin/desktop/process-driver.mts) | [按窗口和状态取证](#按窗口和状态取证) |
+| 安装进度、升级后图标变小 | [更新窗口](../../app/pc-admin/desktop/Updater.cs)、[安装脚本](../../app/pc-admin/desktop/installer.nsh) | [升级两端的验证](#升级两端的验证) |
 | 打包与版本 | [desktop.ps1](../../app/pc-admin/desktop/desktop.ps1)、[versions.json](../../app/pc-admin/desktop/versions.json)、[verify-package.mts](../../app/pc-admin/desktop/verify-package.mts) | ASAR白名单、实际包版本、源码字节与安装器哈希 |
 
 网页发布与安装包独立生效；先确认用户看到的是本地覆盖层、网页准备态还是恢复界面，再选择更新方式。命令和版本以[桌面README](../../app/pc-admin/desktop/README.md)及实际脚本为准。
@@ -105,7 +107,30 @@ rAF时间戳存在有限精度。正常换帧deadline允许0.2ms量化容差，�
 
 首屏/组件的低成本检查先行，源码、版本及测试稳定后冻结候选。新指令改变目标时保留已运行/未运行结果，再绑定新候选；现有输入指纹和制品检查承担漂移检测，完整命令见[验证规则](validation.md)。原生模拟、正式编译浏览器、真实域名、实体手机/合盖及用户接受分别报告。
 
+## 按窗口和状态取证
+
+| 现象 | 先定位 | 如何验收 |
+| --- | --- | --- |
+| 断网时标题栏像另一块面板 | 在本地父窗口检查 `[data-recovery]`、背景图和可拖动区域。远端页面不可用时，背景应仍能从安装包解码。 | 在默认窗口和 900 × 650 最小窗口，背景从顶边连续铺满，标题栏无分隔线，窗口按钮、重连按钮能命中。恢复后检查原有页头与拖动区。 |
+| 展开「更多」后数字不变 | 在同一次展开期间记录下载字节、主进程的 `menuUpdate`、菜单可见性、状态行文字和焦点。失焦会关菜单，缺少当时的状态就保留原因未明。 | 用[原生导航测试](../../app/pc-admin/desktop/navigation-errors.test.mts)控制分段返回。状态行与键盘焦点保持，进度随下载推进，校验通过才出现安装入口。不要用反复开关菜单来取样。 |
+| 恢复后截图为空或仍有骨架 | `BrowserWindow.capturePage` 只能拍到本地父窗口。离线场景等图片解码和绘制，业务内容取可见的 `WebContentsView`。 | [集成测试](../../tests/pc-admin-electron.browser.test.mts)暂缓原路径 GET，检查重连期间按钮禁用，再放行。等路径恢复、三列就绪且骨架消失。业务层截图未包含独立的窗口按钮，另核原生视图可见性和边界。 |
+
+首次超时保留窗口尺寸、焦点、可见性、最小化状态及最后一个生命周期事件。启动首帧与登录场景准备分开记录。单独重跑时让窗口自行关闭，避免压缩安装包或另一组 GUI 测试争用宿主。证据中标明模拟断网、物理断网以及是否关闭测试进程的遮挡判断。
+
+## 升级两端的验证
+
+- 下载菜单和独立安装窗口由**发起升级的版本**提供。要验新版进度条，从已安装新版向更高的测试版本升级。菜单显示下载字节比例，安装窗口按阶段推进。等待时允许停住，验证快速切换能承接当前帧、关闭系统动画时直接到达目标、确认新版窗口后才填满。Windows 授权提示按实际安装范围单列。
+- 图标刷新由**收到的安装包**执行。比较同一安装路径升级前后的任务栏原尺寸像素，同时核对 EXE、窗口大小图标、开始菜单目标及应用 ID。若原路径仍小、同一文件换路径正常，检查缓存。另测托盘图标，不用托盘放大图替代任务栏实拍。见[桌面更新手册](../runbooks/desktop-updates.md)及[这次升级的对照](../retrospectives/2026-12-25-desktop.md#安装与界面)。
+
 ## 记录与发布消费端
+
+### 站点升级后，同版本安装包摘要变了
+
+1. 先按[运行手册](../runbooks/human-workbench-runtime.md#发布前只读预检与失败后续作)核实活动服务，再从实际更新地址读取清单与完整安装包。用已信任的测试公钥验签，核对来源、版本、长度和文件摘要。把这份原包与重打包输出分目录保存，避免同名覆盖。
+2. 分别从两个安装器提取 EXE 和 `resources/app.asar`。核对 EXE 版本、各自的 `desktop-build.json` 和 ASAR 摘要，再逐项比较两包的文件集合、配置与资源。若两份 JSON 原始字节不同，保留摘要并比较解析结果。若更新程序不同，核对源码、工具链、嵌入资源和实际差异字节。仅凭方法数量或文件时间不能判为等价。安装范围、快捷方式和缓存刷新还要单独核对 [NSIS 脚本](../../app/pc-admin/desktop/installer.nsh)。
+3. 所有差异都有依据且行为一致时，保留线上签名清单。确有客户端行为变化时按[发布与撤回](../runbooks/desktop-updates.md#发布与撤回)提升版本。先完整回读新包，再切清单。带上次 ETag 复查新清单，分别用旧版和同版更新模块验证「可更新」和「已是最新」。若用了隔离缓存，在回执中写清哪些字节来自公网、哪些步骤没有实际执行安装。
+
+### 保留验证证据
 
 构建输入、Git树、编译manifest、当前PR head和已部署源head各自绑定原始结果。后继文档提交保留被测祖先，不改写旧`tested_head`。SQL兼容profile的规范化等价、原字节差异及程序/web输出相同必须分别证明。
 

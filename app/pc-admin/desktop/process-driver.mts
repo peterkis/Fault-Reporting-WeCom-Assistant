@@ -12,6 +12,7 @@ const stage=process.env.WECOM_DESKTOP_TEST_STAGE,spki=process.env.WECOM_DESKTOP_
 if(!process.send||!stage||!spki||!path.resolve(stage).startsWith(path.resolve('.local/electron')+path.sep))throw Error('DESKTOP_TEST_CONTEXT_REQUIRED');
 const loginControlsUrl=pathToFileURL(path.join(stage,'login-chrome.html')).href;
 const startupUrl=pathToFileURL(path.join(stage,'startup.html')).href;
+const valleyUrl=pathToFileURL(path.join(stage,'valley.html')).href;
 const pendingStartupLoads=new WeakSet<Electron.WebContents>();
 const firstShowCovered=new WeakMap<BrowserWindow,boolean>();
 function nativeStartupView(window:BrowserWindow){
@@ -86,7 +87,8 @@ process.on('message',async(value:unknown)=>{
   if(typeof command.id!=='number'||typeof command.action!=='string')return;
   try{
     if(command.action==='lifecycle'){process.send?.({id:command.id,ok:true,result:{windows:BrowserWindow.getAllWindows().length,diagnostics}});return;}
-    const window=BrowserWindow.getAllWindows()[0];if(!window)throw Error('TEST_WINDOW_MISSING');
+    const window=BrowserWindow.getAllWindows().find(candidate=>candidate.isFocusable());if(!window)throw Error('TEST_WINDOW_MISSING');
+    const valley=BrowserWindow.getAllWindows().find(candidate=>candidate.webContents.getURL()===valleyUrl&&candidate.isVisible());
     const view=window.contentView.children.find((child):child is WebContentsView=>child instanceof WebContentsView&&child.webContents!==window.webContents);
     const page=view?.webContents??window.webContents;
     const loginControls=window.contentView.children.find((child):child is WebContentsView=>child instanceof WebContentsView&&child.webContents.getURL()===loginControlsUrl);
@@ -123,6 +125,7 @@ process.on('message',async(value:unknown)=>{
       case 'metrics':result=app.getAppMetrics();break;
       case 'navigate':if(typeof command.expression!=='string'||!/^https:\/\/127\.0\.0\.1:\d+\/workbench\//u.test(command.expression))throw Error('TEST_LOOPBACK_URL_REQUIRED');void page.loadURL(command.expression).catch(()=>{});result=true;break;
       case 'hide':window.hide();result=true;break;
+      case 'minimize':window.minimize();result=true;break;
       case 'blur':window.blur();result=true;break;
       case 'show':if(window.isMinimized())window.restore();window.show();window.focus();(startup?.webContents??page).focus();result=true;break;
       case 'resize':{const size:unknown=JSON.parse(String(command.expression));if(!Array.isArray(size)||size.length!==2||size.some(v=>!Number.isInteger(v)||v<650||v>2000))throw Error('TEST_SIZE_INVALID');window.setSize(size[0],size[1]);result=true;break;}
@@ -139,6 +142,32 @@ process.on('message',async(value:unknown)=>{
       case 'resume-after-idle':{
         const elapsed=Number(command.expression);if(!Number.isSafeInteger(elapsed)||elapsed<0||elapsed>86400000)throw Error('TEST_IDLE_INVALID');
         const now=Date.now;try{Date.now=()=>now()+elapsed;powerMonitor.emit('resume');}finally{Date.now=now;}result=true;break;
+      }
+      case 'valley-visible':result=!!valley;break;
+      case 'valley-hover':case 'valley-leave':{
+        if(!valley)throw Error('TEST_VALLEY_MISSING');
+        const inside=command.action==='valley-hover';
+        valley.webContents.sendInputEvent({type:'mouseMove',x:inside?145:1,y:inside?100:1});
+        result=true;break;
+      }
+      case 'valley-card':{
+        if(!valley)throw Error('TEST_VALLEY_MISSING');
+        const info:unknown=await valley.webContents.executeJavaScript(`(async()=>{
+          await Promise.allSettled(document.getAnimations().map(a=>a.finished));
+          const card=document.querySelector('article');
+          return {width:card.offsetWidth,height:card.offsetHeight,title:card.querySelector('strong').innerText,
+            local:typeof window.workbenchDesktop==='undefined'&&typeof require==='undefined'&&location.search===''&&location.hash==='',
+            images:[...document.images].every(i=>i.naturalWidth>0)};
+        })()`);
+        writeFileSync(path.join(process.env.WECOM_DESKTOP_DATA_ROOT!,'valley.png'),(await valley.webContents.capturePage()).toPNG());
+        result={info,focusable:valley.isFocusable(),focused:valley.isFocused(),native:notices.length};break;
+      }
+      case 'valley-open':case 'valley-dismiss':{
+        if(!valley)throw Error('TEST_VALLEY_MISSING');
+        const selector=command.action==='valley-open'?'#open':'#dismiss';
+        const point=await valley.webContents.executeJavaScript(`(()=>{const r=document.querySelector('${selector}').getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()`) as {x:number;y:number};
+        for(const type of ['mouseDown','mouseUp'] as const)valley.webContents.sendInputEvent({type,...point,button:'left',clickCount:1});
+        result=true;break;
       }
       case 'notification-click':notices.at(-1)?.emit('click');result=notices.length;break;
       case 'second-instance':result=await new Promise<number|null>((resolve,reject)=>{const child=spawn(process.execPath,[path.join(stage,'main.mjs')],{env:process.env,windowsHide:true,stdio:'ignore'});const timer=setTimeout(()=>{child.kill();reject(Error('SECOND_INSTANCE_TIMEOUT'));},10000);child.once('exit',code=>{clearTimeout(timer);resolve(code);});child.once('error',error=>{clearTimeout(timer);reject(error);});});break;

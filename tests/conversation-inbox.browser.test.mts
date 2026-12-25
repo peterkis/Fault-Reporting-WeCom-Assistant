@@ -233,12 +233,24 @@ test('v2.1 reception uses the original command and keeps message space, purpose 
       await browser.waitFor("document.querySelector('.inbox-reception').hidden&&!document.querySelector('textarea[data-purpose=messages]').disabled");
       await browser.waitFor(ready);
       assert.deepEqual([...posts],['/api/workbench/conversations/'+session.id+'/takeover']);
+      await clickWorkbenchControl(browser,'#conversation-reply-tab');
+      assert.equal(await browser.evaluate("document.activeElement===document.querySelector('textarea[data-purpose=messages]')"),true);
       await browser.evaluate(input('messages','第一行'));
       await browser.command('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,text:'\r'});await browser.command('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
       assert.equal(await browser.evaluate("document.querySelector('textarea[data-purpose=messages]').value.includes('\\n')"),true);
       assert.equal(posts.filter(path=>path.endsWith('/messages')).length,0,'plain Enter never sends');
       await clickWorkbenchControl(browser,'#conversation-note-tab');
-      assert.equal(await browser.evaluate("getComputedStyle(document.querySelector('.inbox-composer')).backgroundColor===getComputedStyle(document.querySelector('.inbox-timeline')).backgroundColor"),false,'note mode colors the whole composer');
+      assert.equal(await browser.evaluate("document.activeElement===document.querySelector('textarea[data-purpose=internal-notes]')"),true);
+      await clickWorkbenchControl(browser,'#conversation-reply-tab');
+      assert.equal(await browser.evaluate("document.activeElement===document.querySelector('textarea[data-purpose=messages]')"),true);
+      await clickWorkbenchControl(browser,'#conversation-note-tab');
+      assert.deepEqual(await browser.evaluate(`(()=>{
+        const box=document.querySelector('.inbox-composer'),head=box.querySelector('.inbox-composer-head');
+        const active=head.querySelector('[aria-selected=true]'),shortcut=box.querySelector('[role=tabpanel]:not([hidden]) .ds-composer-shortcut');
+        return [getComputedStyle(box).backgroundColor,getComputedStyle(head).backgroundColor,
+          getComputedStyle(active,'::after').height,getComputedStyle(head.querySelector('[aria-selected=false]')).backgroundColor,
+          head.querySelector('.inbox-composer-audience').textContent,shortcut.textContent.trim(),shortcut.querySelector('kbd')===null];
+      })()`),['rgb(255, 255, 255)','rgb(255, 253, 246)','2px','rgba(0, 0, 0, 0)','仅团队可见','Ctrl + Enter',true]);
       assert.equal(await browser.evaluate("document.querySelector('textarea[data-purpose=internal-notes]').value"),'','reply is never copied to the note');
       assert.equal(await browser.evaluate("[...document.querySelectorAll('.inbox-chat [data-tone=primary]')].filter(node=>node.checkVisibility()).length"),1);
     }catch(error){failure=error;}finally{f.runtime.server.off('request',observe);await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],failure);}

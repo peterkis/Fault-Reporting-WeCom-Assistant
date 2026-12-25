@@ -52,8 +52,12 @@ export function orderWorkTableItems(items:readonly WorkbenchCard[]):WorkbenchCar
   return [...pending.filter(item=>item.kind!=='ticket'),...pending.filter(item=>item.kind==='ticket'),...items.filter(item=>item.column==='active'),...handled.filter(item=>item.closure?.kind==='COMPLETED'),...handled.filter(item=>item.closure?.kind==='DISMISSED')];
 }
 
-function useFold(key:string,initial=true,preferInitial=false){
+function useFold(key:string,initial=true,preferInitial=false,empty=false){
   const [expanded,setExpanded]=useState(()=>preferInitial?initial:readGroupExpanded(initial,key));
+  // Opening an empty group is temporary and must not change the preference for populated rows.
+  const [emptyOpen,setEmptyOpen]=useState(false);
+  useLayoutEffect(()=>{if(!empty)setEmptyOpen(false);},[empty]);
+  if(empty)return [emptyOpen,()=>setEmptyOpen(value=>!value)] as const;
   return [expanded,()=>setExpanded(value=>{const next=!value;try{sessionStorage.setItem(key,String(next));}catch{/* The visual action remains available. */}return next;})] as const;
 }
 function ListStatus({item}:{item:WorkbenchCard}){
@@ -103,19 +107,19 @@ function ListRows({items,expanded,id,...props}:Omit<Props,'groups'|'closureKind'
   return <><tr hidden={!expanded||items.length>0} id={id+'-empty'} className="ds-list-empty"><td colSpan={7}><EmptyState size="compact" title="这里暂时没有工单"/></td></tr>{visible.map(item=><WorkRow key={item.kind+':'+item.id} {...props} item={item} hidden={!expanded}/>)}{items.length>3?<tr hidden={!expanded} id={id+'-more'} className="ds-list-more"><td colSpan={7}><Button tone="ghost" data-action="expand-column" aria-expanded={all} aria-controls={items.map(item=>'list-item-'+item.kind+'-'+item.id).join(' ')} onPress={()=>setAll(value=>!value)}><CollapseChevron expanded={all}/>{all?'收起':('显示剩余 '+(items.length-3)+' 项')}</Button></td></tr>:null}</>;
 }
 type SubgroupLoading={rows:number;slow:boolean;onRetry?:()=>void};
-function Subgroup({label,items,preferenceKey,defaultExpanded=true,forced=false,note,loading,animateCount=false,...props}:Omit<Props,'groups'|'closureKind'|'newChip'>&{label:string;items:WorkbenchCard[];preferenceKey:string;defaultExpanded?:boolean;forced?:boolean;note?:string;loading?:SubgroupLoading}){
-  const [expanded,toggle]=useFold(preferenceKey,forced||defaultExpanded,forced),id='list-subgroup-'+preferenceKey.split(':').at(-1);
+function Subgroup({label,foldWhenEmpty,items,preferenceKey,defaultExpanded=true,forced=false,note,loading,animateCount=false,...props}:Omit<Props,'groups'|'closureKind'|'newChip'>&{label:string;foldWhenEmpty:boolean;items:WorkbenchCard[];preferenceKey:string;defaultExpanded?:boolean;forced?:boolean;note?:string;loading?:SubgroupLoading}){
+  const [expanded,toggle]=useFold(preferenceKey,forced||defaultExpanded,forced,foldWhenEmpty&&!loading&&!items.length),id='list-subgroup-'+preferenceKey.split(':').at(-1);
   const controls=loading?id+'-loading':items.length?items.slice(0,3).map(item=>'list-item-'+item.kind+'-'+item.id).join(' '):id+'-empty';
   return <><tr className="ds-list-subgroup" data-board-group={label}><th colSpan={7} scope="rowgroup"><Button className="ds-board-group-trigger" tone="ghost" aria-expanded={expanded} aria-controls={controls} isDisabled={Boolean(loading)} onPress={toggle}><CollapseChevron expanded={expanded} from="right"/><span>{label}</span><span className="ds-board-group-count">{loading?'…':<NumberRoll value={items.length} animate={animateCount}/>}</span>{note?<span className="ds-board-group-note">{note}</span>:null}</Button></th></tr>{loading?expanded?<WorkTableSkeletonRows rows={loading.rows} slow={loading.slow} {...(loading.onRetry?{onRetry:loading.onRetry}:{})} statusId={id+'-loading'}/>:null:<ListRows {...props} items={items} expanded={expanded} id={id}/>}</>;
 }
 function Stage({group,principalId,closureKind,skeletonRows,onLoadingChange,animateCount=false,...props}:Omit<Props,'groups'|'newChip'>&{group:WorkTableGroup;skeletonRows:number;onLoadingChange:(column:BoardColumn,visible:boolean)=>void}){
   const loading=useDelayedLoading(group.loading===true);
-  const {column,label,items,count,feedback,nextPage}=group,[expanded,toggle]=useFold('pc-admin:list-stage:'+principalId+':'+column,true,column==='handled'&&closureKind!=='all'),id='list-'+column;
+  const {column,label,items,count,feedback,nextPage}=group,[expanded,toggle]=useFold('pc-admin:list-stage:'+principalId+':'+column,true,column==='handled'&&closureKind!=='all',column==='handled'&&!group.loading&&!feedback&&!nextPage&&!items.length),id='list-'+column;
   useLayoutEffect(()=>{onLoadingChange(group.column,loading.visible&&expanded);return()=>onLoadingChange(group.column,false);},[group.column,loading.visible,expanded,onLoadingChange]);
   const definitions=column==='handled'?PROCESSED_GROUPS.filter(definition=>closureKind==='all'||definition.key===closureKind):column==='pending'?PENDING_GROUPS:[];
   const forced=(key:string)=>column==='handled'&&closureKind===key;
   const loadingGroups=definitions.filter(definition=>forced(definition.key)||readGroupExpanded(definition.defaultExpanded,groupPreferenceKey(definition,principalId,'list')));
-  const subgroups=(pending:boolean)=>definitions.map(definition=><Subgroup key={definition.key} {...props} principalId={principalId} animateCount={animateCount} label={definition.label} preferenceKey={groupPreferenceKey(definition,principalId,'list')} items={pending?[]:itemsInGroup(definition,items)} defaultExpanded={definition.defaultExpanded} forced={forced(definition.key)} {...(definition.note?{note:definition.note}:{})} {...(pending?{loading:{rows:loadingSlots(skeletonRows,loadingGroups.indexOf(definition),loadingGroups.length),slow:loading.slow,...(group.onRetry?{onRetry:group.onRetry}:{})}}:{})}/>);
+  const subgroups=(pending:boolean)=>definitions.map(definition=><Subgroup key={definition.key} {...props} principalId={principalId} animateCount={animateCount} label={definition.label} foldWhenEmpty={definition.key!=='ticket'} preferenceKey={groupPreferenceKey(definition,principalId,'list')} items={pending?[]:itemsInGroup(definition,items)} defaultExpanded={definition.defaultExpanded} forced={forced(definition.key)} {...(definition.note?{note:definition.note}:{})} {...(pending?{loading:{rows:loadingSlots(skeletonRows,loadingGroups.indexOf(definition),loadingGroups.length),slow:loading.slow,...(group.onRetry?{onRetry:group.onRetry}:{})}}:{})}/>);
 
   return <tbody className="list-group" aria-label={label} id={id}>
     <tr className="ds-list-stage" aria-label={label+'事项列表'}><th colSpan={7} scope="rowgroup"><div className="column-heading"><Button className="ds-list-stage-toggle" tone="ghost" isIconOnly aria-label={(expanded?'折叠':'展开')+label} aria-expanded={expanded} aria-controls={id} onPress={toggle}><CollapseChevron expanded={expanded} from="right"/></Button><h2 className={'stage-pill '+column}><StatusBadge tone={stagePresentation[column].tone}>{label}</StatusBadge></h2><span className="ds-list-stage-count" data-tip="当前筛选后已加载的事项">{loading.visible||group.loading?'…':typeof count==='number'?<NumberRoll value={count} animate={animateCount}/>:count}</span></div></th></tr>
