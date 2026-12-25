@@ -1,5 +1,6 @@
 import {useEffect,useMemo,useSyncExternalStore} from 'react';
 import type {DesktopBridge,DesktopState} from '../../desktop/policy.mjs';
+import {readReminderPreferences} from '../contracts/workbench-reminder-browser-contracts.mjs';
 import type {Principal} from '../api/client';
 import type {RealtimeView} from '../realtime/useRealtime';
 declare global {interface Window {workbenchDesktop?:DesktopBridge}}
@@ -37,5 +38,10 @@ export function useDesktopSession(principal:Principal,realtime:RealtimeView,bloc
   useEffect(()=>()=>closeDesktopSession(),[epoch]);
   const remindersAvailable=principal.workbench_reminders_enabled===true&&principal.realtime_sse_enabled;
   useEffect(()=>{void desktopHost?.updateContext({epoch,blocked,live:realtime.status==='live',remindersAvailable}).catch(()=>{});},[epoch,blocked,realtime.status,remindersAvailable]);
+  // The context IPC above starts a new epoch with notifications off. Restore
+  // the device preference once, never on reconnect or a blocked-state change.
+  useEffect(()=>{
+    if(desktopHost&&readReminderPreferences(true).desktop_enabled)void desktopHost.setReminders(true).catch(()=>{});
+  },[epoch]);
   return epoch;
 }

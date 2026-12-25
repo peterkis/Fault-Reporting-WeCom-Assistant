@@ -18,10 +18,12 @@
     <button role="menuitem" type="button" id="menuLogin">重新连接 / 登录</button>
     <button role="menuitem" type="button" id="menuOfficial" hidden>使用官方登录页</button>
     <div role="separator"></div>
-    <div id="menuVersion" role="menuitem" aria-disabled="true"></div>
-    <div id="menuStatus" role="status" hidden></div>
-    <button role="menuitem" type="button" id="menuCheck" hidden>检查更新</button>
-    <button role="menuitem" type="button" id="menuInstall" hidden></button>
+    <div id="menuUpdate" role="presentation">
+      <span id="menuVersion" role="menuitem" aria-disabled="true"></span>
+      <span id="menuStatus" role="status" hidden></span>
+      <button role="menuitem" type="button" id="menuCheck" hidden></button>
+      <button role="menuitem" type="button" id="menuInstall" hidden>更新</button>
+    </div>
     <button role="menuitem" type="button" id="menuQuit">退出应用</button>
   </div>
   <script type="module" src="chrome.mjs"></script>

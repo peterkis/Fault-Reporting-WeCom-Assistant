@@ -110,6 +110,11 @@ process.on('message',async(value:unknown)=>{
       case 'downloads':result=downloads;break;
       case 'evaluate':if(typeof command.expression!=='string')throw Error('TEST_EXPRESSION_REQUIRED');result=await page.executeJavaScript(command.expression,true);break;
       case 'chrome-evaluate':if(typeof command.expression!=='string')throw Error('TEST_EXPRESSION_REQUIRED');result=await window.webContents.executeJavaScript(command.expression,true);break;
+      case 'hover-update':{
+        if(!loginControls)throw Error('TEST_LOGIN_CHROME_REQUIRED');
+        loginControls.webContents.sendInputEvent({type:'mouseMove',x:56,y:command.expression==='in'?32:2});
+        result=true;break;
+      }
       case 'login-chrome-evaluate':if(typeof command.expression!=='string'||!loginControls)throw Error('TEST_LOGIN_CHROME_REQUIRED');result=await loginControls.webContents.executeJavaScript(command.expression,true);break;
       case 'startup-evaluate':if(typeof command.expression!=='string'||!startup)throw Error('TEST_STARTUP_REQUIRED');result=await startup.webContents.executeJavaScript(command.expression,true);break;
       case 'startup-crash':if(!startup)throw Error('TEST_STARTUP_REQUIRED');startup.webContents.forcefullyCrashRenderer();result=true;break;

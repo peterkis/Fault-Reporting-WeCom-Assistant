@@ -28,7 +28,16 @@ const observe=`(()=>{
     finally{if(observed){m.inFlight--;signal?.removeEventListener('abort',abort);}}
   };
   const resume=AudioContext.prototype.resume;AudioContext.prototype.resume=function(...args){m.resumes++;if(m.refuse){m.refusals++;return Promise.reject(new DOMException('T40_CONTROLLED_BROWSER_AUDIO_REFUSAL','NotAllowedError'));}return Reflect.apply(resume,this,args);};
-  const start=AudioScheduledSourceNode.prototype.start;AudioScheduledSourceNode.prototype.start=function(...args){m.starts++;return Reflect.apply(start,this,args);};
+  // Buffer sources override start(when, offset, duration). Observe both APIs
+  // so a fallback oscillator or a second simultaneous source fails the count.
+  for(const owner of [AudioScheduledSourceNode.prototype,AudioBufferSourceNode.prototype]){
+    const start=owner.start;owner.start=function(...args){m.starts++;
+      if(this instanceof AudioBufferSourceNode&&this.buffer){
+        const b=this.buffer;m.tone={channels:b.numberOfChannels,ms:Math.round(b.duration*1000),stereo:b.numberOfChannels===2&&b.getChannelData(0).some((x,i)=>x!==b.getChannelData(1)[i])};
+      }
+      return Reflect.apply(start,this,args);
+    };
+  }
   if(typeof Notification==='function'){
     const permission=Notification.requestPermission;Notification.requestPermission=function(...args){m.permissionRequests++;return Reflect.apply(permission,this,args);};
     globalThis.Notification=new Proxy(Notification,{construct(target,args,newTarget){m.notifications++;return Reflect.construct(target,args,newTarget);}});
@@ -71,6 +80,8 @@ test('T40 native user audition, audio refusal, chosen notification permissions, 
     assert.deepEqual(await p.evaluate('({starts:__t40Preferences.starts,permission:__t40Preferences.permissionRequests,notifications:__t40Preferences.notifications})'),{starts:0,permission:0,notifications:0});
     await p.click('.settings-test-sound');
     await p.wait('__t40Preferences.starts===1');
+    assert.deepEqual(await p.evaluate('__t40Preferences.tone'),{channels:2,ms:460,stereo:true});
+    assert.equal(await p.evaluate('document.querySelector(".settings-test-sound").innerText'),'试听软键');
     await p.click('input[aria-label="开启声音提醒"]');await p.wait('__t40Preferences.starts===2');await p.baselineAfterLeader();
     await p.click('button[aria-label="关闭设置"]');await p.evaluate('__t40Preferences.refuse=true');
     assert.deepEqual(await f.runtime.runFollowUpDueBatch({limit:20}),{scanned:1,emitted:1,skipped:0});

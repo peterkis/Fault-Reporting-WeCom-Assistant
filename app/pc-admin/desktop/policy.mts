@@ -2,7 +2,7 @@ import type {UpdateStatus} from './updates.mjs';
 
 export interface DesktopState {
   version:1; visible:boolean; focused:boolean; locked:boolean; suspended:boolean;
-  remindersEnabled:boolean; revision:number;
+  remindersEnabled:boolean; revision:number; reminderChoiceEpoch?:string;
   header?:{width:number;height:number}; // Reserved area in CSS pixels, after page zoom.
 }
 export const TITLEBAR_HEIGHT=40;
@@ -18,7 +18,7 @@ const chromeActions=['installUpdate','menu','minimize','maximize','close','recon
 export type ChromeAction=typeof chromeActions[number];
 export type RecoveryState='offline'|'unavailable'|'reconnecting'|'failed'|null;
 export interface ChromeState {updateVersion?:string;integrated:boolean;maximized:boolean;focused:boolean;menuOpen:boolean;menuUpdate?:UpdateStatus;appVersion:string;booting:boolean;recovery:RecoveryState;loginExpired:boolean;loginCompatibility:boolean;reducedMotion:boolean}
-export interface ChromeBridge {state():Promise<ChromeState>;command(action:ChromeAction):Promise<void>;onState(callback:(state:ChromeState)=>void):()=>void}
+export interface ChromeBridge {updateHint(visible:boolean):Promise<void>;state():Promise<ChromeState>;command(action:ChromeAction):Promise<void>;onState(callback:(state:ChromeState)=>void):()=>void}
 export function readChromeAction(value:unknown):ChromeAction {
   for(const action of chromeActions)if(value===action)return action;
   throw Error('DESKTOP_CHROME_ACTION_INVALID');

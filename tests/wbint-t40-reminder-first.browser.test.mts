@@ -17,6 +17,7 @@ const observer=`(()=>{
   for(const [owner,name] of [
     [globalThis.AudioContext?.prototype,'resume'],
     [globalThis.AudioScheduledSourceNode?.prototype,'start'],
+    [globalThis.AudioBufferSourceNode?.prototype,'start'],
     [globalThis.HTMLMediaElement?.prototype,'play'],
     [globalThis.Notification,'requestPermission'],
   ]) {
