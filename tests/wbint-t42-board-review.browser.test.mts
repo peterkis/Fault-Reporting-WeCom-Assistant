@@ -87,6 +87,7 @@ test('T42 board action requires an explicit current review conclusion before the
       assert.equal(await browser.evaluate("document.querySelector('[data-captured-material-basis]').getAttribute('data-captured-material-basis')"),basis.current_hash);
       const contextBefore=object(await browser.evaluate('({href:location.href,timeOrigin:performance.timeOrigin})'));
       assert.equal(await browser.evaluate("Boolean(document.querySelector('[data-board-intent-panel]'))"),true);
+      assert.equal(await browser.evaluate("document.querySelector('[data-board-intent-panel] h3').textContent"),'复核并开始处理');
       assert.equal(await browser.evaluate("Boolean(document.querySelector('[data-review-workspace] [data-action=resolve-and-start-review]'))"),false,'opening the board action must not guess a conclusion');
       assert.deepEqual(await browser.evaluate('globalThis.__t15Writes'),[]);
       assert.equal((await get('/api/tickets/'+known.ticket.id)).status,'QUEUED');
@@ -130,8 +131,9 @@ test('T42 board action requires an explicit current review conclusion before the
       const active=list((await get('/api/workbench/board?column=active')).items),pending=list((await get('/api/workbench/board?column=pending')).items);
       assert.equal(active.filter(value=>value.id===known.ticket.id).length,1);assert.ok(![...active,...pending].some(value=>value.kind==='review'&&value.id===reviewId));
       await browser.waitFor(`Boolean(document.querySelector('.board-column.active [data-kind="ticket"][data-item-id="${known.ticket.id}"]'))&&!document.querySelector('.board-column.pending [data-kind="ticket"][data-item-id="${known.ticket.id}"]')`);
-      await browser.waitFor("document.querySelector('[data-board-intent-panel] h3')?.textContent==='官方已显示：处理中'");
+      await browser.waitFor("document.querySelector('[data-board-intent-panel] h3')?.textContent==='当前在「处理中」'");
       assert.equal(await browser.evaluate("document.querySelector('[data-board-intent-panel]').textContent.includes('请完成合法表单')"),false);
+      assert.equal(await browser.evaluate("document.querySelector('[data-board-intent-panel]').textContent.includes('打开表单不会提交')"),false);
       assert.deepEqual(await browser.evaluate('({href:location.href,timeOrigin:performance.timeOrigin})'),contextBefore,'the same authorized Item workspace must stay open without navigation or reload');
       assert.equal(await browser.evaluate("Boolean(document.querySelector('.detail-dialog #detail-title'))"),true);
       assert.equal(await browser.evaluate(`document.querySelectorAll('[data-kind="ticket"][data-item-id="${known.ticket.id}"]').length`),1);

@@ -36,6 +36,15 @@ test('T27 formal canonical candidate requires explicit lawful decisions and retu
       assert.equal(await browser.evaluate(`document.querySelector(${JSON.stringify(root)}).querySelector('[data-action=submit-candidate]').disabled`),true);
       assert.equal(await browser.evaluate(`document.querySelectorAll(${JSON.stringify(root+' [data-report-ref] input[type=checkbox]:checked')}).length`),0);
       assert.match(await browser.evaluate(`document.querySelector(${JSON.stringify(root)}).innerText`),/获权来源总数[：:]?\s*3/u);
+      const disclosure='.candidate-refs .workbench-disclosure-trigger';
+      assert.equal(await browser.evaluate(`document.querySelector('${disclosure}').getAttribute('aria-expanded')`),'false');
+      const materials=await browser.evaluate("document.querySelector('.candidate-materials').innerText");
+      assert.ok(materials.length>0,'current materials stay visible without opening identifiers');
+      await browser.evaluate(`document.querySelector('${disclosure}').click()`);
+      await browser.waitFor("Boolean(document.querySelector('.candidate-refs code')?.checkVisibility())");
+      await browser.evaluate(`document.querySelector('${disclosure}').click()`);
+      await browser.waitFor(`document.querySelector('${disclosure}').getAttribute('aria-expanded')==='false'`);
+      assert.equal(await browser.evaluate("document.querySelector('.candidate-materials').innerText"),materials);
       const evidence=await browser.evaluate(`(()=>{const page=document.querySelector(${JSON.stringify(root)});return {text:page.innerText,diagnostics:page.querySelector('[data-candidate-evidence-diagnostics] [data-diagnostics]').dataset.diagnostics};})()`);
       const diagnostic=JSON.parse(evidence.diagnostics);
       assert.match(diagnostic.source_result_hash,/^[a-f0-9]{64}$/u);

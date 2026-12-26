@@ -76,7 +76,9 @@ test('actor cache, original Ticket READ, official Session and bounded Worker beh
         VALUES($1,$2,'UNAVAILABLE','ACTOR_AVATAR_TEST_COOLDOWN',platform.physical_epoch_ms(),platform.physical_epoch_ms()+300000)
         ON CONFLICT(principal_id) DO NOTHING`,[p.id,digest(p.wecom_user_id)]);
     };
-    const expire=()=>f.pool.query('UPDATE workbench.actor_avatar_cache SET attempted_epoch_ms=platform.physical_epoch_ms()-600001,expires_epoch_ms=platform.physical_epoch_ms()-1 WHERE principal_id=$1',[actor.id]);
+    // The worker compares against Date.now(), which can trail PostgreSQL's
+    // clock on Windows. Seed a definitely expired entry, keeping its 10 min span.
+    const expire=()=>f.pool.query('UPDATE workbench.actor_avatar_cache SET attempted_epoch_ms=platform.physical_epoch_ms()-601000,expires_epoch_ms=platform.physical_epoch_ms()-1000 WHERE principal_id=$1',[actor.id]);
     const cached=async()=>{
       const value=(await f.pool.query<{status:string;avatar_bytes:Buffer|null;avatar_sha256:string|null;identity_hash:string;error_code:string|null;ttl:string}>('SELECT status,avatar_bytes,avatar_sha256,identity_hash,error_code,(expires_epoch_ms-attempted_epoch_ms)::text AS ttl FROM workbench.actor_avatar_cache WHERE principal_id=$1',[actor.id])).rows[0];assert.ok(value);return value;
     };

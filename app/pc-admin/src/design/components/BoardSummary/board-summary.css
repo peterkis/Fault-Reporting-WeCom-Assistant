@@ -40,19 +40,22 @@
 .ds-board-search>svg {position: absolute; left: var(--space-2); top: var(--space-2); width: var(--icon-md); height: var(--icon-md); z-index: 1; color: var(--text-secondary); pointer-events: none;}
 .ds-board-search>:is(kbd,.ds-kbd-group) {position: absolute; right: calc(var(--space-8) + var(--space-2)); top: var(--space-1-5); color: var(--text-secondary); font-size: var(--fs-xs); pointer-events: none; z-index: 1;}
 .ds-board-search .workbench-search,.ds-board-search fieldset {display: contents;}
-.ds-board-search .search-main {display: flex; flex-wrap: wrap; gap: var(--space-1); width: calc(var(--space-16) * 4 + var(--space-1)); margin: 0;}
+.ds-board-search .search-main {display: flex; flex-wrap: wrap; gap: var(--space-1); width: 100%; margin: 0;}
 .ds-board-search .search-main label {position: relative; display: block; width: 100%; height: var(--control-h-md); overflow: hidden; color: transparent;}
-.ds-board-search .search-main input {position: absolute; inset: 0; width: 100%; height: var(--control-h-md); min-height: var(--control-h-md); padding: 0 var(--space-6) 0 var(--space-8); border: 0; border-radius: var(--radius-sm); background: var(--bg-muted); color: var(--text-primary); box-shadow: none; font-size: var(--fs-sm);}
+.ds-board-search .search-main input {position: absolute; inset: 0; width: 100%; text-overflow:ellipsis; height: var(--control-h-md); min-height: var(--control-h-md); padding: 0 var(--space-6) 0 var(--space-8); border: 0; border-radius: var(--radius-sm); background: var(--bg-muted); color: var(--text-primary); box-shadow: none; font-size: var(--fs-sm);}
+.ds-board-search .search-main input:not(:disabled)::placeholder {color:var(--text-secondary);}
+.ds-board-search .search-main label:has(input:focus-visible) {outline:var(--space-0-5) solid var(--border-focus);outline-offset:var(--space-0-5);border-radius:var(--radius-sm);}
 .ds-board-search .search-main button[type=submit] {position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; clip-path: inset(50%); overflow: hidden;}
 .ds-board-search .search-main button[type=submit]:focus-visible,.ds-board-search:has(.workbench-disclosure-trigger[aria-expanded=true]) .search-main button[type=submit] {position: absolute; top: var(--space-1); right: calc(var(--space-8) + var(--space-1)); width: auto; height: var(--space-6); min-height: var(--space-6); clip-path: none; padding: 0 var(--space-2); font-size: var(--fs-xs);}
 .ds-board-search:has(.workbench-disclosure-trigger[aria-expanded=true],button[type=submit]:focus-visible)>:is(kbd,.ds-kbd-group) {display: none;}
-.ds-board-search:has(.workbench-disclosure-trigger[aria-expanded=true],button[type=submit]:focus-visible) .search-main input {padding-right: calc(var(--space-16) + var(--space-4));}
+.ds-board-search:has(.workbench-disclosure-trigger[aria-expanded=true],button[type=submit]:focus-visible) .search-main input {padding-right: calc(var(--space-16) + var(--space-12));}
+.ds-board-search:has(.ds-search-leave-icon):has(.workbench-disclosure-trigger[aria-expanded=true],button[type=submit]:focus-visible) .search-main input {padding-right:calc(var(--space-16) * 2 + var(--space-6));}
 .ds-board-search .workbench-disclosure {position: static; margin: 0;}
 .ds-board-search .workbench-disclosure>[data-slot=disclosure-heading] {position: absolute; right: 0; top: 0;}
 .ds-board-search .workbench-disclosure-trigger {width: var(--control-h-sm); height: var(--control-h-md); min-height: var(--control-h-md); padding: 0; overflow: hidden; color: var(--text-secondary); white-space: nowrap; font-size: var(--fs-xs);}
 .ds-board-search .workbench-disclosure-trigger>svg {flex: none; width: var(--icon-md); height: var(--icon-md);}
-.ds-board-search [data-slot=disclosure-content] {position: absolute; left: 0; top: calc(100% + var(--space-2)); width: min(640px,calc(100vw - var(--space-16))); max-height: calc(100dvh - var(--space-16) * 3); overflow: auto; z-index: var(--z-dropdown); border-radius: var(--radius-lg); background: var(--bg-canvas); box-shadow: var(--shadow-3);}
-.ds-board-search .search-filters {padding: var(--space-4); grid-template-columns: repeat(2,minmax(0,1fr));}
+.ds-board-search [data-slot=disclosure-content] {position: absolute; left: 0; top: calc(100% + var(--space-2)); width: min(640px,calc(100vw - var(--space-16))); max-height: calc(100dvh - var(--space-16) * 4 - var(--space-4)); overflow: auto; overscroll-behavior:contain; z-index: var(--z-dropdown); border-radius: var(--radius-lg); background: var(--bg-canvas); box-shadow: var(--shadow-3);}
+.ds-board-search .search-filters {margin-top:0; padding: var(--space-4); grid-template-columns: repeat(2,minmax(0,1fr));}
 .ds-board-search .search-caption {position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);}
 @media(max-width:1100px) {.ds-board-toolbar-bottom {flex-wrap: wrap;} .ds-board-dates {flex-basis: 100%; margin-left: 0; justify-content: flex-end;}}
 @media(max-width:900px) {
@@ -64,6 +67,8 @@
   .ds-date-compact {display: inline-flex; align-items: center; gap: var(--space-1);}
   .ds-date-mobile-presets {display: flex; gap: var(--space-1); margin-bottom: var(--space-3); flex-wrap: wrap;}
   .ds-date-custom .ds-toolbar-filter-content {left: 0; right: auto;}
+}
+@media(max-width:640px) {
   .ds-board-search .search-filters {grid-template-columns: minmax(0,1fr);}
 }
 
@@ -101,3 +106,23 @@
 .ds-board-search .ds-search-options {display:inline-flex;align-items:center;justify-content:center;width:var(--icon-md);height:var(--icon-md);}
 .ds-search-options>svg {width:var(--icon-md);height:var(--icon-md);}
 .ds-board-search .search-main button[type=submit]:focus-visible,.ds-board-search:has(.workbench-disclosure-trigger[aria-expanded=true]) .search-main button[type=submit] {right:calc(var(--space-8) + var(--space-1));}
+
+/* A compact rail can leave less space at 901px than a hidden rail at 900px.
+   Size these controls from the actual toolbar, independent of the viewport. */
+.ds-board-toolbar.ds-list-toolbar {container: list-filters / inline-size;}
+.ds-list-toolbar .ds-board-search .search-main>label {min-width:0;}
+.ds-board-toolbar.ds-list-toolbar .ds-board-filter-layout {flex:0 1 auto;min-width:0;}
+.ds-board-toolbar.ds-list-toolbar .ds-board-filter-layout>.ds-board-filter-row {flex:0 1 auto;min-width:0;}
+.ds-list-toolbar .ds-board-filter-row>.ds-filter-chip[data-filter-active] {flex:0 1 auto;min-width:calc(var(--space-16) * 2);}
+.ds-list-toolbar .ds-board-filter-layout>[data-action=clear-board-filters] {flex:none;}
+@container list-filters (max-width:1040px) {
+  .ds-date-segments>.ds-date-presets[role],.ds-date-wide {display:none;}
+  .ds-date-compact {display:inline-flex;align-items:center;gap:var(--space-1);}
+  .ds-date-mobile-presets {display:flex;gap:var(--space-1);margin-bottom:var(--space-3);flex-wrap:wrap;}
+}
+@container list-filters (max-width:760px) {
+  .ds-board-toolbar.ds-list-toolbar .ds-board-toolbar-bottom {flex-wrap:wrap;}
+  .ds-list-toolbar .ds-board-toolbar-divider {display:none;}
+  .ds-board-toolbar.ds-list-toolbar .ds-board-filter-layout {order:1;flex-basis:100%;}
+  .ds-list-toolbar .ds-board-filter-layout>.ds-board-filter-row {flex-wrap:wrap;}
+}

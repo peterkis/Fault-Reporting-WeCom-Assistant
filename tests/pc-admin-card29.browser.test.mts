@@ -6,7 +6,8 @@ import {createHash} from 'node:crypto';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {withWeb01Fixture,seedCard28Board} from './helpers/web01-workbench-fixture.mjs';
-import {clickWorkbenchControl} from './helpers/heroui-workbench-controls.mjs';
+import {key} from './helpers/card37b-keyboard-browser.mjs';
+import {chooseWorkbenchSelect,clickWorkbenchControl,typeWorkbenchDates} from './helpers/heroui-workbench-controls.mjs';
 import {object} from './helpers/t42-board-browser-fixture.mjs';
 import {launchSystemBrowser,closeBrowserTestResources} from './helpers/p2-006-browser-harness.mjs';
 import type {T11Fixture} from './helpers/t11-completion-fixture.mjs';
@@ -93,4 +94,137 @@ test('Card 29 list, search, board and drawer closure presentation use real HTTP/
   assert.deepEqual(writes,[],'Card 29 presentation reads submit no business writes');
  }catch(error){failure=error;}
  finally{await closeBrowserTestResources([async()=>{if(failure&&browser)await writeFile(join(directory,'failure.png'),Buffer.from(await browser.screenshot(),'base64'));},()=>writeFile(join(directory,'receipt.json'),JSON.stringify({api:'REAL_LOOPBACK_HTTP_PG_WITH_EXPLICIT_CARD28_SYNTHETIC_READ_FIELDS',platform:process.platform,metrics,screenshots},null,2)),()=>{ids.restore();f.runtime.server.off('request',observe);},async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],failure);}
+},{precisionV212:true,serviceCatalog:loadServiceCatalog(),ticketSelfHandlingEnabled:true,workbenchBoardActionsEnabled:true,workbenchSearchEnabled:true,workbenchRealtimeEnabled:true}));
+
+// The viewport can get less usable room when the navigation rail switches from
+// hidden to compact. Exercise the actual hit targets, not just document width.
+test('Card 29 list filters, keyboard movement and search stay usable in compact windows',{timeout:180000},()=>withWeb01Fixture(async(f:T11Fixture)=>{
+ const ids=await seedCard28Board(f);
+ let browser:NonNullable<Awaited<ReturnType<typeof launchSystemBrowser>>>|undefined,failure:unknown;
+ try{
+  const cookie=f.browserCookies[0];assert.ok(cookie);
+  browser=await launchSystemBrowser({url:f.origin+'/workbench/app/?view=list',width:1440,height:900,cookies:[{...cookie,url:f.origin+'/'}]});assert.ok(browser);
+  const b=browser;
+  await b.command('Page.bringToFront');
+  await b.waitFor("document.querySelectorAll('tr.ds-work-row[data-item-id]').length>=8&&Boolean(document.querySelector('[data-field-label=类别]'))");
+  await b.evaluate('document.fonts.ready.then(()=>true)');
+  const size=async(width:number)=>{
+   await b.command('Emulation.setDeviceMetricsOverride',{width,height:650,deviceScaleFactor:1,mobile:false});
+   await waitForAnimationsSettled(b,'.ds-board-toolbar');
+  };
+  const assertTargets=async(width:number)=>{
+   await size(width);
+   const geometry=await b.evaluate(`(()=>{
+    const row=document.querySelector('.ds-board-toolbar-bottom');
+    const controls=[...row.querySelectorAll('.search-main input,.ds-filter-chip [data-slot=select-trigger],.ds-filter-chip>button,[data-action=clear-board-filters],.ds-board-dates button:not([data-compact]),.ds-date-custom>summary')].filter(n=>n.checkVisibility());
+    const boxes=controls.map(n=>n.getBoundingClientRect());
+    return {
+     complete:controls.every((n,i)=>n.contains(document.elementFromPoint(boxes[i].left+boxes[i].width/2,boxes[i].top+boxes[i].height/2))),
+     separate:boxes.slice(1).every((r,i)=>r.left>=boxes[i].right-1&&Math.abs(r.top+r.height/2-boxes[0].top-boxes[0].height/2)<=1),
+     inside:row.scrollWidth<=row.clientWidth+1&&document.documentElement.scrollWidth<=innerWidth,
+     fields:controls.filter(n=>n.matches('[data-slot=select-trigger]')).length,
+     readable:[...row.querySelectorAll('.ds-filter-chip[data-filter-active] [data-slot=select-value]')].every(n=>n.clientWidth>=24)
+    };
+   })()`);
+   assert.deepEqual(geometry,{complete:true,separate:true,inside:true,fields:3,readable:true},'toolbar at '+width);
+  };
+  await assertTargets(901);
+  await size(1024);
+  // Start at the first rendered row, move beyond the fold, then reverse.
+  await key(b,'1');
+  const visible=Number(await b.evaluate("[...document.querySelectorAll('tr.ds-work-row a.card-open')].filter(n=>n.checkVisibility()).length"));
+  assert.ok(visible>=8);
+  for(const direction of ['j','k']){
+   for(let i=1;i<visible;i++){
+    await key(b,direction);
+    assert.equal(await b.evaluate(`(()=>{
+     const row=document.activeElement?.closest('tr.ds-work-row'),wrap=document.querySelector('.ds-work-table-wrap');
+     if(!row)return false;
+     const box=row.getBoundingClientRect(),head=wrap.querySelector('thead').getBoundingClientRect();
+     return box.top>=head.bottom-1&&box.bottom<=wrap.getBoundingClientRect().top+wrap.clientHeight+1;
+    })()`),true,'keyboard row is visible after '+direction+' '+i);
+   }
+  }
+  await size(1440);
+  await chooseWorkbenchSelect(b,'[data-field-label=类别]','CLINICAL_CORE');
+  await chooseWorkbenchSelect(b,'[data-field-label=处理人]','unassigned');
+  await b.waitFor("document.querySelector('[data-action=clear-board-filters]')?.checkVisibility()===true");
+  for(const width of [900,901,1024,1101,1281,1440])await assertTargets(width);
+  assert.equal(await b.evaluate("document.querySelector('[data-board-group=待判断] button')?.getAttribute('aria-expanded')"),'false');
+  assert.equal(await b.evaluate("document.querySelector('#list-handled .ds-list-stage-toggle')?.getAttribute('aria-expanded')"),'false');
+  await size(900);
+  await clickWorkbenchControl(b,'[data-action=clear-board-filters]');
+  const trigger='.workbench-search .workbench-disclosure-trigger';
+  const expanded="document.querySelector('.workbench-search .workbench-disclosure-trigger').getAttribute('aria-expanded')";
+  await clickWorkbenchControl(b,trigger);
+  await chooseWorkbenchSelect(b,'.workbench-select:has(select[name=column])','pending');
+  assert.equal(await b.evaluate(expanded),'true','a portalled selection belongs to the advanced search');
+  await key(b,'Escape');
+  await b.waitFor(expanded+`==='false'&&document.activeElement.matches('${trigger}')`);
+  await waitForAnimationsSettled(b);
+  assert.equal(await b.evaluate(`document.activeElement.matches('${trigger}')`),true,'restoring nested focus must not steal focus after search closes');
+  await clickWorkbenchControl(b,trigger);
+  await waitForAnimationsSettled(b,'.workbench-search');
+  assert.equal(await b.evaluate(`(()=>{
+   const input=document.querySelector('.search-main input'),panel=document.querySelector('.workbench-search [data-slot=disclosure-content]'),submit=document.querySelector('.search-main button[type=submit]');
+   return panel.getBoundingClientRect().bottom<=innerHeight&&input.getBoundingClientRect().right-parseFloat(getComputedStyle(input).paddingRight)<=submit.getBoundingClientRect().left;
+  })()`),true,'the form and typed text must fit in the minimum window');
+  await clickWorkbenchControl(b,'.ds-board-page-header h1');
+  await b.waitFor(expanded+"==='false'");
+  await clickWorkbenchControl(b,trigger);
+  await clickWorkbenchControl(b,'.workbench-search button[type=submit]');
+  await b.waitFor(expanded+"==='false'&&new URLSearchParams(location.search).get('column')==='pending'");
+  await clickWorkbenchControl(b,'[data-action=leave-workbench-search]');
+  await b.waitFor("!new URLSearchParams(location.search).has('search')&&document.activeElement.matches('.search-main input[name=q]')");
+  await size(1440);
+  await clickWorkbenchControl(b,'.view-tabs button:first-of-type');
+  await b.waitFor("document.querySelector('.board-column.pending [data-action=expand-column]')?.getAttribute('aria-expanded')==='false'");
+  await clickWorkbenchControl(b,'.board-column.pending [data-action=expand-column]');
+  await waitForAnimationsSettled(b);
+  await clickWorkbenchControl(b,'.ds-date-presets button[data-date-preset=week]');
+  await b.waitFor("new URLSearchParams(location.search).get('range')==='custom'&&document.querySelector('.board-column.handled .ds-stage-count')?.textContent!=='…'");
+  assert.equal(await b.evaluate("document.querySelector('.board-column.pending [data-action=expand-column]')?.getAttribute('aria-expanded')"),'true','changing handled dates must keep the pending cards expanded');
+  await chooseWorkbenchSelect(b,'[data-field-label=类别]','CLINICAL_CORE');
+  await chooseWorkbenchSelect(b,'[data-field-label=处理人]','unassigned');
+  await clickWorkbenchControl(b,'.ds-date-presets button[data-date-preset=recent]');
+  await b.waitFor("new URLSearchParams(location.search).get('range')!=='custom'&&document.querySelector('.board-column.handled .ds-stage-count')?.textContent!=='…'");
+  assert.deepEqual(await b.evaluate("[...document.querySelectorAll('.ds-board-filter-row select')].map(n=>n.value)"),['CLINICAL_CORE','unassigned']);
+  await clickWorkbenchControl(b,'[data-action=clear-board-filters]');
+  // Open the editor in the same turn as a preset change. Waiting for the
+  // router here would miss the previous range replacing both date fields.
+  await b.evaluate(`(async()=>{
+    document.querySelector('.ds-date-presets button[data-date-preset=today]').click();
+    await Promise.resolve();
+    document.querySelector('[data-action=open-handled-date-filter]').click();
+  })()`);
+  const dateInputs=".ds-date-custom[open] [data-slot=date-input-group-input]";
+  await b.waitFor(`(()=>{
+    const inputs=[...document.querySelectorAll('${dateInputs}')];
+    return inputs.length===2&&inputs.every(n=>n.checkVisibility())&&inputs[0].querySelector('[data-type=year]')?.isContentEditable;
+  })()`);
+  await b.evaluate(`document.querySelector('${dateInputs} [data-type=year]').focus()`);
+  await b.waitFor("new URLSearchParams(location.search).has('handled_from')&&document.querySelector('[data-action=open-handled-date-filter]').getAttribute('aria-disabled')!=='true'");
+  await waitForAnimationsSettled(b);
+  assert.equal(await b.evaluate(`(()=>{
+    const inputs=[...document.querySelectorAll('${dateInputs}')];
+    const params=new URLSearchParams(location.search),today=params.get('handled_to').replaceAll('-','');
+    if(params.get('handled_from')!==params.get('handled_to')||!document.querySelector('.ds-date-presets button[data-date-preset=today][aria-pressed=true]'))return false;
+    return inputs.length===2&&inputs.every(n=>n.textContent.replace(/[^0-9]/g,'')===today)
+      &&document.activeElement===inputs[0].querySelector('[data-type=year]');
+  })()`),true,'a pending preset must seed both dates and retain the focused field');
+  await key(b,'Escape');
+  await b.waitFor("!document.querySelector('.ds-date-custom[open]')&&document.activeElement.matches('[data-action=open-handled-date-filter]')");
+  await clickWorkbenchControl(b,'.ds-date-presets button[data-date-preset=recent]');
+  await b.waitFor("!new URLSearchParams(location.search).has('handled_from')");
+  // All tickets handled by this fixture's first staff member are outside this range.
+  await chooseWorkbenchSelect(b,'[data-field-label=处理人]','name:林舟（合成）');
+  await clickWorkbenchControl(b,'[data-action=open-handled-date-filter]');
+  await typeWorkbenchDates(b,'2024-02-29','2024-02-29');
+  await clickWorkbenchControl(b,'[aria-label=应用已处理日期]');
+  await b.waitFor("new URLSearchParams(location.search).get('handled_from')==='2024-02-29'&&document.querySelector('[data-field-label=处理人] [data-slot=select-value]')?.textContent==='暂无匹配'");
+  assert.equal(await b.evaluate("document.querySelector('[data-field-label=处理人]').textContent.includes('林舟')"),false);
+  await clickWorkbenchControl(b,'[aria-label=清除处理人筛选]');
+  await b.waitFor("document.querySelector('[data-field-label=处理人] select')?.value==='all'&&Boolean(document.querySelector('.board-column.pending .ticket-card'))");
+ }catch(error){failure=error;}
+ finally{await closeBrowserTestResources([async()=>{ids.restore();},async()=>{await browser?.close();}],failure);}
 },{precisionV212:true,serviceCatalog:loadServiceCatalog(),ticketSelfHandlingEnabled:true,workbenchBoardActionsEnabled:true,workbenchSearchEnabled:true,workbenchRealtimeEnabled:true}));

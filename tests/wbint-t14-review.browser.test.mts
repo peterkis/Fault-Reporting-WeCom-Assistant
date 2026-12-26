@@ -1,3 +1,4 @@
+import {assertReviewDrawerWidths} from './helpers/review-drawer.mjs';
 import {openWorkbenchStep} from './helpers/heroui-workbench-controls.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -106,9 +107,9 @@ test('T14 formal same Item Review restores explicit choices and records consulta
       assert.ok(launched);browser=launched;
       await browser.waitFor(`Boolean(document.querySelector('[data-item-id="${first.ticket.id}"] a'))`);
       await browser.evaluate(`document.querySelector('[data-item-id="${first.ticket.id}"] a').click()`);
-      await browser.waitFor("Boolean(document.querySelector('.detail-dialog .detail-heading h2'))");
+      await browser.waitFor("Boolean(document.querySelector('.detail-dialog .detail-heading h2'))&&Boolean(document.querySelector('.detail-dialog .ds-detail-view'))");
       assert.equal(await browser.evaluate("Boolean(document.querySelector('[data-review-workspace]'))"),true,'the actual production Item must expose its Review workspace');
-      assert.equal(await browser.evaluate("Math.round(document.querySelector('.detail-dialog').getBoundingClientRect().width)"),720);
+      await assertReviewDrawerWidths(browser);
       await browser.waitFor("document.querySelector('[data-review-materials]')?.textContent.includes('门诊二楼打印机')");
       await openWorkbenchStep(browser,'[data-review-id]');
       await browser.waitFor("document.querySelector('[data-review-workspace]')?.checkVisibility()===true");
@@ -228,7 +229,7 @@ test('T14 linked Review UNKNOWN survives refresh without replacing its captured 
       await browser.command('Page.enable');
       await browser.command('Page.addScriptToEvaluateOnNewDocument',{source:"(()=>{globalThis.__t14Commands=[];const original=globalThis.fetch;globalThis.fetch=(path,options)=>{if(String(path).endsWith('/resolve'))globalThis.__t14Commands.push(JSON.parse(options.body));return original(path,options);};})()"});
       await reload(browser);
-      await browser.waitFor("Boolean(document.querySelector('.detail-page .detail-heading h2'))");
+      await browser.waitFor("Boolean(document.querySelector('.detail-page .detail-heading h2'))&&Boolean(document.querySelector('.detail-page .ds-detail-view'))");
       assert.equal(await browser.evaluate("Boolean(document.querySelector('[data-review-workspace]'))"),true,'the committed associated Review must still locate its original UNKNOWN recovery scope');
       await browser.waitFor("document.querySelector('[data-review-result]')?.textContent.includes('结果未确认')&&Boolean(document.querySelector('[data-action=reconcile-review]'))");
       assert.equal(await browser.evaluate("document.querySelector('.workbench-select[data-field-label=\"复核结论\"] select').value"),'CLASSIFY_BUSINESS_CONSULTATION');

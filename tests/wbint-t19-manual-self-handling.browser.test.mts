@@ -25,6 +25,7 @@ test('T19 production form explicitly chooses self handling, restores the encrypt
       await browser.evaluate("document.querySelector('[data-action=choose-manual-self-handling] input[type=checkbox]').click()");
       await browser.waitFor("Boolean(document.querySelector('.workbench-select[data-field-label=\"本人处理组\"] select option[value=PILOT_IT]'))&&!document.querySelector('.workbench-select[data-field-label=\"本人处理组\"] select').matches(':disabled')");
       assert.equal(await browser.evaluate("document.querySelector('.workbench-select[data-field-label=\"本人处理组\"] select').value"),'','one actual group still requires an explicit choice');
+      await browser.waitFor("document.activeElement?.getAttribute('aria-label')==='本人处理组'");
       await browser.evaluate("(()=>{const e=document.querySelector('.workbench-select[data-field-label=\"本人处理组\"] select');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(e,'PILOT_IT');e.dispatchEvent(new Event('change',{bubbles:true}));})()");
       await browser.waitFor("document.querySelector('[data-action=submit-manual-self-handling]')?.disabled===false");
       await browser.evaluate("document.querySelector('[data-action=submit-manual-self-handling]').click()");

@@ -22,7 +22,9 @@ test('production toast feedback preserves modal geometry, current commands, UNKN
     const choose=(selector:string,value:string)=>chooseWorkbenchSelect(active,selector,value);
     const capture=async(name:string)=>{const bytes=Buffer.from(await active.screenshot(),'base64'),file=join(directory,name);await writeFile(file,bytes);screenshots.push({file,width:bytes.readUInt32BE(16),height:bytes.readUInt32BE(20),sha256:createHash('sha256').update(bytes).digest('hex')});};
     const closeToast=async()=>{const point=await active.evaluate("(()=>{const r=document.querySelector('[data-toast-source=ticket-assignment]').closest('.workbench-toast').querySelector('button').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()") as {x:number;y:number};await active.command('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,...point});await active.command('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,...point});};
-    const toast="[data-toast-source=ticket-assignment]",dialog='.detail-assignment-dialog',group=dialog+'>.workbench-select:nth-of-type(1)',person=dialog+'>.workbench-select:nth-of-type(2)';
+    const toast="[data-toast-source=ticket-assignment]",dialog='.detail-assignment-dialog';
+    const targetField=(index:1|2)=>`:is(${dialog},${dialog} .assignment-targets)>.workbench-select:nth-of-type(${index})`;
+    const group=targetField(1),person=targetField(2);
     const attachmentPath='/api/workbench/items/ticket/'+first.ticket.id+'/attachments';
     await browser.command('Page.enable');await browser.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
       globalThis.__toastCsp=[];addEventListener('securitypolicyviolation',event=>globalThis.__toastCsp.push(event.violatedDirective));

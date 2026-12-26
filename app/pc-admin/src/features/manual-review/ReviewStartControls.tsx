@@ -4,8 +4,8 @@ import {RadioGroup as HRadioGroup,Radio as HRadio} from "@heroui/react";
 import {Button as HButton} from '../../design/components/Button/Button';
 import {Checkbox as HCheckbox,Label as HLabel,ListBox} from "@heroui/react";
 import {WorkbenchSelect} from "../../app/WorkbenchSelect";
-import {ToastFeedback,DraftStatus,useFeedbackState} from '../../app/ToastFeedback';
-import {useEffect,useRef,useState} from 'react';
+import {ToastFeedback,DraftStatus,DRAFT_WARNING,useFeedbackState} from '../../app/ToastFeedback';
+import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {api,ApiError,errorMessage,captureWorkbenchRead,unknownCommandMessage} from '../../api/client';
 import type {Principal} from '../../api/client';
@@ -17,7 +17,7 @@ import {useReviewStartDraft} from './use-review-start-draft';
 import {markSelfWrite} from '../../design/motion/self-write';
 
 type Capture={ticket:ReviewResolveAndStartCommand['expected_ticket'];team:string};
-export function ReviewStartControls({principal,reviewId,value,available,request,onBlockedChange,onBusyChange,onStarted,onRefresh,onRestoreReview,readCurrentReview}:{principal:Principal;reviewId:string;value:ReviewInput;available:boolean;request:{current:AbortController|null};onBlockedChange:(value:boolean)=>void;onBusyChange:(value:boolean)=>void;onStarted:()=>void;onRefresh:()=>void;onRestoreReview:(value:ReviewInput)=>void;readCurrentReview:(signal:AbortSignal)=>Promise<ReviewInput>}){
+export function ReviewStartControls({principal,reviewId,value,available,request,onBlockedChange,onBusyChange,onAttentionChange,onStarted,onRefresh,onRestoreReview,readCurrentReview}:{principal:Principal;reviewId:string;value:ReviewInput;available:boolean;request:{current:AbortController|null};onBlockedChange:(value:boolean)=>void;onBusyChange:(value:boolean)=>void;onAttentionChange:(value:boolean)=>void;onStarted:()=>void;onRefresh:()=>void;onRestoreReview:(value:ReviewInput)=>void;readCurrentReview:(signal:AbortSignal)=>Promise<ReviewInput>}){
   const client=useQueryClient(),generation=useRef(0),mounted=useRef(true),adopted=useRef<ReviewInput['capture']>(null),settling=useRef(false),knownCommit=useRef<string|null>(null);
   const [capture,setCapture]=useState<Capture|null>(null),[choice,setChoice]=useState<'TAKE_SELECTED'|'RETAIN_CURRENT'>('TAKE_SELECTED'),[selected,setSelected]=useState<ReviewResolveAndStartCommand['sessions']>([]);
   const [pending,setPending]=useState<ReviewResolveAndStartCommand|null>(null),[opaque,setOpaque]=useState<string|null>(null),[touched,setTouched]=useState(false),[cleanupBlocked,setCleanupBlocked]=useState(false),[result,setResult]=useState<ReviewResolveAndStartResult|null>(null),[state,setState]=useState<'idle'|'submitting'|'checking'|'unknown'|'failed'|'denied'|'succeeded'>('idle'),[message,setMessage,messageRevision]=useFeedbackState('');
@@ -30,6 +30,11 @@ export function ReviewStartControls({principal,reviewId,value,available,request,
   const busy=state==='submitting'||state==='checking'||draft.restoring,originalId=pending?.client_command_id??opaque??draft.operationId;
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;generation.current++;request.current?.abort();};},[]);
   useEffect(()=>{onBusyChange(busy||Boolean(originalId)||cleanupBlocked);return()=>onBusyChange(false);},[busy,originalId,cleanupBlocked,onBusyChange]);
+  // A silent draft probe still guards navigation and submission. Reveal a
+  // historical review only for actual input, an operation, or a visible warning.
+  const draftWarning=DRAFT_WARNING.test(draft.message);
+  const needsAttention=Boolean(originalId)||touched||cleanupBlocked||draftWarning||state!=='idle';
+  useLayoutEffect(()=>{onAttentionChange(needsAttention);return()=>onAttentionChange(false);},[onAttentionChange,needsAttention]);
   const navigationBlocked=busy||cleanupBlocked||(Boolean(originalId)||touched)&&!draft.safeToLeave;
   useEffect(()=>{onBlockedChange(navigationBlocked);return()=>onBlockedChange(false);},[navigationBlocked,onBlockedChange]);
   useEffect(()=>{
@@ -109,7 +114,9 @@ export function ReviewStartControls({principal,reviewId,value,available,request,
   const canSubmit=available&&!changed&&context.data?.allowed&&value.choice==='CONFIRM_TICKET_ELIGIBLE'&&value.reason&&value.capture&&capture?.team&&!busy&&!originalId&&!cleanupBlocked&&draft.canSubmit&&state==='idle'
     &&(communicationChoice==='RETAIN_CURRENT'||selected.length>0);
   if(!principal.manual_review_resolve_and_start_enabled)return null;
-  if(value.choice!=='CONFIRM_TICKET_ELIGIBLE'&&!originalId&&!touched&&state==='idle')return null;
+  if(value.choice!=='CONFIRM_TICKET_ELIGIBLE'&&!originalId&&!touched&&state==='idle'){
+    return draftWarning?<DraftStatus data-review-start-draft-status role="status">{draft.message}</DraftStatus>:null;
+  }
   if(context.isPending)return <DetailLoading inline label="正在加载接单选项…"/>;
   if(context.isError)return <div data-review-start-controls><ErrorState title="接单选项没有读出来" onRetry={()=>{void context.refetch();}}/></div>;
   return <section data-review-start-controls aria-label="确认明确故障并开始处理">

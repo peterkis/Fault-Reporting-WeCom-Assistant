@@ -136,6 +136,17 @@ test('Card 28 single table preserves read actions, grouped preferences and one-l
   await click('.board-column.handled [data-board-group="已关闭"] button');await b.waitFor("document.querySelector('.ticket-card[data-closure-kind=DISMISSED]')?.checkVisibility()===true");await b.waitFor("(()=>{const group=document.querySelector('.board-column.handled [data-board-group=已关闭]');return group?.querySelector('button')?.getAttribute('aria-expanded')==='true'&&!group.getAnimations({subtree:true}).some(a=>a.pending||a.playState==='running');})()");
   assert.equal(await b.evaluate("document.querySelectorAll('.ds-ticket-dismissed-body .ds-ticket-metadata').length"),0);assert.ok(Number(await b.evaluate("document.querySelectorAll('.ticket-card[data-closure-kind=COMPLETED] .ds-ticket-metadata').length"))>0);
   const manualCard='.board-column.handled .ticket-card[data-item-id="'+ids.manual+'"]';if(!await b.evaluate(`Boolean(document.querySelector(${JSON.stringify(manualCard)}))`))await click('.board-column.handled [data-board-group=已关闭] [data-action=expand-column]');await b.waitFor(`document.querySelector(${JSON.stringify(manualCard)})?.checkVisibility()===true`);
+  // Card numbers, long CJK headings and metadata share a 6px grid gap.
+  // Check the final cascade after switching from the list to the board.
+  await b.waitFor(boardColumnsReady);
+  await b.evaluate('document.fonts.ready.then(()=>true)');
+  metrics.boardTitle=await b.evaluate(`(()=>{
+    const title=document.querySelector('.board-column.pending .ticket-card[data-item-id="${ids.pending[0]}"] .ds-ticket-body h3');
+    const style=getComputedStyle(title);
+    return {size:style.fontSize,weight:style.fontWeight,line:style.lineHeight,margin:[style.marginTop,style.marginBottom],
+      height:title.offsetHeight,clamp:style.webkitLineClamp,wrap:style.overflowWrap,gap:getComputedStyle(title.parentElement).rowGap};
+  })()`);
+  assert.deepEqual(metrics.boardTitle,{size:'14px',weight:'600',line:'22px',margin:['4px','4px'],height:44,clamp:'2',wrap:'anywhere',gap:'6px'});
   metrics.closedCardHeight=await b.evaluate(`(()=>{const n=document.querySelector('.ticket-card[data-item-id="${ids.manual}"]'),body=n.querySelector('.ds-ticket-body'),metadata=document.createElement('div');metadata.className='ds-ticket-metadata';metadata.innerHTML='<p class="card-meta">合成位置 · 医小修网页（合成）</p>';const after=n.getBoundingClientRect().height;body.insertBefore(metadata,body.querySelector('footer'));const withMetadata=n.getBoundingClientRect().height;metadata.remove();return {after,withMetadata,reduction:withMetadata-after,comparison:'same-card metadata row restored only for measurement'};})()`);assert.ok(Number(object(metrics.closedCardHeight).reduction)>0);
   await click('.view-tabs button[aria-pressed=false]');await b.waitFor(ready);assert.equal(await b.evaluate("document.querySelector('.ds-list-subgroup[data-board-group=已关闭] button').getAttribute('aria-expanded')"),'true');metrics.preferenceRoundtrip=true;
   await click('[data-date-preset=today]:not([data-compact])');await settle();assert.equal(await b.evaluate("document.querySelectorAll('.ds-date-segments [aria-pressed=true]').length"),1,'a preset selects exactly one segment');
@@ -672,8 +683,14 @@ test('Card 12 combined responsibility claim opens the original choice form witho
 test('Card 12 stale claim permission is rejected by the original command without a state or event change',{timeout:240000},()=>withT42BoardBrowser(async(f,browser,card)=>{
   const first=f.tickets[0],actor=f.principals[0];assert.ok(first&&actor);
   await browser.command('Page.bringToFront');
-  await browser.evaluate(`document.querySelector(${JSON.stringify(card+' .card-open')}).focus()`);
+  // Both controls prepare the claim. Focusing the detail link also starts
+  // a delayed GET that can expire the session before the stale POST.
+  await browser.waitFor(`document.querySelector(${JSON.stringify(card+' .card-open')})?.checkVisibility()===true`);
+  await browser.evaluate(`document.querySelector(${JSON.stringify(card+' [data-action=board-action-menu]')}).focus()`);
   await browser.waitFor(`document.querySelector(${JSON.stringify(card+' [data-board-claim-action]')})?.disabled===false`);
+  const claim=JSON.stringify(card+' [data-board-claim-action]');
+  await browser.evaluate(`document.querySelector(${claim}).focus({preventScroll:true})`);
+  await browser.waitFor(`document.activeElement===document.querySelector(${claim})`);
   const before=(await f.pool.query('SELECT status,assignee_id,version,(SELECT count(*) FROM pilot_ticket.ticket_event e WHERE e.ticket_id=t.id) AS events FROM pilot_ticket.ticket t WHERE id=$1::uuid',[first.ticket.id])).rows[0];
   await f.pool.query('DELETE FROM pilot_ticket.pilot_principal_role WHERE principal_id=$1::uuid',[actor.id]);
   await clickWorkbenchControl(browser,card+' [data-board-claim-action]');

@@ -1,10 +1,9 @@
 import {SlidersHorizontal,X} from 'lucide-react';
 import {Button as HButton} from '../../design/components/Button/Button';
-import {Fieldset as HFieldset,Form as HForm,Input as HInput,Label as HLabel,ListBox,ComboBox} from "@heroui/react";
-import {WorkbenchDisclosure} from "../../app/WorkbenchDisclosure";
+import {Fieldset as HFieldset,Form as HForm,Input as HInput,Label as HLabel,ListBox,ComboBox,Disclosure} from "@heroui/react";
 import {WorkbenchSelect} from "../../app/WorkbenchSelect";
 import {memo,useEffect,useRef,useState} from 'react';
-import type {FormEvent} from 'react';
+import type {FormEvent,KeyboardEvent as ReactKeyboardEvent} from 'react';
 import {useInfiniteQuery,useQueryClient} from '@tanstack/react-query';
 import {api,statusLabels} from '../../api/client';
 import type {Principal,WorkbenchCard,BoardCompletionRange} from '../../api/client';
@@ -45,6 +44,42 @@ interface Props {principal:Principal;criteria:WorkbenchSearchCriteria|null;block
 export const SearchControls=memo(function SearchControls({principal,criteria,blocked,busy=false,active,loaded,onApply,onLeave}:Props){
  const fallback=parseSearchRequest(new URLSearchParams()).criteria,key=criteria?searchCriteriaKey(criteria):'invalid';
  const [draft,setDraft]=useState(()=>searchParameters(criteria??fallback)),[error,setError]=useState<string|null>(null);
+ const [optionsOpen,setOptionsOpen]=useState(false);
+ const form=useRef<HTMLFormElement>(null),trigger=useRef<HTMLButtonElement>(null);
+ // After a choice, focus can still be inside the exiting portal. Handle
+ // Escape there before the closed list consumes it. An open list owns Esc.
+ const escapeExitingOption=(event:ReactKeyboardEvent<HTMLDivElement>)=>{
+  if(!optionsOpen||event.key!=='Escape'||event.repeat||event.nativeEvent.isComposing||event.defaultPrevented)return;
+  if(!(event.target instanceof Element)||!event.target.closest('.workbench-select-popover[data-exiting]'))return;
+  if(event.currentTarget.querySelector('[aria-expanded=true]'))return;
+  event.preventDefault();event.stopPropagation();
+  setOptionsOpen(false);
+  trigger.current?.focus({preventScroll:true});
+ };
+ useEffect(()=>{
+  if(!optionsOpen)return;
+  // A Select/ComboBox option can be in a portal outside the search form.
+  const outside=(event:Event)=>{
+   const target=event.target;
+   if(!(target instanceof Element)||form.current?.contains(target)||target.closest('.workbench-select-popover,[role=listbox]'))return;
+   setOptionsOpen(false);
+  };
+  const escape=(event:KeyboardEvent)=>{
+   if(event.key!=='Escape'||event.defaultPrevented||event.isComposing||!(event.target instanceof Node)||!form.current?.contains(event.target))return;
+   if(form.current.querySelector('.search-filters [aria-expanded=true]'))return;
+   event.preventDefault();
+   setOptionsOpen(false);
+   trigger.current?.focus({preventScroll:true});
+  };
+  document.addEventListener('keydown',escape);
+  document.addEventListener('pointerdown',outside);
+  document.addEventListener('focusin',outside);
+  return()=>{
+   document.removeEventListener('keydown',escape);
+   document.removeEventListener('pointerdown',outside);
+   document.removeEventListener('focusin',outside);
+  };
+ },[optionsOpen]);
  const previous=useRef(criteria);
  useEffect(()=>{
   if(criteria){
@@ -57,12 +92,27 @@ export const SearchControls=memo(function SearchControls({principal,criteria,blo
  const set=(name:string,value:string)=>setDraft(current=>{const next=new URLSearchParams(current);if(value==='')next.delete(name);else next.set(name,value);return next;});
  const submit=(event:FormEvent<HTMLFormElement>)=>{
   event.preventDefault();if(busy)return;
-  try{const next=parseSearchRequest(draft).criteria;setError(null);onApply(next);}catch{setError('条件格式不正确；搜索文字最多128个字符，细分状态最多8项。');}
+  try{
+   const next=parseSearchRequest(draft).criteria;
+   setError(null);
+   if(optionsOpen){
+    setOptionsOpen(false);
+    if(document.activeElement!==form.current?.querySelector('input[name=q]'))trigger.current?.focus({preventScroll:true});
+   }
+   onApply(next);
+  }catch{setError('条件格式不正确；搜索文字最多128个字符，细分状态最多8项。');}
  };
  const groups=[...new Map(loaded.flatMap(item=>item.source_group?[[item.source_group.ref,item.source_group] as const]:[])).values()];
- return <HForm className="workbench-search" aria-label="搜索全部获权事项" aria-busy={busy} onSubmit={submit}><HFieldset disabled={blocked}><div className="search-main"><HLabel>编号、描述、报修时资料或位置
+ return <HForm ref={form} className="workbench-search" aria-label="搜索全部获权事项" aria-busy={busy} onSubmit={submit}><HFieldset disabled={blocked}><div className="search-main"><HLabel>编号、描述、报修时资料或位置
    <HInput name="q" value={draft.get('q')??''} maxLength={256} onChange={event=>set('q',event.target.value)} placeholder="搜索工单号、标题、报修人" autoComplete="off"/></HLabel>
-   <HButton type="submit" isDisabled={busy} tone="secondary">搜索全部</HButton>{active?<HButton type="button" className="ds-search-leave-icon" data-action="leave-workbench-search" aria-label="结束搜索" title="结束搜索" isIconOnly isDisabled={busy} onClick={onLeave} tone="ghost"><X aria-hidden="true"/></HButton>:null}</div><WorkbenchDisclosure title={<span className="ds-search-options" ref={node=>{const trigger=node?.closest('button');trigger?.setAttribute('aria-label','搜索选项');trigger?.setAttribute('data-tip','搜索选项');}}><SlidersHorizontal aria-hidden="true"/><span className="sr-only">搜索选项</span></span>}><div className="search-filters">
+   <HButton type="submit" isDisabled={busy} tone="secondary">搜索全部</HButton>{active?<HButton type="button" className="ds-search-leave-icon" data-action="leave-workbench-search" aria-label="结束搜索" title="结束搜索" isIconOnly isDisabled={busy} onClick={()=>{setOptionsOpen(false);onLeave();form.current?.querySelector<HTMLInputElement>('input[name=q]')?.focus({preventScroll:true});}} tone="ghost"><X aria-hidden="true"/></HButton>:null}</div>
+   <Disclosure className="workbench-disclosure" isExpanded={optionsOpen} onExpandedChange={setOptionsOpen}>
+    <Disclosure.Heading>
+     <HButton ref={trigger} className="workbench-disclosure-trigger" tone="ghost" isIconOnly size="sm" slot="trigger" aria-label="搜索选项">
+      <span className="ds-search-options"><SlidersHorizontal aria-hidden="true"/><span className="sr-only">搜索选项</span></span>
+     </HButton>
+    </Disclosure.Heading>
+    <Disclosure.Content><Disclosure.Body><div className="search-filters" onKeyDownCapture={escapeExitingOption}>
     <WorkbenchSelect label={<>事项阶段</>} name="column" value={draft.get('column')??'all'} onChange={event=>set('column',event)} isDisabled={(blocked)}><ListBox.Item id="all" textValue={"全部阶段"}>全部阶段<ListBox.ItemIndicator/></ListBox.Item><ListBox.Item id="pending" textValue={"待受理"}>待受理<ListBox.ItemIndicator/></ListBox.Item><ListBox.Item id="active" textValue={"处理中"}>处理中<ListBox.ItemIndicator/></ListBox.Item><ListBox.Item id="handled" textValue={"已处理"}>已处理<ListBox.ItemIndicator/></ListBox.Item></WorkbenchSelect>
     <WorkbenchSelect label={<>责任关系</>} name="responsibility" value={draft.get('responsibility')??'any'} onChange={event=>set('responsibility',event)} isDisabled={(blocked)}><ListBox.Item id="any" textValue={"不限"}>不限<ListBox.ItemIndicator/></ListBox.Item><ListBox.Item id="handling" textValue={"由我处理"}>由我处理<ListBox.ItemIndicator/></ListBox.Item><ListBox.Item id="communication" textValue={"由我沟通"}>由我沟通<ListBox.ItemIndicator/></ListBox.Item><ListBox.Item id="following" isDisabled={!principal.workbench_follow_enabled} textValue={"我已关注"}>我已关注<ListBox.ItemIndicator/></ListBox.Item><ListBox.Item id="unassigned" textValue={"尚无处理人"}>尚无处理人<ListBox.ItemIndicator/></ListBox.Item></WorkbenchSelect>
     <HLabel>处理组标识<HInput name="resolver_team_id" value={draft.get('resolver_team_id')??''} onChange={event=>set('resolver_team_id',event.target.value)} placeholder="已知处理组标识" autoComplete="off"/></HLabel>
@@ -74,7 +124,9 @@ export const SearchControls=memo(function SearchControls({principal,criteria,blo
     <WorkbenchSelect label={<>细分状态</>} name="statuses" multiple value={(draft.get('statuses')??'').split(',').filter(Boolean)} onChange={event=>set('statuses',event.join(','))} isDisabled={(blocked)}>{SEARCH_STATUSES.map(status=>{const label=searchStatusLabel(status);return <ListBox.Item key={status} id={status} textValue={label}>{label}<ListBox.ItemIndicator/></ListBox.Item>;})}</WorkbenchSelect>
     <WorkbenchSelect label={<>补充跟进</>} name="supplement" isDisabled={blocked||!principal.supplement_follow_up_enabled} value={draft.get('supplement')??'any'} onChange={event=>set('supplement',event)}><ListBox.Item id="any" textValue={"不限"}>不限<ListBox.ItemIndicator/></ListBox.Item><ListBox.Item id="pending" textValue={"仍待跟进"}>仍待跟进<ListBox.ItemIndicator/></ListBox.Item><ListBox.Item id="followed" textValue={"均已跟进"}>均已跟进<ListBox.ItemIndicator/></ListBox.Item><ListBox.Item id="none" textValue={"没有可读补充"}>没有可读补充<ListBox.ItemIndicator/></ListBox.Item></WorkbenchSelect>
     <WorkbenchSelect label={<>共享跟进时间</>} name="schedule" isDisabled={blocked||!principal.follow_up_schedules_enabled} value={draft.get('schedule')??'any'} onChange={event=>set('schedule',event)}><ListBox.Item id="any" textValue={"不限"}>不限<ListBox.ItemIndicator/></ListBox.Item><ListBox.Item id="active" textValue={"已有安排"}>已有安排<ListBox.ItemIndicator/></ListBox.Item><ListBox.Item id="due" textValue={"当前已到期"}>当前已到期<ListBox.ItemIndicator/></ListBox.Item><ListBox.Item id="none" textValue={"没有活动安排"}>没有活动安排<ListBox.ItemIndicator/></ListBox.Item></WorkbenchSelect>
-   </div></WorkbenchDisclosure></HFieldset>{error?<p role="alert">{error}</p>:<p className="search-caption">{active?'当前显示可见事项中符合条件的分页结果；已加载条数不是总数。':'提交条件后检索全部当前可读事项；空条件可查询全部。搜索不改变报修或回复草稿。'}</p>}</HForm>;
+    </div></Disclosure.Body></Disclosure.Content>
+   </Disclosure>
+  </HFieldset>{error?<p role="alert">{error}</p>:<p className="search-caption">{active?'当前显示可见事项中符合条件的分页结果；已加载条数不是总数。':'提交条件后检索全部当前可读事项；空条件可查询全部。搜索不改变报修或回复草稿。'}</p>}</HForm>;
 });
 export function searchEmptyMessage(criteria:WorkbenchSearchCriteria|null){
  return criteria&&hasSearchCriteria(criteria)?'当前没有符合这些条件的可见事项。':'当前没有可见的事项。';

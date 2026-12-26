@@ -42,7 +42,7 @@ import { SupplementFollowUp } from '../features/supplement-follow-up/SupplementF
 import { TicketAssignment } from '../features/ticket-assignment/TicketAssignment';
 import { TicketCompletion } from '../features/ticket-completion/TicketCompletion';
 import { PersonHoverCard } from '../features/hover-cards/PersonHoverCard';
-import { clearHoverItemDenied,getHoverItemDeniedStatus } from '../features/hover-cards/denied-items';
+import { clearHoverItemDenied,getHoverItemDeniedStatus,useDeniedItemsRevision } from '../features/hover-cards/denied-items';
 import { isWorkerAccount } from '../features/efficiency/shortcuts';
 import { loadingTiming } from '../design/hooks/state-timing';
 import { TicketConversationHandling } from '../features/ticket-handling/TicketConversationHandling';
@@ -96,7 +96,7 @@ function DetailProperties({detail,principal}:{detail:WorkbenchDetail;principal:P
 }
 type DetailProps={principal:Principal;items:WorkbenchCard[];now:number;fullPage:boolean;open?:boolean;itemKind?:string;itemId?:string;onNavigationBlocked:(blocked:boolean)=>void};
 type HeaderMeta={targetKey:string;kind?:string;number?:string;title?:string;denied:boolean};
-type SwitchState={seq:number;targetKey:string;direction:DetailSwitchDirection;byButton:boolean;menuShown:boolean};
+type SwitchState={seq:number;target:Pick<WorkbenchCard,'kind'|'id'>;direction:DetailSwitchDirection;byButton:boolean;menuShown:boolean};
 
 function escapeAttr(value:string):string{
   return typeof CSS!=='undefined'&&typeof CSS.escape==='function'?CSS.escape(value):value.replace(/["\\]/gu,'\\$&');
@@ -161,9 +161,9 @@ function WorkbenchDetailSurface(props:DetailProps){
   const rawId=props.itemId!==undefined?props.itemId:(params.id??'');
   const isOpen=props.open!==undefined?props.open:Boolean(rawKind&&rawId);
   const activeTarget=isOpen&&rawKind&&rawId?{kind:rawKind,id:rawId}:null;
-  const [retained,setRetained]=useState<{kind:string;id:string}|null>(props.fullPage?null:activeTarget);
+  const [retained,setRetained]=useState<{kind:string;id:string;previewOnly?:boolean}|null>(props.fullPage?null:activeTarget);
   if(props.fullPage){if(retained!==null)setRetained(null);}
-  else if(activeTarget&&(retained?.kind!==activeTarget.kind||retained?.id!==activeTarget.id))setRetained(activeTarget);
+  else if(activeTarget&&(retained?.kind!==activeTarget.kind||retained?.id!==activeTarget.id||retained?.previewOnly))setRetained(activeTarget);
   const target=props.fullPage?activeTarget:(activeTarget??retained);
   const targetKey=target?target.kind+':'+target.id:'';
   const lastViewedRef=useRef<{kind:string;id:string}|null>(activeTarget);
@@ -179,6 +179,8 @@ function WorkbenchDetailSurface(props:DetailProps){
   const [toolbarActionsSlot,setToolbarActionsSlot]=useState<HTMLSpanElement|null>(null);
   const [headerMeta,setHeaderMeta]=useState<HeaderMeta|null>(null);
   const [switchState,setSwitchState]=useState<SwitchState|null>(null);
+  const activeSwitch=switchState&&target&&switchState.target.kind===target.kind&&switchState.target.id===target.id?switchState:null;
+  const switchPending=Boolean(switchState&&!activeSwitch);
   const switchSeqRef=useRef(0),prevTargetKeyRef=useRef(targetKey);
   const requestedTargetRef=useRef<{kind:string;id:string}|null>(activeTarget);
   const inFlightKeysRef=useRef<Set<string>>(new Set());
@@ -202,6 +204,7 @@ function WorkbenchDetailSurface(props:DetailProps){
     if(!isOpen){
       inFlightKeysRef.current.clear();
       requestedTargetRef.current=null;
+      if(switchPending)setRetained(last=>last?{...last,previewOnly:true}:last);
       if(switchState!==null)setSwitchState(null);
       return;
     }
@@ -218,10 +221,17 @@ function WorkbenchDetailSurface(props:DetailProps){
       activeEnterRef.current?.();activeEnterRef.current=null;
       if(switchState!==null)setSwitchState(null);
     }
-  },[targetKey,isOpen,switchState]);
-  const registerEnterCancel=useCallback((cancel:()=>void)=>{
+  },[targetKey,isOpen,switchState,switchPending]);
+  // The live panel outlives the summary and the routed detail. Move it once
+  // per navigation, even when the request completes during the same animation.
+  const enteredSequence=useRef(-1);
+  const showSwitch=useCallback((step:SwitchState,ready:boolean)=>{
+    const live=liveRef.current;
+    if(!live||enteredSequence.current===step.seq)return;
+    if(!ready){holdDetailBody(live);return;}
+    enteredSequence.current=step.seq;
     activeEnterRef.current?.();
-    activeEnterRef.current=cancel;
+    activeEnterRef.current=startDetailBodyEnter(live,step.direction);
   },[]);
   const handleDrawerExited=useCallback(()=>{
     activeExitRef.current?.();activeExitRef.current=null;
@@ -246,7 +256,11 @@ function WorkbenchDetailSurface(props:DetailProps){
   const close=()=>{if(blocked.current||!isOpen)return;const search=new URLSearchParams(location.search);search.delete('detail');if(!props.fullPage&&location.state&&typeof location.state==='object'&&'fromBoard' in location.state&&location.state.fromBoard===true)void navigate(-1);else void navigate('/'+(search.size?'?'+search:''),{replace:true});};
   const closeRef=useRef(close);closeRef.current=close;
   const stableClose=useCallback(()=>{closeRef.current();},[]);
-  const index=target?props.items.findIndex(item=>item.kind===target.kind&&item.id===target.id):-1;
+  // The router can commit the new detail later than the click. Match the
+  // toolbar to move()'s cursor immediately, including the first/last boundary.
+  // Keep the body and its commands keyed to the actual routed item.
+  const toolbarTarget=isOpen&&!props.fullPage&&switchState?switchState.target:target;
+  const index=toolbarTarget?props.items.findIndex(item=>item.kind===toolbarTarget.kind&&item.id===toolbarTarget.id):-1;
   const previous=index>0?props.items[index-1]:undefined,next=index>=0?props.items[index+1]:undefined;
   const prevIntent=useDetailIntent(props.principal,previous,!isOpen||dismissBlocked);
   const nextIntent=useDetailIntent(props.principal,next,!isOpen||dismissBlocked);
@@ -260,7 +274,8 @@ function WorkbenchDetailSurface(props:DetailProps){
     const item=nextIndex>=0&&nextIndex<props.items.length?props.items[nextIndex]:undefined;
     if(!item)return;
     const nextKey=item.kind+':'+item.id;
-    requestedTargetRef.current={kind:item.kind,id:item.id};
+    const nextTarget={kind:item.kind,id:item.id};
+    requestedTargetRef.current=nextTarget;
     inFlightKeysRef.current.add(nextKey);
     activeExitRef.current?.();activeExitRef.current=null;
     activeEnterRef.current?.();activeEnterRef.current=null;
@@ -268,7 +283,7 @@ function WorkbenchDetailSurface(props:DetailProps){
     const seq=++switchSeqRef.current;
     // The toolbar keeps the menu's place while the next item mounts its actions, so prev/next stay under the pointer.
     const menuShown=Boolean(navRef.current?.querySelector('.ds-drawer-more')?.checkVisibility());
-    setSwitchState({seq,targetKey:nextKey,direction,byButton:true,menuShown});
+    setSwitchState({seq,target:nextTarget,direction,byButton:true,menuShown});
     void navigate(itemLink(item,location.search),{replace:true,state:location.state});
   };
   const moveRef=useRef(move);moveRef.current=move;
@@ -285,37 +300,54 @@ function WorkbenchDetailSurface(props:DetailProps){
       clearPendingDetailIntent(pending.seq);
     }
   },[isOpen,targetKind,targetId,props.principal.principal_id]);
+  // A removed or refused destination still owns the transition. Never
+  // remount the previous item's actions while waiting for the route or exit.
+  const previewOnly=switchPending||Boolean(!isOpen&&retained?.previewOnly);
+  const moving=isOpen&&!props.fullPage&&switchPending?switchState:null;
+  useLayoutEffect(()=>{if(moving)showSwitch(moving,true);},[moving,showSwitch]);
+  useEffect(()=>{
+    if(!moving)return;
+    setDetailKeyboardBridge({
+      open:true,fullPage:false,kind:moving.target.kind,id:moving.target.id,item:null,
+      detailReady:false,allowedActions:null,commandReady:false,commandError:false,
+      blocked:dismissBlocked,move:stableMove,close:stableClose,
+    });
+    return()=>setDetailKeyboardBridge(null);
+  },[moving,dismissBlocked,stableMove,stableClose]);
+  useDeniedItemsRevision();
   if(!target)return null;
-  const matchedHeader=headerMeta&&headerMeta.targetKey===targetKey?headerMeta:null;
-  const denied=matchedHeader?.denied===true;
-  const openedItem=denied?undefined:props.items.find(item=>item.kind===target.kind&&item.id===target.id);
-  const displayKind=matchedHeader?.kind??openedItem?.kind??target.kind;
-  const displayNumber=matchedHeader?.number??openedItem?.number;
-  const displayTitle=matchedHeader?.title??openedItem?.title;
+  const header=!previewOnly&&headerMeta?.targetKey===targetKey?headerMeta:null;
+  const summary=props.items[index];
+  const requested=moving?.target??target;
+  const unavailable=header?.denied||getHoverItemDeniedStatus(props.principal.principal_id,{...requested,number:summary?.number??header?.number});
+  const hideSummary=unavailable||previewOnly&&(!moving||dismissBlocked);
+  const openedItem=hideSummary?undefined:summary;
+  const displayKind=hideSummary?requested.kind:header?.kind??openedItem?.kind??requested.kind;
+  const displayNumber=hideSummary?undefined:header?.number??openedItem?.number;
+  const displayTitle=hideSummary?undefined:header?.title??openedItem?.title;
   const pageParams=new URLSearchParams(location.search);pageParams.set('detail','page');
-  const activeSwitch=switchState&&switchState.targetKey===targetKey?switchState:null;
-  const switchPending=Boolean(switchState&&switchState.targetKey!==targetKey);
+  const pageLink=switchPending&&switchState?itemLink(switchState.target,'?'+pageParams):location.pathname+'?'+pageParams;
   // Keep the overlay & toolbar persistent across prev/next while each requested item owns fresh controllers.
   const surface=<DisabledReasonContext.Provider value={pendingOperation?readOnlyCopy('pending').reason:null}>
     <div className="detail-navigation" data-toast-avoid="top" ref={navRef}>
       <div className="detail-breadcrumb" data-tip={displayTitle}><Ticket size={17}/><span>{displayKind==='ticket'?'工单':'事项'}</span><span className="breadcrumb-slash">/</span><span>{displayNumber??'读取中'}</span><span className="ds-detail-toolbar-slot" ref={setBreadcrumbSlot}/></div>
       <div className="detail-toolbar-actions">
         <span className="ds-presence-capsule-slot" ref={setPresenceTarget}/>
-        {!props.fullPage?<><HButton {...prevIntent} className="icon-button detail-previous" aria-label="上一项" title="上一项（已加载范围）" isDisabled={!previous||dismissBlocked} onClick={()=>move('prev')} tone="ghost"><ChevronUp size={17}/></HButton><span className="ds-detail-position" aria-label="已加载范围中的位置">{index>=0?index+1:'—'} / {props.items.length}</span><HButton {...nextIntent} className="icon-button detail-next" aria-label="下一项" title="下一项（已加载范围）" isDisabled={!next||dismissBlocked} onClick={()=>move('next')} tone="ghost"><ChevronDown size={17}/></HButton><span className="ds-detail-toolbar-divider" aria-hidden="true"/><Link className="icon-button" aria-label="展开完整页面" data-tip="展开完整页面" onClick={event=>{if(dismissBlocked)event.preventDefault();}} to={location.pathname+'?'+pageParams} state={location.state} replace><ArrowUpRight size={18}/></Link></>:null}
-        <span className="ds-detail-toolbar-slot" ref={setToolbarActionsSlot}/>
+        {!props.fullPage?<><HButton {...prevIntent} className="icon-button detail-previous" aria-label="上一项" title="上一项（已加载范围）" isDisabled={!previous||dismissBlocked} onClick={()=>move('prev')} tone="ghost"><ChevronUp size={17}/></HButton><span className="ds-detail-position" aria-label="已加载范围中的位置">{index>=0?index+1:'—'} / {props.items.length}</span><HButton {...nextIntent} className="icon-button detail-next" aria-label="下一项" title="下一项（已加载范围）" isDisabled={!next||dismissBlocked} onClick={()=>move('next')} tone="ghost"><ChevronDown size={17}/></HButton><span className="ds-detail-toolbar-divider" aria-hidden="true"/><Link className="icon-button" aria-label="展开完整页面" data-tip="展开完整页面" onClick={event=>{if(dismissBlocked)event.preventDefault();}} to={pageLink} state={location.state} replace><ArrowUpRight size={18}/></Link></>:null}
+        <span className="ds-detail-toolbar-slot" data-reserve-follow={props.principal.workbench_follow_enabled} ref={setToolbarActionsSlot}/>
         <HButton className="icon-button" aria-label="关闭详情" title="返回工作台" isDisabled={dismissBlocked} onClick={close} tone="ghost">{props.fullPage?<ArrowLeft size={18}/>:<X size={18}/>}</HButton>
       </div>
     </div>
     <div className="ds-detail-body-stage" ref={stageRef}>
       <div className="ds-detail-body-live" ref={liveRef}>
-        <WorkbenchDetailContent key={props.principal.principal_id+':'+target.kind+':'+target.id} principal={props.principal} items={props.items} now={props.now} fullPage={props.fullPage} open={isOpen} kind={target.kind} id={target.id} onNavigationBlocked={reportBlocked} onHeaderMeta={setHeaderMeta} breadcrumbSlot={breadcrumbSlot} presenceTarget={presenceTarget} toolbarActionsSlot={toolbarActionsSlot} activeSwitch={activeSwitch} switchPending={switchPending} holdMenuPlace={Boolean(switchState?.menuShown)} navRef={navRef} liveRef={liveRef} registerEnterCancel={registerEnterCancel} onDetailMove={stableMove} onDetailClose={stableClose} detailBlocked={dismissBlocked}/>
+        {previewOnly?<DetailSkeleton preview item={openedItem}/>:<WorkbenchDetailContent key={props.principal.principal_id+':'+target.kind+':'+target.id} principal={props.principal} items={props.items} now={props.now} fullPage={props.fullPage} open={isOpen} kind={target.kind} id={target.id} onNavigationBlocked={reportBlocked} onHeaderMeta={setHeaderMeta} breadcrumbSlot={breadcrumbSlot} presenceTarget={presenceTarget} toolbarActionsSlot={toolbarActionsSlot} activeSwitch={activeSwitch} switchPending={switchPending} holdMenuPlace={Boolean(switchState?.menuShown)} navRef={navRef} showSwitch={showSwitch} onDetailMove={stableMove} onDetailClose={stableClose} detailBlocked={dismissBlocked}/>}
       </div>
     </div>
   </DisabledReasonContext.Provider>;
   return props.fullPage?<article className="detail-page ds-detail" data-toast-host aria-label="事项详情" aria-labelledby="detail-title">{surface}</article>:<Drawer isOpen={isOpen} dismissBlocked={dismissBlocked} onClose={close} onExited={handleDrawerExited}>{surface}</Drawer>;
 }
 
-function WorkbenchDetailContent({principal,items,now,fullPage,open,kind,id,onNavigationBlocked,onHeaderMeta,breadcrumbSlot,presenceTarget,toolbarActionsSlot,activeSwitch,switchPending,holdMenuPlace,navRef,liveRef,registerEnterCancel,onDetailMove,onDetailClose,detailBlocked}:{principal:Principal;items:WorkbenchCard[];now:number;fullPage:boolean;open:boolean;kind:string;id:string;onNavigationBlocked:(blocked:boolean)=>void;onHeaderMeta:(meta:HeaderMeta)=>void;breadcrumbSlot:HTMLElement|null;presenceTarget:HTMLElement|null;toolbarActionsSlot:HTMLElement|null;activeSwitch:SwitchState|null;switchPending:boolean;holdMenuPlace:boolean;navRef:RefObject<HTMLDivElement|null>;liveRef:RefObject<HTMLDivElement|null>;registerEnterCancel:(cancel:()=>void)=>void;onDetailMove:(direction:'prev'|'next')=>void;onDetailClose:()=>void;detailBlocked:boolean}){
+function WorkbenchDetailContent({principal,items,now,fullPage,open,kind,id,onNavigationBlocked,onHeaderMeta,breadcrumbSlot,presenceTarget,toolbarActionsSlot,activeSwitch,switchPending,holdMenuPlace,navRef,showSwitch,onDetailMove,onDetailClose,detailBlocked}:{principal:Principal;items:WorkbenchCard[];now:number;fullPage:boolean;open:boolean;kind:string;id:string;onNavigationBlocked:(blocked:boolean)=>void;onHeaderMeta:(meta:HeaderMeta)=>void;breadcrumbSlot:HTMLElement|null;presenceTarget:HTMLElement|null;toolbarActionsSlot:HTMLElement|null;activeSwitch:SwitchState|null;switchPending:boolean;holdMenuPlace:boolean;navRef:RefObject<HTMLDivElement|null>;showSwitch:(step:SwitchState,ready:boolean)=>void;onDetailMove:(direction:'prev'|'next')=>void;onDetailClose:()=>void;detailBlocked:boolean}){
   const pendingOperation=useReadOnlyOperation();
   const [readOnlyActionTarget,setReadOnlyActionTarget]=useState<HTMLDivElement|null>(null);
   const [tab,setTab]=useState('activity'),[copied,setCopied]=useState(false),[attachmentCount,setAttachmentCount]=useState<number|null>(null),[conversationCount,setConversationCount]=useState<number|null>(null),[reviewReadState,setReviewReadState]=useState<StepReadState>('pending');
@@ -340,15 +372,22 @@ function WorkbenchDetailContent({principal,items,now,fullPage,open,kind,id,onNav
   const boardMode=Boolean(boardIntent&&boardSelector),[cancelledBoardIntent,setCancelledBoardIntent]=useState<string|null>(null),boardIntentKey=boardIntent?JSON.stringify(boardIntent):'';
   const result=useInfiniteQuery(detailOptions(principal.principal_id,kind,id));
   const loading=useDelayedLoading(result.isPending&&!result.data);
-  const consumedSwitchSeqRef=useRef(-1);
   const activityRoot=useRef<HTMLDivElement>(null);
-  const detail=result.data?.pages[0],records=result.data?.pages.flatMap(p=>p.records)??[];
+  useDeniedItemsRevision();
+  const summary=items.find(item=>item.kind===kind&&item.id===id);
+  const status=result.error instanceof ApiError?result.error.status:null;
+  const fenced=getHoverItemDeniedStatus(principal.principal_id,{kind,id,number:summary?.number});
+  const denied=status===403||fenced===403;
+  const unavailable=denied||status===404||fenced===404;
+  const openedItem=unavailable?undefined:summary;
+  const detail=unavailable?undefined:result.data?.pages[0];
+  const records=detail?result.data?.pages.flatMap(p=>p.records)??[]:[];
   const firstPageRecordIds=useMemo(()=>detail?new Set(detail.records.map(record=>record.id)):undefined,[detail]);
   // Card 34B: the take-over and hand-over facts enrich the matching timeline events instead of a card of their own.
   // It reads only while the detail itself is readable, as the former card did by being mounted inside it.
   const assignments=useAssignmentHistory(detail?.item.id??id,principal,detail?.item.kind==='ticket'&&Boolean(principal.assignment_history_enabled)&&result.isSuccess&&!result.isError);
   // Observe the original permission queries; these do not infer action eligibility.
-  const boardTicket=open&&kind==='ticket'&&result.isPending&&isWorkerAccount(principal)&&items.some(item=>item.kind===kind&&item.id===id);
+  const boardTicket=open&&kind==='ticket'&&result.isPending&&isWorkerAccount(principal)&&Boolean(openedItem);
   const commandRead=useQuery({queryKey:['ticket-command-context',principal.principal_id,detail?.item.id??id],queryFn:({signal})=>api.ticketCommandContext(detail?.item.id??id,signal),enabled:detail?.item.kind==='ticket'||boardTicket});
   const scheduleRead=useQuery({queryKey:['ticket-follow-up-schedule',principal.principal_id,detail?.item.id??id],queryFn:({signal})=>followUpApi.view(detail?.item.id??id,signal),enabled:false});
   const states:StepReadState[]=[];
@@ -356,15 +395,15 @@ function WorkbenchDetailContent({principal,items,now,fullPage,open,kind,id,onNav
   if(detail?.item.kind==='ticket'&&principal.follow_up_schedules_enabled)states.push(scheduleRead.isPending?'pending':scheduleRead.isError?'unknown':'ready');
   if(principal.manual_review_enabled&&(kind==='review'||Boolean(detail?.review_refs?.length)))states.push(reviewReadState);
   const stepReadState:StepReadState=states.includes('pending')?'pending':states.includes('unknown')?'unknown':'ready';
-  const denied=result.error instanceof ApiError&&result.error.status===403;
-  const openedItem=denied?undefined:items.find(item=>item.kind===kind&&item.id===id);
   const targetKey=kind+':'+id;
   useLayoutEffect(()=>{
-    onHeaderMeta({targetKey,denied,...(detail?{kind:detail.item.kind,number:detail.item.number,title:detail.item.title}:{})});
-  },[onHeaderMeta,targetKey,denied,detail?.item.kind,detail?.item.number,detail?.item.title]);
+    onHeaderMeta({targetKey,denied:unavailable,...(detail?{kind:detail.item.kind,number:detail.item.number,title:detail.item.title}:{})});
+  },[onHeaderMeta,targetKey,unavailable,detail?.item.kind,detail?.item.number,detail?.item.title]);
   // Re-reading an open item must not take focus from an editor or move its target.
   // Button-driven prev/next keeps focus on the pressed navigation button only while it stays the active,
   // connected, enabled element inside the drawer; otherwise fall back to focusing the new item's heading.
+  // A quick reversal can finish on the original item without remounting it.
+  const switchSeq=activeSwitch?.seq??-1;
   const detailPresent=Boolean(detail),activeSwitchRef=useRef(activeSwitch),switchPendingRef=useRef(switchPending);
   activeSwitchRef.current=activeSwitch;switchPendingRef.current=switchPending;
   useLayoutEffect(()=>{
@@ -381,7 +420,7 @@ function WorkbenchDetailContent({principal,items,now,fullPage,open,kind,id,onNav
       navButton.closest('.detail-dialog')?.contains(document.activeElement),
     );
     if(!keepNavFocus)pageHeading.current?.focus({preventScroll:true});
-  },[fullPage,open,detailPresent,loading.visible,navRef,kind,id]);
+  },[fullPage,open,detailPresent,loading.visible,navRef,kind,id,switchSeq]);
   useEffect(()=>{if(fullPage&&detailPresent&&!loading.visible)pageHeading.current?.focus();},[fullPage,detailPresent,loading.visible,kind,id]);
   // C1 full-page detail fade via WAAPI so effect.getTiming() carries --dur-fast and --ease-standard.
   useLayoutEffect(()=>{
@@ -390,7 +429,6 @@ function WorkbenchDetailContent({principal,items,now,fullPage,open,kind,id,onNav
     return startFullPageDetailEnter(view);
   },[fullPage,open,detailPresent,loading.visible,kind,id]);
   // Reset scroll to top once per item and play the C2 body enter transition once content is ready for a switched item.
-  const switchSeq=activeSwitch?.seq??-1,switchDir=activeSwitch?.direction;
   const errorWithoutDetail=Boolean(result.isError&&!detail),scrolledTopRef=useRef(false);
   // A switched-to item keeps the 「更多工单操作」 box (invisible while empty) until its own reads settle and its
   // portalled actions have had a frame to mount; an item whose settled menu is empty then drops it as on a direct open.
@@ -408,15 +446,11 @@ function WorkbenchDetailContent({principal,items,now,fullPage,open,kind,id,onNav
       if(body){body.scrollTop=0;scrolledTopRef.current=true;}
     }
   },[open,fullPage,loading.visible,detailPresent]);
-  const switchReady=loading.visible||detailPresent||errorWithoutDetail;
+  const hasPlaceholder=loading.visible||Boolean(result.isPending&&openedItem);
+  const switchReady=hasPlaceholder||detailPresent||errorWithoutDetail;
   useLayoutEffect(()=>{
-    if(!open||fullPage||!switchDir||switchSeq<0||consumedSwitchSeqRef.current===switchSeq)return;
-    const live=liveRef.current;if(!live)return;
-    if(!switchReady){holdDetailBody(live);return;}
-    const cancel=startDetailBodyEnter(live,switchDir,()=>{consumedSwitchSeqRef.current=switchSeq;});
-    registerEnterCancel(cancel);
-    return cancel;
-  },[open,fullPage,switchReady,switchSeq,switchDir,liveRef,registerEnterCancel]);
+    if(open&&!fullPage&&activeSwitch)showSwitch(activeSwitch,switchReady);
+  },[open,fullPage,switchReady,activeSwitch,showSwitch]);
   const heat=detail?cardHeat(detail.item,now):null;
   // Card 29 D1/D2: a dismissed item is gray 「已关闭」, not the completed stage, and its next step is the neutral restore card.
   const dismissed=detail?.item.closure?.kind==='DISMISSED'?detail.item.closure:null,dismissedOriginal=externalTicketNumber(dismissed?.duplicate_of?.display_no);
@@ -477,7 +511,7 @@ function WorkbenchDetailContent({principal,items,now,fullPage,open,kind,id,onNav
     {breadcrumbSlot?createPortal(breadcrumbExtras,breadcrumbSlot):null}
     {toolbarActionsSlot?createPortal(toolbarExtras,toolbarActionsSlot):null}
     {readonly?<ReadOnlyBar reason={readonly} name={assignedName} action={readonly==='completed'||readonly==='assigned'?<div ref={setReadOnlyActionTarget}/>:readonly==='pending'&&confirmation?<Button size="sm" onPress={confirmOriginal}>重新确认</Button>:undefined}/>:null}
-    {loading.visible?<DetailSkeleton {...(openedItem?{title:openedItem.title}:{})} slow={loading.slow} onRetry={()=>{void result.refetch();}}/>:result.isPending?null:result.isError&&!detail?<ErrorState size="page" titleId="detail-title" heading={fullPage?'h1':'h2'} title="详情没有打开" description={readFailure(result.error)} onRetry={()=>{void result.refetch();}} diagnostics={readDiagnostics(result.error,result.errorUpdatedAt)}/>:detail?<div className="ds-detail-view" ref={activityRoot}><div className="detail-body ds-state-region" data-refreshing={result.isFetching&&!result.isFetchingNextPage?'true':undefined} data-stale={result.isError?'true':undefined}><div className="ds-state-content">
+    {hasPlaceholder?<DetailSkeleton item={openedItem} preview={!loading.visible} slow={loading.slow} onRetry={()=>{void result.refetch();}}/>:result.isPending?null:result.isError&&!detail?<ErrorState size="page" titleId="detail-title" heading={fullPage?'h1':'h2'} title="详情没有打开" description={readFailure(result.error)} onRetry={()=>{void result.refetch();}} diagnostics={readDiagnostics(result.error,result.errorUpdatedAt)}/>:detail?<div className="ds-detail-view" ref={activityRoot}><div className="detail-body ds-state-region" data-refreshing={result.isFetching&&!result.isFetchingNextPage?'true':undefined} data-stale={result.isError?'true':undefined}><div className="ds-state-content">
       <header className="detail-heading ds-detail-hero"><TicketCategoryTile service={detail.item.service}/><div><h2 id="detail-title" ref={pageHeading} tabIndex={-1}>{detail.item.title}</h2><div className="ds-detail-state">{dismissed?<span className="ds-status-badge ds-stage-pill ds-dismissed-pill" data-tone="neutral" data-closure-state="dismissed"><CircleX aria-hidden="true"/><span className="ds-status-text">已关闭</span></span>:<DrawerStageGlyph stage={detail.item.column}/>}<span className="ds-drawer-status" data-waiting={detail.item.status==='WAITING_VENDOR'||detail.item.status==='WAITING_REQUESTER'} hidden={Boolean(dismissed)||statusLabels[detail.item.status]===stagePresentation[detail.item.column].label}>{detail.item.status==='WAITING_VENDOR'||detail.item.status==='WAITING_REQUESTER'?<Pause className="ds-drawer-pause-glyph" aria-hidden="true"/>:null}<Status item={detail.item}/></span>{heat?<Tag className="ds-ticket-heat" tone={heat.tone}><Clock3 size={14}/>{heat.label}</Tag>:null}<div className="ds-drawer-urgency" ref={setUrgencyTarget}/><span>报修于 {detail.reported_at?<BeijingTime value={detail.reported_at} now={now}/>: '时间未记录'} · {detail.item.source_label}</span></div></div></header>
       <ActivityPeople principal={principal} target={{kind:detail.item.kind,id:detail.item.id}} root={activityRoot} readReady={open&&result.isSuccess&&!result.isError} capsuleTarget={presenceTarget}/>
       {boardIntent&&boardSelector&&cancelledBoardIntent!==boardIntentKey?<BoardActionNotice intent={boardIntent} selector={boardSelector} currentColumn={result.isSuccess&&!result.isError?detail.item.column:undefined} onCancel={()=>setCancelledBoardIntent(boardIntentKey)}/>:null}

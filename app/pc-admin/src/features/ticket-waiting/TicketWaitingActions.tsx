@@ -99,7 +99,7 @@ function WaitingActionController({action,ticketId,principal,onBlockedChange,othe
   const form=(allowed||note||originalId)?<HForm aria-label={labels[action]} onSubmit={event=>{event.preventDefault();void submit();}}><HLabel>{noteLabel}<HTextArea aria-label={noteLabel} maxLength={2000} value={note} disabled={blocked||!allowed} onChange={event=>setNote(event.target.value)}/></HLabel><p>{action==='resume'?'记录已收到的信息或恢复处理的原因；仍由当前处理人继续本轮。':action==='request-information'?'此处仅记录内部等待原因，不会自动发送该内容。符合条件的网页报修会收到应用提醒，请另行告知具体需要补充的材料。':'记录厂商待办及联系情况；保留当前处理人和处理轮次。'}</p><div className="note-controls"><HButton type="button" isDisabled={busy} onClick={()=>setOpen(false)} tone="secondary">关闭表单</HButton>
     <HButton type="submit" isDisabled={blocked||otherBlocked||!allowed||!draft.canSubmit||!note.trim()||note.length>2000||(context.isPending||context.isError)} tone="secondary">{action==='resume'?'确认恢复':'确认等待'}</HButton></div></HForm>:null;
   const recovery=<>
-    {draft.enabled?<DraftStatus notify={false} data-waiting-draft-status role="status">{draft.message}</DraftStatus>:null}
+    {draft.enabled&&draft.message?<DraftStatus notify={false} data-waiting-draft-status role="status">{draft.message}</DraftStatus>:null}
     {originalId&&!busy?<HButton type="button" data-action={'check-'+action+'-command'} isDisabled={draft.restoring} onClick={()=>{void check();}} tone="secondary">核对结果</HButton>:null}
     {note&&!busy?<HButton type="button" data-action={'discard-'+action+'-draft'} onClick={()=>{void discard();}} tone="secondary">清空填写内容</HButton>:null}
 

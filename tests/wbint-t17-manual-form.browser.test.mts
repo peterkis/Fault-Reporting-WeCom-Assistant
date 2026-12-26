@@ -26,6 +26,14 @@ test('the actual production staff form restores an encrypted manual draft and ex
       await browser.waitFor("Boolean(document.querySelector('[data-manual-report-form]'))");
       assert.equal(await browser.evaluate("['报修人姓名','联系方式','故障描述','故障位置'].every(label=>document.querySelector('[aria-label=\"'+label+'\"]')?.closest('label')?.innerText.includes('*'))"),true,'required fields are identified before submission');
       await browser.waitFor("document.querySelector('[data-action=submit-manual-report]')?.disabled===false");
+      await browser.waitFor("document.activeElement?.getAttribute('aria-label')==='报修人姓名'");
+      // At the desktop minimum height a focused field must clear the sticky actions.
+      await browser.command('Emulation.setDeviceMetricsOverride',{width:900,height:650,deviceScaleFactor:1,mobile:false});
+      for(const label of ['联系方式','报修人科室']){
+        for(const type of ['keyDown','keyUp'])await browser.command('Input.dispatchKeyEvent',{type,key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
+        await browser.waitFor(`(()=>{const el=document.activeElement,r=el.getBoundingClientRect();return el.ariaLabel===${JSON.stringify(label)}&&document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)===el;})()`);
+      }
+      await browser.command('Emulation.setDeviceMetricsOverride',{width:900,height:900,deviceScaleFactor:1,mobile:false});
       await clickWorkbenchControl(browser,'[data-action=submit-manual-report]');
       await browser.waitFor("document.querySelector('[aria-label=报修人姓名]')?.getAttribute('aria-invalid')==='true'");
       assert.equal(await browser.evaluate("document.activeElement?.getAttribute('aria-label')"),'报修人姓名');

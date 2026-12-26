@@ -8,8 +8,29 @@
 .candidate-decision fieldset {min-width:0;border:1px solid var(--border-hair);border-radius:var(--radius-sm);padding:var(--space-3);}
 .candidate-report-choice {display:flex;gap:var(--space-2);align-items:flex-start;margin:var(--space-3) 0;}
 .candidate-report-choice span,.candidate-evidence dd,.candidate-decision p {overflow-wrap:anywhere;}
-.candidate-evidence {margin:var(--space-3) 0;}
 .incident-preserved-text {white-space:pre-wrap;overflow-wrap:anywhere;}
-.candidate-evidence dt {color:var(--text-secondary);margin-top:var(--space-3);}
-.candidate-evidence dd {margin:var(--space-1) 0;}
-@media(max-width:900px){.candidate-form-grid {grid-template-columns:minmax(0,1fr);}.candidate-decision {padding:var(--space-3);}}
+
+/* Let the symptom take remaining space. Counts and times stay easy to scan. */
+.candidate-queue .candidate-count,.candidate-page .candidate-caption {margin-block:var(--space-2);font-size:var(--fs-sm);line-height:var(--lh-sm);color:var(--text-secondary);}
+.candidate-queue .ds-data-table.ds-data-table .candidate-table {min-width:calc(var(--space-16) * 10);}
+.candidate-queue .ds-data-table.ds-data-table .candidate-table :is(th,td):first-child {width:auto;}
+.candidate-queue .ds-data-table .candidate-table th:nth-child(2) {width:calc(var(--space-16) + var(--space-8));}
+.candidate-queue .ds-data-table .candidate-table th:nth-child(3) {width:calc(var(--space-16) * 2);}
+.candidate-queue .ds-data-table .candidate-table th:nth-child(4) {width:calc(var(--space-16) * 3);}
+.candidate-queue .candidate-table a {display:inline-block;padding-block:var(--space-2);color:var(--text-link);font-weight:var(--fw-medium);overflow-wrap:anywhere;}
+.candidate-queue .candidate-table a:hover {text-decoration:underline;}
+.candidate-page .detail-heading h1 {font-size:var(--fs-xl);line-height:var(--lh-xl);font-weight:var(--fw-semibold);margin-block:var(--space-1);overflow-wrap:anywhere;}
+.candidate-page .detail-heading>p {font-size:var(--fs-sm);color:var(--text-secondary);}
+.candidate-observations {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-2) var(--space-5);padding-block:var(--space-4);margin-top:var(--space-4);border-block:1px solid var(--border-hair);}
+.candidate-observations>div,.candidate-evidence dl {display:grid;grid-template-columns:calc(var(--space-16) + var(--space-10)) minmax(0,1fr);row-gap:var(--space-2);min-width:0;}
+.candidate-observations .candidate-window {grid-column:1/-1;}
+.candidate-observations dt,.candidate-evidence dt {font-size:var(--fs-sm);color:var(--text-secondary);}
+.candidate-observations dd,.candidate-evidence dd {overflow-wrap:anywhere;margin:0;}
+.candidate-evidence h2,.candidate-decision h2 {font-size:var(--fs-lg);font-weight:var(--fw-semibold);line-height:var(--lh-lg);margin-bottom:var(--space-2);}
+.candidate-evidence h2 {margin-top:var(--space-5);}
+.candidate-refs {margin-top:var(--space-2);font-size:var(--fs-sm);}
+.candidate-refs code {font-family:var(--font-mono);font-size:var(--fs-xs);overflow-wrap:anywhere;}
+.candidate-materials {display:grid;gap:var(--space-1);padding:var(--space-3) var(--space-4);background:var(--bg-subtle);border-radius:var(--radius-md);}
+.candidate-materials [data-current=false] {color:var(--tone-danger-fg);font-weight:var(--fw-medium);}
+@media(max-width:900px){.candidate-decision {padding:var(--space-3);}}
+@media(max-width:720px){.candidate-form-grid,.candidate-observations {grid-template-columns:minmax(0,1fr);}}

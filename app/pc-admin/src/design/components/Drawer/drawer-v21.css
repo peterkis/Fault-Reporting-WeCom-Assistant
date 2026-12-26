@@ -12,6 +12,11 @@
 .ds-detail [hidden] {display:none;}
 .ds-detail .detail-navigation {flex:none;height:calc(var(--space-12) + var(--space-1));min-height:calc(var(--space-12) + var(--space-1));padding:0 var(--space-3) 0 var(--space-5);border:0;box-shadow:inset 0 -1px 0 var(--border-drawer-hair);}
 .ds-detail .ds-detail-position {font-size:var(--fs-xs);font-variant-numeric:var(--font-numeric-variant);white-space:nowrap;}
+/* Keep previous/next under the pointer while the item actions portal mounts. */
+@media(min-width:641px) {
+  .detail-dialog .detail-toolbar-actions>.ds-detail-toolbar-slot {display:flex;align-items:center;justify-content:flex-end;gap:var(--space-1);min-width:var(--control-h-md);}
+  .detail-dialog .detail-toolbar-actions>.ds-detail-toolbar-slot[data-reserve-follow=true] {min-width:calc(var(--control-h-md) * 2 + var(--space-1));}
+}
 .ds-detail-toolbar-divider {flex:none;width:1px;height:var(--lh-xs);margin:0 var(--space-1);background:var(--border-drawer-line);}
 .detail-breadcrumb .ds-copy-number:focus-visible {outline:2px solid var(--border-strong);outline-offset:-2px;}
 .ds-detail-view {display:flex;flex-direction:column;flex:1;min-height:0;}
@@ -80,8 +85,12 @@
 .ds-step-inline-form>header {display:flex;align-items:center;justify-content:space-between;}
 .ds-step-inline-form>header h3 {margin:0;font-size:var(--fs-md);font-weight:var(--fw-semibold);}
 .ds-step-workflow>.ticket-notes {margin:0;border-top:0;border-bottom:0;}
-.ds-step-controllers .manual-review:has(.ds-step-workflow[hidden])>h3,.ds-step-controllers .manual-review:has(.ds-step-workflow[hidden])>.workbench-select {display:none;}
-.ds-step-controllers .manual-review:has(>.ds-step-workflow[hidden]) {display:contents;}
+.ds-step-controllers .manual-review:has(.ds-step-workflow[hidden])>h3,.ds-step-controllers .manual-review:has(.ds-step-workflow[hidden])>.review-details>.workbench-select {display:none;}
+.ds-step-controllers .manual-review:has(>.review-details>.ds-step-workflow[hidden]) {display:contents;}
+.ds-step-controllers .manual-review[data-review-history] {margin:0 0 var(--space-3);padding:0;border:0;}
+.ds-step-controllers .manual-review .review-history-toggle {gap:var(--space-1-5);padding:var(--space-1) var(--space-2);color:var(--text-secondary);font-size:var(--fs-sm);font-weight:var(--fw-medium);}
+.ds-step-controllers .manual-review[data-review-history]>.review-details {padding:var(--space-3) var(--space-4);background:var(--bg-subtle);border-radius:var(--radius-md);}
+.ds-step-controllers .manual-review[data-review-history] .ds-step-workflow {border:0;padding:0;margin:0;}
 .ds-detail .ds-property-list.detail-properties .ds-detail-missing {display:block;grid-column:1/-1;margin-top:var(--space-1-5);padding:var(--space-2) var(--space-3);border-radius:var(--radius-md);background:var(--bg-subtle);}
 .ds-detail .ds-property-list .ds-detail-missing dd {display:flex;align-items:center;gap:var(--space-2);padding:0;font-size:var(--fs-xs);color:var(--text-secondary);flex-wrap:wrap;}
 .ds-detail .ds-detail-missing dd>svg {flex:none;}
@@ -167,4 +176,4 @@
 .ds-dialog-footer {display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);margin-top:var(--space-4);}
 /* Card 34B: take-over and hand-over rows of 「处理记录」 list the conversations handed over with them as secondary lines. */
 .record-assignment-recipient {grid-column:2 / -1;display:flex;align-items:baseline;gap:var(--space-1);color:var(--text-secondary);font-size:var(--fs-xs);line-height:var(--lh-xs);}
-.record-assignment-communication {grid-column:2 / -1;display:flex;flex-direction:column;gap:var(--space-0-5);color:var(--text-tertiary);font-size:var(--fs-xs);line-height:var(--lh-xs);}
+.record-assignment-communication {grid-column:2 / -1;display:flex;flex-direction:column;gap:var(--space-0-5);color:var(--text-secondary);font-size:var(--fs-xs);line-height:var(--lh-xs);}

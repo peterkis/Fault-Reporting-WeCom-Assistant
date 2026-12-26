@@ -35,7 +35,13 @@ const intersects=(a:Rect,b:Rect)=>a.x<b.x+b.width&&b.x<a.x+a.width&&a.y<b.y+b.he
 /** The open modal, the notices' layout, and for every interactive element of the modal whether its centre hits it. */
 const layout=(dialog:string)=>`(()=>{const d=document.querySelector(${JSON.stringify(dialog)}),box=r=>({x:r.x,y:r.y,width:r.width,height:r.height}),v=document.querySelector('.workbench-toast-viewport');
  const toast=n=>n.closest('.workbench-toast-viewport,.workbench-toast-chip-anchor');
- const controls=[...d.querySelectorAll(${JSON.stringify(CONTROLS)})].filter(n=>!toast(n)&&n.checkVisibility()).map(control=>{const n=control.matches('input[type=radio],input[type=checkbox]')?control.closest('label')??control:control;n.scrollIntoView({block:'center',inline:'nearest'});const r=n.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2,hit=document.elementFromPoint(x,y);
+ const controls=[...d.querySelectorAll(${JSON.stringify(CONTROLS)})].filter(n=>!toast(n)&&n.checkVisibility()).map(control=>{
+  // React Aria's native select is a form proxy. Its visible trigger must
+  // exist, be visible and pass the same hit test as every other control.
+  const proxy=control.matches('.workbench-select select')&&control.closest('[aria-hidden=true]');
+  const n=proxy?control.closest('.workbench-select').querySelector('[data-slot=select-trigger]'):control.matches('input[type=radio],input[type=checkbox]')?control.closest('label')??control:control;
+  if(!n?.checkVisibility())return {name:'select trigger',hit:false,at:'missing'};
+  n.scrollIntoView({block:'center',inline:'nearest'});const r=n.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2,hit=document.elementFromPoint(x,y);
   // A visually hidden native radio or checkbox is measured through its label (as a user presses it). A disabled HeroUI button takes
   // no pointer events, so the hit lands on its ancestor; that still proves nothing covers it. A hit on any notice, the chip or its
   // list fails.

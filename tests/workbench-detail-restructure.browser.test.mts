@@ -118,8 +118,9 @@ test('production detail shares report materials, uses responsive information and
     await browser.command('Emulation.setDeviceMetricsOverride',{width:1280,height:900,deviceScaleFactor:1,mobile:false});
     await navigateDetail('/workbench/app/items/ticket/'+assignId+'?detail=page');await browser.waitFor("document.querySelector('[data-action=open-assignment]')?.disabled===false");
     const beforeAssign=await http.detail(assignId);await click('[data-action=open-assignment]');await browser.waitFor("Boolean(document.querySelector('.detail-assignment-dialog'))");
-    await choose('.detail-assignment-dialog>.workbench-select:nth-of-type(1)','PILOT_IT');
-    await choose('.detail-assignment-dialog>.workbench-select:nth-of-type(2)',target.id);
+    // The two selects share a responsive row in the current assignment dialog.
+    await choose(':is(.detail-assignment-dialog>.workbench-select:nth-of-type(1),.detail-assignment-dialog .assignment-targets>.workbench-select:nth-of-type(1))','PILOT_IT');
+    await choose(':is(.detail-assignment-dialog>.workbench-select:nth-of-type(2),.detail-assignment-dialog .assignment-targets>.workbench-select:nth-of-type(2))',target.id);
     await click('.detail-assignment-dialog input[value=RETAIN_CURRENT]');await click('.detail-assignment-dialog [data-action=assign]');
     await browser.waitFor("!document.querySelector('.detail-assignment-dialog')");
     const assigned=await http.detail(assignId);assert.equal(assigned.assignee_id,target.id);assert.equal(assigned.status,beforeAssign.status);
