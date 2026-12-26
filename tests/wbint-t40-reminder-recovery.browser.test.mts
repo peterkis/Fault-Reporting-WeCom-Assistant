@@ -21,7 +21,7 @@ const observer=`(()=>{
     if(!String(name).startsWith('wbint-reminders-'))return request(name,options,callback);
     return request(name,options,async lock=>{if(lock){m.acquired++;m.acquireReads.push(m.reads.length);}try{return await callback(lock);}finally{if(lock)m.released++;}});
   };}
-  for(const [owner,key] of [[globalThis.AudioContext?.prototype,'close'],[globalThis.AudioScheduledSourceNode?.prototype,'start']]){
+  for(const [owner,key] of [[globalThis.AudioContext?.prototype,'close'],[globalThis.AudioScheduledSourceNode?.prototype,'start'],[globalThis.AudioBufferSourceNode?.prototype,'start']]){
     const original=owner?.[key];if(typeof original!=='function')continue;owner[key]=function(...args){if(key==='close')m.closedAudio++;else m.starts++;return Reflect.apply(original,this,args);};
   }
   const timers=new Set(),timeout=window.setTimeout.bind(window),clear=window.clearTimeout.bind(window);

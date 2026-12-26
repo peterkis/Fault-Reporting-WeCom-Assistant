@@ -53,7 +53,8 @@ const seen=new Map<string,number>();
 let activeNotice:{close:()=>void}|undefined;
 // Only the current business document can opt into the reserved corner. The
 // local view keeps every window command, even when the page stops responding.
-let requestedHeader=false,integrated=false;
+let requestedHeader=false,integrated=false,updateHint=false;
+let reminderChoiceEpoch:string|null=null;
 let layout=()=>{};
 let updates:ReturnType<typeof createUpdates>|undefined;
 let updateStatus:UpdateStatus={phase:'idle',label:'检查更新'};
@@ -68,7 +69,7 @@ function headerSize(){
   const zoom=content?.webContents.getZoomFactor()??1;
   return {width:Math.ceil(controlsWidth()/zoom),height:Math.ceil(HEADER_CONTROLS.height/zoom)};
 }
-const state=():DesktopState=>({version:1,...(integrated?{header:headerSize()}:{}),visible:startup.phase==='released'&&!!window?.isVisible()&&!window.isMinimized()&&!recovery,focused:startup.phase==='released'&&!!window?.isFocused()&&!recovery,locked,suspended,remindersEnabled:enabled,revision});
+const state=():DesktopState=>({version:1,...(integrated?{header:headerSize()}:{}),visible:startup.phase==='released'&&!!window?.isVisible()&&!window.isMinimized()&&!recovery,focused:startup.phase==='released'&&!!window?.isFocused()&&!recovery,locked,suspended,remindersEnabled:enabled,...(reminderChoiceEpoch&&reminderChoiceEpoch===context.epoch?{reminderChoiceEpoch}:{}),revision});
 const chromeState=():ChromeState=>({...(offeredVersion()?{updateVersion:offeredVersion()!}:{}),integrated,maximized:!!window?.isMaximized(),focused:!!window?.isFocused(),menuOpen,...(menuOpen&&updates?{menuUpdate:updateStatus}:{}),appVersion:app.getVersion(),booting:startup.phase!=='released',recovery:startup.phase==='released'?recovery:null,loginExpired,loginCompatibility:startup.phase==='released'&&startup.scene==='compatibility',reducedMotion:desktopMotion==='reduce'});
 const startupState=():StartupState=>({version:1,generation:startup.generation,active:startup.active,releasing:startup.phase==='releasing',reducedMotion:desktopMotion==='reduce',firstPlaybackComplete:startup.firstPlaybackComplete,scene:startup.scene,failure:startup.failure});
 const startupNativeActive=()=>!!window?.isVisible()&&!window.isMinimized()&&!locked&&!suspended&&!quitting;
@@ -86,10 +87,10 @@ function sendControlsState(){
   if(controls&&!controls.isDestroyed()&&controls.getURL()===loginChromeUrl)controls.send('chrome:state',chromeState());
 }
 function show(){if(!window)return;if(window.isMinimized())window.restore();window.show();window.focus();focusContent();}
-function resetContext(){context={epoch:null,blocked:true,live:false,remindersAvailable:false};enabled=false;seen.clear();clearNotices();refreshTray();sendState();}
+function resetContext(){reminderChoiceEpoch=null;context={epoch:null,blocked:true,live:false,remindersAvailable:false};enabled=false;seen.clear();clearNotices();refreshTray();sendState();}
 function refreshTray(){tray?.setContextMenu(Menu.buildFromTemplate([
   {label:'打开工作台',click:show},
-  {label:'桌面提醒',type:'checkbox',checked:enabled,enabled:context.epoch!==null,click:item=>{enabled=item.checked;revision++;clearNotices();sendState();}},
+  {label:'桌面提醒',type:'checkbox',checked:enabled,enabled:context.epoch!==null,click:item=>{enabled=item.checked;reminderChoiceEpoch=context.epoch;revision++;clearNotices();sendState();}},
   {type:'separator'},{label:'退出应用',click:requestQuit},
 ]));}
 function guardLeave():boolean {
@@ -172,6 +173,12 @@ function admitChrome(event:Electron.IpcMainInvokeEvent):'standard'|'login'{
   if(local&&!local.isDestroyed()&&event.sender===local&&event.senderFrame===local.mainFrame&&event.senderFrame.url===loginChromeUrl)return 'login';
   throw Error('DESKTOP_CHROME_SENDER_REJECTED');
 }
+// Only the trusted local controls can borrow the extra 13 DIP while the tip is visible.
+ipcMain.handle('chrome:update-hint',(event,value:unknown)=>{
+  if(admitChrome(event)!=='login'||typeof value!=='boolean')throw Error('DESKTOP_INPUT_INVALID');
+  updateHint=value&&!!offeredVersion()&&!menuOpen;
+  layout();
+});
 ipcMain.handle('chrome:state',event=>{admitChrome(event);return chromeState();});
 ipcMain.handle('chrome:command',(event,value:unknown)=>{
   const sender=admitChrome(event),action=readChromeAction(value);
@@ -226,10 +233,10 @@ ipcMain.handle('startup:state',event=>{admitStartup(event);return startupState()
 ipcMain.handle('startup:event',(event,value:unknown)=>{admitStartup(event);updateStartup({type:'video',signal:readStartupSignal(value)});});
 ipcMain.handle('desktop:context',(event,value:unknown)=>{
   admit(event);const next=readContext(value);
-  if(next.epoch!==context.epoch){enabled=false;seen.clear();clearNotices();revision++;}
+  if(next.epoch!==context.epoch){reminderChoiceEpoch=null;enabled=false;seen.clear();clearNotices();revision++;}
   if(!next.live||!next.remindersAvailable)clearNotices();context=next;refreshTray();sendState();
 });
-ipcMain.handle('desktop:reminders',(event,value:unknown)=>{admit(event);if(typeof value!=='boolean')throw Error('DESKTOP_INPUT_INVALID');enabled=value&&context.epoch!==null;revision++;clearNotices();refreshTray();sendState();return enabled;});
+ipcMain.handle('desktop:reminders',(event,value:unknown)=>{admit(event);if(typeof value!=='boolean')throw Error('DESKTOP_INPUT_INVALID');enabled=value&&context.epoch!==null;reminderChoiceEpoch=context.epoch;revision++;clearNotices();refreshTray();sendState();return enabled;});
 ipcMain.handle('desktop:clear',(event,value:unknown)=>{admit(event);if(typeof value!=='string')throw Error('DESKTOP_INPUT_INVALID');if(value===context.epoch)clearNotices();});
 ipcMain.handle('desktop:login',event=>{admit(event);login();});
 ipcMain.handle('desktop:notify',(event,value:unknown,presentation?:unknown)=>{
@@ -330,7 +337,16 @@ else{
   startupPage.on('will-navigate',(event,url)=>{if(url!==startupUrl)event.preventDefault();});
   startupPage.on('will-redirect',(event,url)=>{if(url!==startupUrl)event.preventDefault();});
   let loginPresentation=false,initializingContent=true;
+  // A committed document can still display the previous QR frame. Keep the
+  // transparent controls in place while its deferred entry module loads.
+  let awaitingHeader=false,legacyHeaderTimer:ReturnType<typeof setTimeout>|undefined;
+  const endHandoff=()=>{
+    awaitingHeader=false;
+    if(legacyHeaderTimer)clearTimeout(legacyHeaderTimer);
+    legacyHeaderTimer=undefined;
+  };
   layout=()=>{if(window&&content){
+    if(awaitingHeader&&(requestedHeader||recovery||!controlsReady))endHandoff();
     const {width,height}=window.getContentBounds();
     const wasIntegrated=integrated;
     integrated=requestedHeader&&controlsReady&&startup.phase==='released'&&!recovery&&!loginPresentation
@@ -338,17 +354,18 @@ else{
     // A fully covered parent is throttled before it can commit no-drag.
     // Its stale Windows hit regions would swallow clicks on the page below.
     if(integrated!==wasIntegrated)window.webContents.setBackgroundThrottling(!integrated);
-    const top=loginPresentation||integrated?0:TITLEBAR_HEIGHT;
+    const top=loginPresentation||awaitingHeader||integrated?0:TITLEBAR_HEIGHT;
     // Electron 45 marks an otherwise-visible native child as document.hidden
     // under this cover (see the retained native visibility probe). Temporarily
     // allow preparation only while active and waiting for this login scene.
     const preparing=initializingContent||!!startupView&&startup.active&&startup.phase==='covering'&&startup.scene==='loading'&&loginPresentation;
     content.webContents.setBackgroundThrottling((loginPresentation||startup.phase!=='released')&&!preparing);
     content.setBounds({x:0,y:top,width,height:Math.max(0,height-top)});
+    if(menuOpen||!offeredVersion())updateHint=false;
     loginChrome?.setBounds(menuOpen?{x:0,y:0,width,height}:integrated
-      ?{x:Math.max(0,width-controlsWidth()),y:0,width:controlsWidth(),height:HEADER_CONTROLS.height}
+      ?{x:Math.max(0,width-controlsWidth()),y:0,width:controlsWidth(),height:HEADER_CONTROLS.height+(updateHint?13:0)}
       :{x:0,y:0,width,height:TITLEBAR_HEIGHT});
-    loginChrome?.setVisible(menuOpen||integrated||startup.phase!=='released'||loginPresentation&&content.getVisible());
+    loginChrome?.setVisible(menuOpen||integrated||startup.phase!=='released'||(loginPresentation||awaitingHeader)&&content.getVisible());
     startupView?.setBounds({x:0,y:TITLEBAR_HEIGHT,width,height:Math.max(0,height-TITLEBAR_HEIGHT)});
   }};
   layout();window.on('resize',()=>{layout();if(integrated)sendState();});
@@ -555,13 +572,23 @@ else{
       void page.loadFile(path.join(directory,'unavailable.html'),{hash:failure}).catch(()=>{});
     }
     if(!failure&&allowedNavigation(url,config.serverOrigin))lastDocument=recoveryTarget(url,config.serverOrigin,'GET',activeLoginEntry)??lastDocument;
-    if(businessDocument(url,config.serverOrigin)){stopLoginTimer();pendingLogin=false;if(!failure){loginExpired=false;loginPresentation=false;layout();}}
+    if(businessDocument(url,config.serverOrigin)&&!failure){
+      stopLoginTimer();pendingLogin=false;loginExpired=false;
+      awaitingHeader=loginPresentation&&startup.phase==='released';
+      loginPresentation=false;layout();
+    }
   });
   page.on('did-navigate-in-page',(_event,url,mainFrame)=>{if(mainFrame&&businessDocument(url,config.serverOrigin))lastDocument=recoveryTarget(url,config.serverOrigin,'GET',activeLoginEntry)??lastDocument;});
   page.on('dom-ready',()=>{
     const url=page.getURL();if(rejectedDocument)return;
     traceStartup('dom-ready');if(url==='about:blank')return;
     domReady=true;
+    if(awaitingHeader){
+      // An older workbench never negotiates integrated-v1. Give it back
+      // the standard draggable titlebar, without delaying modern clients.
+      legacyHeaderTimer=setTimeout(()=>{endHandoff();layout();sendState();},1200);
+      legacyHeaderTimer.unref();
+    }
     if(embeddedLoginDocument(url,config.serverOrigin)){
       // A main document has reconnected even though its scene may still need
       // resources. Stop network retries here so they cannot repeatedly hide and
@@ -577,6 +604,7 @@ else{
     layout();sendState();
   });
   page.on('did-start-navigation',(_event,url,inPlace,mainFrame)=>{if(mainFrame&&!inPlace){
+    endHandoff();
     closeMenu(false);
     sceneDocument=url;lease=null;domReady=false;protocolConnected=false;stopSceneTimers();sceneBudget=20_000;compatibilityBudget=1_000;
     if(url!=='about:blank'){updateStartup({type:'navigation',generation:startup.generation+1});syncSceneTimers();}
@@ -612,7 +640,7 @@ else{
     beginRecovery(recoveryTarget(lastDocument,config.serverOrigin,'GET',activeLoginEntry)??config.serverOrigin+activeLoginEntry,++rendererCrashes<=3?'reconnecting':'failed');
   });
   // A destroyed WebContentsView no longer exposes webContents. Drop the view before parent cleanup.
-  page.on('destroyed',async()=>{clearInterval(connectionMonitor);if(mediaWatchdog)clearInterval(mediaWatchdog);clearRecoveryTimers();stopLoginTimer();stopSceneTimers();if(releaseTimer)clearTimeout(releaseTimer);lease=null;pendingLogin=false;content=null;
+  page.on('destroyed',async()=>{endHandoff();clearInterval(connectionMonitor);if(mediaWatchdog)clearInterval(mediaWatchdog);clearRecoveryTimers();stopLoginTimer();stopSceneTimers();if(releaseTimer)clearTimeout(releaseTimer);lease=null;pendingLogin=false;content=null;
     // Only after the business view has accepted beforeunload. Ordinary quits never arm a relaunch.
     if(quitting&&installer){
       const {progress,check}=installer;installer=undefined;

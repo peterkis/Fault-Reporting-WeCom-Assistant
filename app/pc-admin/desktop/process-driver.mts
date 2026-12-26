@@ -23,6 +23,7 @@ function nativeStartupView(window:BrowserWindow){
   });
 }
 const notices:Notification[]=[];
+let contentTops:number[]=[],stopWatchingTop:()=>void=()=>{};
 const actualIsOnline=net.isOnline.bind(net);
 const downloads:{allowed:boolean;name:string;state?:string;sha256?:string;bytes?:number;dialogTitle?:string}[]=[];let downloadObserver=false;
 let dialogs=0;dialog.showMessageBox=async()=>{dialogs++;return {response:0,checkboxChecked:false};};
@@ -110,6 +111,11 @@ process.on('message',async(value:unknown)=>{
       case 'downloads':result=downloads;break;
       case 'evaluate':if(typeof command.expression!=='string')throw Error('TEST_EXPRESSION_REQUIRED');result=await page.executeJavaScript(command.expression,true);break;
       case 'chrome-evaluate':if(typeof command.expression!=='string')throw Error('TEST_EXPRESSION_REQUIRED');result=await window.webContents.executeJavaScript(command.expression,true);break;
+      case 'hover-update':{
+        if(!loginControls)throw Error('TEST_LOGIN_CHROME_REQUIRED');
+        loginControls.webContents.sendInputEvent({type:'mouseMove',x:56,y:command.expression==='in'?32:2});
+        result=true;break;
+      }
       case 'login-chrome-evaluate':if(typeof command.expression!=='string'||!loginControls)throw Error('TEST_LOGIN_CHROME_REQUIRED');result=await loginControls.webContents.executeJavaScript(command.expression,true);break;
       case 'startup-evaluate':if(typeof command.expression!=='string'||!startup)throw Error('TEST_STARTUP_REQUIRED');result=await startup.webContents.executeJavaScript(command.expression,true);break;
       case 'startup-crash':if(!startup)throw Error('TEST_STARTUP_REQUIRED');startup.webContents.forcefullyCrashRenderer();result=true;break;
@@ -123,6 +129,14 @@ process.on('message',async(value:unknown)=>{
         target.sendInputEvent({type:'mouseDown',x,y,button:'left',clickCount:1});target.sendInputEvent({type:'mouseUp',x,y,button:'left',clickCount:1});result=true;break;
       }
       case 'metrics':result=app.getAppMetrics();break;
+      case 'watch-content-top':{
+        if(!view)throw Error('TEST_CONTENT_REQUIRED');
+        const record=()=>{contentTops.push(view.getBounds().y);};
+        contentTops=[];record();view.on('bounds-changed',record);
+        stopWatchingTop=()=>view.off('bounds-changed',record);
+        result=true;break;
+      }
+      case 'read-content-tops':stopWatchingTop();result=contentTops;break;
       case 'navigate':if(typeof command.expression!=='string'||!/^https:\/\/127\.0\.0\.1:\d+\/workbench\//u.test(command.expression))throw Error('TEST_LOOPBACK_URL_REQUIRED');void page.loadURL(command.expression).catch(()=>{});result=true;break;
       case 'hide':window.hide();result=true;break;
       case 'minimize':window.minimize();result=true;break;

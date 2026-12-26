@@ -1,16 +1,17 @@
 import type {ChromeBridge,ChromeState,ChromeAction} from './policy.mjs';
 declare global {interface Window {desktopChrome:ChromeBridge}}
 const maximize=document.getElementById('maximize');
-// The trusted title bar has its own document. Keep the hint within its bounds,
-// without enlarging the window-control hit area over the remote workbench.
+// The trusted title bar owns its tooltip. Only the update button needs
+// additional space below the reserved corner, and only while shown.
 const hint=document.createElement('div');
 hint.className='chrome-tip';
 hint.setAttribute('role','tooltip');
 hint.hidden=true;
 document.body.append(hint);
-let pendingHint:number|undefined,warmUntil=0;
+let pendingHint:number|undefined,warmUntil=0,updateHint=false;
 function hideHint(){
   clearTimeout(pendingHint);
+  if(updateHint){updateHint=false;hint.style.removeProperty('top');void window.desktopChrome.updateHint(false);}
   if(!hint.hidden)warmUntil=performance.now()+400;
   hint.hidden=true;
 }
@@ -26,6 +27,11 @@ function queueHint(button:HTMLElement){
     }
     hint.hidden=false;
     const box=button.getBoundingClientRect();
+    if(button.id==='installUpdate'){
+      updateHint=true;
+      hint.style.top=Math.round(box.bottom+6)+'px';
+      void window.desktopChrome.updateHint(true);
+    }
     const left=document.body.hasAttribute('data-integrated')
       ?box.left+(box.width-hint.offsetWidth)/2
       :(button.closest('.window-actions')??button).getBoundingClientRect().left-hint.offsetWidth-8;
@@ -33,7 +39,9 @@ function queueHint(button:HTMLElement){
   },performance.now()<warmUntil?0:400);
 }
 window.addEventListener('blur',hideHint);
-window.addEventListener('resize',hideHint);
+// Closing the menu can dispatch resize after pointerenter. A pending
+// hover measures the current bounds when its timer fires.
+window.addEventListener('resize',()=>{if(!hint.hidden&&!updateHint)hideHint();});
 document.addEventListener('keydown',hideHint,true);
 document.addEventListener('visibilitychange',hideHint);
 const menu=document.getElementById('moreMenu');
@@ -53,11 +61,19 @@ function renderMenu(state:ChromeState){
   if(opening)document.getElementById('menuVersion')!.textContent='医小修 '+state.appVersion;
   check.hidden=!update||!['idle','current','failed'].includes(update.phase);
   install.hidden=update?.phase!=='ready';
-  status.hidden=!update||!['checking','current','downloading','verifying'].includes(update.phase);
+  status.hidden=!update||!['checking','downloading','verifying'].includes(update.phase);
+  document.getElementById('menuUpdate')!.dataset.phase=update?.phase??'';
   if(update){
     if(!status.hidden&&status.textContent!==update.label)status.textContent=update.label;
-    if(!check.hidden)check.textContent=update.phase==='failed'?update.label:'检查更新';
-    if(!install.hidden)install.textContent=update.label;
+    if(!check.hidden){
+      check.textContent=update.phase==='current'?'最新':update.phase==='failed'?'重试':'检查';
+      check.title=update.phase==='current'?'最新版本，点击重新检查':update.label;
+      check.setAttribute('aria-label',check.title);
+    }
+    if(!install.hidden){
+      install.title=update.label;
+      install.setAttribute('aria-label',update.label);
+    }
   }
   if(opening||focused instanceof HTMLButtonElement&&menu.contains(focused)&&focused.hidden)menu.focus();
 }
@@ -116,6 +132,7 @@ function render(state:ChromeState){
   if(document.body.classList.contains('login-chrome')){
     const install=document.getElementById('installUpdate');
     if(install){
+      if(updateHint&&(!state.integrated||!state.updateVersion))hideHint();
       install.hidden=!state.integrated||!state.updateVersion;
       install.dataset.tip=state.updateVersion?'重启以更新至 '+state.updateVersion:'重启以更新';
       install.setAttribute('aria-label',install.dataset.tip);

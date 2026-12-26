@@ -3,7 +3,7 @@ import {Switch} from '@heroui/react';
 import {Modal} from '../../design/components/Modal/Modal';
 import {Button as HButton} from '../../design/components/Button/Button';
 import {Checkbox as HCheckbox} from "@heroui/react";
-import {ToastFeedback} from '../../app/ToastFeedback';
+import {ToastFeedback,showSuccessToast} from '../../app/ToastFeedback';
 import {DialogAlert,useDialogToast} from '../../app/DialogFeedback';
 import {useEffect,useRef,useState,useSyncExternalStore} from 'react';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
@@ -14,12 +14,13 @@ import {api,ApiError,readWorkbench} from '../../api/client';
 import type {Principal} from '../../api/client';
 import type {RealtimeView} from '../../realtime/useRealtime';
 import {clearSessionAuthorization} from '../../app/authorization';
-import {decodeReminderPage,decodeReminderPreferences,decodeReminderCoordination,mutedReminderPreferences,REMINDER_PREFERENCES_KEY} from '../../contracts/workbench-reminder-browser-contracts.mjs';
+import {decodeReminderPage,readReminderPreferences,decodeReminderCoordination,REMINDER_PREFERENCES_KEY} from '../../contracts/workbench-reminder-browser-contracts.mjs';
 import type {WorkbenchReminderItem,WorkbenchReminderPreferences} from '../../../../../contracts/workbench_reminder_contracts';
 import {desktopHost,getDesktopState,subscribeDesktopState,canRunWorkbenchTransport,isWorkbenchVisible} from '../../desktop/host';
+import {ReminderTonePicker,TONE_KEY,loadTone,readTone,type ToneId} from './ReminderTonePicker';
 
 const labels={AUTHORIZED_TEAM_NEW_REPORT:'团队收到新报修',RELATED_NEW_MATERIAL:'相关事项有新补充',RELATED_REOPEN:'相关工单已重开',RELATED_FOLLOW_UP_DUE:'相关工单跟进已到期',RELATED_REPORT_URGE:'报修人催促了相关工单'};
-const readPreferences=()=>{try{return decodeReminderPreferences(localStorage.getItem(REMINDER_PREFERENCES_KEY));}catch{return mutedReminderPreferences;}};
+const readPreferences=()=>readReminderPreferences(!!desktopHost);
 interface Baseline {after:string;token:string}
 interface Rechecked {requested:WorkbenchReminderItem['canonical_item'];canonical:WorkbenchReminderItem['canonical_item']|null}
 const itemKey=(item:WorkbenchReminderItem['canonical_item'])=>item.kind+':'+item.id.toLowerCase();
@@ -34,7 +35,7 @@ export function WorkbenchReminders({principal,realtime,navigationBlocked,desktop
   const client=useQueryClient(),[preferences,setPreferences]=useState(readPreferences),[message,setMessage]=useState(''),[items,setItems]=useState<WorkbenchReminderItem[]>([]);
   // Card 34A: while the settings dialog is open its own results show inside it; only later ones become page toasts.
   const messageToast=useDialogToast(open,message);
-  const [armed,setArmed]=useState(false),[desktopArmed,setDesktopArmed]=useState(false),[environmentAvailable,setEnvironmentAvailable]=useState(()=>navigator.onLine&&canRunWorkbenchTransport());
+  const [armed,setArmed]=useState(()=>!!desktopHost&&preferences.sound_enabled),[desktopArmed,setDesktopArmed]=useState(false),[environmentAvailable,setEnvironmentAvailable]=useState(()=>navigator.onLine&&canRunWorkbenchTransport());
   const nativeArmed=desktopHost?nativeState.remindersEnabled:desktopArmed&&preferences.desktop_enabled;
   const environmentRef=useRef(environmentAvailable);
   const queue=useRef(items);queue.current=items;const realtimeLive=useRef(false);realtimeLive.current=realtime.status==='live';
@@ -47,15 +48,75 @@ export function WorkbenchReminders({principal,realtime,navigationBlocked,desktop
   const stopAutomatic=()=>{if(cluster.current!==null)window.clearTimeout(cluster.current);cluster.current=null;automatic.current.abort?.abort();automatic.current.release?.();automatic.current.channel?.close();automatic.current=blankAutomatic();closeNotifications();};
   const closeAudio=()=>{const current=audio.current;audio.current=null;if(current)void current.close().catch(()=>{});};
   const invalidateEnvironment=()=>{generation.current++;baseline.current=null;locateRequest.current?.abort();locateRequest.current=null;stopAutomatic();closeAudio();void client.cancelQueries({queryKey:['reminders',principal.principal_id]},{revert:false});};
-  const reset=()=>{baseline.current=null;setItems([]);setArmed(false);setDesktopArmed(false);stopAutomatic();};
-  const save=(next:WorkbenchReminderPreferences)=>{setPreferences(next);try{localStorage.setItem(REMINDER_PREFERENCES_KEY,JSON.stringify(next));}catch{setMessage('偏好未保存；本次设置仍可使用。');}};
+  const reset=()=>{baseline.current=null;setItems([]);setArmed(!!desktopHost&&preferences.sound_enabled);setDesktopArmed(false);stopAutomatic();};
+  const saved=useRef(preferences);
+  const [desktopPending,setDesktopPending]=useState(false);
+  const [toneId,setToneId]=useState(readTone);
+  const selectedTone=useRef(toneId),unsavedTone=useRef(false),preview=useRef<AudioBufferSourceNode|null>(null);
+  const persist=(key:string,raw:string)=>{
+    try{
+      localStorage.setItem(key,raw);
+      if(localStorage.getItem(key)===raw)return true;
+    }catch{/* Storage may be blocked or full. Retain the in-memory choice. */}
+    setMessage('偏好未保存；本次设置仍可使用。');
+    return false;
+  };
+  const selectTone=(id:ToneId)=>{
+    preview.current?.stop();
+    selectedTone.current=id;setToneId(id);
+    unsavedTone.current=!persist(TONE_KEY,id);
+  };
+  useEffect(()=>{
+    // The leader responsible for automatic playback can be another tab.
+    const sync=(event:StorageEvent)=>{
+      if(event.key!==TONE_KEY&&event.key!==null)return;
+      const id=readTone();
+      selectedTone.current=id;setToneId(id);unsavedTone.current=false;
+    };
+    window.addEventListener('storage',sync);
+    return()=>window.removeEventListener('storage',sync);
+  },[]);
+  const finishSettings=()=>{
+    if(desktopHost||unsavedTone.current){
+      if(!persist(TONE_KEY,selectedTone.current))return;
+      unsavedTone.current=false;
+    }
+    if(!desktopHost){closeSettings();return;}
+    if(desktopPending)return;
+    if(getDesktopState().remindersEnabled!==saved.current.desktop_enabled){
+      setMessage('桌面通知状态尚未同步，请重新确认开关。');return;
+    }
+    if(!persist(REMINDER_PREFERENCES_KEY,JSON.stringify(saved.current)))return;
+    setMessage('');
+    closeSettings();
+    showSuccessToast({id:'reminder-preferences',source:'reminders',title:'提醒设置已保存'});
+  };
+  const save=(patch:Partial<Pick<WorkbenchReminderPreferences,'sound_enabled'|'desktop_enabled'>>)=>{
+    const next={...saved.current,...patch};saved.current=next;setPreferences(next);persist(REMINDER_PREFERENCES_KEY,JSON.stringify(next));
+  };
+  useEffect(()=>{
+    // A revoked session publishes false without a choice epoch. Never store that as an opt-out.
+    if(nativeState.reminderChoiceEpoch===desktopEpoch&&nativeState.remindersEnabled!==saved.current.desktop_enabled)
+      save({desktop_enabled:nativeState.remindersEnabled});
+  },[desktopEpoch,nativeState.reminderChoiceEpoch,nativeState.remindersEnabled]);
   const tone=async(automaticPlayback=false)=>{
     const epoch=generation.current;
     if(!audio.current)audio.current=new AudioContext();
     const context=audio.current;await context.resume();
-    if(context.state!=='running'||audio.current!==context||automaticPlayback&&epoch!==generation.current||!isWorkbenchVisible()||automaticPlayback&&!liveNow())throw new Error('AUDIO_UNAVAILABLE');
-    const source=context.createOscillator(),gain=context.createGain();source.frequency.value=660;gain.gain.setValueAtTime(0.04,context.currentTime);gain.gain.exponentialRampToValueAtTime(0.001,context.currentTime+0.12);
-    source.connect(gain);gain.connect(context.destination);source.onended=()=>{source.disconnect();gain.disconnect();};source.start();source.stop(context.currentTime+0.12);
+    if(context.state!=='running')throw new Error('AUDIO_UNAVAILABLE');
+    const id=selectedTone.current;
+    const buffer=await loadTone(context,id);
+    if(id!==selectedTone.current)return;
+    if(audio.current!==context||!isWorkbenchVisible()||context.state!=='running')return;
+    if(automaticPlayback&&(epoch!==generation.current||!saved.current.sound_enabled||!liveNow()))return;
+    const source=context.createBufferSource(),gain=context.createGain();
+    source.buffer=buffer;gain.gain.value=0.42;
+    source.connect(gain);gain.connect(context.destination);
+    if(!automaticPlayback){
+      preview.current?.stop();preview.current=source;
+    }
+    source.onended=()=>{if(preview.current===source)preview.current=null;source.disconnect();gain.disconnect();};
+    source.start();
   };
   const page=useQuery({queryKey:['reminders',principal.principal_id,authority],enabled:enabled&&environmentAvailable&&realtime.status==='live',retry:false,gcTime:0,queryFn:async({signal})=>{
     const epoch=generation.current,live=liveNow(),base=live?baseline.current:null;
@@ -83,7 +144,7 @@ export function WorkbenchReminders({principal,realtime,navigationBlocked,desktop
   useEffect(()=>{
     reset();setMessage('');
     return()=>{generation.current++;locateRequest.current?.abort();locateRequest.current=null;baseline.current=null;stopAutomatic();closeAudio();
-      try{localStorage.removeItem(REMINDER_PREFERENCES_KEY);}catch{/* Only this feature's own bounded preference is removed. */}
+      if(!desktopHost)try{localStorage.removeItem(REMINDER_PREFERENCES_KEY);}catch{/* Only this feature's own bounded preference is removed. */}
       void client.cancelQueries({queryKey:['reminders',principal.principal_id]},{revert:false});client.removeQueries({queryKey:['reminders',principal.principal_id]});};
   },[authority]);
   useEffect(()=>{
@@ -102,7 +163,7 @@ export function WorkbenchReminders({principal,realtime,navigationBlocked,desktop
   useEffect(()=>{
     if(page.error){generation.current++;baseline.current=null;if(cluster.current!==null)window.clearTimeout(cluster.current);cluster.current=null;closeNotifications();}
     if(page.error instanceof ApiError&&[401,403,404].includes(page.error.status)){
-      reset();try{localStorage.removeItem(REMINDER_PREFERENCES_KEY);}catch{/* Other storage is not touched. */}
+      reset();if(!desktopHost)try{localStorage.removeItem(REMINDER_PREFERENCES_KEY);}catch{/* Other storage is not touched. */}
       if(page.error.status===401)void clearSessionAuthorization(client,principal.principal_id,401,'revoked');
     }
   },[page.error]);
@@ -151,7 +212,7 @@ export function WorkbenchReminders({principal,realtime,navigationBlocked,desktop
     const epoch=generation.current;cluster.current=window.setTimeout(()=>{cluster.current=null;
     if(epoch!==generation.current||automatic.current!==state||!state.leader||!liveNow())return;
     state.lastSound=Date.now();
-    if(armed&&preferences.sound_enabled&&isWorkbenchVisible())void tone(true).catch(()=>setMessage('声音暂不可用，视觉提醒继续。'));
+    if(armed&&saved.current.sound_enabled&&isWorkbenchVisible())void tone(true).catch(()=>setMessage('声音暂不可用，视觉提醒继续。'));
     if(desktopHost&&nativeArmed){
       const first=unheard[0];
       if(first)void desktopHost.showReminder(
@@ -185,16 +246,25 @@ export function WorkbenchReminders({principal,realtime,navigationBlocked,desktop
   return <section className="workbench-reminders" aria-label="站内提醒" data-reminders-ready={Boolean(enabled&&baseline.current&&page.isSuccess)}>
     {items.length?<ul aria-label="当前提醒">{items.map(item=><li key={item.reminder_id} data-reminder-id={item.reminder_id}><span>{labels[item.reason]}</span><HButton type="button" aria-label="定位事项" isDisabled={navigationBlocked} onClick={()=>{void locate(item);}} tone="secondary">定位事项</HButton><HButton type="button" aria-label="移除此提醒" onClick={()=>setItems(previous=>previous.filter(row=>row.reminder_id!==item.reminder_id))} tone="secondary">移除</HButton></li>)}</ul>:null}
     {message?<ToastFeedback enabled={messageToast} source="reminders" role="status">{message}</ToastFeedback>:null}{page.isError?<ToastFeedback source="reminders" role="status">提醒暂未更新，现有事项仍可操作。</ToastFeedback>:null}
-    <Modal.Backdrop className="workbench-modal-backdrop" isOpen={open} onOpenChange={next=>{if(!next)closeSettings();}}><Modal.Container size="md"><Modal.Dialog data-workbench-overlay data-workbench-modal className="workbench-settings" aria-labelledby="settings-title"><header className="settings-heading"><div><h2 id="settings-title">设置</h2><p>调整这台设备的提醒方式</p></div><HButton type="button" className="icon-button" aria-label="关闭设置" onClick={closeSettings} tone="secondary"><X size={20}/></HButton></header><div className="settings-content">{message?<DialogAlert source="reminders" role="status">{message}</DialogAlert>:null}<section className="settings-section" aria-labelledby="reminder-settings-title"><h3 id="reminder-settings-title">提醒偏好</h3><p className="settings-description">新报修、相关事项补充、重开、催促和到期跟进，按当前权限提醒。</p><div className="settings-row"><Volume2 size={20}/><div className="settings-copy"><strong>声音提醒</strong><p>收到新提醒时播放短音。每次打开页面后需主动开启。</p><HButton type="button" className="settings-test-sound" onClick={()=>{setArmed(true);void tone().catch(()=>setMessage('声音暂不可用，视觉提醒继续。'));}} tone="secondary">试听短音</HButton></div>
-      <Switch aria-label="开启声音提醒" isSelected={preferences.sound_enabled&&armed} onChange={event=>{const value=event;save({...preferences,sound_enabled:value});setArmed(value);if(value)void tone().catch(()=>setMessage('声音暂不可用，视觉提醒继续。'));}} className="settings-toggle"><Switch.Content><Switch.Control><Switch.Thumb/></Switch.Control></Switch.Content></Switch></div>
+    <Modal.Backdrop className="workbench-modal-backdrop" isOpen={open} onOpenChange={next=>{if(!next)closeSettings();}}><Modal.Container size="md"><Modal.Dialog data-workbench-overlay data-workbench-modal className="workbench-settings" aria-labelledby="settings-title"><header className="settings-heading"><div><h2 id="settings-title">设置</h2><p>调整这台设备的提醒方式</p></div><HButton type="button" className="icon-button" aria-label="关闭设置" onClick={closeSettings} tone="secondary"><X size={20}/></HButton></header><div className="settings-content">{message?<DialogAlert source="reminders" role="status">{message}</DialogAlert>:null}<section className="settings-section" aria-labelledby="reminder-settings-title"><h3 id="reminder-settings-title">提醒偏好</h3><p className="settings-description">新报修、相关事项补充、重开、催促和到期跟进，按当前权限提醒。</p><div className="settings-row"><Volume2 size={20}/><div className="settings-copy"><strong>声音提醒</strong><p>收到新提醒时播放所选提示音。{!desktopHost?'每次打开页面后需主动开启。':null}</p>
+        <ReminderTonePicker value={toneId} onChange={selectTone} onPreview={()=>{void tone().catch(()=>setMessage('声音暂不可用，视觉提醒继续。'));}}/>
+      </div>
+      <Switch aria-label="开启声音提醒" isSelected={preferences.sound_enabled&&armed} onChange={event=>{const value=event;save({sound_enabled:value});setArmed(value);if(value)void tone().catch(()=>setMessage('声音暂不可用，视觉提醒继续。'));}} className="settings-toggle"><Switch.Content><Switch.Control><Switch.Thumb/></Switch.Control></Switch.Content></Switch></div>
       <div className="settings-row"><Bell size={20}/><div className="settings-copy"><strong>桌面通知</strong><p>在窗口外显示通用提醒，不展示报修内容。</p></div>
-      <Switch aria-label="开启桌面通知" isSelected={nativeArmed} onChange={event=>{const value=event;
-        if(desktopHost){void desktopHost.setReminders(value).then(accepted=>{save({...preferences,desktop_enabled:accepted});if(value&&!accepted)setMessage('当前会话无法开启提醒。');}).catch(()=>setMessage('桌面提醒暂不可用。'));return;}
-        if(!value){setDesktopArmed(false);save({...preferences,desktop_enabled:false});closeNotifications();return;}
+      <Switch aria-label="开启桌面通知" isDisabled={desktopPending} isSelected={nativeArmed} onChange={event=>{const value=event;
+        if(desktopHost){
+          setDesktopPending(true);
+          void desktopHost.setReminders(value).then(accepted=>{
+            if(accepted===value)save({desktop_enabled:value});
+            else setMessage('当前会话无法开启提醒。');
+          }).catch(()=>setMessage('桌面提醒暂不可用。')).finally(()=>setDesktopPending(false));
+          return;
+        }
+        if(!value){setDesktopArmed(false);save({desktop_enabled:false});closeNotifications();return;}
         if(typeof Notification!=='function'){setMessage('此浏览器不支持桌面通知，视觉提醒继续。');return;}
-        const epoch=generation.current;void Notification.requestPermission().then(permission=>{if(epoch!==generation.current)return;const accepted=permission==='granted';setDesktopArmed(accepted);save({...preferences,desktop_enabled:accepted});if(!accepted)setMessage('桌面通知未开启，视觉提醒继续。');}).catch(()=>{if(epoch===generation.current)setMessage('桌面通知暂不可用，视觉提醒继续。');});}} className="settings-toggle"><Switch.Content><Switch.Control><Switch.Thumb/></Switch.Control></Switch.Content></Switch></div></section>
+        const epoch=generation.current;void Notification.requestPermission().then(permission=>{if(epoch!==generation.current)return;const accepted=permission==='granted';setDesktopArmed(accepted);save({desktop_enabled:accepted});if(!accepted)setMessage('桌面通知未开启，视觉提醒继续。');}).catch(()=>{if(epoch===generation.current)setMessage('桌面通知暂不可用，视觉提醒继续。');});}} className="settings-toggle"><Switch.Content><Switch.Control><Switch.Thumb/></Switch.Control></Switch.Content></Switch></div></section>
       {(principal.source_group_directory_enabled||principal.staff_management_enabled)&&principal.roles.includes('ADMIN')?<section className="settings-section"><h3>工作台管理</h3>
       {principal.staff_management_enabled?<Link className="settings-link" to="/settings/staff" aria-disabled={navigationBlocked} onClick={event=>{if(navigationBlocked)event.preventDefault();else closeSettings();}}>人员授权与处理组<ArrowUpRight size={16}/></Link>:null}
-      {principal.source_group_directory_enabled?<Link className="settings-link" to="/settings/source-groups" data-action="open-source-groups" aria-disabled={navigationBlocked} onClick={event=>{if(navigationBlocked)event.preventDefault();else closeSettings();}}>来源群名称<ArrowUpRight size={16}/></Link>:null}</section>:null}</div><footer className="settings-footer"><span>仅保存在当前设备，不影响其他同事。</span><HButton type="button" onClick={closeSettings} tone="primary">完成</HButton></footer></Modal.Dialog></Modal.Container></Modal.Backdrop>
+      {principal.source_group_directory_enabled?<Link className="settings-link" to="/settings/source-groups" data-action="open-source-groups" aria-disabled={navigationBlocked} onClick={event=>{if(navigationBlocked)event.preventDefault();else closeSettings();}}>来源群名称<ArrowUpRight size={16}/></Link>:null}</section>:null}</div><footer className="settings-footer"><HButton type="button" onClick={finishSettings} isDisabled={desktopPending} tone="primary">完成</HButton></footer></Modal.Dialog></Modal.Container></Modal.Backdrop>
   </section>;
 }

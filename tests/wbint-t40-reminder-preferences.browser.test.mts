@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {setTimeout as delay} from 'node:timers/promises';
 import {launchSystemBrowser,closeBrowserTestResources} from './helpers/p2-006-browser-harness.mjs';
-import {clickWorkbenchControl,openWorkbenchSettings} from './helpers/heroui-workbench-controls.mjs';
+import {chooseWorkbenchSelect,clickWorkbenchControl,openWorkbenchSettings} from './helpers/heroui-workbench-controls.mjs';
 import {withT40ReminderRiskFixture,object,text,type T40ReminderRiskFixture} from './helpers/t40-reminder-risk-fixture.mjs';
 
 type Browser=NonNullable<Awaited<ReturnType<typeof launchSystemBrowser>>>;
@@ -28,7 +28,16 @@ const observe=`(()=>{
     finally{if(observed){m.inFlight--;signal?.removeEventListener('abort',abort);}}
   };
   const resume=AudioContext.prototype.resume;AudioContext.prototype.resume=function(...args){m.resumes++;if(m.refuse){m.refusals++;return Promise.reject(new DOMException('T40_CONTROLLED_BROWSER_AUDIO_REFUSAL','NotAllowedError'));}return Reflect.apply(resume,this,args);};
-  const start=AudioScheduledSourceNode.prototype.start;AudioScheduledSourceNode.prototype.start=function(...args){m.starts++;return Reflect.apply(start,this,args);};
+  // Buffer sources override start(when, offset, duration). Observe both APIs
+  // so a fallback oscillator or a second simultaneous source fails the count.
+  for(const owner of [AudioScheduledSourceNode.prototype,AudioBufferSourceNode.prototype]){
+    const start=owner.start;owner.start=function(...args){m.starts++;
+      if(this instanceof AudioBufferSourceNode&&this.buffer){
+        const b=this.buffer;m.tone={channels:b.numberOfChannels,ms:Math.round(b.duration*1000),stereo:b.numberOfChannels===2&&b.getChannelData(0).some((x,i)=>x!==b.getChannelData(1)[i])};
+      }
+      return Reflect.apply(start,this,args);
+    };
+  }
   if(typeof Notification==='function'){
     const permission=Notification.requestPermission;Notification.requestPermission=function(...args){m.permissionRequests++;return Reflect.apply(permission,this,args);};
     globalThis.Notification=new Proxy(Notification,{construct(target,args,newTarget){m.notifications++;return Reflect.construct(target,args,newTarget);}});
@@ -57,7 +66,8 @@ function port(browser:Browser,sessionId:string|null=null){
   const install=async(origin:string)=>{await command('Page.enable');await command('Runtime.enable');await command('Page.addScriptToEvaluateOnNewDocument',{source:observe});await command('Page.navigate',{url:origin+'/workbench/app/'});await ready();};
   const stableBaseline=()=>wait('__t40Preferences.inFlight===0&&Boolean(document.querySelector(\'[data-reminders-ready="true"]\'))');
   const baselineAfterLeader=async()=>{await wait('globalThis.__t40Preferences.acquired>0&&globalThis.__t40Preferences.reads.slice(globalThis.__t40Preferences.acquireReads.at(-1)).some(x=>x.baseline)');await stableBaseline();};
-  return {command,evaluate,wait,click,ready,install,baselineAfterLeader,stableBaseline};
+  const chooseTone=(id:string)=>chooseWorkbenchSelect(controls,'.settings-tone',id);
+  return {command,evaluate,wait,click,ready,install,baselineAfterLeader,stableBaseline,chooseTone};
 }
 async function launch(f:T40ReminderRiskFixture){const browser=await launchSystemBrowser({url:f.origin+'/api/lifecycle/bootstrap',width:1280,height:900,cookies:[f.browserCookie]});assert.ok(browser);return browser;}
 async function close(browser:Browser|undefined,primary:unknown){await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],primary);}
@@ -71,11 +81,22 @@ test('T40 native user audition, audio refusal, chosen notification permissions, 
     assert.deepEqual(await p.evaluate('({starts:__t40Preferences.starts,permission:__t40Preferences.permissionRequests,notifications:__t40Preferences.notifications})'),{starts:0,permission:0,notifications:0});
     await p.click('.settings-test-sound');
     await p.wait('__t40Preferences.starts===1');
-    await p.click('input[aria-label="开启声音提醒"]');await p.wait('__t40Preferences.starts===2');await p.baselineAfterLeader();
+    assert.deepEqual(await p.evaluate('__t40Preferences.tone'),{channels:2,ms:530,stereo:true});
+    assert.equal(await p.evaluate('document.querySelector(".settings-tone select").value'),'02');
+    let startsExpected=1;
+    for(const [id,ms] of [['01',740],['03',430],['04',810],['05',640]] as const){
+      await p.chooseTone(id);
+      assert.equal(await p.evaluate('localStorage.getItem("wbint-reminder-tone-v1")'),id);
+      assert.equal(await p.evaluate('document.querySelector("input[aria-label=开启声音提醒]").checked'),false);
+      assert.equal(await p.evaluate('__t40Preferences.starts'),startsExpected);
+      await p.click('.settings-test-sound');await p.wait('__t40Preferences.starts==='+ ++startsExpected);
+      assert.deepEqual(await p.evaluate('__t40Preferences.tone'),{channels:2,ms,stereo:true});
+    }
+    await p.click('input[aria-label="开启声音提醒"]');await p.wait('__t40Preferences.starts===6');await p.baselineAfterLeader();
     await p.click('button[aria-label="关闭设置"]');await p.evaluate('__t40Preferences.refuse=true');
     assert.deepEqual(await f.runtime.runFollowUpDueBatch({limit:20}),{scanned:1,emitted:1,skipped:0});
     await p.wait('__t40Preferences.refusals>0&&document.querySelector("[data-reminder-id]")&&document.body.innerText.includes("声音暂不可用，视觉提醒继续。")');
-    assert.equal(await p.evaluate('__t40Preferences.starts'),2);
+    assert.equal(await p.evaluate('__t40Preferences.starts'),6);
     await p.evaluate('__t40Preferences.refuse=false');
     await p.command('Browser.setPermission',{permission:{name:'notifications'},setting:'denied',origin:f.origin});
     await p.click('[data-action="open-settings"]');await p.click('input[aria-label="开启桌面通知"]');
@@ -86,6 +107,8 @@ test('T40 native user audition, audio refusal, chosen notification permissions, 
     await p.click('input[aria-label="开启桌面通知"]');await p.wait('document.querySelector(\'input[aria-label="开启桌面通知"]\').checked&&__t40Preferences.permissionRequests===2&&__t40Preferences.acquired>=2');
     await p.click('button[aria-label="关闭设置"]');await p.baselineAfterLeader();await f.nextDue();
     await p.wait('__t40Preferences.notifications===1&&document.querySelectorAll("[data-reminder-id]").length>=2');
+    await p.wait('__t40Preferences.starts===7');
+    assert.deepEqual(await p.evaluate('__t40Preferences.tone'),{channels:2,ms:640,stereo:true});
     const preferences=text(await p.evaluate('localStorage.getItem('+JSON.stringify(key)+')'));assert.ok(Buffer.byteLength(preferences)<=128);
     assert.deepEqual(JSON.parse(preferences),{schema_version:1,sound_enabled:true,desktop_enabled:true});
     const starts=await p.evaluate('__t40Preferences.starts'),url=await p.evaluate('location.href'),facts=await f.currentFacts();

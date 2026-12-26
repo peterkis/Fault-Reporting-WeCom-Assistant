@@ -90,7 +90,7 @@ export function createUpdates(o:Options){
     busy=true;
     let stage='检查更新失败';
     try{
-      if(!ready)tell({phase:'checking',label:'正在检查更新…'});
+      if(!ready)tell({phase:'checking',label:'检查中'});
       const release=await latest();
       const {version,bytes}=release;
       ready=undefined;
@@ -101,7 +101,7 @@ export function createUpdates(o:Options){
         if(/^Yixiaoxiu-Workbench-\d+\.\d+\.\d+-x64-Setup\.exe(?:\.[a-f0-9-]{36}\.part)?$/u.test(entry)
           &&(entry!==name||!newer(version,o.current)))await rm(path.join(o.cache,entry),{force:true}).catch(()=>{});
       }
-      if(!newer(version,o.current)){tell({phase:'current',label:'已是最新版本'});return;}
+      if(!newer(version,o.current)){tell({phase:'current',label:'最新'});return;}
       if(!await valid(file,release)){
         const temp=file+'.'+randomUUID()+'.part';
         stage='下载失败';
@@ -111,12 +111,12 @@ export function createUpdates(o:Options){
             for await(const chunk of read(name,bytes,15*60*1000)){
               count+=chunk.length;
               const percent=Math.floor(count*100/bytes);
-              if(percent!==last)tell({phase:'downloading',label:'正在下载更新 '+percent+'%',version});
+              if(percent!==last)tell({phase:'downloading',label:'下载 '+percent+'%',version});
               last=percent;
               yield chunk;
             }
           }
-          tell({phase:'downloading',label:'正在下载更新 0%',version});
+          tell({phase:'downloading',label:'下载 0%',version});
           await pipeline(download(),createWriteStream(temp,{flags:'wx'}),{signal:stop.signal});
           stage='安装包校验失败';
           if(!await valid(temp,release))throw Error('DIGEST');
@@ -135,7 +135,7 @@ export function createUpdates(o:Options){
     const r=ready;
     busy=true;
     try{
-      tell({phase:'verifying',label:'正在核对更新…'});
+      tell({phase:'verifying',label:'核验中'});
       const fresh=await latest();
       const file=path.join(o.cache,filename(r.version));
       if(fresh.version!==r.version||fresh.sha256!==r.sha256||fresh.bytes!==r.bytes||

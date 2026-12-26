@@ -17,6 +17,13 @@ function time(v:unknown):LocalDateTime{
   if(y===undefined||m===undefined||d===undefined||h===undefined||min===undefined||s===undefined||y<1||m<1||m>12||d<1||d>([31,y%4===0&&(y%100!==0||y%400===0)?29:28,31,30,31,30,31,31,30,31,30,31][m-1]??0)||h>23||min>59||s>59)throw new TypeError('REMINDER_RESPONSE_INVALID');
   return v as LocalDateTime;
 }
+export function readReminderPreferences(desktop:boolean):WorkbenchReminderPreferences{
+  try{
+    const raw=localStorage.getItem(REMINDER_PREFERENCES_KEY);
+    if(desktop&&raw===null)return {schema_version:1,sound_enabled:true,desktop_enabled:true};
+    return decodeReminderPreferences(raw);
+  }catch{return mutedReminderPreferences;}
+}
 export function decodeReminderPreferences(raw:unknown):WorkbenchReminderPreferences{
   if(typeof raw!=='string'||new TextEncoder().encode(raw).length>128)return mutedReminderPreferences;
   try{const v=object(JSON.parse(raw),['schema_version','sound_enabled','desktop_enabled']);

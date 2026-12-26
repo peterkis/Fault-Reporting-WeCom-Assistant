@@ -69,7 +69,10 @@
 .settings-row+.settings-row{border-top:1px solid var(--border-hair)}
 .settings-row>svg{margin-top:var(--space-0-5);color:var(--text-secondary)}
 .settings-copy strong{display:block;font-size:var(--fs-md);line-height:1.5;margin-bottom:var(--space-1-5)}
-.workbench-settings .settings-test-sound{margin-top:var(--space-3);padding:var(--space-1-5) var(--space-3);border:1px solid var(--border-strong);border-radius:var(--radius-sm);font-size:var(--fs-xs)}
+.workbench-settings .settings-sound{display:flex;align-items:end;flex-wrap:wrap;gap:var(--space-2);margin-top:var(--space-3)}
+.workbench-settings .settings-tone{width:min(148px,100%)}
+.workbench-settings .settings-tone [data-slot=label]{display:none}
+.workbench-settings .settings-test-sound{padding:var(--space-1-5) var(--space-3);border:1px solid var(--border-strong);border-radius:var(--radius-sm);font-size:var(--fs-xs)}
 .workbench-settings .settings-toggle{margin:var(--space-0-5) 0 0;justify-self:end}
 .settings-link{display:flex;align-items:center;justify-content:space-between;min-height:38px;padding:var(--space-2) 0;font-size:var(--fs-sm)}
 .settings-link:hover{color:var(--brand)}

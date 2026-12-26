@@ -198,7 +198,8 @@ test('Windows Electron official fallback uses real staff sessions and formal bun
    assert.equal(await desktop.evaluate('window.workbenchDesktop.version'),1);
    const paths=object(object(await desktop.command('state')).paths);for(const value of Object.values(paths))assert.ok(String(value).startsWith(root+'\\.local\\electron\\profiles\\'));
   }
-  const a=processes[0],b=processes[1],c=processes[2];assert.ok(a&&b&&c);
+  const first=processes[0],b=processes[1],c=processes[2];assert.ok(first&&b&&c);
+  let a:DesktopProcess=first;
   await a.command('hide');assert.equal(await a.command('second-instance'),0);assert.equal(object(await a.command('state')).visible,true);
   await a.command('screenshot');
   const admin=f.staff[0];assert.ok(admin);
@@ -213,14 +214,74 @@ test('Windows Electron official fallback uses real staff sessions and formal bun
   assert.equal(transfer.status,200);const assigned=await get(admin,route);assert.equal(assigned.assignee_id,principals[2]);
   const finished=object(await c.evaluate(jsonPost(route+'/complete',{client_command_id:randomUUID(),expected_version:version(assigned.version),reason_code:'STAFF_COMPLETED',handling_cycle_id:text(object(assigned.handling_cycle).id),internal_process:'合成检查打印连接并修复',external_summary:'合成设备已恢复',external_summary_confirmed:true})));
   assert.equal(finished.status,200);assert.equal((await get(admin,route)).status,'COMPLETED');
+  const openReminders=async()=>{
+    await a.evaluate('document.querySelector("[data-action=open-user-menu][data-menu-location=sidebar]").click()');
+    await a.wait('document.querySelector("[data-action=open-settings]")?.checkVisibility()===true');
+    await a.evaluate('document.querySelector("[data-action=open-settings]").click()');
+    await a.wait('document.querySelector(".workbench-settings input[aria-label=开启桌面通知]")?.disabled===false');
+  };
+  await openReminders();
+  const selectedTone='document.querySelector(".settings-tone select")?.value';
+  assert.equal(await a.evaluate(selectedTone),'02');
+  const clickToneControl=async(selector:string)=>{
+    const target='document.querySelector('+JSON.stringify(selector)+')';
+    await a.wait(target+'?.checkVisibility()===true');
+    const point=await a.evaluate('(async()=>{const el='+target+';await Promise.all(el.getAnimations({subtree:true}).map(a=>a.finished.catch(()=>{})));const r=el.getBoundingClientRect();return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)};})()');
+    await a.command('click',JSON.stringify(point));
+  };
+  await clickToneControl('.settings-tone [data-slot=select-trigger]');
+  await clickToneControl('[role=option][data-key="03"]');
+  await a.wait(selectedTone+'==="03"');
+  const switches='[...document.querySelectorAll(".workbench-settings input[role=switch]")].map(el=>el.checked)';
+  await a.wait('JSON.stringify('+switches+')==="[true,true]"');
+  assert.equal(await a.evaluate('document.querySelector(".settings-footer").innerText.trim()'),'完成');
+  await a.evaluate('document.querySelector(".workbench-settings input[aria-label=开启声音提醒]").click()');
+  await a.evaluate('document.querySelector(".workbench-settings input[aria-label=开启桌面通知]").click()');
+  await a.wait('JSON.stringify('+switches+')==="[false,false]"');
+  assert.deepEqual(await a.evaluate('JSON.parse(localStorage.getItem("wbint-reminder-preferences-v1"))'),{schema_version:1,sound_enabled:false,desktop_enabled:false});
+  const done='document.querySelector(".settings-footer button")';
+  const savedHint='document.querySelector("[data-toast-source=reminders][data-toast-state=succeeded]")?.innerText.includes("提醒设置已保存")';
+  const finish=async()=>{
+    await a.wait(done+'?.disabled===false');
+    await a.evaluate(done+'.click()');
+    await a.wait('!document.querySelector(".workbench-settings")&&'+savedHint);
+  };
+  // Explicit confirmation must not report success when storage rejects the write.
+  await a.wait(done+'?.disabled===false');
+  await a.evaluate('window.__write=Storage.prototype.setItem;Storage.prototype.setItem=function(k,v){if(k==="wbint-reminder-preferences-v1")throw new DOMException("test","QuotaExceededError");return window.__write.call(this,k,v)};true');
+  await a.evaluate(done+'.click()');
+  await a.wait('document.querySelector(".workbench-settings")?.innerText.includes("偏好未保存")');
+  assert.equal(await a.evaluate('Boolean('+savedHint+')'),false);
+  await a.evaluate('Storage.prototype.setItem=window.__write;true');
+  await finish();
+  await a.evaluate('window.__oldDoc=true;location.reload();true');
+  await a.wait('!window.__oldDoc && document.querySelector("[data-realtime-status]")?.dataset.realtimeStatus==="live"');
+  await openReminders();
+  await a.wait('JSON.stringify('+switches+')==="[false,false]"');
+  assert.equal(await a.evaluate('window.workbenchDesktop.getState().then(s=>s.remindersEnabled)'),false);
+  const restart=async(expected:boolean)=>{
+    const pid=a.child.pid;
+    await a.close();
+    actor=0;
+    a=await launchDesktop(root,stage,tls.certificateSpki,'integration-'+runId+'-0');
+    processes[0]=a;
+    assert.notEqual(a.child.pid,pid);
+    await a.wait('document.querySelector("[data-realtime-status]")?.dataset.realtimeStatus==="live"');
+    await openReminders();
+    await a.wait('JSON.stringify('+switches+')==="['+expected+','+expected+']"');
+    assert.equal(await a.evaluate(selectedTone),'03');
+    assert.deepEqual(await a.evaluate('JSON.parse(localStorage.getItem("wbint-reminder-preferences-v1"))'),{schema_version:1,sound_enabled:expected,desktop_enabled:expected});
+    assert.equal(await a.evaluate('window.workbenchDesktop.getState().then(s=>s.remindersEnabled)'),expected);
+  };
+  await restart(false);
+  await a.evaluate('document.querySelector(".workbench-settings input[aria-label=开启声音提醒]").click()');
   await a.evaluate(`(()=>{const original=window.fetch;window.__desktopReminderReads=[];window.fetch=async function(input,init){const url=new URL(input instanceof Request?input.url:String(input),location.href);const response=await original.call(this,input,init);if(url.pathname==='/api/workbench/reminders'){await response.clone().json();window.__desktopReminderReads.push({after:url.searchParams.has('after_event_id'),status:response.status});}return response;};})()`);
-  await a.evaluate('document.querySelector("[data-action=open-user-menu][data-menu-location=sidebar]").click()');
-  await a.wait('document.querySelector("[data-action=open-settings]")?.checkVisibility()===true');
-  await a.evaluate('document.querySelector("[data-action=open-settings]").click()');
-  await a.wait('document.querySelector(".workbench-settings input[aria-label=开启桌面通知]")?.disabled===false');
   await a.evaluate('document.querySelector(".workbench-settings input[aria-label=开启桌面通知]").click()');
   await a.wait('document.querySelector(".workbench-settings input[aria-label=开启桌面通知]")?.checked===true');
   await a.wait('window.__desktopReminderReads.some(read=>read.after===false&&read.status===200)');
+  await finish();
+  await restart(true);
+  console.log('DESKTOP_REMINDERS_CONFIRMED '+JSON.stringify({restartOff:true,restartOn:true,storageFailure:true,successToast:true}));
   await a.evaluate('document.querySelector("[aria-label=关闭设置]").click()');
   await a.wait('document.querySelector("[data-reminders-ready]")?.dataset.remindersReady==="true"');
   await a.command('hide');await delay(300);const reads=readWrites,activity=activityWrites;
