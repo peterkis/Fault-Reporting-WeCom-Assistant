@@ -363,6 +363,10 @@ export async function probeTicketCardFooterLifecycle(){
     try{
       await render(0);
       const tagsDiv=findByClass(container,'card-tags');
+      // The mock has no layout engine. Deliver the initial size notification
+      // explicitly, then observe the same folded state as the first browser paint.
+      const readsBeforeFirstResize=measureRectReads;
+      await act(()=>{for(const observer of roInstances)observer.trigger();});
       const initialFolded=Number(tagsDiv?.getAttribute('data-folded-tag-count')??'-1');
 
       // 10 identical parent rerenders with fresh array/JSX identity must keep observer & avoid extra measurements.
@@ -393,6 +397,7 @@ export async function probeTicketCardFooterLifecycle(){
       unmounted=true;
       await act(()=>rootView.unmount());
       return {
+        readsBeforeFirstResize,
         initialFolded,
         rerenderReads,
         rerenderObsDelta,
