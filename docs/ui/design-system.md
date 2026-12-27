@@ -7,7 +7,7 @@
 2026-12-28 修订。PC 工作台采用 B 舒读与 E 系统字体搭配。以下规则覆盖旧版同场景的字体、字号、行高和字重，保留原有控件高度、语义配色和截断行为。登录、桌面原生窗口、山谷窗及成员 H5 各自沿用原规范。
 
 - **B 舒读**用于页面框架、标题、导航、表单、管理页面及会话左栏。主字体为 Inter Variable 和 Noto Sans SC Variable，字重 400 / 500 / 550。
-- **E 系统字体**用于会话正文和输入框。沿用 Antigravity 示例的 `"Google Sans Flex", "Google Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif`，字重 350 / 450 / 550。350 为 CSS 请求值，不能由此推定实际字形。
+- **E 系统字体**用于会话正文和输入框。沿用 Antigravity 示例的系统字形优先顺序，字重 350 / 450 / 550。350 为 CSS 请求值，不能由此推定实际字形。系统字体缺少汉字时，按苹方、微软雅黑 UI、微软雅黑、随工作台发布的 Noto Sans SC 依次回退。无预装中文字体时也要显示完整汉字，按实际字宽折叠标签和截断姓名。
 - **E 辅助细体**采用原型按 L 后的小字效果。`--font-auxiliary` 依次使用本机的 `Microsoft YaHei UI Light`、`Microsoft YaHei Light`，缺少细体或对应字符时回退到 `--font-system`。保留原有文字色、对比度和不透明度，不加载外部字体。各区域均保留 `font-synthesis: none` 和等宽数字。
 
 | 页面与内容 | 字体 | 字号 / 行高（px）与字重 |
@@ -99,7 +99,7 @@ v2.2.9 / 卡36A、卡36B。
 2. **自己的操作不等动画**：界面立即响应；下一次操作从当前视觉状态接续，不排队。
 3. **别人的变化要看得见**：他人或系统触发的移动/新增追加240ms停留+1.2秒淡出的阶段浅色高亮叠加层；自己操作只位移。该业务判定由36B展示层写入登记接线。
 4. **时长按距离分档**：原地≤180ms、浮层≤240ms、跨列320ms；退出更快。高亮和来源提示使用各自专用时长。
-5. **只动合成属性**：公共WAAPI工具只允许transform、opacity、background-color。E2用transform改变滑块的视觉宽度；E3常规布局例外为grid的0fr→1fr，内层overflow:hidden，绝不插值height/top/left；卡39A范围限定CSS例外（2026-11-24 用户决定，方案A）：仅当看板分组`.ds-board-group`后紧跟另一`.ds-board-group`且含卡片时，其`.disclosure__content`同步以相同的`--dur-base` / `--ease-standard`过渡`margin-bottom`（为最后一张卡片底环留出`--card-ring-room`同时保持下组标题`y`在展开与折叠态均与主线一致；减少动态效果下与`grid-template-rows`一并关闭）。E2文字颜色、E6既有阴影属于卡片明确指定的CSS例外。原生details用content-visibility离散切换维持退出期间的可见性，该属性不做插值。
+5. **只动合成属性**：公共WAAPI工具只允许transform、opacity、background-color。E2用transform改变滑块的视觉宽度；E3常规布局例外为grid的0fr→1fr，内层overflow:hidden，绝不插值height/top/left；卡39A范围限定CSS例外（2026-11-24 用户决定，方案A）：仅当看板分组`.ds-board-group`后紧跟另一`.ds-board-group`且含卡片时，其`.disclosure__content`同步以相同的`--dur-base` / `--ease-standard`过渡`margin-bottom`（为最后一张卡片底环留出`--card-ring-room`。同一排版下，补偿前后下一组标题的位置保持不变。与卡 39A 历史基准对照时，展开态只计入上组标题行高的变化，折叠态位置不变；减少动态效果下与`grid-template-rows`一并关闭）。E2文字颜色、E6既有阴影属于卡片明确指定的CSS例外。原生details用content-visibility离散切换维持退出期间的可见性，该属性不做插值。
 6. **减少动态效果**：取消位移与缩放，保留≤120ms淡入淡出；折叠直接展开，数字直接替换；高亮叠加层静态保留1.44秒（240ms停留+1.2秒淡出总时长）后直接移除。
 
 ### 规格、减少动态效果与打断
