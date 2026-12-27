@@ -65,10 +65,10 @@ test('Card 30B presence tags, outline, claim hint, list, drawer capsule and fiel
   assert.deepEqual((board.crowd?.tags as {text:string;mode:string}[]).map(tag=>tag.mode),['viewing','more']);
   const more=object(await b.evaluate(`(()=>{const tag=document.querySelector(${JSON.stringify(card(crowdTarget)+' .ds-presence-tag[data-mode=more]')}),next=tag.querySelector('.ds-number-roll-next');return {count:tag.dataset.presenceMore,visible:tag.querySelector('.ds-presence-more-value').firstChild.textContent+(next.getAttribute('data-value')??next.textContent),visibleSpan:next.checkVisibility(),spoken:tag.querySelector('.sr-only').textContent};})()`));
   assert.deepEqual(more,{count:'2',visible:'+2',visibleSpan:true,spoken:'2'});
-  // Tag geometry: outside the top edge, 18px high, 4/4/4/0 corners, 11px / 600; the card keeps its height.
+  // Tag geometry: outside the top edge, 18px high, 4/4/4/0 corners, 11px / 550; the card keeps its height.
   await waitForAnimationsSettled(b,card(viewTarget));
   metrics.geometry=object(await b.evaluate(`(()=>{const c=document.querySelector(${JSON.stringify(card(viewTarget))}),g=c.querySelector('.ds-ticket-presence'),t=g.querySelector('.ds-presence-tag'),s=getComputedStyle(t),cr=c.getBoundingClientRect(),gr=g.getBoundingClientRect();return {top:Math.round(gr.top-cr.top),right:Math.round(cr.right-gr.right),height:t.getBoundingClientRect().height,radius:s.borderRadius,font:s.fontSize,weight:s.fontWeight,cardHeight:cr.height};})()`));
-  assert.deepEqual(metrics.geometry,{top:-9,right:12,height:18,radius:'4px 4px 4px 0px',font:'11px',weight:'600',cardHeight:heightBefore});
+  assert.deepEqual(metrics.geometry,{top:-9,right:12,height:18,radius:'4px 4px 4px 0px',font:'11px',weight:'550',cardHeight:heightBefore});
   await capture('board-1440-presence');
   // Codex review: steady heartbeats renew leases without a presence hint; presence must outlive the first cached lease (~15s).
   const steadyFrom=batch.length;await delay(22000);

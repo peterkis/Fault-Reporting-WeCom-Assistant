@@ -78,7 +78,7 @@
 .ds-split .conversation-editors {display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-6);margin-top:var(--space-6);}
 .ds-split .conversation-composer {border:0;border-radius:0;background:transparent;padding:0;min-width:0;}
 .ds-split .conversation-composer.internal-composer {background:transparent;}
-.ds-split .conversation-composer textarea {border-radius:var(--radius-sm);caret-color:var(--brand);font-size:var(--fs-md);line-height:var(--lh-md);}
+.ds-split .conversation-composer textarea {border-radius:var(--radius-sm);caret-color:var(--brand);font-family:var(--font-system);font-size:var(--fs-md);font-weight:var(--fw-system-regular);line-height:var(--lh-sm);}
 .ds-split .conversation-composer textarea:focus-visible {outline:2px solid var(--border-focus);outline-offset:var(--space-0-5);}
 .ds-split .conversation-composer textarea:disabled {background:var(--bg-subtle);color:var(--text-tertiary);}
 .ds-split .ds-composer-count {display:block;text-align:right;font-size:var(--fs-xs);color:var(--text-secondary);margin-top:var(--space-1);}

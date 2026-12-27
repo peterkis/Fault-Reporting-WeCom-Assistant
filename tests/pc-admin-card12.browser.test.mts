@@ -96,7 +96,7 @@ test('Card 28 single table preserves read actions, grouped preferences and one-l
   assert.equal(await b.evaluate("[...document.querySelectorAll('.ds-list-number')].every(n=>n.scrollWidth<=n.clientWidth+1)"),true);
   assert.ok(await b.evaluate("new Set([...document.querySelectorAll('.ds-ticket-category')].map(n=>n.dataset.category)).size>=4"));
   assert.equal(await b.evaluate(`document.querySelector(${JSON.stringify(row(ids.pending[2]??'')+' .ds-list-reporter')})?.textContent`),'—');
-  const ownerSample=object(await b.evaluate(`(()=>{const n=document.querySelector(${JSON.stringify(row(ids.longOwner)+' .ds-list-owner-name')}),s=getComputedStyle(n),avatar=n.parentElement.querySelector('.ds-avatar');return {text:n.textContent,title:n.parentElement.dataset.tip,width:n.clientWidth,scrollWidth:n.scrollWidth,height:n.clientHeight,scrollHeight:n.scrollHeight,font:s.fontSize,avatar:avatar.getBoundingClientRect().width,row:n.closest('tr').getBoundingClientRect().height};})()`));assert.equal(ownerSample.text,'阿卜杜拉艾合买提');assert.equal(ownerSample.title,ids.longOwnerName);assert.equal(ownerSample.font,'13px');assert.equal(ownerSample.avatar,20);assert.equal(ownerSample.row,44);// Card 29 L2: a long name stays on one line (ellipsis), the full name in title; the row stays 44px.
+  const ownerSample=object(await b.evaluate(`(()=>{const n=document.querySelector(${JSON.stringify(row(ids.longOwner)+' .ds-list-owner-name')}),s=getComputedStyle(n),avatar=n.parentElement.querySelector('.ds-avatar');return {text:n.textContent,title:n.parentElement.dataset.tip,width:n.clientWidth,scrollWidth:n.scrollWidth,height:n.clientHeight,scrollHeight:n.scrollHeight,font:s.fontSize,avatar:avatar.getBoundingClientRect().width,row:n.closest('tr').getBoundingClientRect().height};})()`));assert.equal(ownerSample.text,'阿卜杜拉艾合买提');assert.equal(ownerSample.title,ids.longOwnerName);assert.equal(ownerSample.font,'13.5px');assert.equal(ownerSample.avatar,20);assert.equal(ownerSample.row,44);// Card 29 L2: a long name stays on one line (ellipsis), the full name in title; the row stays 44px.
   assert.equal(ownerSample.height,20);assert.ok(Number(ownerSample.scrollHeight)<=Number(ownerSample.height));metrics.longOwner=ownerSample;
 
   await click('.ds-list-subgroup[data-board-group="已关闭"] button');await b.waitFor("document.querySelector('.ds-list-subgroup[data-board-group=已关闭] button').getAttribute('aria-expanded')==='true'");
@@ -146,7 +146,23 @@ test('Card 28 single table preserves read actions, grouped preferences and one-l
     return {size:style.fontSize,weight:style.fontWeight,line:style.lineHeight,margin:[style.marginTop,style.marginBottom],
       height:title.offsetHeight,clamp:style.webkitLineClamp,wrap:style.overflowWrap,gap:getComputedStyle(title.parentElement).rowGap};
   })()`);
-  assert.deepEqual(metrics.boardTitle,{size:'14px',weight:'600',line:'22px',margin:['4px','4px'],height:44,clamp:'2',wrap:'anywhere',gap:'6px'});
+  assert.deepEqual(metrics.boardTitle,{size:'15px',weight:'550',line:'24px',margin:['4px','4px'],height:48,clamp:'2',wrap:'anywhere',gap:'6px'});
+  // The owner link and the placeholder used for tag folding must have the same metrics.
+  const metadata=await b.evaluate(`(()=>{
+    const styles=selector=>{
+      const css=getComputedStyle(document.querySelector(selector));
+      return [css.fontFamily.split(',')[0].replaceAll('"',''),css.fontSize,css.lineHeight,css.fontWeight];
+    };
+    return ['.card-meta .ds-reporter-text','.card-meta .ds-source-label','.card-tags .ds-tag',
+      '.card-footer time.activity-time','.ds-ticket-owner-time-spacer',
+      '.ds-ticket-owner-placeholder .owner-name:not(.sr-only)','.ds-ticket-owner-link .owner-name:not(.sr-only)'].map(styles);
+  })()`);
+  const light='Microsoft YaHei UI Light',system='Google Sans Flex';
+  assert.deepEqual(metadata,[
+    ...Array.from({length:3},()=>[light,'12px','16px','350']),
+    ...Array.from({length:2},()=>[system,'12px','18px','350']),
+    ...Array.from({length:2},()=>[light,'12px','18px','350']),
+  ]);
   metrics.closedCardHeight=await b.evaluate(`(()=>{const n=document.querySelector('.ticket-card[data-item-id="${ids.manual}"]'),body=n.querySelector('.ds-ticket-body'),metadata=document.createElement('div');metadata.className='ds-ticket-metadata';metadata.innerHTML='<p class="card-meta">合成位置 · 医小修网页（合成）</p>';const after=n.getBoundingClientRect().height;body.insertBefore(metadata,body.querySelector('footer'));const withMetadata=n.getBoundingClientRect().height;metadata.remove();return {after,withMetadata,reduction:withMetadata-after,comparison:'same-card metadata row restored only for measurement'};})()`);assert.ok(Number(object(metrics.closedCardHeight).reduction)>0);
   await click('.view-tabs button[aria-pressed=false]');await b.waitFor(ready);assert.equal(await b.evaluate("document.querySelector('.ds-list-subgroup[data-board-group=已关闭] button').getAttribute('aria-expanded')"),'true');metrics.preferenceRoundtrip=true;
   await click('[data-date-preset=today]:not([data-compact])');await settle();assert.equal(await b.evaluate("document.querySelectorAll('.ds-date-segments [aria-pressed=true]').length"),1,'a preset selects exactly one segment');
@@ -277,7 +293,7 @@ test('Card 27B separates closure groups, rejects dismissed drops and filters the
   for(const [name,id] of [['manual',ids.manual],['system',ids.system],['duplicate',ids.duplicate]] as const){
    const selector='.board-column.handled .ticket-card[data-item-id="'+id+'"]';await b.waitFor(`document.querySelector(${JSON.stringify(selector)})?.checkVisibility()===true`);
    const sample=object(await b.evaluate(`(()=>{const n=document.querySelector(${JSON.stringify(selector)}),title=getComputedStyle(n.querySelector('h3')),tile=getComputedStyle(n.querySelector('.ds-ticket-category')),s=getComputedStyle(n);return {kind:n.dataset.closureKind,ring:n.dataset.ring??null,heat:n.querySelector('.ds-ticket-heat')!==null,size:title.fontSize,weight:title.fontWeight,color:title.color,decoration:title.textDecorationLine,background:s.backgroundColor,shadow:s.boxShadow,filter:tile.filter,opacity:tile.opacity,text:n.textContent,restore:[...n.querySelectorAll('button')].some(n=>n.textContent.includes('恢复'))};})()`));
-   assert.equal(sample.kind,'DISMISSED');assert.equal(sample.ring,null);assert.equal(sample.heat,false);assert.equal(sample.size,'14px');assert.equal(sample.weight,'500');assert.equal(sample.decoration,'none');assert.equal(sample.filter,'grayscale(1)');assert.equal(sample.opacity,'0.55');assert.equal(sample.restore,true,'27C-B: a restorable dismissed card keeps its hover-revealed restore entry, matching can_restore above');
+   assert.equal(sample.kind,'DISMISSED');assert.equal(sample.ring,null);assert.equal(sample.heat,false);assert.equal(sample.size,'15px');assert.equal(sample.weight,'500');assert.equal(sample.decoration,'none');assert.equal(sample.filter,'grayscale(1)');assert.equal(sample.opacity,'0.55');assert.equal(sample.restore,true,'27C-B: a restorable dismissed card keeps its hover-revealed restore entry, matching can_restore above');
    assert.equal(sample.color,secondaryColor);assert.match(String(sample.shadow),/0px 0px 0px 1px/u);assert.match(String(sample.shadow),/rgba\(15, 15, 15, 0\.06\)/u);
    assert.match(String(sample.text),name==='manual'?/人工关闭/u:name==='system'?/系统判定不受理/u:/重复/u);metrics[name]=sample;await capture('dismissed-'+name+'-x2',selector);
   }
@@ -487,7 +503,7 @@ test('Card 17 stages, date presets and custom calendar only request the handled 
     await browser.waitFor("new URLSearchParams(location.search).get('handled_from')==='2024-02-29'&&new URLSearchParams(location.search).get('handled_to')==='2024-03-01'");
     await waitRead(url=>{const p=new URL(url,f.origin).searchParams;return p.get('column')==='handled'&&p.get('range')==='custom'&&p.get('handled_from')==='2024-02-29'&&p.get('handled_to')==='2024-03-01';});
     assert.ok(reads.some(url=>{const p=new URL(url,f.origin).searchParams;return p.get('column')==='handled'&&p.get('range')==='custom'&&p.get('handled_from')==='2024-02-29'&&p.get('handled_to')==='2024-03-01';}));
-    assert.deepEqual(await browser.evaluate("(()=>{const e=document.querySelector('[data-date-preset=custom]'),s=getComputedStyle(e);return [e.dataset.dateSelected,e.getAttribute('aria-current'),e.closest('details').open,s.backgroundColor,s.fontWeight,s.boxShadow!=='none'];})()"),['true','true',false,'rgb(255, 255, 255)','600',true]);
+    assert.deepEqual(await browser.evaluate("(()=>{const e=document.querySelector('[data-date-preset=custom]'),s=getComputedStyle(e);return [e.dataset.dateSelected,e.getAttribute('aria-current'),e.closest('details').open,s.backgroundColor,s.fontWeight,s.boxShadow!=='none'];})()"),['true','true',false,'rgb(255, 255, 255)','550',true]);
     // Choosing a range manually must remain visibly custom even when it equals a preset.
     await clickWorkbenchControl(browser,'[data-action=open-handled-date-filter]');
     await typeWorkbenchDates(browser,day,day);
