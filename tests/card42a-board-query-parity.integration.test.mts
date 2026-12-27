@@ -398,9 +398,9 @@ test('Card 42A parity: board list/item, multi-page cursors, follow, reminders, s
     // location-only match must win. The boundary row must still prove hasMore.
     const terminal=(await f.pool.query<{id:string;ticket_no:string;title:string;location:string|null}>(`
       SELECT id::text,ticket_no,title,reported_location_text AS location FROM pilot_ticket.ticket t
-      WHERE status IN ('COMPLETED','DISMISSED') ORDER BY t.terminal_at DESC,t.id DESC LIMIT 3`)).rows;
-    const [locationHit,titleHit,boundaryHit]=terminal;
-    assert.ok(locationHit&&titleHit&&boundaryHit);
+      WHERE status IN ('COMPLETED','DISMISSED') ORDER BY t.terminal_at DESC,t.id DESC LIMIT 4`)).rows;
+    const [locationHit,titleHit,boundaryHit,olderHit]=terminal;
+    assert.ok(locationHit&&titleHit&&boundaryHit&&olderHit);
     const needle='history'+randomUUID().slice(0,8),titleNeedle=needle+'title';
     const historySearch=async(q:string,cursor:string|null=null,actor=adminAuth,patch:Partial<WorkbenchSearchCriteria>={})=>{
       spy.queries.length=0;
@@ -409,24 +409,30 @@ test('Card 42A parity: board list/item, multi-page cursors, follow, reminders, s
     const probes=()=>spy.queries.filter(sql=>sql.includes('ticket_match_floor AS MATERIALIZED'));
     try {
       await f.pool.query('UPDATE pilot_ticket.ticket SET reported_location_text=$1 WHERE id=$2::uuid',[needle,locationHit.id]);
-      await f.pool.query('UPDATE pilot_ticket.ticket SET title=$1 WHERE id=ANY($2::uuid[])',[titleNeedle,[titleHit.id,boundaryHit.id]]);
+      await f.pool.query('UPDATE pilot_ticket.ticket SET title=$1 WHERE id=ANY($2::uuid[])',[titleNeedle,[titleHit.id,boundaryHit.id,olderHit.id]]);
       const first=await historySearch(needle);
       assert.equal(first.items[0]?.id,locationHit.id);
       assert.ok(first.next_cursor);
-      assert.equal(probes().length,1,'only the first selection may bound candidates');
+      assert.equal(probes().length,1,'only the page selection may bound candidates');
       assert.match(probes()[0]??'',/t\.terminal_at>=COALESCE\(\(SELECT terminal_at FROM ticket_match_floor\)/u);
       assert.match(probes()[0]??'',/r\.status='RESOLVED' AND r\.resolved_at>=\(SELECT terminal_at FROM ticket_match_floor\)/u);
       const second=await historySearch(needle,first.next_cursor);
       assert.equal(second.items[0]?.id,titleHit.id);
-      assert.equal(probes().length,0);
+      assert.equal(probes().length,1,'the cursor anchor and final proof must remain unbounded');
+      const cursorClause="(0::integer,t.terminal_at,'ticket'::text,t.id)<(";
+      const terminalReads=probes()[0]?.split('\n').filter(line=>line.includes("WHERE t.status IN ('COMPLETED','DISMISSED')"));
+      assert.ok(terminalReads?.length===2&&terminalReads.every(line=>line.includes(cursorClause)),'the probe and terminal branch use the same cursor');
       assert.ok(second.next_cursor);
-      const last=await historySearch(needle,second.next_cursor);
-      assert.equal(last.items[0]?.id,boundaryHit.id);
+      const third=await historySearch(needle,second.next_cursor);
+      assert.equal(third.items[0]?.id,boundaryHit.id);
+      assert.ok(third.next_cursor,'a new page may need an older bound than the previous page');
+      const last=await historySearch(needle,third.next_cursor);
+      assert.equal(last.items[0]?.id,olderHit.id);
       assert.equal(last.next_cursor,null);
       const tied=await historySearch(titleNeedle);
       assert.equal(tied.items[0]?.id,titleHit.id);
       assert.ok(tied.next_cursor,'include the floor second, even for a one-row page');
-      assert.equal((await historySearch(boundaryHit.ticket_no)).items[0]?.id,boundaryHit.id,'no title hits must preserve all other fields');
+      assert.equal((await historySearch(olderHit.ticket_no)).items[0]?.id,olderHit.id,'no title hits must preserve all other fields');
       await historySearch(needle,null,handlerAuth);
       assert.equal(probes().length,0,'team-limited readers keep the full predicate');
       await historySearch(needle,null,adminAuth,{statuses:['DISMISSED']});

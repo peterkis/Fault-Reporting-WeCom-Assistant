@@ -185,17 +185,18 @@ export function createWorkbenchSearch({pool,query,cards,enabled=false,localTestP
     }
     if(terminalTickets){
      const terminalStatus=`t.status IN (${termStatuses.map(s=>`'${s}'`).join(',')})`;
+     const terminalCursor=branchKeyset(handledGroup,'t.terminal_at',"'ticket'",'t.id');
      let rangeWhere=c.range==='all'?'':` AND t.terminal_at>=${fromParam()} AND t.terminal_at<${untilParam()}`;
-     if(keyLimitParam&&!keyset&&!targetIdsParam&&!ctePrefix&&pred.values[0]===true
+     if(keyLimitParam&&!targetIdsParam&&!ctePrefix&&pred.values[0]===true
         &&c.column==='all'&&c.range==='all'&&c.scope==='team'&&c.q!==''&&!hasSearchCriteria({...c,q:''})){
       // An authorized title match always survives this unfiltered text search.
-      // Probe up to eight maximum pages for limit+1 such tickets, including the
-      // sentinel. This is only a time bound, never the source of result rows.
+      // Probe up to eight maximum pages after the same cursor for limit+1 such
+      // tickets. This is only a time bound, never the source of result rows.
       // If too few titles match, search the whole history. Keep all same-second ties.
       floorCte=`WITH ticket_match_floor AS MATERIALIZED (
         SELECT recent.terminal_at FROM (
           SELECT t.terminal_at,t.id,t.title FROM pilot_ticket.ticket t
-          WHERE ${terminalStatus} AND ${ticketVis}${ticketExtraWhere}
+          WHERE ${terminalStatus} AND ${ticketVis}${ticketExtraWhere}${terminalCursor}
           ORDER BY t.terminal_at DESC,t.id DESC LIMIT ${8*(P2016_LIMITS.maximumList+1)}
         ) recent WHERE strpos(lower(recent.title),lower(${qParam()}))>0
         ORDER BY recent.terminal_at DESC,recent.id DESC LIMIT 1 OFFSET (${keyLimitParam}-1)
@@ -206,7 +207,7 @@ export function createWorkbenchSearch({pool,query,cards,enabled=false,localTestP
       t.resolver_team_id AS handling_team,t.assignee_id::text AS handling_person,(t.assignee_id=${principalId()}) AS ticket_handling,
       ${handledGroup} AS order_group,t.terminal_at AS order_at,t.terminal_at AS ended_at,t.updated_at AS sort_at
       FROM pilot_ticket.ticket t
-      WHERE ${terminalStatus}${rangeWhere} AND ${ticketVis}${ticketExtraWhere}${branchKeyset(handledGroup,'t.terminal_at',"'ticket'",'t.id')}${branchLimit('t.terminal_at DESC,t.id DESC')})`);
+      WHERE ${terminalStatus}${rangeWhere} AND ${ticketVis}${ticketExtraWhere}${terminalCursor}${branchLimit('t.terminal_at DESC,t.id DESC')})`);
     }
    }
   }
