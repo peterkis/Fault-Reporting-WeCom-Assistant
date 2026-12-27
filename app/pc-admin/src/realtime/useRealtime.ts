@@ -56,7 +56,9 @@ export function useWorkbenchRealtime(principal:Principal|undefined):RealtimeView
     const owned=createWorkbenchRealtimeClient({capability:principal,retryDelays:connectionTiming().retry,now:Date.now,schedule:(callback,delay)=>window.setTimeout(callback,delay),cancel:handle=>window.clearTimeout(handle as number),
       onHint:()=>{
         const matches=(key:readonly unknown[])=>isSearchQuery(key,principal.principal_id);
-        void client.cancelQueries({predicate:query=>matches(query.queryKey)},{revert:false});
+        // The hint owns the next state. An in-flight read must not overwrite
+        // SEARCH_REFRESH_REQUIRED with a CancelledError when its promise settles.
+        void client.cancelQueries({predicate:query=>matches(query.queryKey)},{revert:false,silent:true});
         for(const query of client.getQueryCache().findAll({predicate:query=>matches(query.queryKey)})){
           query.setState({data:undefined,dataUpdatedAt:0,error:new ApiError(409,'SEARCH_REFRESH_REQUIRED'),status:'error',fetchStatus:'idle'});
         }

@@ -67,8 +67,14 @@ test('Card 29 list, search, board and drawer closure presentation use real HTTP/
   const pendingId=ids.pending[1]??'',plain=object(await b.evaluate(`(()=>{const r=document.querySelector(${JSON.stringify(row(pendingId))});return {category:r.querySelector('.ds-ticket-category').dataset.category,time:r.querySelector('td:nth-child(4)').textContent};})()`));
   // A realtime hint that arrives before the connection is live invalidates an in-flight search; wait for live, then re-read once if needed.
   await go('/workbench/app/?view=list&range=all&search=1&q='+encodeURIComponent('护理工作站连接超时'),"document.querySelector('[data-realtime-status=live]')!==null");
-  await b.waitFor(`Boolean(document.querySelector(${JSON.stringify(row(pendingId))}))||[...document.querySelectorAll('.ds-list-feedback button')].some(n=>n.textContent==='重新读取')`);
-  if(!await b.evaluate(`Boolean(document.querySelector(${JSON.stringify(row(pendingId))}))`)){await b.evaluate("[...document.querySelectorAll('.ds-list-feedback button')].find(n=>n.textContent==='重新读取').click()");await b.waitFor(`Boolean(document.querySelector(${JSON.stringify(row(pendingId))}))`);}
+  const resultReady=`Boolean(document.querySelector(${JSON.stringify(row(pendingId))}))`;
+  const refreshSearch='[data-search-refresh-required] button';
+  await b.waitFor(`${resultReady}||Boolean(document.querySelector('[data-search-state=refresh-required],[data-search-state=error]'))`);
+  if(!await b.evaluate(resultReady)){
+   assert.equal(await b.evaluate(`document.querySelector('${refreshSearch}')?.textContent`),'刷新结果','only a realtime invalidation may restart the search');
+   await clickWorkbenchControl(b,refreshSearch);
+   await b.waitFor(resultReady);
+  }
   const searched=object(await b.evaluate(`(()=>{const r=document.querySelector(${JSON.stringify(row(pendingId))});return {category:r.querySelector('.ds-ticket-category').dataset.category,time:r.querySelector('td:nth-child(4)').textContent};})()`));
   assert.notEqual(plain.category,'unclassified');assert.notEqual(plain.time,'—');assert.deepEqual(searched,plain);metrics.search={plain,searched};
   await capture('list-1440-search');
