@@ -113,6 +113,8 @@ test('Card 35C areas: loading, failure, retry, factual empty states and local se
   const browser=await launchSystemBrowser({url:f.origin+'/workbench/app/',width:1440,height:1000,fullRaster:true,cookies:f.browserCookies.slice(0,1),certificateSpki:f.certificateSpki});assert.ok(browser);let failure:unknown;
   try{
    await browser.waitFor('document.querySelector(".page-title h1")?.textContent==="团队工作台"');await prepare(browser);
+   assert.deepEqual(await browser.evaluate(`Array.from(document.querySelectorAll('aside .nav-item[href]'),link=>link.getAttribute('aria-label'))`),
+     ['工作台','会话','公共故障','通知异常'],'sidebar icons keep their names when the visible labels are hidden');
    for(const a of [
     {name:'conversations',route:'conversations',read:'/api/workbench/conversations?state=open&limit=50',label:'正在加载会话…',ready:'Boolean(document.querySelector(".conversation-workspace"))',error:'会话没有读出来'},
     {name:'incidents',route:'incidents/candidates',read:'/api/incident-candidates?state=CANDIDATE&limit=30',label:'正在加载公共故障候选…',ready:'document.body.innerText.includes("没有待复核的候选")',error:'候选没有读出来'},

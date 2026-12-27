@@ -71,6 +71,13 @@ function TopicPicker({topics,topic,selectTopic}:TopicView){
     </WorkbenchSelect>
   </div>;
 }
+type MessageAnchor={id:string;offset:number};
+function alignTimeline(node:HTMLDivElement,follow:boolean,anchor:MessageAnchor|null){
+  if(follow){node.scrollTop=node.scrollHeight;return;}
+  if(!anchor)return;
+  const item=node.querySelector<HTMLElement>('[data-conversation-item="'+anchor.id+'"]');
+  if(item)node.scrollTop+=item.getBoundingClientRect().top-node.getBoundingClientRect().top-anchor.offset;
+}
 function ChatConversation({principal,id,now,onBlockedChange,onContactChange}:{principal:Principal;id:string;now:number;onBlockedChange:(value:boolean)=>void;onContactChange:(value:string|null)=>void}){
   const client=useQueryClient(),[pages,setPages]=useState(1),[tab,setTab]=useState<'messages'|'internal-notes'>('messages'),[showDetails,setShowDetails]=useState(false);
   const [replyBlocked,setReplyBlocked]=useState(false),[noteBlocked,setNoteBlocked]=useState(false),[controlBlocked,setControlBlocked]=useState(false),[receipts,setReceipts]=useState<ConversationMessageResult[]>([]),[newMessages,setNewMessages]=useState(false);
@@ -85,7 +92,7 @@ function ChatConversation({principal,id,now,onBlockedChange,onContactChange}:{pr
   useLayoutEffect(()=>{
     if(focusAfterSwitch.current){focusAfterSwitch.current=false;focusInput();}
   },[tab]);
-  const scroller=useRef<HTMLDivElement|null>(null),atBottom=useRef(true),anchor=useRef<{id:string;offset:number}|null>(null),initial=useRef(true);
+  const scroller=useRef<HTMLDivElement|null>(null),atBottom=useRef(true),anchor=useRef<MessageAnchor|null>(null),initial=useRef(true);
   const latestItem=useRef<string|null>(null);
   const [topic,setTopic]=useState<string|null>(null);
   const [split,setSplit]=useState<{item:ContactChatItem;nonce:string}|null>(null);
@@ -186,14 +193,32 @@ function ChatConversation({principal,id,now,onBlockedChange,onContactChange}:{pr
   const loading=useDelayedLoading(result.isPending&&!result.data);
   useLayoutEffect(()=>{
     const node=scroller.current;if(!node||!signature||result.isPlaceholderData)return;
-    if(initial.current||atBottom.current){node.scrollTop=node.scrollHeight;initial.current=false;setNewMessages(false);}
-    else if(anchor.current){const saved=anchor.current,item=node.querySelector<HTMLElement>('[data-conversation-item="'+saved.id+'"]');if(item)node.scrollTop+=item.getBoundingClientRect().top-node.getBoundingClientRect().top-saved.offset;
+    if(initial.current){atBottom.current=true;anchor.current=null;initial.current=false;}
+    alignTimeline(node,atBottom.current,anchor.current);
+    if(atBottom.current)setNewMessages(false);
+    else if(anchor.current){
       const next=result.data?.items.at(-1)?.item_id;if(next&&latestItem.current&&next!==latestItem.current)setNewMessages(true);}
     latestItem.current=result.data?.items.at(-1)?.item_id??null;
   },[signature,deliverySignature,loading.visible,result.isPlaceholderData,topic]);
+  // A viewport resize, a wrapped draft footer or a font swap can change
+  // the gap to the latest message without changing any message data.
+  const unavailable=result.error instanceof ApiError&&[403,404].includes(result.error.status);
+  const timelineReady=!!result.data&&!loading.visible&&!result.isPlaceholderData&&!unavailable;
+  useLayoutEffect(()=>{
+    const node=scroller.current;
+    if(!node||!timelineReady)return;
+    const observer=new ResizeObserver(()=>{
+      if(!initial.current&&node.clientHeight)alignTimeline(node,atBottom.current,anchor.current);
+    });
+    observer.observe(node);
+    const content=node.querySelector('.ds-timeline');
+    if(content)observer.observe(content);
+    return()=>observer.disconnect();
+  },[timelineReady]);
   function rememberScroll(){const node=scroller.current;if(!node)return;atBottom.current=node.scrollHeight-node.scrollTop-node.clientHeight<48;if(atBottom.current){anchor.current=null;setNewMessages(false);return;}const top=node.getBoundingClientRect().top,first=[...node.querySelectorAll<HTMLElement>('[data-conversation-item]')].find(item=>item.getBoundingClientRect().bottom>top);if(first)anchor.current={id:first.dataset.conversationItem??'',offset:first.getBoundingClientRect().top-top};}
-  if(loading.visible||!result.data||result.error instanceof ApiError&&[403,404].includes(result.error.status))return <section className="inbox-empty">{loading.visible?<BlockSkeleton label="正在加载会话…" slow={loading.slow} onRetry={()=>{void result.refetch();}}/>:result.isError?result.error instanceof ApiError&&[401,403,404].includes(result.error.status)?<EmptyState size="page" title="无法查看这段会话" description="选择其他会话继续处理。"/>:<ErrorState title="会话没有打开" onRetry={()=>{void result.refetch();}}/>:null}</section>;
+  if(loading.visible||!result.data||unavailable)return <section className="inbox-empty">{loading.visible?<BlockSkeleton label="正在加载会话…" slow={loading.slow} onRetry={()=>{void result.refetch();}}/>:result.isError?result.error instanceof ApiError&&[401,403,404].includes(result.error.status)?<EmptyState size="page" title="无法查看这段会话" description="选择其他会话继续处理。"/>:<ErrorState title="会话没有打开" onRetry={()=>{void result.refetch();}}/>:null}</section>;
   const {entry,items,deliveries,hasMore}=result.data;
+  const participant=entry.participant_label.replace(/（资料未提供）$/u,'').trim()||'报修人';
   const topics=[...result.data.topics];
   if(topic&&topic!=='first'&&!topics.some(mark=>mark.item_id===topic)){
     const start=items.find(item=>item.item_id===topic);
@@ -214,7 +239,7 @@ function ChatConversation({principal,id,now,onBlockedChange,onContactChange}:{pr
   };
   const firstDayIndex=new Map<string,number>(),channelChanges=new Map<number,ChatChannel>();let previousChannel:ChatChannel|null=null;
   items.forEach((item,index)=>{const day=item.occurred_at.slice(0,10);if(!firstDayIndex.has(day))firstDayIndex.set(day,index);const channel=messageChannel(item.source_label);if(channel){if(previousChannel&&channel!==previousChannel)channelChanges.set(index,channel);previousChannel=channel;}});
-  const {today,yesterday}=shanghaiDays(now),waitTime=formatWaitingTime(entry.waiting_since,now);
+  const {today,yesterday}=shanghaiDays(now),waitTime=formatWaitingTime(entry.waiting_since,now,'duration');
   const history=topic!==null&&(topic==='first'||topic!==topics[0]?.item_id);
   const waiting=!history&&!entry.team_taken&&entry.session.status!=='ENDED';
   const committed=(r:ConversationMessageResult)=>{setReceipts(rows=>[r,...rows.filter(row=>row.message_id!==r.message_id)].slice(0,100));void result.refetch();void client.invalidateQueries({queryKey:['conversation-inbox',principal.principal_id]});};
@@ -265,7 +290,7 @@ function ChatConversation({principal,id,now,onBlockedChange,onContactChange}:{pr
       </div>:null}
     </>;
   };
-  return <><article className="inbox-chat ds-state-region" data-toast-host data-refreshing={result.isFetching?'true':undefined} data-stale={result.isError?'true':undefined} data-conversation-ready><header className="inbox-chat-header" data-toast-avoid="top"><div className="inbox-chat-person"><Avatar name={entry.participant_label} personId={entry.contact_ref} size={32}/><div className="inbox-chat-identity"><div className="inbox-chat-name"><h2>{entry.participant_label.replace(/（资料未提供）$/u,'')||'报修人'}</h2><Tag data-chat-assignment tone={entry.session.status==='ENDED'?'neutral':waiting?'warning':'brand'}>{entry.session.status==='ENDED'?'已结束':history?'历史主题':waiting?'待接待':'团队接待中'}</Tag></div>{entry.department_label?<p className="inbox-chat-department" data-tip={entry.department_label}>{entry.department_label}</p>:null}</div></div>
+  return <><article className="inbox-chat ds-state-region" data-toast-host data-refreshing={result.isFetching?'true':undefined} data-stale={result.isError?'true':undefined} data-conversation-ready><header className="inbox-chat-header" data-toast-avoid="top"><div className="inbox-chat-person"><Avatar name={entry.participant_label} personId={entry.contact_ref} size={32}/><div className="inbox-chat-identity"><div className="inbox-chat-name"><h2 data-tip={participant}>{participant}</h2><Tag data-chat-assignment tone={entry.session.status==='ENDED'?'neutral':waiting?'warning':'brand'}>{entry.session.status==='ENDED'?'已结束':history?'历史主题':waiting?'待接待':'团队接待中'}</Tag></div>{entry.department_label?<p className="inbox-chat-department" data-tip={entry.department_label}>{entry.department_label}</p>:null}</div></div>
       <div className="inbox-chat-tools">
         <TopicPicker topics={topics} topic={topic} selectTopic={selectTopic}/>
         <HButton className="inbox-view-details" tone="ghost" isIconOnly aria-label="查看关联事项与来源" onClick={()=>setShowDetails(true)}><PanelRightOpen size={16}/></HButton>
@@ -283,7 +308,7 @@ function ChatConversation({principal,id,now,onBlockedChange,onContactChange}:{pr
       {!topic&&receipts.filter(r=>!visibleIds.has(r.message_id)).map(r=><p className="inbox-committed" key={r.message_id} data-pending-message={r.message_id}>已提交，正在确认发送状态</p>)}
     </div>
     {newMessages?<HButton className="inbox-new-messages" onClick={()=>{if(scroller.current)scroller.current.scrollTop=scroller.current.scrollHeight;atBottom.current=true;setNewMessages(false);}} tone="secondary">查看最新消息</HButton>:null}
-    <div className="inbox-reception" hidden={!waiting&&!controlBlocked}><p><Clock aria-hidden="true"/><span className="inbox-reception-copy"><strong className="inbox-reception-main"><span className="inbox-reception-name" data-tip={entry.participant_label.replace(/（资料未提供）$/u,'').trim()||'报修人'}>{entry.participant_label.replace(/（资料未提供）$/u,'').trim()||'报修人'}</span><span className="inbox-reception-status">{waitTime?<>已等待 <span className="inbox-wait-duration" data-wait-tone={waitTime.tone}>{waitTime.label}</span>，尚无人接待</>:<>尚无人接待</>}</span></strong><span className="inbox-reception-hint"> · 接管后团队可共同回复</span></span></p><div className="inbox-reception-actions"><ConversationControl entry={entry} principal={principal} onBlockedChange={setControlBlocked} teamTopic={entry.team_topic}/></div></div>
+    <div className="inbox-reception" hidden={!waiting&&!controlBlocked}><p><Clock aria-hidden="true"/><span className="inbox-reception-copy"><strong className="inbox-reception-main"><span className="inbox-reception-name" data-tip={participant}>{participant}</span><span className="inbox-reception-status">{waitTime?<>已等待 <span className="inbox-wait-duration" data-wait-tone={waitTime.tone}>{waitTime.label}</span>，尚无人接待</>:<>尚无人接待</>}</span></strong><span className="inbox-reception-hint"> · 接管后团队可共同回复</span></span></p><div className="inbox-reception-actions"><ConversationControl entry={entry} principal={principal} onBlockedChange={setControlBlocked} teamTopic={entry.team_topic}/></div></div>
     <div ref={composer} className="inbox-composer" onClick={event=>{if(event.target===event.currentTarget)focusInput();}} data-toast-avoid="bottom" data-purpose={tab}>
       <div className="inbox-composer-head">
         {/* The shared Button filters aria-selected, so also set it on the native tab. */}
@@ -291,7 +316,7 @@ function ChatConversation({principal,id,now,onBlockedChange,onContactChange}:{pr
           <HButton role="tab" ref={element=>{element?.setAttribute('aria-selected',String(tab==='messages'));}} id="conversation-reply-tab" aria-controls="conversation-reply-panel" aria-selected={tab==='messages'} onClick={()=>selectPurpose('messages')} tone="ghost"><Reply aria-hidden="true"/>回复报修人</HButton>
           <HButton role="tab" ref={element=>{element?.setAttribute('aria-selected',String(tab==='internal-notes'));}} id="conversation-note-tab" aria-controls="conversation-note-panel" aria-selected={tab==='internal-notes'} onClick={()=>selectPurpose('internal-notes')} tone="ghost"><LockKeyhole className="inbox-composer-lock" aria-hidden="true"/>内部备注</HButton>
         </div>
-        <span className="inbox-composer-audience">{tab==='internal-notes'?'仅团队可见':'私聊发给'+(entry.participant_label.replace(/（资料未提供）$/u,'').trim()||'报修人')}</span>
+        <span className="inbox-composer-audience">{tab==='internal-notes'?'仅团队可见':'私聊发给'+participant}</span>
       </div>
       {entry.session.status==='ENDED'?<p className="inbox-ended">历史主题只读。</p>:null}
       <div role="tabpanel" id="conversation-reply-panel" aria-labelledby="conversation-reply-tab" hidden={tab!=='messages'}><ConversationComposer compact receptionVisible={waiting} readOnlyTopic={history||result.isPlaceholderData} teamTopic={entry.team_topic} entry={entry} principal={principal} purpose="messages" onBlockedChange={setReplyBlocked} onCommitted={committed}/></div>
@@ -311,15 +336,22 @@ export function ConversationInbox({principal,onBlockedChange}:{principal:Princip
   useEffect(()=>{if(cursor&&list.error instanceof ApiError&&list.error.code==='WORKBENCH_CURSOR_INVALID')setPage({scope,cursor:null});},[cursor,list.error,scope]);
   const loading=useDelayedLoading(list.isPending&&!list.data);
   const change=(name:string,value:string)=>{const next=new URLSearchParams(params);if(value)next.set(name,value);else next.delete(name);if(name==='source')next.delete('source_group_ref');setParams(next);};
+  useLayoutEffect(()=>{setSearch(q);},[q]);
+  const clearSearch=()=>{
+    if(blocked)return;
+    setSearch('');
+    if(q)change('q','');
+    document.getElementById('conversation-inbox-search')?.focus({preventScroll:true});
+  };
   const clearSource=()=>{const next=new URLSearchParams(params);next.delete('source');setParams(next);};
-  return <section className="workspace ds-page conversation-inbox-workspace" aria-label="会话"><PageHeader title={<>会话{waitingCount>0?<span className="inbox-waiting-count" data-unassigned-contact-count={waitingCount}>{waitingCount} 位报修人等待回复</span>:null}</>} icon={<MessageSquare/>}/><Toolbar><HForm className="inbox-search" onSubmit={e=>{e.preventDefault();change('q',search.trim());}}><SearchField id="conversation-inbox-search" aria-label="搜索联系人、主题或工单号" placeholder="搜索联系人、主题或工单号" value={search} maxLength={128} disabled={blocked} onChange={e=>setSearch(e.target.value)} onClear={()=>setSearch('')}/></HForm>
+  return <section className="workspace ds-page conversation-inbox-workspace" aria-label="会话"><PageHeader title={<>会话{waitingCount>0?<span className="inbox-waiting-count" data-unassigned-contact-count={waitingCount}>{waitingCount} 位报修人等待回复</span>:null}</>} icon={<MessageSquare/>}/><Toolbar><HForm className="inbox-search" onSubmit={e=>{e.preventDefault();change('q',search.trim());}}><SearchField id="conversation-inbox-search" aria-label="搜索联系人、主题或工单号" placeholder="搜索联系人、主题或工单号" value={search} maxLength={128} disabled={blocked} onChange={e=>setSearch(e.target.value)} onClear={clearSearch}/></HForm>
       <div className="inbox-filters"><FilterChip label="队列" aria-label="收件箱队列" active={state!=='open'} title={state==='open'?'当前：进行中':undefined} onClear={()=>change('state','open')} value={state} isDisabled={blocked} onChange={e=>change('state',e)}>{states.map(([key,label])=><ListBox.Item key={key} id={key} textValue={String(label)}>{label}<ListBox.ItemIndicator/></ListBox.Item>)}</FilterChip><FilterChip label="来源" aria-label="收件箱来源" active={source!=='all'} onClear={clearSource} value={source} isDisabled={blocked} onChange={e=>change('source',e)}>{Object.entries(sourceNames).map(([key,label])=><ListBox.Item key={key} id={key} textValue={String(label)}>{label}<ListBox.ItemIndicator/></ListBox.Item>)}</FilterChip></div>
       {group||list.data?.items.some(contact=>contact.source_badges.some(badge=>badge.kind==='group'&&badge.ref))?<FilterChip className="inbox-source-filter" label="来源群" aria-label="具体来源群" active={Boolean(group)} onClear={()=>change('source_group_ref','')} value={group??'all'} isDisabled={blocked} onChange={value=>change('source_group_ref',value==='all'?'':value)}><ListBox.Item id="all" textValue="全部来源群">全部来源群<ListBox.ItemIndicator/></ListBox.Item>{[...new Map((list.data?.items??[]).flatMap(contact=>contact.source_badges.filter(badge=>badge.kind==='group'&&badge.ref)).map(badge=>[badge.ref,badge])).values()].map(badge=><ListBox.Item key={badge.ref} id={badge.ref??''} textValue={badge.label}>{badge.label}<ListBox.ItemIndicator/></ListBox.Item>)}</FilterChip>:null}
       {group?<HButton isDisabled={blocked} className="inbox-filter-clear sr-only" onClick={()=>change('source_group_ref','')} tone="ghost">清除具体来源群筛选</HButton>:null}
       </Toolbar><Split className={'inbox-layout'+(sessionId?' inbox-has-selection':'')}><aside className="inbox-contacts ds-state-region" data-refreshing={list.data&&list.isFetching?'true':undefined} data-stale={list.data&&list.isError?'true':undefined} aria-label="联系人收件箱">
       {loading.visible?<ConversationRowsLoading label="正在加载联系人…" slow={loading.slow} onRetry={()=>{void list.refetch();}}/>:null}{list.isError?<div className="inbox-list-state">{list.data?<StaleRetry onRetry={()=>{setPage({scope,cursor:null});return list.refetch();}}/>:<ErrorState title="联系人没有读出来" onRetry={()=>{setPage({scope,cursor:null});void list.refetch();}}/>}</div>:null}
-      <div className="inbox-contact-rows ds-state-content">{!loading.visible&&list.data?.items.map(contact=>{const waitTime=formatWaitingTime(contact.waiting_since,now),groupCount=contact.source_badges.filter(badge=>badge.kind==='group').length,counts=[contact.source_badges.some(badge=>badge.kind==='direct')?'医小修私聊':null,groupCount>0?(contact.additional_source_count?'至少 ':'')+groupCount+' 个群':null].filter(Boolean).join(' · ');return <ConversationListItem name={contact.participant_label} personId={contact.contact_ref} key={contact.contact_ref} data-contact-ref={contact.contact_ref} className={contact.contact_ref===selectedContact?'is-selected':''}>
-        <Link to={'/conversations/'+(selectedContact===contact.contact_ref&&sessionId?sessionId:contact.anchor_session_id)+'?'+params.toString()} onClick={e=>{if(blocked)e.preventDefault();}} aria-current={contact.contact_ref===selectedContact?'page':undefined}><div className="inbox-contact-title"><span className="inbox-contact-identity"><strong>{contact.participant_label.replace(/（资料未提供）$/u,'')}</strong>{contact.department_label?<span className="inbox-contact-department" data-tip={contact.department_label}>{contact.department_label}</span>:null}</span><time className={waitTime?'inbox-wait-time':undefined} data-wait-tone={waitTime?.tone} dateTime={(waitTime&&contact.waiting_since?contact.waiting_since:contact.latest_activity_at).replace(' ','T')+'+08:00'} data-tip={waitTime?'已等待 '+waitTime.label+' · 最近活动 '+contact.latest_activity_at.slice(0,16)+'（北京时间）':contact.latest_activity_at.slice(0,16)+'（北京时间）'}>{waitTime?.label??formatListTime(contact.latest_activity_at,now)}</time></div>
+      <div className="inbox-contact-rows ds-state-content">{!loading.visible&&list.data?.items.map(contact=>{const name=contact.participant_label.replace(/（资料未提供）$/u,''),waitTime=formatWaitingTime(contact.waiting_since,now,'duration'),groupCount=contact.source_badges.filter(badge=>badge.kind==='group').length,counts=[contact.source_badges.some(badge=>badge.kind==='direct')?'医小修私聊':null,groupCount>0?(contact.additional_source_count?'至少 ':'')+groupCount+' 个群':null].filter(Boolean).join(' · ');return <ConversationListItem name={contact.participant_label} personId={contact.contact_ref} key={contact.contact_ref} data-contact-ref={contact.contact_ref} className={contact.contact_ref===selectedContact?'is-selected':''}>
+        <Link to={'/conversations/'+(selectedContact===contact.contact_ref&&sessionId?sessionId:contact.anchor_session_id)+'?'+params.toString()} onClick={e=>{if(blocked)e.preventDefault();}} aria-current={contact.contact_ref===selectedContact?'page':undefined}><div className="inbox-contact-title"><span className="inbox-contact-identity"><strong data-tip={name}>{name}</strong>{contact.department_label?<span className="inbox-contact-department" data-tip={contact.department_label}>{contact.department_label}</span>:null}</span><time className={waitTime?'inbox-wait-time':undefined} data-wait-tone={waitTime?.tone} dateTime={(waitTime&&contact.waiting_since?contact.waiting_since:contact.latest_activity_at).replace(' ','T')+'+08:00'} data-tip={waitTime?'已等待 '+waitTime.label+' · 最近活动 '+contact.latest_activity_at.slice(0,16)+'（北京时间）':contact.latest_activity_at.slice(0,16)+'（北京时间）'}>{waitTime?.label??formatListTime(contact.latest_activity_at,now)}</time></div>
           <p className="inbox-contact-preview">{contact.last_item_preview?.visibility!=='EXTERNAL'&&contact.last_item_preview?'[内部] ':''}{contact.last_item_preview?.text??'暂无可展示的文字消息'}</p>
           <div className="inbox-contact-bottom"><StatusBadge tone={state==='ended'?'neutral':contact.assignment_summary.kind==='UNASSIGNED'?'warning':'brand'} data-tip={contact.assignment_summary.label}>{state==='ended'?contact.assignment_summary.label:contact.assignment_summary.kind==='UNASSIGNED'?'待接待':'团队接待中'}</StatusBadge><span className="inbox-status-separator" aria-hidden="true" hidden={!counts}>·</span><span className="inbox-source-badges" data-tip="群数来自本次可见来源；截断时显示下界">{counts}</span>{contact.has_delivery_exception?<span className="inbox-delivery-exception" data-tip="有投递待处理" aria-label="有投递待处理"><TriangleAlert aria-hidden="true"/></span>:null}{contact.unread_count?<span className="inbox-unread" aria-label={contact.unread_count+'条本人未读'}>{contact.unread_count>99?'99+':contact.unread_count}</span>:null}</div></Link>
         </ConversationListItem>;})}</div>

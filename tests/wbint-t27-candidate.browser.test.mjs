@@ -29,6 +29,12 @@ test('T27 explicitly enabled formal workspace reads an authorized candidate from
       assert.equal(await browser.evaluate('location.pathname'),'/workbench/app/incidents/candidates');
       assert.match(await browser.evaluate('document.querySelector(".workspace").innerText'),/当前加载|已加载/u);
       assert.equal(await browser.evaluate('document.documentElement.scrollWidth>innerWidth'),false);
+      assert.equal(await browser.evaluate(`(()=>{
+        const row=document.querySelector('.candidate-table [data-candidate-id]');
+        const link=row.querySelector('a'),status=row.querySelector('.ds-tag');
+        return link.clientWidth>0&&status.textContent==='待复核'
+          &&row.cells[0].clientWidth>row.cells[1].clientWidth*2;
+      })()`),true,'the symptom has priority over short status values');
       await capture();console.log('WEB01_BROWSER '+JSON.stringify({api:'REAL_LOOPBACK_HTTP_PG',incident_candidate_workspace:true,screenshots}));
     }catch(failure){error=failure;try{if(browser){await capture();await writeFile(join(directory,'failure.json'),JSON.stringify(await browser.evaluate('({text:document.body.innerText,url:location.href})')));console.log('T27_FAILURE_DIRECTORY '+directory);}}catch(diagnosticFailure){error=new AggregateError([error,diagnosticFailure],'BROWSER_FAILURE_DIAGNOSTICS');}}
     await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});},async()=>{await runtime.stop();assert.equal(runtime.server.listening,false);}],error);

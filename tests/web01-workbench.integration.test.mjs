@@ -101,6 +101,22 @@ test('WEB01 real HTTP: scope, duplicate review, natural-day completion range, ke
     assert.equal(new Set(fonts).size,99,'F1 all unicode-range shards remain separate local files');assert.equal(/url\(["']?data:font/iu.test(css),false);
     const font=fonts[0];assert.ok(font);assert.equal((await fetch(origin+font)).status,401,'font asset retains current workbench authentication');
     const fontResponse=await get(font);assert.equal(fontResponse.status,200);assert.equal(fontResponse.headers.get('content-type'),'font/woff2');assert.equal(Buffer.from(await fontResponse.arrayBuffer()).subarray(0,4).toString(),'wOF2');
+    const tag=fontResponse.headers.get('etag');
+    assert.match(tag,/^"[0-9a-f]{64}"$/u);
+    assert.equal(fontResponse.headers.get('cache-control'),'private, no-cache');
+    const conditional=(file,validator=tag)=>fetch(origin+file,{headers:{cookie:cookies[0],'if-none-match':validator}});
+    const repeated=await conditional(font);
+    assert.equal(repeated.status,304);
+    assert.equal(repeated.headers.get('etag'),tag);
+    assert.equal((await repeated.arrayBuffer()).byteLength,0);
+    assert.equal((await fetch(origin+font,{headers:{'if-none-match':tag}})).status,401,'font revalidation still requires an authorized session');
+    assert.equal((await conditional('/workbench/app/assets/unknown.woff2')).status,404);
+    assert.equal((await conditional(font,'"different"')).status,200);
+    for(const file of ['/workbench/app/',asset,stylesheets[0],logo]){
+      const response=await conditional(file);
+      assert.equal(response.status,200);
+      assert.equal(response.headers.get('cache-control'),'no-store');
+    }
     assert.equal((await get('/workbench/app/assets/unknown.woff2')).status,404,'unmanifested font stays rejected');
     assert.equal((await get('/workbench/app/assets/unknown.js')).status,404);
     assert.equal((await get('/workbench/app/src/main.tsx')).status,404);

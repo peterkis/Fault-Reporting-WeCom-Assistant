@@ -575,6 +575,28 @@ test('39C C1 owner truncation and C2 follow-ups in Chrome',{timeout:220000},t=>w
       const next='.detail-next:enabled:not([aria-disabled=true])';
       const previous='.detail-previous:enabled:not([aria-disabled=true])';
       const navigation=`.detail-dialog ${next},.detail-dialog:not(:has(${next})) ${previous}`;
+      await b.evaluate(`(()=>{
+        const nav=document.querySelector('.detail-dialog .detail-navigation');
+        const position=()=>nav.querySelector('.ds-detail-position').textContent.split('/').map(Number);
+        const samples=window.__detailNavFrames=[];
+        nav.addEventListener('click',event=>{
+          const button=event.target.closest('.detail-next,.detail-previous');
+          if(!button)return;
+          const [from,total]=position();
+          const expected=from+(button.matches('.detail-next')?1:-1);
+          requestAnimationFrame(()=>{
+            const [current]=position();
+            const atBoundary=expected===1||expected===total;
+            const expand=nav.querySelector('[aria-label="展开完整页面"]');
+            const samePage=expand.pathname===location.pathname&&new URL(expand.href).searchParams.get('detail')==='page';
+            const id=location.pathname.split('/').at(-1);
+            const card=[...document.querySelectorAll('.ticket-card[data-item-id]')].find(node=>node.dataset.itemId===id);
+            const title=card?.querySelector('h3')?.textContent.trim();
+            const sameTitle=!!title&&document.querySelector('.detail-dialog .ds-detail-body-live .ds-detail-hero h2')?.textContent.trim()===title;
+            samples.push({from,expected,current,atBoundary,disabled:button.disabled,samePage,sameTitle});
+          });
+        },true);
+      })()`);
 
       for(let i=0;i<10;i++){
         const currentPath=String(await b.evaluate('location.pathname'));
@@ -588,8 +610,37 @@ test('39C C1 owner truncation and C2 follow-ups in Chrome',{timeout:220000},t=>w
         visited.add(String(await b.evaluate('location.pathname')));
       }
       assert.ok(visited.size>=2,'Next/Previous switches must navigate across multiple search items');
+      await b.waitFor('window.__detailNavFrames.length===10');
+      const frames=await b.evaluate('window.__detailNavFrames') as {from:number;expected:number;current:number;atBoundary:boolean;disabled:boolean;samePage:boolean;sameTitle:boolean}[];
+      for(const frame of frames){
+        assert.equal(frame.current,frame.expected,'cursor should move by the next paint from '+frame.from);
+        assert.equal(frame.samePage,true,'expanding immediately must open the newly requested item');
+        assert.equal(frame.sameTitle,true,'the visible title and toolbar must refer to the same ticket on the next paint');
+        if(frame.atBoundary)assert.equal(frame.disabled,true,'further navigation must stop on the same frame');
+      }
       const after=Number(await b.evaluate('window.__hoverBridgeProbe.comparisons'));
       assert.equal(after,before,'hover-bridge element comparisons must stay constant across 10 Next/Previous switches');
+      // Fix the timing of the reversal. A second input can arrive before the
+      // first route transition mounts its body, leaving the original item live.
+      if(await b.evaluate(`Boolean(document.querySelector(${JSON.stringify(next)}))`)){
+        await clickWorkbenchControl(b,next);
+      }
+      await wait('C2.1 reach end of results',{detailReady,atEnd:"document.querySelector('.detail-next').disabled&&!document.querySelector('.detail-previous').disabled"});
+      const endPath=String(await b.evaluate('location.pathname'));
+      const intermediate=await b.evaluate(`(async()=>{
+        const back=document.querySelector('.detail-previous'),forward=document.querySelector('.detail-next');
+        back.focus({preventScroll:true});back.click();
+        await Promise.resolve();
+        if(forward.disabled)await new Promise(resolve=>requestAnimationFrame(resolve));
+        const middle=location.pathname;
+        forward.focus({preventScroll:true});forward.click();
+        return middle;
+      })()`);
+      assert.notEqual(intermediate,endPath,'the first activation must have moved back');
+      await wait('C2.1 rapid reversal restores drawer focus',{
+        pathRestored:`location.pathname===${JSON.stringify(endPath)}`,
+        titleFocused:"document.activeElement===document.querySelector('.detail-dialog .ds-detail-body-live #detail-title')",
+      });
       await escape(b);
       await b.waitFor("!document.querySelector('.detail-dialog')");
     });

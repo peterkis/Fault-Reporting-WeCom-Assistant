@@ -5,7 +5,7 @@ import type {ReactNode,RefObject} from 'react';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {createPortal} from 'react-dom';
 import {TicketSelfHandling} from '../ticket-handling/TicketSelfHandling';
-import {CircleX,Copy,Ellipsis,Star,UserRound} from 'lucide-react';
+import {CircleHelp,CircleX,ClipboardCheck,Copy,Ellipsis,Play,RotateCcw,Star,UserRound,X} from 'lucide-react';
 import {Kbd,ShortcutTooltip} from '../../design/components/Kbd/Kbd';
 import {AnchoredPopover} from '../../design/components/Popover/AnchoredPopover';
 import {usePopoverPresence} from '../../design/components/Popover/usePopoverPresence';
@@ -191,8 +191,8 @@ export function BoardActions({principal,blocked,selectionKey,onOpen,onClaimBlock
   const open=async(intent:WorkbenchBoardActionIntent)=>{
     if(!enabled||blocked||claimBlocked||request.current)return;
     const plan=planBoardAction(intent);
-    if(plan.state==='NO_CHANGE'){setMessage('列内顺序由官方查询决定，未保存手工排序。');return;}
-    if(plan.state==='UNAVAILABLE'){setMessage('此落点不能执行合法业务动作，当前位置未作本地变更。');return;}
+    if(plan.state==='NO_CHANGE'){setMessage('同一列按当前排序显示，不能手动调整顺序。');return;}
+    if(plan.state==='UNAVAILABLE'){setMessage(unavailableMove(intent));return;}
     const controller=new AbortController(),token=++generation.current,currentRead=captureWorkbenchRead(controller.signal);request.current=controller;setChecking(true);setMessage('正在加载…');
     const current=()=>{if(controller.signal.aborted||generation.current!==token)return false;try{currentRead();return true;}catch{return false;}};
     let sessionRead=true;
@@ -201,9 +201,9 @@ export function BoardActions({principal,blocked,selectionKey,onOpen,onClaimBlock
       sessionRead=false;
       client.setQueryData(['session'],fresh);
       if(fresh.principal_id!==principal.principal_id)throw new ApiError(401,'AUTHORIZATION_REJECTED');
-      if(!fresh.board_actions_enabled){setMessage('拖动入口已关闭；原表单、输入及未确认操作继续保留。');return;}
+      if(!fresh.board_actions_enabled){setMessage('看板移动已停用，表单、输入和待核对的操作均已保留。');return;}
       const detail=await api.detail(intent.kind,intent.id,null,controller.signal);if(!current())return;
-      if(detail.item.column!==intent.source_column){setMessage('事项的当前状态已变化，请按官方查询重新选择操作。');return;}
+      if(detail.item.column!==intent.source_column){setMessage('事项状态已变化，请刷新后重新选择。');return;}
       let selector='';
       const needsReview=plan.action==='REVIEW_RESOLVE_AND_START'||plan.action==='SELF_HANDLE'&&detail.review_refs?.some(ref=>ref.status==='PENDING');
       if(needsReview){
@@ -226,14 +226,14 @@ export function BoardActions({principal,blocked,selectionKey,onOpen,onClaimBlock
         }else if(fresh.ticket_reopen_rounds_enabled&&ticket.allowed_actions.includes('reopen'))selector='.ticket-reopen';
         if(!selector)throw new ApiError(409,'NO_CURRENT_ACTION');
       }
-      if(current()){setMessage('已打开原合法表单；明确提交并读取官方结果前，不移动事项。');onOpen({intent,selector});}
+      if(current()){setMessage('请在详情中确认并提交。');onOpen({intent,selector});}
     }catch(error){
       if(!current())return;
       if(error instanceof ApiError){
         if(error.status===401||sessionRead&&[403,404].includes(error.status))await clearSessionAuthorization(client,principal.principal_id,error.status===401?401:error.status===403?403:undefined,'revoked');
         else if(!sessionRead&&[403,404].includes(error.status))await clearItemAuthorization(client,principal.principal_id,intent.kind,intent.id,error);
       }
-      if(current())setMessage(error instanceof ApiError&&error.status===409?'当前没有适用此落点的合法动作，请读取当前事实后重新选择。':errorMessage(error));
+      if(current())setMessage(error instanceof ApiError&&error.status===409?'当前无法这样处理，请打开详情查看可用操作。':errorMessage(error));
     }
     finally{if(request.current===controller){request.current=null;setChecking(false);}}
   };
@@ -311,7 +311,7 @@ export function BoardActions({principal,blocked,selectionKey,onOpen,onClaimBlock
         const source=event.operation.source,targetObj=event.operation.target;
         if(event.canceled){
           if(source)announce(`Dragging was cancelled. Draggable item ${String(source.id)} was dropped.`);
-          setMessage('已取消拖动，未提交业务操作。');
+          setMessage('已取消拖动，未提交。');
           if(focus.current?.isConnected)focus.current.focus();
           return;
         }
@@ -319,7 +319,7 @@ export function BoardActions({principal,blocked,selectionKey,onOpen,onClaimBlock
           announce(targetObj?`Draggable item ${String(source.id)} was dropped over droppable target ${String(targetObj.id)}`:`Draggable item ${String(source.id)} was dropped.`);
         }
         const target=targetObj?.id;
-        if(!original||!boardColumns.some(column=>column===target)){setMessage('请使用合法业务列；当前位置未作本地变更。');return;}
+        if(!original||!boardColumns.some(column=>column===target)){setMessage('请拖到看板中的目标列，本次没有移动。');return;}
         const intent=readBoardIntent({kind:original.kind,id:original.id,source_column:original.column,target_column:target});if(intent)void open(intent);
       }}>{children}</DragDropProvider>
     {enabled?<><div id={instructionsId} hidden>{DRAG_INSTRUCTIONS_TEXT}</div><div ref={liveRegion} className="sr-only" role="status" aria-live="polite" aria-atomic="true"/></>:null}
@@ -418,6 +418,29 @@ function focusMenuItem(menuEl:HTMLElement|null,itemEl:HTMLButtonElement|undefine
   }
 }
 
+// A menu item describes the next form, never permission to execute it. The
+// existing read after activation still determines which form is available.
+function moveOption(item:WorkbenchCard,target:BoardColumn){
+  const intent={kind:item.kind,id:item.id,source_column:item.column,target_column:target};
+  const plan=planBoardAction(intent);
+  if(plan.state==='OPEN_EXISTING_FORM'&&item.closure?.kind!=='DISMISSED'){
+    switch(plan.action){
+      case 'STAFF_COMPLETE':return {label:'登记完工…',Icon:ClipboardCheck};
+      case 'STAFF_REOPEN':return {label:'重开工单…',Icon:RotateCcw};
+      case 'SELF_HANDLE':return {label:'开始处理…',Icon:Play};
+      case 'REVIEW_RESOLVE_AND_START':return {label:'复核并开始处理…',Icon:Play};
+    }
+  }
+  const label=target==='handled'?'如何完成处理？':target==='active'?'如何继续处理？':'如何退回待受理？';
+  return {label,Icon:CircleHelp};
+}
+
+function unavailableMove(intent:WorkbenchBoardActionIntent){
+  if(intent.source_column==='pending')return '待受理的事项不能直接完工。请先复核或开始处理。';
+  if(intent.source_column==='active')return '看板不能直接退回待受理，请在详情中查看退回或转交选项。';
+  return '请在详情中查看可用操作。已完成工单先重开，已关闭事项先恢复。';
+}
+
 function BoardCardOptionsMenu({open,presenceAttributes,anchorRef,principal,item,blocked,focusFirstOnOpen,openColumn,onClose}:{open:boolean;presenceAttributes:Record<string,unknown>;anchorRef:RefObject<HTMLButtonElement|null>;principal:Principal;item:WorkbenchCard;blocked:boolean;focusFirstOnOpen:boolean;openColumn:(intent:WorkbenchBoardActionIntent)=>void;onClose:(restoreFocus:boolean)=>void}){
   const container=useRef<HTMLDivElement|null>(null);
   const opt=useItemOptimisticState(principal.principal_id,item.kind,item.id,item.intake_id);
@@ -500,14 +523,21 @@ function BoardCardOptionsMenu({open,presenceAttributes,anchorRef,principal,item,
     else if(event.key==='End')nextIndex=items.length-1;
     focusMenuItem(container.current,items[nextIndex]);
   };
-  return <AnchoredPopover open={open} present={true} presenceAttributes={presenceAttributes} anchorRef={anchorRef} popoverRef={container} align="end" portal={false} onAnchorHidden={()=>onClose(false)} className="board-action-options" role="menu" ariaLabel={item.number+' 的快捷操作与业务列'} onKeyDown={handleMenuKeyDown}>
+  return <AnchoredPopover open={open} present={true} presenceAttributes={presenceAttributes} anchorRef={anchorRef} popoverRef={container} align="end" portal={false} onAnchorHidden={()=>onClose(false)} className="board-action-options" role="menu" ariaLabel={item.number+' 的快捷操作'} onKeyDown={handleMenuKeyDown}>
     <HButton type="button" role="menuitem" tone="ghost" data-action="board-copy-number" aria-keyshortcuts={ariaKeyshortcuts('copy-number')} onPress={()=>{onClose(true);void copyItemNumber(item.number);}}><Copy aria-hidden="true"/><span>复制编号</span><Kbd keys={shortcutKeys('copy-number')} className="board-menu-kbd"/></HButton>
     {followShown?<HButton type="button" role="menuitem" tone="ghost" data-action="board-toggle-follow" aria-keyshortcuts={ariaKeyshortcuts('follow')} isDisabled={followDisabled} onPress={()=>{onClose(true);bridge?.triggerBoardFollow(item,{requireKeyboardTarget:false});}}><Star aria-hidden="true"/><span>{following?'取消关注':'关注'}</span><Kbd keys={shortcutKeys('follow')} disabled={followDisabled} className="board-menu-kbd"/></HButton>:null}
     {transferShown?<HButton type="button" role="menuitem" tone="ghost" data-action="board-transfer" aria-keyshortcuts={ariaKeyshortcuts('transfer')} isDisabled={transferDisabled} onPress={()=>{onClose(true);bridge?.triggerBoardTransfer(item);}}><UserRound aria-hidden="true"/><span>转交…</span><Kbd keys={shortcutKeys('transfer')} disabled={transferDisabled} className="board-menu-kbd"/></HButton>:null}
     {closeShown?<><div className="board-menu-divider" role="separator"/><HButton type="button" role="menuitem" tone="ghost" className="board-menu-danger" data-action="board-close-item" aria-keyshortcuts={ariaKeyshortcuts('close')} isDisabled={closeDisabled} onPress={()=>{onClose(true);bridge?.openCloseDialog(item);}}><CircleX aria-hidden="true"/><span>关闭事项…</span><Kbd keys={shortcutKeys('close')} disabled={closeDisabled} className="board-menu-kbd"/></HButton></>:null}
     <div className="board-menu-divider" role="separator"/>
-    {boardColumns.filter(target=>target!==item.column).map(target=><HButton key={target} type="button" role="menuitem" tone="ghost" className="board-menu-secondary" isDisabled={!open||blocked} data-board-action-target={open?target:undefined} onClick={()=>{onClose(true);openColumn({kind:item.kind,id:item.id,source_column:item.column,target_column:target});}}>移至{boardColumnNames[target]}：打开合法表单</HButton>)}
-    <HButton type="button" role="menuitem" tone="ghost" className="board-menu-secondary" onClick={()=>{onClose(true);}}>取消</HButton>
+    {boardColumns.filter(target=>target!==item.column).map(target=>{
+      const {label,Icon}=moveOption(item,target);
+      return <HButton key={target} type="button" role="menuitem" tone="ghost" className={Icon===CircleHelp?'board-menu-secondary':undefined}
+        isDisabled={!open||blocked} data-board-action-target={open?target:undefined}
+        onClick={()=>{onClose(true);openColumn({kind:item.kind,id:item.id,source_column:item.column,target_column:target});}}>
+        <Icon aria-hidden="true"/><span>{label}</span>
+      </HButton>;
+    })}
+    <HButton type="button" role="menuitem" tone="ghost" className="board-menu-secondary" onClick={()=>{onClose(true);}}><X aria-hidden="true"/>取消</HButton>
   </AnchoredPopover>;
 }
 export function BoardDropColumn({column,children}:{column:BoardColumn;children:ReactNode}){
@@ -518,14 +548,39 @@ function EnabledBoardDropColumn({column,children}:{column:BoardColumn;children:R
   const context=useContext(BoardActionsContext),{ref,isDropTarget}=useDroppable({id:column,disabled:context.blocked});
   return <div ref={ref} data-board-drop-column={column} className={'board-drop-column'+(isDropTarget?' is-drop-target':'')}>{children}</div>;
 }
+const formTitles:Record<string,string>={
+  '.ticket-self-handling':'领取并开始处理',
+  '.ticket-conversation-handling':'领取并确认沟通责任',
+  '.ticket-takeover':'接管并开始处理',
+  '.ticket-completion':'登记完工',
+  '.ticket-takeover-completion':'接管并完工',
+  '.ticket-reopen':'重开工单',
+  '[data-review-workspace]':'复核并开始处理',
+};
+
 /** Cancel closes only this presentation intent; the existing form/controller stays mounted. */
 export function BoardActionNotice({intent,selector,currentColumn,onCancel}:{intent:WorkbenchBoardActionIntent;selector:string;currentColumn:BoardColumn|undefined;onCancel:()=>void}){
   const container=useRef<HTMLElement|null>(null);
   const currentTarget=currentColumn===intent.target_column;
+  const focusForm=()=>{
+    const root=container.current?.closest('.detail-dialog,.detail-page');
+    const form=root?.querySelector<HTMLElement>(selector);
+    const field=form&&!currentTarget?[...form.querySelectorAll<HTMLElement>('textarea:enabled,input:not([type=hidden]):enabled,[data-slot=select-trigger]:enabled')]
+      .find(node=>node.checkVisibility()&&node.getAttribute('aria-disabled')!=='true'):null;
+    const target=field??(form?.checkVisibility()?form:root?.querySelector<HTMLElement>('#detail-title'));
+    if(!target)return;
+    if(target===form)target.tabIndex=-1;
+    target.scrollIntoView({block:field?'center':'nearest',inline:'nearest'});
+    target.focus({preventScroll:true});
+  };
   return <section ref={container} className="board-action-notice" data-board-intent-panel>
-    <h3>{currentTarget?'官方已显示：'+boardColumnNames[intent.target_column]:'移至'+boardColumnNames[intent.target_column]+'：请完成合法表单'}</h3>
-    <p>{currentTarget?'事项已在这一列（可能由同事完成）。这不代表你的操作已提交；如果你提交过，请以下方表单中的结果为准。':'拖动本身不提交操作。取消此入口会保留本页输入；结果未知或冲突时，沿原操作核对并以官方查询显示真实位置。'}</p>
-    <HButton type="button" data-action="focus-board-action-form" onClick={()=>{const root=container.current?.closest('.detail-dialog,.detail-page'),form=root?.querySelector<HTMLElement>(selector);if(form){form.tabIndex=-1;form.scrollIntoView({block:'nearest',behavior:'auto'});form.focus({preventScroll:true});}}} tone="secondary">{currentTarget?'查看下方表单':'继续填写原表单'}</HButton>
-    <HButton type="button" data-action="cancel-board-move" onClick={onCancel} tone="secondary">取消移动，保留本页输入</HButton>
+    <div className="board-action-copy">
+      <h3>{currentTarget?'当前在「'+boardColumnNames[intent.target_column]+'」':formTitles[selector]??'填写表单'}</h3>
+      <p>{currentTarget?'事项也可能由同事移动，请在下方核对提交结果。':'打开表单不会提交。取消移动会保留本页输入。'}</p>
+    </div>
+    <div className="board-action-links">
+      <HButton type="button" data-action="focus-board-action-form" onClick={focusForm} tone="secondary" size="sm">{currentTarget?'查看结果':'定位表单'}</HButton>
+      <HButton type="button" data-action="cancel-board-move" onClick={onCancel} tone="ghost" size="sm">{currentTarget?'收起提示':'取消移动'}</HButton>
+    </div>
   </section>;
 }

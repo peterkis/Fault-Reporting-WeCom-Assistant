@@ -86,3 +86,122 @@ test('Card 34B detail drawer: chain in the timeline, no empty unassign block, co
   await close(browser,error);
  }
 }));
+
+test('Opening a ticket keeps its properties and tabs in place while a terminal review and waiting drafts settle',{timeout:180_000},()=>withT43Fixture(async f=>{
+ const report=await f.manualReport('住院部三楼网络掉线');
+ assert.ok(report.reviewId);
+ const ticket=await start(f,report),id=text(ticket.id);
+ let browser:Browser|undefined,error:unknown;
+ try{
+  browser=await launch(f);const b=browser;
+  const selector='.ticket-card[data-item-id="'+id+'"] a.card-open';
+  await b.waitFor('Boolean(document.querySelector('+JSON.stringify(selector)+'))&&document.fonts.status==="loaded"');
+  // Keep the real review read in flight without manufacturing a response or changing its authorization.
+  await b.evaluate(`(()=>{
+    const request=window.fetch.bind(window),gate=new Promise(resolve=>{window.__releaseReview=resolve;});
+    window.__reviewPending=false;
+    window.fetch=async(input,init)=>{
+      const path=new URL(input instanceof Request?input.url:String(input),location.href).pathname;
+      const response=await request(input,init);
+      if(path===${JSON.stringify('/api/manual-reviews/'+report.reviewId)}&&response.ok){
+        window.__reviewPending=true;
+        await gate;
+      }
+      return response;
+    };
+    window.__detailSamples=[];
+    const sample=()=>{
+      const body=document.querySelector('.ds-detail-view .detail-body');
+      const props=body?.querySelector('.detail-properties'),tabs=body?.querySelector('.ds-detail-tabs');
+      if(props&&tabs){
+        const top=node=>node.getBoundingClientRect().top-body.getBoundingClientRect().top+body.scrollTop;
+        window.__detailSamples.push([top(props),top(tabs)]);
+      }
+      if(window.__detailSamples)window.__sampleFrame=requestAnimationFrame(sample);
+    };
+    sample();
+  })()`);
+  await clickWorkbenchControl(b,selector);
+  await b.waitFor("window.__reviewPending&&window.__detailSamples.length>=2");
+  await b.evaluate('window.__releaseReview()');
+  await b.waitFor("Boolean(document.querySelector('[data-review-workspace] [data-review-materials]'))&&document.querySelectorAll('.ticket-waiting-actions[data-routine-draft=true]').length===2");
+  await waitForAnimationsSettled(b);
+  const samples=await b.evaluate('cancelAnimationFrame(window.__sampleFrame);window.__detailSamples') as [number,number][];
+  for(const index of [0,1] as const){
+    const positions=samples.map(row=>row[index]);
+    assert.ok(Math.max(...positions)-Math.min(...positions)<=1,'anchored '+(index?'tabs':'properties')+' '+JSON.stringify([...new Set(positions)]));
+  }
+  assert.equal(await b.evaluate("document.querySelector('[data-action=toggle-review-history]')?.getAttribute('aria-expanded')"),'false');
+  await clickWorkbenchControl(b,'[data-action=toggle-review-history]');
+  await b.waitFor("document.querySelector('[data-review-manual-report]')?.checkVisibility()===true");
+  assert.equal(await b.evaluate("document.querySelector('[data-review-materials]').innerText.includes('住院部三楼网络掉线')"),true);
+  await clickWorkbenchControl(b,'[data-action=toggle-review-history]');
+  await b.waitFor("document.querySelector('[data-review-manual-report]')?.checkVisibility()===false");
+  assert.equal(await b.evaluate('document.activeElement?.dataset.action'),'toggle-review-history');
+ }catch(caught){error=caught;}
+ finally{await close(browser,error);}
+}));
+
+// Hold the board refresh so a denied card is still a possible navigation target.
+// Neither switching nor an in-flight retry may expose its retained projection.
+for(const status of [403,404] as const)test('Detail excludes a retained board summary after '+status+' until a fresh read succeeds',{timeout:120_000},()=>withT43Fixture(async f=>{
+ await start(f,await f.manualReport('受控测试甲区打印任务'));
+ await start(f,await f.manualReport('受控测试乙区耗材问题'));
+ let browser:Browser|undefined,error:unknown;
+ try{
+  browser=await launch(f);const b=browser;
+  const cards='.board-column.active .ticket-card[data-kind=ticket]';
+  await b.waitFor('document.querySelectorAll('+JSON.stringify(cards)+').length===2');
+  const [first,second]=await b.evaluate(`[...document.querySelectorAll('${cards}')].map(node=>({
+    id:node.dataset.itemId,title:node.querySelector('h3').textContent.trim(),number:node.querySelector('.card-top>span:first-child').textContent.trim()
+  }))`) as {id:string;title:string;number:string}[];
+  assert.ok(first&&second&&second.number&&second.title&&first.title!==second.title);
+  await b.evaluate(`(()=>{
+    const request=window.fetch.bind(window),status=${status};
+    const state=window.__readFence={denied:false,retry:false,waiting:false,released:false};
+    const held=new Promise(resolve=>{state.release=()=>{state.released=true;resolve()};});
+    window.fetch=async(input,init)=>{
+      const path=new URL(input instanceof Request?input.url:String(input),location.href).pathname;
+      if(path==='/api/workbench/board'&&state.denied)await held;
+      if(path===${JSON.stringify('/api/workbench/items/ticket/'+second.id)}){
+        if(!state.retry){
+          state.denied=true;
+          return new Response(JSON.stringify({error:{code:status===403?'AUTHORIZATION_REJECTED':'NOT_FOUND'}}),{status,headers:{'content-type':'application/json'}});
+        }
+        state.waiting=true;await held;
+      }
+      return request(input,init);
+    };
+  })()`);
+  await clickWorkbenchControl(b,'.ticket-card[data-item-id="'+second.id+'"] a.card-open');
+  await b.waitFor('window.__readFence.denied&&document.querySelector(".detail-dialog")?.innerText.includes("详情没有打开")');
+  await waitForAnimationsSettled(b,'.detail-dialog');
+  assert.equal(await b.evaluate(`Boolean(document.querySelector('.ticket-card[data-item-id="${second.id}"]'))`),true);
+  assert.equal(await b.evaluate(`document.querySelector('.detail-breadcrumb')?.textContent.includes(${JSON.stringify(second.number)})`),false);
+  assert.equal(await b.evaluate("!!document.querySelector('.ds-copy-number:enabled')"),false);
+  await clickWorkbenchControl(b,'.detail-previous');
+  await b.waitFor(`location.pathname.endsWith('/${first.id}')&&document.querySelector('.ds-detail-body-live .ds-detail-view #detail-title')?.textContent===${JSON.stringify(first.title)}`);
+  await waitForAnimationsSettled(b,'.detail-dialog');
+  await b.evaluate(`(()=>{
+    const state=window.__readFence,item=${JSON.stringify(second)};
+    state.retry=true;state.frames=0;state.exposed=false;
+    const sample=()=>{
+      if(state.released)return;
+      if(location.pathname.endsWith('/'+item.id)){
+        state.frames++;
+        if(document.querySelector('.ds-detail-body-live')?.innerText.includes(item.title)
+          ||document.querySelector('.detail-breadcrumb')?.textContent.includes(item.number)
+          ||document.querySelector('.detail-breadcrumb .ds-copy-number:enabled,.ds-detail-body-live .ds-next-step'))state.exposed=true;
+      }
+      requestAnimationFrame(sample);
+    };
+    sample();
+  })()`);
+  await clickWorkbenchControl(b,'.detail-next');
+  await b.waitFor('window.__readFence.waiting&&window.__readFence.frames>8');
+  assert.equal(await b.evaluate('window.__readFence.exposed'),false);
+  await b.evaluate('window.__readFence.release()');
+  await b.waitFor(`document.querySelector('.ds-detail-body-live .ds-detail-view #detail-title')?.textContent===${JSON.stringify(second.title)}`);
+ }catch(caught){error=caught;}
+ finally{await close(browser,error);}
+}));

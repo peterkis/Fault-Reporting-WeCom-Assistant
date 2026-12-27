@@ -1,6 +1,6 @@
 import type {WorkbenchBoardActionIntent,WorkbenchBoardActionResolution,WorkbenchBoardColumn} from '../../../../contracts/workbench_board_action_intent_contracts.js';
 
-export const boardColumnNames:Record<WorkbenchBoardColumn,string>={pending:'待受理',active:'处理中',handled:'已关闭'};
+export const boardColumnNames:Record<WorkbenchBoardColumn,string>={pending:'待受理',active:'处理中',handled:'已处理'};
 export const boardColumns:readonly WorkbenchBoardColumn[]=['pending','active','handled'];
 export function readBoardIntent(value:unknown):WorkbenchBoardActionIntent|null {
   if(!value||typeof value!=='object'||Array.isArray(value))return null;

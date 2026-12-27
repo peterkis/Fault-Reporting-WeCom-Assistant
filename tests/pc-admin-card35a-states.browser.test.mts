@@ -228,8 +228,11 @@ test('Card 35A A4.1-5,8: controllable 80/400/9000ms reads, zero-shift headers, r
   }
   await navigate({detailDelay:9000});await b.waitFor(loaded);await clickWorkbenchControl(b,'.ticket-card[data-item-id="'+own.ticket.id+'"] a.card-open');await b.waitFor("Boolean(document.querySelector('.ds-detail-skeleton'))");
   assert.equal(await b.evaluate("document.querySelector('.detail-breadcrumb')?.textContent.includes('读取中')"),false,'clicked number is immediate');assert.equal(await b.evaluate("document.querySelector('.ds-detail-skeleton h2')?.textContent.includes('（合成）')"),true,'clicked title is immediate');
-  const toolbar=await box(b,'.detail-navigation'),hero=await box(b,'.ds-detail-skeleton .ds-detail-hero');screenshots.push(await shot(b,directory,'drawer-loading.png'));
+  const toolbar=await box(b,'.detail-navigation'),hero=await box(b,'.ds-detail-skeleton .ds-detail-hero'),title=await box(b,'.ds-detail-skeleton h2'),nextButton=await box(b,'.detail-next');screenshots.push(await shot(b,directory,'drawer-loading.png'));
   await b.waitFor("Boolean(document.querySelector('.ds-detail-view'))&&!document.querySelector('[data-skeleton]')");sameBox(toolbar,await box(b,'.detail-navigation'),'detail toolbar');assert.ok(Math.abs(hero.y-(await box(b,'.ds-detail-view .ds-detail-hero')).y)<=1,'drawer first block top');
+  const loadedTitle=await box(b,'.ds-detail-view #detail-title');
+  assert.ok(Math.abs(title.x-loadedTitle.x)<=1&&Math.abs(title.y-loadedTitle.y)<=1,'the clicked title keeps its baseline and leading edge');
+  sameBox(nextButton,await box(b,'.detail-next'),'the next trigger keeps its hit target while toolbar actions load');
   // No empty standalone sections in a fresh synthetic ticket.
   assert.equal(await b.evaluate("Boolean(document.querySelector('.ds-detail-view .ds-empty-state'))"),false,'empty drawer sections are absent');
   await b.evaluate("window.__card35a.detailDelay=500");await b.evaluate("document.querySelector('.detail-next')?.click()");await b.waitFor("!document.querySelector('.ds-detail-skeleton')");
@@ -517,7 +520,12 @@ test('Card 35A backoff hints invalidate an open search through recovery without 
     if(url.pathname==='/api/workbench/search')window.__searchReads++;
     if(init?.method==='POST'&&url.pathname.startsWith('/api/tickets/'))window.__businessPosts++;
     if(url.pathname==='/api/lifecycle/bootstrap'){window.__coreReads.push({at:performance.now(),failed:window.__failCore});if(window.__failCore)throw new TypeError('35A synthetic read failure');}
-    const response=await real(input,init);if(window.__emptySearch&&url.pathname==='/api/workbench/search'&&response.ok){const body=await response.json();return Response.json({...body,items:[],next_cursor:null});}return response;
+    const response=await real(input,init);
+    if(url.pathname==='/api/workbench/search'&&response.ok){
+     if(window.__holdSearch){window.__holdSearch=false;await new Promise(resolve=>{window.__releaseSearch=resolve;});}
+     if(window.__emptySearch){const body=await response.json();return Response.json({...body,items:[],next_cursor:null});}
+    }
+    return response;
    };
   })()`});
   await b.command('Page.navigate',{url:f.origin+'/workbench/app/?range=all'});
@@ -542,6 +550,20 @@ test('Card 35A backoff hints invalidate an open search through recovery without 
   await clickWorkbenchControl(b,'[data-search-refresh-required] button');
   await b.waitFor("!document.querySelector('[data-search-refresh-required],[data-search-state=error]')&&document.querySelectorAll('.ticket-card[data-item-id]').length>3&&!document.querySelector('[data-skeleton]')");
   assert.equal(await b.evaluate('window.__searchReads'),Number(searchReads)+1,'only the explicit user refresh restarts search');assert.equal(await b.evaluate('window.__businessPosts'),0);assert.equal(await b.evaluate('window.__backoffStreams.length'),1);
+  // A single hint during a pending search must stand on its own. A second hint
+  // could otherwise mask the cancelled request overwriting the refresh notice.
+  await b.evaluate('window.__holdSearch=true');
+  await clickWorkbenchControl(b,'.ds-board-page-header button[aria-label="刷新"]');
+  await b.waitFor("typeof window.__releaseSearch==='function'");
+  await b.evaluate(`window.__backoffStreams.at(-1).dispatchEvent(new MessageEvent('ticket.updated',{data:${JSON.stringify(data)}}))`);
+  await b.waitFor("Boolean(document.querySelector('[data-search-state=refresh-required],[data-search-state=error]'))");
+  await b.evaluate('window.__releaseSearch();new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+  assert.equal(await b.evaluate(notice),true,'a cancelled search is an update notice, not a failed read');
+  assert.equal(await b.evaluate("document.querySelectorAll('[data-search-state=error],.ticket-card[data-item-id]').length"),0,'late results stay hidden');
+  assert.equal(await b.evaluate('window.__searchReads'),Number(searchReads)+2,'no automatic restart after cancellation');
+  await clickWorkbenchControl(b,'[data-search-refresh-required] button');
+  await b.waitFor("!document.querySelector('[data-search-state]')&&document.querySelectorAll('.ticket-card[data-item-id]').length>3&&!document.querySelector('[data-skeleton]')");
+  assert.equal(await b.evaluate('window.__searchReads'),Number(searchReads)+3,'one explicit refresh restores the results');
   await b.evaluate("window.__emptySearch=true;history.pushState(history.state,'','?search=1&view=list&range=custom&scope=related&handled_from=2026-11-18&handled_to=2026-11-18&q='+encodeURIComponent('35A 空态（合成）'));dispatchEvent(new PopStateEvent('popstate',{state:history.state}))");
   const emptyReady="Boolean(document.querySelector('[data-search-state=empty]'))&&document.querySelectorAll('.board,.ds-work-table,.ds-list-empty').length===0&&!document.querySelector('[data-skeleton]')";
   await b.waitFor(emptyReady);assert.equal(await b.evaluate("document.querySelector('[data-search-state=empty] h2')?.textContent"),'当前没有符合这些条件的可见事项。');

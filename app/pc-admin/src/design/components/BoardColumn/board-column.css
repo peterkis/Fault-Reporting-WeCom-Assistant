@@ -15,7 +15,7 @@
 .ds-board-group+.ds-board-group {margin-top: var(--space-3);}
 .ds-board-group .ds-board-group-trigger {display: flex; align-items: center; justify-content: flex-start; gap: var(--space-1-5); width: 100%; min-height: var(--control-h-sm); padding: var(--space-1) var(--space-1) var(--space-2); background: transparent; border: 0; border-radius: var(--radius-sm); color: var(--text-secondary); font-size: var(--fs-xs); line-height: var(--lh-xs); font-weight: var(--fw-medium);}
 .ds-board-group-count {font-variant-numeric:var(--font-numeric-variant);}
-.ds-board-group-note {margin-left:auto;color:var(--text-tertiary);font-weight:var(--fw-regular);white-space:nowrap;}
+.ds-board-group-note {margin-left:auto;color:var(--text-secondary);font-weight:var(--fw-regular);white-space:nowrap;}
 .ds-board-column.handled .ds-completed-drop-zone {min-height:var(--space-10);}
 .ds-board-group>.disclosure__content {margin-inline: calc(-1 * var(--card-ring-room));}
 .ds-board-group [data-slot=disclosure-body] {padding: 0 var(--card-ring-room);}

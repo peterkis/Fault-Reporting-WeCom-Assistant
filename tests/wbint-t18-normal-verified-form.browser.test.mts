@@ -133,6 +133,44 @@ test('the actual production form explicitly selects an authorized reporter and a
       await browser.waitFor("globalThis.__t18NormalRequests.some(row=>row.method==='GET'&&row.path==='/api/workbench/reporter-candidates'&&row.status===200)&&[...document.querySelectorAll('[role=option]')].some(row=>row.textContent.includes('合成成员甲')&&row.textContent.includes('合成门诊'))");
       assert.ok(searchCalls>=1,'configured Directory public Port sees real authenticated current principal');stage='AUTHORIZED_CANDIDATE_VISIBLE';
       assert.equal(await browser.evaluate("globalThis.__t18NormalRequests.filter(row=>row.method==='POST'&&row.path==='/api/workbench/reports').length"),0,'search cannot silently admit or choose a reporter');
+      const nameField='document.querySelector("[aria-label=报修人姓名]")';
+      const keyboard=browser;
+      const key=async(key:string,code:number)=>{
+        for(const type of ['keyDown','keyUp'])await keyboard.command('Input.dispatchKeyEvent',{type,key,code:key,windowsVirtualKeyCode:code});
+      };
+      await keyboard.evaluate(nameField+'.focus()');
+      await key('ArrowDown',40);
+      await keyboard.waitFor(`document.getElementById(${nameField}.getAttribute('aria-activedescendant'))?.innerText.includes('合成成员甲')`);
+      assert.equal(await keyboard.evaluate('Boolean(document.querySelector("[data-selected-reporter]"))'),false);
+      await key('Escape',27);
+      await keyboard.waitFor(nameField+'.getAttribute("aria-expanded")==="false"');
+      await key('ArrowDown',40);
+      await key('Tab',9);
+      await keyboard.waitFor('document.activeElement.ariaLabel==="联系方式"');
+      assert.equal(await keyboard.evaluate('Boolean(document.querySelector("[data-selected-reporter]"))'),false);
+      // Once the other required fields are valid, a repeated Enter could
+      // otherwise submit the report as soon as selection removes the list.
+      for(const [label,text] of [['故障描述','合成现场代录：打印机情况不明'],['故障位置','合成门诊']] as const){
+        await keyboard.evaluate(`document.querySelector('[aria-label="${label}"]').focus()`);
+        await keyboard.command('Input.insertText',{text});
+      }
+      await keyboard.evaluate(nameField+'.focus()');
+      await key('ArrowDown',40);
+      const enter={key:'Enter',code:'Enter',windowsVirtualKeyCode:13};
+      await keyboard.command('Input.dispatchKeyEvent',{...enter,type:'keyDown',text:'\r'});
+      await keyboard.waitFor('Boolean(document.querySelector("[data-selected-reporter]"))');
+      assert.equal(await keyboard.evaluate('document.activeElement==='+nameField),true);
+      await keyboard.evaluate('window.__uxSubmits=0;document.querySelector("[data-manual-report-form]").addEventListener("submit",()=>window.__uxSubmits++,{capture:true})');
+      await keyboard.command('Input.dispatchKeyEvent',{...enter,type:'keyDown',autoRepeat:true,text:'\r'});
+      await keyboard.command('Input.dispatchKeyEvent',{...enter,type:'keyUp'});
+      assert.equal(await keyboard.evaluate('window.__uxSubmits'),0,'holding Enter selects only');
+      assert.equal(await keyboard.evaluate("globalThis.__t18NormalRequests.filter(row=>row.method==='POST').length"),0);
+      await keyboard.evaluate('document.querySelector("[aria-label=故障位置]").select()');
+      await key('Backspace',8);
+      await keyboard.waitFor('document.querySelector("[aria-label=故障位置]").value===""');
+      // Edit the search again, then retain the original mouse selection and admission proof.
+      await keyboard.evaluate(`(()=>{const input=${nameField};Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'合成');input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+      await keyboard.waitFor("Boolean(document.querySelector('#reporter-candidates [role=option]'))");
       await browser.evaluate("(()=>{const rows=[...document.querySelectorAll('[role=option]')].filter(row=>row.textContent.includes('合成成员甲')&&row.textContent.includes('合成门诊'));if(rows.length!==1)throw Error('EXPECTED_ONE_AUTHORIZED_OPTION');rows[0].click();})()");
       await chooseWorkbenchSelect(browser,'[data-field-label="报修来源"]','ON_SITE');
       await browser.evaluate("(()=>{const description=document.querySelector('[aria-label=\"故障描述\"]');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(description,'合成现场代录：打印机情况不明');description.dispatchEvent(new Event('input',{bubbles:true}));})()");

@@ -18,6 +18,7 @@ test('T42 narrow long-content reduced-motion board has keyboard-equivalent actio
     await browser.evaluate(`document.querySelector(${JSON.stringify(card+' [data-action=board-action-menu]')}).focus()`);
     await enter();
     await browser.waitFor(`Boolean(document.querySelector(${JSON.stringify(card+' [data-board-action-target=active]')}))`);
+    assert.equal(await browser.evaluate(`document.querySelector(${JSON.stringify(card+' [data-board-action-target=handled]')}).textContent`),'如何完成处理？');
     await browser.evaluate(`document.querySelector(${JSON.stringify(card+' [data-board-action-target=handled]')}).focus()`);
     for(const type of ['rawKeyDown','keyUp'])await browser.command('Input.dispatchKeyEvent',{type,key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
     assert.equal(await browser.evaluate(`Boolean(document.querySelector(${JSON.stringify(card+' [data-board-action-target=handled]')}))`),false);
@@ -25,7 +26,7 @@ test('T42 narrow long-content reduced-motion board has keyboard-equivalent actio
     await enter();
     await browser.evaluate(`document.querySelector(${JSON.stringify(card+' [data-board-action-target=handled]')}).focus()`);
     await enter();
-    await browser.waitFor("document.querySelector('[data-board-action-status]')?.textContent.includes('不能执行合法业务动作')");
+    await browser.waitFor("document.querySelector('[data-board-action-status]')?.textContent.includes('待受理的事项不能直接完工')");
     assert.equal(await browser.evaluate("Boolean(document.querySelector('.detail-dialog'))"),false);
     assert.deepEqual(await browser.evaluate('globalThis.__t42Writes'),[]);
     await browser.evaluate(`document.querySelector(${JSON.stringify(card+' [data-action=board-action-menu]')}).focus()`);

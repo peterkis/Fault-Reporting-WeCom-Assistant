@@ -17,7 +17,10 @@
 .ds-ticket-category>svg {width: var(--icon-md); height: var(--icon-md); stroke-width: 1.75;}
 .ds-ticket-body .card-top {gap: var(--space-2); min-height: var(--lh-xs); line-height: var(--lh-xs); font-size: var(--fs-xs);}
 .ds-ticket-body .card-top>span:first-child {min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;}
-.ds-ticket-body h3 {display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin: 0; min-height: var(--lh-md); max-height: calc(var(--lh-md) * 2); font-size: var(--fs-md); font-weight: var(--fw-semibold); line-height: var(--lh-md);}
+.ds-ticket-body h3 {display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; margin: 0; min-height: var(--lh-md); max-height: calc(var(--lh-md) * 2); font-size: var(--fs-md); font-weight: var(--fw-semibold); line-height: var(--lh-md);}
+/* Preserve the ordinary card's 10px title spacing without inheriting a
+   different line height from the board. Dismissed cards link only the title. */
+.card-open .ds-ticket-body h3 {margin-block:var(--space-1);}
 .ds-ticket-body .ds-ticket-metadata {min-width: 0; height: var(--lh-xs); overflow: hidden;}
 .ds-ticket-body .card-meta {display: flex; align-items: center; gap: var(--space-1); font-size: var(--fs-xs); line-height: var(--lh-xs);}
 .ds-ticket-body .card-meta>.ds-reporter-text {min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;}

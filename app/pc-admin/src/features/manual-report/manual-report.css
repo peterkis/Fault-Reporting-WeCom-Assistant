@@ -1,6 +1,5 @@
 .manual-report-entry {padding:var(--space-2) var(--space-4);border-radius:var(--radius-sm);background:var(--bg-muted);color:var(--text-primary);border:1px solid var(--border-default);font-size:var(--fs-sm);text-decoration:none;}
 .manual-report-entry[aria-disabled=true] {opacity:.5;}
-.manual-report-page {max-width:840px;}
 .manual-report-page .page-title {align-items:start;justify-content:space-between;}
 .manual-report-page form {padding:var(--space-5);border:1px solid var(--border-hair);border-radius:var(--radius-sm);background:var(--bg-canvas);}
 .manual-report-page fieldset {border:0;padding:0;margin:var(--space-5) 0;min-width:0;}
@@ -28,3 +27,36 @@
 .manual-report-receipt h2 {font-size:var(--fs-xl);line-height:1.5;margin:0 0 var(--space-2);}
 .manual-report-receipt p {margin:var(--space-2) 0;line-height:1.65;}
 .manual-report-receipt .receipt-next {display:inline-flex;align-items:center;min-height:36px;padding:var(--space-2) var(--space-4);border-radius:var(--radius-sm);background:var(--bg-muted);color:var(--text-primary);border:1px solid var(--border-default);font-weight:var(--fw-semibold);}
+
+/* Keep the operator, reminder audience and related fields together without
+   stretching short values across the entire workspace. */
+.manual-report-page .ds-form {container:manual-report / inline-size;}
+.manual-report-page .manual-report-mode {display:flex;margin:0;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:var(--space-2) var(--space-4);}
+.manual-report-page .manual-report-mode .manual-report-operator {color:var(--text-secondary);}
+.manual-report-page .manual-report-check [data-slot=checkbox-control] {border:1px solid var(--border-strong);}
+.manual-report-page .ds-form .manual-report-audience {padding:var(--space-2) var(--space-3);}
+.manual-report-page .ds-form .manual-report-fields,.manual-report-place {display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:var(--space-4);}
+.manual-report-fields>*,.manual-report-place>* {min-width:0;}
+.manual-report-fields [data-selected-reporter] {align-self:center;font-size:var(--fs-sm);color:var(--text-secondary);}
+.manual-location {display:grid;grid-template-columns:minmax(0,1fr);}
+.manual-location>* {grid-area:1 / 1;}
+.manual-location>label>span:first-child {padding-right:calc(var(--fs-sm) * 7 + var(--space-8));}
+.manual-location .manual-report-check {align-self:start;justify-self:end;}
+.manual-report-page .ds-form .ds-form-actions {margin-top:0;}
+.manual-report-page [data-manual-report-draft-status]:not(.sr-only) {width:auto;height:auto;max-width:100%;gap:var(--space-1);font-size:var(--fs-xs);line-height:var(--lh-xs);overflow-wrap:anywhere;}
+.manual-report-page #manual-description-hint {display:flex;flex-wrap:wrap;gap:var(--space-1) var(--space-3);color:var(--text-secondary);font-size:var(--fs-xs);font-weight:var(--fw-regular);line-height:var(--lh-xs);}
+#manual-description-hint>span {margin-inline-start:auto;font-variant-numeric:var(--font-numeric-variant);white-space:nowrap;}
+.manual-reporter-actions {display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2);color:var(--text-secondary);font-size:var(--fs-sm);}
+.manual-reporter-actions [data-action=manual-reporter-fallback] {margin-inline-start:auto;}
+.manual-reporter-actions [role=status] {flex:1 1 180px;}
+.manual-report-page #reporter-candidates {margin:0;padding:var(--space-1);border:1px solid var(--border-default);border-radius:var(--radius-md);}
+.manual-report-page #reporter-candidates [role=option] {width:100%;justify-content:flex-start;white-space:normal;text-align:left;overflow-wrap:anywhere;min-width:0;max-width:100%;height:auto;min-height:var(--control-h-md);border:0;padding:var(--space-1-5) var(--space-3);font-size:var(--fs-sm);}
+.manual-report-page #reporter-candidates [data-active=true] {background:var(--brand-subtle);color:var(--tone-brand-fg);}
+@media (forced-colors:active){
+  .manual-report-page #reporter-candidates [data-active=true] {outline:2px solid Highlight;outline-offset:-2px;}
+}
+@container manual-report (min-width:520px){
+  .manual-report-page .ds-form .manual-report-fields[data-self=true],.manual-report-place {grid-template-columns:repeat(2,minmax(0,1fr));}
+  .manual-report-page .ds-form .manual-report-fields[data-self=false] {grid-template-columns: minmax(128px,.75fr) repeat(2,minmax(0,1fr));}
+  .manual-report-place>.manual-location:only-child {grid-column:1/-1;}
+}

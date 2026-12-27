@@ -408,6 +408,60 @@ test('production inbox Split uses one viewport breakpoint with expanded and coll
   }catch(error){failure=error;}finally{f.runtime.server.off('request',observe);await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],failure);}
 },{inbox:true,personalRead:false,recovery:false}));
 
+test('clearing a contact search restores its queue and resizing preserves the current conversation position',{timeout:120000},()=>withT22Fixture(async f=>{
+  const contact=await addInboxSession(f.pool,{reporter:'inbox-resize-synthetic',group:'inbox-resize-group',text:'打印机无法输出（合成）'});
+  await attachInboxJourney(f.pool,contact,{name:'心血管内科二病区住院登记处（合成）'});
+  const other=await addInboxSession(f.pool,{reporter:'inbox-other-synthetic',group:'inbox-resize-group',text:'网络故障（合成）'});
+  await attachInboxJourney(f.pool,other,{name:'合成其他联系人'});
+  for(let n=0;n<20;n++)await appendT22LiveItem(f.pool,contact.id,'第 '+n+' 项（合成）：病区护理站更换电脑后，彩色打印机无法正常打印住院病案首页。已重启设备，提示驱动程序未安装。');
+  assert.equal((await conversationPost(f.origin,f.cookie,contact.id,'takeover',freshCommand())).status,200);
+  await f.runtime.coordinator.runOnce();
+  let browser:Browser|undefined,failure:unknown;
+  try{
+    browser=await launchSystemBrowser({url:f.origin+'/workbench/app/conversations/'+contact.id+'?state=open&source=group',width:1440,height:900,cookies:[{...f.browserCookie,url:f.origin+'/'}]});
+    assert.ok(browser);const active=browser;
+    const contacts="document.querySelectorAll('.inbox-contact-rows [data-contact-ref]').length";
+    const inputSelector='#conversation-inbox-search',field="document.querySelector('#conversation-inbox-search')";
+    await active.waitFor(inboxLive+'&&'+contacts+'>=2');await active.evaluate('document.fonts.ready');
+    const count=await active.evaluate(contacts);
+    await clickWorkbenchControl(active,inputSelector);await active.command('Input.insertText',{text:'心血管内科二病区'});
+    await active.command('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,text:'\r'});
+    await active.command('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+    const filtered="new URLSearchParams(location.search).get('q')==='心血管内科二病区'&&"+field+".value==='心血管内科二病区'&&"+contacts+"===1";
+    await active.waitFor(filtered);await clickWorkbenchControl(active,'.inbox-search [aria-label=清除搜索内容]');
+    const cleared="!new URLSearchParams(location.search).has('q')&&"+field+".value===''&&"+contacts+"==="+String(count);
+    await active.waitFor(cleared);
+    assert.equal(await active.evaluate("document.activeElement==="+field),true);
+    assert.equal(await active.evaluate("new URLSearchParams(location.search).get('source')"),'group');
+    await active.evaluate('history.back()');await active.waitFor(filtered);
+    await active.evaluate('history.forward()');await active.waitFor(cleared);
+
+    const resize=async(width:number,height:number)=>{
+      await active.command('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
+      await active.evaluate(afterPaint);
+    };
+    const bottom="(()=>{const t=document.querySelector('.inbox-timeline');return t.scrollHeight-t.scrollTop-t.clientHeight<=1;})()";
+    await active.waitFor("document.querySelector('textarea[data-purpose=messages]')?.disabled===false");
+    await clickWorkbenchControl(active,'#conversation-note-tab');await active.command('Input.insertText',{text:'（合成）仅供内部参考'});
+    await active.waitFor(bottom);
+    for(const width of [1360,901,900]){
+      await resize(width,650);
+      assert.equal(await active.evaluate(bottom),true,'follow the latest message after reflow at '+width);
+      assert.equal(await active.evaluate("document.activeElement?.dataset.purpose==='internal-notes'&&document.activeElement.value==='（合成）仅供内部参考'"),true);
+      assert.equal(await active.evaluate("(()=>{const label=document.querySelector('.inbox-topic-picker [data-slot=select-value]');return label.clientWidth>0&&label.scrollWidth<=label.clientWidth+1;})()"),true,'the topic picker stays legible after a long name at '+width);
+    }
+    await active.evaluate("(()=>{const t=document.querySelector('.inbox-timeline');const item=t.querySelectorAll('[data-conversation-item]')[7];t.scrollTop+=item.getBoundingClientRect().top-t.getBoundingClientRect().top+5;})()");
+    await active.evaluate(afterPaint);
+    const anchorOffset="(()=>{const t=document.querySelector('.inbox-timeline');return t.querySelectorAll('[data-conversation-item]')[7].getBoundingClientRect().top-t.getBoundingClientRect().top;})()";
+    const before=Number(await active.evaluate(anchorOffset));
+    assert.ok(Math.abs(before+5)<=1);
+    await resize(1360,768);
+    assert.ok(Math.abs(Number(await active.evaluate(anchorOffset))-before)<=1,'resizing must keep the history reader on the same message');
+    assert.equal(await active.evaluate(bottom),false);
+  }catch(error){failure=error;}
+  await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],failure);
+},{inbox:true,realtime:true,personalRead:false,recovery:false}));
+
 test('production inbox keeps one real SSE stream, exact delivery and draft scopes, IME, scrolling, responsive layouts and current authority',async()=>{
   await withT22Fixture(async f=>{
     const a=f.sessions[0],b=f.sessions[1];assert.ok(a&&b);

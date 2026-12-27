@@ -24,11 +24,13 @@ export function spyPool(target:PostgresPool,beforeQuery?:(sql:string,owner:Postg
     const acquired=Reflect.apply(fn,target,args);
     if(args.length)return acquired; // pool.query uses the driver's callback overload.
     return Promise.resolve(acquired).then((client:PostgresPoolClient)=>{
-      const clientQuery=observeQuery(client);
-      return new Proxy(client,{get(owner,key){
-        const value=Reflect.get(owner,key);
-        return key==='query'?clientQuery:typeof value==='function'?value.bind(owner):value;
-      }});
+      // A timeline projection may check out a client during the observed HTTP
+      // request. Its safe method lookup rejects proxy receivers, including
+      // when releasing the checkout. Keep the real driver's methods intact.
+      const observed:PostgresPoolClient=Object.create(client);
+      observed.query=observeQuery(client);
+      observed.release=client.release.bind(client);
+      return observed;
     });
   }});
   const pool=new Proxy(target,{get(owner,key){

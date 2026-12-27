@@ -3,8 +3,8 @@ import {Fragment} from 'react';
 import {Button} from '../Button/Button';
 import {BoardColumn,BoardGroup} from '../BoardColumn/BoardColumn';
 import {COLUMN_GROUPS,boardGroupProps,groupPreferenceKey,loadingSlots,readGroupExpanded} from '../BoardColumn/column-groups';
-import {TicketCard} from '../TicketCard/TicketCard';
-import type {BoardColumn as Column} from '../../../api/client';
+import {TicketCard,TicketCategoryTile} from '../TicketCard/TicketCard';
+import type {BoardColumn as Column,WorkbenchCard} from '../../../api/client';
 import './skeleton.css';
 
 type Props=HTMLAttributes<HTMLSpanElement>&{w?:string;h?:string;r?:string};
@@ -26,8 +26,24 @@ export function BoardColumnSkeleton({column='active',label='处理中',bodyOnly=
   }):cards(3)}</div></LoadingStatus>;
   return bodyOnly?body:<BoardColumn column={column} label={label} count="…">{body}</BoardColumn>;
 }
-export function DetailSkeleton({title,slow=false,onRetry}:{title?:string;slow?:boolean;onRetry?:()=>void}){
-  return <LoadingStatus className="ds-detail-skeleton detail-body" label="正在读取事项详情…" slow={slow} {...(onRetry?{onRetry}:{})}><header className="detail-heading ds-detail-hero"><Skeleton w="var(--state-icon)" h="var(--state-icon)"/><div>{title?<h2 id="detail-title">{title}</h2>:<Skeleton h="var(--lh-lg)"/>}<Skeleton w="60%"/></div></header><Skeleton h="var(--space-16)" r="var(--radius-lg)"/><div className="ds-skeleton-properties">{Array.from({length:8},(_,index)=><div key={index}><Skeleton w="30%"/><Skeleton w="55%"/></div>)}</div><div className="ds-skeleton-timeline">{[0,1].map(index=><div key={index}><Skeleton w="var(--avatar-sm)" h="var(--avatar-sm)" r="var(--radius-full)"/><div><Skeleton w="40%"/><Skeleton w="75%"/></div></div>)}</div></LoadingStatus>;
+export function DetailSkeleton({item,preview=false,slow=false,onRetry}:{item?:WorkbenchCard|undefined;preview?:boolean;slow?:boolean;onRetry?:()=>void}){
+  // Already-visible board facts may paint immediately. Keep action admission and
+  // delayed loading feedback separate until the requested detail resolves.
+  const hero=<header className={preview?'ds-detail-hero':'detail-heading ds-detail-hero'}>
+    {item?<TicketCategoryTile service={item.service}/>:<Skeleton w="var(--space-10)" h="var(--space-10)" r="var(--radius-drawer-soft)"/>}
+    <div>
+      {item?<h2 id={preview?undefined:'detail-title'}>{item.title}</h2>:<Skeleton h="var(--lh-xl)"/>}
+      {!preview?<Skeleton w="60%" h="var(--space-6)"/>:null}
+    </div>
+  </header>;
+  if(preview)return <div className="ds-detail-preview detail-body" aria-busy="true">{hero}</div>;
+  return <LoadingStatus className="ds-detail-skeleton detail-body" label="正在读取事项详情…" slow={slow} {...(onRetry?{onRetry}:{})}>
+    {hero}
+    <Skeleton h="calc(var(--space-8) + var(--lh-xs) + var(--space-1) + var(--lh-md))" r="var(--radius-lg)"/>
+    <div className="ds-skeleton-properties">{Array.from({length:8},(_,index)=><div key={index}><Skeleton w="30%"/><Skeleton w="55%"/></div>)}</div>
+    <div className="ds-skeleton-tabs">{[0,1,2].map(index=><Skeleton key={index} w="var(--space-8)"/>)}</div>
+    <div className="ds-skeleton-timeline">{[0,1].map(index=><div key={index}><Skeleton w="var(--avatar-sm)" h="var(--avatar-sm)" r="var(--radius-full)"/><div><Skeleton w="40%"/><Skeleton w="75%"/></div></div>)}</div>
+  </LoadingStatus>;
 }
 export function BlockSkeleton({label='正在读取…',slow=false,onRetry}:{label?:string;slow?:boolean;onRetry?:()=>void}){
   return <LoadingStatus label={label} slow={slow} {...(onRetry?{onRetry}:{})}><div className="ds-block-skeleton"><Skeleton w="65%"/><Skeleton w="85%"/></div></LoadingStatus>;

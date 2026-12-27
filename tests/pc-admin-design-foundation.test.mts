@@ -43,7 +43,7 @@ const {categoryOf, categoryMap, unclassifiedCategory}: {
 } = await import(await designModule('category-map'));
 
 const now = Date.parse('2026-11-02T10:00:00+08:00');
-const {formatListTime,shanghaiDays,formatWaitingTime,observeVisibleMinute,resolveDisplayNow,formatRelativeTime}:{formatListTime:(local:string,nowMs:number)=>string;shanghaiDays:(nowMs:number)=>{today:string;yesterday:string};formatWaitingTime:(local:string|null|undefined,now:number)=>{label:string;tone:string}|null;observeVisibleMinute:(update:(now:number)=>void)=>()=>void;resolveDisplayNow:(clockNow:number,...dataUpdatedAt:readonly number[])=>number;formatRelativeTime:(value:string,now:number)=>string}=await import(await designModule('format-time'));
+const {formatListTime,shanghaiDays,formatWaitingTime,observeVisibleMinute,resolveDisplayNow,formatRelativeTime}:{formatListTime:(local:string,nowMs:number)=>string;shanghaiDays:(nowMs:number)=>{today:string;yesterday:string};formatWaitingTime:(local:string|null|undefined,now:number,style?:'relative'|'duration')=>{label:string;tone:string}|null;observeVisibleMinute:(update:(now:number)=>void)=>()=>void;resolveDisplayNow:(clockNow:number,...dataUpdatedAt:readonly number[])=>number;formatRelativeTime:(value:string,now:number)=>string}=await import(await designModule('format-time'));
 for(const [name,local,clock,expected] of [
   ['today','2026-11-05 09:35:00','2026-11-05T12:00:00+08:00','09:35'],
   ['yesterday','2026-11-04 16:52:00','2026-11-05T12:00:00+08:00','昨天'],
@@ -63,6 +63,7 @@ test('B3 waiting shares heat thresholds, Shanghai starts and whole-day labels',(
 for(const [seconds,label] of [[0,'刚刚'],[59,'刚刚'],[60,'1 分钟']] as const)test('D2 waiting label at '+seconds+' seconds',()=>{
   const start='2026-11-06 08:00:00',at=Date.parse('2026-11-06T08:00:00+08:00');
   assert.deepEqual(formatWaitingTime(start,at+seconds*1000),{label,tone:'neutral'});
+  assert.deepEqual(formatWaitingTime(start,at+seconds*1000,'duration'),{label:seconds<60?'不到一分钟':'1 分钟',tone:'neutral'});
 });
 test('B5 minute clock pauses while hidden, resumes immediately and owns no request timer',t=>{
   const doc=new class extends EventTarget{hidden=false;}(),timers=new Map<number,()=>void>(),ticks:number[]=[],delays:number[]=[];let serial=0,clock=1000;
