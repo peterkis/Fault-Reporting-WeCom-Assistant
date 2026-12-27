@@ -13,7 +13,7 @@ import type {WorkbenchSessionPredicate,createWeComWorkbenchAuthentication} from 
 import {sourceGroupOriginBindingSql,GROUP_REF_SQL,validGroupSql} from './workbench-source-groups.mjs';
 import {supplementMaterialsSql,SUPPLEMENT_RESOLUTION_SQL} from './workbench-supplement-follow-up.mjs';
 import {ticketPredicateP2016} from './p2-016-ticket-query.mjs';
-import {failP2016,cursorTimestampP2016,uuidP2016,limitP2016,publicP2016,transactionP2016} from './p2-016-domain-contracts.mjs';
+import {P2016_LIMITS,failP2016,cursorTimestampP2016,uuidP2016,limitP2016,publicP2016,transactionP2016} from './p2-016-domain-contracts.mjs';
 import {hasSearchCriteria,normalizeSearchCriteria,searchCriteriaKey} from '../../../shared/workbench-search-contracts.mjs';
 import type {WorkbenchSearchCriteria,WorkbenchSearchStatus,WorkbenchSearchRequest,WorkbenchSearchPage} from '../../../contracts/workbench_search_contracts.js';
 import {FOLLOW_UP_ACTIVE_SQL} from './workbench-follow-up-schedules.mjs';
@@ -151,6 +151,8 @@ export function createWorkbenchSearch({pool,query,cards,enabled=false,localTestP
   const branchLimit=(orderBy:string)=>canPushBranchLimit&&keyLimitParam?` ORDER BY ${orderBy} LIMIT ${keyLimitParam}`:'';
 
   const ticketBranches:string[]=[];
+  let floorCte='';
+  const floor='(SELECT terminal_at FROM ticket_match_floor)';
   const matchesStatus=(statuses:readonly WorkbenchSearchStatus[])=>!c.statuses.length||statuses.some(status=>c.statuses.includes(status));
   const handled=c.column==='all'||c.column==='handled';
   const openTickets=c.column!=='handled'&&(!c.statuses.length||c.statuses.some(status=>TICKET_OPEN_STATUSES.has(status)));
@@ -182,12 +184,29 @@ export function createWorkbenchSearch({pool,query,cards,enabled=false,localTestP
       WHERE t.status='RESOLVED' AND ${ticketVis}${ticketExtraWhere}${branchKeyset(handledGroup,'t.terminal_at',"'ticket'",'t.id')}${branchLimit('t.terminal_at DESC,t.id DESC')})`);
     }
     if(terminalTickets){
-     const rangeWhere=c.range==='all'?'':` AND t.terminal_at>=${fromParam()} AND t.terminal_at<${untilParam()}`;
+     const terminalStatus=`t.status IN (${termStatuses.map(s=>`'${s}'`).join(',')})`;
+     let rangeWhere=c.range==='all'?'':` AND t.terminal_at>=${fromParam()} AND t.terminal_at<${untilParam()}`;
+     if(keyLimitParam&&!keyset&&!targetIdsParam&&!ctePrefix&&pred.values[0]===true
+        &&c.column==='all'&&c.range==='all'&&c.scope==='team'&&c.q!==''&&!hasSearchCriteria({...c,q:''})){
+      // An authorized title match always survives this unfiltered text search.
+      // Probe up to eight maximum pages for limit+1 such tickets, including the
+      // sentinel. This is only a time bound, never the source of result rows.
+      // If too few titles match, search the whole history. Keep all same-second ties.
+      floorCte=`WITH ticket_match_floor AS MATERIALIZED (
+        SELECT recent.terminal_at FROM (
+          SELECT t.terminal_at,t.id,t.title FROM pilot_ticket.ticket t
+          WHERE ${terminalStatus} AND ${ticketVis}${ticketExtraWhere}
+          ORDER BY t.terminal_at DESC,t.id DESC LIMIT ${8*(P2016_LIMITS.maximumList+1)}
+        ) recent WHERE strpos(lower(recent.title),lower(${qParam()}))>0
+        ORDER BY recent.terminal_at DESC,recent.id DESC LIMIT 1 OFFSET (${keyLimitParam}-1)
+      ) `;
+      rangeWhere=` AND t.terminal_at>=COALESCE(${floor},'-infinity'::timestamp)`;
+     }
      ticketBranches.push(`(SELECT 'ticket'::text AS kind,t.id,t.source_intake_id AS intake_id,t.ticket_no AS number,t.title,t.status,t.reported_location_text AS location,
       t.resolver_team_id AS handling_team,t.assignee_id::text AS handling_person,(t.assignee_id=${principalId()}) AS ticket_handling,
       ${handledGroup} AS order_group,t.terminal_at AS order_at,t.terminal_at AS ended_at,t.updated_at AS sort_at
       FROM pilot_ticket.ticket t
-      WHERE t.status IN (${termStatuses.map(s=>`'${s}'`).join(',')})${rangeWhere} AND ${ticketVis}${ticketExtraWhere}${branchKeyset(handledGroup,'t.terminal_at',"'ticket'",'t.id')}${branchLimit('t.terminal_at DESC,t.id DESC')})`);
+      WHERE ${terminalStatus}${rangeWhere} AND ${ticketVis}${ticketExtraWhere}${branchKeyset(handledGroup,'t.terminal_at',"'ticket'",'t.id')}${branchLimit('t.terminal_at DESC,t.id DESC')})`);
     }
    }
   }
@@ -255,6 +274,11 @@ export function createWorkbenchSearch({pool,query,cards,enabled=false,localTestP
      WHERE intake_closure.subject_type='INTAKE' AND intake_closure.restored_at IS NULL AND i.status='DISMISSED'${rangeWhere} AND ${intakeCommon(TICKET_SOURCE_PROBE_SQL)}${branchKeyset(handledGroup,"date_trunc('second',intake_closure.ended_at)","'intake'",'i.id')}${branchLimit("date_trunc('second',intake_closure.ended_at) DESC,i.id DESC")})`);
    }
    if(completedIntakes){
+    // Either timestamp can determine the final order. A possible recent resolution
+    // still needs the original closing-decision, Journey and retention checks.
+    const competitive=floorCte?` AND (${floor} IS NULL OR i.updated_at>=${floor}
+      OR i.id IN (SELECT r.service_intake_id FROM intake.manual_review_item r
+        WHERE r.status='RESOLVED' AND r.resolved_at>=${floor}))`:'';
     const rangeWhere=c.range==='all'?'':` AND closing_review.id IS NOT NULL AND closing_review.resolved_at>=${fromParam()} AND closing_review.resolved_at<${untilParam()}`;
     const sourceCheck=targetIdsParam?TICKET_SOURCE_PROBE_SQL:c.range==='recent'
      ?windowTicketExclusionSql(fromParam(),untilParam()):TICKET_SOURCE_SET_SQL;
@@ -265,7 +289,7 @@ export function createWorkbenchSearch({pool,query,cards,enabled=false,localTestP
      ${compGroup} AS order_group,${compAt} AS order_at,CASE WHEN closing_review.id IS NOT NULL THEN closing_review.resolved_at END AS ended_at,i.updated_at AS sort_at
      FROM intake.service_intake i
      ${intakeCompletedClosingSql(nowEpoch())}
-     WHERE i.status='COMPLETED'${rangeWhere} AND ${intakeCommon(sourceCheck)}${branchKeyset(compGroup,compAt,"'intake'",'i.id')}${branchLimit('order_group DESC,order_at DESC,i.id DESC')})`);
+     WHERE i.status='COMPLETED'${rangeWhere}${competitive} AND ${intakeCommon(sourceCheck)}${branchKeyset(compGroup,compAt,"'intake'",'i.id')}${branchLimit('order_group DESC,order_at DESC,i.id DESC')})`);
    }
   }
 
@@ -328,7 +352,7 @@ export function createWorkbenchSearch({pool,query,cards,enabled=false,localTestP
 
   // Keep the resolved Intake lookup parameterized by its primary key. Flattening this join lets PG replay a spool of all Intakes for each candidate.
   return `WITH ${ctePrefix}candidate_keys AS (
-  ${candidateSql}${c.q!==''&&!targetIdsParam&&!ctePrefix?' ORDER BY order_group DESC,order_at DESC,kind DESC,id DESC OFFSET 0':''}
+  ${floorCte}${candidateSql}${c.q!==''&&!targetIdsParam&&!ctePrefix?' ORDER BY order_group DESC,order_at DESC,kind DESC,id DESC OFFSET 0':''}
   ), ${ctePrefix}origins AS (
    SELECT r.*,CASE WHEN binding.count=0 THEN r.intake_id
      WHEN binding.count=1 AND binding.retained THEN binding.origin::uuid ELSE NULL END AS origin_intake_id

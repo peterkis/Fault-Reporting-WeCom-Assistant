@@ -393,6 +393,47 @@ test('Card 42A parity: board list/item, multi-page cursors, follow, reminders, s
     const humanSearch=await human.search.search({authContext:adminAuth,request:{criteria:fullCriteria({q:extraTicket.ticket_no}),cursor:null,limit:50}});
     assert.ok(humanSearch.items.some(item=>item.id===extraTicket.id));
     assert.ok(perfReadCount(spy.queries)<=PERF_BOARD_READ_LIMITS.search+Number(humanSearch.items.some(item=>item.source==='MANUAL')));
+
+    // A title probe may supply a time bound, never the result set. A newer
+    // location-only match must win. The boundary row must still prove hasMore.
+    const terminal=(await f.pool.query<{id:string;ticket_no:string;title:string;location:string|null}>(`
+      SELECT id::text,ticket_no,title,reported_location_text AS location FROM pilot_ticket.ticket t
+      WHERE status IN ('COMPLETED','DISMISSED') ORDER BY t.terminal_at DESC,t.id DESC LIMIT 3`)).rows;
+    const [locationHit,titleHit,boundaryHit]=terminal;
+    assert.ok(locationHit&&titleHit&&boundaryHit);
+    const needle='history'+randomUUID().slice(0,8),titleNeedle=needle+'title';
+    const historySearch=async(q:string,cursor:string|null=null,actor=adminAuth,patch:Partial<WorkbenchSearchCriteria>={})=>{
+      spy.queries.length=0;
+      return human.search.search({authContext:actor,request:{criteria:fullCriteria({q,range:'all',...patch}),cursor,limit:1}});
+    };
+    const probes=()=>spy.queries.filter(sql=>sql.includes('ticket_match_floor AS MATERIALIZED'));
+    try {
+      await f.pool.query('UPDATE pilot_ticket.ticket SET reported_location_text=$1 WHERE id=$2::uuid',[needle,locationHit.id]);
+      await f.pool.query('UPDATE pilot_ticket.ticket SET title=$1 WHERE id=ANY($2::uuid[])',[titleNeedle,[titleHit.id,boundaryHit.id]]);
+      const first=await historySearch(needle);
+      assert.equal(first.items[0]?.id,locationHit.id);
+      assert.ok(first.next_cursor);
+      assert.equal(probes().length,1,'only the first selection may bound candidates');
+      assert.match(probes()[0]??'',/t\.terminal_at>=COALESCE\(\(SELECT terminal_at FROM ticket_match_floor\)/u);
+      assert.match(probes()[0]??'',/r\.status='RESOLVED' AND r\.resolved_at>=\(SELECT terminal_at FROM ticket_match_floor\)/u);
+      const second=await historySearch(needle,first.next_cursor);
+      assert.equal(second.items[0]?.id,titleHit.id);
+      assert.equal(probes().length,0);
+      assert.ok(second.next_cursor);
+      const last=await historySearch(needle,second.next_cursor);
+      assert.equal(last.items[0]?.id,boundaryHit.id);
+      assert.equal(last.next_cursor,null);
+      const tied=await historySearch(titleNeedle);
+      assert.equal(tied.items[0]?.id,titleHit.id);
+      assert.ok(tied.next_cursor,'include the floor second, even for a one-row page');
+      assert.equal((await historySearch(boundaryHit.ticket_no)).items[0]?.id,boundaryHit.id,'no title hits must preserve all other fields');
+      await historySearch(needle,null,handlerAuth);
+      assert.equal(probes().length,0,'team-limited readers keep the full predicate');
+      await historySearch(needle,null,adminAuth,{statuses:['DISMISSED']});
+      assert.equal(probes().length,0,'an additional filter can invalidate otherwise matching titles');
+    } finally {
+      for(const row of terminal)await f.pool.query('UPDATE pilot_ticket.ticket SET title=$1,reported_location_text=$2 WHERE id=$3::uuid',[row.title,row.location,row.id]);
+    }
     // A long-lived APP connection can already have seen many other SQL shapes.
     // Validate the actual protocol plans, not only the SQL markers on the mock.
     const historyPool=createPostgresPool({connectionString:f.databaseUrl,max:1});
