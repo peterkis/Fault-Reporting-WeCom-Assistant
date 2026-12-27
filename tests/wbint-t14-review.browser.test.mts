@@ -1,4 +1,6 @@
 import {assertReviewDrawerWidths} from './helpers/review-drawer.mjs';
+import {waitForAnimationsSettled} from './helpers/browser-animations.mjs';
+import {hover} from './helpers/card37c-hover-browser.mjs';
 import {openWorkbenchStep} from './helpers/heroui-workbench-controls.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -84,7 +86,14 @@ test('Card 27B existing out-of-scope reasons use pointer and keyboard radios wit
       assert.equal((await pool.query<{count:number}>('SELECT count(*)::integer AS count FROM pilot_ticket.ticket')).rows[0]?.count,ticketCount);assert.equal((await pool.query<{count:number}>("SELECT count(*)::integer AS count FROM intake.service_intake_event WHERE intake_id=$1::uuid AND event_type='intake.rule_decision_applied'",[selected.intake_id])).rows[0]?.count,beforeEvents+1);
       await clickWorkbenchControl(browser,'[aria-label="关闭详情"]');await browser.waitFor("!document.querySelector('#detail-title')&&Boolean(document.querySelector('.board'))");
       await browser.evaluate("(()=>{const trigger=document.querySelector('[data-board-group=已关闭] button[aria-expanded]');if(trigger?.getAttribute('aria-expanded')==='false')trigger.click();})()");
-      const closedCard='[data-kind=intake][data-item-id="'+selected.intake_id+'"]';await browser.waitFor(`Boolean(document.querySelector(${JSON.stringify(closedCard+' [data-action=restore-dismissed]')}))`);await clickWorkbenchControl(browser,closedCard+' [data-action=restore-dismissed]');
+      const closedCard='[data-kind=intake][data-item-id="'+selected.intake_id+'"]',restoreButton=closedCard+' [data-action=restore-dismissed]';
+      await browser.waitFor(`Boolean(document.querySelector(${JSON.stringify(restoreButton)}))`);
+      // Let the closed group finish expanding before scrolling the hover action into view.
+      await waitForAnimationsSettled(browser,'.board-column.handled');
+      await hover(browser,restoreButton);
+      await browser.waitFor(`(()=>{const button=document.querySelector(${JSON.stringify(restoreButton)});
+        return button?.matches(':hover')&&!button.disabled&&getComputedStyle(button).opacity==='1';})()`);
+      await clickWorkbenchControl(browser,restoreButton);
       await browser.waitFor("document.querySelector('[data-restore-confirmation]')?.textContent.includes('待判断')");await clickWorkbenchControl(browser,'[data-action=confirm-restore-dismissed]');
       const restoredCard='[data-kind=review][data-item-id="'+selected.id+'"]';await browser.waitFor(`document.querySelector(${JSON.stringify(restoredCard)})?.getAttribute('data-closure-highlight')==='true'`);
       const restoredReview=await (await get('/api/manual-reviews/'+selected.id)).json() as {status:string};assert.equal(restoredReview.status,'PENDING');assert.equal((await pool.query<{count:number}>('SELECT count(*)::integer AS count FROM pilot_ticket.ticket')).rows[0]?.count,ticketCount);
