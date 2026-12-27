@@ -6,7 +6,7 @@ import {ariaKeyshortcuts,shortcutKeys} from '../efficiency/shortcuts';
 import {Button as HButton} from '../../design/components/Button/Button';
 import {ToastFeedback,showErrorActionToast,showSuccessToast,showUndoToast,useFeedbackState} from '../../app/ToastFeedback';
 import {BoardConflictIntent} from '../board-actions/BoardConflictIntent';
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useRef,useState,type RefObject} from 'react';
 import {createPortal} from 'react-dom';
 import {useLocation,useNavigate} from 'react-router';
 import {useMutation,useQuery,useQueryClient} from '@tanstack/react-query';
@@ -24,7 +24,7 @@ type Pending={action:SelfHandlingAction;command:P2016SelfHandlingCommand};
 type OptimisticMeta={active:boolean;instantClaim:boolean;commandId:string;itemSnapshot:WorkbenchCard|null;restorePosition:CardPositionAnchor|undefined};
 type SubmitVariables={intent:Pending;checking:boolean;signal:AbortSignal;controller:AbortController;timerRef:{id:number|undefined};timedOutRef:{current:boolean};meta:OptimisticMeta};
 type State='idle'|'submitting'|'checking'|'succeeded'|'denied'|'conflict'|'unknown';
-export function TicketSelfHandling({ticketId,item,principal,onBlockedChange,onPendingChange,boardMode=false,otherBlocked=false,cardActionTarget}:{ticketId:string;item?:WorkbenchCard|undefined;principal:Principal;boardMode?:boolean;otherBlocked?:boolean;onBlockedChange:(blocked:boolean)=>void;onPendingChange?:((pending:boolean,item:WorkbenchCard,reason?:'change'|'unmount')=>void)|undefined;cardActionTarget?:HTMLElement|null}){
+export function TicketSelfHandling({ticketId,item,principal,onBlockedChange,onPendingChange,boardMode=false,otherBlocked=false,cardActionSlot}:{ticketId:string;item?:WorkbenchCard|undefined;principal:Principal;boardMode?:boolean;otherBlocked?:boolean;onBlockedChange:(blocked:boolean)=>void;onPendingChange?:((pending:boolean,item:WorkbenchCard,reason?:'change'|'unmount')=>void)|undefined;cardActionSlot?:RefObject<HTMLElement|null>|null}){
   const client=useQueryClient(),navigate=useNavigate(),location=useLocation(),request=useRef<AbortController|null>(null);
   const [state,setState]=useState<State>('idle'),[message,setMessage,messageRevision]=useFeedbackState(''),[pending,setPending]=useState<Pending|null>(null),[suppressToast,setSuppressToast]=useState(false);
   const inNextStep=useNextStep();
@@ -32,9 +32,9 @@ export function TicketSelfHandling({ticketId,item,principal,onBlockedChange,onPe
   const activeCard=item??getDisplayedCard(principal.principal_id,'ticket',ticketId)??client.getQueryData<{pages?:{item?:WorkbenchCard}[]}>(['detail',principal.principal_id,'ticket',ticketId])?.pages?.[0]?.item;
   const scope={principal:principal.principal_id,kind:'ticket',itemId:ticketId};
   const held=useCommandRecovery(scope,'self');
-  const recovered=cardActionTarget===undefined&&held?.unknown&&held.intent.purpose==='self'?held.intent:null;
+  const recovered=cardActionSlot===undefined&&held?.unknown&&held.intent.purpose==='self'?held.intent:null;
   const replay=state==='unknown'?pending??recovered:recovered;
-  const navigationBlocking=Boolean(recovered)||Boolean(cardActionTarget===undefined&&state==='submitting')||['checking','unknown'].includes(state)||Boolean(boardMode&&state==='conflict'&&pending);
+  const navigationBlocking=Boolean(recovered)||Boolean(cardActionSlot===undefined&&state==='submitting')||['checking','unknown'].includes(state)||Boolean(boardMode&&state==='conflict'&&pending);
   const busy=['submitting','checking','unknown'].includes(state)||Boolean(boardMode&&state==='conflict'&&pending);
   const blocked=busy||Boolean(held)||isItemActionPending(principal.principal_id,'ticket',ticketId,'movement');
   useEffect(()=>{onBlockedChange(navigationBlocking);return()=>onBlockedChange(false);},[navigationBlocking,onBlockedChange]);
@@ -54,7 +54,7 @@ export function TicketSelfHandling({ticketId,item,principal,onBlockedChange,onPe
   const mutation=useMutation({mutationKey:['ticket-self-handling',principal.principal_id,ticketId],
     mutationFn:({intent,signal,checking}:SubmitVariables)=>{
       const post=()=>api.selfHandle(ticketId,intent.action,intent.command,principal.csrf_token,signal,checking);
-      return cardActionTarget===undefined
+      return cardActionSlot===undefined
         ?dispatchRecoverable(scope,{purpose:'self',id:intent.command.client_command_id,...intent},signal,post):post();
     },
     onSuccess:(result,variables)=>{
@@ -183,7 +183,7 @@ export function TicketSelfHandling({ticketId,item,principal,onBlockedChange,onPe
         to:{column:'active',status:'IN_PROGRESS',assigneeName:currentUserDisplayName(principal,client),closure:null,updatedAt:nowShanghaiLocalString()},
       });
     }
-    const instantClaim=optimisticActive&&(cardActionTarget!==undefined||!boardMode);
+    const instantClaim=optimisticActive&&(cardActionSlot!==undefined||!boardMode);
     const meta:OptimisticMeta={active:optimisticActive,instantClaim,commandId,itemSnapshot:currentCard,restorePosition};
     const timedOutRef={current:false};
     const timerRef:{id:number|undefined}={id:undefined};
@@ -212,7 +212,7 @@ export function TicketSelfHandling({ticketId,item,principal,onBlockedChange,onPe
     if(blocked||otherBlocked||context.isPending||context.isError||!context.data?.allowed_actions.includes(action))return;
     send(Object.freeze({action,command:Object.freeze({client_command_id:crypto.randomUUID(),expected_version:context.data.version,reason_code:'WORKBENCH_SELF_HANDLING',resolver_team_id:context.data.resolver_team_id})}),false);
   };
-  const cycle=context.data?.handling_cycle,allowed=context.data?.allowed_actions??[],cardMode=cardActionTarget!==undefined;
+  const cycle=context.data?.handling_cycle,allowed=context.data?.allowed_actions??[],cardMode=cardActionSlot!==undefined;
   // Keep the original request/result controller mounted; only its idle presentation is optional.
   if(context.isSuccess&&!context.isError&&!allowed.includes('take-and-start')&&!pending&&!replay&&state==='idle')return null;
   const action=allowed.includes('take-and-start')&&(!cardMode||context.isSuccess&&!context.isFetching)?<StepEntry action="take" label={cardMode?'领取':'接单'} fallbackTone={cardMode?'secondary':'primary'}>{(tone,text)=><ShortcutTooltip label={text} keys={shortcutKeys('claim')} placement={cardMode?'top-end':'top'}><HButton type="button" className="take-and-start" data-action="take-and-start" data-board-claim-action={cardMode?'true':undefined} aria-keyshortcuts={ariaKeyshortcuts('claim')} size={cardMode?'sm':'md'} isDisabled={blocked||otherBlocked||context.isPending||context.isError} onClick={()=>submit('take-and-start')} tone={tone}>{text}</HButton></ShortcutTooltip>}</StepEntry>:null;
@@ -220,7 +220,7 @@ export function TicketSelfHandling({ticketId,item,principal,onBlockedChange,onPe
     {context.isPending?(inNextStep?null:<DetailLoading inline label="正在加载可用操作…"/>):context.isError?blocked?<p role="alert">{errorMessage(context.error)}</p>:<ErrorState title="可用操作没有读出来" onRetry={()=>{void context.refetch();}}/>:<p hidden className="ticket-handling-version">工单版本 {context.data.version}</p>}
     {cycle?<p hidden className="ticket-handling-cycle">处理轮次 {cycle.cycle_no}</p>:null}
     <div className="note-controls">
-      {cardMode?(cardActionTarget?createPortal(action,cardActionTarget):null):action}
+      {cardMode?(cardActionSlot?.current?createPortal(action,cardActionSlot.current):null):action}
       {replay?<HButton type="button" data-action="check-self-handling" isDisabled={state==='checking'} onClick={()=>send(replay,true)} tone="secondary">重新提交</HButton>:null}
       {!blocked&&(context.isError||state==='conflict'||state==='denied')?<HButton type="button" data-action="refresh-self-handling" onClick={()=>{void context.refetch();}} tone="secondary">重试读取操作</HButton>:null}
     </div>

@@ -17,7 +17,7 @@ import {waitForAnimationsSettled} from './helpers/browser-animations.mjs';
 
 const handledListLoaded="!document.querySelector('.list-group[aria-label=已处理] [data-loading-status]')";
 
-test('Wide team board and list fill main while staff settings retain the page cap',{timeout:120000},()=>withT42BoardBrowser(async(f,b)=>{
+test('Wide team board and list keep time and claim controls current while staff settings retain the page cap',{timeout:120000},()=>withT42BoardBrowser(async(f,b,card)=>{
  const checkWidth=async(selector:string)=>{
   const sizes=await b.evaluate(`(()=>{
    const width=s=>document.querySelector(s).getBoundingClientRect().width;
@@ -53,8 +53,17 @@ test('Wide team board and list fill main while staff settings retain the page ca
  };
  await advanceClock('.board-column.active .ticket-card time.activity-time',25);
  await checkWidth('.board');
+ const prepareClaim=async(view:string)=>{
+  const target=view+' '+card;
+  await b.evaluate(`document.querySelector(${JSON.stringify(target+' .card-open')}).focus({preventScroll:true})`);
+  await b.waitFor(`document.querySelector(${JSON.stringify(target+' .ds-board-claim-slot [data-board-claim-action]')})?.disabled===false`);
+  assert.equal(await b.evaluate("document.querySelectorAll('.ds-board-claim-slot [data-board-claim-action]').length"),1);
+ };
+ await prepareClaim('.board');
  await clickWorkbenchControl(b,'.view-tabs button[aria-pressed=false]');
  await b.waitFor("Boolean(document.querySelector('.ds-work-table .ds-work-row'))");
+ await prepareClaim('.ds-work-table');
+ assert.equal(await b.evaluate('globalThis.__t42Writes.length'),0,'moving the claim control must never submit a command');
  await advanceClock('.ds-work-row[data-column=active] time.activity-time',45);
  const checkList=async()=>{
   await checkWidth('.ds-work-table');
