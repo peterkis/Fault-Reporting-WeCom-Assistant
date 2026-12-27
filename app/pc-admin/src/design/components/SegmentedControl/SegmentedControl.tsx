@@ -39,13 +39,19 @@ export function SegmentedControl({className='',children,...props}:HTMLAttributes
     );
     activeAnimation.current=animation;
   };
-  useLayoutEffect(()=>{updateRef.current(true,false);},[children]);
+  // Initial geometry is available in the first observer delivery, before paint.
+  // Only a later change of selection needs a synchronous animation origin.
+  const measured=useRef(false);
+  useLayoutEffect(()=>{if(measured.current)updateRef.current(true);},[children]);
   useLayoutEffect(()=>{
     const host=root.current;if(!host)return;
-    let width=host.clientWidth;
-    const resize=new ResizeObserver(()=>{if(host.clientWidth!==width){width=host.clientWidth;updateRef.current(false,true);}});
+    const resize=new ResizeObserver(()=>{
+      if(host!==root.current)return;
+      measured.current=true;
+      updateRef.current(false,true);
+    });
     resize.observe(host);
-    return()=>{resize.disconnect();activeAnimation.current?.cancel();activeAnimation.current=null;};
+    return()=>{resize.disconnect();measured.current=false;activeAnimation.current?.cancel();activeAnimation.current=null;};
   },[]);
   return <div ref={root} role="group" {...props} className={'ds-segmented '+className}>{Children.toArray(children).length?<span ref={slider} className="ds-segmented-slider" aria-hidden="true"/>:null}{children}</div>;
 }

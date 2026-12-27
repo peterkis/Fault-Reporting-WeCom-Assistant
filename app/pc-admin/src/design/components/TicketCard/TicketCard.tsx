@@ -86,6 +86,9 @@ export function TicketCardFooter({tags,owner,hasOwnerName,activity,followUp,clas
   const minSingleTagWidthRef=useRef<number>(0);
   const measuredKeyRef=useRef<string>(measureKey);
   const measureRef=useRef<()=>void>(()=>{});
+  // The first observer delivery measures the committed width before paint.
+  // Subsequent changes of label, icon or font still need a read at the same width.
+  const observedRef=useRef(false);
 
   useLayoutEffect(()=>{
     if(!canFold)return;
@@ -165,21 +168,19 @@ export function TicketCardFooter({tags,owner,hasOwnerName,activity,followUp,clas
       setState(prev=>(prev.key===measureKey&&prev.foldedCount===nextFolded?prev:{key:measureKey,foldedCount:nextFolded}));
     };
     measureRef.current=measure;
-    measure();
+    if(observedRef.current||typeof ResizeObserver==='undefined')measure();
   },[measureKey,canFold,baseShownCount,firstShownKey,hasBaseHidden,foldedCount,singleTag,hasFollowUp]);
 
   useLayoutEffect(()=>{
     const el=tagsRef.current;
     if(!el||!canFold||typeof ResizeObserver==='undefined')return;
-    let lastWidth=Math.round(el.clientWidth);
     const observer=new ResizeObserver(()=>{
-      const nextWidth=Math.round(el.clientWidth);
-      if(nextWidth===lastWidth)return;
-      lastWidth=nextWidth;
+      if(el!==tagsRef.current)return;
+      observedRef.current=true;
       measureRef.current();
     });
     observer.observe(el);
-    return ()=>observer.disconnect();
+    return ()=>{observedRef.current=false;observer.disconnect();};
   },[canFold]);
 
   return <footer className={'card-footer'+(className?' '+className:'')}><div ref={tagsRef} className="card-tags" data-folded-tag-count={foldedCount} data-single-tag={singleTag?'true':undefined}>{shown.map(tag=><Tag key={tag.key} tone={tag.tone} className={'status-chip '+(tag.className??'')} data-card-tag-key={tag.key} {...(tag.key==='supplement'?{'data-supplement-follow-up-pending':'true'}:{})} data-tip={tag.title??tag.label}>{tag.icon==='bell'?<Bell aria-hidden="true"/>:tag.icon==='clock'?<Clock3 aria-hidden="true"/>:null}<span>{tag.label}</span></Tag>)}{hidden.length?<Tag data-card-tag-overflow="true" className={hidden.map(tag=>tag.className??'').join(' ')} {...(hidden.some(tag=>tag.key==='supplement')?{'data-supplement-follow-up-pending':'true'}:{})} data-tip={hidden.map(tag=>tag.title??tag.label).join('；')} aria-label={'另有 '+hidden.length+' 项：'+hidden.map(tag=>tag.label).join('、')}>+{hidden.length}</Tag>:null}{followUp}</div><span className="ds-ticket-owner" data-has-owner-name={hasOwnerName?'true':undefined}>{owner}</span>{activity}</footer>;

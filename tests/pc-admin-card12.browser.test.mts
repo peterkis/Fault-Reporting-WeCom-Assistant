@@ -27,6 +27,11 @@ test('Wide team board and list keep time and claim controls current while staff 
   assert.equal(sizes.page,sizes.main,selector);
   assert.equal(sizes.toolbar,sizes.main-64,'keep 32px on each side');
   assert.equal(sizes.content,sizes.toolbar,selector);
+  await b.waitFor(`(()=>{
+    const thumb=document.querySelector('.view-tabs .ds-segmented-slider')?.getBoundingClientRect();
+    const selected=document.querySelector('.view-tabs [aria-pressed=true]')?.getBoundingClientRect();
+    return thumb?.width>0&&selected?.width>0&&['left','top','width','height'].every(k=>Math.abs(thumb[k]-selected[k])<1);
+  })()`);
  };
  await b.waitFor(boardColumnsReady);
  const initial=await b.evaluate(`(()=>{
