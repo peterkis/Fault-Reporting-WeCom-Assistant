@@ -128,6 +128,11 @@ test('Card 13 next step preserves original commands, inline wait/resume, note UU
 
     await click('[data-action=resume]');await fill('form[aria-label=恢复处理] textarea','合成厂商已回复，恢复本轮处理');await click('form[aria-label=恢复处理] button[type=submit]');
     await b.waitFor("document.querySelector('.ds-next-step [data-tone=primary]')?.textContent==='登记完工'");assert.equal((await http.detail(first.ticket.id)).status,'IN_PROGRESS');
+    assert.deepEqual(await b.evaluate(`(()=>{
+      const button=document.querySelector('[data-action=save-internal-note]');
+      const hint=button.querySelector('kbd');
+      return [button.getAttribute('aria-keyshortcuts'),hint.textContent.trim(),hint.querySelector('svg[aria-hidden=true]')?.checkVisibility()];
+    })()`),['Control+Enter','Ctrl Enter',true],'the return key hint needs no separate font and keeps its accessible label');
     await fill('#internal-note','合成内部备注：不得出现在对外摘要');
     await b.command('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,modifiers:2});await b.command('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,modifiers:2});
     await b.waitFor("document.querySelector('[data-action=check-internal-note]')?.checkVisibility()===true");
