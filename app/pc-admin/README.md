@@ -1,5 +1,7 @@
 # WEB01 正式管理端
 
+工作台网页在浏览器和 Windows 客户端内共用[工作台排版](../../docs/ui/design-system.md#工作台排版)。字体分区、系统回退和字形验收以该表为准。涉及桌面宿主时，按[更新范围](../../docs/runbooks/desktop-updates.md#是否需要新安装包)核对安装包。
+
 2026-10-26 Electron 桌面 MVP 沿用本正式前端，新增 Windows 宿主和后台提醒适配，见[桌面说明](desktop/README.md)与[ADR-0047](../../adr/0047_electron_pc_admin_mvp.md)。历史 WEB01 只读范围保持其日期含义。
 
 2026-10-22 目录迁移：正式源码从 `web/admin-workbench` 整体移至 `app/pc-admin`；公共合同、根依赖和运行制品位置保持。整体目标为 PC、H5、后端三个应用入口，本轮只完成第一步，见[应用目录说明](../README.md)与[迁移记录](../../plans/app-layout/README.md)。下文带日期的业务范围和验收结论继续对应原被测对象。

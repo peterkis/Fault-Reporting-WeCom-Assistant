@@ -28,6 +28,18 @@ test('Card24 F1–F4 C1–C9 G1–G3 measure local fonts, four conversation stat
    browser=await launchSystemBrowser({url:f.origin+'/workbench/app/conversations/'+data.session.id,width:1440,height:1080,cookies:[{...f.browserCookie,url:f.origin+'/'}]});assert.ok(browser);
    await browser.waitFor("document.querySelectorAll('[data-message-delivery]').length===4&&Boolean(document.querySelector('.inbox-mini-stage'))");
    metrics.push({page:'conversation',fonts:await card24Fonts(browser)});
+   const textStyles=await browser.evaluate(`(()=>{
+    const styles=selector=>{
+      const css=getComputedStyle(document.querySelector(selector));
+      return [css.fontFamily.split(',')[0].replaceAll('"',''),css.fontSize,css.lineHeight,css.fontWeight];
+    };
+    return ['.inbox-contact-preview','.inbox-message-user .ds-message-bubble p',
+      '.inbox-message-internal_note .ds-message-bubble p','.inbox-composer textarea[data-purpose=messages]'].map(styles);
+   })()`);
+   assert.deepEqual(textStyles,[
+    ['Inter Variable','13.5px','20px','400'],
+    ...Array.from({length:3},()=>['Google Sans Flex','14px','20px','350']),
+   ]);
    const kbd=await card24Kbd(browser,'.sidebar kbd');
    const shortcut=await browser.evaluate("(()=>{const hint=document.querySelector('#conversation-reply-panel .ds-composer-shortcut');return [hint.textContent.trim(),getComputedStyle(hint).backgroundColor,Boolean(hint.querySelector('kbd'))];})()");
    assert.deepEqual(shortcut,['Ctrl + Enter','rgba(0, 0, 0, 0)',false]);
@@ -271,7 +283,7 @@ test('v2.1.2 G1 S10 C1–C10 use real long contacts, chronological fixtures and 
         await browser.evaluate('document.fonts.ready.then(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))');
         // The 77px reference includes 39px of CJK text. CI may use fallback glyphs;
         // verify the same fixed geometry around its actual text, rather than a system font.
-        const stages=await browser.evaluate("[...document.querySelectorAll('.ds-board-column .ds-status-badge[data-stage]')].map(n=>{const c=getComputedStyle(n),text=n.querySelector('.ds-status-text'),icon=n.querySelector('.ds-stage-glyph');return {width:n.getBoundingClientRect().width,height:n.getBoundingClientRect().height,textWidth:text.getBoundingClientRect().width,iconWidth:icon.getBoundingClientRect().width,paddingLeft:c.paddingLeft,paddingRight:c.paddingRight,gap:c.columnGap,font:c.fontSize,weight:c.fontWeight};})") as {width:number;height:number;textWidth:number;iconWidth:number;paddingLeft:string;paddingRight:string;gap:string;font:string;weight:string}[];assert.equal(stages.length,3);assert.ok(stages.every(n=>Math.abs(n.width-n.textWidth-38)<=1&&n.height===26&&n.iconWidth===14&&n.paddingLeft==='8px'&&n.paddingRight==='10px'&&n.gap==='6px'&&n.font==='13px'&&n.weight==='600'),'column labels use official board 01, never discussion 06: '+JSON.stringify(stages));metrics.push({boardWidth:width,stages});
+        const stages=await browser.evaluate("[...document.querySelectorAll('.ds-board-column .ds-status-badge[data-stage]')].map(n=>{const c=getComputedStyle(n),text=n.querySelector('.ds-status-text'),icon=n.querySelector('.ds-stage-glyph');return {width:n.getBoundingClientRect().width,height:n.getBoundingClientRect().height,textWidth:text.getBoundingClientRect().width,iconWidth:icon.getBoundingClientRect().width,paddingLeft:c.paddingLeft,paddingRight:c.paddingRight,gap:c.columnGap,font:c.fontSize,weight:c.fontWeight};})") as {width:number;height:number;textWidth:number;iconWidth:number;paddingLeft:string;paddingRight:string;gap:string;font:string;weight:string}[];assert.equal(stages.length,3);assert.ok(stages.every(n=>Math.abs(n.width-n.textWidth-38)<=1&&n.height===26&&n.iconWidth===14&&n.paddingLeft==='8px'&&n.paddingRight==='10px'&&n.gap==='6px'&&n.font==='13px'&&n.weight==='550'),'column labels use official board 01, never discussion 06: '+JSON.stringify(stages));metrics.push({boardWidth:width,stages});
         await writeFile(join(directory,'board-'+width+'.png'),Buffer.from(await browser.screenshot(),'base64'));
         await browser.command('Page.navigate',{url:f.origin+'/workbench/app/conversations/'+session.id});await browser.waitFor("Boolean(document.querySelector('[data-conversation-ready]'))&&Boolean(document.querySelector('.inbox-message-internal_note'))&&document.querySelector('.inbox-associated')?.textContent.includes('当前状态')");
       }

@@ -2,6 +2,22 @@
 .inbox-composer[data-purpose=internal-notes] {--composer-accent:var(--tone-warning-fg);--composer-tint:var(--tone-warning-bg);--composer-edge:color-mix(in srgb,var(--tone-warning-dot) 54%,var(--bg-canvas));}
 .inbox-composer-head {display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);padding-inline:var(--composer-inset);border-bottom:1px solid var(--border-hair);border-radius:inherit;border-bottom-left-radius:0;border-bottom-right-radius:0;}
 .inbox-composer[data-purpose=internal-notes] .inbox-composer-head {background:var(--drawer-composer-bg);}
+/* Keep system typography local to the conversation pane in both layouts. */
+.inbox-chat,.conversation-content {
+  --font-sans:var(--font-system);
+  --font-num:var(--font-system);
+  --fw-regular:var(--fw-system-regular);
+  --fw-medium:var(--fw-system-medium);
+  font-family:var(--font-sans);
+  font-weight:var(--fw-regular);
+}
+.inbox-chat .ds-status-text {font-weight:var(--fw-regular);line-height:var(--lh-compact);}
+.inbox-chat :is(.inbox-chat-identity p,.inbox-message header,.inbox-message footer,.ds-composer-count) {
+  font-family:var(--font-auxiliary);
+}
+/* Delivery diagnostics sit inside the small print but remain an action. */
+.inbox-message .ds-button {font-family:var(--font-sans);}
+.inbox-composer .ds-composer-count {--lh-xs:var(--lh-compact);}
 .inbox-composer-audience {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-xs);color:var(--composer-accent);}
 @container (max-width:340px) {.inbox-composer-audience {display:none;}}
 .ds-page .ds-split .inbox-composer [role=tablist] {flex:none;gap:calc(var(--space-4) + var(--space-0-5));padding:0;background:transparent;}
@@ -18,7 +34,7 @@
 .ds-page .ds-split .inbox-composer .ds-composer-count {padding:0;}
 .ds-page .ds-split .inbox-composer .inbox-ended {padding-inline:var(--composer-inset);}
 .ds-page .ds-split .inbox-composer [role=tabpanel]:not([hidden]) {margin:var(--space-1) var(--composer-inset) var(--space-2);}
-.ds-page .ds-split .inbox-composer .conversation-composer textarea {display:block;width:100%;height:calc(var(--space-16) + var(--space-1));padding:var(--space-1-5) 0;line-height:var(--lh-md);caret-color:var(--composer-accent);}
+.ds-page .ds-split .inbox-composer .conversation-composer textarea {display:block;width:100%;height:calc(var(--space-16) + var(--space-1));padding:var(--space-1-5) 0;caret-color:var(--composer-accent);}
 .ds-page .ds-split .inbox-composer .conversation-composer textarea:focus-visible {outline:0;box-shadow:none;}
 .ds-page .ds-split .inbox-composer:has(textarea:focus) {border-color:var(--composer-edge);outline:var(--space-0-5) solid var(--composer-tint);}
 .ds-page .ds-split .inbox-composer .ds-composer-bottom {margin-top:var(--space-3);flex-wrap:wrap;}

@@ -46,7 +46,7 @@
 .ds-work-table .ds-work-col-6 {width:var(--list-activity-width);}
 .work-table.ds-work-table :is(th,td) {box-sizing:border-box;width:auto;height:auto;padding:0 var(--space-3);border:0;border-radius:0;box-shadow:none;font-family:var(--font-sans);font-size:var(--fs-sm);font-weight:var(--fw-regular);line-height:var(--lh-sm);vertical-align:middle;text-align:left;}
 .work-table.ds-work-table thead {position:sticky;top:0;z-index:var(--z-dropdown);background:var(--bg-canvas);}
-.work-table.ds-work-table thead th {height:var(--list-head-height);background:var(--bg-canvas);color:var(--text-secondary);font-size:var(--fs-xs);font-weight:var(--fw-medium);box-shadow:inset 0 -1px 0 var(--border-hair);}
+.work-table.ds-work-table thead th {height:var(--list-head-height);background:var(--bg-canvas);color:var(--text-secondary);font-size:var(--fs-sm);font-weight:var(--fw-medium);box-shadow:inset 0 -1px 0 var(--border-hair);}
 .ds-work-table .ds-work-row {height:calc(var(--space-8) + var(--space-3));background:var(--bg-canvas);}
 .work-table.ds-work-table .ds-work-row>:is(th,td) {height:calc(var(--space-8) + var(--space-3));box-shadow:var(--shadow-list-row);}
 /* Keep the WAAPI target alive across the breakpoint. Only a sticky cell needs to paint its own tint and ring. */
@@ -95,7 +95,14 @@
 .ds-list-owner.is-system>svg {width:var(--icon-md);height:var(--icon-md);flex:none;}
 .ds-list-unassigned {box-sizing:border-box;width:var(--avatar-sm);height:var(--avatar-sm);border:1.5px dashed var(--text-tertiary);border-radius:var(--radius-full);background:transparent;}
 .work-table.ds-work-table .ds-work-row>td:last-child {text-align:right;}
-.ds-work-table .activity-time {font-size:var(--fs-xs);color:var(--text-secondary);}
+.ds-work-table :is(.ds-list-reporter,.ds-list-owner) {
+  font-family:var(--font-auxiliary);font-size:var(--fs-preview);font-weight:var(--fw-system-regular);line-height:var(--lh-sm);
+}
+.ds-work-table :is(.ds-list-time,.ds-list-tags .ds-tag) {
+  font-family:var(--font-auxiliary);font-size:var(--fs-xs);font-weight:var(--fw-system-regular);line-height:var(--lh-compact);
+}
+.ds-work-table .ds-list-status .ds-tag {font-family:var(--font-auxiliary);font-weight:var(--fw-system-medium);}
+.ds-work-table .activity-time {font-family:var(--font-auxiliary);font-size:var(--fs-xs);font-weight:var(--fw-system-regular);color:var(--text-secondary);}
 .ds-work-table .ds-work-row[data-closure-kind=DISMISSED] .ds-ticket-category {filter:grayscale(1);opacity:.55;}
 .ds-work-table .ds-work-row[data-closure-kind=DISMISSED] .ds-list-number {color:var(--text-secondary);}
 .ds-work-table .ds-work-row[data-closure-kind=DISMISSED] .row-link {font-weight:var(--fw-medium);color:var(--text-secondary);}

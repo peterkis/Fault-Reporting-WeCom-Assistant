@@ -26,7 +26,16 @@
 .ds-detail-hero>.ds-ticket-category svg {width:calc(var(--space-5) + var(--space-0-5));height:calc(var(--space-5) + var(--space-0-5));}
 .ds-detail-hero>div {min-width:0;}
 .ds-detail .ds-detail-hero h2 {font-size:var(--fs-xl);line-height:var(--lh-xl);margin:0 0 var(--space-2);font-weight:var(--fw-semibold);}
+.ds-detail :is(.detail-breadcrumb,.ds-detail-state,.ds-property-list) {
+  --font-num:var(--font-system);
+  --fw-regular:var(--fw-system-regular);
+  font-family:var(--font-system);
+  font-weight:var(--fw-regular);
+}
+.ds-detail :is(.detail-breadcrumb,.ds-detail-state) {font-family:var(--font-auxiliary);}
+.ds-detail .detail-breadcrumb {line-height:var(--lh-compact);}
 .ds-detail-state {display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-1-5);font-size:var(--fs-xs);color:var(--text-secondary);}
+.ds-detail .ds-detail-state .ds-ticket-heat {font-family:var(--font-auxiliary);font-weight:var(--fw-regular);line-height:var(--lh-compact);}
 .ds-detail .ds-detail-state .ds-status-badge.ds-stage-pill {height:var(--space-6);border-radius:var(--radius-sm);padding:0 calc(var(--space-2) + var(--space-0-5) / 2) 0 calc(var(--space-1-5) + var(--space-0-5) / 2);font-size:var(--fs-sm);font-weight:var(--fw-semibold);}
 .ds-detail .ds-stage-pill>.ds-status-dot {display:none;}
 .ds-detail .ds-stage-pill>.ds-stage-glyph {flex:none;width:calc(var(--icon-sm) - var(--space-0-5) / 2);height:calc(var(--icon-sm) - var(--space-0-5) / 2);}
@@ -116,8 +125,10 @@
 .ds-detail .record-heading .record-name {flex:none;}
 .ds-detail .record-heading .record-action {min-width:0;flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
 .ds-detail .record-heading>time {flex:none;color:var(--text-secondary);font-size:var(--fs-xs);line-height:var(--lh-md);font-variant-numeric:var(--font-numeric-variant);white-space:nowrap;}
+.ds-detail .ds-timeline :is(.record-heading>time,.detail-record>time) {font-family:var(--font-auxiliary);font-weight:var(--fw-system-regular);}
 .ds-detail .detail-record[data-record-kind=report] .record-text,.ds-detail .detail-record[data-record-kind=note] .record-text {display:block;background:var(--bg-muted);color:var(--text-primary);border-radius:var(--radius-xs) var(--radius-lg) var(--radius-lg) var(--radius-lg);padding:calc(var(--space-2) + var(--space-0-5)) var(--space-3);margin-top:var(--space-1-5);font-size:var(--fs-md);line-height:var(--lh-md);}
 .ds-detail .detail-record[data-record-kind=note][data-audience=INTERNAL] .record-text {background:var(--tone-warning-bg);color:var(--text-primary);}
+.ds-detail .detail-description :is(.detail-record .record-text,.detail-report-description) {font-size:var(--fs-reading);line-height:var(--lh-lg);}
 .ds-detail .record-audience {display:inline-flex;align-items:center;gap:var(--space-1);}
 .ds-detail-footer {flex:none;padding:var(--space-3) var(--space-5) var(--space-4);border-top:1px solid var(--border-drawer-hair);background:var(--bg-canvas);}
 .ds-detail-footer:empty {display:none;}

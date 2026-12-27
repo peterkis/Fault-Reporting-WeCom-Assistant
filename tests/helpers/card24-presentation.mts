@@ -15,12 +15,15 @@ export async function card24Fonts(browser:Browser){
   const families=['Inter Variable','Noto Sans SC Variable','JetBrains Mono Variable'];
   const selectors=['h1','.ds-ticket-body h3','.ds-message-bubble p','.notification-table td','.ds-button','[data-slot=select-trigger]','.sidebar-brand-copy'];
   const fonts=performance.getEntriesByType('resource').filter(n=>/\\.woff2(?:$|\\?)/.test(n.name)).map(n=>({file:new URL(n.name).pathname,external:new URL(n.name).origin!==location.origin,encoded:n.encodedBodySize,transfer:n.transferSize}));
-  return {checks:families.map(f=>({family:f,check:document.fonts.check('14px "'+f+'"'),loaded:[...document.fonts].filter(n=>n.family.replaceAll('"','').replaceAll("'",'')===f&&n.status==='loaded').length,failed:[...document.fonts].filter(n=>n.family.replaceAll('"','').replaceAll("'",'')===f&&n.status==='error').length})),sans:selectors.flatMap(s=>[...document.querySelectorAll(s)].filter(n=>n.checkVisibility()).map(n=>({selector:s,font:getComputedStyle(n).fontFamily}))),mono:[...document.querySelectorAll('.card-top>a,.card-top>span:first-child,.notification-source-link[data-source-domain=TICKET]')].filter(n=>n.checkVisibility()).map(n=>getComputedStyle(n).fontFamily),fonts,total:fonts.reduce((sum,n)=>sum+n.encoded,0),dpr:devicePixelRatio,zoom:visualViewport.scale};
+  return {checks:families.map(f=>({family:f,check:document.fonts.check('14px "'+f+'"'),loaded:[...document.fonts].filter(n=>n.family.replaceAll('"','').replaceAll("'",'')===f&&n.status==='loaded').length,failed:[...document.fonts].filter(n=>n.family.replaceAll('"','').replaceAll("'",'')===f&&n.status==='error').length})),sans:selectors.flatMap(s=>[...document.querySelectorAll(s)].filter(n=>n.checkVisibility()).map(n=>({selector:s,pane:!!n.closest('.inbox-chat,.conversation-content'),font:getComputedStyle(n).fontFamily}))),mono:[...document.querySelectorAll('.card-top>a,.card-top>span:first-child,.notification-source-link[data-source-domain=TICKET]')].filter(n=>n.checkVisibility()).map(n=>getComputedStyle(n).fontFamily),fonts,total:fonts.reduce((sum,n)=>sum+n.encoded,0),dpr:devicePixelRatio,zoom:visualViewport.scale};
  })()`));
  assert.ok(Array.isArray(sample.checks));
  for(const value of sample.checks){const face=record(value);assert.equal(face.check,true,'F1 '+String(face.family));assert.ok(Number(face.loaded)>0,'F1 loaded '+String(face.family));assert.equal(face.failed,0);}
  assert.ok(Array.isArray(sample.sans)&&sample.sans.length>0);
- for(const value of sample.sans)assert.match(String(record(value).font),/^"?Inter Variable/u);
+ for(const value of sample.sans){
+  const rendered=record(value);
+  assert.match(String(rendered.font),rendered.pane?/^"?Google Sans Flex"?[,] "?Google Sans"?[,] system-ui/u:/^"?Inter Variable/u,String(rendered.selector));
+ }
  assert.ok(Array.isArray(sample.mono)&&sample.mono.length>0,'F3 rendered ticket number');
  for(const value of sample.mono)assert.match(String(value),/^"?JetBrains Mono Variable/u);
  assert.ok(Array.isArray(sample.fonts)&&sample.fonts.length>0);assert.equal(sample.fonts.some(v=>record(v).external),false,'F1 no remote font');
@@ -61,14 +64,14 @@ export async function card24Conversation(browser:Browser,mode:'allowed'|'denied'
  assert.equal(header.border,'1px');assert.equal(header.background,composer.white);assert.equal(header.gap,0);assert.equal(header.overflow,'auto');
  assert.equal(composer.placeholder&&String(composer.placeholder).includes('给 '),false);assert.equal(String(composer.placeholder).includes(' …'),false);
  if(mode==='waiting'){
-  assert.equal(banner.visible,true);assert.equal(banner.gap,0);assert.ok(Number(banner.height)<=52);assert.equal(banner.mainColor,colors.primary);assert.equal(banner.mainWeight,'600');assert.equal(banner.hintColor,colors.secondary);
+  assert.equal(banner.visible,true);assert.equal(banner.gap,0);assert.ok(Number(banner.height)<=52);assert.equal(banner.mainColor,colors.primary);assert.equal(banner.mainWeight,'550');assert.equal(banner.hintColor,colors.secondary);
   assert.equal(composer.background,composer.white);assert.equal(composer.inputBackground,composer.white);assert.equal(composer.countVisible,true);assert.equal(composer.count,'0 / 2000');assert.equal(composer.disabled,true);assert.equal(composer.shortcut,false);assert.equal(header.status,'待接待');assert.equal(header.tone,'warning');
  }else{
   assert.equal(composer.background,mode==='denied'?composer.muted:composer.white);if(mode==='denied')assert.equal(composer.inputBackground,composer.muted);assert.equal(composer.shortcut,mode!=='denied');
   const b=record(sample.bubbles);assert.deepEqual(b.first,['4px','12px','12px','12px','10px','12px','10px','12px']);assert.deepEqual(b.second,['12px','12px','12px','12px','10px','12px','10px','12px']);assert.deepEqual(b.outgoing,['12px','4px','12px','12px','10px','12px','10px','12px']);assert.deepEqual(b.positions,['first','rest']);assert.equal(b.placeholder,28);
   assert.ok(Array.isArray(b.avatars)&&b.avatars.length>0);for(const avatar of b.avatars)assert.deepEqual(avatar,[28,28]);
   assert.equal(header.tone,'brand');assert.equal(header.status,'团队接待中');
-  const side=record(sample.sidebar);assert.deepEqual(side.titles,[['13px','600'],['13px','600'],['13px','600']]);assert.deepEqual(side.person,['14px','600']);assert.equal(side.department,'12px');assert.deepEqual(side.source,Array.from({length:3},()=>['13px','22px',colors.secondary,colors.primary]));
+  const side=record(sample.sidebar);assert.deepEqual(side.titles,[['13px','550'],['13px','550'],['13px','550']]);assert.deepEqual(side.person,['14px','550']);assert.equal(side.department,'12px');assert.deepEqual(side.source,Array.from({length:3},()=>['13px','22px',colors.secondary,colors.primary]));
  }
  assert.ok(Array.isArray(sample.exceptions));for(const value of sample.exceptions){const e=record(value);assert.equal(e.svg,1);assert.equal(e.text,'');assert.equal(e.size,12);}
  assert.equal(sample.overflow,false);

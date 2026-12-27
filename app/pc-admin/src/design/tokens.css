@@ -65,6 +65,9 @@
 :root {
   /* 字体 */
   --font-sans: "Inter Variable", "Noto Sans SC Variable", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  /* 会话正文使用系统栈，辅助文字优先匹配本地细体，缺字时沿用系统栈。 */
+  --font-system: "Google Sans Flex", "Google Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC Variable", sans-serif;
+  --font-auxiliary: "Microsoft YaHei UI Light", "Microsoft YaHei Light", var(--font-system);
   --font-mono: "JetBrains Mono Variable", ui-monospace, "Cascadia Mono", Consolas, monospace;
   --font-num: var(--font-sans);
   --font-numeric-variant: tabular-nums;
@@ -159,19 +162,24 @@
   --cat-unclassified-bg: var(--bg-canvas); --cat-unclassified-fg: var(--text-secondary);
   --cat-unclassified-border: 1px dashed var(--border-default);
 
-  /* 字号阶梯：6 档，禁止其它值 */
+  /* 工作台字号。紧凑行高只给辅助信息，不改变标签和按钮的点击高度。 */
   --fs-xs:  12px;  --lh-xs:  18px;   /* 元信息、时间、标签、编号 */
+  --lh-compact: 16px;
   --fs-2xs: 11px;                    /* 卡30B 协作在场名牌、「+N」 */
   --fs-sm:  13px;  --lh-sm:  20px;   /* 次级正文、表头、工具栏、属性名 */
-  --fs-md:  14px;  --lh-md:  22px;   /* 正文、卡片标题、按钮、输入 */
-  --fs-lg:  16px;  --lh-lg:  24px;   /* 抽屉标题、弹窗内分节标题 */
-  --fs-xl:  20px;  --lh-xl:  28px;   /* 弹窗标题、独立详情页标题 */
+  --fs-preview: 13.5px;             /* 会话预览、列表人名和地点 */
+  --fs-md:  14px;  --lh-md:  22px;   /* 正文、按钮、输入 */
+  --fs-reading: 15px;               /* 看板标题、报修描述 */
+  --fs-lg:  16px;  --lh-lg:  24px;   /* 弹窗内分节标题、舒读行高 */
+  --fs-xl:  20px;  --lh-xl:  28px;   /* 弹窗、工单详情标题 */
   --fs-2xl: 24px;  --lh-2xl: 32px;   /* 一级页面标题（每页 1 个） */
 
-  /* 字重：3 档，名称与数值一致 */
+  /* 舒读与系统字形共用强调字重。辅助细体通过字体族选择，保留 350。 */
   --fw-regular: 400;
   --fw-medium:  500;
-  --fw-semibold: 600;
+  --fw-semibold: 550;
+  --fw-system-regular: 350;
+  --fw-system-medium: 450;
 
   /* 间距：4px 栅格 */
   --space-0: 0;     --space-0-5: 2px; --space-1: 4px;  --space-1-5: 6px;

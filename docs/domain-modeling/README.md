@@ -13,6 +13,7 @@
 | 多人报告相似现象 | [公共故障](../../CONTEXT.md#公共故障)中的候选、人工确认与报修关联 | [公共故障](../api/workbench/incidents.md) |
 | 谁在什么渠道收到什么 | [通知与访问](../../CONTEXT.md#通知与访问)中的首接、完工、补充、人工回复和投递 | [通知与成员](../../adr/0034_mvp_notifications_and_application_members.md) · [补充提醒例外](../../adr/0067_field_acceptance_supplement_notifications.md) · [投递异常](../api/workbench/notification-exceptions.md) |
 | 登录失效或提示更新 | [工作台与更新](../../CONTEXT.md#工作台与更新)中的网页、客户端、就绪和升级完成 | [登录与验证](../agents/desktop-login.md) · [客户端更新](../../adr/0068_workbench_desktop_updates.md) · [发布与撤回](../runbooks/desktop-updates.md) |
+| 看板姓名、时间与会话显示不同 | 区分工单的[处理人](../../CONTEXT.md#人员与责任)和当前主题的[接待人](../../CONTEXT.md#会话协作)，分开核对事项最新活动和时效 | [工作台排版](../ui/design-system.md#工作台排版) · [联系人会话界面](../ui/conversation-inbox.md) |
 
 ## 已退役的说法
 
