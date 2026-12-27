@@ -202,6 +202,9 @@ test('Card 42A-4/5: buildBoardKeysQuery & handled counts have contiguous params 
     assert.match(page.sql,/unbounded WHERE \(SELECT terminal_at FROM ticket_page_floor\) IS NULL/u);
     assert.ok(page.handled);
     assert.ok(!page.handled.completedIntakesSql.includes('ticket_page_floor'),'the current final count sees the complete authorized cohort');
+    assert.match(page.handled.completedIntakesSql,
+      /r\.status='RESOLVED' AND r\.service_intake_id=ANY\(ARRAY\(SELECT id FROM standalone\)\)\s+GROUP BY r\.service_intake_id\s+HAVING count\(\*\)>1 OR max\(r\.resolved_at\)>=/u,
+      'keep every resolution of a candidate Intake until multiplicity and the latest time are known');
     assert.match(page.handled.completedIntakesSql,/FROM reviewed_intakes i LEFT JOIN LATERAL/u);
     assert.match(page.handled.completedIntakesSql,/FROM eligible i WHERE NOT i\.reviewed AND/u);
   }

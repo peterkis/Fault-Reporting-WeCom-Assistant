@@ -22,7 +22,7 @@ import type { OrchestrationWorkerOptions } from './p2-016-orchestration-adapters
 import type { P2015Worker } from './p2-015-worker.mjs';
 import type {ServiceCatalog} from './p2-007-service-catalog.mjs';
 import type { TicketActionAfterHook, PublicTicketEvent } from './p1-006-ticket-state-actions.mjs';
-import { createWeb01WorkbenchQuery } from './web01-workbench-query.mjs';
+import { createPooledWeb01WorkbenchQuery } from './web01-workbench-query.mjs';
 import { createWeb01WorkbenchHttp } from './web01-workbench-http.mjs';
 import { createWeb01WorkbenchStatic } from './web01-workbench-static.mjs';
 import {createWorkbenchSourceGroups} from './workbench-source-groups.mjs';
@@ -271,7 +271,7 @@ function assembleRuntime({pool,flags={},mvpNotificationsEnabled=false,workbenchM
       const ticketStatic=createP2016WorkbenchStatic({enabled});
       const sourceGroups=sourceGroupDirectoryEnabled?createWorkbenchSourceGroups({pool,query}):null;
       const follow=createWorkbenchFollow({pool,query,reviews,enabled:workbenchFollowEnabled,manualReviewEnabled:workbenchManualReviewEnabled,manualReportsEnabled:workbenchManualReportsEnabled});
-      const workbenchQuery=createWeb01WorkbenchQuery({pool,query,serviceCatalog:workbenchCatalog,...(workbenchAuthentication?.currentSessionPredicate?{currentSessionPredicate:workbenchAuthentication.currentSessionPredicate}:{}),sourceGroups,webReports:h5?.lifecycle??null,workbenchFollowEnabled,follow:workbenchFollowEnabled?follow:null,followUpSchedules:workbenchFollowUpSchedulesEnabled?followUpSchedules:null,manualReviewEnabled:workbenchManualReviewEnabled,manualReportsEnabled:workbenchManualReportsEnabled,personalReadEnabled:workbenchPersonalReadEnabled,reviews:workbenchManualReviewEnabled?reviews:null,supplementFollowUp:workbenchSupplementFollowUpEnabled?supplementFollowUp:null,reporterProfilesEnabled:workbenchReporterProfilesEnabled,actorAvatarsEnabled:workbenchActorAvatarsEnabled});
+      const workbenchQuery=createPooledWeb01WorkbenchQuery({pool,query,serviceCatalog:workbenchCatalog,...(workbenchAuthentication?.currentSessionPredicate?{currentSessionPredicate:workbenchAuthentication.currentSessionPredicate}:{}),sourceGroups,webReports:h5?.lifecycle??null,workbenchFollowEnabled,follow:workbenchFollowEnabled?follow:null,followUpSchedules:workbenchFollowUpSchedulesEnabled?followUpSchedules:null,manualReviewEnabled:workbenchManualReviewEnabled,manualReportsEnabled:workbenchManualReportsEnabled,personalReadEnabled:workbenchPersonalReadEnabled,reviews:workbenchManualReviewEnabled?reviews:null,supplementFollowUp:workbenchSupplementFollowUpEnabled?supplementFollowUp:null,reporterProfilesEnabled:workbenchReporterProfilesEnabled,actorAvatarsEnabled:workbenchActorAvatarsEnabled});
       webReports=createWorkbenchWebReport({pool,query:workbenchQuery,ticketQuery:query,lifecycle:h5?.lifecycle??null,media:h5?.media??null,enabled:h5?.enabled===true,progressEnabled:h5?.workbenchProgressEnabled===true,
         reporterProfile:applicationMemberVerifier?.profileRead&&typeof reporterHmacSecret==='string'&&typeof memberConfig.corpId==='string'&&typeof memberConfig.agentId==='string'?{read:applicationMemberVerifier.profileRead,secret:reporterHmacSecret,corpId:memberConfig.corpId,agentId:memberConfig.agentId}:null,
         currentSessionPredicate:workbenchAuthentication?.currentSessionPredicate,localTestProfile:workbenchAuthentication===null&&(principalIds!==null||typeof principalId==='string')});

@@ -3,10 +3,10 @@ import {spyPool,fullTicketCardSql,isFullCardProjection} from './helpers/card42a-
 import {randomUUID} from 'node:crypto';
 import {test} from 'node:test';
 import {withWeb01Fixture, seedCard28Board, seedWeb01NoConversationIntake} from './helpers/web01-workbench-fixture.mjs';
-import {createWeb01WorkbenchQuery} from '../app/server/src/web01-workbench-query.mjs';
+import {createPooledWeb01WorkbenchQuery,createWeb01WorkbenchQuery} from '../app/server/src/web01-workbench-query.mjs';
 import {createPerfBoardReads,PERF_BOARD_READ_LIMITS,perfReadCount} from '../app/server/scripts/perf-board.mjs';
 import {createAppPool} from '../app/server/scripts/p2-g1-process-role.mjs';
-import {reusableRead} from '../app/server/src/platform/postgres-pool.mjs';
+import {createPostgresPool,reusableRead} from '../app/server/src/platform/postgres-pool.mjs';
 import {createWorkbenchSearch} from '../app/server/src/workbench-search.mjs';
 import {createWorkbenchFollow} from '../app/server/src/workbench-follow.mjs';
 import {createWorkbenchReminders} from '../app/server/src/workbench-reminders.mjs';
@@ -138,7 +138,7 @@ test('Card 42A parity: board list/item, multi-page cursors, follow, reminders, s
     const supplementFollowUp=createWorkbenchSupplementFollowUp({pool:spy.pool,query:ticketQuery,enabled:true});
     const follow=createWorkbenchFollow({pool:spy.pool,query:ticketQuery,reviews,manualReviewEnabled:true,manualReportsEnabled:false,enabled:true});
 
-    const newQuery = createWeb01WorkbenchQuery({
+    const newQuery = createPooledWeb01WorkbenchQuery({
       pool: spy.pool,
       query: ticketQuery,
       sourceGroups,
@@ -215,6 +215,7 @@ test('Card 42A parity: board list/item, multi-page cursors, follow, reminders, s
       {auth: adminAuth, column: 'handled', range: 'all', scope: 'related'},
       {auth: handlerAuth, column: 'pending', range: 'recent', scope: 'team'},
       {auth: handlerAuth, column: 'handled', range: 'recent', scope: 'team'},
+      {auth: handlerAuth, column: 'handled', range: 'all', scope: 'team'},
       {auth: handlerAuth, column: 'handled', range: 'all', scope: 'related'},
       {auth: outsiderAuth, column: 'pending', range: 'recent', scope: 'team'},
     ];
@@ -249,6 +250,10 @@ test('Card 42A parity: board list/item, multi-page cursors, follow, reminders, s
         });
 
         const pageKeyQueries = spy.queries.filter(q => q.includes('page_keys AS ('));
+        if(pageIndex===0){
+          const common=combo.auth===adminAuth&&combo.column==='handled'&&combo.range==='all'&&combo.scope==='team';
+          assert.equal(spy.queries.filter(q=>q.includes("set_config('plan_cache_mode'")).length,common?1:0);
+        }
         assert.equal(pageKeyQueries.length, 1, `list(${combo.column}/${combo.scope}) p${pageIndex} must execute 1 page_keys query`);
         assert.equal(spy.queries.some(q => q.includes('WITH cards AS')), false, 'new list() must not execute legacy full WITH cards scan');
 
@@ -390,6 +395,38 @@ test('Card 42A parity: board list/item, multi-page cursors, follow, reminders, s
     assert.ok(perfReadCount(spy.queries)<=PERF_BOARD_READ_LIMITS.search+Number(humanSearch.items.some(item=>item.source==='MANUAL')));
     // A long-lived APP connection can already have seen many other SQL shapes.
     // Validate the actual protocol plans, not only the SQL markers on the mock.
+    const historyPool=createPostgresPool({connectionString:f.databaseUrl,max:1});
+    try {
+      let failSelection=false;
+      const observed=spyPool(historyPool,async(sql,owner)=>{
+        if(failSelection&&sql.includes('page_keys AS (')){
+          failSelection=false;
+          await owner.query('SELECT 1/0');
+        }
+      });
+      const cards=createPerfBoardReads(observed.pool,catalog).web01;
+      const history=()=>cards.list({authContext:adminAuth,column:'handled',range:'all',cursor:null,limit:'3'});
+      const mode=async()=>(await historyPool.query('SHOW plan_cache_mode')).rows[0]?.plan_cache_mode;
+      const plans=async()=>(await historyPool.query<{generic:number;custom:number}>(
+        "SELECT generic_plans::int AS generic, custom_plans::int AS custom FROM pg_prepared_statements WHERE name LIKE 'read_%' AND position('page_keys AS (' in statement)>0"
+      )).rows;
+      const first=await history();
+      assert.deepEqual(await plans(),[{generic:1,custom:0}]);
+      assert.equal(await mode(),'auto');
+      const selection=observed.queries.findIndex(q=>q.includes('page_keys AS ('));
+      const commit=observed.queries.indexOf('COMMIT',selection);
+      assert.ok(selection>=0&&commit>selection&&observed.queries.findIndex(q=>q.includes('AS page_matches'))>commit);
+      failSelection=true;
+      await assert.rejects(history(),{code:'22012'});
+      assert.equal(failSelection,false);
+      assert.ok(observed.queries.includes('ROLLBACK'));
+      assert.equal(await mode(),'auto');
+      await historyPool.query('SET plan_cache_mode=force_custom_plan');
+      assert.deepEqual(await history(),first);
+      assert.deepEqual(await plans(),[{generic:1,custom:1}]);
+      assert.equal(await mode(),'force_custom_plan');
+      assert.equal(historyPool.totalCount,1);
+    } finally {await historyPool.end();}
     const app=createAppPool(f.databaseUrl,true);
     try {
       const mode=async()=>(await app.query('SHOW plan_cache_mode')).rows[0]?.plan_cache_mode;

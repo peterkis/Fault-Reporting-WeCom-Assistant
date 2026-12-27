@@ -7,7 +7,7 @@ import {reusableRead} from './platform/postgres-pool.mjs';
 import type {PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {P2016TicketQuery} from './p2-016-ticket-query.mjs';
 import type {createWeb01WorkbenchQuery,WorkbenchClock} from './web01-workbench-query.mjs';
-import {intakeCompletedClosingSql,windowTicketExclusionSql,standaloneIntakePredicateSql,TICKET_SOURCE_SET_SQL,TICKET_SOURCE_PROBE_SQL,canonicalWebMaterialSql,buildCardSignaturesSql,buildCommunicationPredicateSql,buildFollowPredicateSql,createParamBuilder} from './web01-workbench-query.mjs';
+import {preferGenericPlan,intakeCompletedClosingSql,windowTicketExclusionSql,standaloneIntakePredicateSql,TICKET_SOURCE_SET_SQL,TICKET_SOURCE_PROBE_SQL,canonicalWebMaterialSql,buildCardSignaturesSql,buildCommunicationPredicateSql,buildFollowPredicateSql,createParamBuilder} from './web01-workbench-query.mjs';
 import type {SqlParamBuilder} from './web01-workbench-query.mjs';
 import type {WorkbenchSessionPredicate,createWeComWorkbenchAuthentication} from './p2-016-workbench-wecom-auth.mjs';
 import {sourceGroupOriginBindingSql,GROUP_REF_SQL,validGroupSql} from './workbench-source-groups.mjs';
@@ -54,13 +54,6 @@ function commonRecentSearch(c: WorkbenchSearchCriteria): boolean {
  return c.range==='recent' && c.scope==='team'
   && ((c.column==='all' && c.q!=='') || (c.column==='handled' && c.q===''))
   && !hasSearchCriteria({...c,q:''});
-}
-
-async function preferGenericPlan(tx: PostgresTransaction): Promise<void> {
- // Respect an explicit session policy. The local change is unwound even if
- // the next statement fails and the transaction must be rolled back.
- await tx.query(`SELECT pg_catalog.set_config('plan_cache_mode','force_generic_plan',true)
-   WHERE pg_catalog.current_setting('plan_cache_mode')='auto'`);
 }
 
 export function createWorkbenchSearch({pool,query,cards,enabled=false,localTestProfile=false,features,currentSessionPredicate}:Options):WorkbenchSearchPort{
