@@ -7,9 +7,10 @@ export function useExitPresence(present:boolean,durationToken:DurationToken):boo
   const [retained,setRetained]=useState(present),revision=useMotionRevision();
   useLayoutEffect(()=>{
     if(present){setRetained(true);return;}
+    if(!retained)return; // Never started, or the exit has already completed.
     if(document.hidden||prefersReducedMotion()){setRetained(false);return;}
     const timer=setTimeout(()=>setRetained(false),motionToken(durationToken));
     return()=>clearTimeout(timer);
-  },[present,durationToken,revision]);
+  },[present,retained,durationToken,revision]);
   return present||retained;
 }

@@ -118,7 +118,7 @@ const DISABLED_DRAG_PROPS={sensors:[],plugins:[],modifiers:[]};
 const DRAG_INSTRUCTIONS_TEXT='To pick up a draggable item, press the space bar. While dragging, use the arrow keys to move the item in a given direction. Press space again to drop the item in its new position, or press escape to cancel.';
 
 type Entry={intent:WorkbenchBoardActionIntent;selector:string};
-type Claim={principalId:string;mode:'self'|'form';item:WorkbenchCard;target:HTMLElement|null};
+type Claim={principalId:string;mode:'self'|'form';item:WorkbenchCard;target:HTMLElement|null;slot?:symbol};
 type ClaimTriggerResult='triggered'|'pending'|'unavailable'|'error';
 const BoardActionsContext=createContext<{principal:Principal|null;enabled:boolean;blocked:boolean;navigationBlocked:boolean;instructionsId:string;open:(intent:WorkbenchBoardActionIntent)=>void;prepareClaim:(item:WorkbenchCard,target:HTMLElement)=>void;releaseClaim:(target:HTMLElement)=>void;triggerBoardClaim:(item:WorkbenchCard)=>ClaimTriggerResult}>({principal:null,enabled:false,blocked:true,navigationBlocked:false,instructionsId:'',open:()=>{},prepareClaim:()=>{},releaseClaim:()=>{},triggerBoardClaim:()=>'unavailable'});
 export function useBoardClaimBridge(){return useContext(BoardActionsContext).triggerBoardClaim;}
@@ -167,7 +167,15 @@ export function BoardActions({principal,blocked,selectionKey,onOpen,onClaimBlock
       return {...prev,[item.id]:{principalId:principal.principal_id,mode:'self',item,target:null}};
     });
   },[principal.principal_id]);
-  const releaseClaim=useCallback((target:HTMLElement)=>{setClaim(current=>current?.target===target?{...current,target:null}:current);},[]);
+  // Only prepared slots need cleanup. A queued no-op updater must not retain a detached
+  // card or table through its DOM target. Match the instance, even for the same ticket.
+  const claimSlots=useRef(new WeakMap<HTMLElement,symbol>());
+  const releaseClaim=useCallback((target:HTMLElement)=>{
+    const slot=claimSlots.current.get(target);
+    if(!slot)return;
+    claimSlots.current.delete(target);
+    setClaim(current=>current?.slot===slot?{...current,target:null}:current);
+  },[]);
   const trackedClaimIds=[activeClaim?.item.id,...Object.keys(pendingClaims)].filter((v):v is string=>Boolean(v)).sort().join(',');
   useEffect(()=>{
     const owner=principal.principal_id;
@@ -241,15 +249,15 @@ export function BoardActions({principal,blocked,selectionKey,onOpen,onClaimBlock
   const navigationBlocked=blocked||claimBlocked||checking;
   const openRef=useRef(open);openRef.current=open;
   const stableOpen=useCallback((intent:WorkbenchBoardActionIntent)=>{void openRef.current(intent);},[]);
-  const prepareClaimRef=useRef((item:WorkbenchCard,target:HTMLElement)=>{
-    if(disabled||item.kind!=='ticket'||item.column!=='pending'||item.assignee_name||isItemActionPending(principal.principal_id,'ticket',item.id,'movement')||!principal.ticket_self_handling_enabled&&!principal.ticket_conversation_self_handling_enabled&&!principal.ticket_takeover_enabled)return;
-    const mode=principal.ticket_conversation_self_handling_enabled||principal.ticket_takeover_enabled?'form':'self';
-    setPreparedScope(claimScope);setClaim(current=>current?.principalId===principal.principal_id&&current.item.id===item.id&&current.mode===mode&&current.target===target?current:{principalId:principal.principal_id,mode,item,target});
-  });
+  const prepareClaimRef=useRef<(item:WorkbenchCard,target:HTMLElement)=>void>(()=>{});
   prepareClaimRef.current=(item:WorkbenchCard,target:HTMLElement)=>{
     if(disabled||item.kind!=='ticket'||item.column!=='pending'||item.assignee_name||isItemActionPending(principal.principal_id,'ticket',item.id,'movement')||!principal.ticket_self_handling_enabled&&!principal.ticket_conversation_self_handling_enabled&&!principal.ticket_takeover_enabled)return;
     const mode=principal.ticket_conversation_self_handling_enabled||principal.ticket_takeover_enabled?'form':'self';
-    setPreparedScope(claimScope);setClaim(current=>current?.principalId===principal.principal_id&&current.item.id===item.id&&current.mode===mode&&current.target===target?current:{principalId:principal.principal_id,mode,item,target});
+    const slot=claimSlots.current.get(target)??Symbol();
+    claimSlots.current.set(target,slot);
+    setPreparedScope(claimScope);
+    setClaim(current=>current?.principalId===principal.principal_id&&current.item.id===item.id&&current.mode===mode&&current.slot===slot
+      ?current:{principalId:principal.principal_id,mode,item,target,slot});
   };
   const stablePrepareClaim=useCallback((item:WorkbenchCard,target:HTMLElement)=>{prepareClaimRef.current(item,target);},[]);
   const triggerBoardClaimRef=useRef<(item:WorkbenchCard)=>ClaimTriggerResult>(()=>'unavailable');
@@ -307,12 +315,13 @@ export function BoardActions({principal,blocked,selectionKey,onOpen,onClaimBlock
           const meta=cardDragRegistry.get(el);
           if(meta){meta.setDragging(false);meta.handle.setAttribute('aria-pressed','false');meta.handle.setAttribute('aria-grabbed','false');}
         }
-        const original=captured.current;captured.current=null;
+        const original=captured.current,restoreFocus=focus.current;
+        captured.current=null;focus.current=null;
         const source=event.operation.source,targetObj=event.operation.target;
         if(event.canceled){
           if(source)announce(`Dragging was cancelled. Draggable item ${String(source.id)} was dropped.`);
           setMessage('已取消拖动，未提交。');
-          if(focus.current?.isConnected)focus.current.focus();
+          if(restoreFocus?.isConnected)restoreFocus.focus();
           return;
         }
         if(source){

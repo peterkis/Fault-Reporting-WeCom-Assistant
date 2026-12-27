@@ -169,6 +169,7 @@ export function PresenceTags({people,debounced,className=''}:{people:readonly Wo
   const shownSignature=keyedShown.map(({key,item})=>key+'\u0000'+item.mode+'\u0000'+(item.field??'')).join('\u0001');
   useLayoutEffect(()=>{
     setRendered(previous=>{
+      if(!previous.length&&!keyedShown.length)return previous;
       const activeKeys=new Set(keyedShown.map(entry=>entry.key));
       const next:RenderedTag[]=keyedShown.map(({key,item})=>({key,person:item,active:true}));
       for(const entry of previous)if(!activeKeys.has(entry.key))next.push({...entry,active:false});
@@ -176,7 +177,7 @@ export function PresenceTags({people,debounced,className=''}:{people:readonly Wo
     });
   },[shownSignature]);
   const removeTag=useCallback((key:string)=>{setRendered(previous=>previous.filter(entry=>entry.key!==key||entry.active));},[]);
-  useLayoutEffect(()=>{if(!containerRetained&&current.length===0)setRendered([]);},[containerRetained,current.length]);
+  useLayoutEffect(()=>{if(!containerRetained&&current.length===0)setRendered(previous=>previous.length?[]:previous);},[containerRetained,current.length]);
   if(!containerRetained)return null;
   const tooltipPeople=people.length?people:current;
   const description=presenceDescription(people),listed=tooltipPeople.slice(0,8);

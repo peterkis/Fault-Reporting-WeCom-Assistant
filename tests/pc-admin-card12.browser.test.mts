@@ -29,9 +29,33 @@ test('Wide team board and list fill main while staff settings retain the page ca
   assert.equal(sizes.content,sizes.toolbar,selector);
  };
  await b.waitFor(boardColumnsReady);
+ const initial=await b.evaluate(`(()=>{
+  const entries=performance.getEntriesByType('resource');
+  const assets=entries.filter(e=>e.name.startsWith(location.origin+'/workbench/app/assets/')&&/\\.(js|css)$/.test(e.name));
+  const columns=entries.map(e=>new URL(e.name)).filter(u=>u.pathname==='/api/workbench/board').map(u=>u.searchParams.get('column'));
+  return {requests:assets.length,files:new Set(assets.map(e=>e.name)).size,columns:columns.sort()};
+ })()`) as {requests:number;files:number;columns:string[]};
+ assert.ok(initial.files>0);
+ assert.equal(initial.requests,initial.files,'preloading must not download the same JS or CSS twice');
+ assert.deepEqual(initial.columns,['active','handled','pending']);
+ const advanceClock=async(selector:string,minutes:number)=>{
+  const key=JSON.stringify(selector);
+  const label=JSON.stringify(minutes+' 分钟前');
+  assert.equal(await b.evaluate(`(()=>{
+   const time=document.querySelector(${key}),original=Date.now;
+   const next=Date.parse(time.dateTime)+${minutes}*60000;
+   if(next<=Date.now()||time.textContent===${label})return false;
+   try{Date.now=()=>next;document.dispatchEvent(new Event('visibilitychange'));}
+   finally{Date.now=original;}
+   return true;
+  })()`),true);
+  await b.waitFor(`document.querySelector(${key})?.textContent===${label}`);
+ };
+ await advanceClock('.board-column.active .ticket-card time.activity-time',25);
  await checkWidth('.board');
  await clickWorkbenchControl(b,'.view-tabs button[aria-pressed=false]');
  await b.waitFor("Boolean(document.querySelector('.ds-work-table .ds-work-row'))");
+ await advanceClock('.ds-work-row[data-column=active] time.activity-time',45);
  const checkList=async()=>{
   await checkWidth('.ds-work-table');
   const edges=await b.evaluate(`(()=>{

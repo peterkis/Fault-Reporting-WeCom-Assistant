@@ -24,7 +24,7 @@ import {WorkbenchSelect} from "../../app/WorkbenchSelect";
 import {FilterChip} from '../../design/components/FilterChip/FilterChip';
 import {SearchField} from '../../design/components/SearchField/SearchField';
 import {EmptyState} from '../../design/components/EmptyState/EmptyState';
-import {useEffect,useLayoutEffect,useRef,useState} from 'react';
+import {memo,useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {useParams,useSearchParams} from 'react-router';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {MessageSquare,ArrowLeft,Reply,Paperclip,LockKeyhole,CheckCheck,Clock,TriangleAlert,CircleHelp,Scissors,PanelRightOpen,X} from 'lucide-react';
@@ -78,7 +78,118 @@ function alignTimeline(node:HTMLDivElement,follow:boolean,anchor:MessageAnchor|n
   const item=node.querySelector<HTMLElement>('[data-conversation-item="'+anchor.id+'"]');
   if(item)node.scrollTop+=item.getBoundingClientRect().top-node.getBoundingClientRect().top-anchor.offset;
 }
-function ChatConversation({principal,id,now,onBlockedChange,onContactChange}:{principal:Principal;id:string;now:number;onBlockedChange:(value:boolean)=>void;onContactChange:(value:string|null)=>void}){
+function continuesMessage(item:ContactChatItem,previous:ContactChatItem|undefined){
+  // USER is the one Session participant. Staff display names do not prove author identity.
+  if(!previous||item.starts_topic||previous.session_id!==item.session_id||item.sender_category!=='USER'||previous.sender_category!==item.sender_category||previous.visibility!==item.visibility||previous.source_label!==item.source_label||previous.occurred_at.slice(0,10)!==item.occurred_at.slice(0,10))return false;
+  const gap=Date.parse(item.occurred_at.replace(' ','T')+'+08:00')-Date.parse(previous.occurred_at.replace(' ','T')+'+08:00');
+  return gap>=0&&gap<=300_000;
+}
+
+interface ContactMessagesProps {
+  principal:Principal;
+  id:string;
+  items:ContactChatItem[];
+  deliveries:ConversationWorkspaceDelivery[];
+  today:string;
+  yesterday:string;
+  topic:string|null;
+  selectTopic:TopicView['selectTopic'];
+  selectedSplitId:string|undefined;
+  splitting:boolean;
+  placeholder:boolean;
+  chooseSplit:(item:ContactChatItem|null)=>void;
+  confirmSplit:()=>Promise<void>;
+}
+
+// Keep the authorized timeline independent of the contact search and composer state.
+const ContactMessages=memo(function ContactMessages({principal,id,items,deliveries,today,yesterday,topic,selectTopic,
+  selectedSplitId,splitting,placeholder,chooseSplit,confirmSplit}:ContactMessagesProps){
+  const byMessage=new Map<string,ConversationWorkspaceDelivery[]>();
+  for(const delivery of deliveries){
+    const group=byMessage.get(delivery.message_id);
+    if(group)group.push(delivery);
+    else byMessage.set(delivery.message_id,[delivery]);
+  }
+  const mergedItems=new Set<ContactChatItem>();
+  const firstDayIndex=new Map<string,number>(),channelChanges=new Map<number,ChatChannel>();
+  let previousChannel:ChatChannel|null=null;
+  items.forEach((item,index)=>{
+    if(continuesMessage(item,items[index-1]))mergedItems.add(item);
+    const day=item.occurred_at.slice(0,10);
+    if(!firstDayIndex.has(day))firstDayIndex.set(day,index);
+    const channel=messageChannel(item.source_label);
+    if(channel&&previousChannel&&channel!==previousChannel)channelChanges.set(index,channel);
+    if(channel)previousChannel=channel;
+  });
+  const beforeItem=(item:ContactChatItem,index:number)=>{
+    const day=item.occurred_at.slice(0,10),newDay=firstDayIndex.get(day)===index,channel=channelChanges.get(index);
+    return <>
+      {newDay||channel?<li className={'inbox-message-divider'+(newDay?' inbox-date-divider':'')+(channel?' inbox-channel-divider':'')}>
+        {newDay?<time dateTime={day}>{day===today?'今天':day===yesterday?'昨天':day.slice(5)}</time>:null}
+        {newDay&&channel?<span aria-hidden="true"> · </span>:null}{channel?<span className="inbox-channel-change">切换到 <ChannelTag channel={channel}/></span>:null}
+      </li>:null}
+      {item.starts_topic?<li className="inbox-message-divider inbox-topic-start" data-topic-start={item.item_id}>
+        <HButton tone="ghost" onClick={()=>selectTopic(topic?null:item.item_id)}>{topic?'查看全部消息':'新主题 · 单独查看'}</HButton>
+      </li>:null}
+    </>;
+  };
+  const renderItem=(item:ContactChatItem)=>{
+    const values=item.communication_message_id?byMessage.get(item.communication_message_id)??[]:[];
+    const priority=(d:ConversationWorkspaceDelivery)=>{const label=deliveryLabel(d);return label==='发送失败'?4:label==='结果待核实'?3:['排队中','发送中'].includes(label)?2:label==='已取消'?1:0;};
+    const primary=values.reduce<ConversationWorkspaceDelivery|undefined>((best,d)=>!best||priority(d)>priority(best)?d:best,undefined);
+    const label=primary?deliveryLabel(primary):'正在确认发送状态',below=label==='发送失败'||label==='结果待核实';
+    const outgoing=['HUMAN','AUTOMATED_RULE','INTERNAL_NOTE'].includes(item.sender_category),system=item.sender_category==='SYSTEM',merged=mergedItems.has(item);
+    const internal=!system&&item.visibility!=='EXTERNAL',time=<time dateTime={item.occurred_at.replace(' ','T')+'+08:00'}>{item.occurred_at.slice(11,16)}</time>;
+    const delivery=['HUMAN','AUTOMATED_RULE'].includes(item.sender_category)?<span className="inbox-delivery" data-message-delivery={item.communication_message_id??undefined} data-delivery-label={label} data-tip={values.map(d=>deliveryLabel(d)).join('；')||label}>
+      <span data-delivery-id={primary?.delivery_id}>{label==='渠道已确认发送'?<CheckCheck aria-label="渠道已确认发送"/>:<>{label==='发送失败'?<TriangleAlert aria-hidden="true"/>:label==='结果待核实'?<CircleHelp aria-hidden="true"/>:label==='已取消'?null:<Clock aria-hidden="true"/>}<span>{label}{below&&primary?.last_error_code?<> · 前往通知异常核对结果。</>:null}</span></>}</span>
+      {values.filter(d=>d!==primary).map(d=><span key={d.delivery_id} data-delivery-id={d.delivery_id} className="sr-only" aria-hidden="true">{deliveryLabel(d)}</span>)}
+      {values.some(d=>d.last_error_code)?<DiagnosticCopy data={{...copiedReadDiagnostics(null),deliveries:values.filter(d=>d.last_error_code).map(d=>({delivery_id:d.delivery_id,error_code:d.last_error_code}))}}/>:null}
+    </span>:null;
+    const sender=item.sender_category==='AUTOMATED_RULE'?'医小修（Bot）':item.sender_category==='HUMAN'?'医小修（'+item.sender_label+'）':item.sender_label;
+    const channel=messageChannel(item.source_label);
+    const reference=[channel==='企业群聊'&&item.group_label!=='企微群聊'?item.group_label:null,item.ticket_number].filter(Boolean).join(' · ');
+    const source=[channel,reference].filter(Boolean).join(' · ');
+    const meta=!system&&(!merged||delivery&&!below)?<header data-message-meta>
+      {!merged?<><strong>{sender}</strong><span aria-hidden="true">·</span>{time}</>:null}
+      {delivery&&!below?<>{!merged&&label!=='渠道已确认发送'?<span aria-hidden="true">·</span>:null}{delivery}</>:null}
+      {source?<span className="inbox-item-source" data-tip={source}>
+        {channel?<ChannelTag channel={channel}/>:null}
+        {reference?<span>{reference}</span>:null}
+      </span>:null}
+    </header>:null;
+    const content=<MessageBubble side={system?'system':outgoing?'outgoing':'incoming'} groupPosition={merged?'rest':'first'} internal={internal} internalIcon={<LockKeyhole className="inbox-internal-lock" aria-hidden="true"/>} {...(!system?{avatar:merged?null:<Avatar name={item.sender_category==='AUTOMATED_RULE'?'Bot':item.sender_label} size={28}/>,meta,footer:below?<footer>{delivery}</footer>:null}:{})}>
+      <p data-session-read-sequence={item.text?.trim()?item.sequence_no:undefined}>{system?(item.text??'本条消息暂无可展示的文本。').replace(/[。.\s]+$/u,''):item.text??'本条消息暂无可展示的文本。'}{system?<> · {time}</>:null}</p>{item.media_availability!=='NOT_MEDIA'?<p className="inbox-media"><Paperclip size={14}/> 媒体暂不可用；已保存附件请从关联事项受控下载。</p>:null}
+    </MessageBubble>;
+    return <>
+      {system?<TimelineEvent>{content}</TimelineEvent>:content}
+      {item.can_split&&!item.starts_topic?<HButton className="inbox-split-action" tone="ghost" isIconOnly
+        aria-label="从这条消息拆分主题" title="从这条消息拆分主题" isDisabled={splitting||placeholder}
+        onClick={()=>chooseSplit(item)}><Scissors aria-hidden="true" size={14}/></HButton>:null}
+      {selectedSplitId===item.item_id?<div className="inbox-split-confirm" role="group" aria-label="确认拆分主题">
+        <span>从这条消息起划为新主题，直到下一条分隔线。团队可见，工单不变。新主题可恢复自动回复，人工可再次接管。</span>
+        <HButton tone="ghost" isDisabled={splitting} onClick={()=>chooseSplit(null)}>取消</HButton>
+        <HButton tone="primary" isDisabled={splitting} onClick={()=>void confirmSplit()}>{splitting?'正在拆分…':'确认拆分'}</HButton>
+      </div>:null}
+    </>;
+  };
+  return <ConversationReadTimeline principal={principal} id={id} sessionOf={item=>item.session_id} items={items} renderItem={renderItem} renderBeforeItem={beforeItem} itemClassName={item=>'inbox-message inbox-message-'+item.sender_category.toLowerCase()+(mergedItems.has(item)?' inbox-message-merged':'')}/>;
+});
+
+function visibleMessageAnchor(node:HTMLDivElement):MessageAnchor|null{
+  const top=node.getBoundingClientRect().top;
+  const messages=node.querySelectorAll<HTMLElement>('[data-conversation-item]');
+  // The timeline is a single chronological column. Find the first bottom below the viewport edge.
+  let low=0,high=messages.length;
+  while(low<high){
+    const mid=Math.floor((low+high)/2);
+    if(messages.item(mid).getBoundingClientRect().bottom>top)high=mid;
+    else low=mid+1;
+  }
+  const first=messages[low];
+  return first?{id:first.dataset.conversationItem??'',offset:first.getBoundingClientRect().top-top}:null;
+}
+
+const ChatConversation=memo(function ChatConversation({principal,id,now,onBlockedChange,onContactChange}:{principal:Principal;id:string;now:number;onBlockedChange:(value:boolean)=>void;onContactChange:(value:string|null)=>void}){
   const client=useQueryClient(),[pages,setPages]=useState(1),[tab,setTab]=useState<'messages'|'internal-notes'>('messages'),[showDetails,setShowDetails]=useState(false);
   const [replyBlocked,setReplyBlocked]=useState(false),[noteBlocked,setNoteBlocked]=useState(false),[controlBlocked,setControlBlocked]=useState(false),[receipts,setReceipts]=useState<ConversationMessageResult[]>([]),[newMessages,setNewMessages]=useState(false);
   const composer=useRef<HTMLDivElement>(null);
@@ -99,11 +210,11 @@ function ChatConversation({principal,id,now,onBlockedChange,onContactChange}:{pr
   const [splitting,setSplitting]=useState(false),[splitError,setSplitError]=useState('');
   const splitRequest=useRef<AbortController|null>(null);
   useEffect(()=>()=>splitRequest.current?.abort(),[]);
-  const selectTopic=(value:string|null)=>{
+  const selectTopic=useCallback((value:string|null)=>{
     if(splitRequest.current)return;
     setSplit(null);setSplitError('');setPages(1);setTopic(value);setNewMessages(false);
     initial.current=true;anchor.current=null;latestItem.current=null;
-  };
+  },[]);
   const blocked=replyBlocked||noteBlocked||controlBlocked||splitting;
   useEffect(()=>{onBlockedChange(blocked);return()=>onBlockedChange(false);},[blocked,onBlockedChange]);
   const recheckingSession=useRef<string|null>(null);
@@ -156,7 +267,12 @@ function ChatConversation({principal,id,now,onBlockedChange,onContactChange}:{pr
   useEffect(()=>{
     if(result.error instanceof ApiError&&result.error.code==='WORKBENCH_CURSOR_INVALID'&&(pages>1||topic))selectTopic(null);
   },[result.error,pages,topic]);
-  async function confirmSplit(){
+  const chooseSplit=useCallback((item:ContactChatItem|null)=>{
+    setSplitError('');
+    setSplit(item?{item,nonce:crypto.randomUUID()}:null);
+  },[]);
+  const refetchChat=result.refetch;
+  const confirmSplit=useCallback(async()=>{
     if(!split||splitRequest.current)return;
     const {item,nonce}=split,controller=new AbortController();
     splitRequest.current=controller;setSplitting(true);setSplitError('');
@@ -182,14 +298,15 @@ function ChatConversation({principal,id,now,onBlockedChange,onContactChange}:{pr
           }
           if(controller.signal.aborted)return;
         }
-        await result.refetch();
+        await refetchChat();
       }else setSplitError('拆分结果尚未确认，请核对分隔线或使用原操作重试。');
     }finally{splitRequest.current=null;if(!controller.signal.aborted)setSplitting(false);}
-  }
+  },[split,principal.csrf_token,principal.principal_id,client,id,refetchChat]);
   useEffect(()=>{onContactChange(result.data?.entry.contact_ref??null);return()=>onContactChange(null);},[onContactChange,result.data?.entry.contact_ref]);
   useEffect(()=>{if(result.error instanceof ApiError&&[403,404].includes(result.error.status))void clearItemAuthorization(client,principal.principal_id,'conversation',id,result.error);},[client,id,principal.principal_id,result.error]);
-  const signature=result.data?.items.map(item=>item.item_id+':'+item.starts_topic+':'+item.text).join('|')??'';
-  const deliverySignature=result.data?.deliveries.map(item=>[item.delivery_id,item.status,item.side_effect_state,item.last_error_code].join(':')).join('|')??'';
+  const entries=result.data?.items,deliveryRows=result.data?.deliveries;
+  const signature=useMemo(()=>entries?.map(item=>item.item_id+':'+item.starts_topic+':'+item.text).join('|')??'',[entries]);
+  const deliverySignature=useMemo(()=>deliveryRows?.map(item=>[item.delivery_id,item.status,item.side_effect_state,item.last_error_code].join(':')).join('|')??'',[deliveryRows]);
   const loading=useDelayedLoading(result.isPending&&!result.data);
   useLayoutEffect(()=>{
     const node=scroller.current;if(!node||!signature||result.isPlaceholderData)return;
@@ -215,7 +332,13 @@ function ChatConversation({principal,id,now,onBlockedChange,onContactChange}:{pr
     if(content)observer.observe(content);
     return()=>observer.disconnect();
   },[timelineReady]);
-  function rememberScroll(){const node=scroller.current;if(!node)return;atBottom.current=node.scrollHeight-node.scrollTop-node.clientHeight<48;if(atBottom.current){anchor.current=null;setNewMessages(false);return;}const top=node.getBoundingClientRect().top,first=[...node.querySelectorAll<HTMLElement>('[data-conversation-item]')].find(item=>item.getBoundingClientRect().bottom>top);if(first)anchor.current={id:first.dataset.conversationItem??'',offset:first.getBoundingClientRect().top-top};}
+  function rememberScroll(){
+    const node=scroller.current;if(!node)return;
+    atBottom.current=node.scrollHeight-node.scrollTop-node.clientHeight<48;
+    if(atBottom.current){anchor.current=null;setNewMessages(false);return;}
+    const visible=visibleMessageAnchor(node);
+    if(visible)anchor.current=visible;
+  }
   if(loading.visible||!result.data||unavailable)return <section className="inbox-empty">{loading.visible?<BlockSkeleton label="正在加载会话…" slow={loading.slow} onRetry={()=>{void result.refetch();}}/>:result.isError?result.error instanceof ApiError&&[401,403,404].includes(result.error.status)?<EmptyState size="page" title="无法查看这段会话" description="选择其他会话继续处理。"/>:<ErrorState title="会话没有打开" onRetry={()=>{void result.refetch();}}/>:null}</section>;
   const {entry,items,deliveries,hasMore}=result.data;
   const participant=entry.participant_label.replace(/（资料未提供）$/u,'').trim()||'报修人';
@@ -225,71 +348,11 @@ function ChatConversation({principal,id,now,onBlockedChange,onContactChange}:{pr
     if(start)topics.push({item_id:topic,occurred_at:start.occurred_at,preview:null});
   }
   const selectedSplit=split&&items.find(row=>row.item_id===split.item.item_id&&row.can_split&&!row.starts_topic);
-  const beforeItem=(item:ContactChatItem,index:number)=>{
-    const day=item.occurred_at.slice(0,10),newDay=firstDayIndex.get(day)===index,channel=channelChanges.get(index);
-    return <>
-      {newDay||channel?<li className={'inbox-message-divider'+(newDay?' inbox-date-divider':'')+(channel?' inbox-channel-divider':'')}>
-        {newDay?<time dateTime={day}>{day===today?'今天':day===yesterday?'昨天':day.slice(5)}</time>:null}
-        {newDay&&channel?<span aria-hidden="true"> · </span>:null}{channel?<span className="inbox-channel-change">切换到 <ChannelTag channel={channel}/></span>:null}
-      </li>:null}
-      {item.starts_topic?<li className="inbox-message-divider inbox-topic-start" data-topic-start={item.item_id}>
-        <HButton tone="ghost" onClick={()=>selectTopic(topic?null:item.item_id)}>{topic?'查看全部消息':'新主题 · 单独查看'}</HButton>
-      </li>:null}
-    </>;
-  };
-  const firstDayIndex=new Map<string,number>(),channelChanges=new Map<number,ChatChannel>();let previousChannel:ChatChannel|null=null;
-  items.forEach((item,index)=>{const day=item.occurred_at.slice(0,10);if(!firstDayIndex.has(day))firstDayIndex.set(day,index);const channel=messageChannel(item.source_label);if(channel){if(previousChannel&&channel!==previousChannel)channelChanges.set(index,channel);previousChannel=channel;}});
   const {today,yesterday}=shanghaiDays(now),waitTime=formatWaitingTime(entry.waiting_since,now,'duration');
   const history=topic!==null&&(topic==='first'||topic!==topics[0]?.item_id);
   const waiting=!history&&!entry.team_taken&&entry.session.status!=='ENDED';
   const committed=(r:ConversationMessageResult)=>{setReceipts(rows=>[r,...rows.filter(row=>row.message_id!==r.message_id)].slice(0,100));void result.refetch();void client.invalidateQueries({queryKey:['conversation-inbox',principal.principal_id]});};
   const visibleIds=new Set(items.map(item=>item.communication_message_id));
-  const mergedWithPrevious=(item:ContactChatItem)=>{
-    const index=items.indexOf(item),previous=items[index-1];
-    // USER is the one Session participant. Staff display names do not prove author identity.
-    if(!previous||item.starts_topic||previous.session_id!==item.session_id||item.sender_category!=='USER'||previous.sender_category!==item.sender_category||previous.visibility!==item.visibility||previous.source_label!==item.source_label||previous.occurred_at.slice(0,10)!==item.occurred_at.slice(0,10))return false;
-    const gap=Date.parse(item.occurred_at.replace(' ','T')+'+08:00')-Date.parse(previous.occurred_at.replace(' ','T')+'+08:00');
-    return gap>=0&&gap<=300_000;
-  };
-  const renderItem=(item:ContactChatItem)=>{
-    const values=item.communication_message_id?deliveries.filter(delivery=>delivery.message_id===item.communication_message_id):[];
-    const priority=(d:ConversationWorkspaceDelivery)=>{const label=deliveryLabel(d);return label==='发送失败'?4:label==='结果待核实'?3:['排队中','发送中'].includes(label)?2:label==='已取消'?1:0;};
-    const primary=values.reduce<ConversationWorkspaceDelivery|undefined>((best,d)=>!best||priority(d)>priority(best)?d:best,undefined);
-    const label=primary?deliveryLabel(primary):'正在确认发送状态',below=label==='发送失败'||label==='结果待核实';
-    const outgoing=['HUMAN','AUTOMATED_RULE','INTERNAL_NOTE'].includes(item.sender_category),system=item.sender_category==='SYSTEM',merged=mergedWithPrevious(item);
-    const internal=!system&&item.visibility!=='EXTERNAL',time=<time dateTime={item.occurred_at.replace(' ','T')+'+08:00'}>{item.occurred_at.slice(11,16)}</time>;
-    const delivery=['HUMAN','AUTOMATED_RULE'].includes(item.sender_category)?<span className="inbox-delivery" data-message-delivery={item.communication_message_id??undefined} data-delivery-label={label} data-tip={values.map(d=>deliveryLabel(d)).join('；')||label}>
-      <span data-delivery-id={primary?.delivery_id}>{label==='渠道已确认发送'?<CheckCheck aria-label="渠道已确认发送"/>:<>{label==='发送失败'?<TriangleAlert aria-hidden="true"/>:label==='结果待核实'?<CircleHelp aria-hidden="true"/>:label==='已取消'?null:<Clock aria-hidden="true"/>}<span>{label}{below&&primary?.last_error_code?<> · 前往通知异常核对结果。</>:null}</span></>}</span>
-      {values.filter(d=>d!==primary).map(d=><span key={d.delivery_id} data-delivery-id={d.delivery_id} className="sr-only" aria-hidden="true">{deliveryLabel(d)}</span>)}
-      {values.some(d=>d.last_error_code)?<DiagnosticCopy data={{...copiedReadDiagnostics(null),deliveries:values.filter(d=>d.last_error_code).map(d=>({delivery_id:d.delivery_id,error_code:d.last_error_code}))}}/>:null}
-    </span>:null;
-    const sender=item.sender_category==='AUTOMATED_RULE'?'医小修（Bot）':item.sender_category==='HUMAN'?'医小修（'+item.sender_label+'）':item.sender_label;
-    const channel=messageChannel(item.source_label);
-    const reference=[channel==='企业群聊'&&item.group_label!=='企微群聊'?item.group_label:null,item.ticket_number].filter(Boolean).join(' · ');
-    const source=[channel,reference].filter(Boolean).join(' · ');
-    const meta=!system&&(!merged||delivery&&!below)?<header data-message-meta>
-      {!merged?<><strong>{sender}</strong><span aria-hidden="true">·</span>{time}</>:null}
-      {delivery&&!below?<>{!merged&&label!=='渠道已确认发送'?<span aria-hidden="true">·</span>:null}{delivery}</>:null}
-      {source?<span className="inbox-item-source" data-tip={source}>
-        {channel?<ChannelTag channel={channel}/>:null}
-        {reference?<span>{reference}</span>:null}
-      </span>:null}
-    </header>:null;
-    const content=<MessageBubble side={system?'system':outgoing?'outgoing':'incoming'} groupPosition={merged?'rest':'first'} internal={internal} internalIcon={<LockKeyhole className="inbox-internal-lock" aria-hidden="true"/>} {...(!system?{avatar:merged?null:<Avatar name={item.sender_category==='AUTOMATED_RULE'?'Bot':item.sender_label} size={28}/>,meta,footer:below?<footer>{delivery}</footer>:null}:{})}>
-      <p data-session-read-sequence={item.text?.trim()?item.sequence_no:undefined}>{system?(item.text??'本条消息暂无可展示的文本。').replace(/[。.\s]+$/u,''):item.text??'本条消息暂无可展示的文本。'}{system?<> · {time}</>:null}</p>{item.media_availability!=='NOT_MEDIA'?<p className="inbox-media"><Paperclip size={14}/> 媒体暂不可用；已保存附件请从关联事项受控下载。</p>:null}
-    </MessageBubble>;
-    return <>
-      {system?<TimelineEvent>{content}</TimelineEvent>:content}
-      {item.can_split&&!item.starts_topic?<HButton className="inbox-split-action" tone="ghost" isIconOnly
-        aria-label="从这条消息拆分主题" title="从这条消息拆分主题" isDisabled={splitting||result.isPlaceholderData}
-        onClick={()=>{setSplitError('');setSplit({item,nonce:crypto.randomUUID()});}}><Scissors aria-hidden="true" size={14}/></HButton>:null}
-      {selectedSplit?.item_id===item.item_id?<div className="inbox-split-confirm" role="group" aria-label="确认拆分主题">
-        <span>从这条消息起划为新主题，直到下一条分隔线。团队可见，工单不变。新主题可恢复自动回复，人工可再次接管。</span>
-        <HButton tone="ghost" isDisabled={splitting} onClick={()=>{setSplit(null);setSplitError('');}}>取消</HButton>
-        <HButton tone="primary" isDisabled={splitting} onClick={()=>void confirmSplit()}>{splitting?'正在拆分…':'确认拆分'}</HButton>
-      </div>:null}
-    </>;
-  };
   return <><article className="inbox-chat ds-state-region" data-toast-host data-refreshing={result.isFetching?'true':undefined} data-stale={result.isError?'true':undefined} data-conversation-ready><header className="inbox-chat-header" data-toast-avoid="top"><div className="inbox-chat-person"><Avatar name={entry.participant_label} personId={entry.contact_ref} size={32}/><div className="inbox-chat-identity"><div className="inbox-chat-name"><h2 data-tip={participant}>{participant}</h2><Tag data-chat-assignment tone={entry.session.status==='ENDED'?'neutral':waiting?'warning':'brand'}>{entry.session.status==='ENDED'?'已结束':history?'历史主题':waiting?'待接待':'团队接待中'}</Tag></div>{entry.department_label?<p className="inbox-chat-department" data-tip={entry.department_label}>{entry.department_label}</p>:null}</div></div>
       <div className="inbox-chat-tools">
         <TopicPicker topics={topics} topic={topic} selectTopic={selectTopic}/>
@@ -303,7 +366,9 @@ function ChatConversation({principal,id,now,onBlockedChange,onContactChange}:{pr
     {splitError?<InlineAlert tone="warning" role="alert" className="inbox-split-alert">{splitError}</InlineAlert>:null}
     <div className="inbox-timeline ds-state-content" ref={scroller} onScroll={rememberScroll} data-conversation-timeline aria-label={topic?"当前主题消息":"联系人全部消息"}>
       {hasMore?<HButton className="inbox-history" isDisabled={result.isFetching} onClick={()=>{rememberScroll();setPages(value=>value+1);}} tone="secondary">加载更早消息</HButton>:null}
-      <ConversationReadTimeline principal={principal} id={id} sessionOf={item=>item.session_id} items={items} renderItem={renderItem} renderBeforeItem={beforeItem} itemClassName={item=>'inbox-message inbox-message-'+item.sender_category.toLowerCase()+(mergedWithPrevious(item)?' inbox-message-merged':'')}/>
+      <ContactMessages principal={principal} id={id} items={items} deliveries={deliveries} today={today} yesterday={yesterday}
+        topic={topic} selectTopic={selectTopic} selectedSplitId={selectedSplit?.item_id} splitting={splitting}
+        placeholder={result.isPlaceholderData} chooseSplit={chooseSplit} confirmSplit={confirmSplit}/>
       {!items.length?<p className="inbox-empty-copy">当前主题暂无可展示的消息。</p>:null}
       {!topic&&receipts.filter(r=>!visibleIds.has(r.message_id)).map(r=><p className="inbox-committed" key={r.message_id} data-pending-message={r.message_id}>已提交，正在确认发送状态</p>)}
     </div>
@@ -323,7 +388,7 @@ function ChatConversation({principal,id,now,onBlockedChange,onContactChange}:{pr
       <div role="tabpanel" id="conversation-note-panel" aria-labelledby="conversation-note-tab" hidden={tab!=='internal-notes'}><ConversationComposer compact receptionVisible={waiting} readOnlyTopic={history||result.isPlaceholderData} teamTopic={entry.team_topic} entry={entry} principal={principal} purpose="internal-notes" onBlockedChange={setNoteBlocked} onCommitted={()=>void result.refetch()}/></div>
       {result.data.deliveryLimited?<p>部分历史消息的发送状态暂未显示，请前往通知异常核对。</p>:null}
     </div></article><aside className="inbox-business"><AssociatedItem entry={entry} principal={principal} blocked={blocked}/></aside></>;
-}
+});
 export function ConversationInbox({principal,onBlockedChange}:{principal:Principal;onBlockedChange:(blocked:boolean)=>void}){
   const [now,setNow]=useState(Date.now);useEffect(()=>observeVisibleMinute(setNow),[]);
   const summaryOptions=conversationSummaryQuery(principal),summary=useQuery(summaryOptions),waitingCount=summaryOptions.enabled&&summary.isSuccess?summary.data?.unassigned_contact_count??0:0;

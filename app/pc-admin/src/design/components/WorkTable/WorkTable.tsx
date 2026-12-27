@@ -1,5 +1,5 @@
 import {RestoreClosedItem,useClosureHighlight} from '../../../features/ticket-waiting/ClosureActions';
-import {useCallback,useLayoutEffect,useRef,useState} from 'react';
+import {createContext,memo,useCallback,useContext,useLayoutEffect,useRef,useState} from 'react';
 import type {ReactElement,ReactNode,RefAttributes} from 'react';
 import {Bell,Bot,Check,CircleX,Pause,User} from 'lucide-react';
 import type {BoardColumn,WorkbenchCard} from '../../../api/client';
@@ -68,14 +68,24 @@ function ListStatus({item}:{item:WorkbenchCard}){
   const label=waiting?(item.status==='WAITING_VENDOR'?'等待厂商':'等待补充'):item.status==='WAITING_DESCRIPTION'?'资料不全':substatus?.label??(item.kind!=='ticket'?'待判断':item.column==='pending'?'待接单':item.column==='active'?'处理中':'已完成');
   return <Tag className="status-chip" tone={waiting||item.status==='WAITING_DESCRIPTION'?'neutral':substatus?.tone??(item.column==='active'?'info':item.column==='handled'?'success':'neutral')}>{waiting?<Pause aria-hidden="true"/>:null}{label}</Tag>;
 }
-function ListTime({item,now}:{item:WorkbenchCard;now:number}){
+// A minute tick or a successful reread only needs to update the two time cells.
+const ListClock=createContext(0);
+function ActivityTime({value,relativeTime}:{value:string;relativeTime:Props['relativeTime']}){
+  const now=useContext(ListClock);
+  return <time className="activity-time" dateTime={value.replace(' ','T')+'+08:00'} data-tip={value+'（北京时间）'}>{relativeTime(value,now)}</time>;
+}
+function ListTime({item}:{item:WorkbenchCard}){
+  const now=useContext(ListClock);
   const closure=item.closure;
   if(closure?.kind==='DISMISSED')return <span className="ds-list-time is-dismissed"><CircleX aria-hidden="true"/>{closure.ended_at?formatListTime(closure.ended_at,now)+' 关闭':'已关闭'}</span>;
   if(item.column==='handled')return item.completed_at?<span className="ds-list-time is-completed"><Check aria-hidden="true"/>{formatListTime(item.completed_at,now)} 完成</span>:<span className="ds-list-missing">—</span>;
-  const heat=cardHeat(item,now),start=cardHeatStart(item),duration=formatWaitingTime(start,now);
-  return heat?<TicketHeat heat={heat} heatStart={start}/>:duration?<span className="ds-list-time">{duration.label}</span>:<span className="ds-list-missing">—</span>;
+  const heat=cardHeat(item,now),start=cardHeatStart(item);
+  if(heat)return <TicketHeat heat={heat} heatStart={start}/>;
+  const duration=formatWaitingTime(start,now);
+  return duration?<span className="ds-list-time">{duration.label}</span>:<span className="ds-list-missing">—</span>;
 }
-function WorkRow({principalId,item,hidden,selected,now,renderLink,renderOwnerLink,relativeTime}:Pick<Props,'principalId'|'selected'|'now'|'renderLink'|'renderOwnerLink'|'relativeTime'>&{item:WorkbenchCard;hidden:boolean}){
+type RowProps=Pick<Props,'principalId'|'renderLink'|'renderOwnerLink'|'relativeTime'>;
+const WorkRow=memo(function WorkRow({principalId,item,hidden,selected,renderLink,renderOwnerLink,relativeTime}:RowProps&{item:WorkbenchCard;hidden:boolean;selected:boolean}){
   const highlighted=useClosureHighlight(item),rowRef=useRef<HTMLTableRowElement>(null);
   const keyboardCurrent=useIsKeyboardCurrent(item.kind,item.id);
   const opt=useItemOptimisticState(principalId,item.kind,item.id,item.intake_id);
@@ -88,31 +98,31 @@ function WorkRow({principalId,item,hidden,selected,now,renderLink,renderOwnerLin
   const tags=cardTags(item).filter(tag=>['urge','review','supplement'].includes(tag.key));
   // Card 30B B3: only a shown, not-dismissed row reads presence; collapsed rows are not requested.
   const presence=usePresence({kind:item.kind,id:item.id},!hidden&&!dismissed);
-  return <tr ref={rowRef} hidden={hidden} id={'list-item-'+item.kind+'-'+item.id} className={'ds-work-row'+(item.id===selected?' is-selected':'')} data-keyboard-current={keyboardCurrent?'true':undefined} aria-current={keyboardCurrent?'true':undefined} data-column={item.column} data-kind={item.kind} data-item-id={item.id} data-closure-kind={item.closure?.kind} data-closure-highlight={highlighted?'true':undefined} data-optimistic-pending={opt.pendingKind??undefined} data-optimistic-state={opt.state??undefined}>
+  return <tr ref={rowRef} hidden={hidden} id={'list-item-'+item.kind+'-'+item.id} className={'ds-work-row'+(selected?' is-selected':'')} data-keyboard-current={keyboardCurrent?'true':undefined} aria-current={keyboardCurrent?'true':undefined} data-column={item.column} data-kind={item.kind} data-item-id={item.id} data-closure-kind={item.closure?.kind} data-closure-highlight={highlighted?'true':undefined} data-optimistic-pending={opt.pendingKind??undefined} data-optimistic-state={opt.state??undefined}>
     <th scope="row"><span className="ds-list-identity"><TicketCategoryTile service={item.service}/><span className="ds-list-number" data-tip={item.number}>{item.number}</span></span></th>
     <td className="ds-list-problem">
       <div className="ds-list-issue-content">{renderLink(item,<><span className="ds-list-title" data-tip={item.title}>{present(item.title)??'—'}</span><span className="sr-only">查看详情</span></>)}<span className="ds-list-tags">{tags.map(tag=><Tag key={tag.key} tone={tag.tone} className={tag.className} data-tip={tag.title??tag.label} {...(tag.key==='supplement'?{'data-supplement-follow-up-pending':'true'}:{})} >{tag.icon==='bell'?<Bell aria-hidden="true"/>:null}{tag.key==='urge'?'催 '+item.web_report_urge?.count+' 次':tag.label}</Tag>)}<OptimisticBadge pending={opt.pending} kind={opt.pendingKind??undefined}/></span><PresenceTags people={presence} className="ds-list-presence"/></div>
       {item.follow_up_schedule && <SharedFollowUpSummary schedule={item.follow_up_schedule} surface="list"/>}
     </td>
     <td className="ds-list-status"><ListStatus item={item}/></td>
-    <td><ListTime item={item} now={now}/></td>
+    <td><ListTime item={item}/></td>
     <td><span className="ds-list-reporter" data-tip={sourceTitle}>{name||location?<>{item.source==='WECOM_DIRECT'?<User className="ds-list-source-icon" aria-hidden="true"/>:<SourceLabel source={item.source} label={item.source_label}/>}<span className="ds-list-person-location">{name}{name&&location?<span className="ds-list-separator"> · </span>:null}{location}</span></>:<span className="ds-list-missing">—</span>}</span></td>
     <td className="ds-list-owner-cell">{dismissed&&item.closure?.source==='SYSTEM'?<span className="ds-list-owner is-system"><Bot aria-hidden="true"/>系统判定</span>:owner?<PersonHoverTrigger name={owner}>{renderOwnerLink?renderOwnerLink(item,owner,<><Avatar name={owner} size={20} aria-hidden="true"/><span className="ds-list-owner-name">{ownerName}</span></>):<span className="ds-list-owner" data-tip={owner}><Avatar name={owner} size={20} aria-hidden="true"/><span className="ds-list-owner-name">{ownerName}</span></span>}</PersonHoverTrigger>:<span className="ds-list-owner is-unassigned"><Avatar name={null} size={20} className="ds-list-unassigned" aria-hidden="true"/><span>未领取</span></span>}{dismissed?<RestoreClosedItem item={item}/>:null}<Kbd keys={shortcutKeys('claim')} className="ds-list-claim-key"/></td>
-    <td><time className="activity-time" dateTime={item.updated_at.replace(' ','T')+'+08:00'} data-tip={item.updated_at+'（北京时间）'}>{relativeTime(item.updated_at,now)}</time></td>
+    <td><ActivityTime value={item.updated_at} relativeTime={relativeTime}/></td>
   </tr>;
-}
+});
 /** Owner-confirmed E3 exception: native table rows change visibility instantly; only arrows animate. */
-function ListRows({items,expanded,id,...props}:Omit<Props,'groups'|'closureKind'|'newChip'|'animateCount'>&{items:WorkbenchCard[];expanded:boolean;id:string}){
+function ListRows({items,expanded,id,selected,...props}:RowProps&Pick<Props,'selected'>&{items:WorkbenchCard[];expanded:boolean;id:string}){
   const [all,setAll]=useState(false),visible=all?items:items.slice(0,3);
-  return <><tr hidden={!expanded||items.length>0} id={id+'-empty'} className="ds-list-empty"><td colSpan={7}><EmptyState size="compact" title="这里暂时没有工单"/></td></tr>{visible.map(item=><WorkRow key={item.kind+':'+item.id} {...props} item={item} hidden={!expanded}/>)}{items.length>3?<tr hidden={!expanded} id={id+'-more'} className="ds-list-more"><td colSpan={7}><Button tone="ghost" data-action="expand-column" aria-expanded={all} aria-controls={items.map(item=>'list-item-'+item.kind+'-'+item.id).join(' ')} onPress={()=>setAll(value=>!value)}><CollapseChevron expanded={all}/>{all?'收起':('显示剩余 '+(items.length-3)+' 项')}</Button></td></tr>:null}</>;
+  return <><tr hidden={!expanded||items.length>0} id={id+'-empty'} className="ds-list-empty"><td colSpan={7}><EmptyState size="compact" title="这里暂时没有工单"/></td></tr>{visible.map(item=><WorkRow key={item.kind+':'+item.id} {...props} item={item} selected={item.id===selected} hidden={!expanded}/>)}{items.length>3?<tr hidden={!expanded} id={id+'-more'} className="ds-list-more"><td colSpan={7}><Button tone="ghost" data-action="expand-column" aria-expanded={all} aria-controls={items.map(item=>'list-item-'+item.kind+'-'+item.id).join(' ')} onPress={()=>setAll(value=>!value)}><CollapseChevron expanded={all}/>{all?'收起':('显示剩余 '+(items.length-3)+' 项')}</Button></td></tr>:null}</>;
 }
 type SubgroupLoading={rows:number;slow:boolean;onRetry?:()=>void};
-function Subgroup({label,foldWhenEmpty,items,preferenceKey,defaultExpanded=true,forced=false,note,loading,animateCount=false,...props}:Omit<Props,'groups'|'closureKind'|'newChip'>&{label:string;foldWhenEmpty:boolean;items:WorkbenchCard[];preferenceKey:string;defaultExpanded?:boolean;forced?:boolean;note?:string;loading?:SubgroupLoading}){
+function Subgroup({label,foldWhenEmpty,items,preferenceKey,defaultExpanded=true,forced=false,note,loading,animateCount=false,...props}:RowProps&Pick<Props,'selected'|'animateCount'>&{label:string;foldWhenEmpty:boolean;items:WorkbenchCard[];preferenceKey:string;defaultExpanded?:boolean;forced?:boolean;note?:string;loading?:SubgroupLoading}){
   const [expanded,toggle]=useFold(preferenceKey,forced||defaultExpanded,forced,foldWhenEmpty&&!loading&&!items.length),id='list-subgroup-'+preferenceKey.split(':').at(-1);
   const controls=loading?id+'-loading':items.length?items.slice(0,3).map(item=>'list-item-'+item.kind+'-'+item.id).join(' '):id+'-empty';
   return <><tr className="ds-list-subgroup" data-board-group={label}><th colSpan={7} scope="rowgroup"><Button className="ds-board-group-trigger" tone="ghost" aria-expanded={expanded} aria-controls={controls} isDisabled={Boolean(loading)} onPress={toggle}><CollapseChevron expanded={expanded} from="right"/><span>{label}</span><span className="ds-board-group-count">{loading?'…':<NumberRoll value={items.length} animate={animateCount}/>}</span>{note?<span className="ds-board-group-note">{note}</span>:null}</Button></th></tr>{loading?expanded?<WorkTableSkeletonRows rows={loading.rows} slow={loading.slow} {...(loading.onRetry?{onRetry:loading.onRetry}:{})} statusId={id+'-loading'}/>:null:<ListRows {...props} items={items} expanded={expanded} id={id}/>}</>;
 }
-function Stage({group,principalId,closureKind,skeletonRows,onLoadingChange,animateCount=false,...props}:Omit<Props,'groups'|'newChip'>&{group:WorkTableGroup;skeletonRows:number;onLoadingChange:(column:BoardColumn,visible:boolean)=>void}){
+function Stage({group,principalId,closureKind,skeletonRows,onLoadingChange,animateCount=false,...props}:RowProps&Pick<Props,'selected'|'animateCount'|'closureKind'>&{group:WorkTableGroup;skeletonRows:number;onLoadingChange:(column:BoardColumn,visible:boolean)=>void}){
   const loading=useDelayedLoading(group.loading===true);
   const {column,label,items,count,feedback,nextPage}=group,[expanded,toggle]=useFold('pc-admin:list-stage:'+principalId+':'+column,true,column==='handled'&&closureKind!=='all',column==='handled'&&!group.loading&&!feedback&&!nextPage&&!items.length),id='list-'+column;
   useLayoutEffect(()=>{onLoadingChange(group.column,loading.visible&&expanded);return()=>onLoadingChange(group.column,false);},[group.column,loading.visible,expanded,onLoadingChange]);
@@ -141,10 +151,10 @@ export function WorkTableSkeletonRows({rows=WORK_TABLE_SKELETON_ROWS,slow=false,
 export function WorkTableSkeleton({slow=false,onRetry}:{slow?:boolean;onRetry?:()=>void}){
   return <div className="table-wrap ds-work-table-wrap" role="region" aria-label="工作台列表，可横向滚动" tabIndex={0}><table className="work-table ds-work-table" aria-label="工作台事项列表"><WorkTableHead/><tbody><WorkTableSkeletonRows slow={slow} onRetry={onRetry}/></tbody></table></div>;
 }
-export function WorkTable({groups,searchError=false,refreshing=false,stale=false,headerFeedback,newChip,...props}:Props){
+export function WorkTable({groups,now,searchError=false,refreshing=false,stale=false,headerFeedback,newChip,...props}:Props){
   const [visible,setVisible]=useState<Partial<Record<BoardColumn,boolean>>>({});
   const onLoadingChange=useCallback((column:BoardColumn,value:boolean)=>setVisible(current=>current[column]===value?current:{...current,[column]:value}),[]);
   const shown=groups.filter(group=>visible[group.column]===true),candidates=shown.length?shown:groups.filter(group=>group.loading);
   const rowsFor=(column:BoardColumn)=>{const index=candidates.findIndex(group=>group.column===column);return index<0?0:Math.floor(WORK_TABLE_SKELETON_ROWS/candidates.length)+(index<WORK_TABLE_SKELETON_ROWS%candidates.length?1:0);};
-  return <div className="ds-state-region ds-table-state" data-search-state={searchError?'error':undefined} data-refreshing={refreshing?'true':undefined} data-stale={stale?'true':undefined}><div className="ds-table-chip-anchor"><NewItemsChip count={newChip?.count??0} direction={newChip?.direction??'up'} noun="工单" onActivate={()=>{newChip?.onActivate();}}/></div><div className="table-wrap ds-work-table-wrap" tabIndex={0} role="region" aria-label="工作台列表，可横向滚动"><table className="work-table ds-work-table" aria-label="工作台事项列表"><WorkTableHead feedback={headerFeedback}/>{groups.map(group=><Stage key={group.column+':'+props.principalId+':'+props.closureKind} {...props} group={group} skeletonRows={rowsFor(group.column)} onLoadingChange={onLoadingChange}/>)}</table></div></div>;
+  return <div className="ds-state-region ds-table-state" data-search-state={searchError?'error':undefined} data-refreshing={refreshing?'true':undefined} data-stale={stale?'true':undefined}><div className="ds-table-chip-anchor"><NewItemsChip count={newChip?.count??0} direction={newChip?.direction??'up'} noun="工单" onActivate={()=>{newChip?.onActivate();}}/></div><div className="table-wrap ds-work-table-wrap" tabIndex={0} role="region" aria-label="工作台列表，可横向滚动"><table className="work-table ds-work-table" aria-label="工作台事项列表"><WorkTableHead feedback={headerFeedback}/><ListClock.Provider value={now}>{groups.map(group=><Stage key={group.column+':'+props.principalId+':'+props.closureKind} {...props} group={group} skeletonRows={rowsFor(group.column)} onLoadingChange={onLoadingChange}/>)}</ListClock.Provider></table></div></div>;
 }

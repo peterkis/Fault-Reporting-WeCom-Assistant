@@ -72,7 +72,9 @@ export function useDebouncedPresence(people:readonly WorkbenchActivityPerson[]):
     }
     if(changed)publish();
   },[signature]);
+  const hasDisplayed=displayed.length>0;
   useEffect(()=>{
+    if(!hasDisplayed)return;
     const onVisibility=()=>{
       if(!document.hidden)return;
       const map=retainedRef.current;if(!map)return;
@@ -91,7 +93,7 @@ export function useDebouncedPresence(people:readonly WorkbenchActivityPerson[]):
     return()=>{
       document.removeEventListener('visibilitychange',onVisibility);
     };
-  },[]);
+  },[hasDisplayed]);
   useEffect(()=>()=>{
     const map=retainedRef.current;if(!map)return;
     for(const entry of map.values())if(entry.timer!==null){clearTimeout(entry.timer);entry.timer=null;}
