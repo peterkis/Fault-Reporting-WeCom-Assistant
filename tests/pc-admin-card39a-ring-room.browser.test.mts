@@ -826,9 +826,11 @@ test('39A A3 geometry', suite, () =>
           active:measure('.board-column.active .ds-column-remainder .ticket-card'),
           done:measure('.board-column.handled [data-board-group="已完成"] .ds-column-remainder .ticket-card'),
         },
+        intakeTitleHeights:[...document.querySelectorAll('.board-column.pending [data-board-group="待判断"] .ticket-card')]
+          .filter(card=>card.checkVisibility()).map(card=>card.querySelector('.ds-ticket-body h3').getBoundingClientRect().height),
         nextGroupHeadingYExpanded:nextTrigger.getBoundingClientRect().top,
       };
-    })()`) as Omit<BoardGeometrySnapshot, 'nextGroupHeadingY'> & {nextGroupHeadingYExpanded: number};
+    })()`) as Omit<BoardGeometrySnapshot, 'nextGroupHeadingY'> & {intakeTitleHeights: number[]; nextGroupHeadingYExpanded: number};
 
     const intakeTrigger = '.board-column.pending [data-board-group="待判断"] .ds-board-group-trigger';
     const dispatchTrigger = '.board-column.pending [data-board-group="待接单"] .ds-board-group-trigger';
@@ -901,6 +903,14 @@ test('39A A3 geometry', suite, () =>
     // 32px page padding + 8px column padding, allowing one Chromium layout unit for thirds.
     assert.ok(Math.abs(right - handled.contentLeft - handled.contentWidth - 40) <= 1 / 64,
       `full-width board must leave only its right padding: ${JSON.stringify({right, handled})}`);
-    assert.equal(measured.nextGroupHeadingY.expanded, baseline.nextGroupHeadingY.expanded, 'expanded 待接单 heading y must equal main');
+    // 8f86d51e reserved 22px for each single-line title. Only those lines can
+    // move the expanded heading. Keep the original ring room and collapsed Y.
+    const baselineLineHeight = 22;
+    const titleLineHeight = 24;
+    assert.equal(measured.groups.intake.count, baseline.groups.intake.count);
+    assert.deepEqual(expandedMeasurements.intakeTitleHeights, Array.from({length: baseline.groups.intake.count}, () => titleLineHeight));
+    const titleGrowth = baseline.groups.intake.count * (titleLineHeight - baselineLineHeight);
+    assert.equal(measured.nextGroupHeadingY.expanded, baseline.nextGroupHeadingY.expanded + titleGrowth,
+      'expanded 待接单 heading must move only by the change in 待判断 title heights');
     assert.equal(measured.nextGroupHeadingY.collapsed, baseline.nextGroupHeadingY.collapsed, 'collapsed 待接单 heading y must equal main');
   }, {keyboard: true}));
