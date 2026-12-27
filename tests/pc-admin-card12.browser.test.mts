@@ -53,6 +53,9 @@ test('Wide team board and list keep time and claim controls current while staff 
  };
  await advanceClock('.board-column.active .ticket-card time.activity-time',25);
  await checkWidth('.board');
+ // A background document can update activeElement without dispatching focusin.
+ await b.command('Page.bringToFront');
+ await b.waitFor('document.hasFocus()');
  const prepareClaim=async(view:string)=>{
   const target=view+' '+card;
   await b.evaluate(`document.querySelector(${JSON.stringify(target+' .card-open')}).focus({preventScroll:true})`);
