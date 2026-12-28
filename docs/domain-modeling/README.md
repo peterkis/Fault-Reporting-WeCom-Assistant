@@ -4,6 +4,8 @@
 
 ## 当前入口
 
+[新报修领域模型与边界用例](../../plans/manual-report-directory/domain.md)记录核实代录、回拨号码和待核对操作的前向设计。现行实现与目标差异见[决策 0071](../../adr/0071_manual_report_directory_and_recovery.md)。
+
 | 业务问题 | 先区分 | 决策与现行合同 |
 | --- | --- | --- |
 | 谁能登录、接单或查看电话 | [人员与责任](../../CONTEXT.md#人员与责任)中的目录、预授权、成员身份、处理组与工单读取权 | [人员授权与处理组](../api/workbench/staff.md) · [报修人资料及手机号](../../adr/0048_ticket_reporter_profile_lifecycle.md) |
