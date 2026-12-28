@@ -4,6 +4,7 @@ import type {PostgresPool} from '../app/server/src/platform/postgres-pool.mjs';
 import {withWeb01Fixture} from './helpers/web01-workbench-fixture.mjs';
 import {launchSystemBrowser,closeBrowserTestResources} from './helpers/p2-006-browser-harness.mjs';
 import {clickWorkbenchControl} from './helpers/heroui-workbench-controls.mjs';
+import {withScene} from './helpers/card37a-optimistic-fixture.mjs';
 type Browser=NonNullable<Awaited<ReturnType<typeof launchSystemBrowser>>>;
 interface Fixture {origin:string;pool:PostgresPool;principals:{id:string}[];certificateSpki:string;browserCookies:{name:string;value:string;url:string}[]}
 function object(value:unknown):Record<string,unknown>{assert.ok(value!==null&&typeof value==='object'&&!Array.isArray(value));return value as Record<string,unknown>;}
@@ -13,6 +14,33 @@ const copies="new Promise((resolve,reject)=>{const open=indexedDB.open('wecom-wo
 async function fill(browser:Browser){
   await browser.evaluate("(()=>{for(const [label,value] of [['报修人姓名','合成电话报修人'],['联系方式','人工联系内线7788'],['故障描述','T17 browser phone draft：打印机无法打印']]){const input=document.querySelector('[aria-label=\"'+label+'\"]'),type=input instanceof HTMLTextAreaElement?HTMLTextAreaElement:HTMLInputElement;Object.getOwnPropertyDescriptor(type.prototype,'value').set.call(input,value);input.dispatchEvent(new Event('input',{bubbles:true}));}document.querySelector('[aria-label=\"位置暂不清楚\"]').click();})()");
 }
+
+test('new report without draft recovery allows immediate navigation and exit without submitting',async()=>{
+  await withScene(async({b})=>{
+    await b.evaluate(trace);
+    for(const [exit,path] of [
+      ['[data-action=return-workbench]','/workbench/app/'],
+      ['[data-action=open-conversations]','/workbench/app/conversations'],
+      ['[data-action=open-notification-exceptions]','/workbench/app/notification-exceptions'],
+    ] as const){
+      await clickWorkbenchControl(b,'[data-action=new-report]');
+      await b.waitFor("document.activeElement?.getAttribute('aria-label')==='报修人姓名'");
+      assert.equal(await b.evaluate("document.activeElement.value"),'');
+      await b.command('Input.insertText',{text:'df'});
+      await b.waitFor("document.querySelector('[aria-label=报修人姓名]')?.value==='df'");
+      assert.equal(await b.evaluate("document.querySelector('.efficiency-entry')?.matches(':disabled')"),false);
+      assert.equal(await b.evaluate("window.dispatchEvent(new Event('beforeunload',{cancelable:true}))"),true);
+      assert.equal(await b.evaluate(`document.querySelector('${exit}').ariaDisabled`),'false');
+      await clickWorkbenchControl(b,exit);
+      await b.waitFor(`location.pathname.replace(/\\/$/,'')==='${path.replace(/\/$/u,'')}'&&!document.querySelector('[data-manual-report-form]')`);
+      if(path!=='/workbench/app/')await clickWorkbenchControl(b,'.nav-item[aria-label=工作台]');
+    }
+    await clickWorkbenchControl(b,'[data-action=new-report]');
+    await b.waitFor("document.activeElement?.getAttribute('aria-label')==='报修人姓名'");
+    assert.equal(await b.evaluate("document.activeElement.value"),'');
+    assert.equal(await b.evaluate("globalThis.__t17Requests.filter(row=>row.path.startsWith('/api/workbench/reports')&&row.method==='POST').length"),0);
+  },{keyboard:true,followEnabled:false});
+});
 
 test('the actual production staff form restores an encrypted manual draft and explicitly admits one telephone fault with truthful reporter and operator facts',async()=>{
   await withWeb01Fixture(async({origin,pool,principals,certificateSpki,browserCookies}:Fixture)=>{
@@ -40,7 +68,25 @@ test('the actual production staff form restores an encrypted manual draft and ex
       assert.equal(await browser.evaluate("document.querySelector('[aria-label=报修人姓名]').closest('label').innerText.includes('请填写报修人姓名')"),true);
       assert.equal(await browser.evaluate("globalThis.__t17Requests.filter(row=>row.method==='POST').length"),0,'invalid input never sends a command');
       for(const label of ['身份未核实','需人工联系','不会自动通知','代录人：林舟'])assert.equal(await browser.evaluate(`document.querySelector('[data-manual-report-form]').textContent.includes(${JSON.stringify(label)})`),true);
-      await fill(browser);await browser.waitFor("document.querySelector('[data-manual-report-draft-status]')?.textContent.includes('草稿已保存')");
+      // Leave before the 500 ms autosave fires, then reopen while the last write is still in progress.
+      await browser.evaluate(`(()=>{
+        const encrypt=crypto.subtle.encrypt.bind(crypto.subtle);
+        crypto.subtle.encrypt=async(...args)=>{
+          await new Promise(resolve=>{window.releaseDraftSave=resolve;});
+          crypto.subtle.encrypt=encrypt;
+          return encrypt(...args);
+        };
+      })()`);
+      await fill(browser);
+      await browser.evaluate("document.querySelector('[data-action=return-workbench]').click()");
+      await browser.waitFor("Boolean(document.querySelector('[data-action=new-report]'))&&typeof window.releaseDraftSave==='function'");
+      await clickWorkbenchControl(browser,'[data-action=new-report]');
+      await browser.waitFor("Boolean(document.querySelector('[data-manual-report-form]'))");
+      await browser.evaluate('window.releaseDraftSave()');
+      await browser.waitFor("document.querySelector('[data-action=submit-manual-report]')?.disabled===false");
+      assert.deepEqual(await browser.evaluate("['报修人姓名','联系方式','故障描述'].map(label=>document.querySelector('[aria-label='+label+']').value)"),['合成电话报修人','人工联系内线7788','T17 browser phone draft：打印机无法打印']);
+      assert.equal(await browser.evaluate("document.querySelector('[aria-label=位置暂不清楚]').checked"),true);
+      assert.equal(await browser.evaluate("globalThis.__t17Requests.filter(row=>row.method==='POST').length"),0);
       const stored=object(await browser.evaluate(copies)),drafts=stored.drafts;assert.ok(Array.isArray(drafts));assert.equal(drafts.length,1);const draft=object(drafts[0]);
       assert.equal(draft.principal,principal.id);assert.equal(draft.kind,'intake');assert.equal(draft.purpose,'manual-report');assert.equal(draft.id,'00000000-0000-4000-8000-000000000072');
       assert.equal(Number(draft.expiresAt)-Number(draft.firstSavedAt),86_400_000);assert.equal(draft.extractable,false);assert.equal(draft.algorithm,'AES-GCM');assert.equal(draft.plaintext,false);

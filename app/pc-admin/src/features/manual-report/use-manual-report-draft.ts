@@ -10,6 +10,8 @@ import {DraftError,purgeDrafts} from '../drafts/encrypted-drafts';
 import {clearSessionAuthorization} from '../../app/authorization';
 import type {QueryClient} from '@tanstack/react-query';
 export const manualReportCapabilitiesKey=(principal:string)=>['manual-report-capabilities',principal] as const;
+// A mode switch transfers the fields itself. Do not recreate its discarded draft.
+export const leftManualReport=()=>!/\/reports\/new\/?$/iu.test(window.location.pathname);
 export async function clearManualReportAuthority(client:QueryClient,principal:string,error:ApiError){
   const key=manualReportCapabilitiesKey(principal);await client.cancelQueries({queryKey:key},{revert:false});
   for(const query of client.getQueryCache().findAll({queryKey:key}))query.setState({data:undefined,dataUpdatedAt:0,error,status:'error',fetchStatus:'idle'});
@@ -26,7 +28,7 @@ export function useManualReportAuthority(principal:Principal|undefined){
 }
 export function useManualReportDraft({principal,value,pending,selectionIntent,onRestore,onOperation,onSensitiveClear}:{principal:Principal;value:ManualReportInput;pending:ManualReportAdmissionCommand|null;selectionIntent:boolean;onRestore:(restored:{value:ManualReportInput;pending:ManualReportAdmissionCommand|null;selectionIntent?:true})=>void;onOperation:(id:string)=>void;onSensitiveClear:()=>void}){
   const client=useQueryClient(),stage=useRef<'session'|'create'>('session');
-  return useAuthorizedDraft<{input:ManualReportInput;selectionIntent:boolean},ManualReportAdmissionCommand>({scope:{principal:principal.principal_id,kind:'intake',id:MANUAL_REPORT_DRAFT_ID,purpose:'manual-report'},enabled:principal.manual_report_draft_recovery_enabled,
+  return useAuthorizedDraft<{input:ManualReportInput;selectionIntent:boolean},ManualReportAdmissionCommand>({scope:{principal:principal.principal_id,kind:'intake',id:MANUAL_REPORT_DRAFT_ID,purpose:'manual-report'},enabled:principal.manual_report_draft_recovery_enabled,saveOnUnmount:leftManualReport,
     value:{input:value,selectionIntent},pending,emptyValue:{input:emptyManualReportInput(),selectionIntent:false},hasInput:v=>hasManualReportInput(v.input),serialise:v=>encodeManualReportDraft(v.value.input,v.pending,v.value.selectionIntent),decode:text=>{try{const restored=decodeManualReportDraft(text);return {value:{input:restored.value,selectionIntent:restored.selectionIntent===true},pending:restored.pending};}catch{throw new DraftError('DRAFT_CORRUPT');}},commandId:command=>command.client_command_id,
     authorize:async signal=>{
       stage.current='session';const fresh=await api.bootstrap(signal);client.setQueryData(['session'],fresh);

@@ -11,6 +11,7 @@ import type {ManualReportInput} from '../../contracts/workbench-manual-report-br
 import {MANUAL_SELF_HANDLING_PURPOSE,encodeManualSelfHandlingDraft,decodeManualSelfHandlingDraft} from '../../contracts/workbench-manual-self-handling-browser-contracts.mjs';
 import type {ManualReportSelfHandlingCommand,ManualSelfHandlingCopy} from '../../contracts/workbench-manual-self-handling-browser-contracts.mjs';
 import {manualSelfHandlingApi} from './self-handling-client';
+import {leftManualReport} from './use-manual-report-draft';
 export const manualSelfHandlingContextKey=(principal:string)=>['manual-report-self-handling-context',principal] as const;
 export function useManualSelfHandlingDraft({principal,value,team,pending,onRestore,onOperation,onSensitiveClear}:{principal:Principal;value:ManualReportInput;team:string;pending:ManualReportSelfHandlingCommand|null;onRestore:(copy:ManualSelfHandlingCopy)=>void;onOperation:(id:string)=>void;onSensitiveClear:(settled?:boolean)=>void}){
   const client=useQueryClient(),scope={principal:principal.principal_id,kind:'intake' as const,id:MANUAL_REPORT_DRAFT_ID,purpose:MANUAL_SELF_HANDLING_PURPOSE};
@@ -24,7 +25,7 @@ export function useManualSelfHandlingDraft({principal,value,team,pending,onResto
   const revoke=async()=>{if(revoked.current)return;revoked.current=true;epoch.current++;request.current?.abort();request.current=null;validating.current=false;setRestoring(false);onSensitiveClear();
     try{await purgeDrafts({...scope,reason:'revoked'},{preserveOperations:true});}catch(error){revoked.current=false;setUnavailable(true);throw error;}};
   const draft=useAuthorizedDraft<{input:ManualReportInput;team:string},ManualReportSelfHandlingCommand>({
-    scope,enabled:principal.manual_report_draft_recovery_enabled&&principal.manual_reports_enabled&&principal.ticket_self_handling_enabled,
+    scope,enabled:principal.manual_report_draft_recovery_enabled&&principal.manual_reports_enabled&&principal.ticket_self_handling_enabled,saveOnUnmount:leftManualReport,
     value:{input:value,team},pending,emptyValue:{input:emptyManualReportInput(),team:''},hasInput:copy=>hasManualReportInput(copy.input)||Boolean(copy.team),
     serialise:copy=>encodeManualSelfHandlingDraft({value:copy.value.input,team:copy.value.team,pending:copy.pending}),
     decode:text=>{try{const copy=decodeManualSelfHandlingDraft(text);return {value:{input:copy.value,team:copy.team},pending:copy.pending};}catch{throw new DraftError('DRAFT_CORRUPT');}},commandId:command=>command.client_command_id,

@@ -31,7 +31,7 @@ export function ManualSelfHandlingForm({principal,initialValue,onOrdinary,onBloc
   const request=useRef<AbortController|null>(null),epoch=useRef(0),mounted=useRef(true),allowed=principal.manual_reports_enabled&&principal.ticket_self_handling_enabled;
   const context=useQuery({queryKey:[...manualSelfHandlingContextKey(principal.principal_id),contextTeam],queryFn:({signal})=>manualSelfHandlingApi.context(signal,contextTeam||undefined),enabled:allowed});
   const draft=useManualSelfHandlingDraft({principal,value,team,pending,onRestore:copy=>{setValue(copy.value);setTeam(copy.team);setContextTeam(copy.team);setPending(copy.pending);if(copy.pending){setState('unknown');setMessage('结果未知：原输入、处理组和操作标识已恢复，请只读核对。');}},onOperation:()=>{setState('unknown');setMessage('原操作仍未知，敏感内容不可恢复；只能只读核对。');},onSensitiveClear:settled=>{if(!settled){epoch.current++;request.current?.abort();request.current=null;}setValue(emptyManualReportInput());setTeam('');setContextTeam('');setPending(null);setResult(null);setState('idle');setMessage('');}});
-  const busy=state==='submitting'||state==='checking',unresolved=Boolean(pending||draft.operationId)||state==='unknown',blocked=(busy||unresolved||hasManualReportInput(value)||Boolean(team))&&!draft.safeToLeave;
+  const busy=state==='submitting'||state==='checking',unresolved=Boolean(pending||draft.operationId)||state==='unknown',blocked=(busy||unresolved)&&!draft.safeToLeave;
   useEffect(()=>{onBlockedChange(blocked);return()=>onBlockedChange(false);},[blocked,onBlockedChange]);
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;epoch.current++;request.current?.abort();};},[]);
   useEffect(()=>{if(!blocked)return;const warn=(e:BeforeUnloadEvent)=>e.preventDefault();window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[blocked]);
@@ -72,7 +72,7 @@ export function ManualSelfHandlingForm({principal,initialValue,onOrdinary,onBloc
   }
   const disabled=busy||unresolved||!allowed||context.isError||!context.data?.can_take_and_start||draft.restoring;
   const change=(next:ManualReportInput)=>{if(disabled)return;try{decodeManualReportInput(next);}catch{setMessage('这次修改包含控制字符或超过字段上限，原输入保留。');return;}setValue(next);setMessage('');setResult(null);setState('idle');};
-  async function ordinary(){if(busy||unresolved)return;const copy=value;await draft.discard();if(await hasExistingDraft({principal:principal.principal_id,kind:'intake',id:MANUAL_REPORT_DRAFT_ID,purpose:MANUAL_SELF_HANDLING_PURPOSE})){setMessage('原草稿清理尚未确认，请保留当前输入。');return;}onOrdinary(copy);}
+  async function ordinary(){if(busy||unresolved)return;const copy=value;await draft.discard();const exists=await hasExistingDraft({principal:principal.principal_id,kind:'intake',id:MANUAL_REPORT_DRAFT_ID,purpose:MANUAL_SELF_HANDLING_PURPOSE});if(!mounted.current)return;if(exists){setMessage('原草稿清理尚未确认，请保留当前输入。');return;}onOrdinary(copy);}
   return <section className="workspace ds-page manual-report-page" {...validation.sectionProps}><PageHeader title="新报修" icon={<ClipboardPlus/>} description="电话或现场代录，受理后由本人立即处理。" actions={<Link to="/" data-action="return-workbench" aria-disabled={blocked} onClick={e=>{if(blocked)e.preventDefault();}}>返回工作台</Link>}/>
     <HForm hidden={Boolean(result&&!unresolved)} data-manual-report-form validationBehavior="aria" onSubmit={event=>validation.onSubmit(event,()=>{void submit();})}>
       <Toolbar aria-label="报修方式" className="manual-report-mode">

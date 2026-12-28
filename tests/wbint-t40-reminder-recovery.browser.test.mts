@@ -121,6 +121,30 @@ test('T40 empty current increment removes an unopened reminder after real READ l
     console.log('WEB01_BROWSER '+JSON.stringify({api:'REAL_LOOPBACK_HTTP_PG_PRODUCTION_BUNDLE',screenshots:[],revocation:'REAL_ASSIGNMENT_TRANSFER_SAME_PRINCIPAL_SCOPE',automatic_posts:0}));
   }catch(error){primary=error;}finally{await close(browser,primary);}
 }));
+test('T40 switching from board to conversations with desktop reminders armed stays quiet while the new baseline loads',()=>withT40ReminderRiskFixture(async f=>{
+  let browser:Browser|undefined,primary:unknown;
+  try{
+    browser=await launchSystemBrowser({url:f.origin+'/api/lifecycle/bootstrap',width:1280,height:900,cookies:[f.browserCookie]});assert.ok(browser);
+    await browser.command('Page.enable');
+    await browser.command('Page.addScriptToEvaluateOnNewDocument',{source:observer+`
+      window.workbenchDesktop={version:1,onState:()=>()=>{},onReminderClick:()=>()=>{},
+        getState:async()=>({version:1,visible:true,focused:true,locked:false,suspended:false,remindersEnabled:true,revision:0}),
+        updateContext:async()=>{},setReminders:async()=>true,showReminder:async()=>false,clearReminders:async()=>{}};
+      window.reminderToasts=[];
+      new MutationObserver(()=>{
+        const notice=document.querySelector('[data-toast-source=reminders]');
+        if(notice)reminderToasts.push(notice.textContent);
+      }).observe(document,{childList:true,subtree:true});
+    `});
+    await browser.command('Page.navigate',{url:f.origin+'/workbench/app/'});
+    await browser.waitFor('globalThis.__t40Risk?.acquired>0&&!!document.querySelector("[data-reminders-ready=true]")');
+    const before=await browser.evaluate('__t40Risk.acquired');assert.equal(typeof before,'number');
+    await click(browser,'[data-action=open-conversations]');
+    await browser.waitFor(`location.pathname.includes('/conversations')&&__t40Risk.acquired>${before}&&!!document.querySelector('[data-reminders-ready=true]')`);
+    assert.deepEqual(await browser.evaluate('reminderToasts'),[]);
+  }catch(error){primary=error;}finally{await close(browser,primary);}
+}));
+
 test('T40 auxiliary reminder 503 and a slow real response leave healthy business refresh and explicit follow submission available',{timeout:240_000},()=>withT40ReminderRiskFixture(async f=>{
   let browser:Browser|undefined,primary:unknown,mode:'healthy'|'503'|'hold'='healthy',failures=0;const releases:(()=>void)[]=[];
   f.runtime.server.on('request',(request,response)=>{
@@ -134,7 +158,10 @@ test('T40 auxiliary reminder 503 and a slow real response leave healthy business
     browser=await launch(f,'/workbench/app/items/ticket/'+f.ticketId+'?detail=page');
     const button='button[data-action="toggle-item-follow"]';await browser.waitFor('document.querySelector(\''+button+'\')?.disabled===false');mode='503';
     for(let attempt=0;attempt<400&&failures===0;attempt++)await delay(25);assert.ok(failures>0,'original auxiliary route must actually return HTTP 503');
-    await browser.waitFor('document.body.innerText.includes("提醒暂未更新")');await delay(6000);
+    await click(browser,'[data-action="open-settings"]');
+    await browser.waitFor('document.querySelector(".workbench-settings [data-dialog-feedback]")?.textContent.includes("提醒暂未更新")');
+    await click(browser,'button[aria-label="关闭设置"]');await delay(6000);
+    assert.equal(await browser.evaluate('document.body.innerText.includes("提醒暂未更新")'),false);
     assert.equal(await browser.evaluate('document.querySelector("[data-realtime-status]").dataset.realtimeStatus'),'live');
     await click(browser,button);await browser.waitFor('document.querySelector(\''+button+'\')?.getAttribute("aria-pressed")==="true"');
     assert.equal(object(object((await f.http.get('/api/workbench/items/ticket/'+f.ticketId)).value.item).attention).following,true);

@@ -39,11 +39,23 @@ function failureMessage(error:unknown,phase:'save'|'restore'='save'):string{
 }
 export interface AuthorizedDraftValue<T,C> {value:T;pending:C|null}
 export interface AuthorizedDraftOptions<T,C> {
+  saveOnUnmount?:()=>boolean;
   scope:DraftScope;enabled:boolean;writeEnabled?:boolean;refreshBlankAfterPurposeRemoval?:boolean;revalidateRetained?:boolean;value:T;pending:C|null;emptyValue:T;
   hasInput:(value:T)=>boolean;serialise:(value:AuthorizedDraftValue<T,C>)=>string;
   decode:(text:string)=>AuthorizedDraftValue<T,C>;commandId:(command:C)=>string;
   authorize:(signal:AbortSignal,copy?:AuthorizedDraftValue<T,C>)=>Promise<boolean>;onAuthorityFailure:(error:unknown)=>void;
   onRestore:(value:AuthorizedDraftValue<T,C>,retained?:boolean,owned?:DraftHandle)=>void;onOperation:(id:string,preserveInput?:boolean)=>void;onOperationCleared?:(conflict?:boolean)=>void;onSensitiveClear:()=>void;
+}
+// Never hold navigation for storage. Only a new editor for this scope waits for the last write.
+const departingSaves=new Map<string,Promise<void>>();
+function finishDraftSave(key:string,target:DraftHandle,queue:Promise<void>,unsaved:string|null){
+  const task=queue.catch(()=>{}).then(async()=>{
+    // Keep the original handle's revision and epoch. Never rebase after unmount.
+    if(unsaved!==null&&!target.operation)await saveDraft(target,unsaved);
+  }).catch(()=>{
+    // A changed revision, revocation or unavailable storage leaves the last valid copy intact.
+  }).finally(()=>{if(departingSaves.get(key)===task)departingSaves.delete(key);});
+  departingSaves.set(key,task);
 }
 export function useAuthorizedDraft<T,C>(options:AuthorizedDraftOptions<T,C>){
   const {scope,enabled,value,pending,emptyValue}=options,scopeKey=draftScopeKey(scope),writeEnabled=options.writeEnabled??enabled;
@@ -132,6 +144,8 @@ export function useAuthorizedDraft<T,C>(options:AuthorizedDraftOptions<T,C>){
     const controller=new AbortController(),token=++generation.current;setSharedConflict(false);
     setStatus('loading');
     void (async()=>{
+      const saving=departingSaves.get(scopeKey);
+      if(saving){await saving;if(controller.signal.aborted||generation.current!==token)return;}
       const allowed=await protocol.current.authorize(controller.signal);
       if(controller.signal.aborted||generation.current!==token)return;
       const copy=await openDraft(scope,{restore:allowed});
@@ -153,7 +167,15 @@ export function useAuthorizedDraft<T,C>(options:AuthorizedDraftOptions<T,C>){
       setStatus('failed');setMessage(error instanceof DraftError&&error.message==='DRAFT_EXPIRED'?'草稿已过期并清理；过期不代表原操作未提交。':failureMessage(error,'restore'));
       protocol.current.onAuthorityFailure(error);
     });
-    return()=>{controller.abort();generation.current++;cancelTimer();cancelAuthority();blankRefreshDeferred.current=null;handle.current=null;retainedInput.current=null;retainedVisible.current=false;retainedRestore.current=null;};
+    return()=>{
+      const target=handle.current;
+      if(target&&!target.operation&&!latest.current.pending&&!retainedInput.current&&protocol.current.writeEnabled!==false&&protocol.current.saveOnUnmount?.()){
+        const unsaved=timer.current!==null&&hasInput(latest.current.value)?encode(latest.current):null;
+        finishDraftSave(scopeKey,target,queue.current,unsaved);
+      }
+      controller.abort();generation.current++;cancelTimer();cancelAuthority();
+      blankRefreshDeferred.current=null;handle.current=null;retainedInput.current=null;retainedVisible.current=false;retainedRestore.current=null;
+    };
   },[enabled,scopeKey]);
   useEffect(()=>{
     if(!enabled)return;
