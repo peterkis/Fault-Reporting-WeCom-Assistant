@@ -251,7 +251,10 @@ function WorkbenchDetailSurface(props:DetailProps){
     if(!candidate)return;
     returnCueRef.current?.cancel();
     const sameCard=candidate.matches('.ticket-card')&&initial===viewed.kind+':'+viewed.id;
-    returnCueRef.current=scrollIntoViewAndReturnCue(candidate,!sameCard);
+    const cue=scrollIntoViewAndReturnCue(candidate,!sameCard);
+    returnCueRef.current=cue;
+    // A completed handle closes over its source row and, through it, the detached board.
+    void cue.finished.then(()=>{if(returnCueRef.current===cue)returnCueRef.current=null;});
   },[]);
   const close=()=>{if(blocked.current||!isOpen)return;const search=new URLSearchParams(location.search);search.delete('detail');if(!props.fullPage&&location.state&&typeof location.state==='object'&&'fromBoard' in location.state&&location.state.fromBoard===true)void navigate(-1);else void navigate('/'+(search.size?'?'+search:''),{replace:true});};
   const closeRef=useRef(close);closeRef.current=close;

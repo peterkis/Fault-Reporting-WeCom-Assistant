@@ -89,6 +89,32 @@ test('WEB01 real HTTP: scope, duplicate review, natural-day completion range, ke
     assert.equal((await fetch(origin+'/workbench/app/settings/source-groups')).status,401);
     assert.equal((await fetch(origin+'/workbench/app?view=list')).status,401);
     const html=await shell.text(),asset=html.match(/src="([^"]+\.js)"/u)?.[1];assert.ok(asset);assert.equal((await get(asset)).status,200);
+    const manifest=JSON.parse(await readFile(new URL('../web/admin-workbench/.vite/manifest.json',import.meta.url),'utf8'));
+    const workbench=manifest['src/app/Workbench.tsx'];
+    const preloaded='/workbench/app/'+workbench.file;
+    assert.ok(html.includes('rel="modulepreload" crossorigin href="'+preloaded+'"'),'discover the main workbench with the entry point');
+    for(const file of workbench.css)assert.ok(html.includes('rel="preload" as="style" crossorigin href="/workbench/app/'+file+'"'));
+    for(const item of workbench.dynamicImports??[])assert.ok(!html.includes(manifest[item].file),'keep optional features on demand');
+    for(const file of [asset,preloaded,'/workbench/app/'+workbench.css[0]]){
+      const encoded=(encoding,authorized=true)=>fetch(origin+file,{headers:{'accept-encoding':encoding,...(authorized?{cookie:cookies[0]}:{})}});
+      const raw=await encoded('identity');
+      assert.equal(raw.status,200);
+      assert.equal(raw.headers.get('content-encoding'),null);
+      const original=Buffer.from(await raw.arrayBuffer());
+      for(const [accept,expected] of [['gzip, br','br'],['br;q=0, gzip','gzip']]){
+        const res=await encoded(accept);
+        assert.equal(res.status,200);
+        assert.equal(res.headers.get('content-encoding'),expected);
+        assert.equal(res.headers.get('vary'),'Accept-Encoding');
+        assert.equal(res.headers.get('cache-control'),'no-store');
+        assert.match(res.headers.get('content-type'),file.endsWith('.css')?/^text\/css/u:/^text\/javascript/u);
+        assert.ok(Number(res.headers.get('content-length'))>0&&Number(res.headers.get('content-length'))<original.length);
+        assert.deepEqual(Buffer.from(await res.arrayBuffer()),original,'fetch must decode to the exact build output');
+      }
+      assert.equal((await encoded('gzip, br',false)).status,401);
+      assert.equal((await encoded('identity;q=0, *;q=0')).status,406);
+      for(const suffix of ['.br','.gz'])assert.equal((await get(file+suffix)).status,404);
+    }
     const stylesheets=[...html.matchAll(/href="([^"]+\.css)"/gu)].map(match=>match[1]);assert.ok(stylesheets.length);
     const css=(await Promise.all(stylesheets.map(async stylesheet=>{const response=await get(stylesheet);assert.equal(response.status,200);return response.text();}))).join('\n');
     const fonts=[...css.matchAll(/url\(["']?(\/workbench\/app\/assets\/[^"')]+\.woff2)["']?\)/gu)].map(match=>match[1]);

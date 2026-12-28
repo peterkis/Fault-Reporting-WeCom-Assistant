@@ -5,7 +5,6 @@
   flex-direction:column;
   height:100dvh;
 }
-.app > main:has(> .conversation-inbox-workspace) > :not(.conversation-inbox-workspace) {flex-shrink:0;}
 .workspace.ds-page.conversation-inbox-workspace {
   display:flex;
   flex-direction:column;

@@ -128,6 +128,11 @@ test('Card 13 next step preserves original commands, inline wait/resume, note UU
 
     await click('[data-action=resume]');await fill('form[aria-label=恢复处理] textarea','合成厂商已回复，恢复本轮处理');await click('form[aria-label=恢复处理] button[type=submit]');
     await b.waitFor("document.querySelector('.ds-next-step [data-tone=primary]')?.textContent==='登记完工'");assert.equal((await http.detail(first.ticket.id)).status,'IN_PROGRESS');
+    assert.deepEqual(await b.evaluate(`(()=>{
+      const button=document.querySelector('[data-action=save-internal-note]');
+      const hint=button.querySelector('kbd');
+      return [button.getAttribute('aria-keyshortcuts'),hint.textContent.trim(),hint.querySelector('svg[aria-hidden=true]')?.checkVisibility()];
+    })()`),['Control+Enter','Ctrl Enter',true],'the return key hint needs no separate font and keeps its accessible label');
     await fill('#internal-note','合成内部备注：不得出现在对外摘要');
     await b.command('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,modifiers:2});await b.command('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,modifiers:2});
     await b.waitFor("document.querySelector('[data-action=check-internal-note]')?.checkVisibility()===true");
@@ -278,7 +283,7 @@ for(const mode of ['retry','late-mount'] as const)test(mode==='retry'
     globalThis.__card13RetryPosts=0;
     const skeleton=()=>document.querySelector('.ds-detail-skeleton');
     const visible=selector=>document.querySelector(selector)?.checkVisibility()===true;
-    const skeletonShown=Promise.withResolvers();
+    const skeletonShown=Promise.withResolvers(),parentFailed=Promise.withResolvers();
     const observe=()=>{
       const now=performance.now();
       if(skeleton()&&trace.skeletonShownMs===null){trace.skeletonShownMs=now;skeletonShown.resolve();}
@@ -295,9 +300,12 @@ for(const mode of ['retry','late-mount'] as const)test(mode==='retry'
       const path=new URL(url instanceof Request?url.url:url,location.href).pathname;
       const method=options?.method??(url instanceof Request?url.method:'GET');
       if(method==='POST')globalThis.__card13RetryPosts++;
-      if(lateMount&&method==='GET'&&path===detailPath){
+      // A fast board can enable the parent permission query during the preview.
+      // Present its card under the real skeleton, then release the detail only
+      // after the parent request has failed. Neither GET relies on a timer.
+      if(lateMount&&method==='GET'&&(path==='/api/workbench/board'||path===detailPath)){
         const response=await original(url,options);
-        await skeletonShown.promise;
+        await (path===detailPath?parentFailed:skeletonShown).promise;
         return response;
       }
       if(method!=='GET'||path!==permissionPath)return original(url,options);
@@ -308,6 +316,7 @@ for(const mode of ['retry','late-mount'] as const)test(mode==='retry'
       try{
         if(inject){
           read.status='injected-network-error';read.injectedFailureMs=performance.now();
+          if(lateMount)parentFailed.resolve();
           throw new TypeError('SYNTHETIC_INITIAL_COMPLETION_CONTEXT_LOST');
         }
         const response=await original(url,options);read.status=response.status;return response;

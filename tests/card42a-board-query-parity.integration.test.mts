@@ -3,10 +3,10 @@ import {spyPool,fullTicketCardSql,isFullCardProjection} from './helpers/card42a-
 import {randomUUID} from 'node:crypto';
 import {test} from 'node:test';
 import {withWeb01Fixture, seedCard28Board, seedWeb01NoConversationIntake} from './helpers/web01-workbench-fixture.mjs';
-import {createWeb01WorkbenchQuery} from '../app/server/src/web01-workbench-query.mjs';
+import {createPooledWeb01WorkbenchQuery,createWeb01WorkbenchQuery} from '../app/server/src/web01-workbench-query.mjs';
 import {createPerfBoardReads,PERF_BOARD_READ_LIMITS,perfReadCount} from '../app/server/scripts/perf-board.mjs';
 import {createAppPool} from '../app/server/scripts/p2-g1-process-role.mjs';
-import {reusableRead} from '../app/server/src/platform/postgres-pool.mjs';
+import {createPostgresPool,reusableRead} from '../app/server/src/platform/postgres-pool.mjs';
 import {createWorkbenchSearch} from '../app/server/src/workbench-search.mjs';
 import {createWorkbenchFollow} from '../app/server/src/workbench-follow.mjs';
 import {createWorkbenchReminders} from '../app/server/src/workbench-reminders.mjs';
@@ -138,7 +138,7 @@ test('Card 42A parity: board list/item, multi-page cursors, follow, reminders, s
     const supplementFollowUp=createWorkbenchSupplementFollowUp({pool:spy.pool,query:ticketQuery,enabled:true});
     const follow=createWorkbenchFollow({pool:spy.pool,query:ticketQuery,reviews,manualReviewEnabled:true,manualReportsEnabled:false,enabled:true});
 
-    const newQuery = createWeb01WorkbenchQuery({
+    const newQuery = createPooledWeb01WorkbenchQuery({
       pool: spy.pool,
       query: ticketQuery,
       sourceGroups,
@@ -215,6 +215,7 @@ test('Card 42A parity: board list/item, multi-page cursors, follow, reminders, s
       {auth: adminAuth, column: 'handled', range: 'all', scope: 'related'},
       {auth: handlerAuth, column: 'pending', range: 'recent', scope: 'team'},
       {auth: handlerAuth, column: 'handled', range: 'recent', scope: 'team'},
+      {auth: handlerAuth, column: 'handled', range: 'all', scope: 'team'},
       {auth: handlerAuth, column: 'handled', range: 'all', scope: 'related'},
       {auth: outsiderAuth, column: 'pending', range: 'recent', scope: 'team'},
     ];
@@ -249,6 +250,10 @@ test('Card 42A parity: board list/item, multi-page cursors, follow, reminders, s
         });
 
         const pageKeyQueries = spy.queries.filter(q => q.includes('page_keys AS ('));
+        if(pageIndex===0){
+          const common=combo.auth===adminAuth&&combo.column==='handled'&&combo.range==='all'&&combo.scope==='team';
+          assert.equal(spy.queries.filter(q=>q.includes("set_config('plan_cache_mode'")).length,common?1:0);
+        }
         assert.equal(pageKeyQueries.length, 1, `list(${combo.column}/${combo.scope}) p${pageIndex} must execute 1 page_keys query`);
         assert.equal(spy.queries.some(q => q.includes('WITH cards AS')), false, 'new list() must not execute legacy full WITH cards scan');
 
@@ -388,8 +393,87 @@ test('Card 42A parity: board list/item, multi-page cursors, follow, reminders, s
     const humanSearch=await human.search.search({authContext:adminAuth,request:{criteria:fullCriteria({q:extraTicket.ticket_no}),cursor:null,limit:50}});
     assert.ok(humanSearch.items.some(item=>item.id===extraTicket.id));
     assert.ok(perfReadCount(spy.queries)<=PERF_BOARD_READ_LIMITS.search+Number(humanSearch.items.some(item=>item.source==='MANUAL')));
+
+    // A title probe may supply a time bound, never the result set. A newer
+    // location-only match must win. The boundary row must still prove hasMore.
+    const terminal=(await f.pool.query<{id:string;ticket_no:string;title:string;location:string|null}>(`
+      SELECT id::text,ticket_no,title,reported_location_text AS location FROM pilot_ticket.ticket t
+      WHERE status IN ('COMPLETED','DISMISSED') ORDER BY t.terminal_at DESC,t.id DESC LIMIT 4`)).rows;
+    const [locationHit,titleHit,boundaryHit,olderHit]=terminal;
+    assert.ok(locationHit&&titleHit&&boundaryHit&&olderHit);
+    const needle='history'+randomUUID().slice(0,8),titleNeedle=needle+'title';
+    const historySearch=async(q:string,cursor:string|null=null,actor=adminAuth,patch:Partial<WorkbenchSearchCriteria>={})=>{
+      spy.queries.length=0;
+      return human.search.search({authContext:actor,request:{criteria:fullCriteria({q,range:'all',...patch}),cursor,limit:1}});
+    };
+    const probes=()=>spy.queries.filter(sql=>sql.includes('ticket_match_floor AS MATERIALIZED'));
+    try {
+      await f.pool.query('UPDATE pilot_ticket.ticket SET reported_location_text=$1 WHERE id=$2::uuid',[needle,locationHit.id]);
+      await f.pool.query('UPDATE pilot_ticket.ticket SET title=$1 WHERE id=ANY($2::uuid[])',[titleNeedle,[titleHit.id,boundaryHit.id,olderHit.id]]);
+      const first=await historySearch(needle);
+      assert.equal(first.items[0]?.id,locationHit.id);
+      assert.ok(first.next_cursor);
+      assert.equal(probes().length,1,'only the page selection may bound candidates');
+      assert.match(probes()[0]??'',/t\.terminal_at>=COALESCE\(\(SELECT terminal_at FROM ticket_match_floor\)/u);
+      assert.match(probes()[0]??'',/r\.status='RESOLVED' AND r\.resolved_at>=\(SELECT terminal_at FROM ticket_match_floor\)/u);
+      const second=await historySearch(needle,first.next_cursor);
+      assert.equal(second.items[0]?.id,titleHit.id);
+      assert.equal(probes().length,1,'the cursor anchor and final proof must remain unbounded');
+      const cursorClause="(0::integer,t.terminal_at,'ticket'::text,t.id)<(";
+      const terminalReads=probes()[0]?.split('\n').filter(line=>line.includes("WHERE t.status IN ('COMPLETED','DISMISSED')"));
+      assert.ok(terminalReads?.length===2&&terminalReads.every(line=>line.includes(cursorClause)),'the probe and terminal branch use the same cursor');
+      assert.ok(second.next_cursor);
+      const third=await historySearch(needle,second.next_cursor);
+      assert.equal(third.items[0]?.id,boundaryHit.id);
+      assert.ok(third.next_cursor,'a new page may need an older bound than the previous page');
+      const last=await historySearch(needle,third.next_cursor);
+      assert.equal(last.items[0]?.id,olderHit.id);
+      assert.equal(last.next_cursor,null);
+      const tied=await historySearch(titleNeedle);
+      assert.equal(tied.items[0]?.id,titleHit.id);
+      assert.ok(tied.next_cursor,'include the floor second, even for a one-row page');
+      assert.equal((await historySearch(olderHit.ticket_no)).items[0]?.id,olderHit.id,'no title hits must preserve all other fields');
+      await historySearch(needle,null,handlerAuth);
+      assert.equal(probes().length,0,'team-limited readers keep the full predicate');
+      await historySearch(needle,null,adminAuth,{statuses:['DISMISSED']});
+      assert.equal(probes().length,0,'an additional filter can invalidate otherwise matching titles');
+    } finally {
+      for(const row of terminal)await f.pool.query('UPDATE pilot_ticket.ticket SET title=$1,reported_location_text=$2 WHERE id=$3::uuid',[row.title,row.location,row.id]);
+    }
     // A long-lived APP connection can already have seen many other SQL shapes.
     // Validate the actual protocol plans, not only the SQL markers on the mock.
+    const historyPool=createPostgresPool({connectionString:f.databaseUrl,max:1});
+    try {
+      let failSelection=false;
+      const observed=spyPool(historyPool,async(sql,owner)=>{
+        if(failSelection&&sql.includes('page_keys AS (')){
+          failSelection=false;
+          await owner.query('SELECT 1/0');
+        }
+      });
+      const cards=createPerfBoardReads(observed.pool,catalog).web01;
+      const history=()=>cards.list({authContext:adminAuth,column:'handled',range:'all',cursor:null,limit:'3'});
+      const mode=async()=>(await historyPool.query('SHOW plan_cache_mode')).rows[0]?.plan_cache_mode;
+      const plans=async()=>(await historyPool.query<{generic:number;custom:number}>(
+        "SELECT generic_plans::int AS generic, custom_plans::int AS custom FROM pg_prepared_statements WHERE name LIKE 'read_%' AND position('page_keys AS (' in statement)>0"
+      )).rows;
+      const first=await history();
+      assert.deepEqual(await plans(),[{generic:1,custom:0}]);
+      assert.equal(await mode(),'auto');
+      const selection=observed.queries.findIndex(q=>q.includes('page_keys AS ('));
+      const commit=observed.queries.indexOf('COMMIT',selection);
+      assert.ok(selection>=0&&commit>selection&&observed.queries.findIndex(q=>q.includes('AS page_matches'))>commit);
+      failSelection=true;
+      await assert.rejects(history(),{code:'22012'});
+      assert.equal(failSelection,false);
+      assert.ok(observed.queries.includes('ROLLBACK'));
+      assert.equal(await mode(),'auto');
+      await historyPool.query('SET plan_cache_mode=force_custom_plan');
+      assert.deepEqual(await history(),first);
+      assert.deepEqual(await plans(),[{generic:1,custom:1}]);
+      assert.equal(await mode(),'force_custom_plan');
+      assert.equal(historyPool.totalCount,1);
+    } finally {await historyPool.end();}
     const app=createAppPool(f.databaseUrl,true);
     try {
       const mode=async()=>(await app.query('SHOW plan_cache_mode')).rows[0]?.plan_cache_mode;

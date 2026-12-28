@@ -327,7 +327,8 @@ function useToastPlacement(viewport:HTMLDivElement|null,chip:HTMLElement|null,ta
   // The full chip's measured width (it cannot be measured while compact) and the height the modals currently give up for it.
   const fullWidth=useRef(112),reserve=useRef(0),reserveWindow=useRef('');
   useLayoutEffect(()=>{
-    if(!viewport)return;
+    // No placement reads or document-wide observers until there is a toast (including exits).
+    if(!viewport||count===0)return;
     let frame=0;
     const place=()=>{
       frame=0;
@@ -403,11 +404,9 @@ function useToastPlacement(viewport:HTMLDivElement|null,chip:HTMLElement|null,ta
     const schedule=()=>{if(!frame)frame=requestAnimationFrame(place);};
     place();
     const host=target.matches('[data-workbench-modal]')?target:toastHost(target);
-    const resize=count>0||host?new ResizeObserver(schedule):null;
-    if(resize){
-      resize.observe(document.documentElement);resize.observe(viewport);if(chip)resize.observe(chip);
-      if(host){resize.observe(host);for(const area of host.querySelectorAll('[data-toast-avoid]'))resize.observe(area);}
-    }
+    const resize=new ResizeObserver(schedule);
+    resize.observe(document.documentElement);resize.observe(viewport);if(chip)resize.observe(chip);
+    if(host){resize.observe(host);for(const area of host.querySelectorAll('[data-toast-avoid]'))resize.observe(area);}
     const onMutation=(records:MutationRecord[])=>{
       for(const record of records){
         if(record.type==='attributes'){schedule();return;}
@@ -419,7 +418,7 @@ function useToastPlacement(viewport:HTMLDivElement|null,chip:HTMLElement|null,ta
     // A detail opening or closing settles through its own animation; recompute once when it ends.
     const onMotionEnd=(event:Event)=>{if(event.target instanceof Node&&inBoardSubtree(event.target))return;schedule();};
     window.addEventListener('resize',schedule);document.addEventListener('animationend',onMotionEnd,true);document.addEventListener('transitionend',onMotionEnd,true);
-    return()=>{if(frame)cancelAnimationFrame(frame);if(reserve.current){reserve.current=0;document.documentElement.style.removeProperty('--workbench-toast-reserve');}resize?.disconnect();mutation.disconnect();window.removeEventListener('resize',schedule);document.removeEventListener('animationend',onMotionEnd,true);document.removeEventListener('transitionend',onMotionEnd,true);};
+    return()=>{if(frame)cancelAnimationFrame(frame);if(reserve.current){reserve.current=0;document.documentElement.style.removeProperty('--workbench-toast-reserve');}resize.disconnect();mutation.disconnect();window.removeEventListener('resize',schedule);document.removeEventListener('animationend',onMotionEnd,true);document.removeEventListener('transitionend',onMotionEnd,true);};
   },[viewport,chip,target,count,expanded]);
 }
 

@@ -87,6 +87,9 @@ for(const status of [403,404])test('Card 12 credible Ticket READ '+status+' clea
   await browser.evaluate(`document.querySelector(${JSON.stringify(card+' .card-open')}).focus()`);
   await browser.waitFor(`document.querySelector(${JSON.stringify(card+' [data-board-claim-action]')})?.disabled===false`);
   await clickWorkbenchControl(browser,card+' [data-board-claim-action]');
+  // The next eligible card can slide under the pointer and create a new idle
+  // controller after the snapshot. Leave the moving row before recording peers.
+  await browser.command('Input.dispatchMouseEvent',{type:'mouseMoved',x:1,y:1});
   await browser.waitFor(observeUnknownClaim);
   const before=await browser.evaluate('globalThis.__t42Writes');assert.ok(Array.isArray(before));assert.equal(before.length,1);
   const committed=await get(path);assert.equal(committed.status,'IN_PROGRESS');

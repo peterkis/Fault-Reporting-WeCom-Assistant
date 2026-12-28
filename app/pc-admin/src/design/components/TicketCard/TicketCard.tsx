@@ -7,7 +7,6 @@ import type {Heat} from '../../heat';
 import {Tag} from '../Tag/Tag';
 import {visibleCardTags} from '../../status-map';
 import type {CardTag} from '../../status-map';
-import {formatListTime} from '../../format-time';
 import {Avatar} from '../Avatar/Avatar';
 import {BeijingTime} from '../Timeline/BeijingTime';
 import {ClosureOriginalLink} from '../../../features/ticket-waiting/ClosureLinks';
@@ -87,8 +86,12 @@ export function TicketCardFooter({tags,owner,hasOwnerName,activity,followUp,clas
   const minSingleTagWidthRef=useRef<number>(0);
   const measuredKeyRef=useRef<string>(measureKey);
   const measureRef=useRef<()=>void>(()=>{});
+  // The first observer delivery measures the committed width before paint.
+  // Subsequent changes of label, icon or font still need a read at the same width.
+  const observedRef=useRef(false);
 
   useLayoutEffect(()=>{
+    if(!canFold)return;
     const fonts=typeof document==='undefined'?undefined:document.fonts;
     if(!fonts)return;
     let cancelled=false,bumped=false;
@@ -99,7 +102,7 @@ export function TicketCardFooter({tags,owner,hasOwnerName,activity,followUp,clas
       cancelled=true;
       if(typeof fonts.removeEventListener==='function')fonts.removeEventListener('loadingdone',onLoadingDone);
     };
-  },[]);
+  },[canFold]);
 
   useLayoutEffect(()=>{
     if(measuredKeyRef.current!==measureKey){
@@ -165,21 +168,19 @@ export function TicketCardFooter({tags,owner,hasOwnerName,activity,followUp,clas
       setState(prev=>(prev.key===measureKey&&prev.foldedCount===nextFolded?prev:{key:measureKey,foldedCount:nextFolded}));
     };
     measureRef.current=measure;
-    measure();
+    if(observedRef.current||typeof ResizeObserver==='undefined')measure();
   },[measureKey,canFold,baseShownCount,firstShownKey,hasBaseHidden,foldedCount,singleTag,hasFollowUp]);
 
   useLayoutEffect(()=>{
     const el=tagsRef.current;
     if(!el||!canFold||typeof ResizeObserver==='undefined')return;
-    let lastWidth=Math.round(el.clientWidth);
     const observer=new ResizeObserver(()=>{
-      const nextWidth=Math.round(el.clientWidth);
-      if(nextWidth===lastWidth)return;
-      lastWidth=nextWidth;
+      if(el!==tagsRef.current)return;
+      observedRef.current=true;
       measureRef.current();
     });
     observer.observe(el);
-    return ()=>observer.disconnect();
+    return ()=>{observedRef.current=false;observer.disconnect();};
   },[canFold]);
 
   return <footer className={'card-footer'+(className?' '+className:'')}><div ref={tagsRef} className="card-tags" data-folded-tag-count={foldedCount} data-single-tag={singleTag?'true':undefined}>{shown.map(tag=><Tag key={tag.key} tone={tag.tone} className={'status-chip '+(tag.className??'')} data-card-tag-key={tag.key} {...(tag.key==='supplement'?{'data-supplement-follow-up-pending':'true'}:{})} data-tip={tag.title??tag.label}>{tag.icon==='bell'?<Bell aria-hidden="true"/>:tag.icon==='clock'?<Clock3 aria-hidden="true"/>:null}<span>{tag.label}</span></Tag>)}{hidden.length?<Tag data-card-tag-overflow="true" className={hidden.map(tag=>tag.className??'').join(' ')} {...(hidden.some(tag=>tag.key==='supplement')?{'data-supplement-follow-up-pending':'true'}:{})} data-tip={hidden.map(tag=>tag.title??tag.label).join('；')} aria-label={'另有 '+hidden.length+' 项：'+hidden.map(tag=>tag.label).join('、')}>+{hidden.length}</Tag>:null}{followUp}</div><span className="ds-ticket-owner" data-has-owner-name={hasOwnerName?'true':undefined}>{owner}</span>{activity}</footer>;
@@ -203,12 +204,12 @@ export function ClosureReason({closure}:{closure:WorkbenchCard['closure']}){
   </Tag>;
 }
 
-export function DismissedTicketCardBody({item,now,followUp,badge,titleLink}:{item:WorkbenchCard;now:number;metadata:ReactNode;followUp?:ReactNode;badge?:ReactNode;titleLink?:ReactNode}){
+export function DismissedTicketCardBody({item,closedTime,followUp,badge,titleLink}:{item:WorkbenchCard;closedTime:string|null;metadata:ReactNode;followUp?:ReactNode;badge?:ReactNode;titleLink?:ReactNode}){
   const closure=item.closure;
   if(closure?.kind!=='DISMISSED')return null;
   const name=closure.ended_by_display_name;
   return <div className="ds-ticket-body ds-ticket-dismissed-body has-category">
-    <div className="card-top"><span data-tip={item.number}>{item.number}</span><span className="activity-time ds-ticket-dismissed-at" data-tip={closure.ended_at?closure.ended_at+'（北京时间）':'关闭时间未记录'}><CircleX aria-hidden="true"/>{closure.ended_at?<time dateTime={closure.ended_at.replace(' ','T')+'+08:00'}>{formatListTime(closure.ended_at,now)} 关闭</time>:<span>时间未记录 关闭</span>}</span><TicketCategoryTile service={item.service}/></div>
+    <div className="card-top"><span data-tip={item.number}>{item.number}</span><span className="activity-time ds-ticket-dismissed-at" data-tip={closure.ended_at?closure.ended_at+'（北京时间）':'关闭时间未记录'}><CircleX aria-hidden="true"/>{closure.ended_at?<time dateTime={closure.ended_at.replace(' ','T')+'+08:00'}>{closedTime} 关闭</time>:<span>时间未记录 关闭</span>}</span><TicketCategoryTile service={item.service}/></div>
     <h3 data-tip={item.title}>{titleLink??(item.title||'待补充的问题描述')}</h3>
     <footer className="card-footer"><div className="card-tags"><ClosureReason closure={closure}/>{followUp}{badge}</div><span className="ds-ticket-owner ds-ticket-closer" data-closure-source={closure.source??'unknown'}>
       {closure.source==='SYSTEM'?<><Avatar size={20} systemIcon={<Bot aria-hidden="true"/>} aria-hidden="true"/><span className="ds-ticket-close-method">系统判定</span></>:closure.source==='MANUAL'?<>{name?<><Avatar name={name} size={20} aria-hidden="true"/><span className="owner-name" data-tip={name}>{name}</span><span aria-hidden="true"> · </span></>:null}<span className="ds-ticket-close-method">人工关闭</span></>:name?<span className="owner-name" data-tip={name}>{name}</span>:null}

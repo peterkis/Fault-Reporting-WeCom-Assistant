@@ -7,12 +7,12 @@ import type {ClosureEvidence,WorkbenchClock,WorkbenchReadAccess} from './workben
 import type {WorkbenchPrincipal} from './p2-006-workbench-authorization.mjs';
 import type {FollowProjectionPort} from './workbench-follow.mjs';
 import {reusableRead} from './platform/postgres-pool.mjs';
-import type { PostgresTransaction } from './platform/postgres-pool.mjs';
+import type { PostgresPool,PostgresTransaction } from './platform/postgres-pool.mjs';
 import type { P2016TicketQuery } from './p2-016-ticket-query.mjs';
 import type { BoardColumn, BoardCompletionRange, BoardPage, WorkbenchCard, WorkbenchDetail } from '../../../contracts/web01_workbench_contracts.js';
 import {assertLocalDate} from './platform/time-contract.mjs';
 import { boundReader,liveReader,ticketReadSql,ticketReviewReasonSql,currentItemReaderSql,withCurrentCardReader,currentReviewRouteSql,ticketPredicateP2016 } from './p2-016-ticket-query.mjs';
-import { P2016_LIMITS, failP2016, uuidP2016, localP2016, limitP2016, cursorP2016, cursorTimestampP2016, decodeCursorP2016, publicP2016 } from './p2-016-domain-contracts.mjs';
+import { P2016_LIMITS, transactionP2016, failP2016, uuidP2016, localP2016, limitP2016, cursorP2016, cursorTimestampP2016, decodeCursorP2016, publicP2016 } from './p2-016-domain-contracts.mjs';
 import {sourceLabel} from './workbench-source-groups.mjs';
 import type {createWorkbenchSourceGroups} from './workbench-source-groups.mjs';
 import type {createWorkbenchFollowUpSchedules} from './workbench-follow-up-schedules.mjs';
@@ -292,7 +292,10 @@ function completedIntakeKeysSql({relatedOnly,includeFollow,nowEpochParam='$4::bi
     // Keep every eligible Intake in the total. When K authorized tickets set a page floor,
     // a single older review cannot affect membership or multiplicity. Multiple reviews still
     // need the canonical decision join. A missing floor admits the entire cohort.
-    const competitive=options.floor?` GROUP BY r.service_intake_id
+    // Group all resolutions for each possible standalone Intake, skipping other Intakes
+    // before aggregation. The page floor must never filter individual review rows.
+    const competitive=options.floor?` AND r.service_intake_id=ANY(ARRAY(SELECT id FROM standalone))
+      GROUP BY r.service_intake_id
       HAVING count(*)>1 OR max(r.resolved_at)>=COALESCE((${options.floor}),'-infinity'::timestamp)`:'';
     return `WITH standalone AS MATERIALIZED (
       SELECT i.id,i.updated_at,i.status FROM intake.service_intake i
@@ -696,7 +699,26 @@ export function workbenchSearchCardsSql(includeClosedIntakes:boolean):string {
   // Keep the existing call signature while consumers still pass the review flag.
   void includeClosedIntakes;return CARD_SQL;
 }
-export function createWeb01WorkbenchQuery({pool,query,sourceGroups=null,workbenchFollowEnabled=false,follow=null,followUpSchedules=null,manualReviewEnabled=false,manualReportsEnabled=false,personalReadEnabled=false,reviews=null,supplementFollowUp=null,webReports=null,reporterProfilesEnabled=false,actorAvatarsEnabled=false,serviceCatalog=null,currentSessionPredicate}: {pool: PostgresTransaction; query: P2016TicketQuery;sourceGroups?:ReturnType<typeof createWorkbenchSourceGroups>|null;workbenchFollowEnabled?:boolean;follow?:FollowProjectionPort|null;followUpSchedules?:Pick<ReturnType<typeof createWorkbenchFollowUpSchedules>,'activeForAuthorizedTickets'>|null;manualReviewEnabled?:boolean;manualReportsEnabled?:boolean;personalReadEnabled?:boolean;reviews?:Pick<ReturnType<typeof createP2016ManualReviewFacade>,'canonicalItem'>|null;supplementFollowUp?:Pick<ReturnType<typeof import('./workbench-supplement-follow-up.mjs').createWorkbenchSupplementFollowUp>,'summary'|'summariesForAuthorizedTickets'>|null;webReports?:Pick<WorkbenchWebReportLifecyclePort,'activeForAuthorizedTickets'>|null;reporterProfilesEnabled?:boolean;actorAvatarsEnabled?:boolean;serviceCatalog?:ServiceCatalog|null;currentSessionPredicate?:ReturnType<typeof createWeComWorkbenchAuthentication>['currentSessionPredicate']}) {
+export async function preferGenericPlan(tx: PostgresTransaction): Promise<void> {
+ // Respect an explicit session policy. The local change is unwound even if
+ // the next statement fails and the transaction must be rolled back.
+ await tx.query(`SELECT pg_catalog.set_config('plan_cache_mode','force_generic_plan',true)
+   WHERE pg_catalog.current_setting('plan_cache_mode')='auto'`);
+}
+
+type ReadTeamHistory = <T>(select:(tx:PostgresTransaction)=>Promise<T>)=>Promise<T>;
+
+/** Only callers holding a pool can open a separate read transaction. Callers
+ * already in a transaction keep their existing snapshot and plan policy. */
+export function createPooledWeb01WorkbenchQuery(options:Parameters<typeof createWeb01WorkbenchQuery>[0]&{pool:PostgresPool}){
+  return createWeb01WorkbenchQuery(options,select=>transactionP2016(options.pool,async tx=>{
+    await tx.query('SET TRANSACTION READ ONLY');
+    await preferGenericPlan(tx);
+    return select(tx);
+  }));
+}
+
+export function createWeb01WorkbenchQuery({pool,query,sourceGroups=null,workbenchFollowEnabled=false,follow=null,followUpSchedules=null,manualReviewEnabled=false,manualReportsEnabled=false,personalReadEnabled=false,reviews=null,supplementFollowUp=null,webReports=null,reporterProfilesEnabled=false,actorAvatarsEnabled=false,serviceCatalog=null,currentSessionPredicate}: {pool: PostgresTransaction; query: P2016TicketQuery;sourceGroups?:ReturnType<typeof createWorkbenchSourceGroups>|null;workbenchFollowEnabled?:boolean;follow?:FollowProjectionPort|null;followUpSchedules?:Pick<ReturnType<typeof createWorkbenchFollowUpSchedules>,'activeForAuthorizedTickets'>|null;manualReviewEnabled?:boolean;manualReportsEnabled?:boolean;personalReadEnabled?:boolean;reviews?:Pick<ReturnType<typeof createP2016ManualReviewFacade>,'canonicalItem'>|null;supplementFollowUp?:Pick<ReturnType<typeof import('./workbench-supplement-follow-up.mjs').createWorkbenchSupplementFollowUp>,'summary'|'summariesForAuthorizedTickets'>|null;webReports?:Pick<WorkbenchWebReportLifecyclePort,'activeForAuthorizedTickets'>|null;reporterProfilesEnabled?:boolean;actorAvatarsEnabled?:boolean;serviceCatalog?:ServiceCatalog|null;currentSessionPredicate?:ReturnType<typeof createWeComWorkbenchAuthentication>['currentSessionPredicate']},readTeamHistory?:ReadTeamHistory) {
   async function decorateWebReportUrgency(items:WorkbenchCard[]):Promise<WorkbenchCard[]>{
     if(!webReports)return items;const ids=[...new Set(items.filter(item=>item.kind==='ticket').map(item=>item.id))];if(!ids.length)return items;
     const active=await webReports.activeForAuthorizedTickets(ids);
@@ -974,7 +996,11 @@ export function createWeb01WorkbenchQuery({pool,query,sourceGroups=null,workbenc
       const keyQuery=buildBoardKeysQuery({column:selectedColumn,relatedOnly,includeFollow,allRange,from:window.from,until:window.until,limit:limit+1,cursor:keyCursor});
       const pageSql=`WITH page_keys AS (\n${keyQuery.sql}\n)\n${buildEnrichSelectedCardsSql('page_keys')}`;
       type PageKey={key_kind:WorkbenchCard['kind'];key_id:string;order_at:string;order_group:number;reader_valid:boolean};
-      const r=await pool.query<PageKey & (CardRow|{id:null})>(reusableRead(finalCardReadSql(pageSql)),[...authorized.values,...keyQuery.values]);
+      const select=(tx:PostgresTransaction)=>tx.query<PageKey & (CardRow|{id:null})>(reusableRead(finalCardReadSql(pageSql)),[...authorized.values,...keyQuery.values]);
+      // Prefer the bounded terminal-index plan only for broad team history.
+      // Release its connection before decoration and the independent final proof.
+      const teamHistory=selectedColumn==='handled'&&allRange&&!relatedOnly&&authorized.values[0]===true&&(!keyCursor||keyCursor.order_group===1);
+      const r=teamHistory&&readTeamHistory?await readTeamHistory(select):await select(pool);
       // Membership, complete totals and the limit+1 sentinel are re-read after decoration.
       const groupCounts:WorkbenchReadAccess['groupCounts']=keyQuery.handled?{
         ...keyQuery.handled,

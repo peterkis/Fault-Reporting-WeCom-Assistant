@@ -57,7 +57,7 @@ import { BoardActionCard,BoardActions,BoardDropColumn,useBoardClaimBridge } from
 import { readServiceCatalog } from '../features/board-filters/client';
 import { Conversations } from '../features/conversations/Conversations';
 import { conversationSummaryQuery } from '../features/conversations/inbox-client';
-import { formatRelativeTime,observeVisibleMinute,resolveDisplayNow } from '../design/format-time';
+import { formatListTime,formatRelativeTime,observeVisibleMinute,resolveDisplayNow } from '../design/format-time';
 import { Tag } from '../design/components/Tag/Tag';
 import { subscribeDrafts } from '../features/drafts/encrypted-drafts';
 import { CandidateDetailPage } from '../features/incident-candidates/CandidateDetail';
@@ -115,7 +115,8 @@ function guardCardOwnerClick(event:MouseEvent<HTMLAnchorElement>,blocked:boolean
   }
 }
 type CardProps={item:WorkbenchCard;principal:Principal;search:string;selected:boolean;now:number;blocked?:boolean;located?:boolean};
-const CardBase=memo(function CardBase({item,principal,search,selected,now,blocked=false,located=false,profileName,profileDepartment}:CardProps&{profileName?:string|null|undefined;profileDepartment?:string|null|undefined}){
+type PresentedCardProps=Omit<CardProps,'now'>&{heat:ReturnType<typeof cardHeat>;relativeUpdated:string;closedTime:string|null};
+const CardBase=memo(function CardBase({item,principal,search,selected,heat,relativeUpdated,closedTime,blocked=false,located=false,profileName,profileDepartment}:PresentedCardProps&{profileName?:string|null|undefined;profileDepartment?:string|null|undefined}){
   const detailIntent=useDetailIntent(principal,item,blocked||selected);
   const highlighted=useClosureHighlight(item),cardRef=useRef<HTMLElement>(null);
   const keyboardCurrent=useIsKeyboardCurrent(item.kind,item.id);
@@ -130,7 +131,6 @@ const CardBase=memo(function CardBase({item,principal,search,selected,now,blocke
   const metadata=fields.length||sourceLabel||opt.pending?<p className="card-meta" data-tip={[...fields,sourceLabel].filter(Boolean).join(' · ')}>{fields.length?<span className="ds-reporter-text">{fields.join(' · ')}</span>:null}{fields.length&&sourceLabel?<span aria-hidden="true">·</span>:null}{sourceLabel?<SourceLabel className="neutral-chip" source={item.source} label={sourceLabel}/>:null}<OptimisticBadge pending={opt.pending} kind={opt.pendingKind??undefined}/></p>:null;
   const incomplete=item.column!=='handled'&&!item.location?.trim()&&!name?.trim()&&!department?.trim(),tags=[...cardTags(item),...(incomplete?[{key:'incomplete',label:'待补位置',tone:'neutral' as const}]:[])];
   const start=cardHeatStart(item);
-  const heat=cardHeat(item,now);
   const ring=heat?.ring??(tags.some(tag=>tag.key==='urge')?'attention':tags.some(tag=>tag.key==='review')?'review':undefined);
   // Card 30B / D4: presence subscribes only to this card's key; debounce in the display layer so outline and tags stay in sync.
   const presenceEnabled=principal.activity_enabled===true&&item.closure?.kind!=='DISMISSED';
@@ -138,7 +138,6 @@ const CardBase=memo(function CardBase({item,principal,search,selected,now,blocke
   const debouncedPresence=useDebouncedPresence(presence);
   const presenceMode=presenceEnabled?presenceTone(debouncedPresence):undefined;
   const presenceTransition=usePresenceModeTransition(presenceMode);
-  const relativeUpdated=formatRelativeTime(item.updated_at,now);
   const activityNode=<time className="activity-time" dateTime={item.updated_at.replace(' ','T')+'+08:00'} data-tip={'最新活动：'+item.updated_at+'（北京时间）'}>{relativeUpdated}</time>;
   const followUpNode=item.follow_up_schedule?<SharedFollowUpSummary schedule={item.follow_up_schedule} surface="card"/>:null;
   const inBodyOwnerNode=item.assignee_name
@@ -149,7 +148,7 @@ const CardBase=memo(function CardBase({item,principal,search,selected,now,blocke
     :null;
   return <TicketCard ref={cardRef} className={selected?'is-selected':''} data-keyboard-current={keyboardCurrent?'true':undefined} aria-current={keyboardCurrent?'true':undefined} data-kind={item.kind} data-item-id={item.id} data-closure-highlight={highlighted?'true':undefined} data-ring={item.closure?.kind==='DISMISSED'||presenceMode?undefined:ring} data-presence={presenceMode} data-presence-transition={presenceTransition} data-closure-kind={item.closure?.kind} data-reminder-located={located?'true':undefined} data-optimistic-pending={opt.pendingKind??undefined} data-optimistic-state={opt.state??undefined}>
     {presenceEnabled?<TicketPresence people={presence} debounced={debouncedPresence} unclaimed={item.column==='pending'&&!item.assignee_name}/>:null}
-    {item.closure?.kind==='DISMISSED'?<><div className="ds-dismissed-card-content"><DismissedTicketCardBody item={item} now={now} metadata={metadata} badge={<OptimisticBadge pending={opt.pending} kind={opt.pendingKind??undefined}/>} titleLink={<CardLink {...detailIntent} draggable={false} className="card-open ds-dismissed-open" role="link" to={itemLink(item,search)} state={FROM_BOARD_STATE}>{item.title}<span className="sr-only">查看详情</span></CardLink>}/></div><RestoreClosedItem item={item} principal={principal}/></>:<BoardActionCard item={item}><div className="ds-ticket-card-surface"><CardLink {...detailIntent} draggable={false} className="card-open" role="link" to={itemLink(item,search)} state={FROM_BOARD_STATE}>
+    {item.closure?.kind==='DISMISSED'?<><div className="ds-dismissed-card-content"><DismissedTicketCardBody item={item} closedTime={closedTime} metadata={metadata} badge={<OptimisticBadge pending={opt.pending} kind={opt.pendingKind??undefined}/>} titleLink={<CardLink {...detailIntent} draggable={false} className="card-open ds-dismissed-open" role="link" to={itemLink(item,search)} state={FROM_BOARD_STATE}>{item.title}<span className="sr-only">查看详情</span></CardLink>}/></div><RestoreClosedItem item={item} principal={principal}/></>:<BoardActionCard item={item}><div className="ds-ticket-card-surface"><CardLink {...detailIntent} draggable={false} className="card-open" role="link" to={itemLink(item,search)} state={FROM_BOARD_STATE}>
       <TicketCardBody number={item.number} title={item.title} category={<TicketCategoryTile service={item.service}/>} heat={heat} heatStart={start??null} completedAt={item.column==='handled'?item.completed_at:null}
         metadata={metadata} tags={tags}
         followUp={followUpNode}
@@ -160,12 +159,18 @@ const CardBase=memo(function CardBase({item,principal,search,selected,now,blocke
     </CardLink>{siblingOwnerNode?<div className="card-footer ds-ticket-card-footer"><span className="ds-ticket-owner" data-has-owner-name="true">{siblingOwnerNode}</span><span className="ds-ticket-owner-time-spacer" aria-hidden="true">{relativeUpdated}</span></div>:null}</div></BoardActionCard>}
   </TicketCard>;
 });
-const CardWithReporterProfile=memo(function CardWithReporterProfile(props:CardProps){
+const CardWithReporterProfile=memo(function CardWithReporterProfile(props:PresentedCardProps){
   const profile=useReporterProfile(props.item,props.principal);
   return <CardBase {...props} profileName={profile.data?.name} profileDepartment={profile.data?.department}/>;
 });
-const Card=memo(function Card(props:CardProps){
-  const {item,principal}=props;
+const Card=memo(function Card({now,...input}:CardProps){
+  // Each column can advance the clock separately. Keep the full card stable until a visible value changes.
+  const {item,principal}=input;
+  const heat=cardHeat(item,now);
+  const displayedHeat=useMemo(()=>heat,[heat?.tone,heat?.label,heat?.ring]);
+  const closed=item.closure?.kind==='DISMISSED';
+  const props={...input,heat:displayedHeat,relativeUpdated:closed?'':formatRelativeTime(item.updated_at,now),
+    closedTime:closed&&item.closure?.ended_at?formatListTime(item.closure.ended_at,now):null};
   const needsProfile=principal.web_reports_enabled===true&&item.source==='PORTAL'&&!item.reporter_name&&!item.reporter_department;
   return needsProfile?<CardWithReporterProfile {...props}/>:<CardBase {...props}/>;
 });
@@ -559,6 +564,10 @@ function Workbench({principal,realtime}:{principal:Principal;realtime:RealtimeVi
   const onBoardOpenRef=useRef(onBoardOpenImpl);onBoardOpenRef.current=onBoardOpenImpl;
   const stableOnBoardOpen=useCallback((entry:{intent:Parameters<typeof itemLink>[0];selector:string})=>{onBoardOpenRef.current(entry);},[]);
   const handledEarlierAction=useMemo(()=>!searchMode&&(range==='recent'||range==='custom')?<Button tone="ghost" data-action="view-earlier" isDisabled={navigationBlocked} onPress={()=>stableApplyClosedRange('all')}>查看更早</Button>:null,[searchMode,range,navigationBlocked,stableApplyClosedRange]);
+  const renderListLink=useCallback((item:WorkbenchCard,content:ReactNode)=>
+    <BoardActionCard item={item}><CardLink draggable={false} className="row-link card-open" to={itemLink(item,location.search)} state={FROM_BOARD_STATE} data-tip-cover="" data-tip={item.title}>{content}</CardLink></BoardActionCard>,[location.search]);
+  const renderListOwner=useCallback((item:WorkbenchCard,owner:string,content:ReactNode)=>
+    <CardLink draggable={false} className="ds-list-owner ds-list-owner-link" to={itemLink(item,location.search)} state={FROM_BOARD_STATE} data-tip={owner} aria-disabled={navigationBlocked||undefined} onClick={event=>{guardCardOwnerClick(event,navigationBlocked);}}>{content}</CardLink>,[location.search,navigationBlocked]);
   const categories=catalog.data?.categories??EMPTY_CATEGORIES;
   const searchInvalidated=searchMode&&searched.error instanceof ApiError&&searched.error.code==='SEARCH_REFRESH_REQUIRED';
   const searchHasCriteria=Boolean(searchMode&&parsed.criteria&&hasSearchCriteria(parsed.criteria));
@@ -592,10 +601,9 @@ function Workbench({principal,realtime}:{principal:Principal;realtime:RealtimeVi
     </section>:null}
     {searchMode&&parsed.error?<Message text={parsed.error}/>:searchMode&&(filteredEmpty||searched.isError&&!searched.data)?null:filteredEmpty?<EmptyState variant="filtered" title="没有符合条件的工单" summary={filterSummary} onClear={clearFilters}/>:view==='board'?<div className="board" data-search-state={searchMode&&searched.isError?'error':undefined}>{columns.map((column,index)=>{const query=queries[index];const counts=query?.data?.pages[0]?.group_counts;const adjustedCounts=column==='handled'&&counts?{completed:counts.completed,dismissed:Math.max(0,counts.dismissed+handledDismissedDelta)}:counts;return query?<BoardSection key={column+':'+(searchMode||column==='handled'?rangeKey:localScope)+':'+scope+':'+(searchMode?searchKey:'board')} principal={principal} isPending={query.isPending} isError={query.isError} hasData={Boolean(query.data)} isFetching={query.isFetching} isFetchingNextPage={query.isFetchingNextPage} hasNextPage={query.hasNextPage} firstPageRange={query.data?.pages[0]?.range} firstPageGroupCounts={adjustedCounts} refetch={query.refetch} fetchNextPage={query.fetchNextPage} loaded={columnLoaded[column]} column={column} label={label(column)} earlierAction={column==='handled'?handledEarlierAction:null} search={location.search} selected={selected.id} now={now} filtered={filtered} blocked={navigationBlocked} preserveOrder={Boolean(holdOrder)} newCount={motion.boardChips[column].count} newDirection={motion.boardChips[column].direction} onReveal={motion.boardChips[column].activate} animateCount={animateCounts} sort={sorts[column]} onSort={sortHandlers[column]}/>:null;})}</div>:<>
       <WorkTable principalId={principal.principal_id} selected={selected.id} now={now} closureKind={closureKind} animateCount={animateCounts} newChip={{count:motion.listChip.count,direction:motion.listChip.direction,onActivate:motion.listChip.activate}} searchError={searchMode&&searched.isError} refreshing={queries.some(query=>Boolean(query.data)&&query.isFetching&&!query.isFetchingNextPage)} stale={queries.some(query=>Boolean(query.data)&&query.isError)} headerFeedback={queries.some(query=>Boolean(query.data)&&query.isError)?<StaleRetry onRetry={refresh}/>:null}
-        renderLink={(item,content)=><BoardActionCard item={item}><Link draggable={false} className="row-link card-open" to={itemLink(item,location.search)} state={{fromBoard:true}} data-tip-cover="" data-tip={item.title}>{content}</Link></BoardActionCard>}
-        renderOwnerLink={(item,owner,content)=><CardLink draggable={false} className="ds-list-owner ds-list-owner-link" to={itemLink(item,location.search)} state={FROM_BOARD_STATE} data-tip={owner} aria-disabled={navigationBlocked||undefined} onClick={event=>{guardCardOwnerClick(event,navigationBlocked);}}>{content}</CardLink>}
+        renderLink={renderListLink} renderOwnerLink={renderListOwner}
         relativeTime={formatRelativeTime}
-        groups={columns.flatMap((column,index)=>{const query=queries[index];if(!query||closureKind!=='all'&&column!=='handled')return [];const loaded=visibleItems(unique.filter(item=>item.column===column));return [{column,label:label(column),items:loaded,count:query.isPending?'…':query.isError&&!query.data?'—':loaded.length,loading:query.isPending&&!query.data,onRetry:()=>{void query.refetch();},
+        groups={columns.flatMap((column,index)=>{const query=queries[index];if(!query||closureKind!=='all'&&column!=='handled')return [];const loaded=columnLoaded[column];return [{column,label:label(column),items:loaded,count:query.isPending?'…':query.isError&&!query.data?'—':loaded.length,loading:query.isPending&&!query.data,onRetry:()=>{void query.refetch();},
           feedback:query.isError&&!query.data?<ErrorState title={label(column)+'没有读出来'} onRetry={()=>{void query.refetch();}}/>:!loaded.length&&!query.isPending&&column==='pending'&&!filtered?<EmptyState size="block" title="当前范围没有待受理" tone="neutral"/>:null,
           nextPage:query.hasNextPage?<Button className="load-more" tone="ghost" isDisabled={query.isFetchingNextPage} onPress={()=>{void query.fetchNextPage();}}>加载下一页</Button>:null}];})}/></>}
 
@@ -603,7 +611,7 @@ function Workbench({principal,realtime}:{principal:Principal;realtime:RealtimeVi
     </div>:null}
     {!fullPage?<HoverCardsBoardBridge items={fresh} range={range} handledDates={handledDates} searchMode={searchMode} now={now} onFilterByPerson={name=>stableSetHandler('name:'+name)}/>:null}
     <KeyboardWorkbenchBridge principal={principal} view={view} items={visibleUnique} blocked={navigationBlocked} search={location.search} detailOpen={Boolean(selected.id&&!locationMode)} toggleView={()=>stableSetView(view==='board'?'list':'board')}/>
-    <Detail key={principal.principal_id} open={Boolean(selected.id&&!locationMode)} itemKind={selected.kind??''} itemId={selected.id??''} principal={principal} items={visibleItems(view==='list'&&closureKind!=='all'?unique.filter(item=>item.column==='handled'):unique)} now={now} fullPage={fullPage} onNavigationBlocked={setNavigationBlocked}/>
+    <Detail key={principal.principal_id} open={Boolean(selected.id&&!locationMode)} itemKind={selected.kind??''} itemId={selected.id??''} principal={principal} items={view==='list'&&closureKind!=='all'?columnLoaded.handled:visibleUnique} now={now} fullPage={fullPage} onNavigationBlocked={setNavigationBlocked}/>
   </BoardActions></ClosureActionsProvider></Shell>;
 }
 interface PendingFollowEntry {

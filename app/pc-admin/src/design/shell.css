@@ -40,6 +40,8 @@ strong {font-weight: var(--fw-semibold); }
 .owner {display: inline-flex;align-items: center;gap: var(--space-1-5);min-width: 0;color: var(--text-secondary); }
 .owner-name {overflow: hidden;text-overflow: ellipsis;white-space: nowrap; }
 .app main {flex: 1;min-width: 0; }
+/* The header, connection bar and reminders keep their height in every flex workspace. */
+.app > main > :not(.workspace) {flex-shrink:0;}
 .topbar {height: var(--topbar-h);display: flex;align-items: center;gap: var(--space-2);padding: 0 var(--space-6);font-size: var(--fs-sm);color: var(--text-secondary); }
 .topbar a {display: inline-flex;align-items: center;gap: var(--space-1);padding: var(--space-1-5);border-radius: var(--radius-sm); }
 .topbar a:hover {background: var(--bg-hover); }

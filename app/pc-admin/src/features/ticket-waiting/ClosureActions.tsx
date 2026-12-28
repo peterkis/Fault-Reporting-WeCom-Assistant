@@ -44,13 +44,16 @@ type Pending=Command|WaitingCommand;
 type ClosureSubject={kind:'ticket'|'intake';id:string};
 type Target={subject:ClosureSubject;key:string;trigger:HTMLElement|null;background:boolean;item:WorkbenchCard;action:Action;initial:ClosureFormValue;open:boolean};
 interface DetailCloseController{canInvoke:boolean;invoke:()=>void;recovering:boolean}
-interface ActionScope {request:(item:WorkbenchCard,action:Action,initial?:ClosureFormValue,original?:ClosureSubject)=>void;canOpen:(item:WorkbenchCard,action:Action,original?:ClosureSubject)=>boolean;registerDetailClose:(itemKey:string,controller:DetailCloseController|null)=>void;canCloseAction:(item:WorkbenchCard,options:CloseAdmissionOptions)=>CloseAdmission;requestCloseAction:(item:WorkbenchCard,inDetail?:boolean)=>void;hasCloseRecovery:(item:WorkbenchCard)=>boolean;isCloseDraftChecked:(item:WorkbenchCard)=>boolean;probeCloseDraft:(item:WorkbenchCard,force?:boolean)=>Promise<boolean>;highlighted:string|null;blocked:boolean}
+interface ActionScope {request:(item:WorkbenchCard,action:Action,initial?:ClosureFormValue,original?:ClosureSubject)=>void;canOpen:(item:WorkbenchCard,action:Action,original?:ClosureSubject)=>boolean;registerDetailClose:(itemKey:string,controller:DetailCloseController|null)=>void;canCloseAction:(item:WorkbenchCard,options:CloseAdmissionOptions)=>CloseAdmission;requestCloseAction:(item:WorkbenchCard,inDetail?:boolean)=>void;hasCloseRecovery:(item:WorkbenchCard)=>boolean;isCloseDraftChecked:(item:WorkbenchCard)=>boolean;probeCloseDraft:(item:WorkbenchCard,force?:boolean)=>Promise<boolean>;blocked:boolean}
 const ClosureScope=createContext<ActionScope|null>(null);
+// Cards and table rows only need the restored intake ID. Registering a drawer action
+// must not invalidate every item behind the drawer.
+const ClosureHighlight=createContext<string|null>(null);
 const draftPurpose=(kind:'ticket'|'intake',action:Action)=>kind==='ticket'&&action==='close'?'waiting-cancel':'service-'+action;
 export function useCloseItem(){const scope=useContext(ClosureScope);return (item:WorkbenchCard,initial=emptyClosureForm)=>scope?.request(item,'close',initial);}
 export function useClosureBridge(){const scope=useContext(ClosureScope);return scope?{canClose:scope.canCloseAction,requestClose:scope.requestCloseAction,hasCloseRecovery:scope.hasCloseRecovery,isCloseDraftChecked:scope.isCloseDraftChecked,probeCloseDraft:scope.probeCloseDraft}:null;}
 // Pending Review and closed Intake cards have different kind/id, but one Intake identity.
-export function useClosureHighlight(item:WorkbenchCard){return useContext(ClosureScope)?.highlighted===item.intake_id;}
+export function useClosureHighlight(item:WorkbenchCard){return useContext(ClosureHighlight)===item.intake_id;}
 export function useClosureNavigationBlocked(){return useContext(ClosureScope)?.blocked??false;}
 const worker=(p:Principal)=>p.roles.some(role=>['ADMIN','DISPATCHER','HANDLER'].includes(role));
 const canClose=(item:WorkbenchCard)=>item.kind==='ticket'?['NEW','QUEUED','ACCEPTED','IN_PROGRESS','WAITING_REQUESTER','WAITING_VENDOR','REOPENED'].includes(item.status):item.column==='pending';
@@ -297,11 +300,12 @@ export function ClosureActionsProvider({principal,otherBlocked,onBlockedChange,c
  const scopeHasCloseRecovery=useCallback((item:WorkbenchCard)=>hasCloseRecovery(item),[hasCloseRecovery]);
  const scopeIsCloseDraftChecked=useCallback((item:WorkbenchCard)=>isCloseDraftChecked(item),[isCloseDraftChecked]);
  const scopeProbeCloseDraft=useCallback((item:WorkbenchCard,force?:boolean)=>probeCloseDraft(item,force),[probeCloseDraft]);
- const scopeValue=useMemo(()=>({request,canOpen,registerDetailClose,canCloseAction,requestCloseAction,hasCloseRecovery:scopeHasCloseRecovery,isCloseDraftChecked:scopeIsCloseDraftChecked,probeCloseDraft:scopeProbeCloseDraft,highlighted,blocked:isBlocked}),[request,canOpen,registerDetailClose,canCloseAction,requestCloseAction,scopeHasCloseRecovery,scopeIsCloseDraftChecked,scopeProbeCloseDraft,highlighted,isBlocked]);
+ const scopeValue=useMemo(()=>({request,canOpen,registerDetailClose,canCloseAction,requestCloseAction,hasCloseRecovery:scopeHasCloseRecovery,isCloseDraftChecked:scopeIsCloseDraftChecked,probeCloseDraft:scopeProbeCloseDraft,blocked:isBlocked}),[request,canOpen,registerDetailClose,canCloseAction,requestCloseAction,scopeHasCloseRecovery,scopeIsCloseDraftChecked,scopeProbeCloseDraft,isBlocked]);
  const update=(key:string,open:boolean,background=false)=>setTargets(previous=>previous.map(t=>t.key===key?{...t,open,background}:t));
  const remove=(key:string)=>setTargets(previous=>previous.filter(t=>t.key!==key));
  return <ClosureScope.Provider value={scopeValue}>
-  {children}{success?<ToastFeedback source={success.action==='close'?'ticket-waiting-cancel':'closure-restore'} revision={success.revision} state="succeeded" title={success.action==='close'?'已关闭':'已恢复'}>{success.action==='close'?'可在「已处理 · 已关闭」中恢复':'已回到'+success.column}</ToastFeedback>:null}
+  <ClosureHighlight.Provider value={highlighted}>{children}</ClosureHighlight.Provider>
+  {success?<ToastFeedback source={success.action==='close'?'ticket-waiting-cancel':'closure-restore'} revision={success.revision} state="succeeded" title={success.action==='close'?'已关闭':'已恢复'}>{success.action==='close'?'可在「已处理 · 已关闭」中恢复':'已回到'+success.column}</ToastFeedback>:null}
   {targets.map(target=><ClosureActionDialog key={target.key} target={{...target,open:visible?.key===target.key}} principal={principal} otherBlocked={otherBlocked} onBlockedChange={report} onOutstandingChange={reportOutstanding}
    onDraftSync={target.action==='close'?()=>{void probeCloseDraft(target.item,true);}:undefined}
    onClose={(background=false,retire=false)=>{if(retire&&!background)remove(target.key);else update(target.key,false,background);if(!target.background)restoreTriggerFocus(target.trigger);if(target.action==='close')void probeCloseDraft(target.item,true);}}

@@ -80,7 +80,25 @@ export function buildWeb(root:string):void {
   runNode(root,[path.join(root,'node_modules/vite/bin/vite.js'),'build',project,'--outDir',output,'--emptyOutDir']);
   const files=outputFiles(output);
   if(!files.includes('index.html')||!files.includes('.vite/manifest.json')||files.some(f=>!['index.html','.vite/manifest.json'].includes(f)&&!/^assets\/[A-Za-z0-9_-]+\.(js|css|woff2)$/u.test(f)&&!BRAND_ASSET.test(f)))throw new Error('WEB01_BUILD_OUTPUT_INVALID');
-  writeFileSync(path.join(output,'asset-inventory.json'),JSON.stringify(files)+'\n');
+  // App starts this import on every visit, in parallel with the session check.
+  // Let the HTML parser discover just this chunk, without executing optional routes or sounds.
+  const manifest=record(JSON.parse(readFileSync(safeFile(output,'.vite/manifest.json'),'utf8')) as unknown);
+  const workbench=manifest['src/app/Workbench.tsx'];
+  if(workbench){
+    const {file,css=[]}=record(workbench);
+    if(typeof file!=='string'||!files.includes(file)||!file.endsWith('.js')||
+      !Array.isArray(css)||!css.every(item=>typeof item==='string'&&files.includes(item)&&item.endsWith('.css')))throw Error('WEB01_PRELOAD_INVALID');
+    const head=[
+      '<link rel="modulepreload" crossorigin href="/workbench/app/'+file+'">',
+      ...css.map(item=>'<link rel="preload" as="style" crossorigin href="/workbench/app/'+item+'">'),
+    ].join('\n');
+    const entry=safeFile(output,'index.html');
+    writeFileSync(entry,readFileSync(entry,'utf8').replace('</head>',head+'\n</head>'));
+  }
+  // Only generated sidecars may extend the validated Vite asset set.
+  const representations=emitRepresentations(output,files.filter(file=>/\.(?:js|css)$/u.test(file)));
+  const sidecars=representations.filter(item=>item.encoding!=='identity').map(item=>item.file);
+  writeFileSync(path.join(output,'asset-inventory.json'),JSON.stringify([...files,...sidecars].sort())+'\n');
   const lock=record(JSON.parse(readFileSync(safeFile(root,'package-lock.json'),'utf8')) as unknown);
   writeFileSync(path.join(output,'dependency-inventory.json'),JSON.stringify({lock_sha256:hash(readFileSync(safeFile(root,'package-lock.json'))),packages:lock.packages})+'\n');
   const loginConfig=path.join(project,'vite.login.config.ts');

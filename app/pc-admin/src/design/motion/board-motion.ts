@@ -389,7 +389,8 @@ export function useBoardCardMotion({view,principalId,items,sequence,refreshing,r
   },[]);
 
   useEffect(()=>{
-    scrollOrigin.current={x:window.scrollX,y:window.scrollY};
+    // The first settled scan and subsequent gestures capture their own scroll origin.
+    // Reading it while the board is empty would synchronously lay out the entire shell.
     const refreshBaseline=()=>{
       pendingSettled.current.clear();
       const scanned=scanBoardCards(itemsByKeyRef.current,inFlight.current);

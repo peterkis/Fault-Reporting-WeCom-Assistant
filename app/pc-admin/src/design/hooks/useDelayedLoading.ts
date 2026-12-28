@@ -9,9 +9,14 @@ export function useDelayedLoading(loading:boolean,options=loadingTiming()){
   useEffect(()=>{
     if(!loading){startedAt.current=null;setSlow(false);return;}
     startedAt.current??=performance.now();
-    const show=visible?undefined:window.setTimeout(()=>setVisible(true),Math.max(0,delay-(performance.now()-startedAt.current)));
+    // A busy frame can delay both the timeout and an already completed read.
+    // Let the read cancel the placeholder before its first paint.
+    let nextFrame:number|undefined;
+    const show=visible?undefined:window.setTimeout(()=>{
+      nextFrame=requestAnimationFrame(()=>setVisible(true));
+    },Math.max(0,delay-(performance.now()-startedAt.current)));
     const slowTimer=window.setTimeout(()=>setSlow(true),Math.max(0,stateDuration('--load-slow')-(performance.now()-startedAt.current)));
-    return()=>{window.clearTimeout(show);window.clearTimeout(slowTimer);};
+    return()=>{window.clearTimeout(show);window.clearTimeout(slowTimer);if(nextFrame!==undefined)cancelAnimationFrame(nextFrame);};
   },[loading,delay,visible]);
   useLayoutEffect(()=>{
     if(!visible)return;

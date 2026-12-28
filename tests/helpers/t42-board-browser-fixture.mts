@@ -11,7 +11,8 @@ import type {PostgresPool} from '../../app/server/src/platform/postgres-pool.mjs
 type Browser=NonNullable<Awaited<ReturnType<typeof launchSystemBrowser>>>;
 export interface T42Fixture {pool:PostgresPool;origin:string;cookies:string[];browserCookies:{name:string;value:string;url:string}[];tickets:{ticket:{id:string}}[];principals:{id:string}[];runtime:P2016EnabledRuntime;restoreSelfHandlingResponses:()=>void}
 export function object(value:unknown):Record<string,unknown>{assert.ok(value&&typeof value==='object'&&!Array.isArray(value));return value as Record<string,unknown>;}
-export async function withT42BoardBrowser(run:(f:T42Fixture,browser:Browser,card:string,get:(path:string)=>Promise<Record<string,unknown>>)=>Promise<void>,options:{width?:number;reduceMotion?:boolean;longTitle?:boolean;dropSelfHandlingResponses?:boolean;realtime?:boolean;principalIndex?:number;assignment?:boolean;conversationHandling?:boolean;draftRecovery?:boolean;search?:boolean;manualReports?:boolean}={}){
+export async function withT42BoardBrowser(run:(f:T42Fixture,browser:Browser,card:string,get:(path:string)=>Promise<Record<string,unknown>>)=>Promise<void>,options:{width?:number;reduceMotion?:boolean;longTitle?:boolean;dropSelfHandlingResponses?:boolean;realtime?:boolean;principalIndex?:number;assignment?:boolean;conversationHandling?:boolean;draftRecovery?:boolean;search?:boolean;manualReports?:boolean}={},
+  schemaTemplate?:Parameters<typeof withWeb01Fixture>[2]){
   const fixtureOptions={ticketSelfHandlingEnabled:true,ticketSelfHandlingWebSource:true,ticketConversationSelfHandlingEnabled:options.conversationHandling===true,workbenchDraftRecoveryEnabled:options.draftRecovery===true,workbenchBoardActionsEnabled:true,workbenchInternalNotesEnabled:true,workbenchRealtimeEnabled:options.realtime===true,dropSelfHandlingResponses:options.dropSelfHandlingResponses===true,ticketAssignmentEnabled:options.assignment===true,workbenchSearchEnabled:options.search===true,workbenchManualReportsEnabled:options.manualReports===true};
   await withWeb01Fixture(async(f:T42Fixture)=>{
     const index=options.principalIndex??0,first=f.tickets[0],cookie=f.cookies[index],browserCookie=f.browserCookies[index];assert.ok(first&&cookie&&browserCookie);
@@ -33,5 +34,5 @@ export async function withT42BoardBrowser(run:(f:T42Fixture,browser:Browser,card
     }catch(failure){error=failure;if(browser)await capture().catch(captureError=>{error=new AggregateError([failure,captureError],'T42_BOUNDARY_AND_CAPTURE_FAILED');});}
     console.log('WEB01_BROWSER '+JSON.stringify({api:'REAL_LOOPBACK_HTTP_PG',board_boundaries:true,screenshots}));
     await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});},async()=>{if(!screenshots.length)await rmdir(directory);}],error);
-  },fixtureOptions);
+  },fixtureOptions,schemaTemplate);
 }

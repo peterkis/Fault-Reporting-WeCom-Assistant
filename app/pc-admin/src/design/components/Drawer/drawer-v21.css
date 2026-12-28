@@ -150,7 +150,7 @@
 .ds-note-draft .ds-closure-discard.button,.ds-dialog-footer .ds-closure-discard.button {height:var(--control-h-sm);min-height:var(--control-h-sm);padding:0 var(--space-1);font-size:var(--fs-xs);color:var(--text-secondary);}
 .ds-note-counter {color:var(--text-secondary);font-size:var(--fs-xs);line-height:var(--lh-xs);font-variant-numeric:var(--font-numeric-variant);}
 .ds-detail .ds-note-input .ds-button[type=submit] {height:var(--control-h-sm);min-height:var(--control-h-sm);font-size:var(--fs-sm);}
-.ds-note-input kbd {margin-left:var(--space-1);font-size:var(--fs-xs);color:var(--text-secondary);}
+.ds-note-input kbd {margin-left:var(--space-1);gap:var(--space-1);font-size:var(--fs-xs);color:var(--text-secondary);}
 .ds-detail .ds-detail-footer .note-controls:empty {display:none;}
 .ds-detail .ds-detail-footer .note-controls {margin:var(--space-1) 0 0;font-size:var(--fs-xs);}
 .ds-detail.detail-page {display:flex;flex-direction:column;height:calc(100dvh - var(--topbar-h));}

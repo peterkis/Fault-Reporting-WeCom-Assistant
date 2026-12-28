@@ -45,6 +45,7 @@ test('Card 39C C2.1 hover-bridge avoids scans on stable refs and compares once w
       supplement:{folded:number;shown:string[];hidden:string[];hasPendingSupplement:boolean};
     }>;
     probeTicketCardFooterLifecycle:()=>Promise<{
+      readsBeforeFirstResize:number;
       initialFolded:number;
       rerenderReads:number;
       rerenderObsDelta:number;
@@ -74,6 +75,7 @@ test('Card 39C C2.1 hover-bridge avoids scans on stable refs and compares once w
   assert.deepEqual(folded.supplement,{folded:1,shown:['已催单'],hidden:['补充待跟进','待复核','我负责'],hasPendingSupplement:true});
 
   const lifecycle=await mod.probeTicketCardFooterLifecycle();
+  assert.equal(lifecycle.readsBeforeFirstResize,0,'mount waits for the first size notification before measuring tags');
   assert.equal(lifecycle.initialFolded,3,'initial wide glyphs fold down to one tag');
   assert.equal(lifecycle.rerenderReads,0,'10 identical parent rerenders perform zero extra layout reads');
   assert.equal(lifecycle.rerenderObsDelta,0,'observer does not re-subscribe across unchanged tag content');

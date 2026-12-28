@@ -118,7 +118,8 @@ const DISABLED_DRAG_PROPS={sensors:[],plugins:[],modifiers:[]};
 const DRAG_INSTRUCTIONS_TEXT='To pick up a draggable item, press the space bar. While dragging, use the arrow keys to move the item in a given direction. Press space again to drop the item in its new position, or press escape to cancel.';
 
 type Entry={intent:WorkbenchBoardActionIntent;selector:string};
-type Claim={principalId:string;mode:'self'|'form';item:WorkbenchCard;target:HTMLElement|null};
+type ClaimSlot=RefObject<HTMLElement|null>;
+type Claim={principalId:string;mode:'self'|'form';item:WorkbenchCard;slot:ClaimSlot|null};
 type ClaimTriggerResult='triggered'|'pending'|'unavailable'|'error';
 const BoardActionsContext=createContext<{principal:Principal|null;enabled:boolean;blocked:boolean;navigationBlocked:boolean;instructionsId:string;open:(intent:WorkbenchBoardActionIntent)=>void;prepareClaim:(item:WorkbenchCard,target:HTMLElement)=>void;releaseClaim:(target:HTMLElement)=>void;triggerBoardClaim:(item:WorkbenchCard)=>ClaimTriggerResult}>({principal:null,enabled:false,blocked:true,navigationBlocked:false,instructionsId:'',open:()=>{},prepareClaim:()=>{},releaseClaim:()=>{},triggerBoardClaim:()=>'unavailable'});
 export function useBoardClaimBridge(){return useContext(BoardActionsContext).triggerBoardClaim;}
@@ -153,7 +154,7 @@ export function BoardActions({principal,blocked,selectionKey,onOpen,onClaimBlock
       const wasRecovering=recoveringClaimIdsRef.current.has(item.id);
       recoveringClaimIdsRef.current.delete(item.id);
       if(reason==='change'&&wasRecovering){
-        setClaim(current=>current?.principalId===principal.principal_id&&current.item.id===item.id?current:{principalId:principal.principal_id,mode:'self',item,target:null});
+        setClaim(current=>current?.principalId===principal.principal_id&&current.item.id===item.id?current:{principalId:principal.principal_id,mode:'self',item,slot:null});
       }
     }
     setPendingClaims(prev=>{
@@ -164,10 +165,19 @@ export function BoardActions({principal,blocked,selectionKey,onOpen,onClaimBlock
         return next;
       }
       if(prev[item.id]?.principalId===principal.principal_id&&prev[item.id]?.item===item)return prev;
-      return {...prev,[item.id]:{principalId:principal.principal_id,mode:'self',item,target:null}};
+      return {...prev,[item.id]:{principalId:principal.principal_id,mode:'self',item,slot:null}};
     });
   },[principal.principal_id]);
-  const releaseClaim=useCallback((target:HTMLElement)=>{setClaim(current=>current?.target===target?{...current,target:null}:current);},[]);
+  // Unprepared slots need no state update. Older subscriptions can outlive the view,
+  // so clear the DOM reference in every copy of a prepared slot before releasing it.
+  const claimSlots=useRef(new WeakMap<HTMLElement,ClaimSlot>());
+  const releaseClaim=useCallback((target:HTMLElement)=>{
+    const slot=claimSlots.current.get(target);
+    if(!slot)return;
+    slot.current=null;
+    claimSlots.current.delete(target);
+    setClaim(current=>current?.slot===slot?{...current,slot:null}:current);
+  },[]);
   const trackedClaimIds=[activeClaim?.item.id,...Object.keys(pendingClaims)].filter((v):v is string=>Boolean(v)).sort().join(',');
   useEffect(()=>{
     const owner=principal.principal_id;
@@ -241,15 +251,15 @@ export function BoardActions({principal,blocked,selectionKey,onOpen,onClaimBlock
   const navigationBlocked=blocked||claimBlocked||checking;
   const openRef=useRef(open);openRef.current=open;
   const stableOpen=useCallback((intent:WorkbenchBoardActionIntent)=>{void openRef.current(intent);},[]);
-  const prepareClaimRef=useRef((item:WorkbenchCard,target:HTMLElement)=>{
-    if(disabled||item.kind!=='ticket'||item.column!=='pending'||item.assignee_name||isItemActionPending(principal.principal_id,'ticket',item.id,'movement')||!principal.ticket_self_handling_enabled&&!principal.ticket_conversation_self_handling_enabled&&!principal.ticket_takeover_enabled)return;
-    const mode=principal.ticket_conversation_self_handling_enabled||principal.ticket_takeover_enabled?'form':'self';
-    setPreparedScope(claimScope);setClaim(current=>current?.principalId===principal.principal_id&&current.item.id===item.id&&current.mode===mode&&current.target===target?current:{principalId:principal.principal_id,mode,item,target});
-  });
+  const prepareClaimRef=useRef<(item:WorkbenchCard,target:HTMLElement)=>void>(()=>{});
   prepareClaimRef.current=(item:WorkbenchCard,target:HTMLElement)=>{
     if(disabled||item.kind!=='ticket'||item.column!=='pending'||item.assignee_name||isItemActionPending(principal.principal_id,'ticket',item.id,'movement')||!principal.ticket_self_handling_enabled&&!principal.ticket_conversation_self_handling_enabled&&!principal.ticket_takeover_enabled)return;
     const mode=principal.ticket_conversation_self_handling_enabled||principal.ticket_takeover_enabled?'form':'self';
-    setPreparedScope(claimScope);setClaim(current=>current?.principalId===principal.principal_id&&current.item.id===item.id&&current.mode===mode&&current.target===target?current:{principalId:principal.principal_id,mode,item,target});
+    const slot=claimSlots.current.get(target)??{current:target};
+    claimSlots.current.set(target,slot);
+    setPreparedScope(claimScope);
+    setClaim(current=>current?.principalId===principal.principal_id&&current.item.id===item.id&&current.mode===mode&&current.slot===slot
+      ?current:{principalId:principal.principal_id,mode,item,slot});
   };
   const stablePrepareClaim=useCallback((item:WorkbenchCard,target:HTMLElement)=>{prepareClaimRef.current(item,target);},[]);
   const triggerBoardClaimRef=useRef<(item:WorkbenchCard)=>ClaimTriggerResult>(()=>'unavailable');
@@ -267,14 +277,14 @@ export function BoardActions({principal,blocked,selectionKey,onOpen,onClaimBlock
     const admission=readTicketCommandAdmission(client,principal,item.id,'claim');
     if(admission==='error')return 'error';
     if(admission==='denied')return 'unavailable';
-    if(activeClaim?.item.id!==item.id||activeClaim.target!==slot){
+    if(activeClaim?.item.id!==item.id||activeClaim.slot?.current!==slot){
       prepareClaimRef.current(item,slot);
     }
     return 'pending';
   };
   const triggerBoardClaim=useCallback((item:WorkbenchCard)=>triggerBoardClaimRef.current(item),[]);
   const claims=Object.values(pendingClaims).filter(entry=>entry.principalId===principal.principal_id&&entry.item.id!==activeClaim?.item.id);
-  if(activeClaim)claims.push({...activeClaim,target:claimEntryEnabled?activeClaim.target:null});
+  if(activeClaim)claims.push({...activeClaim,slot:claimEntryEnabled?activeClaim.slot:null});
   const contextValue=useMemo(()=>({principal,enabled,blocked:disabled,navigationBlocked,instructionsId,open:stableOpen,releaseClaim,prepareClaim:stablePrepareClaim,triggerBoardClaim}),[principal,enabled,disabled,navigationBlocked,instructionsId,stableOpen,releaseClaim,stablePrepareClaim,triggerBoardClaim]);
   const liveRegion=useRef<HTMLDivElement|null>(null);
   const announce=(text:string)=>{if(liveRegion.current&&liveRegion.current.textContent!==text)liveRegion.current.textContent=text;};
@@ -307,12 +317,13 @@ export function BoardActions({principal,blocked,selectionKey,onOpen,onClaimBlock
           const meta=cardDragRegistry.get(el);
           if(meta){meta.setDragging(false);meta.handle.setAttribute('aria-pressed','false');meta.handle.setAttribute('aria-grabbed','false');}
         }
-        const original=captured.current;captured.current=null;
+        const original=captured.current,restoreFocus=focus.current;
+        captured.current=null;focus.current=null;
         const source=event.operation.source,targetObj=event.operation.target;
         if(event.canceled){
           if(source)announce(`Dragging was cancelled. Draggable item ${String(source.id)} was dropped.`);
           setMessage('已取消拖动，未提交。');
-          if(focus.current?.isConnected)focus.current.focus();
+          if(restoreFocus?.isConnected)restoreFocus.focus();
           return;
         }
         if(source){
@@ -335,13 +346,14 @@ function BoardSelfClaim({principal,claim,checking,changeBlocked,changePending}:{
   const id=claim.item.id;
   const reportBlocked=useCallback((value:boolean)=>changeBlocked(id,value),[id,changeBlocked]);
   return <TicketSelfHandling ticketId={id} item={claim.item} principal={principal} boardMode otherBlocked={checking}
-    onBlockedChange={reportBlocked} onPendingChange={changePending} cardActionTarget={claim.target}/>;
+    onBlockedChange={reportBlocked} onPendingChange={changePending} cardActionSlot={claim.slot}/>;
 }
 
 function BoardClaimForm({principal,claim,blocked,open}:{principal:Principal;claim:Claim;blocked:boolean;open:(intent:WorkbenchBoardActionIntent)=>void}){
   const context=useQuery({queryKey:['ticket-command-context',principal.principal_id,claim.item.id],queryFn:({signal})=>api.ticketCommandContext(claim.item.id,signal)});
   const allowed=context.data?.allowed_actions??[],available=context.isSuccess&&!context.isFetching&&!context.isError&&(principal.ticket_conversation_self_handling_enabled&&allowed.includes('take-and-start-with-conversations')||principal.ticket_self_handling_enabled&&allowed.includes('take-and-start')||principal.ticket_takeover_enabled&&allowed.includes('takeover-and-start'));
-  return available&&claim.target?createPortal(<ShortcutTooltip label="领取" keys={shortcutKeys('claim')} placement="top-end"><HButton type="button" data-board-claim-action data-action="board-claim-options" aria-keyshortcuts={ariaKeyshortcuts('claim')} size="sm" tone="secondary" isDisabled={blocked||context.isPending} onClick={()=>open({kind:claim.item.kind,id:claim.item.id,source_column:claim.item.column,target_column:'active'})}>领取</HButton></ShortcutTooltip>,claim.target):null;
+  const target=claim.slot?.current;
+  return available&&target?createPortal(<ShortcutTooltip label="领取" keys={shortcutKeys('claim')} placement="top-end"><HButton type="button" data-board-claim-action data-action="board-claim-options" aria-keyshortcuts={ariaKeyshortcuts('claim')} size="sm" tone="secondary" isDisabled={blocked||context.isPending} onClick={()=>open({kind:claim.item.kind,id:claim.item.id,source_column:claim.item.column,target_column:'active'})}>领取</HButton></ShortcutTooltip>,target):null;
 }
 export function BoardActionCard({item,children}:{item:WorkbenchCard;children:ReactNode}){
   const context=useContext(BoardActionsContext);

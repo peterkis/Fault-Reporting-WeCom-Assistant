@@ -455,6 +455,22 @@ test('clearing a contact search restores its queue and resizing preserves the cu
     const anchorOffset="(()=>{const t=document.querySelector('.inbox-timeline');return t.querySelectorAll('[data-conversation-item]')[7].getBoundingClientRect().top-t.getBoundingClientRect().top;})()";
     const before=Number(await active.evaluate(anchorOffset));
     assert.ok(Math.abs(before+5)<=1);
+    const reads=await active.evaluate(`(()=>{
+      const timeline=document.querySelector('.inbox-timeline');
+      const messages=timeline.querySelectorAll('[data-conversation-item]');
+      const original=Element.prototype.getBoundingClientRect;
+      let reads=0;
+      try{
+        Element.prototype.getBoundingClientRect=function(){
+          if(this.hasAttribute('data-conversation-item'))reads++;
+          return original.call(this);
+        };
+        timeline.dispatchEvent(new Event('scroll'));
+      }finally{Element.prototype.getBoundingClientRect=original;}
+      return {reads,count:messages.length};
+    })()`) as {reads:number;count:number};
+    assert.ok(reads.reads>0&&reads.reads<=Math.ceil(Math.log2(reads.count+1))+1,
+      'scroll must locate the same message without measuring each prior row '+JSON.stringify(reads));
     await resize(1360,768);
     assert.ok(Math.abs(Number(await active.evaluate(anchorOffset))-before)<=1,'resizing must keep the history reader on the same message');
     assert.equal(await active.evaluate(bottom),false);

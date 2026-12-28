@@ -4,7 +4,6 @@
   flex-direction:column;
   height:100dvh;
 }
-.app > main:has(> .team-workbench .ds-work-table-wrap) > :not(.team-workbench) {flex-shrink:0;}
 .workspace.team-workbench:has(.ds-work-table-wrap) {
   display:flex;
   flex-direction:column;

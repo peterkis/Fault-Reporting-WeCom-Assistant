@@ -21,7 +21,7 @@ import {createPilotAccessService} from '../src/p1-009-pilot-access-workbench.mjs
 import {createPilotWorkbenchAuthorizationAdapter} from '../src/p2-006-workbench-authorization.mjs';
 import {createP2016TicketQuery} from '../src/p2-016-ticket-query.mjs';
 import {loadServiceCatalog,type ServiceCatalog} from '../src/p2-007-service-catalog.mjs';
-import {createWeb01WorkbenchQuery} from '../src/web01-workbench-query.mjs';
+import {createPooledWeb01WorkbenchQuery} from '../src/web01-workbench-query.mjs';
 import {HUMAN_WORKBENCH_OPTIONS} from './human-workbench-role.mjs';
 import {createWorkbenchSourceGroups} from '../src/workbench-source-groups.mjs';
 import {createWorkbenchSupplementFollowUp} from '../src/workbench-supplement-follow-up.mjs';
@@ -295,7 +295,7 @@ export function createPerfBoardReads(pool:PostgresPool,catalog:ServiceCatalog){
   const ticketQuery = createP2016TicketQuery({...role,pool,enabled:true,authorization});
   const reviews = createP2016ManualReviewFacade({pool,query:ticketQuery,enabled:true,
     workspaceEnabled:features.manualReview,manualSourceEnabled:features.manual});
-  const web01 = createWeb01WorkbenchQuery({pool,query:ticketQuery,serviceCatalog:catalog,
+  const web01 = createPooledWeb01WorkbenchQuery({pool,query:ticketQuery,serviceCatalog:catalog,
     sourceGroups:features.sourceGroups?createWorkbenchSourceGroups({pool,query:ticketQuery}):null,
     supplementFollowUp:features.supplements?createWorkbenchSupplementFollowUp({pool,query:ticketQuery,enabled:true}):null,
     manualReviewEnabled:features.manualReview,manualReportsEnabled:features.manual,personalReadEnabled:role.workbenchPersonalReadEnabled,reviews});

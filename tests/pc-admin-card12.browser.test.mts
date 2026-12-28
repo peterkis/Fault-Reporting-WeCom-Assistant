@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import {test} from 'node:test';
-import {withT42BoardBrowser,object} from './helpers/t42-board-browser-fixture.mjs';
+import {after,before,test} from 'node:test';
+import {assertNoP2015Residual} from './helpers/p2-015-postgres-harness.mjs';
+import {withT42BoardBrowser as isolatedBoard,object} from './helpers/t42-board-browser-fixture.mjs';
 import {clickWorkbenchControl,chooseWorkbenchSelect,typeWorkbenchDates} from './helpers/heroui-workbench-controls.mjs';
 import {loadServiceCatalog} from '../app/server/src/p2-007-service-catalog.mjs';
-import {withWeb01Fixture,seedCard22Board,seedCard27Board,seedCard28Board} from './helpers/web01-workbench-fixture.mjs';
+import {createWeb01SchemaTemplate,withWeb01Fixture as isolatedWeb01,seedCard22Board,seedCard27Board,seedCard28Board} from './helpers/web01-workbench-fixture.mjs';
 import {mkdir,mkdtemp,writeFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {join} from 'node:path';
@@ -15,9 +16,24 @@ import {launchSystemBrowser,closeBrowserTestResources} from './helpers/p2-006-br
 import {boardColumnReady,boardColumnsReady} from './helpers/workbench-board-readiness.mjs';
 import {waitForAnimationsSettled} from './helpers/browser-animations.mjs';
 
+// Migrate one empty schema. Each scenario still seeds a separate database,
+// opens its own sessions and exercises the complete HTTP and browser path.
+let schemaTemplate:Awaited<ReturnType<typeof createWeb01SchemaTemplate>>|undefined;
+before(async()=>{schemaTemplate=await createWeb01SchemaTemplate();});
+after(async()=>{
+  await schemaTemplate?.close();
+  await assertNoP2015Residual({databaseUrl:process.env.PILOT_DATABASE_URL});
+});
+function withWeb01Fixture(run:(f:T11Fixture)=>Promise<void>,options?:Parameters<typeof isolatedWeb01>[1]){
+  return isolatedWeb01(run,options,schemaTemplate);
+}
+function withT42BoardBrowser(run:Parameters<typeof isolatedBoard>[0],options?:Parameters<typeof isolatedBoard>[1]){
+  return isolatedBoard(run,options,schemaTemplate);
+}
+
 const handledListLoaded="!document.querySelector('.list-group[aria-label=已处理] [data-loading-status]')";
 
-test('Wide team board and list fill main while staff settings retain the page cap',{timeout:120000},()=>withT42BoardBrowser(async(f,b)=>{
+test('Wide team board and list keep time and claim controls current while staff settings retain the page cap',{timeout:120000},()=>withT42BoardBrowser(async(f,b,card)=>{
  const checkWidth=async(selector:string)=>{
   const sizes=await b.evaluate(`(()=>{
    const width=s=>document.querySelector(s).getBoundingClientRect().width;
@@ -27,11 +43,52 @@ test('Wide team board and list fill main while staff settings retain the page ca
   assert.equal(sizes.page,sizes.main,selector);
   assert.equal(sizes.toolbar,sizes.main-64,'keep 32px on each side');
   assert.equal(sizes.content,sizes.toolbar,selector);
+  await b.waitFor(`(()=>{
+    const thumb=document.querySelector('.view-tabs .ds-segmented-slider')?.getBoundingClientRect();
+    const selected=document.querySelector('.view-tabs [aria-pressed=true]')?.getBoundingClientRect();
+    return thumb?.width>0&&selected?.width>0&&['left','top','width','height'].every(k=>Math.abs(thumb[k]-selected[k])<1);
+  })()`);
  };
  await b.waitFor(boardColumnsReady);
+ const initial=await b.evaluate(`(()=>{
+  const entries=performance.getEntriesByType('resource');
+  const assets=entries.filter(e=>e.name.startsWith(location.origin+'/workbench/app/assets/')&&/\\.(js|css)$/.test(e.name));
+  const columns=entries.map(e=>new URL(e.name)).filter(u=>u.pathname==='/api/workbench/board').map(u=>u.searchParams.get('column'));
+  return {requests:assets.length,files:new Set(assets.map(e=>e.name)).size,columns:columns.sort()};
+ })()`) as {requests:number;files:number;columns:string[]};
+ assert.ok(initial.files>0);
+ assert.equal(initial.requests,initial.files,'preloading must not download the same JS or CSS twice');
+ assert.deepEqual(initial.columns,['active','handled','pending']);
+ const advanceClock=async(selector:string,minutes:number)=>{
+  const key=JSON.stringify(selector);
+  const label=JSON.stringify(minutes+' 分钟前');
+  assert.equal(await b.evaluate(`(()=>{
+   const time=document.querySelector(${key}),original=Date.now;
+   const next=Date.parse(time.dateTime)+${minutes}*60000;
+   if(next<=Date.now()||time.textContent===${label})return false;
+   try{Date.now=()=>next;document.dispatchEvent(new Event('visibilitychange'));}
+   finally{Date.now=original;}
+   return true;
+  })()`),true);
+  await b.waitFor(`document.querySelector(${key})?.textContent===${label}`);
+ };
+ await advanceClock('.board-column.active .ticket-card time.activity-time',25);
  await checkWidth('.board');
+ // A background document can update activeElement without dispatching focusin.
+ await b.command('Page.bringToFront');
+ await b.waitFor('document.hasFocus()');
+ const prepareClaim=async(view:string)=>{
+  const target=view+' '+card;
+  await b.evaluate(`document.querySelector(${JSON.stringify(target+' .card-open')}).focus({preventScroll:true})`);
+  await b.waitFor(`document.querySelector(${JSON.stringify(target+' .ds-board-claim-slot [data-board-claim-action]')})?.disabled===false`);
+  assert.equal(await b.evaluate("document.querySelectorAll('.ds-board-claim-slot [data-board-claim-action]').length"),1);
+ };
+ await prepareClaim('.board');
  await clickWorkbenchControl(b,'.view-tabs button[aria-pressed=false]');
  await b.waitFor("Boolean(document.querySelector('.ds-work-table .ds-work-row'))");
+ await prepareClaim('.ds-work-table');
+ assert.equal(await b.evaluate('globalThis.__t42Writes.length'),0,'moving the claim control must never submit a command');
+ await advanceClock('.ds-work-row[data-column=active] time.activity-time',45);
  const checkList=async()=>{
   await checkWidth('.ds-work-table');
   const edges=await b.evaluate(`(()=>{
@@ -203,7 +260,17 @@ test('Card 28 single table preserves read actions, grouped preferences and one-l
   // A search with no matches has one page-level empty state, unlike an empty
   // stage in a populated table.
   await b.command('Page.navigate',{url:f.origin+'/workbench/app/?view=list&range=all&search=1&q='+encodeURIComponent('无匹配的合成验收关键词')});
-  await b.waitFor("document.querySelector('[data-search-state=empty]')?.checkVisibility()===true");
+  // A real SSE hint on reconnect invalidates even a pending search. As in
+  // Card 29, only that explicit notice permits one user-initiated re-read.
+  const empty="document.querySelector('[data-search-state=empty]')?.checkVisibility()===true";
+  const notice='[data-search-state=refresh-required][data-search-refresh-required] button';
+  await b.waitFor(`Boolean(document.querySelector('[data-realtime-status=live]'))&&(
+    ${empty}||Boolean(document.querySelector('[data-search-state=refresh-required],[data-search-state=error]')))`);
+  if(!await b.evaluate(empty)){
+   assert.equal(await b.evaluate(`document.querySelector('${notice}')?.textContent`),'刷新结果');
+   await click(notice);
+  }
+  await b.waitFor(empty);
   assert.equal(await b.evaluate("document.querySelectorAll('[data-search-state=empty]').length"),1);
   assert.equal(await b.evaluate("document.querySelectorAll('.ds-work-table,.ds-list-empty,.board').length"),0);
   metrics.emptyStages=0;
