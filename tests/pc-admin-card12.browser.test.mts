@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import {test} from 'node:test';
-import {withT42BoardBrowser,object} from './helpers/t42-board-browser-fixture.mjs';
+import {after,before,test} from 'node:test';
+import {assertNoP2015Residual} from './helpers/p2-015-postgres-harness.mjs';
+import {withT42BoardBrowser as isolatedBoard,object} from './helpers/t42-board-browser-fixture.mjs';
 import {clickWorkbenchControl,chooseWorkbenchSelect,typeWorkbenchDates} from './helpers/heroui-workbench-controls.mjs';
 import {loadServiceCatalog} from '../app/server/src/p2-007-service-catalog.mjs';
-import {withWeb01Fixture,seedCard22Board,seedCard27Board,seedCard28Board} from './helpers/web01-workbench-fixture.mjs';
+import {createWeb01SchemaTemplate,withWeb01Fixture as isolatedWeb01,seedCard22Board,seedCard27Board,seedCard28Board} from './helpers/web01-workbench-fixture.mjs';
 import {mkdir,mkdtemp,writeFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {join} from 'node:path';
@@ -14,6 +15,21 @@ import type {PostgresPoolClient} from '../app/server/src/platform/postgres-pool.
 import {launchSystemBrowser,closeBrowserTestResources} from './helpers/p2-006-browser-harness.mjs';
 import {boardColumnReady,boardColumnsReady} from './helpers/workbench-board-readiness.mjs';
 import {waitForAnimationsSettled} from './helpers/browser-animations.mjs';
+
+// Migrate one empty schema. Each scenario still seeds a separate database,
+// opens its own sessions and exercises the complete HTTP and browser path.
+let schemaTemplate:Awaited<ReturnType<typeof createWeb01SchemaTemplate>>|undefined;
+before(async()=>{schemaTemplate=await createWeb01SchemaTemplate();});
+after(async()=>{
+  await schemaTemplate?.close();
+  await assertNoP2015Residual({databaseUrl:process.env.PILOT_DATABASE_URL});
+});
+function withWeb01Fixture(run:(f:T11Fixture)=>Promise<void>,options?:Parameters<typeof isolatedWeb01>[1]){
+  return isolatedWeb01(run,options,schemaTemplate);
+}
+function withT42BoardBrowser(run:Parameters<typeof isolatedBoard>[0],options?:Parameters<typeof isolatedBoard>[1]){
+  return isolatedBoard(run,options,schemaTemplate);
+}
 
 const handledListLoaded="!document.querySelector('.list-group[aria-label=已处理] [data-loading-status]')";
 
