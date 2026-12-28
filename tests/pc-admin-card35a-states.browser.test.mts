@@ -338,9 +338,14 @@ test('Card 35A A4.6-8: five original read-only scenarios, focusable disabled too
   await waitForAnimationsSettled(b,'.detail-dialog');
   await clickWorkbenchControl(b,'.detail-previous');
   await b.waitFor('Boolean(document.querySelector(".detail-breadcrumb")?.textContent.includes('+JSON.stringify(text(assigned.ticket_no))+'))');
-  // On return, attachments run their initial read again. The count is rendered
-  // only when both reads resolve; the first frame can precede the loading skeleton.
-  await b.waitFor("Boolean(document.querySelector('[data-readonly-reason=assigned]'))&&window.__attachmentReleases.size===0&&Boolean(document.querySelector('.ds-detail .detail-attachments h4 span'))&&!document.querySelector('.ds-detail [data-skeleton]')");await waitForAnimationsSettled(b);
+  // The exiting panel can still supply the previous ticket's attachment count.
+  // Begin the SSE observation only after both reads on the live ticket settle.
+  await b.waitFor(`Boolean(document.querySelector('[data-readonly-reason=assigned]'))&&
+    !document.querySelector('.ds-detail-body-exit')&&window.__attachmentReleases.size===0&&
+    Boolean(document.querySelector('.ds-detail-body-live .detail-attachments h4 span'))&&
+    Boolean(document.querySelector('.ds-detail-body-live .ticket-round-notifications :is(.notification-empty,.notification-round)'))&&
+    !document.querySelector('.ds-detail [data-skeleton]')`);
+  await waitForAnimationsSettled(b);
   await b.evaluate(`(()=>{
    window.__documentToken='same-document-35a';window.__detailDelay=1000;window.__detailRefreshElapsed=0;
    const body=document.querySelector('.detail-body'),view=document.querySelector('.ds-detail-view');window.__refreshViolations=[];window.__refreshSamples=0;window.__watchRefresh=true;
