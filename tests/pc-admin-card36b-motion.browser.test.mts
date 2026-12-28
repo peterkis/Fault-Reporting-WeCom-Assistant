@@ -197,6 +197,9 @@ test('36B B5.1–3 board claim: move, make-room, endpoints and actor-specific hi
     within(await position(actor,active(card)),layout,1,'settled layout rect');
     assert.equal(await actor.evaluate(`getComputedStyle(${query(active(card))}).backgroundColor`),originalBackground,'claim has no tinted hold');
     const id=fixture.tickets[0]?.ticket.id;assert.ok(id);
+    // The optimistic move can finish before the claim commits. Keep all
+    // motion checks above independent of acknowledgement, then check persistence.
+    await actor.waitFor(visible(active(card))+'&&!'+query(card+'[data-optimistic-state]'));
     const result=await get('/api/tickets/'+id);assert.equal(result.status,'IN_PROGRESS');assert.equal(result.assignee_id,principal.id);
     const loggedHighlights=`motionCalls.filter(event=>event.id===${JSON.stringify(id)}&&event.kind==='highlight')`;
     assert.deepEqual(await actor.evaluate(loggedHighlights),[]);
