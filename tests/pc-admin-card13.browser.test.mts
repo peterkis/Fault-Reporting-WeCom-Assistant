@@ -283,7 +283,7 @@ for(const mode of ['retry','late-mount'] as const)test(mode==='retry'
     globalThis.__card13RetryPosts=0;
     const skeleton=()=>document.querySelector('.ds-detail-skeleton');
     const visible=selector=>document.querySelector(selector)?.checkVisibility()===true;
-    const skeletonShown=Promise.withResolvers();
+    const skeletonShown=Promise.withResolvers(),parentFailed=Promise.withResolvers();
     const observe=()=>{
       const now=performance.now();
       if(skeleton()&&trace.skeletonShownMs===null){trace.skeletonShownMs=now;skeletonShown.resolve();}
@@ -300,9 +300,12 @@ for(const mode of ['retry','late-mount'] as const)test(mode==='retry'
       const path=new URL(url instanceof Request?url.url:url,location.href).pathname;
       const method=options?.method??(url instanceof Request?url.method:'GET');
       if(method==='POST')globalThis.__card13RetryPosts++;
-      if(lateMount&&method==='GET'&&path===detailPath){
+      // A fast board can enable the parent permission query during the preview.
+      // Present its card under the real skeleton, then release the detail only
+      // after the parent request has failed. Neither GET relies on a timer.
+      if(lateMount&&method==='GET'&&(path==='/api/workbench/board'||path===detailPath)){
         const response=await original(url,options);
-        await skeletonShown.promise;
+        await (path===detailPath?parentFailed:skeletonShown).promise;
         return response;
       }
       if(method!=='GET'||path!==permissionPath)return original(url,options);
@@ -313,6 +316,7 @@ for(const mode of ['retry','late-mount'] as const)test(mode==='retry'
       try{
         if(inject){
           read.status='injected-network-error';read.injectedFailureMs=performance.now();
+          if(lateMount)parentFailed.resolve();
           throw new TypeError('SYNTHETIC_INITIAL_COMPLETION_CONTEXT_LOST');
         }
         const response=await original(url,options);read.status=response.status;return response;

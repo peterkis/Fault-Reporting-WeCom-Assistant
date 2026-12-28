@@ -244,7 +244,17 @@ test('Card 28 single table preserves read actions, grouped preferences and one-l
   // A search with no matches has one page-level empty state, unlike an empty
   // stage in a populated table.
   await b.command('Page.navigate',{url:f.origin+'/workbench/app/?view=list&range=all&search=1&q='+encodeURIComponent('无匹配的合成验收关键词')});
-  await b.waitFor("document.querySelector('[data-search-state=empty]')?.checkVisibility()===true");
+  // A real SSE hint on reconnect invalidates even a pending search. As in
+  // Card 29, only that explicit notice permits one user-initiated re-read.
+  const empty="document.querySelector('[data-search-state=empty]')?.checkVisibility()===true";
+  const notice='[data-search-state=refresh-required][data-search-refresh-required] button';
+  await b.waitFor(`Boolean(document.querySelector('[data-realtime-status=live]'))&&(
+    ${empty}||Boolean(document.querySelector('[data-search-state=refresh-required],[data-search-state=error]')))`);
+  if(!await b.evaluate(empty)){
+   assert.equal(await b.evaluate(`document.querySelector('${notice}')?.textContent`),'刷新结果');
+   await click(notice);
+  }
+  await b.waitFor(empty);
   assert.equal(await b.evaluate("document.querySelectorAll('[data-search-state=empty]').length"),1);
   assert.equal(await b.evaluate("document.querySelectorAll('.ds-work-table,.ds-list-empty,.board').length"),0);
   metrics.emptyStages=0;
