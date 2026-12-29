@@ -265,7 +265,7 @@ test('manual slots preserve the two old encrypted purposes and their deadlines a
         const purpose=self?'manual-report-self-handling':'manual-report';
         await browser.command('Page.navigate',{url:origin+'/workbench/app/reports/new?draft='+id+(self?'&handling=self':'')});
         await browser.waitFor(`document.querySelector('[aria-label=报修人姓名]')?.value==='${self?'旧本人稿':'旧普通稿'}'`);
-        const rows=object(await browser.evaluate(copies)).drafts;assert.ok(Array.isArray(rows));assert.equal(rows.length,2);
+        const rows:unknown=object(await browser.evaluate(copies)).drafts;assert.ok(Array.isArray(rows));assert.equal(rows.length,2);
         const row=object(rows.find(d=>object(d).purpose===purpose));assert.notEqual(row.id,id);
         assert.equal(row.firstSavedAt,times[self?1:0]);assert.equal(row.extractable,false);
         if(!self){
