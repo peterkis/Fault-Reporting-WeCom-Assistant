@@ -1,7 +1,7 @@
 import {reporterProfileVersion} from './ticket-reporter-sex.mjs';
 import {randomUUID} from 'node:crypto';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
-import type {ReporterDirectoryPort} from '../../../contracts/p2_015_contracts.js';
+import {botReporterSexReady,type BotIntakeDirectory} from './bot-reporter-sex.mjs';
 import {reporterIdentityHash} from './p2-015-contact-journey.mjs';
 import {transactionP2016,failP2016} from './p2-016-domain-contracts.mjs';
 import {shanghaiLocalToEpochMs} from './platform/time-contract.mjs';
@@ -63,9 +63,12 @@ const webBindingSql=`jsonb_build_object('corp',b.source_corp_scope,'app',b.sourc
  'scope_proof',b.proof_ref,'revoked',b.revoked_at IS NOT NULL,'intake_hash',to_jsonb(i)->>'canonical_reporter_binding',
  'intake_app',to_jsonb(i)->>'source_app_scope','journey_app',to_jsonb(j)->>'source_app_scope')`;
 const backoffMs=[60_000,300_000,900_000,3_600_000,21_600_000,86_400_000,86_400_000,86_400_000] as const;
-interface Options {pool:PostgresPool;botId:string;identityHmacKey:string;directoryPort:ReporterDirectoryPort;enabled?:boolean;applicationScope?:ReporterApplicationScope}
-export function createTicketReporterProfileWorker({pool,botId,identityHmacKey,directoryPort,enabled=false,applicationScope}:Options){
+interface Options {pool:PostgresPool;botId:string;identityHmacKey:string;directoryPort:BotIntakeDirectory;enabled?:boolean;applicationScope?:ReporterApplicationScope;
+ botReporterSexEnabled?:boolean;botReporterSexSinceEpochMs?:string}
+export function createTicketReporterProfileWorker({pool,botId,identityHmacKey,directoryPort,enabled=false,applicationScope,botReporterSexEnabled=false,botReporterSexSinceEpochMs}:Options){
  if(typeof enabled!=='boolean'||enabled&&(!botId||botId.length>128||identityHmacKey.length<16||typeof directoryPort?.resolve!=='function'))failP2016();
+ const bot=botReporterSexEnabled?directoryPort.botFields:null;
+ if(typeof botReporterSexEnabled!=='boolean'||botReporterSexEnabled&&(!enabled||!bot||bot.botId!==botId||bot.sinceEpochMs!==botReporterSexSinceEpochMs))failP2016();
  let running=false;
  const selectedSource=sourceColumns+(applicationScope?','+webBindingSql:' ,NULL::jsonb')+' AS web_binding';
  const joins=sourceJoins+(applicationScope?' LEFT JOIN intake.web_request_binding b ON b.intake_id=i.id':'');
@@ -147,19 +150,23 @@ export function createTicketReporterProfileWorker({pool,botId,identityHmacKey,di
   [source.ticket_id,source.lease_token,state,replace,next.name,next.department,next.epoch,source.reporter_id,...(applicationScope?[JSON.stringify(source.web_binding)]:[])]);
   return result.rowCount===1;
  }
- return {ready:()=>enabled?ticketReporterProfilesSchemaReady(pool):Promise.resolve(true),async runOnce(){
+ return {ready:()=>bot?botReporterSexReady(pool):enabled?ticketReporterProfilesSchemaReady(pool):Promise.resolve(true),async runOnce(){
   if(!enabled||running)return {projected:0,attempted:0,completed:0};running=true;
   try{
    // Reclaim exhausted interrupted attempts without deleting their retained material.
    await pool.query(`UPDATE intake.ticket_reporter_profile SET state='UNAVAILABLE',next_attempt_epoch_ms=NULL,lease_token=NULL,lease_until_epoch_ms=NULL,
     updated_epoch_ms=platform.physical_epoch_ms() WHERE ((source_provider='WECOM_AIBOT' AND source_bot_id=$1) ${applicationScope?"OR (source_provider='YIXIAOXIU_WEB' AND EXISTS(SELECT 1 FROM intake.web_request_binding b WHERE b.intake_id=source_intake_id AND b.source_corp_scope=$2 AND b.source_app_scope=$3))":''}) AND state IN ('PENDING','PARTIAL') AND attempts>=8
      AND (lease_until_epoch_ms IS NULL OR lease_until_epoch_ms<=platform.physical_epoch_ms())`,[botId,...(applicationScope?[applicationScope.corpId,applicationScope.agentId]:[])]);
-   const projected=await projectMissing(),source=await claim();if(!source)return {projected,attempted:0,completed:0};
+   const projected=await projectMissing(),source=await claim();
+   // A stored original observation can be projected even if another profile
+   // needs work. A retry may use the provider only in an otherwise free turn.
+   if(bot)await bot.run(pool,!source);
+   if(!source)return {projected,attempted:0,completed:0};
    let snapshot:unknown=null;
    if(identityValid(source))try{
     const b=record(source.web_binding),web=source.source_provider==='YIXIAOXIU_WEB';
     const result=await directoryPort.resolve({source:'WECOM_DIRECTORY',source_provider:source.source_provider,source_namespace:web?'APP_OPEN_USERID':source.source_provider,
-     bot_id:source.source_bot_id,reporter_external_id:web?b?.member:source.reporter_id,reporter_identity_hash:source.reporter_identity_hash,
+     ...(bot&&!web?{nameOnly:true}:{}),bot_id:source.source_bot_id,reporter_external_id:web?b?.member:source.reporter_id,reporter_identity_hash:source.reporter_identity_hash,
      ...(web?{source_corp_scope:b?.corp,source_app_scope:b?.app,recipient_proof:b?.proof}:{})});
     if(result.status==='RESOLVED')snapshot=result.snapshot;
    }catch{/* Failed lookups keep the persistent backoff; no provider error text is exposed. */}
