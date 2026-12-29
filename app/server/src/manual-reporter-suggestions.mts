@@ -177,18 +177,21 @@ export function createReporterSuggestions(settings:SuggestionSettings) {
       let offset=0, expires=Math.min(access.expires,Date.now()+lifetime),previous:string|undefined,version:string|undefined;
       if(request.cursor!==null) {
         const match=/^([1-9]\d{0,4})\.(\d{13})\.([\w-]{43})\.([\w-]{43})\.([\w-]{43})$/u.exec(request.cursor);
-        if(!match)return invalidCursor();
+        if(!match?.[5])return invalidCursor();
         offset=Number(match[1]);expires=Number(match[2]);version=match[3];previous=match[4];
         const expected=sign('cursor',queryId,offset,expires,version,previous);
         if(offset>40000||expires<=Date.now()||expires>Date.now()+lifetime||
-          !timingSafeEqual(Buffer.from(expected),Buffer.from(match[5]!)))return invalidCursor();
+          !timingSafeEqual(Buffer.from(expected),Buffer.from(match[5])))return invalidCursor();
       }
       const page=await readPage(pool,scope,access.grant,request,offset,guard);
       const currentVersion=page.version?sign('snapshot',grantId,page.version):null;
       if(version&&version!==currentVersion)return invalidCursor();
       const reference=(row:Row)=>sign('relationship',currentVersion,row.person,row.employee,row.department);
       const rows=page.rows;
-      if(offset&&(!rows[0]||reference(rows.shift()!)!==previous||!rows.length))return invalidCursor();
+      if(offset){
+        const anchor=rows.shift();
+        if(!anchor||reference(anchor)!==previous||!rows.length)return invalidCursor();
+      }
       const groups=new Map<string,Group>(),seen=new Set<string>(),emitted:Row[]=[];
       const state:ManualReporterSuggestionPage['state']=!page.version?'NOT_READY':rows.length?'READY':'EMPTY';
       const response={schema_version:1 as const,state,
@@ -212,7 +215,9 @@ export function createReporterSuggestions(settings:SuggestionSettings) {
         seen.add(row.person);emitted.push(row);
       }
       if(emitted.length<rows.length) {
-        const next=offset+emitted.length,anchor=reference(emitted[emitted.length-1]!);
+        const last=emitted.at(-1);
+        if(!last)return unavailable();
+        const next=offset+emitted.length,anchor=reference(last);
         response.next_cursor=[next,expires,currentVersion,anchor,sign('cursor',queryId,next,expires,currentVersion,anchor)].join('.');
       }
       const same=await recheck(pool,scope,actor,page.version,emitted,guard);
