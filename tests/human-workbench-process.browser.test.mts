@@ -217,14 +217,24 @@ test('MRD-06 an admin follows the accepted sync through settings, including a lo
   await withP2016IsolatedDatabase({databaseUrl:process.env.PILOT_DATABASE_URL,purpose:'mrdui',run:async({pool,databaseUrl}:{pool:PostgresPool;databaseUrl:string})=>{
    await migrateWorkbenchDatabase(databaseUrl);
    const {migrateReporterSync}=await import('../app/server/scripts/manual-reporter-sync-migrate.mjs');
-   await migrateReporterSync({databaseUrl,expectedDatabase:new URL(databaseUrl).pathname.slice(1),mode:'apply'});
+   const {migrateReporterSearch}=await import('../app/server/scripts/manual-reporter-search-migrate.mjs');
+   const target={databaseUrl,expectedDatabase:new URL(databaseUrl).pathname.slice(1),mode:'apply' as const};
+   await migrateReporterSync(target);
+   await migrateReporterSearch(target);
    const access=createPilotAccessService({pool});
    await access.upsertPrincipal({wecomUserId:'runtime-staff',displayName:'合成管理员',roles:['ADMIN'],resolverTeamIds:['PILOT_IT']});
-   await access.upsertPrincipal({wecomUserId:'runtime-handler',displayName:'合成接线员',roles:['HANDLER'],resolverTeamIds:['PILOT_IT']});
+   const reader=await access.upsertPrincipal({wecomUserId:'runtime-handler',displayName:'合成接线员',roles:['HANDLER'],resolverTeamIds:['PILOT_IT']});
    const port=await unusedPort(),f=workbenchTestSettings(directory,port);
    f.env.PILOT_DATABASE_URL=databaseUrl;
-   f.settings.workbenchReporterDirectory={rootRef:'synthetic-approved',departmentIds:['a'],manualSyncEnabled:true};
+   const searchGrantsFile=join(directory,'grants.json'),bindingsFile=join(directory,'bindings.json');
+   f.settings.workbenchReporterDirectory={rootRef:'synthetic-approved',departmentIds:['a'],manualSyncEnabled:true,
+     pinyinEnabled:true,searchGrantsFile,selection:{bindingsFile,phoneEnabled:false,sexDictionary:{male:'M',female:'F'}}};
+   const {corpId,agentId,validationProfile}=f.settings.memberEntry;
+   const scope=reporterScope(f.settings.workbenchReporterDirectory,corpId,agentId,validationProfile);
+   await writeFile(searchGrantsFile,JSON.stringify({schemaVersion:1,scope,revision:1,validUntilEpochMs:f.bindings.validUntilEpochMs,
+     grants:[{principalId:reader.id,departmentIds:['a'],selectionFields:['SEX']}]}));
    f.env.THIRD_STAFF_INFO_SYNC_KEY='synthetic-directory-key';
+   f.env.THIRD_STAFF_SELECTION_KEY='synthetic-selection-key';
    let controller:Awaited<ReturnType<typeof workbenchMain>>;
    const tls=await createYxxBrowserFixture({pool,createApp:({origin}:{origin:string})=>{
     f.settings.publicOrigin=origin;f.settings.reporterOrigin=origin;f.save();return createServer();
@@ -247,6 +257,19 @@ test('MRD-06 an admin follows the accepted sync through settings, including a lo
     };
     const admin=await login('staff'),handler=await login('handler');
     await until(async()=> (await pool.query("SELECT 1 FROM directory.current_snapshot WHERE source_scope LIKE 'workbench-reporter:%'")).rowCount===1);
+    const snapshotVersion=(await pool.query<{version:string}>('SELECT snapshot_version AS version FROM directory.current_snapshot WHERE source_scope=$1',[scope])).rows[0]?.version;
+    assert.ok(snapshotVersion);
+    await writeFile(bindingsFile,JSON.stringify({schemaVersion:1,scope,snapshotVersion,mappingConfigHash:f.bindings.mappingConfigHash,
+      mappingProofRef:f.bindings.mappingProofRef,proofKind:f.bindings.proofKind,validUntilEpochMs:f.bindings.validUntilEpochMs,
+      bindings:[{person:'synthetic-a',employee:'staff-01',openUserId:'open-synthetic-A',memberUserId:'synthetic-A',employment:'ACTIVE',bindingState:'VERIFIED'}]}));
+    const lookup=(q:string)=>handler.staff.post('/api/workbench/reporter-directory/suggestions',{q});
+    const [han,initials]=await Promise.all([lookup('合'),lookup('hc')]);
+    assert.equal(han.status,200);assert.equal(initials.status,200);
+    assert.equal(initials.body.state,'READY');assert.deepEqual(initials.body.groups,han.body.groups);
+    assert.ok(Array.isArray(initials.body.groups));
+    const department=object(initials.body.groups[0]);assert.ok(Array.isArray(department.people));
+    const hint=object(department.people[0]);
+    assert.doesNotMatch(initials.raw,/phone|mobile|employee|open-synthetic|staff-01|13800001111/u);
     browser=await tls.launch({width:1440,height:960});assert.ok(browser);
     await browser.command('Page.bringToFront');
     await browser.command('Network.setCookies',{cookies:admin.cookies});
@@ -305,6 +328,17 @@ test('MRD-06 an admin follows the accepted sync through settings, including a lo
     assert.ok(Array.isArray(second.body.history));assert.equal(second.body.history.filter(row=>object(row).trigger==='MANUAL').length,2);
     assert.equal(await browser.evaluate('window.syncTrace.posts'),2);
     assert.match(String(await browser.evaluate(report)),/手动同步/u);
+    // An unchanged publication keeps the original person and department references.
+    // Concurrent local suggestions do not consume the external single-person slot.
+    const [details,mixed]=await Promise.all([
+      handler.staff.post('/api/workbench/reporter-directory/selection',{directory_version:initials.body.directory_version,
+        department_ref:department.department_ref,person_ref:hint.person_ref,relationship_ref:hint.relationship_ref}),
+      lookup('门诊 合c'),
+    ]);
+    assert.equal(mixed.status,200);assert.deepEqual(mixed.body.groups,han.body.groups);
+    assert.equal(details.status,200);assert.equal(details.body.state,'VERIFIED');
+    assert.equal(details.body.phone_status,'NOT_AUTHORIZED');assert.equal(details.body.phone,null);
+    assert.equal(details.body.sex,'FEMALE');assert.doesNotMatch(details.raw,/13800001111|staff-01|open-synthetic/u);
     await pool.query("UPDATE pilot_ticket.pilot_principal_role SET role='DISPATCHER' WHERE role='ADMIN'");
     await clickWorkbenchControl(browser,reload);
     await browser.waitFor("!document.querySelector('.directory-report')&&!document.querySelector('[data-action=sync-directory]')");

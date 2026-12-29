@@ -69,6 +69,10 @@ T40 默认关闭的 `GET /api/workbench/reminders` 位于 W 宿主，读取当�
 | PR03 | GET | `/api/workbench/items/{kind}/{id}/read-position/commands/{commandId}` | W | 已挂载、默认关闭：当前主体/来源下原用途 UUID 的安全 UNKNOWN/COMMITTED核对 | [个人阅读位置](workbench/personal-read.md) |
 | ST01 | GET | `/api/workbench/staff` | W | 管理员查看计算机中心人员与处理组，默认关闭 | [人员授权与处理组](workbench/staff.md) |
 | ST02 | POST | `/api/workbench/staff` | W | 管理员预授权、撤权、修改处理组，默认关闭 | [人员授权与处理组](workbench/staff.md) |
+| MRD-04 | GET | `/api/workbench/reporter-directory/status` | W | 管理员读取报修人通讯录上次成功与汇总数量，默认关闭 | [通讯录](workbench/reporter-directory.md) |
+| MRD-06a | GET | `/api/workbench/reporter-directory/sync` | W | 管理员读取运行历史或核对原操作，默认关闭 | [管理同步](workbench/reporter-directory.md#主动同步与运行历史) |
+| MRD-06b | POST | `/api/workbench/reporter-directory/sync` | W | 管理员按原命令 UUID 幂等请求同步，默认关闭 | [管理同步](workbench/reporter-directory.md#主动同步与运行历史) |
+| MRD-07 | POST | `/api/workbench/reporter-directory/suggestions` | W | 只读，按姓名、拼音及科室分页检索当前可见的人员关系，默认关闭 | [候选与限频](workbench/reporter-suggestions.md) |
 | MRD-10 | POST | `/api/workbench/reporter-directory/selection` | W | 只读，按原人员、科室关系和版本核实获准资料，默认关闭 | [单人核实](workbench/reporter-selection.md) |
 | G01 | GET | `/api/workbench/source-groups` | W | 本地实现：ADMIN观察群目录、q检索、绑定搜索的分页；默认关闭 | [来源群](workbench/source-groups-design.md) |
 | G02 | POST | `/api/workbench/source-groups/{groupRef}/name` | W | 已实现：ADMIN登记/改名；默认关闭 | [来源群](workbench/source-groups-design.md) |
@@ -412,9 +416,6 @@ WBINT-T37以下三条已完成本地定向验证；新view/write默认关闭，�
 
 | 方法 | 完整路径 | 宿主 | 当前状态／用途 | 契约文档 |
 | --- | --- | --- | --- | --- |
-| GET | /api/workbench/reporter-directory/status | W | 管理员读取报修人通讯录上次成功与汇总数量 | [通讯录](workbench/reporter-directory.md) |
-| GET | /api/workbench/reporter-directory/sync | W | 已启用的管理员读取运行历史或核对原操作 | [管理同步](workbench/reporter-directory.md#主动同步与运行历史) |
-| POST | /api/workbench/reporter-directory/sync | W | 已启用的管理员主动请求同步，按原命令 UUID 幂等受理 | [管理同步](workbench/reporter-directory.md#主动同步与运行历史) |
 | GET | /api/workbench/profile | W | 当前登录人员姓名、部门；只读、当前会话及角色终检 | [身份](platform/auth-health.md) |
 | POST | /api/workbench/people/profile | W | 按 `display_name` 查询同处理组在岗同事（或本人）姓名、部门；只读 POST、Cookie/CSRF 及双侧可见性终检 | [身份](platform/auth-health.md) |
 | GET | /api/workbench/items/{kind}/{id}/reporter-profile | W | 当前获权 H5 报修人展示资料；历史快照优先 | [H5资料](workbench/web-reports.md) |
