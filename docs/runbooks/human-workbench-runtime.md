@@ -50,6 +50,21 @@ App 内 `gatewayEnabled/senderEnabled=false`，不是发信角色。原轮次消
 
 人工工作台的检索由 APP 接入，通用 Runtime 和持久 Feature Flag 继续默认关闭。仅在显式选择 `human-v1` 的宿主中，旧 JSON 省略 `workbenchSearchEnabled` 时也启用检索。该字段只接受布尔值。更换版本前用 `--check` 确认 `workbench_search_enabled` 的计划值。经批准重启后，另核员工 bootstrap 的实际值、当前权限和代理转发。用同一张可读测试单的完整编号和标题关键词，在看板顶部输入后按回车，再从侧栏「搜索工作区」分别查找，确认只有当前获权事项出现。无权账号不可见。回退时将字段设为 `false` 并重启，刷新后仅保留快捷操作，已登录员工的检索请求返回 404。若切换到旧程序，先从配置移除新字段。
 
+### H5 报修人性别补全
+
+自助报修先按原入口受理。Worker 仅在显式启用后补空。省略 `workbenchReporterSex` 或设为 `null` 时不启用。启用前须分别核准应用、组织根、字段用途、字典和新受理开始时间，并确认 081 扩展完整。不能用此设置追填历史工单。
+
+| human-v1 私有配置 | 要求 |
+| --- | --- |
+| `workbenchReporterSex.rootRef` | 获准组织根。与取号同时开启时必须相同，单独启用时不开放取号。 |
+| `workbenchReporterSex.dictionary` | `male` 与 `female` 是已获确认且互异的两个上游字符串编码。不得按号码、姓名或经验数字推测。 |
+| `workbenchReporterSex.sinceEpochMs` | 具名批准的启用起点，正整数毫秒字符串，按原始提交回执的时间判定。重启沿用原值。 |
+| `workbenchReporterSex.botEnabled` | 默认关闭。H5 不需要打开机器人资料补全，机器人另按其来源资格和迁移要求验证。 |
+
+H5 启用条件包括 H5 服务、`workbenchReporterProfilesEnabled`、`VERIFIED_APP_OPENID` 和 Worker 的 `THIRD_STAFF_INFO_SYNC_KEY`。APP、Gateway 不接收第三方密钥和字典。电话的开关与旧版本快照格式不变。核验原应用、原报修人签名、原提交、受理、旅程、关联工单及留存资格后，只有获权工单资料能新增 `LATER_LOOKUP` 性别和实际取得时间。本人页面、科室共享、会话和通知不增加性别字段。
+
+每个 Worker 周期最多处理一份 H5 资料。单次详情分别判断电话和性别，共用 064 的八次退避预算，与姓名科室任务分开。来源过期、撤权、换人或领取代次变化时丢弃外部结果。回退时移除该配置并重启 Worker，保留既有工单资料、快照和回执。
+
 ### H5 与 Bot 联系电话
 
 2026-12-22 修订见 [ADR-0048](../../adr/0048_ticket_reporter_profile_lifecycle.md)。在 human-v1 的配置文件内，`workbenchReporterPhones` 省略或为 `null` 时停用。启用需先确认组织根和本次核验范围，配置 `{"rootRef":"获准的医院根节点"}`，只在站点私有配置中替换示例。另需启用 H5、`workbenchReporterProfilesEnabled`、`VERIFIED_APP_OPENID`，提供 `THIRD_STAFF_INFO_SYNC_KEY`。取号与头像开关彼此独立。禁用时移除本项并重启，已核实的号码按工单保留。

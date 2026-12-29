@@ -234,6 +234,26 @@ test('Bot member queue is bounded and retains its serial fence until a late Prov
  assert.equal(await admission.accepts(message),true,'new lookups recover after the original operation settles');assert.equal(calls,3);
 });
 
+test('reporter sex is an independent opt-in for the Worker with a confirmed field dictionary',()=>fixture(f=>{
+ const env={...f.env,THIRD_STAFF_INFO_SYNC_KEY:'synthetic-directory-key',YIXIAOXIU_H5_ENABLED:'true',YIXIAOXIU_H5_PRIVATE_ROOT:join(tmpdir(),'synthetic-private-root'),YIXIAOXIU_H5_MEDIA_KEY_HEX:'ab'.repeat(32),YIXIAOXIU_H5_FFMPEG_PATH:join(tmpdir(),'ffmpeg.exe'),YIXIAOXIU_H5_FFPROBE_PATH:join(tmpdir(),'ffprobe.exe')};
+ const read=()=>{const value=readHumanWorkbenchConfiguration(env,{isolatedBoundaries:true});assert.ok(value.enabled);return value;};
+ const workbenchReporterSex={rootRef:'authorized-hospital',dictionary:{male:'syntheticM',female:'syntheticF'},sinceEpochMs:'1700000000000'};
+ const settings={...f.settings,memberEntry:{...f.settings.memberEntry,identityMode:'VERIFIED_APP_OPENID'},workbenchReporterProfilesEnabled:true};
+ writeFileSync(f.file,JSON.stringify(settings));
+ assert.equal(readWorkbenchWorkerSettings(workbenchRoleEnvironment(read(),'WORKER')).reporterSex,undefined);
+ writeFileSync(f.file,JSON.stringify({...settings,workbenchReporterSex}));
+ const config=read(),worker=readWorkbenchWorkerSettings(workbenchRoleEnvironment(config,'WORKER'));
+ assert.deepEqual(worker.reporterSex,{...workbenchReporterSex,botEnabled:false});
+ assert.equal(worker.reporterPhones,undefined);
+ for(const role of ['APP','GATEWAY'] as const)assert.doesNotMatch(JSON.stringify(workbenchRoleEnvironment(config,role)),/syntheticM|authorized-hospital|synthetic-directory-key/u);
+ for(const patch of [{rootRef:''},{botEnabled:1},{sinceEpochMs:'0'},{dictionary:{male:'a',female:'a'}},{dictionary:{male:'a'}}]){
+  writeFileSync(f.file,JSON.stringify({...settings,workbenchReporterSex:{...workbenchReporterSex,...patch}}));
+  assert.throws(read,/workbenchReporterSex/u);
+ }
+ writeFileSync(f.file,JSON.stringify({...settings,workbenchReporterSex,workbenchReporterPhones:{rootRef:'different'}}));
+ assert.throws(read,/workbenchReporterSex/u);
+}));
+
 test('phone lookup requires H5 and an explicit Worker-only directory scope',()=>fixture(f=>{
  const env={...f.env,THIRD_STAFF_INFO_SYNC_KEY:'synthetic-directory-key',YIXIAOXIU_H5_ENABLED:'true',YIXIAOXIU_H5_PRIVATE_ROOT:join(tmpdir(),'synthetic-private-root'),YIXIAOXIU_H5_MEDIA_KEY_HEX:'ab'.repeat(32),YIXIAOXIU_H5_FFMPEG_PATH:join(tmpdir(),'ffmpeg.exe'),YIXIAOXIU_H5_FFPROBE_PATH:join(tmpdir(),'ffprobe.exe')};
  const read=()=>{const value=readHumanWorkbenchConfiguration(env,{isolatedBoundaries:true});assert.ok(value.enabled);return value;};

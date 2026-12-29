@@ -39,6 +39,7 @@ interface RuntimeBase {
   sourceScope?:string;
   directoryPort?:ReporterDirectoryPort|null;
   phoneScope?:H5ProfileEnricherOptions['phoneScope'];
+  reporterFields?:H5ProfileEnricherOptions['reporterFields'];
   verifyCurrentMember?:H5ProfileEnricherOptions['verifyCurrentMember'];
   onUrge?:NonNullable<Parameters<typeof createYxxH5Lifecycle>[0]>['onUrge'];
   onPublicProgress?:NonNullable<Parameters<typeof createYxxH5Lifecycle>[0]>['onPublicProgress'];
@@ -66,13 +67,13 @@ export function validateYxxH5RuntimeOptions(options:YxxH5RuntimeOptions|null|und
 }
 
 /** Reuses the supplied pool and the role's existing runOnce; creates no timer or directory. */
-export function createYxxH5Runtime({pool,scopeSecret,publicOrigin,corpId,agentId,options=null,role='APP',sourceScope='FORMAL',directoryPort=null,phoneScope,verifyCurrentMember=null,onUrge=null,onPublicProgress=null}:RuntimeInput) {
+export function createYxxH5Runtime({pool,scopeSecret,publicOrigin,corpId,agentId,options=null,role='APP',sourceScope='FORMAL',directoryPort=null,phoneScope,reporterFields,verifyCurrentMember=null,onUrge=null,onPublicProgress=null}:RuntimeInput) {
   const enabled=validateYxxH5RuntimeOptions(options,role);
   const performanceEnabled=enabled&&options?.performanceEnabled===true,compressionEnabled=enabled&&options?.compressionEnabled===true,employeeReadEnabled=enabled&&options?.employeeReadEnabled===true;
   if(enabled&&role==='APP'&&(typeof publicOrigin!=='string'||typeof corpId!=='string'||!corpId||typeof agentId!=='string'||!agentId))failYxx('CONFIG_INVALID');
   const lifecycle=enabled?createYxxH5Lifecycle({pool,scopeSecret,enabled:true,onUrge,onPublicProgress}):null;
   const profile=enabled?createYxxH5Profile({pool,scopeSecret,enabled:true,sourceScope}):null;
-  const profileEnricher=enabled&&role==='WORKER'&&directoryPort?createYxxH5ProfileEnricher({pool,phoneScope,scopeSecret,directoryPort,verifyCurrentMember,enabled:true}):null;
+  const profileEnricher=enabled&&role==='WORKER'&&directoryPort?createYxxH5ProfileEnricher({pool,phoneScope,reporterFields,scopeSecret,directoryPort,verifyCurrentMember,enabled:true}):null;
   const selected=enabled?options:null;
   const store=selected?createYxxH5MediaPrivateStore({root:selected.privateRoot as string,key:selected.key as Uint8Array}):null;
   const wecom=selected?.accessTokenProvider&&role==='APP'?createYxxH5MediaWeCom({

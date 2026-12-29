@@ -104,7 +104,7 @@ export function createReporterPhoneDirectory({scope,phones,sex,authorize,keyProv
   if(!current||current.openUserId!==openId||current.displayName!==first.displayName||!allowed())return null;
   const mobile=mobileEnabled&&detail.phone===row.phone?detail.phone:null;
   return {mobile,sex:normalizeReporterSex(detail.sex,dictionary),displayName:current.displayName,
-   checkedAt:formatEpochMsToShanghaiLocal(current.checkedEpochMs)};
+   checkedEpochMs:current.checkedEpochMs,checkedAt:formatEpochMsToShanghaiLocal(current.checkedEpochMs)};
  }
 
  function readFields(identity:H5ProfileMemberIdentity,parent?:AbortSignal){

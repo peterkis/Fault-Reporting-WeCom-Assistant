@@ -31,6 +31,7 @@ import {createYxxH5Runtime,mediaVideoToolsReady} from '../src/yxx-h5-runtime.mjs
 import {createReporterDirectorySync,reporterScope} from '../src/manual-reporter-directory.mjs';
 import {createStaffSync,staffScope} from '../src/workbench-staff-directory.mjs';
 import {createStaffAccess} from '../src/workbench-staff-access.mjs';
+import {reporterProfileVersion} from '../src/ticket-reporter-sex.mjs';
 import {createReporterPhoneDirectory} from '../src/workbench-reporter-phones.mjs';
 import {createWorkbenchReporterDirectory} from '../src/workbench-reporter-directory.mjs';
 import {createTicketReporterProfileWorker,ticketReporterProfilesSchemaReady} from '../src/ticket-reporter-profiles.mjs';
@@ -140,11 +141,13 @@ function runHumanWorkbenchWorker(s:WorkerRoleSettings,identityHmacKey:string,rep
  const h5Options={...readWorkbenchH5RuntimeOptions(process.env,{worker:true}),employeeReadEnabled:s.workbenchMediaEmployeeReadEnabled===true};
  if(h5Options.employeeReadEnabled&&!h5Options.enabled)configurationError('workbenchMediaEmployeeReadEnabled');
  const profileToken=s.reporterProfiles?createWeComAppTokenProvider({corpId:s.reporterProfiles.corpId,appSecret:process.env.APP_SECRET as string,fetchImpl}):null;
-  const phones=s.reporterPhones&&s.reporterProfiles&&profileToken?createReporterPhoneDirectory({
-   scope:s.reporterProfiles,phones:s.reporterPhones,keyProvider:()=>process.env.THIRD_STAFF_INFO_SYNC_KEY??'',accessTokenProvider:profileToken,fetchImpl,
+  const phones=(s.reporterPhones||s.reporterSex)&&s.reporterProfiles&&profileToken?createReporterPhoneDirectory({
+   scope:s.reporterProfiles,...(s.reporterPhones?{phones:s.reporterPhones}:{}),...(s.reporterSex?{sex:s.reporterSex}:{}),
+   keyProvider:()=>process.env.THIRD_STAFF_INFO_SYNC_KEY??'',accessTokenProvider:profileToken,fetchImpl,
   }):null;
  const directory=s.reporterProfiles&&profileToken?createWorkbenchReporterDirectory({botId:s.botId,identityHmacKey,
-  accessTokenProvider:profileToken,fetchImpl,...(phones?{readBotPhone:phones.read}:{}),
+  accessTokenProvider:profileToken,fetchImpl,...(phones&&s.reporterPhones?{readBotPhone:phones.read}:{}),
+  ...(phones&&s.reporterSex?.botEnabled?{readBotFields:phones.readFields,botReporterSexSinceEpochMs:s.reporterSex.sinceEpochMs}:{}),
   applicationScope:{corpId:s.reporterProfiles.corpId,agentId:s.reporterProfiles.agentId,scopeSecret:reporterHmacSecret}}):null;
  const access=(pool:PostgresPool)=>createP2016ReporterAccess({pool,enabled:true,hmacSecret:reporterHmacSecret});
  return runWorker({deliveryAttemptAdmissionFactory:()=>createMvpNotificationAdmission(),reportCycleHealth:true,beforeReady:async({pool})=>{
@@ -152,6 +155,7 @@ function runHumanWorkbenchWorker(s:WorkerRoleSettings,identityHmacKey:string,rep
   // ADR-0058: the closure vocabulary is checked after the role's own schema checks, on every path.
   await (async()=>{
   if(s.actorAvatars?.rootRef&&!await actorAvatarSchemaReady(pool))throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:actor_avatar_cache');
+  if(s.reporterSex&&await reporterProfileVersion(pool)!=='081')throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:ticket_reporter_sex');
   if(directory&&!await ticketReporterProfilesSchemaReady(pool))throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:ticket_reporter_profiles_schema');
   if(!h5Options.enabled)return;
   if(h5Options.employeeReadEnabled&&(!await mediaEmployeeReadSchemaReady(pool)||!await mediaVideoToolsReady(h5Options)))throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:employee_media_previews');
@@ -170,8 +174,10 @@ function runHumanWorkbenchWorker(s:WorkerRoleSettings,identityHmacKey:string,rep
   const avatars=s.actorAvatars?.rootRef?createWorkbenchActorAvatarWorker({pool,keyProvider:()=>process.env.THIRD_STAFF_INFO_SYNC_KEY??'',rootRef:s.actorAvatars?.rootRef,fetchImpl,enabled:true}):null;
   const notifications=createP2016TicketNotificationProjector({mvpPolicy:true,enabled:true,cardEnabled:true,reporterAccess:access(pool),explicitReferenceEnabled:true,roundNotificationBotId:s.botId,...(s.closureNotificationUndoWindowMs!==undefined?{closureNotificationUndoWindowMs:s.closureNotificationUndoWindowMs}:{})});
   const realtime=createP2016RealtimeProjector({pool,enabled:true});
-  const h5=createYxxH5Runtime({pool,scopeSecret:reporterHmacSecret,options:h5Options,role:'WORKER',...(phones?{directoryPort:phones.directoryPort,phoneScope:phones.phoneScope,verifyCurrentMember:phones.verifyCurrentMember}:{})});
+  const h5=createYxxH5Runtime({pool,scopeSecret:reporterHmacSecret,options:h5Options,role:'WORKER',...(phones?{directoryPort:phones.directoryPort,phoneScope:phones.phoneScope,verifyCurrentMember:phones.verifyCurrentMember}:{}),
+   ...(phones&&s.reporterSex?{reporterFields:{readFields:phones.readFields,phoneEnabled:Boolean(s.reporterPhones),sinceEpochMs:s.reporterSex.sinceEpochMs}}:{})});
   const profiles=directory&&s.reporterProfiles?createTicketReporterProfileWorker({pool,botId:s.botId,identityHmacKey,directoryPort:directory,enabled:true,
+   ...(s.reporterSex?.botEnabled?{botReporterSexEnabled:true,botReporterSexSinceEpochMs:s.reporterSex.sinceEpochMs}:{}),
    applicationScope:{corpId:s.reporterProfiles.corpId,agentId:s.reporterProfiles.agentId,scopeSecret:reporterHmacSecret}}):null;
   const orchestration=createP2016OrchestrationWorker({pool,mvpPolicy:true,notifications,realtime,identityHmacKey,yxxSelfService:HUMAN_WORKBENCH_OPTIONS.yxxSelfService,...(directory?{directoryPort:directory,reuseRecordedProfile:true}:{})});
   const closure=(createTicketClosureService as typeof createTicketClosureService & P2016ClosureFactory)({pool,beforeTransaction:realtime.lock,resolveReporterActor:async()=>null,outbox:{enqueueTicketEvent:async(input:ClosureNotificationInput)=>{

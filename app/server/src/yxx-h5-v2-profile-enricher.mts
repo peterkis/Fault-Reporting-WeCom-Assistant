@@ -6,20 +6,24 @@ import {hashReporterProfile,snapshotReporterProfile} from './p2-015-reporter-pro
 import {applicationRecipientProof} from './yxx-application-member-auth.mjs';
 import {transactionP2016} from './p2-016-domain-contracts.mjs';
 import {h5Fail} from './yxx-h5-v2-contracts.mjs';
+import {enrichH5ReporterFields,type H5ReporterFields} from './yxx-h5-reporter-fields.mjs';
 
 export interface H5ProfileMemberIdentity {memberId:string;namespace:'APP_OPEN_USERID';corpId:string;appId:string}
 interface Pending {intake_id:string;journey_id:string;request_ref:string;canonical_reporter_binding:string;source_corp_scope:string;source_app_scope:string;proof_ref:string;notify_recipient_id:string;notify_proof_ref:string}
-export interface H5ProfileEnricherOptions {phoneScope?:{corpId:string;agentId:string}|undefined;pool:PostgresPool;scopeSecret:string;directoryPort:ReporterDirectoryPort;enabled?:boolean;verifyCurrentMember?:LocalOnly<H5ProfileMemberIdentity,boolean>|null}
+export interface H5ProfileEnricherOptions {reporterFields?:H5ReporterFields|undefined;phoneScope?:{corpId:string;agentId:string}|undefined;pool:PostgresPool;scopeSecret:string;directoryPort:ReporterDirectoryPort;enabled?:boolean;verifyCurrentMember?:LocalOnly<H5ProfileMemberIdentity,boolean>|null}
 
 /** Worker-only finite job. All Provider calls occur after releasing the claim transaction. */
-export function createYxxH5ProfileEnricher({phoneScope,pool,scopeSecret,directoryPort,enabled=false,verifyCurrentMember=null}:H5ProfileEnricherOptions){
+export function createYxxH5ProfileEnricher({phoneScope,reporterFields,pool,scopeSecret,directoryPort,enabled=false,verifyCurrentMember=null}:H5ProfileEnricherOptions){
   if(typeof enabled!=='boolean'||typeof directoryPort?.resolve!=='function'||Buffer.byteLength(scopeSecret)<32||verifyCurrentMember!==null&&verifyCurrentMember.localOnly!==true)h5Fail('YXX_UNAVAILABLE',503);
+  if(reporterFields&&(!phoneScope?.corpId||!phoneScope.agentId||typeof reporterFields.readFields!=='function'
+    ||typeof reporterFields.phoneEnabled!=='boolean'||!/^[1-9][0-9]{0,14}$/u.test(reporterFields.sinceEpochMs)))h5Fail('YXX_UNAVAILABLE',503);
   let running=false;
   async function runOnce({limit=1}:{limit?:number}={}){
     if(!enabled||!verifyCurrentMember||running)return {claimed:0,resolved:0,deferred:0};
     if(!Number.isSafeInteger(limit)||limit<1||limit>5)h5Fail();running=true;
     let claimed=0,resolved=0,deferred=0;
     try{
+      if(reporterFields&&phoneScope)return await enrichH5ReporterFields(pool,scopeSecret,phoneScope,reporterFields,verifyCurrentMember,limit);
       for(let index=0;index<limit;index++){
         const row=await transactionP2016(pool,async tx=>{
           const r=(await tx.query<Pending>(`SELECT b.intake_id::text,j.id::text AS journey_id,b.request_ref,b.canonical_reporter_binding,b.source_corp_scope,b.source_app_scope,b.proof_ref,b.notify_recipient_id,b.notify_proof_ref

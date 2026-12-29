@@ -35,6 +35,7 @@ import {migrateWorkbenchFollowUpDueSignals} from '../app/server/scripts/workbenc
 import {createWorkbenchWebReport} from '../app/server/src/workbench-web-report.mjs';
 import {createWeb01WorkbenchQuery} from '../app/server/src/web01-workbench-query.mjs';
 import {migrateTicketReporterProfiles} from '../app/server/scripts/ticket-reporter-profiles-migrate.mjs';
+import {migrateTicketReporterSex} from '../app/server/scripts/ticket-reporter-sex-migrate.mjs';
 import {createTicketReporterProfileWorker,readTicketReporterProfiles} from '../app/server/src/ticket-reporter-profiles.mjs';
 import {createP2016TicketQuery} from '../app/server/src/p2-016-ticket-query.mjs';
 import {createReporterPhoneDirectory} from '../app/server/src/workbench-reporter-phones.mjs';
@@ -404,6 +405,92 @@ test('S4 stored unresolved feedback and the round notification worker share the 
     assert.equal((await f.pool.query("SELECT id FROM intake.web_command_receipt WHERE client_command_id=$1 AND command_kind='FEEDBACK'",[command.input.client_command_id])).rowCount,1);
   }finally{await worker?.catch(()=>{});}
  },{manualRoundConsumption:true,ticketReopenRoundsEnabled:true});
+});
+
+test('signed H5 reporter fields fill only the linked ticket and tolerate either profile worker order',{timeout:180000},async()=>{
+ await withT24Fixture(async f=>{
+  const {pool}=f;
+  await pool.query(await readFile(sourceFile('database/migrations/064_yixiaoxiu_h5_member_service.sql'),'utf8'));
+  const migration={databaseUrl:f.databaseUrl,expectedDatabase:new URL(f.databaseUrl).pathname.slice(1),mode:'apply' as const};
+  await migrateTicketReporterProfiles(migration);await migrateTicketReporterSex(migration);
+  const s=scope(),memberId='h5-open',name='合成甲',mobile='13800000000',botId='test-bot',identityHmacKey='isolated-h5-identity-key';
+  const store=createYxxSelfServiceStore({pool,scopeSecret:secret,h5Enabled:true});
+  const applicationScope={corpId:s.sourceCorpScope,agentId:s.sourceAppScope,scopeSecret:secret};
+  const accessTokenProvider=async()=> 'synthetic-token';
+  const selected={rootRef:'org'},dictionary={male:'s1',female:'s2'};
+  for(const scenario of ['before','after','revoke','changed','stale-claim','wrong-receipt','prior','wrong-corp','wrong-app','wrong-proof']){
+   const accepted=await store.accept({scope:s,input:{...request('合成独立资料'+scenario),media_refs:[]},
+    notificationRecipient:{namespace:'APP_OPEN_USERID',member_id:memberId,proof_ref:applicationRecipientProof(secret,s,memberId),verified_epoch_ms:String(Date.now())}});
+   await createYxxSelfServiceOrchestrator({pool,profile:'MEMBER_SELF_SERVICE',featureFlags:flags,
+    ruleEngine:{evaluate(){throw Error('NO_RULES_FOR_EXPLICIT_H5');}}}).processOne({requestRef:accepted.receipt.request_ref});
+   const ticket=(await pool.query<{id:string;intake:string}>(`SELECT t.id::text,t.source_intake_id::text AS intake FROM pilot_ticket.ticket t
+    JOIN intake.web_request_binding b ON b.intake_id=t.source_intake_id WHERE b.request_ref=$1`,[accepted.receipt.request_ref])).rows[0];
+   assert.ok(ticket,'admission completes without an external field lookup');
+   let detailCalls=0,mode=scenario==='before'?'sex-only':scenario==='after'?'down':scenario;
+   const fetchImpl:typeof fetch=async input=>{
+    const url=new URL(String(input));
+    if(url.pathname.endsWith('/user/get'))return Response.json({errcode:0,userid:mode==='changed'&&detailCalls?'other':memberId,status:1,name,department:[7]});
+    if(url.pathname.endsWith('/department/get'))return Response.json({errcode:0,department:{id:7,name:'合成部门'}});
+    if(url.pathname.endsWith('/getToken'))return Response.json({result:'TRUE',data:{token:'synthetic'}});
+    if(url.pathname.endsWith('/getOrganizationTree'))return Response.json({result:'TRUE',data:[{id:'org',name:'合成部门',
+      users:[{user_id:'uid',tuishiben_id:'employee',wecom_id:memberId,nickname:name,phone:mobile}]}]});
+    assert.ok(url.pathname.endsWith('/getUserInfo'));detailCalls++;
+    if(mode==='down')return Response.json({}, {status:503});
+    if(mode==='revoke')await pool.query('UPDATE intake.web_request_binding SET revoked_at=platform.local_now() WHERE intake_id=$1',[ticket.intake]);
+    if(mode==='stale-claim')await pool.query('UPDATE intake.web_request_binding SET h5_profile_attempts=h5_profile_attempts+1 WHERE intake_id=$1',[ticket.intake]);
+    if(mode==='wrong-receipt')await pool.query("UPDATE intake.web_command_receipt SET result_request_ref=repeat('z',32) WHERE result_intake_id=$1",[ticket.intake]);
+    return Response.json({result:'TRUE',data:{user_id:'uid',employee_id:'employee',nickname:name,
+     phoneno:mode==='sex-only'?null:mobile,sex:mode==='unknown'?'unmapped':'s2'}});
+   };
+   const profiles=createTicketReporterProfileWorker({pool,enabled:true,botId,identityHmacKey,applicationScope,
+    directoryPort:createWorkbenchReporterDirectory({applicationScope,botId,identityHmacKey,accessTokenProvider,fetchImpl})});
+   const wantPhone=scenario==='after';
+   const fields=createReporterPhoneDirectory({scope:applicationScope,...(wantPhone?{phones:selected}:{}),
+    sex:{...selected,dictionary},keyProvider:()=> 'synthetic',accessTokenProvider,fetchImpl});
+   const enrich=createYxxH5ProfileEnricher({pool,scopeSecret:scenario==='wrong-proof'?secret+'x':secret,enabled:true,...fields,
+    phoneScope:{corpId:scenario==='wrong-corp'?'other':applicationScope.corpId,agentId:scenario==='wrong-app'?'other':applicationScope.agentId},
+    reporterFields:{readFields:fields.readFields,sinceEpochMs:scenario==='prior'?'2398377600000':'1700000000000',phoneEnabled:wantPhone}});
+   const read=async()=>(await pool.query<{sex:string|null;source:string|null;captured:string|null;name:string|null;department:string|null;profile_snapshot:unknown}>(
+    `SELECT p.reporter_sex AS sex,p.sex_source AS source,p.sex_captured_epoch_ms::text AS captured,
+       p.reporter_name AS name,p.reporter_department AS department,j.profile_snapshot
+     FROM intake.contact_journey j LEFT JOIN intake.ticket_reporter_profile p ON p.ticket_id=j.linked_ticket_id
+     WHERE j.origin_intake_id=$1`,[ticket.intake])).rows[0];
+   const retry=()=>pool.query('UPDATE intake.web_request_binding SET h5_profile_next_attempt_epoch_ms=NULL WHERE intake_id=$1',[ticket.intake]);
+   try{
+    if(scenario==='before'){
+     const started=Date.now();
+     assert.equal((await enrich.runOnce()).resolved,1);
+     const first=await read();assert.equal(first?.sex,'FEMALE');assert.equal(first.name,null);
+     assert.equal(first.source,'LATER_LOOKUP');assert.ok(Number(first.captured)>=started);
+     await profiles.runOnce();
+     const later=await read();assert.equal(later?.name,name);assert.equal(later.department,'合成部门');
+     assert.equal(later.sex,first.sex);assert.equal(later.captured,first.captured);
+     assert.doesNotMatch(JSON.stringify(later.profile_snapshot),/FEMALE|s2|13800000000/u);
+     await retry();assert.equal((await enrich.runOnce()).claimed,0);assert.equal(detailCalls,1);
+    }else if(scenario==='after'){
+     await profiles.runOnce();
+     await pool.query('UPDATE intake.ticket_reporter_profile SET next_attempt_epoch_ms=0 WHERE ticket_id=$1',[ticket.id]);
+     await profiles.runOnce();assert.equal((await read())?.name,name);
+     assert.equal((await enrich.runOnce()).deferred,1);assert.equal((await enrich.runOnce()).claimed,0);
+     await retry();mode='unknown';assert.equal((await enrich.runOnce()).resolved,1);
+     const phone=await read();assert.equal(phone?.sex,null);assert.match(JSON.stringify(phone.profile_snapshot),/13800000000/u);
+     await retry();mode='resolved';const started=Date.now();
+     assert.equal((await enrich.runOnce()).resolved,1);assert.equal(detailCalls,3);
+     const complete=await read();assert.equal(complete?.sex,'FEMALE');assert.equal(complete.source,'LATER_LOOKUP');
+     assert.ok(Number(complete.captured)>=started);assert.equal(complete.name,name);assert.equal(complete.department,'合成部门');
+     assert.deepEqual(complete.profile_snapshot,phone.profile_snapshot);
+     await retry();assert.equal((await enrich.runOnce()).claimed,0);
+    }else{
+     const original=await read();assert.equal((await enrich.runOnce()).resolved,0,scenario);
+     assert.equal(detailCalls,['changed','revoke','stale-claim','wrong-receipt'].includes(scenario)?1:0,scenario);
+     assert.deepEqual(await read(),original,scenario);
+    }
+   }finally{
+    fields.close();
+    await pool.query('UPDATE intake.web_request_binding SET h5_profile_attempts=8 WHERE intake_id=$1',[ticket.intake]);
+   }
+  }
+ },{mvpNotificationsEnabled:true,manualRoundConsumption:true});
 });
 
 test('signed H5 phone lookup uses verified raw ID, preserves only mobile after expiry and rechecks READ',{timeout:120000},async()=>{

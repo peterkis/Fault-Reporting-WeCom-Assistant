@@ -12,6 +12,8 @@ import {DEFAULT_CLAIM_NOTIFICATION_UNDO_WINDOW_MS,DEFAULT_CLOSURE_NOTIFICATION_U
 import type {TicketAppNotificationOptions} from '../../../contracts/workbench_app_notification_contracts.js';
 import type {YxxH5RuntimeOptions} from './yxx-h5-runtime.mjs';
 
+import {validReporterSexDictionary,type ReporterSexDictionary} from './reporter-directory-fields.mjs';
+
 export const HUMAN_WORKBENCH_PROFILE='human-v1';
 export interface WorkbenchReporterProfileScope {corpId:string;agentId:string;validationProfile:'DEPLOYMENT'|'ISOLATED_TEST'}
 export type WorkbenchRole='APP'|'WORKER'|'GATEWAY';
@@ -26,6 +28,9 @@ export interface WorkbenchSettings {
 export interface WorkbenchConfiguration {enabled:true;settings:WorkbenchSettings;databaseUrl:string;identityHashKey:string;reporterHmacSecret:string;appSecret:string;botSecret:string;ioApprovalRef:string;inboundApprovalRef:string;h5Environment?:NodeJS.ProcessEnv;actorAvatarProviderKey?:string}
 export interface RoleSettings {groupNotificationTargets?:{botId:string;groupId:string}[];role:WorkbenchRole;reporterOrigin:string;transportEnabled:boolean;botInboundEnabled?:boolean;workbenchRemindersEnabled?:boolean;closureNotificationUndoWindowMs?:number;claimNotificationUndoWindowMs?:number;botId:string;appChannelAccountId:string;notificationBindingsFile:string;memberEntry:MemberEntry;publicOrigin?:string;listenPort?:number;groupRoutes?:WorkbenchSettings['groupRoutes'];personTargetHashes?:string[];groupTargetHashes?:string[]}
 export interface ReporterPhones {rootRef:string}
+export interface ReporterSexSettings {rootRef:string;dictionary:ReporterSexDictionary;sinceEpochMs:string;botEnabled:boolean}
+export interface WorkerRoleSettings {reporterSex?:ReporterSexSettings}
+export interface WorkbenchSettings {workbenchReporterSex?:ReporterSexSettings}
 export interface WorkerRoleSettings {reporterDirectory?:ReporterDirectorySettings&WorkbenchReporterProfileScope;staffRoot?:string;reporterPhones?:ReporterPhones;workbenchMediaEmployeeReadEnabled?:boolean;role:'WORKER';transportEnabled:boolean;botId:string;closureNotificationUndoWindowMs?:number;reporterProfiles?:WorkbenchReporterProfileScope;actorAvatars?:{rootRef:string;validationProfile:'DEPLOYMENT'|'ISOLATED_TEST'}}
 export interface ReporterDirectorySettings {rootRef:string; departmentIds:string[]}
 export interface WorkbenchSettings {workbenchReporterDirectory?:ReporterDirectorySettings;workbenchStaffRoot?:string;workbenchReporterPhones?:ReporterPhones;workbenchReporterProfilesEnabled?:boolean;workbenchMediaEmployeeReadEnabled?:boolean;workbenchActorAvatarsEnabled?:boolean;workbenchActorAvatarRootRef?:string|null}
@@ -71,6 +76,16 @@ function member(value:unknown,receiveOnly=false):MemberEntry{
  return c;
 }
 function undoWindowMs(value:unknown,field:string):number{if(typeof value!=='number'||!Number.isInteger(value)||value<0||value>MAX_NOTIFICATION_UNDO_WINDOW_MS)configurationError(field);return value;}
+function sexSettings(value:unknown,phones:ReporterPhones|null):ReporterSexSettings{
+ const field='workbenchReporterSex';
+ const cfg=exact({botEnabled:false,...record(value,field)},['rootRef','dictionary','sinceEpochMs','botEnabled'],field);
+ const d=exact(cfg.dictionary,['male','female'],field);
+ const dictionary={male:text(d.male,field,32),female:text(d.female,field,32)};
+ const rootRef=text(cfg.rootRef,field,256),sinceEpochMs=text(cfg.sinceEpochMs,field,15);
+ if(typeof cfg.botEnabled!=='boolean'||!validReporterSexDictionary(dictionary)||rootRef.trim()!==rootRef
+    ||(phones&&phones.rootRef!==rootRef)||!/^[1-9][0-9]*$/u.test(sinceEpochMs)||BigInt(sinceEpochMs)>253402271999999n)configurationError(field);
+ return {rootRef,dictionary,sinceEpochMs,botEnabled:cfg.botEnabled};
+}
 function phoneSettings(value:unknown):ReporterPhones{
  const p=exact(value,['rootRef'],'workbenchReporterPhones');
  return {rootRef:text(p.rootRef,'workbenchReporterPhones.rootRef',256)};
@@ -78,7 +93,7 @@ function phoneSettings(value:unknown):ReporterPhones{
 export function parseWorkbenchSettings(value:unknown):WorkbenchSettings{
  const raw=record(value,'settings');
  // Search is part of the explicitly selected human-v1 APP recipe only.
- const r=exact({workbenchReporterDirectory:null,workbenchStaffRoot:null,workbenchReporterPhones:null,workbenchManualReportDraftRecoveryEnabled:false,workbenchSearchEnabled:true,botInboundEnabled:false,workbenchRemindersEnabled:false,workbenchFollowEnabled:false,workbenchReporterProfilesEnabled:false,workbenchMediaEmployeeReadEnabled:false,workbenchActorAvatarsEnabled:false,workbenchActorAvatarRootRef:null,closureNotificationUndoWindowMs:DEFAULT_CLOSURE_NOTIFICATION_UNDO_WINDOW_MS,claimNotificationUndoWindowMs:DEFAULT_CLAIM_NOTIFICATION_UNDO_WINDOW_MS,...raw},['workbenchReporterDirectory','workbenchStaffRoot','workbenchReporterPhones','schemaVersion','publicOrigin','reporterOrigin','listenPort','transportEnabled','botInboundEnabled','workbenchRemindersEnabled','workbenchFollowEnabled','workbenchManualReportDraftRecoveryEnabled','workbenchSearchEnabled','workbenchReporterProfilesEnabled','workbenchActorAvatarsEnabled','workbenchMediaEmployeeReadEnabled','workbenchActorAvatarRootRef','closureNotificationUndoWindowMs','claimNotificationUndoWindowMs','memberEntry','bot','appChannelAccountId','notificationBindingsFile','groupRoutes'],'settings');
+ const r=exact({workbenchReporterDirectory:null,workbenchStaffRoot:null,workbenchReporterPhones:null,workbenchReporterSex:null,workbenchManualReportDraftRecoveryEnabled:false,workbenchSearchEnabled:true,botInboundEnabled:false,workbenchRemindersEnabled:false,workbenchFollowEnabled:false,workbenchReporterProfilesEnabled:false,workbenchMediaEmployeeReadEnabled:false,workbenchActorAvatarsEnabled:false,workbenchActorAvatarRootRef:null,closureNotificationUndoWindowMs:DEFAULT_CLOSURE_NOTIFICATION_UNDO_WINDOW_MS,claimNotificationUndoWindowMs:DEFAULT_CLAIM_NOTIFICATION_UNDO_WINDOW_MS,...raw},['workbenchReporterDirectory','workbenchStaffRoot','workbenchReporterPhones','workbenchReporterSex','schemaVersion','publicOrigin','reporterOrigin','listenPort','transportEnabled','botInboundEnabled','workbenchRemindersEnabled','workbenchFollowEnabled','workbenchManualReportDraftRecoveryEnabled','workbenchSearchEnabled','workbenchReporterProfilesEnabled','workbenchActorAvatarsEnabled','workbenchMediaEmployeeReadEnabled','workbenchActorAvatarRootRef','closureNotificationUndoWindowMs','claimNotificationUndoWindowMs','memberEntry','bot','appChannelAccountId','notificationBindingsFile','groupRoutes'],'settings');
  if(r.schemaVersion!==1)configurationError('schemaVersion');
  if(typeof r.transportEnabled!=='boolean')configurationError('transportEnabled');
  if(typeof r.botInboundEnabled!=='boolean')configurationError('botInboundEnabled');
@@ -109,7 +124,9 @@ export function parseWorkbenchSettings(value:unknown):WorkbenchSettings{
  if(staffRoot&&!r.workbenchReporterProfilesEnabled)configurationError('workbenchStaffRoot');
  const phones=r.workbenchReporterPhones===null?null:phoneSettings(r.workbenchReporterPhones);
  if(phones&&(!r.workbenchReporterProfilesEnabled||m.identityMode!=='VERIFIED_APP_OPENID'))configurationError('workbenchReporterPhones');
- return {schemaVersion:1,...(reporterDirectory?{workbenchReporterDirectory:reporterDirectory}:{}),...(staffRoot?{workbenchStaffRoot:staffRoot}:{}),...(phones?{workbenchReporterPhones:phones}:{}),publicOrigin:origin(r.publicOrigin,'publicOrigin'),reporterOrigin:origin(r.reporterOrigin,'reporterOrigin'),listenPort:r.listenPort,transportEnabled:r.transportEnabled,botInboundEnabled:r.botInboundEnabled,workbenchRemindersEnabled:r.workbenchRemindersEnabled,workbenchFollowEnabled:r.workbenchFollowEnabled,workbenchManualReportDraftRecoveryEnabled:r.workbenchManualReportDraftRecoveryEnabled,workbenchSearchEnabled:r.workbenchSearchEnabled,workbenchReporterProfilesEnabled:r.workbenchReporterProfilesEnabled,workbenchMediaEmployeeReadEnabled:r.workbenchMediaEmployeeReadEnabled,workbenchActorAvatarsEnabled:r.workbenchActorAvatarsEnabled,workbenchActorAvatarRootRef:r.workbenchActorAvatarsEnabled?String(r.workbenchActorAvatarRootRef):null,closureNotificationUndoWindowMs:closureWindow,claimNotificationUndoWindowMs:claimWindow,memberEntry:m,
+ const sex=r.workbenchReporterSex===null?null:sexSettings(r.workbenchReporterSex,phones);
+ if(sex&&(!r.workbenchReporterProfilesEnabled||m.identityMode!=='VERIFIED_APP_OPENID'))configurationError('workbenchReporterSex');
+ return {schemaVersion:1,...(sex?{workbenchReporterSex:sex}:{}),...(reporterDirectory?{workbenchReporterDirectory:reporterDirectory}:{}),...(staffRoot?{workbenchStaffRoot:staffRoot}:{}),...(phones?{workbenchReporterPhones:phones}:{}),publicOrigin:origin(r.publicOrigin,'publicOrigin'),reporterOrigin:origin(r.reporterOrigin,'reporterOrigin'),listenPort:r.listenPort,transportEnabled:r.transportEnabled,botInboundEnabled:r.botInboundEnabled,workbenchRemindersEnabled:r.workbenchRemindersEnabled,workbenchFollowEnabled:r.workbenchFollowEnabled,workbenchManualReportDraftRecoveryEnabled:r.workbenchManualReportDraftRecoveryEnabled,workbenchSearchEnabled:r.workbenchSearchEnabled,workbenchReporterProfilesEnabled:r.workbenchReporterProfilesEnabled,workbenchMediaEmployeeReadEnabled:r.workbenchMediaEmployeeReadEnabled,workbenchActorAvatarsEnabled:r.workbenchActorAvatarsEnabled,workbenchActorAvatarRootRef:r.workbenchActorAvatarsEnabled?String(r.workbenchActorAvatarRootRef):null,closureNotificationUndoWindowMs:closureWindow,claimNotificationUndoWindowMs:claimWindow,memberEntry:m,
   bot:{id,wsUrl,personTargetHashes:people,groupTargetHashes:groups},appChannelAccountId:text(r.appChannelAccountId,'appChannelAccountId',128),notificationBindingsFile:file,groupRoutes:routes};
 }
 export function readHumanWorkbenchConfiguration(env:NodeJS.ProcessEnv=process.env,{isolatedBoundaries=false}={}):WorkbenchConfiguration|{enabled:false}{
@@ -127,11 +144,12 @@ export function readHumanWorkbenchConfiguration(env:NodeJS.ProcessEnv=process.en
  if(!isolatedBoundaries&&settings.memberEntry.validationProfile!=='DEPLOYMENT')configurationError('memberEntry.validationProfile');
  if(settings.memberEntry.identityMode==='VERIFIED_DELEGATED_MAPPING')validateNotificationBindings(settings.notificationBindingsFile,settings.memberEntry);
  const h5=readWorkbenchH5RuntimeOptions(env,{worker:true});
+ if(settings.workbenchReporterSex&&!settings.workbenchReporterSex.botEnabled&&!h5.enabled)configurationError('workbenchReporterSex');
  if(settings.workbenchReporterPhones&&!h5.enabled)configurationError('workbenchReporterPhones');
  if(settings.workbenchMediaEmployeeReadEnabled&&!h5.enabled)configurationError('workbenchMediaEmployeeReadEnabled');
  if(h5.enabled&&!['VERIFIED_DELEGATED_MAPPING','VERIFIED_APP_OPENID'].includes(settings.memberEntry.identityMode))configurationError('memberEntry.identityMode');
  const h5Environment:NodeJS.ProcessEnv={};if(h5.enabled)for(const key of h5EnvironmentKeys)if(env[key]!==undefined)h5Environment[key]=env[key];
- const actorAvatarProviderKey=settings.workbenchReporterDirectory||settings.workbenchActorAvatarsEnabled||settings.workbenchStaffRoot||settings.workbenchReporterPhones?text(env.THIRD_STAFF_INFO_SYNC_KEY,'THIRD_STAFF_INFO_SYNC_KEY',4096):undefined;
+ const actorAvatarProviderKey=settings.workbenchReporterDirectory||settings.workbenchActorAvatarsEnabled||settings.workbenchStaffRoot||settings.workbenchReporterSex||settings.workbenchReporterPhones?text(env.THIRD_STAFF_INFO_SYNC_KEY,'THIRD_STAFF_INFO_SYNC_KEY',4096):undefined;
  h5.key?.fill(0);
  return {enabled:true,settings,databaseUrl,identityHashKey,reporterHmacSecret,appSecret,botSecret,ioApprovalRef,inboundApprovalRef,...(h5.enabled?{h5Environment}:{}),...(actorAvatarProviderKey?{actorAvatarProviderKey}:{})};
 }
@@ -178,7 +196,7 @@ export function resolveWorkbenchMention(settings:RoleSettings,input:{botId:strin
 }
 export function workbenchRoleEnvironment(c:WorkbenchConfiguration,role:WorkbenchRole):NodeJS.ProcessEnv{
  const s=c.settings;
- if(role==='WORKER')return {WORKBENCH_RUNTIME_PROFILE:HUMAN_WORKBENCH_PROFILE,WORKBENCH_ROLE_SETTINGS:JSON.stringify({role,...(s.workbenchReporterDirectory?{reporterDirectory:{settings:s.workbenchReporterDirectory,corpId:s.memberEntry.corpId,agentId:s.memberEntry.agentId,validationProfile:s.memberEntry.validationProfile}}:{}),...(s.workbenchStaffRoot?{staffRoot:s.workbenchStaffRoot}:{}),transportEnabled:s.transportEnabled,botId:s.bot.id,closureNotificationUndoWindowMs:s.closureNotificationUndoWindowMs??DEFAULT_CLOSURE_NOTIFICATION_UNDO_WINDOW_MS,...(s.workbenchMediaEmployeeReadEnabled?{workbenchMediaEmployeeReadEnabled:true}:{}),...(s.workbenchReporterPhones?{reporterPhones:s.workbenchReporterPhones}:{}),...(s.workbenchActorAvatarsEnabled?{actorAvatars:{rootRef:s.workbenchActorAvatarRootRef,validationProfile:s.memberEntry.validationProfile}}:{}),...(s.workbenchReporterProfilesEnabled?{reporterProfiles:{corpId:s.memberEntry.corpId,agentId:s.memberEntry.agentId,validationProfile:s.memberEntry.validationProfile}}:{})}),PILOT_LOG_IDENTITY_HASH_KEY:c.identityHashKey,P2_016_REPORTER_HMAC_SECRET:c.reporterHmacSecret,...c.h5Environment,...(s.workbenchReporterDirectory||s.workbenchActorAvatarsEnabled||s.workbenchStaffRoot||s.workbenchReporterPhones?{THIRD_STAFF_INFO_SYNC_KEY:c.actorAvatarProviderKey}:{}),...(s.workbenchReporterProfilesEnabled?{APP_SECRET:c.appSecret}:{})};
+ if(role==='WORKER')return {WORKBENCH_RUNTIME_PROFILE:HUMAN_WORKBENCH_PROFILE,WORKBENCH_ROLE_SETTINGS:JSON.stringify({role,...(s.workbenchReporterDirectory?{reporterDirectory:{settings:s.workbenchReporterDirectory,corpId:s.memberEntry.corpId,agentId:s.memberEntry.agentId,validationProfile:s.memberEntry.validationProfile}}:{}),...(s.workbenchStaffRoot?{staffRoot:s.workbenchStaffRoot}:{}),transportEnabled:s.transportEnabled,botId:s.bot.id,closureNotificationUndoWindowMs:s.closureNotificationUndoWindowMs??DEFAULT_CLOSURE_NOTIFICATION_UNDO_WINDOW_MS,...(s.workbenchMediaEmployeeReadEnabled?{workbenchMediaEmployeeReadEnabled:true}:{}),...(s.workbenchReporterPhones?{reporterPhones:s.workbenchReporterPhones}:{}),...(s.workbenchReporterSex?{reporterSex:s.workbenchReporterSex}:{}),...(s.workbenchActorAvatarsEnabled?{actorAvatars:{rootRef:s.workbenchActorAvatarRootRef,validationProfile:s.memberEntry.validationProfile}}:{}),...(s.workbenchReporterProfilesEnabled?{reporterProfiles:{corpId:s.memberEntry.corpId,agentId:s.memberEntry.agentId,validationProfile:s.memberEntry.validationProfile}}:{})}),PILOT_LOG_IDENTITY_HASH_KEY:c.identityHashKey,P2_016_REPORTER_HMAC_SECRET:c.reporterHmacSecret,...c.h5Environment,...(s.workbenchReporterDirectory||s.workbenchActorAvatarsEnabled||s.workbenchStaffRoot||s.workbenchReporterSex||s.workbenchReporterPhones?{THIRD_STAFF_INFO_SYNC_KEY:c.actorAvatarProviderKey}:{}),...(s.workbenchReporterProfilesEnabled?{APP_SECRET:c.appSecret}:{})};
  const settings:RoleSettings={role,reporterOrigin:s.reporterOrigin,transportEnabled:s.transportEnabled,botInboundEnabled:s.botInboundEnabled??false,botId:s.bot.id,memberEntry:s.memberEntry,appChannelAccountId:s.appChannelAccountId,notificationBindingsFile:s.notificationBindingsFile,
   ...(role==='APP'?{...(s.workbenchReporterDirectory?{reporterDirectory:s.workbenchReporterDirectory}:{}),...(s.workbenchStaffRoot?{staffRoot:s.workbenchStaffRoot}:{}),publicOrigin:s.publicOrigin,listenPort:s.listenPort,workbenchRemindersEnabled:s.workbenchRemindersEnabled??false,workbenchFollowEnabled:s.workbenchFollowEnabled??false,workbenchManualReportDraftRecoveryEnabled:s.workbenchManualReportDraftRecoveryEnabled===true,workbenchSearchEnabled:s.workbenchSearchEnabled===true,workbenchReporterProfilesEnabled:s.workbenchReporterProfilesEnabled??false,workbenchMediaEmployeeReadEnabled:s.workbenchMediaEmployeeReadEnabled??false,workbenchActorAvatarsEnabled:s.workbenchActorAvatarsEnabled??false,closureNotificationUndoWindowMs:s.closureNotificationUndoWindowMs??DEFAULT_CLOSURE_NOTIFICATION_UNDO_WINDOW_MS,claimNotificationUndoWindowMs:s.claimNotificationUndoWindowMs??DEFAULT_CLAIM_NOTIFICATION_UNDO_WINDOW_MS,groupNotificationTargets:s.groupRoutes.map(({botId,groupId})=>({botId,groupId}))}:{}),...(role==='GATEWAY'?{groupRoutes:s.groupRoutes,personTargetHashes:s.bot.personTargetHashes,groupTargetHashes:s.bot.groupTargetHashes}:{})};
  return {WORKBENCH_RUNTIME_PROFILE:HUMAN_WORKBENCH_PROFILE,WORKBENCH_ROLE_SETTINGS:JSON.stringify(settings),PILOT_LOG_IDENTITY_HASH_KEY:c.identityHashKey,P2_016_REPORTER_HMAC_SECRET:c.reporterHmacSecret,
@@ -236,7 +254,7 @@ export function readWorkbenchRoleSettings(role:WorkbenchRole,env:NodeJS.ProcessE
 export function readWorkbenchWorkerSettings(env:NodeJS.ProcessEnv=process.env):WorkerRoleSettings{
  if(env.WORKBENCH_RUNTIME_PROFILE!==HUMAN_WORKBENCH_PROFILE)configurationError('WORKBENCH_RUNTIME_PROFILE');
  let raw:unknown;try{raw=JSON.parse(env.WORKBENCH_ROLE_SETTINGS??'');}catch{configurationError('WORKBENCH_ROLE_SETTINGS');}
- const r=exact({reporterDirectory:null,staffRoot:null,reporterPhones:null,reporterProfiles:null,actorAvatars:null,workbenchMediaEmployeeReadEnabled:false,closureNotificationUndoWindowMs:DEFAULT_CLOSURE_NOTIFICATION_UNDO_WINDOW_MS,...record(raw,'WORKBENCH_ROLE_SETTINGS')},['reporterDirectory','staffRoot','role','transportEnabled','botId','closureNotificationUndoWindowMs','reporterPhones','reporterProfiles','actorAvatars','workbenchMediaEmployeeReadEnabled'],'WORKBENCH_ROLE_SETTINGS');
+ const r=exact({reporterDirectory:null,staffRoot:null,reporterPhones:null,reporterSex:null,reporterProfiles:null,actorAvatars:null,workbenchMediaEmployeeReadEnabled:false,closureNotificationUndoWindowMs:DEFAULT_CLOSURE_NOTIFICATION_UNDO_WINDOW_MS,...record(raw,'WORKBENCH_ROLE_SETTINGS')},['reporterDirectory','staffRoot','role','transportEnabled','botId','closureNotificationUndoWindowMs','reporterPhones','reporterSex','reporterProfiles','actorAvatars','workbenchMediaEmployeeReadEnabled'],'WORKBENCH_ROLE_SETTINGS');
  if(r.role!=='WORKER'||typeof r.transportEnabled!=='boolean'||typeof r.workbenchMediaEmployeeReadEnabled!=='boolean')configurationError('role');
  const closureWindow=undoWindowMs(r.closureNotificationUndoWindowMs,'closureNotificationUndoWindowMs');
  if(text(env.PILOT_LOG_IDENTITY_HASH_KEY,'PILOT_LOG_IDENTITY_HASH_KEY').length<16)configurationError('PILOT_LOG_IDENTITY_HASH_KEY');
@@ -250,6 +268,11 @@ export function readWorkbenchWorkerSettings(env:NodeJS.ProcessEnv=process.env):W
  }
  let actorAvatars:WorkerRoleSettings['actorAvatars'];if(r.actorAvatars!==null){const a=exact(r.actorAvatars,['rootRef','validationProfile'],'actorAvatars');if(a.validationProfile!=='DEPLOYMENT'&&a.validationProfile!=='ISOLATED_TEST')configurationError('actorAvatars.validationProfile');actorAvatars={rootRef:text(a.rootRef,'actorAvatars.rootRef',256),validationProfile:a.validationProfile};text(env.THIRD_STAFF_INFO_SYNC_KEY,'THIRD_STAFF_INFO_SYNC_KEY',4096);}
  const phones=r.reporterPhones===null?null:phoneSettings(r.reporterPhones);
+ const sex=r.reporterSex===null?null:sexSettings(r.reporterSex,phones);
+ if(sex){
+  if(!reporterProfiles||(!sex.botEnabled&&env.YIXIAOXIU_H5_ENABLED!=='true'))configurationError('workbenchReporterSex');
+  text(env.THIRD_STAFF_INFO_SYNC_KEY,'THIRD_STAFF_INFO_SYNC_KEY',4096);
+ }
  if(phones){
   if(!reporterProfiles||env.YIXIAOXIU_H5_ENABLED!=='true')configurationError('workbenchReporterPhones');
   text(env.THIRD_STAFF_INFO_SYNC_KEY,'THIRD_STAFF_INFO_SYNC_KEY',4096);
@@ -266,5 +289,5 @@ export function readWorkbenchWorkerSettings(env:NodeJS.ProcessEnv=process.env):W
   if(!reporterProfiles)configurationError('staffRoot');
   text(env.THIRD_STAFF_INFO_SYNC_KEY,'THIRD_STAFF_INFO_SYNC_KEY',4096);
  }
- return {...(reporterDirectory?{reporterDirectory}:{}),...(staffRoot?{staffRoot}:{}),...(phones?{reporterPhones:phones}:{}),...(r.workbenchMediaEmployeeReadEnabled?{workbenchMediaEmployeeReadEnabled:true}:{}),role:'WORKER',transportEnabled:r.transportEnabled,botId:text(r.botId,'botId'),closureNotificationUndoWindowMs:closureWindow,...(reporterProfiles?{reporterProfiles}:{}),...(actorAvatars?{actorAvatars}:{})};
+ return {...(reporterDirectory?{reporterDirectory}:{}),...(staffRoot?{staffRoot}:{}),...(phones?{reporterPhones:phones}:{}),...(sex?{reporterSex:sex}:{}),...(r.workbenchMediaEmployeeReadEnabled?{workbenchMediaEmployeeReadEnabled:true}:{}),role:'WORKER',transportEnabled:r.transportEnabled,botId:text(r.botId,'botId'),closureNotificationUndoWindowMs:closureWindow,...(reporterProfiles?{reporterProfiles}:{}),...(actorAvatars?{actorAvatars}:{})};
 }
