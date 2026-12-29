@@ -60,7 +60,16 @@ export function useReporterSelection({principal,value,setValue,initial,enabled,o
     cancel();
     update(next.status==='reading'?{...next,status:'failed',verified:null}:next);
   }
-  function reset(){restore(empty());}
+  // Transfer only between the two mounted modes of the very same slot.
+  // A different draft, an unknown command or edited input gets no inherited identity.
+  const transfer=useRef(initial?{initial,value}:null);
+  function reset(){transfer.current=null;restore(empty());}
+  function restoreTransfer(input:ManualReportInput,pendingCommand:boolean){
+    const copy=transfer.current;
+    transfer.current=null;
+    if(!copy||pendingCommand||enabled===false||!(Object.keys(copy.value) as (keyof ManualReportInput)[]).every(key=>copy.value[key]===input[key]))reset();
+    else restore(copy.initial);
+  }
   useLayoutEffect(()=>cancel,[principal.principal_id,principal.csrf_token,enabled]);
   useLayoutEffect(()=>{
     if(enabled===false&&latest.current.pick)restore({...empty(),status:'failed'});
@@ -134,5 +143,5 @@ export function useReporterSelection({principal,value,setValue,initial,enabled,o
     csrf:principal.csrf_token,onChoose:pick=>{void choose(pick);},onManual:changeMode,onUnauthorized,
   }:undefined;
   const needsSelection=!state.manual&&(enabled===true||state.status!=='idle')&&!state.verified;
-  return {state,lookup,edit,restore,reset,changeMode,reselect:focusName,needsSelection};
+  return {state,lookup,edit,restore,restoreTransfer,reset,changeMode,reselect:focusName,needsSelection};
 }

@@ -6,13 +6,15 @@ interface Props {
   reporter:ReturnType<typeof useReporterSelection>;
   disabled:boolean;
   restored?:boolean;
+  admissionReady?:boolean;
 }
-export function ReporterSelectionNotice({reporter,disabled,restored}:Props){
+export function ReporterSelectionNotice({reporter,disabled,restored,admissionReady}:Props){
   const {manual,pick,status,verified}=reporter.state;
   const problem=status==='failed'||status==='unbound';
   const hint=manual?'手填报修人，需人工联系；本次不会自动通知。'
     :status==='reading'?'正在核实企微身份…'
     :problem?'身份未核实，请重新选择或改为手填。'
+    :verified&&admissionReady===false?'当前不能关联受理，请改为手填或稍后重试。'
     :verified?verified.message_reachability!=='REACHABLE'?'已核实企微身份，消息暂不可达，请人工联系。'
       :verified.phone_status==='AVAILABLE'?'已核实企微身份。':'已核实企微身份，请填写本次联系电话。'
     :restored?'先前选择需要重新核实，请重选或改为手填。'

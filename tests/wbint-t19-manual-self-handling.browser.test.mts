@@ -6,6 +6,8 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {withWeb01Fixture} from './helpers/web01-workbench-fixture.mjs';
 import {launchSystemBrowser,closeBrowserTestResources} from './helpers/p2-006-browser-harness.mjs';
+import {withT43Fixture} from './helpers/t43-full-service-fixture.mjs';
+import {clickWorkbenchControl,chooseWorkbenchSelect} from './helpers/heroui-workbench-controls.mjs';
 import type {PostgresPool} from '../app/server/src/platform/postgres-pool.mjs';
 type Browser=NonNullable<Awaited<ReturnType<typeof launchSystemBrowser>>>;
 interface Fixture {origin:string;backendOrigin:string;certificateSpki:string;browserCookies:{name:string;value:string;url:string}[];cookies:string[];principals:{id:string}[]}
@@ -13,6 +15,83 @@ function object(v:unknown):Record<string,unknown>{assert.ok(v&&typeof v==='objec
 function text(v:unknown):string{assert.equal(typeof v,'string');return v as string;}
 const trace="(()=>{globalThis.__t19Posts=[];const original=fetch;globalThis.fetch=(path,init)=>{if(init?.method==='POST')globalThis.__t19Posts.push({path:String(path),body:JSON.parse(init.body)});return original(path,init);};})()";
 async function fill(browser:Browser,label:string,value:string){await browser.waitFor(`Boolean(document.querySelector('[aria-label="${label}"]'))&&!document.querySelector('[aria-label="${label}"]').matches(':disabled')`);await browser.evaluate(`(()=>{const e=document.querySelector('[aria-label="${label}"]'),p=e instanceof HTMLTextAreaElement?HTMLTextAreaElement:HTMLInputElement;Object.getOwnPropertyDescriptor(p.prototype,'value').set.call(e,${JSON.stringify(value)});e.dispatchEvent(new Event('input',{bubbles:true}));})()`);assert.equal(await browser.evaluate(`document.querySelector('[aria-label="${label}"]').value`),value);}
+
+test('MRD-12/13/28 verified callback survives mode changes, rollback and explicit ordinary review, then one direct start',
+ {timeout:240000},()=>withT43Fixture(async f=>{
+  const folder=join(tmpdir(),'mrd12-'+randomUUID());await mkdir(folder);
+  assert.ok(f.directory);const directory=f.directory;
+  const path='/api/workbench/reports',startPath=path+'/take-and-start';
+  const reportCount=async()=>Number((await f.pool.query("SELECT count(*) FROM intake.service_intake WHERE source_provider='STAFF_MANUAL_REPORT'")).rows[0]?.count);
+  const launched=await launchSystemBrowser({url:f.origin+'/workbench/app/reports/new',cookies:f.browserCookies,
+    certificateSpki:f.certificateSpki,width:900,height:650});
+  assert.ok(launched);
+  const browser=launched;
+  let failure:unknown;
+  const capture=async(name:string)=>writeFile(join(folder,name+'.png'),Buffer.from(await browser.screenshot(),'base64'));
+  const value=(label:string)=>browser.evaluate(`document.querySelector('[aria-label="${label}"]')?.value`);
+  const click=(action:string)=>clickWorkbenchControl(browser,'[data-action="'+action+'"]');
+  const writes=()=>browser.evaluate(`globalThis.__t19Posts.filter(e=>['${path}','${startPath}'].includes(e.path)).map(e=>[e.path,
+    e.body.schema_version,e.body.reporter.verification,e.body.resolver_team_id??null,e.body.reporter.contact_edited])`);
+  const waitVerified=()=>browser.waitFor("document.querySelector('[data-reporter-state=verified]')?.checkVisibility()===true");
+  const group='.workbench-select[data-field-label="本人处理组"]';
+  async function chooseAndSwitch(description:string){
+    await browser.waitFor("document.querySelector('[data-manual-reporter-name]')?.getAttribute('role')==='combobox'");
+    await clickWorkbenchControl(browser,'[data-manual-reporter-name]');
+    await browser.command('Input.insertText',{text:'zm'});
+    await browser.waitFor("document.querySelectorAll('.reporter-suggestions [role=option]').length===2");
+    await clickWorkbenchControl(browser,'.reporter-suggestions [role=option]');
+    await waitVerified();
+    assert.equal(await value('联系方式'),'13800000011');
+    await fill(browser,'联系方式','8002');await fill(browser,'报修人科室','临时值班点');
+    await fill(browser,'故障位置','合成诊室');await fill(browser,'故障描述',description);
+    const before=directory.state.detailCalls;
+    await click('choose-manual-self-handling');
+    await browser.waitFor(`document.querySelector('${group} select option[value=PILOT_IT]')&&!document.querySelector('${group} select').matches(':disabled')`);
+    await waitVerified();
+    await browser.waitFor("document.activeElement?.getAttribute('aria-label')==='本人处理组'");
+    assert.equal(await browser.evaluate(`document.querySelector('${group} select').value`),'');
+    assert.equal(await value('报修人姓名'),'张明');assert.equal(await value('联系方式'),'8002');
+    assert.equal(await value('报修人科室'),'临时值班点');assert.equal(await value('故障描述'),description);
+    assert.equal(directory.state.detailCalls,before,'a mode transfer alone may not re-fetch the directory phone');
+    await chooseWorkbenchSelect(browser,group,'PILOT_IT');
+  }
+  try{
+    await browser.evaluate(trace);
+    const description='合成现场代录：打印机情况不明';
+    await chooseAndSwitch(description);
+    await capture('verified-team');
+    await click('submit-manual-self-handling');
+    await browser.waitFor("document.querySelector('[data-action=manual-report-review-fallback]')?.checkVisibility()===true");
+    assert.equal(await reportCount(),0);
+    const first=[startPath,2,'DIRECTORY_SELECTION','PILOT_IT',true];
+    assert.deepEqual(await writes(),[first]);
+    await capture('requires-review');
+    await click('manual-report-review-fallback');
+    await browser.waitFor("document.querySelector('[data-action=submit-manual-report]')?.disabled===false");
+    await waitVerified();
+    assert.equal(await value('联系方式'),'8002');assert.equal(await value('故障描述'),description);
+    assert.deepEqual(await writes(),[first],'only staff can authorize the ordinary attempt');
+    await click('submit-manual-report');
+    await browser.waitFor("document.querySelector('[data-manual-report-result]')?.innerText.includes('请继续人工复核')");
+    const receipt=await browser.evaluate("document.querySelector('[data-manual-report-result]').innerText");
+    assert.doesNotMatch(String(receipt),/接单|通知结果请在工单|已开始|t43-open|8002/u);
+    assert.equal(await reportCount(),1);assert.deepEqual(await writes(),[first,[path,2,'DIRECTORY_SELECTION',null,true]]);
+    await capture('ordinary-review');
+    await click('next-manual-report');
+    await chooseAndSwitch('合成门诊电话打印机打印不了。');
+    await click('submit-manual-self-handling');
+    await browser.waitFor("document.querySelector('[data-action=open-admitted-report]')?.href.includes('/items/ticket/')");
+    await capture('started');
+    assert.equal(await reportCount(),2);
+    assert.deepEqual(await writes(),[first,[path,2,'DIRECTORY_SELECTION',null,true],first]);
+    const saved=await f.pool.query(`SELECT t.status,t.assignee_id::text,c.report_department,c.contact,c.contact_source
+      FROM pilot_ticket.ticket t JOIN workbench_reporter.manual_report_contact c ON t.source_intake_id=c.intake_id`);
+    assert.deepEqual(saved.rows,[{status:'IN_PROGRESS',assignee_id:f.principals[0],report_department:'临时值班点',contact:'8002',contact_source:'MANUAL'}]);
+    assert.equal(f.senderCalls.length,0);
+    console.log('MRD_12_BROWSER',JSON.stringify({screens:folder,requests:3,intakes:2,started:1,review:1}));
+  }catch(error){failure=error;await capture('failed').catch(()=>{});console.log('MRD_12_SCREENS',folder);}
+  await closeBrowserTestResources([()=>browser.close(),()=>{assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],failure);
+ },{reporterDirectory:true}));
 
 test('T19 production form explicitly chooses self handling, restores the encrypted original intent and starts one native Ticket in one POST',async()=>{
   await withWeb01Fixture(async({origin,backendOrigin,certificateSpki,browserCookies,cookies,principals}:Fixture)=>{
