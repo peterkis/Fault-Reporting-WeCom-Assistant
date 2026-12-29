@@ -669,7 +669,20 @@ test('compiled parent and three compiled roles wire real OAuth sessions, bootstr
    assert.equal((await member.get('/api/reporter/feedback/bootstrap')).status,200);
    const botDetail=await member.get('/api/reporter/tickets/'+botRef);assert.equal(botDetail.status,200,botDetail.raw);const botFeedback=object(botDetail.body.feedback_context);assert.equal(botFeedback.can_feedback,true);
    const botCommand={schema_version:1,client_command_id:randomUUID(),feedback:'STILL_UNRESOLVED',completed_round_ref:botFeedback.completed_round_ref,expected_ticket_version:botFeedback.ticket_version};
-   const botResult=await member.post('/api/reporter/tickets/'+botRef+'/feedback',botCommand);assert.equal(botResult.status,200,botResult.raw);assert.equal(object(botResult.body.ticket).status,'REOPENED');
+   // Keep the notification projector's parent locks until the real feedback
+   // transaction commits. Neither path changes the ticket's key.
+   const projection=await pool.connect();
+   try{
+    await projection.query('BEGIN');
+    const parent=await projection.query<{cycle:string}>(
+      'SELECT current_handling_cycle_id AS cycle FROM pilot_ticket.ticket WHERE id=$1::uuid FOR KEY SHARE',[groupTicketId]);
+    const completedCycle=parent.rows[0]?.cycle;assert.ok(completedCycle);
+    assert.equal((await projection.query('SELECT 1 FROM pilot_ticket.ticket_handling_cycle WHERE id=$1::uuid FOR NO KEY UPDATE',[completedCycle])).rowCount,1);
+    const botResult=await member.post('/api/reporter/tickets/'+botRef+'/feedback',botCommand);
+    assert.equal(botResult.status,200,botResult.raw);assert.equal(object(botResult.body.ticket).status,'REOPENED');
+    const original=await projection.query('SELECT public_ref FROM pilot_ticket.reporter_public_ref WHERE ticket_id=$1::uuid FOR UPDATE',[groupTicketId]);
+    assert.equal(original.rows[0]?.public_ref,botRef);
+   }finally{try{await projection.query('ROLLBACK');}finally{projection.release();}}
    await until(async()=>{const lines=(await readFile(join(directory,'boundaries.jsonl'),'utf8')).trim().split('\n').map(v=>object(JSON.parse(v)));return ['app-send','group-send','bot-send'].every(kind=>lines.some(v=>v.event===kind));});
    const lines=((await readFile(join(directory,'boundaries.jsonl'),'utf8'))+'\n'+await readFile(workerTracePath,'utf8').catch(()=>'')).trim().split('\n').filter(Boolean).map(v=>object(JSON.parse(v)));
    const environment=lines.filter(v=>v.event==='environment');assert.equal(environment.length,3);assert.ok(environment.every(v=>v.has_identity_key&&v.has_reporter_secret&&!v.has_unrelated_secret));
