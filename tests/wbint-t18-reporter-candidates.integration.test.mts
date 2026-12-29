@@ -7,10 +7,15 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {createReporterSuggestions,parseSuggestionRequest} from '../app/server/src/manual-reporter-suggestions.mjs';
 import type {PostgresPool} from '../app/server/src/platform/postgres-pool.mjs';
-import {createHmac} from 'node:crypto';
 import {migrateReporterSearch} from '../app/server/scripts/manual-reporter-search-migrate.mjs';
 import {initializeReporterSearch} from '../app/server/src/manual-reporter-search.mjs';
 import {createReporterDirectorySync,reporterScope} from '../app/server/src/manual-reporter-directory.mjs';
+import {createPostgresClient} from '../app/server/src/platform/postgres-pool.mjs';
+import {createHash,createHmac,randomBytes,randomUUID} from 'node:crypto';
+import {setTimeout as delay} from 'node:timers/promises';
+import type {Server} from 'node:http';
+import {createPilotAccessService} from '../app/server/src/p1-009-pilot-access-workbench.mjs';
+import {createT18Directory,applyT18ForwardCheck} from './helpers/t18-verified-fixture.mjs';
 
 interface Fixture {origin:string;cookies:string[];principals:{id:string}[]}
 
@@ -341,4 +346,211 @@ test('authorized staff can search a bounded reporter candidate in the configured
       binding_verified:true,message_reachability:'REACHABLE',
     }],next_cursor:null,manual_fallback_available:true});
   },{workbenchManualReportsEnabled:true,workbenchReporterCandidatesEnabled:true,manualReporterDirectory:directory});
+});
+
+test('MRD-09 eight employee searches leave capacity for verified admission on the same four connections',async t=>{
+  const tmp=await mkdtemp(join(tmpdir(),'mrd09-')),file=join(tmp,'grants.json');
+  const scope='workbench-reporter:'+'a'.repeat(64),version='d'.repeat(64),source=createT18Directory();
+  let pending:Promise<void>|undefined,observed:AbortSignal|undefined,verifyCalls=0,verifierAt=0;
+  let afterVerify:(()=>Promise<void>)|undefined;
+  const directory:ManualReporterDirectoryOptions={...source.directory,port:{...source.directory.port,
+    async verifyAuthorizedCandidate(input){
+      verifierAt=performance.now();verifyCalls++;
+      if(pending){observed=input.signal;await pending;}
+      const proof=await source.directory.port.verifyAuthorizedCandidate(input);
+      await afterVerify?.();
+      return proof;
+    }}};
+  try {
+    await withWeb01Fixture(async({pool,origin,backendOrigin,databaseConnection,principals,cookies,runtime}:Fixture&{
+      pool:PostgresPool;backendOrigin:string;databaseConnection:Parameters<typeof createPostgresClient>[0];runtime:{server:Server;stop():Promise<unknown>};
+    })=>{
+      const admin=principals[0],adminCookie=cookies[0];assert.ok(admin&&adminCookie);
+      source.setPrincipal(admin.id);await applyT18ForwardCheck(pool);
+      const auth=await fetch(backendOrigin+'/api/lifecycle/bootstrap',{headers:{cookie:adminCookie}});
+      assert.equal(auth.status,200);
+      const {csrf_token:adminToken}=await auth.json() as {csrf_token:string};
+      const access=createPilotAccessService({pool}),staff:{id:string;department:string;cookie:string;csrf:string}[]=[];
+      const hash=(token:string)=>createHash('sha256').update(token).digest('hex');
+      // All nine identities use the regular Cookie, CSRF, staff and current session checks.
+      for(let index=0;index<8;index++){
+        const {id}=await access.upsertPrincipal({wecomUserId:'mrd09-'+index,displayName:'合成员工'+index,roles:['HANDLER'],resolverTeamIds:['PILOT_IT']});
+        const session=randomBytes(32).toString('base64url'),csrf=randomBytes(32).toString('base64url');
+        const issued=Date.now();
+        await pool.query(`INSERT INTO pilot_ticket.workbench_auth_session(session_token_hash,csrf_token_hash,principal_id,
+          identity_hash,created_at,created_epoch_ms,last_seen_at,last_seen_epoch_ms,expires_epoch_ms,expires_at)
+          VALUES($1,$2,$3::uuid,$4,platform.local_from_epoch_ms($5),$5,platform.local_from_epoch_ms($5),$5,$6,platform.local_from_epoch_ms($6))`,
+          [hash(session),hash(csrf),id,hash('synthetic-'+id),issued,issued+3_600_000]);
+        staff.push({id,department:'dept-'+index,cookie:'__Host-wecom_workbench_session='+session+'; __Host-wecom_workbench_csrf='+csrf,csrf});
+      }
+      const grants=staff.map(actor=>({principalId:actor.id,departmentIds:[actor.department]}));
+      await writeFile(file,JSON.stringify({schemaVersion:1,scope,revision:1,validUntilEpochMs:String(Date.now()+3_600_000),grants}));
+      await pool.query(`INSERT INTO directory.current_snapshot(source_scope,snapshot_version,root_ref_hash,department_count,member_count,membership_count,fetched_at)
+        VALUES($1,$2,repeat('c',64),8,4000,4000,platform.local_now())`,[scope,version]);
+      await pool.query(`INSERT INTO directory.department_current(source_scope,snapshot_version,provider_department_id,name,depth)
+        SELECT $1,$2,'dept-'||i,'合成科室'||i,0 FROM generate_series(0,7) i`,[scope,version]);
+      await pool.query(`INSERT INTO directory.member_current(source_scope,snapshot_version,provider_user_id,employee_id,nickname,fetched_at)
+        SELECT $1,$2,'person-'||i,'staff-'||i,CASE WHEN i<8 THEN '陈同名' ELSE '陈合成'||i END,platform.local_now()
+        FROM generate_series(0,3999) i`,[scope,version]);
+      await pool.query(`INSERT INTO directory.membership_current(source_scope,snapshot_version,provider_user_id,provider_department_id)
+        SELECT $1,$2,'person-'||i,'dept-'||(i%8) FROM generate_series(0,3999) i`,[scope,version]);
+
+      const post=async(path:string,body:object,headers:Record<string,string>,signal?:AbortSignal)=>{
+        const start=performance.now(),sentAt=Date.now();
+        const response=await fetch(backendOrigin+'/api/workbench/'+path,{method:'POST',headers:{origin,'content-type':'application/json',...headers},
+          body:JSON.stringify(body),signal:signal??AbortSignal.timeout(10_000)});
+        assert.equal(response.headers.get('cache-control'),'no-store');
+        return {status:response.status,body:await response.json() as Record<string,unknown>,retry:response.headers.get('retry-after'),
+          sentAt,ms:Math.ceil(performance.now()-start),toVerifierMs:path==='reports'&&verifierAt>=start?Math.ceil(verifierAt-start):null};
+      };
+      const lookup=(who:typeof staff[number],q:string,signal?:AbortSignal)=>post('reporter-directory/suggestions',{q},
+        {cookie:who.cookie,'x-csrf-token':who.csrf},signal);
+      const commandId=randomUUID();
+      const admit=(id=commandId)=>post('reports',{schema_version:1,client_command_id:id,source:'PHONE',description:'合成核实代录，打印机无法打印',
+        location:{text:null,unknown:true},reporter:{verification:'VERIFIED_SELECTION',candidate_ref:source.candidate.candidate_ref,candidate_version:source.candidate.candidate_version}},
+        {cookie:adminCookie,'x-csrf-token':adminToken,'idempotency-key':id});
+
+      // An independent test controller pauses the real SELECTs, without borrowing
+      // an application connection or replacing either of the service methods.
+      const controller=createPostgresClient(databaseConnection);
+      await controller.connect();
+      try {
+        const started=performance.now();
+        await controller.query('BEGIN');
+        await controller.query('LOCK TABLE directory.membership_current IN ACCESS EXCLUSIVE MODE');
+        const searches=Promise.all(staff.map(actor=>lookup(actor,'陈同名')));
+        const blocked=async()=>Number((await controller.query(`SELECT count(*) AS n FROM pg_locks
+          WHERE relation='directory.membership_current'::regclass AND NOT granted`)).rows[0]?.n);
+        async function waitForReaders(){
+          const end=performance.now()+5_000;
+          while(await blocked()<3&&performance.now()<end)await delay(10);
+          assert.equal(await blocked(),3,'a fourth blocked query starves all commands');
+        }
+        let unlocked=false,verifiedWhileBlocked=0,connections=0,waiting=0,heldMs=0;
+        try {
+          await waitForReaders();
+          // Release at the externally verified proof, not after disk-dependent
+          // ticket commit. Retain real queue and SQL timeouts throughout.
+          afterVerify=async()=>{
+            verifiedWhileBlocked=await blocked();connections=pool.totalCount;waiting=pool.waitingCount;
+            await controller.query('ROLLBACK');unlocked=true;heldMs=Math.ceil(performance.now()-started);
+          };
+          const admitted=await admit();
+          assert.equal(admitted.status,202);assert.equal(admitted.body.reporter_verification,'VERIFIED');
+          assert.equal(admitted.body.external_notification,false);assert.equal(source.calls.verify,1);
+          assert.equal(verifiedWhileBlocked,3);assert.equal(connections,4);assert.equal(waiting,0);
+          t.diagnostic('MRD09 admission '+JSON.stringify({completed:1,ms:admitted.ms,toVerifierMs:admitted.toVerifierMs,verifiedWhileBlocked,heldMs,connections,waiting,retries:0,rejections:0,cancellations:0}));
+        } finally {
+          afterVerify=undefined;
+          if(!unlocked)await controller.query('ROLLBACK');
+          await searches;
+        }
+        const pages=await searches;
+        for(const [index,page] of pages.entries()){
+          assert.equal(page.status,200);assert.equal(page.body.state,'READY');
+          const groups=page.body.groups as {department_name:string;people:{display_name:string}[]}[];
+          assert.equal(groups.length,1);assert.equal(groups[0]?.department_name,'合成科室'+index);
+          assert.equal(groups[0]?.people.length,1);assert.equal(groups[0]?.people[0]?.display_name,'陈同名');
+        }
+        assert.equal(source.calls.search,0);
+        // Authentication records its start clock, so this includes loopback
+        // transport and pre-auth queue time, not just the database statements.
+        const toAuthMs=async(requests:typeof pages)=>{
+          const rows=await pool.query<{seen:string}>(`SELECT s.last_seen_epoch_ms AS seen FROM
+            unnest($1::uuid[]) WITH ORDINALITY AS u(id,n)
+            JOIN pilot_ticket.workbench_auth_session s ON s.principal_id=u.id ORDER BY u.n`,[staff.map(p=>p.id)]);
+          assert.equal(rows.rowCount,8);
+          return requests.map((page,i)=>Number(rows.rows[i]?.seen)-page.sentAt);
+        };
+        t.diagnostic('MRD09 suggestions '+JSON.stringify({completed:pages.length,ms:pages.map(p=>p.ms),toAuthMs:await toAuthMs(pages),retries:0,rejections:0,cancellations:0}));
+        const first=staff[0],other=staff[1];assert.ok(first&&other);
+        // Repeat without the table lock to report ordinary HTTP time separately.
+        const normalId=randomUUID();
+        const [normal,parallel]=await Promise.all([Promise.all(staff.map(actor=>lookup(actor,'陈同名'))),admit(normalId)]);
+        for(const [i,page] of normal.entries())assert.deepEqual(page.body,pages[i]?.body);
+        assert.equal(parallel.status,202);assert.equal(parallel.body.reporter_verification,'VERIFIED');assert.equal(verifyCalls,2);
+        t.diagnostic('MRD09 unblocked '+JSON.stringify({completed:normal.length,ms:normal.map(p=>p.ms),toAuthMs:await toAuthMs(normal),
+          admissionMs:parallel.ms,toVerifierMs:parallel.toVerifierMs}));
+
+        // Abort a request after it reached the server, while all three reads
+        // are still blocked. No queued request should have touched its session.
+        await controller.query('BEGIN');
+        await controller.query('LOCK TABLE directory.membership_current IN ACCESS EXCLUSIVE MODE');
+        const readers=Promise.all(staff.slice(2,5).map(actor=>lookup(actor,'陈同名')));
+        let released=false;
+        try {
+          await waitForReaders();
+          const lastSeen=async()=>(await controller.query('SELECT last_seen_epoch_ms FROM pilot_ticket.workbench_auth_session WHERE principal_id=$1',[other.id])).rows[0]?.last_seen_epoch_ms;
+          const before=await lastSeen(),abort=new AbortController();
+          const closed=new Promise<void>(resolve=>runtime.server.once('request',(_request,res)=>{
+            res.once('close',resolve);
+            setImmediate(()=>abort.abort());
+          }));
+          await assert.rejects(lookup(other,'陈同名',abort.signal),{name:'AbortError'});
+          await closed;
+          assert.equal(await lastSeen(),before);
+          assert.equal(await blocked(),3);
+          const revoked=staff[5];assert.ok(revoked);
+          const queued=new Promise<void>(resolve=>runtime.server.once('request',()=>resolve()));
+          const denied=lookup(revoked,'陈同名');
+          await queued;
+          await controller.query('DELETE FROM pilot_ticket.pilot_team_member WHERE principal_id=$1',[revoked.id]);
+          await controller.query('COMMIT');released=true;
+          const forbidden=await denied;
+          assert.equal(forbidden.status,403);
+          assert.deepEqual(forbidden.body,{error:{code:'P2_016_FORBIDDEN',retryable:false}});
+        }finally{
+          if(!released)await controller.query('ROLLBACK');
+          assert.ok((await readers).every(page=>page.status===200));
+        }
+        const recovered=await lookup(other,'陈同名');assert.deepEqual(recovered.body,pages[1]?.body);
+        t.diagnostic('MRD09 disconnected suggestions '+JSON.stringify({cancellations:1,retries:1,recoveredMs:recovered.ms}));
+
+        assert.equal((await lookup(first,'无匹配')).body.state,'EMPTY');
+        for(let i=0;i<8;i++)assert.equal((await lookup(first,'陈')).status,200);
+        const busy=await lookup(first,'陈');
+        assert.equal(busy.status,429);assert.deepEqual(busy.body,{error:{code:'P2_016_SEARCH_RATE_LIMITED',retryable:true}});
+        assert.ok(Number(busy.retry)>0);
+        assert.equal((await lookup(other,'陈')).status,200);
+        await pool.query('DELETE FROM pilot_ticket.pilot_team_member WHERE principal_id=$1',[first.id]);
+        assert.equal((await lookup(first,'陈')).status,403,'lost manual authority is not another throttling result');
+        t.diagnostic('MRD09 overload '+JSON.stringify({rateLimited:1,retryAfterSeconds:Number(busy.retry),forbidden:2,empty:1}));
+        const recorded=async(id:string)=>(await pool.query(`SELECT r.state,i.id FROM pilot_ticket.ticket_command_receipt r
+          LEFT JOIN intake.service_intake i ON i.manual_command_receipt_id=r.id WHERE r.client_command_id=$1`,[id])).rows;
+        for(const id of [commandId,normalId]){
+          const original=await recorded(id);
+          assert.equal(original.length,1);assert.equal(original[0]?.state,'COMMITTED');assert.ok(original[0]?.id);
+        }
+        // Simulate an external verifier that ignores AbortSignal even after
+        // the HTTP deadline. Retrying the exact UUID cannot open a second call.
+        const retryId=randomUUID();
+        const legacySearch=()=>fetch(backendOrigin+'/api/workbench/reporter-candidates?q='+encodeURIComponent('合成'),{headers:{cookie:adminCookie}});
+        let finish=()=>{};
+        pending=new Promise<void>(resolve=>{finish=resolve;});
+        try{
+          const timeout=await admit(retryId);
+          assert.equal(timeout.status,503);assert.equal(observed?.aborted,true);assert.equal(verifyCalls,3);
+          const retry=await admit(retryId);
+          assert.equal(retry.status,503);assert.equal(verifyCalls,3);assert.deepEqual(await recorded(retryId),[]);
+          const legacy=await legacySearch();
+          assert.equal(legacy.status,503);await legacy.arrayBuffer();assert.equal(source.calls.search,0);
+          assert.equal((await lookup(other,'陈同名')).status,200,'local lookup never needs the external verification slot');
+          t.diagnostic('MRD09 unresolved verifier '+JSON.stringify({timeouts:1,ms:timeout.ms,rejectedRetries:1,refusalMs:retry.ms,cancelSignals:1}));
+        }finally{finish();await pending;pending=undefined;await new Promise<void>(resolve=>setImmediate(resolve));}
+        const retried=await admit(retryId);
+        assert.equal(retried.status,202);assert.equal(verifyCalls,4);
+        const rows=await recorded(retryId);
+        assert.equal(rows.length,1);assert.equal(rows[0]?.state,'COMMITTED');assert.ok(rows[0]?.id);
+        const legacy=await legacySearch();
+        assert.equal(legacy.status,200);await legacy.arrayBuffer();assert.equal(source.calls.search,1);
+        t.diagnostic('MRD09 settled verifier '+JSON.stringify({successfulRetries:1,recoveredMs:retried.ms}));
+        // Stop the real one-second projection loop before asserting that
+        // every checkout is idle. The fixture, not the runtime, owns the pool.
+        await runtime.stop();
+        assert.equal(pool.waitingCount,0);assert.equal(pool.idleCount,pool.totalCount);
+        t.diagnostic('MRD09 drained '+JSON.stringify({waiting:pool.waitingCount,idle:pool.idleCount,connections:pool.totalCount}));
+      } finally {await controller.end();}
+    },{workbenchManualReportsEnabled:true,workbenchReporterCandidatesEnabled:true,manualReporterDirectory:directory,
+      realWorkbenchAuthentication:true,reporterSuggestions:{scope,file,secret:'synthetic-search-key-only'}});
+  } finally {await rm(tmp,{recursive:true,force:true});}
 });
