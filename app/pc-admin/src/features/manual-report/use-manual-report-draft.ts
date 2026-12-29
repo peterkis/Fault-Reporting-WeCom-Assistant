@@ -16,7 +16,9 @@ export async function clearManualReportAuthority(client:QueryClient,principal:st
   const key=manualReportCapabilitiesKey(principal);await client.cancelQueries({queryKey:key},{revert:false});
   for(const query of client.getQueryCache().findAll({queryKey:key}))query.setState({data:undefined,dataUpdatedAt:0,error,status:'error',fetchStatus:'idle'});
   for(const mutation of client.getMutationCache().findAll({predicate:mutation=>mutation.options.mutationKey?.[0]==='manual-report-command'&&mutation.options.mutationKey?.[1]===principal}))client.getMutationCache().remove(mutation);
-  await purgeDrafts({principal,kind:'intake',id:MANUAL_REPORT_DRAFT_ID,purpose:'manual-report',reason:'revoked'}).catch(()=>{});
+  // Both ordinary and self-handled reports use this reserved slot and require create authority.
+  // Keep opaque operation IDs for later reconciliation, never the unauthorized draft bodies.
+  await purgeDrafts({principal,kind:'intake',id:MANUAL_REPORT_DRAFT_ID,reason:'revoked'},{preserveOperations:true}).catch(()=>{});
 }
 export function useManualReportAuthority(principal:Principal|undefined){
   const client=useQueryClient(),context=useQuery({queryKey:manualReportCapabilitiesKey(principal?.principal_id??''),queryFn:({signal})=>api.manualReportCapabilities(signal),enabled:principal?.manual_reports_enabled??false});
@@ -31,11 +33,14 @@ export function useManualReportDraft({principal,value,pending,selectionIntent,on
   return useAuthorizedDraft<{input:ManualReportInput;selectionIntent:boolean},ManualReportAdmissionCommand>({scope:{principal:principal.principal_id,kind:'intake',id:MANUAL_REPORT_DRAFT_ID,purpose:'manual-report'},enabled:principal.manual_report_draft_recovery_enabled,saveOnUnmount:leftManualReport,
     value:{input:value,selectionIntent},pending,emptyValue:{input:emptyManualReportInput(),selectionIntent:false},hasInput:v=>hasManualReportInput(v.input),serialise:v=>encodeManualReportDraft(v.value.input,v.pending,v.value.selectionIntent),decode:text=>{try{const restored=decodeManualReportDraft(text);return {value:{input:restored.value,selectionIntent:restored.selectionIntent===true},pending:restored.pending};}catch{throw new DraftError('DRAFT_CORRUPT');}},commandId:command=>command.client_command_id,
     authorize:async signal=>{
-      stage.current='session';const fresh=await api.bootstrap(signal);client.setQueryData(['session'],fresh);
+      stage.current='session';const fresh=await api.bootstrap(signal);
       if(fresh.principal_id!==principal.principal_id)throw new DraftError('DRAFT_IDENTITY_CHANGED');
-      if(!fresh.manual_reports_enabled||!fresh.manual_report_draft_recovery_enabled){await clearManualReportAuthority(client,principal.principal_id,new ApiError(403,'MANUAL_REPORT_DISABLED'));return false;}
+      client.setQueryData(['session'],fresh);
+      if(!fresh.manual_report_draft_recovery_enabled&&fresh.manual_reports_enabled)throw new DraftError('DRAFT_DISABLED');
+      if(!fresh.manual_reports_enabled){await clearManualReportAuthority(client,principal.principal_id,new ApiError(403,'MANUAL_REPORT_DISABLED'));return false;}
       stage.current='create';const capabilities=await api.manualReportCapabilities(signal);client.setQueryData(manualReportCapabilitiesKey(principal.principal_id),capabilities);
-      if(!capabilities.draft_recovery_enabled){await clearManualReportAuthority(client,principal.principal_id,new ApiError(403,'MANUAL_REPORT_RECOVERY_DISABLED'));return false;}return capabilities.can_create;
+      if(!capabilities.draft_recovery_enabled)throw new DraftError('DRAFT_DISABLED');
+      return capabilities.can_create;
     },onAuthorityFailure:error=>{
       if(error instanceof ApiError&&(error.status===401||error.status===403&&stage.current==='session'))void clearSessionAuthorization(client,principal.principal_id,error.status as 401|403,'revoked');
       else if(error instanceof ApiError&&[403,404].includes(error.status))void clearManualReportAuthority(client,principal.principal_id,error);

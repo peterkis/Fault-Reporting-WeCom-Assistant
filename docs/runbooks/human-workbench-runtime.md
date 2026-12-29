@@ -22,7 +22,9 @@
 
 只启用上述组合。H5 显式开启时挂载 Web 材料读取，并复用站内提醒消费本轮催单；不是原通道附件开关的放宽。关注由运行配置的 `workbenchFollowEnabled` 单独显式开启，缺省为 false，不传入 Worker／Gateway；关闭时隐藏相关入口和关注操作，保留已有个人关系。原附件、核实目录候选、Incident、AI、预约、活动、看板拖动、接管工单、撤派／退回等未列选项保持原默认值。H5 关闭时原提醒默认值保持。原动作仍按当前授权和状态决定是否可用。
 
-首期 MVP 只面向信息科操作人员。2026-10-19 按用户决定，本入口的 `workbenchDraftRecoveryEnabled`、`botReporterFeedbackDraftRecoveryEnabled` 与 `yxxSelfService.reporterFeedbackDraftRecoveryEnabled` 均显式为 `false`。暂不提供跨刷新、离开页面后的草稿恢复。填写内容保留在当前页面。重复提交保护、授权校验、版本校验与提交结果核对继续生效。已有加密草稿、历史证据及其他测试配置保持，不执行批量清理；原未确认操作仍按既有保护只核对一次原操作。未来恢复此功能须单独验证动作变为可用时的初始化与跨刷新流程。
+首期 MVP 只面向信息科操作人员。2026-10-19 按用户决定，本入口的 `workbenchDraftRecoveryEnabled`、`botReporterFeedbackDraftRecoveryEnabled` 与 `yxxSelfService.reporterFeedbackDraftRecoveryEnabled` 均显式为 `false`。默认不提供跨刷新、离开页面后的草稿恢复。重复提交保护、授权校验、版本校验与提交结果核对继续生效。已有加密草稿、历史证据及其他测试配置保持，不执行批量清理；原未确认操作仍按既有保护只核对一次原操作。
+
+仅为[新报修](../api/workbench/manual-reports.md)开启本机加密草稿及原操作只读核对时，在 `human-v1` JSON 中设置 `workbenchManualReportDraftRecoveryEnabled` 为布尔值 `true`。缺省关闭，仅 APP 接收，内部备注、转派、复核和外部渠道不变。先用 `--check` 确认 `manual_report_draft_recovery_enabled` 计划值。经批准重启后，核实员工 bootstrap 的同名字段与代录 capabilities 的 `draft_recovery_enabled`。以合成单验证刷新恢复和原 UUID 只读 GET 核对，确认未重复受理。回退时设为 `false` 并重启刷新，旧版本须先移除此配置项。回退后仍可手填与直接离开，不再写入新本机草稿或开放该 GET，不删除受理与回执。
 
 工单详情使用工单号、人员名称和中文业务状态。数据库标识、内部事件名、规则代码与版本信息不作为操作说明。文案采用短句、一句一事、同一动作使用同一名称的原则，参考 [ASD-STE100](https://www.asd-ste100.org/assets/files/ASD-STE100_ISSUE9.pdf)。这是中文界面的表达约定，不声明英文受控词典认证。接口、授权和审计原件继续保留原始标识与版本。
 

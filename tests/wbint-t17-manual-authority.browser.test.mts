@@ -41,3 +41,50 @@ test('leaving the manual form does not leave its private draft behind after curr
     await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],error);
   },{workbenchManualReportsEnabled:true,workbenchDraftRecoveryEnabled:true,workbenchInternalNotesEnabled:true,workbenchRealtimeEnabled:true,realWorkbenchAuthentication:true});
 });
+
+for(const loss of ['changed principal','expired login'] as const)test('manual-only recovery survives transient reads and board scope drift but purges on '+loss,async()=>{
+  await withWeb01Fixture(async({origin,principals,certificateSpki,browserCookies}:Fixture)=>{
+    const other=principals[1];assert.ok(other);
+    const browser=await launchSystemBrowser({url:origin+'/workbench/app/reports/new',width:900,height:900,certificateSpki,cookies:browserCookies});assert.ok(browser);
+    try{
+      await browser.waitFor("document.querySelector('[data-manual-report-draft-status]')?.textContent.includes('草稿仅在当前浏览器')");
+      await type(browser,'报修人姓名','synthetic protected');
+      await browser.waitFor("document.querySelector('[data-manual-report-draft-status]')?.textContent.includes('草稿已保存')");
+      const saved=await browser.evaluate(copies);
+      await browser.command('Page.enable');
+      await browser.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
+        const get=fetch;
+        globalThis.__mrdDrift=false;
+        globalThis.fetch=async(path,init)=>{
+          if(String(path).startsWith('/api/workbench/board?')&&!globalThis.__mrdDrift){
+            globalThis.__mrdDrift=true;
+            return Response.json({error:{code:'P2_016_SCOPE_SNAPSHOT_CHANGED',retryable:true}},{status:403});
+          }
+          if(String(path)==='/api/workbench/reports/capabilities'&&!sessionStorage.mrdAvailable)
+            return Response.json({error:{code:'P2_016_ACTION_FAILED'}},{status:503});
+          return get(path,init);
+        };
+      })()`});
+      await browser.command('Page.navigate',{url:origin+'/workbench/app/'});
+      await browser.waitFor("globalThis.__mrdDrift&&Boolean(document.querySelector('.ticket-card'))");
+      assert.deepEqual(await browser.evaluate(copies),saved);
+      await browser.evaluate("sessionStorage.mrdAvailable='yes'");
+      await browser.command('Page.navigate',{url:origin+'/workbench/app/reports/new'});
+      await browser.waitFor("document.querySelector('[aria-label=报修人姓名]')?.value==='synthetic protected'");
+      await browser.evaluate("document.querySelector('[data-action=return-workbench]').click()");
+      await browser.waitFor("Boolean(document.querySelector('[data-action=new-report]'))");
+      await browser.evaluate(`(()=>{
+        const get=fetch;
+        globalThis.fetch=async(path,init)=>{
+          if(String(path)!=='/api/lifecycle/bootstrap')return get(path,init);
+          if(${loss==='expired login'})return Response.json({error:{code:'SESSION_EXPIRED'}},{status:401});
+          const fresh=await get(path,init);
+          return Response.json({...await fresh.json(),principal_id:${JSON.stringify(other.id)}});
+        };
+        document.querySelector('[data-action=new-report]').click();
+      })()`);
+      await browser.waitFor(`(async()=>{const value=await (${copies});return value.drafts.length===0;})()`);
+      assert.equal(await browser.evaluate("document.querySelector('[aria-label=报修人姓名]')?.value==='synthetic protected'"),false);
+    }finally{await browser.close();}
+  },{workbenchManualReportsEnabled:true,workbenchManualReportDraftRecoveryEnabled:true,realWorkbenchAuthentication:true});
+});

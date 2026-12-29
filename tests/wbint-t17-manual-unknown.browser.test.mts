@@ -55,5 +55,5 @@ test('a truly committed manual report with an unreadable HTTP acknowledgement re
       await browser.waitFor(`(async()=>{const value=await (${copies});return value.drafts.length===0&&value.operations.length===0;})()`);assert.deepEqual(await browser.evaluate(copies),{drafts:[],operations:[]});
     }catch(failure){error=failure;try{console.log('T17_UNKNOWN_DIAGNOSTIC '+JSON.stringify(browser?{view:await browser.evaluate('({text:document.body.innerText,requests:globalThis.__t17Requests})'),copies:await browser.evaluate(copies),posts,receipts}:{}));}catch(diagnosticFailure){error=new AggregateError([error,diagnosticFailure],'BROWSER_FAILURE_DIAGNOSTICS');}}
     await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],error);
-  },{workbenchManualReportsEnabled:true,workbenchDraftRecoveryEnabled:true,realWorkbenchAuthentication:true});
+  },{workbenchManualReportsEnabled:true,workbenchManualReportDraftRecoveryEnabled:true,realWorkbenchAuthentication:true});
 });

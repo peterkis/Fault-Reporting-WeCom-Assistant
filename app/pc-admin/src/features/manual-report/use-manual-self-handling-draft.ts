@@ -30,10 +30,13 @@ export function useManualSelfHandlingDraft({principal,value,team,pending,onResto
     serialise:copy=>encodeManualSelfHandlingDraft({value:copy.value.input,team:copy.value.team,pending:copy.pending}),
     decode:text=>{try{const copy=decodeManualSelfHandlingDraft(text);return {value:{input:copy.value,team:copy.team},pending:copy.pending};}catch{throw new DraftError('DRAFT_CORRUPT');}},commandId:command=>command.client_command_id,
     authorize:async(signal,copy)=>{
-      const fresh=await api.bootstrap(signal);client.setQueryData(['session'],fresh);
+      const fresh=await api.bootstrap(signal);
       if(fresh.principal_id!==principal.principal_id)throw new DraftError('DRAFT_IDENTITY_CHANGED');
-      if(!fresh.manual_reports_enabled||!fresh.ticket_self_handling_enabled||!fresh.manual_report_draft_recovery_enabled)return false;
-      const capabilities=await api.manualReportCapabilities(signal);if(!capabilities.can_create||!capabilities.draft_recovery_enabled)return false;
+      client.setQueryData(['session'],fresh);
+      if(!fresh.manual_reports_enabled||!fresh.ticket_self_handling_enabled)return false;
+      if(!fresh.manual_report_draft_recovery_enabled)throw new DraftError('DRAFT_DISABLED');
+      const capabilities=await api.manualReportCapabilities(signal);if(!capabilities.can_create)return false;
+      if(!capabilities.draft_recovery_enabled)throw new DraftError('DRAFT_DISABLED');
       if(!copy)return true;
       const context=await manualSelfHandlingApi.context(signal,copy.value.team||undefined);
       if(copy?.value.team&&!context.resolver_teams.some(t=>t.id===copy.value.team))return false;
