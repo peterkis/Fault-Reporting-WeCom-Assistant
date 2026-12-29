@@ -1,5 +1,8 @@
 import {fillTicketReporterSex,reporterProfileVersion} from '../app/server/src/ticket-reporter-sex.mjs';
 import {previewHistoricalReporterSex} from '../app/server/src/ticket-reporter-sex-preview.mjs';
+import {runReporterHistoryStep,type HistoryStep} from '../app/server/src/ticket-reporter-history.mjs';
+import {migrateReporterHistory} from '../app/server/scripts/ticket-reporter-history-migrate.mjs';
+import {hashReporterProfile} from '../app/server/src/p2-015-reporter-profile.mjs';
 import {buildThirdPartyReportSnapshot} from '../app/server/src/p2-007-third-party-reporter-directory.mjs';
 import {createContactJourneyStore} from '../app/server/src/p2-015-contact-journey.mjs';
 import {transactionP2016} from '../app/server/src/p2-016-domain-contracts.mjs';
@@ -114,6 +117,118 @@ test('historical preview reads only approved retained original evidence and exha
    authorizedTickets:async()=>new Set(++reads===1?ids:[])}),/AUTHORITY_CHANGED/);
   assert.deepEqual(await read(),before);
   t.diagnostic(JSON.stringify(report));
+ });
+});
+
+test('MRD-36 historical repair binds the approved snapshot, resumes in pages and reverts only its own unchanged writes',async t=>{
+ await installed(async f=>{
+  const options={databaseUrl:f.databaseUrl,expectedDatabase:f.databaseName},apply={...options,mode:'apply' as const};
+  await assert.rejects(migrateReporterHistory(options),/BASELINE_REQUIRED/);
+  await migrateTicketReporterSex(apply);
+  await assert.rejects(migrateReporterHistory({...apply,expectedDatabase:'wrong'}),/WRONG_DATABASE/);
+  assert.equal((await migrateReporterHistory(options)).status,'PENDING');
+  assert.equal((await migrateReporterHistory(apply)).status,'APPLIED');
+  assert.equal((await migrateReporterHistory(apply)).status,'NOOP_ALREADY_APPLIED');
+  const epoch=Math.floor(Date.now()/1000)*1000,stamp=(offset:number)=>formatEpochMsToShanghaiLocal(String(epoch+offset));
+  const tickets=f.tickets.slice(1,11).sort((a,b)=>a.ticket.id.localeCompare(b.ticket.id));
+  const ids=tickets.map(row=>row.ticket.id);
+  assert.equal(ids.length,10);
+  const snapshot=buildThirdPartyReportSnapshot({snapshot_version:'approved',account_status:'ACTIVE',sex:'source-code'},null,stamp(0));
+  const {version:_version,fetched_at:_time,...undated}=snapshot;
+  const unknownTime={...undated,version:'third-party-member-'+hashReporterProfile(undated)};
+  const store=createContactJourneyStore();
+  await transactionP2016(f.pool,async tx=>{
+   for(const [index,row] of tickets.entries())await store.ensureJourney({transaction:tx,input:{
+    entry_mode:'GROUP_MENTION_INLINE',origin_intake_id:row.intake.intakeId,linked_ticket_id:row.ticket.id,
+    reporter_identity_hash:input.reporter_identity_hash,profile_resolution_status:'RESOLVED',
+    profile_snapshot:index===1?unknownTime:snapshot,evaluation_due_at:stamp(60000),evaluation_due_epoch_ms:String(epoch+60000),
+    reported_at:stamp(0),privacy_class:'INTERNAL',retention_until:stamp(86400000),retention_until_epoch_ms:String(epoch+86400000),
+   }});
+  });
+  await worker(f.pool,{resolve:async()=>({status:'DEFERRED',snapshot:{}})}).runOnce();
+  await clock(f.pool,epoch+5000);
+  async function otherWriter(tx:PostgresTransaction,index:number){
+   const ticket=tickets[index];assert.ok(ticket);
+   assert.equal(await fillTicketReporterSex(tx,{ticketId:ticket.ticket.id,intakeId:ticket.intake.intakeId,
+    identityHash:input.reporter_identity_hash,value:'FEMALE',source:'LATER_LOOKUP',capturedEpochMs:String(epoch+5000)},true),'FILLED');
+  }
+  await otherWriter(f.pool,9);
+  const granted=new Set(ids);
+  const batch={batchId:randomUUID(),expectedDatabase:f.databaseName,ticketIds:ids,dictionaryRevision:1,
+   bot:{botId,identityHmacKey:key},authorizedTickets:async()=>new Set(granted),
+   dictionaries:new Map([['approved',{male:'source-code',female:'different'}]])};
+  const preview=await previewHistoricalReporterSex(f.pool,batch);
+  assert.equal(preview.counts.eligible,9);assert.equal(preview.counts.existing,1);
+  const approval:HistoryStep={batch,action:'REGISTER',actorId:randomUUID(),approvalId:randomUUID(),
+   planDigest:preview.planDigest,limit:1,authorize:async()=>true};
+  const step=(changes:Partial<HistoryStep>={})=>runReporterHistoryStep(f.pool,{...approval,...changes});
+  const facts=async()=> (await f.pool.query(`SELECT
+    (SELECT count(*) FROM pilot_ticket.ticket_event) events,(SELECT count(*) FROM communication.outbox) messages,
+    (SELECT count(*) FROM communication.delivery) deliveries,(SELECT count(*) FROM notification.outbox) notifications,
+    (SELECT jsonb_agg(to_jsonb(j) ORDER BY j.id) FROM intake.contact_journey j) journeys,
+    (SELECT jsonb_agg(to_jsonb(p)-ARRAY['reporter_sex','sex_source','sex_captured_epoch_ms','updated_epoch_ms'] ORDER BY ticket_id)
+      FROM intake.ticket_reporter_profile p) other_profile_fields`)).rows;
+  const values=async()=> (await f.pool.query<{reporter_sex:string|null;sex_source:string|null;captured:string|null}>(
+   'SELECT reporter_sex,sex_source,sex_captured_epoch_ms::text AS captured FROM intake.ticket_reporter_profile WHERE ticket_id=ANY($1::uuid[]) ORDER BY ticket_id',[ids])).rows;
+  const before=await facts(),beforeValues=await values();
+  await assert.rejects(step({authorize:async()=>false}),/HISTORY_DENIED/);
+  await assert.rejects(step({action:'APPLY'}),/NOT_REGISTERED/);
+  await assert.rejects(step({planDigest:'0'.repeat(64)}),/PREVIEW_STALE/);
+  const registered=await step();assert.equal(registered.planned,9);
+  assert.deepEqual(await step(),registered);assert.deepEqual(await values(),beforeValues);
+  await assert.rejects(step({action:'APPLY',batch:{...batch,ticketIds:ids.slice(0,9)}}),/SCOPE_CHANGED/);
+  // Lose maintenance authorization at the final check, after a profile and item changed.
+  await assert.rejects(step({action:'APPLY',authorize:async tx=>!(await tx.query(
+   "SELECT 1 FROM reporter_history.item WHERE outcome='APPLIED'")).rowCount}),/HISTORY_DENIED/);
+  assert.deepEqual(await values(),beforeValues);assert.deepEqual(await step(),registered);
+  const one=await step({action:'APPLY'});assert.equal(one.applied,1);assert.equal(one.remaining,8);
+  // Resume on a different connection after interruption. A competing source
+  // already holds the profile row and commits before the resumed page can fill it.
+  const db=await f.pool.connect();
+  let announce:(pid:number)=>void=()=>{throw Error('missing preview connection');};
+  const ready=new Promise<number>(resolve=>{announce=resolve;});
+  try{
+   await db.query('BEGIN');await otherWriter(db,2);
+   const concurrent=step({action:'APPLY',limit:2,authorize:async tx=>{
+    const pid=(await tx.query<{pid:number}>('SELECT pg_backend_pid() AS pid')).rows[0]?.pid;
+    assert.ok(pid);announce(pid);return true;
+   }});
+   const pid=await Promise.race([ready,concurrent.then(()=>{throw Error('competing update unexpectedly skipped the lock');})]);
+   const stop=performance.now()+2000;
+   while(!(await db.query('SELECT 1 WHERE pg_backend_pid()=ANY(pg_blocking_pids($1))',[pid])).rowCount){
+    assert.ok(performance.now()<stop,'history must wait on the concurrent profile writer');
+    await new Promise(resolve=>setTimeout(resolve,10));
+   }
+   await db.query('COMMIT');await concurrent;
+  }finally{db.release(true);}
+  const withdrawn=ids[3];assert.ok(withdrawn);granted.delete(withdrawn);
+  await Promise.all([step({action:'APPLY',limit:2}),step({action:'APPLY',limit:2})]);
+  const applied=await step({action:'APPLY',limit:10});
+  assert.deepEqual(applied,{batchId:batch.batchId,planned:9,applied:7,conflicts:1,ineligible:1,pending:0,reverted:0,preserved:0,remaining:0});
+  assert.deepEqual(await step({action:'APPLY'}),applied);
+  const written=await values();
+  assert.deepEqual(written[0],{reporter_sex:'MALE',sex_source:'HISTORICAL_EVIDENCE',captured:String(epoch)});
+  assert.equal(written[1]?.captured,null);assert.equal(written[2]?.sex_source,'LATER_LOOKUP');
+  assert.equal(written[3]?.reporter_sex,null);assert.deepEqual(written[9],beforeValues[9]);
+  assert.deepEqual(await facts(),before);
+  // A real correction and an ABA change in the same clock tick must both survive.
+  await f.pool.query("UPDATE intake.ticket_reporter_profile SET reporter_sex='FEMALE' WHERE ticket_id IN ($1,$2)",[ids[5],ids[6]]);
+  await f.pool.query("UPDATE intake.ticket_reporter_profile SET reporter_sex='MALE' WHERE ticket_id=$1",[ids[6]]);
+  const corrected=await values();
+  await assert.rejects(step({action:'ROLLBACK'}),/HISTORY_DENIED/);
+  const rollback={action:'ROLLBACK' as const,approvalId:randomUUID()};
+  assert.equal((await step(rollback)).remaining,6);
+  await assert.rejects(step({action:'APPLY'}),/HISTORY_DENIED/);
+  const reverted=await step({...rollback,limit:10});
+  assert.equal(reverted.reverted,5);assert.equal(reverted.preserved,2);assert.equal(reverted.remaining,0);
+  assert.deepEqual(await step(rollback),reverted);
+  assert.deepEqual(await values(),corrected.map((row,i)=>[2,5,6,9].includes(i)?row:beforeValues[i]));
+  assert.deepEqual(await facts(),before);
+  assert.equal((await f.pool.query('SELECT 1 FROM reporter_history.item WHERE batch_id=$1',[batch.batchId])).rowCount,9);
+  assert.equal((await f.pool.query('SELECT 1 FROM reporter_history.batch WHERE rollback_approval_id=$1',[rollback.approvalId])).rowCount,1);
+  await f.pool.query('ALTER TABLE reporter_history.item DROP CONSTRAINT item_pkey');
+  await assert.rejects(step(rollback),/SCHEMA_DRIFT/);
+  t.diagnostic(JSON.stringify({applied,reverted}));
  });
 });
 
