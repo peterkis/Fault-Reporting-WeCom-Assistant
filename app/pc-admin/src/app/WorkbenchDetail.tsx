@@ -374,23 +374,33 @@ function WorkbenchDetailContent({principal,items,now,fullPage,open,kind,id,onNav
   const boardSelector=typeof route?.boardActionSelector==='string'&&selectors.includes(route.boardActionSelector)?route.boardActionSelector:'';
   const boardMode=Boolean(boardIntent&&boardSelector),[cancelledBoardIntent,setCancelledBoardIntent]=useState<string|null>(null),boardIntentKey=boardIntent?JSON.stringify(boardIntent):'';
   const result=useInfiniteQuery(detailOptions(principal.principal_id,kind,id));
-  const loading=useDelayedLoading(result.isPending&&!result.data);
   const activityRoot=useRef<HTMLDivElement>(null);
   useDeniedItemsRevision();
   const summary=items.find(item=>item.kind===kind&&item.id===id);
+  // A hover response may arrive after the board moved this ticket. Only
+  // fence the conflicting cache entry present on open. Later board changes
+  // must not unmount an active editor, and a failed read cannot grant actions.
+  const [conflictingRead]=useState(()=>{
+    const cached=result.data?.pages[0]?.item;
+    return summary?.kind==='ticket'&&cached?.kind==='ticket'&&cached.id===summary.id&&cached.status!==summary.status
+      ?result.dataUpdatedAt:null;
+  });
+  const awaitingRefresh=conflictingRead===result.dataUpdatedAt&&(!result.isFetchedAfterMount||result.isError);
+  const pendingDetail=result.isPending||(awaitingRefresh&&!result.isError);
+  const loading=useDelayedLoading(pendingDetail);
   const status=result.error instanceof ApiError?result.error.status:null;
   const fenced=getHoverItemDeniedStatus(principal.principal_id,{kind,id,number:summary?.number});
   const denied=status===403||fenced===403;
   const unavailable=denied||status===404||fenced===404;
   const openedItem=unavailable?undefined:summary;
-  const detail=unavailable?undefined:result.data?.pages[0];
+  const detail=unavailable||awaitingRefresh?undefined:result.data?.pages[0];
   const records=detail?result.data?.pages.flatMap(p=>p.records)??[]:[];
   const firstPageRecordIds=useMemo(()=>detail?new Set(detail.records.map(record=>record.id)):undefined,[detail]);
   // Card 34B: the take-over and hand-over facts enrich the matching timeline events instead of a card of their own.
   // It reads only while the detail itself is readable, as the former card did by being mounted inside it.
   const assignments=useAssignmentHistory(detail?.item.id??id,principal,detail?.item.kind==='ticket'&&Boolean(principal.assignment_history_enabled)&&result.isSuccess&&!result.isError);
   // Observe the original permission queries; these do not infer action eligibility.
-  const boardTicket=open&&kind==='ticket'&&result.isPending&&isWorkerAccount(principal)&&Boolean(openedItem);
+  const boardTicket=open&&kind==='ticket'&&pendingDetail&&isWorkerAccount(principal)&&Boolean(openedItem);
   const commandRead=useQuery({queryKey:['ticket-command-context',principal.principal_id,detail?.item.id??id],queryFn:({signal})=>api.ticketCommandContext(detail?.item.id??id,signal),enabled:detail?.item.kind==='ticket'||boardTicket});
   const scheduleRead=useQuery({queryKey:['ticket-follow-up-schedule',principal.principal_id,detail?.item.id??id],queryFn:({signal})=>followUpApi.view(detail?.item.id??id,signal),enabled:false});
   const states:StepReadState[]=[];
@@ -449,7 +459,7 @@ function WorkbenchDetailContent({principal,items,now,fullPage,open,kind,id,onNav
       if(body){body.scrollTop=0;scrolledTopRef.current=true;}
     }
   },[open,fullPage,loading.visible,detailPresent]);
-  const hasPlaceholder=loading.visible||Boolean(result.isPending&&openedItem);
+  const hasPlaceholder=loading.visible||Boolean(pendingDetail&&openedItem);
   const switchReady=hasPlaceholder||detailPresent||errorWithoutDetail;
   useLayoutEffect(()=>{
     if(open&&!fullPage&&activeSwitch)showSwitch(activeSwitch,switchReady);
