@@ -31,6 +31,22 @@ test('MRD-06 manual synchronization is opt-in for App and Worker, never for Gate
  assert.doesNotMatch(JSON.stringify(workbenchRoleEnvironment(c,'GATEWAY')),/manualSyncEnabled|synthetic-directory-key/u);
 }));
 
+test('MRD-08 phonetic keys require explicit opt-in and never reach the Gateway',()=>fixture(f=>{
+ f.settings.workbenchReporterDirectory={rootRef:'hospital',departmentIds:['a']};
+ f.env.THIRD_STAFF_INFO_SYNC_KEY='synthetic-directory-key';
+ const read=()=>{f.save();const c=readHumanWorkbenchConfiguration(f.env,{isolatedBoundaries:true});assert.ok(c.enabled);return c;};
+ const disabled=read();
+ assert.equal(readWorkbenchRoleSettings('APP',workbenchRoleEnvironment(disabled,'APP')).reporterDirectory?.pinyinEnabled,undefined);
+ assert.equal(readWorkbenchWorkerSettings(workbenchRoleEnvironment(disabled,'WORKER')).reporterDirectory?.pinyinEnabled,undefined);
+ f.settings.workbenchReporterDirectory.pinyinEnabled=true;
+ const enabled=read();
+ assert.equal(readWorkbenchRoleSettings('APP',workbenchRoleEnvironment(enabled,'APP')).reporterDirectory?.pinyinEnabled,true);
+ assert.equal(readWorkbenchWorkerSettings(workbenchRoleEnvironment(enabled,'WORKER')).reporterDirectory?.pinyinEnabled,true);
+ assert.doesNotMatch(JSON.stringify(workbenchRoleEnvironment(enabled,'GATEWAY')),/pinyinEnabled/u);
+ Object.assign(f.settings.workbenchReporterDirectory,{pinyinEnabled:'true'});
+ assert.throws(read,/workbenchReporterDirectory/u);
+}));
+
 test('MRD-07 search file is optional and only the App receives its absolute path',()=>fixture(f=>{
  f.settings.workbenchReporterDirectory={rootRef:'hospital',departmentIds:['a'],searchGrantsFile:'relative.json'};
  f.env.THIRD_STAFF_INFO_SYNC_KEY='synthetic-directory-key';f.save();

@@ -7,6 +7,10 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {createReporterSuggestions,parseSuggestionRequest} from '../app/server/src/manual-reporter-suggestions.mjs';
 import type {PostgresPool} from '../app/server/src/platform/postgres-pool.mjs';
+import {createHmac} from 'node:crypto';
+import {migrateReporterSearch} from '../app/server/scripts/manual-reporter-search-migrate.mjs';
+import {initializeReporterSearch} from '../app/server/src/manual-reporter-search.mjs';
+import {createReporterDirectorySync,reporterScope} from '../app/server/src/manual-reporter-directory.mjs';
 
 interface Fixture {origin:string;cookies:string[];principals:{id:string}[]}
 
@@ -134,6 +138,168 @@ test('MRD-07 authorized name and department pages are small, revocable and bound
    await assert.rejects(lookup({q:'陈'},admin.id),{status:409});
   },{workbenchManualReportsEnabled:true});
  }finally{await rm(tmp,{recursive:true,force:true});}
+});
+
+test('MRD-08 authorized roster oracle, pinyin projection, mixed prefix ranking and stable pages',async()=>{
+  const temp=await mkdtemp(join(tmpdir(),'mrd-phonetic-'));
+  const previousKey=process.env.THIRD_STAFF_INFO_SYNC_KEY;
+  try{
+    process.env.THIRD_STAFF_INFO_SYNC_KEY='synthetic-directory-key';
+    await withWeb01Fixture(async({pool,principals,databaseUrl,databaseName}:Fixture&{
+      pool:PostgresPool;databaseUrl:string;databaseName:string;
+    })=>{
+      const migration={databaseUrl,expectedDatabase:databaseName};
+      assert.equal((await migrateReporterSearch(migration)).status,'PENDING');
+      await assert.rejects(migrateReporterSearch({...migration,mode:'apply',expectedDatabase:'another'}),/WRONG_DATABASE/);
+      const attempts=await Promise.all([1,2].map(()=>migrateReporterSearch({...migration,mode:'apply'})));
+      assert.deepEqual(attempts.map(x=>x.status).sort(),['APPLIED','NOOP_ALREADY_APPLIED']);
+      assert.equal((await migrateReporterSearch(migration)).status,'NOOP_ALREADY_APPLIED');
+      const settings={rootRef:'synthetic',departmentIds:['a'],corpId:'test',agentId:'112',validationProfile:'ISOLATED_TEST' as const};
+      const scope=reporterScope(settings,settings.corpId,settings.agentId,settings.validationProfile);
+      const actor=principals[1]?.id;assert.ok(actor);
+      const file=join(temp,'grants.json'),secret='private-synthetic-key-for-tests';
+
+      // Hand-labeled readings and grants. The oracle enumerates all spellings
+      // of this small corpus without using the production dictionary or index.
+      const fixture=(nickname:string,pronunciations:string,areas='a')=>({nickname,pronunciations,areas});
+      const corpus=[
+        fixture('An','a n'),fixture('An梅','a n mei'),fixture('安','an','ab'),fixture('安宁','an ning'),
+        fixture('昂','ang'),fixture('冉an','ran a n'),fixture('张明','zhang ming','abc'),
+        fixture('张明河','zhang ming he'),fixture('张梅','zhang mei'),fixture('章铭','zhang ming','b'),
+        fixture('单明','dan ming|shan ming','abc'),fixture('解安','jie an|xie an'),
+        fixture('仇明','chou ming|qiu ming'),fixture('曾华','ceng hua|zeng hua'),fixture('缪敏','miu min|miao min'),
+        fixture('查云','cha yun|zha yun'),fixture('乐美','le mei|yue mei'),fixture('朴明','pu ming|piao ming'),
+        fixture('区敏','qu min|ou min'),fixture('尉迟明','wei chi ming|yu chi ming'),
+        fixture('吕梅','lv mei'),fixture('𠮷尔','𠮷 er'),
+        ...Array.from({length:12},()=>fixture('张明','zhang ming')),
+        fixture('单明','dan ming|shan ming','c'),fixture('单明','dan ming|shan ming'),
+        fixture('单明','dan ming|shan ming'),fixture('张明','zhang ming'),
+      ].map((entry,i)=>({...entry,id:'p'+i,employee:'e'+i}));
+      const disabled=corpus.at(-3),reused=corpus.at(-2),denied=corpus.at(-1);
+      assert.ok(disabled&&reused&&denied);
+      const department=(id:string,name:string)=>({id,name,users:corpus.filter(p=>p.areas.includes(id)).map(p=>({
+        user_id:p.id,tuishiben_id:p.employee,nickname:p.nickname,disabled:p===disabled,
+      })),children:[]});
+      const a=department('a','心内一科'),b=department('b','儿科'),c=department('c','隐藏科室');
+      const tree=[{...a,children:[b,c]}];
+      let treeReads=0;
+      const fetchImpl:typeof fetch=async request=>{
+        const path=new URL(request instanceof Request?request.url:String(request)).pathname;
+        if(path.endsWith('/getToken'))return Response.json({result:'TRUE',data:{token:'test'}});
+        assert.equal(path,'/8024/token/getOrganizationTree');
+        treeReads++;return Response.json({result:'TRUE',data:tree});
+      };
+      const people=corpus.filter(p=>p!==denied).map(p=>({person:p.id,employee:p===reused?'old-employee':p.employee}));
+      await writeFile(file,JSON.stringify({schemaVersion:1,scope,revision:1,validUntilEpochMs:String(Date.now()+3600000),
+        grants:[{principalId:actor,departmentIds:['a','b'],people}]}));
+      const legacy=createReporterDirectorySync(pool,settings,fetchImpl);
+      const worker=createReporterDirectorySync(pool,{...settings,pinyinEnabled:true},fetchImpl);
+      const search=createReporterSuggestions({scope,file,secret,pinyinEnabled:true});
+      const literal=createReporterSuggestions({scope,file,secret});
+      const guard=()=>({sql:'TRUE',values:[]});
+      const lookup=async(raw:unknown)=>search(pool,actor,parseSuggestionRequest(raw),guard);
+      try{
+        const old=await legacy.runOnce();assert.ok(old);
+        await assert.rejects(literal(pool,actor,parseSuggestionRequest({q:'张 明 心内'}),guard),{status:400});
+        await assert.rejects(lookup({q:'zm'}),{status:503});
+        await initializeReporterSearch(pool,scope);
+        const first=await lookup({q:'zm'});assert.ok(first.next_cursor);
+        const published=async()=>(await pool.query(`SELECT xmin::text AS stamp,snapshot_version
+          FROM reporter_search.publication WHERE source_scope=$1`,[scope])).rows[0];
+        const original=await published();assert.equal(original?.snapshot_version,old);
+        await initializeReporterSearch(pool,scope);
+        assert.equal(treeReads,1);
+        assert.equal(await worker.runOnce(),old);
+        assert.deepEqual(await published(),original);
+        for(const q of ['Z','Ｚ－'," z’ ",'--','*','1','%','张\n','张'.repeat(65)]){
+          await assert.rejects(lookup({q}),{status:400});
+        }
+        const reference=(purpose:string,...parts:string[])=>createHmac('sha256',secret)
+          .update(JSON.stringify(['manual-suggestions/1',scope,actor,purpose,first.directory_version,...parts])).digest('base64url');
+        const allowed=corpus.filter(p=>p!==denied&&p!==reused&&p!==disabled);
+        const byText=(left:string,right:string)=>Buffer.compare(Buffer.from(left),Buffer.from(right));
+        const rank=(person:typeof corpus[number],term:string)=>{
+          const name=person.nickname.toLowerCase();
+          if(name===term)return 0;
+          if(name.startsWith(term))return 1;
+          let score=name.includes(term)?5:Infinity;
+          for(const reading of person.pronunciations.split('|')){
+            const parts=reading.split(' '),full=parts.join(''),initials=parts.map(p=>[...p][0]).join('');
+            if(full===term)score=Math.min(score,2);
+            if(initials===term)score=Math.min(score,3);
+            let forms=[''];
+            for(const [index,sound] of parts.entries()){
+              const choices=new Set([[...name][index],sound,[...sound][0]]);
+              forms=forms.flatMap(form=>[...choices].map(choice=>form+choice));
+            }
+            if(forms.some(form=>form.startsWith(term)))score=Math.min(score,4);
+          }
+          return score;
+        };
+        const compare=async(q:string,term:string,facet='',limit=4)=>{
+          const ranked=allowed.filter(p=>[a,b].some(d=>p.areas.includes(d.id)&&d.name.includes(facet)))
+            .map(p=>({...p,score:rank(p,term)})).filter(p=>Number.isFinite(p.score))
+            .sort((x,y)=>x.score-y.score||byText(x.nickname.toLowerCase(),y.nickname.toLowerCase())||byText(x.id,y.id));
+          const seen=new Set<string>();
+          let cursor:string|null=null;
+          for(let start=0;start<Math.max(1,ranked.length);start+=limit){
+            const page:typeof first=await lookup({q,limit,cursor});
+            const groups=new Map<string,Array<{person_ref:string;relationship_ref:string;display_name:string;ambiguous:boolean}>>();
+            for(const p of ranked.slice(start,start+limit)){
+              for(const d of [b,a]){
+                if(!p.areas.includes(d.id)||!d.name.includes(facet))continue;
+                const group=groups.get(d.name)??[];
+                group.push({person_ref:reference('person',p.id,p.employee),relationship_ref:reference('relationship',p.id,p.employee,d.id),
+                  display_name:p.nickname,ambiguous:ranked.some(other=>other.id!==p.id&&other.nickname===p.nickname&&other.areas.includes(d.id))});
+                groups.set(d.name,group);
+              }
+            }
+            assert.deepEqual(page.groups.map(g=>[g.department_name,g.people]),[...groups],q);
+            assert.equal(page.state,groups.size?'READY':'EMPTY',q);
+            assert.doesNotMatch(JSON.stringify(page),/隐藏科室|old-employee|synthetic|full_name|spelling|initials|syllables/u);
+            for(const group of page.groups)for(const row of group.people){
+              assert.ok(!seen.has(row.relationship_ref));seen.add(row.relationship_ref);
+            }
+            cursor=page.next_cursor;
+            assert.equal(Boolean(cursor),start+limit<ranked.length,q);
+          }
+        };
+        await compare('Ａｎ','an','',10); // literal, prefix, full, initials, mixed prefix, infix
+        for(const q of ['张','张明','zm','zhangming','张m河','z明h','zmi','zhangm','shanming','sm','danming','xiean',
+          'qiuming','zenghua','miaomin','zhayun','yuemei','piaoming','oumin','yuchiming','𠮷er','zzzz'])await compare(q,q);
+        for(const q of [' Ｚ M ','z-m','z·m','z’m'])await compare(q,'zm');
+        for(const q of ["ZHANG'Ming",'zhang  ming','ＺＨＡＮＧ－ＭＩＮＧ'])await compare(q,'zhangming');
+        await compare('LÜ MEI','lvmei');
+        for(const q of ['张明 心内','心内 张明'])await compare(q,'张明','心内');
+        for(const q of ['zhang ming 心内','心内 zhang ming'])await compare(q,'zhangming','心内');
+        assert.deepEqual((await lookup({q:'张明 心内'})).groups,(await lookup({q:'心内 张明'})).groups);
+        assert.equal((await lookup({q:'shanming',department:'隐藏'})).state,'EMPTY');
+        assert.equal(treeReads,2);
+
+        // A failed index write cannot publish a new roster with old keys.
+        const changed=a.users.find(u=>u.nickname==='仇明');assert.ok(changed);
+        changed.nickname='王华';
+        await pool.query("ALTER TABLE reporter_search.reading ADD CONSTRAINT fail_test CHECK(normalized<>'王华') NOT VALID");
+        await assert.rejects(migrateReporterSearch(migration),/SCHEMA_DRIFT/);
+        await assert.rejects(worker.runOnce(),/REPORTER_DIRECTORY_SYNC_FAILED/);
+        assert.deepEqual(await published(),original);
+        await compare('qiuming','qiuming');
+        await pool.query('ALTER TABLE reporter_search.reading DROP CONSTRAINT fail_test');
+        assert.notEqual(await worker.runOnce(),old);
+        assert.equal((await lookup({q:'wanghua'})).state,'READY');
+        assert.equal((await lookup({q:'qiuming'})).state,'EMPTY');
+        await assert.rejects(lookup({q:'zm',cursor:first.next_cursor}),{status:409});
+        changed.nickname='王林';
+        await legacy.runOnce();
+        assert.equal(await published(),undefined);
+        assert.equal((await literal(pool,actor,parseSuggestionRequest({q:'王林'}),guard)).state,'READY');
+      }finally{await worker.close();await legacy.close();}
+    },{workbenchManualReportsEnabled:true});
+  }finally{
+    if(previousKey===undefined)delete process.env.THIRD_STAFF_INFO_SYNC_KEY;
+    else process.env.THIRD_STAFF_INFO_SYNC_KEY=previousKey;
+    await rm(temp,{recursive:true,force:true});
+  }
 });
 
 test('authorized staff can search a bounded reporter candidate in the configured application and object scope',async()=>{

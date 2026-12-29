@@ -31,6 +31,7 @@ import {createYxxH5Runtime,mediaVideoToolsReady} from '../src/yxx-h5-runtime.mjs
 import {createReporterSyncAdmin} from '../src/manual-reporter-sync.mjs';
 import {requireReporterSyncSchema} from '../src/manual-reporter-sync-schema.mjs';
 import {createReporterDirectorySync,reporterScope} from '../src/manual-reporter-directory.mjs';
+import {initializeReporterSearch,requireReporterSearch} from '../src/manual-reporter-search.mjs';
 import {createStaffSync,staffScope} from '../src/workbench-staff-directory.mjs';
 import {createStaffAccess} from '../src/workbench-staff-access.mjs';
 import {reporterProfileVersion} from '../src/ticket-reporter-sex.mjs';
@@ -93,6 +94,7 @@ export async function main(argv=process.argv.slice(2),boundaries:WorkbenchExtern
   return runApp({publicOrigin:s.publicOrigin,externalSendEnabled:s.transportEnabled,retainSearchPlans:true,
    authenticationFactory:async({pool,publicOrigin})=>{
     if(s.reporterDirectory?.manualSyncEnabled)await requireReporterSyncSchema(pool);
+    if(s.reporterDirectory?.pinyinEnabled)await requireReporterSearch(pool);
     const staff=s.staffRoot?createStaffAccess(pool,staffScope(s.staffRoot,s.memberEntry.corpId,s.memberEntry.agentId),applicationMemberVerifier,tokenProvider,fetchImpl):null;
     const auth=createWeComWorkbenchAuthentication({pool,publicOrigin,reporterDirectoryScope,
       ...(reporterDirectoryScope&&s.reporterDirectory?.manualSyncEnabled?{reporterSyncAdmin:createReporterSyncAdmin(pool,reporterDirectoryScope)}:{}),...(staff?{staff}:{}),corpId:s.memberEntry.corpId,agentId:s.memberEntry.agentId,identityHashKey:identityHmacKey,accessTokenProvider:tokenProvider,...(applicationMemberVerifier.profileRead?{profileReader:applicationMemberVerifier.profileRead}:{}),fetchImpl});
@@ -100,7 +102,7 @@ export async function main(argv=process.argv.slice(2),boundaries:WorkbenchExtern
    },
    runtimeFactory:options=>{
     const runtime=createP2016Runtime({...options,...HUMAN_WORKBENCH_OPTIONS,
-     ...(reporterDirectoryScope&&s.reporterDirectory?.searchGrantsFile?{reporterSuggestions:{scope:reporterDirectoryScope,file:s.reporterDirectory.searchGrantsFile,secret:identityHmacKey}}:{}),
+     ...(reporterDirectoryScope&&s.reporterDirectory?.searchGrantsFile?{reporterSuggestions:{scope:reporterDirectoryScope,file:s.reporterDirectory.searchGrantsFile,secret:identityHmacKey,pinyinEnabled:s.reporterDirectory.pinyinEnabled===true}}:{}),
      workbenchManualReportDraftRecoveryEnabled:s.workbenchManualReportDraftRecoveryEnabled===true,workbenchSearchEnabled:s.workbenchSearchEnabled===true,workbenchMediaEmployeeReadEnabled:s.workbenchMediaEmployeeReadEnabled,workbenchActorAvatarsEnabled:s.workbenchActorAvatarsEnabled,workbenchRemindersEnabled:s.workbenchRemindersEnabled===true,workbenchFollowEnabled:s.workbenchFollowEnabled===true,workbenchReporterProfilesEnabled:s.workbenchReporterProfilesEnabled===true,...(s.closureNotificationUndoWindowMs!==undefined?{closureNotificationUndoWindowMs:s.closureNotificationUndoWindowMs}:{}),...(s.claimNotificationUndoWindowMs!==undefined?{claimNotificationUndoWindowMs:s.claimNotificationUndoWindowMs}:{}),...(!mapping?{yxxSelfService:null,botReporterFeedbackEnabled:false}:{}),identityHmacKey,workbenchAuthentication:options.authentication,
     flags,
     applicationMemberVerifier,h5EntryMemberVerifier:h5EntryReadEnabled?applicationMemberVerifier.h5EntryRead:null,yxxH5:{...h5Options,accessTokenProvider:tokenProvider,fetchImpl},groupNotificationTargets:s.groupNotificationTargets??[],reporterOrigin:s.reporterOrigin,reporterHmacSecret,reporterPolicy:'MEMBER_REQUIRED',reporterMemberEntry:s.memberEntry,identityMapping:mapping,appNotifications,allowedHosts,
@@ -177,6 +179,8 @@ function runHumanWorkbenchWorker(s:WorkerRoleSettings,identityHmacKey:string,rep
   await requireNotificationVocabularySchema({pool});await requireSystemClosureRestoreSchema({pool});await requireTicketTerminalAtSchema({pool});
   requireWorkbenchSchemas(await workbenchReleaseSchemaChecks(pool),'HUMAN_WORKBENCH');
   requireWorkbenchSchemas({skip_locked_claims_schema:await claimIndexesSchemaReady(pool)},'HUMAN_WORKBENCH');
+  const d=s.reporterDirectory;
+  if(d?.pinyinEnabled)await initializeReporterSearch(pool,reporterScope(d,d.corpId,d.agentId,d.validationProfile));
  },extensionFactory:({pool})=>{
   const reporters=s.reporterDirectory?createReporterDirectorySync(pool,s.reporterDirectory,fetchImpl):null;
   const staff=s.staffRoot&&s.reporterProfiles?createStaffSync(pool,staffScope(s.staffRoot,s.reporterProfiles.corpId,s.reporterProfiles.agentId),s.staffRoot,fetchImpl):null;

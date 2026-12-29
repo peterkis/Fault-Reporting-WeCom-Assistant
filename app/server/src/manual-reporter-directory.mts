@@ -7,6 +7,7 @@ import type {DirectorySnapshot} from './p2-007-staff-directory-contracts.mjs';
 import {failP2016,transactionP2016} from './p2-016-domain-contracts.mjs';
 import {claimQueued,lockReporterScope as lock,recordScheduledRun,reporterClock as wallClock,
   requireSyncAuthority,SyncAuthorityRevoked,SyncLeaseExpired,type SyncClaim} from './manual-reporter-sync.mjs';
+import {rebuildReporterSearch} from './manual-reporter-search.mjs';
 
 const digest=(value:string)=>createHash('sha256').update(value).digest('hex');
 export function reporterScope(settings:ReporterDirectorySettings,corp:string,agent:string,profile:WorkbenchReporterProfileScope['validationProfile']){
@@ -150,7 +151,7 @@ async function recordChanges(tx:PostgresTransaction,scope:string,id:string,data:
   if(update.rowCount!==1)reject();
 }
 
-async function publish(pool:PostgresPool,scope:string,rootHash:string,claim:SyncClaim,data:ReturnType<typeof project>,signal:AbortSignal,manual:boolean){
+async function publish(pool:PostgresPool,scope:string,rootHash:string,claim:SyncClaim,data:ReturnType<typeof project>,signal:AbortSignal,manual:boolean,pinyinEnabled:boolean){
   const {id}=claim;
   const {departments,members,memberships}=data;
   return transactionP2016(pool,async tx=>{
@@ -204,6 +205,12 @@ async function publish(pool:PostgresPool,scope:string,rootHash:string,claim:Sync
       ON CONFLICT(source_scope) DO UPDATE SET snapshot_version=$3,department_count=$4,member_count=$5,membership_count=$6,
       fetched_at=EXCLUDED.fetched_at,published_at=CASE WHEN current.snapshot_version=$3 THEN current.published_at ELSE EXCLUDED.fetched_at END`,
       [scope,rootHash,version,...counts]);
+    if(pinyinEnabled)await rebuildReporterSearch(tx,scope,version,members);
+    else if(previous&&previous.snapshot_version!==version&&
+      (await tx.query("SELECT 1 WHERE to_regclass('reporter_search.publication') IS NOT NULL")).rowCount){
+      // An operator can turn off the index independently. Never retain a superseded roster.
+      await tx.query('DELETE FROM reporter_search.publication WHERE source_scope=$1',[scope]);
+    }
     signal.throwIfAborted();
     await requireSyncAuthority(tx,scope,claim,'LOCK');
     const finished=await tx.query(`UPDATE directory.sync_run SET status='SUCCEEDED',completed_at=${wallClock},
@@ -235,7 +242,7 @@ export function createReporterDirectorySync(pool:PostgresPool,settings:ReporterD
     try{
       stop.signal.throwIfAborted();
       const tree=await adapter.syncOrganizationTree({source_scope:scope,root_ref:settings.rootRef,signal:stop.signal});
-      return await publish(pool,scope,rootHash,held,project(tree,disabled),stop.signal,manual);
+      return await publish(pool,scope,rootHash,held,project(tree,disabled),stop.signal,manual,settings.pinyinEnabled===true);
     }catch(error){
       await pool.query(`UPDATE directory.sync_run SET status='FAILED',completed_at=${wallClock},error_code=$3
         WHERE source_scope=$1 AND run_id=$2 AND status='RUNNING'`,[scope,held.id,

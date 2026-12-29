@@ -7,15 +7,16 @@ import {readWorkbenchJson} from './human-workbench-configuration.mjs';
 import {exactP2016,failP2016} from './p2-016-domain-contracts.mjs';
 import {WorkbenchError} from './p2-006-workbench-query.mjs';
 import {isNonProxyInstance,isTransientStorageFailure} from './platform/transient-storage-failure.mjs';
+import {compactReporterName,reporterDictionary,reporterPrefix} from './manual-reporter-search.mjs';
 
-export interface SuggestionSettings {scope:string;file:string;secret:string}
+export interface SuggestionSettings {scope:string;file:string;secret:string;pinyinEnabled?:boolean}
 type Input={terms:string[];department:string;limit:number;cursor:string|null};
 type PersonGrant={person:string;employee:string};
 type Grant={principalId:string;departmentIds:string[];people:PersonGrant[]|null};
 type Authority={expires:number;revision:number;grants:Map<string,Grant>};
 type Guard=(start:number)=>WorkbenchSessionPredicate;
-type Row={person:string;employee:string;name:string;department:string;label:string;ambiguous:boolean};
-type Result={version:string|null;last_success_at:string|null;rows:Row[]};
+type Row={person:string;employee:string;name:string;department:string;label:string;ambiguous:boolean;score:number};
+type Result={version:string|null;last_success_at:string|null;rows:Row[];ready:boolean|null};
 type Group=ManualReporterSuggestionGroup & {people:ManualReporterSuggestion[]};
 const pageBudget=16*1024, lifetime=300_000;
 const invalidCursor=():never=>failP2016('CURSOR_INVALID',409);
@@ -24,18 +25,37 @@ const unavailable=():never=>failP2016('ACTION_FAILED',503);
 function normalize(raw:unknown,max:number) {
   if(typeof raw!=='string'||!raw.isWellFormed()||raw.length>256||/[\p{Cc}\p{Cf}]/u.test(raw))failP2016();
   const value=raw.normalize('NFKC').trim().replace(/\s+/gu,' ').toLowerCase();
-  if(!value||[...value].length>max||!/^[\p{Script=Han}a-z0-9 ·'()-]+$/u.test(value))failP2016();
+  if(!value||[...value].length>max||!/^[\p{Script=Han}a-zü0-9 ·'’()-]+$/u.test(value))failP2016();
   return value;
 }
 export function parseSuggestionRequest(raw:unknown):Input {
   const value=exactP2016(raw,['q','department','limit','cursor'],['q']);
   const query=normalize(value.q,64),terms=query.split(' ');
-  if(terms.length>2||!terms.some(term=>/\p{Script=Han}|[a-z]{2}/u.test(term)))failP2016();
+  if(!validNameTerm(compactReporterName(query)))failP2016();
   const limit=value.limit===undefined?10:value.limit;
   if(typeof limit!=='number'||!Number.isInteger(limit)||limit<1||limit>10)failP2016('LIMIT_INVALID');
   const cursor=value.cursor===undefined?null:value.cursor;
   if(cursor!==null&&(typeof cursor!=='string'||cursor.length>256))failP2016('CURSOR_INVALID',409);
   return {terms,limit,cursor,department:value.department===undefined?'':normalize(value.department,64)};
+}
+
+const validNameTerm=(term:string)=>/\p{Script=Han}|[a-z]{2}/u.test(term);
+
+function queryAlternatives(terms:string[]){
+  const result:{term:string;facet:string;prefix:string;latin:boolean}[]=[];
+  function add(parts:string[],facet:string){
+    const term=compactReporterName(parts.join(''));
+    if(validNameTerm(term))result.push({term,facet,prefix:reporterPrefix(term),latin:/[a-z]/u.test(term)});
+  }
+  // Spaces between syllables belong to the name. A separate department
+  // can precede or follow it. Never lower the minimum on the name side.
+  if(terms.length===1||terms.some(part=>/[a-zü]/u.test(part)))add(terms,'');
+  if(terms.length>1){
+    add(terms.slice(1),terms[0]??'');
+    add(terms.slice(0,-1),terms.at(-1)??'');
+  }
+  if(!result.length)failP2016();
+  return result;
 }
 
 function record(value:unknown,keys:string[]):Record<string,unknown> {
@@ -103,51 +123,120 @@ function actorSql(guard:WorkbenchSessionPredicate){
         WHERE m.principal_id=p.id AND t.is_active)))`;
 }
 
-async function readPage(pool:PostgresTransaction,scope:string,grant:Grant,input:Input,offset:number,guard:Guard) {
+// One guard statement follows this read, irrespective of page width. Restrict
+// indexed candidates by the leading key, then authorize each actual department
+// and employee pair before scoring. The OFFSET 0 fences keep a fresh snapshot
+// with no planner statistics from scanning the whole index once per department.
+const indexedCandidates=`candidates AS MATERIALIZED (
+  SELECT k.person,q.term,q.facet,q.latin
+  FROM snapshot s CROSS JOIN jsonb_to_recordset($5::jsonb) q(term text,facet text,prefix text,latin boolean)
+  CROSS JOIN LATERAL (
+    SELECT person FROM reporter_search.prefix WHERE source_scope=s.source_scope AND term=q.prefix COLLATE "C" OFFSET 0
+  ) k WHERE s.ready
+),`;
+
+const indexedRelationships=`
+  JOIN candidates c ON true
+  JOIN LATERAL (
+    SELECT provider_user_id,employee_id,nickname,account_status FROM directory.member_current
+    WHERE source_scope=s.source_scope AND snapshot_version=s.snapshot_version AND provider_user_id=c.person LIMIT 1
+  ) m ON true
+  JOIN LATERAL (
+    SELECT source_scope,snapshot_version,provider_department_id FROM directory.membership_current
+    WHERE source_scope=s.source_scope AND snapshot_version=s.snapshot_version AND provider_user_id=c.person OFFSET 0
+  ) r ON true`;
+
+const literalRelationships=`
+  JOIN directory.membership_current r USING(source_scope,snapshot_version)
+  JOIN directory.member_current m USING(source_scope,snapshot_version,provider_user_id)`;
+
+// A mixed prefix consumes one Han, its full syllable or its initial at a time.
+// The last syllable may be partial. UNION deduplicates identical (position,rest)
+// states, bounded by the query length; never expand every spelling of a name.
+const indexedScores=`
+  scores AS MATERIALIZED (
+    SELECT v.*,CASE
+      WHEN k.normalized=v.term THEN 0
+      WHEN starts_with(k.normalized,v.term) THEN 1
+      WHEN k.spelling=v.term THEN 2
+      WHEN k.initials=v.term THEN 3
+      WHEN starts_with(k.spelling,v.term) OR starts_with(k.initials,v.term) THEN 4
+      WHEN v.latin AND EXISTS (
+        WITH RECURSIVE steps(i,rest) AS (
+          SELECT 1,v.term COLLATE "C"
+          UNION
+          SELECT i+1,substr(rest,char_length(part)+1)
+          FROM steps CROSS JOIN LATERAL (VALUES (substr(k.normalized,i,1)),(k.syllables[i]),(left(k.syllables[i],1))) parts(part)
+          WHERE i<=cardinality(k.syllables) AND rest<>'' AND starts_with(rest,part)
+        )
+        SELECT 1 FROM steps WHERE rest='' OR starts_with(k.syllables[i],rest)
+      ) THEN 4
+      WHEN strpos(k.normalized,v.term)>0 THEN 5
+    END AS quality
+    FROM visible v JOIN LATERAL (
+      SELECT normalized,spelling,initials,syllables FROM reporter_search.reading
+      WHERE source_scope=$1 AND person=v.person LIMIT 2
+    ) k ON true
+  ), matches AS (
+    SELECT person,employee,name,department,label,n,dep,min(quality) AS score
+    FROM scores WHERE quality IS NOT NULL GROUP BY person,employee,name,department,label,n,dep
+  )`;
+
+const literalScores=`
+  terms AS (
+    SELECT *,CASE WHEN $6::text IS NULL THEN $5::text
+      WHEN strpos(dep,$6)>0 AND strpos(n,$5)>0 THEN $5
+      WHEN strpos(dep,$5)>0 THEN $6 END AS term FROM visible
+  ), matches AS (
+    SELECT *,CASE WHEN n=term THEN 0 WHEN starts_with(n,term) THEN 1 ELSE 2 END AS score
+    FROM terms WHERE strpos(n,term)>0
+  )`;
+
+async function readPage(pool:PostgresTransaction,scope:string,grant:Grant,input:Input,offset:number,guard:Guard,indexed:boolean) {
   const session=guard(10);
-  // Only authorized relationships take part in ranking or ambiguity detection.
+  if(!indexed&&(input.terms.length>2||!input.terms.some(t=>validNameTerm(t))))failP2016();
   // A continuation overlaps the last returned relationship by one to detect
-  // changes before the page boundary, including deactivation without a new tree.
-  // Resolve the department from each relationship's unique key. Starting with
-  // all departments can rescan the whole membership index once per department
-  // immediately after the first publication, before statistics are available.
+  // deactivation without a new tree. Always use the relationship's exact key
+  // for the department lookup, including immediately after publication.
   const result=await pool.query<Result>(`WITH actor AS MATERIALIZED (${actorSql(session)}),
-    snapshot AS MATERIALIZED (SELECT s.* FROM directory.current_snapshot s,actor WHERE s.source_scope=$1),
-    visible AS (
+    snapshot AS MATERIALIZED (
+      SELECT s.*,${indexed?`EXISTS (SELECT 1 FROM reporter_search.publication p
+        WHERE p.source_scope=s.source_scope AND p.snapshot_version=s.snapshot_version
+          AND p.member_count=s.member_count AND p.dictionary=$6)`:'true'} AS ready
+      FROM directory.current_snapshot s,actor WHERE s.source_scope=$1
+    ), ${indexed?indexedCandidates:''}
+    visible AS ${indexed?'MATERIALIZED':''} (
       SELECT m.provider_user_id AS person,m.employee_id AS employee,m.nickname AS name,r.provider_department_id AS department,d.name AS label,
         lower(normalize(m.nickname,NFKC)) AS n, lower(normalize(d.name,NFKC)) AS dep
+        ${indexed?',c.term,c.latin':''}
       FROM snapshot s
-      JOIN directory.membership_current r USING(source_scope,snapshot_version)
-      JOIN directory.member_current m USING(source_scope,snapshot_version,provider_user_id)
+      ${indexed?indexedRelationships:literalRelationships}
       JOIN LATERAL (
         SELECT name FROM directory.department_current
         WHERE source_scope=r.source_scope AND snapshot_version=r.snapshot_version
           AND provider_department_id=r.provider_department_id LIMIT 1
       ) d ON true
-      LEFT JOIN jsonb_to_recordset($4::jsonb) allowed(person text,employee text)
-        ON (allowed.person,allowed.employee)=(m.provider_user_id,m.employee_id)
       WHERE r.provider_department_id=ANY($3::text[]) AND m.account_status IN ('ACTIVE','UNKNOWN')
-        AND m.nickname IS NOT NULL AND ($4::jsonb IS NULL OR allowed.person IS NOT NULL)
-    ), terms AS (
-      SELECT *,CASE WHEN $6::text IS NULL THEN $5::text
-        WHEN strpos(dep,$6)>0 AND strpos(n,$5)>0 THEN $5
-        WHEN strpos(dep,$5)>0 THEN $6 END AS term
-      FROM visible WHERE strpos(dep,$7)>0
-    ), ranked AS (
-      SELECT *,min(CASE WHEN n=term THEN 0 WHEN starts_with(n,term) THEN 1 ELSE 2 END) OVER(PARTITION BY person) AS priority,
+        AND m.nickname IS NOT NULL AND ($4::jsonb IS NULL OR $4::jsonb->>m.provider_user_id=m.employee_id)
+        AND strpos(lower(normalize(d.name,NFKC)),$7)>0
+        ${indexed?'AND strpos(lower(normalize(d.name,NFKC)),c.facet)>0':''}
+    ), ${indexed?indexedScores:literalScores}, ranked AS (
+      SELECT *,min(score) OVER(PARTITION BY person) AS priority,
         min(person) OVER(PARTITION BY dep,n)<>max(person) OVER(PARTITION BY dep,n) AS ambiguous
-      FROM terms WHERE strpos(n,term)>0
+      FROM matches
     ), page AS (
-      SELECT person,employee,name,department,label,ambiguous FROM ranked
+      SELECT person,employee,name,department,label,ambiguous,score FROM ranked
       ORDER BY priority,n COLLATE "C",person COLLATE "C",dep COLLATE "C",department COLLATE "C"
       LIMIT $9 OFFSET $8
     )
-    SELECT s.snapshot_version AS version,to_char(s.fetched_at,'YYYY-MM-DD HH24:MI:SS') AS last_success_at,
+    SELECT s.snapshot_version AS version,to_char(s.fetched_at,'YYYY-MM-DD HH24:MI:SS') AS last_success_at,s.ready,
       COALESCE((SELECT json_agg(row_to_json(page)) FROM page),'[]'::json) AS rows
     FROM actor LEFT JOIN snapshot s ON true`,
-    [scope,grant.principalId,grant.departmentIds,grant.people?JSON.stringify(grant.people):null,
-     input.terms[0],input.terms[1]??null,input.department,Math.max(0,offset-1),100,...session.values]);
+    [scope,grant.principalId,grant.departmentIds,grant.people?JSON.stringify(Object.fromEntries(grant.people.map(p=>[p.person,p.employee]))):null,
+     indexed?JSON.stringify(queryAlternatives(input.terms)):input.terms[0],indexed?reporterDictionary:input.terms[1]??null,
+     input.department,Math.max(0,offset-1),100,...session.values]);
   if(!result.rows[0])failP2016('FORBIDDEN',403);
+  if(result.rows[0].ready===false)return unavailable();
   return result.rows[0];
 }
 
@@ -182,7 +271,8 @@ export function createReporterSuggestions(settings:SuggestionSettings) {
       const sign=(...parts:unknown[])=>createHmac('sha256',secret)
         .update(JSON.stringify(['manual-suggestions/1',scope,actor,...parts])).digest('base64url');
       const grantId=sign('grant',access);
-      const queryId=sign('query',grantId,request.terms,request.department,request.limit);
+      const indexed=settings.pinyinEnabled===true;
+      const queryId=sign('query',grantId,request.terms,request.department,request.limit,...(indexed?[reporterDictionary]:[]));
       let offset=0, expires=Math.min(access.expires,Date.now()+lifetime),previous:string|undefined,version:string|undefined;
       if(request.cursor!==null) {
         const match=/^([1-9]\d{0,4})\.(\d{13})\.([\w-]{43})\.([\w-]{43})\.([\w-]{43})$/u.exec(request.cursor);
@@ -192,7 +282,7 @@ export function createReporterSuggestions(settings:SuggestionSettings) {
         if(offset>40000||expires<=Date.now()||expires>Date.now()+lifetime||
           !timingSafeEqual(Buffer.from(expected),Buffer.from(match[5])))return invalidCursor();
       }
-      const page=await readPage(pool,scope,access.grant,request,offset,guard);
+      const page=await readPage(pool,scope,access.grant,request,offset,guard,indexed);
       const currentVersion=page.version?sign('snapshot',grantId,page.version):null;
       if(version&&version!==currentVersion)return invalidCursor();
       const reference=(row:Row)=>sign('relationship',currentVersion,row.person,row.employee,row.department);
@@ -202,6 +292,7 @@ export function createReporterSuggestions(settings:SuggestionSettings) {
         if(!anchor||reference(anchor)!==previous||!rows.length)return invalidCursor();
       }
       const groups=new Map<string,Group>(),seen=new Set<string>(),emitted:Row[]=[];
+      const scores=new Map<ManualReporterSuggestion,number>();
       const state:ManualReporterSuggestionPage['state']=!page.version?'NOT_READY':rows.length?'READY':'EMPTY';
       const response={schema_version:1 as const,state,
         directory_version:currentVersion,last_success_at:page.last_success_at,groups:[] as Group[],next_cursor:null as string|null};
@@ -212,8 +303,10 @@ export function createReporterSuggestions(settings:SuggestionSettings) {
         if(!row.name.trim()||!row.label.trim()||/[\p{Cc}\p{Cf}<>]/u.test(row.name+row.label))return unavailable();
         const existing=groups.get(row.department);
         const group:Group=existing??{department_ref:sign('department',currentVersion,row.department),department_name:row.label,people:[]};
-        group.people.push({person_ref:sign('person',currentVersion,row.person,row.employee),relationship_ref:reference(row),
-          display_name:row.name,ambiguous:row.ambiguous});
+        const suggestion={person_ref:sign('person',currentVersion,row.person,row.employee),relationship_ref:reference(row),
+          display_name:row.name,ambiguous:row.ambiguous};
+        scores.set(suggestion,row.score);
+        group.people.push(suggestion);
         if(!existing){groups.set(row.department,group);response.groups.push(group);}
         // Reserve a maximum-length cursor even for an unusually wide single person.
         if(Buffer.byteLength(JSON.stringify(response))+208>pageBudget){
@@ -223,6 +316,11 @@ export function createReporterSuggestions(settings:SuggestionSettings) {
         }
         seen.add(row.person);emitted.push(row);
       }
+      // A person may match different terms in two departments. Keep the stable
+      // SQL cursor order separate from the score of each displayed relationship.
+      const score=(item?:ManualReporterSuggestion)=>item?scores.get(item)??Infinity:Infinity;
+      for(const group of response.groups)group.people.sort((a,b)=>score(a)-score(b));
+      response.groups.sort((a,b)=>score(a.people[0])-score(b.people[0]));
       if(emitted.length<rows.length) {
         const last=emitted.at(-1);
         if(!last)return unavailable();
