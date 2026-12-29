@@ -1,12 +1,22 @@
 import {randomUUID} from 'node:crypto';
 import {yxxTab} from './helpers/p2-g2-yixiaoxiu-browser.mjs';
-import {test} from 'node:test';
+import {test,before,after} from 'node:test';
 import assert from 'node:assert/strict';
 import type {PostgresPool} from '../app/server/src/platform/postgres-pool.mjs';
-import {withWeb01Fixture} from './helpers/web01-workbench-fixture.mjs';
+import {withWeb01Fixture as isolatedWeb01,createWeb01SchemaTemplate} from './helpers/web01-workbench-fixture.mjs';
+import {assertNoP2015Residual} from './helpers/p2-015-postgres-harness.mjs';
 import {launchSystemBrowser,closeBrowserTestResources} from './helpers/p2-006-browser-harness.mjs';
 import {clickWorkbenchControl} from './helpers/heroui-workbench-controls.mjs';
 import {withScene} from './helpers/card37a-optimistic-fixture.mjs';
+let template:Awaited<ReturnType<typeof createWeb01SchemaTemplate>>|undefined;
+before(async()=>{template=await createWeb01SchemaTemplate();});
+after(async()=>{
+  await template?.close();
+  await assertNoP2015Residual({databaseUrl:process.env.PILOT_DATABASE_URL});
+});
+function withWeb01Fixture(run:(fixture:Fixture)=>Promise<void>,options:Parameters<typeof isolatedWeb01>[1]){
+  return isolatedWeb01(run,options,template);
+}
 type Browser=NonNullable<Awaited<ReturnType<typeof launchSystemBrowser>>>;
 interface Fixture {origin:string;pool:PostgresPool;principals:{id:string}[];certificateSpki:string;browserCookies:{name:string;value:string;url:string}[]}
 function object(value:unknown):Record<string,unknown>{assert.ok(value!==null&&typeof value==='object'&&!Array.isArray(value));return value as Record<string,unknown>;}

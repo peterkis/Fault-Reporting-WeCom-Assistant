@@ -1,3 +1,8 @@
+import {before,after} from 'node:test';
+import {createP2015SchemaTemplate,assertNoP2015Residual} from './p2-015-postgres-harness.mjs';
+import {applyThrough031} from './p2-012-postgres-harness.mjs';
+import {migrationConnection} from '../../app/server/scripts/migration-database.mjs';
+import {createPostgresPool} from '../../app/server/src/platform/postgres-pool.mjs';
 import {migrateTicketReporterProfiles} from '../../app/server/scripts/ticket-reporter-profiles-migrate.mjs';
 import {randomUUID} from 'node:crypto';
 import {withWeb01Fixture} from './web01-workbench-fixture.mjs';
@@ -32,7 +37,7 @@ export async function appendT22LiveItem(pool:PostgresPool,sessionId:string,text:
   }catch(error){try{await transaction.query('ROLLBACK');}catch{/* preserve the arrangement failure */}throw error;}
   finally{transaction.release();}
 }
-export async function withT22Fixture(run:(fixture:T22Fixture)=>Promise<void>,{observeRuntimePool,enabled=true,follow=false,inbox=false,realtime=false,personalRead=false,recovery=true,dropResponses=false,bootstrapRoleRace=false,search=false,selfServiceSchema=false,reporterProfiles=false}:{reporterProfiles?:boolean;observeRuntimePool?:(pool:PostgresPool)=>PostgresPool;follow?:boolean;selfServiceSchema?:boolean;search?:boolean;enabled?:boolean;inbox?:boolean;realtime?:boolean;personalRead?:boolean;recovery?:boolean;dropResponses?:boolean;bootstrapRoleRace?:boolean}={}){
+export async function withT22Fixture(run:(fixture:T22Fixture)=>Promise<void>,{observeRuntimePool,enabled=true,follow=false,inbox=false,realtime=false,personalRead=false,recovery=true,dropResponses=false,bootstrapRoleRace=false,search=false,selfServiceSchema=false,reporterProfiles=false}:{reporterProfiles?:boolean;observeRuntimePool?:(pool:PostgresPool)=>PostgresPool;follow?:boolean;selfServiceSchema?:boolean;search?:boolean;enabled?:boolean;inbox?:boolean;realtime?:boolean;personalRead?:boolean;recovery?:boolean;dropResponses?:boolean;bootstrapRoleRace?:boolean}={},baseTemplate?:Parameters<typeof withWeb01Fixture>[3]){
   await withWeb01Fixture(async(f:Base)=>{
     await f.runtime.stop();const sessions:T22Session[]=[];
     const identity=buildConversationThreadIdentity({provider:'WECOM_AIBOT',botId:'t22-synthetic-bot',chatType:'group',chatId:'t22-private-group-id',senderUserId:'t22-reporter-a'});
@@ -69,6 +74,26 @@ export async function withT22Fixture(run:(fixture:T22Fixture)=>Promise<void>,{ob
   },{workbenchFollowEnabled:follow,partialSchemaOnly:true,beforeClosureMigration:async({databaseUrl}:{databaseUrl:string})=>{const input={databaseUrl,mode:'apply' as const};if(personalRead){await migrateP2012(input);await migrateYxxSelfService(input);await migrateWorkbenchManualReports(input);await migrateWorkbenchPersonalRead(input);}
     // ADR-0058: schemas a test needs are applied here, before 072 rewrites the closure vocabulary; applying them afterwards fails the
     // P2-016 catalog check (P2_016_SCHEMA_DRIFT).
-    else if(selfServiceSchema){await migrateP2012(input);await migrateYxxSelfService(input);}}});
+    else if(selfServiceSchema){await migrateP2012(input);await migrateYxxSelfService(input);}}},undefined,baseTemplate);
 }
 
+
+// Inbox suites use the partial schema. Clone only their common, empty 031
+// baseline and apply the requested role/closure/profile migrations per case.
+export function createInboxFixtureSuite(){
+  let base:Awaited<ReturnType<typeof createP2015SchemaTemplate>>|undefined;
+  before(async()=>{
+    base=await createP2015SchemaTemplate(process.env.PILOT_DATABASE_URL,async(databaseUrl:string)=>{
+      const pool=createPostgresPool({...migrationConnection(databaseUrl),max:1});
+      try{await applyThrough031({pool,databaseUrl});}finally{await pool.end();}
+    });
+  });
+  after(async()=>{
+    await base?.close();
+    await assertNoP2015Residual({databaseUrl:process.env.PILOT_DATABASE_URL});
+  });
+  return (run:Parameters<typeof withT22Fixture>[0],options?:Parameters<typeof withT22Fixture>[1])=>{
+    if(!base)throw Error('INBOX_SCHEMA_TEMPLATE_REQUIRED');
+    return withT22Fixture(run,options,{through:31,clone:base.clone});
+  };
+}

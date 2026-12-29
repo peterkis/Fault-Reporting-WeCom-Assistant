@@ -191,10 +191,14 @@ export async function createWeb01SchemaTemplate(){
   return createP2015SchemaTemplate(process.env.PILOT_DATABASE_URL,applyFullSchemaThrough078);
 }
 export async function withWeb01Fixture(run,{beforeClosureMigration=/** @type {((context:{pool:import('../../app/server/src/platform/postgres-pool.mjs').PostgresPool,databaseUrl:string})=>Promise<void>)|null} */(null),partialSchemaOnly=false,precisionV212=false,syntheticServiceCodes=false,serviceCatalog=/** @type {import('../../app/server/src/p2-007-service-catalog.mjs').ServiceCatalog | null | undefined} */(undefined),workbenchBoardActionsEnabled=false,workbenchSupplementFollowUpEnabled=false,failFollowBootstrapAfterCommit=false,workbenchAssignmentHistoryEnabled=false,workbenchFollowEnabled=false,workbenchSearchEnabled=false,workbenchRealtimeEnabled=false,workbenchActivityEnabled=false,presencePeerSessions=false,workbenchManualReportsEnabled=false,workbenchReporterCandidatesEnabled=false,manualReporterDirectory=/** @type {import('../../contracts/workbench_reporter_candidates_contracts.js').ManualReporterDirectoryOptions | null} */(null),manualProjection=false,chronologicalTicketEvents=false,ticketTakeoverEnabled=false,ticketAssignmentEnabled=false,ticketConversationSelfHandlingEnabled=false,workbenchManualReviewEnabled=false,workbenchReviewResolveAndStartEnabled=false,malformedReviewSuccess=false,malformedReviewDenial=false,installTicketSelfHandlingSchema=true,ticketSelfHandlingWebSource=true,ticketSelfHandlingEnabled=false,dropSelfHandlingResponses=false,malformedSelfHandlingSuccess=false,malformedSelfHandlingDenial=false,workbenchMediaEmployeeReadEnabled=false,workbenchAttachmentsEnabled=false,attachmentStore=/** @type {import('../../contracts/workbench_attachment_contracts.js').AttachmentStore | null} */(null),sourceGroupDirectoryEnabled=false,workbenchInternalNotesEnabled=false,workbenchDraftRecoveryEnabled=false,workbenchManualReportDraftRecoveryEnabled=/** @type {boolean|undefined} */(undefined),realWorkbenchAuthentication=false,workbenchIdleTtlMs=/** @type {number|undefined} */(undefined),workbenchLoginCodes=/** @type {readonly string[]} */([]),namePrefix=/** @type {string|undefined} */(undefined),profileReader=/** @type {import('../../app/server/src/wecom-application-member.mjs').ApplicationMemberVerifier|undefined} */(undefined),dropInternalNoteResponses=false,malformedInternalNoteSuccess=false,malformedInternalNoteDenial=false}={},
-  schemaTemplate=/** @type {Awaited<ReturnType<typeof createWeb01SchemaTemplate>> | undefined} */(undefined)){
+  schemaTemplate=/** @type {Awaited<ReturnType<typeof createWeb01SchemaTemplate>> | undefined} */(undefined),
+  baseTemplate=/** @type {{through:31,clone:Awaited<ReturnType<typeof createWeb01SchemaTemplate>>['clone']} | undefined} */(undefined)){
   assert.ok(!manualProjection||!realWorkbenchAuthentication,'manual projection uses only the synthetic API fixture');
   const fullSchema=installTicketSelfHandlingSchema&&!partialSchemaOnly;
-  const clone=fullSchema&&!beforeClosureMigration?schemaTemplate?.clone:undefined;
+  // The partial path still runs every scenario-specific migration, including
+  // the beforeClosureMigration callback. Its template stops at exactly 031.
+  const clone=fullSchema?(!beforeClosureMigration?schemaTemplate?.clone:undefined)
+    :(baseTemplate?.through===31?baseTemplate.clone:undefined);
   const isolated=clone??withP2016IsolatedDatabase;
   return isolated({databaseUrl:process.env.PILOT_DATABASE_URL,purpose:'web01',namePrefix,run:async context=>{
     const {pool,databaseUrl}=context;
@@ -202,7 +206,7 @@ export async function withWeb01Fixture(run,{beforeClosureMigration=/** @type {((
     if(fullSchema){
       if(!clone)await applyFullSchemaThrough078(databaseUrl,beforeClosureMigration?{beforeClosureMigration:()=>beforeClosureMigration({pool,databaseUrl})}:{});
     }else{
-      await applyThrough030(context);await migrateP2016({databaseUrl});
+      if(!clone){await applyThrough030(context);await migrateP2016({databaseUrl});}
       if(handlingSchema||workbenchManualReportsEnabled||workbenchFollowEnabled){await migrateP2012({databaseUrl});await migrateYxxSelfService({databaseUrl});}
       if(handlingSchema&&installTicketSelfHandlingSchema)await migrateTicketSelfHandling({databaseUrl,mode:'apply'});
       if(workbenchManualReportsEnabled||workbenchFollowEnabled)await migrateWorkbenchManualReports({databaseUrl,mode:'apply'});

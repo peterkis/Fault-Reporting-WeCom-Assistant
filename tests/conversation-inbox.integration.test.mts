@@ -10,7 +10,7 @@ import {IncomingMessage} from 'node:http';
 import {Socket} from 'node:net';
 import {writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import {withT22Fixture} from './helpers/wbint-t22-fixture.mjs';
+import {createInboxFixtureSuite} from './helpers/wbint-t22-fixture.mjs';
 import {seedInboxEvidence,addInboxSession,attachInboxJourney,conversationPost,freshCommand,inboxControlAt,INBOX_IDENTITY_KEY} from './helpers/conversation-inbox-fixture.mjs';
 import {appendT22LiveItem} from './helpers/wbint-t22-fixture.mjs';
 import {assertP2016Schema} from './helpers/p2-016-schema-assert.mjs';
@@ -20,6 +20,8 @@ import {createPilotWorkbenchAuthorizationAdapter} from '../app/server/src/p2-006
 import type {PostgresPool,PostgresPoolClient} from '../app/server/src/platform/postgres-pool.mjs';
 import type {ConversationInboxPage,ConversationInboxSummary,ConversationRelatedPage,ConversationChatEntry,ConversationChatDeliveryPage,ConversationChatItemPage} from '../contracts/workbench_conversation_inbox_contracts.js';
 import type {ConversationMessageResult} from '../contracts/workbench_conversation_workspace_contracts.js';
+
+const withT22Fixture=createInboxFixtureSuite();
 
 test('card23 fixture keeps partial Intake invisible to its own live coordinator',async()=>{
  await withT22Fixture(async f=>{

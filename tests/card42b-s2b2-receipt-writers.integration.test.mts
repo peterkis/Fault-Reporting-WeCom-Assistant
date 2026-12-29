@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:net';
-import { test } from 'node:test';
+import { after, before, test } from 'node:test';
 import type { AddressInfo } from 'node:net';
 import type { PostgresPool, PostgresPoolClient, PostgresTransaction } from '../app/server/src/platform/postgres-pool.mjs';
 import { createPostgresPool } from '../app/server/src/platform/postgres-pool.mjs';
@@ -59,10 +59,10 @@ import type { ManualReporterDirectoryOptions, VerifiedManualReportCommand } from
 import type { WorkbenchFollowCommand } from '../contracts/workbench_item_follow_contracts.js';
 import type { IncidentOwnerTransferHostOptions } from '../contracts/workbench_incident_owner_transfer_contracts.js';
 import type { P2012RuntimeOptions } from '../app/server/src/p2-012-workbench-assembly.mjs';
-import { withP2015IsolatedDatabase, applyThrough022 } from './helpers/p2-015-postgres-harness.mjs';
+import { assertNoP2015Residual, withP2015IsolatedDatabase, applyThrough022 } from './helpers/p2-015-postgres-harness.mjs';
 import { applyThrough031, fixtureP2012 } from './helpers/p2-012-postgres-harness.mjs';
 import { ensureCompletionDismissal } from './helpers/completion-dismissal.mjs';
-import { withWeb01Fixture } from './helpers/web01-workbench-fixture.mjs';
+import { createWeb01SchemaTemplate, withWeb01Fixture } from './helpers/web01-workbench-fixture.mjs';
 import { observeBlockedQuery } from './helpers/card42b-parent-prelock-timeout.mjs';
 import { observeWorkbenchRequest } from './helpers/card42a-sql-observer.mjs';
 import { createT18Directory, applyT18ForwardCheck } from './helpers/t18-verified-fixture.mjs';
@@ -93,6 +93,15 @@ function asString(value: unknown): string {
   return value as string;
 }
 
+// Only migrations are shared. Each receipt race still owns its own fresh
+// database, runtime, locks and clock, under the original scenario deadline.
+let schemaTemplate: Awaited<ReturnType<typeof createWeb01SchemaTemplate>> | undefined;
+before(async () => { schemaTemplate = await createWeb01SchemaTemplate(); });
+after(async () => {
+  await schemaTemplate?.close();
+  await assertNoP2015Residual({ databaseUrl: process.env.PILOT_DATABASE_URL });
+});
+
 async function withS2b2Web01Fixture<T>(
   run: (fixture: Web01FixtureShape) => Promise<T>,
   options: Parameters<typeof withWeb01Fixture>[1] = {},
@@ -100,7 +109,7 @@ async function withS2b2Web01Fixture<T>(
   const previousPrefix = process.env.TICKET_TEST_DB_PREFIX;
   process.env.TICKET_TEST_DB_PREFIX = DB_PREFIX;
   try {
-    return await withWeb01Fixture(run, options);
+    return await withWeb01Fixture(run, options, schemaTemplate);
   } finally {
     if (previousPrefix === undefined) delete process.env.TICKET_TEST_DB_PREFIX;
     else process.env.TICKET_TEST_DB_PREFIX = previousPrefix;

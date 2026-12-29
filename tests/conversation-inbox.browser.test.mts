@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
-import {withT22Fixture,appendT22LiveItem} from './helpers/wbint-t22-fixture.mjs';
+import {createInboxFixtureSuite,appendT22LiveItem} from './helpers/wbint-t22-fixture.mjs';
 import type {T22Fixture} from './helpers/wbint-t22-fixture.mjs';
 import {seedInboxEvidence,conversationPost,freshCommand,addInboxSession,attachInboxJourney,seedCard25bConversation,seedCard26Conversation} from './helpers/conversation-inbox-fixture.mjs';
 import {TopicCursorDiagnostics} from './helpers/topic-cursor-diagnostics.mjs';
@@ -78,6 +78,8 @@ async function verifyCard26Presentation(f:T22Fixture,active:Browser){
   }catch(error){await writeFile(join(directory,'failure.png'),Buffer.from(await active.screenshot(),'base64'));await writeFile(join(directory,'failure.json'),JSON.stringify({state:await active.evaluate('({text:document.body.innerText,url:location.href})'),headerSamples,samples,shots}));console.log('CARD26_INBOX_DIAGNOSTICS '+directory);throw error;}
   finally{f.runtime.server.off('request',observe);await active.command('Emulation.setDeviceMetricsOverride',{width:1440,height:1080,deviceScaleFactor:1,mobile:false});}
 }
+
+const withT22Fixture=createInboxFixtureSuite();
 
 test('B1–B5 global counts, waiting heat and banners survive filters and share real SSE refresh',async()=>withT22Fixture(async f=>{
   const data=await seedCard25bConversation(f),directory=await mkdtemp(join(tmpdir(),'card25b-')),shots:Record<string,unknown>[]=[],requests:{path:string;query:string;method:string}[]=[];
