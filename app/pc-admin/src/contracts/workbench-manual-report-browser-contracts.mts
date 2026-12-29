@@ -8,7 +8,7 @@ export class ManualReportContractError extends Error{}
 export const MANUAL_REPORT_DRAFT_ID='00000000-0000-4000-8000-000000000072';
 export interface ManualReportInput {source:'PHONE'|'ON_SITE';name:string;contact:string;department:string;description:string;location:string;unknown:boolean}
 export const emptyManualReportInput=():ManualReportInput=>({source:'PHONE',name:'',contact:'',department:'',description:'',location:'',unknown:false});
-export const hasManualReportInput=(v:ManualReportInput)=>Boolean(v.name||v.contact||v.department||v.description||v.location||v.unknown||v.source!=='PHONE');
+export const hasManualReportInput=(v:ManualReportInput)=>Boolean(v.name.trim()||v.contact.trim()||v.department.trim()||v.description.trim()||v.location.trim()||v.unknown||v.source!=='PHONE');
 function bad():never{throw new ManualReportContractError('MANUAL_REPORT_CONTRACT_INVALID');}
 function exact(value:unknown,keys:readonly string[]):Record<string,unknown>{if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length!==keys.length||keys.some(key=>!Object.hasOwn(value,key)))bad();return value as Record<string,unknown>;}
 function text(value:unknown,max:number,min=0,multiline=false):string{if(typeof value!=='string'||Array.from(value).length>max||Array.from(value).length<min||/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(value)||!multiline&&/[\r\n\t]/u.test(value))bad();return value;}

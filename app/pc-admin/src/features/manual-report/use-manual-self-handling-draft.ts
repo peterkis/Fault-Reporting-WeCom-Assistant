@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useRef,useState,useMemo} from 'react';
 import {useQueryClient} from '@tanstack/react-query';
 import {api,ApiError,captureWorkbenchRead} from '../../api/client';
 import type {Principal} from '../../api/client';
@@ -6,15 +6,15 @@ import {clearSessionAuthorization} from '../../app/authorization';
 import {useAuthorizedDraft} from '../drafts/use-note-draft';
 import {DraftError,purgeDrafts,matchesDraft,subscribeDrafts} from '../drafts/encrypted-drafts';
 import type {DraftInvalidation} from '../drafts/encrypted-drafts';
-import {MANUAL_REPORT_DRAFT_ID,emptyManualReportInput,hasManualReportInput} from '../../contracts/workbench-manual-report-browser-contracts.mjs';
+import {emptyManualReportInput,hasManualReportInput} from '../../contracts/workbench-manual-report-browser-contracts.mjs';
 import type {ManualReportInput} from '../../contracts/workbench-manual-report-browser-contracts.mjs';
 import {MANUAL_SELF_HANDLING_PURPOSE,encodeManualSelfHandlingDraft,decodeManualSelfHandlingDraft} from '../../contracts/workbench-manual-self-handling-browser-contracts.mjs';
 import type {ManualReportSelfHandlingCommand,ManualSelfHandlingCopy} from '../../contracts/workbench-manual-self-handling-browser-contracts.mjs';
 import {manualSelfHandlingApi} from './self-handling-client';
 import {leftManualReport} from './use-manual-report-draft';
 export const manualSelfHandlingContextKey=(principal:string)=>['manual-report-self-handling-context',principal] as const;
-export function useManualSelfHandlingDraft({principal,value,team,pending,onRestore,onOperation,onSensitiveClear}:{principal:Principal;value:ManualReportInput;team:string;pending:ManualReportSelfHandlingCommand|null;onRestore:(copy:ManualSelfHandlingCopy)=>void;onOperation:(id:string)=>void;onSensitiveClear:(settled?:boolean)=>void}){
-  const client=useQueryClient(),scope={principal:principal.principal_id,kind:'intake' as const,id:MANUAL_REPORT_DRAFT_ID,purpose:MANUAL_SELF_HANDLING_PURPOSE};
+export function useManualSelfHandlingDraft({principal,draftId,value,team,pending,onRestore,onOperation,onSensitiveClear}:{principal:Principal;draftId:string;value:ManualReportInput;team:string;pending:ManualReportSelfHandlingCommand|null;onRestore:(copy:ManualSelfHandlingCopy)=>void;onOperation:(id:string)=>void;onSensitiveClear:(settled?:boolean)=>void}){
+  const client=useQueryClient(),scope={principal:principal.principal_id,kind:'intake' as const,id:draftId,purpose:MANUAL_SELF_HANDLING_PURPOSE};
   const [restoring,setRestoring]=useState(principal.manual_report_draft_recovery_enabled),[unavailable,setUnavailable]=useState(false),request=useRef<AbortController|null>(null),epoch=useRef(0),revoked=useRef(false),validating=useRef(false);
   const clearing=useRef<DraftInvalidation['reason']|null>(null);
   useEffect(()=>{
@@ -24,9 +24,10 @@ export function useManualSelfHandlingDraft({principal,value,team,pending,onResto
   useEffect(()=>{if(hasManualReportInput(value)||team)revoked.current=false;},[value,team]);
   const revoke=async()=>{if(revoked.current)return;revoked.current=true;epoch.current++;request.current?.abort();request.current=null;validating.current=false;setRestoring(false);onSensitiveClear();
     try{await purgeDrafts({...scope,reason:'revoked'},{preserveOperations:true});}catch(error){revoked.current=false;setUnavailable(true);throw error;}};
+  const input=useMemo(()=>({input:value,team}),[value,team]);
   const draft=useAuthorizedDraft<{input:ManualReportInput;team:string},ManualReportSelfHandlingCommand>({
-    scope,enabled:principal.manual_report_draft_recovery_enabled&&principal.manual_reports_enabled&&principal.ticket_self_handling_enabled,saveOnUnmount:leftManualReport,
-    value:{input:value,team},pending,emptyValue:{input:emptyManualReportInput(),team:''},hasInput:copy=>hasManualReportInput(copy.input)||Boolean(copy.team),
+    scope,enabled:principal.manual_report_draft_recovery_enabled&&principal.manual_reports_enabled&&principal.ticket_self_handling_enabled,removeWhenBlank:true,saveOnUnmount:()=>leftManualReport(draftId),
+    value:input,pending,emptyValue:{input:emptyManualReportInput(),team:''},hasInput:copy=>hasManualReportInput(copy.input)||Boolean(copy.team),
     serialise:copy=>encodeManualSelfHandlingDraft({value:copy.value.input,team:copy.value.team,pending:copy.pending}),
     decode:text=>{try{const copy=decodeManualSelfHandlingDraft(text);return {value:{input:copy.value,team:copy.team},pending:copy.pending};}catch{throw new DraftError('DRAFT_CORRUPT');}},commandId:command=>command.client_command_id,
     authorize:async(signal,copy)=>{

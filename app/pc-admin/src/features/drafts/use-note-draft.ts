@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {useQueryClient} from '@tanstack/react-query';
 import {api,ApiError} from '../../api/client';
 import type {P2016InternalNoteCommand,Principal} from '../../api/client';
-import {DraftError,canRebaseDraft,claimDraftReplay,draftScopeKey,matchesDraft,openDraft,rebaseDraft,refreshEmptyDraft,releaseUnsentOperation,removeOwnedSensitiveDraft,removeSensitiveDraft,saveDraft,settleDraft,subscribeDrafts} from './encrypted-drafts';
+import {clearBlankManualDraft,DraftError,canRebaseDraft,claimDraftReplay,draftScopeKey,matchesDraft,openDraft,rebaseDraft,refreshEmptyDraft,releaseUnsentOperation,removeOwnedSensitiveDraft,removeSensitiveDraft,saveDraft,settleDraft,subscribeDrafts} from './encrypted-drafts';
 import type {DraftHandle,DraftScope} from './encrypted-drafts';
 import {clearSessionAuthorization,clearTicketAuthorization} from '../../app/authorization';
 
@@ -30,6 +30,7 @@ function decodeNote(text:string):NoteDraft{
  */
 function failureMessage(error:unknown,phase:'save'|'restore'='save'):string{
   const reason=error instanceof DraftError?error.message:'';
+  if(reason==='DRAFT_MANUAL_FULL')return '已有五份新报修草稿，当前输入未保存。请先处理已有草稿。';
   if(reason==='DRAFT_FULL')return '恢复不可用：当前浏览器已达到20份草稿上限；当前输入未保存，请先处理已有草稿。';
   if(reason==='DRAFT_OPERATION_FULL')return '恢复不可用：已达到20个未核对操作上限；不能清除它们来提交新操作，请先核对已有操作。';
   if(reason==='DRAFT_TOO_LARGE')return '内容过长：草稿无法保存，本次没有提交。请删减后再提交。';
@@ -40,6 +41,7 @@ function failureMessage(error:unknown,phase:'save'|'restore'='save'):string{
 export interface AuthorizedDraftValue<T,C> {value:T;pending:C|null}
 export interface AuthorizedDraftOptions<T,C> {
   saveOnUnmount?:()=>boolean;
+  removeWhenBlank?:boolean;
   scope:DraftScope;enabled:boolean;writeEnabled?:boolean;refreshBlankAfterPurposeRemoval?:boolean;revalidateRetained?:boolean;value:T;pending:C|null;emptyValue:T;
   hasInput:(value:T)=>boolean;serialise:(value:AuthorizedDraftValue<T,C>)=>string;
   decode:(text:string)=>AuthorizedDraftValue<T,C>;commandId:(command:C)=>string;
@@ -48,10 +50,18 @@ export interface AuthorizedDraftOptions<T,C> {
 }
 // Never hold navigation for storage. Only a new editor for this scope waits for the last write.
 const departingSaves=new Map<string,Promise<void>>();
+export function departingManualDraft(principal:string):DraftScope|undefined{
+  for(const key of [...departingSaves.keys()].reverse()){
+    const [owner,kind,id,purpose]=JSON.parse(key) as string[];
+    if(owner===principal&&kind==='intake'&&id&&(purpose==='manual-report'||purpose==='manual-report-self-handling'))return {principal,kind,id,purpose};
+  }
+  return undefined;
+}
 function finishDraftSave(key:string,target:DraftHandle,queue:Promise<void>,unsaved:string|null){
   const task=queue.catch(()=>{}).then(async()=>{
     // Keep the original handle's revision and epoch. Never rebase after unmount.
-    if(unsaved!==null&&!target.operation)await saveDraft(target,unsaved);
+    if(unsaved===''&&!target.operation)await clearBlankManualDraft(target);
+    else if(unsaved!==null&&!target.operation)await saveDraft(target,unsaved);
   }).catch(()=>{
     // A changed revision, revocation or unavailable storage leaves the last valid copy intact.
   }).finally(()=>{if(departingSaves.get(key)===task)departingSaves.delete(key);});
@@ -116,6 +126,11 @@ export function useAuthorizedDraft<T,C>(options:AuthorizedDraftOptions<T,C>){
       if(generation.current!==token||!handle.current)throw new DraftError('DRAFT_CHANGED');
       if(!protocol.current.enabled||protocol.current.writeEnabled===false)throw new DraftError('DRAFT_DISABLED');
       const target=handle.current,saveOptions:{commandId?:string;prepared?:boolean;preparedText?:string;claimPrepared?:boolean}=operation??(value.pending?{commandId:protocol.current.commandId(value.pending)}:{});
+      if(protocol.current.removeWhenBlank&&!value.pending&&!hasInput(value.value)){
+        await clearBlankManualDraft(target);
+        if(generation.current===token){lastSaved.current='';setStatus('ready');setMessage('空白内容不保存为草稿。');}
+        return;
+      }
       let record;
       try{record=await saveDraft(target,text,saveOptions);}
       catch(error){
@@ -170,7 +185,7 @@ export function useAuthorizedDraft<T,C>(options:AuthorizedDraftOptions<T,C>){
     return()=>{
       const target=handle.current;
       if(target&&!target.operation&&!latest.current.pending&&!retainedInput.current&&protocol.current.writeEnabled!==false&&protocol.current.saveOnUnmount?.()){
-        const unsaved=timer.current!==null&&hasInput(latest.current.value)?encode(latest.current):null;
+        const unsaved=timer.current===null?null:hasInput(latest.current.value)?encode(latest.current):protocol.current.removeWhenBlank?'':null;
         finishDraftSave(scopeKey,target,queue.current,unsaved);
       }
       controller.abort();generation.current++;cancelTimer();cancelAuthority();
@@ -280,7 +295,9 @@ export function useAuthorizedDraft<T,C>(options:AuthorizedDraftOptions<T,C>){
   },[enabled,writeEnabled,initialized]);
   useEffect(()=>{
     if(!writeEnabled){cancelTimer();return;}
-    if(!enabled||!initialized||!handle.current||pending||operationId||sharedConflict||retainedInput.current!==null||status==='loading'||!hasInput(value)||encode(latest.current)===lastSaved.current)return;
+    if(!enabled||!initialized||!handle.current||pending||operationId||sharedConflict||retainedInput.current!==null||status==='loading')return;
+    if(!hasInput(value)&&(!options.removeWhenBlank||!handle.current.record&&status!=='saving'))return;
+    if(encode(latest.current)===lastSaved.current)return;
     setStatus('saving');setMessage('正在保存草稿…');
     // Keep the first timer: continuous typing starts one bounded save every 500 ms.
     if(timer.current===null)timer.current=setTimeout(()=>{timer.current=null;void write({...latest.current}).catch(()=>{});},500);
@@ -383,6 +400,18 @@ export function useAuthorizedDraft<T,C>(options:AuthorizedDraftOptions<T,C>){
     },
     operationId,canSubmit:!enabled||(initialized&&!sharedConflict&&status!=='failed'&&status!=='loading'&&operationId===null),
     safeToLeave:enabled&&!sharedConflict&&status==='saved'&&encode(latest.current)===lastSaved.current,
+    async flushForSwitch():Promise<DraftHandle|null>{
+      if(!enabled)return null;
+      const target=handle.current,token=generation.current;
+      if(!target||!initialized||sharedConflict||target.operation||latest.current.pending)throw new DraftError('DRAFT_CHANGED');
+      cancelTimer();
+      await queue.current.catch(()=>{});
+      if(handle.current!==target||token!==generation.current||target.operation||latest.current.pending)throw new DraftError('DRAFT_CHANGED');
+      const copy=latest.current;
+      if(encode(copy)!==lastSaved.current&&(hasInput(copy.value)||target.record))await write(copy);
+      if(handle.current!==target||token!==generation.current||encode(copy)!==encode(latest.current))throw new DraftError('DRAFT_CHANGED');
+      return target;
+    },
     async discard(){
       if(!enabled||!handle.current)return;cancelTimer();cancelAuthority();const token=++generation.current,target=handle.current;
       if(retainedInput.current){

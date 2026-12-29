@@ -14,11 +14,12 @@ import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {api,ApiError,errorMessage,unknownCommandMessage,workbenchTransportWritable} from '../../api/client';
 import type {Principal} from '../../api/client';
 import {clearSessionAuthorization} from '../../app/authorization';
-import {MANUAL_REPORT_DRAFT_ID,emptyManualReportInput,hasManualReportInput,decodeManualReportInput} from '../../contracts/workbench-manual-report-browser-contracts.mjs';
+import {encodeManualReportDraft,emptyManualReportInput,hasManualReportInput,decodeManualReportInput} from '../../contracts/workbench-manual-report-browser-contracts.mjs';
 import type {ManualReportInput} from '../../contracts/workbench-manual-report-browser-contracts.mjs';
-import {MANUAL_SELF_HANDLING_PURPOSE,manualSelfHandlingCommand,decodeManualSelfHandlingResult} from '../../contracts/workbench-manual-self-handling-browser-contracts.mjs';
+import {manualSelfHandlingCommand,decodeManualSelfHandlingResult} from '../../contracts/workbench-manual-self-handling-browser-contracts.mjs';
 import type {ManualReportSelfHandlingCommand,ManualReportSelfHandlingResult} from '../../contracts/workbench-manual-self-handling-browser-contracts.mjs';
-import {hasExistingDraft} from '../drafts/encrypted-drafts';
+import {moveManualDraft} from '../drafts/encrypted-drafts';
+import {ManualDraftSwitch,useCommittedManualInput} from './ManualDraftSlots';
 import {ConfirmedManualSelfHandlingFailure,manualSelfHandlingApi} from './self-handling-client';
 import {manualSelfHandlingContextKey,useManualSelfHandlingDraft} from './use-manual-self-handling-draft';
 import {markSelfWrite} from '../../design/motion/self-write';
@@ -26,12 +27,13 @@ import {Kbd} from '../../design/components/Kbd/Kbd';
 import {useManualReportValidation} from './ManualReportValidation';
 import {ManualReportFields} from './ManualReportFields';
 type State='idle'|'submitting'|'checking'|'unknown'|'succeeded'|'denied';
-export function ManualSelfHandlingForm({principal,initialValue,onOrdinary,onBlockedChange}:{principal:Principal;initialValue:ManualReportInput;onOrdinary:(value:ManualReportInput)=>void;onBlockedChange:(blocked:boolean)=>void}){
+export function ManualSelfHandlingForm({principal,draftId,initialValue,onOrdinary,onBlockedChange}:{principal:Principal;draftId:string;initialValue:ManualReportInput;onOrdinary:(value:ManualReportInput)=>void;onBlockedChange:(blocked:boolean)=>void}){
   const client=useQueryClient(),[value,setValue]=useState(initialValue),[team,setTeam]=useState(''),[contextTeam,setContextTeam]=useState(''),[pending,setPending]=useState<ManualReportSelfHandlingCommand|null>(null),[state,setState]=useState<State>('idle'),[message,setMessage,messageRevision]=useFeedbackState(''),[result,setResult]=useState<ManualReportSelfHandlingResult|null>(null);
   const validation=useManualReportValidation(value,true,team);
   const request=useRef<AbortController|null>(null),epoch=useRef(0),mounted=useRef(true),allowed=principal.manual_reports_enabled&&principal.ticket_self_handling_enabled;
   const context=useQuery({queryKey:[...manualSelfHandlingContextKey(principal.principal_id),contextTeam],queryFn:({signal})=>manualSelfHandlingApi.context(signal,contextTeam||undefined),enabled:allowed});
-  const draft=useManualSelfHandlingDraft({principal,value,team,pending,onRestore:copy=>{setValue(copy.value);setTeam(copy.team);setContextTeam(copy.team);setPending(copy.pending);if(copy.pending){setState('unknown');setMessage('结果未知：原输入、处理组和操作标识已恢复，请只读核对。');}},onOperation:()=>{setState('unknown');setMessage('原操作仍未知，敏感内容不可恢复；只能只读核对。');},onSensitiveClear:settled=>{if(!settled){epoch.current++;request.current?.abort();request.current=null;}setValue(emptyManualReportInput());setTeam('');setContextTeam('');setPending(null);setResult(null);setState('idle');setMessage('');}});
+  const committed=useCommittedManualInput(value),[moving,setMoving]=useState(false);
+  const draft=useManualSelfHandlingDraft({principal,draftId,value:committed.value,team,pending,onRestore:copy=>{setValue(copy.value);setTeam(copy.team);setContextTeam(copy.team);setPending(copy.pending);if(copy.pending){setState('unknown');setMessage('结果未知：原输入、处理组和操作标识已恢复，请只读核对。');}},onOperation:()=>{setState('unknown');setMessage('原操作仍未知，敏感内容不可恢复；只能只读核对。');},onSensitiveClear:settled=>{committed.reset();if(!settled){epoch.current++;request.current?.abort();request.current=null;}setValue(emptyManualReportInput());setTeam('');setContextTeam('');setPending(null);setResult(null);setState('idle');setMessage('');}});
   const busy=state==='submitting'||state==='checking',unresolved=Boolean(pending||draft.operationId)||state==='unknown',blocked=(busy||unresolved)&&!draft.safeToLeave;
   useEffect(()=>{onBlockedChange(blocked);return()=>onBlockedChange(false);},[blocked,onBlockedChange]);
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;epoch.current++;request.current?.abort();};},[]);
@@ -71,10 +73,19 @@ export function ManualSelfHandlingForm({principal,initialValue,onOrdinary,onBloc
     }catch(error){if(!mounted.current||controller.signal.aborted||token!==epoch.current)return;if(error instanceof ApiError&&[401,403,404].includes(error.status))await refuse(error);else{setState('unknown');setMessage('只读核对失败，原操作保持未定；没有发送新操作。');}}
     finally{if(request.current===controller)request.current=null;}
   }
-  const disabled=busy||unresolved||!allowed||context.isError||!context.data?.can_take_and_start||draft.restoring;
+  const disabled=moving||busy||unresolved||!allowed||context.isError||!context.data?.can_take_and_start||draft.restoring;
   const change=(next:ManualReportInput)=>{if(disabled)return;try{decodeManualReportInput(next);}catch{setMessage('这次修改包含控制字符或超过字段上限，原输入保留。');return;}setValue(next);setMessage('');setResult(null);setState('idle');};
-  async function ordinary(){if(busy||unresolved)return;const copy=value;await draft.discard();const exists=await hasExistingDraft({principal:principal.principal_id,kind:'intake',id:MANUAL_REPORT_DRAFT_ID,purpose:MANUAL_SELF_HANDLING_PURPOSE});if(!mounted.current)return;if(exists){setMessage('原草稿清理尚未确认，请保留当前输入。');return;}onOrdinary(copy);}
-  return <section className="workspace ds-page manual-report-page" {...validation.sectionProps}><PageHeader title="新报修" icon={<ClipboardPlus/>} description="电话或现场代录，受理后由本人立即处理。" actions={<Link to="/" data-action="return-workbench" aria-disabled={blocked} onClick={e=>{if(blocked)e.preventDefault();}}>返回工作台</Link>}/>
+  async function ordinary(){
+    if(moving||busy||unresolved)return;
+    setMoving(true);
+    try{
+      const target=await draft.flushForSwitch();
+      if(!mounted.current)return;
+      if(target?.record)await moveManualDraft(target,{...target.scope,purpose:'manual-report'},encodeManualReportDraft(value,null));
+      if(mounted.current)onOrdinary(value);
+    }catch{setMoving(false);setMessage('草稿切换未完成，请保留当前输入。');}
+  }
+  return <section className="workspace ds-page manual-report-page" {...validation.sectionProps} {...committed.events}><PageHeader title="新报修" icon={<ClipboardPlus/>} description="电话或现场代录，受理后由本人立即处理。" actions={<><ManualDraftSwitch owner={principal.principal_id} draftId={draftId} draft={draft} blocked={moving||busy||unresolved||!!result}/><Link to="/" data-action="return-workbench" aria-disabled={blocked} onClick={e=>{if(blocked)e.preventDefault();}}>返回工作台</Link></>}/>
     <HForm hidden={Boolean(result&&!unresolved)} data-manual-report-form validationBehavior="aria" onSubmit={event=>validation.onSubmit(event,()=>{void submit();})}>
       <Toolbar aria-label="报修方式" className="manual-report-mode">
         <p className="manual-report-operator">代录人：{principal.display_name}</p>

@@ -1,24 +1,24 @@
-import {useEffect,useRef} from 'react';
+import {useEffect,useRef,useMemo} from 'react';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {api,ApiError} from '../../api/client';
 import type {Principal} from '../../api/client';
 import type {ManualReportAdmissionCommand} from '../../contracts/workbench-manual-report-browser-contracts.mjs';
-import {MANUAL_REPORT_DRAFT_ID,emptyManualReportInput,hasManualReportInput,encodeManualReportDraft,decodeManualReportDraft} from '../../contracts/workbench-manual-report-browser-contracts.mjs';
+import {emptyManualReportInput,hasManualReportInput,encodeManualReportDraft,decodeManualReportDraft} from '../../contracts/workbench-manual-report-browser-contracts.mjs';
 import type {ManualReportInput} from '../../contracts/workbench-manual-report-browser-contracts.mjs';
 import {useAuthorizedDraft} from '../drafts/use-note-draft';
 import {DraftError,purgeDrafts} from '../drafts/encrypted-drafts';
 import {clearSessionAuthorization} from '../../app/authorization';
 import type {QueryClient} from '@tanstack/react-query';
 export const manualReportCapabilitiesKey=(principal:string)=>['manual-report-capabilities',principal] as const;
-// A mode switch transfers the fields itself. Do not recreate its discarded draft.
-export const leftManualReport=()=>!/\/reports\/new\/?$/iu.test(window.location.pathname);
+// A mode switch replaces the encrypted row itself; never save back the previous mode.
+export const leftManualReport=(id:string)=>new URLSearchParams(window.location.search).get('draft')!==id||!/\/reports\/new\/?$/iu.test(window.location.pathname);
 export async function clearManualReportAuthority(client:QueryClient,principal:string,error:ApiError){
   const key=manualReportCapabilitiesKey(principal);await client.cancelQueries({queryKey:key},{revert:false});
   for(const query of client.getQueryCache().findAll({queryKey:key}))query.setState({data:undefined,dataUpdatedAt:0,error,status:'error',fetchStatus:'idle'});
   for(const mutation of client.getMutationCache().findAll({predicate:mutation=>mutation.options.mutationKey?.[0]==='manual-report-command'&&mutation.options.mutationKey?.[1]===principal}))client.getMutationCache().remove(mutation);
-  // Both ordinary and self-handled reports use this reserved slot and require create authority.
-  // Keep opaque operation IDs for later reconciliation, never the unauthorized draft bodies.
-  await purgeDrafts({principal,kind:'intake',id:MANUAL_REPORT_DRAFT_ID,reason:'revoked'},{preserveOperations:true}).catch(()=>{});
+  // Purge every manual slot without clearing unrelated employee drafts or opaque IDs.
+  await Promise.all(['manual-report','manual-report-self-handling'].map(purpose=>
+    purgeDrafts({principal,kind:'intake',purpose,reason:'revoked'},{preserveOperations:true}).catch(()=>{})));
 }
 export function useManualReportAuthority(principal:Principal|undefined){
   const client=useQueryClient(),context=useQuery({queryKey:manualReportCapabilitiesKey(principal?.principal_id??''),queryFn:({signal})=>api.manualReportCapabilities(signal),enabled:principal?.manual_reports_enabled??false});
@@ -28,10 +28,11 @@ export function useManualReportAuthority(principal:Principal|undefined){
     else if([403,404].includes(context.error.status))void clearManualReportAuthority(client,principal.principal_id,context.error);
   },[client,principal?.principal_id,context.error]);
 }
-export function useManualReportDraft({principal,value,pending,selectionIntent,onRestore,onOperation,onSensitiveClear}:{principal:Principal;value:ManualReportInput;pending:ManualReportAdmissionCommand|null;selectionIntent:boolean;onRestore:(restored:{value:ManualReportInput;pending:ManualReportAdmissionCommand|null;selectionIntent?:true})=>void;onOperation:(id:string)=>void;onSensitiveClear:()=>void}){
+export function useManualReportDraft({principal,draftId,value,pending,selectionIntent,onRestore,onOperation,onSensitiveClear}:{principal:Principal;draftId:string;value:ManualReportInput;pending:ManualReportAdmissionCommand|null;selectionIntent:boolean;onRestore:(restored:{value:ManualReportInput;pending:ManualReportAdmissionCommand|null;selectionIntent?:true})=>void;onOperation:(id:string)=>void;onSensitiveClear:()=>void}){
   const client=useQueryClient(),stage=useRef<'session'|'create'>('session');
-  return useAuthorizedDraft<{input:ManualReportInput;selectionIntent:boolean},ManualReportAdmissionCommand>({scope:{principal:principal.principal_id,kind:'intake',id:MANUAL_REPORT_DRAFT_ID,purpose:'manual-report'},enabled:principal.manual_report_draft_recovery_enabled,saveOnUnmount:leftManualReport,
-    value:{input:value,selectionIntent},pending,emptyValue:{input:emptyManualReportInput(),selectionIntent:false},hasInput:v=>hasManualReportInput(v.input),serialise:v=>encodeManualReportDraft(v.value.input,v.pending,v.value.selectionIntent),decode:text=>{try{const restored=decodeManualReportDraft(text);return {value:{input:restored.value,selectionIntent:restored.selectionIntent===true},pending:restored.pending};}catch{throw new DraftError('DRAFT_CORRUPT');}},commandId:command=>command.client_command_id,
+  const input=useMemo(()=>({input:value,selectionIntent}),[value,selectionIntent]);
+  return useAuthorizedDraft<{input:ManualReportInput;selectionIntent:boolean},ManualReportAdmissionCommand>({scope:{principal:principal.principal_id,kind:'intake',id:draftId,purpose:'manual-report'},enabled:principal.manual_report_draft_recovery_enabled,removeWhenBlank:true,saveOnUnmount:()=>leftManualReport(draftId),
+    value:input,pending,emptyValue:{input:emptyManualReportInput(),selectionIntent:false},hasInput:v=>v.selectionIntent||hasManualReportInput(v.input),serialise:v=>encodeManualReportDraft(v.value.input,v.pending,v.value.selectionIntent),decode:text=>{try{const restored=decodeManualReportDraft(text);return {value:{input:restored.value,selectionIntent:restored.selectionIntent===true},pending:restored.pending};}catch{throw new DraftError('DRAFT_CORRUPT');}},commandId:command=>command.client_command_id,
     authorize:async signal=>{
       stage.current='session';const fresh=await api.bootstrap(signal);
       if(fresh.principal_id!==principal.principal_id)throw new DraftError('DRAFT_IDENTITY_CHANGED');

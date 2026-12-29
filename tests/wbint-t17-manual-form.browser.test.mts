@@ -1,3 +1,5 @@
+import {randomUUID} from 'node:crypto';
+import {yxxTab} from './helpers/p2-g2-yixiaoxiu-browser.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import type {PostgresPool} from '../app/server/src/platform/postgres-pool.mjs';
@@ -182,7 +184,7 @@ test('the actual production staff form restores an encrypted manual draft and ex
       assert.equal(await browser.evaluate("document.querySelector('[aria-label=位置暂不清楚]').checked"),true);
       assert.equal(await browser.evaluate("globalThis.__t17Requests.filter(row=>row.method==='POST').length"),0);
       const stored=object(await browser.evaluate(copies)),drafts=stored.drafts;assert.ok(Array.isArray(drafts));assert.equal(drafts.length,1);const draft=object(drafts[0]);
-      assert.equal(draft.principal,principal.id);assert.equal(draft.kind,'intake');assert.equal(draft.purpose,'manual-report');assert.equal(draft.id,'00000000-0000-4000-8000-000000000072');
+      assert.equal(draft.principal,principal.id);assert.equal(draft.kind,'intake');assert.equal(draft.purpose,'manual-report');assert.match(string(draft.id),/^[0-9a-f-]{36}$/u);assert.notEqual(draft.id,'00000000-0000-4000-8000-000000000072');
       assert.equal(Number(draft.expiresAt)-Number(draft.firstSavedAt),86_400_000);assert.equal(draft.extractable,false);assert.equal(draft.algorithm,'AES-GCM');assert.equal(draft.plaintext,false);
       const before=await browser.evaluate('performance.timeOrigin');assert.equal(typeof before,'number');await browser.command('Page.reload');await browser.waitFor(`performance.timeOrigin!==${before}&&document.querySelector('[aria-label="故障描述"]')?.value==='T17 browser phone draft：打印机无法打印'`);
       assert.equal(await browser.evaluate("document.querySelector('[aria-label=\"报修人姓名\"]').value"),'合成电话报修人');assert.equal(await browser.evaluate("document.querySelector('[aria-label=\"位置暂不清楚\"]').checked"),true);
@@ -227,4 +229,125 @@ test('the actual production staff form restores an encrypted manual draft and ex
     }catch(failure){error=failure;try{console.log('T17_FORM_DIAGNOSTIC '+JSON.stringify(browser?await browser.evaluate('({text:document.body.innerText,requests:globalThis.__t17Requests})'):{}));}catch(diagnosticFailure){error=new AggregateError([error,diagnosticFailure],'BROWSER_FAILURE_DIAGNOSTICS');}}
     await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],error);
   },{workbenchManualReportsEnabled:true,workbenchDraftRecoveryEnabled:true,workbenchManualReviewEnabled:true,workbenchRealtimeEnabled:true,realWorkbenchAuthentication:true});
+});
+
+// Seed the exact v1 envelope, including its authenticated scope and non-extractable key.
+// No recovery API or storage implementation is replaced by a stub.
+const seedCopies=`async (items)=>{
+  const db=await new Promise((resolve,reject)=>{const q=indexedDB.open('wecom-workbench-drafts-v1');q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);});
+  const records=await Promise.all(items.map(async({principal,id,purpose,name,kind='intake',firstSavedAt=Date.now()-120000})=>{
+    const value={source:'PHONE',name,contact:'',department:'',description:'',location:'',unknown:false};
+    const text=JSON.stringify({schema:1,value,...(purpose==='manual-report-self-handling'?{team:''}:{selection_intent:true})});
+    const scope=JSON.stringify([principal,kind,id,purpose]),expiresAt=firstSavedAt+86400000,revision=crypto.randomUUID(),iv=crypto.getRandomValues(new Uint8Array(12));
+    const key=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']),encode=x=>new TextEncoder().encode(x);
+    const ciphertext=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:encode(JSON.stringify([1,scope,firstSavedAt,expiresAt,revision]))},key,encode(text));
+    return {schema:1,principal,id,purpose,kind,scope,firstSavedAt,expiresAt,revision,iv,key,ciphertext};
+  }));
+  await new Promise((resolve,reject)=>{const tx=db.transaction('drafts','readwrite');for(const row of records)tx.objectStore('drafts').put(row);tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);});
+  db.close();return records.map(r=>r.firstSavedAt);
+}`;
+const draftReady="document.querySelector('[data-manual-report-draft-status]')?.textContent.includes('草稿仅在当前浏览器')";
+const draftSaved="document.querySelector('[data-manual-report-draft-status]')?.textContent.includes('草稿已保存')";
+const editName=`value=>{const el=document.querySelector('[aria-label=报修人姓名]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,value);el.dispatchEvent(new Event('input',{bubbles:true}));}`;
+const countDrafts=(n:number)=>`(async()=> (await (${copies})).drafts.length===${n})()`;
+const enabledManualOnly={workbenchManualReportsEnabled:true,workbenchManualReportDraftRecoveryEnabled:true,ticketSelfHandlingEnabled:true,realWorkbenchAuthentication:true};
+
+test('manual slots preserve the two old encrypted purposes and their deadlines and never guess a selected identity',async()=>{
+  await withWeb01Fixture(async({origin,principals,certificateSpki,browserCookies}:Fixture)=>{
+    const principal=principals[0]?.id;assert.ok(principal);
+    const browser=await launchSystemBrowser({url:origin+'/workbench/app/reports/new',width:1000,height:900,cookies:browserCookies,certificateSpki});assert.ok(browser);
+    try{
+      await browser.waitFor(draftReady);
+      const id='00000000-0000-4000-8000-000000000072';
+      const times=await browser.evaluate(`(${seedCopies})(${JSON.stringify([{id,principal,name:'旧普通稿',purpose:'manual-report'},{id,principal,name:'旧本人稿',purpose:'manual-report-self-handling'}])})`);
+      assert.ok(Array.isArray(times));
+      for(const self of [true,false]){
+        const purpose=self?'manual-report-self-handling':'manual-report';
+        await browser.command('Page.navigate',{url:origin+'/workbench/app/reports/new?draft='+id+(self?'&handling=self':'')});
+        await browser.waitFor(`document.querySelector('[aria-label=报修人姓名]')?.value==='${self?'旧本人稿':'旧普通稿'}'`);
+        const rows=object(await browser.evaluate(copies)).drafts;assert.ok(Array.isArray(rows));assert.equal(rows.length,2);
+        const row=object(rows.find(d=>object(d).purpose===purpose));assert.notEqual(row.id,id);
+        assert.equal(row.firstSavedAt,times[self?1:0]);assert.equal(row.extractable,false);
+        if(!self){
+          assert.equal(await browser.evaluate("!!document.querySelector('[data-selected-reporter]')"),false);
+          assert.equal(await browser.evaluate("!!document.querySelector('[data-action=manual-reporter-fallback]')"),true);
+        }
+      }
+    }finally{await browser.close();}
+  },enabledManualOnly);
+});
+
+test('empty forms and uncommitted IME do not allocate; a mode change keeps one slot; only one of two concurrent fifth drafts wins',async()=>{
+  await withWeb01Fixture(async({origin,principals,certificateSpki,browserCookies}:Fixture)=>{
+    const principal=principals[0]?.id;assert.ok(principal);
+    const url=origin+'/workbench/app/reports/new';
+    const browser=await launchSystemBrowser({url,width:1100,height:900,cookies:browserCookies,certificateSpki});assert.ok(browser);
+    let peer:Awaited<ReturnType<typeof yxxTab>>|undefined;
+    try{
+      await browser.waitFor(draftReady);
+      await browser.evaluate(`(()=>{const el=document.querySelector('[aria-label=报修人姓名]');el.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true}));(${editName})('zh');})()`);
+      await browser.evaluate("new Promise(r=>setTimeout(r,700))");
+      assert.equal(await browser.evaluate(countDrafts(0)),true);
+      await browser.evaluate(`(()=>{document.querySelector('[aria-label=报修人姓名]').dispatchEvent(new CompositionEvent('compositionend',{data:'张',bubbles:true}));(${editName})('张');})()`);
+      await browser.waitFor(draftSaved);
+      const rows=object(await browser.evaluate(copies)).drafts;assert.ok(Array.isArray(rows));assert.equal(rows.length,1);const first=object(rows[0]);
+      await browser.evaluate("document.querySelector('[aria-label=报修人姓名]').form.querySelector('input[type=checkbox]').click()");
+      await browser.waitFor("location.search.includes('handling=self')&&!!document.querySelector('[data-action=submit-manual-self-handling]')");
+      const changed=object(await browser.evaluate(copies)).drafts;assert.ok(Array.isArray(changed));assert.equal(changed.length,1);
+      assert.deepEqual(changed,[{...first,purpose:'manual-report-self-handling'}]);
+      await browser.waitFor("!document.querySelector('[data-action=new-manual-draft]')?.disabled&&!!document.querySelector('[data-action=new-manual-draft]')");
+      await browser.evaluate("document.querySelector('[data-action=new-manual-draft]').click()");
+      await browser.waitFor("!location.search.includes('handling=self')&&"+draftReady);
+      await browser.evaluate(`(${seedCopies})(Array.from({length:3},(_,i)=>({principal:${JSON.stringify(principal)},id:crypto.randomUUID(),name:'空闲稿'+i,purpose:'manual-report'})))`);
+      assert.equal(await browser.evaluate(countDrafts(4)),true);
+      peer=await yxxTab(browser,url+'?draft='+randomUUID());await peer.waitFor(draftReady);
+      await Promise.all([browser.evaluate(`(${editName})('第五份甲')`),peer.evaluate(`(${editName})('第五份乙')`)]);
+      const settled=draftSaved+"||document.querySelector('[data-manual-report-draft-status]')?.textContent.includes('五份')";
+      await Promise.all([browser.waitFor(settled),peer.waitFor(settled)]);
+      assert.equal(await browser.evaluate(countDrafts(5)),true);
+      const saved=await Promise.all([browser.evaluate(draftSaved),peer.evaluate(draftSaved)]);assert.equal(saved.filter(Boolean).length,1);
+      const loser=saved[0]?peer:browser;
+      assert.equal(await loser.evaluate("document.querySelector('[aria-label=报修人姓名]').value"),saved[0]?'第五份乙':'第五份甲');
+      const winner=saved[0]?browser:peer;
+      await winner.evaluate("document.querySelector('[data-action=discard-manual-report-draft]').click()");
+      await winner.waitFor(countDrafts(4));
+    }finally{await peer?.close();await browser.close();}
+  },enabledManualOnly);
+});
+
+test('manual encrypted save enforces the UTF-8 byte limit and never evicts other purposes at shared capacity',async()=>{
+  await withWeb01Fixture(async({origin,principals,certificateSpki,browserCookies}:Fixture)=>{
+    const principal=principals[0]?.id;assert.ok(principal);
+    const browser=await launchSystemBrowser({url:origin+'/workbench/app/reports/new',width:1100,height:900,cookies:browserCookies,certificateSpki});assert.ok(browser);
+    try{
+      await browser.waitFor(draftReady);
+      const draft={schema:1,value:{source:'PHONE',name:'报',contact:'',department:'',description:'🧰'.repeat(4000),location:'',unknown:false}};
+      const remaining=16384-Buffer.byteLength(JSON.stringify(draft),'utf8');
+      draft.value.location='位'.repeat(Math.floor(remaining/3))+'x'.repeat(remaining%3);
+      assert.equal(Buffer.byteLength(JSON.stringify(draft),'utf8'),16384);
+      await browser.evaluate(`(()=>{
+        for(const [label,value] of ${JSON.stringify([['报修人姓名',draft.value.name],['故障位置',draft.value.location],['故障描述',draft.value.description]])}){
+          const field=document.querySelector('[aria-label="'+label+'"]');
+          Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field),'value').set.call(field,value);
+          field.dispatchEvent(new Event('input',{bubbles:true}));
+        }
+      })()`);
+      await browser.waitFor(draftSaved);
+      assert.equal(await browser.evaluate(countDrafts(1)),true);
+      await browser.evaluate(`(${editName})('报x')`);
+      await browser.waitFor("document.querySelector('[data-manual-report-draft-status]')?.textContent.includes('内容过长')");
+      assert.equal(await browser.evaluate("document.querySelector('[aria-label=报修人姓名]').value"),'报x');
+      await browser.command('Page.reload');
+      await browser.waitFor("document.querySelector('[aria-label=报修人姓名]')?.value==='报'");
+      await browser.evaluate(`(${seedCopies})(Array.from({length:19},(_,i)=>({principal:${JSON.stringify(principal)},id:crypto.randomUUID(),name:'备注'+i,purpose:'internal-note',kind:'ticket'})))`);
+      await browser.evaluate("document.querySelector('[data-action=new-manual-draft]').click()");
+      await browser.waitFor(draftReady);
+      await browser.evaluate(`(${editName})('保留输入')`);
+      await browser.waitFor("document.querySelector('[data-manual-report-draft-status]')?.textContent.includes('20份草稿上限')");
+      assert.equal(await browser.evaluate("document.querySelector('[aria-label=报修人姓名]').value"),'保留输入');
+      const all=object(await browser.evaluate(copies)).drafts;assert.ok(Array.isArray(all));
+      assert.equal(all.filter(d=>object(d).purpose==='internal-note').length,19);
+      assert.equal(all.length,20);
+    }finally{await browser.close();}
+  },enabledManualOnly);
 });

@@ -130,6 +130,61 @@ async function state<T>(run:(value:State)=>T):Promise<T>{
     };
   });
 }
+const manualPurpose=(s:DraftScope)=>s.kind==='intake'&&(s.purpose==='manual-report'||s.purpose==='manual-report-self-handling');
+const editableManual=(v:State,principal:string)=>v.drafts.filter(d=>d.principal===principal&&manualPurpose(d)&&!v.operations.some(op=>op.scope===d.scope));
+const asScope=({principal,kind,id,purpose}:DraftScope):DraftScope=>({principal,kind,id,purpose});
+export const isManualDraftId=(id:string)=>UUID.test(id);
+// Use UUIDv7 revision time for ordering. The existing AAD authenticates the revision;
+// older random revisions retain their creation time and the closed record shape stays unchanged.
+function manualRevision(){
+  const stamp=Date.now().toString(16).padStart(12,'0'),random=crypto.randomUUID();
+  return stamp.slice(0,8)+'-'+stamp.slice(8)+'-7'+random.slice(15);
+}
+function savedAt(row:DraftRecord){
+  return row.revision[14]==='7'?Number.parseInt(row.revision.slice(0,13).replace('-',''),16):row.firstSavedAt;
+}
+export function listManualDrafts(principal:string):Promise<DraftScope[]>{
+  return state(v=>editableManual(v,principal).sort((a,b)=>savedAt(b)-savedAt(a)).map(asScope));
+}
+export function listManualOperations(principal:string):Promise<OperationRecord[]>{
+  return state(v=>v.operations.filter(op=>op.principal===principal&&manualPurpose(op)).sort((a,b)=>b.createdAt-a.createdAt));
+}
+function checkManualLimit(v:State,scope:DraftScope,exclude?:string){
+  const other=(d:DraftScope)=>manualPurpose(d)&&d.principal===scope.principal&&d.id===scope.id&&d.purpose!==scope.purpose;
+  if(v.drafts.some(d=>d.scope!==exclude&&other(d))||v.operations.some(other))throw new DraftError('DRAFT_CHANGED');
+  if(editableManual(v,scope.principal).filter(d=>d.scope!==exclude).length>=5)throw new DraftError('DRAFT_MANUAL_FULL');
+}
+
+// Changing mode or migrating a legacy slot changes the authenticated scope. Re-encrypt
+// and verify first, then replace in one revision-checked transaction, even at capacity.
+export async function moveManualDraft(handle:DraftHandle,destination:DraftScope,text:string,signal?:AbortSignal){
+  const old=handle.record,to=draftScopeKey(destination);
+  if(!old||handle.operation||!manualPurpose(old)||!manualPurpose(destination)||old.principal!==destination.principal||old.scope===to)throw new DraftError('DRAFT_CHANGED');
+  const bytes=encoder.encode(text);
+  if(bytes.length>DRAFT_MAX_BYTES)throw new DraftError('DRAFT_TOO_LARGE');
+  const meta={...old,...asScope(destination),scope:to,revision:manualRevision(),iv:crypto.getRandomValues(new Uint8Array(12))};
+  const algorithm={name:'AES-GCM',iv:meta.iv,additionalData:aad(meta),tagLength:128};
+  const ciphertext=await crypto.subtle.encrypt(algorithm,meta.key,bytes);
+  const verified=await crypto.subtle.decrypt(algorithm,meta.key,ciphertext);
+  if(new TextDecoder('utf-8',{fatal:true}).decode(verified)!==text)throw new DraftError('DRAFT_CORRUPT');
+  await state(v=>{
+    signal?.throwIfAborted();
+    if(handle.epoch!==v.epoch||Date.now()>=old.expiresAt||!v.drafts.some(d=>d.scope===old.scope&&d.revision===old.revision)
+      ||v.drafts.some(d=>d.scope===to)||v.operations.some(d=>d.scope===old.scope||d.scope===to))throw new DraftError('DRAFT_CHANGED');
+    checkManualLimit(v,destination,old.scope);
+    v.draftStore.put({...meta,ciphertext});v.draftStore.delete(old.scope);v.control.delete(EXPIRED_MARKER+to);
+  });
+  publishToOtherTabs({...handle.scope,reason:'discard'});
+}
+export async function clearBlankManualDraft(handle:DraftHandle){
+  const row=handle.record;if(!row||!manualPurpose(row)||handle.operation)return;
+  await state(v=>{
+    if(v.epoch!==handle.epoch||!v.drafts.some(d=>d.scope===row.scope&&d.revision===row.revision)||v.operations.some(d=>d.scope===row.scope))throw new DraftError('DRAFT_CHANGED');
+    v.draftStore.delete(row.scope);
+  });
+  handle.record=null;
+  publishToOtherTabs({...handle.scope,reason:'discard'});
+}
 function aad(record:Pick<DraftRecord,'schema'|'scope'|'firstSavedAt'|'expiresAt'|'revision'>){return encoder.encode(JSON.stringify([record.schema,record.scope,record.firstSavedAt,record.expiresAt,record.revision]));}
 // A read-authorized caller can discover an old operation without enabling new
 // recovery writes or creating a database when recovery is switched off.
@@ -150,13 +205,13 @@ export async function hasExistingDraft(scope:DraftScope):Promise<boolean>{
     };
   });
 }
-export async function openDraft(scope:DraftScope,{restore=true}:{restore?:boolean}={}):Promise<{handle:DraftHandle;text:string|null;expired:boolean}>{
+export async function openDraft(scope:DraftScope,{restore=true,preserveOnCorrupt=false}:{restore?:boolean;preserveOnCorrupt?:boolean}={}):Promise<{handle:DraftHandle;text:string|null;expired:boolean}>{
   const key=draftScopeKey(scope),snapshot=await state(value=>{const expired=value.expired.has(key);if(expired)value.control.delete(EXPIRED_MARKER+key);return {record:value.drafts.find(row=>row.scope===key)??null,operation:value.operations.find(row=>row.scope===key)??null,epoch:value.epoch,expired};});
   const handle:DraftHandle={scope,record:snapshot.record,operation:snapshot.operation,epoch:snapshot.epoch};
   if(!snapshot.record||!restore)return {handle,text:null,expired:snapshot.expired};
   const record=snapshot.record;let plaintext:ArrayBuffer;
   try{plaintext=await crypto.subtle.decrypt({name:'AES-GCM',iv:record.iv,additionalData:aad(record),tagLength:128},record.key,record.ciphertext);}
-  catch{await removeSensitiveDraft(handle);return {handle,text:null,expired:false};}
+  catch{if(preserveOnCorrupt)throw new DraftError('DRAFT_CORRUPT');await removeSensitiveDraft(handle);return {handle,text:null,expired:false};}
   const valid=await state(value=>value.epoch===handle.epoch&&value.drafts.some(row=>row.scope===key&&row.revision===record.revision));
   if(!valid)throw new DraftError('DRAFT_CHANGED');
   return {handle,text:new TextDecoder('utf-8',{fatal:true}).decode(plaintext),expired:false};
@@ -167,7 +222,7 @@ export async function saveDraft(handle:DraftHandle,text:string,{commandId,settle
   if(Date.now()>=expiresAt)throw new DraftError('DRAFT_EXPIRED');
   if(commandId!==undefined&&!UUID.test(commandId))throw new DraftError('DRAFT_SCOPE_INVALID');
   const key=handle.record?.key??await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);
-  const metadata={schema:1 as const,scope:draftScopeKey(handle.scope),...handle.scope,firstSavedAt,expiresAt,revision:crypto.randomUUID()},iv=crypto.getRandomValues(new Uint8Array(12));
+  const metadata={schema:1 as const,scope:draftScopeKey(handle.scope),...handle.scope,firstSavedAt,expiresAt,revision:manualPurpose(handle.scope)?manualRevision():crypto.randomUUID()},iv=crypto.getRandomValues(new Uint8Array(12));
   const ciphertext=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:aad(metadata),tagLength:128},key,bytes),record:DraftRecord={...metadata,iv,ciphertext,key};
   let payload:PreparedPayload|undefined;
   if(preparedText!==undefined){
@@ -185,6 +240,7 @@ export async function saveDraft(handle:DraftHandle,text:string,{commandId,settle
     }else if(value.epoch!==epoch)return {error:'DRAFT_CHANGED'};
     if(operation&&operation.commandId!==commandId&&operation.commandId!==settledCommandId)return {error:'DRAFT_OPERATION_UNRESOLVED'};
     if(claimPrepared&&(!commandId||operation?.commandId!==commandId||!operation.prepared))return {error:'DRAFT_CHANGED'};
+    if(manualPurpose(handle.scope)&&!commandId)checkManualLimit(value,handle.scope,record.scope);
     if(!current&&value.drafts.length>=DRAFT_MAX_COUNT)return {error:'DRAFT_FULL'};
     if(commandId&&!operation&&value.operations.length>=DRAFT_MAX_COUNT)return {error:'DRAFT_OPERATION_FULL'};
     if(settledCommandId&&operation?.commandId===settledCommandId){value.operationStore.delete(record.scope);value.control.delete(preparedKey(record.scope,settledCommandId));}
