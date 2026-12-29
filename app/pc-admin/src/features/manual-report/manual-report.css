@@ -16,6 +16,19 @@
 .manual-report-operator span,.manual-report-page small {color:var(--text-secondary);}
 .manual-report-audience {padding:var(--space-3);border-left:3px solid var(--border-default);line-height:1.7;background:var(--bg-hover);}
 .manual-report-controls {display:flex;flex-wrap:wrap;gap:var(--space-3);}
+.manual-review-transfer {
+  display:flex;
+  flex-wrap:wrap;
+  flex:1 1 auto;
+  justify-content:flex-end;
+  align-items:center;
+  gap:var(--space-2);
+}
+.manual-review-transfer [role=status] {
+  flex:1 1 200px;
+  font-size:var(--fs-sm);
+  color:var(--text-primary);
+}
 .manual-report-controls>button,.manual-report-page>p button {min-height:var(--control-h-md);padding:var(--space-1-5) var(--space-3);background:var(--bg-hover);border:1px solid var(--border-default);border-radius:var(--radius-sm);}
 .manual-report-controls button[type=submit] {background:var(--bg-muted);color:var(--text-primary);border:1px solid var(--border-default);}
 .manual-report-page button:disabled {opacity:.5;cursor:default;}

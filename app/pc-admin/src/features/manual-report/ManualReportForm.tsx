@@ -112,7 +112,7 @@ function OrdinaryManualReportForm({principal,retryEditor,draftId,initialValue,in
     if(accepted.ticket)markSelfWrite(principal.principal_id,{kind:'ticket',id:accepted.ticket.id,intakeId:accepted.intake_id});
     if(accepted.review)markSelfWrite(principal.principal_id,{kind:'review',id:accepted.review.id,intakeId:accepted.intake_id});
     const cleaned=await draft.success(id);if(!mounted.current)return;setPending(null);setValue(emptyManualReportInput());setSelected(null);reporter.reset();setSelectionIntent(false);setPage(null);setResult(accepted);setState('succeeded');
-    setMessage(label+(cleaned?'':' 草稿未能清空：为避免重复提交，暂时只能查看。点击重试。'));refresh();
+    setMessage((accepted.review?'报修已登记，待人工复核。':label)+(cleaned?'':' 草稿未能清空：为避免重复提交，暂时只能查看。点击重试。'));refresh();
   }
   async function submit(){
     if(suggestionsEnabled&&selectionRequired){
@@ -172,7 +172,7 @@ function OrdinaryManualReportForm({principal,retryEditor,draftId,initialValue,in
     finally{if(request.current===controller)request.current=null;}
   }
   async function switchToSelf(){
-    if(draft.readOnly||moving||busy||unresolved)return;
+    if(draft.readOnly||moving||busy||unresolved||needsManual||reporter.state.status==='reading')return;
     setMoving(true);
     try{
       const target=await draft.flushForSwitch();
@@ -214,7 +214,7 @@ function OrdinaryManualReportForm({principal,retryEditor,draftId,initialValue,in
         blocked={moving||busy||!!result||blocked||(unresolved&&!draft.operationId)}/>:null}<Link to="/" data-action="return-workbench" aria-disabled={blocked} onClick={event=>{if(blocked)event.preventDefault();}}>返回工作台</Link></>}/>
     {draft.enabled?<ManualEditorNotice editor={draft.editor} retry={retryEditor}/>:null}
     <ToastFeedback revision={messageRevision} source="manual-report" state={state}>{message}</ToastFeedback>{result?<div data-manual-report-result className="manual-report-receipt" role="region" aria-label="报修受理结果"><h2>报修已登记</h2>{result?<><p>{result.ticket?'工单 '+result.ticket.number+' 已进入待接单队列。':result.review?'报修 '+result.intake_no+' 已登记，请继续人工复核。':'报修 '+result.intake_no+' 已保存原始情况。'}</p><p>{result.reporter_verification==='VERIFIED'?(result.manual_contact_required?'本次成员已核实，消息暂不可达，请人工联系。':result.ticket?'本次成员已核实，通知结果请在工单中查看。':'已核实报修人身份。'):'报修人联系方式已记录，请通过电话或现场联系；不会自动发送消息。'}</p>
-      <div className="manual-report-controls"><Link data-action="open-admitted-report" className="receipt-next" to={'/items/'+(result.ticket?'ticket/'+result.ticket.id:result.review?'review/'+result.review.id:'intake/'+result.intake_id)} aria-disabled={blocked} onClick={event=>{if(blocked)event.preventDefault();}}>{result.ticket?'查看工单':result.review?'打开报修并复核':'查看已保存的报修'}</Link><HButton type="button" isDisabled={blocked} data-action="next-manual-report" onClick={()=>{setResult(null);setMessage('');setState('idle');}} tone="secondary">继续代录下一条</HButton></div></>:null}</div>:null}
+      <div className="manual-report-controls"><Link data-action="open-admitted-report" className="receipt-next" to={'/items/'+(result.ticket?'ticket/'+result.ticket.id:result.review?'review/'+result.review.id:'intake/'+result.intake_id)} aria-disabled={blocked} onClick={event=>{if(blocked)event.preventDefault();}}>{result.ticket?'查看工单':result.review?'打开报修并复核':'查看已保存的报修'}</Link><HButton type="button" isDisabled={blocked} data-action="next-manual-report" onPress={()=>{setResult(null);setMessage('');setState('idle');}} tone="secondary">继续代录下一条</HButton></div></>:null}</div>:null}
     {!principal.manual_reports_enabled?<EmptyState size="page" title="代录报修尚未开放" description="返回工作台继续处理。"/>:context.isPending?<DetailLoading inline label="正在加载代录可用操作…"/>:context.isError&&!context.data?<ErrorState title="代录操作没有读出来" onRetry={()=>{void context.refetch();}}/>:<HForm data-manual-report-form validationBehavior="aria" hidden={Boolean(result&&!unresolved)} onSubmit={event=>validation.onSubmit(event,()=>{void submit();})}>{context.isError&&context.data?<InlineAlert tone="danger">代录操作没有读出来，使用现有读取入口再试。填写内容仍会保留。</InlineAlert>:null}
       <Toolbar aria-label="报修方式" className="manual-report-mode">
         <p className="manual-report-operator">代录人：{principal.display_name}</p>
