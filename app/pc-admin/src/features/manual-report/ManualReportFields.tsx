@@ -1,3 +1,4 @@
+import {ReporterComboBox,type ReporterLookup} from './ReporterComboBox';
 import {Checkbox,Fieldset,Input,Label,ListBox,TextArea} from '@heroui/react';
 import {useEffect,useRef,useState,type KeyboardEvent,type ReactNode} from 'react';
 import {useNavigationType} from 'react-router';
@@ -25,10 +26,11 @@ interface FieldsProps {
   draftStatus:string;
   team?:ReactNode;
   directory?:Directory;
+  lookup?:ReporterLookup|undefined;
 }
 
 /** Both modes share presentation, while each owner keeps its own draft, permissions and command. */
-export function ManualReportFields({value,change,validation,disabled,draftStatus,team,directory}:FieldsProps){
+export function ManualReportFields({value,change,validation,disabled,draftStatus,team,directory,lookup}:FieldsProps){
   const name=useRef<HTMLInputElement>(null);
   const navigation=useNavigationType();
   const entry=useRef(navigation!=='POP');
@@ -85,6 +87,8 @@ export function ManualReportFields({value,change,validation,disabled,draftStatus
         <ListBox.Item id="PHONE" textValue="电话代录">电话代录<ListBox.ItemIndicator/></ListBox.Item>
         <ListBox.Item id="ON_SITE" textValue="现场代录">现场代录<ListBox.ItemIndicator/></ListBox.Item>
       </WorkbenchSelect>
+      {lookup?<ReporterComboBox {...lookup} name={name} validation={validation} disabled={disabled}
+        value={value.name} onEdit={text=>{directory?.onEdit();change({...value,name:text});}}/>:
       <Label><span>报修人姓名<RequiredMark/></span>
         <Input data-manual-reporter-name aria-label="报修人姓名" {...validation.inputProps('name')} ref={name} required autoComplete="off"
           role={directory?.enabled?'combobox':undefined} aria-autocomplete={directory?.enabled?'list':undefined}
@@ -97,7 +101,7 @@ export function ManualReportFields({value,change,validation,disabled,draftStatus
           }}
           value={value.name} onChange={event=>{setActive(null);setDismissed(false);directory?.onEdit();change({...value,name:event.target.value});}}/>
         {validation.errorNode('name')}
-      </Label>
+      </Label>}
       {directory?.selected?<p data-selected-reporter>已选择：{directory.selected.display_name} · {directory.selected.departments.join('、')||'未提供科室'}</p>:
         <Label><span>联系方式<RequiredMark/></span><Input aria-label="联系方式" placeholder="手机或内线" {...validation.inputProps('contact')} required value={value.contact} onChange={event=>change({...value,contact:event.target.value})}/>{validation.errorNode('contact')}</Label>}
     </div>

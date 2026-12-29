@@ -1,0 +1,64 @@
+.manual-report-page .reporter-picker [data-slot=combo-box] {
+  display:flex;
+  flex-direction:column;
+  gap:var(--space-1-5);
+  min-width:0;
+}
+.manual-report-page .ds-form .reporter-picker label {flex-direction:row;gap:0;}
+.reporter-suggestions[data-exiting] {visibility:hidden;pointer-events:none;}
+.manual-report-page .reporter-picker [data-manual-reporter-name] {width:100%;}
+.reporter-suggestions[data-slot=combo-box-popover] {
+  display:flex;
+  flex-direction:column;
+  width:min(360px,calc(100vw - var(--space-8)));
+  max-height:min(360px,50vh);
+  overflow:hidden;
+  padding:0;
+  background:var(--bg-canvas);
+  color:var(--text-primary);
+  box-shadow:var(--shadow-3);
+  border-radius:var(--radius-md);
+}
+.reporter-suggestions [role=listbox] {
+  overflow:auto;
+  min-height:0;
+  padding:var(--space-1);
+  font-size:var(--fs-sm);
+  overscroll-behavior:contain;
+}
+.reporter-suggestions [role=option] {
+  display:flex;
+  align-items:center;
+  justify-content:flex-start;
+  gap:var(--space-1-5);
+  min-height:var(--control-h-md);
+  padding:var(--space-1-5) var(--space-2);
+  border-radius:var(--radius-sm);
+  overflow-wrap:anywhere;
+}
+.reporter-suggestions [role=option][data-focused=true] {
+  background:var(--brand-subtle);
+  color:var(--tone-brand-fg);
+}
+.reporter-suggestions [data-slot=header] {
+  padding:var(--space-1) var(--space-2);
+  color:var(--text-secondary);
+  font-size:var(--fs-xs);
+  overflow-wrap:anywhere;
+}
+.reporter-picker-footer {
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:var(--space-1);
+  color:var(--text-secondary);
+  border-top:1px solid var(--border-hair);
+  padding:var(--space-1) var(--space-2);
+  font-size:var(--fs-xs);
+}
+.reporter-picker-footer span:first-child {flex:1;}
+.reporter-picker-footer small {flex-basis:100%;padding-inline-start:var(--space-1);}
+.reporter-picker-footer .ds-button[data-tone=ghost] {color:var(--tone-brand-fg);}
+@media(forced-colors:active){
+  .reporter-suggestions [role=option][data-focused=true] {outline:2px solid Highlight;outline-offset:-2px;}
+}

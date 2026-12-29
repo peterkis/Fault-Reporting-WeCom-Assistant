@@ -256,3 +256,117 @@ test('the actual production form explicitly selects an authorized reporter and a
   },{workbenchManualReportsEnabled:true,workbenchReporterCandidatesEnabled:true,manualReporterDirectory:directory,workbenchDraftRecoveryEnabled:true,
     workbenchManualReviewEnabled:true,workbenchRealtimeEnabled:true,realWorkbenchAuthentication:true});
 });
+
+// Simulate only the read-only directory boundary; the workbench, actor, form,
+// IME and focus behavior run in the real browser against the authorized App.
+test('MRD-27 grouped reporter lookup previews IME input and commits only explicit choices',async()=>{
+  await withWeb01Fixture(async({origin,browserCookies,certificateSpki}:Fixture)=>{
+    const b=await launchSystemBrowser({url:origin+'/api/lifecycle/bootstrap',width:900,height:650,cookies:browserCookies,certificateSpki});assert.ok(b);
+    const evidence=await mkdtemp(join(tmpdir(),'mrd27-'));
+    let failure:unknown,step='start';
+    const name='document.querySelector("[data-manual-reporter-name]")';
+    const options='[...document.querySelectorAll(".reporter-suggestions [role=option]")]';
+    const insert=async(text:string)=>{
+      await b.evaluate(name+'.focus();'+name+'.select()');
+      await b.command('Input.insertText',{text});
+    };
+    const key=async(key:string,code:number,repeat=false)=>{
+      for(const type of ['keyDown','keyUp'])await b.command('Input.dispatchKeyEvent',{type,key,code:key,windowsVirtualKeyCode:code,autoRepeat:repeat&&type==='keyDown'});
+    };
+    const ime=async(text:string)=>b.command('Input.imeSetComposition',{text,selectionStart:text.length,selectionEnd:text.length});
+    const settle=async()=>b.evaluate('new Promise(resolve=>setTimeout(resolve,180))');
+    try{
+      await b.command('Page.enable');
+      await b.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
+        const original=window.fetch,ref=n=>String(n).padStart(43,'a');
+        window.terms=[];window.admissions=0;
+        window.fetch=async(path,init)=>{
+          if(path==='/api/workbench/reports/capabilities'){
+            const response=await original(path,init);
+            if(!response.ok)return response;
+            return Response.json({...await response.json(),reporter_directory_suggestions_enabled:true});
+          }
+          if(String(path).startsWith('/api/workbench/reports')&&init?.method==='POST')window.admissions++;
+          if(path!=='/api/workbench/reporter-directory/suggestions')return original(path,init);
+          const body=JSON.parse(init.body);
+          if(init.method!=='POST'||!init.headers['x-csrf-token']||init.cache!=='no-store'||body.limit!==10)throw Error('invalid lookup');
+          const {q,cursor}=body;window.terms.push(q);
+          const person=(i,name,sex,ambiguous=false)=>({person_ref:ref(20+i),relationship_ref:ref(30+i),display_name:name,ambiguous,...(sex?{sex}:{})});
+          const group=(i,department_name,...people)=>({department_ref:ref(i),department_name,people});
+          const groups=cursor==='second'?[group(3,'内科',person(1,'张明'))]:
+            q==='王'?[group(4,'儿科',person(1,'王平',null,true),person(2,'王平',null,true))]:
+            q==='长'?Array.from({length:10},(_,i)=>group(i,'科室'+i,person(i,'长姓名'+i))):
+            [group(1,'门诊',person(1,'张明','MALE')),group(2,'心内科',person(2,'赵敏','FEMALE'))];
+          if(q==='迟')await new Promise(resolve=>window.releaseLate=resolve);
+          const reply={schema_version:1,state:'READY',directory_version:ref(99),last_success_at:'2026-12-29 12:00:00',
+            groups,next_cursor:!cursor&&q==='zm'?'second':null,...(q==='zm'?{stale:true}:{})};
+          return Response.json(reply);
+        };
+      })()`});
+      await b.command('Page.navigate',{url:origin+'/workbench/app/'});
+      await b.waitFor('!!document.querySelector("[data-action=new-report]")');
+      await clickWorkbenchControl(b,'[data-action=new-report]');
+      await b.waitFor(name+'?.getAttribute("role")==="combobox"&&document.activeElement==='+name);
+      const top=()=>b.evaluate(name+'.getBoundingClientRect().top');
+      const fieldTop=await top();
+      assert.equal(await b.evaluate('document.querySelector("[aria-label=联系方式]").getBoundingClientRect().top'),fieldTop);
+      step='preedit';
+      await ime('z');await settle();assert.deepEqual(await b.evaluate('terms'),[]);
+      await ime('zm');await b.waitFor(options+'.length===2');
+      assert.equal(await b.evaluate("document.querySelector('.reporter-suggestions').innerText.includes('2026-12-29 12:00:00')"),true);
+      await settle();await image(b,evidence,'preedit.png');
+      await key('ArrowDown',40);await key('Enter',13);
+      assert.equal(await b.evaluate('!!document.querySelector("[data-picked-reporter]")'),false);
+      await ime('z');await b.waitFor(options+'.length===0');
+      await b.command('Input.insertText',{text:'张'});
+      await b.waitFor('terms.includes("张")&&'+options+'.length===2');
+      await settle();
+      assert.deepEqual(await b.evaluate("terms.filter(t=>t==='张')"),['张']);
+      assert.equal(await b.evaluate("document.querySelector('.reporter-suggestions').innerText.includes('2026-12-29')"),false);
+      step='late';
+      await insert('迟');await b.waitFor('!!window.releaseLate&&'+options+'.length===0');
+      await insert('王');await b.waitFor(options+'.length===2&&'+options+'.every(el=>el.ariaDisabled==="true")');
+      await b.evaluate('window.releaseLate()');await settle();
+      assert.equal(await b.evaluate(options+'.every(el=>el.innerText.includes("王平"))'),true);
+      await key('Enter',13);assert.equal(await b.evaluate('!!document.querySelector("[data-picked-reporter]")'),false);
+      await image(b,evidence,'ambiguous.png');
+      step='next';
+      await insert('zm');await b.waitFor(options+'.some(el=>el.innerText.includes("张明"))');
+      await b.waitFor("document.querySelectorAll('.reporter-suggestions [role=group]').length===2");
+      assert.equal(await b.evaluate("document.querySelectorAll('.reporter-suggestions .ds-gender-icon').length"),2);
+      await settle();await image(b,evidence,'grouped.png');
+      await key('PageDown',34);await b.waitFor(options+'.length===1&&document.querySelector(".reporter-suggestions").innerText.includes("内科")');
+      await key('Escape',27);await b.waitFor(options+'.length===0');
+      step='keyboard';
+      await insert('长');await b.waitFor(options+'.length===10');
+      for(let n=0;n<10;n++)await key('ArrowDown',40);
+      await b.waitFor(`(()=>{const option=document.getElementById(${name}.getAttribute('aria-activedescendant'));
+        if(!option?.innerText.includes('长姓名9'))return false;
+        const r=option.getBoundingClientRect();return option.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));})()`);
+      await key('Tab',9);await b.waitFor('document.activeElement.ariaLabel==="联系方式"&&'+options+'.length===0');
+      assert.equal(await b.evaluate('!!document.querySelector("[data-picked-reporter]")'),false);
+      step='select';
+      await insert('心内 z敏');await b.waitFor('terms.includes("心内 z敏")&&'+options+'.length===2');
+      await key('ArrowDown',40);await key('Enter',13,true);
+      assert.equal(await b.evaluate('!!document.querySelector("[data-picked-reporter]")'),false);
+      await key('Enter',13);await b.waitFor('document.querySelector("[data-picked-reporter]")?.innerText.includes("张明")');
+      await b.evaluate('document.querySelector("[aria-label=联系方式]").focus()');
+      assert.equal(await b.evaluate(name+'.value'),'张明');
+      await clickWorkbenchControl(b,'[data-action=manual-reporter-fallback]');
+      await b.waitFor(name+'?.getAttribute("role")!=="combobox"&&document.activeElement==='+name);
+      assert.equal(await top(),fieldTop);
+      step='pointer';
+      await clickWorkbenchControl(b,'[data-action=manual-reporter-directory]');
+      await b.waitFor(name+'?.getAttribute("role")==="combobox"&&document.activeElement==='+name);
+      await insert('赵');await b.waitFor(options+'.length===2');
+      await clickWorkbenchControl(b,'.reporter-suggestions [role=option][data-relationship$="32"]');
+      await b.waitFor('document.querySelector("[data-picked-reporter]")?.innerText.includes("赵敏")');
+      assert.equal(await b.evaluate('admissions'),0);
+      console.log('MRD27 screenshots',evidence);
+    }catch(error){
+      failure=error;await image(b,evidence,'failed.png');
+      console.log('MRD27',step,evidence,await b.evaluate('({terms:window.terms,active:document.activeElement.ariaLabel,options:'+options+'.length,expanded:'+name+'?.ariaExpanded})'));
+    }
+    await closeBrowserTestResources([()=>b.close()],failure);
+  },{workbenchManualReportsEnabled:true,realWorkbenchAuthentication:true});
+});

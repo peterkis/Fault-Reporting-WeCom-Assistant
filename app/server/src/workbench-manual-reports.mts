@@ -123,7 +123,7 @@ export function createWorkbenchManualReports({pool,query,reporterSuggestions,ena
   }
   async function capabilities(authContext:unknown):Promise<ManualReportCapabilities>{
     return transactionP2016(pool,async tx=>{await tx.query('SET TRANSACTION READ ONLY');await currentCreationAuthority(authContext,tx);
-      return publicP2016({can_create:true,manual_contact_required:true,external_notification:false,draft_recovery_enabled:draftRecoveryEnabled});});
+      return publicP2016({can_create:true,manual_contact_required:true,external_notification:false,draft_recovery_enabled:draftRecoveryEnabled,...(suggestions?{reporter_directory_suggestions_enabled:true as const}:{})});});
   }
   function persistedSession(authContext:unknown,principalId:string,start:number){
     if(!currentSessionPredicate)failP2016('ACTION_FAILED',503);

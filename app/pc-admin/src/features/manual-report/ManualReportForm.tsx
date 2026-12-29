@@ -1,3 +1,5 @@
+import {GenderIcon} from '../../design/components/GenderIcon/GenderIcon';
+import type {ReporterPick} from './reporter-suggestions';
 import {ManualEditorNotice} from './ManualEditorNotice';
 import {ManualReportOperations} from './ManualReportOperations';
 import {checkManualOperation,readManualReceipt,useManualFailureRelease} from './manual-receipt-checks';
@@ -61,13 +63,14 @@ function OrdinaryManualReportForm({principal,retryEditor,draftId,initialValue,on
   const client=useQueryClient(),request=useRef<AbortController|null>(null),mounted=useRef(true),generation=useRef(0);
   const [value,setValue]=useState<ManualReportInput>(initialValue),[pending,setPending]=useState<ManualReportAdmissionCommand|null>(null),[state,setState]=useState<State>('idle'),[message,setMessage,messageRevision]=useFeedbackState(''),[result,setResult]=useState<ManualReportAdmissionResult|null>(null);
   const [selected,setSelected]=useState<WorkbenchReporterCandidate|null>(null),[manual,setManual]=useState(false),[selectionIntent,setSelectionIntent]=useState(false),[page,setPage]=useState<WorkbenchReporterCandidates|null>(null),[searchMessage,setSearchMessage]=useState(''),[searching,setSearching]=useState(false);
+  const [directoryPick,setDirectoryPick]=useState<ReporterPick|null>(null);
   const validation=useManualReportValidation(value,!selected);
   const candidateRequest=useRef<AbortController|null>(null);
   const context=useQuery({queryKey:manualReportCapabilitiesKey(principal.principal_id),queryFn:({signal})=>api.manualReportCapabilities(signal),enabled:principal.manual_reports_enabled});
   const committed=validation.committed,[moving,setMoving]=useState(false);
-  const draft=useManualReportDraft({principal,draftId,value:committed.value,pending,selectionIntent,onRestore:restored=>{setValue(restored.value);setSelectionIntent(restored.selectionIntent===true);setSelected(null);setPending(restored.pending);if(restored.pending){setState('unknown');setMessage('结果未知：原报修内容和操作标识已恢复，只能只读核对。');}},
+  const draft=useManualReportDraft({principal,draftId,value:committed.value,pending,selectionIntent,onRestore:restored=>{setValue(restored.value);setSelectionIntent(restored.selectionIntent===true);setSelected(null);setDirectoryPick(null);setPending(restored.pending);if(restored.pending){setState('unknown');setMessage('结果未知：原报修内容和操作标识已恢复，只能只读核对。');}},
     onOperation:()=>{setState('unknown');setMessage('结果未知：敏感内容不可恢复，只能只读核对原操作。');},
-    onSensitiveClear:()=>{committed.reset();generation.current++;request.current?.abort();request.current=null;setValue(emptyManualReportInput());setSelected(null);setSelectionIntent(false);setPage(null);candidateRequest.current?.abort();setPending(null);setState('idle');setMessage('');setResult(null);}});
+    onSensitiveClear:()=>{committed.reset();generation.current++;request.current?.abort();request.current=null;setValue(emptyManualReportInput());setSelected(null);setDirectoryPick(null);setSelectionIntent(false);setPage(null);candidateRequest.current?.abort();setPending(null);setState('idle');setMessage('');setResult(null);}});
   const {uncleared,release}=useManualFailureRelease(draft);
   const busy=state==='submitting'||state==='checking',unresolved=state==='unknown'||Boolean(pending)||Boolean(draft.operationId);
   const selectionRequired=selectionIntent&&(!selected||!principal.reporter_candidates_enabled);
@@ -75,7 +78,7 @@ function OrdinaryManualReportForm({principal,retryEditor,draftId,initialValue,on
   useEffect(()=>{onBlockedChange(blocked);return()=>onBlockedChange(false);},[blocked,onBlockedChange]);
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;generation.current++;request.current?.abort();};},[]);
   useEffect(()=>{if(!blocked)return;const warn=(event:BeforeUnloadEvent)=>event.preventDefault();window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[blocked]);
-  const deny=(error:ApiError)=>{generation.current++;request.current?.abort();request.current=null;setValue(emptyManualReportInput());setSelected(null);setSelectionIntent(false);setPage(null);candidateRequest.current?.abort();setPending(null);setResult(null);setState('denied');setMessage('你已没有代录权限，输入已清空。');
+  const deny=(error:ApiError)=>{generation.current++;request.current?.abort();request.current=null;setValue(emptyManualReportInput());setSelected(null);setDirectoryPick(null);setSelectionIntent(false);setPage(null);candidateRequest.current?.abort();setPending(null);setResult(null);setState('denied');setMessage('你已没有代录权限，输入已清空。');
     if(error.status===401)void clearSessionAuthorization(client,principal.principal_id,401,'revoked');else void clearManualReportAuthority(client,principal.principal_id,error);};
   async function retainCandidateRefusal(controller:AbortController,token:number,commandId?:string,confirmedFailure=false){
     const acquired=request.current===null;if(acquired)request.current=controller;
@@ -101,10 +104,15 @@ function OrdinaryManualReportForm({principal,retryEditor,draftId,initialValue,on
     markSelfWrite(principal.principal_id,{intakeId:accepted.intake_id});
     if(accepted.ticket)markSelfWrite(principal.principal_id,{kind:'ticket',id:accepted.ticket.id,intakeId:accepted.intake_id});
     if(accepted.review)markSelfWrite(principal.principal_id,{kind:'review',id:accepted.review.id,intakeId:accepted.intake_id});
-    const cleaned=await draft.success(id);if(!mounted.current)return;setPending(null);setValue(emptyManualReportInput());setSelected(null);setSelectionIntent(false);setPage(null);setResult(accepted);setState('succeeded');
+    const cleaned=await draft.success(id);if(!mounted.current)return;setPending(null);setValue(emptyManualReportInput());setSelected(null);setDirectoryPick(null);setSelectionIntent(false);setPage(null);setResult(accepted);setState('succeeded');
     setMessage(label+(cleaned?'':' 草稿未能清空：为避免重复提交，暂时只能查看。点击重试。'));refresh();
   }
   async function submit(){
+    if(suggestionsEnabled&&!manual){
+      setSearchMessage('请选择报修人，或明确改为手填。');
+      document.querySelector<HTMLInputElement>('[data-manual-reporter-name]')?.focus();
+      return;
+    }
     if(request.current||unresolved||selectionRequired||!draft.canSubmit||!context.data?.can_create||context.isError)return;
     if(!workbenchTransportWritable()){setState('denied');setMessage('网络未就绪：网络恢复前不会提交，你的输入已保留。');return;}
     let command:ManualReportAdmissionCommand;try{command=selected&&principal.reporter_candidates_enabled?verifiedManualReportCommandFromInput(value,crypto.randomUUID(),{verification:'VERIFIED_SELECTION',candidate_ref:selected.candidate_ref,candidate_version:selected.candidate_version}):manualReportCommandFromInput(value,crypto.randomUUID());}catch{setState('denied');setMessage('请完整填写报修人、联系方式和故障描述，并填写位置或选择位置暂不清楚。');return;}
@@ -159,7 +167,18 @@ function OrdinaryManualReportForm({principal,retryEditor,draftId,initialValue,on
   }
   const change=(next:ManualReportInput)=>{if(unresolved||busy)return;try{decodeManualReportInput(next);}catch{setState('denied');setMessage('这次修改包含控制字符或超过字段上限，原输入已保留。');return;}setValue(next);setResult(null);setMessage('');setState('idle');};
   const controlsDisabled=draft.readOnly||moving||busy||unresolved||context.isError||!context.data?.can_create;
-  const candidatesEnabled=principal.reporter_candidates_enabled===true&&!manual;
+  const suggestionsEnabled=context.data?.reporter_directory_suggestions_enabled===true;
+  const candidatesEnabled=!suggestionsEnabled&&principal.reporter_candidates_enabled===true&&!manual;
+  const changeMode=()=>{
+    candidateRequest.current?.abort();setSelectionIntent(false);setSelected(null);setDirectoryPick(null);
+    setManual(!manual);setPage(null);setSearchMessage('');
+    const initiator=document.activeElement;
+    requestAnimationFrame(()=>{
+      if(mounted.current&&(document.activeElement===initiator||document.activeElement===document.body)){
+        document.querySelector<HTMLInputElement>('[data-manual-reporter-name]')?.focus();
+      }
+    });
+  };
   async function searchCandidates(cursor:string|null){
     if(!candidatesEnabled||selected||controlsDisabled)return;
     const query=value.name.trim();if([...query].length<2)return;
@@ -187,21 +206,25 @@ function OrdinaryManualReportForm({principal,retryEditor,draftId,initialValue,on
         {principal.ticket_self_handling_enabled?<HCheckbox data-action="choose-manual-self-handling" isSelected={false} isDisabled={controlsDisabled||selectionIntent||Boolean(selected)} onChange={()=>{void switchToSelf();}} className="manual-report-check"><HCheckbox.Content><HCheckbox.Control><HCheckbox.Indicator/></HCheckbox.Control>由我处理{selectionIntent||selected?'（先明确改为手填报修人）':''}</HCheckbox.Content></HCheckbox>:null}
       </Toolbar>
       <div className="manual-report-audience">
-        {selectionRequired&&!unresolved
-          ?<p role="status">{principal.reporter_candidates_enabled?'已恢复先前选择成员的意图，请重新选择报修人，或明确改为手填。':'成员选择当前不可用，先前选择不能继续提交；请明确改为手填。'}</p>
+        {directoryPick&&suggestionsEnabled&&!unresolved
+          ?<p role="status" data-picked-reporter>{directoryPick.name} <GenderIcon gender={directoryPick.sex}/> · {directoryPick.department}，身份尚未核实，可改为手填。</p>
+          :selectionRequired&&!unresolved
+          ?<p role="status">{suggestionsEnabled||principal.reporter_candidates_enabled?'已恢复先前选择成员的意图，请重新选择报修人，或明确改为手填。':'成员选择当前不可用，先前选择不能继续提交；请明确改为手填。'}</p>
+          :suggestionsEnabled&&!manual?<p aria-live="polite">{searchMessage||'输入姓名、拼音或首字母，按科室选择报修人。'}</p>
           :searchMessage?<p role="status">{searchMessage}</p>
           :<p aria-live="polite">{selected?'已选择报修人，能否通知以通知结果为准。':'报修人身份未核实，需人工联系；本次不会自动通知。'}</p>}
-        {(principal.reporter_candidates_enabled||selectionIntent)&&!unresolved?<HButton type="button" size="sm" tone="ghost"
+        {(suggestionsEnabled||principal.reporter_candidates_enabled||selectionIntent)&&!unresolved?<HButton type="button" size="sm" tone="ghost"
           data-action={manual?'manual-reporter-directory':'manual-reporter-fallback'} isDisabled={controlsDisabled}
-          onClick={event=>{
-            candidateRequest.current?.abort();setSelectionIntent(false);setSelected(null);setManual(!manual);setPage(null);setSearchMessage('');
-            event.currentTarget.closest('form')?.querySelector<HTMLInputElement>('[data-manual-reporter-name]')?.focus();
-          }}>{manual?'从通讯录选择':'改为手填'}</HButton>:null}
+          onClick={changeMode}>{manual?'从通讯录选择':'改为手填'}</HButton>:null}
       </div>
       {!draft.operationId||pending?<ManualReportFields value={value} change={change} validation={validation} disabled={controlsDisabled} draftStatus={draft.status}
+        lookup={suggestionsEnabled&&!manual?{
+          csrf:principal.csrf_token,onManual:changeMode,onUnauthorized:deny,
+          onChoose:pick=>{setDirectoryPick(pick);setSelectionIntent(true);change({...value,name:pick.name});}
+        }:undefined}
         directory={{
           enabled:candidatesEnabled,page,selected,searching,
-          onEdit:()=>setSelected(null),
+          onEdit:()=>{setSelected(null);setDirectoryPick(null);setSearchMessage('');},
           onChoose:candidate=>{setSelectionIntent(true);setSelected(candidate);change({...value,name:candidate.display_name});setPage(null);setSearchMessage('');},
           onNext:()=>{void searchCandidates(page?.next_cursor??null);}
         }}/>:<p>原操作仍未知，敏感内容已清理；只能只读核对。</p>}
