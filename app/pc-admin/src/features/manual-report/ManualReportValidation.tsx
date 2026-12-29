@@ -27,7 +27,7 @@ function revealField(target:HTMLElement|null){
 /** Presentation validation only; the existing command codec and server still validate and authorize submission. */
 export function useManualReportValidation(value:ManualReportInput,contactRequired:boolean,team?:string){
   const [attempted,setAttempted]=useState(false);
-  const keys=useManualReportSubmitKeys();
+  const keys=useManualReportSubmitKeys(value);
   const sectionProps={
     onFocusCapture:(event:FocusEvent<HTMLElement>)=>revealField(event.target),
     ...keys.handlers,
@@ -48,7 +48,7 @@ export function useManualReportValidation(value:ManualReportInput,contactRequire
     }
     setAttempted(false);submit();
   };
-  return {error,inputProps,errorNode,onSubmit,sectionProps};
+  return {error,inputProps,errorNode,onSubmit,sectionProps,committed:keys.committed};
 }
 
 export function RequiredMark(){return <span className="manual-required" aria-hidden="true"> *</span>;}

@@ -8,7 +8,6 @@ import type {Principal} from '../../api/client';
 import {Button} from '../../design/components/Button/Button';
 import {clearSessionAuthorization} from '../../app/authorization';
 import {decodeManualReportDraft,MANUAL_REPORT_DRAFT_ID} from '../../contracts/workbench-manual-report-browser-contracts.mjs';
-import type {ManualReportInput} from '../../contracts/workbench-manual-report-browser-contracts.mjs';
 import {decodeManualSelfHandlingDraft,MANUAL_SELF_HANDLING_PURPOSE} from '../../contracts/workbench-manual-self-handling-browser-contracts.mjs';
 import {manualSelfHandlingApi} from './self-handling-client';
 import {clearManualReportAuthority} from './use-manual-report-draft';
@@ -20,15 +19,6 @@ const ordinary='manual-report',selfPurpose=MANUAL_SELF_HANDLING_PURPOSE;
 type Slot={id:string;self:boolean};
 const route=(slot:Slot)=>({draft:slot.id,...(slot.self?{handling:'self'}:{})});
 const slot=(s:DraftScope):Slot=>({id:s.id,self:s.purpose===selfPurpose});
-
-// A preedit may be searchable, but is not an edit until the IME commits it.
-export function useCommittedManualInput(value:ManualReportInput){
-  const [before,setBefore]=useState<ManualReportInput|null>(null);
-  return {value:before??value,events:{
-    onCompositionStartCapture:()=>setBefore(value),
-    onCompositionEndCapture:()=>setBefore(null),
-  },reset:()=>setBefore(null)};
-}
 
 // Legacy ordinary and self-handled drafts can have the same reserved ID. Read
 // only the chosen purpose, and leave any immutable pending command in place.

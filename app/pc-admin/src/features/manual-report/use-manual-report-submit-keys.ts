@@ -1,4 +1,5 @@
-import {useRef,type CompositionEvent,type KeyboardEvent} from 'react';
+import {useRef,useState,type CompositionEvent,type KeyboardEvent} from 'react';
+import type {ManualReportInput} from '../../contracts/workbench-manual-report-browser-contracts.mjs';
 
 function primary(form:HTMLFormElement){
   return form.querySelector<HTMLButtonElement>('button[type=submit]');
@@ -9,7 +10,10 @@ function choosing(form:HTMLFormElement){
 }
 
 /** Keep one native submit path, including the exact same disabled and validation checks for a click. */
-export function useManualReportSubmitKeys(){
+export function useManualReportSubmitKeys(value:ManualReportInput){
+  // One composition lifecycle for the keyboard and the encrypted draft. Live
+  // preedit text can be searched but must never be saved or submitted.
+  const [before,setBefore]=useState<ManualReportInput|null>(null);
   const composing=useRef(false),lastCompositionEnd=useRef(0);
   const allowsSubmit=(form:HTMLFormElement)=>{
     const button=primary(form);
@@ -42,11 +46,13 @@ export function useManualReportSubmitKeys(){
     // Keep Enter for the highlighted option, buttons, selects and multiline text.
     if(target instanceof HTMLInputElement||event.repeat&&target.closest('button[type=submit]'))event.preventDefault();
   };
-  return {allowsSubmit,handlers:{
+  const committed={value:before??value,reset:()=>{composing.current=false;setBefore(null);}};
+  return {allowsSubmit,committed,handlers:{
     onKeyDownCapture,
-    onCompositionStartCapture:()=>{composing.current=true;},
+    onCompositionStartCapture:()=>{if(!composing.current)setBefore(value);composing.current=true;},
     onCompositionEndCapture:(event:CompositionEvent<HTMLElement>)=>{
       composing.current=false;
+      setBefore(null);
       lastCompositionEnd.current=event.timeStamp;
     },
   }};
