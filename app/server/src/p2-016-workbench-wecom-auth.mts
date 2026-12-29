@@ -6,7 +6,8 @@ type AuthRequest = Pick<IncomingMessage, 'headers' | 'method'>;
 interface AuthHttpInput { request: AuthRequest; response: ServerResponse; url: URL }
 type TokenProvider = ((input?: { signal?: AbortSignal }) => Promise<string>) & { invalidate?: (token: string) => void };
 import type {createStaffAccess} from './workbench-staff-access.mjs';
-interface AuthOptions { staff?:ReturnType<typeof createStaffAccess>;pool: PostgresTransaction; publicOrigin: string; corpId: string; agentId: string; appSecret?: string; identityHashKey: string; accessTokenProvider?: TokenProvider | null; profileReader?:ApplicationMemberVerifier; fetchImpl?: typeof fetch; now?: () => number; absoluteTtlMs?: number; idleTtlMs?: number; maxAllowlist?: number; loginRequestsPerMinute?: number }
+import {reporterDirectoryStatus} from './manual-reporter-directory.mjs';
+interface AuthOptions { reporterDirectoryScope?:string|null; staff?:ReturnType<typeof createStaffAccess>;pool: PostgresTransaction; publicOrigin: string; corpId: string; agentId: string; appSecret?: string; identityHashKey: string; accessTokenProvider?: TokenProvider | null; profileReader?:ApplicationMemberVerifier; fetchImpl?: typeof fetch; now?: () => number; absoluteTtlMs?: number; idleTtlMs?: number; maxAllowlist?: number; loginRequestsPerMinute?: number }
 interface AuthSessionRow { session_id: string; principal_id: string; csrf_token_hash: string; last_seen_epoch_ms: string; expires_epoch_ms: string; expires_at: string; is_active: boolean; can_work: boolean }
 interface MappingResponse { errcode?: unknown; open_userid_list?: { userid?: unknown; open_userid?: unknown }[]; invalid_userid_list?: unknown }
 interface AuditInput { sessionId?: string | null; principalId?: string | null; identityHash?: string | null; eventType: string; reasonCode: string; providerErrcode?: number | null }
@@ -105,7 +106,7 @@ export function createWeComWorkbenchAuthentication({
   absoluteTtlMs = DEFAULT_ABSOLUTE_TTL_MS,
   // A quiet shift lasts until the same fixed deadline as an active one.
   idleTtlMs = absoluteTtlMs,
-  staff,
+  staff,reporterDirectoryScope,
   maxAllowlist = MAX_ALLOWLIST,
   loginRequestsPerMinute = 30,
 }: AuthOptions = {} as AuthOptions) {
@@ -523,6 +524,8 @@ export function createWeComWorkbenchAuthentication({
     ...(profileReader?{currentDisplay:Object.assign((auth:unknown)=>currentDisplay(auth),{
       verify:async(auth:unknown)=>{await currentDisplay(auth,false);},
     }),colleagueDepartment}:{}),
+    ...(reporterDirectoryScope?{directoryStatus:(auth:unknown,actor:string)=>
+      reporterDirectoryStatus(pool,reporterDirectoryScope,actor,currentSessionPredicate(auth,actor,3))}:{}),
     ...(staff?{manageStaff:(auth:unknown,actor:string,input?:unknown)=>staff.manage(auth,actor,currentSessionPredicate,input)}:{}),
     supportsLogout:true,
     embeddedLoginPath:EMBEDDED_LOGIN_PATH,

@@ -38,7 +38,7 @@ import {workbenchTestSettings,hashTarget} from './helpers/human-workbench-test-s
 import {yxxIdentityConfigHash} from '../app/server/src/p2-g2-yixiaoxiu-delegated-identity.mjs';
 import {addInboxSession,attachInboxJourney,INBOX_IDENTITY_KEY} from './helpers/conversation-inbox-fixture.mjs';
 import {createYxxBrowserFixture} from './helpers/p2-g2-yixiaoxiu-browser.mjs';
-import {clickWorkbenchControl} from './helpers/heroui-workbench-controls.mjs';
+import {clickWorkbenchControl,openWorkbenchSettings} from './helpers/heroui-workbench-controls.mjs';
 import type {IncomingHttpHeaders} from 'node:http';
 import type {PostgresPool} from '../app/server/src/platform/postgres-pool.mjs';
 import {transactionP2016} from '../app/server/src/p2-016-domain-contracts.mjs';
@@ -69,6 +69,67 @@ async function migrateWorkbenchDatabase(databaseUrl:string){
  await applyFullReleaseSchema(databaseUrl);
 }
 async function unusedPort(){const probe=createServer();await new Promise<void>(r=>probe.listen(0,'127.0.0.1',r));const address=probe.address();assert.ok(address&&typeof address==='object');await new Promise<void>(r=>probe.close(()=>r()));return address.port;}
+
+test('MRD-04 first Worker publication reaches administrator settings without revealing the roster',{timeout:150000},async()=>{
+ const directory=await mkdtemp(join(tmpdir(),'reporter-directory-'));let workerTraceFile:string|undefined;
+ try{
+  await withP2016IsolatedDatabase({databaseUrl:process.env.PILOT_DATABASE_URL,purpose:'mrdinitial',run:async({pool,databaseUrl}:{pool:PostgresPool;databaseUrl:string})=>{
+   await migrateWorkbenchDatabase(databaseUrl);
+   workerTraceFile=join(tmpdir(),new URL(databaseUrl).pathname.slice(1)+'-worker-boundaries.jsonl');
+   const access=createPilotAccessService({pool});
+   await access.upsertPrincipal({wecomUserId:'runtime-staff',displayName:'合成管理员',roles:['ADMIN'],resolverTeamIds:['PILOT_IT']});
+   await access.upsertPrincipal({wecomUserId:'runtime-handler',displayName:'合成工作人员',roles:['HANDLER'],resolverTeamIds:['PILOT_IT']});
+   const port=await unusedPort(),f=workbenchTestSettings(directory,port);
+   f.env.PILOT_DATABASE_URL=databaseUrl;
+   f.settings.workbenchReporterDirectory={rootRef:'synthetic-approved',departmentIds:['a']};
+   f.env.THIRD_STAFF_INFO_SYNC_KEY='synthetic-directory-key';
+   let controller:Awaited<ReturnType<typeof workbenchMain>>;
+   const tls=await createYxxBrowserFixture({pool,createApp:({origin}:{origin:string})=>{
+    f.settings.publicOrigin=origin;f.settings.reporterOrigin=origin;f.save();return createServer();
+   },startApp:async()=>{
+    controller=await workbenchMain(['--start'],{env:f.env,roleScriptUrl:new URL('./helpers/human-workbench-boundaries-role.mjs',import.meta.url)});
+    assert.ok(controller);return controller.origin;
+   },stopApp:async()=>{if(controller)assert.equal((await controller.stop()).process_count,0);}});
+   assert.ok(tls);
+   let browser:NonNullable<Awaited<ReturnType<typeof tls.launch>>>|undefined;
+   try{
+    const base='http://127.0.0.1:'+port,admin=client(base,tls.origin),handler=client(base,tls.origin);
+    for(const [staff,code] of [[admin,'staff'],[handler,'handler']] as const){
+     const login=await staff.get('/workbench/login');assert.equal(login.status,302);assert.ok(login.headers.location);
+     const state=new URL(login.headers.location).searchParams.get('state');
+     const callback=await staff.get('/workbench/callback?code='+code+'&state='+state);assert.equal(callback.status,303);
+    }
+    const status='/api/workbench/reporter-directory/status';
+    assert.equal((await handler.get(status)).status,403);
+    const bootstrap=(await admin.get('/api/lifecycle/bootstrap')).body;
+    assert.equal(bootstrap.reporter_directory_status_enabled,true);
+    assert.equal(bootstrap.staff_management_enabled,undefined);
+    assert.equal(bootstrap.manual_reports_enabled,true);
+    await until(async()=> (await pool.query("SELECT 1 FROM directory.current_snapshot WHERE source_scope LIKE 'workbench-reporter:%'")).rowCount===1);
+    const summary=await admin.get(status);
+    assert.equal(summary.status,200);
+    assert.deepEqual(Object.keys(summary.body).sort(),['departments','last_success_at','members']);
+    assert.equal(summary.body.departments,2);assert.equal(summary.body.members,1);
+    assert.match(String(summary.body.last_success_at),/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/u);
+    browser=await tls.launch();assert.ok(browser);await browser.command('Page.bringToFront');
+    await browser.command('Network.setCookies',{cookies:[...admin.cookies].map(([name,value])=>({name,value,url:tls.origin,secure:true}))});
+    await browser.command('Page.navigate',{url:tls.origin+'/workbench/app/'});
+    await openWorkbenchSettings(browser);
+    await browser.waitFor("document.querySelector('[aria-label=报修人通讯录]')?.textContent.includes('2 个科室 · 1 人')");
+    assert.equal(await browser.evaluate("document.body.innerText.includes('上次同步成功于')&&!document.body.innerText.includes('合成报修人')"),true);
+    await pool.query("DELETE FROM directory.current_snapshot WHERE source_scope LIKE 'workbench-reporter:%'");
+    assert.deepEqual((await admin.get(status)).body,{members:0,departments:0,last_success_at:null});
+    await pool.query("UPDATE pilot_ticket.pilot_principal_role SET role='DISPATCHER' WHERE role='ADMIN'");
+    assert.equal((await admin.get(status)).status,403);
+    await pool.query("DELETE FROM pilot_ticket.pilot_principal_role WHERE role='DISPATCHER'");
+    assert.equal((await admin.get(status)).status,401);
+   }finally{await browser?.close();await tls.close();}
+  }});
+ }finally{
+  if(workerTraceFile)await rm(workerTraceFile,{force:true});
+  await rm(directory,{recursive:true,force:true});
+ }
+});
 
 test('compiled receive-only Bot admits a new visible sender and group, deduplicates, denies outsiders and never sends',{timeout:120000},async()=>{
  const directory=await mkdtemp(join(tmpdir(),'human-workbench-inbound-'));let workerTraceFile:string|undefined;

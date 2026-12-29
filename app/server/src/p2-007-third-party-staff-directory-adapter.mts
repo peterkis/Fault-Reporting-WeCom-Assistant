@@ -9,6 +9,7 @@ export interface DirectoryAdapterOptions {
  uidResolver?: UidResolver | undefined; fetchImpl?: typeof fetch | undefined;
  /** Only the reporter lookup uses independent optional fields. Other consumers keep strict parsing. */
  reporterFields?: Readonly<{mobile: boolean; sex: boolean}>;
+ validateTree?: (body:unknown)=>void;
  beforeRequest?: ((input: { path: string; signal: AbortSignal }) => Promise<void>) | undefined;
  timeoutMs?: number | undefined; limits?: DirectoryLimits | undefined;
 }
@@ -104,6 +105,7 @@ export function createThirdPartyStaffDirectoryAdapter({
   uidResolver = createFailClosedUidResolver(),
   reporterFields,
   fetchImpl = fetch,
+  validateTree,
   beforeRequest = async () => {},
   timeoutMs = 30_000,
   limits = THIRD_STAFF_DIRECTORY_LIMITS,
@@ -180,6 +182,7 @@ export function createThirdPartyStaffDirectoryAdapter({
       invalidateToken(token);
       throw failure('THIRD_STAFF_DIRECTORY_TREE_REJECTED');
     }
+    validateTree?.(body);
     const normalized = normalizeOrganizationTree(body.data, limits);
     return Object.freeze({ source_scope: sourceScope, root_ref: rootRef, ...normalized });
   }

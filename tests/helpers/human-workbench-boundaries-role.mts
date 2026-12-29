@@ -12,7 +12,22 @@ const file=settings.notificationBindingsFile?join(dirname(settings.notificationB
 const record=(value:object)=>appendFileSync(file,JSON.stringify(value)+'\n');
 record({role:settings.role,pid:process.pid,event:'environment',has_app_secret:!!process.env.APP_SECRET,has_bot_secret:!!process.env.WECOM_BOT_SECRET,has_identity_key:!!process.env.PILOT_LOG_IDENTITY_HASH_KEY,has_reporter_secret:!!process.env.P2_016_REPORTER_HMAC_SECRET,has_unrelated_secret:!!process.env.UNRELATED_MODEL_API_KEY});
 const fetchImpl:typeof fetch=async(input,init)=>{
- const url=new URL(input instanceof Request?input.url:String(input));assert.equal(url.origin,'https://qyapi.weixin.qq.com');
+ const url=new URL(input instanceof Request?input.url:String(input));
+ if(url.origin==='https://rd-api.mobimedical.cn'){
+  assert.equal(settings.role,'WORKER');
+  const params=new URLSearchParams(String(init?.body));
+  if(url.pathname==='/8024/token/getToken'){
+   assert.equal(params.get('key'),'synthetic-directory-key');
+   return Response.json({result:'TRUE',data:{token:'directory-test'}});
+  }
+  assert.equal(url.pathname,'/8024/token/getOrganizationTree');
+  assert.equal(params.get('parent_id'),'synthetic-approved');
+  const member={user_id:'synthetic-a',nickname:'合成报修人',tuishiben_id:'staff-01'};
+  return Response.json({result:'TRUE',data:[{id:'a',name:'门诊',users:[member],children:[
+   {id:'b',name:'综合科',users:[member],children:[]}
+  ]}]});
+ }
+ assert.equal(url.origin,'https://qyapi.weixin.qq.com');
  let body:unknown;
  if(url.pathname==='/cgi-bin/gettoken')body={errcode:0,access_token:'isolated-token',expires_in:7200};
  else if(url.pathname==='/cgi-bin/batch/userid_to_openuserid'){const payload=JSON.parse(String(init?.body)) as {userid_list:string[]};body={errcode:0,open_userid_list:payload.userid_list.map(userid=>({userid,open_userid:'open-'+userid}))};}

@@ -25,6 +25,106 @@ import { createP2016TicketQuery } from '../app/server/src/p2-016-ticket-query.mj
 import { hashReporterProfile } from '../app/server/src/p2-015-reporter-profile.mjs';
 
 const databaseUrl = process.env.PILOT_DATABASE_URL;
+import {createReporterDirectorySync,reporterDirectoryStatus,reporterScope,validateReporterTree} from '../app/server/src/manual-reporter-directory.mjs';
+
+test('MRD-04 publishes an isolated, complete reporter projection or keeps its previous version',async()=>{
+  const settings={rootRef:'approved-root',departmentIds:['d00000'],corpId:'test',agentId:'123',validationProfile:'ISOLATED_TEST'};
+  const scope=reporterScope(settings,settings.corpId,settings.agentId,settings.validationProfile);
+  assert.notEqual(scope,reporterScope(settings,settings.corpId,'456',settings.validationProfile));
+  assert.notEqual(scope,reporterScope(settings,settings.corpId,settings.agentId,'DEPLOYMENT'));
+  const sample=()=>syntheticDirectoryTree({departments:3,members:6,additionalMemberships:1});
+  const cycle=sample();cycle[0].children.push(cycle[0]);
+  assert.throws(()=>validateReporterTree({data:cycle},settings));
+  await withP2016IsolatedDatabase({databaseUrl,purpose:'reportertree',run:async context=>{
+    await prepare(context);
+    const {pool}=context;
+    const previous=process.env.THIRD_STAFF_INFO_SYNC_KEY;
+    process.env.THIRD_STAFF_INFO_SYNC_KEY='synthetic-directory-only';
+    let tree=sample(),batch={},calls=0,held;
+    const fetchImpl=async(url,init)=>{
+      if(url.endsWith('/getToken'))return Response.json({result:'TRUE',data:{token:'synthetic'}});
+      assert.equal(new URL(url).pathname,'/8024/token/getOrganizationTree');
+      assert.equal(new URLSearchParams(init.body).get('parent_id'),settings.rootRef);
+      calls++;if(held)await held;
+      return Response.json({result:'TRUE',data:tree,...batch});
+    };
+    const service=createReporterDirectorySync(pool,settings,fetchImpl);
+    const second=createReporterDirectorySync(pool,settings,fetchImpl);
+    const summary=async()=>(await pool.query(`SELECT snapshot_version,member_count,department_count,membership_count,published_at,fetched_at
+      FROM directory.current_snapshot WHERE source_scope=$1`,[scope])).rows[0];
+    const page=async()=>(await pool.query(`SELECT m.provider_user_id AS id,m.nickname,d.name FROM directory.current_snapshot s
+      JOIN directory.member_current m USING(source_scope,snapshot_version)
+      JOIN directory.membership_current x USING(source_scope,snapshot_version,provider_user_id)
+      JOIN directory.department_current d USING(source_scope,snapshot_version,provider_department_id)
+      WHERE source_scope=$1 AND m.account_status<>'INACTIVE' ORDER BY id,d.name`,[scope])).rows;
+    try{
+      assert.equal(await summary(),undefined);
+      const first=await service.runOnce(true);assert.ok(first);
+      assert.equal(await second.runOnce(true),null);assert.equal(calls,1);
+      const saved=await summary();
+      assert.deepEqual([saved.department_count,saved.member_count,saved.membership_count],[3,6,7]);
+      const original=await page();assert.equal(original.length,7);
+      assert.equal((await pool.query(`SELECT 1 FROM directory.member_current WHERE source_scope<>$1 OR phone IS NOT NULL
+        OR sex IS NOT NULL OR avatar_url IS NOT NULL OR provider_wecom_id IS NOT NULL`,[scope])).rowCount,0);
+      await pool.query("UPDATE directory.current_snapshot SET fetched_at=fetched_at-interval '1 day' WHERE source_scope=$1",[scope]);
+      const beforeRefresh=await summary();
+      tree[0].children.reverse();
+      assert.equal(await service.runOnce(),first);
+      const checked=await summary();
+      assert.equal(checked.published_at,saved.published_at);assert.ok(checked.fetched_at>beforeRefresh.fetched_at);
+      for(const corrupt of [
+        t=>{t[0].id='unapproved';}, t=>{t.push({...t[0],id:'outside'});},
+        t=>{t[0].users.push({...t[0].users[0]});},
+        t=>{t[0].users[1].tuishiben_id=t[0].users[0].tuishiben_id;},
+        t=>{t[0].children[0].users.find(r=>r.user_id==='u00000').nickname='conflict';},
+        t=>{t[0].children[0].id=t[0].id;}, t=>{delete t[0].children;}, t=>{t[0].user_count=10;},
+        t=>{t.splice(0);},t=>{t[0].children=[];},t=>{batch={has_more:true};},
+        t=>{batch={partial:'false'};},t=>{t[0].has_more=0;},t=>{batch={member_count:7};},
+        t=>{t[0].children=Array.from({length:5000},(_,i)=>({id:String(i),name:'synthetic',users:[],children:[]}));},
+      ]){
+        tree=sample();batch={};corrupt(tree);
+        await assert.rejects(service.runOnce(),/REPORTER_DIRECTORY_SYNC_FAILED/);
+        assert.deepEqual(await summary(),checked);assert.deepEqual(await page(),original);
+      }
+      // A write error after old rows were removed must roll the whole replacement back.
+      tree=sample();tree[0].name='new';
+      await pool.query(`ALTER TABLE directory.department_current ADD CONSTRAINT reject_test CHECK (name<>'new')`);
+      await assert.rejects(service.runOnce(),/REPORTER_DIRECTORY_SYNC_FAILED/);
+      await pool.query('ALTER TABLE directory.department_current DROP CONSTRAINT reject_test');
+      assert.deepEqual(await summary(),checked);assert.deepEqual(await page(),original);
+      await pool.query(`UPDATE directory.member_current SET account_status='INACTIVE' WHERE source_scope=$1 AND provider_user_id='u00004'`,[scope]);
+      assert.ok(!(await page()).some(r=>r.id==='u00004'));
+      tree=sample();
+      const withdrawn=await service.runOnce();
+      assert.notEqual(withdrawn,first);
+      assert.equal(await service.runOnce(),withdrawn);
+      await pool.query(`UPDATE directory.member_current SET phone='old',sex='old',account_status='ACTIVE'
+         WHERE source_scope=$1 AND provider_user_id='u00003'`,[scope]);
+      await pool.query(`INSERT INTO directory.identity_binding(source_scope,reporter_identity_hash,source_namespace,provider_user_id,
+        binding_status,resolution_method,bound_snapshot_version) VALUES($1,repeat('a',64),'TEST','u00003','ACTIVE','TEST',$2)`,[scope,first]);
+      tree[0].users[1].tuishiben_id='new-id';tree[0].children[0].users[0].account_status='INACTIVE';
+      tree[0].children[1].users.pop();
+      let release;
+      held=new Promise(resolve=>{release=resolve;});
+      const start=calls,refresh=service.runOnce();
+      try{
+        while(calls===start)await new Promise(r=>setTimeout(r,5));
+        assert.equal(await second.runOnce(),null);
+        assert.equal((await summary()).snapshot_version,withdrawn);assert.equal((await page()).length,6);
+      }finally{release();}
+      assert.notEqual(await refresh,first);
+      const current=await page();
+      assert.ok(!current.some(r=>['u00004','u00001','u00005'].includes(r.id)));
+      assert.equal((await pool.query(`SELECT 1 FROM directory.identity_binding WHERE source_scope=$1 AND binding_status='ACTIVE'`,[scope])).rowCount,0);
+      assert.equal((await pool.query(`SELECT 1 FROM directory.member_current WHERE source_scope=$1 AND (phone IS NOT NULL OR sex IS NOT NULL)`,[scope])).rowCount,0);
+      assert.equal((await pool.query('SELECT 1 FROM directory.sync_run WHERE status=$1',['RUNNING'])).rowCount,0);
+      await assert.rejects(reporterDirectoryStatus(pool,scope,'00000000-0000-4000-8000-000000000111',{sql:'TRUE',values:[]}),/FORBIDDEN/);
+    }finally{
+      await service.close();await second.close();
+      if(previous===undefined)delete process.env.THIRD_STAFF_INFO_SYNC_KEY;else process.env.THIRD_STAFF_INFO_SYNC_KEY=previous;
+    }
+  }});
+});
 
 async function prepare({ pool, databaseUrl: isolated }) {
   await applyThrough030({ pool, databaseUrl: isolated });
