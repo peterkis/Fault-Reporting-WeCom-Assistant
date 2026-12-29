@@ -1,0 +1,29 @@
+import {Button} from '../../design/components/Button/Button';
+import {GenderIcon} from '../../design/components/GenderIcon/GenderIcon';
+import type {useReporterSelection} from './use-reporter-selection';
+
+interface Props {
+  reporter:ReturnType<typeof useReporterSelection>;
+  disabled:boolean;
+  restored?:boolean;
+}
+export function ReporterSelectionNotice({reporter,disabled,restored}:Props){
+  const {manual,pick,status,verified}=reporter.state;
+  const problem=status==='failed'||status==='unbound';
+  const hint=manual?'手填报修人，需人工联系；本次不会自动通知。'
+    :status==='reading'?'正在核实企微身份…'
+    :problem?'身份未核实，请重新选择或改为手填。'
+    :verified?verified.message_reachability!=='REACHABLE'?'已核实企微身份，消息暂不可达，请人工联系。'
+      :verified.phone_status==='AVAILABLE'?'已核实企微身份。':'已核实企微身份，请填写本次联系电话。'
+    :restored?'先前选择需要重新核实，请重选或改为手填。'
+    :'输入姓名、拼音或首字母，按科室选择报修人。';
+  return <div className="manual-report-audience">
+    <p role="status" data-picked-reporter={pick?'true':undefined} data-reporter-state={manual?'manual':status}>
+      {pick?<><span>{pick.name} <GenderIcon gender={verified?verified.sex:problem?null:pick.sex}/></span> · {pick.department}　</>:null}{hint}
+    </p>
+    {problem?<Button type="button" size="sm" tone="ghost" isDisabled={disabled} data-action="reselect-manual-reporter"
+      onPress={reporter.reselect}>重选</Button>:null}
+    <Button type="button" size="sm" tone="ghost" data-action={manual?'manual-reporter-directory':'manual-reporter-fallback'}
+      isDisabled={disabled} onPress={reporter.changeMode}>{manual?'从通讯录选择':'改为手填'}</Button>
+  </div>;
+}
