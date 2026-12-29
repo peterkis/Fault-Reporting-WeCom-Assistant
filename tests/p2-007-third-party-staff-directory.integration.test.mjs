@@ -26,6 +26,7 @@ import { hashReporterProfile } from '../app/server/src/p2-015-reporter-profile.m
 
 const databaseUrl = process.env.PILOT_DATABASE_URL;
 import {createReporterDirectorySync,reporterDirectoryStatus,reporterScope,validateReporterTree} from '../app/server/src/manual-reporter-directory.mjs';
+import {shanghaiLocalToEpochMs} from '../app/server/src/platform/time-contract.mjs';
 
 test('MRD-04 publishes an isolated, complete reporter projection or keeps its previous version',async()=>{
   const settings={rootRef:'approved-root',departmentIds:['d00000'],corpId:'test',agentId:'123',validationProfile:'ISOLATED_TEST'};
@@ -121,6 +122,110 @@ test('MRD-04 publishes an isolated, complete reporter projection or keeps its pr
       await assert.rejects(reporterDirectoryStatus(pool,scope,'00000000-0000-4000-8000-000000000111',{sql:'TRUE',values:[]}),/FORBIDDEN/);
     }finally{
       await service.close();await second.close();
+      if(previous===undefined)delete process.env.THIRD_STAFF_INFO_SYNC_KEY;else process.env.THIRD_STAFF_INFO_SYNC_KEY=previous;
+    }
+  }});
+});
+
+test('MRD-05 Shanghai slots, bounded retries, missed rounds and interrupted Worker leases use one durable ledger',async()=>{
+  await withP2016IsolatedDatabase({databaseUrl,purpose:'mrdclock',run:async context=>{
+    await prepare(context);
+    const {pool}=context;
+    const settings={rootRef:'approved-root',departmentIds:['d00000'],corpId:'test',agentId:'123',validationProfile:'ISOLATED_TEST'};
+    const scope=reporterScope(settings,settings.corpId,settings.agentId,settings.validationProfile);
+    const previous=process.env.THIRD_STAFF_INFO_SYNC_KEY;
+    process.env.THIRD_STAFF_INFO_SYNC_KEY='synthetic-directory-only';
+    const anchor=Number(shanghaiLocalToEpochMs('2032-01-02 00:00:00'));
+    const at=async seconds=>{
+      // Change only this fixture's authoritative database clock, never the host clock.
+      const epoch=anchor+seconds*1000;
+      assert.ok(Number.isSafeInteger(epoch));
+      await pool.query(`CREATE OR REPLACE FUNCTION platform.physical_epoch_ms() RETURNS bigint
+        LANGUAGE sql VOLATILE AS 'SELECT ${epoch}::bigint'`);
+    };
+    const available=async()=> (await pool.query(`SELECT m.provider_user_id FROM directory.current_snapshot s
+      JOIN directory.member_current m USING(source_scope,snapshot_version)
+      WHERE source_scope=$1 AND account_status<>'INACTIVE' ORDER BY 1`,[scope])).rows;
+    const current=async()=> (await pool.query('SELECT snapshot_version FROM directory.current_snapshot WHERE source_scope=$1',[scope])).rows[0].snapshot_version;
+    let calls=0,failing=false,hold=null;
+    const fetchImpl=async(url,init)=>{
+      if(url.endsWith('/getToken'))return Response.json({result:'TRUE',data:{token:'synthetic'}});
+      assert.ok(url.endsWith('/getOrganizationTree'));calls++;
+      const data=syntheticDirectoryTree({departments:3,members:6,additionalMemberships:1});
+      data[0].name='合成版本'+calls;
+      if(hold){const wait=hold;hold=null;await wait(init.signal);}
+      return Response.json({result:failing?'FALSE':'TRUE',data});
+    };
+    const launch=()=>createReporterDirectorySync(pool,settings,fetchImpl);
+    const worker=launch(),peer=launch();
+    try{
+      await at(-60);worker.tick();const first=await worker.runOnce(true);
+      assert.ok(first);assert.equal(calls,1);
+      await pool.query("UPDATE directory.member_current SET account_status='INACTIVE' WHERE source_scope=$1 AND provider_user_id='u00001'",[scope]);
+      const revoked=await available();assert.equal(revoked.length,5);
+      failing=true;
+      for(const minute of [0,5,15,30]){
+        await at(minute*60-1);
+        assert.equal(await peer.runOnce(true),null);
+        const before=calls;
+        await at(minute*60);
+        await assert.rejects(worker.runOnce(true),/REPORTER_DIRECTORY_SYNC_FAILED/);
+        const restart=launch();
+        try{assert.equal(await restart.runOnce(true),null);}finally{await restart.close();}
+        assert.equal(calls,before+1);
+        assert.equal(await current(),first);assert.deepEqual(await available(),revoked);
+      }
+      const noon=43200;
+      await at(noon-60);assert.equal(await peer.runOnce(true),null);
+      await at(noon);await assert.rejects(peer.runOnce(true),/REPORTER_DIRECTORY_SYNC_FAILED/);
+      await at(noon+300);failing=false;
+      const success=await peer.runOnce(true);assert.notEqual(success,first);
+      await at(noon+1800);assert.equal(await worker.runOnce(true),null);
+      await at(-60);assert.equal(await worker.runOnce(true),null);
+      assert.equal(calls,7);
+      // Reboot after several missed slots. One late catch-up, no replay of stale retries.
+      failing=true;
+      for(const day of [3,4]){
+        await at(day*86400+3600);
+        await assert.rejects(peer.runOnce(true),/REPORTER_DIRECTORY_SYNC_FAILED/);
+        assert.equal(await worker.runOnce(true),null);
+        assert.equal(await current(),success);assert.deepEqual(await available(),revoked);
+      }
+      assert.equal(calls,9);
+      failing=false;
+      const start=5*86400;
+      await at(start);
+      const pending=Promise.withResolvers(),release=Promise.withResolvers();
+      hold=async()=>{pending.resolve();await release.promise;};
+      const slow=worker.runOnce(true);
+      try{
+        await pending.promise;
+        assert.equal(worker.runOnce(),slow);
+        await at(start+89);assert.equal(await peer.runOnce(true),null);
+        assert.equal(calls,10);
+        await at(start+90);assert.ok(await peer.runOnce(true));
+        assert.equal(calls,11);
+      }finally{release.resolve();}
+      await assert.rejects(slow,/REPORTER_DIRECTORY_SYNC_FAILED/);
+      const replacement=await current();
+      assert.notEqual(replacement,success);assert.deepEqual(await available(),revoked);
+      assert.equal((await pool.query("SELECT name FROM directory.department_current WHERE source_scope=$1 AND depth=0",[scope])).rows[0].name,'合成版本11');
+      await at(start+noon);
+      const started=Promise.withResolvers();
+      hold=signal=>new Promise((_,reject)=>{
+        signal.addEventListener('abort',()=>reject(Error('STOPPED')),{once:true});started.resolve();
+      });
+      const aborted=peer.runOnce(true);
+      await started.promise;await peer.close();assert.equal(await aborted,null);
+      peer.tick();assert.equal(await peer.runOnce(),null);assert.equal(calls,12);
+      assert.equal(await current(),replacement);
+      assert.ok(await worker.runOnce(true));assert.equal(calls,13);
+      const log=await pool.query("SELECT status,error_code FROM directory.sync_run WHERE source_scope=$1",[scope]);
+      assert.equal(log.rowCount,13);assert.ok(!log.rows.some(r=>r.status==='RUNNING'));
+      assert.equal(log.rows.filter(r=>r.error_code==='LEASE_EXPIRED').length,1);
+      assert.equal(log.rows.filter(r=>r.error_code==='STOPPED').length,1);
+    }finally{
+      await worker.close();await peer.close();
       if(previous===undefined)delete process.env.THIRD_STAFF_INFO_SYNC_KEY;else process.env.THIRD_STAFF_INFO_SYNC_KEY=previous;
     }
   }});

@@ -77,22 +77,44 @@ function project(tree:DirectorySnapshot,disabled:Set<string>){
 }
 
 const lock=(tx:PostgresTransaction,scope:string)=>tx.query('SELECT pg_advisory_xact_lock(hashtext($1))',['THIRD_STAFF_DIRECTORY_SYNC:'+scope]);
-async function claim(pool:PostgresPool,scope:string,rootHash:string,initial:boolean){
+// Use the database's Shanghai wall clock, including after waiting for a lock.
+// The worker only wakes the scheduler. No interval since process start owns a slot.
+const wallClock='platform.local_from_epoch_ms(platform.physical_epoch_ms())';
+async function claim(pool:PostgresPool,scope:string,rootHash:string,scheduled:boolean,signal:AbortSignal){
   return transactionP2016(pool,async tx=>{
+    await tx.query("SET LOCAL lock_timeout='3s'");
     await lock(tx,scope);
-    if(initial&&(await tx.query('SELECT 1 FROM directory.current_snapshot WHERE source_scope=$1',[scope])).rowCount)return null;
-    await tx.query(`UPDATE directory.sync_run SET status='FAILED',completed_at=platform.local_now(),error_code='LEASE_EXPIRED'
-      WHERE source_scope=$1 AND status='RUNNING' AND started_at<=platform.local_now()-interval '90 seconds'`,[scope]);
-    return (await tx.query<{id:string}>(`INSERT INTO directory.sync_run(source_scope,root_ref_hash,status)
-      SELECT $1,$2,'RUNNING' WHERE NOT EXISTS(SELECT 1 FROM directory.sync_run WHERE source_scope=$1 AND status='RUNNING')
-      RETURNING run_id::text AS id`,[scope,rootHash])).rows[0]?.id??null;
+    signal.throwIfAborted();
+    await tx.query(`UPDATE directory.sync_run SET status='FAILED',completed_at=${wallClock},error_code='LEASE_EXPIRED'
+      WHERE source_scope=$1 AND status='RUNNING' AND started_at<=${wallClock}-interval '90 seconds'`,[scope]);
+    // The 036 ledger already records actual attempts. The latest due boundary
+    // determines which missed retries to skip. A superseded lease is not a failed
+    // attempt. Any successful refresh covers the slot in which it was published.
+    return (await tx.query<{id:string}>(`WITH clock AS MATERIALIZED (SELECT ${wallClock} AS stamp),
+      window_start AS (SELECT stamp,date_bin(interval '12 hours',stamp,timestamp '2000-01-01') AS slot FROM clock),
+      due AS (SELECT stamp,slot,slot + (SELECT max(delay) FROM
+        (VALUES (interval '0 minutes'),(interval '5 minutes'),(interval '15 minutes'),(interval '30 minutes'))
+          AS retries(delay) WHERE slot+delay<=stamp) AS boundary FROM window_start)
+      INSERT INTO directory.sync_run(source_scope,root_ref_hash,status,started_at)
+      SELECT $1,$2,'RUNNING',stamp FROM due
+      WHERE NOT EXISTS(SELECT 1 FROM directory.sync_run WHERE source_scope=$1 AND status='RUNNING')
+        AND (NOT $3::boolean OR (
+          NOT EXISTS(SELECT 1 FROM directory.current_snapshot WHERE source_scope=$1 AND fetched_at>=slot)
+          AND NOT EXISTS(SELECT 1 FROM directory.sync_run WHERE source_scope=$1 AND started_at>=boundary
+            AND status='FAILED' AND error_code IS DISTINCT FROM 'LEASE_EXPIRED' AND error_code IS DISTINCT FROM 'STOPPED')
+        ))
+      RETURNING run_id::text AS id`,[scope,rootHash,scheduled])).rows[0]?.id??null;
   });
 }
 
 async function publish(pool:PostgresPool,scope:string,rootHash:string,id:string,data:ReturnType<typeof project>,signal:AbortSignal){
   const {departments,members,memberships}=data;
   return transactionP2016(pool,async tx=>{
+    await tx.query("SET LOCAL lock_timeout='3s'");
     await lock(tx,scope);
+    signal.throwIfAborted();
+    if(!(await tx.query(`SELECT 1 FROM directory.sync_run WHERE run_id=$1 AND source_scope=$2 AND status='RUNNING'
+      AND started_at>${wallClock}-interval '90 seconds' FOR UPDATE`,[id,scope])).rowCount)reject();
     const previous=(await tx.query<{snapshot_version:string;member_count:number;department_count:number}>(`
       SELECT snapshot_version,member_count,department_count FROM directory.current_snapshot
       WHERE source_scope=$1 FOR UPDATE`,[scope])).rows[0];
@@ -132,16 +154,17 @@ async function publish(pool:PostgresPool,scope:string,rootHash:string,id:string,
     const counts=[departments.length,members.length,memberships.length];
     await tx.query(`INSERT INTO directory.current_snapshot AS current(source_scope,root_ref_hash,snapshot_version,
       department_count,member_count,membership_count,fetched_at)
-      VALUES($1,$2,$3,$4,$5,$6,platform.local_now())
+      VALUES($1,$2,$3,$4,$5,$6,${wallClock})
       ON CONFLICT(source_scope) DO UPDATE SET snapshot_version=$3,department_count=$4,member_count=$5,membership_count=$6,
-      fetched_at=platform.local_now(),published_at=CASE WHEN current.snapshot_version=$3 THEN current.published_at ELSE platform.local_now() END`,
+      fetched_at=EXCLUDED.fetched_at,published_at=CASE WHEN current.snapshot_version=$3 THEN current.published_at ELSE EXCLUDED.fetched_at END`,
       [scope,rootHash,version,...counts]);
     signal.throwIfAborted();
-    const finished=await tx.query(`UPDATE directory.sync_run SET status='SUCCEEDED',completed_at=platform.local_now(),
+    const finished=await tx.query(`UPDATE directory.sync_run SET status='SUCCEEDED',completed_at=${wallClock},
       snapshot_version=$3,department_count=$4,member_count=$5,membership_count=$6
-      WHERE run_id=$1 AND source_scope=$2 AND status='RUNNING' AND started_at>platform.local_now()-interval '90 seconds'`,
+      WHERE run_id=$1 AND source_scope=$2 AND status='RUNNING' AND started_at>${wallClock}-interval '90 seconds'`,
       [id,scope,version,...counts]);
     if(finished.rowCount!==1)reject();
+    signal.throwIfAborted();
     return version;
   });
 }
@@ -152,26 +175,32 @@ export function createReporterDirectorySync(pool:PostgresPool,settings:ReporterD
   let disabled=new Set<string>();
   const adapter=createThirdPartyStaffDirectoryAdapter({fetchImpl,keyProvider:()=>process.env.THIRD_STAFF_INFO_SYNC_KEY,
     reporterFields:{mobile:false,sex:false},validateTree:body=>{disabled=validateReporterTree(body,settings);}});
-  async function sync(initial:boolean){
-    const id=await claim(pool,scope,rootHash,initial);if(!id)return null;
+  async function sync(scheduled:boolean){
+    const id=await claim(pool,scope,rootHash,scheduled,stop.signal);if(!id)return null;
     try{
+      stop.signal.throwIfAborted();
       const tree=await adapter.syncOrganizationTree({source_scope:scope,root_ref:settings.rootRef,signal:stop.signal});
       return await publish(pool,scope,rootHash,id,project(tree,disabled),stop.signal);
     }catch{
-      await pool.query(`UPDATE directory.sync_run SET status='FAILED',completed_at=platform.local_now(),error_code='REPORTER_SYNC_FAILED'
-        WHERE source_scope=$1 AND run_id=$2 AND status='RUNNING'`,[scope,id]);
+      await pool.query(`UPDATE directory.sync_run SET status='FAILED',completed_at=${wallClock},error_code=$3
+        WHERE source_scope=$1 AND run_id=$2 AND status='RUNNING'`,[scope,id,stop.signal.aborted?'STOPPED':'REPORTER_SYNC_FAILED']);
+      if(stop.signal.aborted)return null;
       throw Error('REPORTER_DIRECTORY_SYNC_FAILED');
     }
   }
-  let running:Promise<string|null>|null=null,started=false;
-  function runOnce(initial=false){
+  let running:Promise<string|null>|null=null,nextPoll=0;
+  function runOnce(scheduled=false){
     if(stop.signal.aborted)return Promise.resolve(null);
-    running??=sync(initial).finally(()=>{running=null;});
+    running??=sync(scheduled).finally(()=>{running=null;});
     return running;
   }
   return {
     runOnce,
-    tick(){if(!started){started=true;void runOnce(true).catch(()=>console.warn('REPORTER_DIRECTORY_SYNC_FAILED'));}},
+    tick(){
+      if(stop.signal.aborted||running||performance.now()<nextPoll)return;
+      nextPoll=performance.now()+15_000;
+      void runOnce(true).catch(()=>{if(!stop.signal.aborted)console.warn('REPORTER_DIRECTORY_SYNC_FAILED');});
+    },
     async close(){stop.abort();await running?.catch(()=>{});adapter.close();},
   };
 }
