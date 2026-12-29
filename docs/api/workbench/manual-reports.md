@@ -251,7 +251,26 @@ migrateWorkbenchVerifiedManualReports({databaseUrl, mode?:'check'|'apply'})
 
 ## 10. 代录后由本人立即处理（WBINT-T19）
 
-当前已挂载以下入口，相关开关默认关闭。原四份冻结合同和首个 HTTP 用例保持原字节；本节及[本票执行记录](../../../plans/admin-workbench-integration/execution/t19.md)记录实际实现和隔离验证。T19 仅接受 UNVERIFIED 手填报修人。已有 VERIFIED_SELECTION 意图必须沿 T18 明确操作，不能静默改人、降级或转成复合命令。
+### 已核实目录成员 v2
+
+[MRD-12](../../../plans/manual-report-directory/tickets/12.md) 复用 `POST /api/workbench/reports/take-and-start` 和原工作台命令回执。请求是[普通目录代录 v2](manual-directory-admission.md)的完整正文，另在顶层增加必填的 `resolver_team_id`。字符串以大写英文字母开头，后续只允许大写英文字母、数字和下划线，最多 64 个字符。沿用同源、CSRF、16 KiB、UUID 幂等键及权限检查。除 v2 普通受理的授权和 088 外，必须开启 `ticketSelfHandlingEnabled` 且原本人处理结构已就绪。关闭任一用途即可停止新复合受理，不需要额外迁移。
+
+员工通过 `GET /api/workbench/reports/self-handling-context` 读取可用处理组，即使只有一个组也须主动选择。服务端不默认分组。管理员同样必须实际属于所选在用组。核实前、等待后及提交前重验当前主体、工作台会话、组资格和原报修人。复用已提交回执时不重新取号或修改原人。
+
+| 结果 | 处理 |
+| --- | --- |
+| 202 首次成功、200 原意图重放 | [核实结果](../../../contracts/workbench_manual_report_self_handling_contracts.d.ts)保留原身份和联系资格，`ticket.status` 为 `IN_PROGRESS` 且 `review` 为 null。一次提交包含原受理、唯一工单、首轮责任及开始事件 |
+| 409 `P2_016_SELF_HANDLING_REVIEW_REQUIRED` | 需要复核，尚未受理。即使规则还要求最小工单，也一并回滚受理、工单、复核、联系方式及业务事件。响应含 `ok:false`、`error.retryable:false` 和 `replayed`。原 UUID 只读核对得到 `FAILED` 同码。保留字段和原选择，只有工作人员明确切回普通办理后才以新 UUID 提交 |
+| 409 `P2_016_REPORTER_CONTACT_CHANGED` | 沿用普通 v2 的同人差异确认。明确未受理时按原操作确认，不自动改号、改组或切换办理方式 |
+| 409 `P2_016_COMMAND_CONFLICT` | 不可用已提交或确认失败的 UUID 改组、改人或改为普通办理 |
+| 400、401、403 | 缺组或格式非法、会话失效、成员或组无权。不得据此重选默认组 |
+| 503 或未收到可靠响应 | 保留原意图和原 UUID，开启恢复后仅通过 `GET /api/workbench/reports/commands/{commandId}` 核对。不得从客户端补发第二条开始命令 |
+
+服务端入口见[代录服务](../../../app/server/src/workbench-manual-reports.mts)和[原首接事务](../../../app/server/src/workbench-ticket-self-handling.mts)。[隔离 HTTP 验证](../../../tests/wbint-t19-manual-self-handling.integration.test.mts)覆盖重复点击、回执丢失、混合复核、组失权和最后实时事件等待期间的会话到期。
+
+### 手填 v1
+
+以下为 v1 入口及其[原执行记录](../../../plans/admin-workbench-integration/execution/t19.md)。v1 仅接受 UNVERIFIED 手填报修人。已有 VERIFIED_SELECTION 意图必须沿 T18 明确操作，不能静默改人、降级或转成复合命令。
 
 | 方法与路径 | 合同 |
 | --- | --- |
