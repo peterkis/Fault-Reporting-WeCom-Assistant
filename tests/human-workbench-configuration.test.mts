@@ -12,6 +12,20 @@ import {createHmac} from 'node:crypto';
 import {createWorkbenchBotMemberAdmission} from '../app/server/src/human-workbench-bot-member-admission.mjs';
 function fixture(run:(f:ReturnType<typeof workbenchTestSettings>)=>void|Promise<void>){const directory=mkdtempSync(join(tmpdir(),'human-workbench-config-'));return Promise.resolve().then(()=>run(workbenchTestSettings(directory))).finally(()=>rmSync(directory,{recursive:true,force:true}));}
 
+test('MRD-07 search file is optional and only the App receives its absolute path',()=>fixture(f=>{
+ f.settings.workbenchReporterDirectory={rootRef:'hospital',departmentIds:['a'],searchGrantsFile:'relative.json'};
+ f.env.THIRD_STAFF_INFO_SYNC_KEY='synthetic-directory-key';f.save();
+ const read=()=>readHumanWorkbenchConfiguration(f.env,{isolatedBoundaries:true});
+ assert.throws(read,/workbenchReporterDirectory/u);
+ const file=join(tmpdir(),'synthetic-private-lookup.json');f.settings.workbenchReporterDirectory.searchGrantsFile=file;f.save();
+ const c=read();assert.ok(c.enabled);
+ const app=workbenchRoleEnvironment(c,'APP'),worker=workbenchRoleEnvironment(c,'WORKER');
+ assert.equal(readWorkbenchRoleSettings('APP',app).reporterDirectory?.searchGrantsFile,file);
+ assert.equal(app.THIRD_STAFF_INFO_SYNC_KEY,undefined);
+ for(const env of [worker,workbenchRoleEnvironment(c,'GATEWAY')])assert.doesNotMatch(JSON.stringify(env),/synthetic-private-lookup|searchGrantsFile/u);
+ assert.equal(readWorkbenchWorkerSettings(worker).reporterDirectory?.searchGrantsFile,undefined);
+}));
+
 test('employee media is default-off and its single setting reaches APP/WORKER without reaching Gateway',()=>fixture(f=>{
  const baseline=readHumanWorkbenchConfiguration(f.env,{isolatedBoundaries:true});assert.equal(baseline.enabled,true);if(!baseline.enabled)throw Error('SYNTHETIC_PROFILE_DISABLED');assert.equal(baseline.settings.workbenchMediaEmployeeReadEnabled,false);
  writeFileSync(f.file,JSON.stringify({...f.settings,workbenchMediaEmployeeReadEnabled:'true'}));assert.throws(()=>readHumanWorkbenchConfiguration(f.env,{isolatedBoundaries:true}),/workbenchMediaEmployeeReadEnabled/u);

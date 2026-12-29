@@ -29,6 +29,7 @@ import {migrateCompletionDismissal} from '../app/server/scripts/completion-dismi
 import {migrateNotificationVocabulary} from '../app/server/scripts/notification-vocabulary-migrate.mjs';
 import {migrateSystemClosureRestore} from '../app/server/scripts/system-closure-restore-migrate.mjs';
 import {applyFullReleaseSchema} from './helpers/full-schema-migrations.mjs';
+import {reporterScope} from '../app/server/src/manual-reporter-directory.mjs';
 import {migrateWorkbenchFollow} from '../app/server/scripts/workbench-follow-migrate.mjs';
 import {migrateWorkbenchSourceGroups} from '../app/server/scripts/workbench-source-groups-migrate.mjs';
 import {migrateConversationDeliveryCommands} from '../app/server/scripts/conversation-delivery-commands-migrate.mjs';
@@ -78,10 +79,16 @@ test('MRD-04 first Worker publication reaches administrator settings without rev
    workerTraceFile=join(tmpdir(),new URL(databaseUrl).pathname.slice(1)+'-worker-boundaries.jsonl');
    const access=createPilotAccessService({pool});
    await access.upsertPrincipal({wecomUserId:'runtime-staff',displayName:'合成管理员',roles:['ADMIN'],resolverTeamIds:['PILOT_IT']});
-   await access.upsertPrincipal({wecomUserId:'runtime-handler',displayName:'合成工作人员',roles:['HANDLER'],resolverTeamIds:['PILOT_IT']});
+   const reader=await access.upsertPrincipal({wecomUserId:'runtime-handler',displayName:'合成工作人员',roles:['HANDLER'],resolverTeamIds:['PILOT_IT']});
    const port=await unusedPort(),f=workbenchTestSettings(directory,port);
    f.env.PILOT_DATABASE_URL=databaseUrl;
-   f.settings.workbenchReporterDirectory={rootRef:'synthetic-approved',departmentIds:['a']};
+   const searchGrantsFile=join(directory,'lookup.json');
+   f.settings.workbenchReporterDirectory={rootRef:'synthetic-approved',departmentIds:['a'],searchGrantsFile};
+   const {corpId,agentId,validationProfile}=f.settings.memberEntry;
+   const scope=reporterScope(f.settings.workbenchReporterDirectory,corpId,agentId,validationProfile);
+   const grants={schemaVersion:1,scope,revision:1,validUntilEpochMs:String(Date.now()+3_600_000),
+     grants:[{principalId:reader.id,departmentIds:['a']}]};
+   await writeFile(searchGrantsFile,JSON.stringify(grants));
    f.env.THIRD_STAFF_INFO_SYNC_KEY='synthetic-directory-key';
    let controller:Awaited<ReturnType<typeof workbenchMain>>;
    const tls=await createYxxBrowserFixture({pool,createApp:({origin}:{origin:string})=>{
@@ -110,6 +117,30 @@ test('MRD-04 first Worker publication reaches administrator settings without rev
     assert.equal(summary.status,200);
     assert.deepEqual(Object.keys(summary.body).sort(),['departments','last_success_at','members']);
     assert.equal(summary.body.departments,2);assert.equal(summary.body.members,1);
+    const suggestions='/api/workbench/reporter-directory/suggestions';
+    assert.equal((await handler.get('/api/lifecycle/bootstrap')).status,200);
+    assert.equal((await handler.get(suggestions)).status,404);
+    assert.equal((await handler.post(suggestions+'?q=ignored',{q:'合'})).status,400);
+    for(const body of [{q:' '},{q:'Z'},{q:'％'},{q:'合',limit:11},{q:'合',principal_id:reader.id}])
+      assert.equal((await handler.post(suggestions,body)).status,400);
+    assert.equal((await admin.post(suggestions,{q:'合'})).status,403);
+    const found=await handler.post(suggestions,{q:'合'});
+    assert.equal(found.status,200);assert.equal(found.headers['cache-control'],'no-store');
+    assert.equal(found.body.state,'READY');assert.equal(found.body.next_cursor,null);
+    assert.doesNotMatch(found.raw,/综合科|synthetic-a|staff-01|provider_user_id|mobile|phone|employee_id|avatar|profile_snapshot|proof/u);
+    assert.ok(Array.isArray(found.body.groups));assert.equal(found.body.groups.length,1);
+    const first=object(found.body.groups[0]);assert.equal(first.department_name,'门诊');
+    assert.ok(Array.isArray(first.people));assert.equal(object(first.people[0]).display_name,'合成报修人');
+    assert.equal((await handler.post(suggestions,{q:'合',department:'综合科'})).body.state,'EMPTY');
+    assert.equal((await handler.post(suggestions,{q:'门诊 合成'})).body.state,'READY');
+    assert.equal((await handler.post(suggestions,{q:'合成 门诊'})).body.state,'READY');
+    assert.equal((await handler.post(suggestions,{q:'合',cursor:'tampered'})).status,409);
+    await writeFile(searchGrantsFile,JSON.stringify({...grants,revision:2,grants:[]}));
+    assert.equal((await handler.post(suggestions,{q:'合'})).status,403);
+    await writeFile(searchGrantsFile,'{');
+    const outage=await handler.post(suggestions,{q:'合'});
+    assert.equal(outage.status,503);assert.doesNotMatch(outage.raw,/lookup.json|合成报修人|合/u);
+    await writeFile(searchGrantsFile,JSON.stringify({...grants,revision:3}));
     assert.match(String(summary.body.last_success_at),/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/u);
     browser=await tls.launch();assert.ok(browser);await browser.command('Page.bringToFront');
     await browser.command('Network.setCookies',{cookies:[...admin.cookies].map(([name,value])=>({name,value,url:tls.origin,secure:true}))});
@@ -119,6 +150,7 @@ test('MRD-04 first Worker publication reaches administrator settings without rev
     assert.equal(await browser.evaluate("document.body.innerText.includes('上次同步成功于')&&!document.body.innerText.includes('合成报修人')"),true);
     await pool.query("DELETE FROM directory.current_snapshot WHERE source_scope LIKE 'workbench-reporter:%'");
     assert.deepEqual((await admin.get(status)).body,{members:0,departments:0,last_success_at:null});
+    assert.equal((await handler.post(suggestions,{q:'合'})).body.state,'NOT_READY');
     await pool.query("UPDATE pilot_ticket.pilot_principal_role SET role='DISPATCHER' WHERE role='ADMIN'");
     assert.equal((await admin.get(status)).status,403);
     await pool.query("DELETE FROM pilot_ticket.pilot_principal_role WHERE role='DISPATCHER'");

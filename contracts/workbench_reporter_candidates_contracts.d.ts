@@ -3,6 +3,33 @@ import type {YxxMemberScope} from '../app/server/src/yxx-self-service-authorizat
 
 /** T18 GET locally validated; verified admission contracts await their own real first RED. */
 export interface ManualReporterApplicationScope {readonly sourceCorpScope:string;readonly sourceAppScope:string}
+/** Suggestions are scoped hints only. Do not submit them as VERIFIED_SELECTION
+ * admission proofs or reuse a name, person or department as a recipient. */
+export interface ManualReporterSuggestionRequest {
+  readonly q:string;
+  readonly department?:string;
+  readonly limit?:number;
+  readonly cursor?:string|null;
+}
+export interface ManualReporterSuggestion {
+  readonly person_ref:string;
+  readonly relationship_ref:string;
+  readonly display_name:string;
+  readonly ambiguous:boolean;
+}
+export interface ManualReporterSuggestionGroup {
+  readonly department_ref:string;
+  readonly department_name:string;
+  readonly people:readonly ManualReporterSuggestion[];
+}
+export interface ManualReporterSuggestionPage {
+  readonly schema_version:1;
+  readonly state:'READY'|'EMPTY'|'NOT_READY';
+  readonly directory_version:string|null;
+  readonly last_success_at:string|null;
+  readonly groups:readonly ManualReporterSuggestionGroup[];
+  readonly next_cursor:string|null;
+}
 export interface WorkbenchReporterCandidate {
   readonly candidate_ref:string;
   readonly candidate_version:string;

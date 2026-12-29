@@ -384,6 +384,7 @@ test('source-group list rechecks ADMIN before returning a failed required lookup
 
 test('concrete staff HTTP reads recheck the very Cookie revoked at the query port',async t=>{
   const {authenticatedWorkbenchRoutes,workbenchReadPosts}=await import('../app/server/src/p2-006-workbench-http.mjs');
+  const {createWorkbenchManualReports}=await import('../app/server/src/workbench-manual-reports.mjs');
   const {READ_SESSION}=await import('../app/server/src/platform/transient-storage-failure.mjs');
   const {createWorkbenchSearchHttp}=await import('../app/server/src/workbench-search-http.mjs');
   const {createWorkbenchActivityHttp}=await import('../app/server/src/workbench-activity-http.mjs');
@@ -400,6 +401,7 @@ test('concrete staff HTTP reads recheck the very Cookie revoked at the query por
     ['POST','/api/workbench/search','search',parseSearchRequest(new URLSearchParams('column=pending&limit=1'))],
     ['POST','/api/workbench/activity/batch-view','batchView',{schema_version:1,targets:[{kind:'ticket',id:sessionId}]}],
     ['POST','/api/workbench/people/profile','lookup',{display_name:'Synthetic'}],
+    ['POST','/api/workbench/reporter-directory/suggestions','suggestions',{q:'张'}],
   ];
   const posts=reads.filter(([method])=>method==='POST').map(([,path])=>path).sort();
 
@@ -417,6 +419,8 @@ test('concrete staff HTTP reads recheck the very Cookie revoked at the query por
       const search=createWorkbenchSearchHttp({search:fault('search')},true);
       const activity=createWorkbenchActivityHttp({batchView:fault('batchView'),view:fault('view'),online:fault('online')});
       const tickets=createP2016WorkbenchHttp({enabled:true,query:{list:fault('list')},peopleProfile:{lookup:fault('lookup')}});
+      const reports=createWorkbenchManualReports({enabled:true,pool:{connect:fault('suggestions')},
+        reporterSuggestions:{scope:'synthetic',file:'unused',secret:'synthetic-test-secret'}});
       const authenticate=request=>{
         events.push(request.headers.cookie);
         return {auth_method:'COOKIE',principal_id:principalId,expires_epoch_ms:expiresEpochMs(),csrf_token:'synthetic',
@@ -431,7 +435,7 @@ test('concrete staff HTTP reads recheck the very Cookie revoked at the query por
         assert.deepEqual(events,['session=synthetic',port,'original Cookie']);
         assert.equal(response.status,revoke?401:503);
         assert.deepEqual(await response.json(),{error:{code:revoke?'WORKBENCH_UNAUTHENTICATED':'WORKBENCH_STORAGE_FAILED',retryable:!revoke}});
-      },{authenticatedHandler:async context=>(await search(context))||(await activity(context))||tickets(context)});
+      },{authenticatedHandler:async context=>(await search(context))||(await activity(context))||(await reports.handler(context))||tickets(context)});
     });
   }
   assert.deepEqual(Object.values(workbenchReadPosts).sort(),posts);

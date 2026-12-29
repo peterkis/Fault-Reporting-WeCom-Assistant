@@ -48,7 +48,7 @@ function json(response: ServerResponse, status: number, body: unknown, extra: Ou
   response.end(JSON.stringify(body));
 }
 
-export const workbenchReadPosts=Object.freeze({search:'/api/workbench/search',batchView:'/api/workbench/activity/batch-view',peopleProfile:'/api/workbench/people/profile'});
+export const workbenchReadPosts=Object.freeze({reporterSuggestions:'/api/workbench/reporter-directory/suggestions',search:'/api/workbench/search',batchView:'/api/workbench/activity/batch-view',peopleProfile:'/api/workbench/people/profile'});
 type DispatchRoute={method:'GET'|'HEAD'|'POST'|'*';path:string;exemption?:string;ordered?:boolean};
 function commands(parent:string,actions:readonly string[],exemption:string,ordered=false):DispatchRoute[]{
   return actions.map(action=>({method:'POST',path:'/api/'+parent+(action?'/'+action:''),exemption,ordered}));

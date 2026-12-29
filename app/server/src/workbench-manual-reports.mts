@@ -3,7 +3,8 @@ import {isNonProxyInstance,propagateCommandTransientStorage} from './platform/tr
 import {lockP2016Realtime} from './p2-016-realtime-appender.mjs';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {P2016TicketQuery} from './p2-016-ticket-query.mjs';
-import type {WorkbenchHttpOptions} from './p2-006-workbench-http.mjs';
+import {validateWorkbenchReadRequest,workbenchReadPosts,type WorkbenchHttpOptions} from './p2-006-workbench-http.mjs';
+import {createReporterSuggestions,parseSuggestionRequest,type SuggestionSettings} from './manual-reporter-suggestions.mjs';
 import type {WorkbenchPrincipal} from './p2-006-workbench-authorization.mjs';
 import type {ManualReportCommand,ManualReportResult,ManualReportReceipt,ManualReportCapabilities} from '../../../contracts/workbench_manual_report_contracts.js';
 import {createPilotTicketCore,isTicketStatus} from './p1-005-pilot-ticket-core.mjs';
@@ -56,7 +57,7 @@ function manualReportFailureStatus(code:string):number{
 }
 type HttpContext=Parameters<NonNullable<WorkbenchHttpOptions['authenticatedHandler']>>[0];
 type Realtime=Pick<ReturnType<typeof createP2016RealtimeProjector>,'lock'|'ticket'|'review'>;
-interface Options {pool:PostgresPool;query:P2016TicketQuery;enabled?:boolean;selfHandlingEnabled?:boolean;selfHandlingHooks?:Omit<SelfHandlingHooks,'realtimeProjector'>;draftRecoveryEnabled?:boolean;reporterCandidatesEnabled?:boolean;reporterDirectory?:ManualReporterDirectoryOptions|null;realtimeProjector?:Realtime|null;currentSessionPredicate?:ReturnType<typeof createWeComWorkbenchAuthentication>['currentSessionPredicate']|undefined}
+interface Options {reporterSuggestions?:SuggestionSettings|undefined;pool:PostgresPool;query:P2016TicketQuery;enabled?:boolean;selfHandlingEnabled?:boolean;selfHandlingHooks?:Omit<SelfHandlingHooks,'realtimeProjector'>;draftRecoveryEnabled?:boolean;reporterCandidatesEnabled?:boolean;reporterDirectory?:ManualReporterDirectoryOptions|null;realtimeProjector?:Realtime|null;currentSessionPredicate?:ReturnType<typeof createWeComWorkbenchAuthentication>['currentSessionPredicate']|undefined}
 type AdmissionCommand=ManualReportCommand|VerifiedManualReportCommand;
 type AdmissionResult=ManualReportResult|VerifiedManualReportResult;
 type AdmissionReceipt=Exclude<ManualReportReceipt,{state:'COMMITTED'}>|{client_command_id:string;state:'COMMITTED';result:AdmissionResult&{replayed:true}};
@@ -99,8 +100,9 @@ function storedResult(input:unknown,commandId:string):AdmissionResult&{replayed:
     return publicP2016({...base,reporter_verification:'UNVERIFIED',manual_contact_required:true});
   }catch{failP2016('ACTION_FAILED',503);}
 }
-export function createWorkbenchManualReports({pool,query,enabled=false,selfHandlingEnabled=false,selfHandlingHooks={},draftRecoveryEnabled=false,reporterCandidatesEnabled=false,reporterDirectory=null,realtimeProjector=null,currentSessionPredicate}:Options){
+export function createWorkbenchManualReports({pool,query,reporterSuggestions,enabled=false,selfHandlingEnabled=false,selfHandlingHooks={},draftRecoveryEnabled=false,reporterCandidatesEnabled=false,reporterDirectory=null,realtimeProjector=null,currentSessionPredicate}:Options){
   if(typeof enabled!=='boolean'||typeof selfHandlingEnabled!=='boolean'||typeof draftRecoveryEnabled!=='boolean'||typeof reporterCandidatesEnabled!=='boolean')failP2016('FLAG_INVALID',503);
+  const suggestions=reporterSuggestions?createReporterSuggestions(reporterSuggestions):null;
   const reporterCandidates=createWorkbenchReporterCandidates({enabled:enabled&&reporterCandidatesEnabled,directory:reporterDirectory});
   const ledger=createP2016CommandLedger({pool,orderedParents:true}),core=createPilotTicketCore({pool});
   const decisions=createDecisionStore({webSource:true,manualSource:true}),reviews=createManualReviewStore({webSource:true}),intakes=createServiceIntakeDecisionPort();
@@ -327,6 +329,16 @@ export function createWorkbenchManualReports({pool,query,enabled=false,selfHandl
         await commandStorage(()=>transactionP2016(pool,async tx=>{await tx.query('SET TRANSACTION READ ONLY');await authorizeSelfHandling(authContext,tx,command.resolver_team_id);}));
         const reply=result.ok===true&&result.replayed?storedResult(Object.fromEntries(Object.entries(result).filter(([key])=>key!=='replayed')),command.client_command_id):result;
         json(response,reply.ok===false?manualReportFailureStatus(reply.error.code):reply.replayed?200:202,reply);return true;
+      }
+      if(url.pathname===workbenchReadPosts.reporterSuggestions){
+        if(request.method!=='POST')failP2016('NOT_FOUND',404);
+        if(!enabled||!suggestions)failP2016('DISABLED',503);
+        if(url.search)failP2016();
+        validateWorkbenchReadRequest(request,authContext);
+        const input=parseSuggestionRequest(await readJson(request));
+        const {principal_id:actor}=await currentPrincipal(authContext);
+        json(response,200,await suggestions(pool,actor,input,start=>persistedSession(authContext,actor,start)));
+        return true;
       }
       if(url.pathname==='/api/workbench/reporter-candidates'){
         guardP2016(enabled&&reporterCandidatesEnabled);if(request.method!=='GET')failP2016('NOT_FOUND',404);
