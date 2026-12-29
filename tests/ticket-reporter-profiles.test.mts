@@ -1,4 +1,9 @@
 import {fillTicketReporterSex,reporterProfileVersion} from '../app/server/src/ticket-reporter-sex.mjs';
+import {previewHistoricalReporterSex} from '../app/server/src/ticket-reporter-sex-preview.mjs';
+import {buildThirdPartyReportSnapshot} from '../app/server/src/p2-007-third-party-reporter-directory.mjs';
+import {createContactJourneyStore} from '../app/server/src/p2-015-contact-journey.mjs';
+import {transactionP2016} from '../app/server/src/p2-016-domain-contracts.mjs';
+import {formatEpochMsToShanghaiLocal} from '../app/server/src/platform/time-contract.mjs';
 import {migrateTicketReporterSex} from '../app/server/scripts/ticket-reporter-sex-migrate.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -51,6 +56,65 @@ test('a late personnel Provider cannot release the actual directory slot at its 
  const directory=createWorkbenchReporterDirectory({botId,identityHmacKey:key,accessTokenProvider:async()=> 'test-token',fetchImpl:async()=>{calls++;return new Promise<Response>(resolve=>{settle=resolve;});}});
  const first=await directory.resolve(input);assert.equal(first.status,'DEFERRED');assert.equal((await directory.resolve(input)).status,'DEFERRED');assert.equal(calls,1);
  assert.ok(settle);settle(Response.json({errcode:0,open_userid_list:[]}));await new Promise<void>(resolve=>setImmediate(resolve));
+});
+
+test('historical preview reads only approved retained original evidence and exhaustively partitions the batch',async t=>{
+ await installed(async f=>{
+  const epoch=Date.now(), stamp=(delta:number)=>formatEpochMsToShanghaiLocal(String(epoch+delta));
+  const ids=f.tickets.slice(1,10).map(row=>row.ticket.id);
+  assert.equal(ids.length,9);
+  const historical=buildThirdPartyReportSnapshot({snapshot_version:'approved-at-intake',nickname:'合成历史姓名',
+   phone:'18800009999',sex:'fixture-code',account_status:'ACTIVE'},null,stamp(0));
+  const store=createContactJourneyStore();
+  await transactionP2016(f.pool,async tx=>{
+   for(const [index,row] of f.tickets.slice(1,10).entries()){
+    const ttl=index===4?1000:86400000;
+    await store.ensureJourney({transaction:tx,input:{entry_mode:'GROUP_MENTION_INLINE',
+     origin_intake_id:row.intake.intakeId,linked_ticket_id:row.ticket.id,
+     reporter_identity_hash:index===2?'a'.repeat(64):input.reporter_identity_hash,
+     profile_resolution_status:index===3?'DEFERRED':'RESOLVED',profile_snapshot:index===3?{}:historical,
+     evaluation_due_at:stamp(3600000),evaluation_due_epoch_ms:String(epoch+3600000),
+     reported_at:stamp(0),privacy_class:'INTERNAL',retention_until:stamp(ttl),retention_until_epoch_ms:String(epoch+ttl)}});
+   }
+  });
+  const options={databaseUrl:f.databaseUrl,expectedDatabase:f.databaseName,mode:'apply' as const};
+  const batch={batchId:randomUUID(),expectedDatabase:f.databaseName,ticketIds:ids,dictionaryRevision:1,
+   bot:{botId,identityHmacKey:key},authorizedTickets:async()=>new Set(ids.filter((_,i)=>i!==5)),
+   dictionaries:new Map([['approved-at-intake',{male:'fixture-code',female:'other-code'}]])};
+  await assert.rejects(previewHistoricalReporterSex(f.pool,batch),/BASELINE_REQUIRED/);
+  await migrateTicketReporterSex(options);
+  await worker(f.pool,{resolve:async()=>({status:'DEFERRED',snapshot:{}})}).runOnce();
+  await f.pool.query("UPDATE intake.ticket_reporter_profile SET reporter_sex='MALE',sex_source='HISTORICAL_EVIDENCE' WHERE ticket_id=$1",[ids[0]]);
+  await f.pool.query("UPDATE intake.contact_journey SET profile_snapshot_hash=repeat('b',64) WHERE linked_ticket_id=$1",[ids[6]]);
+  await f.pool.query('UPDATE intake.contact_journey SET linked_ticket_id=NULL WHERE linked_ticket_id=$1',[ids[7]]);
+  await clock(f.pool,epoch+3000);
+  const read=async()=> (await f.pool.query(`SELECT p::text,j::text FROM intake.ticket_reporter_profile p
+    JOIN intake.contact_journey j ON j.origin_intake_id=p.source_intake_id ORDER BY p.ticket_id`)).rows;
+  const before=await read();
+  const report=await previewHistoricalReporterSex(f.pool,batch);
+  assert.deepEqual(report.counts,{eligible:2,existing:1,noEvidence:1,expired:1,ineligible:1,conflict:3});
+  assert.equal(Object.values(report.counts).reduce((n,c)=>n+c,0),report.total);
+  assert.equal(report.total,ids.length);
+  assert.equal(report.liveAuthorized,false);
+  assert.equal(report.dictionaryRevision,1);
+  assert.match(report.baseline,/081/);
+  const json=JSON.stringify(report);
+  for(const secret of [...ids,input.reporter_identity_hash,'合成历史姓名','18800009999','fixture-code','MALE',key,sender,botId]){
+   assert.ok(!json.includes(secret));
+  }
+  assert.deepEqual(await previewHistoricalReporterSex(f.pool,{...batch,ticketIds:[...ids].reverse()}),report);
+  assert.equal((await previewHistoricalReporterSex(f.pool,{...batch,dictionaries:new Map()})).counts.eligible,0);
+  assert.equal((await previewHistoricalReporterSex(f.pool,{...batch,bot:{...batch.bot,botId:'other-bot'}})).counts.eligible,0);
+  const denied=await previewHistoricalReporterSex(f.pool,{...batch,authorizedTickets:async()=>new Set<string>()});
+  assert.equal(denied.counts.ineligible,ids.length);
+  await assert.rejects(previewHistoricalReporterSex(f.pool,{...batch,expectedDatabase:'wrong'}),/BASELINE_REQUIRED/);
+  await assert.rejects(previewHistoricalReporterSex(f.pool,{...batch,ticketIds:[...ids,...ids]}),/INVALID_REPORTER_PREVIEW_BATCH/);
+  let reads=0;
+  await assert.rejects(previewHistoricalReporterSex(f.pool,{...batch,
+   authorizedTickets:async()=>new Set(++reads===1?ids:[])}),/AUTHORITY_CHANGED/);
+  assert.deepEqual(await read(),before);
+  t.diagnostic(JSON.stringify(report));
+ });
 });
 
 test('067 checks the exact database and rejects unreceipted or damaged schema',async()=>{
