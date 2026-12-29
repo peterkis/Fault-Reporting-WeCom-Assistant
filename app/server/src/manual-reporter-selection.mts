@@ -21,7 +21,7 @@ export function parseReporterChoice(input:unknown):ReporterDirectoryChoice{
 type AuthorizedRow={person:string;employee:string;name:string;label:string;version:string};
 type Grant=ReturnType<ReturnType<typeof authorityReader>>['grant'];
 async function checkRow(pool:PostgresPool,scope:string,grant:Grant,row:AuthorizedRow,department:string,guard:Guard){
-  const session=guard(11);
+  const session=guard(12);
   // Name ambiguity is meaningful only inside the operator's visible set.
   // An employee identifier collision anywhere in the source, on the other
   // hand, makes a single-person detail request unsafe.
@@ -43,10 +43,11 @@ async function checkRow(pool:PostgresPool,scope:string,grant:Grant,row:Authorize
         WHERE rel.source_scope=$1 AND rel.snapshot_version=$3 AND other.provider_user_id<>$4
           AND rel.provider_department_id=ANY($9::text[]) AND ($10::jsonb IS NULL OR allowed.person IS NOT NULL)
           AND other.account_status IN ('ACTIVE','UNKNOWN')
+          AND (m.sex=ANY($11::text[]) AND other.sex=ANY($11::text[]) AND m.sex<>other.sex) IS NOT TRUE
           AND lower(normalize(dep.name,NFKC))=lower(normalize($8,NFKC))
           AND lower(normalize(other.nickname,NFKC))=lower(normalize($7,NFKC)))
     ) AS valid FROM (${actorSql(session)}) actor`,[scope,grant.principalId,row.version,row.person,department,
-    row.employee,row.name,row.label,grant.departmentIds,grant.people?JSON.stringify(grant.people):null,...session.values]);
+    row.employee,row.name,row.label,grant.departmentIds,grant.people?JSON.stringify(grant.people):null,grant.sexCodes??[],...session.values]);
   if(!result.rows[0])failP2016('FORBIDDEN',403);
   return result.rows[0].valid;
 }

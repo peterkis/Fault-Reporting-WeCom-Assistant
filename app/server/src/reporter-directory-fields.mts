@@ -1,3 +1,5 @@
+import {createHash} from 'node:crypto';
+
 /** Provider-specific codes supplied by an authorized, confirmed dictionary only. */
 export interface ReporterSexDictionary {
   readonly male: string;
@@ -16,4 +18,13 @@ export function validReporterSexDictionary(dictionary: ReporterSexDictionary | n
 export function normalizeReporterSex(value: unknown, dictionary: ReporterSexDictionary | null | undefined): 'MALE' | 'FEMALE' | null {
   if (!validReporterSexDictionary(dictionary) || !validCode(value)) return null;
   return value === dictionary.male ? 'MALE' : value === dictionary.female ? 'FEMALE' : null;
+}
+
+// The shared 036 column also holds unclassified provider text in other scopes.
+// Only accept a normalized tree observation made with the *current* dictionary.
+// A changed or removed dictionary hides the previous values before the next sync.
+export function candidateSexCodes(dictionary?:ReporterSexDictionary) {
+  if(!validReporterSexDictionary(dictionary))return null;
+  const revision=createHash('sha256').update(JSON.stringify([dictionary.male,dictionary.female])).digest('hex');
+  return {MALE:'tree-v1:'+revision+':MALE',FEMALE:'tree-v1:'+revision+':FEMALE'};
 }

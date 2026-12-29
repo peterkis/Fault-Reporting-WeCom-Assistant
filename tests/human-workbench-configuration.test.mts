@@ -47,6 +47,23 @@ test('MRD-08 phonetic keys require explicit opt-in and never reach the Gateway',
  assert.throws(read,/workbenchReporterDirectory/u);
 }));
 
+test('MRD-27 tree sex is a separate approved dictionary and never authorizes a single person lookup',()=>fixture(f=>{
+ const directory={rootRef:'hospital',departmentIds:['a'],searchGrantsFile:join(tmpdir(),'staff-test.json')};
+ f.env.THIRD_STAFF_INFO_SYNC_KEY='synthetic-directory-key';
+ const read=(candidateSexDictionary:unknown)=>{
+  writeFileSync(f.file,JSON.stringify({...f.settings,workbenchReporterDirectory:{...directory,candidateSexDictionary}}));
+  const c=readHumanWorkbenchConfiguration(f.env,{isolatedBoundaries:true});assert.ok(c.enabled);return c;
+ };
+ for(const value of [false,{male:'m',female:'m'},{male:'m',female:'f',extra:'x'}])
+  assert.throws(()=>read(value),/workbenchReporterDirectory/u);
+ const codes={male:'m',female:'f'},enabled=read(codes);
+ const app=workbenchRoleEnvironment(enabled,'APP'),worker=workbenchRoleEnvironment(enabled,'WORKER');
+ assert.deepEqual(readWorkbenchRoleSettings('APP',app).reporterDirectory?.candidateSexDictionary,codes);
+ assert.deepEqual(readWorkbenchWorkerSettings(worker).reporterDirectory?.candidateSexDictionary,codes);
+ assert.equal(app.THIRD_STAFF_SELECTION_KEY,undefined);
+ assert.doesNotMatch(JSON.stringify(workbenchRoleEnvironment(enabled,'GATEWAY')),/candidateSexDictionary/u);
+}));
+
 test('MRD-07 search file is optional and only the App receives its absolute path',()=>fixture(f=>{
  f.settings.workbenchReporterDirectory={rootRef:'hospital',departmentIds:['a'],searchGrantsFile:'relative.json'};
  f.env.THIRD_STAFF_INFO_SYNC_KEY='synthetic-directory-key';f.save();

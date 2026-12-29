@@ -16,6 +16,7 @@ export interface ManualReporterSuggestion {
   readonly relationship_ref:string;
   readonly display_name:string;
   readonly ambiguous:boolean;
+  readonly sex?:'MALE'|'FEMALE';
 }
 export interface ManualReporterSuggestionGroup {
   readonly department_ref:string;
@@ -27,6 +28,7 @@ export interface ManualReporterSuggestionPage {
   readonly state:'READY'|'EMPTY'|'NOT_READY';
   readonly directory_version:string|null;
   readonly last_success_at:string|null;
+  readonly stale?:true;
   readonly groups:readonly ManualReporterSuggestionGroup[];
   readonly next_cursor:string|null;
 }

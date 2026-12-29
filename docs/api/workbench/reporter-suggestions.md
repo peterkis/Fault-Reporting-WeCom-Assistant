@@ -58,7 +58,15 @@
 | 429 P2_016_SEARCH_RATE_LIMITED | 当前查找繁忙或超出频率，`retryable: true`。保留输入，按 `Retry-After` 的秒数等待后再查，也可继续手填 |
 | 503 | 未启用或暂时故障。不得转为零结果，也不得回源同步 |
 
-响应 `schema_version` 为 1。顶层含 `state`、`directory_version`、`last_success_at`、`groups` 和 `next_cursor`。每组含 `department_ref`、`department_name` 和 `people`，每人只含 `person_ref`、`relationship_ref`、`display_name` 和 `ambiguous`。同名同科标记不可区分，不自动选人。同人跨科保留多个关系，关系引用是行键。所有引用由服务端按用途、主体和范围生成，不返回电话、工号、头像、人员原键或未获权数量。
+响应 `schema_version` 为 1。顶层含 `state`、`directory_version`、`last_success_at`、`groups` 和 `next_cursor`。上次成功后同步失败或错过最近定时点 90 秒仍未更新时，另给 `stale: true`，仅此时在浮层底部展示上次成功的北京时间。无成功版本时仍返回 `NOT_READY`。
+
+每组含 `department_ref`、`department_name` 和 `people`，每人含 `person_ref`、`relationship_ref`、`display_name` 和 `ambiguous`，仅当下列条件全部满足时附 `sex`。同人跨科保留多个关系，关系引用是行键。所有引用由服务端按用途、主体和范围生成，不返回电话、工号、头像、人员原键或未获权数量。
+
+### 候选姓名旁的图标
+
+- 先核准组织树 `users[].sex` 的编码和显示用途。在 `workbenchReporterDirectory` 单独设置 `candidateSexDictionary`，如合成字典 `{"male":"M","female":"F"}`。该项默认关闭。Worker 原子发布的规范值随字典变化失效，App 不接受旧字典版本或未经规范化的原文。只在详情返回性别时不为候选逐人请求详情。
+- 员工的原检索授权还需 `candidateSex: true`，撤销时换版授权文件。原有 `selectionFields` 只允许在明确选人后读取单人资料。两项互不授予。未知、跨科资料冲突、无资格时不返回该字段。只接受 `MALE`、`FEMALE`，用带无障碍名称的 SVG 呈现。
+- 同科同名只按当前可见资料判断。存在缺值或相同图标时，仍不能区分的人员标为 `ambiguous: true`，允许转手填。可区分时也必须明确点选，由单人接口核对原人和关系。图标不能作为身份或收件证明。停用时移除字典、重启 App 与 Worker，旧值立即不显示，下次成功同步清除。
 
 每页最多 10 位不同人员、96 条归属，最终 JSON 不超过 16 KiB。极宽的一人可跨页，按关系续读，不截断姓名或科室。游标绑定主体、企业应用和目录、授权内容及修订号、规范查询、页长、版本和上一条关系。自首页起最多 5 分钟，授权先到期时提前失效。每次取页均复查原会话、当前角色和活动组，终检同时核对每个已选关系、原人员和工号、姓名、科室、状态及版本。
 

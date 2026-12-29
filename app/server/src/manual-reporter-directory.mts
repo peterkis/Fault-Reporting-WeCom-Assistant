@@ -8,6 +8,7 @@ import {failP2016,transactionP2016} from './p2-016-domain-contracts.mjs';
 import {claimQueued,lockReporterScope as lock,recordScheduledRun,reporterClock as wallClock,
   requireSyncAuthority,SyncAuthorityRevoked,SyncLeaseExpired,type SyncClaim} from './manual-reporter-sync.mjs';
 import {rebuildReporterSearch} from './manual-reporter-search.mjs';
+import {candidateSexCodes,normalizeReporterSex} from './reporter-directory-fields.mjs';
 
 const digest=(value:string)=>createHash('sha256').update(value).digest('hex');
 export function reporterScope(settings:ReporterDirectorySettings,corp:string,agent:string,profile:WorkbenchReporterProfileScope['validationProfile']){
@@ -31,8 +32,9 @@ function checkBatch(part:Record<string,unknown>){
 
 // Validate completeness before the shared normalizer collapses identical edges.
 // A repeated person in two departments is legal. A repeated edge is not.
-export function validateReporterTree(raw:unknown,settings:ReporterDirectorySettings){
+export function validateReporterTree(raw:unknown,settings:ReporterDirectorySettings,observations?:Map<string,string|null>){
   const batch=record(raw);checkBatch(batch);
+  const codes=candidateSexCodes(settings.candidateSexDictionary);
   const pending=new Set(settings.departmentIds);
   if(!Array.isArray(batch.data)||!batch.data.length||pending.size!==batch.data.length)reject();
   const visited=new Set<unknown>(),disabled=new Set<string>(),people=new Set<string>();
@@ -51,6 +53,13 @@ export function validateReporterTree(raw:unknown,settings:ReporterDirectorySetti
       if(++memberships>40000||typeof u.user_id!=='string'||!u.user_id.trim()||seen.has(u.user_id)||
          typeof u.tuishiben_id!=='string'||!u.tuishiben_id.trim()||typeof u.nickname!=='string'||!u.nickname.trim())reject();
       seen.add(u.user_id);people.add(u.user_id);
+      if(codes&&observations){
+        const sex=normalizeReporterSex(u.sex,settings.candidateSexDictionary);
+        const observed=sex?codes[sex]:null;
+        // A person can appear under more than one department. A disagreement
+        // (including a missing value) cannot be decided by traversal order.
+        observations.set(u.user_id,observations.has(u.user_id)&&observations.get(u.user_id)!==observed?null:observed);
+      }
       if((u.account_status!==undefined&&!['UNKNOWN','ACTIVE','INACTIVE'].includes(String(u.account_status)))||
           (u.active!==undefined&&typeof u.active!=='boolean')||(u.disabled!==undefined&&typeof u.disabled!=='boolean'))reject();
       if(u.account_status==='INACTIVE'||u.active===false||u.disabled===true)disabled.add(u.user_id);
@@ -65,13 +74,15 @@ export function validateReporterTree(raw:unknown,settings:ReporterDirectorySetti
   return disabled;
 }
 
-function project(tree:DirectorySnapshot,disabled:Set<string>){
+function project(tree:DirectorySnapshot,disabled:Set<string>,observations:Map<string,string|null>){
   const employees=new Set<string>();
   const members=tree.members.map(({provider_user_id,employee_id,nickname})=>{
     const key=employee_id.trim().toLowerCase();
     if(employees.has(key))reject();
     employees.add(key);
-    return {provider_user_id,employee_id,nickname,account_status:disabled.has(provider_user_id)?'INACTIVE':'UNKNOWN'};
+    const sex=observations.get(provider_user_id);
+    return {provider_user_id,employee_id,nickname,account_status:disabled.has(provider_user_id)?'INACTIVE':'UNKNOWN',
+      ...(sex&&!disabled.has(provider_user_id)?{sex}:{})};
   });
   const departments=tree.departments.map(({provider_department_id,parent_provider_department_id,name,depth})=>
     ({provider_department_id,parent_provider_department_id,name,depth}));
@@ -121,8 +132,8 @@ async function claim(pool:PostgresPool,scope:string,rootHash:string,scheduled:bo
 async function recordChanges(tx:PostgresTransaction,scope:string,id:string,data:ReturnType<typeof project>,unchanged:boolean){
   let added=0,removed=0,changed=0;
   if(!unchanged){
-    const previous=await tx.query<{provider_user_id:string;employee_id:string;nickname:string|null;account_status:string;departments:string[][]}>(`
-      SELECT m.provider_user_id,m.employee_id,m.nickname,m.account_status,
+    const previous=await tx.query<{provider_user_id:string;employee_id:string;nickname:string|null;account_status:string;sex:string|null;departments:string[][]}>(`
+      SELECT m.provider_user_id,m.employee_id,m.nickname,m.account_status,m.sex,
         jsonb_agg(jsonb_build_array(d.provider_department_id,d.name,d.parent_provider_department_id)) AS departments
       FROM directory.member_current m JOIN directory.membership_current x USING(source_scope,provider_user_id)
       JOIN directory.department_current d USING(source_scope,provider_department_id)
@@ -141,7 +152,7 @@ async function recordChanges(tx:PostgresTransaction,scope:string,id:string,data:
       if(!old||old.employee_id!==person.employee_id){added++;continue;}
       prior.delete(person.provider_user_id);
       const departments=memberships.get(person.provider_user_id);
-      if(old.nickname!==person.nickname||old.account_status!==person.account_status||
+      if(old.nickname!==person.nickname||old.account_status!==person.account_status||old.sex!==(person.sex??null)||
         old.departments.length!==departments?.size||old.departments.some(d=>!departments.has(JSON.stringify(d))))changed++;
     }
     removed=prior.size;
@@ -172,7 +183,10 @@ async function publish(pool:PostgresPool,scope:string,rootHash:string,claim:Sync
       WHERE source_scope=$1 AND account_status='INACTIVE' FOR UPDATE`,[scope]);
     const denied=new Map(inactive.rows.map(row=>[row.provider_user_id,row.employee_id]));
     for(const member of members){
-      if(denied.get(member.provider_user_id)===member.employee_id)member.account_status='INACTIVE';
+      if(denied.get(member.provider_user_id)===member.employee_id){
+        member.account_status='INACTIVE';
+        delete member.sex;
+      }
     }
     const version=digest(JSON.stringify([departments,members,memberships]));
     signal.throwIfAborted();
@@ -186,12 +200,12 @@ async function publish(pool:PostgresPool,scope:string,rootHash:string,claim:Sync
       await tx.query(`INSERT INTO directory.department_current(source_scope,provider_department_id,parent_provider_department_id,name,depth,snapshot_version)
         SELECT $1,d.provider_department_id,d.parent_provider_department_id,d.name,d.depth,$2 FROM jsonb_to_recordset($3) AS d(
           provider_department_id text,parent_provider_department_id text,name text,depth int)`,[scope,version,JSON.stringify(departments)]);
-      await tx.query(`INSERT INTO directory.member_current AS old(source_scope,provider_user_id,employee_id,nickname,account_status,snapshot_version,fetched_at)
-        SELECT $1,u.provider_user_id,u.employee_id,u.nickname,u.account_status,$2,platform.local_now()
-        FROM jsonb_to_recordset($3) AS u(provider_user_id text,employee_id text,nickname text,account_status text)
+      await tx.query(`INSERT INTO directory.member_current AS old(source_scope,provider_user_id,employee_id,nickname,account_status,sex,snapshot_version,fetched_at)
+        SELECT $1,u.provider_user_id,u.employee_id,u.nickname,u.account_status,u.sex,$2,platform.local_now()
+        FROM jsonb_to_recordset($3) AS u(provider_user_id text,employee_id text,nickname text,account_status text,sex text)
         ON CONFLICT(source_scope,provider_user_id) DO UPDATE SET employee_id=EXCLUDED.employee_id,nickname=EXCLUDED.nickname,
           account_status=CASE WHEN old.employee_id=EXCLUDED.employee_id AND old.account_status='INACTIVE' THEN 'INACTIVE' ELSE EXCLUDED.account_status END,
-          phone=NULL,sex=NULL,avatar_url=NULL,provider_wecom_id=NULL,snapshot_version=$2,fetched_at=platform.local_now(),updated_at=platform.local_now()`,
+          phone=NULL,sex=EXCLUDED.sex,avatar_url=NULL,provider_wecom_id=NULL,snapshot_version=$2,fetched_at=platform.local_now(),updated_at=platform.local_now()`,
         [scope,version,JSON.stringify(members)]);
       await tx.query('DELETE FROM directory.member_current WHERE source_scope=$1 AND snapshot_version<>$2',[scope,version]);
       await tx.query(`INSERT INTO directory.membership_current(source_scope,provider_user_id,provider_department_id,snapshot_version)
@@ -230,19 +244,21 @@ export function createReporterDirectorySync(pool:PostgresPool,settings:ReporterD
   const manual=settings.manualSyncEnabled===true;
   let active:SyncClaim|null=null;
   let disabled=new Set<string>();
+  const observations=new Map<string,string|null>();
   const adapter=createThirdPartyStaffDirectoryAdapter({fetchImpl,keyProvider:()=>process.env.THIRD_STAFF_INFO_SYNC_KEY,
     beforeRequest:async()=>{
       if(!active)reject();
       await requireSyncAuthority(pool,scope,active,'FETCH');
     },
-    reporterFields:{mobile:false,sex:false},validateTree:body=>{disabled=validateReporterTree(body,settings);}});
+    reporterFields:{mobile:false,sex:!!settings.candidateSexDictionary},
+    validateTree:body=>{observations.clear();disabled=validateReporterTree(body,settings,observations);}});
   async function sync(scheduled:boolean){
     const held=await claim(pool,scope,rootHash,scheduled,stop.signal,manual);if(!held)return null;
     active=held;
     try{
       stop.signal.throwIfAborted();
       const tree=await adapter.syncOrganizationTree({source_scope:scope,root_ref:settings.rootRef,signal:stop.signal});
-      return await publish(pool,scope,rootHash,held,project(tree,disabled),stop.signal,manual,settings.pinyinEnabled===true);
+      return await publish(pool,scope,rootHash,held,project(tree,disabled,observations),stop.signal,manual,settings.pinyinEnabled===true);
     }catch(error){
       await pool.query(`UPDATE directory.sync_run SET status='FAILED',completed_at=${wallClock},error_code=$3
         WHERE source_scope=$1 AND run_id=$2 AND status='RUNNING'`,[scope,held.id,
@@ -250,7 +266,7 @@ export function createReporterDirectorySync(pool:PostgresPool,settings:ReporterD
             error instanceof SyncLeaseExpired?'LEASE_EXPIRED':'REPORTER_SYNC_FAILED']);
       if(stop.signal.aborted)return null;
       throw Error('REPORTER_DIRECTORY_SYNC_FAILED');
-    }finally{active=null;}
+    }finally{active=null;disabled.clear();observations.clear();}
   }
   let running:Promise<string|null>|null=null,nextPoll=0;
   function runOnce(scheduled=false){

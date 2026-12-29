@@ -89,6 +89,13 @@ test('MRD-07 authorized name and department pages are small, revocable and bound
    assert.equal(reads,previous);
    const second=await lookup({q:'张',cursor});
    assert.equal(second.next_cursor,null);
+   assert.equal(second.stale,undefined);
+   await pool.query("UPDATE directory.current_snapshot SET fetched_at=fetched_at-interval '2 days' WHERE source_scope=$1",[scope]);
+   const older=await lookup({q:'张',cursor});
+   assert.equal(older.stale,true);assert.ok(older.last_success_at);
+   assert.deepEqual(older.groups,second.groups);
+   await pool.query('UPDATE directory.current_snapshot SET fetched_at=platform.local_now() WHERE source_scope=$1',[scope]);
+   assert.equal((await lookup({q:'张'})).stale,undefined);
    const entries=[...first.groups,...second.groups].flatMap(g=>g.people);
    assert.equal(entries.length,14);
    assert.equal(new Set(entries.map(r=>r.person_ref)).size,13);

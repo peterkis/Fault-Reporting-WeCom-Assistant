@@ -10,6 +10,7 @@ import {createYxxDelegatedIdentityMapping} from '../../app/server/src/p2-g2-yixi
 import {validateYxxEntryConfig} from '../../app/server/src/p2-g2-yixiaoxiu-contract.mjs';
 import {createApplicationMemberVerifier} from '../../app/server/src/wecom-application-member.mjs';
 import {reporterScope} from '../../app/server/src/manual-reporter-directory.mjs';
+import {candidateSexCodes} from '../../app/server/src/reporter-directory-fields.mjs';
 import {entryConfig,entryKey} from './p2-g2-yixiaoxiu-fixture.mjs';
 
 export async function checkManualReporterSelection(tmp:string,connection:PoolConfig,actor:string,other:string){
@@ -25,8 +26,8 @@ export async function checkManualReporterSelection(tmp:string,connection:PoolCon
       await writeFile(path+'.new',JSON.stringify(value));await rename(path+'.new',path);
     }
     let revision=0;
-    const grant=(selectionFields=['PHONE','SEX'],people=[approved])=>replace(file,{schemaVersion:1,scope,validUntilEpochMs,
-      revision:++revision,grants:[actor,other].map(principalId=>({principalId,departmentIds:['a','b'],people,selectionFields}))});
+    const grant=(selectionFields=['PHONE','SEX'],people=[approved],candidateSex=false)=>replace(file,{schemaVersion:1,scope,validUntilEpochMs,
+      revision:++revision,grants:[actor,other].map(principalId=>({principalId,departmentIds:['a','b'],people,selectionFields,candidateSex}))});
     await grant();
     await pool.query(`INSERT INTO directory.current_snapshot(source_scope,root_ref_hash,snapshot_version,
       department_count,member_count,membership_count,fetched_at) VALUES($1,repeat('a',64),$2,2,2,3,platform.local_now())`,[scope,version]);
@@ -62,7 +63,8 @@ export async function checkManualReporterSelection(tmp:string,connection:PoolCon
     await replace(bindingsFile,links);
     const notifications=createWorkbenchNotificationOptions({memberEntry:entry,appChannelAccountId:'synthetic',notificationBindingsFile:'unused'},entryKey);
     let targets=0;
-    const options:SuggestionSettings={scope,file,secret:'synthetic-search-secret',selection:{
+    const candidateSexDictionary={male:'M',female:'F'};
+    const options:SuggestionSettings={scope,file,secret:'synthetic-search-secret',candidateSexDictionary,selection:{
       settings:{bindingsFile,phoneEnabled:true,sexDictionary:{male:'m',female:'f'}},
       entry,mapping,fetchImpl,reporterSecret:entryKey,detailKey:()=> 'detail-only',
       verifyMember:createApplicationMemberVerifier({accessTokenProvider,fetchImpl}),
@@ -130,6 +132,25 @@ export async function checkManualReporterSelection(tmp:string,connection:PoolCon
     await grant(['PHONE','SEX'],[approved,duplicate]);reads.length=0;
     await assert.rejects(read(await hint()),{status:409},'an ambiguous same-name selection cannot be forced by the client');
     assert.deepEqual(reads,[]);
+    const codes=candidateSexCodes(candidateSexDictionary);assert.ok(codes);
+    const names=async()=> (await lookup(pool,actor,parseSuggestionRequest({q:'张明',department:'甲科'}),guard)).groups[0]?.people;
+    await pool.query(`UPDATE directory.member_current SET sex=CASE WHEN provider_user_id='p1' THEN $2 ELSE $3 END
+      WHERE source_scope=$1`,[scope,codes.FEMALE,codes.MALE]);
+    assert.ok((await names())?.every(p=>p.ambiguous&&!('sex' in p)),'a post-selection field grant does not imply a suggestion grant');
+    await assert.rejects(read(await hint()),{status:409});
+    await grant(['PHONE','SEX'],[approved,duplicate],true);
+    assert.deepEqual((await names())?.map(p=>[p.sex,p.ambiguous]),[['FEMALE',false],['MALE',false]]);
+    assert.equal((await read(await hint())).state,'VERIFIED');
+    reads.length=0;
+    for(const withheld of [null,codes.FEMALE,'MALE']){
+      await pool.query("UPDATE directory.member_current SET sex=$2 WHERE source_scope=$1 AND provider_user_id='p2'",[scope,withheld]);
+      const twins=await names();assert.equal(twins?.length,2);
+      assert.ok(twins?.every(p=>p.ambiguous));
+      if(withheld!==codes.FEMALE)assert.equal(twins?.[1]?.sex,undefined);
+      await assert.rejects(read(await hint()),{status:409});
+    }
+    await pool.query("UPDATE directory.member_current SET sex=null WHERE source_scope=$1",[scope]);
+    assert.deepEqual(reads,[],'an ambiguous pair cannot trigger a detail call');
     await grant();const current=await hint();
     await pool.query("UPDATE directory.member_current SET employee_id='EMPLOYEE1' WHERE source_scope=$1 AND provider_user_id='p2'",[scope]);
     await assert.rejects(read(current),{status:409});assert.deepEqual(reads,[]);

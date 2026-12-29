@@ -9,15 +9,17 @@ import {WorkbenchError} from './p2-006-workbench-query.mjs';
 import {isNonProxyInstance,isTransientStorageFailure} from './platform/transient-storage-failure.mjs';
 import type {ReporterSelectionRuntime} from './manual-reporter-members.mjs';
 import {compactReporterName,reporterDictionary,reporterPrefix} from './manual-reporter-search.mjs';
+import {candidateSexCodes,type ReporterSexDictionary} from './reporter-directory-fields.mjs';
+import {reporterClock} from './manual-reporter-sync.mjs';
 
-export interface SuggestionSettings {scope:string;file:string;secret:string;pinyinEnabled?:boolean;selection?:ReporterSelectionRuntime}
+export interface SuggestionSettings {scope:string;file:string;secret:string;pinyinEnabled?:boolean;candidateSexDictionary?:ReporterSexDictionary;selection?:ReporterSelectionRuntime}
 type Input={terms:string[];department:string;limit:number;cursor:string|null};
 type PersonGrant={person:string;employee:string};
-type Grant={principalId:string;departmentIds:string[];people:PersonGrant[]|null;selectionFields?:string[]};
+type Grant={principalId:string;departmentIds:string[];people:PersonGrant[]|null;selectionFields?:string[];sexCodes?:string[]};
 type Authority={expires:number;revision:number;grants:Map<string,Grant>};
 export type Guard=(start:number)=>WorkbenchSessionPredicate;
-type Row={person:string;employee:string;name:string;department:string;label:string;ambiguous:boolean;score:number};
-type Result={version:string|null;last_success_at:string|null;rows:Row[];ready:boolean|null};
+type Row={person:string;employee:string;name:string;department:string;label:string;ambiguous:boolean;score:number;sex:'MALE'|'FEMALE'|null};
+type Result={version:string|null;last_success_at:string|null;rows:Row[];ready:boolean|null;stale:boolean|null};
 type Group=ManualReporterSuggestionGroup & {people:ManualReporterSuggestion[]};
 const pageBudget=16*1024, lifetime=300_000;
 const invalidCursor=():never=>failP2016('CURSOR_INVALID',409);
@@ -67,13 +69,13 @@ function id(value:unknown):string {
   if(typeof value!=='string'||!value||value.length>256||value.trim()!==value||/[\p{Cc}\p{Cf}]/u.test(value))return unavailable();
   return value;
 }
-function parseAuthority(raw:unknown,scope:string):Authority {
+function parseAuthority(raw:unknown,scope:string,codes:ReturnType<typeof candidateSexCodes>):Authority {
   const data=record(raw,['schemaVersion','scope','revision','validUntilEpochMs','grants']);
   if(data.schemaVersion!==1||data.scope!==scope||typeof data.revision!=='number'||!Number.isSafeInteger(data.revision)||data.revision<1
     ||typeof data.validUntilEpochMs!=='string'||!/^\d{13}$/u.test(data.validUntilEpochMs)||!Array.isArray(data.grants))return unavailable();
   const grants=new Map<string,Grant>();
   for(const item of data.grants) {
-    const grant=record(item,['principalId','departmentIds','people','selectionFields']);
+    const grant=record(item,['principalId','departmentIds','people','selectionFields','candidateSex']);
     const principalId=id(grant.principalId);
     if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(principalId)
       ||grants.has(principalId)||!Array.isArray(grant.departmentIds)||!grant.departmentIds.length)return unavailable();
@@ -90,14 +92,17 @@ function parseAuthority(raw:unknown,scope:string):Authority {
     }
     const fields=grant.selectionFields;
     if(fields!==undefined&&(!Array.isArray(fields)||fields.some(f=>f!=='PHONE'&&f!=='SEX')||new Set(fields).size!==fields.length))return unavailable();
-    grants.set(principalId,{principalId,departmentIds,people,...(fields?{selectionFields:fields}:{})});
+    if(grant.candidateSex!==undefined&&typeof grant.candidateSex!=='boolean')return unavailable();
+    grants.set(principalId,{principalId,departmentIds,people,...(fields?{selectionFields:fields}:{}),
+      ...(grant.candidateSex===true&&codes?{sexCodes:[codes.MALE,codes.FEMALE]}:{})});
   }
   return {expires:Number(data.validUntilEpochMs),revision:data.revision,grants};
 }
 
 // Only a parsed grant file is retained, never any search terms, pages or directory rows.
 // Operators update by atomic replacement. Even on a cache hit check the file and expiry.
-export function authorityReader({file,scope}:SuggestionSettings) {
+export function authorityReader({file,scope,candidateSexDictionary}:SuggestionSettings) {
+  const codes=candidateSexCodes(candidateSexDictionary);
   let cached:{stamp:string;value:Authority}|null=null;
   function stamp(){
     const s=statSync(file,{bigint:true});
@@ -107,7 +112,7 @@ export function authorityReader({file,scope}:SuggestionSettings) {
   return (actor:string)=>{
     const before=stamp();
     if(!cached||before!==cached.stamp){
-      const value=parseAuthority(readWorkbenchJson(file,'reporterSearchGrants'),scope);
+      const value=parseAuthority(readWorkbenchJson(file,'reporterSearchGrants'),scope,codes);
       if(before!==stamp())return unavailable();
       cached={stamp:before,value};
     }
@@ -156,7 +161,7 @@ const singleHanScores=`
 const indexedRelationships=`
   JOIN candidates c ON true
   JOIN LATERAL (
-    SELECT provider_user_id,employee_id,nickname,account_status FROM directory.member_current
+    SELECT provider_user_id,employee_id,nickname,account_status,sex FROM directory.member_current
     WHERE source_scope=s.source_scope AND snapshot_version=s.snapshot_version AND provider_user_id=c.person LIMIT 1
   ) m ON true
   JOIN LATERAL (
@@ -196,8 +201,8 @@ const indexedScores=`
       WHERE source_scope=$1 AND person=v.person LIMIT 2
     ) k ON true
   ), matches AS (
-    SELECT person,employee,name,department,label,n,dep,min(quality) AS score
-    FROM scores WHERE quality IS NOT NULL GROUP BY person,employee,name,department,label,n,dep
+    SELECT person,employee,name,department,label,n,dep,sex,min(quality) AS score
+    FROM scores WHERE quality IS NOT NULL GROUP BY person,employee,name,department,label,n,dep,sex
   )`;
 
 const literalScores=`
@@ -210,8 +215,14 @@ const literalScores=`
     FROM terms WHERE strpos(n,term)>0
   )`;
 
+// Missing information on either side cannot distinguish two names. Never use
+// an invisible field to disambiguate an otherwise identical pair of rows.
+const sameName='min(person) OVER(PARTITION BY dep,n)<>max(person) OVER(PARTITION BY dep,n)';
+const sameVisiblePerson=`(${sameName}) AND (bool_or(sex IS NULL) OVER(PARTITION BY dep,n)
+  OR min(person) OVER(PARTITION BY dep,n,sex)<>max(person) OVER(PARTITION BY dep,n,sex))`;
+const visibleSex=(param:string)=>`CASE m.sex WHEN (${param}::text[])[1] THEN 'MALE' WHEN (${param}::text[])[2] THEN 'FEMALE' END`;
 async function readPage(pool:PostgresTransaction,scope:string,grant:Grant,input:Input,offset:number,guard:Guard,indexed:boolean) {
-  const session=guard(10);
+  const session=guard(grant.sexCodes?11:10);
   if(!indexed&&(input.terms.length>2||!input.terms.some(t=>validNameTerm(t))))failP2016();
   const singleHan=indexed&&input.terms.length===1&&/^\p{Script=Han}$/u.test(input.terms[0]??'');
   const useReadings=indexed&&!singleHan;
@@ -228,6 +239,7 @@ async function readPage(pool:PostgresTransaction,scope:string,grant:Grant,input:
     ), ${useReadings?indexedCandidates:''}
     visible AS ${indexed?'MATERIALIZED':''} (
       SELECT m.provider_user_id AS person,m.employee_id AS employee,m.nickname AS name,r.provider_department_id AS department,d.name AS label,
+        ${grant.sexCodes?visibleSex('$10'):'NULL::text'} AS sex,
         lower(normalize(m.nickname,NFKC)) AS n, lower(normalize(d.name,NFKC)) AS dep
         ${singleHan?',$5::text AS term':useReadings?',c.term,c.latin':''}
       FROM snapshot s
@@ -243,19 +255,22 @@ async function readPage(pool:PostgresTransaction,scope:string,grant:Grant,input:
         ${singleHan?singleHanFilter:useReadings?'AND strpos(lower(normalize(d.name,NFKC)),c.facet)>0':''}
     ), ${scores}, ranked AS (
       SELECT *,${singleHan?'score':'min(score) OVER(PARTITION BY person)'} AS priority,
-        min(person) OVER(PARTITION BY dep,n)<>max(person) OVER(PARTITION BY dep,n) AS ambiguous
+        ${grant.sexCodes?sameVisiblePerson:sameName} AS ambiguous
       FROM matches
     ), page AS (
-      SELECT person,employee,name,department,label,ambiguous,score FROM ranked
+      SELECT person,employee,name,department,label,sex,ambiguous,score FROM ranked
       ORDER BY priority,n COLLATE "C",person COLLATE "C",dep COLLATE "C",department COLLATE "C"
       LIMIT $9 OFFSET $8
     )
     SELECT s.snapshot_version AS version,to_char(s.fetched_at,'YYYY-MM-DD HH24:MI:SS') AS last_success_at,s.ready,
+      (s.fetched_at < date_bin(interval '12 hours',${reporterClock}-interval '90 seconds',timestamp '2000-01-01')
+       OR EXISTS (SELECT 1 FROM directory.sync_run r WHERE r.source_scope=s.source_scope
+          AND r.started_at>=s.fetched_at AND r.status='FAILED' AND r.error_code IS DISTINCT FROM 'ACCESS_REVOKED')) AS stale,
       COALESCE((SELECT json_agg(row_to_json(page)) FROM page),'[]'::json) AS rows
     FROM actor LEFT JOIN snapshot s ON true`,
     [scope,grant.principalId,grant.departmentIds,grant.people?JSON.stringify(Object.fromEntries(grant.people.map(p=>[p.person,p.employee]))):null,
      useReadings?JSON.stringify(queryAlternatives(input.terms)):input.terms[0],indexed?reporterDictionary:input.terms[1]??null,
-     input.department,Math.max(0,offset-1),100,...session.values]);
+     input.department,Math.max(0,offset-1),100,...(grant.sexCodes?[grant.sexCodes]:[]),...session.values]);
   if(!result.rows[0])failP2016('FORBIDDEN',403);
   if(result.rows[0].ready===false)return unavailable();
   return result.rows[0];
@@ -265,20 +280,21 @@ async function readPage(pool:PostgresTransaction,scope:string,grant:Grant,input:
 // lookup has one exact membership PK; a missing match must fail the whole page.
 // A nested NOT EXISTS can become an anti-join over the *entire* directory when
 // statistics lag behind a newly published snapshot.
-async function recheck(pool:PostgresTransaction,scope:string,actor:string,version:string|null,rows:Row[],guard:Guard) {
-  const session=guard(5);
+async function recheck(pool:PostgresTransaction,scope:string,actor:string,version:string|null,rows:Row[],guard:Guard,codes?:string[]) {
+  const session=guard(codes?6:5);
   const result=await pool.query<{same:boolean}>(`SELECT
      (SELECT snapshot_version FROM directory.current_snapshot WHERE source_scope=$1) IS NOT DISTINCT FROM $3::text
      AND NOT EXISTS (
-       SELECT 1 FROM jsonb_to_recordset($4::jsonb) AS shown(person text,employee text,department text,name text,label text)
+       SELECT 1 FROM jsonb_to_recordset($4::jsonb) AS shown(person text,employee text,department text,name text,label text,sex text)
        WHERE (
          SELECT true FROM directory.membership_current r
          JOIN directory.member_current m USING(source_scope,snapshot_version,provider_user_id)
          JOIN directory.department_current d USING(source_scope,snapshot_version,provider_department_id)
          WHERE r.source_scope=$1 AND r.provider_user_id=shown.person AND r.provider_department_id=shown.department
            AND r.snapshot_version=$3 AND m.account_status IN ('ACTIVE','UNKNOWN')
+           ${codes?'AND ('+visibleSex('$5')+') IS NOT DISTINCT FROM shown.sex':''}
            AND m.employee_id=shown.employee AND m.nickname=shown.name AND d.name=shown.label) IS NOT TRUE)
-     AS same FROM (${actorSql(session)}) actor`,[scope,actor,version,JSON.stringify(rows),...session.values]);
+     AS same FROM (${actorSql(session)}) actor`,[scope,actor,version,JSON.stringify(rows),...(codes?[codes]:[]),...session.values]);
   if(!result.rows[0])failP2016('FORBIDDEN',403);
   return result.rows[0].same;
 }
@@ -319,7 +335,7 @@ export function createReporterSuggestions(settings:SuggestionSettings) {
       const groups=new Map<string,Group>(),seen=new Set<string>(),emitted:Row[]=[];
       const scores=new Map<ManualReporterSuggestion,number>();
       const state:ManualReporterSuggestionPage['state']=!page.version?'NOT_READY':rows.length?'READY':'EMPTY';
-      const response={schema_version:1 as const,state,
+      const response={schema_version:1 as const,state,...(page.stale&&page.version?{stale:true as const}:{}),
         directory_version:currentVersion,last_success_at:page.last_success_at,groups:[] as Group[],next_cursor:null as string|null};
       for(const row of rows){
         // Keep one probe row even if future responses use shorter references.
@@ -329,7 +345,7 @@ export function createReporterSuggestions(settings:SuggestionSettings) {
         const existing=groups.get(row.department);
         const group:Group=existing??{department_ref:sign('department',currentVersion,row.department),department_name:row.label,people:[]};
         const suggestion={person_ref:sign('person',currentVersion,row.person,row.employee),relationship_ref:reference(row),
-          display_name:row.name,ambiguous:row.ambiguous};
+          display_name:row.name,ambiguous:row.ambiguous,...(row.sex?{sex:row.sex}:{})};
         scores.set(suggestion,row.score);
         group.people.push(suggestion);
         if(!existing){groups.set(row.department,group);response.groups.push(group);}
@@ -352,7 +368,7 @@ export function createReporterSuggestions(settings:SuggestionSettings) {
         const next=offset+emitted.length,anchor=reference(last);
         response.next_cursor=[next,expires,currentVersion,anchor,sign('cursor',queryId,next,expires,currentVersion,anchor)].join('.');
       }
-      const same=await recheck(pool,scope,actor,page.version,emitted,guard);
+      const same=await recheck(pool,scope,actor,page.version,emitted,guard,access.grant.sexCodes);
       if(sign('grant',authority(actor))!==grantId)failP2016('FORBIDDEN',403);
       if(!same||Date.now()>=expires)return invalidCursor();
       if(Buffer.byteLength(JSON.stringify(response))>pageBudget)return unavailable();

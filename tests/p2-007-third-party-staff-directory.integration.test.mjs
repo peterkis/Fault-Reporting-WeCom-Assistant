@@ -31,6 +31,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {migrateReporterSync} from '../app/server/scripts/manual-reporter-sync-migrate.mjs';
 import {createReporterSyncAdmin} from '../app/server/src/manual-reporter-sync.mjs';
 import {requireReporterSyncSchema} from '../app/server/src/manual-reporter-sync-schema.mjs';
+import {candidateSexCodes} from '../app/server/src/reporter-directory-fields.mjs';
 
 test('MRD-04 publishes an isolated, complete reporter projection or keeps its previous version',async()=>{
   const settings={rootRef:'approved-root',departmentIds:['d00000'],corpId:'test',agentId:'123',validationProfile:'ISOLATED_TEST'};
@@ -124,6 +125,24 @@ test('MRD-04 publishes an isolated, complete reporter projection or keeps its pr
       assert.equal((await pool.query(`SELECT 1 FROM directory.member_current WHERE source_scope=$1 AND (phone IS NOT NULL OR sex IS NOT NULL)`,[scope])).rowCount,0);
       assert.equal((await pool.query('SELECT 1 FROM directory.sync_run WHERE status=$1',['RUNNING'])).rowCount,0);
       await assert.rejects(reporterDirectoryStatus(pool,scope,'00000000-0000-4000-8000-000000000111',{sql:'TRUE',values:[]}),/FORBIDDEN/);
+      const candidateSexDictionary={male:'M',female:'F'},codes=candidateSexCodes(candidateSexDictionary);
+      const enabled=createReporterDirectorySync(pool,{...settings,candidateSexDictionary},fetchImpl);
+      try{
+        tree=sample();
+        tree[0].users[0].sex='M';
+        tree[0].children[0].users.find(r=>r.user_id==='u00000').sex='F';
+        tree[0].users[1].sex='F';
+        tree[0].children[1].users[0].sex='unapproved';
+        tree[0].children[0].users[1].sex='F'; // previously disabled
+        const published=await enabled.runOnce();
+        const values=async()=>(await pool.query(`SELECT provider_user_id,sex,phone FROM directory.member_current
+          WHERE source_scope=$1 AND (sex IS NOT NULL OR phone IS NOT NULL)`,[scope])).rows;
+        assert.deepEqual(await values(),[{provider_user_id:'u00003',sex:codes.FEMALE,phone:null}]);
+        tree[0].users[1].sex='M';
+        assert.notEqual(await enabled.runOnce(),published);
+        assert.deepEqual(await values(),[{provider_user_id:'u00003',sex:codes.MALE,phone:null}]);
+        await service.runOnce();assert.deepEqual(await values(),[]);
+      }finally{await enabled.close();}
     }finally{
       await service.close();await second.close();
       if(previous===undefined)delete process.env.THIRD_STAFF_INFO_SYNC_KEY;else process.env.THIRD_STAFF_INFO_SYNC_KEY=previous;
