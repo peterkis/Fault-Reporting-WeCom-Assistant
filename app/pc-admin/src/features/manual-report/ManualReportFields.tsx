@@ -86,7 +86,7 @@ export function ManualReportFields({value,change,validation,disabled,draftStatus
         <ListBox.Item id="ON_SITE" textValue="现场代录">现场代录<ListBox.ItemIndicator/></ListBox.Item>
       </WorkbenchSelect>
       <Label><span>报修人姓名<RequiredMark/></span>
-        <Input aria-label="报修人姓名" {...validation.inputProps('name')} ref={name} required autoComplete="off"
+        <Input data-manual-reporter-name aria-label="报修人姓名" {...validation.inputProps('name')} ref={name} required autoComplete="off"
           role={directory?.enabled?'combobox':undefined} aria-autocomplete={directory?.enabled?'list':undefined}
           aria-controls={expanded?'reporter-candidates':undefined} aria-expanded={directory?.enabled?expanded:undefined}
           aria-activedescendant={activeId} onKeyDown={directory?.enabled?onKeyDown:undefined}
