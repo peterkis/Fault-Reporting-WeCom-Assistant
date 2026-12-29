@@ -139,16 +139,12 @@ const indexedCandidates=`candidates AS MATERIALIZED (
 ),`;
 
 // Each Han character has its own key, including characters inside a name.
-// For one Han the key alone proves the literal match. Do not load syllables or
-// score alternate readings. Anchor memberships by person even before ANALYZE.
-const singleHanRelationships=`
-  JOIN reporter_search.prefix c ON c.source_scope=$1 AND c.term=$5 COLLATE "C"
-  JOIN directory.member_current m ON m.source_scope=$1
-    AND m.snapshot_version=s.snapshot_version AND m.provider_user_id=c.person
-  JOIN LATERAL (
-    SELECT source_scope,snapshot_version,provider_department_id FROM directory.membership_current
-    WHERE source_scope=$1 AND snapshot_version=s.snapshot_version AND provider_user_id=c.person OFFSET 0
-  ) r ON true`;
+// For one Han the key alone proves the literal match. Keep the key set
+// uncorrelated: before ANALYZE a direct join can rescan thousands of keys
+// per person in a newly published scope. Do not load or score syllables.
+const singleHanFilter=`AND s.ready AND (m.provider_user_id IN (
+  SELECT person FROM reporter_search.prefix WHERE source_scope=$1 AND term=$5 COLLATE "C"
+)) IS TRUE`;
 const singleHanScores=`
   matches AS (
     SELECT v.*,CASE WHEN clean=term THEN 0 WHEN starts_with(clean,term) THEN 1 ELSE 5 END AS score
@@ -219,7 +215,6 @@ async function readPage(pool:PostgresTransaction,scope:string,grant:Grant,input:
   if(!indexed&&(input.terms.length>2||!input.terms.some(t=>validNameTerm(t))))failP2016();
   const singleHan=indexed&&input.terms.length===1&&/^\p{Script=Han}$/u.test(input.terms[0]??'');
   const useReadings=indexed&&!singleHan;
-  const relationships=singleHan?singleHanRelationships:useReadings?indexedRelationships:literalRelationships;
   const scores=singleHan?singleHanScores:useReadings?indexedScores:literalScores;
   // A continuation overlaps the last returned relationship by one to detect
   // deactivation without a new tree. Always use the relationship's exact key
@@ -234,9 +229,9 @@ async function readPage(pool:PostgresTransaction,scope:string,grant:Grant,input:
     visible AS ${indexed?'MATERIALIZED':''} (
       SELECT m.provider_user_id AS person,m.employee_id AS employee,m.nickname AS name,r.provider_department_id AS department,d.name AS label,
         lower(normalize(m.nickname,NFKC)) AS n, lower(normalize(d.name,NFKC)) AS dep
-        ${singleHan?',c.term':useReadings?',c.term,c.latin':''}
+        ${singleHan?',$5::text AS term':useReadings?',c.term,c.latin':''}
       FROM snapshot s
-      ${relationships}
+      ${useReadings?indexedRelationships:literalRelationships}
       JOIN LATERAL (
         SELECT name FROM directory.department_current
         WHERE source_scope=r.source_scope AND snapshot_version=r.snapshot_version
@@ -245,7 +240,7 @@ async function readPage(pool:PostgresTransaction,scope:string,grant:Grant,input:
       WHERE r.provider_department_id=ANY($3::text[]) AND m.account_status IN ('ACTIVE','UNKNOWN')
         AND m.nickname IS NOT NULL AND ($4::jsonb IS NULL OR $4::jsonb->>m.provider_user_id=m.employee_id)
         AND strpos(lower(normalize(d.name,NFKC)),$7)>0
-        ${singleHan?'AND s.ready':useReadings?'AND strpos(lower(normalize(d.name,NFKC)),c.facet)>0':''}
+        ${singleHan?singleHanFilter:useReadings?'AND strpos(lower(normalize(d.name,NFKC)),c.facet)>0':''}
     ), ${scores}, ranked AS (
       SELECT *,${singleHan?'score':'min(score) OVER(PARTITION BY person)'} AS priority,
         min(person) OVER(PARTITION BY dep,n)<>max(person) OVER(PARTITION BY dep,n) AS ambiguous
