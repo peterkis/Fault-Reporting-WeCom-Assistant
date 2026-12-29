@@ -1,3 +1,5 @@
+import {ManualReportOperations} from './ManualReportOperations';
+import {checkManualOperation,readManualReceipt,useManualFailureRelease} from './manual-receipt-checks';
 import {DetailLoading} from '../../app/DetailLoading';
 import {ErrorState} from '../../design/components/ErrorState/ErrorState';
 import {EmptyState} from '../../design/components/EmptyState/EmptyState';
@@ -63,9 +65,10 @@ function OrdinaryManualReportForm({principal,draftId,initialValue,onSelf,onBlock
   const draft=useManualReportDraft({principal,draftId,value:committed.value,pending,selectionIntent,onRestore:restored=>{setValue(restored.value);setSelectionIntent(restored.selectionIntent===true);setSelected(null);setPending(restored.pending);if(restored.pending){setState('unknown');setMessage('结果未知：原报修内容和操作标识已恢复，只能只读核对。');}},
     onOperation:()=>{setState('unknown');setMessage('结果未知：敏感内容不可恢复，只能只读核对原操作。');},
     onSensitiveClear:()=>{committed.reset();generation.current++;request.current?.abort();request.current=null;setValue(emptyManualReportInput());setSelected(null);setSelectionIntent(false);setPage(null);candidateRequest.current?.abort();setPending(null);setState('idle');setMessage('');setResult(null);}});
+  const {uncleared,release}=useManualFailureRelease(draft);
   const busy=state==='submitting'||state==='checking',unresolved=state==='unknown'||Boolean(pending)||Boolean(draft.operationId);
   const selectionRequired=selectionIntent&&(!selected||!principal.reporter_candidates_enabled);
-  const blocked=(busy||unresolved)&&!draft.safeToLeave;
+  const blocked=(busy||unresolved)&&(uncleared||!(draft.safeToLeave||(!pending&&draft.operationId&&draft.status==='saved')));
   useEffect(()=>{onBlockedChange(blocked);return()=>onBlockedChange(false);},[blocked,onBlockedChange]);
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;generation.current++;request.current?.abort();};},[]);
   useEffect(()=>{if(!blocked)return;const warn=(event:BeforeUnloadEvent)=>event.preventDefault();window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[blocked]);
@@ -81,7 +84,7 @@ function OrdinaryManualReportForm({principal,draftId,initialValue,onSelf,onBlock
         setState('unknown');setMessage('结果未知：报修可能已受理。原操作标识保持不变，请显式只读核对。');return;
       }
       if(commandId){
-        try{await draft.knownFailure(commandId);}catch{if(mounted.current&&!controller.signal.aborted&&token===generation.current){setState('unknown');setMessage('选择的报修人不可用。请先点击「核对结果」。');}return;}
+        try{if(!await release(commandId))throw new Error();}catch{if(mounted.current&&!controller.signal.aborted&&token===generation.current){setState('unknown');setMessage('选择的报修人不可用。请先点击「核对结果」。');}return;}
         if(!mounted.current||controller.signal.aborted||token!==generation.current)return;
         setPending(null);
       }
@@ -114,16 +117,29 @@ function OrdinaryManualReportForm({principal,draftId,initialValue,onSelf,onBlock
         if(error.status===401)deny(error);else await retainCandidateRefusal(controller,token,command.client_command_id,error instanceof ConfirmedManualReportRejection&&error.commandId===command.client_command_id);return;
       }
       if(error instanceof ApiError&&[401,403,404].includes(error.status)){deny(error);return;}
-      if(error instanceof ApiError){await draft.knownFailure(command.client_command_id).catch(()=>{});setPending(null);setState('denied');setMessage('受理被拒绝，输入已保留：'+errorMessage(error));}
+      if(error instanceof ApiError){const cleaned=await release(command.client_command_id);
+        if(!mounted.current||controller.signal.aborted||token!==generation.current)return;
+        if(!cleaned){setState('unknown');setMessage('未能清理原操作，请先核对结果。');return;}
+        setPending(null);setState('denied');setMessage('受理被拒绝，输入已保留：'+errorMessage(error));}
       else if(!dispatched){setPending(null);setState('denied');setMessage('草稿未能保存：本次没有提交，你的输入还在。检查浏览器存储后重试。');}
       else{setState('unknown');setPending(command);setMessage(unknownCommandMessage(error,'结果未知：报修可能已受理。原内容和操作标识保持不变，请只读核对。'));}
     }finally{if(request.current===controller)request.current=null;}
   }
   async function check(){
-    const id=pending?.client_command_id??draft.operationId;if(request.current||!id)return;const controller=new AbortController(),token=generation.current;request.current=controller;setState('checking');
-    try{const receipt=await api.manualReportReceipt(id,controller.signal);if(!mounted.current||controller.signal.aborted||token!==generation.current)return;
+    const id=pending?.client_command_id??draft.operationId;
+    if(!id||request.current||state==='submitting')return;
+    await checkManualOperation(principal.principal_id,id,()=>checkOne(id)).catch(()=>{
+      if(mounted.current)setMessage('暂时无法核对，原操作仍保留。');
+    });
+  }
+  async function checkOne(id:string){
+    if(!mounted.current||request.current)return;
+    const controller=new AbortController(),token=generation.current;request.current=controller;setState('checking');
+    try{const receipt=await readManualReceipt(principal.principal_id,id,false,controller.signal);if(!mounted.current||controller.signal.aborted||token!==generation.current)return;
       if(receipt.state==='COMMITTED')await accepted(id,receipt.result,'已受理：已核对原操作结果。');
-      else if(receipt.state==='FAILED'){const cleaned=await draft.knownFailure(id,!pending,{notifyLocal:false});if(!mounted.current)return;setPending(null);setState('denied');setMessage('已核对原操作失败；输入已保留，请明确新的报修操作。'+(cleaned?'':' 草稿未能清空：为避免重复提交，暂时只能查看。点击重试。'));}
+      else if(receipt.state==='FAILED'){const cleaned=await release(id,!pending,{notifyLocal:false});if(!mounted.current)return;
+        if(!cleaned){setState('unknown');setMessage('未能清理原操作，请先核对结果。');return;}
+        setPending(null);setState('denied');setMessage('已核对原操作失败；请确认后再发起新的报修。');}
       else{setState('unknown');setMessage('结果仍未知：未找到终态不代表未受理；没有发送新的报修，请继续只读核对。');}
     }catch(error){if(!mounted.current||controller.signal.aborted||token!==generation.current)return;if(error instanceof ApiError&&[401,403,404].includes(error.status))deny(error);else{setState('unknown');setMessage('只读核对失败，原操作仍未知；没有发送新的报修。');}}
     finally{if(request.current===controller)request.current=null;}
@@ -163,6 +179,11 @@ function OrdinaryManualReportForm({principal,draftId,initialValue,onSelf,onBlock
         <p className="manual-report-operator">代录人：{principal.display_name}</p>
         {principal.ticket_self_handling_enabled?<HCheckbox data-action="choose-manual-self-handling" isSelected={false} isDisabled={controlsDisabled||selectionIntent||Boolean(selected)} onChange={()=>{void switchToSelf();}} className="manual-report-check"><HCheckbox.Content><HCheckbox.Control><HCheckbox.Indicator/></HCheckbox.Control>由我处理{selectionIntent||selected?'（先明确改为手填报修人）':''}</HCheckbox.Content></HCheckbox>:null}
       </Toolbar>
+      {draft.enabled&&context.data?.can_create&&!context.isError?<ManualReportOperations
+        principal={principal.principal_id} selfEnabled={principal.ticket_self_handling_enabled}
+        current={draft.operationId} check={check} hasBody={Boolean(pending)}
+        canSwitch={!busy&&!result&&!blocked&&draft.status!=='failed'&&draft.status!=='loading'&&
+          (unresolved||draft.safeToLeave||(!hasManualReportInput(value)))}/>:null}
       <div className="manual-report-audience">
         {selectionRequired&&!unresolved
           ?<p role="status">{principal.reporter_candidates_enabled?'已恢复先前选择成员的意图，请重新选择报修人，或明确改为手填。':'成员选择当前不可用，先前选择不能继续提交；请明确改为手填。'}</p>
@@ -183,9 +204,9 @@ function OrdinaryManualReportForm({principal,draftId,initialValue,onSelf,onBlock
           onNext:()=>{void searchCandidates(page?.next_cursor??null);}
         }}/>:<p>原操作仍未知，敏感内容已清理；只能只读核对。</p>}
       <FormActions className="manual-report-controls">
-        {draft.enabled?<div className="manual-report-save-status"><DraftStatus data-manual-report-draft-status inlineText>{draft.message}</DraftStatus></div>:null}
+        {draft.enabled?<div className="manual-report-save-status"><DraftStatus data-manual-report-draft-status inlineText>{uncleared?'原操作未能清理，请先核对结果。':draft.message}</DraftStatus></div>:null}
         {unresolved?<HButton type="button" data-action="check-manual-report-receipt" isDisabled={busy} onClick={()=>{void check();}} tone="secondary">核对结果</HButton>:null}
-        {draft.enabled&&hasManualReportInput(value)&&!unresolved?<HButton type="button" isDisabled={busy} data-action="discard-manual-report-draft" onClick={()=>{void draft.discard();}} tone="secondary">丢弃草稿内容</HButton>:null}
+        {draft.enabled&&hasManualReportInput(value)&&!unresolved&&!busy?<HButton type="button" isDisabled={busy} data-action="discard-manual-report-draft" onClick={()=>{void draft.discard();}} tone="secondary">丢弃草稿内容</HButton>:null}
         {context.isError||!context.data?.can_create||state==='denied'?<HButton type="button" isDisabled={busy} data-action="refresh-manual-report-authority" onClick={()=>{void context.refetch();}} tone="secondary">重新读取代录权限</HButton>:null}
         <HButton type="submit" aria-keyshortcuts="Control+Enter" data-action="submit-manual-report" isDisabled={controlsDisabled||selectionRequired||!draft.canSubmit} tone="primary">保存并受理<Kbd keys={['Ctrl','Enter']} separator="+" tone="dark" className="ds-button-shortcut"/></HButton>
       </FormActions>

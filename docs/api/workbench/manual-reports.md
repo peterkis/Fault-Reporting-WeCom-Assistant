@@ -127,7 +127,7 @@ Body 最多 16 KiB。字段不得包含患者详情、口令或其它敏感业�
 
 顶层只有 error/receipt，receipt 只有原 UUID、FAILED 和 error；两个 code 必须相同，retryable 均 false，不含资料/目标。原 COMMITTED 不得被失败覆盖，也不通过对象拒绝返回其正文。目录等待期间当前创建权失效，先拒绝，不为该失败新建账本记录。定义与解析见[拒绝类型](../../../contracts/workbench_reporter_candidates_contracts.d.ts)、[闭合 decoder](../../../app/pc-admin/src/contracts/workbench-manual-report-browser-contracts.mts)。
 
-浏览器仅在严格解析同 UUID 的 FAILED 信号且重新读取的当前创建能力仍获准时，结算原标识并允许显式手填。额外字段、错 UUID、矛盾 state/code 或普通错误都不证明失败。提交后权限复验拒绝、网络丢响应等保留 UNKNOWN 和原操作；权限恢复也不自动重提，须由用户显式 GET 核对。真正创建失权仍按原用途清理敏感内容。
+浏览器仅在严格解析同 UUID 的 FAILED 信号且重新读取的当前创建能力仍获准时，结算原标识并允许显式手填。额外字段、错 UUID、矛盾 state/code 或普通错误都不证明失败。提交后权限复验拒绝、网络丢响应等保留 UNKNOWN 和原操作；权限恢复也不自动重提，仅按原 UUID 显式或重连只读核对。真正创建失权仍按原用途清理敏感内容。
 
 | 状态 | 主要情形 |
 | --- | --- |
@@ -207,7 +207,7 @@ MANUAL 复核沿原账本、材料 capture hash/provenance 和事务，仅执行
 旧固定槽位 `00000000-0000-4000-8000-000000000072` 按用途分别迁入。打开对应稿时以原权限读取，校验旧载荷和原处理组，在新 UUID 下重新加密、解密比对后原子转存。中断保留原槽位或已完整提交的新槽位。未定命令沿原作用域核对，旧选择意图不推断成员。关闭恢复后不再写入新稿，保留既有副本。升级前的客户端不识别分稿，不应在旧端覆盖或清除这些副本。
 
 - 未提交时已明确选择：加密保存选择意图，不恢复旧核验资格；刷新后重新选择成员或明确手填。候选开关关闭时保留输入并阻止静默变为手填。
-- 已提交结果未知：只保存一次原命令 body、selection ref/version 和 UUID；不得修改原意图、重新选择覆盖或自动 POST。正文过期后仅保留 opaque 操作标识，用户显式 GET 核对。
+- 已提交结果未知：只保存一次原命令 body、selection ref/version 和 UUID；不得修改原意图、重新选择覆盖或自动 POST。正文过期后仅保留 opaque 操作标识，支持用户显式 GET 或重连只读核对。
 - 成功、主动丢弃、退出、真实失权和过期沿原 T03 清理。清理尚未确认时禁止新提交；新意图仅在原结果确定及清理条件满足后建立。
 
 沿 T38 authorization epoch/transport fence，新提交先核对连接事实；只读原操作核对不产生新命令。实现：[表单](../../../app/pc-admin/src/features/manual-report/ManualReportForm.tsx)、[本用途草稿](../../../app/pc-admin/src/features/manual-report/use-manual-report-draft.ts)、[API client](../../../app/pc-admin/src/api/client.ts)、[闭合 codec](../../../app/pc-admin/src/contracts/workbench-manual-report-browser-contracts.mts)。
@@ -262,7 +262,7 @@ migrateWorkbenchVerifiedManualReports({databaseUrl, mode?:'check'|'apply'})
 
 正式页面为 `/workbench/app/reports/new?handling=self`，从原新报修表单明确选择“由我处理”，再明确选择本人处理组。已核实选择和未定操作不能被模式切换覆盖。成功文字只描述该次命令的历史结果；后续合法转派或完结不会改写原回执，当前状态、责任、版本与轮次仍须在原获权 Ticket 查询中读取。
 
-草稿复用 T03 当前浏览器 AES-GCM、不可导出 key、每份 16 KiB／最多 20 份及首次保存固定 24 小时；使用独立 `manual-report-self-handling` 用途，切换模式沿用同一份本机草稿 UUID，保留完整输入、原组与一次性原 UUID。恢复先核验当前人员、创建权和精确原组；目录不参与 UNVERIFIED 分支。UNKNOWN 只能显式 GET 核对，不能自动 POST、换 UUID／组、降级普通受理或串行补旧接单。401／403／404、可信撤权或过期清理敏感明文／密文，仅保留规定 opaque 未定操作标识；网络／5xx 保留真实未定原意图。异步保存或清理的迟到结果受原 generation／当前 capture 围栏约束，不能覆盖后来的撤权或新意图。清理未确认时禁止新提交。
+草稿复用 T03 当前浏览器 AES-GCM、不可导出 key、每份 16 KiB／最多 20 份及首次保存固定 24 小时；使用独立 `manual-report-self-handling` 用途，切换模式沿用同一份本机草稿 UUID，保留完整输入、原组与一次性原 UUID。恢复先核验当前人员、创建权和精确原组；目录不参与 UNVERIFIED 分支。UNKNOWN 只允许按原 UUID 显式或重连 GET 核对，不能自动 POST、换 UUID／组、降级普通受理或串行补旧接单。401／403／404、可信撤权或过期清理敏感明文／密文，仅保留规定 opaque 未定操作标识；网络／5xx 保留真实未定原意图。异步保存或清理的迟到结果受原 generation／当前 capture 围栏约束，不能覆盖后来的撤权或新意图。清理未确认时禁止新提交。
 
 实现：[原代录服务](../../../app/server/src/workbench-manual-reports.mts)、[表单](../../../app/pc-admin/src/features/manual-report/ManualSelfHandlingForm.tsx)、[独立用途草稿](../../../app/pc-admin/src/features/manual-report/use-manual-self-handling-draft.ts)、[闭合 codec](../../../app/pc-admin/src/contracts/workbench-manual-self-handling-browser-contracts.mts)。资源沿单 App／Worker、Gateway 单活、SSE32、共享 pool4／总预算8、单表单 in-flight1，无新常驻 worker。关闭任一入口依赖停止新复合命令，已存受理、责任、轮次、事件和原回执保留；原 GET 核对按自身代录／恢复开关及现权工作。显式关闭 `workbenchManualReportDraftRecoveryEnabled` 停止本用途恢复和 GET 核对，保留手填受理和已存事实。
 
@@ -289,3 +289,9 @@ migrateWorkbenchVerifiedManualReports({databaseUrl, mode?:'check'|'apply'})
 T33新Conversation receipt用途用P2_006_DELIVERY:<actor>，MANUAL原用途／P2_016:<actor>和普通canonical hash保持。061保有效旧资源predicate，不把Ticket／MANUAL套入Conversation控制，不授当前创建、组、Ticket READ或核对权。T19仍须在原MANUAL同事务／savepoint内真实受理、新Core和accept→start；原UUID跨action／改组冲突、锁后当前授权、UNKNOWN只读核对与闭合原结果沿上文合同。Ticket复合ACK或Conversation envelope不能替换ManualReportResult。有限源码分析未发现必须改变四合同或新增DDL的依据，不预造首例或机制；旧admit／042技术适配仍待真正WHOLE证明。
 
 固定Root630／160／364与T19原一入口、四资源形成631／160／368并集。SQL45、历史合同／Evidence、用户原件、旧Source／未运行身份保留。真实merge和完整保护见[本票执行记录](../../../plans/admin-workbench-integration/execution/t19.md#2026-10-14-固定-root6dfe-的有限-source-同步)及D盘新交接。
+
+### 待核对操作与网络恢复
+
+[MRD-24](../../../plans/manual-report-directory/tickets/24.md) 沿用原 GET 接口与已有的创建、会话和原对象终检。恢复开启时，普通与本人处理的待核对操作按当前账号及用途单列，冻结原 UUID、办理动作、组与正文。普通草稿的五份额度不包含待核对操作，操作仍有本机共享上限。另开前重新读取同一作用域的原操作并验证密文中的命令号。正文过期后仅按原权限使用保留标识。未保全、记录变化或清理失败时不能通过此入口换单。
+
+[在线核对](../../../app/pc-admin/src/features/manual-report/manual-receipt-checks.ts)只监听浏览器恢复联网，不因刷新页面发起核对。一次最多检查本机 20 条操作，优先当前项，串行读取。两轮至少间隔 30 秒，每次读取有 8 秒上限。自动与人工入口共享按员工和原 UUID 划分的窗口锁。必须重新确认当前登录主体，不跨窗口转发回执正文。当前项按有效结果结算，其他操作只在本页标记已有结果，重新打开后仍按现权读取。UNKNOWN 和暂时不可用不释放原操作。仅已确认的失败经本地清理后可以显式发起新意图。

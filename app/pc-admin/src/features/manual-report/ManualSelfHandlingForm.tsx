@@ -1,3 +1,5 @@
+import {ManualReportOperations} from './ManualReportOperations';
+import {checkManualOperation,readManualReceipt,useManualFailureRelease} from './manual-receipt-checks';
 import {DetailLoading} from '../../app/DetailLoading';
 import {FormLayout as HForm,FormActions} from '../../design/components/FormLayout/FormLayout';
 import {ClipboardPlus} from 'lucide-react';
@@ -34,7 +36,8 @@ export function ManualSelfHandlingForm({principal,draftId,initialValue,onOrdinar
   const context=useQuery({queryKey:[...manualSelfHandlingContextKey(principal.principal_id),contextTeam],queryFn:({signal})=>manualSelfHandlingApi.context(signal,contextTeam||undefined),enabled:allowed});
   const committed=validation.committed,[moving,setMoving]=useState(false);
   const draft=useManualSelfHandlingDraft({principal,draftId,value:committed.value,team,pending,onRestore:copy=>{setValue(copy.value);setTeam(copy.team);setContextTeam(copy.team);setPending(copy.pending);if(copy.pending){setState('unknown');setMessage('结果未知：原输入、处理组和操作标识已恢复，请只读核对。');}},onOperation:()=>{setState('unknown');setMessage('原操作仍未知，敏感内容不可恢复；只能只读核对。');},onSensitiveClear:settled=>{committed.reset();if(!settled){epoch.current++;request.current?.abort();request.current=null;}setValue(emptyManualReportInput());setTeam('');setContextTeam('');setPending(null);setResult(null);setState('idle');setMessage('');}});
-  const busy=state==='submitting'||state==='checking',unresolved=Boolean(pending||draft.operationId)||state==='unknown',blocked=(busy||unresolved)&&!draft.safeToLeave;
+  const {uncleared,release}=useManualFailureRelease(draft);
+  const busy=state==='submitting'||state==='checking',unresolved=Boolean(pending||draft.operationId)||state==='unknown',blocked=(busy||unresolved)&&(uncleared||!(draft.safeToLeave||(!pending&&draft.operationId&&draft.status==='saved')));
   useEffect(()=>{onBlockedChange(blocked);return()=>onBlockedChange(false);},[blocked,onBlockedChange]);
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;epoch.current++;request.current?.abort();};},[]);
   useEffect(()=>{if(!blocked)return;const warn=(e:BeforeUnloadEvent)=>e.preventDefault();window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[blocked]);
@@ -58,17 +61,27 @@ export function ManualSelfHandlingForm({principal,draftId,initialValue,onOrdinar
       const result=await manualSelfHandlingApi.submit(command,principal.csrf_token,controller.signal);if(!mounted.current||controller.signal.aborted||token!==epoch.current)return;await accepted(command.client_command_id,result,token);
     }catch(error){
       if(!mounted.current||controller.signal.aborted||token!==epoch.current)return;
-      if(error instanceof ConfirmedManualSelfHandlingFailure){try{await draft.knownFailure(command.client_command_id);if(!mounted.current||controller.signal.aborted||token!==epoch.current)return;setPending(null);setState('denied');setMessage(error.code==='P2_016_SELF_HANDLING_STATE_CONFLICT'?'此报修需要先复核。本次未受理，工单和责任均未更改。填写内容已保留，请改为登记并复核。':'本次未受理，工单和责任均未更改。填写内容已保留。'+errorMessage(error));}catch{if(!mounted.current||controller.signal.aborted||token!==epoch.current)return;setState('unknown');setMessage('失败结果尚未确认。请先核对上次操作。');}}
+      if(error instanceof ConfirmedManualSelfHandlingFailure){try{if(!await release(command.client_command_id))throw new Error();if(!mounted.current||controller.signal.aborted||token!==epoch.current)return;setPending(null);setState('denied');setMessage(error.code==='P2_016_SELF_HANDLING_STATE_CONFLICT'?'此报修需要先复核。本次未受理，工单和责任均未更改。填写内容已保留，请改为登记并复核。':'本次未受理，工单和责任均未更改。填写内容已保留。'+errorMessage(error));}catch{if(!mounted.current||controller.signal.aborted||token!==epoch.current)return;setState('unknown');setMessage('失败结果尚未确认。请先核对上次操作。');}}
       else if(error instanceof ApiError&&[401,403,404].includes(error.status))await refuse(error);
       else if(!dispatched){setPending(null);setState('denied');setMessage('草稿未能保存：本次没有提交，你的输入还在。检查浏览器存储后重试。');}
       else{setState('unknown');setMessage(unknownCommandMessage(error,'结果未知：报修可能已受理并开始。填写内容已保留。请先核对上次操作，避免重复提交。'));}
     }finally{if(request.current===controller)request.current=null;}
   }
   async function check(){
-    const id=pending?.client_command_id??draft.operationId;if(!id||request.current)return;const controller=new AbortController(),token=epoch.current;request.current=controller;setState('checking');
-    try{const receipt=await api.manualReportReceipt(id,controller.signal);if(!mounted.current||controller.signal.aborted||token!==epoch.current)return;
+    const id=pending?.client_command_id??draft.operationId;
+    if(!id||request.current||state==='submitting')return;
+    await checkManualOperation(principal.principal_id,id,()=>checkOne(id)).catch(()=>{
+      if(mounted.current)setMessage('暂时无法核对，原操作仍保留。');
+    });
+  }
+  async function checkOne(id:string){
+    if(!mounted.current||request.current)return;
+    const controller=new AbortController(),token=epoch.current;request.current=controller;setState('checking');
+    try{const receipt=await readManualReceipt(principal.principal_id,id,true,controller.signal);if(!mounted.current||controller.signal.aborted||token!==epoch.current)return;
       if(receipt.state==='COMMITTED')await accepted(id,decodeManualSelfHandlingResult(receipt.result,id),token);
-      else if(receipt.state==='FAILED'){const cleaned=await draft.knownFailure(id,!pending,{notifyLocal:false});if(!mounted.current||controller.signal.aborted||token!==epoch.current)return;setPending(null);setState('denied');setMessage('已核对原操作失败，原输入保留；可明确新的操作。'+(cleaned?'':' 草稿未能清空：为避免重复提交，暂时只能查看。点击重试。'));}
+      else if(receipt.state==='FAILED'){const cleaned=await release(id,!pending,{notifyLocal:false});if(!mounted.current||controller.signal.aborted||token!==epoch.current)return;
+        if(!cleaned){setState('unknown');setMessage('未能清理原操作，请先核对结果。');return;}
+        setPending(null);setState('denied');setMessage('已核对原操作失败，原输入保留；可明确新的操作。');}
       else{setState('unknown');setMessage('结果仍未知，未找到终态不证明未提交；没有发送新的操作。');}
     }catch(error){if(!mounted.current||controller.signal.aborted||token!==epoch.current)return;if(error instanceof ApiError&&[401,403,404].includes(error.status))await refuse(error);else{setState('unknown');setMessage('只读核对失败，原操作保持未定；没有发送新操作。');}}
     finally{if(request.current===controller)request.current=null;}
@@ -91,11 +104,16 @@ export function ManualSelfHandlingForm({principal,draftId,initialValue,onOrdinar
         <p className="manual-report-operator">代录人：{principal.display_name}</p>
         <HCheckbox data-action="choose-manual-self-handling" isSelected isDisabled={busy||unresolved} onChange={()=>{void ordinary();}} className="manual-report-check"><HCheckbox.Content><HCheckbox.Control><HCheckbox.Indicator/></HCheckbox.Control>由我处理</HCheckbox.Content></HCheckbox>
       </Toolbar>
+      {draft.enabled&&context.data?.can_take_and_start&&!context.isError?<ManualReportOperations
+        principal={principal.principal_id} selfEnabled={principal.ticket_self_handling_enabled}
+        current={draft.operationId} check={check} hasBody={Boolean(pending)}
+        canSwitch={!busy&&!result&&!blocked&&!draft.restoring&&draft.status!=='failed'&&draft.status!=='loading'&&
+          (unresolved||draft.safeToLeave||(!hasManualReportInput(value)&&!team))}/>:null}
       <p className="manual-report-audience">报修人身份未核实，需人工联系；本次不会自动通知。</p>
       {context.isPending&&allowed?<DetailLoading inline label="正在加载本人处理组…"/>:null}{!allowed?<p role="alert">本人立即处理当前尚未开放。</p>:context.isError?<><p role="alert">{errorMessage(context.error)}；{draft.safeToLeave?'草稿已保存在这台电脑，可重新打开页面后再试。':'当前输入可能还没保存，请先保留此页面，点击「重新读取」再试。'}</p><HButton type="button" data-action="refresh-self-handling-context" isDisabled={busy} onClick={()=>{void context.refetch();}} tone="secondary">重新读取</HButton></>:null}{!draft.operationId||pending?<ManualReportFields value={value} change={change} validation={validation} disabled={disabled} draftStatus={draft.status}
         team={<WorkbenchSelect data-manual-team="true" label="本人处理组" aria-label="本人处理组" {...(validation.error('team')?{isInvalid:true,'aria-describedby':'manual-error-team'}:{})} isRequired value={team} onChange={e=>setTeam(e)} isDisabled={(disabled)}><ListBox.Item id="" textValue={"请选择本人当前处理组"}>请选择本人当前处理组<ListBox.ItemIndicator/></ListBox.Item>{context.data?.resolver_teams.map(t=><ListBox.Item key={t.id} id={t.id} textValue={String(t.name)}>{t.name}<ListBox.ItemIndicator/></ListBox.Item>)}</WorkbenchSelect>}/>:<p>原操作仍未知，敏感内容已清理；只能只读核对。</p>}
       <FormActions className="manual-report-controls">
-        {draft.enabled?<div className="manual-report-save-status"><DraftStatus data-manual-report-draft-status inlineText>{draft.message}</DraftStatus></div>:null}
+        {draft.enabled?<div className="manual-report-save-status"><DraftStatus data-manual-report-draft-status inlineText>{uncleared?'原操作未能清理，请先核对结果。':draft.message}</DraftStatus></div>:null}
         {unresolved?<HButton type="button" data-action="check-manual-report-receipt" isDisabled={busy} onClick={()=>{void check();}} tone="secondary">核对结果</HButton>:null}
         {!draft.restoring&&!draft.canSubmit&&!unresolved&&!busy?<HButton type="button" onClick={()=>window.location.reload()} tone="secondary">重新读取页面</HButton>:null}
         <HButton type="submit" aria-keyshortcuts="Control+Enter" data-action="submit-manual-self-handling" isDisabled={disabled||!draft.canSubmit} tone="primary">受理并由我开始处理<Kbd keys={['Ctrl','Enter']} separator="+" tone="dark" className="ds-button-shortcut"/></HButton>

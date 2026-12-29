@@ -59,3 +59,142 @@ test('a truly committed manual report with an unreadable HTTP acknowledgement re
     await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],error);
   },{workbenchManualReportsEnabled:true,workbenchManualReportDraftRecoveryEnabled:true,realWorkbenchAuthentication:true});
 });
+test('a protected operation survives another intake; peer reconnects and explicit checks share only the original GET', {timeout:120000}, async()=>{
+  await withWeb01Fixture(async({origin,runtime,certificateSpki,browserCookies}:Fixture)=>{
+    let browser:Browser|undefined,error:unknown,posts=0,hold=true;
+    const receipts:string[]=[];
+    runtime.server.prependListener('request',(request,response)=>{
+      if(request.method==='POST'&&request.url==='/api/workbench/reports'){
+        posts++;const end=response.end.bind(response);
+        response.end=(chunk?:string|Uint8Array|(()=>void))=>response.statusCode===202?end('{'):typeof chunk==='function'?end(chunk):end(chunk);
+      }
+      if(request.method==='GET'&&request.url?.startsWith('/api/workbench/reports/commands/')){
+        receipts.push(request.url);
+        if(hold){
+          const id=request.url.split('/').at(-1),end=response.end.bind(response);
+          response.end=()=>end(JSON.stringify({state:'UNKNOWN',client_command_id:id}));
+        }
+      }
+    });
+    try{
+      const url=origin+'/workbench/app/reports/new';
+      browser=await launchSystemBrowser({url,width:900,height:900,cookies:browserCookies,certificateSpki});assert.ok(browser);
+      await browser.waitFor("document.querySelector('[data-manual-report-draft-status]')?.textContent.includes('草稿仅在当前浏览器')");
+      await type(browser,'报修人姓名','未定合成人员');await type(browser,'联系方式','合成分机6789');
+      await type(browser,'故障描述','打印机无法打印');await type(browser,'故障位置','合成区域');
+      await browser.evaluate("document.querySelector('[data-action=submit-manual-report]').click()");
+      await browser.waitFor("document.querySelector('[data-action=new-after-pending]')?.disabled===false");
+      const before=object(await browser.evaluate(pending)),id=string(object(before.pending).client_command_id);
+      assert.equal(posts,1);
+      assert.equal(await browser.evaluate("Boolean(document.querySelector('[data-action=discard-manual-report-draft]'))"),false);
+      await browser.evaluate("document.querySelector('[data-action=new-after-pending]').click()");
+      await browser.waitFor("document.querySelector('[aria-label=报修人姓名]')?.value===''&&document.querySelector('[data-action=show-pending]')?.disabled===false");
+      await type(browser,'报修人姓名','另一通合成来电');
+      await browser.waitFor("document.querySelector('[data-manual-report-draft-status]')?.textContent.includes('草稿已保存')");
+      const saved=object(await browser.evaluate(copies));
+      assert.deepEqual(saved.operations,[{commandId:id,purpose:'manual-report'}]);
+      assert.equal(Array.isArray(saved.drafts)&&saved.drafts.length,2);
+      await browser.evaluate("document.querySelector('[data-action=show-pending]').click()");
+      await browser.waitFor("document.querySelector('[data-action=open-pending]')?.disabled===false");
+      await browser.evaluate("document.querySelector('[data-action=open-pending]').click()");
+      await browser.waitFor("document.querySelector('[aria-label=报修人姓名]')?.value==='未定合成人员'&&document.querySelector('[data-action=check-manual-report-receipt]')?.disabled===false");
+      assert.equal(await browser.evaluate("document.querySelector('[aria-label=报修人姓名]').matches(':disabled')"),true);
+      const currentUrl=string(await browser.evaluate('location.href'));
+      const peer=object(await browser.command('Target.createTarget',{url:currentUrl,background:true}));
+      const targetId=string(peer.targetId);
+      try{
+        const link=object(await browser.command('Target.attachToTarget',{targetId,flatten:false}));
+        const send=async(id:number,method:string,params:Record<string,string>)=>browser?.command('Target.sendMessageToTarget',{sessionId:string(link.sessionId),message:JSON.stringify({id,method,params})});
+        await browser.evaluate("globalThis.__ready=false;globalThis.__peer=new BroadcastChannel('receipt-peer');globalThis.__peer.onmessage=e=>{if(e.data==='ready')globalThis.__ready=true;else globalThis.__received=true;}");
+        // Install in the loaded second realm. A navigation may replace the initial
+        // about:blank target, so only accept the signal from a restored operation.
+        for(let i=1;i<=80&&!await browser.evaluate('globalThis.__ready');i++){
+          await send(i,'Runtime.evaluate',{expression:"(()=>{if(!globalThis.__other&&document.querySelector('[data-action=new-after-pending]')?.disabled===false){const c=new BroadcastChannel('receipt-peer');c.onmessage=()=>{window.dispatchEvent(new Event('online'));c.postMessage('received');};globalThis.__other=c;c.postMessage('ready');}})()"});
+          await new Promise(resolve=>setTimeout(resolve,250));
+        }
+        assert.equal(await browser.evaluate('globalThis.__ready'),true);
+        await browser.evaluate("globalThis.__peer.postMessage('resume');window.dispatchEvent(new Event('online'));window.dispatchEvent(new Event('online'));document.querySelector('[data-action=check-manual-report-receipt]').click()");
+        await browser.waitFor(`(async()=>{const locks=await navigator.locks.query();return locks.held.some(l=>l.name.endsWith('${id}'));})()`);
+        await browser.waitFor('globalThis.__received');
+        await browser.waitFor(`(async()=>{const locks=await navigator.locks.query();return !locks.held.some(l=>l.name.endsWith('${id}'));})()`);
+      }finally{await browser.command('Target.closeTarget',{targetId});}
+      assert.deepEqual(receipts,['/api/workbench/reports/commands/'+id]);
+      assert.equal(posts,1);
+      assert.deepEqual(await browser.evaluate(copies),saved);
+      assert.equal(await browser.evaluate("document.querySelector('[data-action=submit-manual-report]').disabled"),true);
+      hold=false;
+      await reload(browser);
+      await browser.waitFor("document.querySelector('[data-action=new-after-pending]')?.disabled===false");
+      await browser.evaluate("window.dispatchEvent(new Event('online'));window.dispatchEvent(new Event('online'))");
+      await browser.waitFor("document.querySelector('[data-manual-report-result]')?.textContent.includes('报修已登记')");
+      assert.deepEqual(receipts,Array(2).fill('/api/workbench/reports/commands/'+id));
+      assert.equal(posts,1);
+      const after=object(await browser.evaluate(copies));
+      assert.deepEqual(after.operations,[]);assert.equal(Array.isArray(after.drafts)&&after.drafts.length,1);
+    }catch(failure){error=failure;console.log('PENDING_CHECK_DIAGNOSTIC',posts,receipts.length,await browser?.evaluate('({form:Boolean(document.querySelector("[data-manual-report-form]")),controls:[...document.querySelectorAll("[data-action]")].map(e=>[e.dataset.action,e.disabled]),ready:Boolean(globalThis.__ready)})').catch(()=>null));}
+    await closeBrowserTestResources([async()=>{await browser?.close();}],error);
+  },{workbenchManualReportsEnabled:true,workbenchManualReportDraftRecoveryEnabled:true,realWorkbenchAuthentication:true});
+});
+
+test('unsafe preparation and failed settlement keep the operator on the original intent until a known failure is released', {timeout:120000}, async()=>{
+  await withWeb01Fixture(async({origin,certificateSpki,browserCookies}:Fixture)=>{
+    let browser:Browser|undefined,error:unknown;
+    try{
+      browser=await launchSystemBrowser({url:origin+'/workbench/app/reports/new',width:900,height:900,cookies:browserCookies,certificateSpki});assert.ok(browser);
+      await browser.waitFor("document.querySelector('[data-manual-report-draft-status]')?.textContent.includes('草稿仅在当前浏览器')");
+      await type(browser,'报修人姓名','受控测试人员');await type(browser,'联系方式','合成分机1234');
+      await type(browser,'故障描述','打印机无法打印');await type(browser,'故障位置','合成区域');
+      await browser.waitFor("document.querySelector('[data-manual-report-draft-status]')?.textContent.includes('草稿已保存')");
+      await browser.evaluate(trace);
+      await browser.evaluate(`(()=>{
+        const original=IDBObjectStore.prototype.put;
+        IDBObjectStore.prototype.put=function(...args){
+          if(this.name==='operations')throw new DOMException('full','QuotaExceededError');
+          return original.apply(this,args);
+        };
+        document.querySelector('[data-action=submit-manual-report]').click();
+      })()`);
+      await browser.waitFor("document.querySelector('[data-toast-source=manual-report]')?.textContent.includes('本次没有提交')");
+      assert.equal(await browser.evaluate("globalThis.__t17Requests.filter(row=>row.method==='POST').length"),0);
+      assert.equal(await browser.evaluate("Boolean(document.querySelector('[data-action=new-after-pending]'))"),false);
+      assert.equal(await browser.evaluate("document.querySelector('[aria-label=报修人姓名]').value"),'受控测试人员');
+      await reload(browser);
+      await browser.waitFor("document.querySelector('[aria-label=报修人姓名]')?.value==='受控测试人员'&&document.querySelector('[data-action=submit-manual-report]')?.disabled===false");
+      // A controlled transport consumes the first attempt without sending it.
+      // Its failed receipt cannot release this copy while the store rejects deletes.
+      await browser.evaluate(`(()=>{
+        const original=fetch,remove=IDBObjectStore.prototype.delete;
+        globalThis.__preventRelease=true;globalThis.__attempts=[];
+        IDBObjectStore.prototype.delete=function(...args){
+          if(this.name==='operations'&&globalThis.__preventRelease)throw new DOMException('blocked','InvalidStateError');
+          return remove.apply(this,args);
+        };
+        globalThis.fetch=async(path,init)=>{
+          if(path==='/api/workbench/reports'&&init?.method==='POST'){
+            globalThis.__attempts.push(JSON.parse(init.body).client_command_id);
+            if(globalThis.__attempts.length===1)throw new TypeError('lost');
+          }
+          if(path==='/api/workbench/reports/commands/'+globalThis.__attempts[0])return Response.json({
+            state:'FAILED',client_command_id:globalThis.__attempts[0],error:{code:'P2_016_VERSION_CONFLICT',retryable:false}
+          });
+          return original(path,init);
+        };
+        document.querySelector('[data-action=submit-manual-report]').click();
+      })()`);
+      await browser.waitFor("document.querySelector('[data-action=new-after-pending]')?.disabled===false");
+      await browser.evaluate("document.querySelector('[data-action=check-manual-report-receipt]').click()");
+      await browser.waitFor("document.querySelector('[data-manual-report-draft-status]')?.textContent.includes('未能清理')");
+      assert.equal(await browser.evaluate("document.querySelector('[data-action=new-after-pending]').disabled"),true);
+      assert.equal(await browser.evaluate("document.querySelector('[data-action=submit-manual-report]').disabled"),true);
+      await browser.waitFor("(async()=>!(await navigator.locks.query()).held.some(l=>l.name.endsWith(globalThis.__attempts[0])))()");
+      await browser.evaluate("globalThis.__preventRelease=false;document.querySelector('[data-action=check-manual-report-receipt]').click()");
+      await browser.waitFor("!document.querySelector('[data-action=check-manual-report-receipt]')&&document.querySelector('[data-action=submit-manual-report]')?.disabled===false");
+      assert.equal(await browser.evaluate('globalThis.__attempts.length'),1);
+      assert.equal(await browser.evaluate("document.querySelector('[aria-label=报修人姓名]').value"),'受控测试人员');
+      await browser.evaluate("document.querySelector('[data-action=submit-manual-report]').click()");
+      await browser.waitFor("document.querySelector('[data-manual-report-result]')?.textContent.includes('报修已登记')");
+      assert.equal(await browser.evaluate('globalThis.__attempts.length===2&&new Set(globalThis.__attempts).size===2'),true);
+    }catch(failure){error=failure;}
+    await closeBrowserTestResources([async()=>{await browser?.close();}],error);
+  },{workbenchManualReportsEnabled:true,workbenchManualReportDraftRecoveryEnabled:true,realWorkbenchAuthentication:true});
+});
