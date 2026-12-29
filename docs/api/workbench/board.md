@@ -108,3 +108,9 @@ WBINT-T14启用时 Detail另含有界 `review_refs:[{id,status,row_version:strin
 
 
 卡11审查终检：看板/详情材料读取及详情规范路由等待结束后，最后一条只读 SQL 将当前有效人员、完整角色/处理组快照、既有真实 Cookie 会话谓词、当前 canonical READ 与来源有效性放在同一快照。退出/物理或空闲到期401，主体失效或失去全部员工角色返回 403 `P2_016_FORBIDDEN`，仍具员工准入的范围变化见上表，事项READ丢失404，规范对象/状态变更409；拒绝不携带旧卡片。来源撤销、保留期或当前判定在等待期间变化时，service为null，内部指纹不对外暴露。目录同样在最后一个只读权限证明通过后同步生成白名单；不重新认证或更新last_seen。来源与授权检查保持集合查询，不增加业务写入、回执或外部请求。
+
+### 可选的随单性别资料
+
+[报修人资料扩展](../../runbooks/human-workbench-runtime.md#081-报修人资料扩展与回退)使用原工单详情 `GET /api/workbench/items/ticket/{id}` 的可选查询参数 `include_reporter_sex=true`。仅允许单个 `true` 或 `false`。未请求、传 false 或资料功能关闭时，响应保留旧形状。查询参数不授予工单权限。读取前后均使用原工单 READ 及会话检查。列表、检索、复核、外发和已有命令回执不增加此字段。
+
+开启资料功能且显式请求时，顶层 `reporter_sex` 在旧结构或资料未知时为 null。已核实的值使用 `{value,source,captured_at}`，value 仅为 MALE 或 FEMALE。来源 REPORT_SNAPSHOT 表示受理时取得，LATER_LOOKUP 表示事后核实，HISTORICAL_EVIDENCE 表示经过核验的原历史依据。取得时间使用北京时间 YYYY-MM-DD HH:mm:ss，仅历史依据的时间缺失可为空。不使用迁移时刻替代取得时间。

@@ -407,3 +407,12 @@ H5 V2 的本地验证单独绑定本次源码／制品和原始输出，不把�
 3. 使用不同权限的合成账号核对分界共享、原窗口授权以及历史消息不可见时的隔离。版本回退只切换应用，保留已划分的主题，禁止直接清空团队记录。扩展的结构检查与 v4 回执检查分别记录。
 
 遇到 `TOPIC_DATABASE_MISMATCH` 核对实际库名，`TOPIC_PREREQUISITE_MISSING` 核对会话表和平台时钟。若命名空间已占用或列、默认值、约束异常，脚本报 `TOPIC_SCHEMA_DRIFT`，保留现场排查。锁等待上限 3 秒，单条语句上限 10 秒。失败时回滚事务，重新只读检查后再决定是否续作。
+
+## 081 报修人资料扩展与回退
+
+[ADR-0071](../../adr/0071_manual_report_directory_and_recovery.md) 对应 [#321](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/issues/321)。本扩展沿用 [067 资料表](../../database/migrations/067_ticket_reporter_profiles.sql) 和工单核心。按 [ADR-0066](../../adr/0066_workbench_read_indexes_and_yxx_scope_v4.md) 的 v4 固定清单独立登记为 `workbench_reporter/081_ticket_reporter_sex`，原 63 份 SQL 和原迁移台账不变。v4 通过不能代替 081 核验。执行入口及受校验 SQL 均在[迁移脚本](../../app/server/scripts/ticket-reporter-sex-migrate.mts)。
+
+1. 使用 PG18，先把全部 App、Worker 和重启入口升级到能同时识别 067 原有 18 列和 081 完整 21 列的兼容版。确认旧版读取和回执正常。两个角色按原有 `workbenchReporterProfilesEnabled` 配置检查结构。关闭时不读新资料，不启动资料 Worker。业务服务不安装 DDL。
+2. 仅对具名授权库操作，按现有方式安全注入 `PILOT_DATABASE_URL` 和 `WORKBENCH_EXPECTED_DATABASE`。在受验制品根目录执行 `node app/server/scripts/ticket-reporter-sex-migrate.mjs --check`。旧版返回 PENDING。错误库、067 校验和或结构异常、工单与原受理错配、同名对象占用、迁移标记缺失或不符均停止。检查失败仅记录安全错误码，不能通过手改台账放行。
+3. 完成备份及恢复演练，评估磁盘、WAL 和锁等待。经批准在停写窗口使用相同命令的 `--apply` 形式。脚本锁定工单和资料表，建立工单与原受理的联合唯一约束及资料外键，增加可空性别、来源与取得时间。结构、约束及带 SHA-256 的独立登记同事务提交。任何失败先查原因，再从只读检查开始，不盲目重发。首次成功为 APPLIED，再次检查或执行为 NOOP_ALREADY_APPLIED。
+4. 重启后复核两个角色就绪，比较原台账、旧回执和原单权限。旧单保持未知。本票只提供默认关闭的可信资料补空函数，各渠道需另按对应实施票接入身份核验。回退时停止新写入，必要时关闭资料开关并重启，继续运行兼容版，保留扩展、登记及已保存的值。不得降到仅接受 18 列的版本。实际数据恢复另需具名批准。

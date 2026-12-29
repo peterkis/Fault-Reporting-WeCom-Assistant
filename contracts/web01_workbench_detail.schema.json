@@ -14,6 +14,23 @@
     "item": {
       "$ref": "web01_workbench_card.schema.json"
     },
+    "reporter_sex": {
+      "oneOf": [
+        {"type":"null"},
+        {
+          "type":"object",
+          "additionalProperties":false,
+          "required":["value","source","captured_at"],
+          "properties":{
+            "value":{"enum":["MALE","FEMALE"]},
+            "source":{"enum":["REPORT_SNAPSHOT","LATER_LOOKUP","HISTORICAL_EVIDENCE"]},
+            "captured_at":{"oneOf":[{"type":"null"},{"$ref":"local_datetime.schema.json"}]}
+          },
+          "if":{"properties":{"captured_at":{"type":"null"}}},
+          "then":{"properties":{"source":{"const":"HISTORICAL_EVIDENCE"}}}
+        }
+      ]
+    },
     "description": {
       "type": [
         "string",

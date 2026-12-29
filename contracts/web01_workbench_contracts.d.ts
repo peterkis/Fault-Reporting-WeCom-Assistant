@@ -65,6 +65,7 @@ export interface WorkbenchRecord {
   read_material?:{source_ref:string;revision:string};
 }
 export interface WorkbenchDetail {
+  reporter_sex?: {value:'MALE'|'FEMALE';source:'REPORT_SNAPSHOT'|'LATER_LOOKUP'|'HISTORICAL_EVIDENCE';captured_at:string|null}|null;
   item: WorkbenchCard; description: string | null;
   /** First receipt/registration of the original report, when its source is readable. */
   reported_at?: string | null;

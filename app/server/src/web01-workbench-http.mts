@@ -47,7 +47,7 @@ export function createWeb01WorkbenchHttp(query: ReturnType<typeof createWeb01Wor
       json(response,200,await follow.save({authContext,kind,id,body}));return true;
     }
     if(request.method!=='GET')failP2016('NOT_FOUND',404);
-    const allowed=url.pathname==='/api/workbench/board'?['column','range','handled_from','handled_to','cursor','limit',...(workbenchFollowEnabled?['scope']:[])]:['cursor','limit'];
+    const allowed=url.pathname==='/api/workbench/board'?['column','range','handled_from','handled_to','cursor','limit',...(workbenchFollowEnabled?['scope']:[])]:['cursor','limit','include_reporter_sex'];
     if([...url.searchParams.keys()].some(k=>!allowed.includes(k))||allowed.some(k=>url.searchParams.getAll(k).length>1))failP2016();
     const cursor=url.searchParams.get('cursor'),limit=url.searchParams.get('limit');
     if(url.pathname==='/api/workbench/board'){
@@ -57,6 +57,8 @@ export function createWeb01WorkbenchHttp(query: ReturnType<typeof createWeb01Wor
     }
     const match=/^\/api\/workbench\/items\/(ticket|review|intake)\/([0-9a-f-]{36})$/iu.exec(url.pathname);
     if(!match||!match[1])failP2016('NOT_FOUND',404);
-    json(response,200,await query.detail({authContext,kind:match[1],id:match[2],cursor,limit}));return true;
+    const sex=url.searchParams.get('include_reporter_sex');
+    if(sex!==null&&(match[1]!=='ticket'||!['true','false'].includes(sex)))failP2016();
+    json(response,200,await query.detail({authContext,kind:match[1],id:match[2],cursor,limit,...(sex==='true'?{includeReporterSex:true}:{})}));return true;
   };
 }

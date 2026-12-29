@@ -1,3 +1,4 @@
+import {readTicketReporterSex} from './ticket-reporter-sex.mjs';
 import {readBeforeTransient} from './platform/transient-storage-failure.mjs';
 import type {WorkbenchSessionPredicate,createWeComWorkbenchAuthentication} from './p2-016-workbench-wecom-auth.mjs';
 import {WorkbenchError,WORKBENCH_ERROR_CODES} from './p2-006-workbench-query.mjs';
@@ -1022,7 +1023,7 @@ export function createWeb01WorkbenchQuery({pool,query,sourceGroups=null,workbenc
         principal:authorized.values[1],scope:scopeKey,column,range:mode,from:window.from,...(custom?{until:window.until}:{}),at:last.order_at,order_group:last.order_group,kind:last.key_kind,id:last.key_id}):null});
     }
   }
-  async function detail({authContext,kind,id,cursor,limit}:{authContext:unknown;kind:string;id:unknown;cursor:unknown;limit:unknown}):Promise<WorkbenchDetail>{
+  async function detail({authContext,kind,id,cursor,limit,includeReporterSex=false}:{includeReporterSex?:boolean;authContext:unknown;kind:string;id:unknown;cursor:unknown;limit:unknown}):Promise<WorkbenchDetail>{
     let original:ItemIdentity|undefined;
     async function finalRouteCheck(){
       const current=await authorizedIdentity(authContext,kind,id);
@@ -1104,6 +1105,8 @@ export function createWeb01WorkbenchQuery({pool,query,sourceGroups=null,workbenc
         ORDER BY s.input_revision LIMIT 1`:`SELECT to_char(CASE WHEN i.source_provider='STAFF_MANUAL_REPORT' THEN i.created_at ELSE m.received_at END,'YYYY-MM-DD HH24:MI:SS') AS at
         FROM intake.service_intake i LEFT JOIN channel.message_inbox m ON m.id=i.primary_message_id AND m.retention_until>${FINAL_LOCAL_SQL}
         WHERE i.id=$1::uuid AND i.retention_until>${FINAL_LOCAL_SQL}`;
+      const sex=includeReporterSex&&reporterProfilesEnabled&&kind==='ticket'&&selected.kind==='ticket'
+        ?{reporter_sex:await readTicketReporterSex(pool,selected.id,selected.intake_id)}:{};
       const detailSource:NonNullable<WorkbenchReadAccess['detailSource']>={
         // JSON preserves the record column order of the original detail response.
         sql:recordsSql+` SELECT json_build_object('description',(SELECT summary FROM retained_intake),
@@ -1124,7 +1127,7 @@ export function createWeb01WorkbenchQuery({pool,query,sourceGroups=null,workbenc
           ...(material_source_ref&&material_revision?{read_material:{source_ref:material_source_ref,revision:material_revision}}:{})};
       });
       const last=items.at(-1);
-      return publicP2016({item:projected,description,reported_at,records:items,
+      return publicP2016({item:projected,...sex,description,reported_at,records:items,
         next_cursor:records.length>n&&last?cursorP2016({kind,id:uuidP2016(id),at:last.at,record_id:last.id}):null,
         responsibility:{ticket_assignee_name:selected.assignee_name,conversation_assignees:[...new Set(names)]},...(reviewRefs?{review_refs:reviewRefs}:{}),
         ...(selected.kind!==kind||selected.id!==id?{requested_item:{kind:kind as WorkbenchCard['kind'],id:uuidP2016(id)}}:{})});

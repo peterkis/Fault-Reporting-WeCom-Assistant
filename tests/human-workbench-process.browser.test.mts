@@ -1,3 +1,5 @@
+import {migrateTicketReporterSex} from '../app/server/scripts/ticket-reporter-sex-migrate.mjs';
+import {fillTicketReporterSex} from '../app/server/src/ticket-reporter-sex.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
@@ -114,6 +116,39 @@ test('compiled receive-only Bot admits a new visible sender and group, deduplica
     }catch(diagnosticError){failures.push(diagnosticError);}
    }finally{try{assert.equal((await controller.stop()).process_count,0);}catch(cleanupError){failures.push(cleanupError);}}
    if(failures.length)throw failures.length===1?failures[0]:new AggregateError(failures,'HUMAN_WORKBENCH_RECEIVE_ONLY_FAILURE');
+   // Reuse the exact pre-upgrade Tickets and the same compiled App/Worker configuration.
+   // Neither role is allowed to install DDL at startup.
+   const migration={databaseUrl,expectedDatabase:new URL(databaseUrl).pathname.slice(1)};
+   assert.equal((await migrateTicketReporterSex(migration)).status,'PENDING');
+   assert.equal((await migrateTicketReporterSex({...migration,mode:'apply'})).status,'APPLIED');
+   const row=(await pool.query<{ticket_id:string;source_intake_id:string;reporter_identity_hash:string}>(
+    'SELECT ticket_id,source_intake_id,reporter_identity_hash FROM intake.ticket_reporter_profile ORDER BY ticket_id LIMIT 1')).rows[0];
+   assert.ok(row);
+   const sample={ticketId:row.ticket_id,intakeId:row.source_intake_id,identityHash:row.reporter_identity_hash,
+    value:'MALE' as const,source:'HISTORICAL_EVIDENCE' as const,capturedEpochMs:null};
+   assert.equal(await fillTicketReporterSex(pool,sample,true),'FILLED');
+   for(const active of [true,false]){
+    f.settings.workbenchReporterProfilesEnabled=active;f.save();await rm(f.settings.notificationBindingsFile);
+    const upgraded=await workbenchMain(['--start'],{env:f.env,roleScriptUrl:new URL('./helpers/human-workbench-boundaries-role.mjs',import.meta.url)});
+    assert.ok(upgraded);
+    try{
+     assert.equal(upgraded.process_count,3);
+     assert.equal(object(object(upgraded.readiness).checks).ticket_reporter_profiles_schema,active?true:undefined);
+     const staff=client('http://127.0.0.1:'+f.settings.listenPort,f.settings.publicOrigin);
+     const login=await staff.get('/workbench/login');assert.equal(login.status,302);assert.ok(login.headers.location);
+     const state=new URL(login.headers.location).searchParams.get('state');
+     assert.equal((await staff.get('/workbench/callback?code=staff&state='+state)).status,303);
+     const path:string='/api/workbench/items/ticket/'+row.ticket_id;
+     const legacy=await staff.get(path);
+     assert.equal(legacy.status,200);
+     assert.equal(Object.hasOwn(legacy.body,'reporter_sex'),false);
+     assert.equal((await staff.get(path+'?include_reporter_sex=bad')).status,400);
+     const current=await staff.get(path+'?include_reporter_sex=true');
+     assert.equal(current.status,200);
+     assert.deepEqual(current.body.reporter_sex,active?{value:'MALE',source:'HISTORICAL_EVIDENCE',captured_at:null}:undefined);
+    }finally{assert.equal((await upgraded.stop()).process_count,0);}
+   }
+   assert.equal((await pool.query("SELECT 1 FROM intake.ticket_reporter_profile WHERE ticket_id=$1 AND reporter_sex='MALE' AND sex_captured_epoch_ms IS NULL",[row.ticket_id])).rowCount,1);
    assert.equal((await pool.query<{n:number}>("SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname=current_database() AND application_name IN ('p2_g1_app','p2_g1_worker','p2_g1_gateway')")).rows[0]?.n,0);
   }});
   await assertNoP2016Residual({databaseUrl:process.env.PILOT_DATABASE_URL});

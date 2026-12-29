@@ -1,3 +1,5 @@
+import {fillTicketReporterSex,reporterProfileVersion} from '../app/server/src/ticket-reporter-sex.mjs';
+import {migrateTicketReporterSex} from '../app/server/scripts/ticket-reporter-sex-migrate.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
@@ -68,6 +70,92 @@ test('067 checks the exact database and rejects unreceipted or damaged schema',a
  });
 });
 
+test('081 upgrades only a valid 067, checks the exact extension and retains authorized evidence across write rollback',async()=>{
+ await installed(async f=>{
+  const ticket=f.tickets[0],other=f.tickets[1],principal=f.principals[0];assert.ok(ticket&&other&&principal);
+  const query=createP2016TicketQuery({pool:f.pool,enabled:true,workbenchReporterProfilesEnabled:true});
+  const cards=createWeb01WorkbenchQuery({pool:f.pool,query,reporterProfilesEnabled:true});
+  const id=ticket.ticket.id,authContext={principal_id:principal.id};
+  const detail={authContext,kind:'ticket',id,cursor:null,limit:10};
+  const options={databaseUrl:f.databaseUrl,expectedDatabase:f.databaseName};
+  const apply={...options,mode:'apply' as const};
+  await worker(f.pool,{resolve:async()=>({status:'DEFERRED',snapshot:{}})}).runOnce();
+  const old=await cards.detail(detail);
+  assert.equal(Object.hasOwn(old,'reporter_sex'),false);
+  assert.equal((await cards.detail({...detail,includeReporterSex:true})).reporter_sex,null);
+  const ledger=async()=> (await f.pool.query('SELECT m::text FROM platform.schema_migration m ORDER BY migration_id')).rows;
+  const before=await ledger();
+  assert.equal(await reporterProfileVersion(f.pool),'067');
+  await assert.rejects(migrateTicketReporterSex({...apply,expectedDatabase:'wrong'}),/DATABASE_MISMATCH/u);
+  assert.equal((await migrateTicketReporterSex(options)).status,'PENDING');
+  assert.equal(await reporterProfileVersion(f.pool),'067');
+  const first=await Promise.all([migrateTicketReporterSex(apply),migrateTicketReporterSex(apply)]);
+  assert.deepEqual(first.map(m=>m.status).sort(),['APPLIED','NOOP_ALREADY_APPLIED']);
+  assert.equal((await migrateTicketReporterSex(options)).status,'NOOP_ALREADY_APPLIED');
+  assert.equal((await migrateTicketReporterProfiles(options)).status,'NOOP_ALREADY_APPLIED');
+  assert.equal(await reporterProfileVersion(f.pool),'081');
+  assert.deepEqual(await ledger(),before);
+  assert.equal((await cards.detail({...detail,includeReporterSex:true})).reporter_sex,null);
+  const profile=(await f.pool.query<{reporter_identity_hash:string}>(
+    'SELECT reporter_identity_hash FROM intake.ticket_reporter_profile WHERE ticket_id=$1',[id])).rows[0];assert.ok(profile);
+  const input={ticketId:id,intakeId:ticket.intake.intakeId,identityHash:profile.reporter_identity_hash,
+    value:'FEMALE' as const,source:'REPORT_SNAPSHOT' as const,capturedEpochMs:String(Date.UTC(2026,1,1))};
+  assert.equal(await fillTicketReporterSex(f.pool,input),'DISABLED');
+  assert.equal(await fillTicketReporterSex(f.pool,{...input,intakeId:other.intake.intakeId},true),'UNCHANGED');
+  assert.equal(await fillTicketReporterSex(f.pool,{...input,identityHash:'inexact'},true),'UNCHANGED');
+  await assert.rejects(fillTicketReporterSex(f.pool,{...input,capturedEpochMs:null},true),{code:'23514'});
+  await assert.rejects(f.pool.query("UPDATE intake.ticket_reporter_profile SET reporter_sex='MALE' WHERE ticket_id=$1",[id]),{code:'23514'});
+  assert.equal(await fillTicketReporterSex(f.pool,input,true),'FILLED');
+  assert.equal(await fillTicketReporterSex(f.pool,{...input,value:'MALE'},true),'UNCHANGED');
+  assert.equal(await fillTicketReporterSex(f.pool,{...input,value:'MALE'},false),'DISABLED');
+  const sex={value:'FEMALE',source:'REPORT_SNAPSHOT',captured_at:'2026-02-01 08:00:00'};
+  assert.deepEqual((await cards.detail({...detail,includeReporterSex:true})).reporter_sex,sex);
+  assert.deepEqual((await cards.detail(detail)).item.reporter_profile,old.item.reporter_profile);
+  assert.equal(Object.hasOwn(await cards.detail(detail),'reporter_sex'),false);
+  const disabled=createWeb01WorkbenchQuery({pool:f.pool,query,reporterProfilesEnabled:false});
+  assert.equal(Object.hasOwn(await disabled.detail({...detail,includeReporterSex:true}),'reporter_sex'),false);
+
+  const db=await f.pool.connect();
+  try{
+   await db.query('BEGIN');
+   await db.query('DELETE FROM intake.ticket_reporter_profile WHERE ticket_id=$1',[other.ticket.id]);
+   await assert.rejects(db.query(`INSERT INTO intake.ticket_reporter_profile
+    (ticket_id,source_intake_id,source_provider,source_channel,source_label,source_bot_id,reporter_identity_hash,state,created_epoch_ms,updated_epoch_ms)
+    SELECT $2,source_intake_id,source_provider,source_channel,source_label,source_bot_id,reporter_identity_hash,'UNAVAILABLE',created_epoch_ms,updated_epoch_ms
+    FROM intake.ticket_reporter_profile WHERE ticket_id=$1`,[id,other.ticket.id]),{code:'23503',constraint:'ticket_reporter_profile_origin'});
+   await db.query('ROLLBACK');
+   for(const change of [
+    'ALTER TABLE intake.ticket_reporter_profile DROP COLUMN sex_source',
+    'ALTER TABLE intake.ticket_reporter_profile ADD extra text',
+    'ALTER TABLE intake.ticket_reporter_profile DROP CONSTRAINT ticket_reporter_profile_origin',
+    'ALTER TABLE intake.ticket_reporter_profile DROP CONSTRAINT ticket_reporter_profile_sex, ADD CONSTRAINT ticket_reporter_profile_sex CHECK (true)',
+    'ALTER TABLE intake.ticket_reporter_profile DROP CONSTRAINT ticket_reporter_profile_material',
+    'DELETE FROM workbench_reporter.schema_migration',
+    "UPDATE workbench_reporter.schema_migration SET checksum_sha256=repeat('0',64)",
+    "DELETE FROM platform.schema_migration WHERE migration_id='067_ticket_reporter_profiles'",
+   ]){
+    await db.query('BEGIN');await db.query(change);
+    assert.equal(await ticketReporterProfilesSchemaReady(db),false,change);
+    await db.query('ROLLBACK');
+   }
+  }finally{db.release(true);}
+  assert.equal(await ticketReporterProfilesSchemaReady(f.pool),true);
+  // Revocation while waiting for the new material must still win at the original final READ.
+  let revoked=false;
+  const delayed:PostgresTransaction={async query<R extends PostgresQueryRow=Record<string,unknown>>(sql:string,values?:unknown[]){
+   const result=await f.pool.query<R>(sql,values);
+   if(sql.includes('SELECT p.reporter_sex AS value')){
+    await f.pool.query('UPDATE pilot_ticket.pilot_principal SET is_active=false WHERE id=$1',[principal.id]);revoked=true;
+   }
+   return result;
+  }};
+  await assert.rejects(createWeb01WorkbenchQuery({pool:delayed,query,reporterProfilesEnabled:true})
+    .detail({...detail,includeReporterSex:true}),/FORBIDDEN/u);
+  assert.equal(revoked,true);
+  await assert.rejects(cards.detail({...detail,includeReporterSex:true}),/FORBIDDEN/u);
+ });
+});
+
 test('deferred Bot details recover after restart and remain authorized years after source expiry and Ticket closure',async()=>{
  await installed(async f=>{
   const ticket=f.tickets[0],principal=f.principals[0];assert.ok(ticket&&principal);const id=ticket.ticket.id;
@@ -103,6 +191,14 @@ test('manual Ticket name, department and source persist without retaining contac
   const command={schema_version:1,client_command_id:randomUUID(),source:'PHONE',description:'合成电话故障',location:{text:null,unknown:true},reporter:{verification:'UNVERIFIED',name:'永久合成报修人',contact:'合成内线不可复制',department:'永久合成科室'}};
   const admitted=await fetch(f.origin+'/api/workbench/reports',{method:'POST',headers:{cookie,origin:f.origin,'content-type':'application/json','idempotency-key':command.client_command_id,'x-csrf-token':bootstrap.csrf_token},body:JSON.stringify(command)});
   assert.equal(admitted.status,202);await admitted.arrayBuffer();
+  const receipt=async()=> (await f.pool.query('SELECT r::text FROM pilot_ticket.ticket_command_receipt r WHERE client_command_id=$1',[command.client_command_id])).rows;
+  const published=await receipt();assert.equal(published.length,1);
+  const original=await fetch(f.origin+'/api/workbench/reports/commands/'+command.client_command_id,{headers:{cookie}});
+  assert.equal(original.status,200);const originalBytes=await original.text();
+  assert.equal((await migrateTicketReporterSex({databaseUrl:f.databaseUrl,expectedDatabase:f.databaseName,mode:'apply'})).status,'APPLIED');
+  const replay=await fetch(f.origin+'/api/workbench/reports/commands/'+command.client_command_id,{headers:{cookie}});
+  assert.equal(replay.status,200);assert.equal(await replay.text(),originalBytes);
+  assert.deepEqual(await receipt(),published);
   const ticket=(await f.pool.query<{id:string}>("SELECT t.id::text FROM pilot_ticket.ticket t JOIN intake.service_intake i ON i.id=t.source_intake_id WHERE i.source_provider='STAFF_MANUAL_REPORT'")).rows[0];assert.ok(ticket);
   let calls=0;const run=worker(f.pool,{resolve:async()=>{calls++;return {status:'DEFERRED',snapshot:{}};}});
   await run.runOnce();assert.equal(calls,0);
@@ -110,7 +206,7 @@ test('manual Ticket name, department and source persist without retaining contac
   const retained=(await readTicketReporterProfiles(f.pool,[ticket.id])).get(ticket.id);assert.ok(retained);
   assert.equal(retained.name,'永久合成报修人（身份未核实）');assert.equal(retained.department,'永久合成科室');assert.equal(retained.source_channel,'MANUAL');assert.equal(retained.source_label,'电话代录');
   assert.equal(JSON.stringify((await f.pool.query('SELECT * FROM intake.ticket_reporter_profile WHERE ticket_id=$1',[ticket.id])).rows).includes('合成内线不可复制'),false);
- },{workbenchManualReportsEnabled:true});
+ },{workbenchManualReportsEnabled:true,workbenchDraftRecoveryEnabled:true});
 });
 
 test('retained profile reads recheck current READ after the database wait, including an empty profile',async()=>{

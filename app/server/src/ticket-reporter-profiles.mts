@@ -1,3 +1,4 @@
+import {reporterProfileVersion} from './ticket-reporter-sex.mjs';
 import {randomUUID} from 'node:crypto';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {ReporterDirectoryPort} from '../../../contracts/p2_015_contracts.js';
@@ -15,17 +16,8 @@ export interface TicketReporterProfile {
  name:string|null;department:string|null;source:'REPORT_SNAPSHOT'|'LATER_LOOKUP'|null;
  captured_at:string|null;state:'PENDING'|'PARTIAL'|'RESOLVED'|'UNAVAILABLE';
 }
-const columns={ticket_id:'uuid',source_intake_id:'uuid',source_provider:'text',source_channel:'text',source_label:'text',source_bot_id:'text',reporter_identity_hash:'text',state:'text',reporter_name:'text',reporter_department:'text',profile_source:'text',captured_epoch_ms:'bigint',attempts:'integer',next_attempt_epoch_ms:'bigint',lease_token:'uuid',lease_until_epoch_ms:'bigint',created_epoch_ms:'bigint',updated_epoch_ms:'bigint'};
 export async function ticketReporterProfilesSchemaReady(tx:PostgresTransaction):Promise<boolean>{
- try{return (await tx.query<{ok:boolean}>(`SELECT
-  EXISTS(SELECT 1 FROM platform.schema_migration WHERE migration_id='067_ticket_reporter_profiles')
-  AND (SELECT count(*) FROM pg_attribute WHERE attrelid=to_regclass('intake.ticket_reporter_profile') AND attnum>0 AND NOT attisdropped)=18
-  AND NOT EXISTS(SELECT 1 FROM jsonb_each_text($1::jsonb) shape WHERE NOT EXISTS(
-    SELECT 1 FROM pg_attribute a WHERE a.attrelid=to_regclass('intake.ticket_reporter_profile') AND a.attname=shape.key AND NOT a.attisdropped AND format_type(a.atttypid,a.atttypmod)=shape.value))
-  AND (SELECT count(*) FROM pg_constraint WHERE conrelid=to_regclass('intake.ticket_reporter_profile') AND conname IN ('ticket_reporter_profile_pkey','ticket_reporter_profile_material','ticket_reporter_profile_state','ticket_reporter_profile_lease','ticket_reporter_profile_source_kind'))=5
-  AND (SELECT count(*) FROM pg_constraint WHERE conrelid=to_regclass('intake.ticket_reporter_profile') AND contype='f' AND confdeltype='r')=2
-  AND EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid=to_regclass('intake.ticket_reporter_profile') AND tgname='ticket_reporter_profile_source_immutable' AND tgenabled='O')
-  AND to_regclass('intake.ticket_reporter_profile_due') IS NOT NULL AS ok`,[JSON.stringify(columns)])).rows[0]?.ok===true;}catch{return false;}
+ try{return await reporterProfileVersion(tx)!==null;}catch{return false;}
 }
 
 /** Caller has authorized these Tickets; its normal post-projection READ check still applies. */
