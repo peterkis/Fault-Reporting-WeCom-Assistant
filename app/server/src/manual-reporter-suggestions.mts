@@ -144,21 +144,23 @@ async function readPage(pool:PostgresTransaction,scope:string,grant:Grant,input:
   return result.rows[0];
 }
 
-// One bounded final statement checks the actual emitted rows and the current
-// actor under the same snapshot after the main read has finished waiting.
+// Recheck the actor, version and every emitted row in one statement. The scalar
+// lookup has one exact membership PK; a missing match must fail the whole page.
+// A nested NOT EXISTS can become an anti-join over the *entire* directory when
+// statistics lag behind a newly published snapshot.
 async function recheck(pool:PostgresTransaction,scope:string,actor:string,version:string|null,rows:Row[],guard:Guard) {
   const session=guard(5);
   const result=await pool.query<{same:boolean}>(`SELECT
      (SELECT snapshot_version FROM directory.current_snapshot WHERE source_scope=$1) IS NOT DISTINCT FROM $3::text
      AND NOT EXISTS (
        SELECT 1 FROM jsonb_to_recordset($4::jsonb) AS shown(person text,employee text,department text,name text,label text)
-       WHERE NOT EXISTS (
-         SELECT 1 FROM directory.membership_current r
+       WHERE (
+         SELECT true FROM directory.membership_current r
          JOIN directory.member_current m USING(source_scope,snapshot_version,provider_user_id)
          JOIN directory.department_current d USING(source_scope,snapshot_version,provider_department_id)
-         WHERE r.source_scope=$1 AND r.snapshot_version=$3 AND m.account_status IN ('ACTIVE','UNKNOWN')
-           AND m.provider_user_id=shown.person AND m.employee_id=shown.employee AND d.provider_department_id=shown.department
-           AND m.nickname=shown.name AND d.name=shown.label))
+         WHERE r.source_scope=$1 AND r.provider_user_id=shown.person AND r.provider_department_id=shown.department
+           AND r.snapshot_version=$3 AND m.account_status IN ('ACTIVE','UNKNOWN')
+           AND m.employee_id=shown.employee AND m.nickname=shown.name AND d.name=shown.label) IS NOT TRUE)
      AS same FROM (${actorSql(session)}) actor`,[scope,actor,version,JSON.stringify(rows),...session.values]);
   if(!result.rows[0])failP2016('FORBIDDEN',403);
   return result.rows[0].same;

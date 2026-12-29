@@ -117,6 +117,21 @@ test('MRD-07 authorized name and department pages are small, revocable and bound
    await replace(4);
    delayed=async()=>{await pool.query("DELETE FROM pilot_ticket.pilot_team_member WHERE principal_id=$1",[actor]);};
    await assert.rejects(lookup({q:'张'}),{status:403});
+
+   // A new publication can be large before the planner sees fresh statistics.
+   // The bounded final check must still reject a relationship removed mid-read.
+   await pool.query(`INSERT INTO directory.member_current(source_scope,snapshot_version,provider_user_id,employee_id,nickname,fetched_at)
+     SELECT $1,$2,'bulk-'||i,'emp-'||i,'陈同名',platform.local_now() FROM generate_series(1,4273) i`,[scope,version]);
+   await pool.query(`INSERT INTO directory.membership_current(source_scope,snapshot_version,provider_user_id,provider_department_id)
+     SELECT $1,$2,'bulk-'||i,'a' FROM generate_series(1,4273) i`,[scope,version]);
+   const beforeBulk=reads;
+   const bulk=await lookup({q:'陈'},admin.id);
+   assert.equal(reads-beforeBulk,2);
+   assert.equal(distinct(bulk).size,10);
+   assert.ok(bulk.groups.flatMap(g=>g.people).every(p=>p.ambiguous));
+   assert.ok(bulk.next_cursor);
+   delayed=async()=>{await pool.query("DELETE FROM directory.membership_current WHERE source_scope=$1 AND provider_user_id='bulk-1'",[scope]);};
+   await assert.rejects(lookup({q:'陈'},admin.id),{status:409});
   },{workbenchManualReportsEnabled:true});
  }finally{await rm(tmp,{recursive:true,force:true});}
 });
