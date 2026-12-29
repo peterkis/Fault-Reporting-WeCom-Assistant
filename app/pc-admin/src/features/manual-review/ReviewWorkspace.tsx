@@ -35,13 +35,19 @@ const fields:Record<string,string>={selected_service_code:'服务',symptom_codes
 type State='idle'|'submitting'|'checking'|'unknown'|'succeeded'|'conflict'|'denied';
 const sameItem=(a:CanonicalItem,b:CanonicalItem)=>a.kind===b.kind&&a.id===b.id;
 function Evidence({view,principal}:{view:ReviewView;principal:Principal}){
-  const e=view.evidence;
+  const {evidence:e,manual_report:report,manual_contact:contact}=view;
   return <>
-    {view.manual_report?<section data-review-manual-report aria-label="本次代录事实"><h4>{view.manual_report.source==='PHONE'?'电话代录':'现场代录'}</h4>
-      <p>{view.manual_report.identity_source==='VERIFIED_DIRECTORY_SELECTION'?'报修人资料已核实。':'报修人资料由人工填写。请按联系方式核实。系统不会自动通知此联系人。'}</p>
-      <dl><div><dt>报修人</dt><dd>{view.manual_report.reporter.name}</dd></div>{view.manual_report.reporter.verification==='UNVERIFIED'?<div><dt>联系方式</dt><dd>{view.manual_report.reporter.contact}</dd></div>:null}
-        <div><dt>科室</dt><dd>{view.manual_report.reporter.verification==='VERIFIED'?view.manual_report.reporter.departments.join('、')||'未提供':view.manual_report.reporter.department??'未填写'}</dd></div><div><dt>位置</dt><dd>{view.manual_report.location.unknown?'位置暂不清楚':view.manual_report.location.text}</dd></div></dl>
-      <p>代录人：{view.manual_report.actor_principal_id===principal.principal_id?principal.display_name:'其他工作人员'}</p>
+    {report?<section data-review-manual-report aria-label="本次代录事实"><h4>{report.source==='PHONE'?'电话代录':'现场代录'}</h4>
+      <p>{report.identity_source==='VERIFIED_DIRECTORY_SELECTION'?'报修人资料已核实。':'报修人资料由人工填写。请按联系方式核实。系统不会自动通知此联系人。'}</p>
+      <dl>
+        <div><dt>报修人</dt><dd>{report.reporter.name}</dd></div>
+        {report.reporter.verification==='UNVERIFIED'?<div><dt>联系方式</dt><dd>{report.reporter.contact}</dd></div>:null}
+        <div><dt>{contact?'原登记科室':'科室'}</dt><dd>{report.reporter.verification==='VERIFIED'?report.reporter.departments.join('、')||'未提供':report.reporter.department??'未填写'}</dd></div>
+        {contact?<><div><dt>本次科室</dt><dd>{contact.report_department??'未填写'}</dd></div>
+          <div><dt>本次回拨</dt><dd>{contact.contact} <small>{contact.contact_edited?'已手改':contact.contact_source==='DIRECTORY'?'目录回填':'人工填写'}</small></dd></div></>:null}
+        <div><dt>位置</dt><dd>{report.location.unknown?'位置暂不清楚':report.location.text}</dd></div>
+      </dl>
+      <p>代录人：{contact?.actor_display_name??(report.actor_principal_id===principal.principal_id?principal.display_name:'其他工作人员')}</p>
     </section>:null}
     {!['UNKNOWN','NONE','LOW'].includes(e.risk)?<p role="alert">报修内容有风险提示。请先核实，再处理。</p>:null}
     <section data-review-original aria-label="原判断"><WorkbenchDisclosure title={<>查看系统核对提示</>}><p>{e.missing.length?'信息尚不完整。请核对原始报修内容。':'请人工核对原始报修内容。系统建议不能代替您的判断。'}</p>{e.missing.some(field=>fields[field])?<p>需要核对：{e.missing.flatMap(field=>fields[field]?[fields[field]]:[]).join('、')}。</p>:null}{e.conflicts.length?<p>部分信息不一致。请联系报修人核实。</p>:null}</WorkbenchDisclosure></section>

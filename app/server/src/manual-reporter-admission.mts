@@ -1,4 +1,5 @@
 import type {DirectoryManualReportCommand,ManualReporterAdmissionEnvelope,SavedReporterChoice} from '../../../contracts/workbench_reporter_candidates_contracts.js';
+import type {ManualReviewContact} from '../../../contracts/p2_016_contracts.js';
 import type {PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {DirectorySelectionService,DirectoryObservation} from './manual-reporter-selection.mjs';
 import type {Guard} from './manual-reporter-suggestions.mjs';
@@ -69,6 +70,36 @@ export async function saveManualContact(tx:PostgresTransaction,intakeId:string,a
       contact,source,edited,details.sex,checked]);
 }
 
+// Review and conversion must agree about the original person and department.
+// The current directory and the admission proof's short lifetime are not a
+// source of historical details. Never serialize this private join as a row.
+const originalManualContact=`i.source_provider='STAFF_MANUAL_REPORT' AND i.source_channel='MANUAL'
+      AND i.manual_actor_principal_id=c.actor_principal_id AND i.manual_reporter_verification->'schema_version'='2'::jsonb
+      AND i.manual_reporter_verification->'proof'->'scope'->>'scopeHash'=c.owner_hash
+      AND i.manual_reporter_verification->'selection'->>'candidate_ref'=c.selection_ref
+      AND i.manual_report_snapshot->'reporter'->'departments'->>0=c.directory_department
+      AND i.manual_report_snapshot->'reporter'->>'name'=i.manual_reporter_verification->'proof'->'profile_at_report'->>'display_name'`;
+
+// Pre-045 hand entry has no verification column. Older intakes also need
+// neither the private contact table nor a currently enabled directory.
+export async function hasDirectoryAdmission(tx:PostgresTransaction,intakeId:string){
+  return (await tx.query(`SELECT 1 FROM intake.service_intake i WHERE i.id=$1
+    AND to_jsonb(i)->'manual_reporter_verification'->'schema_version'='2'::jsonb`,[intakeId])).rowCount===1;
+}
+
+/** Caller checks current Review READ and rechecks the route before returning. */
+export async function readManualReviewContact(tx:PostgresTransaction,intakeId:string,journeyId:string):Promise<ManualReviewContact>{
+  const row=(await tx.query<ManualReviewContact>(`SELECT p.display_name AS actor_display_name,
+      c.report_department,c.contact,c.contact_source,c.contact_edited
+    FROM workbench_reporter.manual_report_contact c JOIN intake.service_intake i ON i.id=c.intake_id
+    JOIN intake.contact_journey j ON j.origin_intake_id=i.id AND j.reporter_identity_hash=c.owner_hash
+    JOIN pilot_ticket.pilot_principal p ON p.id=c.actor_principal_id
+    WHERE i.id=$1 AND j.id=$2 AND ${originalManualContact}
+      AND LEAST(i.retention_until_epoch_ms,j.retention_until_epoch_ms)>platform.physical_epoch_ms()`,[intakeId,journeyId])).rows[0];
+  if(!row)failP2016('NOT_FOUND',404);
+  return row;
+}
+
 /** Only the exact ticket created from this original manual intake may inherit
  * the contact snapshot. A review that later creates the ticket uses this too. */
 export async function saveManualTicketProfile(tx:PostgresTransaction,intakeId:string,ticketId:string){
@@ -85,11 +116,7 @@ export async function saveManualTicketProfile(tx:PostgresTransaction,intakeId:st
     FROM workbench_reporter.manual_report_contact c JOIN intake.service_intake i ON i.id=c.intake_id
     JOIN pilot_ticket.ticket t ON t.source_intake_id=i.id JOIN intake.contact_journey j
       ON j.origin_intake_id=i.id AND j.linked_ticket_id=t.id AND j.reporter_identity_hash=c.owner_hash
-    CROSS JOIN clock WHERE i.id=$1 AND t.id=$2 AND i.source_provider='STAFF_MANUAL_REPORT' AND i.source_channel='MANUAL'
-      AND i.manual_actor_principal_id=c.actor_principal_id AND i.manual_reporter_verification->'schema_version'='2'::jsonb
-      AND i.manual_reporter_verification->'proof'->'scope'->>'scopeHash'=c.owner_hash
-      AND i.manual_reporter_verification->'selection'->>'candidate_ref'=c.selection_ref
-      AND i.manual_report_snapshot->'reporter'->'departments'->>0=c.directory_department`,[intakeId,ticketId]);
+    CROSS JOIN clock WHERE i.id=$1 AND t.id=$2 AND ${originalManualContact}`,[intakeId,ticketId]);
   if(result.rowCount!==1)failP2016('ACTION_FAILED',503);
 }
 

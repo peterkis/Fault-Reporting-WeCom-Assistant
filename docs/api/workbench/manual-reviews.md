@@ -20,6 +20,19 @@ MARK_OUT_OF_SCOPE 的统一关闭原因、通知与恢复扩展见[统一关闭�
 
 Journey/Leg/Decision 的精确字段分别见 [Journey schema](../../../contracts/p2_015_contact_journey.schema.json)、[Leg schema](../../../contracts/p2_015_channel_leg.schema.json)、[Decision schema](../../../contracts/p2_015_deterministic_decision.schema.json)，HTTP facade 会裁剪字段；这些类型不是“任意表记录都可返回”的承诺。
 
+### 核实代录的复核资料
+
+对于使用目录选人受理的第 2 版代录，`GET /api/manual-reviews/{reviewId}` 沿用当前工作台会话、复核对象权限和原受理与旅程的材料保留期。仅在原受理人、报修人归属、科室及选择依据相符时，详情在 `manual_report` 之外返回 `manual_contact`。原报修人的姓名与原登记科室来自 `manual_report.reporter`。代录人按原受理的工作人员记录显示姓名。
+
+| 字段 | 含义 |
+| --- | --- |
+| `actor_display_name` | 代录工作人员的显示名 |
+| `report_department` | 本次填写的科室，未填为 `null` |
+| `contact` | 本次约定的回拨资料，手改后只显示修改值 |
+| `contact_source`、`contact_edited` | 目录回填 `DIRECTORY` 或人工填写 `MANUAL`，以及是否手改 |
+
+列表、普通代录投影、命令回执和外部接口不增加这些字段。待复核回执没有工单时只表示已登记。复核确认故障、认定为服务请求或确认并开始处理时，新建工单在同一事务继承原报修人、取得时间及可信资料。目录后来的更名、调科和同名人员不参与转单。其他结论不建单。资料无法对应原受理时，不改绑人员。详见[详情合同](../../../contracts/p2_016_manual_review_detail.schema.json)、[转单与回滚测试](../../../tests/wbint-t17-manual-review.integration.test.mts)和[工作台交互](../../../tests/wbint-t17-manual-review.browser.test.mts)。
+
 ## 复核命令
 
 共同 Header：`Content-Type: application/json`、`Idempotency-Key: <client_command_id>`、`If-Match: "<expected_row_version>"`、Cookie 的 CSRF/Origin。
