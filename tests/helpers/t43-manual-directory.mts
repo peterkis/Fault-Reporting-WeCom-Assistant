@@ -17,21 +17,44 @@ import type {HttpClient} from './t43-full-service-fixture.mjs';
 import type {ManualReporterSuggestionPage,ReporterDirectoryDetails} from '../../contracts/workbench_reporter_candidates_contracts.js';
 
 export type ManualDirectoryFixture=Awaited<ReturnType<typeof installManualDirectory>>;
+function reference(value:unknown){
+  assert.ok(typeof value==='string'&&/^[\w-]{43}$/u.test(value));
+  return value;
+}
+function assertPage(page:unknown):asserts page is ManualReporterSuggestionPage{
+  assert.ok(page&&typeof page==='object'&&'groups' in page&&Array.isArray(page.groups));
+  for(const group of page.groups){
+    assert.ok(typeof group.department_name==='string'&&Array.isArray(group.people));
+    reference(group.department_ref);
+    for(const candidate of group.people){
+      reference(candidate.person_ref);reference(candidate.relationship_ref);
+      assert.equal(typeof candidate.display_name,'string');
+      assert.equal(typeof candidate.ambiguous,'boolean');
+      assert.ok(candidate.sex===undefined||candidate.sex==='MALE'||candidate.sex==='FEMALE');
+    }
+  }
+}
+function assertMember(member:unknown):asserts member is Extract<ReporterDirectoryDetails,{state:'VERIFIED'}>{
+  assert.ok(member&&typeof member==='object'&&'state' in member&&member.state==='VERIFIED');
+  assert.ok('phone' in member&&(member.phone===null||typeof member.phone==='string'));
+  assert.ok('selection_ref' in member&&'contact_version' in member);
+  reference(member.contact_version);reference(member.selection_ref);
+}
 export async function chooseReporter(client:HttpClient,q='zm',department='心内科'){
   const base='/api/workbench/reporter-directory/';
   const hints=await client.post(base+'suggestions',{q});
   assert.equal(hints.status,200,hints.raw);
-  const page=hints.body as unknown as ManualReporterSuggestionPage;
+  const page=hints.body;assertPage(page);
   const group=page.groups.find(item=>item.department_name===department);
   assert.ok(group&&page.directory_version);
   assert.equal(group.people.length,1);
   const candidate=group.people[0];assert.ok(candidate&&!candidate.ambiguous);
-  const choice={directory_version:page.directory_version,department_ref:group.department_ref,
+  const choice={directory_version:reference(page.directory_version),department_ref:group.department_ref,
     person_ref:candidate.person_ref,relationship_ref:candidate.relationship_ref};
   const result=await client.post(base+'selection',choice);
   assert.equal(result.status,200,result.raw);
-  const member=result.body as unknown as ReporterDirectoryDetails;
-  assert.ok(member.state==='VERIFIED'&&member.selection_ref&&member.contact_version);
+  const member=result.body;assertMember(member);
+  for(const [key,value] of Object.entries(choice))assert.equal(member[key],value);
   assert.equal(member.display_name,candidate.display_name);
   assert.equal(member.department_name,department);
   return {page,member,reporter:{verification:'DIRECTORY_SELECTION' as const,...choice,
