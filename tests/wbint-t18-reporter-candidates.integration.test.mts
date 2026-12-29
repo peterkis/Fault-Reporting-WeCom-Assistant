@@ -275,7 +275,7 @@ test('MRD-08 authorized roster oracle, pinyin projection, mixed prefix ranking a
           }
         };
         await compare('Ａｎ','an','',10); // literal, prefix, full, initials, mixed prefix, infix
-        for(const q of ['张','张明','zm','zhangming','张m河','z明h','zmi','zhangm','shanming','sm','danming','xiean',
+        for(const q of ['安','明','𠮷','张','张明','zm','zhangming','张m河','z明h','zmi','zhangm','shanming','sm','danming','xiean',
           'qiuming','zenghua','miaomin','zhayun','yuemei','piaoming','oumin','yuchiming','𠮷er','zzzz'])await compare(q,q);
         for(const q of [' Ｚ M ','z-m','z·m','z’m'])await compare(q,'zm');
         for(const q of ["ZHANG'Ming",'zhang  ming','ＺＨＡＮＧ－ＭＩＮＧ'])await compare(q,'zhangming');

@@ -138,6 +138,25 @@ const indexedCandidates=`candidates AS MATERIALIZED (
   ) k WHERE s.ready
 ),`;
 
+// Each Han character has its own key, including characters inside a name.
+// For one Han the key alone proves the literal match. Do not load syllables or
+// score alternate readings. Anchor memberships by person even before ANALYZE.
+const singleHanRelationships=`
+  JOIN reporter_search.prefix c ON c.source_scope=$1 AND c.term=$5 COLLATE "C"
+  JOIN directory.member_current m ON m.source_scope=$1
+    AND m.snapshot_version=s.snapshot_version AND m.provider_user_id=c.person
+  JOIN LATERAL (
+    SELECT source_scope,snapshot_version,provider_department_id FROM directory.membership_current
+    WHERE source_scope=$1 AND snapshot_version=s.snapshot_version AND provider_user_id=c.person OFFSET 0
+  ) r ON true`;
+const singleHanScores=`
+  matches AS (
+    SELECT v.*,CASE WHEN clean=term THEN 0 WHEN starts_with(clean,term) THEN 1 ELSE 5 END AS score
+    FROM visible v CROSS JOIN LATERAL (
+      SELECT translate(n,U&' \\0009\\000A\\000B\\000C\\000D\\2028\\2029\\FEFF·''’-','') AS clean
+    ) normalized
+  )`;
+
 const indexedRelationships=`
   JOIN candidates c ON true
   JOIN LATERAL (
@@ -198,6 +217,10 @@ const literalScores=`
 async function readPage(pool:PostgresTransaction,scope:string,grant:Grant,input:Input,offset:number,guard:Guard,indexed:boolean) {
   const session=guard(10);
   if(!indexed&&(input.terms.length>2||!input.terms.some(t=>validNameTerm(t))))failP2016();
+  const singleHan=indexed&&input.terms.length===1&&/^\p{Script=Han}$/u.test(input.terms[0]??'');
+  const useReadings=indexed&&!singleHan;
+  const relationships=singleHan?singleHanRelationships:useReadings?indexedRelationships:literalRelationships;
+  const scores=singleHan?singleHanScores:useReadings?indexedScores:literalScores;
   // A continuation overlaps the last returned relationship by one to detect
   // deactivation without a new tree. Always use the relationship's exact key
   // for the department lookup, including immediately after publication.
@@ -207,13 +230,13 @@ async function readPage(pool:PostgresTransaction,scope:string,grant:Grant,input:
         WHERE p.source_scope=s.source_scope AND p.snapshot_version=s.snapshot_version
           AND p.member_count=s.member_count AND p.dictionary=$6)`:'true'} AS ready
       FROM directory.current_snapshot s,actor WHERE s.source_scope=$1
-    ), ${indexed?indexedCandidates:''}
+    ), ${useReadings?indexedCandidates:''}
     visible AS ${indexed?'MATERIALIZED':''} (
       SELECT m.provider_user_id AS person,m.employee_id AS employee,m.nickname AS name,r.provider_department_id AS department,d.name AS label,
         lower(normalize(m.nickname,NFKC)) AS n, lower(normalize(d.name,NFKC)) AS dep
-        ${indexed?',c.term,c.latin':''}
+        ${singleHan?',c.term':useReadings?',c.term,c.latin':''}
       FROM snapshot s
-      ${indexed?indexedRelationships:literalRelationships}
+      ${relationships}
       JOIN LATERAL (
         SELECT name FROM directory.department_current
         WHERE source_scope=r.source_scope AND snapshot_version=r.snapshot_version
@@ -222,9 +245,9 @@ async function readPage(pool:PostgresTransaction,scope:string,grant:Grant,input:
       WHERE r.provider_department_id=ANY($3::text[]) AND m.account_status IN ('ACTIVE','UNKNOWN')
         AND m.nickname IS NOT NULL AND ($4::jsonb IS NULL OR $4::jsonb->>m.provider_user_id=m.employee_id)
         AND strpos(lower(normalize(d.name,NFKC)),$7)>0
-        ${indexed?'AND strpos(lower(normalize(d.name,NFKC)),c.facet)>0':''}
-    ), ${indexed?indexedScores:literalScores}, ranked AS (
-      SELECT *,min(score) OVER(PARTITION BY person) AS priority,
+        ${singleHan?'AND s.ready':useReadings?'AND strpos(lower(normalize(d.name,NFKC)),c.facet)>0':''}
+    ), ${scores}, ranked AS (
+      SELECT *,${singleHan?'score':'min(score) OVER(PARTITION BY person)'} AS priority,
         min(person) OVER(PARTITION BY dep,n)<>max(person) OVER(PARTITION BY dep,n) AS ambiguous
       FROM matches
     ), page AS (
@@ -236,7 +259,7 @@ async function readPage(pool:PostgresTransaction,scope:string,grant:Grant,input:
       COALESCE((SELECT json_agg(row_to_json(page)) FROM page),'[]'::json) AS rows
     FROM actor LEFT JOIN snapshot s ON true`,
     [scope,grant.principalId,grant.departmentIds,grant.people?JSON.stringify(Object.fromEntries(grant.people.map(p=>[p.person,p.employee]))):null,
-     indexed?JSON.stringify(queryAlternatives(input.terms)):input.terms[0],indexed?reporterDictionary:input.terms[1]??null,
+     useReadings?JSON.stringify(queryAlternatives(input.terms)):input.terms[0],indexed?reporterDictionary:input.terms[1]??null,
      input.department,Math.max(0,offset-1),100,...session.values]);
   if(!result.rows[0])failP2016('FORBIDDEN',403);
   if(result.rows[0].ready===false)return unavailable();
