@@ -1,6 +1,6 @@
 import {migrateTicketReporterSex} from '../app/server/scripts/ticket-reporter-sex-migrate.mjs';
 import {fillTicketReporterSex} from '../app/server/src/ticket-reporter-sex.mjs';
-import {test} from 'node:test';
+import {after,before,test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
@@ -11,7 +11,7 @@ import {join} from 'node:path';
 import {createServer,request as httpRequest} from 'node:http';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
-import {withP2016IsolatedDatabase,assertNoP2016Residual} from './helpers/p2-016-postgres-harness.mjs';
+import {assertNoP2016Residual} from './helpers/p2-016-postgres-harness.mjs';
 import {migrateCurrentBaselineWithYxx} from '../app/server/scripts/migrate-current-baseline.mjs';
 import {migrateWorkbenchAuth} from '../app/server/scripts/p2-016-workbench-auth-migrate.mjs';
 import {migrateTicketSelfHandling} from '../app/server/scripts/ticket-self-handling-migrate.mjs';
@@ -43,7 +43,7 @@ import {clickWorkbenchControl,openWorkbenchSettings} from './helpers/heroui-work
 import type {IncomingHttpHeaders} from 'node:http';
 import type {PostgresPool} from '../app/server/src/platform/postgres-pool.mjs';
 import {transactionP2016} from '../app/server/src/p2-016-domain-contracts.mjs';
-import {seedPersistedIntake} from './helpers/p2-015-postgres-harness.mjs';
+import {createP2015SchemaTemplate,seedPersistedIntake} from './helpers/p2-015-postgres-harness.mjs';
 function object(v:unknown):Record<string,unknown>{assert.ok(v&&typeof v==='object'&&!Array.isArray(v));return v as Record<string,unknown>;}
 interface Response {status:number;body:Record<string,unknown>;headers:IncomingHttpHeaders;raw:string}
 function client(base:string,origin:string){
@@ -66,16 +66,27 @@ function client(base:string,origin:string){
  return {cookies,get:(p:string)=>request(p),post:(p:string,b:Record<string,unknown>)=>request(p,b),postLosingResponse:(p:string,b:Record<string,unknown>)=>request(p,b,true)};
 }
 async function until(check:()=>Promise<boolean>){for(let i=0;i<160;i++){if(await check())return;await delay(50);}throw Error('WORKBENCH_TEST_CONVERGENCE_TIMEOUT');}
-async function migrateWorkbenchDatabase(databaseUrl:string){
- await applyFullReleaseSchema(databaseUrl);
+// Only the common empty release schema is shared. Each role cluster gets a
+// private clone, including scenarios that deliberately break its catalog.
+const fixtureUrl=process.env.PILOT_DATABASE_URL;
+let template:Awaited<ReturnType<typeof createP2015SchemaTemplate>>;
+before(async()=>{template=await createP2015SchemaTemplate(fixtureUrl,applyFullReleaseSchema);});
+after(async()=>{
+ try{await template?.close();}
+ finally{await assertNoP2016Residual({databaseUrl:fixtureUrl});}
+});
+async function withWorkbenchDatabase(options:{
+ purpose:string;max?:number;run:(fixture:{pool:PostgresPool;databaseUrl:string})=>Promise<void>;
+}){
+ await template.clone({databaseUrl:fixtureUrl,...options});
+ await template.assertClonesReleased();
 }
 async function unusedPort(){const probe=createServer();await new Promise<void>(r=>probe.listen(0,'127.0.0.1',r));const address=probe.address();assert.ok(address&&typeof address==='object');await new Promise<void>(r=>probe.close(()=>r()));return address.port;}
 
 test('MRD-04 first Worker publication reaches administrator settings without revealing the roster',{timeout:150000},async()=>{
  const directory=await mkdtemp(join(tmpdir(),'reporter-directory-'));let workerTraceFile:string|undefined;
  try{
-  await withP2016IsolatedDatabase({databaseUrl:process.env.PILOT_DATABASE_URL,purpose:'mrdinitial',run:async({pool,databaseUrl}:{pool:PostgresPool;databaseUrl:string})=>{
-   await migrateWorkbenchDatabase(databaseUrl);
+  await withWorkbenchDatabase({purpose:'mrdinitial',run:async({pool,databaseUrl})=>{
    workerTraceFile=join(tmpdir(),new URL(databaseUrl).pathname.slice(1)+'-worker-boundaries.jsonl');
    const access=createPilotAccessService({pool});
    await access.upsertPrincipal({wecomUserId:'runtime-staff',displayName:'合成管理员',roles:['ADMIN'],resolverTeamIds:['PILOT_IT']});
@@ -213,11 +224,12 @@ test('MRD-04 first Worker publication reaches administrator settings without rev
 
 test('MRD-06 an admin follows the accepted sync through settings, including a lost response, with read-only refresh',{timeout:150000},async()=>{
  const directory=await mkdtemp(join(tmpdir(),'reporter-settings-'));
+ let workerTraceFile:string|undefined;
  try{
-  await withP2016IsolatedDatabase({databaseUrl:process.env.PILOT_DATABASE_URL,purpose:'mrdui',run:async({pool,databaseUrl}:{pool:PostgresPool;databaseUrl:string})=>{
-   await migrateWorkbenchDatabase(databaseUrl);
+  await withWorkbenchDatabase({purpose:'mrdui',run:async({pool,databaseUrl})=>{
    const {migrateReporterSync}=await import('../app/server/scripts/manual-reporter-sync-migrate.mjs');
    const {migrateReporterSearch}=await import('../app/server/scripts/manual-reporter-search-migrate.mjs');
+   workerTraceFile=join(tmpdir(),new URL(databaseUrl).pathname.slice(1)+'-worker-boundaries.jsonl');
    const target={databaseUrl,expectedDatabase:new URL(databaseUrl).pathname.slice(1),mode:'apply' as const};
    await migrateReporterSync(target);
    await migrateReporterSearch(target);
@@ -350,15 +362,17 @@ test('MRD-06 an admin follows the accepted sync through settings, including a lo
     assert.equal(await browser.evaluate(`document.querySelector('${link}')===null`),true);
    }finally{await browser?.close();await tls.close();}
   }});
- }finally{await rm(directory,{recursive:true,force:true});}
+ }finally{
+  if(workerTraceFile)await rm(workerTraceFile,{force:true});
+  await rm(directory,{recursive:true,force:true});
+ }
 });
 
 test('compiled receive-only Bot admits a new visible sender and group, deduplicates, denies outsiders and never sends',{timeout:120000},async()=>{
  const directory=await mkdtemp(join(tmpdir(),'human-workbench-inbound-'));let workerTraceFile:string|undefined;
  const outerFailures:unknown[]=[];
  try{
-  await withP2016IsolatedDatabase({databaseUrl:process.env.PILOT_DATABASE_URL,purpose:'humaninbound',max:1,run:async({pool,databaseUrl}:{pool:PostgresPool;databaseUrl:string})=>{
-   await migrateWorkbenchDatabase(databaseUrl);
+  await withWorkbenchDatabase({purpose:'humaninbound',max:1,run:async({pool,databaseUrl})=>{
    await createPilotAccessService({pool}).upsertPrincipal({wecomUserId:'runtime-staff',displayName:'运行接线合成坐席',roles:['ADMIN'],resolverTeamIds:['PILOT_IT']});
    const f=workbenchTestSettings(directory,await unusedPort());f.env.PILOT_DATABASE_URL=databaseUrl;f.env.WORKBENCH_INBOUND_IO_APPROVAL_REF='tests/isolated-inbound';
    f.settings.botInboundEnabled=true;f.settings.workbenchReporterProfilesEnabled=true;f.settings.bot.personTargetHashes=[];f.settings.bot.groupTargetHashes=[];f.settings.groupRoutes=[];
@@ -434,7 +448,6 @@ test('compiled receive-only Bot admits a new visible sender and group, deduplica
    assert.equal((await pool.query("SELECT 1 FROM intake.ticket_reporter_profile WHERE ticket_id=$1 AND reporter_sex='MALE' AND sex_captured_epoch_ms IS NULL",[row.ticket_id])).rowCount,1);
    assert.equal((await pool.query<{n:number}>("SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname=current_database() AND application_name IN ('p2_g1_app','p2_g1_worker','p2_g1_gateway')")).rows[0]?.n,0);
   }});
-  await assertNoP2016Residual({databaseUrl:process.env.PILOT_DATABASE_URL});
  }catch(error){outerFailures.push(error);}
  finally{
   for(const cleanup of [async()=>{if(workerTraceFile)await rm(workerTraceFile,{force:true});},async()=>rm(directory,{recursive:true,force:true})]){
@@ -447,8 +460,7 @@ test('compiled receive-only Bot admits a new visible sender and group, deduplica
 test('compiled parent aggregates APP and peer schema failures in role order and stops all children', {timeout:120000}, async()=>{
  const directory=await mkdtemp(join(tmpdir(),'human-schema-order-'));
  try{
-  await withP2016IsolatedDatabase({databaseUrl:process.env.PILOT_DATABASE_URL,purpose:'schemaorder',run:async({pool,databaseUrl}:{pool:PostgresPool;databaseUrl:string})=>{
-   await migrateWorkbenchDatabase(databaseUrl);
+  await withWorkbenchDatabase({purpose:'schemaorder',run:async({pool,databaseUrl})=>{
    await createPilotAccessService({pool}).upsertPrincipal({wecomUserId:'runtime-staff',displayName:'运行接线合成坐席',roles:['ADMIN'],resolverTeamIds:['PILOT_IT']});
    await pool.query("DELETE FROM platform.schema_migration WHERE migration_id='076_fk_indexes'");
    const f=workbenchTestSettings(directory,await unusedPort());
@@ -503,8 +515,7 @@ test('compiled parent aggregates APP and peer schema failures in role order and 
 test('compiled parent rejects missing personal-read schema or migration before reporting ready and stops all roles',{timeout:120000},async()=>{
  const directory=await mkdtemp(join(tmpdir(),'human-workbench-schema-'));let workerTraceFile:string|undefined;
  try{
-  await withP2016IsolatedDatabase({databaseUrl:process.env.PILOT_DATABASE_URL,purpose:'humanmissing',max:1,run:async({pool,databaseUrl}:{pool:PostgresPool;databaseUrl:string})=>{
-   await migrateWorkbenchDatabase(databaseUrl);
+  await withWorkbenchDatabase({purpose:'humanmissing',max:1,run:async({pool,databaseUrl})=>{
    await createPilotAccessService({pool}).upsertPrincipal({wecomUserId:'runtime-staff',displayName:'运行接线合成坐席',roles:['ADMIN'],resolverTeamIds:['PILOT_IT']});
    workerTraceFile=join(tmpdir(),new URL(databaseUrl).pathname.slice(1)+'-worker-boundaries.jsonl');
    async function startParent(){
@@ -533,14 +544,12 @@ test('compiled parent rejects missing personal-read schema or migration before r
    assert.deepEqual(trace.filter(v=>v.role==='APP'&&v.event==='failed').map(v=>v.code),[receiptMissing,personalMissing+',fk_indexes_schema',receiptMissing+',fk_indexes_schema']);
    assert.equal((await pool.query<{n:number}>("SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname=current_database() AND application_name IN ('p2_g1_app','p2_g1_worker','p2_g1_gateway')")).rows[0]?.n,0);
   }});
-  await assertNoP2016Residual({databaseUrl:process.env.PILOT_DATABASE_URL});
  }finally{if(workerTraceFile)await rm(workerTraceFile,{force:true});await rm(directory,{recursive:true,force:true});}
 });
 
 test('compiled parent and three compiled roles wire real OAuth sessions, bootstrap, React inbox/SSE, reporter feedback and three Sender adapters',{timeout:240000},async()=>{
  const directory=await mkdtemp(join(tmpdir(),'human-workbench-process-'));let proof:unknown,workerTraceFile:string|undefined;
- try{await withP2016IsolatedDatabase({databaseUrl:process.env.PILOT_DATABASE_URL,purpose:'humanwire',max:1,run:async({pool,databaseUrl}:{pool:PostgresPool;databaseUrl:string})=>{
-  await migrateWorkbenchDatabase(databaseUrl);
+ try{await withWorkbenchDatabase({purpose:'humanwire',max:1,run:async({pool,databaseUrl})=>{
   const workerTracePath=join(tmpdir(),new URL(databaseUrl).pathname.slice(1)+'-worker-boundaries.jsonl');workerTraceFile=workerTracePath;
   const access=createPilotAccessService({pool});await access.upsertPrincipal({wecomUserId:'runtime-staff',displayName:'运行接线合成坐席',roles:['ADMIN'],resolverTeamIds:['PILOT_IT']});
   const port=await unusedPort();
@@ -670,7 +679,7 @@ test('compiled parent and three compiled roles wire real OAuth sessions, bootstr
    proof={bootstrap:true,personal_read_schema:true,worker_fixed_group_receipt:true,real_oauth_sessions:true,compiled_roles:3,react_inbox:true,sse_live:true,web_reporter_feedback:true,bot_reporter_feedback:true,sender_routes:['WECOM_APP','WECOM_MESSAGE_PUSH','WECOM_AIBOT'],credentials_isolated:true};
   }finally{await browser?.close();await tls.close();}
   assert.equal((await pool.query<{n:number}>("SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname=current_database() AND application_name IN ('p2_g1_app','p2_g1_worker','p2_g1_gateway')")).rows[0]?.n,0);
- }});await assertNoP2016Residual({databaseUrl:process.env.PILOT_DATABASE_URL});console.log('HUMAN_WORKBENCH_WIRING '+JSON.stringify(proof));}
+ }});console.log('HUMAN_WORKBENCH_WIRING '+JSON.stringify(proof));}
  finally{
   const trace=await readFile(join(directory,'boundaries.jsonl'),'utf8').catch(()=>'');
   const workerTrace=workerTraceFile?await readFile(workerTraceFile,'utf8').catch(()=>''):'';
@@ -687,8 +696,7 @@ test('compiled entry completes normal Gateway intake, human handling, original r
  const evidence:Record<string,unknown>={production_ready:false,external_calls:false,scenarios:[]};
  const mark=(value:string)=>{phase=value;console.log('HUMAN_WORKBENCH_LOOP_PHASE '+value);};
  try{
-  await withP2016IsolatedDatabase({databaseUrl:process.env.PILOT_DATABASE_URL,purpose:'humanloop',max:1,run:async({pool,databaseUrl}:{pool:PostgresPool;databaseUrl:string})=>{
-   await migrateWorkbenchDatabase(databaseUrl);
+  await withWorkbenchDatabase({purpose:'humanloop',max:1,run:async({pool,databaseUrl})=>{
    evidence.migrations=(await pool.query<{migration_id:string}>('SELECT migration_id FROM platform.schema_migration ORDER BY migration_id')).rows.map(row=>row.migration_id);
    workerTraceFile=join(tmpdir(),new URL(databaseUrl).pathname.slice(1)+'-worker-boundaries.jsonl');
    const access=createPilotAccessService({pool});
@@ -888,15 +896,14 @@ test('compiled entry completes normal Gateway intake, human handling, original r
    finally{await browser?.close();await tls.close();if(gatewayPort)await assert.rejects(fetch('http://127.0.0.1:'+gatewayPort+'/message',{signal:AbortSignal.timeout(1000)}));}
    assert.equal((await pool.query<{n:number}>("SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname=current_database() AND application_name IN ('p2_g1_app','p2_g1_worker','p2_g1_gateway')")).rows[0]?.n,0);
   }});
-  await assertNoP2016Residual({databaseUrl:process.env.PILOT_DATABASE_URL});console.log('HUMAN_WORKBENCH_CLOSURE_PROOF '+JSON.stringify({...evidence,compiled_parent_and_roles:true,process_count_started:3,process_count_stopped:0,owned_database_removed:true,scenarios:['A','B','C','D','E','F'].map(name=>({name,result:'PASS'}))}));
+  console.log('HUMAN_WORKBENCH_CLOSURE_PROOF '+JSON.stringify({...evidence,compiled_parent_and_roles:true,process_count_started:3,process_count_stopped:0,owned_database_removed:true,scenarios:['A','B','C','D','E','F'].map(name=>({name,result:'PASS'}))}));
  }finally{if(workerTraceFile)await rm(workerTraceFile,{force:true});await rm(directory,{recursive:true,force:true});}
 });
 
 test('MRD-06 compiled admin HTTP accepts authenticated idempotent requests and status is always read only',{timeout:120000},async()=>{
  const directory=await mkdtemp(join(tmpdir(),'reporter-sync-'));let workerTraceFile:string|undefined;
  try{
-  await withP2016IsolatedDatabase({databaseUrl:process.env.PILOT_DATABASE_URL,purpose:'mrdadmin',run:async({pool,databaseUrl}:{pool:PostgresPool;databaseUrl:string})=>{
-   await migrateWorkbenchDatabase(databaseUrl);
+  await withWorkbenchDatabase({purpose:'mrdadmin',run:async({pool,databaseUrl})=>{
    const {migrateReporterSync}=await import('../app/server/scripts/manual-reporter-sync-migrate.mjs');
    await migrateReporterSync({databaseUrl,expectedDatabase:new URL(databaseUrl).pathname.slice(1),mode:'apply'});
    workerTraceFile=join(tmpdir(),new URL(databaseUrl).pathname.slice(1)+'-worker-boundaries.jsonl');

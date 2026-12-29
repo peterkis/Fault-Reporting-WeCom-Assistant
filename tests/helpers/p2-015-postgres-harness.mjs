@@ -50,11 +50,26 @@ export async function createP2015SchemaTemplate(databaseUrl, migrate) {
     // Driver shutdown can precede the backend's final disconnect.
     for(let attempt=0;attempt<40;attempt++){
       const remaining=await admin.query('SELECT 1 FROM pg_stat_activity WHERE datname=$1',[name]);
-      if(!remaining.rowCount)return {close,clone(options){
-        assert.ok(created);
-        assert.equal(options.databaseUrl,databaseUrl);
-        return withDatabase(options,`"${name}"`);
-      }};
+      if(!remaining.rowCount)return {
+        close,
+        clone(options){
+          assert.ok(created);
+          assert.equal(options.databaseUrl,databaseUrl);
+          return withDatabase(options,`"${name}"`);
+        },
+        // Only the sealed template and this check's own admin connection may
+        // remain between cases. The suite checks for zero again after close().
+        async assertClonesReleased(){
+          assert.ok(created);
+          const result=await admin.query(`SELECT
+            (SELECT count(*)::integer FROM pg_database WHERE datname=ANY($1::text[])) AS databases,
+            EXISTS(SELECT 1 FROM pg_database WHERE datname=$3 AND NOT datallowconn) AS sealed,
+            (SELECT count(*)::integer FROM pg_stat_activity WHERE pid<>pg_backend_pid()
+              AND (application_name=ANY($2::text[]) OR datname=ANY($1::text[]))) AS backends`,
+            [[...databases],[...applicationNames],name]);
+          assert.deepEqual(result.rows[0],{databases:1,sealed:true,backends:0});
+        },
+      };
       await new Promise(resolve=>setTimeout(resolve,25));
     }
     throw Error('SCHEMA_TEMPLATE_STILL_CONNECTED');
