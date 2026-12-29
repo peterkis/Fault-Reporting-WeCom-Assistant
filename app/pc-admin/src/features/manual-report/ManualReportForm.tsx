@@ -171,7 +171,7 @@ function OrdinaryManualReportForm({principal,initialValue,onSelf,onBlockedChange
         {unresolved?<HButton type="button" data-action="check-manual-report-receipt" isDisabled={busy} onClick={()=>{void check();}} tone="secondary">核对结果</HButton>:null}
         {draft.enabled&&hasManualReportInput(value)&&!unresolved?<HButton type="button" isDisabled={busy} data-action="discard-manual-report-draft" onClick={()=>{void draft.discard();}} tone="secondary">丢弃草稿内容</HButton>:null}
         {context.isError||!context.data?.can_create||state==='denied'?<HButton type="button" isDisabled={busy} data-action="refresh-manual-report-authority" onClick={()=>{void context.refetch();}} tone="secondary">重新读取代录权限</HButton>:null}
-        <HButton type="submit" data-action="submit-manual-report" isDisabled={controlsDisabled||selectionRequired||!draft.canSubmit} tone="primary">保存并受理</HButton>
+        <HButton type="submit" aria-keyshortcuts="Control+Enter" data-action="submit-manual-report" isDisabled={controlsDisabled||selectionRequired||!draft.canSubmit} tone="primary">保存并受理<Kbd keys={['Ctrl','Enter']} separator="+" tone="dark" className="ds-button-shortcut"/></HButton>
       </FormActions>
     </HForm>}
   </section>;

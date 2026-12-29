@@ -93,7 +93,7 @@ export function ManualReportFields({value,change,validation,disabled,draftStatus
           onFocus={()=>setDismissed(false)}
           onBlur={event=>{
             // Do not move an in-form pointer target between press and release.
-            if(event.relatedTarget&&!event.currentTarget.form?.contains(event.relatedTarget))dismiss();
+            if(event.relatedTarget&&(!event.currentTarget.form?.contains(event.relatedTarget)||!expanded))dismiss();
           }}
           value={value.name} onChange={event=>{setActive(null);setDismissed(false);directory?.onEdit();change({...value,name:event.target.value});}}/>
         {validation.errorNode('name')}
@@ -120,6 +120,7 @@ export function ManualReportFields({value,change,validation,disabled,draftStatus
       </div>
     </div>
     {team}
+    {team?validation.errorNode('team'):null}
     <Label><span>故障描述<RequiredMark/></span>
       <TextArea aria-label="故障描述" placeholder="简述故障现象" {...validation.inputProps('description')} required rows={4} value={value.description} onChange={event=>change({...value,description:event.target.value})}/>
       {validation.errorNode('description')}

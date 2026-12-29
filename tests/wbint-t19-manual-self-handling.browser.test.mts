@@ -34,6 +34,15 @@ test('T19 production form explicitly chooses self handling, restores the encrypt
       await browser.waitFor("document.activeElement?.getAttribute('aria-label')==='本人处理组'");
       assert.deepEqual(await browser.evaluate(positions),beforeSwitch,'self handling adds a separate group field without moving the first two rows');
       assert.equal(await browser.evaluate("document.querySelector('[aria-label=报修人姓名]').value"),'切换时保留');
+      await fill(browser,'联系方式','人工内线8822');await fill(browser,'故障位置','门诊');
+      const send=async()=>{
+        for(const type of ['keyDown','keyUp'])await browser?.command('Input.dispatchKeyEvent',{type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13,modifiers:2});
+      };
+      await browser.evaluate("document.querySelector('[aria-label=故障描述]').focus()");
+      await send();
+      await browser.waitFor("document.activeElement?.ariaLabel==='本人处理组'&&document.querySelector('#manual-error-team')?.checkVisibility()");
+      assert.equal(await browser.evaluate("document.querySelector('[data-action=submit-manual-self-handling]').getAttribute('aria-keyshortcuts')"),'Control+Enter');
+      await fill(browser,'故障位置','');
       await fill(browser,'报修人姓名','');
       await browser.command('Emulation.setDeviceMetricsOverride',{width:900,height:900,deviceScaleFactor:1,mobile:false});
       await browser.evaluate("(()=>{const e=document.querySelector('.workbench-select[data-field-label=\"本人处理组\"] select');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(e,'PILOT_IT');e.dispatchEvent(new Event('change',{bubbles:true}));})()");
@@ -70,7 +79,8 @@ test('T19 production form explicitly chooses self handling, restores the encrypt
         assert.equal(await browser.evaluate('document.documentElement.scrollWidth<=document.documentElement.clientWidth'),true);
         const image=Buffer.from(await browser.screenshot(),'base64'),file=join(directory,'new-detail-'+width+'.png');await writeFile(file,image);screenshots.push({file,width:image.readUInt32BE(16),height:image.readUInt32BE(20),sha256:createHash('sha256').update(image).digest('hex')});
       }
-      await browser.evaluate("document.querySelector('[data-action=submit-manual-self-handling]').click()");
+      await browser.evaluate("document.querySelector('[aria-label=故障描述]').focus()");
+      await send();
       await browser.waitFor("document.querySelector('[data-toast-source=manual-report]')?.textContent.includes('已受理并开始处理')");
       const posts=await browser.evaluate('globalThis.__t19Posts');assert.ok(Array.isArray(posts));assert.equal(posts.length,1);const post=object(posts[0]),command=object(post.body);assert.equal(post.path,'/api/workbench/reports/take-and-start');assert.equal(command.resolver_team_id,'PILOT_IT');assert.equal(object(command.reporter).verification,'UNVERIFIED');
       const cookie=cookies[0];assert.ok(cookie);const receiptResponse=await fetch(backendOrigin+'/api/workbench/reports/commands/'+text(command.client_command_id),{headers:{cookie}});assert.equal(receiptResponse.status,200);

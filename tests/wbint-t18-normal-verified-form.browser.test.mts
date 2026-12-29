@@ -147,7 +147,16 @@ test('the actual production form explicitly selects an authorized reporter and a
         for(const type of ['keyDown','keyUp'])await keyboard.command('Input.dispatchKeyEvent',{type,key,code:key,windowsVirtualKeyCode:code});
       };
       await keyboard.evaluate(nameField+'.focus()');
+      await key('Enter',13);
+      assert.equal(await keyboard.evaluate('Boolean(document.querySelector("[data-selected-reporter],[aria-invalid=true]"))'),false);
       await key('ArrowDown',40);
+      for(const type of ['keyDown','keyUp'])await keyboard.command('Input.dispatchKeyEvent',{type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13,modifiers:2});
+      assert.equal(await keyboard.evaluate('Boolean(document.querySelector("[data-selected-reporter],[aria-invalid=true]"))'),false);
+      await keyboard.evaluate(nameField+'.dispatchEvent(new CompositionEvent("compositionstart",{bubbles:true,data:"ni"}))');
+      await key('Enter',13);
+      await key('Escape',27);
+      await keyboard.evaluate(nameField+'.dispatchEvent(new CompositionEvent("compositionend",{bubbles:true,data:"你"}))');
+      await keyboard.evaluate('new Promise(resolve=>setTimeout(resolve,60))');
       await keyboard.waitFor(`document.getElementById(${nameField}.getAttribute('aria-activedescendant'))?.innerText.includes('合成成员甲')`);
       assert.equal(await keyboard.evaluate('Boolean(document.querySelector("[data-selected-reporter]"))'),false);
       await key('Escape',27);

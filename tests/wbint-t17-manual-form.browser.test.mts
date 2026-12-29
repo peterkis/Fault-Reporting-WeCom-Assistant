@@ -15,6 +15,62 @@ async function fill(browser:Browser){
   await browser.evaluate("(()=>{for(const [label,value] of [['报修人姓名','合成电话报修人'],['联系方式','人工联系内线7788'],['故障描述','T17 browser phone draft：打印机无法打印']]){const input=document.querySelector('[aria-label=\"'+label+'\"]'),type=input instanceof HTMLTextAreaElement?HTMLTextAreaElement:HTMLInputElement;Object.getOwnPropertyDescriptor(type.prototype,'value').set.call(input,value);input.dispatchEvent(new Event('input',{bubbles:true}));}document.querySelector('[aria-label=\"位置暂不清楚\"]').click();})()");
 }
 
+test('N and Ctrl+Enter respect IME, ordinary Enter, repeat and a simultaneous click',async()=>{
+  await withWeb01Fixture(async({origin,certificateSpki,browserCookies}:Fixture)=>{
+    const b=await launchSystemBrowser({url:origin+'/workbench/app/',width:900,height:650,cookies:browserCookies,certificateSpki});assert.ok(b);
+    const submit='document.querySelector("[data-action=submit-manual-report]")';
+    const posts='globalThis.__t17Requests.filter(row=>row.method==="POST"&&row.path==="/api/workbench/reports")';
+    const key=async(letter:'n'|'Enter',ctrl=false,repeat=false)=>{
+      const input={key:letter,code:letter==='n'?'KeyN':'Enter',windowsVirtualKeyCode:letter==='n'?78:13,modifiers:ctrl?2:0};
+      await b.command('Input.dispatchKeyEvent',{...input,type:'keyDown',autoRepeat:repeat,text:letter==='n'?'n':'\r'});
+      await b.command('Input.dispatchKeyEvent',{...input,type:'keyUp'});
+    };
+    try{
+      await b.waitFor('!!document.querySelector("[data-action=new-report]")');
+      await b.evaluate(trace);
+      await b.evaluate('document.activeElement.blur()');
+      await key('n');
+      await b.waitFor("document.activeElement?.ariaLabel==='报修人姓名'");
+      assert.equal(await b.evaluate(submit+'.getAttribute("aria-keyshortcuts")'),'Control+Enter');
+      assert.deepEqual(await b.evaluate('[...document.querySelectorAll(".ds-form-actions [data-tone=primary] kbd")].map(k=>k.innerText)'),['Ctrl','Enter']);
+      await key('n');
+      assert.equal(await b.evaluate('document.activeElement.value'),'n');
+      await key('Enter',true);
+      await b.waitFor("document.activeElement.ariaLabel==='联系方式'&&document.activeElement.ariaInvalid==='true'");
+      await fill(b);
+      await b.evaluate("document.querySelector('[aria-label=故障描述]').focus()");
+      await key('Enter');
+      assert.equal(await b.evaluate('document.activeElement.value.includes("\\n")'),true);
+      await b.evaluate("document.querySelector('[aria-label=联系方式]').focus()");
+      await key('Enter');await key('Enter',false,true);
+      await key('Enter',true,true);
+      await b.command('Input.imeSetComposition',{text:'ni',selectionStart:2,selectionEnd:2});
+      await key('Enter',true);
+      await b.command('Input.insertText',{text:'你'});
+      assert.equal(await b.evaluate(posts+'.length'),0);
+      await b.evaluate(`(()=>{
+        const original=fetch;
+        window.fetch=async(path,init)=>{
+          const reply=await original(path,init);
+          if(init?.method==='POST'&&path==='/api/workbench/reports')await new Promise(resolve=>{window.releaseAdmission=resolve});
+          return reply;
+        };
+      })()`);
+      await b.waitFor("document.activeElement.value.includes('你')");
+      await b.evaluate('new Promise(resolve=>setTimeout(resolve,60))');
+      await key('Enter',true);
+      await b.evaluate(submit+'.click()');
+      await b.waitFor('typeof window.releaseAdmission==="function"');
+      assert.equal(await b.evaluate(submit+'.disabled'),true);
+      await b.evaluate(submit+'.form.requestSubmit()');
+      assert.equal(await b.evaluate(posts+'.length'),1);
+      await b.evaluate('window.releaseAdmission()');
+      await b.waitFor("document.querySelector('[data-manual-report-result]')?.checkVisibility()");
+      assert.equal(await b.evaluate(posts+'.length'),1);
+    }finally{await b.close();}
+  },{workbenchManualReportsEnabled:true,workbenchSearchEnabled:true,realWorkbenchAuthentication:true});
+});
+
 test('manual entry follows the form width, preserves the counter and rejects overlong input',async()=>{
   await withScene(async({b})=>{
     await b.command('Emulation.setDeviceMetricsOverride',{width:1440,height:960,deviceScaleFactor:1,mobile:false});
@@ -132,7 +188,30 @@ test('the actual production staff form restores an encrypted manual draft and ex
       assert.equal(await browser.evaluate("document.querySelector('[aria-label=\"报修人姓名\"]').value"),'合成电话报修人');assert.equal(await browser.evaluate("document.querySelector('[aria-label=\"位置暂不清楚\"]').checked"),true);
       assert.equal(await browser.evaluate("globalThis.__t17Requests.filter(row=>row.method==='POST').length"),0);
       assert.equal(await browser.evaluate("document.documentElement.scrollWidth<=document.documentElement.clientWidth"),true);
-      await browser.evaluate("document.querySelector('[data-action=submit-manual-report]').click()");await browser.waitFor("document.querySelector('[data-toast-source=manual-report]')?.textContent.includes('已受理')");
+      // Hold the primary action across a real draft refresh. A release must
+      // still hit that same button after the save status changes.
+      await browser.evaluate(`(()=>{
+        const encrypt=crypto.subtle.encrypt.bind(crypto.subtle);
+        crypto.subtle.encrypt=async(...args)=>{
+          crypto.subtle.encrypt=encrypt;
+          await new Promise(resolve=>{window.finishDraftRefresh=resolve;});
+          return encrypt(...args);
+        };
+        const field=document.querySelector('[aria-label=故障描述]');field.focus();field.setSelectionRange(field.value.length,field.value.length);
+      })()`);
+      await browser.command('Input.insertText',{text:'。'});
+      await browser.waitFor("typeof window.finishDraftRefresh==='function'");
+      const point=object(await browser.evaluate(`(()=>{
+        const btn=document.querySelector('[data-action=submit-manual-report]'),r=btn.getBoundingClientRect();
+        return {x:r.x+r.width/2,y:r.y+r.height/2};
+      })()`));
+      const mouse={x:Number(point.x),y:Number(point.y),button:'left',clickCount:1};
+      await browser.command('Input.dispatchMouseEvent',{...mouse,type:'mousePressed',buttons:1});
+      await browser.evaluate('window.finishDraftRefresh()');
+      await browser.waitFor("document.querySelector('[data-manual-report-draft-status]')?.textContent.includes('草稿已保存')");
+      assert.equal(await browser.evaluate(`document.elementFromPoint(${mouse.x},${mouse.y}).closest('button')?.dataset.action`),'submit-manual-report');
+      await browser.command('Input.dispatchMouseEvent',{...mouse,type:'mouseReleased',buttons:0});
+      await browser.waitFor("document.querySelector('[data-toast-source=manual-report]')?.textContent.includes('已受理')");
       const posts=await browser.evaluate("globalThis.__t17Requests.filter(row=>row.method==='POST')");assert.ok(Array.isArray(posts));assert.equal(posts.length,1);
       const post=object(posts[0]),body=object(post.body),commandId=string(body.client_command_id);assert.equal(post.path,'/api/workbench/reports');assert.equal(body.source,'PHONE');assert.equal(object(body.reporter).verification,'UNVERIFIED');assert.ok(!Object.hasOwn(body,'actor_principal_id'));
       assert.equal(await browser.evaluate("globalThis.__t17Requests.some(row=>/yixiaoxiu|wecom/.test(row.path))"),false);
