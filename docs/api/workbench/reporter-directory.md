@@ -1,6 +1,6 @@
 # 新报修通讯录发布与更新
 
-对应 [首次发布](../../../plans/manual-report-directory/tickets/04.md) 和 [定时更新](../../../plans/manual-report-directory/tickets/05.md)。管理员主动同步和选人核验见[实施清单](../../../plans/manual-report-directory/tickets/README.md)。
+对应 [首次发布](../../../plans/manual-report-directory/tickets/04.md) 和 [定时更新](../../../plans/manual-report-directory/tickets/05.md)。已发布目录的按人授权、科室过滤、响应预算及游标失效见[报修人候选检索](reporter-suggestions.md)。管理员主动同步和选人核验见[实施清单](../../../plans/manual-report-directory/tickets/README.md)。
 
 ## 开启条件
 

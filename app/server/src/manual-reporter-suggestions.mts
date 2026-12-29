@@ -108,15 +108,22 @@ async function readPage(pool:PostgresTransaction,scope:string,grant:Grant,input:
   // Only authorized relationships take part in ranking or ambiguity detection.
   // A continuation overlaps the last returned relationship by one to detect
   // changes before the page boundary, including deactivation without a new tree.
+  // Resolve the department from each relationship's unique key. Starting with
+  // all departments can rescan the whole membership index once per department
+  // immediately after the first publication, before statistics are available.
   const result=await pool.query<Result>(`WITH actor AS MATERIALIZED (${actorSql(session)}),
     snapshot AS MATERIALIZED (SELECT s.* FROM directory.current_snapshot s,actor WHERE s.source_scope=$1),
     visible AS (
-      SELECT m.provider_user_id AS person,m.employee_id AS employee,m.nickname AS name,d.provider_department_id AS department,d.name AS label,
+      SELECT m.provider_user_id AS person,m.employee_id AS employee,m.nickname AS name,r.provider_department_id AS department,d.name AS label,
         lower(normalize(m.nickname,NFKC)) AS n, lower(normalize(d.name,NFKC)) AS dep
       FROM snapshot s
       JOIN directory.membership_current r USING(source_scope,snapshot_version)
       JOIN directory.member_current m USING(source_scope,snapshot_version,provider_user_id)
-      JOIN directory.department_current d USING(source_scope,snapshot_version,provider_department_id)
+      JOIN LATERAL (
+        SELECT name FROM directory.department_current
+        WHERE source_scope=r.source_scope AND snapshot_version=r.snapshot_version
+          AND provider_department_id=r.provider_department_id LIMIT 1
+      ) d ON true
       LEFT JOIN jsonb_to_recordset($4::jsonb) allowed(person text,employee text)
         ON (allowed.person,allowed.employee)=(m.provider_user_id,m.employee_id)
       WHERE r.provider_department_id=ANY($3::text[]) AND m.account_status IN ('ACTIVE','UNKNOWN')
