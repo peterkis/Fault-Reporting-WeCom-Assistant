@@ -264,8 +264,9 @@ async function readPage(pool:PostgresTransaction,scope:string,grant:Grant,input:
     )
     SELECT s.snapshot_version AS version,to_char(s.fetched_at,'YYYY-MM-DD HH24:MI:SS') AS last_success_at,s.ready,
       (s.fetched_at < date_bin(interval '12 hours',${reporterClock}-interval '90 seconds',timestamp '2000-01-01')
-       OR EXISTS (SELECT 1 FROM directory.sync_run r WHERE r.source_scope=s.source_scope
-          AND r.started_at>=s.fetched_at AND r.status='FAILED' AND r.error_code IS DISTINCT FROM 'ACCESS_REVOKED')) AS stale,
+       OR (SELECT r.status='FAILED' AND r.completed_at>=s.fetched_at FROM directory.sync_run r
+          WHERE r.source_scope=s.source_scope AND r.status<>'RUNNING' AND r.error_code IS DISTINCT FROM 'ACCESS_REVOKED'
+          ORDER BY r.started_at DESC,r.run_id DESC LIMIT 1) IS TRUE) AS stale,
       COALESCE((SELECT json_agg(row_to_json(page)) FROM page),'[]'::json) AS rows
     FROM actor LEFT JOIN snapshot s ON true`,
     [scope,grant.principalId,grant.departmentIds,grant.people?JSON.stringify(Object.fromEntries(grant.people.map(p=>[p.person,p.employee]))):null,
