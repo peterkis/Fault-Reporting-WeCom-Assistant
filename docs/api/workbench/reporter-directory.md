@@ -53,7 +53,7 @@ Worker 用已有的 `THIRD_STAFF_INFO_SYNC_KEY` 读取组织树。该用途不�
 
 - QUEUED 表示已登记，RUNNING 表示 Worker 已领取。SUCCEEDED 表示已原子发布或已核对同版。FAILED 只返回权限失效 ACCESS_REVOKED、领取超时 LEASE_EXPIRED、停止 STOPPED 或一般同步失败 REPORTER_SYNC_FAILED。其余状态错误码为 null。
 - 增改移按上次发布与本次成功版本的不同人员计算。换工号按移除原人和新增人员处理。姓名、状态、科室归属、所挂科室的名称或直属上级变化按人只计一次。首次发布全数计入新增，同版成功均为零。未成功以及早期 036 未记录差异的成功运行，三项均为 null。
-- [管理入口](../../../app/server/src/manual-reporter-sync.mts)与[定时 Worker](../../../app/server/src/manual-reporter-directory.mts)使用同一范围事务锁。多人点击及与计划重叠时合并运行，分别登记原操作者和命令。已排队任务重启后可继续领取。领取时核实原会话、时限、主体与 ADMIN 授权版本，选择首个仍获准的独立请求。全部失权则终止该操作。领取后不能换用别人的权限。取令牌、拉树前及发布时复验，外部等待不持有数据库事务。独立计划仍按固定时点执行。
+- [管理入口](../../../app/server/src/manual-reporter-sync.mts)按管理员与命令 UUID 串行核对重试。新建或领取任务与[定时 Worker](../../../app/server/src/manual-reporter-directory.mts)共享范围事务锁。已领取且仍有效的运行允许直接登记重叠请求，发布耗时不会让管理员排出第二次任务。每个请求保留原操作者和命令。已排队任务重启后可继续领取。领取时核实原会话、时限、主体与 ADMIN 授权版本，选择首个仍获准的独立请求。全部失权则终止该操作。领取后不能换用别人的权限。取令牌、拉树前及发布时复验，外部等待不持有数据库事务。独立计划仍按固定时点执行。
 
 ## 开启与回退
 

@@ -341,9 +341,22 @@ test('MRD-06 one audited run covers retries, concurrent administrators and clock
       await at(12*60);
       const collision=randomUUID();
       await waitForProvider(worker,false,async()=>{
-        const scheduled=await b.request(collision);
-        assert.equal(scheduled.status,'RUNNING');
-        assert.equal((await a.read({run_id:scheduled.run_id})).tracked.trigger,'SCHEDULED');
+        // Reproduce the locks taken while changing a large snapshot and its
+        // phonetic keys. A retry must attach before that transaction finishes.
+        const writer=await pool.connect();
+        try{
+          await writer.query('BEGIN');
+          await writer.query('SELECT pg_advisory_xact_lock(hashtext($1))',['THIRD_STAFF_DIRECTORY_SYNC:'+scope]);
+          const publishing=await writer.query(`UPDATE reporter_sync.operation o SET added=0,changed=0,removed=0
+            FROM directory.sync_run r WHERE r.source_scope=$1 AND r.status='RUNNING' AND o.run_id=r.run_id
+            RETURNING o.run_id`,[scope]);
+          assert.equal(publishing.rowCount,1);
+          const [scheduled,retry,otherAdmin]=await Promise.all([b.request(collision),b.request(collision),a.request()]);
+          assert.deepEqual(scheduled,{status:'RUNNING',run_id:publishing.rows[0].run_id});
+          assert.deepEqual(retry,scheduled);assert.deepEqual(otherAdmin,scheduled);
+          assert.equal((await a.read({run_id:scheduled.run_id})).tracked.trigger,'SCHEDULED');
+          assert.equal((await pool.query('SELECT 1 FROM reporter_sync.request WHERE run_id=$1',[scheduled.run_id])).rowCount,2);
+        }finally{await writer.query('ROLLBACK');writer.release();}
       });
       assert.equal((await b.request(collision)).status,'SUCCEEDED');assert.equal(calls,3);
       assert.equal(await worker.runOnce(true),null);

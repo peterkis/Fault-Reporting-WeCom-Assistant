@@ -20,12 +20,13 @@ function operatorName(name:string){
 const displayName="CASE WHEN lower(btrim(p.display_name))=lower(btrim(p.wecom_user_id)) THEN '管理员' ELSE p.display_name END";
 
 async function activeRun(tx:PostgresTransaction,scope:string){
-  const current=await tx.query<{id:string}>(`
-    SELECT run_id::text AS id FROM directory.sync_run
-    WHERE source_scope=$1 AND status='RUNNING' AND started_at>${reporterClock}-interval '90 seconds'
-    UNION ALL SELECT run_id::text FROM reporter_sync.operation WHERE source_scope=$1 AND ${queued}
+  const current=await tx.query<{id:string;published_claim:boolean}>(`
+    SELECT r.run_id::text AS id,o.run_id IS NOT NULL AS published_claim FROM directory.sync_run r
+    LEFT JOIN reporter_sync.operation o USING(source_scope,run_id)
+    WHERE r.source_scope=$1 AND r.status='RUNNING' AND r.started_at>${reporterClock}-interval '90 seconds'
+    UNION ALL SELECT run_id::text,false FROM reporter_sync.operation WHERE source_scope=$1 AND ${queued}
     LIMIT 1`,[scope]);
-  return current.rows[0]?.id;
+  return current.rows[0];
 }
 
 export function createReporterSyncAdmin(pool:PostgresPool,scope:string){
@@ -97,10 +98,12 @@ export function createReporterSyncAdmin(pool:PostgresPool,scope:string){
     }
     return transactionP2016(pool,async tx=>{
       await tx.query("SET LOCAL lock_timeout='3s'");
-      // A publication already running at arrival can commit while we wait for
-      // the scope lock. Associate this click with it instead of fetching twice.
+      // Serialize retries even when they cross a scope change. A committed
+      // claim has a permanent parent row. We can attach a request to it
+      // without waiting for a large publication to release the scope lock.
+      await tx.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['reporter-sync-request:'+actor+':'+command]);
       const observed=await activeRun(tx,scope);
-      await lockReporterScope(tx,scope);
+      if(!observed?.published_claim)await lockReporterScope(tx,scope);
       const operator=await authorize(tx);
       const replay=(await tx.query<{run_id:string;source_scope:string}>(`SELECT r.run_id,o.source_scope
         FROM reporter_sync.request r JOIN reporter_sync.operation o USING(run_id)
@@ -108,9 +111,11 @@ export function createReporterSyncAdmin(pool:PostgresPool,scope:string){
       if(replay&&replay.source_scope!==scope)failP2016('VERSION_CONFLICT',409);
       let id=replay?.run_id;
       if(!id){
-        id=observed??await activeRun(tx,scope);
-        if(id)await recordScheduledRun(tx,scope,id);
-        else id=(await tx.query<{id:string}>(`INSERT INTO reporter_sync.operation
+        const run=observed??await activeRun(tx,scope);
+        if(run){
+          id=run.id;
+          if(!run.published_claim)await recordScheduledRun(tx,scope,id);
+        }else id=(await tx.query<{id:string}>(`INSERT INTO reporter_sync.operation
           (source_scope,requested_at,trigger_kind,operator_name) VALUES($1,${reporterClock},'MANUAL',$2)
           RETURNING run_id::text AS id`,[scope,operatorName(operator.display_name)])).rows[0]?.id;
         if(!id)failP2016('PROVIDER_UNAVAILABLE',503);
