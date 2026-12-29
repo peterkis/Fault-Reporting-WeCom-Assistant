@@ -12,6 +12,8 @@ export interface ReporterSelectionState {
   verified:Extract<ReporterDirectoryDetails,{state:'VERIFIED'}>|null;
   contactEdited:boolean;
   departmentEdited:boolean;
+  // A fallback keeps usable fields while editing the same person only.
+  carriedFromSelection?:boolean;
   status:'idle'|'reading'|'verified'|'failed'|'unbound';
 }
 const empty=():ReporterSelectionState=>({manual:false,pick:null,verified:null,contactEdited:false,departmentEdited:false,status:'idle'});
@@ -78,8 +80,8 @@ export function useReporterSelection({principal,value,setValue,initial,enabled,o
   function edit(next:ManualReportInput){
     const current=latest.current;
     focus.current=false;
-    if(next.name!==value.name&&current.pick){
-      reset();
+    if(next.name!==value.name&&(current.pick||current.carriedFromSelection)){
+      restore({...empty(),manual:current.manual});
       onIntent?.(false);
       setValue({...next,contact:'',department:''});
       return;
@@ -92,7 +94,8 @@ export function useReporterSelection({principal,value,setValue,initial,enabled,o
   }
   function changeMode(){
     const previous=latest.current;
-    restore({...empty(),manual:!previous.manual,contactEdited:Boolean(value.contact),departmentEdited:Boolean(value.department)});
+    restore({...empty(),manual:!previous.manual,contactEdited:Boolean(value.contact),departmentEdited:Boolean(value.department),
+      carriedFromSelection:!!previous.pick||!!previous.carriedFromSelection});
     onIntent?.(false);
     focusName();
   }
@@ -103,7 +106,7 @@ export function useReporterSelection({principal,value,setValue,initial,enabled,o
     const {signal}=controller;
     pending.current=controller;
     const input=nameField();
-    const keepContact=!latest.current.pick&&Boolean(value.contact.trim());
+    const keepContact=!latest.current.pick&&!latest.current.carriedFromSelection&&Boolean(value.contact.trim());
     const selected={...value,name:pick.name,department:pick.department,contact:keepContact?value.contact:''};
     setValue(selected);
     update({...empty(),pick,status:'reading',contactEdited:keepContact});

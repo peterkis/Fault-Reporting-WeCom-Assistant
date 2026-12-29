@@ -5,6 +5,7 @@
 // added here. Missing current combobox is a future actual UI RED, never static PASS.
 // Later reader/decoder/snapshot assertions remain NOT_REACHED at the first failure.
 import {test} from 'node:test';
+import {withT43Fixture} from './helpers/t43-full-service-fixture.mjs';
 import assert from 'node:assert/strict';
 import {createHash,createHmac,randomUUID} from 'node:crypto';
 import {mkdir,mkdtemp,readFile,writeFile} from 'node:fs/promises';
@@ -369,4 +370,140 @@ test('MRD-27 grouped reporter lookup previews IME input and commits only explici
     }
     await closeBrowserTestResources([()=>b.close()],failure);
   },{workbenchManualReportsEnabled:true,realWorkbenchAuthentication:true});
+});
+
+test('MRD-28 selected relationship fills editable contact fields and fences delayed details',async()=>{
+  await withT43Fixture(async f=>{
+    const spec=f.directory;assert.ok(spec);
+    const person=spec.people[0];assert.ok(person);
+    const b=await launchSystemBrowser({url:f.origin+'/workbench/app/',width:1080,height:760,cookies:f.browserCookies,certificateSpki:f.certificateSpki});
+    assert.ok(b);
+    const evidence=await mkdtemp(join(tmpdir(),'mrd28-'));
+    const field=(label:string)=>'document.querySelector("[aria-label='+label+']")';
+    const name='document.querySelector("[data-manual-reporter-name]")';
+    const status=(state:string)=>'!!document.querySelector("[data-reporter-state='+state+']")';
+    const focus=(label:string)=>'document.activeElement.ariaLabel==='+JSON.stringify(label);
+    const fill=async(label:string,text:string)=>{
+      const node=label==='报修人姓名'?name:field(label);
+      await b.evaluate(node+'.focus();'+node+'.select()');
+      await b.command('Input.insertText',{text});
+    };
+    const choose=async(q:string,department='心内科')=>{
+      await fill('报修人姓名',q);
+      const index='[...document.querySelectorAll(".reporter-suggestions [role=group]")].findIndex(g=>g.innerText.includes('+JSON.stringify(department)+'))';
+      await b.waitFor(index+'>=0');
+      const point=object(await b.evaluate(`(()=>{
+        const group=document.querySelectorAll('.reporter-suggestions [role=group]')[${index}];
+        const row=group.querySelector('[role=option]');const r=row.getBoundingClientRect();
+        return {x:r.left+r.width/2,y:r.top+r.height/2}
+      })()`));
+      await b.command('Input.dispatchMouseEvent',{type:'mouseMoved',x:Number(point.x),y:Number(point.y)});
+      for(const type of ['mousePressed','mouseReleased'])await b.command('Input.dispatchMouseEvent',{type,button:'left',clickCount:1,x:Number(point.x),y:Number(point.y)});
+    };
+    const hold=async()=>{
+      await b.evaluate("window.holdNext=true;window.releaseDetails=null;window.lateArrived=false");
+      await choose('zm');
+      await b.waitFor("!!window.releaseDetails&&"+status('reading'));
+      assert.equal(await b.evaluate(field('报修人科室')+'.value'),'心内科');
+    };
+    const release=async()=>{
+      await b.evaluate('window.releaseDetails()');
+      await b.waitFor('window.lateArrived');
+      await b.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+    };
+    const contact=field('联系方式')+'.value';
+    let step='open',failure:unknown;
+    try{
+      await b.waitFor('!!document.querySelector("[data-action=new-report]")');
+      await b.evaluate(`(()=>{
+        window.sentReports=0;const original=fetch;
+        window.fetch=async(path,init)=>{
+          if(String(path).startsWith('/api/workbench/reports')&&init?.method==='POST')window.sentReports++;
+          const response=await original(path,init);
+          if(window.holdNext&&path==='/api/workbench/reporter-directory/selection'){
+            window.holdNext=false;
+            const held=new Response(await response.arrayBuffer(),{status:response.status,headers:response.headers});
+            await new Promise(resolve=>{window.releaseDetails=resolve});
+            window.lateArrived=true;return held;
+          }
+          return response;
+        };
+      })()`);
+      await clickWorkbenchControl(b,'[data-action=new-report]');
+      await b.waitFor(name+'?.getAttribute("role")==="combobox"&&document.activeElement==='+name);
+      step='first';
+      await choose('zm','门诊部');
+      await b.waitFor(status('verified')+'&&'+focus('故障位置'));
+      assert.equal(await b.evaluate(field('报修人科室')+'.value'),'门诊部');
+      assert.equal(await b.evaluate(contact+'==='+JSON.stringify(person.phone)),true);
+      assert.equal(await b.evaluate('document.querySelector("[data-picked-reporter] svg").dataset.gender'),'FEMALE');
+      await fill('故障位置','合成楼层');await fill('故障描述','打印机卡纸');
+      step='rename';
+      await fill('报修人姓名','l');
+      assert.equal(await b.evaluate('!document.querySelector("[data-picked-reporter]")&&!'+contact+'&&!'+field('报修人科室')+'.value'),true);
+      step='missing';
+      await choose('lh');
+      await b.waitFor(status('verified')+'&&'+focus('联系方式'));
+      assert.equal(await b.evaluate(contact),'');
+      assert.equal(await b.evaluate('document.querySelector("[data-picked-reporter] svg").dataset.gender'),'MALE');
+      assert.equal(await b.evaluate(`(()=>{
+        const icon=document.querySelector('.manual-picked-name svg'),label=icon.parentElement;
+        return label.getBoundingClientRect().height<24&&icon.getBoundingClientRect().width>0;
+      })()`),true);
+      await image(b,evidence,'contact-needed.png');
+      step='description-unreachable';
+      const resolver=spec.options.selection?.notifications.targetResolver;assert.ok(resolver);
+      const original=resolver.resolveCurrentTarget.bind(resolver);
+      Reflect.set(resolver,'resolveCurrentTarget',async(input:Parameters<typeof original>[0])=>{
+        const {schema_version,source_kind,scope,checked_at,checked_at_epoch_ms}=object(await original(input));
+        return {schema_version,source_kind,scope,checked_at,checked_at_epoch_ms,state:'NOT_ELIGIBLE',reason:'UNREACHABLE'};
+      });
+      await choose('zm');
+      await b.waitFor(status('verified')+'&&'+focus('故障描述'));
+      assert.equal(await b.evaluate('document.querySelector("[data-picked-reporter]").innerText.includes("消息暂不可达")'),true);
+      Reflect.set(resolver,'resolveCurrentTarget',original);
+      step='late-typing';
+      await hold();
+      await fill('联系方式','8222');await fill('报修人科室','本单科室');
+      await release();await b.waitFor(status('verified'));
+      assert.equal(await b.evaluate(contact),'8222');
+      assert.equal(await b.evaluate(field('报修人科室')+'.value'),'本单科室');
+      assert.equal(await b.evaluate(focus('报修人科室')),true);
+      step='late-other-member';
+      await hold();await choose('lh');
+      await b.waitFor(status('verified')+'&&'+name+'.value==="李华"');
+      await release();assert.equal(await b.evaluate(contact),'');
+      step='late-hand-entry';
+      await hold();await clickWorkbenchControl(b,'[data-action=manual-reporter-fallback]');
+      await b.waitFor(status('manual')+'&&'+focus('报修人姓名'));
+      await release();assert.equal(await b.evaluate(contact),'');
+      assert.deepEqual(await b.evaluate('['+field('故障位置')+'.value,'+field('故障描述')+'.value]'),['合成楼层','打印机卡纸']);
+      step='unbound';
+      person.active=false;await spec.publish();
+      await clickWorkbenchControl(b,'[data-action=manual-reporter-directory]');
+      await b.waitFor(focus('报修人姓名'));
+      await choose('zm');await b.waitFor(status('unbound'));
+      assert.equal(await b.evaluate('!!document.querySelector("[data-action=reselect-manual-reporter]")&&!document.querySelector("[data-picked-reporter] svg")'),true);
+      await image(b,evidence,'unbound.png');
+      person.active=true;await spec.publish();
+      step='provider-failure';
+      spec.hooks.beforeDetail=async()=>{throw Error('SYNTHETIC_UNAVAILABLE');};
+      await clickWorkbenchControl(b,'[data-action=reselect-manual-reporter]');
+      await b.waitFor(focus('报修人姓名'));
+      await choose('zm');await b.waitFor(status('failed'));
+      assert.equal(await b.evaluate(field('故障描述')+'.value'),'打印机卡纸');
+      delete spec.hooks.beforeDetail;
+      step='late-new-draft';
+      await hold();await clickWorkbenchControl(b,'[data-action=new-manual-draft]');
+      await b.waitFor(name+'?.value===""&&'+field('故障描述')+'.value===""');
+      await release();
+      assert.equal(await b.evaluate('!'+contact+'&&!document.querySelector("[data-picked-reporter]")'),true);
+      assert.equal(await b.evaluate('window.sentReports'),0);
+      console.log('MRD28 screenshots',evidence);
+    }catch(error){
+      failure=error;await image(b,evidence,'failure.png');
+      console.log('MRD28 failure',step,evidence,await b.evaluate('({active:document.activeElement?.ariaLabel,state:document.querySelector("[data-reporter-state]")?.dataset.reporterState,options:document.querySelectorAll(".reporter-suggestions [role=option]").length})'));
+    }
+    await closeBrowserTestResources([()=>b.close()],failure);
+  },{reporterDirectory:true});
 });

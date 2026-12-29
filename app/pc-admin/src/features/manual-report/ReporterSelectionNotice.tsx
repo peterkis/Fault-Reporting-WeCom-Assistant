@@ -21,7 +21,7 @@ export function ReporterSelectionNotice({reporter,disabled,restored,admissionRea
     :'输入姓名、拼音或首字母，按科室选择报修人。';
   return <div className="manual-report-audience">
     <p role="status" data-picked-reporter={pick?'true':undefined} data-reporter-state={manual?'manual':status}>
-      {pick?<><span>{pick.name} <GenderIcon gender={verified?verified.sex:problem?null:pick.sex}/></span> · {pick.department}　</>:null}{hint}
+      {pick?<><span className="manual-picked-name">{pick.name}<GenderIcon gender={verified?verified.sex:problem?null:pick.sex}/></span> · {pick.department}　</>:null}{hint}
     </p>
     {problem?<Button type="button" size="sm" tone="ghost" isDisabled={disabled} data-action="reselect-manual-reporter"
       onPress={reporter.reselect}>重选</Button>:null}
