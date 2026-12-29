@@ -1,12 +1,12 @@
-import {readFileSync, statSync} from 'node:fs';
+import {existsSync,readFileSync, statSync} from 'node:fs';
 import {isAbsolute} from 'node:path';
-import {createHash,createHmac} from 'node:crypto';
+import {createHash} from 'node:crypto';
 import {validateYxxEntryConfig} from './p2-g2-yixiaoxiu-contract.mjs';
 import type {YxxEntryConfig} from './p2-g2-yixiaoxiu-contract.mjs';
 import {yxxIdentityConfigHash} from './p2-g2-yixiaoxiu-delegated-identity.mjs';
 import {createWorkbenchGroupNotificationSender} from './workbench-group-notification-sender.mjs';
 import {createP2016InboundScope} from './p2-016-inbound-scope.mjs';
-import {applicationRecipientProof,boundApplicationRecipient} from './yxx-application-member-auth.mjs';
+import {applicationMemberBinding,applicationRecipientProof,boundApplicationRecipient} from './yxx-application-member-auth.mjs';
 import {assertEpochMsString,formatEpochMsToShanghaiLocal} from './platform/time-contract.mjs';
 import {DEFAULT_CLAIM_NOTIFICATION_UNDO_WINDOW_MS,DEFAULT_CLOSURE_NOTIFICATION_UNDO_WINDOW_MS,MAX_NOTIFICATION_UNDO_WINDOW_MS} from './notification-undo-window.mjs';
 import type {TicketAppNotificationOptions} from '../../../contracts/workbench_app_notification_contracts.js';
@@ -193,24 +193,31 @@ export function readHumanWorkbenchConfiguration(env:NodeJS.ProcessEnv=process.en
  h5.key?.fill(0);
  return {enabled:true,settings,databaseUrl,identityHashKey,reporterHmacSecret,appSecret,botSecret,ioApprovalRef,inboundApprovalRef,...(h5.enabled?{h5Environment}:{}),...(actorAvatarProviderKey?{actorAvatarProviderKey}:{}),...(selectedKey?{selectionKey:selectedKey}:{})};
 }
-interface NotificationBindings {validUntilEpochMs:string;members:{memberUserId:string;bindingProofRef:string;accountStatus:string;bindingState:string;messageReachability:string}[];mentions:{botId:string;groupId:string;reporterUserId:string;mentionUserId:string;namespaceProofRef:string}[]}
+interface NotificationBindings {validUntilEpochMs:string;members:{native:boolean;memberUserId:string;bindingProofRef:string;accountStatus:string;bindingState:string;messageReachability:string}[];mentions:{botId:string;groupId:string;reporterUserId:string;mentionUserId:string;namespaceProofRef:string}[]}
 function validateNotificationBindings(file:string,m:MemberEntry):NotificationBindings{
  const r=exact(readWorkbenchJson(file,'notificationBindingsFile'),['schemaVersion','mappingConfigHash','mappingProofRef','proofKind','validUntilEpochMs','members','mentions'],'notificationBindings');
- if(r.schemaVersion!==1||r.mappingConfigHash!==yxxIdentityConfigHash(m)||r.mappingProofRef!==m.proofRef||r.proofKind!==m.proofKind)configurationError('notificationBindings.authority');
+ const native=m.identityMode==='VERIFIED_APP_OPENID'&&r.mappingConfigHash===yxxIdentityConfigHash(m);
+ // Previously approved delegated files remain valid only for userid entries.
+ const legacy=m.identityMode==='VERIFIED_APP_OPENID'&&m.reporterUserIds?{...m,identityMode:'VERIFIED_DELEGATED_MAPPING' as const}:m;
+ if(r.schemaVersion!==1||!native&&r.mappingConfigHash!==yxxIdentityConfigHash(legacy)||r.mappingProofRef!==m.proofRef||r.proofKind!==m.proofKind)configurationError('notificationBindings.authority');
  if(typeof r.validUntilEpochMs!=='string'||!/^\d{13}$/u.test(r.validUntilEpochMs)||BigInt(r.validUntilEpochMs)<=BigInt(Date.now()))configurationError('notificationBindings.validUntilEpochMs');
  if(!Array.isArray(r.members)||r.members.length>32||!Array.isArray(r.mentions)||r.mentions.length>256)configurationError('notificationBindings.targets');
- const members=r.members.map(v=>{const a=exact(v,['memberUserId','bindingProofRef','accountStatus','bindingState','messageReachability'],'notificationBindings.members');const id=text(a.memberUserId,'memberUserId',256);if(!/^[A-Za-z0-9][A-Za-z0-9_.@-]{0,255}$/u.test(id)||id==='@all')configurationError('memberUserId');
-  if(!['ACTIVE','DISABLED','UNKNOWN'].includes(String(a.accountStatus))||!['VERIFIED','REVOKED','UNKNOWN'].includes(String(a.bindingState))||!['REACHABLE','UNREACHABLE','UNKNOWN'].includes(String(a.messageReachability)))configurationError('notificationBindings.qualification');
-  return {memberUserId:id,bindingProofRef:text(a.bindingProofRef,'bindingProofRef',256),accountStatus:String(a.accountStatus),bindingState:String(a.bindingState),messageReachability:String(a.messageReachability)};});
+ const members=r.members.map(v=>{
+  const open=native&&Object.hasOwn(record(v,'notificationBindings.members'),'openUserId');
+  const key=open?'openUserId':'memberUserId';
+  const a=exact(v,[key,'bindingProofRef','accountStatus','bindingState','messageReachability'],'notificationBindings.members');
+  const id=text(a[key],key,open?64:256);if(!/^[A-Za-z0-9][A-Za-z0-9_.@-]{0,255}$/u.test(id)||id==='@all')configurationError('memberUserId');
+  if(typeof a.accountStatus!=='string'||typeof a.bindingState!=='string'||typeof a.messageReachability!=='string'
+    ||!['ACTIVE','DISABLED','UNKNOWN'].includes(a.accountStatus)||!['VERIFIED','REVOKED','UNKNOWN'].includes(a.bindingState)||!['REACHABLE','UNREACHABLE','UNKNOWN'].includes(a.messageReachability))configurationError('notificationBindings.qualification');
+  return {native:open,memberUserId:id,bindingProofRef:text(a.bindingProofRef,'bindingProofRef',256),accountStatus:a.accountStatus,bindingState:a.bindingState,messageReachability:a.messageReachability};});
  const mentions=r.mentions.map(v=>{const a=exact(v,['botId','groupId','reporterUserId','mentionUserId','namespaceProofRef'],'notificationBindings.mentions');const id=text(a.mentionUserId,'mentionUserId',256);if(id==='@all')configurationError('mentionUserId');return {botId:text(a.botId,'botId'),groupId:text(a.groupId,'groupId'),reporterUserId:text(a.reporterUserId,'reporterUserId'),mentionUserId:id,namespaceProofRef:text(a.namespaceProofRef,'namespaceProofRef',256)};});
- if(new Set(members.map(v=>v.memberUserId.toLowerCase())).size!==members.length||new Set(mentions.map(v=>JSON.stringify([v.botId,v.groupId,v.reporterUserId]))).size!==mentions.length)configurationError('notificationBindings.duplicate');
+ if(new Set(members.map(v=>JSON.stringify([v.native,v.memberUserId.toLowerCase()]))).size!==members.length||new Set(mentions.map(v=>JSON.stringify([v.botId,v.groupId,v.reporterUserId]))).size!==mentions.length)configurationError('notificationBindings.duplicate');
  return {validUntilEpochMs:r.validUntilEpochMs,members,mentions};
 }
 /** Operator-supplied current verified authority, re-read at each qualification. No inferred directory/OAuth send rights. */
 export function createWorkbenchNotificationOptions(settings:Pick<RoleSettings,'memberEntry'|'appChannelAccountId'|'notificationBindingsFile'>,reporterHmacSecret:string):TicketAppNotificationOptions{
  const m=settings.memberEntry;
  if(!['VERIFIED_DELEGATED_MAPPING','VERIFIED_APP_OPENID'].includes(m.identityMode))configurationError('notificationBindings.authority');
- const legacy=m.identityMode==='VERIFIED_APP_OPENID'&&m.reporterUserIds?{...m,identityMode:'VERIFIED_DELEGATED_MAPPING' as const}:m;
  return {enabled:true,...(m.identityMode==='VERIFIED_APP_OPENID'?{identityMode:'VERIFIED_APP_OPENID' as const}:{}),authority:{sourceCorpScope:m.corpId,sourceAppScope:m.agentId,channelAccountId:settings.appChannelAccountId,mappingConfigHash:yxxIdentityConfigHash(m),mappingProofRef:m.proofRef as string,proofKind:m.proofKind as 'LIVE'|'SYNTHETIC',validationProfile:m.validationProfile},
   targetResolver:{localOnly:true,async resolveCurrentTarget(input){
    input.signal.throwIfAborted();const epoch=assertEpochMsString(String(Date.now()));
@@ -221,9 +228,14 @@ export function createWorkbenchNotificationOptions(settings:Pick<RoleSettings,'m
       ||applicationRecipientProof(reporterHmacSecret,input.scope,recipient.member_id)!==recipient.proof_ref)return {...base,state:'NOT_ELIGIBLE',reason:'SCOPE_MISMATCH'};
     return {...base,state:'ELIGIBLE',target:{provider:'WECOM_APP',channel_account_id:settings.appChannelAccountId,target_type:'PERSON',target_id:recipient.member_id},verification:{mapping_config_hash:yxxIdentityConfigHash(m),mapping_proof_ref:m.proofRef,binding_proof_ref:m.proofRef,proof_kind:m.proofKind,account_status:'ACTIVE',binding_state:'VERIFIED',message_reachability:'REACHABLE'}};
    }
-   if(m.identityMode==='VERIFIED_APP_OPENID'&&!m.reporterUserIds)return {...base,state:'NOT_ELIGIBLE',reason:'NO_MAPPING'};
-   const bindings=validateNotificationBindings(settings.notificationBindingsFile,legacy);
-   const found=bindings.members.find(v=>v.bindingProofRef===input.scope.proofRef&&createHmac('sha256',reporterHmacSecret).update(JSON.stringify(['member',m.corpId,m.agentId,v.memberUserId])).digest('hex')===input.scope.scopeHash);
+   // A manual direct binding is separate from Web request signatures and
+   // from equally spelled delegated userids. Missing approval stays unreachable.
+   if(m.identityMode==='VERIFIED_APP_OPENID'&&!m.reporterUserIds
+      &&(input.source_kind!=='VERIFIED_MANUAL_REPORT'||!existsSync(settings.notificationBindingsFile)))return {...base,state:'NOT_ELIGIBLE',reason:'NO_MAPPING'};
+   const bindings=validateNotificationBindings(settings.notificationBindingsFile,m);
+   const found=bindings.members.find(v=>v.bindingProofRef===input.scope.proofRef
+     &&(v.native?input.source_kind==='VERIFIED_MANUAL_REPORT':!!m.reporterUserIds)
+     &&applicationMemberBinding(reporterHmacSecret,m,v.memberUserId,v.native?null:v.memberUserId)===input.scope.scopeHash);
    if(!found)return {...base,state:'NOT_ELIGIBLE',reason:'NO_MAPPING'};
    if(found.accountStatus!=='ACTIVE'||found.bindingState!=='VERIFIED'||found.messageReachability!=='REACHABLE')return {...base,state:'NOT_ELIGIBLE',reason:found.bindingState==='REVOKED'||found.accountStatus==='DISABLED'?'REVOKED':found.messageReachability==='UNREACHABLE'?'UNREACHABLE':'UNKNOWN'};
    return {...base,state:'ELIGIBLE',target:{provider:'WECOM_APP',channel_account_id:settings.appChannelAccountId,target_type:'PERSON',target_id:found.memberUserId},verification:{mapping_config_hash:yxxIdentityConfigHash(m),mapping_proof_ref:m.proofRef,binding_proof_ref:found.bindingProofRef,proof_kind:m.proofKind,account_status:'ACTIVE',binding_state:'VERIFIED',message_reachability:'REACHABLE'}};

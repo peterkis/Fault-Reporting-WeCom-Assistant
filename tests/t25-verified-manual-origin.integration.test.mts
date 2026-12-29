@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHmac,randomUUID} from 'node:crypto';
+import {checkDelegatedRounds,checkDirectRounds} from './helpers/manual-round-notifications.mjs';
 import {withT25ManualFixture} from './helpers/t25-app-notification-fixture.mjs';
 import {createT18Directory} from './helpers/t18-verified-fixture.mjs';
 import {t11Http} from './helpers/t11-completion-fixture.mjs';
@@ -49,3 +50,8 @@ test('verified reachable MANUAL admission retains its origin and creates one app
   for(const privateValue of [memberId,originalScopeHash,authority.channelAccountId,authority.mappingConfigHash,authority.mappingProofRef,'T18_SYNTHETIC_BINDING_PROOF'])assert.equal(JSON.stringify(read).includes(privateValue),false);
  },source.directory);
 });
+
+test('MRD-19 delegated manual notifications follow the original member through two rounds, replay, UNKNOWN and withdrawal',
+ {timeout:240000},checkDelegatedRounds);
+test('MRD-19 direct App notifications recheck current qualification and original binding without converting app IDs',
+ {timeout:240000},checkDirectRounds);

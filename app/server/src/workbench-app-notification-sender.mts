@@ -7,7 +7,7 @@ import {convertWorkbenchBotUserId} from './human-workbench-bot-member-admission.
 import {isDeepStrictEqual} from 'node:util';
 import {FIRST_HANDLING_EVENT_SQL} from './mvp-notification-policy.mjs';
 import {createCommunicationSenderPort,communicationPreSendCheck} from './p2-004-communication-sender-port.mjs';
-import {normalizeAppNotificationOptions,resolveOriginalAppTarget,readOriginalAppNotificationSource,qualifyOriginalAppTarget} from './workbench-app-notification-target.mjs';
+import {manualIntentBinding,normalizeAppNotificationOptions,resolveOriginalAppTarget,readOriginalAppNotificationSource,qualifyOriginalAppTarget} from './workbench-app-notification-target.mjs';
 import {buildP2016TemplateCard,reporterCardLinkP2016} from './p2-016-template-card-builder.mjs';
 import {exactP2016,localP2016,textHashP2016,versionP2016,transactionP2016} from './p2-016-domain-contracts.mjs';
 
@@ -15,7 +15,7 @@ export interface WorkbenchAppNotificationSenderOptions {
  pool:PostgresPool;notifications:TicketAppNotificationOptions;agentId:number;accessTokenProvider:WeComAccessTokenProvider;
  applicationMemberVerifier?:import('./wecom-application-member.mjs').ApplicationMemberVerifier|null;enabled?:boolean;fetchImpl?:typeof fetch;origin:string;allowedHosts:readonly string[];allowLocalHttp?:boolean;
 }
-interface Basis {source_intake_id:string;node:'FIRST_RESPONSIBILITY'|'FIRST_HANDLING'|'STAFF_COMPLETED';ticket_no:string;status:'QUEUED'|'ACCEPTED'|'IN_PROGRESS'|'COMPLETED';created_at:string;version:number;public_ref:string;content:unknown;recipient_binding_hash:string;external_summary:string|null}
+interface Basis {ticket_id:string;cycle_id:string;current_cycle_id:string;journey_id:string|null;source_intake_id:string;node:'FIRST_RESPONSIBILITY'|'FIRST_HANDLING'|'STAFF_COMPLETED';ticket_no:string;status:'QUEUED'|'ACCEPTED'|'IN_PROGRESS'|'COMPLETED';created_at:string;version:number;public_ref:string;content:unknown;recipient_binding_hash:string;external_summary:string|null}
 const reject=(code:string,retryable=false):CommunicationSenderResult=>({outcome:'REJECTED_NOT_APPLIED',provider_message_id:null,error_code:code,retryable});
 const qualificationUnavailable=():CommunicationSenderResult=>({outcome:'REJECTED_NOT_APPLIED',provider_message_id:null,error_code:'APP_NOTIFICATION_QUALIFICATION_UNAVAILABLE',retryable:true});
 const unknown=():CommunicationSenderResult=>({outcome:'UNKNOWN',provider_message_id:null,error_code:'APP_NOTIFICATION_RECONCILIATION_REQUIRED',retryable:false});
@@ -100,7 +100,8 @@ export function createWorkbenchAppNotificationSender({pool,notifications,agentId
     task_id:'delivery_'+request.delivery_id.replaceAll('-','')
    }},signal);
   }
-  const readBasis=(transaction:PostgresTransaction=pool,lock=false)=>transaction.query<Basis>(`SELECT c.source_intake_id::text,r.node,t.ticket_no,e.new_status AS status,e.created_at,e.aggregate_version AS version,
+  const readBasis=(transaction:PostgresTransaction=pool,lock=false)=>transaction.query<Basis>(`SELECT t.id::text AS ticket_id,c.id::text AS cycle_id,
+    t.current_handling_cycle_id::text AS current_cycle_id,ref.journey_id::text,c.source_intake_id::text,r.node,t.ticket_no,e.new_status AS status,e.created_at,e.aggregate_version AS version,
     ref.public_ref,m.content,b.recipient_binding_hash,CASE WHEN r.node='STAFF_COMPLETED' THEN e.external_note ELSE NULL END AS external_summary
     FROM communication.delivery d JOIN communication.outbox o ON o.id=d.outbox_id JOIN communication.message m ON m.id=o.message_id
     JOIN communication.ticket_notification_binding b ON b.delivery_id=d.id AND b.message_id=m.id AND b.outbox_id=o.id
@@ -129,38 +130,65 @@ export function createWorkbenchAppNotificationSender({pool,notifications,agentId
    const target=await check(()=>resolveOriginalAppTarget(pool,row.source_intake_id,app));if(!target||target.target.target_id!==request.target_id)return reject('APP_NOTIFICATION_NOT_AUTHORIZED');original=target;
    const binding=textHashP2016(JSON.stringify(['WECOM_APP',request.channel_account_id,target.source.scope.sourceCorpScope,target.source.scope.sourceAppScope,target.source.scope.scopeHash,request.target_id]));
    if(binding!==row.recipient_binding_hash)return reject('APP_NOTIFICATION_BINDING_INVALID');
-   const expected={...(target.source.recipient?{recipient_namespace:target.source.recipient.namespace}:{}),transport:'WECOM_APP',public_ref:row.public_ref,request_ref:target.source.request_ref,source_kind:target.source.source_kind,node:row.node,suffix:row.ticket_no.slice(-4),status:row.status,
+   if(target.source.manual&&(row.node==='FIRST_RESPONSIBILITY'||row.cycle_id!==row.current_cycle_id
+      ||row.journey_id!==target.source.journey_id))return reject('APP_NOTIFICATION_BINDING_INVALID');
+   const expected={...manualIntentBinding(target.source),...(target.source.recipient?{recipient_namespace:target.source.recipient.namespace}:{}),transport:'WECOM_APP',public_ref:row.public_ref,request_ref:target.source.request_ref,source_kind:target.source.source_kind,node:row.node,suffix:row.ticket_no.slice(-4),status:row.status,
     occurred_at:localP2016(row.created_at),version:versionP2016(row.version),notification_type:row.node!=='STAFF_COMPLETED'?'TICKET_ACCEPTED':'TICKET_COMPLETED'};
    if(!isDeepStrictEqual(row.content,expected)||!isDeepStrictEqual(request.message.content,expected))return reject('APP_NOTIFICATION_BINDING_INVALID');
   }catch{return reject('APP_NOTIFICATION_BINDING_UNAVAILABLE',true);}
   const signal=AbortSignal.any([request.signal,AbortSignal.timeout(5000)]);let token:string,recipient:string;
-  // Native qualification must settle before the Worker's existing five-second send deadline.
-  const qualificationSignal=original.source.recipient?AbortSignal.any([signal,preparationSignal,AbortSignal.timeout(2000)]):signal;
+  // Direct App identities never pass through userid conversion. A delegated
+  // conversion must still resolve to the App member retained at admission.
+  const manual=original.source.manual;
+  const currentMember=!!(original.source.recipient||manual);
+  const native=!!original.source.recipient||manual?.identity_mode==='VERIFIED_APP_OPENID';
+  const qualificationSignal=currentMember?AbortSignal.any([signal,preparationSignal,AbortSignal.timeout(2000)]):signal;
   try{
-   const credential=await sdkDeadline(accessTokenProvider({signal:qualificationSignal}),qualificationSignal);qualificationSignal.throwIfAborted();if(typeof credential!=='string'||!credential||credential.length>4096||/[\r\n]/u.test(credential))return original.source.recipient?qualificationUnavailable():reject('APP_NOTIFICATION_CREDENTIAL_UNAVAILABLE');token=credential;
-   if(original.source.recipient){
-    const verified=applicationMemberVerifier?await sdkDeadline(applicationMemberVerifier(request.target_id,qualificationSignal),qualificationSignal):null;
-    if(!verified||verified.openUserId!==request.target_id)return reject('APP_NOTIFICATION_RECIPIENT_UNQUALIFIED');recipient=verified.openUserId;
-   }else{
-   const endpoint=new URL('https://qyapi.weixin.qq.com/cgi-bin/batch/userid_to_openuserid');endpoint.searchParams.set('access_token',token);
-   const converted=exactP2016(await sdkReply(await sdkDeadline(fetchImpl(endpoint,{method:'POST',redirect:'error',signal,headers:{'content-type':'application/json'},body:JSON.stringify({userid_list:[request.target_id]})}),signal),signal),['errcode','errmsg','open_userid_list','invalid_userid_list'],['errcode','open_userid_list']);
-   if(converted.errcode!==0||!Array.isArray(converted.open_userid_list)||converted.open_userid_list.length!==1||converted.invalid_userid_list!==undefined&&(!Array.isArray(converted.invalid_userid_list)||converted.invalid_userid_list.length))return reject('APP_NOTIFICATION_RECIPIENT_UNQUALIFIED');
-   const pair=exactP2016(converted.open_userid_list[0],['userid','open_userid']);if(pair.userid!==request.target_id||!singleMember(pair.open_userid))return reject('APP_NOTIFICATION_RECIPIENT_UNQUALIFIED');recipient=pair.open_userid;
+   const credential=await sdkDeadline(accessTokenProvider({signal:qualificationSignal}),qualificationSignal);
+   qualificationSignal.throwIfAborted();
+   if(typeof credential!=='string'||!credential||credential.length>4096||/[\r\n]/u.test(credential))return currentMember?qualificationUnavailable():reject('APP_NOTIFICATION_CREDENTIAL_UNAVAILABLE');
+   token=credential;
+   recipient=request.target_id;
+   if(!native){
+    const endpoint=new URL('https://qyapi.weixin.qq.com/cgi-bin/batch/userid_to_openuserid');endpoint.searchParams.set('access_token',token);
+    const converted=exactP2016(await sdkReply(await sdkDeadline(fetchImpl(endpoint,{method:'POST',redirect:'error',signal:qualificationSignal,headers:{'content-type':'application/json'},body:JSON.stringify({userid_list:[request.target_id]})}),qualificationSignal),qualificationSignal),['errcode','errmsg','open_userid_list','invalid_userid_list'],['errcode','open_userid_list']);
+    if(converted.errcode!==0||!Array.isArray(converted.open_userid_list)||converted.open_userid_list.length!==1||converted.invalid_userid_list!==undefined&&(!Array.isArray(converted.invalid_userid_list)||converted.invalid_userid_list.length))return reject('APP_NOTIFICATION_RECIPIENT_UNQUALIFIED');
+    const pair=exactP2016(converted.open_userid_list[0],['userid','open_userid']);
+    if(pair.userid!==request.target_id||!singleMember(pair.open_userid))return reject('APP_NOTIFICATION_RECIPIENT_UNQUALIFIED');
+    recipient=pair.open_userid;
    }
-  }catch{return original.source.recipient?qualificationUnavailable():reject('APP_NOTIFICATION_RECIPIENT_UNQUALIFIED');}
+   if(manual&&manual.application_member_id!==recipient)return reject('APP_NOTIFICATION_RECIPIENT_UNQUALIFIED');
+   if(currentMember){
+    const verified=applicationMemberVerifier?await sdkDeadline(applicationMemberVerifier(recipient,qualificationSignal),qualificationSignal):null;
+    if(!verified||verified.openUserId!==recipient)return reject('APP_NOTIFICATION_RECIPIENT_UNQUALIFIED');
+   }
+  }catch{return currentMember?qualificationUnavailable():reject('APP_NOTIFICATION_RECIPIENT_UNQUALIFIED');}
   let body:unknown;
   try{
    // Qualification/token/namespace conversion may wait. Never retarget the stored intent.
-   const currentTarget=await check(()=>resolveOriginalAppTarget(pool,row.source_intake_id,app));if(!isDeepStrictEqual(currentTarget,original))return reject('APP_NOTIFICATION_NOT_AUTHORIZED');
+   if(!manual&&!isDeepStrictEqual(await check(()=>resolveOriginalAppTarget(pool,row.source_intake_id,app)),original))
+     return reject('APP_NOTIFICATION_NOT_AUTHORIZED');
    // Hold the retained source and active Delivery facts across local qualification.
    // Source-before-public-ref matches consumption; token/SDK calls stay outside this transaction.
    const denied=await check(()=>transactionP2016(pool,async transaction=>{
     await transaction.query("SET LOCAL statement_timeout='2000ms'");await transaction.query("SET LOCAL lock_timeout='2000ms'");
+    if(manual&&(await transaction.query(`SELECT 1 FROM pilot_ticket.ticket WHERE id=$1::uuid
+      AND source_intake_id=$2::uuid AND current_handling_cycle_id=$3::uuid FOR SHARE`,
+      [row.ticket_id,row.source_intake_id,row.cycle_id])).rowCount!==1)return 'APP_NOTIFICATION_BINDING_INVALID';
     const currentSource=await readOriginalAppNotificationSource(transaction,row.source_intake_id);if(!currentSource||!isDeepStrictEqual(currentSource,original.source))return 'APP_NOTIFICATION_NOT_AUTHORIZED';
     const current=await readBasis(transaction,true);if(current.rowCount!==1||!isDeepStrictEqual(current.rows[0],row))return 'APP_NOTIFICATION_BINDING_INVALID';
     return isDeepStrictEqual(await qualifyOriginalAppTarget(currentSource,app),original)?null:'APP_NOTIFICATION_NOT_AUTHORIZED';
    }));
    if(denied)return reject(denied);
+   if(manual){
+    // COMMIT itself can wait. Read fresh facts, then qualify locally once
+    // more without holding a connection while contacting the provider.
+    const source=await check(()=>readOriginalAppNotificationSource(pool,row.source_intake_id,false));
+    if(!source||!isDeepStrictEqual(source,original.source))return reject('APP_NOTIFICATION_NOT_AUTHORIZED');
+    const final=await check(()=>readBasis());
+    if(final.rowCount!==1||!isDeepStrictEqual(final.rows[0],row))return reject('APP_NOTIFICATION_BINDING_INVALID');
+    if(!isDeepStrictEqual(await check(()=>qualifyOriginalAppTarget(source,app)),original))return reject('APP_NOTIFICATION_NOT_AUTHORIZED');
+   }
   }catch{return reject('APP_NOTIFICATION_BINDING_UNAVAILABLE',true);}
   try{
    const model={public_ref:row.public_ref,suffix:row.ticket_no.slice(-4),status:row.status,occurred_at:localP2016(row.created_at),version:versionP2016(row.version),notification_type:row.node!=='STAFF_COMPLETED'?'TICKET_ACCEPTED':'TICKET_COMPLETED',source:'DIRECT'};
@@ -168,7 +196,7 @@ export function createWorkbenchAppNotificationSender({pool,notifications,agentId
    const url=original.source.source_kind==='WEB_REQUEST'?new URL('/wecom/yixiaoxiu/reports/'+original.source.request_ref,origin).href:new URL('/wecom/yixiaoxiu/tickets/'+row.public_ref,origin).href;
    if(original.source.source_kind==='WEB_REQUEST'&&!/^[A-Za-z0-9_-]{32}$/u.test(original.source.request_ref??''))return reject('APP_NOTIFICATION_CARD_INVALID');
    body={touser:recipient,msgtype:'template_card',agentid:agentId,template_card:{...card.template_card,
-    sub_title_text:row.external_summary===null?'处理进度请通过下方本人入口查看。':'本轮处理结果：'+row.external_summary,
+    sub_title_text:manual||row.external_summary===null?'处理进度请通过下方本人入口查看。':'本轮处理结果：'+row.external_summary,
     jump_list:[{type:1,title:'查看处理进度',url}],card_action:{type:1,url},task_id:'delivery_'+request.delivery_id.replaceAll('-','')}};
    if(preparationSignal.aborted)return reject('APP_NOTIFICATION_BINDING_UNAVAILABLE',true);
    if(BigInt(original.source.retention_epoch)<=BigInt(Date.now()))return reject('APP_NOTIFICATION_NOT_AUTHORIZED');
