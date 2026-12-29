@@ -28,6 +28,8 @@ import {textHashP2016} from '../src/p2-016-domain-contracts.mjs';
 import {createMvpNotificationAdmission} from '../src/mvp-group-replies.mjs';
 import {createWorkbenchBotMemberAdmission} from '../src/human-workbench-bot-member-admission.mjs';
 import {createYxxH5Runtime,mediaVideoToolsReady} from '../src/yxx-h5-runtime.mjs';
+import {createReporterSyncAdmin} from '../src/manual-reporter-sync.mjs';
+import {requireReporterSyncSchema} from '../src/manual-reporter-sync-schema.mjs';
 import {createReporterDirectorySync,reporterScope} from '../src/manual-reporter-directory.mjs';
 import {createStaffSync,staffScope} from '../src/workbench-staff-directory.mjs';
 import {createStaffAccess} from '../src/workbench-staff-access.mjs';
@@ -90,8 +92,10 @@ export async function main(argv=process.argv.slice(2),boundaries:WorkbenchExtern
   const reporterDirectoryScope=s.reporterDirectory?reporterScope(s.reporterDirectory,s.memberEntry.corpId,s.memberEntry.agentId,s.memberEntry.validationProfile):null;
   return runApp({publicOrigin:s.publicOrigin,externalSendEnabled:s.transportEnabled,retainSearchPlans:true,
    authenticationFactory:async({pool,publicOrigin})=>{
+    if(s.reporterDirectory?.manualSyncEnabled)await requireReporterSyncSchema(pool);
     const staff=s.staffRoot?createStaffAccess(pool,staffScope(s.staffRoot,s.memberEntry.corpId,s.memberEntry.agentId),applicationMemberVerifier,tokenProvider,fetchImpl):null;
-    const auth=createWeComWorkbenchAuthentication({pool,publicOrigin,reporterDirectoryScope,...(staff?{staff}:{}),corpId:s.memberEntry.corpId,agentId:s.memberEntry.agentId,identityHashKey:identityHmacKey,accessTokenProvider:tokenProvider,...(applicationMemberVerifier.profileRead?{profileReader:applicationMemberVerifier.profileRead}:{}),fetchImpl});
+    const auth=createWeComWorkbenchAuthentication({pool,publicOrigin,reporterDirectoryScope,
+      ...(reporterDirectoryScope&&s.reporterDirectory?.manualSyncEnabled?{reporterSyncAdmin:createReporterSyncAdmin(pool,reporterDirectoryScope)}:{}),...(staff?{staff}:{}),corpId:s.memberEntry.corpId,agentId:s.memberEntry.agentId,identityHashKey:identityHmacKey,accessTokenProvider:tokenProvider,...(applicationMemberVerifier.profileRead?{profileReader:applicationMemberVerifier.profileRead}:{}),fetchImpl});
     try{await auth.initialize();return auth;}catch(error){await auth.close();throw error;}
    },
    runtimeFactory:options=>{
@@ -158,6 +162,7 @@ function runHumanWorkbenchWorker(s:WorkerRoleSettings,identityHmacKey:string,rep
   if(s.reporterSex?.botEnabled&&!await botReporterSexReady(pool))throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:bot_reporter_sex');
   // ADR-0058: the closure vocabulary is checked after the role's own schema checks, on every path.
   await (async()=>{
+  if(s.reporterDirectory?.manualSyncEnabled)await requireReporterSyncSchema(pool);
   if(s.actorAvatars?.rootRef&&!await actorAvatarSchemaReady(pool))throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:actor_avatar_cache');
   if(s.reporterSex&&await reporterProfileVersion(pool)!=='081')throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:ticket_reporter_sex');
   if(directory&&!await ticketReporterProfilesSchemaReady(pool))throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:ticket_reporter_profiles_schema');

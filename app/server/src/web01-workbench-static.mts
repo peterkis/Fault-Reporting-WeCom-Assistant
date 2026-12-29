@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { failP2016 } from './p2-016-domain-contracts.mjs';
 import {negotiateStaticEncoding,type StaticEncoding} from './static-encoding.mjs';
-const UI=/^\/workbench\/app(?:\/(?:items\/(?:ticket|review|intake)\/[0-9a-f-]{36}\/?|settings\/(?:staff|source-groups)\/?|reports\/new\/?|incidents\/candidates(?:\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})?\/?|incidents\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/?|))?$/iu;
+const UI=/^\/workbench\/app(?:\/(?:items\/(?:ticket|review|intake)\/[0-9a-f-]{36}\/?|settings\/(?:staff|source-groups|reporter-directory)\/?|reports\/new\/?|incidents\/candidates(?:\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})?\/?|incidents\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/?|))?$/iu;
 export function createWeb01WorkbenchStatic({enabled=false,embeddedLogin=false,conversationsEnabled=false,notificationExceptionsEnabled=false,webReportsEnabled=false,attachmentsEnabled=false,employeeMediaEnabled=false,actorAvatarsEnabled=false}: {enabled?:boolean;embeddedLogin?:boolean;conversationsEnabled?:boolean;notificationExceptionsEnabled?:boolean;webReportsEnabled?:boolean;attachmentsEnabled?:boolean;employeeMediaEnabled?:boolean;actorAvatarsEnabled?:boolean}={}) {
   return async(pathname: string,response: ServerResponse)=>{
     if(pathname!=='/workbench/app'&&!pathname.startsWith('/workbench/app/'))return false;

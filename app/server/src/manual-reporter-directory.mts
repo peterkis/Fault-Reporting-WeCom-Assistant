@@ -5,6 +5,8 @@ import type {WorkbenchSessionPredicate} from './p2-016-workbench-wecom-auth.mjs'
 import {createThirdPartyStaffDirectoryAdapter} from './p2-007-third-party-staff-directory-adapter.mjs';
 import type {DirectorySnapshot} from './p2-007-staff-directory-contracts.mjs';
 import {failP2016,transactionP2016} from './p2-016-domain-contracts.mjs';
+import {claimQueued,lockReporterScope as lock,recordScheduledRun,reporterClock as wallClock,
+  requireSyncAuthority,SyncAuthorityRevoked,SyncLeaseExpired,type SyncClaim} from './manual-reporter-sync.mjs';
 
 const digest=(value:string)=>createHash('sha256').update(value).digest('hex');
 export function reporterScope(settings:ReporterDirectorySettings,corp:string,agent:string,profile:WorkbenchReporterProfileScope['validationProfile']){
@@ -76,21 +78,23 @@ function project(tree:DirectorySnapshot,disabled:Set<string>){
   return {members,departments,memberships};
 }
 
-const lock=(tx:PostgresTransaction,scope:string)=>tx.query('SELECT pg_advisory_xact_lock(hashtext($1))',['THIRD_STAFF_DIRECTORY_SYNC:'+scope]);
 // Use the database's Shanghai wall clock, including after waiting for a lock.
 // The worker only wakes the scheduler. No interval since process start owns a slot.
-const wallClock='platform.local_from_epoch_ms(platform.physical_epoch_ms())';
-async function claim(pool:PostgresPool,scope:string,rootHash:string,scheduled:boolean,signal:AbortSignal){
+async function claim(pool:PostgresPool,scope:string,rootHash:string,scheduled:boolean,signal:AbortSignal,manual:boolean){
   return transactionP2016(pool,async tx=>{
     await tx.query("SET LOCAL lock_timeout='3s'");
     await lock(tx,scope);
     signal.throwIfAborted();
     await tx.query(`UPDATE directory.sync_run SET status='FAILED',completed_at=${wallClock},error_code='LEASE_EXPIRED'
       WHERE source_scope=$1 AND status='RUNNING' AND started_at<=${wallClock}-interval '90 seconds'`,[scope]);
+    if(manual){
+      const pending=await claimQueued(tx,scope,rootHash);
+      if(pending!==undefined)return pending;
+    }
     // The 036 ledger already records actual attempts. The latest due boundary
     // determines which missed retries to skip. A superseded lease is not a failed
     // attempt. Any successful refresh covers the slot in which it was published.
-    return (await tx.query<{id:string}>(`WITH clock AS MATERIALIZED (SELECT ${wallClock} AS stamp),
+    const id=(await tx.query<{id:string}>(`WITH clock AS MATERIALIZED (SELECT ${wallClock} AS stamp),
       window_start AS (SELECT stamp,date_bin(interval '12 hours',stamp,timestamp '2000-01-01') AS slot FROM clock),
       due AS (SELECT stamp,slot,slot + (SELECT max(delay) FROM
         (VALUES (interval '0 minutes'),(interval '5 minutes'),(interval '15 minutes'),(interval '30 minutes'))
@@ -101,13 +105,53 @@ async function claim(pool:PostgresPool,scope:string,rootHash:string,scheduled:bo
         AND (NOT $3::boolean OR (
           NOT EXISTS(SELECT 1 FROM directory.current_snapshot WHERE source_scope=$1 AND fetched_at>=slot)
           AND NOT EXISTS(SELECT 1 FROM directory.sync_run WHERE source_scope=$1 AND started_at>=boundary
-            AND status='FAILED' AND error_code IS DISTINCT FROM 'LEASE_EXPIRED' AND error_code IS DISTINCT FROM 'STOPPED')
+            AND status='FAILED' AND error_code IS DISTINCT FROM 'LEASE_EXPIRED' AND error_code IS DISTINCT FROM 'STOPPED'
+            AND error_code IS DISTINCT FROM 'ACCESS_REVOKED')
         ))
       RETURNING run_id::text AS id`,[scope,rootHash,scheduled])).rows[0]?.id??null;
+    if(!id)return null;
+    if(manual)await recordScheduledRun(tx,scope,id);
+    return {id,authority:null};
   });
 }
 
-async function publish(pool:PostgresPool,scope:string,rootHash:string,id:string,data:ReturnType<typeof project>,signal:AbortSignal){
+// Compare distinct people, not edges. A reassigned provider ID is a removal
+// and an addition. Only aggregate counts survive this publication transaction.
+async function recordChanges(tx:PostgresTransaction,scope:string,id:string,data:ReturnType<typeof project>,unchanged:boolean){
+  let added=0,removed=0,changed=0;
+  if(!unchanged){
+    const previous=await tx.query<{provider_user_id:string;employee_id:string;nickname:string|null;account_status:string;departments:string[][]}>(`
+      SELECT m.provider_user_id,m.employee_id,m.nickname,m.account_status,
+        jsonb_agg(jsonb_build_array(d.provider_department_id,d.name,d.parent_provider_department_id)) AS departments
+      FROM directory.member_current m JOIN directory.membership_current x USING(source_scope,provider_user_id)
+      JOIN directory.department_current d USING(source_scope,provider_department_id)
+      WHERE m.source_scope=$1 GROUP BY m.source_scope,m.provider_user_id`,[scope]);
+    const prior=new Map(previous.rows.map(row=>[row.provider_user_id,row]));
+    const labels=new Map(data.departments.map(d=>[d.provider_department_id,
+      JSON.stringify([d.provider_department_id,d.name,d.parent_provider_department_id])]));
+    const memberships=new Map<string,Set<string>>();
+    for(const row of data.memberships){
+      const set=memberships.get(row.provider_user_id)??new Set<string>();
+      set.add(labels.get(row.provider_department_id)??reject());
+      memberships.set(row.provider_user_id,set);
+    }
+    for(const person of data.members){
+      const old=prior.get(person.provider_user_id);
+      if(!old||old.employee_id!==person.employee_id){added++;continue;}
+      prior.delete(person.provider_user_id);
+      const departments=memberships.get(person.provider_user_id);
+      if(old.nickname!==person.nickname||old.account_status!==person.account_status||
+        old.departments.length!==departments?.size||old.departments.some(d=>!departments.has(JSON.stringify(d))))changed++;
+    }
+    removed=prior.size;
+  }
+  const update=await tx.query(`UPDATE reporter_sync.operation SET added=$3,changed=$4,removed=$5
+    WHERE source_scope=$1 AND run_id=$2`,[scope,id,added,changed,removed]);
+  if(update.rowCount!==1)reject();
+}
+
+async function publish(pool:PostgresPool,scope:string,rootHash:string,claim:SyncClaim,data:ReturnType<typeof project>,signal:AbortSignal,manual:boolean){
+  const {id}=claim;
   const {departments,members,memberships}=data;
   return transactionP2016(pool,async tx=>{
     await tx.query("SET LOCAL lock_timeout='3s'");
@@ -115,6 +159,7 @@ async function publish(pool:PostgresPool,scope:string,rootHash:string,id:string,
     signal.throwIfAborted();
     if(!(await tx.query(`SELECT 1 FROM directory.sync_run WHERE run_id=$1 AND source_scope=$2 AND status='RUNNING'
       AND started_at>${wallClock}-interval '90 seconds' FOR UPDATE`,[id,scope])).rowCount)reject();
+    await requireSyncAuthority(tx,scope,claim);
     const previous=(await tx.query<{snapshot_version:string;member_count:number;department_count:number}>(`
       SELECT snapshot_version,member_count,department_count FROM directory.current_snapshot
       WHERE source_scope=$1 FOR UPDATE`,[scope])).rows[0];
@@ -130,6 +175,7 @@ async function publish(pool:PostgresPool,scope:string,rootHash:string,id:string,
     }
     const version=digest(JSON.stringify([departments,members,memberships]));
     signal.throwIfAborted();
+    if(manual)await recordChanges(tx,scope,id,data,previous?.snapshot_version===version);
     if(previous?.snapshot_version!==version){
       // Never carry per-person enrichment or verification into a replacement projection.
       // Preserve explicit revocations for surviving identities regardless of a newer tree.
@@ -159,11 +205,13 @@ async function publish(pool:PostgresPool,scope:string,rootHash:string,id:string,
       fetched_at=EXCLUDED.fetched_at,published_at=CASE WHEN current.snapshot_version=$3 THEN current.published_at ELSE EXCLUDED.fetched_at END`,
       [scope,rootHash,version,...counts]);
     signal.throwIfAborted();
+    await requireSyncAuthority(tx,scope,claim,'LOCK');
     const finished=await tx.query(`UPDATE directory.sync_run SET status='SUCCEEDED',completed_at=${wallClock},
       snapshot_version=$3,department_count=$4,member_count=$5,membership_count=$6
       WHERE run_id=$1 AND source_scope=$2 AND status='RUNNING' AND started_at>${wallClock}-interval '90 seconds'`,
       [id,scope,version,...counts]);
     if(finished.rowCount!==1)reject();
+    await requireSyncAuthority(tx,scope,claim);
     signal.throwIfAborted();
     return version;
   });
@@ -172,21 +220,30 @@ async function publish(pool:PostgresPool,scope:string,rootHash:string,id:string,
 export function createReporterDirectorySync(pool:PostgresPool,settings:ReporterDirectorySettings&WorkbenchReporterProfileScope,fetchImpl:typeof fetch){
   const scope=reporterScope(settings,settings.corpId,settings.agentId,settings.validationProfile),rootHash=digest(settings.rootRef);
   const stop=new AbortController();
+  const manual=settings.manualSyncEnabled===true;
+  let active:SyncClaim|null=null;
   let disabled=new Set<string>();
   const adapter=createThirdPartyStaffDirectoryAdapter({fetchImpl,keyProvider:()=>process.env.THIRD_STAFF_INFO_SYNC_KEY,
+    beforeRequest:async()=>{
+      if(!active)reject();
+      await requireSyncAuthority(pool,scope,active,'FETCH');
+    },
     reporterFields:{mobile:false,sex:false},validateTree:body=>{disabled=validateReporterTree(body,settings);}});
   async function sync(scheduled:boolean){
-    const id=await claim(pool,scope,rootHash,scheduled,stop.signal);if(!id)return null;
+    const held=await claim(pool,scope,rootHash,scheduled,stop.signal,manual);if(!held)return null;
+    active=held;
     try{
       stop.signal.throwIfAborted();
       const tree=await adapter.syncOrganizationTree({source_scope:scope,root_ref:settings.rootRef,signal:stop.signal});
-      return await publish(pool,scope,rootHash,id,project(tree,disabled),stop.signal);
-    }catch{
+      return await publish(pool,scope,rootHash,held,project(tree,disabled),stop.signal,manual);
+    }catch(error){
       await pool.query(`UPDATE directory.sync_run SET status='FAILED',completed_at=${wallClock},error_code=$3
-        WHERE source_scope=$1 AND run_id=$2 AND status='RUNNING'`,[scope,id,stop.signal.aborted?'STOPPED':'REPORTER_SYNC_FAILED']);
+        WHERE source_scope=$1 AND run_id=$2 AND status='RUNNING'`,[scope,held.id,
+          stop.signal.aborted?'STOPPED':error instanceof SyncAuthorityRevoked?'ACCESS_REVOKED':
+            error instanceof SyncLeaseExpired?'LEASE_EXPIRED':'REPORTER_SYNC_FAILED']);
       if(stop.signal.aborted)return null;
       throw Error('REPORTER_DIRECTORY_SYNC_FAILED');
-    }
+    }finally{active=null;}
   }
   let running:Promise<string|null>|null=null,nextPoll=0;
   function runOnce(scheduled=false){

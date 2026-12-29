@@ -1,0 +1,73 @@
+.reporter-directory {
+  container-type: inline-size;
+  font-size: var(--fs-sm);
+  font-variant-numeric: var(--font-numeric-variant);
+}
+.workspace.reporter-directory>.ds-page-header {
+  min-height: 0;
+}
+.reporter-directory>.ds-toolbar>span {
+  margin-right: auto;
+  color: var(--text-secondary);
+}
+.directory-notice, .directory-state {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+}
+.directory-notice {
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  min-height: var(--lh-lg);
+  color: var(--text-secondary);
+}
+.directory-state {
+  font-weight: var(--fw-medium);
+  color: var(--tone-brand-fg);
+}
+.directory-state>svg {
+  width: var(--icon-md);
+  height: var(--icon-md);
+  flex: none;
+}
+.directory-state[data-status="SUCCEEDED"] {color: var(--tone-success-fg);}
+.directory-state[data-status="FAILED"] {color: var(--tone-danger-fg);}
+.directory-notice small {
+  margin-left: var(--space-2);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-regular);
+}
+.directory-summary {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.7fr 1.7fr;
+  padding-block: var(--space-4);
+  margin: 0 0 var(--space-6);
+  gap: var(--space-3);
+  border-bottom: 1px solid var(--border-hair);
+}
+.directory-summary dt {color: var(--text-secondary);}
+.directory-summary dd {
+  margin: var(--space-1) 0 0;
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-xl);
+}
+.directory-report>h2 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semibold);
+}
+.directory-report .ds-data-table table {min-width: calc(var(--space-16) * 11);}
+.directory-report .ds-data-table :is(th,td):first-child {width: 16%;}
+.directory-report .ds-data-table :is(th,td):last-child {width: 18%;}
+.directory-report .ds-data-table td {padding-block: var(--space-2);}
+.directory-report .ds-table-number {word-break: keep-all; overflow-wrap: normal;}
+.directory-report .ds-data-table small {font-weight: var(--fw-regular);}
+@container (max-width: 680px) {
+  .directory-summary {grid-template-columns: 1fr 1fr;}
+  .reporter-directory>.ds-toolbar {flex-wrap: wrap; height: auto; justify-content: flex-end;}
+  .reporter-directory>.ds-toolbar>span {flex: 1 0 100%;}
+}
+@container (max-width: 400px) {
+  .directory-summary>div:nth-child(n+3) {grid-column: 1 / -1;}
+}

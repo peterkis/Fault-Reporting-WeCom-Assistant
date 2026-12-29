@@ -61,7 +61,7 @@ flowchart LR
 | [只读 POST /api/workbench/reporter-directory/suggestions](../../docs/api/workbench/reporter-suggestions.md) | JSON 正文中的词、可选科室、页长、游标 → 获准的科室组、人员引用、目录版本、科室关系引用、显示名、不可区分标记、下页、最近成功时间 | 关键词和游标不放 URL，防止进入普通访问日志。响应 no-store，不回电话、尾号、工号、账号、证明或原始代码。拼音索引、性别投影、选人核实分票接入 |
 | 拟增 GET /api/workbench/reporter-directory/selection | 单人引用、关系、版本 → 该人核实状态、获准字段、电话可用状态、通知资格和本次受控引用 | 只在明确选人后读取，不允许批量。取号权限独立，等待结束后重查。用途不符、标识猜测或已失权不得返回旧数据 |
 | 拟增 GET /api/workbench/reports/recent | 已核实的、绑定当前员工的原人引用 → 可见未结工单的必要摘要及可查看入口 | 服务端当前时间往前 24 小时按建单时间筛选，按原可读规则过滤再计数。取数期间和打开详情时重验。拒绝或错误不伪装为零条 |
-| 拟增 GET /api/workbench/reporter-directory/sync 与 POST 同一资源 | 最近运行、数量、时间、变化和历史或幂等受理的任务标识 | 仅获准管理员。POST 要求 CSRF 和幂等标识。多人点击可指向同一运行。获准触发不等于发布成功 |
+| [GET /api/workbench/reporter-directory/sync 与 POST 同一资源](../../docs/api/workbench/reporter-directory.md#主动同步与运行历史) | 最近运行、数量、时间、变化、历史及按原操作只读核对，或幂等受理的运行标识 | 仅获准管理员。POST 要求 CSRF 和幂等标识。多人点击可指向同一运行。获准触发不等于发布成功 |
 | 现有 POST /api/workbench/reports 及本人处理入口的新版合同 | 原受理字段、人员与关系引用、本单联系资料及其来源、显式动作和选组、命令 UUID | 旧版请求含义不变。禁止客户指定核实结论、性别、原始收件人或私有证明。手填不获得企微权限 |
 | 现有 GET /api/workbench/reports/commands/{commandId} | 当前主体、原用途和原 UUID → 已提交、确认失败或仍未知 | 不创建新事实。复用前核对当前原目标读取权，不用回执推导提交新意图的资格 |
 | 本人服务原有列表、详情、时间线、材料及反馈入口 | 新增核实代录这一真实来源适配，复用原对象引用及安全数据投影 | 不能只接通知深链。本人 READ、补充、附件、反馈分别授权。科室共享不获写权，不能看内部备注 |

@@ -38,7 +38,7 @@
 | 本人实际看到材料后的独立阅读位置、原UUID安全核对与原 Session cursor（默认关闭） | [个人阅读位置](workbench/personal-read.md)／[T35执行记录](../../plans/admin-workbench-integration/execution/t35.md) |
 | 人工复核、Contact Journey 与确定性决策 | [人工复核](workbench/manual-reviews.md) |
 | 明确故障确认并原子开始、显式关联沟通、原用途24h恢复／安全核对（T15，默认关闭） | [复核到处理](workbench/manual-reviews.md#确认明确故障并开始处理wbint-t15默认关闭) |
-| 新报修通讯录首次同步及管理员摘要（默认关闭） | [报修人通讯录](workbench/reporter-directory.md) |
+| 新报修通讯录首次、定时及管理员主动同步，查询状态与历史（默认关闭） | [报修人通讯录](workbench/reporter-directory.md) |
 | 新报修姓名、科室与候选续页（默认关闭） | [只读检索、授权清单与撤权](workbench/reporter-suggestions.md) |
 | 工作人员代录、经核实成员选择及本人立即处理（默认关闭） | [代录报修与候选、回执、恢复合同](workbench/manual-reports.md)；[T17](../../plans/admin-workbench-integration/execution/t17.md)／[T18 本地隔离证据](../../plans/admin-workbench-integration/execution/t18.md)／[T19 本地隔离证据](../../plans/admin-workbench-integration/execution/t19.md) |
 | 公共故障候选、人工确认、报告关联、订阅 | [公共故障](workbench/incidents.md) |

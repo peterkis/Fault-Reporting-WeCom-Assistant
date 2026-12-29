@@ -163,6 +163,114 @@ test('MRD-04 first Worker publication reaches administrator settings without rev
  }
 });
 
+test('MRD-06 an admin follows the accepted sync through settings, including a lost response, with read-only refresh',{timeout:150000},async()=>{
+ const directory=await mkdtemp(join(tmpdir(),'reporter-settings-'));
+ try{
+  await withP2016IsolatedDatabase({databaseUrl:process.env.PILOT_DATABASE_URL,purpose:'mrdui',run:async({pool,databaseUrl}:{pool:PostgresPool;databaseUrl:string})=>{
+   await migrateWorkbenchDatabase(databaseUrl);
+   const {migrateReporterSync}=await import('../app/server/scripts/manual-reporter-sync-migrate.mjs');
+   await migrateReporterSync({databaseUrl,expectedDatabase:new URL(databaseUrl).pathname.slice(1),mode:'apply'});
+   const access=createPilotAccessService({pool});
+   await access.upsertPrincipal({wecomUserId:'runtime-staff',displayName:'合成管理员',roles:['ADMIN'],resolverTeamIds:['PILOT_IT']});
+   await access.upsertPrincipal({wecomUserId:'runtime-handler',displayName:'合成接线员',roles:['HANDLER'],resolverTeamIds:['PILOT_IT']});
+   const port=await unusedPort(),f=workbenchTestSettings(directory,port);
+   f.env.PILOT_DATABASE_URL=databaseUrl;
+   f.settings.workbenchReporterDirectory={rootRef:'synthetic-approved',departmentIds:['a'],manualSyncEnabled:true};
+   f.env.THIRD_STAFF_INFO_SYNC_KEY='synthetic-directory-key';
+   let controller:Awaited<ReturnType<typeof workbenchMain>>;
+   const tls=await createYxxBrowserFixture({pool,createApp:({origin}:{origin:string})=>{
+    f.settings.publicOrigin=origin;f.settings.reporterOrigin=origin;f.save();return createServer();
+   },startApp:async()=>{
+    controller=await workbenchMain(['--start'],{env:f.env,roleScriptUrl:new URL('./helpers/human-workbench-boundaries-role.mjs',import.meta.url)});
+    assert.ok(controller);return controller.origin;
+   },stopApp:async()=>{if(controller)assert.equal((await controller.stop()).process_count,0);}});
+   assert.ok(tls);
+   let browser:NonNullable<Awaited<ReturnType<typeof tls.launch>>>|undefined;
+   try{
+    const root=tls.origin+'/workbench/app/',sync='/api/workbench/reporter-directory/sync';
+    const login=async(code:string)=>{
+     const staff=client('http://127.0.0.1:'+port,tls.origin);
+     const start=await staff.get('/workbench/login');assert.ok(start.headers.location);
+     const state=new URL(start.headers.location).searchParams.get('state');
+     assert.equal((await staff.get('/workbench/callback?code='+code+'&state='+state)).status,303);
+     const boot=await staff.get('/api/lifecycle/bootstrap');
+     assert.equal(boot.body.reporter_directory_sync_enabled===true,code==='staff');
+     return {staff,cookies:[...staff.cookies].map(([name,value])=>({name,value,url:tls.origin,secure:true}))};
+    };
+    const admin=await login('staff'),handler=await login('handler');
+    await until(async()=> (await pool.query("SELECT 1 FROM directory.current_snapshot WHERE source_scope LIKE 'workbench-reporter:%'")).rowCount===1);
+    browser=await tls.launch({width:1440,height:960});assert.ok(browser);
+    await browser.command('Page.bringToFront');
+    await browser.command('Network.setCookies',{cookies:admin.cookies});
+    await browser.command('Page.navigate',{url:root});
+    await openWorkbenchSettings(browser);
+    const link='.settings-link[href="/workbench/app/settings/reporter-directory"]';
+    assert.equal(await browser.evaluate(`document.querySelector('${link}')?.closest('section')?.querySelector('h3')?.textContent`),'工作台管理');
+    await clickWorkbenchControl(browser,link);
+    await browser.waitFor("document.querySelector('.directory-summary')?.innerText.includes('1 人')");
+    const report="document.querySelector('.directory-report')?.innerText";
+    const summary=String(await browser.evaluate(report));
+    assert.match(summary,/下次定时同步/u);assert.match(summary,/2 个/u);assert.match(summary,/定时同步/u);
+    assert.doesNotMatch(summary,/synthetic|staff-01|合成报修人|门诊|综合科|导出|密钥|电话/iu);
+    await browser.evaluate(`(()=>{
+     const original=window.fetch;
+     window.syncTrace={posts:0,checks:0,refreshes:0,lost:false,retry:null,sameKey:false};
+     window.fetch=async(input,init)=>{
+      const url=new URL(input,location.href),trace=window.syncTrace;
+      if(url.pathname!==${JSON.stringify(sync)})return original(input,init);
+      if(init?.method==='POST'){
+       const command=JSON.parse(init.body).client_command_id;
+       if(trace.posts===1&&!trace.retry){
+        trace.retry=command;throw new TypeError('synthetic network unavailable before send');
+       }
+       if(trace.retry)trace.sameKey=trace.retry===command;
+       trace.posts++;
+       const response=await original(input,init);
+       if(response.status===202&&trace.posts===2){
+        await response.arrayBuffer();trace.lost=true;throw new TypeError('synthetic response lost');
+       }
+       return response;
+      }
+      if(url.searchParams.has('client_command_id'))trace.checks++;
+      const response=await original(input,init);trace.refreshes++;return response;
+     };
+    })()`);
+    const send='[data-action=sync-directory]',reload='[data-action=refresh-directory]';
+    await clickWorkbenchControl(browser,send);
+    await browser.waitFor("/本次同步已受理|正在同步通讯录|本次同步成功/.test(document.querySelector('.directory-notice')?.innerText)");
+    await browser.waitFor("document.querySelector('.directory-notice [data-status=SUCCEEDED]')?.innerText.includes('本次同步成功')",{timeoutMs:45000});
+    const first=await admin.staff.get(sync);assert.equal(first.status,200);
+    assert.ok(Array.isArray(first.body.history));assert.equal(first.body.history.filter(row=>object(row).trigger==='MANUAL').length,1);
+    const stamp=await browser.evaluate('window.syncTrace.refreshes');
+    await clickWorkbenchControl(browser,reload);
+    await browser.waitFor('window.syncTrace.refreshes>'+String(stamp));
+    assert.equal(await browser.evaluate('window.syncTrace.posts'),1);
+    await browser.command('Emulation.setDeviceMetricsOverride',{width:900,height:650,deviceScaleFactor:1,mobile:false});
+    await browser.waitFor("innerWidth===900 && document.documentElement.scrollWidth<=innerWidth");
+    await clickWorkbenchControl(browser,send);
+    await browser.waitFor("window.syncTrace.checks>0 && document.querySelector('[data-action=sync-directory]:enabled')?.innerText.includes('重试原请求')");
+    assert.equal(await browser.evaluate('window.syncTrace.posts'),1);
+    await clickWorkbenchControl(browser,send);
+    await browser.waitFor("window.syncTrace.lost && window.syncTrace.sameKey && window.syncTrace.checks>=2 && document.querySelectorAll('.directory-report tbody tr').length>=3");
+    await browser.waitFor("document.querySelector('.directory-notice [data-status=SUCCEEDED]')?.innerText.includes('本次同步成功')",{timeoutMs:45000});
+    const second=await admin.staff.get(sync);
+    assert.ok(Array.isArray(second.body.history));assert.equal(second.body.history.filter(row=>object(row).trigger==='MANUAL').length,2);
+    assert.equal(await browser.evaluate('window.syncTrace.posts'),2);
+    assert.match(String(await browser.evaluate(report)),/手动同步/u);
+    await pool.query("UPDATE pilot_ticket.pilot_principal_role SET role='DISPATCHER' WHERE role='ADMIN'");
+    await clickWorkbenchControl(browser,reload);
+    await browser.waitFor("!document.querySelector('.directory-report')&&!document.querySelector('[data-action=sync-directory]')");
+    await browser.command('Network.setCookies',{cookies:handler.cookies});
+    await browser.command('Page.navigate',{url:root+'settings/reporter-directory'});
+    await browser.waitFor("document.body.innerText.includes('当前账号无法管理通讯录')");
+    assert.equal(await browser.evaluate("document.querySelector('.directory-report,[data-action=sync-directory]')===null"),true);
+    await openWorkbenchSettings(browser);
+    assert.equal(await browser.evaluate(`document.querySelector('${link}')===null`),true);
+   }finally{await browser?.close();await tls.close();}
+  }});
+ }finally{await rm(directory,{recursive:true,force:true});}
+});
+
 test('compiled receive-only Bot admits a new visible sender and group, deduplicates, denies outsiders and never sends',{timeout:120000},async()=>{
  const directory=await mkdtemp(join(tmpdir(),'human-workbench-inbound-'));let workerTraceFile:string|undefined;
  const outerFailures:unknown[]=[];
@@ -699,5 +807,65 @@ test('compiled entry completes normal Gateway intake, human handling, original r
    assert.equal((await pool.query<{n:number}>("SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname=current_database() AND application_name IN ('p2_g1_app','p2_g1_worker','p2_g1_gateway')")).rows[0]?.n,0);
   }});
   await assertNoP2016Residual({databaseUrl:process.env.PILOT_DATABASE_URL});console.log('HUMAN_WORKBENCH_CLOSURE_PROOF '+JSON.stringify({...evidence,compiled_parent_and_roles:true,process_count_started:3,process_count_stopped:0,owned_database_removed:true,scenarios:['A','B','C','D','E','F'].map(name=>({name,result:'PASS'}))}));
+ }finally{if(workerTraceFile)await rm(workerTraceFile,{force:true});await rm(directory,{recursive:true,force:true});}
+});
+
+test('MRD-06 compiled admin HTTP accepts authenticated idempotent requests and status is always read only',{timeout:120000},async()=>{
+ const directory=await mkdtemp(join(tmpdir(),'reporter-sync-'));let workerTraceFile:string|undefined;
+ try{
+  await withP2016IsolatedDatabase({databaseUrl:process.env.PILOT_DATABASE_URL,purpose:'mrdadmin',run:async({pool,databaseUrl}:{pool:PostgresPool;databaseUrl:string})=>{
+   await migrateWorkbenchDatabase(databaseUrl);
+   const {migrateReporterSync}=await import('../app/server/scripts/manual-reporter-sync-migrate.mjs');
+   await migrateReporterSync({databaseUrl,expectedDatabase:new URL(databaseUrl).pathname.slice(1),mode:'apply'});
+   workerTraceFile=join(tmpdir(),new URL(databaseUrl).pathname.slice(1)+'-worker-boundaries.jsonl');
+   const access=createPilotAccessService({pool});
+   const leader=await access.upsertPrincipal({wecomUserId:'runtime-staff',displayName:'合成管理员',roles:['ADMIN'],resolverTeamIds:['PILOT_IT']});
+   await access.upsertPrincipal({wecomUserId:'runtime-handler',displayName:'合成接线员',roles:['HANDLER'],resolverTeamIds:['PILOT_IT']});
+   const port=await unusedPort(),f=workbenchTestSettings(directory,port);
+   f.env.PILOT_DATABASE_URL=databaseUrl;f.env.THIRD_STAFF_INFO_SYNC_KEY='synthetic-directory-key';
+   f.settings.workbenchReporterDirectory={rootRef:'synthetic-approved',departmentIds:['a'],manualSyncEnabled:true};f.save();
+   const controller=await workbenchMain(['--start'],{env:f.env,roleScriptUrl:new URL('./helpers/human-workbench-boundaries-role.mjs',import.meta.url)});
+   assert.ok(controller);
+   try{
+    const base='http://127.0.0.1:'+port,origin=f.settings.publicOrigin,path='/api/workbench/reporter-directory/sync';
+    const admin=client(base,origin),handler=client(base,origin);
+    assert.equal((await admin.get(path)).status,401);
+    for(const [staff,code] of [[admin,'staff'],[handler,'handler']] as const){
+     const login=await staff.get('/workbench/login');assert.equal(login.status,302);assert.ok(login.headers.location);
+     const state=new URL(login.headers.location).searchParams.get('state');
+     assert.equal((await staff.get('/workbench/callback?code='+code+'&state='+state)).status,303);
+    }
+    const request={client_command_id:randomUUID()};
+    assert.equal((await admin.post(path,request)).status,403,'missing CSRF');
+    assert.equal((await handler.get('/api/lifecycle/bootstrap')).body.reporter_directory_sync_enabled,undefined);
+    assert.equal((await admin.get('/api/lifecycle/bootstrap')).body.reporter_directory_sync_enabled,true);
+    assert.equal((await handler.get(path)).status,403);
+    assert.equal((await handler.post(path,request)).status,403);
+    assert.equal((await admin.post(path,{...request,principal_id:leader.id})).status,400);
+    assert.equal((await admin.post(path+'?run_id='+randomUUID(),request)).status,400);
+    assert.equal((await admin.get(path+'?run_id='+randomUUID()+'&client_command_id='+request.client_command_id)).status,400);
+    assert.equal((await admin.get(path+'?run_id=invalid')).status,400);
+    assert.equal((await admin.get(path+'?export=true')).status,400);
+    assert.equal((await admin.get(path+'?client_command_id='+request.client_command_id)).body.tracked,null);
+    assert.equal((await pool.query('SELECT 1 FROM reporter_sync.request')).rowCount,0);
+    await until(async()=>(await pool.query("SELECT 1 FROM directory.current_snapshot WHERE source_scope LIKE 'workbench-reporter:%'")).rowCount===1);
+    const accepted=await admin.post(path,request);assert.equal(accepted.status,202);
+    assert.equal(accepted.headers['cache-control'],'no-store');assert.equal(accepted.body.status,'QUEUED');
+    assert.deepEqual(Object.keys(accepted.body).sort(),['run_id','status']);
+    assert.equal((await admin.post(path,request)).body.run_id,accepted.body.run_id);
+    const read=await admin.get(path+'?client_command_id='+request.client_command_id);
+    assert.equal(read.status,200);assert.equal(read.headers['cache-control'],'no-store');
+    assert.equal(object(read.body.tracked).run_id,accepted.body.run_id);
+    assert.equal(object(read.body.tracked).operator,'合成管理员');
+    assert.doesNotMatch(read.raw,/synthetic|runtime-staff|staff-01|合成报修人|门诊|provider_|source_scope|phone|session_id|csrf|identity|command_id|secret/u);
+    assert.ok(!read.raw.includes(leader.id));
+    for(let i=0;i<4;i++)assert.equal((await admin.get(path)).status,200);
+    assert.equal((await pool.query('SELECT 1 FROM reporter_sync.request')).rowCount,1);
+    await pool.query("UPDATE pilot_ticket.pilot_principal_role SET role='DISPATCHER' WHERE principal_id=$1 AND role='ADMIN'",[leader.id]);
+    assert.equal((await admin.get(path)).status,403);assert.equal((await admin.post(path,request)).status,403);
+    assert.equal((await admin.post(path,{client_command_id:randomUUID()})).status,403);
+    assert.equal((await pool.query('SELECT 1 FROM reporter_sync.request')).rowCount,1);
+   }finally{assert.equal((await controller.stop()).process_count,0);}
+  }});
  }finally{if(workerTraceFile)await rm(workerTraceFile,{force:true});await rm(directory,{recursive:true,force:true});}
 });

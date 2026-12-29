@@ -12,6 +12,25 @@ import {createHmac} from 'node:crypto';
 import {createWorkbenchBotMemberAdmission} from '../app/server/src/human-workbench-bot-member-admission.mjs';
 function fixture(run:(f:ReturnType<typeof workbenchTestSettings>)=>void|Promise<void>){const directory=mkdtempSync(join(tmpdir(),'human-workbench-config-'));return Promise.resolve().then(()=>run(workbenchTestSettings(directory))).finally(()=>rmSync(directory,{recursive:true,force:true}));}
 
+test('MRD-06 manual synchronization is opt-in for App and Worker, never for Gateway',()=>fixture(f=>{
+ const directory={rootRef:'hospital',departmentIds:['a']};
+ f.settings.workbenchReporterDirectory=directory;
+ f.env.THIRD_STAFF_INFO_SYNC_KEY='synthetic-directory-key';f.save();
+ const read=()=>readHumanWorkbenchConfiguration(f.env,{isolatedBoundaries:true});
+ const off=read();assert.ok(off.enabled);
+ assert.equal(readWorkbenchRoleSettings('APP',workbenchRoleEnvironment(off,'APP')).reporterDirectory?.manualSyncEnabled,undefined);
+ assert.equal(readWorkbenchWorkerSettings(workbenchRoleEnvironment(off,'WORKER')).reporterDirectory?.manualSyncEnabled,undefined);
+ writeFileSync(f.file,JSON.stringify({...f.settings,workbenchReporterDirectory:{...directory,manualSyncEnabled:'true'}}));
+ assert.throws(read,/workbenchReporterDirectory/u);
+ f.settings.workbenchReporterDirectory={...directory,manualSyncEnabled:true};f.save();
+ const c=read();assert.ok(c.enabled);
+ const app=workbenchRoleEnvironment(c,'APP'),worker=workbenchRoleEnvironment(c,'WORKER');
+ assert.equal(readWorkbenchRoleSettings('APP',app).reporterDirectory?.manualSyncEnabled,true);
+ assert.equal(readWorkbenchWorkerSettings(worker).reporterDirectory?.manualSyncEnabled,true);
+ assert.equal(app.THIRD_STAFF_INFO_SYNC_KEY,undefined);
+ assert.doesNotMatch(JSON.stringify(workbenchRoleEnvironment(c,'GATEWAY')),/manualSyncEnabled|synthetic-directory-key/u);
+}));
+
 test('MRD-07 search file is optional and only the App receives its absolute path',()=>fixture(f=>{
  f.settings.workbenchReporterDirectory={rootRef:'hospital',departmentIds:['a'],searchGrantsFile:'relative.json'};
  f.env.THIRD_STAFF_INFO_SYNC_KEY='synthetic-directory-key';f.save();

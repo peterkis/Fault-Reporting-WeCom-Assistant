@@ -118,7 +118,8 @@ export function WorkbenchReminders({principal,realtime,navigationBlocked,desktop
     source.onended=()=>{if(preview.current===source)preview.current=null;source.disconnect();gain.disconnect();};
     source.start();
   };
-  const showDirectory=principal.reporter_directory_status_enabled===true&&principal.roles.includes('ADMIN');
+  const manageDirectory=principal.reporter_directory_sync_enabled===true&&principal.roles.includes('ADMIN');
+  const showDirectory=!manageDirectory&&principal.reporter_directory_status_enabled===true&&principal.roles.includes('ADMIN');
   const directory=useQuery<Awaited<ReturnType<typeof api.reporterDirectoryStatus>>>({queryKey:['reporter-directory-status',principal.principal_id,authority],
     enabled:open&&showDirectory&&environmentAvailable,retry:false,gcTime:0,staleTime:0,
     refetchInterval:query=>!query.state.error&&query.state.data?.last_success_at===null?5000:false,
@@ -279,7 +280,8 @@ export function WorkbenchReminders({principal,realtime,navigationBlocked,desktop
           directory.data.last_success_at?<>{directory.data.departments} 个科室 · {directory.data.members} 人<br/>上次同步成功于 {directory.data.last_success_at}</>:
           '通讯录尚未就绪，仍可手填报修人。'}</div>
       </section>:null}
-      {(principal.source_group_directory_enabled||principal.staff_management_enabled)&&principal.roles.includes('ADMIN')?<section className="settings-section"><h3>工作台管理</h3>
+      {(manageDirectory||principal.source_group_directory_enabled||principal.staff_management_enabled)&&principal.roles.includes('ADMIN')?<section className="settings-section"><h3>工作台管理</h3>
+      {manageDirectory?<Link className="settings-link" to="/settings/reporter-directory" aria-disabled={navigationBlocked} onClick={event=>{if(navigationBlocked)event.preventDefault();else closeSettings();}}>报修人通讯录<ArrowUpRight size={16}/></Link>:null}
       {principal.staff_management_enabled?<Link className="settings-link" to="/settings/staff" aria-disabled={navigationBlocked} onClick={event=>{if(navigationBlocked)event.preventDefault();else closeSettings();}}>人员授权与处理组<ArrowUpRight size={16}/></Link>:null}
       {principal.source_group_directory_enabled?<Link className="settings-link" to="/settings/source-groups" data-action="open-source-groups" aria-disabled={navigationBlocked} onClick={event=>{if(navigationBlocked)event.preventDefault();else closeSettings();}}>来源群名称<ArrowUpRight size={16}/></Link>:null}</section>:null}</div><footer className="settings-footer"><HButton type="button" onClick={finishSettings} isDisabled={desktopPending} tone="primary">完成</HButton></footer></Modal.Dialog></Modal.Container></Modal.Backdrop>
   </section>;
