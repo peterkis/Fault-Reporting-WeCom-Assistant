@@ -103,7 +103,9 @@ export function retainedReporterTarget(input:unknown,principalId:string,selectio
     const v=exactP2016(input,['schema_version','purpose','selection','application','directory_source_scope','actor_principal_id','object_access','authorized_at','authorized_at_epoch_ms','valid_until','valid_until_epoch_ms','proof']);
     const original=reporterSelection(v.selection),p=exactP2016(v.proof,['source','scope','mapping_config_hash','verification_method','profile_source','directory_source_scope','directory_snapshot_version','profile_at_report','binding_proof_ref','account_status','binding_state','proof_kind','reachability','verified_at','verified_at_epoch_ms','actor_principal_id']);
     const application=exactP2016(v.application,['sourceCorpScope','sourceAppScope']),target=scope(p.scope);
-    if(v.schema_version!==1||v.purpose!=='ADMISSION'||v.object_access!=='ALLOWED'||uuidP2016(v.actor_principal_id)!==principalId
+    const supported=(v.schema_version===1&&p.verification_method==='VERIFIED_DELEGATED_MAPPING')
+      ||(v.schema_version===2&&(p.verification_method==='VERIFIED_APP_OPENID'||p.verification_method==='VERIFIED_DELEGATED_MAPPING'));
+    if(!supported||v.purpose!=='ADMISSION'||v.object_access!=='ALLOWED'||uuidP2016(v.actor_principal_id)!==principalId
       ||uuidP2016(p.actor_principal_id)!==principalId||original.candidate_ref!==selection.candidate_ref||original.candidate_version!==selection.candidate_version
       ||p.source!=='VERIFIED_DIRECTORY_SELECTION'||p.account_status!=='ACTIVE'||p.binding_state!=='VERIFIED'
       ||application.sourceCorpScope!==target.sourceCorpScope||application.sourceAppScope!==target.sourceAppScope)unavailable();

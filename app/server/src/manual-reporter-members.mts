@@ -127,7 +127,8 @@ export function createReporterMembers(scope:string,runtime:ReporterSelectionRunt
         ||Number(verified.checkedEpochMs)>Date.now())return unavailable();
       return verified.checkedEpochMs;
     }
-    return {bound:true as const,current,owner,reachability,verify};
+    return {bound:true as const,current,owner,reachability,verify,member,openId,authority,
+      method:legacy===null?'VERIFIED_APP_OPENID' as const:'VERIFIED_DELEGATED_MAPPING' as const,expires:Number(approved.expires)};
   };
 }
 

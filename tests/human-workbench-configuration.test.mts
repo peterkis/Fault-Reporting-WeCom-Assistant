@@ -92,6 +92,13 @@ test('MRD-10 selection requires separate App-only authority and detail access, b
  f.env.THIRD_STAFF_SELECTION_KEY='synthetic-selection';
  const config=read(),app=workbenchRoleEnvironment(config,'APP');
  assert.deepEqual(readWorkbenchRoleSettings('APP',app).reporterDirectory?.selection,selection);
+ assert.equal(readWorkbenchRoleSettings('APP',app).reporterDirectory?.selection?.admissionEnabled,undefined);
+ f.settings.workbenchReporterDirectory={...dir,selection:{...selection,admissionEnabled:true}};f.save();
+ const admission=read();
+ assert.equal(readWorkbenchRoleSettings('APP',workbenchRoleEnvironment(admission,'APP')).reporterDirectory?.selection?.admissionEnabled,true);
+ for(const role of ['WORKER','GATEWAY'] as const)assert.doesNotMatch(JSON.stringify(workbenchRoleEnvironment(admission,role)),/admissionEnabled/u);
+ writeFileSync(f.file,JSON.stringify({...f.settings,workbenchReporterDirectory:{...dir,selection:{...selection,admissionEnabled:'true'}}}));
+ assert.throws(read,/workbenchReporterDirectory/u);
  assert.equal(app.THIRD_STAFF_SELECTION_KEY,'synthetic-selection');
  assert.equal(app.THIRD_STAFF_INFO_SYNC_KEY,undefined);
  assert.throws(()=>readWorkbenchRoleSettings('APP',{...app,THIRD_STAFF_SELECTION_KEY:undefined}),/THIRD_STAFF_SELECTION_KEY/u);

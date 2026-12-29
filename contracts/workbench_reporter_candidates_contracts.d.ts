@@ -39,6 +39,19 @@ export interface ReporterDirectoryChoice {
   readonly person_ref:string;
   readonly relationship_ref:string;
 }
+export interface SavedReporterChoice extends ReporterDirectoryChoice {
+  readonly selection_ref:string;
+}
+export interface DirectoryManualReportCommand extends Omit<ManualReportCommand,'schema_version'|'reporter'> {
+  readonly schema_version:2;
+  readonly reporter:SavedReporterChoice & {
+    readonly verification:'DIRECTORY_SELECTION';
+    readonly contact_version:string;
+    readonly contact:string;
+    readonly department:string|null;
+    readonly contact_edited:boolean;
+  };
+}
 export type ReporterDirectoryDetails=ReporterDirectoryChoice & {
   readonly schema_version:1;
   readonly display_name:string;
@@ -46,6 +59,7 @@ export type ReporterDirectoryDetails=ReporterDirectoryChoice & {
 } & ({
   readonly state:'VERIFIED';
   readonly selection_ref:string;
+  readonly contact_version:string;
   readonly verified_at:string;
   readonly message_reachability:'REACHABLE'|'UNREACHABLE'|'UNKNOWN';
   readonly sex:'MALE'|'FEMALE'|null;
@@ -59,6 +73,12 @@ export type ReporterDirectoryDetails=ReporterDirectoryChoice & {
   readonly phone:null;
   readonly sex:null;
 });
+export interface DirectoryContactChange {
+  readonly accepted:false;
+  readonly client_command_id:string;
+  readonly error:{readonly code:'P2_016_REPORTER_CONTACT_CHANGED';readonly retryable:false};
+  readonly current:Extract<ReporterDirectoryDetails,{state:'VERIFIED'}>;
+}
 export interface WorkbenchReporterCandidate {
   readonly candidate_ref:string;
   readonly candidate_version:string;

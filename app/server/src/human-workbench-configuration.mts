@@ -32,6 +32,7 @@ export interface ReporterSelectionSettings {
  bindingsFile:string;
  phoneEnabled:boolean;
  sexDictionary?:ReporterSexDictionary;
+ admissionEnabled?:boolean;
 }
 export interface WorkbenchConfiguration {selectionKey?:string}
 export interface ReporterSexSettings {rootRef:string;dictionary:ReporterSexDictionary;sinceEpochMs:string;botEnabled:boolean}
@@ -60,10 +61,11 @@ function directorySettings(value:unknown,worker=false):ReporterDirectorySettings
  let selection:ReporterSelectionSettings|undefined;
  if(d.selection!==null){
   if(worker||!searchGrantsFile)configurationError(field);
-  const input=exact({sexDictionary:null,...record(d.selection,field)},['bindingsFile','phoneEnabled','sexDictionary'],field);
+  const input=exact({sexDictionary:null,admissionEnabled:false,...record(d.selection,field)},['bindingsFile','phoneEnabled','sexDictionary','admissionEnabled'],field);
   const bindingsFile=text(input.bindingsFile,field,2048);
   if(!isAbsolute(bindingsFile)||bindingsFile===searchGrantsFile||typeof input.phoneEnabled!=='boolean')configurationError(field);
-  selection={bindingsFile,phoneEnabled:input.phoneEnabled};
+  if(typeof input.admissionEnabled!=='boolean')configurationError(field);
+  selection={bindingsFile,phoneEnabled:input.phoneEnabled,...(input.admissionEnabled?{admissionEnabled:true}:{})};
   if(input.sexDictionary!==null){
    const raw=exact(input.sexDictionary,['male','female'],field);
    const dictionary={male:text(raw.male,field,32),female:text(raw.female,field,32)};

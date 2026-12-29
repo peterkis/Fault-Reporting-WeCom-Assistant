@@ -96,7 +96,7 @@ T40 默认关闭的 `GET /api/workbench/reminders` 位于 W 宿主，读取当�
 | CW18 | GET | `/api/workbench/conversations/summary` | W | 本地实现、沿用独立默认关闭：完整可见范围待接待联系人数、本人未结束会话未读与计算时刻；无筛选参数 | [会话计数与等待起点](workbench/conversations.md#会话全局计数与等待起点卡-25a) |
 | CW19 | GET | `/api/workbench/conversations/{sessionId}/contact-items` | W | 连续读取同一联系人获权消息，可按手工主题筛选 | [连续消息](workbench/conversation-inbox.md#连续消息和团队主题) |
 | CW20 | POST | `/api/workbench/conversations/{sessionId}/topic-starts` | W | 以所选消息为共享主题起点，需已安装主题扩展 | [手工分界与原操作核对](workbench/conversation-inbox.md#连续消息和团队主题) |
-| MR01 | POST | `/api/workbench/reports` | W | 已挂载、默认关闭；T17 手填与 T18 明确核实选择两个 reporter 分支，同一受理账本；本人立即处理使用 MR06 独立原子命令 | [代录报修](workbench/manual-reports.md) |
+| MR01 | POST | `/api/workbench/reports` | W | T17 手填、T18 已核实选择与默认关闭的目录代录 v2 共用原受理账本。本人立即处理使用 MR06 | [代录报修](workbench/manual-reports.md) · [目录代录 v2](workbench/manual-directory-admission.md) |
 | MR02 | GET | `/api/workbench/reports/capabilities` | W | 当前代录创建权限与恢复配置；能力不能替代每次操作验权 | [代录报修](workbench/manual-reports.md) |
 | MR03 | GET | `/api/workbench/reports/commands/{commandId}` | W | 原主体／用途同账本只读 UNKNOWN/FAILED/COMMITTED；含核实选择原结果，另需恢复开关 | [代录报修](workbench/manual-reports.md) |
 | MR04 | GET | `/api/workbench/reporter-candidates` | W | 已挂载、默认关闭；当前应用／对象获权候选，q/limit/cursor 有界；仅明确选择后才可提交 | [候选查询](workbench/manual-reports.md#2-候选查询-get) |

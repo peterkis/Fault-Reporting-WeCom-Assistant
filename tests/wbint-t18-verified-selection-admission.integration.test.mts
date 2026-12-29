@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import {createHash,createHmac,randomUUID} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {withWeb01Fixture} from './helpers/web01-workbench-fixture.mjs';
+import {checkDirectoryAdmission} from './helpers/manual-directory-admission.mjs';
 import {hashP2016,P2016_ERROR_CODES,transactionP2016} from '../app/server/src/p2-016-domain-contracts.mjs';
 import {WORKBENCH_ERROR_CODES,WorkbenchError} from '../app/server/src/p2-006-workbench-query.mjs';
 import {reporterVerificationAuthority,parseReporterVerification} from '../app/server/src/workbench-reporter-verification.mjs';
@@ -62,6 +63,7 @@ const stableObservation={scope:targetScope,mapping_config_hash:mappingHash,verif
   reachability:{status:'REACHABLE',target_scope_hash:targetScope.scopeHash}};
 const candidate={candidate_ref:'t18_synthetic_allowed_candidate_01',candidate_version:hashP2016({candidate_ref:'t18_synthetic_allowed_candidate_01',...stableObservation}),
   display_name:'合成成员甲',departments:['合成门诊'],profile_source:'THIRD_PARTY_STAFF_DIRECTORY',binding_verified:true,message_reachability:'REACHABLE'};
+test('MRD-11 verified directory admission keeps one owner, one intent and a private callback record',checkDirectoryAdmission);
 test('a real verified selection is rechecked by server authority and produces one durable manual admission with a stored minimal acknowledgement',async()=>{
   let authorizedPrincipalId:string|null=null,verifyCalls=0;
   const verificationStages:string[]=[];

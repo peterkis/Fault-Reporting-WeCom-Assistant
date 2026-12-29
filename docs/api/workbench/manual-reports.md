@@ -1,5 +1,7 @@
 # 电话／现场代录接口（T17 手填、T18 核实选择与 T19 本人处理）
 
+普通代录的 `schema_version: 2` 及受控迁移见[按已选通讯录成员受理](manual-directory-admission.md)。本页保留 v1 的请求、回执和已核实候选协议。
+
 本页涉及的看板和事项详情读取在角色或处理组快照变化时可返回可重试的 403 `P2_016_SCOPE_SNAPSHOT_CHANGED`。按状态处理的客户端沿用各读取入口的 403 行为。见[看板与详情](board.md)。
 
 返回[API 导航](../README.md) · [入口索引](../endpoint-index.md) · [T17 执行记录](../../../plans/admin-workbench-integration/execution/t17.md) · [T18 执行记录](../../../plans/admin-workbench-integration/execution/t18.md) · [T19 执行记录](../../../plans/admin-workbench-integration/execution/t19.md)

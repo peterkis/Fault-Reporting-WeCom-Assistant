@@ -95,6 +95,11 @@ export function createWorkbenchReporterCandidates({enabled=false,directory=null}
     readSelected(principalId:string,start:(signal:AbortSignal)=>Promise<ReporterDirectoryDetails>){
       return bounded(principalId,start,publicP2016,{mapTransientStorage:true,timeout:8000});
     },
+    // Keep the server-only authority checks attached to the fresh observation.
+    // It is never serialized or reused as the browser's proof.
+    prepareSelected<T>(principalId:string,start:(signal:AbortSignal)=>Promise<T>){
+      return bounded(principalId,start,observation=>observation,{mapTransientStorage:true,timeout:8000});
+    },
     fence(principalId:string,selection:ManualReporterSelection,envelope:ManualReporterVerificationEnvelope,target:YxxMemberScope|null){
       guardP2016(enabled);const scope=configuration(),authority=reporterVerificationAuthority(verificationAuthority),signal=new AbortController().signal;
       const request=target===null?{principal_id:principalId,...scope,selection,signal,purpose:'ADMISSION' as const,committed_target_scope:null}

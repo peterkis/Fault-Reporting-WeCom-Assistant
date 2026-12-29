@@ -6,7 +6,10 @@ import type {P2016TicketQuery} from './p2-016-ticket-query.mjs';
 import {validateWorkbenchReadRequest,workbenchReadPosts,type WorkbenchHttpOptions} from './p2-006-workbench-http.mjs';
 import {createReporterSuggestions,parseSuggestionRequest,type SuggestionSettings} from './manual-reporter-suggestions.mjs';
 import {createReporterSearchQuota} from './manual-reporter-search-budget.mjs';
-import {createReporterSelection,parseReporterChoice} from './manual-reporter-selection.mjs';
+import {createReporterSelection,parseReporterChoice,type DirectoryObservation} from './manual-reporter-selection.mjs';
+import {authorizeDirectoryReceipt,directoryManualReportCommand,directoryProof,saveManualContact,saveManualTicketProfile} from './manual-reporter-admission.mjs';
+import {requireManualContact} from './manual-reporter-contact-schema.mjs';
+import type {DirectoryContactChange,DirectoryManualReportCommand} from '../../../contracts/workbench_reporter_candidates_contracts.js';
 import type {WorkbenchPrincipal} from './p2-006-workbench-authorization.mjs';
 import type {ManualReportCommand,ManualReportResult,ManualReportReceipt,ManualReportCapabilities} from '../../../contracts/workbench_manual_report_contracts.js';
 import {createPilotTicketCore,isTicketStatus} from './p1-005-pilot-ticket-core.mjs';
@@ -38,6 +41,9 @@ import type {createWeComWorkbenchAuthentication} from './p2-016-workbench-wecom-
 class ConfirmedReporterRejection extends WorkbenchError {
   constructor(status:number,readonly rejection:VerifiedManualReportRejection){super(rejection.error.code,status);}
 }
+class ContactChange extends Error {
+  constructor(readonly reply:DirectoryContactChange){super('P2_016_REPORTER_CONTACT_CHANGED');}
+}
 const CONFIRMED_REPORTER_REFUSAL_STATUS:Readonly<Record<string,number>>=Object.freeze({
   P2_016_INPUT_INVALID:400,
   P2_016_FORBIDDEN:403,
@@ -60,7 +66,7 @@ function manualReportFailureStatus(code:string):number{
 type HttpContext=Parameters<NonNullable<WorkbenchHttpOptions['authenticatedHandler']>>[0];
 type Realtime=Pick<ReturnType<typeof createP2016RealtimeProjector>,'lock'|'ticket'|'review'>;
 interface Options {reporterSuggestions?:SuggestionSettings|undefined;pool:PostgresPool;query:P2016TicketQuery;enabled?:boolean;selfHandlingEnabled?:boolean;selfHandlingHooks?:Omit<SelfHandlingHooks,'realtimeProjector'>;draftRecoveryEnabled?:boolean;reporterCandidatesEnabled?:boolean;reporterDirectory?:ManualReporterDirectoryOptions|null;realtimeProjector?:Realtime|null;currentSessionPredicate?:ReturnType<typeof createWeComWorkbenchAuthentication>['currentSessionPredicate']|undefined}
-type AdmissionCommand=ManualReportCommand|VerifiedManualReportCommand;
+type AdmissionCommand=ManualReportCommand|VerifiedManualReportCommand|DirectoryManualReportCommand;
 type AdmissionResult=ManualReportResult|VerifiedManualReportResult;
 type AdmissionReceipt=Exclude<ManualReportReceipt,{state:'COMMITTED'}>|{client_command_id:string;state:'COMMITTED';result:AdmissionResult&{replayed:true}};
 export function manualReportCommand(input:unknown):ManualReportCommand{
@@ -107,6 +113,8 @@ export function createWorkbenchManualReports({pool,query,reporterSuggestions,ena
   const suggestions=reporterSuggestions?createReporterSuggestions(reporterSuggestions):null;
   const spendSearch=createReporterSearchQuota();
   const selection=reporterSuggestions?createReporterSelection(reporterSuggestions):null;
+  const directoryEnabled=enabled&&Boolean(selection)&&reporterSuggestions?.selection?.settings.admissionEnabled===true;
+  const directoryRequests=new Map<string,Promise<void>>();
   const reporterCandidates=createWorkbenchReporterCandidates({enabled:enabled&&reporterCandidatesEnabled,directory:reporterDirectory});
   const ledger=createP2016CommandLedger({pool,orderedParents:true}),core=createPilotTicketCore({pool});
   const decisions=createDecisionStore({webSource:true,manualSource:true}),reviews=createManualReviewStore({webSource:true}),intakes=createServiceIntakeDecisionPort();
@@ -122,8 +130,14 @@ export function createWorkbenchManualReports({pool,query,reporterSuggestions,ena
     return {principal};
   }
   async function capabilities(authContext:unknown):Promise<ManualReportCapabilities>{
+    let available=false;
+    if(directoryEnabled){
+      try{await requireManualContact(pool);available=true;}catch{/* Keep the existing manual fallback when the optional schema is unavailable. */}
+    }
     return transactionP2016(pool,async tx=>{await tx.query('SET TRANSACTION READ ONLY');await currentCreationAuthority(authContext,tx);
-      return publicP2016({can_create:true,manual_contact_required:true,external_notification:false,draft_recovery_enabled:draftRecoveryEnabled,...(suggestions?{reporter_directory_suggestions_enabled:true as const}:{})});});
+      return publicP2016({can_create:true,manual_contact_required:true,external_notification:false,draft_recovery_enabled:draftRecoveryEnabled,
+        ...(suggestions?{reporter_directory_suggestions_enabled:true as const}:{}),
+        ...(available?{reporter_directory_admission_enabled:true as const}:{})});});
   }
   function persistedSession(authContext:unknown,principalId:string,start:number){
     if(!currentSessionPredicate)failP2016('ACTION_FAILED',503);
@@ -231,12 +245,16 @@ export function createWorkbenchManualReports({pool,query,reporterSuggestions,ena
     guardP2016(draftRecoveryEnabled);
     return transactionP2016(pool,async tx=>{
       await tx.query('SET TRANSACTION READ ONLY');await currentAuthentication(authContext,tx);const {principal}=await authorize(authContext,tx);
-      const row=(await tx.query<{state:unknown;result:unknown;error:unknown;retryable:unknown}>(`SELECT state,result_snapshot AS result,error_code AS error,retryable
-        FROM pilot_ticket.ticket_command_receipt WHERE command_scope=$1 AND client_command_id=$2::uuid AND command_type='WORKBENCH_MANUAL_REPORT' LIMIT 1`,
+      const row=(await tx.query<{state:unknown;result:unknown;error:unknown;retryable:unknown;directory:boolean}>(`SELECT state,result_snapshot AS result,error_code AS error,retryable,
+          EXISTS(SELECT 1 FROM intake.service_intake i WHERE i.manual_command_receipt_id=r.id
+            AND to_jsonb(i)->'manual_reporter_verification'->'schema_version'='2'::jsonb) AS directory
+        FROM pilot_ticket.ticket_command_receipt r WHERE command_scope=$1 AND client_command_id=$2::uuid AND command_type='WORKBENCH_MANUAL_REPORT' LIMIT 1`,
       ['P2_016:'+principal.principal_id,commandId])).rows[0];
       const base={client_command_id:commandId};
       const current=await authorize(authContext,tx);if(current.principal.principal_id!==principal.principal_id)failP2016('FORBIDDEN',403);
       await currentCreationAuthority(authContext,tx);
+      if(row?.directory)await authorizeDirectoryReceipt(tx,principal.principal_id,commandId,selection,
+        start=>persistedSession(authContext,principal.principal_id,start));
       if(!row||row.state==='STARTED')return publicP2016({...base,state:'UNKNOWN'});
       if(row.state==='FAILED'&&row.retryable===false&&typeof row.error==='string'&&P2016_ERROR_CODES.includes(row.error))return publicP2016({...base,state:'FAILED',error:{code:row.error,retryable:false}});
       if(row.state==='COMMITTED')return publicP2016({...base,state:'COMMITTED',result:storedResult(row.result,commandId)});
@@ -245,9 +263,10 @@ export function createWorkbenchManualReports({pool,query,reporterSuggestions,ena
   }
   function preparePolicy(){try{return createManualReportRulePolicy();}catch{return null;}}
   const lockStream=realtimeProjector?.lock??lockP2016Realtime;
-  async function admit(tx:PostgresTransaction,authContext:unknown,principal:WorkbenchPrincipal,command:AdmissionCommand,policy:ReturnType<typeof preparePolicy>,verification:ManualReporterAdmissionEnvelope|null=null,resolverTeamId?:string):Promise<Omit<ManualReportResult,'replayed'>|Omit<VerifiedManualReportResult,'replayed'>>{
-    if((command.reporter.verification==='VERIFIED_SELECTION')!==(verification!==null))failP2016('ACTION_FAILED',503);
-    if(verification&&command.reporter.verification==='VERIFIED_SELECTION')reporterCandidates.fence(principal.principal_id,command.reporter,verification,null);
+  async function admit(tx:PostgresTransaction,authContext:unknown,principal:WorkbenchPrincipal,command:AdmissionCommand,policy:ReturnType<typeof preparePolicy>,legacy:ManualReporterAdmissionEnvelope|null=null,resolverTeamId?:string,directory?:DirectoryObservation):Promise<Omit<ManualReportResult,'replayed'>|Omit<VerifiedManualReportResult,'replayed'>>{
+    if((command.reporter.verification==='VERIFIED_SELECTION')!==(legacy!==null)||(command.schema_version===2)!==Boolean(directory))failP2016('ACTION_FAILED',503);
+    if(legacy&&command.reporter.verification==='VERIFIED_SELECTION')reporterCandidates.fence(principal.principal_id,command.reporter,legacy,null);
+    const verification=directory?directoryProof(principal.principal_id,directory):legacy;
     const stamp=stampP2016(),retentionEpoch=String(BigInt(stamp.epoch)+30n*86400000n),retention=formatEpochMsToShanghaiLocal(retentionEpoch);
     const eligibility=verification?.proof.reachability.status==='REACHABLE'?'ELIGIBLE' as const:'NOT_REACHABLE' as const;
     const snapshot=verification?{source:command.source,description:command.description,location:command.location,
@@ -263,6 +282,7 @@ export function createWorkbenchManualReports({pool,query,reporterSuggestions,ena
         'MANUAL','STAFF_MANUAL_REPORT',NULL,NULL,NULL,NULL,true,'PERSONAL',$2::timestamp without time zone,$3::bigint,'UNKNOWN',$4,$5,'RECEIVED',$1::timestamp without time zone,$6::jsonb,$7::uuid,$8::uuid${verification?',$9::jsonb':''}
       FROM number RETURNING id::text,intake_no`,[stamp.local,retention,retentionEpoch,manualExcerpt(command.description,500),command.location.text,JSON.stringify(snapshot),principal.principal_id,receipt.id,...(verification?[JSON.stringify(verification)]:[])])).rows[0];if(!intake)failP2016('ACTION_FAILED',503);
     const trace='manual:'+intake.id;
+    if(directory&&command.schema_version===2)await saveManualContact(tx,intake.id,principal.principal_id,command,directory);
     await tx.query(`INSERT INTO intake.service_intake_event(event_type,aggregate_type,intake_id,aggregate_version,event_ordinal,occurred_at,trace_id,payload)
       VALUES('intake.received','intake',$1::uuid,1,1,$2::timestamp without time zone,$3,$4::jsonb)`,[intake.id,stamp.local,trace,JSON.stringify({intake_id:intake.id,source_channel:'MANUAL',source:command.source,actor_principal_id:principal.principal_id,
         reporter_verification:verification?'VERIFIED':'UNVERIFIED',manual_contact_required:verification?eligibility!=='ELIGIBLE':true})]);
@@ -289,13 +309,100 @@ export function createWorkbenchManualReports({pool,query,reporterSuggestions,ena
     }}});
     await executor.execute({transaction:tx,decision,context:{trace_id:trace,privacy_class:'PERSONAL',retention_until:retention,retention_until_epoch_ms:retentionEpoch}});
     const ticket=(await tx.query<{id:string;number:string;status:TicketStatus}>(`SELECT id::text,ticket_no AS number,status FROM pilot_ticket.ticket WHERE source_intake_id=$1::uuid`,[intake.id])).rows[0]??null;
+    if(ticket&&directory)await saveManualTicketProfile(tx,intake.id,ticket.id);
     const review=(await tx.query<{id:string;status:'PENDING'}>(`SELECT id::text,status FROM intake.manual_review_item WHERE service_intake_id=$1::uuid AND status='PENDING' ORDER BY created_at,id LIMIT 1`,[intake.id])).rows[0]??null;
     if(review)await realtimeProjector?.review({transaction:tx,reviewId:review.id});
     const current=await authorize(authContext,tx);await currentAuthentication(authContext,tx);
-    if(verification&&command.reporter.verification==='VERIFIED_SELECTION')reporterCandidates.fence(current.principal.principal_id,command.reporter,verification,null);
+    if(legacy&&command.reporter.verification==='VERIFIED_SELECTION')reporterCandidates.fence(current.principal.principal_id,command.reporter,legacy,null);
     const base={ok:true as const,client_command_id:command.client_command_id,intake_id:intake.id,intake_no:intake.intake_no,source:command.source,external_notification:false as const,result_code:route.result_code,ticket,review};
     return verification?publicP2016({...base,reporter_verification:'VERIFIED',manual_contact_required:eligibility!=='ELIGIBLE',notification_eligibility:eligibility})
       :publicP2016({...base,reporter_verification:'UNVERIFIED',manual_contact_required:true});
+  }
+  async function directoryAdmission(authContext:unknown,command:DirectoryManualReportCommand){
+    if(!directoryEnabled||!selection)failP2016('DISABLED',503);
+    const {principal_id:actor}=await currentPrincipal(authContext);
+    const key=actor+':'+command.client_command_id,canonical={...command,action:'manual-report'},hash=hashP2016(canonical);
+    const guard=(start:number)=>persistedSession(authContext,actor,start);
+    const prior=directoryRequests.get(key);
+    if(!prior&&directoryRequests.size>=128)failP2016('ACTION_FAILED',503);
+    if(prior)await prior;
+    const lookup=async(tx:PostgresTransaction)=>{
+      const row=(await tx.query<{state:string;purpose:string;hash:string;result:unknown;error:string;retryable:boolean}>(
+        `SELECT state,command_type AS purpose,command_hash AS hash,result_snapshot AS result,error_code AS error,retryable
+         FROM pilot_ticket.ticket_command_receipt WHERE command_scope=$1 AND client_command_id=$2 AND actor_principal_id=$3`,
+        ['P2_016:'+actor,command.client_command_id,actor])).rows[0];
+      if(row&&(row.purpose!=='WORKBENCH_MANUAL_REPORT'||row.hash!==hash))failP2016('COMMAND_CONFLICT',409);
+      return row;
+    };
+    const process=async()=>{
+      // Read the original intent before any external work. A lost response
+      // must not depend on the current phone or cause a fresh field lookup.
+      const previous=await transactionP2016(pool,async tx=>{
+        await tx.query('SET TRANSACTION READ ONLY');
+        await currentCreationAuthority(authContext,tx);
+        const existing=await lookup(tx);
+        if(!existing)return null;
+        await currentCreationAuthority(authContext,tx);
+        if(existing.state==='COMMITTED')await authorizeDirectoryReceipt(tx,actor,command.client_command_id,selection,guard);
+        if(existing.state==='COMMITTED')return storedResult(existing.result,command.client_command_id);
+        if(existing.state==='FAILED'&&existing.retryable===false&&P2016_ERROR_CODES.includes(existing.error))
+          return {ok:false as const,error:{code:existing.error,retryable:false},replayed:true};
+        return failP2016('ACTION_FAILED',503);
+      });
+      if(previous)return previous;
+      if(prior)failP2016('ACTION_FAILED',503);
+      try{await requireManualContact(pool);}
+      catch(error){propagateCommandTransientStorage(error);propagateCommandDeadlock(error);failP2016('ACTION_FAILED',503);}
+      const observation=await reporterCandidates.prepareSelected(actor,signal=>selection.prepare(pool,actor,command.reporter,guard,signal));
+      const policy=preparePolicy();
+      const result=await ledger.execute({command:canonical,receiptType:'WORKBENCH_MANUAL_REPORT',
+        authorize:async tx=>{
+          await lockStream(tx);
+          // Same scope lock as publication. Acquire before the receipt,
+          // never while waiting on a live member or single-person profile.
+          await tx.query('SELECT pg_advisory_xact_lock_shared(hashtext($1))',['THIRD_STAFF_DIRECTORY_SYNC:'+observation.scope]);
+          const context=await authorize(authContext,tx);
+          if(context.principal.principal_id!==actor)failP2016('FORBIDDEN',403);
+          return context;
+        },
+        afterReceiptLock:async tx=>{
+          await currentCreationAuthority(authContext,tx);
+          const pending=await lookup(tx);
+          if(pending?.state!=='STARTED')return;
+          await observation.recheck(tx);
+          if(observation.details.contact_version!==command.reporter.contact_version){
+            // Outside the business savepoint. Roll back even the provisional
+            // receipt before telling the user it is safe to confirm a choice.
+            throw new ContactChange({accepted:false,client_command_id:command.client_command_id,
+              error:{code:'P2_016_REPORTER_CONTACT_CHANGED',retryable:false},current:observation.details});
+          }
+        },
+        run:async(tx,{principal})=>admit(tx,authContext,principal,command,policy,null,undefined,observation),
+        beforeCommit:async(tx,_context,outcome)=>{
+          if(!outcome.ok&&!outcome.replayed&&outcome.error.code==='P2_016_ACTION_FAILED')failP2016('ACTION_FAILED',503);
+          await currentAuthentication(authContext,tx,true);
+          await currentCreationAuthority(authContext,tx);
+          if(outcome.replayed&&outcome.ok)await authorizeDirectoryReceipt(tx,actor,command.client_command_id,selection,guard);
+          else if(!outcome.replayed)await observation.recheck(tx);
+        },
+      }).catch(async(error:unknown)=>{
+        if(error instanceof ContactChange){
+          // Even rollback can wait. No receipt may have appeared and the
+          // operator must still be allowed to see the changed contact.
+          if(await lookup(pool))failP2016('COMMAND_CONFLICT',409);
+          await observation.recheck(pool);
+        }
+        throw error;
+      });
+      return result.ok&&result.replayed
+        ?storedResult(Object.fromEntries(Object.entries(result).filter(([name])=>name!=='replayed')),command.client_command_id)
+        :result;
+    };
+    if(prior)return process();
+    // Coalesce only completion, never the authorized response or a credential.
+    const task=process();
+    directoryRequests.set(key,task.then(()=>{},()=>{}));
+    try{return await task;}finally{directoryRequests.delete(key);}
   }
   return Object.freeze({
     async handler({request,response,url,authContext,readJson,validateWriteRequest,json}:HttpContext){
@@ -391,6 +498,17 @@ export function createWorkbenchManualReports({pool,query,reporterSuggestions,ena
       if(request.method!=='POST'||capabilityPath||receiptPath)failP2016('NOT_FOUND',404);
       const body=await readJson(request);if(Buffer.byteLength(JSON.stringify(body),'utf8')>16*1024)failP2016('BODY_TOO_LARGE',413);validateWriteRequest(request,authContext,body,{sessionMutation:false});
       const candidate=exactP2016(body,['schema_version','client_command_id','source','description','location','reporter']);
+      if(candidate.schema_version===2){
+        const command=directoryManualReportCommand(body);
+        try{
+          const reply=await commandStorage(()=>directoryAdmission(authContext,command));
+          json(response,reply.ok===false?manualReportFailureStatus(reply.error.code):reply.replayed?200:202,reply);
+        }catch(error){
+          if(!(error instanceof ContactChange))throw error;
+          json(response,409,error.reply);
+        }
+        return true;
+      }
       const rawReporter=exactP2016(candidate.reporter,['verification','candidate_ref','candidate_version','name','contact','department'],['verification']);
       const command=rawReporter.verification==='VERIFIED_SELECTION'?verifiedManualReportCommand(body):manualReportCommand(body);
       const verifiedCommand=command.reporter.verification==='VERIFIED_SELECTION'?verifiedManualReportCommand(body):null;
