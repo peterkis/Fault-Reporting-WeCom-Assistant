@@ -22,10 +22,20 @@ test('T19 production form explicitly chooses self handling, restores the encrypt
       assert.ok(browser);
       await browser.waitFor("Boolean(document.querySelector('[data-manual-report-form]'))");
       assert.equal(await browser.evaluate("Boolean(document.querySelector('[data-action=choose-manual-self-handling] input[type=checkbox]'))"),true,'the production manual report form must offer the explicit self handling choice');
+      await browser.command('Emulation.setDeviceMetricsOverride',{width:900,height:650,deviceScaleFactor:1,mobile:false});
+      await browser.waitFor("document.querySelector('[data-action=submit-manual-report]')?.disabled===false");
+      await fill(browser,'报修人姓名','切换时保留');
+      await browser.waitFor("document.querySelector('[data-manual-report-draft-status]')?.textContent.includes('草稿已保存')");
+      const positions="Array.from(document.querySelectorAll('.manual-report-fields,.manual-report-place')).map(row=>Array.from(row.children).map(el=>{const {left,top}=el.getBoundingClientRect();return [left,top+window.scrollY]}))";
+      const beforeSwitch=await browser.evaluate(positions);
       await browser.evaluate("document.querySelector('[data-action=choose-manual-self-handling] input[type=checkbox]').click()");
       await browser.waitFor("Boolean(document.querySelector('.workbench-select[data-field-label=\"本人处理组\"] select option[value=PILOT_IT]'))&&!document.querySelector('.workbench-select[data-field-label=\"本人处理组\"] select').matches(':disabled')");
       assert.equal(await browser.evaluate("document.querySelector('.workbench-select[data-field-label=\"本人处理组\"] select').value"),'','one actual group still requires an explicit choice');
       await browser.waitFor("document.activeElement?.getAttribute('aria-label')==='本人处理组'");
+      assert.deepEqual(await browser.evaluate(positions),beforeSwitch,'self handling adds a separate group field without moving the first two rows');
+      assert.equal(await browser.evaluate("document.querySelector('[aria-label=报修人姓名]').value"),'切换时保留');
+      await fill(browser,'报修人姓名','');
+      await browser.command('Emulation.setDeviceMetricsOverride',{width:900,height:900,deviceScaleFactor:1,mobile:false});
       await browser.evaluate("(()=>{const e=document.querySelector('.workbench-select[data-field-label=\"本人处理组\"] select');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(e,'PILOT_IT');e.dispatchEvent(new Event('change',{bubbles:true}));})()");
       await browser.waitFor("document.querySelector('[data-action=submit-manual-self-handling]')?.disabled===false");
       await browser.evaluate("document.querySelector('[data-action=submit-manual-self-handling]').click()");
@@ -35,6 +45,10 @@ test('T19 production form explicitly chooses self handling, restores the encrypt
       await fill(browser,'报修人姓名','T19 合成电话报修人');await fill(browser,'联系方式','合成人工联系内线9919');await fill(browser,'故障描述','T19 browser original intent：打印机无法打印');
       await browser.evaluate("document.querySelector('[aria-label=\"位置暂不清楚\"]').click()");
       await browser.waitFor("document.querySelector('[data-manual-report-draft-status]')?.textContent.includes('草稿已保存')");
+      assert.equal(await browser.evaluate(`(()=>{
+        const bar=document.querySelector('.manual-report-controls'),status=bar.querySelector('[data-manual-report-draft-status]').getBoundingClientRect(),primary=bar.querySelector('[type=submit]').getBoundingClientRect();
+        return status.width>0&&status.right<primary.left&&bar.querySelectorAll('[data-tone=primary]').length===1;
+      })()`),true);
       await fill(browser,'报修人姓名','T19 返回后继续录入');
       assert.equal(await browser.evaluate("window.dispatchEvent(new Event('beforeunload',{cancelable:true}))"),true);
       await browser.evaluate("document.querySelector('[data-action=return-workbench]').click()");

@@ -147,19 +147,31 @@ function OrdinaryManualReportForm({principal,initialValue,onSelf,onBlockedChange
         <p className="manual-report-operator">代录人：{principal.display_name}</p>
         {principal.ticket_self_handling_enabled?<HCheckbox data-action="choose-manual-self-handling" isSelected={false} isDisabled={controlsDisabled||selectionIntent||Boolean(selected)} onChange={()=>{const captured=value;void(async()=>{await draft.discard();const exists=await hasExistingDraft({principal:principal.principal_id,kind:'intake',id:MANUAL_REPORT_DRAFT_ID,purpose:'manual-report'});if(!mounted.current)return;if(exists){setMessage('原草稿清理尚未确认，请保留当前输入。');return;}onSelf(captured);})();}} className="manual-report-check"><HCheckbox.Content><HCheckbox.Control><HCheckbox.Indicator/></HCheckbox.Control>由我处理{selectionIntent||selected?'（先明确改为手填报修人）':''}</HCheckbox.Content></HCheckbox>:null}
       </Toolbar>
-      <p className="manual-report-audience">{selected?'已选择报修人。提交后是否能通知到他，以通知结果为准。':'报修人身份未核实，需人工联系；本次不会自动通知。'}</p>
-      {selectionRequired&&!unresolved?<p role="status">{principal.reporter_candidates_enabled?'已恢复先前选择成员的意图，请重新选择报修人，或明确改为手填。':'成员选择当前不可用，先前选择不能继续提交；请明确改为手填。'}</p>:null}{!draft.operationId||pending?<ManualReportFields value={value} change={change} validation={validation} disabled={controlsDisabled} draftStatus={draft.status}
+      <div className="manual-report-audience">
+        <p role="status">{selectionRequired&&!unresolved
+          ?principal.reporter_candidates_enabled?'先前选择需重新核实，请重新选择或改为手填。':'成员选择当前不可用，请改为手填。'
+          :searchMessage||(selected?'已选择报修人，能否通知以通知结果为准。':'报修人身份未核实，需人工联系；本次不会自动通知。')}</p>
+        {(principal.reporter_candidates_enabled||selectionIntent)&&!unresolved?<HButton type="button" size="sm" tone="ghost"
+          data-action={manual?'manual-reporter-directory':'manual-reporter-fallback'} isDisabled={controlsDisabled}
+          onClick={event=>{
+            candidateRequest.current?.abort();setSelectionIntent(false);setSelected(null);setManual(!manual);setPage(null);setSearchMessage('');
+            event.currentTarget.closest('form')?.querySelector<HTMLInputElement>('[aria-label=报修人姓名]')?.focus();
+          }}>{manual?'从通讯录选择':'改为手填'}</HButton>:null}
+      </div>
+      {!draft.operationId||pending?<ManualReportFields value={value} change={change} validation={validation} disabled={controlsDisabled} draftStatus={draft.status}
         directory={{
-          enabled:candidatesEnabled,page,selected,searching,feedback:searchMessage?<p role="status">{searchMessage}</p>:null,
+          enabled:candidatesEnabled,page,selected,searching,
           onEdit:()=>setSelected(null),
           onChoose:candidate=>{setSelectionIntent(true);setSelected(candidate);change({...value,name:candidate.display_name});setPage(null);setSearchMessage('');},
-          onNext:()=>{void searchCandidates(page?.next_cursor??null);},
-          fallback:(principal.reporter_candidates_enabled||selectionIntent)&&!manual?<HButton type="button" data-action="manual-reporter-fallback" onClick={()=>{setSelectionIntent(false);setSelected(null);setManual(true);setPage(null);setSearchMessage('');}} tone="secondary">改为手填报修人</HButton>:null
-        }}/>:<p>原操作仍未知，敏感内容已清理；只能只读核对。</p>}<FormActions className="manual-report-controls">
+          onNext:()=>{void searchCandidates(page?.next_cursor??null);}
+        }}/>:<p>原操作仍未知，敏感内容已清理；只能只读核对。</p>}
+      <FormActions className="manual-report-controls">
+        {draft.enabled?<div className="manual-report-save-status"><DraftStatus data-manual-report-draft-status inlineText>{draft.message}</DraftStatus></div>:null}
         {unresolved?<HButton type="button" data-action="check-manual-report-receipt" isDisabled={busy} onClick={()=>{void check();}} tone="secondary">核对结果</HButton>:null}
         {draft.enabled&&hasManualReportInput(value)&&!unresolved?<HButton type="button" isDisabled={busy} data-action="discard-manual-report-draft" onClick={()=>{void draft.discard();}} tone="secondary">丢弃草稿内容</HButton>:null}
-        <HButton type="button" isDisabled={busy} data-action="refresh-manual-report-authority" onClick={()=>{void context.refetch();}} tone="secondary">重新读取代录权限</HButton>
-      <HButton type="submit" data-action="submit-manual-report" isDisabled={controlsDisabled||selectionRequired||!draft.canSubmit} tone="primary">保存并受理</HButton></FormActions></HForm>}
-    {draft.enabled?<DraftStatus data-manual-report-draft-status inlineText>{draft.message}</DraftStatus>:null}
+        {context.isError||!context.data?.can_create||state==='denied'?<HButton type="button" isDisabled={busy} data-action="refresh-manual-report-authority" onClick={()=>{void context.refetch();}} tone="secondary">重新读取代录权限</HButton>:null}
+        <HButton type="submit" data-action="submit-manual-report" isDisabled={controlsDisabled||selectionRequired||!draft.canSubmit} tone="primary">保存并受理</HButton>
+      </FormActions>
+    </HForm>}
   </section>;
 }

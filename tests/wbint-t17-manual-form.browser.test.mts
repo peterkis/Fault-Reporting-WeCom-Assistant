@@ -15,6 +15,37 @@ async function fill(browser:Browser){
   await browser.evaluate("(()=>{for(const [label,value] of [['报修人姓名','合成电话报修人'],['联系方式','人工联系内线7788'],['故障描述','T17 browser phone draft：打印机无法打印']]){const input=document.querySelector('[aria-label=\"'+label+'\"]'),type=input instanceof HTMLTextAreaElement?HTMLTextAreaElement:HTMLInputElement;Object.getOwnPropertyDescriptor(type.prototype,'value').set.call(input,value);input.dispatchEvent(new Event('input',{bubbles:true}));}document.querySelector('[aria-label=\"位置暂不清楚\"]').click();})()");
 }
 
+test('manual entry follows the form width, preserves the counter and rejects overlong input',async()=>{
+  await withScene(async({b})=>{
+    await b.command('Emulation.setDeviceMetricsOverride',{width:1440,height:960,deviceScaleFactor:1,mobile:false});
+    await clickWorkbenchControl(b,'[data-action=new-report]');
+    await b.waitFor("document.activeElement?.ariaLabel==='报修人姓名'");
+    const form="document.querySelector('[data-manual-report-form]')";
+    assert.equal(await b.evaluate(`(()=>{const el=${form},r=el.getBoundingClientRect(),parent=el.parentElement.parentElement.getBoundingClientRect();
+      return r.width===640&&Math.abs((r.left+r.right)-(parent.left+parent.right))<18;})()`),true);
+    for(const width of [640,520,519,320]){
+      const layout=await b.evaluate(`(()=>{
+        const el=${form};el.style.width='${width}px';
+        const rect=s=>el.querySelector(s).getBoundingClientRect();
+        const [source,name,contact,department,location,description]=['[data-field-label=报修来源] [data-slot=select-trigger]','[aria-label=报修人姓名]','[aria-label=联系方式]','[aria-label=报修人科室]','[aria-label=故障位置]','[aria-label=故障描述]'].map(rect);
+        return {width:el.clientWidth,overflow:el.scrollWidth>el.clientWidth,full:description.width===el.clientWidth,
+          first:Math.abs(source.top-name.top)<2&&Math.abs(name.top-contact.top)<2&&source.right<name.left&&name.right<contact.left,
+          second:Math.abs(department.top-location.top)<2&&department.right<location.left&&department.top>contact.bottom,
+          stacked:source.bottom<name.top&&name.bottom<contact.top&&contact.bottom<department.top&&department.bottom<location.top&&location.bottom<description.top};
+      })()`);
+      assert.deepEqual(layout,{width,overflow:false,full:true,first:width>=520,second:width>=520,stacked:width<520});
+    }
+    assert.equal(await b.evaluate("document.querySelector('[aria-label=报修人科室]').required"),false);
+    await b.evaluate("document.querySelector('[aria-label=故障描述]').focus()");
+    await b.command('Input.insertText',{text:'测'.repeat(3999)+'🧰'});
+    await b.waitFor("document.querySelector('#manual-description-hint').innerText.includes('4000 / 4000')");
+    assert.match(String(await b.evaluate("document.querySelector('#manual-description-hint').innerText")),/患者资料.*口令/);
+    await b.command('Input.insertText',{text:'长'});
+    await b.waitFor("document.querySelector('[data-toast-source=manual-report]')?.textContent.includes('超过字段上限')");
+    assert.equal(await b.evaluate("Array.from(document.querySelector('[aria-label=故障描述]').value).length"),4000);
+  },{keyboard:true,followEnabled:false});
+});
+
 test('new report without draft recovery allows immediate navigation and exit without submitting',async()=>{
   await withScene(async({b})=>{
     await b.evaluate(trace);
@@ -29,6 +60,13 @@ test('new report without draft recovery allows immediate navigation and exit wit
       await b.command('Input.insertText',{text:'df'});
       await b.waitFor("document.querySelector('[aria-label=报修人姓名]')?.value==='df'");
       assert.equal(await b.evaluate("document.querySelector('.efficiency-entry')?.matches(':disabled')"),false);
+      if(path==='/workbench/app/'){
+        await clickWorkbenchControl(b,'.efficiency-entry');
+        await b.waitFor("Boolean(document.querySelector('.efficiency-panel'))");
+        for(const type of ['keyDown','keyUp'])await b.command('Input.dispatchKeyEvent',{type,key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+        await b.waitFor("!document.querySelector('.efficiency-panel')");
+        assert.equal(await b.evaluate("document.querySelector('[aria-label=报修人姓名]').value"),'df');
+      }
       assert.equal(await b.evaluate("window.dispatchEvent(new Event('beforeunload',{cancelable:true}))"),true);
       assert.equal(await b.evaluate(`document.querySelector('${exit}').ariaDisabled`),'false');
       await clickWorkbenchControl(b,exit);

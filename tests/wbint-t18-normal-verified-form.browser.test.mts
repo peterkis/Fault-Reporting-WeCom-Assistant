@@ -126,6 +126,14 @@ test('the actual production form explicitly selects an authorized reporter and a
       await browser.command('Page.enable');await browser.command('Page.addScriptToEvaluateOnNewDocument',{source:trace});await browser.evaluate(trace);
       await browser.evaluate("document.querySelector('[data-action=new-report]').click()");
       await browser.waitFor("Boolean(document.querySelector('[data-manual-report-form]'))");await image(browser,evidence,'01-actual-form.png');stage='ACTUAL_FORM_VISIBLE';
+      const positions="['报修人姓名','联系方式','报修人科室','故障位置','故障描述'].map(label=>document.querySelector('[aria-label='+label+']').getBoundingClientRect().top)";
+      const initialPositions=await browser.evaluate(positions);
+      await clickWorkbenchControl(browser,'[data-action=manual-reporter-fallback]');
+      await browser.waitFor("document.activeElement?.ariaLabel==='报修人姓名'&&!document.activeElement.hasAttribute('role')");
+      assert.deepEqual(await browser.evaluate(positions),initialPositions);
+      await clickWorkbenchControl(browser,'[data-action=manual-reporter-directory]');
+      await browser.waitFor("document.activeElement?.getAttribute('role')==='combobox'");
+      assert.deepEqual(await browser.evaluate(positions),initialPositions);
       // This is a staged accessible control contract, not a claim about frozen f83f markup.
       // Missing actual role/controls is only a real UI RED after this case is registered/run.
       assert.equal(await browser.evaluate("Boolean(document.querySelector('[aria-label=\"报修人姓名\"][role=combobox]'))"),true,'reporter search must expose a real explicit-selection combobox');
