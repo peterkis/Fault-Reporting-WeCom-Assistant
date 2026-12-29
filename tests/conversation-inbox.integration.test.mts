@@ -638,6 +638,15 @@ test('contact sex follows the exact retained reporter and current read access, n
     const initialTickets=await business();
     const before=await cursors(),legacy=await detail(first.id,false);
     assert.equal(Object.hasOwn(legacy,'participant_sex'),false);
+    // An explicit query parameter must not bypass the server-side profile switch.
+    const request=new IncomingMessage(new Socket());request.headers.cookie=f.cookie;
+    try{
+      const session=await f.runtime.authenticate.authenticate(request);assert.ok(session);
+      const disabled=createConversationInbox({pool:f.pool,authorization:createPilotWorkbenchAuthorizationAdapter({pool:f.pool}),
+        enabled:true,reporterProfilesEnabled:false,identityHmacKey:INBOX_IDENTITY_KEY});
+      const hidden=await disabled.detail(session,first.id,new URL(f.origin+base+first.id+'?view=chat&include_participant_sex=true'));
+      assert.equal(hidden.participant_sex,undefined);
+    }finally{request.destroy();}
     const a=await detail(first.id),b=await detail(second.id);
     assert.equal(a.participant_label,b.participant_label);assert.notEqual(a.contact_ref,b.contact_ref);
     assert.deepEqual(a,{...legacy,participant_sex:'FEMALE'});assert.equal(b.participant_sex,'MALE');
@@ -676,5 +685,5 @@ test('contact sex follows the exact retained reporter and current read access, n
     assert.equal((await page()).items.find(c=>c.contact_ref===a.contact_ref)?.participant_sex,undefined);
     await f.pool.query("UPDATE intake.ticket_reporter_profile SET reporter_name='他人' WHERE ticket_id=$1",[second.ticketId]);
     assert.equal((await detail(second.id)).participant_sex,undefined);
-  },{inbox:true});
+  },{inbox:true,reporterProfiles:true});
 });

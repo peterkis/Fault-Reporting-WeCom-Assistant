@@ -1200,4 +1200,4 @@ test('contact sex icons follow verified inbox identities across late reads and d
     await b.waitFor("!document.querySelector('.conversation-inbox-workspace')&&!document.querySelector('.ds-gender-icon')");
   }catch(error){failure=error;}
   await closeBrowserTestResources([async()=>browser?.close()],failure);
-},{inbox:true,realtime:true,recovery:false}));
+},{inbox:true,realtime:true,recovery:false,reporterProfiles:true}));

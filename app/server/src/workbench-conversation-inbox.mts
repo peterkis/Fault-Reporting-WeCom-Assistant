@@ -16,7 +16,7 @@ import {lockP2016Realtime} from './p2-016-realtime-appender.mjs';
 import {SESSION_JOURNEY_JOIN_SQL,conversationReference,teamTopicsSql,teamJoins} from './conversation-topic-scope.mjs';
 import {RULE_ACTION_MESSAGE_JOIN_SQL} from './conversation-rule-admission.mjs';
 
-interface Options {pool:PostgresPool;authorization:WorkbenchAuthorizationAdapter;enabled?:boolean;identityHmacKey?:string|undefined;currentSessionPredicate?:ReturnType<typeof createWeComWorkbenchAuthentication>['currentSessionPredicate']|undefined}
+interface Options {pool:PostgresPool;reporterProfilesEnabled?:boolean;authorization:WorkbenchAuthorizationAdapter;enabled?:boolean;identityHmacKey?:string|undefined;currentSessionPredicate?:ReturnType<typeof createWeComWorkbenchAuthentication>['currentSessionPredicate']|undefined}
 interface Identity {provider:string;channel_account_id:string;participant_key:string}
 interface SessionRow extends Identity {sex_proof?:string|null;team_topic:string;team_taken:boolean;team_actor:string|null;can_write:boolean;session_id:string;status:string;control_mode:string;generation_version:number;row_version:number;last_activity_at:string;waiting_since:string|null;journey_id:string|null;participant_label:string;department_label:string|null;topic:string;canonical_item:ConversationChatEntry['canonical_item'];source:ConversationSourceBadge;chat_type:'group'|'single';reply_binding:boolean;assignment_status:string;assigned_principal_id:string|null;assigned_display_name:string|null;handoff:ConversationChatEntry['handoff']}
 interface InboxRow extends Identity {sex_proof?:string|null;anchor_session_id:string;participant_label:string;department_label:string|null;latest_activity_at:string;waiting_since:string|null;matching_topic_count:number;unread_count:number;last_item:ConversationInboxEntry['last_item_preview'];sources:ConversationSourceBadge[];source_count:number;owner_count:number;mine_count:number;assigned_count:number;session_count:number;owner_name:string|null;has_delivery_exception:boolean}
@@ -54,7 +54,7 @@ export function conversationInboxCriteria(url:URL){
   if(!states.has(state as ConversationInboxState)||!['all','group','direct'].includes(source)||[...q].length>128||/[\u0000-\u001f\u007f]/u.test(q)||group!==null&&!/^[a-f0-9]{64}$/u.test(group))invalid();
   return {state:state as ConversationInboxState,source:source as ConversationInboxSource,q,group,limit:integer(url.searchParams.get('limit'),30,100)};
 }
-export function createConversationInbox({pool,authorization,enabled=false,identityHmacKey,currentSessionPredicate}:Options){
+export function createConversationInbox({pool,authorization,enabled=false,reporterProfilesEnabled=false,identityHmacKey,currentSessionPredicate}:Options){
   const key=identityHmacKey??'';
   if(typeof enabled!=='boolean'||enabled&&key.length<16)throw new TypeError('CONVERSATION_INBOX_CONFIGURATION_INVALID');
   function guard(){if(!enabled)invalid(WORKBENCH_ERROR_CODES.disabled,503);}
@@ -87,7 +87,7 @@ export function createConversationInbox({pool,authorization,enabled=false,identi
   async function snapshot<T>(tx:PostgresTransaction,auth:WorkbenchAuthContext,build:BuildRead,includeSex=false){
       const p=await authorization.resolvePrincipal(auth,{queryable:tx});if(!p)invalid(WORKBENCH_ERROR_CODES.forbidden,403);
       const tables=(await tx.query<{present:boolean;topics:boolean;sex:boolean}>("SELECT to_regclass('workbench.source_group_name') IS NOT NULL AS present,to_regclass('workbench_chat.topic_start') IS NOT NULL AS topics,to_regclass('workbench_reporter.schema_migration') IS NOT NULL AS sex")).rows[0];
-      const participantSex=includeSex&&tables?.sex===true&&await reporterProfileVersion(tx)==='081';
+      const participantSex=reporterProfilesEnabled===true&&includeSex&&tables?.sex===true&&await reporterProfileVersion(tx)==='081';
       const params:Params={participantSex,sourceGroups:tables?.present===true,topics:tables?.topics===true,values:[p.principal_id,p.roles.some(r=>['ADMIN','DISPATCHER'].includes(r)),p.roles,p.team_ids],add(value,cast=''){this.values.push(value);return '$'+this.values.length+cast;}};
       const expiry=object(auth).expires_epoch_ms;
       if(typeof expiry!=='string'||!/^[0-9]{1,16}$/u.test(expiry))invalid(WORKBENCH_ERROR_CODES.unauthenticated,401);
