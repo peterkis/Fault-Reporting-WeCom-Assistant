@@ -627,7 +627,10 @@ export const api={
       const value:unknown=await readWorkbenchJson(response),v=object(value);
       if(!response.ok){if(isRetryableStorage503(response,v))throw new RetryableStorageOutcome();const e=object(v.error),code=text(e.code);if(!/^P2_016_[A-Z][A-Z0-9_]{0,55}$/u.test(code))throw new UnknownCommandOutcome();
         if(response.status<500||v.ok===false&&typeof v.replayed==='boolean'&&e.retryable===false||code==='P2_016_DISABLED')throw new ApiError(response.status,code);throw new UnknownCommandOutcome();}
-      const result=decodeManualReportResult(v,command.client_command_id);if(result.source!==command.source||result.reporter_verification!==(command.reporter.verification==='VERIFIED_SELECTION'?'VERIFIED':'UNVERIFIED')||response.status!==(result.replayed?200:202))throw new UnknownCommandOutcome();return result;
+      const result=decodeManualReportResult(v,command.client_command_id);
+      if(result.source!==command.source||result.reporter_verification!==(command.reporter.verification==='UNVERIFIED'?'UNVERIFIED':'VERIFIED')
+        ||response.status!==(result.replayed?200:202))throw new UnknownCommandOutcome();
+      return result;
     }catch(error){if(error instanceof RetryableStorageOutcome||error instanceof ApiError&&([401,403,404].includes(error.status)||error.code!=='INVALID_RESPONSE'))throw error;throw new UnknownCommandOutcome();}
   },
   relatedConversations:(ticketId:string,cursor:string|null,signal:AbortSignal):Promise<P2016RelatedConversationPage>=>get('/api/tickets/'+encodeURIComponent(ticketId)+'/related-conversations?'+new URLSearchParams({limit:'20',...(cursor?{cursor}:{})}),signal,value=>{

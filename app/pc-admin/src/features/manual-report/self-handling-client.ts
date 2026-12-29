@@ -20,6 +20,11 @@ export const manualSelfHandlingApi={
       }
       throw new UnknownCommandOutcome();
     }
-    try{return decodeManualSelfHandlingResult(body,command.client_command_id);}catch{throw new UnknownCommandOutcome();}
+    try{
+      const result=decodeManualSelfHandlingResult(body,command.client_command_id);
+      if(result.source!==command.source||result.reporter_verification!==(command.schema_version===2?'VERIFIED':'UNVERIFIED')
+        ||response.status!==(result.replayed?200:202))throw new UnknownCommandOutcome();
+      return result;
+    }catch{throw new UnknownCommandOutcome();}
   },
 };

@@ -1,6 +1,7 @@
 import type {ManualReportCommand,ManualReportResult,ManualReportCapabilities,ManualReportReceipt,ManualReportProjection} from '../../../../contracts/workbench_manual_report_contracts.js';
 import type {VerifiedManualReportCommand,VerifiedManualReportResult,VerifiedManualReportReceipt,VerifiedManualReportProjection,ManualReporterSelection,WorkbenchReporterCandidates,VerifiedManualReportRejection} from '../../../../contracts/workbench_reporter_candidates_contracts.js';
-export type ManualReportAdmissionCommand=ManualReportCommand|VerifiedManualReportCommand;
+import type {DirectoryManualReportCommand,ReporterDirectoryDetails} from '../../../../contracts/workbench_reporter_candidates_contracts.js';
+export type ManualReportAdmissionCommand=ManualReportCommand|VerifiedManualReportCommand|DirectoryManualReportCommand;
 export type ManualReportAdmissionResult=ManualReportResult|VerifiedManualReportResult;
 export type ManualReportAdmissionReceipt=ManualReportReceipt|VerifiedManualReportReceipt;
 export type ManualReportSourceProjection=ManualReportProjection|VerifiedManualReportProjection;
@@ -19,6 +20,7 @@ export function decodeManualReportInput(value:unknown):ManualReportInput{
   return {source:source(v.source),name:text(v.name,100),contact:text(v.contact,100),department:text(v.department,100),description:text(v.description,4000,0,true),location:text(v.location,200),unknown:v.unknown};
 }
 export function decodeManualReportCommand(value:unknown):ManualReportAdmissionCommand{
+  if(value&&typeof value==='object'&&'schema_version' in value&&value.schema_version===2)return decodeDirectoryReportCommand(value);
   if(value&&typeof value==='object'&&!Array.isArray(value)&&'reporter' in value&&value.reporter&&typeof value.reporter==='object'&&'verification' in value.reporter&&value.reporter.verification==='VERIFIED_SELECTION')return decodeVerifiedManualReportCommand(value);
   const v=exact(value,['schema_version','client_command_id','source','description','location','reporter']),r=exact(v.reporter,['verification','name','contact','department']),l=exact(v.location,['text','unknown']);
   if(v.schema_version!==1||r.verification!=='UNVERIFIED'||typeof l.unknown!=='boolean'||l.unknown&&l.text!==null)bad();
@@ -32,7 +34,41 @@ export function decodeManualReportCommand(value:unknown):ManualReportAdmissionCo
 export function manualReportCommandFromInput(input:ManualReportInput,id:string):ManualReportCommand{
   const command=decodeManualReportCommand({schema_version:1,client_command_id:id,source:input.source,description:input.description.trim(),location:{text:input.unknown?null:input.location.trim(),unknown:input.unknown},
     reporter:{verification:'UNVERIFIED',name:input.name.trim(),contact:input.contact.trim(),department:input.department.trim()||null}});
-  if(command.reporter.verification!=='UNVERIFIED')bad();return {...command,reporter:command.reporter};
+  if(command.schema_version!==1||command.reporter.verification!=='UNVERIFIED')bad();return {...command,reporter:command.reporter};
+}
+function decodeDirectoryReportCommand(value:unknown):DirectoryManualReportCommand{
+  const root=exact(value,['schema_version','client_command_id','source','description','location','reporter']);
+  const row=exact(root.reporter,['verification','directory_version','department_ref','relationship_ref','person_ref','selection_ref',
+    'contact_version','contact','department','contact_edited']);
+  const location=exact(root.location,['text','unknown']);
+  if(root.schema_version!==2||row.verification!=='DIRECTORY_SELECTION'||typeof row.contact_edited!=='boolean'
+    ||typeof location.unknown!=='boolean'||location.unknown&&location.text!==null)bad();
+  function required(raw:unknown,max:number,multiline=false){
+    const value=text(raw,max,1,multiline);
+    if(/\p{Cs}/u.test(value)||value!==value.trim())bad();
+    return value;
+  }
+  return Object.freeze({schema_version:2,client_command_id:uuid(root.client_command_id),source:source(root.source),
+    description:required(root.description,4000,true),
+    location:Object.freeze({text:location.unknown?null:required(location.text,200),unknown:location.unknown}),
+    reporter:Object.freeze({verification:'DIRECTORY_SELECTION',directory_version:opaque(row.directory_version,43,43),
+      department_ref:opaque(row.department_ref,43,43),relationship_ref:opaque(row.relationship_ref,43,43),
+      person_ref:opaque(row.person_ref,43,43),selection_ref:opaque(row.selection_ref,43,43),
+      contact_version:opaque(row.contact_version,43,43),contact:required(row.contact,100),
+      department:row.department===null?null:required(row.department,100),contact_edited:row.contact_edited})});
+}
+
+// Only send the original opaque relationship and the callback for this report.
+// Do not serialize the member object, the provider phone, or a displayed icon.
+export function directoryReportCommand(input:ManualReportInput,id:string,
+  member:Extract<ReporterDirectoryDetails,{state:'VERIFIED'}>,contactEdited:boolean){
+  if(member.state!=='VERIFIED'||member.display_name!==input.name||!input.name.trim())bad();
+  const {directory_version,department_ref,relationship_ref,person_ref,selection_ref,contact_version}=member;
+  return decodeDirectoryReportCommand({schema_version:2,client_command_id:id,source:input.source,
+    description:input.description.trim(),location:{text:input.unknown?null:input.location.trim(),unknown:input.unknown},
+    reporter:{verification:'DIRECTORY_SELECTION',directory_version,department_ref,relationship_ref,person_ref,
+      selection_ref,contact_version,contact:input.contact.trim(),department:input.department.trim()||null,
+      contact_edited:contactEdited||input.contact.trim()!==member.phone}});
 }
 export function decodeManualReportProjection(value:unknown):ManualReportSourceProjection{
   if(value&&typeof value==='object'&&'identity_source' in value&&value.identity_source==='VERIFIED_DIRECTORY_SELECTION')return decodeVerifiedManualReportProjection(value);
