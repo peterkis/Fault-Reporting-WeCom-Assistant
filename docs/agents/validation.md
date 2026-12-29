@@ -2,6 +2,45 @@
 
 选择检查、修改迁移工具、生成制品或执行发布认证前读取本页。普通 PR 按 [testing-policy.json](../../plans/testing-policy.json) 选择 profile；入口属性唯一来自 `test-routing.json`，源码范围来自 `scope.json`。旧活动 selection 保留兼容/历史用途。前向依据为 [ADR-0053](../../adr/0053_mvp_delivery_and_test_policy.md)。
 
+## 四级验证
+
+2026-12-29 起按用户确认的任务阶段选择检查。时间是调优目标。超出目标时先定位耗时，禁止据此跳过断言、放宽时限或把未运行写成通过。
+
+| 等级 | 默认时点 | 完成条件 | 时间目标 |
+| --- | --- | --- | --- |
+| L1 | 单票开发 | 类型检查、直接单元或相关接口测试。改工具时编译并测实际工具，纯文档检查链接 | 1～3 分钟 |
+| L2 | 并行票汇合、本地提交 | 合并各票直接验证，逐条对照验收标准，覆盖受影响的依赖和关键失败路径。新增界面验收真实交互，性能票保留同数据对照 | 5～15 分钟 |
+| L3 | 工作包完成或 PR | 使用工作包起点或 PR 真实基线，按下文既有差异并集、分组和宿主执行跨模块集成，包括实际涉及的 Windows 检查 | 20～40 分钟 |
+| L4 | 发布候选 | 使用既有 current full、桌面安装与回退、数据库迁移恢复和性能基准，按发布范围走人工验收和具名 Gate | 按发布计划 |
+
+### 本地使用
+
+在独立检出中运行。首次缺工具时执行 `npm.cmd run migration:tools`。它会清理本检出的运行制品，已有有效制品时勿反复运行。仅更新工具可用 `node node_modules/typescript/bin/tsc -p tsconfig.tools.json`。应用代码按需一次 `npm.cmd run migration:build`，使用同一制品执行严格类型门禁和所选入口。仅工具与规范变更按其专属编译、测试和文档检查收口。运行报告放在源码树外全新目录。
+
+```powershell
+# 单票开发，包含相对 HEAD 的暂存、未暂存和未忽略的新文件
+node .build/tools/pr-plan.mjs --level L1 --working --base HEAD
+# 批次整合，BASE 为第一张票之前的提交，先审阅再执行
+$base = git rev-parse HEAD^
+$out = Join-Path $env:TEMP ("yxx-check-" + [guid]::NewGuid())
+node .build/tools/pr-plan.mjs --level L2 --base $base --out "$out-plan.json"
+node .build/tools/pr-plan.mjs --level L2 --base $base --run --report-dir $out
+# 故障续作，同一制品、宿主、配置和数据前提下，保留旧目录
+node .build/tools/pr-plan.mjs --level L2 --base $base --resume $out --out "$out-retry.json" --run --report-dir "$out-retry"
+```
+
+示例中的 `HEAD^` 仅适合单提交。多提交用整批共同起点。未提交时加 `--working`，清楚标明工作区验证，不能将其作为提交证明。L1/L2 叠加 [local 路由](../../plans/testing-policy.json) 与直接改动的注册测试。检查计划中的 `matches`、`unmapped`、`pending`、`deferred` 和 `tools`。所有未覆盖的票面条款由实施者补充，例如追加可重复的 `--test tests/wbint-t18-reporter-candidates.integration.test.mts`。未映射的代码必须明确指定覆盖入口并说明对应风险，或升级 L3。桌面原生边界与未识别的根依赖变化升级 L3。已核实仅涉及服务端拼音依赖的清单变动走目录验证。PR 与 CI 默认仍用 L3，禁止用本地子集替代。
+
+同一提交和制品可按时间从早到晚重复传入 `--resume` 指向旧运行报告目录。只复用有完整校验的已通过文件，后来的失败会取消同一文件的早期通过。配置、依赖版本、浏览器、测试数据或其他环境变化时不使用旧结果。工具测试独立执行。保留原始失败、取消、未运行与重试报告。提交改变后以原批次计划为清单，用修复差异追加失败入口、相邻反例及受影响检查，分别记录每项受测提交及复用依据。无影响的旧结果只能按原版本引用。L3 仍按最新 PR 头和现有工作流验收。
+
+按触及的风险保留身份与撤权、敏感资料、消息收件人和内部备注隔离、原 UUID 与未知结果、事务失败恢复、并发、数据库迁移和实时一致性。共享夹具优先复用封存的空库迁移模板，每例单独克隆、逐例核查连接，收尾核对零残留。无关历史问题单列，不随意扩大当前票。数据泄露、错误写入或投递、不可恢复损坏等严重风险须停止相关动作并报告。达到本级验收即停止，升级须说明缺口和停止条件。
+
+### 集成和发布
+
+`--level L3` 等同原 PR 命令。工作包按整包基线执行一次。发布前可用 `node .build/tools/pr-plan.mjs --level L4` 查看完整选择，分片用 `--shard 1/4` 或 `--shard windows`。正式运行按[现行工作流](../../.github/workflows/types-migration.yml)分别准备对应宿主和资源。L4 的 `--run --report-dir` 仅执行当前宿主已构建的对应选择，不代表发布批准、历史认证或现场验收。部署、真实发送、现场写库仍须各自授权。
+
+[ADR-0066](../../adr/0066_workbench_read_indexes_and_yxx_scope_v4.md) 固定的 825 个当前入口和一项历史义务保留原件。之后新增的当前入口在[完整验收规划器](../../tools/ts-migration/current-acceptance.mts)的 `additions` 逐项登记，随完整选择分组。每次都核对注册总表，漏项、重复或历史身份变化均失败。原合同摘要只对应冻结文件。
+
 ## 普通 PR
 
 用 [pr-plan](../../tools/ts-migration/pr-plan.mts) 读取真实差异。先用 `npm.cmd run migration:tools` 准备缺少的工具，再核对 `base` 与当前检出的 `head`，PR 使用事件完整 SHA。本地运行 `node .build/tools/pr-plan.mjs --base <base> --head <head> --check-docs --out <plan.json>`。未提交改动另查工作区和暂存区。`--run` 要求干净检出，按实际提交重算计划。

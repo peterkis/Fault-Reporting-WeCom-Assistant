@@ -4,9 +4,10 @@ import {execFileSync,spawnSync} from 'node:child_process';
 import {mkdtempSync,readFileSync,rmSync,writeFileSync,mkdirSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {databaseMatrix,databaseShards,diff,isWindowsDesktopGraphics,parseDiff,parsePolicy,planChanges,prExecution} from './pr-plan.mjs';
+import {databaseMatrix,databaseShards,diff,isWindowsDesktopGraphics,localPlan,parseDiff,parsePolicy,planChanges,prExecution} from './pr-plan.mjs';
 import {isWindowsDesktopEntry,loadRoutes} from './routing.mjs';
-import {sourceRoot,record} from './common.mjs';
+import {hash,sourceRoot,record} from './common.mjs';
+import {verifiedFiles} from './resume-selection.mjs';
 
 const root=sourceRoot(),routes=loadRoutes(root);
 const raw=()=>JSON.parse(readFileSync(path.join(root,'plans/testing-policy.json'),'utf8')) as unknown;
@@ -14,6 +15,55 @@ const parse=(input:unknown)=>parsePolicy(input,routes);
 const policy=()=>parse(raw());
 const plan=(...paths:string[])=>planChanges(policy(),routes,paths.map(p=>({status:'M',paths:[p]})));
 const paths=(p:ReturnType<typeof plan>)=>p.selection.entries.map(e=>e.path);
+test('local levels keep focused coverage and leave the PR union unchanged',()=>{
+  const policyData=policy(),pr=plan('app/server/src/manual-reporter-suggestions.mts');
+  const before=structuredClone(pr);
+  const direct=localPlan(policyData,routes,pr,'L1'),batch=localPlan(policyData,routes,pr,'L2');
+  assert.deepEqual(direct.selection.entries.map(e=>e.path),['tests/wbint-t18-reporter-candidates.integration.test.mts']);
+  assert.ok(batch.selection.entries.some(e=>e.path==='tests/t18-candidate-proof-resources.test.mts'));
+  assert.ok(batch.selection.entries.some(e=>e.path==='tests/human-workbench-process.browser.test.mts'));
+  assert.equal(batch.requirements.windows,false);
+  assert.equal(batch.blocked,null);
+  assert.deepEqual(pr,before);
+  assert.ok(batch.deferred.length>0);
+});
+test('local planning never silently accepts an unmapped path, invalid entry or native change',()=>{
+  const p=policy(),unknown=plan('app/server/src/a-new-capability.mts');
+  assert.equal(localPlan(p,routes,unknown,'L2').blocked,'SPECIFY_DIRECT_TESTS');
+  assert.throws(()=>localPlan(p,routes,unknown,'L2',['not-registered']),/LOCAL_ENTRY_INVALID/);
+  assert.equal(localPlan(p,routes,unknown,'L2',['tests/p2-006-workbench.test.mjs']).blocked,null);
+  assert.equal(localPlan(p,routes,plan('app/pc-admin/desktop/main.mts'),'L2').blocked,'NATIVE_L3_REQUIRED');
+  const packages=plan('package.json','package-lock.json');
+  assert.equal(localPlan(p,routes,packages,'L2').blocked,'NATIVE_L3_REQUIRED');
+  assert.equal(localPlan(p,routes,packages,'L2',[],true).requirements.windows,false);
+  assert.equal(localPlan(p,routes,plan('docs/new.md'),'L2').requirements.build,false);
+  const file='tests/t18-candidate-proof-resources.test.mts';
+  const list=localPlan(p,routes,plan(file,'app/server/src/manual-reporter-selection.mts'),'L2',[file]);
+  assert.equal(list.selection.entries.filter(e=>e.path===file).length,1);
+});
+test('resume checks the manifest, actual file, TAP and later failures before reusing a pass',()=>{
+  const dir=mkdtempSync(path.join(tmpdir(),'local-validation-'));
+  try{
+    const entry=routes.entries.find(e=>e.mode==='SOURCE_HOST');assert.ok(entry);
+    const file=path.join(dir,entry.path);mkdirSync(path.dirname(file),{recursive:true});writeFileSync(file,'fixture');
+    const report=path.join(dir,'report'),later=path.join(dir,'later');
+    mkdirSync(report);mkdirSync(later);
+    const prefix='001-'+path.basename(entry.path),tap='# tests 1\n# pass 1\n# fail 0\n# skipped 0\n# cancelled 0\n# todo 0\n';
+    const row={path:entry.path,mode:entry.mode,executable:process.execPath,status:'PASS',exit_code:0,signal:null,case_count:1,
+      source_sha256:hash('fixture'),executed_sha256:hash('fixture'),tap_path:prefix+'.tap',tap_sha256:hash(tap),
+      case_trace_path:prefix+'.cases.jsonl',case_trace_sha256:hash('{}\n'),stderr_path:prefix+'.stderr',stderr_sha256:hash('')};
+    const evidence={manifest_sha256:'same',representation:'EXPLICIT_ROUTED_HOSTS',files:[row]};
+    writeFileSync(path.join(report,'summary.json'),JSON.stringify(evidence));
+    writeFileSync(path.join(later,'summary.json'),JSON.stringify({...evidence,files:[{...row,status:'FAIL'}]}));
+    writeFileSync(path.join(report,row.tap_path),tap);writeFileSync(path.join(report,row.case_trace_path),'{}\n');
+    writeFileSync(path.join(report,row.stderr_path),'');
+    const seen=(dirs=[report],digest='same')=>verifiedFiles(dir,[entry],dirs,digest).size;
+    assert.equal(seen(),1);assert.equal(seen([report,later]),0);
+    assert.throws(()=>seen([report],'different'),/RESUME_ARTIFACT_MISMATCH/);
+    writeFileSync(file,'new');assert.equal(seen(),0);writeFileSync(file,'fixture');
+    writeFileSync(path.join(report,row.tap_path),'changed');assert.throws(()=>seen(),/RESUME_EVIDENCE_DRIFT/);
+  }finally{rmSync(dir,{recursive:true,force:true});}
+});
 test('role-timeout production changes keep their existing lane and select the PostgreSQL regression', () => {
   for (const [file, lane] of [
     ['app/server/scripts/db-role-timeouts.mts', 'core'],

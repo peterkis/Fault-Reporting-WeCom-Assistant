@@ -2,6 +2,7 @@ import {execFileSync,spawnSync} from 'node:child_process';
 import {appendFileSync,readFileSync,writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {isDeepStrictEqual} from 'node:util';
 import {
   desktopIntegrationEntry, isWindowsDesktopEntry, isWindowsDesktopGraphics, windowsGraphics,
   type Entry, type Routes, type Selection,
@@ -10,6 +11,7 @@ import {GIT_MAX_BUFFER} from './common.mjs';
 export {isWindowsDesktopGraphics};
 
 type Requirements={database:boolean;browser:boolean;pyyaml:boolean;ffmpeg:boolean;windows:boolean;desktop_test:boolean;desktop_package:boolean};
+type LocalRule={pattern:string;direct:string[];batch:string[]};
 type Profile={selections:string[];tools:string[];build:boolean;pyyaml:boolean;windows:boolean};
 export const HISTORY_CLASSES=['historical','on-demand','out-of-scope'] as const;
 type HistoryClass=typeof HISTORY_CLASSES[number];
@@ -19,7 +21,7 @@ type History={path:string;class:HistoryClass;risk:string;applicable:boolean;disp
 type Required={risk:string;paths:string[]};
 type Gate={path:string;triggers:string[];documents:string[];reason:string};
 type GateDecision={path:string;status:'GATED_SELECTED'|'GATED_NOT_SELECTED';reason:string;matched_path?:string};
-export type Policy={schema_version:1;profiles:Record<string,Profile>;rules:{pattern:string;profiles:string[];reason:string}[];fallback:string[];required:Required[];history:History[];gated:Gate[]};
+export type Policy={schema_version:1;profiles:Record<string,Profile>;rules:{pattern:string;profiles:string[];reason:string}[];fallback:string[];required:Required[];history:History[];gated:Gate[];local:LocalRule[]};
 export type Change={status:string;paths:string[]};
 export type Plan={base:string;head:string;changes:Change[];profiles:string[];reasons:{path:string;profiles:string[];reason:string}[];selection:Selection;selections:string[];tools:string[];build:boolean;requirements:Requirements;lane:'docs'|'no-database'|'database';not_selected:{profile:string;reason:string}[];history:{path:string;class:string;status:HistoryStatus;reason:string}[];gated:GateDecision[]};
 export type HistoryStatus='DIRECT_CHANGE_REQUIRES_CHECK'|'RISK_AREA_CHANGED_SELECTED'|'RISK_AREA_CHANGED_ON_DEMAND'|'EDITED_NOT_SELECTED'|'HISTORICAL_ONLY_NOT_SELECTED';
@@ -71,7 +73,15 @@ export function parsePolicy(input:unknown,routes:Routes):Policy{
     if(documents.some(p=>!documentPath.test(p)))throw Error('PR_GATED_DOCUMENT_PATH: '+g.path);
     return {path:g.path,reason:g.reason,triggers,documents};});
   if(new Set(gated.map(g=>g.path)).size!==gated.length)throw Error('PR_GATED_DUPLICATE');
-  return {schema_version:1,profiles,rules,fallback,required,history,gated};
+  if(!Array.isArray(raw.local)||!raw.local.length)throw Error('LOCAL_RULES_REQUIRED');
+  const local=raw.local.map((value:unknown)=>{
+    const rule=object(value),direct=strings(rule.direct),batch=strings(rule.batch);
+    if(typeof rule.pattern!=='string'||!rule.pattern.trim()||!direct.length)throw Error('LOCAL_RULE_INVALID');
+    new RegExp(rule.pattern,'u');
+    for(const file of [...direct,...batch])if(!entries.has(file)||history.some(h=>h.path===file))throw Error('LOCAL_ENTRY_INVALID: '+file);
+    return {pattern:rule.pattern,direct,batch};
+  });
+  return {schema_version:1,profiles,rules,fallback,required,history,gated,local};
 }
 export function parseDiff(raw:string):Change[]{
   const fields=raw.split('\0');if(fields.pop()!=='')throw Error('PR_DIFF_NOT_NUL_TERMINATED');
@@ -170,15 +180,94 @@ export function planChanges(policy:Policy,routes:Routes,changes:Change[],base='s
     not_selected:Object.keys(policy.profiles).filter(n=>!selected.has(n)).map(profile=>({profile,reason:'NOT_SELECTED: no matching change; not a test pass'})),
     history,gated};
 }
-export async function createPlan(root:string,base:string,head='HEAD'):Promise<Plan>{
+async function planningInputs(root:string,base:string,head='HEAD',working=false){
   const {loadRoutes}=await import('./routing.mjs');
   const delta=diff(root,base,head);
   const checkout=execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8',windowsHide:true}).trim();
   if(delta.head!==checkout)throw Error('PR_HEAD_CHECKOUT_MISMATCH');
+  if(working){
+    const raw=execFileSync('git',['diff','--name-status','--find-renames','-z',delta.base,'--'],{cwd:root,encoding:'utf8',maxBuffer:GIT_MAX_BUFFER});
+    delta.changes=parseDiff(raw);
+    const added=execFileSync('git',['ls-files','--others','--exclude-standard','-z'],{cwd:root,encoding:'utf8',maxBuffer:GIT_MAX_BUFFER});
+    for(const file of added.split('\0'))if(file)delta.changes.push({status:'A',paths:[file]});
+  }
   const routes=loadRoutes(root),policy=parsePolicy(JSON.parse(readFileSync(path.join(root,'plans/testing-policy.json'),'utf8')) as unknown,routes);
   const plan=planChanges(policy,routes,delta.changes,delta.base,delta.head);
   for(const tool of plan.tools)readFileSync(path.join(root,tool));
-  return plan;
+  return {plan,policy,routes};
+}
+export async function createPlan(root:string,base:string,head='HEAD'):Promise<Plan>{
+  return (await planningInputs(root,base,head)).plan;
+}
+
+// Local work starts with the same classified diff, but does not inherit the
+// whole PR union. All matching risk rules accumulate; callers can only add tests.
+export function localPlan(policy:Policy,routes:Routes,pr:Plan,level:'L1'|'L2',extra:string[]=[],directoryDependency=false){
+  const available=new Map(routes.entries.map(e=>[e.path,e]));
+  const selected=new Set<string>(),tools=new Set<string>(),unmapped:string[]=[];
+  const omitted=new Set(pr.history.filter(h=>!['DIRECT_CHANGE_REQUIRES_CHECK','RISK_AREA_CHANGED_SELECTED'].includes(h.status)).map(h=>h.path));
+  function add(file:string){
+    if(!available.has(file)||omitted.has(file))throw Error('LOCAL_ENTRY_INVALID: '+file);
+    selected.add(file);
+  }
+  for(const file of extra)add(file);
+  for(const change of pr.changes){
+    if(change.status==='D')continue;
+    const file=change.paths.at(-1);
+    if(file&&available.has(file)&&!omitted.has(file))add(file);
+  }
+  const matches=[];
+  for(const {path:file,profiles} of pr.reasons){
+    if(available.has(file)||profiles.every(p=>p==='docs'))continue;
+    if(directoryDependency&&['package.json','package-lock.json'].includes(file)){
+      add('tests/wbint-t18-reporter-candidates.integration.test.mts');
+      matches.push({file,tests:['tests/wbint-t18-reporter-candidates.integration.test.mts']});
+      continue;
+    }
+    if(/^tools\/ts-migration\/(?:current-acceptance|acceptance\.test)\.mts$/u.test(file)){
+      tools.add('tools/ts-migration/acceptance.test.mts');continue;
+    }
+    if(profiles.includes('policy')){
+      for(const tool of policy.profiles.policy?.tools??[])tools.add(tool);
+      if(!profiles.includes('toolchain'))continue;
+    }
+    const matched=policy.local.filter(rule=>new RegExp(rule.pattern,'u').test(file));
+    if(!matched.length){unmapped.push(file);continue;}
+    for(const rule of matched){
+      const files=level==='L1'?rule.direct:[...rule.direct,...rule.batch];
+      files.forEach(add);matches.push({file,tests:files});
+    }
+  }
+  for(const tool of pr.tools)if(tool.endsWith('/design-system.test.mts')&&pr.changes.some(c=>c.paths.some(f=>f.startsWith('app/pc-admin/')||f==='docs/ui/design-system.md')))tools.add(tool);
+  const entries=routes.entries.filter(e=>selected.has(e.path)).sort((a,b)=>a.path.localeCompare(b.path,'en'));
+  const native=entries.some(e=>isWindowsDesktopEntry(e.path)||e.requires_powershell)
+    ||pr.reasons.some(r=>r.profiles.includes('desktop'))
+    ||!directoryDependency&&pr.changes.some(c=>c.paths.some(file=>/^package(?:-lock)?\.json$/u.test(file)));
+  const blocked=!pr.changes.length&&!extra.length?'NO_LOCAL_CHANGES':native?'NATIVE_L3_REQUIRED':unmapped.length&&!extra.length?'SPECIFY_DIRECT_TESTS':
+    pr.build&&!entries.length&&!tools.size?'NO_LOCAL_COVERAGE':null;
+  return {level,base:pr.base,head:pr.head,changes:pr.changes,blocked,unmapped,matches,extra,
+    selection:{label:'local-'+level,flags:[],entries},tools:[...tools].sort(),
+    deferred:pr.selection.entries.filter(e=>!selected.has(e.path)).map(e=>e.path),
+    deferredTools:pr.tools.filter(t=>!tools.has(t)),deferredDesktop:pr.requirements.windows&&!native,
+    requirements:{build:entries.length>0,browser:entries.some(e=>e.requires_browser),database:entries.some(e=>e.requires_database),
+      ffmpeg:entries.some(e=>e.requires_ffmpeg),pyyaml:entries.some(e=>e.requires_pyyaml)||tools.size>0&&pr.requirements.pyyaml,windows:native}};
+}
+// The root lock is shared by the server and Electron. Only exempt this
+// dependency when both manifests prove there is no other change.
+function onlyDirectoryDependency(root:string,pr:Plan){
+  const changed=pr.changes.flatMap(c=>c.paths);
+  if(!['package.json','package-lock.json'].every(f=>changed.includes(f)))return false;
+  function stripped(input:unknown,lock:boolean){
+    const doc=object(input),packages=lock?object(doc.packages):null;
+    if(packages)delete packages['node_modules/pinyin-pro'];
+    delete object(packages?object(packages['']).dependencies:doc.dependencies)['pinyin-pro'];
+    return doc;
+  }
+  return ['package.json','package-lock.json'].every(file=>{
+    const prior=execFileSync('git',['show',pr.base+':'+file],{cwd:root,encoding:'utf8',maxBuffer:GIT_MAX_BUFFER});
+    return isDeepStrictEqual(stripped(JSON.parse(prior),file==='package-lock.json'),
+      stripped(JSON.parse(readFileSync(path.join(root,file),'utf8')),file==='package-lock.json'));
+  });
 }
 // Browser scenarios dominate the serial PR lane. Keep small plans on one runner.
 export function databaseShards(plan:Plan):number[]{
@@ -207,23 +296,78 @@ export function databaseMatrix(plan:Plan){
     };
   });
 }
+async function runTools(root:string,tools:string[]){
+  if(tools.length){const result=spawnSync(process.execPath,['--test','--test-reporter=tap','--test-concurrency=1',...tools.map(p=>path.join(root,'.build/tools',path.basename(p).replace(/\.mts$/u,'.mjs')))],{cwd:root,stdio:'inherit',windowsHide:true});if(result.error||result.status!==0)throw Error('PR_TOOL_TESTS_FAILED');}
+}
 async function run(root:string,plan:Plan,reportDir:string,shard?:string):Promise<void>{
   const {runSelection}=await import('./run-tests.mjs');
   // The caller has built once; runSelection retains exact artifact/host/flags/cleanup checks.
   const {entries,tools}=prExecution(plan,shard);
   const label=shard?`${plan.selection.label}-${shard}`:plan.selection.label;
   if(entries.length)runSelection(root,{...plan.selection,label,entries},{reportDir});
-  if(tools.length){const result=spawnSync(process.execPath,['--test','--test-reporter=tap','--test-concurrency=1',...tools.map(p=>path.join(root,'.build/tools',path.basename(p).replace(/\.mts$/u,'.mjs')))],{cwd:root,stdio:'inherit',windowsHide:true});if(result.error||result.status!==0)throw Error('PR_TOOL_TESTS_FAILED');}
+  await runTools(root,tools);
 }
-if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
+async function main(){
   const args=process.argv.slice(2),options=new Map<string,string>();let execute=false,docs=false;
-  while(args.length){const key=args.shift();if(key==='--run'){if(execute)throw Error('PR_ARGUMENTS');execute=true;continue;}if(key==='--check-docs'){if(docs)throw Error('PR_ARGUMENTS');docs=true;continue;}if(!key||!['--base','--head','--out','--report-dir','--shard'].includes(key)||options.has(key))throw Error('PR_ARGUMENTS');const value=args.shift();if(!value||value.startsWith('--'))throw Error('PR_ARGUMENTS');options.set(key,value);}
+  const tests:string[]=[],resume:string[]=[];
+  let working=false;
+  while(args.length){
+    const key=args.shift();
+    if(key==='--working'){if(working)throw Error('PR_ARGUMENTS');working=true;continue;}
+    if(key==='--run'){if(execute)throw Error('PR_ARGUMENTS');execute=true;continue;}
+    if(key==='--check-docs'){if(docs)throw Error('PR_ARGUMENTS');docs=true;continue;}
+    if(!key||!['--level','--base','--head','--out','--report-dir','--shard','--test','--resume'].includes(key)||options.has(key))throw Error('PR_ARGUMENTS');
+    const value=args.shift();if(!value||value.startsWith('--'))throw Error('PR_ARGUMENTS');
+    if(key==='--test')tests.push(value);
+    else if(key==='--resume')resume.push(path.resolve(value));
+    else options.set(key,value);
+  }
+  const level=options.get('--level')??'L3',root=process.cwd();
+  if(!['L1','L2','L3','L4'].includes(level))throw Error('VALIDATION_LEVEL_INVALID');
+  const local=level==='L1'||level==='L2';
+  if(working&&(!local||options.has('--head')||resume.length))throw Error('PR_ARGUMENTS');
+  if(!local&&(resume.length||tests.length)||local&&options.has('--shard')||level!=='L3'&&process.env.GITHUB_OUTPUT)throw Error('PR_ARGUMENTS');
+  const output=(value:unknown)=>{
+    const text=JSON.stringify(value,null,2)+'\n',file=options.get('--out');
+    if(file)writeFileSync(file,text);else process.stdout.write(text);
+  };
+  if(level==='L4'){
+    if(options.has('--base')||options.has('--head'))throw Error('FULL_DOES_NOT_USE_DIFF');
+    if(execute&&execFileSync('git',['status','--porcelain','-z'],{cwd:root,windowsHide:true}).length)throw Error('PR_EXECUTION_REQUIRES_CLEAN_HEAD');
+    const {currentSelection}=await import('./current-acceptance.mjs');
+    const selection=currentSelection(root,options.get('--shard'));
+    output({level,selection,production_ready:false});
+    if(execute){
+      const reportDir=options.get('--report-dir');if(!reportDir)throw Error('PR_REPORT_DIR_REQUIRED');
+      const {runSelection}=await import('./run-tests.mjs');
+      runSelection(root,selection,{reportDir});
+    }
+    return;
+  }
   if(options.has('--shard')&&!execute)throw Error('PR_ARGUMENTS');
   const base=options.get('--base');if(!base)throw Error('PR_BASE_REQUIRED');
-  if(execute&&execFileSync('git',['status','--porcelain','-z'],{cwd:process.cwd(),encoding:'utf8',windowsHide:true,maxBuffer:GIT_MAX_BUFFER}).length)throw Error('PR_EXECUTION_REQUIRES_CLEAN_HEAD');
-  const plan=await createPlan(process.cwd(),base,options.get('--head'));
-  if(docs){const {checkAgentDocs}=await import('./check-agent-docs.mjs');const issues=checkAgentDocs(process.cwd(),plan.changes.flatMap(c=>c.paths));if(issues.length)throw Error('PR_DOCUMENT_LINKS: '+JSON.stringify(issues));}
-  const json=JSON.stringify(plan,null,2)+'\n';const out=options.get('--out');if(out)writeFileSync(out,json);else process.stdout.write(json);
+  if(execute&&!working&&execFileSync('git',['status','--porcelain','-z'],{cwd:process.cwd(),encoding:'utf8',windowsHide:true,maxBuffer:GIT_MAX_BUFFER}).length)throw Error('PR_EXECUTION_REQUIRES_CLEAN_HEAD');
+  const {plan,policy,routes}=await planningInputs(root,base,options.get('--head'),working);
+  if(docs||local){const {checkAgentDocs}=await import('./check-agent-docs.mjs');const issues=checkAgentDocs(root,plan.changes.flatMap(c=>c.paths));if(issues.length)throw Error('PR_DOCUMENT_LINKS: '+JSON.stringify(issues));}
+  if(level==='L1'||level==='L2'){
+    const selected=localPlan(policy,routes,plan,level,tests,onlyDirectoryDependency(root,plan));
+    const {reusable}=await import('./resume-selection.mjs');
+    const reused=reusable(root,selected.selection.entries,resume);
+    const entries=selected.selection.entries.filter(e=>!reused.has(e.path));
+    output({...selected,working,reused:Object.fromEntries(reused),pending:entries.map(e=>e.path)});
+    if(selected.blocked)throw Error(selected.blocked);
+    if(execute){
+      const reportDir=options.get('--report-dir');if(!reportDir)throw Error('PR_REPORT_DIR_REQUIRED');
+      if(entries.length){
+        const {runSelection}=await import('./run-tests.mjs');
+        runSelection(root,{...selected.selection,entries},{reportDir});
+      }
+      await runTools(root,selected.tools);
+    }
+    return;
+  }
+  output(plan);
   if(process.env.GITHUB_OUTPUT&&!execute)appendFileSync(process.env.GITHUB_OUTPUT,Object.entries({lane:plan.lane,...plan.requirements,database_shards:JSON.stringify(databaseMatrix(plan))}).map(([key,value])=>`${key}=${value}\n`).join(''));
   if(execute){const report=options.get('--report-dir');if(!report)throw Error('PR_REPORT_DIR_REQUIRED');await run(process.cwd(),plan,report,options.get('--shard'));}
 }
+if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url))await main();
