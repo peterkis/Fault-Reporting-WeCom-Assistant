@@ -247,6 +247,106 @@ test('persistent attempt limits and claim tokens fence restarts and stale profil
  });
 });
 
+function reporterFieldsFixture({
+ mobile='13800000000',treeMobile='13800000000',sex='s2',phones=true,sexAllowed=true,
+ conflict=false,afterDetail='current',dictionary={male:'s1',female:'s2'},
+}:{
+ mobile?:unknown;treeMobile?:unknown;sex?:unknown;phones?:boolean;sexAllowed?:boolean;
+ conflict?:boolean;afterDetail?:'current'|'revoked'|'inactive'|'replaced'|'changed-name'|'changed-subject';
+ dictionary?:{male:string;female:string};
+}={}){
+ const identity={memberId:'application-member',namespace:'APP_OPEN_USERID' as const,corpId:'corp',appId:'42'};
+ const scope={corpId:identity.corpId,agentId:identity.appId},name='合成报修人',rootRef='isolated-root';
+ const calls={members:0,trees:0,details:0};
+ let authorized=true;
+ const fetchImpl:typeof fetch=async(value,init)=>{
+  const path=new URL(String(value)).pathname;
+  if(path.endsWith('/user/get')){
+   const final=++calls.members===2;
+   if(final&&afterDetail==='revoked')authorized=false;
+   if(final&&afterDetail==='changed-subject')identity.memberId='other';
+   return Response.json({errcode:0,userid:final&&afterDetail==='replaced'?'other':'application-member',
+    status:final&&afterDetail==='inactive'?2:1,name:final&&afterDetail==='changed-name'?'另一个人':name});
+  }
+  if(path.endsWith('/getToken'))return Response.json({result:'TRUE',data:{token:'synthetic'}});
+  if(path.endsWith('/getOrganizationTree')){
+   calls.trees++;
+   const users=Array.from({length:45},(_,i)=>({user_id:'person-'+i,tuishiben_id:'employee-'+i,
+    wecom_id:i===17?identity.memberId:'other-'+i,nickname:name,phone:treeMobile}));
+   return Response.json({result:'TRUE',data:[{id:'org',name:'科室',users}]});
+  }
+  assert.ok(path.endsWith('/getUserInfo'));
+  assert.equal(new URLSearchParams(String(init?.body)).get('uid'),'employee-17');
+  calls.details++;
+  return Response.json({result:'TRUE',data:{user_id:conflict?'person-18':'person-17',employee_id:'employee-17',
+   nickname:name,phoneno:mobile,sex}});
+ };
+ const port=createReporterPhoneDirectory({scope,...(phones?{phones:{rootRef}}:{}),...(sexAllowed?{sex:{rootRef,dictionary}}:{}),
+  keyProvider:()=> 'synthetic',accessTokenProvider:async()=> 'synthetic',fetchImpl,authorize:()=>authorized});
+ return {port,calls,identity};
+}
+
+test('reporter fields are independently optional, with a single detail lookup and final member check',async()=>{
+ const phone='13800000000';
+ for(const [options,mobile,sex] of [
+  [{},phone,'FEMALE'],[{mobile:null,sex:'s1'},null,'MALE'],[{sex:null},phone,null],[{mobile:null,sex:null},null,null],
+  [{mobile:'invalid'},null,'FEMALE'],[{mobile:'9'.repeat(65)},null,'FEMALE'],[{treeMobile:1234},null,'FEMALE'],
+  [{sex:'unrecognized'},phone,null],[{sex:2},phone,null],[{sex:'s2 '},phone,null],[{sex:'z'.repeat(33)},phone,null],
+  [{sexAllowed:false},phone,null],[{dictionary:{male:'s2',female:'s2'}},phone,null],
+  [{phones:false,treeMobile:'13900000000'},null,'FEMALE'],
+ ] as const){
+  const {port,calls,identity}=reporterFieldsFixture(options);
+  try{
+   const fields=await port.readFields(identity);
+   assert.ok(fields);assert.equal(fields.mobile,mobile);assert.equal(fields.sex,sex);
+   assert.deepEqual(calls,{members:2,trees:1,details:1});
+  }finally{port.close();}
+ }
+});
+
+test('reporter fields reject mismatched source, conflicting profiles and changed authorization after waiting',async()=>{
+ for(const afterDetail of ['inactive','revoked','replaced','changed-name','changed-subject'] as const){
+  const {port,calls,identity}=reporterFieldsFixture({mobile:null,afterDetail});
+  try{
+   assert.equal(await port.readFields(identity),null,afterDetail);
+   assert.deepEqual(calls,{members:2,trees:1,details:1});
+  }finally{port.close();}
+ }
+ for(const options of [{conflict:true},{mobile:'13900000000'}]){
+  const {port,calls,identity}=reporterFieldsFixture(options);
+  try{
+   assert.equal(await port.readFields({...identity,corpId:'other'}),null);
+   assert.equal(await port.readFields({...identity,appId:'other'}),null);
+   for(const bad of [{source_app_scope:'other'},{source_corp_scope:'other'},{source_provider:'WECOM_AIBOT'}]){
+    const result=await port.directoryPort.resolve({source:'THIRD_PARTY_STAFF_DIRECTORY',source_provider:'YIXIAOXIU_WEB',
+     source_namespace:'APP_OPEN_USERID',reporter_external_id:identity.memberId,...bad});
+    assert.equal(result.status,'DEFERRED');
+   }
+   assert.equal(calls.members,0);
+   assert.equal(await port.readFields(identity),null);
+   assert.equal(calls.details,1);
+  }finally{port.close();}
+ }
+});
+
+test('legacy phone-only permissions and payloads stay separate from an independent sex grant',async()=>{
+ for(const sexAllowed of [false,true]){
+  const {port,calls,identity}=reporterFieldsFixture({phones:false,sexAllowed});
+  try{
+   assert.equal(await port.read(identity.memberId),null);
+   assert.equal((await port.directoryPort.resolve({source:'THIRD_PARTY_STAFF_DIRECTORY',source_provider:'YIXIAOXIU_WEB',
+    source_namespace:'APP_OPEN_USERID',reporter_external_id:identity.memberId})).status,'DEFERRED');
+   if(!sexAllowed)assert.equal(await port.readFields(identity),null);
+   assert.deepEqual(calls,{members:0,trees:0,details:0});
+  }finally{port.close();}
+ }
+ const {port,identity}=reporterFieldsFixture();
+ try{
+  const legacy=await port.read(identity.memberId);
+  assert.ok(legacy);assert.deepEqual(Object.keys(legacy).sort(),['checkedAt','displayName','mobile']);
+ }finally{port.close();}
+});
+
 test('hospital phone lookup handles large directories, both ID paths and conflicting identities without a roster',async()=>{
  const open='open-synthetic',name='合成同名',mobile='13800000000';
  for(const mode of ['direct','converted','duplicate-id','duplicate-employee','wrong-name','wrong-employee','ambiguous','missing','inactive','bot']){
