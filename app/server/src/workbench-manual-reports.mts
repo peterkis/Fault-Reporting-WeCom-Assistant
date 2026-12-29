@@ -6,6 +6,7 @@ import type {P2016TicketQuery} from './p2-016-ticket-query.mjs';
 import {validateWorkbenchReadRequest,workbenchReadPosts,type WorkbenchHttpOptions} from './p2-006-workbench-http.mjs';
 import {createReporterSuggestions,parseSuggestionRequest,type SuggestionSettings} from './manual-reporter-suggestions.mjs';
 import {createReporterSearchQuota} from './manual-reporter-search-budget.mjs';
+import {createReporterSelection,parseReporterChoice} from './manual-reporter-selection.mjs';
 import type {WorkbenchPrincipal} from './p2-006-workbench-authorization.mjs';
 import type {ManualReportCommand,ManualReportResult,ManualReportReceipt,ManualReportCapabilities} from '../../../contracts/workbench_manual_report_contracts.js';
 import {createPilotTicketCore,isTicketStatus} from './p1-005-pilot-ticket-core.mjs';
@@ -105,6 +106,7 @@ export function createWorkbenchManualReports({pool,query,reporterSuggestions,ena
   if(typeof enabled!=='boolean'||typeof selfHandlingEnabled!=='boolean'||typeof draftRecoveryEnabled!=='boolean'||typeof reporterCandidatesEnabled!=='boolean')failP2016('FLAG_INVALID',503);
   const suggestions=reporterSuggestions?createReporterSuggestions(reporterSuggestions):null;
   const spendSearch=createReporterSearchQuota();
+  const selection=reporterSuggestions?createReporterSelection(reporterSuggestions):null;
   const reporterCandidates=createWorkbenchReporterCandidates({enabled:enabled&&reporterCandidatesEnabled,directory:reporterDirectory});
   const ledger=createP2016CommandLedger({pool,orderedParents:true}),core=createPilotTicketCore({pool});
   const decisions=createDecisionStore({webSource:true,manualSource:true}),reviews=createManualReviewStore({webSource:true}),intakes=createServiceIntakeDecisionPort();
@@ -331,6 +333,23 @@ export function createWorkbenchManualReports({pool,query,reporterSuggestions,ena
         await commandStorage(()=>transactionP2016(pool,async tx=>{await tx.query('SET TRANSACTION READ ONLY');await authorizeSelfHandling(authContext,tx,command.resolver_team_id);}));
         const reply=result.ok===true&&result.replayed?storedResult(Object.fromEntries(Object.entries(result).filter(([key])=>key!=='replayed')),command.client_command_id):result;
         json(response,reply.ok===false?manualReportFailureStatus(reply.error.code):reply.replayed?200:202,reply);return true;
+      }
+      if(url.pathname===workbenchReadPosts.reporterSelection){
+        if(request.method!=='POST')failP2016('NOT_FOUND',404);
+        if(!enabled||!selection)failP2016('DISABLED',503);
+        if(url.search)failP2016();
+        validateWorkbenchReadRequest(request,authContext);
+        const input=parseReporterChoice(await readJson(request));
+        const {principal_id:actor}=await currentPrincipal(authContext);
+        const closed=new AbortController(),cancel=()=>closed.abort();
+        response.once('close',cancel);
+        try{
+          if(response.destroyed)return true;
+          const result=await reporterCandidates.readSelected(actor,signal=>selection(pool,actor,input,
+            start=>persistedSession(authContext,actor,start),AbortSignal.any([signal,closed.signal])));
+          if(!response.destroyed)json(response,200,result);
+        }finally{response.off('close',cancel);}
+        return true;
       }
       if(url.pathname===workbenchReadPosts.reporterSuggestions){
         if(request.method!=='POST')failP2016('NOT_FOUND',404);

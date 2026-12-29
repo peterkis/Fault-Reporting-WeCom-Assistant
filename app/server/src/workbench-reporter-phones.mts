@@ -4,13 +4,20 @@ import type {ReporterPhones,WorkbenchReporterProfileScope} from './human-workben
 import type {H5ProfileMemberIdentity} from './yxx-h5-v2-profile-enricher.mjs';
 import {applicationMemberId,createApplicationMemberVerifier} from './wecom-application-member.mjs';
 import {createThirdPartyStaffDirectoryAdapter} from './p2-007-third-party-staff-directory-adapter.mjs';
-import type {DirectoryMember,DirectorySnapshot} from './p2-007-staff-directory-contracts.mjs';
+import type {DirectoryMember,DirectorySnapshot,UidResolver} from './p2-007-staff-directory-contracts.mjs';
 import {formatEpochMsToShanghaiLocal} from './platform/time-contract.mjs';
 import {normalizeReporterSex,validReporterSexDictionary,type ReporterSexDictionary} from './reporter-directory-fields.mjs';
 
 const deferred:ReporterDirectoryResult={status:'DEFERRED',snapshot:{}};
-const employeeNamespace='THIRD_STAFF_EMPLOYEE_ID';
+export const employeeNamespace='THIRD_STAFF_EMPLOYEE_ID';
 const validEmployee=(id:unknown):id is string=>typeof id==='string'&&/^[a-zA-Z0-9_.@-]{1,64}$/u.test(id)&&id!=='@all';
+export const reporterEmployeeResolver:UidResolver=Object.freeze({
+ async resolveQueryUid({source_namespace,source_identity_ref}:Parameters<UidResolver['resolveQueryUid']>[0]){
+  return source_namespace===employeeNamespace&&validEmployee(source_identity_ref)
+   ?{status:'RESOLVED' as const,uid:source_identity_ref,method:employeeNamespace}
+   :{status:'DEFERRED' as const,reason_code:'UID_NAMESPACE_UNSUPPORTED'};
+ },
+});
 const record=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
 
 // A name only limits which candidates are submitted for conversion. Even one
@@ -62,13 +69,7 @@ export function createReporterPhoneDirectory({scope,phones,sex,authorize,keyProv
   ?Object.freeze({male:sex.dictionary.male,female:sex.dictionary.female}):null;
  const mobileEnabled=Boolean(phones?.rootRef);
  const provider=createThirdPartyStaffDirectoryAdapter({keyProvider,fetchImpl,timeoutMs:5000,
-  reporterFields:{mobile:mobileEnabled,sex:dictionary!==null},uidResolver:{
-  async resolveQueryUid({source_namespace,source_identity_ref}){
-   return source_namespace===employeeNamespace&&validEmployee(source_identity_ref)
-    ?{status:'RESOLVED',uid:source_identity_ref,method:employeeNamespace}
-    :{status:'DEFERRED',reason_code:'UID_NAMESPACE_UNSUPPORTED'};
-  },
- }});
+  reporterFields:{mobile:mobileEnabled,sex:dictionary!==null},uidResolver:reporterEmployeeResolver});
  const verify=createApplicationMemberVerifier({accessTokenProvider,fetchImpl});
  let tree:DirectorySnapshot|null=null,expires=0,closed=false,active:AbortController|null=null;
  const verifyCurrentMember=Object.assign((identity:H5ProfileMemberIdentity)=>!closed&&identity.namespace==='APP_OPEN_USERID'

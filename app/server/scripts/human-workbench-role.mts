@@ -91,6 +91,10 @@ export async function main(argv=process.argv.slice(2),boundaries:WorkbenchExtern
   const flags={TICKET_LIFECYCLE_WORKBENCH_ENABLED:true,REPORTER_TIMELINE_ENABLED:true,WECOM_TEMPLATE_CARD_ENABLED:true} as const;
   const mapping=['VERIFIED_DELEGATED_MAPPING','VERIFIED_APP_OPENID'].includes(s.memberEntry.identityMode)?await createYxxDelegatedIdentityMapping({config:s.memberEntry,accessTokenProvider:tokenProvider,fetchImpl}):null;
   const reporterDirectoryScope=s.reporterDirectory?reporterScope(s.reporterDirectory,s.memberEntry.corpId,s.memberEntry.agentId,s.memberEntry.validationProfile):null;
+  const selection=s.reporterDirectory?.selection&&mapping&&appNotifications?{
+    settings:s.reporterDirectory.selection,entry:s.memberEntry,mapping,verifyMember:applicationMemberVerifier,
+    notifications:appNotifications,reporterSecret:reporterHmacSecret,detailKey:()=>process.env.THIRD_STAFF_SELECTION_KEY,fetchImpl,
+  }:null;
   return runApp({publicOrigin:s.publicOrigin,externalSendEnabled:s.transportEnabled,retainSearchPlans:true,
    authenticationFactory:async({pool,publicOrigin})=>{
     if(s.reporterDirectory?.manualSyncEnabled)await requireReporterSyncSchema(pool);
@@ -102,7 +106,7 @@ export async function main(argv=process.argv.slice(2),boundaries:WorkbenchExtern
    },
    runtimeFactory:options=>{
     const runtime=createP2016Runtime({...options,...HUMAN_WORKBENCH_OPTIONS,
-     ...(reporterDirectoryScope&&s.reporterDirectory?.searchGrantsFile?{reporterSuggestions:{scope:reporterDirectoryScope,file:s.reporterDirectory.searchGrantsFile,secret:identityHmacKey,pinyinEnabled:s.reporterDirectory.pinyinEnabled===true}}:{}),
+     ...(reporterDirectoryScope&&s.reporterDirectory?.searchGrantsFile?{reporterSuggestions:{scope:reporterDirectoryScope,file:s.reporterDirectory.searchGrantsFile,secret:identityHmacKey,pinyinEnabled:s.reporterDirectory.pinyinEnabled===true,...(selection?{selection}:{})}}:{}),
      workbenchManualReportDraftRecoveryEnabled:s.workbenchManualReportDraftRecoveryEnabled===true,workbenchSearchEnabled:s.workbenchSearchEnabled===true,workbenchMediaEmployeeReadEnabled:s.workbenchMediaEmployeeReadEnabled,workbenchActorAvatarsEnabled:s.workbenchActorAvatarsEnabled,workbenchRemindersEnabled:s.workbenchRemindersEnabled===true,workbenchFollowEnabled:s.workbenchFollowEnabled===true,workbenchReporterProfilesEnabled:s.workbenchReporterProfilesEnabled===true,...(s.closureNotificationUndoWindowMs!==undefined?{closureNotificationUndoWindowMs:s.closureNotificationUndoWindowMs}:{}),...(s.claimNotificationUndoWindowMs!==undefined?{claimNotificationUndoWindowMs:s.claimNotificationUndoWindowMs}:{}),...(!mapping?{yxxSelfService:null,botReporterFeedbackEnabled:false}:{}),identityHmacKey,workbenchAuthentication:options.authentication,
     flags,
     applicationMemberVerifier,h5EntryMemberVerifier:h5EntryReadEnabled?applicationMemberVerifier.h5EntryRead:null,yxxH5:{...h5Options,accessTokenProvider:tokenProvider,fetchImpl},groupNotificationTargets:s.groupNotificationTargets??[],reporterOrigin:s.reporterOrigin,reporterHmacSecret,reporterPolicy:'MEMBER_REQUIRED',reporterMemberEntry:s.memberEntry,identityMapping:mapping,appNotifications,allowedHosts,

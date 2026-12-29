@@ -16,15 +16,20 @@ import {setTimeout as delay} from 'node:timers/promises';
 import type {Server} from 'node:http';
 import {createPilotAccessService} from '../app/server/src/p1-009-pilot-access-workbench.mjs';
 import {createT18Directory,applyT18ForwardCheck} from './helpers/t18-verified-fixture.mjs';
+import type {PoolConfig} from 'pg';
+import {checkManualReporterSelection} from './helpers/manual-reporter-selection.mjs';
 
 interface Fixture {origin:string;cookies:string[];principals:{id:string}[]}
 
 test('MRD-07 authorized name and department pages are small, revocable and bound to one version',async t=>{
  const tmp=await mkdtemp(join(tmpdir(),'mrd-lookup-'));
  try{
-  await withWeb01Fixture(async({pool,principals}:Fixture&{pool:PostgresPool})=>{
+  await withWeb01Fixture(async({pool,principals,databaseConnection}:Fixture&{pool:PostgresPool;databaseConnection:PoolConfig})=>{
    const scope='workbench-reporter:'+'a'.repeat(64),version='b'.repeat(64),file=join(tmp,'grants.json');
    const [admin,handler]=principals;assert.ok(admin&&handler);
+   await t.test('MRD-10 a single authorized member is rechecked after each wait, including the delivery lookup',async()=>{
+     await checkManualReporterSelection(tmp,databaseConnection,handler.id,admin.id);
+   });
    const actor=handler.id;
    const departments=['a','b',...Array.from({length:110},(_,i)=>'wide-'+i)];
    const people=Array.from({length:19},(_,i)=>({person:'pid-'+i,employee:'badge-'+i}));

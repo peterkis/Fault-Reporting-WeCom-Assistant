@@ -84,6 +84,13 @@ export async function resolveOriginalAppTarget(tx:PostgresTransaction,intakeId:s
 
 /** Qualify the retained source after DB waits; no further DB await can stale this local result. */
 export async function qualifyOriginalAppTarget(source:OriginalAppNotificationSource,options:TicketAppNotificationOptions|null):Promise<EligibleOriginalAppTarget|null>{
+ const result=await inspectAppTarget(source,source.retention_epoch,options);
+ return result&&'target' in result?{source,target:result.target}:null;
+}
+
+/** Check the same target authority before an intake exists, without inventing
+ * a Web request, a journey or a recipient grant for a manual selection. */
+export async function inspectAppTarget(source:Pick<OriginalAppNotificationSource,'source_kind'|'scope'|'binding_proof_ref'|'recipient'>,expires:string,options:TicketAppNotificationOptions|null){
  if(!options?.enabled)return null;
  if(source.recipient&&options.identityMode!=='VERIFIED_APP_OPENID')return null;
  const a=options.authority;
@@ -96,10 +103,10 @@ export async function qualifyOriginalAppTarget(source:OriginalAppNotificationSou
   const value=exactP2016(raw,['schema_version','state','source_kind','scope','checked_at','checked_at_epoch_ms','target','verification','reason'],['schema_version','state','source_kind','scope','checked_at','checked_at_epoch_ms']);
   if(Buffer.byteLength(JSON.stringify(value))>8192||value.schema_version!==1||value.source_kind!==source.source_kind||!isDeepStrictEqual(value.scope,source.scope))return null;
   const epoch=assertEpochMsString(value.checked_at_epoch_ms),local=assertLocalDateTime(value.checked_at);
-  if(formatEpochMsToShanghaiLocal(epoch)!==local||BigInt(epoch)<started||BigInt(epoch)>BigInt(Date.now())||BigInt(source.retention_epoch)<=BigInt(Date.now())||signal.aborted)return null;
+  if(formatEpochMsToShanghaiLocal(epoch)!==local||BigInt(epoch)<started||BigInt(epoch)>BigInt(Date.now())||BigInt(expires)<=BigInt(Date.now())||signal.aborted)return null;
   if(value.state==='NOT_ELIGIBLE'){
    if(Object.hasOwn(value,'target')||Object.hasOwn(value,'verification')||!['NO_MAPPING','SCOPE_MISMATCH','STALE','REVOKED','UNREACHABLE','UNKNOWN'].includes(String(value.reason)))return null;
-   return null;
+   return {reason:String(value.reason)};
   }
   if(value.state!=='ELIGIBLE'||Object.hasOwn(value,'reason'))return null;
   const target=exactP2016(value.target,['provider','channel_account_id','target_type','target_id']);
@@ -108,6 +115,6 @@ export async function qualifyOriginalAppTarget(source:OriginalAppNotificationSou
     ||verification.mapping_config_hash!==a.mappingConfigHash||verification.mapping_proof_ref!==a.mappingProofRef||verification.binding_proof_ref!==source.binding_proof_ref||verification.proof_kind!==a.proofKind
     ||verification.account_status!=='ACTIVE'||verification.binding_state!=='VERIFIED'||verification.message_reachability!=='REACHABLE')return null;
   if(source.recipient&&target.target_id!==source.recipient.member_id)return null;
-  return {source,target:{provider:'WECOM_APP',channel_account_id:a.channelAccountId,target_type:'PERSON',target_id:target.target_id}};
+  return {target:{provider:'WECOM_APP' as const,channel_account_id:a.channelAccountId,target_type:'PERSON' as const,target_id:target.target_id}};
  }catch{return null;}
 }

@@ -12,7 +12,8 @@ export const yxxIdentityConfigHash=(config: unknown)=>createHash('sha256').updat
 export async function createYxxDelegatedIdentityMapping({config,accessTokenProvider,fetchImpl=fetch}: DelegatedIdentityOptions){
   const c=validateYxxEntryConfig(config);
   if(!c.enabled||!['VERIFIED_DELEGATED_MAPPING','VERIFIED_APP_OPENID'].includes(c.identityMode)||typeof accessTokenProvider!=='function')failYxx('CONFIG_INVALID');
-  if(c.identityMode==='VERIFIED_APP_OPENID'&&c.reporterUserIds===undefined)return Object.freeze({configHash:yxxIdentityConfigHash(c),resolve:(_userid:OAuthMemberId):InternalMemberId|null=>null});
+  if(c.identityMode==='VERIFIED_APP_OPENID'&&c.reporterUserIds===undefined)return Object.freeze({configHash:yxxIdentityConfigHash(c),resolve:(_userid:OAuthMemberId):InternalMemberId|null=>null,
+    resolveOpenUserId:(_openUserId:string):InternalMemberId|null=>null});
   const controller=new AbortController(),signal=controller.signal;let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline=new Promise<never>((_,reject)=>{timer=setTimeout(()=>{controller.abort();reject(new Error('deadline'));},5000);});
   const operation=(async()=>{
@@ -31,7 +32,10 @@ export async function createYxxDelegatedIdentityMapping({config,accessTokenProvi
       if(!original||seen.has(key)||reverse.has((row as { userid?: unknown; open_userid?: unknown; }).open_userid as string))throw Error('ambiguous');
       seen.add(key);reverse.set((row as { userid?: unknown; open_userid?: unknown; }).open_userid as string,original as InternalMemberId);
     }
-    return Object.freeze({configHash:yxxIdentityConfigHash(c),resolve:(userid: OAuthMemberId)=>reverse.get(userid)??null});
+    // The same verified reverse map can confirm a server-supplied application
+    // ID. That check neither issues nor impersonates an OAuth session.
+    return Object.freeze({configHash:yxxIdentityConfigHash(c),resolve:(userid: OAuthMemberId)=>reverse.get(userid)??null,
+      resolveOpenUserId:(openUserId:string)=>reverse.get(openUserId)??null});
   })();
   try{return await Promise.race([operation,deadline]);}catch{failYxx('UNAVAILABLE');}
   finally{controller.abort();clearTimeout(timer);}

@@ -83,13 +83,16 @@ test('MRD-04 first Worker publication reaches administrator settings without rev
    const port=await unusedPort(),f=workbenchTestSettings(directory,port);
    f.env.PILOT_DATABASE_URL=databaseUrl;
    const searchGrantsFile=join(directory,'lookup.json');
-   f.settings.workbenchReporterDirectory={rootRef:'synthetic-approved',departmentIds:['a'],searchGrantsFile};
+   const bindingsFile=join(directory,'selected.json');
+   f.settings.workbenchReporterDirectory={rootRef:'synthetic-approved',departmentIds:['a'],searchGrantsFile,
+     selection:{bindingsFile,phoneEnabled:true,sexDictionary:{male:'M',female:'F'}}};
    const {corpId,agentId,validationProfile}=f.settings.memberEntry;
    const scope=reporterScope(f.settings.workbenchReporterDirectory,corpId,agentId,validationProfile);
    const grants={schemaVersion:1,scope,revision:1,validUntilEpochMs:String(Date.now()+3_600_000),
-     grants:[{principalId:reader.id,departmentIds:['a']}]};
+     grants:[{principalId:reader.id,departmentIds:['a'],selectionFields:['PHONE','SEX']}]};
    await writeFile(searchGrantsFile,JSON.stringify(grants));
    f.env.THIRD_STAFF_INFO_SYNC_KEY='synthetic-directory-key';
+   f.env.THIRD_STAFF_SELECTION_KEY='synthetic-selection-key';
    let controller:Awaited<ReturnType<typeof workbenchMain>>;
    const tls=await createYxxBrowserFixture({pool,createApp:({origin}:{origin:string})=>{
     f.settings.publicOrigin=origin;f.settings.reporterOrigin=origin;f.save();return createServer();
@@ -135,8 +138,53 @@ test('MRD-04 first Worker publication reaches administrator settings without rev
     assert.equal((await handler.post(suggestions,{q:'门诊 合成'})).body.state,'READY');
     assert.equal((await handler.post(suggestions,{q:'合成 门诊'})).body.state,'READY');
     assert.equal((await handler.post(suggestions,{q:'合',cursor:'tampered'})).status,409);
+    const selected='/api/workbench/reporter-directory/selection';
+    const hint=object(first.people[0]),choice={directory_version:found.body.directory_version,
+      department_ref:first.department_ref,person_ref:hint.person_ref,relationship_ref:hint.relationship_ref};
+    const snapshotVersion=(await pool.query<{version:string}>('SELECT snapshot_version AS version FROM directory.current_snapshot WHERE source_scope=$1',[scope])).rows[0]?.version;
+    assert.ok(snapshotVersion);
+    const links={schemaVersion:1,scope,snapshotVersion,mappingConfigHash:f.bindings.mappingConfigHash,
+      mappingProofRef:f.bindings.mappingProofRef,proofKind:f.bindings.proofKind,validUntilEpochMs:f.bindings.validUntilEpochMs,
+      bindings:[{person:'synthetic-a',employee:'staff-01',openUserId:'open-synthetic-A',memberUserId:'synthetic-A',employment:'ACTIVE',bindingState:'VERIFIED'}]};
+    await writeFile(bindingsFile,JSON.stringify(links));
+    const trace=()=>readFile(join(directory,'boundaries.jsonl'),'utf8');
+    assert.doesNotMatch(await trace(),/selected-detail|selected-member/u);
+    assert.equal((await handler.get(selected)).status,404);
+    assert.equal((await handler.post(selected+'?person=forbidden',choice)).status,400);
+    for(const extra of [{openUserId:'raw'},{phone:'13800001111'},{display_name:'合成报修人'},{sex:'FEMALE'},{verified:true},
+      {principal_id:reader.id},{person_ref:[hint.person_ref]}])assert.equal((await handler.post(selected,{...choice,...extra})).status,400);
+    assert.equal((await admin.post(selected,choice)).status,403);
+    assert.equal((await handler.post(selected,{...choice,relationship_ref:'A'.repeat(43)})).status,409);
+    const full=await handler.post(selected,choice);
+    assert.equal(full.status,200,full.raw);assert.equal(full.headers['cache-control'],'no-store');
+    assert.equal(full.body.state,'VERIFIED');assert.equal(full.body.message_reachability,'REACHABLE');
+    assert.equal(full.body.phone_status,'AVAILABLE');assert.equal(full.body.phone,'13800001111');
+    assert.equal(full.body.sex,'FEMALE');assert.equal(full.body.department_name,'门诊');
+    assert.match(String(full.body.selection_ref),/^[\w-]{43}$/u);
+    assert.doesNotMatch(full.raw,/open-synthetic|synthetic-a|staff-01|proof|binding|lookup.json|selected.json|synthetic-selection-key/iu);
+    const member=f.bindings.members[0];assert.ok(member);
+    member.messageReachability='UNREACHABLE';f.save();
+    const undeliverable=await handler.post(selected,choice);
+    assert.equal(undeliverable.body.state,'VERIFIED');assert.equal(undeliverable.body.message_reachability,'UNREACHABLE');
+    assert.equal(undeliverable.body.selection_ref,full.body.selection_ref);
+    await writeFile(bindingsFile,JSON.stringify({...links,bindings:[]}));
+    const unbound=await handler.post(selected,choice);
+    assert.equal(unbound.status,200);assert.equal(unbound.body.state,'UNBOUND');
+    assert.equal(unbound.body.phone,null);assert.equal(unbound.body.sex,null);assert.equal(unbound.body.selection_ref,null);
+    await writeFile(bindingsFile,JSON.stringify({...links,mappingConfigHash:'0'.repeat(64)}));
+    const refused=await handler.post(selected,choice);
+    assert.equal(refused.status,503);assert.doesNotMatch(refused.raw,/13800001111|synthetic|staff-01|selected.json|合成报修人/u);
+    const audit=await trace();
+    assert.equal(audit.match(/selected-detail/gu)?.length,2);
+    assert.equal(audit.match(/selected-member/gu)?.length,4);
+    assert.doesNotMatch(audit,/app-send|group-send|bot-send|synthetic-selection-key|13800001111/u);
+    const effects=await pool.query(`SELECT 1 FROM intake.service_intake UNION ALL SELECT 1 FROM pilot_ticket.ticket
+      UNION ALL SELECT 1 FROM communication.message UNION ALL SELECT 1 FROM communication.outbox
+      UNION ALL SELECT 1 FROM communication.delivery`);
+    assert.equal(effects.rowCount,0);
     await writeFile(searchGrantsFile,JSON.stringify({...grants,revision:2,grants:[]}));
     assert.equal((await handler.post(suggestions,{q:'合'})).status,403);
+    assert.equal((await handler.post(selected,choice)).status,403);
     await writeFile(searchGrantsFile,'{');
     const outage=await handler.post(suggestions,{q:'合'});
     assert.equal(outage.status,503);assert.doesNotMatch(outage.raw,/lookup.json|合成报修人|合/u);

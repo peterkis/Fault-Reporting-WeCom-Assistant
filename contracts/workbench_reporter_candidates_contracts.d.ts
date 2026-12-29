@@ -30,6 +30,33 @@ export interface ManualReporterSuggestionPage {
   readonly groups:readonly ManualReporterSuggestionGroup[];
   readonly next_cursor:string|null;
 }
+/** Read one authorized relationship. None of these opaque values are admission proof. */
+export interface ReporterDirectoryChoice {
+  readonly directory_version:string;
+  readonly department_ref:string;
+  readonly person_ref:string;
+  readonly relationship_ref:string;
+}
+export type ReporterDirectoryDetails=ReporterDirectoryChoice & {
+  readonly schema_version:1;
+  readonly display_name:string;
+  readonly department_name:string;
+} & ({
+  readonly state:'VERIFIED';
+  readonly selection_ref:string;
+  readonly verified_at:string;
+  readonly message_reachability:'REACHABLE'|'UNREACHABLE'|'UNKNOWN';
+  readonly sex:'MALE'|'FEMALE'|null;
+} & ({readonly phone_status:'AVAILABLE';readonly phone:string}
+  |{readonly phone_status:'NOT_AUTHORIZED'|'MANUAL';readonly phone:null}) | {
+  readonly state:'UNBOUND';
+  readonly selection_ref:null;
+  readonly verified_at:null;
+  readonly message_reachability:'UNKNOWN';
+  readonly phone_status:'MANUAL';
+  readonly phone:null;
+  readonly sex:null;
+});
 export interface WorkbenchReporterCandidate {
   readonly candidate_ref:string;
   readonly candidate_version:string;

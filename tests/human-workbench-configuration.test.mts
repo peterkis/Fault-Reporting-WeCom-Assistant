@@ -61,6 +61,37 @@ test('MRD-07 search file is optional and only the App receives its absolute path
  assert.equal(readWorkbenchWorkerSettings(worker).reporterDirectory?.searchGrantsFile,undefined);
 }));
 
+test('MRD-10 selection requires separate App-only authority and detail access, both default off',()=>fixture(f=>{
+ const read=()=>{const config=readHumanWorkbenchConfiguration(f.env,{isolatedBoundaries:true});assert.ok(config.enabled);return config;};
+ const dir={rootRef:'approved',departmentIds:['a'],searchGrantsFile:join(tmpdir(),'search.json')};
+ f.settings.workbenchReporterDirectory=dir;
+ f.env.THIRD_STAFF_INFO_SYNC_KEY='synthetic-sync';f.save();
+ assert.equal(readWorkbenchRoleSettings('APP',workbenchRoleEnvironment(read(),'APP')).reporterDirectory?.selection,undefined);
+ const selection={bindingsFile:join(tmpdir(),'private-directory-links.json'),phoneEnabled:true,sexDictionary:{male:'M',female:'F'}};
+ f.settings.workbenchReporterDirectory={...dir,selection};f.save();
+ assert.throws(read,/THIRD_STAFF_SELECTION_KEY/u);
+ f.env.THIRD_STAFF_SELECTION_KEY=f.env.THIRD_STAFF_INFO_SYNC_KEY;
+ assert.throws(read,/THIRD_STAFF_SELECTION_KEY/u);
+ f.env.THIRD_STAFF_SELECTION_KEY='synthetic-selection';
+ const config=read(),app=workbenchRoleEnvironment(config,'APP');
+ assert.deepEqual(readWorkbenchRoleSettings('APP',app).reporterDirectory?.selection,selection);
+ assert.equal(app.THIRD_STAFF_SELECTION_KEY,'synthetic-selection');
+ assert.equal(app.THIRD_STAFF_INFO_SYNC_KEY,undefined);
+ assert.throws(()=>readWorkbenchRoleSettings('APP',{...app,THIRD_STAFF_SELECTION_KEY:undefined}),/THIRD_STAFF_SELECTION_KEY/u);
+ for(const role of ['WORKER','GATEWAY'] as const){
+  const env=workbenchRoleEnvironment(config,role);
+  assert.doesNotMatch(JSON.stringify(env),/private-directory-links|synthetic-selection|sexDictionary|selectionFields/u);
+  assert.equal(env.THIRD_STAFF_SELECTION_KEY,undefined);
+ }
+ for(const wrong of [{...selection,bindingsFile:'relative.json'},{...selection,sexDictionary:{male:'M',female:'M'}},
+    {...selection,phoneEnabled:'true'},{...selection,openUserId:'not-trusted'}]){
+   writeFileSync(f.file,JSON.stringify({...f.settings,workbenchReporterDirectory:{...dir,selection:wrong}}));
+   assert.throws(read,/workbenchReporterDirectory/u);
+ }
+ f.settings.workbenchReporterDirectory={...dir,selection:{bindingsFile:selection.bindingsFile,phoneEnabled:false}};
+ f.save();assert.equal(workbenchRoleEnvironment(read(),'APP').THIRD_STAFF_SELECTION_KEY,undefined);
+}));
+
 test('employee media is default-off and its single setting reaches APP/WORKER without reaching Gateway',()=>fixture(f=>{
  const baseline=readHumanWorkbenchConfiguration(f.env,{isolatedBoundaries:true});assert.equal(baseline.enabled,true);if(!baseline.enabled)throw Error('SYNTHETIC_PROFILE_DISABLED');assert.equal(baseline.settings.workbenchMediaEmployeeReadEnabled,false);
  writeFileSync(f.file,JSON.stringify({...f.settings,workbenchMediaEmployeeReadEnabled:'true'}));assert.throws(()=>readHumanWorkbenchConfiguration(f.env,{isolatedBoundaries:true}),/workbenchMediaEmployeeReadEnabled/u);

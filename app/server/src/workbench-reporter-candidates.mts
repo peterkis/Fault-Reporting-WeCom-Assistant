@@ -5,6 +5,7 @@ import type {YxxMemberScope} from './yxx-self-service-authorization.mjs';
 import {exactP2016,failP2016,guardP2016,publicP2016,P2016_ERROR_CODES} from './p2-016-domain-contracts.mjs';
 import {WORKBENCH_ERROR_CODES,WorkbenchError} from './p2-006-workbench-query.mjs';
 import {parseReporterVerification,reporterVerificationAuthority} from './workbench-reporter-verification.mjs';
+import type {ReporterDirectoryDetails} from '../../../contracts/workbench_reporter_candidates_contracts.js';
 
 const MAX_PAGE_BYTES=16*1024,DEADLINE_MS=2000,WINDOW_MS=60_000;
 function label(value:unknown,maximum=100):string{
@@ -51,7 +52,7 @@ export function createWorkbenchReporterCandidates({enabled=false,directory=null}
   const verificationAuthority=configured?.verificationAuthority?Object.freeze({...configured.verificationAuthority}):null;
   const rates=new Map<string,{started:number;count:number}>();
   let inFlight:Promise<unknown>|null=null;
-  async function bounded<Input,T>(principalId:string,start:(signal:AbortSignal)=>Promise<Input>,decode:(input:Input)=>T,{mapTransientStorage=false}:{mapTransientStorage?:boolean}={}):Promise<T>{
+  async function bounded<Input,T>(principalId:string,start:(signal:AbortSignal)=>Promise<Input>,decode:(input:Input)=>T,{mapTransientStorage=false,timeout=DEADLINE_MS}:{mapTransientStorage?:boolean;timeout?:number}={}):Promise<T>{
       const started=Date.now();
       for(const [key,value] of rates)if(started-value.started>=WINDOW_MS)rates.delete(key);
       const rate=rates.get(principalId);
@@ -66,7 +67,7 @@ export function createWorkbenchReporterCandidates({enabled=false,directory=null}
       // Prevent unhandled rejection if the adapter fails after the HTTP deadline fires.
       void settled.catch(()=>{});
       let timer:ReturnType<typeof setTimeout>|undefined;
-      const deadline=new Promise<never>((_resolve,reject)=>{timer=setTimeout(()=>{const error=new WorkbenchError('P2_016_ACTION_FAILED',503);controller.abort(error);reject(error);},DEADLINE_MS);});
+      const deadline=new Promise<never>((_resolve,reject)=>{timer=setTimeout(()=>{const error=new WorkbenchError('P2_016_ACTION_FAILED',503);controller.abort(error);reject(error);},timeout);});
       try{
         let raw:Input;
         try{raw=await Promise.race([settled,deadline]);}
@@ -79,7 +80,7 @@ export function createWorkbenchReporterCandidates({enabled=false,directory=null}
           if(mapTransientStorage&&isTransientStorageFailure(error))throw new WorkbenchError(WORKBENCH_ERROR_CODES.storageFailed,503);
           throw failP2016('ACTION_FAILED',503);
         }
-        try{const result=decode(raw);if(Date.now()-started>=DEADLINE_MS)failP2016();return result;}
+        try{const result=decode(raw);if(Date.now()-started>=timeout)failP2016();return result;}
         catch(error){if(isNonProxyInstance(error,WorkbenchError)&&[403,409,503].includes(error.status))throw error;throw failP2016('ACTION_FAILED',503);}
       }finally{if(timer!==undefined)clearTimeout(timer);}
   }
@@ -89,6 +90,11 @@ export function createWorkbenchReporterCandidates({enabled=false,directory=null}
     return {application,directory_source_scope:sourceScope};
   }
   return Object.freeze({
+    // Selection includes two current-member checks and one optional profile.
+    // Share the real external slot, never the local suggestion query budget.
+    readSelected(principalId:string,start:(signal:AbortSignal)=>Promise<ReporterDirectoryDetails>){
+      return bounded(principalId,start,publicP2016,{mapTransientStorage:true,timeout:8000});
+    },
     fence(principalId:string,selection:ManualReporterSelection,envelope:ManualReporterVerificationEnvelope,target:YxxMemberScope|null){
       guardP2016(enabled);const scope=configuration(),authority=reporterVerificationAuthority(verificationAuthority),signal=new AbortController().signal;
       const request=target===null?{principal_id:principalId,...scope,selection,signal,purpose:'ADMISSION' as const,committed_target_scope:null}

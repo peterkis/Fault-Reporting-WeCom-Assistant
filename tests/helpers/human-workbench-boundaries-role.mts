@@ -14,8 +14,18 @@ record({role:settings.role,pid:process.pid,event:'environment',has_app_secret:!!
 const fetchImpl:typeof fetch=async(input,init)=>{
  const url=new URL(input instanceof Request?input.url:String(input));
  if(url.origin==='https://rd-api.mobimedical.cn'){
-  assert.equal(settings.role,'WORKER');
   const params=new URLSearchParams(String(init?.body));
+  if(settings.role==='APP'){
+   assert.equal(process.env.THIRD_STAFF_INFO_SYNC_KEY,undefined);
+   if(url.pathname==='/8024/token/getToken'){
+    assert.equal(params.get('key'),'synthetic-selection-key');
+    return Response.json({result:'TRUE',data:{token:'selected-detail'}});
+   }
+   assert.equal(url.pathname,'/8024/token/getUserInfo');assert.equal(params.get('token'),'selected-detail');
+   assert.equal(params.get('uid'),'staff-01');record({role:settings.role,event:'selected-detail'});
+   return Response.json({result:'TRUE',data:{user_id:'synthetic-a',employee_id:'staff-01',nickname:'合成报修人',phoneno:'13800001111',sex:'F'}});
+  }
+  assert.equal(settings.role,'WORKER');
   if(url.pathname==='/8024/token/getToken'){
    assert.equal(params.get('key'),'synthetic-directory-key');
    return Response.json({result:'TRUE',data:{token:'directory-test'}});
@@ -33,6 +43,10 @@ const fetchImpl:typeof fetch=async(input,init)=>{
  else if(url.pathname==='/cgi-bin/batch/userid_to_openuserid'){const payload=JSON.parse(String(init?.body)) as {userid_list:string[]};body={errcode:0,open_userid_list:payload.userid_list.map(userid=>({userid,open_userid:'open-'+userid}))};}
  else if(url.pathname==='/cgi-bin/user/get'){
   const id=url.searchParams.get('userid');
+  if(id==='open-synthetic-A'&&settings.role==='APP'&&process.env.THIRD_STAFF_SELECTION_KEY){
+   record({role:settings.role,event:'selected-member'});
+   return Response.json({errcode:0,userid:id,status:1,enable:1,name:'合成报修人'});
+  }
   const allowed=['open-new-visible-member','open-new-visible-group-member','open-runtime-staff','open-runtime-handler'].includes(id??'');
   record({role:settings.role,event:'member-read',allowed});
   body=allowed?{errcode:0,userid:id,status:1,enable:1,name:id==='open-new-visible-group-member'?'自动采集群报修人':'自动采集私聊报修人',department:[7],main_department:7}:{errcode:60011};

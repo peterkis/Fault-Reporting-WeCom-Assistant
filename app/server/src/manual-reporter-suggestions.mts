@@ -7,14 +7,15 @@ import {readWorkbenchJson} from './human-workbench-configuration.mjs';
 import {exactP2016,failP2016} from './p2-016-domain-contracts.mjs';
 import {WorkbenchError} from './p2-006-workbench-query.mjs';
 import {isNonProxyInstance,isTransientStorageFailure} from './platform/transient-storage-failure.mjs';
+import type {ReporterSelectionRuntime} from './manual-reporter-members.mjs';
 import {compactReporterName,reporterDictionary,reporterPrefix} from './manual-reporter-search.mjs';
 
-export interface SuggestionSettings {scope:string;file:string;secret:string;pinyinEnabled?:boolean}
+export interface SuggestionSettings {scope:string;file:string;secret:string;pinyinEnabled?:boolean;selection?:ReporterSelectionRuntime}
 type Input={terms:string[];department:string;limit:number;cursor:string|null};
 type PersonGrant={person:string;employee:string};
-type Grant={principalId:string;departmentIds:string[];people:PersonGrant[]|null};
+type Grant={principalId:string;departmentIds:string[];people:PersonGrant[]|null;selectionFields?:string[]};
 type Authority={expires:number;revision:number;grants:Map<string,Grant>};
-type Guard=(start:number)=>WorkbenchSessionPredicate;
+export type Guard=(start:number)=>WorkbenchSessionPredicate;
 type Row={person:string;employee:string;name:string;department:string;label:string;ambiguous:boolean;score:number};
 type Result={version:string|null;last_success_at:string|null;rows:Row[];ready:boolean|null};
 type Group=ManualReporterSuggestionGroup & {people:ManualReporterSuggestion[]};
@@ -72,7 +73,7 @@ function parseAuthority(raw:unknown,scope:string):Authority {
     ||typeof data.validUntilEpochMs!=='string'||!/^\d{13}$/u.test(data.validUntilEpochMs)||!Array.isArray(data.grants))return unavailable();
   const grants=new Map<string,Grant>();
   for(const item of data.grants) {
-    const grant=record(item,['principalId','departmentIds','people']);
+    const grant=record(item,['principalId','departmentIds','people','selectionFields']);
     const principalId=id(grant.principalId);
     if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(principalId)
       ||grants.has(principalId)||!Array.isArray(grant.departmentIds)||!grant.departmentIds.length)return unavailable();
@@ -87,14 +88,16 @@ function parseAuthority(raw:unknown,scope:string):Authority {
       });
       if(new Set(people.map(p=>p.person)).size!==people.length)return unavailable();
     }
-    grants.set(principalId,{principalId,departmentIds,people});
+    const fields=grant.selectionFields;
+    if(fields!==undefined&&(!Array.isArray(fields)||fields.some(f=>f!=='PHONE'&&f!=='SEX')||new Set(fields).size!==fields.length))return unavailable();
+    grants.set(principalId,{principalId,departmentIds,people,...(fields?{selectionFields:fields}:{})});
   }
   return {expires:Number(data.validUntilEpochMs),revision:data.revision,grants};
 }
 
 // Only a parsed grant file is retained, never any search terms, pages or directory rows.
 // Operators update by atomic replacement. Even on a cache hit check the file and expiry.
-function authorityReader({file,scope}:SuggestionSettings) {
+export function authorityReader({file,scope}:SuggestionSettings) {
   let cached:{stamp:string;value:Authority}|null=null;
   function stamp(){
     const s=statSync(file,{bigint:true});
@@ -115,7 +118,7 @@ function authorityReader({file,scope}:SuggestionSettings) {
   };
 }
 
-function actorSql(guard:WorkbenchSessionPredicate){
+export function actorSql(guard:WorkbenchSessionPredicate){
   return `SELECT 1 FROM pilot_ticket.pilot_principal p WHERE p.id=$2::uuid AND p.is_active AND (${guard.sql})
     AND EXISTS(SELECT 1 FROM pilot_ticket.pilot_principal_role r WHERE r.principal_id=p.id
       AND (r.role IN ('ADMIN','DISPATCHER') OR r.role='HANDLER' AND EXISTS(
@@ -262,14 +265,18 @@ async function recheck(pool:PostgresTransaction,scope:string,actor:string,versio
   return result.rows[0].same;
 }
 
+export function suggestionSigner({scope,secret}:SuggestionSettings,actor:string){
+  return (...parts:unknown[])=>createHmac('sha256',secret)
+    .update(JSON.stringify(['manual-suggestions/1',scope,actor,...parts])).digest('base64url');
+}
+
 export function createReporterSuggestions(settings:SuggestionSettings) {
   if(!settings.file||!settings.scope||!settings.secret||Buffer.byteLength(settings.secret)<16)return unavailable();
   const authority=authorityReader(settings);
   return async function suggestions(pool:PostgresTransaction,actor:string,request:Input,guard:Guard):Promise<ManualReporterSuggestionPage> {
     try {
-      const {scope,secret}=settings, access=authority(actor);
-      const sign=(...parts:unknown[])=>createHmac('sha256',secret)
-        .update(JSON.stringify(['manual-suggestions/1',scope,actor,...parts])).digest('base64url');
+      const {scope}=settings, access=authority(actor);
+      const sign=suggestionSigner(settings,actor);
       const grantId=sign('grant',access);
       const indexed=settings.pinyinEnabled===true;
       const queryId=sign('query',grantId,request.terms,request.department,request.limit,...(indexed?[reporterDictionary]:[]));

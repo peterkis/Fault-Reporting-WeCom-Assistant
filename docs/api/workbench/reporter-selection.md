@@ -1,0 +1,75 @@
+# 新报修 · 核实已选人员
+
+[MRD-10](../../../plans/manual-report-directory/tickets/10.md) · [候选页](reporter-suggestions.md) · [映射依据](../../../plans/manual-report-directory/identity-coverage.md) · [请求和响应类型](../../../contracts/workbench_reporter_candidates_contracts.d.ts)
+
+## 只读请求
+
+工作人员明确点选一条科室关系后，向 W 宿主发送 `POST /api/workbench/reporter-directory/selection`。仅搜索、展开或键盘高亮不应调用。沿用工作台 Cookie、同源与 CSRF 核验。只收 JSON 正文，不接受 URL 参数、数组、姓名、身份、电话、性别、核实结果、凭据或其他字段。正文上限 32 KiB，每个字段都是必填的 43 字符不透明引用。以下值仅示意格式，实际必须取自同一获权候选页。
+
+```json
+{
+  "directory_version": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "department_ref": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+  "person_ref": "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC",
+  "relationship_ref": "DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD"
+}
+```
+
+服务先核对原会话、当前角色及在岗资格。数据库按授权文件裁剪科室和人员，在该科室内核对人员与关系引用。版本与范围、应用、主体、授权修订绑定。同科同名仍无法区分时拒绝强选，未获权同名人员不参与判定。整个来源内的工号复用会阻止取号。使用原有连接池，外部等待不持有数据库连接。取号前和等待后复查资格、版本、原人、工号、姓名及隶属。每次仅查一人，不读取整树，不据此创建受理、工单或消息。
+
+## 返回与错误
+
+200 响应含 `schema_version: 1`、原四个引用、`display_name`、`department_name` 和以下字段，`Cache-Control: no-store`。无分页、写入回执或幂等键。不得采集正文、标识、绑定文件、SQL 参数或上游响应到普通日志。
+
+| 字段 | 含义 |
+| --- | --- |
+| `state` | `VERIFIED` 已通过当前核实。无有效绑定或成员不可见时为 `UNBOUND`，不发放已核实引用，不取号，可重选或明确手填 |
+| `verified_at`、`selection_ref` | 已核实时分别为北京时间 `YYYY-MM-DD HH:mm:ss` 和本次选择引用，未绑定均为 null。引用不授予本人读权或投递资格，不能直接充当旧版代录证明 |
+| `phone_status`、`phone` | `AVAILABLE` 时含获准的合格手机号。未授权为 `NOT_AUTHORIZED`，缺号、格式错误或未绑定为 `MANUAL`，两种均返回 null 并允许手填 |
+| `sex` | 可信且有权时为 `MALE` 或 `FEMALE`，否则 null。缺号不影响有效性别，未知性别不影响取号 |
+| `message_reachability` | 独立核对原目标，返回 `REACHABLE`、`UNREACHABLE` 或 `UNKNOWN`。不可达仍可保留有效归属，须人工联系。可达不表示已经发送或已批准外发 |
+
+错误沿用工作台标准错误体。400 为输入非法，401/403 为登录、同源或授权不满足。409 `P2_016_VERSION_CONFLICT` 表示引用错误、歧义、资料冲突或原关系有变化，清除旧选择并重查。503 表示未启用、当前无法核实、限额或暂时故障，不能解释为无绑定。外部单人核验和原有核实共用一个真实在途位及每人每分钟 10 次的额度，保留至多 128 个活跃主体。本入口总预算 8 秒，旧核实仍为 2 秒。断连或超时请求取消，忽略取消的实际调用结束前不让出容量。
+
+## 默认关闭与授权
+
+先配置[已获权的目录检索](reporter-suggestions.md)。只有启用代录且明确配置 `workbenchReporterDirectory.selection` 才开放选人。以下为合成配置片段。
+
+```json
+{
+  "selection": {
+    "bindingsFile": "D:/synthetic/approved-directory-members.json",
+    "phoneEnabled": true,
+    "sexDictionary": {"male": "M", "female": "F"}
+  }
+}
+```
+
+- `bindingsFile` 是 App 专用、只读、绝对路径的受控映射清单，须与检索授权文件分开。仅在已确认的正式映射可用时配置。不可从姓名、工号、第三方企微字段或号码自动生成对应关系。无可信映射时使用空绑定清单，或关闭该用途。
+- 检索文件中每项授权可增加 `"selectionFields":["PHONE","SEX"]`，两个字段按主体及获权对象分别授权。省略或空数组不返回任何可选字段。启用 `phoneEnabled` 或提供核准的 `sexDictionary` 时，App 另需只读单人详情凭据 `THIRD_STAFF_SELECTION_KEY`。不得复用同步或其他角色密钥。仅启用身份核实时，设 `phoneEnabled` 为 false 且省略字典，不下发详情凭据。
+- [App 装配](../../../app/server/scripts/human-workbench-role.mts)复用应用的官方委托转换、当前成员核验及原代录消息目标解析。两项字段均未获准时不查详情。第三方无字段掩码，获准读取一项时在原适配器解析阶段丢弃其他项。仅使用现有明确批准的员工编号查询方式，详情的人员键和工号须与原人一致。
+
+映射文件的顶层字段全部必填。下列合成占位摘要须由受控来源提供实际值。
+
+```json
+{
+  "schemaVersion": 1,
+  "scope": "workbench-reporter:3d6885c31b34960de979e994e8bf926f2e92297b7a5d0f78173e253ef8c15cce",
+  "snapshotVersion": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "mappingConfigHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "mappingProofRef": "tests/synthetic-identity-correspondence",
+  "proofKind": "SYNTHETIC",
+  "validUntilEpochMs": "1893456000000",
+  "bindings": [
+    {"person": "synthetic-a", "employee": "staff-01", "openUserId": "open-synthetic-A", "memberUserId": "synthetic-A", "employment": "ACTIVE", "bindingState": "VERIFIED"}
+  ]
+}
+```
+
+- `scope` 对应当前目录用途，`snapshotVersion` 为原发布版本。映射配置摘要、证明来源与类型必须与原企业应用一致。合成证明仅限隔离环境。清单最多 4 MiB、20,000 行，按文件状态重读并核对授权时限。同卷原子替换，撤权时立即更新，禁止原地修改。发布替换后必须核对新版本，旧文件不能继续授予取号。
+- 绑定须同时满足在职 `ACTIVE` 和 `VERIFIED`。离职、撤权、未知均不作有效映射。姓名相同不能替换人员键，工号、人员键或目标复用时拒绝。委托模式下 `memberUserId` 必须与应用正式反查结果精确一致。仅在 `VERIFIED_APP_OPENID` 模式且无旧委托对应时可用 null，仍须清单确认原人和当前应用成员核验。无手工报修消息资格时不伪造网页来源。
+- 关闭时移除 `selection` 并重启兼容 App，保留检索、已发布快照、手填和原命令处理。没有新表或数据回写。此配置说明不授予现场授权。
+
+## 验证
+
+[人员核实](../../../app/server/src/manual-reporter-selection.mts)与[映射及字段](../../../app/server/src/manual-reporter-members.mts)由[三角色 HTTP](../../../tests/human-workbench-process.browser.test.mts)、[角色配置](../../../tests/human-workbench-configuration.test.mts)、[原会话终检](../../../tests/p2-006-workbench.test.mjs)和[隔离库等待与冲突](../../../tests/helpers/manual-reporter-selection.mts)验证。仅用合成数据与模拟外部响应，真实覆盖率未测。
