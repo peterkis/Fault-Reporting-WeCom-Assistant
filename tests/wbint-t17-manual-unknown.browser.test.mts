@@ -84,6 +84,8 @@ test('a protected operation survives another intake; peer reconnects and explici
       await type(browser,'故障描述','打印机无法打印');await type(browser,'故障位置','合成区域');
       await browser.evaluate("document.querySelector('[data-action=submit-manual-report]').click()");
       await browser.waitFor("document.querySelector('[data-action=new-after-pending]')?.disabled===false");
+      assert.equal(await browser.evaluate("document.querySelector('[data-action=show-pending]')?.textContent.includes('待核对 1')"),true);
+      assert.equal(await browser.evaluate("document.querySelector('[data-action=show-manual-drafts]')?.textContent.includes('草稿 0')"),true);
       const before=object(await browser.evaluate(pending)),id=string(object(before.pending).client_command_id);
       assert.equal(posts,1);
       assert.equal(await browser.evaluate("Boolean(document.querySelector('[data-action=discard-manual-report-draft]'))"),false);
@@ -96,6 +98,7 @@ test('a protected operation survives another intake; peer reconnects and explici
       assert.equal(Array.isArray(saved.drafts)&&saved.drafts.length,2);
       await browser.evaluate("document.querySelector('[data-action=show-pending]').click()");
       await browser.waitFor("document.querySelector('[data-action=open-pending]')?.disabled===false");
+      assert.equal(await browser.evaluate("!!document.querySelector('.manual-draft-menu [data-action*=discard],.manual-draft-menu [data-action*=copy]')"),false);
       await browser.evaluate("document.querySelector('[data-action=open-pending]').click()");
       await browser.waitFor("document.querySelector('[aria-label=报修人姓名]')?.value==='未定合成人员'&&document.querySelector('[data-action=check-manual-report-receipt]')?.disabled===false");
       assert.equal(await browser.evaluate("document.querySelector('[aria-label=报修人姓名]').matches(':disabled')"),true);

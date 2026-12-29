@@ -1,11 +1,8 @@
-import {useEffect,useRef,useState} from 'react';
-import {ListBox} from '@heroui/react';
-import {WorkbenchSelect} from '../../app/WorkbenchSelect';
+import {useEffect,useState} from 'react';
 import {useQueryClient} from '@tanstack/react-query';
 import {useSearchParams} from 'react-router';
 import {api,ApiError} from '../../api/client';
 import type {Principal} from '../../api/client';
-import {Button} from '../../design/components/Button/Button';
 import {clearSessionAuthorization} from '../../app/authorization';
 import {decodeManualReportDraft,MANUAL_REPORT_DRAFT_ID} from '../../contracts/workbench-manual-report-browser-contracts.mjs';
 import {decodeManualSelfHandlingDraft,MANUAL_SELF_HANDLING_PURPOSE} from '../../contracts/workbench-manual-self-handling-browser-contracts.mjs';
@@ -13,7 +10,7 @@ import {manualSelfHandlingApi} from './self-handling-client';
 import {clearManualReportAuthority} from './use-manual-report-draft';
 import {departingManualDraft} from '../drafts/use-note-draft';
 import {claimManualDraft,releaseManualDraft,DraftError,isManualDraftId,listManualDrafts,listManualOperations,moveManualDraft,openDraft,purgeDrafts} from '../drafts/encrypted-drafts';
-import type {DraftHandle,DraftScope} from '../drafts/encrypted-drafts';
+import type {DraftScope} from '../drafts/encrypted-drafts';
 
 const ordinary='manual-report',selfPurpose=MANUAL_SELF_HANDLING_PURPOSE;
 type Slot={id:string;self:boolean};
@@ -95,38 +92,4 @@ export function useManualDraftSlot(principal:Principal){
   },[client,key]);
   return {slot:current?.key===key?current.slot:null,failed:failure===key,
     change:(next:Slot)=>setParams(route(next),{replace:true})};
-}
-
-type Editor={enabled:boolean;status:string;flushForSwitch:()=>Promise<DraftHandle|null>};
-export function ManualDraftSwitch({owner,draftId,draft,blocked}:{owner:string;draftId:string;draft:Editor;blocked:boolean}){
-  const [,setParams]=useSearchParams(),active=useRef(true);
-  useEffect(()=>{active.current=true;return()=>{active.current=false;};},[]);
-  const [rows,setRows]=useState<DraftScope[]>([]),[error,setError]=useState('');
-  useEffect(()=>{
-    if(!draft.enabled)return;
-    let reading=true;
-    void listManualDrafts(owner).then(next=>{if(reading){setRows(next);setError('');}}).catch(()=>{if(reading)setError('草稿暂时无法读取');});
-    return()=>{reading=false;};
-  },[owner,draftId,draft.enabled,draft.status]);
-  if(!draft.enabled||blocked)return null;
-  const open=async(next?:DraftScope)=>{
-    try{
-      await draft.flushForSwitch();
-      if(!next&&(await listManualDrafts(owner)).length>=5){setError('已满五份，请先处理已有草稿');return;}
-      if(!active.current)return;
-      setParams(route(next?slot(next):{id:crypto.randomUUID(),self:false}),{replace:true});
-    }catch{setError('当前输入未保存，请先保留本页');}
-  };
-  const other=rows.filter(row=>row.id!==draftId);
-  return <>
-    {error?<span role="status">{error}</span>:null}
-    {other.length>0?<WorkbenchSelect label={<span className="sr-only">切换草稿</span>} aria-label="切换草稿" placeholder="切换草稿" value="" onChange={key=>{
-      const row=other.find(item=>item.purpose+item.id===key);if(row)void open(row);
-    }}>
-      {other.map((row,i)=><ListBox.Item key={row.purpose+row.id} id={row.purpose+row.id} textValue={'草稿 '+(i+1)}>
-        草稿 {i+1} · {row.purpose===selfPurpose?'由我处理':'普通代录'}
-      </ListBox.Item>)}
-    </WorkbenchSelect>:null}
-    <Button type="button" data-action="new-manual-draft" tone="ghost" isDisabled={draft.status==='loading'} onPress={()=>{void open();}}>另开一条</Button>
-  </>;
 }

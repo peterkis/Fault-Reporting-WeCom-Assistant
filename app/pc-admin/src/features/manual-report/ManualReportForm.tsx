@@ -22,13 +22,13 @@ import {api,ApiError,ConfirmedManualReportRejection,errorMessage,unknownCommandM
 import type {Principal} from '../../api/client';
 import type {ManualReportAdmissionCommand,ManualReportAdmissionResult} from '../../contracts/workbench-manual-report-browser-contracts.mjs';
 import type {WorkbenchReporterCandidate,WorkbenchReporterCandidates} from '../../../../../contracts/workbench_reporter_candidates_contracts';
-import {emptyManualReportInput,hasManualReportInput,manualReportCommandFromInput,verifiedManualReportCommandFromInput,decodeManualReportInput} from '../../contracts/workbench-manual-report-browser-contracts.mjs';
+import {emptyManualReportInput,manualReportCommandFromInput,verifiedManualReportCommandFromInput,decodeManualReportInput} from '../../contracts/workbench-manual-report-browser-contracts.mjs';
 import type {ManualReportInput} from '../../contracts/workbench-manual-report-browser-contracts.mjs';
 import {clearSessionAuthorization} from '../../app/authorization';
 import {clearManualReportAuthority,manualReportCapabilitiesKey,useManualReportDraft} from './use-manual-report-draft';
 import {moveManualDraft} from '../drafts/encrypted-drafts';
 import {encodeManualSelfHandlingDraft,MANUAL_SELF_HANDLING_PURPOSE} from '../../contracts/workbench-manual-self-handling-browser-contracts.mjs';
-import {ManualDraftSwitch,useManualDraftSlot} from './ManualDraftSlots';
+import {useManualDraftSlot} from './ManualDraftSlots';
 import {ManualSelfHandlingForm} from './ManualSelfHandlingForm';
 import {useManualReportValidation} from './ManualReportValidation';
 import {ManualReportFields} from './ManualReportFields';
@@ -174,7 +174,10 @@ function OrdinaryManualReportForm({principal,retryEditor,draftId,initialValue,on
     const timer=window.setTimeout(()=>{void searchCandidates(null);},250);
     return()=>{window.clearTimeout(timer);candidateRequest.current?.abort();};
   },[candidatesEnabled,selected,value.name,controlsDisabled,principal.principal_id]);
-  return <section className="workspace ds-page manual-report-page" {...validation.sectionProps}><PageHeader title="新报修" icon={<ClipboardPlus/>} description="登记电话或现场报修，保存后继续复核或接单。" actions={<><ManualDraftSwitch owner={principal.principal_id} draftId={draftId} draft={draft} blocked={moving||busy||unresolved||!!result}/><Link to="/" data-action="return-workbench" aria-disabled={blocked} onClick={event=>{if(blocked)event.preventDefault();}}>返回工作台</Link></>}/>
+  return <section className="workspace ds-page manual-report-page" {...validation.sectionProps}><PageHeader title="新报修" icon={<ClipboardPlus/>} description="登记电话或现场报修，保存后继续复核或接单。" actions={<>{draft.enabled&&context.data?.can_create&&!context.isError?<ManualReportOperations
+        principal={principal.principal_id} selfEnabled={principal.ticket_self_handling_enabled}
+        id={draftId} self={false} draft={draft} check={check} hasBody={Boolean(pending)}
+        blocked={moving||busy||!!result||blocked||(unresolved&&!draft.operationId)}/>:null}<Link to="/" data-action="return-workbench" aria-disabled={blocked} onClick={event=>{if(blocked)event.preventDefault();}}>返回工作台</Link></>}/>
     {draft.enabled?<ManualEditorNotice editor={draft.editor} retry={retryEditor}/>:null}
     <ToastFeedback revision={messageRevision} source="manual-report" state={state}>{message}</ToastFeedback>{result?<div data-manual-report-result className="manual-report-receipt" role="region" aria-label="报修受理结果"><h2>报修已登记</h2>{result?<><p>{result.ticket?'工单 '+result.ticket.number+' 已进入待接单队列。':result.review?'报修 '+result.intake_no+' 已保存，请继续人工复核。':'报修 '+result.intake_no+' 已保存原始情况。'}</p><p>{result.reporter_verification==='VERIFIED'?(result.manual_contact_required?'本次成员已核实，消息暂不可达，请人工联系。':'本次成员已核实，通知结果请在工单中查看。'):'报修人联系方式已记录，请通过电话或现场联系；不会自动发送消息。'}</p>
       <div className="manual-report-controls"><Link data-action="open-admitted-report" className="receipt-next" to={'/items/'+(result.ticket?'ticket/'+result.ticket.id:result.review?'review/'+result.review.id:'intake/'+result.intake_id)} aria-disabled={blocked} onClick={event=>{if(blocked)event.preventDefault();}}>{result.ticket?'打开工单并接单':result.review?'打开报修并复核':'查看已保存的报修'}</Link><HButton type="button" isDisabled={blocked} data-action="next-manual-report" onClick={()=>{setResult(null);setMessage('');setState('idle');}} tone="secondary">继续代录下一条</HButton></div></>:null}</div>:null}
@@ -183,11 +186,6 @@ function OrdinaryManualReportForm({principal,retryEditor,draftId,initialValue,on
         <p className="manual-report-operator">代录人：{principal.display_name}</p>
         {principal.ticket_self_handling_enabled?<HCheckbox data-action="choose-manual-self-handling" isSelected={false} isDisabled={controlsDisabled||selectionIntent||Boolean(selected)} onChange={()=>{void switchToSelf();}} className="manual-report-check"><HCheckbox.Content><HCheckbox.Control><HCheckbox.Indicator/></HCheckbox.Control>由我处理{selectionIntent||selected?'（先明确改为手填报修人）':''}</HCheckbox.Content></HCheckbox>:null}
       </Toolbar>
-      {draft.enabled&&context.data?.can_create&&!context.isError?<ManualReportOperations
-        principal={principal.principal_id} selfEnabled={principal.ticket_self_handling_enabled}
-        current={draft.operationId} check={check} hasBody={Boolean(pending)}
-        canSwitch={!busy&&!result&&!blocked&&draft.status!=='failed'&&draft.status!=='loading'&&
-          (unresolved||draft.safeToLeave||(!hasManualReportInput(value)))}/>:null}
       <div className="manual-report-audience">
         {selectionRequired&&!unresolved
           ?<p role="status">{principal.reporter_candidates_enabled?'已恢复先前选择成员的意图，请重新选择报修人，或明确改为手填。':'成员选择当前不可用，先前选择不能继续提交；请明确改为手填。'}</p>
@@ -210,7 +208,6 @@ function OrdinaryManualReportForm({principal,retryEditor,draftId,initialValue,on
       <FormActions className="manual-report-controls">
         {draft.enabled?<div className="manual-report-save-status"><DraftStatus data-manual-report-draft-status inlineText>{uncleared?'原操作未能清理，请先核对结果。':draft.message}</DraftStatus></div>:null}
         {unresolved?<HButton type="button" data-action="check-manual-report-receipt" isDisabled={draft.readOnly||busy} onClick={()=>{void check();}} tone="secondary">核对结果</HButton>:null}
-        {draft.enabled&&!draft.readOnly&&hasManualReportInput(value)&&!unresolved&&!busy?<HButton type="button" isDisabled={busy} data-action="discard-manual-report-draft" onClick={()=>{void draft.discard();}} tone="secondary">丢弃草稿内容</HButton>:null}
         {context.isError||!context.data?.can_create||state==='denied'?<HButton type="button" isDisabled={busy} data-action="refresh-manual-report-authority" onClick={()=>{void context.refetch();}} tone="secondary">重新读取代录权限</HButton>:null}
         <HButton type="submit" aria-keyshortcuts="Control+Enter" data-action="submit-manual-report" isDisabled={controlsDisabled||selectionRequired||!draft.canSubmit} tone="primary">保存并受理<Kbd keys={['Ctrl','Enter']} separator="+" tone="dark" className="ds-button-shortcut"/></HButton>
       </FormActions>

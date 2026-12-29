@@ -22,7 +22,6 @@ import type {ManualReportInput} from '../../contracts/workbench-manual-report-br
 import {manualSelfHandlingCommand,decodeManualSelfHandlingResult} from '../../contracts/workbench-manual-self-handling-browser-contracts.mjs';
 import type {ManualReportSelfHandlingCommand,ManualReportSelfHandlingResult} from '../../contracts/workbench-manual-self-handling-browser-contracts.mjs';
 import {moveManualDraft} from '../drafts/encrypted-drafts';
-import {ManualDraftSwitch} from './ManualDraftSlots';
 import {ConfirmedManualSelfHandlingFailure,manualSelfHandlingApi} from './self-handling-client';
 import {manualSelfHandlingContextKey,useManualSelfHandlingDraft} from './use-manual-self-handling-draft';
 import {markSelfWrite} from '../../design/motion/self-write';
@@ -99,18 +98,16 @@ export function ManualSelfHandlingForm({principal,retryEditor,draftId,initialVal
       if(mounted.current)onOrdinary(value);
     }catch{setMoving(false);setMessage('草稿切换未完成，请保留当前输入。');}
   }
-  return <section className="workspace ds-page manual-report-page" {...validation.sectionProps}><PageHeader title="新报修" icon={<ClipboardPlus/>} description="电话或现场代录，受理后由本人立即处理。" actions={<><ManualDraftSwitch owner={principal.principal_id} draftId={draftId} draft={draft} blocked={moving||busy||unresolved||!!result}/><Link to="/" data-action="return-workbench" aria-disabled={blocked} onClick={e=>{if(blocked)e.preventDefault();}}>返回工作台</Link></>}/>
+  return <section className="workspace ds-page manual-report-page" {...validation.sectionProps}><PageHeader title="新报修" icon={<ClipboardPlus/>} description="电话或现场代录，受理后由本人立即处理。" actions={<>{draft.enabled&&context.data?.can_take_and_start&&!context.isError?<ManualReportOperations
+        principal={principal.principal_id} selfEnabled={principal.ticket_self_handling_enabled}
+        id={draftId} self={true} draft={draft} check={check} hasBody={Boolean(pending)}
+        blocked={moving||busy||!!result||blocked||draft.restoring||(unresolved&&!draft.operationId)}/>:null}<Link to="/" data-action="return-workbench" aria-disabled={blocked} onClick={e=>{if(blocked)e.preventDefault();}}>返回工作台</Link></>}/>
     <HForm hidden={Boolean(result&&!unresolved)} data-manual-report-form validationBehavior="aria" onSubmit={event=>validation.onSubmit(event,()=>{void submit();})}>
       {draft.enabled?<ManualEditorNotice editor={draft.editor} retry={retryEditor}/>:null}
       <Toolbar aria-label="报修方式" className="manual-report-mode">
         <p className="manual-report-operator">代录人：{principal.display_name}</p>
         <HCheckbox data-action="choose-manual-self-handling" isSelected isDisabled={draft.readOnly||busy||unresolved} onChange={()=>{void ordinary();}} className="manual-report-check"><HCheckbox.Content><HCheckbox.Control><HCheckbox.Indicator/></HCheckbox.Control>由我处理</HCheckbox.Content></HCheckbox>
       </Toolbar>
-      {draft.enabled&&context.data?.can_take_and_start&&!context.isError?<ManualReportOperations
-        principal={principal.principal_id} selfEnabled={principal.ticket_self_handling_enabled}
-        current={draft.operationId} check={check} hasBody={Boolean(pending)}
-        canSwitch={!busy&&!result&&!blocked&&!draft.restoring&&draft.status!=='failed'&&draft.status!=='loading'&&
-          (unresolved||draft.safeToLeave||(!hasManualReportInput(value)&&!team))}/>:null}
       <p className="manual-report-audience">报修人身份未核实，需人工联系；本次不会自动通知。</p>
       {context.isPending&&allowed?<DetailLoading inline label="正在加载本人处理组…"/>:null}{!allowed?<p role="alert">本人立即处理当前尚未开放。</p>:context.isError?<><p role="alert">{errorMessage(context.error)}；{draft.safeToLeave?'草稿已保存在这台电脑，可重新打开页面后再试。':'当前输入可能还没保存，请先保留此页面，点击「重新读取」再试。'}</p><HButton type="button" data-action="refresh-self-handling-context" isDisabled={busy} onClick={()=>{void context.refetch();}} tone="secondary">重新读取</HButton></>:null}{!draft.operationId||pending?<ManualReportFields value={value} change={change} validation={validation} disabled={disabled} draftStatus={draft.status}
         team={<WorkbenchSelect data-manual-team="true" label="本人处理组" aria-label="本人处理组" {...(validation.error('team')?{isInvalid:true,'aria-describedby':'manual-error-team'}:{})} isRequired value={team} onChange={e=>setTeam(e)} isDisabled={(disabled)}><ListBox.Item id="" textValue={"请选择本人当前处理组"}>请选择本人当前处理组<ListBox.ItemIndicator/></ListBox.Item>{context.data?.resolver_teams.map(t=><ListBox.Item key={t.id} id={t.id} textValue={String(t.name)}>{t.name}<ListBox.ItemIndicator/></ListBox.Item>)}</WorkbenchSelect>}/>:<p>原操作仍未知，敏感内容已清理；只能只读核对。</p>}

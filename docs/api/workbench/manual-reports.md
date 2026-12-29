@@ -198,6 +198,8 @@ MANUAL 复核沿原账本、材料 capture hash/provenance 和事务，仅执行
 
 ## 7. 正式表单、草稿与未知结果
 
+[草稿与待核对入口](../../../app/pc-admin/src/features/manual-report/ManualReportOperations.tsx) 在未启用本用途恢复时不读取本机列表。启用后按当前员工和用途分开计数。仅打开草稿时[核对当前权限并读取必要摘要](../../../app/pc-admin/src/features/manual-report/manual-draft-preview.ts)，本人模式另核对原组。切换前先完成可写内容的保存，原操作未定时先验证其留存。满额进入管理，取消丢弃不修改任何稿件，确认删除再次核对归属、修改记录和编辑权。其他窗口正在编辑的稿件只可查看。待核对只显示办理模式、时间和核对入口，不从服务端返回浏览器存储目录。
+
 表单通过授权候选 combobox/option 明确选择，提交仍由服务器重新核实。SEARCH 对象拒绝只触发当前创建能力重读；仍获权则保留描述、位置、来源和姓名，用户可以明确改为手填。已发 POST 的拒绝按第 4 节确定信号/UNKNOWN 规则处理；不能把“目录不可用”自动转为未核实提交。
 
 草稿复用 T03 当前浏览器 AES-GCM、不可导出 key、最多 20 份/每份 16 KiB、首次保存后固定最长 24 小时。scope 绑定 principal、intake、随机本机草稿 UUID 和 manual-report 用途。该 UUID 只标识浏览器草稿，真实 Intake UUID 仅由受理返回。恢复先核对当前账号和创建能力，只保存业务密文，不保存 Cookie/CSRF 等凭据。

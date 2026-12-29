@@ -309,7 +309,15 @@ test('empty forms and uncommitted IME do not allocate; a mode change keeps one s
       const loser=saved[0]?peer:browser;
       assert.equal(await loser.evaluate("document.querySelector('[aria-label=报修人姓名]').value"),saved[0]?'第五份乙':'第五份甲');
       const winner=saved[0]?browser:peer;
-      await winner.evaluate("document.querySelector('[data-action=discard-manual-report-draft]').click()");
+      await winner.evaluate("document.querySelector('[data-action=new-manual-draft]').click()");
+      await winner.waitFor("document.querySelector('.manual-draft-menu')?.textContent.includes('已满五份')&&document.querySelectorAll('.manual-draft-row').length===5");
+      await winner.evaluate("document.querySelector('.manual-draft-row[data-current=true] [data-action=discard-manual-report-draft]').click()");
+      await winner.waitFor("!!document.querySelector('[data-action=confirm-discard]')");
+      await winner.evaluate("document.querySelector('.manual-draft-confirm button').click()");
+      assert.equal(await winner.evaluate(countDrafts(5)),true);
+      await winner.evaluate("document.querySelector('.manual-draft-row[data-current=true] [data-action=discard-manual-report-draft]').click()");
+      await winner.waitFor("!!document.querySelector('[data-action=confirm-discard]')");
+      await winner.evaluate("document.querySelector('[data-action=confirm-discard]').click()");
       await winner.waitFor(countDrafts(4));
     }finally{await peer?.close();await browser.close();}
   },enabledManualOnly);
@@ -375,6 +383,10 @@ test('MRD22 one editor per report, independent slots, release and recovery when 
       await browser.evaluate(`(()=>{globalThis.editorMessages=[];globalThis.watch=new BroadcastChannel('workbench-manual-editor-v1');watch.onmessage=e=>editorMessages.push(e.data)})()`);
       peer=await yxxTab(browser,url);
       await peer.waitFor(sameDraftReader+"&&document.querySelector('[aria-label=报修人姓名]').value==='合成电话报修人'");
+      await peer.evaluate("document.querySelector('[data-action=show-manual-drafts]').click()");
+      await peer.waitFor("document.querySelector('.manual-draft-row[data-current=true]')?.textContent.includes('只读')");
+      assert.equal(await peer.evaluate("!!document.querySelector('.manual-draft-row[data-current=true] [data-action=discard-manual-report-draft]')"),false);
+      await peer.evaluate("document.querySelector('[data-action=show-manual-drafts]').click()");
       assert.equal(await peer.evaluate("document.querySelector('[data-action=submit-manual-report]').disabled"),true);
       assert.equal(await peer.evaluate("document.querySelector('[data-action=choose-manual-self-handling]').matches('[data-disabled],:disabled')||document.querySelector('[data-action=choose-manual-self-handling] input')?.disabled"),true);
       await peer.evaluate("document.querySelector('[data-action=focus-manual-editor]').click()");
@@ -464,5 +476,63 @@ test('MRD22 storage failure stays read-only; two claimants from the same old sna
       assert.equal(canWrite.filter(Boolean).length,1);
       assert.equal(await browser.evaluate(countDrafts(1)),true);
     }finally{await peer?.close();await browser.close();}
+  },enabledManualOnly);
+});
+
+test('draft menu reads only authorized previews, opens one slot at a time and confirms only the selected deletion',async()=>{
+  await withWeb01Fixture(async({origin,certificateSpki,browserCookies}:Fixture)=>{
+    const browser=await launchSystemBrowser({url:origin+'/workbench/app/reports/new',width:1100,height:780,cookies:browserCookies,certificateSpki});assert.ok(browser);
+    const click=async(selector:string)=>{await browser.waitFor(`document.querySelector('${selector}')?.disabled===false`);await browser.evaluate(`document.querySelector('${selector}').click()`);};
+    const show='[data-action=show-manual-drafts]';
+    const openMenu=async()=>{await click(show);await browser.waitFor("!!document.querySelector('.manual-draft-row')");};
+    try{
+      await browser.waitFor(draftReady);
+      await browser.evaluate(`(()=>{
+        for(const [label,value] of [['报修人姓名','合成长姓名'.repeat(10)],['联系方式','13800008888'],['报修人科室','合成影像中心'],['故障描述','打印机卡纸，电话 13800008888，内线 312，工号 QW00056，用户编号 employeeid。'+'很长的说明'.repeat(100)]]){
+          const field=document.querySelector('[aria-label='+label+']');
+          Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field),'value').set.call(field,value);
+          field.dispatchEvent(new Event('input',{bubbles:true}));
+        }
+      })()`);
+      await browser.waitFor(draftSaved);
+      await click('[data-action=new-manual-draft]');
+      await browser.waitFor("document.querySelector('[aria-label=报修人姓名]')?.value===''&&"+draftReady);
+      assert.equal(await browser.evaluate(countDrafts(1)),true);
+      await browser.evaluate(`(${editName})('第二通来电')`);
+      await browser.waitFor(draftSaved);
+      await openMenu();
+      await browser.waitFor("document.querySelectorAll('.manual-draft-row').length===2");
+      const safe=await browser.evaluate(`(()=>{
+        const panel=document.querySelector('.manual-draft-menu'),[a,b]=panel.querySelectorAll('.manual-draft-row');
+        return a.dataset.current==='true'&&a.textContent.includes('第二通来电')&&a.textContent.includes('刚刚')&&
+          b.textContent.includes('合成长姓名')&&b.textContent.includes('合成影像中心')&&b.textContent.includes('打印机卡纸')&&
+          !/13800008888|312|QW00056|employeeid/.test(panel.innerHTML)&&!!b.querySelector('svg')&&panel.scrollWidth<=panel.clientWidth;
+      })()`);
+      assert.equal(safe,true);
+      await browser.command('Emulation.setDeviceMetricsOverride',{width:390,height:650,deviceScaleFactor:1,mobile:false});
+      await browser.waitFor("innerWidth===390&&document.querySelector('.manual-draft-menu')?.getBoundingClientRect().right<=390");
+      assert.equal(await browser.evaluate("document.querySelector('.manual-draft-menu').scrollWidth<=document.querySelector('.manual-draft-menu').clientWidth"),true);
+      await browser.command('Input.dispatchKeyEvent',{type:'rawKeyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+      await browser.command('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+      await browser.waitFor("document.activeElement?.dataset.action==='show-manual-drafts'&&!document.querySelector('.manual-draft-row')");
+      await openMenu();
+      await click('.manual-draft-row[data-current=false] [data-action=open-manual-draft]');
+      await browser.waitFor("document.querySelector('[aria-label=报修人姓名]')?.value==='合成长姓名'.repeat(10)&&!!document.querySelector('[data-action=show-manual-drafts]')");
+      await openMenu();
+      await click('.manual-draft-row[data-current=false] [data-action=discard-manual-report-draft]');
+      await click('[data-action=confirm-discard]');
+      await browser.waitFor(countDrafts(1));
+      assert.equal(await browser.evaluate("document.querySelector('[aria-label=报修人姓名]').value==='合成长姓名'.repeat(10)"),true);
+      await browser.waitFor("document.querySelectorAll('.manual-draft-row').length===1");
+      await click(show);
+      await browser.waitFor("document.querySelector('[data-action=show-manual-drafts]')?.getAttribute('aria-expanded')==='false'&&!document.querySelector('.manual-draft-row')");
+      await browser.evaluate(`(()=>{
+        const raw=fetch;
+        globalThis.fetch=async(path,init)=>String(path).includes('/api/lifecycle/bootstrap')?Response.json({}, {status:503}):raw(path,init);
+      })()`);
+      await click(show);
+      await browser.waitFor("document.querySelector('.manual-draft-menu [role=alert]')!=null");
+      assert.equal(await browser.evaluate("!document.querySelector('.manual-draft-menu').textContent.includes('合成长姓名')"),true);
+    }finally{await browser.close();}
   },enabledManualOnly);
 });
