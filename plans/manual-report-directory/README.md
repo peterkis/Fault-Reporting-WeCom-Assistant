@@ -13,6 +13,7 @@
 | 数据结构、发布兼容、历史 B 与回退 | [数据库与本机存储方案](database.md) |
 | 实施顺序、任务范围、直接阻塞及逐票验收 | [六个工作包、GitHub 票号及依赖](tickets/README.md) |
 | 端到端演示和测试策略 | [14 组整合场景](acceptance.md) · [现有基线和历史测量](baseline.md) |
+| 目录与企微身份如何逐项核对 | [MRD-01 合成覆盖结果与现场只读核对表](identity-coverage.md) |
 
 ## 工作范围
 
