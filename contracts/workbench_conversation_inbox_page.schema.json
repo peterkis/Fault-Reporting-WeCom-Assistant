@@ -34,6 +34,7 @@
             "type": "string",
             "pattern": "^cci_v1_[a-f0-9]{64}$"
           },
+          "participant_sex": {"type":"string","enum":["MALE","FEMALE"],"readOnly":true},
           "participant_label": {
             "type": "string",
             "maxLength": 128

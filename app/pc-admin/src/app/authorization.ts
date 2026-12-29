@@ -1,6 +1,6 @@
 import {isCancelledError,type QueryClient} from '@tanstack/react-query';
 import type {Principal} from '../api/client';
-import type {ContactChatItem,ConversationChatEntry} from '../../../../contracts/workbench_conversation_inbox_contracts';
+import type {ContactChatItem,ConversationChatEntry,ConversationInboxPage} from '../../../../contracts/workbench_conversation_inbox_contracts';
 import {ApiError,advanceWorkbenchAuthorizationEpoch} from '../api/client';
 import {useUiStore} from './ui-store';
 import {purgeDrafts} from '../features/drafts/encrypted-drafts';
@@ -41,7 +41,8 @@ function findCachedItemNumber(client:QueryClient,principal:string,kind:string,id
 
 export function conversationAnchorOnly(entry:ConversationChatEntry,topic:string|null){
   const items:ContactChatItem[]=[];
-  return {entry,topic,items,topics:[],deliveries:[],hasMore:false,deliveryLimited:false,topicsEnabled:false};
+  const anchor={...entry};delete anchor.participant_sex;
+  return {entry:anchor,topic,items,topics:[],deliveries:[],hasMore:false,deliveryLimited:false,topicsEnabled:false};
 }
 
 export async function clearItemView(client:QueryClient,principal:unknown,kind:unknown,id:unknown,error:ApiError){
@@ -72,6 +73,25 @@ export async function clearItemView(client:QueryClient,principal:unknown,kind:un
     return key[1]===principal&&((kind==='ticket'&&key[2]===id&&['ticket-internal-note','ticket-self-handling','ticket-completion','ticket-unassign','ticket-unassign-ack','ticket-takeover','ticket-takeover-ack','ticket-takeover-completion','ticket-takeover-completion-ack','ticket-return-to-dispatch','ticket-return-to-dispatch-ack'].includes(String(key[0])))||(key[0]==='attachment-download'&&key[2]===kind&&key[3]===id)||(key[0]==='manual-review-command'&&(key[2]===kind&&key[3]===id||kind==='review'&&key[4]===id)));
   }}))client.getMutationCache().remove(mutation);
   void client.invalidateQueries({queryKey:['board',principal],refetchType:'active'});
+  if(kind==='ticket'){
+    // A contact page intentionally omits its originating ticket ID. Drop any
+    // cached icon evidence and fence late reads without dropping live editors.
+    const conversations=(key:readonly unknown[])=>key[1]===principal&&(key[0]==='conversation-chat'||key[0]==='conversation-inbox');
+    const scope={predicate:(query:{queryKey:readonly unknown[]})=>conversations(query.queryKey)};
+    await client.cancelQueries(scope,{revert:false});
+    for(const query of client.getQueryCache().findAll(scope)){
+      if(!query.state.data)continue;
+      if(query.queryKey[0]==='conversation-inbox'){
+        const page=query.state.data as ConversationInboxPage;
+        query.setState({data:{...page,items:page.items.map(item=>{const copy={...item};delete copy.participant_sex;return copy;})}});
+      }else{
+        const chat=query.state.data as {entry:ConversationChatEntry};
+        const entry={...chat.entry};delete entry.participant_sex;
+        query.setState({data:{...chat,entry}});
+      }
+    }
+    void client.invalidateQueries({...scope,refetchType:'active'});
+  }
   if(kind==='conversation'){
     const aggregate=(key:readonly unknown[])=>key[1]===principal&&(['conversations','item-conversations','conversation-inbox','conversation-related'].includes(String(key[0]))||key[0]==='conversation-chat'&&key[2]!==id);
     await client.cancelQueries({predicate:q=>aggregate(q.queryKey)},{revert:false});

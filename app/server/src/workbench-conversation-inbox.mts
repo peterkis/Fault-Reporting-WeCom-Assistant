@@ -1,3 +1,5 @@
+import {reporterProfileVersion} from './ticket-reporter-sex.mjs';
+import {reporterIdentityHash} from './p2-015-contact-journey.mjs';
 import {readBeforeTransient} from './platform/transient-storage-failure.mjs';
 import {createHmac,timingSafeEqual} from 'node:crypto';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
@@ -16,16 +18,18 @@ import {RULE_ACTION_MESSAGE_JOIN_SQL} from './conversation-rule-admission.mjs';
 
 interface Options {pool:PostgresPool;authorization:WorkbenchAuthorizationAdapter;enabled?:boolean;identityHmacKey?:string|undefined;currentSessionPredicate?:ReturnType<typeof createWeComWorkbenchAuthentication>['currentSessionPredicate']|undefined}
 interface Identity {provider:string;channel_account_id:string;participant_key:string}
-interface SessionRow extends Identity {team_topic:string;team_taken:boolean;team_actor:string|null;can_write:boolean;session_id:string;status:string;control_mode:string;generation_version:number;row_version:number;last_activity_at:string;waiting_since:string|null;journey_id:string|null;participant_label:string;department_label:string|null;topic:string;canonical_item:ConversationChatEntry['canonical_item'];source:ConversationSourceBadge;chat_type:'group'|'single';reply_binding:boolean;assignment_status:string;assigned_principal_id:string|null;assigned_display_name:string|null;handoff:ConversationChatEntry['handoff']}
-interface InboxRow extends Identity {anchor_session_id:string;participant_label:string;department_label:string|null;latest_activity_at:string;waiting_since:string|null;matching_topic_count:number;unread_count:number;last_item:ConversationInboxEntry['last_item_preview'];sources:ConversationSourceBadge[];source_count:number;owner_count:number;mine_count:number;assigned_count:number;session_count:number;owner_name:string|null;has_delivery_exception:boolean}
+interface SessionRow extends Identity {sex_proof?:string|null;team_topic:string;team_taken:boolean;team_actor:string|null;can_write:boolean;session_id:string;status:string;control_mode:string;generation_version:number;row_version:number;last_activity_at:string;waiting_since:string|null;journey_id:string|null;participant_label:string;department_label:string|null;topic:string;canonical_item:ConversationChatEntry['canonical_item'];source:ConversationSourceBadge;chat_type:'group'|'single';reply_binding:boolean;assignment_status:string;assigned_principal_id:string|null;assigned_display_name:string|null;handoff:ConversationChatEntry['handoff']}
+interface InboxRow extends Identity {sex_proof?:string|null;anchor_session_id:string;participant_label:string;department_label:string|null;latest_activity_at:string;waiting_since:string|null;matching_topic_count:number;unread_count:number;last_item:ConversationInboxEntry['last_item_preview'];sources:ConversationSourceBadge[];source_count:number;owner_count:number;mine_count:number;assigned_count:number;session_count:number;owner_name:string|null;has_delivery_exception:boolean}
 interface Cursor {v:2;binding:string;criteria:string;scope:string;at:string;anchor:string}
-type Params={sourceGroups:boolean;topics:boolean;values:unknown[];add(value:unknown,cast?:string):string};
+type Params={participantSex:boolean;sourceGroups:boolean;topics:boolean;values:unknown[];add(value:unknown,cast?:string):string};
 type BuildRead=(p:WorkbenchPrincipal,params:Params)=>ReadQuery;
 interface ReadQuery {prefix:string;sql:string;anchor?:string;cursor?:string;scope?:true|'contact_sessions';cursorScope?:string}
 function invalid(code:string=WORKBENCH_ERROR_CODES.requestInvalid,status=400):never{throw new WorkbenchError(code,status);}
 function integer(v:string|null,fallback:number,max:number):number{if(v===null)return fallback;if(!/^[1-9][0-9]*$/u.test(v)||!Number.isSafeInteger(Number(v))||Number(v)>max)invalid();return Number(v);}
 function keys(url:URL,allowed:readonly string[]){const names=[...url.searchParams.keys()];if(names.some(k=>!allowed.includes(k))||new Set(names).size!==names.length)invalid();}
-function includeWaitingSince(url:URL):boolean{const value=url.searchParams.get('include_waiting_since');if(value!==null&&value!=='true'&&value!=='false')invalid();return value==='true';}
+function includeParticipantSex(url?:URL){return url?includeProjection(url,'include_participant_sex'):false;}
+function includeWaitingSince(url:URL){return includeProjection(url,'include_waiting_since');}
+function includeProjection(url:URL,field:string):boolean{const value=url.searchParams.get(field);if(value!==null&&value!=='true'&&value!=='false')invalid();return value==='true';}
 function object(v:unknown):Record<string,unknown>{if(!v||typeof v!=='object'||Array.isArray(v))invalid();return v as Record<string,unknown>;}
 const states=new Set<ConversationInboxState>(['open','mine','unassigned','waiting_human','waiting_user','failed_delivery','ended']);
 // Count only material the foreground reader can acknowledge. Delivery rows
@@ -43,9 +47,9 @@ const chatSourceVisible=`item.item_type<>'DELIVERY_STATUS' AND COALESCE(binding.
 const unreadItemSql=`item.visibility IN ('EXTERNAL','INTERNAL') AND item.sequence_no>COALESCE(rc.last_read_sequence,0)
           AND ${chatSourceVisible} AND (${chatTextSql}) ~ '[^[:space:]]'`;
 export function conversationInboxCriteria(url:URL){
-  keys(url,['state','source','q','source_group_ref','cursor','limit','include_waiting_since']);
+  keys(url,['state','source','q','source_group_ref','cursor','limit','include_waiting_since','include_participant_sex']);
   // A presentation opt-in does not change filtering, ordering or existing cursor identities.
-  includeWaitingSince(url);
+  includeWaitingSince(url);includeParticipantSex(url);
   const state=url.searchParams.get('state')??'open',source=url.searchParams.get('source')??'all',q=(url.searchParams.get('q')??'').trim(),group=url.searchParams.get('source_group_ref');
   if(!states.has(state as ConversationInboxState)||!['all','group','direct'].includes(source)||[...q].length>128||/[\u0000-\u001f\u007f]/u.test(q)||group!==null&&!/^[a-f0-9]{64}$/u.test(group))invalid();
   return {state:state as ConversationInboxState,source:source as ConversationInboxSource,q,group,limit:integer(url.searchParams.get('limit'),30,100)};
@@ -67,7 +71,7 @@ export function createConversationInbox({pool,authorization,enabled=false,identi
       return {v:2,binding:c.binding,criteria:c.criteria,scope:c.scope,at:assertLocalDateTime(c.at),anchor:uuidP2016(c.anchor)};
     }catch{invalid(WORKBENCH_ERROR_CODES.cursorInvalid);}
   }
-  async function read<T>(auth:WorkbenchAuthContext,body:BuildRead,recheck?:string|BuildRead):Promise<{rows:T[];principal:WorkbenchPrincipal;scope:string}>{
+  async function read<T>(auth:WorkbenchAuthContext,body:BuildRead,recheck?:string|BuildRead,includeSex=false):Promise<{rows:T[];principal:WorkbenchPrincipal;scope:string}>{
     guard();
     const currentRead=()=>select(typeof recheck==='function'?recheck:(p,params)=>({
       prefix:relation(p,params),
@@ -77,13 +81,14 @@ export function createConversationInbox({pool,authorization,enabled=false,identi
     return readBeforeTransient(currentRead,()=>select(body));
     function select(build:BuildRead){return transactionP2016(pool,async tx=>{
       await tx.query('SET TRANSACTION READ ONLY');await tx.query("SET LOCAL statement_timeout='2000ms'");
-      return snapshot<T>(tx,auth,build);
+      return snapshot<T>(tx,auth,build,includeSex&&build===body);
     });}
   }
-  async function snapshot<T>(tx:PostgresTransaction,auth:WorkbenchAuthContext,build:BuildRead){
+  async function snapshot<T>(tx:PostgresTransaction,auth:WorkbenchAuthContext,build:BuildRead,includeSex=false){
       const p=await authorization.resolvePrincipal(auth,{queryable:tx});if(!p)invalid(WORKBENCH_ERROR_CODES.forbidden,403);
-      const tables=(await tx.query<{present:boolean;topics:boolean}>("SELECT to_regclass('workbench.source_group_name') IS NOT NULL AS present,to_regclass('workbench_chat.topic_start') IS NOT NULL AS topics")).rows[0];
-      const params:Params={sourceGroups:tables?.present===true,topics:tables?.topics===true,values:[p.principal_id,p.roles.some(r=>['ADMIN','DISPATCHER'].includes(r)),p.roles,p.team_ids],add(value,cast=''){this.values.push(value);return '$'+this.values.length+cast;}};
+      const tables=(await tx.query<{present:boolean;topics:boolean;sex:boolean}>("SELECT to_regclass('workbench.source_group_name') IS NOT NULL AS present,to_regclass('workbench_chat.topic_start') IS NOT NULL AS topics,to_regclass('workbench_reporter.schema_migration') IS NOT NULL AS sex")).rows[0];
+      const participantSex=includeSex&&tables?.sex===true&&await reporterProfileVersion(tx)==='081';
+      const params:Params={participantSex,sourceGroups:tables?.present===true,topics:tables?.topics===true,values:[p.principal_id,p.roles.some(r=>['ADMIN','DISPATCHER'].includes(r)),p.roles,p.team_ids],add(value,cast=''){this.values.push(value);return '$'+this.values.length+cast;}};
       const expiry=object(auth).expires_epoch_ms;
       if(typeof expiry!=='string'||!/^[0-9]{1,16}$/u.test(expiry))invalid(WORKBENCH_ERROR_CODES.unauthenticated,401);
       let sessionSql=params.add(expiry,'::bigint')+'>platform.physical_epoch_ms()';
@@ -109,18 +114,29 @@ export function createConversationInbox({pool,authorization,enabled=false,identi
     const access=authorization.sessionAccessPredicate(p,{start:params.values.length+1,ticketAlias:'tk'});params.values.push(...access.values);
     const groupRef=GROUP_REF_SQL.replaceAll('i.','oi.');
     const taken="(reception.actor_principal_id IS NOT NULL OR (boundary.topic_key IS NULL AND a.assignment_status IS NOT DISTINCT FROM 'ASSIGNED'))";
-    return `WITH ${teamTopicsSql(params.topics)}, eligible AS (SELECT COALESCE(boundary.topic_key,'FIRST') AS team_topic,
+    // A session may be visible without the right to read its linked ticket.
+    // Keep evidence in the same final read as the authorized identity and name.
+    const ticketReadable="($2::boolean OR ct.assignee_id=$1::uuid OR ('HANDLER'=ANY($3::text[]) AND ct.resolver_team_id=ANY($4::text[])))";
+    const proof=params.participantSex?`CASE WHEN ${ticketReadable}
+        AND j.profile_resolution_status='RESOLVED'
+        AND NULLIF(btrim(j.profile_snapshot->'contact'->>'name'),'') IS NOT NULL
+        AND (rp.reporter_name IS NULL OR rp.reporter_name=j.profile_snapshot->'contact'->>'name')
+        AND rp.sex_source IS NOT NULL AND rp.reporter_sex IN ('MALE','FEMALE')
+        AND th.chat_type=i.source_chat_type
+        AND th.external_thread_key=CASE WHEN i.source_chat_type='single' THEN i.reporter_wecom_userid ELSE i.source_chat_id END
+        THEN rp.reporter_identity_hash||':'||rp.reporter_sex END`:'NULL::text';
+    return `WITH ${teamTopicsSql(params.topics)}, ${params.participantSex?'proven_sessions':'eligible'} AS (SELECT ${proof} AS evidence, COALESCE(boundary.topic_key,'FIRST') AS team_topic,
       ('ADMIN'=ANY($3::text[]) OR a.assigned_principal_id=$1::uuid OR reception.actor_principal_id=$1::uuid OR
         ('HANDLER'=ANY($3::text[]) AND tk.resolver_team_id=ANY($4::text[]))) IS TRUE AS can_write,
       reception.actor_principal_id::text AS team_actor,${taken} AS team_taken, s.id::text AS session_id,th.provider,th.channel_account_id,s.participant_key,
       s.status,s.control_mode,s.generation_version::integer,s.row_version::integer,to_char(s.last_activity_at,'YYYY-MM-DD HH24:MI:SS') AS last_activity_at,
       j.id::text AS journey_id,COALESCE(NULLIF(left(CASE WHEN j.profile_resolution_status='RESOLVED' THEN j.profile_snapshot->'contact'->>'name' END,128),''),'报修人（资料未提供）') AS participant_label,
       CASE WHEN j.profile_resolution_status='RESOLVED' THEN NULLIF(left(j.profile_snapshot->'memberships'->0->>'name',128),'') END AS department_label,
-      CASE WHEN ct.id IS NOT NULL AND ($2::boolean OR ct.assignee_id=$1::uuid OR ('HANDLER'=ANY($3::text[]) AND ct.resolver_team_id=ANY($4::text[])))
+      CASE WHEN ct.id IS NOT NULL AND ${ticketReadable}
         THEN jsonb_build_object('kind','ticket','id',ct.id,'number',ct.ticket_no,'title',ct.title)
         WHEN ct.id IS NULL AND $2::boolean AND rev.id IS NOT NULL THEN jsonb_build_object('kind','review','id',rev.id,'number','待复核','title',i.summary)
         WHEN ct.id IS NULL AND $2::boolean THEN jsonb_build_object('kind','intake','id',i.id,'number','服务受理','title',i.summary) END AS canonical_item,
-      CASE WHEN ct.id IS NOT NULL AND ($2::boolean OR ct.assignee_id=$1::uuid OR ('HANDLER'=ANY($3::text[]) AND ct.resolver_team_id=ANY($4::text[])))
+      CASE WHEN ct.id IS NOT NULL AND ${ticketReadable}
         THEN ct.title ELSE COALESCE(NULLIF(left(i.summary,512),''),'服务主题资料不可用') END AS topic,
       CASE WHEN oi.source_chat_type='group' AND oi.source_chat_id IS NOT NULL THEN jsonb_build_object('kind','group','label',COALESCE(gn.display_name,'企微群聊'),'ref',${groupRef})
         WHEN oi.source_chat_type='single' THEN jsonb_build_object('kind','direct','label','Bot 私聊来源','ref',NULL)
@@ -142,10 +158,24 @@ export function createConversationInbox({pool,authorization,enabled=false,identi
       LEFT JOIN pilot_ticket.ticket tk ON tk.source_intake_id=i.id ${SESSION_JOURNEY_JOIN_SQL}
       LEFT JOIN pilot_ticket.ticket ct ON ct.id=COALESCE(tk.id,j.linked_ticket_id)
       LEFT JOIN intake.service_intake oi ON oi.id=CASE WHEN jb.count=0 THEN i.id ELSE j.origin_intake_id END AND oi.retention_until_epoch_ms>platform.physical_epoch_ms()
+      ${params.participantSex?`LEFT JOIN intake.ticket_reporter_profile rp ON rp.ticket_id=ct.id AND ct.id=j.linked_ticket_id
+        AND ct.source_intake_id=oi.id AND rp.source_intake_id=oi.id AND rp.source_provider='WECOM_AIBOT'
+        AND rp.source_channel=oi.source_channel AND j.origin_channel=oi.source_channel AND rp.source_bot_id=th.channel_account_id
+        AND rp.reporter_identity_hash=j.reporter_identity_hash`:''}
       ${params.sourceGroups?`LEFT JOIN workbench.source_group_name gn ON oi.source_chat_type='group' AND gn.ref=${groupRef}`:'LEFT JOIN LATERAL(SELECT NULL::text AS display_name) gn ON TRUE'}
       LEFT JOIN LATERAL(SELECT r.id FROM intake.manual_review_item r WHERE r.service_intake_id=i.id AND r.status='PENDING' ORDER BY r.created_at,r.id LIMIT 1) rev ON TRUE
       LEFT JOIN LATERAL(SELECT h.id,h.status,h.row_version FROM conversation.handoff h WHERE h.session_id=s.id ORDER BY h.requested_at DESC,h.id DESC LIMIT 1) h ON TRUE
-      WHERE ${access.sql})`;
+      WHERE ${access.sql})${params.participantSex?`,
+      eligible AS (SELECT ps.*,
+        CASE WHEN min(evidence) OVER contact=max(evidence) OVER contact THEN evidence END AS sex_proof
+        FROM proven_sessions ps WINDOW contact AS (PARTITION BY provider,channel_account_id,participant_key))`:''}`;
+  }
+  function participantSex(row:InboxRow|SessionRow){
+    if(!row.sex_proof||row.provider!=='WECOM_AIBOT')return {};
+    // Never send the hash or internal provider/account/participant tuple to the PC.
+    const identity=reporterIdentityHash({provider:row.provider,bot_id:row.channel_account_id,reporter_external_id:row.participant_key,hmac_key:key});
+    for(const value of ['MALE','FEMALE'] as const)if(row.sex_proof===identity+':'+value)return {participant_sex:value};
+    return {};
   }
   function entry(r:SessionRow,p:WorkbenchPrincipal,includeWaiting=false):ConversationChatEntry{
     const capabilities=r.status==='ENDED'?[]:authorization.actionsFor(p,{assignedToMe:r.assignment_status==='ASSIGNED'&&r.assigned_principal_id===p.principal_id,canTakeover:r.assignment_status!=='ASSIGNED'}).filter(a=>{
@@ -155,18 +185,18 @@ export function createConversationInbox({pool,authorization,enabled=false,identi
     });
     if(r.status!=='ENDED'&&r.assigned_principal_id===p.principal_id&&!capabilities.includes('TRANSFER'))capabilities.push('TRANSFER');
     return {session:{session_id:r.session_id,status:r.status,control_mode:r.control_mode,generation_version:r.generation_version,row_version:r.row_version,last_activity_at:assertLocalDateTime(r.last_activity_at)},
-      participant_label:r.participant_label,department_label:r.department_label,topic:r.topic,channel_label:r.chat_type==='group'?'群来源 · 回复通过私聊':'Bot 私聊',
+      ...participantSex(r),participant_label:r.participant_label,department_label:r.department_label,topic:r.topic,channel_label:r.chat_type==='group'?'群来源 · 回复通过私聊':'Bot 私聊',
       ...(includeWaiting?{waiting_since:r.waiting_since===null?null:assertLocalDateTime(r.waiting_since)}:{}),
       canonical_item:r.canonical_item,assignment:{status:r.assignment_status,assigned_to_me:r.assigned_principal_id===p.principal_id,assigned_display_name:r.assigned_display_name},handoff:r.handoff,capabilities,
       contact_ref:conversationReference(key,'contact',r),topic_ref:conversationReference(key,'topic',r,r.journey_id?'journey:'+r.journey_id:'session:'+r.session_id),
       original_source:r.source,current_contact_channel:r.chat_type==='group'?'group':'direct',reply_channel_label:r.reply_binding?'发送到本人 Bot 私聊':'当前绑定不支持回复'};
   }
   async function detail(auth:WorkbenchAuthContext,id:string,url?:URL):Promise<ConversationChatEntry>{
-    guard();if(url)keys(url,['view','include_waiting_since','team']);
+    guard();if(url)keys(url,['view','include_waiting_since','team','include_participant_sex']);
     const shared=url?.searchParams.get('team');
     if(shared!==null&&shared!==undefined&&shared!=='true')invalid(WORKBENCH_ERROR_CODES.requestInvalid);
     const includeWaiting=url?includeWaitingSince(url):false;
-    const result=await read<SessionRow>(auth,(p,v)=>({prefix:relation(p,v),sql:'SELECT * FROM eligible WHERE session_id='+v.add(uuidP2016(id),'::text')}),id);
+    const result=await read<SessionRow>(auth,(p,v)=>({prefix:relation(p,v),sql:'SELECT * FROM eligible WHERE session_id='+v.add(uuidP2016(id),'::text')}),id,includeParticipantSex(url));
     const row=result.rows[0];if(!row)invalid(WORKBENCH_ERROR_CODES.notFound,404);const value=entry(row,result.principal,includeWaiting);
     if(!shared)return value;
     const capabilities:string[]=[];
@@ -212,6 +242,7 @@ export function createConversationInbox({pool,authorization,enabled=false,identi
           max(assigned_display_name) AS owner_name,
           (array_agg(session_id ORDER BY (status<>'ENDED' AND reply_binding) DESC,last_activity_at DESC,session_id DESC))[1] AS anchor_session_id,
           (array_agg(participant_label ORDER BY last_activity_at DESC,session_id DESC))[1] AS participant_label,
+          ${v.participantSex?'(array_agg(sex_proof ORDER BY last_activity_at DESC,session_id DESC))[1] AS sex_proof,':''}
           (array_agg(department_label ORDER BY last_activity_at DESC,session_id DESC))[1] AS department_label
         FROM matched GROUP BY provider,channel_account_id,participant_key)`;
       let boundary='',valid='TRUE';if(cursor){const anchor=v.add(cursor.anchor),at=v.add(cursor.at);valid=`EXISTS(SELECT 1 FROM grouped WHERE anchor_session_id=${anchor} AND latest_activity_at=${at})`;
@@ -245,9 +276,9 @@ export function createConversationInbox({pool,authorization,enabled=false,identi
         LEFT JOIN material m USING(provider,channel_account_id,participant_key) LEFT JOIN exceptions ex USING(provider,channel_account_id,participant_key)${order}`;
       return {...proof,prefix,sql};
     }
-    const result=await read<InboxRow>(auth,page,cursor?(p,v)=>page(p,v,true):undefined);
+    const result=await read<InboxRow>(auth,page,cursor?(p,v)=>page(p,v,true):undefined,includeParticipantSex(url));
     const rows=result.rows.slice(0,c.limit),last=rows.at(-1);
-    const items=rows.map((r):ConversationInboxEntry=>({contact_ref:conversationReference(key,'contact',r),participant_label:r.participant_label,department_label:r.department_label,anchor_session_id:r.anchor_session_id,
+    const items=rows.map((r):ConversationInboxEntry=>({...participantSex(r),contact_ref:conversationReference(key,'contact',r),participant_label:r.participant_label,department_label:r.department_label,anchor_session_id:r.anchor_session_id,
       matching_topic_count:r.matching_topic_count,latest_activity_at:assertLocalDateTime(r.latest_activity_at),last_item_preview:r.last_item,unread_count:r.unread_count,source_badges:r.sources,additional_source_count:Math.max(0,r.source_count-r.sources.length),
       ...(includeWaiting?{waiting_since:r.waiting_since===null?null:assertLocalDateTime(r.waiting_since)}:{}),
       assignment_summary:r.owner_count===0?{kind:'UNASSIGNED',label:c.state==='ended'?'历史主题':'待接待'}:r.mine_count===r.session_count?{kind:'MINE',label:'我接待的'}:r.owner_count===1&&r.assigned_count===r.session_count?{kind:'SINGLE',label:'团队接待中'}:{kind:'MIXED',label:'团队接待中'},has_delivery_exception:r.has_delivery_exception}));

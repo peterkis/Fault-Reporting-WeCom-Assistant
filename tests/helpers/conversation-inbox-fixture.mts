@@ -1,3 +1,7 @@
+import {assertLocalDateTime} from '../../app/server/src/platform/time-contract.mjs';
+import {createPilotTicketCore} from '../../app/server/src/p1-005-pilot-ticket-core.mjs';
+import {migrateTicketReporterProfiles} from '../../app/server/scripts/ticket-reporter-profiles-migrate.mjs';
+import {migrateTicketReporterSex} from '../../app/server/scripts/ticket-reporter-sex-migrate.mjs';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import type {PostgresPool} from '../../app/server/src/platform/postgres-pool.mjs';
@@ -187,4 +191,31 @@ export async function seedCard26Conversation(f:T22Fixture){
   await attachInboxJourney(f.pool,direct,{name:'周宁（合成）',department:'门诊护士站（合成）'});
   await f.runtime.coordinator.runOnce();
   return {...data,direct};
+}
+
+/** A real Session/Journey/Ticket chain, entirely inside the isolated T22 database. */
+export async function seedInboxEvidence(f:T22Fixture){
+  const migration={databaseUrl:f.databaseUrl,expectedDatabase:new URL(f.databaseUrl).pathname.slice(1),mode:'apply' as const};
+  await migrateTicketReporterProfiles(migration);
+  await migrateTicketReporterSex(migration);
+  const first=await addInboxSession(f.pool,{reporter:'evidence-a',group:'evidence-g'}),
+    second=await addInboxSession(f.pool,{reporter:'evidence-b',group:'evidence-g'});
+  const attach=async(session:InboxSession,sex:'MALE'|'FEMALE',name='同名联系人')=>{
+    const clock=(await f.pool.query<{at:string}>(`UPDATE intake.service_intake SET request_type='INCIDENT',status='RECEIVED'
+      WHERE id=$1 RETURNING to_char(platform.local_now(),'YYYY-MM-DD HH24:MI:SS') AS at`,[session.intakeId])).rows[0];assert.ok(clock);
+    const {ticket}=await createPilotTicketCore({pool:f.pool}).createForIntake({intakeId:session.intakeId,occurredAt:assertLocalDateTime(clock.at),traceId:'contact-evidence'});
+    assert.ok(ticket);session.ticketId=ticket.id;
+    const journey=await attachInboxJourney(f.pool,session,{name});
+    await f.pool.query('UPDATE intake.contact_journey SET linked_ticket_id=$2 WHERE id=$1',[journey,ticket.id]);
+    await f.pool.query(`INSERT INTO intake.ticket_reporter_profile(ticket_id,source_intake_id,source_provider,source_channel,source_label,source_bot_id,
+      reporter_identity_hash,state,reporter_name,reporter_department,profile_source,captured_epoch_ms,created_epoch_ms,updated_epoch_ms,
+      reporter_sex,sex_source,sex_captured_epoch_ms)
+      SELECT j.linked_ticket_id,i.id,i.source_provider,i.source_channel,'合成群聊',i.source_bot_id,j.reporter_identity_hash,
+        'RESOLVED',$2,'合成信息科','REPORT_SNAPSHOT',stamp.ms,stamp.ms,stamp.ms,$3,'REPORT_SNAPSHOT',stamp.ms
+      FROM intake.contact_journey j JOIN intake.service_intake i ON i.id=j.origin_intake_id
+      CROSS JOIN (SELECT platform.physical_epoch_ms() AS ms) stamp WHERE j.id=$1`,[journey,name,sex]);
+  };
+  await attach(first,'FEMALE');
+  await attach(second,'MALE');
+  return {first,second,attach};
 }

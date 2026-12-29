@@ -144,3 +144,6 @@
 .inbox-other-item:hover {background:var(--bg-hover);}
 .inbox-other-item span {color:var(--text-secondary);font-size:var(--fs-xs);}
 .inbox-other-item strong {font-weight:var(--fw-medium);overflow-wrap:anywhere;}
+.inbox-contact-identity>.ds-gender-icon {align-self:center;}
+.inbox-reporter-person .inbox-reporter-name {display:flex;align-items:center;gap:var(--space-1);}
+.inbox-reporter-name>span {min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}

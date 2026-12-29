@@ -22,9 +22,12 @@
 | source_group_ref | 现有64位小写十六进制安全群引用；从获权来源标签取得，不接受原始群ID |
 | cursor | 已签名 opaque keyset cursor；绑定当前主体、认证会话、角色/团队及完整可读 Session 集合摘要，不能自行构造或跨会话复用；集合变化时重置分页 |
 | limit | 默认30，1–100 |
+| include_participant_sex | 可选 true/false，默认 false。仅 true 且证据有效时返回只读 participant_sex，不改变队列、分页和游标 |
 | include_waiting_since | 可选 true/false，默认 false。只有 true 增加只读 nullable waiting_since；不改变筛选、排序或游标身份，缺省/false 保持旧响应键集合 |
 
 响应 `{items,next_cursor}`。每项包含 `contact_ref`、姓名、核实部门或 null、定位 Session、当前筛选内的原服务范围数和本人未读数、最新安全文字摘要、活动时间、原始来源标签、责任摘要与投递异常。来源标签最多8个，额外数量单列。只有未过保留期且当前获权的真实 Session 进入筛选和聚合。`matching_topic_count` 中有可靠 Journey 关联的群聊和私聊窗口合计一次，无法证明关联的 Session 分别计数。这个数字不代表手工主题数。
+
+收件箱和单条 `view=chat` 详情允许显式请求 `include_participant_sex=true`。只接受 `MALE` 和 `FEMALE`，未知时省略。旧库、未登记 081、资料过期、原工单不可读、来源或身份不一致，以及同一可读联系人证据冲突时均不展示。对原受理、有效 Journey、唯一关联窗口、原工单资料和当前渠道账号下的联系人做交叉核对。列表使用显示姓名所在的同一条记录，不能从同名者、最近消息发送人或工单处理人补值。无关窗口、消息、内部备注、提醒和投递均不增加此字段。
 
 联系人身份为受保护的 provider/account/participant 元组。`contact_ref` 使用已有密钥和专用用途前缀生成 HMAC；`topic_ref` 另有用途前缀。两者不包含可解码身份，不复用内部 reporter hash。响应不输出渠道账号、用户ID、群ID或私有身份元组。列表不继承旧页面200个 Session 的上限。先授权、保留期、筛选与联系人聚合，再 keyset 分页；摘要、本人 Cursor 与投递异常按联系人页批量读取。
 
@@ -56,7 +59,7 @@
 
 | 方法与路径 | 新投影 |
 | --- | --- |
-| `GET /api/workbench/conversations/{sessionId}?view=chat` | 原详情加联系人/主题引用、核实部门、原始来源、当前窗口和固定本人 Bot 私聊去向；capabilities 仍仅属于明确 Session；可选 include_waiting_since=true 请求等待起点，缺省/false 保持旧键集合 |
+| `GET /api/workbench/conversations/{sessionId}?view=chat` | 原详情加联系人/主题引用、核实部门、原始来源、当前窗口和固定本人 Bot 私聊去向；capabilities 仍仅属于明确 Session；可选 include_waiting_since=true 请求等待起点，include_participant_sex=true 请求有依据的联系人图标资料，两者缺省或 false 保持旧键集合 |
 | `GET /api/workbench/conversations/{sessionId}/items?view=chat` | 默认最近50，最大200/页；before_sequence 或 after_sequence 二选一。增加实际发送者安全姓名/类别、精确 communication_message_id、来源标签和媒体可用状态 |
 | `GET /api/workbench/conversations/{sessionId}/deliveries?view=chat` | 参数 message_ids（最多50个唯一UUID的逗号串）、cursor、limit（默认/最大100），按 Delivery UUID keyset 返回 `{items,next_cursor}`。只能读取当前 Session、保留期内外部 Message 的精确 Delivery |
 

@@ -53,7 +53,7 @@ async function shot(b:Browser,dir:string,file:string):Promise<Shot>{
  const bytes=Buffer.from(await b.screenshot(),'base64');assert.equal(bytes.readUInt32BE(16),1440);
  await writeFile(join(dir,file),bytes);return {file,width:1440,height:bytes.readUInt32BE(20),sha256:createHash('sha256').update(bytes).digest('hex')};
 }
-const teamChatRead=(id:string)=>'/api/workbench/conversations/'+id+'?view=chat&include_waiting_since=true&team=true';
+const teamChatRead=(id:string)=>'/api/workbench/conversations/'+id+'?view=chat&include_waiting_since=true&team=true&include_participant_sex=true';
 async function prepare(b:Browser){assert.ok(cpu===1||cpu===4);await b.command('Emulation.setCPUThrottlingRate',{rate:cpu});await b.command('Page.addScriptToEvaluateOnNewDocument',{source:controlled});}
 type Area={name:string;route:string;read:string;label:string;ready:string;error:string;activate?:string;panel?:string;view?:string;retry?:string;timing?:boolean};
 async function area(b:Browser,origin:string,dir:string,a:Area,shots:Shot[]){
@@ -144,7 +144,7 @@ test('Card 35C inbox: contacts skeleton, error, fast read and slow request notic
   const browser=await launchSystemBrowser({url:f.origin+'/workbench/app/',width:1440,height:1000,fullRaster:true,cookies:[{...f.browserCookie,url:f.origin}]});assert.ok(browser);let failure:unknown;
   try{
    await browser.waitFor('document.querySelector(".page-title h1")?.textContent==="团队工作台"');await prepare(browser);
-   await area(browser,f.origin,dir,{name:'inbox',route:'conversations',read:'/api/workbench/conversation-inbox?state=open&source=all&q=&limit=30&include_waiting_since=true',label:'正在加载联系人…',ready:'Boolean(document.querySelector(".conversation-inbox-workspace"))',error:'联系人没有读出来'},shots);
+   await area(browser,f.origin,dir,{name:'inbox',route:'conversations',read:'/api/workbench/conversation-inbox?state=open&source=all&q=&limit=30&include_waiting_since=true&include_participant_sex=true',label:'正在加载联系人…',ready:'Boolean(document.querySelector(".conversation-inbox-workspace"))',error:'联系人没有读出来'},shots);
    await browser.evaluate('sessionStorage.setItem("card35c-config",JSON.stringify({path:"/api/workbench/conversation-inbox",delay:80,fail:false,label:"正在加载联系人…",token:"inbox-fast"}))');
    await browser.command('Page.navigate',{url:f.origin+'/workbench/app/conversations'});
    await browser.waitFor('globalThis.__card35c?.token==="inbox-fast"');

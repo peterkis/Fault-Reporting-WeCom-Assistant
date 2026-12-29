@@ -11,7 +11,7 @@ import {Socket} from 'node:net';
 import {writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {withT22Fixture} from './helpers/wbint-t22-fixture.mjs';
-import {addInboxSession,attachInboxJourney,conversationPost,freshCommand,inboxControlAt,INBOX_IDENTITY_KEY} from './helpers/conversation-inbox-fixture.mjs';
+import {seedInboxEvidence,addInboxSession,attachInboxJourney,conversationPost,freshCommand,inboxControlAt,INBOX_IDENTITY_KEY} from './helpers/conversation-inbox-fixture.mjs';
 import {appendT22LiveItem} from './helpers/wbint-t22-fixture.mjs';
 import {assertP2016Schema} from './helpers/p2-016-schema-assert.mjs';
 import {createCommunicationDeliveryWorker} from '../app/server/src/p2-004-communication-delivery-worker.mjs';
@@ -619,3 +619,62 @@ test('team reception permits two accountable authors, never crosses a manual spl
   assert.equal((await post(f.handlerCookie,'messages',{...second,...freshCommand((await detail()).session.row_version),team_topic:next.team_topic})).status,404);
   assert.equal((await f.pool.query("SELECT 1 FROM communication.message WHERE session_id=$1 AND purpose='HUMAN_REPLY'",[session.id])).rowCount,2);
 },{inbox:true}));
+
+test('contact sex follows the exact retained reporter and current read access, never names, teams or the last message',async()=>{
+  await withT22Fixture(async f=>{
+    const {first,second,attach}=await seedInboxEvidence(f);
+    const auth={headers:{cookie:f.cookie}},list='/api/workbench/conversation-inbox',base='/api/workbench/conversations/';
+    const detail=async(id:string,sex=true)=>{
+      const response=await fetch(f.origin+base+id+'?view=chat&team=true'+(sex?'&include_participant_sex=true':''),auth);
+      assert.equal(response.status,200);return await response.json() as ConversationChatEntry;
+    };
+    const page=async()=>{
+      const r=await fetch(f.origin+list+'?include_participant_sex=true',auth);assert.equal(r.status,200);
+      return await r.json() as ConversationInboxPage;
+    };
+    const cursors=async()=> (await f.pool.query('SELECT session_id,last_read_sequence FROM conversation.read_cursor ORDER BY session_id')).rows;
+    const business=async()=> (await f.pool.query(`SELECT id,status,assignee_id,resolver_team_id FROM pilot_ticket.ticket
+      WHERE id IN ($1,$2) ORDER BY id`,[first.ticketId,second.ticketId])).rows;
+    const initialTickets=await business();
+    const before=await cursors(),legacy=await detail(first.id,false);
+    assert.equal(Object.hasOwn(legacy,'participant_sex'),false);
+    const a=await detail(first.id),b=await detail(second.id);
+    assert.equal(a.participant_label,b.participant_label);assert.notEqual(a.contact_ref,b.contact_ref);
+    assert.deepEqual(a,{...legacy,participant_sex:'FEMALE'});assert.equal(b.participant_sex,'MALE');
+    await assertP2016Schema('workbench_conversation_chat',a);
+    const inbox=await page();
+    await assertP2016Schema('workbench_conversation_inbox_page',inbox);
+    assert.equal(inbox.items.find(c=>c.contact_ref===a.contact_ref)?.participant_sex,'FEMALE');
+    assert.equal(inbox.items.find(c=>c.contact_ref===b.contact_ref)?.participant_sex,'MALE');
+    assert.doesNotMatch(JSON.stringify([a,b,inbox]),/sex_source|sex_proof|reporter_identity_hash|participant_key|source_bot_id/);
+    for(const suffix of ['/items?view=chat','/contact-items','/related-sessions']){
+      const response=await fetch(f.origin+base+first.id+suffix,auth);assert.equal(response.status,200,suffix);
+      assert.doesNotMatch(await response.text(),/participant_sex|sex_source|reporter_sex|sex_proof/);
+    }
+    assert.deepEqual(await cursors(),before);assert.deepEqual(await business(),initialTickets);
+    const copy=await addInboxSession(f.pool,{reporter:first.reporter,group:'cross-group',bot:'other-bot'});
+    await attachInboxJourney(f.pool,copy,{name:a.participant_label});
+    assert.equal((await detail(copy.id)).participant_sex,undefined);
+    const direct=await addInboxSession(f.pool,{reporter:first.reporter,group:null});
+    const original=(await f.pool.query<{id:string}>('SELECT id FROM intake.contact_journey WHERE origin_intake_id=$1',[first.intakeId])).rows[0];assert.ok(original);
+    await attachInboxJourney(f.pool,direct,{journeyId:original.id});
+    assert.equal((await detail(direct.id)).participant_sex,'FEMALE');
+    assert.equal((await fetch(f.origin+base+first.id+'?view=chat&include_participant_sex=true',{headers:{cookie:f.outsiderCookie}})).status,404);
+    const third=await addInboxSession(f.pool,{reporter:first.reporter,group:'other-group'});
+    assert.equal((await detail(third.id)).participant_sex,undefined,'no borrowed profile from a different Session');
+    const handler=f.principals[1];assert.ok(handler);
+    await f.pool.query('DELETE FROM pilot_ticket.pilot_team_member WHERE principal_id=$1',[handler.id]);
+    await f.pool.query(`INSERT INTO conversation.assignment(session_id,assignment_status,assigned_principal_id,assigned_by_principal_id,assigned_at)
+      VALUES($1,'ASSIGNED',$2,$2,platform.local_now())`,[first.id,handler.id]);
+    const sessionOnly=await fetch(f.origin+base+first.id+'?view=chat&include_participant_sex=true',{headers:{cookie:f.handlerCookie}});
+    assert.equal(sessionOnly.status,200);
+    const restricted=await sessionOnly.json() as ConversationChatEntry;
+    assert.equal(restricted.canonical_item,null);
+    assert.equal(restricted.participant_sex,undefined,'assignment alone must not expose ticket profile data');
+    await attach(third,'MALE');
+    assert.equal((await detail(first.id)).participant_sex,undefined,'conflicting sex evidence must disappear');
+    assert.equal((await page()).items.find(c=>c.contact_ref===a.contact_ref)?.participant_sex,undefined);
+    await f.pool.query("UPDATE intake.ticket_reporter_profile SET reporter_name='他人' WHERE ticket_id=$1",[second.ticketId]);
+    assert.equal((await detail(second.id)).participant_sex,undefined);
+  },{inbox:true});
+});

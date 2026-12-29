@@ -1,0 +1,8 @@
+.ds-gender-icon {
+  flex:none;
+  width:var(--icon-sm);
+  height:var(--icon-sm);
+  vertical-align:middle;
+  color:var(--tone-brand-fg);
+}
+.ds-gender-icon[data-gender=FEMALE] {color:var(--tone-review-fg);}

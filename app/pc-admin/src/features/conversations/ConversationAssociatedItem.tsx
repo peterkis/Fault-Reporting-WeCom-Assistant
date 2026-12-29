@@ -1,3 +1,4 @@
+import {GenderIcon} from '../../design/components/GenderIcon/GenderIcon';
 import {BlockSkeleton,LoadingStatus,Skeleton} from '../../design/components/Skeleton/Skeleton';
 import {useDelayedLoading} from '../../design/hooks/useDelayedLoading';
 import {useCallback,useEffect,useState} from 'react';
@@ -60,7 +61,7 @@ function RelatedItems({entry,principal,blocked}:AssociatedProps){
   </section>;
 }
 
-export function AssociatedItem({entry,principal,blocked}:AssociatedProps){
+export function AssociatedItem({entry,principal,blocked,participantSex}:AssociatedProps&{participantSex:ConversationChatEntry['participant_sex']}){
   const item=entry.canonical_item,[open,setOpen]=useState(false);
   const closeDrawer=useCallback(()=>setOpen(false),[]);
   const {query:detail,denied}=useItemSummary({principalId:principal.principal_id,item,onRevoked:closeDrawer});
@@ -74,7 +75,7 @@ export function AssociatedItem({entry,principal,blocked}:AssociatedProps){
       <TicketCardBody number={item.number} title={item.title} category={<TicketCategoryTile service={current?.service}/>} heat={heat} heatStart={heatStart??null} metadata={current?<Tag className="inbox-mini-stage" tone={stagePresentation[current.column].tone} data-tip={'当前状态 · '+(statusLabels[current.status]??current.status)}><StageGlyph stage={current.column}/>{stagePresentation[current.column].label}<span className="sr-only"> · 当前状态 · {statusLabels[current.status]??current.status}</span></Tag>:detail.isError?<span className="inbox-meta">事项摘要暂不可用</span>:loading.visible?<LoadingStatus label="正在加载事项摘要…" slow={loading.slow}><Skeleton w="4em" h="var(--lh-sm)"/></LoadingStatus>:null} tags={[]} owner={null} activity={null}/>
     </Link></TicketCard><Link className="inbox-open-summary" to={full} onClick={openSummary}>在抽屉中打开<ArrowUpRight aria-hidden="true"/></Link>
   </>:<p>暂无可展示的关联事项</p>}
-    <section className="inbox-reporter"><h3>报修人</h3><div className="inbox-reporter-person"><Avatar name={entry.participant_label} size={32}/><div><strong>{entry.participant_label}</strong>{entry.department_label?<p data-tip={entry.department_label}>{entry.department_label}</p>:null}</div></div></section>
+    <section className="inbox-reporter"><h3>报修人</h3><div className="inbox-reporter-person"><Avatar name={entry.participant_label} size={32}/><div><strong className="inbox-reporter-name"><span>{entry.participant_label}</span>{!denied?<GenderIcon gender={participantSex}/>:null}</strong>{entry.department_label?<p data-tip={entry.department_label}>{entry.department_label}</p>:null}</div></div></section>
     <div className="inbox-origin"><h3>来源</h3><p><span>原始来源：</span><span>{sourceLabel(entry.original_source)}</span></p><p><span>消息来源：</span><span>{entry.current_contact_channel==='group'?'企业群聊':'医小修私聊'}</span></p><p className="inbox-reply-target"><span>回复方式：</span><span>{publicChannelLabel(entry.reply_channel_label)}</span></p></div>
     <RelatedItems entry={entry} principal={principal} blocked={blocked}/>
     {item&&!denied?<Drawer isOpen={open} dismissBlocked={false} onClose={()=>setOpen(false)}><div className="detail-navigation" data-toast-avoid="top"><div className="detail-breadcrumb">关联事项 / {item.number}</div><Button tone="ghost" isIconOnly aria-label="关闭详情" onPress={()=>setOpen(false)}><X/></Button></div><div className="detail-body inbox-associated-detail">
