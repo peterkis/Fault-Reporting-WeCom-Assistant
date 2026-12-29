@@ -2,8 +2,9 @@ import {useEffect,useRef,useState} from 'react';
 import {useQueryClient} from '@tanstack/react-query';
 import {api,ApiError} from '../../api/client';
 import type {P2016InternalNoteCommand,Principal} from '../../api/client';
-import {clearBlankManualDraft,DraftError,canRebaseDraft,claimDraftReplay,draftScopeKey,matchesDraft,openDraft,rebaseDraft,refreshEmptyDraft,releaseUnsentOperation,removeOwnedSensitiveDraft,removeSensitiveDraft,saveDraft,settleDraft,subscribeDrafts} from './encrypted-drafts';
-import type {DraftHandle,DraftScope} from './encrypted-drafts';
+import {useManualEditor} from './use-manual-editor';
+import {manualEditorCurrent,remoteDraftEvent,confirmManualDispatch,releaseManualDraft,clearBlankManualDraft,DraftError,canRebaseDraft,claimDraftReplay,draftScopeKey,matchesDraft,openDraft,rebaseDraft,refreshEmptyDraft,releaseUnsentOperation,removeOwnedSensitiveDraft,removeSensitiveDraft,saveDraft,settleDraft,subscribeDrafts} from './encrypted-drafts';
+import type {DraftHandle,DraftScope,DraftInvalidation} from './encrypted-drafts';
 import {clearSessionAuthorization,clearTicketAuthorization} from '../../app/authorization';
 
 interface NoteDraft {schema:1;note:string;pending:P2016InternalNoteCommand|null}
@@ -30,6 +31,7 @@ function decodeNote(text:string):NoteDraft{
  */
 function failureMessage(error:unknown,phase:'save'|'restore'='save'):string{
   const reason=error instanceof DraftError?error.message:'';
+  if(reason==='DRAFT_EDITOR_LOST')return '草稿由其他窗口接续或编辑资格已过期，当前输入未保存。';
   if(reason==='DRAFT_MANUAL_FULL')return '已有五份新报修草稿，当前输入未保存。请先处理已有草稿。';
   if(reason==='DRAFT_FULL')return '恢复不可用：当前浏览器已达到20份草稿上限；当前输入未保存，请先处理已有草稿。';
   if(reason==='DRAFT_OPERATION_FULL')return '恢复不可用：已达到20个未核对操作上限；不能清除它们来提交新操作，请先核对已有操作。';
@@ -57,18 +59,27 @@ export function departingManualDraft(principal:string):DraftScope|undefined{
   }
   return undefined;
 }
-function finishDraftSave(key:string,target:DraftHandle,queue:Promise<void>,unsaved:string|null){
+function finishDraftSave(key:string,target:DraftHandle,queue:Promise<void>,unsaved:string|null,release:()=>Promise<void>){
   const task=queue.catch(()=>{}).then(async()=>{
     // Keep the original handle's revision and epoch. Never rebase after unmount.
     if(unsaved===''&&!target.operation)await clearBlankManualDraft(target);
     else if(unsaved!==null&&!target.operation)await saveDraft(target,unsaved);
   }).catch(()=>{
     // A changed revision, revocation or unavailable storage leaves the last valid copy intact.
-  }).finally(()=>{if(departingSaves.get(key)===task)departingSaves.delete(key);});
+  }).finally(release).finally(()=>{if(departingSaves.get(key)===task)departingSaves.delete(key);});
   departingSaves.set(key,task);
 }
 export function useAuthorizedDraft<T,C>(options:AuthorizedDraftOptions<T,C>){
-  const {scope,enabled,value,pending,emptyValue}=options,scopeKey=draftScopeKey(scope),writeEnabled=options.writeEnabled??enabled;
+  const {scope,enabled,value,pending,emptyValue}=options,scopeKey=draftScopeKey(scope);
+  const manual=enabled&&scope.kind==='intake'&&(scope.purpose==='manual-report'||scope.purpose==='manual-report-self-handling');
+  const editor=useManualEditor(scope,manual);
+  const writeEnabled=(options.writeEnabled??enabled)&&!editor.readOnly;
+  const openForEditor=async(key:DraftScope,options:{restore?:boolean}={})=>{
+    const lease=editor.lease.current;
+    const copy=await openDraft(key,{...options,preserveOnCorrupt:manual});
+    if(lease)copy.handle.lease=lease;
+    return copy;
+  };
   const protocol=useRef(options);protocol.current=options;
   const encode=(value:AuthorizedDraftValue<T,C>)=>protocol.current.serialise(value);
   const hasInput=(value:T)=>protocol.current.hasInput(value);
@@ -152,7 +163,14 @@ export function useAuthorizedDraft<T,C>(options:AuthorizedDraftOptions<T,C>){
       if(encode(latest.current)===text){setStatus('saved');setMessage('草稿已保存');}
     });
     queue.current=task;
-    try{await task;}catch(error){if(generation.current===token){setStatus('failed');setMessage(failureMessage(error));}throw error;}
+    try{await task;}catch(error){
+      if(generation.current===token){
+        const lease=editor.lease.current;
+        if(lease&&error instanceof DraftError&&error.message==='DRAFT_EDITOR_LOST')editor.lose(lease,'lost');
+        setStatus('failed');setMessage(failureMessage(error));
+      }
+      throw error;
+    }
   }
   useEffect(()=>{
     if(!enabled)return;
@@ -163,7 +181,9 @@ export function useAuthorizedDraft<T,C>(options:AuthorizedDraftOptions<T,C>){
       if(saving){await saving;if(controller.signal.aborted||generation.current!==token)return;}
       const allowed=await protocol.current.authorize(controller.signal);
       if(controller.signal.aborted||generation.current!==token)return;
-      const copy=await openDraft(scope,{restore:allowed});
+      if(allowed&&manual)await editor.acquire(controller.signal);
+      if(controller.signal.aborted||generation.current!==token)return;
+      const copy=await openForEditor(scope,{restore:allowed});
       if(controller.signal.aborted||generation.current!==token)return;
       const value=copy.text===null?null:protocol.current.decode(copy.text);
       handle.current=copy.handle;
@@ -183,18 +203,20 @@ export function useAuthorizedDraft<T,C>(options:AuthorizedDraftOptions<T,C>){
       protocol.current.onAuthorityFailure(error);
     });
     return()=>{
-      const target=handle.current;
-      if(target&&!target.operation&&!latest.current.pending&&!retainedInput.current&&protocol.current.writeEnabled!==false&&protocol.current.saveOnUnmount?.()){
+      const target=handle.current,lease=editor.lease.current;
+      editor.lease.current=null;
+      const release=async()=>{if(lease)await releaseManualDraft(lease).catch(()=>{});};
+      if((!manual||lease)&&target&&!target.operation&&!latest.current.pending&&!retainedInput.current&&protocol.current.writeEnabled!==false&&protocol.current.saveOnUnmount?.()){
         const unsaved=timer.current===null?null:hasInput(latest.current.value)?encode(latest.current):protocol.current.removeWhenBlank?'':null;
-        finishDraftSave(scopeKey,target,queue.current,unsaved);
-      }
+        finishDraftSave(scopeKey,target,queue.current,unsaved,release);
+      }else void release();
       controller.abort();generation.current++;cancelTimer();cancelAuthority();
       blankRefreshDeferred.current=null;handle.current=null;retainedInput.current=null;retainedVisible.current=false;retainedRestore.current=null;
     };
   },[enabled,scopeKey]);
   useEffect(()=>{
     if(!enabled)return;
-    try{return subscribeDrafts(value=>{
+    const receive=(value:DraftInvalidation)=>{
       if(!matchesDraft(value,scope)){
         const target=handle.current;
         const refreshOtherPurpose=value.reason==='settled'||value.reason==='released'&&value.epochChanged===true||protocol.current.refreshBlankAfterPurposeRemoval===true&&['expired','discard','revoked'].includes(value.reason);
@@ -217,7 +239,7 @@ export function useAuthorizedDraft<T,C>(options:AuthorizedDraftOptions<T,C>){
       if(!changed){retainedInput.current=null;retainedVisible.current=false;retainedRestore.current=null;setSharedConflict(false);}
       if(!preserve&&!changed){latest.current={value:emptyValue,pending:null};callbacks.current.onSensitiveClear();}
       setStatus('loading');setMessage('正在清除草稿…');
-      const task=openDraft(scope,{restore:false}).then(async copy=>{
+      const task=openForEditor(scope,{restore:false}).then(async copy=>{
         if(generation.current!==token)return;handle.current=copy.handle;setOperationId(copy.handle.operation?.commandId??null);
         // A peer may have already ended its operation before this notification
         // is read. Keep both pages' edits if its failed draft is a new revision.
@@ -280,6 +302,20 @@ export function useAuthorizedDraft<T,C>(options:AuthorizedDraftOptions<T,C>){
         setStatus('ready');setMessage(unsaved&&copy.handle.operation?'本页输入未保存；请先核对另一页面的操作。':released?'':value.reason==='expired'?'草稿已过期，敏感内容已清理；原操作须核对。':'草稿已清除');setRefreshIndex(index=>index+1);
       }).catch(()=>{if(generation.current===token){setStatus('failed');setMessage('草稿未能清空：为避免重复提交，暂时只能查看。点击重试。');}}).finally(()=>{if(refreshTask.current===task)refreshTask.current=null;});
       refreshTask.current=task;
+    };
+    try{return subscribeDrafts(value=>{
+      const lease=editor.lease.current;
+      if(!lease||!remoteDraftEvent(value)||!matchesDraft(value,scope)){receive(value);return;}
+      // Delayed hints from an old editor cannot clear a newer owner's form.
+      // A real cross-window revocation also removes its grant in IndexedDB.
+      void manualEditorCurrent(lease).then(current=>{
+        if(editor.lease.current!==lease||current)return;
+        editor.lose(lease,'lost');receive(value);
+      }).catch(()=>{
+        if(editor.lease.current!==lease)return;
+        editor.lose(lease,'unavailable');
+        if(value.reason==='revoked'||value.reason==='logout'||value.reason==='logout-unknown')receive(value);
+      });
     });}catch(error){generation.current++;setInitialized(false);setStatus('failed');setMessage(failureMessage(error,'restore'));return;}
   },[enabled,scopeKey]);
   useEffect(()=>{
@@ -313,7 +349,16 @@ export function useAuthorizedDraft<T,C>(options:AuthorizedDraftOptions<T,C>){
     }).catch(()=>{setStatus('failed');callbacks.current.onSensitiveClear();setMessage('草稿到期，恢复存储清理失败；当前内容已停止展示。');});},Math.max(0,target.record.expiresAt-Date.now()));
     return()=>clearTimeout(expiry);
   },[enabled,status,operationId]);
-  return {enabled,status,message,
+  return {enabled,status,message,editor,readOnly:editor.readOnly||manual&&!initialized,
+    async discardCurrent(){
+      const target=handle.current;
+      if(!manual||editor.readOnly||!initialized||!target||target.operation||latest.current.pending||retainedInput.current||sharedConflict)throw new DraftError('DRAFT_CHANGED');
+      cancelTimer();cancelAuthority();
+      const token=generation.current;
+      await queue.current.catch(()=>{});
+      if(generation.current!==token||handle.current!==target||target.operation||latest.current.pending)throw new DraftError('DRAFT_CHANGED');
+      await removeSensitiveDraft(target,'discard',{requireMatchingOperation:true});
+    },
     /** The operation the shared draft holds right now (another tab may have replaced it), read without waiting for a render. */
     currentOperation:():string|null=>handle.current?.operation?.commandId??null,
     hasRetainedInput:()=>retainedInput.current!==null,
@@ -321,12 +366,12 @@ export function useAuthorizedDraft<T,C>(options:AuthorizedDraftOptions<T,C>){
     forgetRetainedInput:()=>{retainedInput.current=null;retainedVisible.current=false;retainedRestore.current=null;cancelTimer();},
     async restrictOperation(commandId:string){
       if(!enabled||!handle.current)return null;
-      const target=handle.current,token=generation.current,observed=await openDraft(scope,{restore:false});
+      const target=handle.current,token=generation.current,observed=await openForEditor(scope,{restore:false});
       if(generation.current!==token||handle.current!==target)return null;
       if(observed.handle.operation?.commandId===commandId&&observed.handle.record){
         try{await removeOwnedSensitiveDraft(observed.handle);}catch(error){if(!(error instanceof DraftError&&error.message==='DRAFT_CHANGED'))throw error;}
       }
-      const current=await openDraft(scope,{restore:false}),next=current.handle.operation?.commandId??null;
+      const current=await openForEditor(scope,{restore:false}),next=current.handle.operation?.commandId??null;
       if(generation.current===token&&handle.current===target&&next&&next!==commandId){
         generation.current++;cancelTimer();cancelAuthority();handle.current=current.handle;lastSaved.current='';pendingRevision.current=undefined;
         const retained=retainedInput.current!==null;if(!retained){latest.current={value:emptyValue,pending:null};callbacks.current.onSensitiveClear();}
@@ -398,10 +443,10 @@ export function useAuthorizedDraft<T,C>(options:AuthorizedDraftOptions<T,C>){
       if(claimed&&generation.current===token&&handle.current===target)pendingRevision.current=target?.record?.revision;
       return claimed;
     },
-    operationId,canSubmit:!enabled||(initialized&&!sharedConflict&&status!=='failed'&&status!=='loading'&&operationId===null),
+    operationId,canSubmit:!enabled||(!editor.readOnly&&initialized&&!sharedConflict&&status!=='failed'&&status!=='loading'&&operationId===null),
     safeToLeave:enabled&&!sharedConflict&&status==='saved'&&encode(latest.current)===lastSaved.current,
     async flushForSwitch():Promise<DraftHandle|null>{
-      if(!enabled)return null;
+      if(!enabled||editor.readOnly)return null;
       const target=handle.current,token=generation.current;
       if(!target||!initialized||sharedConflict||target.operation||latest.current.pending)throw new DraftError('DRAFT_CHANGED');
       cancelTimer();
@@ -413,7 +458,7 @@ export function useAuthorizedDraft<T,C>(options:AuthorizedDraftOptions<T,C>){
       return target;
     },
     async discard(){
-      if(!enabled||!handle.current)return;cancelTimer();cancelAuthority();const token=++generation.current,target=handle.current;
+      if(!enabled||!handle.current||editor.readOnly)return;cancelTimer();cancelAuthority();const token=++generation.current,target=handle.current;
       if(retainedInput.current){
         // The shared record belongs to the other page. Discard only this page's input.
         retainedInput.current=null;retainedVisible.current=false;retainedRestore.current=null;latest.current={value:emptyValue,pending:null};callbacks.current.onSensitiveClear();
@@ -431,10 +476,16 @@ export function useAuthorizedDraft<T,C>(options:AuthorizedDraftOptions<T,C>){
       catch{setStatus('failed');setMessage('草稿未能清空：为避免重复提交，暂时只能查看。点击重试。');}
     },
     async prepare(command:C){
+      if(manual&&(!writeEnabled||!editor.lease.current))throw new DraftError('DRAFT_EDITOR_LOST');
       if(!enabled||!writeEnabled)return;
       if(!initialized||!handle.current)throw new DraftError('DRAFT_STORAGE_UNAVAILABLE');
       cancelTimer();latest.current={value:latest.current.value,pending:command};
       if(encode(latest.current)!==lastSaved.current)await write({...latest.current});
+      if(manual){
+        const target=handle.current;
+        if(!target)throw new DraftError('DRAFT_CHANGED');
+        await confirmManualDispatch(target,protocol.current.commandId(command));
+      }
     },
     async success(commandId:string,preserveInput=false){
       if(!enabled)return true;
@@ -468,7 +519,7 @@ export function useAuthorizedDraft<T,C>(options:AuthorizedDraftOptions<T,C>){
         try{
           requireCurrent();if(!await protocol.current.authorize(signal))throw new DraftError('DRAFT_ACTION_REVOKED');requireCurrent();
           if(generation.current!==token||handle.current!==target)return false;
-          const copy=await openDraft(scope);
+          const copy=await openForEditor(scope);
           requireCurrent();if(generation.current!==token||handle.current!==target)return false;
           if(copy.handle.operation?.commandId!==commandId){
             const next=copy.handle.operation?.commandId;
@@ -515,7 +566,7 @@ export function useAuthorizedDraft<T,C>(options:AuthorizedDraftOptions<T,C>){
               if(!retainedAllowed)clearRetained();
               try{if(observed?.record&&observed.operation?.commandId===commandId)await settleDraft(observed,commandId,observed.record.revision);}catch{/* A different revision or operation belongs to another page. */}
               requireCurrent();if(generation.current!==token||handle.current!==target)return false;
-              try{const current=await openDraft(scope,{restore:false}),next=current.handle.operation?.commandId;requireCurrent();if(generation.current!==token||handle.current!==target)return false;if(next&&next!==commandId){handle.current=current.handle;setOperationId(next);callbacks.current.onOperation(next);}}catch{/* Keep the original operation unresolved when storage cannot be read. */}
+              try{const current=await openForEditor(scope,{restore:false}),next=current.handle.operation?.commandId;requireCurrent();if(generation.current!==token||handle.current!==target)return false;if(next&&next!==commandId){handle.current=current.handle;setOperationId(next);callbacks.current.onOperation(next);}}catch{/* Keep the original operation unresolved when storage cannot be read. */}
               setStatus('failed');setMessage(retainedAllowed?'原操作权限已变化；本页输入已保留，请重新核对。':'当前输入的权限已变化，内容已停止展示。');return false;
             }
             protocol.current.onAuthorityFailure(error);
@@ -534,7 +585,7 @@ export function useAuthorizedDraft<T,C>(options:AuthorizedDraftOptions<T,C>){
         // before its notification reaches us. Read only the current operation.
         if(error instanceof DraftError&&['DRAFT_CHANGED','DRAFT_OPERATION_UNRESOLVED'].includes(error.message)){
           try{
-            const copy=await openDraft(scope,{restore:false}),next=copy.handle.operation?.commandId;
+            const copy=await openForEditor(scope,{restore:false}),next=copy.handle.operation?.commandId;
             if(generation.current===token&&handle.current===target&&next&&next!==commandId){
               generation.current++;handle.current=copy.handle;lastSaved.current='';pendingRevision.current=undefined;
               setOperationId(next);callbacks.current.onSensitiveClear();callbacks.current.onOperation(next);

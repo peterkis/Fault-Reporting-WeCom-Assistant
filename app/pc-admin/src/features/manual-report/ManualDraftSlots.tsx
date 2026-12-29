@@ -12,7 +12,7 @@ import {decodeManualSelfHandlingDraft,MANUAL_SELF_HANDLING_PURPOSE} from '../../
 import {manualSelfHandlingApi} from './self-handling-client';
 import {clearManualReportAuthority} from './use-manual-report-draft';
 import {departingManualDraft} from '../drafts/use-note-draft';
-import {DraftError,isManualDraftId,listManualDrafts,listManualOperations,moveManualDraft,openDraft,purgeDrafts} from '../drafts/encrypted-drafts';
+import {claimManualDraft,releaseManualDraft,DraftError,isManualDraftId,listManualDrafts,listManualOperations,moveManualDraft,openDraft,purgeDrafts} from '../drafts/encrypted-drafts';
 import type {DraftHandle,DraftScope} from '../drafts/encrypted-drafts';
 
 const ordinary='manual-report',selfPurpose=MANUAL_SELF_HANDLING_PURPOSE;
@@ -61,7 +61,10 @@ async function resolveSlot(principal:Principal,id:string|null,self:boolean,signa
     }
   }else if(decodeManualReportDraft(original.text).pending)throw new DraftError('DRAFT_CHANGED');
   const target={...selected,id:crypto.randomUUID()};
-  await moveManualDraft(original.handle,target,original.text,signal);
+  const lease=await claimManualDraft(selected,signal);
+  if(!lease)throw new DraftError('DRAFT_EDITOR_BUSY');
+  try{await moveManualDraft({...original.handle,lease},target,original.text,signal);}
+  finally{await releaseManualDraft(lease);}
   return slot(target);
 }
 

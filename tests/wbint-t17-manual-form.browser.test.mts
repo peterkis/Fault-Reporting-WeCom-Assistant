@@ -351,3 +351,118 @@ test('manual encrypted save enforces the UTF-8 byte limit and never evicts other
     }finally{await browser.close();}
   },enabledManualOnly);
 });
+
+// These checks use the production form and the same encrypted IndexedDB in two
+// independent renderers. Only the clock/IO boundaries are controlled by the test.
+const editableManual="document.querySelector('[aria-label=报修人姓名]')?.matches(':enabled')&&document.querySelector('[data-action=submit-manual-report]')?.disabled===false";
+const sameDraftReader="document.querySelector('[data-manual-editor=occupied]')&&document.querySelector('[aria-label=报修人姓名]')?.matches(':disabled')";
+const reopenEditor="document.querySelector('[data-action=retry-manual-editor]').click()";
+const staleLease=`new Promise((resolve,reject)=>{
+  const q=indexedDB.open('wecom-workbench-drafts-v1');q.onerror=()=>reject(q.error);
+  q.onsuccess=()=>{const db=q.result,tx=db.transaction('control','readwrite'),store=tx.objectStore('control'),key='manual-report-editors-v1',rows=store.get(key);
+    rows.onsuccess=()=>{if(rows.result.length!==1){tx.abort();return;}store.put([{...rows.result[0],until:Date.now()-1}],key);};
+    tx.oncomplete=()=>{db.close();resolve(true);};tx.onabort=()=>reject(tx.error);
+  };
+})`;
+
+test('MRD22 one editor per report, independent slots, release and recovery when an editor disappears',async()=>{
+  await withWeb01Fixture(async({origin,certificateSpki,browserCookies}:Fixture)=>{
+    const base=origin+'/workbench/app/reports/new?draft=',url=base+randomUUID();
+    const browser=await launchSystemBrowser({url,width:1100,height:900,cookies:browserCookies,certificateSpki});assert.ok(browser);
+    let peer:Awaited<ReturnType<typeof yxxTab>>|undefined;
+    try{
+      await browser.waitFor(draftReady);await fill(browser);await browser.waitFor(draftSaved);
+      await browser.evaluate(`(()=>{globalThis.editorMessages=[];globalThis.watch=new BroadcastChannel('workbench-manual-editor-v1');watch.onmessage=e=>editorMessages.push(e.data)})()`);
+      peer=await yxxTab(browser,url);
+      await peer.waitFor(sameDraftReader+"&&document.querySelector('[aria-label=报修人姓名]').value==='合成电话报修人'");
+      assert.equal(await peer.evaluate("document.querySelector('[data-action=submit-manual-report]').disabled"),true);
+      assert.equal(await peer.evaluate("document.querySelector('[data-action=choose-manual-self-handling]').matches('[data-disabled],:disabled')||document.querySelector('[data-action=choose-manual-self-handling] input')?.disabled"),true);
+      await peer.evaluate("document.querySelector('[data-action=focus-manual-editor]').click()");
+      await browser.waitFor('editorMessages.length===1');
+      assert.deepEqual(await browser.evaluate('Object.keys(editorMessages[0]).sort()'),['action','id','principal']);
+      assert.doesNotMatch(String(await browser.evaluate('JSON.stringify(editorMessages)')),/合成|7788|打印机/u);
+      await browser.command('Page.navigate',{url:base+randomUUID()});
+      await browser.waitFor(draftReady);await browser.evaluate(`(${editName})('另一份')`);await browser.waitFor(draftSaved);
+      await peer.evaluate(reopenEditor);await peer.waitFor(editableManual);
+      await peer.evaluate(`(${editName})('接续后')`);await peer.waitFor(draftSaved);
+      await browser.waitFor(countDrafts(2));
+      assert.equal(await browser.evaluate("document.querySelector('[aria-label=报修人姓名]').value"),'另一份');
+      await browser.command('Page.navigate',{url});await browser.waitFor(sameDraftReader);
+      await peer.evaluate("window.addEventListener('pagehide',e=>e.stopImmediatePropagation(),true)");
+      await peer.close();peer=undefined;
+      await browser.evaluate(reopenEditor);
+      await browser.waitFor(editableManual+"&&document.querySelector('[aria-label=报修人姓名]').value==='接续后'");
+      assert.equal(await browser.evaluate(countDrafts(2)),true);
+    }finally{await peer?.close();await browser.close();}
+  },enabledManualOnly);
+});
+
+test('MRD22 a throttled writer cannot finish a delayed submit, overwrite its successor, or clear it with a late hint',async()=>{
+  await withWeb01Fixture(async({origin,principals,certificateSpki,browserCookies}:Fixture)=>{
+    const id=randomUUID(),url=origin+'/workbench/app/reports/new?draft='+id;
+    const browser=await launchSystemBrowser({url,width:1100,height:900,cookies:browserCookies,certificateSpki});assert.ok(browser);
+    let peer:Awaited<ReturnType<typeof yxxTab>>|undefined;
+    try{
+      await browser.waitFor(draftReady);await fill(browser);await browser.waitFor(draftSaved);
+      peer=await yxxTab(browser,url);
+      await peer.waitFor(sameDraftReader);
+      await browser.evaluate(trace);
+      await browser.evaluate(`(()=>{
+        const encrypt=crypto.subtle.encrypt.bind(crypto.subtle);
+        crypto.subtle.encrypt=async(...args)=>{await new Promise(resolve=>{window.releaseEditor=resolve;});return encrypt(...args);};
+        document.querySelector('[data-action=submit-manual-report]').click();
+      })()`);
+      await browser.waitFor("typeof window.releaseEditor==='function'");
+      await peer.evaluate(staleLease);await peer.evaluate(reopenEditor);
+      await peer.waitFor(editableManual);
+      await peer.evaluate(`(${editName})('新窗口版本')`);await peer.waitFor(draftSaved);
+      await browser.evaluate("window.releaseEditor()");
+      await browser.waitFor("Boolean(document.querySelector('[data-manual-editor=lost]'))");
+      assert.equal(await browser.evaluate("globalThis.__t17Requests.filter(row=>row.method==='POST').length"),0);
+      const stale={reason:'discard',principal:principals[0]?.id,kind:'intake',id,purpose:'manual-report'};
+      await browser.evaluate(`(()=>{const c=new BroadcastChannel('wecom-workbench-drafts-v1');c.postMessage(${JSON.stringify(stale)});c.close();})()`);
+      await peer.evaluate('new Promise(r=>setTimeout(r,680))');
+      assert.equal(await peer.evaluate("document.querySelector('[aria-label=报修人姓名]').value"),'新窗口版本');
+      await peer.evaluate(trace);
+      await peer.evaluate("document.querySelector('[data-action=submit-manual-report]').click()");
+      await peer.waitFor("Boolean(document.querySelector('[data-manual-report-result]'))");
+      assert.equal(await peer.evaluate("globalThis.__t17Requests.filter(row=>row.method==='POST'&&row.path==='/api/workbench/reports').length"),1);
+      await browser.waitFor(countDrafts(0));
+    }finally{await peer?.close();await browser.close();}
+  },enabledManualOnly);
+});
+
+test('MRD22 storage failure stays read-only; two claimants from the same old snapshot cannot both become writers',async()=>{
+  await withWeb01Fixture(async({origin,certificateSpki,browserCookies}:Fixture)=>{
+    const url=origin+'/workbench/app/reports/new?draft='+randomUUID();
+    const browser=await launchSystemBrowser({url,width:1100,height:900,cookies:browserCookies,certificateSpki});assert.ok(browser);
+    let peer:Awaited<ReturnType<typeof yxxTab>>|undefined;
+    try{
+      await browser.waitFor(draftReady);await fill(browser);await browser.waitFor(draftSaved);
+      await browser.command('Page.enable');
+      await browser.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
+        const put=IDBObjectStore.prototype.put;
+        IDBObjectStore.prototype.put=function(value,key){
+          if(key==='manual-report-editors-v1'&&!window.allowEditor)throw new DOMException('Synthetic storage failure','QuotaExceededError');
+          return put.apply(this,arguments);
+        };
+      })()`});
+      await browser.command('Page.reload');
+      await browser.waitFor("Boolean(document.querySelector('[data-manual-editor=unavailable]'))");
+      assert.equal(await browser.evaluate("document.querySelector('[data-action=submit-manual-report]').disabled"),true);
+      assert.equal(await browser.evaluate(countDrafts(1)),true);
+      await browser.evaluate("globalThis.allowEditor=true;"+reopenEditor);
+      await browser.waitFor(editableManual);
+      peer=await yxxTab(browser,url);await peer.waitFor(sameDraftReader);
+      await peer.evaluate(staleLease);
+      await browser.evaluate("window.dispatchEvent(new Event('focus'))");
+      await browser.waitFor("Boolean(document.querySelector('[data-manual-editor=lost]'))");
+      await Promise.all([browser.evaluate(reopenEditor),peer.evaluate(reopenEditor)]);
+      const fresh="document.querySelector('[aria-label=报修人姓名]')?.value==='合成电话报修人'&&("+editableManual+"||"+sameDraftReader+")";
+      await Promise.all([browser.waitFor(fresh),peer.waitFor(fresh)]);
+      const canWrite=await Promise.all([browser.evaluate(editableManual),peer.evaluate(editableManual)]);
+      assert.equal(canWrite.filter(Boolean).length,1);
+      assert.equal(await browser.evaluate(countDrafts(1)),true);
+    }finally{await peer?.close();await browser.close();}
+  },enabledManualOnly);
+});
