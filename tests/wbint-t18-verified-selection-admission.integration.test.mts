@@ -6,6 +6,10 @@ import assert from 'node:assert/strict';
 import {createHash,createHmac,randomUUID} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {withWeb01Fixture} from './helpers/web01-workbench-fixture.mjs';
+import {withT43Fixture} from './helpers/t43-full-service-fixture.mjs';
+import {get} from './helpers/t43-service-actions.mjs';
+import {chooseReporter} from './helpers/t43-manual-directory.mjs';
+import {entryKey,entryConfig} from './helpers/p2-g2-yixiaoxiu-fixture.mjs';
 import {checkDirectoryAdmission} from './helpers/manual-directory-admission.mjs';
 import {hashP2016,P2016_ERROR_CODES,transactionP2016} from '../app/server/src/p2-016-domain-contracts.mjs';
 import {WORKBENCH_ERROR_CODES,WorkbenchError} from '../app/server/src/p2-006-workbench-query.mjs';
@@ -231,3 +235,55 @@ test('a real verified selection is rechecked by server authority and produces on
     // physical Outbox/Delivery conservation and rollback are later explicit slices.
   },{workbenchManualReportsEnabled:true,workbenchReporterCandidatesEnabled:true,manualReporterDirectory:directory,workbenchDraftRecoveryEnabled:true});
 });
+
+test('MRD-11/27 authorized phonetic group, corrected callback and original OAuth owner survive a real Worker refresh',
+ {timeout:240000},()=>withT43Fixture(async f=>{
+  const client=f.staff[0],directory=f.directory;
+  assert.ok(client&&directory);
+  const caps=await get(client,'/api/workbench/reports/capabilities');
+  assert.equal(caps.reporter_directory_admission_enabled,true);
+  const selection=await chooseReporter(client);
+  assert.equal(selection.page.groups.length,2);
+  assert.ok(selection.page.groups.every(group=>group.people[0]?.sex==='FEMALE'));
+  assert.doesNotMatch(JSON.stringify(selection.page),/t43-open|138000|synthetic-A|employee|phone/u);
+  assert.equal(selection.member.phone,'13800000011');
+  assert.equal(selection.member.message_reachability,'REACHABLE');
+  assert.equal(directory.state.treeCalls,1);assert.equal(directory.state.detailCalls,1);
+  directory.state.clinic='门诊办公室';
+  await directory.publish();
+  const path='/api/workbench/reports',command={
+    schema_version:2,client_command_id:randomUUID(),source:'PHONE',description:'合成门诊电话打印机打印不了。',
+    location:{text:'值班室',unknown:false},
+    reporter:{...selection.reporter,department:'本次借调科室',contact:'8002',contact_edited:true},
+  };
+  const response=await client.post(path,command);
+  assert.equal(response.status,202,response.raw);
+  const original=await f.intake(string(response.body.intake_id));assert.ok(original.ticketId);
+  assert.equal(directory.state.treeCalls,2);
+  assert.equal(directory.state.detailCalls,2,'fresh verification at admission');
+  assert.equal((await client.post(path,command)).status,200);
+  const receipt=await client.get(path+'/commands/'+command.client_command_id);
+  assert.equal(receipt.status,200,receipt.raw);
+  assert.doesNotMatch(response.raw+receipt.raw,/138000|8002|selection_ref|person_ref|synthetic-A|t43-open-A|FEMALE/u);
+  const expectedOwner=createHmac('sha256',entryKey).update(JSON.stringify(['member',entryConfig.corpId,entryConfig.agentId,'synthetic-A'])).digest('hex');
+  const result=await f.pool.query(`SELECT i.manual_actor_principal_id::text AS actor,i.manual_report_snapshot->>'source' AS source,
+      j.reporter_identity_hash AS owner,c.directory_department,c.report_department,c.contact,c.contact_source,
+      p.reporter_sex,p.sex_source,(i.manual_report_snapshot::text LIKE '%8002%') AS contact_in_public
+    FROM intake.service_intake i JOIN intake.contact_journey j ON j.origin_intake_id=i.id
+    JOIN workbench_reporter.manual_report_contact c ON c.intake_id=i.id
+    JOIN intake.ticket_reporter_profile p ON p.source_intake_id=i.id AND p.ticket_id=j.linked_ticket_id
+    WHERE i.source_provider='STAFF_MANUAL_REPORT' AND i.source_channel='MANUAL'`);
+  assert.deepEqual(result.rows,[{actor:f.principals[0],source:'PHONE',owner:expectedOwner,directory_department:'心内科',
+    report_department:'本次借调科室',contact:'8002',contact_source:'MANUAL',reporter_sex:'FEMALE',sex_source:'REPORT_SNAPSHOT',contact_in_public:false}]);
+  assert.equal(directory.people[0]?.phone,'13800000011');
+  assert.equal(f.senderCalls.length,0);assert.equal(f.directoryCalls(),0);
+  directory.state.failed=true;
+  await assert.rejects(directory.publish(),/REPORTER_DIRECTORY_SYNC_FAILED/u);
+  const older=await client.post('/api/workbench/reporter-directory/suggestions',{q:'张m'});
+  assert.equal(older.status,200,older.raw);assert.equal(older.body.stale,true);assert.ok(older.body.last_success_at);
+  directory.state.failed=false;
+  await directory.publish();
+  const latest=await client.post('/api/workbench/reporter-directory/suggestions',{q:'张m'});
+  assert.equal(latest.status,200,latest.raw);assert.equal(latest.body.stale,undefined);
+  assert.deepEqual(latest.body.groups,older.body.groups);
+ },{reporterDirectory:true}));
