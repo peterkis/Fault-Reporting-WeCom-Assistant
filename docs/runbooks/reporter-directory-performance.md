@@ -1,6 +1,6 @@
 # 新报修通讯录本地测量
 
-[验收条件](../../plans/manual-report-directory/tickets/37.md) · [输入与选人](../api/workbench/reporter-suggestions.md) · [测试入口](../../tests/helpers/manual-directory-capacity.mts)
+[验收条件](../../plans/manual-report-directory/tickets/37.md) · [三档本地结果](../research/manual-report-directory-performance.md) · [输入与选人](../api/workbench/reporter-suggestions.md) · [测试入口](../../tests/helpers/manual-directory-capacity.mts)
 
 ## 准备
 

@@ -1,6 +1,6 @@
 # 新报修通讯录检索性能与容量
 
-2026 年 12 月 30 日 · [#355](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/issues/355) · 本机合成测量
+2026 年 12 月 30 日 · [#355](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/issues/355) · 本机合成测量 · [跨渠道试点验收](manual-report-directory-pilot.md)
 
 ## 结论
 
