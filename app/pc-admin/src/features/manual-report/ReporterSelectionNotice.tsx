@@ -1,5 +1,6 @@
 import {Button} from '../../design/components/Button/Button';
 import {GenderIcon} from '../../design/components/GenderIcon/GenderIcon';
+import {InlineAlert} from '../../design/components/InlineAlert/InlineAlert';
 import type {useReporterSelection} from './use-reporter-selection';
 
 interface Props {
@@ -20,14 +21,16 @@ export function ReporterSelectionNotice({reporter,disabled,restored,admissionRea
       :verified.phone_status==='AVAILABLE'?'已核实企微身份。':'已核实企微身份，请填写本次联系电话。'
     :restored?'先前选择需要重新核实，请重选或改为手填。'
     :'输入姓名、拼音或首字母，按科室选择报修人。';
-  return <div className="manual-report-audience">
-    {verified?<time data-reporter-verification-time title={'核实时间 '+verified.verified_at}>上次核实 {verified.verified_at.slice(5,16)}</time>:null}
-    <p role="status" data-picked-reporter={pick?'true':undefined} data-reporter-state={manual?'manual':status}>
-      {pick?<><span className="manual-picked-name">{pick.name}<GenderIcon gender={verified?verified.sex:problem?null:pick.sex}/></span> · {pick.department}　</>:null}{hint}
-    </p>
+  const actions=<span className="manual-reporter-actions">
     {problem?<Button type="button" size="sm" tone="ghost" isDisabled={disabled} data-action="reselect-manual-reporter"
       onPress={reporter.reselect}>重选</Button>:null}
     <Button type="button" size="sm" tone="ghost" data-action={manual?'manual-reporter-directory':'manual-reporter-fallback'}
       isDisabled={disabled} onPress={reporter.changeMode}>{manual?'从通讯录选择':'改为手填'}</Button>
-  </div>;
+  </span>;
+  return <InlineAlert tone={problem?'warning':'neutral'} className="manual-report-audience" action={actions}>
+    <span data-picked-reporter={pick?'true':undefined} data-reporter-state={manual?'manual':status}>
+      {pick?<><span className="manual-picked-name">{pick.name}<GenderIcon gender={verified?verified.sex:problem?null:pick.sex}/></span> · {pick.department}　</>:null}{hint}
+      {verified?<time data-reporter-verification-time title={'核实时间 '+verified.verified_at}>上次核实 {verified.verified_at.slice(5,16)}</time>:null}
+    </span>
+  </InlineAlert>;
 }

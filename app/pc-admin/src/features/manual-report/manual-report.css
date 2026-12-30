@@ -80,6 +80,10 @@ html:has(.manual-report-page) {scrollbar-gutter:stable;}
   min-height:calc(var(--control-h-sm) + 2 * var(--space-1-5));padding:var(--space-1-5) var(--space-3);
 }
 .manual-report-audience p {min-width:0;margin:0;flex:1;}
+.manual-report-audience.ds-inline-alert>svg {flex:none;margin-top:0;}
+.manual-report-audience.ds-inline-alert>div:first-of-type {flex:1;}
+.manual-reporter-actions {display:flex;gap:var(--space-1);align-items:center;flex-wrap:wrap;justify-content:flex-end;}
+.manual-report-audience time {display:inline-block;margin-inline-start:var(--space-2);color:var(--text-secondary);font-size:var(--fs-xs);}
 .manual-picked-name {display:inline-flex;align-items:center;gap:var(--space-1);vertical-align:middle;max-width:100%;}
 .manual-report-audience .ds-button.button[data-tone=ghost] {color:var(--tone-brand-fg);padding-inline:var(--space-1-5);}
 .manual-report-save-status {display:flex;flex-wrap:wrap;align-items:center;min-width:0;flex:1 1 122px;row-gap:var(--space-1);}

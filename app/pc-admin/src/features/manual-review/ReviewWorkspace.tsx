@@ -52,7 +52,9 @@ function Evidence({view,principal,item}:{view:ReviewView;principal:Principal;ite
       </dl>
       <p>代录人：{contact?.actor_display_name??(report.actor_principal_id===principal.principal_id?principal.display_name:'其他工作人员')}</p>
     </section>:null}
-    {!report&&gender&&item.reporter_name?<p>报修人：{item.reporter_name}{gender}</p>:null}
+    {!report&&gender&&item.reporter_name?<dl>
+      <div><dt>报修人</dt><dd>{item.reporter_name}{gender}</dd></div>
+    </dl>:null}
     {!['UNKNOWN','NONE','LOW'].includes(e.risk)?<p role="alert">报修内容有风险提示。请先核实，再处理。</p>:null}
     <section data-review-original aria-label="原判断"><WorkbenchDisclosure title={<>查看系统核对提示</>}><p>{e.missing.length?'信息尚不完整。请核对原始报修内容。':'请人工核对原始报修内容。系统建议不能代替您的判断。'}</p>{e.missing.some(field=>fields[field])?<p>需要核对：{e.missing.flatMap(field=>fields[field]?[fields[field]]:[]).join('、')}。</p>:null}{e.conflicts.length?<p>部分信息不一致。请联系报修人核实。</p>:null}</WorkbenchDisclosure></section>
     {view.materials.length||view.material_basis.stale||view.materials_truncated?<section data-review-materials aria-label="当前来源材料"><h4>本次报修内容</h4>
