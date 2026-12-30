@@ -22,6 +22,7 @@ test('local levels keep focused coverage and leave the PR union unchanged',()=>{
   assert.deepEqual(direct.selection.entries.map(e=>e.path),['tests/wbint-t18-reporter-candidates.integration.test.mts']);
   assert.ok(batch.selection.entries.some(e=>e.path==='tests/t18-candidate-proof-resources.test.mts'));
   assert.ok(batch.selection.entries.some(e=>e.path==='tests/human-workbench-process.browser.test.mts'));
+  assert.ok(batch.selection.entries.some(e=>e.path==='tests/human-workbench-directory.browser.test.mts'));
   assert.equal(batch.requirements.windows,false);
   assert.equal(batch.blocked,null);
   assert.deepEqual(pr,before);
