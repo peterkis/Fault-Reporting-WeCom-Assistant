@@ -1,3 +1,4 @@
+import {candidate} from './manual-reporter-identity.mjs';
 import type {PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {TicketStatus} from './p1-005-pilot-ticket-core.mjs';
 import type {EnabledWeComOAuth,SessionToken} from './p2-g2-wecom-web-oauth.mjs';
@@ -13,6 +14,7 @@ import {retainedManualSource,type ManualSourceContact} from './workbench-app-not
 import {textHashP2016} from './p2-016-domain-contracts.mjs';
 
 interface Options {
+  pool?:PostgresTransaction;
   config:unknown;
   myReportsEnabled?:boolean;
   oauth:EnabledWeComOAuth;
@@ -40,7 +42,7 @@ type ManualRow={
 // after a card is issued. A revoked public reference denies BOTH locators.
 const locator=`left(encode(sha256(convert_to('manual-member/1/' || j.reporter_identity_hash || '/' ||
   j.id::text || '/' || t.id::text,'UTF8')),'hex'),32)`;
-function statement(contact:boolean,lock:boolean){
+function statement(contact:boolean,lock:boolean,dynamic:boolean){
   return `SELECT f.proof,i.manual_actor_principal_id::text AS actor,j.reporter_identity_hash AS reporter_hash,
        j.id::text AS journey_id,LEAST(i.retention_until_epoch_ms,j.retention_until_epoch_ms)::text AS retention_epoch,
        ${contact?`CASE WHEN c.intake_id IS NULL THEN NULL ELSE jsonb_build_object(
@@ -61,6 +63,9 @@ function statement(contact:boolean,lock:boolean){
     CROSS JOIN LATERAL (SELECT i.manual_reporter_verification AS proof) f
     ${contact?`LEFT JOIN workbench_reporter.manual_report_contact c ON c.intake_id=i.id AND c.owner_hash=$1
         AND c.source_scope=$14 AND c.application_member_id=$15
+        ${dynamic?`AND EXISTS(SELECT FROM reporter_private.manual_identity a JOIN reporter_private.identity_candidate d
+          ON d.person=a.person AND d.generation=a.generation AND d.source_scope=c.source_scope AND d.owner_hash=c.owner_hash
+          WHERE a.intake_id=c.intake_id AND d.person=$17 AND d.generation=$19)`:''}
         AND EXISTS (SELECT 1 FROM directory.member_current m JOIN directory.current_snapshot s USING(source_scope,snapshot_version)
           WHERE m.source_scope=c.source_scope AND m.snapshot_version=$16 AND m.provider_user_id=$17
             AND m.employee_id=$18 AND m.account_status IN ('ACTIVE','UNKNOWN')
@@ -95,7 +100,7 @@ export type ManualMemberReader=NonNullable<Awaited<ReturnType<ManualMemberAccess
 /** The same original-member check protects a new list, an old card and the
  * action-specific authorization gates. No staff permission or delivery grant
  * is reused. The only possible provider call must precede any transaction. */
-export function createManualMemberAccess({config,identityMapping,reporterHmacSecret,
+export function createManualMemberAccess({pool,config,identityMapping,reporterHmacSecret,
   oauth,reporterSuggestions:settings,appNotifications,myReportsEnabled=false}:Options){
   const profile=validateYxxEntryConfig(config);
   const channel=appNotifications?.authority.channelAccountId??settings?.selection?.notifications.authority.channelAccountId;
@@ -120,12 +125,16 @@ export function createManualMemberAccess({config,identityMapping,reporterHmacSec
     const owner=applicationMemberBinding(secret,entry,openId,legacy);
     const cardBinding=textHashP2016(JSON.stringify(['WECOM_APP',channel,entry.corpId,entry.agentId,owner,legacy??openId]));
     let current:ReturnType<NonNullable<typeof directory>['retained']>=null;
-    try{current=directory?.retained(openId)??null;}catch{ /* No current v2 proof. Keep independently authorized Web and Bot results. */ }
+    try{
+      const live=selection?.identityFile&&settings&&pool?
+        await candidate(pool,settings.scope,{owner},selection.identityFile,entry,secret):null;
+      current=directory?.retained(openId,live??undefined)??null;
+    }catch{ /* No current v2 proof. Keep independently authorized Web and Bot results. */ }
     if(current&&current.legacy!==legacy)current=null;
     const started=Date.now();
-    if(current&&selection&&!memberChecked){
+    if(current&&selection&&(!memberChecked||current.generation)){
       const verified=await selection.verifyMember(openId).catch(()=>failYxx('UNAVAILABLE'));
-      if(!verified||verified.openUserId!==openId||!/^\d{13}$/u.test(verified.checkedEpochMs)
+      if(!verified||verified.openUserId!==openId||current.generation&&verified.displayName!==current.name||!/^\d{13}$/u.test(verified.checkedEpochMs)
         ||Number(verified.checkedEpochMs)<started||Number(verified.checkedEpochMs)>Date.now())current=null;
     }
     function check(){
@@ -168,7 +177,8 @@ export function createManualMemberAccess({config,identityMapping,reporterHmacSec
           cursor?.kind_rank??null,cursor?.immutable_id??null,page?.filters?.search??null,
           page?.filters?.status??null,Boolean(legacy),limit,mapping.configHash,entry.proofKind];
         if(contact&&current&&settings)values.push(settings.scope,openId,current.version,current.person,current.employee);
-        const result=await tx.query<ManualRow>(statement(contact,lock),values);
+        if(contact&&current?.generation)values.push(current.generation);
+        const result=await tx.query<ManualRow>(statement(contact,lock,Boolean(current?.generation)),values);
         check();
         accepted.push(...result.rows.filter(eligible));
         const last=result.rows.at(-1);

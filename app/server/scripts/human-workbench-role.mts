@@ -1,3 +1,4 @@
+import {requireIdentityDirectory} from '../src/manual-reporter-identity.mjs';
 import {createWorkbenchActorAvatarWorker,actorAvatarSchemaReady} from '../src/workbench-actor-avatars.mjs';
 import {mediaConversionDiagnosticsReady,mediaEmployeeReadSchemaReady} from '../src/yxx-h5-media.mjs';
 import {h5ImageCompressionAvailable} from '../src/yxx-h5-media-transcode.mjs';
@@ -93,6 +94,7 @@ export async function main(argv=process.argv.slice(2),boundaries:WorkbenchExtern
   const mapping=['VERIFIED_DELEGATED_MAPPING','VERIFIED_APP_OPENID'].includes(s.memberEntry.identityMode)?await createYxxDelegatedIdentityMapping({config:s.memberEntry,accessTokenProvider:tokenProvider,fetchImpl}):null;
   const reporterDirectoryScope=s.reporterDirectory?reporterScope(s.reporterDirectory,s.memberEntry.corpId,s.memberEntry.agentId,s.memberEntry.validationProfile):null;
   const selection=s.reporterDirectory?.selection&&mapping&&appNotifications?{
+    ...(s.reporterDirectory.directoryIdentityEnabled&&s.reporterDirectory.contactCacheKeyFile?{identityFile:s.reporterDirectory.contactCacheKeyFile}:{}),
     settings:s.reporterDirectory.selection,entry:s.memberEntry,mapping,verifyMember:applicationMemberVerifier,
     notifications:appNotifications,reporterSecret:reporterHmacSecret,detailKey:()=>process.env.THIRD_STAFF_SELECTION_KEY,fetchImpl,
   }:null;
@@ -100,6 +102,7 @@ export async function main(argv=process.argv.slice(2),boundaries:WorkbenchExtern
    authenticationFactory:async({pool,publicOrigin})=>{
     if(s.reporterDirectory?.manualSyncEnabled)await requireReporterSyncSchema(pool);
     if(s.reporterDirectory?.pinyinEnabled)await requireReporterSearch(pool);
+    if(s.reporterDirectory?.directoryIdentityEnabled)await requireIdentityDirectory(pool);
     if(s.reporterDirectory?.contactCacheKeyFile){contactKey(s.reporterDirectory.contactCacheKeyFile);await requireReporterContacts(pool);}
     const staff=s.staffRoot?createStaffAccess(pool,staffScope(s.staffRoot,s.memberEntry.corpId,s.memberEntry.agentId),applicationMemberVerifier,tokenProvider,fetchImpl):null;
     const auth=createWeComWorkbenchAuthentication({pool,publicOrigin,reporterDirectoryScope,
@@ -187,6 +190,7 @@ function runHumanWorkbenchWorker(s:WorkerRoleSettings,identityHmacKey:string,rep
   requireWorkbenchSchemas(await workbenchReleaseSchemaChecks(pool),'HUMAN_WORKBENCH');
   requireWorkbenchSchemas({skip_locked_claims_schema:await claimIndexesSchemaReady(pool)},'HUMAN_WORKBENCH');
   const d=s.reporterDirectory;
+  if(d?.directoryIdentityEnabled)await requireIdentityDirectory(pool);
   if(d?.contactCacheKeyFile){contactKey(d.contactCacheKeyFile);await requireReporterContacts(pool);}
   if(d?.pinyinEnabled)await initializeReporterSearch(pool,reporterScope(d,d.corpId,d.agentId,d.validationProfile));
  },extensionFactory:({pool})=>{
@@ -197,7 +201,7 @@ function runHumanWorkbenchWorker(s:WorkerRoleSettings,identityHmacKey:string,rep
   const contacts=localDirectory?.contactCacheKeyFile&&s.reporterSex?createContactWorker(pool,
     reporterScope(localDirectory,localDirectory.corpId,localDirectory.agentId,localDirectory.validationProfile),
     localDirectory.contactCacheKeyFile,s.reporterSex.dictionary,fetchImpl):null;
-  const reporters=s.reporterDirectory?createReporterDirectorySync(pool,s.reporterDirectory,fetchImpl):null;
+  const reporters=s.reporterDirectory?createReporterDirectorySync(pool,s.reporterDirectory,fetchImpl,reporterHmacSecret):null;
   const staff=s.staffRoot&&s.reporterProfiles?createStaffSync(pool,staffScope(s.staffRoot,s.reporterProfiles.corpId,s.reporterProfiles.agentId),s.staffRoot,fetchImpl):null;
   const avatars=s.actorAvatars?.rootRef?createWorkbenchActorAvatarWorker({pool,keyProvider:()=>process.env.THIRD_STAFF_INFO_SYNC_KEY??'',rootRef:s.actorAvatars?.rootRef,fetchImpl,enabled:true}):null;
   const notifications=createP2016TicketNotificationProjector({mvpPolicy:true,enabled:true,cardEnabled:true,reporterAccess:access(pool),explicitReferenceEnabled:true,roundNotificationBotId:s.botId,...(s.closureNotificationUndoWindowMs!==undefined?{closureNotificationUndoWindowMs:s.closureNotificationUndoWindowMs}:{})});

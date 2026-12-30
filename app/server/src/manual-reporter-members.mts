@@ -13,6 +13,7 @@ import {employeeNamespace,reporterEmployeeResolver} from './workbench-reporter-p
 import {normalizeReporterSex} from './reporter-directory-fields.mjs';
 
 export interface ReporterSelectionRuntime {
+  identityFile?:string;
   settings:ReporterSelectionSettings;
   entry:MemberEntry;
   mapping:Awaited<ReturnType<typeof createYxxDelegatedIdentityMapping>>;
@@ -39,8 +40,8 @@ function identifier(value:unknown):value is string{
 
 // The approved directory-to-member correspondence is a separate authority.
 // No name search, department, employee number or notification address creates it.
-// Only the controlled, atomically replaced index is cached. Never cache a live
-// member verdict, a phone number, a detail response or a selection.
+// The controlled file authorizes the mode. A directory candidate still requires
+// live member verification. No positive verdict is reused across selections.
 export function createReporterMembers(scope:string,runtime:ReporterSelectionRuntime){
   const {settings,entry,mapping,verifyMember,reporterSecret}=runtime;
   const notifications=normalizeAppNotificationOptions(runtime.notifications);
@@ -53,6 +54,11 @@ export function createReporterMembers(scope:string,runtime:ReporterSelectionRunt
     ||target.mappingProofRef!==entry.proofRef||target.proofKind!==entry.proofKind||target.validationProfile!==entry.validationProfile)return unavailable();
   const file=settings.bindingsFile;
   let cached:Links|undefined;
+  const retry=new Map<string,number>();
+  function backoff(owner:string,delay:number){
+    if(retry.size>=512)retry.delete(retry.keys().next().value??'');
+    retry.set(owner,Date.now()+delay);
+  }
   function stamp(){
     const s=statSync(file,{bigint:true});
     if(!s.isFile()||s.size>4194304n)return unavailable();
@@ -91,10 +97,15 @@ export function createReporterMembers(scope:string,runtime:ReporterSelectionRunt
     return cached;
   }
 
-  function selected(row:SelectedRow,version:string){
+  function selected(row:SelectedRow,version:string,native?:string){
+
     const approved=links();
-    if(approved.version!==version)return conflict();
-    const binding=approved.bindings.get(row.person);
+    // Automatic admission requires an explicitly approved native-only policy.
+    // Never allow directory data to override a static approval or revocation.
+    if(runtime.identityFile&&(entry.identityMode!=='VERIFIED_APP_OPENID'||approved.bindings.size))return unavailable();
+    if(!runtime.identityFile&&approved.version!==version)return conflict();
+    if(native&&(!runtime.identityFile||mapping.resolveOpenUserId(native)!==null))return conflict();
+    const binding=native?{employee:row.employee,openId:native,legacy:null,active:true}:approved.bindings.get(row.person);
     if(binding&&binding.employee!==row.employee)return conflict();
     const current=()=>{
       if(links()!==approved)failP2016('FORBIDDEN',403);
@@ -106,7 +117,8 @@ export function createReporterMembers(scope:string,runtime:ReporterSelectionRunt
       sourceAppScope:entry.agentId,proofRef:authority.mappingProofRef};
     async function reachability(){
       const result=await inspectAppTarget({source_kind:'VERIFIED_MANUAL_REPORT',scope:member,
-        binding_proof_ref:member.proofRef},approved.expires,notifications);
+        binding_proof_ref:member.proofRef,...(native?{manualDirectory:{scope,openId:native}}:{})},approved.expires,notifications);
+      if(native&&(!result||!result.target))return 'UNREACHABLE' as const;
       if(!result)return unavailable();
       if(result.target){
         if(result.target.target_id!==(legacy??openId))return conflict();
@@ -119,9 +131,17 @@ export function createReporterMembers(scope:string,runtime:ReporterSelectionRunt
     }
     async function verify(signal:AbortSignal){
       const from=Date.now();
-      const verified=await verifyMember(openId,signal);
+      if(native&&(retry.get(owner)??0)>from)return null;
+      const verified=await verifyMember(openId,signal).catch(error=>{
+        if(native&&!signal.aborted)backoff(owner,10_000);
+        throw error;
+      });
       signal.throwIfAborted();current();
-      if(!verified)return null;
+      if(!verified){
+        if(native)backoff(owner,60_000);
+        return null;
+      }
+      if(native)retry.delete(owner);
       if(verified.openUserId!==openId||verified.displayName!==row.name)return conflict();
       if(!/^\d{13}$/u.test(verified.checkedEpochMs)||Number(verified.checkedEpochMs)<from
         ||Number(verified.checkedEpochMs)>Date.now())return unavailable();
@@ -133,12 +153,17 @@ export function createReporterMembers(scope:string,runtime:ReporterSelectionRunt
   // Member reads start with OAuth, never a staff search grant or an address
   // supplied by the browser. Keep the operator's historical person proof for
   // comparison, even after a department or a phone number changes.
-  function retained(openId:string){
+  function retained(openId:string,dynamic?:{person:string;employee:string;version:string;openId:string;generation:string;name:string}){
+    if(runtime.identityFile){
+      const approved=links();
+      if(!dynamic||dynamic.openId!==openId||entry.identityMode!=='VERIFIED_APP_OPENID'||approved.bindings.size||mapping.resolveOpenUserId(openId)!==null)return null;
+      return {...dynamic,legacy:null,current:()=>links()===approved};
+    }
     const approved=links(),person=approved.byOpenId.get(openId);
     if(!person)return null;
     const row=approved.bindings.get(person);
     if(!row?.active)return null;
-    return {person,employee:row.employee,legacy:row.legacy,version:approved.version,
+    return {person,employee:row.employee,legacy:row.legacy,version:approved.version,generation:null,name:null,
       current:()=>links()===approved};
   }
   return Object.assign(selected,{retained});

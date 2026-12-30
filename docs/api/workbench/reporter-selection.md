@@ -2,6 +2,14 @@
 
 [MRD-10](../../../plans/manual-report-directory/tickets/10.md) · [候选页](reporter-suggestions.md) · [映射依据](../../../plans/manual-report-directory/identity-coverage.md) · [请求和响应类型](../../../contracts/workbench_reporter_candidates_contracts.d.ts)
 
+## 目录身份自动核实
+
+[ADR-0073](../../../adr/0073_native_workbench_identity.md) 为原生应用增加显式开启的目录模式。开关 `workbenchReporterDirectory.directoryIdentityEnabled` 默认关闭。只有已启用本地联系资料、核实代录及 092 结构才可使用。该模式仍校验 `selection.bindingsFile` 的来源、配置摘要、用途、证明及有效期，要求 `bindings` 为空。不得混合使用原静态成员清单。动态人员关系以当前 PostgreSQL 目录和 092 的连续有效记录为准，文件中的初始快照版本不用于认定当前成员。
+
+同步时在受限表存放候选。候选的来源标识不进入通用目录、搜索结果或浏览器。应用只在明确选中及实际业务核实时查当前成员，不因搜索、翻页或高亮批量查询。应用确认无法核实时，当前进程至多暂缓一分钟后再查，临时错误暂缓十秒，最多记录 512 个失败摘要。成功结果不免除后续受理、本人读取或发送时的成员核验。
+
+电话回填和性别获取单独进行。已核实且消息可达时显示可自动通知，已核实但没有有效通知授权时提示人工联系。无匹配、标识重复或无法核实时维持普通代录，已提交工单不会被事后自动认领。旧文件模式仍按下文的快照和静态映射核对。
+
 ## 独立回填
 
 [ADR-0072](../../../adr/0072_manual_contact_and_identity.md) 对应的 `reporter_directory_contact_enabled` 为真时，普通代录与本人处理的明确选人同时触发本地回填和独立的企微核验。改选或离开会取消旧请求。电话未取到时可以手填。未关联时沿原未核实合同受理，不授予本人读权，不投递消息，已提交的意图不受迟到结果影响。未开启本地联系资料时继续使用下面的原模式。

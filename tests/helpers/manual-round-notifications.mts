@@ -50,7 +50,7 @@ function observeCommit(pool:PostgresPool,after:()=>Promise<void>){
 // human-v1. Only the token, conversion, member and outbound HTTP are synthetic.
 function fixture(pool:PostgresPool,selection:ReporterSelectionRuntime,openId:string,delegatedId:string|null){
  const {entry,reporterSecret,notifications}=selection;
- const notificationBindingsFile=join(dirname(selection.settings.bindingsFile),'round-grants.json');
+ const notificationBindingsFile=join(dirname(selection.settings.bindingsFile),selection.identityFile?'targets.json':'round-grants.json');
  const app=createWorkbenchNotificationOptions({memberEntry:entry,notificationBindingsFile,
    appChannelAccountId:notifications.authority.channelAccountId},reporterSecret);
  const reporterAccess=createP2016ReporterAccess({pool,enabled:true,hmacSecret:reporterSecret});
@@ -238,4 +238,36 @@ export async function checkDirectRounds(){
    }
    assert.equal(calls.bodies.length,1);assert.equal(calls.checks,5);assert.equal(calls.conversions,0);
  },{ticketSelfHandlingEnabled:true});
+}
+
+export async function checkAutomaticRounds(){
+ await withT43Fixture(async f=>{
+   const admin=f.staff[0],directory=f.directory,selection=directory?.options.selection;
+   assert.ok(admin&&directory&&selection);
+   const {calls,state,project,deliver,card}=fixture(f.pool,selection,'t43-open-A',null);
+   await directory.authorize();
+   const create=async()=>{
+     const {reporter}=await chooseReporter(admin);
+     const result=await admin.post('/api/workbench/reports',{schema_version:2,client_command_id:randomUUID(),source:'PHONE',
+       description:'打印机无法打印，MRD_PRIVATE',location:{unknown:true,text:null},reporter});
+     assert.equal(result.status,202);
+     const id=text(object(result.body.ticket).id);
+     await action(admin,id,'take-and-start',{resolver_team_id:'PILOT_IT'});
+     await project();
+     const [first]=await notices(f.pool,id);assert.ok(first);
+     return {id,first};
+   };
+   const {id,first}=await create();
+   await deliver(first.id);assert.equal((await notices(f.pool,id))[0]?.status,'SENT');
+   await complete(admin,await get(admin,'/api/tickets/'+id),'MRD_PRIVATE');
+   await project();const done=(await notices(f.pool,id))[1];assert.ok(done);
+   await deliver(done.id);assert.equal((await notices(f.pool,id))[1]?.status,'SENT');
+   assert.equal(card(0),card(1));
+   const blocked=await create();
+   state.duringCheck=async()=>{await directory.authorize([],String(Date.now()-10));};
+   await deliver(blocked.first.id);
+   assert.notEqual((await notices(f.pool,blocked.id))[0]?.status,'SENT');
+   assert.equal(calls.bodies.length,2);assert.equal(calls.conversions,0);assert.equal(calls.invalid,0);
+   assert.equal(calls.checks,3);
+ },{reporterDirectory:true,syntheticDelivery:true,appOnly:true,manualMemberH5:true,localContacts:'automatic'});
 }

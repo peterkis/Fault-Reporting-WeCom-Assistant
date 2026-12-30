@@ -16,6 +16,10 @@ const conflict=():never=>failP2016('VERSION_CONFLICT',409);
 const allowedEmployee=(s:string)=>/^[a-zA-Z0-9_.@-]{1,64}$/u.test(s)&&s!=='@all';
 const prefix='WORKBENCH_PREAUTH:';
 const method='ADMIN_SELECTED';
+const loginMethod='WORKBENCH_OAUTH';
+const loginPrefix='WORKBENCH_LOGIN:';
+const bindingKey=(scope:string,id:string,provider:string,employee:string,open:string,name:string)=>
+  digest([loginMethod,scope,id,provider,employee,open,name]);
 const canWork=(p:Principal)=>p.active&&(p.handler||p.protected);
 
 async function roster(tx:PostgresTransaction,scope:string){
@@ -26,7 +30,8 @@ async function roster(tx:PostgresTransaction,scope:string){
     FROM directory.department_current WHERE source_scope=$1 ORDER BY depth,name,provider_department_id`,[scope])).rows;
   const people=(await tx.query<Person>(`SELECT m.employee_id AS employee,COALESCE(m.nickname,'') AS name,
     m.provider_user_id AS provider,m.provider_wecom_id AS open,array_agg(x.provider_department_id ORDER BY x.provider_department_id) AS departments,
-    count(*) OVER (PARTITION BY lower(m.employee_id))>1 AS ambiguous
+    (count(*) OVER (PARTITION BY lower(m.employee_id))>1 OR
+      m.provider_wecom_id IS NOT NULL AND count(*) OVER (PARTITION BY m.provider_wecom_id)>1 OR m.account_status='INACTIVE') AS ambiguous
     FROM directory.member_current m JOIN directory.membership_current x USING(source_scope,provider_user_id)
     WHERE m.source_scope=$1 GROUP BY m.source_scope,m.provider_user_id ORDER BY m.nickname,m.employee_id,m.provider_user_id`,[scope])).rows;
   const teams=(await tx.query<Team>('SELECT team_id AS id,display_name AS name FROM pilot_ticket.resolver_team WHERE is_active ORDER BY team_id')).rows;
@@ -47,7 +52,11 @@ async function roster(tx:PostgresTransaction,scope:string){
   for(const row of people){
     const id=row.employee.toLowerCase(),previous=entries.get(id);
     if(previous){previous.departments=[...new Set([...previous.departments,...row.departments])];continue;}
-    const key=digest([scope,row.provider,row.employee,row.name]);
+    const identity=[scope,row.provider,row.employee,row.name];
+    const pinned=digest([...identity,row.open]);
+    // Pre-existing grants pinned the provider, employee and name only.
+    const legacy=digest(identity);
+    const key=byKey.has(legacy)?legacy:pinned;
     const namespace=byKey.get(key);
     const matches=accounts.get(id)??[];
     const principal=matches[0]??null;
@@ -139,6 +148,7 @@ export function createStaffAccess(pool:PostgresPool,scope:string,verify:Applicat
               AND status NOT IN ('COMPLETED','DISMISSED') LIMIT 1`,[p.id,team])).rowCount)failP2016('ASSIGNMENT_STATE_CONFLICT',409);
             await tx.query("DELETE FROM pilot_ticket.pilot_team_member WHERE principal_id=$1 AND ($2='' OR team_id=$2)",[p.id,team]);
             if(action==='revoke'){
+              await tx.query('DELETE FROM directory.identity_binding WHERE source_scope=$1 AND resolution_method=$2 AND source_namespace=$3',[scope,loginMethod,loginPrefix+p.id]);
               await tx.query("DELETE FROM pilot_ticket.pilot_principal_role WHERE principal_id=$1 AND role='HANDLER'",[p.id]);
               await tx.query(`UPDATE pilot_ticket.workbench_auth_session SET state='REVOKED',revoked_epoch_ms=stamp.ms,revoked_at=platform.local_from_epoch_ms(stamp.ms)
                 FROM (SELECT platform.physical_epoch_ms() AS ms) stamp WHERE principal_id=$1 AND state='ACTIVE'`,[p.id]);
@@ -155,6 +165,37 @@ export function createStaffAccess(pool:PostgresPool,scope:string,verify:Applicat
     });
   }
 
+  // The principal continues to carry its hospital employee key. Only a successful
+  // OAuth login can create this separate application-scoped correspondence.
+  // A changed enterprise, application or department root cannot turn a native
+  // principal back into a legacy account. A foreign scope only reserves its ID.
+  async function mappings(){
+    const rows=await pool.query<{id:string;employee:string;provider:string;open:string|null;name:string;key:string;valid:boolean}>(`
+      SELECT p.id::text,p.wecom_user_id AS employee,b.provider_user_id AS provider,
+        m.provider_wecom_id AS open,m.nickname AS name,b.reporter_identity_hash AS key,
+        b.source_scope=$1 AND b.binding_status='ACTIVE' AND m.account_status<>'INACTIVE' AND m.employee_id=p.wecom_user_id
+          AND NOT EXISTS(SELECT FROM directory.member_current x WHERE x.source_scope=m.source_scope
+            AND x.provider_user_id<>m.provider_user_id AND (x.provider_wecom_id=m.provider_wecom_id
+              OR lower(x.employee_id)=lower(m.employee_id))) AS valid
+      FROM directory.identity_binding b JOIN pilot_ticket.pilot_principal p ON b.source_namespace=$3||p.id::text
+      LEFT JOIN directory.member_current m ON m.source_scope=b.source_scope AND m.provider_user_id=b.provider_user_id
+      WHERE b.resolution_method=$2`,[scope,loginMethod,loginPrefix]);
+    const mapped=new Map<string,{open:string;name:string}|null>();
+    for(const row of rows.rows){
+      const ok=!mapped.has(row.id)&&row.valid&&row.open&&applicationMemberId(row.open)&&
+        row.key===bindingKey(scope,row.id,row.provider,row.employee,row.open,row.name);
+      mapped.set(row.id,ok&&row.open?{open:row.open,name:row.name}:null);
+    }
+    return mapped;
+  }
+  async function confirm(id:string,open:string){
+    const entry=(await mappings()).get(id);
+    if(!entry||entry.open!==open)return false;
+    const member=await verify(open,AbortSignal.timeout(10000));
+    const current=(await mappings()).get(id);
+    return member?.openUserId===open&&member.displayName===entry.name&&current?.open===open&&current.name===entry.name;
+  }
+
   // Only a successful OAuth callback can activate an explicit directory binding.
   // Do network work outside the transaction, then recheck every identity and team.
   async function activate(openId:string){
@@ -166,13 +207,12 @@ export function createStaffAccess(pool:PostgresPool,scope:string,verify:Applicat
     const member=await verify(openId,signal);
     if(!member?.displayName||member.openUserId!==openId)return null;
     const matching=candidates.filter(row=>row.name===member.displayName);
-    const found=await convertedMember(matching.map(row=>({employee_id:row.employee,provider_user_id:row.provider,nickname:row.name,provider_wecom_id:row.open,phone:null})),openId,token,fetchImpl,signal);
-    if(!found)return null;
-    const selected=matching.find(m=>m.provider===found.provider_user_id);
+    const direct=matching.find(row=>row.open===openId);
+    const found=direct?null:await convertedMember(matching.filter(row=>!row.open).map(row=>({employee_id:row.employee,provider_user_id:row.provider,nickname:row.name,provider_wecom_id:row.open,phone:null})),openId,token,fetchImpl,signal);
+    const selected=direct??(found&&matching.find(m=>m.provider===found.provider_user_id));
     if(!selected)return null;
     // A conflicting positive directory match must never fall through to another account.
-    const direct=[...before.entries.values()].filter(e=>e.open===openId);
-    if(direct.length&&(direct.length!==1||direct[0]?.provider!==selected.provider))return null;
+    if([...before.entries.values()].some(e=>e.open===openId&&e.provider!==selected.provider))return null;
     const current=await verify(openId,signal);
     if(signal.aborted||current?.openUserId!==openId||current.displayName!==member.displayName)return null;
     return transactionP2016(pool,async tx=>{
@@ -192,12 +232,26 @@ export function createStaffAccess(pool:PostgresPool,scope:string,verify:Applicat
       const invalid=await tx.query(`SELECT 1 FROM pilot_ticket.pilot_team_member WHERE principal_id=$1
         UNION ALL SELECT 1 FROM pilot_ticket.pilot_principal_role WHERE principal_id=$1 AND role<>'REPORTER'`,[p.id]);
       if(invalid.rowCount)failP2016('VERSION_CONFLICT',409);
+      if(direct){
+        if(employee!==row.employee)failP2016('VERSION_CONFLICT',409);
+        await tx.query(`INSERT INTO directory.identity_binding(source_scope,reporter_identity_hash,source_namespace,
+          provider_user_id,resolution_method,bound_snapshot_version)
+          SELECT source_scope,$2,$3,$4,$5,snapshot_version FROM directory.current_snapshot WHERE source_scope=$1`,
+          [scope,bindingKey(scope,p.id,row.provider,employee,openId,row.name),loginPrefix+p.id,row.provider,loginMethod]);
+      }
       await tx.query("INSERT INTO pilot_ticket.pilot_principal_role(principal_id,role) VALUES($1,'HANDLER')",[p.id]);
       await tx.query('INSERT INTO pilot_ticket.pilot_team_member(team_id,principal_id) VALUES($1,$2)',[row.pending,p.id]);
       await tx.query('DELETE FROM directory.identity_binding WHERE source_scope=$1 AND reporter_identity_hash=$2',[scope,row.key]);
       if(signal.aborted)failP2016('PROVIDER_UNAVAILABLE',503);
-      return {id:p.id,employee};
+      return {id:p.id,employee,direct:Boolean(direct)};
     });
   }
-  return {manage,activate};
+  return {manage,activate,mappings,confirm};
+}
+
+export async function reservedStaffAccounts(pool:PostgresTransaction){
+  const rows=await pool.query<{id:string}>(`SELECT p.id::text AS id FROM directory.identity_binding b
+    JOIN pilot_ticket.pilot_principal p ON b.source_namespace=$1||p.id::text WHERE b.resolution_method=$2`,
+    [loginPrefix,loginMethod]);
+  return new Map(rows.rows.map(row=>[row.id,null] as const));
 }

@@ -1,3 +1,5 @@
+import {migrateReporterIdentity} from '../../app/server/scripts/manual-reporter-identity-migrate.mjs';
+import {createWorkbenchNotificationOptions} from '../../app/server/src/human-workbench-configuration.mjs';
 import assert from 'node:assert/strict';
 import {mkdir,mkdtemp,rename,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -66,7 +68,7 @@ export async function chooseReporter(client:HttpClient,q='zm',department='心内
 type Setup={
   pool:PostgresPool;databaseUrl:string;principals:string[];memberConfig:unknown;
   identityMapping:ReporterSelectionRuntime['mapping'];appNotifications:ReporterSelectionRuntime['notifications'];
-  localContacts?:boolean|'verified';directorySize?:3000|4000|4273|undefined;
+  localContacts?:boolean|'verified'|'automatic';directorySize?:3000|4000|4273|undefined;
 };
 
 // Same distribution as the first isolated MRD-08 service measurement. Preserve
@@ -98,12 +100,19 @@ export async function installManualDirectory({pool,databaseUrl,principals,member
     assert.equal((await migrateReporterContacts(migration)).status,'APPLIED');
     assert.equal((await migrateReporterContacts(migration)).status,'NOOP_ALREADY_APPLIED');
   }
+  const automatic=localContacts==='automatic';
+  if(automatic){
+    assert.equal((await migrateReporterIdentity({...migration,mode:'check'})).status,'PENDING');
+    await assert.rejects(migrateReporterIdentity({...migration,expectedDatabase:'wrong_database'}));
+    assert.equal((await migrateReporterIdentity(migration)).status,'APPLIED');
+    assert.equal((await migrateReporterIdentity(migration)).status,'NOOP_ALREADY_APPLIED');
+  }
   const {corpId,agentId,validationProfile}=entry;
   const dictionary={male:'m',female:'f'};
   const dir=await mkdtemp(join(tmpdir(),'t43-approved-'));
   const secretFile=join(dir,'synthetic.key');
   if(localContacts)await writeFile(secretFile,Buffer.alloc(32,37));
-  const settings={...(localContacts?{contactCacheKeyFile:secretFile}:{}),corpId,agentId,validationProfile,rootRef:'t43-approved',
+  const settings={directoryIdentityEnabled:automatic,...(localContacts?{contactCacheKeyFile:secretFile}:{}),corpId,agentId,validationProfile,rootRef:'t43-approved',
     departmentIds:directorySize?Array.from({length:330},(_,i)=>'s'+i):['ward','clinic'],
     candidateSexDictionary:dictionary,pinyinEnabled:true};
   const scope=reporterScope(settings,corpId,agentId,validationProfile);
@@ -145,7 +154,7 @@ export async function installManualDirectory({pool,databaseUrl,principals,member
     await hooks.beforeDetail?.(p.employee);
     return Response.json({result:'TRUE',data:{user_id:p.person,employee_id:p.employee,nickname:p.name,phoneno:p.phone,sex:p.sex}});
   };
-  const worker=createReporterDirectorySync(pool,settings,fetchImpl);
+  const worker=createReporterDirectorySync(pool,settings,fetchImpl,entryKey);
   const contactWorker=localContacts?createContactWorker(pool,scope,secretFile,dictionary,fetchImpl):null;
   let auth:ReturnType<typeof createWeComWorkbenchAuthentication>|undefined;
   const authentication=(publicOrigin:string)=>{
@@ -179,7 +188,7 @@ export async function installManualDirectory({pool,databaseUrl,principals,member
     const snapshotVersion=lastVersion;assert.ok(snapshotVersion);
     await replace(bindingsFile,{schemaVersion:1,scope,snapshotVersion,validUntilEpochMs,
       mappingConfigHash:identityMapping.configHash,mappingProofRef:entry.proofRef,proofKind:entry.proofKind,
-      bindings:people.map(({person,employee,openUserId,memberUserId,active})=>({
+      bindings:automatic?[]:people.map(({person,employee,openUserId,memberUserId,active})=>({
         person,employee,openUserId,memberUserId:entry.identityMode==='VERIFIED_APP_OPENID'?null:memberUserId,employment:active?'ACTIVE':'INACTIVE',bindingState:'VERIFIED'}))});
   };
   const publish=async()=>{
@@ -200,16 +209,23 @@ export async function installManualDirectory({pool,databaseUrl,principals,member
     await mkdir(join(dir,'media'));
     await grant();
     await publish();
+    const notifyFile=join(dir,'targets.json');
+    const authorize=async(deniedOwners:string[]=[],valid=validUntilEpochMs,approvedScope=scope)=>replace(notifyFile+'.directory.json',{
+      schemaVersion:2,manualDirectoryScope:approvedScope,validUntilEpochMs:valid,deniedOwners,
+      mappingConfigHash:identityMapping.configHash,mappingProofRef:entry.proofRef,proofKind:entry.proofKind,
+    });
+    const notifications=automatic?createWorkbenchNotificationOptions({memberEntry:entry,
+      appChannelAccountId:appNotifications.authority.channelAccountId,notificationBindingsFile:notifyFile},entryKey):{...appNotifications,enabled:true};
     const options:SuggestionSettings={...(localContacts?{contactCacheKeyFile:secretFile}:{}),scope,file,secret:'t43-synthetic-lookup-only',pinyinEnabled:true,candidateSexDictionary:dictionary,
-      selection:{entry,reporterSecret:entryKey,fetchImpl,mapping:identityMapping,detailKey:()=> 'synthetic-t43-app',
+      selection:{...(automatic?{identityFile:secretFile}:{}),entry,reporterSecret:entryKey,fetchImpl,mapping:identityMapping,detailKey:()=> 'synthetic-t43-app',
         verifyMember:createApplicationMemberVerifier({accessTokenProvider:async()=> 'synthetic',fetchImpl}),
-        settings:localContacts?{bindingsFile,phoneEnabled:false,admissionEnabled:localContacts==='verified'}:{bindingsFile,phoneEnabled:true,sexDictionary:dictionary,admissionEnabled:true},
-        notifications:{...appNotifications,enabled:true}}};
+        settings:localContacts?{bindingsFile,phoneEnabled:false,admissionEnabled:automatic||localContacts==='verified'}:{bindingsFile,phoneEnabled:true,sexDictionary:dictionary,admissionEnabled:true},
+        notifications}};
     const refreshSex=async()=>{
       const prior=process.env.THIRD_STAFF_INFO_SYNC_KEY;
       try{process.env.THIRD_STAFF_INFO_SYNC_KEY='synthetic-t43-worker';await contactWorker?.runOnce();}
       finally{if(prior===undefined)delete process.env.THIRD_STAFF_INFO_SYNC_KEY;else process.env.THIRD_STAFF_INFO_SYNC_KEY=prior;}
     };
-    return {options,refreshSex,fetchImpl,mediaRoot:join(dir,'media'),people,state,hooks,grant,publish,replaceBindings,authentication,initialize:async()=>{assert.ok(auth);await auth.initialize();},close};
+    return {options,authorize,refreshSex,fetchImpl,mediaRoot:join(dir,'media'),people,state,hooks,grant,publish,replaceBindings,authentication,initialize:async()=>{assert.ok(auth);await auth.initialize();},close};
   }catch(error){await close();throw error;}
 }

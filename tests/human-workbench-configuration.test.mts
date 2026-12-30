@@ -375,6 +375,23 @@ test('reporter sex is an independent opt-in for the Worker with a confirmed fiel
  const config=read(),worker=readWorkbenchWorkerSettings(workbenchRoleEnvironment(config,'WORKER'));
  assert.deepEqual(worker.reporterSex,{...workbenchReporterSex,botEnabled:false});
  assert.equal(worker.reporterPhones,undefined);
+ const directory={rootRef:workbenchReporterSex.rootRef,departmentIds:['ward'],
+   contactCacheKeyFile:join(tmpdir(),'contact.key'),searchGrantsFile:join(tmpdir(),'search.json'),
+   candidateSexDictionary:workbenchReporterSex.dictionary,
+   selection:{bindingsFile:join(tmpdir(),'links.json'),phoneEnabled:false,admissionEnabled:true}};
+ const configure=(extra:object)=>writeFileSync(f.file,JSON.stringify({...settings,workbenchReporterSex,
+   workbenchReporterDirectory:{...directory,...extra}}));
+ configure({});
+ assert.equal(readWorkbenchWorkerSettings(workbenchRoleEnvironment(read(),'WORKER')).reporterDirectory?.directoryIdentityEnabled,undefined);
+ configure({directoryIdentityEnabled:true});
+ const native=read();
+ assert.ok(readWorkbenchRoleSettings('APP',workbenchRoleEnvironment(native,'APP')).reporterDirectory?.directoryIdentityEnabled);
+ assert.ok(readWorkbenchWorkerSettings(workbenchRoleEnvironment(native,'WORKER')).reporterDirectory?.directoryIdentityEnabled);
+ assert.doesNotMatch(JSON.stringify(workbenchRoleEnvironment(native,'GATEWAY')),/directoryIdentityEnabled|contact.key/u);
+ for(const patch of [{directoryIdentityEnabled:1},{directoryIdentityEnabled:true,contactCacheKeyFile:null},
+    {directoryIdentityEnabled:true,selection:{...directory.selection,admissionEnabled:false}}]){
+   configure(patch);assert.throws(read,/workbenchReporterDirectory/u);
+ }
  for(const role of ['APP','GATEWAY'] as const)assert.doesNotMatch(JSON.stringify(workbenchRoleEnvironment(config,role)),/syntheticM|authorized-hospital|synthetic-directory-key/u);
  for(const patch of [{rootRef:''},{botEnabled:1},{sinceEpochMs:'0'},{dictionary:{male:'a',female:'a'}},{dictionary:{male:'a'}}]){
   writeFileSync(f.file,JSON.stringify({...settings,workbenchReporterSex:{...workbenchReporterSex,...patch}}));

@@ -19,7 +19,7 @@ interface ManualBinding {
  readonly mapping_config_hash:string;
  readonly proof_kind:'SYNTHETIC'|'LIVE';
 }
-export interface OriginalAppNotificationSource {manual?:ManualBinding;recipient?:BoundApplicationRecipient;source_kind:'WEB_REQUEST'|'VERIFIED_MANUAL_REPORT';scope:YxxMemberScope;binding_proof_ref:string;request_ref:string|null;journey_id:string;retention_epoch:string}
+export interface OriginalAppNotificationSource {manualDirectory?:{scope:string;openId:string};manual?:ManualBinding;recipient?:BoundApplicationRecipient;source_kind:'WEB_REQUEST'|'VERIFIED_MANUAL_REPORT';scope:YxxMemberScope;binding_proof_ref:string;request_ref:string|null;journey_id:string;retention_epoch:string}
 export interface EligibleOriginalAppTarget {source:OriginalAppNotificationSource;target:{provider:'WECOM_APP';channel_account_id:string;target_type:'PERSON';target_id:string}}
 const text=(value:unknown,maximum:number)=>{if(typeof value!=='string'||!value||value.length>maximum)failP2016('FLAG_INVALID',503);return value;};
 const HASH=/^[a-f0-9]{64}$/u;
@@ -84,7 +84,22 @@ export async function readOriginalAppNotificationSource(tx:PostgresTransaction,i
    WHERE i.id=$1::uuid AND j.id=$2::uuid AND i.manual_reporter_verification=$3::jsonb
      AND LEAST(i.retention_until_epoch_ms,j.retention_until_epoch_ms)>platform.physical_epoch_ms()
      ${lock?'FOR SHARE OF c':''}`,[intakeId,retained.journey_id,retained.proof]);
- return contact.rowCount===1?retainedManualSource({...retained,contact:contact.rows[0]??null}):null;
+ const original=contact.rowCount===1?retainedManualSource({...retained,contact:contact.rows[0]??null}):null;
+ if(!original?.manual||original.manual.identity_mode!=='VERIFIED_APP_OPENID')return original;
+ if(!(await tx.query("SELECT 1 WHERE to_regclass('reporter_private.manual_identity') IS NOT NULL")).rowCount)return original;
+ const scope=contact.rows[0]?.source_scope;
+ if(!scope)return null;
+ const link=(await tx.query<{valid:boolean}>(`SELECT EXISTS(
+   SELECT FROM reporter_private.identity_candidate d JOIN directory.current_snapshot s USING(source_scope)
+   JOIN directory.member_current m ON m.source_scope=d.source_scope AND m.provider_user_id=d.person
+      AND m.employee_id=d.employee AND m.snapshot_version=s.snapshot_version AND m.account_status<>'INACTIVE'
+   WHERE d.source_scope=$2 AND d.owner_hash=$3 AND d.person=a.person AND d.generation=a.generation
+      AND s.fetched_at>platform.local_now()-interval '7 days'
+   ) AS valid FROM reporter_private.manual_identity a WHERE a.intake_id=$1`,
+   [intakeId,scope,original.scope.scopeHash])).rows[0];
+ if(!link)return original;
+ if(!link.valid)return null;
+ return {...original,manualDirectory:{scope,openId:original.manual.application_member_id}};
 }
 
 export interface ManualSourceContact {
@@ -153,14 +168,14 @@ export async function qualifyOriginalAppTarget(source:OriginalAppNotificationSou
 
 /** Check the same target authority before an intake exists, without inventing
  * a Web request, a journey or a recipient grant for a manual selection. */
-export async function inspectAppTarget(source:Pick<OriginalAppNotificationSource,'source_kind'|'scope'|'binding_proof_ref'|'recipient'>,expires:string,options:TicketAppNotificationOptions|null){
+export async function inspectAppTarget(source:Pick<OriginalAppNotificationSource,'source_kind'|'scope'|'binding_proof_ref'|'recipient'|'manualDirectory'>,expires:string,options:TicketAppNotificationOptions|null){
  if(!options?.enabled)return null;
  if(source.recipient&&options.identityMode!=='VERIFIED_APP_OPENID')return null;
  const a=options.authority;
  if(source.scope.sourceCorpScope!==a.sourceCorpScope||source.scope.sourceAppScope!==a.sourceAppScope||source.scope.proofRef!==a.mappingProofRef)return null;
  const signal=AbortSignal.timeout(1000),started=BigInt(Date.now());
  let raw:unknown;
- try{raw=await Promise.race([options.targetResolver.resolveCurrentTarget({source_kind:source.source_kind,scope:source.scope,signal,...(source.recipient?{recipient:source.recipient}:{})}),new Promise<never>((_,reject)=>signal.addEventListener('abort',()=>reject(signal.reason),{once:true}))]);}
+ try{raw=await Promise.race([options.targetResolver.resolveCurrentTarget({source_kind:source.source_kind,scope:source.scope,signal,...(source.manualDirectory?{manualDirectory:source.manualDirectory}:{}),...(source.recipient?{recipient:source.recipient}:{})}),new Promise<never>((_,reject)=>signal.addEventListener('abort',()=>reject(signal.reason),{once:true}))]);}
  catch(error){propagateCommandTransientStorage(error);propagateCommandDeadlock(error);return null;}
  try{
   const value=exactP2016(raw,['schema_version','state','source_kind','scope','checked_at','checked_at_epoch_ms','target','verification','reason'],['schema_version','state','source_kind','scope','checked_at','checked_at_epoch_ms']);

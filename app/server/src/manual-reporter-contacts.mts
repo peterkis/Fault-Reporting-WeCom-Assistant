@@ -43,7 +43,7 @@ export async function requireReporterContacts(tx:PostgresTransaction){
 
 
 type ContactRow={person:string;employee:string;version:string};
-type Field='phone'|'sex';
+type Field='phone'|'sex'|'identity';
 const mobile=/^(?:\+?86)?1[3-9]\d{9}$/u;
 const clock='platform.physical_epoch_ms()';
 export function dictionaryId(d:ReporterSexDictionary){
@@ -57,12 +57,12 @@ export function contactKey(file:string){
 function binding(scope:string,row:ContactRow,field:Field){
   return Buffer.from(JSON.stringify(['contact/1',scope,row.version,row.person,row.employee,field]));
 }
-function seal(key:Buffer,scope:string,row:ContactRow,field:Field,value:string){
+export function seal(key:Buffer,scope:string,row:ContactRow,field:Field,value:string){
   const iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',key,iv);
   cipher.setAAD(binding(scope,row,field));
   return Buffer.concat([iv,cipher.update(value,'utf8'),cipher.final(),cipher.getAuthTag()]).toString('base64');
 }
-function open(key:Buffer,scope:string,row:ContactRow,field:Field,box:string){
+export function open(key:Buffer,scope:string,row:ContactRow,field:Field,box:string){
   const bytes=Buffer.from(box,'base64');
   const cipher=createDecipheriv('aes-256-gcm',key,bytes.subarray(0,12));
   cipher.setAAD(binding(scope,row,field));

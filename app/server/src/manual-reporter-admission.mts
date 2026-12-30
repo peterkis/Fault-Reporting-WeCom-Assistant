@@ -70,6 +70,11 @@ export async function saveManualContact(tx:PostgresTransaction,intakeId:string,a
     [intakeId,actor,member.scopeHash,scope,snapshot,method,openId,details.directory_version,details.person_ref,
       details.department_ref,details.relationship_ref,details.selection_ref,details.department_name,department,
       contact,source,edited,sex,checked]);
+  if(observation.identity){
+    await observation.recheck(tx);
+    await tx.query('INSERT INTO reporter_private.manual_identity(intake_id,generation,person) VALUES ($1,$2,$3)',
+      [intakeId,observation.identity.generation,observation.identity.person]);
+  }
 }
 
 // Review and conversion must agree about the original person and department.

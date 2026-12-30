@@ -387,3 +387,26 @@ test('verified drafts retain a separately filled local callback and recheck both
     assert.equal((await f.pool.query("SELECT 1 FROM intake.service_intake WHERE source_provider='STAFF_MANUAL_REPORT'")).rowCount,0);
   }finally{await browser.close();}
 },{reporterDirectory:true,localContacts:'verified'}));
+
+test('automatic identity notice distinguishes verified only and approved messaging without losing the callback',{timeout:150000},()=>withT43Fixture(async f=>{
+  const browser=await launchSystemBrowser({url:f.origin+'/workbench/app/reports/new',cookies:f.browserCookies,
+    certificateSpki:f.certificateSpki,width:980,height:820});
+  assert.ok(browser&&f.directory);
+  try{
+    const choose=async(label:string)=>{
+      await browser.waitFor("document.querySelector('[data-manual-reporter-name]')?.matches('[role=combobox]:enabled')");
+      await clickWorkbenchControl(browser,'[data-manual-reporter-name]');
+      await browser.evaluate("document.querySelector('[data-manual-reporter-name]').select()");
+      await browser.command('Input.insertText',{text:'zm'});
+      await browser.waitFor("document.querySelectorAll('.reporter-suggestions [role=option]').length===2");
+      await clickWorkbenchControl(browser,'.reporter-suggestions [role=option]');
+      await browser.waitFor("document.querySelector('[data-reporter-state=verified]')?.textContent.includes("+JSON.stringify(label)+")&&document.querySelector('[aria-label=联系方式]').value==='13800000011'");
+    };
+    await choose('需人工联系');
+    await f.directory.authorize();
+    await clickWorkbenchControl(browser,'[data-action=manual-reporter-fallback]');
+    await browser.waitFor("!!document.querySelector('[data-reporter-state=manual]')");
+    await clickWorkbenchControl(browser,'[data-action=manual-reporter-directory]');
+    await choose('可自动通知');
+  }finally{await browser.close();}
+},{reporterDirectory:true,localContacts:'automatic',appOnly:true,manualMemberH5:true}));

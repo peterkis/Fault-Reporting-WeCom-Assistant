@@ -1,3 +1,4 @@
+import {candidate,checkGeneration} from './manual-reporter-identity.mjs';
 import type {ReporterDirectoryChoice,ReporterDirectoryDetails,SavedReporterChoice} from '../../../contracts/workbench_reporter_candidates_contracts.js';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
 import {formatEpochMsToShanghaiLocal} from './platform/time-contract.mjs';
@@ -126,11 +127,15 @@ export function createReporterSelection(settings:SuggestionSettings){
   async function locate(pool:PostgresTransaction,actor:string,input:ReporterDirectoryChoice|SavedReporterChoice,guard:Guard,signal:AbortSignal){
     try{
       const {match,department,access,authorized,latest,sign,version,name,label}=await relation(pool,actor,input,guard,signal);
-      const selected=resolve(match,match.version);
+      const native=selection?.identityFile?await candidate(pool,scope,{person:match.person},selection.identityFile,selection.entry,selection.reporterSecret):null;
+      if(native&&(native.employee!==match.employee||native.name!==match.name||native.version!==match.version))return stale();
+      const selected=resolve(match,match.version,native?.openId);
       const check=async(connection:PostgresTransaction=pool)=>{
         // All reads use the common pool directly. No client, transaction or
         // database lock is retained across member or provider waits.
         signal.throwIfAborted();
+        // Waiting on a publication lock can outlive the operator's session.
+        if(native&&!await checkGeneration(connection,scope,match.person,native.generation,connection!==pool))return stale();
         const valid=await checkRow(connection,scope,access.grant,match,department,guard);
         authorized();selected.current();
         if(!valid)return stale();
@@ -148,9 +153,9 @@ export function createReporterSelection(settings:SuggestionSettings){
       }
       const issued=(snapshot:string,relation:string)=>sign('selected-target/2',snapshot,relation,
         selected.owner,selected.openId,selected.authority.mappingConfigHash,access.revision,access.grant.selectionFields??[],
-        selection?.settings.phoneEnabled,selection?.settings.sexDictionary??null);
+        selection?.settings.phoneEnabled,selection?.settings.sexDictionary??null,...(native?[native.generation]:[]));
       if('selection_ref' in input&&input.selection_ref!==issued(version,input.relationship_ref))return stale();
-      return {bound:true as const,unbound,base,selected,access,check,sign,match,department,
+      return {bound:true as const,unbound,base,selected,access,check,sign,match,department,native,
         current:()=>{authorized();selected.current();},
         selection_ref:issued(latest,relationship)};
     }catch(error){
@@ -210,8 +215,9 @@ export function createReporterSelection(settings:SuggestionSettings){
         const recheck=async(tx:PostgresTransaction)=>{
           // The target resolver is local-only. No provider or SDK call inside
           // the command transaction, including after a receipt lock wait.
-          if(await selected.reachability()!==message_reachability)return stale();
           await check(tx);
+          if(await selected.reachability()!==message_reachability)return stale();
+          found.current();
           if(Date.now()>=validUntil)return stale();
         };
         // Only a fresh verified admission may take this snapshot. The browser's
@@ -235,7 +241,7 @@ export function createReporterSelection(settings:SuggestionSettings){
           await check(tx);
           return sex;
         };
-        return {details,captureSex,verified:true as const,member:selected.member,method:selected.method,openId:selected.openId,
+        return {details,captureSex,identity:found.native,verified:true as const,member:selected.member,method:selected.method,openId:selected.openId,
           authority:selected.authority,snapshot:match.version,scope,checked,validUntil,recheck};
       }catch(error){
         // A failed provider must not turn a revoked request into a retryable result.
