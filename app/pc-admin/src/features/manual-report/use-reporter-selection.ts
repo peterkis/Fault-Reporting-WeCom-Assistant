@@ -229,9 +229,11 @@ export function useReporterSelection({principal,value,setValue,initial,enabled,l
     const command=directoryReportCommand(next.input,review.id,next.verified,next.contactEdited);
     const {directory_version,department_ref,person_ref,relationship_ref,display_name,department_name}=next.verified;
     setValue(next.input);
-    restore({...state,status:'verified',verified:next.verified,contactEdited:next.contactEdited,
-      departmentEdited:next.departmentEdited,recovered:false,
-      pick:{choice:{directory_version,department_ref,person_ref,relationship_ref},name:display_name,department:department_name}});
+    const pick={choice:{directory_version,department_ref,person_ref,relationship_ref},name:display_name,department:department_name};
+    restore({...state,status:'verified',verified:next.verified,pick,
+      ...(state.localChoice?{localChoice:pick}:{}),
+      contactEdited:state.localChoice?state.contactEdited:next.contactEdited,
+      departmentEdited:next.departmentEdited,recovered:false});
     return command;
   }
   const lookup:(ReporterLookup&{verified:ReporterSelectionState['verified']})|undefined=enabled&&!state.manual?{

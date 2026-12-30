@@ -333,3 +333,57 @@ test('MRD-23 restores a verified relationship and the exact team without a secon
     throw error;
   }finally{await browser.close();}
 },{reporterDirectory:true}));
+
+test('verified drafts retain a separately filled local callback and recheck both grants on restore',{timeout:150000},()=>withT43Fixture(async f=>{
+  const browser=await launchSystemBrowser({url:f.origin+'/workbench/app/reports/new',cookies:f.browserCookies,
+    certificateSpki:f.certificateSpki,width:980,height:820});
+  assert.ok(browser&&f.directory);
+  const roster=f.directory;
+  const ready="document.querySelector('[data-manual-report-draft-status]')?.textContent";
+  const verified="document.querySelector('[data-reporter-state=verified]')";
+  const field=(label:string)=>browser.evaluate(`document.querySelector('[aria-label="${label}"]')?.value`);
+  const reopen=async()=>{
+    await browser.waitFor(ready+"?.includes('草稿已保存')");
+    const previous=await browser.evaluate('performance.timeOrigin');
+    await browser.command('Page.reload');
+    await browser.waitFor(`performance.timeOrigin!==${previous}&&document.readyState==='complete'`);
+    await browser.waitFor("document.querySelector('[aria-label=故障描述]')?.value==='保留这条故障描述'");
+  };
+  try{
+    await browser.waitFor("document.querySelector('[data-manual-reporter-name]')?.matches('[role=combobox]:enabled')");
+    await browser.command('Page.enable');
+    await browser.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
+      const send=window.fetch;window.checks=[];
+      window.fetch=async(path,init)=>{
+        if(String(path).endsWith('/reporter-directory/contact'))window.checks.push(JSON.parse(init.body).mode);
+        if(String(path).endsWith('/reporter-directory/draft-access'))window.checks.push('proof');
+        return send(path,init);
+      }
+    })()`});
+    await clickWorkbenchControl(browser,'[data-manual-reporter-name]');
+    await browser.command('Input.insertText',{text:'zm'});
+    await browser.waitFor("document.querySelectorAll('.reporter-suggestions [role=option]').length===2");
+    await clickWorkbenchControl(browser,'.reporter-suggestions [role=option]');
+    await browser.waitFor(verified+"&&document.querySelector('[aria-label=联系方式]').value==='13800000011'");
+    await fill(browser,'故障描述','保留这条故障描述');
+    const department=await field('报修人科室');
+    const calls=roster.state.memberCalls;
+    await reopen();
+    assert.equal(await browser.evaluate('!!'+verified),true);
+    assert.equal(await field('联系方式'),'13800000011');
+    assert.equal(await field('报修人科室'),department);
+    assert.deepEqual(await browser.evaluate('window.checks.sort()'),['draft','proof']);
+    assert.equal(roster.state.memberCalls,calls);
+    await clickWorkbenchControl(browser,'[data-action=manual-reporter-fallback]');
+    await browser.waitFor("!!document.querySelector('[data-reporter-state=manual]')");
+    await fill(browser,'故障位置','合成位置');
+    await reopen();
+    assert.equal(await field('联系方式'),'13800000011');
+    assert.deepEqual(await browser.evaluate('window.checks.sort()'),['draft','proof']);
+    await roster.grant([]);
+    await browser.command('Page.reload');
+    await browser.waitFor("document.querySelector('[aria-label=故障描述]')?.value==='保留这条故障描述'&&document.querySelector('[aria-label=联系方式]')?.value===''");
+    assert.equal(await field('报修人姓名'),'');
+    assert.equal((await f.pool.query("SELECT 1 FROM intake.service_intake WHERE source_provider='STAFF_MANUAL_REPORT'")).rowCount,0);
+  }finally{await browser.close();}
+},{reporterDirectory:true,localContacts:'verified'}));

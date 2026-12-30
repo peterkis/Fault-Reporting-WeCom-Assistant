@@ -66,7 +66,7 @@ export async function chooseReporter(client:HttpClient,q='zm',department='心内
 type Setup={
   pool:PostgresPool;databaseUrl:string;principals:string[];memberConfig:unknown;
   identityMapping:ReporterSelectionRuntime['mapping'];appNotifications:ReporterSelectionRuntime['notifications'];
-  localContacts?:boolean;directorySize?:3000|4000|4273|undefined;
+  localContacts?:boolean|'verified';directorySize?:3000|4000|4273|undefined;
 };
 
 // Same distribution as the first isolated MRD-08 service measurement. Preserve
@@ -203,7 +203,7 @@ export async function installManualDirectory({pool,databaseUrl,principals,member
     const options:SuggestionSettings={...(localContacts?{contactCacheKeyFile:secretFile}:{}),scope,file,secret:'t43-synthetic-lookup-only',pinyinEnabled:true,candidateSexDictionary:dictionary,
       selection:{entry,reporterSecret:entryKey,fetchImpl,mapping:identityMapping,detailKey:()=> 'synthetic-t43-app',
         verifyMember:createApplicationMemberVerifier({accessTokenProvider:async()=> 'synthetic',fetchImpl}),
-        settings:localContacts?{bindingsFile,phoneEnabled:false,admissionEnabled:false}:{bindingsFile,phoneEnabled:true,sexDictionary:dictionary,admissionEnabled:true},
+        settings:localContacts?{bindingsFile,phoneEnabled:false,admissionEnabled:localContacts==='verified'}:{bindingsFile,phoneEnabled:true,sexDictionary:dictionary,admissionEnabled:true},
         notifications:{...appNotifications,enabled:true}}};
     const refreshSex=async()=>{
       const prior=process.env.THIRD_STAFF_INFO_SYNC_KEY;

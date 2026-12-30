@@ -16,7 +16,7 @@ export function withSavedReporter(text:string,state:Selection,pending:boolean){
   const proof=state.verified??state.carriedProof;
   if(!proof&&!state.manual&&!state.carriedFromSelection&&!state.pick&&!state.returnTeam)return text;
   return JSON.stringify({schema:2,fields:JSON.parse(text),reporter:{
-    ...(state.localChoice&&!proof?{local:{choice:state.localChoice.choice,department:state.localChoice.department}}:{}),
+    ...(state.localChoice?{local:{choice:state.localChoice.choice,department:state.localChoice.department}}:{}),
     verified:proof??null,manual:state.manual,carried:Boolean(state.carriedFromSelection),
     contactEdited:state.contactEdited,departmentEdited:state.departmentEdited,
     team:state.returnTeam??'',incomplete:!proof&&(Boolean(state.pick)||Boolean(state.carriedFromSelection)||state.status==='failed'),
@@ -54,7 +54,7 @@ export function decodeSavedDraft<T extends {pending:unknown;value:ManualReportIn
     team!==''&&!/^[A-Z][A-Z0-9_]{0,63}$/u.test(team))invalid();
   const reporter:ReporterSelectionState={...empty(),manual,contactEdited,departmentEdited,...(team?{returnTeam:team}:{})};
   if(r.local){
-    if(r.verified!==null||typeof r.local!=='object'||!('choice' in r.local)||!('department' in r.local)
+    if(typeof r.local!=='object'||Array.isArray(r.local)||Object.keys(r.local).length!==2||!('choice' in r.local)||!('department' in r.local)
       ||typeof r.local.department!=='string'||!r.local.department.trim()||!copy.value.name.trim())invalid();
     const refs=r.local.choice;
     if(!refs||typeof refs!=='object'||Object.keys(refs).length!==4)invalid();
@@ -65,7 +65,10 @@ export function decodeSavedDraft<T extends {pending:unknown;value:ManualReportIn
     }
     const localChoice={name:copy.value.name,department:r.local.department,choice:{directory_version:ref('directory_version'),
       department_ref:ref('department_ref'),person_ref:ref('person_ref'),relationship_ref:ref('relationship_ref')}};
-    return {...copy,reporter:{...reporter,localChoice,pick:manual?null:localChoice,carriedFromSelection:carried,status:'unbound',recovered:true}};
+    if(!departmentEdited&&copy.value.department!==localChoice.department)invalid();
+    if(!contactEdited&&copy.value.contact&&!/^(?:\+?86)?1[3-9]\d{9}$/u.test(copy.value.contact))invalid();
+    if(r.verified===null)return {...copy,reporter:{...reporter,localChoice,pick:manual?null:localChoice,carriedFromSelection:carried,status:'unbound',recovered:true}};
+    reporter.localChoice=localChoice;
   }
   if(r.verified===null){
     if(r.incomplete)reporter.status='failed';
@@ -73,7 +76,14 @@ export function decodeSavedDraft<T extends {pending:unknown;value:ManualReportIn
     return {...copy,reporter};
   }
   const verified=readProof(r.verified,copy.value);
-  if(!contactEdited&&copy.value.contact!==(verified.phone??'')||!departmentEdited&&copy.value.department!==verified.department_name)invalid();
+  // Directory contact and WeCom verification have independent provenance.
+  // The proof never vouches for a number read from the encrypted local cache.
+  if(reporter.localChoice){
+    const local=reporter.localChoice;
+    if(local.department!==verified.department_name||Object.entries(local.choice).some(([k,v])=>
+      verified[k as keyof typeof local.choice]!==v))invalid();
+  }else if(!contactEdited&&copy.value.contact!==(verified.phone??''))invalid();
+  if(!departmentEdited&&copy.value.department!==verified.department_name)invalid();
   if(carried)return {...copy,reporter:{...reporter,carriedFromSelection:true,carriedProof:verified}};
   if(manual)invalid();
   const {directory_version,department_ref,person_ref,relationship_ref}=verified;
@@ -84,18 +94,14 @@ export function decodeSavedDraft<T extends {pending:unknown;value:ManualReportIn
 export async function authorizeDraftReporter(input:ManualReportInput,state:Selection,csrf:string|null,signal:AbortSignal){
   if(!state)return {input,reporter:state};
   const proof=state.verified??state.carriedProof;
-  if(state.localChoice){
-    try{
+  if(!state.localChoice&&!proof&&state.status==='idle'&&!state.carriedFromSelection)return {input,reporter:state};
+  try{
+    if(state.localChoice&&!proof){
       const access=await readLocalContact(state.localChoice,csrf,signal,'draft');
       return {input:access.phoneAllowed||state.contactEdited?input:{...input,contact:''},reporter:state};
-    }catch(error){
-      if(!(error instanceof ApiError)||![403,404,409].includes(error.status))throw error;
     }
-  }
-  if(!proof&&state.status==='idle'&&!state.carriedFromSelection)return {input,reporter:state};
-  if(proof){
-    const {directory_version,department_ref,person_ref,relationship_ref,selection_ref}=proof;
-    try{
+    if(proof){
+      const {directory_version,department_ref,person_ref,relationship_ref,selection_ref}=proof;
       const access=await readWorkbench('/api/workbench/reporter-directory/draft-access',signal,raw=>{
         if(!raw||typeof raw!=='object'||Object.keys(raw).length!==2||!('phone_allowed' in raw)||!('sex_allowed' in raw)
           ||typeof raw.phone_allowed!=='boolean'||typeof raw.sex_allowed!=='boolean')throw new DraftError('DRAFT_ACCESS_UNAVAILABLE');
@@ -104,11 +110,14 @@ export async function authorizeDraftReporter(input:ManualReportInput,state:Selec
         body:JSON.stringify({directory_version,department_ref,person_ref,relationship_ref,selection_ref})});
       const sex=access.sex?proof.sex:null;
       const allowed:Verified=access.phone?{...proof,sex}:{...proof,sex,phone_status:'NOT_AUTHORIZED',phone:null};
-      return {input:access.phone||state.contactEdited?input:{...input,contact:''},
+      const phoneAllowed=state.localChoice
+        ?(await readLocalContact(state.localChoice,csrf,signal,'draft')).phoneAllowed
+        :access.phone;
+      return {input:phoneAllowed||state.contactEdited?input:{...input,contact:''},
         reporter:state.verified?{...state,verified:allowed}:{...state,carriedProof:allowed}};
-    }catch(error){
-      if(!(error instanceof ApiError)||![403,404,409].includes(error.status))throw error;
     }
+  }catch(error){
+    if(!(error instanceof ApiError)||![403,404,409].includes(error.status))throw error;
   }
   // A rejected identity cannot supply names, directory fields or a sender.
   // Keep independently entered callback/department and the unrelated fault.
