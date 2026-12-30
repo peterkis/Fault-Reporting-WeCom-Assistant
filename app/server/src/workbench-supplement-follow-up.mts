@@ -14,7 +14,7 @@ import {createP2016CommandLedger,isCommandStorageFailure} from './p2-016-ticket-
 import {isNonProxyInstance} from './platform/transient-storage-failure.mjs';
 import {requireSameParentIds} from './workbench-command-parents.mjs';
 import {exactP2016,uuidP2016,failP2016,hashP2016,transactionP2016,localP2016,limitP2016,cursorTimestampP2016,cursorP2016,decodeCursorP2016} from './p2-016-domain-contracts.mjs';
-import {supplementFollowUpSchemaReady,SUPPLEMENT_FOLLOW_UP_MIGRATION_ID} from '../scripts/workbench-supplement-follow-up-migrate.mjs';
+import {supplementFollowUpCapabilities,supplementFollowUpSchemaReady,SUPPLEMENT_FOLLOW_UP_MIGRATION_ID} from '../scripts/workbench-supplement-follow-up-migrate.mjs';
 const PURPOSE='WORKBENCH_SUPPLEMENT_FOLLOW_UP';
 interface Material {source_intake_id:string;source_kind:'WEB'|'BOT';source_ref:string;revision:string;at:string;ordinal:string;source_id:string}
 // pg binds scalar strings and array elements as text. JSON objects escape embedded NULs.
@@ -31,7 +31,7 @@ export function supplementDispositionCommand(value:unknown):SupplementFollowUpCo
 export function supplementDispositionAllowed(principal:{is_active:boolean;roles:readonly string[]}){return principal.is_active&&principal.roles.some(role=>['ADMIN','DISPATCHER','HANDLER'].includes(role));}
 function dispositionResult(value:unknown):SupplementFollowUpResult{const v=exactP2016(value,['ok','client_command_id','ticket_id','source_ref','revision','follow_up_state','resolution_id','basis','replayed']);if(v.ok!==true||v.follow_up_state!=='FOLLOWED_UP'||v.basis!=='RECORDED_DISPOSITION'||typeof v.replayed!=='boolean')failP2016('ACTION_FAILED',503);return {ok:true,client_command_id:uuidP2016(v.client_command_id),ticket_id:uuidP2016(v.ticket_id),...supplementTarget({source_ref:v.source_ref,revision:v.revision}),follow_up_state:'FOLLOWED_UP',resolution_id:uuidP2016(v.resolution_id),basis:'RECORDED_DISPOSITION',replayed:v.replayed};}
 interface Input {authContext:unknown;ticketId:unknown}
-export function supplementMaterialsSql(intakeExpr='$1::uuid',ticketExpr='$2::uuid',nowEpochParam='platform.physical_epoch_ms()'):string{
+export function supplementMaterialsSql(intakeExpr='$1::uuid',ticketExpr='$2::uuid',nowEpochParam='platform.physical_epoch_ms()',includeManual=false):string{
   return `WITH readable AS (
   SELECT i.id FROM (
    SELECT ${intakeExpr} AS id
@@ -43,6 +43,14 @@ export function supplementMaterialsSql(intakeExpr='$1::uuid',ticketExpr='$2::uui
    FROM readable r JOIN intake.service_intake i ON i.id=r.id JOIN intake.web_request_binding b ON b.intake_id=i.id JOIN intake.web_submission s ON s.intake_id=i.id
    WHERE i.source_provider='YIXIAOXIU_WEB' AND b.revoked_at IS NULL AND b.retention_until_epoch_ms>${nowEpochParam} AND s.kind='SUPPLEMENT' AND s.retention_until_epoch_ms>${nowEpochParam}
     AND NOT EXISTS(SELECT 1 FROM pilot_ticket.closure_supplement_termination ended WHERE ended.ticket_id=${ticketExpr} AND ended.source_intake_id=i.id AND ended.source_ref='web:'||s.id::text AND ended.revision=s.input_revision)
+  ${includeManual?`UNION ALL
+  SELECT i.id,'WEB','web:'||s.id::text,s.input_revision,platform.local_from_epoch_ms(s.received_epoch_ms),s.input_revision,s.id::text
+   FROM readable r JOIN intake.service_intake i ON i.id=r.id
+   JOIN workbench_reporter.manual_supplement s ON s.intake_id=i.id AND s.ticket_id=${ticketExpr}
+   JOIN intake.contact_journey j ON j.id=s.journey_id AND j.origin_intake_id=i.id AND j.linked_ticket_id=s.ticket_id
+   WHERE i.source_provider='STAFF_MANUAL_REPORT' AND i.source_channel='MANUAL' AND j.reporter_identity_hash=s.owner_hash
+    AND j.retention_until_epoch_ms>${nowEpochParam} AND s.retention_until_epoch_ms>${nowEpochParam}
+    AND NOT EXISTS(SELECT 1 FROM pilot_ticket.closure_supplement_termination ended WHERE ended.ticket_id=${ticketExpr} AND ended.source_intake_id=i.id AND ended.source_ref='web:'||s.id::text AND ended.revision=s.input_revision)`:''}
   UNION ALL
   SELECT i.id,'BOT','channel:'||m.id::text,rel.sequence_no,rel.linked_at,rel.sequence_no,m.id::text
    FROM readable r JOIN intake.service_intake i ON i.id=r.id JOIN intake.service_intake_message rel ON rel.intake_id=i.id JOIN channel.message_inbox m ON m.id=rel.channel_message_id
@@ -71,9 +79,9 @@ export const SUPPLEMENT_RESOLUTION_SQL=`SELECT proof.id,proof.occurred_at,proof.
  ) proof ORDER BY proof.occurred_at,proof.id LIMIT 1`;
 export function createWorkbenchSupplementFollowUp({pool,query,enabled=false}:{pool:PostgresPool;query:P2016TicketQuery;enabled?:boolean}){
  if(typeof enabled!=='boolean')failP2016('FLAG_INVALID',503);const ledger=createP2016CommandLedger({pool,orderedParents:true});
- async function authorize(tx:PostgresTransaction,input:Input,existingMessageReceipt=false){if(!enabled&&!existingMessageReceipt)failP2016('NOT_FOUND',404);const c=await query.authorizedTicket({authContext:input.authContext,ticketId:input.ticketId,transaction:tx});if(!await supplementFollowUpSchemaReady(tx))failP2016('DISABLED',503);return {...c,scope:hashP2016([PURPOSE,c.principal.principal_id,[...c.principal.roles].sort(),[...c.principal.team_ids].sort(),c.ticket.id,c.ticket.resolver_team_id,c.ticket.assignee_id])};}
+ async function authorize(tx:PostgresTransaction,input:Input,existingMessageReceipt=false){if(!enabled&&!existingMessageReceipt)failP2016('NOT_FOUND',404);const c=await query.authorizedTicket({authContext:input.authContext,ticketId:input.ticketId,transaction:tx});const capabilities=await supplementFollowUpCapabilities(tx);if(!capabilities)failP2016('DISABLED',503);return {...c,capabilities,scope:hashP2016([PURPOSE,c.principal.principal_id,[...c.principal.roles].sort(),[...c.principal.team_ids].sort(),c.ticket.id,c.ticket.resolver_team_id,c.ticket.assignee_id])};}
  type Context=Awaited<ReturnType<typeof authorize>>;
- function materials(c:Context){return {sql:SUPPLEMENT_MATERIALS_SQL,values:[c.ticket.intake_id,c.ticket.id]};}
+ function materials(c:Context){return {sql:supplementMaterialsSql(undefined,undefined,undefined,c.capabilities.manual),values:[c.ticket.intake_id,c.ticket.id]};}
  async function material(tx:PostgresTransaction,c:Context,target:{source_ref:string;revision:string}):Promise<Material>{const m=materials(c);const row=(await tx.query<Material>(m.sql+` SELECT source_intake_id::text,source_kind,source_ref,revision::text,to_char(at,'YYYY-MM-DD HH24:MI:SS') AS at,ordinal::text,source_id
   FROM materials WHERE source_ref=$3 AND revision=$4::bigint`,[...m.values,target.source_ref,target.revision])).rows[0];if(!row)failP2016('NOT_FOUND',404);return row;}
  async function lockParents(tx:PostgresTransaction,c:Context,sourceIntakeId:string,parentLocks=tx){
@@ -93,8 +101,10 @@ export function createWorkbenchSupplementFollowUp({pool,query,enabled=false}:{po
   if(actor){await tx.query('SELECT id FROM pilot_ticket.pilot_principal WHERE id=$1::uuid FOR SHARE',[c.principal.principal_id]);
   await tx.query('SELECT principal_id,role FROM pilot_ticket.pilot_principal_role WHERE principal_id=$1::uuid ORDER BY role FOR SHARE',[c.principal.principal_id]);
   await tx.query('SELECT m.principal_id,m.team_id FROM pilot_ticket.pilot_team_member m JOIN pilot_ticket.resolver_team t ON t.team_id=m.team_id WHERE m.principal_id=$1::uuid ORDER BY m.team_id FOR SHARE OF m,t',[c.principal.principal_id]);}
-  if(found.source_kind==='WEB')await tx.query(`SELECT s.id,b.intake_id FROM intake.web_submission s JOIN intake.web_request_binding b ON b.intake_id=s.intake_id WHERE s.id=$1::uuid FOR SHARE OF s,b`,[target.source_ref.slice(4)]);
-  else await tx.query(`SELECT m.id,rel.channel_message_id FROM channel.message_inbox m JOIN intake.service_intake_message rel ON rel.channel_message_id=m.id WHERE m.id=$1::bigint AND rel.intake_id=$2::uuid FOR SHARE OF m,rel`,[target.source_ref.slice(8),found.source_intake_id]);
+  if(found.source_kind==='WEB'){
+   if(c.capabilities.manual)await tx.query('SELECT id FROM workbench_reporter.manual_supplement WHERE ticket_id=$1::uuid AND id=$2::uuid FOR SHARE',[c.ticket.id,target.source_ref.slice(4)]);
+   await tx.query(`SELECT s.id,b.intake_id FROM intake.web_submission s JOIN intake.web_request_binding b ON b.intake_id=s.intake_id WHERE s.id=$1::uuid FOR SHARE OF s,b`,[target.source_ref.slice(4)]);
+  }else await tx.query(`SELECT m.id,rel.channel_message_id FROM channel.message_inbox m JOIN intake.service_intake_message rel ON rel.channel_message_id=m.id WHERE m.id=$1::bigint AND rel.intake_id=$2::uuid FOR SHARE OF m,rel`,[target.source_ref.slice(8),found.source_intake_id]);
  }
  async function writable(tx:PostgresTransaction,input:Input,target:{source_ref:string;revision:string},lock=false,parentLocks?:PostgresTransaction){
   let c=await authorize(tx,input);const found=await material(tx,c,target);
@@ -109,6 +119,11 @@ export function createWorkbenchSupplementFollowUp({pool,query,enabled=false}:{po
   return {
    prepare:context=>guarded(async()=>{const {input,target}=inputFor(context);const c=await writable(context.transaction,input,target);await lockAuthority(context.transaction,c,target,false);}),
    authorize:context=>guarded(async()=>{const {input,target}=inputFor(context);const c=await writable(context.transaction,input,target,true);
+    // A manual ticket has no conversation recipient. An incidental later
+    // session must never become a reply destination for its H5 supplement.
+    if(c.capabilities.manual&&target.source_ref.startsWith('web:')&&(await context.transaction.query(
+      'SELECT 1 FROM workbench_reporter.manual_supplement WHERE id=$1::uuid AND ticket_id=$2::uuid',
+      [target.source_ref.slice(4),c.ticket.id])).rowCount)return false;
     const related=await context.transaction.query(`SELECT s.id FROM conversation.session s JOIN intake.service_intake i ON i.id=s.service_intake_id
      WHERE s.id=$1::uuid AND i.retention_until_epoch_ms>platform.physical_epoch_ms() AND (i.id=$2::uuid OR EXISTS(
       SELECT 1 FROM intake.channel_leg l JOIN intake.contact_journey j ON j.id=l.journey_id WHERE j.linked_ticket_id=$3::uuid
@@ -156,11 +171,11 @@ export function createWorkbenchSupplementFollowUp({pool,query,enabled=false}:{po
   async summariesForAuthorizedTickets(authContext:unknown,items:readonly {id:string;intake_id:string}[]):Promise<ReadonlyMap<string,{has_pending_supplements:boolean}>>{
    if(!enabled)failP2016('NOT_FOUND',404);if(items.length>100)failP2016();
    if(!items.length)return new Map();
-   if(!await supplementFollowUpSchemaReady(pool))failP2016('DISABLED',503);
+   const capabilities=await supplementFollowUpCapabilities(pool);if(!capabilities)failP2016('DISABLED',503);
    const principal=await query.principal(authContext);
    // Reuse the exact retained-material and delivered-reply proof predicates,
    // correlated to a bounded authorized page instead of issuing one Tx per card.
-   const materialSql=SUPPLEMENT_MATERIALS_SQL.replaceAll('$1::uuid','t.source_intake_id').replaceAll('$2::uuid','t.id');
+   const materialSql=supplementMaterialsSql('t.source_intake_id','t.id',undefined,capabilities.manual);
    const resolutionSql=SUPPLEMENT_RESOLUTION_SQL.replaceAll('$2::uuid','t.id');
    const rows=(await pool.query<{id:string;has_pending_supplements:boolean}>(reusableRead(`SELECT t.id::text,summary.pending AS has_pending_supplements
     FROM jsonb_to_recordset($1::jsonb) AS page(id uuid,intake_id uuid)

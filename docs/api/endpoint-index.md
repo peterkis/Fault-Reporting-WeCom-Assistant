@@ -218,6 +218,11 @@ T40 默认关闭的 `GET /api/workbench/reminders` 位于 W 宿主，读取当�
 | M05 | GET | `/api/yixiaoxiu/requests/{requestRef}/timeline` | M / W扩展 | 已实现：时间线 | [自助](member/self-service.md) |
 | M06 | POST | `/api/yixiaoxiu/requests` | M / F | 已实现：先受理／202；显式 Accept V2／schema_version:2，支持纯媒体或无需材料的联系请求 | [自助](member/self-service.md)／[H5 V2](member/h5-v2.md) |
 | M07 | POST | `/api/yixiaoxiu/requests/{requestRef}/supplements` | M / W扩展 | 已实现：补充/202 | [自助](member/self-service.md) |
+| MRD17-1 | GET | `/api/yixiaoxiu/manual-tickets/{publicRef}/supplements` | F | 当前本人补充资格与工单版本 | [本人补充](member/manual-supplements.md) |
+| MRD17-2 | POST | `/api/yixiaoxiu/manual-tickets/{publicRef}/media/uploads` | F | 按工单版本预留媒体 | [本人补充](member/manual-supplements.md) |
+| MRD17-3 | POST | `/api/yixiaoxiu/manual-tickets/{publicRef}/supplements` | F | 原报修人追加文字或附件 | [本人补充](member/manual-supplements.md) |
+| MRD17-4 | GET | `/api/yixiaoxiu/manual-tickets/{publicRef}/supplements/{clientCommandId}` | F | 只读核对原操作 | [本人补充](member/manual-supplements.md) |
+| MRD17-5 | GET | `/api/workbench/items/ticket/{ticketId}/manual-supplements/media/{mediaRef}` | W | 按工单核对当前材料读取权限 | [本人补充](member/manual-supplements.md) |
 | M08 | GET | `/api/yixiaoxiu/commands/{clientCommandId}` | M / W扩展 | 已实现：本人命令回执 | [自助](member/self-service.md) |
 | M09 | POST | `/wecom/yixiaoxiu/logout` | M/O/W按profile | 已实现：JSON或OAuth-only HTML | [自助](member/self-service.md)、[认证差异](platform/auth-health.md) |
 | H5-M01 | GET | `/api/yixiaoxiu/department-reports` | M / F | H5 默认关闭：当前已核验科室的有限汇总／公开进度，不共享正文／联系方式／媒体 | [H5 V2](member/h5-v2.md#科室催单和评价) |

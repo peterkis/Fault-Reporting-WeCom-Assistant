@@ -1,3 +1,4 @@
+import {manualSupplementPresent} from '../src/manual-supplement-schema.mjs';
 import {migrationConnection,type MigrationDatabase} from './migration-database.mjs';
 import {createHash} from 'node:crypto';
 import {prepareFollowChecksums,readReadyFollowReceipt} from './workbench-follow-migrate.mjs';
@@ -18,17 +19,20 @@ export async function supplementFollowUpCatalog(tx:PostgresTransaction){
 }
 const sha=(value:string)=>createHash('sha256').update(value).digest('hex');
 export async function supplementFollowUpSchemaReady(tx:PostgresTransaction):Promise<boolean>{
- const present=(await tx.query<{present:boolean}>("SELECT to_regclass('platform.schema_migration') IS NOT NULL AS present")).rows[0];if(!present?.present)return false;
+ return (await supplementFollowUpCapabilities(tx))!==null;
+}
+export async function supplementFollowUpCapabilities(tx:PostgresTransaction){
+ const present=(await tx.query<{present:boolean;manual:boolean}>(`SELECT to_regclass('platform.schema_migration') IS NOT NULL AS present,${manualSupplementPresent} AS manual`)).rows[0];if(!present?.present)return null;
  // Read the current files together for this check only. Never reuse a catalog or receipt across waits.
  const [checksums,sql]=await Promise.all([prepareFollowChecksums(),readFile(FILE,'utf8')]);
  const receipt=await readReadyFollowReceipt(tx, {
    checksums, prerequisite: {migrationId: SUPPLEMENT_FOLLOW_UP_MIGRATION_ID, checksum: async () => sha(sql)},
    catalogRelations: RELATIONS,
  });
- if(!receipt)return false;
+ if(!receipt)return null;
  const catalog=projectWorkbenchCatalog(receipt.catalog, RELATIONS, 'supplement');
  const indexes=await receipt.priorIndexes(RELATIONS,catalog.indexes);
- return indexes!==null&&sha(JSON.stringify({...catalog,indexes}))===SUPPLEMENT_CATALOG_SHA256;
+ return indexes!==null&&sha(JSON.stringify({...catalog,indexes}))===SUPPLEMENT_CATALOG_SHA256?{manual:present.manual}:null;
 }
 export async function migrateWorkbenchSupplementFollowUp({databaseUrl,mode='check'}:{databaseUrl:MigrationDatabase;mode?:'check'|'apply'|'status'}){
  if(!databaseUrl||!['check','apply','status'].includes(mode))failP2016();

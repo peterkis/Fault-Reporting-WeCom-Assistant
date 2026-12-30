@@ -31,7 +31,7 @@ type ManualRow={
   proof:unknown;actor:string;reporter_hash:string;journey_id:string;retention_epoch:string;
   contact:(ManualSourceContact & {person_ref:string;directory_version:string})|null;
   ticket_id:string;source_intake_id:string;manual_source:'PHONE'|'ON_SITE';ref:string;
-  card_ref:string|null;ticket_no:string;ticket_status:TicketStatus;created_at:string;ticket_updated_at:string;
+  card_ref:string|null;ticket_no:string;ticket_status:TicketStatus;ticket_version:number;created_at:string;ticket_updated_at:string;
 };
 
 // An existing card keeps its own reference. Before any notification exists,
@@ -49,7 +49,7 @@ function statement(contact:boolean,lock:boolean){
           'snapshot_version',c.snapshot_version,'captured_epoch_ms',c.captured_epoch_ms::text,
           'directory_department',c.directory_department,'person_ref',c.person_ref,'directory_version',c.directory_version) END`:'NULL::jsonb'} AS contact,
        t.id::text AS ticket_id,i.id::text AS source_intake_id,i.manual_report_snapshot->>'source' AS manual_source,
-       r.public_ref AS card_ref,COALESCE(r.public_ref,${locator}) AS ref,t.ticket_no,t.status AS ticket_status,
+       r.public_ref AS card_ref,COALESCE(r.public_ref,${locator}) AS ref,t.ticket_no,t.status AS ticket_status,t.version AS ticket_version,
        to_char(t.created_at,'YYYY-MM-DD HH24:MI:SS') AS created_at,
        to_char(t.updated_at,'YYYY-MM-DD HH24:MI:SS') AS ticket_updated_at
     FROM intake.contact_journey j
@@ -181,6 +181,7 @@ export function createManualMemberAccess({config,identityMapping,reporterHmacSec
       const ref=publicRefYxx(publicRef),all=await rows(tx,[ref],null,lock);
       const row=all[0];if(!row||all.length!==1||!myReportsEnabled&&row.card_ref!==ref)failYxx('NOT_FOUND');
       return Object.freeze({ticket_id:row.ticket_id,source_intake_id:row.source_intake_id,journey_id:row.journey_id,
+        ticket_status:row.ticket_status,ticket_version:row.ticket_version,retention_epoch:row.retention_epoch,
         public_ref:ref,session_id:null,original_source:'VERIFIED_MANUAL_REPORT' as const,manual_source:row.manual_source});
     }
     async function list(tx:PostgresTransaction,page:Page){

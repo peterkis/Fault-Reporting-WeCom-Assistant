@@ -239,7 +239,15 @@ function decodeRecord(value:unknown):WorkbenchRecord {
   const v=object(value);if(!['REPORT','INTERNAL','EXTERNAL'].includes(text(v.audience)))throw new ApiError(502,'INVALID_RESPONSE');
   const material=Object.hasOwn(v,'read_material')?object(v.read_material):null;
   if(material&&(v.audience!=='REPORT'||Object.keys(material).length!==2||typeof material.source_ref!=='string'||!/^(?:channel:[1-9][0-9]{0,18}|(?:web|manual):[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/u.test(material.source_ref)||typeof material.revision!=='string'||!/^[1-9][0-9]{0,18}$/u.test(material.revision)||BigInt(material.revision)>9223372036854775807n))throw new ApiError(502,'INVALID_RESPONSE');
-  return {id:text(v.id),at:datetime(v.at),type:text(v.type),text:nullable(v.text),audience:v.audience as WorkbenchRecord['audience'],actor:nullable(v.actor),...(v.actor_ref===undefined?{}:{actor_ref:v.actor_ref===null?null:id(v.actor_ref)}),old_status:nullable(v.old_status),new_status:nullable(v.new_status),...(material?{read_material:{source_ref:text(material.source_ref),revision:text(material.revision)}}:{})};
+  const manualMedia=v.manual_media;
+  if(manualMedia!==undefined&&(!material||!text(material.source_ref).startsWith('web:')||v.id!==material.source_ref
+    ||!Array.isArray(manualMedia)||manualMedia.length>8))throw new ApiError(502,'INVALID_RESPONSE');
+  const media=manualMedia?.map((value:unknown):NonNullable<WorkbenchRecord["manual_media"]>[number]=>{
+    const entry=object(value),kind=entry.kind;
+    if(Object.keys(entry).length!==2||kind!=='IMAGE'&&kind!=='VOICE'&&kind!=='VIDEO')throw new ApiError(502,'INVALID_RESPONSE');
+    return {media_ref:id(entry.media_ref),kind};
+  });
+  return {...(media?{manual_media:media}:{}),id:text(v.id),at:datetime(v.at),type:text(v.type),text:nullable(v.text),audience:v.audience as WorkbenchRecord['audience'],actor:nullable(v.actor),...(v.actor_ref===undefined?{}:{actor_ref:v.actor_ref===null?null:id(v.actor_ref)}),old_status:nullable(v.old_status),new_status:nullable(v.new_status),...(material?{read_material:{source_ref:text(material.source_ref),revision:text(material.revision)}}:{})};
 }
 function decodeDetail(value:unknown):WorkbenchDetail {
   const v=object(value),r=object(v.responsibility);if(!Array.isArray(v.records)||v.records.length>100)throw new ApiError(502,'INVALID_RESPONSE');

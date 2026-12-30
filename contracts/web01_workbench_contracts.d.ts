@@ -65,6 +65,8 @@ export interface WorkbenchRecord {
   actor_ref?: string | null;
   old_status: string | null; new_status: string | null;
   read_material?:{source_ref:string;revision:string};
+  /** Authorized attachments on one H5 update to a manually registered ticket. */
+  manual_media?:{media_ref:string;kind:'IMAGE'|'VOICE'|'VIDEO'}[];
 }
 export interface WorkbenchDetail {
   reporter_sex?: {value:'MALE'|'FEMALE';source:'REPORT_SNAPSHOT'|'LATER_LOOKUP'|'HISTORICAL_EVIDENCE';captured_at:string|null}|null;

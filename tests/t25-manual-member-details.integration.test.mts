@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict';
+import {testManualSupplement,testManualSupplementDenials,testManualSupplementDisabled} from './helpers/manual-member-supplement.mjs';
+test('MRD17 disabling manual writes keeps Web requests and original manual reading available',{timeout:120000},testManualSupplementDisabled);
+test('MRD17 rejects expired foreign and cross-ticket uploads, stale versions and revocation after a media lock',{timeout:120000},testManualSupplementDenials);
+test('MRD17 original member attaches one retained update and staff follow it once',{timeout:120000},testManualSupplement);
 import {test} from 'node:test';
 import {createHmac,randomUUID} from 'node:crypto';
 import {withT25ManualFixture} from './helpers/t25-app-notification-fixture.mjs';

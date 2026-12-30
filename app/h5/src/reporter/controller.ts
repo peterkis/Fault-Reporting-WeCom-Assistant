@@ -1,6 +1,7 @@
 import {reportState,reportTone} from '../lib/report';
 import type {ReporterEntry} from './entry';
 
+export interface ManualTicket {status:string;version:number;ticketNo:string}
 type Json=Record<string,unknown>;
 type Translator=(key:string)=>string;
 class ReporterError extends Error{constructor(readonly status:number){super('Reporter request failed');}}
@@ -25,14 +26,16 @@ function detail(value:unknown,ref:string):Json{
 
 /** Display lifecycle only. All identity, ownership and feedback decisions stay
  * with the existing Reporter APIs; this never calls the Web request APIs. */
-export function mountReporterController(entry:ReporterEntry,t:Translator):()=>void {
+export function mountReporterController(entry:ReporterEntry,t:Translator,onManual?:(detail:ManualTicket|null)=>void):()=>void {
  const ticket=element('ticket',HTMLElement),status=element('status',HTMLElement),items=element('timeline',HTMLOListElement),refreshButton=element('refresh',HTMLButtonElement),more=element('more',HTMLButtonElement),reauth=element('reauth',HTMLAnchorElement),logoutButton=element('logout',HTMLButtonElement);
  const member=entry.identityMode==='MEMBER_REQUIRED';
  if(!member)history.replaceState(null,'','/reporter/');
  let ref=entry.publicRef,cursor:string|null=null,etag:string|null=null,timer:ReturnType<typeof setInterval>|undefined,stopped=false,busy=false,generation=0,controller:AbortController|null=null,channel:BroadcastChannel|null=null,logoutRequested=false,disposed=false;
  const valid=(g:number)=>!disposed&&g===generation&&!stopped;
- const clearView=()=>{ticket.hidden=true;for(const id of ['title','number','state','closure-text','reporter-guidance','times','timeline'])element(id,HTMLElement).replaceChildren();document.getElementById('incident-milestones')?.remove();cursor=null;etag=null;more.hidden=true;};
- const cancel=(stop=true)=>{generation++;stopped=stop;busy=false;clearInterval(timer);controller?.abort();clearView();};
+ // A native file picker may background the H5 WebView. Hide the detail
+ // until revalidation without detaching the in-flight input or its UUID.
+ const clearView=(preserveManual=false)=>{ticket.hidden=true;if(!preserveManual)onManual?.(null);for(const id of ['title','number','state','closure-text','reporter-guidance','times','timeline'])element(id,HTMLElement).replaceChildren();document.getElementById('incident-milestones')?.remove();cursor=null;etag=null;more.hidden=true;};
+ const cancel=(stop=true,preserveManual=false)=>{generation++;stopped=stop;busy=false;clearInterval(timer);controller?.abort();clearView(preserveManual);};
  function statusError(code:number){return t(code===401?(member?'reporterAuthExpired':'reporterAccessExpired'):code===403||code===404?'reporterDenied':'reporterRetry');}
  async function request(path:string,options:RequestInit={},signal:AbortSignal|null=controller?.signal??null):Promise<{body:unknown;etag:string|null}|null>{
   const response=await fetch(path,{...options,credentials:'same-origin',cache:'no-store',redirect:'error',signal});
@@ -51,6 +54,7 @@ export function mountReporterController(entry:ReporterEntry,t:Translator):()=>vo
   while(items.children.length>100)items.firstElementChild?.remove();cursor=value.next_cursor;more.disabled=false;more.hidden=!cursor;
  }
  function renderDetail(value:Json){
+  onManual?.(member&&value.manual_source?{status:text(value.status),version:Number(value.version),ticketNo:text(value.ticket_no)}:null);
   const state=reportState({display_status:'TICKET_CREATED',ticket:{ticket_no:text(value.ticket_no),status:text(value.status)}});
   element('title',HTMLElement).textContent=t(value.title==='信息服务申请'?'serviceRequestTitle':'faultReportTitle');
   element('number',HTMLElement).textContent=text(value.ticket_no);
@@ -98,7 +102,7 @@ export function mountReporterController(entry:ReporterEntry,t:Translator):()=>vo
  function connect(){if(channel||!member||typeof BroadcastChannel!=='function'||logoutRequested||disposed)return;channel=new BroadcastChannel('yixiaoxiu-auth');channel.onmessage=event=>{if(logoutRequested||disposed)return;if(event.data==='reporter-logout'||event.data==='bot-feedback-logout'){logoutRequested=true;cancel();status.textContent=t('reporterLoggedOut');document.dispatchEvent(new Event('reporter-access-lost'));return;}if(event.data!=='revalidate')return;cancel(false);status.textContent=t('reporterRevalidating');void initialize(false,false);};}
  connect();
  const onRefresh=()=>{if(!ref||busy||logoutRequested)return;stopped=false;void refresh();};
- const onMore=()=>void moreHistory(),onLogout=()=>void logout(),onHidden=()=>{if(document.hidden)cancel(stopped);else if(!stopped){void refresh();schedule();}},onPageHide=()=>{cancel();channel?.close();channel=null;},onPageShow=(event:PageTransitionEvent)=>{if(event.persisted&&!logoutRequested&&!disposed){connect();void initialize(false);}};
+ const onMore=()=>void moreHistory(),onLogout=()=>void logout(),onHidden=()=>{if(document.hidden)cancel(stopped,true);else if(!stopped){void refresh();schedule();}},onPageHide=()=>{cancel();channel?.close();channel=null;},onPageShow=(event:PageTransitionEvent)=>{if(event.persisted&&!logoutRequested&&!disposed){connect();void initialize(false);}};
  refreshButton.addEventListener('click',onRefresh);more.addEventListener('click',onMore);logoutButton.addEventListener('click',onLogout);document.addEventListener('visibilitychange',onHidden);window.addEventListener('pagehide',onPageHide);window.addEventListener('pageshow',onPageShow);
  void initialize();
  return()=>{disposed=true;cancel();channel?.close();refreshButton.removeEventListener('click',onRefresh);more.removeEventListener('click',onMore);logoutButton.removeEventListener('click',onLogout);document.removeEventListener('visibilitychange',onHidden);window.removeEventListener('pagehide',onPageHide);window.removeEventListener('pageshow',onPageShow);};

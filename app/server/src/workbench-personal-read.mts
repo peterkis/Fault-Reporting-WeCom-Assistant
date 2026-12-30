@@ -9,6 +9,7 @@ import type {PersonalReadCommand,PersonalReadPage,PersonalReadPosition,PersonalR
 import {createWeb01WorkbenchQuery} from './web01-workbench-query.mjs';
 import {failP2016,guardP2016,uuidP2016,exactP2016,hashP2016,transactionP2016,cursorP2016,decodeCursorP2016,limitP2016} from './p2-016-domain-contracts.mjs';
 import {personalReadSchemaReady} from '../scripts/workbench-personal-read-migrate.mjs';
+import {hasManualSupplements} from './manual-supplement-schema.mjs';
 import {readManualReportSource} from './workbench-manual-report-source.mjs';
 
 interface Options {pool:PostgresPool;query:P2016TicketQuery;reviews:Pick<ReturnType<typeof createP2016ManualReviewFacade>,'canonicalItem'>;manualReviewEnabled:boolean;manualSourceEnabled?:boolean;enabled?:boolean}
@@ -80,12 +81,18 @@ export function createWorkbenchPersonalRead({pool,query,reviews,manualReviewEnab
   )`,values:[c.intakeId,c.kind,c.kind==='review'?c.id:c.canonical.id,c.principal.roles.some(role=>role==='ADMIN'||role==='DISPATCHER'),c.principal.principal_id,c.principal.roles.includes('HANDLER')?c.principal.team_ids:[]]};}
   async function sources(tx:PostgresTransaction,c:Authorized,after:{kind:PersonalReadSourceKind;id:string}|null=null,n=100):Promise<SourceRow[]>{
     const r=readable(c);
+    const manual=manualSourceEnabled&&c.kind==='ticket'&&await hasManualSupplements(tx);
     const rows=(await tx.query<SourceRow>(r.sql+`, coordinates AS (
       SELECT i.id AS intake_id,'WEB'::text AS source_kind,max(s.input_revision) AS latest_position
       FROM readable r JOIN intake.service_intake i ON i.id=r.id JOIN intake.web_request_binding b ON b.intake_id=i.id
       JOIN intake.web_submission s ON s.intake_id=i.id AND s.retention_until>platform.local_now()
       WHERE i.source_provider='YIXIAOXIU_WEB' AND b.revoked_at IS NULL AND b.retention_until>platform.local_now()
       GROUP BY i.id
+      ${manual?`UNION ALL SELECT i.id,'WEB',max(s.input_revision) FROM readable r JOIN intake.service_intake i ON i.id=r.id
+        JOIN workbench_reporter.manual_supplement s ON s.intake_id=i.id AND s.ticket_id=$3::uuid
+        JOIN intake.contact_journey j ON j.id=s.journey_id AND j.origin_intake_id=i.id AND j.linked_ticket_id=s.ticket_id
+        WHERE i.source_provider='STAFF_MANUAL_REPORT' AND j.reporter_identity_hash=s.owner_hash
+          AND s.retention_until_epoch_ms>platform.physical_epoch_ms() AND j.retention_until_epoch_ms>platform.physical_epoch_ms() GROUP BY i.id`:''}
       UNION ALL SELECT i.id,'MANUAL',1::bigint FROM readable r JOIN intake.service_intake i ON i.id=r.id
         WHERE $7::boolean AND i.source_provider='STAFF_MANUAL_REPORT' AND i.manual_report_snapshot IS NOT NULL
       UNION ALL SELECT i.id,'BOT',max(rel.sequence_no)::bigint FROM readable r JOIN intake.service_intake i ON i.id=r.id
@@ -118,6 +125,17 @@ export function createWorkbenchPersonalRead({pool,query,reviews,manualReviewEnab
       WHERE i.source_provider='YIXIAOXIU_WEB' AND b.revoked_at IS NULL AND b.retention_until>platform.local_now()
         AND s.retention_until>platform.local_now() AND s.id=$7::uuid AND s.input_revision=$8::bigint
       FOR SHARE OF i,b,s`,[...r.values,command.source_ref.slice(4),command.revision])).rows[0];
+    if(!row&&manualSourceEnabled&&c.kind==='ticket'&&await hasManualSupplements(tx)){
+      const manual=(await tx.query<{intake_id:string}>(r.sql+`SELECT i.id::text AS intake_id
+        FROM readable r JOIN intake.service_intake i ON i.id=r.id
+        JOIN workbench_reporter.manual_supplement s ON s.intake_id=i.id AND s.ticket_id=$3::uuid
+        JOIN intake.contact_journey j ON j.id=s.journey_id AND j.origin_intake_id=i.id AND j.linked_ticket_id=s.ticket_id
+        WHERE i.source_provider='STAFF_MANUAL_REPORT' AND j.reporter_identity_hash=s.owner_hash
+          AND s.retention_until_epoch_ms>platform.physical_epoch_ms() AND j.retention_until_epoch_ms>platform.physical_epoch_ms()
+          AND s.id=$7::uuid AND s.input_revision=$8::bigint FOR SHARE OF i,j,s`,
+        [...r.values,command.source_ref.slice(4),command.revision])).rows[0];
+      if(manual)return {intakeId:manual.intake_id,kind:'WEB' as const};
+    }
     if(!row)failP2016('NOT_FOUND',404);return {intakeId:row.intake_id,kind:'WEB' as const};
   }
   async function ready(tx:PostgresTransaction){if(!await personalReadSchemaReady(tx))failP2016('ACTION_FAILED',503);}

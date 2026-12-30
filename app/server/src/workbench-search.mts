@@ -11,6 +11,7 @@ import {preferGenericPlan,intakeCompletedClosingSql,windowTicketExclusionSql,sta
 import type {SqlParamBuilder} from './web01-workbench-query.mjs';
 import type {WorkbenchSessionPredicate,createWeComWorkbenchAuthentication} from './p2-016-workbench-wecom-auth.mjs';
 import {sourceGroupOriginBindingSql,GROUP_REF_SQL,validGroupSql} from './workbench-source-groups.mjs';
+import {manualSupplementPresent} from './manual-supplement-schema.mjs';
 import {supplementMaterialsSql,SUPPLEMENT_RESOLUTION_SQL} from './workbench-supplement-follow-up.mjs';
 import {ticketPredicateP2016} from './p2-016-ticket-query.mjs';
 import {P2016_LIMITS,failP2016,cursorTimestampP2016,uuidP2016,limitP2016,publicP2016,transactionP2016} from './p2-016-domain-contracts.mjs';
@@ -106,7 +107,7 @@ export function createWorkbenchSearch({pool,query,cards,enabled=false,localTestP
   * Builds a pushed-down search query allocating only parameters actually referenced in SQL.
   * When keyLimitParam / targetIdsParam are provided, bounds inner scans before LATERAL enrichment.
   */
- function sql({pb,principal,clock,c,window,web,manual,supplements,schedules,targetIdsParam,keyLimitParam,keyset,ctePrefix=''}:{pb:SqlParamBuilder;principal:WorkbenchPrincipal;clock:WorkbenchClock|null;c:WorkbenchSearchCriteria;window:Window;web:boolean;manual:boolean;supplements:boolean;schedules:boolean;targetIdsParam?:string;keyLimitParam?:string;keyset?:{atParam:string;groupParam:string;kindParam:string;idParam:string};ctePrefix?:string}){
+ function sql({pb,principal,clock,c,window,web,manual,manualSupplement,supplements,schedules,targetIdsParam,keyLimitParam,keyset,ctePrefix=''}:{pb:SqlParamBuilder;principal:WorkbenchPrincipal;clock:WorkbenchClock|null;c:WorkbenchSearchCriteria;window:Window;web:boolean;manual:boolean;manualSupplement:boolean;supplements:boolean;schedules:boolean;targetIdsParam?:string;keyLimitParam?:string;keyset?:{atParam:string;groupParam:string;kindParam:string;idParam:string};ctePrefix?:string}){
   const pred=ticketPredicateP2016(principal);
   const isAdmin=()=>pb.once('isAdmin',pred.values[0],'boolean');
   const principalId=()=>pb.once('principalId',pred.values[1],'uuid');
@@ -301,7 +302,7 @@ export function createWorkbenchSearch({pool,query,cards,enabled=false,localTestP
   const handlingCards='COALESCE(cards.ticket_handling,FALSE)';
   const followed=features.follow?buildFollowPredicateSql({kind:'any',idExpr:'cards.id',intakeIdExpr:'cards.intake_id',principalParam:principalId(),nowEpochParam:nowEpoch(),nowLocalParam:nowLocal()}):'FALSE';
   const supplement=supplements?`LEFT JOIN LATERAL (
-   ${supplementMaterialsSql('cards.intake_id','cards.id',nowEpoch())}
+   ${supplementMaterialsSql('cards.intake_id','cards.id',nowEpoch(),manualSupplement)}
    SELECT count(*)::integer AS material_count,COALESCE(bool_or(proof.id IS NULL),FALSE) AS pending
    FROM materials m LEFT JOIN LATERAL (${SUPPLEMENT_RESOLUTION_SQL.replaceAll('$2::uuid','cards.id')}) proof ON TRUE
   ) supplement ON cards.kind='ticket'`:`LEFT JOIN LATERAL (SELECT 0 AS material_count,FALSE AS pending) supplement ON TRUE`;
@@ -429,12 +430,12 @@ export function createWorkbenchSearch({pool,query,cards,enabled=false,localTestP
     if(valid?.valid!==true)throw new WorkbenchError(WORKBENCH_ERROR_CODES.unauthenticated,401);
     // The shared normalizer validates the calendar pair. Reuse the board's
     // inclusive civil-date convention and capture the transaction clock in one round trip.
-    const webSchema="to_regclass('intake.web_submission') IS NOT NULL AND to_regclass('intake.web_request_binding') IS NOT NULL AS web";
+    const webSchema="to_regclass('intake.web_submission') IS NOT NULL AND to_regclass('intake.web_request_binding') IS NOT NULL AS web,"+manualSupplementPresent+" AS manual";
     const windowClock=c.range==='custom'
-     ?(await tx.query<WindowClock & {web:boolean}>(`SELECT to_char($1::date,'YYYY-MM-DD HH24:MI:SS') AS "from",
+     ?(await tx.query<WindowClock & {web:boolean;manual:boolean}>(`SELECT to_char($1::date,'YYYY-MM-DD HH24:MI:SS') AS "from",
        to_char($2::date+interval '1 day','YYYY-MM-DD HH24:MI:SS') AS until,
        platform.physical_epoch_ms()::text AS now_epoch,to_char(platform.local_now(),'YYYY-MM-DD HH24:MI:SS') AS now_local,${webSchema}`,[c.handled_from,c.handled_to])).rows[0]
-     :(await tx.query<WindowClock & {web:boolean}>(`WITH stamp AS (SELECT platform.physical_epoch_ms()::text AS now_epoch,platform.local_now() AS local_ts)
+     :(await tx.query<WindowClock & {web:boolean;manual:boolean}>(`WITH stamp AS (SELECT platform.physical_epoch_ms()::text AS now_epoch,platform.local_now() AS local_ts)
        SELECT to_char(date_trunc('day',stamp.local_ts)-interval '1 day','YYYY-MM-DD HH24:MI:SS') AS "from",
        to_char(date_trunc('day',stamp.local_ts)+interval '1 day','YYYY-MM-DD HH24:MI:SS') AS until,
        stamp.now_epoch,to_char(stamp.local_ts,'YYYY-MM-DD HH24:MI:SS') AS now_local,${webSchema} FROM stamp`)).rows[0];
@@ -449,7 +450,7 @@ export function createWorkbenchSearch({pool,query,cards,enabled=false,localTestP
      const material=await tx.query(canonicalWebMaterialSql(),scope.values);
      if(material.rowCount||c.sources.includes('WEB_REQUEST'))failP2016('DISABLED',503);
     }
-    const baseOpts={principal:p,clock,c,window,web:windowClock.web===true,manual:features.manual,supplements:features.supplements,schedules:features.schedules};
+    const baseOpts={principal:p,clock,c,window,web:windowClock.web===true,manualSupplement:windowClock.manual,manual:features.manual,supplements:features.supplements,schedules:features.schedules};
     if(cursor){
      const anchorPb=createParamBuilder();
      const anchorId=anchorPb.add(cursor.id,'uuid');
@@ -470,7 +471,7 @@ export function createWorkbenchSearch({pool,query,cards,enabled=false,localTestP
     const selected=result.rows.slice(0,limit);
     keys=cursor?[cursor,...selected]:selected;
     const hydrated=await cards.readSearchCards(tx,p,clock,selected);
-    return {selected,hydrated,web:baseOpts.web,bound,window,clock,
+    return {selected,hydrated,web:baseOpts.web,manualSupplement:baseOpts.manualSupplement,bound,window,clock,
      witness:priority&&c.q!==''?result.rows[limit]:undefined};
    });
    // Release the transaction connection before public source and attention lookups.
@@ -499,7 +500,7 @@ export function createWorkbenchSearch({pool,query,cards,enabled=false,localTestP
        WHERE scope_principal.id=${principalCheckId} AND scope_principal.is_active
          AND scope_current.roles @> ${rolesParam} AND scope_current.roles <@ ${rolesParam}
          AND scope_current.teams @> ${teamsParam} AND scope_current.teams <@ ${teamsParam})`;
-     const baseOpts={principal:p,clock:null,c,window:prepared.window,web:prepared.web,manual:features.manual,supplements:features.supplements,schedules:features.schedules};
+     const baseOpts={principal:p,clock:null,c,window:prepared.window,web:prepared.web,manualSupplement:prepared.manualSupplement,manual:features.manual,supplements:features.supplements,schedules:features.schedules};
      const targetIds=[...new Set([...(cursor?[cursor.id]:[]),...prepared.selected.map(row=>row.id),...(witness?[witness.id]:[])])];
      const targetIdsParam=targetIds.length?pb.add(targetIds,'uuid[]'):undefined;
      const targetedRelation=targetIdsParam?sql({...baseOpts,pb,targetIdsParam}):null;

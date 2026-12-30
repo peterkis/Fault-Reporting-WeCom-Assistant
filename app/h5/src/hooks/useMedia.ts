@@ -28,7 +28,7 @@ function uploadFailure(stage:UploadStage,reason:unknown):MediaUploadFailure{
  return {stage,code,messageKey:uploadMessages[code]};
 }
 
-export function createMediaController(getBootstrap:()=>Bootstrap,transcript:(event:VoiceTranscriptEvent)=>void,message:(key:string)=>string){
+export function createMediaController(getBootstrap:()=>Bootstrap,transcript:(event:VoiceTranscriptEvent)=>void,message:(key:string)=>string,reserve:typeof api.reserve=api.reserve){
  const native=()=>getBootstrap().h5.sdk.enabled&&/wxwork/i.test(navigator.userAgent);
  const canClear=typeof navigator!=='undefined'&&Boolean(navigator.mediaDevices?.getUserMedia)&&typeof MediaRecorder!=='undefined',canWecom=typeof navigator!=='undefined'&&native();
  let items:DraftMedia[]=[],itemIds:readonly string[]=[],error:string|null=null,errorTone:'error'|'info'='error',recording:RecordingSnapshot={canClear,canWecom,starting:false,recording:false,seconds:0,cancelling:false};
@@ -58,7 +58,7 @@ export function createMediaController(getBootstrap:()=>Bootstrap,transcript:(eve
    let stage:UploadStage='RESERVE';
    replace(id,value=>{if(value.status==='ERROR'){const {failure:_failure,...base}=value;return {...base,status:'RESERVING',progress:0,controller};}return {...value,status:'RESERVING',progress:0,controller};});
    try{
-    const reservation=item.ref?{media_ref:item.ref}:await api.reserve({schema_version:1,client_command_id:item.id,kind:item.kind,mime_type:item.mimeType.split(';')[0]?.trim().toLowerCase()??'',byte_size:item.byteSize,duration_ms:item.durationMs},bootstrap.csrf_token,controller.signal);
+    const reservation=item.ref?{media_ref:item.ref}:await reserve({schema_version:1,client_command_id:item.id,kind:item.kind,mime_type:item.mimeType.split(';')[0]?.trim().toLowerCase()??'',byte_size:item.byteSize,duration_ms:item.durationMs},bootstrap.csrf_token,controller.signal);
     if(!alive||controller.signal.aborted||!items.some(value=>value.id===id)){await api.cancelUpload(reservation.media_ref,bootstrap.csrf_token,item.id).catch(()=>undefined);return;}
     replace(id,value=>({...value,status:'UPLOADING',progress:0,controller,ref:reservation.media_ref}));
     if(item.localId){
@@ -179,10 +179,10 @@ export function createMediaController(getBootstrap:()=>Bootstrap,transcript:(eve
 }
 export type MediaController=ReturnType<typeof createMediaController>;
 /** The controller is stable. Components subscribe only to the slice they display. */
-export function useMedia(bootstrap:Bootstrap,onTranscript:(event:VoiceTranscriptEvent)=>void):MediaController{
+export function useMedia(bootstrap:Bootstrap,onTranscript:(event:VoiceTranscriptEvent)=>void,reserve?:typeof api.reserve):MediaController{
  const {t}=useTranslation(),current=useRef({bootstrap,onTranscript,t});current.current={bootstrap,onTranscript,t};
  const controller=useRef<MediaController|null>(null);
- if(!controller.current)controller.current=createMediaController(()=>current.current.bootstrap,text=>current.current.onTranscript(text),key=>current.current.t(key));
+ if(!controller.current)controller.current=createMediaController(()=>current.current.bootstrap,text=>current.current.onTranscript(text),key=>current.current.t(key),reserve);
  const value=controller.current;useEffect(()=>{value.mount();return()=>value.dispose();},[value]);return value;
 }
 export function useMediaItemIds(controller:MediaController){return useSyncExternalStore(controller.subscribe,controller.getItemIds,controller.getItemIds);}

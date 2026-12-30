@@ -16,6 +16,7 @@ import {assertLocalDateTime} from './platform/time-contract.mjs';
 import {decodeWebMedia} from '../../../shared/workbench-web-report-browser-contracts.mjs';
 import {awaitYxxH5MediaRead} from './yxx-h5-media-budget.mjs';
 import type {ApplicationMemberVerifier,VerifiedApplicationMember} from './wecom-application-member.mjs';
+import {hasManualSupplements} from './manual-supplement-schema.mjs';
 import {applicationRecipientProof} from './yxx-application-member-auth.mjs';
 
 type Context=Parameters<NonNullable<WorkbenchHttpOptions['authenticatedHandler']>>[0];
@@ -29,7 +30,7 @@ export interface WorkbenchWebReportLifecyclePort {
 }
 export interface WorkbenchWebReportMediaPort {
  listForIntake(input:{intakeId:string;verifyCurrentRead:()=>Promise<void>}):Promise<readonly WorkbenchWebMedia[]>;
- readForIntake(input:{intakeId:string;ref:string;verifyCurrentRead:()=>Promise<void>;variant?:'ORIGINAL'|'PLAYABLE';signal?:AbortSignal}):Promise<{asset:WorkbenchWebMedia;mime_type:string;byte_size:number;stream:Readable;signal?:AbortSignal;close():Promise<void>}>;
+ readForIntake(input:{manualTicketId?:string;intakeId:string;ref:string;verifyCurrentRead:()=>Promise<void>;variant?:'ORIGINAL'|'PLAYABLE';signal?:AbortSignal}):Promise<{asset:WorkbenchWebMedia;mime_type:string;byte_size:number;stream:Readable;signal?:AbortSignal;close():Promise<void>}>;
 }
 const EMPTY_URGE:WorkbenchWebUrge={active:false,count:0,last_urged_at:null};
 const OPEN=new Set(['NEW','QUEUED','ACCEPTED','IN_PROGRESS','WAITING_REQUESTER','WAITING_VENDOR','REOPENED']);
@@ -166,7 +167,8 @@ export function createWorkbenchWebReport({pool,query,ticketQuery,lifecycle=null,
   readReporterProfile,
   async handler(context:Context){
    const {request,response,url,authContext,json,readJson,validateWriteRequest}=context;
-   const report=/^\/api\/workbench\/items\/(ticket|review|intake)\/([a-f0-9-]{36})\/web-report(?:\/media\/([a-f0-9-]{36}))?$/iu.exec(url.pathname);
+   const manual=/^\/api\/workbench\/items\/(ticket)\/([a-f0-9-]{36})\/manual-supplements\/media\/([a-f0-9-]{36})$/iu.exec(url.pathname);
+   const report=manual??/^\/api\/workbench\/items\/(ticket|review|intake)\/([a-f0-9-]{36})\/web-report(?:\/media\/([a-f0-9-]{36}))?$/iu.exec(url.pathname);
    const progress=/^\/api\/tickets\/([a-f0-9-]{36})\/member-progress(?:\/commands\/([a-f0-9-]{36}))?$/iu.exec(url.pathname);
    const profile=/^\/api\/workbench\/items\/(ticket|review|intake)\/([a-f0-9-]{36})\/reporter-profile$/iu.exec(url.pathname);
    if(!report&&!progress&&!profile)return false;if(!enabled||stopped)failP2016('DISABLED',503);
@@ -190,9 +192,10 @@ export function createWorkbenchWebReport({pool,query,ticketQuery,lifecycle=null,
     let lease:Awaited<ReturnType<WorkbenchWebReportMediaPort['readForIntake']>>|null=null;
     let outputSignal:AbortSignal|null=null;const stopOutput=()=>{response.destroy();};
     try{
-     const item=await awaitYxxH5MediaRead(controller.signal,()=>query.authorizedIdentity(authContext,kind,id));if(!await awaitYxxH5MediaRead(controller.signal,()=>source(item)))failP2016('NOT_FOUND',404);
-     const verify=async()=>{controller.signal.throwIfAborted();await awaitYxxH5MediaRead(controller.signal,()=>verifyRead(authContext,item));controller.signal.throwIfAborted();};
-     lease=await media.readForIntake({intakeId:item.intake_id,ref:uuidP2016(report[3]),variant,verifyCurrentRead:verify,signal:controller.signal});
+     const item=await awaitYxxH5MediaRead(controller.signal,()=>query.authorizedIdentity(authContext,kind,id));if(manual){if(item.kind!=='ticket'||item.id!==id||!await hasManualSupplements(pool))failP2016('NOT_FOUND',404);}
+     else if(!await awaitYxxH5MediaRead(controller.signal,()=>source(item)))failP2016('NOT_FOUND',404);
+     const verify=async()=>{controller.signal.throwIfAborted();await awaitYxxH5MediaRead(controller.signal,()=>verifyRead(authContext,item,Boolean(manual)));controller.signal.throwIfAborted();};
+     lease=await media.readForIntake({...(manual?{manualTicketId:id}:{}),intakeId:item.intake_id,ref:uuidP2016(report[3]),variant,verifyCurrentRead:verify,signal:controller.signal});
      outputSignal=lease.signal?AbortSignal.any([controller.signal,lease.signal]):controller.signal;
      outputSignal.addEventListener('abort',stopOutput,{once:true});outputSignal.throwIfAborted();
      await awaitYxxH5MediaRead(outputSignal,verify);

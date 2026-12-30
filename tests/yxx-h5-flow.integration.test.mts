@@ -1,4 +1,5 @@
 import {test} from 'node:test';
+import {testManualSupplementBrowser} from './helpers/manual-member-supplement-browser.mjs';
 import assert from 'node:assert/strict';
 import {request as httpRequest} from 'node:http';
 import type {IncomingHttpHeaders} from 'node:http';
@@ -139,6 +140,8 @@ async function verifyDetailMedia(origin:string,ticketId:string,cookie:{name:stri
   }
   await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],failure);
 }
+
+test('MRD17 H5 manual update retains its UUID after lost acknowledgement and staff follow it in the real PC',{timeout:120000},testManualSupplementBrowser);
 
 test('H5 real HTTP, Core, media Worker and current workbench READ share one isolated source and original UUID',{timeout:240000},async()=>{
   const databaseUrl=process.env.PILOT_DATABASE_URL;assert.ok(databaseUrl,'PILOT_DATABASE_URL is required for the H5 flow integration');

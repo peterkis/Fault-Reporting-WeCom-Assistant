@@ -1052,10 +1052,28 @@ export function createWeb01WorkbenchQuery({pool,query,sourceGroups=null,workbenc
       const at=page?cursorTimestampP2016(page.at):null,recordId=page?.record_id??null;
       if(page&&(typeof recordId!=='string'||recordId.length>100||recordId.includes('\0')))failP2016('CURSOR_INVALID');
       // Known safe report text, not raw frames, identity tokens, arbitrary payloads or delivery metadata.
-      const report=await pool.query<{source_provider:string}>(`SELECT source_provider FROM intake.service_intake
+      const report=await pool.query<{source_provider:string;manual_materials:boolean}>(`SELECT source_provider,
+        to_regclass('workbench_reporter.manual_supplement') IS NOT NULL AS manual_materials FROM intake.service_intake
         WHERE id=$1::uuid AND retention_until>$2::timestamp without time zone`,[selected.intake_id,clock.nowLocal]);
       const web=report.rows[0]?.source_provider==='YIXIAOXIU_WEB';
       const manual=personalReadEnabled&&manualReportsEnabled&&report.rows[0]?.source_provider==='STAFF_MANUAL_REPORT'?await readManualReportSource(pool,selected.intake_id):null;
+      const manualMaterials=manualReportsEnabled&&report.rows[0]?.source_provider==='STAFF_MANUAL_REPORT'
+        &&report.rows[0].manual_materials&&selected.kind==='ticket';
+      // The H5 submission is the exact Web material. It never supplies an
+      // initial Web source, reporter profile or permission to open a Web form.
+      const manualUpdates=manualMaterials?`UNION ALL
+        SELECT 'web:'||s.id::text,to_char(platform.local_from_epoch_ms(s.received_epoch_ms),'YYYY-MM-DD HH24:MI:SS'),
+          '报修补充',s.content,'REPORT',NULL,NULL,NULL,'web:'||s.id::text,s.input_revision::text,NULL::text
+        FROM workbench_reporter.manual_supplement s JOIN retained_intake i ON i.id=s.intake_id
+        JOIN intake.contact_journey j ON j.id=s.journey_id AND j.origin_intake_id=i.id AND j.linked_ticket_id=s.ticket_id
+        WHERE i.source_provider='STAFF_MANUAL_REPORT' AND s.ticket_id=$3::uuid AND j.reporter_identity_hash=s.owner_hash
+          AND s.retention_until_epoch_ms>${FINAL_EPOCH_SQL} AND j.retention_until_epoch_ms>${FINAL_EPOCH_SQL}`:'';
+      const pageRecord=manualMaterials?`CASE WHEN page.id LIKE 'web:%' THEN to_jsonb(page)||jsonb_build_object(
+        'manual_media',COALESCE((SELECT jsonb_agg(jsonb_build_object('media_ref',m.media_ref,'kind',m.kind)
+          ORDER BY m.created_epoch_ms,m.media_ref) FROM intake.web_media_upload m
+          WHERE m.manual_supplement_id=substring(page.id from 5)::uuid AND m.manual_ticket_id=$3::uuid
+            AND m.state='BOUND' AND m.purged_epoch_ms IS NULL AND m.expires_epoch_ms>${FINAL_EPOCH_SQL}),'[]'::jsonb))
+        ELSE to_jsonb(page) END`:'row_to_json(page)';
       const manualRecords=manual?`UNION ALL
         SELECT 'manual:'||i.id::text,to_char(i.created_at,'YYYY-MM-DD HH24:MI:SS'),'报修原文',i.manual_report_snapshot->>'description',
           'REPORT',NULL,NULL,NULL,'manual:'||i.id::text,'1'::text,NULL::text FROM intake.service_intake i
@@ -1100,6 +1118,7 @@ export function createWeb01WorkbenchQuery({pool,query,sourceGroups=null,workbenc
         WHERE $2='intake' AND e.intake_id=$1::uuid
         ${webRecords}
         ${manualRecords}
+        ${manualUpdates}
       ), page AS (SELECT * FROM records WHERE ($4::text IS NULL OR (at,id)<($4::text,$5::text))
         ORDER BY at DESC,id DESC LIMIT $6)`;
       // The legacy responsibility view retains history. Filter current ownership
@@ -1127,7 +1146,7 @@ export function createWeb01WorkbenchQuery({pool,query,sourceGroups=null,workbenc
       const detailSource:NonNullable<WorkbenchReadAccess['detailSource']>={
         // JSON preserves the record column order of the original detail response.
         sql:recordsSql+` SELECT json_build_object('description',(SELECT summary FROM retained_intake),
-          'reported_at',(${reportedSql}),'records',COALESCE((SELECT json_agg(row_to_json(page) ORDER BY at DESC,id DESC) FROM page),'[]'::json))`,
+          'reported_at',(${reportedSql}),'records',COALESCE((SELECT json_agg(${pageRecord} ORDER BY at DESC,id DESC) FROM page),'[]'::json))`,
         values:[selected.intake_id,selected.kind,selected.id,at,recordId,n+1],value:null,
         ...(follow&&kind==='review'?{reviewIds:[...new Set([uuidP2016(id),...(selected.kind==='review'?[selected.id]:[])])]}:{}),
       };

@@ -14,6 +14,7 @@ import {lstat} from 'node:fs/promises';
 import {createYxxH5MediaPrivateStore} from './yxx-h5-media-store.mjs';
 import {createYxxH5MediaWeCom} from './yxx-h5-media-wecom.mjs';
 import {createYxxH5MediaFFmpegTranscoder,h5ImageCompressionAvailable} from './yxx-h5-media-transcode.mjs';
+import {requireManualSupplements} from './manual-supplement-schema.mjs';
 import {failYxx} from './p2-g2-yixiaoxiu-contract.mjs';
 
 /** Explicit resource injection. This option never changes the existing member write flags. */
@@ -26,6 +27,7 @@ export interface YxxH5RuntimeOptions {
   accessTokenProvider?:WeComAccessTokenProvider;
   fetchImpl?:typeof fetch;
   workbenchProgressEnabled?:boolean;
+  manualSupplementEnabled?:boolean;
   performanceEnabled?:boolean;
   compressionEnabled?:boolean;
   /** Derived from the single workbenchMediaEmployeeReadEnabled setting. */
@@ -52,12 +54,13 @@ export async function mediaVideoToolsReady(options:YxxH5RuntimeOptions){
 export function validateYxxH5RuntimeOptions(options:YxxH5RuntimeOptions|null|undefined,role:'APP'|'WORKER'='APP') {
   if(options===null||options===undefined)return false;
   if(!options||typeof options!=='object'||Array.isArray(options)||options.enabled!==undefined&&typeof options.enabled!=='boolean'
+    ||options.manualSupplementEnabled!==undefined&&typeof options.manualSupplementEnabled!=='boolean'
     ||options.workbenchProgressEnabled!==undefined&&typeof options.workbenchProgressEnabled!=='boolean'
     ||options.performanceEnabled!==undefined&&typeof options.performanceEnabled!=='boolean'
     ||options.compressionEnabled!==undefined&&typeof options.compressionEnabled!=='boolean'
     ||options.employeeReadEnabled!==undefined&&typeof options.employeeReadEnabled!=='boolean'
     ||options.previousStaticRoot!==undefined&&!absolutePath(options.previousStaticRoot))failYxx('CONFIG_INVALID');
-  if(options.enabled!==true){if(options.workbenchProgressEnabled===true||options.performanceEnabled===true||options.compressionEnabled===true||options.employeeReadEnabled===true||options.previousStaticRoot!==undefined)failYxx('CONFIG_INVALID');return false;}
+  if(options.enabled!==true){if(options.manualSupplementEnabled===true||options.workbenchProgressEnabled===true||options.performanceEnabled===true||options.compressionEnabled===true||options.employeeReadEnabled===true||options.previousStaticRoot!==undefined)failYxx('CONFIG_INVALID');return false;}
   if(!absolutePath(options.privateRoot)||!(options.key instanceof Uint8Array)||options.key.byteLength!==32
     ||options.accessTokenProvider!==undefined&&typeof options.accessTokenProvider!=='function'
     ||options.fetchImpl!==undefined&&typeof options.fetchImpl!=='function'
@@ -107,10 +110,12 @@ export function createYxxH5Runtime({pool,scopeSecret,publicOrigin,corpId,agentId
     return closing;
   }
   return Object.freeze({enabled,performanceEnabled,previousStaticRoot:options?.previousStaticRoot,lifecycle,profile,profileEnricher,media,wecom,sdk,runOnce,close,
+    manualSupplementEnabled:enabled&&options?.manualSupplementEnabled===true,
     workbenchProgressEnabled:enabled&&options?.workbenchProgressEnabled===true,
     async ready() {
       if(!enabled)return true;
       try{
+        if(options?.manualSupplementEnabled)await requireManualSupplements(pool);
         if(employeeReadEnabled&&!await mediaEmployeeReadSchemaReady(pool))return false;
         if(employeeReadEnabled&&role==='WORKER'&&(!selected||!await mediaVideoToolsReady(selected)))return false;
         if(compressionEnabled&&!await mediaConversionDiagnosticsReady(pool))return false;
