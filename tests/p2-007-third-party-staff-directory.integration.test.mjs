@@ -38,7 +38,7 @@ test('MRD-04 quarantines every conflicting employee and every edge before public
   const settings={rootRef:'hospital',departmentIds:['d00000'],corpId:'test',agentId:'123',validationProfile:'ISOLATED_TEST',
     pinyinEnabled:true,manualSyncEnabled:true,quarantineEmployeeConflicts:true};
   const scope=reporterScope(settings,settings.corpId,settings.agentId,settings.validationProfile);
-  await withP2016IsolatedDatabase({databaseUrl,purpose:'reporterconflict',run:async context=>{
+  await withP2016IsolatedDatabase({databaseUrl,purpose:'mrdconflict',run:async context=>{
     await prepare(context);
     const {pool}=context,params={databaseUrl:context.databaseUrl,expectedDatabase:new URL(context.databaseUrl).pathname.slice(1),mode:'apply'};
     await migrateReporterSync(params);await migrateReporterSearch(params);
