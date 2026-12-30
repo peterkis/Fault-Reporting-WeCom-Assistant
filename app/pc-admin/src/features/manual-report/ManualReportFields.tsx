@@ -82,7 +82,7 @@ export function ManualReportFields({value,change,validation,disabled,draftStatus
     }
   };
 
-  return <Fieldset disabled={disabled}>
+  return <><Fieldset disabled={disabled}>
     <Fieldset.Legend className="sr-only">本次报修情况</Fieldset.Legend>
     <div className="manual-report-fields">
       <WorkbenchSelect label="来源" aria-label="报修来源" value={value.source} onChange={event=>change({...value,source:event==='ON_SITE'?'ON_SITE':'PHONE'})} isDisabled={disabled}>
@@ -132,7 +132,10 @@ export function ManualReportFields({value,change,validation,disabled,draftStatus
       {validation.errorNode('description')}
       <small id="manual-description-hint">不填写患者资料、口令或其它敏感业务记录。<span>{Array.from(value.description).length} / 4000</span></small>
     </Label>
+  </Fieldset>
+    {/* HeroUI toggles a provider inside a disabled Fieldset. Keep the same
+        authorized selection mounted while a restored team loads. */}
     {lookup?.verified?<RecentReporterTickets key={lookup.verified.selection_ref} selected={lookup.verified}
       csrf={lookup.csrf} onUnauthorized={lookup.onUnauthorized} disabled={disabled}/>:null}
-  </Fieldset>;
+  </>;
 }

@@ -205,6 +205,12 @@ test('MRD-23 restores a verified relationship and the exact team without a secon
     await browser.command('Page.reload');
     await browser.waitFor(`performance.timeOrigin!==${before}&&document.readyState==='complete'`);
   };
+  const assertRestoredReads=async()=>{
+    // Only the two local permission-scoped lookups. No search, member
+    // detail, duplicate recent list or admission when a team query resolves.
+    await browser.waitFor("globalThis.__mrdReads.includes('recent-tickets')");
+    assert.deepEqual(await browser.evaluate('globalThis.__mrdReads'),['draft-access','recent-tickets']);
+  };
   const script=`(()=>{
     const raw=fetch;globalThis.__mrdReads=[];
     globalThis.fetch=(path,options)=>{
@@ -270,7 +276,7 @@ test('MRD-23 restores a verified relationship and the exact team without a secon
     assert.equal(await browser.evaluate("document.querySelector('[data-reporter-verification-time]').title"),proofTime);
     assert.equal(await browser.evaluate("document.querySelector('[data-reporter-state=verified]').textContent.includes("+JSON.stringify(relationship)+")"),true);
     assert.equal(await browser.evaluate("document.querySelector('[data-field-label=报修来源] select').value"),'ON_SITE');
-    assert.deepEqual(await browser.evaluate('globalThis.__mrdReads'),['draft-access']);
+    await assertRestoredReads();
     await image(browser,root,'restored.png');
     await click('show-manual-drafts');
     await browser.waitFor("!!document.querySelector('.manual-draft-row [data-gender=FEMALE]')");
@@ -285,7 +291,7 @@ test('MRD-23 restores a verified relationship and the exact team without a secon
     assert.equal(await field('联系方式'),'7788');
     await click('submit-manual-self-handling');
     await browser.waitFor("!!document.querySelector('#manual-error-team')&&document.activeElement?.getAttribute('aria-label')==='本人处理组'");
-    assert.deepEqual(await browser.evaluate('globalThis.__mrdReads'),['draft-access']);
+    await assertRestoredReads();
     await image(browser,root,'lost-team.png');
     await browser.waitFor(ready+".includes('草稿已保存')");
     stage='revoke selection';
@@ -297,6 +303,7 @@ test('MRD-23 restores a verified relationship and the exact team without a secon
     assert.equal(await browser.evaluate("!!document.querySelector('[data-reporter-verification-time]')"),false);
     assert.equal(await browser.evaluate("document.querySelector('[data-action=submit-manual-self-handling]').disabled"),true);
     assert.equal(roster.state.detailCalls,details);
+    assert.deepEqual(await browser.evaluate('globalThis.__mrdReads'),['draft-access']);
     await image(browser,root,'no-access.png');
     stage='manual fallback from directory';
     await roster.grant();
