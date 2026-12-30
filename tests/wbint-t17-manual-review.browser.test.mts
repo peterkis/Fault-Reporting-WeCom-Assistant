@@ -94,8 +94,8 @@ test('MRD-13 authorized Review shows callback and original department separately
     assert.equal(/合成新姓名|合成新科室|t43-open-|proof|selection_ref|scopeHash|[0-9a-f]{8}-[0-9a-f]{4}-/iu.test(shown),false);
     assert.equal(member.phone!==null&&shown.includes(member.phone),false);
     assert.equal(await browser.evaluate("(()=>{const rows=[...document.querySelectorAll('[data-review-manual-report] dd')];return rows.length===5&&rows.every(node=>node.scrollWidth<=node.clientWidth);})()"),true);
-    const directory=join(tmpdir(),'mrd13-review-'+randomUUID());await mkdir(directory);
-    const image=Buffer.from(await browser.screenshot(),'base64'),file=join(directory,'review-1280.png');
+    const directory=join(tmpdir(),'web01-ui-'+randomUUID());await mkdir(directory);
+    const image=Buffer.from(await browser.screenshot(),'base64'),file=join(directory,'new-detail-1280.png');
     await writeFile(file,image);
     console.log('WEB01_BROWSER '+JSON.stringify({api:'REAL_LOOPBACK_HTTP_PG',verified_manual_review:true,
       screenshots:[{file,width:image.readUInt32BE(16),height:image.readUInt32BE(20),sha256:createHash('sha256').update(image).digest('hex')}]}));

@@ -209,7 +209,9 @@ test('the actual production form explicitly selects an authorized reporter and a
       assert.equal(admission.result_code,'NEEDS_DESCRIPTION');assert.equal(admission.ticket,null);
       assert.deepEqual(Object.keys(admission).sort(),['ok','client_command_id','intake_id','intake_no','source','reporter_verification','manual_contact_required','notification_eligibility','external_notification','result_code','ticket','review','replayed'].sort());
       const review=object(admission.review),reviewId=string(review.id);assert.equal(review.status,'PENDING');assert.equal(verifyCalls,1);
-      await browser.waitFor("document.querySelector('[data-toast-source=manual-report]')?.textContent.includes('已受理')");
+      await browser.waitFor("document.querySelector('[data-manual-report-result]')?.innerText.includes('已登记')");
+      const presented=await browser.evaluate("[...document.querySelectorAll('[data-manual-report-result],[data-toast-source=manual-report]')].map(e=>e.textContent).join(' ')");
+      assert.doesNotMatch(String(presented),/已受理|已接单|已开始|已送达|已通知/u,'pending review must not be described as accepted or delivered');
       assert.equal(await browser.evaluate("document.querySelector('[data-manual-report-result]').textContent.includes('请继续人工复核')"),true,'visible receipt must name the real admitted object');
       assert.equal(await browser.evaluate("document.querySelector('[data-action=open-admitted-report]')?.getAttribute('href')"),'/workbench/app/items/review/'+reviewId,'the direct next-step link names the actual admitted Review');
       assert.equal(await browser.evaluate("/已通知|已送达/.test(document.querySelector('[data-manual-report-result]').textContent)"),false,'qualification cannot promise message delivery');
