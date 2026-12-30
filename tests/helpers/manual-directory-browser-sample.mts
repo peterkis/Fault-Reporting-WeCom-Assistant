@@ -11,6 +11,7 @@ export type Outcome='visible'|'refused'|'cancelled'|'timeout'|'incorrect'|'failu
 export interface Measurement {
   scenario:string;delay:number;round:number;ms:number;outcome:Outcome;
   requests:number;http?:number;wait?:number;render?:number;kb?:number;rows?:number;
+  prepare?:number;query?:number;recheck?:number;
   cancellations?:number;rejections?:number;responses?:number[];
 }
 export type RecordMeasurement=(row:Measurement)=>void;

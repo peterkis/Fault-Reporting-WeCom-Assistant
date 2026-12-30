@@ -33,13 +33,14 @@ function summarize(samples:Measurement[]){
   return Object.fromEntries([...buckets].map(([name,items])=>{
     const finished=items.filter(r=>r.outcome==='visible');
     const durations=percent(finished.map(r=>r.ms));
-    const phase=(key:'wait'|'http'|'render')=>percent(finished.flatMap(r=>typeof r[key]==='number'?[r[key]]:[]));
+    const phase=(key:'wait'|'http'|'render'|'prepare'|'query'|'recheck')=>percent(finished.flatMap(r=>typeof r[key]==='number'?[r[key]]:[]));
     return [name,{attempts:items.length,success:finished.length,
       refused:items.filter(r=>r.outcome==='refused').length,cancelled:items.filter(r=>r.outcome==='cancelled').length,
       timeout:items.filter(r=>r.outcome==='timeout').length,incorrect:items.filter(r=>r.outcome==='incorrect').length,
       otherFailures:items.filter(r=>r.outcome==='failure').length,
       requests:items.reduce((n,r)=>n+r.requests,0),cancelledRequests:items.reduce((n,r)=>n+(r.cancellations??0),0),
       rejectedRequests:items.reduce((n,r)=>n+(r.rejections??0),0),ms:durations,dispatch:phase('wait'),http:phase('http'),render:phase('render'),
+      ...(items[0]?.prepare===undefined?{}:{preQuery:phase('prepare'),pageSql:phase('query'),recheckSql:phase('recheck')}),
       ...(items[0]?.delay&&durations.p50!==null&&durations.p95!==null&&items[0].round>=0?
         {p50DeltaMs:Number((durations.p50-150).toFixed(2)),p95DeltaMs:Number((durations.p95-250).toFixed(2))}:{}),
     }];
@@ -62,13 +63,15 @@ async function measureService(f:Fixture,size:Size,count:number,folder:string,rec
   let calls=0,queries=0,largest=0;
   const observed=new Proxy(f.pool,{get(target,key,receiver){
     if(key!=='query')return Reflect.get(target,key,receiver);
-    return (sql:string,params:unknown[])=>{
+    return async(sql:string,params:unknown[])=>{
       assert.doesNotMatch(sql,/\b(?:UPDATE|INSERT|DELETE|MERGE)\b/u);
-      queries++;last.push({sql,params});return target.query(sql,params);
+      const start=performance.now();
+      const result=await target.query(sql,params);
+      queries++;last.push({sql,params,start,ms:performance.now()-start});return result;
     };
   }});
   const indexed=createReporterSuggestions(options),literal=createReporterSuggestions({...options,pinyinEnabled:false});
-  const last:{sql:string;params:unknown[]}[]=[];
+  const last:{sql:string;params:unknown[];start:number;ms:number}[]=[];
   const session=()=>({sql:'TRUE',values:[]});
   async function run(q:string,index=true,cursor:string|null=null){
     assert.ok(actor);
@@ -82,7 +85,8 @@ async function measureService(f:Fixture,size:Size,count:number,folder:string,rec
     assert.ok(size<=16384);
     const people=result.groups.flatMap(g=>g.people);
     assert.ok(new Set(people.map(p=>p.person_ref)).size<=10);
-    return {result,ms,size,people};
+    const [page,check]=last;assert.ok(page&&check);
+    return {result,ms,size,people,timing:{prepare:page.start-start,query:page.ms,recheck:check.ms}};
   }
   const counts=await f.pool.query(`SELECT member_count,department_count,membership_count,
      (SELECT count(*)::int FROM directory.member_current WHERE source_scope=$1 AND nickname='张同名') AS homonyms,
@@ -93,7 +97,7 @@ async function measureService(f:Fixture,size:Size,count:number,folder:string,rec
   const expect=new Map<string,Awaited<ReturnType<typeof run>>>();
   for(const [name,q,plain] of scenarios){
     const sample=await run(q);
-    record({scenario:'service-'+name,delay:0,round:-1,outcome:'visible',ms:sample.ms,requests:1,rows:sample.people.length});
+    record({scenario:'service-'+name,delay:0,round:-1,outcome:'visible',ms:sample.ms,...sample.timing,requests:1,rows:sample.people.length});
     plans[name]=[];
     for(const {sql,params} of last){
       const row=await f.pool.query<{'QUERY PLAN':{Plan:unknown}[]}>('EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) '+sql,params);
@@ -110,7 +114,7 @@ async function measureService(f:Fixture,size:Size,count:number,folder:string,rec
       const x=await run(q),ref=expect.get(key);assert.ok(ref);
       assert.equal(x.result.state,ref.result.state);assert.equal(!!x.result.next_cursor,!!ref.result.next_cursor);
       assert.deepEqual(x.result.groups,ref.result.groups);
-      record({scenario:'service-'+key,delay:0,round:n,ms:x.ms,outcome:'visible',requests:1,rows:x.people.length});
+      record({scenario:'service-'+key,delay:0,round:n,ms:x.ms,...x.timing,outcome:'visible',requests:1,rows:x.people.length});
     }
   }
   let cursor:string|null=null,pages=0;
@@ -122,7 +126,7 @@ async function measureService(f:Fixture,size:Size,count:number,folder:string,rec
       members.add(p.person_ref);relations.add(p.relationship_ref);
     }
     pages++;
-    record({scenario:'service-page',delay:0,round:pages,ms:row.ms,outcome:'visible',requests:1,rows:row.people.length});
+    record({scenario:'service-page',delay:0,round:pages,ms:row.ms,...row.timing,outcome:'visible',requests:1,rows:row.people.length});
   }while(cursor!==null);
   assert.equal(members.size,409);assert.equal(relations.size,467);
   assert.equal(state.treeCalls,1);assert.equal(state.detailCalls,0);assert.equal(queries,calls*2);
@@ -185,8 +189,9 @@ export async function exerciseConcurrency(f:Fixture,folder:string){
     assert.equal(state.detailCalls,previousDetails+1);
     waves.push(first);
   }finally{release();delete hooks.beforeTree;}
-  const overlap=await Promise.all([wave('overlap',['合成科室','更新科室']),updating]);
-  waves.push(overlap[0],await wave('published',['更新科室']));
+  const resumed=performance.now();
+  const [duringUpdate,publishMs]=await Promise.all([wave('overlap',['合成科室','更新科室']),updating.then(()=>performance.now()-resumed)]);
+  waves.push(duringUpdate,await wave('published',['更新科室']));
   const again=performance.now();state.failed=true;
   await assert.rejects(publish(),/REPORTER_DIRECTORY_SYNC_FAILED/u);
   waves.push(await wave('failed',['更新科室'],true));
@@ -206,7 +211,7 @@ export async function exerciseConcurrency(f:Fixture,folder:string){
   assert.equal((await f.pool.query('SELECT 1 FROM workbench_reporter.manual_report_contact')).rowCount,1);
   assert.equal(f.senderCalls.length,0);assert.equal(state.treeCalls,4);assert.equal(state.detailCalls,previousDetails+1);
   return {waves,mixed,notGranted,admission,accepted:1,replay:1,denied:denied.status,lastSuccess,staleUi:true,recoveredUi:true,
-    restoredMs:restored,failureAndStaleReadMs,detailCalls:state.detailCalls,treeCalls:state.treeCalls,memberCalls:state.memberCalls};
+    publishMs,restoredMs:restored,failureAndStaleReadMs,detailCalls:state.detailCalls,treeCalls:state.treeCalls,memberCalls:state.memberCalls};
 }
 
 export async function measureDirectory(size:Size,folder:string,probe=false){
