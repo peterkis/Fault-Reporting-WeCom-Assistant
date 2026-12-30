@@ -203,7 +203,7 @@ test('035 workbench auth migration is isolated, atomic, reentrant and schema-com
   await assertNoP2016Residual({ databaseUrl });
 });
 
-test('staff preauthorization needs admin, a unique live directory binding and first verified OAuth before assignment',async()=>{
+for(const direct of [false,true])test('staff preauthorization needs admin, a unique live directory binding and first verified OAuth before assignment'+(direct?' with native identity':''),async()=>{
   const {createStaffAccess}=await import('../app/server/src/workbench-staff-access.mjs');
   const {computerCentre}=await import('../app/server/src/workbench-staff-directory.mjs');
   const {normalizeOrganizationTree}=await import('../app/server/src/p2-007-staff-directory-contracts.mjs');
@@ -211,7 +211,7 @@ test('staff preauthorization needs admin, a unique live directory binding and fi
   const {migrateThirdPartyStaffDirectory}=await import('../app/server/scripts/p2-007-migrate.mjs');
   await authFixture(async({pool,principal,options,mapped,databaseUrl})=>{
     await migrateThirdPartyStaffDirectory({databaseUrl});
-    const member={user_id:'provider-a',tuishiben_id:'001',nickname:'合成甲',phone:'private'};
+    const member={user_id:'provider-a',tuishiben_id:'001',nickname:'合成甲',phone:'private',...(direct?{wecom_id:'open-a'}:{})};
     const second={user_id:'provider-b',tuishiben_id:'002',nickname:'合成乙'};
     const tree=normalizeOrganizationTree([{id:'root',name:'合成医院',users:[{user_id:'outside',tuishiben_id:'003'}],children:[
       {id:'it',name:'计算机中心',users:[member],children:[{id:'net',name:'网络组',users:[member,second]}]}]}]);
@@ -224,6 +224,7 @@ test('staff preauthorization needs admin, a unique live directory binding and fi
     let id='open-staff',visible=false;
     const fetchImpl=async(url,init)=>{
       if(!url.pathname.endsWith('userid_to_openuserid'))return response({errcode:0,userid:id});
+      if(direct)assert.deepEqual(JSON.parse(init.body).userid_list,['raw-staff']);
       if(JSON.parse(init.body).userid_list[0]==='raw-staff')return mapped();
       return response({errcode:0,open_userid_list:[{userid:'001',open_userid:'open-a'}]});
     };
@@ -262,6 +263,18 @@ test('staff preauthorization needs admin, a unique live directory binding and fi
       visible=true;id='wrong';await assert.rejects(signIn(),{status:403});
       id='open-a';const fresh=await signIn();
       assert.ok(fresh.actor);
+      if(direct){
+        await auth.initialize();
+        assert.equal((await signIn()).actor.principal_id,fresh.actor.principal_id);
+        visible=false;await assert.rejects(signIn(),{status:403});visible=true;
+        await pool.query("UPDATE directory.member_current SET provider_wecom_id='changed' WHERE source_scope=$1 AND employee_id='001'",[scope]);
+        await assert.rejects(signIn(),{status:403});
+        await auth.initialize();
+        await assert.rejects(signIn(),{status:403});
+        await pool.query("UPDATE directory.member_current SET provider_wecom_id='open-a' WHERE source_scope=$1 AND employee_id='001'",[scope]);
+        await auth.initialize();
+        assert.equal((await signIn()).actor.principal_id,fresh.actor.principal_id);
+      }
       view=await manage();
       const current=()=>view.people.find(p=>p.employee==='001');
       assert.equal(current().status,'active');assert.deepEqual(current().teams,[group]);

@@ -150,6 +150,7 @@ export function createWeComWorkbenchAuthentication({
     if(budget.count>=loginRequestsPerMinute)fail(WORKBENCH_ERROR_CODES.authRateLimited,429);
     budget.count++;
   }
+  const managed = new Set<string>();
   const principalByUserId = new Map<string, string>();
   const rawUserIdByPrincipal = new Map<string, string>();
 
@@ -200,9 +201,12 @@ export function createWeComWorkbenchAuthentication({
     if (!result.rowCount || (!staff && result.rowCount > maxAllowlist)) throw new Error('WORKBENCH_AUTH_ALLOWLIST_INVALID');
     const rows = result.rows;
     const next = new Map<string, string>();
-    const token = await tokenProvider();
-    for (let offset = 0; offset < rows.length; offset += 32) {
-      const chunk = rows.slice(offset, offset + 32);
+    managed.clear();
+    const direct=await staff?.mappings();
+    const legacy=rows.filter(row=>!direct?.has(row.principal_id));
+    const token = legacy.length?await tokenProvider():'';
+    for (let offset = 0; offset < legacy.length; offset += 32) {
+      const chunk = legacy.slice(offset, offset + 32);
       const body = await fetchJson(fetchImpl, endpoint('batch/userid_to_openuserid', token), {
         method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ userid_list: chunk.map(row => row.wecom_user_id) }),
@@ -220,6 +224,13 @@ export function createWeComWorkbenchAuthentication({
         byRaw.delete(raw.wecom_user_id.toLowerCase());
         next.set(open as string, raw.principal_id);
       }
+    }
+    for(const row of rows){
+      const binding=direct?.get(row.principal_id);
+      if(!binding)continue;
+      if(next.has(binding.open))throw new Error('WORKBENCH_AUTH_IDENTITY_MAPPING_AMBIGUOUS');
+      managed.add(row.principal_id);
+      next.set(binding.open,row.principal_id);
     }
     principalByUserId.clear();
     for (const [key, value] of next) principalByUserId.set(key, value);
@@ -301,14 +312,18 @@ export function createWeComWorkbenchAuthentication({
           AND EXISTS(SELECT 1 FROM pilot_ticket.pilot_principal_role r WHERE r.principal_id=p.id AND r.role=ANY($3::text[]))`,
           [principalId,rawUserIdByPrincipal.get(principalId),STAFF_ROLES]);
         if(!active.rowCount){
+          managed.delete(principalId);
           rawUserIdByPrincipal.delete(principalId);principalByUserId.delete(userid);principalId=null;
           mappingDigest=hash(JSON.stringify([...principalByUserId.entries()].sort(([a],[b])=>a.localeCompare(b))));
+        }else if(managed.has(principalId)&&!await staff.confirm(principalId,userid)){
+          principalId=null;
         }
       }
       if(!principalId){
         const activated=await staff.activate(userid).catch(()=>fail('P2_016_PROVIDER_UNAVAILABLE',503));
         if(activated&&!closed){
           principalId=activated.id;
+          if(activated.direct)managed.add(principalId);
           principalByUserId.set(userid,principalId);
           rawUserIdByPrincipal.set(principalId,activated.employee);
           mappingDigest=hash(JSON.stringify([...principalByUserId.entries()].sort(([a],[b])=>a.localeCompare(b))));
