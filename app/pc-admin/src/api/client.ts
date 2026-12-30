@@ -1,3 +1,5 @@
+import {decodeContactChange} from '../contracts/workbench-reporter-selection-browser-contracts.mjs';
+import type {DirectoryContactChange,DirectoryManualReportCommand} from '../../../../contracts/workbench_reporter_candidates_contracts';
 import {normalizeSearchCriteria,searchCriteriaKey,searchParameters} from '../../../../shared/workbench-search-contracts.mjs';
 import {decodeWebUrge} from '../../../../shared/workbench-web-report-browser-contracts.mjs';
 import type {WorkbenchSearchCriteria,WorkbenchSearchPage} from '../../../../contracts/workbench_search_contracts';
@@ -101,6 +103,23 @@ export type { BoardColumn, CompletionRange, BoardCompletionRange, BoardPage, Wor
 export class ApiError extends Error {
   readonly requestId:string;readonly requestIdSource:'response'|'local';readonly retryableStorage:boolean;
   constructor(public status:number,public code:string,requestId?:string,retryableStorage=false){super(code);this.requestId=requestId||crypto.randomUUID();this.requestIdSource=requestId?'response':'local';this.retryableStorage=retryableStorage;}
+}
+export class DirectoryReportRefused extends Error {
+  readonly #change:DirectoryContactChange|null;
+  constructor(change:DirectoryContactChange|null){super('DIRECTORY_REPORT_NOT_ACCEPTED');this.#change=change;}
+  get change(){return this.#change;}
+}
+// Keep ambiguous responses, including an existing command conflict, on the
+// receipt path. Only a correlated negative answer can authorize a resubmit.
+export function checkDirectoryReportRefusal(status:number,body:unknown,command:DirectoryManualReportCommand){
+  const value=object(body),error=object(value.error);
+  if(status===409&&error.code==='P2_016_REPORTER_CONTACT_CHANGED'){
+    throw new DirectoryReportRefused(decodeContactChange(value,command,notificationDatetime));
+  }
+  if(status===409&&error.code==='P2_016_VERSION_CONFLICT'&&Object.keys(value).length===1&&
+      Object.keys(error).length===2&&error.retryable===false)throw new DirectoryReportRefused(null);
+  if(error.code==='P2_016_COMMAND_CONFLICT'||error.code==='P2_016_VERSION_CONFLICT'
+    ||error.code==='P2_016_REPORTER_CONTACT_CHANGED')throw new UnknownCommandOutcome();
 }
 export class UnconfirmedClaimReplay extends UnknownCommandOutcome {}
 export class ConfirmedClaimRejection extends ApiError {constructor(status:number,code:string,readonly commandId:string){super(status,code);}}
@@ -645,21 +664,24 @@ export const api={
   manualReportCapabilities:(signal:AbortSignal):Promise<ManualReportCapabilities>=>get('/api/workbench/reports/capabilities',signal,value=>{try{return decodeManualReportCapabilities(value);}catch{throw new ApiError(502,'INVALID_RESPONSE');}}),
   manualReportReceipt:(commandId:string,signal:AbortSignal):Promise<ManualReportAdmissionReceipt>=>get('/api/workbench/reports/commands/'+encodeURIComponent(commandId),signal,value=>{try{return decodeManualReportReceipt(value,commandId);}catch{throw new ApiError(502,'INVALID_RESPONSE');}}),
   submitManualReport:async(command:ManualReportAdmissionCommand,csrfToken:string|null,signal:AbortSignal):Promise<ManualReportAdmissionResult>=>{
+    const current=captureWorkbenchRead(signal);
     try{
       const response=await fetch('/api/workbench/reports',{method:'POST',signal,credentials:'same-origin',redirect:'error',cache:'no-store',headers:{accept:'application/json','content-type':'application/json','idempotency-key':command.client_command_id,...(csrfToken?{'x-csrf-token':csrfToken}:{})},body:JSON.stringify(command)});
+      current();
       if(!response.ok&&response.status!==401&&command.reporter.verification==='VERIFIED_SELECTION'&&response.headers.get('content-type')?.startsWith('application/json')){
         try{const rejected=decodeVerifiedManualReportRejection(await response.clone().json(),command.client_command_id);throw new ConfirmedManualReportRejection(response.status,rejected.error.code,rejected.receipt.client_command_id);}
         catch(error){if(error instanceof ConfirmedManualReportRejection)throw error;}
       }
       if([401,403,404].includes(response.status))return await rejectAuthorization(response);
-      const value:unknown=await readWorkbenchJson(response),v=object(value);
+      const value:unknown=await readWorkbenchJson(response);current();const v=object(value);
+      if(!response.ok&&command.schema_version===2)checkDirectoryReportRefusal(response.status,v,command);
       if(!response.ok){if(isRetryableStorage503(response,v))throw new RetryableStorageOutcome();const e=object(v.error),code=text(e.code);if(!/^P2_016_[A-Z][A-Z0-9_]{0,55}$/u.test(code))throw new UnknownCommandOutcome();
         if(response.status<500||v.ok===false&&typeof v.replayed==='boolean'&&e.retryable===false||code==='P2_016_DISABLED')throw new ApiError(response.status,code);throw new UnknownCommandOutcome();}
       const result=decodeManualReportResult(v,command.client_command_id);
       if(result.source!==command.source||result.reporter_verification!==(command.reporter.verification==='UNVERIFIED'?'UNVERIFIED':'VERIFIED')
         ||response.status!==(result.replayed?200:202))throw new UnknownCommandOutcome();
       return result;
-    }catch(error){if(error instanceof RetryableStorageOutcome||error instanceof ApiError&&([401,403,404].includes(error.status)||error.code!=='INVALID_RESPONSE'))throw error;throw new UnknownCommandOutcome();}
+    }catch(error){if(error instanceof DirectoryReportRefused||error instanceof RetryableStorageOutcome||error instanceof ApiError&&([401,403,404].includes(error.status)||error.code!=='INVALID_RESPONSE'))throw error;throw new UnknownCommandOutcome();}
   },
   relatedConversations:(ticketId:string,cursor:string|null,signal:AbortSignal):Promise<P2016RelatedConversationPage>=>get('/api/tickets/'+encodeURIComponent(ticketId)+'/related-conversations?'+new URLSearchParams({limit:'20',...(cursor?{cursor}:{})}),signal,value=>{
     const v=object(value);if(Object.keys(v).length!==2||!Array.isArray(v.items)||v.items.length>20)throw new ApiError(502,'INVALID_RESPONSE');

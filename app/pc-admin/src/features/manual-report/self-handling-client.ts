@@ -1,4 +1,4 @@
-import {ApiError,RetryableStorageOutcome,UnknownCommandOutcome,captureWorkbenchRead,isRetryableStorage503,readWorkbenchJson,readApiError,workbenchTransportWritable} from '../../api/client';
+import {checkDirectoryReportRefusal,ApiError,RetryableStorageOutcome,UnknownCommandOutcome,captureWorkbenchRead,isRetryableStorage503,readWorkbenchJson,readApiError,workbenchTransportWritable} from '../../api/client';
 import {decodeManualSelfHandlingContext,decodeManualSelfHandlingResult} from '../../contracts/workbench-manual-self-handling-browser-contracts.mjs';
 import type {ManualReportSelfHandlingCommand} from '../../contracts/workbench-manual-self-handling-browser-contracts.mjs';
 export class ConfirmedManualSelfHandlingFailure extends ApiError{}
@@ -14,6 +14,7 @@ export const manualSelfHandlingApi={
     if([401,403,404].includes(response.status))throw new ApiError(response.status,'AUTHORIZATION_REJECTED');
     const body:unknown=await readWorkbenchJson(response);current();
     if(!response.ok){
+      if(command.schema_version===2)checkDirectoryReportRefusal(response.status,body,command);
       if(isRetryableStorage503(response,body))throw new RetryableStorageOutcome();
       if(body&&typeof body==='object'&&!Array.isArray(body)&&Object.keys(body).length===3&&'ok' in body&&body.ok===false&&'replayed' in body&&typeof body.replayed==='boolean'&&'error' in body&&body.error&&typeof body.error==='object'&&!Array.isArray(body.error)){
         const error=body.error;if(Object.keys(error).length===2&&'code' in error&&typeof error.code==='string'&&/^P2_016_[A-Z][A-Z0-9_]{0,55}$/u.test(error.code)&&'retryable' in error&&error.retryable===false)throw new ConfirmedManualSelfHandlingFailure(response.status,error.code);

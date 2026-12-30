@@ -1,6 +1,7 @@
 // SOURCE_READY_NOT_RUN: scoped Directory refusals must retain a still-authorized
 // manual report. This uses real HTTP/production assets; no response replacement.
 import {test} from 'node:test';
+import {contactReviewBrowser} from './helpers/manual-directory-contact-browser.mjs';
 import assert from 'node:assert/strict';
 import {mkdtemp,readFile,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -111,3 +112,8 @@ for(const refusal of ['SEARCH','VERIFY'] as const)test(`a real ${refusal} object
   },{workbenchManualReportsEnabled:true,workbenchReporterCandidatesEnabled:true,manualReporterDirectory:authority.directory,workbenchDraftRecoveryEnabled:true,
     workbenchManualReviewEnabled:true,workbenchRealtimeEnabled:true,realWorkbenchAuthentication:true});
 });
+
+test('MRD-29 unchanged recovery, repeated change, lost confirmation and explicit self-handling share the original intent',
+  {timeout:120000},()=>contactReviewBrowser(false));
+test('MRD-29 a same-name conflict or lost access during confirmation cannot bind a different member',
+  {timeout:120000},()=>contactReviewBrowser(true));

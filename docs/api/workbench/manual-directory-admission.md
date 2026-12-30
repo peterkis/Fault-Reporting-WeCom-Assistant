@@ -47,6 +47,14 @@ W 宿主 `POST /api/workbench/reports`，工作台登录、同源和 CSRF 检查
 
 原人、原组织关系和审批未变时，无关目录更新可静默重核。远程核验在业务事务之前进行，沿用单人查询的真实在途位、8 秒预算、每人每分钟 10 次和 128 个活跃主体。与本地候选查询分开。相同操作并发等待完成时只复用完成信号，各自重新验证当前读取资格。成功回执不暴露电话、性别、工号、原始应用身份和证明。已提交重放不重新取号。
 
+## PC 端资料确认
+
+[提交时的资料确认](../../../plans/manual-report-directory/tickets/29.md)适用于普通受理与由我处理。草稿恢复只查当前读取权限及近 24 小时未结工单，不更新历史号码或自动提交。无关的名册变动不需要重新选人。
+
+- 收到与原 UUID 一致的同人变化响应后，先结清本机待核对记录。失败时保留原操作核对入口。对比所选关系原来的科室、目录电话和服务端返回的当前获权值，只列出发生变化的项目。操作员填写过的值默认保留，其余有新值的项目默认采用通讯录。缺号时不会用空值覆盖回拨号。
+- 每项可分别选择，主按钮或 Ctrl+Enter 才能确认并发起本次受理。用同一操作标识，重新核验原关系、当前授权与最新资料。再次变化时重新比较。离开页面仅保留合格的原稿，关闭差异对比，不把最新号码写入额外的明文缓存。
+- 遇到关系失效、同名歧义或身份冲突即取消选择，清除原选择带入的字段，保留单独输入的故障内容。可以重新选择或明确手填。账号或权限变化时沿用现有撤权清理。响应缺失、错配、格式不可信或操作标识冲突时不允许直接更换标识重发。
+
 ## 088 数据变更
 
 [迁移入口](../../../app/server/scripts/manual-reporter-contact-migrate.mts)导出 `migrateManualReporterContact({databaseUrl,expectedDatabase,mode})`。先核对目标数据库、备份、原 045 与 051 登记及约束指纹、[081 随单资料](../../../app/server/scripts/ticket-reporter-sex-migrate.mts)。使用 `PILOT_DATABASE_URL` 和 `WORKBENCH_EXPECTED_DATABASE`，编译后执行 `node .build/runtime/app/server/scripts/manual-reporter-contact-migrate.mjs --check` 只读检查。仅在目标库写入已独立获准时使用 `--apply`，随后重复检查，状态应为 `NOOP_ALREADY_APPLIED`。首次检查未安装为 `PENDING`，应用成功为 `APPLIED`。

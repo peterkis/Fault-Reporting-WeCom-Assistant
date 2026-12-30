@@ -1,3 +1,5 @@
+import {ReporterContactReview} from './ReporterContactReview';
+import {DirectoryReportRefused} from '../../api/client';
 import {ManualReportReceipt,type ContinueReport} from './ManualReportReceipt';
 import {withSavedReporter} from './saved-reporter';
 import {ReporterSelectionNotice} from './ReporterSelectionNotice';
@@ -26,7 +28,7 @@ import {api,ApiError,ConfirmedManualReportRejection,errorMessage,unknownCommandM
 import type {Principal} from '../../api/client';
 import type {ManualReportAdmissionCommand,ManualReportAdmissionResult} from '../../contracts/workbench-manual-report-browser-contracts.mjs';
 import type {WorkbenchReporterCandidate,WorkbenchReporterCandidates} from '../../../../../contracts/workbench_reporter_candidates_contracts';
-import {directoryReportCommand,emptyManualReportInput,manualReportCommandFromInput,verifiedManualReportCommandFromInput,decodeManualReportInput} from '../../contracts/workbench-manual-report-browser-contracts.mjs';
+import {emptyManualReportInput,manualReportCommandFromInput,verifiedManualReportCommandFromInput,decodeManualReportInput} from '../../contracts/workbench-manual-report-browser-contracts.mjs';
 import type {ManualReportInput} from '../../contracts/workbench-manual-report-browser-contracts.mjs';
 import {clearSessionAuthorization} from '../../app/authorization';
 import {clearManualReportAuthority,manualReportCapabilitiesKey,useManualReportDraft} from './use-manual-report-draft';
@@ -131,13 +133,15 @@ function OrdinaryManualReportForm({principal,retryEditor,draftId,initialValue,in
     if(!workbenchTransportWritable()){setState('denied');setMessage('网络未就绪：网络恢复前不会提交，你的输入已保留。');return;}
     let command:ManualReportAdmissionCommand;
     try{
-      const id=crypto.randomUUID();
-      if(reporter.state.verified){
-        if(!directoryReady)return;
-        command=directoryReportCommand(value,id,reporter.state.verified,reporter.state.contactEdited);
-      }else if(selected&&principal.reporter_candidates_enabled){
-        command=verifiedManualReportCommandFromInput(value,id,{verification:'VERIFIED_SELECTION',candidate_ref:selected.candidate_ref,candidate_version:selected.candidate_version});
-      }else command=manualReportCommandFromInput(value,id);
+      if(reporter.state.verified&&!directoryReady)return;
+      const directory=reporter.directoryCommand();
+      if(directory)command=directory;
+      else{
+        const id=crypto.randomUUID();
+        command=selected&&principal.reporter_candidates_enabled
+          ?verifiedManualReportCommandFromInput(value,id,{verification:'VERIFIED_SELECTION',candidate_ref:selected.candidate_ref,candidate_version:selected.candidate_version})
+          :manualReportCommandFromInput(value,id);
+      }
     }catch{setState('denied');setMessage('请完整填写报修人、联系方式和故障描述，并填写位置或选择位置暂不清楚。');return;}
     if(new TextEncoder().encode(JSON.stringify(command)).length>16384){setState('denied');setMessage('报修内容过长，请删减后再提交。');return;}
     const controller=new AbortController(),token=generation.current;let dispatched=false;request.current=controller;setPending(command);setState('submitting');setMessage('正在受理报修…');
@@ -147,6 +151,14 @@ function OrdinaryManualReportForm({principal,retryEditor,draftId,initialValue,in
       await accepted(command.client_command_id,admitted);
     }catch(error){
       if(!mounted.current||controller.signal.aborted||token!==generation.current)return;
+      if(command.schema_version===2&&error instanceof DirectoryReportRefused){
+        const cleaned=await release(command.client_command_id);
+        if(!mounted.current||controller.signal.aborted||token!==generation.current)return;
+        if(!cleaned){setState('unknown');setMessage('未能清理原操作，请先核对结果。');return;}
+        setPending(null);setState('idle');setMessage('');
+        reporter.reviewRefusal(error.change,command.reporter.selection_ref);
+        return;
+      }
       if(error instanceof ApiError&&command.reporter.verification==='VERIFIED_SELECTION'){
         if(error.status===401)deny(error);else await retainCandidateRefusal(controller,token,command.client_command_id,error instanceof ConfirmedManualReportRejection&&error.commandId===command.client_command_id);return;
       }
@@ -245,11 +257,13 @@ function OrdinaryManualReportForm({principal,retryEditor,draftId,initialValue,in
           onChoose:candidate=>{setSelectionIntent(true);setSelected(candidate);change({...value,name:candidate.display_name});setPage(null);setSearchMessage('');},
           onNext:()=>{void searchCandidates(page?.next_cursor??null);}
         }}/>:<p>原操作仍未知，敏感内容已清理；只能只读核对。</p>}
+      {directoryReady&&reporter.review&&!unresolved?<ReporterContactReview review={reporter.review} value={value}
+        disabled={controlsDisabled} onChange={reporter.setReview}/>:null}
       <FormActions className="manual-report-controls">
         {draft.enabled?<div className="manual-report-save-status"><DraftStatus data-manual-report-draft-status inlineText>{uncleared?'原操作未能清理，请先核对结果。':draft.message}</DraftStatus></div>:null}
         {unresolved?<HButton type="button" data-action="check-manual-report-receipt" isDisabled={draft.readOnly||busy} onClick={()=>{void check();}} tone="secondary">核对结果</HButton>:null}
         {context.isError||!context.data?.can_create||state==='denied'?<HButton type="button" isDisabled={busy} data-action="refresh-manual-report-authority" onClick={()=>{void context.refetch();}} tone="secondary">重新读取代录权限</HButton>:null}
-        <HButton type="submit" aria-keyshortcuts="Control+Enter" data-action="submit-manual-report" isDisabled={controlsDisabled||selectionRequired||!draft.canSubmit} tone="primary">保存并受理<Kbd keys={['Ctrl','Enter']} separator="+" tone="dark" className="ds-button-shortcut"/></HButton>
+        <HButton type="submit" aria-keyshortcuts="Control+Enter" data-action="submit-manual-report" isDisabled={controlsDisabled||selectionRequired||!draft.canSubmit} tone="primary">{reporter.review?'确认并受理':'保存并受理'}<Kbd keys={['Ctrl','Enter']} separator="+" tone="dark" className="ds-button-shortcut"/></HButton>
       </FormActions>
     </HForm>}
   </section>;

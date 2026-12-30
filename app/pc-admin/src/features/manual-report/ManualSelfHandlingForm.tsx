@@ -1,3 +1,5 @@
+import {ReporterContactReview} from './ReporterContactReview';
+import {DirectoryReportRefused} from '../../api/client';
 import {ManualReportReceipt,type ContinueReport} from './ManualReportReceipt';
 import {withSavedReporter} from './saved-reporter';
 import {ReporterSelectionNotice} from './ReporterSelectionNotice';
@@ -22,7 +24,7 @@ import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {api,ApiError,errorMessage,unknownCommandMessage,workbenchTransportWritable} from '../../api/client';
 import type {Principal} from '../../api/client';
 import {clearSessionAuthorization} from '../../app/authorization';
-import {directoryReportCommand,encodeManualReportDraft,emptyManualReportInput,decodeManualReportInput} from '../../contracts/workbench-manual-report-browser-contracts.mjs';
+import {encodeManualReportDraft,emptyManualReportInput,decodeManualReportInput} from '../../contracts/workbench-manual-report-browser-contracts.mjs';
 import type {ManualReportInput} from '../../contracts/workbench-manual-report-browser-contracts.mjs';
 import {decodeManualSelfHandlingCommand,manualSelfHandlingCommand,decodeManualSelfHandlingResult} from '../../contracts/workbench-manual-self-handling-browser-contracts.mjs';
 import type {ManualReportSelfHandlingCommand,ManualReportSelfHandlingResult} from '../../contracts/workbench-manual-self-handling-browser-contracts.mjs';
@@ -68,10 +70,9 @@ export function ManualSelfHandlingForm({principal,retryEditor,draftId,initialVal
     if(!workbenchTransportWritable()){setMessage('网络未就绪：网络恢复前不会提交，你的输入已保留。');return;}
     let command:ManualReportSelfHandlingCommand;
     try{
-      const id=crypto.randomUUID();
-      command=reporter.state.verified
-        ?decodeManualSelfHandlingCommand({...directoryReportCommand(value,id,reporter.state.verified,reporter.state.contactEdited),resolver_team_id:team})
-        :manualSelfHandlingCommand(value,id,team);
+      const directory=reporter.directoryCommand();
+      command=directory?decodeManualSelfHandlingCommand({...directory,resolver_team_id:team})
+        :manualSelfHandlingCommand(value,crypto.randomUUID(),team);
     }catch{setMessage('请填写报修人、联系方式、故障描述及位置，并明确选择本人处理组。');return;}
     if(new TextEncoder().encode(JSON.stringify(command)).length>16384){setMessage('报修内容过长，请减少文字后再提交。');return;}
     const controller=new AbortController(),token=epoch.current;let dispatched=false;request.current=controller;setPending(command);setState('submitting');setMessage('正在受理并开始处理…');
@@ -80,6 +81,14 @@ export function ManualSelfHandlingForm({principal,retryEditor,draftId,initialVal
       const result=await manualSelfHandlingApi.submit(command,principal.csrf_token,controller.signal);if(!mounted.current||controller.signal.aborted||token!==epoch.current)return;await accepted(command.client_command_id,result,token);
     }catch(error){
       if(!mounted.current||controller.signal.aborted||token!==epoch.current)return;
+      if(command.schema_version===2&&error instanceof DirectoryReportRefused){
+        const cleaned=await release(command.client_command_id);
+        if(!mounted.current||controller.signal.aborted||token!==epoch.current)return;
+        if(!cleaned){setState('unknown');setMessage('未能清理原操作，请先核对结果。');return;}
+        setPending(null);setState('idle');setMessage('');
+        reporter.reviewRefusal(error.change,command.reporter.selection_ref);
+        return;
+      }
       if(error instanceof ConfirmedManualSelfHandlingFailure){
         const released=await release(command.client_command_id).catch(()=>false);
         if(!mounted.current||controller.signal.aborted||token!==epoch.current)return;
@@ -148,7 +157,9 @@ export function ManualSelfHandlingForm({principal,retryEditor,draftId,initialVal
         <p className="manual-report-audience">报修人身份未核实，需人工联系；本次不会自动通知。</p>}
       {teamChanged?<div role="status" data-original-team-unavailable>原处理组已不可用，请重新选择本人处理组。</div>:null}
       {context.isPending&&allowed?<DetailLoading inline label="正在加载本人处理组…"/>:null}{!allowed?<p role="alert">本人立即处理当前尚未开放。</p>:context.isError?<><p role="alert">{errorMessage(context.error)}；{draft.safeToLeave?'草稿已保存在这台电脑，可重新打开页面后再试。':'当前输入可能还没保存，请先保留此页面，点击「重新读取」再试。'}</p><HButton type="button" data-action="refresh-self-handling-context" isDisabled={busy} onClick={()=>{void context.refetch();}} tone="secondary">重新读取</HButton></>:null}{!draft.operationId||pending?<ManualReportFields lookup={reporter.lookup} value={value} change={change} validation={validation} disabled={disabled} draftStatus={draft.status}
-        team={<WorkbenchSelect data-manual-team="true" label="本人处理组" aria-label="本人处理组" {...(validation.error('team')?{isInvalid:true,'aria-describedby':'manual-error-team'}:{})} isRequired value={team} onChange={e=>{setTeamChanged(false);setTeam(e);}} isDisabled={(disabled)}><ListBox.Item id="" textValue={"请选择本人当前处理组"}>请选择本人当前处理组<ListBox.ItemIndicator/></ListBox.Item>{context.data?.resolver_teams.map(t=><ListBox.Item key={t.id} id={t.id} textValue={String(t.name)}>{t.name}<ListBox.ItemIndicator/></ListBox.Item>)}</WorkbenchSelect>}/>:<p>原操作仍未知，敏感内容已清理；只能只读核对。</p>}
+        team={<WorkbenchSelect data-manual-team="true" label="本人处理组" aria-label="本人处理组" {...(validation.error('team')?{isInvalid:true,'aria-describedby':'manual-error-team'}:{})} isRequired value={team} onChange={e=>{setTeamChanged(false);reporter.setReview(null);setTeam(e);}} isDisabled={(disabled)}><ListBox.Item id="" textValue={"请选择本人当前处理组"}>请选择本人当前处理组<ListBox.ItemIndicator/></ListBox.Item>{context.data?.resolver_teams.map(t=><ListBox.Item key={t.id} id={t.id} textValue={String(t.name)}>{t.name}<ListBox.ItemIndicator/></ListBox.Item>)}</WorkbenchSelect>}/>:<p>原操作仍未知，敏感内容已清理；只能只读核对。</p>}
+      {directoryReady&&reporter.review&&!unresolved?<ReporterContactReview review={reporter.review} value={value}
+        disabled={disabled} onChange={reporter.setReview}/>:null}
       <FormActions className="manual-report-controls">
         {draft.enabled?<div className="manual-report-save-status"><DraftStatus data-manual-report-draft-status inlineText>{uncleared?'原操作未能清理，请先核对结果。':draft.message}</DraftStatus></div>:null}
         {unresolved?<HButton type="button" data-action="check-manual-report-receipt" isDisabled={draft.readOnly||busy} onClick={()=>{void check();}} tone="secondary">核对结果</HButton>:null}
@@ -156,7 +167,7 @@ export function ManualSelfHandlingForm({principal,retryEditor,draftId,initialVal
         {reviewRequired?<div className="manual-review-transfer">
           <span role="status">{message}</span>
           <HButton type="button" data-action="manual-report-review-fallback" isDisabled={disabled} onPress={()=>{void ordinary();}} tone="primary">保留内容，改为普通办理</HButton>
-        </div>:<HButton type="submit" aria-keyshortcuts="Control+Enter" data-action="submit-manual-self-handling" isDisabled={disabled||selectionRequired||!draft.canSubmit} tone="primary">受理并由我开始处理<Kbd keys={['Ctrl','Enter']} separator="+" tone="dark" className="ds-button-shortcut"/></HButton>}
+        </div>:<HButton type="submit" aria-keyshortcuts="Control+Enter" data-action="submit-manual-self-handling" isDisabled={disabled||selectionRequired||!draft.canSubmit} tone="primary">{reporter.review?'确认并由我开始处理':'受理并由我开始处理'}<Kbd keys={['Ctrl','Enter']} separator="+" tone="dark" className="ds-button-shortcut"/></HButton>}
       </FormActions>
     </HForm>
     <ToastFeedback enabled={state!=='review'} revision={messageRevision} source="manual-report" state={state==='review-legacy'?'denied':state}>{message}</ToastFeedback>

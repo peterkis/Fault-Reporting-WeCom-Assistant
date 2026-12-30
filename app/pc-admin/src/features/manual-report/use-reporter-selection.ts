@@ -1,5 +1,7 @@
 import {useLayoutEffect,useRef,useState,type Dispatch,type SetStateAction} from 'react';
-import type {ReporterDirectoryDetails} from '../../../../../contracts/workbench_reporter_candidates_contracts';
+import {applyContactReview,contactReview,type ContactReview} from '../../contracts/workbench-reporter-selection-browser-contracts.mjs';
+import {directoryReportCommand} from '../../contracts/workbench-manual-report-browser-contracts.mjs';
+import type {DirectoryContactChange,ReporterDirectoryDetails} from '../../../../../contracts/workbench_reporter_candidates_contracts';
 import type {ManualReportInput} from '../../contracts/workbench-manual-report-browser-contracts.mjs';
 import {ApiError,type Principal} from '../../api/client';
 import type {ReporterPick} from './reporter-suggestions';
@@ -48,6 +50,7 @@ function focusName(){
 // the displayed name nor the typed callback number proves the member identity.
 export function useReporterSelection({principal,value,setValue,initial,enabled,onIntent,onUnauthorized}:Options){
   const [state,setState]=useState<ReporterSelectionState>(initial??empty);
+  const [review,setReview]=useState<ContactReview|null>(null);
   const pending=useRef<AbortController|null>(null);
   const latest=useRef(state);
   const focus=useRef(false);
@@ -55,6 +58,7 @@ export function useReporterSelection({principal,value,setValue,initial,enabled,o
   useLayoutEffect(()=>{context.current=value;},[value]);
 
   function cancel(){
+    setReview(null);
     pending.current?.abort();
     pending.current=null;
     focus.current=false;
@@ -80,10 +84,11 @@ export function useReporterSelection({principal,value,setValue,initial,enabled,o
   }
   useLayoutEffect(()=>cancel,[principal.principal_id,principal.csrf_token,enabled]);
   useLayoutEffect(()=>{
-    if(enabled===false&&latest.current.pick)restore({...empty(),status:'failed'});
+    if(enabled===false&&(latest.current.pick||latest.current.carriedProof))reviewRefusal(null);
   },[enabled]);
 
   function edit(next:ManualReportInput){
+    setReview(null);
     const current=latest.current;
     focus.current=false;
     if(next.name!==value.name&&(current.pick||current.carriedFromSelection)){
@@ -150,10 +155,43 @@ export function useReporterSelection({principal,value,setValue,initial,enabled,o
       if(pending.current===controller)pending.current=null;
     }
   }
+
+  function reviewRefusal(change:DirectoryContactChange|null,selectionRef?:string){
+    const prior=latest.current;
+    if(selectionRef!==undefined&&prior.verified?.selection_ref!==selectionRef)return;
+    const comparison=change&&prior.verified?contactReview(change,prior.verified,prior):null;
+    if(comparison){
+      setReview(comparison);
+      return;
+    }
+    // A lost relationship is not a choice between two contacts. Leave the
+    // independent fault fields intact, and never transfer the old callback
+    // to a subsequent selection by matching a display name.
+    restore({...empty(),status:'failed',carriedFromSelection:true,contactEdited:prior.contactEdited,
+      departmentEdited:prior.departmentEdited});
+    onIntent?.(true);
+    setValue(old=>({...old,name:'',contact:prior.contactEdited?old.contact:'',department:prior.departmentEdited?old.department:''}));
+    focusName();
+  }
+
+  function directoryCommand(){
+    if(!state.verified)return null;
+    if(!review)return directoryReportCommand(value,crypto.randomUUID(),state.verified,state.contactEdited);
+    // The submit button and Ctrl+Enter share this one explicit confirmation.
+    // Record the chosen values before the next wait, including a second 409.
+    const next=applyContactReview(review,value,state);
+    const command=directoryReportCommand(next.input,review.id,next.verified,next.contactEdited);
+    const {directory_version,department_ref,person_ref,relationship_ref,display_name,department_name}=next.verified;
+    setValue(next.input);
+    restore({...state,status:'verified',verified:next.verified,contactEdited:next.contactEdited,
+      departmentEdited:next.departmentEdited,recovered:false,
+      pick:{choice:{directory_version,department_ref,person_ref,relationship_ref},name:display_name,department:department_name}});
+    return command;
+  }
   const lookup:(ReporterLookup&{verified:ReporterSelectionState['verified']})|undefined=enabled&&!state.manual?{
     verified:state.status==='verified'?state.verified:null,
     csrf:principal.csrf_token,onChoose:pick=>{void choose(pick);},onManual:changeMode,onUnauthorized,
   }:undefined;
   const needsSelection=!state.manual&&(enabled===true||state.status!=='idle')&&!state.verified;
-  return {state,lookup,edit,restore,restoreTransfer,reset,changeMode,reselect:focusName,needsSelection};
+  return {state,lookup,edit,review,setReview,reviewRefusal,directoryCommand,restore,restoreTransfer,reset,changeMode,reselect:focusName,needsSelection};
 }
