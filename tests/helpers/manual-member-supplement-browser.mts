@@ -3,7 +3,7 @@ import {randomUUID} from 'node:crypto';
 import {writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {withT43Fixture,rows,object} from './t43-full-service-fixture.mjs';
-import {get,close,type Browser} from './t43-service-actions.mjs';
+import {get,close,start,type Browser} from './t43-service-actions.mjs';
 import {launchSystemBrowser} from './p2-006-browser-harness.mjs';
 import {clickWorkbenchControl} from './heroui-workbench-controls.mjs';
 import {setup} from './manual-member-supplement.mjs';
@@ -14,7 +14,7 @@ async function capture(browser:Browser,step:string){
 }
 export async function testManualSupplementBrowser(){
   await withT43Fixture(async f=>{
-    const {ref,admin,id}=await setup(f);
+    const {ref,admin,id,ticket}=await setup(f);
     const cookies=[...f.member.cookies].map(([name,value])=>({name,value,secure:true,url:f.origin+'/'}));
     const browser=await launchSystemBrowser({url:f.origin+'/wecom/yixiaoxiu/tickets/'+ref,cookies,
       width:390,height:844,certificateSpki:f.certificateSpki,language:'zh-CN'});
@@ -38,6 +38,14 @@ export async function testManualSupplementBrowser(){
       await browser.waitFor("document.querySelector('.manual-supplement li small')?.innerText==='上传完成'&&!document.querySelector('#manual-supplement-submit').disabled");
       assert.equal(await browser.evaluate('document.documentElement.scrollWidth<=innerWidth'),true);
       await capture(browser,'h5-uploaded');
+      // The processing team takes the ticket while the reporter is composing.
+      await start(f,ticket);
+      await clickWorkbenchControl(browser,'#refresh');
+      await browser.waitFor("document.querySelector('#manual-supplement-reupload')?.disabled===false");
+      assert.equal(await browser.evaluate("document.querySelector('#manual-supplement-text').value"),'合成图片，打印机卡纸。');
+      assert.equal(await browser.evaluate("document.querySelector('#manual-supplement-submit').disabled"),true);
+      await clickWorkbenchControl(browser,'#manual-supplement-reupload');
+      await browser.waitFor("document.querySelector('.manual-supplement li small')?.innerText==='上传完成'&&!document.querySelector('#manual-supplement-submit').disabled");
       // Suppress only the first committed response. The recovery button must
       // read the original UUID and never silently resubmit the form.
       await browser.evaluate(`(()=>{
@@ -64,6 +72,34 @@ export async function testManualSupplementBrowser(){
       await browser.waitFor("document.querySelector('.manual-supplement [role=status]')?.innerText==='补充信息已收到'&&!document.querySelector('#manual-supplement-text').value");
       assert.equal(await browser.evaluate('window.postCount'),1);
       await capture(browser,'h5-recovered');
+
+      // Repeat with a fresh ticket, this time changing version after dispatch.
+      const second=await setup(f,false);
+      await browser.command('Page.navigate',{url:f.origin+'/wecom/yixiaoxiu/tickets/'+second.ref});
+      await browser.waitFor("location.pathname.endsWith('/"+second.ref+"')&&document.querySelector('#manual-supplement-text')?.checkVisibility()===true");
+      await clickWorkbenchControl(browser,'#manual-supplement-text');
+      await browser.command('Input.insertText',{text:'合成补充，等待核对。'});
+      await browser.evaluate(`(()=>{
+        const original=window.fetch;window.postCount=0;
+        window.fetch=async(...args)=>{
+          const result=await original(...args);
+          if(String(args[0]).endsWith('/supplements')&&args[1]?.method==='POST'){
+            window.postCount++;
+            window.originalId=JSON.parse(args[1].body).client_command_id;
+            if(result.status===202){await result.arrayBuffer();throw new TypeError('lost acknowledgement');}
+          }
+          if(String(args[0]).endsWith('/supplements/'+window.originalId))window.checkedOriginal=true;
+          return result;
+        };
+      })()`);
+      await clickWorkbenchControl(browser,'#manual-supplement-submit');
+      await browser.waitFor("document.querySelector('.manual-supplement [role=status]')?.innerText==='提交结果暂未确认'");
+      await start(f,second.ticket);
+      await clickWorkbenchControl(browser,'#refresh');
+      await browser.waitFor("document.querySelector('#manual-supplement-submit')?.disabled===true&&document.querySelector('.manual-supplement [role=status]')?.innerText==='提交结果暂未确认'");
+      await clickWorkbenchControl(browser,'.manual-supplement-actions button[type=button]');
+      await browser.waitFor("window.checkedOriginal===true&&document.querySelector('.manual-supplement [role=status]')?.innerText==='补充信息已收到'");
+      assert.equal(await browser.evaluate('window.postCount'),1);
       const other=f.members[1];assert.ok(other);
       await browser.command('Network.setCookies',{cookies:[...other.cookies].map(([name,value])=>({name,value,url:f.origin+'/',secure:true}))});
       await clickWorkbenchControl(browser,'#refresh');

@@ -446,6 +446,16 @@ test('clearing a contact search restores its queue and resizing preserves the cu
     await active.waitFor("document.querySelector('textarea[data-purpose=messages]')?.disabled===false");
     await clickWorkbenchControl(active,'#conversation-note-tab');await active.command('Input.insertText',{text:'（合成）仅供内部参考'});
     await active.waitFor(bottom);
+    // A queued scroll event can arrive after the composer grows, before ResizeObserver.
+    await active.evaluate(`(()=>{
+      const node=document.querySelector('.inbox-timeline');
+      node.style.maxHeight=(node.clientHeight-80)+'px';
+      node.dispatchEvent(new Event('scroll'));
+    })()`);
+    await active.evaluate(afterPaint);
+    assert.equal(await active.evaluate(bottom),true,'a delayed scroll after composer reflow must not cancel follow');
+    await active.evaluate("document.querySelector('.inbox-timeline').style.removeProperty('max-height')");
+    await active.evaluate(afterPaint);
     for(const width of [1360,901,900]){
       await resize(width,650);
       assert.equal(await active.evaluate(bottom),true,'follow the latest message after reflow at '+width);

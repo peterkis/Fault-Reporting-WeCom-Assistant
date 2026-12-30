@@ -165,6 +165,19 @@ export function createMediaController(getBootstrap:()=>Bootstrap,transcript:(eve
   for(const item of items){cancelProgress(item.id);item.controller?.abort();if(item.url?.startsWith('blob:'))URL.revokeObjectURL(item.url);if(item.kind==='VOICE')transcript({type:'REMOVE',id:item.id});if(item.localId&&item.kind==='VOICE')stopNativePreview(item.localId);if(!bound&&item.ref)void api.cancelUpload(item.ref,getBootstrap().csrf_token,item.id).catch(()=>undefined);}
   items=[];emit();
  };
+ // A new ticket version requires a new reservation and command ID. Retain
+ // the local files and previews, dropping only the superseded upload refs.
+ const renewFileUploads=()=>{
+  if(!alive||items.some(item=>!item.file))return;
+  const previous=items;
+  items=previous.map(item=>{
+   cancelProgress(item.id);item.controller?.abort();
+   if(item.ref)void api.cancelUpload(item.ref,getBootstrap().csrf_token,item.id).catch(()=>undefined);
+   return {...item,id:crypto.randomUUID(),status:'QUEUED',progress:0,controller:null,ref:null};
+  });
+  emit();
+  for(const item of items)upload(item.id);
+ };
  const hide=()=>{if(document.visibilityState!=='visible')release(true);};
  const scopeChanged=()=>dispose();
  const mount=()=>{alive=true;document.addEventListener('visibilitychange',hide);authLost.addEventListener('lost',scopeChanged);authLost.addEventListener('scope-change',scopeChanged);};
@@ -175,7 +188,7 @@ export function createMediaController(getBootstrap:()=>Bootstrap,transcript:(eve
   // Unbound files retain their original bounded expiry; only explicit remove cancels a draft upload.
   clear(true);recording={...recording,starting:false,recording:false,seconds:0,cancelling:false};listeners.clear();
  };
- return {subscribe,getItems:()=>items,getItemIds:()=>itemIds,getItem:(id:string)=>items.find(item=>item.id===id)??null,getError:()=>error,getErrorTone:()=>errorTone,getRecording:()=>recording,getBusy:()=>alive&&(admitting>0||pendingMeasurements.size>0||record!==null||recording.recording||items.some(item=>item.status!=='READY')),getHasVoice:()=>items.some(item=>item.kind==='VOICE'),getNative:native,setError,add,remove,choosePhotos,retry:upload,start,release,slide,playNative,clear,mount,dispose};
+ return {subscribe,getItems:()=>items,getItemIds:()=>itemIds,getItem:(id:string)=>items.find(item=>item.id===id)??null,getError:()=>error,getErrorTone:()=>errorTone,getRecording:()=>recording,getBusy:()=>alive&&(admitting>0||pendingMeasurements.size>0||record!==null||recording.recording||items.some(item=>item.status!=='READY')),getHasVoice:()=>items.some(item=>item.kind==='VOICE'),getNative:native,setError,add,remove,renewFileUploads,choosePhotos,retry:upload,start,release,slide,playNative,clear,mount,dispose};
 }
 export type MediaController=ReturnType<typeof createMediaController>;
 /** The controller is stable. Components subscribe only to the slice they display. */

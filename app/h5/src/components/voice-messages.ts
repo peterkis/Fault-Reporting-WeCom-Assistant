@@ -21,6 +21,7 @@ export const en={
  uploadUnavailable:'Upload service unavailable. Retry later.',
  uploadNetwork:'Connection lost. Check the network and retry.',
  nativeUploadFailed:'WeCom transfer failed. Retry upload.',
+ supplementFileChanged:'Ticket updated. Upload the selected files again.',
  uploadFailed:'Upload failed. Retry later.',
 };
 export const zh={
@@ -44,6 +45,7 @@ export const zh={
  uploadUnavailable:'上传服务不可用，请稍后重试。',
  uploadNetwork:'上传中断，请检查网络再试。',
  nativeUploadFailed:'企业微信传输失败，请重试。',
+ supplementFileChanged:'工单已更新，请重新上传已选附件。',
  uploadFailed:'上传失败，请稍后重试。',
 } satisfies Record<keyof typeof en,string>;
 i18n.addResourceBundle('en','voice',compiledEn);

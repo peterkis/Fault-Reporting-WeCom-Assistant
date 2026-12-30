@@ -206,6 +206,11 @@ const ChatConversation=memo(function ChatConversation({principal,id,now,onBlocke
   },[tab]);
   const scroller=useRef<HTMLDivElement|null>(null),atBottom=useRef(true),anchor=useRef<MessageAnchor|null>(null),initial=useRef(true);
   const latestItem=useRef<string|null>(null);
+  const followedTop=useRef<number|null>(null);
+  function restorePosition(node:HTMLDivElement){
+    alignTimeline(node,atBottom.current,anchor.current);
+    followedTop.current=atBottom.current?node.scrollTop:null;
+  }
   const [topic,setTopic]=useState<string|null>(null);
   const [split,setSplit]=useState<{item:ContactChatItem;nonce:string}|null>(null);
   const [splitting,setSplitting]=useState(false),[splitError,setSplitError]=useState('');
@@ -312,7 +317,7 @@ const ChatConversation=memo(function ChatConversation({principal,id,now,onBlocke
   useLayoutEffect(()=>{
     const node=scroller.current;if(!node||!signature||result.isPlaceholderData)return;
     if(initial.current){atBottom.current=true;anchor.current=null;initial.current=false;}
-    alignTimeline(node,atBottom.current,anchor.current);
+    restorePosition(node);
     if(atBottom.current)setNewMessages(false);
     else if(anchor.current){
       const next=result.data?.items.at(-1)?.item_id;if(next&&latestItem.current&&next!==latestItem.current)setNewMessages(true);}
@@ -326,7 +331,7 @@ const ChatConversation=memo(function ChatConversation({principal,id,now,onBlocke
     const node=scroller.current;
     if(!node||!timelineReady)return;
     const observer=new ResizeObserver(()=>{
-      if(!initial.current&&node.clientHeight)alignTimeline(node,atBottom.current,anchor.current);
+      if(!initial.current&&node.clientHeight)restorePosition(node);
     });
     observer.observe(node);
     const content=node.querySelector('.ds-timeline');
@@ -335,7 +340,11 @@ const ChatConversation=memo(function ChatConversation({principal,id,now,onBlocke
   },[timelineReady]);
   function rememberScroll(){
     const node=scroller.current;if(!node)return;
+    // Layout may change between a programmatic scroll and its queued event.
+    // Only a move away from the last followed offset should pin a history row.
+    if(atBottom.current&&followedTop.current===node.scrollTop)return;
     atBottom.current=node.scrollHeight-node.scrollTop-node.clientHeight<48;
+    followedTop.current=atBottom.current?node.scrollTop:null;
     if(atBottom.current){anchor.current=null;setNewMessages(false);return;}
     const visible=visibleMessageAnchor(node);
     if(visible)anchor.current=visible;

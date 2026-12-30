@@ -43,6 +43,7 @@ function loadApiClient(globals:Record<string,unknown>={}){
   return loadModule('../../api/client',{
     '../../../../shared/workbench-search-contracts.mjs':{},'../../../../shared/workbench-web-report-browser-contracts.mjs':{},
     '../contracts/workbench-follow-browser-contracts.mjs':{},'../features/supplement-follow-up/client':{},
+    '../contracts/workbench-reporter-selection-browser-contracts.mjs':{},
     '../contracts/workbench-assignment-history-browser-contracts.mjs':{},'../contracts/workbench-manual-report-browser-contracts.mjs':{},
   },{crypto,...globals});
 }
