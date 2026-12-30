@@ -172,7 +172,12 @@ async function applyHints(pool:PostgresPool,scope:string,key:Buffer,revision:str
       JOIN intake.ticket_reporter_profile p ON p.source_intake_id=h.intake_id
       JOIN intake.service_intake i ON i.id=p.source_intake_id
       WHERE h.source_scope=$1 AND h.expires_ms>${clock} AND g.state='KNOWN' AND g.dictionary=$2
-        AND i.source_provider='STAFF_MANUAL_REPORT' AND i.manual_report_snapshot->'reporter'->>'verification'='UNVERIFIED'
+        AND i.source_provider='STAFF_MANUAL_REPORT' AND i.source_channel='MANUAL'
+        AND (i.manual_report_snapshot->'reporter'->>'verification'='UNVERIFIED'
+          OR (i.manual_report_snapshot->'reporter'->>'verification'='VERIFIED'
+            AND to_jsonb(i)->'manual_reporter_verification'->'schema_version'='2'::jsonb
+            AND to_jsonb(i)->'manual_reporter_verification'->'proof'->'scope'->>'scopeHash'=p.reporter_identity_hash
+            AND to_jsonb(i)->'manual_reporter_verification'->>'directory_source_scope'=h.source_scope))
         AND i.manual_report_snapshot->'reporter'->>'name'=m.nickname AND ${eligible}
       LIMIT 12 FOR UPDATE OF h SKIP LOCKED`,[scope,revision]);
     for(const h of hints.rows){

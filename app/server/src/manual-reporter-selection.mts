@@ -5,7 +5,7 @@ import {isNonProxyInstance,isTransientStorageFailure} from './platform/transient
 import {WorkbenchError} from './p2-006-workbench-query.mjs';
 import {exactP2016,failP2016} from './p2-016-domain-contracts.mjs';
 import {actorSql,authorityReader,suggestionSigner,type Guard,type SuggestionSettings} from './manual-reporter-suggestions.mjs';
-import {localContact,keepIntakeHint} from './manual-reporter-contacts.mjs';
+import {candidateGenders,localContact,keepIntakeHint} from './manual-reporter-contacts.mjs';
 import {createReporterMembers,selectedFields} from './manual-reporter-members.mjs';
 
 const stale=():never=>failP2016('VERSION_CONFLICT',409);
@@ -214,7 +214,28 @@ export function createReporterSelection(settings:SuggestionSettings){
           await check(tx);
           if(Date.now()>=validUntil)return stale();
         };
-        return {details,verified:true as const,member:selected.member,method:selected.method,openId:selected.openId,
+        // Only a fresh verified admission may take this snapshot. The browser's
+        // choice and the identity proof do not themselves authorize any field.
+        const captureSex=async(tx:PostgresTransaction,intakeId:string)=>{
+          if(!settings.contactCacheKeyFile)return details.sex;
+          if(!settings.candidateSexDictionary||!access.grant.selectionFields?.includes('SEX'))return null;
+          await check(tx);
+          let sex:'MALE'|'FEMALE'|null=null;
+          await tx.query('SAVEPOINT verified_optional_sex');
+          try{
+            const cached=await candidateGenders(tx,scope,match.version,[match.person],
+              settings.contactCacheKeyFile,settings.candidateSexDictionary);
+            sex=cached.get(match.person)??null;
+            if(!sex)await keepIntakeHint(tx,scope,match,intakeId);
+          }catch{
+            await tx.query('ROLLBACK TO SAVEPOINT verified_optional_sex');
+            sex=null;
+          }
+          await tx.query('RELEASE SAVEPOINT verified_optional_sex');
+          await check(tx);
+          return sex;
+        };
+        return {details,captureSex,verified:true as const,member:selected.member,method:selected.method,openId:selected.openId,
           authority:selected.authority,snapshot:match.version,scope,checked,validUntil,recheck};
       }catch(error){
         // A failed provider must not turn a revoked request into a retryable result.
