@@ -1,3 +1,4 @@
+import type {SharedReporterFields} from './manual-reporter-contacts.mjs';
 import type {ReporterDirectoryPort,ReporterDirectoryResult} from '../../../contracts/p2_015_contracts.js';
 import {readWeComResponse,type WeComAccessTokenProvider} from './p2-g2-wecom-oauth-provider.mjs';
 import type {ReporterPhones,WorkbenchReporterProfileScope} from './human-workbench-configuration.mjs';
@@ -56,7 +57,8 @@ export async function convertedMember(candidates:DirectoryMember[],openId:string
  return match??null;
 }
 
-export function createReporterPhoneDirectory({scope,phones,sex,authorize,keyProvider,accessTokenProvider,fetchImpl=fetch}:{
+export function createReporterPhoneDirectory({scope,phones,sex,authorize,keyProvider,accessTokenProvider,sharedFields,fetchImpl=fetch}:{
+ sharedFields?:()=>SharedReporterFields|undefined;
  scope:Pick<WorkbenchReporterProfileScope,'corpId'|'agentId'>;phones?:ReporterPhones;keyProvider:()=>string;
  /** Trusted server grants. No dictionary or root is supplied by a client. */
  sex?:{rootRef:string;dictionary:ReporterSexDictionary};
@@ -95,14 +97,42 @@ export function createReporterPhoneDirectory({scope,phones,sex,authorize,keyProv
   // A conflicting exact match must not fall through to another person.
   const row=direct[0]??await convertedMember(members.filter(eligible),openId,accessTokenProvider,fetchImpl,signal);
   if(!row||!eligible(row)||!allowed())return null;
-  const result=await provider.getPersonProfile({source_identity:{namespace:employeeNamespace,value:row.employee_id},expected_member:row,signal});
-  if(result.status!=='RESOLVED'){tree=null;return null;}
+  const shared=dictionary?sharedFields?.():undefined;
+  if(shared){
+   const cached=await shared.read(row);
+   signal.throwIfAborted();
+   if(!allowed())return null;
+   // A changed callback is not a change of identity. Return only the
+   // independently confirmed field while telephone observations disagree.
+   if(cached){
+    const current=await verify(openId,signal);
+    if(!current||current.openUserId!==openId||current.displayName!==first.displayName||!allowed())return null;
+    const checked=await shared.read(row);
+    signal.throwIfAborted();
+    if(!checked||!allowed()||checked.sex!==cached.sex)return null;
+    return {mobile:mobileEnabled&&checked.phone===cached.phone&&checked.phone===row.phone?checked.phone:null,sex:checked.sex,displayName:current.displayName,
+     checkedEpochMs:current.checkedEpochMs,checkedAt:formatEpochMsToShanghaiLocal(current.checkedEpochMs)};
+   }
+  }
+  const result=await provider.getPersonProfile({source_identity:{namespace:employeeNamespace,value:row.employee_id},expected_member:row,signal})
+   .catch(async(error:unknown)=>{
+    if(shared&&allowed()&&!signal.aborted)await shared.record(row,{kind:'failure'});
+    throw error;
+   });
+  if(result.status!=='RESOLVED'){
+   if(shared&&allowed()&&!signal.aborted)await shared.record(row,{kind:result.status==='AMBIGUOUS'&&result.mismatches.some(field=>field!=='phone')?'conflict':'failure'});
+   tree=null;return null;
+  }
   const detail=result.profile;
   if(detail.display_name!==first.displayName||!allowed())return null;
   // A missing phone is not a failed identity check. Always revalidate after
   // the detail request, including responses with neither optional field.
   const current=await verify(openId,signal);signal.throwIfAborted();
   if(!current||current.openUserId!==openId||current.displayName!==first.displayName||!allowed())return null;
+  if(shared){
+   await shared.record(row,{kind:'detail',raw:detail.sex});
+   signal.throwIfAborted();if(!allowed())return null;
+  }
   const mobile=mobileEnabled&&detail.phone===row.phone?detail.phone:null;
   return {mobile,sex:normalizeReporterSex(detail.sex,dictionary),displayName:current.displayName,
    checkedEpochMs:current.checkedEpochMs,checkedAt:formatEpochMsToShanghaiLocal(current.checkedEpochMs)};

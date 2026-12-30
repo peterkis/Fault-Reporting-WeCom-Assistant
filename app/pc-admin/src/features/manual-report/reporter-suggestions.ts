@@ -20,7 +20,7 @@ export interface ReporterPage {
 export function searchTerm(raw:string){
   const value=raw.normalize('NFKC').trim().toLowerCase().replace(/\s+/gu,' ');
   const letters=value.replace(/[ ·'’-]/gu,'').replaceAll('ü','v');
-  return !/[\p{Cc}\p{Cf}]/u.test(raw)&&Array.from(value).length<=64&&/^[\p{Script=Han}a-zü0-9 ·'’()-]+$/u.test(value)
+  return !/[\p{Cc}\p{Cf}]/u.test(raw)&&Array.from(value).length<=64&&/^[\p{Script=Han}a-zü0-9 ·'’()/-]+$/u.test(value)
     &&/\p{Script=Han}|[a-z]{2}/u.test(letters)?value:'';
 }
 

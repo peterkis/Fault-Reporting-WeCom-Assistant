@@ -222,6 +222,12 @@ test('MRD-06 an admin follows the accepted sync through settings, including a lo
     await clickWorkbenchControl(browser,link);
     await browser.waitFor("document.querySelector('.directory-summary')?.innerText.includes('1 人')");
     const report="document.querySelector('.directory-report')?.innerText";
+    await pool.query("UPDATE directory.current_snapshot SET fetched_at=fetched_at-interval '25 hours' WHERE source_scope LIKE 'workbench-reporter:%'");
+    await clickWorkbenchControl(browser,'[data-action=refresh-directory]');
+    await browser.waitFor(report+".includes('通讯录同步异常')");
+    await pool.query("UPDATE directory.current_snapshot SET fetched_at=fetched_at+interval '25 hours' WHERE source_scope LIKE 'workbench-reporter:%'");
+    await clickWorkbenchControl(browser,'[data-action=refresh-directory]');
+    await browser.waitFor("!"+report+".includes('通讯录同步异常')");
     const summary=String(await browser.evaluate(report));
     assert.match(summary,/下次定时同步/u);assert.match(summary,/2 个/u);assert.match(summary,/定时同步/u);
     assert.doesNotMatch(summary,/synthetic|staff-01|合成报修人|门诊|综合科|导出|密钥|电话/iu);

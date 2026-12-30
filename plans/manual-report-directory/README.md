@@ -1,8 +1,12 @@
 # 医小修新报修 · 规格与实施计划
 
-**八轮产品决定已确认。** 本地基线为 78bb0269，记录于 2026-12-29。已发布[规格 #318](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/issues/318)，六个工作包的 [39 张实施票](tickets/README.md) 均为其直接子 Issue。发布时已逐票核对 154 条验收条件和 62 条 GitHub 原生阻塞关系。任务状态、领取和依赖以 GitHub 为准。正式实施、现场读写、真实外发和 Gate 均未启动。
+**八轮产品决定已确认。** 本地基线为 78bb0269，记录于 2026-12-29。已发布[规格 #318](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/issues/318)，六个工作包的 [39 张实施票](tickets/README.md) 均为其直接子 Issue。发布时已逐票核对 154 条验收条件和 62 条 GitHub 原生阻塞关系。任务状态、领取和依赖以 GitHub 为准。当时尚未开始实施。
+
+**2026-12-30 交付更新。** [PR #358](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/pull/358) 已合入主线 `0ea11aa8`，总需求与 39 张实施票均已关闭。查阅[合并复盘及运行边界](../../docs/retrospectives/2026-12-30.md)、[本地试点记录](../../docs/research/manual-report-directory-pilot.md)和[现行接口](../../docs/api/README.md)。
 
 ## 从这里阅读
+
+2026-12-30 后续确认的[联系信息与身份分离规则](../../adr/0072_manual_contact_and_identity.md)更新了原先人号绑定和每日两次同步的约束。当前测试站见[加密联系资料与独立受理](../../docs/retrospectives/2026-12-30.md#加密联系资料与独立受理)，原决定表保留用于追溯。
 
 | 想确认什么 | 阅读入口 |
 | --- | --- |
@@ -13,7 +17,7 @@
 | 数据结构、发布兼容、历史 B 与回退 | [数据库与本机存储方案](database.md) |
 | 实施顺序、任务范围、直接阻塞及逐票验收 | [六个工作包、GitHub 票号及依赖](tickets/README.md) |
 | 端到端演示和测试策略 | [14 组整合场景](acceptance.md) · [现有基线和历史测量](baseline.md) |
-| 目录与企微身份如何逐项核对 | [MRD-01 合成覆盖结果与现场只读核对表](identity-coverage.md) |
+| 目录与企微身份如何逐项核对 | [现场覆盖、合成结果与只读核对表](identity-coverage.md) · [启用情况和阻塞原因](../../docs/retrospectives/2026-12-30.md#现场分项启用) |
 
 ## 工作范围
 
@@ -35,4 +39,4 @@
 
 项目保持一个统一工单核心，沿用[人工首版范围](../mvp-release-simplification/README.md)、[当前架构基线](../../docs/architecture_baseline_status.md)和[现行 HTTP 目录](../../docs/api/README.md)。文档中的新增路由、字段名、数据库对象、组件样式及性能建议用于指导实现。没有在已确认产品决定中固定的具体实现细节，须经真实集成测试验证。相同功能的现行实现与目标不同处已在架构方案列出。
 
-本轮不修改正式业务、安装包、持久开关、SQL、测试路由或现场数据。新增的本机模拟与讨论结果不替代 PC、H5、原生桌面和真实收件验收。
+2026-12-29 的规格落档未改动正式业务、安装包、持久开关、SQL、测试路由或现场数据。新增的本机模拟与讨论结果不替代 PC、H5、原生桌面和真实收件验收。

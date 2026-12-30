@@ -59,6 +59,7 @@ export async function saveManualContact(tx:PostgresTransaction,intakeId:string,a
   command:DirectoryManualReportCommand,observation:DirectoryObservation){
   const {details,member,openId,checked,scope,snapshot,method}=observation;
   const {contact,contact_edited,department}=command.reporter;
+  const sex=await observation.captureSex(tx,intakeId);
   const edited=contact_edited||(details.phone!==null&&details.phone!==contact);
   const source=!edited&&details.phone===contact?'DIRECTORY':'MANUAL';
   await tx.query(`INSERT INTO workbench_reporter.manual_report_contact(
@@ -68,7 +69,7 @@ export async function saveManualContact(tx:PostgresTransaction,intakeId:string,a
     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
     [intakeId,actor,member.scopeHash,scope,snapshot,method,openId,details.directory_version,details.person_ref,
       details.department_ref,details.relationship_ref,details.selection_ref,details.department_name,department,
-      contact,source,edited,details.sex,checked]);
+      contact,source,edited,sex,checked]);
 }
 
 // Review and conversion must agree about the original person and department.

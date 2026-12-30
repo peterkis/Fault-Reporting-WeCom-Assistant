@@ -51,14 +51,16 @@ export type SyncLookup={run_id:string}|{client_command_id:string};
 export function readSync(signal:AbortSignal,lookup:SyncLookup|null){
   const path=lookup?endpoint+'?'+new URLSearchParams(lookup):endpoint;
   return readWorkbench(path,signal,(value,response)=>{
-    const v=fields(value,['last_success_at','members','departments','next_scheduled_at','history','tracked']);
+    const extra=value&&typeof value==='object'&&'sync_delayed' in value?['sync_delayed']:[];
+    const v=fields(value,[...extra,'last_success_at','members','departments','next_scheduled_at','history','tracked']);
+    if(extra.length&&v.sync_delayed!==true)invalid();
     if(response.status!==200||!Array.isArray(v.history)||v.history.length>10)invalid();
     const history=v.history.map(run),tracked=v.tracked===null?null:run(v.tracked);
     if(new Set(history.map(row=>row.run_id)).size!==history.length
       ||(!lookup&&tracked)||(lookup&&'run_id' in lookup&&lookup.run_id!==tracked?.run_id))invalid();
     const members=count(v.members),departments=count(v.departments,5000);
     if(v.last_success_at===null?members!==0||departments!==0:!members||!departments)invalid();
-    return {members,departments,history,tracked,
+    return {members,departments,history,tracked,delayed:v.sync_delayed===true,
       last_success_at:v.last_success_at===null?null:decodeWorkbenchDateTime(v.last_success_at),
       next_scheduled_at:decodeWorkbenchDateTime(v.next_scheduled_at)};
   });

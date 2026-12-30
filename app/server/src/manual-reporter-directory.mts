@@ -7,6 +7,7 @@ import type {DirectorySnapshot} from './p2-007-staff-directory-contracts.mjs';
 import {failP2016,transactionP2016} from './p2-016-domain-contracts.mjs';
 import {claimQueued,lockReporterScope as lock,recordScheduledRun,reporterClock as wallClock,
   requireSyncAuthority,SyncAuthorityRevoked,SyncLeaseExpired,type SyncClaim} from './manual-reporter-sync.mjs';
+import {publishContacts} from './manual-reporter-contacts.mjs';
 import {rebuildReporterSearch} from './manual-reporter-search.mjs';
 import {candidateSexCodes,normalizeReporterSex} from './reporter-directory-fields.mjs';
 
@@ -74,20 +75,31 @@ export function validateReporterTree(raw:unknown,settings:ReporterDirectorySetti
   return disabled;
 }
 
-function project(tree:DirectorySnapshot,disabled:Set<string>,observations:Map<string,string|null>){
-  const employees=new Set<string>();
-  const members=tree.members.map(({provider_user_id,employee_id,nickname})=>{
-    const key=employee_id.trim().toLowerCase();
-    if(employees.has(key))reject();
+function project(tree:DirectorySnapshot,disabled:Set<string>,observations:Map<string,string|null>,isolate:boolean){
+  // The provider normalizer has already merged the same person across departments.
+  // Count before filtering, including disabled accounts. Never pick a winner by order.
+  const employees=new Set<string>(),conflicts=new Set<string>(),excluded=new Set<string>();
+  const employeeKey=(id:string)=>id.trim().toLowerCase();
+  for(const row of tree.members){
+    const key=employeeKey(row.employee_id);
+    if(employees.has(key))conflicts.add(key);
     employees.add(key);
+  }
+  if(conflicts.size&&!isolate)reject();
+  const members=tree.members.filter(row=>{
+    if(!conflicts.has(employeeKey(row.employee_id)))return true;
+    excluded.add(row.provider_user_id);
+    return false;
+  }).map(({provider_user_id,employee_id,nickname})=>{
     const sex=observations.get(provider_user_id);
     return {provider_user_id,employee_id,nickname,account_status:disabled.has(provider_user_id)?'INACTIVE':'UNKNOWN',
       ...(sex&&!disabled.has(provider_user_id)?{sex}:{})};
   });
   const departments=tree.departments.map(({provider_department_id,parent_provider_department_id,name,depth})=>
     ({provider_department_id,parent_provider_department_id,name,depth}));
-  const memberships=tree.memberships;
-  return {members,departments,memberships};
+  const memberships=tree.memberships.filter(row=>!excluded.has(row.provider_user_id));
+  if(!members.length||!memberships.length)reject();
+  return {members,departments,memberships,excluded,conflicts:conflicts.size};
 }
 
 // Use the database's Shanghai wall clock, including after waiting for a lock.
@@ -107,7 +119,7 @@ async function claim(pool:PostgresPool,scope:string,rootHash:string,scheduled:bo
     // determines which missed retries to skip. A superseded lease is not a failed
     // attempt. Any successful refresh covers the slot in which it was published.
     const id=(await tx.query<{id:string}>(`WITH clock AS MATERIALIZED (SELECT ${wallClock} AS stamp),
-      window_start AS (SELECT stamp,date_bin(interval '12 hours',stamp,timestamp '2000-01-01') AS slot FROM clock),
+      window_start AS (SELECT stamp,date_bin(interval '1 day',stamp,timestamp '2000-01-01') AS slot FROM clock),
       due AS (SELECT stamp,slot,slot + (SELECT max(delay) FROM
         (VALUES (interval '0 minutes'),(interval '5 minutes'),(interval '15 minutes'),(interval '30 minutes'))
           AS retries(delay) WHERE slot+delay<=stamp) AS boundary FROM window_start)
@@ -115,7 +127,8 @@ async function claim(pool:PostgresPool,scope:string,rootHash:string,scheduled:bo
       SELECT $1,$2,'RUNNING',stamp FROM due
       WHERE NOT EXISTS(SELECT 1 FROM directory.sync_run WHERE source_scope=$1 AND status='RUNNING')
         AND (NOT $3::boolean OR (
-          NOT EXISTS(SELECT 1 FROM directory.current_snapshot WHERE source_scope=$1 AND fetched_at>=slot)
+          (stamp<slot+interval '1 hour' OR NOT EXISTS(SELECT FROM directory.current_snapshot WHERE source_scope=$1))
+          AND NOT EXISTS(SELECT 1 FROM directory.current_snapshot WHERE source_scope=$1 AND fetched_at>=slot)
           AND NOT EXISTS(SELECT 1 FROM directory.sync_run WHERE source_scope=$1 AND started_at>=boundary
             AND status='FAILED' AND error_code IS DISTINCT FROM 'LEASE_EXPIRED' AND error_code IS DISTINCT FROM 'STOPPED'
             AND error_code IS DISTINCT FROM 'ACCESS_REVOKED')
@@ -162,7 +175,7 @@ async function recordChanges(tx:PostgresTransaction,scope:string,id:string,data:
   if(update.rowCount!==1)reject();
 }
 
-async function publish(pool:PostgresPool,scope:string,rootHash:string,claim:SyncClaim,data:ReturnType<typeof project>,signal:AbortSignal,manual:boolean,pinyinEnabled:boolean){
+async function publish(pool:PostgresPool,scope:string,rootHash:string,claim:SyncClaim,data:ReturnType<typeof project>,signal:AbortSignal,manual:boolean,pinyinEnabled:boolean,contacts?:{file:string;phones:Map<string,string>;dictionary:NonNullable<ReporterDirectorySettings['candidateSexDictionary']>}){
   const {id}=claim;
   const {departments,members,memberships}=data;
   return transactionP2016(pool,async tx=>{
@@ -207,7 +220,14 @@ async function publish(pool:PostgresPool,scope:string,rootHash:string,claim:Sync
           account_status=CASE WHEN old.employee_id=EXCLUDED.employee_id AND old.account_status='INACTIVE' THEN 'INACTIVE' ELSE EXCLUDED.account_status END,
           phone=NULL,sex=EXCLUDED.sex,avatar_url=NULL,provider_wecom_id=NULL,snapshot_version=$2,fetched_at=platform.local_now(),updated_at=platform.local_now()`,
         [scope,version,JSON.stringify(members)]);
-      await tx.query('DELETE FROM directory.member_current WHERE source_scope=$1 AND snapshot_version<>$2',[scope,version]);
+      // A temporary collision must not reset an earlier explicit revocation.
+      // Keep only the inactive key outside the published snapshot, without any edges.
+      const excluded=[...data.excluded];
+      await tx.query(`DELETE FROM directory.member_current WHERE source_scope=$1 AND snapshot_version<>$2
+        AND NOT (account_status='INACTIVE' AND provider_user_id=ANY($3::text[]))`,[scope,version,excluded]);
+      if(excluded.length)await tx.query(`UPDATE directory.member_current SET nickname=NULL,sex=NULL,phone=NULL,
+        avatar_url=NULL,provider_wecom_id=NULL WHERE source_scope=$1 AND account_status='INACTIVE'
+        AND provider_user_id=ANY($2::text[])`,[scope,excluded]);
       await tx.query(`INSERT INTO directory.membership_current(source_scope,provider_user_id,provider_department_id,snapshot_version)
         SELECT $1,r.provider_user_id,r.provider_department_id,$2 FROM jsonb_to_recordset($3) AS r(provider_user_id text,provider_department_id text)`,
         [scope,version,JSON.stringify(memberships)]);
@@ -219,6 +239,7 @@ async function publish(pool:PostgresPool,scope:string,rootHash:string,claim:Sync
       ON CONFLICT(source_scope) DO UPDATE SET snapshot_version=$3,department_count=$4,member_count=$5,membership_count=$6,
       fetched_at=EXCLUDED.fetched_at,published_at=CASE WHEN current.snapshot_version=$3 THEN current.published_at ELSE EXCLUDED.fetched_at END`,
       [scope,rootHash,version,...counts]);
+    if(contacts)await publishContacts(tx,scope,version,members,contacts.phones,contacts.file,contacts.dictionary);
     if(pinyinEnabled)await rebuildReporterSearch(tx,scope,version,members);
     else if(previous&&previous.snapshot_version!==version&&
       (await tx.query("SELECT 1 WHERE to_regclass('reporter_search.publication') IS NOT NULL")).rowCount){
@@ -250,7 +271,7 @@ export function createReporterDirectorySync(pool:PostgresPool,settings:ReporterD
       if(!active)reject();
       await requireSyncAuthority(pool,scope,active,'FETCH');
     },
-    reporterFields:{mobile:false,sex:!!settings.candidateSexDictionary},
+    reporterFields:{mobile:!!settings.contactCacheKeyFile,sex:!!settings.candidateSexDictionary&&!settings.contactCacheKeyFile},
     validateTree:body=>{observations.clear();disabled=validateReporterTree(body,settings,observations);}});
   async function sync(scheduled:boolean){
     const held=await claim(pool,scope,rootHash,scheduled,stop.signal,manual);if(!held)return null;
@@ -258,7 +279,15 @@ export function createReporterDirectorySync(pool:PostgresPool,settings:ReporterD
     try{
       stop.signal.throwIfAborted();
       const tree=await adapter.syncOrganizationTree({source_scope:scope,root_ref:settings.rootRef,signal:stop.signal});
-      return await publish(pool,scope,rootHash,held,project(tree,disabled,observations),stop.signal,manual,settings.pinyinEnabled===true);
+      const data=project(tree,disabled,observations,settings.quarantineEmployeeConflicts===true);
+      if(settings.contactCacheKeyFile&&!settings.candidateSexDictionary)reject();
+      const contacts=settings.contactCacheKeyFile&&settings.candidateSexDictionary?{file:settings.contactCacheKeyFile,dictionary:settings.candidateSexDictionary,
+        phones:new Map(tree.members.flatMap(m=>m.phone?[[m.provider_user_id,m.phone] as const]:[]))}:undefined;
+      const version=await publish(pool,scope,rootHash,held,data,stop.signal,manual,settings.pinyinEnabled===true,contacts);
+      if(data.conflicts)console.warn('REPORTER_DIRECTORY_EMPLOYEE_CONFLICTS',JSON.stringify({
+        groups:data.conflicts,people:data.excluded.size,relationships:tree.memberships.length-data.memberships.length,
+      }));
+      return version;
     }catch(error){
       await pool.query(`UPDATE directory.sync_run SET status='FAILED',completed_at=${wallClock},error_code=$3
         WHERE source_scope=$1 AND run_id=$2 AND status='RUNNING'`,[scope,held.id,

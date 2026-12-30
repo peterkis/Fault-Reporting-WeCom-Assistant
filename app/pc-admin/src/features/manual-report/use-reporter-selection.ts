@@ -5,11 +5,14 @@ import type {DirectoryContactChange,ReporterDirectoryDetails} from '../../../../
 import type {ManualReportInput} from '../../contracts/workbench-manual-report-browser-contracts.mjs';
 import {ApiError,type Principal} from '../../api/client';
 import type {ReporterPick} from './reporter-suggestions';
-import {readReporterSelection} from './reporter-selection-client';
+import {readReporterSelection,readLocalContact} from './reporter-selection-client';
 import type {ReporterLookup} from './ReporterComboBox';
 
 export interface ReporterSelectionState {
   manual:boolean;
+  localChoice?:ReporterPick;
+  localSex?:'MALE'|'FEMALE';
+  contactPending?:boolean;
   pick:ReporterPick|null;
   verified:Extract<ReporterDirectoryDetails,{state:'VERIFIED'}>|null;
   contactEdited:boolean;
@@ -30,6 +33,8 @@ interface Options {
   setValue:Dispatch<SetStateAction<ManualReportInput>>;
   initial:ReporterSelectionState|undefined;
   enabled:boolean|undefined;
+  local?:boolean;
+  admission?:boolean;
   onIntent?:(value:boolean)=>void;
   onUnauthorized:(error:ApiError)=>void;
 }
@@ -48,7 +53,7 @@ function focusName(){
 
 // Only the current explicit selection may patch a still-mounted form. Neither
 // the displayed name nor the typed callback number proves the member identity.
-export function useReporterSelection({principal,value,setValue,initial,enabled,onIntent,onUnauthorized}:Options){
+export function useReporterSelection({principal,value,setValue,initial,enabled,local,admission,onIntent,onUnauthorized}:Options){
   const [state,setState]=useState<ReporterSelectionState>(initial??empty);
   const [review,setReview]=useState<ContactReview|null>(null);
   const pending=useRef<AbortController|null>(null);
@@ -82,10 +87,10 @@ export function useReporterSelection({principal,value,setValue,initial,enabled,o
     if(!copy||pendingCommand||enabled===false||!(Object.keys(copy.value) as (keyof ManualReportInput)[]).every(key=>copy.value[key]===input[key]))reset();
     else restore(copy.initial);
   }
-  useLayoutEffect(()=>cancel,[principal.principal_id,principal.csrf_token,enabled]);
+  useLayoutEffect(()=>cancel,[principal.principal_id,principal.csrf_token,enabled,local]);
   useLayoutEffect(()=>{
-    if(enabled===false&&(latest.current.pick||latest.current.carriedProof))reviewRefusal(null);
-  },[enabled]);
+    if(enabled===false&&(latest.current.pick||latest.current.carriedProof)||enabled===true&&!local&&latest.current.localChoice)reviewRefusal(null);
+  },[enabled,local]);
 
   function edit(next:ManualReportInput){
     setReview(null);
@@ -107,12 +112,40 @@ export function useReporterSelection({principal,value,setValue,initial,enabled,o
     const previous=latest.current;
     const proof=previous.verified??previous.carriedProof;
     restore({...empty(),manual:!previous.manual,contactEdited:proof?previous.contactEdited:Boolean(value.contact),departmentEdited:proof?previous.departmentEdited:Boolean(value.department),
-      ...(proof?{carriedProof:proof}:{}),...(previous.returnTeam?{returnTeam:previous.returnTeam}:{}),
+      ...(proof?{carriedProof:proof}:{}),...(previous.localChoice?{localChoice:previous.localChoice,contactEdited:previous.contactEdited,departmentEdited:previous.departmentEdited}:{}),...(previous.returnTeam?{returnTeam:previous.returnTeam}:{}),
       carriedFromSelection:!!previous.pick||!!previous.carriedFromSelection});
     onIntent?.(false);
     focusName();
   }
 
+  function localFailure(controller:AbortController,error:unknown){
+    if(controller.signal.aborted||pending.current!==controller)return;
+    if(error instanceof ApiError&&error.status===401){onUnauthorized(error);return;}
+    if(error instanceof ApiError&&[403,409].includes(error.status)){reviewRefusal(null);return;}
+    update({...latest.current,contactPending:false});
+  }
+  async function fill(pick:ReporterPick,controller:AbortController){
+    const {signal}=controller;
+    try{
+      const details=await readLocalContact(pick,principal.csrf_token,signal,'fill');
+      if(signal.aborted||pending.current!==controller)return;
+      const {phone}=details;
+      if(phone&&!latest.current.contactEdited){
+        setValue(old=>old.name===pick.name?{...old,contact:phone}:old);
+      }
+      update({...latest.current,contactPending:false,...(details.sex?{localSex:details.sex}:{})});
+      if(!details.pending)return;
+      // Only poll for this explicit pick. No upstream traffic from the UI.
+      for(const delay of [700,1400,2500,4500,6000]){
+        await new Promise<void>(resolve=>window.setTimeout(resolve,delay));
+        if(signal.aborted||pending.current!==controller)return;
+        const next=await readLocalContact(pick,principal.csrf_token,signal,'poll');
+        if(signal.aborted||pending.current!==controller)return;
+        if(next.sex)update({...latest.current,localSex:next.sex});
+        if(!next.pending)return;
+      }
+    }catch(error){localFailure(controller,error);}
+  }
   async function choose(pick:ReporterPick){
     cancel();
     const controller=new AbortController();
@@ -122,12 +155,15 @@ export function useReporterSelection({principal,value,setValue,initial,enabled,o
     const keepContact=!latest.current.pick&&!latest.current.carriedFromSelection&&Boolean(value.contact.trim());
     const selected={...value,name:pick.name,department:pick.department,contact:keepContact?value.contact:''};
     setValue(selected);
-    update({...empty(),pick,status:'reading',contactEdited:keepContact});
-    onIntent?.(true);
-    focus.current=true;
+    update({...empty(),pick,status:'reading',contactEdited:keepContact,
+      ...(local?{localChoice:pick,contactPending:true}:{})});
+    onIntent?.(!local);
+    if(local)void fill(pick,controller);
+    focus.current=!local;
     // Moving away and back while the request is pending still cancels automatic focus.
     const leave=()=>{focus.current=false;};
-    document.addEventListener('focusin',event=>{if(event.target!==input)leave();},{capture:true,signal});
+    const focusIn=(event:FocusEvent)=>{if(event.target!==input)leave();};
+    document.addEventListener('focusin',focusIn,{capture:true,signal});
     document.addEventListener('pointerdown',leave,{capture:true,signal});
     document.addEventListener('keydown',leave,{capture:true,signal});
     window.addEventListener('blur',leave,{signal});
@@ -136,6 +172,10 @@ export function useReporterSelection({principal,value,setValue,initial,enabled,o
       if(signal.aborted||pending.current!==controller)return;
       if(details.state==='UNBOUND'){
         update({...latest.current,status:'unbound',verified:null});
+        return;
+      }
+      if(local){
+        update({...latest.current,status:admission?'verified':'unbound',verified:admission?details:null});
         return;
       }
       const {contactEdited}=latest.current;
@@ -151,8 +191,13 @@ export function useReporterSelection({principal,value,setValue,initial,enabled,o
       if(error instanceof ApiError&&error.status===401){onUnauthorized(error);return;}
       update({...latest.current,status:'failed',verified:null});
     }finally{
-      controller.abort();
-      if(pending.current===controller)pending.current=null;
+      if(!local){controller.abort();if(pending.current===controller)pending.current=null;}
+      else{
+        document.removeEventListener('focusin',focusIn,true);
+        document.removeEventListener('keydown',leave,true);
+        document.removeEventListener('pointerdown',leave,true);
+        window.removeEventListener('blur',leave);
+      }
     }
   }
 
@@ -175,23 +220,32 @@ export function useReporterSelection({principal,value,setValue,initial,enabled,o
   }
 
   function directoryCommand(){
+    if(local)cancel();
     if(!state.verified)return null;
-    if(!review)return directoryReportCommand(value,crypto.randomUUID(),state.verified,state.contactEdited);
+    if(!review)return directoryReportCommand(value,crypto.randomUUID(),state.verified,state.contactEdited||Boolean(state.localChoice&&value.contact!==state.verified.phone));
     // The submit button and Ctrl+Enter share this one explicit confirmation.
     // Record the chosen values before the next wait, including a second 409.
     const next=applyContactReview(review,value,state);
     const command=directoryReportCommand(next.input,review.id,next.verified,next.contactEdited);
     const {directory_version,department_ref,person_ref,relationship_ref,display_name,department_name}=next.verified;
     setValue(next.input);
-    restore({...state,status:'verified',verified:next.verified,contactEdited:next.contactEdited,
-      departmentEdited:next.departmentEdited,recovered:false,
-      pick:{choice:{directory_version,department_ref,person_ref,relationship_ref},name:display_name,department:department_name}});
+    const pick={choice:{directory_version,department_ref,person_ref,relationship_ref},name:display_name,department:department_name};
+    restore({...state,status:'verified',verified:next.verified,pick,
+      ...(state.localChoice?{localChoice:pick}:{}),
+      contactEdited:state.localChoice?state.contactEdited:next.contactEdited,
+      departmentEdited:next.departmentEdited,recovered:false});
     return command;
   }
   const lookup:(ReporterLookup&{verified:ReporterSelectionState['verified']})|undefined=enabled&&!state.manual?{
     verified:state.status==='verified'?state.verified:null,
     csrf:principal.csrf_token,onChoose:pick=>{void choose(pick);},onManual:changeMode,onUnauthorized,
   }:undefined;
-  const needsSelection=!state.manual&&(enabled===true||state.status!=='idle')&&!state.verified;
-  return {state,lookup,edit,review,setReview,reviewRefusal,directoryCommand,restore,restoreTransfer,reset,changeMode,reselect:focusName,needsSelection};
+  const localPick=local&&!!state.localChoice&&!state.manual;
+  function hint(){
+    if(!localPick||!state.pick||state.verified||state.pick.name!==value.name)return undefined;
+    const c=state.pick.choice;
+    return [c.directory_version,c.department_ref,c.person_ref,c.relationship_ref].join('.');
+  }
+  const needsSelection=!localPick&&!state.manual&&(enabled===true||state.status!=='idle')&&!state.verified;
+  return {state,lookup,edit,hint,localPick,review,setReview,reviewRefusal,directoryCommand,restore,restoreTransfer,reset,changeMode,reselect:focusName,needsSelection};
 }

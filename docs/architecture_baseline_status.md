@@ -1,5 +1,7 @@
 # Architecture Baseline Status
 
+2026-12-30　[PR #358](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/pull/358) 在 `0ea11aa8` 合入[新报修六个工作包](../plans/manual-report-directory/README.md)。[ADR-0071](../adr/0071_manual_report_directory_and_recovery.md) 保留统一工单核心的责任边界。[兼容版本与扩展](../plans/manual-report-directory/database.md)分阶段交付。已合并、已安装扩展、已启用能力分别核对，见[验证与切换记录](retrospectives/2026-12-30.md)。
+
 2026-12-13　卡 42D 在 main `9773df19` 完成[正式 full 与五份回执核对](db/evidence/v232-card42/README.md)。825 个当前入口、4,543 个用例全部通过。Windows 性能例外和严格认证边界保持不变。
 
 2026-12-12　[卡 42 验收](db/evidence/v232-card42/README.md)记录人工工作台 075～079 的索引、终态时间、锁序与重试语义。主线 `7c83cd88` 的 full 通过 825 个当前入口、4,506 个用例。Windows i7 参考机性能仍有已接受的超限项。[ADR-0065](../adr/0065_scoped_communication_receipt_rollback_repair.md) 单独校验回执变更。真实库、发送和部署仍须具名授权。

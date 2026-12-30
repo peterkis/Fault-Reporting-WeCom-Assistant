@@ -309,3 +309,54 @@ test('MRD-11/27 authorized phonetic group, corrected callback and original OAuth
   assert.equal(latest.status,200,latest.raw);assert.equal(latest.body.stale,undefined);
   assert.deepEqual(latest.body.groups,older.body.groups);
  },{reporterDirectory:true}));
+
+test('verified local admissions preserve authorized cached sex, defer pending results and never infer a denied field',{timeout:120000},async()=>{
+  await withT43Fixture(async f=>{
+    const staff=f.staff[0],directory=f.directory;
+    assert.ok(staff&&directory);
+    const path='/api/workbench/reports';
+    const stored=async(id:unknown)=>(await f.pool.query(`SELECT c.reporter_sex contact,p.reporter_sex profile
+      FROM workbench_reporter.manual_report_contact c JOIN intake.ticket_reporter_profile p ON c.intake_id=p.source_intake_id
+      WHERE c.intake_id=$1`,[id])).rows[0];
+    const submit=async(q:string,lookup:boolean)=>{
+      const {reporter,member}=await chooseReporter(staff,q);
+      const {directory_version,person_ref,department_ref,relationship_ref}=reporter;
+      if(lookup){
+        const request=await staff.post('/api/workbench/reporter-directory/contact',{mode:'fill',
+          choice:{directory_version,person_ref,department_ref,relationship_ref}});
+        assert.equal(request.status,200);
+        assert.equal(request.body.pending,true);
+      }
+      assert.equal(member.phone,null);
+      const cmd={schema_version:2,client_command_id:randomUUID(),source:'PHONE',reporter,
+        description:'合成护士站一号打印机打印不了。',location:{text:'一号室',unknown:false}};
+      const reply=await staff.post(path,cmd);
+      assert.equal(reply.status,202,reply.raw);
+      assert.equal(reply.body.reporter_verification,'VERIFIED');
+      return reply.body.intake_id;
+    };
+    const initial=await chooseReporter(staff);
+    const {directory_version,person_ref,department_ref,relationship_ref}=initial.reporter;
+    const fill=await staff.post('/api/workbench/reporter-directory/contact',{mode:'fill',
+      choice:{directory_version,person_ref,department_ref,relationship_ref}});
+    assert.equal(fill.status,200);
+    await directory.refreshSex();
+    const cached=await submit('zm',false);
+    assert.deepEqual(await stored(cached),{contact:'FEMALE',profile:'FEMALE'});
+    assert.equal(directory.state.detailCalls,1);
+
+    const pending=await submit('lh',true);
+    assert.deepEqual(await stored(pending),{contact:null,profile:null});
+    await directory.refreshSex();
+    assert.deepEqual(await stored(pending),{contact:null,profile:'MALE'});
+    assert.equal(directory.state.detailCalls,2);
+
+    await directory.grant(undefined,['PHONE'],false);
+    const denied=await submit('zm',false);
+    await directory.refreshSex();
+    assert.deepEqual(await stored(denied),{contact:null,profile:null});
+    assert.deepEqual(await stored(cached),{contact:'FEMALE',profile:'FEMALE'});
+    assert.equal(directory.state.detailCalls,2);
+    assert.equal(f.senderCalls.length,0);
+  },{reporterDirectory:true,localContacts:'verified',reporterProfiles:true});
+});

@@ -95,11 +95,13 @@ export function decodeManualReportResult(value:unknown,id:string):ManualReportAd
   return {ok:true,client_command_id:id,intake_id:uuid(v.intake_id),intake_no:number,source:source(v.source),reporter_verification:'UNVERIFIED',manual_contact_required:true,external_notification:false,result_code:result,ticket,review,replayed:v.replayed};
 }
 export function decodeManualReportCapabilities(value:unknown):ManualReportCapabilities{
-  const optional=['reporter_directory_suggestions_enabled','reporter_directory_admission_enabled'].filter(key=>value&&typeof value==='object'&&Object.hasOwn(value,key));
+  const optional=['reporter_directory_phone_aged','reporter_directory_contact_enabled','reporter_directory_suggestions_enabled','reporter_directory_admission_enabled'].filter(key=>value&&typeof value==='object'&&Object.hasOwn(value,key));
   const v=exact(value,['can_create','manual_contact_required','external_notification','draft_recovery_enabled',...optional]);
   if(optional.some(key=>v[key]!==true))bad();
   if(v.can_create!==true||v.manual_contact_required!==true||v.external_notification!==false||typeof v.draft_recovery_enabled!=='boolean')bad();
   return {can_create:true,manual_contact_required:true,external_notification:false,draft_recovery_enabled:v.draft_recovery_enabled,
+    ...(v.reporter_directory_phone_aged===true?{reporter_directory_phone_aged:true as const}:{}),
+    ...(v.reporter_directory_contact_enabled===true?{reporter_directory_contact_enabled:true as const}:{}),
     ...(v.reporter_directory_suggestions_enabled===true?{reporter_directory_suggestions_enabled:true as const}:{}),
     ...(v.reporter_directory_admission_enabled===true?{reporter_directory_admission_enabled:true as const}:{})};
 }

@@ -28,10 +28,56 @@ const databaseUrl = process.env.PILOT_DATABASE_URL;
 import {createReporterDirectorySync,reporterDirectoryStatus,reporterScope,validateReporterTree} from '../app/server/src/manual-reporter-directory.mjs';
 import {shanghaiLocalToEpochMs} from '../app/server/src/platform/time-contract.mjs';
 import {createHash,randomUUID} from 'node:crypto';
+import {migrateReporterSearch} from '../app/server/scripts/manual-reporter-search-migrate.mjs';
 import {migrateReporterSync} from '../app/server/scripts/manual-reporter-sync-migrate.mjs';
 import {createReporterSyncAdmin} from '../app/server/src/manual-reporter-sync.mjs';
 import {requireReporterSyncSchema} from '../app/server/src/manual-reporter-sync-schema.mjs';
 import {candidateSexCodes} from '../app/server/src/reporter-directory-fields.mjs';
+
+test('MRD-04 quarantines every conflicting employee and every edge before publication and indexing',async()=>{
+  const settings={rootRef:'hospital',departmentIds:['d00000'],corpId:'test',agentId:'123',validationProfile:'ISOLATED_TEST',
+    pinyinEnabled:true,manualSyncEnabled:true,quarantineEmployeeConflicts:true};
+  const scope=reporterScope(settings,settings.corpId,settings.agentId,settings.validationProfile);
+  await withP2016IsolatedDatabase({databaseUrl,purpose:'mrdconflict',run:async context=>{
+    await prepare(context);
+    const {pool}=context,params={databaseUrl:context.databaseUrl,expectedDatabase:new URL(context.databaseUrl).pathname.slice(1),mode:'apply'};
+    await migrateReporterSync(params);await migrateReporterSearch(params);
+    const original=process.env.THIRD_STAFF_INFO_SYNC_KEY;
+    process.env.THIRD_STAFF_INFO_SYNC_KEY='synthetic';
+    const sample=()=>syntheticDirectoryTree({departments:3,members:6,additionalMemberships:1});
+    let tree=sample();
+    const service=createReporterDirectorySync(pool,settings,async url=>Response.json({result:'TRUE',
+      data:url.endsWith('/getToken')?{token:'synthetic'}:tree}));
+    const count=async()=> (await pool.query(`SELECT member_count,membership_count FROM directory.current_snapshot WHERE source_scope=$1`,[scope])).rows[0];
+    try{
+      const first=await service.runOnce();
+      await pool.query("UPDATE directory.member_current SET account_status='INACTIVE' WHERE source_scope=$1 AND provider_user_id='u00003'",[scope]);
+      tree[0].users[1].tuishiben_id='E00000';
+      const filtered=await service.runOnce();
+      assert.notEqual(first,filtered);
+      assert.deepEqual(await count(),{member_count:4,membership_count:4});
+      for(const [table,column] of [['directory.membership_current','provider_user_id'],['reporter_search.reading','person'],['reporter_search.prefix','person']]){
+        assert.equal((await pool.query(`SELECT 1 FROM ${table} WHERE source_scope=$1 AND ${column} IN ('u00000','u00003')`,[scope])).rowCount,0);
+      }
+      assert.equal((await pool.query("SELECT 1 FROM directory.member_current WHERE source_scope=$1 AND snapshot_version=$2 AND provider_user_id IN ('u00000','u00003')",[scope,filtered])).rowCount,0);
+      tree[0].users.reverse();
+      assert.equal(await service.runOnce(),filtered);
+      tree[0].children[0].users[0].tuishiben_id='e00000';
+      assert.ok(await service.runOnce());
+      assert.deepEqual(await count(),{member_count:3,membership_count:3});
+      for(const d of [tree[0],...tree[0].children])for(const u of d.users)u.tuishiben_id='all-same';
+      await assert.rejects(service.runOnce(),/REPORTER_DIRECTORY_SYNC_FAILED/);
+      assert.deepEqual(await count(),{member_count:3,membership_count:3});
+      tree=sample();
+      await service.runOnce();
+      assert.deepEqual(await count(),{member_count:6,membership_count:7});
+      assert.deepEqual((await pool.query("SELECT account_status FROM directory.member_current WHERE source_scope=$1 AND provider_user_id IN ('u00000','u00003') ORDER BY provider_user_id",[scope])).rows.map(r=>r.account_status),['UNKNOWN','INACTIVE']);
+    }finally{
+      await service.close();
+      if(original===undefined)delete process.env.THIRD_STAFF_INFO_SYNC_KEY;else process.env.THIRD_STAFF_INFO_SYNC_KEY=original;
+    }
+  }});
+});
 
 test('MRD-04 publishes an isolated, complete reporter projection or keeps its previous version',async()=>{
   const settings={rootRef:'approved-root',departmentIds:['d00000'],corpId:'test',agentId:'123',validationProfile:'ISOLATED_TEST'};
@@ -200,16 +246,19 @@ test('MRD-05 Shanghai slots, bounded retries, missed rounds and interrupted Work
       }
       const noon=43200;
       await at(noon-60);assert.equal(await peer.runOnce(true),null);
-      await at(noon);await assert.rejects(peer.runOnce(true),/REPORTER_DIRECTORY_SYNC_FAILED/);
-      await at(noon+300);failing=false;
+      await at(noon);assert.equal(await peer.runOnce(true),null);
+      await at(86399);assert.equal(await worker.runOnce(true),null);
+      await at(86400);await assert.rejects(peer.runOnce(true),/REPORTER_DIRECTORY_SYNC_FAILED/);
+      await at(86400+300);failing=false;
       const success=await peer.runOnce(true);assert.notEqual(success,first);
-      await at(noon+1800);assert.equal(await worker.runOnce(true),null);
+      await at(86400+1800);assert.equal(await worker.runOnce(true),null);
       await at(-60);assert.equal(await worker.runOnce(true),null);
       assert.equal(calls,7);
-      // Reboot after several missed slots. One late catch-up, no replay of stale retries.
+      // Restarts can catch up only within the midnight maintenance hour.
+      await at(2*86400+3600);assert.equal(await peer.runOnce(true),null);
       failing=true;
       for(const day of [3,4]){
-        await at(day*86400+3600);
+        await at(day*86400+3599);
         await assert.rejects(peer.runOnce(true),/REPORTER_DIRECTORY_SYNC_FAILED/);
         assert.equal(await worker.runOnce(true),null);
         assert.equal(await current(),success);assert.deepEqual(await available(),revoked);
@@ -233,7 +282,8 @@ test('MRD-05 Shanghai slots, bounded retries, missed rounds and interrupted Work
       const replacement=await current();
       assert.notEqual(replacement,success);assert.deepEqual(await available(),revoked);
       assert.equal((await pool.query("SELECT name FROM directory.department_current WHERE source_scope=$1 AND depth=0",[scope])).rows[0].name,'合成版本11');
-      await at(start+noon);
+      await at(start+noon);assert.equal(await peer.runOnce(true),null);
+      await at(start+86400);
       const started=Promise.withResolvers();
       hold=signal=>new Promise((_,reject)=>{
         signal.addEventListener('abort',()=>reject(Error('STOPPED')),{once:true});started.resolve();
@@ -277,22 +327,27 @@ test('MRD-06 one audited run covers retries, concurrent administrators and clock
     const scope=reporterScope(settings,settings.corpId,settings.agentId,settings.validationProfile);
     const admin=createReporterSyncAdmin(pool,scope);
     const fixtureAdmin=async name=>{
-      const id=randomUUID(),session=randomUUID(),csrf=randomUUID(),created=anchor+9*3600000,expires=created+86400000;
+      const id=randomUUID();
       await pool.query('INSERT INTO pilot_ticket.pilot_principal(id,wecom_user_id,display_name) VALUES($1,$2,$3)',[id,'external-'+id,name]);
       const grant=()=>pool.query("INSERT INTO pilot_ticket.pilot_principal_role VALUES($1,'ADMIN')",[id]);
       const revoke=()=>pool.query('DELETE FROM pilot_ticket.pilot_principal_role WHERE principal_id=$1',[id]);
       await grant();
+      const issue=async created=>{
+      const session=randomUUID(),csrf=randomUUID(),expires=created+86400000;
       await pool.query(`INSERT INTO pilot_ticket.workbench_auth_session(session_id,session_token_hash,csrf_token_hash,principal_id,identity_hash,
         created_at,created_epoch_ms,last_seen_at,last_seen_epoch_ms,expires_at,expires_epoch_ms)
         VALUES($1,$2,$3,$4,$2,platform.local_from_epoch_ms($5),$5,platform.local_from_epoch_ms($5),$5,platform.local_from_epoch_ms($6),$6)`,
         [session,createHash('sha256').update(session).digest('hex'),createHash('sha256').update(csrf).digest('hex'),id,created,expires]);
-      const auth={session_id:session,principal_id:id,csrf_token:csrf,expires_epoch_ms:String(expires)};
+      return {session_id:session,principal_id:id,csrf_token:csrf,expires_epoch_ms:String(expires)};
+      };
+      let auth=await issue(anchor+9*3600000);
+      const renew=async()=>{auth=await issue(anchor+33*3600000);};
       // Exercise the real HTTP guard separately. Here the fixture controls only
       // the initial proof so that queue and publication checks must stand alone.
       const guard=()=>({sql:'TRUE',values:[]});
       const request=(command=randomUUID(),source=admin)=>source.request(auth,id,guard,86400000,{client_command_id:command});
       const read=(params={},proof=guard)=>admin.read(auth,id,proof,new URLSearchParams(params));
-      return {id,session,grant,revoke,read,request};
+      return {id,get session(){return auth.session_id;},renew,grant,revoke,read,request};
     };
     const previous=process.env.THIRD_STAFF_INFO_SYNC_KEY;
     process.env.THIRD_STAFF_INFO_SYNC_KEY='synthetic-directory-only';
@@ -322,7 +377,14 @@ test('MRD-06 one audited run covers retries, concurrent administrators and clock
       await at(9*60+15);
       const a=await fixtureAdmin('合成管理员甲'),b=await fixtureAdmin('account-13800000000');
       const initial=await a.read();
-      assert.equal(initial.next_scheduled_at,'2032-01-02 12:00:00');
+      assert.equal(initial.next_scheduled_at,'2032-01-03 00:00:00');
+      const stamp=async minutes=>pool.query(`UPDATE directory.current_snapshot
+        SET fetched_at=platform.local_from_epoch_ms(platform.physical_epoch_ms())-($2::bigint * interval '1 minute')
+        WHERE source_scope=$1`,[scope,minutes]);
+      await stamp(1440);assert.equal((await a.read()).sync_delayed,undefined);
+      await stamp(1441);assert.equal((await a.read()).sync_delayed,true);
+      await stamp(7*1440+1);assert.equal((await a.read()).sync_delayed,true);
+      await stamp(9*60+15);assert.equal((await a.read()).sync_delayed,undefined);
       assert.equal(initial.history[0].added,6);assert.equal(initial.history[0].trigger,'SCHEDULED');
       const legacy=(await pool.query(`INSERT INTO directory.sync_run
         (source_scope,root_ref_hash,status,snapshot_version,member_count,department_count,membership_count,started_at,completed_at)
@@ -352,12 +414,13 @@ test('MRD-06 one audited run covers retries, concurrent administrators and clock
       assert.equal(calls,2);
       const checked=await a.read({client_command_id:command});
       assert.deepEqual([checked.members,checked.departments,checked.tracked.added,checked.tracked.changed,checked.tracked.removed],[6,3,1,2,1]);
-      assert.equal(checked.next_scheduled_at,'2032-01-02 12:00:00');
+      assert.equal(checked.next_scheduled_at,'2032-01-03 00:00:00');
       assert.equal(checked.last_success_at,'2032-01-02 09:15:00');
       assert.equal(checked.tracked.trigger,'MANUAL');
       assert.deepEqual(await a.request(command),{run_id:receipt.run_id,status:'SUCCEEDED'});
       assert.equal(await worker.runOnce(true),null);
-      await at(12*60);
+      await at(12*60);assert.equal(await worker.runOnce(true),null);
+      await at(1440);
       const collision=randomUUID();
       await waitForProvider(worker,false,async()=>{
         // Reproduce the locks taken while changing a large snapshot and its
@@ -379,14 +442,14 @@ test('MRD-06 one audited run covers retries, concurrent administrators and clock
       });
       assert.equal((await b.request(collision)).status,'SUCCEEDED');assert.equal(calls,3);
       assert.equal(await worker.runOnce(true),null);
-      await at(23*60+55);
+      await at(1440+23*60+55);await a.renew();await b.renew();
       const late=await b.request();assert.ok(await worker.runOnce(true));assert.equal(calls,4);
       const night=await b.read({run_id:late.run_id});
-      assert.equal(night.next_scheduled_at,'2032-01-03 00:00:00');assert.equal(night.tracked.operator,'管理员');
+      assert.equal(night.next_scheduled_at,'2032-01-04 00:00:00');assert.equal(night.tracked.operator,'管理员');
       assert.deepEqual([night.tracked.added,night.tracked.changed,night.tracked.removed],[0,0,0]);
-      await at(1440);assert.ok(await worker.runOnce(true));assert.equal(calls,5);
+      await at(2880);assert.ok(await worker.runOnce(true));assert.equal(calls,5);
       assert.equal((await a.read()).history[0].trigger,'SCHEDULED');
-      await at(1441);
+      await at(2881);
       const revoked=await a.request();await a.revoke();await a.grant();
       assert.equal(await worker.runOnce(true),null);assert.equal(calls,5);
       const denied=(await b.read({run_id:revoked.run_id})).tracked;
@@ -411,16 +474,16 @@ test('MRD-06 one audited run covers retries, concurrent administrators and clock
       fail=true;const failed=await b.request();
       await assert.rejects(worker.runOnce(true),/REPORTER_DIRECTORY_SYNC_FAILED/);
       const history=await b.read({run_id:failed.run_id});
-      assert.equal(history.last_success_at,'2032-01-03 00:00:00');
+      assert.equal(history.last_success_at,'2032-01-04 00:00:00');
       assert.equal(history.tracked.error_code,'REPORTER_SYNC_FAILED');assert.equal(history.tracked.added,null);
       assert.doesNotMatch(JSON.stringify(history),/13800000000|synthetic-secret|external-|变更姓名|不应写入|e00099|source_scope|session_id/u);
       fail=false;
-      await at(1442);await b.request();assert.ok(await worker.runOnce(true));
+      await at(2882);await b.request();assert.ok(await worker.runOnce(true));
       assert.equal((await b.read()).history.length,10);
       assert.equal((await b.read({run_id:receipt.run_id})).tracked.status,'SUCCEEDED');
       const expired=await b.request(),count=calls;
       const fresh=createReporterDirectorySync(pool,settings,fetchImpl);
-      try{await waitForProvider(fresh,true,()=>at(1444),true);}finally{await fresh.close();}
+      try{await waitForProvider(fresh,true,()=>at(2884),true);}finally{await fresh.close();}
       assert.equal(calls,count);assert.equal((await b.read({run_id:expired.run_id})).tracked.error_code,'LEASE_EXPIRED');
       // Force a stale snapshot inside the history statement, then separately
       // block an idempotent retry on the real publisher's scope lock.

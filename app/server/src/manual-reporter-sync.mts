@@ -59,9 +59,10 @@ export function createReporterSyncAdmin(pool:PostgresPool,scope:string){
       LEFT JOIN directory.sync_run r ON r.run_id=k.run_id AND r.source_scope=$1
       WHERE r.run_id IS NOT NULL OR o.run_id IS NOT NULL
     )
-    SELECT to_char(s.fetched_at,'YYYY-MM-DD HH24:MI:SS') AS last_success_at,
+    SELECT s.fetched_at < ${reporterClock} - interval '24 hours' AS sync_delayed,
+      to_char(s.fetched_at,'YYYY-MM-DD HH24:MI:SS') AS last_success_at,
       COALESCE(s.member_count,0) AS members,COALESCE(s.department_count,0) AS departments,
-      to_char(date_bin(interval '12 hours',${reporterClock},timestamp '2000-01-01')+interval '12 hours','YYYY-MM-DD HH24:MI:SS') AS next_scheduled_at,
+      to_char(date_bin(interval '1 day',${reporterClock},timestamp '2000-01-01')+interval '1 day','YYYY-MM-DD HH24:MI:SS') AS next_scheduled_at,
       COALESCE((SELECT jsonb_agg(item ORDER BY stamp DESC,run_id DESC)
         FROM (SELECT * FROM runs ORDER BY stamp DESC,run_id DESC LIMIT 10) page),'[]') AS history,
       (SELECT item FROM runs WHERE run_id=(SELECT id FROM target)) AS tracked
@@ -77,7 +78,8 @@ export function createReporterSyncAdmin(pool:PostgresPool,scope:string){
       JOIN pilot_ticket.pilot_principal_role r ON r.principal_id=p.id AND r.role='ADMIN'
       WHERE p.id=$1 AND p.is_active AND (${final.sql})`,[actor,...final.values]);
     if(!current.rowCount)failP2016('FORBIDDEN',403);
-    return summary.rows[0];
+    const {sync_delayed,...currentStatus}=summary.rows[0];
+    return sync_delayed===true?{...currentStatus,sync_delayed:true}:currentStatus;
   }
 
   async function request(auth:unknown,actor:string,guard:Guard,idleTtlMs:number,input:unknown){

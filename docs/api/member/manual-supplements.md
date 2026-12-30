@@ -15,6 +15,10 @@
 
 写入要求同源、当前会话、`X-CSRF-Token`、与命令 UUID 一致的 `Idempotency-Key` 和用双引号包裹工单版本的 `If-Match`。状态变化、换人、附件不属于该人或该单、过期、已绑定、同 UUID 改写内容均不能增加材料。超时或 5xx 无法确认结果时保留当前页面，先查原 UUID。重试使用原标识和原正文。
 
+## 编辑期间工单更新
+
+工单状态或版本更新后，仍有本人读取资格时保留当前页编辑内容。新版本的补充资格未确认前，暂停新提交。附件预留绑定旧版本，用户确认重传时沿用选中的本地文件，重新取得上传资格。已发出的补充即使失去响应也保留原命令，只读查询仍按原人、原单和原操作核验。失去读取权限、登出或换号时清除原页面内容。见[报修人和工作人员联合用例](../../../tests/helpers/manual-member-supplement-browser.mts)。
+
 ## 工作人员
 
 [补充跟进](../workbench/supplement-follow-up-design.md)只提供逐份状态。正文和附件定位只通过当前获权的工单详情返回。处理情况只供内部使用，不改派、不接单、不自动回复。员工媒体开关已启用时使用[员工媒体](../workbench/employee-media.md)。按工单授权的原件入口是 `GET /api/workbench/items/ticket/{ticketId}/manual-supplements/media/{mediaRef}?variant=ORIGINAL`，校验当前会话、工单、受理、旅程和材料留存。媒体清理仍归原 H5 Worker。

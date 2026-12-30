@@ -58,7 +58,7 @@ function SyncDashboard({principal}:{principal:Principal}){
     placeholderData:prior=>prior?{...prior,tracked:null}:undefined,
     refetchInterval:query=>{
       const {data,error}=query.state;
-      return !error&&(active(data?.tracked)||data?.history.some(active))?3000:false;
+      return !error&&(active(data?.tracked)||data?.history.some(active))?3000:error?false:60_000;
     },
   });
   const loading=useDelayedLoading(result.isPending);
@@ -78,7 +78,7 @@ function SyncDashboard({principal}:{principal:Principal}){
   const current=data?.history[0];
   return <>
     <Toolbar>
-      <span>每天 00:00、12:00 自动同步（北京时间）</span>
+      <span>每天 00:00 自动同步（服务器时间，北京时间）</span>
       <Button tone="ghost" data-action="refresh-directory" onPress={refresh} isDisabled={result.isFetching||post.isPending}>
         <RefreshCw aria-hidden="true"/>刷新状态
       </Button>
@@ -99,6 +99,7 @@ function SyncDashboard({principal}:{principal:Principal}){
         {!data.last_success_at?<span>暂无可查目录，仍可手填报修人。</span>
           :current?.status==='FAILED'?<span>仍可检索上次成功的通讯录。</span>:null}
       </div>
+      {data.delayed?<InlineAlert tone="warning">通讯录同步异常，已超过 24 小时未成功更新。仍在使用上次成功的通讯录。</InlineAlert>:null}
       <dl className="directory-summary">
         <div><dt>人员</dt><dd>{data.members} 人</dd></div>
         <div><dt>科室</dt><dd>{data.departments} 个</dd></div>

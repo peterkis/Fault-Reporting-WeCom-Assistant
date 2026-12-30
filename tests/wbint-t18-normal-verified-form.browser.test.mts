@@ -5,6 +5,9 @@
 // added here. Missing current combobox is a future actual UI RED, never static PASS.
 // Later reader/decoder/snapshot assertions remain NOT_REACHED at the first failure.
 import {test} from 'node:test';
+import {sharedReporterFields} from '../app/server/src/manual-reporter-contacts.mjs';
+import {createReporterPhoneDirectory} from '../app/server/src/workbench-reporter-phones.mjs';
+import {createTicketReporterProfileWorker} from '../app/server/src/ticket-reporter-profiles.mjs';
 import {withT43Fixture} from './helpers/t43-full-service-fixture.mjs';
 import {chooseReporter} from './helpers/t43-manual-directory.mjs';
 import assert from 'node:assert/strict';
@@ -360,6 +363,7 @@ test('MRD-27 grouped reporter lookup previews IME input and commits only explici
       await key('Tab',9);await b.waitFor('document.activeElement.ariaLabel==="联系方式"&&'+options+'.length===0');
       assert.equal(await b.evaluate('!!document.querySelector("[data-picked-reporter]")'),false);
       step='select';
+      await insert('心内／病区 z敏');await b.waitFor('terms.includes("心内/病区 z敏")&&'+options+'.length===2');
       await insert('心内 z敏');await b.waitFor('terms.includes("心内 z敏")&&'+options+'.length===2');
       await key('ArrowDown',40);await key('Enter',13,true);
       assert.equal(await b.evaluate('!!document.querySelector("[data-picked-reporter]")'),false);
@@ -669,4 +673,229 @@ test('MRD-30 both forms keep recent tickets optional, suppress stale results and
     await closeBrowserTestResources([()=>b.close()],failure);
     assert.deepEqual(b.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});
   },{reporterDirectory:true});
+});
+
+test('local directory contact survives stale sync, fences revoked people and encrypts phone and on-demand sex',{timeout:120000},async()=>{
+  await withT43Fixture(async f=>{
+    const d=f.directory,staff=f.staff[0];assert.ok(d&&staff);
+    const p=d.people[0];assert.ok(p);
+    const scope=d.options.scope;
+    const path='/api/workbench/reporter-directory/';
+    const current=async()=>staff.get('/api/workbench/reports/capabilities');
+    const choice=async()=>{
+      const page=(await staff.post(path+'suggestions',{q:'zm'})).body;
+      assert.ok(!JSON.stringify(page).includes(p.phone));
+      const g=object((page.groups as unknown[])[0]),person=object((g.people as unknown[])[0]);
+      return {directory_version:page.directory_version,person_ref:person.person_ref,relationship_ref:person.relationship_ref,department_ref:g.department_ref};
+    };
+    const pick=await choice();
+    const read=(mode='fill')=>staff.post(path+'contact',{choice:pick,mode});
+    assert.equal(d.state.detailCalls,0);
+    const cache=async()=>object((await f.pool.query('SELECT * FROM reporter_private.contact WHERE source_scope=$1 AND person=$2',[scope,p.person])).rows[0]);
+    assert.ok((await cache()).phone_box);assert.ok(!JSON.stringify(await cache()).includes(p.phone));
+    assert.equal((await f.pool.query('SELECT * FROM directory.member_current WHERE source_scope=$1 AND phone IS NOT NULL',[scope])).rowCount,0);
+    // Fix only the test database's physical clock for exact threshold equality.
+    const now=Math.floor(Date.now()/1000)*1000;
+    await f.pool.query(`CREATE OR REPLACE FUNCTION platform.physical_epoch_ms() RETURNS bigint LANGUAGE sql VOLATILE AS 'SELECT ${now}::bigint'`);
+    for(const ms of [0,86400000,86400001,604800000,604800001]){
+      await f.pool.query('UPDATE directory.current_snapshot SET fetched_at=platform.local_from_epoch_ms($2) WHERE source_scope=$1',[scope,now-ms]);
+      const caps=await current();
+      assert.equal(caps.body.reporter_directory_contact_enabled,true);
+      assert.equal(caps.body.reporter_directory_phone_aged,ms>604800000?true:undefined);
+      const details=await read();
+      assert.equal(details.status,200,details.raw);assert.equal(details.body.phone,p.phone);
+      assert.equal(details.body.sex,null);assert.equal(details.body.pending,true);
+    }
+    assert.equal(d.state.memberCalls,0);
+    assert.equal((await read('draft')).body.phone,null);
+    await d.refreshSex();
+    assert.equal(d.state.detailCalls,1);
+    assert.equal((await read('poll')).body.sex,'FEMALE');assert.equal((await read('poll')).body.phone,null);
+    const gender=async()=>object((await f.pool.query('SELECT * FROM reporter_private.gender WHERE source_scope=$1 AND person=$2',[scope,p.person])).rows[0]);
+    assert.ok((await gender()).box);assert.equal((await gender()).retry_ms,null);
+    assert.equal((await read()).body.phone,p.phone);
+    await d.refreshSex();assert.equal(d.state.detailCalls,1);
+    await f.pool.query("UPDATE reporter_private.gender SET observed_ms=observed_ms-30*86400000::bigint WHERE person=$1",[p.person]);
+    const oldSex=(await gender()).box;
+    const sexOfFirst=async()=>{
+      const groups=(await staff.post(path+'suggestions',{q:'zm'})).body.groups as Array<{people:Array<{sex?:string}>}>;
+      return groups[0]?.people[0]?.sex;
+    };
+    assert.equal(await sexOfFirst(),'FEMALE');
+    assert.equal(d.state.detailCalls,1);
+    const oldBox=(await cache()).phone_box;
+    // Authentication tags reject ciphertext substituted from a different person.
+    await f.pool.query("UPDATE reporter_private.contact SET phone_box=$1 WHERE person='pb'",[oldBox]);
+    await assert.rejects(async()=>{
+      const other=d.people[1];assert.ok(other);
+      const {localContact}=await import('../app/server/src/manual-reporter-contacts.mjs');
+      const key=d.options.contactCacheKeyFile;assert.ok(key);
+      await localContact(f.pool,scope,{person:other.person,employee:other.employee,version:String((await cache()).snapshot_version)},
+        key,{male:'m',female:'f'},['PHONE'],'fill');
+    },/authenticate|Unsupported state/iu);
+    p.phone='13800000029';await d.publish();
+    assert.notEqual((await cache()).phone_box,oldBox);
+    assert.equal((await current()).body.reporter_directory_phone_aged,undefined);
+    assert.equal((await read()).body.phone,p.phone);
+    d.state.ward='合成新科室';
+    await d.publish();
+    assert.equal((await gender()).box,oldSex);
+    assert.equal((await read('poll')).status,409);
+    assert.equal(await sexOfFirst(),'FEMALE');
+    await d.grant(undefined,[],false);assert.equal(await sexOfFirst(),undefined);
+    await d.grant();assert.equal(await sexOfFirst(),'FEMALE');
+    assert.equal(d.state.detailCalls,1);
+    const valid=await choice();
+    await f.pool.query("UPDATE directory.member_current SET account_status='INACTIVE' WHERE source_scope=$1 AND provider_user_id=$2",[scope,p.person]);
+    assert.equal((await staff.post(path+'contact',{choice:valid,mode:'fill'})).status,409);
+    await d.publish();
+    assert.equal((await f.pool.query('SELECT * FROM reporter_private.gender WHERE person=$1',[p.person])).rowCount,0);
+    assert.equal((await f.pool.query('SELECT 1 FROM reporter_private.contact WHERE source_scope=$1 AND person=$2',[scope,p.person])).rowCount,0);
+    await d.grant([]);
+    assert.equal((await read()).status,403);
+    assert.equal(f.senderCalls.length,0);
+  },{reporterDirectory:true,localContacts:true});
+});
+
+test('local contact on both forms does not wait for WeCom, preserves edits and posts an unverified intake',{timeout:160000},async()=>{
+  await withT43Fixture(async f=>{
+    const d=f.directory;assert.ok(d&&d.people[0]);
+    await f.pool.query("UPDATE directory.current_snapshot SET fetched_at=fetched_at-interval '8 days' WHERE source_scope=$1",[d.options.scope]);
+    for(const self of [true,false]){
+      const b=await launchSystemBrowser({url:f.origin+'/workbench/app/',width:1200,height:900,cookies:f.browserCookies,certificateSpki:f.certificateSpki});
+      assert.ok(b);
+      const name='document.querySelector("[data-manual-reporter-name]")';
+      const input=(label:string)=>'document.querySelector("[aria-label='+label+']")';
+      const fill=async(node:string,text:string)=>{
+        await b.evaluate(node+'.focus();'+node+'.select()');
+        await b.command('Input.insertText',{text});
+      };
+      const key=async(key:string,v:number)=>{for(const type of ['keyDown','keyUp'])await b.command('Input.dispatchKeyEvent',{type,key,code:key,windowsVirtualKeyCode:v});};
+      try{
+        await b.waitFor('!!document.querySelector("[data-action=new-report]")');
+        await b.evaluate(`(()=>{
+          const send=window.fetch;window.posts=0;
+          window.fetch=async(path,init)=>{
+            if(path==='/api/workbench/reporter-directory/selection'){
+              const r=await send(path,init);
+              await new Promise(resolve=>{window.finishWeCom=resolve});
+              return r;
+            }
+            if(path==='/api/workbench/reports'&&init?.method==='POST'){
+              window.posts++;window.body=JSON.parse(init.body);
+              const r=await send(path,init);window.result=r.status;return r;
+            }
+            return send(path,init);
+          }
+        })()`);
+        await clickWorkbenchControl(b,'[data-action=new-report]');
+        await b.waitFor(name+'?.getAttribute("role")==="combobox"');
+        if(self){
+          await clickWorkbenchControl(b,'[data-action=choose-manual-self-handling]');
+          await b.waitFor('!!document.querySelector("[data-manual-team]")');
+        }
+        await b.waitFor('document.querySelector("[data-contact-aged]")?.innerText.includes("通讯录数据较旧，请核对联系电话")');
+        await b.waitFor(name+'?.matches(":enabled")');
+        await fill(name,'zm');
+        await b.waitFor('!!document.querySelector(".reporter-suggestions [role=option]")');
+        await key('ArrowDown',40);await key('Enter',13);
+        await b.waitFor('!!window.finishWeCom&&'+input('联系方式')+'.value==="13800000011"');
+        assert.equal(await b.evaluate(name+'.value'),'张明');
+        assert.ok(await b.evaluate(input('报修人科室')+'.value'));
+        await fill(input('联系方式'),'8012');
+        await fill(input('故障位置'),'合成办公室');
+        await fill(input('故障描述'),'合成打印机无法打印，请协助处理。');
+        if(self){
+          await b.evaluate('window.finishWeCom()');
+          await b.waitFor('document.querySelector("[data-reporter-state=unbound]")!==null');
+          assert.equal(await b.evaluate(input('联系方式')+'.value'),'8012');
+          await fill(name,'lh');
+          await b.waitFor(input('联系方式')+'.value===""');
+        }else{
+          await b.waitFor('document.querySelector("[data-action=submit-manual-report]")?.disabled===false');
+          await clickWorkbenchControl(b,'[data-action=submit-manual-report]');
+          await b.waitFor('window.result===202');
+          await b.evaluate('window.finishWeCom()');
+          assert.equal(await b.evaluate('window.posts'),1);
+          assert.equal(await b.evaluate('window.body.reporter.verification'),'UNVERIFIED');
+          assert.equal(await b.evaluate('window.body.reporter.contact'),'8012');
+          assert.equal((await f.pool.query('SELECT * FROM reporter_private.intake_hint')).rowCount,1);
+          const profiles=createTicketReporterProfileWorker({pool:f.pool,botId:'synthetic',identityHmacKey:'controlled-test-key-only',enabled:true,
+            directoryPort:{async resolve(){return {status:'DEFERRED',snapshot:{}};}}});
+          await profiles.runOnce();
+          await d.refreshSex();
+          const profile=await f.pool.query("SELECT reporter_sex FROM intake.ticket_reporter_profile WHERE source_provider='STAFF_MANUAL_REPORT'");
+          assert.deepEqual(profile.rows,[{reporter_sex:'FEMALE'}]);
+          assert.equal((await f.pool.query('SELECT * FROM reporter_private.intake_hint')).rowCount,0);
+        }
+      }finally{await b.close();}
+    }
+    assert.equal(f.senderCalls.length,0);
+  },{reporterDirectory:true,localContacts:true,reporterProfiles:true});
+});
+
+test('shared contact cache binds source and employee, preserves corrections and classifies negative observations',{timeout:100000},async()=>{
+  await withT43Fixture(async f=>{
+    const d=f.directory;assert.ok(d?.options.selection&&d.options.contactCacheKeyFile);
+    const {scope,contactCacheKeyFile:file,selection}=d.options;
+    const dict={male:'m',female:'f'};
+    const shared=sharedReporterFields(f.pool,scope,file,dict);
+    const p=d.people[0];assert.ok(p);
+    const row={provider_user_id:p.person,employee_id:p.employee,nickname:p.name};
+    const entry=selection.entry;
+    const make=()=>createReporterPhoneDirectory({scope:entry,phones:{rootRef:'t43-approved'},sex:{rootRef:'t43-approved',dictionary:dict},
+      keyProvider:()=> 'synthetic',accessTokenProvider:async()=> 'synthetic',fetchImpl:d.fetchImpl,sharedFields:()=>shared});
+    const subject={memberId:p.openUserId,corpId:entry.corpId,appId:entry.agentId,namespace:'APP_OPEN_USERID' as const};
+    const h5=make(),bot=make();
+    try{
+      assert.equal((await h5.readFields(subject))?.sex,'FEMALE');
+      assert.equal(d.state.detailCalls,1);
+      assert.equal((await bot.readFields(subject))?.sex,'FEMALE');
+      assert.equal(d.state.detailCalls,1);
+      await f.pool.query("UPDATE reporter_private.gender SET observed_ms=observed_ms-90*86400000::bigint WHERE person=$1",[p.person]);
+      assert.equal((await bot.readFields(subject))?.sex,'FEMALE');
+      assert.equal(d.state.detailCalls,1);
+      const original=p.phone;
+      p.phone='13800000088';
+      const differentPhone=make();
+      try{
+        const result=await differentPhone.readFields(subject);
+        assert.equal(result?.sex,'FEMALE');assert.equal(result?.mobile,null);
+        assert.equal(d.state.detailCalls,1);
+      }finally{differentPhone.close();p.phone=original;}
+      const calls=d.state.memberCalls;
+      p.active=false;
+      assert.equal(await bot.readFields(subject),null);
+      assert.ok(d.state.memberCalls>calls);
+      p.active=true;
+      assert.equal(await shared.read({...row,employee_id:'another'}),null);
+      assert.equal(await sharedReporterFields(f.pool,scope,file,{male:'f',female:'m'}).read(row),null);
+      await shared.record(row,{kind:'failure'});
+      assert.equal((await shared.read(row))?.sex,'FEMALE');
+      await shared.record(row,{kind:'detail',raw:'m'});
+      assert.equal((await shared.read(row))?.sex,'MALE');
+      const inspect=async()=>object((await f.pool.query(
+        "SELECT state,retry_ms-observed_ms AS delay,box FROM reporter_private.gender WHERE person=$1",[p.person])).rows[0]);
+      await shared.record(row,{kind:'conflict'});
+      assert.equal(await shared.read(row),null);
+      await shared.record(row,{kind:'detail',raw:null});
+      const absent=await inspect();assert.equal(absent.state,'EMPTY');
+      assert.ok(Math.abs(Number(absent.delay)-604800000)<1000);
+      assert.equal((await bot.readFields(subject))?.sex,null);
+      assert.equal(d.state.detailCalls,1);
+      await f.pool.query('UPDATE reporter_private.gender SET retry_ms=0 WHERE person=$1',[p.person]);
+      assert.equal(await shared.read(row),null);
+      await shared.record(row,{kind:'detail',raw:'not-approved'});
+      assert.deepEqual(await inspect(),{state:'UNKNOWN_CODE',delay:null,box:null});
+      await shared.record(row,{kind:'conflict'});
+      await shared.record(row,{kind:'failure'});
+      assert.ok(Math.abs(Number((await inspect()).delay)-300000)<1000);
+      await shared.record(row,{kind:'failure'});
+      assert.ok(Math.abs(Number((await inspect()).delay)-600000)<1000);
+      await shared.record(row,{kind:'detail',raw:'f'});
+      p.employee='updated-employee';await d.publish();
+      assert.equal(await shared.read(row),null);
+      assert.equal((await f.pool.query('SELECT 1 FROM reporter_private.gender WHERE person=$1',[p.person])).rowCount,0);
+    }finally{h5.close();bot.close();}
+  },{reporterDirectory:true,localContacts:true});
 });
