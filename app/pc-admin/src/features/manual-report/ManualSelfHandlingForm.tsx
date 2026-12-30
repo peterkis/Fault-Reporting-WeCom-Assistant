@@ -42,9 +42,10 @@ export function ManualSelfHandlingForm({principal,retryEditor,draftId,initialVal
   const validation=useManualReportValidation(value,true,team);
   const request=useRef<AbortController|null>(null),epoch=useRef(0),mounted=useRef(true),allowed=principal.manual_reports_enabled&&principal.ticket_self_handling_enabled;
   const context=useQuery({queryKey:[...manualSelfHandlingContextKey(principal.principal_id),contextTeam],queryFn:({signal})=>manualSelfHandlingApi.context(signal,contextTeam||undefined),enabled:allowed});
-  const capabilities=useQuery({queryKey:manualReportCapabilitiesKey(principal.principal_id),queryFn:({signal})=>api.manualReportCapabilities(signal),enabled:allowed});
+  const capabilities=useQuery<Awaited<ReturnType<typeof api.manualReportCapabilities>>>({refetchInterval:q=>q.state.data?.reporter_directory_contact_enabled?60_000:false,queryKey:manualReportCapabilitiesKey(principal.principal_id),queryFn:({signal})=>api.manualReportCapabilities(signal),enabled:allowed});
   const suggestionsEnabled=capabilities.data?.reporter_directory_suggestions_enabled===true;
   const reporter=useReporterSelection({principal,value,setValue,enabled:capabilities.data?suggestionsEnabled:undefined,initial:initialReporter,
+    local:capabilities.data?.reporter_directory_contact_enabled===true,admission:capabilities.data?.reporter_directory_admission_enabled===true,
     onUnauthorized:error=>{void refuse(error);}});
   const directoryReady=suggestionsEnabled&&capabilities.data?.reporter_directory_admission_enabled===true;
   const selectionRequired=reporter.needsSelection||Boolean(reporter.state.verified&&!directoryReady);
@@ -78,7 +79,7 @@ export function ManualSelfHandlingForm({principal,retryEditor,draftId,initialVal
     const controller=new AbortController(),token=epoch.current;let dispatched=false;request.current=controller;setPending(command);setState('submitting');setMessage('正在受理并开始处理…');
     try{
       await draft.prepare(command);if(controller.signal.aborted||token!==epoch.current)return;dispatched=true;
-      const result=await manualSelfHandlingApi.submit(command,principal.csrf_token,controller.signal);if(!mounted.current||controller.signal.aborted||token!==epoch.current)return;await accepted(command.client_command_id,result,token);
+      const result=await manualSelfHandlingApi.submit(command,principal.csrf_token,controller.signal,reporter.hint());if(!mounted.current||controller.signal.aborted||token!==epoch.current)return;await accepted(command.client_command_id,result,token);
     }catch(error){
       if(!mounted.current||controller.signal.aborted||token!==epoch.current)return;
       if(command.schema_version===2&&error instanceof DirectoryReportRefused){
@@ -131,7 +132,7 @@ export function ManualSelfHandlingForm({principal,retryEditor,draftId,initialVal
   const disabled=draft.readOnly||moving||busy||unresolved||!allowed||capabilities.isError||!capabilities.data?.can_create||context.isError||!context.data?.can_take_and_start||draft.restoring;
   const change=(next:ManualReportInput)=>{if(disabled)return;try{decodeManualReportInput(next);}catch{setMessage('这次修改包含控制字符或超过字段上限，原输入保留。');return;}reporter.edit(next);setMessage('');setResult(null);setState('idle');};
   async function ordinary(){
-    if(draft.readOnly||moving||busy||unresolved||reporter.state.status==='reading')return;
+    if(draft.readOnly||moving||busy||unresolved||(reporter.state.status==='reading'&&!reporter.localPick))return;
     setMoving(true);
     try{
       const target=await draft.flushForSwitch();
@@ -148,12 +149,12 @@ export function ManualSelfHandlingForm({principal,retryEditor,draftId,initialVal
       {draft.enabled?<ManualEditorNotice editor={draft.editor} retry={retryEditor}/>:null}
       <Toolbar aria-label="报修方式" className="manual-report-mode">
         <p className="manual-report-operator">代录人：{principal.display_name}</p>
-        <HCheckbox data-action="choose-manual-self-handling" isSelected isDisabled={draft.readOnly||busy||unresolved||reporter.state.status==='reading'} onChange={()=>{void ordinary();}} className="manual-report-check"><HCheckbox.Content><HCheckbox.Control><HCheckbox.Indicator/></HCheckbox.Control>由我处理</HCheckbox.Content></HCheckbox>
+        <HCheckbox data-action="choose-manual-self-handling" isSelected isDisabled={draft.readOnly||busy||unresolved||(reporter.state.status==='reading'&&!reporter.localPick)} onChange={()=>{void ordinary();}} className="manual-report-check"><HCheckbox.Content><HCheckbox.Control><HCheckbox.Indicator/></HCheckbox.Control>由我处理</HCheckbox.Content></HCheckbox>
       </Toolbar>
       {capabilities.isError?<div role="alert">暂时无法核对代录权限，输入已保留。
         <HButton type="button" tone="secondary" isDisabled={busy} onPress={()=>{void capabilities.refetch();}}>重新读取代录权限</HButton>
       </div>:null}
-      {suggestionsEnabled?<ReporterSelectionNotice reporter={reporter} admissionReady={directoryReady} disabled={disabled}/>:
+      {suggestionsEnabled?<ReporterSelectionNotice aged={capabilities.data?.reporter_directory_phone_aged===true} reporter={reporter} admissionReady={directoryReady} disabled={disabled}/>:
         <p className="manual-report-audience">报修人身份未核实，需人工联系；本次不会自动通知。</p>}
       {teamChanged?<div role="status" data-original-team-unavailable>原处理组已不可用，请重新选择本人处理组。</div>:null}
       {context.isPending&&allowed?<DetailLoading inline label="正在加载本人处理组…"/>:null}{!allowed?<p role="alert">本人立即处理当前尚未开放。</p>:context.isError?<><p role="alert">{errorMessage(context.error)}；{draft.safeToLeave?'草稿已保存在这台电脑，可重新打开页面后再试。':'当前输入可能还没保存，请先保留此页面，点击「重新读取」再试。'}</p><HButton type="button" data-action="refresh-self-handling-context" isDisabled={busy} onClick={()=>{void context.refetch();}} tone="secondary">重新读取</HButton></>:null}{!draft.operationId||pending?<ManualReportFields lookup={reporter.lookup} value={value} change={change} validation={validation} disabled={disabled} draftStatus={draft.status}

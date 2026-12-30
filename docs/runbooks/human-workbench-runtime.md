@@ -438,6 +438,14 @@ H5 V2 的本地验证单独绑定本次源码／制品和原始输出，不把�
 
 按[本次交付复盘](../retrospectives/2026-12-30.md)区分合并、兼容部署与启用。部署时保留旧版运行文件、依赖和原服务定义。只退役容器时，回退须按旧定义重建容器并复核挂载和角色。已有新增写入时先评估结构兼容与数据影响。
 
+## 091 报修人加密联系资料
+
+1. 按[预检与退役](#发布前只读预检与失败后续作)核对原目录、081 随单资料、应用版本、角色及备份。确认独立核验的目标库名和正常读取上游的 Worker。停写后重新检查授权及在途命令、校验加密备份，隔离恢复并逐表核对。
+2. 使用编译入口 `node app/server/scripts/manual-reporter-contacts-migrate.mjs --check`，同环境提供 `PILOT_DATABASE_URL` 和 `WORKBENCH_EXPECTED_DATABASE`。首次为 PENDING，获准后以 `--apply` 执行并只读复查 NOOP_ALREADY_APPLIED。独立登记，保持原平台台账和 036 投影不变。
+3. 服务器独立生成 32 字节随机原始密钥，按最小权限只读挂载，备份与数据库分离。将绝对路径配置到 `workbenchReporterDirectory.contactCacheKeyFile`。核准的 `candidateSexDictionary` 与 Worker 的 `workbenchReporterSex.dictionary` 须完全一致，同一组织根。显式关闭原选人上游字段读取，保留绑定文件。只对获准主体配置 `selectionFields` 中的 PHONE 和 SEX、`candidateSex` 并递增授权修订。禁止用同步密钥替代缓存密钥。
+4. 在原目录范围完成一次正式同步，逐项核对受限表、候选及一般目录的电话暴露数、独立权限、同步时间和首个明确选择。不可扫描全员详情。变更字典或人员身份时复核隔离及重新核实行为。每日调度和提示见[目录合同](../api/workbench/reporter-directory.md#同步时效)。
+5. 回退先停用相关配置与授权，恢复相容版本。保留密钥及原受理、消息、回执和备份，不可用新密钥强行读取原密文。用途取消或人员撤权时立即停止该用途的访问，按原留存要求处理后续清理。确认不再需要恢复后才可退役受限资料。
+
 ## 081 报修人资料扩展与回退
 
 [ADR-0071](../../adr/0071_manual_report_directory_and_recovery.md) 对应 [#321](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/issues/321)。本扩展沿用 [067 资料表](../../database/migrations/067_ticket_reporter_profiles.sql) 和工单核心。按 [ADR-0066](../../adr/0066_workbench_read_indexes_and_yxx_scope_v4.md) 的 v4 固定清单独立登记为 `workbench_reporter/081_ticket_reporter_sex`，原 63 份 SQL 和原迁移台账不变。v4 通过不能代替 081 核验。执行入口及受校验 SQL 均在[迁移脚本](../../app/server/scripts/ticket-reporter-sex-migrate.mts)。

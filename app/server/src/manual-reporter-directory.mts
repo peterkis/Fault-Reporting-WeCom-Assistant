@@ -7,6 +7,7 @@ import type {DirectorySnapshot} from './p2-007-staff-directory-contracts.mjs';
 import {failP2016,transactionP2016} from './p2-016-domain-contracts.mjs';
 import {claimQueued,lockReporterScope as lock,recordScheduledRun,reporterClock as wallClock,
   requireSyncAuthority,SyncAuthorityRevoked,SyncLeaseExpired,type SyncClaim} from './manual-reporter-sync.mjs';
+import {publishContacts} from './manual-reporter-contacts.mjs';
 import {rebuildReporterSearch} from './manual-reporter-search.mjs';
 import {candidateSexCodes,normalizeReporterSex} from './reporter-directory-fields.mjs';
 
@@ -118,7 +119,7 @@ async function claim(pool:PostgresPool,scope:string,rootHash:string,scheduled:bo
     // determines which missed retries to skip. A superseded lease is not a failed
     // attempt. Any successful refresh covers the slot in which it was published.
     const id=(await tx.query<{id:string}>(`WITH clock AS MATERIALIZED (SELECT ${wallClock} AS stamp),
-      window_start AS (SELECT stamp,date_bin(interval '12 hours',stamp,timestamp '2000-01-01') AS slot FROM clock),
+      window_start AS (SELECT stamp,date_bin(interval '1 day',stamp,timestamp '2000-01-01') AS slot FROM clock),
       due AS (SELECT stamp,slot,slot + (SELECT max(delay) FROM
         (VALUES (interval '0 minutes'),(interval '5 minutes'),(interval '15 minutes'),(interval '30 minutes'))
           AS retries(delay) WHERE slot+delay<=stamp) AS boundary FROM window_start)
@@ -126,7 +127,8 @@ async function claim(pool:PostgresPool,scope:string,rootHash:string,scheduled:bo
       SELECT $1,$2,'RUNNING',stamp FROM due
       WHERE NOT EXISTS(SELECT 1 FROM directory.sync_run WHERE source_scope=$1 AND status='RUNNING')
         AND (NOT $3::boolean OR (
-          NOT EXISTS(SELECT 1 FROM directory.current_snapshot WHERE source_scope=$1 AND fetched_at>=slot)
+          (stamp<slot+interval '1 hour' OR NOT EXISTS(SELECT FROM directory.current_snapshot WHERE source_scope=$1))
+          AND NOT EXISTS(SELECT 1 FROM directory.current_snapshot WHERE source_scope=$1 AND fetched_at>=slot)
           AND NOT EXISTS(SELECT 1 FROM directory.sync_run WHERE source_scope=$1 AND started_at>=boundary
             AND status='FAILED' AND error_code IS DISTINCT FROM 'LEASE_EXPIRED' AND error_code IS DISTINCT FROM 'STOPPED'
             AND error_code IS DISTINCT FROM 'ACCESS_REVOKED')
@@ -173,7 +175,7 @@ async function recordChanges(tx:PostgresTransaction,scope:string,id:string,data:
   if(update.rowCount!==1)reject();
 }
 
-async function publish(pool:PostgresPool,scope:string,rootHash:string,claim:SyncClaim,data:ReturnType<typeof project>,signal:AbortSignal,manual:boolean,pinyinEnabled:boolean){
+async function publish(pool:PostgresPool,scope:string,rootHash:string,claim:SyncClaim,data:ReturnType<typeof project>,signal:AbortSignal,manual:boolean,pinyinEnabled:boolean,contacts?:{file:string;phones:Map<string,string>;dictionary:NonNullable<ReporterDirectorySettings['candidateSexDictionary']>}){
   const {id}=claim;
   const {departments,members,memberships}=data;
   return transactionP2016(pool,async tx=>{
@@ -237,6 +239,7 @@ async function publish(pool:PostgresPool,scope:string,rootHash:string,claim:Sync
       ON CONFLICT(source_scope) DO UPDATE SET snapshot_version=$3,department_count=$4,member_count=$5,membership_count=$6,
       fetched_at=EXCLUDED.fetched_at,published_at=CASE WHEN current.snapshot_version=$3 THEN current.published_at ELSE EXCLUDED.fetched_at END`,
       [scope,rootHash,version,...counts]);
+    if(contacts)await publishContacts(tx,scope,version,members,contacts.phones,contacts.file,contacts.dictionary);
     if(pinyinEnabled)await rebuildReporterSearch(tx,scope,version,members);
     else if(previous&&previous.snapshot_version!==version&&
       (await tx.query("SELECT 1 WHERE to_regclass('reporter_search.publication') IS NOT NULL")).rowCount){
@@ -268,7 +271,7 @@ export function createReporterDirectorySync(pool:PostgresPool,settings:ReporterD
       if(!active)reject();
       await requireSyncAuthority(pool,scope,active,'FETCH');
     },
-    reporterFields:{mobile:false,sex:!!settings.candidateSexDictionary},
+    reporterFields:{mobile:!!settings.contactCacheKeyFile,sex:!!settings.candidateSexDictionary&&!settings.contactCacheKeyFile},
     validateTree:body=>{observations.clear();disabled=validateReporterTree(body,settings,observations);}});
   async function sync(scheduled:boolean){
     const held=await claim(pool,scope,rootHash,scheduled,stop.signal,manual);if(!held)return null;
@@ -277,7 +280,10 @@ export function createReporterDirectorySync(pool:PostgresPool,settings:ReporterD
       stop.signal.throwIfAborted();
       const tree=await adapter.syncOrganizationTree({source_scope:scope,root_ref:settings.rootRef,signal:stop.signal});
       const data=project(tree,disabled,observations,settings.quarantineEmployeeConflicts===true);
-      const version=await publish(pool,scope,rootHash,held,data,stop.signal,manual,settings.pinyinEnabled===true);
+      if(settings.contactCacheKeyFile&&!settings.candidateSexDictionary)reject();
+      const contacts=settings.contactCacheKeyFile&&settings.candidateSexDictionary?{file:settings.contactCacheKeyFile,dictionary:settings.candidateSexDictionary,
+        phones:new Map(tree.members.flatMap(m=>m.phone?[[m.provider_user_id,m.phone] as const]:[]))}:undefined;
+      const version=await publish(pool,scope,rootHash,held,data,stop.signal,manual,settings.pinyinEnabled===true,contacts);
       if(data.conflicts)console.warn('REPORTER_DIRECTORY_EMPLOYEE_CONFLICTS',JSON.stringify({
         groups:data.conflicts,people:data.excluded.size,relationships:tree.memberships.length-data.memberships.length,
       }));

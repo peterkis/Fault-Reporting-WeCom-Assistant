@@ -10,9 +10,10 @@ import {isNonProxyInstance,isTransientStorageFailure} from './platform/transient
 import type {ReporterSelectionRuntime} from './manual-reporter-members.mjs';
 import {compactReporterName,reporterDictionary,reporterPrefix} from './manual-reporter-search.mjs';
 import {candidateSexCodes,type ReporterSexDictionary} from './reporter-directory-fields.mjs';
+import {candidateGenders} from './manual-reporter-contacts.mjs';
 import {reporterClock} from './manual-reporter-sync.mjs';
 
-export interface SuggestionSettings {scope:string;file:string;secret:string;pinyinEnabled?:boolean;candidateSexDictionary?:ReporterSexDictionary;selection?:ReporterSelectionRuntime}
+export interface SuggestionSettings {contactCacheKeyFile?:string;scope:string;file:string;secret:string;pinyinEnabled?:boolean;candidateSexDictionary?:ReporterSexDictionary;selection?:ReporterSelectionRuntime}
 type Input={terms:string[];department:string;limit:number;cursor:string|null};
 type PersonGrant={person:string;employee:string};
 type Grant={principalId:string;departmentIds:string[];people:PersonGrant[]|null;selectionFields?:string[];sexCodes?:string[]};
@@ -280,7 +281,7 @@ async function readPage(pool:PostgresTransaction,scope:string,grant:Grant,input:
       LIMIT $9 OFFSET $8
     )
     SELECT s.snapshot_version AS version,to_char(s.fetched_at,'YYYY-MM-DD HH24:MI:SS') AS last_success_at,s.ready,
-      (s.fetched_at < date_bin(interval '12 hours',${reporterClock}-interval '90 seconds',timestamp '2000-01-01')
+      (s.fetched_at < date_bin(interval '1 day',${reporterClock}-interval '90 seconds',timestamp '2000-01-01')
        OR (SELECT r.status='FAILED' AND r.completed_at>=s.fetched_at FROM directory.sync_run r
           WHERE r.source_scope=s.source_scope AND r.status<>'RUNNING' AND r.error_code IS DISTINCT FROM 'ACCESS_REVOKED'
           ORDER BY r.started_at DESC,r.run_id DESC LIMIT 1) IS TRUE) AS stale,
@@ -346,6 +347,13 @@ export function createReporterSuggestions(settings:SuggestionSettings) {
       if(version&&version!==currentVersion)return invalidCursor();
       const reference=(row:Row)=>sign('relationship',currentVersion,row.person,row.employee,row.department);
       const rows=page.rows;
+      // No provider reads, queue insertion or contact access on a search page.
+      if(settings.contactCacheKeyFile&&settings.candidateSexDictionary&&access.grant.sexCodes&&
+          access.grant.selectionFields?.includes('SEX')&&page.version){
+        const known=await candidateGenders(pool,scope,page.version,rows.map(row=>row.person),
+          settings.contactCacheKeyFile,settings.candidateSexDictionary);
+        for(const row of rows)row.sex=known.get(row.person)??null;
+      }
       if(offset){
         const anchor=rows.shift();
         if(!anchor||reference(anchor)!==previous||!rows.length)return invalidCursor();
@@ -386,7 +394,7 @@ export function createReporterSuggestions(settings:SuggestionSettings) {
         const next=offset+emitted.length,anchor=reference(last);
         response.next_cursor=[next,expires,currentVersion,anchor,sign('cursor',queryId,next,expires,currentVersion,anchor)].join('.');
       }
-      const same=await recheck(pool,scope,actor,page.version,emitted,guard,access.grant.sexCodes);
+      const same=await recheck(pool,scope,actor,page.version,emitted,guard,settings.contactCacheKeyFile?undefined:access.grant.sexCodes);
       if(sign('grant',authority(actor))!==grantId)failP2016('FORBIDDEN',403);
       if(!same||Date.now()>=expires)return invalidCursor();
       if(Buffer.byteLength(JSON.stringify(response))>pageBudget)return unavailable();

@@ -7,12 +7,16 @@ interface Props {
   reporter:ReturnType<typeof useReporterSelection>;
   disabled:boolean;
   restored?:boolean;
+  aged?:boolean;
   admissionReady?:boolean;
 }
-export function ReporterSelectionNotice({reporter,disabled,restored,admissionReady}:Props){
+export function ReporterSelectionNotice({aged,reporter,disabled,restored,admissionReady}:Props){
   const {manual,pick,status,verified}=reporter.state;
-  const problem=status==='failed'||status==='unbound';
+  const problem=!reporter.localPick&&(status==='failed'||status==='unbound');
   const hint=manual?'手填报修人，需人工联系；本次不会自动通知。'
+    :reporter.localPick&&!verified?reporter.state.contactPending?'正在读取联系方式，可继续填写。'
+      :status==='reading'?'正在核实企微，现在保存将仅电话联系。'
+      :'仅电话联系，未关联企微。'
     :status==='reading'?'正在核实企微身份…'
     :problem?'身份未核实，请重新选择或改为手填。'
     :verified&&admissionReady===false?'当前不能关联受理，请改为手填或稍后重试。'
@@ -29,7 +33,8 @@ export function ReporterSelectionNotice({reporter,disabled,restored,admissionRea
   </span>;
   return <InlineAlert tone={problem?'warning':'neutral'} className="manual-report-audience" action={actions}>
     <span data-picked-reporter={pick?'true':undefined} data-reporter-state={manual?'manual':status}>
-      {pick?<><span className="manual-picked-name">{pick.name}<GenderIcon gender={verified?verified.sex:problem?null:pick.sex}/></span> · {pick.department}　</>:null}{hint}
+      {pick?<><span className="manual-picked-name">{pick.name}<GenderIcon gender={reporter.state.localSex??(verified?verified.sex:problem?null:pick.sex)}/></span> · {pick.department}　</>:null}{hint}
+      {aged&&!manual?<small data-contact-aged> 通讯录数据较旧，请核对联系电话</small>:null}
       {verified?<time data-reporter-verification-time title={'核实时间 '+verified.verified_at}>
         {reporter.state.recovered?'上次核实 '+verified.verified_at.slice(5,16):verified.verified_at.slice(11,16)}
       </time>:null}

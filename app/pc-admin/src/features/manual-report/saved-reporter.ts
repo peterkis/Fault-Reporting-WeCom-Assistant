@@ -2,7 +2,7 @@ import {ApiError,readWorkbench} from '../../api/client';
 import {DraftError} from '../drafts/encrypted-drafts';
 import type {ManualReportInput} from '../../contracts/workbench-manual-report-browser-contracts.mjs';
 import type {ReporterSelectionState} from './use-reporter-selection';
-import {decodeReporterSelection} from './reporter-selection-client';
+import {decodeReporterSelection,readLocalContact} from './reporter-selection-client';
 
 type Verified=NonNullable<ReporterSelectionState['verified']>;
 type Selection=ReporterSelectionState|undefined;
@@ -16,6 +16,7 @@ export function withSavedReporter(text:string,state:Selection,pending:boolean){
   const proof=state.verified??state.carriedProof;
   if(!proof&&!state.manual&&!state.carriedFromSelection&&!state.pick&&!state.returnTeam)return text;
   return JSON.stringify({schema:2,fields:JSON.parse(text),reporter:{
+    ...(state.localChoice&&!proof?{local:{choice:state.localChoice.choice,department:state.localChoice.department}}:{}),
     verified:proof??null,manual:state.manual,carried:Boolean(state.carriedFromSelection),
     contactEdited:state.contactEdited,departmentEdited:state.departmentEdited,
     team:state.returnTeam??'',incomplete:!proof&&(Boolean(state.pick)||Boolean(state.carriedFromSelection)||state.status==='failed'),
@@ -48,10 +49,24 @@ export function decodeSavedDraft<T extends {pending:unknown;value:ManualReportIn
   if(copy.pending)invalid();
   const r=envelope.reporter as Record<string,unknown>;
   const {manual,carried,contactEdited,departmentEdited,team}=r;
-  if(Object.keys(r).length!==7||typeof r.incomplete!=='boolean'||typeof manual!=='boolean'||typeof carried!=='boolean'||
+  if(Object.keys(r).length!==(r.local?8:7)||typeof r.incomplete!=='boolean'||typeof manual!=='boolean'||typeof carried!=='boolean'||
     typeof contactEdited!=='boolean'||typeof departmentEdited!=='boolean'||typeof team!=='string'||
     team!==''&&!/^[A-Z][A-Z0-9_]{0,63}$/u.test(team))invalid();
   const reporter:ReporterSelectionState={...empty(),manual,contactEdited,departmentEdited,...(team?{returnTeam:team}:{})};
+  if(r.local){
+    if(r.verified!==null||typeof r.local!=='object'||!('choice' in r.local)||!('department' in r.local)
+      ||typeof r.local.department!=='string'||!r.local.department.trim()||!copy.value.name.trim())invalid();
+    const refs=r.local.choice;
+    if(!refs||typeof refs!=='object'||Object.keys(refs).length!==4)invalid();
+    function ref(k:string){
+      const v=(refs as Record<string,unknown>)[k];
+      if(typeof v!=='string'||!/^[-_\w]{43}$/u.test(v))invalid();
+      return v;
+    }
+    const localChoice={name:copy.value.name,department:r.local.department,choice:{directory_version:ref('directory_version'),
+      department_ref:ref('department_ref'),person_ref:ref('person_ref'),relationship_ref:ref('relationship_ref')}};
+    return {...copy,reporter:{...reporter,localChoice,pick:manual?null:localChoice,carriedFromSelection:carried,status:'unbound',recovered:true}};
+  }
   if(r.verified===null){
     if(r.incomplete)reporter.status='failed';
     if(carried)reporter.carriedFromSelection=true;
@@ -69,6 +84,14 @@ export function decodeSavedDraft<T extends {pending:unknown;value:ManualReportIn
 export async function authorizeDraftReporter(input:ManualReportInput,state:Selection,csrf:string|null,signal:AbortSignal){
   if(!state)return {input,reporter:state};
   const proof=state.verified??state.carriedProof;
+  if(state.localChoice){
+    try{
+      const access=await readLocalContact(state.localChoice,csrf,signal,'draft');
+      return {input:access.phoneAllowed||state.contactEdited?input:{...input,contact:''},reporter:state};
+    }catch(error){
+      if(!(error instanceof ApiError)||![403,404,409].includes(error.status))throw error;
+    }
+  }
   if(!proof&&state.status==='idle'&&!state.carriedFromSelection)return {input,reporter:state};
   if(proof){
     const {directory_version,department_ref,person_ref,relationship_ref,selection_ref}=proof;

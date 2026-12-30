@@ -77,9 +77,10 @@ function OrdinaryManualReportForm({principal,retryEditor,draftId,initialValue,in
   const [selected,setSelected]=useState<WorkbenchReporterCandidate|null>(null),[manual,setManual]=useState(false),[selectionIntent,setSelectionIntent]=useState(Boolean(initialReporter?.pick)),[page,setPage]=useState<WorkbenchReporterCandidates|null>(null),[searchMessage,setSearchMessage]=useState(''),[searching,setSearching]=useState(false);
   const validation=useManualReportValidation(value,!selected);
   const candidateRequest=useRef<AbortController|null>(null);
-  const context=useQuery({queryKey:manualReportCapabilitiesKey(principal.principal_id),queryFn:({signal})=>api.manualReportCapabilities(signal),enabled:principal.manual_reports_enabled});
+  const context=useQuery<Awaited<ReturnType<typeof api.manualReportCapabilities>>>({refetchInterval:q=>q.state.data?.reporter_directory_contact_enabled?60_000:false,queryKey:manualReportCapabilitiesKey(principal.principal_id),queryFn:({signal})=>api.manualReportCapabilities(signal),enabled:principal.manual_reports_enabled});
   const suggestionsEnabled=context.data?.reporter_directory_suggestions_enabled===true;
   const reporter=useReporterSelection({principal,value,setValue,enabled:context.data?suggestionsEnabled:undefined,initial:initialReporter,
+    local:context.data?.reporter_directory_contact_enabled===true,admission:context.data?.reporter_directory_admission_enabled===true,
     onIntent:setSelectionIntent,onUnauthorized:error=>deny(error)});
   const committed=validation.committed,[moving,setMoving]=useState(false);
   const draft=useManualReportDraft({principal,draftId,value:committed.value,reporter:reporter.state,pending,selectionIntent,onRestore:restored=>{setValue(restored.value);setSelectionIntent(restored.selectionIntent===true);setSelected(null);if(restored.reporter)reporter.restore(restored.reporter);else reporter.restoreTransfer(restored.value,Boolean(restored.pending));setPending(restored.pending);if(restored.pending){setState('unknown');setMessage('结果未知：原报修内容和操作标识已恢复，只能只读核对。');}},
@@ -147,7 +148,7 @@ function OrdinaryManualReportForm({principal,retryEditor,draftId,initialValue,in
     const controller=new AbortController(),token=generation.current;let dispatched=false;request.current=controller;setPending(command);setState('submitting');setMessage('正在受理报修…');
     try{
       await draft.prepare(command);if(controller.signal.aborted||token!==generation.current)return;
-      dispatched=true;const admitted=await api.submitManualReport(command,principal.csrf_token,controller.signal);if(!mounted.current||controller.signal.aborted||token!==generation.current)return;
+      dispatched=true;const admitted=await api.submitManualReport(command,principal.csrf_token,controller.signal,reporter.hint());if(!mounted.current||controller.signal.aborted||token!==generation.current)return;
       await accepted(command.client_command_id,admitted);
     }catch(error){
       if(!mounted.current||controller.signal.aborted||token!==generation.current)return;
@@ -191,7 +192,7 @@ function OrdinaryManualReportForm({principal,retryEditor,draftId,initialValue,in
     finally{if(request.current===controller)request.current=null;}
   }
   async function switchToSelf(){
-    if(draft.readOnly||moving||busy||unresolved||needsManual||reporter.state.status==='reading')return;
+    if(draft.readOnly||moving||busy||unresolved||needsManual||(reporter.state.status==='reading'&&!reporter.localPick))return;
     setMoving(true);
     try{
       const target=await draft.flushForSwitch();
@@ -237,9 +238,9 @@ function OrdinaryManualReportForm({principal,retryEditor,draftId,initialValue,in
     {!principal.manual_reports_enabled?<EmptyState size="page" title="代录报修尚未开放" description="返回工作台继续处理。"/>:context.isPending?<DetailLoading inline label="正在加载代录可用操作…"/>:context.isError&&!context.data?<ErrorState title="代录操作没有读出来" onRetry={()=>{void context.refetch();}}/>:<HForm data-manual-report-form validationBehavior="aria" hidden={Boolean(result&&!unresolved)} onSubmit={event=>validation.onSubmit(event,()=>{void submit();})}>{context.isError&&context.data?<InlineAlert tone="danger">代录操作没有读出来，使用现有读取入口再试。填写内容仍会保留。</InlineAlert>:null}
       <Toolbar aria-label="报修方式" className="manual-report-mode">
         <p className="manual-report-operator">代录人：{principal.display_name}</p>
-        {principal.ticket_self_handling_enabled?<HCheckbox data-action="choose-manual-self-handling" isSelected={false} isDisabled={controlsDisabled||needsManual||reporter.state.status==='reading'} onChange={()=>{void switchToSelf();}} className="manual-report-check"><HCheckbox.Content><HCheckbox.Control><HCheckbox.Indicator/></HCheckbox.Control>由我处理{needsManual?'（先明确改为手填报修人）':''}</HCheckbox.Content></HCheckbox>:null}
+        {principal.ticket_self_handling_enabled?<HCheckbox data-action="choose-manual-self-handling" isSelected={false} isDisabled={controlsDisabled||needsManual||(reporter.state.status==='reading'&&!reporter.localPick)} onChange={()=>{void switchToSelf();}} className="manual-report-check"><HCheckbox.Content><HCheckbox.Control><HCheckbox.Indicator/></HCheckbox.Control>由我处理{needsManual?'（先明确改为手填报修人）':''}</HCheckbox.Content></HCheckbox>:null}
       </Toolbar>
-      {suggestionsEnabled?<ReporterSelectionNotice reporter={reporter} admissionReady={directoryReady} disabled={controlsDisabled} restored={selectionIntent}/>:
+      {suggestionsEnabled?<ReporterSelectionNotice aged={context.data?.reporter_directory_phone_aged===true} reporter={reporter} admissionReady={directoryReady} disabled={controlsDisabled} restored={selectionIntent}/>:
       <div className="manual-report-audience">
         {selectionRequired&&!unresolved
           ?<p role="status">{principal.reporter_candidates_enabled?'已恢复先前选择成员的意图，请重新选择报修人，或明确改为手填。':'成员选择当前不可用，先前选择不能继续提交；请明确改为手填。'}</p>

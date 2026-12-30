@@ -4,6 +4,8 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import type {PostgresPool} from '../../app/server/src/platform/postgres-pool.mjs';
 import {migrateTicketReporterSex} from '../../app/server/scripts/ticket-reporter-sex-migrate.mjs';
+import {migrateReporterContacts} from '../../app/server/scripts/manual-reporter-contacts-migrate.mjs';
+import {createContactWorker} from '../../app/server/src/manual-reporter-contacts.mjs';
 import {migrateReporterSearch} from '../../app/server/scripts/manual-reporter-search-migrate.mjs';
 import {migrateManualReporterContact} from '../../app/server/scripts/manual-reporter-contact-migrate.mjs';
 import {reporterScope,createReporterDirectorySync} from '../../app/server/src/manual-reporter-directory.mjs';
@@ -64,7 +66,7 @@ export async function chooseReporter(client:HttpClient,q='zm',department='心内
 type Setup={
   pool:PostgresPool;databaseUrl:string;principals:string[];memberConfig:unknown;
   identityMapping:ReporterSelectionRuntime['mapping'];appNotifications:ReporterSelectionRuntime['notifications'];
-  directorySize?:3000|4000|4273|undefined;
+  localContacts?:boolean;directorySize?:3000|4000|4273|undefined;
 };
 
 // Same distribution as the first isolated MRD-08 service measurement. Preserve
@@ -84,16 +86,24 @@ function syntheticTree(size:number,departmentIds:string[],version:string){
 // Use the very same delegated identities as the two OAuth users of the full
 // service fixture. Only provider responses are synthetic. Worker publication,
 // permissions, name queries, admission, member access and the Core are real.
-export async function installManualDirectory({pool,databaseUrl,principals,memberConfig,identityMapping,appNotifications,directorySize}:Setup){
+export async function installManualDirectory({pool,databaseUrl,principals,memberConfig,identityMapping,appNotifications,directorySize,localContacts}:Setup){
   const entry=validateYxxEntryConfig(memberConfig);
   assert.ok(entry.enabled&&entry.validationProfile==='ISOLATED_TEST');
   const migration={databaseUrl,expectedDatabase:new URL(databaseUrl).pathname.slice(1),mode:'apply' as const};
   await migrateTicketReporterSex(migration);
   await migrateReporterSearch(migration);
   await migrateManualReporterContact(migration);
+  if(localContacts){
+    assert.equal((await migrateReporterContacts({...migration,mode:'check'})).status,'PENDING');
+    assert.equal((await migrateReporterContacts(migration)).status,'APPLIED');
+    assert.equal((await migrateReporterContacts(migration)).status,'NOOP_ALREADY_APPLIED');
+  }
   const {corpId,agentId,validationProfile}=entry;
   const dictionary={male:'m',female:'f'};
-  const settings={corpId,agentId,validationProfile,rootRef:'t43-approved',
+  const dir=await mkdtemp(join(tmpdir(),'t43-approved-'));
+  const secretFile=join(dir,'synthetic.key');
+  if(localContacts)await writeFile(secretFile,Buffer.alloc(32,37));
+  const settings={...(localContacts?{contactCacheKeyFile:secretFile}:{}),corpId,agentId,validationProfile,rootRef:'t43-approved',
     departmentIds:directorySize?Array.from({length:330},(_,i)=>'s'+i):['ward','clinic'],
     candidateSexDictionary:dictionary,pinyinEnabled:true};
   const scope=reporterScope(settings,corpId,agentId,validationProfile);
@@ -123,7 +133,7 @@ export async function installManualDirectory({pool,databaseUrl,principals,member
       await hooks.beforeTree?.();
       if(state.failed)return Response.json({result:'FALSE'});
       if(directorySize)return Response.json({result:'TRUE',data:syntheticTree(directorySize,settings.departmentIds,state.ward)});
-      const users=people.map(p=>({user_id:p.person,tuishiben_id:p.employee,nickname:p.name,sex:p.sex}));
+      const users=people.map(p=>({user_id:p.person,tuishiben_id:p.employee,nickname:p.name,sex:p.sex,...(localContacts?{phone:p.phone,wecom_id:p.openUserId}:{})}));
       return Response.json({result:'TRUE',data:[
         {id:'ward',name:state.ward,users,children:[]},
         {id:'clinic',name:state.clinic,users:users.slice(0,1),children:[]},
@@ -136,6 +146,7 @@ export async function installManualDirectory({pool,databaseUrl,principals,member
     return Response.json({result:'TRUE',data:{user_id:p.person,employee_id:p.employee,nickname:p.name,phoneno:p.phone,sex:p.sex}});
   };
   const worker=createReporterDirectorySync(pool,settings,fetchImpl);
+  const contactWorker=localContacts?createContactWorker(pool,scope,secretFile,dictionary,fetchImpl):null;
   let auth:ReturnType<typeof createWeComWorkbenchAuthentication>|undefined;
   const authentication=(publicOrigin:string)=>{
     auth=createWeComWorkbenchAuthentication({pool,publicOrigin,corpId,agentId,identityHashKey:'synthetic-t43-workbench-login-key',
@@ -153,7 +164,6 @@ export async function installManualDirectory({pool,databaseUrl,principals,member
       }});
     return auth;
   };
-  const dir=await mkdtemp(join(tmpdir(),'t43-approved-'));
   const file=join(dir,'grants.json'),bindingsFile=join(dir,'members.json');
   const replace=async(path:string,value:unknown)=>{
     await writeFile(path+'.tmp',JSON.stringify(value));await rename(path+'.tmp',path);
@@ -185,16 +195,21 @@ export async function installManualDirectory({pool,databaseUrl,principals,member
       else process.env.THIRD_STAFF_INFO_SYNC_KEY=prior;
     }
   };
-  const close=async()=>{try{await worker.close();await auth?.close();}finally{await rm(dir,{recursive:true,force:true});}};
+  const close=async()=>{try{await contactWorker?.close();await worker.close();await auth?.close();}finally{await rm(dir,{recursive:true,force:true});}};
   try{
     await mkdir(join(dir,'media'));
     await grant();
     await publish();
-    const options:SuggestionSettings={scope,file,secret:'t43-synthetic-lookup-only',pinyinEnabled:true,candidateSexDictionary:dictionary,
+    const options:SuggestionSettings={...(localContacts?{contactCacheKeyFile:secretFile}:{}),scope,file,secret:'t43-synthetic-lookup-only',pinyinEnabled:true,candidateSexDictionary:dictionary,
       selection:{entry,reporterSecret:entryKey,fetchImpl,mapping:identityMapping,detailKey:()=> 'synthetic-t43-app',
         verifyMember:createApplicationMemberVerifier({accessTokenProvider:async()=> 'synthetic',fetchImpl}),
-        settings:{bindingsFile,phoneEnabled:true,sexDictionary:dictionary,admissionEnabled:true},
+        settings:localContacts?{bindingsFile,phoneEnabled:false,admissionEnabled:false}:{bindingsFile,phoneEnabled:true,sexDictionary:dictionary,admissionEnabled:true},
         notifications:{...appNotifications,enabled:true}}};
-    return {options,mediaRoot:join(dir,'media'),people,state,hooks,grant,publish,replaceBindings,authentication,initialize:async()=>{assert.ok(auth);await auth.initialize();},close};
+    const refreshSex=async()=>{
+      const prior=process.env.THIRD_STAFF_INFO_SYNC_KEY;
+      try{process.env.THIRD_STAFF_INFO_SYNC_KEY='synthetic-t43-worker';await contactWorker?.runOnce();}
+      finally{if(prior===undefined)delete process.env.THIRD_STAFF_INFO_SYNC_KEY;else process.env.THIRD_STAFF_INFO_SYNC_KEY=prior;}
+    };
+    return {options,refreshSex,fetchImpl,mediaRoot:join(dir,'media'),people,state,hooks,grant,publish,replaceBindings,authentication,initialize:async()=>{assert.ok(auth);await auth.initialize();},close};
   }catch(error){await close();throw error;}
 }

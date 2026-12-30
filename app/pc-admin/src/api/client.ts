@@ -663,10 +663,10 @@ export const api={
   reporterCandidates:(query:string,cursor:string|null,signal:AbortSignal):Promise<WorkbenchReporterCandidates>=>get('/api/workbench/reporter-candidates?'+new URLSearchParams({q:query,limit:'10',...(cursor?{cursor}:{})}),signal,value=>{try{return decodeReporterCandidates(value);}catch{throw new ApiError(502,'INVALID_RESPONSE');}}),
   manualReportCapabilities:(signal:AbortSignal):Promise<ManualReportCapabilities>=>get('/api/workbench/reports/capabilities',signal,value=>{try{return decodeManualReportCapabilities(value);}catch{throw new ApiError(502,'INVALID_RESPONSE');}}),
   manualReportReceipt:(commandId:string,signal:AbortSignal):Promise<ManualReportAdmissionReceipt>=>get('/api/workbench/reports/commands/'+encodeURIComponent(commandId),signal,value=>{try{return decodeManualReportReceipt(value,commandId);}catch{throw new ApiError(502,'INVALID_RESPONSE');}}),
-  submitManualReport:async(command:ManualReportAdmissionCommand,csrfToken:string|null,signal:AbortSignal):Promise<ManualReportAdmissionResult>=>{
+  submitManualReport:async(command:ManualReportAdmissionCommand,csrfToken:string|null,signal:AbortSignal,contactHint?:string):Promise<ManualReportAdmissionResult>=>{
     const current=captureWorkbenchRead(signal);
     try{
-      const response=await fetch('/api/workbench/reports',{method:'POST',signal,credentials:'same-origin',redirect:'error',cache:'no-store',headers:{accept:'application/json','content-type':'application/json','idempotency-key':command.client_command_id,...(csrfToken?{'x-csrf-token':csrfToken}:{})},body:JSON.stringify(command)});
+      const response=await fetch('/api/workbench/reports',{method:'POST',signal,credentials:'same-origin',redirect:'error',cache:'no-store',headers:{...(contactHint?{'x-yxx-reporter-choice':contactHint}:{}),accept:'application/json','content-type':'application/json','idempotency-key':command.client_command_id,...(csrfToken?{'x-csrf-token':csrfToken}:{})},body:JSON.stringify(command)});
       current();
       if(!response.ok&&response.status!==401&&command.reporter.verification==='VERIFIED_SELECTION'&&response.headers.get('content-type')?.startsWith('application/json')){
         try{const rejected=decodeVerifiedManualReportRejection(await response.clone().json(),command.client_command_id);throw new ConfirmedManualReportRejection(response.status,rejected.error.code,rejected.receipt.client_command_id);}

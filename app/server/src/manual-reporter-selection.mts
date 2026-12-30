@@ -5,6 +5,7 @@ import {isNonProxyInstance,isTransientStorageFailure} from './platform/transient
 import {WorkbenchError} from './p2-006-workbench-query.mjs';
 import {exactP2016,failP2016} from './p2-016-domain-contracts.mjs';
 import {actorSql,authorityReader,suggestionSigner,type Guard,type SuggestionSettings} from './manual-reporter-suggestions.mjs';
+import {localContact,keepIntakeHint} from './manual-reporter-contacts.mjs';
 import {createReporterMembers,selectedFields} from './manual-reporter-members.mjs';
 
 const stale=():never=>failP2016('VERSION_CONFLICT',409);
@@ -58,8 +59,7 @@ export function createReporterSelection(settings:SuggestionSettings){
   const {selection,scope}=settings;
   if(!selection)return null;
   const grants=authorityReader(settings),resolve=createReporterMembers(scope,selection);
-  async function locate(pool:PostgresTransaction,actor:string,input:ReporterDirectoryChoice|SavedReporterChoice,guard:Guard,signal:AbortSignal){
-    try{
+  async function relation(pool:PostgresTransaction,actor:string,input:ReporterDirectoryChoice|SavedReporterChoice,guard:Guard,signal:AbortSignal){
       const access=grants(actor),sign=suggestionSigner(settings,actor),grantId=sign('grant',access);
       const authorized=()=>{
         signal.throwIfAborted();
@@ -99,6 +99,33 @@ export function createReporterSelection(settings:SuggestionSettings){
       if(!match||sign('relationship',version,match.person,match.employee,department)!==input.relationship_ref)return stale();
       const {name,label}=match;
       if(!name.trim()||!label.trim()||/[\p{Cc}\p{Cf}<>]/u.test(name+label))return unavailable();
+      return {match,department,access,authorized,latest,sign,version,name,label};
+  }
+  // These four references identify an authorized relationship, never a WeCom principal.
+  async function contact(pool:PostgresTransaction,actor:string,input:ReporterDirectoryChoice,guard:Guard,
+    mode:'fill'|'poll'|'draft'|'hint',intake?:{id:string;name:string}){
+    if(!settings.contactCacheKeyFile||!settings.candidateSexDictionary||'selection_ref' in input)return unavailable();
+    const {match,department,access,authorized}=await relation(pool,actor,input,guard,new AbortController().signal);
+    const check=async()=>{
+      if(!await checkRow(pool,scope,access.grant,match,department,guard))return stale();
+      authorized();
+    };
+    await check();
+    const fields=access.grant.selectionFields??[];
+    if(mode==='hint'){
+      if(intake&&fields.includes('SEX')&&match.name===intake.name){
+        await keepIntakeHint(pool,scope,match,intake.id);
+        await check();
+      }
+      return null;
+    }
+    const result=await localContact(pool,scope,match,settings.contactCacheKeyFile,settings.candidateSexDictionary,fields,mode);
+    await check();
+    return {...result,display_name:match.name,department_name:match.label,relationship_ref:input.relationship_ref};
+  }
+  async function locate(pool:PostgresTransaction,actor:string,input:ReporterDirectoryChoice|SavedReporterChoice,guard:Guard,signal:AbortSignal){
+    try{
+      const {match,department,access,authorized,latest,sign,version,name,label}=await relation(pool,actor,input,guard,signal);
       const selected=resolve(match,match.version);
       const check=async(connection:PostgresTransaction=pool)=>{
         // All reads use the common pool directly. No client, transaction or
@@ -204,7 +231,7 @@ export function createReporterSelection(settings:SuggestionSettings){
   }
   const select=async(pool:PostgresPool,actor:string,input:ReporterDirectoryChoice|SavedReporterChoice,
     guard:Guard,signal:AbortSignal):Promise<ReporterDirectoryDetails>=>(await observe(pool,actor,input,guard,signal)).details;
-  return Object.assign(select,{prepare,authorizeSaved,authorizeRecent});
+  return Object.assign(select,{prepare,authorizeSaved,authorizeRecent,contact});
 }
 export type DirectorySelectionService=NonNullable<ReturnType<typeof createReporterSelection>>;
 export type DirectoryObservation=Awaited<ReturnType<DirectorySelectionService['prepare']>>;

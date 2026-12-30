@@ -8,9 +8,9 @@ export const manualSelfHandlingApi={
     if(!response.ok){const error=await readApiError(response,'MANUAL_SELF_HANDLING_UNAVAILABLE');current();throw error;}
     try{const body:unknown=await response.json();current();return decodeManualSelfHandlingContext(body);}catch(error){current();if(error instanceof ApiError)throw error;throw new ApiError(502,'INVALID_RESPONSE');}
   },
-  async submit(command:ManualReportSelfHandlingCommand,csrf:string|null,signal:AbortSignal){
+  async submit(command:ManualReportSelfHandlingCommand,csrf:string|null,signal:AbortSignal,contactHint?:string){
     if(!workbenchTransportWritable())throw new ApiError(409,'WORKBENCH_REVALIDATION_REQUIRED');
-    const current=captureWorkbenchRead(signal),response=await fetch('/api/workbench/reports/take-and-start',{method:'POST',signal,credentials:'same-origin',cache:'no-store',redirect:'error',headers:{accept:'application/json','content-type':'application/json','idempotency-key':command.client_command_id,...(csrf?{'x-csrf-token':csrf}:{})},body:JSON.stringify(command)});current();
+    const current=captureWorkbenchRead(signal),response=await fetch('/api/workbench/reports/take-and-start',{method:'POST',signal,credentials:'same-origin',cache:'no-store',redirect:'error',headers:{...(contactHint?{'x-yxx-reporter-choice':contactHint}:{}),accept:'application/json','content-type':'application/json','idempotency-key':command.client_command_id,...(csrf?{'x-csrf-token':csrf}:{})},body:JSON.stringify(command)});current();
     if([401,403,404].includes(response.status))throw new ApiError(response.status,'AUTHORIZATION_REJECTED');
     const body:unknown=await readWorkbenchJson(response);current();
     if(!response.ok){

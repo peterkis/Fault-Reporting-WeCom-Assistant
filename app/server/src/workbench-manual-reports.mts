@@ -6,7 +6,7 @@ import type {P2016TicketQuery} from './p2-016-ticket-query.mjs';
 import {validateWorkbenchReadRequest,workbenchReadPosts,type WorkbenchHttpOptions} from './p2-006-workbench-http.mjs';
 import {createReporterSuggestions,parseSuggestionRequest,type SuggestionSettings} from './manual-reporter-suggestions.mjs';
 import {readRecentReporterTickets} from './manual-reporter-recent-tickets.mjs';
-import {createReporterSearchQuota} from './manual-reporter-search-budget.mjs';
+import {createReporterSearchQuota,ReporterSearchBusy} from './manual-reporter-search-budget.mjs';
 import {createReporterSelection,parseReporterChoice,type DirectoryObservation} from './manual-reporter-selection.mjs';
 import {authorizeDirectoryReceipt,directoryManualReportCommand,directoryProof,saveManualContact,saveManualTicketProfile} from './manual-reporter-admission.mjs';
 import {requireManualContact} from './manual-reporter-contact-schema.mjs';
@@ -121,7 +121,15 @@ function storedResult(input:unknown,commandId:string):AdmissionResult&{replayed:
 export function createWorkbenchManualReports({pool,query,reporterSuggestions,enabled=false,selfHandlingEnabled=false,selfHandlingHooks={},draftRecoveryEnabled=false,reporterCandidatesEnabled=false,reporterDirectory=null,realtimeProjector=null,currentSessionPredicate}:Options){
   if(typeof enabled!=='boolean'||typeof selfHandlingEnabled!=='boolean'||typeof draftRecoveryEnabled!=='boolean'||typeof reporterCandidatesEnabled!=='boolean')failP2016('FLAG_INVALID',503);
   const suggestions=reporterSuggestions?createReporterSuggestions(reporterSuggestions):null;
-  const spendSearch=createReporterSearchQuota();
+  const spendSearch=createReporterSearchQuota(),spendContact=createReporterSearchQuota();
+  const fills=new Map<string,number[]>();
+  function limitFill(actor:string){
+    const now=Date.now();
+    for(const [id,times] of fills)if((times.at(-1)??0)<=now-60000)fills.delete(id);
+    const current=(fills.get(actor)??[]).filter(t=>t>now-60000);
+    if(current.length>=10||(!current.length&&fills.size>=128))throw new ReporterSearchBusy(60);
+    fills.set(actor,[...current,now]);
+  }
   const selection=reporterSuggestions?createReporterSelection(reporterSuggestions):null;
   const directoryEnabled=enabled&&Boolean(selection)&&reporterSuggestions?.selection?.settings.admissionEnabled===true;
   const directoryRequests=new Map<string,Promise<void>>();
@@ -145,7 +153,11 @@ export function createWorkbenchManualReports({pool,query,reporterSuggestions,ena
       try{await requireManualContact(pool);available=true;}catch{/* Keep the existing manual fallback when the optional schema is unavailable. */}
     }
     return transactionP2016(pool,async tx=>{await tx.query('SET TRANSACTION READ ONLY');await currentCreationAuthority(authContext,tx);
+      const aged=reporterSuggestions?.contactCacheKeyFile&&await tx.query(
+        "SELECT 1 FROM directory.current_snapshot WHERE source_scope=$1 AND fetched_at < platform.local_from_epoch_ms(platform.physical_epoch_ms()) - interval '7 days'",[reporterSuggestions.scope]);
       return publicP2016({can_create:true,manual_contact_required:true,external_notification:false,draft_recovery_enabled:draftRecoveryEnabled,
+        ...(aged&&aged.rowCount?{reporter_directory_phone_aged:true as const}:{}),
+        ...(selection&&reporterSuggestions?.contactCacheKeyFile?{reporter_directory_contact_enabled:true as const}:{}),
         ...(suggestions?{reporter_directory_suggestions_enabled:true as const}:{}),
         ...(available?{reporter_directory_admission_enabled:true as const}:{})});});
   }
@@ -270,6 +282,23 @@ export function createWorkbenchManualReports({pool,query,reporterSuggestions,ena
       if(row.state==='COMMITTED')return publicP2016({...base,state:'COMMITTED',result:storedResult(row.result,commandId)});
       failP2016('ACTION_FAILED',503);
     });
+  }
+  // Optional metadata on an unverified command. Only a fresh successful intake
+  // can retain a local sex hint. Replays cannot change it or acquire an owner.
+  async function rememberContact(tx:PostgresTransaction,auth:unknown,actor:string,request:HttpContext['request'],
+      intake:string,command:AdmissionCommand){
+    const ref=request.headers['x-yxx-reporter-choice'];
+    if(!selection||!reporterSuggestions?.contactCacheKeyFile||command.reporter.verification!=='UNVERIFIED'
+      ||typeof ref!=='string'||!/^[-_a-zA-Z0-9]{43}(?:\.[-_a-zA-Z0-9]{43}){3}$/u.test(ref))return;
+    const [directory_version,department_ref,person_ref,relationship_ref]=ref.split('.');
+    const choice=parseReporterChoice({directory_version,department_ref,person_ref,relationship_ref});
+    await tx.query('SAVEPOINT reporter_optional_hint');
+    try{
+      await selection.contact(tx,actor,choice,start=>persistedSession(auth,actor,start),'hint',{id:intake,name:command.reporter.name});
+    }catch{
+      await tx.query('ROLLBACK TO SAVEPOINT reporter_optional_hint');
+    }
+    await tx.query('RELEASE SAVEPOINT reporter_optional_hint');
   }
   function preparePolicy(){try{return createManualReportRulePolicy();}catch{return null;}}
   const lockStream=realtimeProjector?.lock??lockP2016Realtime;
@@ -483,6 +512,7 @@ export function createWorkbenchManualReports({pool,query,reporterSuggestions,ena
           run:async tx=>{
             const {principal}=await authorizeSelfHandling(authContext,tx,command.resolver_team_id,true);
             const admitted=await admit(tx,authContext,principal,command,policy,null,command.resolver_team_id);
+            if(admitted.ok)await rememberContact(tx,authContext,principal.principal_id,request,admitted.intake_id,command);
             return startAdmitted(tx,authContext,command,admitted);
           },beforeCommit:async tx=>{
             await authorizeSelfHandling(authContext,tx,command.resolver_team_id,true);
@@ -513,6 +543,31 @@ export function createWorkbenchManualReports({pool,query,reporterSuggestions,ena
           if(!draftAccess)return readRecentReporterTickets(tx,selection,actor,input,guard);
           const access=await selection.authorizeSaved(tx,actor,input,guard);
           return {phone_allowed:access.phone_allowed,sex_allowed:access.sex_allowed};
+        });
+        if(!response.destroyed)json(response,200,result);
+        return true;
+      }
+      if(url.pathname===workbenchReadPosts.reporterContact){
+        if(request.method!=='POST')failP2016('NOT_FOUND',404);
+        if(!enabled||!selection||!reporterSuggestions?.contactCacheKeyFile)failP2016('DISABLED',503);
+        if(url.search)failP2016();
+        validateWorkbenchReadRequest(request,authContext);
+        const body=exactP2016(await readJson(request),['choice','mode']);
+        const input=parseReporterChoice(body.choice),mode=body.mode;
+        if('selection_ref' in input||!(mode==='fill'||mode==='poll'||mode==='draft'))failP2016();
+        const actor=uuidP2016(authContext.principal_id);
+        const result=await transactionP2016(pool,async tx=>{
+          if(mode!=='fill')await tx.query('SET TRANSACTION READ ONLY');
+          await tx.query("SET LOCAL statement_timeout='1800ms'; SET LOCAL lock_timeout='400ms'");
+          await currentCreationAuthority(authContext,tx);
+          if(mode==='fill')limitFill(actor);
+          else spendContact(actor,[],false);
+          const out=await selection.contact(tx,actor,input,start=>{
+            if(response.destroyed)failP2016('ACTION_FAILED',503);
+            return persistedSession(authContext,actor,start);
+          },mode);
+          await currentCreationAuthority(authContext,tx);
+          return out;
         });
         if(!response.destroyed)json(response,200,result);
         return true;
@@ -599,6 +654,7 @@ export function createWorkbenchManualReports({pool,query,reporterSuggestions,ena
         const verification=checked?.verification??null;
         if(verification&&verification.purpose!=='ADMISSION')throw failP2016('ACTION_FAILED',503);
         const admitted=await admit(tx,authContext,principal,command,policy,verification);
+        if(admitted.ok)await rememberContact(tx,authContext,principal.principal_id,request,admitted.intake_id,command);
         if(!verifiedCommand)await currentCreationAuthority(authContext,tx);
         return admitted;
       },...(!verifiedCommand&&{confirmFreshAdmission:async(tx:PostgresTransaction)=>{
