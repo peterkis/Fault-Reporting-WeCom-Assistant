@@ -3,6 +3,7 @@ import {decodeManualReportDraft} from '../../contracts/workbench-manual-report-b
 import {decodeManualSelfHandlingDraft,MANUAL_SELF_HANDLING_PURPOSE} from '../../contracts/workbench-manual-self-handling-browser-contracts.mjs';
 import {DraftError,listManualDrafts,manualDraftOccupied,openDraft,savedAt,type DraftScope} from '../drafts/encrypted-drafts';
 import {manualSelfHandlingApi} from './self-handling-client';
+import {decodeSavedDraft,authorizeDraftReporter} from './saved-reporter';
 
 export interface DraftPreview {
   scope:DraftScope;
@@ -12,6 +13,7 @@ export interface DraftPreview {
   name:string;
   department:string;
   summary:string;
+  sex:'MALE'|'FEMALE'|null;
   occupied:boolean;
 }
 
@@ -50,7 +52,7 @@ export async function readDraftPreviews(owner:string,id:string,self:boolean,sign
     if(handled&&!fresh.ticket_self_handling_enabled)continue;
     const {handle,text}=await openDraft(scope,{preserveOnCorrupt:true});
     if(!text||!handle.record||handle.operation)continue;
-    const copy=handled?decodeManualSelfHandlingDraft(text):decodeManualReportDraft(text);
+    const copy=handled?decodeSavedDraft(text,decodeManualSelfHandlingDraft):decodeSavedDraft(text,decodeManualReportDraft);
     if(copy.pending)continue;
     if('team' in copy){
       try{
@@ -62,11 +64,14 @@ export async function readDraftPreviews(owner:string,id:string,self:boolean,sign
       }
     }
     current();
-    const {name,department,description,contact}=copy.value;
-    const restricted='selectionIntent' in copy&&copy.selectionIntent&&!fresh.reporter_candidates_enabled;
+    const authorized=await authorizeDraftReporter(copy.value,copy.reporter,fresh.csrf_token,signal);
+    current();
+    const {name,department,description,contact}=authorized.input;
+    const restricted=!authorized.reporter&&'selectionIntent' in copy&&copy.selectionIntent&&!fresh.reporter_candidates_enabled;
     rows.push({
       scope,revision:handle.record.revision,expiresAt:handle.record.expiresAt,modified:savedAt(handle.record),
       name:restricted?'需重新选择':previewText(name,contact)||'未填姓名',
+      sex:authorized.reporter?.verified?.sex??null,
       department:restricted?'':previewText(department,contact),
       summary:previewText(description,contact)||'尚未填写故障描述',
       occupied:(id!==scope.id||self!==handled)&&await manualDraftOccupied(scope),

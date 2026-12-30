@@ -14,6 +14,11 @@ export interface ReporterSelectionState {
   departmentEdited:boolean;
   // A fallback keeps usable fields while editing the same person only.
   carriedFromSelection?:boolean;
+  // Hand entry can retain values originating from the same selected person.
+  // Retain their access reference separately, never as a submitted identity.
+  carriedProof?:NonNullable<ReporterSelectionState['verified']>;
+  returnTeam?:string;
+  recovered?:boolean;
   status:'idle'|'reading'|'verified'|'failed'|'unbound';
 }
 const empty=():ReporterSelectionState=>({manual:false,pick:null,verified:null,contactEdited:false,departmentEdited:false,status:'idle'});
@@ -55,6 +60,7 @@ export function useReporterSelection({principal,value,setValue,initial,enabled,o
     focus.current=false;
   }
   function update(next:ReporterSelectionState){
+    if(latest.current.returnTeam&&next.returnTeam===undefined)next={...next,returnTeam:latest.current.returnTeam};
     latest.current=next;
     setState(next);
   }
@@ -65,7 +71,7 @@ export function useReporterSelection({principal,value,setValue,initial,enabled,o
   // Transfer only between the two mounted modes of the very same slot.
   // A different draft, an unknown command or edited input gets no inherited identity.
   const transfer=useRef(initial?{initial,value}:null);
-  function reset(){transfer.current=null;restore(empty());}
+  function reset(){transfer.current=null;latest.current=empty();restore(latest.current);}
   function restoreTransfer(input:ManualReportInput,pendingCommand:boolean){
     const copy=transfer.current;
     transfer.current=null;
@@ -94,7 +100,9 @@ export function useReporterSelection({principal,value,setValue,initial,enabled,o
   }
   function changeMode(){
     const previous=latest.current;
-    restore({...empty(),manual:!previous.manual,contactEdited:Boolean(value.contact),departmentEdited:Boolean(value.department),
+    const proof=previous.verified??previous.carriedProof;
+    restore({...empty(),manual:!previous.manual,contactEdited:proof?previous.contactEdited:Boolean(value.contact),departmentEdited:proof?previous.departmentEdited:Boolean(value.department),
+      ...(proof?{carriedProof:proof}:{}),...(previous.returnTeam?{returnTeam:previous.returnTeam}:{}),
       carriedFromSelection:!!previous.pick||!!previous.carriedFromSelection});
     onIntent?.(false);
     focusName();

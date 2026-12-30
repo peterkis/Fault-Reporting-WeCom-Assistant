@@ -1,4 +1,5 @@
 import {ManualReportReceipt,type ContinueReport} from './ManualReportReceipt';
+import {withSavedReporter} from './saved-reporter';
 import {ReporterSelectionNotice} from './ReporterSelectionNotice';
 import {useReporterSelection,type ReporterSelectionState} from './use-reporter-selection';
 import {manualReportCapabilitiesKey} from './use-manual-report-draft';
@@ -33,8 +34,9 @@ import {Kbd} from '../../design/components/Kbd/Kbd';
 import {useManualReportValidation} from './ManualReportValidation';
 import {ManualReportFields} from './ManualReportFields';
 type State='idle'|'review'|'review-legacy'|'submitting'|'checking'|'unknown'|'succeeded'|'denied';
-export function ManualSelfHandlingForm({principal,retryEditor,draftId,initialValue,initialReporter,onNext,onOrdinary,onBlockedChange}:{onNext:ContinueReport;principal:Principal;retryEditor:()=>void;draftId:string;initialValue:ManualReportInput;initialReporter:ReporterSelectionState|undefined;onOrdinary:(value:ManualReportInput,reporter:ReporterSelectionState)=>void;onBlockedChange:(blocked:boolean)=>void}){
+export function ManualSelfHandlingForm({principal,retryEditor,draftId,initialValue,initialReporter,onNext,onOrdinary,onBlockedChange}:{onNext:ContinueReport;principal:Principal;retryEditor:()=>void;draftId:string;initialValue:ManualReportInput;initialReporter:ReporterSelectionState|undefined;onOrdinary:(value:ManualReportInput,reporter:ReporterSelectionState|undefined)=>void;onBlockedChange:(blocked:boolean)=>void}){
   const client=useQueryClient(),[value,setValue]=useState(initialValue),[team,setTeam]=useState(''),[contextTeam,setContextTeam]=useState(''),[pending,setPending]=useState<ManualReportSelfHandlingCommand|null>(null),[state,setState]=useState<State>('idle'),[message,setMessage,messageRevision]=useFeedbackState(''),[result,setResult]=useState<ManualReportSelfHandlingResult|null>(null);
+  const [teamChanged,setTeamChanged]=useState(false);
   const validation=useManualReportValidation(value,true,team);
   const request=useRef<AbortController|null>(null),epoch=useRef(0),mounted=useRef(true),allowed=principal.manual_reports_enabled&&principal.ticket_self_handling_enabled;
   const context=useQuery({queryKey:[...manualSelfHandlingContextKey(principal.principal_id),contextTeam],queryFn:({signal})=>manualSelfHandlingApi.context(signal,contextTeam||undefined),enabled:allowed});
@@ -45,7 +47,7 @@ export function ManualSelfHandlingForm({principal,retryEditor,draftId,initialVal
   const directoryReady=suggestionsEnabled&&capabilities.data?.reporter_directory_admission_enabled===true;
   const selectionRequired=reporter.needsSelection||Boolean(reporter.state.verified&&!directoryReady);
   const committed=validation.committed,[moving,setMoving]=useState(false);
-  const draft=useManualSelfHandlingDraft({principal,draftId,value:committed.value,team,pending,onRestore:copy=>{reporter.restoreTransfer(copy.value,Boolean(copy.pending));setValue(copy.value);setTeam(copy.team);setContextTeam(copy.team);setPending(copy.pending);if(copy.pending){setState('unknown');setMessage('结果未知：原输入、处理组和操作标识已恢复，请只读核对。');}},onOperation:()=>{setState('unknown');setMessage('原操作仍未知，敏感内容不可恢复；只能只读核对。');},onSensitiveClear:settled=>{committed.reset();if(!settled){epoch.current++;request.current?.abort();request.current=null;}reporter.reset();setValue(emptyManualReportInput());setTeam('');setContextTeam('');setPending(null);setResult(null);setState('idle');setMessage('');}});
+  const draft=useManualSelfHandlingDraft({principal,draftId,value:committed.value,reporter:reporter.state,team,pending,onRestore:copy=>{if(copy.reporter)reporter.restore(copy.reporter);else reporter.restoreTransfer(copy.value,Boolean(copy.pending));setTeamChanged(copy.teamChanged===true);setValue(copy.value);setTeam(copy.team);setContextTeam(copy.team);setPending(copy.pending);if(copy.pending){setState('unknown');setMessage('结果未知：原输入、处理组和操作标识已恢复，请只读核对。');}},onOperation:()=>{setState('unknown');setMessage('原操作仍未知，敏感内容不可恢复；只能只读核对。');},onSensitiveClear:settled=>{setTeamChanged(false);committed.reset();if(!settled){epoch.current++;request.current?.abort();request.current=null;}reporter.reset();setValue(emptyManualReportInput());setTeam('');setContextTeam('');setPending(null);setResult(null);setState('idle');setMessage('');}});
   const {uncleared,release}=useManualFailureRelease(draft);
   const reviewRequired=state==='review'||state==='review-legacy';
   const busy=state==='submitting'||state==='checking',unresolved=Boolean(pending||draft.operationId)||state==='unknown',blocked=(busy||unresolved)&&(uncleared||!(draft.safeToLeave||(!pending&&draft.operationId&&draft.status==='saved')));
@@ -125,8 +127,8 @@ export function ManualSelfHandlingForm({principal,retryEditor,draftId,initialVal
     try{
       const target=await draft.flushForSwitch();
       if(!mounted.current)return;
-      if(target?.record)await moveManualDraft(target,{...target.scope,purpose:'manual-report'},encodeManualReportDraft(value,null,Boolean(reporter.state.pick)));
-      if(mounted.current)onOrdinary(value,reporter.state);
+      if(target?.record)await moveManualDraft(target,{...target.scope,purpose:'manual-report'},withSavedReporter(encodeManualReportDraft(value,null,Boolean(reporter.state.pick)),{...reporter.state,returnTeam:team},false));
+      if(mounted.current)onOrdinary(target?.record?emptyManualReportInput():value,target?.record?undefined:reporter.state);
     }catch{setMoving(false);setMessage('草稿切换未完成，请保留当前输入。');}
   }
   return <section className="workspace ds-page manual-report-page" {...validation.sectionProps}><PageHeader title="新报修" icon={<ClipboardPlus/>} description="电话或现场代录，受理后由本人立即处理。" actions={<>{draft.enabled&&context.data?.can_take_and_start&&!context.isError?<ManualReportOperations
@@ -144,8 +146,9 @@ export function ManualSelfHandlingForm({principal,retryEditor,draftId,initialVal
       </div>:null}
       {suggestionsEnabled?<ReporterSelectionNotice reporter={reporter} admissionReady={directoryReady} disabled={disabled}/>:
         <p className="manual-report-audience">报修人身份未核实，需人工联系；本次不会自动通知。</p>}
+      {teamChanged?<div role="status" data-original-team-unavailable>原处理组已不可用，请重新选择本人处理组。</div>:null}
       {context.isPending&&allowed?<DetailLoading inline label="正在加载本人处理组…"/>:null}{!allowed?<p role="alert">本人立即处理当前尚未开放。</p>:context.isError?<><p role="alert">{errorMessage(context.error)}；{draft.safeToLeave?'草稿已保存在这台电脑，可重新打开页面后再试。':'当前输入可能还没保存，请先保留此页面，点击「重新读取」再试。'}</p><HButton type="button" data-action="refresh-self-handling-context" isDisabled={busy} onClick={()=>{void context.refetch();}} tone="secondary">重新读取</HButton></>:null}{!draft.operationId||pending?<ManualReportFields lookup={reporter.lookup} value={value} change={change} validation={validation} disabled={disabled} draftStatus={draft.status}
-        team={<WorkbenchSelect data-manual-team="true" label="本人处理组" aria-label="本人处理组" {...(validation.error('team')?{isInvalid:true,'aria-describedby':'manual-error-team'}:{})} isRequired value={team} onChange={e=>setTeam(e)} isDisabled={(disabled)}><ListBox.Item id="" textValue={"请选择本人当前处理组"}>请选择本人当前处理组<ListBox.ItemIndicator/></ListBox.Item>{context.data?.resolver_teams.map(t=><ListBox.Item key={t.id} id={t.id} textValue={String(t.name)}>{t.name}<ListBox.ItemIndicator/></ListBox.Item>)}</WorkbenchSelect>}/>:<p>原操作仍未知，敏感内容已清理；只能只读核对。</p>}
+        team={<WorkbenchSelect data-manual-team="true" label="本人处理组" aria-label="本人处理组" {...(validation.error('team')?{isInvalid:true,'aria-describedby':'manual-error-team'}:{})} isRequired value={team} onChange={e=>{setTeamChanged(false);setTeam(e);}} isDisabled={(disabled)}><ListBox.Item id="" textValue={"请选择本人当前处理组"}>请选择本人当前处理组<ListBox.ItemIndicator/></ListBox.Item>{context.data?.resolver_teams.map(t=><ListBox.Item key={t.id} id={t.id} textValue={String(t.name)}>{t.name}<ListBox.ItemIndicator/></ListBox.Item>)}</WorkbenchSelect>}/>:<p>原操作仍未知，敏感内容已清理；只能只读核对。</p>}
       <FormActions className="manual-report-controls">
         {draft.enabled?<div className="manual-report-save-status"><DraftStatus data-manual-report-draft-status inlineText>{uncleared?'原操作未能清理，请先核对结果。':draft.message}</DraftStatus></div>:null}
         {unresolved?<HButton type="button" data-action="check-manual-report-receipt" isDisabled={draft.readOnly||busy} onClick={()=>{void check();}} tone="secondary">核对结果</HButton>:null}

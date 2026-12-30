@@ -47,6 +47,7 @@ export interface AuthorizedDraftOptions<T,C> {
   scope:DraftScope;enabled:boolean;writeEnabled?:boolean;refreshBlankAfterPurposeRemoval?:boolean;revalidateRetained?:boolean;value:T;pending:C|null;emptyValue:T;
   hasInput:(value:T)=>boolean;serialise:(value:AuthorizedDraftValue<T,C>)=>string;
   decode:(text:string)=>AuthorizedDraftValue<T,C>;commandId:(command:C)=>string;
+  beforeRestore?:(value:AuthorizedDraftValue<T,C>,signal:AbortSignal)=>Promise<AuthorizedDraftValue<T,C>>;
   authorize:(signal:AbortSignal,copy?:AuthorizedDraftValue<T,C>)=>Promise<boolean>;onAuthorityFailure:(error:unknown)=>void;
   onRestore:(value:AuthorizedDraftValue<T,C>,retained?:boolean,owned?:DraftHandle)=>void;onOperation:(id:string,preserveInput?:boolean)=>void;onOperationCleared?:(conflict?:boolean)=>void;onSensitiveClear:()=>void;
 }
@@ -185,7 +186,16 @@ export function useAuthorizedDraft<T,C>(options:AuthorizedDraftOptions<T,C>){
       if(controller.signal.aborted||generation.current!==token)return;
       const copy=await openForEditor(scope,{restore:allowed});
       if(controller.signal.aborted||generation.current!==token)return;
-      const value=copy.text===null?null:protocol.current.decode(copy.text);
+      const decoded=copy.text===null?null:protocol.current.decode(copy.text);
+      const value=decoded&&!decoded.pending&&protocol.current.beforeRestore
+        ?await protocol.current.beforeRestore(decoded,controller.signal):decoded;
+      if(controller.signal.aborted||generation.current!==token)return;
+      if(decoded!==null&&protocol.current.beforeRestore&&copy.handle.record){
+        const latestCopy=await openDraft(scope,{restore:false});
+        if(controller.signal.aborted||generation.current!==token)return;
+        if(latestCopy.handle.record?.revision!==copy.handle.record.revision||
+          latestCopy.handle.operation?.commandId!==copy.handle.operation?.commandId)throw new DraftError('DRAFT_CHANGED');
+      }
       handle.current=copy.handle;
       // An action that is simply not offered, with nothing stored and nothing typed, stays silent. Purging the empty slot would
       // broadcast an 'expired' invalidation that this hook's own subscriber reads as a real expiry of the user's draft.

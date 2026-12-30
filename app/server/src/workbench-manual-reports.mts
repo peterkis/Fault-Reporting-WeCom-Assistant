@@ -491,6 +491,25 @@ export function createWorkbenchManualReports({pool,query,reporterSuggestions,ena
         const reply=result.ok===true&&result.replayed?storedResult(Object.fromEntries(Object.entries(result).filter(([key])=>key!=='replayed')),command.client_command_id):result;
         json(response,reply.ok===false?manualReportFailureStatus(reply.error.code):reply.replayed?200:202,reply);return true;
       }
+      if(url.pathname===workbenchReadPosts.reporterDraftAccess){
+        if(request.method!=='POST')failP2016('NOT_FOUND',404);
+        if(!enabled||!selection||!draftRecoveryEnabled)failP2016('DISABLED',503);
+        if(url.search)failP2016();
+        validateWorkbenchReadRequest(request,authContext);
+        const input=parseReporterChoice(await readJson(request));
+        if(!('selection_ref' in input))failP2016();
+        const actor=uuidP2016(authContext.principal_id);
+        // No provider calls, member refresh or issuance of a new admission proof.
+        const result=await transactionP2016(pool,async tx=>{
+          await tx.query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED, READ ONLY');
+          await tx.query("SET LOCAL statement_timeout='2000ms'");
+          await currentCreationAuthority(authContext,tx);
+          const access=await selection.authorizeSaved(tx,actor,input,start=>persistedSession(authContext,actor,start));
+          return {phone_allowed:access.phone_allowed,sex_allowed:access.sex_allowed};
+        });
+        if(!response.destroyed)json(response,200,result);
+        return true;
+      }
       if(url.pathname===workbenchReadPosts.reporterSelection){
         if(request.method!=='POST')failP2016('NOT_FOUND',404);
         if(!enabled||!selection)failP2016('DISABLED',503);

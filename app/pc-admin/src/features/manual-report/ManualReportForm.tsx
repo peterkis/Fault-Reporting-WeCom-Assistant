@@ -1,4 +1,5 @@
 import {ManualReportReceipt,type ContinueReport} from './ManualReportReceipt';
+import {withSavedReporter} from './saved-reporter';
 import {ReporterSelectionNotice} from './ReporterSelectionNotice';
 import {useReporterSelection,type ReporterSelectionState} from './use-reporter-selection';
 import {ManualEditorNotice} from './ManualEditorNotice';
@@ -62,13 +63,13 @@ export function ManualReportForm({principal,onBlockedChange}:{principal:Principa
     setSeed({id,self:false,value:{...emptyManualReportInput(),source}});
     change({id,self:false});
   };
-  const mode=(self:boolean,value:ManualReportInput,reporter:ReporterSelectionState)=>{
-    setSeed({id:slot.id,self,value,reporter});change({id:slot.id,self});
+  const mode=(self:boolean,value:ManualReportInput,reporter:ReporterSelectionState|undefined)=>{
+    setSeed(reporter?{id:slot.id,self,value,reporter}:null);change({id:slot.id,self});
   };
   return slot.self?<ManualSelfHandlingForm key={slot.id+':'+attempt} retryEditor={retryEditor} onNext={next} draftId={slot.id} principal={principal} initialValue={initial} initialReporter={transfer?.reporter} onOrdinary={(value,reporter)=>mode(false,value,reporter)} onBlockedChange={onBlockedChange}/>
     :<OrdinaryManualReportForm key={slot.id+':'+attempt} retryEditor={retryEditor} onNext={next} draftId={slot.id} principal={principal} initialValue={initial} initialReporter={transfer?.reporter} onSelf={(value,reporter)=>mode(true,value,reporter)} onBlockedChange={onBlockedChange}/>;
 }
-function OrdinaryManualReportForm({principal,retryEditor,draftId,initialValue,initialReporter,onNext,onSelf,onBlockedChange}:{onNext:ContinueReport;principal:Principal;retryEditor:()=>void;draftId:string;initialValue:ManualReportInput;initialReporter:ReporterSelectionState|undefined;onSelf:(value:ManualReportInput,reporter:ReporterSelectionState)=>void;onBlockedChange:(value:boolean)=>void}){
+function OrdinaryManualReportForm({principal,retryEditor,draftId,initialValue,initialReporter,onNext,onSelf,onBlockedChange}:{onNext:ContinueReport;principal:Principal;retryEditor:()=>void;draftId:string;initialValue:ManualReportInput;initialReporter:ReporterSelectionState|undefined;onSelf:(value:ManualReportInput,reporter:ReporterSelectionState|undefined)=>void;onBlockedChange:(value:boolean)=>void}){
   const client=useQueryClient(),request=useRef<AbortController|null>(null),mounted=useRef(true),generation=useRef(0);
   const [value,setValue]=useState<ManualReportInput>(initialValue),[pending,setPending]=useState<ManualReportAdmissionCommand|null>(null),[state,setState]=useState<State>('idle'),[message,setMessage,messageRevision]=useFeedbackState(''),[result,setResult]=useState<ManualReportAdmissionResult|null>(null);
   const [selected,setSelected]=useState<WorkbenchReporterCandidate|null>(null),[manual,setManual]=useState(false),[selectionIntent,setSelectionIntent]=useState(Boolean(initialReporter?.pick)),[page,setPage]=useState<WorkbenchReporterCandidates|null>(null),[searchMessage,setSearchMessage]=useState(''),[searching,setSearching]=useState(false);
@@ -79,7 +80,7 @@ function OrdinaryManualReportForm({principal,retryEditor,draftId,initialValue,in
   const reporter=useReporterSelection({principal,value,setValue,enabled:context.data?suggestionsEnabled:undefined,initial:initialReporter,
     onIntent:setSelectionIntent,onUnauthorized:error=>deny(error)});
   const committed=validation.committed,[moving,setMoving]=useState(false);
-  const draft=useManualReportDraft({principal,draftId,value:committed.value,pending,selectionIntent,onRestore:restored=>{setValue(restored.value);setSelectionIntent(restored.selectionIntent===true);setSelected(null);reporter.restoreTransfer(restored.value,Boolean(restored.pending));setPending(restored.pending);if(restored.pending){setState('unknown');setMessage('结果未知：原报修内容和操作标识已恢复，只能只读核对。');}},
+  const draft=useManualReportDraft({principal,draftId,value:committed.value,reporter:reporter.state,pending,selectionIntent,onRestore:restored=>{setValue(restored.value);setSelectionIntent(restored.selectionIntent===true);setSelected(null);if(restored.reporter)reporter.restore(restored.reporter);else reporter.restoreTransfer(restored.value,Boolean(restored.pending));setPending(restored.pending);if(restored.pending){setState('unknown');setMessage('结果未知：原报修内容和操作标识已恢复，只能只读核对。');}},
     onOperation:()=>{setState('unknown');setMessage('结果未知：敏感内容不可恢复，只能只读核对原操作。');},
     onSensitiveClear:()=>{committed.reset();generation.current++;request.current?.abort();request.current=null;setValue(emptyManualReportInput());setSelected(null);reporter.reset();setSelectionIntent(false);setPage(null);candidateRequest.current?.abort();setPending(null);setState('idle');setMessage('');setResult(null);}});
   const {uncleared,release}=useManualFailureRelease(draft);
@@ -183,12 +184,12 @@ function OrdinaryManualReportForm({principal,retryEditor,draftId,initialValue,in
     try{
       const target=await draft.flushForSwitch();
       if(!mounted.current)return;
-      if(target?.record)await moveManualDraft(target,{...target.scope,purpose:MANUAL_SELF_HANDLING_PURPOSE},encodeManualSelfHandlingDraft({value,team:'',pending:null}));
-      if(mounted.current)onSelf(value,reporter.state);
+      if(target?.record)await moveManualDraft(target,{...target.scope,purpose:MANUAL_SELF_HANDLING_PURPOSE},withSavedReporter(encodeManualSelfHandlingDraft({value,team:reporter.state.returnTeam??'',pending:null}),reporter.state,false));
+      if(mounted.current)onSelf(target?.record?emptyManualReportInput():value,target?.record?undefined:reporter.state);
     }catch{setMoving(false);setMessage('草稿切换未完成，请保留当前输入。');}
   }
   const change=(next:ManualReportInput)=>{if(unresolved||busy)return;try{decodeManualReportInput(next);}catch{setState('denied');setMessage('这次修改包含控制字符或超过字段上限，原输入已保留。');return;}reporter.edit(next);setResult(null);setMessage('');setState('idle');};
-  const controlsDisabled=draft.readOnly||moving||busy||unresolved||context.isError||!context.data?.can_create;
+  const controlsDisabled=draft.status==='loading'||draft.readOnly||moving||busy||unresolved||context.isError||!context.data?.can_create;
   const candidatesEnabled=!suggestionsEnabled&&principal.reporter_candidates_enabled===true&&!manual;
   const changeMode=()=>{
     candidateRequest.current?.abort();setSelectionIntent(false);setSelected(null);reporter.reset();

@@ -10,6 +10,7 @@ import {hasReceiptHint,registerManualCheck,subscribeReceiptHints} from './manual
 import type {ManualEditorState} from '../drafts/use-manual-editor';
 import {readDraftPreviews,type DraftPreview} from './manual-draft-preview';
 import './manual-draft-menu.css';
+import {GenderIcon} from '../../design/components/GenderIcon/GenderIcon';
 
 interface Props {
   principal:string;
@@ -214,7 +215,7 @@ export function ManualReportOperations(props:Props){
           const Icon=row.scope.purpose===MANUAL_SELF_HANDLING_PURPOSE?UserCheck:ClipboardList;
           return <div className="manual-draft-row" data-current={own} key={row.revision}>
             <Button type="button" tone="ghost" data-action="open-manual-draft" isDisabled={disabled} onPress={()=>{if(own){close();anchor.current?.focus();}else void move(row);}}>
-              <span className="manual-draft-line"><Icon aria-hidden="true"/><strong title={row.name}>{row.name}</strong><span title={row.department}>{row.department}</span>
+              <span className="manual-draft-line"><Icon aria-hidden="true"/><strong title={row.name}>{row.name}</strong><GenderIcon gender={row.sex}/><span title={row.department}>{row.department}</span>
                 {own?<em>当前</em>:null}{locked?<em>只读</em>:null}</span>
               <span className="manual-draft-line"><span title={row.summary}>{row.summary}</span><time>{relativeTime(row.modified)}</time></span>
             </Button>

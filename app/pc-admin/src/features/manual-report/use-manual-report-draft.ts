@@ -1,3 +1,5 @@
+import type {ReporterSelectionState} from './use-reporter-selection';
+import {authorizeDraftReporter,decodeSavedDraft,withSavedReporter} from './saved-reporter';
 import {useEffect,useRef,useMemo} from 'react';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {api,ApiError} from '../../api/client';
@@ -28,11 +30,13 @@ export function useManualReportAuthority(principal:Principal|undefined){
     else if([403,404].includes(context.error.status))void clearManualReportAuthority(client,principal.principal_id,context.error);
   },[client,principal?.principal_id,context.error]);
 }
-export function useManualReportDraft({principal,draftId,value,pending,selectionIntent,onRestore,onOperation,onSensitiveClear}:{principal:Principal;draftId:string;value:ManualReportInput;pending:ManualReportAdmissionCommand|null;selectionIntent:boolean;onRestore:(restored:{value:ManualReportInput;pending:ManualReportAdmissionCommand|null;selectionIntent?:true})=>void;onOperation:(id:string)=>void;onSensitiveClear:()=>void}){
+export function useManualReportDraft({principal,draftId,value,reporter,pending,selectionIntent,onRestore,onOperation,onSensitiveClear}:{principal:Principal;draftId:string;reporter:ReporterSelectionState;value:ManualReportInput;pending:ManualReportAdmissionCommand|null;selectionIntent:boolean;onRestore:(restored:{value:ManualReportInput;pending:ManualReportAdmissionCommand|null;selectionIntent?:true;reporter?:ReporterSelectionState})=>void;onOperation:(id:string)=>void;onSensitiveClear:()=>void}){
   const client=useQueryClient(),stage=useRef<'session'|'create'>('session');
-  const input=useMemo(()=>({input:value,selectionIntent}),[value,selectionIntent]);
-  return useAuthorizedDraft<{input:ManualReportInput;selectionIntent:boolean},ManualReportAdmissionCommand>({scope:{principal:principal.principal_id,kind:'intake',id:draftId,purpose:'manual-report'},enabled:principal.manual_report_draft_recovery_enabled,removeWhenBlank:true,saveOnUnmount:()=>leftManualReport(draftId),
-    value:input,pending,emptyValue:{input:emptyManualReportInput(),selectionIntent:false},hasInput:v=>v.selectionIntent||hasManualReportInput(v.input),serialise:v=>encodeManualReportDraft(v.value.input,v.pending,v.value.selectionIntent),decode:text=>{try{const restored=decodeManualReportDraft(text);return {value:{input:restored.value,selectionIntent:restored.selectionIntent===true},pending:restored.pending};}catch{throw new DraftError('DRAFT_CORRUPT');}},commandId:command=>command.client_command_id,
+  const input=useMemo(()=>({input:value,selectionIntent,reporter}),[value,selectionIntent,reporter]);
+  return useAuthorizedDraft<{input:ManualReportInput;selectionIntent:boolean;reporter?:ReporterSelectionState|undefined},ManualReportAdmissionCommand>({scope:{principal:principal.principal_id,kind:'intake',id:draftId,purpose:'manual-report'},enabled:principal.manual_report_draft_recovery_enabled,removeWhenBlank:true,saveOnUnmount:()=>leftManualReport(draftId),
+    value:input,pending,emptyValue:{input:emptyManualReportInput(),selectionIntent:false},hasInput:v=>v.selectionIntent||Boolean(v.reporter?.returnTeam)||hasManualReportInput(v.input),serialise:v=>withSavedReporter(encodeManualReportDraft(v.value.input,v.pending,v.value.selectionIntent),v.value.reporter,Boolean(v.pending)),
+    beforeRestore:async(copy,signal)=>({value:{...copy.value,...await authorizeDraftReporter(copy.value.input,copy.value.reporter,principal.csrf_token,signal)},pending:null}),
+    decode:text=>{try{const restored=decodeSavedDraft(text,decodeManualReportDraft);return {value:{input:restored.value,selectionIntent:restored.selectionIntent===true,reporter:restored.reporter},pending:restored.pending};}catch{throw new DraftError('DRAFT_CORRUPT');}},commandId:command=>command.client_command_id,
     authorize:async signal=>{
       stage.current='session';const fresh=await api.bootstrap(signal);
       if(fresh.principal_id!==principal.principal_id)throw new DraftError('DRAFT_IDENTITY_CHANGED');
@@ -46,5 +50,5 @@ export function useManualReportDraft({principal,draftId,value,pending,selectionI
       if(error instanceof ApiError&&(error.status===401||error.status===403&&stage.current==='session'))void clearSessionAuthorization(client,principal.principal_id,error.status as 401|403,'revoked');
       else if(error instanceof ApiError&&[403,404].includes(error.status))void clearManualReportAuthority(client,principal.principal_id,error);
       else if(error instanceof DraftError&&error.message==='DRAFT_IDENTITY_CHANGED')void clearSessionAuthorization(client,principal.principal_id,undefined,'revoked','当前账号已变化，请重新读取授权；原输入已停止恢复。');
-    },onRestore:restored=>onRestore({value:restored.value.input,pending:restored.pending,...(restored.value.selectionIntent?{selectionIntent:true as const}:{})}),onOperation,onSensitiveClear});
+    },onRestore:restored=>onRestore({value:restored.value.input,pending:restored.pending,...(restored.value.reporter?{reporter:restored.value.reporter}:{}),...(restored.value.selectionIntent?{selectionIntent:true as const}:{})}),onOperation,onSensitiveClear});
 }

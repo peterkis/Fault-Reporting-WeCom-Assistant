@@ -10,7 +10,7 @@ import {withT43Fixture} from './helpers/t43-full-service-fixture.mjs';
 import {get} from './helpers/t43-service-actions.mjs';
 import {chooseReporter} from './helpers/t43-manual-directory.mjs';
 import {entryKey,entryConfig} from './helpers/p2-g2-yixiaoxiu-fixture.mjs';
-import {checkDirectoryAdmission} from './helpers/manual-directory-admission.mjs';
+import {checkDirectoryAdmission,withDirectoryAdmissionFixture} from './helpers/manual-directory-admission.mjs';
 import {hashP2016,P2016_ERROR_CODES,transactionP2016} from '../app/server/src/p2-016-domain-contracts.mjs';
 import {WORKBENCH_ERROR_CODES,WorkbenchError} from '../app/server/src/p2-006-workbench-query.mjs';
 import {reporterVerificationAuthority,parseReporterVerification} from '../app/server/src/workbench-reporter-verification.mjs';
@@ -68,6 +68,28 @@ const stableObservation={scope:targetScope,mapping_config_hash:mappingHash,verif
 const candidate={candidate_ref:'t18_synthetic_allowed_candidate_01',candidate_version:hashP2016({candidate_ref:'t18_synthetic_allowed_candidate_01',...stableObservation}),
   display_name:'合成成员甲',departments:['合成门诊'],profile_source:'THIRD_PARTY_STAFF_DIRECTORY',binding_verified:true,message_reachability:'REACHABLE'};
 test('MRD-11 verified directory admission keeps one owner, one intent and a private callback record',checkDirectoryAdmission);
+
+test('MRD-23 draft access checks the original relationship locally without reading either provider or admitting a report',async()=>{
+  await withDirectoryAdmissionFixture(async f=>{
+    const picked=await f.pick(),calls=f.controls.calls;
+    const {directory_version,person_ref,department_ref,relationship_ref,selection_ref}=picked;
+    const choice={directory_version,person_ref,department_ref,relationship_ref,selection_ref};
+    const check=(body:object)=>f.request('reporter-directory/draft-access',body);
+    const initial=await check(choice);
+    assert.equal(initial.status,200);
+    assert.deepEqual(initial.body,{phone_allowed:true,sex_allowed:true});
+    assert.equal((await check({...choice,phone:'110'})).status,400);
+    assert.equal((await check({...choice,selection_ref:'x'.repeat(43)})).status,409);
+    await f.publish('b','合成调岗点');
+    assert.deepEqual((await check(choice)).body,initial.body);
+    f.controls.rebound=true;await f.updateLinks();
+    assert.equal((await check(choice)).status,409);
+    await f.grant(false);
+    assert.equal((await check(choice)).status,403);
+    assert.equal(f.controls.calls,calls);
+    assert.equal((await f.pool.query("SELECT 1 FROM intake.service_intake WHERE source_provider='STAFF_MANUAL_REPORT'")).rowCount,0);
+  });
+});
 test('a real verified selection is rechecked by server authority and produces one durable manual admission with a stored minimal acknowledgement',async()=>{
   let authorizedPrincipalId:string|null=null,verifyCalls=0;
   const verificationStages:string[]=[];

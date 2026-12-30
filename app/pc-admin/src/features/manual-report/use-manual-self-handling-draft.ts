@@ -1,3 +1,5 @@
+import type {ReporterSelectionState} from './use-reporter-selection';
+import {authorizeDraftReporter,decodeSavedDraft,withSavedReporter} from './saved-reporter';
 import {useEffect,useRef,useState,useMemo} from 'react';
 import {useQueryClient} from '@tanstack/react-query';
 import {api,ApiError,captureWorkbenchRead} from '../../api/client';
@@ -13,7 +15,7 @@ import type {ManualReportSelfHandlingCommand,ManualSelfHandlingCopy} from '../..
 import {manualSelfHandlingApi} from './self-handling-client';
 import {leftManualReport} from './use-manual-report-draft';
 export const manualSelfHandlingContextKey=(principal:string)=>['manual-report-self-handling-context',principal] as const;
-export function useManualSelfHandlingDraft({principal,draftId,value,team,pending,onRestore,onOperation,onSensitiveClear}:{principal:Principal;draftId:string;value:ManualReportInput;team:string;pending:ManualReportSelfHandlingCommand|null;onRestore:(copy:ManualSelfHandlingCopy)=>void;onOperation:(id:string)=>void;onSensitiveClear:(settled?:boolean)=>void}){
+export function useManualSelfHandlingDraft({principal,draftId,value,reporter,team,pending,onRestore,onOperation,onSensitiveClear}:{principal:Principal;draftId:string;reporter:ReporterSelectionState;value:ManualReportInput;team:string;pending:ManualReportSelfHandlingCommand|null;onRestore:(copy:ManualSelfHandlingCopy&{reporter?:ReporterSelectionState;teamChanged?:boolean})=>void;onOperation:(id:string)=>void;onSensitiveClear:(settled?:boolean)=>void}){
   const client=useQueryClient(),scope={principal:principal.principal_id,kind:'intake' as const,id:draftId,purpose:MANUAL_SELF_HANDLING_PURPOSE};
   const [restoring,setRestoring]=useState(principal.manual_report_draft_recovery_enabled),[unavailable,setUnavailable]=useState(false),request=useRef<AbortController|null>(null),epoch=useRef(0),revoked=useRef(false),validating=useRef(false);
   const clearing=useRef<DraftInvalidation['reason']|null>(null);
@@ -24,12 +26,24 @@ export function useManualSelfHandlingDraft({principal,draftId,value,team,pending
   useEffect(()=>{if(hasManualReportInput(value)||team)revoked.current=false;},[value,team]);
   const revoke=async()=>{if(revoked.current)return;revoked.current=true;epoch.current++;request.current?.abort();request.current=null;validating.current=false;setRestoring(false);onSensitiveClear();
     try{await purgeDrafts({...scope,reason:'revoked'},{preserveOperations:true});}catch(error){revoked.current=false;setUnavailable(true);throw error;}};
-  const input=useMemo(()=>({input:value,team}),[value,team]);
-  const draft=useAuthorizedDraft<{input:ManualReportInput;team:string},ManualReportSelfHandlingCommand>({
+  const input=useMemo(()=>({input:value,team,reporter}),[value,team,reporter]);
+  const draft=useAuthorizedDraft<{input:ManualReportInput;team:string;reporter?:ReporterSelectionState|undefined;teamChanged?:boolean},ManualReportSelfHandlingCommand>({
     scope,enabled:principal.manual_report_draft_recovery_enabled&&principal.manual_reports_enabled&&principal.ticket_self_handling_enabled,removeWhenBlank:true,saveOnUnmount:()=>leftManualReport(draftId),
     value:input,pending,emptyValue:{input:emptyManualReportInput(),team:''},hasInput:copy=>hasManualReportInput(copy.input)||Boolean(copy.team),
-    serialise:copy=>encodeManualSelfHandlingDraft({value:copy.value.input,team:copy.value.team,pending:copy.pending}),
-    decode:text=>{try{const copy=decodeManualSelfHandlingDraft(text);return {value:{input:copy.value,team:copy.team},pending:copy.pending};}catch{throw new DraftError('DRAFT_CORRUPT');}},commandId:command=>command.client_command_id,
+    serialise:copy=>withSavedReporter(encodeManualSelfHandlingDraft({value:copy.value.input,team:copy.value.team,pending:copy.pending}),copy.value.reporter,Boolean(copy.pending)),
+    beforeRestore:async(copy,signal)=>{
+      const current=captureWorkbenchRead(signal);
+      const context=await manualSelfHandlingApi.context(signal,copy.value.team||undefined).catch(error=>{
+        if(copy.value.team&&error instanceof ApiError&&error.status===403)return manualSelfHandlingApi.context(signal);
+        throw error;
+      });current();
+      if(!context.draft_recovery_enabled)throw new DraftError('DRAFT_DISABLED');
+      const teamChanged=!!copy.value.team&&!context.resolver_teams.some(t=>t.id===copy.value.team);
+      const verified=await authorizeDraftReporter(copy.value.input,copy.value.reporter,principal.csrf_token,signal);current();
+      if(teamChanged&&verified.reporter)delete verified.reporter.returnTeam;
+      return {value:{...verified,team:teamChanged?'':copy.value.team,teamChanged},pending:null};
+    },
+    decode:text=>{try{const copy=decodeSavedDraft(text,decodeManualSelfHandlingDraft);return {value:{input:copy.value,team:copy.team,reporter:copy.reporter},pending:copy.pending};}catch{throw new DraftError('DRAFT_CORRUPT');}},commandId:command=>command.client_command_id,
     authorize:async(signal,copy)=>{
       const fresh=await api.bootstrap(signal);
       if(fresh.principal_id!==principal.principal_id)throw new DraftError('DRAFT_IDENTITY_CHANGED');
@@ -47,6 +61,11 @@ export function useManualSelfHandlingDraft({principal,draftId,value,team,pending
       else if(error instanceof ApiError&&[403,404].includes(error.status)||error instanceof DraftError&&error.message==='DRAFT_ACTION_REVOKED')void revoke().catch(()=>{});
       else{setUnavailable(true);setRestoring(false);}
     },onRestore:copy=>{
+      if(!copy.pending&&copy.value.teamChanged!==undefined){
+        onRestore({value:copy.value.input,team:copy.value.team,pending:null,teamChanged:copy.value.teamChanged,
+          ...(copy.value.reporter?{reporter:copy.value.reporter}:{})});
+        validating.current=false;setRestoring(false);setUnavailable(false);return;
+      }
       const controller=new AbortController(),token=++epoch.current,current=captureWorkbenchRead(controller.signal);request.current?.abort();request.current=controller;validating.current=true;setRestoring(true);
       void(async()=>{
         const context=await manualSelfHandlingApi.context(controller.signal,copy.value.team||undefined);current();

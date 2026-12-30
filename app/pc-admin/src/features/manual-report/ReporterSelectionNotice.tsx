@@ -15,11 +15,13 @@ export function ReporterSelectionNotice({reporter,disabled,restored,admissionRea
     :status==='reading'?'正在核实企微身份…'
     :problem?'身份未核实，请重新选择或改为手填。'
     :verified&&admissionReady===false?'当前不能关联受理，请改为手填或稍后重试。'
+    :verified&&reporter.state.recovered?'保存前会重新核实身份和资料。'
     :verified?verified.message_reachability!=='REACHABLE'?'已核实企微身份，消息暂不可达，请人工联系。'
       :verified.phone_status==='AVAILABLE'?'已核实企微身份。':'已核实企微身份，请填写本次联系电话。'
     :restored?'先前选择需要重新核实，请重选或改为手填。'
     :'输入姓名、拼音或首字母，按科室选择报修人。';
   return <div className="manual-report-audience">
+    {verified?<time data-reporter-verification-time title={'核实时间 '+verified.verified_at}>上次核实 {verified.verified_at.slice(5,16)}</time>:null}
     <p role="status" data-picked-reporter={pick?'true':undefined} data-reporter-state={manual?'manual':status}>
       {pick?<><span className="manual-picked-name">{pick.name}<GenderIcon gender={verified?verified.sex:problem?null:pick.sex}/></span> · {pick.department}　</>:null}{hint}
     </p>

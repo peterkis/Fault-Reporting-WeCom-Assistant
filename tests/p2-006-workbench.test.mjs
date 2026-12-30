@@ -409,6 +409,8 @@ test('concrete staff HTTP reads recheck the very Cookie revoked at the query por
     ['POST','/api/workbench/activity/batch-view','batchView',{schema_version:1,targets:[{kind:'ticket',id:sessionId}]}],
     ['POST','/api/workbench/people/profile','lookup',{display_name:'Synthetic'}],
     ['POST','/api/workbench/reporter-directory/suggestions','suggestions',{q:'张'}],
+    ['POST','/api/workbench/reporter-directory/draft-access','draftAccess',{directory_version:'A'.repeat(43),department_ref:'B'.repeat(43),
+      person_ref:'C'.repeat(43),relationship_ref:'D'.repeat(43),selection_ref:'E'.repeat(43)}],
     ['POST','/api/workbench/reporter-directory/selection','selection',{directory_version:'A'.repeat(43),department_ref:'B'.repeat(43),
       person_ref:'C'.repeat(43),relationship_ref:'D'.repeat(43)}],
   ];
@@ -428,7 +430,7 @@ test('concrete staff HTTP reads recheck the very Cookie revoked at the query por
       const search=createWorkbenchSearchHttp({search:fault('search')},true);
       const activity=createWorkbenchActivityHttp({batchView:fault('batchView'),view:fault('view'),online:fault('online')});
       const tickets=createP2016WorkbenchHttp({enabled:true,query:{list:fault('list')},peopleProfile:{lookup:fault('lookup')}});
-      const reports=createWorkbenchManualReports({enabled:true,pool:{connect:fault(port==='selection'?'selection':'suggestions')},
+      const reports=createWorkbenchManualReports({enabled:true,draftRecoveryEnabled:true,pool:{connect:fault(port)},
         reporterSuggestions:{scope:'synthetic',file:'unused',secret:'synthetic-test-secret',selection}});
       const authenticate=request=>{
         events.push(request.headers.cookie);
