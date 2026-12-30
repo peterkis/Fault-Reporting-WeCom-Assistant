@@ -2,7 +2,7 @@
 
 [实施票 #319](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/issues/319) · [身份边界](domain.md) · [ADR-0071](../../adr/0071_manual_report_directory_and_recovery.md)
 
-**2026-12-30 测试站核查。** 下表仅记录当次授权的全院组织树与企微应用只读结果。其后的 MRD-01 表仍为合成样本。历史树规模见[前期验证](baseline.md)。
+**2026-12-30 测试站核查。** 北京时间 20:15 已按获准的[冲突隔离规则](../../docs/api/workbench/reporter-directory.md#同工号的人员隔离)发布 4,271 人、330 个部门、4,293 条任职关系，排除同工号的两人及其关系。见[检索启用复验](../../docs/retrospectives/2026-12-30.md#冲突隔离与检索启用)。下表保留此前的初次核查与同步失败结果。其后的 MRD-01 表仍为合成样本。历史树规模见[前期验证](baseline.md)。
 
 | 核对范围 | 当次结果 | 可据此判断的范围 |
 | --- | --- | --- |
