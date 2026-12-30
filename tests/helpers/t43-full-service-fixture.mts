@@ -91,7 +91,7 @@ export interface T43Fixture {
 }
 
 /** One original FULL_SERVICE_LOOP business App and supplied pool. Only external identity/directory are synthetic. */
-export async function withT43Fixture(run:(f:T43Fixture)=>Promise<void>,{syntheticDelivery=false,reporterDirectory=false}:{syntheticDelivery?:boolean;reporterDirectory?:boolean}={}):Promise<void>{
+export async function withT43Fixture(run:(f:T43Fixture)=>Promise<void>,{syntheticDelivery=false,reporterDirectory=false,manualMemberH5=false,appOnly=false}:{syntheticDelivery?:boolean;reporterDirectory?:boolean;manualMemberH5?:boolean;appOnly?:boolean}={}):Promise<void>{
  let outer:unknown;
  try{await withP2016IsolatedDatabase({databaseUrl:process.env.PILOT_DATABASE_URL,purpose:'t43full',max:4,run:async({pool,databaseUrl}:{pool:PostgresPool;databaseUrl:string})=>{
   await applyFullSchemaThrough078(databaseUrl);
@@ -106,12 +106,15 @@ export async function withT43Fixture(run:(f:T43Fixture)=>Promise<void>,{syntheti
   const sender=createCommunicationSenderPort(async request=>{assert.equal(syntheticDelivery,true,'only the explicit isolated recording Sender may run');senderCalls.push(request);return {outcome,provider_message_id:null,error_code:outcome==='ACKNOWLEDGED'?null:'SYNTHETIC_T43_'+outcome,retryable:false};});
   const delivery=createCommunicationDeliveryWorker({pool,sender,enabled:syntheticDelivery,batchSize:1,attemptAdmission:createIncidentPublicProgressAdmission({enabled:true})});
   // FULL_SERVICE_LOOP requires the original delegated mapping contract, unlike the read-only entry fixture.
-  const memberConfig={...entryConfig,identityMode:'VERIFIED_DELEGATED_MAPPING',reporterUserIds:['synthetic-A','synthetic-B']};
+  const reporters=['synthetic-A','synthetic-B'];
+  const memberConfig=appOnly?{...entryConfig,identityMode:'VERIFIED_APP_OPENID'}:
+    {...entryConfig,identityMode:'VERIFIED_DELEGATED_MAPPING',reporterUserIds:reporters};
   const identityMapping=await createYxxDelegatedIdentityMapping({config:memberConfig,accessTokenProvider:async()=> 't43-synthetic-mapping-only',fetchImpl:async input=>{const url=new URL(String(input));assert.equal(url.origin,'https://qyapi.weixin.qq.com');assert.equal(url.pathname,'/cgi-bin/batch/userid_to_openuserid');return new Response(JSON.stringify({errcode:0,open_userid_list:[{userid:'synthetic-A',open_userid:'t43-open-A'},{userid:'synthetic-B',open_userid:'t43-open-B'}]}));}});
-  const appTargets=new Map(memberConfig.reporterUserIds.map(userid=>[createHmac('sha256',entryKey).update(JSON.stringify(['member',memberConfig.corpId,memberConfig.agentId,userid])).digest('hex'),userid]));
-  const appNotifications:TicketAppNotificationOptions={enabled:syntheticDelivery,authority:{sourceCorpScope:memberConfig.corpId,sourceAppScope:memberConfig.agentId,channelAccountId:'T43_SYNTHETIC_APP_ACCOUNT',mappingConfigHash:identityMapping.configHash,mappingProofRef:memberConfig.proofRef,proofKind:'SYNTHETIC',validationProfile:'ISOLATED_TEST'},targetResolver:{localOnly:true,async resolveCurrentTarget(input){
+  const appTargets=new Map(reporters.map(userid=>[createHmac('sha256',entryKey).update(JSON.stringify(['member',memberConfig.corpId,memberConfig.agentId,userid])).digest('hex'),userid]));
+  const appNotifications:TicketAppNotificationOptions={enabled:syntheticDelivery,...(appOnly?{identityMode:'VERIFIED_APP_OPENID' as const}:{}),authority:{sourceCorpScope:memberConfig.corpId,sourceAppScope:memberConfig.agentId,channelAccountId:'T43_SYNTHETIC_APP_ACCOUNT',mappingConfigHash:identityMapping.configHash,mappingProofRef:memberConfig.proofRef,proofKind:'SYNTHETIC',validationProfile:'ISOLATED_TEST'},targetResolver:{localOnly:true,async resolveCurrentTarget(input){
    input.signal.throwIfAborted();const checked=assertEpochMsString(String(Date.now())),base={schema_version:1,source_kind:input.source_kind,scope:input.scope,checked_at:formatEpochMsToShanghaiLocal(checked),checked_at_epoch_ms:checked};
    const target=(input.source_kind==='WEB_REQUEST'||reporterDirectory&&input.source_kind==='VERIFIED_MANUAL_REPORT')&&input.scope.sourceCorpScope===memberConfig.corpId&&input.scope.sourceAppScope===memberConfig.agentId&&input.scope.proofRef===memberConfig.proofRef?appTargets.get(input.scope.scopeHash):undefined;
+   if(manualMemberH5&&input.source_kind==='VERIFIED_MANUAL_REPORT')return {...base,state:'NOT_ELIGIBLE',reason:'UNREACHABLE'};
    if(!target)return {...base,state:'NOT_ELIGIBLE',reason:'NO_MAPPING'};
    return {...base,state:'ELIGIBLE',target:{provider:'WECOM_APP',channel_account_id:'T43_SYNTHETIC_APP_ACCOUNT',target_type:'PERSON',target_id:target},verification:{mapping_config_hash:identityMapping.configHash,mapping_proof_ref:memberConfig.proofRef,binding_proof_ref:input.scope.proofRef,proof_kind:'SYNTHETIC',account_status:'ACTIVE',binding_state:'VERIFIED',message_reachability:'REACHABLE'}};
   }}};
@@ -123,6 +126,8 @@ export async function withT43Fixture(run:(f:T43Fixture)=>Promise<void>,{syntheti
    tls=await createYxxBrowserFixture({pool,createApp:({origin}:{origin:string})=>{
     const created=createYxxProfile({profile:'FULL_SERVICE_LOOP',reporterPolicy:'MEMBER_REQUIRED',pool,publicOrigin:origin,reporterOrigin:origin,listenPort:0,
      ...(roster?{workbenchAuthentication:roster.authentication(origin)}:{principalIds:principals}),
+     ...(manualMemberH5&&roster?{yxxH5:{enabled:true,performanceEnabled:true,privateRoot:roster.mediaRoot,key:new Uint8Array(32).fill(19)},
+       applicationMemberVerifier:roster.options.selection?.verifyMember??null}:{}),
      reporterMemberEntry:memberConfig,identityMapping,appNotifications,reporterHmacSecret:entryKey,wecomWebOAuth:{enabled:true,corpId:entryConfig.corpId,agentId:entryConfig.agentId,resolveCode:async code=>({userid:code==='synthetic-B-code'?'t43-open-B':'t43-open-A'})},
      flags:{TICKET_LIFECYCLE_WORKBENCH_ENABLED:true,REPORTER_TIMELINE_ENABLED:true,WECOM_TEMPLATE_CARD_ENABLED:true},
      yxxSelfService:{featureFlags:{YIXIAOXIU_SELF_SERVICE_ENABLED:true,YIXIAOXIU_MY_REPORTS_ENABLED:true},reporterFeedbackEnabled:true,reporterFeedbackDraftRecoveryEnabled:true},

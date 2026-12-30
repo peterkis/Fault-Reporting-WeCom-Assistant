@@ -84,7 +84,7 @@ export function createYxxH5Http({enabled=false,performanceEnabled=false,publicOr
    }
    if(method==='GET'&&path==='my-reports'&&v2(request)){
     readGuard(request,origin.origin);params(url,['source','cursor','limit','search','status']);
-    const source=url.searchParams.get('source');if(source!==null&&source!=='WEB'&&source!=='BOT')fail('YXX_INPUT_INVALID');
+    const source=url.searchParams.get('source');if(source!==null&&source!=='WEB'&&source!=='BOT'&&source!=='MANUAL')fail('YXX_INPUT_INVALID');
     json(response,200,await query.list({request,source:source as YxxMemberSource|null,cursor:url.searchParams.get('cursor'),limit:url.searchParams.get('limit'),search:url.searchParams.get('search'),status:url.searchParams.get('status') as H5ReportFilters['status'],v2:true}));return true;
    }
    const detail=new RegExp('^requests/'+REF+'$','u').exec(path);

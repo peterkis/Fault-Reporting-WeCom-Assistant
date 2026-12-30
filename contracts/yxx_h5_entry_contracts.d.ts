@@ -6,7 +6,7 @@ export type H5EntryBootstrap=YxxSelfServiceBootstrap & {h5:H5BootstrapExtension}
 export type H5EntryView='home'|'report'|'reports'|'request'|'department';
 export type H5EntryInput=
  | {view:'home'|'report'}
- | ({view:'reports';source?:'WEB'|'BOT'|null}&H5ReportFilters)
+ | ({view:'reports';source?:'WEB'|'BOT'|'MANUAL'|null}&H5ReportFilters)
  | {view:'request';request_ref:string}
  | ({view:'department'}&H5ReportFilters);
 export type H5ReadSection<T>={status:'READY';data:T}|{status:'UNAVAILABLE';code:'YXX_UNAVAILABLE'};

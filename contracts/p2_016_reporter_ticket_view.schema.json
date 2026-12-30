@@ -18,6 +18,7 @@
     "closure_text"
   ],
   "properties": {
+    "manual_source": {"enum": ["PHONE", "ON_SITE"]},
     "feedback_context": {
       "$ref": "yxx_self_service_feedback_context.schema.json"
     },

@@ -114,6 +114,7 @@ import { createWeComWebOAuth } from './p2-g2-wecom-web-oauth.mjs';
 import { createWeComOAuthHttp } from './p2-g2-wecom-oauth-http.mjs';
 import {createYxxMemberExtension} from './p2-g2-yixiaoxiu-server.mjs';
 import {reporterAccessPolicy,validateYxxEntryConfig,failYxx} from './p2-g2-yixiaoxiu-contract.mjs';
+import {createManualMemberAccess} from './yxx-manual-member-access.mjs';
 import {createYxxSelfServiceExtension,resolveYxxServiceCatalog} from './yxx-self-service-runtime.mjs';
 import { staffDirectorySchemaReady } from './p2-007-third-party-staff-directory.mjs';
 import {mvpNotificationSchemaReady} from './mvp-notification-policy.mjs';
@@ -359,11 +360,14 @@ function assembleRuntime({pool,flags={},mvpNotificationsEnabled=false,workbenchM
       const actorAvatarHttp=createWorkbenchActorAvatarHttp({pool,query:workbenchQuery,enabled:workbenchActorAvatarsEnabled,...(workbenchAuthentication?.currentSessionPredicate?{currentSessionPredicate:workbenchAuthentication.currentSessionPredicate}:{}),localTestProfile:workbenchAuthentication===null&&(principalIds!==null||typeof principalId==='string')});
       const web01Http=createWeb01WorkbenchHttp(workbenchQuery,sourceGroups,workbenchFollowEnabled,workbenchFollowEnabled?follow:null,reminders);
       const web01Static=createWeb01WorkbenchStatic({enabled,embeddedLogin:Boolean(workbenchAuthentication?.embeddedLoginPath),conversationsEnabled:workbenchConversationsEnabled,notificationExceptionsEnabled,webReportsEnabled:h5?.enabled===true,attachmentsEnabled:workbenchAttachmentsEnabled,employeeMediaEnabled:workbenchMediaEmployeeReadEnabled,actorAvatarsEnabled:workbenchActorAvatarsEnabled});
+      const manualAccess=policy==='MEMBER_REQUIRED'&&webOAuth.enabled?createManualMemberAccess({
+        oauth:webOAuth,config:memberConfig,identityMapping,reporterHmacSecret,appNotifications:app,reporterSuggestions,
+        myReportsEnabled:yxxSelfService?.featureFlags?.YIXIAOXIU_MY_REPORTS_ENABLED===true}):null;
       if(policy==='MEMBER_REQUIRED')memberExtension=(createYxxMemberExtension as typeof createYxxMemberExtension)({pool,oauth:webOAuth,publicOrigin:reporterOrigin,
-        reporterHmacSecret,reporterMemberEntry:memberConfig,identityMapping,access,incidentAdapter:incidentExtension?.reporterAdapter??null,appNotifications:app,
+        reporterHmacSecret,reporterMemberEntry:memberConfig,identityMapping,manualAccess,access,incidentAdapter:incidentExtension?.reporterAdapter??null,appNotifications:app,
         botReporterFeedbackEnabled,botReporterFeedbackDraftRecoveryEnabled,feedbackProfile:'FULL_SERVICE_LOOP',feedbackFeatureFlags:yxxSelfService?.featureFlags??{}});
       if(yxxSelfService!==null)selfService=(createYxxSelfServiceExtension as typeof createYxxSelfServiceExtension)({pool,supplementNotifications,oauth:webOAuth,publicOrigin:reporterOrigin,
-        reporterHmacSecret,reporterMemberEntry:memberConfig,identityMapping,applicationMemberVerifier,h5EntryMemberVerifier,h5Runtime:h5,profile:'FULL_SERVICE_LOOP',reporterFeedbackEnabled:yxxSelfService.reporterFeedbackEnabled??false,reporterFeedbackDraftRecoveryEnabled:yxxSelfService.reporterFeedbackDraftRecoveryEnabled??false,featureFlags:yxxSelfService.featureFlags??{},quota:yxxSelfService.quota,
+        reporterHmacSecret,reporterMemberEntry:memberConfig,identityMapping,manualAccess,applicationMemberVerifier,h5EntryMemberVerifier,h5Runtime:h5,profile:'FULL_SERVICE_LOOP',reporterFeedbackEnabled:yxxSelfService.reporterFeedbackEnabled??false,reporterFeedbackDraftRecoveryEnabled:yxxSelfService.reporterFeedbackDraftRecoveryEnabled??false,featureFlags:yxxSelfService.featureFlags??{},quota:yxxSelfService.quota,
         serviceCatalog:resolveYxxServiceCatalog(serviceCatalog,ruleEngine,Boolean(orchestrationWorker))});
       const reporterHttp=createP2016ReporterHttp({access,timeline:createP2016ReporterTimeline({pool,access,enabled:featureFlags.REPORTER_TIMELINE_ENABLED,incidentAdapter:incidentExtension?.reporterAdapter??null}),
         enabled:featureFlags.REPORTER_TIMELINE_ENABLED,publicOrigin:reporterOrigin,allowLocalHttp,accessPolicy:policy,memberHandler:memberExtension?.handler as ReporterHttpHandler | null});

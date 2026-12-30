@@ -73,7 +73,7 @@ export function createYxxMemberHttp({oauth,oauthHttp,access,timeline,authorizer,
       }
       if(path==='/api/reporter/access/exchange')failYxx('LEGACY_EXCHANGE_DISABLED');
       if(request.method==='GET'&&(path==='/api/reporter/member/session'||path==='/api/reporter/bootstrap')){
-        if(url.search)failYxx('INPUT_INVALID');authorizer.authenticate(readWeComCookie(request,sessionName));
+        if(url.search)failYxx('INPUT_INVALID');authorizer.authenticateReader(readWeComCookie(request,sessionName));
         json(response,200,{identity_mode:'MEMBER_REQUIRED',authenticated:true,read_only:true});return true;
       }
       if(request.method==='POST'&&path==='/api/reporter/member-entry/prepare'){
@@ -112,7 +112,7 @@ export function createYxxMemberHttp({oauth,oauthHttp,access,timeline,authorizer,
         if([...url.searchParams.keys()].some(k=>!allowed.includes(k)||url.searchParams.getAll(k).length!==1))failYxx('INPUT_INVALID');
         const token=readWeComCookie(request,sessionName),input={sessionToken:token,publicRef:ticket[1]};
         const result=ticket[2]?await timeline.timeline({...input,cursor:url.searchParams.get('cursor'),limit:url.searchParams.get('limit')}):await timeline.detail(input);
-        authorizer.authenticate(token);
+        authorizer.authenticateReader(token);
         const etag='"'+textHashP2016(JSON.stringify(result))+'"';
         json(response,request.headers['if-none-match']===etag?304:200,result,{etag});return true;
       }

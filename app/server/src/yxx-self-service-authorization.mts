@@ -8,7 +8,7 @@ interface MemberContextFields { readonly flags: YxxMemberFlags; readonly write_f
 export type YxxMemberContext = MemberContextFields & ({readonly profile: 'OAUTH_ONLY'; readonly scope: null} | {readonly profile: Exclude<YxxProfile,'OAUTH_ONLY'>; readonly scope: YxxMemberScope});
 export type YxxActiveMemberContext = YxxMemberContext & {scope:YxxMemberScope};
 export type YxxMemberOperation = 'MY_REPORTS' | 'WEB_DETAIL' | 'WEB_TIMELINE' | 'WEB_COMMAND' | 'BOT_TICKET' | 'BOT_LIST';
-export type YxxMemberSource = 'WEB' | 'BOT';
+export type YxxMemberSource = 'WEB' | 'BOT' | 'MANUAL';
 export type LocalOnly<Args, Result = unknown> = ((input: Args) => Result | Promise<Result>) & {readonly localOnly: true};
 export interface YxxAuthorizationOptions<Request = IncomingMessage> { authenticate: (request: Request) => unknown | Promise<unknown>; recheck: LocalOnly<Request>; profile?: YxxProfile; flags?: unknown; scopeResolver?: LocalOnly<unknown> | null; botOwnerResolver?: LocalOnly<unknown> | null }
 export interface YxxMemberReadInput<Request = IncomingMessage> { request: Request; operation?: YxxMemberOperation; source?: YxxMemberSource | null }
@@ -18,7 +18,7 @@ import { snapshotP2016 } from './p2-016-domain-contracts.mjs';
 
 const HASH = /^[a-f0-9]{64}$/u;
 const PROFILES = new Set(['OAUTH_ONLY', 'MEMBER_TICKET_READONLY', 'MEMBER_SELF_SERVICE', 'FULL_SERVICE_LOOP']);
-const SOURCES = new Set(['WEB', 'BOT']);
+const SOURCES = new Set(['WEB', 'BOT', 'MANUAL']);
 const FLAGS = Object.freeze(['YIXIAOXIU_SELF_SERVICE_ENABLED', 'YIXIAOXIU_MY_REPORTS_ENABLED'] as const);
 
 export const YXX_MEMBER_READ_OPERATIONS = Object.freeze({
@@ -132,11 +132,11 @@ function operationAllowed(context: YxxMemberContext, operation: YxxMemberOperati
     fail('YXX_MEMBER_READ_DISABLED', 403);
   }
   if (operation === YXX_MEMBER_READ_OPERATIONS.BOT_TICKET || operation === YXX_MEMBER_READ_OPERATIONS.BOT_LIST) {
-    if (selectedSource === 'WEB') fail('YXX_MEMBER_SOURCE_INVALID');
+    if (selectedSource !== null && selectedSource !== 'BOT') fail('YXX_MEMBER_SOURCE_INVALID');
     return true;
   }
   if (context.flags.YIXIAOXIU_MY_REPORTS_ENABLED !== true) fail('YXX_MEMBER_READ_DISABLED', 403);
-  if (operation === YXX_MEMBER_READ_OPERATIONS.MY_REPORTS && selectedSource !== null && selectedSource !== 'WEB' && selectedSource !== 'BOT') {
+  if (operation === YXX_MEMBER_READ_OPERATIONS.MY_REPORTS && selectedSource !== null && selectedSource !== 'WEB' && selectedSource !== 'BOT' && selectedSource !== 'MANUAL') {
     fail('YXX_MEMBER_SOURCE_INVALID');
   }
   return true;

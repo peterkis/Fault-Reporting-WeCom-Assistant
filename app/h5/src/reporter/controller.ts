@@ -16,6 +16,7 @@ function detail(value:unknown,ref:string):Json{
  const raw=object(value);if(raw.public_ref!==ref)throw new ReporterError(404);
  for(const field of ['ticket_no','suffix','title','external_status','created_at','updated_at','guidance'])text(raw[field]);
  if(typeof raw.status!=='string'||!['NEW','QUEUED','ACCEPTED','IN_PROGRESS','WAITING_REQUESTER','WAITING_VENDOR','RESOLVED','COMPLETED','REOPENED','DISMISSED'].includes(raw.status))throw new ReporterError(502);
+ if(raw.manual_source!==undefined&&raw.manual_source!=='PHONE'&&raw.manual_source!=='ON_SITE')throw new ReporterError(502);
  if(raw.closure_text!==null)text(raw.closure_text);
  if(!Number.isSafeInteger(raw.version)||Number(raw.version)<1)throw new ReporterError(502);
  if(raw.incident_milestones!==undefined){if(!Array.isArray(raw.incident_milestones)||raw.incident_milestones.length>100)throw new ReporterError(502);for(const value of raw.incident_milestones){const item=object(value);text(item.text);text(item.occurred_at,32);}}
@@ -55,7 +56,8 @@ export function mountReporterController(entry:ReporterEntry,t:Translator):()=>vo
   element('number',HTMLElement).textContent=text(value.ticket_no);
   const badge=element('state',HTMLElement);badge.textContent=t(state);badge.className='ui-badge badge-status-'+reportTone(state);if(state==='dismissed'){const mark=document.createElement('span');mark.className='status-icon-dismissed';mark.setAttribute('aria-hidden','true');mark.dataset.h5StatusIcon='dismissed';badge.prepend(mark);}
   const closure=element('closure-text',HTMLElement);closure.textContent=typeof value.closure_text==='string'&&value.closure_text!=='已关闭'?value.closure_text:'';closure.hidden=!closure.textContent;
-  element('times',HTMLElement).replaceChildren(line('dt',t('created')),line('dd',text(value.created_at)),line('dt',t('reporterUpdated')),line('dd',text(value.updated_at)));
+  const source=value.manual_source?[line('dt',t('sourceLabel')),line('dd',t(value.manual_source==='PHONE'?'manualPhone':'manualOnSite'))]:[];
+  element('times',HTMLElement).replaceChildren(...source,line('dt',t('created')),line('dd',text(value.created_at)),line('dt',t('reporterUpdated')),line('dd',text(value.updated_at)));
   element('reporter-guidance',HTMLElement).textContent=t(value.guidance==='如未解决，请联系工作人员补充情况。'?'manualReporterGuidance':'botReporterGuidance');
   document.getElementById('incident-milestones')?.remove();
   if(Array.isArray(value.incident_milestones)&&value.incident_milestones.length){const section=line('section','');section.id='incident-milestones';section.className='reporter-milestones';section.append(line('h3',t('reporterIncident')));for(const raw of value.incident_milestones){const item=object(raw);section.append(line('p',text(item.text)),line('time',text(item.occurred_at)));}items.after(section);}

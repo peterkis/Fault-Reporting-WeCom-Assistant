@@ -23,7 +23,7 @@ export interface ReporterSelectionRuntime {
   fetchImpl:typeof fetch;
 }
 type Binding={employee:string;openId:string;legacy:string|null;active:boolean};
-type Links={stamp:string;version:string;expires:string;bindings:Map<string,Binding>};
+type Links={stamp:string;version:string;expires:string;bindings:Map<string,Binding>;byOpenId:Map<string,string>};
 type SelectedRow={person:string;employee:string;name:string};
 const unavailable=():never=>failP2016('ACTION_FAILED',503);
 const conflict=():never=>failP2016('VERSION_CONFLICT',409);
@@ -68,7 +68,7 @@ export function createReporterMembers(scope:string,runtime:ReporterSelectionRunt
         ||typeof data.snapshotVersion!=='string'||!/^[a-f0-9]{64}$/u.test(data.snapshotVersion)
         ||typeof data.validUntilEpochMs!=='string'||!/^\d{13}$/u.test(data.validUntilEpochMs)
         ||!Array.isArray(data.bindings)||data.bindings.length>20000)return unavailable();
-      const bindings=new Map<string,Binding>(),employees=new Set<string>(),targets=new Set<string>();
+      const bindings=new Map<string,Binding>(),employees=new Set<string>(),targets=new Map<string,string>();
       for(const raw of data.bindings){
         const item=record(raw,['person','employee','openUserId','memberUserId','employment','bindingState']);
         const {person,employee,openUserId,memberUserId,employment,bindingState}=item;
@@ -81,17 +81,17 @@ export function createReporterMembers(scope:string,runtime:ReporterSelectionRunt
         // Only the confirmed application-member mode admits an application-only identity.
         if(mapping.resolveOpenUserId(openUserId)!==memberUserId
           ||(memberUserId===null&&entry.identityMode!=='VERIFIED_APP_OPENID'))return unavailable();
-        employees.add(employee.toLowerCase());targets.add(openUserId);
+        employees.add(employee.toLowerCase());targets.set(openUserId,person);
         bindings.set(person,{employee,openId:openUserId,legacy:memberUserId,active:employment==='ACTIVE'&&bindingState==='VERIFIED'});
       }
       if(stamp()!==initial)return unavailable();
-      cached={stamp:initial,version:data.snapshotVersion,expires:data.validUntilEpochMs,bindings};
+      cached={stamp:initial,version:data.snapshotVersion,expires:data.validUntilEpochMs,bindings,byOpenId:targets};
     }
     if(Number(cached.expires)<=Date.now())return unavailable();
     return cached;
   }
 
-  return function selected(row:SelectedRow,version:string){
+  function selected(row:SelectedRow,version:string){
     const approved=links();
     if(approved.version!==version)return conflict();
     const binding=approved.bindings.get(row.person);
@@ -129,7 +129,19 @@ export function createReporterMembers(scope:string,runtime:ReporterSelectionRunt
     }
     return {bound:true as const,current,owner,reachability,verify,member,openId,authority,
       method:legacy===null?'VERIFIED_APP_OPENID' as const:'VERIFIED_DELEGATED_MAPPING' as const,expires:Number(approved.expires)};
-  };
+  }
+  // Member reads start with OAuth, never a staff search grant or an address
+  // supplied by the browser. Keep the operator's historical person proof for
+  // comparison, even after a department or a phone number changes.
+  function retained(openId:string){
+    const approved=links(),person=approved.byOpenId.get(openId);
+    if(!person)return null;
+    const row=approved.bindings.get(person);
+    if(!row?.active)return null;
+    return {person,employee:row.employee,legacy:row.legacy,version:approved.version,
+      current:()=>links()===approved};
+  }
+  return Object.assign(selected,{retained});
 }
 
 export async function selectedFields(runtime:ReporterSelectionRuntime,row:SelectedRow,fields:readonly string[],

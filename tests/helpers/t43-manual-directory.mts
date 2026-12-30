@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {mkdtemp,rename,rm,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,rename,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import type {PostgresPool} from '../../app/server/src/platform/postgres-pool.mjs';
@@ -139,15 +139,21 @@ export async function installManualDirectory({pool,databaseUrl,principals,member
     schemaVersion:1,scope,validUntilEpochMs,revision:++revision,
     grants:staff.map(principalId=>({principalId,departmentIds:settings.departmentIds,selectionFields,candidateSex})),
   });
+  let lastVersion='';
+  const replaceBindings=async()=>{
+    const snapshotVersion=lastVersion;assert.ok(snapshotVersion);
+    await replace(bindingsFile,{schemaVersion:1,scope,snapshotVersion,validUntilEpochMs,
+      mappingConfigHash:identityMapping.configHash,mappingProofRef:entry.proofRef,proofKind:entry.proofKind,
+      bindings:people.map(({person,employee,openUserId,memberUserId,active})=>({
+        person,employee,openUserId,memberUserId:entry.identityMode==='VERIFIED_APP_OPENID'?null:memberUserId,employment:active?'ACTIVE':'INACTIVE',bindingState:'VERIFIED'}))});
+  };
   const publish=async()=>{
     const prior=process.env.THIRD_STAFF_INFO_SYNC_KEY;
     try{
       process.env.THIRD_STAFF_INFO_SYNC_KEY='synthetic-t43-worker';
       const snapshotVersion=await worker.runOnce();assert.ok(snapshotVersion);
-      await replace(bindingsFile,{schemaVersion:1,scope,snapshotVersion,validUntilEpochMs,
-        mappingConfigHash:identityMapping.configHash,mappingProofRef:entry.proofRef,proofKind:entry.proofKind,
-        bindings:people.map(({person,employee,openUserId,memberUserId,active})=>({
-          person,employee,openUserId,memberUserId,employment:active?'ACTIVE':'INACTIVE',bindingState:'VERIFIED'}))});
+      lastVersion=snapshotVersion;
+      await replaceBindings();
       return snapshotVersion;
     }finally{
       if(prior===undefined)delete process.env.THIRD_STAFF_INFO_SYNC_KEY;
@@ -156,6 +162,7 @@ export async function installManualDirectory({pool,databaseUrl,principals,member
   };
   const close=async()=>{try{await worker.close();await auth?.close();}finally{await rm(dir,{recursive:true,force:true});}};
   try{
+    await mkdir(join(dir,'media'));
     await grant();
     await publish();
     const options:SuggestionSettings={scope,file,secret:'t43-synthetic-lookup-only',pinyinEnabled:true,candidateSexDictionary:dictionary,
@@ -163,6 +170,6 @@ export async function installManualDirectory({pool,databaseUrl,principals,member
         verifyMember:createApplicationMemberVerifier({accessTokenProvider:async()=> 'synthetic',fetchImpl}),
         settings:{bindingsFile,phoneEnabled:true,sexDictionary:dictionary,admissionEnabled:true},
         notifications:{...appNotifications,enabled:true}}};
-    return {options,people,state,hooks,grant,publish,authentication,initialize:async()=>{assert.ok(auth);await auth.initialize();},close};
+    return {options,mediaRoot:join(dir,'media'),people,state,hooks,grant,publish,replaceBindings,authentication,initialize:async()=>{assert.ok(auth);await auth.initialize();},close};
   }catch(error){await close();throw error;}
 }

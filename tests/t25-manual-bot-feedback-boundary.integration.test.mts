@@ -1,3 +1,4 @@
+import {exerciseManualMemberReads} from './helpers/manual-member-read.mjs';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {randomUUID} from 'node:crypto';
@@ -60,3 +61,8 @@ test('MANUAL owned reading never authorizes a Bot feedback receipt or Bot reopen
   finally{await closeBrowserTestResources([async()=>{await browser?.close();},async()=>{await browserFixture?.close();},async()=>{await memberRuntime?.stop();}],browserError);}
  },directory.directory,{reporterOrigin:entryOrigin,reporterMemberEntry:config,identityMapping:mapping,appNotifications,botReporterFeedbackEnabled:true,yxxSelfService:{featureFlags:{YIXIAOXIU_SELF_SERVICE_ENABLED:true,YIXIAOXIU_MY_REPORTS_ENABLED:true}},wecomWebOAuth:{enabled:true,corpId:config.corpId,agentId:config.agentId,resolveCode:async()=>({userid:'T25_MANUAL_FEEDBACK_OPEN_A'})}});
 });
+
+for(const appOnly of [false,true]){
+  test('MRD-16 '+(appOnly?'app-only':'delegated')+' owner reads unavailable manual tickets, real H5, switch and revoke',
+    {timeout:240000},()=>exerciseManualMemberReads(appOnly));
+}

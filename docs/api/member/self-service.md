@@ -22,7 +22,7 @@ OAuth 成员 Cookie `__Host-wecom_session`。既有映射模式保持原 canonic
 | --- | --- | --- |
 | `GET /api/yixiaoxiu/bootstrap` | 无 query | Bootstrap，200 |
 | `GET /api/yixiaoxiu/service-catalog` | 无 query/无请求 body；必须读写均开且已授权成员 | Catalog，200；最多200项 |
-| `GET /api/yixiaoxiu/my-reports` | source?=`WEB\|BOT`；cursor?；limit 默认20、1..50；重复/未知参数拒绝 | ReportPage，200 |
+| `GET /api/yixiaoxiu/my-reports` | source?=`WEB\|BOT\|MANUAL`；cursor?；limit 默认20、1..50；重复/未知参数拒绝 | ReportPage，200 |
 | `GET /api/yixiaoxiu/requests/{requestRef}` | requestRef=32位 `[A-Za-z0-9_-]`；无 query；If-None-Match? | RequestDetail，200；ETag，匹配304无正文；显式启用T20时追加闭合feedback_context |
 | `GET /api/yixiaoxiu/requests/{requestRef}/timeline` | after?/before?/cursor? 互斥；limit 默认50、1..100 | Timeline，200；无需客户端提供 intake UUID |
 | `POST /api/yixiaoxiu/requests` | 新报修输入，无 query，JSON≤16KiB | 首次202/重放200，AcceptanceEnvelope |
@@ -71,11 +71,11 @@ Origin: <member-origin>
 | Receipt | client_command_id,status:'ACCEPTED',request_ref,intake_no,accepted_revision:string,accepted_at,accepted_epoch_ms:string |
 | RequestDetail | request_ref,intake_no,source_kind:'WEB_REQUEST',input_revision,processed_revision,display_status,needs_action,safe_description,supplements:[{input_revision,text}],safe_location,created_at,created_epoch_ms,updated_at,updated_epoch_ms,ticket,safe_clarification,can_supplement；T20启用时追加闭合feedback_context，不暴露内部Ticket/cycle/actor UUID |
 | FeedbackResult / FeedbackReceipt | [T20反馈合同](web-feedback-design.md#http输入和输出)中的闭合同Ticket安全结果与原UUID用途回执；独立Schema/types保持additionalProperties:false |
-| ReportPage | items:[{kind:'WEB_REQUEST'或'BOT_TICKET',ref,display_status,created_at,created_epoch_ms,ticket,safe_summary:string或null,safe_location:string或null}],next_cursor；BOT两safe字段为null |
+| ReportPage | items:[{kind:'WEB_REQUEST'、'BOT_TICKET' 或 'MANUAL_TICKET',manual_source?,ref,display_status,created_at,created_epoch_ms,ticket,safe_summary:string或null,safe_location:string或null}],next_cursor；BOT、MANUAL 两个 safe 字段都为 null，只有代录项含 manual_source |
 | Timeline | items:[{event_type,occurred_at,occurred_epoch_ms,summary,ticket}],next_cursor |
 | SafeTicket | ticket_no,status,updated_at?；不返回 Ticket UUID/内部备注 |
 
-Web请求display_status=`RECEIVED_PROCESSING|WAITING_FOR_DETAILS|UNDER_REVIEW|TICKET_CREATED|NOT_SERVICE`；my-reports的BOT_TICKET则使用中文外部工单状态（如等待受理、已受理、处理中），不能用Web五枚举校验BOT条目。input_revision正十进制string；processed_revision允许 "0"；受理与处理修订不同，不能用202判断处理完成。safe_description/safe_summary是保留的Web输入展示，不代表已由AI脱敏；前端按文本渲染。
+Web请求display_status=`RECEIVED_PROCESSING|WAITING_FOR_DETAILS|UNDER_REVIEW|TICKET_CREATED|NOT_SERVICE`；my-reports 的 BOT_TICKET 和 MANUAL_TICKET 使用中文外部工单状态（如等待受理、已受理、处理中），不能用Web五枚举校验BOT条目。input_revision正十进制string；processed_revision允许 "0"；受理与处理修订不同，不能用202判断处理完成。safe_description/safe_summary是保留的Web输入展示，不代表已由AI脱敏；前端按文本渲染。
 
 合成成功示例（这里只展示受理 envelope，不证明真实业务完成）：
 
@@ -103,3 +103,13 @@ WBINT-T11完工后，实际获权的本人Web/Bot安全时间线只读取STAFF_C
 ## 原H5 App通知详情（WBINT-T25）
 
 原H5 FIRST/工作人员完工卡片指向 `/wecom/yixiaoxiu/reports/{requestRef}`，数据仍沿本模块当前MEMBER_SELF_SERVICE与原requestRef归属。MY_REPORTS启用、SELF_SERVICE关闭时本人可只读历史，卡片不会授予补充或反馈写权。通知来源/current资格和Sender在后端，独立成员B及退出后的当前浏览器拒绝读取；安全外显结果与内部过程分离。没有新命令或浏览器SDK，见[应用通知](../workbench/app-notifications.md)。
+
+## 原本人查看代录工单
+
+[MRD-16](../../../plans/manual-report-directory/tickets/16.md) 覆盖完整服务中的本人只读入口。开启“我的报修”的成员在混合列表、首页最近报修或 `source=MANUAL` 筛选中看到自己已核实的工单。排序依次按创建时间降序、来源顺序（网页、机器人、代录）、原对象键降序。每票只按原受理旅程列一次。代录只按工单号搜索，`manual_source` 为 `PHONE` 或 `ON_SITE`。经办人记录的描述、位置、电话、姓名、证明和内部过程不进入本人投影。科室共享查询保持原范围。
+
+从列表或卡片进入 `/wecom/yixiaoxiu/tickets/{ref}`。本人详情和安全时间线分别读取 `GET /api/reporter/tickets/{ref}` 和其 `/timeline` 子路径。已有卡片沿用原引用。未发通知时使用从原旅程、工单和归属派生的 32 位定位符，不创建网页请求、授权会话或投递。后续发卡仍接受原列表链接。卡片引用明确撤销时两种定位均拒绝。
+
+服务端按当前 OAuth 会话、企业和应用、映射配置、原受理、原旅程、工单、留存期限和当前成员确认归属。旧版委托证明仍受原映射限制。新版同时核对 088 的原联系人、当前有效受控映射、目录人员与工号，外部成员核验在事务前执行，等待后重新检查。手填人、仅持链接者和已撤权者没有读取资格。消息暂不可达不影响合法阅读。详情和时间线不授予网页补充、机器人反馈或工作人员写权。
+
+后续动作可复用 [原人核验](../../../app/server/src/yxx-manual-member-access.mts)。事务外调用 `manualAccess.prepare(sessionToken)`，无结果时拒绝。在业务事务中用 `reader.authorize(tx, ref, true)` 核对原工单，另查动作资格、状态和材料。等待后重查对象，提交前用 `reader.check()` 终检会话与当前绑定。返回的 `ticket_id`、`source_intake_id`、`journey_id` 和 `reader.owner` 只在服务端内部使用。
