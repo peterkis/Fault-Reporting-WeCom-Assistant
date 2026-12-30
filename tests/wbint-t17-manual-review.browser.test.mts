@@ -135,7 +135,7 @@ test('MRD-33 PC reporter badges stay with the authorized item across directory c
   const male=string(object((await register('门诊合成乙打印机无法打印')).ticket).id);
   const later=await f.pool.query("UPDATE intake.ticket_reporter_profile SET sex_source='LATER_LOOKUP' WHERE ticket_id=$1 AND reporter_sex='MALE'",[male]);
   assert.equal(later.rowCount,1);
-  const hand=await f.manualReport('合成手填打印机无法打印');assert.ok(hand.ticketId);
+  const handId=(await f.manualReport('合成手填打印机无法打印')).ticketId;assert.ok(handId);
   first.name=second.name='同名示例';roster.state.ward='调科后';await roster.publish();
   const calls={...roster.state};
   const board='/api/workbench/board?column=pending';
@@ -167,8 +167,8 @@ test('MRD-33 PC reporter badges stay with the authorized item across directory c
     console.log('MRD33 evidence',directory);
     const pageCheck=async()=>{
       await b.waitFor([gender(badge(female),'FEMALE'),gender(badge(male),'MALE'),gender(badge(review),'FEMALE'),
-        visible(selector(hand.ticketId!))].join('&&'));
-      assert.equal(await b.evaluate('document.querySelector('+JSON.stringify(badge(hand.ticketId!))+')===null'),true);
+        visible(selector(handId))].join('&&'));
+      assert.equal(await b.evaluate('document.querySelector('+JSON.stringify(badge(handId))+')===null'),true);
       const evidence=await b.evaluate(`[...document.querySelectorAll('[data-item-id] .ds-gender-icon')].map(icon=>{
         const container=icon.closest('.card-meta,.ds-list-reporter'),box=icon.getBoundingClientRect(),bounds=container.getBoundingClientRect();
         return {label:icon.getAttribute('aria-label'),role:icon.getAttribute('role'),shape:icon.innerHTML,color:getComputedStyle(icon).color,
