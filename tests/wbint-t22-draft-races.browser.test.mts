@@ -420,8 +420,8 @@ test('a draft consumer without an operation-cleared callback keeps visible input
  const draftDir=join(fixture,'app/pc-admin/src/features/drafts'),apiDir=join(fixture,'app/pc-admin/src/api'),appDir=join(fixture,'app/pc-admin/src/app');
  await Promise.all([mkdir(draftDir,{recursive:true}),mkdir(apiDir,{recursive:true}),mkdir(appDir,{recursive:true})]);
  await Promise.all([
-  writeFile(join(draftDir,'use-note-draft.ts'),await readFile(sourceFile('app/pc-admin/src/features/drafts/use-note-draft.ts'),'utf8')),
-  writeFile(join(draftDir,'encrypted-drafts.ts'),await readFile(sourceFile('app/pc-admin/src/features/drafts/encrypted-drafts.ts'),'utf8')),
+  ...['use-note-draft.ts','use-manual-editor.ts','encrypted-drafts.ts'].map(async file=>
+    writeFile(join(draftDir,file),await readFile(sourceFile('app/pc-admin/src/features/drafts/'+file),'utf8'))),
   writeFile(join(apiDir,'client.ts'),"export class ApiError extends Error {} export const api={};"),
   writeFile(join(appDir,'authorization.ts'),"export const clearSessionAuthorization=()=>{};export const clearTicketAuthorization=()=>{};"),
   symlink(join(sourceRoot,'node_modules'),join(fixture,'node_modules'),'junction'),

@@ -18,7 +18,13 @@ export interface OrchestrationJourneyStore { ensureJourney(input: { lockedParent
 export interface OrchestrationOptions {mvpGroupReplies?:boolean;afterDecision?:((input:{transaction:PostgresTransaction;intakeId:string;decisionId:string;rulesPaused?:boolean})=>Promise<void>)|null; pool: PostgresPool; identityHmacKey: string; directoryPort?: ReporterDirectoryPort; directorySource?: string; ruleEngine?: OrchestrationRuleEngine | null; journeyStore?: OrchestrationJourneyStore; continuationService?: Pick<ReturnType<typeof createContinuationRefService>, 'issue'>; decisionStore?: DecisionStore; safeActionExecutor: SafeActionExecutor; decisionOverride?: ((input: { transaction: PostgresTransaction; journey: OrchestrationJourney; routeContext: RouteContext }) => Promise<BoundarySafeRoute | null> | BoundarySafeRoute | null) | null }
 export interface LockedWorkerParents {intakes:string[];journeys:string[];tickets:string[];selectedJourney:string|null}
 export class WorkerClaimChanged extends Error {}
-export interface ProcessInTransactionInput { lockedParents?:LockedWorkerParents; transaction: PostgresTransaction; intakeId: string; profile: ReporterDirectoryResult; reporterHash: string; flags: ReturnType<typeof normalizeP2015FeatureFlags>; traceId: string }
+// Private acquisition material never enters a Journey, Decision or communication.
+// A trusted directory may attach a transaction-local action to a fresh origin.
+type OnFirstJourney = (tx:PostgresTransaction) => Promise<void>;
+export interface IntakeDirectoryPort extends ReporterDirectoryPort {
+  prepareForIntake?(pool:PostgresPool,intakeId:string,input:Readonly<Record<string,unknown>>):Promise<{profile:ReporterDirectoryResult;onFirstJourney?:OnFirstJourney}>;
+}
+export interface ProcessInTransactionInput { lockedParents?:LockedWorkerParents; transaction: PostgresTransaction; intakeId: string; profile: ReporterDirectoryResult; reporterHash: string; flags: ReturnType<typeof normalizeP2015FeatureFlags>; traceId: string; onFirstJourney?:OnFirstJourney|undefined }
 export type RuleFirstOrchestrator = ReturnType<typeof createRuleFirstOrchestrator>;
 export interface OrchestrationOptions {reuseRecordedProfile?:boolean}
 export interface PersistedOrchestrationIntake {recorded_profile_status?:ReporterDirectoryResult['status']|null;recorded_profile_snapshot?:ReporterDirectoryResult['snapshot']|null}
@@ -155,7 +161,7 @@ export function createRuleFirstOrchestrator({ pool, identityHmacKey, directoryPo
   const decisionPolicy=mvpGroupReplies?'mvp-safe-route/2':P2_015_DECISION_POLICY_VERSION;
   const engine: OrchestrationRuleEngine = ruleEngine ?? createRuleEngine();
 
-  async function processInTransaction({ transaction, lockedParents,intakeId, profile, reporterHash, flags, traceId }: ProcessInTransactionInput) {
+  async function processInTransaction({ transaction, lockedParents,intakeId, profile, reporterHash, flags, traceId, onFirstJourney }: ProcessInTransactionInput) {
     // The standalone command and Worker use the same control-before-intake lock order.
     if(mvpGroupReplies)await lockP2016Realtime(transaction);
     const intake = await loadIntake(transaction, intakeId, true);
@@ -284,6 +290,10 @@ export function createRuleFirstOrchestrator({ pool, identityHmacKey, directoryPo
       incident_review_candidate: routed.incident_review_candidate,
       observed_at: observedAt, safe_action_suggestions: routed.safe_action_suggestions,
     } });
+    if(onFirstJourney && !journey.replayed && !leg.replayed && leg.leg_ordinal===1 && journey.origin_intake_id===intake.id
+      &&!['ACKNOWLEDGEMENT','BUSINESS_CONSULTATION','OUT_OF_SCOPE','STATUS_QUERY'].includes(decision.result_code)) {
+      await onFirstJourney(transaction);
+    }
     const actionResults = await safeActionExecutor.execute({ transaction, decision,...(lockedParents?{lockedParents}:{}),
       context: {...orchestrationContext({ intake, journey, window, traceId }),...(mvpGroupReplies?{suppress_group_fixed:true,rule_actions_paused:policy==='LEGACY'}:{}),
         ...(policy==='TEAM'?{pause_chat_replies:true}:{})} });
@@ -298,7 +308,7 @@ export function createRuleFirstOrchestrator({ pool, identityHmacKey, directoryPo
     if (!flags.rule_first_orchestration_enabled) return freezePublic({ ok: true, processed: false, reason: 'FEATURE_DISABLED', model_provider_calls: 0 });
     const prepared = await preparePersistedIntake(value.service_intake_id);
     const operation = (transaction: PostgresTransaction) => processInTransaction({ transaction, intakeId: value.service_intake_id,
-      profile: prepared.profile, reporterHash: prepared.reporter_hash, flags,
+      profile: prepared.profile, reporterHash: prepared.reporter_hash, flags, onFirstJourney:prepared.onFirstJourney,
       traceId: value.trace_id ?? `p2-015-${prepared.primary_message_id}` });
     return withTransaction(pool, operation);
   }
@@ -308,12 +318,16 @@ export function createRuleFirstOrchestrator({ pool, identityHmacKey, directoryPo
     const reporterHash = reporterIdentityHash({ provider: preload.source_provider, bot_id: preload.source_bot_id,
       reporter_external_id: preload.reporter_wecom_userid, hmac_key: identityHmacKey });
     const prior=reuseRecordedProfile?preload.recorded_profile_status:null;
-    const profile:ReporterDirectoryResult=prior==='RESOLVED'?{status:prior,snapshot:preload.recorded_profile_snapshot??{}}
-      :prior?{status:prior,snapshot:{}}:await directoryPort.resolve({ reporter_identity_hash: reporterHash, source: directorySource,
+    const request={ reporter_identity_hash: reporterHash, source: directorySource,
       source_namespace: preload.source_provider, source_provider: preload.source_provider,
-      bot_id:preload.source_bot_id,reporter_external_id:preload.reporter_wecom_userid });
+      bot_id:preload.source_bot_id,reporter_external_id:preload.reporter_wecom_userid };
+    const directory:IntakeDirectoryPort=directoryPort;
+    const initial=prior?undefined:await directory.prepareForIntake?.(pool,preload.id,request);
+    const profile:ReporterDirectoryResult=prior==='RESOLVED'?{status:prior,snapshot:preload.recorded_profile_snapshot??{}}
+      :prior?{status:prior,snapshot:{}}:initial?.profile??await directory.resolve(request);
     return Object.freeze({ ...freezePublic({ service_intake_id: preload.id, primary_message_id: preload.primary_message_id,
-      reporter_hash: reporterHash }), profile: freezeReporterProfileEnvelope(profile, 'snapshot') });
+      reporter_hash: reporterHash }), profile: freezeReporterProfileEnvelope(profile, 'snapshot'),
+      ...(initial?.onFirstJourney?{onFirstJourney:initial.onFirstJourney}:{}) });
   }
 
   return Object.freeze({ processPersistedIntake, preparePersistedIntake, processInTransaction });

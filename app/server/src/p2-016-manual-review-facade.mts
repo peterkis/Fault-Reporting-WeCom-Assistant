@@ -34,6 +34,7 @@ import { p2016TicketSourceIntake } from './p2-016-guided-journey.mjs';
 import { appendTicketEvent } from './p1-006-ticket-state-actions.mjs';
 import { appendCommunication } from './p2-004-communication-core.mjs';
 import { safeHash } from './p2-015-domain-contracts.mjs';
+import {hasDirectoryAdmission,readManualReviewContact,saveManualTicketProfile} from './manual-reporter-admission.mjs';
 import {readManualReportSource} from './workbench-manual-report-source.mjs';
 import { projectContactJourney,projectDecision } from './p2-015-projections.mjs';
 import { createP2016CommandLedger } from './p2-016-ticket-command-ledger.mjs';
@@ -189,11 +190,14 @@ export function createP2016ManualReviewFacade({pool,enabled=false,workspaceEnabl
             if((direct as CommunicationObservation).error)failP2016('ACTION_FAILED',503);
           }return result;
         }});
+        let createdManualTicket:string|undefined;
         const executor=createSafeActionExecutor({intakeDecisionPort:createServiceIntakeDecisionPort({closureInput,closureActor:closureInput?principal.principal_id:null,closureSnapshot}),manualReviewStore:store,decisionStore:decisions,communicationPort:fixed,
           ticketCommandPort:{createMinimalTicket:async({transaction:tx,intake_id,occurred_at,trace_id})=>{
             const intakeId=await p2016TicketSourceIntake({transaction:tx,intakeId:intake_id});
             const result=await core.createForIntakeInTransaction({transaction:tx,intakeId,occurredAt:occurred_at,traceId:trace_id,title:boundedTicketTitle(source.summary),...(creationResolverTeamId===undefined?{}:{resolverTeamId:creationResolverTeamId})});
-            if(result.created){const event=await appendTicketEvent({transaction:tx,ticket:result.ticket,eventType:'ticket.created',
+            if(result.created){
+              if(manualSourceEnabled&&source.source_provider==='STAFF_MANUAL_REPORT')createdManualTicket=result.ticket.id;
+              const event=await appendTicketEvent({transaction:tx,ticket:result.ticket,eventType:'ticket.created',
               actor:{type:'PILOT_USER',id:principal.principal_id},traceId:trace_id});
               if(!appOnly&&notificationProjector)await notificationProjector.project({transaction:tx,ticket:result.ticket,event});
               if(realtimeProjector)await realtimeProjector.ticket({transaction:tx,ticket:result.ticket,event});}
@@ -206,6 +210,10 @@ export function createP2016ManualReviewFacade({pool,enabled=false,workspaceEnabl
             target_type:source.source_chat_type==='group'?'GROUP':'PERSON',target_id:source.source_chat_type==='group'?source.source_chat_id:source.reporter_wecom_userid}}:{})};
         const actions=await executor.execute({transaction,decision:appOnly?{...decision,applied_at:resolvedAt}:decision,context:actionContext});
         if(actions.some(a=>a.failed_safe))failP2016('REVIEW_ACTION_FAILED',409);
+        // The executor has now linked this exact Journey and Ticket. Both
+        // ordinary resolution and resolve-and-start share this transaction.
+        if(createdManualTicket&&await hasDirectoryAdmission(transaction,review.service_intake_id))
+          await saveManualTicketProfile(transaction,review.service_intake_id,createdManualTicket);
         if(appOnly&&v.resolution_code==='REQUEST_DESCRIPTION') {
           const journeyUpdate=await transaction.query(`UPDATE intake.contact_journey
             SET status='WAITING_DESCRIPTION',row_version=row_version+1,updated_at=GREATEST(created_at,platform.local_now())
@@ -249,11 +257,15 @@ export function createP2016ManualReviewFacade({pool,enabled=false,workspaceEnabl
       return readBeforeTransient(finalRead,()=>transactionP2016(pool,async transaction=>{
         await transaction.query('SET TRANSACTION READ ONLY');
         const context=await detail({authContext,reviewId,transaction});
-        await materialFor(context,transaction);
+        const material=await materialFor(context,transaction);
         const selected=await transaction.query<{state:unknown;snapshot:unknown;error:unknown;retryable:unknown}>(`SELECT state,result_snapshot AS snapshot,error_code AS error,retryable
           FROM pilot_ticket.ticket_command_receipt WHERE command_scope=$1 AND client_command_id=$2::uuid
           AND review_id=$3::uuid AND actor_principal_id=$4::uuid AND command_type='MANUAL_REVIEW' LIMIT 1`,
         ['P2_016:'+context.principal.principal_id,commandId,reviewId,context.principal.principal_id]);
+        if(material.material_basis.source_kind==='MANUAL'){
+          await query.commandSession(authContext)(transaction,context.principal.principal_id);
+          await canonicalItem({authContext,reviewId,transaction,clock:'physical'});
+        }
         const row=selected.rows[0],base={client_command_id:commandId,review_id:reviewId};
         if(!row||row.state==='STARTED')return publicP2016({...base,state:'UNKNOWN'});
         try{
@@ -278,8 +290,12 @@ export function createP2016ManualReviewFacade({pool,enabled=false,workspaceEnabl
         if(!workspaceEnabled)return publicP2016({...review,...(report?{web_report:report}:{}),allowed_resolutions:Object.keys(ACTIONS),unsupported_resolutions:['LINK_EXISTING_JOURNEY']});
         const material=await materialFor({review,principal,store},transaction,input.clock);
         const manual=manualSourceEnabled&&material.material_basis.source_kind==='MANUAL'?await readManualReportSource(transaction,review.service_intake_id,input.clock):null;
+        const contact=manual?.report.identity_source==='VERIFIED_DIRECTORY_SELECTION'&&await hasDirectoryAdmission(transaction,review.service_intake_id)
+          ?await readManualReviewContact(transaction,review.service_intake_id,review.journey_id):null;
+        if(contact)await query.commandSession(input.authContext)(transaction,principal.principal_id);
         const allowed=review.status!=='PENDING'?[]:material.material_basis.stale?['CANCEL_REVIEW']:Object.keys(ACTIONS);
-        return publicP2016({...review,...(report?{web_report:report}:{}),...(manual?{manual_report:manual.report}:{}),...material,canonical_item:await canonicalItem(input),allowed_resolutions:allowed,unsupported_resolutions:['LINK_EXISTING_JOURNEY']});
+        return publicP2016({...review,...(report?{web_report:report}:{}),...(manual?{manual_report:manual.report}:{}),
+          ...(contact?{manual_contact:contact}:{}),...material,canonical_item:await canonicalItem(input),allowed_resolutions:allowed,unsupported_resolutions:['LINK_EXISTING_JOURNEY']});
       }
       // A composing transaction owns its rollback and the full route's recheck.
       return input.transaction?readDetail():readBeforeTransient(currentRead,readDetail);

@@ -257,7 +257,7 @@ export function createYxxSelfServiceNativeHttp({
     if(view==='reports'||view==='department'){
       const filters=parseH5ReportFilters({search:url.searchParams.get('search'),status:url.searchParams.get('status') as 'OPEN'|'ACTIVE'|'COMPLETED'|'DISMISSED'|null});
       if(view==='department')return {view,...filters};
-      const source=url.searchParams.get('source');if(source!==null&&source!=='WEB'&&source!=='BOT')throw error('YXX_INPUT_INVALID');
+      const source=url.searchParams.get('source');if(source!==null&&source!=='WEB'&&source!=='BOT'&&source!=='MANUAL')throw error('YXX_INPUT_INVALID');
       return {view,source,...filters};
     }
     throw error('YXX_INPUT_INVALID');
@@ -414,7 +414,7 @@ export function createYxxSelfServiceNativeHttp({
       const listPath = url.pathname === '/api/yixiaoxiu/my-reports';
       if (listPath && request.method === 'GET') {
         const allowed = new Set(['source', 'cursor', 'limit']);
-        if (url.searchParams.has('source') && !['WEB', 'BOT'].includes(url.searchParams.get('source') as string)) throw error('YXX_INPUT_INVALID');
+        if (url.searchParams.has('source') && !['WEB', 'BOT', 'MANUAL'].includes(url.searchParams.get('source') as string)) throw error('YXX_INPUT_INVALID');
         if ([...url.searchParams.keys()].some((key) => !allowed.has(key) || url.searchParams.getAll(key).length !== 1)) throw error('YXX_INPUT_INVALID');
         await currentMember(request);
         json(response, 200, await query.list({ request, source: url.searchParams.get('source') as YxxMemberSource|null, cursor: url.searchParams.get('cursor'), limit: url.searchParams.get('limit') })); return true;

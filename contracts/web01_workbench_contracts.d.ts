@@ -37,6 +37,8 @@ export interface WorkbenchCard {
   location: string | null; reporter_name: string | null;
   /** Historical labels, or an explicitly attributed later lookup; the original snapshot is unchanged. */
   reporter_department?: string | null;
+  /** Explicit PC board/search display only. The detail endpoint retains its independent acquisition time. */
+  reporter_sex?: Pick<NonNullable<WorkbenchDetail['reporter_sex']>,'value'|'source'>;
   reporter_profile?: {state:'PENDING'|'PARTIAL'|'RESOLVED'|'UNAVAILABLE';source:'REPORT_SNAPSHOT'|'LATER_LOOKUP'|null;captured_at:string|null};
   assignee_name: string | null; review_reason: string | null;
   created_at: string; updated_at: string; completed_at: string | null;
@@ -63,8 +65,11 @@ export interface WorkbenchRecord {
   actor_ref?: string | null;
   old_status: string | null; new_status: string | null;
   read_material?:{source_ref:string;revision:string};
+  /** Authorized attachments on one H5 update to a manually registered ticket. */
+  manual_media?:{media_ref:string;kind:'IMAGE'|'VOICE'|'VIDEO'}[];
 }
 export interface WorkbenchDetail {
+  reporter_sex?: {value:'MALE'|'FEMALE';source:'REPORT_SNAPSHOT'|'LATER_LOOKUP'|'HISTORICAL_EVIDENCE';captured_at:string|null}|null;
   item: WorkbenchCard; description: string | null;
   /** First receipt/registration of the original report, when its source is readable. */
   reported_at?: string | null;

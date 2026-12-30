@@ -1,3 +1,5 @@
+import {decodeContactChange} from '../contracts/workbench-reporter-selection-browser-contracts.mjs';
+import type {DirectoryContactChange,DirectoryManualReportCommand} from '../../../../contracts/workbench_reporter_candidates_contracts';
 import {normalizeSearchCriteria,searchCriteriaKey,searchParameters} from '../../../../shared/workbench-search-contracts.mjs';
 import {decodeWebUrge} from '../../../../shared/workbench-web-report-browser-contracts.mjs';
 import type {WorkbenchSearchCriteria,WorkbenchSearchPage} from '../../../../contracts/workbench_search_contracts';
@@ -102,6 +104,23 @@ export class ApiError extends Error {
   readonly requestId:string;readonly requestIdSource:'response'|'local';readonly retryableStorage:boolean;
   constructor(public status:number,public code:string,requestId?:string,retryableStorage=false){super(code);this.requestId=requestId||crypto.randomUUID();this.requestIdSource=requestId?'response':'local';this.retryableStorage=retryableStorage;}
 }
+export class DirectoryReportRefused extends Error {
+  readonly #change:DirectoryContactChange|null;
+  constructor(change:DirectoryContactChange|null){super('DIRECTORY_REPORT_NOT_ACCEPTED');this.#change=change;}
+  get change(){return this.#change;}
+}
+// Keep ambiguous responses, including an existing command conflict, on the
+// receipt path. Only a correlated negative answer can authorize a resubmit.
+export function checkDirectoryReportRefusal(status:number,body:unknown,command:DirectoryManualReportCommand){
+  const value=object(body),error=object(value.error);
+  if(status===409&&error.code==='P2_016_REPORTER_CONTACT_CHANGED'){
+    throw new DirectoryReportRefused(decodeContactChange(value,command,notificationDatetime));
+  }
+  if(status===409&&error.code==='P2_016_VERSION_CONFLICT'&&Object.keys(value).length===1&&
+      Object.keys(error).length===2&&error.retryable===false)throw new DirectoryReportRefused(null);
+  if(error.code==='P2_016_COMMAND_CONFLICT'||error.code==='P2_016_VERSION_CONFLICT'
+    ||error.code==='P2_016_REPORTER_CONTACT_CHANGED')throw new UnknownCommandOutcome();
+}
 export class UnconfirmedClaimReplay extends UnknownCommandOutcome {}
 export class ConfirmedClaimRejection extends ApiError {constructor(status:number,code:string,readonly commandId:string){super(status,code);}}
 export class ConfirmedManualReportRejection extends ApiError {constructor(status:number,code:string,readonly commandId:string){super(status,code);}}
@@ -110,7 +129,7 @@ function text(value:unknown): string {if(typeof value!=='string')throw new ApiEr
 function nullable(value:unknown): string|null {return value===null?null:text(value);}
 function strings(value:unknown):string[] {if(!Array.isArray(value))throw new ApiError(502,'INVALID_RESPONSE');return value.map(text);}
 function datetime(value:unknown):string {const v=text(value);if(!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/u.test(v))throw new ApiError(502,'INVALID_RESPONSE');return v;}
-export {notificationDatetime as decodeWorkbenchDateTime};
+export {notificationDatetime as decodeWorkbenchDateTime,id as decodeWorkbenchId,object as decodeWorkbenchObject};
 function notificationDatetime(value:unknown):LocalDateTime {
   const v=datetime(value),year=Number(v.slice(0,4)),month=Number(v.slice(5,7)),day=Number(v.slice(8,10));
   const hour=Number(v.slice(11,13)),minute=Number(v.slice(14,16)),second=Number(v.slice(17,19));
@@ -170,8 +189,21 @@ function decodeCardClosure(value:unknown,column:BoardColumn,status:string):Workb
   return {kind:expected,source:v.source as NonNullable<WorkbenchCard['closure']>['source'],reason_code:bounded(v.reason_code,64),reason_label:bounded(v.reason_label,128),reason_note:bounded(v.reason_note,2000),
     secondary_reason:secondary,ended_by_display_name:actor,ended_at:v.ended_at===null?null:notificationDatetime(v.ended_at),duplicate_of:duplicate,can_restore:v.can_restore};
 }
+const displayReporterSex={'x-workbench-reporter-sex':'true'};
+function decodeReporterSex(raw:unknown,detail=false):WorkbenchCard['reporter_sex']{
+  if(!raw||typeof raw!=='object'||Array.isArray(raw))return;
+  const value=object(raw),source=value.source;
+  if(Object.keys(value).length!==(detail?3:2)||(value.value!=='MALE'&&value.value!=='FEMALE')||
+    (source!=='REPORT_SNAPSHOT'&&source!=='LATER_LOOKUP'&&source!=='HISTORICAL_EVIDENCE'))return;
+  if(detail){
+    if(value.captured_at===null){if(source!=='HISTORICAL_EVIDENCE')return;}
+    else{try{datetime(value.captured_at);}catch{return;}}
+  }
+  return {value:value.value,source};
+}
 function decodeCard(value:unknown):WorkbenchCard {
   const v=object(value);if(Object.hasOwn(v,'follow_up_schedule')&&v.kind!=='ticket')throw new ApiError(502,'INVALID_RESPONSE');if(!['ticket','review','intake'].includes(text(v.kind))||!['pending','active','handled'].includes(text(v.column)))throw new ApiError(502,'INVALID_RESPONSE');
+  const sex=v.kind==='ticket'||(v.kind==='review'&&v.source==='MANUAL')?decodeReporterSex(v.reporter_sex):undefined;
   let reporterProfile:WorkbenchCard['reporter_profile'];
   if(Object.hasOwn(v,'reporter_profile')){
     const p=object(v.reporter_profile);
@@ -188,6 +220,7 @@ function decodeCard(value:unknown):WorkbenchCard {
     ...(Object.hasOwn(v,'attention')?{attention:decodeAttention(v.attention)}:{}),
     ...(Object.hasOwn(v,'web_report_urge')?{web_report_urge:(()=>{if(v.kind!=='ticket')throw new ApiError(502,'INVALID_RESPONSE');try{return decodeWebUrge(v.web_report_urge);}catch{throw new ApiError(502,'INVALID_RESPONSE');}})()}:{}),
     ...(Object.hasOwn(v,'supplement_follow_up')?{supplement_follow_up:(()=>{if(v.kind!=='ticket')throw new ApiError(502,'INVALID_RESPONSE');try{return decodeSupplementSummary(v.supplement_follow_up);}catch{throw new ApiError(502,'INVALID_RESPONSE');}})()}:{}),
+    ...(sex?{reporter_sex:sex}:{}),
     location:nullable(v.location),reporter_name:nullable(v.reporter_name),reporter_department:v.reporter_department===undefined?null:nullable(v.reporter_department),...(reporterProfile?{reporter_profile:reporterProfile}:{}),assignee_name:nullable(v.assignee_name),review_reason:nullable(v.review_reason),
     created_at:datetime(v.created_at),updated_at:datetime(v.updated_at),completed_at:v.completed_at===null?null:datetime(v.completed_at)};
 }
@@ -213,7 +246,7 @@ function decodeSearchPage(value:unknown,expected:WorkbenchSearchCriteria):Workbe
   const until=new Date(Date.parse(criteria.handled_to+'T00:00:00Z')+86_400_000).toISOString().slice(0,10)+' 00:00:00';
   if(range.from!==criteria.handled_from+' 00:00:00'||range.until!==until)throw new ApiError(502,'INVALID_RESPONSE');
  }
- const allowed=['kind','id','intake_id','number','title','status','column','priority','source','source_label','source_group','location','reporter_name','reporter_department','reporter_profile','assignee_name','review_reason','created_at','updated_at','completed_at','closure','service','stage_entered_at','attention','supplement_follow_up','follow_up_schedule','web_report_urge'];
+ const allowed=['kind','id','intake_id','number','title','status','column','priority','source','source_label','source_group','location','reporter_name','reporter_department','reporter_profile','reporter_sex','assignee_name','review_reason','created_at','updated_at','completed_at','closure','service','stage_entered_at','attention','supplement_follow_up','follow_up_schedule','web_report_urge'];
  const items=page.items.map(value=>{
   const item=object(value);if(Object.keys(item).some(key=>!allowed.includes(key)))throw new ApiError(502,'INVALID_RESPONSE');return decodeCard(item);
  });
@@ -225,7 +258,15 @@ function decodeRecord(value:unknown):WorkbenchRecord {
   const v=object(value);if(!['REPORT','INTERNAL','EXTERNAL'].includes(text(v.audience)))throw new ApiError(502,'INVALID_RESPONSE');
   const material=Object.hasOwn(v,'read_material')?object(v.read_material):null;
   if(material&&(v.audience!=='REPORT'||Object.keys(material).length!==2||typeof material.source_ref!=='string'||!/^(?:channel:[1-9][0-9]{0,18}|(?:web|manual):[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/u.test(material.source_ref)||typeof material.revision!=='string'||!/^[1-9][0-9]{0,18}$/u.test(material.revision)||BigInt(material.revision)>9223372036854775807n))throw new ApiError(502,'INVALID_RESPONSE');
-  return {id:text(v.id),at:datetime(v.at),type:text(v.type),text:nullable(v.text),audience:v.audience as WorkbenchRecord['audience'],actor:nullable(v.actor),...(v.actor_ref===undefined?{}:{actor_ref:v.actor_ref===null?null:id(v.actor_ref)}),old_status:nullable(v.old_status),new_status:nullable(v.new_status),...(material?{read_material:{source_ref:text(material.source_ref),revision:text(material.revision)}}:{})};
+  const manualMedia=v.manual_media;
+  if(manualMedia!==undefined&&(!material||!text(material.source_ref).startsWith('web:')||v.id!==material.source_ref
+    ||!Array.isArray(manualMedia)||manualMedia.length>8))throw new ApiError(502,'INVALID_RESPONSE');
+  const media=manualMedia?.map((value:unknown):NonNullable<WorkbenchRecord["manual_media"]>[number]=>{
+    const entry=object(value),kind=entry.kind;
+    if(Object.keys(entry).length!==2||kind!=='IMAGE'&&kind!=='VOICE'&&kind!=='VIDEO')throw new ApiError(502,'INVALID_RESPONSE');
+    return {media_ref:id(entry.media_ref),kind};
+  });
+  return {...(media?{manual_media:media}:{}),id:text(v.id),at:datetime(v.at),type:text(v.type),text:nullable(v.text),audience:v.audience as WorkbenchRecord['audience'],actor:nullable(v.actor),...(v.actor_ref===undefined?{}:{actor_ref:v.actor_ref===null?null:id(v.actor_ref)}),old_status:nullable(v.old_status),new_status:nullable(v.new_status),...(material?{read_material:{source_ref:text(material.source_ref),revision:text(material.revision)}}:{})};
 }
 function decodeDetail(value:unknown):WorkbenchDetail {
   const v=object(value),r=object(v.responsibility);if(!Array.isArray(v.records)||v.records.length>100)throw new ApiError(502,'INVALID_RESPONSE');
@@ -239,12 +280,17 @@ function decodeDetail(value:unknown):WorkbenchDetail {
   }
   let requested:CanonicalItem|undefined;
   if(Object.hasOwn(v,'requested_item')){const req=object(v.requested_item);if(Object.keys(req).length!==2||req.kind!=='review')throw new ApiError(502,'INVALID_RESPONSE');requested={kind:'review',id:id(req.id)};}
-  return {item:decodeCard(v.item),description:nullable(v.description),reported_at:v.reported_at===undefined||v.reported_at===null?null:datetime(v.reported_at),records:v.records.map(decodeRecord),next_cursor:nullable(v.next_cursor),
+  const item=decodeCard(v.item);
+  // A detail uses only the evidence on its own response, never a cached page.
+  const sex=decodeReporterSex(v.reporter_sex,true);
+  if(sex&&(item.kind==='ticket'||item.kind==='review'&&item.source==='MANUAL'))item.reporter_sex=sex;
+  else delete item.reporter_sex;
+  return {item,description:nullable(v.description),reported_at:v.reported_at===undefined||v.reported_at===null?null:datetime(v.reported_at),records:v.records.map(decodeRecord),next_cursor:nullable(v.next_cursor),
     responsibility:{ticket_assignee_name:nullable(r.ticket_assignee_name),conversation_assignees:strings(r.conversation_assignees)},...(refs?{review_refs:refs}:{}),...(requested?{requested_item:requested}:{})};
 }
 import type {WorkbenchActivityCapability} from '../../../../contracts/workbench_activity_contracts';
 export interface Principal {current_profile_available?:boolean;media_employee_read_enabled?:boolean;web_reports_enabled?:boolean;workbench_reminders_enabled?:boolean;reminders_endpoint?:'/api/workbench/reminders'|null;manual_review_resolve_and_start_enabled?:boolean;board_actions_enabled?:boolean;login_ref:string|null}
-export interface Principal extends Partial<WorkbenchActivityCapability>,WorkbenchRealtimeCapability,P2016ReturnToDispatchCapability,WaitingCapability {staff_management_enabled?:boolean;workbench_search_enabled?:boolean;supplement_follow_up_enabled?:boolean;supplement_follow_up_draft_recovery_enabled?:boolean;incident_delivery_control_enabled?:boolean;incident_delivery_control_draft_recovery_enabled?:boolean;workbench_follow_enabled?:boolean;workbench_follow_draft_recovery_enabled?:boolean;notification_exceptions_enabled?:boolean;assignment_history_enabled?:boolean;ticket_takeover_completion_enabled?:boolean;ticket_takeover_completion_draft_recovery_enabled?:boolean;ticket_takeover_enabled?:boolean;ticket_takeover_draft_recovery_enabled?:boolean;personal_read_enabled?:boolean;ticket_round_notifications_enabled:boolean;follow_up_schedules_enabled:boolean;follow_up_schedule_receipt_enabled:boolean;follow_up_schedule_draft_recovery_enabled?:boolean;ticket_reopen_draft_recovery_enabled?:boolean;ticket_reopen_rounds_enabled:boolean;ticket_unassign_enabled:boolean;ticket_unassign_draft_recovery_enabled:boolean;ticket_assignment_enabled:boolean;ticket_assignment_draft_recovery_enabled:boolean;manual_reports_enabled:boolean;reporter_candidates_enabled?:boolean;manual_report_draft_recovery_enabled:boolean;principal_id:string;display_name:string;roles:string[];csrf_token:string|null;source_group_directory_enabled:boolean;internal_notes_enabled:boolean;ticket_self_handling_enabled:boolean;ticket_conversation_self_handling_enabled:boolean;ticket_conversation_draft_recovery_enabled:boolean;ticket_staff_completion_enabled:boolean;draft_recovery_enabled:boolean;closure_draft_recovery_enabled:boolean;staff_completion_draft_recovery_enabled:boolean;manual_review_enabled:boolean;manual_review_draft_recovery_enabled:boolean;conversation_inbox_enabled?:boolean;conversation_workspace_enabled:boolean;conversation_draft_recovery_enabled:boolean;incident_owner_transfer_enabled?:boolean;incident_owner_transfer_draft_recovery_enabled?:boolean;incident_public_progress_enabled?:boolean;incident_public_progress_draft_recovery_enabled?:boolean;incident_internal_notes_enabled?:boolean;incident_internal_note_draft_recovery_enabled?:boolean;incident_candidate_workspace_enabled:boolean;incident_candidate_draft_recovery_enabled:boolean;logout_enabled:boolean}
+export interface Principal extends Partial<WorkbenchActivityCapability>,WorkbenchRealtimeCapability,P2016ReturnToDispatchCapability,WaitingCapability {reporter_directory_status_enabled?:boolean;reporter_directory_sync_enabled?:boolean;staff_management_enabled?:boolean;workbench_search_enabled?:boolean;supplement_follow_up_enabled?:boolean;supplement_follow_up_draft_recovery_enabled?:boolean;incident_delivery_control_enabled?:boolean;incident_delivery_control_draft_recovery_enabled?:boolean;workbench_follow_enabled?:boolean;workbench_follow_draft_recovery_enabled?:boolean;notification_exceptions_enabled?:boolean;assignment_history_enabled?:boolean;ticket_takeover_completion_enabled?:boolean;ticket_takeover_completion_draft_recovery_enabled?:boolean;ticket_takeover_enabled?:boolean;ticket_takeover_draft_recovery_enabled?:boolean;personal_read_enabled?:boolean;ticket_round_notifications_enabled:boolean;follow_up_schedules_enabled:boolean;follow_up_schedule_receipt_enabled:boolean;follow_up_schedule_draft_recovery_enabled?:boolean;ticket_reopen_draft_recovery_enabled?:boolean;ticket_reopen_rounds_enabled:boolean;ticket_unassign_enabled:boolean;ticket_unassign_draft_recovery_enabled:boolean;ticket_assignment_enabled:boolean;ticket_assignment_draft_recovery_enabled:boolean;manual_reports_enabled:boolean;reporter_candidates_enabled?:boolean;manual_report_draft_recovery_enabled:boolean;principal_id:string;display_name:string;roles:string[];csrf_token:string|null;source_group_directory_enabled:boolean;internal_notes_enabled:boolean;ticket_self_handling_enabled:boolean;ticket_conversation_self_handling_enabled:boolean;ticket_conversation_draft_recovery_enabled:boolean;ticket_staff_completion_enabled:boolean;draft_recovery_enabled:boolean;closure_draft_recovery_enabled:boolean;staff_completion_draft_recovery_enabled:boolean;manual_review_enabled:boolean;manual_review_draft_recovery_enabled:boolean;conversation_inbox_enabled?:boolean;conversation_workspace_enabled:boolean;conversation_draft_recovery_enabled:boolean;incident_owner_transfer_enabled?:boolean;incident_owner_transfer_draft_recovery_enabled?:boolean;incident_public_progress_enabled?:boolean;incident_public_progress_draft_recovery_enabled?:boolean;incident_internal_notes_enabled?:boolean;incident_internal_note_draft_recovery_enabled?:boolean;incident_candidate_workspace_enabled:boolean;incident_candidate_draft_recovery_enabled:boolean;logout_enabled:boolean}
 function optionalFlag(value:unknown):boolean{if(value===undefined)return false;if(typeof value!=='boolean')throw new ApiError(502,'INVALID_RESPONSE');return value;} export function decodePrincipal(value:unknown):Principal {
   const v=object(value),waitingEnabled=optionalFlag(v.ticket_waiting_actions_enabled),waitingRecovery=optionalFlag(v.ticket_waiting_action_draft_recovery_enabled),returnEnabled=optionalFlag(v.ticket_return_to_dispatch_enabled),returnRecovery=optionalFlag(v.ticket_return_to_dispatch_draft_recovery_enabled),unassign=optionalFlag(v.ticket_unassign_enabled),unassignRecovery=optionalFlag(v.ticket_unassign_draft_recovery_enabled),interval=v.polling_interval_ms,expires=text(v.expires_epoch_ms),revision=nullable(v.authorization_revision),manual=optionalFlag(v.manual_review_enabled),recovery=optionalFlag(v.manual_review_draft_recovery_enabled),manualReports=optionalFlag(v.manual_reports_enabled),reporterCandidates=optionalFlag(v.reporter_candidates_enabled),manualReportRecovery=optionalFlag(v.manual_report_draft_recovery_enabled),followUp=optionalFlag(v.follow_up_schedules_enabled),followUpRecovery=optionalFlag(v.follow_up_schedule_draft_recovery_enabled);
   const loginRef=nullable(v.login_ref);
@@ -271,7 +317,7 @@ function optionalFlag(value:unknown):boolean{if(value===undefined)return false;i
     if(Object.keys(limits).length!==Object.keys(expected).length||Object.entries(expected).some(([key,value])=>limits[key]!==value))throw new ApiError(502,'INVALID_RESPONSE');
     activity={activity_enabled:v.activity_enabled,activity_limits:expected};
   }
-  return {...activity,staff_management_enabled:optionalFlag(v.staff_management_enabled),current_profile_available:optionalFlag(v.current_profile_available),web_reports_enabled:optionalFlag(v.web_reports_enabled),media_employee_read_enabled:optionalFlag(v.media_employee_read_enabled),board_actions_enabled:optionalFlag(v.board_actions_enabled),workbench_search_enabled:optionalFlag(v.workbench_search_enabled),workbench_reminders_enabled:reminders,reminders_endpoint:reminders?'/api/workbench/reminders':null,supplement_follow_up_enabled:supplement,supplement_follow_up_draft_recovery_enabled:supplementRecovery,incident_delivery_control_enabled:optionalFlag(v.incident_delivery_control_enabled),incident_delivery_control_draft_recovery_enabled:optionalFlag(v.incident_delivery_control_draft_recovery_enabled),workbench_follow_enabled:follow,workbench_follow_draft_recovery_enabled:followRecovery,notification_exceptions_enabled:optionalFlag(v.notification_exceptions_enabled),incident_owner_transfer_enabled:optionalFlag(v.incident_owner_transfer_enabled),incident_owner_transfer_draft_recovery_enabled:optionalFlag(v.incident_owner_transfer_draft_recovery_enabled),incident_public_progress_enabled:optionalFlag(v.incident_public_progress_enabled),incident_public_progress_draft_recovery_enabled:optionalFlag(v.incident_public_progress_draft_recovery_enabled),incident_internal_notes_enabled:optionalFlag(v.incident_internal_notes_enabled),incident_internal_note_draft_recovery_enabled:optionalFlag(v.incident_internal_note_draft_recovery_enabled),assignment_history_enabled:optionalFlag(v.assignment_history_enabled),ticket_waiting_actions_enabled:waitingEnabled,ticket_waiting_action_draft_recovery_enabled:waitingRecovery,ticket_return_to_dispatch_enabled:returnEnabled,ticket_return_to_dispatch_draft_recovery_enabled:returnRecovery,personal_read_enabled:optionalFlag(v.personal_read_enabled),principal_id:id(v.principal_id),display_name:text(v.display_name),roles:strings(v.roles),ticket_round_notifications_enabled:optionalFlag(v.ticket_round_notifications_enabled),follow_up_schedules_enabled:followUp,follow_up_schedule_receipt_enabled:optionalFlag(v.follow_up_schedule_receipt_enabled),follow_up_schedule_draft_recovery_enabled:followUpRecovery,ticket_reopen_rounds_enabled:optionalFlag(v.ticket_reopen_rounds_enabled),ticket_reopen_draft_recovery_enabled:optionalFlag(v.ticket_reopen_draft_recovery_enabled),ticket_unassign_enabled:unassign,ticket_unassign_draft_recovery_enabled:unassignRecovery,ticket_takeover_completion_enabled:optionalFlag(v.ticket_takeover_completion_enabled),ticket_takeover_completion_draft_recovery_enabled:optionalFlag(v.ticket_takeover_completion_draft_recovery_enabled),ticket_takeover_enabled:optionalFlag(v.ticket_takeover_enabled),ticket_takeover_draft_recovery_enabled:optionalFlag(v.ticket_takeover_draft_recovery_enabled),ticket_assignment_enabled:optionalFlag(v.ticket_assignment_enabled),ticket_assignment_draft_recovery_enabled:optionalFlag(v.ticket_assignment_draft_recovery_enabled),csrf_token:nullable(v.csrf_token),source_group_directory_enabled:v.source_group_directory_enabled,internal_notes_enabled:v.internal_notes_enabled,ticket_self_handling_enabled:v.ticket_self_handling_enabled,ticket_conversation_self_handling_enabled:v.ticket_conversation_self_handling_enabled,ticket_conversation_draft_recovery_enabled:v.ticket_conversation_draft_recovery_enabled,ticket_staff_completion_enabled:v.ticket_staff_completion_enabled,draft_recovery_enabled:v.draft_recovery_enabled,closure_draft_recovery_enabled:optionalFlag(v.closure_draft_recovery_enabled),staff_completion_draft_recovery_enabled:v.staff_completion_draft_recovery_enabled,manual_review_resolve_and_start_enabled:optionalFlag(v.manual_review_resolve_and_start_enabled),manual_review_enabled:manual,manual_review_draft_recovery_enabled:recovery,manual_reports_enabled:manualReports,reporter_candidates_enabled:reporterCandidates,manual_report_draft_recovery_enabled:manualReportRecovery,conversation_inbox_enabled:optionalFlag(v.conversation_inbox_enabled),conversation_workspace_enabled:v.conversation_workspace_enabled,conversation_draft_recovery_enabled:v.conversation_draft_recovery_enabled,incident_candidate_workspace_enabled:v.incident_candidate_workspace_enabled,incident_candidate_draft_recovery_enabled:v.incident_candidate_draft_recovery_enabled,logout_enabled:v.logout_enabled,
+  return {...activity,reporter_directory_status_enabled:optionalFlag(v.reporter_directory_status_enabled),reporter_directory_sync_enabled:optionalFlag(v.reporter_directory_sync_enabled),staff_management_enabled:optionalFlag(v.staff_management_enabled),current_profile_available:optionalFlag(v.current_profile_available),web_reports_enabled:optionalFlag(v.web_reports_enabled),media_employee_read_enabled:optionalFlag(v.media_employee_read_enabled),board_actions_enabled:optionalFlag(v.board_actions_enabled),workbench_search_enabled:optionalFlag(v.workbench_search_enabled),workbench_reminders_enabled:reminders,reminders_endpoint:reminders?'/api/workbench/reminders':null,supplement_follow_up_enabled:supplement,supplement_follow_up_draft_recovery_enabled:supplementRecovery,incident_delivery_control_enabled:optionalFlag(v.incident_delivery_control_enabled),incident_delivery_control_draft_recovery_enabled:optionalFlag(v.incident_delivery_control_draft_recovery_enabled),workbench_follow_enabled:follow,workbench_follow_draft_recovery_enabled:followRecovery,notification_exceptions_enabled:optionalFlag(v.notification_exceptions_enabled),incident_owner_transfer_enabled:optionalFlag(v.incident_owner_transfer_enabled),incident_owner_transfer_draft_recovery_enabled:optionalFlag(v.incident_owner_transfer_draft_recovery_enabled),incident_public_progress_enabled:optionalFlag(v.incident_public_progress_enabled),incident_public_progress_draft_recovery_enabled:optionalFlag(v.incident_public_progress_draft_recovery_enabled),incident_internal_notes_enabled:optionalFlag(v.incident_internal_notes_enabled),incident_internal_note_draft_recovery_enabled:optionalFlag(v.incident_internal_note_draft_recovery_enabled),assignment_history_enabled:optionalFlag(v.assignment_history_enabled),ticket_waiting_actions_enabled:waitingEnabled,ticket_waiting_action_draft_recovery_enabled:waitingRecovery,ticket_return_to_dispatch_enabled:returnEnabled,ticket_return_to_dispatch_draft_recovery_enabled:returnRecovery,personal_read_enabled:optionalFlag(v.personal_read_enabled),principal_id:id(v.principal_id),display_name:text(v.display_name),roles:strings(v.roles),ticket_round_notifications_enabled:optionalFlag(v.ticket_round_notifications_enabled),follow_up_schedules_enabled:followUp,follow_up_schedule_receipt_enabled:optionalFlag(v.follow_up_schedule_receipt_enabled),follow_up_schedule_draft_recovery_enabled:followUpRecovery,ticket_reopen_rounds_enabled:optionalFlag(v.ticket_reopen_rounds_enabled),ticket_reopen_draft_recovery_enabled:optionalFlag(v.ticket_reopen_draft_recovery_enabled),ticket_unassign_enabled:unassign,ticket_unassign_draft_recovery_enabled:unassignRecovery,ticket_takeover_completion_enabled:optionalFlag(v.ticket_takeover_completion_enabled),ticket_takeover_completion_draft_recovery_enabled:optionalFlag(v.ticket_takeover_completion_draft_recovery_enabled),ticket_takeover_enabled:optionalFlag(v.ticket_takeover_enabled),ticket_takeover_draft_recovery_enabled:optionalFlag(v.ticket_takeover_draft_recovery_enabled),ticket_assignment_enabled:optionalFlag(v.ticket_assignment_enabled),ticket_assignment_draft_recovery_enabled:optionalFlag(v.ticket_assignment_draft_recovery_enabled),csrf_token:nullable(v.csrf_token),source_group_directory_enabled:v.source_group_directory_enabled,internal_notes_enabled:v.internal_notes_enabled,ticket_self_handling_enabled:v.ticket_self_handling_enabled,ticket_conversation_self_handling_enabled:v.ticket_conversation_self_handling_enabled,ticket_conversation_draft_recovery_enabled:v.ticket_conversation_draft_recovery_enabled,ticket_staff_completion_enabled:v.ticket_staff_completion_enabled,draft_recovery_enabled:v.draft_recovery_enabled,closure_draft_recovery_enabled:optionalFlag(v.closure_draft_recovery_enabled),staff_completion_draft_recovery_enabled:v.staff_completion_draft_recovery_enabled,manual_review_resolve_and_start_enabled:optionalFlag(v.manual_review_resolve_and_start_enabled),manual_review_enabled:manual,manual_review_draft_recovery_enabled:recovery,manual_reports_enabled:manualReports,reporter_candidates_enabled:reporterCandidates,manual_report_draft_recovery_enabled:manualReportRecovery,conversation_inbox_enabled:optionalFlag(v.conversation_inbox_enabled),conversation_workspace_enabled:v.conversation_workspace_enabled,conversation_draft_recovery_enabled:v.conversation_draft_recovery_enabled,incident_candidate_workspace_enabled:v.incident_candidate_workspace_enabled,incident_candidate_draft_recovery_enabled:v.incident_candidate_draft_recovery_enabled,logout_enabled:v.logout_enabled,
     realtime_sse_enabled:v.realtime_sse_enabled,realtime_sse_available:v.realtime_sse_available,sse_endpoint:v.realtime_sse_enabled?'/api/realtime/events?scope=workbench':null,polling_interval_ms:interval,expires_epoch_ms:expires,authorization_revision:revision,login_ref:loginRef};
 }
 function version(value:unknown):number {if(typeof value!=='number'||!Number.isSafeInteger(value)||value<1||value>2147483647)throw new ApiError(502,'INVALID_RESPONSE');return value;}
@@ -281,7 +327,7 @@ function decodeTicketContext(value:unknown,ticketId:string):TicketCommandContext
   const team=text(v.resolver_team_id);if(!/^[A-Z][A-Z0-9_]{0,63}$/u.test(team))throw new ApiError(502,'INVALID_RESPONSE');
   if(actions.some(action=>['take-and-start','accept-for-later','take-and-start-with-conversations','accept-for-later-with-conversations','complete','return-to-dispatch'].includes(action))&&!Object.hasOwn(v,'handling_cycle'))throw new ApiError(502,'INVALID_RESPONSE');
   let followUp:NonNullable<P2016TicketDetail['reopen_follow_up']>|undefined;
-  if(Object.hasOwn(v,'reopen_follow_up')){const f=object(v.reopen_follow_up);if(Object.keys(f).length!==3||f.origin!=='WEB_REPORTER'&&f.origin!=='BOT_REPORTER'&&f.origin!=='STAFF'||typeof f.is_previous_handler!=='boolean'||f.awaiting_acceptance!==true)throw new ApiError(502,'INVALID_RESPONSE');followUp={origin:f.origin,is_previous_handler:f.is_previous_handler,awaiting_acceptance:true};}
+  if(Object.hasOwn(v,'reopen_follow_up')){const f=object(v.reopen_follow_up);if(Object.keys(f).length!==3||f.origin!=='WEB_REPORTER'&&f.origin!=='BOT_REPORTER'&&f.origin!=='MANUAL_REPORTER'&&f.origin!=='STAFF'||typeof f.is_previous_handler!=='boolean'||f.awaiting_acceptance!==true)throw new ApiError(502,'INVALID_RESPONSE');followUp={origin:f.origin,is_previous_handler:f.is_previous_handler,awaiting_acceptance:true};}
   return {id:ticket,version:version(v.version),...(Object.hasOwn(v,'assignee_id')?{assignee_id:v.assignee_id===null?null:id(v.assignee_id)}:{}),...(Object.hasOwn(v,'status')?{status:text(v.status)}:{}),allowed_actions:actions,resolver_team_id:team,...(Object.hasOwn(v,'handling_cycle')?{handling_cycle:v.handling_cycle===null?null:decodeCycle(v.handling_cycle)}:{}),...(followUp?{reopen_follow_up:followUp}:{})};
 }
 function decodeTicketNotifications(value:unknown):{items:P2016TicketNotification[]} {
@@ -425,6 +471,13 @@ async function postFollow(requested:FollowItem,command:WorkbenchFollowCommand,cs
   }catch(error){current();if(error instanceof RetryableStorageOutcome||error instanceof ApiError&&error.code!=='INVALID_RESPONSE')throw error;throw new UnknownCommandOutcome();}
 }
 export const api={
+  reporterDirectoryStatus:(signal:AbortSignal)=>get('/api/workbench/reporter-directory/status',signal,value=>{
+    const v=object(value),members=v.members,departments=v.departments;
+    if(Object.keys(v).length!==3||typeof members!=='number'||!Number.isInteger(members)||members<0||members>20000
+      ||typeof departments!=='number'||!Number.isInteger(departments)||departments<0||departments>5000
+      ||(v.last_success_at===null?members!==0||departments!==0:!members||!departments))throw new ApiError(502,'INVALID_RESPONSE');
+    return {members,departments,last_success_at:v.last_success_at===null?null:datetime(v.last_success_at)};
+  }),
   profile:(signal:AbortSignal)=>get('/api/workbench/profile',signal,value=>{const v=object(value);if(Object.keys(v).length!==2||!Object.hasOwn(v,'name')||!Object.hasOwn(v,'department'))throw new ApiError(502,'INVALID_RESPONSE');return {name:nullable(v.name),department:nullable(v.department)};}),
   peopleProfile:(displayName:string,csrfToken:string|null,signal:AbortSignal):Promise<{name:string;department:string|null}>=>get('/api/workbench/people/profile',signal,value=>{
     const v=object(value);
@@ -440,11 +493,12 @@ export const api={
     }
     return {phone:null};}),
   reporterProfile:(kind:WorkbenchCard['kind'],id:string,signal:AbortSignal)=>get('/api/workbench/items/'+kind+'/'+id+'/reporter-profile',signal,value=>{const v=object(value);if(Object.keys(v).length!==3||typeof v.source!=='string'||!['REPORT_SNAPSHOT','CURRENT_PROFILE','RETAINED_PROFILE','UNAVAILABLE'].includes(v.source))throw new ApiError(502,'INVALID_RESPONSE');return {name:nullable(v.name),department:nullable(v.department),current:v.source==='CURRENT_PROFILE'};}),
-  search:(criteria:WorkbenchSearchCriteria,cursor:string|null,signal:AbortSignal,csrfToken:string|null=null):Promise<WorkbenchSearchPage>=>{
+  search:(criteria:WorkbenchSearchCriteria,cursor:string|null,signal:AbortSignal,csrfToken:string|null=null,display=false):Promise<WorkbenchSearchPage>=>{
     const params=searchParameters(criteria);params.set('limit','50');if(cursor!==null)params.set('cursor',cursor);
     const target='/api/workbench/search?'+params,decode=(value:unknown)=>decodeSearchPage(value,criteria);
-    if(new TextEncoder().encode(target).byteLength<=2048)return get(target,signal,decode);
-    return get('/api/workbench/search',signal,decode,{method:'POST',headers:{'content-type':'application/json',...(csrfToken?{'x-csrf-token':csrfToken}:{})},body:JSON.stringify({criteria,cursor,limit:50})});
+    const headers=display?displayReporterSex:{};
+    if(new TextEncoder().encode(target).byteLength<=2048)return get(target,signal,decode,{headers});
+    return get('/api/workbench/search',signal,decode,{method:'POST',headers:{...headers,'content-type':'application/json',...(csrfToken?{'x-csrf-token':csrfToken}:{})},body:JSON.stringify({criteria,cursor,limit:50})});
   },
   supplementFollowUpMaterial:(ticketId:string,target:SupplementFollowUpTarget,signal:AbortSignal)=>get('/api/tickets/'+encodeURIComponent(ticketId)+'/supplement-follow-up/material?'+new URLSearchParams({source_ref:target.source_ref,revision:target.revision}),signal,value=>{try{return decodeSupplementMaterial(value,ticketId,target);}catch{throw new ApiError(502,'INVALID_RESPONSE');}}),
   supplementFollowUpPage:(ticketId:string,cursor:string|null,signal:AbortSignal):Promise<SupplementFollowUpPage>=>get('/api/tickets/'+encodeURIComponent(ticketId)+'/supplement-follow-up?'+new URLSearchParams({limit:'50',...(cursor?{cursor}:{})}),signal,value=>{try{return decodeSupplementPage(value,ticketId);}catch{throw new ApiError(502,'INVALID_RESPONSE');}}),
@@ -610,18 +664,24 @@ export const api={
   manualReportCapabilities:(signal:AbortSignal):Promise<ManualReportCapabilities>=>get('/api/workbench/reports/capabilities',signal,value=>{try{return decodeManualReportCapabilities(value);}catch{throw new ApiError(502,'INVALID_RESPONSE');}}),
   manualReportReceipt:(commandId:string,signal:AbortSignal):Promise<ManualReportAdmissionReceipt>=>get('/api/workbench/reports/commands/'+encodeURIComponent(commandId),signal,value=>{try{return decodeManualReportReceipt(value,commandId);}catch{throw new ApiError(502,'INVALID_RESPONSE');}}),
   submitManualReport:async(command:ManualReportAdmissionCommand,csrfToken:string|null,signal:AbortSignal):Promise<ManualReportAdmissionResult>=>{
+    const current=captureWorkbenchRead(signal);
     try{
       const response=await fetch('/api/workbench/reports',{method:'POST',signal,credentials:'same-origin',redirect:'error',cache:'no-store',headers:{accept:'application/json','content-type':'application/json','idempotency-key':command.client_command_id,...(csrfToken?{'x-csrf-token':csrfToken}:{})},body:JSON.stringify(command)});
+      current();
       if(!response.ok&&response.status!==401&&command.reporter.verification==='VERIFIED_SELECTION'&&response.headers.get('content-type')?.startsWith('application/json')){
         try{const rejected=decodeVerifiedManualReportRejection(await response.clone().json(),command.client_command_id);throw new ConfirmedManualReportRejection(response.status,rejected.error.code,rejected.receipt.client_command_id);}
         catch(error){if(error instanceof ConfirmedManualReportRejection)throw error;}
       }
       if([401,403,404].includes(response.status))return await rejectAuthorization(response);
-      const value:unknown=await readWorkbenchJson(response),v=object(value);
+      const value:unknown=await readWorkbenchJson(response);current();const v=object(value);
+      if(!response.ok&&command.schema_version===2)checkDirectoryReportRefusal(response.status,v,command);
       if(!response.ok){if(isRetryableStorage503(response,v))throw new RetryableStorageOutcome();const e=object(v.error),code=text(e.code);if(!/^P2_016_[A-Z][A-Z0-9_]{0,55}$/u.test(code))throw new UnknownCommandOutcome();
         if(response.status<500||v.ok===false&&typeof v.replayed==='boolean'&&e.retryable===false||code==='P2_016_DISABLED')throw new ApiError(response.status,code);throw new UnknownCommandOutcome();}
-      const result=decodeManualReportResult(v,command.client_command_id);if(result.source!==command.source||result.reporter_verification!==(command.reporter.verification==='VERIFIED_SELECTION'?'VERIFIED':'UNVERIFIED')||response.status!==(result.replayed?200:202))throw new UnknownCommandOutcome();return result;
-    }catch(error){if(error instanceof RetryableStorageOutcome||error instanceof ApiError&&([401,403,404].includes(error.status)||error.code!=='INVALID_RESPONSE'))throw error;throw new UnknownCommandOutcome();}
+      const result=decodeManualReportResult(v,command.client_command_id);
+      if(result.source!==command.source||result.reporter_verification!==(command.reporter.verification==='UNVERIFIED'?'UNVERIFIED':'VERIFIED')
+        ||response.status!==(result.replayed?200:202))throw new UnknownCommandOutcome();
+      return result;
+    }catch(error){if(error instanceof DirectoryReportRefused||error instanceof RetryableStorageOutcome||error instanceof ApiError&&([401,403,404].includes(error.status)||error.code!=='INVALID_RESPONSE'))throw error;throw new UnknownCommandOutcome();}
   },
   relatedConversations:(ticketId:string,cursor:string|null,signal:AbortSignal):Promise<P2016RelatedConversationPage>=>get('/api/tickets/'+encodeURIComponent(ticketId)+'/related-conversations?'+new URLSearchParams({limit:'20',...(cursor?{cursor}:{})}),signal,value=>{
     const v=object(value);if(Object.keys(v).length!==2||!Array.isArray(v.items)||v.items.length>20)throw new ApiError(502,'INVALID_RESPONSE');
@@ -700,12 +760,12 @@ export const api={
     const receipt=decodeTicketReceipt(v,ticketId),cycle=decodeCycle(v.handling_cycle);if(cycle.first_responsibility_event_id===null)throw new UnknownCommandOutcome();
     return {...receipt,handling_cycle:{...cycle,first_responsibility_event_id:cycle.first_responsibility_event_id}};
   },checking),
-  board:(column:BoardColumn,range:BoardCompletionRange,cursor:string|null,signal:AbortSignal,scope?:'team'|'related',dates?:{from:string;to:string})=>get('/api/workbench/board?'+new URLSearchParams({column,range,limit:'50',...(cursor?{cursor}:{}),...(scope?{scope}:{}),...(range==='custom'&&dates?{handled_from:dates.from,handled_to:dates.to}:{})}),signal,decodePage),
-  detail:(kind:string,id:string,cursor:string|null,signal:AbortSignal)=>get('/api/workbench/items/'+encodeURIComponent(kind)+'/'+encodeURIComponent(id)+'?'+new URLSearchParams({limit:'50',...(cursor?{cursor}:{})}),signal,value=>{
+  board:(column:BoardColumn,range:BoardCompletionRange,cursor:string|null,signal:AbortSignal,scope?:'team'|'related',dates?:{from:string;to:string})=>get('/api/workbench/board?'+new URLSearchParams({column,range,limit:'50',...(cursor?{cursor}:{}),...(scope?{scope}:{}),...(range==='custom'&&dates?{handled_from:dates.from,handled_to:dates.to}:{})}),signal,decodePage,{headers:displayReporterSex}),
+  detail:(kind:string,id:string,cursor:string|null,signal:AbortSignal,display=false)=>get('/api/workbench/items/'+encodeURIComponent(kind)+'/'+encodeURIComponent(id)+'?'+new URLSearchParams({limit:'50',...(cursor?{cursor}:{})}),signal,value=>{
     const detail=decodeDetail(value);if(detail.item.kind!==kind||detail.item.id.toLowerCase()!==id.toLowerCase()){
       if(kind!=='review'||detail.requested_item?.kind!==kind||detail.requested_item.id.toLowerCase()!==id.toLowerCase())throw new ApiError(502,'INVALID_RESPONSE');
     }else if(detail.requested_item)throw new ApiError(502,'INVALID_RESPONSE');return detail;
-  }),
+  },display?{headers:displayReporterSex}:{}),
   async saveGroupName(ref:string,command:SourceGroupNameCommand,csrfToken:string|null,signal:AbortSignal):Promise<SourceGroupNameResult> {
     try{
       const response=await fetch('/api/workbench/source-groups/'+encodeURIComponent(ref)+'/name',{

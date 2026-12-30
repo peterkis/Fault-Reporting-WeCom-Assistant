@@ -1,4 +1,5 @@
 import {ApiError,RetryableStorageOutcome,UnknownCommandOutcome,isRetryableStorage503,readWorkbenchJson} from '../../api/client';
+import type {ManualReviewContact} from '../../../../../contracts/p2_016_contracts';
 import type {CanonicalItem,ReviewCommand,ReviewCommandResult,ReviewMaterialProjection,ReviewReceipt} from '../../../../../contracts/workbench_review_contracts';
 import {decodeManualReportProjection} from '../../contracts/workbench-manual-report-browser-contracts.mjs';
 import type {ManualReportSourceProjection} from '../../contracts/workbench-manual-report-browser-contracts.mjs';
@@ -7,6 +8,7 @@ export const resolutions={CONFIRM_TICKET_ELIGIBLE:'确认为故障，受理工�
 export type Resolution=keyof typeof resolutions;
 export interface ReviewView extends ReviewMaterialProjection {
   manual_report?:ManualReportSourceProjection;
+  manual_contact?:ManualReviewContact;
   id:string;decision_id:string;service_intake_id:string;review_reason:string;row_version:string;status:'PENDING'|'RESOLVED'|'CANCELLED';canonical_item:CanonicalItem;
   evidence:{result:string;reason:string;known:{field:string;value:string}[];missing:string[];conflicts:{code:string;sources:string[]}[];
     sources:string[];versions:string[];risk:string;provenance:{field:string;value:string;source:string;confidence:string}[];suggestions:{type:string;policy:string}[]};
@@ -36,6 +38,18 @@ function scalar(value:unknown):string|number|boolean|null{
   invalid();
 }
 function shown(value:unknown):string{const v=Array.isArray(value)?list(value,100,scalar):scalar(value);return typeof v==='string'?v:JSON.stringify(v);}
+function decodeReviewContact(value:unknown):ManualReviewContact{
+  const contact=exact(value,['actor_display_name','report_department','contact','contact_source','contact_edited']);
+  const label=(value:unknown,max=100)=>{
+    if(typeof value!=='string'||!value.trim()||[...value].length>max||/[\u0000-\u001f\u007f]/u.test(value))invalid();
+    return value;
+  };
+  const source=contact.contact_source,edited=flag(contact.contact_edited);
+  if((source!=='MANUAL'&&source!=='DIRECTORY')||(edited&&source!=='MANUAL'))invalid();
+  return {actor_display_name:label(contact.actor_display_name,128),contact:label(contact.contact),
+    report_department:contact.report_department===null?null:label(contact.report_department),
+    contact_source:source,contact_edited:edited};
+}
 function decodeReview(value:unknown,target:string):ReviewView{
   const v=object(value),s=object(v.safe_result),basis=exact(v.material_basis,['source_kind','original_revision','current_revision','original_hash','current_hash','stale','reason']);
   if(uuid(v.id).toLowerCase()!==target.toLowerCase()||(v.status!=='PENDING'&&v.status!=='RESOLVED'&&v.status!=='CANCELLED')
@@ -43,6 +57,8 @@ function decodeReview(value:unknown,target:string):ReviewView{
   let manual:ManualReportSourceProjection|undefined;
   if(basis.source_kind==='MANUAL'){try{manual=decodeManualReportProjection(v.manual_report);}catch{invalid();}}
   else if(Object.hasOwn(v,'manual_report'))invalid();
+  const contact=Object.hasOwn(v,'manual_contact')?decodeReviewContact(v.manual_contact):undefined;
+  if(contact&&manual?.identity_source!=='VERIFIED_DIRECTORY_SELECTION')invalid();
   const stale=flag(basis.stale),reason=basis.reason as ReviewView['material_basis']['reason'];if(stale===(reason==='CURRENT'))invalid();
   const allowed=list(v.allowed_resolutions,8,resolution);if(new Set(allowed).size!==allowed.length||(v.status!=='PENDING'&&allowed.length)||(stale&&allowed.some(item=>item!=='CANCEL_REVIEW')))invalid();
   const unsupported=list(v.unsupported_resolutions,1,item=>{if(item!=='LINK_EXISTING_JOURNEY')invalid();return 'LINK_EXISTING_JOURNEY' as const;});if(new Set(unsupported).size!==unsupported.length)invalid();
@@ -55,7 +71,7 @@ function decodeReview(value:unknown,target:string):ReviewView{
   const projection:ReviewMaterialProjection={material_basis:{source_kind:basis.source_kind,original_revision:reviewVersion(basis.original_revision,true),current_revision:reviewVersion(basis.current_revision,true),
     original_hash:hash(basis.original_hash),current_hash:hash(basis.current_hash),stale,reason},materials,materials_truncated:flag(v.materials_truncated)};
   hash(s.input_hash);hash(s.result_hash);flag(s.manual_review_required);flag(s.ticket_creation_recommended);flag(s.incident_review_candidate);
-  return {...projection,...(manual?{manual_report:manual}:{}),id:uuid(v.id),decision_id:uuid(v.decision_id),service_intake_id:uuid(v.service_intake_id),review_reason:code(v.review_reason_code),row_version:reviewVersion(v.row_version),status:v.status,
+  return {...projection,...(manual?{manual_report:manual}:{}),...(contact?{manual_contact:contact}:{}),id:uuid(v.id),decision_id:uuid(v.decision_id),service_intake_id:uuid(v.service_intake_id),review_reason:code(v.review_reason_code),row_version:reviewVersion(v.row_version),status:v.status,
     canonical_item:canonicalItem(v.canonical_item),allowed_resolutions:allowed,unsupported_resolutions:unsupported,
     evidence:{result:code(s.result_code),reason:code(s.reason_code),known,missing:list(s.unknown_fields,100,item=>text(item,128)),
       conflicts:list(s.conflicts,100,item=>{const c=object(item);return {code:code(c.code),sources:c.source_refs===undefined?[]:list(c.source_refs,100,item=>text(item,160))};}),

@@ -384,11 +384,19 @@ test('source-group list rechecks ADMIN before returning a failed required lookup
 
 test('concrete staff HTTP reads recheck the very Cookie revoked at the query port',async t=>{
   const {authenticatedWorkbenchRoutes,workbenchReadPosts}=await import('../app/server/src/p2-006-workbench-http.mjs');
+  const {createWorkbenchManualReports}=await import('../app/server/src/workbench-manual-reports.mjs');
   const {READ_SESSION}=await import('../app/server/src/platform/transient-storage-failure.mjs');
   const {createWorkbenchSearchHttp}=await import('../app/server/src/workbench-search-http.mjs');
   const {createWorkbenchActivityHttp}=await import('../app/server/src/workbench-activity-http.mjs');
   const {createP2016WorkbenchHttp}=await import('../app/server/src/p2-016-workbench-http.mjs');
   const {parseSearchRequest}=await import('../shared/workbench-search-contracts.mjs');
+  const {createWorkbenchNotificationOptions}=await import('../app/server/src/human-workbench-configuration.mjs');
+  const {createYxxDelegatedIdentityMapping}=await import('../app/server/src/p2-g2-yixiaoxiu-delegated-identity.mjs');
+  const entry={enabled:true,corpId:'test',agentId:'1',botId:'test',identityMode:'VERIFIED_APP_OPENID',memberIdsConfirmed:true,
+    proofRef:'tests/approved',proofKind:'SYNTHETIC',validationProfile:'ISOLATED_TEST'};
+  const mapping=await createYxxDelegatedIdentityMapping({config:entry,accessTokenProvider:async()=>assert.fail('no member reads')});
+  const notifications=createWorkbenchNotificationOptions({memberEntry:entry,appChannelAccountId:'test'},'test-key');
+  const selection={settings:{bindingsFile:'unused',phoneEnabled:false},entry,mapping,notifications,verifyMember:async()=>assert.fail('not reached')};
 
   // These are end-user requests. Their verb, path and expected access are independent of
   // the dispatch classifier. A new read POST requires a working request and fault site.
@@ -400,6 +408,13 @@ test('concrete staff HTTP reads recheck the very Cookie revoked at the query por
     ['POST','/api/workbench/search','search',parseSearchRequest(new URLSearchParams('column=pending&limit=1'))],
     ['POST','/api/workbench/activity/batch-view','batchView',{schema_version:1,targets:[{kind:'ticket',id:sessionId}]}],
     ['POST','/api/workbench/people/profile','lookup',{display_name:'Synthetic'}],
+    ['POST','/api/workbench/reporter-directory/suggestions','suggestions',{q:'张'}],
+    ['POST','/api/workbench/reporter-directory/draft-access','draftAccess',{directory_version:'A'.repeat(43),department_ref:'B'.repeat(43),
+      person_ref:'C'.repeat(43),relationship_ref:'D'.repeat(43),selection_ref:'E'.repeat(43)}],
+    ['POST','/api/workbench/reporter-directory/recent-tickets','recentTickets',{directory_version:'A'.repeat(43),
+      department_ref:'B'.repeat(43),person_ref:'C'.repeat(43),relationship_ref:'D'.repeat(43),selection_ref:'E'.repeat(43)}],
+    ['POST','/api/workbench/reporter-directory/selection','selection',{directory_version:'A'.repeat(43),department_ref:'B'.repeat(43),
+      person_ref:'C'.repeat(43),relationship_ref:'D'.repeat(43)}],
   ];
   const posts=reads.filter(([method])=>method==='POST').map(([,path])=>path).sort();
 
@@ -417,6 +432,8 @@ test('concrete staff HTTP reads recheck the very Cookie revoked at the query por
       const search=createWorkbenchSearchHttp({search:fault('search')},true);
       const activity=createWorkbenchActivityHttp({batchView:fault('batchView'),view:fault('view'),online:fault('online')});
       const tickets=createP2016WorkbenchHttp({enabled:true,query:{list:fault('list')},peopleProfile:{lookup:fault('lookup')}});
+      const reports=createWorkbenchManualReports({enabled:true,draftRecoveryEnabled:true,pool:{connect:fault(['selection','recentTickets','draftAccess'].includes(port)?port:'suggestions')},
+        reporterSuggestions:{scope:'synthetic',file:'unused',secret:'synthetic-test-secret',selection}});
       const authenticate=request=>{
         events.push(request.headers.cookie);
         return {auth_method:'COOKIE',principal_id:principalId,expires_epoch_ms:expiresEpochMs(),csrf_token:'synthetic',
@@ -431,7 +448,7 @@ test('concrete staff HTTP reads recheck the very Cookie revoked at the query por
         assert.deepEqual(events,['session=synthetic',port,'original Cookie']);
         assert.equal(response.status,revoke?401:503);
         assert.deepEqual(await response.json(),{error:{code:revoke?'WORKBENCH_UNAUTHENTICATED':'WORKBENCH_STORAGE_FAILED',retryable:!revoke}});
-      },{authenticatedHandler:async context=>(await search(context))||(await activity(context))||tickets(context)});
+      },{authenticatedHandler:async context=>(await search(context))||(await activity(context))||(await reports.handler(context))||tickets(context)});
     });
   }
   assert.deepEqual(Object.values(workbenchReadPosts).sort(),posts);

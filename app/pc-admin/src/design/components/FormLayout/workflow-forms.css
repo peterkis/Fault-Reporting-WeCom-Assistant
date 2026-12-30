@@ -21,7 +21,7 @@
 .manual-review label {display:grid;gap:var(--space-1-5);margin:var(--space-3) 0; }
 .manual-review select {width:100%;min-width:0;min-height:var(--control-h-md);padding:var(--space-2);border:1px solid var(--border-default);border-radius:var(--radius-sm);background:var(--bg-canvas); }
 .manual-review dl>div {display:grid;grid-template-columns:90px minmax(0,1fr);gap:var(--space-2); }
-.manual-review dd {margin:0; }
+.manual-review dd {margin:0;overflow-wrap:anywhere; }
 .manual-review ol,.manual-review ul {padding-left:var(--space-5); }
 .manual-review details {margin:var(--space-3) 0; }
 .manual-review small {color:var(--text-secondary); }

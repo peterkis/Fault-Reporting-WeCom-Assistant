@@ -1,5 +1,62 @@
 {
   "schema_version": 1,
+  "local": [
+    {
+      "pattern": "^tests/helpers/human-workbench-process-fixture\\.mts$",
+      "direct": ["tests/human-workbench-process.browser.test.mts", "tests/human-workbench-directory.browser.test.mts"],
+      "batch": []
+    },
+    {
+      "pattern": "^tests/helpers/(human-workbench-boundaries-role|p2-015-postgres-harness|web01-workbench-fixture)\\.m[jt]s$",
+      "direct": ["tests/human-workbench-process.browser.test.mts", "tests/human-workbench-directory.browser.test.mts"],
+      "batch": ["tests/web01-workbench.integration.test.mjs"]
+    },
+    {
+      "pattern": "^app/server/(src|scripts)/manual-reporter-(directory|sync|search)",
+      "direct": ["tests/p2-007-third-party-staff-directory.integration.test.mjs"],
+      "batch": ["tests/human-workbench-process.browser.test.mts", "tests/human-workbench-directory.browser.test.mts", "tests/human-workbench-configuration.test.mts"]
+    },
+    {
+      "pattern": "(manual-reporter-(suggestions|search|selection|members)|workbench[-_]reporter[-_]candidates|workbench-reporter-phones)",
+      "direct": ["tests/wbint-t18-reporter-candidates.integration.test.mts"],
+      "batch": ["tests/t18-candidate-proof-resources.test.mts", "tests/human-workbench-process.browser.test.mts", "tests/human-workbench-directory.browser.test.mts", "tests/t18-verified-admission-boundaries.integration.test.mts"]
+    },
+    {
+      "pattern": "(workbench-manual-reports|features/manual-report/)",
+      "direct": ["tests/wbint-t17-manual-source-contracts.test.mts"],
+      "batch": ["tests/wbint-t17-manual-receipts.integration.test.mts", "tests/wbint-t17-manual-authority.browser.test.mts", "tests/wbint-t19-manual-self-handling-unknown.browser.test.mts", "tests/wbint-t18-reporter-candidates.integration.test.mts"]
+    },
+    {
+      "pattern": "human-workbench-(role|configuration)|features/(reporter-directory|reminders)/|web01-workbench-static",
+      "direct": ["tests/human-workbench-configuration.test.mts"],
+      "batch": ["tests/human-workbench-process.browser.test.mts", "tests/human-workbench-directory.browser.test.mts"]
+    },
+    {
+      "pattern": "p2-006-workbench-http|p2-016-(workbench-(http|wecom-auth)|runtime)",
+      "direct": ["tests/p2-006-workbench.test.mjs"],
+      "batch": ["tests/p2-016-workbench-auth.integration.test.mjs", "tests/p2-016-workbench-http.integration.test.mjs", "tests/human-workbench-process.browser.test.mts", "tests/human-workbench-directory.browser.test.mts"]
+    },
+    {
+      "pattern": "bot-reporter-feedback",
+      "direct": ["tests/wbint-t21-bot-feedback.integration.test.mts"],
+      "batch": ["tests/t21-final-authorizer-write-loss.integration.test.mts", "tests/t21-bot-round-idempotency.integration.test.mts", "tests/t21-bot-staff-same-round-race.integration.test.mts"]
+    },
+    {
+      "pattern": "(yxx-application-member-auth|yixiaoxiu-delegated-identity|workbench-app-notification-target)",
+      "direct": ["tests/yxx-h5-application-auth.test.mts"],
+      "batch": ["tests/t25-manual-member-details.integration.test.mts", "tests/t25-app-delivery-http-recovery.integration.test.mts", "tests/human-workbench-process.browser.test.mts", "tests/human-workbench-directory.browser.test.mts"]
+    },
+    {
+      "pattern": "^app/pc-admin/src/(app/(App|Workbench|WorkbenchDetail)\\.tsx|api/client\\.ts)$",
+      "direct": ["tests/web01-workbench.test.mts"],
+      "batch": ["tests/human-workbench-process.browser.test.mts", "tests/human-workbench-directory.browser.test.mts", "tests/web01-workbench.integration.test.mjs"]
+    },
+    {
+      "pattern": "ticket-reporter-(profiles|sex|history)|reporter-directory-fields",
+      "direct": ["tests/ticket-reporter-profiles.test.mts"],
+      "batch": ["tests/human-workbench-process.browser.test.mts", "tests/human-workbench-directory.browser.test.mts"]
+    }
+  ],
   "profiles": {
     "claim-indexes": {
       "selections": ["skip-locked-claims"],
@@ -319,7 +376,7 @@
       "reason": "Local visual tooling pure-function tests; captures remain local and are not routed into CI browser runs"
     },
     {
-      "pattern": "^tools/ts-migration/(?:pr-plan|check-agent-docs|t02-expiry)(?:\\.test)?\\.mts$",
+      "pattern": "^tools/ts-migration/(?:pr-plan|resume-selection|check-agent-docs|t02-expiry)(?:\\.test)?\\.mts$",
       "profiles": [
         "policy"
       ],

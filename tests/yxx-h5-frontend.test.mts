@@ -154,6 +154,12 @@ test('H5 ticket collection labels stay consistent without changing Chinese repor
  for(const key of ['records','departmentStats','recent','emptyDescription','queryEmpty','readonly','viewReceipt','noDescription','webSource','emptyHistory','readFailure'])assert.doesNotMatch(en[key],/\breports\b/i,key);
  const chinese={records:'我的工单',departmentStats:'上报 {{total}} 件 · {{active}} 件处理中',recent:'最近报修工单',emptyDescription:'提交报修后，可在这里查看处理进度。',queryEmpty:'没有符合条件的工单',readonly:'当前报修入口为只读，可继续查看本人记录。',viewReceipt:'查看回执',noDescription:'现场材料报修',webSource:'网页报修',emptyHistory:'当前无进行中或待处理工单',readFailure:'暂时无法读取工单'};
  for(const[key,value]of Object.entries(chinese))assert.equal(zh[key],value,key);
+ for(const [key,cn,english] of [
+  ['manualSource','工作人员代录','Staff reports'],['manualPhone','电话代录','Reported by phone'],
+  ['manualOnSite','现场代录','Reported in person'],['manualTitle','工作人员为您登记的报修','Recorded for you by support staff'],
+ ] as const){
+  assert.equal(zh[key],cn,key);assert.equal(en[key],english,key);
+ }
  assert.equal(en.botHistory,'Open original report');assert.equal(zh.botHistory,'查看原报修记录');assert.equal(en.heroCta,'Report an IT fault');assert.equal(zh.heroCta,'立即上报 IT 故障');
 });
 
@@ -170,7 +176,7 @@ test('H5 greeting periods translate with a member name in Simplified Chinese and
  }
 });
 
-test('H5 official compiled catalogs preserve all 502 bilingual messages and their interpolation',async t=>{
+test('H5 official compiled catalogs preserve all 512 bilingual messages and their interpolation',async t=>{
  const loader=createH5PureModuleLoader(),{compileH5Catalog}=await import(await loader.moduleUrl('../compile-i18n.ts')),{default:i18n}=await import(await loader.moduleUrl('i18n.ts')),language=i18n.language;
  const sources={translation:'i18n.ts',auth:'components/auth-messages.ts',command:'components/command-messages.ts',help:'components/help-messages.ts',voice:'components/voice-messages.ts'};let count=0;
  for(const[namespace,path]of Object.entries(sources)){
@@ -180,7 +186,9 @@ test('H5 official compiled catalogs preserve all 502 bilingual messages and thei
    const expected=message.replace(/\{\{\s*([\w]+)\s*\}\}/gu,(_token:string,name:string)=>{const value=parameters[name];assert.notEqual(value,undefined);return value??'';}),id=namespace+':'+key;assert.ok(Array.isArray(catalog[id]),'Browser catalog must be official precompiled data');assert.equal(i18n.t(id,{...parameters,lng}),expected,id+' '+lng);count++;
   }
  }
- assert.equal(count,502);assert.equal(i18n.language,language,'Explicit translation reads must not activate another page language');t.diagnostic('OFFICIAL_LINGUI_COMPILED_MESSAGE_CONTROLS: 251 keys in two languages, full literal text and interpolation; no browser/runtime compiler is invoked.');
+ assert.equal(i18n.t('voice:supplementFileChanged',{lng:'zh-CN'}),'工单已更新，请重新上传已选附件。');
+ assert.equal(i18n.t('voice:supplementFileChanged',{lng:'en'}),'Ticket updated. Upload the selected files again.');
+ assert.equal(count,512);assert.equal(i18n.language,language,'Explicit translation reads must not activate another page language');t.diagnostic('OFFICIAL_LINGUI_COMPILED_MESSAGE_CONTROLS: 256 keys in two languages, full literal text and interpolation; no browser/runtime compiler is invoked.');
 });
 
 test('H5 catalog compiler fails closed on executable sources duplicate keys and malformed interpolation',async()=>{

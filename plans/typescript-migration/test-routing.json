@@ -1879,6 +1879,15 @@
       "requires_pyyaml": false
     },
     {
+      "path": "tests/p2-007-manual-report-directory-coverage.test.mts",
+      "mode": "STAGED_RUNTIME",
+      "node_flags": [],
+      "requires_database": false,
+      "requires_browser": false,
+      "requires_powershell": false,
+      "requires_pyyaml": false
+    },
+    {
       "path": "tests/t18-directory-label-contract.test.mts",
       "mode": "STAGED_RUNTIME",
       "node_flags": [],
@@ -7151,6 +7160,15 @@
       "requires_pyyaml": false
     },
     {
+      "path": "tests/human-workbench-directory.browser.test.mts",
+      "mode": "STAGED_RUNTIME",
+      "node_flags": [],
+      "requires_database": true,
+      "requires_browser": true,
+      "requires_powershell": false,
+      "requires_pyyaml": false
+    },
+    {
       "path": "tests/mvp-application-member.test.mts",
       "mode": "STAGED_RUNTIME",
       "node_flags": [],
@@ -8664,6 +8682,7 @@
       "tests/conversation-inbox.browser.test.mts",
       "tests/human-workbench-configuration.test.mts",
       "tests/human-workbench-process.browser.test.mts",
+      "tests/human-workbench-directory.browser.test.mts",
       "tests/mvp-application-member.test.mts",
       "tests/mvp-group-replies.integration.test.mts",
       "tests/mvp-notification-policy.integration.test.mts",
@@ -9499,7 +9518,8 @@
     ],
     "human-workbench-wiring": [
       "tests/human-workbench-configuration.test.mts",
-      "tests/human-workbench-process.browser.test.mts"
+      "tests/human-workbench-process.browser.test.mts",
+      "tests/human-workbench-directory.browser.test.mts"
     ],
     "yxx-h5-performance": [
       "tests/yxx-h5-migrate.integration.test.mts",
@@ -9527,7 +9547,8 @@
       "tests/yxx-h5-v2-contract.test.mts",
       "tests/yxx-h5-v2.integration.test.mts",
       "tests/mvp-application-members.integration.test.mts",
-      "tests/human-workbench-process.browser.test.mts"
+      "tests/human-workbench-process.browser.test.mts",
+      "tests/human-workbench-directory.browser.test.mts"
     ],
     "yxx-h5-rebuild": [
       "tests/yxx-h5-migrate.integration.test.mts",
@@ -9565,6 +9586,7 @@
       "tests/card42a-sql-contract.test.mts"
     ],
     "pr-core": [
+      "tests/p2-007-manual-report-directory-coverage.test.mts",
       "tests/card42b-realtime-stream-lock.integration.test.mts",
       "tests/card42b-for-share.integration.test.mts",
       "tests/transient-storage-failure.test.mts",
@@ -9673,6 +9695,11 @@
       "app/server/scripts/p2-g1-process-role.mts"
     ],
     "tests/human-workbench-process.browser.test.mts": [
+      "app/server/scripts/human-workbench.mts",
+      "app/server/scripts/human-workbench-role.mts",
+      "tests/helpers/human-workbench-boundaries-role.mts"
+    ],
+    "tests/human-workbench-directory.browser.test.mts": [
       "app/server/scripts/human-workbench.mts",
       "app/server/scripts/human-workbench-role.mts",
       "tests/helpers/human-workbench-boundaries-role.mts"

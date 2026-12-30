@@ -1,3 +1,4 @@
+import {ReporterGender} from '../reporters/ReporterGender';
 import {BlockSkeleton} from '../../design/components/Skeleton/Skeleton';
 import {ErrorState} from '../../design/components/ErrorState/ErrorState';
 import {useDelayedLoading} from '../../design/hooks/useDelayedLoading';
@@ -34,15 +35,26 @@ const reviewStatuses={PENDING:'待复核',RESOLVED:'已复核',CANCELLED:'已取
 const fields:Record<string,string>={selected_service_code:'服务',symptom_codes:'现象',domain_intent:'诉求',transaction_stage:'阶段',scope:'影响范围'};
 type State='idle'|'submitting'|'checking'|'unknown'|'succeeded'|'conflict'|'denied';
 const sameItem=(a:CanonicalItem,b:CanonicalItem)=>a.kind===b.kind&&a.id===b.id;
-function Evidence({view,principal}:{view:ReviewView;principal:Principal}){
-  const e=view.evidence;
+function Evidence({view,principal,item}:{view:ReviewView;principal:Principal;item:WorkbenchCard}){
+  const {evidence:e,manual_report:report,manual_contact:contact}=view;
+  const gender=item.reporter_sex&&sameItem(item,view.canonical_item)&&item.intake_id===view.service_intake_id
+    ?<ReporterGender item={item} principalId={principal.principal_id} showSource/>:null;
   return <>
-    {view.manual_report?<section data-review-manual-report aria-label="本次代录事实"><h4>{view.manual_report.source==='PHONE'?'电话代录':'现场代录'}</h4>
-      <p>{view.manual_report.identity_source==='VERIFIED_DIRECTORY_SELECTION'?'报修人资料已核实。':'报修人资料由人工填写。请按联系方式核实。系统不会自动通知此联系人。'}</p>
-      <dl><div><dt>报修人</dt><dd>{view.manual_report.reporter.name}</dd></div>{view.manual_report.reporter.verification==='UNVERIFIED'?<div><dt>联系方式</dt><dd>{view.manual_report.reporter.contact}</dd></div>:null}
-        <div><dt>科室</dt><dd>{view.manual_report.reporter.verification==='VERIFIED'?view.manual_report.reporter.departments.join('、')||'未提供':view.manual_report.reporter.department??'未填写'}</dd></div><div><dt>位置</dt><dd>{view.manual_report.location.unknown?'位置暂不清楚':view.manual_report.location.text}</dd></div></dl>
-      <p>代录人：{view.manual_report.actor_principal_id===principal.principal_id?principal.display_name:'其他工作人员'}</p>
+    {report?<section data-review-manual-report aria-label="本次代录事实"><h4>{report.source==='PHONE'?'电话代录':'现场代录'}</h4>
+      <p>{report.identity_source==='VERIFIED_DIRECTORY_SELECTION'?'报修人资料已核实。':'报修人资料由人工填写。请按联系方式核实。系统不会自动通知此联系人。'}</p>
+      <dl>
+        <div><dt>报修人</dt><dd>{report.reporter.name}{gender}</dd></div>
+        {report.reporter.verification==='UNVERIFIED'?<div><dt>联系方式</dt><dd>{report.reporter.contact}</dd></div>:null}
+        <div><dt>{contact?'原登记科室':'科室'}</dt><dd>{report.reporter.verification==='VERIFIED'?report.reporter.departments.join('、')||'未提供':report.reporter.department??'未填写'}</dd></div>
+        {contact?<><div><dt>本次科室</dt><dd>{contact.report_department??'未填写'}</dd></div>
+          <div><dt>本次回拨</dt><dd>{contact.contact} <small>{contact.contact_edited?'已手改':contact.contact_source==='DIRECTORY'?'目录回填':'人工填写'}</small></dd></div></>:null}
+        <div><dt>位置</dt><dd>{report.location.unknown?'位置暂不清楚':report.location.text}</dd></div>
+      </dl>
+      <p>代录人：{contact?.actor_display_name??(report.actor_principal_id===principal.principal_id?principal.display_name:'其他工作人员')}</p>
     </section>:null}
+    {!report&&gender&&item.reporter_name?<dl>
+      <div><dt>报修人</dt><dd>{item.reporter_name}{gender}</dd></div>
+    </dl>:null}
     {!['UNKNOWN','NONE','LOW'].includes(e.risk)?<p role="alert">报修内容有风险提示。请先核实，再处理。</p>:null}
     <section data-review-original aria-label="原判断"><WorkbenchDisclosure title={<>查看系统核对提示</>}><p>{e.missing.length?'信息尚不完整。请核对原始报修内容。':'请人工核对原始报修内容。系统建议不能代替您的判断。'}</p>{e.missing.some(field=>fields[field])?<p>需要核对：{e.missing.flatMap(field=>fields[field]?[fields[field]]:[]).join('、')}。</p>:null}{e.conflicts.length?<p>部分信息不一致。请联系报修人核实。</p>:null}</WorkbenchDisclosure></section>
     {view.materials.length||view.material_basis.stale||view.materials_truncated?<section data-review-materials aria-label="当前来源材料"><h4>本次报修内容</h4>
@@ -154,7 +166,7 @@ function ReviewForm({principal,item,reviewId,onBlockedChange,expanded,onReadStat
   // The separate review-start purpose must probe old opaque operations even on a terminal review.
   const folded=view.status!=='PENDING'&&!unresolved&&!hasReviewInput(value)&&!principal.manual_review_draft_recovery_enabled&&!startBlocked&&!startNavigationBlocked;
   const refreshButton=<HButton type="button" data-action="refresh-review" isDisabled={busy} onClick={()=>{void context.refetch();}} tone="secondary">刷新</HButton>;
-  return <StepWorkflow action="review" label="开始复核" available={view.status==='PENDING'&&view.allowed_resolutions.length>0} attention={expanded||unresolved||busy||hasReviewInput(value)||view.status!=='PENDING'||view.allowed_resolutions.length===0}><div data-review-id={reviewId}>{history?<><Evidence view={view} principal={principal}/>{refreshButton}</>:folded?<WorkbenchDisclosure title={<>{reviewStatuses[view.status]}，查看原始材料与判定</>} className="workflow-history"><Evidence view={view} principal={principal}/></WorkbenchDisclosure>:<><p className="review-instruction">{view.material_basis.stale?'原报修内容已变化，请核对新材料。':'请核对报修内容，再确认需要怎样处理。'}</p><Evidence view={view} principal={principal}/></>}
+  return <StepWorkflow action="review" label="开始复核" available={view.status==='PENDING'&&view.allowed_resolutions.length>0} attention={expanded||unresolved||busy||hasReviewInput(value)||view.status!=='PENDING'||view.allowed_resolutions.length===0}><div data-review-id={reviewId}>{history?<><Evidence view={view} principal={principal} item={item}/>{refreshButton}</>:folded?<WorkbenchDisclosure title={<>{reviewStatuses[view.status]}，查看原始材料与判定</>} className="workflow-history"><Evidence view={view} principal={principal} item={item}/></WorkbenchDisclosure>:<><p className="review-instruction">{view.material_basis.stale?'原报修内容已变化，请核对新材料。':'请核对报修内容，再确认需要怎样处理。'}</p><Evidence view={view} principal={principal} item={item}/></>}
     <HForm hidden={folded||history} onSubmit={event=>{event.preventDefault();if(!canSubmit||!capture||!value.choice)return;void send(Object.freeze({client_command_id:crypto.randomUUID(),expected_row_version:capture.row_version,
       expected_material_basis:capture.material_basis,resolution_code:value.choice,resolution_reason_code:value.reason}));}}><WorkbenchSelect label={<>复核结论 </>} aria-label="复核结论" value={value.choice} isDisabled={busy||unresolved||view.status!=='PENDING'} onChange={event=>{const choice=event as ReviewInput['choice'];if(choice==='MARK_OUT_OF_SCOPE'){closeItem(item,{...emptyClosureForm,reason:'NOT_IT_SCOPE'});return;}setValue(value=>({...value,choice,reason:choice?usualReasons[choice]:''}));}}><ListBox.Item id="" textValue={"请选择结论"}>请选择结论<ListBox.ItemIndicator/></ListBox.Item>{Object.entries(resolutions).filter(([code])=>code===value.choice||view.allowed_resolutions.includes(code as keyof typeof resolutions)).map(([code,label])=><ListBox.Item key={code} id={code} isDisabled={!view.allowed_resolutions.includes(code as keyof typeof resolutions)} textValue={String(label)+String(view.allowed_resolutions.includes(code as keyof typeof resolutions)?'':'（当前不可用）')}>{label}{view.allowed_resolutions.includes(code as keyof typeof resolutions)?'':'（当前不可用）'}<ListBox.ItemIndicator/></ListBox.Item>)}</WorkbenchSelect>{value.reason?<p>复核依据：{reasons[value.reason as keyof typeof reasons]??value.reason}</p>:null}<WorkbenchDisclosure title={<>修改复核原因</>} className="workflow-history" forceOpen={changed||undefined}><div hidden={value.choice==='MARK_OUT_OF_SCOPE'}><WorkbenchSelect label={<>复核原因 </>} aria-label="复核原因" value={value.reason} isDisabled={busy||unresolved||view.status!=='PENDING'} onChange={event=>setValue(value=>({...value,reason:event}))}><ListBox.Item id="" textValue={"请选择原因"}>请选择原因<ListBox.ItemIndicator/></ListBox.Item>{Object.entries(reasons).map(([code,label])=><ListBox.Item key={code} id={code} textValue={String(label)}>{label}<ListBox.ItemIndicator/></ListBox.Item>)}</WorkbenchSelect></div>{value.choice==='MARK_OUT_OF_SCOPE'?<ClosureReasonOptions options={Object.entries(reasons).map(([code,label])=>({value:code,label}))} value={value.reason} isDisabled={busy||unresolved||view.status!=='PENDING'} onChange={reason=>setValue(value=>({...value,reason}))}/>:null}<HButton type="button" data-action="capture-review" isDisabled={busy||unresolved||view.status!=='PENDING'||state==='succeeded'} onClick={()=>{setValue(value=>({...value,capture:{row_version:view.row_version,material_basis:view.material_basis.current_hash,canonical_item:view.canonical_item}}));setState('idle');setMessage('已明确使用最新报修内容；原选择和原因保留。');}} tone="secondary">使用最新报修内容</HButton><p hidden><span data-captured-review-version>{capture?.row_version??'尚未捕获'}</span><span data-captured-material-basis={capture?.material_basis??''}/></p></WorkbenchDisclosure>{changed?<p role="alert">报修内容已变化。您的选择已保留。请核对新内容，再点击“使用最新报修内容”。</p>:null}{draft.enabled?<DraftStatus data-review-draft-status role="status">{draft.message}</DraftStatus>:null}<ReviewStartControls principal={principal} reviewId={reviewId} value={value} available={allowed&&!changed} request={request} onBlockedChange={setStartNavigationBlocked} onBusyChange={setStartBlocked} onAttentionChange={setStartAttention}
         onRestoreReview={restored=>{setValue(restored);setState('idle');}} readCurrentReview={async signal=>{const current=await reviewApi.detail(reviewId,signal);client.setQueryData(key,current);return {...latest.current,capture:{row_version:current.row_version,material_basis:current.material_basis.current_hash,canonical_item:current.canonical_item}};}}

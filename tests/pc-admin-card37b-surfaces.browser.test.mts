@@ -378,6 +378,45 @@ test('37B R3 canceling an untouched closure does not grant X after completion',s
   assert.deepEqual(await b.evaluate('b5log.calls'),[]);
 }));
 
+test('37B a late pending preview cannot offer close while reopening a completed board card',suite,()=>scene(async s=>{
+  const {b,id,card,http}=s;
+  const path='/api/workbench/items/ticket/'+id;
+  // Hold actual responses so the old prefetch stays in the short cache through
+  // the board transition, independent of how fast this machine runs the test.
+  await b.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
+    const fetchOriginal=window.fetch;
+    const probe=window.detailGate={};
+    window.fetch=async function(...args){
+      const response=await fetchOriginal.apply(this,args);
+      if(response.ok&&new URL(args[0]?.url??args[0],location.href).pathname===${JSON.stringify(path)}){
+        const status=(await response.clone().json()).item.status;
+        if(status==='QUEUED'&&!probe.pending)await new Promise(resolve=>{probe.pending=resolve});
+        if(status==='COMPLETED'&&!probe.completed)await new Promise(resolve=>{probe.completed=resolve});
+      }
+      return response;
+    };
+  })()`});
+  await target(s,'board');
+  await hover(b,card+' .card-open');
+  await b.waitFor('Boolean(window.detailGate.pending)');
+  await move(b,{x:2,y:2});
+  const started=await http.start(id),done=await http.post(id,'complete',http.command(started));
+  assert.equal(done.status,200,await done.text());
+  await clickWorkbenchControl(b,'.ds-page-header button[aria-label=刷新]');
+  await b.waitFor(visible('.board-column.handled '+card));
+  await waitForAnimationsSettled(b);
+  await b.evaluate('window.detailGate.pending()');
+  await b.evaluate(frame);
+  await clickWorkbenchControl(b,card+' .card-open');
+  await b.waitFor('Boolean(window.detailGate.completed)&&'+visible('.detail-dialog'));
+  await b.evaluate(frame);
+  assert.equal(await b.evaluate(seen('.detail-dialog [data-action=cancel]')),false,'no stale action during the current read');
+  assert.equal(await b.evaluate(seen('.detail-dialog .ds-next-step')),false,'no stale workflow during the current read');
+  await b.evaluate('window.detailGate.completed()');
+  await b.waitFor(visible('.detail-dialog .ds-next-step'));
+  assert.equal(await b.evaluate(seen('.detail-dialog [data-action=cancel]')),false);
+}));
+
 test('37B R3 an idle close target gives a read-only role no recovery entry',suite,()=>scene(async s=>{
   const {b,id,card}=s;
   await target(s,'board');

@@ -5,6 +5,7 @@ import type {YxxMemberFlags} from './yxx-self-service-authorization.mjs';
 import type {BotReporterFeedbackInput,BotReporterFeedbackBootstrap,BotReporterFeedbackRecovery,BotReporterFeedbackContext,BotReporterFeedbackResult,BotReporterFeedbackReceipt} from '../../../contracts/bot_reporter_feedback_contracts.js';
 import {hashP2016,transactionP2016,uuidP2016,publicP2016} from './p2-016-domain-contracts.mjs';
 import {lockP2016Realtime} from './p2-016-realtime-appender.mjs';
+import {lockCommandTicket} from './workbench-command-parents.mjs';
 import {completedTicketRound,reopenCompletedRound} from './ticket-reopen-rounds.mjs';
 import type {CompletedTicketRound} from './ticket-reopen-rounds.mjs';
 import {parseYxxFeedbackInput} from './yxx-self-service-feedback.mjs';
@@ -97,7 +98,9 @@ export function createBotReporterFeedback({pool,authorizer,scopeSecret,enabled=f
           if(previous.command_hash!==commandHash||previous.ticket_id!==original.ticket_id||previous.result.public_ref!==original.public_ref)fail('COMMAND_CONFLICT');
           await recheck();return {...previous.result,replayed:true};
         }
-        await tx.query('SELECT id FROM pilot_ticket.ticket WHERE id=$1::uuid FOR UPDATE',[original.ticket_id]);
+        // Reopening never changes the ticket key. While our public ref is
+        // locked, remain compatible with the notification worker's KEY SHARE.
+        await lockCommandTicket(tx,original.ticket_id);
         const round=await completedTicketRound(tx,original.ticket_id);
         if(!round||round.source_intake_id!==original.source_intake_id)fail('ROUND_CONFLICT');
         if(round.version!==value.expected_ticket_version)fail('VERSION_CONFLICT');

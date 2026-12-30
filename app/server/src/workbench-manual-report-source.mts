@@ -8,6 +8,7 @@ function text(value:unknown,max:number,multiline=false):string{
   if(typeof value!=='string'||!value.isWellFormed()||(multiline?/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u:/[\u0000-\u001f\u007f]/u).test(value))failP2016();
   const result=value.trim();if(!result||[...result].length>max)failP2016();return result;
 }
+export {text as manualReportText};
 export function manualReportFields(input:unknown):ManualReportFields{
   const v=exactP2016(input,['source','description','location','reporter']);
   if(v.source!=='PHONE'&&v.source!=='ON_SITE')failP2016();

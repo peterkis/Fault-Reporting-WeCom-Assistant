@@ -10,7 +10,7 @@ export interface YxxServiceChoice { service_code: string; name_zh: string; categ
 export interface YxxServiceCatalog { schema_version: 1; catalog_version: string; services: YxxServiceChoice[]; }
 export interface YxxSelfServiceProfile { profile: 'OAUTH_ONLY'|'MEMBER_TICKET_READONLY'|'MEMBER_SELF_SERVICE'|'FULL_SERVICE_LOOP'; oauth: 'WECom_MEMBER'; business_read: boolean; web_write: boolean; processor: 'NONE'|'APP_BOUNDED_PUMP'|'EXISTING_WORKER'; external_delivery: 'NONE_FOR_WEB'; write_flag: boolean; YIXIAOXIU_SELF_SERVICE_ENABLED: boolean; YIXIAOXIU_MY_REPORTS_ENABLED: boolean; 'x-readonly-write-denied': true; }
 export interface YxxSafeTicket { ticket_no: string; status: string; updated_at?: LocalDateTime; }
-export interface YxxReportItem { kind: 'WEB_REQUEST'|'BOT_TICKET'; ref: string; display_status: string; created_at: LocalDateTime; created_epoch_ms: EpochMs; ticket: YxxSafeTicket|null; safe_summary?: string|null; safe_location?: string|null; }
+export interface YxxReportItem { kind: 'WEB_REQUEST'|'BOT_TICKET'|'MANUAL_TICKET'; manual_source?:'PHONE'|'ON_SITE'; ref: string; display_status: string; created_at: LocalDateTime; created_epoch_ms: EpochMs; ticket: YxxSafeTicket|null; safe_summary?: string|null; safe_location?: string|null; }
 export interface YxxReportPage { items: YxxReportItem[]; next_cursor: string|null; }
 export interface YxxTimelineEvent { event_type: string; occurred_at: LocalDateTime; occurred_epoch_ms: EpochMs; summary: string; ticket: YxxSafeTicket|null; }
 export interface YxxTimeline { items: YxxTimelineEvent[]; next_cursor: string|null; }

@@ -9,7 +9,8 @@ import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {withWeb01Fixture} from './helpers/web01-workbench-fixture.mjs';
 import {launchSystemBrowser,closeBrowserTestResources} from './helpers/p2-006-browser-harness.mjs';
-import {chooseWorkbenchSelect} from './helpers/heroui-workbench-controls.mjs';
+import {chooseWorkbenchSelect,clickWorkbenchControl} from './helpers/heroui-workbench-controls.mjs';
+import {withT43Fixture} from './helpers/t43-full-service-fixture.mjs';
 import {createT18Directory,applyT18ForwardCheck} from './helpers/t18-verified-fixture.mjs';
 import {createP2016Runtime,type P2016EnabledRuntime} from '../app/server/src/p2-016-runtime.mjs';
 import type {PostgresPool} from '../app/server/src/platform/postgres-pool.mjs';
@@ -132,7 +133,7 @@ test('a restored explicit reporter selection cannot silently become hand entry a
       await browser.waitFor("Boolean(document.querySelector('[aria-label=\"联系方式\"]'))&&!document.querySelector('[aria-label=\"联系方式\"]').matches(':disabled')");
       await fill(browser,'联系方式',contact);await browser.waitFor("document.querySelector('[data-action=submit-manual-report]')?.disabled===false");
       await browser.evaluate("document.querySelector('[data-action=submit-manual-report]').click()");
-      await browser.waitFor("document.querySelector('[data-toast-source=manual-report]')?.textContent.includes('已受理')&&globalThis.__t18RecoveryRows.some(row=>row.method==='POST'&&row.status===202&&row.result?.reporter_verification==='UNVERIFIED')");
+      await browser.waitFor("document.querySelector('[data-manual-report-result][data-outcome=review]')?.textContent.includes('请继续人工复核')&&globalThis.__t18RecoveryRows.some(row=>row.method==='POST'&&row.status===202&&row.result?.reporter_verification==='UNVERIFIED')");
       const posts:unknown=await browser.evaluate("globalThis.__t18RecoveryRows.filter(row=>row.method==='POST')");assert.ok(Array.isArray(posts)&&posts.length===1);
       const body=object(object(posts[0]).body);assert.equal(object(body.reporter).verification,'UNVERIFIED');assert.equal(body.description,description);assert.deepEqual(body.location,{text:location,unknown:false});assert.equal(authority.calls.verify,0);
       stage='EXPLICIT_HAND_ENTRY_ADMITTED';await image(browser,evidence,'03-explicit-hand-entry-result.png');console.log('T18_SELECTION_RECOVERY_EVIDENCE '+JSON.stringify({case:'SELECTION_FLAG_OFF',evidence,stage}));
@@ -177,7 +178,7 @@ test('a committed verified admission with a lost response reloads and settles it
       assert.equal(await browser.evaluate("globalThis.__t18RecoveryRows.filter(row=>row.method==='POST').length"),0);
       await browser.waitFor("document.querySelector('[data-action=check-manual-report-receipt]')?.disabled===false");await browser.evaluate("document.querySelector('[data-action=check-manual-report-receipt]').click()");
       const receiptPath='/api/workbench/reports/commands/'+commandId;
-      await browser.waitFor(`document.querySelector('[data-toast-source=manual-report]')?.textContent.includes('已受理')&&globalThis.__t18RecoveryRows.some(row=>row.method==='GET'&&row.path===${JSON.stringify(receiptPath)}&&row.status===200&&row.result?.state==='COMMITTED')`);
+      await browser.waitFor(`document.querySelector('[data-manual-report-result][data-outcome=review]')?.textContent.includes('请继续人工复核')&&globalThis.__t18RecoveryRows.some(row=>row.method==='GET'&&row.path===${JSON.stringify(receiptPath)}&&row.status===200&&row.result?.state==='COMMITTED')`);
       await browser.waitFor(`(async()=>{const current=await (${copies});return current.drafts.length===0&&current.operations.length===0;})()`);
       const reads:unknown=await browser.evaluate("globalThis.__t18RecoveryRows.filter(row=>row.path.startsWith('/api/workbench/reports/commands/'))");assert.ok(Array.isArray(reads)&&reads.length>=1);
       for(const read of reads){const row=object(read);assert.equal(row.path,receiptPath);assert.equal(row.method,'GET');assert.equal(row.status,200);assert.equal(object(row.result).client_command_id,commandId);}
@@ -187,3 +188,148 @@ test('a committed verified admission with a lost response reloads and settles it
     await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],error);
   },{...options,manualReporterDirectory:authority.directory,realWorkbenchAuthentication:true});
 });
+test('MRD-23 restores a verified relationship and the exact team without a second source read', {timeout:180000},()=>withT43Fixture(async f=>{
+  const browser=await launchSystemBrowser({url:f.origin+'/workbench/app/reports/new',cookies:f.browserCookies,
+    certificateSpki:f.certificateSpki,width:980,height:820});
+  assert.ok(browser&&f.directory);
+  const roster=f.directory;
+  const root=await mkdtemp(join(tmpdir(),'mrd23-'));
+  let stage='selection';
+  const click=(action:string)=>clickWorkbenchControl(browser,'[data-action="'+action+'"]');
+  const field=(label:string)=>browser.evaluate(`document.querySelector('[aria-label="${label}"]')?.value`);
+  const group='.workbench-select[data-field-label="本人处理组"]';
+  const verified="document.querySelector('[data-reporter-state=verified] [data-gender=FEMALE]')";
+  const ready="document.querySelector('[data-manual-report-draft-status]')?.textContent";
+  const reloadForm=async()=>{
+    const before=await browser.evaluate('performance.timeOrigin');
+    await browser.command('Page.reload');
+    await browser.waitFor(`performance.timeOrigin!==${before}&&document.readyState==='complete'`);
+  };
+  const assertRestoredReads=async()=>{
+    // Only the two local permission-scoped lookups. No search, member
+    // detail, duplicate recent list or admission when a team query resolves.
+    await browser.waitFor("globalThis.__mrdReads.includes('recent-tickets')");
+    assert.deepEqual(await browser.evaluate('globalThis.__mrdReads'),['draft-access','recent-tickets']);
+  };
+  const script=`(()=>{
+    const raw=fetch;globalThis.__mrdReads=[];
+    globalThis.fetch=(path,options)=>{
+      if(String(path).includes('/reporter-directory/')||String(path).endsWith('/reports')||String(path).endsWith('/take-and-start'))
+        globalThis.__mrdReads.push(String(path).split('/').at(-1));
+      return raw(path,options);
+    };
+  })()`;
+  try{
+    await browser.waitFor("document.querySelector('[data-manual-reporter-name]')?.getAttribute('role')==='combobox'&&!document.querySelector('[data-manual-reporter-name]').matches(':disabled')");
+    await browser.command('Page.enable');await browser.command('Page.addScriptToEvaluateOnNewDocument',{source:script});
+    await clickWorkbenchControl(browser,'[data-manual-reporter-name]');
+    await browser.command('Input.insertText',{text:'zm'});
+    await browser.waitFor("document.querySelectorAll('.reporter-suggestions [role=option]').length===2");
+    await clickWorkbenchControl(browser,'.reporter-suggestions [role=option]');
+    await browser.waitFor("!!"+verified);
+    assert.equal(await field('联系方式'),'13800000011');
+    const relationship=await field('报修人科室');
+    const proofTime=await browser.evaluate("document.querySelector('[data-reporter-verification-time]').title");
+    const details=roster.state.detailCalls;
+    await fill(browser,'报修来源','ON_SITE');await fill(browser,'联系方式','7788');
+    await fill(browser,'报修人科室','临时值班点');await fill(browser,'故障位置','合成一楼');
+    await fill(browser,'故障描述','第一次输入');
+    await browser.waitFor(ready+".includes('草稿已保存')");
+    stage='fast return';
+    await fill(browser,'故障描述','最后一次尚未防抖的输入');
+    await browser.evaluate("document.querySelector('[data-action=return-workbench]').click()");
+    await click('new-report');await browser.waitFor("!!"+verified);
+    assert.equal(await field('故障描述'),'最后一次尚未防抖的输入');
+    assert.equal(await field('联系方式'),'7788');
+    stage='interrupted transfer';
+    await browser.evaluate(`(()=>{
+      const raw=IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put=function(value,...args){
+        if(this.name==='drafts'&&value.purpose==='manual-report-self-handling'){
+          IDBObjectStore.prototype.put=raw;globalThis.__stoppedTransfer=true;
+          throw new DOMException('full','QuotaExceededError');
+        }
+        return raw.call(this,value,...args);
+      };
+    })()`);
+    await click('choose-manual-self-handling');
+    await browser.waitFor("globalThis.__stoppedTransfer&&document.querySelector('[data-action=submit-manual-report]')?.disabled===false");
+    await reloadForm();await browser.waitFor("!!"+verified);
+    assert.equal(await field('报修人科室'),'临时值班点');
+    stage='mode switch';
+    await click('choose-manual-self-handling');
+    await browser.waitFor(`document.querySelector('${group} select option[value=PILOT_IT]')&&!document.querySelector('${group} select').matches(':disabled')&&!!${verified}`);
+    await chooseWorkbenchSelect(browser,group,'PILOT_IT');
+    await browser.waitFor(ready+".includes('草稿已保存')");
+    await click('choose-manual-self-handling');
+    await browser.waitFor("!!document.querySelector('[data-action=submit-manual-report]')&&!!"+verified);
+    assert.equal(await browser.evaluate("document.querySelector('[data-action=show-manual-drafts]').innerText.includes('1')"),true);
+    await click('choose-manual-self-handling');
+    await browser.waitFor(`document.querySelector('${group} select')?.value==='PILOT_IT'&&!!${verified}`);
+    stage='expired proof';
+    await browser.command('Page.addScriptToEvaluateOnNewDocument',{source:"(()=>{const now=Date.now;Date.now=()=>now()+301000;})()"});
+    await reloadForm();
+    await browser.waitFor(`document.querySelector('${group} select')?.value==='PILOT_IT'&&!!${verified}`);
+    assert.equal(await field('报修人姓名'),'张明');assert.equal(await field('联系方式'),'7788');
+    assert.equal(await field('故障位置'),'合成一楼');assert.equal(await field('报修人科室'),'临时值班点');
+    assert.equal(await field('故障描述'),'最后一次尚未防抖的输入');
+    assert.equal(await browser.evaluate("document.querySelector('[data-reporter-verification-time]').title"),proofTime);
+    assert.equal(await browser.evaluate("document.querySelector('[data-reporter-state=verified]').textContent.includes("+JSON.stringify(relationship)+")"),true);
+    assert.equal(await browser.evaluate("document.querySelector('[data-field-label=报修来源] select').value"),'ON_SITE');
+    await assertRestoredReads();
+    await image(browser,root,'restored.png');
+    await click('show-manual-drafts');
+    await browser.waitFor("!!document.querySelector('.manual-draft-row [data-gender=FEMALE]')");
+    await image(browser,root,'preview.png');
+    assert.equal(roster.state.detailCalls,details);
+    stage='lost team';
+    await f.pool.query("INSERT INTO pilot_ticket.resolver_team(team_id,display_name,is_active) VALUES ('OTHER_T341','合成替代组',true)");
+    await f.pool.query("INSERT INTO pilot_ticket.pilot_team_member(principal_id,team_id) VALUES($1,'OTHER_T341')",[f.principals[0]]);
+    await f.pool.query("DELETE FROM pilot_ticket.pilot_team_member WHERE principal_id=$1 AND team_id='PILOT_IT'",[f.principals[0]]);
+    await reloadForm();
+    await browser.waitFor(`document.querySelector('[data-original-team-unavailable]')&&document.querySelector('${group} select')?.value===''&&!!${verified}`);
+    assert.equal(await field('联系方式'),'7788');
+    await click('submit-manual-self-handling');
+    await browser.waitFor("!!document.querySelector('#manual-error-team')&&document.activeElement?.getAttribute('aria-label')==='本人处理组'");
+    await assertRestoredReads();
+    await image(browser,root,'lost-team.png');
+    await browser.waitFor(ready+".includes('草稿已保存')");
+    stage='revoke selection';
+    await roster.grant([]);
+    await reloadForm();
+    await browser.waitFor("document.querySelector('[data-reporter-state=failed]')&&document.querySelector('[aria-label=故障描述]')?.value==='最后一次尚未防抖的输入'");
+    assert.equal(await field('报修人姓名'),'');
+    assert.equal(await field('联系方式'),'7788');
+    assert.equal(await browser.evaluate("!!document.querySelector('[data-reporter-verification-time]')"),false);
+    assert.equal(await browser.evaluate("document.querySelector('[data-action=submit-manual-self-handling]').disabled"),true);
+    assert.equal(roster.state.detailCalls,details);
+    assert.deepEqual(await browser.evaluate('globalThis.__mrdReads'),['draft-access']);
+    await image(browser,root,'no-access.png');
+    stage='manual fallback from directory';
+    await roster.grant();
+    await click('new-manual-draft');
+    await browser.waitFor("!!document.querySelector('[data-action=submit-manual-report]')&&!document.querySelector('[data-manual-reporter-name]').matches(':disabled')");
+    await clickWorkbenchControl(browser,'[data-manual-reporter-name]');
+    await browser.command('Input.insertText',{text:'zm'});
+    await browser.waitFor("document.querySelectorAll('.reporter-suggestions [role=option]').length===2");
+    await clickWorkbenchControl(browser,'.reporter-suggestions [role=option]');
+    await browser.waitFor("!!"+verified);
+    await click('manual-reporter-fallback');
+    await fill(browser,'故障描述','本单保留的说明');
+    await browser.waitFor(ready+".includes('草稿已保存')");
+    assert.equal(await field('联系方式'),'13800000011');
+    const previous=roster.state.detailCalls;
+    await roster.grant([]);
+    await reloadForm();
+    await browser.waitFor("document.querySelector('[aria-label=故障描述]')?.value==='本单保留的说明'");
+    assert.deepEqual([await field('报修人姓名'),await field('报修人科室'),await field('联系方式')],['','','']);
+    assert.equal(roster.state.detailCalls,previous);
+    assert.deepEqual(await browser.evaluate('globalThis.__mrdReads'),['draft-access']);
+    assert.equal((await f.pool.query("SELECT 1 FROM intake.service_intake WHERE source_provider='STAFF_MANUAL_REPORT'")).rowCount,0);
+    console.log('MRD23_BROWSER',root);
+  }catch(error){
+    console.log('MRD23_STAGE',stage,root);
+    await image(browser,root,'failure.png').catch(()=>{});
+    throw error;
+  }finally{await browser.close();}
+},{reporterDirectory:true}));

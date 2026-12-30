@@ -3,6 +3,95 @@ import type {YxxMemberScope} from '../app/server/src/yxx-self-service-authorizat
 
 /** T18 GET locally validated; verified admission contracts await their own real first RED. */
 export interface ManualReporterApplicationScope {readonly sourceCorpScope:string;readonly sourceAppScope:string}
+/** Suggestions are scoped hints only. Do not submit them as VERIFIED_SELECTION
+ * admission proofs or reuse a name, person or department as a recipient. */
+export interface ManualReporterSuggestionRequest {
+  readonly q:string;
+  readonly department?:string;
+  readonly limit?:number;
+  readonly cursor?:string|null;
+}
+export interface ManualReporterSuggestion {
+  readonly person_ref:string;
+  readonly relationship_ref:string;
+  readonly display_name:string;
+  readonly ambiguous:boolean;
+  readonly sex?:'MALE'|'FEMALE';
+}
+export interface ManualReporterSuggestionGroup {
+  readonly department_ref:string;
+  readonly department_name:string;
+  readonly people:readonly ManualReporterSuggestion[];
+}
+export interface ManualReporterSuggestionPage {
+  readonly schema_version:1;
+  readonly state:'READY'|'EMPTY'|'NOT_READY';
+  readonly directory_version:string|null;
+  readonly last_success_at:string|null;
+  readonly stale?:true;
+  readonly groups:readonly ManualReporterSuggestionGroup[];
+  readonly next_cursor:string|null;
+}
+/** Read one authorized relationship. None of these opaque values are admission proof. */
+export interface ReporterDirectoryChoice {
+  readonly directory_version:string;
+  readonly department_ref:string;
+  readonly person_ref:string;
+  readonly relationship_ref:string;
+}
+export interface SavedReporterChoice extends ReporterDirectoryChoice {
+  readonly selection_ref:string;
+}
+/** A read-only projection of currently visible, unfinished tickets. */
+export interface RecentReporterTicket {
+  readonly id:string;
+  readonly number:string;
+  readonly title:string;
+  readonly status:'NEW'|'QUEUED'|'ACCEPTED'|'IN_PROGRESS'|'WAITING_REQUESTER'|'WAITING_VENDOR'|'REOPENED';
+  readonly created_at:string;
+}
+export interface RecentReporterTickets {
+  readonly schema_version:1;
+  readonly selection_ref:string;
+  readonly items:readonly RecentReporterTicket[];
+}
+export interface DirectoryManualReportCommand extends Omit<ManualReportCommand,'schema_version'|'reporter'> {
+  readonly schema_version:2;
+  readonly reporter:SavedReporterChoice & {
+    readonly verification:'DIRECTORY_SELECTION';
+    readonly contact_version:string;
+    readonly contact:string;
+    readonly department:string|null;
+    readonly contact_edited:boolean;
+  };
+}
+export type ReporterDirectoryDetails=ReporterDirectoryChoice & {
+  readonly schema_version:1;
+  readonly display_name:string;
+  readonly department_name:string;
+} & ({
+  readonly state:'VERIFIED';
+  readonly selection_ref:string;
+  readonly contact_version:string;
+  readonly verified_at:string;
+  readonly message_reachability:'REACHABLE'|'UNREACHABLE'|'UNKNOWN';
+  readonly sex:'MALE'|'FEMALE'|null;
+} & ({readonly phone_status:'AVAILABLE';readonly phone:string}
+  |{readonly phone_status:'NOT_AUTHORIZED'|'MANUAL';readonly phone:null}) | {
+  readonly state:'UNBOUND';
+  readonly selection_ref:null;
+  readonly verified_at:null;
+  readonly message_reachability:'UNKNOWN';
+  readonly phone_status:'MANUAL';
+  readonly phone:null;
+  readonly sex:null;
+});
+export interface DirectoryContactChange {
+  readonly accepted:false;
+  readonly client_command_id:string;
+  readonly error:{readonly code:'P2_016_REPORTER_CONTACT_CHANGED';readonly retryable:false};
+  readonly current:Extract<ReporterDirectoryDetails,{state:'VERIFIED'}>;
+}
 export interface WorkbenchReporterCandidate {
   readonly candidate_ref:string;
   readonly candidate_version:string;

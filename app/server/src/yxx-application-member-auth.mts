@@ -20,6 +20,11 @@ export function boundApplicationRecipient(value:unknown):BoundApplicationRecipie
 export function applicationRecipientProof(secret:string,scope:{scopeHash:string;sourceCorpScope:string;sourceAppScope:string},memberId:string){
  return 'app_member_v1_'+createHmac('sha256',secret).update(JSON.stringify(['request-notification',scope.sourceCorpScope,scope.sourceAppScope,scope.scopeHash,'APP_OPEN_USERID',memberId])).digest('hex');
 }
+/** Share the exact original owner namespace without reusing any Web request or delivery proof. */
+export function applicationMemberBinding(secret:string,config:Pick<MemberEntry,'corpId'|'agentId'>,openId:string,legacy:string|null){
+ const parts=legacy?['member',config.corpId,config.agentId,legacy]:['application-member',config.corpId,config.agentId,'APP_OPEN_USERID',openId];
+ return createHmac('sha256',secret).update(JSON.stringify(parts)).digest('hex');
+}
 /** Provider qualification occurs once per request before any business transaction. */
 export function createYxxApplicationMemberAuthentication({oauth,config,identityMapping,secret,flags,verifyMember,h5EntryVerifier=null,requestBudgetMs=5000}:{oauth:EnabledWeComOAuth;config:MemberEntry;identityMapping?:YxxIdentityMapping|null;secret:string;flags:Partial<YxxMemberFlags>;verifyMember:ApplicationMemberVerifier;h5EntryVerifier?:ApplicationMemberVerifier|null;requestBudgetMs?:number}){
  if(!Number.isSafeInteger(requestBudgetMs)||requestBudgetMs<5000||requestBudgetMs>60000)failYxx('CONFIG_INVALID');
@@ -40,7 +45,7 @@ export function createYxxApplicationMemberAuthentication({oauth,config,identityM
   const current=oauth.authenticate(token);if(current.userid!==member.userid||current.corpId!==member.corpId)failYxx('AUTH_REQUIRED');
   // Known legacy correspondence keeps its original owner hash. New members use a distinct namespace.
   const legacy=identityMapping?.resolve(member.userid)??null;
-  const canonical=legacy?digest('member',[config.corpId,config.agentId,legacy]):digest('application-member',[config.corpId,config.agentId,'APP_OPEN_USERID',member.userid]);
+  const canonical=applicationMemberBinding(secret,config,member.userid,legacy);
   const scope={scopeHash:canonical,sourceCorpScope:config.corpId,sourceAppScope:config.agentId};
   const context:Context={profile,flags,write_flag:flags.YIXIAOXIU_SELF_SERVICE_ENABLED===true,csrf_token:digest('csrf',[token]),session_generation:digest('session',[token]),
    canonical_reporter_binding:canonical,source_corp_scope:config.corpId,source_app_scope:config.agentId,proof_ref:config.proofRef as string,identity_mode:'VERIFIED_APP_OPENID',

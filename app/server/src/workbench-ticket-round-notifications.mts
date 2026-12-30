@@ -3,13 +3,14 @@ import {propagateCommandTransientStorage} from './platform/transient-storage-fai
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {ReporterAccess} from './p2-016-reporter-access.mjs';
 import {randomUUID} from 'node:crypto';
+import {isDeepStrictEqual} from 'node:util';
 import {FIRST_HANDLING_EVENT_SQL,groupNotificationTargetKey} from './mvp-notification-policy.mjs';
 import type {GroupNotificationTarget} from './mvp-notification-policy.mjs';
 import {appendCommunication} from './p2-004-communication-core.mjs';
 import {failP2016,transactionP2016,textHashP2016,localP2016,versionP2016,uuidP2016} from './p2-016-domain-contracts.mjs';
 import {addEpochMilliseconds,formatEpochMsToShanghaiLocal,shanghaiLocalToEpochMs} from './platform/time-contract.mjs';
 import type {TicketAppNotificationOptions} from '../../../contracts/workbench_app_notification_contracts.js';
-import {normalizeAppNotificationOptions,resolveOriginalAppTarget} from './workbench-app-notification-target.mjs';
+import {manualIntentBinding,normalizeAppNotificationOptions,qualifyOriginalAppTarget,resolveOriginalAppTarget} from './workbench-app-notification-target.mjs';
 import {cancelUnattemptedDeliveryInTransaction} from './p2-004-communication-delivery-worker.mjs';
 import {CLAIM_RETURN_WINDOW_SQL,DEFAULT_CLAIM_NOTIFICATION_UNDO_WINDOW_MS,delayDeliveryInTransaction,normalizeNotificationUndoWindowMs} from './notification-undo-window.mjs';
 
@@ -118,12 +119,21 @@ export function createTicketRoundNotifications({pool,enabled=false,botId,reporte
             if(!source){
               if((await tx.query("SELECT 1 FROM communication.ticket_round_notification_binding WHERE cycle_id=$1::uuid AND node=$2 AND destination_type='PERSON'",[candidate.cycle_id,candidate.node])).rowCount)return false;
               const target=await resolveOriginalAppTarget(tx,candidate.source_intake_id,app);if(!target)return false;
+              // New manual admissions use actual handling exclusively. Replaying
+              // old cycles or running a compatibility consumer cannot notify.
+              if(target.source.manual&&candidate.node==='FIRST_RESPONSIBILITY')return false;
               const binding=textHashP2016(JSON.stringify(['WECOM_APP',target.target.channel_account_id,target.source.scope.sourceCorpScope,target.source.scope.sourceAppScope,target.source.scope.scopeHash,target.target.target_id]));
               const notificationType=candidate.node!=='STAFF_COMPLETED'?'TICKET_ACCEPTED':'TICKET_COMPLETED';
               const ref=await reporterAccess.ensurePublicRefInTransaction({transaction:tx,ticketId:candidate.ticket_id,reporterBindingHash:binding,journeyId:target.source.journey_id});
+              // The public reference may have waited for a concurrent operation.
+              if(target.source.manual){
+                const current=await tx.query('SELECT 1 FROM pilot_ticket.ticket WHERE id=$1 AND current_handling_cycle_id=$2',
+                  [candidate.ticket_id,candidate.cycle_id]);
+                if(!current.rowCount||!isDeepStrictEqual(await qualifyOriginalAppTarget(target.source,app),target))return false;
+              }
               const message=await communicationAppend({transaction:tx,actor:null,command:{session_id:null,sender_kind:'SYSTEM',sender_system_code:'TICKET_LIFECYCLE',purpose:'SYSTEM_NOTIFICATION',
                 client_command_id:randomUUID(),message_type:'template_card',visibility:'EXTERNAL',destination_policy:'P2_016_ORIGINAL_APP_ROUND',privacy_class:'INTERNAL',
-                content:{...(target.source.recipient?{recipient_namespace:target.source.recipient.namespace}:{}),transport:'WECOM_APP',public_ref:ref.public_ref,request_ref:target.source.request_ref,source_kind:target.source.source_kind,node:candidate.node,suffix:candidate.ticket_no.slice(-4),status:candidate.event_status,
+                content:{...manualIntentBinding(target.source),...(target.source.recipient?{recipient_namespace:target.source.recipient.namespace}:{}),transport:'WECOM_APP',public_ref:ref.public_ref,request_ref:target.source.request_ref,source_kind:target.source.source_kind,node:candidate.node,suffix:candidate.ticket_no.slice(-4),status:candidate.event_status,
                   occurred_at:localP2016(candidate.created_at),version:versionP2016(candidate.aggregate_version),notification_type:notificationType},
                 retention_until:formatEpochMsToShanghaiLocal(target.source.retention_epoch),retention_until_epoch_ms:target.source.retention_epoch},resolvedDestinations:[target.target]});
               if(!message||!('message_id' in message)||!message.outbox_id||message.delivery_ids.length!==1)failP2016('NOTIFICATION_FAILED',503);

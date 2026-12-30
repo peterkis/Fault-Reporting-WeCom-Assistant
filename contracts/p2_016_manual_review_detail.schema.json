@@ -20,6 +20,14 @@
     "allowed_resolutions",
     "unsupported_resolutions"
   ],
+  "if": { "required": ["manual_contact"] },
+  "then": {
+    "required": ["manual_report", "material_basis"],
+    "properties": {
+      "manual_report": { "properties": { "identity_source": { "const": "VERIFIED_DIRECTORY_SELECTION" } } },
+      "material_basis": { "properties": { "source_kind": { "const": "MANUAL" } } }
+    }
+  },
   "properties": {
     "id": {
       "type": "string",
@@ -599,6 +607,20 @@
     },
     "manual_report": {
       "$ref": "workbench_manual_report_projection.schema.json"
+    },
+    "manual_contact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["actor_display_name", "report_department", "contact", "contact_source", "contact_edited"],
+      "properties": {
+        "actor_display_name": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "report_department": { "anyOf": [{ "type": "null" }, { "type": "string", "minLength": 1, "maxLength": 100 }] },
+        "contact": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "contact_source": { "enum": ["DIRECTORY", "MANUAL"] },
+        "contact_edited": { "type": "boolean" }
+      },
+      "if": { "properties": { "contact_edited": { "const": true } } },
+      "then": { "properties": { "contact_source": { "const": "MANUAL" } } }
     },
     "material_basis": {
       "$ref": "workbench_review_material_basis.schema.json"

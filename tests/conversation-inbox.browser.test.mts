@@ -6,9 +6,9 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
-import {withT22Fixture,appendT22LiveItem} from './helpers/wbint-t22-fixture.mjs';
+import {createInboxFixtureSuite,appendT22LiveItem} from './helpers/wbint-t22-fixture.mjs';
 import type {T22Fixture} from './helpers/wbint-t22-fixture.mjs';
-import {conversationPost,freshCommand,addInboxSession,attachInboxJourney,seedCard25bConversation,seedCard26Conversation} from './helpers/conversation-inbox-fixture.mjs';
+import {seedInboxEvidence,conversationPost,freshCommand,addInboxSession,attachInboxJourney,seedCard25bConversation,seedCard26Conversation} from './helpers/conversation-inbox-fixture.mjs';
 import {TopicCursorDiagnostics} from './helpers/topic-cursor-diagnostics.mjs';
 import {launchSystemBrowser,closeBrowserTestResources} from './helpers/p2-006-browser-harness.mjs';
 import {clickWorkbenchControl,assertWorkbenchPrimaryLabelContrast} from './helpers/heroui-workbench-controls.mjs';
@@ -78,6 +78,8 @@ async function verifyCard26Presentation(f:T22Fixture,active:Browser){
   }catch(error){await writeFile(join(directory,'failure.png'),Buffer.from(await active.screenshot(),'base64'));await writeFile(join(directory,'failure.json'),JSON.stringify({state:await active.evaluate('({text:document.body.innerText,url:location.href})'),headerSamples,samples,shots}));console.log('CARD26_INBOX_DIAGNOSTICS '+directory);throw error;}
   finally{f.runtime.server.off('request',observe);await active.command('Emulation.setDeviceMetricsOverride',{width:1440,height:1080,deviceScaleFactor:1,mobile:false});}
 }
+
+const withT22Fixture=createInboxFixtureSuite();
 
 test('B1–B5 global counts, waiting heat and banners survive filters and share real SSE refresh',async()=>withT22Fixture(async f=>{
   const data=await seedCard25bConversation(f),directory=await mkdtemp(join(tmpdir(),'card25b-')),shots:Record<string,unknown>[]=[],requests:{path:string;query:string;method:string}[]=[];
@@ -444,6 +446,16 @@ test('clearing a contact search restores its queue and resizing preserves the cu
     await active.waitFor("document.querySelector('textarea[data-purpose=messages]')?.disabled===false");
     await clickWorkbenchControl(active,'#conversation-note-tab');await active.command('Input.insertText',{text:'（合成）仅供内部参考'});
     await active.waitFor(bottom);
+    // A queued scroll event can arrive after the composer grows, before ResizeObserver.
+    await active.evaluate(`(()=>{
+      const node=document.querySelector('.inbox-timeline');
+      node.style.maxHeight=(node.clientHeight-80)+'px';
+      node.dispatchEvent(new Event('scroll'));
+    })()`);
+    await active.evaluate(afterPaint);
+    assert.equal(await active.evaluate(bottom),true,'a delayed scroll after composer reflow must not cancel follow');
+    await active.evaluate("document.querySelector('.inbox-timeline').style.removeProperty('max-height')");
+    await active.evaluate(afterPaint);
     for(const width of [1360,901,900]){
       await resize(width,650);
       assert.equal(await active.evaluate(bottom),true,'follow the latest message after reflow at '+width);
@@ -1147,3 +1159,57 @@ test('contact chat keeps group and incoming private messages together until a st
     await b.waitFor(timeline+".includes('合成群报修')&&"+timeline+".includes('追加回复')");
   }catch(error){failure=error;}finally{await closeBrowserTestResources([async()=>{await b?.close();}],failure);}
 },{inbox:true,realtime:true,personalRead:false,recovery:true}));
+
+test('contact sex icons follow verified inbox identities across late reads and disappear after access loss',async()=>withT22Fixture(async f=>{
+  const {first,second}=await seedInboxEvidence(f);
+  const chat='.inbox-chat-name .ds-gender-icon';
+  const open=(id:string)=>'.inbox-contact-rows a[href*="/conversations/'+id+'"]';
+  const gender=(value:string)=>`document.querySelector('${chat}')?.getAttribute('data-gender')==='${value}'`;
+  let browser:Browser|undefined,failure:unknown;
+  try{
+    browser=await launchSystemBrowser({url:f.origin+'/workbench/app/conversations/'+first.id,width:1440,height:900,cookies:[{...f.browserCookie,url:f.origin+'/'}]});
+    assert.ok(browser);const b=browser;
+    await b.waitFor(gender('FEMALE')+"&&document.querySelectorAll('.inbox-contact-identity .ds-gender-icon').length===2");
+    await b.waitFor("document.querySelector('.inbox-business .inbox-reporter-person .ds-gender-icon')?.dataset.gender==='FEMALE'");
+    assert.equal(await b.evaluate(`[...document.querySelectorAll('.inbox-business .inbox-reporter-name svg,.inbox-chat-name svg.ds-gender-icon,.inbox-contact-identity svg.ds-gender-icon')].every(icon=>{
+      const a=icon.previousElementSibling.getBoundingClientRect(),r=icon.getBoundingClientRect();
+      return r.left>=a.right&&r.top<a.bottom&&r.bottom>a.top;
+    })`),true,'each icon stays beside its own name');
+    const icons=await b.evaluate(`[...document.querySelectorAll('.inbox-contact-identity .ds-gender-icon')].map(el=>({
+      gender:el.getAttribute('data-gender'),label:el.getAttribute('aria-label'),role:el.getAttribute('role'),color:getComputedStyle(el).color,
+      hidden:el.getAttribute('aria-hidden'),visible:el.checkVisibility()&&el.getBoundingClientRect().width>0
+    })).sort((a,b)=>a.gender.localeCompare(b.gender))`);
+    assert.ok(Array.isArray(icons));assert.notEqual(icons[0].color,icons[1].color);
+    assert.deepEqual(icons.map(({gender,label,role,visible,hidden})=>[gender,label,role,visible,hidden]),[['FEMALE','女性','img',true,null],['MALE','男性','img',true,null]]);
+    const dir=await mkdtemp(join(tmpdir(),'mrd-contact-'));await writeFile(join(dir,'inbox.png'),Buffer.from(await b.screenshot(),'base64'));
+    console.log('CONTACT_ICON_SCREENSHOT',join(dir,'inbox.png'));
+    await b.evaluate(`(()=>{
+      const original=fetch,gate=new Promise(resolve=>window.releaseContact=resolve);
+      window.fetch=async(path,init)=>{
+        const response=await original(path,init);
+        if(!window.heldContact&&String(path).includes('/conversations/${second.id}?view=chat')){
+          const old=new Response(await response.arrayBuffer(),{headers:response.headers,status:response.status});
+          window.heldContact=true;await gate;window.releasedContact=true;return old;
+        }
+        return response;
+      };
+    })()`);
+    await clickWorkbenchControl(b,open(second.id));
+    await b.waitFor("window.heldContact&&!document.querySelector('.inbox-chat-name .ds-gender-icon')");
+    await clickWorkbenchControl(b,open(first.id));await b.waitFor(gender('FEMALE'));
+    await b.evaluate('window.releaseContact()');await b.waitFor('window.releasedContact');await b.evaluate(afterPaint);
+    assert.equal(await b.evaluate(gender('FEMALE')),true);
+    await clickWorkbenchControl(b,open(second.id));await b.waitFor(gender('MALE'));
+    assert.equal(await b.evaluate("document.querySelectorAll('[data-conversation-timeline] .ds-gender-icon,.inbox-composer .ds-gender-icon').length"),0);
+    await f.pool.query("UPDATE intake.service_intake SET retention_until=platform.local_now()-interval '1 day',retention_until_epoch_ms=platform.physical_epoch_ms()-86400000 WHERE id=$1",[second.intakeId]);
+    await clickWorkbenchControl(b,open(first.id));await b.waitFor(gender('FEMALE'));
+    // The revoked link may already have disappeared after a fresh list read.
+    await b.evaluate('history.back()');
+    await b.waitFor("location.pathname.endsWith('/"+second.id+"')&&!document.querySelector('.inbox-chat-name .ds-gender-icon')&&!document.querySelector('[data-gender=MALE]')&&document.body.innerText.includes('无法查看这段会话')");
+    await b.waitFor("!!document.querySelector('[data-gender=FEMALE]')");
+    await b.command('Network.clearBrowserCookies');
+    await b.evaluate('history.forward()');
+    await b.waitFor("!document.querySelector('.conversation-inbox-workspace')&&!document.querySelector('.ds-gender-icon')");
+  }catch(error){failure=error;}
+  await closeBrowserTestResources([async()=>browser?.close()],failure);
+},{inbox:true,realtime:true,recovery:false,reporterProfiles:true}));

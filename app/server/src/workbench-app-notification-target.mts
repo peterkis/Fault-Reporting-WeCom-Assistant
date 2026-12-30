@@ -6,13 +6,20 @@ import type {TicketAppNotificationOptions,TicketAppNotificationAuthority} from '
 import {isDeepStrictEqual} from 'node:util';
 import {boundApplicationRecipient} from './yxx-application-member-auth.mjs';
 import type {BoundApplicationRecipient} from './yxx-application-member-auth.mjs';
-import {exactP2016,failP2016} from './p2-016-domain-contracts.mjs';
+import {applicationMemberId} from './wecom-application-member.mjs';
+import {exactP2016,failP2016,hashP2016} from './p2-016-domain-contracts.mjs';
 import {assertEpochMsString,assertLocalDateTime,formatEpochMsToShanghaiLocal} from './platform/time-contract.mjs';
 import {reporterSelection,retainedReporterTarget} from './workbench-reporter-verification.mjs';
 
 interface WebSourceRow {notify_recipient_id:string|null;notify_identity_namespace:string|null;notify_proof_ref:string|null;notify_verified_epoch_ms:string|null;scope_hash:string;source_corp_scope:string;source_app_scope:string;proof_ref:string|null;request_ref:string;journey_id:string;retention_epoch:string}
 interface ManualSourceRow {proof:unknown;actor:string;reporter_hash:string;journey_id:string;retention_epoch:string}
-export interface OriginalAppNotificationSource {recipient?:BoundApplicationRecipient;source_kind:'WEB_REQUEST'|'VERIFIED_MANUAL_REPORT';scope:YxxMemberScope;binding_proof_ref:string;request_ref:string|null;journey_id:string;retention_epoch:string}
+interface ManualBinding {
+ readonly identity_mode:'VERIFIED_APP_OPENID'|'VERIFIED_DELEGATED_MAPPING';
+ readonly application_member_id:string;
+ readonly mapping_config_hash:string;
+ readonly proof_kind:'SYNTHETIC'|'LIVE';
+}
+export interface OriginalAppNotificationSource {manual?:ManualBinding;recipient?:BoundApplicationRecipient;source_kind:'WEB_REQUEST'|'VERIFIED_MANUAL_REPORT';scope:YxxMemberScope;binding_proof_ref:string;request_ref:string|null;journey_id:string;retention_epoch:string}
 export interface EligibleOriginalAppTarget {source:OriginalAppNotificationSource;target:{provider:'WECOM_APP';channel_account_id:string;target_type:'PERSON';target_id:string}}
 const text=(value:unknown,maximum:number)=>{if(typeof value!=='string'||!value||value.length>maximum)failP2016('FLAG_INVALID',503);return value;};
 const HASH=/^[a-f0-9]{64}$/u;
@@ -65,13 +72,63 @@ export async function readOriginalAppNotificationSource(tx:PostgresTransaction,i
      AND i.manual_report_snapshot->>'identity_source'='VERIFIED_DIRECTORY_SELECTION' AND i.manual_reporter_verification IS NOT NULL
      AND LEAST(i.retention_until_epoch_ms,j.retention_until_epoch_ms)>platform.physical_epoch_ms() ${lock?'FOR SHARE OF i,j,l':''}`,[intakeId]);
  const retained=manual.rows[0];if(manual.rowCount!==1||!retained)return null;
+ // A historical v1 source must not require migration 088.
+ if(!retained.proof||typeof retained.proof!=='object'||!('schema_version' in retained.proof)
+    ||retained.proof.schema_version!==2)return retainedManualSource({...retained,contact:null});
+ const contact=await tx.query<ManualSourceContact>(`SELECT c.identity_mode,c.application_member_id,c.owner_hash,
+    c.actor_principal_id::text,c.selection_ref,c.source_scope,c.snapshot_version,c.captured_epoch_ms::text,c.directory_department
+   FROM workbench_reporter.manual_report_contact c
+   JOIN intake.service_intake i ON i.id=c.intake_id
+   JOIN intake.contact_journey j ON j.origin_intake_id=i.id
+   JOIN pilot_ticket.ticket t ON t.source_intake_id=i.id AND t.id=j.linked_ticket_id
+   WHERE i.id=$1::uuid AND j.id=$2::uuid AND i.manual_reporter_verification=$3::jsonb
+     AND LEAST(i.retention_until_epoch_ms,j.retention_until_epoch_ms)>platform.physical_epoch_ms()
+     ${lock?'FOR SHARE OF c':''}`,[intakeId,retained.journey_id,retained.proof]);
+ return contact.rowCount===1?retainedManualSource({...retained,contact:contact.rows[0]??null}):null;
+}
+
+export interface ManualSourceContact {
+ identity_mode:string;application_member_id:string;owner_hash:string;actor_principal_id:string;
+ selection_ref:string;source_scope:string;snapshot_version:string;captured_epoch_ms:string;directory_department:string;
+}
+
+/** Both the member list and the single-source reader use the same retained
+ * facts. Callers join the original intake, first leg, journey and ticket. */
+export function retainedManualSource(retained:ManualSourceRow&{contact:ManualSourceContact|null}):OriginalAppNotificationSource|null{
  try{
   const envelope=exactP2016(retained.proof,['schema_version','purpose','selection','application','directory_source_scope','actor_principal_id','object_access','authorized_at','authorized_at_epoch_ms','valid_until','valid_until_epoch_ms','proof']);
-  const scope=retainedReporterTarget(retained.proof,retained.actor,reporterSelection(envelope.selection));
+  const selection=reporterSelection(envelope.selection);
+  const scope=retainedReporterTarget(retained.proof,retained.actor,selection);
   const proof=exactP2016(envelope.proof,['source','scope','mapping_config_hash','verification_method','profile_source','directory_source_scope','directory_snapshot_version','profile_at_report','binding_proof_ref','account_status','binding_state','proof_kind','reachability','verified_at','verified_at_epoch_ms','actor_principal_id']);
   if(scope.scopeHash!==retained.reporter_hash||typeof proof.binding_proof_ref!=='string'||!proof.binding_proof_ref||proof.binding_proof_ref.length>256)return null;
-  return {source_kind:'VERIFIED_MANUAL_REPORT',scope,binding_proof_ref:proof.binding_proof_ref,request_ref:null,journey_id:retained.journey_id,retention_epoch:retained.retention_epoch};
+  const source:OriginalAppNotificationSource={source_kind:'VERIFIED_MANUAL_REPORT',scope,binding_proof_ref:proof.binding_proof_ref,request_ref:null,
+    journey_id:retained.journey_id,retention_epoch:retained.retention_epoch};
+  if(envelope.schema_version===1)return source;
+  // Verify the retained identity independent of current reachability or the expired admission grant.
+  const {source:origin,actor_principal_id,verified_at,verified_at_epoch_ms,reachability,...basis}=proof;
+  const reach=exactP2016(reachability,['status','target_scope_hash','checked_at','checked_at_epoch_ms','proof_ref']);
+  if(proof.binding_proof_ref!==scope.proofRef||proof.profile_source!=='THIRD_PARTY_STAFF_DIRECTORY'
+     ||reach.target_scope_hash!==scope.scopeHash||selection.candidate_version!==hashP2016({candidate_ref:selection.candidate_ref,
+       ...basis,reachability:{status:reach.status,target_scope_hash:reach.target_scope_hash}}))return null;
+  const contact=retained.contact;
+  const profile=exactP2016(proof.profile_at_report,['display_name','departments']);
+  if(!contact||contact.owner_hash!==scope.scopeHash||contact.actor_principal_id!==retained.actor
+     ||contact.selection_ref!==selection.candidate_ref||contact.source_scope!==envelope.directory_source_scope
+     ||contact.source_scope!==proof.directory_source_scope||contact.snapshot_version!==proof.directory_snapshot_version
+     ||contact.captured_epoch_ms!==envelope.authorized_at_epoch_ms||contact.identity_mode!==proof.verification_method
+     ||!isDeepStrictEqual(profile.departments,[contact.directory_department])||!applicationMemberId(contact.application_member_id)
+     ||(contact.identity_mode!=='VERIFIED_APP_OPENID'&&contact.identity_mode!=='VERIFIED_DELEGATED_MAPPING')
+     ||typeof proof.mapping_config_hash!=='string'||!HASH.test(proof.mapping_config_hash)
+     ||(proof.proof_kind!=='SYNTHETIC'&&proof.proof_kind!=='LIVE'))return null;
+  return {...source,manual:Object.freeze({identity_mode:contact.identity_mode,application_member_id:contact.application_member_id,
+    mapping_config_hash:proof.mapping_config_hash,proof_kind:proof.proof_kind})};
  }catch{return null;}
+}
+
+/** Seal the original application identity in the existing private intent.
+ * This catches a changed conversion even if the delegated userid is unchanged. */
+export function manualIntentBinding(source:OriginalAppNotificationSource){
+ return source.manual?{manual_binding:hashP2016([source.journey_id,source.scope,source.manual])}:{};
 }
 
 /** Current local qualification is bounded; no external call belongs in this transaction. */
@@ -84,6 +141,19 @@ export async function resolveOriginalAppTarget(tx:PostgresTransaction,intakeId:s
 
 /** Qualify the retained source after DB waits; no further DB await can stale this local result. */
 export async function qualifyOriginalAppTarget(source:OriginalAppNotificationSource,options:TicketAppNotificationOptions|null):Promise<EligibleOriginalAppTarget|null>{
+ const manual=source.manual;
+ if(manual&&(manual.mapping_config_hash!==options?.authority.mappingConfigHash
+    ||manual.proof_kind!==options.authority.proofKind
+    ||manual.identity_mode==='VERIFIED_APP_OPENID'&&options.identityMode!=='VERIFIED_APP_OPENID'))return null;
+ const result=await inspectAppTarget(source,source.retention_epoch,options);
+ if(!result||!('target' in result))return null;
+ if(manual?.identity_mode==='VERIFIED_APP_OPENID'&&result.target.target_id!==manual.application_member_id)return null;
+ return {source,target:result.target};
+}
+
+/** Check the same target authority before an intake exists, without inventing
+ * a Web request, a journey or a recipient grant for a manual selection. */
+export async function inspectAppTarget(source:Pick<OriginalAppNotificationSource,'source_kind'|'scope'|'binding_proof_ref'|'recipient'>,expires:string,options:TicketAppNotificationOptions|null){
  if(!options?.enabled)return null;
  if(source.recipient&&options.identityMode!=='VERIFIED_APP_OPENID')return null;
  const a=options.authority;
@@ -96,10 +166,10 @@ export async function qualifyOriginalAppTarget(source:OriginalAppNotificationSou
   const value=exactP2016(raw,['schema_version','state','source_kind','scope','checked_at','checked_at_epoch_ms','target','verification','reason'],['schema_version','state','source_kind','scope','checked_at','checked_at_epoch_ms']);
   if(Buffer.byteLength(JSON.stringify(value))>8192||value.schema_version!==1||value.source_kind!==source.source_kind||!isDeepStrictEqual(value.scope,source.scope))return null;
   const epoch=assertEpochMsString(value.checked_at_epoch_ms),local=assertLocalDateTime(value.checked_at);
-  if(formatEpochMsToShanghaiLocal(epoch)!==local||BigInt(epoch)<started||BigInt(epoch)>BigInt(Date.now())||BigInt(source.retention_epoch)<=BigInt(Date.now())||signal.aborted)return null;
+  if(formatEpochMsToShanghaiLocal(epoch)!==local||BigInt(epoch)<started||BigInt(epoch)>BigInt(Date.now())||BigInt(expires)<=BigInt(Date.now())||signal.aborted)return null;
   if(value.state==='NOT_ELIGIBLE'){
    if(Object.hasOwn(value,'target')||Object.hasOwn(value,'verification')||!['NO_MAPPING','SCOPE_MISMATCH','STALE','REVOKED','UNREACHABLE','UNKNOWN'].includes(String(value.reason)))return null;
-   return null;
+   return {reason:String(value.reason)};
   }
   if(value.state!=='ELIGIBLE'||Object.hasOwn(value,'reason'))return null;
   const target=exactP2016(value.target,['provider','channel_account_id','target_type','target_id']);
@@ -108,6 +178,6 @@ export async function qualifyOriginalAppTarget(source:OriginalAppNotificationSou
     ||verification.mapping_config_hash!==a.mappingConfigHash||verification.mapping_proof_ref!==a.mappingProofRef||verification.binding_proof_ref!==source.binding_proof_ref||verification.proof_kind!==a.proofKind
     ||verification.account_status!=='ACTIVE'||verification.binding_state!=='VERIFIED'||verification.message_reachability!=='REACHABLE')return null;
   if(source.recipient&&target.target_id!==source.recipient.member_id)return null;
-  return {source,target:{provider:'WECOM_APP',channel_account_id:a.channelAccountId,target_type:'PERSON',target_id:target.target_id}};
+  return {target:{provider:'WECOM_APP' as const,channel_account_id:a.channelAccountId,target_type:'PERSON' as const,target_id:target.target_id}};
  }catch{return null;}
 }

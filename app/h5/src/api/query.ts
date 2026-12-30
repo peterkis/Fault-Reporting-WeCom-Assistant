@@ -6,7 +6,7 @@ export const EMPTY_FILTER:ReportsFilter=Object.freeze({q:'',status:'',source:''}
 export const BUSINESS_STALE_TIME=30_000;
 export const BUSINESS_CACHE_TIME=120_000;
 export function reportStatus(value:string):ReportsFilter['status']{return value==='OPEN'||value==='ACTIVE'||value==='COMPLETED'||value==='DISMISSED'?value:'';}
-export function reportSource(value:string):ReportsFilter['source']{return value==='WEB'||value==='BOT'?value:'';}
+export function reportSource(value:string):ReportsFilter['source']{return value==='WEB'||value==='BOT'||value==='MANUAL'?value:'';}
 export const queryKeys={
  bootstrap:['bootstrap'] as const,
  membership:(scope:string)=>['membership-revision',scope] as const,
@@ -31,7 +31,7 @@ export function departmentSummaryOptions(scope:string,revision='legacy'){return 
 export function firstPage<T>(page:T):InfiniteData<T,string|null>{return{pages:[page],pageParams:[null]};}
 export function filterInput(filter:ReportsFilter):Extract<H5EntryInput,{view:'reports'}>{
  const status=filter.status==='OPEN'||filter.status==='ACTIVE'||filter.status==='COMPLETED'||filter.status==='DISMISSED'?filter.status:null;
- const source=filter.source==='WEB'||filter.source==='BOT'?filter.source:null;
+ const source=filter.source==='WEB'||filter.source==='BOT'||filter.source==='MANUAL'?filter.source:null;
  return{view:'reports',search:filter.q||null,status,source};
 }
 export function inputFilter(input:H5EntryInput):ReportsFilter{return input.view==='reports'?{q:input.search??'',status:input.status??'',source:input.source??''}:EMPTY_FILTER;}

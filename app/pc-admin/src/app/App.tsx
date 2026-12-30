@@ -12,6 +12,7 @@ import {listenForSessionEnd,waitForExpiredSessionCleanup} from './authorization'
 import {useUiStore} from './ui-store';
 import {desktopHost} from '../desktop/host';
 import {useWorkbenchRealtime} from '../realtime/useRealtime';
+import {useManualReceiptRecovery} from '../features/manual-report/manual-receipt-checks';
 import {useManualReportAuthority} from '../features/manual-report/use-manual-report-draft';
 import {WorkbenchLoading} from './WorkbenchLoading';
 import {useDelayedLoading} from '../design/hooks/useDelayedLoading';
@@ -107,6 +108,7 @@ function Session(){const failure=useUiStore(s=>s.sessionError),closedNotice=useU
   const workbench=useWorkbenchModule();
   const startup=useDelayedLoading(bootstrap.isPending||!workbench.module&&!workbench.failed);
   const realtime=useWorkbenchRealtime(failure===null&&closedNotice===null?bootstrap.data:undefined);
+  useManualReceiptRecovery(failure===null&&closedNotice===null?bootstrap.data:undefined);
   useManualReportAuthority(failure===null&&closedNotice===null?bootstrap.data:undefined);
   if(closedNotice&&loginAfterLogout)return <LoggedOutLogin/>;
   if(closedNotice)return <div className="entry-state"><h1>医小修工作台</h1><Message title="当前登录已结束" text={closedNotice} retry={reset}/><HLink href="/workbench/desktop">重新扫码登录</HLink></div>;
@@ -119,4 +121,4 @@ function Session(){const failure=useUiStore(s=>s.sessionError),closedNotice=useU
 }
 export function App(){
   useWorkbenchTextTips();
-  return <Routes><Route path="/" element={<Session/>}/><Route path="items/:kind/:id" element={<Session/>}/><Route path="settings/staff" element={<Session/>}/><Route path="settings/source-groups" element={<Session/>}/><Route path="reports/new" element={<Session/>}/><Route path="notification-exceptions" element={<Session/>}/><Route path="conversations" element={<Session/>}/><Route path="conversations/:sessionId" element={<Session/>}/><Route path="incidents/candidates" element={<Session/>}/><Route path="incidents/candidates/:id" element={<Session/>}/><Route path="incidents/:id" element={<Session/>}/><Route path="*" element={<div className="entry-state"><Message title="这个页面不存在" text="返回工作台继续处理。"/><Link to="/">返回工作台</Link></div>}/></Routes>;}
+  return <Routes><Route path="/" element={<Session/>}/><Route path="items/:kind/:id" element={<Session/>}/><Route path="settings/reporter-directory" element={<Session/>}/><Route path="settings/staff" element={<Session/>}/><Route path="settings/source-groups" element={<Session/>}/><Route path="reports/new" element={<Session/>}/><Route path="notification-exceptions" element={<Session/>}/><Route path="conversations" element={<Session/>}/><Route path="conversations/:sessionId" element={<Session/>}/><Route path="incidents/candidates" element={<Session/>}/><Route path="incidents/candidates/:id" element={<Session/>}/><Route path="incidents/:id" element={<Session/>}/><Route path="*" element={<div className="entry-state"><Message title="这个页面不存在" text="返回工作台继续处理。"/><Link to="/">返回工作台</Link></div>}/></Routes>;}

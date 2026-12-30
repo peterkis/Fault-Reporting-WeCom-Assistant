@@ -9,6 +9,7 @@ import * as webReportContracts from '../shared/workbench-web-report-browser-cont
 import * as deliveryAuthority from '../shared/workbench-incident-delivery-authority.mjs';
 import * as followContracts from '../app/pc-admin/src/contracts/workbench-follow-browser-contracts.mjs';
 import * as assignmentHistoryContracts from '../app/pc-admin/src/contracts/workbench-assignment-history-browser-contracts.mjs';
+import * as reporterSelectionContracts from '../app/pc-admin/src/contracts/workbench-reporter-selection-browser-contracts.mjs';
 import * as manualReportContracts from '../app/pc-admin/src/contracts/workbench-manual-report-browser-contracts.mjs';
 import * as manualSelfHandlingContracts from '../app/pc-admin/src/contracts/workbench-manual-self-handling-browser-contracts.mjs';
 import * as incidentDeliveryContracts from '../app/pc-admin/src/contracts/workbench-incident-delivery-browser-contracts.mjs';
@@ -123,6 +124,7 @@ function createHarness(fetchImpl: FetchStub): FeatureClients {
     'shared/workbench-incident-delivery-authority.mjs': deliveryAuthority,
     'app/pc-admin/src/contracts/workbench-follow-browser-contracts.mjs': followContracts,
     'app/pc-admin/src/contracts/workbench-assignment-history-browser-contracts.mjs': assignmentHistoryContracts,
+    'app/pc-admin/src/contracts/workbench-reporter-selection-browser-contracts.mjs': reporterSelectionContracts,
     'app/pc-admin/src/contracts/workbench-manual-report-browser-contracts.mjs': manualReportContracts,
     'app/pc-admin/src/contracts/workbench-manual-self-handling-browser-contracts.mjs': manualSelfHandlingContracts,
     'app/pc-admin/src/contracts/workbench-incident-delivery-browser-contracts.mjs': incidentDeliveryContracts,

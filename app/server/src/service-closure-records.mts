@@ -1,6 +1,7 @@
 import type {ClosureReasonCode,ClosureSecondaryReasonCode,NormalizedClosureInput} from '../../../contracts/unified_closure_contracts.js';
 import type {PostgresTransaction} from './platform/postgres-pool.mjs';
-import {SUPPLEMENT_MATERIALS_SQL,SUPPLEMENT_RESOLUTION_SQL} from './workbench-supplement-follow-up.mjs';
+import {manualSupplementPresent} from './manual-supplement-schema.mjs';
+import {supplementMaterialsSql,SUPPLEMENT_RESOLUTION_SQL} from './workbench-supplement-follow-up.mjs';
 import {exactP2016,failP2016,localP2016} from './p2-016-domain-contracts.mjs';
 
 export const CLOSURE_REASONS:Readonly<Record<ClosureReasonCode,string>>=Object.freeze({FALSE_REPORT_OR_TEST:'误报或测试',DUPLICATE:'重复报修',NOT_IT_SCOPE:'非 IT 范围',REPORTER_WITHDREW:'报修人撤回',REPORTER_UNREACHABLE:'无法联系报修人',OTHER:'其他'});
@@ -111,11 +112,11 @@ export async function effectiveClosureAssignee(tx:PostgresTransaction,record:Clo
 }
 export async function terminateClosureFollowUps(tx:PostgresTransaction,record:ClosureRecord,intakeId:string):Promise<void>{
  if(record.ticket_id===null)return;
- const features=(await tx.query<{supplements:boolean;schedules:boolean;deadlines:boolean;cards:boolean;urges:boolean}>(`SELECT
-  to_regclass('pilot_ticket.workbench_supplement_disposition') IS NOT NULL AND to_regclass('intake.web_submission') IS NOT NULL AS supplements,
+ const features=(await tx.query<{manual:boolean;supplements:boolean;schedules:boolean;deadlines:boolean;cards:boolean;urges:boolean}>(`SELECT
+  to_regclass('pilot_ticket.workbench_supplement_disposition') IS NOT NULL AND to_regclass('intake.web_submission') IS NOT NULL AS supplements,${manualSupplementPresent} AS manual,
   to_regclass('pilot_ticket.follow_up_schedule') IS NOT NULL AS schedules,to_regclass('notification.card_action_task') IS NOT NULL AS cards,to_regclass('intake.web_report_urge') IS NOT NULL AS urges,
   EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='pilot_ticket' AND table_name='ticket' AND column_name='auto_complete_epoch_ms') AS deadlines`)).rows[0];
- if(features?.supplements)await tx.query(SUPPLEMENT_MATERIALS_SQL+` INSERT INTO pilot_ticket.closure_supplement_termination(closure_id,ticket_id,source_intake_id,source_ref,revision)
+ if(features?.supplements)await tx.query(supplementMaterialsSql(undefined,undefined,undefined,features.manual)+` INSERT INTO pilot_ticket.closure_supplement_termination(closure_id,ticket_id,source_intake_id,source_ref,revision)
   SELECT $3::uuid,$2::uuid,m.source_intake_id,m.source_ref,m.revision FROM materials m WHERE NOT EXISTS(${SUPPLEMENT_RESOLUTION_SQL})`,[intakeId,record.ticket_id,record.id]);
  if(features?.schedules)await tx.query('UPDATE pilot_ticket.follow_up_schedule SET due_at=NULL,due_epoch_ms=NULL,scheduled_event_id=NULL WHERE ticket_id=$1::uuid',[record.ticket_id]);
  if(features?.urges)await tx.query(`UPDATE pilot_ticket.closure_record SET before_snapshot=before_snapshot||jsonb_build_object('urge_sequence',(SELECT COALESCE(max(sequence_no),0)::text FROM intake.web_report_urge WHERE ticket_id=$2::uuid)) WHERE id=$1::uuid`,[record.id,record.ticket_id]);

@@ -5,6 +5,7 @@ export type ConversationInboxState='open'|'mine'|'unassigned'|'waiting_human'|'w
 export type ConversationInboxSource='all'|'group'|'direct';
 export interface ConversationSourceBadge {kind:'group'|'direct'|'unknown';label:string;ref:string|null}
 export interface ConversationChatContext {
+  readonly participant_sex?:'MALE'|'FEMALE';
   readonly team_topic?:string;readonly team_taken?:boolean;
   contact_ref:string;topic_ref:string;department_label:string|null;
   /** Present only with include_waiting_since=true; absent in the legacy response shape. */
@@ -12,6 +13,7 @@ export interface ConversationChatContext {
   original_source:ConversationSourceBadge;current_contact_channel:'group'|'direct';reply_channel_label:string;
 }
 export interface ConversationInboxEntry {
+  readonly participant_sex?:'MALE'|'FEMALE';
   contact_ref:string;participant_label:string;department_label:string|null;anchor_session_id:string;
   matching_topic_count:number;latest_activity_at:string;
   /** Full visible-contact wait origin, present only with include_waiting_since=true. */

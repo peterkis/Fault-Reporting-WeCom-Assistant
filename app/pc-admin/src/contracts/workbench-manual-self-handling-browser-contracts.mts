@@ -1,14 +1,20 @@
-import type {ManualReportSelfHandlingCommand,ManualReportSelfHandlingContext,ManualReportSelfHandlingResult} from '../../../../contracts/workbench_manual_report_self_handling_contracts.js';
+import type {ManualReportSelfHandlingCommand as HandEnteredCommand,ManualReportSelfHandlingContext,
+  ManualReportSelfHandlingResult as HandEnteredResult,DirectoryManualSelfHandlingCommand,
+  DirectoryManualSelfHandlingResult} from '../../../../contracts/workbench_manual_report_self_handling_contracts.js';
 import {decodeManualReportCommand,decodeManualReportDraft,decodeManualReportInput,decodeManualReportResult,manualReportCommandFromInput,ManualReportContractError} from './workbench-manual-report-browser-contracts.mjs';
 import type {ManualReportInput} from './workbench-manual-report-browser-contracts.mjs';
-export type {ManualReportSelfHandlingCommand,ManualReportSelfHandlingContext,ManualReportSelfHandlingResult};
+export type {ManualReportSelfHandlingContext};
+export type ManualReportSelfHandlingCommand=HandEnteredCommand|DirectoryManualSelfHandlingCommand;
+export type ManualReportSelfHandlingResult=HandEnteredResult|DirectoryManualSelfHandlingResult;
 export const MANUAL_SELF_HANDLING_PURPOSE='manual-report-self-handling';
 function invalid():never{throw new ManualReportContractError('MANUAL_SELF_HANDLING_CONTRACT_INVALID');}
 function exact(value:unknown,keys:readonly string[]):Record<string,unknown>{if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length!==keys.length||keys.some(k=>!Object.hasOwn(value,k)))invalid();return value as Record<string,unknown>;}
 function team(value:unknown,blank=false):string{if(typeof value!=='string'||!(blank&&value===''||/^[A-Z][A-Z0-9_]{0,63}$/u.test(value)))invalid();return value;}
 export function decodeManualSelfHandlingCommand(input:unknown):ManualReportSelfHandlingCommand{
   const value=exact(input,['schema_version','client_command_id','source','description','location','reporter','resolver_team_id']),{resolver_team_id,...base}=value;
-  const command=decodeManualReportCommand(base);if(command.reporter.verification!=='UNVERIFIED')invalid();
+  const command=decodeManualReportCommand(base);
+  if(command.schema_version===2)return {...command,resolver_team_id:team(resolver_team_id)};
+  if(command.reporter.verification!=='UNVERIFIED')invalid();
   return {...command,reporter:command.reporter,resolver_team_id:team(resolver_team_id)};
 }
 export function manualSelfHandlingCommand(value:ManualReportInput,id:string,resolverTeamId:string):ManualReportSelfHandlingCommand{
@@ -23,8 +29,8 @@ export function decodeManualSelfHandlingContext(input:unknown):ManualReportSelfH
 }
 export function decodeManualSelfHandlingResult(input:unknown,id:string):ManualReportSelfHandlingResult{
   const result=decodeManualReportResult(input,id);
-  if(result.reporter_verification!=='UNVERIFIED'||result.result_code!=='TICKET_ELIGIBLE'&&result.result_code!=='SERVICE_REQUEST'||result.review!==null||result.ticket?.status!=='IN_PROGRESS')invalid();
-  return {...result,result_code:result.result_code,reporter_verification:'UNVERIFIED',manual_contact_required:true,ticket:{...result.ticket,status:'IN_PROGRESS'},review:null};
+  if(result.result_code!=='TICKET_ELIGIBLE'&&result.result_code!=='SERVICE_REQUEST'||result.review!==null||result.ticket?.status!=='IN_PROGRESS')invalid();
+  return {...result,result_code:result.result_code,ticket:{...result.ticket,status:'IN_PROGRESS'},review:null};
 }
 export interface ManualSelfHandlingCopy {value:ManualReportInput;team:string;pending:ManualReportSelfHandlingCommand|null}
 export function encodeManualSelfHandlingDraft(copy:ManualSelfHandlingCopy):string{

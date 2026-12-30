@@ -117,7 +117,7 @@ export function createP2015Worker({ pool, orchestrator, webOrchestrator = null,
         );
         if (claim.rowCount !== 1) return null;
         return orchestrator.processInTransaction({ transaction,...(lockedParents?{lockedParents}:{}), intakeId: candidate.id,
-          profile: prepared.profile, reporterHash: prepared.reporter_hash, flags,
+          profile: prepared.profile, reporterHash: prepared.reporter_hash, flags, onFirstJourney:prepared.onFirstJourney,
           traceId: `p2-015-worker-${prepared.primary_message_id}` });
       }).catch((error:unknown)=>{if(error instanceof WorkerClaimChanged)return null;throw error;});
       if (result) {

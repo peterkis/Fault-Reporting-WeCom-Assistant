@@ -19,6 +19,8 @@ const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]
 const REF='([A-Za-z0-9_-]{32})';
 const HEADERS=Object.freeze({'cache-control':'no-store','referrer-policy':'no-referrer','x-content-type-options':'nosniff'});
 interface HttpOptions {
+ manualSupplement?:import('./yxx-manual-supplement.mjs').ManualSupplement|null;
+ manualFeedback?:ReturnType<typeof import('./manual-reporter-feedback.mjs').createManualReporterFeedback>|null;
  enabled?:boolean;performanceEnabled?:boolean;publicOrigin:string;
  command:Pick<YxxSelfServiceCommand,'accept'|'authorize'|'revalidateWrite'|'urge'|'evaluate'>;
  query:Pick<ReturnType<typeof createYxxSelfServiceQuery>,'list'|'detailWithEtag'|'department'|'lifecycleReceipt'>&Partial<Pick<ReturnType<typeof createYxxSelfServiceQuery>,'departmentSummary'|'supplements'>>;
@@ -61,7 +63,7 @@ export function parseYxxH5ByteRange(value:string|null,total:number):H5MediaByteR
 }
 
 /** V2 negotiation preserves the original member API; new media is scoped to its authenticated owner. */
-export function createYxxH5Http({enabled=false,performanceEnabled=false,publicOrigin,command,query,authorization,media,wecom,sdk}:HttpOptions){
+export function createYxxH5Http({manualSupplement=null,manualFeedback=null,enabled=false,performanceEnabled=false,publicOrigin,command,query,authorization,media,wecom,sdk}:HttpOptions){
  if(typeof enabled!=='boolean'||typeof performanceEnabled!=='boolean'||performanceEnabled&&!enabled)fail('YXX_CONFIG_INVALID',503);
  const origin=new URL(publicOrigin);
  const v2=(request:IncomingMessage)=>(header(request,'accept')??'').split(',').some(value=>value.trim().split(';')[0]===V2);
@@ -73,6 +75,28 @@ export function createYxxH5Http({enabled=false,performanceEnabled=false,publicOr
    if(request.headers.host!==origin.host||url.origin!==origin.origin)fail('YXX_ORIGIN_INVALID',403);
    if(Buffer.byteLength(request.url??'')>2048||!(request.url??'').startsWith('/')||(request.url??'').startsWith('//')||(request.url??'').split('?')[0]!==url.pathname)fail('YXX_INPUT_INVALID');
    const path=url.pathname.slice(API.length),method=request.method;
+   const manual=new RegExp('^manual-tickets/'+REF+'/(supplements|media/uploads)(?:/([0-9a-f-]{36}))?$','u').exec(path);
+   if(manual){
+    if(!manualSupplement||!manual[1])fail('YXX_NOT_FOUND',404);
+    params(url,[]);
+    if(method==='GET'&&manual[2]==='supplements'){
+     readGuard(request,origin.origin);
+     if(manual[3]&&!UUID.test(manual[3]))fail('YXX_INPUT_INVALID');
+     json(response,200,await manualSupplement.read(request,manual[1],manual[3]));return true;
+    }
+    if(method!=='POST'||manual[3])fail('YXX_NOT_FOUND',404);
+    writeGuard(request,origin.origin);
+    const input=await readYxxJsonBody(request,16*1024);
+    if(header(request,'if-match')!=='"'+String(input.expected_ticket_version)+'"')fail('YXX_CONFLICT',409);
+    if(manual[2]==='media/uploads'){
+     const {expected_ticket_version:version,...upload}=input;
+     if(typeof version!=='number'||!Number.isSafeInteger(version)||version<1)fail('YXX_INPUT_INVALID');
+     const result=await manualSupplement.reserve(request,manual[1],upload,version);
+     json(response,result.replayed?200:201,result);return true;
+    }
+    const result=await manualSupplement.append(request,manual[1],input);
+    json(response,result.replayed?200:202,result);return true;
+   }
    if(path==='h5/department-summary'){
     if(!performanceEnabled||method!=='GET'||!query.departmentSummary)fail('YXX_NOT_FOUND',404);
     readGuard(request,origin.origin);params(url,[]);json(response,200,await query.departmentSummary({request}));return true;
@@ -84,7 +108,7 @@ export function createYxxH5Http({enabled=false,performanceEnabled=false,publicOr
    }
    if(method==='GET'&&path==='my-reports'&&v2(request)){
     readGuard(request,origin.origin);params(url,['source','cursor','limit','search','status']);
-    const source=url.searchParams.get('source');if(source!==null&&source!=='WEB'&&source!=='BOT')fail('YXX_INPUT_INVALID');
+    const source=url.searchParams.get('source');if(source!==null&&source!=='WEB'&&source!=='BOT'&&source!=='MANUAL')fail('YXX_INPUT_INVALID');
     json(response,200,await query.list({request,source:source as YxxMemberSource|null,cursor:url.searchParams.get('cursor'),limit:url.searchParams.get('limit'),search:url.searchParams.get('search'),status:url.searchParams.get('status') as H5ReportFilters['status'],v2:true}));return true;
    }
    const detail=new RegExp('^requests/'+REF+'$','u').exec(path);
@@ -99,6 +123,21 @@ export function createYxxH5Http({enabled=false,performanceEnabled=false,publicOr
    if(path==='department-reports'){
     if(method!=='GET')fail('YXX_NOT_FOUND',404);readGuard(request,origin.origin);params(url,['cursor','limit','search','status']);
     json(response,200,await query.department({request,cursor:url.searchParams.get('cursor'),limit:url.searchParams.get('limit'),search:url.searchParams.get('search'),status:url.searchParams.get('status') as H5ReportFilters['status']}));return true;
+   }
+   const feedback=new RegExp('^manual-tickets/'+REF+'/feedback(?:/commands/([a-fA-F0-9-]{36}))?$','u').exec(path);
+   if(feedback){
+    const ref=feedback[1] as string,id=feedback[2];
+    if(!manualFeedback||id!==undefined&&!UUID.test(id))fail('YXX_NOT_FOUND',404);
+    params(url,[]);
+    if(method==='GET'){
+     readGuard(request,origin.origin);
+     json(response,200,await manualFeedback.read(request,ref,id));return true;
+    }
+    if(method!=='POST'||id)fail('YXX_NOT_FOUND',404);
+    writeGuard(request,origin.origin);
+    const input=await readYxxJsonBody(request,2048);
+    if(header(request,'if-match')!=='"'+String(input.expected_ticket_version)+'"')fail('YXX_CONFLICT',409);
+    json(response,200,await manualFeedback.accept(request,ref,input));return true;
    }
    const lifecycle=new RegExp('^requests/'+REF+'/(urge|evaluation|member-commands)(?:/([0-9a-f-]{36}))?$','iu').exec(path);
    if(lifecycle){

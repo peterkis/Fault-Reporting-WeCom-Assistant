@@ -69,6 +69,11 @@ T40 默认关闭的 `GET /api/workbench/reminders` 位于 W 宿主，读取当�
 | PR03 | GET | `/api/workbench/items/{kind}/{id}/read-position/commands/{commandId}` | W | 已挂载、默认关闭：当前主体/来源下原用途 UUID 的安全 UNKNOWN/COMMITTED核对 | [个人阅读位置](workbench/personal-read.md) |
 | ST01 | GET | `/api/workbench/staff` | W | 管理员查看计算机中心人员与处理组，默认关闭 | [人员授权与处理组](workbench/staff.md) |
 | ST02 | POST | `/api/workbench/staff` | W | 管理员预授权、撤权、修改处理组，默认关闭 | [人员授权与处理组](workbench/staff.md) |
+| MRD-04 | GET | `/api/workbench/reporter-directory/status` | W | 管理员读取报修人通讯录上次成功与汇总数量，默认关闭 | [通讯录](workbench/reporter-directory.md) |
+| MRD-06a | GET | `/api/workbench/reporter-directory/sync` | W | 管理员读取运行历史或核对原操作，默认关闭 | [管理同步](workbench/reporter-directory.md#主动同步与运行历史) |
+| MRD-06b | POST | `/api/workbench/reporter-directory/sync` | W | 管理员按原命令 UUID 幂等请求同步，默认关闭 | [管理同步](workbench/reporter-directory.md#主动同步与运行历史) |
+| MRD-07 | POST | `/api/workbench/reporter-directory/suggestions` | W | 只读，按姓名、拼音及科室分页检索当前可见的人员关系，默认关闭 | [候选与限频](workbench/reporter-suggestions.md) |
+| MRD-10 | POST | `/api/workbench/reporter-directory/selection` | W | 只读，按原人员、科室关系和版本核实获准资料，默认关闭 | [单人核实](workbench/reporter-selection.md) |
 | G01 | GET | `/api/workbench/source-groups` | W | 本地实现：ADMIN观察群目录、q检索、绑定搜索的分页；默认关闭 | [来源群](workbench/source-groups-design.md) |
 | G02 | POST | `/api/workbench/source-groups/{groupRef}/name` | W | 已实现：ADMIN登记/改名；默认关闭 | [来源群](workbench/source-groups-design.md) |
 | CW01 | GET | `/api/workbench/conversations` | W | 已实现、默认关闭：获权参与者/服务主题分页 | [集中会话](workbench/conversations.md#集中服务会话工作区wbint-t22默认关闭) |
@@ -91,12 +96,12 @@ T40 默认关闭的 `GET /api/workbench/reminders` 位于 W 宿主，读取当�
 | CW18 | GET | `/api/workbench/conversations/summary` | W | 本地实现、沿用独立默认关闭：完整可见范围待接待联系人数、本人未结束会话未读与计算时刻；无筛选参数 | [会话计数与等待起点](workbench/conversations.md#会话全局计数与等待起点卡-25a) |
 | CW19 | GET | `/api/workbench/conversations/{sessionId}/contact-items` | W | 连续读取同一联系人获权消息，可按手工主题筛选 | [连续消息](workbench/conversation-inbox.md#连续消息和团队主题) |
 | CW20 | POST | `/api/workbench/conversations/{sessionId}/topic-starts` | W | 以所选消息为共享主题起点，需已安装主题扩展 | [手工分界与原操作核对](workbench/conversation-inbox.md#连续消息和团队主题) |
-| MR01 | POST | `/api/workbench/reports` | W | 已挂载、默认关闭；T17 手填与 T18 明确核实选择两个 reporter 分支，同一受理账本；本人立即处理使用 MR06 独立原子命令 | [代录报修](workbench/manual-reports.md) |
+| MR01 | POST | `/api/workbench/reports` | W | T17 手填、T18 已核实选择与默认关闭的目录代录 v2 共用原受理账本。本人立即处理使用 MR06 | [代录报修](workbench/manual-reports.md) · [目录代录 v2](workbench/manual-directory-admission.md) |
 | MR02 | GET | `/api/workbench/reports/capabilities` | W | 当前代录创建权限与恢复配置；能力不能替代每次操作验权 | [代录报修](workbench/manual-reports.md) |
 | MR03 | GET | `/api/workbench/reports/commands/{commandId}` | W | 原主体／用途同账本只读 UNKNOWN/FAILED/COMMITTED；含核实选择原结果，另需恢复开关 | [代录报修](workbench/manual-reports.md) |
 | MR04 | GET | `/api/workbench/reporter-candidates` | W | 已挂载、默认关闭；当前应用／对象获权候选，q/limit/cursor 有界；仅明确选择后才可提交 | [候选查询](workbench/manual-reports.md#2-候选查询-get) |
 | MR05 | GET | `/api/workbench/reports/self-handling-context` | W | 已挂载、默认关闭；当前创建／真实活动组成员许可，有界候选或精确原组恢复核验 | [本人立即处理](workbench/manual-reports.md#10-代录后由本人立即处理wbint-t19) |
-| MR06 | POST | `/api/workbench/reports/take-and-start` | W | 已挂载、默认关闭；原 MANUAL 账本同事务受理／唯一 Core／本人合法组承接开始，仅原 UNVERIFIED 合同 | [本人立即处理](workbench/manual-reports.md#10-代录后由本人立即处理wbint-t19) |
+| MR06 | POST | `/api/workbench/reports/take-and-start` | W | 默认关闭。手填 v1 或已核实目录成员 v2，按本人显式选组，同一事务受理、建单、承接并开始 | [本人立即处理](workbench/manual-reports.md#10-代录后由本人立即处理wbint-t19) |
 | A01 | POST | `/api/workbench/activity` | W | 已实现、默认关闭；本地验证完成待父验收：获权可见事项短租期续租／释放 | [活动](workbench/activity.md) |
 | A02 | GET | `/api/workbench/items/{kind}/{id}/activity` | W | 已实现、默认关闭；本地验证完成待父验收：当前双方获权的安全同事活动投影（ADR-0057 起含 `field`、编辑者在前） | [活动](workbench/activity.md) |
 | A03 | POST | `/api/workbench/activity/batch-view` | W | 卡30A／ADR-0057，默认关闭：1–100 个目标的只读批量在场，只返回有人的双方获权目标；无人目标不鉴权 | [活动](workbench/activity.md#adr-0057-批量读取编辑字段与看板提示卡-30a) |
@@ -213,6 +218,11 @@ T40 默认关闭的 `GET /api/workbench/reminders` 位于 W 宿主，读取当�
 | M05 | GET | `/api/yixiaoxiu/requests/{requestRef}/timeline` | M / W扩展 | 已实现：时间线 | [自助](member/self-service.md) |
 | M06 | POST | `/api/yixiaoxiu/requests` | M / F | 已实现：先受理／202；显式 Accept V2／schema_version:2，支持纯媒体或无需材料的联系请求 | [自助](member/self-service.md)／[H5 V2](member/h5-v2.md) |
 | M07 | POST | `/api/yixiaoxiu/requests/{requestRef}/supplements` | M / W扩展 | 已实现：补充/202 | [自助](member/self-service.md) |
+| MRD17-1 | GET | `/api/yixiaoxiu/manual-tickets/{publicRef}/supplements` | F | 当前本人补充资格与工单版本 | [本人补充](member/manual-supplements.md) |
+| MRD17-2 | POST | `/api/yixiaoxiu/manual-tickets/{publicRef}/media/uploads` | F | 按工单版本预留媒体 | [本人补充](member/manual-supplements.md) |
+| MRD17-3 | POST | `/api/yixiaoxiu/manual-tickets/{publicRef}/supplements` | F | 原报修人追加文字或附件 | [本人补充](member/manual-supplements.md) |
+| MRD17-4 | GET | `/api/yixiaoxiu/manual-tickets/{publicRef}/supplements/{clientCommandId}` | F | 只读核对原操作 | [本人补充](member/manual-supplements.md) |
+| MRD17-5 | GET | `/api/workbench/items/ticket/{ticketId}/manual-supplements/media/{mediaRef}` | W | 按工单核对当前材料读取权限 | [本人补充](member/manual-supplements.md) |
 | M08 | GET | `/api/yixiaoxiu/commands/{clientCommandId}` | M / W扩展 | 已实现：本人命令回执 | [自助](member/self-service.md) |
 | M09 | POST | `/wecom/yixiaoxiu/logout` | M/O/W按profile | 已实现：JSON或OAuth-only HTML | [自助](member/self-service.md)、[认证差异](platform/auth-health.md) |
 | H5-M01 | GET | `/api/yixiaoxiu/department-reports` | M / F | H5 默认关闭：当前已核验科室的有限汇总／公开进度，不共享正文／联系方式／媒体 | [H5 V2](member/h5-v2.md#科室催单和评价) |

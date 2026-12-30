@@ -5,12 +5,129 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {readHumanWorkbenchConfiguration,workbenchRoleEnvironment,createWorkbenchNotificationOptions,resolveWorkbenchMention,readWorkbenchRoleSettings,readWorkbenchWorkerSettings} from '../app/server/src/human-workbench-configuration.mjs';
+import {readWorkbenchH5RuntimeOptions,readHumanWorkbenchConfiguration,workbenchRoleEnvironment,createWorkbenchNotificationOptions,resolveWorkbenchMention,readWorkbenchRoleSettings,readWorkbenchWorkerSettings} from '../app/server/src/human-workbench-configuration.mjs';
 import {readP2016LiveConfiguration} from '../app/server/src/p2-016-live-configuration.mjs';
 import {workbenchTestSettings} from './helpers/human-workbench-test-settings.mjs';
 import {createHmac} from 'node:crypto';
 import {createWorkbenchBotMemberAdmission} from '../app/server/src/human-workbench-bot-member-admission.mjs';
 function fixture(run:(f:ReturnType<typeof workbenchTestSettings>)=>void|Promise<void>){const directory=mkdtempSync(join(tmpdir(),'human-workbench-config-'));return Promise.resolve().then(()=>run(workbenchTestSettings(directory))).finally(()=>rmSync(directory,{recursive:true,force:true}));}
+
+test('MRD17 current member supplements require an explicit H5 write switch',()=>fixture(f=>{
+ const key='YIXIAOXIU_H5_MANUAL_SUPPLEMENT_ENABLED';
+ const h5={...f.env,YIXIAOXIU_H5_ENABLED:'true',YIXIAOXIU_H5_PRIVATE_ROOT:join(tmpdir(),'synthetic-private-root'),
+  YIXIAOXIU_H5_MEDIA_KEY_HEX:'ab'.repeat(32),YIXIAOXIU_H5_FFMPEG_PATH:join(tmpdir(),'ffmpeg.exe'),YIXIAOXIU_H5_FFPROBE_PATH:join(tmpdir(),'ffprobe.exe')};
+ assert.equal(readWorkbenchH5RuntimeOptions(h5).manualSupplementEnabled,undefined);
+ assert.throws(()=>readWorkbenchH5RuntimeOptions({...h5,[key]:'1'}),/MANUAL_SUPPLEMENT_ENABLED/u);
+ assert.throws(()=>readWorkbenchH5RuntimeOptions({...h5,[key]:'true',YIXIAOXIU_H5_ENABLED:'false'}),/MANUAL_SUPPLEMENT_ENABLED/u);
+ const config=readHumanWorkbenchConfiguration({...h5,[key]:'true'},{isolatedBoundaries:true});assert.ok(config.enabled);
+ assert.equal(readWorkbenchH5RuntimeOptions(workbenchRoleEnvironment(config,'APP')).manualSupplementEnabled,true);
+ assert.equal(workbenchRoleEnvironment(config,'GATEWAY')[key],undefined);
+ assert.equal(readWorkbenchH5RuntimeOptions({...h5,[key]:'false'}).manualSupplementEnabled,undefined);
+}));
+
+test('MRD-06 manual synchronization is opt-in for App and Worker, never for Gateway',()=>fixture(f=>{
+ const directory={rootRef:'hospital',departmentIds:['a']};
+ f.settings.workbenchReporterDirectory=directory;
+ f.env.THIRD_STAFF_INFO_SYNC_KEY='synthetic-directory-key';f.save();
+ const read=()=>readHumanWorkbenchConfiguration(f.env,{isolatedBoundaries:true});
+ const off=read();assert.ok(off.enabled);
+ assert.equal(readWorkbenchRoleSettings('APP',workbenchRoleEnvironment(off,'APP')).reporterDirectory?.manualSyncEnabled,undefined);
+ assert.equal(readWorkbenchWorkerSettings(workbenchRoleEnvironment(off,'WORKER')).reporterDirectory?.manualSyncEnabled,undefined);
+ writeFileSync(f.file,JSON.stringify({...f.settings,workbenchReporterDirectory:{...directory,manualSyncEnabled:'true'}}));
+ assert.throws(read,/workbenchReporterDirectory/u);
+ f.settings.workbenchReporterDirectory={...directory,manualSyncEnabled:true};f.save();
+ const c=read();assert.ok(c.enabled);
+ const app=workbenchRoleEnvironment(c,'APP'),worker=workbenchRoleEnvironment(c,'WORKER');
+ assert.equal(readWorkbenchRoleSettings('APP',app).reporterDirectory?.manualSyncEnabled,true);
+ assert.equal(readWorkbenchWorkerSettings(worker).reporterDirectory?.manualSyncEnabled,true);
+ assert.equal(app.THIRD_STAFF_INFO_SYNC_KEY,undefined);
+ assert.doesNotMatch(JSON.stringify(workbenchRoleEnvironment(c,'GATEWAY')),/manualSyncEnabled|synthetic-directory-key/u);
+}));
+
+test('MRD-08 phonetic keys require explicit opt-in and never reach the Gateway',()=>fixture(f=>{
+ f.settings.workbenchReporterDirectory={rootRef:'hospital',departmentIds:['a']};
+ f.env.THIRD_STAFF_INFO_SYNC_KEY='synthetic-directory-key';
+ const read=()=>{f.save();const c=readHumanWorkbenchConfiguration(f.env,{isolatedBoundaries:true});assert.ok(c.enabled);return c;};
+ const disabled=read();
+ assert.equal(readWorkbenchRoleSettings('APP',workbenchRoleEnvironment(disabled,'APP')).reporterDirectory?.pinyinEnabled,undefined);
+ assert.equal(readWorkbenchWorkerSettings(workbenchRoleEnvironment(disabled,'WORKER')).reporterDirectory?.pinyinEnabled,undefined);
+ f.settings.workbenchReporterDirectory.pinyinEnabled=true;
+ const enabled=read();
+ assert.equal(readWorkbenchRoleSettings('APP',workbenchRoleEnvironment(enabled,'APP')).reporterDirectory?.pinyinEnabled,true);
+ assert.equal(readWorkbenchWorkerSettings(workbenchRoleEnvironment(enabled,'WORKER')).reporterDirectory?.pinyinEnabled,true);
+ assert.doesNotMatch(JSON.stringify(workbenchRoleEnvironment(enabled,'GATEWAY')),/pinyinEnabled/u);
+ Object.assign(f.settings.workbenchReporterDirectory,{pinyinEnabled:'true'});
+ assert.throws(read,/workbenchReporterDirectory/u);
+}));
+
+test('MRD-27 tree sex is a separate approved dictionary and never authorizes a single person lookup',()=>fixture(f=>{
+ const directory={rootRef:'hospital',departmentIds:['a'],searchGrantsFile:join(tmpdir(),'staff-test.json')};
+ f.env.THIRD_STAFF_INFO_SYNC_KEY='synthetic-directory-key';
+ const read=(candidateSexDictionary:unknown)=>{
+  writeFileSync(f.file,JSON.stringify({...f.settings,workbenchReporterDirectory:{...directory,candidateSexDictionary}}));
+  const c=readHumanWorkbenchConfiguration(f.env,{isolatedBoundaries:true});assert.ok(c.enabled);return c;
+ };
+ for(const value of [false,{male:'m',female:'m'},{male:'m',female:'f',extra:'x'}])
+  assert.throws(()=>read(value),/workbenchReporterDirectory/u);
+ const codes={male:'m',female:'f'},enabled=read(codes);
+ const app=workbenchRoleEnvironment(enabled,'APP'),worker=workbenchRoleEnvironment(enabled,'WORKER');
+ assert.deepEqual(readWorkbenchRoleSettings('APP',app).reporterDirectory?.candidateSexDictionary,codes);
+ assert.deepEqual(readWorkbenchWorkerSettings(worker).reporterDirectory?.candidateSexDictionary,codes);
+ assert.equal(app.THIRD_STAFF_SELECTION_KEY,undefined);
+ assert.doesNotMatch(JSON.stringify(workbenchRoleEnvironment(enabled,'GATEWAY')),/candidateSexDictionary/u);
+}));
+
+test('MRD-07 search file is optional and only the App receives its absolute path',()=>fixture(f=>{
+ f.settings.workbenchReporterDirectory={rootRef:'hospital',departmentIds:['a'],searchGrantsFile:'relative.json'};
+ f.env.THIRD_STAFF_INFO_SYNC_KEY='synthetic-directory-key';f.save();
+ const read=()=>readHumanWorkbenchConfiguration(f.env,{isolatedBoundaries:true});
+ assert.throws(read,/workbenchReporterDirectory/u);
+ const file=join(tmpdir(),'synthetic-private-lookup.json');f.settings.workbenchReporterDirectory.searchGrantsFile=file;f.save();
+ const c=read();assert.ok(c.enabled);
+ const app=workbenchRoleEnvironment(c,'APP'),worker=workbenchRoleEnvironment(c,'WORKER');
+ assert.equal(readWorkbenchRoleSettings('APP',app).reporterDirectory?.searchGrantsFile,file);
+ assert.equal(app.THIRD_STAFF_INFO_SYNC_KEY,undefined);
+ for(const env of [worker,workbenchRoleEnvironment(c,'GATEWAY')])assert.doesNotMatch(JSON.stringify(env),/synthetic-private-lookup|searchGrantsFile/u);
+ assert.equal(readWorkbenchWorkerSettings(worker).reporterDirectory?.searchGrantsFile,undefined);
+}));
+
+test('MRD-10 selection requires separate App-only authority and detail access, both default off',()=>fixture(f=>{
+ const read=()=>{const config=readHumanWorkbenchConfiguration(f.env,{isolatedBoundaries:true});assert.ok(config.enabled);return config;};
+ const dir={rootRef:'approved',departmentIds:['a'],searchGrantsFile:join(tmpdir(),'search.json')};
+ f.settings.workbenchReporterDirectory=dir;
+ f.env.THIRD_STAFF_INFO_SYNC_KEY='synthetic-sync';f.save();
+ assert.equal(readWorkbenchRoleSettings('APP',workbenchRoleEnvironment(read(),'APP')).reporterDirectory?.selection,undefined);
+ const selection={bindingsFile:join(tmpdir(),'private-directory-links.json'),phoneEnabled:true,sexDictionary:{male:'M',female:'F'}};
+ f.settings.workbenchReporterDirectory={...dir,selection};f.save();
+ assert.throws(read,/THIRD_STAFF_SELECTION_KEY/u);
+ f.env.THIRD_STAFF_SELECTION_KEY=f.env.THIRD_STAFF_INFO_SYNC_KEY;
+ assert.throws(read,/THIRD_STAFF_SELECTION_KEY/u);
+ f.env.THIRD_STAFF_SELECTION_KEY='synthetic-selection';
+ const config=read(),app=workbenchRoleEnvironment(config,'APP');
+ assert.deepEqual(readWorkbenchRoleSettings('APP',app).reporterDirectory?.selection,selection);
+ assert.equal(readWorkbenchRoleSettings('APP',app).reporterDirectory?.selection?.admissionEnabled,undefined);
+ f.settings.workbenchReporterDirectory={...dir,selection:{...selection,admissionEnabled:true}};f.save();
+ const admission=read();
+ assert.equal(readWorkbenchRoleSettings('APP',workbenchRoleEnvironment(admission,'APP')).reporterDirectory?.selection?.admissionEnabled,true);
+ for(const role of ['WORKER','GATEWAY'] as const)assert.doesNotMatch(JSON.stringify(workbenchRoleEnvironment(admission,role)),/admissionEnabled/u);
+ writeFileSync(f.file,JSON.stringify({...f.settings,workbenchReporterDirectory:{...dir,selection:{...selection,admissionEnabled:'true'}}}));
+ assert.throws(read,/workbenchReporterDirectory/u);
+ assert.equal(app.THIRD_STAFF_SELECTION_KEY,'synthetic-selection');
+ assert.equal(app.THIRD_STAFF_INFO_SYNC_KEY,undefined);
+ assert.throws(()=>readWorkbenchRoleSettings('APP',{...app,THIRD_STAFF_SELECTION_KEY:undefined}),/THIRD_STAFF_SELECTION_KEY/u);
+ for(const role of ['WORKER','GATEWAY'] as const){
+  const env=workbenchRoleEnvironment(config,role);
+  assert.doesNotMatch(JSON.stringify(env),/private-directory-links|synthetic-selection|sexDictionary|selectionFields/u);
+  assert.equal(env.THIRD_STAFF_SELECTION_KEY,undefined);
+ }
+ for(const wrong of [{...selection,bindingsFile:'relative.json'},{...selection,sexDictionary:{male:'M',female:'M'}},
+    {...selection,phoneEnabled:'true'},{...selection,openUserId:'not-trusted'}]){
+   writeFileSync(f.file,JSON.stringify({...f.settings,workbenchReporterDirectory:{...dir,selection:wrong}}));
+   assert.throws(read,/workbenchReporterDirectory/u);
+ }
+ f.settings.workbenchReporterDirectory={...dir,selection:{bindingsFile:selection.bindingsFile,phoneEnabled:false}};
+ f.save();assert.equal(workbenchRoleEnvironment(read(),'APP').THIRD_STAFF_SELECTION_KEY,undefined);
+}));
 
 test('employee media is default-off and its single setting reaches APP/WORKER without reaching Gateway',()=>fixture(f=>{
  const baseline=readHumanWorkbenchConfiguration(f.env,{isolatedBoundaries:true});assert.equal(baseline.enabled,true);if(!baseline.enabled)throw Error('SYNTHETIC_PROFILE_DISABLED');assert.equal(baseline.settings.workbenchMediaEmployeeReadEnabled,false);
@@ -92,6 +209,20 @@ test('related scope and explicit follow default off and are admitted only by the
  const gateway=workbenchRoleEnvironment(enabled,'GATEWAY');gateway.WORKBENCH_ROLE_SETTINGS=JSON.stringify({...JSON.parse(gateway.WORKBENCH_ROLE_SETTINGS??'{}'),workbenchFollowEnabled:true});
  assert.throws(()=>readWorkbenchRoleSettings('GATEWAY',gateway),/workbenchFollowEnabled/u);
  for(const value of ['true',1,null]){writeFileSync(f.file,JSON.stringify({...f.settings,workbenchFollowEnabled:value}));assert.throws(read,/workbenchFollowEnabled/u);}
+}));
+
+test('manual report draft recovery defaults off and is admitted only by the App role',async()=>fixture(f=>{
+ const read=()=>{const c=readHumanWorkbenchConfiguration(f.env,{isolatedBoundaries:true});assert.ok(c.enabled);return c;};
+ const defaults=read();assert.equal(defaults.settings.workbenchManualReportDraftRecoveryEnabled,false);
+ assert.equal(readWorkbenchRoleSettings('APP',workbenchRoleEnvironment(defaults,'APP')).workbenchManualReportDraftRecoveryEnabled,false);
+ f.settings.workbenchManualReportDraftRecoveryEnabled=true;f.save();const enabled=read();
+ assert.equal(readWorkbenchRoleSettings('APP',workbenchRoleEnvironment(enabled,'APP')).workbenchManualReportDraftRecoveryEnabled,true);
+ for(const role of ['WORKER','GATEWAY'] as const)assert.equal(JSON.parse(workbenchRoleEnvironment(enabled,role).WORKBENCH_ROLE_SETTINGS??'{}').workbenchManualReportDraftRecoveryEnabled,undefined);
+ const app=workbenchRoleEnvironment(enabled,'APP');app.WORKBENCH_ROLE_SETTINGS=JSON.stringify({...JSON.parse(app.WORKBENCH_ROLE_SETTINGS??'{}'),workbenchManualReportDraftRecoveryEnabled:'true'});
+ assert.throws(()=>readWorkbenchRoleSettings('APP',app),/workbenchManualReportDraftRecoveryEnabled/u);
+ const gateway=workbenchRoleEnvironment(enabled,'GATEWAY');gateway.WORKBENCH_ROLE_SETTINGS=JSON.stringify({...JSON.parse(gateway.WORKBENCH_ROLE_SETTINGS??'{}'),workbenchManualReportDraftRecoveryEnabled:true});
+ assert.throws(()=>readWorkbenchRoleSettings('GATEWAY',gateway),/workbenchManualReportDraftRecoveryEnabled/u);
+ for(const value of ['true',1,null]){writeFileSync(f.file,JSON.stringify({...f.settings,workbenchManualReportDraftRecoveryEnabled:value}));assert.throws(read,/workbenchManualReportDraftRecoveryEnabled/u);}
 }));
 
 test('human-v1 selects employee search only in APP, accepts explicit rollback and rejects non-booleans',()=>fixture(f=>{
@@ -219,6 +350,26 @@ test('Bot member queue is bounded and retains its serial fence until a late Prov
  await new Promise<void>(resolve=>setImmediate(resolve));assert.equal(calls,1);
  assert.equal(await admission.accepts(message),true,'new lookups recover after the original operation settles');assert.equal(calls,3);
 });
+
+test('reporter sex is an independent opt-in for the Worker with a confirmed field dictionary',()=>fixture(f=>{
+ const env={...f.env,THIRD_STAFF_INFO_SYNC_KEY:'synthetic-directory-key',YIXIAOXIU_H5_ENABLED:'true',YIXIAOXIU_H5_PRIVATE_ROOT:join(tmpdir(),'synthetic-private-root'),YIXIAOXIU_H5_MEDIA_KEY_HEX:'ab'.repeat(32),YIXIAOXIU_H5_FFMPEG_PATH:join(tmpdir(),'ffmpeg.exe'),YIXIAOXIU_H5_FFPROBE_PATH:join(tmpdir(),'ffprobe.exe')};
+ const read=()=>{const value=readHumanWorkbenchConfiguration(env,{isolatedBoundaries:true});assert.ok(value.enabled);return value;};
+ const workbenchReporterSex={rootRef:'authorized-hospital',dictionary:{male:'syntheticM',female:'syntheticF'},sinceEpochMs:'1700000000000'};
+ const settings={...f.settings,memberEntry:{...f.settings.memberEntry,identityMode:'VERIFIED_APP_OPENID'},workbenchReporterProfilesEnabled:true};
+ writeFileSync(f.file,JSON.stringify(settings));
+ assert.equal(readWorkbenchWorkerSettings(workbenchRoleEnvironment(read(),'WORKER')).reporterSex,undefined);
+ writeFileSync(f.file,JSON.stringify({...settings,workbenchReporterSex}));
+ const config=read(),worker=readWorkbenchWorkerSettings(workbenchRoleEnvironment(config,'WORKER'));
+ assert.deepEqual(worker.reporterSex,{...workbenchReporterSex,botEnabled:false});
+ assert.equal(worker.reporterPhones,undefined);
+ for(const role of ['APP','GATEWAY'] as const)assert.doesNotMatch(JSON.stringify(workbenchRoleEnvironment(config,role)),/syntheticM|authorized-hospital|synthetic-directory-key/u);
+ for(const patch of [{rootRef:''},{botEnabled:1},{sinceEpochMs:'0'},{dictionary:{male:'a',female:'a'}},{dictionary:{male:'a'}}]){
+  writeFileSync(f.file,JSON.stringify({...settings,workbenchReporterSex:{...workbenchReporterSex,...patch}}));
+  assert.throws(read,/workbenchReporterSex/u);
+ }
+ writeFileSync(f.file,JSON.stringify({...settings,workbenchReporterSex,workbenchReporterPhones:{rootRef:'different'}}));
+ assert.throws(read,/workbenchReporterSex/u);
+}));
 
 test('phone lookup requires H5 and an explicit Worker-only directory scope',()=>fixture(f=>{
  const env={...f.env,THIRD_STAFF_INFO_SYNC_KEY:'synthetic-directory-key',YIXIAOXIU_H5_ENABLED:'true',YIXIAOXIU_H5_PRIVATE_ROOT:join(tmpdir(),'synthetic-private-root'),YIXIAOXIU_H5_MEDIA_KEY_HEX:'ab'.repeat(32),YIXIAOXIU_H5_FFMPEG_PATH:join(tmpdir(),'ffmpeg.exe'),YIXIAOXIU_H5_FFPROBE_PATH:join(tmpdir(),'ffprobe.exe')};

@@ -1,0 +1,9 @@
+.manual-supplement form,.manual-supplement ul{display:grid;gap:12px;min-width:0}
+.manual-supplement ul{margin:0;padding:0;list-style:none}
+.manual-supplement li,.manual-supplement-actions{display:flex;align-items:center;gap:8px}
+.manual-supplement li img{width:42px;height:42px;object-fit:cover;border-radius:var(--radius)}
+.manual-supplement li div{min-width:0;flex:1;font-size:var(--fs-footnote);overflow-wrap:anywhere}
+.manual-supplement li small,.manual-supplement [role="status"]{display:block;font-size:var(--fs-footnote);color:var(--muted-foreground)}
+.manual-supplement [role="status"]:empty,.manual-supplement + #reporter-guidance{display:none}
+.manual-supplement-actions{flex-wrap:wrap;justify-content:space-between}
+.manual-supplement-actions button{flex:1;min-height:44px}

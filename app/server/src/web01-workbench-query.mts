@@ -1,3 +1,5 @@
+import {readManualReviewSex} from './manual-reporter-admission.mjs';
+import {readTicketReporterSex} from './ticket-reporter-sex.mjs';
 import {readBeforeTransient} from './platform/transient-storage-failure.mjs';
 import type {WorkbenchSessionPredicate,createWeComWorkbenchAuthentication} from './p2-016-workbench-wecom-auth.mjs';
 import {WorkbenchError,WORKBENCH_ERROR_CODES} from './p2-006-workbench-query.mjs';
@@ -62,7 +64,7 @@ export function boardColumn(status: string): BoardColumn {
 }
 export interface CardRelationRow {kind:string;id:string;handling:boolean;communication:boolean}
 interface CardRow extends Omit<WorkbenchCard, 'column'|'source_label'|'source_group'|'follow_up_schedule'|'closure'> { sort_at: string; closure_evidence:ClosureEvidence|null }
-interface Input { authContext: unknown; column: string | null; range: string | null; scope?: string | null; handledFrom?:string|null; handledTo?:string|null; cursor: unknown; limit: unknown }
+interface Input { includeReporterSex?:boolean;authContext: unknown; column: string | null; range: string | null; scope?: string | null; handledFrom?:string|null; handledTo?:string|null; cursor: unknown; limit: unknown }
 const UUID_TEXT_PATTERN='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
 
 export async function readWorkbenchClock(pool: Pick<PostgresTransaction, 'query'>): Promise<WorkbenchClock> {
@@ -724,15 +726,17 @@ export function createWeb01WorkbenchQuery({pool,query,sourceGroups=null,workbenc
     const active=await webReports.activeForAuthorizedTickets(ids);
     return items.map(item=>{if(item.kind!=='ticket')return item;const value=active.get(item.id)??{active:false,count:0,last_urged_at:null};return {...item,web_report_urge:decodeWebUrge({active:value.active,count:value.count,last_urged_at:value.last_urged_at})};});
   }
-  async function decorate(items:WorkbenchCard[],authContext?:unknown,includeWebReports=true,page:'board'|'search'|false=false,skipRecheck=false,readerId?:string):Promise<WorkbenchCard[]>{
+  async function decorate(items:WorkbenchCard[],authContext:unknown,
+    {includeWebReports=true,page,readerId,includeReporterSex=false}:{includeWebReports?:boolean;page?:'board'|'search';readerId?:string;includeReporterSex?:boolean}):Promise<WorkbenchCard[]>{
     if(!items.length)return items;
     let sourced=sourceGroups?await sourceGroups.decorate(items):items;
     if(reporterProfilesEnabled){
-      const profiles=await readTicketReporterProfiles(pool,items.filter(item=>item.kind==='ticket').map(item=>item.id));
+      const profiles=await readTicketReporterProfiles(pool,items.filter(item=>item.kind==='ticket').map(item=>item.id),includeReporterSex);
       sourced=sourced.map(item=>{
         const profile=item.kind==='ticket'?profiles.get(item.id):null;
         if(!profile||profile.source_intake_id!==item.intake_id)return item;
         return {...item,source:profile.source_channel,source_label:item.source==='未提供'||profile.source_channel==='MANUAL'?profile.source_label:item.source_label,reporter_name:profile.name,reporter_department:profile.department,
+          ...(profile.reporter_sex?{reporter_sex:profile.reporter_sex}:{}),
           reporter_profile:{state:profile.state,source:profile.source,captured_at:profile.captured_at}};
       });
     }
@@ -770,11 +774,21 @@ export function createWeb01WorkbenchQuery({pool,query,sourceGroups=null,workbenc
       const reports=await readManualReportSources(pool,sourced.filter(item=>item.source==='MANUAL').map(item=>item.intake_id));
       sourced=sourced.map(item=>{const manual=reports.get(item.intake_id);return manual?{...item,source_label:manual.report.source==='PHONE'?'电话代录':'现场代录',reporter_name:manual.report.reporter.name+(manual.report.reporter.verification==='VERIFIED'?'（本次已核实）':'（身份未核实）'),reporter_department:manual.report.reporter.verification==='VERIFIED'?(manual.report.reporter.departments.join('、')||null):manual.report.reporter.department}:item;});
     }
+    if(includeReporterSex&&reporterProfilesEnabled&&manualReportsEnabled&&manualReviewEnabled){
+      const reviews=sourced.filter(item=>item.kind==='review'&&item.source==='MANUAL');
+      if(reviews.length){
+        const byReview=await readManualReviewSex(pool,reviews.map(item=>item.id));
+        sourced=sourced.map(item=>{
+          const sex=item.kind==='review'?byReview.get(item.id):null;
+          return sex?{...item,reporter_sex:{value:sex.value,source:sex.source}}:item;
+        });
+      }
+    }
     const recheckReason=!page&&sourced.some(item=>item.kind==='ticket'&&item.review_reason!==null);
     if(page&&follow&&authContext!==undefined){
       const attention=await follow.attentionMany(authContext,sourced,page);
       sourced=sourced.map((item,index)=>{const value=attention[index];if(!value)failP2016('ACTION_FAILED',503);return {...item,attention:value};});
-    }else if(!skipRecheck&&(page||recheckReason||reporterProfilesEnabled&&sourced.some(item=>item.kind==='ticket'))&&authContext!==undefined&&sourced.length){
+    }else if(!page&&(recheckReason||reporterProfilesEnabled&&sourced.some(item=>item.kind==='ticket'))&&authContext!==undefined&&sourced.length){
       const principalId=readerId??(await query.principal(authContext)).principal_id;
       const reason=recheckReason?`,CASE WHEN cards.kind='ticket' THEN (${ticketReviewReasonSql('cards.id::uuid','cards.intake_id::uuid',FINAL_EPOCH_SQL,boundReader)}) END AS review_reason`:'';
       // Keep a valid reader's row even when none of the requested cards is readable.
@@ -853,7 +867,7 @@ export function createWeb01WorkbenchQuery({pool,query,sourceGroups=null,workbenc
       failP2016('NOT_FOUND',404);
     }
     const selected=card(row,{...principal,roles:reader.roles,team_ids:reader.teams});
-    return (await decorate([selected],authContext,includeWebReports,false,false,principal.principal_id))[0]??selected;
+    return (await decorate([selected],authContext,{includeWebReports,readerId:principal.principal_id}))[0]??selected;
   }
   type RouteRow={intake_id:string}&Partial<Pick<WorkbenchCard,'number'|'title'>>;
   async function routeIdentity(authContext:unknown,kind:string,id:unknown,summary=false):Promise<ItemIdentity&RouteRow>{
@@ -921,8 +935,8 @@ export function createWeb01WorkbenchQuery({pool,query,sourceGroups=null,workbenc
       return {item:card(row,principal),signature:row.card_signature};
     });
   }
-  function decorateSearchCards(authContext:unknown,items:WorkbenchCard[],_clock?:WorkbenchClock){
-    return decorate(items,authContext,false,'search',true);
+  function decorateSearchCards(authContext:unknown,items:WorkbenchCard[],_clock?:WorkbenchClock,includeReporterSex=false){
+    return decorate(items,authContext,{includeWebReports:false,page:'search',includeReporterSex});
   }
   /** Card 29 L6: search results carry the same read-only service and stage timing as board cards. */
   async function projectSearchItems(authContext:unknown,items:WorkbenchCard[],clock?:WorkbenchClock,readSourceStatement?:WorkbenchReadAccess['readSourceStatement']):Promise<WorkbenchCard[]>{
@@ -1015,14 +1029,14 @@ export function createWeb01WorkbenchQuery({pool,query,sourceGroups=null,workbenc
         if(row.id===null)failP2016('NOT_FOUND',404);
         return card(row);
       });
-      const decorated=await decorate(selected,input.authContext,true,'board',true);
+      const decorated=await decorate(selected,input.authContext,{page:'board',includeReporterSex:input.includeReporterSex===true});
       const items=await readWorkbenchCardProjections(pool,CARD_SQL,{authority:()=>scope(input.authContext),session:start=>sessionProof(input.authContext,start),clock,targetedCardsSql:targetedProjectionSql(),...(groupCounts?{groupCounts}:{})},decorated,serviceCatalog,manualReportsEnabled);
       const counts=groupCounts?.value;if(selectedColumn==='handled'&&!counts)failP2016('ACTION_FAILED',503);
       return publicP2016({items,column:selectedColumn,range:window,...(counts?{group_counts:counts}:{}),next_cursor:r.rows.length>limit&&last?cursorP2016({v:custom?2:1,
         principal:authorized.values[1],scope:scopeKey,column,range:mode,from:window.from,...(custom?{until:window.until}:{}),at:last.order_at,order_group:last.order_group,kind:last.key_kind,id:last.key_id}):null});
     }
   }
-  async function detail({authContext,kind,id,cursor,limit}:{authContext:unknown;kind:string;id:unknown;cursor:unknown;limit:unknown}):Promise<WorkbenchDetail>{
+  async function detail({authContext,kind,id,cursor,limit,includeReporterSex=false}:{includeReporterSex?:boolean;authContext:unknown;kind:string;id:unknown;cursor:unknown;limit:unknown}):Promise<WorkbenchDetail>{
     let original:ItemIdentity|undefined;
     async function finalRouteCheck(){
       const current=await authorizedIdentity(authContext,kind,id);
@@ -1038,10 +1052,28 @@ export function createWeb01WorkbenchQuery({pool,query,sourceGroups=null,workbenc
       const at=page?cursorTimestampP2016(page.at):null,recordId=page?.record_id??null;
       if(page&&(typeof recordId!=='string'||recordId.length>100||recordId.includes('\0')))failP2016('CURSOR_INVALID');
       // Known safe report text, not raw frames, identity tokens, arbitrary payloads or delivery metadata.
-      const report=await pool.query<{source_provider:string}>(`SELECT source_provider FROM intake.service_intake
+      const report=await pool.query<{source_provider:string;manual_materials:boolean}>(`SELECT source_provider,
+        to_regclass('workbench_reporter.manual_supplement') IS NOT NULL AS manual_materials FROM intake.service_intake
         WHERE id=$1::uuid AND retention_until>$2::timestamp without time zone`,[selected.intake_id,clock.nowLocal]);
       const web=report.rows[0]?.source_provider==='YIXIAOXIU_WEB';
       const manual=personalReadEnabled&&manualReportsEnabled&&report.rows[0]?.source_provider==='STAFF_MANUAL_REPORT'?await readManualReportSource(pool,selected.intake_id):null;
+      const manualMaterials=manualReportsEnabled&&report.rows[0]?.source_provider==='STAFF_MANUAL_REPORT'
+        &&report.rows[0].manual_materials&&selected.kind==='ticket';
+      // The H5 submission is the exact Web material. It never supplies an
+      // initial Web source, reporter profile or permission to open a Web form.
+      const manualUpdates=manualMaterials?`UNION ALL
+        SELECT 'web:'||s.id::text,to_char(platform.local_from_epoch_ms(s.received_epoch_ms),'YYYY-MM-DD HH24:MI:SS'),
+          '报修补充',s.content,'REPORT',NULL,NULL,NULL,'web:'||s.id::text,s.input_revision::text,NULL::text
+        FROM workbench_reporter.manual_supplement s JOIN retained_intake i ON i.id=s.intake_id
+        JOIN intake.contact_journey j ON j.id=s.journey_id AND j.origin_intake_id=i.id AND j.linked_ticket_id=s.ticket_id
+        WHERE i.source_provider='STAFF_MANUAL_REPORT' AND s.ticket_id=$3::uuid AND j.reporter_identity_hash=s.owner_hash
+          AND s.retention_until_epoch_ms>${FINAL_EPOCH_SQL} AND j.retention_until_epoch_ms>${FINAL_EPOCH_SQL}`:'';
+      const pageRecord=manualMaterials?`CASE WHEN page.id LIKE 'web:%' THEN to_jsonb(page)||jsonb_build_object(
+        'manual_media',COALESCE((SELECT jsonb_agg(jsonb_build_object('media_ref',m.media_ref,'kind',m.kind)
+          ORDER BY m.created_epoch_ms,m.media_ref) FROM intake.web_media_upload m
+          WHERE m.manual_supplement_id=substring(page.id from 5)::uuid AND m.manual_ticket_id=$3::uuid
+            AND m.state='BOUND' AND m.purged_epoch_ms IS NULL AND m.expires_epoch_ms>${FINAL_EPOCH_SQL}),'[]'::jsonb))
+        ELSE to_jsonb(page) END`:'row_to_json(page)';
       const manualRecords=manual?`UNION ALL
         SELECT 'manual:'||i.id::text,to_char(i.created_at,'YYYY-MM-DD HH24:MI:SS'),'报修原文',i.manual_report_snapshot->>'description',
           'REPORT',NULL,NULL,NULL,'manual:'||i.id::text,'1'::text,NULL::text FROM intake.service_intake i
@@ -1086,6 +1118,7 @@ export function createWeb01WorkbenchQuery({pool,query,sourceGroups=null,workbenc
         WHERE $2='intake' AND e.intake_id=$1::uuid
         ${webRecords}
         ${manualRecords}
+        ${manualUpdates}
       ), page AS (SELECT * FROM records WHERE ($4::text IS NULL OR (at,id)<($4::text,$5::text))
         ORDER BY at DESC,id DESC LIMIT $6)`;
       // The legacy responsibility view retains history. Filter current ownership
@@ -1104,10 +1137,16 @@ export function createWeb01WorkbenchQuery({pool,query,sourceGroups=null,workbenc
         ORDER BY s.input_revision LIMIT 1`:`SELECT to_char(CASE WHEN i.source_provider='STAFF_MANUAL_REPORT' THEN i.created_at ELSE m.received_at END,'YYYY-MM-DD HH24:MI:SS') AS at
         FROM intake.service_intake i LEFT JOIN channel.message_inbox m ON m.id=i.primary_message_id AND m.retention_until>${FINAL_LOCAL_SQL}
         WHERE i.id=$1::uuid AND i.retention_until>${FINAL_LOCAL_SQL}`;
+      let sex:Pick<WorkbenchDetail,'reporter_sex'>={};
+      if(includeReporterSex&&reporterProfilesEnabled){
+        if(selected.kind==='ticket')sex={reporter_sex:await readTicketReporterSex(pool,selected.id,selected.intake_id)};
+        else if(selected.kind==='review'&&selected.source==='MANUAL'&&manualReportsEnabled&&manualReviewEnabled)
+          sex={reporter_sex:(await readManualReviewSex(pool,[selected.id])).get(selected.id)??null};
+      }
       const detailSource:NonNullable<WorkbenchReadAccess['detailSource']>={
         // JSON preserves the record column order of the original detail response.
         sql:recordsSql+` SELECT json_build_object('description',(SELECT summary FROM retained_intake),
-          'reported_at',(${reportedSql}),'records',COALESCE((SELECT json_agg(row_to_json(page) ORDER BY at DESC,id DESC) FROM page),'[]'::json))`,
+          'reported_at',(${reportedSql}),'records',COALESCE((SELECT json_agg(${pageRecord} ORDER BY at DESC,id DESC) FROM page),'[]'::json))`,
         values:[selected.intake_id,selected.kind,selected.id,at,recordId,n+1],value:null,
         ...(follow&&kind==='review'?{reviewIds:[...new Set([uuidP2016(id),...(selected.kind==='review'?[selected.id]:[])])]}:{}),
       };
@@ -1124,7 +1163,7 @@ export function createWeb01WorkbenchQuery({pool,query,sourceGroups=null,workbenc
           ...(material_source_ref&&material_revision?{read_material:{source_ref:material_source_ref,revision:material_revision}}:{})};
       });
       const last=items.at(-1);
-      return publicP2016({item:projected,description,reported_at,records:items,
+      return publicP2016({item:projected,...sex,description,reported_at,records:items,
         next_cursor:records.length>n&&last?cursorP2016({kind,id:uuidP2016(id),at:last.at,record_id:last.id}):null,
         responsibility:{ticket_assignee_name:selected.assignee_name,conversation_assignees:[...new Set(names)]},...(reviewRefs?{review_refs:reviewRefs}:{}),
         ...(selected.kind!==kind||selected.id!==id?{requested_item:{kind:kind as WorkbenchCard['kind'],id:uuidP2016(id)}}:{})});

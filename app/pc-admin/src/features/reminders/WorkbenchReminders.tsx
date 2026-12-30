@@ -6,7 +6,7 @@ import {Checkbox as HCheckbox} from "@heroui/react";
 import {ToastFeedback,showSuccessToast} from '../../app/ToastFeedback';
 import {DialogAlert,useDialogToast} from '../../app/DialogFeedback';
 import {useEffect,useRef,useState,useSyncExternalStore} from 'react';
-import {useQuery,useQueryClient} from '@tanstack/react-query';
+import {isCancelledError,useQuery,useQueryClient} from '@tanstack/react-query';
 import {useLocation,useNavigate} from 'react-router';
 import {Bell,Volume2,X,ArrowUpRight} from 'lucide-react';
 import {useUiStore} from '../../app/ui-store';
@@ -118,6 +118,12 @@ export function WorkbenchReminders({principal,realtime,navigationBlocked,desktop
     source.onended=()=>{if(preview.current===source)preview.current=null;source.disconnect();gain.disconnect();};
     source.start();
   };
+  const manageDirectory=principal.reporter_directory_sync_enabled===true&&principal.roles.includes('ADMIN');
+  const showDirectory=!manageDirectory&&principal.reporter_directory_status_enabled===true&&principal.roles.includes('ADMIN');
+  const directory=useQuery<Awaited<ReturnType<typeof api.reporterDirectoryStatus>>>({queryKey:['reporter-directory-status',principal.principal_id,authority],
+    enabled:open&&showDirectory&&environmentAvailable,retry:false,gcTime:0,staleTime:0,
+    refetchInterval:query=>!query.state.error&&query.state.data?.last_success_at===null?5000:false,
+    queryFn:({signal})=>api.reporterDirectoryStatus(signal)});
   const page=useQuery({queryKey:['reminders',principal.principal_id,authority],enabled:enabled&&environmentAvailable&&realtime.status==='live',retry:false,gcTime:0,queryFn:async({signal})=>{
     const epoch=generation.current,live=liveNow(),base=live?baseline.current:null;
     const params=new URLSearchParams({limit:'50',...(base?{after_event_id:base.after,baseline_token:base.token}:{})});
@@ -226,6 +232,8 @@ export function WorkbenchReminders({principal,realtime,navigationBlocked,desktop
     }
     },750);
   },[page.dataUpdatedAt]);
+  // A new desktop reminder leader invalidates the preceding read even when HTTP succeeded.
+  const readFailed=page.isError&&!isCancelledError(page.error)&&page.error.name!=='AbortError';
   const locate=async(item:WorkbenchReminderItem)=>{
     if(navigationBlocked)return;locateRequest.current?.abort();const epoch=generation.current,abort=new AbortController();locateRequest.current=abort;
     try{const detail=await api.detail(item.canonical_item.kind,item.canonical_item.id,null,abort.signal);if(epoch!==generation.current||abort.signal.aborted||blockedNavigation.current)return;
@@ -245,8 +253,11 @@ export function WorkbenchReminders({principal,realtime,navigationBlocked,desktop
   }),[desktopEpoch,authority,location.search]);
   return <section className="workbench-reminders" aria-label="站内提醒" data-reminders-ready={Boolean(enabled&&baseline.current&&page.isSuccess)}>
     {items.length?<ul aria-label="当前提醒">{items.map(item=><li key={item.reminder_id} data-reminder-id={item.reminder_id}><span>{labels[item.reason]}</span><HButton type="button" aria-label="定位事项" isDisabled={navigationBlocked} onClick={()=>{void locate(item);}} tone="secondary">定位事项</HButton><HButton type="button" aria-label="移除此提醒" onClick={()=>setItems(previous=>previous.filter(row=>row.reminder_id!==item.reminder_id))} tone="secondary">移除</HButton></li>)}</ul>:null}
-    {message?<ToastFeedback enabled={messageToast} source="reminders" role="status">{message}</ToastFeedback>:null}{page.isError?<ToastFeedback source="reminders" role="status">提醒暂未更新，现有事项仍可操作。</ToastFeedback>:null}
-    <Modal.Backdrop className="workbench-modal-backdrop" isOpen={open} onOpenChange={next=>{if(!next)closeSettings();}}><Modal.Container size="md"><Modal.Dialog data-workbench-overlay data-workbench-modal className="workbench-settings" aria-labelledby="settings-title"><header className="settings-heading"><div><h2 id="settings-title">设置</h2><p>调整这台设备的提醒方式</p></div><HButton type="button" className="icon-button" aria-label="关闭设置" onClick={closeSettings} tone="secondary"><X size={20}/></HButton></header><div className="settings-content">{message?<DialogAlert source="reminders" role="status">{message}</DialogAlert>:null}<section className="settings-section" aria-labelledby="reminder-settings-title"><h3 id="reminder-settings-title">提醒偏好</h3><p className="settings-description">新报修、相关事项补充、重开、催促和到期跟进，按当前权限提醒。</p><div className="settings-row"><Volume2 size={20}/><div className="settings-copy"><strong>声音提醒</strong><p>收到新提醒时播放所选提示音。{!desktopHost?'每次打开页面后需主动开启。':null}</p>
+    {message?<ToastFeedback enabled={messageToast} source="reminders" role="status">{message}</ToastFeedback>:null}
+    <Modal.Backdrop className="workbench-modal-backdrop" isOpen={open} onOpenChange={next=>{if(!next)closeSettings();}}><Modal.Container size="md"><Modal.Dialog data-workbench-overlay data-workbench-modal className="workbench-settings" aria-labelledby="settings-title"><header className="settings-heading"><div><h2 id="settings-title">设置</h2><p>调整这台设备的提醒方式</p></div><HButton type="button" className="icon-button" aria-label="关闭设置" onClick={closeSettings} tone="secondary"><X size={20}/></HButton></header><div className="settings-content">
+      {message?<DialogAlert source="reminders" role="status">{message}</DialogAlert>:null}
+      {readFailed?<DialogAlert source="reminders" role="status">提醒暂未更新，现有事项仍可操作。</DialogAlert>:null}
+      <section className="settings-section" aria-labelledby="reminder-settings-title"><h3 id="reminder-settings-title">提醒偏好</h3><p className="settings-description">新报修、相关事项补充、重开、催促和到期跟进，按当前权限提醒。</p><div className="settings-row"><Volume2 size={20}/><div className="settings-copy"><strong>声音提醒</strong><p>收到新提醒时播放所选提示音。{!desktopHost?'每次打开页面后需主动开启。':null}</p>
         <ReminderTonePicker value={toneId} onChange={selectTone} onPreview={()=>{void tone().catch(()=>setMessage('声音暂不可用，视觉提醒继续。'));}}/>
       </div>
       <Switch aria-label="开启声音提醒" isSelected={preferences.sound_enabled&&armed} onChange={event=>{const value=event;save({sound_enabled:value});setArmed(value);if(value)void tone().catch(()=>setMessage('声音暂不可用，视觉提醒继续。'));}} className="settings-toggle"><Switch.Content><Switch.Control><Switch.Thumb/></Switch.Control></Switch.Content></Switch></div>
@@ -263,7 +274,14 @@ export function WorkbenchReminders({principal,realtime,navigationBlocked,desktop
         if(!value){setDesktopArmed(false);save({desktop_enabled:false});closeNotifications();return;}
         if(typeof Notification!=='function'){setMessage('此浏览器不支持桌面通知，视觉提醒继续。');return;}
         const epoch=generation.current;void Notification.requestPermission().then(permission=>{if(epoch!==generation.current)return;const accepted=permission==='granted';setDesktopArmed(accepted);save({desktop_enabled:accepted});if(!accepted)setMessage('桌面通知未开启，视觉提醒继续。');}).catch(()=>{if(epoch===generation.current)setMessage('桌面通知暂不可用，视觉提醒继续。');});}} className="settings-toggle"><Switch.Content><Switch.Control><Switch.Thumb/></Switch.Control></Switch.Content></Switch></div></section>
-      {(principal.source_group_directory_enabled||principal.staff_management_enabled)&&principal.roles.includes('ADMIN')?<section className="settings-section"><h3>工作台管理</h3>
+      {showDirectory?<section className="settings-section" aria-label="报修人通讯录">
+        <h3>报修人通讯录</h3>
+        <div role="status">{directory.isError?'暂时无法读取通讯录状态':!directory.data?'正在读取通讯录状态…':
+          directory.data.last_success_at?<>{directory.data.departments} 个科室 · {directory.data.members} 人<br/>上次同步成功于 {directory.data.last_success_at}</>:
+          '通讯录尚未就绪，仍可手填报修人。'}</div>
+      </section>:null}
+      {(manageDirectory||principal.source_group_directory_enabled||principal.staff_management_enabled)&&principal.roles.includes('ADMIN')?<section className="settings-section"><h3>工作台管理</h3>
+      {manageDirectory?<Link className="settings-link" to="/settings/reporter-directory" aria-disabled={navigationBlocked} onClick={event=>{if(navigationBlocked)event.preventDefault();else closeSettings();}}>报修人通讯录<ArrowUpRight size={16}/></Link>:null}
       {principal.staff_management_enabled?<Link className="settings-link" to="/settings/staff" aria-disabled={navigationBlocked} onClick={event=>{if(navigationBlocked)event.preventDefault();else closeSettings();}}>人员授权与处理组<ArrowUpRight size={16}/></Link>:null}
       {principal.source_group_directory_enabled?<Link className="settings-link" to="/settings/source-groups" data-action="open-source-groups" aria-disabled={navigationBlocked} onClick={event=>{if(navigationBlocked)event.preventDefault();else closeSettings();}}>来源群名称<ArrowUpRight size={16}/></Link>:null}</section>:null}</div><footer className="settings-footer"><HButton type="button" onClick={finishSettings} isDisabled={desktopPending} tone="primary">完成</HButton></footer></Modal.Dialog></Modal.Container></Modal.Backdrop>
   </section>;

@@ -47,16 +47,19 @@ export function createWeb01WorkbenchHttp(query: ReturnType<typeof createWeb01Wor
       json(response,200,await follow.save({authContext,kind,id,body}));return true;
     }
     if(request.method!=='GET')failP2016('NOT_FOUND',404);
-    const allowed=url.pathname==='/api/workbench/board'?['column','range','handled_from','handled_to','cursor','limit',...(workbenchFollowEnabled?['scope']:[])]:['cursor','limit'];
+    const allowed=url.pathname==='/api/workbench/board'?['column','range','handled_from','handled_to','cursor','limit',...(workbenchFollowEnabled?['scope']:[])]:['cursor','limit','include_reporter_sex'];
     if([...url.searchParams.keys()].some(k=>!allowed.includes(k))||allowed.some(k=>url.searchParams.getAll(k).length>1))failP2016();
     const cursor=url.searchParams.get('cursor'),limit=url.searchParams.get('limit');
+    const displaySex=request.headers['x-workbench-reporter-sex']==='true';
     if(url.pathname==='/api/workbench/board'){
       const scope=url.searchParams.get('scope');
       if(scope!==null&&scope!=='team'&&scope!=='related')failP2016();
-      json(response,200,await query.list({authContext,column:url.searchParams.get('column'),range:url.searchParams.get('range'),handledFrom:url.searchParams.get('handled_from'),handledTo:url.searchParams.get('handled_to'),...(workbenchFollowEnabled?{scope}:{}),cursor,limit}));return true;
+      json(response,200,await query.list({authContext,column:url.searchParams.get('column'),range:url.searchParams.get('range'),handledFrom:url.searchParams.get('handled_from'),handledTo:url.searchParams.get('handled_to'),...(workbenchFollowEnabled?{scope}:{}),cursor,limit,...(displaySex?{includeReporterSex:true}:{})}));return true;
     }
     const match=/^\/api\/workbench\/items\/(ticket|review|intake)\/([0-9a-f-]{36})$/iu.exec(url.pathname);
     if(!match||!match[1])failP2016('NOT_FOUND',404);
-    json(response,200,await query.detail({authContext,kind:match[1],id:match[2],cursor,limit}));return true;
+    const sex=url.searchParams.get('include_reporter_sex');
+    if(sex!==null&&(match[1]!=='ticket'||!['true','false'].includes(sex)))failP2016();
+    json(response,200,await query.detail({authContext,kind:match[1],id:match[2],cursor,limit,...(sex==='true'||(sex===null&&displaySex)?{includeReporterSex:true}:{})}));return true;
   };
 }

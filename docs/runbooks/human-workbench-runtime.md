@@ -22,7 +22,9 @@
 
 只启用上述组合。H5 显式开启时挂载 Web 材料读取，并复用站内提醒消费本轮催单；不是原通道附件开关的放宽。关注由运行配置的 `workbenchFollowEnabled` 单独显式开启，缺省为 false，不传入 Worker／Gateway；关闭时隐藏相关入口和关注操作，保留已有个人关系。原附件、核实目录候选、Incident、AI、预约、活动、看板拖动、接管工单、撤派／退回等未列选项保持原默认值。H5 关闭时原提醒默认值保持。原动作仍按当前授权和状态决定是否可用。
 
-首期 MVP 只面向信息科操作人员。2026-10-19 按用户决定，本入口的 `workbenchDraftRecoveryEnabled`、`botReporterFeedbackDraftRecoveryEnabled` 与 `yxxSelfService.reporterFeedbackDraftRecoveryEnabled` 均显式为 `false`。暂不提供跨刷新、离开页面后的草稿恢复。填写内容保留在当前页面。重复提交保护、授权校验、版本校验与提交结果核对继续生效。已有加密草稿、历史证据及其他测试配置保持，不执行批量清理；原未确认操作仍按既有保护只核对一次原操作。未来恢复此功能须单独验证动作变为可用时的初始化与跨刷新流程。
+首期 MVP 只面向信息科操作人员。2026-10-19 按用户决定，本入口的 `workbenchDraftRecoveryEnabled`、`botReporterFeedbackDraftRecoveryEnabled` 与 `yxxSelfService.reporterFeedbackDraftRecoveryEnabled` 均显式为 `false`。默认不提供跨刷新、离开页面后的草稿恢复。重复提交保护、授权校验、版本校验与提交结果核对继续生效。已有加密草稿、历史证据及其他测试配置保持，不执行批量清理；原未确认操作仍按既有保护只核对一次原操作。
+
+仅为[新报修](../api/workbench/manual-reports.md)开启本机加密草稿及原操作只读核对时，在 `human-v1` JSON 中设置 `workbenchManualReportDraftRecoveryEnabled` 为布尔值 `true`。缺省关闭，仅 APP 接收，内部备注、转派、复核和外部渠道不变。先用 `--check` 确认 `manual_report_draft_recovery_enabled` 计划值。经批准重启后，核实员工 bootstrap 的同名字段与代录 capabilities 的 `draft_recovery_enabled`。以合成单验证刷新恢复和原 UUID 只读 GET 核对，确认未重复受理。回退时设为 `false` 并重启刷新，旧版本须先移除此配置项。回退后仍可手填与直接离开，不再写入新本机草稿或开放该 GET，不删除受理与回执。
 
 工单详情使用工单号、人员名称和中文业务状态。数据库标识、内部事件名、规则代码与版本信息不作为操作说明。文案采用短句、一句一事、同一动作使用同一名称的原则，参考 [ASD-STE100](https://www.asd-ste100.org/assets/files/ASD-STE100_ISSUE9.pdf)。这是中文界面的表达约定，不声明英文受控词典认证。接口、授权和审计原件继续保留原始标识与版本。
 
@@ -47,6 +49,21 @@ App 内 `gatewayEnabled/senderEnabled=false`，不是发信角色。原轮次消
 ## 配置与角色
 
 人工工作台的检索由 APP 接入，通用 Runtime 和持久 Feature Flag 继续默认关闭。仅在显式选择 `human-v1` 的宿主中，旧 JSON 省略 `workbenchSearchEnabled` 时也启用检索。该字段只接受布尔值。更换版本前用 `--check` 确认 `workbench_search_enabled` 的计划值。经批准重启后，另核员工 bootstrap 的实际值、当前权限和代理转发。用同一张可读测试单的完整编号和标题关键词，在看板顶部输入后按回车，再从侧栏「搜索工作区」分别查找，确认只有当前获权事项出现。无权账号不可见。回退时将字段设为 `false` 并重启，刷新后仅保留快捷操作，已登录员工的检索请求返回 404。若切换到旧程序，先从配置移除新字段。
+
+### H5 报修人性别补全
+
+自助报修先按原入口受理。Worker 仅在显式启用后补空。省略 `workbenchReporterSex` 或设为 `null` 时不启用。启用前须分别核准应用、组织根、字段用途、字典和新受理开始时间，并确认 081 扩展完整。不能用此设置追填历史工单。
+
+| human-v1 私有配置 | 要求 |
+| --- | --- |
+| `workbenchReporterSex.rootRef` | 获准组织根。与取号同时开启时必须相同，单独启用时不开放取号。 |
+| `workbenchReporterSex.dictionary` | `male` 与 `female` 是已获确认且互异的两个上游字符串编码。不得按号码、姓名或经验数字推测。 |
+| `workbenchReporterSex.sinceEpochMs` | 具名批准的启用起点，正整数毫秒字符串，按原始提交回执的时间判定。重启沿用原值。 |
+| `workbenchReporterSex.botEnabled` | 默认关闭。H5 不需要打开机器人资料补全，机器人另按其来源资格和迁移要求验证。 |
+
+H5 启用条件包括 H5 服务、`workbenchReporterProfilesEnabled`、`VERIFIED_APP_OPENID` 和 Worker 的 `THIRD_STAFF_INFO_SYNC_KEY`。APP、Gateway 不接收第三方密钥和字典。电话的开关与旧版本快照格式不变。核验原应用、原报修人签名、原提交、受理、旅程、关联工单及留存资格后，只有获权工单资料能新增 `LATER_LOOKUP` 性别和实际取得时间。本人页面、科室共享、会话和通知不增加性别字段。
+
+每个 Worker 周期最多处理一份 H5 资料。单次详情分别判断电话和性别，共用 064 的八次退避预算，与姓名科室任务分开。来源过期、撤权、换人或领取代次变化时丢弃外部结果。回退时移除该配置并重启 Worker，保留既有工单资料、快照和回执。
 
 ### H5 与 Bot 联系电话
 
@@ -407,3 +424,22 @@ H5 V2 的本地验证单独绑定本次源码／制品和原始输出，不把�
 3. 使用不同权限的合成账号核对分界共享、原窗口授权以及历史消息不可见时的隔离。版本回退只切换应用，保留已划分的主题，禁止直接清空团队记录。扩展的结构检查与 v4 回执检查分别记录。
 
 遇到 `TOPIC_DATABASE_MISMATCH` 核对实际库名，`TOPIC_PREREQUISITE_MISSING` 核对会话表和平台时钟。若命名空间已占用或列、默认值、约束异常，脚本报 `TOPIC_SCHEMA_DRIFT`，保留现场排查。锁等待上限 3 秒，单条语句上限 10 秒。失败时回滚事务，重新只读检查后再决定是否续作。
+
+## 081 报修人资料扩展与回退
+
+[ADR-0071](../../adr/0071_manual_report_directory_and_recovery.md) 对应 [#321](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/issues/321)。本扩展沿用 [067 资料表](../../database/migrations/067_ticket_reporter_profiles.sql) 和工单核心。按 [ADR-0066](../../adr/0066_workbench_read_indexes_and_yxx_scope_v4.md) 的 v4 固定清单独立登记为 `workbench_reporter/081_ticket_reporter_sex`，原 63 份 SQL 和原迁移台账不变。v4 通过不能代替 081 核验。执行入口及受校验 SQL 均在[迁移脚本](../../app/server/scripts/ticket-reporter-sex-migrate.mts)。
+
+1. 使用 PG18，先把全部 App、Worker 和重启入口升级到能同时识别 067 原有 18 列和 081 完整 21 列的兼容版。确认旧版读取和回执正常。两个角色按原有 `workbenchReporterProfilesEnabled` 配置检查结构。关闭时不读新资料，不启动资料 Worker。业务服务不安装 DDL。
+2. 仅对具名授权库操作，按现有方式安全注入 `PILOT_DATABASE_URL` 和 `WORKBENCH_EXPECTED_DATABASE`。在受验制品根目录执行 `node app/server/scripts/ticket-reporter-sex-migrate.mjs --check`。旧版返回 PENDING。错误库、067 校验和或结构异常、工单与原受理错配、同名对象占用、迁移标记缺失或不符均停止。检查失败仅记录安全错误码，不能通过手改台账放行。
+3. 完成备份及恢复演练，评估磁盘、WAL 和锁等待。经批准在停写窗口使用相同命令的 `--apply` 形式。脚本锁定工单和资料表，建立工单与原受理的联合唯一约束及资料外键，增加可空性别、来源与取得时间。结构、约束及带 SHA-256 的独立登记同事务提交。任何失败先查原因，再从只读检查开始，不盲目重发。首次成功为 APPLIED，再次检查或执行为 NOOP_ALREADY_APPLIED。
+4. 重启后复核两个角色就绪，比较原台账、旧回执和原单权限。旧单保持未知。本票只提供默认关闭的可信资料补空函数，各渠道需另按对应实施票接入身份核验。回退时停止新写入，必要时关闭资料开关并重启，继续运行兼容版，保留扩展、登记及已保存的值。不得降到仅接受 18 列的版本。实际数据恢复另需具名批准。
+
+## 083 机器人原报修人资料
+
+对应 [MRD-15](../../plans/manual-report-directory/tickets/15.md)。仅当 `workbenchReporterSex.botEnabled` 明确为 true 时，Worker 才校验 083 并维护机器人资料。关闭状态及单独启用 H5 不要求安装 083。使用 081 工单报修人表，沿用原机器人、企业、应用和身份校验密钥。
+
+1. 经授权后，先核对 [081 资料结构](#081-报修人资料扩展与回退)、原有回执、备份、受控组织根、字段用途、有效字典和启用时点。受理范围按原始入站消息的接收毫秒判定。只处理首次登记的原始单聊或群聊旅程，先前的旧单不在本入口补空。
+2. 对已明确批准的 PG18 运行库使用已验证的兼容制品。设置 `PILOT_DATABASE_URL` 与 `WORKBENCH_EXPECTED_DATABASE`，运行 `node app/server/scripts/bot-reporter-sex-migrate.mjs --check`。首次返回 PENDING 时，在获准的维护窗口用相同命令的 `--apply` 形式执行，再复查 NOOP_ALREADY_APPLIED。首次成功为 APPLIED。结构漂移、凭证错误、库名或 081 登记不符时停止。服务启动不执行 DDL。
+3. [083 脚本](../../app/server/scripts/bot-reporter-sex-migrate.mts)在独立的 bot_reporter 架构登记迁移并建立受限任务表。不修改历史 SQL 或 081 的原有列及登记。资料写入以原受理、第一条消息、旅程首段及原工单为准。未获批准不得开放取号。首报已有的电话与性别共用一次获准的详情读取，电话仍按原规则保存。性别和核验时间单独转入工单，不进入消息、提醒或旅程公开资料。
+4. 目录慢或缺值时先完成业务受理。Worker 在已有周期内处理待补资料，首次后至少一分钟再试，共至多八次。后补再次核实来源和当前成员身份，使用实际取得时间。补空只更新原单空值，成功后清理任务，超期记录分批移除。核验后仅检查状态与汇总，不打印人员或来源凭据。合成场景见[原始单聊与群聊测试](../../tests/mvp-group-replies.integration.test.mts)。
+5. 停用时关闭 `botEnabled` 并重启兼容 Worker，保留已验证结构和工单资料。停用期间 Worker 不再清理任务。需处理停用期间遗留资料时，按[留存规则](../../adr/0060_data_retention_and_cleanup_policy.md)另外取得授权。不得通过更换启用时点或重新发送报修来补录旧值。

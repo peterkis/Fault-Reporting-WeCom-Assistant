@@ -26,6 +26,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { createWorkbenchStaticHandler } from './p2-006-workbench-static.mjs';
 import { WORKBENCH_ERROR_CODES, WorkbenchError } from './p2-006-workbench-query.mjs';
 import { assertEpochMsString } from './platform/time-contract.mjs';
+import {createReporterSearchQueue,ReporterSearchBusy} from './manual-reporter-search-budget.mjs';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const MAX_BODY_BYTES = 32 * 1024;
@@ -48,7 +49,7 @@ function json(response: ServerResponse, status: number, body: unknown, extra: Ou
   response.end(JSON.stringify(body));
 }
 
-export const workbenchReadPosts=Object.freeze({search:'/api/workbench/search',batchView:'/api/workbench/activity/batch-view',peopleProfile:'/api/workbench/people/profile'});
+export const workbenchReadPosts=Object.freeze({reporterDraftAccess:'/api/workbench/reporter-directory/draft-access',reporterRecentTickets:'/api/workbench/reporter-directory/recent-tickets',reporterSelection:'/api/workbench/reporter-directory/selection',reporterSuggestions:'/api/workbench/reporter-directory/suggestions',search:'/api/workbench/search',batchView:'/api/workbench/activity/batch-view',peopleProfile:'/api/workbench/people/profile'});
 type DispatchRoute={method:'GET'|'HEAD'|'POST'|'*';path:string;exemption?:string;ordered?:boolean};
 function commands(parent:string,actions:readonly string[],exemption:string,ordered=false):DispatchRoute[]{
   return actions.map(action=>({method:'POST',path:'/api/'+parent+(action?'/'+action:''),exemption,ordered}));
@@ -81,6 +82,10 @@ function authenticatedRoute(method:string|undefined,path:string):Readonly<Dispat
 }
 
 function publicError(response: ServerResponse, error: unknown) {
+  if(isNonProxyInstance(error,ReporterSearchBusy)){
+    json(response,429,{error:{code:error.code,retryable:true}},{'retry-after':String(error.retrySeconds)});
+    return;
+  }
   if (isNonProxyInstance(error, WorkbenchError)) {
     json(response, error.status, {
       error: {
@@ -184,7 +189,9 @@ export function createConversationWorkbenchHttpServer({ enabled = false, querySe
     throw new TypeError('Workbench HTTP server configuration is invalid.');
   }
 
+  const enterReporterSearch=createReporterSearchQueue();
   return createServer(async (request, response) => {
+    let releaseSearch:(()=>void)|null=null;
     for (const [name, value] of Object.entries(securityHeaders(false))) response.setHeader(name, value);
     try {
       if (Buffer.byteLength(request.url ?? '', 'utf8') > MAX_URL_BYTES) throw new WorkbenchError(WORKBENCH_ERROR_CODES.requestInvalid, 414);
@@ -232,11 +239,16 @@ export function createConversationWorkbenchHttpServer({ enabled = false, querySe
       }
       let authContext;
       const route=authenticatedRoute(request.method,url.pathname);
+      if(route.path===workbenchReadPosts.reporterSuggestions){
+        releaseSearch=await enterReporterSearch(response);
+        if(!releaseSearch||response.destroyed)return;
+      }
       const identify=async()=>(authenticate as WorkbenchAuthenticate)(request);
       try { authContext = route.ordered?await withCommandDeadlocks(identify):await identify(); }
       catch(error){if(isNonProxyInstance(error,WorkbenchError))throw error;if(isTransientStorageFailure(error))throw new WorkbenchError(WORKBENCH_ERROR_CODES.storageFailed,503);authContext=null;}
       if (!authContext) throw new WorkbenchError(WORKBENCH_ERROR_CODES.unauthenticated, 401);
       if (authExpired(authContext)) throw new WorkbenchError(WORKBENCH_ERROR_CODES.authExpired, 401);
+      if(releaseSearch&&response.destroyed)return;
       const session = Object.freeze({ ...authContext, public_origin: publicOrigin });
       await withWorkbenchReadSession(session, Boolean(request.headers.cookie), !route.exemption, () => dispatch(session));
 
@@ -306,6 +318,10 @@ export function createConversationWorkbenchHttpServer({ enabled = false, querySe
         json(response, 404, { error: { code: WORKBENCH_ERROR_CODES.notFound, retryable: false } });
       }
     } catch (error) { if (!response.headersSent) publicError(response, error); else response.destroy(); }
+    finally {
+      // A disconnected client cannot free a slot still occupied by SQL.
+      releaseSearch?.();
+    }
   });
 }
 

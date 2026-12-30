@@ -1,4 +1,6 @@
 import type {IncomingMessage} from 'node:http';
+import type {ManualMemberAccess,ManualMemberReader} from './yxx-manual-member-access.mjs';
+import {readWeComCookie,sessionName} from './p2-g2-wecom-oauth-http.mjs';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {YxxSelfServiceStore,YxxStoreRead} from './yxx-self-service-store.mjs';
 import type {YxxMemberContext,YxxMemberSource,YxxMemberScope,createYxxSelfServiceAuthorization} from './yxx-self-service-authorization.mjs';
@@ -15,12 +17,12 @@ import {h5RecentSql} from './yxx-h5-batch-sql.mjs';
 import {beginH5Read,checkH5Read,finishH5Read,createH5ReadBatch,type H5ReadBudget,type H5ReadLease} from './yxx-h5-read-batch.mjs';
 import {readH5EntryRow,h5SupplementPage,readH5Supplements,recheckH5EntryBinding,withH5TimelineBudget} from './yxx-h5-entry.mjs';
 type ActiveContext=YxxMemberContext & {scope:YxxMemberScope};
-export interface YxxQueryOptions {pool:PostgresPool;authorization:ReturnType<typeof createYxxSelfServiceAuthorization<IncomingMessage>>;store?:(Pick<YxxSelfServiceStore,'timeline'|'command'>&Partial<Pick<YxxSelfServiceStore,'timelineInTransaction'>>)|null;scopeSecret?:string;now?:()=>string;h5Lifecycle?:YxxH5Lifecycle|null;h5Profile?:YxxH5Profile|null;h5Media?:((input:{transaction:PostgresTransaction;scope:YxxMemberScope;requestRef:string})=>Promise<H5Media[]>)|null;h5MediaEntry?:((input:{transaction:PostgresTransaction;scope:YxxMemberScope;requestRef:string})=>Promise<H5EntryMedia[]>)|null}
+export interface YxxQueryOptions {manualAccess?:ManualMemberAccess|null;pool:PostgresPool;authorization:ReturnType<typeof createYxxSelfServiceAuthorization<IncomingMessage>>;store?:(Pick<YxxSelfServiceStore,'timeline'|'command'>&Partial<Pick<YxxSelfServiceStore,'timelineInTransaction'>>)|null;scopeSecret?:string;now?:()=>string;h5Lifecycle?:YxxH5Lifecycle|null;h5Profile?:YxxH5Profile|null;h5Media?:((input:{transaction:PostgresTransaction;scope:YxxMemberScope;requestRef:string})=>Promise<H5Media[]>)|null;h5MediaEntry?:((input:{transaction:PostgresTransaction;scope:YxxMemberScope;requestRef:string})=>Promise<H5EntryMedia[]>)|null}
 export interface YxxQueryInput {request:IncomingMessage;source?:YxxMemberSource|null;limit?:unknown;cursor?:string|null;requestRef?:string|undefined;publicRef?:string|undefined;ref?:string|undefined;kind?:'WEB_REQUEST'|'BOT_TICKET';ifNoneMatch?:string|null;after?:string|null;before?:string|null;clientCommandId?:unknown;v2?:boolean;search?:string|null;status?:H5ReportFilters['status']}
 declare const cursorMember:unique symbol;
 export type YxxReportCursor<Member extends string=string> = string & {readonly [cursorMember]:Member};
 export interface YxxReportCursorPayload<Member extends string=string> {v:1;scope_hash:YxxMemberScope<Member>['scopeHash'];source:YxxMemberSource|null;source_corp_scope:string;source_app_scope:string;snapshot_epoch:string;created_at:string;kind_rank:number;immutable_id:string}
-interface ReportRow {kind:'WEB_REQUEST'|'BOT_TICKET';ref:string;created_at:string;kind_rank:number;immutable_id:string;status:string;input_revision:string;processed_revision:string;pilot_ticket_id:string|null;ticket_no:string|null;ticket_status:TicketStatus|null;ticket_updated_at:string|null;has_pending_review:boolean;safe_summary:string|null;safe_location:string|null;updated_at?:string}
+interface ReportRow {kind:YxxReportItem['kind'];manual_source?:'PHONE'|'ON_SITE';ref:string;created_at:string;kind_rank:number;immutable_id:string;status:string;input_revision:string;processed_revision:string;pilot_ticket_id:string|null;ticket_no:string|null;ticket_status:TicketStatus|null;ticket_updated_at:string|null;has_pending_review:boolean;safe_summary:string|null;safe_location:string|null;updated_at?:string}
 interface WebDetailRow {closure_public?:unknown;request_ref:string;input_revision:string;processed_revision:string;revoked_at:string|null;intake_no:string;status:string;pilot_ticket_id:string|null;created_at:string;updated_at:string;safe_description:unknown;safe_location:string|null;supplement_items:{input_revision:unknown;text:unknown}[];ticket_no:string|null;ticket_status:TicketStatus|null;ticket_updated_at:string|null;has_pending_review:boolean;safe_clarification?:null}
 interface BotTicketRow {closure_public?:unknown;public_ref:string;ticket_no:string;ticket_status:TicketStatus;created_at:string;ticket_updated_at:string;intake_retention:string}
 type CursorFields={v?:unknown;scope_hash?:unknown;source?:unknown;source_corp_scope?:unknown;source_app_scope?:unknown;snapshot_epoch?:unknown;created_at?:unknown;kind_rank?:unknown;immutable_id?:unknown};
@@ -33,7 +35,7 @@ import { YXX_MEMBER_READ_OPERATIONS } from './yxx-self-service-authorization.mjs
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const REF = /^[A-Za-z0-9_-]{32}$/u;
 const LOCAL_TIME = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/u;
-const SOURCES = new Set(['WEB', 'BOT']);
+const SOURCES = new Set(['WEB', 'BOT', 'MANUAL']);
 const MAX_LIST = 50;
 
 function fail(code:string,status=400):never {
@@ -99,7 +101,7 @@ function decodeCursor<Member extends string>(value:YxxReportCursor<NoInfer<Membe
     || parsed.v !== 1 || parsed.scope_hash !== scopeHash || parsed.source !== selectedSource
     || parsed.source_corp_scope !== sourceCorpScope || parsed.source_app_scope !== sourceAppScope
     || typeof parsed.created_at !== 'string' || !LOCAL_TIME.test(parsed.created_at)
-    || !Number.isInteger(parsed.kind_rank) || ![0, 1].includes(parsed.kind_rank as number)
+    || !Number.isInteger(parsed.kind_rank) || ![0, 1, 2].includes(parsed.kind_rank as number)
     || typeof parsed.immutable_id !== 'string' || !UUID.test(parsed.immutable_id)) fail('YXX_CURSOR_INVALID');
   return Object.freeze({
     v: 1,
@@ -133,14 +135,15 @@ function webDisplayStatus(row:Pick<ReportRow,'ticket_no'|'input_revision'|'proce
 
 function reportItem(row:ReportRow):YxxReportItem {
   const created = localTime(row.created_at);
-  const kind = row.kind === 'BOT_TICKET' ? 'BOT_TICKET' : 'WEB_REQUEST';
-  const displayStatus = kind === 'BOT_TICKET'
+  const kind = row.kind;
+  const displayStatus = kind !== 'WEB_REQUEST'
     ? (EXTERNAL_TICKET_STATUS[row.ticket_status as TicketStatus] ?? String(row.ticket_status))
     : webDisplayStatus(row);
   let createdEpoch;
   try { createdEpoch = String(shanghaiLocalToEpochMs(localTime(created))); } catch { fail('YXX_TIME_INVALID', 503); }
   return Object.freeze({
     kind,
+    ...(row.manual_source?{manual_source:row.manual_source}:{}),
     ref: row.ref,
     display_status: displayStatus,
     created_at: created,
@@ -168,7 +171,7 @@ function batchHomeData(value:unknown){
     const input=batchString(item.input_revision),processed=batchString(item.processed_revision);if(!/^[0-9]+$/u.test(input)||!/^[0-9]+$/u.test(processed))fail('YXX_QUERY_ROW_INVALID',503);
     return {kind:item.kind,ref:batchString(item.ref),created_at:batchString(item.created_at),kind_rank:item.kind_rank,immutable_id:batchString(item.immutable_id),status:batchString(item.status),input_revision:input,processed_revision:processed,pilot_ticket_id:batchNullableString(item.pilot_ticket_id),ticket_no:batchNullableString(item.ticket_no),ticket_status:item.ticket_status,ticket_updated_at:batchNullableString(item.ticket_updated_at),has_pending_review:item.has_pending_review,safe_summary:batchNullableString(item.safe_summary),safe_location:batchNullableString(item.safe_location)};
   });
-  return {reports:reportItems(rows,3),total:counts.total,active_count:counts.active_count};
+  return {rows,total:counts.total,active_count:counts.active_count};
 }
 
 function safeNeedsAction(row:WebDetailRow) {
@@ -304,7 +307,7 @@ async function listRows(transaction:PostgresTransaction,context:ActiveContext,se
 
 export function createYxxSelfServiceQuery({
   pool,
-  feedbackStore = null,
+  feedbackStore = null,manualAccess=null,
   authorization,
   store = null,
   scopeSecret = 'yxx-self-service-query-secret-32-bytes',
@@ -316,15 +319,33 @@ export function createYxxSelfServiceQuery({
   }
   const h5Reads=createH5ReadBatch({pool});
 
-  async function listForContext(context:ActiveContext,selectedSource:YxxMemberSource|null,n:number,cursorValue:string|null,filters:Required<H5ReportFilters>|null=null,transaction?:PostgresTransaction):Promise<YxxReportPage> {
+  async function prepareManual(request:IncomingMessage,context:ActiveContext,selected:YxxMemberSource|null){
+    if(!manualAccess||(selected!==null&&selected!=='MANUAL'))return null;
+    const manual=await manualAccess.prepare(readWeComCookie(request,sessionName),context.identity_mode==='VERIFIED_APP_OPENID');
+    if(manual&&manual.owner!==context.scope.scopeHash)fail('YXX_MEMBER_FORBIDDEN',403);
+    return manual;
+  }
+
+  function mergeReports(original:ReportRow[],manual:ReportRow[]){
+    if(!manual.length)return original;
+    // Same total order as h5RecentSql. An intake has exactly one provider,
+    // and manual rows join one original journey, never a delivery per round.
+    return [...original,...manual].sort((a,b)=>a.created_at!==b.created_at?(a.created_at>b.created_at?-1:1)
+      :a.kind_rank-b.kind_rank||(a.immutable_id===b.immutable_id?0:a.immutable_id>b.immutable_id?-1:1));
+  }
+  async function listForContext(context:ActiveContext,manual:ManualMemberReader|null,selectedSource:YxxMemberSource|null,n:number,cursorValue:string|null,filters:Required<H5ReportFilters>|null=null,transaction?:PostgresTransaction):Promise<YxxReportPage> {
     const cursorSecret=filters===null?scopeSecret:createHmac('sha256',scopeSecret).update(JSON.stringify(['H5_FILTERS',filters])).digest('hex');
     const cursor = cursorValue === null || cursorValue === undefined
       ? null
       : decodeCursor(cursorValue as YxxReportCursor, cursorSecret, context.scope.scopeHash, selectedSource,
         context.scope.sourceCorpScope, context.scope.sourceAppScope);
     const snapshotEpoch = cursor?.snapshot_epoch ?? snapshotNow(now);
-    const rows = transaction?await listRows(transaction,context,selectedSource,n,cursor,snapshotEpoch,filters)
-      :await transactionP2016(pool, async tx => listRows(tx, context, selectedSource, n, cursor, snapshotEpoch,filters));
+    async function read(tx:PostgresTransaction){
+      const original=selectedSource==='MANUAL'?[]:await listRows(tx,context,selectedSource,n,cursor,snapshotEpoch,filters);
+      return manual?mergeReports(original,await manual.list(tx,{limit:n,cursor,snapshotEpoch,filters})):original;
+    }
+    const rows=transaction?await read(transaction):await transactionP2016(pool,read);
+    manual?.check();
     const page=reportItems(rows,n);
     const next = rows.length > n && page.length > 0
       ? cursorToken({
@@ -334,7 +355,7 @@ export function createYxxSelfServiceQuery({
         source_corp_scope: context.scope.sourceCorpScope,
         source_app_scope: context.scope.sourceAppScope,
         snapshot_epoch: snapshotEpoch,
-        created_at: (page.at(-1) as Readonly<{ kind: "WEB_REQUEST" | "BOT_TICKET"; ref: string; display_status: string; created_at: string; created_epoch_ms: string; ticket: Readonly<{ ticket_no: string; status: TicketStatus | null; updated_at: string; }> | null; }>).created_at,
+        created_at: (page.at(-1) as YxxReportItem).created_at,
         kind_rank: (rows[n - 1] as ReportRow).kind_rank,
         immutable_id: (rows[n - 1] as ReportRow).immutable_id,
       }, cursorSecret)
@@ -422,7 +443,7 @@ export function createYxxSelfServiceQuery({
     const selectedSource = source(requestedSource);
     const operation = selectedSource === 'BOT' ? YXX_MEMBER_READ_OPERATIONS.BOT_LIST : YXX_MEMBER_READ_OPERATIONS.MY_REPORTS;
     const filters=v2?parseH5ReportFilters({...(search===undefined?{}:{search}),...(status===undefined?{}:{status})}):null;
-    return authorization.read({ request, operation, source: selectedSource as YxxMemberSource|null, run: (context) => listForContext(context, selectedSource, limit(requestedLimit), cursor,filters) });
+    return authorization.read({ request, operation, source: selectedSource as YxxMemberSource|null, run: async (context) => listForContext(context, await prepareManual(request,context,selectedSource),selectedSource,limit(requestedLimit),cursor,filters) });
   }
 
   async function getWebRequest({ request, requestRef: ref,v2=false }:YxxQueryInput={} as YxxQueryInput) {
@@ -478,23 +499,39 @@ export function createYxxSelfServiceQuery({
       const currentBudget=h5Reads.open(request);budget=currentBudget;admitted(currentBudget);
       if(bootstrap.csrf_token!==context.csrf_token)fail('YXX_MEMBER_AUTH_RECHECK_FAILED',503);
       const filters=input.view==='department'?parseH5ReportFilters({...(input.search===undefined?{}:{search:input.search}),...(input.status===undefined?{}:{status:input.status})}):null;
+      const manual=input.view==='reports'||input.view==='home'?await prepareManual(request,context,selectedSource):null;
       if(input.view==='home'||input.view==='department'&&filters?.search===null&&filters.status===null){
         const member=await h5Reads.transaction(currentBudget,tx=>profile.resolveInTransaction(tx,context.scope));
         const mayWrite=bootstrap.can_submit&&context.write_flag&&context.flags.YIXIAOXIU_SELF_SERVICE_ENABLED;
         const base={schema_version:1 as const,bootstrap:{...bootstrap,can_submit:mayWrite,can_supplement:bootstrap.can_supplement&&mayWrite,read_only:!mayWrite,h5:profile.bootstrapFromResolved(context,member,sdk)},membership_revision:member.membership_hash};
         if(input.view==='home'&&!member.can_view_department){
-          const rows=await h5Reads.transaction(currentBudget,async tx=>{const rows=await listRows(tx,context,null,3,null,snapshotNow(now));await profile.revalidateInTransaction(tx,context.scope,member);return rows;});
-          return {...base,view:'home',data:{recent_reports:reportItems(rows,3),department_summary:null}} satisfies H5EntryResponse;
+          const rows=await h5Reads.transaction(currentBudget,async tx=>{
+            const {items}=await listForContext(context,manual,null,3,null,null,tx);
+            await profile.revalidateInTransaction(tx,context.scope,member);
+            await manual?.revalidatePage(tx,items);
+            return items;
+          });
+          manual?.check();
+          return {...base,view:'home',data:{recent_reports:rows,department_summary:null}} satisfies H5EntryResponse;
         }
-        const recent=input.view==='home'?unfilteredReportsStatement(context,null,3,null,snapshotNow(now)).values:[];
+        const snapshotEpoch=snapshotNow(now);
+        const recent=input.view==='home'?unfilteredReportsStatement(context,null,3,null,snapshotEpoch).values:[];
         const currentLease=h5Reads.enqueue(currentBudget,input.view,profile.batchInput(context.scope,member,recent));lease=currentLease;
         const raw=await currentLease.result;currentBudget.check();profile.verifyBatchProof(member,raw.proof);
+        h5Reads.terminalStart(currentBudget);
+        const additional=await h5Reads.transaction(currentBudget,async tx=>{
+          const rows=manual?await manual.list(tx,{limit:3,snapshotEpoch,cursor:null,filters:null}):[];
+          await profile.revalidateInTransaction(tx,context.scope,member);
+          await manual?.revalidatePage(tx,rows);
+          return rows;
+        });
+        h5Reads.terminalEnd(currentBudget);currentBudget.check();manual?.check();
         let result:H5EntryResponse;
-        if(input.view==='home'){const data=batchHomeData(raw.data);result={...base,view:'home',data:{recent_reports:data.reports,department_summary:{total:data.total,active_count:data.active_count,membership_revision:member.membership_hash}}};}
+        if(input.view==='home'){const data=batchHomeData(raw.data);result={...base,view:'home',data:{recent_reports:reportItems(mergeReports(data.rows,additional),3),department_summary:{total:data.total,active_count:data.active_count,membership_revision:member.membership_hash}}};}
         else result={...base,view:'department',data:{department:profile.departmentPageFromBatch(context.scope,member,raw.data)}};
-        h5Reads.terminalStart(currentBudget);await h5Reads.transaction(currentBudget,tx=>profile.revalidateInTransaction(tx,context.scope,member));h5Reads.terminalEnd(currentBudget);currentBudget.check();return result;
+        return result;
       }
-      return h5Reads.transaction(currentBudget,async tx=>{
+      const page=await h5Reads.transaction(currentBudget,async tx=>{
       if(bootstrap.csrf_token!==context.csrf_token)fail('YXX_MEMBER_AUTH_RECHECK_FAILED',503);
       const member=await profile.resolveInTransaction(tx,context.scope);
       const mayWrite=bootstrap.can_submit&&context.write_flag&&context.flags.YIXIAOXIU_SELF_SERVICE_ENABLED;
@@ -505,8 +542,10 @@ export function createYxxSelfServiceQuery({
         case 'report':result={...base,view:'report',data:null};break;
         case 'reports':{
           const filters=parseH5ReportFilters({...(input.search===undefined?{}:{search:input.search}),...(input.status===undefined?{}:{status:input.status})});
-          const reports=await listForContext(context,selectedSource,20,null,filters,tx);
-          result={...base,view:'reports',data:{reports}};break;
+          const reports=await listForContext(context,manual,selectedSource,20,null,filters,tx);
+          await profile.revalidateInTransaction(tx,context.scope,member);
+          await manual?.revalidatePage(tx,reports.items);
+          return {...base,view:'reports',data:{reports}} satisfies H5EntryResponse;
         }
         case 'department':{
           const filters=parseH5ReportFilters({...(input.search===undefined?{}:{search:input.search}),...(input.status===undefined?{}:{status:input.status})});
@@ -533,7 +572,7 @@ export function createYxxSelfServiceQuery({
       }
       await profile.revalidateInTransaction(tx,context.scope,member);
       return result;
-    });}});
+    });manual?.check();return page;}});
     const completed=work.then(result=>{if(budget)budget.check();else checkH5Read(request);committed=true;return result;}).finally(()=>{lease?.release();if(budget)h5Reads.finish(budget,committed?'committed':budget.signal.aborted?'cancelled':'failed');else finishH5Read(request,committed?'committed':'failed');});
     return Promise.race([completed,ready.then(current=>current.wait(h5Reads.watch(current,completed)))]);
   }

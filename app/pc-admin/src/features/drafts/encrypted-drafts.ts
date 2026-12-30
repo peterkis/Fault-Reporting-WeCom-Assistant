@@ -2,7 +2,7 @@
 export interface DraftScope {principal:string;kind:'ticket'|'review'|'intake'|'conversation'|'incident-candidate'|'incident'|'web-feedback';id:string;purpose:string}
 export interface DraftRecord {schema:1;scope:string;principal:string;kind:DraftScope['kind'];id:string;purpose:string;firstSavedAt:number;expiresAt:number;revision:string;iv:Uint8Array<ArrayBuffer>;ciphertext:ArrayBuffer;key:CryptoKey}
 export interface OperationRecord extends DraftScope {scope:string;commandId:string;createdAt:number;prepared?:true}
-export interface DraftHandle {scope:DraftScope;record:DraftRecord|null;operation:OperationRecord|null;epoch:string}
+export interface DraftHandle {lease?:ManualDraftLease;scope:DraftScope;record:DraftRecord|null;operation:OperationRecord|null;epoch:string}
 export class DraftError extends Error {}
 export interface DraftInvalidation {principal:string;kind?:DraftScope['kind'];id?:string;purpose?:string;reason:'discard'|'expired'|'settled'|'released'|'revoked'|'logout'|'logout-unknown';epochChanged?:true}
 const listeners=new Set<(value:DraftInvalidation)=>void>();let channel:BroadcastChannel|null=null;
@@ -18,9 +18,11 @@ function publish(value:DraftInvalidation){for(const listener of listeners)listen
 // A released operation may leave an editable draft; it is distinct from a successful settlement.
 function publishReleased(scope:DraftScope,notifyOtherTabs:boolean,epochChanged=false){const event:DraftInvalidation={...scope,reason:'released',...(epochChanged?{epochChanged:true as const}:{})};for(const listener of listeners)listener(event);if(notifyOtherTabs)publishToOtherTabs(event);}
 export function matchesDraft(value:DraftInvalidation,scope:DraftScope){return value.principal===scope.principal&&(value.kind===undefined||value.kind===scope.kind)&&(value.id===undefined||value.id===scope.id)&&(value.purpose===undefined||value.purpose===scope.purpose);}
+const remoteEvents=new WeakSet<DraftInvalidation>();
+export const remoteDraftEvent=(notice:DraftInvalidation)=>remoteEvents.has(notice);
 export function subscribeDrafts(listener:(value:DraftInvalidation)=>void):()=>void{
   if(!globalThis.BroadcastChannel)throw new DraftError('DRAFT_STORAGE_UNAVAILABLE');
-  if(!channel){channel=new BroadcastChannel('wecom-workbench-drafts-v1');channel.onmessage=event=>{const value=invalidation(event.data);if(value)for(const receive of listeners)receive(value);};}
+  if(!channel){channel=new BroadcastChannel('wecom-workbench-drafts-v1');channel.onmessage=event=>{const value=invalidation(event.data);if(value){remoteEvents.add(value);for(const receive of listeners)receive(value);}};}
   listeners.add(listener);return()=>{listeners.delete(listener);if(!listeners.size){channel?.close();channel=null;}};
 }
 export const DRAFT_TTL_MS=86_400_000,DRAFT_MAX_BYTES=16_384,DRAFT_MAX_COUNT=20;
@@ -73,7 +75,7 @@ const MAX_EXPIRY_NOTICES=20;
 const expiryNoticeDeadline=(expiredAt:number)=>expiredAt+DRAFT_TTL_MS;
 function preparedKey(scope:string,commandId:string){return PREPARED_MARKER+JSON.stringify([scope,commandId]);}
 interface State {drafts:DraftRecord[];operations:OperationRecord[];epoch:string;expired:Set<string>;draftStore:IDBObjectStore;operationStore:IDBObjectStore;control:IDBObjectStore}
-async function state<T>(run:(value:State)=>T):Promise<T>{
+async function state<T>(run:(value:State)=>T,lease?:ManualDraftLease):Promise<T>{
   const db=await database();
   return new Promise((resolve,reject)=>{
     const tx=db.transaction(['drafts','operations','control'],'readwrite'),draftStore=tx.objectStore('drafts'),operationStore=tx.objectStore('operations'),control=tx.objectStore('control');
@@ -96,8 +98,10 @@ async function state<T>(run:(value:State)=>T):Promise<T>{
     let finished=false,result:T,failed:unknown;
     tx.oncomplete=()=>{db.close();if(failed!==undefined)reject(failed);else if(finished)resolve(result);else reject(new DraftError('DRAFT_STORAGE_UNAVAILABLE'));};
     tx.onabort=()=>{db.close();reject(failed??new DraftError('DRAFT_STORAGE_UNAVAILABLE'));};tx.onerror=()=>{};
-    let remaining=7;
+    const guard=lease?control.get(EDITORS):null;
+    let remaining=guard?8:7;
     const read=()=>{if(--remaining)return;try{
+      if(lease&&guard&&!held(editors(guard.result),lease))throw new DraftError('DRAFT_EDITOR_LOST');
       const rowValues:readonly unknown[]=rows.result,operationValues:readonly unknown[]=operations.result,rawEpoch:unknown=epoch.result;
       if(typeof rawEpoch!=='string'||!UUID.test(rawEpoch)||rowValues.length>20||operationValues.length>20)throw new DraftError('DRAFT_STORAGE_UNAVAILABLE');
       const value:State={drafts:[],operations:[],epoch:rawEpoch,expired:new Set(),draftStore,operationStore,control};let cleaned=false;
@@ -121,6 +125,7 @@ async function state<T>(run:(value:State)=>T):Promise<T>{
       if(failed!==undefined)return;
       result=run(value);finished=true;
     }catch(error){failed=error;tx.abort();}};
+    if(guard)guard.onsuccess=read;
     for(const request of [rows,keys,operations,operationKeys,epoch,preparedKeys])request.onsuccess=read;
     expiryCursor.onsuccess=()=>{
       const cursor=expiryCursor.result;
@@ -129,6 +134,177 @@ async function state<T>(run:(value:State)=>T):Promise<T>{
       cursor.continue();
     };
   });
+}
+const manualPurpose=(s:DraftScope)=>s.kind==='intake'&&(s.purpose==='manual-report'||s.purpose==='manual-report-self-handling');
+const editableManual=(v:State,principal:string)=>v.drafts.filter(d=>d.principal===principal&&manualPurpose(d)&&!v.operations.some(op=>op.scope===d.scope));
+const asScope=({principal,kind,id,purpose}:DraftScope):DraftScope=>({principal,kind,id,purpose});
+export const isManualDraftId=(id:string)=>UUID.test(id);
+// Use UUIDv7 revision time for ordering. The existing AAD authenticates the revision;
+// older random revisions retain their creation time and the closed record shape stays unchanged.
+function manualRevision(){
+  const stamp=Date.now().toString(16).padStart(12,'0'),random=crypto.randomUUID();
+  return stamp.slice(0,8)+'-'+stamp.slice(8)+'-7'+random.slice(15);
+}
+export function savedAt(row:DraftRecord){
+  return row.revision[14]==='7'?Number.parseInt(row.revision.slice(0,13).replace('-',''),16):row.firstSavedAt;
+}
+export function listManualDrafts(principal:string):Promise<DraftScope[]>{
+  return state(v=>editableManual(v,principal).sort((a,b)=>savedAt(b)-savedAt(a)).map(asScope));
+}
+export function listManualOperations(principal:string):Promise<OperationRecord[]>{
+  return state(v=>v.operations.filter(op=>op.principal===principal&&manualPurpose(op)).sort((a,b)=>b.createdAt-a.createdAt));
+}
+// The same slot changes purpose when the operator switches handling mode.
+// Only identifiers and timestamps are kept in control, never report content.
+const EDITORS='manual-report-editors-v1',LEASE_MS=30_000;
+interface LeaseRow extends DraftScope {owner:string;generation:string;until:number;live:boolean}
+export interface ManualDraftLease {row:LeaseRow;close:()=>void;closed:boolean}
+let editorWindow:string|undefined;
+const editing=(s:DraftScope,r:DraftScope)=>s.principal===r.principal&&s.id===r.id;
+function editors(raw:unknown):LeaseRow[]{
+  if(raw===undefined)return [];
+  if(!Array.isArray(raw)||raw.length>128)throw new DraftError('DRAFT_EDITOR_STORAGE');
+  const now=Date.now();
+  return raw.filter((r:LeaseRow)=>{
+    if(!r||!manualPurpose(r)||!UUID.test(r.principal)||!UUID.test(r.id)||!UUID.test(r.owner)||!UUID.test(r.generation)||
+      !Number.isSafeInteger(r.until)||typeof r.live!=='boolean')throw new DraftError('DRAFT_EDITOR_STORAGE');
+    return r.until>now;
+  });
+}
+function held(rows:LeaseRow[],lease:ManualDraftLease){
+  return !lease.closed&&rows.some(r=>r.owner===lease.row.owner&&r.generation===lease.row.generation&&editing(r,lease.row));
+}
+async function updateEditors<T>(change:(rows:LeaseRow[])=>T):Promise<T>{
+  const db=await database();
+  try{
+    return await new Promise<T>((resolve,reject)=>{
+      const tx=db.transaction('control','readwrite'),control=tx.objectStore('control'),query=control.get(EDITORS);
+      let result:T,failure:unknown;
+      tx.onabort=()=>reject(failure??new DraftError('DRAFT_EDITOR_STORAGE'));
+      tx.oncomplete=()=>resolve(result);
+      query.onsuccess=()=>{
+        try{
+          const rows=editors(query.result);
+          result=change(rows);
+          if(rows.length>128)throw new DraftError('DRAFT_EDITOR_STORAGE');
+          control.put(rows,EDITORS);
+        }catch(error){failure=error;tx.abort();}
+      };
+    });
+  }finally{db.close();}
+}
+// A random, per-grant Web Lock proves that its renderer is still alive. A crash
+// releases the lock even if no pagehide callback ran. Timeouts remain authoritative
+// when a browser doesn't expose locks or a live renderer is throttled.
+const liveness=(token:string)=>'manual-editor:'+token;
+async function startLiveness(token:string){
+  let close=()=>{};
+  const wait=new Promise<void>(resolve=>{close=resolve;});
+  const live=!!navigator.locks&&await new Promise<boolean>(resolve=>{
+    void navigator.locks.request(liveness(token),async()=>{resolve(true);await wait;}).catch(()=>resolve(false));
+  });
+  return {close,live};
+}
+async function abandoned(row:LeaseRow){
+  if(!row.live||!navigator.locks?.query)return false;
+  const heldLocks=await navigator.locks.query().then(data=>data.held).catch(()=>undefined);
+  return !!heldLocks&&!heldLocks.some(lock=>lock.name===liveness(row.generation));
+}
+export async function claimManualDraft(scope:DraftScope,signal?:AbortSignal):Promise<ManualDraftLease|null>{
+  if(!manualPurpose(scope))throw new DraftError('DRAFT_SCOPE_INVALID');
+  draftScopeKey(scope);
+  const generation=crypto.randomUUID(),{close,live}=await startLiveness(generation);
+  const row={...asScope(scope),generation,owner:editorWindow??=crypto.randomUUID(),until:0,live};
+  const acquire=(gone?:string)=>updateEditors(rows=>{
+    signal?.throwIfAborted();
+    const i=rows.findIndex(r=>editing(r,scope)),other=rows[i];
+    if(other&&other.generation!==gone)return other;
+    row.until=Date.now()+LEASE_MS;
+    if(i<0)rows.push(row);else rows[i]=row;
+    return null;
+  });
+  try{
+    const other=await acquire();
+    if(other&&(!await abandoned(other)||await acquire(other.generation))){close();return null;}
+    return {row,close,closed:false};
+  }catch(error){close();throw error;}
+}
+export async function manualDraftOccupied(scope:DraftScope):Promise<boolean>{
+  const row=await updateEditors(rows=>rows.find(r=>editing(r,scope)));
+  return !!row&&!await abandoned(row);
+}
+export const manualEditorCurrent=(lease:ManualDraftLease)=>updateEditors(rows=>held(rows,lease));
+export async function renewManualDraft(lease:ManualDraftLease):Promise<boolean>{
+  return updateEditors(rows=>{
+    if(!held(rows,lease))return false;
+    const row=rows.find(item=>item.generation===lease.row.generation);
+    if(!row)return false;
+    row.until=Date.now()+LEASE_MS;lease.row.until=row.until;
+    return true;
+  });
+}
+export async function releaseManualDraft(lease:ManualDraftLease){
+  if(lease.closed)return;
+  lease.closed=true;lease.close();
+  await updateEditors(rows=>{
+    const i=rows.findIndex(r=>r.generation===lease.row.generation&&r.owner===lease.row.owner);
+    if(i>=0)rows.splice(i,1);
+  });
+}
+function editorFor(handle:DraftHandle){
+  if(!manualPurpose(handle.scope))return undefined;
+  if(!handle.lease||!editing(handle.lease.row,handle.scope))throw new DraftError('DRAFT_EDITOR_LOST');
+  return handle.lease;
+}
+export async function discardIdleManualDraft(handle:DraftHandle){
+  if(!handle.record||handle.operation)throw new DraftError('DRAFT_CHANGED');
+  const lease=await claimManualDraft(handle.scope);
+  if(!lease)throw new DraftError('DRAFT_EDITOR_BUSY');
+  try{await removeSensitiveDraft({...handle,lease},'discard',{requireMatchingRevision:true,requireMatchingOperation:true});}
+  finally{await releaseManualDraft(lease);}
+}
+export async function confirmManualDispatch(handle:DraftHandle,commandId:string){
+  const key=draftScopeKey(handle.scope);
+  await state(v=>{
+    if(!v.operations.some(d=>d.scope===key&&d.commandId===commandId)||
+      !v.drafts.some(d=>d.scope===key&&d.revision===handle.record?.revision))throw new DraftError('DRAFT_CHANGED');
+  },editorFor(handle));
+}
+function checkManualLimit(v:State,scope:DraftScope,exclude?:string){
+  const other=(d:DraftScope)=>manualPurpose(d)&&d.principal===scope.principal&&d.id===scope.id&&d.purpose!==scope.purpose;
+  if(v.drafts.some(d=>d.scope!==exclude&&other(d))||v.operations.some(other))throw new DraftError('DRAFT_CHANGED');
+  if(editableManual(v,scope.principal).filter(d=>d.scope!==exclude).length>=5)throw new DraftError('DRAFT_MANUAL_FULL');
+}
+
+// Changing mode or migrating a legacy slot changes the authenticated scope. Re-encrypt
+// and verify first, then replace in one revision-checked transaction, even at capacity.
+export async function moveManualDraft(handle:DraftHandle,destination:DraftScope,text:string,signal?:AbortSignal){
+  const old=handle.record,to=draftScopeKey(destination);
+  if(!old||handle.operation||!manualPurpose(old)||!manualPurpose(destination)||old.principal!==destination.principal||old.scope===to)throw new DraftError('DRAFT_CHANGED');
+  const bytes=encoder.encode(text);
+  if(bytes.length>DRAFT_MAX_BYTES)throw new DraftError('DRAFT_TOO_LARGE');
+  const meta={...old,...asScope(destination),scope:to,revision:manualRevision(),iv:crypto.getRandomValues(new Uint8Array(12))};
+  const algorithm={name:'AES-GCM',iv:meta.iv,additionalData:aad(meta),tagLength:128};
+  const ciphertext=await crypto.subtle.encrypt(algorithm,meta.key,bytes);
+  const verified=await crypto.subtle.decrypt(algorithm,meta.key,ciphertext);
+  if(new TextDecoder('utf-8',{fatal:true}).decode(verified)!==text)throw new DraftError('DRAFT_CORRUPT');
+  await state(v=>{
+    signal?.throwIfAborted();
+    if(handle.epoch!==v.epoch||Date.now()>=old.expiresAt||!v.drafts.some(d=>d.scope===old.scope&&d.revision===old.revision)
+      ||v.drafts.some(d=>d.scope===to)||v.operations.some(d=>d.scope===old.scope||d.scope===to))throw new DraftError('DRAFT_CHANGED');
+    checkManualLimit(v,destination,old.scope);
+    v.draftStore.put({...meta,ciphertext});v.draftStore.delete(old.scope);v.control.delete(EXPIRED_MARKER+to);
+  },editorFor(handle));
+  publishToOtherTabs({...handle.scope,reason:'discard'});
+}
+export async function clearBlankManualDraft(handle:DraftHandle){
+  const row=handle.record;if(!row||!manualPurpose(row)||handle.operation)return;
+  await state(v=>{
+    if(v.epoch!==handle.epoch||!v.drafts.some(d=>d.scope===row.scope&&d.revision===row.revision)||v.operations.some(d=>d.scope===row.scope))throw new DraftError('DRAFT_CHANGED');
+    v.draftStore.delete(row.scope);
+  },editorFor(handle));
+  handle.record=null;
+  publishToOtherTabs({...handle.scope,reason:'discard'});
 }
 function aad(record:Pick<DraftRecord,'schema'|'scope'|'firstSavedAt'|'expiresAt'|'revision'>){return encoder.encode(JSON.stringify([record.schema,record.scope,record.firstSavedAt,record.expiresAt,record.revision]));}
 // A read-authorized caller can discover an old operation without enabling new
@@ -150,13 +326,13 @@ export async function hasExistingDraft(scope:DraftScope):Promise<boolean>{
     };
   });
 }
-export async function openDraft(scope:DraftScope,{restore=true}:{restore?:boolean}={}):Promise<{handle:DraftHandle;text:string|null;expired:boolean}>{
+export async function openDraft(scope:DraftScope,{restore=true,preserveOnCorrupt=false}:{restore?:boolean;preserveOnCorrupt?:boolean}={}):Promise<{handle:DraftHandle;text:string|null;expired:boolean}>{
   const key=draftScopeKey(scope),snapshot=await state(value=>{const expired=value.expired.has(key);if(expired)value.control.delete(EXPIRED_MARKER+key);return {record:value.drafts.find(row=>row.scope===key)??null,operation:value.operations.find(row=>row.scope===key)??null,epoch:value.epoch,expired};});
   const handle:DraftHandle={scope,record:snapshot.record,operation:snapshot.operation,epoch:snapshot.epoch};
   if(!snapshot.record||!restore)return {handle,text:null,expired:snapshot.expired};
   const record=snapshot.record;let plaintext:ArrayBuffer;
   try{plaintext=await crypto.subtle.decrypt({name:'AES-GCM',iv:record.iv,additionalData:aad(record),tagLength:128},record.key,record.ciphertext);}
-  catch{await removeSensitiveDraft(handle);return {handle,text:null,expired:false};}
+  catch{if(preserveOnCorrupt)throw new DraftError('DRAFT_CORRUPT');await removeSensitiveDraft(handle);return {handle,text:null,expired:false};}
   const valid=await state(value=>value.epoch===handle.epoch&&value.drafts.some(row=>row.scope===key&&row.revision===record.revision));
   if(!valid)throw new DraftError('DRAFT_CHANGED');
   return {handle,text:new TextDecoder('utf-8',{fatal:true}).decode(plaintext),expired:false};
@@ -167,7 +343,7 @@ export async function saveDraft(handle:DraftHandle,text:string,{commandId,settle
   if(Date.now()>=expiresAt)throw new DraftError('DRAFT_EXPIRED');
   if(commandId!==undefined&&!UUID.test(commandId))throw new DraftError('DRAFT_SCOPE_INVALID');
   const key=handle.record?.key??await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);
-  const metadata={schema:1 as const,scope:draftScopeKey(handle.scope),...handle.scope,firstSavedAt,expiresAt,revision:crypto.randomUUID()},iv=crypto.getRandomValues(new Uint8Array(12));
+  const metadata={schema:1 as const,scope:draftScopeKey(handle.scope),...handle.scope,firstSavedAt,expiresAt,revision:manualPurpose(handle.scope)?manualRevision():crypto.randomUUID()},iv=crypto.getRandomValues(new Uint8Array(12));
   const ciphertext=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:aad(metadata),tagLength:128},key,bytes),record:DraftRecord={...metadata,iv,ciphertext,key};
   let payload:PreparedPayload|undefined;
   if(preparedText!==undefined){
@@ -185,6 +361,11 @@ export async function saveDraft(handle:DraftHandle,text:string,{commandId,settle
     }else if(value.epoch!==epoch)return {error:'DRAFT_CHANGED'};
     if(operation&&operation.commandId!==commandId&&operation.commandId!==settledCommandId)return {error:'DRAFT_OPERATION_UNRESOLVED'};
     if(claimPrepared&&(!commandId||operation?.commandId!==commandId||!operation.prepared))return {error:'DRAFT_CHANGED'};
+    if(manualPurpose(handle.scope)){
+      if(!commandId)checkManualLimit(value,handle.scope,record.scope);
+      else if(value.drafts.some(d=>manualPurpose(d)&&editing(d,handle.scope)&&d.scope!==record.scope)||
+        value.operations.some(op=>manualPurpose(op)&&editing(op,handle.scope)&&op.scope!==record.scope))return {error:'DRAFT_CHANGED'};
+    }
     if(!current&&value.drafts.length>=DRAFT_MAX_COUNT)return {error:'DRAFT_FULL'};
     if(commandId&&!operation&&value.operations.length>=DRAFT_MAX_COUNT)return {error:'DRAFT_OPERATION_FULL'};
     if(settledCommandId&&operation?.commandId===settledCommandId){value.operationStore.delete(record.scope);value.control.delete(preparedKey(record.scope,settledCommandId));}
@@ -201,7 +382,7 @@ export async function saveDraft(handle:DraftHandle,text:string,{commandId,settle
     }
     value.draftStore.put(record);
     return {operation:nextOperation,started:Boolean(!operation&&commandId),settled:Boolean(settledCommandId&&operation?.commandId===settledCommandId)};
-  });
+  },editorFor(handle));
   if('error' in committed)throw new DraftError(committed.error);
   handle.record=record;handle.operation=committed.operation;
   // Notify peer pages when an operation starts or releases its editable draft.
@@ -261,10 +442,11 @@ export async function removeSensitiveDraft(handle:DraftHandle,reason:DraftInvali
   const next=await state(value=>{const current=value.drafts.find(row=>row.scope===key);
     // A revision-scoped caller must not broadcast old authority loss over a newer tab's row.
     // Existing expiry/discard callers retain their original default policy.
+    if(manualPurpose(handle.scope)&&reason==='discard'&&(value.operations.some(d=>d.scope===key)||current?.revision!==revision))throw new DraftError('DRAFT_CHANGED');
     if(options.requireMatchingRevision&&(!current||current.revision!==revision))throw new DraftError('DRAFT_CHANGED');
     const operation=value.operations.find(row=>row.scope===key)??null;
     if(options.requireMatchingOperation&&(operation?.commandId??null)!==(handle.operation?.commandId??null))throw new DraftError('DRAFT_CHANGED');
-    if(current&&current.revision===revision){value.draftStore.delete(key);if(operation?.prepared)value.control.put(true,preparedKey(key,operation.commandId));value.epoch=crypto.randomUUID();value.control.put(value.epoch,'epoch');}return {epoch:value.epoch,operation};});
+    if(current&&current.revision===revision){value.draftStore.delete(key);if(operation?.prepared)value.control.put(true,preparedKey(key,operation.commandId));value.epoch=crypto.randomUUID();value.control.put(value.epoch,'epoch');}return {epoch:value.epoch,operation};},reason==='discard'?editorFor(handle):undefined);
   handle.record=null;handle.epoch=next.epoch;handle.operation=next.operation;
   publish({...handle.scope,reason});
 }
@@ -279,7 +461,7 @@ export async function settleDraft(handle:DraftHandle,commandId:string,revision?:
     const removed=operation?.commandId===commandId&&(!current||current.revision===revision);
     if(removed){value.operationStore.delete(key);value.control.delete(preparedKey(key,commandId));if(current)value.draftStore.delete(key);value.epoch=crypto.randomUUID();value.control.put(value.epoch,'epoch');}
     return {epoch:value.epoch,record:removed?null:current??null,operation:removed?null:operation??null,removed};
-  });
+  },editorFor(handle));
   handle.record=next.record;handle.operation=next.operation;handle.epoch=next.epoch;
   if(next.removed){const event={...handle.scope,reason:'settled' as const};if(options.notifyLocal===false)publishToOtherTabs(event);else publish(event);}
 }
@@ -366,6 +548,14 @@ export async function purgeDrafts(filter:DraftInvalidation,{preserveOperations=f
     // Expiry markers name their scope; a purge removes the ones it covers, so no scope key outlives its drafts.
     controlKeys.onsuccess=()=>{for(const key of controlKeys.result as readonly unknown[]){if(typeof key!=='string'||!key.startsWith(EXPIRED_MARKER)&&!key.startsWith(PREPARED_MARKER))continue;
       try{const suffix=key.startsWith(EXPIRED_MARKER)?key.slice(EXPIRED_MARKER.length):JSON.parse(key.slice(PREPARED_MARKER.length))[0];const fields:unknown=JSON.parse(suffix);if(Array.isArray(fields)&&fields.length===4&&fields.every(field=>typeof field==='string')&&matchesDraft(filter,{principal:fields[0],kind:fields[1],id:fields[2],purpose:fields[3]} as DraftScope))control.delete(key);}catch{control.delete(key);}}};
+    if(filter.kind===undefined||filter.kind==='intake'){
+      const leaseRows=control.get(EDITORS);
+      leaseRows.onsuccess=()=>{
+        // A corrupt registry must not prevent authoritative privacy cleanup.
+        try{control.put(editors(leaseRows.result).filter(row=>!matchesDraft(filter,row)),EDITORS);}
+        catch{control.delete(EDITORS);}
+      };
+    }
     const prior=control.get('epoch');
     prior.onsuccess=()=>{before=prior.result;};
     control.put(after,'epoch');

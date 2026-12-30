@@ -28,7 +28,7 @@ function uploadFailure(stage:UploadStage,reason:unknown):MediaUploadFailure{
  return {stage,code,messageKey:uploadMessages[code]};
 }
 
-export function createMediaController(getBootstrap:()=>Bootstrap,transcript:(event:VoiceTranscriptEvent)=>void,message:(key:string)=>string){
+export function createMediaController(getBootstrap:()=>Bootstrap,transcript:(event:VoiceTranscriptEvent)=>void,message:(key:string)=>string,reserve:typeof api.reserve=api.reserve){
  const native=()=>getBootstrap().h5.sdk.enabled&&/wxwork/i.test(navigator.userAgent);
  const canClear=typeof navigator!=='undefined'&&Boolean(navigator.mediaDevices?.getUserMedia)&&typeof MediaRecorder!=='undefined',canWecom=typeof navigator!=='undefined'&&native();
  let items:DraftMedia[]=[],itemIds:readonly string[]=[],error:string|null=null,errorTone:'error'|'info'='error',recording:RecordingSnapshot={canClear,canWecom,starting:false,recording:false,seconds:0,cancelling:false};
@@ -58,7 +58,7 @@ export function createMediaController(getBootstrap:()=>Bootstrap,transcript:(eve
    let stage:UploadStage='RESERVE';
    replace(id,value=>{if(value.status==='ERROR'){const {failure:_failure,...base}=value;return {...base,status:'RESERVING',progress:0,controller};}return {...value,status:'RESERVING',progress:0,controller};});
    try{
-    const reservation=item.ref?{media_ref:item.ref}:await api.reserve({schema_version:1,client_command_id:item.id,kind:item.kind,mime_type:item.mimeType.split(';')[0]?.trim().toLowerCase()??'',byte_size:item.byteSize,duration_ms:item.durationMs},bootstrap.csrf_token,controller.signal);
+    const reservation=item.ref?{media_ref:item.ref}:await reserve({schema_version:1,client_command_id:item.id,kind:item.kind,mime_type:item.mimeType.split(';')[0]?.trim().toLowerCase()??'',byte_size:item.byteSize,duration_ms:item.durationMs},bootstrap.csrf_token,controller.signal);
     if(!alive||controller.signal.aborted||!items.some(value=>value.id===id)){await api.cancelUpload(reservation.media_ref,bootstrap.csrf_token,item.id).catch(()=>undefined);return;}
     replace(id,value=>({...value,status:'UPLOADING',progress:0,controller,ref:reservation.media_ref}));
     if(item.localId){
@@ -165,6 +165,19 @@ export function createMediaController(getBootstrap:()=>Bootstrap,transcript:(eve
   for(const item of items){cancelProgress(item.id);item.controller?.abort();if(item.url?.startsWith('blob:'))URL.revokeObjectURL(item.url);if(item.kind==='VOICE')transcript({type:'REMOVE',id:item.id});if(item.localId&&item.kind==='VOICE')stopNativePreview(item.localId);if(!bound&&item.ref)void api.cancelUpload(item.ref,getBootstrap().csrf_token,item.id).catch(()=>undefined);}
   items=[];emit();
  };
+ // A new ticket version requires a new reservation and command ID. Retain
+ // the local files and previews, dropping only the superseded upload refs.
+ const renewFileUploads=()=>{
+  if(!alive||items.some(item=>!item.file))return;
+  const previous=items;
+  items=previous.map(item=>{
+   cancelProgress(item.id);item.controller?.abort();
+   if(item.ref)void api.cancelUpload(item.ref,getBootstrap().csrf_token,item.id).catch(()=>undefined);
+   return {...item,id:crypto.randomUUID(),status:'QUEUED',progress:0,controller:null,ref:null};
+  });
+  emit();
+  for(const item of items)upload(item.id);
+ };
  const hide=()=>{if(document.visibilityState!=='visible')release(true);};
  const scopeChanged=()=>dispose();
  const mount=()=>{alive=true;document.addEventListener('visibilitychange',hide);authLost.addEventListener('lost',scopeChanged);authLost.addEventListener('scope-change',scopeChanged);};
@@ -175,14 +188,14 @@ export function createMediaController(getBootstrap:()=>Bootstrap,transcript:(eve
   // Unbound files retain their original bounded expiry; only explicit remove cancels a draft upload.
   clear(true);recording={...recording,starting:false,recording:false,seconds:0,cancelling:false};listeners.clear();
  };
- return {subscribe,getItems:()=>items,getItemIds:()=>itemIds,getItem:(id:string)=>items.find(item=>item.id===id)??null,getError:()=>error,getErrorTone:()=>errorTone,getRecording:()=>recording,getBusy:()=>alive&&(admitting>0||pendingMeasurements.size>0||record!==null||recording.recording||items.some(item=>item.status!=='READY')),getHasVoice:()=>items.some(item=>item.kind==='VOICE'),getNative:native,setError,add,remove,choosePhotos,retry:upload,start,release,slide,playNative,clear,mount,dispose};
+ return {subscribe,getItems:()=>items,getItemIds:()=>itemIds,getItem:(id:string)=>items.find(item=>item.id===id)??null,getError:()=>error,getErrorTone:()=>errorTone,getRecording:()=>recording,getBusy:()=>alive&&(admitting>0||pendingMeasurements.size>0||record!==null||recording.recording||items.some(item=>item.status!=='READY')),getHasVoice:()=>items.some(item=>item.kind==='VOICE'),getNative:native,setError,add,remove,renewFileUploads,choosePhotos,retry:upload,start,release,slide,playNative,clear,mount,dispose};
 }
 export type MediaController=ReturnType<typeof createMediaController>;
 /** The controller is stable. Components subscribe only to the slice they display. */
-export function useMedia(bootstrap:Bootstrap,onTranscript:(event:VoiceTranscriptEvent)=>void):MediaController{
+export function useMedia(bootstrap:Bootstrap,onTranscript:(event:VoiceTranscriptEvent)=>void,reserve?:typeof api.reserve):MediaController{
  const {t}=useTranslation(),current=useRef({bootstrap,onTranscript,t});current.current={bootstrap,onTranscript,t};
  const controller=useRef<MediaController|null>(null);
- if(!controller.current)controller.current=createMediaController(()=>current.current.bootstrap,text=>current.current.onTranscript(text),key=>current.current.t(key));
+ if(!controller.current)controller.current=createMediaController(()=>current.current.bootstrap,text=>current.current.onTranscript(text),key=>current.current.t(key),reserve);
  const value=controller.current;useEffect(()=>{value.mount();return()=>value.dispose();},[value]);return value;
 }
 export function useMediaItemIds(controller:MediaController){return useSyncExternalStore(controller.subscribe,controller.getItemIds,controller.getItemIds);}

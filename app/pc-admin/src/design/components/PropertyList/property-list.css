@@ -6,6 +6,7 @@
 .ds-property-list .property-field dd {margin: 0; padding: var(--space-1) 0; min-width: 0; border-radius: var(--radius-sm); color: var(--text-primary); font-size: var(--fs-md); line-height: var(--lh-lg); overflow-wrap: anywhere;}
 .ds-property-list .property-field dd:hover {background: var(--bg-subtle);}
 .ds-property-list .property-field dd:active {background: var(--bg-active);}
+.ds-property-list .property-field dd.ds-reporter-name {flex-wrap:nowrap;gap:var(--space-1);}
 .ds-property-list .owner {min-width: 0; max-width: 100%;}
 .ds-property-list .owner-name {overflow-wrap: anywhere; min-width: 0;}
 .ds-property-list .ds-property-missing,.ds-property-list [data-empty=true] {color: var(--text-secondary);}

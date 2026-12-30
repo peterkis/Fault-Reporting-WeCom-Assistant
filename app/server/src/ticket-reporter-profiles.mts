@@ -1,6 +1,8 @@
+import type {WorkbenchCard} from '../../../contracts/web01_workbench_contracts.js';
+import {reporterProfileVersion} from './ticket-reporter-sex.mjs';
 import {randomUUID} from 'node:crypto';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
-import type {ReporterDirectoryPort} from '../../../contracts/p2_015_contracts.js';
+import {botReporterSexReady,type BotIntakeDirectory} from './bot-reporter-sex.mjs';
 import {reporterIdentityHash} from './p2-015-contact-journey.mjs';
 import {transactionP2016,failP2016} from './p2-016-domain-contracts.mjs';
 import {shanghaiLocalToEpochMs} from './platform/time-contract.mjs';
@@ -10,30 +12,28 @@ import type {ReporterApplicationScope} from './workbench-reporter-directory.mjs'
 import {sourceLabel} from './workbench-source-groups.mjs';
 
 export interface TicketReporterProfile {
+ reporter_sex?:WorkbenchCard['reporter_sex']|null;
  ticket_id:string;source_intake_id:string;source_channel:'WECOM_DIRECT'|'WECOM_GROUP'|'PORTAL'|'MANUAL';
  source_label:string;
  name:string|null;department:string|null;source:'REPORT_SNAPSHOT'|'LATER_LOOKUP'|null;
  captured_at:string|null;state:'PENDING'|'PARTIAL'|'RESOLVED'|'UNAVAILABLE';
 }
-const columns={ticket_id:'uuid',source_intake_id:'uuid',source_provider:'text',source_channel:'text',source_label:'text',source_bot_id:'text',reporter_identity_hash:'text',state:'text',reporter_name:'text',reporter_department:'text',profile_source:'text',captured_epoch_ms:'bigint',attempts:'integer',next_attempt_epoch_ms:'bigint',lease_token:'uuid',lease_until_epoch_ms:'bigint',created_epoch_ms:'bigint',updated_epoch_ms:'bigint'};
 export async function ticketReporterProfilesSchemaReady(tx:PostgresTransaction):Promise<boolean>{
- try{return (await tx.query<{ok:boolean}>(`SELECT
-  EXISTS(SELECT 1 FROM platform.schema_migration WHERE migration_id='067_ticket_reporter_profiles')
-  AND (SELECT count(*) FROM pg_attribute WHERE attrelid=to_regclass('intake.ticket_reporter_profile') AND attnum>0 AND NOT attisdropped)=18
-  AND NOT EXISTS(SELECT 1 FROM jsonb_each_text($1::jsonb) shape WHERE NOT EXISTS(
-    SELECT 1 FROM pg_attribute a WHERE a.attrelid=to_regclass('intake.ticket_reporter_profile') AND a.attname=shape.key AND NOT a.attisdropped AND format_type(a.atttypid,a.atttypmod)=shape.value))
-  AND (SELECT count(*) FROM pg_constraint WHERE conrelid=to_regclass('intake.ticket_reporter_profile') AND conname IN ('ticket_reporter_profile_pkey','ticket_reporter_profile_material','ticket_reporter_profile_state','ticket_reporter_profile_lease','ticket_reporter_profile_source_kind'))=5
-  AND (SELECT count(*) FROM pg_constraint WHERE conrelid=to_regclass('intake.ticket_reporter_profile') AND contype='f' AND confdeltype='r')=2
-  AND EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid=to_regclass('intake.ticket_reporter_profile') AND tgname='ticket_reporter_profile_source_immutable' AND tgenabled='O')
-  AND to_regclass('intake.ticket_reporter_profile_due') IS NOT NULL AS ok`,[JSON.stringify(columns)])).rows[0]?.ok===true;}catch{return false;}
+ try{return await reporterProfileVersion(tx)!==null;}catch{return false;}
 }
 
 /** Caller has authorized these Tickets; its normal post-projection READ check still applies. */
-export async function readTicketReporterProfiles(tx:PostgresTransaction,ticketIds:readonly string[]):Promise<ReadonlyMap<string,TicketReporterProfile>>{
+export async function readTicketReporterProfiles(tx:PostgresTransaction,ticketIds:readonly string[],includeSex=false):Promise<ReadonlyMap<string,TicketReporterProfile>>{
  if(ticketIds.length>100)failP2016();if(!ticketIds.length)return new Map();
+ // Pre-081 profiles remain readable. One schema check and one page of
+ // authorized profiles, independent of the number of reporters on the page.
+ const sexFields=includeSex&&await reporterProfileVersion(tx)==='081'?`,
+  CASE WHEN p.reporter_sex IN ('MALE','FEMALE') AND p.sex_source IN ('REPORT_SNAPSHOT','LATER_LOOKUP','HISTORICAL_EVIDENCE')
+    AND (p.sex_captured_epoch_ms IS NOT NULL OR p.sex_source='HISTORICAL_EVIDENCE')
+    THEN json_build_object('value',p.reporter_sex,'source',p.sex_source) END AS reporter_sex`:'';
  const rows=(await tx.query<TicketReporterProfile>(`SELECT p.ticket_id::text,p.source_intake_id::text,p.source_channel,p.source_label,
   p.reporter_name AS name,p.reporter_department AS department,p.profile_source AS source,
-  to_char(platform.local_from_epoch_ms(p.captured_epoch_ms),'YYYY-MM-DD HH24:MI:SS') AS captured_at,p.state
+  to_char(platform.local_from_epoch_ms(p.captured_epoch_ms),'YYYY-MM-DD HH24:MI:SS') AS captured_at,p.state${sexFields}
   FROM intake.ticket_reporter_profile p JOIN pilot_ticket.ticket t ON t.id=p.ticket_id AND t.source_intake_id=p.source_intake_id
   WHERE p.ticket_id=ANY($1::uuid[])`,[ticketIds])).rows;
  return new Map(rows.map(row=>[row.ticket_id,row]));
@@ -71,9 +71,12 @@ const webBindingSql=`jsonb_build_object('corp',b.source_corp_scope,'app',b.sourc
  'scope_proof',b.proof_ref,'revoked',b.revoked_at IS NOT NULL,'intake_hash',to_jsonb(i)->>'canonical_reporter_binding',
  'intake_app',to_jsonb(i)->>'source_app_scope','journey_app',to_jsonb(j)->>'source_app_scope')`;
 const backoffMs=[60_000,300_000,900_000,3_600_000,21_600_000,86_400_000,86_400_000,86_400_000] as const;
-interface Options {pool:PostgresPool;botId:string;identityHmacKey:string;directoryPort:ReporterDirectoryPort;enabled?:boolean;applicationScope?:ReporterApplicationScope}
-export function createTicketReporterProfileWorker({pool,botId,identityHmacKey,directoryPort,enabled=false,applicationScope}:Options){
+interface Options {pool:PostgresPool;botId:string;identityHmacKey:string;directoryPort:BotIntakeDirectory;enabled?:boolean;applicationScope?:ReporterApplicationScope;
+ botReporterSexEnabled?:boolean;botReporterSexSinceEpochMs?:string}
+export function createTicketReporterProfileWorker({pool,botId,identityHmacKey,directoryPort,enabled=false,applicationScope,botReporterSexEnabled=false,botReporterSexSinceEpochMs}:Options){
  if(typeof enabled!=='boolean'||enabled&&(!botId||botId.length>128||identityHmacKey.length<16||typeof directoryPort?.resolve!=='function'))failP2016();
+ const bot=botReporterSexEnabled?directoryPort.botFields:null;
+ if(typeof botReporterSexEnabled!=='boolean'||botReporterSexEnabled&&(!enabled||!bot||bot.botId!==botId||bot.sinceEpochMs!==botReporterSexSinceEpochMs))failP2016();
  let running=false;
  const selectedSource=sourceColumns+(applicationScope?','+webBindingSql:' ,NULL::jsonb')+' AS web_binding';
  const joins=sourceJoins+(applicationScope?' LEFT JOIN intake.web_request_binding b ON b.intake_id=i.id':'');
@@ -155,19 +158,23 @@ export function createTicketReporterProfileWorker({pool,botId,identityHmacKey,di
   [source.ticket_id,source.lease_token,state,replace,next.name,next.department,next.epoch,source.reporter_id,...(applicationScope?[JSON.stringify(source.web_binding)]:[])]);
   return result.rowCount===1;
  }
- return {ready:()=>enabled?ticketReporterProfilesSchemaReady(pool):Promise.resolve(true),async runOnce(){
+ return {ready:()=>bot?botReporterSexReady(pool):enabled?ticketReporterProfilesSchemaReady(pool):Promise.resolve(true),async runOnce(){
   if(!enabled||running)return {projected:0,attempted:0,completed:0};running=true;
   try{
    // Reclaim exhausted interrupted attempts without deleting their retained material.
    await pool.query(`UPDATE intake.ticket_reporter_profile SET state='UNAVAILABLE',next_attempt_epoch_ms=NULL,lease_token=NULL,lease_until_epoch_ms=NULL,
     updated_epoch_ms=platform.physical_epoch_ms() WHERE ((source_provider='WECOM_AIBOT' AND source_bot_id=$1) ${applicationScope?"OR (source_provider='YIXIAOXIU_WEB' AND EXISTS(SELECT 1 FROM intake.web_request_binding b WHERE b.intake_id=source_intake_id AND b.source_corp_scope=$2 AND b.source_app_scope=$3))":''}) AND state IN ('PENDING','PARTIAL') AND attempts>=8
      AND (lease_until_epoch_ms IS NULL OR lease_until_epoch_ms<=platform.physical_epoch_ms())`,[botId,...(applicationScope?[applicationScope.corpId,applicationScope.agentId]:[])]);
-   const projected=await projectMissing(),source=await claim();if(!source)return {projected,attempted:0,completed:0};
+   const projected=await projectMissing(),source=await claim();
+   // A stored original observation can be projected even if another profile
+   // needs work. A retry may use the provider only in an otherwise free turn.
+   if(bot)await bot.run(pool,!source);
+   if(!source)return {projected,attempted:0,completed:0};
    let snapshot:unknown=null;
    if(identityValid(source))try{
     const b=record(source.web_binding),web=source.source_provider==='YIXIAOXIU_WEB';
     const result=await directoryPort.resolve({source:'WECOM_DIRECTORY',source_provider:source.source_provider,source_namespace:web?'APP_OPEN_USERID':source.source_provider,
-     bot_id:source.source_bot_id,reporter_external_id:web?b?.member:source.reporter_id,reporter_identity_hash:source.reporter_identity_hash,
+     ...(bot&&!web?{nameOnly:true}:{}),bot_id:source.source_bot_id,reporter_external_id:web?b?.member:source.reporter_id,reporter_identity_hash:source.reporter_identity_hash,
      ...(web?{source_corp_scope:b?.corp,source_app_scope:b?.app,recipient_proof:b?.proof}:{})});
     if(result.status==='RESOLVED')snapshot=result.snapshot;
    }catch{/* Failed lookups keep the persistent backoff; no provider error text is exposed. */}

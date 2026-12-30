@@ -4,12 +4,20 @@ import type {ReporterPhones,WorkbenchReporterProfileScope} from './human-workben
 import type {H5ProfileMemberIdentity} from './yxx-h5-v2-profile-enricher.mjs';
 import {applicationMemberId,createApplicationMemberVerifier} from './wecom-application-member.mjs';
 import {createThirdPartyStaffDirectoryAdapter} from './p2-007-third-party-staff-directory-adapter.mjs';
-import type {DirectoryMember,DirectorySnapshot} from './p2-007-staff-directory-contracts.mjs';
+import type {DirectoryMember,DirectorySnapshot,UidResolver} from './p2-007-staff-directory-contracts.mjs';
 import {formatEpochMsToShanghaiLocal} from './platform/time-contract.mjs';
+import {normalizeReporterSex,validReporterSexDictionary,type ReporterSexDictionary} from './reporter-directory-fields.mjs';
 
 const deferred:ReporterDirectoryResult={status:'DEFERRED',snapshot:{}};
-const employeeNamespace='THIRD_STAFF_EMPLOYEE_ID';
+export const employeeNamespace='THIRD_STAFF_EMPLOYEE_ID';
 const validEmployee=(id:unknown):id is string=>typeof id==='string'&&/^[a-zA-Z0-9_.@-]{1,64}$/u.test(id)&&id!=='@all';
+export const reporterEmployeeResolver:UidResolver=Object.freeze({
+ async resolveQueryUid({source_namespace,source_identity_ref}:Parameters<UidResolver['resolveQueryUid']>[0]){
+  return source_namespace===employeeNamespace&&validEmployee(source_identity_ref)
+   ?{status:'RESOLVED' as const,uid:source_identity_ref,method:employeeNamespace}
+   :{status:'DEFERRED' as const,reason_code:'UID_NAMESPACE_UNSUPPORTED'};
+ },
+});
 const record=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
 
 // A name only limits which candidates are submitted for conversion. Even one
@@ -48,28 +56,32 @@ export async function convertedMember(candidates:DirectoryMember[],openId:string
  return match??null;
 }
 
-export function createReporterPhoneDirectory({scope,phones,keyProvider,accessTokenProvider,fetchImpl=fetch}:{
- scope:Pick<WorkbenchReporterProfileScope,'corpId'|'agentId'>;phones:ReporterPhones;keyProvider:()=>string;
+export function createReporterPhoneDirectory({scope,phones,sex,authorize,keyProvider,accessTokenProvider,fetchImpl=fetch}:{
+ scope:Pick<WorkbenchReporterProfileScope,'corpId'|'agentId'>;phones?:ReporterPhones;keyProvider:()=>string;
+ /** Trusted server grants. No dictionary or root is supplied by a client. */
+ sex?:{rootRef:string;dictionary:ReporterSexDictionary};
+ authorize?:(identity:Readonly<H5ProfileMemberIdentity>)=>boolean;
  accessTokenProvider:WeComAccessTokenProvider;fetchImpl?:typeof fetch;
 }){
- const provider=createThirdPartyStaffDirectoryAdapter({keyProvider,fetchImpl,timeoutMs:5000,uidResolver:{
-  async resolveQueryUid({source_namespace,source_identity_ref}){
-   return source_namespace===employeeNamespace&&validEmployee(source_identity_ref)
-    ?{status:'RESOLVED',uid:source_identity_ref,method:employeeNamespace}
-    :{status:'DEFERRED',reason_code:'UID_NAMESPACE_UNSUPPORTED'};
-  },
- }});
+ const rootRef=phones?.rootRef??sex?.rootRef;
+ if(phones&&sex&&phones.rootRef!==sex.rootRef)throw new Error('REPORTER_DIRECTORY_SCOPE_CONFLICT');
+ const dictionary=validReporterSexDictionary(sex?.dictionary)
+  ?Object.freeze({male:sex.dictionary.male,female:sex.dictionary.female}):null;
+ const mobileEnabled=Boolean(phones?.rootRef);
+ const provider=createThirdPartyStaffDirectoryAdapter({keyProvider,fetchImpl,timeoutMs:5000,
+  reporterFields:{mobile:mobileEnabled,sex:dictionary!==null},uidResolver:reporterEmployeeResolver});
  const verify=createApplicationMemberVerifier({accessTokenProvider,fetchImpl});
  let tree:DirectorySnapshot|null=null,expires=0,closed=false,active:AbortController|null=null;
  const verifyCurrentMember=Object.assign((identity:H5ProfileMemberIdentity)=>!closed&&identity.namespace==='APP_OPEN_USERID'
   &&identity.corpId===scope.corpId&&identity.appId===scope.agentId&&applicationMemberId(identity.memberId),{localOnly:true as const});
 
- async function lookup(openId:string,signal:AbortSignal){
+ async function lookup(openId:string,signal:AbortSignal,allowed:()=>boolean){
+  if(!rootRef?.trim()||(!mobileEnabled&&!dictionary)||!allowed())return null;
   const first=await verify(openId,signal);
-  if(!first?.displayName)return null;
+  if(!first?.displayName||!allowed())return null;
   if(!tree||Date.now()>=expires){
-   const next=await provider.syncOrganizationTree({root_ref:phones.rootRef,signal});
-   signal.throwIfAborted();tree=next;expires=Date.now()+300_000;
+   const next=await provider.syncOrganizationTree({root_ref:rootRef,signal});
+   signal.throwIfAborted();if(!allowed())return null;tree=next;expires=Date.now()+300_000;
   }
   const members=tree.members;
   const direct=members.filter(row=>row.provider_wecom_id===openId);
@@ -82,35 +94,51 @@ export function createReporterPhoneDirectory({scope,phones,keyProvider,accessTok
   const eligible=(row:DirectoryMember)=>row.nickname===first.displayName&&validEmployee(row.employee_id)&&counts.get(row.employee_id.toLowerCase())===1;
   // A conflicting exact match must not fall through to another person.
   const row=direct[0]??await convertedMember(members.filter(eligible),openId,accessTokenProvider,fetchImpl,signal);
-  if(!row||!eligible(row))return null;
+  if(!row||!eligible(row)||!allowed())return null;
   const result=await provider.getPersonProfile({source_identity:{namespace:employeeNamespace,value:row.employee_id},expected_member:row,signal});
   if(result.status!=='RESOLVED'){tree=null;return null;}
-  const detail=result.profile,mobile=detail.phone;
-  if(!mobile||mobile!==row.phone||!/^(?:\+?86)?1[3-9]\d{9}$/u.test(mobile)||detail.display_name!==first.displayName)return null;
+  const detail=result.profile;
+  if(detail.display_name!==first.displayName||!allowed())return null;
+  // A missing phone is not a failed identity check. Always revalidate after
+  // the detail request, including responses with neither optional field.
   const current=await verify(openId,signal);signal.throwIfAborted();
-  if(!current||current.openUserId!==openId||current.displayName!==first.displayName)return null;
-  return {mobile,displayName:current.displayName,checkedAt:formatEpochMsToShanghaiLocal(current.checkedEpochMs)};
+  if(!current||current.openUserId!==openId||current.displayName!==first.displayName||!allowed())return null;
+  const mobile=mobileEnabled&&detail.phone===row.phone?detail.phone:null;
+  return {mobile,sex:normalizeReporterSex(detail.sex,dictionary),displayName:current.displayName,
+   checkedEpochMs:current.checkedEpochMs,checkedAt:formatEpochMsToShanghaiLocal(current.checkedEpochMs)};
  }
 
- function read(openId:string,parent?:AbortSignal){
-  if(closed||active||!applicationMemberId(openId)||parent?.aborted)return Promise.resolve(null);
+ function readFields(identity:H5ProfileMemberIdentity,parent?:AbortSignal){
+  if(closed||active||!verifyCurrentMember(identity)||parent?.aborted)return Promise.resolve(null);
+  const subject=Object.freeze({...identity});
+  const allowed=()=>verifyCurrentMember(subject)&&verifyCurrentMember(identity)&&identity.memberId===subject.memberId
+   &&(!authorize||authorize(subject)===true);
   const controller=new AbortController();active=controller;
   const timer=setTimeout(()=>controller.abort(),10000);
   const abort=()=>controller.abort();
   parent?.addEventListener('abort',abort,{once:true});
   // Do not release the actual provider slot on timeout.
-  const operation=lookup(openId,controller.signal).catch(()=>null).finally(()=>{
+  const operation=lookup(subject.memberId,controller.signal,allowed).catch(()=>null).finally(()=>{
    clearTimeout(timer);parent?.removeEventListener('abort',abort);active=null;
   });
   return Promise.race([operation,new Promise<null>(resolve=>controller.signal.addEventListener('abort',()=>resolve(null),{once:true}))]);
  }
+ // Existing H5 and Bot paths are phone-only. Do not change their receipt
+ // versions or implicitly attach the new field to a retained journey.
+ async function read(openId:string,parent?:AbortSignal){
+  if(!mobileEnabled)return null;
+  const fields=await readFields({memberId:openId,corpId:scope.corpId,appId:scope.agentId,namespace:'APP_OPEN_USERID'},parent);
+  return fields?.mobile?{mobile:fields.mobile,displayName:fields.displayName,checkedAt:fields.checkedAt}:null;
+ }
  const directoryPort:ReporterDirectoryPort={async resolve(input){
   if(input.source!=='THIRD_PARTY_STAFF_DIRECTORY'||input.source_provider!=='YIXIAOXIU_WEB'||
+     (input.source_corp_scope!==undefined&&input.source_corp_scope!==scope.corpId)||
+     (input.source_app_scope!==undefined&&input.source_app_scope!==scope.agentId)||
      input.source_namespace!=='APP_OPEN_USERID'||!applicationMemberId(input.reporter_external_id))return deferred;
   const phone=await read(input.reporter_external_id);
   if(!phone)return deferred;
   return {status:'RESOLVED',snapshot:{source:'THIRD_PARTY_STAFF_DIRECTORY',version:'h5-verified-mobile/1',
    contact:{name:null,mobile:phone.mobile},memberships:[],fetched_at:phone.checkedAt}};
  }};
- return {directoryPort,verifyCurrentMember,phoneScope:scope,read,close(){closed=true;active?.abort();tree=null;provider.close();}};
+ return {directoryPort,verifyCurrentMember,phoneScope:scope,readFields,read,close(){closed=true;active?.abort();tree=null;provider.close();}};
 }

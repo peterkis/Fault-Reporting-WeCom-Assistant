@@ -74,6 +74,7 @@
       "description": "Only present with include_waiting_since=true. Latest release time, or Session started_at when never assigned; null when assigned or ended.",
       "anyOf": [{ "$ref": "local_datetime.schema.json" }, { "type": "null" }]
     },
+    "participant_sex": {"type":"string","enum":["MALE","FEMALE"],"readOnly":true},
     "participant_label": {
       "type": "string",
       "minLength": 1,

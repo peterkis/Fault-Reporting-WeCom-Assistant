@@ -1,3 +1,4 @@
+import {ReporterGender} from '../features/reporters/ReporterGender';
 import {ClosureActionsProvider,RestoreClosedItem,useClosureBridge,useClosureHighlight} from '../features/ticket-waiting/ClosureActions';
 import {clearHoverItemDenied,clearHoverItemsBatch} from '../features/hover-cards/denied-items';
 import {HoverCardsBoardBridge} from '../features/hover-cards/hover-card-store';
@@ -67,6 +68,7 @@ import { ManualReportEntry,ManualReportForm } from '../features/manual-report/Ma
 import { NotificationExceptions } from '../features/notification-exceptions/NotificationExceptions';
 import { WorkbenchReminders } from '../features/reminders/WorkbenchReminders';
 import { criteriaFromUrl,SearchControls,searchEmptyMessage,useWorkbenchSearch } from '../features/search/WorkbenchSearch';
+import {ReporterDirectory} from '../features/reporter-directory/ReporterDirectory';
 import {StaffSettings} from '../features/staff/StaffSettings';
 import { SourceGroupDirectory } from '../features/source-groups/SourceGroupDirectory';
 import type { RealtimeView } from '../realtime/useRealtime';
@@ -128,7 +130,7 @@ const CardBase=memo(function CardBase({item,principal,search,selected,heat,relat
   const name=item.reporter_name??profileName,department=item.reporter_department??profileDepartment;
   const fields=[item.location,department,name].filter(value=>Boolean(value?.trim())),source=(item.source_group?.display_name?item.source_label:item.source_label.split('·')[0])?.trim();
   const sourceLabel=source&&(item.source_group?.display_name||!/未提供|未登记|不可用/u.test(source))?source:null;
-  const metadata=fields.length||sourceLabel||opt.pending?<p className="card-meta" data-tip={[...fields,sourceLabel].filter(Boolean).join(' · ')}>{fields.length?<span className="ds-reporter-text">{fields.join(' · ')}</span>:null}{fields.length&&sourceLabel?<span aria-hidden="true">·</span>:null}{sourceLabel?<SourceLabel className="neutral-chip" source={item.source} label={sourceLabel}/>:null}<OptimisticBadge pending={opt.pending} kind={opt.pendingKind??undefined}/></p>:null;
+  const metadata=fields.length||sourceLabel||opt.pending?<p className="card-meta" data-tip={[...fields,sourceLabel].filter(Boolean).join(' · ')}>{fields.length?<span className="ds-reporter-text">{fields.join(' · ')}</span>:null}{name&&item.reporter_sex?<ReporterGender item={item} principalId={principal.principal_id}/>:null}{fields.length&&sourceLabel?<span aria-hidden="true">·</span>:null}{sourceLabel?<SourceLabel className="neutral-chip" source={item.source} label={sourceLabel}/>:null}<OptimisticBadge pending={opt.pending} kind={opt.pendingKind??undefined}/></p>:null;
   const incomplete=item.column!=='handled'&&!item.location?.trim()&&!name?.trim()&&!department?.trim(),tags=[...cardTags(item),...(incomplete?[{key:'incomplete',label:'待补位置',tone:'neutral' as const}]:[])];
   const start=cardHeatStart(item);
   const ring=heat?.ring??(tags.some(tag=>tag.key==='urge')?'attention':tags.some(tag=>tag.key==='review')?'review':undefined);
@@ -247,16 +249,19 @@ function Shell({principal,children,navigationBlocked=false,realtime}:{principal:
         else if(value.kind==='ticket'&&value.id&&value.purpose==='supplement-disposition')void client.cancelQueries({queryKey:['ticket-supplement-follow-up',value.principal,value.id]},{revert:false});
         else if(value.kind==='review'&&value.id&&value.purpose==='review-resolve-start'){const queryKey=['review-start-context',value.principal,value.id];void client.cancelQueries({queryKey,exact:true},{revert:false});client.getQueryCache().find({queryKey,exact:true})?.setState({data:undefined,dataUpdatedAt:0,error:new ApiError(404,'AUTHORIZATION_REJECTED'),status:'error',fetchStatus:'idle'});}
         else if(value.kind==='ticket'&&value.id&&(value.purpose==='supplement-reply'||/^sr-[a-z]{55}$/u.test(value.purpose??'')))void client.invalidateQueries({queryKey:['supplement-reply-sessions',value.principal,value.id]});
+        else if(value.kind==='intake'&&(value.purpose==='manual-report'||value.purpose==='manual-report-self-handling'))return; // Each report editor owns its purpose-scoped revocation.
         else if(value.kind&&value.id)void clearItemView(client,value.principal,value.kind,value.id,new ApiError(404,'AUTHORIZATION_REJECTED'));
         else clearSessionView(client,undefined,'登录已过期，请重新登录。');
       }
     });}catch{return;}
   },[client,principal.principal_id,principal.draft_recovery_enabled,principal.closure_draft_recovery_enabled,principal.manual_review_draft_recovery_enabled,principal.ticket_conversation_draft_recovery_enabled,principal.staff_completion_draft_recovery_enabled,principal.conversation_draft_recovery_enabled,principal.manual_report_draft_recovery_enabled,principal.ticket_unassign_draft_recovery_enabled,principal.ticket_takeover_draft_recovery_enabled,principal.ticket_return_to_dispatch_enabled,principal.supplement_follow_up_draft_recovery_enabled,principal.logout_enabled]);
+  // New reminders must not displace the active fields or a pressed receipt action.
+  const workspace=<PageHeaderSlot.Provider value={integrated?headerSlot:null}>{children}</PageHeaderSlot.Provider>;
   const teamLabel='信息服务团队';
   const currentPath=useLocation().pathname,exceptionPage=currentPath.startsWith('/notification-exceptions'),conversationPage=currentPath.startsWith('/conversations'),incidentPage=currentPath.startsWith('/incidents/'),settings=currentPath.startsWith('/settings/'),newReport=currentPath.startsWith('/reports/new');
   return <HoverCardsProvider principal={principal}><WorkbenchEfficiency principal={principal} blocked={navigationBlocked}><div className={'app '+(collapsed?'sidebar-collapsed':'')} data-realtime-status={realtime.status}>
     <ShellSidebar headerToggle={integrated&&!collapsed?toggle:undefined} teamLabel={teamLabel} collapsed={collapsed} settings={settings} conversationPage={conversationPage} incidentPage={incidentPage} exceptionPage={exceptionPage} navigationBlocked={navigationBlocked} conversationEnabled={principal.conversation_workspace_enabled===true} incidentEnabled={principal.incident_candidate_workspace_enabled===true} exceptionsEnabled={principal.notification_exceptions_enabled===true} unread={unread} displayName={displayName} department={department} logoutEnabled={principal.logout_enabled===true} logoutPending={logout.isPending} openSettings={openSettings} onLogout={onLogout}/>
-    <main><ShellTopbar headerSlot={integrated?setHeaderSlot:undefined} teamLabel={teamLabel} collapsed={collapsed} toggle={toggle} settings={settings} conversationPage={conversationPage} incidentPage={incidentPage} exceptionPage={exceptionPage} newReport={newReport} realtimeStatus={realtime.status} navigationBlocked={navigationBlocked} openSettings={openSettings} displayName={displayName} department={department} logoutEnabled={principal.logout_enabled===true} logoutPending={logout.isPending} onLogout={onLogout}/><ConnectionBar realtime={realtime}/><WorkbenchReminders principal={principal} realtime={realtime} navigationBlocked={navigationBlocked} desktopEpoch={desktopEpoch}/><PageHeaderSlot.Provider value={integrated?headerSlot:null}>{children}</PageHeaderSlot.Provider></main></div></WorkbenchEfficiency></HoverCardsProvider>;
+    <main><ShellTopbar headerSlot={integrated?setHeaderSlot:undefined} teamLabel={teamLabel} collapsed={collapsed} toggle={toggle} settings={settings} conversationPage={conversationPage} incidentPage={incidentPage} exceptionPage={exceptionPage} newReport={newReport} realtimeStatus={realtime.status} navigationBlocked={navigationBlocked} openSettings={openSettings} displayName={displayName} department={department} logoutEnabled={principal.logout_enabled===true} logoutPending={logout.isPending} onLogout={onLogout}/><ConnectionBar realtime={realtime}/>{newReport?workspace:null}<WorkbenchReminders principal={principal} realtime={realtime} navigationBlocked={navigationBlocked} desktopEpoch={desktopEpoch}/>{newReport?null:workspace}</main></div></WorkbenchEfficiency></HoverCardsProvider>;
 }
 interface ColumnQuery {
  isPending:boolean;isError:boolean;isFetching:boolean;error:unknown;isFetchingNextPage:boolean;hasNextPage:boolean;dataUpdatedAt:number;
@@ -872,6 +877,7 @@ export function WorkbenchPage({principal,realtime,navigationBlocked,setNavigatio
   else if(/^\/notification-exceptions\/?$/iu.test(location.pathname))page=<Shell principal={principal} realtime={realtime}><NotificationExceptions key={principal.principal_id} principal={principal}/></Shell>;
   else if(/^\/incidents\/candidates\/[^/]+\/?$/iu.test(location.pathname))page=<Shell principal={principal} realtime={realtime} navigationBlocked={navigationBlocked}><CandidateDetailPage principal={principal} onBlockedChange={setNavigationBlocked}/></Shell>;
   else if(/^\/incidents\/[^/]+\/?$/iu.test(location.pathname))page=<Shell principal={principal} realtime={realtime} navigationBlocked={navigationBlocked}><IncidentResultPage principal={principal} onBlockedChange={setNavigationBlocked}/></Shell>;
+  else if(/^\/settings\/reporter-directory\/?$/iu.test(location.pathname))page=<Shell principal={principal} realtime={realtime} navigationBlocked={navigationBlocked}><ReporterDirectory key={principal.principal_id+':'+principal.authorization_revision} principal={principal}/></Shell>;
   else if(/^\/settings\/staff\/?$/iu.test(location.pathname))page=<Shell principal={principal} realtime={realtime} navigationBlocked={navigationBlocked}><StaffSettings key={principal.principal_id} principal={principal} onBlockedChange={setNavigationBlocked}/></Shell>;
   else page=/^\/settings\/source-groups\/?$/iu.test(location.pathname)?<Shell principal={principal} realtime={realtime} navigationBlocked={navigationBlocked}><SourceGroupDirectory key={principal.principal_id} principal={principal} onBlockedChange={setNavigationBlocked}/></Shell>:<Workbench key={principal.principal_id} principal={principal} realtime={realtime}/>;
   return <WorkbenchFollowHostProvider key={principal.principal_id} principal={principal}>{page}</WorkbenchFollowHostProvider>;

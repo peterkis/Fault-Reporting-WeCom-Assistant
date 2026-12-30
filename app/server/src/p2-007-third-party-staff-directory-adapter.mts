@@ -7,6 +7,9 @@ export type DirectoryProfileResult =
 export interface DirectoryAdapterOptions {
  baseUrl?: string | undefined; keyProvider?: (() => unknown | Promise<unknown>) | undefined;
  uidResolver?: UidResolver | undefined; fetchImpl?: typeof fetch | undefined;
+ /** Only the reporter lookup uses independent optional fields. Other consumers keep strict parsing. */
+ reporterFields?: Readonly<{mobile: boolean; sex: boolean}>;
+ validateTree?: (body:unknown)=>void;
  beforeRequest?: ((input: { path: string; signal: AbortSignal }) => Promise<void>) | undefined;
  timeoutMs?: number | undefined; limits?: DirectoryLimits | undefined;
 }
@@ -37,7 +40,7 @@ function boundedText(value: unknown, code: string, maximum = 512): string {
   return value;
 }
 
-async function readJson(response: Response, maximumBytes: number): Promise<ProviderBody> {
+async function readJson(response: Response, maximumBytes: number, fields?: DirectoryAdapterOptions['reporterFields']): Promise<ProviderBody> {
   if (!response) throw failure('THIRD_STAFF_DIRECTORY_RESPONSE_INVALID');
   if (typeof response.body?.getReader !== 'function') {
     if (!response.ok) throw failure(`THIRD_STAFF_DIRECTORY_HTTP_${response.status}`);
@@ -61,7 +64,16 @@ async function readJson(response: Response, maximumBytes: number): Promise<Provi
       bytes.set(value, size);
       size += value.byteLength;
     }
-    try { return JSON.parse(bytes.subarray(0, size).toString('utf8')) as ProviderBody; }
+    // The upstream tree and detail APIs do not expose a field mask. Discard
+    // unauthorized or unusable optional values before normalization/caching.
+    function project(key: string, value: unknown) {
+      if (key === 'phone' || key === 'phoneno') {
+        return fields?.mobile === true && typeof value === 'string' && /^(?:\+?86)?1[3-9]\d{9}$/u.test(value) ? value : null;
+      }
+      if (key === 'sex') return fields?.sex === true && typeof value === 'string' && value.length <= 32 ? value : null;
+      return value;
+    }
+    try { return JSON.parse(bytes.subarray(0, size).toString('utf8'), fields ? project : undefined) as ProviderBody; }
     catch { throw failure('THIRD_STAFF_DIRECTORY_JSON_INVALID'); }
   } finally {
     if (!complete) await reader.cancel().catch(() => {});
@@ -91,7 +103,9 @@ export function createThirdPartyStaffDirectoryAdapter({
   baseUrl = THIRD_STAFF_FORMAL_BASE_URL,
   keyProvider = () => null,
   uidResolver = createFailClosedUidResolver(),
+  reporterFields,
   fetchImpl = fetch,
+  validateTree,
   beforeRequest = async () => {},
   timeoutMs = 30_000,
   limits = THIRD_STAFF_DIRECTORY_LIMITS,
@@ -121,7 +135,7 @@ export function createThirdPartyStaffDirectoryAdapter({
         redirect: 'error',
         signal: request.signal,
       });
-      return await readJson(response, maximumBytes);
+      return await readJson(response, maximumBytes, path === '/token/getToken' ? undefined : reporterFields);
     } catch (error) {
       if (['THIRD_STAFF_DIRECTORY_HTTP_401', 'THIRD_STAFF_DIRECTORY_HTTP_403'].includes((error as { code: string } | null)?.code as string)) {
         invalidateToken(fields.token);
@@ -168,6 +182,7 @@ export function createThirdPartyStaffDirectoryAdapter({
       invalidateToken(token);
       throw failure('THIRD_STAFF_DIRECTORY_TREE_REJECTED');
     }
+    validateTree?.(body);
     const normalized = normalizeOrganizationTree(body.data, limits);
     return Object.freeze({ source_scope: sourceScope, root_ref: rootRef, ...normalized });
   }

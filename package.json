@@ -190,6 +190,7 @@
     "@wecom/aibot-node-sdk": "1.0.6",
     "pg": "8.23.0",
     "pg-connection-string": "2.14.0",
+    "pinyin-pro": "3.29.5",
     "sharp": "0.35.5"
   },
   "devDependencies": {

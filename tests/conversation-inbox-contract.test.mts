@@ -20,7 +20,8 @@ async function inboxBrowserModule(){
 test('inbox criteria are closed, bounded and preserve explicit origin filters',()=>{
   const url=(q:string)=>new URL('/api/workbench/conversation-inbox'+q,'http://127.0.0.1');
   assert.deepEqual(conversationInboxCriteria(url('')),{state:'open',source:'all',q:'',group:null,limit:30});
-  for(const q of ['?target_id=x','?state=open&state=mine','?limit=101','?limit=0','?q='+('字'.repeat(129)),'?source=H5','?source_group_ref=raw-id','?q=%00'])assert.throws(()=>conversationInboxCriteria(url(q)));
+  assert.deepEqual(conversationInboxCriteria(url('?include_participant_sex=true')),conversationInboxCriteria(url('')));
+  for(const q of ['?include_participant_sex=1','?include_participant_sex=true&include_participant_sex=true','?target_id=x','?state=open&state=mine','?limit=101','?limit=0','?q='+('字'.repeat(129)),'?source=H5','?source_group_ref=raw-id','?q=%00'])assert.throws(()=>conversationInboxCriteria(url(q)));
 });
 test('contact and topic references separate purposes, bot accounts and real participants',()=>{
   const key='synthetic-only-identity-key',identity={provider:'WECOM_AIBOT',channel_account_id:'private-bot',participant_key:'private-person'};
@@ -54,7 +55,8 @@ test('B1–B4 frontend accepts only the new optional waiting projection and clos
   for(const [decode,value] of [[decodeInboxEntry,contact],[decodeChatEntry,chat]] as const){
     assert.equal(Object.hasOwn(decode(value),'waiting_since'),false,'old payload remains supported');
     for(const waiting_since of [null,'2026-11-05 08:00:00'])assert.equal(decode({...value,waiting_since}).waiting_since,waiting_since);
-    for(const extra of [{waiting_since:'2026-02-30 08:00:00'},{waiting_since:0},{waiting_since:undefined},{waiting_since:'2026-11-05T08:00:00Z'},{private_identity:'canary'}])assert.throws(()=>decode({...value,...extra}),/INVALID_RESPONSE/u);
+    for(const participant_sex of ['MALE','FEMALE'])assert.equal(Reflect.get(decode({...value,participant_sex}),'participant_sex'),participant_sex);
+    for(const extra of [{participant_sex:'1'},{participant_sex:null},{participant_sex:'UNKNOWN'},{waiting_since:'2026-02-30 08:00:00'},{waiting_since:0},{waiting_since:undefined},{waiting_since:'2026-11-05T08:00:00Z'},{private_identity:'canary'}])assert.throws(()=>decode({...value,...extra}),/INVALID_RESPONSE/u);
   }
   const summary={unassigned_contact_count:3,my_unread_count:101,as_of:'2026-11-05 09:00:00'};assert.deepEqual(decodeConversationSummary(summary),summary);
   for(const extra of [{unassigned_contact_count:-1},{my_unread_count:1.5},{my_unread_count:null},{as_of:'2026-02-30 09:00:00'},{private_identity:'canary'}])assert.throws(()=>decodeConversationSummary({...summary,...extra}),/INVALID_RESPONSE/u);

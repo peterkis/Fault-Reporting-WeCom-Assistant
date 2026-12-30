@@ -25,6 +25,7 @@
 | 联系人、全部消息、手工分界、本人未读 | [联系人收件箱](workbench/conversation-inbox.md) · [连续消息和团队主题](workbench/conversation-inbox.md#连续消息和团队主题) |
 | 人工接管、团队共享回复、内部备注、普通规则回复暂停 | [团队接管](workbench/conversation-inbox.md#团队接管) · [投递结果](workbench/conversation-inbox.md#规则回复与发送事实) |
 | 原服务会话、单窗口指派与交接、回复恢复和安全收据 | [会话命令](workbench/conversations.md#会话命令) · [集中会话原合同](workbench/conversations.md#集中服务会话工作区wbint-t22默认关闭) |
+| 代录工单原本人反馈未解决、重开轮次及原操作核对 | [代录工单的本人反馈](workbench/manual-member-feedback.md) |
 | H5 等待补充通知报修人、提交补充通知处理人 | [补充提醒与轮次通知的区别](workbench/app-notifications.md#补充提醒与轮次通知) |
 | 工单列表、详情、状态动作、双责任、通知投递 | [工单生命周期](workbench/tickets.md) |
 | 获权通知异常队列、精确投递及工单编号/标题、会话报修人姓名 | [通知异常与关联来源（T32 / N3，默认关闭）](workbench/notification-exceptions.md) |
@@ -38,6 +39,10 @@
 | 本人实际看到材料后的独立阅读位置、原UUID安全核对与原 Session cursor（默认关闭） | [个人阅读位置](workbench/personal-read.md)／[T35执行记录](../../plans/admin-workbench-integration/execution/t35.md) |
 | 人工复核、Contact Journey 与确定性决策 | [人工复核](workbench/manual-reviews.md) |
 | 明确故障确认并原子开始、显式关联沟通、原用途24h恢复／安全核对（T15，默认关闭） | [复核到处理](workbench/manual-reviews.md#确认明确故障并开始处理wbint-t15默认关闭) |
+| 新报修通讯录首次、定时及管理员主动同步，查询状态与历史（默认关闭） | [报修人通讯录](workbench/reporter-directory.md) |
+| 新报修姓名、科室与候选续页（默认关闭） | [只读检索、授权清单与撤权](workbench/reporter-suggestions.md) |
+| 新报修明确选中的人员、单人资料与消息资格（默认关闭） | [单人核实与按字段授权](workbench/reporter-selection.md) |
+| 新报修中的同人未结工单（默认关闭） | [近期查询与查看原单](workbench/reporter-selection.md#近期未结工单) |
 | 工作人员代录、经核实成员选择及本人立即处理（默认关闭） | [代录报修与候选、回执、恢复合同](workbench/manual-reports.md)；[T17](../../plans/admin-workbench-integration/execution/t17.md)／[T18 本地隔离证据](../../plans/admin-workbench-integration/execution/t18.md)／[T19 本地隔离证据](../../plans/admin-workbench-integration/execution/t19.md) |
 | 公共故障候选、人工确认、报告关联、订阅 | [公共故障](workbench/incidents.md) |
 | Incident 跟进及原 UUID 安全只读核对（默认关闭） | [公共故障回执](workbench/incidents.md#公共故障跟进wbint-t28) |

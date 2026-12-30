@@ -1,6 +1,7 @@
 // SOURCE_READY_NOT_RUN: scoped Directory refusals must retain a still-authorized
 // manual report. This uses real HTTP/production assets; no response replacement.
 import {test} from 'node:test';
+import {contactReviewBrowser} from './helpers/manual-directory-contact-browser.mjs';
 import assert from 'node:assert/strict';
 import {mkdtemp,readFile,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -88,7 +89,7 @@ for(const refusal of ['SEARCH','VERIFY'] as const)test(`a real ${refusal} object
       await fill(browser,'联系方式','人工联系内线7788');await fill(browser,'报修人科室','合成门诊');
       await browser.waitFor("document.querySelector('[data-action=submit-manual-report]')?.disabled===false");
       await browser.evaluate("document.querySelector('[data-action=submit-manual-report]').click()");
-      await browser.waitFor("document.querySelector('[data-toast-source=manual-report]')?.textContent.includes('已受理')&&globalThis.__t18CandidateRefusalRows.some(row=>row.method==='POST'&&row.path==='/api/workbench/reports'&&row.status===202&&row.result?.reporter_verification==='UNVERIFIED')");
+      await browser.waitFor("document.querySelector('[data-manual-report-result][data-outcome=review]')?.textContent.includes('请继续人工复核')&&globalThis.__t18CandidateRefusalRows.some(row=>row.method==='POST'&&row.path==='/api/workbench/reports'&&row.status===202&&row.result?.reporter_verification==='UNVERIFIED')");
       stage='HAND_ENTERED_ADMITTED';
       const posts:unknown=await browser.evaluate("globalThis.__t18CandidateRefusalRows.filter(row=>row.method==='POST'&&row.path==='/api/workbench/reports')");assert.ok(Array.isArray(posts));assert.equal(posts.length,refusal==='SEARCH'?1:2);
       const admitted=object(posts[posts.length-1]),body=object(admitted.body),result=object(admitted.result),id=string(body.client_command_id);
@@ -111,3 +112,8 @@ for(const refusal of ['SEARCH','VERIFY'] as const)test(`a real ${refusal} object
   },{workbenchManualReportsEnabled:true,workbenchReporterCandidatesEnabled:true,manualReporterDirectory:authority.directory,workbenchDraftRecoveryEnabled:true,
     workbenchManualReviewEnabled:true,workbenchRealtimeEnabled:true,realWorkbenchAuthentication:true});
 });
+
+test('MRD-29 unchanged recovery, repeated change, lost confirmation and explicit self-handling share the original intent',
+  {timeout:120000},()=>contactReviewBrowser(false));
+test('MRD-29 a same-name conflict or lost access during confirmation cannot bind a different member',
+  {timeout:120000},()=>contactReviewBrowser(true));

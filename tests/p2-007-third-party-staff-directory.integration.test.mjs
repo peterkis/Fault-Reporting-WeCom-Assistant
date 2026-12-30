@@ -25,6 +25,432 @@ import { createP2016TicketQuery } from '../app/server/src/p2-016-ticket-query.mj
 import { hashReporterProfile } from '../app/server/src/p2-015-reporter-profile.mjs';
 
 const databaseUrl = process.env.PILOT_DATABASE_URL;
+import {createReporterDirectorySync,reporterDirectoryStatus,reporterScope,validateReporterTree} from '../app/server/src/manual-reporter-directory.mjs';
+import {shanghaiLocalToEpochMs} from '../app/server/src/platform/time-contract.mjs';
+import {createHash,randomUUID} from 'node:crypto';
+import {migrateReporterSync} from '../app/server/scripts/manual-reporter-sync-migrate.mjs';
+import {createReporterSyncAdmin} from '../app/server/src/manual-reporter-sync.mjs';
+import {requireReporterSyncSchema} from '../app/server/src/manual-reporter-sync-schema.mjs';
+import {candidateSexCodes} from '../app/server/src/reporter-directory-fields.mjs';
+
+test('MRD-04 publishes an isolated, complete reporter projection or keeps its previous version',async()=>{
+  const settings={rootRef:'approved-root',departmentIds:['d00000'],corpId:'test',agentId:'123',validationProfile:'ISOLATED_TEST'};
+  const scope=reporterScope(settings,settings.corpId,settings.agentId,settings.validationProfile);
+  assert.notEqual(scope,reporterScope(settings,settings.corpId,'456',settings.validationProfile));
+  assert.notEqual(scope,reporterScope(settings,settings.corpId,settings.agentId,'DEPLOYMENT'));
+  const sample=()=>syntheticDirectoryTree({departments:3,members:6,additionalMemberships:1});
+  const cycle=sample();cycle[0].children.push(cycle[0]);
+  assert.throws(()=>validateReporterTree({data:cycle},settings));
+  await withP2016IsolatedDatabase({databaseUrl,purpose:'reportertree',run:async context=>{
+    await prepare(context);
+    const {pool}=context;
+    const previous=process.env.THIRD_STAFF_INFO_SYNC_KEY;
+    process.env.THIRD_STAFF_INFO_SYNC_KEY='synthetic-directory-only';
+    let tree=sample(),batch={},calls=0,held;
+    const fetchImpl=async(url,init)=>{
+      if(url.endsWith('/getToken'))return Response.json({result:'TRUE',data:{token:'synthetic'}});
+      assert.equal(new URL(url).pathname,'/8024/token/getOrganizationTree');
+      assert.equal(new URLSearchParams(init.body).get('parent_id'),settings.rootRef);
+      calls++;if(held)await held;
+      return Response.json({result:'TRUE',data:tree,...batch});
+    };
+    const service=createReporterDirectorySync(pool,settings,fetchImpl);
+    const second=createReporterDirectorySync(pool,settings,fetchImpl);
+    const summary=async()=>(await pool.query(`SELECT snapshot_version,member_count,department_count,membership_count,published_at,fetched_at
+      FROM directory.current_snapshot WHERE source_scope=$1`,[scope])).rows[0];
+    const page=async()=>(await pool.query(`SELECT m.provider_user_id AS id,m.nickname,d.name FROM directory.current_snapshot s
+      JOIN directory.member_current m USING(source_scope,snapshot_version)
+      JOIN directory.membership_current x USING(source_scope,snapshot_version,provider_user_id)
+      JOIN directory.department_current d USING(source_scope,snapshot_version,provider_department_id)
+      WHERE source_scope=$1 AND m.account_status<>'INACTIVE' ORDER BY id,d.name`,[scope])).rows;
+    try{
+      assert.equal(await summary(),undefined);
+      const first=await service.runOnce(true);assert.ok(first);
+      assert.equal(await second.runOnce(true),null);assert.equal(calls,1);
+      const saved=await summary();
+      assert.deepEqual([saved.department_count,saved.member_count,saved.membership_count],[3,6,7]);
+      const original=await page();assert.equal(original.length,7);
+      assert.equal((await pool.query(`SELECT 1 FROM directory.member_current WHERE source_scope<>$1 OR phone IS NOT NULL
+        OR sex IS NOT NULL OR avatar_url IS NOT NULL OR provider_wecom_id IS NOT NULL`,[scope])).rowCount,0);
+      await pool.query("UPDATE directory.current_snapshot SET fetched_at=fetched_at-interval '1 day' WHERE source_scope=$1",[scope]);
+      const beforeRefresh=await summary();
+      tree[0].children.reverse();
+      assert.equal(await service.runOnce(),first);
+      const checked=await summary();
+      assert.equal(checked.published_at,saved.published_at);assert.ok(checked.fetched_at>beforeRefresh.fetched_at);
+      for(const corrupt of [
+        t=>{t[0].id='unapproved';}, t=>{t.push({...t[0],id:'outside'});},
+        t=>{t[0].users.push({...t[0].users[0]});},
+        t=>{t[0].users[1].tuishiben_id=t[0].users[0].tuishiben_id;},
+        t=>{t[0].children[0].users.find(r=>r.user_id==='u00000').nickname='conflict';},
+        t=>{t[0].children[0].id=t[0].id;}, t=>{delete t[0].children;}, t=>{t[0].user_count=10;},
+        t=>{t.splice(0);},t=>{t[0].children=[];},t=>{batch={has_more:true};},
+        t=>{batch={partial:'false'};},t=>{t[0].has_more=0;},t=>{batch={member_count:7};},
+        t=>{t[0].children=Array.from({length:5000},(_,i)=>({id:String(i),name:'synthetic',users:[],children:[]}));},
+      ]){
+        tree=sample();batch={};corrupt(tree);
+        await assert.rejects(service.runOnce(),/REPORTER_DIRECTORY_SYNC_FAILED/);
+        assert.deepEqual(await summary(),checked);assert.deepEqual(await page(),original);
+      }
+      // A write error after old rows were removed must roll the whole replacement back.
+      tree=sample();tree[0].name='new';
+      await pool.query(`ALTER TABLE directory.department_current ADD CONSTRAINT reject_test CHECK (name<>'new')`);
+      await assert.rejects(service.runOnce(),/REPORTER_DIRECTORY_SYNC_FAILED/);
+      await pool.query('ALTER TABLE directory.department_current DROP CONSTRAINT reject_test');
+      assert.deepEqual(await summary(),checked);assert.deepEqual(await page(),original);
+      await pool.query(`UPDATE directory.member_current SET account_status='INACTIVE' WHERE source_scope=$1 AND provider_user_id='u00004'`,[scope]);
+      assert.ok(!(await page()).some(r=>r.id==='u00004'));
+      tree=sample();
+      const withdrawn=await service.runOnce();
+      assert.notEqual(withdrawn,first);
+      assert.equal(await service.runOnce(),withdrawn);
+      await pool.query(`UPDATE directory.member_current SET phone='old',sex='old',account_status='ACTIVE'
+         WHERE source_scope=$1 AND provider_user_id='u00003'`,[scope]);
+      await pool.query(`INSERT INTO directory.identity_binding(source_scope,reporter_identity_hash,source_namespace,provider_user_id,
+        binding_status,resolution_method,bound_snapshot_version) VALUES($1,repeat('a',64),'TEST','u00003','ACTIVE','TEST',$2)`,[scope,first]);
+      tree[0].users[1].tuishiben_id='new-id';tree[0].children[0].users[0].account_status='INACTIVE';
+      tree[0].children[1].users.pop();
+      let release;
+      held=new Promise(resolve=>{release=resolve;});
+      const start=calls,refresh=service.runOnce();
+      try{
+        while(calls===start)await new Promise(r=>setTimeout(r,5));
+        assert.equal(await second.runOnce(),null);
+        assert.equal((await summary()).snapshot_version,withdrawn);assert.equal((await page()).length,6);
+      }finally{release();}
+      assert.notEqual(await refresh,first);
+      const current=await page();
+      assert.ok(!current.some(r=>['u00004','u00001','u00005'].includes(r.id)));
+      assert.equal((await pool.query(`SELECT 1 FROM directory.identity_binding WHERE source_scope=$1 AND binding_status='ACTIVE'`,[scope])).rowCount,0);
+      assert.equal((await pool.query(`SELECT 1 FROM directory.member_current WHERE source_scope=$1 AND (phone IS NOT NULL OR sex IS NOT NULL)`,[scope])).rowCount,0);
+      assert.equal((await pool.query('SELECT 1 FROM directory.sync_run WHERE status=$1',['RUNNING'])).rowCount,0);
+      await assert.rejects(reporterDirectoryStatus(pool,scope,'00000000-0000-4000-8000-000000000111',{sql:'TRUE',values:[]}),/FORBIDDEN/);
+      const candidateSexDictionary={male:'M',female:'F'},codes=candidateSexCodes(candidateSexDictionary);
+      const enabled=createReporterDirectorySync(pool,{...settings,candidateSexDictionary},fetchImpl);
+      try{
+        tree=sample();
+        tree[0].users[0].sex='M';
+        tree[0].children[0].users.find(r=>r.user_id==='u00000').sex='F';
+        tree[0].users[1].sex='F';
+        tree[0].children[1].users[0].sex='unapproved';
+        tree[0].children[0].users[1].sex='F'; // previously disabled
+        const published=await enabled.runOnce();
+        const values=async()=>(await pool.query(`SELECT provider_user_id,sex,phone FROM directory.member_current
+          WHERE source_scope=$1 AND (sex IS NOT NULL OR phone IS NOT NULL)`,[scope])).rows;
+        assert.deepEqual(await values(),[{provider_user_id:'u00003',sex:codes.FEMALE,phone:null}]);
+        tree[0].users[1].sex='M';
+        assert.notEqual(await enabled.runOnce(),published);
+        assert.deepEqual(await values(),[{provider_user_id:'u00003',sex:codes.MALE,phone:null}]);
+        await service.runOnce();assert.deepEqual(await values(),[]);
+      }finally{await enabled.close();}
+    }finally{
+      await service.close();await second.close();
+      if(previous===undefined)delete process.env.THIRD_STAFF_INFO_SYNC_KEY;else process.env.THIRD_STAFF_INFO_SYNC_KEY=previous;
+    }
+  }});
+});
+
+test('MRD-05 Shanghai slots, bounded retries, missed rounds and interrupted Worker leases use one durable ledger',async()=>{
+  await withP2016IsolatedDatabase({databaseUrl,purpose:'mrdclock',run:async context=>{
+    await prepare(context);
+    const {pool}=context;
+    const settings={rootRef:'approved-root',departmentIds:['d00000'],corpId:'test',agentId:'123',validationProfile:'ISOLATED_TEST'};
+    const scope=reporterScope(settings,settings.corpId,settings.agentId,settings.validationProfile);
+    const previous=process.env.THIRD_STAFF_INFO_SYNC_KEY;
+    process.env.THIRD_STAFF_INFO_SYNC_KEY='synthetic-directory-only';
+    const anchor=Number(shanghaiLocalToEpochMs('2032-01-02 00:00:00'));
+    const at=async seconds=>{
+      // Change only this fixture's authoritative database clock, never the host clock.
+      const epoch=anchor+seconds*1000;
+      assert.ok(Number.isSafeInteger(epoch));
+      await pool.query(`CREATE OR REPLACE FUNCTION platform.physical_epoch_ms() RETURNS bigint
+        LANGUAGE sql VOLATILE AS 'SELECT ${epoch}::bigint'`);
+    };
+    const available=async()=> (await pool.query(`SELECT m.provider_user_id FROM directory.current_snapshot s
+      JOIN directory.member_current m USING(source_scope,snapshot_version)
+      WHERE source_scope=$1 AND account_status<>'INACTIVE' ORDER BY 1`,[scope])).rows;
+    const current=async()=> (await pool.query('SELECT snapshot_version FROM directory.current_snapshot WHERE source_scope=$1',[scope])).rows[0].snapshot_version;
+    let calls=0,failing=false,hold=null;
+    const fetchImpl=async(url,init)=>{
+      if(url.endsWith('/getToken'))return Response.json({result:'TRUE',data:{token:'synthetic'}});
+      assert.ok(url.endsWith('/getOrganizationTree'));calls++;
+      const data=syntheticDirectoryTree({departments:3,members:6,additionalMemberships:1});
+      data[0].name='合成版本'+calls;
+      if(hold){const wait=hold;hold=null;await wait(init.signal);}
+      return Response.json({result:failing?'FALSE':'TRUE',data});
+    };
+    const launch=()=>createReporterDirectorySync(pool,settings,fetchImpl);
+    const worker=launch(),peer=launch();
+    try{
+      await at(-60);worker.tick();const first=await worker.runOnce(true);
+      assert.ok(first);assert.equal(calls,1);
+      await pool.query("UPDATE directory.member_current SET account_status='INACTIVE' WHERE source_scope=$1 AND provider_user_id='u00001'",[scope]);
+      const revoked=await available();assert.equal(revoked.length,5);
+      failing=true;
+      for(const minute of [0,5,15,30]){
+        await at(minute*60-1);
+        assert.equal(await peer.runOnce(true),null);
+        const before=calls;
+        await at(minute*60);
+        await assert.rejects(worker.runOnce(true),/REPORTER_DIRECTORY_SYNC_FAILED/);
+        const restart=launch();
+        try{assert.equal(await restart.runOnce(true),null);}finally{await restart.close();}
+        assert.equal(calls,before+1);
+        assert.equal(await current(),first);assert.deepEqual(await available(),revoked);
+      }
+      const noon=43200;
+      await at(noon-60);assert.equal(await peer.runOnce(true),null);
+      await at(noon);await assert.rejects(peer.runOnce(true),/REPORTER_DIRECTORY_SYNC_FAILED/);
+      await at(noon+300);failing=false;
+      const success=await peer.runOnce(true);assert.notEqual(success,first);
+      await at(noon+1800);assert.equal(await worker.runOnce(true),null);
+      await at(-60);assert.equal(await worker.runOnce(true),null);
+      assert.equal(calls,7);
+      // Reboot after several missed slots. One late catch-up, no replay of stale retries.
+      failing=true;
+      for(const day of [3,4]){
+        await at(day*86400+3600);
+        await assert.rejects(peer.runOnce(true),/REPORTER_DIRECTORY_SYNC_FAILED/);
+        assert.equal(await worker.runOnce(true),null);
+        assert.equal(await current(),success);assert.deepEqual(await available(),revoked);
+      }
+      assert.equal(calls,9);
+      failing=false;
+      const start=5*86400;
+      await at(start);
+      const pending=Promise.withResolvers(),release=Promise.withResolvers();
+      hold=async()=>{pending.resolve();await release.promise;};
+      const slow=worker.runOnce(true);
+      try{
+        await pending.promise;
+        assert.equal(worker.runOnce(),slow);
+        await at(start+89);assert.equal(await peer.runOnce(true),null);
+        assert.equal(calls,10);
+        await at(start+90);assert.ok(await peer.runOnce(true));
+        assert.equal(calls,11);
+      }finally{release.resolve();}
+      await assert.rejects(slow,/REPORTER_DIRECTORY_SYNC_FAILED/);
+      const replacement=await current();
+      assert.notEqual(replacement,success);assert.deepEqual(await available(),revoked);
+      assert.equal((await pool.query("SELECT name FROM directory.department_current WHERE source_scope=$1 AND depth=0",[scope])).rows[0].name,'合成版本11');
+      await at(start+noon);
+      const started=Promise.withResolvers();
+      hold=signal=>new Promise((_,reject)=>{
+        signal.addEventListener('abort',()=>reject(Error('STOPPED')),{once:true});started.resolve();
+      });
+      const aborted=peer.runOnce(true);
+      await started.promise;await peer.close();assert.equal(await aborted,null);
+      peer.tick();assert.equal(await peer.runOnce(),null);assert.equal(calls,12);
+      assert.equal(await current(),replacement);
+      assert.ok(await worker.runOnce(true));assert.equal(calls,13);
+      const log=await pool.query("SELECT status,error_code FROM directory.sync_run WHERE source_scope=$1",[scope]);
+      assert.equal(log.rowCount,13);assert.ok(!log.rows.some(r=>r.status==='RUNNING'));
+      assert.equal(log.rows.filter(r=>r.error_code==='LEASE_EXPIRED').length,1);
+      assert.equal(log.rows.filter(r=>r.error_code==='STOPPED').length,1);
+    }finally{
+      await worker.close();await peer.close();
+      if(previous===undefined)delete process.env.THIRD_STAFF_INFO_SYNC_KEY;else process.env.THIRD_STAFF_INFO_SYNC_KEY=previous;
+    }
+  }});
+});
+
+test('MRD-06 one audited run covers retries, concurrent administrators and clock slots, but never revoked authority',async()=>{
+  await withP2016IsolatedDatabase({databaseUrl,purpose:'mrdsync',run:async context=>{
+    await prepare(context);
+    const {pool,databaseUrl:isolated}=context;
+    const migration={databaseUrl:isolated,expectedDatabase:new URL(isolated).pathname.slice(1)};
+    await assert.rejects(migrateReporterSync({...migration,expectedDatabase:'not_the_fixture'}),/WRONG_DATABASE/);
+    assert.equal((await migrateReporterSync(migration)).status,'PENDING');
+    await assert.rejects(requireReporterSyncSchema(pool),/SCHEMA_DRIFT/);
+    assert.deepEqual((await Promise.all([1,2].map(()=>migrateReporterSync({...migration,mode:'apply'})))).map(x=>x.status).sort(),
+      ['APPLIED','NOOP_ALREADY_APPLIED']);
+    assert.equal((await migrateReporterSync(migration)).status,'NOOP_ALREADY_APPLIED');
+    await validateThirdPartyStaffDirectoryCatalog(pool);
+    const anchor=Number(shanghaiLocalToEpochMs('2032-01-02 00:00:00'));
+    const at=async minutes=>{
+      const epoch=anchor+minutes*60000;
+      assert.ok(Number.isSafeInteger(epoch));
+      await pool.query(`CREATE OR REPLACE FUNCTION platform.physical_epoch_ms() RETURNS bigint
+        LANGUAGE sql VOLATILE AS 'SELECT ${epoch}::bigint'`);
+    };
+    const settings={manualSyncEnabled:true,rootRef:'approved-root',departmentIds:['d00000'],corpId:'test',agentId:'123',validationProfile:'ISOLATED_TEST'};
+    const scope=reporterScope(settings,settings.corpId,settings.agentId,settings.validationProfile);
+    const admin=createReporterSyncAdmin(pool,scope);
+    const fixtureAdmin=async name=>{
+      const id=randomUUID(),session=randomUUID(),csrf=randomUUID(),created=anchor+9*3600000,expires=created+86400000;
+      await pool.query('INSERT INTO pilot_ticket.pilot_principal(id,wecom_user_id,display_name) VALUES($1,$2,$3)',[id,'external-'+id,name]);
+      const grant=()=>pool.query("INSERT INTO pilot_ticket.pilot_principal_role VALUES($1,'ADMIN')",[id]);
+      const revoke=()=>pool.query('DELETE FROM pilot_ticket.pilot_principal_role WHERE principal_id=$1',[id]);
+      await grant();
+      await pool.query(`INSERT INTO pilot_ticket.workbench_auth_session(session_id,session_token_hash,csrf_token_hash,principal_id,identity_hash,
+        created_at,created_epoch_ms,last_seen_at,last_seen_epoch_ms,expires_at,expires_epoch_ms)
+        VALUES($1,$2,$3,$4,$2,platform.local_from_epoch_ms($5),$5,platform.local_from_epoch_ms($5),$5,platform.local_from_epoch_ms($6),$6)`,
+        [session,createHash('sha256').update(session).digest('hex'),createHash('sha256').update(csrf).digest('hex'),id,created,expires]);
+      const auth={session_id:session,principal_id:id,csrf_token:csrf,expires_epoch_ms:String(expires)};
+      // Exercise the real HTTP guard separately. Here the fixture controls only
+      // the initial proof so that queue and publication checks must stand alone.
+      const guard=()=>({sql:'TRUE',values:[]});
+      const request=(command=randomUUID(),source=admin)=>source.request(auth,id,guard,86400000,{client_command_id:command});
+      const read=(params={},proof=guard)=>admin.read(auth,id,proof,new URLSearchParams(params));
+      return {id,session,grant,revoke,read,request};
+    };
+    const previous=process.env.THIRD_STAFF_INFO_SYNC_KEY;
+    process.env.THIRD_STAFF_INFO_SYNC_KEY='synthetic-directory-only';
+    const tree=syntheticDirectoryTree({departments:3,members:6,additionalMemberships:1});
+    let calls=0,hold=null,fail=false;
+    const fetchImpl=async url=>{
+      const token=url.endsWith('/getToken');
+      if(!token)calls++;
+      if(hold?.token===token){const gate=hold;hold=null;gate.started.resolve();await gate.release.promise;}
+      if(token)return Response.json({result:'TRUE',data:{token:'synthetic'}});
+      if(fail)throw Error('synthetic-secret-in-error');
+      return Response.json({result:'TRUE',data:tree});
+    };
+    const worker=createReporterDirectorySync(pool,settings,fetchImpl),peer=createReporterDirectorySync(pool,settings,fetchImpl);
+    const waitForProvider=async (instance,token,action,denied=false)=>{
+      const gate={token,started:Promise.withResolvers(),release:Promise.withResolvers()};hold=gate;
+      const result=instance.runOnce(true);
+      try{
+        await Promise.race([gate.started.promise,result.then(()=>assert.fail('missing provider call'))]);
+        await action();
+      }finally{gate.release.resolve();}
+      if(denied)await assert.rejects(result,/REPORTER_DIRECTORY_SYNC_FAILED/);
+      else assert.ok(await result);
+    };
+    try{
+      await at(0);assert.ok(await worker.runOnce(true));assert.equal(calls,1);
+      await at(9*60+15);
+      const a=await fixtureAdmin('合成管理员甲'),b=await fixtureAdmin('account-13800000000');
+      const initial=await a.read();
+      assert.equal(initial.next_scheduled_at,'2032-01-02 12:00:00');
+      assert.equal(initial.history[0].added,6);assert.equal(initial.history[0].trigger,'SCHEDULED');
+      const legacy=(await pool.query(`INSERT INTO directory.sync_run
+        (source_scope,root_ref_hash,status,snapshot_version,member_count,department_count,membership_count,started_at,completed_at)
+        SELECT source_scope,root_ref_hash,status,snapshot_version,member_count,department_count,membership_count,
+          started_at-interval '1 day',completed_at-interval '1 day'
+        FROM directory.sync_run WHERE run_id=$1 RETURNING run_id`,[initial.history[0].run_id])).rows[0];
+      const prior=(await a.read(legacy)).tracked;
+      assert.deepEqual([prior.trigger,prior.status,prior.added,prior.changed,prior.removed],['SCHEDULED','SUCCEEDED',null,null,null]);
+      const command=randomUUID(),other=randomUUID(),receipt=await a.request(command);
+      assert.equal(receipt.status,'QUEUED');
+      const repeated=await Promise.all([a.request(command),a.request(randomUUID()),b.request(other),b.request(other)]);
+      assert.ok(repeated.every(r=>r.run_id===receipt.run_id));
+      assert.equal((await pool.query('SELECT 1 FROM reporter_sync.request')).rowCount,3);
+      assert.equal((await a.read({client_command_id:other})).tracked,null);
+      assert.equal((await b.read({client_command_id:other})).tracked.run_id,receipt.run_id);
+      const outside=createReporterSyncAdmin(pool,reporterScope(settings,settings.corpId,'456',settings.validationProfile));
+      await assert.rejects(a.request(command,outside),/VERSION_CONFLICT/);
+      tree[0].users[1].nickname='变更姓名';
+      tree[0].children[0].users.pop(); // same person loses a second membership
+      tree[0].children[1].users.pop();
+      tree[0].children[1].users.push({user_id:'u00099',tuishiben_id:'e00099',nickname:'新增人员'});
+      await waitForProvider(worker,false,async()=>{
+        assert.equal((await a.read({run_id:receipt.run_id})).tracked.status,'RUNNING');
+        assert.equal((await b.request()).run_id,receipt.run_id);
+        assert.equal(await peer.runOnce(true),null);
+      });
+      assert.equal(calls,2);
+      const checked=await a.read({client_command_id:command});
+      assert.deepEqual([checked.members,checked.departments,checked.tracked.added,checked.tracked.changed,checked.tracked.removed],[6,3,1,2,1]);
+      assert.equal(checked.next_scheduled_at,'2032-01-02 12:00:00');
+      assert.equal(checked.last_success_at,'2032-01-02 09:15:00');
+      assert.equal(checked.tracked.trigger,'MANUAL');
+      assert.deepEqual(await a.request(command),{run_id:receipt.run_id,status:'SUCCEEDED'});
+      assert.equal(await worker.runOnce(true),null);
+      await at(12*60);
+      const collision=randomUUID();
+      await waitForProvider(worker,false,async()=>{
+        // Reproduce the locks taken while changing a large snapshot and its
+        // phonetic keys. A retry must attach before that transaction finishes.
+        const writer=await pool.connect();
+        try{
+          await writer.query('BEGIN');
+          await writer.query('SELECT pg_advisory_xact_lock(hashtext($1))',['THIRD_STAFF_DIRECTORY_SYNC:'+scope]);
+          const publishing=await writer.query(`UPDATE reporter_sync.operation o SET added=0,changed=0,removed=0
+            FROM directory.sync_run r WHERE r.source_scope=$1 AND r.status='RUNNING' AND o.run_id=r.run_id
+            RETURNING o.run_id`,[scope]);
+          assert.equal(publishing.rowCount,1);
+          const [scheduled,retry,otherAdmin]=await Promise.all([b.request(collision),b.request(collision),a.request()]);
+          assert.deepEqual(scheduled,{status:'RUNNING',run_id:publishing.rows[0].run_id});
+          assert.deepEqual(retry,scheduled);assert.deepEqual(otherAdmin,scheduled);
+          assert.equal((await a.read({run_id:scheduled.run_id})).tracked.trigger,'SCHEDULED');
+          assert.equal((await pool.query('SELECT 1 FROM reporter_sync.request WHERE run_id=$1',[scheduled.run_id])).rowCount,2);
+        }finally{await writer.query('ROLLBACK');writer.release();}
+      });
+      assert.equal((await b.request(collision)).status,'SUCCEEDED');assert.equal(calls,3);
+      assert.equal(await worker.runOnce(true),null);
+      await at(23*60+55);
+      const late=await b.request();assert.ok(await worker.runOnce(true));assert.equal(calls,4);
+      const night=await b.read({run_id:late.run_id});
+      assert.equal(night.next_scheduled_at,'2032-01-03 00:00:00');assert.equal(night.tracked.operator,'管理员');
+      assert.deepEqual([night.tracked.added,night.tracked.changed,night.tracked.removed],[0,0,0]);
+      await at(1440);assert.ok(await worker.runOnce(true));assert.equal(calls,5);
+      assert.equal((await a.read()).history[0].trigger,'SCHEDULED');
+      await at(1441);
+      const revoked=await a.request();await a.revoke();await a.grant();
+      assert.equal(await worker.runOnce(true),null);assert.equal(calls,5);
+      const denied=(await b.read({run_id:revoked.run_id})).tracked;
+      assert.equal(denied.error_code,'ACCESS_REVOKED');assert.equal(denied.started_at,null);
+      assert.equal(denied.operator,'合成管理员甲');
+      const tokenWait=await a.request();
+      await waitForProvider(peer,true,a.revoke,true);
+      assert.equal(calls,5);assert.equal((await b.read({run_id:tokenWait.run_id})).tracked.error_code,'ACCESS_REVOKED');
+      await a.grant();
+      const inFlight=await a.request();
+      tree[0].users[1].nickname='不应写入';
+      await waitForProvider(worker,false,async()=>{await a.revoke();assert.equal((await b.request()).run_id,inFlight.run_id);},true);
+      assert.equal(calls,6);
+      assert.equal((await b.read({run_id:inFlight.run_id})).tracked.error_code,'ACCESS_REVOKED');
+      assert.equal((await pool.query("SELECT 1 FROM directory.member_current WHERE nickname='不应写入'")).rowCount,0);
+      await assert.rejects(a.request(command),/FORBIDDEN/);await assert.rejects(a.read(),/FORBIDDEN/);
+      await a.grant();
+      const loggedOut=await a.request();
+      await pool.query("UPDATE pilot_ticket.workbench_auth_session SET state='EXPIRED' WHERE session_id=$1",[a.session]);
+      assert.equal(await worker.runOnce(true),null);assert.equal(calls,6);
+      assert.equal((await b.read({run_id:loggedOut.run_id})).tracked.error_code,'ACCESS_REVOKED');
+      fail=true;const failed=await b.request();
+      await assert.rejects(worker.runOnce(true),/REPORTER_DIRECTORY_SYNC_FAILED/);
+      const history=await b.read({run_id:failed.run_id});
+      assert.equal(history.last_success_at,'2032-01-03 00:00:00');
+      assert.equal(history.tracked.error_code,'REPORTER_SYNC_FAILED');assert.equal(history.tracked.added,null);
+      assert.doesNotMatch(JSON.stringify(history),/13800000000|synthetic-secret|external-|变更姓名|不应写入|e00099|source_scope|session_id/u);
+      fail=false;
+      await at(1442);await b.request();assert.ok(await worker.runOnce(true));
+      assert.equal((await b.read()).history.length,10);
+      assert.equal((await b.read({run_id:receipt.run_id})).tracked.status,'SUCCEEDED');
+      const expired=await b.request(),count=calls;
+      const fresh=createReporterDirectorySync(pool,settings,fetchImpl);
+      try{await waitForProvider(fresh,true,()=>at(1444),true);}finally{await fresh.close();}
+      assert.equal(calls,count);assert.equal((await b.read({run_id:expired.run_id})).tracked.error_code,'LEASE_EXPIRED');
+      // Force a stale snapshot inside the history statement, then separately
+      // block an idempotent retry on the real publisher's scope lock.
+      const blocked=await pool.connect();
+      try{
+        for(const kind of ['read','replay']){
+          await blocked.query('BEGIN');
+          if(kind==='read')await blocked.query('SELECT pg_advisory_xact_lock(98761,324)');
+          else await blocked.query('SELECT pg_advisory_xact_lock(hashtext($1))',['THIRD_STAFF_DIRECTORY_SYNC:'+scope]);
+          const request=kind==='read'
+            ?b.read({},(_auth,_id,start)=>({sql:start===5?'EXISTS(SELECT 1 FROM pg_advisory_xact_lock(98761,324))':'TRUE',values:[]}))
+            :b.request(other);
+          const result=assert.rejects(request,/FORBIDDEN/);
+          for(let i=0;;i++){
+            if((await pool.query("SELECT 1 FROM pg_locks WHERE database=(SELECT oid FROM pg_database WHERE datname=current_database()) AND locktype='advisory' AND NOT granted")).rowCount)break;
+            assert.ok(i<200,'admin command must reach the lock');await new Promise(resolve=>setTimeout(resolve,10));
+          }
+          await b.revoke();await blocked.query('COMMIT');await result;
+          await b.grant();
+        }
+      }finally{await blocked.query('ROLLBACK');blocked.release();}
+      assert.equal((await pool.query("SELECT 1 FROM directory.sync_run WHERE status='RUNNING'")).rowCount,0);
+      await pool.query('DROP INDEX reporter_sync.one_queued_per_scope');
+      await assert.rejects(migrateReporterSync(migration),/SCHEMA_DRIFT/);
+    }finally{
+      await worker.close();await peer.close();
+      if(previous===undefined)delete process.env.THIRD_STAFF_INFO_SYNC_KEY;else process.env.THIRD_STAFF_INFO_SYNC_KEY=previous;
+    }
+  }});
+});
 
 async function prepare({ pool, databaseUrl: isolated }) {
   await applyThrough030({ pool, databaseUrl: isolated });

@@ -1,3 +1,4 @@
+import {ReporterGender} from '../../../features/reporters/ReporterGender';
 import {RestoreClosedItem,useClosureHighlight} from '../../../features/ticket-waiting/ClosureActions';
 import {createContext,memo,useCallback,useContext,useLayoutEffect,useRef,useState} from 'react';
 import type {ReactElement,ReactNode,RefAttributes} from 'react';
@@ -106,7 +107,7 @@ const WorkRow=memo(function WorkRow({principalId,item,hidden,selected,renderLink
     </td>
     <td className="ds-list-status"><ListStatus item={item}/></td>
     <td><ListTime item={item}/></td>
-    <td><span className="ds-list-reporter" data-tip={sourceTitle}>{name||location?<>{item.source==='WECOM_DIRECT'?<User className="ds-list-source-icon" aria-hidden="true"/>:<SourceLabel source={item.source} label={item.source_label}/>}<span className="ds-list-person-location">{name}{name&&location?<span className="ds-list-separator"> · </span>:null}{location}</span></>:<span className="ds-list-missing">—</span>}</span></td>
+    <td><span className="ds-list-reporter" data-tip={sourceTitle}>{name||location?<>{item.source==='WECOM_DIRECT'?<User className="ds-list-source-icon" aria-hidden="true"/>:<SourceLabel source={item.source} label={item.source_label}/>}{name&&item.reporter_sex?<ReporterGender item={item} principalId={principalId}/>:null}<span className="ds-list-person-location">{name}{name&&location?<span className="ds-list-separator"> · </span>:null}{location}</span></>:<span className="ds-list-missing">—</span>}</span></td>
     <td className="ds-list-owner-cell">{dismissed&&item.closure?.source==='SYSTEM'?<span className="ds-list-owner is-system"><Bot aria-hidden="true"/>系统判定</span>:owner?<PersonHoverTrigger name={owner}>{renderOwnerLink?renderOwnerLink(item,owner,<><Avatar name={owner} size={20} aria-hidden="true"/><span className="ds-list-owner-name">{ownerName}</span></>):<span className="ds-list-owner" data-tip={owner}><Avatar name={owner} size={20} aria-hidden="true"/><span className="ds-list-owner-name">{ownerName}</span></span>}</PersonHoverTrigger>:<span className="ds-list-owner is-unassigned"><Avatar name={null} size={20} className="ds-list-unassigned" aria-hidden="true"/><span>未领取</span></span>}{dismissed?<RestoreClosedItem item={item}/>:null}<Kbd keys={shortcutKeys('claim')} className="ds-list-claim-key"/></td>
     <td><ActivityTime value={item.updated_at} relativeTime={relativeTime}/></td>
   </tr>;

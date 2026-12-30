@@ -3,7 +3,7 @@ import type { PostgresTransaction } from './platform/postgres-pool.mjs';
 import type { TicketStatus } from './p1-005-pilot-ticket-core.mjs';
 import type { ReporterAccess, ReporterScope } from './p2-016-reporter-access.mjs';
 import type {BotReporterFeedbackContext} from '../../../contracts/bot_reporter_feedback_contracts.js';
-export type ReporterReadScope = Pick<ReporterScope, 'ticket_id' | 'session_id' | 'public_ref'> & {original_source?:'VERIFIED_MANUAL_REPORT'};
+export type ReporterReadScope = Pick<ReporterScope, 'ticket_id' | 'session_id' | 'public_ref'> & {original_source?:'VERIFIED_MANUAL_REPORT';manual_source?:'PHONE'|'ON_SITE'};
 type ReadScope = ReporterReadScope;
 interface ReadInput { sessionToken: unknown; publicRef?: unknown }
 type Reader<T> = (transaction: PostgresTransaction, scope: ReadScope) => Promise<T>;
@@ -51,6 +51,7 @@ export function createP2016ReporterTimeline({pool,access,enabled=false,incidentA
       return publicP2016({public_ref:publicRef,status:t.status,closure_text:closureText,ticket_no:t.ticket_no,suffix:t.ticket_no.slice(-4),
         title:t.request_type==='SERVICE_REQUEST'?'信息服务申请':'信息系统故障报修',external_status:t.status==='DISMISSED'?'已关闭':t.status==='COMPLETED'||t.status==='RESOLVED'?'已完成':EXTERNAL_TICKET_STATUS[t.status],
         created_at:localP2016(t.created_at),updated_at:localP2016(t.updated_at),version:t.version,
+        ...(s.manual_source?{manual_source:s.manual_source}:{}),
         guidance:s.original_source==='VERIFIED_MANUAL_REPORT'?'如未解决，请联系工作人员补充情况。':'如未解决，请在企业微信机器人单聊中回复。',
         ...(feedbackContext&&s.original_source!=='VERIFIED_MANUAL_REPORT'?{feedback_context:await feedbackContext(tx,{sessionToken,publicRef})}:{}),
         ...(incidentAdapter?{incident_milestones:await incidentAdapter.milestones({ticketId:s.ticket_id,transaction:tx,memberRead:s.session_id===null})}:{})});

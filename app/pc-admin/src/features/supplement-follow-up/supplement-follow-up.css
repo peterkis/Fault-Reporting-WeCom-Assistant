@@ -10,3 +10,4 @@
 .supplement-source{margin:var(--space-2) 0 var(--space-3);padding:var(--space-2) var(--space-3);border-inline-start:2px solid var(--border-hair);overflow-wrap:anywhere}
 .supplement-source time{display:block;color:var(--text-secondary);font-size:var(--fs-xs);margin-bottom:var(--space-1)}
 .supplement-source div{white-space:pre-wrap;line-height:1.6}
+.supplement-download{display:inline-block;margin-inline-end:var(--space-3);padding-block:var(--space-2);text-underline-offset:3px}

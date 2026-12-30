@@ -19,7 +19,7 @@ export function createWorkbenchSearchHttp(search:WorkbenchSearchPort,enabled=fal
   }else{
    try{decodeURIComponent(url.search.replace(/\+/gu,' '));input=parseSearchRequest(url.searchParams);}catch(error){failP2016(isNonProxyInstance(error,SearchInputError)?error.code:'INPUT_INVALID');}
   }
-  try{json(response,200,await search.search({authContext,request:input}));}
+  try{json(response,200,await search.search({authContext,request:input,...(request.headers['x-workbench-reporter-sex']==='true'?{includeReporterSex:true}:{})}));}
   catch(error){if(isNonProxyInstance(error,WorkbenchError)&&error.status===429){response.setHeader('Retry-After','60');json(response,429,{error:{code:error.code,retryable:true}});return true;}throw error;}
   return true;
  };
