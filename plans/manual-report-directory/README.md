@@ -1,6 +1,8 @@
 # 医小修新报修 · 规格与实施计划
 
-**八轮产品决定已确认。** 本地基线为 78bb0269，记录于 2026-12-29。已发布[规格 #318](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/issues/318)，六个工作包的 [39 张实施票](tickets/README.md) 均为其直接子 Issue。发布时已逐票核对 154 条验收条件和 62 条 GitHub 原生阻塞关系。任务状态、领取和依赖以 GitHub 为准。正式实施、现场读写、真实外发和 Gate 均未启动。
+**八轮产品决定已确认。** 本地基线为 78bb0269，记录于 2026-12-29。已发布[规格 #318](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/issues/318)，六个工作包的 [39 张实施票](tickets/README.md) 均为其直接子 Issue。发布时已逐票核对 154 条验收条件和 62 条 GitHub 原生阻塞关系。任务状态、领取和依赖以 GitHub 为准。当时尚未开始实施。
+
+**2026-12-30 交付更新。** [PR #358](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/pull/358) 已合入主线 `0ea11aa8`，总需求与 39 张实施票均已关闭。查阅[合并复盘及运行边界](../../docs/retrospectives/2026-12-30.md)、[本地试点记录](../../docs/research/manual-report-directory-pilot.md)和[现行接口](../../docs/api/README.md)。
 
 ## 从这里阅读
 
@@ -35,4 +37,4 @@
 
 项目保持一个统一工单核心，沿用[人工首版范围](../mvp-release-simplification/README.md)、[当前架构基线](../../docs/architecture_baseline_status.md)和[现行 HTTP 目录](../../docs/api/README.md)。文档中的新增路由、字段名、数据库对象、组件样式及性能建议用于指导实现。没有在已确认产品决定中固定的具体实现细节，须经真实集成测试验证。相同功能的现行实现与目标不同处已在架构方案列出。
 
-本轮不修改正式业务、安装包、持久开关、SQL、测试路由或现场数据。新增的本机模拟与讨论结果不替代 PC、H5、原生桌面和真实收件验收。
+2026-12-29 的规格落档未改动正式业务、安装包、持久开关、SQL、测试路由或现场数据。新增的本机模拟与讨论结果不替代 PC、H5、原生桌面和真实收件验收。

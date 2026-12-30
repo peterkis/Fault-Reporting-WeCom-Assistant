@@ -4,7 +4,7 @@
 
 ## 当前入口
 
-[新报修领域模型与边界用例](../../plans/manual-report-directory/domain.md)记录核实代录、回拨号码和待核对操作的前向设计。现行实现与目标差异见[决策 0071](../../adr/0071_manual_report_directory_and_recovery.md)。
+[新报修领域模型与边界用例](../../plans/manual-report-directory/domain.md)区分代录人、原报修人和处理人。核对科室及号码变更、附件重传与待核对操作时，参阅[决策 0071](../../adr/0071_manual_report_directory_and_recovery.md)、[本人补充](../api/member/manual-supplements.md)和[合并复盘](../retrospectives/2026-12-30.md)。
 
 | 业务问题 | 先区分 | 决策与现行合同 |
 | --- | --- | --- |

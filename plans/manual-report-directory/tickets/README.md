@@ -1,5 +1,7 @@
 # 实施任务与直接阻塞关系
 
+2026-12-30 已核对父票和全部子票均已关闭。见[合并与验证结果](../../../docs/retrospectives/2026-12-30.md)。下方保留发布时的依赖关系。
+
 2026-12-29 发布快照。六个工作包的 39 张实施票均已关联到[父规格 #318](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/issues/318)。GitHub 上的 62 条直接阻塞关系及其反向关系已逐票核对。点击 GitHub 票号查看当前状态，点击 MRD 标题查看本地任务与验收条件，共 154 项。
 
 [返回交付目录](../README.md) · [决定对照](../decisions.md) · [验收规则](../acceptance.md)
