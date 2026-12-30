@@ -10,6 +10,7 @@ import {withT43Fixture} from './helpers/t43-full-service-fixture.mjs';
 import {get} from './helpers/t43-service-actions.mjs';
 import {chooseReporter} from './helpers/t43-manual-directory.mjs';
 import {entryKey,entryConfig} from './helpers/p2-g2-yixiaoxiu-fixture.mjs';
+import {exerciseManualUpgrade} from './helpers/manual-directory-upgrade.mjs';
 import {checkDirectoryAdmission,withDirectoryAdmissionFixture} from './helpers/manual-directory-admission.mjs';
 import {hashP2016,P2016_ERROR_CODES,transactionP2016} from '../app/server/src/p2-016-domain-contracts.mjs';
 import {WORKBENCH_ERROR_CODES,WorkbenchError} from '../app/server/src/p2-006-workbench-query.mjs';
@@ -19,7 +20,7 @@ import {formatEpochMsToShanghaiLocal} from '../app/server/src/platform/time-cont
 import {PostgresBoundaryError} from '../app/server/src/platform/postgres-pool.mjs';
 import type {PostgresPool} from '../app/server/src/platform/postgres-pool.mjs';
 import type {ManualReporterDirectoryOptions,ManualReporterVerificationInput,VerifiedManualReportCommand} from '../contracts/workbench_reporter_candidates_contracts.js';
-interface Fixture {origin:string;cookies:string[];principals:{id:string}[];pool:PostgresPool}
+interface Fixture {origin:string;databaseUrl:string;cookies:string[];principals:{id:string}[];pool:PostgresPool}
 function object(value:unknown):Record<string,unknown>{assert.ok(value!==null&&typeof value==='object'&&!Array.isArray(value));return value as Record<string,unknown>;}
 function string(value:unknown):string{assert.equal(typeof value,'string');if(typeof value!=='string')throw Error('EXPECTED_STRING');return value;}
 const diagnosticErrorCodes:readonly string[]=Object.freeze([...P2016_ERROR_CODES,...Object.values(WORKBENCH_ERROR_CODES)]);
@@ -132,7 +133,7 @@ test('a real verified selection is rechecked by server authority and produces on
       },
     },
   };
-  await withWeb01Fixture(async({origin,cookies,principals,pool}:Fixture)=>{
+  await withWeb01Fixture(async({origin,cookies,principals,pool,databaseUrl}:Fixture)=>{
     // Fixture-only forward migration after the shared fixture's original 045.
     // Read the compiled resource and retain existing migration ledger conventions.
     const migrationId='051_workbench_verified_manual_report_candidate_ref_check';
@@ -252,9 +253,8 @@ test('a real verified selection is rechecked by server authority and produces on
     assert.equal(acknowledgement.status,200);
     assert.deepEqual(await acknowledgement.json(),{client_command_id:command.client_command_id,state:'COMMITTED',result:{...result,replayed:true}});
     assert.equal(verifyCalls,1);
-    // This slice proves public admission and stable minimal receipt only. Criterion 3's
-    // actual immutable name/departments/proof projection, negative binding/authorization,
-    // physical Outbox/Delivery conservation and rollback are later explicit slices.
+    await exerciseManualUpgrade({databaseUrl,pool,origin,cookie,csrf,other:string(cookies[1]),commandId:command.client_command_id,result});
+    assert.equal(verifyCalls,1,'MRD-39 old receipts and hand entry do not require a fresh directory lookup');
   },{workbenchManualReportsEnabled:true,workbenchReporterCandidatesEnabled:true,manualReporterDirectory:directory,workbenchDraftRecoveryEnabled:true});
 });
 
