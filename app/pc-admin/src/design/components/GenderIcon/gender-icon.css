@@ -6,3 +6,6 @@
   color:var(--tone-brand-fg);
 }
 .ds-gender-icon[data-gender=FEMALE] {color:var(--tone-review-fg);}
+.ds-reporter-gender {display:inline-flex;align-items:center;gap:var(--space-1);vertical-align:middle;flex:none;}
+.ds-reporter-gender small {font-size:var(--fs-xs);color:var(--text-secondary);}
+.manual-review .ds-reporter-gender {margin-inline-start:var(--space-1);}

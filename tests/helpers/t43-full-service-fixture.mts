@@ -91,8 +91,8 @@ export interface T43Fixture {
 }
 
 /** One original FULL_SERVICE_LOOP business App and supplied pool. Only external identity/directory are synthetic. */
-export async function withT43Fixture(run:(f:T43Fixture)=>Promise<void>,{syntheticDelivery=false,reporterDirectory=false,manualMemberH5=false,appOnly=false,
-  directorySize}:{syntheticDelivery?:boolean;reporterDirectory?:boolean;manualMemberH5?:boolean;appOnly?:boolean;directorySize?:3000|4000|4273}={}):Promise<void>{
+export async function withT43Fixture(run:(f:T43Fixture)=>Promise<void>,{syntheticDelivery=false,reporterDirectory=false,manualMemberH5=false,appOnly=false,reporterProfiles=false,
+  directorySize}:{syntheticDelivery?:boolean;reporterProfiles?:boolean;reporterDirectory?:boolean;manualMemberH5?:boolean;appOnly?:boolean;directorySize?:3000|4000|4273}={}):Promise<void>{
  if(directorySize!==undefined)assert.ok(reporterDirectory&&!syntheticDelivery&&[3000,4000,4273].includes(directorySize));
  let outer:unknown;
  try{await withP2016IsolatedDatabase({databaseUrl:process.env.PILOT_DATABASE_URL,purpose:'t43full',max:4,run:async({pool,databaseUrl}:{pool:PostgresPool;databaseUrl:string})=>{
@@ -134,6 +134,7 @@ export async function withT43Fixture(run:(f:T43Fixture)=>Promise<void>,{syntheti
      flags:{TICKET_LIFECYCLE_WORKBENCH_ENABLED:true,REPORTER_TIMELINE_ENABLED:true,WECOM_TEMPLATE_CARD_ENABLED:true},
      yxxSelfService:{featureFlags:{YIXIAOXIU_SELF_SERVICE_ENABLED:true,YIXIAOXIU_MY_REPORTS_ENABLED:true},reporterFeedbackEnabled:true,reporterFeedbackDraftRecoveryEnabled:true},
      gatewayEnabled:false,senderEnabled:false,externalSendEnabled:syntheticDelivery,incidentFlags:{INCIDENT_CORRELATION_ENABLED:true,INCIDENT_PUBLIC_NOTICE_ENABLED:true,INCIDENT_PRIVATE_NOTICE_ENABLED:true},incidentTestLabel:true,incidentBackgroundMaintenance:false,incidentCandidateWorkspaceEnabled:true,incidentInternalNotesEnabled:true,incidentPublicProgressEnabled:true,incidentOwnerTransferEnabled:true,incidentDeliveryControlEnabled:true,incidentDeliveryControlPermissions:permissions,
+     workbenchReporterProfilesEnabled:reporterProfiles,
      workbenchManualReportsEnabled:true,workbenchReporterCandidatesEnabled:true,manualReporterDirectory:offlineDirectory,...(roster?{reporterSuggestions:roster.options}:{}),workbenchManualReviewEnabled:true,workbenchReviewResolveAndStartEnabled:true,workbenchConversationsEnabled:true,workbenchInternalNotesEnabled:true,workbenchDraftRecoveryEnabled:true,
      ticketSelfHandlingEnabled:true,ticketConversationSelfHandlingEnabled:true,ticketStaffCompletionEnabled:true,ticketTakeoverEnabled:true,ticketTakeoverCompletionEnabled:true,ticketAssignmentEnabled:true,ticketWaitingActionsEnabled:true,ticketUnassignEnabled:true,ticketReturnToDispatchEnabled:true,ticketReopenRoundsEnabled:true,botReporterFeedbackEnabled:true,botReporterFeedbackDraftRecoveryEnabled:true,ticketRoundNotificationsEnabled:true,
      workbenchFollowEnabled:true,workbenchPersonalReadEnabled:true,workbenchFollowUpSchedulesEnabled:true,workbenchRealtimeEnabled:true,workbenchActivityEnabled:true,workbenchRemindersEnabled:true,workbenchSearchEnabled:true,workbenchBoardActionsEnabled:true,workbenchAssignmentHistoryEnabled:true,notificationExceptionsEnabled:true,sourceGroupDirectoryEnabled:true});

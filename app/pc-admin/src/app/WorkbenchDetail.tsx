@@ -1,3 +1,4 @@
+import {ReporterGender} from '../features/reporters/ReporterGender';
 import {useItemUndoRecovery} from '../features/optimistic/command-recovery';
 import {CloseItemButton,RestoreClosedItem} from '../features/ticket-waiting/ClosureActions';
 import {ClosureHistory} from '../features/ticket-waiting/ClosureHistory';
@@ -84,7 +85,7 @@ function DetailProperties({detail,principal}:{detail:WorkbenchDetail;principal:P
   // other contact. Review/intake items do not perform this lookup at all.
   const missing=[!name?'报修人姓名':null,!department?'报修部门':null,!item.location?'位置':null].filter(Boolean);
   return <PropertyList aria-label="事项信息" header={<span className="sr-only"><Status item={item}/></span>}>
-    <div className="property-field" hidden={!name}><dt><UserRound size={17}/>报修人</dt><dd data-tip={profileTitle}><Owner name={name??null}/></dd></div>
+    <div className="property-field" hidden={!name}><dt><UserRound size={17}/>报修人</dt><dd data-tip={profileTitle} className="ds-reporter-name"><Owner name={name??null}/>{item.reporter_sex&&name?<ReporterGender item={item} principalId={principal.principal_id} showSource/>:null}</dd></div>
     <div className="property-field" hidden={!department}><dt><Building2 size={17}/>报修部门</dt><dd data-tip={profileTitle}>{department}{profile.data?.current?<small>（当前资料）</small>:null}</dd></div>
     <div className="property-field"><dt><Headset size={17}/>处理人</dt><dd>{detail.responsibility.ticket_assignee_name?<PersonHoverCard name={detail.responsibility.ticket_assignee_name}><Owner name={detail.responsibility.ticket_assignee_name}/></PersonHoverCard>:<Owner name={null}/>}</dd></div>
     <div className="property-field"><dt><Radio size={17}/>来源</dt><dd><span className="detail-source-tag">{item.source_label}</span></dd></div>
@@ -107,7 +108,7 @@ function detailOptions(principalId:string,kind:string,id:string){
     queryKey:['detail',principalId,kind,id] as const,
     initialPageParam:null as string|null,
     queryFn:async({pageParam,signal})=>{
-      const page=await api.detail(kind,id,pageParam,signal);
+      const page=await api.detail(kind,id,pageParam,signal,true);
       clearHoverItemDenied(principalId,page.item.kind,page.item.id,page.item.number);
       return page;
     },

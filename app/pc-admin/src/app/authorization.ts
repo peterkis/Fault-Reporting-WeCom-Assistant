@@ -1,5 +1,5 @@
 import {isCancelledError,type QueryClient} from '@tanstack/react-query';
-import type {Principal} from '../api/client';
+import type {Principal,WorkbenchCard} from '../api/client';
 import type {ContactChatItem,ConversationChatEntry,ConversationInboxPage} from '../../../../contracts/workbench_conversation_inbox_contracts';
 import {ApiError,advanceWorkbenchAuthorizationEpoch} from '../api/client';
 import {useUiStore} from './ui-store';
@@ -53,7 +53,19 @@ export async function clearItemView(client:QueryClient,principal:unknown,kind:un
   clearItemCommandRecovery(principal,kind,id);
   clearItemOptimisticState(principal,kind,id);
   const matches=(key:readonly unknown[])=>key[1]===principal&&(((key[0]==='actor-avatar'||key[0]==='reporter-profile'||key[0]==='reporter-contact'||key[0]==='web-report'||key[0]==='reminder-locate'||key[0]==='detail'||key[0]==='attachments'||key[0]==='item-conversations'||key[0]==='personal-read-position'||key[0]==='personal-read-command')&&key[2]===kind&&key[3]===id)||(kind==='ticket'&&['ticket-assignment-history','ticket-round-notifications','ticket-command-context','ticket-related-conversations','ticket-unassign-targets','ticket-takeover-targets','ticket-takeover-completion-targets','ticket-takeover-completion-selection','ticket-return-to-dispatch-targets','ticket-follow-up-schedule','ticket-follow-up-ack','ticket-supplement-follow-up'].includes(String(key[0]))&&key[2]===id)||(key[0]==='manual-review'&&(key[2]===kind&&key[3]===id||kind==='review'&&key[4]===id))||(kind==='conversation'&&['conversation-view','conversation-eligible','conversation-chat','conversation-related'].includes(String(key[0]))&&key[2]===id));
-  await client.cancelQueries({predicate:query=>matches(query.queryKey)||(query.queryKey[0]==='ticket-hover-search'&&query.queryKey[1]===principal)},{revert:false});
+  const board=(key:readonly unknown[])=>key[0]==='board'&&key[1]===principal&&(kind==='ticket'||kind==='review');
+  // The board and its search results can outlive the detail that lost access.
+  // Cancel a pre-denial page before it can clear the item's denial on arrival.
+  await client.cancelQueries({predicate:query=>matches(query.queryKey)||board(query.queryKey)||(query.queryKey[0]==='ticket-hover-search'&&query.queryKey[1]===principal)},{revert:false});
+  for(const query of client.getQueryCache().findAll({predicate:query=>board(query.queryKey)})){
+    const data=query.state.data as {pages:{items:WorkbenchCard[]}[]}|undefined;
+    const affected=(item:WorkbenchCard)=>item.kind===kind&&item.id===id&&item.reporter_sex;
+    if(!data?.pages?.some(page=>page.items.some(affected)))continue;
+    query.setState({data:{...data,pages:data.pages.map(page=>({...page,items:page.items.map(item=>{
+      if(!affected(item))return item;
+      const copy={...item};delete copy.reporter_sex;return copy;
+    })}))}});
+  }
   client.removeQueries({queryKey:['ticket-hover-search',principal]});
   for(const query of client.getQueryCache().findAll({predicate:query=>matches(query.queryKey)})){
     if(query.queryKey[0]==='personal-read-command'){

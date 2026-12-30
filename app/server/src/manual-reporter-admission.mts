@@ -1,4 +1,5 @@
 import type {DirectoryManualReportCommand,ManualReporterAdmissionEnvelope,SavedReporterChoice} from '../../../contracts/workbench_reporter_candidates_contracts.js';
+import type {WorkbenchDetail} from '../../../contracts/web01_workbench_contracts.js';
 import type {ManualReviewContact} from '../../../contracts/p2_016_contracts.js';
 import type {PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {DirectorySelectionService,DirectoryObservation} from './manual-reporter-selection.mjs';
@@ -98,6 +99,27 @@ export async function readManualReviewContact(tx:PostgresTransaction,intakeId:st
       AND LEAST(i.retention_until_epoch_ms,j.retention_until_epoch_ms)>platform.physical_epoch_ms()`,[intakeId,journeyId])).rows[0];
   if(!row)failP2016('NOT_FOUND',404);
   return row;
+}
+
+/** Review cards have no ticket profile until conversion. Only the original,
+ * retained intake is eligible, and no callback fields leave this projection. */
+export async function readManualReviewSex(tx:PostgresTransaction,reviewIds:readonly string[]){
+  if(reviewIds.length>100)failP2016();
+  type Evidence=NonNullable<WorkbenchDetail['reporter_sex']>;
+  const byReview=new Map<string,Evidence>();
+  if(!reviewIds.length)return byReview;
+  // Legacy verified reports can exist before the optional 088 migration.
+  if(!(await tx.query("SELECT 1 WHERE to_regclass('workbench_reporter.manual_report_contact') IS NOT NULL")).rowCount)return byReview;
+  const rows=await tx.query<Evidence&{review_id:string}>(`SELECT r.id::text AS review_id,c.reporter_sex AS value,
+      'REPORT_SNAPSHOT' AS source,to_char(platform.local_from_epoch_ms(c.captured_epoch_ms),'YYYY-MM-DD HH24:MI:SS') AS captured_at
+    FROM intake.manual_review_item r JOIN intake.service_intake i ON i.id=r.service_intake_id
+    JOIN workbench_reporter.manual_report_contact c ON c.intake_id=i.id
+    JOIN intake.contact_journey j ON j.id=r.journey_id AND j.origin_intake_id=i.id AND j.reporter_identity_hash=c.owner_hash
+    WHERE r.id=ANY($1::uuid[]) AND r.status='PENDING' AND r.linked_ticket_id IS NULL AND j.linked_ticket_id IS NULL
+      AND c.reporter_sex IN ('MALE','FEMALE') AND ${originalManualContact}
+      AND LEAST(i.retention_until_epoch_ms,j.retention_until_epoch_ms)>platform.physical_epoch_ms()`,[reviewIds]);
+  for(const {review_id,...sex} of rows.rows)byReview.set(review_id,sex);
+  return byReview;
 }
 
 /** Only the exact ticket created from this original manual intake may inherit

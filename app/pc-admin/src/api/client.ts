@@ -170,8 +170,21 @@ function decodeCardClosure(value:unknown,column:BoardColumn,status:string):Workb
   return {kind:expected,source:v.source as NonNullable<WorkbenchCard['closure']>['source'],reason_code:bounded(v.reason_code,64),reason_label:bounded(v.reason_label,128),reason_note:bounded(v.reason_note,2000),
     secondary_reason:secondary,ended_by_display_name:actor,ended_at:v.ended_at===null?null:notificationDatetime(v.ended_at),duplicate_of:duplicate,can_restore:v.can_restore};
 }
+const displayReporterSex={'x-workbench-reporter-sex':'true'};
+function decodeReporterSex(raw:unknown,detail=false):WorkbenchCard['reporter_sex']{
+  if(!raw||typeof raw!=='object'||Array.isArray(raw))return;
+  const value=object(raw),source=value.source;
+  if(Object.keys(value).length!==(detail?3:2)||(value.value!=='MALE'&&value.value!=='FEMALE')||
+    (source!=='REPORT_SNAPSHOT'&&source!=='LATER_LOOKUP'&&source!=='HISTORICAL_EVIDENCE'))return;
+  if(detail){
+    if(value.captured_at===null){if(source!=='HISTORICAL_EVIDENCE')return;}
+    else{try{datetime(value.captured_at);}catch{return;}}
+  }
+  return {value:value.value,source};
+}
 function decodeCard(value:unknown):WorkbenchCard {
   const v=object(value);if(Object.hasOwn(v,'follow_up_schedule')&&v.kind!=='ticket')throw new ApiError(502,'INVALID_RESPONSE');if(!['ticket','review','intake'].includes(text(v.kind))||!['pending','active','handled'].includes(text(v.column)))throw new ApiError(502,'INVALID_RESPONSE');
+  const sex=v.kind==='ticket'||(v.kind==='review'&&v.source==='MANUAL')?decodeReporterSex(v.reporter_sex):undefined;
   let reporterProfile:WorkbenchCard['reporter_profile'];
   if(Object.hasOwn(v,'reporter_profile')){
     const p=object(v.reporter_profile);
@@ -188,6 +201,7 @@ function decodeCard(value:unknown):WorkbenchCard {
     ...(Object.hasOwn(v,'attention')?{attention:decodeAttention(v.attention)}:{}),
     ...(Object.hasOwn(v,'web_report_urge')?{web_report_urge:(()=>{if(v.kind!=='ticket')throw new ApiError(502,'INVALID_RESPONSE');try{return decodeWebUrge(v.web_report_urge);}catch{throw new ApiError(502,'INVALID_RESPONSE');}})()}:{}),
     ...(Object.hasOwn(v,'supplement_follow_up')?{supplement_follow_up:(()=>{if(v.kind!=='ticket')throw new ApiError(502,'INVALID_RESPONSE');try{return decodeSupplementSummary(v.supplement_follow_up);}catch{throw new ApiError(502,'INVALID_RESPONSE');}})()}:{}),
+    ...(sex?{reporter_sex:sex}:{}),
     location:nullable(v.location),reporter_name:nullable(v.reporter_name),reporter_department:v.reporter_department===undefined?null:nullable(v.reporter_department),...(reporterProfile?{reporter_profile:reporterProfile}:{}),assignee_name:nullable(v.assignee_name),review_reason:nullable(v.review_reason),
     created_at:datetime(v.created_at),updated_at:datetime(v.updated_at),completed_at:v.completed_at===null?null:datetime(v.completed_at)};
 }
@@ -213,7 +227,7 @@ function decodeSearchPage(value:unknown,expected:WorkbenchSearchCriteria):Workbe
   const until=new Date(Date.parse(criteria.handled_to+'T00:00:00Z')+86_400_000).toISOString().slice(0,10)+' 00:00:00';
   if(range.from!==criteria.handled_from+' 00:00:00'||range.until!==until)throw new ApiError(502,'INVALID_RESPONSE');
  }
- const allowed=['kind','id','intake_id','number','title','status','column','priority','source','source_label','source_group','location','reporter_name','reporter_department','reporter_profile','assignee_name','review_reason','created_at','updated_at','completed_at','closure','service','stage_entered_at','attention','supplement_follow_up','follow_up_schedule','web_report_urge'];
+ const allowed=['kind','id','intake_id','number','title','status','column','priority','source','source_label','source_group','location','reporter_name','reporter_department','reporter_profile','reporter_sex','assignee_name','review_reason','created_at','updated_at','completed_at','closure','service','stage_entered_at','attention','supplement_follow_up','follow_up_schedule','web_report_urge'];
  const items=page.items.map(value=>{
   const item=object(value);if(Object.keys(item).some(key=>!allowed.includes(key)))throw new ApiError(502,'INVALID_RESPONSE');return decodeCard(item);
  });
@@ -239,7 +253,12 @@ function decodeDetail(value:unknown):WorkbenchDetail {
   }
   let requested:CanonicalItem|undefined;
   if(Object.hasOwn(v,'requested_item')){const req=object(v.requested_item);if(Object.keys(req).length!==2||req.kind!=='review')throw new ApiError(502,'INVALID_RESPONSE');requested={kind:'review',id:id(req.id)};}
-  return {item:decodeCard(v.item),description:nullable(v.description),reported_at:v.reported_at===undefined||v.reported_at===null?null:datetime(v.reported_at),records:v.records.map(decodeRecord),next_cursor:nullable(v.next_cursor),
+  const item=decodeCard(v.item);
+  // A detail uses only the evidence on its own response, never a cached page.
+  const sex=decodeReporterSex(v.reporter_sex,true);
+  if(sex&&(item.kind==='ticket'||item.kind==='review'&&item.source==='MANUAL'))item.reporter_sex=sex;
+  else delete item.reporter_sex;
+  return {item,description:nullable(v.description),reported_at:v.reported_at===undefined||v.reported_at===null?null:datetime(v.reported_at),records:v.records.map(decodeRecord),next_cursor:nullable(v.next_cursor),
     responsibility:{ticket_assignee_name:nullable(r.ticket_assignee_name),conversation_assignees:strings(r.conversation_assignees)},...(refs?{review_refs:refs}:{}),...(requested?{requested_item:requested}:{})};
 }
 import type {WorkbenchActivityCapability} from '../../../../contracts/workbench_activity_contracts';
@@ -447,11 +466,12 @@ export const api={
     }
     return {phone:null};}),
   reporterProfile:(kind:WorkbenchCard['kind'],id:string,signal:AbortSignal)=>get('/api/workbench/items/'+kind+'/'+id+'/reporter-profile',signal,value=>{const v=object(value);if(Object.keys(v).length!==3||typeof v.source!=='string'||!['REPORT_SNAPSHOT','CURRENT_PROFILE','RETAINED_PROFILE','UNAVAILABLE'].includes(v.source))throw new ApiError(502,'INVALID_RESPONSE');return {name:nullable(v.name),department:nullable(v.department),current:v.source==='CURRENT_PROFILE'};}),
-  search:(criteria:WorkbenchSearchCriteria,cursor:string|null,signal:AbortSignal,csrfToken:string|null=null):Promise<WorkbenchSearchPage>=>{
+  search:(criteria:WorkbenchSearchCriteria,cursor:string|null,signal:AbortSignal,csrfToken:string|null=null,display=false):Promise<WorkbenchSearchPage>=>{
     const params=searchParameters(criteria);params.set('limit','50');if(cursor!==null)params.set('cursor',cursor);
     const target='/api/workbench/search?'+params,decode=(value:unknown)=>decodeSearchPage(value,criteria);
-    if(new TextEncoder().encode(target).byteLength<=2048)return get(target,signal,decode);
-    return get('/api/workbench/search',signal,decode,{method:'POST',headers:{'content-type':'application/json',...(csrfToken?{'x-csrf-token':csrfToken}:{})},body:JSON.stringify({criteria,cursor,limit:50})});
+    const headers=display?displayReporterSex:{};
+    if(new TextEncoder().encode(target).byteLength<=2048)return get(target,signal,decode,{headers});
+    return get('/api/workbench/search',signal,decode,{method:'POST',headers:{...headers,'content-type':'application/json',...(csrfToken?{'x-csrf-token':csrfToken}:{})},body:JSON.stringify({criteria,cursor,limit:50})});
   },
   supplementFollowUpMaterial:(ticketId:string,target:SupplementFollowUpTarget,signal:AbortSignal)=>get('/api/tickets/'+encodeURIComponent(ticketId)+'/supplement-follow-up/material?'+new URLSearchParams({source_ref:target.source_ref,revision:target.revision}),signal,value=>{try{return decodeSupplementMaterial(value,ticketId,target);}catch{throw new ApiError(502,'INVALID_RESPONSE');}}),
   supplementFollowUpPage:(ticketId:string,cursor:string|null,signal:AbortSignal):Promise<SupplementFollowUpPage>=>get('/api/tickets/'+encodeURIComponent(ticketId)+'/supplement-follow-up?'+new URLSearchParams({limit:'50',...(cursor?{cursor}:{})}),signal,value=>{try{return decodeSupplementPage(value,ticketId);}catch{throw new ApiError(502,'INVALID_RESPONSE');}}),
@@ -710,12 +730,12 @@ export const api={
     const receipt=decodeTicketReceipt(v,ticketId),cycle=decodeCycle(v.handling_cycle);if(cycle.first_responsibility_event_id===null)throw new UnknownCommandOutcome();
     return {...receipt,handling_cycle:{...cycle,first_responsibility_event_id:cycle.first_responsibility_event_id}};
   },checking),
-  board:(column:BoardColumn,range:BoardCompletionRange,cursor:string|null,signal:AbortSignal,scope?:'team'|'related',dates?:{from:string;to:string})=>get('/api/workbench/board?'+new URLSearchParams({column,range,limit:'50',...(cursor?{cursor}:{}),...(scope?{scope}:{}),...(range==='custom'&&dates?{handled_from:dates.from,handled_to:dates.to}:{})}),signal,decodePage),
-  detail:(kind:string,id:string,cursor:string|null,signal:AbortSignal)=>get('/api/workbench/items/'+encodeURIComponent(kind)+'/'+encodeURIComponent(id)+'?'+new URLSearchParams({limit:'50',...(cursor?{cursor}:{})}),signal,value=>{
+  board:(column:BoardColumn,range:BoardCompletionRange,cursor:string|null,signal:AbortSignal,scope?:'team'|'related',dates?:{from:string;to:string})=>get('/api/workbench/board?'+new URLSearchParams({column,range,limit:'50',...(cursor?{cursor}:{}),...(scope?{scope}:{}),...(range==='custom'&&dates?{handled_from:dates.from,handled_to:dates.to}:{})}),signal,decodePage,{headers:displayReporterSex}),
+  detail:(kind:string,id:string,cursor:string|null,signal:AbortSignal,display=false)=>get('/api/workbench/items/'+encodeURIComponent(kind)+'/'+encodeURIComponent(id)+'?'+new URLSearchParams({limit:'50',...(cursor?{cursor}:{})}),signal,value=>{
     const detail=decodeDetail(value);if(detail.item.kind!==kind||detail.item.id.toLowerCase()!==id.toLowerCase()){
       if(kind!=='review'||detail.requested_item?.kind!==kind||detail.requested_item.id.toLowerCase()!==id.toLowerCase())throw new ApiError(502,'INVALID_RESPONSE');
     }else if(detail.requested_item)throw new ApiError(502,'INVALID_RESPONSE');return detail;
-  }),
+  },display?{headers:displayReporterSex}:{}),
   async saveGroupName(ref:string,command:SourceGroupNameCommand,csrfToken:string|null,signal:AbortSignal):Promise<SourceGroupNameResult> {
     try{
       const response=await fetch('/api/workbench/source-groups/'+encodeURIComponent(ref)+'/name',{

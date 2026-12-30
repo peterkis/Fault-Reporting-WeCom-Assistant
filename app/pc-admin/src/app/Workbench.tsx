@@ -1,3 +1,4 @@
+import {ReporterGender} from '../features/reporters/ReporterGender';
 import {ClosureActionsProvider,RestoreClosedItem,useClosureBridge,useClosureHighlight} from '../features/ticket-waiting/ClosureActions';
 import {clearHoverItemDenied,clearHoverItemsBatch} from '../features/hover-cards/denied-items';
 import {HoverCardsBoardBridge} from '../features/hover-cards/hover-card-store';
@@ -129,7 +130,7 @@ const CardBase=memo(function CardBase({item,principal,search,selected,heat,relat
   const name=item.reporter_name??profileName,department=item.reporter_department??profileDepartment;
   const fields=[item.location,department,name].filter(value=>Boolean(value?.trim())),source=(item.source_group?.display_name?item.source_label:item.source_label.split('·')[0])?.trim();
   const sourceLabel=source&&(item.source_group?.display_name||!/未提供|未登记|不可用/u.test(source))?source:null;
-  const metadata=fields.length||sourceLabel||opt.pending?<p className="card-meta" data-tip={[...fields,sourceLabel].filter(Boolean).join(' · ')}>{fields.length?<span className="ds-reporter-text">{fields.join(' · ')}</span>:null}{fields.length&&sourceLabel?<span aria-hidden="true">·</span>:null}{sourceLabel?<SourceLabel className="neutral-chip" source={item.source} label={sourceLabel}/>:null}<OptimisticBadge pending={opt.pending} kind={opt.pendingKind??undefined}/></p>:null;
+  const metadata=fields.length||sourceLabel||opt.pending?<p className="card-meta" data-tip={[...fields,sourceLabel].filter(Boolean).join(' · ')}>{fields.length?<span className="ds-reporter-text">{fields.join(' · ')}</span>:null}{name&&item.reporter_sex?<ReporterGender item={item} principalId={principal.principal_id}/>:null}{fields.length&&sourceLabel?<span aria-hidden="true">·</span>:null}{sourceLabel?<SourceLabel className="neutral-chip" source={item.source} label={sourceLabel}/>:null}<OptimisticBadge pending={opt.pending} kind={opt.pendingKind??undefined}/></p>:null;
   const incomplete=item.column!=='handled'&&!item.location?.trim()&&!name?.trim()&&!department?.trim(),tags=[...cardTags(item),...(incomplete?[{key:'incomplete',label:'待补位置',tone:'neutral' as const}]:[])];
   const start=cardHeatStart(item);
   const ring=heat?.ring??(tags.some(tag=>tag.key==='urge')?'attention':tags.some(tag=>tag.key==='review')?'review':undefined);

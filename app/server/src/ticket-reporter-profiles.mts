@@ -1,3 +1,4 @@
+import type {WorkbenchCard} from '../../../contracts/web01_workbench_contracts.js';
 import {reporterProfileVersion} from './ticket-reporter-sex.mjs';
 import {randomUUID} from 'node:crypto';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
@@ -11,6 +12,7 @@ import type {ReporterApplicationScope} from './workbench-reporter-directory.mjs'
 import {sourceLabel} from './workbench-source-groups.mjs';
 
 export interface TicketReporterProfile {
+ reporter_sex?:WorkbenchCard['reporter_sex']|null;
  ticket_id:string;source_intake_id:string;source_channel:'WECOM_DIRECT'|'WECOM_GROUP'|'PORTAL'|'MANUAL';
  source_label:string;
  name:string|null;department:string|null;source:'REPORT_SNAPSHOT'|'LATER_LOOKUP'|null;
@@ -21,11 +23,17 @@ export async function ticketReporterProfilesSchemaReady(tx:PostgresTransaction):
 }
 
 /** Caller has authorized these Tickets; its normal post-projection READ check still applies. */
-export async function readTicketReporterProfiles(tx:PostgresTransaction,ticketIds:readonly string[]):Promise<ReadonlyMap<string,TicketReporterProfile>>{
+export async function readTicketReporterProfiles(tx:PostgresTransaction,ticketIds:readonly string[],includeSex=false):Promise<ReadonlyMap<string,TicketReporterProfile>>{
  if(ticketIds.length>100)failP2016();if(!ticketIds.length)return new Map();
+ // Pre-081 profiles remain readable. One schema check and one page of
+ // authorized profiles, independent of the number of reporters on the page.
+ const sexFields=includeSex&&await reporterProfileVersion(tx)==='081'?`,
+  CASE WHEN p.reporter_sex IN ('MALE','FEMALE') AND p.sex_source IN ('REPORT_SNAPSHOT','LATER_LOOKUP','HISTORICAL_EVIDENCE')
+    AND (p.sex_captured_epoch_ms IS NOT NULL OR p.sex_source='HISTORICAL_EVIDENCE')
+    THEN json_build_object('value',p.reporter_sex,'source',p.sex_source) END AS reporter_sex`:'';
  const rows=(await tx.query<TicketReporterProfile>(`SELECT p.ticket_id::text,p.source_intake_id::text,p.source_channel,p.source_label,
   p.reporter_name AS name,p.reporter_department AS department,p.profile_source AS source,
-  to_char(platform.local_from_epoch_ms(p.captured_epoch_ms),'YYYY-MM-DD HH24:MI:SS') AS captured_at,p.state
+  to_char(platform.local_from_epoch_ms(p.captured_epoch_ms),'YYYY-MM-DD HH24:MI:SS') AS captured_at,p.state${sexFields}
   FROM intake.ticket_reporter_profile p JOIN pilot_ticket.ticket t ON t.id=p.ticket_id AND t.source_intake_id=p.source_intake_id
   WHERE p.ticket_id=ANY($1::uuid[])`,[ticketIds])).rows;
  return new Map(rows.map(row=>[row.ticket_id,row]));

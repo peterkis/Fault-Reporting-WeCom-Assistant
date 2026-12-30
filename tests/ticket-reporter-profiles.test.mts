@@ -574,3 +574,53 @@ test('hospital phone lookup handles large directories, both ID paths and conflic
   }finally{phones.close();}
  }
 });
+
+test('MRD-33 one authorized profile query decorates a page and a post-read revocation fences every badge',async()=>{
+ await installed(async f=>{
+  const principal=f.principals[0],first=f.tickets[0],second=f.tickets[1];assert.ok(principal&&first&&second);
+  const authContext={principal_id:principal.id},request={authContext,column:'pending',range:'all',cursor:null,limit:100,includeReporterSex:true};
+  // The fixture links a Journey only for its first ticket. The profile worker
+  // requires an exact source Journey for each additional ticket as well.
+  const now=Date.now(),stamp=(offset:number)=>formatEpochMsToShanghaiLocal(String(now+offset));
+  await transactionP2016(f.pool,tx=>createContactJourneyStore().ensureJourney({transaction:tx,input:{
+    entry_mode:'GROUP_MENTION_INLINE',origin_intake_id:second.intake.intakeId,linked_ticket_id:second.ticket.id,
+    reporter_identity_hash:input.reporter_identity_hash,profile_resolution_status:'DEFERRED',profile_snapshot:{},
+    evaluation_due_at:stamp(3600000),evaluation_due_epoch_ms:String(now+3600000),reported_at:stamp(0),privacy_class:'INTERNAL',
+    retention_until:stamp(86400000),retention_until_epoch_ms:String(now+86400000)}}));
+  const query=createP2016TicketQuery({pool:f.pool,enabled:true,workbenchReporterProfilesEnabled:true});
+  const cards=createWeb01WorkbenchQuery({pool:f.pool,query,reporterProfilesEnabled:true});
+  await worker(f.pool,{resolve:async()=>({status:'DEFERRED',snapshot:{}})}).runOnce();
+  const legacy=await cards.list(request);
+  assert.ok(legacy.items.every(item=>!Object.hasOwn(item,'reporter_sex')));
+  await migrateTicketReporterSex({databaseUrl:f.databaseUrl,expectedDatabase:f.databaseName,mode:'apply'});
+  const ids=[first.ticket.id,second.ticket.id];
+  const written=await f.pool.query(`UPDATE intake.ticket_reporter_profile
+    SET reporter_sex=CASE WHEN ticket_id=$1 THEN 'MALE' ELSE 'FEMALE' END,
+        sex_source='HISTORICAL_EVIDENCE',sex_captured_epoch_ms=NULL WHERE ticket_id=ANY($2::uuid[])`,[ids[0],ids]);
+  assert.equal(written.rowCount,2);
+  const noRequest=await cards.list({...request,includeReporterSex:false});
+  assert.ok(noRequest.items.every(item=>!Object.hasOwn(item,'reporter_sex')));
+  const disabled=await createWeb01WorkbenchQuery({pool:f.pool,query,reporterProfilesEnabled:false}).list(request);
+  assert.ok(disabled.items.every(item=>!Object.hasOwn(item,'reporter_sex')));
+  let batches=0,revoked=false;
+  const observed:PostgresTransaction={async query<R extends PostgresQueryRow=Record<string,unknown>>(sql:string,values?:unknown[]){
+   const result=await f.pool.query<R>(sql,values);
+   if(typeof sql==='string'&&sql.includes('FROM intake.ticket_reporter_profile p')){
+    assert.ok(sql.includes('p.ticket_id=ANY($1::uuid[])'));
+    assert.ok(Array.isArray(values?.[0])&&values[0].length>=2);
+    batches++;
+    if(batches===2){
+      await f.pool.query('UPDATE pilot_ticket.pilot_principal SET is_active=false WHERE id=$1',[principal.id]);
+      revoked=true;
+    }
+   }
+   return result;
+  }};
+  const page=createWeb01WorkbenchQuery({pool:observed,query,reporterProfilesEnabled:true});
+  const result=await page.list(request);assert.equal(batches,1);
+  assert.deepEqual(ids.map(id=>result.items.find(item=>item.id===id)?.reporter_sex),[
+    {value:'MALE',source:'HISTORICAL_EVIDENCE'},{value:'FEMALE',source:'HISTORICAL_EVIDENCE'}]);
+  await assert.rejects(page.list(request),/FORBIDDEN/u);
+  assert.equal(revoked,true);assert.equal(batches,2);
+ });
+});

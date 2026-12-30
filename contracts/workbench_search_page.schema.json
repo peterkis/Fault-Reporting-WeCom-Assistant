@@ -472,6 +472,15 @@
               }
             ]
           },
+          "reporter_sex": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["value", "source"],
+            "properties": {
+              "value": {"enum": ["MALE", "FEMALE"]},
+              "source": {"enum": ["REPORT_SNAPSHOT", "LATER_LOOKUP", "HISTORICAL_EVIDENCE"]}
+            }
+          },
           "reporter_profile": {
             "type": "object",
             "additionalProperties": false,

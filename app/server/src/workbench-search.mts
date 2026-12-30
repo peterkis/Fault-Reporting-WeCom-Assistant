@@ -393,7 +393,7 @@ export function createWorkbenchSearch({pool,query,cards,enabled=false,localTestP
    ${webText} ${supplement} ${schedule}
   ), ${ctePrefix}matched AS (SELECT * FROM ${ctePrefix}enriched ${matchedWhere})`;
  }
- return Object.freeze({async search({authContext,request}:{authContext:unknown;request:WorkbenchSearchRequest}):Promise<WorkbenchSearchPage>{
+ return Object.freeze({async search({authContext,request,includeReporterSex=false}:{authContext:unknown;request:WorkbenchSearchRequest;includeReporterSex?:boolean}):Promise<WorkbenchSearchPage>{
   if(!enabled)failP2016('NOT_FOUND',404);
   let c:WorkbenchSearchCriteria;try{c=normalizeSearchCriteria(request.criteria);}catch{failP2016();}
   const limit=limitP2016(request.limit),cursor=decode(request.cursor),criteria=hash(searchCriteriaKey(c));
@@ -474,7 +474,7 @@ export function createWorkbenchSearch({pool,query,cards,enabled=false,localTestP
      witness:priority&&c.q!==''?result.rows[limit]:undefined};
    });
    // Release the transaction connection before public source and attention lookups.
-   const items=await cards.decorateSearchCards(authContext,prepared.hydrated.map(row=>row.item));
+   const items=await cards.decorateSearchCards(authContext,prepared.hydrated.map(row=>row.item),prepared.clock,includeReporterSex);
    const decoratedItems=await cards.decorateWebReportUrgency(await cards.projectSearchItems(authContext,items,prepared.clock,priority?readSourceStatement:undefined));
    const more=await transactionP2016(pool,async tx=>{
     await tx.query('SET TRANSACTION READ ONLY');await tx.query("SET LOCAL statement_timeout='2000ms'");

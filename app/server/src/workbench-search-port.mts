@@ -7,5 +7,5 @@ export const WORKBENCH_SEARCH_DEFAULT_ENABLED=false;
  * The implementation reuses original facts; no mock success or source fallback.
  */
 export interface WorkbenchSearchPort {
- search(input:{readonly authContext:unknown;readonly request:WorkbenchSearchRequest}):Promise<WorkbenchSearchPage>;
+ search(input:{readonly authContext:unknown;readonly request:WorkbenchSearchRequest;readonly includeReporterSex?:boolean}):Promise<WorkbenchSearchPage>;
 }
