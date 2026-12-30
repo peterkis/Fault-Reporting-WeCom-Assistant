@@ -6,6 +6,7 @@
 // Later reader/decoder/snapshot assertions remain NOT_REACHED at the first failure.
 import {test} from 'node:test';
 import {withT43Fixture} from './helpers/t43-full-service-fixture.mjs';
+import {chooseReporter} from './helpers/t43-manual-directory.mjs';
 import assert from 'node:assert/strict';
 import {createHash,createHmac,randomUUID} from 'node:crypto';
 import {mkdir,mkdtemp,readFile,writeFile} from 'node:fs/promises';
@@ -507,5 +508,155 @@ test('MRD-28 selected relationship fills editable contact fields and fences dela
       console.log('MRD28 failure',step,evidence,await b.evaluate('({active:document.activeElement?.ariaLabel,state:document.querySelector("[data-reporter-state]")?.dataset.reporterState,options:document.querySelectorAll(".reporter-suggestions [role=option]").length})'));
     }
     await closeBrowserTestResources([()=>b.close()],failure);
+  },{reporterDirectory:true});
+});
+
+test('MRD-30 both forms keep recent tickets optional, suppress stale results and preserve the pressed submit target',async()=>{
+  await withT43Fixture(async f=>{
+    const staff=f.staff[0];assert.ok(staff);
+    const {reporter}=await chooseReporter(staff);
+    const previous=await staff.post('/api/workbench/reports',{schema_version:2,client_command_id:randomUUID(),
+      source:'PHONE',reporter,description:'合成护士站一号打印机打印不了。',location:{text:'一号室',unknown:false}});
+    assert.equal(previous.status,202,previous.raw);await f.project();
+    const old=object(previous.body.ticket),oldId=string(old.id),number=string(old.number);
+    const facts=async()=> (await f.pool.query(`SELECT t.id,t.status,t.version,t.assignee_id,
+      (SELECT count(*) FROM pilot_ticket.ticket_event WHERE ticket_id=t.id) AS events
+      FROM pilot_ticket.ticket t WHERE t.id=$1`,[oldId])).rows;
+    const before=await facts();
+    const b=await launchSystemBrowser({url:f.origin+'/workbench/app/',width:1200,height:900,cookies:f.browserCookies,certificateSpki:f.certificateSpki});
+    assert.ok(b);
+    const evidence=await mkdtemp(join(tmpdir(),'mrd30-'));
+    const name='document.querySelector("[data-manual-reporter-name]")';
+    const toggle='[data-recent-reporter-tickets] button',button='document.querySelector("'+toggle+'")';
+    const submit='document.querySelector("[data-action=submit-manual-report]")';
+    const key=async(key:string,code:number)=>{
+      for(const type of ['keyDown','keyUp'])await b.command('Input.dispatchKeyEvent',{type,key,code:key,windowsVirtualKeyCode:code});
+    };
+    const fill=async(label:string,text:string)=>{
+      const field=label==='报修人姓名'?name:'document.querySelector("[aria-label='+label+']")';
+      await b.evaluate(field+'.focus();'+field+'.select()');
+      await b.command('Input.insertText',{text});
+    };
+    const choose=async(q:string)=>{
+      await fill('报修人姓名',q);
+      await b.waitFor('!!document.querySelector(".reporter-suggestions [role=option]")');
+      await key('ArrowDown',40);await key('Enter',13);
+      await b.waitFor('!!document.querySelector("[data-reporter-state=verified]")&&'+name+'.value==="'+(q==='zm'?'张明':'李华')+'"');
+    };
+    const hold=async()=>{
+      await b.evaluate('window.holdRecent=true;window.releaseRecent=null;window.arrived=false');
+      await choose('zm');await b.waitFor('!!window.releaseRecent');
+    };
+    const release=async()=>{
+      await b.evaluate('window.releaseRecent()');await b.waitFor('window.arrived');
+      await b.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+    };
+    let step='open',failure:unknown;
+    try{
+      await b.waitFor('!!document.querySelector("[data-action=new-report]")');
+      await b.evaluate(`(()=>{
+        const original=fetch;window.recentReads=[];window.admissions=[];window.unexpectedWrites=[];
+        window.fetch=async(path,init)=>{
+          const response=await original(path,init);
+          if(path==='/api/workbench/reporter-directory/recent-tickets'){
+            window.recentReads.push(response.status);
+            if(window.failRecent){window.failRecent=false;return Response.json({error:{code:'P2_016_ACTION_FAILED'}},{status:503});}
+            if(window.holdRecent){
+              window.holdRecent=false;
+              const held=new Response(await response.arrayBuffer(),{status:response.status,headers:response.headers});
+              await new Promise(resolve=>{window.releaseRecent=resolve});
+              window.arrived=true;return held;
+            }
+          }else if(init?.method==='POST'&&path==='/api/workbench/reports'){
+            const result=await response.clone().json();window.admissions.push({status:response.status,id:result.ticket?.id});
+          }else if(init?.method==='POST'&&/take-and-start|accept|merge|cancel|dismiss|urge|send/.test(path))window.unexpectedWrites.push(path);
+          return response;
+        };
+      })()`);
+      await clickWorkbenchControl(b,'[data-action=new-report]');
+      await b.waitFor(name+'?.getAttribute("role")==="combobox"&&'+name+'.matches(":enabled")&&document.activeElement==='+name);
+      step='late person switch';
+      await hold();await choose('lh');await b.waitFor('window.recentReads.length===2');
+      await release();
+      assert.equal(await b.evaluate('!document.querySelector(".manual-recent")&&!document.body.innerText.includes('+JSON.stringify(number)+')'),true);
+      step='manual fallback';
+      await hold();await clickWorkbenchControl(b,'[data-action=manual-reporter-fallback]');await release();
+      assert.equal(await b.evaluate('!!document.querySelector("[data-reporter-state=manual]")&&!document.querySelector(".manual-recent")'),true);
+      assert.deepEqual(await b.evaluate('window.recentReads'),[200,200,200]);
+      await clickWorkbenchControl(b,'[data-action=manual-reporter-directory]');
+      await fill('故障位置','二号室');await fill('故障描述','合成护士站二号打印机打印不了。');
+      step='failure and retry';
+      await b.evaluate('window.failRecent=true');await choose('zm');
+      await b.waitFor('!!document.querySelector("[data-recent-failure]")&&'+submit+'?.disabled===false');
+      assert.match(string(await b.evaluate("document.querySelector('[data-recent-failure]').innerText")),/暂时无法查看.*继续登记/u);
+      await image(b,evidence,'unavailable.png');
+      await clickWorkbenchControl(b,'[data-recent-failure] button');
+      await b.waitFor(button+'?.ariaExpanded==="false"');
+      assert.equal(await b.evaluate(button+'.innerText.includes("1 张未结工单")'),true);
+      assert.equal(await b.evaluate(button+'.getBoundingClientRect().top>document.querySelector("textarea[aria-label=故障描述]").getBoundingClientRect().bottom'),true);
+      assert.equal(await b.evaluate('!!document.querySelector(".manual-recent a")'),false);
+      await image(b,evidence,'collapsed.png');
+      step='keyboard disclosure';
+      await b.evaluate(button+'.focus()');await key('Enter',13);
+      await b.waitFor('!!document.querySelector(".manual-recent a")');
+      const summary=string(await b.evaluate("document.querySelector('.manual-recent').innerText"));
+      assert.ok(summary.includes(number)&&summary.includes('一号打印机')&&summary.includes('北京时间')&&summary.includes('查看原单'));
+      assert.equal(await b.evaluate("document.querySelector('.manual-recent a').getAttribute('href')"),'/workbench/app/items/ticket/'+oldId);
+      assert.equal(await b.evaluate(button+'===document.activeElement'),true);
+      await image(b,evidence,'expanded.png');
+      const readCount=await b.evaluate('window.recentReads.length');
+      await key('Enter',13);
+      await b.waitFor(button+'?.ariaExpanded==="false"&&!document.querySelector(".manual-recent a")');
+      assert.equal(await b.evaluate('window.recentReads.length'),readCount,'collapsing needs no new lookup');
+      step='self handling';
+      await clickWorkbenchControl(b,'[data-action=choose-manual-self-handling]');
+      await b.waitFor('!!document.querySelector("[data-manual-team]")&&'+button+'?.ariaExpanded==="false"');
+      await clickWorkbenchControl(b,toggle);await b.waitFor('!!document.querySelector(".manual-recent a")');
+      await image(b,evidence,'self.png');
+      assert.deepEqual(await b.evaluate('window.admissions'),[]);
+      step='read original';
+      await clickWorkbenchControl(b,'.manual-recent a');
+      await b.waitFor('location.pathname.endsWith("/items/ticket/'+oldId+'")&&document.querySelector(".detail-body #detail-title")?.innerText.includes("一号打印机")');
+      assert.deepEqual(await facts(),before);
+      await b.evaluate("history.back()");
+      await b.waitFor('!!document.querySelector("[data-manual-team]")&&'+name+'?.matches(":enabled")');
+      await clickWorkbenchControl(b,'[data-action=choose-manual-self-handling]');
+      await b.waitFor(submit+'!==null&&'+name+'?.matches(":enabled")');
+      step='late press';
+      await fill('故障位置','二号室');await fill('故障描述','合成护士站二号打印机打印不了。');await hold();
+      await b.waitFor(submit+'?.disabled===false');
+      await b.evaluate(submit+'.scrollIntoView({block:"nearest"})');
+      const rect='(()=>{const r='+submit+'.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()';
+      const target=object(await b.evaluate(rect));
+      const point={x:Number(target.x),y:Number(target.y)};
+      await b.command('Input.dispatchMouseEvent',{type:'mouseMoved',...point});
+      await b.command('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,...point});
+      // Compare two pressed frames. The design-system press transform changes
+      // the unpressed bounding box fractionally, independently of data arrival.
+      await b.waitFor(submit+'.matches(":active")&&'+submit+'.getAnimations().every(a=>a.playState!=="running")');
+      const pressed='JSON.stringify('+submit+'.getBoundingClientRect())';
+      const beforeResponse=await b.evaluate(pressed);
+      await release();
+      assert.equal(await b.evaluate(pressed),beforeResponse,'the response must not move the pressed button');
+      assert.equal(await b.evaluate('!!document.querySelector(".manual-recent")'),false);
+      assert.equal(await b.evaluate(submit+'.contains(document.elementFromPoint('+point.x+','+point.y+'))'),true);
+      assert.deepEqual(await b.evaluate('window.admissions'),[]);
+      await b.command('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,...point});
+      await b.waitFor('window.admissions.length===1&&!!document.querySelector("[data-manual-report-result]")');
+      const admitted=object(await b.evaluate('window.admissions[0]'));
+      assert.equal(admitted.status,202);assert.notEqual(string(admitted.id),oldId);
+      assert.deepEqual(await b.evaluate('window.unexpectedWrites'),[]);
+      assert.deepEqual(await facts(),before);
+      const tickets=await f.pool.query<{title:string;assignee_id:string|null}>('SELECT title,assignee_id FROM pilot_ticket.ticket WHERE id=$1',[admitted.id]);
+      assert.match(string(tickets.rows[0]?.title),/二号打印机/u);
+      assert.equal(tickets.rows[0]?.assignee_id,null);
+      assert.deepEqual(f.senderCalls,[]);
+      console.log('MRD30 screenshots',evidence);
+    }catch(error){
+      failure=error;await image(b,evidence,'failure.png');
+      console.log('MRD30 failure',step,evidence,await b.evaluate('({reads:window.recentReads,active:document.activeElement?.ariaLabel,state:document.querySelector("[data-reporter-state]")?.dataset.reporterState,team:!!document.querySelector("[data-manual-team]")})'));
+    }
+    await closeBrowserTestResources([()=>b.close()],failure);
+    assert.deepEqual(b.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});
   },{reporterDirectory:true});
 });

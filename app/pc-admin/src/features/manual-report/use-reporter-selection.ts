@@ -150,7 +150,8 @@ export function useReporterSelection({principal,value,setValue,initial,enabled,o
       if(pending.current===controller)pending.current=null;
     }
   }
-  const lookup:ReporterLookup|undefined=enabled&&!state.manual?{
+  const lookup:(ReporterLookup&{verified:ReporterSelectionState['verified']})|undefined=enabled&&!state.manual?{
+    verified:state.status==='verified'?state.verified:null,
     csrf:principal.csrf_token,onChoose:pick=>{void choose(pick);},onManual:changeMode,onUnauthorized,
   }:undefined;
   const needsSelection=!state.manual&&(enabled===true||state.status!=='idle')&&!state.verified;

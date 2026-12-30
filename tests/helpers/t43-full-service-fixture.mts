@@ -29,7 +29,7 @@ import {createPilotAccessService} from '../../app/server/src/p1-009-pilot-access
 import {createYxxProfile} from '../../app/server/src/p2-g2-yixiaoxiu-profile.mjs';
 import type {P2016EnabledRuntime} from '../../app/server/src/p2-016-runtime.mjs';
 import {createP2016OrchestrationWorker} from '../../app/server/src/p2-016-orchestration-adapters.mjs';
-import {listenConversationWorkbenchServer} from '../../app/server/src/p2-006-workbench-http.mjs';
+import {listenConversationWorkbenchServer,workbenchReadPosts} from '../../app/server/src/p2-006-workbench-http.mjs';
 import {createYxxBrowserFixture} from './p2-g2-yixiaoxiu-browser.mjs';
 import {entryConfig,entryKey} from './p2-g2-yixiaoxiu-fixture.mjs';
 import {createT18Directory} from './t18-verified-fixture.mjs';
@@ -66,7 +66,7 @@ function httpClient(base:string,origin:string,initial:{name:string;value:string}
  const request=async(path:string,body?:Readonly<Record<string,unknown>>):Promise<HttpResponse>=>{
   const expected=body?.expected_candidate_version??body?.expected_row_version??body?.expected_version??body?.expected_ticket_version??body?.expected_input_revision;
   const response=await new Promise<HttpResponse>((resolve,reject)=>{
-   const readOnly=path==='/api/workbench/reporter-directory/suggestions'||path==='/api/workbench/reporter-directory/selection';
+   const readOnly=Object.values(workbenchReadPosts).some(route=>route===path);
    const req=httpRequest(base+path,{method:body?'POST':'GET',headers:{host:new URL(origin).host,cookie:[...cookies].map(([k,v])=>k+'='+v).join('; '),connection:'close',...(body?{origin,'content-type':'application/json','x-csrf-token':csrf,...(readOnly?{}:{'idempotency-key':text(body.client_command_id)}),...(expected!==undefined?{'if-match':'"'+String(expected)+'"'}:{})}:{})}},incoming=>{
     const chunks:Buffer[]=[];incoming.on('data',(chunk:Buffer)=>chunks.push(chunk));incoming.on('error',reject);incoming.on('end',()=>{const raw=Buffer.concat(chunks).toString();resolve({status:incoming.statusCode??0,headers:incoming.headers,raw,body:raw&&incoming.headers['content-type']?.includes('application/json')?object(JSON.parse(raw)): {}});});
    });req.on('error',reject);req.setTimeout(10000,()=>req.destroy(Error('T43_HTTP_TIMEOUT')));req.end(body?JSON.stringify(body):undefined);

@@ -1,4 +1,6 @@
-import {ReporterComboBox,type ReporterLookup} from './ReporterComboBox';
+import {ReporterComboBox} from './ReporterComboBox';
+import {RecentReporterTickets} from './RecentReporterTickets';
+import type {useReporterSelection} from './use-reporter-selection';
 import {Checkbox,Fieldset,Input,Label,ListBox,TextArea} from '@heroui/react';
 import {useEffect,useRef,useState,type KeyboardEvent,type ReactNode} from 'react';
 import {useNavigationType} from 'react-router';
@@ -26,7 +28,7 @@ interface FieldsProps {
   draftStatus:string;
   team?:ReactNode;
   directory?:Directory;
-  lookup?:ReporterLookup|undefined;
+  lookup?:ReturnType<typeof useReporterSelection>['lookup'];
 }
 
 /** Both modes share presentation, while each owner keeps its own draft, permissions and command. */
@@ -130,5 +132,7 @@ export function ManualReportFields({value,change,validation,disabled,draftStatus
       {validation.errorNode('description')}
       <small id="manual-description-hint">不填写患者资料、口令或其它敏感业务记录。<span>{Array.from(value.description).length} / 4000</span></small>
     </Label>
+    {lookup?.verified?<RecentReporterTickets key={lookup.verified.selection_ref} selected={lookup.verified}
+      csrf={lookup.csrf} onUnauthorized={lookup.onUnauthorized} disabled={disabled}/>:null}
   </Fieldset>;
 }

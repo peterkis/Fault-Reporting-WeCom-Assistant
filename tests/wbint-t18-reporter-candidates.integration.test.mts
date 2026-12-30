@@ -17,6 +17,9 @@ import type {Server} from 'node:http';
 import {createPilotAccessService} from '../app/server/src/p1-009-pilot-access-workbench.mjs';
 import {createT18Directory,applyT18ForwardCheck} from './helpers/t18-verified-fixture.mjs';
 import type {PoolConfig} from 'pg';
+import {withT43Fixture,object,rows,text} from './helpers/t43-full-service-fixture.mjs';
+import {chooseReporter} from './helpers/t43-manual-directory.mjs';
+import {complete,start} from './helpers/t43-service-actions.mjs';
 import {checkManualReporterSelection} from './helpers/manual-reporter-selection.mjs';
 
 interface Fixture {origin:string;cookies:string[];principals:{id:string}[]}
@@ -599,4 +602,115 @@ test('MRD-09 eight employee searches leave capacity for verified admission on th
     },{workbenchManualReportsEnabled:true,workbenchReporterCandidatesEnabled:true,manualReporterDirectory:directory,
       realWorkbenchAuthentication:true,reporterSuggestions:{scope,file,secret:'synthetic-search-key-only'}});
   } finally {await rm(tmp,{recursive:true,force:true});}
+});
+
+test('MRD-30 checks the original reporter, current ticket READ, Beijing creation window and post-wait withdrawal',async()=>{
+  await withT43Fixture(async f=>{
+    const [admin,handler]=f.staff;
+    const directory=f.directory;
+    assert.ok(admin&&handler&&directory);
+    const path='/api/workbench/reporter-directory/recent-tickets';
+    const chosen=await chooseReporter(admin);
+    const request=({directory_version,department_ref,person_ref,relationship_ref,selection_ref}:typeof chosen.member)=>
+      ({directory_version,department_ref,person_ref,relationship_ref,selection_ref});
+    const choice=request(chosen.member);
+    const handlerChoice=request((await chooseReporter(handler)).member);
+    const read=async(client=admin,body=choice)=>{
+      const response=await client.post(path,body);
+      assert.equal(response.status,200,response.raw);
+      assert.match(text(response.headers['cache-control']),/no-store/u);
+      assert.deepEqual(Object.keys(response.body).sort(),['items','schema_version','selection_ref']);
+      assert.equal(response.body.selection_ref,body.selection_ref);
+      assert.equal(response.body.schema_version,1);
+      assert.doesNotMatch(response.raw,/owner_hash|synthetic-A|t43-open|138000|person_ref|内部过程/u);
+      const list=rows(response.body.items);
+      for(const item of list)assert.deepEqual(Object.keys(item).sort(),['created_at','id','number','status','title']);
+      return list;
+    };
+    const visible=(items:Record<string,unknown>[])=>items.map(item=>text(item.id)).sort();
+    assert.deepEqual(await read(),[]);
+    assert.equal((await admin.post(path,{...choice,phone:'13800000011'})).status,400);
+    assert.equal((await admin.post(path,{...choice,selection_ref:'A'.repeat(43)})).status,409);
+    const bot=await f.inbound('group','合成群聊打印机打印不了。');
+    const other=await f.inbound('single','合成其他成员的打印机打印不了。','synthetic-B');
+    const web=await f.webReport('合成网页打印机打印不了。');
+    const report={source:'PHONE',description:'合成门诊电话打印机打印不了。',location:{text:'值班室',unknown:false}};
+    const manual=await admin.post('/api/workbench/reports',{...report,schema_version:2,client_command_id:randomUUID(),
+      reporter:{...chosen.reporter,contact:'8002',contact_edited:true}});
+    assert.equal(manual.status,202,manual.raw);
+    const original=await f.intake(text(manual.body.intake_id));
+    const hand=await admin.post('/api/workbench/reports',{...report,schema_version:1,client_command_id:randomUUID(),
+      reporter:{verification:'UNVERIFIED',name:chosen.member.display_name,contact:chosen.member.phone,department:chosen.member.department_name}});
+    assert.equal(hand.status,202,hand.raw);
+    assert.ok(object(hand.body.ticket).id&&bot.ticketId&&other.ticketId&&web.ticketId&&original.ticketId);
+    const all=[bot.ticketId,web.ticketId,original.ticketId].sort();
+    const details=directory.state.detailCalls,members=directory.state.memberCalls;
+    const early=await read();
+    assert.deepEqual(visible(early),all);
+    assert.equal(directory.state.detailCalls,details);
+    assert.equal(directory.state.memberCalls,members);
+    assert.deepEqual(visible(await read(handler,handlerChoice)),all);
+    const foreign=await handler.post(path,choice);
+    assert.ok([403,409].includes(foreign.status));assert.doesNotMatch(foreign.raw,/items|IT-|ticket_no/u);
+    assert.deepEqual(visible(await read(admin,request((await chooseReporter(admin,'lh')).member))),[other.ticketId]);
+
+    // Preserve the same underlying canonical key but change its enterprise.
+    // Equality of one identity column must not override the original app scope.
+    const originalCorp=directory.options.selection?.entry.corpId;
+    assert.ok(originalCorp);
+    await f.pool.query("UPDATE intake.web_request_binding SET source_corp_scope='other-corp' WHERE intake_id=$1",[web.intakeId]);
+    assert.deepEqual(visible(await read()),[bot.ticketId,original.ticketId].sort());
+    await f.pool.query("UPDATE intake.web_request_binding SET source_corp_scope=$2 WHERE intake_id=$1",[web.intakeId,originalCorp]);
+    await f.pool.query("UPDATE intake.service_intake SET source_bot_id='other-bot' WHERE id=$1",[bot.intakeId]);
+    assert.deepEqual(visible(await read()),[web.ticketId,original.ticketId].sort());
+    await f.pool.query("UPDATE intake.service_intake SET source_bot_id=$2 WHERE id=$1",[bot.intakeId,directory.options.selection?.entry.botId]);
+
+    const timestamp=await f.pool.query<{created_at:string}>(`UPDATE pilot_ticket.ticket
+      SET created_at=platform.local_now()-interval '23 hours 59 minutes'
+      WHERE id=$1 RETURNING to_char(created_at,'YYYY-MM-DD HH24:MI:SS') AS created_at`,[bot.ticketId]);
+    assert.equal((await read()).find(item=>item.id===bot.ticketId)?.created_at,timestamp.rows[0]?.created_at);
+    await f.pool.query("UPDATE pilot_ticket.ticket SET created_at=platform.local_now()-interval '24 hours 1 second' WHERE id=$1",[bot.ticketId]);
+    assert.deepEqual(visible(await read()),[web.ticketId,original.ticketId].sort());
+    await f.pool.query("UPDATE pilot_ticket.ticket SET created_at=platform.local_now()+interval '1 hour',updated_at=platform.local_now()+interval '1 hour' WHERE id=$1",[bot.ticketId]);
+    assert.deepEqual(visible(await read()),[web.ticketId,original.ticketId].sort());
+    await f.pool.query("UPDATE pilot_ticket.ticket SET created_at=platform.local_now(),updated_at=platform.local_now() WHERE id=$1",[bot.ticketId]);
+    const completed=await complete(admin,await start(f,original),'内部过程不得外传');
+    assert.deepEqual(visible(await read()),[bot.ticketId,web.ticketId].sort());
+    await f.pool.query("UPDATE pilot_ticket.ticket SET status='REOPENED',version=version+1,terminal_at=NULL,terminal_epoch_ms=NULL WHERE id=$1",[completed.id]);
+    const reopened=await read();
+    assert.equal(reopened.find(item=>item.id===completed.id)?.status,'REOPENED');
+    assert.deepEqual(visible(reopened),all);
+    await f.pool.query("INSERT INTO pilot_ticket.resolver_team(team_id,display_name) VALUES ('MRD_OTHER','合成其他处理组')");
+    await f.pool.query("UPDATE pilot_ticket.ticket SET resolver_team_id='MRD_OTHER' WHERE id=$1",[web.ticketId]);
+    assert.equal((await handler.get('/api/workbench/items/ticket/'+web.ticketId)).status,404);
+    assert.deepEqual(visible(await read(handler,handlerChoice)),[bot.ticketId,original.ticketId].sort());
+
+    const gate=await f.pool.connect();
+    let locked=false,pending:ReturnType<typeof handler.post>|undefined;
+    try{
+      await gate.query('BEGIN');locked=true;
+      await gate.query('LOCK TABLE pilot_ticket.ticket IN ACCESS EXCLUSIVE MODE');
+      pending=handler.post(path,handlerChoice);void pending.catch(()=>undefined);
+      const until=performance.now()+1800;
+      while(!(await gate.query(`SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
+        AND wait_event_type='Lock' AND pg_backend_pid()=ANY(pg_blocking_pids(pid)) AND query LIKE '%SELECT visible.%'`)).rowCount){
+        assert.ok(performance.now()<until,'wait for the recent ticket HTTP query');await delay(10);
+        await gate.query('SELECT pg_stat_clear_snapshot()');
+      }
+      await gate.query("UPDATE pilot_ticket.ticket SET resolver_team_id='MRD_OTHER' WHERE id=$1",[bot.ticketId]);
+      await gate.query('COMMIT');locked=false;
+      const result=await pending;
+      assert.equal(result.status,200,result.raw);
+      assert.deepEqual(visible(rows(result.body.items)),[original.ticketId]);
+      assert.ok(!result.raw.includes(bot.ticketId)&&!result.raw.includes(web.ticketId));
+    }finally{
+      if(locked)await gate.query('ROLLBACK');await pending?.catch(()=>undefined);gate.release();
+    }
+    assert.deepEqual(visible(await read()),all,'current admin still sees all three original sources');
+    await directory.grant([]);
+    const denied=await admin.post(path,choice);
+    assert.equal(denied.status,403);
+    assert.doesNotMatch(denied.raw,/items|IT-|ticket_no/u);
+    assert.deepEqual(f.senderCalls,[]);
+  },{reporterDirectory:true});
 });

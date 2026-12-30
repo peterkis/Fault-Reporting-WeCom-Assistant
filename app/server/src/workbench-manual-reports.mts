@@ -5,6 +5,7 @@ import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mj
 import type {P2016TicketQuery} from './p2-016-ticket-query.mjs';
 import {validateWorkbenchReadRequest,workbenchReadPosts,type WorkbenchHttpOptions} from './p2-006-workbench-http.mjs';
 import {createReporterSuggestions,parseSuggestionRequest,type SuggestionSettings} from './manual-reporter-suggestions.mjs';
+import {readRecentReporterTickets} from './manual-reporter-recent-tickets.mjs';
 import {createReporterSearchQuota} from './manual-reporter-search-budget.mjs';
 import {createReporterSelection,parseReporterChoice,type DirectoryObservation} from './manual-reporter-selection.mjs';
 import {authorizeDirectoryReceipt,directoryManualReportCommand,directoryProof,saveManualContact,saveManualTicketProfile} from './manual-reporter-admission.mjs';
@@ -491,9 +492,10 @@ export function createWorkbenchManualReports({pool,query,reporterSuggestions,ena
         const reply=result.ok===true&&result.replayed?storedResult(Object.fromEntries(Object.entries(result).filter(([key])=>key!=='replayed')),command.client_command_id):result;
         json(response,reply.ok===false?manualReportFailureStatus(reply.error.code):reply.replayed?200:202,reply);return true;
       }
-      if(url.pathname===workbenchReadPosts.reporterDraftAccess){
+      const draftAccess=url.pathname===workbenchReadPosts.reporterDraftAccess;
+      if(draftAccess||url.pathname===workbenchReadPosts.reporterRecentTickets){
         if(request.method!=='POST')failP2016('NOT_FOUND',404);
-        if(!enabled||!selection||!draftRecoveryEnabled)failP2016('DISABLED',503);
+        if(!enabled||!selection||(draftAccess&&!draftRecoveryEnabled))failP2016('DISABLED',503);
         if(url.search)failP2016();
         validateWorkbenchReadRequest(request,authContext);
         const input=parseReporterChoice(await readJson(request));
@@ -504,7 +506,12 @@ export function createWorkbenchManualReports({pool,query,reporterSuggestions,ena
           await tx.query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED, READ ONLY');
           await tx.query("SET LOCAL statement_timeout='2000ms'");
           await currentCreationAuthority(authContext,tx);
-          const access=await selection.authorizeSaved(tx,actor,input,start=>persistedSession(authContext,actor,start));
+          const guard=(start:number)=>{
+            if(response.destroyed)failP2016('ACTION_FAILED',503);
+            return persistedSession(authContext,actor,start);
+          };
+          if(!draftAccess)return readRecentReporterTickets(tx,selection,actor,input,guard);
+          const access=await selection.authorizeSaved(tx,actor,input,guard);
           return {phone_allowed:access.phone_allowed,sex_allowed:access.sex_allowed};
         });
         if(!response.destroyed)json(response,200,result);

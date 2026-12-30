@@ -42,6 +42,19 @@ export interface ReporterDirectoryChoice {
 export interface SavedReporterChoice extends ReporterDirectoryChoice {
   readonly selection_ref:string;
 }
+/** A read-only projection of currently visible, unfinished tickets. */
+export interface RecentReporterTicket {
+  readonly id:string;
+  readonly number:string;
+  readonly title:string;
+  readonly status:'NEW'|'QUEUED'|'ACCEPTED'|'IN_PROGRESS'|'WAITING_REQUESTER'|'WAITING_VENDOR'|'REOPENED';
+  readonly created_at:string;
+}
+export interface RecentReporterTickets {
+  readonly schema_version:1;
+  readonly selection_ref:string;
+  readonly items:readonly RecentReporterTicket[];
+}
 export interface DirectoryManualReportCommand extends Omit<ManualReportCommand,'schema_version'|'reporter'> {
   readonly schema_version:2;
   readonly reporter:SavedReporterChoice & {

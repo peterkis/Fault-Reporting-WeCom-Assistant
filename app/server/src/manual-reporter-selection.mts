@@ -124,17 +124,30 @@ export function createReporterSelection(settings:SuggestionSettings){
         selection?.settings.phoneEnabled,selection?.settings.sexDictionary??null);
       if('selection_ref' in input&&input.selection_ref!==issued(version,input.relationship_ref))return stale();
       return {bound:true as const,unbound,base,selected,access,check,sign,match,department,
+        current:()=>{authorized();selected.current();},
         selection_ref:issued(latest,relationship)};
     }catch(error){
       if(isNonProxyInstance(error,WorkbenchError)||isTransientStorageFailure(error))throw error;
       return unavailable();
     }
   }
-  async function authorizeSaved(pool:PostgresTransaction,actor:string,input:SavedReporterChoice,guard:Guard){
+  async function locateSaved(pool:PostgresTransaction,actor:string,input:SavedReporterChoice,guard:Guard){
     const saved=parseReporterChoice(input);
     if(!('selection_ref' in saved))return stale();
     const found=await locate(pool,actor,saved,guard,new AbortController().signal);
     if(!found.bound||!selection)return stale();
+    return found;
+  }
+  async function authorizeRecent(pool:PostgresTransaction,actor:string,input:SavedReporterChoice,guard:Guard){
+    const {selected,match,current,check}=await locateSaved(pool,actor,input,guard);
+    if(!selection)return stale();
+    return {scope,member:selected.member,openId:selected.openId,authority:selected.authority,version:match.version,current,check,
+      botId:selection.entry.botId,legacy:selection.mapping.resolveOpenUserId(selected.openId),
+      originalPerson:(operator:string,version:string)=>suggestionSigner(settings,operator)('person',version,match.person,match.employee)};
+  }
+  async function authorizeSaved(pool:PostgresTransaction,actor:string,input:SavedReporterChoice,guard:Guard){
+    const found=await locateSaved(pool,actor,input,guard);
+    if(!selection)return stale();
     const fields=found.access.grant.selectionFields??[];
     return {owner_hash:found.selected.owner,phone_allowed:selection.settings.phoneEnabled&&fields.includes('PHONE'),
       sex_allowed:Boolean(selection.settings.sexDictionary)&&fields.includes('SEX')};
@@ -191,7 +204,7 @@ export function createReporterSelection(settings:SuggestionSettings){
   }
   const select=async(pool:PostgresPool,actor:string,input:ReporterDirectoryChoice|SavedReporterChoice,
     guard:Guard,signal:AbortSignal):Promise<ReporterDirectoryDetails>=>(await observe(pool,actor,input,guard,signal)).details;
-  return Object.assign(select,{prepare,authorizeSaved});
+  return Object.assign(select,{prepare,authorizeSaved,authorizeRecent});
 }
 export type DirectorySelectionService=NonNullable<ReturnType<typeof createReporterSelection>>;
 export type DirectoryObservation=Awaited<ReturnType<DirectorySelectionService['prepare']>>;
