@@ -134,8 +134,9 @@ export function createReporterSelection(settings:SuggestionSettings){
         // All reads use the common pool directly. No client, transaction or
         // database lock is retained across member or provider waits.
         signal.throwIfAborted();
-        const valid=await checkRow(connection,scope,access.grant,match,department,guard);
+        // Waiting on a publication lock can outlive the operator's session.
         if(native&&!await checkGeneration(connection,scope,match.person,native.generation,connection!==pool))return stale();
+        const valid=await checkRow(connection,scope,access.grant,match,department,guard);
         authorized();selected.current();
         if(!valid)return stale();
       };
@@ -214,8 +215,9 @@ export function createReporterSelection(settings:SuggestionSettings){
         const recheck=async(tx:PostgresTransaction)=>{
           // The target resolver is local-only. No provider or SDK call inside
           // the command transaction, including after a receipt lock wait.
-          if(await selected.reachability()!==message_reachability)return stale();
           await check(tx);
+          if(await selected.reachability()!==message_reachability)return stale();
+          found.current();
           if(Date.now()>=validUntil)return stale();
         };
         // Only a fresh verified admission may take this snapshot. The browser's

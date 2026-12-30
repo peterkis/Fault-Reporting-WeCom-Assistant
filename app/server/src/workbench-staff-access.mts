@@ -167,17 +167,19 @@ export function createStaffAccess(pool:PostgresPool,scope:string,verify:Applicat
 
   // The principal continues to carry its hospital employee key. Only a successful
   // OAuth login can create this separate application-scoped correspondence.
+  // A changed enterprise, application or department root cannot turn a native
+  // principal back into a legacy account. A foreign scope only reserves its ID.
   async function mappings(){
     const rows=await pool.query<{id:string;employee:string;provider:string;open:string|null;name:string;key:string;valid:boolean}>(`
       SELECT p.id::text,p.wecom_user_id AS employee,b.provider_user_id AS provider,
         m.provider_wecom_id AS open,m.nickname AS name,b.reporter_identity_hash AS key,
-        b.binding_status='ACTIVE' AND m.account_status<>'INACTIVE' AND m.employee_id=p.wecom_user_id
+        b.source_scope=$1 AND b.binding_status='ACTIVE' AND m.account_status<>'INACTIVE' AND m.employee_id=p.wecom_user_id
           AND NOT EXISTS(SELECT FROM directory.member_current x WHERE x.source_scope=m.source_scope
             AND x.provider_user_id<>m.provider_user_id AND (x.provider_wecom_id=m.provider_wecom_id
               OR lower(x.employee_id)=lower(m.employee_id))) AS valid
       FROM directory.identity_binding b JOIN pilot_ticket.pilot_principal p ON b.source_namespace=$3||p.id::text
       LEFT JOIN directory.member_current m ON m.source_scope=b.source_scope AND m.provider_user_id=b.provider_user_id
-      WHERE b.source_scope=$1 AND b.resolution_method=$2`,[scope,loginMethod,loginPrefix]);
+      WHERE b.resolution_method=$2`,[scope,loginMethod,loginPrefix]);
     const mapped=new Map<string,{open:string;name:string}|null>();
     for(const row of rows.rows){
       const ok=!mapped.has(row.id)&&row.valid&&row.open&&applicationMemberId(row.open)&&
@@ -245,4 +247,11 @@ export function createStaffAccess(pool:PostgresPool,scope:string,verify:Applicat
     });
   }
   return {manage,activate,mappings,confirm};
+}
+
+export async function reservedStaffAccounts(pool:PostgresTransaction){
+  const rows=await pool.query<{id:string}>(`SELECT p.id::text AS id FROM directory.identity_binding b
+    JOIN pilot_ticket.pilot_principal p ON b.source_namespace=$1||p.id::text WHERE b.resolution_method=$2`,
+    [loginPrefix,loginMethod]);
+  return new Map(rows.rows.map(row=>[row.id,null] as const));
 }

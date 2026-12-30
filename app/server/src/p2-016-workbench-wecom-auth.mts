@@ -1,3 +1,4 @@
+import {reservedStaffAccounts} from './workbench-staff-access.mjs';
 import {isTransientStorageFailure,READ_SESSION} from './platform/transient-storage-failure.mjs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { PostgresTransaction } from './platform/postgres-pool.mjs';
@@ -191,19 +192,21 @@ export function createWeComWorkbenchAuthentication({
     rawUserIdByPrincipal.clear();
     const schema = await pool.query("SELECT 1 FROM platform.schema_migration WHERE migration_id='035_p2_016_workbench_wecom_auth'");
     if (schema.rowCount !== 1) throw new Error('WORKBENCH_AUTH_SCHEMA_NOT_READY');
-    const result = await pool.query<{ principal_id: string; wecom_user_id: string }>(`SELECT DISTINCT p.id::text AS principal_id,p.wecom_user_id
+    const result = await pool.query<{ principal_id: string; wecom_user_id: string; directory_installed:boolean }>(`SELECT DISTINCT p.id::text AS principal_id,p.wecom_user_id,
+      to_regclass('directory.identity_binding') IS NOT NULL AS directory_installed
       FROM pilot_ticket.pilot_principal p
       JOIN pilot_ticket.pilot_principal_role r ON r.principal_id=p.id
       WHERE p.is_active AND r.role=ANY($1::text[])
       ORDER BY p.id::text`, [STAFF_ROLES]);
     // The legacy fixed allowlist applies only to unmanaged profiles. A staged
     // employee has no staff role and never participates in the startup mapping.
-    if (!result.rowCount || (!staff && result.rowCount > maxAllowlist)) throw new Error('WORKBENCH_AUTH_ALLOWLIST_INVALID');
+    if (!result.rowCount) throw new Error('WORKBENCH_AUTH_ALLOWLIST_INVALID');
     const rows = result.rows;
     const next = new Map<string, string>();
     managed.clear();
-    const direct=await staff?.mappings();
+    const direct=staff?await staff.mappings():rows[0]?.directory_installed?await reservedStaffAccounts(pool):undefined;
     const legacy=rows.filter(row=>!direct?.has(row.principal_id));
+    if(!staff&&legacy.length>maxAllowlist)throw new Error('WORKBENCH_AUTH_ALLOWLIST_INVALID');
     const token = legacy.length?await tokenProvider():'';
     for (let offset = 0; offset < legacy.length; offset += 32) {
       const chunk = legacy.slice(offset, offset + 32);
@@ -232,9 +235,10 @@ export function createWeComWorkbenchAuthentication({
       managed.add(row.principal_id);
       next.set(binding.open,row.principal_id);
     }
+    if(!next.size)throw new Error('WORKBENCH_AUTH_ALLOWLIST_INVALID');
     principalByUserId.clear();
     for (const [key, value] of next) principalByUserId.set(key, value);
-    for (const row of rows) rawUserIdByPrincipal.set(row.principal_id,row.wecom_user_id);
+    for (const row of rows) if(!direct?.has(row.principal_id)||managed.has(row.principal_id))rawUserIdByPrincipal.set(row.principal_id,row.wecom_user_id);
     mappingDigest = hash(JSON.stringify([...principalByUserId.entries()].sort(([a], [b]) => a.localeCompare(b))));
     initialized = true;
     if(!maintenanceTimer){
@@ -243,7 +247,7 @@ export function createWeComWorkbenchAuthentication({
       });},60000);
       maintenanceTimer.unref?.();
     }
-    return Object.freeze({ principal_count: rows.length, mapping_digest: mappingDigest });
+    return Object.freeze({ principal_count: next.size, mapping_digest: mappingDigest });
   }
 
   function ensureReady() {

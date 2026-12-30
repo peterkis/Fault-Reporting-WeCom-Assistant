@@ -266,6 +266,15 @@ for(const direct of [false,true])test('staff preauthorization needs admin, a uni
       if(direct){
         await auth.initialize();
         assert.equal((await signIn()).actor.principal_id,fresh.actor.principal_id);
+        // An organization change or disabling the directory must not reinterpret
+        // a hospital number as a raw enterprise account, even after restart.
+        for(const scoped of [undefined,createStaffAccess(pool,'other-root',async()=>null,options.accessTokenProvider,fetchImpl)]){
+          const isolated=createWeComWorkbenchAuthentication({...options,staff:scoped,fetchImpl});
+          try{
+            assert.equal((await isolated.initialize()).principal_count,1);
+            if(!scoped)await assert.rejects(isolated.unauthenticatedHandler(await loginIntent(isolated)),{status:403});
+          }finally{await isolated.close();}
+        }
         visible=false;await assert.rejects(signIn(),{status:403});visible=true;
         await pool.query("UPDATE directory.member_current SET provider_wecom_id='changed' WHERE source_scope=$1 AND employee_id='001'",[scope]);
         await assert.rejects(signIn(),{status:403});
