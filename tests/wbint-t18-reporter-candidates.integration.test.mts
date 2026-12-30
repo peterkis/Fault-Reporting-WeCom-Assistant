@@ -200,7 +200,7 @@ test('MRD-08 authorized roster oracle, pinyin projection, mixed prefix ranking a
       const department=(id:string,name:string)=>({id,name,users:corpus.filter(p=>p.areas.includes(id)).map(p=>({
         user_id:p.id,tuishiben_id:p.employee,nickname:p.nickname,disabled:p===disabled,
       })),children:[]});
-      const a=department('a','心内一科'),b=department('b','儿科'),c=department('c','隐藏科室');
+      const a=department('a','心内一科/病区'),b=department('b','儿科'),c=department('c','隐藏科室');
       const tree=[{...a,children:[b,c]}];
       let treeReads=0;
       const fetchImpl:typeof fetch=async request=>{
@@ -324,6 +324,10 @@ test('MRD-08 authorized roster oracle, pinyin projection, mixed prefix ranking a
         for(const q of [' Ｚ M ','z-m','z·m','z’m'])await compare(q,'zm');
         for(const q of ["ZHANG'Ming",'zhang  ming','ＺＨＡＮＧ－ＭＩＮＧ'])await compare(q,'zhangming');
         await compare('LÜ MEI','lvmei');
+        await compare('心内一科/病区 张明','张明','心内一科/病区');
+        await compare('zhang ming 心内一科／病区','zhangming','心内一科/病区');
+        assert.deepEqual((await lookup({q:'张明',department:'心内一科／病区'})).groups,(await lookup({q:'张明 心内一科/病区'})).groups);
+        await assert.rejects(lookup({q:'张明',department:'心内/%'}),{status:400});
         for(const q of ['张明 心内','心内 张明'])await compare(q,'张明','心内');
         for(const q of ['zhang ming 心内','心内 zhang ming'])await compare(q,'zhangming','心内');
         assert.deepEqual((await lookup({q:'张明 心内'})).groups,(await lookup({q:'心内 张明'})).groups);

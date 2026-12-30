@@ -360,6 +360,7 @@ test('MRD-27 grouped reporter lookup previews IME input and commits only explici
       await key('Tab',9);await b.waitFor('document.activeElement.ariaLabel==="联系方式"&&'+options+'.length===0');
       assert.equal(await b.evaluate('!!document.querySelector("[data-picked-reporter]")'),false);
       step='select';
+      await insert('心内／病区 z敏');await b.waitFor('terms.includes("心内/病区 z敏")&&'+options+'.length===2');
       await insert('心内 z敏');await b.waitFor('terms.includes("心内 z敏")&&'+options+'.length===2');
       await key('ArrowDown',40);await key('Enter',13,true);
       assert.equal(await b.evaluate('!!document.querySelector("[data-picked-reporter]")'),false);

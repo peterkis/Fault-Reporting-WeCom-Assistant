@@ -28,7 +28,7 @@ const unavailable=():never=>failP2016('ACTION_FAILED',503);
 function normalize(raw:unknown,max:number) {
   if(typeof raw!=='string'||!raw.isWellFormed()||raw.length>256||/[\p{Cc}\p{Cf}]/u.test(raw))failP2016();
   const value=raw.normalize('NFKC').trim().replace(/\s+/gu,' ').toLowerCase();
-  if(!value||[...value].length>max||!/^[\p{Script=Han}a-zü0-9 ·'’()-]+$/u.test(value))failP2016();
+  if(!value||[...value].length>max||!/^[\p{Script=Han}a-zü0-9 ·'’()/-]+$/u.test(value))failP2016();
   return value;
 }
 export function parseSuggestionRequest(raw:unknown):Input {
