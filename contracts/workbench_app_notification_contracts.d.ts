@@ -17,6 +17,8 @@ export interface TicketAppNotificationAuthority {
 }
 
 export interface TicketAppNotificationTargetInput {
+  /** Internal only. Never supplied by the HTTP request or inferred from a phone. */
+  readonly manualDirectory?:{readonly scope:string;readonly openId:string};
   readonly recipient?:BoundApplicationRecipient;
   readonly source_kind:TicketAppNotificationSource;
   readonly scope:YxxMemberScope;

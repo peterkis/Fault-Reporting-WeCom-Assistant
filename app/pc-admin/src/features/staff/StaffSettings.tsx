@@ -9,7 +9,7 @@ import {SearchField} from '../../design/components/SearchField/SearchField';
 import {WorkbenchLink} from '../../app/WorkbenchLink';
 import './staff.css';
 
-const states:Record<string,string>={active:'已开通',protected:'管理员或调度员',blocked:'需核对账号',pending:'待本人验证',none:'未授权'};
+const states:Record<string,string>={active:'已开通',protected:'管理员或调度员',blocked:'身份异常',pending:'待本人扫码',none:'未授权'};
 const labels={grant:'授权',revoke:'撤销授权',join:'加入处理组',leave:'移出处理组',create:'创建处理组',rename:'修改组名'};
 type Action=keyof typeof labels;
 
@@ -164,7 +164,8 @@ export function StaffSettings({principal,onBlockedChange}:{principal:Principal;o
           <Checkbox aria-label={p.name+' '+p.employee} isSelected={selectedIds.has(p.employee)} isDisabled={locked||p.status==='blocked'} onChange={add=>toggle([p.employee],add)}><Checkbox.Content><Checkbox.Control><Checkbox.Indicator/></Checkbox.Control></Checkbox.Content></Checkbox>
           <span><strong>{p.name||'姓名待核对'}</strong> <small>{p.employee}</small></span>
           <span>{departments.filter(d=>p.departments.includes(d.id)).map(d=>d.name).join('、')}</span>
-          <span data-access={p.status}>{states[p.status]}</span>
+          <span data-access={p.status} title={p.status==='pending'?'请本人用已授权的企微账号扫码。若验证失败，请核对企微姓名、应用可见范围和通讯录账号。'
+            :p.status==='blocked'?'请核对在职状态、工号及企微账号是否唯一。':undefined}>{states[p.status]}</span>
           <span>{p.teams.map(id=>teams.find(t=>t.id===id)?.name??'已停用').join('、')||'—'}</span>
         </div>)}
         {!visible.length?<div className="staff-help">没有匹配的同事</div>:null}

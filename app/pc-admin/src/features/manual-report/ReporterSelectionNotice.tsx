@@ -21,6 +21,8 @@ export function ReporterSelectionNotice({aged,reporter,disabled,restored,admissi
     :problem?'身份未核实，请重新选择或改为手填。'
     :verified&&admissionReady===false?'当前不能关联受理，请改为手填或稍后重试。'
     :verified&&reporter.state.recovered?'保存前会重新核实身份和资料。'
+    :verified&&reporter.localPick?verified.message_reachability==='REACHABLE'
+      ?'已核实企微身份，可自动通知。':'已核实企微身份，需人工联系。'
     :verified?verified.message_reachability!=='REACHABLE'?'已核实，消息暂不可达，请人工联系。'
       :verified.phone_status==='AVAILABLE'||reporter.state.contactEdited?'已核实企微身份。':'已核实，请补充联系电话。'
     :restored?'先前选择需要重新核实，请重选或改为手填。'
@@ -31,7 +33,7 @@ export function ReporterSelectionNotice({aged,reporter,disabled,restored,admissi
     <Button type="button" size="sm" tone="ghost" data-action={manual?'manual-reporter-directory':'manual-reporter-fallback'}
       isDisabled={disabled} onPress={reporter.changeMode}>{manual?'从通讯录选择':'改为手填'}</Button>
   </span>;
-  return <InlineAlert tone={problem?'warning':'neutral'} className="manual-report-audience" action={actions}>
+  return <InlineAlert tone={problem?'warning':verified&&reporter.localPick&&!reporter.state.recovered&&admissionReady!==false?verified.message_reachability==='REACHABLE'?'success':'info':'neutral'} className="manual-report-audience" action={actions}>
     <span data-picked-reporter={pick?'true':undefined} data-reporter-state={manual?'manual':status}>
       {pick?<><span className="manual-picked-name">{pick.name}<GenderIcon gender={reporter.state.localSex??(verified?verified.sex:problem?null:pick.sex)}/></span> · {pick.department}　</>:null}{hint}
       {aged&&!manual?<small data-contact-aged> 通讯录数据较旧，请核对联系电话</small>:null}

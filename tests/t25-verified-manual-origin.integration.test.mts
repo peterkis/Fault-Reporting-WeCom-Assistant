@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHmac,randomUUID} from 'node:crypto';
-import {checkDelegatedRounds,checkDirectRounds} from './helpers/manual-round-notifications.mjs';
+import {checkAutomaticRounds,checkDelegatedRounds,checkDirectRounds} from './helpers/manual-round-notifications.mjs';
 import {withT25ManualFixture} from './helpers/t25-app-notification-fixture.mjs';
 import {createT18Directory} from './helpers/t18-verified-fixture.mjs';
 import {t11Http} from './helpers/t11-completion-fixture.mjs';
@@ -55,3 +55,5 @@ test('MRD-19 delegated manual notifications follow the original member through t
  {timeout:240000},checkDelegatedRounds);
 test('MRD-19 direct App notifications recheck current qualification and original binding without converting app IDs',
  {timeout:240000},checkDirectRounds);
+
+test('automatic directory progress cards recheck the same original member and stop on revocation',{timeout:180000},checkAutomaticRounds);

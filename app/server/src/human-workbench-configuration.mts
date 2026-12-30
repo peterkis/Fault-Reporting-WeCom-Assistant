@@ -1,3 +1,4 @@
+import {applicationMemberId} from './wecom-application-member.mjs';
 import {existsSync,readFileSync, statSync} from 'node:fs';
 import {isAbsolute} from 'node:path';
 import {createHash} from 'node:crypto';
@@ -39,7 +40,7 @@ export interface ReporterSexSettings {rootRef:string;dictionary:ReporterSexDicti
 export interface WorkerRoleSettings {reporterSex?:ReporterSexSettings}
 export interface WorkbenchSettings {workbenchReporterSex?:ReporterSexSettings}
 export interface WorkerRoleSettings {reporterDirectory?:ReporterDirectorySettings&WorkbenchReporterProfileScope;staffRoot?:string;reporterPhones?:ReporterPhones;workbenchMediaEmployeeReadEnabled?:boolean;role:'WORKER';transportEnabled:boolean;botId:string;closureNotificationUndoWindowMs?:number;reporterProfiles?:WorkbenchReporterProfileScope;actorAvatars?:{rootRef:string;validationProfile:'DEPLOYMENT'|'ISOLATED_TEST'}}
-export interface ReporterDirectorySettings {rootRef:string; departmentIds:string[]; searchGrantsFile?:string;contactCacheKeyFile?:string;manualSyncEnabled?:boolean;quarantineEmployeeConflicts?:boolean;pinyinEnabled?:boolean;candidateSexDictionary?:ReporterSexDictionary;selection?:ReporterSelectionSettings}
+export interface ReporterDirectorySettings {directoryIdentityEnabled?:boolean;rootRef:string; departmentIds:string[]; searchGrantsFile?:string;contactCacheKeyFile?:string;manualSyncEnabled?:boolean;quarantineEmployeeConflicts?:boolean;pinyinEnabled?:boolean;candidateSexDictionary?:ReporterSexDictionary;selection?:ReporterSelectionSettings}
 export interface WorkbenchSettings {workbenchReporterDirectory?:ReporterDirectorySettings;workbenchStaffRoot?:string;workbenchReporterPhones?:ReporterPhones;workbenchReporterProfilesEnabled?:boolean;workbenchMediaEmployeeReadEnabled?:boolean;workbenchActorAvatarsEnabled?:boolean;workbenchActorAvatarRootRef?:string|null}
 export interface RoleSettings {reporterDirectory?:ReporterDirectorySettings;staffRoot?:string;workbenchReporterProfilesEnabled?:boolean;workbenchFollowEnabled?:boolean;workbenchManualReportDraftRecoveryEnabled?:boolean;workbenchSearchEnabled?:boolean;workbenchMediaEmployeeReadEnabled?:boolean;workbenchActorAvatarsEnabled?:boolean}
 export function configurationError(field:string):never{throw new Error('HUMAN_WORKBENCH_CONFIG_INVALID:'+field);}
@@ -48,7 +49,7 @@ function exact(value:unknown,keys:readonly string[],field:string){const r=record
 function text(value:unknown,field:string,max=512):string{if(typeof value!=='string'||!value||value.length>max||/[\r\n\x00]/u.test(value))configurationError(field);return value;}
 function directorySettings(value:unknown,worker=false):ReporterDirectorySettings{
  const field='workbenchReporterDirectory';
- const d=exact({searchGrantsFile:null,contactCacheKeyFile:null,selection:null,candidateSexDictionary:null,manualSyncEnabled:false,quarantineEmployeeConflicts:false,pinyinEnabled:false,...record(value,field)},['rootRef','departmentIds','searchGrantsFile','contactCacheKeyFile','selection','candidateSexDictionary','manualSyncEnabled','quarantineEmployeeConflicts','pinyinEnabled'],field);
+ const d=exact({directoryIdentityEnabled:false,searchGrantsFile:null,contactCacheKeyFile:null,selection:null,candidateSexDictionary:null,manualSyncEnabled:false,quarantineEmployeeConflicts:false,pinyinEnabled:false,...record(value,field)},['rootRef','departmentIds','directoryIdentityEnabled','searchGrantsFile','contactCacheKeyFile','selection','candidateSexDictionary','manualSyncEnabled','quarantineEmployeeConflicts','pinyinEnabled'],field);
  if(typeof d.manualSyncEnabled!=='boolean'||typeof d.quarantineEmployeeConflicts!=='boolean'||typeof d.pinyinEnabled!=='boolean')configurationError(field);
  const searchGrantsFile=d.searchGrantsFile===null?null:text(d.searchGrantsFile,field,2048);
  if(searchGrantsFile&&(worker||!isAbsolute(searchGrantsFile)))configurationError(field);
@@ -80,7 +81,8 @@ function directorySettings(value:unknown,worker=false):ReporterDirectorySettings
  const ids=d.departmentIds.map(v=>text(v,field,256));
  const rootRef=text(d.rootRef,field,256);
  if(rootRef.trim()!==rootRef||ids.some(id=>id.trim()!==id)||new Set(ids).size!==ids.length)configurationError(field);
- return {rootRef,departmentIds:ids.sort(),...(contactCacheKeyFile?{contactCacheKeyFile}:{}),...(candidateSexDictionary?{candidateSexDictionary}:{}),...(d.manualSyncEnabled?{manualSyncEnabled:true}:{}),...(d.quarantineEmployeeConflicts?{quarantineEmployeeConflicts:true}:{}),...(d.pinyinEnabled?{pinyinEnabled:true}:{}),...(searchGrantsFile?{searchGrantsFile}:{}),...(selection?{selection}:{})};
+ if(typeof d.directoryIdentityEnabled!=='boolean'||d.directoryIdentityEnabled&&(!contactCacheKeyFile||!worker&&!selection?.admissionEnabled))configurationError(field);
+ return {rootRef,departmentIds:ids.sort(),...(d.directoryIdentityEnabled?{directoryIdentityEnabled:true}:{}),...(contactCacheKeyFile?{contactCacheKeyFile}:{}),...(candidateSexDictionary?{candidateSexDictionary}:{}),...(d.manualSyncEnabled?{manualSyncEnabled:true}:{}),...(d.quarantineEmployeeConflicts?{quarantineEmployeeConflicts:true}:{}),...(d.pinyinEnabled?{pinyinEnabled:true}:{}),...(searchGrantsFile?{searchGrantsFile}:{}),...(selection?{selection}:{})};
 }
 function selectionKey(settings:ReporterSelectionSettings|undefined,env:NodeJS.ProcessEnv){
  if(!settings?.phoneEnabled&&!settings?.sexDictionary)return undefined;
@@ -167,6 +169,7 @@ export function parseWorkbenchSettings(value:unknown):WorkbenchSettings{
  if(routes.some(route=>route.botId!==id))configurationError('groupRoutes');
  if(routes.some(route=>!groups.includes(createHash('sha256').update(route.groupId).digest('hex'))))configurationError('groupRoutes.scope');
  const reporterDirectory=r.workbenchReporterDirectory===null?null:directorySettings(r.workbenchReporterDirectory);
+ if(reporterDirectory?.directoryIdentityEnabled&&m.identityMode!=='VERIFIED_APP_OPENID')configurationError('workbenchReporterDirectory.directoryIdentityEnabled');
  if(reporterDirectory?.selection&&m.identityMode==='UNVERIFIED')configurationError('workbenchReporterDirectory.selection');
  const staffRoot=r.workbenchStaffRoot===null?null:text(r.workbenchStaffRoot,'workbenchStaffRoot',256);
  if(staffRoot&&!r.workbenchReporterProfilesEnabled)configurationError('workbenchStaffRoot');
@@ -232,6 +235,28 @@ export function createWorkbenchNotificationOptions(settings:Pick<RoleSettings,'m
   targetResolver:{localOnly:true,async resolveCurrentTarget(input){
    input.signal.throwIfAborted();const epoch=assertEpochMsString(String(Date.now()));
    const base={schema_version:1,source_kind:input.source_kind,scope:input.scope,checked_at:formatEpochMsToShanghaiLocal(epoch),checked_at_epoch_ms:epoch};
+   if(input.manualDirectory){
+    const deny={...base,state:'NOT_ELIGIBLE' as const,reason:'UNREACHABLE' as const};
+    const {scope,openId}=input.manualDirectory;
+    if(input.source_kind!=='VERIFIED_MANUAL_REPORT'||input.recipient||m.identityMode!=='VERIFIED_APP_OPENID'
+      ||input.scope.sourceCorpScope!==m.corpId||input.scope.sourceAppScope!==m.agentId||input.scope.proofRef!==m.proofRef
+      ||!/^workbench-reporter:[a-f0-9]{64}$/u.test(scope)||!applicationMemberId(openId)
+      ||applicationMemberBinding(reporterHmacSecret,m,openId,null)!==input.scope.scopeHash)return deny;
+    // Explicit native-only organization policy. A v1 list never implicitly
+    // authorizes the directory. Bad or expired policy cannot block intake.
+    try{
+      const policy=exact(readWorkbenchJson(settings.notificationBindingsFile+'.directory.json','notificationBindingsFile'),
+        ['schemaVersion','mappingConfigHash','mappingProofRef','proofKind','validUntilEpochMs','manualDirectoryScope','deniedOwners'],'notificationBindings');
+      if(policy.schemaVersion!==2||policy.mappingConfigHash!==yxxIdentityConfigHash(m)
+        ||policy.mappingProofRef!==m.proofRef||policy.proofKind!==m.proofKind||policy.manualDirectoryScope!==scope
+        ||typeof policy.validUntilEpochMs!=='string'||!/^\d{13}$/u.test(policy.validUntilEpochMs)||Number(policy.validUntilEpochMs)<=Date.now()
+        ||!Array.isArray(policy.deniedOwners)||policy.deniedOwners.some(value=>typeof value!=='string'||!/^[a-f0-9]{64}$/u.test(value))
+        ||policy.deniedOwners.includes(input.scope.scopeHash))return deny;
+    }catch{return deny;}
+    return {...base,state:'ELIGIBLE',target:{provider:'WECOM_APP',channel_account_id:settings.appChannelAccountId,target_type:'PERSON',target_id:openId},
+      verification:{mapping_config_hash:yxxIdentityConfigHash(m),mapping_proof_ref:m.proofRef,binding_proof_ref:m.proofRef,
+        proof_kind:m.proofKind,account_status:'ACTIVE',binding_state:'VERIFIED',message_reachability:'REACHABLE'}};
+   }
    if(m.identityMode==='VERIFIED_APP_OPENID'&&input.recipient){
     let recipient;try{recipient=boundApplicationRecipient(input.recipient);}catch{return {...base,state:'NOT_ELIGIBLE',reason:'NO_MAPPING'};}
     if(input.source_kind!=='WEB_REQUEST'||input.scope.sourceCorpScope!==m.corpId||input.scope.sourceAppScope!==m.agentId||input.scope.proofRef!==m.proofRef
@@ -258,7 +283,7 @@ export function resolveWorkbenchMention(settings:RoleSettings,input:{botId:strin
 }
 export function workbenchRoleEnvironment(c:WorkbenchConfiguration,role:WorkbenchRole):NodeJS.ProcessEnv{
  const s=c.settings;
- if(role==='WORKER')return {WORKBENCH_RUNTIME_PROFILE:HUMAN_WORKBENCH_PROFILE,WORKBENCH_ROLE_SETTINGS:JSON.stringify({role,...(s.workbenchReporterDirectory?{reporterDirectory:{settings:{rootRef:s.workbenchReporterDirectory.rootRef,departmentIds:s.workbenchReporterDirectory.departmentIds,...(s.workbenchReporterDirectory.candidateSexDictionary?{candidateSexDictionary:s.workbenchReporterDirectory.candidateSexDictionary}:{}),...(s.workbenchReporterDirectory.contactCacheKeyFile?{contactCacheKeyFile:s.workbenchReporterDirectory.contactCacheKeyFile}:{}),...(s.workbenchReporterDirectory.quarantineEmployeeConflicts?{quarantineEmployeeConflicts:true}:{}),...(s.workbenchReporterDirectory.pinyinEnabled?{pinyinEnabled:true}:{}),...(s.workbenchReporterDirectory.manualSyncEnabled?{manualSyncEnabled:true}:{})},corpId:s.memberEntry.corpId,agentId:s.memberEntry.agentId,validationProfile:s.memberEntry.validationProfile}}:{}),...(s.workbenchStaffRoot?{staffRoot:s.workbenchStaffRoot}:{}),transportEnabled:s.transportEnabled,botId:s.bot.id,closureNotificationUndoWindowMs:s.closureNotificationUndoWindowMs??DEFAULT_CLOSURE_NOTIFICATION_UNDO_WINDOW_MS,...(s.workbenchMediaEmployeeReadEnabled?{workbenchMediaEmployeeReadEnabled:true}:{}),...(s.workbenchReporterPhones?{reporterPhones:s.workbenchReporterPhones}:{}),...(s.workbenchReporterSex?{reporterSex:s.workbenchReporterSex}:{}),...(s.workbenchActorAvatarsEnabled?{actorAvatars:{rootRef:s.workbenchActorAvatarRootRef,validationProfile:s.memberEntry.validationProfile}}:{}),...(s.workbenchReporterProfilesEnabled?{reporterProfiles:{corpId:s.memberEntry.corpId,agentId:s.memberEntry.agentId,validationProfile:s.memberEntry.validationProfile}}:{})}),PILOT_LOG_IDENTITY_HASH_KEY:c.identityHashKey,P2_016_REPORTER_HMAC_SECRET:c.reporterHmacSecret,...c.h5Environment,...(s.workbenchReporterDirectory||s.workbenchActorAvatarsEnabled||s.workbenchStaffRoot||s.workbenchReporterSex||s.workbenchReporterPhones?{THIRD_STAFF_INFO_SYNC_KEY:c.actorAvatarProviderKey}:{}),...(s.workbenchReporterProfilesEnabled?{APP_SECRET:c.appSecret}:{})};
+ if(role==='WORKER')return {WORKBENCH_RUNTIME_PROFILE:HUMAN_WORKBENCH_PROFILE,WORKBENCH_ROLE_SETTINGS:JSON.stringify({role,...(s.workbenchReporterDirectory?{reporterDirectory:{settings:{rootRef:s.workbenchReporterDirectory.rootRef,departmentIds:s.workbenchReporterDirectory.departmentIds,...(s.workbenchReporterDirectory.directoryIdentityEnabled?{directoryIdentityEnabled:true}:{}),...(s.workbenchReporterDirectory.candidateSexDictionary?{candidateSexDictionary:s.workbenchReporterDirectory.candidateSexDictionary}:{}),...(s.workbenchReporterDirectory.contactCacheKeyFile?{contactCacheKeyFile:s.workbenchReporterDirectory.contactCacheKeyFile}:{}),...(s.workbenchReporterDirectory.quarantineEmployeeConflicts?{quarantineEmployeeConflicts:true}:{}),...(s.workbenchReporterDirectory.pinyinEnabled?{pinyinEnabled:true}:{}),...(s.workbenchReporterDirectory.manualSyncEnabled?{manualSyncEnabled:true}:{})},corpId:s.memberEntry.corpId,agentId:s.memberEntry.agentId,validationProfile:s.memberEntry.validationProfile}}:{}),...(s.workbenchStaffRoot?{staffRoot:s.workbenchStaffRoot}:{}),transportEnabled:s.transportEnabled,botId:s.bot.id,closureNotificationUndoWindowMs:s.closureNotificationUndoWindowMs??DEFAULT_CLOSURE_NOTIFICATION_UNDO_WINDOW_MS,...(s.workbenchMediaEmployeeReadEnabled?{workbenchMediaEmployeeReadEnabled:true}:{}),...(s.workbenchReporterPhones?{reporterPhones:s.workbenchReporterPhones}:{}),...(s.workbenchReporterSex?{reporterSex:s.workbenchReporterSex}:{}),...(s.workbenchActorAvatarsEnabled?{actorAvatars:{rootRef:s.workbenchActorAvatarRootRef,validationProfile:s.memberEntry.validationProfile}}:{}),...(s.workbenchReporterProfilesEnabled?{reporterProfiles:{corpId:s.memberEntry.corpId,agentId:s.memberEntry.agentId,validationProfile:s.memberEntry.validationProfile}}:{})}),PILOT_LOG_IDENTITY_HASH_KEY:c.identityHashKey,P2_016_REPORTER_HMAC_SECRET:c.reporterHmacSecret,...c.h5Environment,...(s.workbenchReporterDirectory||s.workbenchActorAvatarsEnabled||s.workbenchStaffRoot||s.workbenchReporterSex||s.workbenchReporterPhones?{THIRD_STAFF_INFO_SYNC_KEY:c.actorAvatarProviderKey}:{}),...(s.workbenchReporterProfilesEnabled?{APP_SECRET:c.appSecret}:{})};
  const settings:RoleSettings={role,reporterOrigin:s.reporterOrigin,transportEnabled:s.transportEnabled,botInboundEnabled:s.botInboundEnabled??false,botId:s.bot.id,memberEntry:s.memberEntry,appChannelAccountId:s.appChannelAccountId,notificationBindingsFile:s.notificationBindingsFile,
   ...(role==='APP'?{...(s.workbenchReporterDirectory?{reporterDirectory:s.workbenchReporterDirectory}:{}),...(s.workbenchStaffRoot?{staffRoot:s.workbenchStaffRoot}:{}),publicOrigin:s.publicOrigin,listenPort:s.listenPort,workbenchRemindersEnabled:s.workbenchRemindersEnabled??false,workbenchFollowEnabled:s.workbenchFollowEnabled??false,workbenchManualReportDraftRecoveryEnabled:s.workbenchManualReportDraftRecoveryEnabled===true,workbenchSearchEnabled:s.workbenchSearchEnabled===true,workbenchReporterProfilesEnabled:s.workbenchReporterProfilesEnabled??false,workbenchMediaEmployeeReadEnabled:s.workbenchMediaEmployeeReadEnabled??false,workbenchActorAvatarsEnabled:s.workbenchActorAvatarsEnabled??false,closureNotificationUndoWindowMs:s.closureNotificationUndoWindowMs??DEFAULT_CLOSURE_NOTIFICATION_UNDO_WINDOW_MS,claimNotificationUndoWindowMs:s.claimNotificationUndoWindowMs??DEFAULT_CLAIM_NOTIFICATION_UNDO_WINDOW_MS,groupNotificationTargets:s.groupRoutes.map(({botId,groupId})=>({botId,groupId}))}:{}),...(role==='GATEWAY'?{groupRoutes:s.groupRoutes,personTargetHashes:s.bot.personTargetHashes,groupTargetHashes:s.bot.groupTargetHashes}:{})};
  return {WORKBENCH_RUNTIME_PROFILE:HUMAN_WORKBENCH_PROFILE,WORKBENCH_ROLE_SETTINGS:JSON.stringify(settings),PILOT_LOG_IDENTITY_HASH_KEY:c.identityHashKey,P2_016_REPORTER_HMAC_SECRET:c.reporterHmacSecret,
@@ -293,6 +318,7 @@ export function readWorkbenchRoleSettings(role:WorkbenchRole,env:NodeJS.ProcessE
  const result:RoleSettings={role,reporterOrigin:origin(r.reporterOrigin,'reporterOrigin'),transportEnabled:r.transportEnabled,botInboundEnabled:r.botInboundEnabled===true,botId:text(r.botId,'botId'),appChannelAccountId:text(r.appChannelAccountId,'appChannelAccountId'),notificationBindingsFile:file,memberEntry:m};
  if(role==='APP'){
   if(r.reporterDirectory!==undefined)result.reporterDirectory=directorySettings(r.reporterDirectory);
+  if(result.reporterDirectory?.directoryIdentityEnabled&&m.identityMode!=='VERIFIED_APP_OPENID')configurationError('workbenchReporterDirectory.directoryIdentityEnabled');
   if(result.reporterDirectory?.selection&&m.identityMode==='UNVERIFIED')configurationError('workbenchReporterDirectory.selection');
   selectionKey(result.reporterDirectory?.selection,env);
   if(r.staffRoot!==undefined)result.staffRoot=text(r.staffRoot,'staffRoot',256);

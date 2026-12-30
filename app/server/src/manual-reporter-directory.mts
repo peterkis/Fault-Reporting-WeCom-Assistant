@@ -7,6 +7,7 @@ import type {DirectorySnapshot} from './p2-007-staff-directory-contracts.mjs';
 import {failP2016,transactionP2016} from './p2-016-domain-contracts.mjs';
 import {claimQueued,lockReporterScope as lock,recordScheduledRun,reporterClock as wallClock,
   requireSyncAuthority,SyncAuthorityRevoked,SyncLeaseExpired,type SyncClaim} from './manual-reporter-sync.mjs';
+import {publishIdentities} from './manual-reporter-identity.mjs';
 import {publishContacts} from './manual-reporter-contacts.mjs';
 import {rebuildReporterSearch} from './manual-reporter-search.mjs';
 import {candidateSexCodes,normalizeReporterSex} from './reporter-directory-fields.mjs';
@@ -175,7 +176,7 @@ async function recordChanges(tx:PostgresTransaction,scope:string,id:string,data:
   if(update.rowCount!==1)reject();
 }
 
-async function publish(pool:PostgresPool,scope:string,rootHash:string,claim:SyncClaim,data:ReturnType<typeof project>,signal:AbortSignal,manual:boolean,pinyinEnabled:boolean,contacts?:{file:string;phones:Map<string,string>;dictionary:NonNullable<ReporterDirectorySettings['candidateSexDictionary']>}){
+async function publish(pool:PostgresPool,scope:string,rootHash:string,claim:SyncClaim,data:ReturnType<typeof project>,signal:AbortSignal,manual:boolean,pinyinEnabled:boolean,contacts?:{identity?:{entry:WorkbenchReporterProfileScope;secret:string;origin:DirectorySnapshot["members"]};file:string;phones:Map<string,string>;dictionary:NonNullable<ReporterDirectorySettings['candidateSexDictionary']>}){
   const {id}=claim;
   const {departments,members,memberships}=data;
   return transactionP2016(pool,async tx=>{
@@ -240,6 +241,12 @@ async function publish(pool:PostgresPool,scope:string,rootHash:string,claim:Sync
       fetched_at=EXCLUDED.fetched_at,published_at=CASE WHEN current.snapshot_version=$3 THEN current.published_at ELSE EXCLUDED.fetched_at END`,
       [scope,rootHash,version,...counts]);
     if(contacts)await publishContacts(tx,scope,version,members,contacts.phones,contacts.file,contacts.dictionary);
+    if(contacts?.identity){
+      const {origin,entry,secret}=contacts.identity;
+      await publishIdentities(tx,scope,version,members,origin,contacts.file,entry,secret);
+    }else if((await tx.query("SELECT 1 WHERE to_regclass('reporter_private.identity_candidate') IS NOT NULL")).rowCount){
+      await tx.query('DELETE FROM reporter_private.identity_candidate WHERE source_scope=$1',[scope]);
+    }
     if(pinyinEnabled)await rebuildReporterSearch(tx,scope,version,members);
     else if(previous&&previous.snapshot_version!==version&&
       (await tx.query("SELECT 1 WHERE to_regclass('reporter_search.publication') IS NOT NULL")).rowCount){
@@ -259,7 +266,7 @@ async function publish(pool:PostgresPool,scope:string,rootHash:string,claim:Sync
   });
 }
 
-export function createReporterDirectorySync(pool:PostgresPool,settings:ReporterDirectorySettings&WorkbenchReporterProfileScope,fetchImpl:typeof fetch){
+export function createReporterDirectorySync(pool:PostgresPool,settings:ReporterDirectorySettings&WorkbenchReporterProfileScope,fetchImpl:typeof fetch,identitySecret?:string){
   const scope=reporterScope(settings,settings.corpId,settings.agentId,settings.validationProfile),rootHash=digest(settings.rootRef);
   const stop=new AbortController();
   const manual=settings.manualSyncEnabled===true;
@@ -281,7 +288,9 @@ export function createReporterDirectorySync(pool:PostgresPool,settings:ReporterD
       const tree=await adapter.syncOrganizationTree({source_scope:scope,root_ref:settings.rootRef,signal:stop.signal});
       const data=project(tree,disabled,observations,settings.quarantineEmployeeConflicts===true);
       if(settings.contactCacheKeyFile&&!settings.candidateSexDictionary)reject();
+      if(settings.directoryIdentityEnabled&&(!identitySecret||!settings.contactCacheKeyFile))reject();
       const contacts=settings.contactCacheKeyFile&&settings.candidateSexDictionary?{file:settings.contactCacheKeyFile,dictionary:settings.candidateSexDictionary,
+        ...(settings.directoryIdentityEnabled&&identitySecret?{identity:{origin:tree.members,entry:settings,secret:identitySecret}}:{}),
         phones:new Map(tree.members.flatMap(m=>m.phone?[[m.provider_user_id,m.phone] as const]:[]))}:undefined;
       const version=await publish(pool,scope,rootHash,held,data,stop.signal,manual,settings.pinyinEnabled===true,contacts);
       if(data.conflicts)console.warn('REPORTER_DIRECTORY_EMPLOYEE_CONFLICTS',JSON.stringify({

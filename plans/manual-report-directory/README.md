@@ -1,5 +1,8 @@
 # 医小修新报修 · 规格与实施计划
 
+2026-12-31　员工扫码、动态目录核实与进度卡的当前决定见 [ADR-0073](../../adr/0073_native_workbench_identity.md) 和 [092 手册](../../docs/runbooks/human-workbench-runtime.md#092-代录身份与通知)。代码交付、现场启用和真实通知分开验收。
+
+
 **八轮产品决定已确认。** 本地基线为 78bb0269，记录于 2026-12-29。已发布[规格 #318](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/issues/318)，六个工作包的 [39 张实施票](tickets/README.md) 均为其直接子 Issue。发布时已逐票核对 154 条验收条件和 62 条 GitHub 原生阻塞关系。任务状态、领取和依赖以 GitHub 为准。当时尚未开始实施。
 
 **2026-12-30 交付更新。** [PR #358](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/pull/358) 已合入主线 `0ea11aa8`，总需求与 39 张实施票均已关闭。查阅[合并复盘及运行边界](../../docs/retrospectives/2026-12-30.md)、[本地试点记录](../../docs/research/manual-report-directory-pilot.md)和[现行接口](../../docs/api/README.md)。

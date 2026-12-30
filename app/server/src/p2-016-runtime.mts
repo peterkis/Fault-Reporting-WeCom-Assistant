@@ -361,7 +361,7 @@ function assembleRuntime({pool,flags={},mvpNotificationsEnabled=false,workbenchM
       const web01Http=createWeb01WorkbenchHttp(workbenchQuery,sourceGroups,workbenchFollowEnabled,workbenchFollowEnabled?follow:null,reminders);
       const web01Static=createWeb01WorkbenchStatic({enabled,embeddedLogin:Boolean(workbenchAuthentication?.embeddedLoginPath),conversationsEnabled:workbenchConversationsEnabled,notificationExceptionsEnabled,webReportsEnabled:h5?.enabled===true,attachmentsEnabled:workbenchAttachmentsEnabled,employeeMediaEnabled:workbenchMediaEmployeeReadEnabled,actorAvatarsEnabled:workbenchActorAvatarsEnabled});
       const manualAccess=policy==='MEMBER_REQUIRED'&&webOAuth.enabled?createManualMemberAccess({
-        oauth:webOAuth,config:memberConfig,identityMapping,reporterHmacSecret,appNotifications:app,reporterSuggestions,
+        pool,oauth:webOAuth,config:memberConfig,identityMapping,reporterHmacSecret,appNotifications:app,reporterSuggestions,
         myReportsEnabled:yxxSelfService?.featureFlags?.YIXIAOXIU_MY_REPORTS_ENABLED===true}):null;
       if(policy==='MEMBER_REQUIRED')memberExtension=(createYxxMemberExtension as typeof createYxxMemberExtension)({pool,oauth:webOAuth,publicOrigin:reporterOrigin,
         reporterHmacSecret,reporterMemberEntry:memberConfig,identityMapping,manualAccess,access,incidentAdapter:incidentExtension?.reporterAdapter??null,appNotifications:app,
