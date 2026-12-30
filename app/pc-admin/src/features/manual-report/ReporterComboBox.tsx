@@ -4,6 +4,7 @@ import {ComboBoxStateContext} from 'react-aria-components/ComboBox';
 import {ApiError} from '../../api/client';
 import {GenderIcon} from '../../design/components/GenderIcon/GenderIcon';
 import {Button} from '../../design/components/Button/Button';
+import {Kbd} from '../../design/components/Kbd/Kbd';
 import {RequiredMark,type useManualReportValidation} from './ManualReportValidation';
 import {readSuggestions,searchTerm,type ReporterPage,type ReporterPick} from './reporter-suggestions';
 import './reporter-combo-box.css';
@@ -22,7 +23,7 @@ interface Props extends ReporterLookup {
   validation:ReturnType<typeof useManualReportValidation>;
   disabled:boolean;
 }
-interface Search {term:string;cursor:string|null;version:string|null}
+interface Search {term:string;cursor:string|null;version:string|null;due:number}
 interface Result {request:Search;page?:ReporterPage;notice?:string}
 
 // Manual triggering prevents the unfiltered collection from opening on focus.
@@ -45,9 +46,12 @@ export function ReporterComboBox({name,value,onEdit,validation,disabled,csrf,onC
   const current=useRef<Search|null>(null);
   const unauthorized=useRef(onUnauthorized);
   useLayoutEffect(()=>{unauthorized.current=onUnauthorized;},[onUnauthorized]);
-  function start(next:Search|null){
-    current.current=next;
-    setSearch(next);
+  function start(next:Omit<Search,'due'>|null){
+    // Count from the keystroke. Rendering the form should not add another
+    // debounce interval, and an explicit next page is ready immediately.
+    const pending=next?{...next,due:performance.now()+(next.cursor?0:80)}:null;
+    current.current=pending;
+    setSearch(pending);
     setResult(null);
   }
   function edit(raw:string){
@@ -70,7 +74,7 @@ export function ReporterComboBox({name,value,onEdit,validation,disabled,csrf,onC
         setResult({request:search,notice:error instanceof ApiError&&error.status===409
           ?'通讯录已更新，请重新检索。':'暂时无法检索，可以手填。'});
       }
-    },search.cursor?0:80);
+    },Math.max(0,search.due-performance.now()));
     return ()=>{window.clearTimeout(timer);controller.abort();};
   },[search,csrf,disabled]);
 
@@ -147,7 +151,9 @@ export function ReporterComboBox({name,value,onEdit,validation,disabled,csrf,onC
           </ListBox.Section>)}
         </ListBox>
         <div className="reporter-picker-footer" onMouseDown={event=>event.preventDefault()}>
-          <span>{composing?'组字预览，选字后再选择人员':ambiguous?'同科室同名，无法区分时请手填':page?.next?'Page Down 继续查看':'↑ ↓ 选择，Enter 确认'}</span>
+          <span>{composing?'组字预览，选字后再选择人员':ambiguous?'同科室同名，无法区分时请手填'
+            :page?.next?<><Kbd keys={['PgDn']} decorative={false}/> 继续查看</>
+            :rows.length?'↑ ↓ 选择，回车确认':'可换个关键词再试'}</span>
           {page?.next?<Button type="button" size="sm" tone="ghost" isDisabled={composing} onPress={next}>下一页</Button>:null}
           <Button type="button" size="sm" tone="ghost" isDisabled={composing} onPress={()=>{start(null);onManual();}}>改为手填</Button>
           {page?.staleAt?<small>上次更新 {page.staleAt}</small>:null}

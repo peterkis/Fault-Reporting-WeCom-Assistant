@@ -91,13 +91,15 @@ export interface T43Fixture {
 }
 
 /** One original FULL_SERVICE_LOOP business App and supplied pool. Only external identity/directory are synthetic. */
-export async function withT43Fixture(run:(f:T43Fixture)=>Promise<void>,{syntheticDelivery=false,reporterDirectory=false,manualMemberH5=false,appOnly=false}:{syntheticDelivery?:boolean;reporterDirectory?:boolean;manualMemberH5?:boolean;appOnly?:boolean}={}):Promise<void>{
+export async function withT43Fixture(run:(f:T43Fixture)=>Promise<void>,{syntheticDelivery=false,reporterDirectory=false,manualMemberH5=false,appOnly=false,
+  directorySize}:{syntheticDelivery?:boolean;reporterDirectory?:boolean;manualMemberH5?:boolean;appOnly?:boolean;directorySize?:3000|4000|4273}={}):Promise<void>{
+ if(directorySize!==undefined)assert.ok(reporterDirectory&&!syntheticDelivery&&[3000,4000,4273].includes(directorySize));
  let outer:unknown;
  try{await withP2016IsolatedDatabase({databaseUrl:process.env.PILOT_DATABASE_URL,purpose:'t43full',max:4,run:async({pool,databaseUrl}:{pool:PostgresPool;databaseUrl:string})=>{
   await applyFullSchemaThrough078(databaseUrl);
   const access=createPilotAccessService({pool}),principals:string[]=[];
-  for(let index=0;index<4;index++){
-   const p=await access.upsertPrincipal({wecomUserId:'t43-staff-'+index,displayName:'T43合成人员'+index,roles:index===0?['ADMIN']:index===2?['DISPATCHER']:['HANDLER'],resolverTeamIds:index===3?[]:['PILOT_IT']});principals.push(p.id);
+  for(let index=0;index<(directorySize?9:4);index++){
+   const p=await access.upsertPrincipal({wecomUserId:'t43-staff-'+index,displayName:'T43合成人员'+index,roles:index===0?['ADMIN']:index===2?['DISPATCHER']:['HANDLER'],resolverTeamIds:index===3&&!directorySize?[]:['PILOT_IT']});principals.push(p.id);
   }
   const directory=createT18Directory();directory.setPrincipal(text(principals[0]));let directoryCalls=0;
   const offlineDirectory={...directory.directory,port:{async searchAuthorizedCandidates(){directoryCalls++;throw Error('T43_EXTERNAL_DIRECTORY_OFFLINE');},async verifyAuthorizedCandidate(){directoryCalls++;throw Error('T43_EXTERNAL_DIRECTORY_OFFLINE');}}};
@@ -122,7 +124,7 @@ export async function withT43Fixture(run:(f:T43Fixture)=>Promise<void>,{syntheti
   let failure:unknown;
   let roster:ManualDirectoryFixture|undefined;
   try{
-   if(reporterDirectory)roster=await installManualDirectory({pool,databaseUrl,principals,memberConfig,identityMapping,appNotifications});
+   if(reporterDirectory)roster=await installManualDirectory({pool,databaseUrl,principals,memberConfig,identityMapping,appNotifications,directorySize});
    tls=await createYxxBrowserFixture({pool,createApp:({origin}:{origin:string})=>{
     const created=createYxxProfile({profile:'FULL_SERVICE_LOOP',reporterPolicy:'MEMBER_REQUIRED',pool,publicOrigin:origin,reporterOrigin:origin,listenPort:0,
      ...(roster?{workbenchAuthentication:roster.authentication(origin)}:{principalIds:principals}),
@@ -146,7 +148,7 @@ export async function withT43Fixture(run:(f:T43Fixture)=>Promise<void>,{syntheti
    if(roster){
     // New directory routes require the real persisted session predicate, even
     // in the isolated profile. One employee has no active group and cannot log in.
-    for(const code of ['t43-staff-0','t43-staff-1','t43-staff-2']){
+    for(const code of Array.from({length:directorySize?9:3},(_,i)=>'t43-staff-'+i)){
      const client=httpClient(backendOrigin,origin),login=await client.get('/workbench/login');
      assert.equal(login.status,302);assert.ok(login.headers.location);
      const state=new URL(login.headers.location).searchParams.get('state');assert.ok(state);

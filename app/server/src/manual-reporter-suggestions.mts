@@ -158,6 +158,21 @@ const singleHanScores=`
     ) normalized
   )`;
 
+// No syllable can consume an all-Han name segment. Filter the one canonical
+// spelling per member before fetching department memberships. Looking up
+// every pronunciation of everyone with the same first character was costly
+// even when a longer term selected only one person.
+const hanCandidates=`candidates AS MATERIALIZED (
+  SELECT person,normalized FROM reporter_search.reading
+  WHERE source_scope=$1 AND NOT alias AND strpos(normalized,$5)>0
+    AND EXISTS (SELECT 1 FROM snapshot WHERE ready)
+),`;
+const hanScores=`
+  matches AS (
+    SELECT v.*,CASE WHEN normalized=$5 THEN 0 WHEN starts_with(normalized,$5) THEN 1 ELSE 5 END AS score
+    FROM visible v
+  )`;
+
 const indexedRelationships=`
   JOIN candidates c ON true
   JOIN LATERAL (
@@ -224,9 +239,11 @@ const visibleSex=(param:string)=>`CASE m.sex WHEN (${param}::text[])[1] THEN 'MA
 async function readPage(pool:PostgresTransaction,scope:string,grant:Grant,input:Input,offset:number,guard:Guard,indexed:boolean) {
   const session=guard(grant.sexCodes?11:10);
   if(!indexed&&(input.terms.length>2||!input.terms.some(t=>validNameTerm(t))))failP2016();
-  const singleHan=indexed&&input.terms.length===1&&/^\p{Script=Han}$/u.test(input.terms[0]??'');
-  const useReadings=indexed&&!singleHan;
-  const scores=singleHan?singleHanScores:useReadings?indexedScores:literalScores;
+  const han=indexed&&input.terms.length===1&&/^\p{Script=Han}[\p{Script=Han}0-9]*$/u.test(input.terms[0]??'');
+  const singleHan=han&&Array.from(input.terms[0]??'').length===1;
+  const useReadings=indexed&&!han;
+  const candidates=useReadings?indexedCandidates:han&&!singleHan?hanCandidates:'';
+  const scores=singleHan?singleHanScores:han?hanScores:useReadings?indexedScores:literalScores;
   // A continuation overlaps the last returned relationship by one to detect
   // deactivation without a new tree. Always use the relationship's exact key
   // for the department lookup, including immediately after publication.
@@ -236,14 +253,14 @@ async function readPage(pool:PostgresTransaction,scope:string,grant:Grant,input:
         WHERE p.source_scope=s.source_scope AND p.snapshot_version=s.snapshot_version
           AND p.member_count=s.member_count AND p.dictionary=$6)`:'true'} AS ready
       FROM directory.current_snapshot s,actor WHERE s.source_scope=$1
-    ), ${useReadings?indexedCandidates:''}
+    ), ${candidates}
     visible AS ${indexed?'MATERIALIZED':''} (
       SELECT m.provider_user_id AS person,m.employee_id AS employee,m.nickname AS name,r.provider_department_id AS department,d.name AS label,
         ${grant.sexCodes?visibleSex('$10'):'NULL::text'} AS sex,
         lower(normalize(m.nickname,NFKC)) AS n, lower(normalize(d.name,NFKC)) AS dep
-        ${singleHan?',$5::text AS term':useReadings?',c.term,c.latin':''}
+        ${singleHan?',$5::text AS term':han?',c.normalized':useReadings?',c.term,c.latin':''}
       FROM snapshot s
-      ${useReadings?indexedRelationships:literalRelationships}
+      ${candidates?indexedRelationships:literalRelationships}
       JOIN LATERAL (
         SELECT name FROM directory.department_current
         WHERE source_scope=r.source_scope AND snapshot_version=r.snapshot_version
@@ -254,7 +271,7 @@ async function readPage(pool:PostgresTransaction,scope:string,grant:Grant,input:
         AND strpos(lower(normalize(d.name,NFKC)),$7)>0
         ${singleHan?singleHanFilter:useReadings?'AND strpos(lower(normalize(d.name,NFKC)),c.facet)>0':''}
     ), ${scores}, ranked AS (
-      SELECT *,${singleHan?'score':'min(score) OVER(PARTITION BY person)'} AS priority,
+      SELECT *,${han?'score':'min(score) OVER(PARTITION BY person)'} AS priority,
         ${grant.sexCodes?sameVisiblePerson:sameName} AS ambiguous
       FROM matches
     ), page AS (

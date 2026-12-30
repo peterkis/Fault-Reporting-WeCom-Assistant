@@ -223,28 +223,38 @@ test('MRD-08 authorized roster oracle, pinyin projection, mixed prefix ranking a
         const first=await lookup({q:'zm'});assert.ok(first.next_cursor);
         // A single Han must not rescan the prefix range for every member. Check
         // actual visits, allowing PG to choose the physical access method.
-        function prefixVisits(node:unknown):number{
+        function visits(node:unknown,relation:string):number{
           if(!node||typeof node!=='object')return 0;
-          if('Relation Name' in node&&node['Relation Name']==='prefix'){
+          if('Relation Name' in node&&node['Relation Name']===relation){
             assert.ok('Actual Loops' in node&&typeof node['Actual Loops']==='number');
             return node['Actual Loops'];
           }
-          return Object.values(node).reduce<number>((sum,value:unknown)=>sum+prefixVisits(value),0);
+          return Object.values(node).reduce<number>((sum,value:unknown)=>sum+visits(value,relation),0);
         }
         let statements=0;
         const measured=new Proxy(pool,{get(target,key,receiver){
           if(key!=='query')return Reflect.get(target,key,receiver);
           return async(sql:string,params:unknown[])=>{
             if(++statements===1){
-              assert.doesNotMatch(sql,/reporter_search\.reading/u);
               const plan=await target.query('EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON) '+sql,params);
-              assert.equal(prefixVisits(plan.rows),1);
+              if(params[4]==='张'){
+                assert.doesNotMatch(sql,/reporter_search\.reading/u);
+                assert.equal(visits(plan.rows,'prefix'),1);
+              }else{
+                assert.equal(visits(plan.rows,'reading'),1);
+                assert.doesNotMatch(sql,/WITH RECURSIVE steps/u);
+              }
             }
             return target.query(sql,params);
           };
         }});
-        assert.equal((await search(measured,actor,parseSuggestionRequest({q:'张'}),guard)).state,'READY');
-        assert.equal(statements,2);
+        for(const q of ['张','张明','张明河']){
+          statements=0;
+          const actual=await search(measured,actor,parseSuggestionRequest({q}),guard);
+          assert.equal(actual.state,'READY');
+          assert.equal(statements,2);
+          assert.deepEqual(actual.groups,(await literal(pool,actor,parseSuggestionRequest({q}),guard)).groups);
+        }
         const published=async()=>(await pool.query(`SELECT xmin::text AS stamp,snapshot_version
           FROM reporter_search.publication WHERE source_scope=$1`,[scope])).rows[0];
         const original=await published();assert.equal(original?.snapshot_version,old);

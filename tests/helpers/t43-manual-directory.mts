@@ -64,12 +64,27 @@ export async function chooseReporter(client:HttpClient,q='zm',department='心内
 type Setup={
   pool:PostgresPool;databaseUrl:string;principals:string[];memberConfig:unknown;
   identityMapping:ReporterSelectionRuntime['mapping'];appNotifications:ReporterSelectionRuntime['notifications'];
+  directorySize?:3000|4000|4273|undefined;
 };
+
+// Same distribution as the first isolated MRD-08 service measurement. Preserve
+// all 409 homonyms and every seventh member's second department in each run.
+function syntheticTree(size:number,departmentIds:string[],version:string){
+  type User={user_id:string;tuishiben_id:string;nickname:string;sex:string};
+  const tree=departmentIds.map((id,i)=>({id,name:version+i,users:[] as User[],children:[]}));
+  for(let i=1;i<=size;i++){
+    const user={user_id:'person-'+i,tuishiben_id:'employee-'+i,
+      nickname:i<=409?'张同名':'陈测试'+i,sex:i%2?'m':'f'};
+    const main=tree[i%330];assert.ok(main);main.users.push(user);
+    if(i%7===0){const extra=tree[(i+1)%330];assert.ok(extra);extra.users.push(user);}
+  }
+  return tree;
+}
 
 // Use the very same delegated identities as the two OAuth users of the full
 // service fixture. Only provider responses are synthetic. Worker publication,
 // permissions, name queries, admission, member access and the Core are real.
-export async function installManualDirectory({pool,databaseUrl,principals,memberConfig,identityMapping,appNotifications}:Setup){
+export async function installManualDirectory({pool,databaseUrl,principals,memberConfig,identityMapping,appNotifications,directorySize}:Setup){
   const entry=validateYxxEntryConfig(memberConfig);
   assert.ok(entry.enabled&&entry.validationProfile==='ISOLATED_TEST');
   const migration={databaseUrl,expectedDatabase:new URL(databaseUrl).pathname.slice(1),mode:'apply' as const};
@@ -78,7 +93,8 @@ export async function installManualDirectory({pool,databaseUrl,principals,member
   await migrateManualReporterContact(migration);
   const {corpId,agentId,validationProfile}=entry;
   const dictionary={male:'m',female:'f'};
-  const settings={corpId,agentId,validationProfile,rootRef:'t43-approved',departmentIds:['ward','clinic'],
+  const settings={corpId,agentId,validationProfile,rootRef:'t43-approved',
+    departmentIds:directorySize?Array.from({length:330},(_,i)=>'s'+i):['ward','clinic'],
     candidateSexDictionary:dictionary,pinyinEnabled:true};
   const scope=reporterScope(settings,corpId,agentId,validationProfile);
   const people=[
@@ -86,7 +102,14 @@ export async function installManualDirectory({pool,databaseUrl,principals,member
     {person:'pb',employee:'eb',openUserId:'t43-open-B',memberUserId:'synthetic-B',name:'李华',sex:'m',phone:'',active:true},
   ];
   const state={ward:'心内科',clinic:'门诊部',failed:false,treeCalls:0,detailCalls:0,memberCalls:0};
-  const hooks:{beforeDetail?:(employee:string)=>Promise<void>}={};
+  if(directorySize){
+    for(const [index,person] of people.entries()){
+      const i=410+index;
+      Object.assign(person,{person:'person-'+i,employee:'employee-'+i,name:'陈测试'+i});
+    }
+    state.ward='合成科室';
+  }
+  const hooks:{beforeDetail?:(employee:string)=>Promise<void>;beforeTree?:()=>Promise<void>}={};
   const fetchImpl:typeof fetch=async(input,init)=>{
     const url=new URL(input instanceof Request?input.url:String(input));
     if(url.pathname==='/cgi-bin/user/get'){
@@ -97,7 +120,9 @@ export async function installManualDirectory({pool,databaseUrl,principals,member
     if(url.pathname==='/8024/token/getToken')return Response.json({result:'TRUE',data:{token:'synthetic'}});
     if(url.pathname==='/8024/token/getOrganizationTree'){
       state.treeCalls++;
+      await hooks.beforeTree?.();
       if(state.failed)return Response.json({result:'FALSE'});
+      if(directorySize)return Response.json({result:'TRUE',data:syntheticTree(directorySize,settings.departmentIds,state.ward)});
       const users=people.map(p=>({user_id:p.person,tuishiben_id:p.employee,nickname:p.name,sex:p.sex}));
       return Response.json({result:'TRUE',data:[
         {id:'ward',name:state.ward,users,children:[]},
@@ -119,7 +144,7 @@ export async function installManualDirectory({pool,databaseUrl,principals,member
         assert.equal(url.origin,'https://qyapi.weixin.qq.com');
         if(url.pathname==='/cgi-bin/auth/getuserinfo'){
           const code=url.searchParams.get('code');
-          assert.ok(code&&/^t43-staff-[0-2]$/u.test(code));
+          assert.ok(code&&(directorySize?/^t43-staff-[0-8]$/u:/^t43-staff-[0-2]$/u).test(code));
           return Response.json({errcode:0,userid:'open-'+code});
         }
         assert.equal(url.pathname,'/cgi-bin/batch/userid_to_openuserid');
@@ -135,9 +160,9 @@ export async function installManualDirectory({pool,databaseUrl,principals,member
   };
   const validUntilEpochMs=String(Date.now()+3600000);
   let revision=0;
-  const grant=(staff=principals,selectionFields=['PHONE','SEX'],candidateSex=true)=>replace(file,{
+  const grant=(staff=principals,selectionFields=['PHONE','SEX'],candidateSex=true,scopes?:Map<string,string[]>)=>replace(file,{
     schemaVersion:1,scope,validUntilEpochMs,revision:++revision,
-    grants:staff.map(principalId=>({principalId,departmentIds:settings.departmentIds,selectionFields,candidateSex})),
+    grants:staff.map(principalId=>({principalId,departmentIds:scopes?.get(principalId)??settings.departmentIds,selectionFields,candidateSex})),
   });
   let lastVersion='';
   const replaceBindings=async()=>{

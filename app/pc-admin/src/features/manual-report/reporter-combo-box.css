@@ -9,6 +9,8 @@
 .manual-report-page .reporter-picker [data-manual-reporter-name] {width:100%;}
 .reporter-suggestions[data-slot=combo-box-popover] {
   display:flex;
+  animation:none;
+  transition:none;
   flex-direction:column;
   width:min(360px,calc(100vw - var(--space-8)));
   max-height:min(360px,50vh);
