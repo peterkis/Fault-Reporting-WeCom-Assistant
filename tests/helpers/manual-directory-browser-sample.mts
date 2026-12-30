@@ -205,7 +205,7 @@ export async function measureInputs(f:T43Fixture,count:number,folder:string,reco
     await primary.evaluate(field+'.select()');await key(primary,'Backspace',8);
     await image(primary,'first-open');
     const pages=await actors(1),selection=await actors(2);
-    let next=false,depth=0,walks=0,switched=0,lastSwitch=0,lastPage=0;
+    let next=false,depth=0,walks=0,starts=0,switched=0,lastSwitch=0,lastPage=0;
     const seen=new Set<string>();
     const scenario=[
       ['initials','ztm','张同名'],['mixed','张tm','张同名'],['empty','liux',''],
@@ -229,7 +229,17 @@ export async function measureInputs(f:T43Fixture,count:number,folder:string,reco
       }
       if(walks<3){
         if(count>=10)await sleep(Math.max(0,lastPage+3030-performance.now()));
-        if(!next){
+        // Identical input on the final page is still the same query. End
+        // it explicitly, then begin a new traversal at the first page.
+        // Short probes also exercise a restart, without claiming a full walk.
+        if(!next||count===2&&n===2){
+          if(starts){
+            await pages.evaluate(field+'.focus();'+field+'.select()');
+            await key(pages,'Backspace',8);
+            await pages.waitFor(field+'.value===""&&!document.querySelector(".reporter-suggestions [role=option]")');
+            assert.equal(await pages.evaluate('window.mrdMeasure.counters.empty'),0);
+          }
+          starts++;
           next=(await search(pages,record,'page-start','ztm','张同名',n,80)).next;
           assert.ok(next);depth=1;seen.clear();
           const first=await pages.evaluate("Array.from(document.querySelectorAll('.reporter-suggestions [data-relationship]'),e=>e.dataset.relationship)");
@@ -257,6 +267,7 @@ export async function measureInputs(f:T43Fixture,count:number,folder:string,reco
       assert.equal(directory.state.treeCalls,1);assert.equal(directory.state.detailCalls,switched);
       if(n%10===0)console.log('MRD_INPUT_PROGRESS',n,walks,switched);
     }
+    assert.equal(starts,count>=100?3:2);
     if(count>=100){assert.equal(walks,3);assert.equal(switched,count);}
     const browsers=[];
     for(const b of owned){
@@ -267,7 +278,7 @@ export async function measureInputs(f:T43Fixture,count:number,folder:string,reco
       const {product}=await b.command('Browser.getVersion');
       browsers.push({product,counters,metrics:metricsList.filter(r=>['JSHeapUsedSize','Nodes','LayoutCount','TaskDuration'].includes(r.name))});
     }
-    return {walks,switched,browsers};
+    return {walks,starts,switched,browsers};
   }catch(error){
     failure=error;
     for(const [i,b] of owned.entries())await image(b,'failed-'+i).catch(()=>{});

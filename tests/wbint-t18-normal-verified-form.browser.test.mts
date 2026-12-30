@@ -340,6 +340,16 @@ test('MRD-27 grouped reporter lookup previews IME input and commits only explici
       assert.equal(await b.evaluate("document.querySelectorAll('.reporter-suggestions .ds-gender-icon').length"),2);
       await settle();await image(b,evidence,'grouped.png');
       await key('PageDown',34);await b.waitFor(options+'.length===1&&document.querySelector(".reporter-suggestions").innerText.includes("内科")');
+      step='restart page sequence';
+      const count=await b.evaluate("terms.length");
+      await insert('zm');await settle();
+      assert.equal(await b.evaluate('terms.length'),count,'the same term must not restart a deep page');
+      await b.evaluate(name+'.focus();'+name+'.select()');
+      await key('Backspace',8);await b.waitFor(name+'.value===""&&'+options+'.length===0');
+      assert.equal(await b.evaluate('terms.length'),count,'clearing does not search');
+      await insert('zm');await b.waitFor(options+'.length===2');
+      assert.equal(await b.evaluate("terms.length"),Number(count)+1,'re-entry starts the first page once');
+      await key('PageDown',34);await b.waitFor(options+'.length===1');
       await key('Escape',27);await b.waitFor(options+'.length===0');
       step='keyboard';
       await insert('长');await b.waitFor(options+'.length===10');
