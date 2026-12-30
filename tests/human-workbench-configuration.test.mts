@@ -44,6 +44,19 @@ test('MRD-06 manual synchronization is opt-in for App and Worker, never for Gate
  assert.doesNotMatch(JSON.stringify(workbenchRoleEnvironment(c,'GATEWAY')),/manualSyncEnabled|synthetic-directory-key/u);
 }));
 
+test('reporter employee quarantine is explicit and isolated from Gateway',()=>fixture(f=>{
+ f.settings.workbenchReporterDirectory={rootRef:'hospital',departmentIds:['a']};
+ f.env.THIRD_STAFF_INFO_SYNC_KEY='synthetic-directory-key';
+ const read=()=>{f.save();const c=readHumanWorkbenchConfiguration(f.env,{isolatedBoundaries:true});assert.ok(c.enabled);return c;};
+ const worker=()=>readWorkbenchWorkerSettings(workbenchRoleEnvironment(read(),'WORKER')).reporterDirectory;
+ assert.equal(worker()?.quarantineEmployeeConflicts,undefined);
+ Object.assign(f.settings.workbenchReporterDirectory,{quarantineEmployeeConflicts:true});
+ assert.equal(worker()?.quarantineEmployeeConflicts,true);
+ assert.doesNotMatch(JSON.stringify(workbenchRoleEnvironment(read(),'GATEWAY')),/quarantineEmployeeConflicts/u);
+ Object.assign(f.settings.workbenchReporterDirectory,{quarantineEmployeeConflicts:'true'});
+ assert.throws(read,/workbenchReporterDirectory/u);
+}));
+
 test('MRD-08 phonetic keys require explicit opt-in and never reach the Gateway',()=>fixture(f=>{
  f.settings.workbenchReporterDirectory={rootRef:'hospital',departmentIds:['a']};
  f.env.THIRD_STAFF_INFO_SYNC_KEY='synthetic-directory-key';

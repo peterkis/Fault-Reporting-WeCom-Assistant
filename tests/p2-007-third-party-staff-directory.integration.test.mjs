@@ -28,10 +28,56 @@ const databaseUrl = process.env.PILOT_DATABASE_URL;
 import {createReporterDirectorySync,reporterDirectoryStatus,reporterScope,validateReporterTree} from '../app/server/src/manual-reporter-directory.mjs';
 import {shanghaiLocalToEpochMs} from '../app/server/src/platform/time-contract.mjs';
 import {createHash,randomUUID} from 'node:crypto';
+import {migrateReporterSearch} from '../app/server/scripts/manual-reporter-search-migrate.mjs';
 import {migrateReporterSync} from '../app/server/scripts/manual-reporter-sync-migrate.mjs';
 import {createReporterSyncAdmin} from '../app/server/src/manual-reporter-sync.mjs';
 import {requireReporterSyncSchema} from '../app/server/src/manual-reporter-sync-schema.mjs';
 import {candidateSexCodes} from '../app/server/src/reporter-directory-fields.mjs';
+
+test('MRD-04 quarantines every conflicting employee and every edge before publication and indexing',async()=>{
+  const settings={rootRef:'hospital',departmentIds:['d00000'],corpId:'test',agentId:'123',validationProfile:'ISOLATED_TEST',
+    pinyinEnabled:true,manualSyncEnabled:true,quarantineEmployeeConflicts:true};
+  const scope=reporterScope(settings,settings.corpId,settings.agentId,settings.validationProfile);
+  await withP2016IsolatedDatabase({databaseUrl,purpose:'reporterconflict',run:async context=>{
+    await prepare(context);
+    const {pool}=context,params={databaseUrl:context.databaseUrl,expectedDatabase:new URL(context.databaseUrl).pathname.slice(1),mode:'apply'};
+    await migrateReporterSync(params);await migrateReporterSearch(params);
+    const original=process.env.THIRD_STAFF_INFO_SYNC_KEY;
+    process.env.THIRD_STAFF_INFO_SYNC_KEY='synthetic';
+    const sample=()=>syntheticDirectoryTree({departments:3,members:6,additionalMemberships:1});
+    let tree=sample();
+    const service=createReporterDirectorySync(pool,settings,async url=>Response.json({result:'TRUE',
+      data:url.endsWith('/getToken')?{token:'synthetic'}:tree}));
+    const count=async()=> (await pool.query(`SELECT member_count,membership_count FROM directory.current_snapshot WHERE source_scope=$1`,[scope])).rows[0];
+    try{
+      const first=await service.runOnce();
+      await pool.query("UPDATE directory.member_current SET account_status='INACTIVE' WHERE source_scope=$1 AND provider_user_id='u00003'",[scope]);
+      tree[0].users[1].tuishiben_id='E00000';
+      const filtered=await service.runOnce();
+      assert.notEqual(first,filtered);
+      assert.deepEqual(await count(),{member_count:4,membership_count:4});
+      for(const [table,column] of [['directory.membership_current','provider_user_id'],['reporter_search.reading','person'],['reporter_search.prefix','person']]){
+        assert.equal((await pool.query(`SELECT 1 FROM ${table} WHERE source_scope=$1 AND ${column} IN ('u00000','u00003')`,[scope])).rowCount,0);
+      }
+      assert.equal((await pool.query("SELECT 1 FROM directory.member_current WHERE source_scope=$1 AND snapshot_version=$2 AND provider_user_id IN ('u00000','u00003')",[scope,filtered])).rowCount,0);
+      tree[0].users.reverse();
+      assert.equal(await service.runOnce(),filtered);
+      tree[0].children[0].users[0].tuishiben_id='e00000';
+      assert.ok(await service.runOnce());
+      assert.deepEqual(await count(),{member_count:3,membership_count:3});
+      for(const d of [tree[0],...tree[0].children])for(const u of d.users)u.tuishiben_id='all-same';
+      await assert.rejects(service.runOnce(),/REPORTER_DIRECTORY_SYNC_FAILED/);
+      assert.deepEqual(await count(),{member_count:3,membership_count:3});
+      tree=sample();
+      await service.runOnce();
+      assert.deepEqual(await count(),{member_count:6,membership_count:7});
+      assert.deepEqual((await pool.query("SELECT account_status FROM directory.member_current WHERE source_scope=$1 AND provider_user_id IN ('u00000','u00003') ORDER BY provider_user_id",[scope])).rows.map(r=>r.account_status),['UNKNOWN','INACTIVE']);
+    }finally{
+      await service.close();
+      if(original===undefined)delete process.env.THIRD_STAFF_INFO_SYNC_KEY;else process.env.THIRD_STAFF_INFO_SYNC_KEY=original;
+    }
+  }});
+});
 
 test('MRD-04 publishes an isolated, complete reporter projection or keeps its previous version',async()=>{
   const settings={rootRef:'approved-root',departmentIds:['d00000'],corpId:'test',agentId:'123',validationProfile:'ISOLATED_TEST'};
