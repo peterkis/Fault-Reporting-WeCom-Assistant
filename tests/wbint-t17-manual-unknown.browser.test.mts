@@ -1,3 +1,4 @@
+import {chooseWorkbenchSelect,clickWorkbenchControl} from './helpers/heroui-workbench-controls.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID,createHash} from 'node:crypto';
@@ -52,7 +53,7 @@ test('a truly committed manual report with an unreadable HTTP acknowledgement re
       await browser.waitFor("document.querySelector('[data-manual-report-draft-status]')?.textContent.includes('草稿已过期')&&Boolean(document.querySelector('[data-action=check-manual-report-receipt]'))");
       assert.equal(await browser.evaluate("Boolean(document.querySelector('[aria-label=\"故障描述\"]'))"),false);assert.equal(await browser.evaluate("document.body.innerText.includes('T17 UNKNOWN actual reporter')"),false);
       assert.deepEqual(await browser.evaluate(copies),{drafts:[],operations:[{commandId:id,purpose:'manual-report'}]});assert.equal(posts,1);assert.deepEqual(receipts,[]);
-      await browser.evaluate("document.querySelector('[data-action=check-manual-report-receipt]').click()");await browser.waitFor("document.querySelector('[data-toast-source=manual-report]')?.textContent.includes('已核对原操作结果')");
+      await browser.evaluate("document.querySelector('[data-action=check-manual-report-receipt]').click()");await browser.waitFor("document.querySelector('[data-manual-report-result]')?.textContent.includes('已核对原操作结果')");
       assert.equal(posts,1);assert.deepEqual(receipts,['/api/workbench/reports/commands/'+id]);assert.equal(await browser.evaluate("globalThis.__t17Requests.filter(row=>row.method==='POST').length"),0);assert.deepEqual(await facts(),{intakes:1,tickets:1,receipts:1,state:'COMMITTED',actor:principal.id});
       await browser.waitFor(`(async()=>{const value=await (${copies});return value.drafts.length===0&&value.operations.length===0;})()`);assert.deepEqual(await browser.evaluate(copies),{drafts:[],operations:[]});
     }catch(failure){error=failure;try{console.log('T17_UNKNOWN_DIAGNOSTIC '+JSON.stringify(browser?{view:await browser.evaluate('({text:document.body.innerText,requests:globalThis.__t17Requests})'),copies:await browser.evaluate(copies),posts,receipts}:{}));}catch(diagnosticFailure){error=new AggregateError([error,diagnosticFailure],'BROWSER_FAILURE_DIAGNOSTICS');}}
@@ -200,4 +201,81 @@ test('unsafe preparation and failed settlement keep the operator on the original
     }catch(failure){error=failure;}
     await closeBrowserTestResources([async()=>{await browser?.close();}],error);
   },{workbenchManualReportsEnabled:true,workbenchManualReportDraftRecoveryEnabled:true,realWorkbenchAuthentication:true});
+});
+
+test('MRD-32 saved intake and queued ticket retain separate receipts, other drafts and an unresolved call',async()=>{
+  await withWeb01Fixture(async({origin,pool,runtime,certificateSpki,browserCookies}:Fixture)=>{
+    const folder=join(tmpdir(),'mrd32-'+randomUUID());await mkdir(folder);
+    const b=await launchSystemBrowser({url:origin+'/workbench/app/reports/new',width:900,height:650,cookies:browserCookies,certificateSpki});assert.ok(b);
+    let posts=0,failure:unknown,step='unconfirmed';
+    runtime.server.prependListener('request',(request,response)=>{
+      if(request.method==='POST'&&request.url==='/api/workbench/reports'&&++posts===1){
+        const end=response.end.bind(response);response.end=()=>end('{');
+      }
+    });
+    const capture=async(name:string)=>writeFile(join(folder,name+'.png'),Buffer.from(await b.screenshot(),'base64'));
+    const click=(action:string)=>clickWorkbenchControl(b,'[data-action="'+action+'"]');
+    const reset="document.activeElement?.ariaLabel==='报修人姓名'&&document.activeElement.value===''&&!document.querySelector('[data-manual-report-result]')";
+    const source="document.querySelector('[data-field-label=报修来源] select').value";
+    const submit=async(description:string)=>{
+      await type(b,'报修人姓名','合成报修人');await type(b,'联系方式','8050');await type(b,'故障描述',description);
+      await b.evaluate("document.querySelector('[aria-label=位置暂不清楚]').click()");
+      await click('submit-manual-report');
+    };
+    const outcome=async(description:string)=>{
+      const row=(await pool.query<{id:string;intake_no:string;ticket_id:string|null;ticket_no:string|null;status:string|null;assignee:string|null;review:string|null}>(`
+        SELECT i.id::text,i.intake_no,t.id::text AS ticket_id,t.ticket_no,t.status,t.assignee_id::text AS assignee,r.id::text AS review
+        FROM intake.service_intake i LEFT JOIN pilot_ticket.ticket t ON t.source_intake_id=i.id
+        LEFT JOIN intake.manual_review_item r ON r.service_intake_id=i.id
+        WHERE i.source_provider='STAFF_MANUAL_REPORT' AND i.manual_report_snapshot->>'description'=$1`,[description])).rows;
+      assert.equal(row.length,1);const item=row[0];assert.ok(item);return item;
+    };
+    try{
+      await b.waitFor("document.querySelector('[data-action=submit-manual-report]')?.disabled===false");
+      await submit('打印机无法打印');
+      await b.waitFor("document.querySelector('[data-action=new-after-pending]')?.disabled===false");
+      assert.equal(await b.evaluate("!!document.querySelector('[data-manual-report-result]')"),false);
+      await click('new-after-pending');await b.waitFor(reset);
+      await type(b,'报修人姓名','先前来电');
+      await b.waitFor("document.querySelector('[data-manual-report-draft-status]')?.textContent.includes('草稿已保存')");
+      const preserved=object(await b.evaluate(copies));
+      assert.equal(Array.isArray(preserved.drafts)&&preserved.drafts.length,2);
+      assert.equal(Array.isArray(preserved.operations)&&preserved.operations.length,1);
+      await click('new-manual-draft');await b.waitFor(reset);
+      step='saved';
+      await chooseWorkbenchSelect(b,'[data-field-label=报修来源]','ON_SITE');
+      await submit('空调坏了');
+      await b.waitFor("document.querySelector('[data-outcome=saved]')?.checkVisibility()");
+      const saved=await outcome('空调坏了');
+      assert.equal(saved.ticket_id,null);assert.equal(saved.review,null);
+      const receipt="document.querySelector('[data-manual-report-result]')";
+      const open="document.querySelector('[data-action=open-admitted-report]')";
+      assert.equal(await b.evaluate(receipt+'.innerText.includes('+JSON.stringify(saved.intake_no)+')'),true);
+      assert.match(String(await b.evaluate(receipt+'.innerText')),/本次未生成工单/u);
+      assert.equal(await b.evaluate(open+'.getAttribute("href")'),'/workbench/app/items/intake/'+saved.id);
+      assert.equal(await b.evaluate("location.pathname.endsWith('/reports/new')&&!document.querySelector('[data-toast-source=manual-report]')"),true);
+      await capture('saved');
+      await click('next-manual-report');await b.waitFor(reset);
+      assert.equal(await b.evaluate(source),'ON_SITE');
+      assert.equal(await b.evaluate("document.querySelector('[aria-label=位置暂不清楚]').checked"),false);
+      await b.waitFor("document.querySelector('[data-action=show-manual-drafts]')?.textContent.includes('草稿 1')&&document.querySelector('[data-action=show-pending]')?.textContent.includes('待核对 1')");
+      await b.evaluate('new Promise(resolve=>setTimeout(resolve,650))');
+      assert.deepEqual(await b.evaluate(copies),preserved,'a source-only form must not allocate a slot or clear other calls');
+      await capture('continued');
+      step='queued';
+      await submit('电脑坏了');
+      await b.waitFor("document.querySelector('[data-outcome=queued]')?.checkVisibility()");
+      const queued=await outcome('电脑坏了');assert.ok(queued.ticket_id&&queued.ticket_no);
+      assert.equal(queued.status,'QUEUED');assert.equal(queued.assignee,null);
+      assert.equal(await b.evaluate(receipt+'.innerText.includes('+JSON.stringify(queued.ticket_no)+')'),true);
+      assert.equal(await b.evaluate(receipt+'.querySelector("[data-tone=primary]").dataset.action'),'next-manual-report');
+      assert.equal(await b.evaluate(open+'.getAttribute("href")'),'/workbench/app/items/ticket/'+queued.ticket_id);
+      assert.deepEqual(await b.evaluate(copies),preserved);await capture('queued');
+      await click('open-admitted-report');
+      await b.waitFor("location.pathname.endsWith('/items/ticket/"+queued.ticket_id+"')");
+      assert.deepEqual(await outcome('电脑坏了'),queued,'viewing a queued ticket cannot claim it');
+      assert.equal(posts,3);console.log('MRD32 screenshots',folder);
+    }catch(error){failure=error;await capture('failure');console.log('MRD32 stage',step,folder);}
+    await closeBrowserTestResources([()=>b.close()],failure);
+  },{workbenchManualReportsEnabled:true,workbenchManualReportDraftRecoveryEnabled:true,workbenchManualReviewEnabled:true,realWorkbenchAuthentication:true});
 });

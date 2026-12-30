@@ -1,3 +1,4 @@
+import {ManualReportReceipt,type ContinueReport} from './ManualReportReceipt';
 import {ReporterSelectionNotice} from './ReporterSelectionNotice';
 import {useReporterSelection,type ReporterSelectionState} from './use-reporter-selection';
 import {ManualEditorNotice} from './ManualEditorNotice';
@@ -50,19 +51,24 @@ export function ManualReportForm({principal,onBlockedChange}:{principal:Principa
   const {slot,failed,change}=useManualDraftSlot(principal);
   const [attempt,setAttempt]=useState(0);
   const retryEditor=()=>{setSeed(null);setAttempt(n=>n+1);};
-  const [seed,setSeed]=useState<{id:string;self:boolean;value:ManualReportInput;reporter:ReporterSelectionState}|null>(null);
+  const [seed,setSeed]=useState<{id:string;self:boolean;value:ManualReportInput;reporter?:ReporterSelectionState}|null>(null);
   useEffect(()=>{if(slot)setSeed(null);},[slot]);
   if(failed)return <ErrorState title="草稿暂时无法读取，原内容未覆盖" onRetry={()=>window.location.reload()}/>;
   if(!slot)return <DetailLoading inline label="正在读取本机草稿…"/>;
   const transfer=seed?.id===slot.id&&seed.self===slot.self?seed:null;
   const initial=transfer?.value??emptyManualReportInput();
+  const next:ContinueReport=source=>{
+    const id=crypto.randomUUID();
+    setSeed({id,self:false,value:{...emptyManualReportInput(),source}});
+    change({id,self:false});
+  };
   const mode=(self:boolean,value:ManualReportInput,reporter:ReporterSelectionState)=>{
     setSeed({id:slot.id,self,value,reporter});change({id:slot.id,self});
   };
-  return slot.self?<ManualSelfHandlingForm key={slot.id+':'+attempt} retryEditor={retryEditor} draftId={slot.id} principal={principal} initialValue={initial} initialReporter={transfer?.reporter} onOrdinary={(value,reporter)=>mode(false,value,reporter)} onBlockedChange={onBlockedChange}/>
-    :<OrdinaryManualReportForm key={slot.id+':'+attempt} retryEditor={retryEditor} draftId={slot.id} principal={principal} initialValue={initial} initialReporter={transfer?.reporter} onSelf={(value,reporter)=>mode(true,value,reporter)} onBlockedChange={onBlockedChange}/>;
+  return slot.self?<ManualSelfHandlingForm key={slot.id+':'+attempt} retryEditor={retryEditor} onNext={next} draftId={slot.id} principal={principal} initialValue={initial} initialReporter={transfer?.reporter} onOrdinary={(value,reporter)=>mode(false,value,reporter)} onBlockedChange={onBlockedChange}/>
+    :<OrdinaryManualReportForm key={slot.id+':'+attempt} retryEditor={retryEditor} onNext={next} draftId={slot.id} principal={principal} initialValue={initial} initialReporter={transfer?.reporter} onSelf={(value,reporter)=>mode(true,value,reporter)} onBlockedChange={onBlockedChange}/>;
 }
-function OrdinaryManualReportForm({principal,retryEditor,draftId,initialValue,initialReporter,onSelf,onBlockedChange}:{principal:Principal;retryEditor:()=>void;draftId:string;initialValue:ManualReportInput;initialReporter:ReporterSelectionState|undefined;onSelf:(value:ManualReportInput,reporter:ReporterSelectionState)=>void;onBlockedChange:(value:boolean)=>void}){
+function OrdinaryManualReportForm({principal,retryEditor,draftId,initialValue,initialReporter,onNext,onSelf,onBlockedChange}:{onNext:ContinueReport;principal:Principal;retryEditor:()=>void;draftId:string;initialValue:ManualReportInput;initialReporter:ReporterSelectionState|undefined;onSelf:(value:ManualReportInput,reporter:ReporterSelectionState)=>void;onBlockedChange:(value:boolean)=>void}){
   const client=useQueryClient(),request=useRef<AbortController|null>(null),mounted=useRef(true),generation=useRef(0);
   const [value,setValue]=useState<ManualReportInput>(initialValue),[pending,setPending]=useState<ManualReportAdmissionCommand|null>(null),[state,setState]=useState<State>('idle'),[message,setMessage,messageRevision]=useFeedbackState(''),[result,setResult]=useState<ManualReportAdmissionResult|null>(null);
   const [selected,setSelected]=useState<WorkbenchReporterCandidate|null>(null),[manual,setManual]=useState(false),[selectionIntent,setSelectionIntent]=useState(Boolean(initialReporter?.pick)),[page,setPage]=useState<WorkbenchReporterCandidates|null>(null),[searchMessage,setSearchMessage]=useState(''),[searching,setSearching]=useState(false);
@@ -107,12 +113,12 @@ function OrdinaryManualReportForm({principal,retryEditor,draftId,initialValue,in
   }
   useEffect(()=>{if(context.error instanceof ApiError&&[401,403,404].includes(context.error.status))deny(context.error);},[context.error]);
   const refresh=()=>{void client.invalidateQueries({queryKey:['board',principal.principal_id]});};
-  async function accepted(id:string,accepted:ManualReportAdmissionResult,label:string){
+  async function accepted(id:string,accepted:ManualReportAdmissionResult){
     markSelfWrite(principal.principal_id,{intakeId:accepted.intake_id});
     if(accepted.ticket)markSelfWrite(principal.principal_id,{kind:'ticket',id:accepted.ticket.id,intakeId:accepted.intake_id});
     if(accepted.review)markSelfWrite(principal.principal_id,{kind:'review',id:accepted.review.id,intakeId:accepted.intake_id});
     const cleaned=await draft.success(id);if(!mounted.current)return;setPending(null);setValue(emptyManualReportInput());setSelected(null);reporter.reset();setSelectionIntent(false);setPage(null);setResult(accepted);setState('succeeded');
-    setMessage((accepted.review?'报修已登记，待人工复核。':label)+(cleaned?'':' 草稿未能清空：为避免重复提交，暂时只能查看。点击重试。'));refresh();
+    setMessage(cleaned?'':'草稿未能清空，请先核对上次操作。');refresh();
   }
   async function submit(){
     if(suggestionsEnabled&&selectionRequired){
@@ -137,7 +143,7 @@ function OrdinaryManualReportForm({principal,retryEditor,draftId,initialValue,in
     try{
       await draft.prepare(command);if(controller.signal.aborted||token!==generation.current)return;
       dispatched=true;const admitted=await api.submitManualReport(command,principal.csrf_token,controller.signal);if(!mounted.current||controller.signal.aborted||token!==generation.current)return;
-      await accepted(command.client_command_id,admitted,admitted.replayed?'已受理：已核对原操作结果。':'已受理报修。');
+      await accepted(command.client_command_id,admitted);
     }catch(error){
       if(!mounted.current||controller.signal.aborted||token!==generation.current)return;
       if(error instanceof ApiError&&command.reporter.verification==='VERIFIED_SELECTION'){
@@ -163,7 +169,7 @@ function OrdinaryManualReportForm({principal,retryEditor,draftId,initialValue,in
     if(!mounted.current||request.current)return;
     const controller=new AbortController(),token=generation.current;request.current=controller;setState('checking');
     try{const receipt=await readManualReceipt(principal.principal_id,id,false,controller.signal);if(!mounted.current||controller.signal.aborted||token!==generation.current)return;
-      if(receipt.state==='COMMITTED')await accepted(id,receipt.result,'已受理：已核对原操作结果。');
+      if(receipt.state==='COMMITTED')await accepted(id,receipt.result);
       else if(receipt.state==='FAILED'){const cleaned=await release(id,!pending,{notifyLocal:false});if(!mounted.current)return;
         if(!cleaned){setState('unknown');setMessage('未能清理原操作，请先核对结果。');return;}
         setPending(null);setState('denied');setMessage('已核对原操作失败；请确认后再发起新的报修。');}
@@ -213,8 +219,8 @@ function OrdinaryManualReportForm({principal,retryEditor,draftId,initialValue,in
         id={draftId} self={false} draft={draft} check={check} hasBody={Boolean(pending)}
         blocked={moving||busy||!!result||blocked||(unresolved&&!draft.operationId)}/>:null}<Link to="/" data-action="return-workbench" aria-disabled={blocked} onClick={event=>{if(blocked)event.preventDefault();}}>返回工作台</Link></>}/>
     {draft.enabled?<ManualEditorNotice editor={draft.editor} retry={retryEditor}/>:null}
-    <ToastFeedback revision={messageRevision} source="manual-report" state={state}>{message}</ToastFeedback>{result?<div data-manual-report-result className="manual-report-receipt" role="region" aria-label="报修受理结果"><h2>报修已登记</h2>{result?<><p>{result.ticket?'工单 '+result.ticket.number+' 已进入待接单队列。':result.review?'报修 '+result.intake_no+' 已登记，请继续人工复核。':'报修 '+result.intake_no+' 已保存原始情况。'}</p><p>{result.reporter_verification==='VERIFIED'?(result.manual_contact_required?'本次成员已核实，消息暂不可达，请人工联系。':result.ticket?'本次成员已核实，通知结果请在工单中查看。':'已核实报修人身份。'):'报修人联系方式已记录，请通过电话或现场联系；不会自动发送消息。'}</p>
-      <div className="manual-report-controls"><Link data-action="open-admitted-report" className="receipt-next" to={'/items/'+(result.ticket?'ticket/'+result.ticket.id:result.review?'review/'+result.review.id:'intake/'+result.intake_id)} aria-disabled={blocked} onClick={event=>{if(blocked)event.preventDefault();}}>{result.ticket?'查看工单':result.review?'打开报修并复核':'查看已保存的报修'}</Link><HButton type="button" isDisabled={blocked} data-action="next-manual-report" onPress={()=>{setResult(null);setMessage('');setState('idle');}} tone="secondary">继续代录下一条</HButton></div></>:null}</div>:null}
+    <ToastFeedback revision={messageRevision} source="manual-report" state={state}>{message}</ToastFeedback>
+    {result&&!unresolved?<ManualReportReceipt result={result} onNext={onNext}/>:null}
     {!principal.manual_reports_enabled?<EmptyState size="page" title="代录报修尚未开放" description="返回工作台继续处理。"/>:context.isPending?<DetailLoading inline label="正在加载代录可用操作…"/>:context.isError&&!context.data?<ErrorState title="代录操作没有读出来" onRetry={()=>{void context.refetch();}}/>:<HForm data-manual-report-form validationBehavior="aria" hidden={Boolean(result&&!unresolved)} onSubmit={event=>validation.onSubmit(event,()=>{void submit();})}>{context.isError&&context.data?<InlineAlert tone="danger">代录操作没有读出来，使用现有读取入口再试。填写内容仍会保留。</InlineAlert>:null}
       <Toolbar aria-label="报修方式" className="manual-report-mode">
         <p className="manual-report-operator">代录人：{principal.display_name}</p>

@@ -65,6 +65,7 @@ test('MRD-12/13/28 verified callback survives mode changes, rollback and explici
     assert.equal(await reportCount(),0);
     const first=[startPath,2,'DIRECTORY_SELECTION','PILOT_IT',true];
     assert.deepEqual(await writes(),[first]);
+    assert.equal(await browser.evaluate('!!document.querySelector("[data-manual-report-result]")'),false);
     await capture('requires-review');
     await click('manual-report-review-fallback');
     await browser.waitFor("document.querySelector('[data-action=submit-manual-report]')?.disabled===false");
@@ -76,12 +77,24 @@ test('MRD-12/13/28 verified callback survives mode changes, rollback and explici
     const receipt=await browser.evaluate("document.querySelector('[data-manual-report-result]').innerText");
     assert.doesNotMatch(String(receipt),/接单|通知结果请在工单|已开始|t43-open|8002/u);
     assert.equal(await reportCount(),1);assert.deepEqual(await writes(),[first,[path,2,'DIRECTORY_SELECTION',null,true]]);
+    assert.equal(await browser.evaluate('document.querySelector("[data-outcome=review] [data-tone=primary]").dataset.action'),'open-admitted-report');
+    assert.equal(await browser.evaluate('!!document.querySelector("[data-toast-source=manual-report]")'),false);
     await capture('ordinary-review');
     await click('next-manual-report');
     await chooseAndSwitch('合成门诊电话打印机打印不了。');
     await click('submit-manual-self-handling');
     await browser.waitFor("document.querySelector('[data-action=open-admitted-report]')?.href.includes('/items/ticket/')");
+    assert.equal(await browser.evaluate('document.querySelector("[data-outcome=started] [data-tone=primary]").dataset.action'),'open-admitted-report');
+    assert.equal(await browser.evaluate('!!document.querySelector("[data-toast-source=manual-report]")'),false);
     await capture('started');
+    await click('next-manual-report');
+    await browser.waitFor("document.activeElement?.ariaLabel==='报修人姓名'&&!document.querySelector('[data-manual-report-result]')");
+    for(const label of ['报修人姓名','联系方式','报修人科室','故障位置','故障描述'])assert.equal(await value(label),'');
+    assert.equal(await browser.evaluate(`!document.querySelector('[data-picked-reporter],[data-manual-team],[data-action=submit-manual-self-handling]')&&
+      !document.querySelector('[data-action=choose-manual-self-handling] input').checked&&!document.querySelector('[aria-label=位置暂不清楚]').checked&&
+      document.querySelector('[data-field-label=报修来源] select').value==='PHONE'`),true);
+    await browser.waitFor("document.querySelector('[data-action=show-manual-drafts]')?.textContent.includes('草稿 0')");
+    await capture('continued');
     assert.equal(await reportCount(),2);
     assert.deepEqual(await writes(),[first,[path,2,'DIRECTORY_SELECTION',null,true],first]);
     const saved=await f.pool.query(`SELECT t.status,t.assignee_id::text,c.report_department,c.contact,c.contact_source
@@ -160,7 +173,7 @@ test('T19 production form explicitly chooses self handling, restores the encrypt
       }
       await browser.evaluate("document.querySelector('[aria-label=故障描述]').focus()");
       await send();
-      await browser.waitFor("document.querySelector('[data-toast-source=manual-report]')?.textContent.includes('已受理并开始处理')");
+      await browser.waitFor("document.querySelector('[data-manual-report-result][data-outcome=started]')?.textContent.includes('已受理并开始处理')");
       const posts=await browser.evaluate('globalThis.__t19Posts');assert.ok(Array.isArray(posts));assert.equal(posts.length,1);const post=object(posts[0]),command=object(post.body);assert.equal(post.path,'/api/workbench/reports/take-and-start');assert.equal(command.resolver_team_id,'PILOT_IT');assert.equal(object(command.reporter).verification,'UNVERIFIED');
       const cookie=cookies[0];assert.ok(cookie);const receiptResponse=await fetch(backendOrigin+'/api/workbench/reports/commands/'+text(command.client_command_id),{headers:{cookie}});assert.equal(receiptResponse.status,200);
       const result=object(object(await receiptResponse.json()).result),ticket=object(result.ticket);assert.equal(ticket.status,'IN_PROGRESS');assert.equal(result.review,null);

@@ -98,6 +98,19 @@ Body 最多 16 KiB。字段不得包含患者详情、口令或其它敏感业�
 
 见[手填结果 Schema](../../../contracts/workbench_manual_report_result.schema.json)、[核实结果 Schema](../../../contracts/workbench_verified_manual_report_result.schema.json)。回执不含人员姓名/联系方式、完整描述或 private proof。所有分支均 `external_notification:false`；资格不表示已创建 Delivery 或已送达。T18 不调用 SDK/Sender，后续 H5／VERIFIED_MANUAL 通知由 T25（#80）与原独立外发开关、Outbox/Delivery 合同承担。
 
+### PC 原页回执与连续登记
+
+[MRD-32](../../../plans/manual-report-directory/tickets/32.md) 以成功返回的原始对象决定入口。显示受理编号、来源和已生成的工单编号。回放说明记录的是当时结果，查看时按当前权限重新读取。未定操作继续核对，已回滚的本人办理保留明确改为普通办理的入口。两者都不显示成功回执。
+
+| 原始结果 | 原页主操作 | 查看入口 |
+| --- | --- | --- |
+| 普通受理已建单 | 继续代录下一条 | 查看工单，不执行接单 |
+| 有待复核材料，含同时建单的情形 | 查看复核材料 | 打开原复核对象 |
+| 只有受理记录 | 继续代录下一条 | 查看报修记录 |
+| 本人已承接并开始 | 查看工单 | 打开原工单 |
+
+成功只结清原稿和原命令。点击「继续代录下一条」打开独立的普通空表，聚焦姓名，仅保留电话或现场来源。单有来源不占草稿名额，不自动打开其他未提交草稿或待核对操作。
+
 ## 4. 幂等、确定拒绝与 GET 回执
 
 账本沿原 authenticated principal＋`WORKBENCH_MANUAL_REPORT` 用途＋UUID，保存规范化原命令的 hash。相同 UUID 改变原意图返回 409，不改写旧命令或快照。业务 savepoint 内仅已明确确认的业务拒绝回滚受理事实并写入终态 `FAILED` 回执；暂态存储故障（`40P01`/`55P03`/`57014`/`40001`/`25P03` 或显式 `503 WORKBENCH_STORAGE_FAILED`）、可重试 `403 P2_016_SCOPE_SNAPSHOT_CHANGED` 及未确认的目录超时、端口占用、畸形证明（含含 `INACTIVE`/`UNVERIFIED` 但时钟或任意字段不完整的证明）均回滚整笔事务且**不写终态 `FAILED` 回执**，同一 UUID 恢复后可重新执行并重放。其他非暂态数据库异常（如触发器 `P0001`、缺表 `42P01` 等部署故障）保持基线兜底：回滚业务 savepoint 后写入终态 `FAILED / P2_016_ACTION_FAILED`，同一 UUID 重放返回 `503` 已存结果而不再执行，需以新 UUID 重新提交。没有另建 Ticket、Person、owner 或 receipt 事实源。

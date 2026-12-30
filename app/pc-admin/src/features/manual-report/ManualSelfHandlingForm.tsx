@@ -1,3 +1,4 @@
+import {ManualReportReceipt,type ContinueReport} from './ManualReportReceipt';
 import {ReporterSelectionNotice} from './ReporterSelectionNotice';
 import {useReporterSelection,type ReporterSelectionState} from './use-reporter-selection';
 import {manualReportCapabilitiesKey} from './use-manual-report-draft';
@@ -32,7 +33,7 @@ import {Kbd} from '../../design/components/Kbd/Kbd';
 import {useManualReportValidation} from './ManualReportValidation';
 import {ManualReportFields} from './ManualReportFields';
 type State='idle'|'review'|'review-legacy'|'submitting'|'checking'|'unknown'|'succeeded'|'denied';
-export function ManualSelfHandlingForm({principal,retryEditor,draftId,initialValue,initialReporter,onOrdinary,onBlockedChange}:{principal:Principal;retryEditor:()=>void;draftId:string;initialValue:ManualReportInput;initialReporter:ReporterSelectionState|undefined;onOrdinary:(value:ManualReportInput,reporter:ReporterSelectionState)=>void;onBlockedChange:(blocked:boolean)=>void}){
+export function ManualSelfHandlingForm({principal,retryEditor,draftId,initialValue,initialReporter,onNext,onOrdinary,onBlockedChange}:{onNext:ContinueReport;principal:Principal;retryEditor:()=>void;draftId:string;initialValue:ManualReportInput;initialReporter:ReporterSelectionState|undefined;onOrdinary:(value:ManualReportInput,reporter:ReporterSelectionState)=>void;onBlockedChange:(blocked:boolean)=>void}){
   const client=useQueryClient(),[value,setValue]=useState(initialValue),[team,setTeam]=useState(''),[contextTeam,setContextTeam]=useState(''),[pending,setPending]=useState<ManualReportSelfHandlingCommand|null>(null),[state,setState]=useState<State>('idle'),[message,setMessage,messageRevision]=useFeedbackState(''),[result,setResult]=useState<ManualReportSelfHandlingResult|null>(null);
   const validation=useManualReportValidation(value,true,team);
   const request=useRef<AbortController|null>(null),epoch=useRef(0),mounted=useRef(true),allowed=principal.manual_reports_enabled&&principal.ticket_self_handling_enabled;
@@ -58,7 +59,7 @@ export function ManualSelfHandlingForm({principal,retryEditor,draftId,initialVal
   useEffect(()=>{if(context.error instanceof ApiError&&[401,403,404].includes(context.error.status))void refuse(context.error);},[context.error]);
   async function accepted(id:string,result:ManualReportSelfHandlingResult,token:number){
     markSelfWrite(principal.principal_id,{kind:'ticket',id:result.ticket.id,intakeId:result.intake_id});
-    const cleaned=await draft.success(id);if(!mounted.current||token!==epoch.current)return;setPending(null);reporter.reset();setValue(emptyManualReportInput());setTeam('');setResult(result);setState('succeeded');setMessage('已受理并开始处理。这是当时结果，当前进度请打开工单查看。'+(cleaned?'':' 提交结果尚待核对，请先核对上次操作。'));void client.invalidateQueries({queryKey:['board',principal.principal_id]});
+    const cleaned=await draft.success(id);if(!mounted.current||token!==epoch.current)return;setPending(null);reporter.reset();setValue(emptyManualReportInput());setTeam('');setResult(result);setState('succeeded');setMessage(cleaned?'':'草稿未能清空，请先核对上次操作。');void client.invalidateQueries({queryKey:['board',principal.principal_id]});
   }
   async function submit(){
     if(reviewRequired||selectionRequired||!capabilities.data?.can_create||capabilities.isError||request.current||unresolved||!draft.canSubmit||!context.data?.can_take_and_start||context.isError||!context.data.resolver_teams.some(t=>t.id===team))return;
@@ -156,9 +157,6 @@ export function ManualSelfHandlingForm({principal,retryEditor,draftId,initialVal
       </FormActions>
     </HForm>
     <ToastFeedback enabled={state!=='review'} revision={messageRevision} source="manual-report" state={state==='review-legacy'?'denied':state}>{message}</ToastFeedback>
-    {result?<div data-manual-report-result className="manual-report-receipt" role="region" aria-label="报修受理结果">
-      <p>工单 {result.ticket.number}。{result.manual_contact_required?'请按本次联系方式联系报修人。':'已核实报修人身份。'}</p>
-      <Link data-action="open-admitted-report" to={'/items/ticket/'+result.ticket.id} aria-disabled={blocked} onClick={e=>{if(blocked)e.preventDefault();}}>打开工单继续处理</Link>
-    </div>:null}
+    {result&&!unresolved?<ManualReportReceipt result={result} self onNext={onNext}/>:null}
   </section>;
 }

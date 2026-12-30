@@ -78,6 +78,9 @@ test('N and Ctrl+Enter respect IME, ordinary Enter, repeat and a simultaneous cl
       assert.equal(await b.evaluate(posts+'.length'),1);
       await b.evaluate('window.releaseAdmission()');
       await b.waitFor("document.querySelector('[data-manual-report-result]')?.checkVisibility()");
+      await clickWorkbenchControl(b,'[data-action=next-manual-report]');
+      await b.waitFor("document.activeElement?.ariaLabel==='报修人姓名'&&document.activeElement.value===''");
+      assert.equal(await b.evaluate("!!document.querySelector('[data-action=show-manual-drafts]')"),false);
       assert.equal(await b.evaluate(posts+'.length'),1);
     }finally{await b.close();}
   },{workbenchManualReportsEnabled:true,workbenchSearchEnabled:true,realWorkbenchAuthentication:true});
@@ -223,7 +226,7 @@ test('the actual production staff form restores an encrypted manual draft and ex
       await browser.waitFor("document.querySelector('[data-manual-report-draft-status]')?.textContent.includes('草稿已保存')");
       assert.equal(await browser.evaluate(`document.elementFromPoint(${mouse.x},${mouse.y}).closest('button')?.dataset.action`),'submit-manual-report');
       await browser.command('Input.dispatchMouseEvent',{...mouse,type:'mouseReleased',buttons:0});
-      await browser.waitFor("document.querySelector('[data-toast-source=manual-report]')?.textContent.includes('已受理')");
+      await browser.waitFor("document.querySelector('[data-manual-report-result][data-outcome=queued]')?.textContent.includes('待接单')");
       const posts=await browser.evaluate("globalThis.__t17Requests.filter(row=>row.method==='POST')");assert.ok(Array.isArray(posts));assert.equal(posts.length,1);
       const post=object(posts[0]),body=object(post.body),commandId=string(body.client_command_id);assert.equal(post.path,'/api/workbench/reports');assert.equal(body.source,'PHONE');assert.equal(object(body.reporter).verification,'UNVERIFIED');assert.ok(!Object.hasOwn(body,'actor_principal_id'));
       assert.equal(await browser.evaluate("globalThis.__t17Requests.some(row=>/yixiaoxiu|wecom/.test(row.path))"),false);

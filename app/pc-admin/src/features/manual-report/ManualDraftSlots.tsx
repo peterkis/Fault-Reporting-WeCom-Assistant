@@ -21,7 +21,7 @@ const slot=(s:DraftScope):Slot=>({id:s.id,self:s.purpose===selfPurpose});
 // only the chosen purpose, and leave any immutable pending command in place.
 async function resolveSlot(principal:Principal,id:string|null,self:boolean,signal:AbortSignal):Promise<Slot>{
   const owner=principal.principal_id;
-  if(!principal.manual_report_draft_recovery_enabled)return {id:MANUAL_REPORT_DRAFT_ID,self};
+  if(!principal.manual_report_draft_recovery_enabled)return {id:id&&isManualDraftId(id)?id:MANUAL_REPORT_DRAFT_ID,self};
   if(id&&id!==MANUAL_REPORT_DRAFT_ID&&isManualDraftId(id))return {id,self};
   const accepts=(s:DraftScope)=>id?s.id===id&&s.purpose===(self?selfPurpose:ordinary):!self||s.purpose===selfPurpose;
   const leaving=departingManualDraft(owner);
