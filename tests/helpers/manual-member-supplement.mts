@@ -3,6 +3,7 @@ import {randomUUID} from 'node:crypto';
 import {request as send} from 'node:http';
 import {setTimeout as delay} from 'node:timers/promises';
 import {migrateManualSupplement} from '../../app/server/scripts/manual-supplement-migrate.mjs';
+import {migrateManualReporterFeedback} from '../../app/server/scripts/manual-reporter-feedback-migrate.mjs';
 import {withT43Fixture,rows,text,version,object,type T43Fixture,type HttpClient} from './t43-full-service-fixture.mjs';
 import {chooseReporter} from './t43-manual-directory.mjs';
 import {get,start,complete} from './t43-service-actions.mjs';
@@ -78,6 +79,11 @@ export async function testManualSupplementDisabled(){
 export async function testManualSupplement(){
   await withT43Fixture(async f=>{
     const {ticket,ref,admin,id,path,v}=await setup(f),other=f.members[1];assert.ok(other&&f.directory);
+    assert.equal((await migrateManualReporterFeedback({databaseUrl:f.databaseUrl,
+      expectedDatabase:new URL(f.databaseUrl).pathname.slice(1),mode:'apply'})).status,'APPLIED');
+    const feedbackPath=base+ref+'/feedback';
+    const feedbackContext=async()=>object((await get(f.member,feedbackPath)).feedback_context);
+    assert.equal((await feedbackContext()).can_feedback,false);
     const media=await upload(f,ref,v);
     assert.equal((await webMedia(f,media)).status,404);
     assert.equal((await f.pool.query('SELECT 1 FROM intake.web_request_binding')).rowCount,0);
@@ -129,7 +135,24 @@ export async function testManualSupplement(){
     const started=await start(f,ticket);await complete(admin,started,'INTERNAL_MRD17');
     assert.equal((await f.member.post(path,command(v))).status,409);
     assert.equal((await get(f.member,path)).can_supplement,false);
-  },{reporterDirectory:true,manualMemberH5:true,manualSupplement:true,appOnly:true});
+    const context=await feedbackContext();
+    assert.equal(context.can_feedback,true);
+    const unresolved={schema_version:1,client_command_id:randomUUID(),feedback:'STILL_UNRESOLVED',
+      completed_round_ref:text(context.completed_round_ref),expected_ticket_version:version(context.ticket_version)};
+    const result=await f.member.post(feedbackPath,unresolved);
+    assert.equal(result.status,200,result.raw);
+    assert.equal(object(result.body.ticket).status,'REOPENED');
+    assert.deepEqual((await f.member.post(feedbackPath,unresolved)).body,{...result.body,replayed:true});
+    assert.equal((await feedbackContext()).can_feedback,false);
+    const next=await get(f.member,path);
+    assert.equal(next.can_supplement,true);
+    assert.equal(next.ticket_version,unresolved.expected_ticket_version+1);
+    assert.equal((await f.member.post(path,command(v))).status,409);
+    assert.equal(rows((await get(admin,item)).records).filter(r=>r.text===body.text).length,1);
+    assert.equal((await f.pool.query('SELECT 1 FROM intake.web_request_binding WHERE intake_id=$1',[ticket.intakeId])).rowCount,0);
+    assert.doesNotMatch(JSON.stringify(await get(f.member,'/api/reporter/tickets/'+ref+'/timeline')),/INTERNAL_MRD17/u);
+    assert.equal(f.senderCalls.length,0);
+  },{reporterDirectory:true,manualMemberH5:true,manualSupplement:true,manualFeedbackEnabled:true,appOnly:true});
 }
 
 async function duringMediaWait(f:T43Fixture,target:Setup,media:string,change:()=>Promise<void>){
