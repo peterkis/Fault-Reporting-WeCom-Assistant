@@ -3,6 +3,7 @@ import {readFile} from 'node:fs/promises';
 import type {PostgresTransaction} from './platform/postgres-pool.mjs';
 import {SERVICE_CLOSURE_MIGRATION_ID,serviceClosureSchemaReady} from '../scripts/service-closure-migrate.mjs';
 import {RECEIPT_RELATION,workbenchReadinessCatalog} from '../scripts/workbench-readiness-catalog.mjs';
+import {feedbackPredecessor} from './manual-reporter-feedback-schema.mjs';
 import {predecessorIndexRows} from '../scripts/fk-indexes-migrate.mjs';
 
 export const CONVERSATION_DELIVERY_MIGRATION_ID='061_workbench_conversation_delivery_commands';
@@ -36,6 +37,9 @@ export async function normalizeServiceClosureReceiptCatalog(tx:PostgresTransacti
  closureReady: () => Promise<boolean>;
  priorIndexes: (rows: Record<string, unknown>[]) => Promise<Record<string, unknown>[] | null>;
 }):Promise<Record<string,unknown>|null>{
+ const prior=await feedbackPredecessor(tx,catalog);
+ if(!prior)return null;
+ catalog=prior;
  const registered=closureRegistered ?? Boolean((await tx.query('SELECT checksum_sha256 FROM platform.schema_migration WHERE migration_id=$1',[SERVICE_CLOSURE_MIGRATION_ID])).rows[0]);
  if(!registered)return catalog;
  if(!await (live ? live.closureReady() : serviceClosureSchemaReady(tx)))throw Error('SERVICE_CLOSURE_SCHEMA_DRIFT');

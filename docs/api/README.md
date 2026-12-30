@@ -25,6 +25,7 @@
 | 联系人、全部消息、手工分界、本人未读 | [联系人收件箱](workbench/conversation-inbox.md) · [连续消息和团队主题](workbench/conversation-inbox.md#连续消息和团队主题) |
 | 人工接管、团队共享回复、内部备注、普通规则回复暂停 | [团队接管](workbench/conversation-inbox.md#团队接管) · [投递结果](workbench/conversation-inbox.md#规则回复与发送事实) |
 | 原服务会话、单窗口指派与交接、回复恢复和安全收据 | [会话命令](workbench/conversations.md#会话命令) · [集中会话原合同](workbench/conversations.md#集中服务会话工作区wbint-t22默认关闭) |
+| 代录工单原本人反馈未解决、重开轮次及原操作核对 | [代录工单的本人反馈](workbench/manual-member-feedback.md) |
 | H5 等待补充通知报修人、提交补充通知处理人 | [补充提醒与轮次通知的区别](workbench/app-notifications.md#补充提醒与轮次通知) |
 | 工单列表、详情、状态动作、双责任、通知投递 | [工单生命周期](workbench/tickets.md) |
 | 获权通知异常队列、精确投递及工单编号/标题、会话报修人姓名 | [通知异常与关联来源（T32 / N3，默认关闭）](workbench/notification-exceptions.md) |

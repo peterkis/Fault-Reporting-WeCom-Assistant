@@ -12,6 +12,7 @@ import type {YxxH5Runtime,YxxH5RuntimeOptions} from './yxx-h5-runtime.mjs';
 export interface YxxSelfServiceExtensionOptions {manualAccess?:import('./yxx-manual-member-access.mjs').ManualMemberAccess|null;supplementNotifications?:import('../../../contracts/workbench_app_notification_contracts.js').TicketAppNotificationOptions|null;h5Presentation?:ReturnType<typeof createYxxH5Static>|null;h5?:YxxH5RuntimeOptions|null;h5Runtime?:YxxH5Runtime|null;applicationMemberVerifier?:ApplicationMemberVerifier|null;h5EntryMemberVerifier?:ApplicationMemberVerifier|null;reporterFeedbackDraftRecoveryEnabled?:boolean;reporterFeedbackEnabled?:boolean;pool:PostgresPool;oauth:WeComOAuth;publicOrigin:string;reporterMemberEntry:unknown;identityMapping?:YxxIdentityMapping|null|undefined;reporterHmacSecret:string|undefined;profile?:Extract<YxxProfile,'MEMBER_SELF_SERVICE'|'FULL_SERVICE_LOOP'>;featureFlags?:Partial<YxxMemberFlags>|undefined;ruleEngine?:YxxOrchestratorOptions['ruleEngine'];realtimeProjector?:YxxOrchestratorOptions['realtimeProjector'];pollMilliseconds?:number|undefined;quota?:YxxQuota|undefined;serviceCatalog?:ServiceCatalog|null}
 import { createHmac } from 'node:crypto';
 import {createManualSupplement} from './yxx-manual-supplement.mjs';
+import {createManualReporterFeedback} from './manual-reporter-feedback.mjs';
 import {createYxxSelfServiceFeedback} from './yxx-self-service-feedback.mjs';
 import { createYxxMemberAuthorizer } from './p2-g2-yixiaoxiu-authorizer.mjs';
 import { validateYxxEntryConfig, failYxx } from './p2-g2-yixiaoxiu-contract.mjs';
@@ -93,7 +94,10 @@ export function createYxxSelfServiceExtension({ pool, supplementNotifications=nu
   const manualSupplement=manualAccess&&h5Extension.media?createManualSupplement({
     pool,access:manualAccess,command,quota,authorization,media:h5Extension.media,enabled:h5Extension.manualSupplementEnabled,
   }):null;
-  const h5Http=createYxxH5Http({manualSupplement,enabled:h5Extension.enabled,performanceEnabled:h5Extension.performanceEnabled,publicOrigin,command,query,authorization,media:h5Extension.media,wecom:h5Extension.wecom,sdk:h5Extension.sdk});
+  if(h5Extension.manualFeedbackEnabled&&(!manualAccess||!reporterFeedbackEnabled||!featureFlags.YIXIAOXIU_MY_REPORTS_ENABLED||!featureFlags.YIXIAOXIU_SELF_SERVICE_ENABLED))failYxx('CONFIG_INVALID');
+  const manualFeedback=h5Extension.enabled&&manualAccess?createManualReporterFeedback({pool,access:manualAccess,authorization,command,quota,
+    secret:reporterHmacSecret,enabled:h5Extension.manualFeedbackEnabled,recoveryEnabled:reporterFeedbackDraftRecoveryEnabled}):null;
+  const h5Http=createYxxH5Http({manualSupplement,manualFeedback,enabled:h5Extension.enabled,performanceEnabled:h5Extension.performanceEnabled,publicOrigin,command,query,authorization,media:h5Extension.media,wecom:h5Extension.wecom,sdk:h5Extension.sdk});
   const native = createYxxSelfServiceNativeHttp({ publicOrigin, oauth:oauth as EnabledWeComOAuth,
     oauthHttp: createWeComOAuthHttp({ oauth, publicOrigin }), profile, featureFlags,
     command, reporterFeedbackEnabled,reporterFeedbackDraftRecoveryEnabled, supplement: createYxxSelfServiceSupplement({ command }), query,

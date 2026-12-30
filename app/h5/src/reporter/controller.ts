@@ -26,7 +26,7 @@ function detail(value:unknown,ref:string):Json{
 
 /** Display lifecycle only. All identity, ownership and feedback decisions stay
  * with the existing Reporter APIs; this never calls the Web request APIs. */
-export function mountReporterController(entry:ReporterEntry,t:Translator,onManual?:(detail:ManualTicket|null)=>void):()=>void {
+export function mountReporterController(entry:ReporterEntry,t:Translator,onManual?:(detail:ManualTicket|null)=>void,onBot?:()=>void):()=>void {
  const ticket=element('ticket',HTMLElement),status=element('status',HTMLElement),items=element('timeline',HTMLOListElement),refreshButton=element('refresh',HTMLButtonElement),more=element('more',HTMLButtonElement),reauth=element('reauth',HTMLAnchorElement),logoutButton=element('logout',HTMLButtonElement);
  const member=entry.identityMode==='MEMBER_REQUIRED';
  if(!member)history.replaceState(null,'','/reporter/');
@@ -54,12 +54,13 @@ export function mountReporterController(entry:ReporterEntry,t:Translator,onManua
   while(items.children.length>100)items.firstElementChild?.remove();cursor=value.next_cursor;more.disabled=false;more.hidden=!cursor;
  }
  function renderDetail(value:Json){
-  onManual?.(member&&value.manual_source?{status:text(value.status),version:Number(value.version),ticketNo:text(value.ticket_no)}:null);
   const state=reportState({display_status:'TICKET_CREATED',ticket:{ticket_no:text(value.ticket_no),status:text(value.status)}});
   element('title',HTMLElement).textContent=t(value.title==='信息服务申请'?'serviceRequestTitle':'faultReportTitle');
   element('number',HTMLElement).textContent=text(value.ticket_no);
   const badge=element('state',HTMLElement);badge.textContent=t(state);badge.className='ui-badge badge-status-'+reportTone(state);if(state==='dismissed'){const mark=document.createElement('span');mark.className='status-icon-dismissed';mark.setAttribute('aria-hidden','true');mark.dataset.h5StatusIcon='dismissed';badge.prepend(mark);}
   const closure=element('closure-text',HTMLElement);closure.textContent=typeof value.closure_text==='string'&&value.closure_text!=='已关闭'?value.closure_text:'';closure.hidden=!closure.textContent;
+  if(member&&value.manual_source)onManual?.({status:text(value.status),version:Number(value.version),ticketNo:text(value.ticket_no)});
+  else {onManual?.(null);if(member)onBot?.();}
   const source=value.manual_source?[line('dt',t('sourceLabel')),line('dd',t(value.manual_source==='PHONE'?'manualPhone':'manualOnSite'))]:[];
   element('times',HTMLElement).replaceChildren(...source,line('dt',t('created')),line('dd',text(value.created_at)),line('dt',t('reporterUpdated')),line('dd',text(value.updated_at)));
   element('reporter-guidance',HTMLElement).textContent=t(value.guidance==='如未解决，请联系工作人员补充情况。'?'manualReporterGuidance':'botReporterGuidance');

@@ -1,3 +1,4 @@
+import {exerciseManualFeedback,legacyFeedback} from './helpers/manual-member-feedback.mjs';
 import {exerciseManualMemberReads} from './helpers/manual-member-read.mjs';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
@@ -59,10 +60,13 @@ test('MANUAL owned reading never authorizes a Bot feedback receipt or Bot reopen
    assert.equal(await browser.evaluate('document.body.textContent.includes('+JSON.stringify(completed.ticket_no)+')'),false,'a different member receives no previous manual Ticket facts');
   }catch(error){browserError=error;}
   finally{await closeBrowserTestResources([async()=>{await browser?.close();},async()=>{await browserFixture?.close();},async()=>{await memberRuntime?.stop();}],browserError);}
+  await legacyFeedback(context,config,mapping,appNotifications,ref,'T25_MANUAL_FEEDBACK_OPEN_A');
  },directory.directory,{reporterOrigin:entryOrigin,reporterMemberEntry:config,identityMapping:mapping,appNotifications,botReporterFeedbackEnabled:true,yxxSelfService:{featureFlags:{YIXIAOXIU_SELF_SERVICE_ENABLED:true,YIXIAOXIU_MY_REPORTS_ENABLED:true}},wecomWebOAuth:{enabled:true,corpId:config.corpId,agentId:config.agentId,resolveCode:async()=>({userid:'T25_MANUAL_FEEDBACK_OPEN_A'})}});
 });
 
 for(const appOnly of [false,true]){
   test('MRD-16 '+(appOnly?'app-only':'delegated')+' owner reads unavailable manual tickets, real H5, switch and revoke',
     {timeout:240000},()=>exerciseManualMemberReads(appOnly));
+  test('MRD-18 '+(appOnly?'app-only original feedback recovery in H5 and PC':'delegated original feedback rollback, replay and concurrency'),
+    {timeout:240000},()=>exerciseManualFeedback(appOnly));
 }

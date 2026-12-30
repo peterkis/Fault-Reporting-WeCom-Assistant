@@ -12,7 +12,8 @@ export interface BotReporterFeedbackRecovery {
   recovery_scope: string;
   raw_enabled: boolean;
 }
-export interface BotReporterFeedbackResult {
+export type BotReporterFeedbackResult = ReporterFeedbackResult;
+export interface ReporterFeedbackResult {
   ok: true;
   replayed: boolean;
   public_ref: string;
@@ -20,7 +21,8 @@ export interface BotReporterFeedbackResult {
   reopened_round_no: number;
   ticket: {ticket_no: string; status: 'REOPENED'; version: number};
 }
-export type BotReporterFeedbackReceipt = {
+export type BotReporterFeedbackReceipt = ReporterFeedbackReceipt;
+export type ReporterFeedbackReceipt = {
   client_command_id: string;
   public_ref: string;
   state: 'UNKNOWN';
@@ -28,5 +30,5 @@ export type BotReporterFeedbackReceipt = {
   client_command_id: string;
   public_ref: string;
   state: 'COMMITTED';
-  result: BotReporterFeedbackResult & {replayed: true};
+  result: ReporterFeedbackResult & {replayed: true};
 };
