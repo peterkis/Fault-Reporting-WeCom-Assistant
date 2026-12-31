@@ -31,7 +31,9 @@ const privatePath=join(tmpdir(),'yxx-h5-runtime-private');
 const h5Env={YIXIAOXIU_H5_ENABLED:'true',YIXIAOXIU_H5_PRIVATE_ROOT:privatePath,YIXIAOXIU_H5_MEDIA_KEY_HEX:'12'.repeat(32),
   // The readiness-only harness checks file ownership; it never runs a codec.
   YIXIAOXIU_H5_FFMPEG_PATH:process.env.H5_MEDIA_FFMPEG??process.execPath,YIXIAOXIU_H5_FFPROBE_PATH:process.env.H5_MEDIA_FFPROBE??process.execPath};
-const pool=()=>createPostgresPool({connectionString:'postgres://synthetic:synthetic@127.0.0.1:9/p2_015_h5_no_connection',max:1,connectionTimeoutMillis:100});
+const isolatedSchemaUrl='postgres://synthetic:synthetic@127.0.0.1:9/p2_015_h5_no_connection';
+const releaseProbe="SELECT 1 WHERE to_regclass('platform.release_version') IS NOT NULL";
+const pool=()=>createPostgresPool({connectionString:isolatedSchemaUrl,max:1,connectionTimeoutMillis:100});
 
 interface SchemaRow {migration_id?:string;checksum_sha256?:string;record?:boolean;termination?:boolean;baseline?:boolean;column?:boolean;ready?:boolean;structural_match_count?:number;retention_index_count?:number;local_now_ok?:boolean;physical_epoch_ok?:boolean;legacy_expiry_absent?:boolean;epoch_expiry_valid?:boolean}
 interface ClaimCatalog {marker:string|null;prerequisites:boolean;previews:boolean;thumbnail:boolean;objects:{qualified:string;oid:string;exact:boolean}[]}
@@ -76,12 +78,14 @@ async function roleBeforeReady(moduleName:'human-workbench-role'|'p2-016-process
   };
 }
 async function workerBeforeReady(h5:NodeJS.ProcessEnv){
-  return roleBeforeReady('human-workbench-role','worker',{WORKBENCH_RUNTIME_PROFILE:'human-v1',WORKBENCH_ROLE_SETTINGS:JSON.stringify({role:'WORKER',transportEnabled:false,botId:'synthetic-worker-bot'}),
+  return roleBeforeReady('human-workbench-role','worker',{PILOT_DATABASE_URL:isolatedSchemaUrl,WORKBENCH_RUNTIME_PROFILE:'human-v1',WORKBENCH_ROLE_SETTINGS:JSON.stringify({role:'WORKER',transportEnabled:false,botId:'synthetic-worker-bot'}),
     PILOT_LOG_IDENTITY_HASH_KEY:'synthetic-worker-identity-key',P2_016_REPORTER_HMAC_SECRET:'synthetic-worker-reporter-secret'.repeat(2),...h5});
 }
 function schemaPool(migrations:ReadonlySet<string>,catalog:{record?:boolean;termination?:boolean;checksum?:string;completionChecksum?:string;baseline?:boolean;vocabularyChecksum?:string;vocabularyBaseline?:boolean;restoreChecksum?:string;restoreColumn?:boolean;terminalChecksum?:string;terminalColumns?:boolean;terminalConstraint?:boolean;terminalIndex?:boolean;fkChecksum?:string;fkMatchCount?:number;retentionChecksum?:string;retentionIndexCount?:number;localNowOk?:boolean;physicalEpochOk?:boolean;legacyExpiryAbsent?:boolean;epochExpiryValid?:boolean}={}){
   const queried:string[][]=[];
   return {queried,query:async(sql:string,values?:readonly unknown[])=>{
+    // This fixture models v4 without the formal release ledger, independent of the runner's own database.
+    if(sql===releaseProbe)return {rowCount:0,rows:[]};
     if(values?.[0]===FOLLOW_UP_MIGRATION_ID){
       assert.match(sql,/follow_up_current_time_pair/u);assert.match(sql,/follow_up_revision_time_pair/u);
       const rows=migrations.has(FOLLOW_UP_MIGRATION_ID)?[{checksum_sha256:await followUpChecksum(),
@@ -217,7 +221,25 @@ async function workbenchReadiness(database:ReturnType<typeof pool>,h5Options:Ret
 
 const visualMigrations=['064_yixiaoxiu_h5_member_service','065_yixiaoxiu_h5_web_media','066_yixiaoxiu_h5_media_previews','070_workbench_media_video_thumbnails','069_h5_media_conversion_diagnostics'];
 
-test('performance Worker refuses readiness before 066 and accepts the same database after 066 exists',async()=>{
+test('even an isolated Worker or Gateway must stop after a formal verification failure when the release ledger exists',async()=>{
+  const directory=await mkdtemp(join(tmpdir(),'formal-role-startup-'));
+  try{
+    const settings=workbenchTestSettings(directory);
+    const config=readHumanWorkbenchConfiguration(settings.env,{isolatedBoundaries:true});assert.ok(config.enabled);
+    const gateway=await roleBeforeReady('human-workbench-role','gateway',{...workbenchRoleEnvironment(config,'GATEWAY'),PILOT_DATABASE_URL:isolatedSchemaUrl});
+    for(const guard of [await workerBeforeReady({}),gateway]){
+      const calls:string[]=[];
+      const db={
+        async query(sql:string){calls.push(sql);assert.equal(sql,releaseProbe);return {rowCount:1,rows:[{}]};},
+        async connect(){calls.push('connect');throw Error('FORMAL_DATABASE_UNAVAILABLE');},
+      };
+      await assert.rejects(guard(db),{message:'FORMAL_DATABASE_UNAVAILABLE'});
+      assert.deepEqual(calls,[releaseProbe,'connect']);
+    }
+  }finally{await rm(directory,{recursive:true,force:true});}
+});
+
+test('isolated v4 Worker refuses readiness before 066 and accepts the same database after 066 exists',async()=>{
   const fetch=mock.method(globalThis,'fetch',async()=>{throw Error('UNEXPECTED_PROVIDER_CALL');});
   try{
     const ready=await workerBeforeReady({...h5Env,YIXIAOXIU_H5_PERFORMANCE_ENABLED:'true'});
@@ -253,7 +275,7 @@ test('disabled H5 Worker readiness checks the formal host only and never calls a
   try{const ready=await workerBeforeReady({}),database=schemaPool(new Set([SERVICE_CLOSURE_MIGRATION_ID,COMPLETION_DISMISSAL_MIGRATION_ID,NOTIFICATION_VOCABULARY_MIGRATION_ID,SYSTEM_CLOSURE_RESTORE_MIGRATION_ID,TICKET_TERMINAL_AT_MIGRATION_ID,FK_INDEXES_MIGRATION_ID,RETENTION_TIME_CONTRACT_MIGRATION_ID,REALTIME_STREAM_TAIL_MIGRATION_ID,CLAIM_INDEX_MIGRATION,...reminderMigrations]));await ready(database);assert.deepEqual(database.queried,[[SERVICE_CLOSURE_MIGRATION_ID],[COMPLETION_DISMISSAL_MIGRATION_ID],[NOTIFICATION_VOCABULARY_MIGRATION_ID],[SYSTEM_CLOSURE_RESTORE_MIGRATION_ID],[TICKET_TERMINAL_AT_MIGRATION_ID],[FK_INDEXES_MIGRATION_ID],[RETENTION_TIME_CONTRACT_MIGRATION_ID],[REALTIME_STREAM_TAIL_MIGRATION_ID],[WORKBENCH_READ_INDEXES_MIGRATION_ID],[CLAIM_INDEX_MIGRATION]]);assert.equal(fetch.mock.callCount(),0);}finally{fetch.mock.restore();}
 });
 
-test('current Human and P2016 Worker/Gateway require 071-078 and Human Worker also requires 079 even with H5 disabled',async()=>{
+test('isolated v4 Human and P2016 Worker/Gateway require 071-078 and Human Worker also requires 079 even with H5 disabled',async()=>{
   const fetch=mock.method(globalThis,'fetch',async()=>{throw Error('UNEXPECTED_PROVIDER_CALL');});
   const directory=await mkdtemp(join(tmpdir(),'closure-current-role-startup-'));
   try{
