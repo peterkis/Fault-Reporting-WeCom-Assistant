@@ -207,7 +207,9 @@ test('PC production dispatch preserves authority on scope drift and purges on ac
   const ts=await import('typescript');
   const source=process.env.TS_MIGRATION_TEST_SOURCE_ROOT??process.cwd();
   const src=resolve(source,'app/pc-admin/src').replaceAll('\\','/');
-  const result=await build({root:source,configFile:false,logLevel:'error',
+  // Exercise the production dispatcher even when a developer has a local
+  // Vite environment file. The motion debugger requires a real browser.
+  const result=await build({root:source,configFile:false,envDir:false,define:{'import.meta.env.DEV':'false'},logLevel:'error',
     plugins:[{name:'workbench-scope-proof-fixture',enforce:'pre',transform(code,rawId){
       const id=rawId.replaceAll('\\','/');
       if(id===src+'/features/drafts/encrypted-drafts.ts'){

@@ -116,7 +116,7 @@ export async function verifyScopeProof(client:QueryClient,moduleUrl:string){
   let release=()=>{},calls=0;
   const pending=new Promise<void>(resolve=>{release=resolve;});
   const target=route==='catalog'?'/api/workbench/service-catalog':route==='board'?'/api/workbench/board':'/api/workbench/items/ticket/'+id;
-  const fetchResponse:typeof fetch=async(input)=>{
+  const fetchResponse:typeof fetch=async(input,init)=>{
     const url=new URL(input instanceof Request?input.url:String(input),'http://fixture.invalid');
     if(route==='catalog'&&url.pathname==='/api/workbench/board'){
       const col=url.searchParams.get('column');
@@ -124,6 +124,7 @@ export async function verifyScopeProof(client:QueryClient,moduleUrl:string){
         until:'2026-11-03 00:00:00',timezone:'Asia/Shanghai'},...(col==='handled'?{group_counts:{completed:0,dismissed:0}}:{})});
     }
     assert.equal(url.pathname,target);
+    if(route==='detail')assert.equal(new Headers(init?.headers).get('x-workbench-materials'),'inline');
     calls++;
     assert.ok(calls<=2,'scope reread budget');
     if(drift&&route!=='catalog')assert.equal(url.searchParams.get('cursor'),calls===1?'old-cursor':null);
@@ -180,7 +181,9 @@ export async function verifyScopeProof(client:QueryClient,moduleUrl:string){
     }else if(route==='detail'){
       client.setQueryData(detail,{pages:[{...freshDetail,item:{...freshDetail.item,title:'旧标题'},next_cursor:'old-cursor'}],pageParams:[null]});
       const observer=new InfiniteQueryObserver(client,{queryKey:detail,initialPageParam:null as string|null,
-        queryFn:({signal,pageParam})=>api.detail('ticket',id,pageParam,signal),getNextPageParam:page=>page.next_cursor??undefined});
+        // Match the paged WorkbenchDetail read. Direct command preflights
+        // have a different scope and never supply the QueryCache cursor.
+        queryFn:({signal,pageParam})=>api.detail('ticket',id,pageParam,signal,true),getNextPageParam:page=>page.next_cursor??undefined});
       const read=drift?observer.fetchNextPage({throwOnError:true}):observer.refetch({throwOnError:true});
       await assert.rejects(read,
         {code,status:403});
