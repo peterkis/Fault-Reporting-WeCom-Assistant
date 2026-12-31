@@ -1,5 +1,7 @@
 # ADR-0083　人工首版正式数据库基线
 
+Accepted，2027-01-01。B0001 已通过[本地验收](../plans/mvp-release-simplification/b0001-local-verification.md)并冻结。正式 SQL 的 SHA-256 为 `0572c3eb720d2f76b63105a7509ca43746677010cebd3e0a623e93e9037982bf`。后续只追加经评审的增量。首装和恢复须遵循[运行手册](../docs/runbooks/formal-database.md)。
+
 用户已批准在本地隔离 PostgreSQL 18 实现，2027-01-01。前四批通过后的对照点为 4decd53c，制品标识为 381e0d3ec93f7563478ddf628b761f7e6dfb79b8b7770daae0304de343183cbf。只许可合成数据。本次不接触测试服务器，不涉及现场库、部署、真实发送或 Gate。
 
 ## 决定

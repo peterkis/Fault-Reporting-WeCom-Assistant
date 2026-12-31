@@ -1,6 +1,6 @@
 # 正式数据库安装与恢复
 
-适用于[人工首版](../../plans/mvp-release-simplification/README.md)，依据 [ADR-0083](../../adr/0083_formal_database_baseline.md)。B0001 是全新安装起点。不得对旧安装执行首装、补写旧迁移登记或将测试业务数据复制进新库。已有业务库的处置和切换须独立确认。
+适用于[人工首版](../../plans/mvp-release-simplification/README.md)，依据 [ADR-0083](../../adr/0083_formal_database_baseline.md)。B0001 是全新安装起点。校验发布摘要时查阅[首装冻结与本地验收记录](../../plans/mvp-release-simplification/b0001-local-verification.md)。不得对旧安装执行首装、补写旧迁移登记或将测试业务数据复制进新库。已有业务库的处置和切换须独立确认。
 
 ## 制品和授权
 
