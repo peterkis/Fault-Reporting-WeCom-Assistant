@@ -66,7 +66,7 @@ async function resumeFixture(t,{shell=false,fallback=false,h5Session=true}={}){
     ...(fallback?{h5Bootstrap:async request=>{await entryHook();authentication.recheck(request);return {
       profile:{name:null,department:null,phone:null,avatar_url:null},can_upload:false,can_urge:false,can_evaluate:false,can_view_department:false,
       sdk:{enabled:false,corp_id:null,agent_id:null},support:{emergency_phone:'18117887318',service_phone:'61318500'},
-      limits:{voice_count:1,voice_duration_seconds:60,voice_bytes:5*1024*1024,image_count:6,image_bytes:10*1024*1024,video_count:1,video_duration_seconds:60,video_bytes:20*1024*1024,total_bytes:40*1024*1024}};}}
+      limits:{voice_count:1,voice_duration_seconds:60,voice_bytes:5*1024*1024,image_count:6,image_bytes:10*1024*1024,video_count:1,video_duration_seconds:15,video_bytes:20*1024*1024,total_bytes:40*1024*1024}};}}
       :{h5Entry:async({request,input,bootstrap})=>{await entryHook();authentication.recheck(request);return {schema_version:1,view:input.view,bootstrap,membership_revision:'session-test-revision',data:{recent_reports:[],department_summary:null}};}})});
   const server=createConversationWorkbenchHttpServer({authenticate:async()=>null,queryService:{},commandFacade:{},publicOrigin,
     unauthenticatedHandler:async context=>await native.handler(context)||await oauthHttp(context)});
@@ -307,7 +307,7 @@ async function memberExtensionFixture(t,{h5=true,oauthOptions={},prepare}={}){
   })});
   const h5Bootstrap={profile:{name:null,department:null,phone:null,avatar_url:null},can_upload:false,can_urge:false,can_evaluate:false,can_view_department:false,
     sdk:{enabled:false,corp_id:null,agent_id:null},support:{emergency_phone:'18117887318',service_phone:'61318500'},
-    limits:{voice_count:1,voice_duration_seconds:60,voice_bytes:5*1024*1024,image_count:6,image_bytes:10*1024*1024,video_count:1,video_duration_seconds:60,video_bytes:20*1024*1024,total_bytes:40*1024*1024}};
+    limits:{voice_count:1,voice_duration_seconds:60,voice_bytes:5*1024*1024,image_count:6,image_bytes:10*1024*1024,video_count:1,video_duration_seconds:15,video_bytes:20*1024*1024,total_bytes:40*1024*1024}};
   const h5Runtime=h5?{enabled:true,previousStaticRoot:undefined,lifecycle:null,media:null,wecom:null,sdk:h5Bootstrap.sdk,
     profile:{resolveInTransaction:async()=>{profileReads++;return{membership_hash:'member-h5-revision',can_view_department:false};},revalidateInTransaction:async()=>{profileTerminals++;},bootstrapFromResolved:()=>h5Bootstrap},
     queryMedia:async()=>[],queryMediaEntry:async()=>[],close:async()=>{}}:null;

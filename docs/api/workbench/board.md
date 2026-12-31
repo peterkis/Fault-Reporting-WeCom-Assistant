@@ -6,7 +6,7 @@
 
 T42 [合法动作与原表单路由](board-legal-actions-design.md)已完成本地隔离定向验证，默认关闭、待父原七验收。拖动／按钮／键盘只打开既有合法表单，明确确认后由官方查询显示真实列；本页查询与原详情按钮保留，不提供任意状态 PATCH。UNKNOWN／409保原控制器、UUID和完整命令，成功位置提示不冒充本UUID回执。
 
-宿主 W；正式页面 `/workbench/app/`。业务使用真实API，新增处理能力按默认关闭的独立开关启用，与 `web/admin-workbench-prototype` 的合成原型区分。前端：[client](../../../app/pc-admin/src/api/client.ts)；后端：[HTTP](../../../app/server/src/web01-workbench-http.mts)、[query](../../../app/server/src/web01-workbench-query.mts)。沿用内部身份、工单/复核范围、生命周期启用条件；默认关闭的管理员[来源群名称维护](source-groups-design.md)独立授权。
+宿主 W；正式页面 `/workbench/app/`。正式能力按 [ADR-0081](../../../adr/0081_human_workbench_operations.md) 和当前业务权限提供。前端：[client](../../../app/pc-admin/src/api/client.ts)；后端：[HTTP](../../../app/server/src/web01-workbench-http.mts)、[query](../../../app/server/src/web01-workbench-query.mts)。沿用内部身份、工单/复核范围、生命周期启用条件；默认关闭的管理员[来源群名称维护](source-groups-design.md)独立授权。
 
 | METHOD + PATH | 请求 | 200 响应 |
 | --- | --- | --- |

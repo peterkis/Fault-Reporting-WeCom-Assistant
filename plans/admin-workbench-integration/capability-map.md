@@ -40,7 +40,7 @@ verified_on: 2026-10-07
 | SSE／查看编辑提示／声音 | W `GET /api/realtime/events`；旧工作台使用，React 未接；没有可靠 presence | 授权事件用于失效与重读；补短暂活动、到期信号、跨标签声音去重，不从心跳推断编辑。13 |
 | 授权全局搜索／合法拖动／设置 | 当前搜索、与我有关禁用；拖动未接；设置是占位 | 服务端搜索不能只过滤当前页；拖动映射真实命令。设置仅个人偏好与获权群名等现有项。14/15 |
 
-源码主入口：[React client](../../web/admin-workbench/src/api/client.ts)、[App](../../web/admin-workbench/src/app/App.tsx)、[只读 HTTP](../../src/web01-workbench-http.mts)、[只读查询](../../src/web01-workbench-query.mts)、[Ticket facade](../../src/p2-016-ticket-command-facade.mts)、[成员 HTTP](../../src/yxx-self-service-native-http.mts)、[Bot 本人 HTTP](../../src/p2-g2-yixiaoxiu-http.mts)。[原型](../../web/admin-workbench-prototype/README.md)只供视觉／交互参考，不能移植其合成状态逻辑作为真实业务。
+源码主入口：[React client](../../app/pc-admin/src/api/client.ts)、[App](../../app/pc-admin/src/app/App.tsx)、[只读 HTTP](../../app/server/src/web01-workbench-http.mts)、[只读查询](../../app/server/src/web01-workbench-query.mts)、[Ticket facade](../../app/server/src/p2-016-ticket-command-facade.mts)、[成员 HTTP](../../app/server/src/yxx-self-service-native-http.mts)、[Bot 本人 HTTP](../../app/server/src/p2-g2-yixiaoxiu-http.mts)。
 
 ## 待冻结的新 HTTP 合同
 

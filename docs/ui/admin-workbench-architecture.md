@@ -14,7 +14,7 @@ WBINT-T03 已在本地加入默认关闭的独立恢复模块，首个消费者�
 
 ## 1. 已决定与待确认
 
-既有[产品设计](admin-workbench-design.md)、[原型](../../web/admin-workbench-prototype/README.md)、ADR-0024 及本轮请求已决定：Notion 风格、原型 A 三列看板、列表与右侧详情；React/Vite/HeroUI 继续使用；旧管理端和成员端保留；正式包新增在 `web/admin-workbench/`，同源入口采用 `/workbench/app/`。WEB01 只读，使用全新合成开发数据及真实数据库/HTTP 服务。
+既有[产品设计](admin-workbench-design.md)、[工作台实现](../../app/pc-admin/src/app/Workbench.tsx)、ADR-0024 及本轮请求已决定：Notion 风格、原型 A 三列看板、列表与右侧详情；React/Vite/HeroUI 继续使用；旧管理端和成员端保留；正式包新增在 `web/admin-workbench/`，同源入口采用 `/workbench/app/`。WEB01 只读，使用全新合成开发数据及真实数据库/HTTP 服务。
 
 用户于本轮确认新增 React Router 7、TanStack Query 5、Zustand、TanStack Table 与 Tailwind；首版以 Edge/Chrome 为基线，并追加 Morphicons 图标微动效。后续编辑草稿的刷新恢复偏好留待 WEB02；WEB01 只读，不引入敏感草稿持久化。这些确认允许继续 WEB01，不批准后续阶段或现场行为。
 

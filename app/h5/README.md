@@ -20,7 +20,7 @@
 
 本轮性能改造沿[ADR-0036](../../adr/0036_yixiaoxiu_h5_performance_read_and_media_budgets.md)实施。新增[页面引导／预览／Range](../../docs/api/member/h5-performance.md)依[ADR-0077](../../adr/0077_human_v1_standard_reads.md)随 H5 启用。新版前端遇明确`YXX_H5_ENTRY_DISABLED`回退原读取。代码／数据并行加载、30秒内存新鲜度、2分钟非活动缓存和统一刷新不替代服务端当前权限检查。预算与实际结果见[性能实施记录](../../plans/yixiaoxiu-h5-performance/README.md)。
 
-2026-10-21按用户指定在本目录新增本地`h5/.env.local`（Git忽略），显式设置H5与性能开关为true，配套新本地私有媒体目录、独立媒体密钥及受控FFmpeg路径；App与Worker实际配置解析均验证`performanceEnabled=true`。服务端启动时将`--env-file=h5/.env.local`作为既有完整运行环境的后加载覆盖层；该文件只含H5配置，不能替代成员身份、数据库及宿主配置。密钥使用服务端变量名，不加`VITE_`前缀、不打包到网页。此项为本地配置完成，没有启动其他环境服务，公开进度写开关仍false；详见[续作验收](../../plans/yixiaoxiu-h5-performance/closure-2026-10-21.md)。
+H5 只由 `YIXIAOXIU_H5_ENABLED` 控制。私有路径、成品密钥和 Worker 程序路径均限服务端配置，不使用 VITE_ 前缀。升级与旧项诊断见[运行手册](../../docs/runbooks/human-workbench-runtime.md)。
 
 新版页面使用 Vite、strict TypeScript、React、React Router、TanStack Query、shadcn/ui（Radix）、Tailwind CSS 与 Lingui React i18n，前向边界见 [ADR-0035](../../adr/0035_yixiaoxiu_h5_multimedia_and_member_service.md)、[ADR-0036](../../adr/0036_yixiaoxiu_h5_performance_read_and_media_budgets.md)及[ADR-0041](../../adr/0041_h5_react_router_shared_shell_and_interaction_readiness.md)。五种Hash路径由官方声明式路由管理，与页面引导共用类型化路由描述；代码与数据继续并行启动。国际化消息在开发／构建侧预编译，浏览器只加载执行目录；语言功能与既有五个namespace保持。本目录为实际产品源码，现有根构建管线负责正式制品和 HTTP 装配。
 
