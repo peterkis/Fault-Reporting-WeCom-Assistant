@@ -447,7 +447,7 @@ H5 V2 的本地验证单独绑定本次源码／制品和原始输出，不把�
 
 | 现场现象 | 核查入口 | 判定依据 |
 | --- | --- | --- |
-| 能手填，却查不到报修人 | [报修人通讯录](../api/workbench/reporter-directory.md)和[候选检索](../api/workbench/reporter-suggestions.md) | 先核对当前主体在 `searchGrantsFile` 中的授权、期限、科室及人员范围，再查目录版本和拼音索引。缺少检索授权时可手填，重新扫码或加入处理组不会补授 |
+| 能手填，却查不到报修人 | [报修人通讯录](../api/workbench/reporter-directory.md)和[工作台统一范围](../api/workbench/reporter-suggestions.md#工作台统一范围) | 确认当前会话、代录资格、站点范围及有效期，再查目录版本和拼音索引。版本 2 无须添加员工名单。旧站点还要检查是否仍在使用版本 1 |
 | 能搜索，却无法回填或核实受理 | [选人](../api/workbench/reporter-selection.md)和[代录受理](../api/workbench/manual-directory-admission.md) | 核对具体人员、科室关系、字段权限、成员映射与 088 登记。高亮候选不应触发取号 |
 | 能直接离开，却没有恢复入口 | [代录与恢复](../api/workbench/manual-reports.md) | 核对 APP 的 `workbenchManualReportDraftRecoveryEnabled`、当前会话能力和本机账号。离开页面与持久保存分别验收 |
 | 老工单能读取，但没有新增资料或本人操作 | [数据库阶段](../../plans/manual-report-directory/database.md)、[本人补充](../api/member/manual-supplements.md)和[本人反馈](../api/workbench/manual-member-feedback.md) | 兼容版可以在旧 18 列资料结构上工作。单独核对 081、083 及各后续扩展的前置、当次授权和操作资格。禁止以历史补空或真实试发代替检测 |
@@ -458,7 +458,7 @@ H5 V2 的本地验证单独绑定本次源码／制品和原始输出，不把�
 
 1. 按[预检与退役](#发布前只读预检与失败后续作)核对原目录、081 随单资料、应用版本、角色及备份。确认独立核验的目标库名和正常读取上游的 Worker。停写后重新检查授权及在途命令、校验加密备份，隔离恢复并逐表核对。
 2. 使用编译入口 `node app/server/scripts/manual-reporter-contacts-migrate.mjs --check`，同环境提供 `PILOT_DATABASE_URL` 和 `WORKBENCH_EXPECTED_DATABASE`。首次为 PENDING，获准后以 `--apply` 执行并只读复查 NOOP_ALREADY_APPLIED。独立登记，保持原平台台账和 036 投影不变。
-3. 服务器独立生成 32 字节随机原始密钥，按最小权限只读挂载，备份与数据库分离。将绝对路径配置到 `workbenchReporterDirectory.contactCacheKeyFile`。核准的 `candidateSexDictionary` 与 Worker 的 `workbenchReporterSex.dictionary` 须完全一致，同一组织根。显式关闭原选人上游字段读取，保留绑定文件。只对获准主体配置 `selectionFields` 中的 PHONE 和 SEX、`candidateSex` 并递增授权修订。禁止用同步密钥替代缓存密钥。
+3. 服务器独立生成 32 字节随机原始密钥，按最小权限只读挂载，备份与数据库分离。将绝对路径配置到 `workbenchReporterDirectory.contactCacheKeyFile`。核准的 `candidateSexDictionary` 与 Worker 的 `workbenchReporterSex.dictionary` 须完全一致，同一组织根。显式关闭原选人上游字段读取，保留绑定文件。按[工作台统一范围](../api/workbench/reporter-suggestions.md#工作台统一范围)配置版本 2，沿用已核准的站点科室与期限，递增修订。禁止用同步密钥替代缓存密钥。
 4. 在原目录范围完成一次正式同步，逐项核对受限表、候选及一般目录的电话暴露数、独立权限、同步时间和首个明确选择。不可扫描全员详情。变更字典或人员身份时复核隔离及重新核实行为。每日调度和提示见[目录合同](../api/workbench/reporter-directory.md#同步时效)。
 5. 回退先停用相关配置与授权，恢复相容版本。保留密钥及原受理、消息、回执和备份，不可用新密钥强行读取原密文。用途取消或人员撤权时立即停止该用途的访问，按原留存要求处理后续清理。确认不再需要恢复后才可退役受限资料。
 

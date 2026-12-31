@@ -9,7 +9,7 @@
 | 业务问题 | 先区分 | 决策与现行合同 |
 | --- | --- | --- |
 | 已授权的员工能否登录、接单 | [人员与责任](../../CONTEXT.md#人员与责任)中的预授权、工作台开通、处理组成员资格和具体工单责任 | [原生企微身份](../../adr/0073_native_workbench_identity.md) · [人员授权与处理组](../api/workbench/staff.md) · [现场核查](../runbooks/human-workbench-runtime.md#员工扫码与处理权限核查) |
-| 新报修能否搜人、回填和认定本人 | 代录资格、报修人检索授权、字段授权、原报修人和通知收件资格 | [候选检索](../api/workbench/reporter-suggestions.md) · [独立回填](../api/workbench/reporter-selection.md#独立回填) · [核实代录](../api/workbench/manual-directory-admission.md) · [动态通知](../api/workbench/app-notifications.md#动态目录授权) |
+| 新报修能否搜人、回填和认定本人 | 工作台代录资格、站点通讯录范围、原报修人和通知收件资格 | [工作台统一范围](../api/workbench/reporter-suggestions.md#工作台统一范围) · [独立回填](../api/workbench/reporter-selection.md#独立回填) · [核实代录](../api/workbench/manual-directory-admission.md) · [动态通知](../api/workbench/app-notifications.md#动态目录授权) |
 | 受理、补充、逐份处置 | [报修与受理](../../CONTEXT.md#报修与受理)中的受理记录、工单、等待补充与补充待跟进 | [人工工作台协作](../../adr/0031_human_workbench_collaboration_policy.md) · [补充及提醒](../../adr/0067_field_acceptance_supplement_notifications.md) |
 | 同一人从群聊转到私聊 | [会话协作](../../CONTEXT.md#会话协作)中的原窗口、联系人、手工主题与当前接待 | [连续阅读](../../adr/0069_contact_chat_topics.md) · [团队接待](../../adr/0070_shared_topic_reception.md) · [收件箱](../api/workbench/conversation-inbox.md) |
 | 接单、转派、完工、未解决反馈 | [工单及动作](../../CONTEXT.md#工单及动作)中的责任、处理轮次、完成和关闭 | [完成与关闭](../../adr/0058_completion_and_dismissal_language.md) · [关闭与恢复](../api/workbench/closure.md) · [工单命令](../api/workbench/tickets.md) |
@@ -41,7 +41,7 @@
 - **接待人与处理人不同。** 甲接管沟通，获权的乙可以接续私聊，丙仅有查阅权就不能代发。工单仍由原处理人承担。内部备注留在团队内，接待不代表已接单。
 - **同一工单有两份补充。** 只处置第二份，第一份仍待跟进，即使已完工也一样。本人反馈“还没好”可在原编号上开启下一轮。误报关闭后的纠正走恢复，区别于重开。
 - **已选组但企微身份未核实。** 员工出现在多个子部门时按工号去重，预授权保留所选组。首次核实成功后才开通普通处理权限。工号冲突或无法核实时，姓名相同也不能开通。
-- **已开通但没有报修人检索授权。** 普通处理人员登录后可手填新报修，选择本人所在的在用处理组承接。该组其他成员仍须按具体工单判断责任。搜人、取号和查看性别各有授权范围，手填号码不能使报修人取得本人读权或通知资格。
+- **新员工首次开通。** 本人扫码核实并加入在用处理组后，即可在新报修搜人、查看已知性别、选人回填电话。撤销工作台权限后，原页面和已保存的人员选择都不能继续取号。报修人本人读权及通知资格仍须独立核实。
 
 ## 技术合同与历史资料
 

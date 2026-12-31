@@ -17,7 +17,7 @@ export interface SuggestionSettings {contactCacheKeyFile?:string;scope:string;fi
 type Input={terms:string[];department:string;limit:number;cursor:string|null};
 type PersonGrant={person:string;employee:string};
 type Grant={principalId:string;departmentIds:string[];people:PersonGrant[]|null;selectionFields?:string[];sexCodes?:string[]};
-type Authority={expires:number;revision:number;grants:Map<string,Grant>};
+type Authority={expires:number;revision:number;forActor:(actor:string)=>Grant|undefined};
 export type Guard=(start:number)=>WorkbenchSessionPredicate;
 type Row={person:string;employee:string;name:string;department:string;label:string;ambiguous:boolean;score:number;sex:'MALE'|'FEMALE'|null};
 type Result={version:string|null;last_success_at:string|null;rows:Row[];ready:boolean|null;stale:boolean|null};
@@ -70,18 +70,33 @@ function id(value:unknown):string {
   if(typeof value!=='string'||!value||value.length>256||value.trim()!==value||/[\p{Cc}\p{Cf}]/u.test(value))return unavailable();
   return value;
 }
+function departments(value:unknown):string[] {
+  if(!Array.isArray(value)||!value.length)return unavailable();
+  const ids=value.map(id);
+  if(new Set(ids).size!==ids.length)return unavailable();
+  return ids;
+}
 function parseAuthority(raw:unknown,scope:string,codes:ReturnType<typeof candidateSexCodes>):Authority {
-  const data=record(raw,['schemaVersion','scope','revision','validUntilEpochMs','grants']);
-  if(data.schemaVersion!==1||data.scope!==scope||typeof data.revision!=='number'||!Number.isSafeInteger(data.revision)||data.revision<1
-    ||typeof data.validUntilEpochMs!=='string'||!/^\d{13}$/u.test(data.validUntilEpochMs)||!Array.isArray(data.grants))return unavailable();
+  const data=record(raw,['schemaVersion','scope','revision','validUntilEpochMs','grants','departmentIds']);
+  if(data.scope!==scope||typeof data.revision!=='number'||!Number.isSafeInteger(data.revision)||data.revision<1
+    ||typeof data.validUntilEpochMs!=='string'||!/^\d{13}$/u.test(data.validUntilEpochMs))return unavailable();
+  const expires=Number(data.validUntilEpochMs),revision=data.revision;
+  if(data.schemaVersion===2){
+    if(Object.hasOwn(data,'grants'))return unavailable();
+    const departmentIds=departments(data.departmentIds);
+    // Only the site scope is shared. actorSql still checks live staff and session
+    // eligibility on every read, and each choice remains bound to its operator.
+    return {expires,revision,forActor:principalId=>({principalId,departmentIds,people:null,selectionFields:['PHONE','SEX'],
+      ...(codes?{sexCodes:[codes.MALE,codes.FEMALE]}:{})})};
+  }
+  if(data.schemaVersion!==1||Object.hasOwn(data,'departmentIds')||!Array.isArray(data.grants))return unavailable();
   const grants=new Map<string,Grant>();
   for(const item of data.grants) {
     const grant=record(item,['principalId','departmentIds','people','selectionFields','candidateSex']);
     const principalId=id(grant.principalId);
     if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(principalId)
-      ||grants.has(principalId)||!Array.isArray(grant.departmentIds)||!grant.departmentIds.length)return unavailable();
-    const departmentIds=grant.departmentIds.map(id);
-    if(new Set(departmentIds).size!==departmentIds.length)return unavailable();
+      ||grants.has(principalId))return unavailable();
+    const departmentIds=departments(grant.departmentIds);
     let people:PersonGrant[]|null=null;
     if(Object.hasOwn(grant,'people')) {
       if(!Array.isArray(grant.people))return unavailable();
@@ -97,7 +112,7 @@ function parseAuthority(raw:unknown,scope:string,codes:ReturnType<typeof candida
     grants.set(principalId,{principalId,departmentIds,people,...(fields?{selectionFields:fields}:{}),
       ...(grant.candidateSex===true&&codes?{sexCodes:[codes.MALE,codes.FEMALE]}:{})});
   }
-  return {expires:Number(data.validUntilEpochMs),revision:data.revision,grants};
+  return {expires,revision,forActor:actor=>grants.get(actor)};
 }
 
 // Only a parsed grant file is retained, never any search terms, pages or directory rows.
@@ -117,8 +132,8 @@ export function authorityReader({file,scope,candidateSexDictionary}:SuggestionSe
       if(before!==stamp())return unavailable();
       cached={stamp:before,value};
     }
-    const {expires,revision,grants}=cached.value;
-    const grant=grants.get(actor);
+    const {expires,revision,forActor}=cached.value;
+    const grant=forActor(actor);
     if(!grant||expires<=Date.now())failP2016('FORBIDDEN',403);
     return {grant,revision,expires};
   };
