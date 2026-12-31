@@ -1,3 +1,5 @@
+import {workbenchFeatures,humanMemberService} from '../app/server/src/workbench-profile.mjs';
+import {registeredMediaSource} from '../app/server/src/human-workbench-configuration.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync,writeFileSync} from 'node:fs';
@@ -395,4 +397,36 @@ test('only H5 enables visual processing, obsolete settings are ignored and never
    assert.equal(child.YIXIAOXIU_H5_FFPROBE_PATH,role==='WORKER'?env.YIXIAOXIU_H5_FFPROBE_PATH:undefined);
   }
  }
+}));
+
+test('human-v1 fixed services stay separate from custom modes, dormant commands, identity and terminal storage',()=>{
+ const formal=workbenchFeatures({workbenchSearchEnabled:false,workbenchInternalNotesEnabled:false,
+   workbenchBoardActionsEnabled:true,ticketTakeoverEnabled:true,workbenchDraftRecoveryEnabled:true},'human-v1');
+ assert.ok(formal.workbenchSearchEnabled&&formal.workbenchFollowEnabled&&formal.workbenchRemindersEnabled);
+ assert.ok(formal.workbenchRealtimeEnabled&&formal.workbenchInternalNotesEnabled&&formal.workbenchPersonalReadEnabled);
+ assert.ok(formal.workbenchReviewResolveAndStartEnabled&&formal.workbenchManualReportsEnabled&&formal.ticketStaffCompletionEnabled);
+ assert.ok(formal.ticketRoundNotificationsEnabled&&formal.workbenchSupplementFollowUpEnabled);
+ assert.ok(!formal.workbenchDraftRecoveryEnabled&&!formal.workbenchManualReportDraftRecoveryEnabled);
+ assert.ok(!formal.botReporterFeedbackEnabled&&!formal.workbenchAttachmentsEnabled);
+ assert.ok(!formal.ticketTakeoverEnabled&&!formal.ticketUnassignEnabled&&!formal.ticketTakeoverCompletionEnabled&&!formal.ticketReturnToDispatchEnabled);
+ assert.ok(!formal.workbenchActivityEnabled&&!formal.workbenchAssignmentHistoryEnabled&&!formal.workbenchFollowUpSchedulesEnabled&&!formal.workbenchBoardActionsEnabled);
+ assert.ok(!humanMemberService.reporterFeedbackDraftRecoveryEnabled);
+ assert.equal(Object.values(workbenchFeatures({},'custom')).some(Boolean),false);
+ const custom=workbenchFeatures({workbenchFollowEnabled:true,workbenchDraftRecoveryEnabled:true},'custom');
+ assert.ok(custom.workbenchFollowEnabled&&custom.workbenchManualReportDraftRecoveryEnabled&&!custom.workbenchSearchEnabled);
+ assert.throws(()=>workbenchFeatures({workbenchFollowEnabled:'true' as unknown as boolean},'custom'));
+});
+
+test('registered legacy media requires an explicit complete source, available only in APP',()=>fixture(f=>{
+ const read=()=>{const c=readHumanWorkbenchConfiguration(f.env,{isolatedBoundaries:true});assert.ok(c.enabled);return c;};
+ assert.equal(read().registeredMedia,undefined);
+ f.env.WORKBENCH_REGISTERED_MEDIA_KEY_HEX='e1'.repeat(32);
+ assert.throws(read,/REGISTERED_MEDIA_ROOT/u);
+ f.env.WORKBENCH_REGISTERED_MEDIA_ROOT=join(tmpdir(),'private-registered');
+ const config=read();
+ assert.deepEqual(registeredMediaSource(workbenchRoleEnvironment(config,'APP')),config.registeredMedia);
+ assert.equal(workbenchFeatures({attachmentStore:{} as NonNullable<Parameters<typeof workbenchFeatures>[0]['attachmentStore']>},'human-v1').workbenchAttachmentsEnabled,true);
+ for(const role of ['WORKER','GATEWAY'] as const)assert.equal(registeredMediaSource(workbenchRoleEnvironment(config,role)),undefined);
+ delete f.env.WORKBENCH_REGISTERED_MEDIA_KEY_HEX;
+ assert.throws(read,/REGISTERED_MEDIA_KEY_HEX/u);
 }));

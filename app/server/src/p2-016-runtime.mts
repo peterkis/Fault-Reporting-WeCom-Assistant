@@ -1,3 +1,4 @@
+import {humanMemberService,workbenchFeatures} from './workbench-profile.mjs';
 import {createWorkbenchActorAvatarHttp,actorAvatarSchemaReady} from './workbench-actor-avatars.mjs';
 import {createWorkbenchPeopleProfile} from './workbench-people-profile.mjs';
 import {createWorkbenchSearch} from './workbench-search.mjs';
@@ -129,6 +130,14 @@ export function createP2016Runtime(options?:P2016RuntimeOptions){
   return assembleRuntime(options,workbenchReleaseSchemaChecks);
 }
 
+// The formal APP has a single capability policy. Neither its settings nor a
+// peer's environment can opt it into a dormant port or a Sender/Gateway.
+export function createHumanWorkbenchRuntime(options:P2016RuntimeOptions & {flags:{TICKET_LIFECYCLE_WORKBENCH_ENABLED:true}}):P2016EnabledRuntime{
+  return assembleRuntime({...options,gatewayEnabled:false,senderEnabled:false,
+    externalSendEnabled:options.externalSendEnabled===true,
+    yxxSelfService:options.identityMapping?humanMemberService:null},workbenchReleaseSchemaChecks,'human-v1');
+}
+
 export function createSS010LimitedRuntime(options:P2016RuntimeOptions & {
   flags:{TICKET_LIFECYCLE_WORKBENCH_ENABLED:true};limitedRequestGuard:NonNullable<P2016RuntimeOptions['limitedRequestGuard']>;
 },protectPool:(pool:PostgresPool)=>PostgresPool):P2016EnabledRuntime{
@@ -144,47 +153,40 @@ export function createSS010LimitedRuntime(options:P2016RuntimeOptions & {
 }
 
 type CheckSchema=(pool:PostgresPool)=>Promise<Record<string,boolean>>;
-function assembleRuntime(options:P2016RuntimeOptions & {flags:{TICKET_LIFECYCLE_WORKBENCH_ENABLED:true}},checkSchema:CheckSchema):P2016EnabledRuntime;
+function assembleRuntime(options:P2016RuntimeOptions & {flags:{TICKET_LIFECYCLE_WORKBENCH_ENABLED:true}},checkSchema:CheckSchema,host?:'human-v1'|'custom'):P2016EnabledRuntime;
 function assembleRuntime(options:P2016RuntimeOptions|undefined,checkSchema:CheckSchema):P2016EnabledRuntime|P2016DisabledRuntime;
-function assembleRuntime({pool,flags={},mvpNotificationsEnabled=false,workbenchReporterProfilesEnabled=false,actorAvatarSource,groupNotificationTargets=[],applicationMemberVerifier=null,h5EntryMemberVerifier=null,principalId,principalIds=null,publicOrigin,listenPort=0,
-  reporterHmacSecret,reporterOrigin=publicOrigin,allowedHosts=[],allowedTargetHashes=[],allowLocalHttp=false,
-  gatewayEnabled=false,senderEnabled=false,liveApproval=null,inboundScope=null,botId,secret,wsUrl,clientFactory,groupRoundNotifications=null,appNotifications=null,appNotificationTransport=null,
-  senderAdapter=null,deliveryAttemptAdmission=null,orchestrationWorker=null,identityHmacKey,directoryPort,directorySource='WECOM_DIRECTORY',directoryStore=null,directorySourceScope='FORMAL',directorySyncJob=null,ruleEngine,serviceCatalog,ruleFirstFlags={},ticketNotificationAdditionalEvents=[],testAuthTtlMs=900000,closePoolOnStop=false,
-  gatewayStatusProvider=null,communicationStatusProvider=null,requireGateway=gatewayEnabled,incidentExtensionFactory=null,personDestinationAuthorizer=null,communicationAppend,wecomWebOAuth={},
-  reporterPolicy='LEGACY_BOUND_GRANT',reporterMemberEntry={},identityMapping=null,yxxSelfService=null,yxxH5=null,limitedRequestGuard=null,botReporterFeedbackEnabled=false,botReporterFeedbackDraftRecoveryEnabled=false,
-  workbenchBoardActionsEnabled=false,workbenchSearchEnabled=false,workbenchSupplementFollowUpEnabled=false,workbenchActivityEnabled=false,workbenchAuthentication=null,workbenchRemindersEnabled=false,workbenchFollowEnabled=false,workbenchAssignmentHistoryEnabled=false,workbenchPersonalReadEnabled=false,workbenchFollowUpSchedulesEnabled=false,ticketRoundNotificationsEnabled=false,ticketReopenRoundsEnabled=false,ticketReturnToDispatchEnabled=false,ticketUnassignEnabled=false,ticketAssignmentEnabled=false,ticketTakeoverEnabled=false,ticketTakeoverCompletionEnabled=false,ticketWaitingActionsEnabled=false,workbenchRealtimeEnabled=false,workbenchManualReportsEnabled=false,workbenchReporterCandidatesEnabled=false,reporterSuggestions,manualReporterDirectory=null,ticketStaffCompletionEnabled=false,workbenchManualReviewEnabled=false,workbenchReviewResolveAndStartEnabled=false,ticketSelfHandlingEnabled=false,ticketConversationSelfHandlingEnabled=false,sourceGroupDirectoryEnabled=false,workbenchInternalNotesEnabled=false,workbenchDraftRecoveryEnabled=false,workbenchManualReportDraftRecoveryEnabled=workbenchDraftRecoveryEnabled,workbenchAttachmentsEnabled=false,attachmentStore=null,workbenchConversationInboxEnabled=false,workbenchConversationsEnabled=false,notificationExceptionsEnabled=false,externalSendEnabled=true,closureNotificationUndoWindowMs,claimNotificationUndoWindowMs}: P2016RuntimeOptions={} as P2016RuntimeOptions,checkSchema:CheckSchema): P2016EnabledRuntime | P2016DisabledRuntime {
-  if(typeof mvpNotificationsEnabled!=='boolean')failP2016('FLAG_INVALID',503);
-  if(typeof workbenchSearchEnabled!=='boolean')failP2016('FLAG_INVALID',503);
-  if(typeof workbenchRemindersEnabled!=='boolean')failP2016('FLAG_INVALID',503);
-  if(typeof workbenchSupplementFollowUpEnabled!=='boolean')failP2016('FLAG_INVALID',503);
-  if(typeof notificationExceptionsEnabled!=='boolean')failP2016('FLAG_INVALID',503);
-  if(typeof workbenchPersonalReadEnabled!=='boolean')failP2016('FLAG_INVALID',503);
-  if(typeof workbenchFollowUpSchedulesEnabled!=='boolean')failP2016('FLAG_INVALID',503);
-  if(typeof workbenchAssignmentHistoryEnabled!=='boolean')failP2016('FLAG_INVALID',503);
-  if(typeof workbenchBoardActionsEnabled!=='boolean')failP2016('FLAG_INVALID',503);
-  if(typeof workbenchFollowEnabled!=='boolean')failP2016('FLAG_INVALID',503);
-  if(typeof ticketTakeoverEnabled!=='boolean'||typeof ticketTakeoverCompletionEnabled!=='boolean')failP2016('FLAG_INVALID',503);
-  if(typeof ticketAssignmentEnabled!=='boolean')failP2016('FLAG_INVALID',503);
-  if(typeof ticketWaitingActionsEnabled!=='boolean')failP2016('FLAG_INVALID',503);
-  if(typeof ticketRoundNotificationsEnabled!=='boolean')failP2016('FLAG_INVALID',503);
-  if(typeof workbenchManualReportsEnabled!=='boolean')failP2016('FLAG_INVALID',503);
-  if(typeof workbenchReporterCandidatesEnabled!=='boolean')failP2016('FLAG_INVALID',503);
-  if(typeof workbenchActivityEnabled!=='boolean')failP2016('FLAG_INVALID',503);
-  if(typeof workbenchRealtimeEnabled!=='boolean')failP2016('FLAG_INVALID',503);
-  if(typeof ticketConversationSelfHandlingEnabled!=='boolean')failP2016('FLAG_INVALID',503);
-  if(typeof ticketStaffCompletionEnabled!=='boolean')failP2016('FLAG_INVALID',503);
-  if(typeof ticketReturnToDispatchEnabled!=='boolean')failP2016('FLAG_INVALID',503);
-  if(typeof ticketUnassignEnabled!=='boolean')failP2016('FLAG_INVALID',503);
-  if(typeof ticketReopenRoundsEnabled!=='boolean')failP2016('FLAG_INVALID',503);
-  if(typeof botReporterFeedbackEnabled!=='boolean'||typeof botReporterFeedbackDraftRecoveryEnabled!=='boolean')failP2016('FLAG_INVALID',503);
-  if(typeof workbenchConversationInboxEnabled!=='boolean')failP2016('FLAG_INVALID',503);
-  if(typeof workbenchConversationsEnabled!=='boolean')failP2016('FLAG_INVALID',503);
-  if(typeof ticketSelfHandlingEnabled!=='boolean')failP2016('FLAG_INVALID',503);
-  if(typeof sourceGroupDirectoryEnabled!=='boolean')failP2016('FLAG_INVALID',503);
-  if(typeof workbenchAttachmentsEnabled!=='boolean')failP2016('FLAG_INVALID',503);
-  if(typeof workbenchInternalNotesEnabled!=='boolean')failP2016('FLAG_INVALID',503);
-  if(typeof workbenchManualReviewEnabled!=='boolean'||typeof workbenchReviewResolveAndStartEnabled!=='boolean')failP2016('FLAG_INVALID',503);
-  if(typeof workbenchDraftRecoveryEnabled!=='boolean'||typeof workbenchManualReportDraftRecoveryEnabled!=='boolean')failP2016('FLAG_INVALID',503);
+function assembleRuntime(options:P2016RuntimeOptions={} as P2016RuntimeOptions,checkSchema:CheckSchema,host:'human-v1'|'custom'='custom'): P2016EnabledRuntime | P2016DisabledRuntime {
+  const {
+    pool,flags={},workbenchReporterProfilesEnabled=false,actorAvatarSource,groupNotificationTargets=[],
+    applicationMemberVerifier=null,h5EntryMemberVerifier=null,principalId,principalIds=null,publicOrigin,
+    listenPort=0,reporterHmacSecret,reporterOrigin=publicOrigin,allowedHosts=[],allowedTargetHashes=[],
+    allowLocalHttp=false,gatewayEnabled=false,senderEnabled=false,liveApproval=null,inboundScope=null,botId,secret,
+    wsUrl,clientFactory,groupRoundNotifications=null,appNotifications=null,appNotificationTransport=null,
+    senderAdapter=null,deliveryAttemptAdmission=null,identityHmacKey,directoryPort,
+    directorySource='WECOM_DIRECTORY',directoryStore=null,directorySourceScope='FORMAL',directorySyncJob=null,
+    ruleEngine,serviceCatalog,ruleFirstFlags={},ticketNotificationAdditionalEvents=[],testAuthTtlMs=900000,
+    closePoolOnStop=false,gatewayStatusProvider=null,communicationStatusProvider=null,
+    requireGateway=gatewayEnabled,incidentExtensionFactory=null,personDestinationAuthorizer=null,
+    communicationAppend,wecomWebOAuth={},reporterPolicy='LEGACY_BOUND_GRANT',reporterMemberEntry={},
+    identityMapping=null,yxxSelfService=null,yxxH5=null,limitedRequestGuard=null,workbenchAuthentication=null,
+    reporterSuggestions,manualReporterDirectory=null,attachmentStore=null,externalSendEnabled=true,
+    closureNotificationUndoWindowMs,claimNotificationUndoWindowMs,
+  }=options;
+  let orchestrationWorker=options.orchestrationWorker??null;
+  const features=workbenchFeatures(options,host);
+  const {
+    mvpNotificationsEnabled,botReporterFeedbackEnabled,botReporterFeedbackDraftRecoveryEnabled,
+    workbenchBoardActionsEnabled,workbenchSearchEnabled,workbenchSupplementFollowUpEnabled,
+    workbenchActivityEnabled,workbenchRemindersEnabled,workbenchFollowEnabled,workbenchAssignmentHistoryEnabled,
+    workbenchPersonalReadEnabled,workbenchFollowUpSchedulesEnabled,ticketRoundNotificationsEnabled,
+    ticketReopenRoundsEnabled,ticketReturnToDispatchEnabled,ticketUnassignEnabled,ticketAssignmentEnabled,
+    ticketTakeoverEnabled,ticketTakeoverCompletionEnabled,ticketWaitingActionsEnabled,workbenchRealtimeEnabled,
+    workbenchManualReportsEnabled,workbenchReporterCandidatesEnabled,ticketStaffCompletionEnabled,
+    workbenchManualReviewEnabled,workbenchReviewResolveAndStartEnabled,ticketSelfHandlingEnabled,
+    ticketConversationSelfHandlingEnabled,sourceGroupDirectoryEnabled,workbenchInternalNotesEnabled,
+    workbenchDraftRecoveryEnabled,workbenchManualReportDraftRecoveryEnabled,workbenchAttachmentsEnabled,
+    workbenchConversationInboxEnabled,workbenchConversationsEnabled,notificationExceptionsEnabled,
+  }=features;
   const featureFlags=flagsP2016(flags) as Record<'TICKET_LIFECYCLE_WORKBENCH_ENABLED' | 'REPORTER_TIMELINE_ENABLED' | 'WECOM_TEMPLATE_CARD_ENABLED', boolean>,enabled=featureFlags.TICKET_LIFECYCLE_WORKBENCH_ENABLED;
   const policy=reporterAccessPolicy(reporterPolicy) as 'LEGACY_BOUND_GRANT' | 'MEMBER_REQUIRED',memberConfig=validateYxxEntryConfig(reporterMemberEntry as Record<string, unknown>);
   if(policy==='MEMBER_REQUIRED'&&(!memberConfig.enabled||wecomWebOAuth.enabled!==true||!featureFlags.REPORTER_TIMELINE_ENABLED))failYxx('CONFIG_INVALID');
@@ -212,7 +214,8 @@ function assembleRuntime({pool,flags={},mvpNotificationsEnabled=false,workbenchR
   if(actorAvatarSource!==undefined&&actorAvatarSource!=='WORKER_CACHE')failP2016();
   const hasActorAvatars=actorAvatarSource==='WORKER_CACHE';
   if(typeof workbenchReporterProfilesEnabled!=='boolean')failP2016();
-  const query=createP2016TicketQuery({pool,currentSessionPredicate:workbenchAuthentication?.currentSessionPredicate,enabled,workbenchAssignmentHistoryEnabled,ticketReopenRoundsEnabled,directoryStore,directorySourceScope,ticketSelfHandlingEnabled,ticketConversationSelfHandlingEnabled,ticketStaffCompletionEnabled,ticketAssignmentEnabled,ticketTakeoverEnabled,ticketTakeoverCompletionEnabled,ticketWaitingActionsEnabled,ticketUnassignEnabled,ticketReturnToDispatchEnabled,ticketRoundNotificationsEnabled,workbenchReporterProfilesEnabled});
+  const query=createP2016TicketQuery({...features,pool,currentSessionPredicate:workbenchAuthentication?.currentSessionPredicate,
+    enabled,directoryStore,directorySourceScope,workbenchReporterProfilesEnabled});
   const ruleFlags=normalizeP2015FeatureFlags(ruleFirstFlags);
   const inbox=createChannelMessageInbox({pool}),intakeProcessor=createP2016DirectIntakeProcessor({idleTimeoutMs:P2016_DIRECT_IDLE_TIMEOUT_MS,identityHmacKey});
   // A message is durably accepted before deterministic evaluation. Failed evaluation is recoverable from the Inbox/Intake.
@@ -267,7 +270,23 @@ function assembleRuntime({pool,flags={},mvpNotificationsEnabled=false,workbenchR
       const returnToDispatch=ticketReturnToDispatchEnabled?returnToDispatchService:null;
       const intakeClosure=createWorkbenchIntakeClosure({currentSessionPredicate:workbenchAuthentication?.currentSessionPredicate,pool,query,enabled,realtime:realtimeProjector,notifications,reviews});
       peopleProfile=createWorkbenchPeopleProfile({pool,resolvePrincipal:auth=>query.principal(auth),resolveDepartment:workbenchAuthentication?.colleagueDepartment,currentSessionPredicate:workbenchAuthentication?.currentSessionPredicate});
-      const ticketHttp=createP2016WorkbenchHttp({directorySync:workbenchAuthentication?.directorySync,directoryStatus:workbenchAuthentication?.directoryStatus,manageStaff:workbenchAuthentication?.manageStaff,intakeClosure,currentDisplay:workbenchAuthentication?.currentDisplay,peopleProfile,webReportsEnabled:h5?.enabled===true,workbenchBoardActionsEnabled,workbenchSearchEnabled,workbenchRemindersEnabled:workbenchRemindersEnabled||h5?.enabled===true,workbenchActivityEnabled,workbenchSupplementFollowUpEnabled,workbenchFollowEnabled,notificationExceptionsEnabled,workbenchAssignmentHistoryEnabled,query,tickets,reviews,reviewStart,deliveryControl,enabled,ticketWaitingActionsEnabled,workbenchPersonalReadEnabled,workbenchFollowUpSchedulesEnabled,followUpSchedules,ticketRoundNotificationsEnabled,ticketReopenRoundsEnabled,workbenchManualReviewEnabled,workbenchManualReportsEnabled,workbenchReporterCandidatesEnabled,sourceGroupDirectoryEnabled,workbenchInternalNotesEnabled,selfHandling,conversationHandling,takeover,takeoverCompletion,assignment,unassign,returnToDispatch,returnToDispatchAcknowledgement:returnToDispatchService.acknowledgement,staffCompletion,workbenchDraftRecoveryEnabled,workbenchManualReportDraftRecoveryEnabled,workbenchConversationsEnabled,workbenchConversationInboxEnabled,workbenchRealtimeEnabled,realtimeAuthorization:principal=>authorization.resolveRealtimeAuthorization(principal,{limit:256,availabilityFallback:true,followUpSchedulesEnabled:workbenchFollowUpSchedulesEnabled}),incidentDeliveryControlEnabled:incidentExtension?.deliveryControlEnabled===true,incidentDeliveryControlDraftRecoveryEnabled:incidentExtension?.deliveryControlEnabled===true&&workbenchDraftRecoveryEnabled,incidentOwnerTransferEnabled:incidentExtension?.ownerTransferEnabled===true,incidentOwnerTransferDraftRecoveryEnabled:incidentExtension?.ownerTransferEnabled===true&&workbenchDraftRecoveryEnabled,incidentPublicProgressEnabled:incidentExtension?.publicProgressEnabled===true,incidentPublicProgressDraftRecoveryEnabled:incidentExtension?.publicProgressEnabled===true&&workbenchDraftRecoveryEnabled,incidentInternalNotesEnabled:incidentExtension?.internalNotesEnabled===true,incidentInternalNoteDraftRecoveryEnabled:incidentExtension?.internalNotesEnabled===true&&workbenchDraftRecoveryEnabled,incidentCandidateWorkspaceEnabled:incidentExtension?.candidateWorkspaceEnabled===true,incidentCandidateDraftRecoveryEnabled:incidentExtension?.candidateWorkspaceEnabled===true&&workbenchDraftRecoveryEnabled,logoutReady:()=>workbenchAuthentication?.supportsLogout===true&&typeof workbenchAuthentication.mappingDigest==='function'&&Boolean(workbenchAuthentication.mappingDigest())});
+      const showReminders=workbenchRemindersEnabled||h5?.enabled===true;
+      const ticketHttp=createP2016WorkbenchHttp({
+        ...features, directorySync:workbenchAuthentication?.directorySync,directoryStatus:workbenchAuthentication?.directoryStatus,manageStaff:workbenchAuthentication?.manageStaff,intakeClosure,currentDisplay:workbenchAuthentication?.currentDisplay,peopleProfile,webReportsEnabled:h5?.enabled===true,workbenchRemindersEnabled:showReminders,
+        query,tickets,reviews,reviewStart,deliveryControl,enabled,followUpSchedules,
+        selfHandling,conversationHandling,takeover,takeoverCompletion,assignment,unassign,returnToDispatch,returnToDispatchAcknowledgement:returnToDispatchService.acknowledgement,staffCompletion,
+        realtimeAuthorization:principal=>authorization.resolveRealtimeAuthorization(principal,{limit:256,availabilityFallback:true,followUpSchedulesEnabled:workbenchFollowUpSchedulesEnabled}),
+        incidentDeliveryControlEnabled:incidentExtension?.deliveryControlEnabled===true,
+        incidentDeliveryControlDraftRecoveryEnabled:incidentExtension?.deliveryControlEnabled===true&&workbenchDraftRecoveryEnabled,
+        incidentOwnerTransferEnabled:incidentExtension?.ownerTransferEnabled===true,
+        incidentOwnerTransferDraftRecoveryEnabled:incidentExtension?.ownerTransferEnabled===true&&workbenchDraftRecoveryEnabled,
+        incidentPublicProgressEnabled:incidentExtension?.publicProgressEnabled===true,
+        incidentPublicProgressDraftRecoveryEnabled:incidentExtension?.publicProgressEnabled===true&&workbenchDraftRecoveryEnabled,
+        incidentInternalNotesEnabled:incidentExtension?.internalNotesEnabled===true,
+        incidentInternalNoteDraftRecoveryEnabled:incidentExtension?.internalNotesEnabled===true&&workbenchDraftRecoveryEnabled,
+        incidentCandidateWorkspaceEnabled:incidentExtension?.candidateWorkspaceEnabled===true,
+        incidentCandidateDraftRecoveryEnabled:incidentExtension?.candidateWorkspaceEnabled===true&&workbenchDraftRecoveryEnabled,
+        logoutReady:()=>workbenchAuthentication?.supportsLogout===true&&typeof workbenchAuthentication.mappingDigest==='function'&&Boolean(workbenchAuthentication.mappingDigest())});
       const ticketStatic=createP2016WorkbenchStatic({enabled});
       const sourceGroups=sourceGroupDirectoryEnabled?createWorkbenchSourceGroups({pool,query}):null;
       const follow=createWorkbenchFollow({pool,query,reviews,enabled:workbenchFollowEnabled,manualReviewEnabled:workbenchManualReviewEnabled,manualReportsEnabled:workbenchManualReportsEnabled});
@@ -352,7 +371,7 @@ function assembleRuntime({pool,flags={},mvpNotificationsEnabled=false,workbenchR
         }
       }
       const activityHttp=createWorkbenchActivityHttp(activity);
-      const reminders=workbenchRemindersEnabled||h5?.enabled?createWorkbenchReminders({pool,query,enabled:true,followEnabled:workbenchFollowEnabled,webReportsEnabled:h5?.enabled===true}):null;
+      const reminders=showReminders?createWorkbenchReminders({pool,query,enabled:true,followEnabled:workbenchFollowEnabled,webReportsEnabled:h5?.enabled===true}):null;
       const actorAvatarHttp=createWorkbenchActorAvatarHttp({pool,query:workbenchQuery,enabled:hasActorAvatars,...(workbenchAuthentication?.currentSessionPredicate?{currentSessionPredicate:workbenchAuthentication.currentSessionPredicate}:{}),localTestProfile:workbenchAuthentication===null&&(principalIds!==null||typeof principalId==='string')});
       const web01Http=createWeb01WorkbenchHttp(workbenchQuery,sourceGroups,workbenchFollowEnabled,workbenchFollowEnabled?follow:null,reminders);
       const web01Static=createWeb01WorkbenchStatic({enabled,embeddedLogin:Boolean(workbenchAuthentication?.embeddedLoginPath),conversationsEnabled:workbenchConversationsEnabled,notificationExceptionsEnabled,webReportsEnabled:h5?.enabled===true,attachmentsEnabled:workbenchAttachmentsEnabled,actorAvatarsEnabled:hasActorAvatars});

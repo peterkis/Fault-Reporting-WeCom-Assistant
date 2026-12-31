@@ -1003,8 +1003,11 @@ export function createWeb01WorkbenchQuery({pool,query,sourceGroups=null,workbenc
       const at=page?cursorTimestampP2016(page.at):null,id=page?uuidP2016(page.id):null;
       if(page&&(typeof page.kind!=='string'||!['ticket','review','intake'].includes(page.kind)))failP2016('CURSOR_INVALID');
       if(page&&page.order_group!==0&&page.order_group!==1)failP2016('CURSOR_INVALID');
-      if(follow&&!await follow.ready())failP2016('DISABLED',503);
-      const relatedOnly=boardScope==='related',includeFollow=Boolean(follow);
+      // Only the related filter reads follow facts when selecting page keys.
+      // Team pages verify the catalog once in attentionMany before reading
+      // those facts. Never reuse an authorization result across a wait.
+      const relatedOnly=boardScope==='related',includeFollow=relatedOnly&&Boolean(follow);
+      if(relatedOnly&&follow&&!await follow.ready())failP2016('DISABLED',503);
       const allRange=selectedColumn!=='handled'||(selectedRange!=='recent'&&!custom);
       const keyCursor=page?{order_group:page.order_group as number,at:at as string,kind:page.kind as string,id:id as string}:null;
       const keyQuery=buildBoardKeysQuery({column:selectedColumn,relatedOnly,includeFollow,allRange,from:window.from,until:window.until,limit:limit+1,cursor:keyCursor});
@@ -1029,6 +1032,7 @@ export function createWeb01WorkbenchQuery({pool,query,sourceGroups=null,workbenc
         if(row.id===null)failP2016('NOT_FOUND',404);
         return card(row);
       });
+      if(!relatedOnly&&!selected.length&&follow&&!await follow.ready())failP2016('DISABLED',503);
       const decorated=await decorate(selected,input.authContext,{page:'board',includeReporterSex:input.includeReporterSex===true});
       const items=await readWorkbenchCardProjections(pool,CARD_SQL,{authority:()=>scope(input.authContext),session:start=>sessionProof(input.authContext,start),clock,targetedCardsSql:targetedProjectionSql(),...(groupCounts?{groupCounts}:{})},decorated,serviceCatalog,manualReportsEnabled);
       const counts=groupCounts?.value;if(selectedColumn==='handled'&&!counts)failP2016('ACTION_FAILED',503);

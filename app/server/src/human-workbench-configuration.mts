@@ -27,7 +27,7 @@ export interface WorkbenchSettings {
  appChannelAccountId:string;notificationBindingsFile:string;
  groupRoutes:{botId:string;groupId:string;url:string}[];
 }
-export interface WorkbenchConfiguration {enabled:true;settings:WorkbenchSettings;databaseUrl:string;identityHashKey:string;reporterHmacSecret:string;appSecret:string;botSecret:string;ioApprovalRef:string;inboundApprovalRef:string;h5Environment?:NodeJS.ProcessEnv;actorAvatarProviderKey?:string}
+export interface WorkbenchConfiguration {registeredMedia?:{root:string;keyHex:string};enabled:true;settings:WorkbenchSettings;databaseUrl:string;identityHashKey:string;reporterHmacSecret:string;appSecret:string;botSecret:string;ioApprovalRef:string;inboundApprovalRef:string;h5Environment?:NodeJS.ProcessEnv;actorAvatarProviderKey?:string}
 export interface RoleSettings {groupNotificationTargets?:{botId:string;groupId:string}[];role:WorkbenchRole;reporterOrigin:string;transportEnabled:boolean;botInboundEnabled?:boolean;closureNotificationUndoWindowMs?:number;claimNotificationUndoWindowMs?:number;botId:string;appChannelAccountId:string;notificationBindingsFile:string;memberEntry:MemberEntry;publicOrigin?:string;listenPort?:number;groupRoutes?:WorkbenchSettings['groupRoutes'];personTargetHashes?:string[];groupTargetHashes?:string[]}
 export interface ReporterPhones {rootRef:string}
 export interface ReporterSelectionSettings {
@@ -95,6 +95,16 @@ function selectionKey(settings:ReporterSelectionSettings|undefined,env:NodeJS.Pr
  return key;
 }
 function origin(value:unknown,field:string){const s=text(value,field);let url:URL;try{url=new URL(s);}catch{configurationError(field);}if(url.origin!==s||url.protocol!=='https:'||url.username||url.password)configurationError(field);return s;}
+// A site with historical, registered channel media can supply the existing
+// read-only store. Neither credential is inferred from H5 resources.
+export function registeredMediaSource(env:NodeJS.ProcessEnv){
+ const root=env.WORKBENCH_REGISTERED_MEDIA_ROOT,keyHex=env.WORKBENCH_REGISTERED_MEDIA_KEY_HEX;
+ if(root===undefined&&keyHex===undefined)return undefined;
+ if(!root||!isAbsolute(root)||root.trim()!==root||/[\x00-\x1f\x7f]/u.test(root)||root.length>2048)configurationError('WORKBENCH_REGISTERED_MEDIA_ROOT');
+ if(!keyHex||!/^[a-fA-F0-9]{64}$/u.test(keyHex))configurationError('WORKBENCH_REGISTERED_MEDIA_KEY_HEX');
+ return {root,keyHex};
+}
+
 const h5EnvironmentKeys=['YIXIAOXIU_H5_ENABLED','YIXIAOXIU_H5_PRIVATE_ROOT','YIXIAOXIU_H5_MEDIA_KEY_HEX','YIXIAOXIU_H5_FFMPEG_PATH','YIXIAOXIU_H5_FFPROBE_PATH','YIXIAOXIU_H5_PREVIOUS_STATIC_ROOT'] as const;
 /** No environment default enables H5, a Provider, or an external delivery. */
 export function readWorkbenchH5RuntimeOptions(env:NodeJS.ProcessEnv=process.env,{worker=false}:{worker?:boolean}={}):YxxH5RuntimeOptions {
@@ -186,6 +196,7 @@ export function readHumanWorkbenchConfiguration(env:NodeJS.ProcessEnv=process.en
  if(settings.botInboundEnabled&&!isolatedBoundaries&&(env.WORKBENCH_INBOUND_IO_APPROVED!=='true'||settings.memberEntry.validationProfile!=='DEPLOYMENT'))configurationError('WORKBENCH_INBOUND_IO_APPROVED');
  if(!isolatedBoundaries&&settings.memberEntry.validationProfile!=='DEPLOYMENT')configurationError('memberEntry.validationProfile');
  if(settings.memberEntry.identityMode==='VERIFIED_DELEGATED_MAPPING')validateNotificationBindings(settings.notificationBindingsFile,settings.memberEntry);
+ const registeredMedia=registeredMediaSource(env);
  const h5=readWorkbenchH5RuntimeOptions(env,{worker:true});
  if(settings.workbenchReporterSex&&!settings.workbenchReporterSex.botEnabled&&!h5.enabled)configurationError('workbenchReporterSex');
  if(settings.workbenchReporterPhones&&!h5.enabled)configurationError('workbenchReporterPhones');
@@ -194,7 +205,7 @@ export function readHumanWorkbenchConfiguration(env:NodeJS.ProcessEnv=process.en
  const actorAvatarProviderKey=settings.workbenchReporterDirectory||settings.workbenchActorAvatarRootRef||settings.workbenchStaffRoot||settings.workbenchReporterSex||settings.workbenchReporterPhones?text(env.THIRD_STAFF_INFO_SYNC_KEY,'THIRD_STAFF_INFO_SYNC_KEY',4096):undefined;
  const selectedKey=selectionKey(settings.workbenchReporterDirectory?.selection,env);
  h5.key?.fill(0);
- return {enabled:true,settings,databaseUrl,identityHashKey,reporterHmacSecret,appSecret,botSecret,ioApprovalRef,inboundApprovalRef,...(h5.enabled?{h5Environment}:{}),...(actorAvatarProviderKey?{actorAvatarProviderKey}:{}),...(selectedKey?{selectionKey:selectedKey}:{})};
+ return {enabled:true,...(registeredMedia?{registeredMedia}:{}),settings,databaseUrl,identityHashKey,reporterHmacSecret,appSecret,botSecret,ioApprovalRef,inboundApprovalRef,...(h5.enabled?{h5Environment}:{}),...(actorAvatarProviderKey?{actorAvatarProviderKey}:{}),...(selectedKey?{selectionKey:selectedKey}:{})};
 }
 interface NotificationBindings {validUntilEpochMs:string;members:{native:boolean;memberUserId:string;bindingProofRef:string;accountStatus:string;bindingState:string;messageReachability:string}[];mentions:{botId:string;groupId:string;reporterUserId:string;mentionUserId:string;namespaceProofRef:string}[]}
 function validateNotificationBindings(file:string,m:MemberEntry):NotificationBindings{
@@ -277,6 +288,7 @@ export function workbenchRoleEnvironment(c:WorkbenchConfiguration,role:Workbench
  const settings:RoleSettings={role,reporterOrigin:s.reporterOrigin,transportEnabled:s.transportEnabled,botInboundEnabled:s.botInboundEnabled??false,botId:s.bot.id,memberEntry:s.memberEntry,appChannelAccountId:s.appChannelAccountId,notificationBindingsFile:s.notificationBindingsFile,
   ...(role==='APP'?{...(s.workbenchReporterDirectory?{reporterDirectory:s.workbenchReporterDirectory}:{}),...(s.workbenchStaffRoot?{staffRoot:s.workbenchStaffRoot}:{}),publicOrigin:s.publicOrigin,listenPort:s.listenPort,workbenchManualReportDraftRecoveryEnabled:s.terminalStorage?.manualReportDrafts===true,workbenchReporterProfilesEnabled:s.workbenchReporterProfilesEnabled??false,...(s.workbenchActorAvatarRootRef?{actorAvatarSource:'WORKER_CACHE' as const}:{}),closureNotificationUndoWindowMs:s.closureNotificationUndoWindowMs??DEFAULT_CLOSURE_NOTIFICATION_UNDO_WINDOW_MS,claimNotificationUndoWindowMs:s.claimNotificationUndoWindowMs??DEFAULT_CLAIM_NOTIFICATION_UNDO_WINDOW_MS,groupNotificationTargets:s.groupRoutes.map(({botId,groupId})=>({botId,groupId}))}:{}),...(role==='GATEWAY'?{groupRoutes:s.groupRoutes,personTargetHashes:s.bot.personTargetHashes,groupTargetHashes:s.bot.groupTargetHashes}:{})};
  return {WORKBENCH_RUNTIME_PROFILE:HUMAN_WORKBENCH_PROFILE,WORKBENCH_ROLE_SETTINGS:JSON.stringify(settings),PILOT_LOG_IDENTITY_HASH_KEY:c.identityHashKey,P2_016_REPORTER_HMAC_SECRET:c.reporterHmacSecret,
+  ...(role==='APP'&&c.registeredMedia?{WORKBENCH_REGISTERED_MEDIA_ROOT:c.registeredMedia.root,WORKBENCH_REGISTERED_MEDIA_KEY_HEX:c.registeredMedia.keyHex}:{}),
   ...(role==='APP'&&c.selectionKey?{THIRD_STAFF_SELECTION_KEY:c.selectionKey}:{}),
   ...(role==='APP'&&c.h5Environment?Object.fromEntries(Object.entries(c.h5Environment).filter(([key])=>!['YIXIAOXIU_H5_FFMPEG_PATH','YIXIAOXIU_H5_FFPROBE_PATH'].includes(key))):{}),
   ...(role==='APP'||role==='GATEWAY'&&(s.transportEnabled||s.botInboundEnabled)?{APP_SECRET:c.appSecret}:{}),...(role==='GATEWAY'&&s.transportEnabled?{WORKBENCH_EXTERNAL_IO_APPROVED:'true',WORKBENCH_EXTERNAL_IO_APPROVAL_REF:c.ioApprovalRef}:{}),

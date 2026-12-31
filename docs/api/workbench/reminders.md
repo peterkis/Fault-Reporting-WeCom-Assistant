@@ -1,10 +1,10 @@
 # 站内提醒与本浏览器偏好（WBINT-T40）
 
-本票提供默认关闭的只读提醒投影及正式工作台界面。当前本地隔离验证与父验收状态见 [T40 执行记录](../../../plans/admin-workbench-integration/execution/t40.md)。冻结的 [设计及原始准备记录](reminders-design.md) 保留其当时的 NOT_RUN 状态；该历史文字不代替本次运行证据。接口已实现不表示部署或真实外部发送已获批准。
+正式工作台提供只读站内提醒，桌面提醒和声音保留个人选择。当前本地隔离验证与父验收状态见 [T40 执行记录](../../../plans/admin-workbench-integration/execution/t40.md)。冻结的 [设计及原始准备记录](reminders-design.md) 保留其当时的 NOT_RUN 状态；该历史文字不代替本次运行证据。接口已实现不表示部署或真实外部发送已获批准。
 
 ## 入口和当前权限
 
-W 宿主新增 `GET /api/workbench/reminders`，复用原 Cookie／当前工作人员认证。运行时 `workbenchRemindersEnabled=false`；bootstrap 返回 `workbench_reminders_enabled:false`、`reminders_endpoint:null`。明确启用后 endpoint 为 `/api/workbench/reminders`，前端仍要求原实时能力及当前 LIVE 状态。
+W 宿主新增 `GET /api/workbench/reminders`，复用原 Cookie／当前工作人员认证。正式工作台 bootstrap 声明 `workbench_reminders_enabled:true`， endpoint 为 `/api/workbench/reminders`，前端仍要求原实时能力及当前 LIVE 状态。
 
 每次读取先按原 canonical Card 的 READ 裁剪，再核验团队或个人关系。负责人、看过、收到提醒、URL 中的 ID 或基线 token 都不授予 READ／写权。个人相关条件沿原处理责任、有效沟通责任、本人明确 Follow 并集；读写和阅读位置仍由原接口独立管理。
 

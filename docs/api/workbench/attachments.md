@@ -2,7 +2,7 @@
 
 工作台网页和 Electron 统一按[工单媒体规则](employee-media.md)读取。列表核实当前工单权限、登记和来源，不打开文件。实际缺失、损坏或不可解密在读取文件时报告。
 
-W 的现有认证宿主；`workbenchAttachmentsEnabled=false` 为默认值，`attachmentStore=null` 为默认装配。不新增上传、注册 HTTP、SDK 下载、模型或 OCR。现有 normalized `wmr_` 只是媒体定位引用；只有受信服务器登记且已私有保存的资产才具备读取前置。
+正式工作台仅在已提供原登记目录和配套密钥时装配旧登记存储，见[运行手册](../../runbooks/human-workbench-runtime.md#第五批-human-v1-宿主升级)。其他认证宿主维持原显式装配。不新增上传、注册 HTTP、SDK 下载、模型或 OCR。现有 normalized `wmr_` 只是媒体定位引用；只有受信服务器登记且已私有保存的资产才具备读取前置。
 
 ## HTTP 合同
 

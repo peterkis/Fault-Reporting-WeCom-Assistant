@@ -11,7 +11,7 @@ T42 [合法动作与原表单路由](board-legal-actions-design.md)已完成本�
 | METHOD + PATH | 请求 | 200 响应 |
 | --- | --- | --- |
 | `GET /api/lifecycle/bootstrap` | 无 query | 内部 principal_id,display_name,roles 等，见 [工单](tickets.md) |
-| `GET /api/workbench/board` | column 默认 pending：`pending\|active\|handled`；range 默认 recent：`recent\|all\|custom`；custom 必须同时提供 `handled_from`、`handled_to`（`YYYY-MM-DD`，含起止两天）；cursor?；limit 默认50/最大100；仅 `workbenchFollowEnabled=true` 接纳 scope=`team\|related`、默认team，见下文当前验证状态 | BoardPage |
+| `GET /api/workbench/board` | column 默认 pending：`pending\|active\|handled`；range 默认 recent：`recent\|all\|custom`；custom 必须同时提供 `handled_from`、`handled_to`（`YYYY-MM-DD`，含起止两天）；cursor?；limit 默认50/最大100；仅 `human-v1` 接纳 scope=`team\|related`、默认team，见下文当前验证状态 | BoardPage |
 | `GET /api/workbench/items/{kind}/{id}` | kind=`ticket\|review\|intake`，id UUID；cursor?；limit 默认50/最大100 | WorkbenchDetail |
 | `GET /api/workbench/service-catalog` | 无 query | WorkbenchServiceCatalog |
 

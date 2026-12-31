@@ -6,21 +6,21 @@
 
 ## 能力与实际装配
 
-| 业务能力 | 本入口显式 Runtime 选项 | 必要依赖／角色 |
+| 业务能力 | human-v1 装配规则 | 必要依赖／角色 |
 | --- | --- | --- |
 | 工单检索 | human-v1 基础读取 | 仅返回当前可读的事项，通用宿主由各自装配决定 |
 | 工作台媒体查看 | 无独立员工授权开关，始终跟随当前工单查看权限 | APP 与 WORKER 核对 H5 私有存储、066/070、受控媒体工具与 [工单媒体合同](../api/workbench/employee-media.md) |
-| 接单、开始、分派、等待／恢复、完工、同单重开 | ticketSelfHandlingEnabled、ticketConversationSelfHandlingEnabled、ticketAssignmentEnabled、ticketWaitingActionsEnabled、ticketStaffCompletionEnabled、ticketReopenRoundsEnabled | App；原 Core／039／040／043 |
-| 人工复核、明确结论并开始、人工代录 | workbenchManualReviewEnabled、workbenchReviewResolveAndStartEnabled、workbenchManualReportsEnabled | App；原复核／代录合同；手填联系人不自动获得应用发送资格 |
-| 接管、转交、释放、私聊文字、内部备注 | workbenchConversationsEnabled、workbenchInternalNotesEnabled | App；真实 Session、原 Control／Communication／CSRF／个人授权 |
-| 联系人收件箱、来源标签、个人已读、实时更新 | workbenchConversationInboxEnabled、sourceGroupDirectoryEnabled、workbenchPersonalReadEnabled、workbenchRealtimeEnabled | App；两个 conversation 选项同时为 true；identityHmacKey 映射现有身份密钥；唯一实时控制器 |
-| 提交核对、补充跟进 | workbenchSupplementFollowUpEnabled | App；沿各原命令回执，不另建账本；当前页面保留未确认操作，核对后才允许下一次提交 |
+| 接单、开始、分派、等待／恢复、完工、同单重开 | 正式工单处理，按角色与当前责任校验 | App；原 Core／039／040／043 |
+| 人工复核、明确结论并开始、人工代录 | 正式人工受理，分别检查处理权限 | App；原复核／代录合同；手填联系人不自动获得应用发送资格 |
+| 接管、转交、释放、私聊文字、内部备注 | 会话控制和内部备注分权，接管会话不改变工单责任 | App；真实 Session、原 Control／Communication／CSRF／个人授权 |
+| 联系人收件箱、来源标签、个人已读、实时更新 | 会话收件箱、来源、个人已读与 SSE 随正式服务装配 | App；identityHmacKey 映射现有身份密钥；唯一实时控制器 |
+| 提交核对、补充跟进 | 补充跟进按原用途和权限 | App；沿各原命令回执，不另建账本；当前页面保留未确认操作，核对后才允许下一次提交 |
 | 团队工作、与我有关、本人关注 | human-v1 基础能力 | 依赖 044，基于当前 READ，关注不扩大权限或改变责任 |
-| 节点通知、投递异常、受控恢复 | mvpNotificationsEnabled、ticketRoundNotificationsEnabled、notificationExceptionsEnabled | App 生成／消费原轮次通知意图，Worker 执行 Delivery，Gateway Sender；依赖接单、工作人员完工、模板、时间线、MEMBER_REQUIRED |
+| 节点通知、投递异常、受控恢复 | 站内处理和投递异常随宿主装配，实际发送须另行批准 | App 生成／消费原轮次通知意图，Worker 执行 Delivery，Gateway Sender；依赖接单、工作人员完工、模板、时间线、MEMBER_REQUIRED |
 | 报修人查询、仍未解决 | MEMBER_REQUIRED、已证明的成员映射与 OAuth；yxxSelfService 的两个原 flags、reporterFeedbackEnabled；botReporterFeedbackEnabled | App；Web requestRef 与 Bot publicRef 分别原报修人验证；无 H5 映射的单独接收模式不装配自助／反馈 |
 | 新版 H5、多媒体、催单／评价、管理端 Web 材料与催单提醒 | yxxH5.enabled；原成员 flags 保持；公开进度限当前有处理权的责任人 | 显式 H5 环境；App 的同源成员／工作人员双权限；Worker 的单并发转码与到期清理，064／065 |
 
-只启用上述组合。H5 显式开启时挂载 Web 材料读取，并复用站内提醒消费本轮催单；不是原通道附件开关的放宽。检索、关注和站内提醒随正式工作台提供。原附件、核实目录候选、Incident、AI、预约、活动、看板拖动、接管工单、撤派／退回等未列选项保持原默认值。H5 关闭时原提醒默认值保持。原动作仍按当前授权和状态决定是否可用。
+只启用上述组合。H5 显式开启时挂载 Web 材料读取，并复用站内提醒消费本轮催单；不是原通道附件开关的放宽。检索、关注和站内提醒随正式工作台提供。无登记来源的历史附件、旧候选接口、Incident、AI、预约、活动、看板拖动、接管工单、撤派／退回等未列选项保持原默认值。H5 关闭时原提醒默认值保持。原动作仍按当前授权和状态决定是否可用。
 
 首期 MVP 只面向信息科操作人员。2026-10-19 按用户决定，本入口的 `workbenchDraftRecoveryEnabled`、`botReporterFeedbackDraftRecoveryEnabled` 与 `yxxSelfService.reporterFeedbackDraftRecoveryEnabled` 均显式为 `false`。默认不提供跨刷新、离开页面后的草稿恢复。重复提交保护、授权校验、版本校验与提交结果核对继续生效。已有加密草稿、历史证据及其他测试配置保持，不执行批量清理；原未确认操作仍按既有保护只核对一次原操作。
 
@@ -530,3 +530,9 @@ human-v1 首次启用前按[本人补充](../api/member/manual-supplements.md)�
 | workbenchManualReportDraftRecoveryEnabled | 删除。仅已有本机加密草稿授权可在 terminalStorage 对象中设置 manualReportDrafts 为 true。默认 false，普通草稿不开放。 |
 
 资料源撤销时停用对应来源，撤销字段授权，检查未执行的队列、缓存访问与失效处理。退版保留目录、工单、身份原证明、同步审计和历史联系人，禁止把新配置直接交给不兼容的旧版。
+
+## 第五批 human-v1 宿主升级
+
+[ADR-0080](../../adr/0080_workbench_host_capabilities.md) 固定正式宿主基础能力。升级 APP、Worker、Gateway 和前端时核对已有个人已读、轮次通知、关注、补充跟进及实时依赖。确认旧宿主、停止写入后的原命令核对和禁用真实发送仍按各自条件工作。停用正式入口不会回滚业务记录，回退必须使用能识别当前回执、人员权限及附件合同的制品。
+
+若现场已有独立登记的历史报修图片，配对指定其原 `WORKBENCH_REGISTERED_MEDIA_ROOT`（绝对私有目录）和 `WORKBENCH_REGISTERED_MEDIA_KEY_HEX`（原 32 字节密钥的十六进制）。两项均缺省时不挂载该存储，缺一项或格式错误则拒绝配置。仅 APP 获得来源，逐次校验清单、来源和当前工单查看权，损坏、过期或无法核实的内容不得显示。不扫描目录建档，不借用 H5 密钥，不导入新原件。实际能否解密须用授权样本另验。
