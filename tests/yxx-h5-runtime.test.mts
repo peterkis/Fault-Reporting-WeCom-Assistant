@@ -26,7 +26,8 @@ import {REALTIME_STREAM_TAIL_MIGRATION_ID} from '../app/server/scripts/realtime-
 
 const privatePath=join(tmpdir(),'yxx-h5-runtime-private');
 const h5Env={YIXIAOXIU_H5_ENABLED:'true',YIXIAOXIU_H5_PRIVATE_ROOT:privatePath,YIXIAOXIU_H5_MEDIA_KEY_HEX:'12'.repeat(32),
-  YIXIAOXIU_H5_FFMPEG_PATH:join(tmpdir(),'ffmpeg.exe'),YIXIAOXIU_H5_FFPROBE_PATH:join(tmpdir(),'ffprobe.exe')};
+  // The readiness-only harness checks file ownership; it never runs a codec.
+  YIXIAOXIU_H5_FFMPEG_PATH:process.env.H5_MEDIA_FFMPEG??process.execPath,YIXIAOXIU_H5_FFPROBE_PATH:process.env.H5_MEDIA_FFPROBE??process.execPath};
 const pool=()=>createPostgresPool({connectionString:'postgres://synthetic:synthetic@127.0.0.1:9/p2_015_h5_no_connection',max:1,connectionTimeoutMillis:100});
 
 interface SchemaRow {migration_id?:string;checksum_sha256?:string;record?:boolean;termination?:boolean;baseline?:boolean;column?:boolean;ready?:boolean;structural_match_count?:number;retention_index_count?:number;local_now_ok?:boolean;physical_epoch_ok?:boolean;legacy_expiry_absent?:boolean;epoch_expiry_valid?:boolean}
@@ -78,6 +79,14 @@ async function workerBeforeReady(h5:NodeJS.ProcessEnv){
 function schemaPool(migrations:ReadonlySet<string>,catalog:{record?:boolean;termination?:boolean;checksum?:string;completionChecksum?:string;baseline?:boolean;vocabularyChecksum?:string;vocabularyBaseline?:boolean;restoreChecksum?:string;restoreColumn?:boolean;terminalChecksum?:string;terminalColumns?:boolean;terminalConstraint?:boolean;terminalIndex?:boolean;fkChecksum?:string;fkMatchCount?:number;retentionChecksum?:string;retentionIndexCount?:number;localNowOk?:boolean;physicalEpochOk?:boolean;legacyExpiryAbsent?:boolean;epochExpiryValid?:boolean}={}){
   const queried:string[][]=[];
   return {queried,query:async(sql:string,values?:readonly unknown[])=>{
+    if(sql.includes("migration_id='070_workbench_media_video_thumbnails'")){
+      assert.match(sql,/web_media_thumbnail_state/u);
+      return {rowCount:1,rows:[{ready:migrations.has('070_workbench_media_video_thumbnails')}]};
+    }
+    if(sql.includes("migration_id='069_h5_media_conversion_diagnostics'")){
+      assert.match(sql,/conversion_error_stage/u);
+      return {rowCount:1,rows:[{ready:migrations.has('069_h5_media_conversion_diagnostics')}]};
+    }
     if(values?.[0]===SERVICE_CLOSURE_MIGRATION_ID){
       assert.match(sql,/^SELECT checksum_sha256,/u);assert.match(sql,/to_regclass\('pilot_ticket\.closure_record'\)/u);
       queried.push([SERVICE_CLOSURE_MIGRATION_ID]);
@@ -186,27 +195,32 @@ async function workbenchReadiness(database:ReturnType<typeof pool>,h5Options:Ret
   return {ready:async()=>{const result:unknown=await Reflect.apply(readiness,runtime,[]);assert.ok(result&&typeof result==='object'&&'ok' in result&&'checks' in result);return result;},close:async()=>{await Reflect.apply(stop,runtime,[]);}};
 }
 
+const visualMigrations=['064_yixiaoxiu_h5_member_service','065_yixiaoxiu_h5_web_media','066_yixiaoxiu_h5_media_previews','070_workbench_media_video_thumbnails','069_h5_media_conversion_diagnostics'];
+
 test('performance Worker refuses readiness before 066 and accepts the same database after 066 exists',async()=>{
   const fetch=mock.method(globalThis,'fetch',async()=>{throw Error('UNEXPECTED_PROVIDER_CALL');});
   try{
     const ready=await workerBeforeReady({...h5Env,YIXIAOXIU_H5_PERFORMANCE_ENABLED:'true'});
-    const migrations=new Set([SERVICE_CLOSURE_MIGRATION_ID,COMPLETION_DISMISSAL_MIGRATION_ID,NOTIFICATION_VOCABULARY_MIGRATION_ID,SYSTEM_CLOSURE_RESTORE_MIGRATION_ID,TICKET_TERMINAL_AT_MIGRATION_ID,FK_INDEXES_MIGRATION_ID,RETENTION_TIME_CONTRACT_MIGRATION_ID,REALTIME_STREAM_TAIL_MIGRATION_ID,CLAIM_INDEX_MIGRATION,'064_yixiaoxiu_h5_member_service','065_yixiaoxiu_h5_web_media']),database=schemaPool(migrations);
+    const migrations=new Set([SERVICE_CLOSURE_MIGRATION_ID,COMPLETION_DISMISSAL_MIGRATION_ID,NOTIFICATION_VOCABULARY_MIGRATION_ID,SYSTEM_CLOSURE_RESTORE_MIGRATION_ID,TICKET_TERMINAL_AT_MIGRATION_ID,FK_INDEXES_MIGRATION_ID,RETENTION_TIME_CONTRACT_MIGRATION_ID,REALTIME_STREAM_TAIL_MIGRATION_ID,CLAIM_INDEX_MIGRATION,...visualMigrations]),database=schemaPool(migrations);
+    migrations.delete('066_yixiaoxiu_h5_media_previews');
     await assert.rejects(ready(database),{message:'HUMAN_WORKBENCH_SCHEMA_REQUIRED:yxx_h5_schema'});
     migrations.add('066_yixiaoxiu_h5_media_previews');await ready(database);
-    assert.deepEqual(database.queried,[[SERVICE_CLOSURE_MIGRATION_ID],['064_yixiaoxiu_h5_member_service','065_yixiaoxiu_h5_web_media','066_yixiaoxiu_h5_media_previews'],[SERVICE_CLOSURE_MIGRATION_ID],['064_yixiaoxiu_h5_member_service','065_yixiaoxiu_h5_web_media','066_yixiaoxiu_h5_media_previews'],[COMPLETION_DISMISSAL_MIGRATION_ID],[NOTIFICATION_VOCABULARY_MIGRATION_ID],[SYSTEM_CLOSURE_RESTORE_MIGRATION_ID],[TICKET_TERMINAL_AT_MIGRATION_ID],[FK_INDEXES_MIGRATION_ID],[RETENTION_TIME_CONTRACT_MIGRATION_ID],[REALTIME_STREAM_TAIL_MIGRATION_ID],[WORKBENCH_READ_INDEXES_MIGRATION_ID],[CLAIM_INDEX_MIGRATION]]);
+    assert.deepEqual(database.queried,[[SERVICE_CLOSURE_MIGRATION_ID],visualMigrations,[SERVICE_CLOSURE_MIGRATION_ID],visualMigrations,[COMPLETION_DISMISSAL_MIGRATION_ID],[NOTIFICATION_VOCABULARY_MIGRATION_ID],[SYSTEM_CLOSURE_RESTORE_MIGRATION_ID],[TICKET_TERMINAL_AT_MIGRATION_ID],[FK_INDEXES_MIGRATION_ID],[RETENTION_TIME_CONTRACT_MIGRATION_ID],[REALTIME_STREAM_TAIL_MIGRATION_ID],[WORKBENCH_READ_INDEXES_MIGRATION_ID],[CLAIM_INDEX_MIGRATION]]);
     assert.equal(fetch.mock.callCount(),0);
   }finally{fetch.mock.restore();}
 });
 
-test('nonperformance Worker keeps the 064/065 requirement without requiring 066',async()=>{
+test('all enabled H5 Workers require the same visual schema even without page performance features',async()=>{
   const fetch=mock.method(globalThis,'fetch',async()=>{throw Error('UNEXPECTED_PROVIDER_CALL');});
   try{
     for(const performance of [undefined,'false']){
       const ready=await workerBeforeReady({...h5Env,...(performance===undefined?{}:{YIXIAOXIU_H5_PERFORMANCE_ENABLED:performance})});
-      const migrations=new Set([SERVICE_CLOSURE_MIGRATION_ID,COMPLETION_DISMISSAL_MIGRATION_ID,NOTIFICATION_VOCABULARY_MIGRATION_ID,SYSTEM_CLOSURE_RESTORE_MIGRATION_ID,TICKET_TERMINAL_AT_MIGRATION_ID,FK_INDEXES_MIGRATION_ID,RETENTION_TIME_CONTRACT_MIGRATION_ID,REALTIME_STREAM_TAIL_MIGRATION_ID,CLAIM_INDEX_MIGRATION,'064_yixiaoxiu_h5_member_service','065_yixiaoxiu_h5_web_media']),database=schemaPool(migrations);
-      await ready(database);assert.deepEqual(database.queried,[[SERVICE_CLOSURE_MIGRATION_ID],['064_yixiaoxiu_h5_member_service','065_yixiaoxiu_h5_web_media'],[COMPLETION_DISMISSAL_MIGRATION_ID],[NOTIFICATION_VOCABULARY_MIGRATION_ID],[SYSTEM_CLOSURE_RESTORE_MIGRATION_ID],[TICKET_TERMINAL_AT_MIGRATION_ID],[FK_INDEXES_MIGRATION_ID],[RETENTION_TIME_CONTRACT_MIGRATION_ID],[REALTIME_STREAM_TAIL_MIGRATION_ID],[WORKBENCH_READ_INDEXES_MIGRATION_ID],[CLAIM_INDEX_MIGRATION]]);
-      for(const missing of ['064_yixiaoxiu_h5_member_service','065_yixiaoxiu_h5_web_media']){
-        migrations.delete(missing);await assert.rejects(ready(database),{message:'HUMAN_WORKBENCH_SCHEMA_REQUIRED:yxx_h5_schema'});migrations.add(missing);
+      const migrations=new Set([SERVICE_CLOSURE_MIGRATION_ID,COMPLETION_DISMISSAL_MIGRATION_ID,NOTIFICATION_VOCABULARY_MIGRATION_ID,SYSTEM_CLOSURE_RESTORE_MIGRATION_ID,TICKET_TERMINAL_AT_MIGRATION_ID,FK_INDEXES_MIGRATION_ID,RETENTION_TIME_CONTRACT_MIGRATION_ID,REALTIME_STREAM_TAIL_MIGRATION_ID,CLAIM_INDEX_MIGRATION,...visualMigrations]),database=schemaPool(migrations);
+      await ready(database);assert.deepEqual(database.queried,[[SERVICE_CLOSURE_MIGRATION_ID],visualMigrations,[COMPLETION_DISMISSAL_MIGRATION_ID],[NOTIFICATION_VOCABULARY_MIGRATION_ID],[SYSTEM_CLOSURE_RESTORE_MIGRATION_ID],[TICKET_TERMINAL_AT_MIGRATION_ID],[FK_INDEXES_MIGRATION_ID],[RETENTION_TIME_CONTRACT_MIGRATION_ID],[REALTIME_STREAM_TAIL_MIGRATION_ID],[WORKBENCH_READ_INDEXES_MIGRATION_ID],[CLAIM_INDEX_MIGRATION]]);
+      for(const missing of visualMigrations){
+        migrations.delete(missing);
+        const reason=missing.startsWith('070')?'media_previews':missing.startsWith('069')?'h5_media_conversion_diagnostics':'yxx_h5_schema';
+        await assert.rejects(ready(database),{message:'HUMAN_WORKBENCH_SCHEMA_REQUIRED:'+reason});migrations.add(missing);
       }
     }
     assert.equal(fetch.mock.callCount(),0);
@@ -558,7 +572,9 @@ test('the existing Worker turn serializes media work, bounds cleanup cadence and
   const directory=await mkdtemp(join(tmpdir(),'yxx-h5-runtime-worker-')),database=pool();
   let finishCleanup:((value:{rowCount:number;rows:never[]})=>void)|undefined,cleanupCalls=0,transactions=0;
   let cleanupStarted=()=>{};const started=new Promise<void>(resolve=>{cleanupStarted=resolve;});
-  const cleanup=mock.method(database,'query',async()=>{cleanupCalls++;cleanupStarted();return new Promise<{rowCount:number;rows:never[]}>(resolve=>{finishCleanup=resolve;});});
+  const cleanup=mock.method(database,'query',async(sql:string)=>{
+    if(sql.includes("migration_id='070_workbench_media_video_thumbnails'"))return {rowCount:1,rows:[{ready:true}]};
+    assert.match(sql,/purged_epoch_ms/u);cleanupCalls++;cleanupStarted();return new Promise<{rowCount:number;rows:never[]}>(resolve=>{finishCleanup=resolve;});});
   const connect=mock.method(database,'connect',async()=>{transactions++;return {query:async()=>({rowCount:0,rows:[]}),release:()=>{}};});
   const end=mock.method(database,'end');
   const runtime=createYxxH5Runtime({pool:database,scopeSecret:'runtime-test-secret'.repeat(3),role:'WORKER',options:{

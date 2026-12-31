@@ -52,7 +52,7 @@ function frontLoad(input:Buffer):readonly Buffer[]{
  return [input.subarray(0,media.at),header,input.subarray(media.at,movie.at),input.subarray(movie.end)];
 }
 
-function pipe(program:string,args:string[],parts:readonly Buffer[],maximum:number,signal:AbortSignal):Promise<Buffer>{
+function pipe(program:string,args:string[],parts:readonly Buffer[],maximum:number,signal:AbortSignal,oneFrame=false):Promise<Buffer>{
  signal.throwIfAborted();
  return new Promise((resolve,reject)=>{
   const child=spawn(program,args,{stdio:['pipe','pipe','ignore'],windowsHide:true});
@@ -61,7 +61,11 @@ function pipe(program:string,args:string[],parts:readonly Buffer[],maximum:numbe
   function abort(){failed=true;child.kill();}
   signal.addEventListener('abort',abort,{once:true});
   child.once('error',abort);
-  child.stdin.on('error',(error:NodeJS.ErrnoException)=>{if(error.code!=='EPIPE')abort();});
+  // On Windows FFmpeg can close stdin with EOF as soon as its one frame
+  // has been decoded. Require a successful exit and a valid bounded JPEG.
+  child.stdin.on('error',(error:NodeJS.ErrnoException)=>{
+   if(error.code!=='EPIPE'&&!(oneFrame&&error.code==='EOF'))abort();
+  });
   child.stdout.on('error',abort);
   child.stdout.on('data',(chunk:Buffer)=>{
    if(length+chunk.length>maximum)abort();
@@ -129,12 +133,13 @@ export async function compactVideoMemory(ffmpeg:string,ffprobe:string,input:Buff
  const source=await probe(ffprobe,parts,format,signal);
  const {w,h,video,audio,fast,duration}=source;
  const maximum=Math.min(limits.VIDEO,limits.visualIngress-input.length-limits.chunk);
- const rotate=video.side_data_list?.some(s=>s.rotation);
+ const rotation=video.side_data_list?.find(s=>s.rotation)?.rotation??0;
+ const quarterTurn=Math.abs(rotation)%180===90;
  const within=Math.max(w,h)<=1920&&Math.min(w,h)<=1080;
- const copy=within&&!rotate&&!fast&&video.codec_name==='h264'&&video.pix_fmt==='yuv420p'&&
+ const copy=within&&!rotation&&!fast&&video.codec_name==='h264'&&video.pix_fmt==='yuv420p'&&
   input.length<=Math.min(maximum-128*1024,Math.max(512*1024,duration*750_000));
  const filters:string[]=[];
- if(!within)filters.push('scale=w='+ (w>=h&&!rotate||w<h&&rotate?'1920:h=1080':'1080:h=1920')+':force_original_aspect_ratio=decrease:force_divisible_by=2');
+ if(!within)filters.push('scale=w='+ (w>=h&&!quarterTurn||w<h&&quarterTurn?'1920:h=1080':'1080:h=1920')+':force_original_aspect_ratio=decrease:force_divisible_by=2');
  else filters.push('pad=ceil(iw/2)*2:ceil(ih/2)*2');
  if(fast)filters.push('fps=30');
  const args=['-nostdin','-loglevel','error','-xerror','-threads','1','-filter_threads','1','-protocol_whitelist','pipe',
@@ -169,7 +174,7 @@ export async function videoPosterMemory(ffmpeg:string,ffprobe:string,input:Buffe
    const result=await pipe(ffmpeg,['-nostdin','-v','error','-threads','1','-filter_threads','1','-protocol_whitelist','pipe','-f',format,'-i','pipe:0',
      '-ss',String(Math.min(1,track.videoSpan/2)),'-map','0:v:0','-map_metadata','-1','-map_chapters','-1',
      '-vf',"scale=w='min(960,iw)':h='min(960,ih)':force_original_aspect_ratio=decrease",'-frames:v','1','-an','-c:v','mjpeg',
-     '-pix_fmt','yuvj444p','-q:v',String(quality),'-threads','1','-f','image2pipe','pipe:1'],parts,3*1024*1024,signal);
+     '-pix_fmt','yuvj444p','-q:v',String(quality),'-threads','1','-f','image2pipe','pipe:1'],parts,3*1024*1024,signal,true);
    if(result.length<=limits.thumbnail){
     try{inspectMedia(result,'IMAGE','image/jpeg');return {bytes:result,mime_type:'image/jpeg' as const};}
     catch(error){result.fill(0);throw error;}

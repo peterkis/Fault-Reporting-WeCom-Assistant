@@ -108,7 +108,7 @@ test('existing worker generates only a poster and never rewrites historical vide
  const seeded=await seedEmployeeMedia(f,[{bytes,kind:'VIDEO',mime:'video/mp4',duration:2000}],{transcoder}),ref=seeded.refs[0];assert.ok(ref);
  try{
   const original=await readFile(join(f.privateRoot,ref+'.original.asset'));assert.deepEqual(await seeded.media.processNextTranscode(),{processed:true});assert.deepEqual(calls,['poster']);
-  const metadata=await seeded.media.listForIntake({intakeId:seeded.intakeId,verifyCurrentRead:async()=>{}});assert.equal(metadata[0]?.thumbnail?.status,'READY');assert.equal(metadata[0]?.playback_status,'PENDING');
+  const metadata=await seeded.media.listForIntake({intakeId:seeded.intakeId,verifyCurrentRead:async()=>{}});assert.equal(metadata[0]?.thumbnail?.status,'READY');assert.equal(metadata[0]?.playback_status,'READY','making a poster must not reset a historic ready video');
   const response=await fetch(f.origin+route(seeded.ticketId)(ref,'THUMBNAIL'),{headers:{cookie:f.cookies[0]??''}});assert.equal(response.status,200);assert.deepEqual(Buffer.from(await response.arrayBuffer()),jpeg);
   await assert.rejects(seeded.media.read({scope:seeded.scope,ref,requestRef:seeded.requestRef,variant:'THUMBNAIL',verifyCurrentRead:async()=>{}}),{code:'YXX_MEDIA_THUMBNAIL_UNAVAILABLE'});
   assert.deepEqual(await seeded.media.processNextTranscode(),{processed:false});assert.deepEqual(calls,['poster']);assert.deepEqual(await readFile(join(f.privateRoot,ref+'.original.asset')),original);
