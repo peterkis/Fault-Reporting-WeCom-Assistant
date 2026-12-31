@@ -1,3 +1,6 @@
+import {FOLLOW_UP_MIGRATION_ID,followUpChecksum} from '../app/server/scripts/workbench-follow-up-schedules-migrate.mjs';
+import {FOLLOW_UP_DUE_MIGRATION_ID} from '../app/server/scripts/workbench-follow-up-due-migrate.mjs';
+const reminderMigrations=[FOLLOW_UP_MIGRATION_ID,FOLLOW_UP_DUE_MIGRATION_ID];
 import {test,mock} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,rm,readdir,readFile} from 'node:fs/promises';
@@ -79,6 +82,23 @@ async function workerBeforeReady(h5:NodeJS.ProcessEnv){
 function schemaPool(migrations:ReadonlySet<string>,catalog:{record?:boolean;termination?:boolean;checksum?:string;completionChecksum?:string;baseline?:boolean;vocabularyChecksum?:string;vocabularyBaseline?:boolean;restoreChecksum?:string;restoreColumn?:boolean;terminalChecksum?:string;terminalColumns?:boolean;terminalConstraint?:boolean;terminalIndex?:boolean;fkChecksum?:string;fkMatchCount?:number;retentionChecksum?:string;retentionIndexCount?:number;localNowOk?:boolean;physicalEpochOk?:boolean;legacyExpiryAbsent?:boolean;epochExpiryValid?:boolean}={}){
   const queried:string[][]=[];
   return {queried,query:async(sql:string,values?:readonly unknown[])=>{
+    if(values?.[0]===FOLLOW_UP_MIGRATION_ID){
+      assert.match(sql,/follow_up_current_time_pair/u);assert.match(sql,/follow_up_revision_time_pair/u);
+      const rows=migrations.has(FOLLOW_UP_MIGRATION_ID)?[{checksum_sha256:await followUpChecksum(),
+        current_table:'pilot_ticket.follow_up_schedule',revision_table:'pilot_ticket.follow_up_schedule_revision',
+        current_time_pair:true,revision_time_pair:true}]:[];
+      return {rowCount:rows.length,rows};
+    }
+    if(values?.[0]===FOLLOW_UP_DUE_MIGRATION_ID){
+      assert.match(sql,/^SELECT checksum_sha256 FROM platform\.schema_migration/u);
+      const checksum=createHash('sha256').update(await readFile(new URL('../database/migrations/053_workbench_follow_up_due_signals.sql',import.meta.url),'utf8')).digest('hex');
+      const rows=migrations.has(FOLLOW_UP_DUE_MIGRATION_ID)?[{checksum_sha256:checksum}]:[];
+      return {rowCount:rows.length,rows};
+    }
+    if(sql.includes("to_regclass('pilot_ticket.follow_up_due_signal')")){
+      assert.match(sql,/follow_up_due_signal_revision_fk/u);assert.match(sql,/follow_up_due_signal_positive_version/u);
+      return {rowCount:1,rows:[{ready:migrations.has(FOLLOW_UP_DUE_MIGRATION_ID)}]};
+    }
     if(sql.includes("migration_id='070_workbench_media_video_thumbnails'")){
       assert.match(sql,/web_media_thumbnail_state/u);
       return {rowCount:1,rows:[{ready:migrations.has('070_workbench_media_video_thumbnails')}]};
@@ -201,7 +221,7 @@ test('performance Worker refuses readiness before 066 and accepts the same datab
   const fetch=mock.method(globalThis,'fetch',async()=>{throw Error('UNEXPECTED_PROVIDER_CALL');});
   try{
     const ready=await workerBeforeReady({...h5Env,YIXIAOXIU_H5_PERFORMANCE_ENABLED:'true'});
-    const migrations=new Set([SERVICE_CLOSURE_MIGRATION_ID,COMPLETION_DISMISSAL_MIGRATION_ID,NOTIFICATION_VOCABULARY_MIGRATION_ID,SYSTEM_CLOSURE_RESTORE_MIGRATION_ID,TICKET_TERMINAL_AT_MIGRATION_ID,FK_INDEXES_MIGRATION_ID,RETENTION_TIME_CONTRACT_MIGRATION_ID,REALTIME_STREAM_TAIL_MIGRATION_ID,CLAIM_INDEX_MIGRATION,...visualMigrations]),database=schemaPool(migrations);
+    const migrations=new Set([SERVICE_CLOSURE_MIGRATION_ID,COMPLETION_DISMISSAL_MIGRATION_ID,NOTIFICATION_VOCABULARY_MIGRATION_ID,SYSTEM_CLOSURE_RESTORE_MIGRATION_ID,TICKET_TERMINAL_AT_MIGRATION_ID,FK_INDEXES_MIGRATION_ID,RETENTION_TIME_CONTRACT_MIGRATION_ID,REALTIME_STREAM_TAIL_MIGRATION_ID,CLAIM_INDEX_MIGRATION,...reminderMigrations,...visualMigrations]),database=schemaPool(migrations);
     migrations.delete('066_yixiaoxiu_h5_media_previews');
     await assert.rejects(ready(database),{message:'HUMAN_WORKBENCH_SCHEMA_REQUIRED:yxx_h5_schema'});
     migrations.add('066_yixiaoxiu_h5_media_previews');await ready(database);
@@ -215,7 +235,7 @@ test('all enabled H5 Workers require the same visual schema even without page pe
   try{
     for(const performance of [undefined,'false']){
       const ready=await workerBeforeReady({...h5Env,...(performance===undefined?{}:{YIXIAOXIU_H5_PERFORMANCE_ENABLED:performance})});
-      const migrations=new Set([SERVICE_CLOSURE_MIGRATION_ID,COMPLETION_DISMISSAL_MIGRATION_ID,NOTIFICATION_VOCABULARY_MIGRATION_ID,SYSTEM_CLOSURE_RESTORE_MIGRATION_ID,TICKET_TERMINAL_AT_MIGRATION_ID,FK_INDEXES_MIGRATION_ID,RETENTION_TIME_CONTRACT_MIGRATION_ID,REALTIME_STREAM_TAIL_MIGRATION_ID,CLAIM_INDEX_MIGRATION,...visualMigrations]),database=schemaPool(migrations);
+      const migrations=new Set([SERVICE_CLOSURE_MIGRATION_ID,COMPLETION_DISMISSAL_MIGRATION_ID,NOTIFICATION_VOCABULARY_MIGRATION_ID,SYSTEM_CLOSURE_RESTORE_MIGRATION_ID,TICKET_TERMINAL_AT_MIGRATION_ID,FK_INDEXES_MIGRATION_ID,RETENTION_TIME_CONTRACT_MIGRATION_ID,REALTIME_STREAM_TAIL_MIGRATION_ID,CLAIM_INDEX_MIGRATION,...reminderMigrations,...visualMigrations]),database=schemaPool(migrations);
       await ready(database);assert.deepEqual(database.queried,[[SERVICE_CLOSURE_MIGRATION_ID],visualMigrations,[COMPLETION_DISMISSAL_MIGRATION_ID],[NOTIFICATION_VOCABULARY_MIGRATION_ID],[SYSTEM_CLOSURE_RESTORE_MIGRATION_ID],[TICKET_TERMINAL_AT_MIGRATION_ID],[FK_INDEXES_MIGRATION_ID],[RETENTION_TIME_CONTRACT_MIGRATION_ID],[REALTIME_STREAM_TAIL_MIGRATION_ID],[WORKBENCH_READ_INDEXES_MIGRATION_ID],[CLAIM_INDEX_MIGRATION]]);
       for(const missing of visualMigrations){
         migrations.delete(missing);
@@ -227,10 +247,10 @@ test('all enabled H5 Workers require the same visual schema even without page pe
   }finally{fetch.mock.restore();}
 });
 
-test('disabled H5 Worker readiness does not query schema or call a Provider',async()=>{
+test('disabled H5 Worker readiness checks the formal host only and never calls a Provider',async()=>{
   const fetch=mock.method(globalThis,'fetch',async()=>{throw Error('UNEXPECTED_PROVIDER_CALL');});
   // U3/U4 closure is a current runtime dependency even when optional H5 is off.
-  try{const ready=await workerBeforeReady({}),database=schemaPool(new Set([SERVICE_CLOSURE_MIGRATION_ID,COMPLETION_DISMISSAL_MIGRATION_ID,NOTIFICATION_VOCABULARY_MIGRATION_ID,SYSTEM_CLOSURE_RESTORE_MIGRATION_ID,TICKET_TERMINAL_AT_MIGRATION_ID,FK_INDEXES_MIGRATION_ID,RETENTION_TIME_CONTRACT_MIGRATION_ID,REALTIME_STREAM_TAIL_MIGRATION_ID,CLAIM_INDEX_MIGRATION]));await ready(database);assert.deepEqual(database.queried,[[SERVICE_CLOSURE_MIGRATION_ID],[COMPLETION_DISMISSAL_MIGRATION_ID],[NOTIFICATION_VOCABULARY_MIGRATION_ID],[SYSTEM_CLOSURE_RESTORE_MIGRATION_ID],[TICKET_TERMINAL_AT_MIGRATION_ID],[FK_INDEXES_MIGRATION_ID],[RETENTION_TIME_CONTRACT_MIGRATION_ID],[REALTIME_STREAM_TAIL_MIGRATION_ID],[WORKBENCH_READ_INDEXES_MIGRATION_ID],[CLAIM_INDEX_MIGRATION]]);assert.equal(fetch.mock.callCount(),0);}finally{fetch.mock.restore();}
+  try{const ready=await workerBeforeReady({}),database=schemaPool(new Set([SERVICE_CLOSURE_MIGRATION_ID,COMPLETION_DISMISSAL_MIGRATION_ID,NOTIFICATION_VOCABULARY_MIGRATION_ID,SYSTEM_CLOSURE_RESTORE_MIGRATION_ID,TICKET_TERMINAL_AT_MIGRATION_ID,FK_INDEXES_MIGRATION_ID,RETENTION_TIME_CONTRACT_MIGRATION_ID,REALTIME_STREAM_TAIL_MIGRATION_ID,CLAIM_INDEX_MIGRATION,...reminderMigrations]));await ready(database);assert.deepEqual(database.queried,[[SERVICE_CLOSURE_MIGRATION_ID],[COMPLETION_DISMISSAL_MIGRATION_ID],[NOTIFICATION_VOCABULARY_MIGRATION_ID],[SYSTEM_CLOSURE_RESTORE_MIGRATION_ID],[TICKET_TERMINAL_AT_MIGRATION_ID],[FK_INDEXES_MIGRATION_ID],[RETENTION_TIME_CONTRACT_MIGRATION_ID],[REALTIME_STREAM_TAIL_MIGRATION_ID],[WORKBENCH_READ_INDEXES_MIGRATION_ID],[CLAIM_INDEX_MIGRATION]]);assert.equal(fetch.mock.callCount(),0);}finally{fetch.mock.restore();}
 });
 
 test('current Human and P2016 Worker/Gateway require 071-078 and Human Worker also requires 079 even with H5 disabled',async()=>{
@@ -247,7 +267,12 @@ test('current Human and P2016 Worker/Gateway require 071-078 and Human Worker al
     for(const [profile,guard] of guards){
       const migrations=new Set<string>(),database=schemaPool(migrations);
       await assert.rejects(guard(database),{message:'SERVICE_CLOSURE_SCHEMA_REQUIRED'});
-      migrations.add(SERVICE_CLOSURE_MIGRATION_ID);await assert.rejects(guard(database),{message:'COMPLETION_DISMISSAL_SCHEMA_REQUIRED'});
+      migrations.add(SERVICE_CLOSURE_MIGRATION_ID);
+      if(guard===humanWorker)for(const required of reminderMigrations){
+        await assert.rejects(guard(database),{message:'HUMAN_WORKBENCH_SCHEMA_REQUIRED:follow_up_due_schema'});
+        migrations.add(required);
+      }
+      await assert.rejects(guard(database),{message:'COMPLETION_DISMISSAL_SCHEMA_REQUIRED'});
       migrations.add(COMPLETION_DISMISSAL_MIGRATION_ID);await assert.rejects(guard(database),{message:'NOTIFICATION_VOCABULARY_SCHEMA_REQUIRED'});
       migrations.add(NOTIFICATION_VOCABULARY_MIGRATION_ID);await assert.rejects(guard(database),{message:'SYSTEM_CLOSURE_RESTORE_SCHEMA_REQUIRED'});
       migrations.add(SYSTEM_CLOSURE_RESTORE_MIGRATION_ID);await assert.rejects(guard(database),{message:'TICKET_TERMINAL_AT_SCHEMA_REQUIRED'});
