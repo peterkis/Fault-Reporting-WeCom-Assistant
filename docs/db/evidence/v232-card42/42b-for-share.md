@@ -150,3 +150,7 @@
 | 86 | `yxx-h5-v2-profile-enricher.mts:53` → `yxx-web-request-locks.mts:12, 19` | `runOnce` | S4 moved `FOR SHARE OF b,i` to `lockWebRequest(...,'SHARE','journey')` → unchanged | N | No | unchanged, out of MVP scope (see S4-2a/c) | — |
 | 87 | `yxx-self-service-store.mts:145` → `yxx-web-request-locks.mts:12, 19` | `acceptInTransaction` / replay | S4 moved `FOR SHARE OF b,i` to `lockRequest(...,'SHARE')` → unchanged | C | No | unchanged, out of MVP scope (see S4-2a/c) | — |
 | 88 | `yxx-self-service-store.mts:232` → `yxx-web-request-locks.mts:12, 19` | `getRequest` | S4 moved `FOR SHARE OF b,i` to `lockRequest(...,'SHARE')` → unchanged | C | No | unchanged, out of MVP scope (see S4-2a/c) | — |
+
+## 最新工作台补充
+
+原始记录保留。[新增 PG 并发用例](../../../../tests/card42b-for-share.integration.test.mts)覆盖同组与跨组、先改名再撤成员与先撤成员再停组。使用应用事务互斥时检查零死锁、零失败回执、票面不变及相同 UUID 重试。旧手工 SQL 反例仍用于验证不受控路径的回滚边界。详见 [ADR-0062](../../../../adr/0062_global_lock_order.md)。

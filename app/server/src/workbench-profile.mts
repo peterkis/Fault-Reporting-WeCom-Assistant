@@ -4,6 +4,8 @@ import {failP2016} from './p2-016-domain-contracts.mjs';
 // Only this host has the full human service contract. A different host must
 // still explicitly request each optional port it implements.
 const standard=[
+ 'workbenchAssignmentHistoryEnabled','workbenchActivityEnabled','workbenchFollowUpSchedulesEnabled',
+ 'ticketReturnToDispatchEnabled','ticketUnassignEnabled','ticketTakeoverEnabled','ticketTakeoverCompletionEnabled',
  'ticketSelfHandlingEnabled','ticketConversationSelfHandlingEnabled','ticketAssignmentEnabled',
  'ticketWaitingActionsEnabled','ticketStaffCompletionEnabled','ticketReopenRoundsEnabled',
  'workbenchManualReviewEnabled','workbenchReviewResolveAndStartEnabled','workbenchManualReportsEnabled',
@@ -15,9 +17,7 @@ const standard=[
 
 // These ports remain available to their historical, independent hosts.
 const independent=[
- 'workbenchBoardActionsEnabled','workbenchActivityEnabled','workbenchAssignmentHistoryEnabled',
- 'workbenchFollowUpSchedulesEnabled','ticketReturnToDispatchEnabled','ticketUnassignEnabled',
- 'ticketTakeoverEnabled','ticketTakeoverCompletionEnabled','workbenchDraftRecoveryEnabled',
+ 'workbenchBoardActionsEnabled','workbenchDraftRecoveryEnabled',
  'botReporterFeedbackDraftRecoveryEnabled','workbenchReporterCandidatesEnabled',
 ] as const satisfies readonly (keyof P2016RuntimeOptions)[];
 const dependent=['botReporterFeedbackEnabled','workbenchAttachmentsEnabled','workbenchManualReportDraftRecoveryEnabled'] as const;

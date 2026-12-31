@@ -32,7 +32,7 @@ export async function withDetailRestructureFixture(run:(context:DetailRestructur
     const config={...entryConfig,identityMode:'VERIFIED_DELEGATED_MAPPING',reporterUserIds:['user-test']};
     const identityMapping=await createYxxDelegatedIdentityMapping({config,accessTokenProvider:async()=> 'SYNTHETIC_DETAIL_TOKEN',fetchImpl:async()=>new Response(JSON.stringify({errcode:0,open_userid_list:[{userid:'user-test',open_userid:'synthetic-open-test'}]}))});
     let runtime:P2016EnabledRuntime|undefined,failure:unknown;
-    try{const created=createP2016Runtime({pool:f.pool,publicOrigin:f.origin,listenPort:Number(new URL(f.origin).port),principalIds:[f.principals[0]?.id??'',f.principals[1]?.id??''],...(actorAvatarsEnabled?{actorAvatarSource:'WORKER_CACHE'}:{}),
+    try{const created=createP2016Runtime({workbenchAttachmentsEnabled:true,pool:f.pool,publicOrigin:f.origin,listenPort:Number(new URL(f.origin).port),principalIds:[f.principals[0]?.id??'',f.principals[1]?.id??''],...(actorAvatarsEnabled?{actorAvatarSource:'WORKER_CACHE'}:{}),
       flags:{TICKET_LIFECYCLE_WORKBENCH_ENABLED:true as const,REPORTER_TIMELINE_ENABLED:true,WECOM_TEMPLATE_CARD_ENABLED:true},externalSendEnabled:false,
       ticketSelfHandlingEnabled:true,ticketStaffCompletionEnabled:true,ticketWaitingActionsEnabled:true,ticketAssignmentEnabled:true,ticketRoundNotificationsEnabled:true,ticketReopenRoundsEnabled:true,workbenchInternalNotesEnabled:true,workbenchDraftRecoveryEnabled:draftRecoveryEnabled,
       reporterOrigin:'https://reporter.example.test',reporterHmacSecret:entryKey,reporterPolicy:'MEMBER_REQUIRED',reporterMemberEntry:config,identityMapping,

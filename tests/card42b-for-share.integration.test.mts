@@ -1,3 +1,4 @@
+import {reserveTeamMaintenance} from '../app/server/src/team-maintenance.mjs';
 import assert from 'node:assert/strict';
 import {createHash, randomUUID} from 'node:crypto';
 import type {IncomingMessage, ServerResponse} from 'node:http';
@@ -736,6 +737,34 @@ test('own-403 assignment keeps the failed UUID across lost and restored Ticket R
       [{assignee_id:null,version:target.version}]);
     assert.equal((await assign(randomUUID())).ok,true);
   }finally{await gate.query('ROLLBACK');gate.release();await pending?.catch(()=>{});}
+}));
+
+test('#258 #259 #260 team maintenance fences same-team and cross-team assignment in either write order',()=>withS3bDatabase(async h=>{
+ for(const cross of [false,true])for(const renameFirst of [true,false]){
+  const team=cross?h.teamB:h.teamA;
+  const target=await h.createTicket({team:h.teamA,status:'QUEUED',assigneeId:null});
+  const gate=await h.pool.connect(),before=await readDatabaseDeadlocks(h.pool);
+  const id=randomUUID();
+  const assign=()=>h.assignment.perform({authContext:{principal_id:h.adminId},command:{
+   action:'assign',ticket_id:target.ticketId,expected_version:target.version,client_command_id:id,
+   reason_code:'WORKBENCH_ASSIGN',target_principal_id:h.handlerBId,resolver_team_id:team,communication_choice:'RETAIN_CURRENT',sessions:[],
+  }});
+  try{
+   await gate.query('BEGIN');
+   await reserveTeamMaintenance(gate,team);
+   const rename=()=>gate.query("UPDATE pilot_ticket.resolver_team SET display_name=display_name||'合成改名' WHERE team_id=$1",[team]);
+   const remove=()=>gate.query('DELETE FROM pilot_ticket.pilot_team_member WHERE principal_id=$1 AND team_id=$2',[h.handlerBId,team]);
+   assert.equal((await (renameFirst?rename():remove())).rowCount,1);
+   await assert.rejects(assign(),{status:503,code:'WORKBENCH_STORAGE_FAILED'});
+   assert.equal((await gate.query('SELECT 1 FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$1',[id])).rowCount,0);
+   assert.equal((await gate.query('SELECT 1 FROM pilot_ticket.ticket WHERE id=$1 AND version=$2 AND assignee_id IS NULL',[target.ticketId,target.version])).rowCount,1);
+   if(renameFirst)assert.equal((await remove()).rowCount,1);
+   else assert.equal((await gate.query('UPDATE pilot_ticket.resolver_team SET is_active=false WHERE team_id=$1',[team])).rowCount,1);
+   await gate.query('COMMIT');
+   assert.deepEqual(await assign(),{ok:false,error:{code:'P2_016_TARGET_INVALID',retryable:false},replayed:false});
+   assert.equal(await readDatabaseDeadlocks(h.pool),before);
+  }finally{await gate.query('ROLLBACK');gate.release();await h.resetAuthority();}
+ }
 }));
 
 test('split team maintenance commits the first change before conflicting assignment can wait on the second',()=>withS3bDatabase(async h=>{

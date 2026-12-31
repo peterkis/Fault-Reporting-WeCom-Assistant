@@ -40,7 +40,7 @@ async function previousImage(f:DetailRestructureFixture,media:YxxH5Media,store:R
  return reservation.media_ref;
 }
 
-test('historical attachments retain independent originals, optimized copies and failure diagnostics without rewriting either file',{skip:databaseSkip,timeout:90000},()=>withDetailRestructureFixture(async f=>{
+test('inconsistent or failed visual assets stay unreadable for both preview and download',{skip:databaseSkip,timeout:90000},()=>withDetailRestructureFixture(async f=>{
  const target=await owner(f),http=await t11Http(f),scope=target.scope;
  const store=createYxxH5MediaPrivateStore({root:f.privateRoot,key:f.key});
  const service=createYxxH5Media({pool:f.pool,store,enabled:true});
@@ -64,11 +64,10 @@ test('historical attachments retain independent originals, optimized copies and 
    const view=await meta.json() as WorkbenchWebReportView;
    const staff=view.media.find(item=>item.media_ref===ref);assert.ok(staff);
    assert.equal(staff.conversion_error?.stage,failed?'PLAYABLE':undefined);
-   const download=await http.get(url+'/media/'+ref+'?variant=ORIGINAL');assert.equal(download.status,200);
-   assert.deepEqual(Buffer.from(await download.arrayBuffer()),old);
-   if(!failed){
-    const preview=await http.get(url+'/media/'+ref+'?variant=PLAYABLE');
-    assert.equal(preview.status,200);assert.deepEqual(Buffer.from(await preview.arrayBuffer()),optimized);
+   for(const variant of ['ORIGINAL','PLAYABLE']){
+    const response=await http.get(url+'/media/'+ref+'?variant='+variant);
+    assert.equal(response.status,409);
+    assert.equal(response.headers.has('content-range'),false);
    }
    assert.deepEqual(await Promise.all(names.map(name=>readFile(join(f.privateRoot,name)))),before);
    assert.equal((await row(f,ref)).state,'BOUND');

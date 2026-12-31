@@ -1,8 +1,6 @@
 import {captureWorkbenchRead,ApiError,isRetryableStorage503,readWorkbenchJson} from '../../api/client';
-import type {AttachmentPage,AttachmentMetadata,AttachmentReason} from '../../../../../contracts/workbench_attachment_contracts';
+import type {AttachmentMetadata} from '../../../../../contracts/workbench_attachment_contracts';
 const MAX=10*1024*1024;
-const reasons:readonly string[]=['STORAGE_UNAVAILABLE','EXPIRED','MISSING','OVERSIZED','UNSUPPORTED','UNTRUSTED','INTEGRITY_FAILED','BUSY'];
-const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 function invalid():never {throw new ApiError(502,'INVALID_RESPONSE');}
 function object(value:unknown):Record<string,unknown>{if(!value||typeof value!=='object'||Array.isArray(value))invalid();return value as Record<string,unknown>;}
 async function bytes(response:Response,max:number,signal:AbortSignal):Promise<Uint8Array<ArrayBuffer>> {
@@ -21,22 +19,8 @@ async function reject(response:Response,signal:AbortSignal):Promise<never>{
   let code='AUTHORIZATION_REJECTED',retryable=false;try{const parsed=await value(response,signal);if(isRetryableStorage503(response,parsed)){code='WORKBENCH_STORAGE_FAILED';retryable=true;}else{const candidate=object(object(parsed).error).code;if(typeof candidate==='string'&&/^[A-Z][A-Z0-9_]{0,100}$/u.test(candidate))code=candidate;}}catch{/* Credible HTTP denial still fences authority. */}
   throw new ApiError(response.status,code,undefined,retryable);
 }
-function metadata(value:unknown):AttachmentMetadata {
-  const v=object(value);if(typeof v.ref!=='string'||!uuid.test(v.ref)||typeof v.mime_type!=='string'||v.mime_type.length>64||typeof v.byte_size!=='number'||!Number.isSafeInteger(v.byte_size)||v.byte_size<=0||typeof v.available!=='boolean')invalid();
-  const reason=v.reason;if(reason!==null&&(typeof reason!=='string'||!reasons.includes(reason)))invalid();
-  const name=v.mime_type==='image/png'?'报修附件.png':v.mime_type==='image/jpeg'?'报修附件.jpg':'报修附件';
-  if(v.display_name!==name||v.available!==(reason===null)||(v.available&&(!['image/png','image/jpeg'].includes(v.mime_type)||v.byte_size>MAX)))invalid();
-  return {ref:v.ref,display_name:name,mime_type:v.mime_type,byte_size:v.byte_size,available:v.available,reason:reason as AttachmentReason|null};
-}
 export function attachmentParentDenied(error:unknown):error is ApiError{return error instanceof ApiError&&[403,404].includes(error.status)&&!error.code.startsWith('ATTACHMENT_');}
 export const attachmentApi={
-  async list(kind:string,id:string,signal:AbortSignal):Promise<AttachmentPage>{
-    const response=await fetch('/api/workbench/items/'+encodeURIComponent(kind)+'/'+encodeURIComponent(id)+'/attachments',{signal,credentials:'same-origin',redirect:'error',cache:'no-store',headers:{accept:'application/json'}});
-    if(!response.ok)return reject(response,signal);const v=object(await value(response,signal));
-    if(typeof v.available!=='boolean'||typeof v.truncated!=='boolean'||!Array.isArray(v.items)||v.items.length>20||v.reason!==null&&v.reason!=='STORAGE_UNAVAILABLE')invalid();
-    const items=v.items.map(metadata);if(new Set(items.map(item=>item.ref)).size!==items.length||(!v.available&&(v.reason!=='STORAGE_UNAVAILABLE'||items.length||v.truncated))||(v.available&&v.reason!==null))invalid();
-    return {available:v.available,reason:v.reason,items,truncated:v.truncated};
-  },
   async thumbnail(kind:string,id:string,item:AttachmentMetadata,signal:AbortSignal):Promise<Blob>{
     const current=captureWorkbenchRead(signal);
     const response=await fetch('/api/attachments/'+encodeURIComponent(item.ref)+'?'+new URLSearchParams({kind,id,variant:'THUMBNAIL'}),

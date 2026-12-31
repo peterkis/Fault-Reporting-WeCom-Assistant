@@ -106,3 +106,7 @@
 [人员核实](../../../app/server/src/manual-reporter-selection.mts)与[映射及字段](../../../app/server/src/manual-reporter-members.mts)由[三角色 HTTP](../../../tests/human-workbench-process.browser.test.mts)、[角色配置](../../../tests/human-workbench-configuration.test.mts)、[原会话终检](../../../tests/p2-006-workbench.test.mjs)和[隔离库等待与冲突](../../../tests/helpers/manual-reporter-selection.mts)验证。仅用合成数据与模拟外部响应，真实覆盖率未测。
 
 本地联系资料需显式选择 `selection.contactSource=LOCAL_CACHE` 并配置原获批的缓存范围、字典和密钥。无电话授权时省略来源，凭据与数据表不能授予资料读取权。
+
+## 当前正式入口
+
+按 [ADR-0081](../../../adr/0081_human_workbench_operations.md) 使用 reporter-directory 的 suggestions、selection 及授权的联系资料，核实受理使用 schema_version 2。普通和本人处理表单共用选择控件。不再请求独立旧候选，拒绝以旧 candidate_ref 充当新的身份凭证。无核实授权时保留明确手填，身份归属与真实发送仍分别核实。

@@ -39,6 +39,10 @@ function planned(c:WorkbenchConfiguration){
   capabilities:{
    workbench:plan(true,['RELEASE_SCHEMA','044','047','062','CURRENT_ITEM_ACCESS'],'PROFILE_OFF'),
    h5:plan(!!c.h5Environment,['MEMBER_PROOF','CURRENT_MEMBER','043','064','065','066','069','070','081','088','089','090','MEDIA_TOOLS','LOCAL_WORKER'],'H5_OFF'),
+   responsibility:plan(base.ticketTakeoverEnabled,['039','040','046','057','CURRENT_TEAM','COMMAND_VERSION'],'ROLE_ONLY'),
+   history:plan(base.workbenchAssignmentHistoryEnabled,['CURRENT_ITEM_READ','RELATED_CONVERSATION_READ'],'ROLE_ONLY'),
+   shared_follow_up:plan(base.workbenchFollowUpSchedulesEnabled,['049','053','057','MAINTENANCE_AUTHORITY','LOCAL_WORKER'],'ROLE_ONLY'),
+   presence:plan(base.workbenchActivityEnabled,['CURRENT_TEAM','ITEM_SCOPE','LIVE_SSE'],'LIVE_REQUIRED'),
    registered_media:plan(!!c.registeredMedia,['TRUSTED_MANIFEST','SOURCE_MATCH','CURRENT_ITEM_READ'],'NO_REGISTERED_SOURCE'),
    member_service:plan(verified,['CURRENT_MEMBER','ORIGINAL_REPORTER','BUSINESS_WRITE_GRANT'],'NO_VERIFIED_MAPPING'),
    reporter_sync:plan(!!dir,['036','086','ADMIN_MAINTENANCE'],'NO_DIRECTORY_SOURCE'),
@@ -51,8 +55,10 @@ function planned(c:WorkbenchConfiguration){
    bot_inbound:plan(s.botInboundEnabled===true,['INBOUND_APPROVAL','CURRENT_SCOPE'],'INBOUND_OFF'),
    transport:plan(s.transportEnabled,['SEPARATE_SEND_APPROVAL','CURRENT_RECIPIENT'],'SEND_OFF'),
   },
-  pending_decision:['board_actions','activity','assignment_history','follow_up_schedules','return_to_dispatch',
-   'unassign','ticket_takeover','takeover_completion','general_drafts','feedback_drafts','legacy_reporter_candidates'],
+  encrypted_draft_purposes:['internal_note','completion','manual_review','return_explanation','current_team_topic'],
+  unavailable:{board_actions:'NOT_RELEASED',incident:'STOPPED',ai_ocr:'STOPPED',general_drafts:'PURPOSE_ONLY'},
+  retired:['legacy_reporter_candidates','separate_attachment_list','standalone_takeover_completion'],
+  pending_decision:[],
  };
 }
 

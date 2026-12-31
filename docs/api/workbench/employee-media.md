@@ -9,7 +9,7 @@
 | Web 报修和代录补充材料清单 | `GET /api/workbench/items/{kind}/{id}/web-report` | 当前获权材料的受控元数据。人工代录补充使用 `manual_media:true`，不授予公开进度或补充处理能力 |
 | Web 报修 | `/api/workbench/items/{kind}/{id}/web-report/media/{ref}` | GET、HEAD、单 Range |
 | 人工代录补充 | `/api/workbench/items/ticket/{id}/manual-supplements/media/{ref}` | GET、HEAD、单 Range |
-| 旧登记图片清单 | `GET /api/workbench/items/{kind}/{id}/attachments` | 登记、归属、分类和有效期，不提前解密 |
+| 登记图片清单 | 工单详情首屏，`X-Workbench-Materials: inline` | 登记、归属、分类和有效期，不提前解密 |
 | 旧登记图片 | `/api/attachments/{ref}?kind={kind}&id={id}` | GET、HEAD、单 Range。两个归属参数都必填 |
 
 Web 和代录材料的可选 variant 为 PLAYABLE、ORIGINAL 或 THUMBNAIL，默认 PLAYABLE。旧登记图片默认 ORIGINAL，另支持 THUMBNAIL。文件响应使用 no-store、nosniff、no-referrer 和受限内容安全策略。单区间返回 206 及准确长度，合法身份和归属已核实后才可对不可满足区间返回 416 和总长度。HEAD 返回完整表示的头部，不返回文件正文。每次 Range 重新授权。未登录或会话失效为 401，无查看权、材料不属于该事项、材料未绑定或已清理均拒绝。不会因为知道一个 UUID 就暴露文件类型、长度或有效期。旧的无事项媒体路由不再挂载。
@@ -24,6 +24,6 @@ Web 和代录材料的可选 variant 为 PLAYABLE、ORIGINAL 或 THUMBNAIL，默
 
 列表只拉取小图或封面，不在浏览器下载完整文件制作预览。Web 小图由既有 Worker 生成。旧登记图片在鉴权、完整性校验后按需从内存生成 JPEG，不另存文件。小图长边至多 960 像素、最大 160 KiB。无小图时保留显式打开入口。最多并发两次 Web 小图读取，旧登记文件独占一次。明确点击优先于尚未开始的预览。
 
-点击图片先放大已获权的小图，成品解码后替换。适应窗口和实际像素之间切换无需再次下载。视频使用封面，音视频点击后用同源原生元素和 Range。切换事项、关闭或失权时释放请求与 URL。便于历史附件兼容，缺少播放副本的历史图片或视频可在用户明确点击时读取原件。
+点击图片先放大已获权的小图，成品解码后替换。适应窗口和实际像素之间切换无需再次下载。视频使用封面，音视频点击后用同源原生元素和 Range。切换事项、关闭或失权时释放请求与 URL。图片、视频只有匹配登记的压缩成品可读，失败状态和不一致的副本不能回退到原件。
 
 按 [ADR-0076](../../../adr/0076_h5_visual_ingress.md)，ORIGINAL 指保存的唯一成品，PLAYABLE 与主文件摘要相同时共享同一文件。历史原件、既有播放副本和到期时间不批量改动。升级及回退见[运行手册](../../runbooks/human-workbench-runtime.md)。

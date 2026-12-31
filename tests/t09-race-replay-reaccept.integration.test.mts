@@ -43,3 +43,19 @@ test('two actual simultaneous requests with the identical return UUID preserve o
   const after=await get(admin,path),events=rows((await get(admin,path+'/events?limit=200')).items);assert.equal(after.version,version(current.version)+1);assert.equal(after.assignee_id,null);assert.deepEqual(events.slice(0,-1),history);assert.equal(events.filter(row=>row.event_type==='ticket.returned_to_dispatch').length,1);assert.deepEqual(await get(admin,path+'/deliveries'),deliveries);
  },{ticketReturnToDispatchEnabled:true});
 });
+
+test('one version admits exactly one of return-to-dispatch and staff completion',()=>withT09Fixture(async f=>{
+ const {admin,handler,path,current}=await started(f),v=version(current.version);
+ const result=await Promise.all([
+  admin.post(path+'/return-to-dispatch',body(v)),
+  handler.post(path+'/complete',{client_command_id:randomUUID(),expected_version:v,reason_code:'STAFF_COMPLETED',
+   handling_cycle_id:object(current.handling_cycle).id,internal_process:'内部检查',external_summary:'合成测试完成',external_summary_confirmed:true}),
+ ]);
+ assert.deepEqual(result.map(r=>r.status).sort(),[200,409],JSON.stringify(result));
+ const after=await get(admin,path);
+ assert.equal(version(after.version),v+1);
+ assert.equal(after.status,result[0]?.status===200?'QUEUED':'COMPLETED');
+ assert.equal(after.resolver_team_id,current.resolver_team_id);
+ assert.equal(object(after.handling_cycle).id,object(current.handling_cycle).id);
+ assert.equal(Boolean(object(after.handling_cycle).staff_completion_event_id),result[1]?.status===200);
+},{ticketReturnToDispatchEnabled:true,completion:true}));

@@ -612,8 +612,8 @@ export function createWorkbenchManualReports({pool,query,reporterSuggestions,ena
         if(!response.destroyed)json(response,200,page);
         return true;
       }
-      if(url.pathname==='/api/workbench/reporter-candidates'){
-        guardP2016(enabled&&reporterCandidatesEnabled);if(request.method!=='GET')failP2016('NOT_FOUND',404);
+      if(reporterCandidatesEnabled&&url.pathname==='/api/workbench/reporter-candidates'){
+        guardP2016(enabled);if(request.method!=='GET')failP2016('NOT_FOUND',404);
         const principal=await currentPrincipal(authContext);
         // Network/adapter wait is outside the database transaction. Current
         // creation authority is checked again before any page or error returns.
@@ -631,6 +631,7 @@ export function createWorkbenchManualReports({pool,query,reporterSuggestions,ena
       const candidate=exactP2016(body,['schema_version','client_command_id','source','description','location','reporter']);
       if(candidate.schema_version===2)return sendDirectoryResult(response,json,authContext,directoryManualReportCommand(body));
       const rawReporter=exactP2016(candidate.reporter,['verification','candidate_ref','candidate_version','name','contact','department'],['verification']);
+      if(!reporterCandidatesEnabled&&rawReporter.verification==='VERIFIED_SELECTION')failP2016('NOT_FOUND',404);
       const command=rawReporter.verification==='VERIFIED_SELECTION'?verifiedManualReportCommand(body):manualReportCommand(body);
       const verifiedCommand=command.reporter.verification==='VERIFIED_SELECTION'?verifiedManualReportCommand(body):null;
       let checked:Awaited<ReturnType<typeof verifyForCommand>>|null;

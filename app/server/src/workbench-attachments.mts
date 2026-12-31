@@ -41,7 +41,7 @@ function sourceValues(item:Item,assets:readonly StoredAttachment[]){
   return [assets.map(a=>a.source_intake_id),assets.map(a=>a.source_message_id),assets.map(a=>a.media_ref),
     item.intake_id,item.kind,item.id,assets.map(a=>a.ref)];
 }
-export function createWorkbenchAttachments({pool,query,enabled=false,store=null,currentSessionPredicate,localTestProfile=false}:{pool:PostgresTransaction;query:ReturnType<typeof createWeb01WorkbenchQuery>;enabled?:boolean;store?:AttachmentStore|null;currentSessionPredicate?:ReturnType<typeof createWeComWorkbenchAuthentication>['currentSessionPredicate']|undefined;localTestProfile?:boolean;}) {
+export function createWorkbenchAttachments({pool,query,enabled=false,store=null,currentSessionPredicate,localTestProfile=false,inlineOnly=false}:{pool:PostgresTransaction;query:ReturnType<typeof createWeb01WorkbenchQuery>;enabled?:boolean;store?:AttachmentStore|null;currentSessionPredicate?:ReturnType<typeof createWeComWorkbenchAuthentication>['currentSessionPredicate']|undefined;localTestProfile?:boolean;inlineOnly?:boolean;}) {
   const active=new Set<AbortController>();let stopped=false,operation:AbortController|null=null,settled:Promise<void>=Promise.resolve();
   const authorization=createPilotWorkbenchAuthorizationAdapter({pool});
   async function currentSources(authContext:Context['authContext'],kind:string,id:string,assets:readonly StoredAttachment[]){
@@ -117,10 +117,22 @@ export function createWorkbenchAttachments({pool,query,enabled=false,store=null,
       truncated:page.length>LIMIT};
   }
   return Object.freeze({
+    async forDetail(auth:Context['authContext'],kind:string,id:string){
+      if(!enabled)return inlineOnly?undefined:EMPTY;
+      if(!store||stopped||operation)return EMPTY;
+      const controller=new AbortController();
+      const timer=setTimeout(()=>controller.abort(new AttachmentError('ATTACHMENT_TIMEOUT',504)),ATTACHMENT_DEADLINE_MS);
+      timer.unref();active.add(controller);operation=controller;
+      let release=()=>{};
+      settled=new Promise<void>(done=>{release=done;});
+      try{return await list(auth,kind,id,controller.signal);}
+      finally{clearTimeout(timer);active.delete(controller);operation=null;release();}
+    },
     async handler(context:Context) {
       const {request,response,url,authContext,json}=context;
       const metadata=/^\/api\/workbench\/items\/(ticket|review|intake)\/([a-f0-9-]{36})\/attachments$/iu.exec(url.pathname);
       const content=/^\/api\/attachments\/([a-f0-9-]{36})$/u.exec(url.pathname);
+      if(metadata&&inlineOnly)failP2016('NOT_FOUND',404);
       if(!metadata&&!content)return false;
       if(request.method!=='GET'&&!(content&&request.method==='HEAD'))failP2016('NOT_FOUND',404);
       if(request.headers['sec-fetch-site']==='cross-site'||request.headers.origin&&request.headers.origin!==url.origin)failP2016('FORBIDDEN',403);

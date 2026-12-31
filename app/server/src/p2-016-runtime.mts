@@ -176,7 +176,7 @@ function assembleRuntime(options:P2016RuntimeOptions={} as P2016RuntimeOptions,c
   const features=workbenchFeatures(options,host);
   const {
     mvpNotificationsEnabled,botReporterFeedbackEnabled,botReporterFeedbackDraftRecoveryEnabled,
-    workbenchBoardActionsEnabled,workbenchSearchEnabled,workbenchSupplementFollowUpEnabled,
+    workbenchSearchEnabled,workbenchSupplementFollowUpEnabled,
     workbenchActivityEnabled,workbenchRemindersEnabled,workbenchFollowEnabled,workbenchAssignmentHistoryEnabled,
     workbenchPersonalReadEnabled,workbenchFollowUpSchedulesEnabled,ticketRoundNotificationsEnabled,
     ticketReopenRoundsEnabled,ticketReturnToDispatchEnabled,ticketUnassignEnabled,ticketAssignmentEnabled,
@@ -254,7 +254,8 @@ function assembleRuntime(options:P2016RuntimeOptions={} as P2016RuntimeOptions,c
         const n=await notifications.project(input);await (realtimeProjector as RealtimeProjector).ticket(input);return {...n,delivery_ids:n.delivery_id?[n.delivery_id]:[]};
       }}});
       tickets=createP2016TicketCommandFacade({currentSessionPredicate:workbenchAuthentication?.currentSessionPredicate,pool,enabled,ticketStaffCompletionEnabled,ticketTakeoverCompletionEnabled,ticketWaitingActionsEnabled,ticketReopenRoundsEnabled,query,controlService,closure,notificationProjector:notifications,realtimeProjector:realtimeProjector.ticket});
-      reviews=createP2016ManualReviewFacade({pool,enabled,workspaceEnabled:workbenchManualReviewEnabled,manualSourceEnabled:workbenchManualReportsEnabled,draftRecoveryEnabled:workbenchDraftRecoveryEnabled,query,notificationProjector:notifications,realtimeProjector,personDestinationAuthorizer,communicationAppend});
+      const teamReception=host==='human-v1';
+      reviews=createP2016ManualReviewFacade({pool,enabled,workspaceEnabled:workbenchManualReviewEnabled,manualSourceEnabled:workbenchManualReportsEnabled,draftRecoveryEnabled:teamReception||workbenchDraftRecoveryEnabled,query,notificationProjector:notifications,realtimeProjector,personDestinationAuthorizer,communicationAppend});
       const reviewStart=workbenchManualReviewEnabled&&workbenchReviewResolveAndStartEnabled?createWorkbenchReviewStart({pool,query,reviews,controlService,enabled:true,closure,notificationProjector:notifications,realtimeProjector:realtimeProjector.ticket}):null;
       const deliveryControl=createP2016DeliveryControl({pool,query,enabled,externalSendEnabled});
       incidentExtension=incidentExtensionFactory?.({pool,realtime,query})??null;
@@ -272,7 +273,7 @@ function assembleRuntime(options:P2016RuntimeOptions={} as P2016RuntimeOptions,c
       peopleProfile=createWorkbenchPeopleProfile({pool,resolvePrincipal:auth=>query.principal(auth),resolveDepartment:workbenchAuthentication?.colleagueDepartment,currentSessionPredicate:workbenchAuthentication?.currentSessionPredicate});
       const showReminders=workbenchRemindersEnabled||h5?.enabled===true;
       const ticketHttp=createP2016WorkbenchHttp({
-        ...features, directorySync:workbenchAuthentication?.directorySync,directoryStatus:workbenchAuthentication?.directoryStatus,manageStaff:workbenchAuthentication?.manageStaff,intakeClosure,currentDisplay:workbenchAuthentication?.currentDisplay,peopleProfile,webReportsEnabled:h5?.enabled===true,workbenchRemindersEnabled:showReminders,
+        ...features,teamReception,directorySync:workbenchAuthentication?.directorySync,directoryStatus:workbenchAuthentication?.directoryStatus,manageStaff:workbenchAuthentication?.manageStaff,intakeClosure,currentDisplay:workbenchAuthentication?.currentDisplay,peopleProfile,webReportsEnabled:h5?.enabled===true,workbenchRemindersEnabled:showReminders,
         query,tickets,reviews,reviewStart,deliveryControl,enabled,followUpSchedules,
         selfHandling,conversationHandling,takeover,takeoverCompletion,assignment,unassign,returnToDispatch,returnToDispatchAcknowledgement:returnToDispatchService.acknowledgement,staffCompletion,
         realtimeAuthorization:principal=>authorization.resolveRealtimeAuthorization(principal,{limit:256,availabilityFallback:true,followUpSchedulesEnabled:workbenchFollowUpSchedulesEnabled}),
@@ -301,7 +302,7 @@ function assembleRuntime(options:P2016RuntimeOptions={} as P2016RuntimeOptions,c
           manual:workbenchManualReportsEnabled,manualReview:workbenchManualReviewEnabled,sourceGroups:sourceGroupDirectoryEnabled}}),workbenchSearchEnabled);
       const conversationInbox=createConversationInbox({pool,authorization,reporterProfilesEnabled:workbenchReporterProfilesEnabled,enabled:workbenchConversationsEnabled&&workbenchConversationInboxEnabled,identityHmacKey,currentSessionPredicate:workbenchAuthentication?.currentSessionPredicate});
       const conversations=createWorkbenchConversations({pool,inbox:conversationInbox,query:queryService,itemQuery:workbenchQuery,commands:commandFacade,enabled:workbenchConversationsEnabled,supplementFollowUpEnabled:workbenchSupplementFollowUpEnabled,replyReceiptAuthorization:supplementFollowUp.authorizeReplyReceipt});
-      attachments=createWorkbenchAttachments({pool,query:workbenchQuery,enabled:workbenchAttachmentsEnabled,store:attachmentStore,currentSessionPredicate:workbenchAuthentication?.currentSessionPredicate,localTestProfile:workbenchAuthentication===null&&(principalIds!==null||typeof principalId==='string')});
+      attachments=createWorkbenchAttachments({pool,query:workbenchQuery,inlineOnly:teamReception,enabled:workbenchAttachmentsEnabled,store:attachmentStore,currentSessionPredicate:workbenchAuthentication?.currentSessionPredicate,localTestProfile:workbenchAuthentication===null&&(principalIds!==null||typeof principalId==='string')});
       const notificationExceptions=createWorkbenchNotificationExceptions({pool,query,enabled:notificationExceptionsEnabled,externalSendEnabled,incidentScope:incidentExtension?.notificationExceptionScope??null,currentSessionPredicate:workbenchAuthentication?.currentSessionPredicate});
       const supplementFollowUpHttp=createWorkbenchSupplementFollowUpHttp(supplementFollowUp,workbenchSupplementFollowUpEnabled);
       const personalReadHttp=createWorkbenchPersonalReadHttp(createWorkbenchPersonalRead({pool,query,reviews,manualReviewEnabled:workbenchManualReviewEnabled,manualSourceEnabled:workbenchManualReportsEnabled,enabled:workbenchPersonalReadEnabled}),workbenchPersonalReadEnabled);
@@ -373,7 +374,7 @@ function assembleRuntime(options:P2016RuntimeOptions={} as P2016RuntimeOptions,c
       const activityHttp=createWorkbenchActivityHttp(activity);
       const reminders=showReminders?createWorkbenchReminders({pool,query,enabled:true,followEnabled:workbenchFollowEnabled,webReportsEnabled:h5?.enabled===true}):null;
       const actorAvatarHttp=createWorkbenchActorAvatarHttp({pool,query:workbenchQuery,enabled:hasActorAvatars,...(workbenchAuthentication?.currentSessionPredicate?{currentSessionPredicate:workbenchAuthentication.currentSessionPredicate}:{}),localTestProfile:workbenchAuthentication===null&&(principalIds!==null||typeof principalId==='string')});
-      const web01Http=createWeb01WorkbenchHttp(workbenchQuery,sourceGroups,workbenchFollowEnabled,workbenchFollowEnabled?follow:null,reminders);
+      const web01Http=createWeb01WorkbenchHttp(workbenchQuery,sourceGroups,workbenchFollowEnabled,workbenchFollowEnabled?follow:null,reminders,attachments.forDetail);
       const web01Static=createWeb01WorkbenchStatic({enabled,embeddedLogin:Boolean(workbenchAuthentication?.embeddedLoginPath),conversationsEnabled:workbenchConversationsEnabled,notificationExceptionsEnabled,webReportsEnabled:h5?.enabled===true,attachmentsEnabled:workbenchAttachmentsEnabled,actorAvatarsEnabled:hasActorAvatars});
       const manualAccess=policy==='MEMBER_REQUIRED'&&webOAuth.enabled?createManualMemberAccess({
         pool,oauth:webOAuth,config:memberConfig,identityMapping,reporterHmacSecret,appNotifications:app,reporterSuggestions,

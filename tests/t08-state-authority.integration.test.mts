@@ -51,3 +51,18 @@ test('public withdrawal holds actual current ADMIN authority through its PG writ
   }finally{await gate.query('SELECT pg_advisory_unlock(9050861)');gate.release();await Promise.allSettled([...(pending?[pending]:[]),...(revoke?[revoke]:[])]);if(revoker){await revoker.query('ROLLBACK');revoker.release();}if(installed)await fixture.pool.query('DROP TRIGGER t08_authority_barrier ON pilot_ticket.ticket');await fixture.pool.query('DROP FUNCTION IF EXISTS platform.t08_authority_barrier()');}
  });
 });
+
+test('one version admits exactly one of withdrawal and starting the current assignment',()=>withT08Fixture(async f=>{
+ const admin=await f.http(0),handler=await f.http(2),path='/api/tickets/'+await f.createTicket();
+ const accepted=await handler.post(path+'/accept',{client_command_id:randomUUID(),expected_version:1,reason_code:'RACE_ACCEPT'});
+ assert.equal(accepted.status,200);
+ const before=(await admin.get(path)).value;
+ const responses=await Promise.all([admin.post(path+'/unassign',release(Number(before.version))),
+  handler.post(path+'/start',{client_command_id:randomUUID(),expected_version:before.version,reason_code:'RACE_START'})]);
+ assert.deepEqual(responses.map(row=>row.status).sort(),[200,409],JSON.stringify(responses));
+ const after=(await admin.get(path)).value;
+ assert.equal(after.version,Number(before.version)+1);
+ assert.equal(after.status,responses[0]?.status===200?'QUEUED':'IN_PROGRESS');
+ assert.equal(after.assignee_id,responses[0]?.status===200?null:before.assignee_id);
+ assert.equal(after.resolver_team_id,before.resolver_team_id);
+}));

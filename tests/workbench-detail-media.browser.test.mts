@@ -24,7 +24,7 @@ import type {YxxMemberScope} from '../app/server/src/yxx-self-service-authorizat
 type Browser=NonNullable<Awaited<ReturnType<typeof launchSystemBrowser>>>;
 const PNG=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4////fwAJ+wP9KobjigAAAABJRU5ErkJggg==','base64');
 const hash=(bytes:Buffer|string)=>createHash('sha256').update(bytes).digest('hex');
-const storageMessage='附件存储暂不可用，当前无法读取原始文件。';
+const storageMessage='附件存储暂不可用，当前无法读取附件。';
 const storageHint='.attachment-unavailable-hint[aria-label="附件暂不可用"]';
 const conversionHint='.attachment-unavailable-hint[aria-label="附件转换异常"]';
 const visibleTooltip=(text:string)=>`[...document.querySelectorAll('[role=tooltip]')].some(node=>{const r=node.getBoundingClientRect();return node.textContent.includes(${JSON.stringify(text)})&&node.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})&&r.width>0&&r.height>0&&r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight;})`;
@@ -73,19 +73,19 @@ async function failedOriginal(f:DetailRestructureFixture,intakeId:string){
     const allow=async()=>{},reserved=await media.reserve({scope,input:{schema_version:1,client_command_id:randomUUID(),kind:'IMAGE',mime_type:'image/png',byte_size:PNG.length,duration_ms:null},verifyCurrentWrite:allow});
     await historicalMaster(f,store,reserved.media_ref,{kind:'IMAGE',bytes:PNG,mime:'image/png'});
     await transactionP2016(f.pool,transaction=>media.claimInTransaction({transaction,scope,refs:[reserved.media_ref],intakeId,submissionId:row.submission_id,requestRef:row.request_ref,retentionUntilEpochMs:row.retention}));
-    await f.pool.query(`UPDATE intake.web_media_upload SET playback_status='UNAVAILABLE',playback_mime_type=NULL,
-      playback_byte_size=NULL,playback_sha256=NULL,conversion_error_code='YXX_MEDIA_CONVERSION_UNAVAILABLE',
-      conversion_error_stage='PLAYABLE',conversion_attempted_epoch_ms=platform.physical_epoch_ms() WHERE media_ref=$1::uuid`,[reserved.media_ref]);
     assert.equal((await media.processNextTranscode()).processed,true);
-    const metadata=(await media.listForIntake({intakeId,verifyCurrentRead:allow}))[0];assert.ok(metadata);assert.equal(metadata.playback_status,'UNAVAILABLE');assert.ok(metadata.conversion_error);
-    assert.equal(metadata.conversion_error.stage,'PLAYABLE');assert.match(metadata.conversion_error.at,/^\d{4}-\d{2}-\d{2} /u);
+    // Verify the diagnostic display without replacing the validated master.
+    await f.pool.query(`UPDATE intake.web_media_upload SET conversion_error_code='YXX_MEDIA_CONVERSION_UNAVAILABLE',
+      conversion_error_stage='THUMBNAIL',conversion_attempted_epoch_ms=platform.physical_epoch_ms() WHERE media_ref=$1::uuid`,[reserved.media_ref]);
+    const metadata=(await media.listForIntake({intakeId,verifyCurrentRead:allow}))[0];assert.ok(metadata);assert.equal(metadata.playback_status,'READY');assert.ok(metadata.conversion_error);
+    assert.equal(metadata.conversion_error.stage,'THUMBNAIL');assert.match(metadata.conversion_error.at,/^\d{4}-\d{2}-\d{2} /u);
     const lease=await media.readForIntake({intakeId,ref:reserved.media_ref,verifyCurrentRead:allow,variant:'ORIGINAL'}),chunks:Buffer[]=[];
     try{for await(const chunk of lease.stream)chunks.push(Buffer.from(chunk));assert.deepEqual(Buffer.concat(chunks),PNG);}finally{await lease.close();}
     return {ref:reserved.media_ref,error:metadata.conversion_error};
   }finally{await media.close();assert.deepEqual(media.ownedResourceState(),{active:0,plaintext_bytes:0});assert.deepEqual(store.ownedResourceState(),{active:0,handles:0,plaintext_bytes:0});}
 }
 
-test('detail phone geometry, storage tooltip, cached avatars and failed-conversion originals remain usable',{timeout:240_000},()=>withDetailRestructureFixture(async f=>{
+test('detail phone geometry, storage tooltip, cached avatars and normalized media with thumbnail diagnostics remain usable',{timeout:240_000},()=>withDetailRestructureFixture(async f=>{
   const first=f.tickets[0],missing=f.tickets[1],principal=f.principals[0],cookie=f.browserCookies[0];assert.ok(first&&missing&&principal&&cookie?.url);
   const http=await t11Http(f);await http.start(first.ticket.id);
   const avatar=await sharp({create:{width:64,height:64,channels:3,background:'#2970a3'}}).webp().toBuffer();
@@ -133,7 +133,7 @@ test('detail phone geometry, storage tooltip, cached avatars and failed-conversi
     }
     await browser.command('Emulation.setDeviceMetricsOverride',{width:1280,height:900,deviceScaleFactor:1,mobile:false});
     assert.equal(await browser.evaluate("document.querySelector('.detail-attachments h4>span').textContent"),'1');
-    await tooltipByPointerAndKeyboard(browser,conversionHint,'原始文件已保存');
+    await tooltipByPointerAndKeyboard(browser,conversionHint,'附件预览暂时不可用');
     assert.equal(await browser.evaluate(visibleTooltip(failed.error.code)),false,'provider diagnostics are absent from tooltip copy');
     const diagnostic=await browser.evaluate("JSON.parse(document.querySelector('.detail-attachments h4 [data-action=copy-diagnostics]').dataset.diagnostics)") as {materials:{code:string;time:string}[];requestId:string};
     assert.equal(diagnostic.materials[0]?.code,failed.error.code);assert.equal(diagnostic.materials[0]?.time,failed.error.at);assert.equal(diagnostic.requestId,'未提供');
@@ -151,8 +151,8 @@ test('detail phone geometry, storage tooltip, cached avatars and failed-conversi
     await clickWorkbenchControl(browser,'.detail-media-dialog .media-download');
     const file=join(downloads,'report-material.png');let downloaded:Buffer|undefined;const deadline=Date.now()+5000;
     while(Date.now()<deadline){try{downloaded=await readFile(file);break;}catch{await delay(50);}}
-    assert.deepEqual(downloaded,PNG,'browser download retains the exact original after conversion failure');
-    assert.equal(await browser.evaluate(`(()=>{const reads=globalThis.__detailMediaReads.filter(row=>row.path.endsWith('/web-report/media/'+${JSON.stringify(failed.ref)}));return reads.length>=3&&reads[0].variant==='THUMBNAIL'&&reads.slice(1).every(row=>row.variant==='ORIGINAL'&&row.status===200);})()`),true,'only an explicit preview and download read the retained ORIGINAL');
+    assert.deepEqual(downloaded,PNG,'browser download keeps the exact normalized master');
+    assert.equal(await browser.evaluate(`(()=>{const reads=globalThis.__detailMediaReads.filter(row=>row.path.endsWith('/web-report/media/'+${JSON.stringify(failed.ref)}));return reads.length>=3&&reads[0].variant==='THUMBNAIL'&&reads[1].variant==='PLAYABLE'&&reads.at(-1).variant==='ORIGINAL'&&reads.slice(1).every(row=>row.status===200);})()`),true,'explicit preview and download share one master');
     await clickWorkbenchControl(browser,'[aria-label="关闭附件预览"]');
     console.log('DETAIL_MEDIA '+JSON.stringify({viewports:[1280,960,390],phone_geometry:true,tooltip_hover_and_keyboard:true,no_record_count:true,cached_avatar_image:true,missing_avatar_fallback:true,conversion_failure_recorded:true,original_preview:true,original_download_sha256:hash(PNG),screenshots}));
   }catch(error){failure=error;try{if(browser){await writeFile(join(directory,'failure.png'),Buffer.from(await browser.screenshot(),'base64'));await writeFile(join(directory,'failure.json'),JSON.stringify(await browser.evaluate('({path:location.pathname,text:document.body.innerText,reads:globalThis.__detailMediaReads,tooltips:[...document.querySelectorAll("[role=tooltip]")].map(node=>({text:node.textContent,box:node.getBoundingClientRect().toJSON(),display:getComputedStyle(node).display,visibility:getComputedStyle(node).visibility,opacity:getComputedStyle(node).opacity})),hints:[...document.querySelectorAll(".attachment-unavailable-hint")].map(node=>node.outerHTML)})')));}}catch(diagnostic){failure=new AggregateError([error,diagnostic]);}}

@@ -36,7 +36,22 @@ function safeScope(scope:YxxMemberScope){if(!scope||!/^[a-f0-9]{64}$/u.test(scop
 function requestRef(value:string){if(!/^[A-Za-z0-9_-]{32}$/u.test(value))mediaFail('YXX_MEDIA_INPUT_INVALID');return value;}
 function metadata(row:MediaRow):H5MediaMetadata {if(!row.byte_size||!row.sha256)mediaFail('YXX_MEDIA_NOT_READY',409);return Object.freeze({media_ref:row.media_ref,kind:row.kind,mime_type:row.mime_type,byte_size:Number(row.byte_size),duration_ms:row.duration_ms,playback_status:row.playback_status,playback_mime_type:row.playback_mime_type});}
 function previewMetadata(row:MediaRow):H5MediaPreviewMetadata {return Object.freeze({...metadata(row),thumbnail_status:row.kind==='IMAGE'?row.thumbnail_status??'UNAVAILABLE':'UNAVAILABLE',thumbnail_mime_type:row.kind==='IMAGE'?row.thumbnail_mime_type??null:null,thumbnail_byte_size:row.kind==='IMAGE'&&row.thumbnail_byte_size?Number(row.thumbnail_byte_size):null});}
-function object(row:MediaRow,variant:H5MediaVariant,staffPreview=false):H5MediaObject {const thumbnail=variant==='THUMBNAIL',playable=variant==='PLAYABLE'&&(row.kind==='VOICE'||row.playback_status==='READY'&&row.playback_sha256!==row.sha256||row.kind==='VIDEO'&&row.playback_status!=='READY');if(thumbnail&&(row.kind!=='IMAGE'&&!(staffPreview&&row.kind==='VIDEO')||row.thumbnail_status!=='READY'))mediaFail('YXX_MEDIA_THUMBNAIL_UNAVAILABLE',503);if(playable&&row.playback_status!=='READY')mediaFail('YXX_MEDIA_PLAYBACK_UNAVAILABLE',503);const byte_size=thumbnail?row.thumbnail_byte_size:playable?row.playback_byte_size:row.byte_size,sha256=thumbnail?row.thumbnail_sha256:playable?row.playback_sha256:row.sha256,mime_type=thumbnail?row.thumbnail_mime_type:playable?row.playback_mime_type:row.mime_type;if(!byte_size||!sha256||!mime_type)mediaFail('YXX_MEDIA_NOT_READY',409);return {media_ref:row.media_ref,variant:thumbnail?'THUMBNAIL':playable?'PLAYABLE':'ORIGINAL',kind:row.kind,mime_type,byte_size:Number(byte_size),sha256};}
+function object(row:MediaRow,variant:H5MediaVariant,staffPreview=false):H5MediaObject {
+ const thumbnail=variant==='THUMBNAIL',playable=variant==='PLAYABLE'&&row.kind==='VOICE';
+ // The visual master is the sole validated asset. Never interpret a pending
+ // upload, a failed rendition or a mismatched pair as a downloadable photo.
+ if(row.kind!=='VOICE'&&(row.playback_status!=='READY'||row.playback_sha256!==row.sha256||
+    row.playback_mime_type!==row.mime_type||row.playback_byte_size!==row.byte_size))
+    mediaFail('YXX_MEDIA_NOT_READY',409);
+ if(thumbnail&&(row.kind!=='IMAGE'&&!(staffPreview&&row.kind==='VIDEO')||row.thumbnail_status!=='READY'))
+    mediaFail('YXX_MEDIA_THUMBNAIL_UNAVAILABLE',503);
+ if(playable&&row.playback_status!=='READY')mediaFail('YXX_MEDIA_PLAYBACK_UNAVAILABLE',503);
+ const byte_size=thumbnail?row.thumbnail_byte_size:playable?row.playback_byte_size:row.byte_size;
+ const sha256=thumbnail?row.thumbnail_sha256:playable?row.playback_sha256:row.sha256;
+ const mime_type=thumbnail?row.thumbnail_mime_type:playable?row.playback_mime_type:row.mime_type;
+ if(!byte_size||!sha256||!mime_type)mediaFail('YXX_MEDIA_NOT_READY',409);
+ return {media_ref:row.media_ref,variant:thumbnail?'THUMBNAIL':playable?'PLAYABLE':'ORIGINAL',kind:row.kind,mime_type,byte_size:Number(byte_size),sha256};
+}
 function parse(value:unknown):H5MediaReservationInput {
  if(!value||typeof value!=='object'||Array.isArray(value))mediaFail('YXX_MEDIA_INPUT_INVALID');const v=value as Record<string,unknown>;const keys=['schema_version','client_command_id','kind','mime_type','byte_size','duration_ms'];
  if(Object.keys(v).length!==keys.length||keys.some(k=>!Object.hasOwn(v,k))||v.schema_version!==1||!['VOICE','IMAGE','VIDEO'].includes(String(v.kind))||typeof v.mime_type!=='string')mediaFail('YXX_MEDIA_INPUT_INVALID');const kind=v.kind as H5MediaKind,mime=v.mime_type;
@@ -226,8 +241,7 @@ export function createYxxH5Media({pool,store,wecom=null,transcoder=null,enabled=
    // Formal workbench startup requires 070. Standalone H5 with pre-070
    // fixtures can still service its member-only image/voice jobs.
    const posters=await (previewSchema??=mediaPreviewSchemaReady(pool).catch(error=>{previewSchema=undefined;throw error;}));
-   // Never pick up visual originals for a second playback copy. Existing
-   // historical payloads retain their original bytes and playback status.
+   // Visuals need only a reduced preview. Only voice uses a separate playback file.
    const pending="((m.kind='VOICE' AND m.playback_status='PENDING')"+
     (posters?" OR (m.kind IN ('IMAGE','VIDEO') AND m.thumbnail_status='PENDING')":" OR (m.kind='IMAGE' AND m.thumbnail_status='PENDING')")+")";
    const token=randomUUID();

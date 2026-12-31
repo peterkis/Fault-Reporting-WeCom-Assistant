@@ -1,3 +1,4 @@
+import {reserveAssignment} from './team-maintenance.mjs';
 import {readBeforeTransient} from './platform/transient-storage-failure.mjs';
 import {canAssignOriginalTicket,staffTeamMember} from './p2-016-ticket-query.mjs';
 import {requireSameParentIds} from './workbench-command-parents.mjs';
@@ -114,6 +115,7 @@ export function createTicketTakeoverService({pool,query,controlService=null,enab
 /** Reuses the current T07 authority and write sequence in the caller's transaction. */
 export async function takeoverTicketInTransaction({transaction,authContext,command,query,controlService,lockedTickets,...hooks}:{lockedTickets:ReadonlySet<string>;transaction:PostgresTransaction;authContext:unknown;command:TicketTakeoverCommand;query:P2016TicketQuery;controlService:Pick<ReturnType<typeof createConversationControlService>,'takeResponsibilityInTransaction'>|null}&SelfHandlingHooks){
       const {ticket,principal:visiblePrincipal}=await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction,lock:true});
+      if(ticket.version===command.expected_version)await reserveAssignment(transaction,ticket.resolver_team_id,command.resolver_team_id);
       const worker=await transaction.query<{role:string}>(`SELECT r.role FROM pilot_ticket.pilot_principal p JOIN pilot_ticket.pilot_principal_role r ON r.principal_id=p.id
         WHERE p.id=$1::uuid AND p.is_active AND r.role IN ('ADMIN','DISPATCHER','HANDLER') ORDER BY r.role FOR SHARE OF p,r`,[visiblePrincipal.principal_id]);
       if(!worker.rowCount)failP2016('FORBIDDEN',403);

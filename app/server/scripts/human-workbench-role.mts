@@ -1,3 +1,6 @@
+import {createP2016TicketQuery} from '../src/p2-016-ticket-query.mjs';
+import {createWorkbenchFollowUpSchedules} from '../src/workbench-follow-up-schedules.mjs';
+import {followUpDueSchemaReady} from './workbench-follow-up-due-migrate.mjs';
 import {createWorkbenchAttachmentStore} from '../src/workbench-attachment-store.mjs';
 import {requireManualSupplements} from '../src/manual-supplement-schema.mjs';
 import {manualFeedbackSchema} from '../src/manual-reporter-feedback-schema.mjs';
@@ -180,6 +183,7 @@ function runHumanWorkbenchWorker(s:WorkerRoleSettings,identityHmacKey:string,rep
   if(s.actorAvatars?.rootRef&&!await actorAvatarSchemaReady(pool))throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:actor_avatar_cache');
   if(s.reporterSex&&await reporterProfileVersion(pool)!=='081')throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:ticket_reporter_sex');
   if(directory&&!await ticketReporterProfilesSchemaReady(pool))throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:ticket_reporter_profiles_schema');
+  if(!await followUpDueSchemaReady(pool))throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:follow_up_due_schema');
   if(!h5Options.enabled)return;
   if(!await mediaPreviewSchemaReady(pool)||!await mediaVideoToolsReady(h5Options))throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:media_previews');
   if(!await mediaConversionDiagnosticsReady(pool))throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:h5_media_conversion_diagnostics');
@@ -208,6 +212,16 @@ function runHumanWorkbenchWorker(s:WorkerRoleSettings,identityHmacKey:string,rep
   const avatars=s.actorAvatars?.rootRef?createWorkbenchActorAvatarWorker({pool,keyProvider:()=>process.env.THIRD_STAFF_INFO_SYNC_KEY??'',rootRef:s.actorAvatars?.rootRef,fetchImpl,enabled:true}):null;
   const notifications=createP2016TicketNotificationProjector({mvpPolicy:true,enabled:true,cardEnabled:true,reporterAccess:access(pool),explicitReferenceEnabled:true,roundNotificationBotId:s.botId,...(s.closureNotificationUndoWindowMs!==undefined?{closureNotificationUndoWindowMs:s.closureNotificationUndoWindowMs}:{})});
   const realtime=createP2016RealtimeProjector({pool,enabled:true});
+  const followUp=createWorkbenchFollowUpSchedules({pool,enabled:true,query:createP2016TicketQuery({pool,enabled:true}),realtimeProjector:realtime.ticket});
+  let nextFollowUp=0;
+  async function publishDueReminders(){
+    if(performance.now()<nextFollowUp)return;
+    nextFollowUp=performance.now()+5000;
+    // Only the schedule-version marker and the internal SSE signal are
+    // appended. Do not use the sender or the messaging outbox here.
+    const {scanned}=await followUp.runDueBatch({limit:20});
+    if(scanned===20)nextFollowUp=0;
+  }
   const h5=createYxxH5Runtime({pool,scopeSecret:reporterHmacSecret,options:h5Options,role:'WORKER',...(phones?{directoryPort:phones.directoryPort,phoneScope:phones.phoneScope,verifyCurrentMember:phones.verifyCurrentMember}:{}),
    ...(phones&&s.reporterSex?{reporterFields:{readFields:phones.readFields,phoneEnabled:Boolean(s.reporterPhones),sinceEpochMs:s.reporterSex.sinceEpochMs}}:{})});
   const profiles=directory&&s.reporterProfiles?createTicketReporterProfileWorker({pool,botId:s.botId,identityHmacKey,directoryPort:directory,enabled:true,
@@ -218,7 +232,7 @@ function runHumanWorkbenchWorker(s:WorkerRoleSettings,identityHmacKey:string,rep
    const n=await notifications.project(input);await realtime.ticket(input);return {...n,delivery_ids:n.delivery_id?[n.delivery_id]:[]};
   }}});
   const actions=createTicketActionService({pool,authorize:async({actor,action})=>actor.type==='SYSTEM'&&action==='auto-complete',afterAction:closure.afterTicketAction});
-  return {runOnce:async()=>{await orchestration.processDueBatch({feature_flags:{RULE_FIRST_ORCHESTRATION_ENABLED:true,MANUAL_REVIEW_QUEUE_ENABLED:true},batch_size:20});await notifications.projectPendingClosures({pool});await profiles?.runOnce();await closure.runAutoCompleteReminders({limit:20});await closure.runAutoComplete({actionService:actions,limit:20});await realtime.runOnce();await h5.runOnce();await avatars?.runOnce().catch(()=>{});staff?.tick();reporters?.tick();contacts?.tick();},close:async()=>{await contacts?.close();await reporters?.close();await staff?.close();phones?.close();await avatars?.close();await h5.close();}};
+  return {runOnce:async()=>{await orchestration.processDueBatch({feature_flags:{RULE_FIRST_ORCHESTRATION_ENABLED:true,MANUAL_REVIEW_QUEUE_ENABLED:true},batch_size:20});await notifications.projectPendingClosures({pool});await profiles?.runOnce();await closure.runAutoCompleteReminders({limit:20});await closure.runAutoComplete({actionService:actions,limit:20});await realtime.runOnce();await h5.runOnce();await avatars?.runOnce().catch(()=>{});staff?.tick();reporters?.tick();contacts?.tick();await publishDueReminders();},close:async()=>{await contacts?.close();await reporters?.close();await staff?.close();phones?.close();await avatars?.close();await h5.close();}};
  }});
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)await main().catch(error=>{

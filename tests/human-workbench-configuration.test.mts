@@ -409,13 +409,13 @@ test('human-v1 fixed services stay separate from custom modes, dormant commands,
  assert.ok(formal.ticketRoundNotificationsEnabled&&formal.workbenchSupplementFollowUpEnabled);
  assert.ok(!formal.workbenchDraftRecoveryEnabled&&!formal.workbenchManualReportDraftRecoveryEnabled);
  assert.ok(!formal.botReporterFeedbackEnabled&&!formal.workbenchAttachmentsEnabled);
- assert.ok(!formal.ticketTakeoverEnabled&&!formal.ticketUnassignEnabled&&!formal.ticketTakeoverCompletionEnabled&&!formal.ticketReturnToDispatchEnabled);
- assert.ok(!formal.workbenchActivityEnabled&&!formal.workbenchAssignmentHistoryEnabled&&!formal.workbenchFollowUpSchedulesEnabled&&!formal.workbenchBoardActionsEnabled);
+ assert.ok(formal.ticketTakeoverEnabled&&formal.ticketUnassignEnabled&&formal.ticketTakeoverCompletionEnabled&&formal.ticketReturnToDispatchEnabled);
+ assert.ok(formal.workbenchActivityEnabled&&formal.workbenchAssignmentHistoryEnabled&&formal.workbenchFollowUpSchedulesEnabled&&!formal.workbenchBoardActionsEnabled);
  assert.ok(!humanMemberService.reporterFeedbackDraftRecoveryEnabled);
  assert.equal(Object.values(workbenchFeatures({},'custom')).some(Boolean),false);
  const custom=workbenchFeatures({workbenchFollowEnabled:true,workbenchDraftRecoveryEnabled:true},'custom');
  assert.ok(custom.workbenchFollowEnabled&&custom.workbenchManualReportDraftRecoveryEnabled&&!custom.workbenchSearchEnabled);
- assert.throws(()=>workbenchFeatures({workbenchFollowEnabled:'true' as unknown as boolean},'custom'));
+ assert.throws(()=>workbenchFeatures({workbenchFollowEnabled:JSON.parse('1')},'custom'));
 });
 
 test('registered legacy media requires an explicit complete source, available only in APP',()=>fixture(f=>{
@@ -441,7 +441,12 @@ test('offline preflight separates intent from readiness and only names known ret
  assert.equal(plan.capabilities.h5.reason,'H5_OFF');
  assert.equal(plan.capabilities.registered_media.reason,'NO_REGISTERED_SOURCE');
  assert.ok(plan.capabilities.h5.prerequisites.includes('090'));
- assert.ok(plan.pending_decision.includes('unassign'));
+ assert.equal(plan.capabilities.responsibility.planned,true);
+ assert.equal(plan.capabilities.shared_follow_up.planned,true);
+ assert.equal(plan.capabilities.presence.planned,true);
+ assert.equal(plan.unavailable.board_actions,'NOT_RELEASED');
+ assert.ok(plan.retired.includes('legacy_reporter_candidates'));
+ assert.deepEqual(plan.pending_decision,[]);
  assert.deepEqual(plan.ignored_environment,['YIXIAOXIU_H5_PROGRESS_ENABLED']);
  assert.doesNotMatch(JSON.stringify(plan),/synthetic|postgresql|private-ignored-value|application\.json|@127/u);
  writeFileSync(f.file,JSON.stringify({...f.settings,workbenchSearchEnabled:false,'untrusted-private-key':'private-value',

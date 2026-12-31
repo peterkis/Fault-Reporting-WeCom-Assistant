@@ -102,3 +102,50 @@ for(const failed of ['context','targets'] as const)test('takeover completion '+f
   await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],failure);
  },{recoveryEnabled:false});
 });
+
+test('human-v1 uses the completion dialog, requires explicit responsibility confirmation and retains team reception',async()=>{
+ await withT12Profile(async f=>{
+  const s=await acceptedSetup(f);
+  assert.equal((await s.a.post(s.path+'/start',{client_command_id:randomUUID(),expected_version:version(s.before.version),reason_code:'FORMAL_T12_START'})).status,200);
+  const cookie=f.browserCookies[2];assert.ok(cookie?.url);
+  const browser=await launchSystemBrowser({url:f.origin+'/workbench/app/',width:1280,height:900,cookies:[{...cookie,url:cookie.url}]});
+  assert.ok(browser);
+  try{
+   // Reuse the controlled T12 team fixture. Only the host policy is supplied,
+   // not the target groups, actions, command, receipt or access checks.
+   await browser.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
+    const native=window.fetch;
+    window.completionCommands=[];
+    window.fetch=async(input,init)=>{
+     const route=new URL(input instanceof Request?input.url:String(input),location.href).pathname;
+     if(route.endsWith('/takeover-and-complete'))window.completionCommands.push(JSON.parse(init.body));
+     const response=await native(input,init);
+     if(!response.ok||route!=='/api/lifecycle/bootstrap')return response;
+     return Response.json({...await response.json(),ticket_communication_policy:'TEAM_TOPIC'});
+    };
+   })()`});
+   await browser.command('Page.navigate',{url:f.origin+'/workbench/app/items/ticket/'+s.first.ticket.id});
+   await browser.waitFor("document.querySelector('.detail-complete-button')?.checkVisibility()");
+   assert.equal(await browser.evaluate("document.querySelectorAll('.detail-complete-button').length"),1);
+   await clickWorkbenchControl(browser,'.detail-complete-button');
+   await browser.waitFor("document.querySelector('.ticket-takeover-completion select')?.options.length>2");
+   assert.equal(await browser.evaluate("document.querySelectorAll('.ticket-takeover-completion input[value=TAKE_SELECTED]').length"),0);
+   await browser.evaluate("(()=>{const input=document.querySelector('.ticket-takeover-completion select');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(input,'T07_NETWORK');input.dispatchEvent(new Event('change',{bubbles:true}));})()");
+   await textarea(browser,'#takeover-completion-process','仅内部可见的交接说明');
+   await textarea(browser,'#takeover-completion-summary','已完成检查');
+   await browser.waitFor("document.querySelector('#takeover-completion-confirmed')?.disabled===false");
+   await browser.evaluate("document.querySelector('#takeover-completion-confirmed').click()");
+   const button="document.querySelector('[data-action=takeover-and-complete]')";
+   assert.equal(await browser.evaluate(button+'.disabled'),true);
+   await browser.evaluate("document.querySelector('#confirm-completion-transfer').click()");
+   await browser.waitFor(button+'.disabled===false');
+   await browser.evaluate(button+'.click()');
+   await browser.waitFor("window.completionCommands.length===1");
+   assert.equal(await browser.evaluate("window.completionCommands[0].communication_choice"),'RETAIN_CURRENT');
+   assert.equal(await browser.evaluate("window.completionCommands[0].sessions.length"),0);
+   await browser.waitFor("!document.querySelector('[data-action=takeover-and-complete]')");
+   assert.equal((await s.b.get(s.path)).value.status,'COMPLETED');
+   assert.equal(await browser.evaluate("window.completionCommands.length"),1);
+  }finally{await browser.close();}
+ },{recoveryEnabled:true});
+});

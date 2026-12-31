@@ -6,7 +6,7 @@
 
 ## HTTP 合同
 
-- `GET /api/workbench/items/{kind}/{id}/attachments`：`kind=ticket|review|intake`，UUID `id`，无 Query；当前活动内部 Principal 和事项范围每次在真实数据库重新核验。返回 `AttachmentPage`：`available:boolean`、`reason:null|稳定原因`、`items:AttachmentMetadata[]`、`truncated:boolean`。最多 20 项；达到上限明确显示截断，不返回隐藏对象总数。
+- 正式工作台使用工单详情首屏，加 `X-Workbench-Materials: inline`。若已装配登记存储，返回 `registered_media`，最多 20 项。再次核实原始事项、会话、范围和来源，正文文件仅在预览或下载时打开。正式工作台已撤下独立清单地址。
 - `GET /api/attachments/{attachmentRef}?kind={kind}&id={id}` 及 HEAD。两个归属参数必填，可选单个 variant，默认 ORIGINAL 或显式 THUMBNAIL。每次请求和每次单 Range 先核实当前事项与真实来源关联。小图从完整校验后的内容临时生成，不改写登记和原件。
 - 元信息只含 `ref`、服务器生成的 `display_name`、`mime_type`、`byte_size`、`available` 与 `reason`；不含原文件名、路径、object key、原始身份、来源 URL、AES/key 或明文内容。PNG 名称固定为“报修附件.png”，JPEG 为“报修附件.jpg”。读取前置不足的项明确不可用。
 - 主文件响应为已认证 PNG/JPEG，单 Range 返回 206，小图为同源 JPEG。完整下载使用 `Content-Disposition: attachment; filename="report-attachment.png|jpg"`，准确 Content-Length、`no-store`、`nosniff`、`Referrer-Policy:no-referrer`、CSP `sandbox; default-src 'none'`。错误始终安全 JSON；已经发出头部后的错误销毁流，不拼接 HTML。

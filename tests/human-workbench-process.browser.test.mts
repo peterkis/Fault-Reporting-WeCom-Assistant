@@ -236,8 +236,16 @@ test('compiled parent and three compiled roles wire real OAuth sessions, bootstr
    assert.equal(boot.body.workbench_search_enabled,true);
    assert.equal(boot.body.workbench_follow_enabled,true);assert.equal(boot.body.workbench_follow_draft_recovery_enabled,false);
    for(const key of ['ticket_self_handling_enabled','ticket_assignment_enabled','ticket_waiting_actions_enabled','ticket_staff_completion_enabled','ticket_reopen_rounds_enabled','ticket_round_notifications_enabled','manual_reports_enabled','manual_review_enabled','conversation_workspace_enabled','conversation_inbox_enabled','personal_read_enabled','realtime_sse_enabled','source_group_directory_enabled','internal_notes_enabled','notification_exceptions_enabled'])assert.equal(boot.body[key],true,key);
-   for(const key of ['draft_recovery_enabled','manual_review_draft_recovery_enabled','ticket_conversation_draft_recovery_enabled','staff_completion_draft_recovery_enabled','conversation_draft_recovery_enabled','manual_report_draft_recovery_enabled','supplement_follow_up_draft_recovery_enabled'])assert.equal(boot.body[key],false,key);
-   assert.equal(boot.body.ai_enabled,false);assert.equal(boot.body.incident_candidate_workspace_enabled,false);assert.equal(boot.body.reporter_candidates_enabled,false);
+   assert.equal(boot.body.ticket_communication_policy,'TEAM_TOPIC');
+   for(const key of ['assignment_history_enabled','ticket_unassign_enabled','ticket_return_to_dispatch_enabled','follow_up_schedules_enabled',
+     'ticket_takeover_enabled','ticket_takeover_completion_enabled','activity_enabled','draft_recovery_enabled','manual_review_draft_recovery_enabled',
+     'staff_completion_draft_recovery_enabled','conversation_draft_recovery_enabled','ticket_takeover_completion_draft_recovery_enabled','ticket_return_to_dispatch_draft_recovery_enabled'])assert.equal(boot.body[key],true,key);
+   for(const key of ['ticket_conversation_draft_recovery_enabled','manual_report_draft_recovery_enabled',
+      'supplement_follow_up_draft_recovery_enabled','ticket_assignment_draft_recovery_enabled','ticket_unassign_draft_recovery_enabled',
+      'workbench_follow_draft_recovery_enabled','board_actions_enabled'])assert.equal(boot.body[key],false,key);
+   assert.equal(boot.body.ai_enabled,false);assert.equal(boot.body.incident_candidate_workspace_enabled,false);assert.equal(boot.body.reporter_candidates_enabled,undefined);
+   assert.equal((await staff.get('/api/workbench/reporter-candidates?q=x')).status,404);
+   assert.equal((await staff.get('/api/workbench/items/ticket/'+randomUUID()+'/attachments')).status,404);
    assert.equal((await member.get('/api/yixiaoxiu/bootstrap')).status,200);
    // Seed only the external input atomically; the real Worker creates the Core Ticket and group receipt.
    const groupIntakeId=await transactionP2016(pool,async transaction=>{
@@ -317,7 +325,10 @@ test('compiled parent and three compiled roles wire real OAuth sessions, bootstr
     const related=await staff.get('/api/tickets/'+id+'/related-conversations');assert.equal(related.status,200,related.raw);assert.ok(Array.isArray(related.body.items));
     const sessions=related.body.items.map(object).filter(s=>s.take_allowed===true).map(s=>({session_id:s.session_id,expected_row_version:Number(s.session_row_version)}));
     const hasConversations=related.body.items.length>0;
-    const started=await staff.post('/api/tickets/'+id+(hasConversations?'/take-and-start-with-conversations':'/take-and-start'),{client_command_id:randomUUID(),expected_version:current.version,reason_code:'RUNTIME_WIRING',resolver_team_id:current.resolver_team_id,...(hasConversations?{communication_choice:sessions.length?'TAKE_SELECTED':'RETAIN_CURRENT',sessions}:{})});assert.equal(started.status,200,started.raw);
+    if(hasConversations)assert.equal((await staff.post('/api/tickets/'+id+'/take-and-start-with-conversations',{
+      client_command_id:randomUUID(),expected_version:current.version,reason_code:'RUNTIME_WIRING',resolver_team_id:current.resolver_team_id,
+      communication_choice:'TAKE_SELECTED',sessions})).status,403);
+    const started=await staff.post('/api/tickets/'+id+(hasConversations?'/take-and-start-with-conversations':'/take-and-start'),{client_command_id:randomUUID(),expected_version:current.version,reason_code:'RUNTIME_WIRING',resolver_team_id:current.resolver_team_id,...(hasConversations?{communication_choice:'RETAIN_CURRENT',sessions:[]}:{})});assert.equal(started.status,200,started.raw);
     current=(await staff.get('/api/tickets/'+id)).body;const cycle=object(current.handling_cycle);
     const done=await staff.post('/api/tickets/'+id+'/complete',{client_command_id:randomUUID(),expected_version:current.version,reason_code:'STAFF_COMPLETED',handling_cycle_id:cycle.id,internal_process:'内部接线验证',external_summary:'合成设备处理完成，请核对。',external_summary_confirmed:true});assert.equal(done.status,200,done.raw);
    };
@@ -480,8 +491,8 @@ test('compiled entry completes normal Gateway intake, human handling, original r
     assert.equal(manual.external_notification,false);assert.equal(manual.manual_contact_required,true);const manualId=string(object(manual.ticket).id);
     const detail=(http:ReturnType<typeof client>,id:string)=>read(http,'/api/tickets/'+id);
     const start=async(http:ReturnType<typeof client>,id:string)=>{
-     const current=await detail(http,id),related=list((await read(http,'/api/tickets/'+id+'/related-conversations')).items),sessions=related.filter(row=>row.take_allowed===true).map(row=>({session_id:row.session_id,expected_row_version:Number(row.session_row_version)}));
-     await post(http,'/api/tickets/'+id+(related.length?'/take-and-start-with-conversations':'/take-and-start'),{client_command_id:randomUUID(),expected_version:current.version,reason_code:'LOOP_EXPLICIT_START',resolver_team_id:current.resolver_team_id,...(related.length?{communication_choice:sessions.length?'TAKE_SELECTED':'RETAIN_CURRENT',sessions}:{})});
+     const current=await detail(http,id),related=list((await read(http,'/api/tickets/'+id+'/related-conversations')).items);
+     await post(http,'/api/tickets/'+id+(related.length?'/take-and-start-with-conversations':'/take-and-start'),{client_command_id:randomUUID(),expected_version:current.version,reason_code:'LOOP_EXPLICIT_START',resolver_team_id:current.resolver_team_id,...(related.length?{communication_choice:'RETAIN_CURRENT',sessions:[]}:{})});
      const next=await detail(http,id);assert.equal(next.status,'IN_PROGRESS');return next;
     };
     const sources=[{kind:'private',id:directId,owner:member},{kind:'group',id:groupId,owner:other},{kind:'web',id:webId,owner:member},{kind:'manual',id:manualId,owner:member}];

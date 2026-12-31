@@ -13,6 +13,11 @@ import type {AttachmentPage,AttachmentStore,StoredAttachment} from '../contracts
 
 test('attachment lists use only registration and known image UUIDs cannot grant access outside an item',()=>withT16Fixture(async f=>{
  const first=f.tickets[0];assert.ok(first);const list=await fetch(f.origin+'/api/workbench/items/ticket/'+first.ticket.id+'/attachments',{headers:{cookie:f.cookie}});assert.equal(list.status,200);assert.equal((await list.json() as AttachmentPage).items[0]?.available,true);assert.equal(f.reads.opens,0);
+ const readDetails=(cookie:string)=>fetch(f.origin+'/api/workbench/items/ticket/'+first.ticket.id,{headers:{cookie,'x-workbench-materials':'inline'}});
+ const details=await readDetails(f.cookie);
+ assert.equal(details.status,200);assert.equal((await details.json() as {registered_media:AttachmentPage}).registered_media.items[0]?.ref,f.asset.ref);
+ assert.equal((await readDetails(f.outsiderCookie)).status,404);
+ assert.equal(f.reads.opens,0);
  const obsolete='/api/workbench/media/attachment/'+f.asset.ref;
  const path='/api/attachments/'+f.asset.ref+'?kind=ticket&id='+first.ticket.id;
  assert.equal((await fetch(f.origin+obsolete,{headers:{cookie:f.cookie}})).status,404);

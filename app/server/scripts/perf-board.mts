@@ -23,6 +23,7 @@ import {createP2016TicketQuery} from '../src/p2-016-ticket-query.mjs';
 import {loadServiceCatalog,type ServiceCatalog} from '../src/p2-007-service-catalog.mjs';
 import {createPooledWeb01WorkbenchQuery} from '../src/web01-workbench-query.mjs';
 import {workbenchFeatures} from '../src/workbench-profile.mjs';
+import {createWorkbenchFollowUpSchedules} from '../src/workbench-follow-up-schedules.mjs';
 import {createWorkbenchFollow} from '../src/workbench-follow.mjs';
 import {createWorkbenchSourceGroups} from '../src/workbench-source-groups.mjs';
 import {createWorkbenchSupplementFollowUp} from '../src/workbench-supplement-follow-up.mjs';
@@ -293,7 +294,7 @@ export function createPerfBoardReads(pool:PostgresPool,catalog:ServiceCatalog,sa
   const role=workbenchFeatures({},'human-v1');
   const features = {manual:role.workbenchManualReportsEnabled,manualReview:role.workbenchManualReviewEnabled,
     supplements:role.workbenchSupplementFollowUpEnabled,sourceGroups:role.sourceGroupDirectoryEnabled,
-    follow:sample==='human-v1'&&role.workbenchFollowEnabled,schedules:role.workbenchFollowUpSchedulesEnabled};
+    follow:sample==='human-v1'&&role.workbenchFollowEnabled,schedules:sample==='human-v1'&&role.workbenchFollowUpSchedulesEnabled};
   const authorization = createPilotWorkbenchAuthorizationAdapter({pool});
   const ticketQuery = createP2016TicketQuery({...role,pool,enabled:true,authorization});
   const reviews = createP2016ManualReviewFacade({pool,query:ticketQuery,enabled:true,
@@ -302,6 +303,7 @@ export function createPerfBoardReads(pool:PostgresPool,catalog:ServiceCatalog,sa
     manualReviewEnabled:features.manualReview,manualReportsEnabled:features.manual});
   const web01 = createPooledWeb01WorkbenchQuery({pool,query:ticketQuery,serviceCatalog:catalog,
     workbenchFollowEnabled:features.follow,follow:features.follow?follow:null,
+    followUpSchedules:features.schedules?createWorkbenchFollowUpSchedules({pool,query:ticketQuery,enabled:true}):null,
     sourceGroups:features.sourceGroups?createWorkbenchSourceGroups({pool,query:ticketQuery}):null,
     supplementFollowUp:features.supplements?createWorkbenchSupplementFollowUp({pool,query:ticketQuery,enabled:true}):null,
     manualReviewEnabled:features.manualReview,manualReportsEnabled:features.manual,personalReadEnabled:role.workbenchPersonalReadEnabled,reviews});

@@ -112,7 +112,7 @@ interface FeatureClients {
     media: (kind: string, id: string, item: Record<string, unknown>, variant: string, signal: AbortSignal) => Promise<unknown>;
   };
   attachmentApi: {
-    list: (kind: string, id: string, signal: AbortSignal) => Promise<unknown>;
+    thumbnail: (kind: string, id: string, item:{ref:string},signal: AbortSignal) => Promise<unknown>;
   };
 }
 
@@ -431,7 +431,7 @@ test('read paths map canonical 503 to ApiError(retryableStorage=true) -> 服务�
     ['webReportApi.media', () => hCanonical.webReportApi.media('ticket', idA, {
       media_ref: 'm1', mime_type: 'image/png', byte_size: 100, playback_status: 'READY', playback_mime_type: 'image/png',
     }, 'ORIGINAL', signal)],
-    ['attachmentApi.list', () => hCanonical.attachmentApi.list('ticket', idA, signal)],
+    ['attachmentApi.thumbnail', () => hCanonical.attachmentApi.thumbnail('ticket', idA, {ref:idA}, signal)],
   ];
 
   for (mediaType of ['application/json', 'Application/JSON; charset=UTF-8', 'application/jsonp']) {
@@ -523,4 +523,27 @@ test('decodePrincipal requires a lowercase hex login_ref or explicit null（合�
       `expected INVALID_RESPONSE for login_ref=${JSON.stringify(bad)}`,
     );
   }
+});
+
+test('#280 direct reads repeat an explicit retryable scope drift once, never a write or a true denial',async()=>{
+  const signal=new AbortController().signal;
+  const changed={error:{code:'P2_016_SCOPE_SNAPSHOT_CHANGED',retryable:true}};
+  for(const path of ['/api/workbench/search?q=abc','/api/lifecycle/bootstrap','/api/tickets/example','/api/workbench/items/ticket/example']){
+    let calls=0;
+    const {client}=createHarness(async()=>++calls===1?jsonResponse(403,changed):jsonResponse(200,{latest:true}));
+    assert.deepEqual(await client.readWorkbench(path,signal,value=>value),{latest:true});
+    assert.equal(calls,2);
+  }
+  for(const status of [401,403,404]){
+    let calls=0;
+    const {client}=createHarness(async()=>++calls===1?jsonResponse(403,changed):jsonResponse(status,{error:{code:'P2_016_FORBIDDEN'}}));
+    await assert.rejects(client.readWorkbench('/api/workbench/search',signal,value=>value),{status});
+    assert.equal(calls,2);
+  }
+  let drift=0;
+  const {client}=createHarness(async()=>{drift++;return jsonResponse(403,changed);});
+  await assert.rejects(client.readWorkbench('/api/workbench/search',signal,value=>value),{status:409,code:'SCOPE_REFRESH_REQUIRED'});
+  assert.equal(drift,2);
+  const denied=createHarness(async()=>jsonResponse(403,{error:{code:'P2_016_SCOPE_SNAPSHOT_CHANGED',retryable:false}}));
+  await assert.rejects(denied.client.readWorkbench('/api/tickets/example',signal,value=>value),{status:403,code:'AUTHORIZATION_REJECTED'});
 });
