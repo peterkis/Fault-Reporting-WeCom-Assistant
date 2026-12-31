@@ -1,17 +1,16 @@
 import {WorkbenchError} from './platform/workbench-error.mjs';
 import {isNonProxyInstance} from './platform/transient-storage-failure.mjs';
 import type {IncomingMessage,ServerResponse,OutgoingHttpHeaders} from 'node:http';
-import type {EnabledWeComOAuth,BrowserToken} from './p2-g2-wecom-web-oauth.mjs';
+import type {EnabledWeComOAuth} from './p2-g2-wecom-web-oauth.mjs';
 import type {OAuthHttpHandler} from './p2-g2-wecom-oauth-http.mjs';
-import type {ReporterAccess} from './p2-016-reporter-access.mjs';
+import type {readonlyVerificationEntry} from './p2-g2-readonly-verification-entry.mjs';
 import type {ReporterTimeline} from './p2-016-reporter-timeline.mjs';
 import type {createYxxMemberAuthorizer} from './p2-g2-yixiaoxiu-authorizer.mjs';
 import type {createBotReporterFeedback} from './bot-reporter-feedback.mjs';
 import type {BotReporterFeedbackInput} from '../../../contracts/bot_reporter_feedback_contracts.js';
-export interface YxxMemberHttpOptions {oauth:EnabledWeComOAuth;oauthHttp:OAuthHttpHandler;access:ReporterAccess;timeline:ReporterTimeline;authorizer:ReturnType<typeof createYxxMemberAuthorizer>;publicOrigin:string;now?:()=>number;feedback?:ReturnType<typeof createBotReporterFeedback>|null}
-import {randomBytes} from 'node:crypto';
+export interface YxxMemberHttpOptions {oauth:EnabledWeComOAuth;oauthHttp:OAuthHttpHandler;verification?:ReturnType<typeof readonlyVerificationEntry>|undefined;timeline:ReporterTimeline;authorizer:ReturnType<typeof createYxxMemberAuthorizer>;publicOrigin:string;feedback?:ReturnType<typeof createBotReporterFeedback>|null}
 import {textHashP2016} from './p2-016-domain-contracts.mjs';
-import {beginWeComOAuth,readWeComCookie,browserName,sessionName,logoutWeComBrowser,joinWeComBrowserBindings} from './p2-g2-wecom-oauth-http.mjs';
+import {beginWeComOAuth,readWeComCookie,sessionName,logoutWeComBrowser} from './p2-g2-wecom-oauth-http.mjs';
 import {WeComOAuthError} from './p2-g2-wecom-web-oauth.mjs';
 import {YxxEntryError,failYxx,exactYxx} from './p2-g2-yixiaoxiu-contract.mjs';
 import {BotReporterFeedbackError} from './bot-reporter-feedback.mjs';
@@ -20,7 +19,6 @@ import {readYxxJsonBody} from './yxx-self-service-native-http.mjs';
 import {createYxxH5Static} from './yxx-h5-static.mjs';
 
 const root='/wecom/yixiaoxiu/';
-const reporterPages=new Set(['/reporter/','/reporter/open']);
 const headers=Object.freeze({'cache-control':'no-store','referrer-policy':'no-referrer','x-content-type-options':'nosniff',
   'content-security-policy':"default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; style-src 'self'; connect-src 'self'"});
 function json(response:ServerResponse,status:number,body:unknown,extra:OutgoingHttpHeaders={}){response.writeHead(status,{'content-type':'application/json; charset=utf-8',...extra});response.end(status===304?undefined:JSON.stringify(body));}
@@ -29,12 +27,11 @@ async function body(request:IncomingMessage):Promise<unknown>{
   const chunks:Buffer[]=[];let size=0;for await(const chunk of request as AsyncIterable<Buffer>){size+=chunk.length;if(size>2048)failYxx('INPUT_INVALID');chunks.push(chunk);}
   try{return JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{failYxx('INPUT_INVALID');}
 }
-export function createYxxMemberHttp({oauth,oauthHttp,access,timeline,authorizer,publicOrigin,now=Date.now,feedback=null}:YxxMemberHttpOptions){
+export function createYxxMemberHttp({oauth,oauthHttp,verification,timeline,authorizer,publicOrigin,feedback=null}:YxxMemberHttpOptions){
   const origin=new URL(publicOrigin);
   if(origin.protocol!=='https:'||origin.origin!==publicOrigin)failYxx('CONFIG_INVALID');
   const presentation=createYxxH5Static({enabled:true,reporter:{identityMode:'MEMBER_REQUIRED',feedback:feedback!==null}});
-  const entries=new Map<string,{locator:ReturnType<ReporterAccess['legacyLocator']>;browser:BrowserToken;expires:number}>();let closed=false;
-  const sweep=()=>{for(const [key,entry] of entries)if(entry.expires<=now()||!oauth.browserValid(entry.browser))entries.delete(key);};
+  let closed=false;
   const handler:OAuthHttpHandler=async({request,response,url:inputUrl})=>{
     if(!inputUrl.pathname.startsWith(root)&&!inputUrl.pathname.startsWith('/api/reporter')&&!inputUrl.pathname.startsWith('/reporter'))return false;
     for(const [key,value] of Object.entries(headers))response.setHeader(key,value);
@@ -69,43 +66,22 @@ export function createYxxMemberHttp({oauth,oauthHttp,access,timeline,authorizer,
       }
       if(request.method==='POST'&&(path==='/api/reporter/logout'||path===root+'logout')){
         if(url.search)failYxx('INPUT_INVALID');exactYxx(await body(request),[]);
-        const clear=logoutWeComBrowser({request,oauth});sweep();json(response,200,{logged_out:true},{'set-cookie':clear});return true;
+        const clear=logoutWeComBrowser({request,oauth});verification?.sweep();json(response,200,{logged_out:true},{'set-cookie':clear});return true;
       }
       if(path==='/api/reporter/access/exchange')failYxx('LEGACY_EXCHANGE_DISABLED');
-      if(request.method==='GET'&&(path==='/api/reporter/member/session'||path==='/api/reporter/bootstrap')){
+      if(request.method==='GET'&&(path==='/api/reporter/member/session'||verification&&path==='/api/reporter/bootstrap')){
         if(url.search)failYxx('INPUT_INVALID');authorizer.authenticateReader(readWeComCookie(request,sessionName));
         json(response,200,{identity_mode:'MEMBER_REQUIRED',authenticated:true,read_only:true});return true;
       }
-      if(request.method==='POST'&&path==='/api/reporter/member-entry/prepare'){
-        if(url.search)failYxx('INPUT_INVALID');
-        const value=exactYxx(await body(request),['grant']);
-        let locator;try{locator=access.legacyLocator(value.grant);}catch{failYxx('INPUT_INVALID');}
-        joinWeComBrowserBindings(request,oauth);sweep();const browser=oauth.browserBinding(readWeComCookie(request,browserName));
-        if(entries.size>=1024||[...entries.values()].filter(e=>oauth.sameBrowserBinding(e.browser,browser)).length>=8)failYxx('BUSY');
-        const entryRef=randomBytes(32).toString('hex');entries.set(entryRef,{locator,browser,expires:now()+300000});
-        json(response,200,{entry_path:root+'continue/'+entryRef},{'set-cookie':`${browserName}=${browser}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=1200`});return true;
-      }
-      const continuation=/^\/wecom\/yixiaoxiu\/continue\/([a-f0-9]{64})$/u.exec(path);
-      if(request.method==='GET'&&continuation){
-        if(url.search)failYxx('INPUT_INVALID');sweep();const entry=entries.get(continuation[1] as string);
-        joinWeComBrowserBindings(request,oauth);
-        if(!entry||!oauth.sameBrowserBinding(entry.browser,readWeComCookie(request,browserName))){
-          response.writeHead(404,{'content-type':'text/html; charset=utf-8'});
-          response.end('<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>入口已失效</title><body><main><h1>入口已失效</h1><p>请重新点击原工单卡片，重新认证后查看进度。</p></main></body></html>');return true;
-        }
-        const token=readWeComCookie(request,sessionName);
-        try{oauth.authenticate(token);}catch(error){if(!(error instanceof WeComOAuthError))throw error;beginWeComOAuth({request,response,oauth,returnPath:path});return true;}
-        const ref=await authorizer.locate({sessionToken:token,locator:entry.locator,access});
-        authorizer.authenticate(token);entries.delete(continuation[1] as string);
-        response.writeHead(303,{location:root+'tickets/'+ref});response.end();return true;
-      }
+      if(await verification?.handle(request,response,url,body,json,presentation.page))return true;
+      if(path.startsWith('/reporter/')||path.startsWith(root+'continue/'))failYxx('NOT_FOUND');
       const page=/^\/wecom\/yixiaoxiu\/tickets\/([A-Za-z0-9_-]{32})$/u.exec(path);
       if(request.method==='GET'&&page){
         if(url.search)failYxx('INPUT_INVALID');
         try{oauth.authenticate(readWeComCookie(request,sessionName));}catch(error){if(!(error instanceof WeComOAuthError))throw error;beginWeComOAuth({request,response,oauth,returnPath:path});return true;}
         await presentation.page(response);return true;
       }
-      if(reporterPages.has(path)){if(request.method!=='GET'||url.search)failYxx('INPUT_INVALID');await presentation.page(response);return true;}
+
       const ticket=/^\/api\/reporter\/tickets\/([A-Za-z0-9_-]{32})(\/timeline)?$/u.exec(path);
       if(request.method==='GET'&&ticket){
         const allowed=ticket[2]?['cursor','limit']:[];
@@ -129,5 +105,5 @@ export function createYxxMemberHttp({oauth,oauthHttp,access,timeline,authorizer,
       json(response,selected.status,{error:{code:selected.code,retryable:selected.status>=500}});return true;
     }
   };
-  return Object.freeze({handler,close(){closed=true;entries.clear();feedback?.close();authorizer.close();}});
+  return Object.freeze({handler,close(){closed=true;verification?.close();feedback?.close();authorizer.close();}});
 }

@@ -2,7 +2,7 @@
 
 返回 [导航](../README.md) · [路径索引](../endpoint-index.md) · [公共约定](../conventions.md)
 
-宿主 M：`MEMBER_SELF_SERVICE` 的替代 server，或 W 中 `FULL_SERVICE_LOOP` 的扩展。调用方：[新 H5](../../../app/h5/README.md)。2026-10-23 按 [ADR-0043](../../../adr/0043_h5_notification_entry_and_legacy_ui_retirement.md)移除旧 V1 页面和生产 fallback；以下 V1 API 仍保留，新 H5 仍调用这些 API；2026-11-10 起旧客户端测试夹具也已删除，见[退役记录](../../../plans/pc-admin-design-v21/legacy-h5-retirement.md)。实现：[native HTTP](../../../app/server/src/yxx-self-service-native-http.mts)、[runtime](../../../app/server/src/yxx-self-service-runtime.mts)、[command](../../../app/server/src/yxx-self-service-command.mts)、[supplement](../../../app/server/src/yxx-self-service-supplement.mts)、[query](../../../app/server/src/yxx-self-service-query.mts)、[authorization](../../../app/server/src/yxx-self-service-authorization.mts)。
+宿主 M：`MEMBER_SELF_SERVICE` 的替代 server，或 W 中 `FULL_SERVICE_LOOP` 的扩展。调用方：[新 H5](../../../app/h5/README.md)。[ADR-0082](../../../adr/0082_prelaunch_current_contracts.md) 收拢正式新建入口。原宿主的验证协议不授予正式访问。实现：[native HTTP](../../../app/server/src/yxx-self-service-native-http.mts)、[runtime](../../../app/server/src/yxx-self-service-runtime.mts)、[command](../../../app/server/src/yxx-self-service-command.mts)、[supplement](../../../app/server/src/yxx-self-service-supplement.mts)、[query](../../../app/server/src/yxx-self-service-query.mts)、[authorization](../../../app/server/src/yxx-self-service-authorization.mts)。
 
 ## 身份、profile 与开关
 
@@ -34,18 +34,7 @@ OAuth 成员 Cookie `__Host-wecom_session`。既有映射模式保持原 canonic
 
 ## 输入字段
 
-新报修 **所有字段必需存在**，可空字段传 null；不允许额外键。
-
-| 字段 | 类型与约束 |
-| --- | --- |
-| schema_version | 常量1 |
-| client_command_id | UUID，Header Idempotency-Key 精确相同 |
-| description | string 1..4000 |
-| location | `{text:string或null,unknown:boolean}`；text最多200，unknown=false时必须非空 |
-| service_code | string或null，最多64；大写 code，允许点分段；从目录选择 |
-| impact_scope | UNKNOWN / SELF / SINGLE_WORKSTATION / MULTIPLE_USERS / DEPARTMENT |
-| reported_department_text | string或null，最多100；自报文本不成为正式组织身份 |
-| extension | string或null，数字开头，数字/空格/连字符，最多20 |
+新报修只接受显式 V2 和 [H5 新建输入](h5-v2.md)，同时核对 Idempotency-Key。未协商及旧版输入拒绝受理或创建回执。
 
 补充：`schema_version:1,client_command_id:UUID,expected_input_revision:正十进制string,text:string(1..2000)`，所有必需。两个 POST 均需 `X-CSRF-Token`；**不要求 If-Match**，补充用输入修订控制并发。新建不会直接接管 Ticket 状态。
 

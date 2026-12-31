@@ -62,9 +62,9 @@ function Navigation({runtime,embedded}:{runtime:PageRuntime;embedded:boolean}){
  let content:ReactNode=null;
  if(terminal)content=<Suspense fallback={null}><AuthState external={!embedded} expired={snapshot.expired} blocked={snapshot.recoveryBlocked} returnTo={returnTo}/></Suspense>;
  else if(snapshot.session){
-  const legacyRef=location.pathname==='/'&&route.input.view==='request'?route.input.request_ref:null;
+  const cardRequestRef=location.pathname==='/'&&route.input.view==='request'?route.input.request_ref:null;
   const notice=snapshot.error?<div className="session-warning"><Suspense fallback={<Loading/>}><PageFailure error={snapshot.error} runtime={runtime}/></Suspense></div>:null;
-  content=<SessionProvider session={snapshot.session} status={status} key={snapshot.session.recovery_scope}><CommandProvider>{legacyRef?<Navigate replace to={'/requests/'+encodeURIComponent(legacyRef)}/>:<PagePresentation key={snapshot.membershipRevision} route={snapshot.displayRoute} scope={snapshot.session.recovery_scope} revision={snapshot.membershipRevision} onPresented={onPresented} reportsSearch={route.input.view==='reports'?location.search:null} notice={notice}/>}</CommandProvider></SessionProvider>;
+  content=<SessionProvider session={snapshot.session} status={status} key={snapshot.session.recovery_scope}><CommandProvider>{cardRequestRef?<Navigate replace to={'/requests/'+encodeURIComponent(cardRequestRef)}/>:<PagePresentation key={snapshot.membershipRevision} route={snapshot.displayRoute} scope={snapshot.session.recovery_scope} revision={snapshot.membershipRevision} onPresented={onPresented} reportsSearch={route.input.view==='reports'?location.search:null} notice={notice}/>}</CommandProvider></SessionProvider>;
  }else if(snapshot.error)content=<div className="standalone-state"><Suspense fallback={null}><PageFailure error={snapshot.error} runtime={runtime}/></Suspense></div>;
  return <><LoadingProgress active={embedded&&!terminal&&!snapshot.error&&(silent||checking)}/>{content}</>;
 }

@@ -6,7 +6,7 @@
 
 ## 2026-10-23：通知原卡片统一进入新 H5
 
-按 [ADR-0043](../../adr/0043_h5_notification_entry_and_legacy_ui_retirement.md)，机器人及经核实代录原卡片 `/wecom/yixiaoxiu/tickets/{publicRef}`、显式旧 `/reporter/open#grant=...` 使用同一 H5 制品的 [Reporter 页面](src/reporter/ReporterPage.tsx)。页面沿原 Reporter READ／归属和独立 Bot 本人反馈，不启动 Web 自助 Runtime，也不以 MY_REPORTS 代替原权限。旧 `web/p2-reporter` 活动文件和 PC 专用 Bot 反馈入口已退役；旧 V1 自助客户端仅留在 tests 的显式历史夹具中。新自助 H5 仍须显式启用；相关 API、默认 Flag、发送及部署授权保持。迁移与本地验证见[目录整理记录](../../plans/app-layout/README.md)。
+按 [ADR-0082](../../adr/0082_prelaunch_current_contracts.md)，机器人及核实代录卡片使用 `/wecom/yixiaoxiu/tickets/{publicRef}` 与 [Reporter 页面](src/reporter/ReporterPage.tsx)，网页报修使用 `/wecom/yixiaoxiu/reports/{requestRef}`。正式服务拒绝旧凭据链接和兑换。页面沿原 Reporter READ／归属和独立 Bot 本人反馈，不启动 Web 自助 Runtime，也不以 MY_REPORTS 代替原权限。旧 `web/p2-reporter` 活动文件和 PC 专用 Bot 反馈入口已退役；旧 V1 自助客户端仅留在 tests 的显式历史夹具中。新自助 H5 仍须显式启用；相关 API、默认 Flag、发送及部署授权保持。迁移与本地验证见[目录整理记录](../../plans/app-layout/README.md)。
 
 ## 2026-10-20：V2 H5 实现入口
 
@@ -18,7 +18,7 @@
 
 2026-10-22 本人资料修复：Home／资料弹窗按 [ADR-0039](../../adr/0039_h5_member_display_profile.md) 在 entry 后独立读取官方姓名和主部门显示名称；不再要求当前 H5 开放身份先命中第三方本地目录。展示查询复用原有界 BASE 核验，不拖入关键 entry，也不授予科室工单权限。历史能力矩阵、原路径反例、云端只读诊断及本轮验收入口见[资料修复记录](../../plans/yixiaoxiu-h5-performance/member-profile-2026-10-22.md)。
 
-本轮性能改造沿[ADR-0036](../../adr/0036_yixiaoxiu_h5_performance_read_and_media_budgets.md)实施。新增[页面引导／预览／Range](../../docs/api/member/h5-performance.md)依[ADR-0077](../../adr/0077_human_v1_standard_reads.md)随 H5 启用。新版前端遇明确`YXX_H5_ENTRY_DISABLED`回退原读取。代码／数据并行加载、30秒内存新鲜度、2分钟非活动缓存和统一刷新不替代服务端当前权限检查。预算与实际结果见[性能实施记录](../../plans/yixiaoxiu-h5-performance/README.md)。
+本轮性能改造沿[ADR-0036](../../adr/0036_yixiaoxiu_h5_performance_read_and_media_budgets.md)实施。新增[页面引导／预览／Range](../../docs/api/member/h5-performance.md)依[ADR-0077](../../adr/0077_human_v1_standard_reads.md)随 H5 启用。页面统一聚合读取，失败后重试当前入口。代码／数据并行加载、30秒内存新鲜度、2分钟非活动缓存和统一刷新不替代服务端当前权限检查。预算与实际结果见[性能实施记录](../../plans/yixiaoxiu-h5-performance/README.md)。
 
 H5 只由 `YIXIAOXIU_H5_ENABLED` 控制。私有路径、成品密钥和 Worker 程序路径均限服务端配置，不使用 VITE_ 前缀。升级与旧项诊断见[运行手册](../../docs/runbooks/human-workbench-runtime.md)。
 
@@ -89,7 +89,7 @@ node .build/runtime/app/server/scripts/yxx-h5-migrate.mjs --apply --expected-dat
 
 使用既有医小修企业微信 OAuth 及同源 Cookie／CSRF。报修范围为当前应用可见成员，不逐人写报修名单；这不授予 PC 管理权限。开放身份与 Bot userid 不可互换。页面不能传入通知收件人、群 ID 或 Webhook。
 
-H5 显式装配使用 8 小时空闲、24 小时绝对会话期；entry 及兼容读取的 V2 bootstrap 在当前成员核验、业务查询和终检成功后续期，SID／CSRF 保持稳定。前台恢复合并事件并立即关闭写操作，401 通过一次静默 OAuth 回当前页面；403 显示双语浅深色权限状态，503 可重试。草稿／UNKNOWN 期间不自动离开文档、不重放 POST；重新连接影响会明确提示。旧非 H5 OAuth 的 15 分钟合同不变。
+H5 显式装配使用 8 小时空闲、24 小时绝对会话期；entry 及独立业务所用的 V2 bootstrap 在当前成员核验、业务查询和终检成功后续期，SID／CSRF 保持稳定。前台恢复合并事件并立即关闭写操作，401 通过一次静默 OAuth 回当前页面；403 显示双语浅深色权限状态，503 可重试。草稿／UNKNOWN 期间不自动离开文档、不重放 POST；重新连接影响会明确提示。旧非 H5 OAuth 的 15 分钟合同不变。
 
 底部导航使用 Hash 路由；30 秒内已访问页面可复用同范围、同组织修订且未失效的内存 Query 数据。30 秒至 2 分钟内的完整旧缓存先展示并后台核验，复核中不允许写操作。页面切换保留当前视图，代码与数据就绪后再切换，不挂载隐藏页面集合。前台复核、手动刷新和写后同步保留强制读取。
 

@@ -116,7 +116,8 @@ export function createYxxH5Http({manualSupplement=null,manualFeedback=null,enabl
     readGuard(request,origin.origin);params(url,[]);const ifNoneMatch=header(request,'if-none-match');if(ifNoneMatch!==null&&ifNoneMatch.length>256)fail('YXX_INPUT_INVALID');
     const result=await query.detailWithEtag({request,requestRef:detail[1],ifNoneMatch,v2:true});json(response,result.status,result.body,{etag:result.etag});return true;
    }
-   if(method==='POST'&&path==='requests'&&v2(request)){
+   if(method==='POST'&&path==='requests'){
+    if(!v2(request))fail('YXX_INPUT_INVALID');
     writeGuard(request,origin.origin);params(url,[]);const input=await readYxxJsonBody(request,16*1024);if(input.schema_version!==2)fail('YXX_INPUT_INVALID');
     const result=await command.accept({request,input});json(response,result.replayed?200:202,{ok:true,replayed:result.replayed,receipt:result.receipt,location:'/wecom/yixiaoxiu/reports/'+result.receipt.request_ref});return true;
    }

@@ -155,7 +155,7 @@ export function createP2016TicketNotificationProjector({supplementNotifications=
       await tx.query(`INSERT INTO communication.ticket_notification_binding(ticket_event_id,ticket_id,notification_type,recipient_binding_hash,
         destination_type,template_version,message_id,outbox_id,delivery_id) VALUES($1::uuid,$2::uuid,$3,$4,'PERSON',$5,$6::uuid,$7::uuid,$8::uuid)`,
       [(event as NotificationFact).event_id,ticket.id,(policy as NonNullable<typeof policy>).notification_type,binding,(policy as NonNullable<typeof policy>).template_version,message.message_id,message.outbox_id,(message.delivery_ids as readonly string[])[0] as string]);
-      if(cardEnabled)await (reporterAccess as NonNullable<typeof reporterAccess>).issueInTransaction({transaction:tx,ticketId:ticket.id,deliveryId:(message.delivery_ids as readonly string[])[0] as string,messageId:message.message_id,reporterBindingHash:binding});
+      if(cardEnabled&&!mvpPolicy)await (reporterAccess as NonNullable<typeof reporterAccess>).issueInTransaction({transaction:tx,ticketId:ticket.id,deliveryId:(message.delivery_ids as readonly string[])[0] as string,messageId:message.message_id,reporterBindingHash:binding});
       if(groupReceipt)await appendGroupReceipt();
       return {created:true,message_id:message.message_id,outbox_id:message.outbox_id,delivery_id:(message.delivery_ids as readonly string[])[0] as string};
     },

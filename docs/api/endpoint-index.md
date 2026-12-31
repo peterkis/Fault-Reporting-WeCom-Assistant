@@ -241,12 +241,12 @@ T40 默认关闭的 `GET /api/workbench/reminders` 位于 W 宿主，读取当�
 | H5-P03 | GET | `/api/yixiaoxiu/requests/{requestRef}/supplements` | M / F | 性能开关默认关闭：本人补充历史签名游标分页，不改变同路径POST | [性能读取](member/h5-performance.md) |
 | H5-P04 | HEAD | `/api/yixiaoxiu/requests/{requestRef}/media/{mediaRef}` | M / F | 性能开关默认关闭：当前READ下的变体MIME／大小，不输出正文 | [获权媒体及Range](member/h5-performance.md#私有媒体与渐进播放) |
 | E01 | GET | `/api/reporter/member/session` | M/O/W成员扩展 | 已实现：成员认证状态 | [Reporter](member/reporter-access.md) |
-| E02 | GET | `/api/reporter/bootstrap` | 成员或W legacy | 已实现：依策略返回不同DTO | [Reporter](member/reporter-access.md) |
-| E03 | POST | `/api/reporter/member-entry/prepare` | 成员扩展 | 已实现：旧卡片浏览器继续入口 | [Reporter](member/reporter-access.md) |
-| E04 | GET | `/api/reporter/tickets/{publicRef}` | 成员或W legacy | 已实现：本人/绑定进度；T25核实MANUAL独立READ，T21仅Bot可加feedback_context | [Reporter](member/reporter-access.md)、[App](workbench/app-notifications.md)、[Bot反馈](member/bot-feedback-design.md) |
-| E05 | GET | `/api/reporter/tickets/{publicRef}/timeline` | 成员或W legacy | 已实现：公开时间线 | [Reporter](member/reporter-access.md) |
-| E06 | POST | `/api/reporter/logout` | 成员或W legacy | 已实现：清对应访问会话 | [Reporter](member/reporter-access.md) |
-| E07 | POST | `/api/reporter/access/exchange` | W legacy / 成员扩展 | 条件兼容：旧Grant；成员模式403 | [Reporter](member/reporter-access.md) |
+| E02 | GET | `/api/reporter/bootstrap` | 独立验证宿主 | 正式不可用 | [Reporter](member/reporter-access.md) |
+| E03 | POST | `/api/reporter/member-entry/prepare` | 独立验证宿主 | 正式不可用 | [Reporter](member/reporter-access.md) |
+| E04 | GET | `/api/reporter/tickets/{publicRef}` | 当前成员 | 已实现：本人/绑定进度；T25核实MANUAL独立READ，T21仅Bot可加feedback_context | [Reporter](member/reporter-access.md)、[App](workbench/app-notifications.md)、[Bot反馈](member/bot-feedback-design.md) |
+| E05 | GET | `/api/reporter/tickets/{publicRef}/timeline` | 当前成员 | 已实现：公开时间线 | [Reporter](member/reporter-access.md) |
+| E06 | POST | `/api/reporter/logout` | 当前成员 | 已实现：清对应访问会话 | [Reporter](member/reporter-access.md) |
+| E07 | POST | `/api/reporter/access/exchange` | 独立验证宿主 | 正式拒绝兑换 403 | [Reporter](member/reporter-access.md) |
 | E08 | GET | `/api/reporter/feedback/bootstrap` | M成员写扩展 | T21已实现，默认关闭：当前WRITE/CSRF | [Bot反馈](member/bot-feedback-design.md) |
 | E09 | GET | `/api/reporter/feedback/recovery` | M成员写扩展 | T21已实现：当前Bot独立恢复scope；raw默认关闭，不依赖Web MY_REPORTS | [Bot反馈](member/bot-feedback-design.md) |
 | E10 | POST | `/api/reporter/tickets/{publicRef}/feedback` | M成员写扩展 | T21已实现，默认关闭：原Bot本人明确仍未解决 | [Bot反馈](member/bot-feedback-design.md) |
@@ -308,11 +308,11 @@ T40 默认关闭的 `GET /api/workbench/reminders` 位于 W 宿主，读取当�
 | U10 | GET | `/wecom/yixiaoxiu/reports` | M/W扩展 | 页面：我的报修 | [自助](member/self-service.md) |
 | U11 | GET | `/wecom/yixiaoxiu/reports/new` | M/W扩展 | 页面：新报修 | [自助](member/self-service.md) |
 | U12 | GET | `/wecom/yixiaoxiu/reports/{requestRef}` | M/W扩展 | 页面：报修详情 | [自助](member/self-service.md) |
-| U13 | GET | `/wecom/yixiaoxiu/continue/{entryRef}` | 成员扩展 | 一次性继续入口/OAuth/303 | [Reporter](member/reporter-access.md) |
+| U13 | GET | `/wecom/yixiaoxiu/continue/{entryRef}` | 独立验证宿主 | 正式不可用 | [Reporter](member/reporter-access.md) |
 | U14 | GET | `/wecom/yixiaoxiu/tickets/{publicRef}` | 成员扩展 | 页面：卡片工单 | [Reporter](member/reporter-access.md) |
 | U15 | GET | `/wecom/yixiaoxiu/self-service.js`、`/wecom/yixiaoxiu/self-service.css` | M/W扩展 | 静态：自助 | [平台](platform/auth-health.md) |
-| U16 | GET | `/reporter/`、`/reporter/open` | Reporter | 页面：只读进度 | [Reporter](member/reporter-access.md) |
-| U17 | GET | `/reporter/reporter.js`、`/reporter/reporter.css` | Reporter | 静态：Reporter | [平台](platform/auth-health.md) |
+| U16 | GET | `/reporter/`、`/reporter/open` | 独立验证宿主 | 正式不可用 | [Reporter](member/reporter-access.md) |
+| U17 | GET | `/reporter/reporter.js`、`/reporter/reporter.css` | 独立验证宿主 | 正式不可用 | [平台](platform/auth-health.md) |
 | U18 | GET | `/`、`/static/pilot-workbench.js`、`/static/pilot-workbench.css` | P | 历史页面/资源 | [平台](platform/auth-health.md) |
 | U19 | GET | `/reporter/bot-feedback.js` | M成员写扩展 | T21默认关闭：302到当前Vite第三entry的编译资源 | [Bot反馈](member/bot-feedback-design.md) |
 | U20 | GET | `/reporter/feedback-assets/{buildAsset}.js` | M成员写扩展 | T21闭合manifest JS graph；未知404，无源码回退 | [Bot反馈](member/bot-feedback-design.md) |

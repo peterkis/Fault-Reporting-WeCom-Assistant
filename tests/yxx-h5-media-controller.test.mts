@@ -307,41 +307,40 @@ async function playbackFixture(){
   'components/Icon.ts':"export function Icon(){return null;}",
   'components/ui/primitives.ts':"import{createElement}from'react';export function Button({children,...props}){return createElement('button',props,children);}",
  }});
- const module:{Material:ComponentType<{media:PlaybackMedia;requestRef:string}>;supportsProgressivePlayback:(media:PlaybackMedia)=>boolean;readMediaBlob:(ref:string,media:PlaybackMedia,variant:'PLAYABLE',signal:AbortSignal)=>Promise<Blob>}=await import(await loader.moduleUrl('components/Materials.ts'));
+ const module:{Material:ComponentType<{media:PlaybackMedia;requestRef:string}>;readImageBlob:(ref:string,media:PlaybackMedia,variant:'THUMBNAIL',signal:AbortSignal)=>Promise<Blob>}=await import(await loader.moduleUrl('components/Materials.ts'));
  const client:{stats:{lost:number}}=await import(await loader.moduleUrl('api/client.ts'));
  const bridge:{I18nProvider:ComponentType<{children:ReactNode}>}=await import(await loader.moduleUrl('i18n-react.ts'));
  return{module,client,I18nProvider:bridge.I18nProvider};
 }
-const legacyVoice:PlaybackMedia={media_ref:'11111111-1111-4111-8111-111111111111',kind:'VOICE',mime_type:'audio/wav',byte_size:12,duration_ms:12_000,url:'',playback_status:'READY',playback_mime_type:'audio/wav'};
-test('H5 entry AV metadata opts into native playback; legacy rendering starts no media download',async()=>{
+const voiceAsset:PlaybackMedia={media_ref:'11111111-1111-4111-8111-111111111111',kind:'VOICE',mime_type:'audio/wav',byte_size:12,duration_ms:12_000,url:'',playback_status:'READY',playback_mime_type:'audio/wav'};
+test('H5 native audio and video rendering starts no media download',async()=>{
  const {module,I18nProvider}=await playbackFixture(),previous=globalThis.fetch;let reads=0;
  globalThis.fetch=async()=>{reads+=1;throw new Error('No media may be read while rendering');};
  try{
-  assert.equal(module.supportsProgressivePlayback(legacyVoice),false);
-  assert.equal(module.supportsProgressivePlayback({...legacyVoice,thumbnail:null}),true);
-  assert.equal(module.supportsProgressivePlayback({...legacyVoice,kind:'IMAGE',thumbnail:null}),false);
-  const voice=renderToStaticMarkup(createElement(I18nProvider,{children:createElement(module.Material,{media:legacyVoice,requestRef:'r'.repeat(32)})}));
-  const video=renderToStaticMarkup(createElement(I18nProvider,{children:createElement(module.Material,{media:{...legacyVoice,kind:'VIDEO',mime_type:'video/mp4',playback_mime_type:'video/mp4'},requestRef:'r'.repeat(32)})}));
+  const voice=renderToStaticMarkup(createElement(I18nProvider,{children:createElement(module.Material,{media:voiceAsset,requestRef:'r'.repeat(32)})}));
+  const video=renderToStaticMarkup(createElement(I18nProvider,{children:createElement(module.Material,{media:{...voiceAsset,kind:'VIDEO',mime_type:'video/mp4',playback_mime_type:'video/mp4'},requestRef:'r'.repeat(32)})}));
   assert.match(voice,/<audio[^>]*preload="none"/u);assert.doesNotMatch(voice,/<audio[^>]*src=/u);assert.doesNotMatch(video,/<video/u);assert.equal(reads,0);
  }finally{globalThis.fetch=previous;}
 });
-test('H5 explicit legacy playback fetches bounded PLAYABLE once without a Range request',async()=>{
+test('H5 explicit photo preview fetches a bounded thumbnail, never a whole video Blob',async()=>{
  const {module}=await playbackFixture(),previous=globalThis.fetch,calls:{path:string;options:RequestInit}[]=[];
- globalThis.fetch=async(input,options={})=>{calls.push({path:String(input),options});return new Response('synthetic audio',{headers:{'content-type':'audio/wav'}});};
+ globalThis.fetch=async(input,options={})=>{calls.push({path:String(input),options});return new Response('synthetic image',{headers:{'content-type':'image/jpeg'}});};
  try{
-  const blob=await module.readMediaBlob('r'.repeat(32),legacyVoice,'PLAYABLE',new AbortController().signal);
-  assert.equal(await blob.text(),'synthetic audio');assert.equal(calls.length,1);
-  assert.match(calls[0]?.path??'',/\?variant=PLAYABLE$/u);assert.equal(new Headers(calls[0]?.options.headers).get('range'),null);assert.equal(calls[0]?.options.credentials,'same-origin');assert.equal(calls[0]?.options.cache,'no-store');
+  const blob=await module.readImageBlob('r'.repeat(32),{...voiceAsset,kind:'IMAGE'},'THUMBNAIL',new AbortController().signal);
+  assert.equal(await blob.text(),'synthetic image');assert.equal(calls.length,1);
+  await assert.rejects(module.readImageBlob('r'.repeat(32),voiceAsset,'THUMBNAIL',new AbortController().signal),{message:'IMAGE_REQUIRED'});
+  assert.equal(calls.length,1);
+  assert.match(calls[0]?.path??'',/\?variant=THUMBNAIL$/u);assert.equal(new Headers(calls[0]?.options.headers).get('range'),null);assert.equal(calls[0]?.options.credentials,'same-origin');assert.equal(calls[0]?.options.cache,'no-store');
  }finally{globalThis.fetch=previous;}
 });
-test('H5 legacy playback never retries a member refusal and cancels an oversized response',async()=>{
+test('H5 photo preview never retries a member refusal and cancels an oversized response',async()=>{
  const {module,client}=await playbackFixture(),previous=globalThis.fetch;let reads=0,canceled=false;
  try{
   globalThis.fetch=async()=>{reads+=1;return new Response(null,{status:403});};
-  await assert.rejects(()=>module.readMediaBlob('r'.repeat(32),legacyVoice,'PLAYABLE',new AbortController().signal),error=>error instanceof Error&&'status'in error&&error.status===403);
+  await assert.rejects(()=>module.readImageBlob('r'.repeat(32),{...voiceAsset,kind:'IMAGE'},'THUMBNAIL',new AbortController().signal),error=>error instanceof Error&&'status'in error&&error.status===403);
   assert.equal(reads,1);assert.equal(client.stats.lost,1);
-  globalThis.fetch=async()=>new Response(new ReadableStream({cancel:()=>{canceled=true;}}),{headers:{'content-type':'audio/wav','content-length':String(5*1024*1024+1)}});
-  await assert.rejects(()=>module.readMediaBlob('r'.repeat(32),legacyVoice,'PLAYABLE',new AbortController().signal),error=>error instanceof Error&&error.message==='MEDIA_TOO_LARGE');assert.equal(canceled,true);
+  globalThis.fetch=async()=>new Response(new ReadableStream({cancel:()=>{canceled=true;}}),{headers:{'content-type':'image/jpeg','content-length':String(160*1024+1)}});
+  await assert.rejects(()=>module.readImageBlob('r'.repeat(32),{...voiceAsset,kind:'IMAGE'},'THUMBNAIL',new AbortController().signal),error=>error instanceof Error&&error.message==='MEDIA_TOO_LARGE');assert.equal(canceled,true);
  }finally{globalThis.fetch=previous;}
 });
 

@@ -17,7 +17,7 @@ type MemberServiceCatalog=Pick<ServiceCatalog,'catalog_version'|'listServices'>;
 interface H5DisplayProfileReader {authenticate:(input:Parameters<YxxNativeHttpOptions['authenticateMember']>[0]&{signal:AbortSignal})=>unknown|Promise<unknown>;read:(request:IncomingMessage)=>H5DisplayProfile['profile']}
 type RawAuth=Record<string,unknown>;
 type ErrorFields={code?:string;status?:number};
-export interface YxxNativeHttpOptions {h5DisplayProfile?:H5DisplayProfileReader;h5Handler?:OAuthHttpHandler|null;h5Static?:ReturnType<typeof createYxxH5Static>|null;h5Bootstrap?:(request:IncomingMessage)=>Promise<H5BootstrapExtension>;h5Entry?:(input:{request:IncomingMessage;input:H5EntryInput;bootstrap:YxxSelfServiceBootstrap})=>Promise<H5EntryResponse>;reporterFeedbackDraftRecoveryEnabled?:boolean;publicOrigin:string;oauth:EnabledWeComOAuth;oauthHttp:OAuthHttpHandler|null;command:Pick<YxxSelfServiceCommand,'accept'>;supplement:Pick<ReturnType<typeof createYxxSelfServiceSupplement>,'accept'>;query:Pick<ReturnType<typeof createYxxSelfServiceQuery>,'list'|'detailWithEtag'|'timeline'|'commandStatus'>;authenticateMember:(input:{request:IncomingMessage;sessionToken:SessionToken;member:OAuthMember})=>unknown|Promise<unknown>;authenticateH5EntryMember?:YxxNativeHttpOptions['authenticateMember'];profile?:Extract<YxxProfile,'MEMBER_SELF_SERVICE'|'FULL_SERVICE_LOOP'>;featureFlags?:unknown;sessionCookieName?:typeof sessionName;recoveryBindingSecret:unknown;serviceCatalog?:MemberServiceCatalog|null}
+export interface YxxNativeHttpOptions {host?:'human-v1'|'custom';h5DisplayProfile?:H5DisplayProfileReader;h5Handler?:OAuthHttpHandler|null;h5Static?:ReturnType<typeof createYxxH5Static>|null;h5Bootstrap?:(request:IncomingMessage)=>Promise<H5BootstrapExtension>;h5Entry?:(input:{request:IncomingMessage;input:H5EntryInput;bootstrap:YxxSelfServiceBootstrap})=>Promise<H5EntryResponse>;reporterFeedbackDraftRecoveryEnabled?:boolean;publicOrigin:string;oauth:EnabledWeComOAuth;oauthHttp:OAuthHttpHandler|null;command:Pick<YxxSelfServiceCommand,'accept'>;supplement:Pick<ReturnType<typeof createYxxSelfServiceSupplement>,'accept'>;query:Pick<ReturnType<typeof createYxxSelfServiceQuery>,'list'|'detailWithEtag'|'timeline'|'commandStatus'>;authenticateMember:(input:{request:IncomingMessage;sessionToken:SessionToken;member:OAuthMember})=>unknown|Promise<unknown>;authenticateH5EntryMember?:YxxNativeHttpOptions['authenticateMember'];profile?:Extract<YxxProfile,'MEMBER_SELF_SERVICE'|'FULL_SERVICE_LOOP'>;featureFlags?:unknown;sessionCookieName?:typeof sessionName;recoveryBindingSecret:unknown;serviceCatalog?:MemberServiceCatalog|null}
 import { readFile } from 'node:fs/promises';
 import { createHmac } from 'node:crypto';
 import { beginWeComOAuth, logoutWeComBrowser, renewWeComH5Session, sessionName } from './p2-g2-wecom-oauth-http.mjs';
@@ -202,7 +202,7 @@ function recoveryScope(context:RawAuth,secret:Buffer) {
 }
 
 export function createYxxSelfServiceNativeHttp({
-  publicOrigin, oauth, oauthHttp = null, command, supplement, query, authenticateMember, authenticateH5EntryMember,h5DisplayProfile,
+  host='custom',publicOrigin, oauth, oauthHttp = null, command, supplement, query, authenticateMember, authenticateH5EntryMember,h5DisplayProfile,
   profile = 'MEMBER_SELF_SERVICE', featureFlags = {}, sessionCookieName = sessionName, recoveryBindingSecret, serviceCatalog = null, reporterFeedbackEnabled=false,reporterFeedbackDraftRecoveryEnabled=false,h5Handler=null,h5Static=null,h5Bootstrap,h5Entry,
 }:Omit<YxxNativeHttpOptions,'command'|'query'> & {reporterFeedbackEnabled?:boolean;command:YxxNativeHttpOptions['command'] & Partial<Pick<YxxSelfServiceCommand,'feedback'>>;query:YxxNativeHttpOptions['query'] & Partial<Pick<ReturnType<typeof createYxxSelfServiceQuery>,'feedbackReceipt'>>}={} as YxxNativeHttpOptions) {
   if(authenticateH5EntryMember!==undefined&&typeof authenticateH5EntryMember!=='function')throw error('YXX_CONFIG_INVALID',503);
@@ -353,7 +353,7 @@ export function createYxxSelfServiceNativeHttp({
         if(header(request,'transfer-encoding')||Number(header(request,'content-length')??0)>0)throw error('YXX_INPUT_INVALID');
         if(header(request,'sec-fetch-site')==='cross-site'||header(request,'origin')&&header(request,'origin')!==origin.origin)throw error('YXX_FORBIDDEN',403);
         const input=entryInput(url);
-        if(!h5Entry){json(response,404,{error:{code:'YXX_H5_ENTRY_DISABLED',retryable:false}});return true;}
+        if(!h5Entry)throw error('YXX_NOT_FOUND',404);
         if(!readEnabled)throw error('YXX_FORBIDDEN',403);
         // Start the bounded entry clock before the independent Provider/member check.
         // This records a request-local timestamp only; queued work owns its later resources.
@@ -474,7 +474,9 @@ export function createYxxSelfServiceNativeHttp({
           location: `${ROOT}reports/${result.receipt.request_ref}` }); return true;
       }
       const requestPath = url.pathname === '/api/yixiaoxiu/requests';
+      // Only the dedicated pre-H5 verification host has a V1 creation port.
       if (requestPath && request.method === 'POST') {
+        if(host==='human-v1'||h5Handler)throw error('YXX_NOT_FOUND',404);
         if (url.search) throw error('YXX_INPUT_INVALID');
         assertOrigin(request, origin.origin); const input = await body(request, 16 * 1024); const context = await currentMember(request, { requireWrite: true });
         // V2 requires explicit negotiation; legacy shape validation stays in the command Port.

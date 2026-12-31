@@ -1,4 +1,4 @@
-/** ADR-0036. Closed page-entry read DTOs; legacy V1/V2 bodies are unchanged. */
+/** ADR-0036. Current aggregate page reads, including cursor and thumbnail metadata. */
 import type {YxxSelfServiceBootstrap,YxxReportItem,YxxReportPage,YxxRequestDetail,YxxTimeline} from './yxx_self_service_contracts.js';
 import type {H5BootstrapExtension,H5RequestExtension,H5Media,H5DepartmentPage,H5ReportFilters} from './yxx_h5_v2_contracts.js';
 

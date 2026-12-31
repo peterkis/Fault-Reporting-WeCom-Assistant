@@ -65,7 +65,7 @@ H5 401 可在无草稿／UNKNOWN 栅栏时单次自动 `snsapi_base` 认证；�
 | `/static/workbench/lifecycle.js`、`lifecycle.css`、`incidents.js` | W | 已退役404，不再打包或提供 |
 | `/wecom/yixiaoxiu/reports`、`/reports/new`、`/reports/{requestRef}`（均完整前缀/wecom/yixiaoxiu） | M | 成员自助页面，无query；ref32位opaque；缺Cookie可经有界OAuth首页返回 |
 | `/wecom/yixiaoxiu/self-service.js`、`self-service.css` | M | 自助资源，无query |
-| `/reporter/`、`/reporter/open`、`/reporter/reporter.js`、`reporter.css` | Reporter | 旧/成员Reporter资源，无query；shell可打开不代表数据授权 |
+| `/reporter/`、`/reporter/open`、`/reporter/reporter.js`、`reporter.css` | 独立验证宿主 | 正式服务拒绝旧入口 |
 | `/`、`/static/pilot-workbench.css`、`/static/pilot-workbench.js` | P | 历史Pilot页面/内嵌资源 |
 
 源码：[conversation static](../../../app/server/src/p2-006-workbench-static.mts)、[WEB01 static](../../../app/server/src/web01-workbench-static.mts)、[P2-016 runtime](../../../app/server/src/p2-016-runtime.mts)、[Incident assembly](../../../app/server/src/p2-012-workbench-assembly.mts)。原型/preview不是当前业务REST的新宿主，见 [差异](../design-and-gaps.md)。

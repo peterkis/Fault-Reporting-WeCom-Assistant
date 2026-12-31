@@ -1,15 +1,15 @@
 import type {QueryClient} from '@tanstack/react-query';
-import {ApiError,AuthFailureEvent,advanceAuthGeneration,authLost,captureAuthGeneration,entryUnavailable,registerSessionRecheck} from './api/client';
-import {BUSINESS_CACHE_TIME,BUSINESS_STALE_TIME,cancelDetachedRefreshes,cancelEntryQueries,fetchEntry,hasEntryData,legacyEntry,registerEntryConsumer,registerRequestRefresh,seedEntry} from './api/query';
+import {ApiError,AuthFailureEvent,advanceAuthGeneration,authLost,captureAuthGeneration,registerSessionRecheck} from './api/client';
+import {BUSINESS_CACHE_TIME,BUSINESS_STALE_TIME,cancelDetachedRefreshes,cancelEntryQueries,fetchEntry,hasEntryData,registerEntryConsumer,registerRequestRefresh,seedEntry} from './api/query';
 import type {Bootstrap,H5EntryResponse,H5EntryInput} from './api/types';
 import {initialRoute,loadPage,type PageRoute} from './routing';
 import {hasProtectedInput} from './lib/reload';
 
-export interface PageSnapshot {route:PageRoute;displayRoute:PageRoute|null;session:Bootstrap|null;membershipRevision:string;checking:boolean;ready:boolean;denied:boolean;expired:boolean;recoveryBlocked:boolean;legacy:boolean;error:unknown}
+export interface PageSnapshot {route:PageRoute;displayRoute:PageRoute|null;session:Bootstrap|null;membershipRevision:string;checking:boolean;ready:boolean;denied:boolean;expired:boolean;recoveryBlocked:boolean;error:unknown}
 interface EntryStamp {scope:string;revision:string;generation:number;at:number}
 /** Each document owns this controller. Unverified entry data never reaches Query cache. */
 export class PageRuntime {
- private snapshot:PageSnapshot={route:initialRoute(),displayRoute:null,session:null,membershipRevision:'',checking:true,ready:false,denied:false,expired:false,recoveryBlocked:false,legacy:false,error:null};
+ private snapshot:PageSnapshot={route:initialRoute(),displayRoute:null,session:null,membershipRevision:'',checking:true,ready:false,denied:false,expired:false,recoveryBlocked:false,error:null};
  private listeners=new Set<()=>void>();
  private controller:AbortController|null=null;
  private task:Promise<void>|null=null;
@@ -63,11 +63,6 @@ export class PageRuntime {
   const session=await this.acceptEntry(entry,input,current);if(!session||!current())throw new DOMException('Aborted','AbortError');this.update({session,membershipRevision:entry.membership_revision,ready:wasReady,expired:false,recoveryBlocked:false,error:null});
   if(generation!==captureAuthGeneration())void this.navigate(this.snapshot.route,true,true).catch(()=>undefined);
  };
- private async acceptLegacy(bootstrap:Bootstrap,current:()=>boolean):Promise<void>{
-  if(!current())return;
-  this.stamps.clear();
-  if(this.snapshot.session&&this.snapshot.session.recovery_scope!==bootstrap.recovery_scope){const cancelling=this.client.cancelQueries();advanceAuthGeneration();this.update({session:bootstrap,displayRoute:null,membershipRevision:'legacy',ready:false});authLost.dispatchEvent(new Event('scope-change'));await cancelling;if(current())this.client.clear();}
- }
  private onBlur=()=>{this.windowBlurred=true;};
  private scheduleRefresh=(event:Event)=>{
   if(document.visibilityState!=='visible'||this.snapshot.denied)return;
@@ -100,16 +95,17 @@ export class PageRuntime {
   // The network and route chunk start before either is awaited.
   const page=loadPage(route.input.view);
   const data=(async()=>{
-   if(this.snapshot.legacy){const session=await legacyEntry(this.client,route.input,controller.signal,undefined,bootstrap=>this.acceptLegacy(bootstrap,current));return{session,revision:'legacy',legacy:true,at:Date.now(),generation:captureAuthGeneration()};}
-   try{
-    const entry=await fetchEntry(route.input,controller.signal);if(!current())return null;
-    const session=await this.acceptEntry(entry,route.input,current);return session?{session,revision:entry.membership_revision,legacy:false,at:Date.now(),generation:captureAuthGeneration()}:null;
-   }catch(error){if(!entryUnavailable(error))throw error;const session=await legacyEntry(this.client,route.input,controller.signal,undefined,bootstrap=>this.acceptLegacy(bootstrap,current));return{session,revision:'legacy',legacy:true,at:Date.now(),generation:captureAuthGeneration()};}
+   const entry=await fetchEntry(route.input,controller.signal);
+   if(!current())return null;
+   const session=await this.acceptEntry(entry,route.input,current);
+   return session?{session,revision:entry.membership_revision,at:Date.now(),generation:captureAuthGeneration()}:null;
   })();
   const work=Promise.all([page,data]).then(([,value])=>{
    if(!current()||!value||value.generation!==captureAuthGeneration())throw new DOMException('Aborted','AbortError');this.verificationPending=false;
-   if(!value.legacy){this.stamps.delete(route.key);this.stamps.set(route.key,{scope:value.session.recovery_scope,revision:value.revision,generation:value.generation,at:value.at});if(this.stamps.size>8){const oldest=this.stamps.keys().next().value;if(oldest!==undefined)this.stamps.delete(oldest);}}
-   this.update({session:value.session,displayRoute:route,membershipRevision:value.revision,legacy:value.legacy,checking:false,ready:true,expired:false,recoveryBlocked:false,error:null});
+   this.stamps.delete(route.key);
+   this.stamps.set(route.key,{scope:value.session.recovery_scope,revision:value.revision,generation:value.generation,at:value.at});
+   if(this.stamps.size>8){const oldest=this.stamps.keys().next().value;if(oldest!==undefined)this.stamps.delete(oldest);}
+   this.update({session:value.session,displayRoute:route,membershipRevision:value.revision,checking:false,ready:true,expired:false,recoveryBlocked:false,error:null});
   }).catch(error=>{if(current())this.update({checking:false,error});throw error;}).finally(()=>{if(this.taskKey===route.key&&sequence===this.sequence){this.task=null;this.taskKey=null;}});
   this.taskKey=route.key;this.task=work;return work;
  }

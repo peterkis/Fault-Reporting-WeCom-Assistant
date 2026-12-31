@@ -518,18 +518,20 @@ test('H5 lazy action transport accepts only the original UUID receipt and preser
  body={...actionProbeReceipt,client_command_id:'22222222-2222-4222-8222-222222222222'};await assert.rejects(client.api.submit(actionProbeInput,'synthetic-csrf'),{status:502,code:'INVALID_RECEIPT'});assert.equal(calls.length,2);
 });
 
-test('H5 304 reuses only the current member generation and the same request body',async()=>{
- const client=await import(await moduleUrl('api/client.ts')),originalFetch=globalThis.fetch,ref='r'.repeat(32),headers:Headers[]=[];
+test('H5 detail has one aggregate shape, missing cursors and omitted thumbnail fields fail closed',async()=>{
+ const {readDecoders}=await import(await moduleUrl('api/read-decode.ts'));
+ const ref='r'.repeat(32);
  const body={request_ref:ref,intake_no:'SYNTHETIC',source_kind:'WEB_REQUEST',input_revision:'1',processed_revision:'1',display_status:'TICKET_CREATED',needs_action:null,safe_description:'Synthetic',supplements:[],safe_location:null,created_at:'2026-10-20 12:00:00',created_epoch_ms:'1792468800000',updated_at:'2026-10-20 12:00:00',updated_epoch_ms:'1792468800000',ticket:{ticket_no:'SYNTHETIC-1',status:'IN_PROGRESS'},safe_clarification:null,can_supplement:true,h5:{ticket_version:1,media:[],handler:null,public_progress:null,urge:{active:false,count:0,last_urged_at:null,last_urged_epoch_ms:null,next_allowed_at:null,next_allowed_epoch_ms:null,can_urge:true},evaluation:{can_evaluate:false,completed_round_ref:null,completed_round_no:null,ticket_version:1,rating:null,comment:null,evaluated_at:null,evaluated_epoch_ms:null},intent:'FAULT'}};
- let status=200;
- Object.defineProperty(globalThis,'fetch',{configurable:true,value:async(_url:string,options:RequestInit)=>{headers.push(new Headers(options.headers));return status===304?new Response(null,{status:304}):Response.json(body,{headers:{etag:'"synthetic-v1"'}});}});
- try{
-  const current=await client.api.detail(ref);status=304;
-  assert.equal(await client.api.detail(ref,undefined,current),current);assert.equal(headers.at(-1)?.get('if-none-match'),'"synthetic-v1"');
-  client.advanceAuthGeneration();
-  await assert.rejects(()=>client.api.detail(ref,undefined,current),{code:'INVALID_NOT_MODIFIED'});assert.equal(headers.at(-1)?.get('if-none-match'),null);
-  await assert.rejects(()=>client.api.detail(ref),{code:'INVALID_NOT_MODIFIED'});
- }finally{globalThis.fetch=originalFetch;}
+ const voice={media_ref:ref,kind:'VOICE',mime_type:'audio/mpeg',byte_size:200,duration_ms:1000,url:'/media',playback_status:'READY',playback_mime_type:'audio/mpeg'};
+ const detail={...body,supplements_cursor:null,h5:{...body.h5,media:[{...voice,thumbnail:null}]}};
+ assert.equal(readDecoders.detail(detail),detail);
+ const timed=(kind:string,duration_ms:number)=>({...detail,h5:{...detail.h5,media:[{...voice,kind,duration_ms,thumbnail:null,mime_type:kind==='VIDEO'?'video/mp4':voice.mime_type}]}});
+ for(const [kind,limit] of [['VOICE',60_000],['VIDEO',15_000]] as const){
+  assert.doesNotThrow(()=>readDecoders.detail(timed(kind,limit)));
+  assert.throws(()=>readDecoders.detail(timed(kind,limit+1)));
+ }
+ assert.throws(()=>readDecoders.detail({...detail,supplements_cursor:undefined}));
+ assert.throws(()=>readDecoders.detail({...detail,h5:{...detail.h5,media:[voice]}}));
 });
 
 test('H5 manual chunk recovery rechecks newly created drafts and UNKNOWN fences at the click',async()=>{

@@ -46,7 +46,7 @@ export function resolveYxxServiceCatalog(selected:ServiceCatalog|null|undefined,
 
 export function createYxxSelfServiceExtension({ pool, supplementNotifications=null, oauth, publicOrigin, reporterMemberEntry,
   identityMapping, reporterHmacSecret, manualAccess=null,applicationMemberVerifier=null,h5EntryMemberVerifier=null, profile = 'MEMBER_SELF_SERVICE', featureFlags = {},
-  ruleEngine, realtimeProjector, pollMilliseconds = 5000, quota = Object.assign(async () => true, {localOnly:true as const}), serviceCatalog, reporterFeedbackEnabled=false,reporterFeedbackDraftRecoveryEnabled=false,h5=null,h5Runtime=null,h5Presentation=null }:YxxSelfServiceExtensionOptions & {reporterFeedbackEnabled?:boolean}={} as YxxSelfServiceExtensionOptions) {
+  ruleEngine, realtimeProjector, pollMilliseconds = 5000, quota = Object.assign(async () => true, {localOnly:true as const}), serviceCatalog, reporterFeedbackEnabled=false,reporterFeedbackDraftRecoveryEnabled=false,h5=null,h5Runtime=null,h5Presentation=null }:YxxSelfServiceExtensionOptions & {reporterFeedbackEnabled?:boolean}={} as YxxSelfServiceExtensionOptions,host:'human-v1'|'custom'='custom') {
   if(typeof reporterFeedbackEnabled!=='boolean'||typeof reporterFeedbackDraftRecoveryEnabled!=='boolean'||reporterFeedbackDraftRecoveryEnabled&&!reporterFeedbackEnabled)failYxx('CONFIG_INVALID');
   const config = validateYxxEntryConfig(reporterMemberEntry);
   if (!['MEMBER_SELF_SERVICE', 'FULL_SERVICE_LOOP'].includes(profile)
@@ -97,7 +97,7 @@ export function createYxxSelfServiceExtension({ pool, supplementNotifications=nu
   const manualFeedback=h5Extension.enabled&&manualAccess?createManualReporterFeedback({pool,access:manualAccess,authorization,command,quota,
     secret:reporterHmacSecret,canWrite:reporterFeedbackEnabled,recoveryEnabled:reporterFeedbackDraftRecoveryEnabled}):null;
   const h5Http=createYxxH5Http({manualSupplement,manualFeedback,enabled:h5Extension.enabled,publicOrigin,command,query,authorization,media:h5Extension.media,wecom:h5Extension.wecom,sdk:h5Extension.sdk});
-  const native = createYxxSelfServiceNativeHttp({ publicOrigin, oauth:oauth as EnabledWeComOAuth,
+  const native = createYxxSelfServiceNativeHttp({ host,publicOrigin, oauth:oauth as EnabledWeComOAuth,
     oauthHttp: createWeComOAuthHttp({ oauth, publicOrigin }), profile, featureFlags,
     command, reporterFeedbackEnabled,reporterFeedbackDraftRecoveryEnabled, supplement: createYxxSelfServiceSupplement({ command }), query,
     authenticateMember: ({ request }:{request:IncomingMessage}) => authenticate(request), recoveryBindingSecret: reporterHmacSecret, serviceCatalog:catalog,

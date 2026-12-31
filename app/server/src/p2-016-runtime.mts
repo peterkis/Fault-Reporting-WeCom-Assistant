@@ -133,7 +133,7 @@ export function createP2016Runtime(options?:P2016RuntimeOptions){
 // The formal APP has a single capability policy. Neither its settings nor a
 // peer's environment can opt it into a dormant port or a Sender/Gateway.
 export function createHumanWorkbenchRuntime(options:P2016RuntimeOptions & {flags:{TICKET_LIFECYCLE_WORKBENCH_ENABLED:true}}):P2016EnabledRuntime{
-  return assembleRuntime({...options,gatewayEnabled:false,senderEnabled:false,
+  return assembleRuntime({...options,gatewayEnabled:false,senderEnabled:false,reporterPolicy:'MEMBER_REQUIRED',
     externalSendEnabled:options.externalSendEnabled===true,
     yxxSelfService:options.identityMapping?humanMemberService:null},workbenchReleaseSchemaChecks,'human-v1');
 }
@@ -384,9 +384,9 @@ function assembleRuntime(options:P2016RuntimeOptions={} as P2016RuntimeOptions,c
         botReporterFeedbackEnabled,botReporterFeedbackDraftRecoveryEnabled,feedbackProfile:'FULL_SERVICE_LOOP',feedbackFeatureFlags:yxxSelfService?.featureFlags??{}});
       if(yxxSelfService!==null)selfService=(createYxxSelfServiceExtension as typeof createYxxSelfServiceExtension)({pool,supplementNotifications,oauth:webOAuth,publicOrigin:reporterOrigin,
         reporterHmacSecret,reporterMemberEntry:memberConfig,identityMapping,manualAccess,applicationMemberVerifier,h5EntryMemberVerifier,h5Runtime:h5,profile:'FULL_SERVICE_LOOP',reporterFeedbackEnabled:yxxSelfService.reporterFeedbackEnabled??false,reporterFeedbackDraftRecoveryEnabled:yxxSelfService.reporterFeedbackDraftRecoveryEnabled??false,featureFlags:yxxSelfService.featureFlags??{},quota:yxxSelfService.quota,
-        serviceCatalog:resolveYxxServiceCatalog(serviceCatalog,ruleEngine,Boolean(orchestrationWorker))});
-      const reporterHttp=createP2016ReporterHttp({access,timeline:createP2016ReporterTimeline({pool,access,enabled:featureFlags.REPORTER_TIMELINE_ENABLED,incidentAdapter:incidentExtension?.reporterAdapter??null}),
-        enabled:featureFlags.REPORTER_TIMELINE_ENABLED,publicOrigin:reporterOrigin,allowLocalHttp,accessPolicy:policy,memberHandler:memberExtension?.handler as ReporterHttpHandler | null});
+        serviceCatalog:resolveYxxServiceCatalog(serviceCatalog,ruleEngine,Boolean(orchestrationWorker))},host);
+      const reporterHttp=memberExtension?.handler??createP2016ReporterHttp({access,timeline:createP2016ReporterTimeline({pool,access,enabled:featureFlags.REPORTER_TIMELINE_ENABLED,incidentAdapter:incidentExtension?.reporterAdapter??null}),
+        enabled:featureFlags.REPORTER_TIMELINE_ENABLED,publicOrigin:reporterOrigin,allowLocalHttp,accessPolicy:policy});
       return {
         readiness:async base=>{
           const probeReady=async(check:()=>boolean|Promise<boolean>):Promise<boolean>=>{

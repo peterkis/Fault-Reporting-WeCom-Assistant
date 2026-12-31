@@ -4,9 +4,7 @@
 
 2026-10-11 WBINT-T21的[Bot本人反馈合同](bot-feedback-design.md)原七项本地隔离实现/验证已完成父独立验收、集成及[#76收口](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/issues/76#issuecomment-6106118749)。显式Bot能力在成员写profile增加同事务feedback_context、独立Bootstrap/Recovery/POST/用途Receipt和[新 H5 成员反馈模块](../../../app/h5/src/reporter/feedback.ts)；当前Bot本人READ与原UUID核对不要求Web MY_REPORTS权限。默认Bot/write/raw关闭，Web requestRef不能替代原Bot publicRef。本页只读Reporter职责保持；各真实被测对象、原RED/FAIL及资源结果见[T21记录](../../../plans/admin-workbench-integration/execution/t21.md)，没有发布或现场授权。
 
-调用方：[新 H5 Reporter](../../../app/h5/src/reporter/ReporterPage.tsx)及[进度控制器](../../../app/h5/src/reporter/controller.ts)。2026-10-23 按 [ADR-0043](../../../adr/0043_h5_notification_entry_and_legacy_ui_retirement.md)退役旧页面；原卡片地址和以下 API 权限保持。有两种互斥访问策略：`MEMBER_REQUIRED`（M/O/W按装配挂载）与显式 `LEGACY_BOUND_GRANT`（W）。W装配还依赖默认false的 `REPORTER_TIMELINE_ENABLED`；独立只读profile通过配置/显式装配启用handler，不直接消费此持久Flag，成员入口/OAuth条件仍适用。实现：[成员handler](../../../app/server/src/p2-g2-yixiaoxiu-http.mts)、[旧handler](../../../app/server/src/p2-016-reporter-http.mts)、[timeline](../../../app/server/src/p2-016-reporter-timeline.mts)、[访问服务](../../../app/server/src/p2-016-reporter-access.mts)。
-
-页面加载同源 `/wecom/yixiaoxiu/assets/` 的已验证 H5 manifest 制品，不启动 Web 自助 Runtime。原反向代理若只开放 `/reporter/*`，部署本候选前须把该静态前缀加入 Reporter 转发范围；不开放内部工作台或其他 API。此处仅记录部署条件，本轮没有修改代理或部署。
+正式服务按 [ADR-0082](../../../adr/0082_prelaunch_current_contracts.md) 只接入 [成员卡片](../../../app/h5/src/reporter/ReporterPage.tsx) 和当前企业微信 OAuth。仅凭公开引用不可查看。旧页面、旧 bootstrap、准备和继续路由在正式服务中均不可用。下表的绑定访问列只描述隔离验证宿主。
 
 ## 读取与退出
 
@@ -36,13 +34,15 @@ If-None-Match: "<previous-etag>"
 
 ETag 命中304无正文；不能当空Ticket重置页面。权限、绑定、有效期每次核验，旧卡片的可定位信息不能成为跳过成员认证的理由。未找到/越权/失效应停止视图轮询；公开码主要为 `YXX_ENTRY_*` 或 `P2_016_REPORTER_*`，见各模式handler。
 
-## 旧卡片转成员认证
+## 独立只读验证宿主的旧卡片测试
 
-`POST /api/reporter/member-entry/prepare`：成员策略专用；JSON `{grant}`，≤2KiB；同源Origin、非cross-site。可在成员尚未认证时建立浏览器绑定，返回200 `{entry_path:'/wecom/yixiaoxiu/continue/{entryRef}'}`。entryRef是64hex，一次性、5分钟TTL，最多1024全局/每浏览器8条；失败为INPUT_INVALID、BUSY或UNAVAILABLE等 `YXX_ENTRY_*`。
+`POST /api/reporter/member-entry/prepare`，仅用于独立验证；JSON `{grant}`，≤2KiB；同源Origin、非cross-site。可在成员尚未认证时建立浏览器绑定，返回200 `{entry_path:'/wecom/yixiaoxiu/continue/{entryRef}'}`。entryRef是64hex，一次性、5分钟TTL，最多1024全局/每浏览器8条；失败为INPUT_INVALID、BUSY或UNAVAILABLE等 `YXX_ENTRY_*`。
 
 `GET /wecom/yixiaoxiu/continue/{entryRef}`：无query；必要时302 OAuth，认证后核对卡片/成员归属并303到 `/wecom/yixiaoxiu/tickets/{publicRef}`。失效404 HTML。继续入口是HTML/重定向，不能按JSON解析。
 
-`GET /wecom/yixiaoxiu/tickets/{publicRef}`：成员页，无query；未认证进入OAuth，认证后200 Reporter HTML。页面认证之后，数据查询仍单独核验该ref归属。
+## 当前卡片
+
+`GET /wecom/yixiaoxiu/tickets/{publicRef}` 为成员页，无query；未认证进入OAuth，认证后200 Reporter HTML。页面认证之后，数据查询仍单独核验该ref归属。
 
 完整定义：[member types](../../../contracts/yixiaoxiu_contracts.d.ts)、[prepare schema](../../../contracts/yixiaoxiu_legacy_prepare.schema.json)、[prepared schema](../../../contracts/yixiaoxiu_legacy_prepared.schema.json)、[reporter view](../../../contracts/p2_016_reporter_ticket_view.schema.json)、[timeline](../../../contracts/p2_016_reporter_timeline.schema.json)。Grant/session schema是内部持久化信息，不是公开响应。
 

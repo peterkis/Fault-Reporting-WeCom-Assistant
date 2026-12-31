@@ -142,8 +142,18 @@ test('H5 real HTTP negotiates V2 lists/details/bootstrap while preserving native
  const v1=await json(await f.fetch('/api/yixiaoxiu/bootstrap',{headers:{accept:'application/json'}}));assert.equal(Object.hasOwn(v1,'h5'),false);const v2=await json(await f.fetch('/api/yixiaoxiu/bootstrap',{headers:{accept:H5_ACCEPT}}));assert.equal(record(v2.h5).can_upload,true);
 }));
 
-test('H5 real HTTP accepts V2 once and retains V1 input with status and original UUID replay',{timeout:15000},async()=>fixture(async f=>{
- for(const input of [v1Input(),v2Input()]){const headers={...f.headers(input.client_command_id),accept:input.schema_version===1?'application/json':H5_ACCEPT};const first=await f.fetch('/api/yixiaoxiu/requests',{method:'POST',headers,body:JSON.stringify(input)});assert.equal(first.status,202);const body=await json(first);assert.equal(record(body.receipt).client_command_id,input.client_command_id);assert.equal(body.location,'/wecom/yixiaoxiu/reports/'+REF);const replay=await f.fetch('/api/yixiaoxiu/requests',{method:'POST',headers,body:JSON.stringify(input)});assert.equal(replay.status,200);assert.equal((await json(replay)).replayed,true);}assert.equal(f.control.accepts,2);assert.equal(f.control.lastScope,'a'.repeat(64));
+test('H5 real HTTP rejects V1 under either Accept and accepts only V2 with original UUID replay',{timeout:15000},async()=>fixture(async f=>{
+ const retired=v1Input();
+ for(const accept of ['application/json',H5_ACCEPT]){
+  const res=await f.fetch('/api/yixiaoxiu/requests',{method:'POST',headers:{...f.headers(retired.client_command_id),accept},body:JSON.stringify(retired)});
+  assert.equal(res.status,400);
+ }
+ assert.equal(f.control.accepts,0);
+ const input=v2Input(),headers={...f.headers(input.client_command_id),accept:H5_ACCEPT};
+ const submit=()=>f.fetch('/api/yixiaoxiu/requests',{method:'POST',headers,body:JSON.stringify(input)});
+ const first=await submit();assert.equal(first.status,202);
+ const body=await json(first);assert.equal(record(body.receipt).client_command_id,input.client_command_id);assert.equal(body.location,'/wecom/yixiaoxiu/reports/'+REF);
+ const replay=await submit();assert.equal(replay.status,200);assert.equal((await json(replay)).replayed,true);assert.equal(f.control.accepts,1);assert.equal(f.control.lastScope,'a'.repeat(64));
 }));
 
 test('retired native pages fail closed without a new H5 renderer while V1 APIs remain available',{timeout:15000},async()=>fixture(async f=>{
@@ -258,7 +268,7 @@ test('H5 entry uses the protected bootstrap scope and strictly validates each pa
 },true));
 
 test('pre-upgrade hosts without an entry handler retain the typed old-client response',{timeout:15000},async()=>fixture(async f=>{
- const response=await f.fetch('/api/yixiaoxiu/h5/entry?view=home');assert.equal(response.status,404);assert.equal(record((await json(response)).error).code,'YXX_H5_ENTRY_DISABLED');
+ const response=await f.fetch('/api/yixiaoxiu/h5/entry?view=home');assert.equal(response.status,404);assert.equal(record((await json(response)).error).code,'YXX_NOT_FOUND');
  assert.equal((await f.fetch('/api/yixiaoxiu/h5/department-summary')).status,200,'the enabled H5 API now always supports summary reads');
 }));
 
@@ -288,7 +298,7 @@ test('disabled, malformed, cross-origin and non-GET entry requests cannot select
   assert.equal(f.control.nativeEntryAuthentications,0);assert.equal(f.control.nativeBaseAuthentications,0);
  },true);
  await fixture(async f=>{
-  const response=await f.fetch('/api/yixiaoxiu/h5/entry?view=home',{headers:forged});assert.equal(response.status,404);assert.equal(record((await json(response)).error).code,'YXX_H5_ENTRY_DISABLED');
+  const response=await f.fetch('/api/yixiaoxiu/h5/entry?view=home',{headers:forged});assert.equal(response.status,404);assert.equal(record((await json(response)).error).code,'YXX_NOT_FOUND');
   assert.equal(f.control.nativeEntryAuthentications,0);assert.equal(f.control.nativeBaseAuthentications,0);
  });
 });

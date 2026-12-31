@@ -100,14 +100,14 @@ async function resumeFixture(t,{shell=false,fallback=false,h5Session=true}={}){
     read:()=>fallback?send('/api/yixiaoxiu/bootstrap',cookie,{headers:{accept:'application/vnd.yixiaoxiu.v2+json'}}):send('/api/yixiaoxiu/h5/entry?view=home',cookie)};
 }
 
-test('H5 V2 bootstrap fallback slides the idle session after complete terminal validation',{timeout:5000},async t=>{
+test('H5 V2 bootstrap slides the idle session after complete terminal validation',{timeout:5000},async t=>{
   const f=await resumeFixture(t,{fallback:true});
-  const negotiation=await f.send('/api/yixiaoxiu/h5/entry?view=home');assert.equal(negotiation.status,404);assert.equal((await negotiation.json()).error.code,'YXX_H5_ENTRY_DISABLED');
+  const negotiation=await f.send('/api/yixiaoxiu/h5/entry?view=home');assert.equal(negotiation.status,404);assert.equal((await negotiation.json()).error.code,'YXX_NOT_FOUND');
   const initial=await f.read();assert.equal(initial.status,200);const first=await initial.json();assert.equal(first.h5.sdk.enabled,false);
   f.advance(7*60*60*1000);const renewed=await f.read();assert.equal(renewed.status,200);const middle=await renewed.json();
   f.advance(9*60*60*1000);const continued=await f.read(),body=await continued.json();
   t.diagnostic('H5_BOOTSTRAP_FALLBACK '+JSON.stringify({entry_status:404,at_seven_hours_status:renewed.status,renewal_cookie_count:renewed.headers.getSetCookie().length,at_nine_hours_status:continued.status,error_code:body.error?.code??null,...f.counts()}));
-  assert.equal(continued.status,200,'a successful seven-hour H5 fallback read must extend the eight-hour idle session');
+  assert.equal(continued.status,200,'a successful seven-hour H5 bootstrap read must extend the eight-hour idle session');
   assert.equal(middle.csrf_token,first.csrf_token);assert.equal(middle.recovery_scope,first.recovery_scope);
   assert.equal(renewed.headers.getSetCookie().find(value=>value.startsWith('__Host-wecom_session=')).split(';')[0],f.sessionCookie);
   assert.equal(renewed.headers.getSetCookie().find(value=>value.startsWith('__Host-wecom_oauth=')).split(';')[0],f.browserCookie);
@@ -115,7 +115,7 @@ test('H5 V2 bootstrap fallback slides the idle session after complete terminal v
   assert.deepEqual(f.counts(),{code_calls:1,current_member_calls:3});
 });
 
-test('H5 V2 bootstrap fallback never renews after failed or superseded terminal validation',{timeout:5000},async t=>{
+test('H5 V2 bootstrap never renews after failed or superseded terminal validation',{timeout:5000},async t=>{
   for(const scenario of ['forbidden','unavailable','logout','replacement','expiry'])await t.test(scenario,async t=>{
     const f=await resumeFixture(t,{fallback:true});let enter,release;
     const entered=new Promise(resolve=>{enter=resolve;}),gate=new Promise(resolve=>{release=resolve;});
