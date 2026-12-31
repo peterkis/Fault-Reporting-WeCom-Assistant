@@ -91,7 +91,7 @@ export function resources(root: string): string[] {
   const files = strings(manifest.files);
   for (const p of files) {
     relativePath(p);
-    if (!/^(contracts\/|config_examples\/|database\/migrations\/|web\/p2-(workbench|reporter)\/|tests\/fixtures\/|package(?:-lock)?\.json$|\.env\.example$)/u.test(p)
+    if (!/^(contracts\/|config_examples\/|database\/migrations\/|database\/formal\/(?:manifest\.json|V[0-9]{4}\.sql)$|web\/p2-(workbench|reporter)\/|tests\/fixtures\/|package(?:-lock)?\.json$|\.env\.example$)/u.test(p)
       || p.endsWith('.mts') || /(^|\/)(?:node_modules|\.git|\.env(?!\.example$))\b|\.(?:key|pem|pfx|p12)$/iu.test(p)) throw new Error('MIGRATION_RESOURCE_NOT_ALLOWED: ' + p);
     safeFile(root, p);
   }
@@ -218,6 +218,9 @@ export function mappings(root: string): { source: string; path: string; kind: Ou
     if (compiled) add(source, outputPath(source) + '.map', 'COMPILED');
   }
   for (const source of resources(root)) if (!outputs.has(source)) add(source, source, 'RESOURCE');
+  if(outputs.has('database/formal/manifest.json')){
+    add('database/formal/manifest.json','database/formal/B0001.sql','RESOURCE');
+  }
   const webOutput=path.join(root,'.build/emit/web/admin-workbench');
   if(existsSync(webOutput))for(const file of outputFiles(webOutput)){
     add('app/pc-admin/index.html','web/admin-workbench/'+file,'WEB');
@@ -228,7 +231,7 @@ export function mappings(root: string): { source: string; path: string; kind: Ou
   return [...outputs.values()].sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
 }
 export function inputs(root: string): FileDigest[] {
-  const files = workspaceFiles(root, p => isProductionSource(p) || /^(src|scripts|tests|contracts|database\/migrations|config_examples|tools\/ts-migration|web\/p2-(workbench|reporter)|app\/pc-admin)\//u.test(p)
+  const files = workspaceFiles(root, p => isProductionSource(p) || /^(src|scripts|tests|contracts|database\/(?:migrations|formal)|config_examples|tools\/ts-migration|web\/p2-(workbench|reporter)|app\/pc-admin)\//u.test(p)
     || p.startsWith('tools/visual-regression/') || isH5ProductionInput(p) || CONFIGS.includes(p as typeof CONFIGS[number]) || ['package.json','package-lock.json','.env.example','.gitattributes'].includes(p)
     || p.startsWith('plans/typescript-migration/') || p.startsWith('.github/workflows/') || p.startsWith('.github/actions/') || p === 'plans/testing-policy.json'
     || ['plans/yxx-current-readiness-scope.json', 'plans/yxx-current-readiness-acceptance.json', 'plans/yxx-current-readiness-scope.v2.json', 'plans/yxx-current-readiness-acceptance.v2.json', 'plans/yxx-current-readiness-scope.v3.json', 'plans/yxx-current-readiness-acceptance.v3.json', 'plans/yxx-current-readiness-scope.v4.json', 'plans/yxx-current-readiness-acceptance.v4.json', 'plans/yxx-ss-009-acceptance.json', '.github/review/pr21-evidence-exceptions.json',
@@ -331,4 +334,35 @@ export function outputFiles(root: string): string[] {
     if (stat.isDirectory()) walk(f); else if (stat.isFile()) found.push(slash(path.relative(physicalRoot, f))); else throw new Error('MIGRATION_SPECIAL_OUTPUT');
   }};
   walk(physicalRoot); return found.sort();
+}
+
+// The frozen migration directory retains exactly its old files. Only the
+// ordered and verified B0001 release is staged, never the extraction inputs.
+export function resourceBytes(root:string,source:string,output:string):Buffer{
+  const raw=readFileSync(safeFile(root,source));
+  if(output!=='database/formal/B0001.sql')return raw;
+  const manifest=record(JSON.parse(raw.toString('utf8')) as unknown);
+  if(manifest.format!==1||manifest.postgres!==18||manifest.baseline!=='B0001'
+     ||!Array.isArray(manifest.parts)||!Array.isArray(manifest.versions))throw Error('DATABASE_RELEASE_MANIFEST');
+  const names=new Set<string>(),chunks:Buffer[]=[];
+  for(const entry of manifest.parts){
+    const {name,sha256}=record(entry);
+    if(typeof name!=='string'||!/^\d{2}-[a-z-]+\.sql$/u.test(name)||names.has(name))throw Error('DATABASE_PART_NAME');
+    names.add(name);
+    const part=readFileSync(safeFile(root,'database/formal/B0001/'+name));
+    if(hash(part)!==sha256)throw Error('DATABASE_PART_DRIFT');
+    if(chunks.length)chunks.push(Buffer.from('\n'));
+    chunks.push(part);
+  }
+  const dir=path.join(root,'database/formal/B0001');
+  if(lstatSync(dir).isSymbolicLink()||readdirSync(dir).some(file=>!names.has(file)))throw Error('DATABASE_UNDECLARED_PART');
+  const bundle=Buffer.concat(chunks);
+  for(const [i,value] of manifest.versions.entries()){
+    const {version,sha256}=record(value),expected=i?'V'+String(i+1).padStart(4,'0'):'B0001';
+    if(version!==expected)throw Error('DATABASE_VERSION_ORDER');
+    const bytes=i?readFileSync(safeFile(root,'database/formal/'+expected+'.sql')):bundle;
+    if(hash(bytes)!==sha256||i&&!resources(root).includes('database/formal/'+expected+'.sql'))throw Error('DATABASE_RELEASE_DRIFT');
+  }
+  if(!bundle.length||!manifest.versions.length)throw Error('DATABASE_RELEASE_EMPTY');
+  return bundle;
 }

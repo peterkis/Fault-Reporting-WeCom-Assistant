@@ -1,6 +1,7 @@
 {
   "schema_version": 1,
   "files": [
+    "database/formal/manifest.json",
     "contracts/web01_workbench_card.schema.json",
     "contracts/web01_workbench_board.schema.json",
     "contracts/web01_workbench_detail.schema.json",

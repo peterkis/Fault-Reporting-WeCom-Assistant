@@ -21,3 +21,4 @@
 /app/pc-admin/src/assets/yixiaoxiu-*.svg text eol=lf
 # Card 42D Windows target-machine originals are raw bytes, including CRLF logs hashed in index.json.
 /docs/db/evidence/v232-card42/42d-windows-*/** -text -whitespace
+/database/formal/** text eol=lf
