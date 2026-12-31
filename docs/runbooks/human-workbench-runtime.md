@@ -24,7 +24,7 @@
 
 首期 MVP 只面向信息科操作人员。2026-10-19 按用户决定，本入口的 `workbenchDraftRecoveryEnabled`、`botReporterFeedbackDraftRecoveryEnabled` 与 `yxxSelfService.reporterFeedbackDraftRecoveryEnabled` 均显式为 `false`。默认不提供跨刷新、离开页面后的草稿恢复。重复提交保护、授权校验、版本校验与提交结果核对继续生效。已有加密草稿、历史证据及其他测试配置保持，不执行批量清理；原未确认操作仍按既有保护只核对一次原操作。
 
-仅为[新报修](../api/workbench/manual-reports.md)开启本机加密草稿及原操作只读核对时，在 `human-v1` JSON 中设置 `workbenchManualReportDraftRecoveryEnabled` 为布尔值 `true`。缺省关闭，仅 APP 接收，内部备注、转派、复核和外部渠道不变。先用 `--check` 确认 `manual_report_draft_recovery_enabled` 计划值。经批准重启后，核实员工 bootstrap 的同名字段与代录 capabilities 的 `draft_recovery_enabled`。以合成单验证刷新恢复和原 UUID 只读 GET 核对，确认未重复受理。回退时设为 `false` 并重启刷新，旧版本须先移除此配置项。回退后仍可手填与直接离开，不再写入新本机草稿或开放该 GET，不删除受理与回执。
+仅为[新报修](../api/workbench/manual-reports.md)开启本机加密草稿及原操作只读核对时，在 `human-v1` JSON 中设置 `terminalStorage.manualReportDrafts` 为布尔值 `true`。缺省关闭，仅 APP 接收，内部备注、转派、复核和外部渠道不变。先用 `--check` 确认 `manual_report_draft_recovery_enabled` 计划值。经批准重启后，核实员工 bootstrap 的同名字段与代录 capabilities 的 `draft_recovery_enabled`。以合成单验证刷新恢复和原 UUID 只读 GET 核对，确认未重复受理。回退时设为 `false` 并重启刷新，旧版本须先移除此配置项。回退后仍可手填与直接离开，不再写入新本机草稿或开放该 GET，不删除受理与回执。
 
 工单详情使用工单号、人员名称和中文业务状态。数据库标识、内部事件名、规则代码与版本信息不作为操作说明。文案采用短句、一句一事、同一动作使用同一名称的原则，参考 [ASD-STE100](https://www.asd-ste100.org/assets/files/ASD-STE100_ISSUE9.pdf)。这是中文界面的表达约定，不声明英文受控词典认证。接口、授权和审计原件继续保留原始标识与版本。
 
@@ -447,7 +447,7 @@ H5 V2 的本地验证单独绑定本次源码／制品和原始输出，不把�
 | --- | --- | --- |
 | 能手填，却查不到报修人 | [报修人通讯录](../api/workbench/reporter-directory.md)和[工作台统一范围](../api/workbench/reporter-suggestions.md#工作台统一范围) | 确认当前会话、代录资格、站点范围及有效期，再查目录版本和拼音索引。版本 2 无须添加员工名单。旧站点还要检查是否仍在使用版本 1 |
 | 能搜索，却无法回填或核实受理 | [选人](../api/workbench/reporter-selection.md)和[代录受理](../api/workbench/manual-directory-admission.md) | 核对具体人员、科室关系、字段权限、成员映射与 088 登记。高亮候选不应触发取号 |
-| 能直接离开，却没有恢复入口 | [代录与恢复](../api/workbench/manual-reports.md) | 核对 APP 的 `workbenchManualReportDraftRecoveryEnabled`、当前会话能力和本机账号。离开页面与持久保存分别验收 |
+| 能直接离开，却没有恢复入口 | [代录与恢复](../api/workbench/manual-reports.md) | 核对 APP 的 `terminalStorage.manualReportDrafts`、当前会话能力和本机账号。离开页面与持久保存分别验收 |
 | 老工单能读取，但没有新增资料或本人操作 | [数据库阶段](../../plans/manual-report-directory/database.md)、[本人补充](../api/member/manual-supplements.md)和[本人反馈](../api/workbench/manual-member-feedback.md) | 兼容版可以在旧 18 列资料结构上工作。单独核对 081、083 及各后续扩展的前置、当次授权和操作资格。禁止以历史补空或真实试发代替检测 |
 
 按[本次交付复盘](../retrospectives/2026-12-30.md)区分合并、兼容部署与启用。部署时保留旧版运行文件、依赖和原服务定义。只退役容器时，回退须按旧定义重建容器并复核挂载和角色。已有新增写入时先评估结构兼容与数据影响。
@@ -485,7 +485,7 @@ H5 V2 的本地验证单独绑定本次源码／制品和原始输出，不把�
 
 1. 核对 088、091、应用模式和现有密钥。先统计原始企微标识覆盖、冲突、离职及停用人数，验证稳定人员键和企微应用标识属于同一来源。不得记录明文标识。保留数据库、媒体、配置、密钥与兼容制品并验证隔离恢复。只修复员工扫码无需安装 092。
 2. 在受控运行环境指定 `PILOT_DATABASE_URL` 和已独立核对的 `WORKBENCH_EXPECTED_DATABASE`。用 `node app/server/scripts/manual-reporter-identity-migrate.mjs --check` 核对。只有 PENDING 且已批准写库，才在维护窗口用同一入口加 `--apply`，再检查 NOOP_ALREADY_APPLIED。扩展独立登记，含受限候选、受理关联和结构校验。不要改旧台账。
-3. 保留 `VERIFIED_APP_OPENID`、原有 091 密钥、获权检索范围和有效的空成员身份授权文件。将 `workbenchReporterDirectory.directoryIdentityEnabled` 与其 `selection.admissionEnabled` 设为 true。重启兼容角色，检查 Worker 和 App 都接收目录身份选项，Gateway 不持有联系资料密钥。按批准范围发起首次同步或等待每日定时同步。确认普通目录没有号码和企微标识，冲突人员不能自动认领。用批准的试点人员核对可见与不可见、手动电话、本人读取和其他人拒绝。
+3. 保留 `VERIFIED_APP_OPENID`、原有 091 密钥、获权检索范围和有效的空成员身份授权文件。将 `workbenchReporterDirectory.identityMode` 设为 `VERIFIED_DIRECTORY`，明确授权 `selection.admissionEnabled` 和 `selection.contactSource=LOCAL_CACHE`。重启兼容角色，检查 Worker 和 App 都接收目录身份选项，Gateway 不持有联系资料密钥。按批准范围发起首次同步或等待每日定时同步。确认普通目录没有号码和企微标识，冲突人员不能自动认领。用批准的试点人员核对可见与不可见、手动电话、本人读取和其他人拒绝。
 4. 先保持动态通知关闭。取得发送范围批准后才建立[动态目录授权文件](../api/workbench/app-notifications.md#动态目录授权)，核对 App 与 Gateway 权限和用途。真实试发另行授权。检查接单、完工各节点只投递原本人，撤权后不再投递。
 5. 回退先撤下动态投递文件。需要保留关系时暂停目录同步，再关闭目录身份与核实受理，保留 092、原工单、授权和密钥。关闭核实受理期间普通代录、回填继续可用。恢复同步前评估清空候选对历史本人读权的影响。回退至只会转换工号的程序前先确认已开通员工兼容性。
 
@@ -515,3 +515,18 @@ H5 V2 的本地验证单独绑定本次源码／制品和原始输出，不把�
 按 [ADR-0078](../../adr/0078_h5_member_writes.md) 只使用 `YIXIAOXIU_H5_ENABLED`。删除历史环境中的 `YIXIAOXIU_H5_PERFORMANCE_ENABLED`、`YIXIAOXIU_H5_PROGRESS_ENABLED`、`YIXIAOXIU_H5_MANUAL_SUPPLEMENT_ENABLED` 和 `YIXIAOXIU_H5_MANUAL_FEEDBACK_ENABLED`。残留值无效，不能单独停写。升级前确认原有本人身份、成员业务读写范围和当前处理人权限。仅需限制新写时收回对应业务授权。停用 H5 则同时退出 H5 页面与新路由，不删除历史材料及回执。
 
 human-v1 首次启用前按[本人补充](../api/member/manual-supplements.md)和[本人反馈](../api/workbench/manual-member-feedback.md)分别检查 089、090，089 的前置项包括 081、088，需要校验结构，无需开放字段读取。APP 校验登记与约束，缺失或漂移会阻止就绪。只有取得具名授权才可单独执行迁移。回退优先暂停入口，使用具备同等工单鉴权、成品存储和历史记录读取能力的兼容制品，保留已使用过的回执和重开轮次。
+
+## 第四批 人员资料、核实与终端隐私
+
+[ADR-0079](../../adr/0079_directory_source_authority.md) 的配置升级需按原批准范围逐项映射，保留旧配置备份。旧 JSON 键会在启动前被拒绝。不能仅凭数据库、密钥或来源可访问就增加字段、人员或投递资格。
+
+| 退役 JSON 项 | 迁移与预检 |
+| --- | --- |
+| workbenchActorAvatarsEnabled | 删除。原已批准的头像根放在 workbenchActorAvatarRootRef，未获准保持 null。核对缓存结构，只有 Worker 接收上游凭据。 |
+| 目录 manualSyncEnabled | 删除。获准的报修人目录需 036、086。主动操作仍需当前管理员维护权限，等待后重新检查。缺 086 暂停该来源，不自动建表。 |
+| 目录 quarantineEmployeeConflicts | 删除。重复工号整组和关联关系从报修人发布结果中剔除，员工登录保留严格拒绝。 |
+| 目录 directoryIdentityEnabled | 删除。默认 identityMode 为 VERIFIED_BINDINGS。仅对已有核准的原生核实来源设 VERIFIED_DIRECTORY，需 VERIFIED_APP_OPENID、091、092、对应范围的本地资料和明确核实代录授权。 |
+| 目录 selection.phoneEnabled | 删除。无电话授权省略 contactSource。原获准的单人详情选 PROVIDER_DETAIL，原本地缓存选 LOCAL_CACHE，后者需 contactCacheKeyFile。可见字段、操作者、部门、快照、时效、身份与性别字典仍逐项核对。 |
+| workbenchManualReportDraftRecoveryEnabled | 删除。仅已有本机加密草稿授权可在 terminalStorage 对象中设置 manualReportDrafts 为 true。默认 false，普通草稿不开放。 |
+
+资料源撤销时停用对应来源，撤销字段授权，检查未执行的队列、缓存访问与失效处理。退版保留目录、工单、身份原证明、同步审计和历史联系人，禁止把新配置直接交给不兼容的旧版。

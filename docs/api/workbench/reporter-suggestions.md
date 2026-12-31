@@ -34,8 +34,8 @@ App 沿用 `searchGrantsFile` 路径。文件只指定目录来源、修订、�
 
 1. 默认关闭。先在隔离环境确认已具备 [036 目录](../../../database/migrations/036_p2_007_third_party_staff_directory.sql)，使用锁文件准备生产依赖。Worker 在构建检索键时加载本地 `pinyin-pro@3.29.5`，App 查询时只读 PostgreSQL。
 2. 用受控环境传入 `PILOT_DATABASE_URL` 和 `WORKBENCH_EXPECTED_DATABASE`。运行 `node .build/runtime/app/server/scripts/manual-reporter-search-migrate.mjs --check` 只读核对。首次返回 `PENDING`，获准后同一入口用 `--apply` 执行可选 [087 迁移](../../../app/server/scripts/manual-reporter-search-migrate.mts)。再次检查应为 `NOOP_ALREADY_APPLIED`。数据库名、源校验或结构不符时停止。此步骤不拉取或写入人员。
-3. 在原 `workbenchReporterDirectory` 中增加 `"pinyinEnabled": true` 并重启兼容进程。App 与 Worker 检查结构及回执。拼音与中文检索共用同一站点范围。Worker 对已存在的当前版本按原范围补建检索键，常规更新与人员发布同事务，失败保留上一版。版本和词典相同则不重算。Gateway 不获得该配置。
-4. 回退时移除该开关并重启 App 与 Worker，保留 036 原名检索和手填。下一次替换当前目录时清除该范围已过时的键。没有批准时不删除迁移、不改既有工单和授权。
+3. 在已获授权的目录配置中指定检索授权文件并重启兼容进程。App 与 Worker 检查结构及回执。拼音与中文检索共用同一站点范围。Worker 对已存在的当前版本按原范围补建检索键，常规更新与人员发布同事务，失败保留上一版。版本和词典相同则不重算。Gateway 不获得该配置。
+4. 回退时撤销检索授权或暂停来源，保留手填。下一次替换当前目录时清除该范围已过时的键。没有批准时不删除迁移、不改既有工单和授权。
 
 独立的 `reporter_search` 模式只有迁移回执、当前发布版本及可重建的姓名索引。读音表每人保存规范姓名、全拼、首字母、逐字音节及至多一项校对别名。前缀表用范围、起查键和目录人员键组成 B-tree 主键，覆盖单个汉字、两字母及混输开头，保留姓名字面包含匹配。姓名和检索键按个人资料保护，运维账号、日志及备份沿用目录限制。数据不包含手机号、工号或身份凭据。
 

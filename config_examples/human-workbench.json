@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "publicOrigin": "https://workbench.example.invalid",
-  "workbenchActorAvatarsEnabled": false,
+  "terminalStorage": { "manualReportDrafts": false },
   "workbenchActorAvatarRootRef": null,
   "workbenchReporterProfilesEnabled": false,
   "workbenchReporterPhones": null,

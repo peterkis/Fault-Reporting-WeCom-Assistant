@@ -17,6 +17,7 @@ test('MRD-04 first Worker publication reaches administrator settings without rev
  const directory=await mkdtemp(join(tmpdir(),'reporter-directory-'));let workerTraceFile:string|undefined;
  try{
   await withWorkbenchDatabase({purpose:'mrdinitial',run:async({pool,databaseUrl})=>{
+   await (await import('../app/server/scripts/manual-reporter-sync-migrate.mjs')).migrateReporterSync({databaseUrl,expectedDatabase:new URL(databaseUrl).pathname.slice(1),mode:'apply'});
    await (await import('../app/server/scripts/manual-reporter-search-migrate.mjs')).migrateReporterSearch({databaseUrl,expectedDatabase:new URL(databaseUrl).pathname.slice(1),mode:'apply'});
    workerTraceFile=join(tmpdir(),new URL(databaseUrl).pathname.slice(1)+'-worker-boundaries.jsonl');
    const access=createPilotAccessService({pool});
@@ -27,7 +28,7 @@ test('MRD-04 first Worker publication reaches administrator settings without rev
    const searchGrantsFile=join(directory,'lookup.json');
    const bindingsFile=join(directory,'selected.json');
    f.settings.workbenchReporterDirectory={rootRef:'synthetic-approved',departmentIds:['a'],searchGrantsFile,
-     selection:{bindingsFile,phoneEnabled:true,sexDictionary:{male:'M',female:'F'}}};
+     selection:{bindingsFile,contactSource:'PROVIDER_DETAIL',sexDictionary:{male:'M',female:'F'}}};
    const {corpId,agentId,validationProfile}=f.settings.memberEntry;
    const scope=reporterScope(f.settings.workbenchReporterDirectory,corpId,agentId,validationProfile);
    const grants={schemaVersion:1,scope,revision:1,validUntilEpochMs:String(Date.now()+3_600_000),
@@ -136,8 +137,12 @@ test('MRD-04 first Worker publication reaches administrator settings without rev
     await browser.command('Network.setCookies',{cookies:[...admin.cookies].map(([name,value])=>({name,value,url:tls.origin,secure:true}))});
     await browser.command('Page.navigate',{url:tls.origin+'/workbench/app/'});
     await openWorkbenchSettings(browser);
-    await browser.waitFor("document.querySelector('[aria-label=报修人通讯录]')?.textContent.includes('2 个科室 · 1 人')");
-    assert.equal(await browser.evaluate("document.body.innerText.includes('上次同步成功于')&&!document.body.innerText.includes('合成报修人')"),true);
+    await clickWorkbenchControl(browser,'.settings-link[href="/workbench/app/settings/reporter-directory"]');
+    await browser.waitFor("document.querySelector('.directory-summary')?.innerText.includes('1 人')");
+    const counts=String(await browser.evaluate("document.querySelector('.directory-summary')?.innerText"));
+    assert.match(counts,/2 个/u);assert.match(counts,/上次同步成功/u);
+    assert.ok(counts.includes(String(summary.body.last_success_at)));
+    assert.equal(await browser.evaluate("document.body.innerText.includes('合成报修人')"),false);
     await pool.query("DELETE FROM directory.current_snapshot WHERE source_scope LIKE 'workbench-reporter:%'");
     assert.deepEqual((await admin.get(status)).body,{members:0,departments:0,last_success_at:null});
     assert.equal((await handler.post(suggestions,{q:'合'})).body.state,'NOT_READY');
@@ -170,8 +175,8 @@ test('MRD-06 an admin follows the accepted sync through settings, including a lo
    const port=await unusedPort(),f=workbenchTestSettings(directory,port);
    f.env.PILOT_DATABASE_URL=databaseUrl;
    const searchGrantsFile=join(directory,'grants.json'),bindingsFile=join(directory,'bindings.json');
-   f.settings.workbenchReporterDirectory={rootRef:'synthetic-approved',departmentIds:['a'],manualSyncEnabled:true,
-     searchGrantsFile,selection:{bindingsFile,phoneEnabled:false,sexDictionary:{male:'M',female:'F'}}};
+   f.settings.workbenchReporterDirectory={rootRef:'synthetic-approved',departmentIds:['a'],
+     searchGrantsFile,selection:{bindingsFile,sexDictionary:{male:'M',female:'F'}}};
    const {corpId,agentId,validationProfile}=f.settings.memberEntry;
    const scope=reporterScope(f.settings.workbenchReporterDirectory,corpId,agentId,validationProfile);
    await writeFile(searchGrantsFile,JSON.stringify({schemaVersion:1,scope,revision:1,validUntilEpochMs:f.bindings.validUntilEpochMs,
@@ -317,7 +322,7 @@ test('MRD-06 compiled admin HTTP accepts authenticated idempotent requests and s
    await access.upsertPrincipal({wecomUserId:'runtime-handler',displayName:'合成接线员',roles:['HANDLER'],resolverTeamIds:['PILOT_IT']});
    const port=await unusedPort(),f=workbenchTestSettings(directory,port);
    f.env.PILOT_DATABASE_URL=databaseUrl;f.env.THIRD_STAFF_INFO_SYNC_KEY='synthetic-directory-key';
-   f.settings.workbenchReporterDirectory={rootRef:'synthetic-approved',departmentIds:['a'],manualSyncEnabled:true};f.save();
+   f.settings.workbenchReporterDirectory={rootRef:'synthetic-approved',departmentIds:['a']};f.save();
    const controller=await workbenchMain(['--start'],{env:f.env,roleScriptUrl:new URL('./helpers/human-workbench-boundaries-role.mjs',import.meta.url)});
    assert.ok(controller);
    try{

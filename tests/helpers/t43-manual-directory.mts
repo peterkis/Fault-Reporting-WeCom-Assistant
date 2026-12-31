@@ -1,3 +1,4 @@
+import {migrateReporterSync} from '../../app/server/scripts/manual-reporter-sync-migrate.mjs';
 import {migrateReporterIdentity} from '../../app/server/scripts/manual-reporter-identity-migrate.mjs';
 import {createWorkbenchNotificationOptions} from '../../app/server/src/human-workbench-configuration.mjs';
 import assert from 'node:assert/strict';
@@ -93,6 +94,7 @@ export async function installManualDirectory({pool,databaseUrl,principals,member
   assert.ok(entry.enabled&&entry.validationProfile==='ISOLATED_TEST');
   const migration={databaseUrl,expectedDatabase:new URL(databaseUrl).pathname.slice(1),mode:'apply' as const};
   await migrateTicketReporterSex(migration);
+  await migrateReporterSync(migration);
   await migrateReporterSearch(migration);
   await migrateManualReporterContact(migration);
   if(localContacts){
@@ -112,7 +114,7 @@ export async function installManualDirectory({pool,databaseUrl,principals,member
   const dir=await mkdtemp(join(tmpdir(),'t43-approved-'));
   const secretFile=join(dir,'synthetic.key');
   if(localContacts)await writeFile(secretFile,Buffer.alloc(32,37));
-  const settings={directoryIdentityEnabled:automatic,...(localContacts?{contactCacheKeyFile:secretFile}:{}),corpId,agentId,validationProfile,rootRef:'t43-approved',
+  const settings={identityMode:automatic?'VERIFIED_DIRECTORY' as const:'VERIFIED_BINDINGS' as const,...(localContacts?{contactCacheKeyFile:secretFile}:{}),corpId,agentId,validationProfile,rootRef:'t43-approved',
     departmentIds:directorySize?Array.from({length:330},(_,i)=>'s'+i):['ward','clinic'],
     candidateSexDictionary:dictionary};
   const scope=reporterScope(settings,corpId,agentId,validationProfile);
@@ -219,7 +221,7 @@ export async function installManualDirectory({pool,databaseUrl,principals,member
     const options:SuggestionSettings={...(localContacts?{contactCacheKeyFile:secretFile}:{}),scope,file,secret:'t43-synthetic-lookup-only',candidateSexDictionary:dictionary,
       selection:{...(automatic?{identityFile:secretFile}:{}),entry,reporterSecret:entryKey,fetchImpl,mapping:identityMapping,detailKey:()=> 'synthetic-t43-app',
         verifyMember:createApplicationMemberVerifier({accessTokenProvider:async()=> 'synthetic',fetchImpl}),
-        settings:localContacts?{bindingsFile,phoneEnabled:false,admissionEnabled:automatic||localContacts==='verified'}:{bindingsFile,phoneEnabled:true,sexDictionary:dictionary,admissionEnabled:true},
+        settings:localContacts?{bindingsFile,contactSource:'LOCAL_CACHE',admissionEnabled:automatic||localContacts==='verified'}:{bindingsFile,contactSource:'PROVIDER_DETAIL',sexDictionary:dictionary,admissionEnabled:true},
         notifications}};
     const refreshSex=async()=>{
       const prior=process.env.THIRD_STAFF_INFO_SYNC_KEY;

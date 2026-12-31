@@ -4,7 +4,7 @@
 
 ## 开启条件
 
-首次与定时更新沿用 [036 目录结构](../../../database/migrations/036_p2_007_third_party_staff_directory.sql)。可选的主动同步另需 [086 队列与审计](#开启与回退)。启用 `pinyinEnabled` 另需 [087 检索键](reporter-suggestions.md)，两项独立。人工版配置中省略 `workbenchReporterDirectory` 或设为 null 即关闭。只有在组织范围和第三方读取已获授权时，才按下面的示例配置获准根和全部首层子树。以下均为合成值。
+首次与定时更新沿用 [036 目录结构](../../../database/migrations/036_p2_007_third_party_staff_directory.sql)。报修人目录还需 [086 队列与审计](#开启与回退)。授权候选检索另需 [087 检索键](reporter-suggestions.md)，两项独立。人工版配置中省略 `workbenchReporterDirectory` 或设为 null 即关闭。只有在组织范围和第三方读取已获授权时，才按下面的示例配置获准根和全部首层子树。以下均为合成值。
 
 ```json
 {
@@ -19,11 +19,11 @@ Worker 用已有的 `THIRD_STAFF_INFO_SYNC_KEY` 读取组织树。该用途不�
 
 ## 同工号的人员隔离
 
-默认严格拒绝重复工号。2026-12-30 经用户确认，可在获准的报修人范围内将 `workbenchReporterDirectory.quarantineEmployeeConflicts` 设为布尔值 `true`。这项策略仅用于报修人同步，员工登录目录和企微成员映射维持原规则。
+报修人目录统一隔离重复工号的完整冲突组。这项策略仅用于报修人同步，员工登录目录和企微成员映射维持原规则。
 
 先验证完整组织树，按人员键合并多科室任职，再对工号去掉首尾空白并忽略大小写。两个或更多不同人员共用一个工号时，整组人员和他们的所有科室关系都不进入发布快照和拼音索引。其余人员正常发布。既有停用记录只保留撤权所需的键，没有可检索的关系。上游恢复唯一后，下一次完整同步重新判定，不自动恢复已撤销的资格。
 
-Worker 成功发布后输出 `REPORTER_DIRECTORY_EMPLOYEE_CONFLICTS`，只附冲突工号组数、人数和关系数。管理员在运维日志中查看，核实时通过获准的源系统处理。不得按返回顺序、姓名或号码选定某人。整批冲突、异常缩减、结构缺失、重复关系、超限及写入失败仍保留上次有效版本。关闭隔离后如仍有冲突，下次同步恢复整批拒绝。
+Worker 成功发布后输出 `REPORTER_DIRECTORY_EMPLOYEE_CONFLICTS`，只附冲突工号组数、人数和关系数。管理员在运维日志中查看，核实时通过获准的源系统处理。不得按返回顺序、姓名或号码选定某人。整批冲突、异常缩减、结构缺失、重复关系、超限及写入失败仍保留上次有效版本。
 
 ## 定时与补试
 
@@ -71,7 +71,7 @@ Worker 成功发布后输出 `REPORTER_DIRECTORY_EMPLOYEE_CONFLICTS`，只附冲
 
 1. 仅在已批准的目标库上按[运行手册](../../runbooks/human-workbench-runtime.md#发布前只读预检与失败后续作)完成备份及恢复检查。配置受控的 `PILOT_DATABASE_URL` 和独立核对的 `WORKBENCH_EXPECTED_DATABASE`，先运行 `node .build/runtime/app/server/scripts/manual-reporter-sync-migrate.mjs --check`。默认只读，检查 035、036 及目录表。尚未登记时为 PENDING。
 2. 获准后以同一制品、相同目标运行上述[迁移](../../../app/server/scripts/manual-reporter-sync-migrate.mts)的 `--apply`。单事务创建独立 `reporter_sync` 模式，登记校验和与结构摘要。重复检查应为 NOOP_ALREADY_APPLIED。迁移失败先查目标和原始记录，结构漂移时停止，禁止改写历史迁移或手工补登记。
-3. 在现有 `workbenchReporterDirectory` 中显式设置 `manualSyncEnabled: true` 并同步重启兼容的 App 与 Worker。两者启动时均校验 086。Gateway 无此配置。由已授权管理员核对时间、人数、同一命令重查及实际结果。普通登录、刷新和打开设置不触发主动同步。
-4. 移除该项或设为 false 后重启两端，保留 036 读取和固定计划，停止新的手动登记与领取。再次启用前检查仍待处理的请求。保留原运行、受理和变更审计，不删除已发布名册。数据库恢复和现场重新启用另行审批。
+3. 配置获准的报修人目录并同步重启兼容的 App 与 Worker。两者启动时均校验 086。Gateway 无此配置。由已授权管理员核对时间、人数、同一命令重查及实际结果。普通登录、刷新和打开设置不触发主动同步。
+4. 收回管理员维护权可停用对应人员的主动操作。需要暂停整个来源时停止该目录的同步。再次启用前检查仍待处理的请求。保留原运行、受理和变更审计，不删除已发布名册。数据库恢复和现场重新启用另行审批。
 
 [隔离时钟及并发验证](../../../tests/p2-007-third-party-staff-directory.integration.test.mjs)覆盖 09:15、23:55、计划碰撞、撤权和旧版保留。[编译后的工作台验证](../../../tests/human-workbench-process.browser.test.mts)覆盖真实登录、HTTP 保护和 Worker 协同，第三方及企微使用合成替身。

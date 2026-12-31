@@ -105,7 +105,7 @@ export function createReporterSelection(settings:SuggestionSettings){
   // These four references identify an authorized relationship, never a WeCom principal.
   async function contact(pool:PostgresTransaction,actor:string,input:ReporterDirectoryChoice,guard:Guard,
     mode:'fill'|'poll'|'draft'|'hint',intake?:{id:string;name:string}){
-    if(!settings.contactCacheKeyFile||!settings.candidateSexDictionary||'selection_ref' in input)return unavailable();
+    if(selection?.settings.contactSource!=='LOCAL_CACHE'||!settings.contactCacheKeyFile||!settings.candidateSexDictionary||'selection_ref' in input)return unavailable();
     const {match,department,access,authorized}=await relation(pool,actor,input,guard,new AbortController().signal);
     const check=async()=>{
       if(!await checkRow(pool,scope,access.grant,match,department,guard))return stale();
@@ -153,7 +153,7 @@ export function createReporterSelection(settings:SuggestionSettings){
       }
       const issued=(snapshot:string,relation:string)=>sign('selected-target/2',snapshot,relation,
         selected.owner,selected.openId,selected.authority.mappingConfigHash,access.revision,access.grant.selectionFields??[],
-        selection?.settings.phoneEnabled,selection?.settings.sexDictionary??null,...(native?[native.generation]:[]));
+        selection?.settings.contactSource==='PROVIDER_DETAIL',selection?.settings.sexDictionary??null,...(native?[native.generation]:[]));
       if('selection_ref' in input&&input.selection_ref!==issued(version,input.relationship_ref))return stale();
       return {bound:true as const,unbound,base,selected,access,check,sign,match,department,native,
         current:()=>{authorized();selected.current();},
@@ -181,7 +181,7 @@ export function createReporterSelection(settings:SuggestionSettings){
     const found=await locateSaved(pool,actor,input,guard);
     if(!selection)return stale();
     const fields=found.access.grant.selectionFields??[];
-    return {owner_hash:found.selected.owner,phone_allowed:selection.settings.phoneEnabled&&fields.includes('PHONE'),
+    return {owner_hash:found.selected.owner,phone_allowed:selection.settings.contactSource==='PROVIDER_DETAIL'&&fields.includes('PHONE'),
       sex_allowed:Boolean(selection.settings.sexDictionary)&&fields.includes('SEX')};
   }
   async function observe(pool:PostgresPool,actor:string,input:ReporterDirectoryChoice|SavedReporterChoice,guard:Guard,signal:AbortSignal){

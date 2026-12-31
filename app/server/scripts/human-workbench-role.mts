@@ -103,26 +103,26 @@ export async function main(argv=process.argv.slice(2),boundaries:WorkbenchExtern
   const mapping=['VERIFIED_DELEGATED_MAPPING','VERIFIED_APP_OPENID'].includes(s.memberEntry.identityMode)?await createYxxDelegatedIdentityMapping({config:s.memberEntry,accessTokenProvider:tokenProvider,fetchImpl}):null;
   const reporterDirectoryScope=s.reporterDirectory?reporterScope(s.reporterDirectory,s.memberEntry.corpId,s.memberEntry.agentId,s.memberEntry.validationProfile):null;
   const selection=s.reporterDirectory?.selection&&mapping&&appNotifications?{
-    ...(s.reporterDirectory.directoryIdentityEnabled&&s.reporterDirectory.contactCacheKeyFile?{identityFile:s.reporterDirectory.contactCacheKeyFile}:{}),
+    ...(s.reporterDirectory.identityMode==='VERIFIED_DIRECTORY'&&s.reporterDirectory.contactCacheKeyFile?{identityFile:s.reporterDirectory.contactCacheKeyFile}:{}),
     settings:s.reporterDirectory.selection,entry:s.memberEntry,mapping,verifyMember:applicationMemberVerifier,
     notifications:appNotifications,reporterSecret:reporterHmacSecret,detailKey:()=>process.env.THIRD_STAFF_SELECTION_KEY,fetchImpl,
   }:null;
   return runApp({publicOrigin:s.publicOrigin,externalSendEnabled:s.transportEnabled,retainSearchPlans:true,
    authenticationFactory:async({pool,publicOrigin})=>{
     if(h5Options.enabled)await requireHumanH5Writes(pool);
-    if(s.reporterDirectory?.manualSyncEnabled)await requireReporterSyncSchema(pool);
+    if(s.reporterDirectory)await requireReporterSyncSchema(pool);
     if(s.reporterDirectory?.searchGrantsFile)await requireReporterSearch(pool);
-    if(s.reporterDirectory?.directoryIdentityEnabled)await requireIdentityDirectory(pool);
+    if(s.reporterDirectory?.identityMode==='VERIFIED_DIRECTORY')await requireIdentityDirectory(pool);
     if(s.reporterDirectory?.contactCacheKeyFile){contactKey(s.reporterDirectory.contactCacheKeyFile);await requireReporterContacts(pool);}
     const staff=s.staffRoot?createStaffAccess(pool,staffScope(s.staffRoot,s.memberEntry.corpId,s.memberEntry.agentId),applicationMemberVerifier,tokenProvider,fetchImpl):null;
     const auth=createWeComWorkbenchAuthentication({pool,publicOrigin,reporterDirectoryScope,
-      ...(reporterDirectoryScope&&s.reporterDirectory?.manualSyncEnabled?{reporterSyncAdmin:createReporterSyncAdmin(pool,reporterDirectoryScope)}:{}),...(staff?{staff}:{}),corpId:s.memberEntry.corpId,agentId:s.memberEntry.agentId,identityHashKey:identityHmacKey,accessTokenProvider:tokenProvider,...(applicationMemberVerifier.profileRead?{profileReader:applicationMemberVerifier.profileRead}:{}),fetchImpl});
+      ...(reporterDirectoryScope?{reporterSyncAdmin:createReporterSyncAdmin(pool,reporterDirectoryScope)}:{}),...(staff?{staff}:{}),corpId:s.memberEntry.corpId,agentId:s.memberEntry.agentId,identityHashKey:identityHmacKey,accessTokenProvider:tokenProvider,...(applicationMemberVerifier.profileRead?{profileReader:applicationMemberVerifier.profileRead}:{}),fetchImpl});
     try{await auth.initialize();return auth;}catch(error){await auth.close();throw error;}
    },
    runtimeFactory:options=>{
     const runtime=createP2016Runtime({...options,...HUMAN_WORKBENCH_OPTIONS,
      ...(reporterDirectoryScope&&s.reporterDirectory?.searchGrantsFile?{reporterSuggestions:{scope:reporterDirectoryScope,file:s.reporterDirectory.searchGrantsFile,...(s.reporterDirectory.contactCacheKeyFile?{contactCacheKeyFile:s.reporterDirectory.contactCacheKeyFile}:{}),secret:identityHmacKey,...(s.reporterDirectory.candidateSexDictionary?{candidateSexDictionary:s.reporterDirectory.candidateSexDictionary}:{}),...(selection?{selection}:{})}}:{}),
-     workbenchManualReportDraftRecoveryEnabled:s.workbenchManualReportDraftRecoveryEnabled===true,workbenchActorAvatarsEnabled:s.workbenchActorAvatarsEnabled,workbenchReporterProfilesEnabled:s.workbenchReporterProfilesEnabled===true,...(s.closureNotificationUndoWindowMs!==undefined?{closureNotificationUndoWindowMs:s.closureNotificationUndoWindowMs}:{}),...(s.claimNotificationUndoWindowMs!==undefined?{claimNotificationUndoWindowMs:s.claimNotificationUndoWindowMs}:{}),...(!mapping?{yxxSelfService:null,botReporterFeedbackEnabled:false}:{}),identityHmacKey,workbenchAuthentication:options.authentication,
+     workbenchManualReportDraftRecoveryEnabled:s.workbenchManualReportDraftRecoveryEnabled===true,...(s.actorAvatarSource?{actorAvatarSource:s.actorAvatarSource}:{}),workbenchReporterProfilesEnabled:s.workbenchReporterProfilesEnabled===true,...(s.closureNotificationUndoWindowMs!==undefined?{closureNotificationUndoWindowMs:s.closureNotificationUndoWindowMs}:{}),...(s.claimNotificationUndoWindowMs!==undefined?{claimNotificationUndoWindowMs:s.claimNotificationUndoWindowMs}:{}),...(!mapping?{yxxSelfService:null,botReporterFeedbackEnabled:false}:{}),identityHmacKey,workbenchAuthentication:options.authentication,
     flags,
     applicationMemberVerifier,h5EntryMemberVerifier:h5EntryReadEnabled?applicationMemberVerifier.h5EntryRead:null,yxxH5:{...h5Options,accessTokenProvider:tokenProvider,fetchImpl},groupNotificationTargets:s.groupNotificationTargets??[],reporterOrigin:s.reporterOrigin,reporterHmacSecret,reporterPolicy:'MEMBER_REQUIRED',reporterMemberEntry:s.memberEntry,identityMapping:mapping,appNotifications,allowedHosts,
     wecomWebOAuth:{enabled:true,corpId:s.memberEntry.corpId,agentId:s.memberEntry.agentId,resolveCode:createWeComOAuthCodeResolver({accessTokenProvider:tokenProvider,fetchImpl})}});
@@ -183,7 +183,7 @@ function runHumanWorkbenchWorker(s:WorkerRoleSettings,identityHmacKey:string,rep
   if(s.reporterSex?.botEnabled&&!await botReporterSexReady(pool))throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:bot_reporter_sex');
   // ADR-0058: the closure vocabulary is checked after the role's own schema checks, on every path.
   await (async()=>{
-  if(s.reporterDirectory?.manualSyncEnabled)await requireReporterSyncSchema(pool);
+  if(s.reporterDirectory)await requireReporterSyncSchema(pool);
   if(s.actorAvatars?.rootRef&&!await actorAvatarSchemaReady(pool))throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:actor_avatar_cache');
   if(s.reporterSex&&await reporterProfileVersion(pool)!=='081')throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:ticket_reporter_sex');
   if(directory&&!await ticketReporterProfilesSchemaReady(pool))throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:ticket_reporter_profiles_schema');
@@ -199,7 +199,7 @@ function runHumanWorkbenchWorker(s:WorkerRoleSettings,identityHmacKey:string,rep
   requireWorkbenchSchemas(await workbenchReleaseSchemaChecks(pool),'HUMAN_WORKBENCH');
   requireWorkbenchSchemas({skip_locked_claims_schema:await claimIndexesSchemaReady(pool)},'HUMAN_WORKBENCH');
   const d=s.reporterDirectory;
-  if(d?.directoryIdentityEnabled)await requireIdentityDirectory(pool);
+  if(d?.identityMode==='VERIFIED_DIRECTORY')await requireIdentityDirectory(pool);
   if(d?.contactCacheKeyFile){contactKey(d.contactCacheKeyFile);await requireReporterContacts(pool);}
   if(d?.searchScope)await initializeReporterSearch(pool,d.searchScope);
  },extensionFactory:({pool})=>{

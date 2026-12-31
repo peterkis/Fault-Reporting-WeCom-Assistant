@@ -4,7 +4,7 @@
 
 ## 目录身份自动核实
 
-[ADR-0073](../../../adr/0073_native_workbench_identity.md) 为原生应用增加显式开启的目录模式。开关 `workbenchReporterDirectory.directoryIdentityEnabled` 默认关闭。只有已启用本地联系资料、核实代录及 092 结构才可使用。该模式仍校验 `selection.bindingsFile` 的来源、配置摘要、用途、证明及有效期，要求 `bindings` 为空。不得混合使用原静态成员清单。动态人员关系以当前 PostgreSQL 目录和 092 的连续有效记录为准，文件中的初始快照版本不用于认定当前成员。
+[ADR-0073](../../../adr/0073_native_workbench_identity.md) 为原生应用增加显式开启的目录模式。授权模式 `workbenchReporterDirectory.identityMode` 默认 VERIFIED_BINDINGS，获准后可选择 VERIFIED_DIRECTORY。只有已启用本地联系资料、核实代录及 092 结构才可使用。该模式仍校验 `selection.bindingsFile` 的来源、配置摘要、用途、证明及有效期，要求 `bindings` 为空。不得混合使用原静态成员清单。动态人员关系以当前 PostgreSQL 目录和 092 的连续有效记录为准，文件中的初始快照版本不用于认定当前成员。
 
 同步时在受限表存放候选。候选的来源标识不进入通用目录、搜索结果或浏览器。应用只在明确选中及实际业务核实时查当前成员，不因搜索、翻页或高亮批量查询。应用确认无法核实时，当前进程至多暂缓一分钟后再查，临时错误暂缓十秒，最多记录 512 个失败摘要。成功结果不免除后续受理、本人读取或发送时的成员核验。
 
@@ -70,14 +70,14 @@
 {
   "selection": {
     "bindingsFile": "D:/synthetic/approved-directory-members.json",
-    "phoneEnabled": true,
+    "contactSource": "PROVIDER_DETAIL",
     "sexDictionary": {"male": "M", "female": "F"}
   }
 }
 ```
 
 - `bindingsFile` 是 App 专用、只读、绝对路径的受控映射清单，须与检索授权文件分开。仅在已确认的正式映射可用时配置。不可从姓名、工号、第三方企微字段或号码自动生成对应关系。无可信映射时使用空绑定清单，或关闭该用途。
-- 仅旧版检索文件逐项设置 `"selectionFields":["PHONE","SEX"]`，省略或空数组不返回任何可选字段。启用 `phoneEnabled` 或提供核准的 `sexDictionary` 时，App 另需只读单人详情凭据 `THIRD_STAFF_SELECTION_KEY`。不得复用同步或其他角色密钥。仅启用身份核实时，设 `phoneEnabled` 为 false 且省略字典，不下发详情凭据。
+- 仅旧版检索文件逐项设置 `"selectionFields":["PHONE","SEX"]`，省略或空数组不返回任何可选字段。选择 `PROVIDER_DETAIL` 或提供核准的 `sexDictionary` 时，App 另需只读单人详情凭据 `THIRD_STAFF_SELECTION_KEY`。不得复用同步或其他角色密钥。仅启用身份核实时，设 `phoneEnabled` 为 false 且省略字典，不下发详情凭据。
 - [App 装配](../../../app/server/scripts/human-workbench-role.mts)复用应用的官方委托转换、当前成员核验及原代录消息目标解析。两项字段均未获准时不查详情。第三方无字段掩码，获准读取一项时在原适配器解析阶段丢弃其他项。仅使用现有明确批准的员工编号查询方式，详情的人员键和工号须与原人一致。
 
 映射文件的顶层字段全部必填。下列合成占位摘要须由受控来源提供实际值。
@@ -104,3 +104,5 @@
 ## 验证
 
 [人员核实](../../../app/server/src/manual-reporter-selection.mts)与[映射及字段](../../../app/server/src/manual-reporter-members.mts)由[三角色 HTTP](../../../tests/human-workbench-process.browser.test.mts)、[角色配置](../../../tests/human-workbench-configuration.test.mts)、[原会话终检](../../../tests/p2-006-workbench.test.mjs)和[隔离库等待与冲突](../../../tests/helpers/manual-reporter-selection.mts)验证。仅用合成数据与模拟外部响应，真实覆盖率未测。
+
+本地联系资料需显式选择 `selection.contactSource=LOCAL_CACHE` 并配置原获批的缓存范围、字典和密钥。无电话授权时省略来源，凭据与数据表不能授予资料读取权。

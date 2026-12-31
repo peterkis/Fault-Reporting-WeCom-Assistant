@@ -1,3 +1,5 @@
+import {initializeReporterSearch} from '../../app/server/src/manual-reporter-search.mjs';
+import {migrateReporterSearch} from '../../app/server/scripts/manual-reporter-search-migrate.mjs';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {mkdtemp,rename,rm,writeFile} from 'node:fs/promises';
@@ -84,13 +86,14 @@ export async function withDirectoryAdmissionFixture(run:(f:DirectorySetup)=>Prom
     const file=join(tmp,'authorized.json'),bindingsFile=join(tmp,'binding.json');
     const scope=reporterScope({rootRef:'approved',departmentIds:['a']},entry.corpId,entry.agentId,entry.validationProfile);
     const options:SuggestionSettings={scope,file,secret:'synthetic-reporter-search-secret',selection:{
-      settings:{bindingsFile,phoneEnabled:true,sexDictionary:{male:'M',female:'F'},admissionEnabled:true},entry,mapping,
+      settings:{bindingsFile,contactSource:'PROVIDER_DETAIL' as const,sexDictionary:{male:'M',female:'F'},admissionEnabled:true},entry,mapping,
       verifyMember:createApplicationMemberVerifier({accessTokenProvider,fetchImpl}),reporterSecret,detailKey:()=> 'test-detail',fetchImpl,notifications}};
     await withWeb01Fixture(async(context:Fixture)=>{
       const {databaseUrl,pool,principals,backendOrigin,origin,cookies}=context;
       const actor=principals[0]?.id,cookie=cookies[0];assert.ok(actor&&cookie);
       const db={databaseUrl,expectedDatabase:new URL(databaseUrl).pathname.slice(1)};
       await migrateTicketReporterSex({...db,mode:'apply'});
+      await migrateReporterSearch({...db,mode:'apply'});
       assert.equal((await migrateManualReporterContact(db)).status,'PENDING');
       await assert.rejects(migrateManualReporterContact({...db,mode:'apply',expectedDatabase:'wrong_target'}),/WRONG_DATABASE/u);
       const results=await Promise.all([1,2].map(()=>migrateManualReporterContact({...db,mode:'apply'})));
@@ -124,6 +127,7 @@ export async function withDirectoryAdmissionFixture(run:(f:DirectorySetup)=>Prom
         await pool.query(`INSERT INTO directory.membership_current(source_scope,snapshot_version,provider_user_id,provider_department_id)
           VALUES($1,$2,'p1','a'),($1,$2,'p2','a')
           ON CONFLICT(source_scope,provider_user_id,provider_department_id) DO UPDATE SET snapshot_version=$2`,[scope,snapshotVersion]);
+        await initializeReporterSearch(pool,scope);
         await updateLinks();
       };
       await grant(true);await publish('a');

@@ -66,7 +66,7 @@ export async function checkManualReporterSelection(tmp:string,connection:PoolCon
     let targets=0;
     const candidateSexDictionary={male:'M',female:'F'};
     const options:SuggestionSettings={scope,file,secret:'synthetic-search-secret',candidateSexDictionary,selection:{
-      settings:{bindingsFile,phoneEnabled:true,sexDictionary:{male:'m',female:'f'}},
+      settings:{bindingsFile,contactSource:'PROVIDER_DETAIL' as const,sexDictionary:{male:'m',female:'f'}},
       entry,mapping,fetchImpl,reporterSecret:entryKey,detailKey:()=> 'detail-only',
       verifyMember:createApplicationMemberVerifier({accessTokenProvider,fetchImpl}),
       notifications:{...notifications,targetResolver:{localOnly:true,async resolveCurrentTarget(input){

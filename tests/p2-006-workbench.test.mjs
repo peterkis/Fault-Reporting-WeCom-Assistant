@@ -396,7 +396,7 @@ test('concrete staff HTTP reads recheck the very Cookie revoked at the query por
     proofRef:'tests/approved',proofKind:'SYNTHETIC',validationProfile:'ISOLATED_TEST'};
   const mapping=await createYxxDelegatedIdentityMapping({config:entry,accessTokenProvider:async()=>assert.fail('no member reads')});
   const notifications=createWorkbenchNotificationOptions({memberEntry:entry,appChannelAccountId:'test'},'test-key');
-  const selection={settings:{bindingsFile:'unused',phoneEnabled:false},entry,mapping,notifications,verifyMember:async()=>assert.fail('not reached')};
+  const selection={settings:{bindingsFile:'unused'},entry,mapping,notifications,verifyMember:async()=>assert.fail('not reached')};
 
   // These are end-user requests. Their verb, path and expected access are independent of
   // the dispatch classifier. A new read POST requires a working request and fault site.

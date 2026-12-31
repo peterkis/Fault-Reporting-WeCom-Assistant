@@ -1,10 +1,10 @@
 # 操作人头像与媒体转换状态
 
-对应 [ADR-0049](../../../adr/0049_workbench_actor_avatars_and_background_media_compression.md)。默认关闭的新增能力，现场状态与验证见 [执行记录](../../../plans/pc-admin-electron/detail-media-2026-10-28.md)。
+对应 [ADR-0049](../../../adr/0049_workbench_actor_avatars_and_background_media_compression.md)。当前按[来源授权](../../../adr/0079_directory_source_authority.md)配置，现场状态与验证见 [执行记录](../../../plans/pc-admin-electron/detail-media-2026-10-28.md)。
 
 ## 操作人头像
 
-`workbenchActorAvatarsEnabled=true` 时，工单详情的操作事件可返回 `actor_ref`（内部 principal UUID 或 null）。系统/报修原文等没有可核实工作人员身份时为 null；不返回 Bot ID、Provider ID、工号、头像源 URL 或凭据。
+配置已批准的 `workbenchActorAvatarRootRef` 时，工单详情的操作事件可返回 `actor_ref`（内部 principal UUID 或 null）。系统/报修原文等没有可核实工作人员身份时为 null；不返回 Bot ID、Provider ID、工号、头像源 URL 或凭据。
 
 `GET /api/workbench/items/ticket/{ticketId}/actor-avatars/{actorRef}`：无 query、无请求体。须当前员工会话及该 Ticket READ，actor 必须实际出现在该 Ticket 操作事件中。最终 SQL 共同核验同一原 Ticket/intake、当前角色与团队、会话和缓存身份。review/intake 路由明确拒绝，前端使用已获权详情中的 canonical Ticket。
 

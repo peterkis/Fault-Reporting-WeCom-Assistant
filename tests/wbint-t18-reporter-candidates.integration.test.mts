@@ -1,3 +1,4 @@
+import {migrateReporterSync} from '../app/server/scripts/manual-reporter-sync-migrate.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {withWeb01Fixture} from './helpers/web01-workbench-fixture.mjs';
@@ -232,6 +233,7 @@ test('MRD-08 authorized roster oracle, pinyin projection, mixed prefix ranking a
       pool:PostgresPool;databaseUrl:string;databaseName:string;
     })=>{
       const migration={databaseUrl,expectedDatabase:databaseName};
+      await migrateReporterSync({...migration,mode:'apply'});
       assert.equal((await migrateReporterSearch(migration)).status,'PENDING');
       await assert.rejects(migrateReporterSearch({...migration,mode:'apply',expectedDatabase:'another'}),/WRONG_DATABASE/);
       const attempts=await Promise.all([1,2].map(()=>migrateReporterSearch({...migration,mode:'apply'})));

@@ -30,7 +30,7 @@
 | `workbenchManualReportsEnabled` | `false`；关闭代录用途，拒绝其 capabilities／POST／receipt，不读取 042 存储 |
 | `workbenchReporterCandidatesEnabled` | `false`；必须同时启用原代录用途，才开放候选查询和 VERIFIED_SELECTION POST |
 | `manualReporterDirectory` | `null`；显式装配受控应用、目录 scope 与窄 Directory Port，浏览器不得覆盖 |
-| `workbenchManualReportDraftRecoveryEnabled` | 仅控制新报修的普通与本人处理草稿、原命令 GET 核对。需要同时开启代录用途。人工首版 APP 配置默认 `false`，仅接受布尔值 |
+| `terminalStorage.manualReportDrafts` | 仅控制新报修的普通与本人处理草稿、原命令 GET 核对。需要同时开启代录用途。人工首版 APP 配置默认 `false`，仅接受布尔值 |
 | `workbenchDraftRecoveryEnabled` | 通用 Runtime 默认 `false`。旧调用方省略新选项时，代录恢复沿用此值。显式指定新选项为 `true` 或 `false` 时均优先，备注、转派和复核仍沿用原值 |
 | `workbenchManualReviewEnabled` | `false`；MANUAL 复核材料工作区还受原 T14 开关和对象权限约束 |
 
@@ -306,7 +306,7 @@ migrateWorkbenchVerifiedManualReports({databaseUrl, mode?:'check'|'apply'})
 
 草稿复用 T03 当前浏览器 AES-GCM、不可导出 key、每份 16 KiB／最多 20 份及首次保存固定 24 小时；使用独立 `manual-report-self-handling` 用途，切换模式沿用同一份本机草稿 UUID，保留完整输入、原组与一次性原 UUID。恢复先核验当前人员、创建权和精确原组；目录不参与 UNVERIFIED 分支。UNKNOWN 只允许按原 UUID 显式或重连 GET 核对，不能自动 POST、换 UUID／组、降级普通受理或串行补旧接单。401／403／404、可信撤权或过期清理敏感明文／密文，仅保留规定 opaque 未定操作标识；网络／5xx 保留真实未定原意图。异步保存或清理的迟到结果受原 generation／当前 capture 围栏约束，不能覆盖后来的撤权或新意图。清理未确认时禁止新提交。
 
-实现：[原代录服务](../../../app/server/src/workbench-manual-reports.mts)、[表单](../../../app/pc-admin/src/features/manual-report/ManualSelfHandlingForm.tsx)、[独立用途草稿](../../../app/pc-admin/src/features/manual-report/use-manual-self-handling-draft.ts)、[闭合 codec](../../../app/pc-admin/src/contracts/workbench-manual-self-handling-browser-contracts.mts)。资源沿单 App／Worker、Gateway 单活、SSE32、共享 pool4／总预算8、单表单 in-flight1，无新常驻 worker。关闭任一入口依赖停止新复合命令，已存受理、责任、轮次、事件和原回执保留；原 GET 核对按自身代录／恢复开关及现权工作。显式关闭 `workbenchManualReportDraftRecoveryEnabled` 停止本用途恢复和 GET 核对，保留手填受理和已存事实。
+实现：[原代录服务](../../../app/server/src/workbench-manual-reports.mts)、[表单](../../../app/pc-admin/src/features/manual-report/ManualSelfHandlingForm.tsx)、[独立用途草稿](../../../app/pc-admin/src/features/manual-report/use-manual-self-handling-draft.ts)、[闭合 codec](../../../app/pc-admin/src/contracts/workbench-manual-self-handling-browser-contracts.mts)。资源沿单 App／Worker、Gateway 单活、SSE32、共享 pool4／总预算8、单表单 in-flight1，无新常驻 worker。关闭任一入口依赖停止新复合命令，已存受理、责任、轮次、事件和原回执保留；原 GET 核对按自身代录／恢复开关及现权工作。显式关闭 `terminalStorage.manualReportDrafts` 停止本用途恢复和 GET 核对，保留手填受理和已存事实。
 
 原 first 4280B 的真实 404→202、正式 bundle 控件 RED→GREEN、后续真实权限／会话／恢复风险和当前必要消费者结果见执行记录及 D 盘原件。历史失败、observer 错误与未到达断言均保留。本地隔离验证不等于真实目录、外发、部署、full／certify、阶段 Gate 或生产批准。
 
