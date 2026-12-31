@@ -28,8 +28,8 @@ export async function readTicketReporterProfiles(tx:PostgresTransaction,ticketId
  // Pre-081 profiles remain readable. One schema check and one page of
  // authorized profiles, independent of the number of reporters on the page.
  const sexFields=includeSex&&await reporterProfileVersion(tx)==='081'?`,
-  CASE WHEN p.reporter_sex IN ('MALE','FEMALE') AND p.sex_source IN ('REPORT_SNAPSHOT','LATER_LOOKUP','HISTORICAL_EVIDENCE')
-    AND (p.sex_captured_epoch_ms IS NOT NULL OR p.sex_source='HISTORICAL_EVIDENCE')
+  CASE WHEN p.reporter_sex IN ('MALE','FEMALE') AND p.sex_source IN ('REPORT_SNAPSHOT','LATER_LOOKUP')
+    AND p.sex_captured_epoch_ms IS NOT NULL
     THEN json_build_object('value',p.reporter_sex,'source',p.sex_source) END AS reporter_sex`:'';
  const rows=(await tx.query<TicketReporterProfile>(`SELECT p.ticket_id::text,p.source_intake_id::text,p.source_channel,p.source_label,
   p.reporter_name AS name,p.reporter_department AS department,p.profile_source AS source,

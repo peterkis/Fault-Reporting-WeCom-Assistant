@@ -47,7 +47,6 @@ import type {NotificationExceptionIncidentScopePort} from './workbench-notificat
 import {createWorkbenchPersonalRead,createWorkbenchPersonalReadHttp} from './workbench-personal-read.mjs';
 import type {SuggestionSettings} from './manual-reporter-suggestions.mjs';
 import {createWorkbenchManualReports,manualReportsSchemaReady} from './workbench-manual-reports.mjs';
-import type {ManualReporterDirectoryOptions} from '../../../contracts/workbench_reporter_candidates_contracts.js';
 import {createWorkbenchFollowUpSchedules} from './workbench-follow-up-schedules.mjs';
 import {followUpDueSchemaReady} from '../scripts/workbench-follow-up-due-migrate.mjs';
 import {personalReadSchemaReady} from '../scripts/workbench-personal-read-migrate.mjs';
@@ -59,7 +58,7 @@ interface P2016RuntimeOptionsInput {yxxH5?:YxxH5RuntimeOptions|null}
 interface P2016RuntimeOptionsInput {workbenchActivityEnabled?:boolean}
 interface P2016RuntimeOptionsInput { workbenchRemindersEnabled?:boolean;notificationExceptionsEnabled?:boolean;workbenchAssignmentHistoryEnabled?:boolean;workbenchPersonalReadEnabled?:boolean;workbenchFollowUpSchedulesEnabled?:boolean;groupRoundNotifications?:Omit<WorkbenchGroupNotificationOptions,'pool'|'enabled'>|null}
 interface P2016RuntimeOptionsInput {appNotifications?:TicketAppNotificationOptions|null;appNotificationTransport?:Omit<WorkbenchAppNotificationSenderOptions,'pool'|'notifications'|'enabled'|'origin'|'allowedHosts'|'allowLocalHttp'>|null}
-interface P2016RuntimeOptionsInput { workbenchSearchEnabled?:boolean;workbenchFollowEnabled?:boolean;ticketRoundNotificationsEnabled?:boolean;ticketReopenRoundsEnabled?:boolean;ticketReturnToDispatchEnabled?:boolean;ticketUnassignEnabled?:boolean;ticketAssignmentEnabled?:boolean;ticketTakeoverEnabled?:boolean;ticketTakeoverCompletionEnabled?:boolean;ticketWaitingActionsEnabled?:boolean;ticketStaffCompletionEnabled?:boolean;workbenchConversationInboxEnabled?:boolean;workbenchConversationsEnabled?:boolean;workbenchManualReportsEnabled?:boolean;workbenchReporterCandidatesEnabled?:boolean;reporterSuggestions?:SuggestionSettings;manualReporterDirectory?:ManualReporterDirectoryOptions|null;workbenchRealtimeEnabled?:boolean;workbenchManualReviewEnabled?:boolean;ticketSelfHandlingEnabled?:boolean;ticketConversationSelfHandlingEnabled?:boolean;sourceGroupDirectoryEnabled?:boolean;workbenchInternalNotesEnabled?:boolean;workbenchDraftRecoveryEnabled?:boolean;workbenchManualReportDraftRecoveryEnabled?:boolean;workbenchAttachmentsEnabled?:boolean;attachmentStore?:AttachmentStore|null }
+interface P2016RuntimeOptionsInput { workbenchSearchEnabled?:boolean;workbenchFollowEnabled?:boolean;ticketRoundNotificationsEnabled?:boolean;ticketReopenRoundsEnabled?:boolean;ticketReturnToDispatchEnabled?:boolean;ticketUnassignEnabled?:boolean;ticketAssignmentEnabled?:boolean;ticketTakeoverEnabled?:boolean;ticketTakeoverCompletionEnabled?:boolean;ticketWaitingActionsEnabled?:boolean;ticketStaffCompletionEnabled?:boolean;workbenchConversationInboxEnabled?:boolean;workbenchConversationsEnabled?:boolean;workbenchManualReportsEnabled?:boolean;reporterSuggestions?:SuggestionSettings;workbenchRealtimeEnabled?:boolean;workbenchManualReviewEnabled?:boolean;ticketSelfHandlingEnabled?:boolean;ticketConversationSelfHandlingEnabled?:boolean;sourceGroupDirectoryEnabled?:boolean;workbenchInternalNotesEnabled?:boolean;workbenchDraftRecoveryEnabled?:boolean;workbenchManualReportDraftRecoveryEnabled?:boolean;workbenchAttachmentsEnabled?:boolean;attachmentStore?:AttachmentStore|null }
 
 interface P2016RuntimeOptionsInput {workbenchReviewResolveAndStartEnabled?:boolean;workbenchBoardActionsEnabled?:boolean;closureNotificationUndoWindowMs?:number;claimNotificationUndoWindowMs?:number}
 
@@ -169,7 +168,7 @@ function assembleRuntime(options:P2016RuntimeOptions={} as P2016RuntimeOptions,c
     requireGateway=gatewayEnabled,incidentExtensionFactory=null,personDestinationAuthorizer=null,
     communicationAppend,wecomWebOAuth={},reporterPolicy='LEGACY_BOUND_GRANT',reporterMemberEntry={},
     identityMapping=null,yxxSelfService=null,yxxH5=null,limitedRequestGuard=null,workbenchAuthentication=null,
-    reporterSuggestions,manualReporterDirectory=null,attachmentStore=null,externalSendEnabled=true,
+    reporterSuggestions,attachmentStore=null,externalSendEnabled=true,
     closureNotificationUndoWindowMs,claimNotificationUndoWindowMs,
   }=options;
   let orchestrationWorker=options.orchestrationWorker??null;
@@ -181,7 +180,7 @@ function assembleRuntime(options:P2016RuntimeOptions={} as P2016RuntimeOptions,c
     workbenchPersonalReadEnabled,workbenchFollowUpSchedulesEnabled,ticketRoundNotificationsEnabled,
     ticketReopenRoundsEnabled,ticketReturnToDispatchEnabled,ticketUnassignEnabled,ticketAssignmentEnabled,
     ticketTakeoverEnabled,ticketTakeoverCompletionEnabled,ticketWaitingActionsEnabled,workbenchRealtimeEnabled,
-    workbenchManualReportsEnabled,workbenchReporterCandidatesEnabled,ticketStaffCompletionEnabled,
+    workbenchManualReportsEnabled,ticketStaffCompletionEnabled,
     workbenchManualReviewEnabled,workbenchReviewResolveAndStartEnabled,ticketSelfHandlingEnabled,
     ticketConversationSelfHandlingEnabled,sourceGroupDirectoryEnabled,workbenchInternalNotesEnabled,
     workbenchDraftRecoveryEnabled,workbenchManualReportDraftRecoveryEnabled,workbenchAttachmentsEnabled,
@@ -262,7 +261,7 @@ function assembleRuntime(options:P2016RuntimeOptions={} as P2016RuntimeOptions,c
       const selfHandling=ticketSelfHandlingEnabled?createTicketSelfHandlingService({pool,query,currentSessionPredicate:workbenchAuthentication?.currentSessionPredicate,enabled:true,closure,notificationProjector:notifications,realtimeProjector:realtimeProjector.ticket}):null;
       const conversationHandling=ticketConversationSelfHandlingEnabled?createTicketConversationHandlingService({pool,query,controlService,enabled:true,closure,notificationProjector:notifications,realtimeProjector:realtimeProjector.ticket}):null;
       const staffCompletion=ticketStaffCompletionEnabled?createTicketStaffCompletionService({pool,query,enabled:true,realtimeProjector:realtimeProjector.ticket}):null;
-      const manualReports=createWorkbenchManualReports({pool,query,enabled:workbenchManualReportsEnabled,selfHandlingEnabled:ticketSelfHandlingEnabled,selfHandlingHooks:{closure,notificationProjector:notifications},draftRecoveryEnabled:workbenchManualReportDraftRecoveryEnabled,reporterCandidatesEnabled:workbenchReporterCandidatesEnabled,reporterDirectory:manualReporterDirectory,reporterSuggestions,realtimeProjector,currentSessionPredicate:workbenchAuthentication?.currentSessionPredicate});
+      const manualReports=createWorkbenchManualReports({pool,query,enabled:workbenchManualReportsEnabled,selfHandlingEnabled:ticketSelfHandlingEnabled,selfHandlingHooks:{closure,notificationProjector:notifications},draftRecoveryEnabled:workbenchManualReportDraftRecoveryEnabled,reporterSuggestions,realtimeProjector,currentSessionPredicate:workbenchAuthentication?.currentSessionPredicate});
       const takeoverCompletion=ticketTakeoverCompletionEnabled?createTicketTakeoverCompletionService({pool,query,controlService,enabled:true,closure,notificationProjector:notifications,realtimeProjector:realtimeProjector.ticket}):null;
       const takeover=ticketTakeoverEnabled?createTicketTakeoverService({pool,query,controlService,enabled:true,closure,notificationProjector:notifications,realtimeProjector:realtimeProjector.ticket}):null;
       const assignment=ticketAssignmentEnabled?createTicketAssignmentService({pool,query,controlService,enabled:true,closure,notificationProjector:notifications,realtimeProjector:realtimeProjector.ticket}):null;

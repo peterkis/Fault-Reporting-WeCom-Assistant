@@ -33,7 +33,7 @@ import type {P2016TakeoverAction,P2016TakeoverCommand,P2016TakeoverTargets,P2016
 export type {P2016TakeoverAction,P2016TakeoverCommand};
 import type {ManualReportCapabilities} from '../../../../contracts/workbench_manual_report_contracts';
 import type {ManualReportAdmissionCommand,ManualReportAdmissionResult,ManualReportAdmissionReceipt} from '../contracts/workbench-manual-report-browser-contracts.mjs';
-import {decodeVerifiedManualReportRejection,decodeManualReportCapabilities,decodeManualReportReceipt,decodeManualReportResult} from '../contracts/workbench-manual-report-browser-contracts.mjs';
+import {decodeManualReportCapabilities,decodeManualReportReceipt,decodeManualReportResult} from '../contracts/workbench-manual-report-browser-contracts.mjs';
 import type {SharedFollowUpCommand,SharedFollowUpActive} from '../../../../contracts/workbench_follow_up_schedule_contracts';
 import type {CanonicalItem,ReviewReference} from '../../../../contracts/workbench_review_contracts';
 let loginCheck:((fresh:Principal)=>void)|undefined;
@@ -122,7 +122,6 @@ export function checkDirectoryReportRefusal(status:number,body:unknown,command:D
 }
 export class UnconfirmedClaimReplay extends UnknownCommandOutcome {}
 export class ConfirmedClaimRejection extends ApiError {constructor(status:number,code:string,readonly commandId:string){super(status,code);}}
-export class ConfirmedManualReportRejection extends ApiError {constructor(status:number,code:string,readonly commandId:string){super(status,code);}}
 function object(value: unknown): Record<string,unknown> {if(!value||typeof value!=='object'||Array.isArray(value))throw new ApiError(502,'INVALID_RESPONSE');return value as Record<string,unknown>;}
 function text(value:unknown): string {if(typeof value!=='string')throw new ApiError(502,'INVALID_RESPONSE');return value;}
 function nullable(value:unknown): string|null {return value===null?null:text(value);}
@@ -193,10 +192,9 @@ function decodeReporterSex(raw:unknown,detail=false):WorkbenchCard['reporter_sex
   if(!raw||typeof raw!=='object'||Array.isArray(raw))return;
   const value=object(raw),source=value.source;
   if(Object.keys(value).length!==(detail?3:2)||(value.value!=='MALE'&&value.value!=='FEMALE')||
-    (source!=='REPORT_SNAPSHOT'&&source!=='LATER_LOOKUP'&&source!=='HISTORICAL_EVIDENCE'))return;
+    (source!=='REPORT_SNAPSHOT'&&source!=='LATER_LOOKUP'))return;
   if(detail){
-    if(value.captured_at===null){if(source!=='HISTORICAL_EVIDENCE')return;}
-    else{try{datetime(value.captured_at);}catch{return;}}
+    try{datetime(value.captured_at);}catch{return;}
   }
   return {value:value.value,source};
 }
@@ -700,10 +698,6 @@ export const api={
     try{
       const response=await fetch('/api/workbench/reports',{method:'POST',signal,credentials:'same-origin',redirect:'error',cache:'no-store',headers:{...(contactHint?{'x-yxx-reporter-choice':contactHint}:{}),accept:'application/json','content-type':'application/json','idempotency-key':command.client_command_id,...(csrfToken?{'x-csrf-token':csrfToken}:{})},body:JSON.stringify(command)});
       current();
-      if(!response.ok&&response.status!==401&&command.reporter.verification==='VERIFIED_SELECTION'&&response.headers.get('content-type')?.startsWith('application/json')){
-        try{const rejected=decodeVerifiedManualReportRejection(await response.clone().json(),command.client_command_id);throw new ConfirmedManualReportRejection(response.status,rejected.error.code,rejected.receipt.client_command_id);}
-        catch(error){if(error instanceof ConfirmedManualReportRejection)throw error;}
-      }
       if([401,403,404].includes(response.status))return await rejectAuthorization(response);
       const value:unknown=await readWorkbenchJson(response);current();const v=object(value);
       if(!response.ok&&command.schema_version===2)checkDirectoryReportRefusal(response.status,v,command);

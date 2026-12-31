@@ -181,9 +181,9 @@ export async function installManualDirectory({pool,databaseUrl,principals,member
   };
   const validUntilEpochMs=String(Date.now()+3600000);
   let revision=0;
-  const grant=(staff=principals,selectionFields=['PHONE','SEX'],candidateSex=true,scopes?:Map<string,string[]>)=>replace(file,{
-    schemaVersion:1,scope,validUntilEpochMs,revision:++revision,
-    grants:staff.map(principalId=>({principalId,departmentIds:scopes?.get(principalId)??settings.departmentIds,selectionFields,candidateSex})),
+  const grant=(available=true,selectionFields=['PHONE','SEX'])=>replace(file,{
+    schemaVersion:2,scope,validUntilEpochMs:available?validUntilEpochMs:String(Date.now()-1000),revision:++revision,
+    departmentIds:settings.departmentIds,selectionFields,
   });
   let lastVersion='';
   const replaceBindings=async()=>{

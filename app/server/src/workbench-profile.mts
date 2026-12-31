@@ -18,7 +18,7 @@ const standard=[
 // These ports remain available to their historical, independent hosts.
 const independent=[
  'workbenchBoardActionsEnabled','workbenchDraftRecoveryEnabled',
- 'botReporterFeedbackDraftRecoveryEnabled','workbenchReporterCandidatesEnabled',
+ 'botReporterFeedbackDraftRecoveryEnabled',
 ] as const satisfies readonly (keyof P2016RuntimeOptions)[];
 const dependent=['botReporterFeedbackEnabled','workbenchAttachmentsEnabled','workbenchManualReportDraftRecoveryEnabled'] as const;
 type Key=typeof standard[number]|typeof independent[number]|typeof dependent[number];

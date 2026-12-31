@@ -72,9 +72,9 @@ export async function readOriginalAppNotificationSource(tx:PostgresTransaction,i
      AND i.manual_report_snapshot->>'identity_source'='VERIFIED_DIRECTORY_SELECTION' AND i.manual_reporter_verification IS NOT NULL
      AND LEAST(i.retention_until_epoch_ms,j.retention_until_epoch_ms)>platform.physical_epoch_ms() ${lock?'FOR SHARE OF i,j,l':''}`,[intakeId]);
  const retained=manual.rows[0];if(manual.rowCount!==1||!retained)return null;
- // A historical v1 source must not require migration 088.
+ // Only a V2 directory report can establish the original manual contact.
  if(!retained.proof||typeof retained.proof!=='object'||!('schema_version' in retained.proof)
-    ||retained.proof.schema_version!==2)return retainedManualSource({...retained,contact:null});
+    ||retained.proof.schema_version!==2)return null;
  const contact=await tx.query<ManualSourceContact>(`SELECT c.identity_mode,c.application_member_id,c.owner_hash,
     c.actor_principal_id::text,c.selection_ref,c.source_scope,c.snapshot_version,c.captured_epoch_ms::text,c.directory_department
    FROM workbench_reporter.manual_report_contact c
@@ -118,7 +118,6 @@ export function retainedManualSource(retained:ManualSourceRow&{contact:ManualSou
   if(scope.scopeHash!==retained.reporter_hash||typeof proof.binding_proof_ref!=='string'||!proof.binding_proof_ref||proof.binding_proof_ref.length>256)return null;
   const source:OriginalAppNotificationSource={source_kind:'VERIFIED_MANUAL_REPORT',scope,binding_proof_ref:proof.binding_proof_ref,request_ref:null,
     journey_id:retained.journey_id,retention_epoch:retained.retention_epoch};
-  if(envelope.schema_version===1)return source;
   // Verify the retained identity independent of current reachability or the expired admission grant.
   const {source:origin,actor_principal_id,verified_at,verified_at_epoch_ms,reachability,...basis}=proof;
   const reach=exactP2016(reachability,['status','target_scope_hash','checked_at','checked_at_epoch_ms','proof_ref']);

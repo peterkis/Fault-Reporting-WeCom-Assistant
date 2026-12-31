@@ -26,15 +26,7 @@ export function directoryManualReportCommand(input:unknown):DirectoryManualRepor
       department:department===null?null:manualReportText(department,100),contact_edited}});
 }
 
-// Admission v2 is built only from the server's current observation. Its
-// application-only mode is not a legacy delegated identity conversion.
-export interface DirectoryProof extends Omit<ManualReporterAdmissionEnvelope,'schema_version'|'proof'>{
-  schema_version:2;
-  proof:Omit<ManualReporterAdmissionEnvelope['proof'],'verification_method'> & {
-    verification_method:DirectoryObservation['method'];
-  };
-}
-export function directoryProof(actor:string,observation:DirectoryObservation):DirectoryProof{
+export function directoryProof(actor:string,observation:DirectoryObservation):ManualReporterAdmissionEnvelope{
   const {member,authority,details,method,snapshot,scope,validUntil,checked}=observation;
   const {sourceCorpScope,sourceAppScope,proofRef,scopeHash}=member;
   const time=formatEpochMsToShanghaiLocal(checked);

@@ -1,34 +1,23 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import type {PostgresPool} from '../app/server/src/platform/postgres-pool.mjs';
-import {withWeb01Fixture} from './helpers/web01-workbench-fixture.mjs';
-import {createT18Directory,applyT18ForwardCheck} from './helpers/t18-verified-fixture.mjs';
-interface Fixture {origin:string;cookies:string[];principals:{id:string}[];pool:PostgresPool}
-function object(value:unknown):Record<string,unknown>{assert.ok(value&&typeof value==='object'&&!Array.isArray(value));return value as Record<string,unknown>;}
-function string(value:unknown):string{assert.equal(typeof value,'string');return value as string;}
+import {directoryCommand,withDirectoryAdmissionFixture} from './helpers/manual-directory-admission.mjs';
 
-test('authorized board and detail use the real retained reporter verification while a distinct hand-entered report remains unverified',async()=>{
-  const source=createT18Directory();
-  await withWeb01Fixture(async(fixture:Fixture)=>{
-    const actor=fixture.principals[0];assert.ok(actor);source.setPrincipal(actor.id);await applyT18ForwardCheck(fixture.pool);
-    const cookie=fixture.cookies[0];assert.ok(cookie);
-    const read=async(path:string)=>{const response=await fetch(fixture.origin+path,{headers:{cookie}});assert.equal(response.status,200);return object(await response.json());};
-    const token=string((await read('/api/lifecycle/bootstrap')).csrf_token);
-    async function admit(verified:boolean){
-      const command={schema_version:1,client_command_id:randomUUID(),source:'ON_SITE',description:'合成报修：情况暂不清楚',location:{text:null,unknown:true},
-        reporter:verified?{verification:'VERIFIED_SELECTION',candidate_ref:source.candidate.candidate_ref,candidate_version:source.candidate.candidate_version}:{verification:'UNVERIFIED',name:'合成手填成员',contact:'合成内线100',department:null}};
-      const response=await fetch(fixture.origin+'/api/workbench/reports',{method:'POST',headers:{cookie,origin:fixture.origin,'content-type':'application/json','x-csrf-token':token,'idempotency-key':command.client_command_id},body:JSON.stringify(command)});
-      assert.equal(response.status,202);const result=object(await response.json());assert.equal(result.reporter_verification,verified?'VERIFIED':'UNVERIFIED');return string(object(result.review).id);
-    }
-    const verifiedId=await admit(true),manualId=await admit(false);
-    const board=await read('/api/workbench/board?column=pending&limit=100');assert.ok(Array.isArray(board.items));
-    const verifiedCard=object(board.items.find(value=>object(value).id===verifiedId)),manualCard=object(board.items.find(value=>object(value).id===manualId));
-    assert.equal(verifiedCard.reporter_name,source.candidate.display_name+'（本次已核实）','verified admission must not be labeled as an unverified reporter');
-    assert.equal(manualCard.reporter_name,'合成手填成员（身份未核实）');
-    const verifiedDetail=await read('/api/workbench/items/review/'+verifiedId),manualDetail=await read('/api/workbench/items/review/'+manualId);
-    assert.equal(object(verifiedDetail.item).reporter_name,verifiedCard.reporter_name);assert.equal(object(manualDetail.item).reporter_name,manualCard.reporter_name);
-    assert.equal(object((await read('/api/manual-reviews/'+verifiedId)).manual_report).identity_source,'VERIFIED_DIRECTORY_SELECTION');
-    assert.equal(source.calls.verify,1,'rendering summaries does not ask current Directory to replace the retained observation');
-  },{workbenchManualReportsEnabled:true,workbenchReporterCandidatesEnabled:true,manualReporterDirectory:source.directory,workbenchManualReviewEnabled:true});
+test('current V2 selection and a hand-entered name have distinct ownership even for identical labels',async()=>{
+ await withDirectoryAdmissionFixture(async f=>{
+  const original=directoryCommand(await f.pick());
+  const manual={...original,schema_version:1,client_command_id:randomUUID(),
+    reporter:{verification:'UNVERIFIED',name:'张明',contact:'2233',department:'甲科'}};
+  for(const command of [original,manual]){
+   const result=await f.request('reports',command);assert.equal(result.status,202);
+   const verified=command.schema_version===2;
+   assert.equal(result.body.reporter_verification,verified?'VERIFIED':'UNVERIFIED');
+   const stored=await f.pool.query(`SELECT i.manual_report_snapshot AS snapshot,
+     i.manual_reporter_verification->>'schema_version' AS version, c.intake_id IS NOT NULL AS contact
+     FROM intake.service_intake i LEFT JOIN workbench_reporter.manual_report_contact c ON c.intake_id=i.id WHERE i.id=$1`,[result.body.intake_id]);
+   assert.equal(stored.rowCount,1);const row=stored.rows[0];assert.ok(row);
+   assert.equal(row.version,verified?'2':null);assert.equal(row.contact,verified);
+   assert.doesNotMatch(JSON.stringify(row.snapshot),/selection_ref|candidate_ref|mapping_config_hash|app-original/);
+  }
+ });
 });

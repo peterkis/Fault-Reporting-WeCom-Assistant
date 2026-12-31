@@ -35,7 +35,6 @@ import {createP2016OrchestrationWorker} from '../../app/server/src/p2-016-orches
 import {listenConversationWorkbenchServer,workbenchReadPosts} from '../../app/server/src/p2-006-workbench-http.mjs';
 import {createYxxBrowserFixture} from './p2-g2-yixiaoxiu-browser.mjs';
 import {entryConfig,entryKey} from './p2-g2-yixiaoxiu-fixture.mjs';
-import {createT18Directory} from './t18-verified-fixture.mjs';
 import {closeBrowserTestResources} from './p2-006-browser-harness.mjs';
 import {createCommunicationDeliveryWorker} from '../../app/server/src/p2-004-communication-delivery-worker.mjs';
 import {createCommunicationSenderPort} from '../../app/server/src/p2-004-communication-sender-port.mjs';
@@ -86,7 +85,7 @@ export interface T43Fixture {
  directory?:ManualDirectoryFixture;
  pool:PostgresPool;databaseUrl:string;runtime:P2016EnabledRuntime;origin:string;backendOrigin:string;certificateSpki:string;
  staff:HttpClient[];member:HttpClient;members:HttpClient[];principals:string[];browserCookies:{name:string;value:string;url:string}[];
- directoryCalls:()=>number;inbound:(chatType:'group'|'single',description:string,reporter?:string)=>Promise<Intake>;
+ inbound:(chatType:'group'|'single',description:string,reporter?:string)=>Promise<Intake>;
  pump:()=>Promise<void>;project:()=>Promise<void>;intake:(id:string)=>Promise<Intake>;
  webReport:(description:string)=>Promise<Intake>;manualReport:(description:string)=>Promise<Intake>;
  deferredInbound:()=>Promise<Intake>;correlate:()=>Promise<string>;
@@ -104,8 +103,6 @@ export async function withT43Fixture(run:(f:T43Fixture)=>Promise<void>,{syntheti
   for(let index=0;index<(directorySize?9:4);index++){
    const p=await access.upsertPrincipal({wecomUserId:'t43-staff-'+index,displayName:'T43合成人员'+index,roles:index===0?['ADMIN']:index===2?['DISPATCHER']:['HANDLER'],resolverTeamIds:index===3&&!directorySize?[]:['PILOT_IT']});principals.push(p.id);
   }
-  const directory=createT18Directory();directory.setPrincipal(text(principals[0]));let directoryCalls=0;
-  const offlineDirectory={...directory.directory,port:{async searchAuthorizedCandidates(){directoryCalls++;throw Error('T43_EXTERNAL_DIRECTORY_OFFLINE');},async verifyAuthorizedCandidate(){directoryCalls++;throw Error('T43_EXTERNAL_DIRECTORY_OFFLINE');}}};
   const grants=new Set<string>(),permissions:IncidentDeliveryControlPermissionPort={hasPermission:async({principal_id,incident_id,permission})=>grants.has(principal_id+'|'+incident_id+'|'+permission)};
   const senderCalls:ValidatedSenderRequest[]=[];let outcome:SenderOutcome='UNKNOWN';
   const sender=createCommunicationSenderPort(async request=>{assert.equal(syntheticDelivery,true,'only the explicit isolated recording Sender may run');senderCalls.push(request);return {outcome,provider_message_id:null,error_code:outcome==='ACKNOWLEDGED'?null:'SYNTHETIC_T43_'+outcome,retryable:false};});
@@ -142,7 +139,7 @@ export async function withT43Fixture(run:(f:T43Fixture)=>Promise<void>,{syntheti
      yxxSelfService:{featureFlags:{YIXIAOXIU_SELF_SERVICE_ENABLED:true,YIXIAOXIU_MY_REPORTS_ENABLED:true},reporterFeedbackEnabled:true,reporterFeedbackDraftRecoveryEnabled:true},
      gatewayEnabled:false,senderEnabled:false,externalSendEnabled:syntheticDelivery,incidentFlags:{INCIDENT_CORRELATION_ENABLED:true,INCIDENT_PUBLIC_NOTICE_ENABLED:true,INCIDENT_PRIVATE_NOTICE_ENABLED:true},incidentTestLabel:true,incidentBackgroundMaintenance:false,incidentCandidateWorkspaceEnabled:true,incidentInternalNotesEnabled:true,incidentPublicProgressEnabled:true,incidentOwnerTransferEnabled:true,incidentDeliveryControlEnabled:true,incidentDeliveryControlPermissions:permissions,
      workbenchReporterProfilesEnabled:reporterProfiles,
-     workbenchManualReportsEnabled:true,workbenchReporterCandidatesEnabled:true,manualReporterDirectory:offlineDirectory,...(roster?{reporterSuggestions:roster.options}:{}),workbenchManualReviewEnabled:true,workbenchReviewResolveAndStartEnabled:true,workbenchConversationsEnabled:true,workbenchInternalNotesEnabled:true,workbenchDraftRecoveryEnabled:true,
+     workbenchManualReportsEnabled:true,...(roster?{reporterSuggestions:roster.options}:{}),workbenchManualReviewEnabled:true,workbenchReviewResolveAndStartEnabled:true,workbenchConversationsEnabled:true,workbenchInternalNotesEnabled:true,workbenchDraftRecoveryEnabled:true,
      ticketSelfHandlingEnabled:true,ticketConversationSelfHandlingEnabled:true,ticketStaffCompletionEnabled:true,ticketTakeoverEnabled:true,ticketTakeoverCompletionEnabled:true,ticketAssignmentEnabled:true,ticketWaitingActionsEnabled:true,ticketUnassignEnabled:true,ticketReturnToDispatchEnabled:true,ticketReopenRoundsEnabled:true,botReporterFeedbackEnabled:true,botReporterFeedbackDraftRecoveryEnabled:true,ticketRoundNotificationsEnabled:true,
      workbenchFollowEnabled:true,workbenchPersonalReadEnabled:true,workbenchFollowUpSchedulesEnabled:true,workbenchRealtimeEnabled:true,workbenchActivityEnabled:true,workbenchRemindersEnabled:true,workbenchSearchEnabled:true,workbenchBoardActionsEnabled:true,workbenchAssignmentHistoryEnabled:true,notificationExceptionsEnabled:true,sourceGroupDirectoryEnabled:true});
     if('disabled' in created)throw Error('T43_ENABLED_FULL_SERVICE_RUNTIME_REQUIRED');runtime=created;
@@ -181,7 +178,7 @@ export async function withT43Fixture(run:(f:T43Fixture)=>Promise<void>,{syntheti
    const deferredInbox=createChannelMessageInbox({pool}),processor=createP2016DirectIntakeProcessor(),deferredAssembly=createP2G1HumanOnlyAssembly({projectAfterCommit:false,operationalIntake:{accept:input=>deferredInbox.accept(input,processor)}});
    const deferredInbound=async()=>{const msgid=randomUUID(),accepted=object(await deferredAssembly.handleFrame({cmd:'aibot_msg_callback',headers:{req_id:msgid},body:{msgid,aibotid:'bot-test',chattype:'single',from:{userid:'t43-delayed-'+randomUUID()},msgtype:'text',text:{content:'合成打印机打印不了。'}}}));assert.equal(accepted.ok,true);assert.equal(object(accepted.projection).deferred,true);const backlog=await active.coordinator.backlog();if(backlog.disabled)throw Error('T43_COORDINATOR_DISABLED');assert.ok(backlog.channel_messages>0);return intake(text(object(object(accepted.result).intake).id));};
    const correlate=async()=>{const correlated=await createIncidentCorrelationWorker({pool,enabled:true}).runOnce();assert.ok(correlated.correlated>0,'actual normal reports must produce a real correlation candidate');const importer=createP2012CandidateReviewStore({pool,enabled:true});const pending=await pool.query<{id:string}>("SELECT d.id::text FROM intake.deterministic_decision d WHERE d.result_code='INCIDENT_REVIEW_CANDIDATE' AND NOT EXISTS(SELECT 1 FROM incident.candidate_review c WHERE c.source_decision_id=d.id AND c.source_result_hash=d.result_hash) ORDER BY d.created_at,d.id LIMIT 20");for(const d of pending.rows)await importer.importDecision({decisionId:d.id});const candidates=await pool.query<{id:string}>('SELECT id::text FROM incident.candidate_review ORDER BY created_at,id');assert.equal(candidates.rowCount,1);const selected=candidates.rows[0];assert.ok(selected);return selected.id;};
-   await run({pool,databaseUrl,runtime:active,...(roster?{directory:roster}:{}),origin,backendOrigin,certificateSpki:tls.certificateSpki,staff,member,members,principals,browserCookies:cookies.map(c=>({name:c.name,value:c.value,url:origin+'/'})),directoryCalls:()=>directoryCalls,inbound,pump,project,intake,webReport,manualReport,deferredInbound,correlate,grants,senderCalls,setSenderOutcome:value=>{outcome=value;},deliver:deliveryId=>delivery.deliver({deliveryId})});
+   await run({pool,databaseUrl,runtime:active,...(roster?{directory:roster}:{}),origin,backendOrigin,certificateSpki:tls.certificateSpki,staff,member,members,principals,browserCookies:cookies.map(c=>({name:c.name,value:c.value,url:origin+'/'})),inbound,pump,project,intake,webReport,manualReport,deferredInbound,correlate,grants,senderCalls,setSenderOutcome:value=>{outcome=value;},deliver:deliveryId=>delivery.deliver({deliveryId})});
   }catch(error){failure=error;}
   await closeBrowserTestResources([()=>worker?.stop(),()=>tls?.close(),()=>runtime?.stop(),()=>roster?.close(),async()=>{if(materialRoot)await rm(materialRoot,{recursive:true,force:true});},()=>{if(runtime)assert.equal(runtime.server.listening,false);if(tls)assert.deepEqual(tls.ownedResourceState(),{listeners:0,sockets:0,tlsDirectories:0});}],failure);
  }});}catch(error){outer=error;}

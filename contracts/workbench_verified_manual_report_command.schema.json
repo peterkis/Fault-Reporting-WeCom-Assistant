@@ -1,19 +1,94 @@
 {
-  "$schema":"https://json-schema.org/draft/2020-12/schema",
-  "$id":"workbench_verified_manual_report_command.schema.json",
-  "title":"Planned T18 verified selection, never browser supplied identity or profile",
-  "type":"object","additionalProperties":false,
-  "required":["schema_version","client_command_id","source","description","location","reporter"],
-  "properties":{
-    "schema_version":{"const":1},
-    "client_command_id":{"type":"string","format":"uuid"},
-    "source":{"$ref":"workbench_manual_report_command.schema.json#/properties/source"},
-    "description":{"$ref":"workbench_manual_report_command.schema.json#/properties/description"},
-    "location":{"$ref":"workbench_manual_report_command.schema.json#/properties/location"},
-    "reporter":{"type":"object","additionalProperties":false,"required":["verification","candidate_ref","candidate_version"],"properties":{
-      "verification":{"const":"VERIFIED_SELECTION"},
-      "candidate_ref":{"$ref":"workbench_reporter_candidates.schema.json#/properties/candidates/items/properties/candidate_ref"},
-      "candidate_version":{"$ref":"workbench_reporter_candidates.schema.json#/properties/candidates/items/properties/candidate_version"}
-    }}
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "workbench_verified_manual_report_command.schema.json",
+  "title": "Directory selection for a verified manual report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "client_command_id",
+    "source",
+    "description",
+    "location",
+    "reporter"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 2
+    },
+    "client_command_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "source": {
+      "$ref": "workbench_manual_report_command.schema.json#/properties/source"
+    },
+    "description": {
+      "$ref": "workbench_manual_report_command.schema.json#/properties/description"
+    },
+    "location": {
+      "$ref": "workbench_manual_report_command.schema.json#/properties/location"
+    },
+    "reporter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "verification",
+        "directory_version",
+        "person_ref",
+        "relationship_ref",
+        "department_ref",
+        "selection_ref",
+        "contact_version",
+        "contact",
+        "department",
+        "contact_edited"
+      ],
+      "properties": {
+        "verification": {
+          "const": "DIRECTORY_SELECTION"
+        },
+        "directory_version": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        },
+        "person_ref": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        },
+        "relationship_ref": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        },
+        "department_ref": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        },
+        "selection_ref": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        },
+        "contact_version": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        },
+        "contact": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "department": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "contact_edited": {
+          "type": "boolean"
+        }
+      }
+    }
   }
 }

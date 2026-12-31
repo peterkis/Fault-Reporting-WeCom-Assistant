@@ -137,8 +137,7 @@ async function measureService(f:Fixture,size:Size,count:number,folder:string,rec
 export async function exerciseConcurrency(f:Fixture,folder:string){
   const {state,grant,hooks,publish}=f.directory;
   const operator=f.staff[8],caller=f.principals[8];assert.ok(operator&&caller);
-  const scopes=new Map(f.principals.slice(0,8).map((id,i)=>[id,['s'+(i+1)]]));
-  await grant(f.principals,['PHONE','SEX'],true,scopes);
+  await grant();
   const choice=await chooseReporter(operator,'陈测试410','合成科室80');
   const path='/api/workbench/reporter-directory/suggestions';
   let mixed=0,notGranted=0,lastSuccess='';
@@ -146,7 +145,7 @@ export async function exerciseConcurrency(f:Fixture,folder:string){
     const start=performance.now();
     const results=await Promise.all(f.staff.slice(0,8).map(async(client,index)=>{
       const t=performance.now();
-      const r=await client.post(path,{q:'ztm'});const ms=performance.now()-t;
+      const r=await client.post(path,{q:'ztm',department:'科室'+String(301+index)});const ms=performance.now()-t;
       if(r.status===409&&tag==='overlap')return {status:r.status,ms};
       assert.equal(r.status,200);
       const groups=rows(r.body.groups);
@@ -154,10 +153,10 @@ export async function exerciseConcurrency(f:Fixture,folder:string){
       const names=groups.map(g=>text(g.department_name));
       const gen=expected.find(prefix=>names.every(name=>name.startsWith(prefix)));
       if(!gen)mixed++;
-      if(!names.every(name=>name===gen+String(index+1)))notGranted++;
+      if(!names.every(name=>name===gen+String(index+301)))notGranted++;
       const entries=groups.flatMap(g=>rows(g.people));
       const expectedRows=Array.from({length:409},(_,i)=>i+1).filter(n=>
-        n%330===index+1||(n%7===0&&(n+1)%330===index+1));
+        n%330===index+301||(n%7===0&&(n+1)%330===index+301));
       assert.equal(entries.length,expectedRows.length);
       assert.ok(entries.every(p=>p.display_name==='张同名'));
       assert.equal(Boolean(r.body.stale),stale);
@@ -204,7 +203,7 @@ export async function exerciseConcurrency(f:Fixture,folder:string){
     restored=performance.now()-before;
   });
   waves.push(await wave('restored',['合成科室']));
-  await grant(f.principals.slice(1),['PHONE','SEX'],true,scopes);
+  await grant(false);
   const denied=await f.staff[0]?.post(path,{q:'ztm'});
   assert.equal(denied?.status,403);assert.doesNotMatch(denied.raw,/张同名|person_ref|合成科室/u);
   assert.equal(mixed,0);assert.equal(notGranted,0);

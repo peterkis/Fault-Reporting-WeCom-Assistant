@@ -25,7 +25,7 @@ export function parseReporterChoice(input:unknown):ReporterDirectoryChoice|Saved
 type AuthorizedRow={person:string;employee:string;name:string;label:string;version:string};
 type Grant=ReturnType<ReturnType<typeof authorityReader>>['grant'];
 async function checkRow(pool:PostgresTransaction,scope:string,grant:Grant,row:AuthorizedRow,department:string,guard:Guard){
-  const session=guard(12);
+  const session=guard(11);
   // Name ambiguity is meaningful only inside the operator's visible set.
   // An employee identifier collision anywhere in the source, on the other
   // hand, makes a single-person detail request unsafe.
@@ -42,16 +42,14 @@ async function checkRow(pool:PostgresTransaction,scope:string,grant:Grant,row:Au
         SELECT 1 FROM directory.membership_current rel
         JOIN directory.member_current other USING(source_scope,snapshot_version,provider_user_id)
         JOIN directory.department_current dep USING(source_scope,snapshot_version,provider_department_id)
-        LEFT JOIN jsonb_to_recordset($10::jsonb) allowed(person text,employee text)
-          ON (allowed.person,allowed.employee)=(other.provider_user_id,other.employee_id)
         WHERE rel.source_scope=$1 AND rel.snapshot_version=$3 AND other.provider_user_id<>$4
-          AND rel.provider_department_id=ANY($9::text[]) AND ($10::jsonb IS NULL OR allowed.person IS NOT NULL)
+          AND rel.provider_department_id=ANY($9::text[])
           AND other.account_status IN ('ACTIVE','UNKNOWN')
-          AND (m.sex=ANY($11::text[]) AND other.sex=ANY($11::text[]) AND m.sex<>other.sex) IS NOT TRUE
+          AND (m.sex=ANY($10::text[]) AND other.sex=ANY($10::text[]) AND m.sex<>other.sex) IS NOT TRUE
           AND lower(normalize(dep.name,NFKC))=lower(normalize($8,NFKC))
           AND lower(normalize(other.nickname,NFKC))=lower(normalize($7,NFKC)))
     ) AS valid FROM (${actorSql(session)}) actor`,[scope,grant.principalId,row.version,row.person,department,
-    row.employee,row.name,row.label,grant.departmentIds,grant.people?JSON.stringify(grant.people):null,grant.sexCodes??[],...session.values]);
+    row.employee,row.name,row.label,grant.departmentIds,grant.sexCodes??[],...session.values]);
   if(!result.rows[0])failP2016('FORBIDDEN',403);
   return result.rows[0].valid;
 }
@@ -69,10 +67,10 @@ export function createReporterSelection(settings:SuggestionSettings){
       const {directory_version:version}=input;
       const department=access.grant.departmentIds.find(id=>sign('department',version,id)===input.department_ref);
       if(!department)return stale();
-      // Restrict to one authorized department and any person allowlist in SQL.
+      // Restrict to one authorized department in SQL.
       // HMAC hints are one-way. Match only within that subset, not by a label,
       // never returning extra fields or using an unscoped identity cache.
-      const session=guard(5);
+      const session=guard(4);
       const candidates=await pool.query<AuthorizedRow>(`SELECT visible.* FROM (${actorSql(session)}) actor LEFT JOIN LATERAL (
         SELECT m.provider_user_id AS person,m.employee_id AS employee,m.nickname AS name,
                d.name AS label,s.snapshot_version AS version
@@ -80,12 +78,9 @@ export function createReporterSelection(settings:SuggestionSettings){
         JOIN directory.membership_current r USING(source_scope,snapshot_version)
         JOIN directory.member_current m USING(source_scope,snapshot_version,provider_user_id)
         JOIN directory.department_current d USING(source_scope,snapshot_version,provider_department_id)
-        LEFT JOIN jsonb_to_recordset($4::jsonb) allowed(person text,employee text)
-          ON (allowed.person,allowed.employee)=(m.provider_user_id,m.employee_id)
         WHERE s.source_scope=$1 AND r.provider_department_id=$3
           AND m.account_status IN ('ACTIVE','UNKNOWN') AND m.nickname IS NOT NULL
-          AND ($4::jsonb IS NULL OR allowed.person IS NOT NULL)
-        LIMIT 20001) visible ON true`,[scope,actor,department,access.grant.people?JSON.stringify(access.grant.people):null,...session.values]);
+        LIMIT 20001) visible ON true`,[scope,actor,department,...session.values]);
       authorized();
       if(!candidates.rows.length)failP2016('FORBIDDEN',403);
       if(candidates.rows.length>20000)return unavailable();

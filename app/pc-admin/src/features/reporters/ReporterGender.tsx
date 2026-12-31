@@ -9,7 +9,7 @@ export function ReporterGender({item,principalId,showSource=false}:{
   useDeniedItemsRevision();
   const sex=item.reporter_sex;
   if(!sex||getHoverItemDeniedStatus(principalId,item))return null;
-  const source=sex.source==='LATER_LOOKUP'?'事后核实':sex.source==='HISTORICAL_EVIDENCE'?'历史补录':null;
+  const source=sex.source==='LATER_LOOKUP'?'事后核实':null;
   return <span className="ds-reporter-gender" data-tip={source??undefined}>
     <GenderIcon gender={sex.value}/>
     {showSource&&source?<small>{source}</small>:null}

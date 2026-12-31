@@ -79,7 +79,7 @@ test('compiled receive-only Bot admits a new visible sender and group, deduplica
     'SELECT ticket_id,source_intake_id,reporter_identity_hash FROM intake.ticket_reporter_profile ORDER BY ticket_id LIMIT 1')).rows[0];
    assert.ok(row);
    const sample={ticketId:row.ticket_id,intakeId:row.source_intake_id,identityHash:row.reporter_identity_hash,
-    value:'MALE' as const,source:'HISTORICAL_EVIDENCE' as const,capturedEpochMs:null};
+    value:'MALE' as const,source:'LATER_LOOKUP' as const,capturedEpochMs:'1780272000000'};
    assert.equal(await fillTicketReporterSex(pool,sample,true),'FILLED');
    for(const active of [true,false]){
     f.settings.workbenchReporterProfilesEnabled=active;f.save();await rm(f.settings.notificationBindingsFile);
@@ -99,7 +99,7 @@ test('compiled receive-only Bot admits a new visible sender and group, deduplica
      assert.equal((await staff.get(path+'?include_reporter_sex=bad')).status,400);
      const current=await staff.get(path+'?include_reporter_sex=true');
      assert.equal(current.status,200);
-     assert.deepEqual(current.body.reporter_sex,active?{value:'MALE',source:'HISTORICAL_EVIDENCE',captured_at:null}:undefined);
+     assert.deepEqual(current.body.reporter_sex,active?{value:'MALE',source:'LATER_LOOKUP',captured_at:'2026-06-01 08:00:00'}:undefined);
     }finally{assert.equal((await upgraded.stop()).process_count,0);}
    }
    assert.equal((await pool.query("SELECT 1 FROM intake.ticket_reporter_profile WHERE ticket_id=$1 AND reporter_sex='MALE' AND sex_captured_epoch_ms IS NULL",[row.ticket_id])).rowCount,1);

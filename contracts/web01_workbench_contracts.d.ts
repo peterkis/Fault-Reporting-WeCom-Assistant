@@ -70,7 +70,7 @@ export interface WorkbenchRecord {
 }
 export interface WorkbenchDetail {
   registered_media?:import('./workbench_attachment_contracts.js').AttachmentPage;
-  reporter_sex?: {value:'MALE'|'FEMALE';source:'REPORT_SNAPSHOT'|'LATER_LOOKUP'|'HISTORICAL_EVIDENCE';captured_at:string|null}|null;
+  reporter_sex?: {value:'MALE'|'FEMALE';source:'REPORT_SNAPSHOT'|'LATER_LOOKUP';captured_at:string}|null;
   item: WorkbenchCard; description: string | null;
   /** First receipt/registration of the original report, when its source is readable. */
   reported_at?: string | null;

@@ -31,8 +31,7 @@ test('MRD-04 first Worker publication reaches administrator settings without rev
      selection:{bindingsFile,contactSource:'PROVIDER_DETAIL',sexDictionary:{male:'M',female:'F'}}};
    const {corpId,agentId,validationProfile}=f.settings.memberEntry;
    const scope=reporterScope(f.settings.workbenchReporterDirectory,corpId,agentId,validationProfile);
-   const grants={schemaVersion:1,scope,revision:1,validUntilEpochMs:String(Date.now()+3_600_000),
-     grants:[{principalId:reader.id,departmentIds:['a'],selectionFields:['PHONE','SEX']}]};
+   const grants={schemaVersion:2,scope,revision:1,validUntilEpochMs:String(Date.now()+3_600_000),departmentIds:['a'],selectionFields:['PHONE','SEX']};
    await writeFile(searchGrantsFile,JSON.stringify(grants));
    f.env.THIRD_STAFF_INFO_SYNC_KEY='synthetic-directory-key';
    f.env.THIRD_STAFF_SELECTION_KEY='synthetic-selection-key';
@@ -125,7 +124,7 @@ test('MRD-04 first Worker publication reaches administrator settings without rev
       UNION ALL SELECT 1 FROM communication.message UNION ALL SELECT 1 FROM communication.outbox
       UNION ALL SELECT 1 FROM communication.delivery`);
     assert.equal(effects.rowCount,0);
-    await writeFile(searchGrantsFile,JSON.stringify({...grants,revision:2,grants:[]}));
+    await writeFile(searchGrantsFile,JSON.stringify({...grants,revision:2,validUntilEpochMs:String(Date.now()-1)}));
     assert.equal((await handler.post(suggestions,{q:'合'})).status,403);
     assert.equal((await handler.post(selected,choice)).status,403);
     await writeFile(searchGrantsFile,'{');
@@ -179,8 +178,7 @@ test('MRD-06 an admin follows the accepted sync through settings, including a lo
      searchGrantsFile,selection:{bindingsFile,sexDictionary:{male:'M',female:'F'}}};
    const {corpId,agentId,validationProfile}=f.settings.memberEntry;
    const scope=reporterScope(f.settings.workbenchReporterDirectory,corpId,agentId,validationProfile);
-   await writeFile(searchGrantsFile,JSON.stringify({schemaVersion:1,scope,revision:1,validUntilEpochMs:f.bindings.validUntilEpochMs,
-     grants:[{principalId:reader.id,departmentIds:['a'],selectionFields:['SEX']}]}));
+   await writeFile(searchGrantsFile,JSON.stringify({schemaVersion:2,scope,revision:1,validUntilEpochMs:f.bindings.validUntilEpochMs,departmentIds:['a'],selectionFields:['SEX']}));
    f.env.THIRD_STAFF_INFO_SYNC_KEY='synthetic-directory-key';
    f.env.THIRD_STAFF_SELECTION_KEY='synthetic-selection-key';
    let controller:Awaited<ReturnType<typeof workbenchMain>>;

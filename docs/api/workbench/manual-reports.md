@@ -1,12 +1,13 @@
 # 电话／现场代录接口（T17 手填、T18 核实选择与 T19 本人处理）
 
-普通代录的 `schema_version: 2` 及受控迁移见[按已选通讯录成员受理](manual-directory-admission.md)。本页保留 v1 的请求、回执和已核实候选协议。
+正式新建采用[目录 V2](manual-directory-admission.md)或手填 V1。原候选列表、授权端口与旧选择命令依 [ADR-0082](../../../adr/0082_prelaunch_current_contracts.md) 退役。
+
 
 本页涉及的看板和事项详情读取在角色或处理组快照变化时可返回可重试的 403 `P2_016_SCOPE_SNAPSHOT_CHANGED`。按状态处理的客户端沿用各读取入口的 403 行为。见[看板与详情](board.md)。
 
 返回[API 导航](../README.md) · [入口索引](../endpoint-index.md) · [T17 执行记录](../../../plans/admin-workbench-integration/execution/t17.md) · [T18 执行记录](../../../plans/admin-workbench-integration/execution/t18.md) · [T19 执行记录](../../../plans/admin-workbench-integration/execution/t19.md)
 
-本页描述当前实现的 HTTP 合同：工作人员手填报修、受控成员候选与明确选择、原命令回执、MANUAL 复核材料及正式管理端展示、明确代录后本人承接开始。相关功能默认关闭。具体被测提交、通过/失败/未运行项目及整票状态以执行记录为准；实现存在不代表生产启用、真实外部目录验证或 Gate 批准。
+本页描述当前实现的 HTTP 合同：工作人员手填报修、受控成员候选与明确选择、原命令回执、MANUAL 复核材料及正式管理端展示、明确代录后本人承接开始。正式人工工作台保留创建权限检查。具体被测提交、通过/失败/未运行项目及整票状态以执行记录为准；实现存在不代表生产启用、真实外部目录验证或 Gate 批准。
 
 ## 1. 入口、认证与开关
 
@@ -18,7 +19,6 @@
 | --- | --- |
 | `GET /api/lifecycle/bootstrap` | 原工作人员引导信息，含下列可选能力字段；字段仅控制入口展示 |
 | `GET /api/workbench/reports/capabilities` | 当前创建许可、033/042 readiness 与本用途恢复能力 |
-| `GET /api/workbench/reporter-candidates?q={query}&limit={limit}&cursor={opaque}` | 获权候选页；只搜索，不选择、不受理、不写命令账本 |
 | `POST /api/workbench/reports` | 手填或明确选择后受理；新成功 202、原意图成功重放 200 |
 | `GET /api/workbench/reports/commands/{commandId}` | 只读核对原 UUID 的 UNKNOWN／FAILED／COMMITTED |
 | `GET /api/manual-reviews/{reviewId}` | 在原 Review 权限内返回该次 MANUAL 材料与安全资料快照 |
@@ -28,75 +28,21 @@
 | 宿主配置 | 默认值与关系 |
 | --- | --- |
 | `workbenchManualReportsEnabled` | `false`；关闭代录用途，拒绝其 capabilities／POST／receipt，不读取 042 存储 |
-| `workbenchReporterCandidatesEnabled` | `false`；必须同时启用原代录用途，才开放候选查询和 VERIFIED_SELECTION POST |
-| `manualReporterDirectory` | `null`；显式装配受控应用、目录 scope 与窄 Directory Port，浏览器不得覆盖 |
 | `terminalStorage.manualReportDrafts` | 仅控制新报修的普通与本人处理草稿、原命令 GET 核对。需要同时开启代录用途。人工首版 APP 配置默认 `false`，仅接受布尔值 |
 | `workbenchDraftRecoveryEnabled` | 通用 Runtime 默认 `false`。旧调用方省略新选项时，代录恢复沿用此值。显式指定新选项为 `true` 或 `false` 时均优先，备注、转派和复核仍沿用原值 |
 | `workbenchManualReviewEnabled` | `false`；MANUAL 复核材料工作区还受原 T14 开关和对象权限约束 |
 
-bootstrap 的 `manual_reports_enabled`、`reporter_candidates_enabled`、`manual_report_draft_recovery_enabled` 缺省视为 false，非法组合拒绝；候选位为原代录与候选 option 的合取。实际创建许可仍取 capabilities 并由服务器每次操作验证。capabilities 闭合返回：
+创建和草稿授权由当前登录、角色、组资格及终端策略共同决定。没有独立旧候选开关。
 
-```json
-{"can_create":true,"manual_contact_required":true,"external_notification":false,"draft_recovery_enabled":false}
-```
+## 2. 通讯录选择与手填
 
-这里的 `manual_contact_required:true` 是手填入口基线，不能替代某次核实选择结果的独立通知资格。代码：[宿主装配](../../../app/server/src/p2-016-runtime.mts)、[bootstrap](../../../app/server/src/p2-016-workbench-http.mts)、[代录 handler](../../../app/server/src/workbench-manual-reports.mts)。
+搜索、分页、详情及原选择恢复沿[获准通讯录](reporter-suggestions.md)。检索文件仅接受明确批准的 V2 站点范围。员工登录、检索、核实、字段读取和真实投递分别核对。
 
-## 2. 候选查询 GET
+## 3. 代录 POST
 
-只接受各出现一次的 `q`、`limit`、`cursor`。`q` 去首尾空白后 2–100 个字符，原值拒绝控制字符；`limit` 默认 10、最大 20；`cursor` 省略表示第一页，否则为 1–512 个 `[A-Za-z0-9_-]` 字符的 opaque 引用。PC 当前每页请求 10 项。
+手填使用[手填合同](../../../contracts/workbench_manual_report_command.schema.json)，reporter.verification 为 UNVERIFIED。姓名、电话或科室相同也不会获得成员归属。
 
-返回闭合形状见[候选页 Schema](../../../contracts/workbench_reporter_candidates.schema.json)：
-
-```text
-{schema_version:1, candidates:[{
-  candidate_ref, candidate_version, display_name, departments,
-  profile_source:WECOM_DIRECTORY|THIRD_PARTY_STAFF_DIRECTORY,
-  binding_verified:true, message_reachability:REACHABLE|UNREACHABLE|UNKNOWN
-}], next_cursor:string|null, manual_fallback_available:true}
-```
-
-候选数不超过请求 limit，整页最多 16 KiB；`candidate_ref` 为 32–256 个上述字符，`candidate_version` 为 64 位小写 SHA-256 字符串。姓名及各部门名称为 1–100 字符、非纯空白、无控制字符，每人最多 20 个唯一部门名称。保留目录原资料，不按姓名或部门文本推导身份；不返回电话、工号、头像、原始外部 ID 或完整目录。
-
-`searchAuthorizedCandidates` 必须先裁剪 principal 在配置应用/目录中的获权对象，再分页。Port 负责 cursor 与 principal、corp/app、目录 scope、query、limit、资料版本的绑定及最多 5 分钟有效期；不存在、过期或不匹配的 cursor 用 400 拒绝。宿主对输入、闭合页形状、大小和资源预算再次检查。opaque 引用与 `binding_verified:true` 都不是提交授权凭据。
-
-合法无结果为 200 空页。配置缺失、目录离线/超时（含目录 `55P03` 等存储错误）或无效/超限页保持返回 `503 P2_016_ACTION_FAILED`（`retryable:true`），不能伪装成空页。查询结束后当前人员失权为 403；搜索不会调用提交验证、创建 Intake/Ticket、保存 profile/proof/receipt 或产生外发。
-
-## 3. 代录 POST：两个互斥 reporter 分支
-
-顶层闭合字段和基础限制相同：
-
-| 字段 | 约束 |
-| --- | --- |
-| `schema_version` | 固定 `1` |
-| `client_command_id` | UUID，与 Idempotency-Key 相等；同一意图重试保持不变 |
-| `source` | `PHONE` 或 `ON_SITE` |
-| `description` | 去首尾空白后 1–4000 字符；允许换行，拒绝非法控制字符 |
-| `location` | 闭合 `{text,unknown}`；unknown=true 时 text 必须 null；否则为非空 1–200 字符单行位置 |
-| `reporter` | 只能采用下面一个闭合分支 |
-
-Body 最多 16 KiB。字段不得包含患者详情、口令或其它敏感业务记录。
-
-**T17 手填**：[命令 Schema](../../../contracts/workbench_manual_report_command.schema.json)。`reporter` 为 `{"verification":"UNVERIFIED","name":"合成报修人","contact":"人工联系100","department":null}`。姓名和联系方式各 1–100 字符，科室为 null 或 1–100 字符；去首尾空白、拒绝控制字符。服务器保留 `HAND_ENTERED` 快照，不自动匹配目录，不把名字、电话或科室变成身份绑定。手填不依赖目录、映射 proof 或 045/051。
-
-**T18 核实选择**：[命令 Schema](../../../contracts/workbench_verified_manual_report_command.schema.json)。`reporter` 仅为 `{verification:VERIFIED_SELECTION,candidate_ref,candidate_version}`。ref/version 沿候选页约束；禁止添加 name、departments、contact、actor、proof、app、scope 或收件人 ID。服务器重查当前绑定、对象权限、版本及可达性，不能只回显浏览器的 version。拒绝后不自动降为手填或改绑；显式改为手填属于新意图，必须使用新 UUID，并先解决原操作的不确定结果。
-
-成功返回原持久受理结果；不把 Review 称为已建 Ticket：
-
-```text
-{ok:true, client_command_id, intake_id, intake_no, source,
- reporter_verification, manual_contact_required, external_notification:false,
- result_code, ticket:{id,number,status}|null, review:{id,status:PENDING}|null,
- replayed, [仅 VERIFIED: notification_eligibility]}
-```
-
-| 分支/本次观察 | `reporter_verification` | `notification_eligibility` | `manual_contact_required` |
-| --- | --- | --- | --- |
-| 手填 | `UNVERIFIED` | 字段不存在 | `true` |
-| 明确绑定且目标应用 REACHABLE | `VERIFIED` | `ELIGIBLE` | `false` |
-| 明确绑定但 UNREACHABLE／UNKNOWN | `VERIFIED` | `NOT_REACHABLE` | `true` |
-
-见[手填结果 Schema](../../../contracts/workbench_manual_report_result.schema.json)、[核实结果 Schema](../../../contracts/workbench_verified_manual_report_result.schema.json)。回执不含人员姓名/联系方式、完整描述或 private proof。所有分支均 `external_notification:false`；资格不表示已创建 Delivery 或已送达。T18 不调用 SDK/Sender，后续 H5／VERIFIED_MANUAL 通知由 T25（#80）与原独立外发开关、Outbox/Delivery 合同承担。
+核实代录使用[新建合同](../../../contracts/workbench_verified_manual_report_command.schema.json)。正文须含 schema_version 2、DIRECTORY_SELECTION 及原人、关系、科室、核实与联系版本。服务端用当前操作者、原身份和当前字段资格核实，禁止提交旧候选引用。
 
 ### PC 原页回执与连续登记
 
@@ -115,7 +61,8 @@ Body 最多 16 KiB。字段不得包含患者详情、口令或其它敏感业�
 
 账本沿原 authenticated principal＋`WORKBENCH_MANUAL_REPORT` 用途＋UUID，保存规范化原命令的 hash。相同 UUID 改变原意图返回 409，不改写旧命令或快照。业务 savepoint 内仅已明确确认的业务拒绝回滚受理事实并写入终态 `FAILED` 回执；暂态存储故障（`40P01`/`55P03`/`57014`/`40001`/`25P03` 或显式 `503 WORKBENCH_STORAGE_FAILED`）、可重试 `403 P2_016_SCOPE_SNAPSHOT_CHANGED` 及未确认的目录超时、端口占用、畸形证明（含含 `INACTIVE`/`UNVERIFIED` 但时钟或任意字段不完整的证明）均回滚整笔事务且**不写终态 `FAILED` 回执**，同一 UUID 恢复后可重新执行并重放。其他非暂态数据库异常（如触发器 `P0001`、缺表 `42P01` 等部署故障）保持基线兜底：回滚业务 savepoint 后写入终态 `FAILED / P2_016_ACTION_FAILED`，同一 UUID 重放返回 `503` 已存结果而不再执行，需以新 UUID 重新提交。没有另建 Ticket、Person、owner 或 receipt 事实源。
 
-核实选择的 POST 成功重放必须先重新验证当前创建权，并对原保存的目标执行 `READ_COMMITTED` 对象授权。并发原命令先提交时，返回前仍补原目标 READ 和人员/目标围栏。GET 最小回执则只沿当前工作人员权限、原 principal 和用途读取原账本，不依赖在线 Directory 或新资料，也不回传对象 profile。
+核实选择成功重放时须核对当前创建权、原身份、组织关系和当前会话。并发相同命令只受理一次。
+
 
 启用本用途恢复后，`GET /api/workbench/reports/commands/{commandId}` 返回 200 的三种闭合形状：
 
@@ -127,22 +74,7 @@ Body 最多 16 KiB。字段不得包含患者详情、口令或其它敏感业�
 
 见[回执 Schema](../../../contracts/workbench_manual_report_receipt.schema.json)。READ ONLY 事务在读取前与返回前核验当前创建权限。UNKNOWN 不写账本，也不证明未提交；同 UUID 的其它 principal 或其它用途返回 UNKNOWN。失去当前创建权后读取/重放拒绝，不能据此创建新意图重试；闭合保存结果无效为 503。恢复开关关闭时 GET 回执拒绝且不查询账本。关闭恢复不等于撤销创建权，不批量删除本机旧稿或服务端受理。当前创建权确实撤销时同时清理普通与本人处理两个用途的敏感草稿，保留仍未核对的操作标识。核对不授予新建权限，不回传原报修正文。
 
-**HTTP 拒绝状态本身不等于确定未受理。** 核实选择的 Directory 前置核验失败后，只有当前创建权限仍有效，且原 actor/body/UUID/purpose 在原账本锁下确定为 FAILED，服务器才返回以下闭合失败信号（403 为示例）：
-
-```json
-{
-  "error":{"code":"P2_016_FORBIDDEN","retryable":false},
-  "receipt":{
-    "client_command_id":"00000000-0000-4000-8000-000000000018",
-    "state":"FAILED",
-    "error":{"code":"P2_016_FORBIDDEN","retryable":false}
-  }
-}
-```
-
-顶层只有 error/receipt，receipt 只有原 UUID、FAILED 和 error；两个 code 必须相同，retryable 均 false，不含资料/目标。原 COMMITTED 不得被失败覆盖，也不通过对象拒绝返回其正文。目录等待期间当前创建权失效，先拒绝，不为该失败新建账本记录。定义与解析见[拒绝类型](../../../contracts/workbench_reporter_candidates_contracts.d.ts)、[闭合 decoder](../../../app/pc-admin/src/contracts/workbench-manual-report-browser-contracts.mts)。
-
-浏览器仅在严格解析同 UUID 的 FAILED 信号且重新读取的当前创建能力仍获准时，结算原标识并允许显式手填。额外字段、错 UUID、矛盾 state/code 或普通错误都不证明失败。提交后权限复验拒绝、网络丢响应等保留 UNKNOWN 和原操作；权限恢复也不自动重提，仅按原 UUID 显式或重连只读核对。真正创建失权仍按原用途清理敏感内容。
+HTTP 拒绝本身不能证明未受理。原操作只有通过原 UUID 和当前权限核对后才能结算。失权清除私有内容。
 
 | 状态 | 主要情形 |
 | --- | --- |
@@ -156,37 +88,9 @@ Body 最多 16 KiB。字段不得包含患者详情、口令或其它敏感业�
 
 422 不使用。稳定错误沿 `P2_016_*` 公共约定；可能提交过的选择命令不能仅凭 code 或 HTTP 状态清除原操作。
 
-## 5. 服务端身份验证 Port（不是公开 REST）
+## 5. 服务端核实
 
-[Port 类型](../../../contracts/workbench_reporter_candidates_contracts.d.ts)与[私有 envelope Schema](../../../contracts/workbench_reporter_verification.schema.json)仅用于受控服务端适配。宿主固定 application、directorySourceScope，以及来自现有映射 authority 的 `mappingConfigHash,mappingProofRef,proofKind,validationProfile`；GET 可不配置 verificationAuthority，VERIFIED POST 必须配置并校验。`SYNTHETIC` 只允许 `ISOLATED_TEST`，`LIVE` 标记不构成现场或发送授权。
-
-身份复用既有 `YxxIdentityMapping` 的 `VERIFIED_DELEGATED_MAPPING/configHash`、`YxxMemberScope` 的 corp/app/canonical scope/proofRef、Directory Provider/Store 与显式 ProviderUidResolver。第三方 user_id、wecom_id、官方 open_userid、Bot UID、姓名或手机号没有自动等价关系；directory.identity_binding 本身也不能证明目标应用账户或消息可达性。
-
-`verifyAuthorizedCandidate` 接收当前 principal、受控 application/目录 scope、原 selection、AbortSignal，及以下互斥用途：
-
-| 用途 | 服务器传入 | Port 成功返回 |
-| --- | --- | --- |
-| `ADMISSION` | `committed_target_scope:null` | 当前完整 `proof` |
-| `READ_COMMITTED` | 从原账本关联 Intake 取得的原 `YxxMemberScope` | 与该原目标精确相等的 `target_scope` |
-
-共同返回闭合字段为 `schema_version:1,purpose,selection,application,directory_source_scope,actor_principal_id,object_access:ALLOWED,authorized_at,authorized_at_epoch_ms,valid_until,valid_until_epoch_ms`，再只允许各自的 proof 或 target_scope。目录等待在数据库事务外；返回后、进入受理事务及回复前按实现重验权限和证明。
-
-ADMISSION 同时检查：用途/selection 精确匹配；envelope/proof actor 为当前人员；两层 corp/app、目录 scope 与宿主相同；mapping hash、scope.proofRef、proofKind 匹配受控 pin；账户 ACTIVE、绑定 VERIFIED；reachability.target_scope_hash 与同目标应用的 proof.scope.scopeHash 相同。STALE/CONFLICT、停用、跨对象/应用或重核失败不能降级或换人。REACHABLE 必须有该目标的独立非空可达性 proof；ACTIVE、目录存在或可登录均不能替代。
-
-`candidate_version` 使用既有 `hashP2016` 稳定 canonical JSON，精确输入为：
-
-```text
-{candidate_ref,scope,mapping_config_hash,verification_method,profile_source,
- directory_source_scope,directory_snapshot_version,profile_at_report,
- binding_proof_ref,account_status,binding_state,proof_kind,
- reachability:{status,target_scope_hash}}
-```
-
-GET producer 与 ADMISSION producer 基于同一现有权威生成/重算，宿主再次重算。profile 包含报修时姓名、部门；scope 不能从姓名/手机号生成。授权/过期时刻、可达性检查时刻与其短期 proof_ref 不参与版本，避免时钟推进制造版本冲突；稳定资料、绑定或可达性观察改变会使原选择提交返回 409。
-
-绝对时刻采用 Asia/Shanghai 无时区后缀秒精度字符串和 epoch 毫秒字符串双值，须由[时间合同](../../../app/server/src/platform/time-contract.mts)验证一致，不能用 Date.parse 猜时区。授权/验证不能在未来，返回时授权不超过 5 分钟；`0 < valid_until_epoch_ms-authorized_at_epoch_ms <= 300000` 且当前时刻未过期。proof.verified_at 与授权时刻相同，reachability.checked_at 不晚于它且间隔至多 5 分钟。envelope 最多 16 KiB；畸形、错 pin、错 actor/app/目标或时间不自洽拒绝，不制造成功。
-
-READ_COMMITTED 只证明当前可读原对象：target 必须与原持久目标一致，不要求旧 candidate_version 等于最新目录版本，不重建 profile/reachability 或改写原结果。原 ADMISSION 的过期时钟不被当成新的授权。实现：[候选边界](../../../app/server/src/workbench-reporter-candidates.mts)、[proof 解析与原目标](../../../app/server/src/workbench-reporter-verification.mts)。
+[当前核实](../../../app/server/src/manual-reporter-selection.mts)和[受理](../../../app/server/src/manual-reporter-admission.mts)只接受当前目录关系。内部 045 结构里的 selection 对应不可变原人证明。浏览器不能提交该结构。
 
 ## 6. 受理规则、MANUAL 复核与来源展示
 
@@ -215,7 +119,8 @@ MANUAL 复核沿原账本、材料 capture hash/provenance 和事务，仅执行
 
 [草稿与待核对入口](../../../app/pc-admin/src/features/manual-report/ManualReportOperations.tsx) 在未启用本用途恢复时不读取本机列表。启用后按当前员工和用途分开计数。仅打开草稿时[核对当前权限并读取必要摘要](../../../app/pc-admin/src/features/manual-report/manual-draft-preview.ts)，本人模式另核对原组。切换前先完成可写内容的保存，原操作未定时先验证其留存。满额进入管理，取消丢弃不修改任何稿件，确认删除再次核对归属、修改记录和编辑权。其他窗口正在编辑的稿件只可查看。待核对只显示办理模式、时间和核对入口，不从服务端返回浏览器存储目录。
 
-表单通过授权候选 combobox/option 明确选择，提交仍由服务器重新核实。SEARCH 对象拒绝只触发当前创建能力重读；仍获权则保留描述、位置、来源和姓名，用户可以明确改为手填。已发 POST 的拒绝按第 4 节确定信号/UNKNOWN 规则处理；不能把“目录不可用”自动转为未核实提交。
+通过通讯录明确选择后，提交时再次核实。拒绝、同名冲突和资料变化不会静默改为手填。
+
 
 草稿复用 T03 当前浏览器 AES-GCM、不可导出 key、最多 20 份/每份 16 KiB、首次保存后固定最长 24 小时。scope 绑定 principal、intake、随机本机草稿 UUID 和 manual-report 用途。该 UUID 只标识浏览器草稿，真实 Intake UUID 仅由受理返回。恢复先核对当前账号和创建能力，只保存业务密文，不保存 Cookie/CSRF 等凭据。
 
@@ -225,9 +130,7 @@ MANUAL 复核沿原账本、材料 capture hash/provenance 和事务，仅执行
 
 [编辑状态](../../../app/pc-admin/src/features/drafts/use-manual-editor.ts)只作界面提示。[本机存储](../../../app/pc-admin/src/features/drafts/encrypted-drafts.ts)在写入、切换、丢弃和回执清理事务中校验当前编辑代次，发起受理前另核原命令与已保存版本。存储失败时不另发命令。广播只用于失效和请求切换窗口，不含姓名、电话或描述。退出、失权时随对应作用域一并清理占用，避免旧持有者续期。旧客户端不识别新占用协议，版本回退前需先停止编辑并关闭旧窗口。
 
-旧固定槽位 `00000000-0000-4000-8000-000000000072` 按用途分别迁入。打开对应稿时以原权限读取，校验旧载荷和原处理组，在新 UUID 下重新加密、解密比对后原子转存。中断保留原槽位或已完整提交的新槽位。未定命令沿原作用域核对，旧选择意图不推断成员。关闭恢复后不再写入新稿，保留既有副本。升级前的客户端不识别分稿，不应在旧端覆盖或清除这些副本。
 
-- 未提交的旧候选只保存选择意图，刷新后需重新选择成员或明确手填。关闭候选时不能静默变为手填。
 - 新目录中明确核实的选择沿[加密草稿扩展](../../../app/pc-admin/src/features/manual-report/saved-reporter.ts)保留当时人员、科室关系、核实时间和字段来源，以及本单回拨号码、手改标记和原处理组。普通与本人处理互切仍沿用同一槽位。先确认主体、创建权限、原处理组和当前人员资料读取资格再展示。组不再适用时不代选其它组。手填沿用的目录字段仍按原人检查，不能通过切换到手填绕过权限。
 - `POST /api/workbench/reporter-directory/draft-access` 是使用原登录、同源校验和 CSRF 的只读请求。仅接收 `directory_version`、`person_ref`、`department_ref`、`relationship_ref`、`selection_ref`，不接受客户端提供的姓名、电话或授权结论。仅在代录、草稿恢复和目录选择启用时可用。响应只含 `phone_allowed`、`sex_allowed` 两个布尔值。当前关系或授权不符时不返回资料。应用在只读事务内验证原关系与原绑定，无目录重搜、外部取号或受理操作。超过短期核验有效期时可按现权查看未过期草稿的上次记录，保存时仍须重新核实。
 - 已提交结果未知：只保存一次原命令 body、selection ref/version 和 UUID；不得修改原意图、重新选择覆盖或自动 POST。正文过期后仅保留 opaque 操作标识，支持用户显式 GET 或重连只读核对。
@@ -251,7 +154,8 @@ migrateWorkbenchVerifiedManualReports({databaseUrl, mode?:'check'|'apply'})
 
 资源维持单 App/Worker、Gateway 单活动连接、SSE 默认 32、共享 pool max4/总预算建议不超过 8。T18 搜索与核验共用一个目录在途位，整次等待加解析上限 2000ms；每 principal 每 60 秒最多 10 次，最多 128 个活跃速率主体、惰性清理，无无限队列或后台全量同步。超时会 abort；适配器忽略 abort 时，在原 Promise 真正结束前继续占用唯一在途位。没有新增常驻 worker；仅使用有界请求 deadline timer。
 
-关闭 `workbenchReporterCandidatesEnabled` 停止候选搜索和核实 POST，保留原快照/账本，既有手填与 GET 回执继续按各自开关和权限工作。关闭原代录用途停止其入口；关闭恢复能力停止本用途 GET 回执。恢复/结构修复使用前向迁移，不能 drop 旧事实、修改旧 SQL、重写历史 proof 或撤掉约束。真实目录/映射适配、外部发送、用户库、部署、full/certify 和 Gate 启用沿原独立授权边界。
+无检索资格或依赖失败时禁止核实代录。独立手填资格仍按现有角色核实。
+
 
 ## 9. 验证与历史导航
 
@@ -260,7 +164,8 @@ migrateWorkbenchVerifiedManualReports({databaseUrl, mode?:'check'|'apply'})
 | 风险/入口 | 主要测试源码 |
 | --- | --- |
 | 手填、规则、复核与原回执 | [T17 HTTP](../../../tests/wbint-t17-manual-report.integration.test.mts)、[规则](../../../tests/wbint-t17-manual-report-policy.test.mts)、[风险](../../../tests/wbint-t17-manual-risks.integration.test.mts)、[回执](../../../tests/wbint-t17-manual-receipts.integration.test.mts) |
-| 候选 GET、核实 POST、正式选择资料 | [GET](../../../tests/wbint-t18-reporter-candidates.integration.test.mts)、[POST](../../../tests/wbint-t18-verified-selection-admission.integration.test.mts)、[生产 bundle](../../../tests/wbint-t18-normal-verified-form.browser.test.mts)、[聚合标签](../../../tests/t18-verified-summary.integration.test.mts) |
+| 通讯录、核实受理和草稿 | [分组检索](../../../tests/wbint-t18-reporter-candidates.integration.test.mts)、[V2 提交](../../../tests/wbint-t18-verified-selection-admission.integration.test.mts)、[失败核对](../../../tests/t18-postcommit-refusal.browser.test.mts) |
+
 | Proof/预算、重放/撤权/回滚、迁移 | [proof/resources](../../../tests/t18-candidate-proof-resources.test.mts)、[admission boundaries](../../../tests/t18-verified-admission-boundaries.integration.test.mts)、[迁移入口](../../../tests/t18-required-migrations.integration.test.mts) |
 | 拒绝与恢复 | [明确回退](../../../tests/t18-candidate-refusal.browser.test.mts)、[选择与 UNKNOWN 恢复](../../../tests/t18-selection-recovery.browser.test.mts)、[拒绝 codec](../../../tests/t18-rejection-contract.test.mts)、[拒绝账本](../../../tests/t18-rejection-ledger.integration.test.mts)、[提交后拒绝](../../../tests/t18-postcommit-refusal.browser.test.mts) |
 

@@ -2,7 +2,6 @@ import {migrateReporterSync} from '../app/server/scripts/manual-reporter-sync-mi
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {withWeb01Fixture} from './helpers/web01-workbench-fixture.mjs';
-import type {ManualReporterDirectoryOptions} from '../contracts/workbench_reporter_candidates_contracts.js';
 import {mkdtemp,rename,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
@@ -16,7 +15,7 @@ import {createHash,createHmac,randomBytes,randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import type {Server} from 'node:http';
 import {createPilotAccessService} from '../app/server/src/p1-009-pilot-access-workbench.mjs';
-import {createT18Directory,applyT18ForwardCheck} from './helpers/t18-verified-fixture.mjs';
+import {withDirectoryAdmissionFixture} from './helpers/manual-directory-admission.mjs';
 import type {PoolConfig} from 'pg';
 import {withT43Fixture,object,rows,text} from './helpers/t43-full-service-fixture.mjs';
 import {chooseReporter} from './helpers/t43-manual-directory.mjs';
@@ -49,7 +48,7 @@ test('workbench directory follows staff eligibility without per-user grants and 
         person_ref:first.person_ref,relationship_ref:first.relationship_ref}};
     };
     const fill=(client:typeof admin,choice:unknown)=>client.post(base+'contact',{choice,mode:'fill'});
-    await d.grant([]);
+    await d.grant(false);
     assert.equal((await search(handler)).status,403);
     await replace(site);
     const first=await pick(admin);
@@ -71,7 +70,10 @@ test('workbench directory follows staff eligibility without per-user grants and 
     assert.equal((await pick(handler)).sex,'FEMALE');
     await replace({...site,validUntilEpochMs:String(Date.now()-1000)});
     assert.equal((await search(handler)).status,403);
-    for(const bad of [{grants:[]},{departmentIds:[]},{scope:'wrong'},{schemaVersion:1,grants:[]}]){
+    await replace({schemaVersion:1,scope,revision:3,validUntilEpochMs:site.validUntilEpochMs,
+      grants:[{principalId:f.principals[0],departmentIds:['ward']}]});
+    for(const client of [admin,handler])assert.equal((await search(client)).status,503);
+    for(const bad of [{selectionFields:['PHONE','PHONE']},{selectionFields:['EXTRA']},{grants:[]},{departmentIds:[]},{scope:'wrong'},{schemaVersion:1,grants:[]}]){
       await replace({...site,...bad});
       assert.equal((await search(admin)).status,503);
     }
@@ -95,12 +97,9 @@ test('MRD-07 authorized name and department pages are small, revocable and bound
    });
    const actor=handler.id;
    const departments=['a','b',...Array.from({length:110},(_,i)=>'wide-'+i)];
-   const people=Array.from({length:19},(_,i)=>({person:'pid-'+i,employee:'badge-'+i}));
-   // An unauthorized exact match must not take a slot or affect ambiguity.
-   const grants=[{principalId:actor,departmentIds:departments,people},{principalId:admin.id,departmentIds:['a']}];
    const validUntilEpochMs=String(Date.now()+3_600_000);
-   const replace=async(revision:number,items:unknown=grants)=>{
-    await writeFile(file+'.next',JSON.stringify({schemaVersion:1,validUntilEpochMs,revision,grants:items,scope}));
+   const replace=async(revision:number,allow=true)=>{
+    await writeFile(file+'.next',JSON.stringify({schemaVersion:2,validUntilEpochMs:allow?validUntilEpochMs:String(Date.now()-1000),revision,departmentIds:departments,scope}));
     await rename(file+'.next',file);
    };
    await replace(1);
@@ -117,7 +116,7 @@ test('MRD-07 authorized name and department pages are small, revocable and bound
       CASE n WHEN 14 THEN 'INACTIVE' ELSE 'UNKNOWN' END,'13900009999','https://test.invalid/image',platform.local_now()
     FROM generate_series(0,18) n`,[scope,version]);
    await pool.query(`INSERT INTO directory.membership_current(source_scope,snapshot_version,provider_user_id,provider_department_id)
-    SELECT $1,$2,'pid-'||n,CASE WHEN n IN (15,18) THEN 'secret' ELSE 'a' END FROM generate_series(0,18) n WHERE n<>16
+    SELECT $1,$2,'pid-'||n,CASE WHEN n IN (0,15,18) THEN 'secret' ELSE 'a' END FROM generate_series(0,18) n WHERE n<>16
     UNION ALL SELECT $1,$2,'pid-1','b'
     UNION ALL SELECT $1,$2,'pid-16','wide-'||n FROM generate_series(0,109) n`,[scope,version]);
    await initializeReporterSearch(pool,scope);
@@ -196,8 +195,8 @@ test('MRD-07 authorized name and department pages are small, revocable and bound
    assert.equal((await lookup({q:'张同名'})).groups[0]?.people[0]?.ambiguous,false);
    delayed=async()=>{await pool.query("UPDATE directory.member_current SET employee_id='other-badge' WHERE source_scope=$1 AND provider_user_id='pid-2'",[scope]);};
    await assert.rejects(lookup({q:'张同名'}),{status:409});
-   assert.equal((await lookup({q:'张同名'})).state,'EMPTY');
-   delayed=async()=>{await replace(3,[]);};
+   assert.equal((await lookup({q:'张同名'})).state,'READY','the new authorized site view is separate from the rejected stale identity');
+   delayed=async()=>{await replace(3,false);};
    await assert.rejects(lookup({q:'张'}),{status:403});
    await replace(4);
    delayed=async()=>{await pool.query("DELETE FROM pilot_ticket.pilot_team_member WHERE principal_id=$1",[actor]);};
@@ -262,7 +261,7 @@ test('MRD-08 authorized roster oracle, pinyin projection, mixed prefix ranking a
       ].map((entry,i)=>({...entry,id:'p'+i,employee:'e'+i}));
       const disabled=corpus.at(-3),reused=corpus.at(-2),denied=corpus.at(-1);
       assert.ok(disabled&&reused&&denied);
-      const department=(id:string,name:string)=>({id,name,users:corpus.filter(p=>p.areas.includes(id)).map(p=>({
+      const department=(id:string,name:string)=>({id,name,users:corpus.filter(p=>p===reused||p===denied?id==='c':p.areas.includes(id)).map(p=>({
         user_id:p.id,tuishiben_id:p.employee,nickname:p.nickname,disabled:p===disabled,
       })),children:[]});
       const a=department('a','心内一科/病区'),b=department('b','儿科'),c=department('c','隐藏科室');
@@ -274,9 +273,7 @@ test('MRD-08 authorized roster oracle, pinyin projection, mixed prefix ranking a
         assert.equal(path,'/8024/token/getOrganizationTree');
         treeReads++;return Response.json({result:'TRUE',data:tree});
       };
-      const people=corpus.filter(p=>p!==denied).map(p=>({person:p.id,employee:p===reused?'old-employee':p.employee}));
-      await writeFile(file,JSON.stringify({schemaVersion:1,scope,revision:1,validUntilEpochMs:String(Date.now()+3600000),
-        grants:[{principalId:actor,departmentIds:['a','b'],people}]}));
+      await writeFile(file,JSON.stringify({schemaVersion:2,scope,revision:1,validUntilEpochMs:String(Date.now()+3600000),departmentIds:['a','b']}));
       const legacy=createReporterDirectorySync(pool,settings,fetchImpl);
       const worker=createReporterDirectorySync(pool,{...settings,searchScope:scope},fetchImpl);
       const search=createReporterSuggestions({scope,file,secret});
@@ -304,7 +301,7 @@ test('MRD-08 authorized roster oracle, pinyin projection, mixed prefix ranking a
           return async(sql:string,params:unknown[])=>{
             if(++statements===1){
               const plan=await target.query('EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON) '+sql,params);
-              if(params[4]==='张'){
+              if(params[3]==='张'){
                 assert.doesNotMatch(sql,/reporter_search\.reading/u);
                 assert.equal(visits(plan.rows,'prefix'),1);
               }else{
@@ -426,66 +423,31 @@ test('MRD-08 authorized roster oracle, pinyin projection, mixed prefix ranking a
   }
 });
 
-test('authorized staff can search a bounded reporter candidate in the configured application and object scope',async()=>{
-  let authorizedPrincipalId:string|null=null;
-  const directory:ManualReporterDirectoryOptions={
-    application:{sourceCorpScope:'wbint-t18-synthetic-corp',sourceAppScope:'wbint-t18-synthetic-app'},
-    directorySourceScope:'WBINT_T18_SYNTHETIC_DIRECTORY',
-    port:{
-      async searchAuthorizedCandidates(input){
-        assert.deepEqual(input.application,{sourceCorpScope:'wbint-t18-synthetic-corp',sourceAppScope:'wbint-t18-synthetic-app'});
-        assert.equal(input.directory_source_scope,'WBINT_T18_SYNTHETIC_DIRECTORY');
-        assert.ok(authorizedPrincipalId);assert.equal(input.principal_id,authorizedPrincipalId);
-        assert.equal(input.query,'合成');assert.equal(input.limit,2);assert.equal(input.cursor,null);
-        input.signal.throwIfAborted();
-        // This external authority's fixture contains only the allowed application/object page.
-        // Same-name users in other scopes do not become equivalent bindings.
-        return {schema_version:1,candidates:[{
-          candidate_ref:'t18_synthetic_allowed_candidate_01',
-          candidate_version:'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
-          display_name:'合成成员甲',departments:['合成门诊'],profile_source:'THIRD_PARTY_STAFF_DIRECTORY',
-          binding_verified:true,message_reachability:'REACHABLE',
-        }],next_cursor:null,manual_fallback_available:true};
-      },
-      async verifyAuthorizedCandidate(){throw new Error('selection is outside this first GET slice');},
-    },
-  };
-  await withWeb01Fixture(async({origin,cookies,principals}:Fixture)=>{
-    assert.ok(principals[0]);authorizedPrincipalId=principals[0].id;
-    assert.equal(typeof cookies[0],'string');assert.ok(cookies[0]);
-    const bootstrap=await fetch(origin+'/api/lifecycle/bootstrap',{headers:{cookie:cookies[0]}});
-    assert.equal(bootstrap.status,200);
-    const response=await fetch(origin+'/api/workbench/reporter-candidates?q='+encodeURIComponent('合成')+'&limit=2',{headers:{cookie:cookies[0]}});
-    assert.equal(response.status,200);
-    const result:unknown=await response.json();
-    assert.deepEqual(result,{schema_version:1,candidates:[{
-      candidate_ref:'t18_synthetic_allowed_candidate_01',
-      candidate_version:'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
-      display_name:'合成成员甲',departments:['合成门诊'],profile_source:'THIRD_PARTY_STAFF_DIRECTORY',
-      binding_verified:true,message_reachability:'REACHABLE',
-    }],next_cursor:null,manual_fallback_available:true});
-  },{workbenchManualReportsEnabled:true,workbenchReporterCandidatesEnabled:true,manualReporterDirectory:directory});
+test('retired candidate routes and old verified commands cannot admit or recover a report',async()=>{
+  await withDirectoryAdmissionFixture(async f=>{
+    const legacy={schema_version:1,client_command_id:randomUUID(),source:'PHONE',description:'合成代录',
+      location:{text:null,unknown:true},reporter:{verification:'VERIFIED_SELECTION',candidate_ref:'A'.repeat(43),candidate_version:'1'.repeat(64)}};
+    for(const query of ['?q=abc','?q=abc&cursor=def','']){
+      const response=await f.request('reporter-candidates'+query);assert.equal(response.status,404);
+    }
+    for(const path of ['reports','reports/take-and-start']){
+      const input=path==='reports'?legacy:{...legacy,resolver_team_id:'PILOT_IT'};
+      assert.equal((await f.request(path,input)).status,400);
+    }
+    assert.equal((await f.request('reports/commands/'+legacy.client_command_id)).body.state,'UNKNOWN');
+    assert.equal(f.controls.calls,0);
+    assert.equal((await f.pool.query('SELECT 1 FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$1',[legacy.client_command_id])).rowCount,0);
+  },{ticketSelfHandlingEnabled:true});
 });
 
-test('MRD-09 eight employee searches leave capacity for verified admission on the same four connections',async t=>{
+test('MRD-09 eight employee searches leave capacity for manual admission on the same four connections',async t=>{
   const tmp=await mkdtemp(join(tmpdir(),'mrd09-')),file=join(tmp,'grants.json');
-  const scope='workbench-reporter:'+'a'.repeat(64),version='d'.repeat(64),source=createT18Directory();
-  let pending:Promise<void>|undefined,observed:AbortSignal|undefined,verifyCalls=0,verifierAt=0;
-  let afterVerify:(()=>Promise<void>)|undefined;
-  const directory:ManualReporterDirectoryOptions={...source.directory,port:{...source.directory.port,
-    async verifyAuthorizedCandidate(input){
-      verifierAt=performance.now();verifyCalls++;
-      if(pending){observed=input.signal;await pending;}
-      const proof=await source.directory.port.verifyAuthorizedCandidate(input);
-      await afterVerify?.();
-      return proof;
-    }}};
+  const scope='workbench-reporter:'+'a'.repeat(64),version='d'.repeat(64);
   try {
     await withWeb01Fixture(async({pool,origin,backendOrigin,databaseConnection,principals,cookies,runtime,databaseUrl}:Fixture&{databaseUrl:string;
       pool:PostgresPool;backendOrigin:string;databaseConnection:Parameters<typeof createPostgresClient>[0];runtime:{server:Server;stop():Promise<unknown>};
     })=>{
       const admin=principals[0],adminCookie=cookies[0];assert.ok(admin&&adminCookie);
-      source.setPrincipal(admin.id);await applyT18ForwardCheck(pool);
       const auth=await fetch(backendOrigin+'/api/lifecycle/bootstrap',{headers:{cookie:adminCookie}});
       assert.equal(auth.status,200);
       const {csrf_token:adminToken}=await auth.json() as {csrf_token:string};
@@ -502,8 +464,7 @@ test('MRD-09 eight employee searches leave capacity for verified admission on th
           [hash(session),hash(csrf),id,hash('synthetic-'+id),issued,issued+3_600_000]);
         staff.push({id,department:'dept-'+index,cookie:'__Host-wecom_workbench_session='+session+'; __Host-wecom_workbench_csrf='+csrf,csrf});
       }
-      const grants=staff.map(actor=>({principalId:actor.id,departmentIds:[actor.department]}));
-      await writeFile(file,JSON.stringify({schemaVersion:1,scope,revision:1,validUntilEpochMs:String(Date.now()+3_600_000),grants}));
+      await writeFile(file,JSON.stringify({schemaVersion:2,scope,revision:1,validUntilEpochMs:String(Date.now()+3_600_000),departmentIds:staff.map(actor=>actor.department)}));
       await pool.query(`INSERT INTO directory.current_snapshot(source_scope,snapshot_version,root_ref_hash,department_count,member_count,membership_count,fetched_at)
         VALUES($1,$2,repeat('c',64),8,4000,4000,platform.local_now())`,[scope,version]);
       await pool.query(`INSERT INTO directory.department_current(source_scope,snapshot_version,provider_department_id,name,depth)
@@ -522,13 +483,13 @@ test('MRD-09 eight employee searches leave capacity for verified admission on th
           body:JSON.stringify(body),signal:signal??AbortSignal.timeout(10_000)});
         assert.equal(response.headers.get('cache-control'),'no-store');
         return {status:response.status,body:await response.json() as Record<string,unknown>,retry:response.headers.get('retry-after'),
-          sentAt,ms:Math.ceil(performance.now()-start),toVerifierMs:path==='reports'&&verifierAt>=start?Math.ceil(verifierAt-start):null};
+          sentAt,ms:Math.ceil(performance.now()-start)};
       };
       const lookup=(who:typeof staff[number],q:string,signal?:AbortSignal)=>post('reporter-directory/suggestions',{q},
         {cookie:who.cookie,'x-csrf-token':who.csrf},signal);
       const commandId=randomUUID();
       const admit=(id=commandId)=>post('reports',{schema_version:1,client_command_id:id,source:'PHONE',description:'合成核实代录，打印机无法打印',
-        location:{text:null,unknown:true},reporter:{verification:'VERIFIED_SELECTION',candidate_ref:source.candidate.candidate_ref,candidate_version:source.candidate.candidate_version}},
+        location:{text:null,unknown:true},reporter:{verification:'UNVERIFIED',name:'合成联系人',contact:'2233',department:null}},
         {cookie:adminCookie,'x-csrf-token':adminToken,'idempotency-key':id});
 
       // An independent test controller pauses the real SELECTs, without borrowing
@@ -550,19 +511,15 @@ test('MRD-09 eight employee searches leave capacity for verified admission on th
         let unlocked=false,verifiedWhileBlocked=0,connections=0,waiting=0,heldMs=0;
         try {
           await waitForReaders();
-          // Release at the externally verified proof, not after disk-dependent
-          // ticket commit. Retain real queue and SQL timeouts throughout.
-          afterVerify=async()=>{
-            verifiedWhileBlocked=await blocked();connections=pool.totalCount;waiting=pool.waitingCount;
-            await controller.query('ROLLBACK');unlocked=true;heldMs=Math.ceil(performance.now()-started);
-          };
+          // A real hand-entered admission cannot require a directory query.
           const admitted=await admit();
-          assert.equal(admitted.status,202);assert.equal(admitted.body.reporter_verification,'VERIFIED');
-          assert.equal(admitted.body.external_notification,false);assert.equal(source.calls.verify,1);
+          verifiedWhileBlocked=await blocked();connections=pool.totalCount;waiting=pool.waitingCount;
+          await controller.query('ROLLBACK');unlocked=true;heldMs=Math.ceil(performance.now()-started);
+          assert.equal(admitted.status,202);assert.equal(admitted.body.reporter_verification,'UNVERIFIED');
+          assert.equal(admitted.body.external_notification,false);
           assert.equal(verifiedWhileBlocked,3);assert.equal(connections,4);assert.equal(waiting,0);
-          t.diagnostic('MRD09 admission '+JSON.stringify({completed:1,ms:admitted.ms,toVerifierMs:admitted.toVerifierMs,verifiedWhileBlocked,heldMs,connections,waiting,retries:0,rejections:0,cancellations:0}));
+          t.diagnostic('MRD09 admission '+JSON.stringify({completed:1,ms:admitted.ms,verifiedWhileBlocked,heldMs,connections,waiting,retries:0,rejections:0,cancellations:0}));
         } finally {
-          afterVerify=undefined;
           if(!unlocked)await controller.query('ROLLBACK');
           await searches;
         }
@@ -570,10 +527,9 @@ test('MRD-09 eight employee searches leave capacity for verified admission on th
         for(const [index,page] of pages.entries()){
           assert.equal(page.status,200);assert.equal(page.body.state,'READY');
           const groups=page.body.groups as {department_name:string;people:{display_name:string}[]}[];
-          assert.equal(groups.length,1);assert.equal(groups[0]?.department_name,'合成科室'+index);
+          assert.equal(groups.length,8);assert.ok(groups.some(g=>g.department_name==='合成科室'+index));
           assert.equal(groups[0]?.people.length,1);assert.equal(groups[0]?.people[0]?.display_name,'陈同名');
         }
-        assert.equal(source.calls.search,0);
         // Authentication records its start clock, so this includes loopback
         // transport and pre-auth queue time, not just the database statements.
         const toAuthMs=async(requests:typeof pages)=>{
@@ -589,9 +545,9 @@ test('MRD-09 eight employee searches leave capacity for verified admission on th
         const normalId=randomUUID();
         const [normal,parallel]=await Promise.all([Promise.all(staff.map(actor=>lookup(actor,'陈同名'))),admit(normalId)]);
         for(const [i,page] of normal.entries())assert.deepEqual(page.body,pages[i]?.body);
-        assert.equal(parallel.status,202);assert.equal(parallel.body.reporter_verification,'VERIFIED');assert.equal(verifyCalls,2);
+        assert.equal(parallel.status,202);assert.equal(parallel.body.reporter_verification,'UNVERIFIED');
         t.diagnostic('MRD09 unblocked '+JSON.stringify({completed:normal.length,ms:normal.map(p=>p.ms),toAuthMs:await toAuthMs(normal),
-          admissionMs:parallel.ms,toVerifierMs:parallel.toVerifierMs}));
+          admissionMs:parallel.ms}));
 
         // Abort a request after it reached the server, while all three reads
         // are still blocked. No queued request should have touched its session.
@@ -642,36 +598,13 @@ test('MRD-09 eight employee searches leave capacity for verified admission on th
           const original=await recorded(id);
           assert.equal(original.length,1);assert.equal(original[0]?.state,'COMMITTED');assert.ok(original[0]?.id);
         }
-        // Simulate an external verifier that ignores AbortSignal even after
-        // the HTTP deadline. Retrying the exact UUID cannot open a second call.
-        const retryId=randomUUID();
-        const legacySearch=()=>fetch(backendOrigin+'/api/workbench/reporter-candidates?q='+encodeURIComponent('合成'),{headers:{cookie:adminCookie}});
-        let finish=()=>{};
-        pending=new Promise<void>(resolve=>{finish=resolve;});
-        try{
-          const timeout=await admit(retryId);
-          assert.equal(timeout.status,503);assert.equal(observed?.aborted,true);assert.equal(verifyCalls,3);
-          const retry=await admit(retryId);
-          assert.equal(retry.status,503);assert.equal(verifyCalls,3);assert.deepEqual(await recorded(retryId),[]);
-          const legacy=await legacySearch();
-          assert.equal(legacy.status,503);await legacy.arrayBuffer();assert.equal(source.calls.search,0);
-          assert.equal((await lookup(other,'陈同名')).status,200,'local lookup never needs the external verification slot');
-          t.diagnostic('MRD09 unresolved verifier '+JSON.stringify({timeouts:1,ms:timeout.ms,rejectedRetries:1,refusalMs:retry.ms,cancelSignals:1}));
-        }finally{finish();await pending;pending=undefined;await new Promise<void>(resolve=>setImmediate(resolve));}
-        const retried=await admit(retryId);
-        assert.equal(retried.status,202);assert.equal(verifyCalls,4);
-        const rows=await recorded(retryId);
-        assert.equal(rows.length,1);assert.equal(rows[0]?.state,'COMMITTED');assert.ok(rows[0]?.id);
-        const legacy=await legacySearch();
-        assert.equal(legacy.status,200);await legacy.arrayBuffer();assert.equal(source.calls.search,1);
-        t.diagnostic('MRD09 settled verifier '+JSON.stringify({successfulRetries:1,recoveredMs:retried.ms}));
         // Stop the real one-second projection loop before asserting that
         // every checkout is idle. The fixture, not the runtime, owns the pool.
         await runtime.stop();
         assert.equal(pool.waitingCount,0);assert.equal(pool.idleCount,pool.totalCount);
         t.diagnostic('MRD09 drained '+JSON.stringify({waiting:pool.waitingCount,idle:pool.idleCount,connections:pool.totalCount}));
       } finally {await controller.end();}
-    },{workbenchManualReportsEnabled:true,workbenchReporterCandidatesEnabled:true,manualReporterDirectory:directory,
+    },{workbenchManualReportsEnabled:true,
       realWorkbenchAuthentication:true,reporterSuggestions:{scope,file,secret:'synthetic-search-key-only'}});
   } finally {await rm(tmp,{recursive:true,force:true});}
 });
@@ -779,7 +712,7 @@ test('MRD-30 checks the original reporter, current ticket READ, Beijing creation
       if(locked)await gate.query('ROLLBACK');await pending?.catch(()=>undefined);gate.release();
     }
     assert.deepEqual(visible(await read()),all,'current admin still sees all three original sources');
-    await directory.grant([]);
+    await directory.grant(false);
     const denied=await admin.post(path,choice);
     assert.equal(denied.status,403);
     assert.doesNotMatch(denied.raw,/items|IT-|ticket_no/u);

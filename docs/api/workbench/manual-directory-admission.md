@@ -6,7 +6,7 @@
 
 人工版 App 显式配置 `workbenchReporterDirectory.selection.admissionEnabled: true`，且已启用[单人核实](reporter-selection.md)及下述 088 结构时，`GET /api/workbench/reports/capabilities` 可返回 `reporter_directory_admission_enabled: true`。未配置默认关闭。该标记只说明装配，点击和提交仍须核实当前会话、代录、科室、人员、字段和应用成员资格。
 
-暂停新受理时关闭 `admissionEnabled` 并重启兼容 App，保留人员核实与原操作读取所需配置、历史数据、088 登记和原回执。不要删除表或将已有直连应用身份降为旧委托身份。旧手填、原候选、原 UUID 及其回执继续按 v1 使用。
+正式核实提交须使用 V2 及 088 的原人凭据。手填和各自独立的操作合同保留现行版本。旧候选命令不再受理，不能转换为手填。
 
 ## 请求与回执
 

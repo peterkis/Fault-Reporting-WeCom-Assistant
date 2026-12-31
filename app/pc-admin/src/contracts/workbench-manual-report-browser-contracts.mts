@@ -1,7 +1,7 @@
 import type {ManualReportCommand,ManualReportResult,ManualReportCapabilities,ManualReportReceipt,ManualReportProjection} from '../../../../contracts/workbench_manual_report_contracts.js';
-import type {VerifiedManualReportCommand,VerifiedManualReportResult,VerifiedManualReportReceipt,VerifiedManualReportProjection,ManualReporterSelection,WorkbenchReporterCandidates,VerifiedManualReportRejection} from '../../../../contracts/workbench_reporter_candidates_contracts.js';
+import type {VerifiedManualReportResult,VerifiedManualReportReceipt,VerifiedManualReportProjection} from '../../../../contracts/workbench_reporter_candidates_contracts.js';
 import type {DirectoryManualReportCommand,ReporterDirectoryDetails} from '../../../../contracts/workbench_reporter_candidates_contracts.js';
-export type ManualReportAdmissionCommand=ManualReportCommand|VerifiedManualReportCommand|DirectoryManualReportCommand;
+export type ManualReportAdmissionCommand=ManualReportCommand|DirectoryManualReportCommand;
 export type ManualReportAdmissionResult=ManualReportResult|VerifiedManualReportResult;
 export type ManualReportAdmissionReceipt=ManualReportReceipt|VerifiedManualReportReceipt;
 export type ManualReportSourceProjection=ManualReportProjection|VerifiedManualReportProjection;
@@ -21,7 +21,6 @@ export function decodeManualReportInput(value:unknown):ManualReportInput{
 }
 export function decodeManualReportCommand(value:unknown):ManualReportAdmissionCommand{
   if(value&&typeof value==='object'&&'schema_version' in value&&value.schema_version===2)return decodeDirectoryReportCommand(value);
-  if(value&&typeof value==='object'&&!Array.isArray(value)&&'reporter' in value&&value.reporter&&typeof value.reporter==='object'&&'verification' in value.reporter&&value.reporter.verification==='VERIFIED_SELECTION')return decodeVerifiedManualReportCommand(value);
   const v=exact(value,['schema_version','client_command_id','source','description','location','reporter']),r=exact(v.reporter,['verification','name','contact','department']),l=exact(v.location,['text','unknown']);
   if(v.schema_version!==1||r.verification!=='UNVERIFIED'||typeof l.unknown!=='boolean'||l.unknown&&l.text!==null)bad();
   const description=text(v.description,4000,1,true),name=text(r.name,100,1),contact=text(r.contact,100,1);
@@ -112,12 +111,6 @@ export function decodeManualReportReceipt(value:unknown,id:string):ManualReportA
   if(v.state==='FAILED'){exact(v,['client_command_id','state','error']);const e=exact(v.error,['code','retryable']),code=text(e.code,64,1);if(e.retryable!==false||!/^P2_016_[A-Z][A-Z0-9_]{0,55}$/u.test(code))bad();return {...base,state:'FAILED',error:{code,retryable:false}};}
   if(v.state==='COMMITTED'){exact(v,['client_command_id','state','result']);const result=decodeManualReportResult(v.result,id);if(result.replayed!==true)bad();if(result.reporter_verification==='VERIFIED')return {...base,state:'COMMITTED',result:{...result,replayed:true}};return {...base,state:'COMMITTED',result:{...result,replayed:true}};}bad();
 }
-export function decodeVerifiedManualReportRejection(value:unknown,id:string):VerifiedManualReportRejection{
-  const v=exact(value,['error','receipt']),e=exact(v.error,['code','retryable']);
-  const receipt=decodeManualReportReceipt(v.receipt,id);
-  if(receipt.state!=='FAILED'||e.retryable!==false||e.code!==receipt.error.code)bad();
-  return {error:{code:receipt.error.code,retryable:false},receipt};
-}
 export function encodeManualReportDraft(value:ManualReportInput,pending:ManualReportAdmissionCommand|null,selectionIntent=false):string{
   // Store a pending command only once, so bounded Unicode descriptions are not
   // duplicated in the existing 16 KiB recovery envelope.
@@ -132,32 +125,10 @@ export function decodeManualReportDraft(text:string):{value:ManualReportInput;pe
 
 function notificationEligibility(value:unknown,manual:unknown):'ELIGIBLE'|'NOT_REACHABLE'{if((value!=='ELIGIBLE'&&value!=='NOT_REACHABLE')||manual!==(value!=='ELIGIBLE'))bad();return value;}
 function opaque(value:unknown,min:number,max:number){const v=text(value,max,min);if(!/^[A-Za-z0-9_-]+$/u.test(v))bad();return v;}
-export function decodeReporterSelection(value:unknown):ManualReporterSelection{
-  const v=exact(value,['verification','candidate_ref','candidate_version']);if(v.verification!=='VERIFIED_SELECTION'||typeof v.candidate_version!=='string'||!/^[a-f0-9]{64}$/u.test(v.candidate_version))bad();
-  return {verification:'VERIFIED_SELECTION',candidate_ref:opaque(v.candidate_ref,32,256),candidate_version:v.candidate_version};
-}
-export function decodeVerifiedManualReportCommand(value:unknown):VerifiedManualReportCommand{
-  const v=exact(value,['schema_version','client_command_id','source','description','location','reporter']),l=exact(v.location,['text','unknown']);
-  if(v.schema_version!==1||typeof l.unknown!=='boolean'||l.unknown&&l.text!==null)bad();const description=text(v.description,4000,1,true),location=l.unknown?null:text(l.text,200,1);
-  if(description!==description.trim()||location!==null&&location!==location.trim())bad();
-  return {schema_version:1,client_command_id:uuid(v.client_command_id),source:source(v.source),description,location:{text:location,unknown:l.unknown},reporter:decodeReporterSelection(v.reporter)};
-}
-export function verifiedManualReportCommandFromInput(input:ManualReportInput,id:string,selection:ManualReporterSelection):VerifiedManualReportCommand{
-  return decodeVerifiedManualReportCommand({schema_version:1,client_command_id:id,source:input.source,description:input.description.trim(),location:{text:input.unknown?null:input.location.trim(),unknown:input.unknown},reporter:selection});
-}
 export function decodeVerifiedManualReportProjection(value:unknown):VerifiedManualReportProjection{
   const v=exact(value,['source_kind','source','description','location','reporter','identity_source','actor_principal_id','manual_contact_required','external_notification','notification_eligibility']),r=exact(v.reporter,['verification','name','departments']),l=exact(v.location,['text','unknown']);
   if(v.source_kind!=='MANUAL_REPORT'||v.identity_source!=='VERIFIED_DIRECTORY_SELECTION'||v.external_notification!==false||r.verification!=='VERIFIED'||typeof l.unknown!=='boolean'||l.unknown&&l.text!==null||!Array.isArray(r.departments)||r.departments.length>20)bad();
   const description=text(v.description,4000,1,true),name=text(r.name,100,1),departments=r.departments.map(item=>text(item,100,1)),location=l.unknown?null:text(l.text,200,1),eligibility=notificationEligibility(v.notification_eligibility,v.manual_contact_required);
   if(description!==description.trim()||!name.trim()||departments.some(item=>!item.trim())||new Set(departments).size!==departments.length||location!==null&&location!==location.trim())bad();
   return {source_kind:'MANUAL_REPORT',source:source(v.source),description,location:{text:location,unknown:l.unknown},reporter:{verification:'VERIFIED',name,departments},identity_source:'VERIFIED_DIRECTORY_SELECTION',actor_principal_id:uuid(v.actor_principal_id),manual_contact_required:eligibility!=='ELIGIBLE',external_notification:false,notification_eligibility:eligibility};
-}
-export function decodeReporterCandidates(value:unknown):WorkbenchReporterCandidates{
-  const v=exact(value,['schema_version','candidates','next_cursor','manual_fallback_available']);if(v.schema_version!==1||v.manual_fallback_available!==true||!Array.isArray(v.candidates)||v.candidates.length>10||new TextEncoder().encode(JSON.stringify(value)).length>16384)bad();
-  const candidates=v.candidates.map((value):WorkbenchReporterCandidates['candidates'][number]=>{const r=exact(value,['candidate_ref','candidate_version','display_name','departments','profile_source','binding_verified','message_reachability']),selection=decodeReporterSelection({verification:'VERIFIED_SELECTION',candidate_ref:r.candidate_ref,candidate_version:r.candidate_version});
-    if(r.binding_verified!==true||(r.profile_source!=='WECOM_DIRECTORY'&&r.profile_source!=='THIRD_PARTY_STAFF_DIRECTORY')||(r.message_reachability!=='REACHABLE'&&r.message_reachability!=='UNREACHABLE'&&r.message_reachability!=='UNKNOWN')||!Array.isArray(r.departments)||r.departments.length>20)bad();
-    const display_name=text(r.display_name,100,1),departments=r.departments.map(item=>text(item,100,1));if(!display_name.trim()||departments.some(item=>!item.trim())||new Set(departments).size!==departments.length)bad();
-    return {candidate_ref:selection.candidate_ref,candidate_version:selection.candidate_version,display_name,departments,profile_source:r.profile_source,binding_verified:true as const,message_reachability:r.message_reachability};});
-  if(new Set(candidates.map(candidate=>candidate.candidate_ref)).size!==candidates.length)bad();
-  return {schema_version:1,candidates,next_cursor:v.next_cursor===null?null:opaque(v.next_cursor,1,512),manual_fallback_available:true};
 }

@@ -39,43 +39,6 @@ async function migration(databaseUrl:string){
 }
 
 // A pre-088 intake has only its delegated proof and an original card.
-export async function legacyFeedback(f:T11Fixture,config:{corpId:string;agentId:string},identityMapping:YxxIdentityMapping,
-  appNotifications:TicketAppNotificationOptions,ref:string,openId:string){
-  const target=await migration(f.databaseUrl);
-  const run=async(enabled:boolean,commandId?:string)=>{
-    const oauth=createWeComWebOAuth({enabled:true,publicOrigin:entryOrigin,corpId:config.corpId,agentId:config.agentId,resolveCode:async()=>({userid:openId})});
-    assert.ok(oauth.enabled);
-    const manualAccess=createManualMemberAccess({oauth,config,identityMapping,reporterHmacSecret:entryKey,appNotifications,myReportsEnabled:true});
-    assert.ok(manualAccess);
-    const app=createYxxProfile({profile:'MEMBER_SELF_SERVICE',pool:f.pool,oauth,publicOrigin:entryOrigin,
-      reporterMemberEntry:config,identityMapping,manualAccess,reporterHmacSecret:entryKey,appNotifications,
-      yxxSelfService:{featureFlags:{YIXIAOXIU_SELF_SERVICE_ENABLED:true,YIXIAOXIU_MY_REPORTS_ENABLED:true},reporterFeedbackEnabled:enabled},
-      h5:{enabled:true,privateRoot:join(process.cwd(),'.build','runtime','tmp'),key:new Uint8Array(32).fill(13)}});
-    try{
-      const member=httpBrowser(await listenYxx(app.server));
-      await loginYxx(member,{code:'legacy-feedback-'+(enabled?'on':'off')});
-      const path=endpoint(ref),result=await member.request(path);
-      assert.equal(result.status,200);const body=object(await result.json()),state=object(body.feedback_context);safe(body);
-      assert.equal(state.can_feedback,enabled);
-      if(commandId){
-        assert.equal(state.rejection,'WRITE_DISABLED');assert.equal(body.csrf_token,null);
-        const receipt=await member.request(path+'/commands/'+commandId);assert.equal(receipt.status,200);
-        assert.equal(object(await receipt.json()).state,'COMMITTED');
-        return commandId;
-      }
-      const input=command(state);
-      const submitted=await member.request(path,{method:'POST',headers:{origin:entryOrigin,'content-type':'application/json',
-        'x-csrf-token':text(body.csrf_token),'idempotency-key':input.client_command_id,'if-match':'"'+input.expected_ticket_version+'"'},
-        body:JSON.stringify(input)});
-      assert.equal(submitted.status,200);assert.equal(object(await submitted.json()).reopened_round_no,2);
-      return input.client_command_id;
-    }finally{await app.stop();}
-  };
-  const id=await run(true);
-  await run(false,id);
-  await assert.rejects(migrateManualReporterFeedback({...target,mode:'rollback'}),/IN_USE/u);
-}
-
 async function evidence(browser:Browser,name:string){
   if(process.env.MRD18_EVIDENCE)await writeFile(join(process.env.MRD18_EVIDENCE,'mrd18-'+name+'.png'),Buffer.from(await browser.screenshot(),'base64'));
 }

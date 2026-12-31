@@ -53,11 +53,7 @@ async function roster(tx:PostgresTransaction,scope:string){
   for(const row of people){
     const id=row.employee.toLowerCase(),previous=entries.get(id);
     if(previous){previous.departments=[...new Set([...previous.departments,...row.departments])];continue;}
-    const identity=[scope,row.provider,row.employee,row.name];
-    const pinned=digest([...identity,row.open]);
-    // Pre-existing grants pinned the provider, employee and name only.
-    const legacy=digest(identity);
-    const key=byKey.has(legacy)?legacy:pinned;
+    const key=digest([scope,row.provider,row.employee,row.name,row.open]);
     const namespace=byKey.get(key);
     const matches=accounts.get(id)??[];
     const principal=matches[0]??null;

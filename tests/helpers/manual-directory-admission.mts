@@ -101,8 +101,8 @@ export async function withDirectoryAdmissionFixture(run:(f:DirectorySetup)=>Prom
       assert.equal((await migrateManualReporterContact(db)).status,'NOOP_ALREADY_APPLIED');
       const validUntilEpochMs=String(Date.now()+3_600_000);
       let snapshotVersion='a'.repeat(64),revision=0;
-      const grant=(allow:boolean)=>replace(file,{schemaVersion:1,scope,revision:++revision,validUntilEpochMs,
-        grants:allow?[{principalId:actor,departmentIds:['a'],selectionFields:['PHONE','SEX']}]:[]});
+      const grant=(allow:boolean)=>replace(file,{schemaVersion:2,scope,revision:++revision,
+        validUntilEpochMs:allow?validUntilEpochMs:String(Date.now()-1000),departmentIds:['a']});
       const updateLinks=async()=>{
         const listed=f.bindings.members[0];assert.ok(listed);
         listed.messageReachability=controls.reachable?'REACHABLE':'UNREACHABLE';

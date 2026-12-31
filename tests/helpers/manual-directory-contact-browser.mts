@@ -112,7 +112,7 @@ export async function contactReviewBrowser(conflicts:boolean){
         await switchMode();
         first.phone='13800000055';
         await click(self);await waitReview(first.phone);await assertRolledBack(0);
-        await roster.grant([]);
+        await roster.grant(false);
         await click(self);
         await b.waitFor("window.attempts.length===4&&!"+panel+"&&!"+verified+"&&!document.body.innerText.includes('13800000055')");
         const phone=await b.evaluate(field('联系方式')+'?.value??""');
