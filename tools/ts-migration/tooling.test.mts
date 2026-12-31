@@ -10,7 +10,7 @@ import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import { build,buildSyntaxEvidence,strictTypeProof } from './build.mjs';
 import { verifyArtifact,runtimeOutputInventory } from './verify-artifact.mjs';
-import { GIT_MAX_BUFFER, cleanGenerated, controlledBuildRoot, program, sourceRoot, workspaceFiles,runNode,git as runGit,hash,record } from './common.mjs';
+import { GIT_MAX_BUFFER, cleanGenerated, controlledBuildRoot, program, sourceRoot, workspaceFiles,runNode,git as runGit,hash,record,resourceBytes } from './common.mjs';
 import {checkCompiledSyntax} from './syntax-check.mjs';
 import {typecheckWeb,withWebTypecheckCache,finalizeDesktopLogin} from './web.mjs';
 import {ownedSpawnSync,launchOwnedProcess} from './owned-process.mjs';
@@ -248,15 +248,34 @@ test('T01 build and negative checks run on an owned full clone, never on user so
       });
       build(root);assert.equal(verifyArtifact(root),digest);
     });
-    await t.test('every legacy file preserves exact source bytes', () => {
-      for (const f of first.outputs.filter(x => x.kind === 'LEGACY' || x.kind === 'RESOURCE')) assert.deepEqual(readFileSync(path.join(root, '.build/runtime', f.path)), readFileSync(path.join(root, f.source)));
+    await t.test('copied files keep their bytes and the B0001 output matches the ordered SQL modules', () => {
+      const output = 'database/formal/B0001.sql', manifest = 'database/formal/manifest.json';
+      const resources = first.outputs.filter(x => x.kind === 'LEGACY' || x.kind === 'RESOURCE');
+      const assembled = resources.filter(f => f.path !== f.source);
+      assert.deepEqual(assembled.map(f => [f.kind, f.source, f.path]), [['RESOURCE', manifest, output]]);
+      for (const f of resources) {
+        if (f.path === output) continue;
+        assert.ok(readFileSync(path.join(root, '.build/runtime', f.path)).equals(readFileSync(path.join(root, f.source))), f.path);
+      }
+      // Independently reconstruct the frozen release, including the single LF between modules.
+      const directory = path.join(root, 'database/formal/B0001');
+      const parts = readdirSync(directory).sort();
+      const expected = Buffer.from(parts.map(name => readFileSync(path.join(directory, name), 'utf8')).join('\n'));
+      const actual = readFileSync(path.join(root, '.build/runtime', output));
+      assert.equal(hash(expected), '0572c3eb720d2f76b63105a7509ca43746677010cebd3e0a623e93e9037982bf');
+      assert.ok(actual.equals(expected), output);
+      assert.equal(resources.some(f => f.path.startsWith('database/formal/B0001/')), false);
+      alter(root, 'database/formal/B0001/00-namespaces.sql', '-- changed', () =>
+        assert.throws(() => resourceBytes(root, manifest, output), /DATABASE_PART_DRIFT/u));
+      alter(root, manifest, readFileSync(path.join(root, manifest), 'utf8') + '\n', () =>
+        assert.throws(() => resourceBytes(root, manifest, output), /DATABASE_MANIFEST_DRIFT/u));
     });
     for (const relative of ['app/server/src/migration-canary.mts', 'tsconfig.base.json', 'package-lock.json', 'plans/testing-policy.json', '.github/actions/pr-check/action.yml']) {
       await t.test('input drift is rejected: ' + relative, () => {
         alter(root, relative, readFileSync(path.join(root, relative), 'utf8') + '\n', () => assert.throws(() => verifyArtifact(root), /MIGRATION_INPUT_DRIFT/u));
       });
     }
-    for (const relative of ['app/server/src/migration-canary.mjs', 'app/server/src/p2-015-decision-store.mjs', 'contracts/conversation_thread.schema.json']) {
+    for (const relative of ['app/server/src/migration-canary.mjs', 'app/server/src/p2-015-decision-store.mjs', 'contracts/conversation_thread.schema.json', 'database/formal/B0001.sql']) {
       await t.test('artifact tampering is rejected: ' + relative, () => {
         alter(root, '.build/runtime/' + relative, '// changed', () => assert.throws(() => verifyArtifact(root), /MIGRATION_OUTPUT_TAMPERED/u));
       });
