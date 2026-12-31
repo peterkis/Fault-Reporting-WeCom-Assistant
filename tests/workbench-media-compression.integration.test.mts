@@ -78,3 +78,49 @@ test('worker shutdown during conversion preserves a bound original and releases 
     const download=await http.get('/api/workbench/items/ticket/'+target.ticketId+'/web-report/media/'+ref+'?variant=ORIGINAL');assert.equal(download.status,200);assert.deepEqual(Buffer.from(await download.arrayBuffer()),source);assert.deepEqual(media.resourceBudgetState(),idleBudget);assert.deepEqual(media.ownedResourceState(),{active:0,plaintext_bytes:0});assert.deepEqual(transcoder.ownedResourceState(),{active:0,processes:0,temporary_files:0});
   }finally{await media.close();}
 },{compressionEnabled:true}));
+
+test('compact H5 commits one protected master plus its thumbnail, older media stays byte-identical and failed inputs never enter storage',{skip:databaseSkip,timeout:120000},()=>withDetailRestructureFixture(async f=>{
+ const target=await owner(f),scope=target.scope;
+ const legacy=createYxxH5Media({pool:f.pool,enabled:true,store:createYxxH5MediaPrivateStore({root:f.privateRoot,key:f.key}),compressionEnabled:true});
+ const png=await sharp({create:{width:80,height:120,channels:3,background:'#456789'}}).png().toBuffer();
+ const prior=await uploaded(legacy,scope,png);await bind(f,legacy,target,prior);await legacy.close();
+ const oldFile=join(f.privateRoot,prior+'.original.asset'),snapshot=await readFile(oldFile);
+ const saved:{ref:string;variant:string;hash:string}[]=[],store=createYxxH5MediaPrivateStore({root:f.privateRoot,key:f.key});
+ const wrapped={...store,async write(...args:Parameters<typeof store.write>){
+  saved.push({ref:args[0].media_ref,variant:args[0].variant,hash:hash(args[1])});return store.write(...args);
+ }};
+ const input=await sharp({create:{width:3600,height:2100,channels:3,background:'#789abc'}}).withMetadata({orientation:6}).jpeg().toBuffer();
+ let rejected:Buffer|undefined;
+ const service=createYxxH5Media({pool:f.pool,store:wrapped,enabled:true,compactMediaEnabled:true,employeeReadEnabled:true,
+  compactVideo:async bytes=>{rejected=bytes;throw Error('SYNTHETIC_CONVERSION_FAILURE');},
+  transcoder:{normalize:async()=>{throw Error('UNEXPECTED_NORMALIZE');},thumbnail:async()=>{throw Error('IMAGE_MUST_USE_SHARP');},
+   close:async()=>{},ownedResourceState:()=>({active:0,processes:0,temporary_files:0})}});
+ try{
+  const reserve=(kind:'IMAGE'|'VIDEO',size:number,ms:number|null)=>service.reserve({scope,input:{schema_version:1,client_command_id:randomUUID(),kind,
+   mime_type:kind==='IMAGE'?'image/jpeg':'video/mp4',byte_size:size,duration_ms:ms},verifyCurrentWrite:allow});
+  const ref=(await reserve('IMAGE',input.length,null)).media_ref;
+  const receipt=await service.upload({scope,ref,body:Readable.from([input]),verifyCurrentWrite:allow});
+  assert.equal(receipt.playback_status,'READY');assert.equal(receipt.mime_type,'image/webp');
+  const bytes=await consume(await service.read({scope,ref,verifyCurrentRead:allow}));
+  const info=await sharp(bytes).metadata();
+  assert.equal(info.height,2560);assert.ok(info.width<info.height);assert.equal(info.exif,undefined);
+  assert.notEqual(hash(input),hash(bytes));assert.deepEqual(saved,[{ref,variant:'ORIGINAL',hash:hash(bytes)}]);
+  assert.deepEqual(await consume(await service.read({scope,ref,variant:'ORIGINAL',verifyCurrentRead:allow})),bytes);
+  await bind(f,service,target,ref);
+  assert.deepEqual(await consume(await service.read({scope,ref:prior,variant:'ORIGINAL',verifyCurrentRead:allow})),png);
+  assert.deepEqual(await readFile(oldFile),snapshot);
+  for(let n=0;n<3;n++)if(!(await service.processNextTranscode()).processed)break;
+  assert.deepEqual(saved.filter(s=>s.ref===ref).map(s=>s.variant),['ORIGINAL','THUMBNAIL']);
+  const thumb=await service.prepareEmployeeRead({ref,variant:'THUMBNAIL'});
+  try{const small=await consume(await thumb.open());assert.ok(small.length<=160*1024);assert.equal((await sharp(small).metadata()).height,960);}finally{thumb.close();}
+  await assert.rejects(reserve('VIDEO',60,15_001),{code:'YXX_MEDIA_DURATION_EXCEEDED'});
+  const fake=Buffer.alloc(60,2);fake.writeUInt32BE(24,0);fake.write('ftyp',4);
+  const bad=(await reserve('VIDEO',fake.length,15_000)).media_ref;
+  await assert.rejects(service.upload({scope,ref:bad,verifyCurrentWrite:allow,body:Readable.from([fake])}),/SYNTHETIC_CONVERSION_FAILURE/u);
+  assert.ok(rejected);assert.equal(rejected.some(v=>v!==0),false);
+  assert.equal((await row(f,bad)).state,'RESERVED');
+  assert.equal(saved.some(r=>r.ref===bad),false);
+  assert.equal((await readdir(f.privateRoot)).some(file=>file.startsWith(bad)),false);
+  assert.deepEqual(service.resourceBudgetState(),idleBudget);
+ }finally{await service.close();}
+},{employeeReadEnabled:true,compressionEnabled:true}));

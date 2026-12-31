@@ -92,9 +92,11 @@ function selectionKey(settings:ReporterSelectionSettings|undefined,env:NodeJS.Pr
  return key;
 }
 function origin(value:unknown,field:string){const s=text(value,field);let url:URL;try{url=new URL(s);}catch{configurationError(field);}if(url.origin!==s||url.protocol!=='https:'||url.username||url.password)configurationError(field);return s;}
-const h5EnvironmentKeys=['YIXIAOXIU_H5_ENABLED','YIXIAOXIU_H5_MANUAL_SUPPLEMENT_ENABLED','YIXIAOXIU_H5_MANUAL_FEEDBACK_ENABLED','YIXIAOXIU_H5_PRIVATE_ROOT','YIXIAOXIU_H5_MEDIA_KEY_HEX','YIXIAOXIU_H5_FFMPEG_PATH','YIXIAOXIU_H5_FFPROBE_PATH','YIXIAOXIU_H5_PROGRESS_ENABLED','YIXIAOXIU_H5_PERFORMANCE_ENABLED','YIXIAOXIU_H5_MEDIA_COMPRESSION_ENABLED','YIXIAOXIU_H5_PREVIOUS_STATIC_ROOT'] as const;
+const h5EnvironmentKeys=['YIXIAOXIU_H5_ENABLED','YIXIAOXIU_H5_MANUAL_SUPPLEMENT_ENABLED','YIXIAOXIU_H5_MANUAL_FEEDBACK_ENABLED','YIXIAOXIU_H5_PRIVATE_ROOT','YIXIAOXIU_H5_MEDIA_KEY_HEX','YIXIAOXIU_H5_FFMPEG_PATH','YIXIAOXIU_H5_FFPROBE_PATH','YIXIAOXIU_H5_PROGRESS_ENABLED','YIXIAOXIU_H5_PERFORMANCE_ENABLED','YIXIAOXIU_H5_MEDIA_COMPRESSION_ENABLED','YIXIAOXIU_H5_COMPACT_MEDIA_ENABLED','YIXIAOXIU_H5_PREVIOUS_STATIC_ROOT'] as const;
 /** No environment default enables H5, a Provider, or an external delivery. */
 export function readWorkbenchH5RuntimeOptions(env:NodeJS.ProcessEnv=process.env,{worker=false}:{worker?:boolean}={}):YxxH5RuntimeOptions {
+ const compact=env.YIXIAOXIU_H5_COMPACT_MEDIA_ENABLED;
+ if(compact!==undefined&&(!['true','false'].includes(compact)||compact==='true'&&env.YIXIAOXIU_H5_ENABLED!=='true'))configurationError('YIXIAOXIU_H5_COMPACT_MEDIA_ENABLED');
  const supplement=env.YIXIAOXIU_H5_MANUAL_SUPPLEMENT_ENABLED;
  if(supplement!==undefined&&(!['true','false'].includes(supplement)||supplement==='true'&&env.YIXIAOXIU_H5_ENABLED!=='true'))configurationError('YIXIAOXIU_H5_MANUAL_SUPPLEMENT_ENABLED');
  const manualFeedback=env.YIXIAOXIU_H5_MANUAL_FEEDBACK_ENABLED;
@@ -109,6 +111,7 @@ export function readWorkbenchH5RuntimeOptions(env:NodeJS.ProcessEnv=process.env,
  const privateRoot=path('YIXIAOXIU_H5_PRIVATE_ROOT'),keyHex=text(env.YIXIAOXIU_H5_MEDIA_KEY_HEX,'YIXIAOXIU_H5_MEDIA_KEY_HEX',64);
  if(!/^[a-fA-F0-9]{64}$/u.test(keyHex))configurationError('YIXIAOXIU_H5_MEDIA_KEY_HEX');
  const result:YxxH5RuntimeOptions={enabled:true,privateRoot,key:Buffer.from(keyHex,'hex'),workbenchProgressEnabled:progress==='true',performanceEnabled:performance==='true',compressionEnabled:compression==='true'};
+ if(env.YIXIAOXIU_H5_COMPACT_MEDIA_ENABLED==='true')result.compactMediaEnabled=true;
  if(supplement==='true')result.manualSupplementEnabled=true;
  if(manualFeedback==='true')result.manualFeedbackEnabled=true;
  if(env.YIXIAOXIU_H5_PREVIOUS_STATIC_ROOT!==undefined)result.previousStaticRoot=path('YIXIAOXIU_H5_PREVIOUS_STATIC_ROOT');

@@ -1,4 +1,6 @@
 import {spawn} from 'node:child_process';
+import {compactVideoMemory} from './yxx-h5-video-memory.mjs';
+import type {CompactVideo} from './yxx-h5-visual-bridge.mjs';
 import {mkdtemp,writeFile,readFile,rm,lstat,unlink} from 'node:fs/promises';
 import {resolve,join,extname} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -10,7 +12,7 @@ export async function h5ImageCompressionAvailable(){
 }
 
 /** One explicit executable pair, one child at a time, private bounded temporary files. */
-export function createYxxH5MediaFFmpegTranscoder({ffmpegPath,ffprobePath,temporaryRoot,timeoutMs=25_000}:{ffmpegPath:string;ffprobePath:string;temporaryRoot:string;timeoutMs?:number}):H5MediaTranscoder {
+export function createYxxH5MediaFFmpegTranscoder({ffmpegPath,ffprobePath,temporaryRoot,timeoutMs=25_000}:{ffmpegPath:string;ffprobePath:string;temporaryRoot:string;timeoutMs?:number}):H5MediaTranscoder & {compactVideo:CompactVideo} {
  if(!ffmpegPath||!ffprobePath||!temporaryRoot||!Number.isSafeInteger(timeoutMs)||timeoutMs<100||timeoutMs>25_000)mediaFail('YXX_MEDIA_TRANSCODER_CONFIG_INVALID',503);
  const ffmpeg=resolve(ffmpegPath),ffprobe=resolve(ffprobePath),root=resolve(temporaryRoot);let active=0,processes=0,temporary_files=0,stopped=false,current:AbortController|null=null;
  let settled:Promise<void>=Promise.resolve(),finish=()=>{};
@@ -23,6 +25,18 @@ export function createYxxH5MediaFFmpegTranscoder({ffmpegPath,ffprobePath,tempora
   });
  }
  return Object.freeze({
+  async compactVideo(bytes:Buffer,mime:string,signal:AbortSignal){
+   if(stopped)mediaFail('YXX_MEDIA_CONVERSION_UNAVAILABLE',503);
+   if(active)mediaFail('YXX_MEDIA_BUSY',429);
+   active=1;settled=new Promise<void>(r=>{finish=r;});
+   const controller=new AbortController();current=controller;
+   const combined=AbortSignal.any([signal,controller.signal]),timer=setTimeout(()=>controller.abort(),timeoutMs);timer.unref();
+   try{
+    for(const path of [ffmpeg,ffprobe]){const s=await lstat(path);if(!s.isFile()||s.isSymbolicLink()||!['','.exe'].includes(extname(path).toLowerCase()))mediaFail('YXX_MEDIA_CONVERSION_UNAVAILABLE',503);}
+    processes++;
+    try{return await compactVideoMemory(ffmpeg,ffprobe,bytes,mime,combined);}finally{processes--;}
+   }finally{clearTimeout(timer);current=null;active=0;finish();}
+  },
   async normalize({bytes,kind,mime_type,signal,performanceEnabled=false,preserveQuality=false,maxOutputBytes}:Parameters<H5MediaTranscoder['normalize']>[0]):Promise<H5MediaTranscodeResult>{
    if(stopped)mediaFail('YXX_MEDIA_CONVERSION_UNAVAILABLE',503);if(active)mediaFail('YXX_MEDIA_BUSY',429);if(!bytes.length||bytes.length>H5_MEDIA_LIMITS[kind])mediaFail('YXX_MEDIA_OVERSIZED',413);const maximum=Math.min(H5_MEDIA_LIMITS[kind],performanceEnabled&&!preserveQuality&&kind==='VIDEO'?H5_MEDIA_LIMITS.playableVideo:H5_MEDIA_LIMITS[kind],maxOutputBytes??H5_MEDIA_LIMITS[kind]);if(!Number.isSafeInteger(maximum)||maximum<1)mediaFail('YXX_MEDIA_INPUT_INVALID');
    active=1;settled=new Promise<void>(r=>{finish=r;});const controller=new AbortController();current=controller;const combined=AbortSignal.any([signal,controller.signal]),timer=setTimeout(()=>controller.abort(),timeoutMs);timer.unref();let directory:string|null=null,result:Buffer|null=null;

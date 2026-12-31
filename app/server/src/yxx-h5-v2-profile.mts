@@ -15,9 +15,9 @@ import {h5DepartmentReportsSql,h5DepartmentPageSql,type H5BatchMembershipProof,t
 
 interface ProfileRow {name:string|null;phone:string|null;avatar_url:string|null;account_status:string;provider_user_id:string;snapshot_version:string;departments:{department_ref:string;name:string}[]}
 interface DepartmentRow {id:string;ticket_no:string;service_category:string|null;status:string;created_at:string;summary:string|null;estimated_at:string|null;estimated_epoch_ms:string|null;progress_version:number|null;progress_at:string|null;progress_epoch:string|null}
-interface Options {pool:PostgresPool;scopeSecret:string;enabled?:boolean;sourceScope?:string;maximumDirectoryAgeMs?:number}
+interface Options {compactMediaEnabled?:boolean;pool:PostgresPool;scopeSecret:string;enabled?:boolean;sourceScope?:string;maximumDirectoryAgeMs?:number}
 export interface H5ResolvedProfile {profile:H5Profile;can_view_department:boolean;membership_hash:string;membership_proof:H5BatchMembershipProof|null}
-export function createYxxH5Profile({pool,scopeSecret,enabled=false,sourceScope='FORMAL',maximumDirectoryAgeMs=86400000}:Options){
+export function createYxxH5Profile({pool,scopeSecret,enabled=false,compactMediaEnabled=false,sourceScope='FORMAL',maximumDirectoryAgeMs=86400000}:Options){
   if(typeof enabled!=='boolean'||Buffer.byteLength(scopeSecret)<32||!Number.isSafeInteger(maximumDirectoryAgeMs)||maximumDirectoryAgeMs<1||maximumDirectoryAgeMs>604800000)h5Fail('YXX_UNAVAILABLE',503);
   async function resolveInTransaction(tx:PostgresTransaction,scope:YxxMemberScope):Promise<H5ResolvedProfile>{
     const row=(await tx.query<ProfileRow>(`SELECT m.nickname AS name,m.phone,m.avatar_url,m.account_status,m.provider_user_id,m.snapshot_version,
@@ -40,7 +40,7 @@ export function createYxxH5Profile({pool,scopeSecret,enabled=false,sourceScope='
     if(!enabled)h5Fail('YXX_UNAVAILABLE',503);
     const write=member.write_flag&&member.flags.YIXIAOXIU_SELF_SERVICE_ENABLED&&member.flags.YIXIAOXIU_MY_REPORTS_ENABLED;
     return {profile:data.profile,can_view_department:data.can_view_department,can_upload:write,can_urge:write,can_evaluate:write,sdk,
-      support:{emergency_phone:'18117887318',service_phone:'61318500'},limits:{...H5_LIMITS}};
+      support:{emergency_phone:'18117887318',service_phone:'61318500'},limits:{...H5_LIMITS,video_duration_seconds:compactMediaEnabled?15:60}};
   }
   async function bootstrap(member:H5MemberContext,sdk:H5BootstrapExtension['sdk']={enabled:false,corp_id:null,agent_id:null}):Promise<H5BootstrapExtension>{
     if(!enabled)h5Fail('YXX_UNAVAILABLE',503);

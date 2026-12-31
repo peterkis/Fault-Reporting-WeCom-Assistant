@@ -418,3 +418,18 @@ test('phone lookup requires H5 and an explicit Worker-only directory scope',()=>
  writeFileSync(f.file,JSON.stringify({...settings,workbenchReporterPhones:{...phones,userIds:['legacy-id']}}));
  assert.throws(read,/workbenchReporterPhones/u);
 }));
+
+test('compact media is opt-in on the paired roles only and codec paths remain worker-only',()=>fixture(f=>{
+ const key='YIXIAOXIU_H5_COMPACT_MEDIA_ENABLED';
+ const env={...f.env,YIXIAOXIU_H5_ENABLED:'true',YIXIAOXIU_H5_PRIVATE_ROOT:join(tmpdir(),'synthetic-visual'),
+  YIXIAOXIU_H5_MEDIA_KEY_HEX:'ab'.repeat(32),YIXIAOXIU_H5_FFMPEG_PATH:join(tmpdir(),'ffmpeg.exe'),YIXIAOXIU_H5_FFPROBE_PATH:join(tmpdir(),'ffprobe.exe')};
+ assert.equal(readWorkbenchH5RuntimeOptions(env).compactMediaEnabled,undefined);
+ assert.throws(()=>readWorkbenchH5RuntimeOptions({...env,[key]:'1'}),/COMPACT_MEDIA/u);
+ assert.throws(()=>readWorkbenchH5RuntimeOptions({...env,[key]:'true',YIXIAOXIU_H5_ENABLED:'false'}),/COMPACT_MEDIA/u);
+ const config=readHumanWorkbenchConfiguration({...env,[key]:'true'},{isolatedBoundaries:true});assert.ok(config.enabled);
+ const app=readWorkbenchH5RuntimeOptions(workbenchRoleEnvironment(config,'APP'));
+ assert.equal(app.compactMediaEnabled,true);assert.equal(app.ffmpegPath,undefined);
+ const worker=readWorkbenchH5RuntimeOptions(workbenchRoleEnvironment(config,'WORKER'),{worker:true});
+ assert.equal(worker.compactMediaEnabled,true);assert.equal(worker.ffprobePath,env.YIXIAOXIU_H5_FFPROBE_PATH);
+ assert.equal(workbenchRoleEnvironment(config,'GATEWAY')[key],undefined);
+}));

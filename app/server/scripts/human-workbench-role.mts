@@ -179,10 +179,10 @@ function runHumanWorkbenchWorker(s:WorkerRoleSettings,identityHmacKey:string,rep
   if(s.reporterSex&&await reporterProfileVersion(pool)!=='081')throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:ticket_reporter_sex');
   if(directory&&!await ticketReporterProfilesSchemaReady(pool))throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:ticket_reporter_profiles_schema');
   if(!h5Options.enabled)return;
-  if(h5Options.employeeReadEnabled&&(!await mediaEmployeeReadSchemaReady(pool)||!await mediaVideoToolsReady(h5Options)))throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:employee_media_previews');
+  if((h5Options.employeeReadEnabled||h5Options.compactMediaEnabled)&&(!await mediaEmployeeReadSchemaReady(pool)||!await mediaVideoToolsReady(h5Options)))throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:employee_media_previews');
   if(h5Options.compressionEnabled&&!await mediaConversionDiagnosticsReady(pool))throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:h5_media_conversion_diagnostics');
-  if(h5Options.compressionEnabled&&!await h5ImageCompressionAvailable())configurationError('h5_image_codec');
-  const migrations=['064_yixiaoxiu_h5_member_service','065_yixiaoxiu_h5_web_media',...(h5Options.performanceEnabled===true||h5Options.employeeReadEnabled?['066_yixiaoxiu_h5_media_previews']:[]),...(h5Options.employeeReadEnabled?['070_workbench_media_video_thumbnails']:[]),...(h5Options.compressionEnabled===true?['069_h5_media_conversion_diagnostics']:[])];
+  if((h5Options.compressionEnabled||h5Options.compactMediaEnabled)&&!await h5ImageCompressionAvailable())configurationError('h5_image_codec');
+  const migrations=['064_yixiaoxiu_h5_member_service','065_yixiaoxiu_h5_web_media',...(h5Options.performanceEnabled===true||h5Options.employeeReadEnabled||h5Options.compactMediaEnabled?['066_yixiaoxiu_h5_media_previews']:[]),...(h5Options.employeeReadEnabled||h5Options.compactMediaEnabled?['070_workbench_media_video_thumbnails']:[]),...(h5Options.compressionEnabled===true?['069_h5_media_conversion_diagnostics']:[])];
   if((await pool.query('SELECT migration_id FROM platform.schema_migration WHERE migration_id=ANY($1::text[])',[migrations])).rowCount!==migrations.length)throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:yxx_h5_schema');
   })();
   await requireCompletionDismissalSchema({pool});

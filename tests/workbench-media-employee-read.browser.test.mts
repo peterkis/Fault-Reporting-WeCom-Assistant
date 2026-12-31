@@ -2,7 +2,10 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {randomUUID,createHash} from 'node:crypto';
-import {mkdir,readFile,writeFile,unlink} from 'node:fs/promises';
+import {Readable} from 'node:stream';
+import {createYxxH5Runtime} from '../app/server/src/yxx-h5-runtime.mjs';
+import {transactionP2016} from '../app/server/src/p2-016-domain-contracts.mjs';
+import {mkdir,readdir,readFile,writeFile,unlink} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import sharp from 'sharp';
@@ -56,6 +59,26 @@ test('PC server posters and native media reduce same-data preview cost with old-
     assert.equal(preview.length,7);assert.ok(preview.every(record=>record.status===200));
     if(enabled){assert.ok(preview.every(record=>record.path.includes('variant=THUMBNAIL')&&record.bytes<=160*1024));assert.ok(preview.every(record=>record.sqlAfterHeaders===0));}
     else assert.ok(preview.every(record=>record.path.includes('variant=PLAYABLE')));
+    if(enabled&&round===0){
+     // Hold the full response. The existing small preview must already be visible.
+     await active.evaluate(`(()=>{const original=window.fetch;
+      window.fetch=async (url,init)=>{
+       if(String(url).includes('variant=PLAYABLE')){
+        window.fetch=original;
+        await new Promise(resolve=>{window.__allowFullImage=resolve;});
+       }
+       return original(url,init);
+      };})()`);
+     await clickWorkbenchControl(active,'.detail-media-card:not(:has(.media-video-play))');
+     await active.waitFor("typeof window.__allowFullImage==='function'&&document.querySelector('.detail-media-dialog img[aria-busy=true]')?.naturalWidth>0");
+     assert.equal(await active.evaluate("document.querySelector('.detail-media-dialog img').src===document.querySelector('.detail-media-card img').src"),true);
+     await active.evaluate('window.__allowFullImage()');
+     await active.waitFor("document.querySelector('.detail-media-dialog img[aria-busy=false]')?.naturalWidth>0");
+     assert.equal(await active.evaluate("document.querySelector('.detail-media-dialog img').src!==document.querySelector('.detail-media-card img').src"),true);
+     await clickWorkbenchControl(active,'button[aria-label="关闭附件预览"]');
+     await active.waitFor("!document.querySelector('.detail-media-dialog')");
+     assert.equal(await active.evaluate("document.querySelector('.detail-media-card img').naturalWidth>0"),true);
+    }
     const beforeVideo=observation.records.length;
     // Measure the existing click-to-frame contract; scroll/hit-test preconditions belong to the driver.
     await active.evaluate(`globalThis.__pcMediaClick=null;document.addEventListener('click',event=>{if(event.target instanceof Element&&event.target.closest('.detail-media-card:has(.media-video-play)')){globalThis.__pcMediaClick=performance.now();globalThis.__pcMediaTiming.trusted_click=event.isTrusted;}},{once:true,capture:true});document.addEventListener('playing',event=>{if(event.target?.tagName==='VIDEO')event.target.requestVideoFrameCallback(()=>{if(typeof globalThis.__pcMediaClick==='number')globalThis.__pcMediaTiming.frame=performance.now()-globalThis.__pcMediaClick;});},{once:true,capture:true});`);
@@ -78,3 +101,46 @@ test('PC server posters and native media reduce same-data preview cost with old-
  assert.ok(after.first_p95<before.first_p95&&after.all_p95<before.all_p95,'same-data image preview p95 improves');assert.ok(after.frame_p95<before.frame_p95,'native first-frame p95 improves');
  }finally{await unlink(videoFile).catch(()=>{});}
 });
+
+test('compact H5 and worker retain a single playable 30fps master and poster that the existing employee endpoint can stream',{skip,timeout:120000},()=>withDetailRestructureFixture(async f=>{
+ const ffmpegPath=process.env.H5_MEDIA_FFMPEG,ffprobePath=process.env.H5_MEDIA_FFPROBE;assert.ok(ffmpegPath&&ffprobePath);
+ const opts={enabled:true,compactMediaEnabled:true,employeeReadEnabled:true,privateRoot:f.privateRoot,key:f.key};
+ const scopeSecret='synthetic-private-media-scope-secret';
+ const app=createYxxH5Runtime({pool:f.pool,scopeSecret,role:'APP',options:opts,publicOrigin:f.origin,corpId:'test',agentId:'1'});
+ const worker=createYxxH5Runtime({pool:f.pool,scopeSecret,role:'WORKER',options:{...opts,ffmpegPath,ffprobePath}});
+ const seeded=await seedEmployeeMedia(f,[]);
+ const path=join(tmpdir(),'visual-test-'+randomUUID()+'.mp4');
+ const observation=observeEmployeeMediaHttp(f);
+ let browser:Browser|undefined,failure:unknown;
+ try{
+  assert.equal(await worker.ready(),true);assert.equal(await app.ready(),true);
+  const service=app.media;assert.ok(service);
+  const source=spawnSync(ffmpegPath,['-v','error','-f','lavfi','-i','testsrc2=size=640x360:rate=60:duration=2',
+    '-threads','1','-c:v','libx264','-pix_fmt','yuv420p','-n',path],{windowsHide:true,timeout:20000});
+  assert.equal(source.status,0);
+  const bytes=await readFile(path),scope=seeded.scope,verifyCurrentWrite=async()=>{};
+  const {media_ref:ref}=await service.reserve({scope,verifyCurrentWrite,input:{schema_version:1,client_command_id:randomUUID(),kind:'VIDEO',mime_type:'video/mp4',byte_size:bytes.length,duration_ms:2000}});
+  const receipt=await service.upload({scope,ref,verifyCurrentWrite,body:Readable.from([bytes])});
+  assert.equal(receipt.playback_status,'READY');assert.equal(receipt.duration_ms,2000);
+  const owner=(await f.pool.query<{submission:string;retention:string}>(`SELECT i.primary_web_submission_id::text AS submission,b.retention_until_epoch_ms::text AS retention
+    FROM intake.web_request_binding b JOIN intake.service_intake i ON i.id=b.intake_id WHERE b.intake_id=$1::uuid`,[seeded.intakeId])).rows[0];assert.ok(owner);
+  await transactionP2016(f.pool,transaction=>service.claimInTransaction({transaction,scope,refs:[ref],intakeId:seeded.intakeId,requestRef:seeded.requestRef,submissionId:owner.submission,retentionUntilEpochMs:owner.retention}));
+  await worker.runOnce();
+  const files=(await readdir(f.privateRoot)).filter(name=>name.startsWith(ref)).sort();
+  assert.deepEqual(files,[ref+'.original.asset',ref+'.thumbnail.asset']);
+  const metadata=await service.listForIntake({intakeId:seeded.intakeId,verifyCurrentRead:async()=>{}});
+  assert.equal(metadata[0]?.thumbnail?.status,'READY');
+  const cookie=f.browserCookies[0];assert.ok(cookie);
+  browser=await launchSystemBrowser({url:f.origin+'/workbench/app/items/ticket/'+seeded.ticketId+'?detail=page',width:1280,height:900,cookies:[{...cookie,url:f.origin}]});assert.ok(browser);
+  await openWorkbenchAttachmentTab(browser);
+  await browser.waitFor('document.querySelector(".detail-media-card img")?.naturalWidth>0');
+  assert.ok(observation.records.filter(r=>r.path.includes(ref)).every(r=>r.path.includes('THUMBNAIL')));
+  await clickWorkbenchControl(browser,'.detail-media-card:has(.media-video-play)');
+  await browser.waitFor('document.querySelector(".detail-media-dialog video")?.readyState>=2');
+  assert.equal(await browser.evaluate('document.querySelector(".detail-media-dialog video").videoWidth'),640);
+  assert.ok(observation.records.some(r=>r.path.includes(ref)&&r.range&&r.status===206));
+ }catch(error){failure=error;}finally{
+  observation.close();
+  await closeBrowserTestResources([async()=>{await browser?.close();},()=>app.close(),()=>worker.close(),()=>seeded.media.close(),()=>unlink(path)],failure);
+ }
+},{employeeReadEnabled:true}));

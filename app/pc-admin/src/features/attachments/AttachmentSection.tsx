@@ -49,11 +49,12 @@ function MediaVideo({url,poster,onError}:{url:string;poster:string|undefined;onE
 export function AttachmentSection({principal,kind,id,requested,readReady,reporterName,onOpenChange,web,onCountChange}:{web:WebReportQuery;principal:Principal;kind:'ticket'|'review'|'intake';id:string;requested:{kind:'ticket'|'review'|'intake';id:string};readReady:boolean;reporterName:string|null;onOpenChange:(open:boolean)=>void;onCountChange?:((count:number|null)=>void)|undefined}){
   const employeeRead=principal.media_employee_read_enabled===true;
   const client=useQueryClient(),[root,setRoot]=useState<HTMLElement|null>(null),alive=useRef(true),generation=useRef(0),urls=useRef(new Set<string>());
+  const opening=useRef<AbortController|null>(null);
   const requests=useRef(new Set<AbortController>()),settling=useRef(new Set<Promise<unknown>>()),activeReads=useRef(0),exclusiveRead=useRef(false),maxReads=useRef(1);
   const queue=useRef<{start:()=>void;reject:(error:Error)=>void;exclusive:boolean;background:boolean}[]>([]);maxReads.current=employeeRead?2:1;
   function cancelReads(){for(const request of requests.current)request.abort();for(const waiting of queue.current.splice(0))waiting.reject(new DOMException('Scope changed','AbortError'));}
 
-  const [visible,setVisible]=useState(false),[thumbs,setThumbs]=useState<Record<string,string>>({}),[preview,setPreview]=useState<{item:Material;url:string}|null>(null),[busy,setBusy]=useState(false),[notice,setNotice,noticeRevision]=useFeedbackState(''),[refreshSerial,setRefreshSerial]=useState(0);
+  const [visible,setVisible]=useState(false),[thumbs,setThumbs]=useState<Record<string,string>>({}),[preview,setPreview]=useState<{item:Material;url:string;pending?:boolean}|null>(null),[busy,setBusy]=useState(false),[notice,setNotice,noticeRevision]=useFeedbackState(''),[refreshSerial,setRefreshSerial]=useState(0);
   const legacy=useQuery({queryKey:['attachments',principal.principal_id,kind,id],enabled:readReady,retry:false,gcTime:0,queryFn:({signal})=>serialized(async queuedSignal=>{const combined=AbortSignal.any([signal,queuedSignal]),current=captureWorkbenchRead(combined),value=await attachmentApi.list(kind,id,combined);current();return value;})});
   const [thumbState,setThumbState]=useState<Record<string,'loading'|'failed'>>({}),[metadataSettled,setMetadataSettled]=useState(false),[lastLegacyError,setLastLegacyError]=useState<unknown>(null);
   useEffect(()=>{if(legacy.isError)setLastLegacyError(legacy.error);else if(legacy.isSuccess)setLastLegacyError(null);},[legacy.error,legacy.isError,legacy.isSuccess]);
@@ -62,9 +63,9 @@ export function AttachmentSection({principal,kind,id,requested,readReady,reporte
   useEffect(()=>{onCountChange?.(readReady&&metadataSettled&&!legacy.isError&&!web.isError?materials.length:null);},[onCountChange,readReady,metadataSettled,legacy.isError,web.isError,materials.length]);
   const keep=(blob:Blob)=>{const url=URL.createObjectURL(blob);urls.current.add(url);return url;};
   const revoke=(url:string)=>{if(urls.current.delete(url))URL.revokeObjectURL(url);};
-  const clear=(abort=true)=>{generation.current++;if(abort)cancelReads();for(const url of urls.current)URL.revokeObjectURL(url);urls.current.clear();setThumbs({});setThumbState({});setPreview(null);setBusy(false);};
+  const clear=(abort=true)=>{opening.current?.abort();opening.current=null;generation.current++;if(abort)cancelReads();for(const url of urls.current)URL.revokeObjectURL(url);urls.current.clear();setThumbs({});setThumbState({});setPreview(null);setBusy(false);};
   const denied=(error:unknown)=>{if(!(error instanceof ApiError))return false;if(error.status===401){clear();void clearSessionAuthorization(client,principal.principal_id,401,'revoked');return true;}if(attachmentParentDenied(error)&&!error.code.startsWith('YXX_MEDIA_')){clear();void clearItemAuthorization(client,principal.principal_id,kind,id,error);if(requested.kind!==kind||requested.id!==id)void clearItemAuthorization(client,principal.principal_id,requested.kind,requested.id,error);return true;}return false;};
-  useEffect(()=>{alive.current=true;return()=>{alive.current=false;generation.current++;cancelReads();for(const url of urls.current)URL.revokeObjectURL(url);urls.current.clear();};},[]);
+  useEffect(()=>{alive.current=true;return()=>{alive.current=false;opening.current?.abort();generation.current++;cancelReads();for(const url of urls.current)URL.revokeObjectURL(url);urls.current.clear();};},[]);
   useEffect(()=>{if(!root)return;const observer=new IntersectionObserver(entries=>{if(entries.some(entry=>entry.isIntersecting))setVisible(true);});observer.observe(root);return()=>observer.disconnect();},[root]);
   useEffect(()=>{if(!readReady)clear();},[readReady]);
   useEffect(()=>{denied(legacy.error);},[legacy.error]);
@@ -73,7 +74,11 @@ export function AttachmentSection({principal,kind,id,requested,readReady,reporte
   const modal=preview!==null&&preview.item.kind!=='VOICE';
   // Card 34A: a download started from the preview reports inside it; later notices are page toasts.
   const noticeToast=useDialogToast(modal,noticeRevision);
-  const close=()=>{if(preview)revoke(preview.url);setPreview(null);};
+  const close=()=>{
+    if(opening.current){opening.current.abort();opening.current=null;setBusy(false);setNotice('');}
+    if(preview&&!preview.pending)revoke(preview.url);
+    setPreview(null);
+  };
   function pump(){
     while(alive.current&&!exclusiveRead.current&&activeReads.current<maxReads.current&&queue.current.length){
       const next=queue.current[0]!;if(next.exclusive&&activeReads.current)return;
@@ -119,15 +124,36 @@ export function AttachmentSection({principal,kind,id,requested,readReady,reporte
       const variant=item.kind!=='VOICE'&&item.web.playback_status!=='READY'?'ORIGINAL':'PLAYABLE';
       setPreview({item,url:employeeMediaUrl(item.web,variant)});setNotice('');setBusy(false);return;
     }
-    try{await serialized(async signal=>{const blob=await read(item,download?'ORIGINAL':'PLAYABLE',signal);if(!alive.current||token!==generation.current)return;const url=keep(blob);
+    const progressive=!download&&item.kind==='IMAGE'&&item.web?.playback_status==='READY';
+    const attempt=progressive?new AbortController():null;
+    if(attempt){
+      opening.current=attempt;
+      setPreview({item,url:thumbs[item.key]??'',pending:true});
+      setNotice('正在加载清晰图片…');
+    }
+    try{await serialized(async queued=>{
+      const signal=attempt?AbortSignal.any([queued,attempt.signal]):queued;
+      signal.throwIfAborted();
+      const blob=await read(item,download?'ORIGINAL':'PLAYABLE',signal);
+      if(!alive.current||token!==generation.current||signal.aborted)return;
+      const url=keep(blob);
+      if(attempt){
+        const image=new Image();image.src=url;
+        try{await image.decode();signal.throwIfAborted();}
+        catch(error){revoke(url);throw error;}
+        if(!alive.current||token!==generation.current||attempt!==opening.current){revoke(url);return;}
+      }
       if(download){const link=document.createElement('a');link.href=url;link.download=(item.legacy?'report-attachment.':'report-material.')+(extensions[blob.type]??'bin');document.body.append(link);try{link.click();}finally{link.remove();revoke(url);}setNotice('已交给浏览器下载。');}
       else{setPreview({item,url});setNotice('');}
-    },false,!!item.legacy||!employeeRead);}catch(error){if(alive.current&&token===generation.current&&!denied(error)){setNotice(message(error));close();setThumbState(previous=>({...previous,[item.key]:'failed'}));setThumbs(previous=>{const next={...previous},url=next[item.key];if(url)revoke(url);delete next[item.key];return next;});void client.invalidateQueries({queryKey:[item.legacy?'attachments':'web-report',principal.principal_id,kind,id],exact:true});}}
-    finally{if(alive.current&&token===generation.current)setBusy(false);}
+    },false,!!item.legacy||!employeeRead);}catch(error){if(!attempt?.signal.aborted&&alive.current&&token===generation.current&&!denied(error)){close();setNotice(message(error));setThumbState(previous=>({...previous,[item.key]:'failed'}));setThumbs(previous=>{const next={...previous},url=next[item.key];if(url)revoke(url);delete next[item.key];return next;});void client.invalidateQueries({queryKey:[item.legacy?'attachments':'web-report',principal.principal_id,kind,id],exact:true});}}
+    finally{
+      if(attempt&&attempt===opening.current)opening.current=null;
+      if(!attempt?.signal.aborted&&alive.current&&token===generation.current)setBusy(false);
+    }
   }
   async function nativeMediaError(item:Material){
     if(!alive.current||!employeeRead||!item.web)return;const token=generation.current;
-    try{await serialized(signal=>webReportApi.checkMedia(item.web!,item.kind!=='VOICE'&&item.web?.playback_status!=='READY'?'ORIGINAL':'PLAYABLE',signal),false,false);if(alive.current&&token===generation.current)setNotice('浏览器暂不能播放此格式，可下载原件。');}
+    try{await serialized(signal=>webReportApi.checkMedia(item.web!,item.kind!=='VOICE'&&item.web?.playback_status!=='READY'?'ORIGINAL':'PLAYABLE',signal),false,false);if(alive.current&&token===generation.current)setNotice('浏览器暂不能播放此格式，可下载文件查看。');}
     catch(error){if(alive.current&&token===generation.current&&!denied(error)){setNotice(message(error));close();}}
   }
   async function refreshMaterials(){
@@ -151,8 +177,8 @@ export function AttachmentSection({principal,kind,id,requested,readReady,reporte
     {voices.map(item=><Voice key={item.key} item={item} sender={reporterName} url={preview?.item.key===item.key?preview.url:undefined} disabled={!readReady||busy} onPlay={()=>{void open(item);}} onDownload={()=>{void open(item,true);}} onError={()=>{void nativeMediaError(item);}}/>)}
     {legacy.data?.truncated?<p>当前仅显示前20个已关联附件。</p>:null}{notice?<ToastFeedback enabled={noticeToast} revision={noticeRevision} source="attachments" state={busy?'loading':undefined} role="status" aria-live="polite">{notice}</ToastFeedback>:null}
     {legacyFailure||unavailableFiles?<HButton type="button" className="media-retry" isDisabled={!readReady||legacy.isFetching||busy} onClick={()=>{void refreshMaterials();}} tone="secondary">重试读取附件</HButton>:null}
-    <DetailDialog open={modal} onClose={close} title={preview?.item.name??'报修附件预览'} closeLabel="关闭附件预览" accessibleName="报修附件预览" className="detail-media-dialog" onOpenChange={onOpenChange} actions={preview?<HButton type="button" className="media-download" isDisabled={busy||!readReady} onClick={()=>{void open(preview.item,true);}} tone="secondary"><Download size={16}/>下载原件</HButton>:null}>
-      {modal&&preview?(preview.url?(preview.item.kind==='IMAGE'?<img src={preview.url} alt={preview.item.name}/>:<MediaVideo url={preview.url} poster={thumbs[preview.item.key]} onError={()=>{void nativeMediaError(preview.item);}}/>):<p>暂时无法预览，可下载原文件。</p>):null}
+    <DetailDialog open={modal} onClose={close} title={preview?.item.name??'报修附件预览'} closeLabel="关闭附件预览" accessibleName="报修附件预览" className="detail-media-dialog" onOpenChange={onOpenChange} actions={preview?<HButton type="button" className="media-download" isDisabled={busy||!readReady} onClick={()=>{void open(preview.item,true);}} tone="secondary"><Download size={16}/>{preview.item.web?.playback_status==='READY'?(preview.item.kind==='IMAGE'?'下载图片':'下载视频'):'下载原件'}</HButton>:null}>
+      {modal&&preview?(preview.url?(preview.item.kind==='IMAGE'?<img src={preview.url} alt={preview.item.name} aria-busy={preview.pending===true}/>:<MediaVideo url={preview.url} poster={thumbs[preview.item.key]} onError={()=>{void nativeMediaError(preview.item);}}/>):preview.pending?<DetailLoading compact label="加载清晰图片…"/>:<p>暂时无法预览，可下载原文件。</p>):null}
       {notice?<DialogAlert source="attachments" state={busy?'loading':undefined} role="status">{notice}</DialogAlert>:null}
 
     </DetailDialog>

@@ -8,6 +8,7 @@ import {tmpdir} from 'node:os';
 import {setImmediate as nextTurn} from 'node:timers/promises';
 import sharp from 'sharp';
 import {createYxxH5MediaFFmpegTranscoder} from '../app/server/src/yxx-h5-media-transcode.mjs';
+import {visualBridge} from '../app/server/src/yxx-h5-visual-bridge.mjs';
 import {H5_MEDIA_LIMITS} from '../app/server/src/yxx-h5-media-format.mjs';
 import type {H5MediaTranscoder} from '../contracts/yxx_h5_media_contracts.js';
 
@@ -27,7 +28,7 @@ test('video poster uses a real midpoint/one-second frame within the existing JPE
  }
 }));
 
-async function fixture(run:(converter:H5MediaTranscoder,root:string,temporaryRoot:string)=>Promise<void>){
+async function fixture(run:(converter:ReturnType<typeof createYxxH5MediaFFmpegTranscoder>,root:string,temporaryRoot:string)=>Promise<void>){
   const parent=resolve(tmpdir()),root=await mkdtemp(join(parent,'workbench-media-quality-'));
   assert.equal(dirname(root),parent);
   const temporaryRoot=join(root,'transcode');await mkdir(temporaryRoot);
@@ -133,4 +134,50 @@ test('HDR video fails safely without changing source or leaving temporary output
   const input=join(root,'hdr.mp4');generateVideo(input,true);assert.equal(probe(input).transfer,'smpte2084');const source=await readFile(input),before=hash(source);
   await assert.rejects(converter.normalize({bytes:source,kind:'VIDEO',mime_type:'video/mp4',signal:signal(),preserveQuality:true}),{code:'YXX_MEDIA_HDR_CONVERSION_UNAVAILABLE'});
   assert.equal(hash(source),before);assert.deepEqual(await readdir(temporaryRoot),[]);assert.deepEqual(converter.ownedResourceState(),{active:0,processes:0,temporary_files:0});
+}));
+
+test('compact ingress sends only RAM over the local worker pipe, verifies real duration and preserves audio, rotation and low frame rates',{skip:codecSkip,timeout:120_000},()=>fixture(async(converter,root,temporaryRoot)=>{
+ const ffmpeg=process.env.H5_MEDIA_FFMPEG,ffprobe=process.env.H5_MEDIA_FFPROBE;
+ assert.ok(ffmpeg&&ffprobe);
+ const key=Buffer.alloc(32,47);
+ const server=visualBridge(key,temporaryRoot,converter.compactVideo),client=visualBridge(key,temporaryRoot);
+ try{
+  await server.start();await server.start();
+  for(const [rate,seconds,rotation] of [[30,15,0],[60,15,0],[25,2,90],[25,15.04,0]] as const){
+   const path=join(root,'in-'+rate+'-'+seconds+'.mp4');
+   execute(ffmpeg,['-v','error','-f','lavfi','-i','testsrc2=s=320x180:r='+rate+':duration='+seconds,
+    '-f','lavfi','-i','anullsrc=r=48000:cl=stereo:d='+seconds,'-threads','1','-c:v','libx264','-pix_fmt','yuv420p','-c:a','aac','-n',path]);
+   const oriented=join(root,'rotate.mp4');
+   if(rotation){
+    // Set the v0 video track's display matrix. FFmpeg versions differ in their CLI rotation tags.
+    const data=await readFile(path),tkhd=data.indexOf('tkhd');
+    assert.ok(tkhd>0);assert.equal(data[tkhd+4],0);
+    const at=tkhd+44;
+    assert.equal(data.readInt32BE(at),65536);
+    data.writeInt32BE(0,at);data.writeInt32BE(-65536,at+4);
+    data.writeInt32BE(65536,at+12);data.writeInt32BE(0,at+16);
+    await writeFile(oriented,data,{flag:'wx'});
+   }
+   const input=await readFile(rotation?oriented:path),before=hash(input);
+   const job=client.processInput(input,'video/mp4',signal());
+   if(seconds>15){await assert.rejects(job,{code:'YXX_MEDIA_DURATION_EXCEEDED'});continue;}
+   const result=await job;
+   assert.equal(hash(input),before);
+   assert.deepEqual(await readdir(temporaryRoot),[]);
+   assert.equal(result.mime_type,'video/mp4');
+   assert.ok(result.duration_ms<=15_000&&result.duration_ms>=seconds*1000-40);
+   assert.ok(result.bytes.indexOf('moov')<result.bytes.indexOf('mdat'));
+   const output=path+'.out.mp4';await writeFile(output,result.bytes,{flag:'wx'});
+   const track=probe(output);
+   assert.equal(track.frames,Math.min(rate,30)*seconds);assert.equal(track.rate,Math.min(rate,30)+'/1');
+   assert.deepEqual([track.width,track.height],rotation?[180,320]:[320,180]);
+   assert.equal(execute(ffprobe,['-v','error','-select_streams','a:0','-show_entries','stream=codec_name','-of','csv=p=0',output]).toString().trim(),'aac');
+   assert.ok(Number(execute(ffprobe,['-v','error','-show_entries','format=duration','-of','csv=p=0',output]).toString().trim())<=15);
+   result.bytes.fill(0);
+  }
+  const invalid=Buffer.alloc(100);
+  await assert.rejects(client.processInput(invalid,'video/mp4',signal()),{code:'YXX_MEDIA_FORMAT_INVALID'});
+  const stop=new AbortController();stop.abort();
+  await assert.rejects(client.processInput(invalid,'video/mp4',stop.signal),{name:'AbortError'});
+ }finally{await client.close();await server.close();}
 }));

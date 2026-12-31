@@ -30,7 +30,7 @@ export const api={
  importWecom:async()=>{throw new Error('Native device APIs are not used by this fixture');}
 };`;
 
-async function fixture(){
+async function fixture(optimized=false){
  const loader=createH5PureModuleLoader({overrides:{'api/client.ts':apiFixture,'hooks/wecom-registration.ts':await previewCoordinatorSource()+"export async function registeredWecom(){throw new Error('No native SDK in this fixture');}"}});
  const source:{createMediaController:(bootstrap:()=>H5EntryBootstrap,transcript:(value:string)=>void,message:(key:string)=>string)=>Controller}=await import(await loader.moduleUrl('hooks/useMedia.ts'));
  const api:ApiFixture=await import(await loader.moduleUrl('api/client.ts'));
@@ -39,7 +39,7 @@ async function fixture(){
   const element:MediaElement={duration:12,src:'',preload:'',onloadedmetadata:null,onerror:null,loads:0,removeAttribute:(name:string)=>{if(name==='src')element.src='';},load:()=>{element.loads+=1;}};elements.push(element);return element;
  }}});
  Object.defineProperty(globalThis,'navigator',{configurable:true,value:{userAgent:'Synthetic browser'}});
- const controller=source.createMediaController(()=>bootstrap,()=>undefined,key=>key);controller.mount();
+ const controller=source.createMediaController(()=>optimized?{...bootstrap,h5:{...bootstrap.h5,limits:{...bootstrap.h5.limits,video_duration_seconds:15}}}:bootstrap,()=>undefined,key=>key);controller.mount();
  return{controller,api,elements,close:()=>{controller.dispose();if(oldDocument)Object.defineProperty(globalThis,'document',oldDocument);else Reflect.deleteProperty(globalThis,'document');if(oldNavigator)Object.defineProperty(globalThis,'navigator',oldNavigator);else Reflect.deleteProperty(globalThis,'navigator');}};
 }
 async function until(check:()=>boolean){for(let index=0;index<20;index++){if(check())return;await new Promise<void>(resolve=>setImmediate(resolve));}assert.fail('Bounded media task did not settle');}
@@ -487,4 +487,39 @@ test('H5 lazy canceled imports cannot clear a newer gesture starting state or ac
 test('H5 lazy rejected obsolete import cannot replace a completed normal-release notice',async t=>{
  const value=await nativeVoiceController(t,()=>{},true,true,true),chunk=value.chunk;assert.ok(chunk);const starting=value.controller.start();value.controller.release();await until(()=>chunk.entered===1);chunk.fail();await starting;
  assert.equal(value.controller.getBusy(),false);assert.equal(value.controller.getRecording().starting,false);assert.equal(value.controller.getError(),'voice:tooShort');assert.equal(value.controller.getErrorTone(),'info');assert.equal(value.capture.permissionCalls,0);assert.equal(value.sdk.calls.includes('startRecord'),false);assert.equal(value.api.calls.reserves.length,0);
+});
+
+test('compact H5 reports explain video limits before reservation and dispose pending selections',async()=>{
+ const f=await fixture(true);
+ try{
+  const file=new File(['synthetic'],'sample.mp4',{type:'video/mp4'});
+  const huge=new File(['synthetic'],'large.mp4',{type:'video/mp4'});
+  Object.defineProperty(huge,'size',{value:100*1024*1024+1});
+  await f.controller.add(huge,'VIDEO');
+  assert.equal(f.controller.getError(),'voice:videoTooBig');assert.equal(f.elements.length,0);
+  const rejected=f.controller.add(file,'VIDEO');await until(()=>f.elements.length===1);
+  const first=f.elements[0];assert.ok(first);first.duration=15.001;first.onloadedmetadata?.();await rejected;
+  assert.equal(f.controller.getError(),'voice:videoTooLong');assert.equal(f.api.calls.reserves.length,0);
+  const pending=f.controller.add(file,'VIDEO');await until(()=>f.elements.length===2);
+  const id=f.controller.getItemIds()[0];assert.ok(id);f.controller.remove(id);await pending;
+  assert.equal(f.api.calls.reserves.length,0);assert.equal(f.controller.getBusy(),false);
+  const accepted=f.controller.add(file,'VIDEO');await until(()=>f.elements.length===3);
+  const third=f.elements[2];assert.ok(third);third.duration=15;third.onloadedmetadata?.();await accepted;
+  await until(()=>f.controller.getItems()[0]?.status==='READY');
+  assert.equal(f.controller.getItems()[0]?.durationMs,15000);assert.equal(f.api.calls.reserves.length,1);
+ }finally{f.close();}
+});
+
+test('compact preparation overlaps the previous upload without issuing a second concurrent upload',async()=>{
+ const f=await fixture(true);
+ try{
+  f.api.control.holdUploads=true;
+  await f.controller.add(new File(['test'],'first.jpg',{type:'image/jpeg'}),'IMAGE');
+  await until(()=>f.api.calls.uploads.length===1);
+  await f.controller.add(new File(['test2'],'second.jpg',{type:'image/jpeg'}),'IMAGE');
+  assert.equal(f.controller.getItems()[1]?.status,'QUEUED');assert.equal(f.api.calls.reserves.length,1);
+  f.api.calls.uploads[0]?.complete();await until(()=>f.api.calls.uploads.length===2);
+  f.api.calls.uploads[1]?.complete();
+  await until(()=>!f.controller.getBusy());
+ }finally{f.close();}
 });

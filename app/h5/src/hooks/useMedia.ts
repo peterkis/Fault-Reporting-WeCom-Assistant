@@ -13,6 +13,7 @@ const uploadMessages={INPUT_REJECTED:'voice:uploadInvalid',AUTH_REQUIRED:'voice:
 export interface MediaUploadFailure {readonly stage:UploadStage;readonly code:UploadCode;readonly messageKey:typeof uploadMessages[UploadCode]}
 export type VoiceTranscriptEvent={type:'BEGIN';id:string}|{type:'READY';id:string;text:string}|{type:'REMOVE';id:string};
 export type DraftMedia=DraftMediaBase & (
+ | {status:'PREPARING';progress:0;ref:null;controller:AbortController}
  | {status:'QUEUED';progress:0;ref:string|null;controller:null}
  | {status:'RESERVING';progress:0;ref:string|null;controller:AbortController}
  | {status:'UPLOADING';progress:number;ref:string;controller:AbortController}
@@ -32,7 +33,7 @@ export function createMediaController(getBootstrap:()=>Bootstrap,transcript:(eve
  const native=()=>getBootstrap().h5.sdk.enabled&&/wxwork/i.test(navigator.userAgent);
  const canClear=typeof navigator!=='undefined'&&Boolean(navigator.mediaDevices?.getUserMedia)&&typeof MediaRecorder!=='undefined',canWecom=typeof navigator!=='undefined'&&native();
  let items:DraftMedia[]=[],itemIds:readonly string[]=[],error:string|null=null,errorTone:'error'|'info'='error',recording:RecordingSnapshot={canClear,canWecom,starting:false,recording:false,seconds:0,cancelling:false};
- let alive=true,queue=Promise.resolve(),record:RecordingSession|null=null,lastCapture:VoiceCapture|null=null,admitting=0;
+ let alive=true,preparation=Promise.resolve(),queue=Promise.resolve(),record:RecordingSession|null=null,lastCapture:VoiceCapture|null=null,admitting=0;
  let playbackAttempt=0,playbackPending:string|null=null;
  const listeners=new Set<Listener>(),pendingMeasurements=new Set<()=>void>();
  const progressTimers=new Map<string,ReturnType<typeof setTimeout>>(),progressValues=new Map<string,number>(),lastProgress=new Map<string,number>();
@@ -53,7 +54,7 @@ export function createMediaController(getBootstrap:()=>Bootstrap,transcript:(eve
  };
  const upload=(id:string)=>{
   queue=queue.catch(()=>undefined).then(async()=>{
-   const item=items.find(value=>value.id===id);if(!item||!alive||item.status==='READY')return;
+   const item=items.find(value=>value.id===id);if(!item||!alive||item.status!=='QUEUED'&&item.status!=='ERROR')return;
    const controller=new AbortController(),bootstrap=getBootstrap();
    let stage:UploadStage='RESERVE';
    replace(id,value=>{if(value.status==='ERROR'){const {failure:_failure,...base}=value;return {...base,status:'RESERVING',progress:0,controller};}return {...value,status:'RESERVING',progress:0,controller};});
@@ -78,22 +79,61 @@ export function createMediaController(getBootstrap:()=>Bootstrap,transcript:(eve
    }
   });
  };
- const measure=(file:Blob,kind:MediaKind):Promise<number|null>=>{
+ const measure=(file:Blob,kind:MediaKind,signal?:AbortSignal):Promise<number|null>=>{
   if(kind==='IMAGE')return Promise.resolve(null);
   return new Promise((resolve,reject)=>{
    const element=document.createElement(kind==='VIDEO'?'video':'audio'),url=URL.createObjectURL(file);let finished=false;
    const done=(duration:number|null,aborted=false)=>{
-    if(finished)return;finished=true;clearTimeout(timer);pendingMeasurements.delete(cancel);
+    if(finished)return;finished=true;clearTimeout(timer);pendingMeasurements.delete(cancel);signal?.removeEventListener('abort',cancel);
     element.onloadedmetadata=null;element.onerror=null;element.removeAttribute('src');element.load();URL.revokeObjectURL(url);
     emit();
     if(aborted)reject(new DOMException('Aborted','AbortError'));else if(duration===null)reject(new Error('mediaInvalid'));else resolve(duration);
    };
-   const cancel=()=>done(null,true),timer=setTimeout(()=>done(null),10_000);pendingMeasurements.add(cancel);emit();
+   const cancel=()=>done(null,true),timer=setTimeout(()=>done(null),10_000);pendingMeasurements.add(cancel);signal?.addEventListener('abort',cancel,{once:true});emit();
    element.preload='metadata';element.onloadedmetadata=()=>done(Number.isFinite(element.duration)?Math.ceil(element.duration*1000):null);element.onerror=()=>done(null);element.src=url;
   });
  };
+ const prepareVisual=async(file:File,kind:'VIDEO'|'IMAGE')=>{
+  const video=kind==='VIDEO',limits=getBootstrap().h5.limits;
+  if(file.size>(video?100:32)*1024*1024){setError(message(video?'voice:videoTooBig':'voice:photoTooBig'));return;}
+  if(items.filter(i=>i.kind===kind).length>=(video?limits.video_count:limits.image_count)){setError(message('mediaLimit'));return;}
+  if(!file.size){setError(message('mediaInvalid'));return;}
+  const id=crypto.randomUUID(),controller=new AbortController(),{signal}=controller;
+  setError(null);
+  items=[...items,{kind,id,byteSize:null,mimeType:file.type,durationMs:null,file,localId:null,url:null,name:file.name,
+    progress:0,status:'PREPARING',ref:null,controller}];emit();
+  const prepare=async()=>{
+   const current=()=>alive&&!signal.aborted&&items.some(i=>i.id===id);
+   if(!current())return;
+   const reject=(key:string)=>{if(current()){items=items.filter(i=>i.id!==id);setError(message(key));}};
+   try{
+    const duration=await measure(file,kind,signal);
+    if(!current())return;
+    if(duration!==null&&duration>limits.video_duration_seconds*1000){reject('voice:videoTooLong');return;}
+    const {prepareFile}=await import('../lib/prepare-media');
+    if(!current())return;
+    const prepared=await prepareFile(file,video,signal);
+    if(!current())return;
+    if(prepared.size>(video?limits.video_bytes:limits.image_bytes)){reject(video?'voice:videoCannotShrink':'voice:photoTooBig');return;}
+    const measured=video&&prepared!==file?await measure(prepared,kind,signal):duration;
+    if(!current())return;
+    if(video&&duration!==null&&measured!==null&&(measured>limits.video_duration_seconds*1000||measured+100<duration)){reject('voice:videoCannotShrink');return;}
+    const candidate={kind,byteSize:prepared.size,mimeType:prepared.type,durationMs:measured};
+    const invalid=validateMedia(candidate,items.filter(i=>i.id!==id),limits);
+    if(invalid){reject(invalid);return;}
+    const url=URL.createObjectURL(prepared);
+    replace(id,item=>({...item,...candidate,file:prepared,url,status:'QUEUED',progress:0,controller:null,ref:null}));
+    upload(id);
+   }catch{reject(video?'voice:videoUnreadable':'mediaInvalid');}
+  };
+  preparation=preparation.then(prepare,prepare);
+  await preparation;
+ };
  const add=async(file:File,kind:MediaKind)=>{
-  if(!alive)return;admitting+=1;emit();
+  if(!alive)return;
+  if(kind!=='VOICE'&&getBootstrap().h5.limits.video_duration_seconds===15)return prepareVisual(file,kind);
+
+  admitting+=1;emit();
   try{
    const duration=await measure(file,kind);if(!alive)return;
    const candidate={kind,byteSize:file.size,mimeType:file.type,durationMs:duration},invalid=validateMedia(candidate,items,getBootstrap().h5.limits);
@@ -115,7 +155,7 @@ export function createMediaController(getBootstrap:()=>Bootstrap,transcript:(eve
   if(!native()){fallback();return;}
   admitting+=1;emit();
   try{
-   const ww=await getSdk(),result=await ww.chooseImage({count:Math.max(1,getBootstrap().h5.limits.image_count-items.filter(item=>item.kind==='IMAGE').length),sizeType:[ww.SizeType.original],sourceType:[ww.SourceType.camera,ww.SourceType.album],isSaveToAlbum:false});
+   const ww=await getSdk(),result=await ww.chooseImage({count:Math.max(1,getBootstrap().h5.limits.image_count-items.filter(item=>item.kind==='IMAGE').length),sizeType:[getBootstrap().h5.limits.video_duration_seconds===15?ww.SizeType.compressed:ww.SizeType.original],sourceType:[ww.SourceType.camera,ww.SourceType.album],isSaveToAlbum:false});
    for(const localId of result.localIds){
     if(!alive)return;
     const candidate:MediaCandidate={kind:'IMAGE',byteSize:null,mimeType:'image/jpeg',durationMs:null},invalid=validateMedia(candidate,items,getBootstrap().h5.limits);
@@ -160,6 +200,7 @@ export function createMediaController(getBootstrap:()=>Bootstrap,transcript:(eve
   try{const ww=await getSdk();if(!alive||attempt!==playbackAttempt||!items.some(value=>value.id===item.id))return;markNativePreview(ww,item.localId);await ww.playVoice({localId:item.localId});}catch{if(alive&&attempt===playbackAttempt)setError(message('playbackUnavailable'));}finally{if(attempt===playbackAttempt)playbackPending=null;}
  };
  const clear=(bound=false)=>{
+  for(const cancel of [...pendingMeasurements])cancel();
   playbackAttempt+=1;playbackPending=null;
   release(true);lastCapture?.release(true);
   for(const item of items){cancelProgress(item.id);item.controller?.abort();if(item.url?.startsWith('blob:'))URL.revokeObjectURL(item.url);if(item.kind==='VOICE')transcript({type:'REMOVE',id:item.id});if(item.localId&&item.kind==='VOICE')stopNativePreview(item.localId);if(!bound&&item.ref)void api.cancelUpload(item.ref,getBootstrap().csrf_token,item.id).catch(()=>undefined);}
@@ -168,7 +209,7 @@ export function createMediaController(getBootstrap:()=>Bootstrap,transcript:(eve
  // A new ticket version requires a new reservation and command ID. Retain
  // the local files and previews, dropping only the superseded upload refs.
  const renewFileUploads=()=>{
-  if(!alive||items.some(item=>!item.file))return;
+  if(!alive||items.some(item=>!item.file||item.status==='PREPARING'))return;
   const previous=items;
   items=previous.map(item=>{
    cancelProgress(item.id);item.controller?.abort();
@@ -189,6 +230,12 @@ export function createMediaController(getBootstrap:()=>Bootstrap,transcript:(eve
   clear(true);recording={...recording,starting:false,recording:false,seconds:0,cancelling:false};listeners.clear();
  };
  return {subscribe,getItems:()=>items,getItemIds:()=>itemIds,getItem:(id:string)=>items.find(item=>item.id===id)??null,getError:()=>error,getErrorTone:()=>errorTone,getRecording:()=>recording,getBusy:()=>alive&&(admitting>0||pendingMeasurements.size>0||record!==null||recording.recording||items.some(item=>item.status!=='READY')),getHasVoice:()=>items.some(item=>item.kind==='VOICE'),getNative:native,setError,add,remove,renewFileUploads,choosePhotos,retry:upload,start,release,slide,playNative,clear,mount,dispose};
+}
+export function mediaStateKey(item:DraftMedia){
+ if(item.status==='PREPARING')return item.kind==='VIDEO'&&item.file&&item.file.size>20*1024*1024?'voice:videoOptimizing':'voice:mediaOptimizing';
+ if(item.status==='QUEUED')return 'voice:mediaQueued';
+ if(item.status==='UPLOADING'&&item.progress===100)return 'voice:mediaChecking';
+ return item.status==='READY'?'uploaded':'uploading';
 }
 export type MediaController=ReturnType<typeof createMediaController>;
 /** The controller is stable. Components subscribe only to the slice they display. */

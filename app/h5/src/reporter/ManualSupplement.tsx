@@ -6,7 +6,7 @@ import {record,InvalidResponse} from '../api/guards';
 import {Button,Card,CardContent,CardHeader,CardTitle,FieldDescription,Textarea} from '../components/ui/primitives';
 import {Icon} from '../components/Icon';
 import {useTranslation} from '../i18n-react';
-import {useMedia,useMediaBusy,useMediaError,useMediaItem,useMediaItemIds,type MediaController} from '../hooks/useMedia';
+import {mediaStateKey,useMedia,useMediaBusy,useMediaError,useMediaItem,useMediaItemIds,type MediaController} from '../hooks/useMedia';
 import type {ManualTicket} from './controller';
 import './manual-supplement.css';
 
@@ -15,7 +15,7 @@ function Attachment({media,id,locked,stale}:{media:MediaController;id:string;loc
  if(!item)return null;
  return <li>
   {item.kind==='IMAGE'&&item.url?<img alt={t('photoAlt')} src={item.url}/>:<Icon name={item.kind==='VIDEO'?'videocam':'audio_file'}/>}
-  <div><span dir="auto">{item.name}</span><small>{stale?t('voice:supplementFileChanged'):item.status==='READY'?t('uploaded'):item.status==='ERROR'?t(item.failure.messageKey):t('uploading',{progress:item.progress})}</small></div>
+  <div><span dir="auto">{item.name}</span><small>{stale?t('voice:supplementFileChanged'):item.status==='ERROR'?t(item.failure.messageKey):t(mediaStateKey(item),{progress:item.progress})}</small></div>
   {!stale&&item.status==='ERROR'?<Button size="sm" variant="outline" disabled={locked} onClick={()=>media.retry(id)}>{t('uploadRetry')}</Button>:null}
   <Button size="icon" variant="ghost" aria-label={t('remove')+' '+item.name} disabled={locked} onClick={()=>media.remove(id)}><Icon name="close"/></Button>
  </li>;

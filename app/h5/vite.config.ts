@@ -53,6 +53,8 @@ export default defineConfig(({command})=>({
   root: fileURLToPath(new URL('.', import.meta.url)),
   base: '/wecom/yixiaoxiu/',
   publicDir: false,
+  // Discover the lazy video worker at dev startup so the first clip cannot reload a live draft.
+  optimizeDeps: {include:['mediabunny']},
   plugins: [react(), tailwindcss(), h5Catalogs(fileURLToPath(new URL('.', import.meta.url))), routerComponentPurity(), prepaint()],
   // The pinned router package's ESM export targets its development tree, whose
   // ENABLE_DEV_WARNINGS constant stays true even in Vite production mode. Use
