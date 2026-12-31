@@ -176,7 +176,7 @@ async function recordChanges(tx:PostgresTransaction,scope:string,id:string,data:
   if(update.rowCount!==1)reject();
 }
 
-async function publish(pool:PostgresPool,scope:string,rootHash:string,claim:SyncClaim,data:ReturnType<typeof project>,signal:AbortSignal,manual:boolean,pinyinEnabled:boolean,contacts?:{identity?:{entry:WorkbenchReporterProfileScope;secret:string;origin:DirectorySnapshot["members"]};file:string;phones:Map<string,string>;dictionary:NonNullable<ReporterDirectorySettings['candidateSexDictionary']>}){
+async function publish(pool:PostgresPool,scope:string,rootHash:string,claim:SyncClaim,data:ReturnType<typeof project>,signal:AbortSignal,manual:boolean,searchScope:string|undefined,contacts?:{identity?:{entry:WorkbenchReporterProfileScope;secret:string;origin:DirectorySnapshot["members"]};file:string;phones:Map<string,string>;dictionary:NonNullable<ReporterDirectorySettings['candidateSexDictionary']>}){
   const {id}=claim;
   const {departments,members,memberships}=data;
   return transactionP2016(pool,async tx=>{
@@ -247,7 +247,7 @@ async function publish(pool:PostgresPool,scope:string,rootHash:string,claim:Sync
     }else if((await tx.query("SELECT 1 WHERE to_regclass('reporter_private.identity_candidate') IS NOT NULL")).rowCount){
       await tx.query('DELETE FROM reporter_private.identity_candidate WHERE source_scope=$1',[scope]);
     }
-    if(pinyinEnabled)await rebuildReporterSearch(tx,scope,version,members);
+    if(searchScope){if(searchScope!==scope)reject();await rebuildReporterSearch(tx,scope,version,members);}
     else if(previous&&previous.snapshot_version!==version&&
       (await tx.query("SELECT 1 WHERE to_regclass('reporter_search.publication') IS NOT NULL")).rowCount){
       // An operator can turn off the index independently. Never retain a superseded roster.
@@ -266,7 +266,7 @@ async function publish(pool:PostgresPool,scope:string,rootHash:string,claim:Sync
   });
 }
 
-export function createReporterDirectorySync(pool:PostgresPool,settings:ReporterDirectorySettings&WorkbenchReporterProfileScope,fetchImpl:typeof fetch,identitySecret?:string){
+export function createReporterDirectorySync(pool:PostgresPool,settings:ReporterDirectorySettings&WorkbenchReporterProfileScope&{searchScope?:string},fetchImpl:typeof fetch,identitySecret?:string){
   const scope=reporterScope(settings,settings.corpId,settings.agentId,settings.validationProfile),rootHash=digest(settings.rootRef);
   const stop=new AbortController();
   const manual=settings.manualSyncEnabled===true;
@@ -292,7 +292,7 @@ export function createReporterDirectorySync(pool:PostgresPool,settings:ReporterD
       const contacts=settings.contactCacheKeyFile&&settings.candidateSexDictionary?{file:settings.contactCacheKeyFile,dictionary:settings.candidateSexDictionary,
         ...(settings.directoryIdentityEnabled&&identitySecret?{identity:{origin:tree.members,entry:settings,secret:identitySecret}}:{}),
         phones:new Map(tree.members.flatMap(m=>m.phone?[[m.provider_user_id,m.phone] as const]:[]))}:undefined;
-      const version=await publish(pool,scope,rootHash,held,data,stop.signal,manual,settings.pinyinEnabled===true,contacts);
+      const version=await publish(pool,scope,rootHash,held,data,stop.signal,manual,settings.searchScope??(settings.searchGrantsFile?scope:undefined),contacts);
       if(data.conflicts)console.warn('REPORTER_DIRECTORY_EMPLOYEE_CONFLICTS',JSON.stringify({
         groups:data.conflicts,people:data.excluded.size,relationships:tree.memberships.length-data.memberships.length,
       }));

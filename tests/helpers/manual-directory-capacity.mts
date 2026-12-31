@@ -70,14 +70,14 @@ async function measureService(f:Fixture,size:Size,count:number,folder:string,rec
       queries++;last.push({sql,params,start,ms:performance.now()-start});return result;
     };
   }});
-  const indexed=createReporterSuggestions(options),literal=createReporterSuggestions({...options,pinyinEnabled:false});
+  const lookup=createReporterSuggestions(options);
   const last:{sql:string;params:unknown[];start:number;ms:number}[]=[];
   const session=()=>({sql:'TRUE',values:[]});
-  async function run(q:string,index=true,cursor:string|null=null){
+  async function run(q:string,cursor:string|null=null){
     assert.ok(actor);
     last.length=0;calls++;
     const start=performance.now();
-    const result=await (index?indexed:literal)(observed,actor,parseSuggestionRequest({q,cursor}),session);
+    const result=await lookup(observed,actor,parseSuggestionRequest({q,cursor}),session);
     const ms=performance.now()-start;
     assert.equal(last.length,2);const payload=JSON.stringify(result);
     assert.doesNotMatch(payload,/person-|employee-|t43-open|1380000|application_member_id|workbench-reporter:/u);
@@ -103,7 +103,7 @@ async function measureService(f:Fixture,size:Size,count:number,folder:string,rec
       const row=await f.pool.query<{'QUERY PLAN':{Plan:unknown}[]}>('EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) '+sql,params);
       plans[name].push(compactPlan(row.rows[0]?.['QUERY PLAN'][0]?.Plan));
     }
-    const baseline=await run(plain,false);
+    const baseline=await run(plain);
     assert.deepEqual(sample.result.groups,baseline.result.groups);
     assert.equal(sample.result.state,baseline.result.state);expect.set(name,baseline);
   }
@@ -120,7 +120,7 @@ async function measureService(f:Fixture,size:Size,count:number,folder:string,rec
   let cursor:string|null=null,pages=0;
   const members=new Set<string>(),relations=new Set<string>();
   do{
-    const row=await run('ztm',true,cursor);cursor=row.result.next_cursor;
+    const row=await run('ztm',cursor);cursor=row.result.next_cursor;
     for(const p of row.people){
       assert.equal(p.display_name,'张同名');assert.ok(!relations.has(p.relationship_ref));
       members.add(p.person_ref);relations.add(p.relationship_ref);

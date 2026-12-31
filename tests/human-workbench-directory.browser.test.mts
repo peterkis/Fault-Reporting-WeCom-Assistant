@@ -17,6 +17,7 @@ test('MRD-04 first Worker publication reaches administrator settings without rev
  const directory=await mkdtemp(join(tmpdir(),'reporter-directory-'));let workerTraceFile:string|undefined;
  try{
   await withWorkbenchDatabase({purpose:'mrdinitial',run:async({pool,databaseUrl})=>{
+   await (await import('../app/server/scripts/manual-reporter-search-migrate.mjs')).migrateReporterSearch({databaseUrl,expectedDatabase:new URL(databaseUrl).pathname.slice(1),mode:'apply'});
    workerTraceFile=join(tmpdir(),new URL(databaseUrl).pathname.slice(1)+'-worker-boundaries.jsonl');
    const access=createPilotAccessService({pool});
    await access.upsertPrincipal({wecomUserId:'runtime-staff',displayName:'合成管理员',roles:['ADMIN'],resolverTeamIds:['PILOT_IT']});
@@ -170,7 +171,7 @@ test('MRD-06 an admin follows the accepted sync through settings, including a lo
    f.env.PILOT_DATABASE_URL=databaseUrl;
    const searchGrantsFile=join(directory,'grants.json'),bindingsFile=join(directory,'bindings.json');
    f.settings.workbenchReporterDirectory={rootRef:'synthetic-approved',departmentIds:['a'],manualSyncEnabled:true,
-     pinyinEnabled:true,searchGrantsFile,selection:{bindingsFile,phoneEnabled:false,sexDictionary:{male:'M',female:'F'}}};
+     searchGrantsFile,selection:{bindingsFile,phoneEnabled:false,sexDictionary:{male:'M',female:'F'}}};
    const {corpId,agentId,validationProfile}=f.settings.memberEntry;
    const scope=reporterScope(f.settings.workbenchReporterDirectory,corpId,agentId,validationProfile);
    await writeFile(searchGrantsFile,JSON.stringify({schemaVersion:1,scope,revision:1,validUntilEpochMs:f.bindings.validUntilEpochMs,

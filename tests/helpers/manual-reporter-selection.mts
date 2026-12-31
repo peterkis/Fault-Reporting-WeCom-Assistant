@@ -1,3 +1,4 @@
+import {initializeReporterSearch} from '../../app/server/src/manual-reporter-search.mjs';
 import assert from 'node:assert/strict';
 import {writeFile,rename} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -75,6 +76,7 @@ export async function checkManualReporterSelection(tmp:string,connection:PoolCon
         return result;
       }}},
     }};
+    await initializeReporterSearch(pool,scope);
     const lookup=createReporterSuggestions(options),select=createReporterSelection(options);assert.ok(select);
     let active=true;
     const guard=()=>({sql:active?'TRUE':'FALSE',values:[]});

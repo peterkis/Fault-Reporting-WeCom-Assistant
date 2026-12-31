@@ -85,9 +85,10 @@ test('workbench directory follows staff eligibility without per-user grants and 
 test('MRD-07 authorized name and department pages are small, revocable and bound to one version',async t=>{
  const tmp=await mkdtemp(join(tmpdir(),'mrd-lookup-'));
  try{
-  await withWeb01Fixture(async({pool,principals,databaseConnection}:Fixture&{pool:PostgresPool;databaseConnection:PoolConfig})=>{
+  await withWeb01Fixture(async({pool,principals,databaseConnection,databaseUrl}:Fixture&{pool:PostgresPool;databaseConnection:PoolConfig;databaseUrl:string})=>{
    const scope='workbench-reporter:'+'a'.repeat(64),version='b'.repeat(64),file=join(tmp,'grants.json');
    const [admin,handler]=principals;assert.ok(admin&&handler);
+   await migrateReporterSearch({databaseUrl,expectedDatabase:new URL(databaseUrl).pathname.slice(1),mode:'apply'});
    await t.test('MRD-10 a single authorized member is rechecked after each wait, including the delivery lookup',async()=>{
      await checkManualReporterSelection(tmp,databaseConnection,handler.id,admin.id);
    });
@@ -118,6 +119,7 @@ test('MRD-07 authorized name and department pages are small, revocable and bound
     SELECT $1,$2,'pid-'||n,CASE WHEN n IN (15,18) THEN 'secret' ELSE 'a' END FROM generate_series(0,18) n WHERE n<>16
     UNION ALL SELECT $1,$2,'pid-1','b'
     UNION ALL SELECT $1,$2,'pid-16','wide-'||n FROM generate_series(0,109) n`,[scope,version]);
+   await initializeReporterSearch(pool,scope);
    const search=createReporterSuggestions({scope,file,secret:'private-synthetic-key-for-tests'});
    let reads=0,delayed:(()=>Promise<void>)|undefined;
    const observed=new Proxy(pool,{get(target,key,receiver){
@@ -206,6 +208,9 @@ test('MRD-07 authorized name and department pages are small, revocable and bound
      SELECT $1,$2,'bulk-'||i,'emp-'||i,'陈同名',platform.local_now() FROM generate_series(1,4273) i`,[scope,version]);
    await pool.query(`INSERT INTO directory.membership_current(source_scope,snapshot_version,provider_user_id,provider_department_id)
      SELECT $1,$2,'bulk-'||i,'a' FROM generate_series(1,4273) i`,[scope,version]);
+   // Match the real publication boundary after replacing the synthetic roster.
+   await pool.query('UPDATE directory.current_snapshot SET member_count=member_count+4273,membership_count=membership_count+4273 WHERE source_scope=$1',[scope]);
+   await initializeReporterSearch(pool,scope);
    const beforeBulk=reads;
    const bulk=await lookup({q:'陈'},admin.id);
    assert.equal(reads-beforeBulk,2);
@@ -271,14 +276,13 @@ test('MRD-08 authorized roster oracle, pinyin projection, mixed prefix ranking a
       await writeFile(file,JSON.stringify({schemaVersion:1,scope,revision:1,validUntilEpochMs:String(Date.now()+3600000),
         grants:[{principalId:actor,departmentIds:['a','b'],people}]}));
       const legacy=createReporterDirectorySync(pool,settings,fetchImpl);
-      const worker=createReporterDirectorySync(pool,{...settings,pinyinEnabled:true},fetchImpl);
-      const search=createReporterSuggestions({scope,file,secret,pinyinEnabled:true});
-      const literal=createReporterSuggestions({scope,file,secret});
+      const worker=createReporterDirectorySync(pool,{...settings,searchScope:scope},fetchImpl);
+      const search=createReporterSuggestions({scope,file,secret});
       const guard=()=>({sql:'TRUE',values:[]});
       const lookup=async(raw:unknown)=>search(pool,actor,parseSuggestionRequest(raw),guard);
       try{
         const old=await legacy.runOnce();assert.ok(old);
-        await assert.rejects(literal(pool,actor,parseSuggestionRequest({q:'张 明 心内'}),guard),{status:400});
+        await assert.rejects(lookup({q:'张 明 心内'}),{status:503});
         await assert.rejects(lookup({q:'zm'}),{status:503});
         await initializeReporterSearch(pool,scope);
         const first=await lookup({q:'zm'});assert.ok(first.next_cursor);
@@ -314,7 +318,7 @@ test('MRD-08 authorized roster oracle, pinyin projection, mixed prefix ranking a
           const actual=await search(measured,actor,parseSuggestionRequest({q}),guard);
           assert.equal(actual.state,'READY');
           assert.equal(statements,2);
-          assert.deepEqual(actual.groups,(await literal(pool,actor,parseSuggestionRequest({q}),guard)).groups);
+          assert.deepEqual(actual.groups,(await lookup({q})).groups);
         }
         const published=async()=>(await pool.query(`SELECT xmin::text AS stamp,snapshot_version
           FROM reporter_search.publication WHERE source_scope=$1`,[scope])).rows[0];
@@ -408,7 +412,9 @@ test('MRD-08 authorized roster oracle, pinyin projection, mixed prefix ranking a
         changed.nickname='王林';
         await legacy.runOnce();
         assert.equal(await published(),undefined);
-        assert.equal((await literal(pool,actor,parseSuggestionRequest({q:'王林'}),guard)).state,'READY');
+        await assert.rejects(lookup({q:'王林'}),{status:503});
+        await initializeReporterSearch(pool,scope);
+        assert.equal((await lookup({q:'王林'})).state,'READY');
       }finally{await worker.close();await legacy.close();}
     },{workbenchManualReportsEnabled:true});
   }finally{
@@ -473,7 +479,7 @@ test('MRD-09 eight employee searches leave capacity for verified admission on th
       return proof;
     }}};
   try {
-    await withWeb01Fixture(async({pool,origin,backendOrigin,databaseConnection,principals,cookies,runtime}:Fixture&{
+    await withWeb01Fixture(async({pool,origin,backendOrigin,databaseConnection,principals,cookies,runtime,databaseUrl}:Fixture&{databaseUrl:string;
       pool:PostgresPool;backendOrigin:string;databaseConnection:Parameters<typeof createPostgresClient>[0];runtime:{server:Server;stop():Promise<unknown>};
     })=>{
       const admin=principals[0],adminCookie=cookies[0];assert.ok(admin&&adminCookie);
@@ -506,6 +512,8 @@ test('MRD-09 eight employee searches leave capacity for verified admission on th
       await pool.query(`INSERT INTO directory.membership_current(source_scope,snapshot_version,provider_user_id,provider_department_id)
         SELECT $1,$2,'person-'||i,'dept-'||(i%8) FROM generate_series(0,3999) i`,[scope,version]);
 
+      await migrateReporterSearch({databaseUrl,expectedDatabase:new URL(databaseUrl).pathname.slice(1),mode:'apply'});
+      await initializeReporterSearch(pool,scope);
       const post=async(path:string,body:object,headers:Record<string,string>,signal?:AbortSignal)=>{
         const start=performance.now(),sentAt=Date.now();
         const response=await fetch(backendOrigin+'/api/workbench/'+path,{method:'POST',headers:{origin,'content-type':'application/json',...headers},

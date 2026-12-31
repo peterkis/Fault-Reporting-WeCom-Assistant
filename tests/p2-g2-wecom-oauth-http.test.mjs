@@ -308,7 +308,7 @@ async function memberExtensionFixture(t,{h5=true,oauthOptions={},prepare}={}){
   const h5Bootstrap={profile:{name:null,department:null,phone:null,avatar_url:null},can_upload:false,can_urge:false,can_evaluate:false,can_view_department:false,
     sdk:{enabled:false,corp_id:null,agent_id:null},support:{emergency_phone:'18117887318',service_phone:'61318500'},
     limits:{voice_count:1,voice_duration_seconds:60,voice_bytes:5*1024*1024,image_count:6,image_bytes:10*1024*1024,video_count:1,video_duration_seconds:60,video_bytes:20*1024*1024,total_bytes:40*1024*1024}};
-  const h5Runtime=h5?{enabled:true,performanceEnabled:true,previousStaticRoot:undefined,lifecycle:null,media:null,wecom:null,sdk:h5Bootstrap.sdk,
+  const h5Runtime=h5?{enabled:true,previousStaticRoot:undefined,lifecycle:null,media:null,wecom:null,sdk:h5Bootstrap.sdk,
     profile:{resolveInTransaction:async()=>{profileReads++;return{membership_hash:'member-h5-revision',can_view_department:false};},revalidateInTransaction:async()=>{profileTerminals++;},bootstrapFromResolved:()=>h5Bootstrap},
     queryMedia:async()=>[],queryMediaEntry:async()=>[],close:async()=>{}}:null;
   const config={enabled:true,corpId:'member-h5-corp',agentId:'1000002',botId:'member-h5-bot',identityMode:'VERIFIED_APP_OPENID',memberIdsConfirmed:true,proofRef:'tests/member-h5',proofKind:'SYNTHETIC',validationProfile:'ISOLATED_TEST'};

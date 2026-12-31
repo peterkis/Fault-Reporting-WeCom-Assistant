@@ -31,7 +31,6 @@ export interface YxxH5RuntimeOptions {
   workbenchProgressEnabled?:boolean;
   manualSupplementEnabled?:boolean;
   manualFeedbackEnabled?:boolean;
-  performanceEnabled?:boolean;
   previousStaticRoot?:string;
 }
 interface RuntimeBase {
@@ -57,9 +56,8 @@ export function validateYxxH5RuntimeOptions(options:YxxH5RuntimeOptions|null|und
     ||options.manualSupplementEnabled!==undefined&&typeof options.manualSupplementEnabled!=='boolean'
     ||options.manualFeedbackEnabled!==undefined&&(typeof options.manualFeedbackEnabled!=='boolean'||options.manualFeedbackEnabled&&options.enabled!==true)
     ||options.workbenchProgressEnabled!==undefined&&typeof options.workbenchProgressEnabled!=='boolean'
-    ||options.performanceEnabled!==undefined&&typeof options.performanceEnabled!=='boolean'
     ||options.previousStaticRoot!==undefined&&!absolutePath(options.previousStaticRoot))failYxx('CONFIG_INVALID');
-  if(options.enabled!==true){if(options.manualSupplementEnabled===true||options.workbenchProgressEnabled===true||options.performanceEnabled===true||options.previousStaticRoot!==undefined)failYxx('CONFIG_INVALID');return false;}
+  if(options.enabled!==true){if(options.manualSupplementEnabled===true||options.workbenchProgressEnabled===true||options.previousStaticRoot!==undefined)failYxx('CONFIG_INVALID');return false;}
   if(!absolutePath(options.privateRoot)||!(options.key instanceof Uint8Array)||options.key.byteLength!==32
     ||options.accessTokenProvider!==undefined&&typeof options.accessTokenProvider!=='function'
     ||options.fetchImpl!==undefined&&typeof options.fetchImpl!=='function'
@@ -71,7 +69,6 @@ export function validateYxxH5RuntimeOptions(options:YxxH5RuntimeOptions|null|und
 /** Reuses the supplied pool and the role's existing runOnce; creates no timer or directory. */
 export function createYxxH5Runtime({pool,scopeSecret,publicOrigin,corpId,agentId,options=null,role='APP',sourceScope='FORMAL',directoryPort=null,phoneScope,reporterFields,verifyCurrentMember=null,onUrge=null,onPublicProgress=null}:RuntimeInput) {
   const enabled=validateYxxH5RuntimeOptions(options,role);
-  const performanceEnabled=enabled&&options?.performanceEnabled===true;
   if(enabled&&role==='APP'&&(typeof publicOrigin!=='string'||typeof corpId!=='string'||!corpId||typeof agentId!=='string'||!agentId))failYxx('CONFIG_INVALID');
   const lifecycle=enabled?createYxxH5Lifecycle({pool,scopeSecret,enabled:true,onUrge,onPublicProgress}):null;
   const profile=enabled?createYxxH5Profile({pool,scopeSecret,enabled:true,sourceScope}):null;
@@ -86,7 +83,7 @@ export function createYxxH5Runtime({pool,scopeSecret,publicOrigin,corpId,agentId
     ffmpegPath:selected.ffmpegPath as string,ffprobePath:selected.ffprobePath as string,temporaryRoot:selected.privateRoot as string,
   }):null;
   const bridge=selected?visualBridge(selected.key as Uint8Array,selected.privateRoot as string,transcoder?.compactVideo):null;
-  const media=store?createYxxH5Media({pool,store,wecom,transcoder,enabled:true,performanceEnabled,
+  const media=store?createYxxH5Media({pool,store,wecom,transcoder,enabled:true,
     compactVideo:role==='APP'?bridge?.processInput??null:null}):null;
   const sdk=Object.freeze({enabled:wecom!==null,corp_id:wecom?corpId as string:null,agent_id:wecom?agentId as string:null});
   let stopped=false;
@@ -113,7 +110,7 @@ export function createYxxH5Runtime({pool,scopeSecret,publicOrigin,corpId,agentId
     closing=(async()=>{await Promise.all([media?.close(),bridge?.close()]);await running;})();
     return closing;
   }
-  return Object.freeze({enabled,performanceEnabled,previousStaticRoot:options?.previousStaticRoot,lifecycle,profile,profileEnricher,media,wecom,sdk,runOnce,close,
+  return Object.freeze({enabled,previousStaticRoot:options?.previousStaticRoot,lifecycle,profile,profileEnricher,media,wecom,sdk,runOnce,close,
     manualSupplementEnabled:enabled&&options?.manualSupplementEnabled===true,
     manualFeedbackEnabled:enabled&&role==='APP'&&options?.manualFeedbackEnabled===true,
     workbenchProgressEnabled:enabled&&options?.workbenchProgressEnabled===true,
@@ -123,7 +120,7 @@ export function createYxxH5Runtime({pool,scopeSecret,publicOrigin,corpId,agentId
         if(options?.manualSupplementEnabled)await requireManualSupplements(pool);
         if(role==='APP'&&options?.manualFeedbackEnabled&&await manualFeedbackSchema(pool)!=='NOOP_ALREADY_APPLIED')return false;
         if(!await h5ImageCompressionAvailable())return false;
-        const migrations=[...(role==='APP'?['036_p2_007_third_party_staff_directory']:[]),'064_yixiaoxiu_h5_member_service','065_yixiaoxiu_h5_web_media',...(performanceEnabled?['043_ticket_reopen_rounds']:[]),'066_yixiaoxiu_h5_media_previews','069_h5_media_conversion_diagnostics','070_workbench_media_video_thumbnails'];
+        const migrations=[...(role==='APP'?['036_p2_007_third_party_staff_directory']:[]),'064_yixiaoxiu_h5_member_service','065_yixiaoxiu_h5_web_media','043_ticket_reopen_rounds','066_yixiaoxiu_h5_media_previews','069_h5_media_conversion_diagnostics','070_workbench_media_video_thumbnails'];
         if((await pool.query('SELECT migration_id FROM platform.schema_migration WHERE migration_id=ANY($1::text[])',[migrations])).rowCount!==migrations.length)return false;
         if(role==='WORKER'&&bridge)await bridge.start();
         return true;
@@ -136,7 +133,7 @@ export function createYxxH5Runtime({pool,scopeSecret,publicOrigin,corpId,agentId
       return assets.map(asset=>({...asset,url:'/api/yixiaoxiu/requests/'+encodeURIComponent(requestRef)+'/media/'+encodeURIComponent(asset.media_ref)}));
     },
     async queryMediaEntry({transaction,scope,requestRef}: {transaction:import('./platform/postgres-pool.mjs').PostgresTransaction;scope:YxxMemberScope;requestRef:string}):Promise<H5EntryMedia[]> {
-      if(!media||!performanceEnabled)return [];
+      if(!media)return [];
       const assets=await media.listForRequestPreviewInTransaction({transaction,scope,requestRef});
       return assets.map(asset=>{
         const url='/api/yixiaoxiu/requests/'+encodeURIComponent(requestRef)+'/media/'+encodeURIComponent(asset.media_ref);

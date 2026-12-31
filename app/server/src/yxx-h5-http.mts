@@ -21,7 +21,7 @@ const HEADERS=Object.freeze({'cache-control':'no-store','referrer-policy':'no-re
 interface HttpOptions {
  manualSupplement?:import('./yxx-manual-supplement.mjs').ManualSupplement|null;
  manualFeedback?:ReturnType<typeof import('./manual-reporter-feedback.mjs').createManualReporterFeedback>|null;
- enabled?:boolean;performanceEnabled?:boolean;publicOrigin:string;
+ enabled?:boolean;publicOrigin:string;
  command:Pick<YxxSelfServiceCommand,'accept'|'authorize'|'revalidateWrite'|'urge'|'evaluate'>;
  query:Pick<ReturnType<typeof createYxxSelfServiceQuery>,'list'|'detailWithEtag'|'department'|'lifecycleReceipt'>&Partial<Pick<ReturnType<typeof createYxxSelfServiceQuery>,'departmentSummary'|'supplements'>>;
  authorization:Pick<ReturnType<typeof createYxxSelfServiceAuthorization<IncomingMessage>>,'authorize'|'revalidate'>;
@@ -63,8 +63,8 @@ export function parseYxxH5ByteRange(value:string|null,total:number):H5MediaByteR
 }
 
 /** V2 negotiation preserves the original member API; new media is scoped to its authenticated owner. */
-export function createYxxH5Http({manualSupplement=null,manualFeedback=null,enabled=false,performanceEnabled=false,publicOrigin,command,query,authorization,media,wecom,sdk}:HttpOptions){
- if(typeof enabled!=='boolean'||typeof performanceEnabled!=='boolean'||performanceEnabled&&!enabled)fail('YXX_CONFIG_INVALID',503);
+export function createYxxH5Http({manualSupplement=null,manualFeedback=null,enabled=false,publicOrigin,command,query,authorization,media,wecom,sdk}:HttpOptions){
+ if(typeof enabled!=='boolean')fail('YXX_CONFIG_INVALID',503);
  const origin=new URL(publicOrigin);
  const v2=(request:IncomingMessage)=>(header(request,'accept')??'').split(',').some(value=>value.trim().split(';')[0]===V2);
  async function member(request:IncomingMessage){const context=await authorization.authorize({request,operation:'WEB_DETAIL',source:'WEB'});if(!context.scope)fail('YXX_AUTH_REQUIRED',401);return context;}
@@ -98,11 +98,11 @@ export function createYxxH5Http({manualSupplement=null,manualFeedback=null,enabl
     json(response,result.replayed?200:202,result);return true;
    }
    if(path==='h5/department-summary'){
-    if(!performanceEnabled||method!=='GET'||!query.departmentSummary)fail('YXX_NOT_FOUND',404);
+    if(method!=='GET'||!query.departmentSummary)fail('YXX_NOT_FOUND',404);
     readGuard(request,origin.origin);params(url,[]);json(response,200,await query.departmentSummary({request}));return true;
    }
    const supplements=new RegExp('^requests/'+REF+'/supplements$','u').exec(path);
-   if(method==='GET'&&supplements&&performanceEnabled){
+   if(method==='GET'&&supplements){
     readGuard(request,origin.origin);params(url,['cursor','limit']);if(!query.supplements)fail('YXX_UNAVAILABLE',503);
     json(response,200,await query.supplements({request,requestRef:supplements[1] as string,cursor:url.searchParams.get('cursor'),limit:url.searchParams.get('limit')??20}));return true;
    }
@@ -181,7 +181,7 @@ export function createYxxH5Http({manualSupplement=null,manualFeedback=null,enabl
    }
    const resource=new RegExp('^requests/'+REF+'/media/([0-9a-f-]{36})$','iu').exec(path);
    if(resource){
-    if(method!=='GET'&&!(performanceEnabled&&method==='HEAD'))fail('YXX_NOT_FOUND',404);readGuard(request,origin.origin);params(url,['variant']);const variant=url.searchParams.get('variant')??'PLAYABLE';if(!['ORIGINAL','PLAYABLE',...(performanceEnabled?['THUMBNAIL']:[])].includes(variant)||!UUID.test(resource[2] as string))fail('YXX_INPUT_INVALID');
+    if(method!=='GET'&&method!=='HEAD')fail('YXX_NOT_FOUND',404);readGuard(request,origin.origin);params(url,['variant']);const variant=url.searchParams.get('variant')??'PLAYABLE';if(!['ORIGINAL','PLAYABLE','THUMBNAIL'].includes(variant)||!UUID.test(resource[2] as string))fail('YXX_INPUT_INVALID');
     if(!media)fail('YXX_MEDIA_DISABLED',503);const context=await member(request);if(!context.scope)fail('YXX_AUTH_REQUIRED',401);
     const controller=new AbortController(),abort=()=>controller.abort(),timer=setTimeout(abort,60_000);timer.unref();request.once('aborted',abort);response.once('close',abort);
     let lease:H5MediaLease|null=null;
@@ -190,7 +190,7 @@ export function createYxxH5Http({manualSupplement=null,manualFeedback=null,enabl
     try{
      const input={scope:context.scope,ref:resource[2] as string,requestRef:resource[1] as string,variant:variant as H5MediaVariant,verifyCurrentRead:async()=>{await authorization.revalidate(request,context);},signal:controller.signal};
      let range:H5MediaByteRange|null=null;
-     if(performanceEnabled){
+     if(method==='HEAD'||header(request,'range')!==null){
       const description=await media.describe(input);
       const selected=header(request,'if-range')===null?parseYxxH5ByteRange(header(request,'range'),description.byte_size):null;
       if(selected==='UNSATISFIABLE'){
@@ -205,7 +205,7 @@ export function createYxxH5Http({manualSupplement=null,manualFeedback=null,enabl
      lease=await media.read({...input,...(range?{range}:{})});
      outputSignal=AbortSignal.any([controller.signal,lease.signal]);
      outputSignal.addEventListener('abort',stopOutput,{once:true});outputSignal.throwIfAborted();
-     response.writeHead(range?206:200,{...HEADERS,...(performanceEnabled?{'accept-ranges':'bytes'}:{}),
+     response.writeHead(range?206:200,{...HEADERS,'accept-ranges':'bytes',
       'content-type':lease.mime_type,'content-length':lease.byte_size,'content-disposition':variant==='ORIGINAL'?'attachment':'inline',
       ...(range?{'content-range':'bytes '+range.start+'-'+range.end+'/'+lease.total_byte_size}:{})});
      for await(const chunk of lease.stream){outputSignal.throwIfAborted();if(!response.write(chunk))await once(response,'drain',{signal:outputSignal});}

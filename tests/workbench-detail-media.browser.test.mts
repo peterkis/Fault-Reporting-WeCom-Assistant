@@ -66,7 +66,7 @@ async function assertGeometry(browser:Browser,width:number){
 async function failedOriginal(f:DetailRestructureFixture,intakeId:string){
   const row=(await f.pool.query<{scope_hash:string;corp:string;app:string;submission_id:string;request_ref:string;retention:string}>(`SELECT b.canonical_reporter_binding AS scope_hash,b.source_corp_scope AS corp,b.source_app_scope AS app,i.primary_web_submission_id::text AS submission_id,b.request_ref,b.retention_until_epoch_ms::text AS retention FROM intake.web_request_binding b JOIN intake.service_intake i ON i.id=b.intake_id WHERE b.intake_id=$1::uuid`,[intakeId])).rows[0];assert.ok(row);assert.match(row.scope_hash,/^[a-f0-9]{64}$/u);
   const scope:YxxMemberScope={scopeHash:row.scope_hash as YxxMemberScope['scopeHash'],sourceCorpScope:row.corp,sourceAppScope:row.app,proofRef:'synthetic-detail-media'};
-  const store=createYxxH5MediaPrivateStore({root:f.privateRoot,key:f.key}),media=createYxxH5Media({pool:f.pool,store,enabled:true,performanceEnabled:true,transcoder:{
+  const store=createYxxH5MediaPrivateStore({root:f.privateRoot,key:f.key}),media=createYxxH5Media({pool:f.pool,store,enabled:true,transcoder:{
     thumbnail:async({bytes,mime_type,signal})=>({bytes:(await preparePhoto(bytes,mime_type,signal,true)).bytes,mime_type:'image/jpeg'}),
     normalize:async()=>{throw Error('UNUSED_SYNTHETIC_NORMALIZER');},close:async()=>{},ownedResourceState:()=>({active:0,processes:0,temporary_files:0})}});
   try{

@@ -57,20 +57,22 @@ test('reporter employee quarantine is explicit and isolated from Gateway',()=>fi
  assert.throws(read,/workbenchReporterDirectory/u);
 }));
 
-test('MRD-08 phonetic keys require explicit opt-in and never reach the Gateway',()=>fixture(f=>{
- f.settings.workbenchReporterDirectory={rootRef:'hospital',departmentIds:['a']};
+test('only an approved directory search creates a matching worker index scope without forwarding grants',()=>fixture(f=>{
+ const root={rootRef:'hospital',departmentIds:['a']};
  f.env.THIRD_STAFF_INFO_SYNC_KEY='synthetic-directory-key';
  const read=()=>{f.save();const c=readHumanWorkbenchConfiguration(f.env,{isolatedBoundaries:true});assert.ok(c.enabled);return c;};
- const disabled=read();
- assert.equal(readWorkbenchRoleSettings('APP',workbenchRoleEnvironment(disabled,'APP')).reporterDirectory?.pinyinEnabled,undefined);
- assert.equal(readWorkbenchWorkerSettings(workbenchRoleEnvironment(disabled,'WORKER')).reporterDirectory?.pinyinEnabled,undefined);
- f.settings.workbenchReporterDirectory.pinyinEnabled=true;
- const enabled=read();
- assert.equal(readWorkbenchRoleSettings('APP',workbenchRoleEnvironment(enabled,'APP')).reporterDirectory?.pinyinEnabled,true);
- assert.equal(readWorkbenchWorkerSettings(workbenchRoleEnvironment(enabled,'WORKER')).reporterDirectory?.pinyinEnabled,true);
- assert.doesNotMatch(JSON.stringify(workbenchRoleEnvironment(enabled,'GATEWAY')),/pinyinEnabled/u);
- Object.assign(f.settings.workbenchReporterDirectory,{pinyinEnabled:'true'});
- assert.throws(read,/workbenchReporterDirectory/u);
+ f.settings.workbenchReporterDirectory=root;
+ const plain=read();assert.equal(readWorkbenchWorkerSettings(workbenchRoleEnvironment(plain,'WORKER')).reporterDirectory?.searchScope,undefined);
+ const searchGrantsFile=join(tmpdir(),'synthetic-grants.json');
+ f.settings.workbenchReporterDirectory={...root,searchGrantsFile};
+ const approved=read(),worker=workbenchRoleEnvironment(approved,'WORKER');
+ assert.ok(readWorkbenchWorkerSettings(worker).reporterDirectory?.searchScope);
+ assert.equal(readWorkbenchRoleSettings('APP',workbenchRoleEnvironment(approved,'APP')).reporterDirectory?.searchGrantsFile,searchGrantsFile);
+ assert.doesNotMatch(JSON.stringify(worker),/synthetic-grants|searchGrantsFile/u);
+ assert.doesNotMatch(JSON.stringify(workbenchRoleEnvironment(approved,'GATEWAY')),/searchScope|synthetic-grants/u);
+ const mismatch=JSON.parse(worker.WORKBENCH_ROLE_SETTINGS??'{}');mismatch.reporterDirectory.searchScope='unrelated';
+ assert.throws(()=>readWorkbenchWorkerSettings({...worker,WORKBENCH_ROLE_SETTINGS:JSON.stringify(mismatch)}),/searchScope/u);
+ Object.assign(f.settings.workbenchReporterDirectory,{pinyinEnabled:false});assert.throws(read,/workbenchReporterDirectory/u);
 }));
 
 test('MRD-27 tree sex is a separate approved dictionary and never authorizes a single person lookup',()=>fixture(f=>{
@@ -202,29 +204,18 @@ test('MVP group reception and response scopes do not require a Webhook for every
  const app=readWorkbenchRoleSettings('APP',workbenchRoleEnvironment(c,'APP'));assert.deepEqual(app.groupNotificationTargets,[]);
  assert.equal(c.settings.bot.groupTargetHashes.length>0,true);
 }));
-test('desktop reminders default off and are passed only to App with closed boolean validation',async()=>fixture(f=>{
- const read=()=>{const c=readHumanWorkbenchConfiguration(f.env,{isolatedBoundaries:true});assert.ok(c.enabled);return c;};
- assert.equal(read().settings.workbenchRemindersEnabled,false);
- f.settings.workbenchRemindersEnabled=true;f.save();const c=read();
- const app=workbenchRoleEnvironment(c,'APP');assert.equal(readWorkbenchRoleSettings('APP',app).workbenchRemindersEnabled,true);
- for(const role of ['WORKER','GATEWAY'] as const)assert.equal(JSON.parse(workbenchRoleEnvironment(c,role).WORKBENCH_ROLE_SETTINGS??'').workbenchRemindersEnabled,undefined);
- const gateway=workbenchRoleEnvironment(c,'GATEWAY');gateway.WORKBENCH_ROLE_SETTINGS=JSON.stringify({...JSON.parse(gateway.WORKBENCH_ROLE_SETTINGS??'{}'),workbenchRemindersEnabled:true});
- assert.throws(()=>readWorkbenchRoleSettings('GATEWAY',gateway),/workbenchRemindersEnabled/u);
- writeFileSync(f.file,JSON.stringify({...f.settings,workbenchRemindersEnabled:'true'}));assert.throws(read,/workbenchRemindersEnabled/u);
-}));
-
-test('related scope and explicit follow default off and are admitted only by the App role',async()=>fixture(f=>{
- const read=()=>{const c=readHumanWorkbenchConfiguration(f.env,{isolatedBoundaries:true});assert.ok(c.enabled);return c;};
- const defaults=read();assert.equal(defaults.settings.workbenchFollowEnabled,false);
- assert.equal(readWorkbenchRoleSettings('APP',workbenchRoleEnvironment(defaults,'APP')).workbenchFollowEnabled,false);
- f.settings.workbenchFollowEnabled=true;f.save();const enabled=read();
- assert.equal(readWorkbenchRoleSettings('APP',workbenchRoleEnvironment(enabled,'APP')).workbenchFollowEnabled,true);
- for(const role of ['WORKER','GATEWAY'] as const)assert.equal(JSON.parse(workbenchRoleEnvironment(enabled,role).WORKBENCH_ROLE_SETTINGS??'{}').workbenchFollowEnabled,undefined);
- const app=workbenchRoleEnvironment(enabled,'APP');app.WORKBENCH_ROLE_SETTINGS=JSON.stringify({...JSON.parse(app.WORKBENCH_ROLE_SETTINGS??'{}'),workbenchFollowEnabled:'true'});
- assert.throws(()=>readWorkbenchRoleSettings('APP',app),/workbenchFollowEnabled/u);
- const gateway=workbenchRoleEnvironment(enabled,'GATEWAY');gateway.WORKBENCH_ROLE_SETTINGS=JSON.stringify({...JSON.parse(gateway.WORKBENCH_ROLE_SETTINGS??'{}'),workbenchFollowEnabled:true});
- assert.throws(()=>readWorkbenchRoleSettings('GATEWAY',gateway),/workbenchFollowEnabled/u);
- for(const value of ['true',1,null]){writeFileSync(f.file,JSON.stringify({...f.settings,workbenchFollowEnabled:value}));assert.throws(read,/workbenchFollowEnabled/u);}
+test('the formal app owns search, site reminders and follow without switches, delivery or desktop preference changes',()=>fixture(f=>{
+ const base=readHumanWorkbenchConfiguration(f.env,{isolatedBoundaries:true});assert.ok(base.enabled);
+ const retired=['workbenchRemindersEnabled','workbenchFollowEnabled','workbenchSearchEnabled'];
+ for(const role of ['APP','WORKER','GATEWAY'] as const){
+  const settings=JSON.parse(workbenchRoleEnvironment(base,role).WORKBENCH_ROLE_SETTINGS??'{}') as Record<string,unknown>;
+  for(const key of retired)assert.equal(Object.hasOwn(settings,key),false);
+ }
+ assert.equal(base.settings.transportEnabled,false);
+ for(const key of retired)for(const v of [false,true,'false']){
+  writeFileSync(f.file,JSON.stringify({...f.settings,[key]:v}));
+  assert.throws(()=>readHumanWorkbenchConfiguration(f.env,{isolatedBoundaries:true}),/CONFIG_INVALID/u);
+ }
 }));
 
 test('manual report draft recovery defaults off and is admitted only by the App role',async()=>fixture(f=>{
@@ -239,31 +230,6 @@ test('manual report draft recovery defaults off and is admitted only by the App 
  const gateway=workbenchRoleEnvironment(enabled,'GATEWAY');gateway.WORKBENCH_ROLE_SETTINGS=JSON.stringify({...JSON.parse(gateway.WORKBENCH_ROLE_SETTINGS??'{}'),workbenchManualReportDraftRecoveryEnabled:true});
  assert.throws(()=>readWorkbenchRoleSettings('GATEWAY',gateway),/workbenchManualReportDraftRecoveryEnabled/u);
  for(const value of ['true',1,null]){writeFileSync(f.file,JSON.stringify({...f.settings,workbenchManualReportDraftRecoveryEnabled:value}));assert.throws(read,/workbenchManualReportDraftRecoveryEnabled/u);}
-}));
-
-test('human-v1 selects employee search only in APP, accepts explicit rollback and rejects non-booleans',()=>fixture(f=>{
- const read=()=>{const c=readHumanWorkbenchConfiguration(f.env,{isolatedBoundaries:true});assert.ok(c.enabled);return c;};
- const original=read();
- assert.equal(original.settings.workbenchSearchEnabled,true);
- for(const value of [false,true]){
-  f.settings.workbenchSearchEnabled=value;f.save();
-  const c=read(),app=workbenchRoleEnvironment(c,'APP');
-  assert.equal(readWorkbenchRoleSettings('APP',app).workbenchSearchEnabled,value);
-  for(const role of ['WORKER','GATEWAY'] as const){
-   const env=workbenchRoleEnvironment(c,role);
-   const settings=JSON.parse(env.WORKBENCH_ROLE_SETTINGS??'{}');
-   assert.equal(Object.hasOwn(settings,'workbenchSearchEnabled'),false);
-   env.WORKBENCH_ROLE_SETTINGS=JSON.stringify({...settings,workbenchSearchEnabled:value});
-   assert.throws(()=>role==='WORKER'?readWorkbenchWorkerSettings(env):readWorkbenchRoleSettings(role,env),/WORKBENCH_ROLE_SETTINGS|workbenchSearchEnabled/u);
-  }
- }
- const env=workbenchRoleEnvironment(original,'APP'),app=JSON.parse(env.WORKBENCH_ROLE_SETTINGS??'{}');
- for(const value of ['true',1,null]){
-  writeFileSync(f.file,JSON.stringify({...f.settings,workbenchSearchEnabled:value}));
-  assert.throws(read,/workbenchSearchEnabled/u);
-  env.WORKBENCH_ROLE_SETTINGS=JSON.stringify({...app,workbenchSearchEnabled:value});
-  assert.throws(()=>readWorkbenchRoleSettings('APP',env),/workbenchSearchEnabled/u);
- }
 }));
 
 test('staff maintenance is opt-in and only Worker receives directory credentials',()=>fixture(f=>{

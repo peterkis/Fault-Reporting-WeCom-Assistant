@@ -114,7 +114,7 @@ export async function installManualDirectory({pool,databaseUrl,principals,member
   if(localContacts)await writeFile(secretFile,Buffer.alloc(32,37));
   const settings={directoryIdentityEnabled:automatic,...(localContacts?{contactCacheKeyFile:secretFile}:{}),corpId,agentId,validationProfile,rootRef:'t43-approved',
     departmentIds:directorySize?Array.from({length:330},(_,i)=>'s'+i):['ward','clinic'],
-    candidateSexDictionary:dictionary,pinyinEnabled:true};
+    candidateSexDictionary:dictionary};
   const scope=reporterScope(settings,corpId,agentId,validationProfile);
   const people=[
     {person:'pa',employee:'ea',openUserId:'t43-open-A',memberUserId:'synthetic-A',name:'张明',sex:'f',phone:'13800000011',active:true},
@@ -154,7 +154,7 @@ export async function installManualDirectory({pool,databaseUrl,principals,member
     await hooks.beforeDetail?.(p.employee);
     return Response.json({result:'TRUE',data:{user_id:p.person,employee_id:p.employee,nickname:p.name,phoneno:p.phone,sex:p.sex}});
   };
-  const worker=createReporterDirectorySync(pool,settings,fetchImpl,entryKey);
+  const worker=createReporterDirectorySync(pool,{...settings,searchScope:scope},fetchImpl,entryKey);
   const contactWorker=localContacts?createContactWorker(pool,scope,secretFile,dictionary,fetchImpl):null;
   let auth:ReturnType<typeof createWeComWorkbenchAuthentication>|undefined;
   const authentication=(publicOrigin:string)=>{
@@ -216,7 +216,7 @@ export async function installManualDirectory({pool,databaseUrl,principals,member
     });
     const notifications=automatic?createWorkbenchNotificationOptions({memberEntry:entry,
       appChannelAccountId:appNotifications.authority.channelAccountId,notificationBindingsFile:notifyFile},entryKey):{...appNotifications,enabled:true};
-    const options:SuggestionSettings={...(localContacts?{contactCacheKeyFile:secretFile}:{}),scope,file,secret:'t43-synthetic-lookup-only',pinyinEnabled:true,candidateSexDictionary:dictionary,
+    const options:SuggestionSettings={...(localContacts?{contactCacheKeyFile:secretFile}:{}),scope,file,secret:'t43-synthetic-lookup-only',candidateSexDictionary:dictionary,
       selection:{...(automatic?{identityFile:secretFile}:{}),entry,reporterSecret:entryKey,fetchImpl,mapping:identityMapping,detailKey:()=> 'synthetic-t43-app',
         verifyMember:createApplicationMemberVerifier({accessTokenProvider:async()=> 'synthetic',fetchImpl}),
         settings:localContacts?{bindingsFile,phoneEnabled:false,admissionEnabled:automatic||localContacts==='verified'}:{bindingsFile,phoneEnabled:true,sexDictionary:dictionary,admissionEnabled:true},

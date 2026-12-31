@@ -57,7 +57,7 @@ async function fixture(run:(input:{pool:PostgresPool;media:YxxH5Media;root:strin
    for(const file of (await readdir(migrations)).filter(name=>/^\d{3}_.+\.sql$/u.test(name)&&Number(name.slice(0,3))<=66).sort())await pool.query(await readFile(join(migrations,file),'utf8'));
    const observation:Observation={plaintext:null},gate=metadataGate(),backing=createYxxH5MediaPrivateStore({root,key});
    const store:H5MediaPrivateStore={...backing,async read(asset,signal){const bytes=await backing.read(asset,signal);observation.plaintext=bytes;return bytes;}};
-   media=createYxxH5Media({pool:gatedPool(pool,gate,observation),store,enabled:true,performanceEnabled:true});
+   media=createYxxH5Media({pool:gatedPool(pool,gate,observation),store,enabled:true});
    try{await run({pool,media,root,observation,gate});}
    finally{gate.release.release();await media.close();assert.deepEqual(media.ownedResourceState(),{active:0,plaintext_bytes:0});assert.deepEqual(media.resourceBudgetState(),zeroBudget);assert.deepEqual(store.ownedResourceState(),{active:0,handles:0,plaintext_bytes:0});}
   }});

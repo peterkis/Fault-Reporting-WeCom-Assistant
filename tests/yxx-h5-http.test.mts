@@ -48,7 +48,7 @@ async function json(response:Response):Promise<Record<string,unknown>>{const raw
 function v2Input(id=randomUUID()){return {schema_version:2,client_command_id:id,intent:'CONTACT_REQUEST',description:null,location:{text:null,unknown:true},media_refs:[]};}
 function v1Input(id=randomUUID()){return {schema_version:1,client_command_id:id,description:'合成故障',location:{text:null,unknown:true},service_code:null,impact_scope:'UNKNOWN',reported_department_text:null,extension:null};}
 
-async function fixture(run:(f:Fixture)=>Promise<void>,performanceEnabled=false,displayProfile=false){
+async function fixture(run:(f:Fixture)=>Promise<void>,hasEntryHost=false,displayProfile=false){
  const control:Control={authFailure:'NONE',recheckFailure:'NONE',stream:'NORMAL',readClosed:0,readOpened:0,readChunks:0,accepts:0,signatureCalls:0,reserved:0,uploaded:0,imported:0,cancelled:0,nativeBaseAuthentications:0,nativeEntryAuthentications:0,lastScope:null,lastBody:null,listCalls:[],detailV2:[],afterSign:()=>{},releaseStream:()=>{},afterClose:()=>{},completed:[],leaseDeadline:new AbortController(),forceBackpressure:false,afterHandled:()=>{}};
  let dispatch:((request:IncomingMessage,response:import('node:http').ServerResponse)=>Promise<void>)|null=null;
  const server=createServer((request,response)=>{void dispatch?.(request,response).catch(()=>{if(response.headersSent)response.destroy();else{response.writeHead(500);response.end('H5_HTTP_HARNESS_FAILURE');}});});
@@ -116,9 +116,9 @@ async function fixture(run:(f:Fixture)=>Promise<void>,performanceEnabled=false,d
    case 'request':h5Fail('YXX_NOT_FOUND',404);
   }
  }});
- const h5=createYxxH5Http({enabled:true,performanceEnabled,publicOrigin:origin,command:lifecycleCommand,query,authorization,media,wecom,sdk:{enabled:true,corp_id:'ww-h5-http-synthetic',agent_id:'1000002'}});
+ const h5=createYxxH5Http({enabled:true,publicOrigin:origin,command:lifecycleCommand,query,authorization,media,wecom,sdk:{enabled:true,corp_id:'ww-h5-http-synthetic',agent_id:'1000002'}});
  const native=createYxxSelfServiceNativeHttp({publicOrigin:origin,oauth,oauthHttp:async()=>false,command,supplement:{accept:async()=>{throw new Error('UNUSED_SUPPLEMENT');}},query:{...query,timeline:async()=>{throw new Error('UNUSED_TIMELINE');},commandStatus:async()=>{throw new Error('UNUSED_COMMAND_STATUS');}},authenticateMember:async()=>{control.nativeBaseAuthentications++;return rawAuth();},authenticateH5EntryMember:async()=>{control.nativeEntryAuthentications++;return rawAuth();},profile:'FULL_SERVICE_LOOP',featureFlags:FLAGS,recoveryBindingSecret:'H5_HTTP_SYNTHETIC_RECOVERY_KEY_0000000001',h5Handler:h5.handler,
-  h5Bootstrap:async()=>extension,...(performanceEnabled?{h5Entry:entry}:{}),
+  h5Bootstrap:async()=>extension,...(hasEntryHost?{h5Entry:entry}:{}),
   ...(displayProfile?{h5DisplayProfile:{authenticate:async()=>rawAuth(),read:()=>{control.afterProfile?.();return {name:'合成成员',department:'合成科室'};}}}:{}),
  });
  dispatch=async(request,response)=>{
@@ -257,9 +257,9 @@ test('H5 entry uses the protected bootstrap scope and strictly validates each pa
  f.control.recheckFailure='DENIED';assert.equal((await f.fetch('/api/yixiaoxiu/h5/entry?view=home')).status,403);
 },true));
 
-test('H5 performance entry stays explicitly disabled on the legacy configuration',{timeout:15000},async()=>fixture(async f=>{
+test('pre-upgrade hosts without an entry handler retain the typed old-client response',{timeout:15000},async()=>fixture(async f=>{
  const response=await f.fetch('/api/yixiaoxiu/h5/entry?view=home');assert.equal(response.status,404);assert.equal(record((await json(response)).error).code,'YXX_H5_ENTRY_DISABLED');
- assert.equal((await f.fetch('/api/yixiaoxiu/h5/department-summary')).status,404);
+ assert.equal((await f.fetch('/api/yixiaoxiu/h5/department-summary')).status,200,'the enabled H5 API now always supports summary reads');
 }));
 
 test('only enabled validated entry GET uses the Native entry authentication callback',{timeout:15000},async()=>fixture(async f=>{

@@ -205,7 +205,7 @@ async function run(options:Config):Promise<void>{
       const candidate=runtimeModule.createP2016Runtime({pool,publicOrigin,reporterOrigin:publicOrigin,principalIds:[principal.id],identityHmacKey:'h5-performance-synthetic-identity-key',flags:{TICKET_LIFECYCLE_WORKBENCH_ENABLED:true,REPORTER_TIMELINE_ENABLED:true,WECOM_TEMPLATE_CARD_ENABLED:false},externalSendEnabled:false,
         reporterHmacSecret:secret,reporterPolicy:'MEMBER_REQUIRED',reporterMemberEntry:entry,identityMapping:mapping,applicationMemberVerifier,...(options.mode==='current'?{h5EntryMemberVerifier:applicationMemberVerifier.h5EntryRead}:{}),
         yxxSelfService:{featureFlags:memberFlags,reporterFeedbackEnabled:true},ticketSelfHandlingEnabled:true,ticketStaffCompletionEnabled:true,ticketReopenRoundsEnabled:true,
-        yxxH5:{enabled:true,privateRoot,key,accessTokenProvider:token,fetchImpl:providerFetch,workbenchProgressEnabled:true,...{performanceEnabled:options.mode==='current'}},
+        yxxH5:{enabled:true,privateRoot,key,accessTokenProvider:token,fetchImpl:providerFetch,workbenchProgressEnabled:true},
         wecomWebOAuth:{enabled:true,corpId:entry.corpId,agentId:entry.agentId,resolveCode:async code=>({userid:'h5-perf-PERF_'+(/^PERF_([0-9]+)(?:_[a-f0-9-]+)?$/u.exec(code)?.[1]??'0')})}});
       assert.ok('server' in candidate);runtime=candidate;observeRequests(runtime,traces,readFault,ledger);return runtime.server;
     },startApp:async server=>{await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));const address=server.address();assert.ok(address&&typeof address!=='string');base='http://127.0.0.1:'+address.port;return base;},stopApp:async()=>{await runtime?.stop();}});
@@ -395,7 +395,7 @@ async function seedQaMedia({owner,orchestrator,pool,privateRoot,key,secret,root}
     const ref=text(reserve.body.media_ref),uploaded=await owner.send('/api/yixiaoxiu/media/uploads/'+ref+'/content',{method:'PUT',body:bytes,contentType:mime,commandId:randomUUID()});assert.equal(uploaded.status,200);return ref;
   };
   const module=await import(pathToFileURL(path.join(root,'app/server/src/yxx-h5-runtime.mjs')).href) as typeof import('../app/server/src/yxx-h5-runtime.mjs');
-  const worker=module.createYxxH5Runtime({pool,scopeSecret:secret,role:'WORKER',options:{enabled:true,performanceEnabled:true,privateRoot,key,ffmpegPath,ffprobePath}});
+  const worker=module.createYxxH5Runtime({pool,scopeSecret:secret,role:'WORKER',options:{enabled:true,privateRoot,key,ffmpegPath,ffprobePath}});
   await worker.runOnce(); // Start the actual in-memory handoff before the first video PUT.
   const images:string[]=[];for(let index=0;index<6;index++)images.push(await upload('IMAGE',png,'image/png',null));
   const voiceRef=await upload('VOICE',voice,'audio/wav',30000),videoRef=await upload('VIDEO',video,'video/mp4',15000),refs=[...images,voiceRef,videoRef];

@@ -45,7 +45,7 @@ export async function seedEmployeeMedia(f:DetailRestructureFixture,materials:rea
   i.primary_web_submission_id::text AS submission_id,b.retention_until_epoch_ms::text AS retention
   FROM intake.web_request_binding b JOIN intake.service_intake i ON i.id=b.intake_id WHERE b.intake_id=$1::uuid`,[first.intake.intakeId])).rows[0];assert.ok(row);
  const scope:YxxMemberScope={scopeHash:row.scope_hash as YxxMemberScope['scopeHash'],sourceCorpScope:row.corp,sourceAppScope:row.app,proofRef:'SYNTHETIC_EMPLOYEE_MEDIA'};
- const store=createYxxH5MediaPrivateStore({root:f.privateRoot,key:f.key}),media=createYxxH5Media({pool:f.pool,store,transcoder,enabled:true,performanceEnabled:true});
+ const store=createYxxH5MediaPrivateStore({root:f.privateRoot,key:f.key}),media=createYxxH5Media({pool:f.pool,store,transcoder,enabled:true});
  const refs:string[]=[],allow=async()=>{};
  try{
   for(const material of materials){const reserved=await media.reserve({scope,input:{schema_version:1,client_command_id:randomUUID(),kind:material.kind,mime_type:material.mime,byte_size:material.bytes.length,duration_ms:material.duration??null},verifyCurrentWrite:allow});

@@ -1,11 +1,8 @@
 {
   "schemaVersion": 1,
   "publicOrigin": "https://workbench.example.invalid",
-  "workbenchRemindersEnabled": false,
   "workbenchActorAvatarsEnabled": false,
   "workbenchActorAvatarRootRef": null,
-  "workbenchFollowEnabled": false,
-  "workbenchSearchEnabled": true,
   "workbenchReporterProfilesEnabled": false,
   "workbenchReporterPhones": null,
   "reporterOrigin": "https://reporter.example.invalid",

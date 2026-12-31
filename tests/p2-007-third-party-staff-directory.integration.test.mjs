@@ -36,7 +36,7 @@ import {candidateSexCodes} from '../app/server/src/reporter-directory-fields.mjs
 
 test('MRD-04 quarantines every conflicting employee and every edge before publication and indexing',async()=>{
   const settings={rootRef:'hospital',departmentIds:['d00000'],corpId:'test',agentId:'123',validationProfile:'ISOLATED_TEST',
-    pinyinEnabled:true,manualSyncEnabled:true,quarantineEmployeeConflicts:true};
+    manualSyncEnabled:true,quarantineEmployeeConflicts:true};
   const scope=reporterScope(settings,settings.corpId,settings.agentId,settings.validationProfile);
   await withP2016IsolatedDatabase({databaseUrl,purpose:'mrdconflict',run:async context=>{
     await prepare(context);
@@ -46,7 +46,7 @@ test('MRD-04 quarantines every conflicting employee and every edge before public
     process.env.THIRD_STAFF_INFO_SYNC_KEY='synthetic';
     const sample=()=>syntheticDirectoryTree({departments:3,members:6,additionalMemberships:1});
     let tree=sample();
-    const service=createReporterDirectorySync(pool,settings,async url=>Response.json({result:'TRUE',
+    const service=createReporterDirectorySync(pool,{...settings,searchScope:scope},async url=>Response.json({result:'TRUE',
       data:url.endsWith('/getToken')?{token:'synthetic'}:tree}));
     const count=async()=> (await pool.query(`SELECT member_count,membership_count FROM directory.current_snapshot WHERE source_scope=$1`,[scope])).rows[0];
     try{

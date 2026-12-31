@@ -13,7 +13,7 @@ import {candidateSexCodes,type ReporterSexDictionary} from './reporter-directory
 import {candidateGenders} from './manual-reporter-contacts.mjs';
 import {reporterClock} from './manual-reporter-sync.mjs';
 
-export interface SuggestionSettings {contactCacheKeyFile?:string;scope:string;file:string;secret:string;pinyinEnabled?:boolean;candidateSexDictionary?:ReporterSexDictionary;selection?:ReporterSelectionRuntime}
+export interface SuggestionSettings {contactCacheKeyFile?:string;scope:string;file:string;secret:string;candidateSexDictionary?:ReporterSexDictionary;selection?:ReporterSelectionRuntime}
 type Input={terms:string[];department:string;limit:number;cursor:string|null};
 type PersonGrant={person:string;employee:string};
 type Grant={principalId:string;departmentIds:string[];people:PersonGrant[]|null;selectionFields?:string[];sexCodes?:string[]};
@@ -236,41 +236,30 @@ const indexedScores=`
     FROM scores WHERE quality IS NOT NULL GROUP BY person,employee,name,department,label,n,dep,sex
   )`;
 
-const literalScores=`
-  terms AS (
-    SELECT *,CASE WHEN $6::text IS NULL THEN $5::text
-      WHEN strpos(dep,$6)>0 AND strpos(n,$5)>0 THEN $5
-      WHEN strpos(dep,$5)>0 THEN $6 END AS term FROM visible
-  ), matches AS (
-    SELECT *,CASE WHEN n=term THEN 0 WHEN starts_with(n,term) THEN 1 ELSE 2 END AS score
-    FROM terms WHERE strpos(n,term)>0
-  )`;
-
 // Missing information on either side cannot distinguish two names. Never use
 // an invisible field to disambiguate an otherwise identical pair of rows.
 const sameName='min(person) OVER(PARTITION BY dep,n)<>max(person) OVER(PARTITION BY dep,n)';
 const sameVisiblePerson=`(${sameName}) AND (bool_or(sex IS NULL) OVER(PARTITION BY dep,n)
   OR min(person) OVER(PARTITION BY dep,n,sex)<>max(person) OVER(PARTITION BY dep,n,sex))`;
 const visibleSex=(param:string)=>`CASE m.sex WHEN (${param}::text[])[1] THEN 'MALE' WHEN (${param}::text[])[2] THEN 'FEMALE' END`;
-async function readPage(pool:PostgresTransaction,scope:string,grant:Grant,input:Input,offset:number,guard:Guard,indexed:boolean) {
+async function readPage(pool:PostgresTransaction,scope:string,grant:Grant,input:Input,offset:number,guard:Guard) {
   const session=guard(grant.sexCodes?11:10);
-  if(!indexed&&(input.terms.length>2||!input.terms.some(t=>validNameTerm(t))))failP2016();
-  const han=indexed&&input.terms.length===1&&/^\p{Script=Han}[\p{Script=Han}0-9]*$/u.test(input.terms[0]??'');
+  const han=input.terms.length===1&&/^\p{Script=Han}[\p{Script=Han}0-9]*$/u.test(input.terms[0]??'');
   const singleHan=han&&Array.from(input.terms[0]??'').length===1;
-  const useReadings=indexed&&!han;
+  const useReadings=!han;
   const candidates=useReadings?indexedCandidates:han&&!singleHan?hanCandidates:'';
-  const scores=singleHan?singleHanScores:han?hanScores:useReadings?indexedScores:literalScores;
+  const scores=singleHan?singleHanScores:han?hanScores:indexedScores;
   // A continuation overlaps the last returned relationship by one to detect
   // deactivation without a new tree. Always use the relationship's exact key
   // for the department lookup, including immediately after publication.
   const result=await pool.query<Result>(`WITH actor AS MATERIALIZED (${actorSql(session)}),
     snapshot AS MATERIALIZED (
-      SELECT s.*,${indexed?`EXISTS (SELECT 1 FROM reporter_search.publication p
+      SELECT s.*,EXISTS (SELECT 1 FROM reporter_search.publication p
         WHERE p.source_scope=s.source_scope AND p.snapshot_version=s.snapshot_version
-          AND p.member_count=s.member_count AND p.dictionary=$6)`:'true'} AS ready
+          AND p.member_count=s.member_count AND p.dictionary=$6) AS ready
       FROM directory.current_snapshot s,actor WHERE s.source_scope=$1
     ), ${candidates}
-    visible AS ${indexed?'MATERIALIZED':''} (
+    visible AS MATERIALIZED (
       SELECT m.provider_user_id AS person,m.employee_id AS employee,m.nickname AS name,r.provider_department_id AS department,d.name AS label,
         ${grant.sexCodes?visibleSex('$10'):'NULL::text'} AS sex,
         lower(normalize(m.nickname,NFKC)) AS n, lower(normalize(d.name,NFKC)) AS dep
@@ -303,10 +292,9 @@ async function readPage(pool:PostgresTransaction,scope:string,grant:Grant,input:
       COALESCE((SELECT json_agg(row_to_json(page)) FROM page),'[]'::json) AS rows
     FROM actor LEFT JOIN snapshot s ON true`,
     [scope,grant.principalId,grant.departmentIds,grant.people?JSON.stringify(Object.fromEntries(grant.people.map(p=>[p.person,p.employee]))):null,
-     useReadings?JSON.stringify(queryAlternatives(input.terms)):input.terms[0],indexed?reporterDictionary:input.terms[1]??null,
+     useReadings?JSON.stringify(queryAlternatives(input.terms)):input.terms[0],reporterDictionary,
      input.department,Math.max(0,offset-1),100,...(grant.sexCodes?[grant.sexCodes]:[]),...session.values]);
   if(!result.rows[0])failP2016('FORBIDDEN',403);
-  if(result.rows[0].ready===false)return unavailable();
   return result.rows[0];
 }
 
@@ -346,8 +334,7 @@ export function createReporterSuggestions(settings:SuggestionSettings) {
       const {scope}=settings, access=authority(actor);
       const sign=suggestionSigner(settings,actor);
       const grantId=sign('grant',access);
-      const indexed=settings.pinyinEnabled===true;
-      const queryId=sign('query',grantId,request.terms,request.department,request.limit,...(indexed?[reporterDictionary]:[]));
+      const queryId=sign('query',grantId,request.terms,request.department,request.limit,reporterDictionary);
       let offset=0, expires=Math.min(access.expires,Date.now()+lifetime),previous:string|undefined,version:string|undefined;
       if(request.cursor!==null) {
         const match=/^([1-9]\d{0,4})\.(\d{13})\.([\w-]{43})\.([\w-]{43})\.([\w-]{43})$/u.exec(request.cursor);
@@ -357,9 +344,10 @@ export function createReporterSuggestions(settings:SuggestionSettings) {
         if(offset>40000||expires<=Date.now()||expires>Date.now()+lifetime||
           !timingSafeEqual(Buffer.from(expected),Buffer.from(match[5])))return invalidCursor();
       }
-      const page=await readPage(pool,scope,access.grant,request,offset,guard,indexed);
+      const page=await readPage(pool,scope,access.grant,request,offset,guard);
       const currentVersion=page.version?sign('snapshot',grantId,page.version):null;
       if(version&&version!==currentVersion)return invalidCursor();
+      if(page.ready===false)return unavailable();
       const reference=(row:Row)=>sign('relationship',currentVersion,row.person,row.employee,row.department);
       const rows=page.rows;
       // No provider reads, queue insertion or contact access on a search page.
