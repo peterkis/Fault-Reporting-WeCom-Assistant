@@ -21,7 +21,7 @@
 
 ## 工作人员
 
-[补充跟进](../workbench/supplement-follow-up-design.md)只提供逐份状态。正文和附件定位只通过当前获权的工单详情返回。处理情况只供内部使用，不改派、不接单、不自动回复。员工媒体开关已启用时使用[员工媒体](../workbench/employee-media.md)。按工单授权的原件入口是 `GET /api/workbench/items/ticket/{ticketId}/manual-supplements/media/{mediaRef}?variant=ORIGINAL`，校验当前会话、工单、受理、旅程和材料留存。媒体清理仍归原 H5 Worker。
+[补充跟进](../workbench/supplement-follow-up-design.md)只提供逐份状态。正文只从当前获权的工单详情读取，报修资料清单按相同工单 READ 展示有效的代录补充附件，无需领取、跟进或回复权限。内部处置记录不进入报修资料。使用 [工单媒体](../workbench/employee-media.md) 的 `GET /api/workbench/items/ticket/{ticketId}/manual-supplements/media/{mediaRef}`、HEAD 及单 Range，核实会话、工单、受理、旅程、原始报修人、补充记录与附件留存。到期清理仍归 H5 Worker。
 
 ## 启用与暂停
 

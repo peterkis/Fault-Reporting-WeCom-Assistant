@@ -203,7 +203,7 @@ T40 默认关闭的 `GET /api/workbench/reminders` 位于 W 宿主，读取当�
 | WB-T41-Q1 | GET | `/api/workbench/search` | W | 已实现、默认关闭；当前获权全集组合筛选／稳定游标，含结束方式与自然日日期范围，本地隔离验证待父验收 | [搜索合同与错误](workbench/search-source-forward.md) |
 | WB-T41-Q2 | POST | `/api/workbench/search` | W | 已实现、默认关闭；同一授权读取的长条件传输，32KiB／Origin-CSRF／同预算，无命令写 | [只读 POST](workbench/search-source-forward.md#get-与有界只读-post) |
 | H5-W01 | GET | `/api/workbench/items/{kind}/{id}/web-report` | W | 已挂载、H5 默认关闭：当前 READ 下的 Web 来源材料／催单／评价／公开进度，kind=ticket/review/intake | [网页报修资料](workbench/web-reports.md) |
-| H5-W02 | GET | `/api/workbench/items/{kind}/{id}/web-report/media/{mediaRef}` | W | 已挂载、H5 默认关闭：当前获权 Intake 原件／播放副本，逐块终检 | [材料读取](workbench/web-reports.md#get-apiworkbenchitemskindidweb-reportmediamediaref) |
+| H5-W02 | GET / HEAD | `/api/workbench/items/{kind}/{id}/web-report/media/{mediaRef}` | W | 已挂载、H5 默认关闭：工单归属、有效期和当前查看权，支持小图和单 Range | [材料读取](workbench/web-reports.md#get-apiworkbenchitemskindidweb-reportmediamediaref) |
 | H5-W03 | POST | `/api/tickets/{ticketId}/member-progress` | W | 已挂载、公开进度独立默认关闭：当前处理人明确公开摘要与预计时间，原 UUID／Ticket 版本 | [公开进度](workbench/web-reports.md#post-apiticketsticketidmember-progress) |
 | H5-W04 | GET | `/api/tickets/{ticketId}/member-progress/commands/{clientCommandId}` | W | 当前 READ 下原工作人员／Ticket／UUID／公开进度用途的 UNKNOWN／COMMITTED 核对，不要求新写 | [进度回执](workbench/web-reports.md#get-apiticketsticketidmember-progresscommandsclientcommandid) |
 
@@ -222,7 +222,7 @@ T40 默认关闭的 `GET /api/workbench/reminders` 位于 W 宿主，读取当�
 | MRD17-2 | POST | `/api/yixiaoxiu/manual-tickets/{publicRef}/media/uploads` | F | 按工单版本预留媒体 | [本人补充](member/manual-supplements.md) |
 | MRD17-3 | POST | `/api/yixiaoxiu/manual-tickets/{publicRef}/supplements` | F | 原报修人追加文字或附件 | [本人补充](member/manual-supplements.md) |
 | MRD17-4 | GET | `/api/yixiaoxiu/manual-tickets/{publicRef}/supplements/{clientCommandId}` | F | 只读核对原操作 | [本人补充](member/manual-supplements.md) |
-| MRD17-5 | GET | `/api/workbench/items/ticket/{ticketId}/manual-supplements/media/{mediaRef}` | W | 按工单核对当前材料读取权限 | [本人补充](member/manual-supplements.md) |
+| MRD17-5 | GET / HEAD | `/api/workbench/items/ticket/{ticketId}/manual-supplements/media/{mediaRef}` | W | 按工单核对当前材料读取权限 | [本人补充](member/manual-supplements.md) |
 | M08 | GET | `/api/yixiaoxiu/commands/{clientCommandId}` | M / W扩展 | 已实现：本人命令回执 | [自助](member/self-service.md) |
 | M09 | POST | `/wecom/yixiaoxiu/logout` | M/O/W按profile | 已实现：JSON或OAuth-only HTML | [自助](member/self-service.md)、[认证差异](platform/auth-health.md) |
 | H5-M01 | GET | `/api/yixiaoxiu/department-reports` | M / F | H5 默认关闭：当前已核验科室的有限汇总／公开进度，不共享正文／联系方式／媒体 | [H5 V2](member/h5-v2.md#科室催单和评价) |
@@ -323,10 +323,7 @@ T40 默认关闭的 `GET /api/workbench/reminders` 位于 W 宿主，读取当�
 | 方法 | 完整路径 | 宿主与状态 | 契约文档 |
 | --- | --- | --- | --- |
 | GET | `/api/workbench/items/{kind}/{id}/attachments` | W扩展，获权元信息；无Store／开关关闭明确不可用 | [附件](workbench/attachments.md) |
-| GET | `/api/attachments/{attachmentRef}?kind={kind}&id={id}` | W扩展，受控PNG/JPEG下载；显式注入受信加密Store | [附件](workbench/attachments.md) |
-| GET | `/api/workbench/media/web/{ref}` | W，默认关闭；本次员工认证、一次对象到期、私有原件/播放/缩略图，单Range | [员工媒体](workbench/employee-media.md) |
-| HEAD | `/api/workbench/media/web/{ref}` | W，员工媒体元数据，不读取文件正文 | [员工媒体](workbench/employee-media.md) |
-| GET | `/api/workbench/media/attachment/{ref}` | W，默认关闭；本次员工认证与受信登记图片 | [员工媒体](workbench/employee-media.md) |
+| GET / HEAD | `/api/attachments/{attachmentRef}?kind={kind}&id={id}` | W扩展，获权图片与小图，支持单 Range | [附件](workbench/attachments.md) |
 
 基础会话宿主的旧通配附件路径仍是不可用；上述精确路由仅由P2016附件扩展处理，没有上传、登记或现取Provider能力。
 

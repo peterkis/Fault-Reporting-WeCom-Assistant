@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { failP2016 } from './p2-016-domain-contracts.mjs';
 import {negotiateStaticEncoding,type StaticEncoding} from './static-encoding.mjs';
 const UI=/^\/workbench\/app(?:\/(?:items\/(?:ticket|review|intake)\/[0-9a-f-]{36}\/?|settings\/(?:staff|source-groups|reporter-directory)\/?|reports\/new\/?|incidents\/candidates(?:\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})?\/?|incidents\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/?|))?$/iu;
-export function createWeb01WorkbenchStatic({enabled=false,embeddedLogin=false,conversationsEnabled=false,notificationExceptionsEnabled=false,webReportsEnabled=false,attachmentsEnabled=false,employeeMediaEnabled=false,actorAvatarsEnabled=false}: {enabled?:boolean;embeddedLogin?:boolean;conversationsEnabled?:boolean;notificationExceptionsEnabled?:boolean;webReportsEnabled?:boolean;attachmentsEnabled?:boolean;employeeMediaEnabled?:boolean;actorAvatarsEnabled?:boolean}={}) {
+export function createWeb01WorkbenchStatic({enabled=false,embeddedLogin=false,conversationsEnabled=false,notificationExceptionsEnabled=false,webReportsEnabled=false,attachmentsEnabled=false,actorAvatarsEnabled=false}: {enabled?:boolean;embeddedLogin?:boolean;conversationsEnabled?:boolean;notificationExceptionsEnabled?:boolean;webReportsEnabled?:boolean;attachmentsEnabled?:boolean;actorAvatarsEnabled?:boolean}={}) {
   return async(pathname: string,response: ServerResponse)=>{
     if(pathname!=='/workbench/app'&&!pathname.startsWith('/workbench/app/'))return false;
     if(!enabled)failP2016('DISABLED',503);
@@ -45,6 +45,6 @@ export function createWeb01WorkbenchStatic({enabled=false,embeddedLogin=false,co
     // Available even if the very first bootstrap fails. Other auth ports have no QR route.
     const body=embeddedLogin&&file==='index.html'
       ?asset.toString('utf8').replace('</head>','<meta name="workbench-login" content="embedded"></head>'):asset;
-    response.writeHead(200,{'content-type':type+(type==='image/svg+xml'?'':'; charset=utf-8'),'cache-control':'no-store',...((webReportsEnabled||attachmentsEnabled||actorAvatarsEnabled)&&type==='text/html'?{'content-security-policy':"default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob:; "+(webReportsEnabled?(employeeMediaEnabled?"media-src 'self' blob:; ":"media-src blob:; "):"media-src 'none'; ")+"font-src 'self'"}:{})});response.end(body);return true;
+    response.writeHead(200,{'content-type':type+(type==='image/svg+xml'?'':'; charset=utf-8'),'cache-control':'no-store',...((webReportsEnabled||attachmentsEnabled||actorAvatarsEnabled)&&type==='text/html'?{'content-security-policy':"default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob:; "+(webReportsEnabled?"media-src 'self'; ":"media-src 'none'; ")+"font-src 'self'"}:{})});response.end(body);return true;
   };
 }

@@ -1,6 +1,6 @@
 import {requireIdentityDirectory} from '../src/manual-reporter-identity.mjs';
 import {createWorkbenchActorAvatarWorker,actorAvatarSchemaReady} from '../src/workbench-actor-avatars.mjs';
-import {mediaConversionDiagnosticsReady,mediaEmployeeReadSchemaReady} from '../src/yxx-h5-media.mjs';
+import {mediaConversionDiagnosticsReady,mediaPreviewSchemaReady} from '../src/yxx-h5-media.mjs';
 import {h5ImageCompressionAvailable} from '../src/yxx-h5-media-transcode.mjs';
 import {pathToFileURL} from 'node:url';
 import {runApp,runGateway,runWorker} from './p2-g1-process-role.mjs';
@@ -112,7 +112,7 @@ export async function main(argv=process.argv.slice(2),boundaries:WorkbenchExtern
    runtimeFactory:options=>{
     const runtime=createP2016Runtime({...options,...HUMAN_WORKBENCH_OPTIONS,
      ...(reporterDirectoryScope&&s.reporterDirectory?.searchGrantsFile?{reporterSuggestions:{scope:reporterDirectoryScope,file:s.reporterDirectory.searchGrantsFile,...(s.reporterDirectory.contactCacheKeyFile?{contactCacheKeyFile:s.reporterDirectory.contactCacheKeyFile}:{}),secret:identityHmacKey,pinyinEnabled:s.reporterDirectory.pinyinEnabled===true,...(s.reporterDirectory.candidateSexDictionary?{candidateSexDictionary:s.reporterDirectory.candidateSexDictionary}:{}),...(selection?{selection}:{})}}:{}),
-     workbenchManualReportDraftRecoveryEnabled:s.workbenchManualReportDraftRecoveryEnabled===true,workbenchSearchEnabled:s.workbenchSearchEnabled===true,workbenchMediaEmployeeReadEnabled:s.workbenchMediaEmployeeReadEnabled,workbenchActorAvatarsEnabled:s.workbenchActorAvatarsEnabled,workbenchRemindersEnabled:s.workbenchRemindersEnabled===true,workbenchFollowEnabled:s.workbenchFollowEnabled===true,workbenchReporterProfilesEnabled:s.workbenchReporterProfilesEnabled===true,...(s.closureNotificationUndoWindowMs!==undefined?{closureNotificationUndoWindowMs:s.closureNotificationUndoWindowMs}:{}),...(s.claimNotificationUndoWindowMs!==undefined?{claimNotificationUndoWindowMs:s.claimNotificationUndoWindowMs}:{}),...(!mapping?{yxxSelfService:null,botReporterFeedbackEnabled:false}:{}),identityHmacKey,workbenchAuthentication:options.authentication,
+     workbenchManualReportDraftRecoveryEnabled:s.workbenchManualReportDraftRecoveryEnabled===true,workbenchSearchEnabled:s.workbenchSearchEnabled===true,workbenchActorAvatarsEnabled:s.workbenchActorAvatarsEnabled,workbenchRemindersEnabled:s.workbenchRemindersEnabled===true,workbenchFollowEnabled:s.workbenchFollowEnabled===true,workbenchReporterProfilesEnabled:s.workbenchReporterProfilesEnabled===true,...(s.closureNotificationUndoWindowMs!==undefined?{closureNotificationUndoWindowMs:s.closureNotificationUndoWindowMs}:{}),...(s.claimNotificationUndoWindowMs!==undefined?{claimNotificationUndoWindowMs:s.claimNotificationUndoWindowMs}:{}),...(!mapping?{yxxSelfService:null,botReporterFeedbackEnabled:false}:{}),identityHmacKey,workbenchAuthentication:options.authentication,
     flags,
     applicationMemberVerifier,h5EntryMemberVerifier:h5EntryReadEnabled?applicationMemberVerifier.h5EntryRead:null,yxxH5:{...h5Options,accessTokenProvider:tokenProvider,fetchImpl},groupNotificationTargets:s.groupNotificationTargets??[],reporterOrigin:s.reporterOrigin,reporterHmacSecret,reporterPolicy:'MEMBER_REQUIRED',reporterMemberEntry:s.memberEntry,identityMapping:mapping,appNotifications,allowedHosts,
     wecomWebOAuth:{enabled:true,corpId:s.memberEntry.corpId,agentId:s.memberEntry.agentId,resolveCode:createWeComOAuthCodeResolver({accessTokenProvider:tokenProvider,fetchImpl})}});
@@ -156,8 +156,7 @@ export async function main(argv=process.argv.slice(2),boundaries:WorkbenchExtern
  }
 }
 function runHumanWorkbenchWorker(s:WorkerRoleSettings,identityHmacKey:string,reporterHmacSecret:string,fetchImpl:typeof fetch){
- const h5Options={...readWorkbenchH5RuntimeOptions(process.env,{worker:true}),employeeReadEnabled:s.workbenchMediaEmployeeReadEnabled===true};
- if(h5Options.employeeReadEnabled&&!h5Options.enabled)configurationError('workbenchMediaEmployeeReadEnabled');
+ const h5Options=readWorkbenchH5RuntimeOptions(process.env,{worker:true});
  let shared:SharedReporterFields|undefined;
  const profileToken=s.reporterProfiles?createWeComAppTokenProvider({corpId:s.reporterProfiles.corpId,appSecret:process.env.APP_SECRET as string,fetchImpl}):null;
   const phones=(s.reporterPhones||s.reporterSex)&&s.reporterProfiles&&profileToken?createReporterPhoneDirectory({
@@ -179,10 +178,10 @@ function runHumanWorkbenchWorker(s:WorkerRoleSettings,identityHmacKey:string,rep
   if(s.reporterSex&&await reporterProfileVersion(pool)!=='081')throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:ticket_reporter_sex');
   if(directory&&!await ticketReporterProfilesSchemaReady(pool))throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:ticket_reporter_profiles_schema');
   if(!h5Options.enabled)return;
-  if((h5Options.employeeReadEnabled||h5Options.compactMediaEnabled)&&(!await mediaEmployeeReadSchemaReady(pool)||!await mediaVideoToolsReady(h5Options)))throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:employee_media_previews');
+  if(!await mediaPreviewSchemaReady(pool)||!await mediaVideoToolsReady(h5Options))throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:media_previews');
   if(h5Options.compressionEnabled&&!await mediaConversionDiagnosticsReady(pool))throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:h5_media_conversion_diagnostics');
   if((h5Options.compressionEnabled||h5Options.compactMediaEnabled)&&!await h5ImageCompressionAvailable())configurationError('h5_image_codec');
-  const migrations=['064_yixiaoxiu_h5_member_service','065_yixiaoxiu_h5_web_media',...(h5Options.performanceEnabled===true||h5Options.employeeReadEnabled||h5Options.compactMediaEnabled?['066_yixiaoxiu_h5_media_previews']:[]),...(h5Options.employeeReadEnabled||h5Options.compactMediaEnabled?['070_workbench_media_video_thumbnails']:[]),...(h5Options.compressionEnabled===true?['069_h5_media_conversion_diagnostics']:[])];
+  const migrations=['064_yixiaoxiu_h5_member_service','065_yixiaoxiu_h5_web_media','066_yixiaoxiu_h5_media_previews','070_workbench_media_video_thumbnails',...(h5Options.compressionEnabled===true?['069_h5_media_conversion_diagnostics']:[])];
   if((await pool.query('SELECT migration_id FROM platform.schema_migration WHERE migration_id=ANY($1::text[])',[migrations])).rowCount!==migrations.length)throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:yxx_h5_schema');
   })();
   await requireCompletionDismissalSchema({pool});

@@ -14,8 +14,6 @@ export interface H5MediaObject {media_ref:string;variant:H5MediaVariant;kind:H5M
 export interface H5MediaByteRange {start:number;end:number}
 export interface H5MediaDescription {asset:Readonly<H5MediaMetadata>;mime_type:string;byte_size:number;sha256:string;variant:H5MediaVariant}
 export interface H5MediaLease {asset:Readonly<H5MediaMetadata>;mime_type:string;byte_size:number;total_byte_size:number;range:H5MediaByteRange|null;signal:AbortSignal;stream:Readable;close():Promise<void>}
-/** One request-local, employee-authorized metadata snapshot; never cached or reused. */
-export interface H5MediaEmployeeRead {description:Readonly<H5MediaDescription>;open(range?:H5MediaByteRange):Promise<H5MediaLease>;close():Promise<void>}
 export interface H5MediaPrivateStore {write(asset:H5MediaObject,bytes:Buffer,signal:AbortSignal):Promise<void>;read(asset:H5MediaObject,signal:AbortSignal):Promise<Buffer>;remove(ref:string,variant:H5MediaVariant):Promise<void>;close():Promise<void>;ownedResourceState():{active:number;handles:number;plaintext_bytes:number}}
 export interface H5MediaTranscodeResult {bytes:Buffer;mime_type:string;duration_ms:number}
 export interface H5MediaThumbnailResult {bytes:Buffer;mime_type:'image/jpeg'}

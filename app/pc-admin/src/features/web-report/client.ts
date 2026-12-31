@@ -3,7 +3,7 @@ import {decodeWebReport,decodeMemberProgressResult,decodeMemberProgressReceipt} 
 import type {WorkbenchWebMedia,WorkbenchMemberProgressInput} from '../../../../../contracts/workbench_web_report_contracts';
 export class MemberProgressRejected extends ApiError {}
 const prefix=(kind:string,id:string)=>'/api/workbench/items/'+encodeURIComponent(kind)+'/'+encodeURIComponent(id)+'/web-report';
-export const employeeMediaUrl=(item:WorkbenchWebMedia,variant:'ORIGINAL'|'PLAYABLE'|'THUMBNAIL')=>'/api/workbench/media/web/'+encodeURIComponent(item.media_ref)+'?'+new URLSearchParams({variant});
+export const itemMediaUrl=(kind:string,id:string,item:WorkbenchWebMedia,variant:'ORIGINAL'|'PLAYABLE'|'THUMBNAIL')=>(kind==='manual'?'/api/workbench/items/ticket/'+encodeURIComponent(id)+'/manual-supplements':prefix(kind,id))+'/media/'+encodeURIComponent(item.media_ref)+'?'+new URLSearchParams({variant});
 function decoded<T>(run:()=>T):T{try{return run();}catch{throw new ApiError(502,'INVALID_RESPONSE');}}
 async function rejection(response:Response):Promise<never>{let code='AUTHORIZATION_REJECTED',retryable=false;try{const raw:unknown=await response.json();if(isRetryableStorage503(response,raw)){code='WORKBENCH_STORAGE_FAILED';retryable=true;}else if(raw&&typeof raw==='object'&&!Array.isArray(raw)){const error=Reflect.get(raw,'error');if(error&&typeof error==='object'&&!Array.isArray(error)){const value=Reflect.get(error,'code');if(typeof value==='string'&&/^[A-Z][A-Z0-9_]{0,100}$/u.test(value))code=value;}}}catch{/* A credible HTTP denial still rejects the protected read. */}throw new ApiError(response.status,code,undefined,retryable);}
 export const webReportApi={
@@ -19,12 +19,12 @@ export const webReportApi={
   }
   try{return decodeMemberProgressResult(raw,{ticketId,commandId:input.client_command_id,input});}catch{throw new UnknownCommandOutcome();}
  },
- async checkMedia(item:WorkbenchWebMedia,variant:'ORIGINAL'|'PLAYABLE',signal:AbortSignal){
-  const current=captureWorkbenchRead(signal),response=await fetch(employeeMediaUrl(item,variant),{method:'HEAD',signal,credentials:'same-origin',redirect:'error',cache:'no-store'});current();if(!response.ok)throw new ApiError(response.status,response.status===401?'AUTHORIZATION_REJECTED':'YXX_MEDIA_UNAVAILABLE');
+ async checkMedia(kind:string,id:string,item:WorkbenchWebMedia,variant:'ORIGINAL'|'PLAYABLE',signal:AbortSignal){
+  const current=captureWorkbenchRead(signal),response=await fetch(itemMediaUrl(kind,id,item,variant),{method:'HEAD',signal,credentials:'same-origin',redirect:'error',cache:'no-store'});current();if(!response.ok)throw new ApiError(response.status,response.status===401?'AUTHORIZATION_REJECTED':'YXX_MEDIA_UNAVAILABLE');
  },
- async media(kind:string,id:string,item:WorkbenchWebMedia,variant:'PLAYABLE'|'ORIGINAL'|'THUMBNAIL',signal:AbortSignal,employeeRead=false):Promise<Blob>{
+ async media(kind:string,id:string,item:WorkbenchWebMedia,variant:'PLAYABLE'|'ORIGINAL'|'THUMBNAIL',signal:AbortSignal):Promise<Blob>{
   const current=captureWorkbenchRead(signal),mime=variant==='THUMBNAIL'?item.thumbnail?.mime_type:variant==='ORIGINAL'?item.mime_type:item.playback_mime_type;if(!mime||variant==='PLAYABLE'&&item.playback_status!=='READY'||variant==='THUMBNAIL'&&item.thumbnail?.status!=='READY')throw new ApiError(503,'YXX_MEDIA_UNAVAILABLE');
-  const response=await fetch(employeeRead?employeeMediaUrl(item,variant):prefix(kind,id)+'/media/'+encodeURIComponent(item.media_ref)+'?'+new URLSearchParams({variant}),{signal,credentials:'same-origin',redirect:'error',cache:'no-store',headers:{accept:mime}});current();if(!response.ok)return rejection(response);
+  const response=await fetch(itemMediaUrl(kind,id,item,variant),{signal,credentials:'same-origin',redirect:'error',cache:'no-store',headers:{accept:mime}});current();if(!response.ok)return rejection(response);
   const declared=response.headers.get('content-length'),type=response.headers.get('content-type');
   if(type!==mime||declared===null||!/^[1-9][0-9]*$/u.test(declared)||Number(declared)>(variant==='THUMBNAIL'?160*1024:20*1024*1024)||variant==='THUMBNAIL'&&Number(declared)!==item.thumbnail?.byte_size||response.headers.get('cache-control')!=='no-store'||response.headers.get('x-content-type-options')!=='nosniff'||!response.body){await response.body?.cancel();throw new ApiError(502,'INVALID_RESPONSE');}
   const reader=response.body.getReader(),parts:Uint8Array[]=[],max=Number(declared);let size=0;

@@ -142,14 +142,17 @@ test('MRD-10 selection requires separate App-only authority and detail access, b
  f.save();assert.equal(workbenchRoleEnvironment(read(),'APP').THIRD_STAFF_SELECTION_KEY,undefined);
 }));
 
-test('employee media is default-off and its single setting reaches APP/WORKER without reaching Gateway',()=>fixture(f=>{
- const baseline=readHumanWorkbenchConfiguration(f.env,{isolatedBoundaries:true});assert.equal(baseline.enabled,true);if(!baseline.enabled)throw Error('SYNTHETIC_PROFILE_DISABLED');assert.equal(baseline.settings.workbenchMediaEmployeeReadEnabled,false);
- writeFileSync(f.file,JSON.stringify({...f.settings,workbenchMediaEmployeeReadEnabled:'true'}));assert.throws(()=>readHumanWorkbenchConfiguration(f.env,{isolatedBoundaries:true}),/workbenchMediaEmployeeReadEnabled/u);
- writeFileSync(f.file,JSON.stringify({...f.settings,workbenchMediaEmployeeReadEnabled:true}));assert.throws(()=>readHumanWorkbenchConfiguration(f.env,{isolatedBoundaries:true}),/workbenchMediaEmployeeReadEnabled/u);
- const config=readHumanWorkbenchConfiguration({...f.env,YIXIAOXIU_H5_ENABLED:'true',YIXIAOXIU_H5_PRIVATE_ROOT:join(tmpdir(),'synthetic-private-root'),YIXIAOXIU_H5_MEDIA_KEY_HEX:'ab'.repeat(32),YIXIAOXIU_H5_FFMPEG_PATH:join(tmpdir(),'synthetic-ffmpeg.exe'),YIXIAOXIU_H5_FFPROBE_PATH:join(tmpdir(),'synthetic-ffprobe.exe')},{isolatedBoundaries:true});assert.equal(config.enabled,true);if(!config.enabled)throw Error('SYNTHETIC_PROFILE_DISABLED');
- assert.equal(readWorkbenchRoleSettings('APP',workbenchRoleEnvironment(config,'APP')).workbenchMediaEmployeeReadEnabled,true);
- assert.equal(readWorkbenchWorkerSettings(workbenchRoleEnvironment(config,'WORKER')).workbenchMediaEmployeeReadEnabled,true);
- assert.equal(JSON.parse(workbenchRoleEnvironment(config,'GATEWAY').WORKBENCH_ROLE_SETTINGS??'{}').workbenchMediaEmployeeReadEnabled,undefined);
+test('obsolete media settings are rejected and no role takes a media authority flag',()=>fixture(f=>{
+ const config=readHumanWorkbenchConfiguration(f.env,{isolatedBoundaries:true});assert.ok(config.enabled);
+ const oldKey='workbenchMedia'+'EmployeeReadEnabled';
+ for(const role of ['APP','WORKER','GATEWAY'] as const){
+  const settings=JSON.parse(workbenchRoleEnvironment(config,role).WORKBENCH_ROLE_SETTINGS??'{}') as Record<string,unknown>;
+  assert.equal(Object.hasOwn(settings,oldKey),false);
+ }
+ for(const value of [true,false]){
+  writeFileSync(f.file,JSON.stringify({...f.settings,[oldKey]:value}));
+  assert.throws(()=>readHumanWorkbenchConfiguration(f.env,{isolatedBoundaries:true}),/CONFIG_INVALID/u);
+ }
 }));
 
 test('profile is opt-in and the compiled check reports disabled without touching dependencies',()=>{

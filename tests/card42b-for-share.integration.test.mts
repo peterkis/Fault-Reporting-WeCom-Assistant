@@ -386,7 +386,6 @@ async function withS3bDatabase(run: (harness: Harness) => Promise<void>) {
           const authContext: S3bHttpAuthContext = {
             principal_id: principalId,
             auth_method: 'COOKIE',
-            employee_authenticated: true,
             session_id: session.session_id,
             expires_epoch_ms: expiresEpochMs,
           };

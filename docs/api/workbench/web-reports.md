@@ -1,6 +1,6 @@
 # 管理端网页报修资料
 
-2026-10-28：可选的[PC员工媒体入口](employee-media.md)使用独立请求级权限；开启时media元数据增thumbnail描述，详情及列表权限仍沿本页。旧媒体HTTP入口的工单关联与逐块检查不变，关闭新开关可回退。
+2026-12-31 起按 [ADR-0075](../../../adr/0075_workbench_ticket_media.md) 统一读取。工作台页面和 Electron 都按当前事项资源的权限校验，同一套小图、播放与下载合同见[工单媒体](employee-media.md)。
 
 2026-10-28：启用后台压缩时，media 可带仅工作人员可见的 conversion_error；原件上传成功独立于转换结果。字段、缓存及原件回退见[头像与媒体合同](actor-avatars-and-media.md)。
 
@@ -12,7 +12,7 @@ ADR-0035 的工作人员消费支路，使用原 human-v1／P2-016 App HTTP 宿�
 
 ## GET /api/workbench/items/{kind}/{id}/web-report
 
-`kind` 为 `ticket`、`review` 或 `intake`；不接收 query。沿原 canonical item 查询和当前 READ，按真实 Web Request 绑定及 Intake 留存返回闭合 `WorkbenchWebReportView`。非 Web 来源返回 `applicable:false`，不伪造媒体、人员资料或 Bot 消息。
+`kind` 为 `ticket`、`review` 或 `intake`；不接收 query。沿原 canonical item 查询和当前 READ，按真实 Web Request 绑定及 Intake 留存返回闭合 `WorkbenchWebReportView`。非 Web 来源返回 `applicable:false`。带有效代录补充附件的工单另带 `manual_media:true` 和该工单材料清单，仍不开放 Web 进度写入。
 
 返回当前 Ticket 版本、需要主动联系意图、本轮催单、报修人可见进度、预计完成时间、本轮评价和最多 8 项媒体元数据。元数据只包含受控引用、材料类别、类型、大小、时长、播放副本状态，不含文件路径、原始文件名、服务器素材 ID、内部备注或人员目录字段。媒体存储未装配时 `media_available:false`；暂时错误不代表没有资料。
 
@@ -20,9 +20,8 @@ ADR-0035 的工作人员消费支路，使用原 human-v1／P2-016 App HTTP 宿�
 
 ## GET /api/workbench/items/{kind}/{id}/web-report/media/{mediaRef}
 
-唯一可选 query 为 `variant=PLAYABLE|ORIGINAL`，默认 `PLAYABLE`。引用必须与当前获权 Web Intake 绑定。读取后及每个输出块前重新核验原 canonical READ、真实工作人员会话、角色、来源绑定和留存；失权立即终止流。当前请求超时 60 秒，单并发，最多 20 MiB；不支持 Range，返回 416。
+支持 GET 和 HEAD。唯一可选参数为 variant，取 PLAYABLE、ORIGINAL 或 THUMBNAIL。每次核实 Web Intake、提交和工单绑定。代录补充只能走按工单和补充记录核实的专用路径。默认 PLAYABLE，缺少副本时明确提示，旧版图片及视频保留明确点击读取主文件。单 Range 返回 206，无法满足返回 416。正式输出前再次确认当前会话和查看权。每个新请求重新授权，已开始的 Web 流不逐块查库。私有加密主文件和派生文件均需通过完整性核验，响应禁止持久缓存。
 
-`PLAYABLE` 返回已规范化副本；副本尚不可用时明确返回 503，不将 AMR 原件当作通用浏览器音频。`ORIGINAL` 返回私有原件下载。响应包含精确类型及大小、`Cache-Control:no-store`、`X-Content-Type-Options:nosniff`；原件使用附件 disposition。界面只在显式点击后读取；关闭、导航、退出或可信失权时回收 Blob URL 和流。
 
 ## POST /api/tickets/{ticketId}/member-progress
 

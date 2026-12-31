@@ -91,7 +91,7 @@ test('compact H5 commits one protected master plus its thumbnail, older media st
  }};
  const input=await sharp({create:{width:3600,height:2100,channels:3,background:'#789abc'}}).withMetadata({orientation:6}).jpeg().toBuffer();
  let rejected:Buffer|undefined;
- const service=createYxxH5Media({pool:f.pool,store:wrapped,enabled:true,compactMediaEnabled:true,employeeReadEnabled:true,
+ const service=createYxxH5Media({pool:f.pool,store:wrapped,enabled:true,compactMediaEnabled:true,
   compactVideo:async bytes=>{rejected=bytes;throw Error('SYNTHETIC_CONVERSION_FAILURE');},
   transcoder:{normalize:async()=>{throw Error('UNEXPECTED_NORMALIZE');},thumbnail:async()=>{throw Error('IMAGE_MUST_USE_SHARP');},
    close:async()=>{},ownedResourceState:()=>({active:0,processes:0,temporary_files:0})}});
@@ -111,8 +111,8 @@ test('compact H5 commits one protected master plus its thumbnail, older media st
   assert.deepEqual(await readFile(oldFile),snapshot);
   for(let n=0;n<3;n++)if(!(await service.processNextTranscode()).processed)break;
   assert.deepEqual(saved.filter(s=>s.ref===ref).map(s=>s.variant),['ORIGINAL','THUMBNAIL']);
-  const thumb=await service.prepareEmployeeRead({ref,variant:'THUMBNAIL'});
-  try{const small=await consume(await thumb.open());assert.ok(small.length<=160*1024);assert.equal((await sharp(small).metadata()).height,960);}finally{thumb.close();}
+  const thumb=await service.readForIntake({intakeId:target.intakeId,ref,variant:'THUMBNAIL',verifyCurrentRead:allow});
+  {const small=await consume(thumb);assert.ok(small.length<=160*1024);assert.equal((await sharp(small).metadata()).height,960);}
   const http=await t11Http(f);
   const smallResponse=await http.get('/api/workbench/items/ticket/'+target.ticketId+'/web-report/media/'+ref+'?variant=THUMBNAIL');
   assert.equal(smallResponse.status,200);
@@ -131,8 +131,8 @@ test('compact H5 commits one protected master plus its thumbnail, older media st
     body:{async *[Symbol.asyncIterator](){started();await release;yield input;}}});
   await entered;
   try{
-   const during=await service.prepareEmployeeRead({ref,variant:'THUMBNAIL',signal:AbortSignal.timeout(3000)});
-   try{assert.ok((await consume(await during.open())).length>0);}finally{during.close();}
+   const during=await service.readForIntake({intakeId:target.intakeId,verifyCurrentRead:allow,ref,variant:'THUMBNAIL',signal:AbortSignal.timeout(3000)});
+   assert.ok((await consume(during)).length>0);
    assert.equal(service.resourceBudgetState().disk_operations,0);
   }finally{unblock();}
   const next=service.upload({scope,ref:waiting,body:Readable.from([input]),verifyCurrentWrite:allow,signal:AbortSignal.timeout(8000)});

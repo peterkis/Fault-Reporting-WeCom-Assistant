@@ -94,8 +94,10 @@ async function verifyDetailMedia(origin:string,ticketId:string,cookie:{name:stri
     const active=browser,click=(selector:string)=>clickWorkbenchControl(active,selector);
     await click('.detail-media-card:has(.media-video-play)');await browser.waitFor("document.querySelector('.detail-media-dialog[role=dialog]')?.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})===true&&document.querySelector('.detail-media-dialog video')?.readyState>=2&&document.querySelector('.detail-media-dialog video')?.videoWidth>0");
     const pendingVideoUrl=string(await browser.evaluate("document.querySelector('.detail-media-dialog video').src"));
-    const pendingVideoRead=string(await browser.evaluate("globalThis.__mediaReads.filter(value=>new URL(value,location.href).searchParams.get('variant')==='ORIGINAL').at(-1)")),videoPath=new URL(pendingVideoRead,origin).pathname;
-    assert.equal(await browser.evaluate("(async()=>{const bytes=await globalThis.__mediaBlobs.get(document.querySelector('.detail-media-dialog video').src).arrayBuffer();return [...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(value=>value.toString(16).padStart(2,'0')).join('');})()"),createHash('sha256').update(originalVideo).digest('hex'),'pending video previews the exact original before conversion runs');
+    const pendingURL=new URL(pendingVideoUrl),videoPath=pendingURL.pathname;
+    assert.equal(pendingURL.origin,origin);assert.ok(videoPath.startsWith('/api/workbench/items/ticket/'+ticketId+'/web-report/media/'));
+    assert.equal(pendingURL.searchParams.get('variant'),'ORIGINAL');
+    assert.equal(await browser.evaluate("document.querySelector('.detail-media-dialog video').preload"),'none');
     await click('.media-download');await browser.waitFor("document.querySelector('[data-toast-source=attachments]')?.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})===true&&document.querySelector('[data-toast-source=attachments]')?.textContent.includes('已交给浏览器下载')");
     let downloaded:Buffer|undefined;const deadline=Date.now()+5000;while(Date.now()<deadline){try{downloaded=await readFile(join(downloads,'report-material.mp4'));break;}catch{await new Promise(resolve=>setTimeout(resolve,25));}}
     assert.deepEqual(downloaded,originalVideo,'pending video keeps its exact original download available');
@@ -116,9 +118,11 @@ async function verifyDetailMedia(origin:string,ticketId:string,cookie:{name:stri
     assert.equal(await browser.evaluate('document.activeElement===document.querySelector('+JSON.stringify(slider)+')'),true,'keyboard targets the actual HeroUI range input');
     for(const key of ['Home',...Array.from({length:25},()=> 'ArrowRight')]){const keyCode=key==='Home'?36:39;for(const type of ['rawKeyDown','keyUp'])await browser.command('Input.dispatchKeyEvent',{type,key,code:key,windowsVirtualKeyCode:keyCode,nativeVirtualKeyCode:keyCode});}
     await browser.waitFor("document.querySelector('.detail-voice audio').paused===true&&Math.abs(document.querySelector('.detail-voice audio').currentTime-2.5)<0.02&&Number(document.querySelector('.voice-progress input[type=range]').value)===2.5&&document.querySelector('[aria-label=\"语音剩余时长\"]').textContent==='00:02'");
-    const voiceUrl=string(await browser.evaluate("document.querySelector('.detail-voice audio').src")),playableReadStart=Number(await browser.evaluate('globalThis.__mediaReads.length'));
+    const voiceUrl=string(await browser.evaluate("document.querySelector('.detail-voice audio').src"));
     await click('.detail-media-card:has(.media-video-play)');await browser.waitFor("document.querySelector('.detail-media-dialog[role=dialog]')?.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})===true&&document.querySelector('.detail-media-dialog video')?.readyState>=2&&document.querySelector('.detail-media-dialog video')?.videoWidth>0");
-    assert.equal(await browser.evaluate('globalThis.__mediaReads.slice('+playableReadStart+').some(value=>{const url=new URL(value,location.href);return url.pathname==='+JSON.stringify(videoPath)+'&&url.searchParams.get("variant")==="PLAYABLE";})'),true,'after conversion the same video previews its playable copy');
+    const videoUrl=new URL(string(await browser.evaluate("document.querySelector('.detail-media-dialog video').src")));
+    assert.equal(videoUrl.pathname,videoPath);assert.equal(videoUrl.searchParams.get('variant'),'PLAYABLE');
+    assert.equal(new URL(voiceUrl).pathname,'/api/workbench/items/ticket/'+ticketId+'/web-report/media/'+voiceRef);
     assert.equal(await browser.evaluate("Boolean(document.querySelector('.detail-voice audio'))||globalThis.__mediaUrls.has("+JSON.stringify(voiceUrl)+")"),false,'opening video releases the former voice element and Blob URL');
     const playableVideoUrl=string(await browser.evaluate("document.querySelector('.detail-media-dialog video').src"));
     await click('[aria-label="关闭附件预览"]');await browser.waitFor("!document.querySelector('.detail-media-dialog')&&!globalThis.__mediaUrls.has("+JSON.stringify(playableVideoUrl)+")");
@@ -251,7 +255,13 @@ test('H5 real HTTP, Core, media Worker and current workbench READ share one isol
       const galleryRequest=string(record(gallery.body.receipt).request_ref);
       await worker.processDueBatch({feature_flags:{RULE_FIRST_ORCHESTRATION_ENABLED:true,MANUAL_REVIEW_QUEUE_ENABLED:true},now_epoch_ms:String(Date.now()+15000),batch_size:5});
       const galleryTicket=(await pool.query<{id:string}>('SELECT t.id::text FROM pilot_ticket.ticket t JOIN intake.web_request_binding b ON b.intake_id=t.source_intake_id WHERE b.request_ref=$1',[galleryRequest])).rows[0];assert.ok(galleryTicket);
-      const emptyTicket=tickets.rows.find(row=>row.request_ref===contactRef);assert.ok(emptyTicket&&galleryRefs[1]);await verifyDetailMedia(base,galleryTicket.id,staffCookies[0],async()=>{await mediaWorker.runOnce();await mediaWorker.runOnce();},galleryRefs[1],await readFile(videoFile),emptyTicket.id);
+      // Prepare the image but leave the video pending to test historical fallback on click.
+      for(let attempt=0;attempt<5;attempt++){
+       const state=await pool.query<{thumbnail_status:string}>('SELECT thumbnail_status FROM intake.web_media_upload WHERE media_ref=$1::uuid',[galleryRefs[0]]);
+       if(state.rows[0]?.thumbnail_status==='READY')break;
+       await mediaWorker.runOnce();
+      }
+      const emptyTicket=tickets.rows.find(row=>row.request_ref===contactRef);assert.ok(emptyTicket&&galleryRefs[1]);await verifyDetailMedia(base,galleryTicket.id,staffCookies[0],async()=>{for(let n=0;n<5;n++)await mediaWorker.runOnce();},galleryRefs[1],await readFile(videoFile),emptyTicket.id);
       await access.upsertPrincipal({wecomUserId:'h5-flow-outsider',displayName:'合成跨层越权人员',roles:['HANDLER'],resolverTeamIds:['PILOT_IT']});
       assert.equal((await foreignStaff.get(staffPath)).status,200,'READ is evaluated against the current granted team');
       await access.upsertPrincipal({wecomUserId:'h5-flow-outsider',displayName:'合成跨层越权人员',roles:['HANDLER'],resolverTeamIds:[]});

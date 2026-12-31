@@ -29,13 +29,13 @@ export function observeEmployeeMediaHttp(f:DetailRestructureFixture){
  f.pool.query=new Proxy(query,{apply(target,receiver,args){const active=context.getStore();if(active&&typeof args[0]==='string'){active.record.sql.push(args[0].slice(0,512));if(active.response.headersSent)active.record.sqlAfterHeaders++;}return Reflect.apply(target,receiver,args);}});
  return {records,close(){f.pool.query=query;server.removeAllListeners('request');server.on('request',(request,response)=>listener.call(server,request,response));context.disable();}};
 }
-export async function seedEmployeeMedia(f:DetailRestructureFixture,materials:readonly {bytes:Buffer;kind:H5MediaKind;mime:string;duration?:number}[],{employeeReadEnabled=true,transcoder=null}:{employeeReadEnabled?:boolean;transcoder?:H5MediaTranscoder|null}={}){
+export async function seedEmployeeMedia(f:DetailRestructureFixture,materials:readonly {bytes:Buffer;kind:H5MediaKind;mime:string;duration?:number}[],{transcoder=null}:{transcoder?:H5MediaTranscoder|null}={}){
  const first=f.tickets[0];assert.ok(first);
  const row=(await f.pool.query<{scope_hash:string;corp:string;app:string;request_ref:string;submission_id:string;retention:string}>(`SELECT b.canonical_reporter_binding AS scope_hash,b.source_corp_scope AS corp,b.source_app_scope AS app,b.request_ref,
   i.primary_web_submission_id::text AS submission_id,b.retention_until_epoch_ms::text AS retention
   FROM intake.web_request_binding b JOIN intake.service_intake i ON i.id=b.intake_id WHERE b.intake_id=$1::uuid`,[first.intake.intakeId])).rows[0];assert.ok(row);
  const scope:YxxMemberScope={scopeHash:row.scope_hash as YxxMemberScope['scopeHash'],sourceCorpScope:row.corp,sourceAppScope:row.app,proofRef:'SYNTHETIC_EMPLOYEE_MEDIA'};
- const store=createYxxH5MediaPrivateStore({root:f.privateRoot,key:f.key}),media=createYxxH5Media({pool:f.pool,store,transcoder,enabled:true,employeeReadEnabled,performanceEnabled:true});
+ const store=createYxxH5MediaPrivateStore({root:f.privateRoot,key:f.key}),media=createYxxH5Media({pool:f.pool,store,transcoder,enabled:true,performanceEnabled:true});
  const refs:string[]=[],allow=async()=>{};
  try{
   for(const material of materials){const reserved=await media.reserve({scope,input:{schema_version:1,client_command_id:randomUUID(),kind:material.kind,mime_type:material.mime,byte_size:material.bytes.length,duration_ms:material.duration??null},verifyCurrentWrite:allow});

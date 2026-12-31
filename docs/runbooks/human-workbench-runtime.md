@@ -9,7 +9,7 @@
 | 业务能力 | 本入口显式 Runtime 选项 | 必要依赖／角色 |
 | --- | --- | --- |
 | 工单检索 | 显式选择 `human-v1` 后，APP 在本配方中启用 `workbenchSearchEnabled`。配置为 `false` 可关闭 | 只读 [T41 检索接口](../api/workbench/search-source-forward.md)，只返回当前员工可读的事项。Worker 和 Gateway 不接收该选项 |
-| PC员工媒体、小图和原生播放 | workbenchMediaEmployeeReadEnabled，JSON中默认false | APP/WORKER；原H5私有存储、066/070与Worker FFmpeg/FFprobe；规则见[员工媒体](../api/workbench/employee-media.md) |
+| 工作台媒体查看 | 无独立员工授权开关，始终跟随当前工单查看权限 | APP 与 WORKER 核对 H5 私有存储、066/070、受控媒体工具与 [工单媒体合同](../api/workbench/employee-media.md) |
 | 接单、开始、分派、等待／恢复、完工、同单重开 | ticketSelfHandlingEnabled、ticketConversationSelfHandlingEnabled、ticketAssignmentEnabled、ticketWaitingActionsEnabled、ticketStaffCompletionEnabled、ticketReopenRoundsEnabled | App；原 Core／039／040／043 |
 | 人工复核、明确结论并开始、人工代录 | workbenchManualReviewEnabled、workbenchReviewResolveAndStartEnabled、workbenchManualReportsEnabled | App；原复核／代录合同；手填联系人不自动获得应用发送资格 |
 | 接管、转交、释放、私聊文字、内部备注 | workbenchConversationsEnabled、workbenchInternalNotesEnabled | App；真实 Session、原 Control／Communication／CSRF／个人授权 |
@@ -496,6 +496,12 @@ H5 V2 的本地验证单独绑定本次源码／制品和原始输出，不把�
 
 依据 [ADR-0074](../../adr/0074_h5_compact_visual_uploads.md)。`YIXIAOXIU_H5_COMPACT_MEDIA_ENABLED=false` 为默认值。旧读写路径保留，开启前先部署支持 15 和 60 两种 bootstrap、同摘要播放读取的新制品。使用相同 H5 私有根与现有密钥的 APP / WORKER 必须同机、同一 IPC 命名空间并成对切换。GATEWAY 不接收该开关。Worker 保留受控 FFmpeg/FFprobe 路径，使用 Windows 命名管道或 Linux 抽象 Unix 套接字。没有新增 TCP 服务。运行环境须支持当前 Node 版本和对应 IPC。开关启用需 064/065/066/070、sharp 与可执行媒体工具。旧压缩诊断和员工媒体入口开关独立，分别按 069 和员工授权范围核查。
 
-切换前确认上游代理的媒体 PUT 请求体流式转发，关闭该路由的请求体磁盘缓冲，避免请求体日志、转储和交换文件留存，核对上传体积及超时阈值。为避免未绑定旧草稿在切换时失效，先停止新上传并排空在途任务。切换后确认 Worker 首轮正常，bootstrap 公布 15 秒，非敏感合成样片能保存并生成小图。检查 H5 相机、相册、补充上传和 PC 实际请求。既有员工媒体开关启用时，列表应只请求缩略图，视频点击后才有 Range 请求。没有该授权时，仅通过原事项的读取入口取小图，完整媒体在点击后读取，保持原逐次授权。临时原件不加密、不落盘仅覆盖自有应用处理链路，不控制手机系统相册和企微原生临时素材生命周期。
+切换前确认上游代理的媒体 PUT 请求体流式转发，关闭该路由的请求体磁盘缓冲，避免请求体日志、转储和交换文件留存，核对上传体积及超时阈值。为避免未绑定旧草稿在切换时失效，先停止新上传并排空在途任务。切换后确认 Worker 首轮正常，bootstrap 公布 15 秒，非敏感合成样片能保存并生成小图。检查 H5 相机、相册、补充上传和 PC 实际请求。列表应只请求小图，点击音视频后才请求播放内容。每次 GET、HEAD 和 Range 都要验证当前会话、原始归属和工单 READ。临时原件不加密、不落盘仅覆盖自有应用处理链路，不控制手机系统相册和企微原生临时素材生命周期。
 
 失败时暂停新上传、排空正在执行的任务，保留新读兼容代码和现存成品，核对原因。关闭开关会恢复旧的原件留存策略，因此在继续要求只存成品时保持暂停写入，不能自动改传原件。不得删改历史附件、迁移账本或旧备份。
+
+## 工作台附件权限升级
+
+[ADR-0075](../../adr/0075_workbench_ticket_media.md) 统一网页与 Electron 的读取规则，与成品写入开关独立。升级前备份旧设置，从工作台 JSON 删除 `workbenchMediaEmployeeReadEnabled` 整个键，无论旧值是真还是假都不要保留。严格配置解析拒绝这个已退役的键。确认 APP 与 WORKER 均装配原受信存储，旧登记图片有原清单和密钥。启用 H5 的站点需按既有授权流程核 066、070 和 FFmpeg / FFprobe。禁止用新授权逻辑回填或删改历史原件。
+
+一起切换网页、静态资源和服务端，刷新 Electron 工作台。验收有权未领取人员、获准跨组人员、无权人员持已知 UUID、错误工单、补充附件、会话过期以及撤权后的下一次 Range。旧的无工单媒体入口必须不可用。切换失败先停止附件读取或使用同样具备工单鉴权的兼容版本，禁止为了恢复预览重新开通仅凭引用读取的旧接口。

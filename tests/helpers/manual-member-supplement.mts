@@ -103,6 +103,11 @@ export async function testManualSupplement(){
     assert.equal(materials.length,1);
     const material=materials[0];assert.ok(material);
     assert.deepEqual(material.manual_media,[{kind:'IMAGE',media_ref:media}]);
+    const index=await get(admin,item+'/web-report');
+    assert.equal(index.manual_media,true);
+    assert.deepEqual(rows(index.media).map(m=>m.media_ref),[media]);
+    assert.equal(index.can_publish_progress,false);
+    assert.equal((await binary(f,admin,item+'/web-report/media/'+media+'?variant=ORIGINAL')).status,404);
     const link=item+'/manual-supplements/media/'+media+'?variant=ORIGINAL';
     const download=await binary(f,admin,link);
     assert.equal(download.status,200,download.bytes.toString());assert.deepEqual(download.bytes,png);

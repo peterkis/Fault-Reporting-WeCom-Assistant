@@ -14,5 +14,5 @@ export interface WorkbenchWebReportView {
  ticket_id:string|null;ticket_version:number|null;contact_requested:boolean;
  can_publish_progress:boolean;public_progress:WorkbenchMemberProgress|null;
  urge:WorkbenchWebUrge;evaluation:WorkbenchWebEvaluation|null;
- media_available:boolean;media:readonly WorkbenchWebMedia[];
+ manual_media?:true;media_available:boolean;media:readonly WorkbenchWebMedia[];
 }

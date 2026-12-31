@@ -12,8 +12,7 @@ import {ApiError,captureWorkbenchRead,errorMessage} from '../../api/client';
 import type {Principal} from '../../api/client';
 import {clearItemAuthorization,clearSessionAuthorization} from '../../app/authorization';
 import {attachmentApi,attachmentParentDenied} from './client';
-import {webReportApi,employeeMediaUrl} from '../web-report/client';
-import {mediaThumbnail} from './thumbnail';
+import {webReportApi,itemMediaUrl} from '../web-report/client';
 import {DetailDialog} from '../../app/DetailDialog';
 import {DetailLoading} from '../../app/DetailLoading';
 import {BlockSkeleton} from '../../design/components/Skeleton/Skeleton';
@@ -47,23 +46,33 @@ function MediaVideo({url,poster,onError}:{url:string;poster:string|undefined;onE
   return <video key={url} ref={video} controls autoPlay playsInline preload="none" src={url} poster={poster} onError={onError}/>;
 }
 export function AttachmentSection({principal,kind,id,requested,readReady,reporterName,onOpenChange,web,onCountChange}:{web:WebReportQuery;principal:Principal;kind:'ticket'|'review'|'intake';id:string;requested:{kind:'ticket'|'review'|'intake';id:string};readReady:boolean;reporterName:string|null;onOpenChange:(open:boolean)=>void;onCountChange?:((count:number|null)=>void)|undefined}){
-  const employeeRead=principal.media_employee_read_enabled===true;
   const client=useQueryClient(),[root,setRoot]=useState<HTMLElement|null>(null),alive=useRef(true),generation=useRef(0),urls=useRef(new Set<string>());
   const opening=useRef<AbortController|null>(null);
-  const requests=useRef(new Set<AbortController>()),settling=useRef(new Set<Promise<unknown>>()),activeReads=useRef(0),exclusiveRead=useRef(false),maxReads=useRef(1);
-  const queue=useRef<{start:()=>void;reject:(error:Error)=>void;exclusive:boolean;background:boolean}[]>([]);maxReads.current=employeeRead?2:1;
+  const requests=useRef(new Set<AbortController>()),settling=useRef(new Set<Promise<unknown>>()),activeReads=useRef(0),exclusiveRead=useRef(false);
+  const queue=useRef<{start:()=>void;reject:(error:Error)=>void;exclusive:boolean;background:boolean}[]>([]);
   function cancelReads(){for(const request of requests.current)request.abort();for(const waiting of queue.current.splice(0))waiting.reject(new DOMException('Scope changed','AbortError'));}
 
   const [visible,setVisible]=useState(false),[thumbs,setThumbs]=useState<Record<string,string>>({}),[preview,setPreview]=useState<{item:Material;url:string;pending?:boolean;zoomed?:boolean}|null>(null),[busy,setBusy]=useState(false),[notice,setNotice,noticeRevision]=useFeedbackState(''),[refreshSerial,setRefreshSerial]=useState(0);
   const legacy=useQuery({queryKey:['attachments',principal.principal_id,kind,id],enabled:readReady,retry:false,gcTime:0,queryFn:({signal})=>serialized(async queuedSignal=>{const combined=AbortSignal.any([signal,queuedSignal]),current=captureWorkbenchRead(combined),value=await attachmentApi.list(kind,id,combined);current();return value;})});
+  const [fileFailures,setFileFailures]=useState<Record<string,AttachmentReason>>({});
+  // Registration can be current even if the file has disappeared. Only an
+  // authenticated read can discover that distinction. Retain the exact
+  // safe reason until an explicit re-read or a change of scope.
+  function rememberFailure(item:Material,error:unknown){
+    const ref=item.legacy?.ref;
+    if(!ref||!(error instanceof ApiError)||!error.code.startsWith('ATTACHMENT_'))return;
+    const reason=error.code.slice('ATTACHMENT_'.length);
+    if(Object.hasOwn(labels,reason))setFileFailures(previous=>({...previous,[ref]:reason as AttachmentReason}));
+  }
   const [thumbState,setThumbState]=useState<Record<string,'loading'|'failed'>>({}),[metadataSettled,setMetadataSettled]=useState(false),[lastLegacyError,setLastLegacyError]=useState<unknown>(null);
   useEffect(()=>{if(legacy.isError)setLastLegacyError(legacy.error);else if(legacy.isSuccess)setLastLegacyError(null);},[legacy.error,legacy.isError,legacy.isSuccess]);
   useEffect(()=>{if(!legacy.isPending&&(!principal.web_reports_enabled||!web.isPending))setMetadataSettled(true);},[legacy.isPending,web.isPending,principal.web_reports_enabled]);
-  const materials:Material[]=[...(legacy.data?.items??[]).map((item,index)=>({key:'legacy:'+item.ref,kind:'IMAGE' as const,name:'报修图片 '+(index+1),ready:item.available,duration:null,legacy:item})),...(principal.web_reports_enabled&&web.data?.applicable?web.data.media:[]).map((item,index)=>({key:'web:'+item.media_ref,kind:item.kind,name:({IMAGE:'现场图片',VIDEO:'现场视频',VOICE:'报修语音'})[item.kind]+' '+(index+1),ready:item.kind!=='VOICE'||item.playback_status==='READY',duration:item.duration_ms,web:item}))];
+  const mediaKind=web.data?.manual_media?'manual':kind;
+  const materials:Material[]=[...(legacy.data?.items??[]).map((item,index)=>({key:'legacy:'+item.ref,kind:'IMAGE' as const,name:'报修图片 '+(index+1),ready:item.available&&!fileFailures[item.ref],duration:null,legacy:{...item,reason:item.reason??fileFailures[item.ref]??null}})),...(principal.web_reports_enabled&&web.data?.media_available?web.data.media:[]).map((item,index)=>({key:'web:'+item.media_ref,kind:item.kind,name:({IMAGE:'现场图片',VIDEO:'现场视频',VOICE:'报修语音'})[item.kind]+' '+(index+1),ready:item.kind!=='VOICE'||item.playback_status==='READY',duration:item.duration_ms,web:item}))];
   useEffect(()=>{onCountChange?.(readReady&&metadataSettled&&!legacy.isError&&!web.isError?materials.length:null);},[onCountChange,readReady,metadataSettled,legacy.isError,web.isError,materials.length]);
   const keep=(blob:Blob)=>{const url=URL.createObjectURL(blob);urls.current.add(url);return url;};
   const revoke=(url:string)=>{if(urls.current.delete(url))URL.revokeObjectURL(url);};
-  const clear=(abort=true)=>{opening.current?.abort();opening.current=null;generation.current++;if(abort)cancelReads();for(const url of urls.current)URL.revokeObjectURL(url);urls.current.clear();setThumbs({});setThumbState({});setPreview(null);setBusy(false);};
+  const clear=(abort=true)=>{opening.current?.abort();opening.current=null;generation.current++;if(abort)cancelReads();for(const url of urls.current)URL.revokeObjectURL(url);urls.current.clear();setThumbs({});setFileFailures({});setThumbState({});setPreview(null);setBusy(false);};
   const denied=(error:unknown)=>{if(!(error instanceof ApiError))return false;if(error.status===401){clear();void clearSessionAuthorization(client,principal.principal_id,401,'revoked');return true;}if(attachmentParentDenied(error)&&!error.code.startsWith('YXX_MEDIA_')){clear();void clearItemAuthorization(client,principal.principal_id,kind,id,error);if(requested.kind!==kind||requested.id!==id)void clearItemAuthorization(client,principal.principal_id,requested.kind,requested.id,error);return true;}return false;};
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;opening.current?.abort();generation.current++;cancelReads();for(const url of urls.current)URL.revokeObjectURL(url);urls.current.clear();};},[]);
   useEffect(()=>{if(!root)return;const observer=new IntersectionObserver(entries=>{if(entries.some(entry=>entry.isIntersecting))setVisible(true);});observer.observe(root);return()=>observer.disconnect();},[root]);
@@ -80,7 +89,7 @@ export function AttachmentSection({principal,kind,id,requested,readReady,reporte
     setPreview(null);
   };
   function pump(){
-    while(alive.current&&!exclusiveRead.current&&activeReads.current<maxReads.current&&queue.current.length){
+    while(alive.current&&!exclusiveRead.current&&activeReads.current<2&&queue.current.length){
       const next=queue.current[0]!;if(next.exclusive&&activeReads.current)return;
       queue.current.shift();next.start();
     }
@@ -98,31 +107,34 @@ export function AttachmentSection({principal,kind,id,requested,readReady,reporte
     });
     settling.current.add(pending);void pending.then(()=>settling.current.delete(pending),()=>settling.current.delete(pending));return pending;
   }
-  const read=async(item:Material,variant:'PLAYABLE'|'ORIGINAL',signal:AbortSignal)=>{const current=captureWorkbenchRead(signal);const selected=variant==='PLAYABLE'&&item.web&&item.kind!=='VOICE'&&item.web.playback_status!=='READY'?'ORIGINAL':variant;const blob=item.legacy?await attachmentApi.download(kind,id,item.legacy,signal,employeeRead):item.web?await webReportApi.media(kind,id,item.web,selected,signal,employeeRead):null;current();if(!blob)throw new Error('MEDIA_UNAVAILABLE');return blob;};
+  const read=async(item:Material,variant:'PLAYABLE'|'ORIGINAL',signal:AbortSignal)=>{const current=captureWorkbenchRead(signal);const selected=variant==='PLAYABLE'&&item.web&&item.kind!=='VOICE'&&item.web.playback_status!=='READY'?'ORIGINAL':variant;const blob=item.legacy?await attachmentApi.download(kind,id,item.legacy,signal):item.web?await webReportApi.media(mediaKind,id,item.web,selected,signal):null;current();if(!blob)throw new Error('MEDIA_UNAVAILABLE');return blob;};
   const materialIdentity=materials.map(item=>item.key+':'+item.ready+':'+(item.web?.thumbnail?.status??'')).join('|');
   useEffect(()=>{
     if(!visible||!readReady)return;let disposed=false;const effectGeneration=generation.current;
-    // The new path fetches only small server previews. Legacy images keep their
-    // existing serial decode; no hidden full-video request is used as fallback.
-    const candidates=materials.filter(item=>item.kind!=='VOICE'&&item.ready&&!thumbs[item.key]&&(!item.web||(!employeeRead&&!item.web.thumbnail)||item.web.thumbnail?.status==='READY'));
+    // Never fetch a full attachment to make a preview. Legacy storage permits one lease.
+    const candidates=materials.filter(item=>item.kind!=='VOICE'&&item.ready&&!thumbs[item.key]&&(!item.web||item.web.thumbnail?.status==='READY'));
     void Promise.allSettled(candidates.map(async item=>{
       setThumbState(previous=>({...previous,[item.key]:'loading'}));
       try{await serialized(async signal=>{
         if(disposed||effectGeneration!==generation.current)return;
         const current=captureWorkbenchRead(signal),token=generation.current;
-        const thumbnail=item.web?.thumbnail?await webReportApi.media(kind,id,item.web,'THUMBNAIL',signal,employeeRead):await mediaThumbnail(await read(item,'PLAYABLE',signal),item.kind==='VIDEO',signal);
+        const thumbnail=item.web?await webReportApi.media(mediaKind,id,item.web,'THUMBNAIL',signal):
+          item.legacy?await attachmentApi.thumbnail(kind,id,item.legacy,signal):null;
+        if(!thumbnail)throw new Error('MEDIA_UNAVAILABLE');
         current();if(disposed||!alive.current||token!==generation.current)return;
         const url=keep(thumbnail);setThumbs(previous=>({...previous,[item.key]:url}));
-      },true,!!item.legacy||!employeeRead);}
-      catch(error){if(!disposed&&alive.current&&!denied(error)&&effectGeneration===generation.current)setThumbState(previous=>({...previous,[item.key]:'failed'}));}
+      },true,!!item.legacy);}
+      catch(error){if(!disposed&&alive.current&&!denied(error)&&effectGeneration===generation.current){
+        rememberFailure(item,error);setThumbState(previous=>({...previous,[item.key]:'failed'}));
+      }}
     }));return()=>{disposed=true;};
-  },[visible,readReady,materialIdentity,refreshSerial,employeeRead]);
+  },[visible,readReady,materialIdentity,refreshSerial]);
   useEffect(()=>{const keys=new Set(materials.filter(item=>item.ready).map(item=>item.key));setThumbs(previous=>{const next={...previous};for(const key of Object.keys(next))if(!keys.has(key)){revoke(next[key]!);delete next[key];}return next;});if(preview&&!keys.has(preview.item.key))close();},[materialIdentity]);
   async function open(item:Material,download=false){
     if(!readReady||busy)return;if(!item.ready&&item.web&&!download){close();setPreview({item,url:''});setNotice('');return;}setBusy(true);setNotice('正在安全读取材料…');if(!download)close();const token=generation.current;
-    if(employeeRead&&item.web&&item.kind!=='IMAGE'&&!download){
+    if(item.web&&item.kind!=='IMAGE'&&!download){
       const variant=item.kind!=='VOICE'&&item.web.playback_status!=='READY'?'ORIGINAL':'PLAYABLE';
-      setPreview({item,url:employeeMediaUrl(item.web,variant)});setNotice('');setBusy(false);return;
+      setPreview({item,url:itemMediaUrl(mediaKind,id,item.web,variant)});setNotice('');setBusy(false);return;
     }
     const progressive=!download&&item.kind==='IMAGE'&&item.web?.playback_status==='READY';
     const attempt=progressive?new AbortController():null;
@@ -145,20 +157,20 @@ export function AttachmentSection({principal,kind,id,requested,readReady,reporte
       }
       if(download){const link=document.createElement('a');link.href=url;link.download=(item.legacy?'report-attachment.':'report-material.')+(extensions[blob.type]??'bin');document.body.append(link);try{link.click();}finally{link.remove();revoke(url);}setNotice('已交给浏览器下载。');}
       else{setPreview({item,url});setNotice('');}
-    },false,!!item.legacy||!employeeRead);}catch(error){if(!attempt?.signal.aborted&&alive.current&&token===generation.current&&!denied(error)){close();setNotice(message(error));setThumbState(previous=>({...previous,[item.key]:'failed'}));setThumbs(previous=>{const next={...previous},url=next[item.key];if(url)revoke(url);delete next[item.key];return next;});void client.invalidateQueries({queryKey:[item.legacy?'attachments':'web-report',principal.principal_id,kind,id],exact:true});}}
+    },false,!!item.legacy);}catch(error){if(!attempt?.signal.aborted&&alive.current&&token===generation.current&&!denied(error)){close();rememberFailure(item,error);setNotice(message(error));setThumbState(previous=>({...previous,[item.key]:'failed'}));setThumbs(previous=>{const next={...previous},url=next[item.key];if(url)revoke(url);delete next[item.key];return next;});void client.invalidateQueries({queryKey:[item.legacy?'attachments':'web-report',principal.principal_id,kind,id],exact:true});}}
     finally{
       if(attempt&&attempt===opening.current)opening.current=null;
       if(!attempt?.signal.aborted&&alive.current&&token===generation.current)setBusy(false);
     }
   }
   async function nativeMediaError(item:Material){
-    if(!alive.current||!employeeRead||!item.web)return;const token=generation.current;
-    try{await serialized(signal=>webReportApi.checkMedia(item.web!,item.kind!=='VOICE'&&item.web?.playback_status!=='READY'?'ORIGINAL':'PLAYABLE',signal),false,false);if(alive.current&&token===generation.current)setNotice('浏览器暂不能播放此格式，可下载文件查看。');}
+    if(!alive.current||!item.web)return;const token=generation.current;
+    try{await serialized(signal=>webReportApi.checkMedia(mediaKind,id,item.web!,item.kind!=='VOICE'&&item.web?.playback_status!=='READY'?'ORIGINAL':'PLAYABLE',signal),false,false);if(alive.current&&token===generation.current)setNotice('浏览器暂不能播放此格式，可下载文件查看。');}
     catch(error){if(alive.current&&token===generation.current&&!denied(error)){setNotice(message(error));close();}}
   }
   async function refreshMaterials(){
     if(!readReady||busy)return;setBusy(true);setNotice('');const token=generation.current;
-    try{await Promise.allSettled([...settling.current]);if(!alive.current||token!==generation.current)return;await Promise.all([legacy.refetch(),...(principal.web_reports_enabled?[web.refetch()]:[])]);if(alive.current&&token===generation.current){setThumbState({});setRefreshSerial(value=>value+1);}}
+    try{await Promise.allSettled([...settling.current]);if(!alive.current||token!==generation.current)return;await Promise.all([legacy.refetch(),...(principal.web_reports_enabled?[web.refetch()]:[])]);if(alive.current&&token===generation.current){setFileFailures({});setThumbState({});setRefreshSerial(value=>value+1);}}
     finally{if(alive.current&&token===generation.current)setBusy(false);}
   }
   const visual=materials.filter(item=>item.kind!=='VOICE'),voices=materials.filter(item=>item.kind==='VOICE');
@@ -173,7 +185,7 @@ export function AttachmentSection({principal,kind,id,requested,readReady,reporte
   if(emptySettled&&!storageUnavailable&&!notice&&!modal&&!preview&&!busy)return null;
   return <section ref={setRoot} className="attachment-section detail-attachments" aria-label="报修附件"><h4>附件 {!legacy.isPending&&(!principal.web_reports_enabled||!web.isPending)?<span>{materials.length}</span>:null}{storageUnavailable?<Tooltip><Tooltip.Trigger className="attachment-unavailable-hint" aria-label="附件暂不可用"><CloudOff size={15}/></Tooltip.Trigger><Tooltip.Content className="attachment-status-tooltip" placement="right">附件存储暂不可用，当前无法读取原始文件。</Tooltip.Content></Tooltip>:null}{conversionErrors.length?<><Tooltip><Tooltip.Trigger className="attachment-unavailable-hint conversion-warning" aria-label="附件转换异常"><TriangleAlert size={15}/></Tooltip.Trigger><Tooltip.Content className="attachment-status-tooltip" placement="right"><div>附件转换异常，原始文件已保存，可继续查看或下载。</div>{conversionErrors.map(item=><div key={item.key}>{item.name}</div>)}</Tooltip.Content></Tooltip><DiagnosticCopy data={{...copiedReadDiagnostics(null),materials:conversionErrors.map(item=>({name:item.name,code:item.web?.conversion_error?.code??'未提供',time:item.web?.conversion_error?.at??'未提供'}))}}/></>:null}</h4>
     {legacyFailure?<p role="status">{errorMessage(legacyFailure)}</p>:null}
-    {visual.length?<div className="detail-media-grid">{visual.map(item=><HButton key={item.key} type="button" className="detail-media-card" aria-label={(thumbState[item.key]==='failed'?'重试查看':'查看')+item.name} isDisabled={!readReady||busy||(!item.ready&&!item.web)} onClick={()=>{void open(item);}} tone="secondary">{thumbs[item.key]?<img src={thumbs[item.key]} alt={item.name}/>:!item.ready?<span className="media-placeholder"><ImageIcon size={24}/><span>{item.legacy?.reason?labels[item.legacy.reason]:'正在转换，暂时可下载原文件。'}</span></span>:item.web&&(employeeRead||item.web.thumbnail)&&item.web.thumbnail?.status!=='READY'?<span className="media-placeholder"><ImageIcon size={24}/><span>{item.web.thumbnail?.status==='PENDING'?'预览正在生成，点击查看':'暂无小图，点击查看'}</span></span>:thumbState[item.key]==='failed'?<span className="media-placeholder"><ImageIcon size={24}/><span>缩略图暂不可用，点击重试查看</span></span>:<DetailLoading compact label="加载预览…"/>}{item.kind==='VIDEO'?<><span className="media-video-play"><Play size={24}/></span>{item.duration!==null?<time>{clock(item.duration/1000)}</time>:null}</>:null}</HButton>)}</div>:null}
+    {visual.length?<div className="detail-media-grid">{visual.map(item=><HButton key={item.key} type="button" className="detail-media-card" aria-label={(thumbState[item.key]==='failed'?'重试查看':'查看')+item.name} isDisabled={!readReady||busy||(!item.ready&&!item.web)} onClick={()=>{void open(item);}} tone="secondary">{thumbs[item.key]?<img src={thumbs[item.key]} alt={item.name}/>:!item.ready?<span className="media-placeholder"><ImageIcon size={24}/><span>{item.legacy?.reason?labels[item.legacy.reason]:'正在转换，暂时可下载原文件。'}</span></span>:item.web&&item.web.thumbnail?.status!=='READY'?<span className="media-placeholder"><ImageIcon size={24}/><span>{item.web.thumbnail?.status==='PENDING'?'预览正在生成，点击查看':'暂无小图，点击查看'}</span></span>:thumbState[item.key]==='failed'?<span className="media-placeholder"><ImageIcon size={24}/><span>缩略图暂不可用，点击重试查看</span></span>:<DetailLoading compact label="加载预览…"/>}{item.kind==='VIDEO'?<><span className="media-video-play"><Play size={24}/></span>{item.duration!==null?<time>{clock(item.duration/1000)}</time>:null}</>:null}</HButton>)}</div>:null}
     {voices.map(item=><Voice key={item.key} item={item} sender={reporterName} url={preview?.item.key===item.key?preview.url:undefined} disabled={!readReady||busy} onPlay={()=>{void open(item);}} onDownload={()=>{void open(item,true);}} onError={()=>{void nativeMediaError(item);}}/>)}
     {legacy.data?.truncated?<p>当前仅显示前20个已关联附件。</p>:null}{notice?<ToastFeedback enabled={noticeToast} revision={noticeRevision} source="attachments" state={busy?'loading':undefined} role="status" aria-live="polite">{notice}</ToastFeedback>:null}
     {legacyFailure||unavailableFiles?<HButton type="button" className="media-retry" isDisabled={!readReady||legacy.isFetching||busy} onClick={()=>{void refreshMaterials();}} tone="secondary">重试读取附件</HButton>:null}

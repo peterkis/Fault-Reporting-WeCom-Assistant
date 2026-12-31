@@ -27,17 +27,17 @@ test('voice action buttons preserve complete icons at v2 control sizes',{timeout
  try{const cookie=f.browserCookies[0];assert.ok(cookie);browser=await launchSystemBrowser({url:f.origin+'/workbench/app/items/ticket/'+seeded.ticketId,width:1280,height:900,cookies:[{...cookie,url:f.origin}]});assert.ok(browser);await openWorkbenchAttachmentTab(browser);await browser.waitFor('document.querySelectorAll(".voice-controls button svg").length===2');
   for(const width of [1280,600,390]){await browser.command('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});await browser.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');assert.equal(await browser.evaluate(`(()=>{const root=document.querySelector('.voice-controls'),columns=getComputedStyle(root).gridTemplateColumns.split(' '),buttons=[...root.querySelectorAll('button')];return columns[0]==='32px'&&columns.at(-1)==='32px'&&buttons.length===2&&buttons.every(n=>{const label=n.querySelector('.ds-button-label'),icon=label?.querySelector('svg');return n.dataset.iconOnly==='true'&&n.getBoundingClientRect().width===32&&getComputedStyle(n).padding==='0px'&&label&&icon&&label.getBoundingClientRect().width>=icon.getBoundingClientRect().width;});})()`),true,'voice icons remain fully visible at '+width);}
  }catch(error){failure=error;}finally{await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});},async()=>{await seeded.media.close();}],failure);}
-},{employeeReadEnabled:true}));
+}));
 
-test('PC server posters and native media reduce same-data preview cost with old-route rollback',{skip,timeout:240000},async()=>{
+test('PC item-scoped server previews, native playback and progressive image zoom use only the requested bytes',{skip,timeout:240000},async()=>{
  const ffmpeg=process.env.H5_MEDIA_FFMPEG,ffprobe=process.env.H5_MEDIA_FFPROBE;assert.ok(ffmpeg&&ffprobe);
  const directory=join(tmpdir(),'pc-media-preview-'+randomUUID());await mkdir(directory);const videoFile=join(directory,'synthetic.mp4');
  const generated=spawnSync(ffmpeg,['-nostdin','-v','error','-f','lavfi','-i','testsrc2=size=960x540:rate=24:duration=4','-c:v','libx264','-preset','veryfast','-crf','20','-pix_fmt','yuv420p','-movflags','+faststart','-threads','1',videoFile],{windowsHide:true,timeout:20000});assert.equal(generated.status,0);
  const video=await readFile(videoFile),base=await sharp({create:{width:1280,height:720,channels:3,background:'#3c789c'}}).png().toBuffer(),picture=paddedEmployeePng(1024*1024,base);
  const materials=[...Array.from({length:6},()=>({bytes:picture,kind:'IMAGE' as const,mime:'image/png'})),{bytes:video,kind:'VIDEO' as const,mime:'video/mp4',duration:4000}];
- const results:{employee_read:boolean;samples:Sample[];first_p50:number;first_p95:number;all_p50:number;all_p95:number;frame_p50:number;frame_p95:number;screenshot:string}[]=[];
- try{for(const enabled of [false,true])await withDetailRestructureFixture(async f=>{
-  if(!enabled)await migrateWorkbenchDisplayMedia({databaseUrl:f.databaseUrl,expectedDatabase:new URL(f.databaseUrl).pathname.slice(1),target:'previews',mode:'apply'});
+ const results:{samples:Sample[];first_p50:number;first_p95:number;all_p50:number;all_p95:number;frame_p50:number;frame_p95:number;screenshot:string}[]=[];
+ try{await withDetailRestructureFixture(async f=>{
+  await migrateWorkbenchDisplayMedia({databaseUrl:f.databaseUrl,expectedDatabase:new URL(f.databaseUrl).pathname.slice(1),target:'previews',mode:'apply'});
   const converter=createYxxH5MediaFFmpegTranscoder({ffmpegPath:ffmpeg,ffprobePath:ffprobe,temporaryRoot:f.privateRoot}),seeded=await seedEmployeeMedia(f,materials,{transcoder:converter});
   let browser:Browser|undefined,failure:unknown;const observation=observeEmployeeMediaHttp(f),samples:Sample[]=[];
   try{
@@ -57,9 +57,8 @@ test('PC server posters and native media reduce same-data preview cost with old-
     if(round===0)await assertWorkbenchMediaPreviewGeometry(active,1280);
     const preview=observation.records.slice(offset).filter(record=>record.path.includes('/media/'));
     assert.equal(preview.length,7);assert.ok(preview.every(record=>record.status===200));
-    if(enabled){assert.ok(preview.every(record=>record.path.includes('variant=THUMBNAIL')&&record.bytes<=160*1024));assert.ok(preview.every(record=>record.sqlAfterHeaders===0));}
-    else assert.ok(preview.every(record=>record.path.includes('variant=PLAYABLE')));
-    if(enabled&&round===0){
+    {assert.ok(preview.every(record=>record.path.includes('variant=THUMBNAIL')&&record.bytes<=160*1024));assert.ok(preview.every(record=>record.sqlAfterHeaders===0));}
+    if(round===0){
      // Hold the full response. The existing small preview must already be visible.
      await active.evaluate(`(()=>{const original=window.fetch;
       window.fetch=async (url,init)=>{
@@ -91,26 +90,31 @@ test('PC server posters and native media reduce same-data preview cost with old-
     await clickWorkbenchControl(active,'.detail-media-card:has(.media-video-play)');
     await active.waitFor('typeof globalThis.__pcMediaTiming?.frame==="number"');
     assert.equal(await active.evaluate('globalThis.__pcMediaTiming.trusted_click===true'),true,'first-frame timing starts at the trusted video-card click');
-    if(enabled){assert.equal(await active.evaluate('document.querySelector("video").preload'),'none');assert.equal(await active.evaluate('new URL(document.querySelector("video").src).pathname.startsWith("/api/workbench/media/web/")'),true);assert.ok(observation.records.slice(beforeVideo).some(record=>record.path.includes('variant=PLAYABLE')&&record.range!==null));}
-    else assert.equal(await active.evaluate('document.querySelector("video").src.startsWith("blob:")'),true);
+    {assert.equal(await active.evaluate('document.querySelector("video").preload'),'none');assert.equal(await active.evaluate('new URL(document.querySelector("video").src).pathname.includes("/web-report/media/")'),true);assert.ok(observation.records.slice(beforeVideo).some(record=>record.path.includes('variant=PLAYABLE')&&record.range!==null));}
     const timing:unknown=await active.evaluate('globalThis.__pcMediaTiming');assert.ok(timing&&typeof timing==='object'&&'first' in timing&&typeof timing.first==='number'&&'all' in timing&&typeof timing.all==='number'&&'frame' in timing&&typeof timing.frame==='number');
     if(round>0)samples.push({first_ms:timing.first,all_ms:timing.all,frame_ms:timing.frame,preview_bytes:preview.reduce((sum,row)=>sum+row.bytes,0),preview_sql:preview.reduce((sum,row)=>sum+row.sql.length,0),preview_requests:preview.length});
     await clickWorkbenchControl(active,'button[aria-label="关闭附件预览"]');await active.waitFor('!document.querySelector("video")');
    }
-   const screenshot=join(directory,enabled?'employee-read.png':'legacy-read.png');await writeFile(screenshot,Buffer.from(await active.screenshot(),'base64'));
-   results.push({employee_read:enabled,samples,first_p50:percentile(samples.map(s=>s.first_ms),.5),first_p95:percentile(samples.map(s=>s.first_ms),.95),all_p50:percentile(samples.map(s=>s.all_ms),.5),all_p95:percentile(samples.map(s=>s.all_ms),.95),frame_p50:percentile(samples.map(s=>s.frame_ms),.5),frame_p95:percentile(samples.map(s=>s.frame_ms),.95),screenshot});
-  }catch(error){failure=error;if(browser){await writeFile(join(directory,enabled?'employee-failure.png':'legacy-failure.png'),Buffer.from(await browser.screenshot(),'base64')).catch(()=>{});await writeFile(join(directory,'browser-failure.json'),JSON.stringify(await browser.evaluate('({text:document.body.innerText,timing:globalThis.__pcMediaTiming,media:[...document.querySelectorAll("video,audio")].map(v=>({ready:v.readyState,error:v.error?.code,src:v.getAttribute("src")}))})').catch(()=>null))).catch(()=>{});}}
+   const screenshot=join(directory,'ticket-read.png');await writeFile(screenshot,Buffer.from(await active.screenshot(),'base64'));
+   results.push({samples,first_p50:percentile(samples.map(s=>s.first_ms),.5),first_p95:percentile(samples.map(s=>s.first_ms),.95),all_p50:percentile(samples.map(s=>s.all_ms),.5),all_p95:percentile(samples.map(s=>s.all_ms),.95),frame_p50:percentile(samples.map(s=>s.frame_ms),.5),frame_p95:percentile(samples.map(s=>s.frame_ms),.95),screenshot});
+  }catch(error){failure=error;if(browser){await writeFile(join(directory,'ticket-media-failure.png'),Buffer.from(await browser.screenshot(),'base64')).catch(()=>{});await writeFile(join(directory,'browser-failure.json'),JSON.stringify(await browser.evaluate('({text:document.body.innerText,timing:globalThis.__pcMediaTiming,media:[...document.querySelectorAll("video,audio")].map(v=>({ready:v.readyState,error:v.error?.code,src:v.getAttribute("src")}))})').catch(()=>null))).catch(()=>{});}}
   finally{observation.close();await closeBrowserTestResources([async()=>{await browser?.close();},()=>seeded.media.close()],failure);}
- },{employeeReadEnabled:enabled});
- const before=results[0],after=results[1];assert.ok(before&&after);await writeFile(join(directory,'comparison.json'),JSON.stringify({samples_per_mode:10,material_sha256:materials.map(item=>createHash('sha256').update(item.bytes).digest('hex')),results},null,2));
+ });
+ const after=results[0];assert.ok(after);await writeFile(join(directory,'comparison.json'),JSON.stringify({samples_per_mode:10,material_sha256:materials.map(item=>createHash('sha256').update(item.bytes).digest('hex')),results},null,2));
  console.log('PC_MEDIA_PREVIEWS '+JSON.stringify({directory,samples_per_mode:10,results}));
- assert.ok(after.first_p95<before.first_p95&&after.all_p95<before.all_p95,'same-data image preview p95 improves');assert.ok(after.frame_p95<before.frame_p95,'native first-frame p95 improves');
+ // No unscoped production reader remains to benchmark. Keep the same dataset,
+ // ten cold pages and timings. Enforce the actual traffic and interaction contract.
+ assert.equal(after.samples.length,10);
+ const sourceBytes=materials.reduce((n,m)=>n+m.bytes.length,0);
+ assert.ok(after.samples.every(sample=>sample.preview_requests===7&&sample.preview_bytes<sourceBytes/10));
+ assert.ok(after.samples.every(sample=>sample.first_ms>0&&sample.all_ms>=sample.first_ms&&sample.frame_ms>0));
  }finally{await unlink(videoFile).catch(()=>{});}
 });
 
-test('compact H5 and worker retain a single playable 30fps master and poster that the existing employee endpoint can stream',{skip,timeout:120000},()=>withDetailRestructureFixture(async f=>{
+test('compact H5 and worker retain a single playable 30fps master and poster that the ticket endpoint can stream',{skip,timeout:120000},()=>withDetailRestructureFixture(async f=>{
  const ffmpegPath=process.env.H5_MEDIA_FFMPEG,ffprobePath=process.env.H5_MEDIA_FFPROBE;assert.ok(ffmpegPath&&ffprobePath);
- const opts={enabled:true,compactMediaEnabled:true,employeeReadEnabled:true,privateRoot:f.privateRoot,key:f.key};
+ await migrateWorkbenchDisplayMedia({databaseUrl:f.databaseUrl,expectedDatabase:new URL(f.databaseUrl).pathname.slice(1),target:'previews',mode:'apply'});
+ const opts={enabled:true,compactMediaEnabled:true,privateRoot:f.privateRoot,key:f.key};
  const scopeSecret='synthetic-private-media-scope-secret';
  const app=createYxxH5Runtime({pool:f.pool,scopeSecret,role:'APP',options:opts,publicOrigin:f.origin,corpId:'test',agentId:'1'});
  const worker=createYxxH5Runtime({pool:f.pool,scopeSecret,role:'WORKER',options:{...opts,ffmpegPath,ffprobePath}});
@@ -149,4 +153,4 @@ test('compact H5 and worker retain a single playable 30fps master and poster tha
   observation.close();
   await closeBrowserTestResources([async()=>{await browser?.close();},()=>app.close(),()=>worker.close(),()=>seeded.media.close(),()=>unlink(path)],failure);
  }
-},{employeeReadEnabled:true}));
+}));

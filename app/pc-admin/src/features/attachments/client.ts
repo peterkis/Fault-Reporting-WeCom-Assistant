@@ -1,4 +1,4 @@
-import {ApiError,isRetryableStorage503,readWorkbenchJson} from '../../api/client';
+import {captureWorkbenchRead,ApiError,isRetryableStorage503,readWorkbenchJson} from '../../api/client';
 import type {AttachmentPage,AttachmentMetadata,AttachmentReason} from '../../../../../contracts/workbench_attachment_contracts';
 const MAX=10*1024*1024;
 const reasons:readonly string[]=['STORAGE_UNAVAILABLE','EXPIRED','MISSING','OVERSIZED','UNSUPPORTED','UNTRUSTED','INTEGRITY_FAILED','BUSY'];
@@ -37,9 +37,21 @@ export const attachmentApi={
     const items=v.items.map(metadata);if(new Set(items.map(item=>item.ref)).size!==items.length||(!v.available&&(v.reason!=='STORAGE_UNAVAILABLE'||items.length||v.truncated))||(v.available&&v.reason!==null))invalid();
     return {available:v.available,reason:v.reason,items,truncated:v.truncated};
   },
-  async download(kind:string,id:string,item:AttachmentMetadata,signal:AbortSignal,employeeRead=false):Promise<Blob>{
+  async thumbnail(kind:string,id:string,item:AttachmentMetadata,signal:AbortSignal):Promise<Blob>{
+    const current=captureWorkbenchRead(signal);
+    const response=await fetch('/api/attachments/'+encodeURIComponent(item.ref)+'?'+new URLSearchParams({kind,id,variant:'THUMBNAIL'}),
+      {signal,credentials:'same-origin',redirect:'error',cache:'no-store',headers:{accept:'image/jpeg'}});
+    current();
+    if(!response.ok)return reject(response,signal);
+    const length=Number(response.headers.get('content-length'));
+    if(!Number.isSafeInteger(length)||length<1||length>160*1024||response.headers.get('content-type')!=='image/jpeg'||
+       response.headers.get('cache-control')!=='no-store'||response.headers.get('x-content-type-options')!=='nosniff')invalid();
+    const data=await bytes(response,160*1024,signal);current();if(length!==data.length)invalid();
+    return new Blob([data],{type:'image/jpeg'});
+  },
+  async download(kind:string,id:string,item:AttachmentMetadata,signal:AbortSignal):Promise<Blob>{
     if(!item.available||item.byte_size>MAX)invalid();
-    const response=await fetch(employeeRead?'/api/workbench/media/attachment/'+encodeURIComponent(item.ref):'/api/attachments/'+encodeURIComponent(item.ref)+'?'+new URLSearchParams({kind,id}),{signal,credentials:'same-origin',redirect:'error',cache:'no-store',headers:{accept:item.mime_type}});
+    const response=await fetch('/api/attachments/'+encodeURIComponent(item.ref)+'?'+new URLSearchParams({kind,id}),{signal,credentials:'same-origin',redirect:'error',cache:'no-store',headers:{accept:item.mime_type}});
     if(!response.ok)return reject(response,signal);
     const extension=item.mime_type==='image/png'?'png':'jpg';
     if(response.headers.get('content-type')!==item.mime_type||response.headers.get('content-length')!==String(item.byte_size)||response.headers.get('content-disposition')!=='attachment; filename="report-attachment.'+extension+'"'||response.headers.get('x-content-type-options')!=='nosniff'||response.headers.get('cache-control')!=='no-store'){await response.body?.cancel();invalid();}

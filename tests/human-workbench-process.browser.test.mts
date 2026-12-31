@@ -117,7 +117,6 @@ test('compiled parent aggregates APP and peer schema failures in role order and 
    await createPilotAccessService({pool}).upsertPrincipal({wecomUserId:'runtime-staff',displayName:'运行接线合成坐席',roles:['ADMIN'],resolverTeamIds:['PILOT_IT']});
    await pool.query("DELETE FROM platform.schema_migration WHERE migration_id='076_fk_indexes'");
    const f=workbenchTestSettings(directory,await unusedPort());
-   f.settings.workbenchMediaEmployeeReadEnabled=true;
    f.save();
    const config=readHumanWorkbenchConfiguration({...f.env,PILOT_DATABASE_URL:databaseUrl,
     YIXIAOXIU_H5_ENABLED:'true',YIXIAOXIU_H5_PRIVATE_ROOT:directory,YIXIAOXIU_H5_MEDIA_KEY_HEX:'ab'.repeat(32),
@@ -146,13 +145,13 @@ test('compiled parent aggregates APP and peer schema failures in role order and 
      }finally{await writeFile(gate,'');}
      const error=await failure;
      assert.ok(error instanceof Error);
-     assert.equal(error.message,'HUMAN_WORKBENCH_SCHEMA_REQUIRED:'+appChecks+',employee_media_previews',first+' first');
+     assert.equal(error.message,'HUMAN_WORKBENCH_SCHEMA_REQUIRED:'+appChecks+',media_previews',first+' first');
      assert.equal(cluster.status().process_count,0,first+' first: parent cleaned up all children');
     }finally{await failure;await cluster.stop();}
    }
    for(const [path,roleName,check] of [
     [join(directory,'boundaries.jsonl'),'APP',appChecks],
-    [workerTrace,'WORKER','employee_media_previews'],
+    [workerTrace,'WORKER','media_previews'],
     [join(directory,'boundaries.jsonl'),'GATEWAY','fk_indexes_schema'],
    ] as const){
     const failures=(await readFile(path,'utf8')).trim().split('\n').map(line=>object(JSON.parse(line))).filter(row=>row.role===roleName&&row.event==='failed');

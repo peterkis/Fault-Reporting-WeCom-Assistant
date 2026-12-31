@@ -1,5 +1,7 @@
 # ADR-0050：PC 员工媒体读取与服务端预览
 
+> 2026-12-31 的 [ADR-0075](0075_workbench_ticket_media.md) 已取代员工 UUID 直读、开关和回退策略。以下为原决策记录。
+
 状态：Accepted for local implementation。依据用户于 2026-10-28 确认的方案与本次 PLEASE IMPLEMENT 授权；不是云端部署、现场迁移或 Gate 批准。
 
 ## 决策

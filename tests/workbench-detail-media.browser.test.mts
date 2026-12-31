@@ -1,3 +1,4 @@
+import {preparePhoto} from '../app/server/src/yxx-h5-visual-image.mjs';
 // Proposed destination: tests/workbench-detail-media.browser.test.mts.
 // Requires DetailRestructureFixture.privateRoot/key and optional actorAvatarsEnabled/compressionEnabled.
 import {test} from 'node:test';
@@ -64,12 +65,15 @@ async function assertGeometry(browser:Browser,width:number){
 async function failedOriginal(f:DetailRestructureFixture,intakeId:string){
   const row=(await f.pool.query<{scope_hash:string;corp:string;app:string;submission_id:string;request_ref:string;retention:string}>(`SELECT b.canonical_reporter_binding AS scope_hash,b.source_corp_scope AS corp,b.source_app_scope AS app,i.primary_web_submission_id::text AS submission_id,b.request_ref,b.retention_until_epoch_ms::text AS retention FROM intake.web_request_binding b JOIN intake.service_intake i ON i.id=b.intake_id WHERE b.intake_id=$1::uuid`,[intakeId])).rows[0];assert.ok(row);assert.match(row.scope_hash,/^[a-f0-9]{64}$/u);
   const scope:YxxMemberScope={scopeHash:row.scope_hash as YxxMemberScope['scopeHash'],sourceCorpScope:row.corp,sourceAppScope:row.app,proofRef:'synthetic-detail-media'};
-  let attempts=0;const store=createYxxH5MediaPrivateStore({root:f.privateRoot,key:f.key}),media=createYxxH5Media({pool:f.pool,store,enabled:true,compressionEnabled:true,transcoder:{normalize:async()=>{throw Error('UNUSED_SYNTHETIC_NORMALIZER');},compressImage:async()=>{attempts++;throw Error('SYNTHETIC_IMAGE_CONVERSION_FAILED');},close:async()=>{},ownedResourceState:()=>({active:0,processes:0,temporary_files:0})}});
+  let attempts=0;const store=createYxxH5MediaPrivateStore({root:f.privateRoot,key:f.key}),media=createYxxH5Media({pool:f.pool,store,enabled:true,compressionEnabled:true,performanceEnabled:true,transcoder:{
+    thumbnail:async({bytes,mime_type,signal})=>({bytes:(await preparePhoto(bytes,mime_type,signal,true)).bytes,mime_type:'image/jpeg'}),
+    normalize:async()=>{throw Error('UNUSED_SYNTHETIC_NORMALIZER');},compressImage:async()=>{attempts++;throw Error('SYNTHETIC_IMAGE_CONVERSION_FAILED');},close:async()=>{},ownedResourceState:()=>({active:0,processes:0,temporary_files:0})}});
   try{
     const allow=async()=>{},reserved=await media.reserve({scope,input:{schema_version:1,client_command_id:randomUUID(),kind:'IMAGE',mime_type:'image/png',byte_size:PNG.length,duration_ms:null},verifyCurrentWrite:allow});
     await media.upload({scope,ref:reserved.media_ref,body:Readable.from([PNG]),verifyCurrentWrite:allow});
     await transactionP2016(f.pool,transaction=>media.claimInTransaction({transaction,scope,refs:[reserved.media_ref],intakeId,submissionId:row.submission_id,requestRef:row.request_ref,retentionUntilEpochMs:row.retention}));
     assert.deepEqual(await media.processNextTranscode(),{processed:true});assert.equal(attempts,1,'the real conversion worker path actually failed');
+    assert.equal((await media.processNextTranscode()).processed,true);
     const metadata=(await media.listForIntake({intakeId,verifyCurrentRead:allow}))[0];assert.ok(metadata);assert.equal(metadata.playback_status,'UNAVAILABLE');assert.ok(metadata.conversion_error);
     assert.equal(metadata.conversion_error.stage,'PLAYABLE');assert.match(metadata.conversion_error.at,/^\d{4}-\d{2}-\d{2} /u);
     const lease=await media.readForIntake({intakeId,ref:reserved.media_ref,verifyCurrentRead:allow,variant:'ORIGINAL'}),chunks:Buffer[]=[];
@@ -145,7 +149,7 @@ test('detail phone geometry, storage tooltip, cached avatars and failed-conversi
     const file=join(downloads,'report-material.png');let downloaded:Buffer|undefined;const deadline=Date.now()+5000;
     while(Date.now()<deadline){try{downloaded=await readFile(file);break;}catch{await delay(50);}}
     assert.deepEqual(downloaded,PNG,'browser download retains the exact original after conversion failure');
-    assert.equal(await browser.evaluate(`(()=>{const reads=globalThis.__detailMediaReads.filter(row=>row.path.endsWith('/web-report/media/'+${JSON.stringify(failed.ref)}));return reads.length>=3&&reads.every(row=>row.variant==='ORIGINAL'&&row.status===200);})()`),true,'thumbnail, preview and download all request the retained ORIGINAL');
+    assert.equal(await browser.evaluate(`(()=>{const reads=globalThis.__detailMediaReads.filter(row=>row.path.endsWith('/web-report/media/'+${JSON.stringify(failed.ref)}));return reads.length>=3&&reads[0].variant==='THUMBNAIL'&&reads.slice(1).every(row=>row.variant==='ORIGINAL'&&row.status===200);})()`),true,'only an explicit preview and download read the retained ORIGINAL');
     await clickWorkbenchControl(browser,'[aria-label="关闭附件预览"]');
     console.log('DETAIL_MEDIA '+JSON.stringify({viewports:[1280,960,390],phone_geometry:true,tooltip_hover_and_keyboard:true,no_record_count:true,cached_avatar_image:true,missing_avatar_fallback:true,conversion_failure_recorded:true,original_preview:true,original_download_sha256:hash(PNG),screenshots}));
   }catch(error){failure=error;try{if(browser){await writeFile(join(directory,'failure.png'),Buffer.from(await browser.screenshot(),'base64'));await writeFile(join(directory,'failure.json'),JSON.stringify(await browser.evaluate('({path:location.pathname,text:document.body.innerText,reads:globalThis.__detailMediaReads,tooltips:[...document.querySelectorAll("[role=tooltip]")].map(node=>({text:node.textContent,box:node.getBoundingClientRect().toJSON(),display:getComputedStyle(node).display,visibility:getComputedStyle(node).visibility,opacity:getComputedStyle(node).opacity})),hints:[...document.querySelectorAll(".attachment-unavailable-hint")].map(node=>node.outerHTML)})')));}}catch(diagnostic){failure=new AggregateError([error,diagnostic]);}}
