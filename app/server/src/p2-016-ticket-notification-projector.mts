@@ -58,7 +58,7 @@ export function createP2016TicketNotificationProjector({supplementNotifications=
       event=fact.rows[0] as NotificationFact;ticket={id:(event as NotificationFact).ticket_id as string,ticket_no:(event as NotificationFact).ticket_no as string,intake_id:(event as NotificationFact).intake_id as string};
       if(roundNotificationBotId!==null&&(nodeEvent.event_type==='ticket.accepted'||nodeEvent.event_type==='ticket.completed')
         &&await readOriginalBotSource(tx,ticket.intake_id as string,roundNotificationBotId)){
-        const round=nodeEvent.trace_id.startsWith('t04:')||(await tx.query(`SELECT 1 FROM pilot_ticket.ticket t
+        const round=mvpPolicy||nodeEvent.trace_id.startsWith('t04:')||(await tx.query(`SELECT 1 FROM pilot_ticket.ticket t
           JOIN pilot_ticket.ticket_handling_cycle c ON c.id=t.current_handling_cycle_id AND c.ticket_id=t.id
           WHERE t.id=$1::uuid AND c.first_responsibility_event_id IS NOT NULL`,[ticket.id])).rowCount===1;
         if(nodeEvent.event_type==='ticket.accepted'&&round||nodeEvent.event_type==='ticket.completed'&&nodeEvent.reason_code==='STAFF_COMPLETED')
@@ -75,8 +75,8 @@ export function createP2016TicketNotificationProjector({supplementNotifications=
         return {created:false,reason:'MANUAL_APP_ONLY'};
       const policy=ticketNotificationP2016({event_type:(event as NotificationFact).event_type,new_status:(event as NotificationFact).new_status},{additionalEventTypes:[...configuredEvents,'ticket.created']});
       if(!policy)return {created:false,reason:'NO_EXTERNAL_NOTIFICATION'};
-      const legacy=await tx.query('SELECT 1 FROM notification.outbox WHERE ticket_event_id=$1::uuid LIMIT 1',[(event as NotificationFact).event_id]);
-      if(legacy.rowCount)return {created:false,reason:'P1_NOTIFICATION_OWNS_EVENT'};
+      const independent=await tx.query('SELECT 1 FROM notification.outbox WHERE ticket_event_id=$1::uuid LIMIT 1',[(event as NotificationFact).event_id]);
+      if(independent.rowCount)return {created:false,reason:'P1_NOTIFICATION_OWNS_EVENT'};
       const origin=await tx.query<{ source_bot_id: string; reporter_wecom_userid: string; source_chat_type: string; source_chat_id: string }>(`SELECT i.source_bot_id,i.reporter_wecom_userid,
         CASE WHEN origin.source_chat_type='group' THEN origin.source_chat_type ELSE i.source_chat_type END AS source_chat_type,
         CASE WHEN origin.source_chat_type='group' THEN origin.source_chat_id ELSE i.source_chat_id END AS source_chat_id

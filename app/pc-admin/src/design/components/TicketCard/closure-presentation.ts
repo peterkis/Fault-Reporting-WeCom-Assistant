@@ -11,10 +11,8 @@ export const closureSecondaryReasons:readonly ClosureOption<ClosureSecondaryReas
  {value:'OUT_OF_SCOPE_CONFIRMED',label:'其他部门职责',hint:'后勤、设备、医务等'},
  {value:'SERVICE_REQUEST_CONFIRMED',label:'服务请求',hint:'需走申请流程'},
 ];
-/** Every code a stored closure or an unfinished command may still carry. */
-export const knownClosureSecondaryCodes:readonly ClosureSecondaryReasonCode[]=['HUMAN_CONFIRMED','INFORMATION_INSUFFICIENT','BUSINESS_CONSULTATION_CONFIRMED','ACKNOWLEDGED','OUT_OF_SCOPE_CONFIRMED','SERVICE_REQUEST_CONFIRMED','INCIDENT_REVIEW_PENDING','STALE_REVIEW_CANCELLED'];
 const closingSecondary=new Map<string,string>(closureSecondaryReasons.map(option=>[option.value,option.label]));
-/** Closure records, card and list reason labels use the dialog's names; older codes keep their recorded label. */
+/** Closure records, card and list reason labels use the dialog's names; manual review records keep their own label. */
 export function closureSecondaryLabel(secondary:{code:string;label:string}|null|undefined):string|null{
  return secondary?closingSecondary.get(secondary.code)??secondary.label:null;
 }

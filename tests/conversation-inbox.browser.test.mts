@@ -187,7 +187,7 @@ test('B2 reading a real contact decreases the global badge through the existing 
 },{inbox:true,realtime:true,personalRead:true,recovery:false}));
 
 test('B1/B5 reply and internal notes remain available while summary remains pending beyond the refresh deadline',async()=>withT22Fixture(async f=>{
-  const session=f.sessions[0];assert.ok(session);assert.equal((await conversationPost(f.origin,f.cookie,session.id,'takeover',freshCommand())).status,200);await f.runtime.coordinator.runOnce();
+  const session=f.sessions[0];assert.ok(session);assert.equal((await conversationPost(f.origin,f.cookie,session.id,'takeover',{...freshCommand(),team_topic:'FIRST'})).status,200);await f.runtime.coordinator.runOnce();
   const bootstrap=await(await fetch(f.origin+'/api/workbench/bootstrap',{headers:{cookie:f.cookie}})).json() as {polling_interval_ms:number};
   assert.ok(Number.isSafeInteger(bootstrap.polling_interval_ms)&&bootstrap.polling_interval_ms>0&&bootstrap.polling_interval_ms<=10000);
   const releases:(()=>void)[]=[],posts:string[]=[];let hold=true,summaryStartedAt:number|null=null,summaryRequests=0,browser:Browser|undefined,failure:unknown;
@@ -388,7 +388,7 @@ test('ticket detail and conversation summary keep independent cache shapes acros
 });
 
 test('production inbox Split uses one viewport breakpoint with expanded and collapsed sidebars',{timeout:120000},()=>withT22Fixture(async f=>{
-  const session=f.sessions[0];assert.ok(session);assert.equal((await conversationPost(f.origin,f.cookie,session.id,'takeover',freshCommand())).status,200);
+  const session=f.sessions[0];assert.ok(session);assert.equal((await conversationPost(f.origin,f.cookie,session.id,'takeover',{...freshCommand(),team_topic:'FIRST'})).status,200);
   const directory=await mkdtemp(join(tmpdir(),'inbox-split-boundaries-')),samples:Record<string,unknown>[]=[],screenshots:Record<string,unknown>[]=[],writes:string[]=[];
   const observe=(request:import('node:http').IncomingMessage)=>{if(request.method==='POST')writes.push(new URL(request.url??'/',f.origin).pathname);};f.runtime.server.on('request',observe);
   let browser:Browser|undefined,failure:unknown;
@@ -416,7 +416,7 @@ test('clearing a contact search restores its queue and resizing preserves the cu
   const other=await addInboxSession(f.pool,{reporter:'inbox-other-synthetic',group:'inbox-resize-group',text:'网络故障（合成）'});
   await attachInboxJourney(f.pool,other,{name:'合成其他联系人'});
   for(let n=0;n<20;n++)await appendT22LiveItem(f.pool,contact.id,'第 '+n+' 项（合成）：病区护理站更换电脑后，彩色打印机无法正常打印住院病案首页。已重启设备，提示驱动程序未安装。');
-  assert.equal((await conversationPost(f.origin,f.cookie,contact.id,'takeover',freshCommand())).status,200);
+  assert.equal((await conversationPost(f.origin,f.cookie,contact.id,'takeover',{...freshCommand(),team_topic:'FIRST'})).status,200);
   await f.runtime.coordinator.runOnce();
   let browser:Browser|undefined,failure:unknown;
   try{
@@ -495,7 +495,7 @@ test('production inbox keeps one real SSE stream, exact delivery and draft scope
     const a=f.sessions[0],b=f.sessions[1];assert.ok(a&&b);
     const explicit=await addInboxSession(f.pool,{reporter:'browser-inbox-reporter',group:'browser-inbox-group',text:'合成服务主题：终端无法打印'});await attachInboxJourney(f.pool,explicit,{name:'合成报修人'});
     for(let i=0;i<64;i++)await appendT22LiveItem(f.pool,explicit.id,'合成历史沟通 '+String(i+1).padStart(2,'0'));
-    assert.equal((await conversationPost(f.origin,f.cookie,explicit.id,'takeover',freshCommand())).status,200);
+    assert.equal((await conversationPost(f.origin,f.cookie,explicit.id,'takeover',{...freshCommand(),team_topic:'FIRST'})).status,200);
     const directory=await mkdtemp(join(tmpdir(),'conversation-inbox-')),requests:{path:string;method:string;browser:boolean}[]=[],events:string[]=[],screenshots:Record<string,unknown>[]=[];
     let browser:Browser|undefined,failure:unknown,dropReply=false,unreadable=false;
     f.runtime.server.on('request',(request,response)=>{
@@ -997,7 +997,7 @@ test('explicit conversation list refresh shows progress without dimming existing
 test('expired split targets refresh the timeline without purging readable session drafts',async()=>withT22Fixture(async f=>{
   await conversationTopicsSchema(f.pool,true);
   const anchor=f.sessions[0],history=f.sessions[2];assert.ok(anchor&&history);
-  assert.equal((await conversationPost(f.origin,f.cookie,anchor.id,'takeover',freshCommand())).status,200);
+  assert.equal((await conversationPost(f.origin,f.cookie,anchor.id,'takeover',{...freshCommand(),team_topic:'FIRST'})).status,200);
   await f.runtime.coordinator.runOnce();
   const targets=await Promise.all([anchor,history].map(session=>appendT22LiveItem(f.pool,session.id,'将过期的拆分目标',2)));
   let b:Browser|undefined,failure:unknown;
@@ -1095,7 +1095,7 @@ test('contact chat keeps group and incoming private messages together until a st
   await conversationTopicsSchema(f.pool,true);
   const group=await addInboxSession(f.pool,{reporter:'contact-flow',group:'group-one',text:'合成群报修',projectInbound:true});
   await f.runtime.coordinator.runOnce();
-  assert.equal((await conversationPost(f.origin,f.cookie,group.id,'takeover',freshCommand())).status,200);
+  assert.equal((await conversationPost(f.origin,f.cookie,group.id,'takeover',{...freshCommand(),team_topic:'FIRST'})).status,200);
   let b:Browser|undefined,failure:unknown;
   try{
     b=await launchSystemBrowser({url:f.origin+'/workbench/app/conversations/'+group.id,width:1440,height:900,cookies:[{...f.browserCookie,url:f.origin+'/'}]});

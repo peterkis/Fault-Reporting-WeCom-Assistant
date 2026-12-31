@@ -177,6 +177,7 @@ export function createP2016WorkbenchHttp({teamReception=false,directorySync,dire
       const body=await readJson(request);validateWriteRequest(request,authContext,body,{sessionMutation:false});
       // ADR-0070: changing the responsible person cannot seize, release
       // or reassign an underlying contact session, even by a forged POST.
+      if(teamReception&&/^\/api\/tickets\/[^/]+\/notes$/iu.test(url.pathname))failP2016('NOT_FOUND',404);
       if(teamReception&&(
         url.pathname.endsWith('/takeover-and-accept-ticket')||
         ('communication_choice' in body&&body.communication_choice!=='RETAIN_CURRENT')

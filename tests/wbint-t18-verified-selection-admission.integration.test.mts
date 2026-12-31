@@ -3,18 +3,12 @@
 // public202/minimal13field/CoreQUEUED/originalUUID READ ACK assertions remain.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createHash,createHmac,randomUUID} from 'node:crypto';
-import {readFile} from 'node:fs/promises';
-import {withWeb01Fixture} from './helpers/web01-workbench-fixture.mjs';
+import {createHmac,randomUUID} from 'node:crypto';
 import {withT43Fixture} from './helpers/t43-full-service-fixture.mjs';
 import {get} from './helpers/t43-service-actions.mjs';
 import {chooseReporter} from './helpers/t43-manual-directory.mjs';
 import {entryKey,entryConfig} from './helpers/p2-g2-yixiaoxiu-fixture.mjs';
 import {checkDirectoryAdmission,withDirectoryAdmissionFixture} from './helpers/manual-directory-admission.mjs';
-import {hashP2016,P2016_ERROR_CODES,transactionP2016} from '../app/server/src/p2-016-domain-contracts.mjs';
-import {WORKBENCH_ERROR_CODES,WorkbenchError} from '../app/server/src/p2-006-workbench-query.mjs';
-import {formatEpochMsToShanghaiLocal} from '../app/server/src/platform/time-contract.mjs';
-import {PostgresBoundaryError} from '../app/server/src/platform/postgres-pool.mjs';
 import type {PostgresPool} from '../app/server/src/platform/postgres-pool.mjs';
 interface Fixture {origin:string;databaseUrl:string;cookies:string[];principals:{id:string}[];pool:PostgresPool}
 function object(value:unknown):Record<string,unknown>{assert.ok(value!==null&&typeof value==='object'&&!Array.isArray(value));return value as Record<string,unknown>;}

@@ -62,7 +62,7 @@ export async function teamAccess(tx:PostgresTransaction,id:string,actor:string){
       EXISTS(SELECT 1 FROM pilot_ticket.pilot_principal_role role WHERE role.principal_id=$2 AND
         (role.role='ADMIN' OR a.assigned_principal_id=$2 OR reception.actor_principal_id=$2 OR
           (role.role='HANDLER' AND EXISTS(SELECT 1 FROM pilot_ticket.pilot_team_member tm WHERE tm.principal_id=$2 AND tm.team_id=tk.resolver_team_id)))) AS can_write,
-      (reception.actor_principal_id IS NOT NULL OR (boundary.topic_key IS NULL AND a.assignment_status IS NOT DISTINCT FROM 'ASSIGNED')) AS taken
+      (reception.actor_principal_id IS NOT NULL) AS taken
     FROM conversation.session s JOIN conversation.thread th ON th.id=s.thread_id
     JOIN intake.service_intake i ON s.service_intake_id=i.id AND i.source_provider=th.provider
       AND i.source_bot_id=th.channel_account_id AND i.reporter_wecom_userid=s.participant_key

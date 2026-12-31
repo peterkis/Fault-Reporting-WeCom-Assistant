@@ -5,16 +5,14 @@ import {createTicketReporterProfileWorker} from '../app/server/src/ticket-report
 import {withT43Fixture} from './helpers/t43-full-service-fixture.mjs';
 import {chooseReporter} from './helpers/t43-manual-directory.mjs';
 import assert from 'node:assert/strict';
-import {createHash,createHmac,randomUUID} from 'node:crypto';
-import {mkdir,mkdtemp,readFile,writeFile} from 'node:fs/promises';
+import {randomUUID} from 'node:crypto';
+import {mkdtemp,writeFile} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 import {withWeb01Fixture} from './helpers/web01-workbench-fixture.mjs';
 import {launchSystemBrowser,closeBrowserTestResources} from './helpers/p2-006-browser-harness.mjs';
-import {chooseWorkbenchSelect,clickWorkbenchControl} from './helpers/heroui-workbench-controls.mjs';
-import {hashP2016,transactionP2016} from '../app/server/src/p2-016-domain-contracts.mjs';
+import {clickWorkbenchControl} from './helpers/heroui-workbench-controls.mjs';
 import type {PostgresPool} from '../app/server/src/platform/postgres-pool.mjs';
-import {formatEpochMsToShanghaiLocal} from '../app/server/src/platform/time-contract.mjs';
 type Browser=NonNullable<Awaited<ReturnType<typeof launchSystemBrowser>>>;
 interface Fixture {origin:string;pool:PostgresPool;principals:{id:string}[];certificateSpki:string;browserCookies:{name:string;value:string;url:string}[]}
 function isObject(value:unknown):value is Record<string,unknown>{return value!==null&&typeof value==='object'&&!Array.isArray(value);}

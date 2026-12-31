@@ -6,7 +6,6 @@ export type ManualReportAdmissionResult=ManualReportResult|VerifiedManualReportR
 export type ManualReportAdmissionReceipt=ManualReportReceipt|VerifiedManualReportReceipt;
 export type ManualReportSourceProjection=ManualReportProjection|VerifiedManualReportProjection;
 export class ManualReportContractError extends Error{}
-export const MANUAL_REPORT_DRAFT_ID='00000000-0000-4000-8000-000000000072';
 export interface ManualReportInput {source:'PHONE'|'ON_SITE';name:string;contact:string;department:string;description:string;location:string;unknown:boolean}
 export const emptyManualReportInput=():ManualReportInput=>({source:'PHONE',name:'',contact:'',department:'',description:'',location:'',unknown:false});
 export const hasManualReportInput=(v:ManualReportInput)=>Boolean(v.name.trim()||v.contact.trim()||v.department.trim()||v.description.trim()||v.location.trim()||v.unknown);

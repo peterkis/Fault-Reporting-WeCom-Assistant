@@ -392,7 +392,7 @@ export function createAssignedCommunicationAuthorizer({controlService,featureFla
       }
       const principalId=uuid(actor?.principal_id); const principal=await loadPilotPrincipal(transaction,principalId); if(!principal?.is_active) return false;
       if(actor?.teamTopic){
-        if(command.sender_kind!=='AGENT'||!command.session_id||command.follow_up_target)return false;
+        if(command.sender_kind!=='AGENT'||!command.session_id)return false;
         const access=await teamAccess(transaction,command.session_id,principalId);
         return access?.topic_key===actor.teamTopic&&access.taken&&access.can_write;
       }

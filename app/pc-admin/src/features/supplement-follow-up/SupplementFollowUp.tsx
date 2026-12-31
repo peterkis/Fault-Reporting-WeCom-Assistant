@@ -36,7 +36,7 @@ export function SupplementFollowUp({ticketId,principal,readReady,onBlockedChange
  const [bound,setBound]=useState<{target:SupplementFollowUpTarget;entry:ConversationWorkspaceEntry}|null>(null),[replyBlocked,setReplyBlocked]=useState(false),[restoredMaterial,setRestoredMaterial]=useState<SupplementFollowUpItem|null>(null);
  const enabled=principal.supplement_follow_up_enabled===true;
  const sessions=useQuery({queryKey:['supplement-reply-sessions',principal.principal_id,ticketId,principal.authorization_revision,principal.expires_epoch_ms],enabled:enabled&&readReady&&principal.conversation_workspace_enabled,queryFn:({signal})=>conversations.links('ticket',ticketId,signal)});
- const replySessions=sessions.data?.items.filter(entry=>entry.capabilities.includes('REPLY')&&entry.session.status!=='ENDED')??[];
+ const replySessions=sessions.data?.items.filter(entry=>(principal.ticket_communication_policy!=='TEAM_TOPIC'||!!entry.team_topic)&&entry.capabilities.includes('REPLY')&&entry.session.status!=='ENDED')??[];
  const page=useInfiniteQuery({queryKey:['ticket-supplement-follow-up',principal.principal_id,ticketId,principal.authorization_revision,principal.expires_epoch_ms],enabled:enabled&&readReady,initialPageParam:null as string|null,
   queryFn:({pageParam,signal})=>api.supplementFollowUpPage(ticketId,pageParam,signal),getNextPageParam:current=>current.next_cursor??undefined});
  const rows=page.data?.pages.flatMap(current=>current.items)??[],unique=[...new Map([...(restoredMaterial?[restoredMaterial]:[]),...rows].map(item=>[materialKey(item),item])).values()];
@@ -166,7 +166,7 @@ export function SupplementFollowUp({ticketId,principal,readReady,onBlockedChange
   })}</ol>{page.isSuccess&&!unique.length?<p>当前没有可见的补充材料。</p>:null}{page.hasNextPage?<HButton type="button" isDisabled={page.isFetchingNextPage||busy} onClick={()=>{void page.fetchNextPage();}} tone="secondary">加载更多补充</HButton>:null}{bound?<section data-supplement-bound-reply="" aria-label="精确补充回复">
    <p>请单独填写回复。内部处理情况不会自动填入回复。回复送达后，才会标记本条补充已跟进。</p>
    {replySessions.length>1?<WorkbenchSelect label={<>已有获权会话</>} value={bound.entry.session.session_id} isDisabled={replyBlocked} onChange={event=>{const entry=replySessions.find(row=>row.session.session_id===event);if(entry)setBound({...bound,entry});}}>{replySessions.map(entry=><ListBox.Item key={entry.session.session_id} id={entry.session.session_id} textValue={String(entry.topic)+"·"+String(entry.channel_label)}>{entry.topic}· {publicChannelLabel(entry.channel_label)}<ListBox.ItemIndicator/></ListBox.Item>)}</WorkbenchSelect>:null}
-   <ConversationComposer key={JSON.stringify([bound.target,bound.entry.session.session_id])} entry={bound.entry} principal={principal} purpose="messages" followUpTarget={{ticket_id:ticketId,...bound.target}} onBlockedChange={setReplyBlocked} onCommitted={()=>{void refresh();}}/>
+   <ConversationComposer key={JSON.stringify([bound.target,bound.entry.session.session_id])} entry={bound.entry} teamTopic={bound.entry.team_topic} principal={principal} purpose="messages" followUpTarget={{ticket_id:ticketId,...bound.target}} onBlockedChange={setReplyBlocked} onCommitted={()=>{void refresh();}}/>
    <HButton type="button" isDisabled={replyBlocked} onClick={()=>setBound(null)} tone="secondary">关闭补充回复</HButton>
   </section>:null}<div className="note-controls">
    {originalId?<HButton type="button" data-action="check-supplement-receipt" isDisabled={busy} onClick={()=>{void checkReceipt();}} tone="secondary">核对结果</HButton>:null}

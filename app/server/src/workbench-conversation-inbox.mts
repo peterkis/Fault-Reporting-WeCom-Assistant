@@ -18,7 +18,7 @@ import {RULE_ACTION_MESSAGE_JOIN_SQL} from './conversation-rule-admission.mjs';
 
 interface Options {pool:PostgresPool;reporterProfilesEnabled?:boolean;authorization:WorkbenchAuthorizationAdapter;enabled?:boolean;identityHmacKey?:string|undefined;currentSessionPredicate?:ReturnType<typeof createWeComWorkbenchAuthentication>['currentSessionPredicate']|undefined}
 interface Identity {provider:string;channel_account_id:string;participant_key:string}
-interface SessionRow extends Identity {sex_proof?:string|null;team_topic:string;team_taken:boolean;team_actor:string|null;can_write:boolean;session_id:string;status:string;control_mode:string;generation_version:number;row_version:number;last_activity_at:string;waiting_since:string|null;journey_id:string|null;participant_label:string;department_label:string|null;topic:string;canonical_item:ConversationChatEntry['canonical_item'];source:ConversationSourceBadge;chat_type:'group'|'single';reply_binding:boolean;assignment_status:string;assigned_principal_id:string|null;assigned_display_name:string|null;handoff:ConversationChatEntry['handoff']}
+interface SessionRow extends Identity {sex_proof?:string|null;team_topic:string;team_taken:boolean;team_actor:string|null;can_write:boolean;can_take:boolean;session_id:string;status:string;control_mode:string;generation_version:number;row_version:number;last_activity_at:string;waiting_since:string|null;journey_id:string|null;participant_label:string;department_label:string|null;topic:string;canonical_item:ConversationChatEntry['canonical_item'];source:ConversationSourceBadge;chat_type:'group'|'single';reply_binding:boolean;assignment_status:string;assigned_principal_id:string|null;assigned_display_name:string|null;handoff:ConversationChatEntry['handoff']}
 interface InboxRow extends Identity {sex_proof?:string|null;anchor_session_id:string;participant_label:string;department_label:string|null;latest_activity_at:string;waiting_since:string|null;matching_topic_count:number;unread_count:number;last_item:ConversationInboxEntry['last_item_preview'];sources:ConversationSourceBadge[];source_count:number;owner_count:number;mine_count:number;assigned_count:number;session_count:number;owner_name:string|null;has_delivery_exception:boolean}
 interface Cursor {v:2;binding:string;criteria:string;scope:string;at:string;anchor:string}
 type Params={participantSex:boolean;sourceGroups:boolean;topics:boolean;values:unknown[];add(value:unknown,cast?:string):string};
@@ -31,7 +31,7 @@ function includeParticipantSex(url?:URL){return url?includeProjection(url,'inclu
 function includeWaitingSince(url:URL){return includeProjection(url,'include_waiting_since');}
 function includeProjection(url:URL,field:string):boolean{const value=url.searchParams.get(field);if(value!==null&&value!=='true'&&value!=='false')invalid();return value==='true';}
 function object(v:unknown):Record<string,unknown>{if(!v||typeof v!=='object'||Array.isArray(v))invalid();return v as Record<string,unknown>;}
-const states=new Set<ConversationInboxState>(['open','mine','unassigned','waiting_human','waiting_user','failed_delivery','ended']);
+const states=new Set<ConversationInboxState>(['open','mine','unassigned','waiting_user','failed_delivery','ended']);
 // Count only material the foreground reader can acknowledge. Delivery rows
 // annotate a message, and an empty system placeholder has no readable text.
 const chatTextSql=`COALESCE(item.text,CASE WHEN item.item_type='HANDOFF_EVENT' THEN CASE item.safe_content->>'event_type'
@@ -113,7 +113,7 @@ export function createConversationInbox({pool,authorization,enabled=false,report
   function relation(p:WorkbenchPrincipal,params:Params,filterDeliveryException=false){
     const access=authorization.sessionAccessPredicate(p,{start:params.values.length+1,ticketAlias:'tk'});params.values.push(...access.values);
     const groupRef=GROUP_REF_SQL.replaceAll('i.','oi.');
-    const taken="(reception.actor_principal_id IS NOT NULL OR (boundary.topic_key IS NULL AND a.assignment_status IS NOT DISTINCT FROM 'ASSIGNED'))";
+    const taken="(reception.actor_principal_id IS NOT NULL)";
     // A session may be visible without the right to read its linked ticket.
     // Keep evidence in the same final read as the authorized identity and name.
     const ticketReadable="($2::boolean OR ct.assignee_id=$1::uuid OR ('HANDLER'=ANY($3::text[]) AND ct.resolver_team_id=ANY($4::text[])))";
@@ -121,11 +121,13 @@ export function createConversationInbox({pool,authorization,enabled=false,report
         AND j.profile_resolution_status='RESOLVED'
         AND NULLIF(btrim(j.profile_snapshot->'contact'->>'name'),'') IS NOT NULL
         AND (rp.reporter_name IS NULL OR rp.reporter_name=j.profile_snapshot->'contact'->>'name')
-        AND rp.sex_source IS NOT NULL AND rp.reporter_sex IN ('MALE','FEMALE')
+        AND rp.sex_source IN ('REPORT_SNAPSHOT','LATER_LOOKUP') AND rp.sex_captured_epoch_ms IS NOT NULL AND rp.reporter_sex IN ('MALE','FEMALE')
         AND th.chat_type=i.source_chat_type
         AND th.external_thread_key=CASE WHEN i.source_chat_type='single' THEN i.reporter_wecom_userid ELSE i.source_chat_id END
         THEN rp.reporter_identity_hash||':'||rp.reporter_sex END`:'NULL::text';
     return `WITH ${teamTopicsSql(params.topics)}, ${params.participantSex?'proven_sessions':'eligible'} AS (SELECT ${proof} AS evidence, COALESCE(boundary.topic_key,'FIRST') AS team_topic,
+      ('ADMIN'=ANY($3::text[]) OR 'DISPATCHER'=ANY($3::text[]) OR
+        ('HANDLER'=ANY($3::text[]) AND tk.resolver_team_id=ANY($4::text[]))) IS TRUE AS can_take,
       ('ADMIN'=ANY($3::text[]) OR a.assigned_principal_id=$1::uuid OR reception.actor_principal_id=$1::uuid OR
         ('HANDLER'=ANY($3::text[]) AND tk.resolver_team_id=ANY($4::text[]))) IS TRUE AS can_write,
       reception.actor_principal_id::text AS team_actor,${taken} AS team_taken, s.id::text AS session_id,th.provider,th.channel_account_id,s.participant_key,
@@ -204,7 +206,7 @@ export function createConversationInbox({pool,authorization,enabled=false,report
       if(row.team_taken&&row.can_write){
         if(row.reply_binding)capabilities.push('REPLY');
         capabilities.push('INTERNAL_NOTE');
-      }else if(!row.team_taken)capabilities.push('TAKEOVER');
+      }else if(!row.team_taken&&row.can_take)capabilities.push('TAKEOVER');
     }
     return {...value,capabilities,team_topic:row.team_topic,team_taken:row.team_taken};
   }
@@ -227,18 +229,17 @@ export function createConversationInbox({pool,authorization,enabled=false,report
     function page(p:WorkbenchPrincipal,v:Params,proofOnly=false):ReadQuery{
       if(cursor&&(cursor.binding!==binding(auth,p)||cursor.criteria!==criteria))invalid(WORKBENCH_ERROR_CODES.cursorInvalid);
       const base=relation(p,v,c.state==='failed_delivery'),predicates=[c.state==='ended'?"status='ENDED'":"status<>'ENDED'"];
-      if(c.state==='mine')predicates.push("team_taken AND COALESCE(team_actor,assigned_principal_id)=$1::text");
+      if(c.state==='mine')predicates.push("team_taken AND team_actor=$1::text");
       if(c.state==='unassigned')predicates.push('NOT team_taken');
-      if(c.state==='waiting_human')predicates.push('NOT team_taken');
       if(c.state==='waiting_user')predicates.push("status='WAITING_USER'");if(c.state==='failed_delivery')predicates.push('has_delivery_exception');
       if(c.source!=='all')predicates.push("source->>'kind'="+v.add(c.source));if(c.group)predicates.push("source->>'ref'="+v.add(c.group));
       if(c.q){const search=v.add('%'+c.q.replace(/[\\%_]/gu,'\\$&')+'%');predicates.push(`(participant_label ILIKE ${search} OR topic ILIKE ${search} OR (canonical_item->>'kind'='ticket' AND canonical_item->>'number' ILIKE ${search}))`);}
       const filtered=base+`, matched AS(SELECT * FROM eligible WHERE ${predicates.join(' AND ')}), grouped AS(
         SELECT provider,channel_account_id,participant_key,max(last_activity_at) AS latest_activity_at,
           count(DISTINCT COALESCE('j:'||journey_id,'s:'||session_id))::integer AS matching_topic_count,
-          count(DISTINCT COALESCE(team_actor,assigned_principal_id)) FILTER(WHERE status<>'ENDED' AND team_taken)::integer AS owner_count,
+          count(DISTINCT team_actor) FILTER(WHERE status<>'ENDED' AND team_taken)::integer AS owner_count,
           count(*) FILTER(WHERE status<>'ENDED' AND team_taken)::integer AS assigned_count,
-          count(*) FILTER(WHERE status<>'ENDED' AND team_taken AND COALESCE(team_actor,assigned_principal_id)=$1::text)::integer AS mine_count,count(*)::integer AS session_count,
+          count(*) FILTER(WHERE status<>'ENDED' AND team_taken AND team_actor=$1::text)::integer AS mine_count,count(*)::integer AS session_count,
           max(assigned_display_name) AS owner_name,
           (array_agg(session_id ORDER BY (status<>'ENDED' AND reply_binding) DESC,last_activity_at DESC,session_id DESC))[1] AS anchor_session_id,
           (array_agg(participant_label ORDER BY last_activity_at DESC,session_id DESC))[1] AS participant_label,
@@ -364,7 +365,7 @@ export function createConversationInbox({pool,authorization,enabled=false,report
   // One read snapshot, including the anchor and every visible message. No identity
   // supplied by the browser ever participates in the contact join.
   const splitAllowed=`('ADMIN'=ANY($3::text[]) OR (e.status<>'ENDED' AND
-    COALESCE(e.team_actor,CASE WHEN e.assignment_status='ASSIGNED' THEN e.assigned_principal_id END) IS NOT DISTINCT FROM $1::text))`;
+    e.team_actor IS NOT DISTINCT FROM $1::text))`;
   async function contactItems(auth:WorkbenchAuthContext,id:string,url:URL):Promise<ContactChatPage>{
     guard();keys(url,['cursor','limit','topic']);
     const cursor=decode(url.searchParams.get('cursor')),limit=integer(url.searchParams.get('limit'),50,100);

@@ -138,7 +138,7 @@ T40 默认关闭的 `GET /api/workbench/reminders` 位于 W 宿主，读取当�
 | T16 | POST | `/api/tickets/{ticketId}/confirm` | W | 已实现：确认 | [工单](workbench/tickets.md) |
 | T17 | POST | `/api/tickets/{ticketId}/reopen` | W | 已实现：重开 | [工单](workbench/tickets.md) |
 | T18 | POST | `/api/tickets/{ticketId}/dismiss` | W | 已实现：关闭（原 `/cancel`） | [工单](workbench/tickets.md) |
-| T19 | POST | `/api/tickets/{ticketId}/notes` | W | 已实现：备注 | [工单](workbench/tickets.md) |
+| T19 | POST | `/api/tickets/{ticketId}/notes` | 独立验证宿主 | 正式 404，改用 internal-notes | [工单](workbench/tickets.md) |
 | T20 | POST | `/api/tickets/{ticketId}/transfer` | W | 已实现：处理责任转派 | [工单](workbench/tickets.md) |
 | T21 | POST | `/api/tickets/{ticketId}/deliveries/{deliveryId}/retry` | W | 已实现：通知重试 | [工单](workbench/tickets.md) |
 | T22 | POST | `/api/tickets/{ticketId}/deliveries/{deliveryId}/reconcile` | W | 已实现：通知人工核对 | [工单](workbench/tickets.md) |

@@ -82,27 +82,28 @@ test('MVP original Bot private and group completion notices recover from tempora
  },{mvpNotificationsEnabled:true,groupNotificationTargets:[{botId:'bot-test',groupId}],manualRoundConsumption:true,claimNotificationUndoWindowMs:0});
 });
 
-for(const priorState of ['DEAD_LETTER','SENT','RECONCILIATION_REQUIRED','CANCELLED_UNKNOWN'] as const)test('MVP upgrade respects the original side-effect evidence of '+priorState,{timeout:240000},async()=>{
+for(const priorState of ['DEAD_LETTER','SENT','RECONCILIATION_REQUIRED','CANCELLED_UNKNOWN'] as const)test('MVP repeated scans preserve current delivery evidence of '+priorState,{timeout:240000},async()=>{
  await withT24Fixture(async context=>{
   const http=await t11Http(context),initial=await http.detail(context.ticketId),person=context.principals[0];assert.ok(person);
-  assert.equal((await http.post(context.ticketId,'assign',{client_command_id:randomUUID(),expected_version:initial.version,reason_code:'MVP_LEGACY_ASSIGN',target_principal_id:person.id,resolver_team_id:'PILOT_IT',communication_choice:'RETAIN_CURRENT',sessions:[]})).status,200);
-  const legacy=createTicketRoundNotifications({pool:context.pool,enabled:true,botId:'bot-test',reporterAccess:context.runtime.reporterAccess});await legacy.runOnce();
+  assert.equal((await http.post(context.ticketId,'assign',{client_command_id:randomUUID(),expected_version:initial.version,reason_code:'MVP_QUEUED_ASSIGN',target_principal_id:person.id,resolver_team_id:'PILOT_IT',communication_choice:'RETAIN_CURRENT',sessions:[]})).status,200);
+  await context.runtime.roundNotifications.runOnce();
+  assert.equal((await context.pool.query('SELECT 1 FROM communication.ticket_notification_binding WHERE ticket_id=$1',[context.ticketId])).rowCount,0);
+  await http.start(context.ticketId);
+  await Promise.all([context.runtime.roundNotifications.runOnce(),context.runtime.roundNotifications.runOnce()]);
   const old=(await context.pool.query<{id:string;content_hash:string}>(`SELECT d.id::text,m.content_hash FROM communication.ticket_notification_binding b JOIN communication.delivery d ON d.id=b.delivery_id JOIN communication.message m ON m.id=b.message_id WHERE b.ticket_id=$1::uuid`,[context.ticketId])).rows[0];assert.ok(old);
   const worker=createCommunicationDeliveryWorker({pool:context.pool,enabled:true,sender:{send:async()=>priorState==='DEAD_LETTER'?{outcome:'REJECTED_NOT_APPLIED',provider_message_id:null,error_code:'SYNTHETIC_PRE_SEND_REJECTION',retryable:false}:priorState==='SENT'?{outcome:'ACKNOWLEDGED',provider_message_id:'synthetic-old-ack',error_code:null,retryable:false}:{outcome:'UNKNOWN',provider_message_id:null,error_code:'SYNTHETIC_OLD_UNKNOWN',retryable:false}}});
   await worker.deliver({deliveryId:old.id});
   if(priorState==='CANCELLED_UNKNOWN'){
    const cancelled=await createCommunicationReconciliationPort({pool:context.pool}).reconcileUnknownDelivery({deliveryId:old.id,expectedStatus:'RECONCILIATION_REQUIRED',resolution:'CANCEL',reasonCode:'SYNTHETIC_OPERATOR_CANCEL',authorized:true});assert.ok(cancelled&&'status'in cancelled);assert.equal(cancelled.status,'CANCELLED');
   }
-  await http.start(context.ticketId);await context.runtime.roundNotifications.runOnce();await context.runtime.roundNotifications.runOnce();
+  await context.runtime.roundNotifications.runOnce();await context.runtime.roundNotifications.runOnce();
   const replacement=await context.pool.query("SELECT 1 FROM communication.ticket_round_notification_binding WHERE ticket_id=$1::uuid AND node='FIRST_HANDLING'",[context.ticketId]);
-  assert.equal(replacement.rows.length,priorState==='DEAD_LETTER'?1:0,'only a proven unattempted legacy notice can be retired');
+  assert.equal(replacement.rows.length,1,'a repeated scan cannot create a second first-handling notice');
   const saved=(await context.pool.query<{status:string;side_effect_state:string}>('SELECT status,side_effect_state FROM communication.delivery WHERE id=$1::uuid',[old.id])).rows[0];assert.ok(saved);
-  if(priorState==='DEAD_LETTER'){
-   assert.deepEqual(saved,{status:'CANCELLED',side_effect_state:'NOT_ATTEMPTED'});
-   assert.equal((await context.pool.query("SELECT 1 FROM communication.delivery_attempt WHERE delivery_id=$1::uuid AND outcome='CANCELLED' AND side_effect_state='NOT_ATTEMPTED'",[old.id])).rows.length,1);
-  }else assert.equal(saved.side_effect_state,priorState==='SENT'?'ACKNOWLEDGED':'UNKNOWN');
+  if(priorState==='DEAD_LETTER')assert.deepEqual(saved,{status:'DEAD_LETTER',side_effect_state:'NOT_ATTEMPTED'});
+  else assert.equal(saved.side_effect_state,priorState==='SENT'?'ACKNOWLEDGED':'UNKNOWN');
   assert.equal((await context.pool.query<{content_hash:string}>('SELECT m.content_hash FROM communication.message m JOIN communication.outbox o ON o.message_id=m.id JOIN communication.delivery d ON d.outbox_id=o.id WHERE d.id=$1::uuid',[old.id])).rows[0]?.content_hash,old.content_hash);
- },{mvpNotificationsEnabled:true,ticketAssignmentEnabled:true,manualRoundConsumption:true});
+ },{mvpNotificationsEnabled:true,ticketAssignmentEnabled:true,manualRoundConsumption:true,claimNotificationUndoWindowMs:0});
 });
 
 test('MVP Bot member qualification rechecks the retained original inbox after its last await before sending a private card',{timeout:240000},async()=>{
@@ -127,20 +128,13 @@ test('MVP Bot member qualification rechecks the retained original inbox after it
  },{mvpNotificationsEnabled:true,manualRoundConsumption:true,claimNotificationUndoWindowMs:0});
 });
 
-test('MVP queued assignment stays silent and cancels an obsolete unattempted notice; real handling and reopened rounds preserve original responsibility facts',{timeout:240000},async()=>{
+test('MVP queued assignment stays silent; real handling and reopened rounds preserve original responsibility facts',{timeout:240000},async()=>{
  await withT24Fixture(async context=>{
   const id=context.ticketId,http=await t11Http(context),initial=await http.detail(id),person=context.principals[0];assert.ok(person);
   const assign={client_command_id:randomUUID(),expected_version:initial.version,reason_code:'MVP_QUEUED',target_principal_id:person.id,resolver_team_id:'PILOT_IT',communication_choice:'RETAIN_CURRENT',sessions:[]};
   assert.equal((await http.post(id,'assign',assign)).status,200);
   await context.runtime.roundNotifications.runOnce();assert.equal((await context.pool.query('SELECT 1 FROM communication.ticket_notification_binding WHERE ticket_id=$1::uuid',[id])).rowCount,0);
   const responsibility=(await http.detail(id)).handling_cycle?.first_responsibility_event_id;assert.ok(responsibility);
-  // Produce an actual old-policy promise to prove forward cancellation, without rewriting its immutable message.
-  const legacy=createTicketRoundNotifications({pool:context.pool,enabled:true,botId:'bot-test',reporterAccess:context.runtime.reporterAccess});await legacy.runOnce();
-  const old=(await context.pool.query<{id:string;content_hash:string}>(`SELECT d.id::text,m.content_hash FROM communication.ticket_notification_binding b JOIN communication.delivery d ON d.id=b.delivery_id JOIN communication.message m ON m.id=b.message_id WHERE b.ticket_id=$1::uuid`,[id])).rows[0];assert.ok(old);
-  let sends=0;const worker=createCommunicationDeliveryWorker({pool:context.pool,enabled:true,sender:{send:async()=>{sends++;return {outcome:'ACKNOWLEDGED',provider_message_id:null,error_code:null,retryable:false};}},attemptAdmission:composeConversationRuleAdmission(createMvpNotificationAdmission())});
-  await worker.deliver({deliveryId:old.id});
-  const cancelled=(await context.pool.query<{status:string;side_effect_state:string}>('SELECT status,side_effect_state FROM communication.delivery WHERE id=$1::uuid',[old.id])).rows[0];
-  assert.deepEqual(cancelled,{status:'CANCELLED',side_effect_state:'NOT_ATTEMPTED'});assert.equal(sends,0);
   const beforeAccept=await http.detail(id);assert.equal((await http.post(id,'accept-for-later',{client_command_id:randomUUID(),expected_version:beforeAccept.version,reason_code:'MVP_ACCEPT',resolver_team_id:'PILOT_IT'})).status,200);
   await context.runtime.roundNotifications.runOnce();
   let current=await http.start(id);await context.runtime.roundNotifications.runOnce();
@@ -152,8 +146,7 @@ test('MVP queued assignment stays silent and cancels an obsolete unattempted not
   const reopened=await http.detail(id);assert.equal(reopened.ticket_no,current.ticket_no);assert.equal(reopened.handling_cycle?.cycle_no,2);
   current=await http.start(id);await context.runtime.roundNotifications.runOnce();assert.equal((await http.post(id,'complete',http.command(current))).status,200);await context.runtime.roundNotifications.runOnce();
   const fresh=createTicketRoundNotifications({pool:context.pool,mvpPolicy:true,enabled:true,botId:'bot-test',reporterAccess:context.runtime.reporterAccess,templateVersion:'mvp-round-notification/2'});await fresh.runOnce();
-  const rows=await context.pool.query<{node:string;cycle_no:number}>(`SELECT r.node,c.cycle_no FROM communication.ticket_round_notification_binding r JOIN pilot_ticket.ticket_handling_cycle c ON c.id=r.cycle_id WHERE r.ticket_id=$1::uuid AND r.node<>'FIRST_RESPONSIBILITY' ORDER BY c.cycle_no,r.node`,[id]);
+  const rows=await context.pool.query<{node:string;cycle_no:number}>(`SELECT r.node,c.cycle_no FROM communication.ticket_round_notification_binding r JOIN pilot_ticket.ticket_handling_cycle c ON c.id=r.cycle_id WHERE r.ticket_id=$1::uuid ORDER BY c.cycle_no,r.node`,[id]);
   assert.deepEqual(rows.rows,[{node:'FIRST_HANDLING',cycle_no:1},{node:'STAFF_COMPLETED',cycle_no:1},{node:'FIRST_HANDLING',cycle_no:2},{node:'STAFF_COMPLETED',cycle_no:2}]);
-  assert.equal((await context.pool.query<{content_hash:string}>('SELECT m.content_hash FROM communication.message m JOIN communication.outbox o ON o.message_id=m.id JOIN communication.delivery d ON d.outbox_id=o.id WHERE d.id=$1::uuid',[old.id])).rows[0]?.content_hash,old.content_hash);
  },{mvpNotificationsEnabled:true,ticketAssignmentEnabled:true,ticketReopenRoundsEnabled:true,manualRoundConsumption:true});
 });

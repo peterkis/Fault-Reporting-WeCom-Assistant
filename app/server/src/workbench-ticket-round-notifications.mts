@@ -11,7 +11,6 @@ import {failP2016,transactionP2016,textHashP2016,localP2016,versionP2016,uuidP20
 import {addEpochMilliseconds,formatEpochMsToShanghaiLocal,shanghaiLocalToEpochMs} from './platform/time-contract.mjs';
 import type {TicketAppNotificationOptions} from '../../../contracts/workbench_app_notification_contracts.js';
 import {manualIntentBinding,normalizeAppNotificationOptions,qualifyOriginalAppTarget,resolveOriginalAppTarget} from './workbench-app-notification-target.mjs';
-import {cancelUnattemptedDeliveryInTransaction} from './p2-004-communication-delivery-worker.mjs';
 import {CLAIM_RETURN_WINDOW_SQL,DEFAULT_CLAIM_NOTIFICATION_UNDO_WINDOW_MS,delayDeliveryInTransaction,normalizeNotificationUndoWindowMs} from './notification-undo-window.mjs';
 
 export const ROUND_NOTIFICATION_MIGRATION_ID='041_ticket_round_notifications';
@@ -95,19 +94,6 @@ export function createTicketRoundNotifications({pool,enabled=false,botId,reporte
                   SELECT 1 FROM pilot_ticket.staff_completion_notification_commitment p WHERE p.cycle_id=c.id AND p.ticket_id=c.ticket_id
                     AND p.source_intake_id=c.source_intake_id AND p.ticket_event_id=c.staff_completion_event_id))) FOR NO KEY UPDATE`,[candidate.cycle_id,candidate.ticket_id,candidate.event_id,candidate.node]);
             if(locked.rowCount!==1)return false;
-            if(mvpPolicy&&candidate.node==='FIRST_HANDLING'){
-              // Terminal NOT_ATTEMPTED intents cannot be claimed by the Worker. Retire them through its cancellation audit.
-              const obsolete=await tx.query<{id:string}>(`SELECT d.id::text FROM communication.ticket_round_notification_binding r
-                JOIN communication.ticket_notification_binding b ON b.id=r.notification_binding_id JOIN communication.delivery d ON d.id=b.delivery_id
-                WHERE r.cycle_id=$1::uuid AND r.node='FIRST_RESPONSIBILITY' AND r.destination_type='PERSON'
-                  AND d.status='DEAD_LETTER' AND d.side_effect_state='NOT_ATTEMPTED' ORDER BY d.id LIMIT 20 FOR UPDATE OF d`,[candidate.cycle_id]);
-              for(const row of obsolete.rows)await cancelUnattemptedDeliveryInTransaction({transaction:tx,deliveryId:row.id,expected:{status:'DEAD_LETTER'},reasonCode:'MVP_LEGACY_FIRST_NOTICE_RETIRED',occurredEpochMs:String(Date.now())});
-              // SENT and unknown side effects remain promises, including an operator-cancelled UNKNOWN.
-              if((await tx.query(`SELECT 1 FROM communication.ticket_round_notification_binding r
-              JOIN communication.ticket_notification_binding b ON b.id=r.notification_binding_id JOIN communication.delivery d ON d.id=b.delivery_id
-              WHERE r.cycle_id=$1::uuid AND r.node='FIRST_RESPONSIBILITY' AND r.destination_type='PERSON'
-                AND NOT(d.status='CANCELLED' AND d.side_effect_state='NOT_ATTEMPTED')`,[candidate.cycle_id])).rowCount)return false;
-            }
             const claimDeadline=candidate.node==='FIRST_HANDLING'&&claimWindowMs>0
               ?addEpochMilliseconds(shanghaiLocalToEpochMs(localP2016(candidate.created_at)),claimWindowMs):null;
             if(claimDeadline&&(await tx.query(`SELECT 1 FROM pilot_ticket.ticket_handling_cycle_event rce
@@ -153,26 +139,25 @@ export function createTicketRoundNotifications({pool,enabled=false,botId,reporte
             if(route==='PERSON'&&personDestinationAuthorizer&&await personDestinationAuthorizer({transaction:tx,bot_id:source.bot_id,reporter_user_id:source.reporter_user_id})!==true)continue;
             const binding=textHashP2016(JSON.stringify(route==='GROUP'?['WECOM_AIBOT',source.bot_id,source.group_id,source.reporter_user_id]:['WECOM_AIBOT',source.bot_id,source.reporter_user_id]));
             const notificationType=candidate.node!=='STAFF_COMPLETED'?'TICKET_ACCEPTED':'TICKET_COMPLETED';
-            // Adopt an already committed legacy notice for this exact basis, independent of template upgrades.
-            let notificationId=(await tx.query<{id:string}>(`SELECT id::text FROM communication.ticket_notification_binding
-              WHERE ticket_id=$1::uuid AND ticket_event_id=$2::uuid AND notification_type=$3 AND recipient_binding_hash=$4 AND destination_type=$5
-                AND (${mvpPolicy?'true':'false'}=false OR EXISTS(SELECT 1 FROM communication.delivery d WHERE d.id=delivery_id AND d.status<>'CANCELLED'))
-              ORDER BY created_at,id LIMIT 1`,[candidate.ticket_id,candidate.event_id,notificationType,binding,route])).rows[0]?.id;
-            if(!notificationId){
-              const ref=route==='PERSON'?await reporterAccess.ensurePublicRefInTransaction({transaction:tx,ticketId:candidate.ticket_id,reporterBindingHash:binding,...(source.journey_id?{journeyId:source.journey_id}:{})}):null;
-              const message=await communicationAppend({transaction:tx,actor:null,command:{session_id:null,sender_kind:'SYSTEM',sender_system_code:'TICKET_LIFECYCLE',purpose:'SYSTEM_NOTIFICATION',
-                client_command_id:randomUUID(),message_type:'template_card',visibility:'EXTERNAL',destination_policy:route==='GROUP'?'P2_016_ORIGIN_GROUP_ROUND':'P2_016_REPORTER',privacy_class:'INTERNAL',
-                content:route==='GROUP'?{transport:'WECOM_MESSAGE_PUSH',node:candidate.node,suffix:candidate.ticket_no.slice(-4),status:candidate.event_status,occurred_at:localP2016(candidate.created_at)}:
-                  {public_ref:ref?.public_ref??'',suffix:candidate.ticket_no.slice(-4),status:candidate.event_status,occurred_at:localP2016(candidate.created_at),version:versionP2016(candidate.aggregate_version),notification_type:notificationType,source:source.group_id?'GROUP':'DIRECT'},
-                retention_until:formatEpochMsToShanghaiLocal(source.retention_epoch),retention_until_epoch_ms:source.retention_epoch},
-                resolvedDestinations:[{provider:'WECOM_AIBOT',channel_account_id:source.bot_id,target_type:route,target_id:route==='GROUP'?source.group_id??'':source.reporter_user_id}]});
-              if(!message||!('message_id' in message)||!message.outbox_id||message.delivery_ids.length!==1)failP2016('NOTIFICATION_FAILED',503);
-              const createdDeliveryId=message.delivery_ids[0] as string;
-              if(claimDeadline&&route==='PERSON')await delayDeliveryInTransaction({transaction:tx,deliveryId:createdDeliveryId,nextAttemptEpochMs:claimDeadline});
-              notificationId=(await tx.query<{id:string}>(`INSERT INTO communication.ticket_notification_binding(ticket_event_id,ticket_id,notification_type,recipient_binding_hash,destination_type,template_version,message_id,outbox_id,delivery_id)
-                VALUES($1::uuid,$2::uuid,$3,$4,$5,$6,$7::uuid,$8::uuid,$9::uuid) RETURNING id::text`,[candidate.event_id,candidate.ticket_id,notificationType,binding,route,templateVersion,message.message_id,message.outbox_id,createdDeliveryId])).rows[0]?.id;
-              if(!notificationId)failP2016('NOTIFICATION_FAILED',503);
-            }
+            // The locked cycle and the current node/route binding own deduplication.
+            // An independent projector may own this event. Never adopt or replace its delivery.
+            const claimed=await tx.query(`SELECT 1 FROM communication.ticket_notification_binding
+              WHERE ticket_id=$1::uuid AND ticket_event_id=$2::uuid AND notification_type=$3 AND recipient_binding_hash=$4 AND destination_type=$5 LIMIT 1`,
+              [candidate.ticket_id,candidate.event_id,notificationType,binding,route]);
+            if(claimed.rowCount)continue;
+            const ref=route==='PERSON'?await reporterAccess.ensurePublicRefInTransaction({transaction:tx,ticketId:candidate.ticket_id,reporterBindingHash:binding,...(source.journey_id?{journeyId:source.journey_id}:{})}):null;
+            const message=await communicationAppend({transaction:tx,actor:null,command:{session_id:null,sender_kind:'SYSTEM',sender_system_code:'TICKET_LIFECYCLE',purpose:'SYSTEM_NOTIFICATION',
+              client_command_id:randomUUID(),message_type:'template_card',visibility:'EXTERNAL',destination_policy:route==='GROUP'?'P2_016_ORIGIN_GROUP_ROUND':'P2_016_REPORTER',privacy_class:'INTERNAL',
+              content:route==='GROUP'?{transport:'WECOM_MESSAGE_PUSH',node:candidate.node,suffix:candidate.ticket_no.slice(-4),status:candidate.event_status,occurred_at:localP2016(candidate.created_at)}:
+                {public_ref:ref?.public_ref??'',suffix:candidate.ticket_no.slice(-4),status:candidate.event_status,occurred_at:localP2016(candidate.created_at),version:versionP2016(candidate.aggregate_version),notification_type:notificationType,source:source.group_id?'GROUP':'DIRECT'},
+              retention_until:formatEpochMsToShanghaiLocal(source.retention_epoch),retention_until_epoch_ms:source.retention_epoch},
+              resolvedDestinations:[{provider:'WECOM_AIBOT',channel_account_id:source.bot_id,target_type:route,target_id:route==='GROUP'?source.group_id??'':source.reporter_user_id}]});
+            if(!message||!('message_id' in message)||!message.outbox_id||message.delivery_ids.length!==1)failP2016('NOTIFICATION_FAILED',503);
+            const createdDeliveryId=message.delivery_ids[0] as string;
+            if(claimDeadline&&route==='PERSON')await delayDeliveryInTransaction({transaction:tx,deliveryId:createdDeliveryId,nextAttemptEpochMs:claimDeadline});
+            const notificationId=(await tx.query<{id:string}>(`INSERT INTO communication.ticket_notification_binding(ticket_event_id,ticket_id,notification_type,recipient_binding_hash,destination_type,template_version,message_id,outbox_id,delivery_id)
+              VALUES($1::uuid,$2::uuid,$3,$4,$5,$6,$7::uuid,$8::uuid,$9::uuid) RETURNING id::text`,[candidate.event_id,candidate.ticket_id,notificationType,binding,route,templateVersion,message.message_id,message.outbox_id,createdDeliveryId])).rows[0]?.id;
+            if(!notificationId)failP2016('NOTIFICATION_FAILED',503);
             await tx.query(`INSERT INTO communication.ticket_round_notification_binding(ticket_id,cycle_id,node,recipient_binding_hash,destination_type,notification_binding_id)
               VALUES($1::uuid,$2::uuid,$3,$4,$5,$6::uuid)`,[candidate.ticket_id,candidate.cycle_id,candidate.node,binding,route,notificationId]);
             inserted=true;

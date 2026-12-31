@@ -144,7 +144,7 @@ paths:
         across all visible non-ENDED UNASSIGNED Sessions for that contact, before any filters.
         Other material, including matching_topic_count and unread_count, retains its filtered semantics.
       parameters:
-        - { in: query, name: state, schema: { type: string, enum: [open, mine, unassigned, waiting_human, waiting_user, failed_delivery, ended], default: open } }
+        - { in: query, name: state, schema: { type: string, enum: [open, mine, unassigned, waiting_user, failed_delivery, ended], default: open } }
         - { in: query, name: source, schema: { type: string, enum: [all, group, direct], default: all } }
         - { in: query, name: q, schema: { type: string, maxLength: 128 } }
         - { in: query, name: source_group_ref, schema: { type: string, pattern: '^[a-f0-9]{64}$' } }

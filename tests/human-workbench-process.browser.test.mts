@@ -285,6 +285,8 @@ test('compiled parent and three compiled roles wire real OAuth sessions, bootstr
    assert.equal((await relatedItems()).some(item=>item.id===groupTicketId),false,'team visibility alone is not a personal relationship');
    const beforeFollow=await staff.get('/api/tickets/'+groupTicketId);assert.equal(beforeFollow.status,200);
    const number=beforeFollow.body.ticket_no;
+   assert.equal((await staff.post('/api/tickets/'+groupTicketId+'/notes',{client_command_id:randomUUID(),
+     expected_version:beforeFollow.body.version,reason_code:'OBSOLETE',external_visible:false,note:'旧入口拒绝'})).status,404);
    assert.ok(typeof number==='string'&&number.length>0);
    const searchPath=(q:string)=>'/api/workbench/search?'+new URLSearchParams({q,scope:'team',column:'all',range:'all'});
    for(const q of ['处方提交不了',number]){
@@ -328,12 +330,17 @@ test('compiled parent and three compiled roles wire real OAuth sessions, bootstr
    try{await browser.waitFor("document.querySelector('[data-realtime-status]')?.getAttribute('data-realtime-status')==='live'");}catch(error){console.log('HUMAN_REALTIME_DIAGNOSTIC '+JSON.stringify(await browser.evaluate("({status:document.querySelector('[data-realtime-status]')?.getAttribute('data-realtime-status'),visibility:document.visibilityState,online:navigator.onLine,requests:performance.getEntriesByType('resource').filter(r=>r.name.includes('/api/')).map(r=>({path:new URL(r.name).pathname,status:r.responseStatus}))})")));throw error;}
    assert.equal(await browser.evaluate("Boolean(document.querySelector('[data-action=open-notification-exceptions]'))"),true);
    const sessionState=object(detail.body.session);
-   const taken=await staff.post('/api/workbench/conversations/'+session.id+'/takeover',{client_command_id:randomUUID(),expected_row_version:sessionState.row_version});assert.equal(taken.status,200,taken.raw);
+   assert.equal(detail.body.team_taken,false);
+   const retiredControl={client_command_id:randomUUID(),expected_row_version:sessionState.row_version};
+   for(const path of ['/api/conversations/'+session.id+'/takeover','/api/workbench/conversations/'+session.id+'/takeover','/api/workbench/conversations/'+session.id+'/release']){
+    assert.equal((await staff.post(path,retiredControl)).status,404);
+   }
+   const taken=await staff.post('/api/workbench/conversations/'+session.id+'/takeover',{team_topic:'FIRST',client_command_id:randomUUID(),expected_row_version:sessionState.row_version});assert.equal(taken.status,200,taken.raw);
    const current=await staff.get('/api/workbench/conversations/'+session.id+'?view=chat');
-   const note=await staff.post('/api/workbench/conversations/'+session.id+'/internal-notes',{client_command_id:randomUUID(),expected_row_version:object(current.body.session).row_version,text:'接线内部备注不得外发'});assert.equal(note.status,201,note.raw);
+   const note=await staff.post('/api/workbench/conversations/'+session.id+'/internal-notes',{team_topic:'FIRST',client_command_id:randomUUID(),expected_row_version:object(current.body.session).row_version,text:'接线内部备注不得外发'});assert.equal(note.status,201,note.raw);
    await browser.waitFor("document.querySelector('[data-conversation-timeline]')?.textContent.includes('接线内部备注不得外发')");
    const replyState=await staff.get('/api/workbench/conversations/'+session.id+'?view=chat');
-   const reply=await staff.post('/api/workbench/conversations/'+session.id+'/messages',{client_command_id:randomUUID(),expected_row_version:object(replyState.body.session).row_version,text:'运行接线合成文字回复'});assert.equal(reply.status,202,reply.raw);
+   const reply=await staff.post('/api/workbench/conversations/'+session.id+'/messages',{team_topic:'FIRST',client_command_id:randomUUID(),expected_row_version:object(replyState.body.session).row_version,text:'运行接线合成文字回复'});assert.equal(reply.status,202,reply.raw);
    const complete=async(id:string)=>{
     let current=(await staff.get('/api/tickets/'+id)).body;
     const related=await staff.get('/api/tickets/'+id+'/related-conversations');assert.equal(related.status,200,related.raw);assert.ok(Array.isArray(related.body.items));
@@ -469,10 +476,10 @@ test('compiled entry completes normal Gateway intake, human handling, original r
     await browser.waitFor("Boolean(document.querySelector('[data-conversation-timeline]'))&&document.querySelector('[data-realtime-status]')?.getAttribute('data-realtime-status')==='live'");
     assert.equal(await browser.evaluate("Boolean(document.querySelector('[data-action=open-conversations]'))&&Boolean(document.querySelector('[data-action=open-notification-exceptions]'))"),true);
     const conversation='/api/workbench/conversations/'+direct.session_id,privateCanary='LOOP_INTERNAL_ONLY_'+randomUUID();
-    await post(staff,conversation+'/takeover',{client_command_id:randomUUID(),expected_row_version:object((await read(staff,conversation+'?view=chat')).session).row_version});
-    const internal=await post(staff,conversation+'/internal-notes',{client_command_id:randomUUID(),expected_row_version:object((await read(staff,conversation+'?view=chat')).session).row_version,text:privateCanary},201);assert.equal(internal.outbox_id,null);
+    await post(staff,conversation+'/takeover',{team_topic:'FIRST',client_command_id:randomUUID(),expected_row_version:object((await read(staff,conversation+'?view=chat')).session).row_version});
+    const internal=await post(staff,conversation+'/internal-notes',{team_topic:'FIRST',client_command_id:randomUUID(),expected_row_version:object((await read(staff,conversation+'?view=chat')).session).row_version,text:privateCanary},201);assert.equal(internal.outbox_id,null);
     const replyText='合成坐席已接待，正在核对打印故障。';
-    const reply=await post(staff,conversation+'/messages',{client_command_id:randomUUID(),expected_row_version:object((await read(staff,conversation+'?view=chat')).session).row_version,text:replyText},202);
+    const reply=await post(staff,conversation+'/messages',{team_topic:'FIRST',client_command_id:randomUUID(),expected_row_version:object((await read(staff,conversation+'?view=chat')).session).row_version,text:replyText},202);
     await browser.waitFor('document.querySelector("[data-conversation-timeline]")?.textContent.includes('+JSON.stringify(privateCanary)+')');
     await until(async()=>(await trace()).some(row=>row.event==='bot-send'&&row.target==='synthetic-A'&&JSON.stringify(row.body).includes(replyText)));
     await until(async()=>{const deliveries=list((await read(staff,conversation+'/deliveries?view=chat&message_ids='+string(reply.message_id))).items);return deliveries.length>0&&deliveries.every(row=>row.status==='SENT');});
@@ -487,7 +494,7 @@ test('compiled entry completes normal Gateway intake, human handling, original r
      WHERE dec.service_intake_id=$1::uuid AND dec.source_window_end_sequence=$2`,[unclear.intake_id,sequence])).rows;
     await until(async()=>(await ruleDeliveries(1)).some(row=>row.status==='SENT'));
     const unclearPath='/api/workbench/conversations/'+unclear.session_id;
-    await post(staff,unclearPath+'/takeover',{client_command_id:randomUUID(),expected_row_version:object((await read(staff,unclearPath+'?view=chat')).session).row_version});
+    await post(staff,unclearPath+'/takeover',{team_topic:'FIRST',client_command_id:randomUUID(),expected_row_version:object((await read(staff,unclearPath+'?view=chat')).session).row_version});
     const beforePausedSends=(await trace()).filter(row=>row.event==='bot-send'&&row.target==='user-test').length;
     const pausedJourney=async()=>(await pool.query<{status:string;row_version:string;linked_ticket_id:string|null;origin_session_id:string|null;current_session_id:string|null}>('SELECT status,row_version::text,linked_ticket_id::text,origin_session_id::text,current_session_id::text FROM intake.contact_journey WHERE origin_intake_id=$1::uuid',[unclear.intake_id])).rows[0];
     await until(async()=>{const value=await pausedJourney();return value?.origin_session_id===unclear.session_id&&value.current_session_id===unclear.session_id;});
@@ -495,7 +502,7 @@ test('compiled entry completes normal Gateway intake, human handling, original r
     const unclearAgain=await accept('single','系统不行','user-test');assert.equal(unclearAgain.intake_id,unclear.intake_id);
     await processed(unclearAgain.message_id);
     const pausedRules=(await pool.query<{state:string;error_code:string|null}>(`SELECT a.state,a.error_code FROM intake.deterministic_decision d JOIN intake.safe_action_suggestion a ON a.decision_id=d.id
-      WHERE d.service_intake_id=$1::uuid AND d.source_window_end_sequence=2`,[unclear.intake_id])).rows;
+      WHERE d.service_intake_id=$1::uuid AND d.source_window_end_sequence=2 AND a.action_type IN ('REQUEST_ONE_DESCRIPTION','SEND_FIXED_ACKNOWLEDGEMENT','SEND_FIXED_SCOPE_NOTICE')`,[unclear.intake_id])).rows;
     assert.ok(pausedRules.length>0);assert.ok(pausedRules.every(row=>row.state==='CANCELLED'&&row.error_code==='RULE_ACTIONS_PAUSED_AFTER_TAKEOVER'));
     assert.equal((await ruleDeliveries(2)).length,0,'paused actions must not create outbound messages or delivery attempts');
     assert.deepEqual(await pausedJourney(),beforePausedJourney);

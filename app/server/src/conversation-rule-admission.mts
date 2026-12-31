@@ -1,6 +1,6 @@
 import type {PostgresTransaction} from './platform/postgres-pool.mjs';
 import {lockP2016Realtime} from './p2-016-realtime-appender.mjs';
-import {SESSION_JOURNEY_JOIN_SQL,hasTeamTopics,teamJoins,teamTopicsSql} from './conversation-topic-scope.mjs';
+import {hasTeamTopics,teamJoins,teamTopicsSql} from './conversation-topic-scope.mjs';
 
 function derivedSql(prefix:string){const hash=`encode(sha256(convert_to('${prefix}'||a.id::text,'UTF8')),'hex')`;
   return `substr(${hash},1,8)||'-'||substr(${hash},9,4)||'-5'||substr(${hash},14,3)||'-8'||substr(${hash},18,3)||'-'||substr(${hash},21,12)`;
@@ -10,11 +10,11 @@ export const RULE_ACTION_MESSAGE_JOIN_SQL=`(a.id=m.client_command_id OR (a.resul
 export interface RuleAdmissionInput {transaction:PostgresTransaction;deliveryId:string}
 export type DeliveryAttemptAdmission=((input:RuleAdmissionInput)=>Promise<boolean>)&{readonly mvpRepliesEnabled?:boolean};
 /** Call while holding the shared control lock; release never resumes this topic's rules. */
-export async function conversationRulePolicy(tx:PostgresTransaction,topic:{journey_id:string;session_id:string|null;source_intake_id:string;source_message_id?:string|undefined;decision_id?:string}):Promise<'TEAM'|'LEGACY'|'OPEN'>{
+export async function conversationRulePolicy(tx:PostgresTransaction,topic:{journey_id:string;session_id:string|null;source_intake_id:string;source_message_id?:string|undefined;decision_id?:string}):Promise<'TEAM'|'OPEN'>{
   // The contact-level decision also works before the private Session projection exists.
   // A queued reply must still belong to a message received AFTER the last manual cut.
-  const state=await tx.query<{taken:boolean;split:boolean;stale:boolean}>(`WITH ${teamTopicsSql(await hasTeamTopics(tx))}
-    SELECT reception.actor_principal_id IS NOT NULL AS taken,boundary.topic_key IS NOT NULL AS split,
+  const state=await tx.query<{taken:boolean;stale:boolean}>(`WITH ${teamTopicsSql(await hasTeamTopics(tx))}
+    SELECT reception.actor_principal_id IS NOT NULL AS taken,
       boundary.created_at IS NOT NULL AND NOT EXISTS(
         SELECT 1 FROM channel.message_inbox cm
         JOIN intake.service_intake_message link ON link.channel_message_id=cm.id AND link.intake_id=i.id
@@ -28,17 +28,29 @@ export async function conversationRulePolicy(tx:PostgresTransaction,topic:{journ
     WHERE i.id=$1::uuid`,[topic.source_intake_id,topic.source_message_id??null,topic.decision_id??null]);
   const current=state.rows[0];
   if(!current||current.taken||current.stale)return 'TEAM';
-  if(current.split)return 'OPEN';
-  const accepted=await tx.query(`SELECT 1 FROM conversation.session s JOIN conversation.thread th ON th.id=s.thread_id
-    JOIN intake.service_intake i ON i.id=s.service_intake_id
-      AND i.source_provider=th.provider AND i.source_bot_id=th.channel_account_id AND i.reporter_wecom_userid=s.participant_key
-    ${SESSION_JOURNEY_JOIN_SQL}
-    WHERE (j.id=$1::uuid OR s.id=$2::uuid OR s.service_intake_id=$3::uuid)
-      AND (EXISTS(SELECT 1 FROM conversation.assignment a WHERE a.session_id=s.id AND (a.assignment_status='ASSIGNED' OR a.released_at IS NOT NULL))
-        OR EXISTS(SELECT 1 FROM conversation.control_event e WHERE e.session_id=s.id AND e.event_type IN ('ASSIGNMENT_ASSIGNED','ASSIGNMENT_TRANSFERRED','HANDOFF_ACCEPTED'))
-        OR EXISTS(SELECT 1 FROM conversation.handoff h WHERE h.session_id=s.id AND h.status IN ('ACCEPTED','RELEASED'))) LIMIT 1`,[topic.journey_id,topic.session_id,topic.source_intake_id]);
-  return accepted.rows.length>0?'LEGACY':'OPEN';
+  return 'OPEN';
 }
+export async function allowTeamReply({transaction:tx,deliveryId}:RuleAdmissionInput){
+   // Serialize with topic splits and the command's own commit. A previous
+   // topic's queued reply is never revived by a later takeover.
+   await lockP2016Realtime(tx);
+   const current=await tx.query(`WITH ${teamTopicsSql(await hasTeamTopics(tx))}
+     SELECT 1 FROM communication.delivery d
+     JOIN communication.outbox o ON o.id=d.outbox_id
+     JOIN communication.message m ON m.id=o.message_id
+     JOIN conversation.session s ON s.id=m.session_id
+     JOIN conversation.thread th ON th.id=s.thread_id
+     JOIN intake.service_intake i ON i.id=s.service_intake_id
+     ${teamJoins()}
+     WHERE d.id=$1::uuid AND m.visibility='EXTERNAL' AND m.sender_kind='AGENT' AND m.purpose='HUMAN_REPLY'
+       AND d.target_type='PERSON' AND d.target_id=s.participant_key AND d.provider=th.provider
+       AND d.channel_account_id=th.channel_account_id AND i.source_provider=th.provider
+       AND i.source_bot_id=th.channel_account_id AND i.reporter_wecom_userid=s.participant_key
+       AND i.retention_until_epoch_ms>platform.physical_epoch_ms() AND m.retention_until_epoch_ms>platform.physical_epoch_ms()
+       AND reception.actor_principal_id IS NOT NULL AND (boundary.created_at IS NULL OR m.created_at>boundary.created_at)`,[deliveryId]);
+   return current.rowCount===1;
+}
+
 /** Existing producers' primary/derived command identities, never text/time correlation. */
 export function createConversationRuleAdmission({existingAdmissionMounted=false,mvpRepliesEnabled=false}:{existingAdmissionMounted?:boolean;mvpRepliesEnabled?:boolean}={}):DeliveryAttemptAdmission{
   return async({transaction:tx,deliveryId})=>{

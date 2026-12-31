@@ -36,7 +36,7 @@ function decode(text:string,session:string,purpose:ConversationPurpose,target?:B
 }
 interface ComposerProps {teamTopic?:string|undefined;readOnlyTopic?:boolean;followUpTarget?:BoundTarget;entry:ConversationWorkspaceEntry;principal:Principal;purpose:ConversationPurpose;onBlockedChange:(value:boolean)=>void;onCommitted:(result:ConversationMessageResult)=>void;compact?:boolean;receptionVisible?:boolean}
 export function ConversationComposer(props:ComposerProps){
-  const target=props.followUpTarget,identity=target?JSON.stringify([props.entry.session.session_id,target.ticket_id,target.source_ref,target.revision]):null;
+  const target=props.followUpTarget,identity=target?JSON.stringify([props.entry.session.session_id,target.ticket_id,target.source_ref,target.revision,...(props.teamTopic?[props.teamTopic]:[])]):null;
   const [binding,setBinding]=useState<{identity:string;purpose:string}|null>(null),[failure,setFailure]=useState<string|null>(null);
   useEffect(()=>{
     if(identity===null)return;let cancelled=false;setFailure(null);

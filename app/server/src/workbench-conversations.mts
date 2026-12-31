@@ -16,7 +16,7 @@ type Summary=Pick<Awaited<ReturnType<Query['listConversations']>>['items'][numbe
 interface LabelRow {session_id:string;participant_label:string|null;topic:string|null;ticket_id:string|null;review_id:string|null;intake_id:string|null;chat_type:string;reply_binding:boolean}
 function invalid(status=400):never{throw new WorkbenchError(status===404?WORKBENCH_ERROR_CODES.notFound:WORKBENCH_ERROR_CODES.requestInvalid,status);}
 function keys(url:URL,allowed:readonly string[]){const names=[...url.searchParams.keys()];if(names.some(key=>!allowed.includes(key))||new Set(names).size!==names.length)invalid();}
-export function createWorkbenchConversations({pool,query,itemQuery,commands,enabled=false,inbox=null,supplementFollowUpEnabled=false,replyReceiptAuthorization=null}:{pool:PostgresTransaction;query:Query;itemQuery:ReturnType<typeof createWeb01WorkbenchQuery>;commands:ReturnType<typeof createConversationWorkbenchCommandFacade>;enabled?:boolean;inbox?:ReturnType<typeof createConversationInbox>|null;supplementFollowUpEnabled?:boolean;replyReceiptAuthorization?:((input:{authContext:unknown;messageId:string})=>Promise<void>)|null}){
+export function createWorkbenchConversations({pool,teamReception=false,query,itemQuery,commands,enabled=false,inbox=null,supplementFollowUpEnabled=false,replyReceiptAuthorization=null}:{pool:PostgresTransaction;teamReception?:boolean;query:Query;itemQuery:ReturnType<typeof createWeb01WorkbenchQuery>;commands:ReturnType<typeof createConversationWorkbenchCommandFacade>;enabled?:boolean;inbox?:ReturnType<typeof createConversationInbox>|null;supplementFollowUpEnabled?:boolean;replyReceiptAuthorization?:((input:{authContext:unknown;messageId:string})=>Promise<void>)|null}){
   async function enrich(authContext:WorkbenchAuthContext,items:readonly Summary[]):Promise<ConversationWorkspaceEntry[]>{
     if(!items.length)return [];
     const labels=await pool.query<LabelRow>(`SELECT s.id::text AS session_id,i.id::text AS intake_id,i.summary AS topic,th.chat_type,
@@ -58,6 +58,10 @@ export function createWorkbenchConversations({pool,query,itemQuery,commands,enab
     return result;
   }
   async function detail(authContext:WorkbenchAuthContext,sessionId:string){
+    if(teamReception){
+      if(!inbox?.enabled)throw new WorkbenchError(WORKBENCH_ERROR_CODES.disabled,503);
+      return inbox.detail(authContext,sessionId,new URL('https://workbench.invalid/?view=chat&team=true'));
+    }
     return readBeforeTransient(async()=>{
       const value=await query.getConversationDetail({authContext,sessionId});
       const [entry]=await enrich(authContext,[value]);if(!entry)invalid(404);return entry;
@@ -103,6 +107,9 @@ export function createWorkbenchConversations({pool,query,itemQuery,commands,enab
     });
   }
   return {async handler({request,response,url,authContext,json,readJson,validateWriteRequest}:Context){
+    // The authenticated extension runs before the generic conversation handler.
+    // Keep its independent read cursor. Never allow a second write path.
+    if(teamReception&&request.method==='POST'&&/^\/api\/conversations\/[^/]+\/(?!read-cursor$)/iu.test(url.pathname))invalid(404);
     const contact=/^\/api\/workbench\/conversations\/([a-f0-9-]{36})\/(contact-items|topic-starts)$/u.exec(url.pathname);
     if(contact){
       if(!enabled||!inbox?.enabled)throw new WorkbenchError(WORKBENCH_ERROR_CODES.disabled,503);
@@ -134,9 +141,10 @@ export function createWorkbenchConversations({pool,query,itemQuery,commands,enab
     if(request.method==='POST'&&session?.[2]){
       keys(url,[]);const action=session[2].toLowerCase(),body=await readJson(request);
       const teamTopic=body.team_topic;
+      if(teamReception&&(!['takeover','messages','internal-notes'].includes(action)||teamTopic===undefined))invalid(404);
       if(teamTopic!==undefined&&(!inbox?.enabled||!['takeover','messages','internal-notes'].includes(action)
         ||typeof teamTopic!=='string'||! /^(FIRST|TOPIC_[A-F0-9]{32})$/u.test(teamTopic)
-        ||body.follow_up_target!==undefined||body.reason_code!==undefined))invalid();
+        ||body.follow_up_target!==undefined&&(!teamReception||action!=='messages')||body.reason_code!==undefined))invalid();
       const common=['client_command_id','expected_row_version','reason_code'];
       if(action==='messages'){exactP2016(body,['client_command_id','expected_row_version','text','follow_up_target','team_topic'],['client_command_id','expected_row_version','text']);if(body.follow_up_target!==undefined&&!supplementFollowUpEnabled)invalid(404);}
       else if(action==='internal-notes')exactP2016(body,['client_command_id','expected_row_version','text','team_topic'],['client_command_id','expected_row_version','text']);
@@ -160,6 +168,8 @@ export function createWorkbenchConversations({pool,query,itemQuery,commands,enab
     if(delivery){if(url.searchParams.has('view')){if(url.searchParams.get('view')!=='chat')invalid();if(!inbox?.enabled)throw new WorkbenchError(WORKBENCH_ERROR_CODES.disabled,503);json(response,200,await inbox.chatDeliveries(authContext,uuidP2016(delivery[1]),url));return true;}keys(url,[]);json(response,200,await deliveries(authContext,delivery[1]??''));return true;}
     if(links){keys(url,[]);json(response,200,await itemLinks(authContext,links[1]?.toLowerCase()??'',uuidP2016(links[2])));return true;}
     if(session){const sessionId=uuidP2016(session[1]),part=session[2]?.toLowerCase();
+      if(teamReception&&part==='eligible-principals')invalid(404);
+      if(teamReception&&!part&&url.searchParams.get('view')==='chat'&&!url.searchParams.has('team'))url.searchParams.set('team','true');
       if(url.searchParams.has('view')){
         if(url.searchParams.get('view')!=='chat'||part!==undefined&&part!=='items')invalid();
         if(!inbox?.enabled)throw new WorkbenchError(WORKBENCH_ERROR_CODES.disabled,503);

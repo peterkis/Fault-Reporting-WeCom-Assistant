@@ -10,13 +10,7 @@ import {conversationDeliveryReceiptSchemaReady} from '../../app/server/src/p2-00
 import {migrateManualReporterFeedback} from '../../app/server/scripts/manual-reporter-feedback-migrate.mjs';
 import {lockP2016Realtime} from '../../app/server/src/p2-016-realtime-appender.mjs';
 import {transactionP2016} from '../../app/server/src/p2-016-domain-contracts.mjs';
-import {createYxxProfile} from '../../app/server/src/p2-g2-yixiaoxiu-profile.mjs';
-import {createManualMemberAccess} from '../../app/server/src/yxx-manual-member-access.mjs';
-import {createWeComWebOAuth} from '../../app/server/src/p2-g2-wecom-web-oauth.mjs';
-import type {YxxIdentityMapping} from '../../app/server/src/p2-g2-yixiaoxiu-delegated-identity.mjs';
-import type {TicketAppNotificationOptions} from '../../contracts/workbench_app_notification_contracts.js';
-import type {T11Fixture} from './t11-completion-fixture.mjs';
-import {entryKey,entryOrigin,httpBrowser,loginYxx,listenYxx} from './p2-g2-yixiaoxiu-fixture.mjs';
+import {entryKey} from './p2-g2-yixiaoxiu-fixture.mjs';
 import {withT43Fixture,object,rows,text,version,type HttpResponse,type T43Fixture} from './t43-full-service-fixture.mjs';
 import {chooseReporter} from './t43-manual-directory.mjs';
 import {get,start,complete,launch,close,type Browser} from './t43-service-actions.mjs';

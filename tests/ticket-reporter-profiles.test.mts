@@ -1,6 +1,4 @@
 import {fillTicketReporterSex,reporterProfileVersion} from '../app/server/src/ticket-reporter-sex.mjs';
-import {hashReporterProfile} from '../app/server/src/p2-015-reporter-profile.mjs';
-import {buildThirdPartyReportSnapshot} from '../app/server/src/p2-007-third-party-reporter-directory.mjs';
 import {createContactJourneyStore} from '../app/server/src/p2-015-contact-journey.mjs';
 import {transactionP2016} from '../app/server/src/p2-016-domain-contracts.mjs';
 import {formatEpochMsToShanghaiLocal} from '../app/server/src/platform/time-contract.mjs';

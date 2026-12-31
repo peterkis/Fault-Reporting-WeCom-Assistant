@@ -19,7 +19,7 @@ export async function withT24Fixture(run:(context:T11Fixture & {ticketId:string}
     const intake=await seedPersistedIntake({pool:f.pool,text:'合成Bot单聊报修',chatType:'single',requestType:'INCIDENT',status:'RECEIVED'});
     const created=await createPilotTicketCore({pool:f.pool}).createForIntake({intakeId:intake.intakeId,occurredAt:intake.receivedAt,traceId:'t24-fixture'});
     assert.ok(created.ticket);
-    const options={pool:f.pool,mvpNotificationsEnabled,groupNotificationTargets,publicOrigin:f.origin,listenPort:Number(new URL(f.origin).port),principalIds:[f.principals[0]?.id??'',f.outsider.id,f.principals[1]?.id??''],
+    const options={pool:f.pool,...(mvpNotificationsEnabled?{workbenchConversationsEnabled:true,workbenchConversationInboxEnabled:true,identityHmacKey:'synthetic-team-topic-key'}:{}),mvpNotificationsEnabled,groupNotificationTargets,publicOrigin:f.origin,listenPort:Number(new URL(f.origin).port),principalIds:[f.principals[0]?.id??'',f.outsider.id,f.principals[1]?.id??''],
       flags:{TICKET_LIFECYCLE_WORKBENCH_ENABLED:true as const,REPORTER_TIMELINE_ENABLED:true,WECOM_TEMPLATE_CARD_ENABLED:true},
       externalSendEnabled,ticketReturnToDispatchEnabled,ticketAssignmentEnabled,ticketUnassignEnabled,ticketConversationSelfHandlingEnabled,ticketReopenRoundsEnabled,ticketSelfHandlingEnabled:true,ticketStaffCompletionEnabled:true,
       ...(closureNotificationUndoWindowMs!==undefined?{closureNotificationUndoWindowMs}:{}),...(claimNotificationUndoWindowMs!==undefined?{claimNotificationUndoWindowMs}:{}),

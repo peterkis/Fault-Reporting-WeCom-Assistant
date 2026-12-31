@@ -21,7 +21,6 @@ import {
   COMMUNICATION_ERROR_CODES,
   applyCommunicationMigration,
   createCommunicationService,
-  createP1NotificationCompatibilityAdapter,
 } from '../app/server/src/p2-004-communication-core.mjs';
 import { createCommunicationDeliveryWorker, createCommunicationReconciliationPort } from '../app/server/src/p2-004-communication-delivery-worker.mjs';
 import { createMockCommunicationSender } from '../app/server/src/p2-004-communication-sender-port.mjs';
@@ -400,7 +399,7 @@ test('real Worker kill/restart reclaims LEASED but never blindly resends SENDING
   }});
 });
 
-test('P1 compatibility is read-only until it delegates to the existing P1 worker', { timeout: TEST_TIMEOUT }, async (t) => {
+test('the independent P1 worker handles only its own outbox and creates no Communication rows', { timeout: TEST_TIMEOUT }, async (t) => {
   await withP2004IsolatedDatabase({ databaseUrl, purpose: 'legacy', run: async ({ pool, databaseUrl: isolated }) => {
     await applyBaseMigrations(pool); await applyCommunicationMigration({ pool });
     await migrateCurrentBaseline({ databaseUrl: isolated });
@@ -423,18 +422,10 @@ test('P1 compatibility is read-only until it delegates to the existing P1 worker
     });
     const deliveryId = action.side_effects.delivery_ids[0];
     const legacyWorker = createNotificationDeliveryWorker({ pool, sender: async () => ({ ok: true, providerMessageId: 'legacy-mock-ack' }) });
-    const adapter = createP1NotificationCompatibilityAdapter({ pool, legacyWorker });
-    const before = await catalogSignature(pool, ['notification.outbox', 'notification.delivery', 'notification.delivery_attempt']);
-    const view = await adapter.getLegacyDeliveryView({ deliveryId });
-    const list = await adapter.listLegacyDeliveryViews({ limit: 10 });
-    assert.equal(view.source_kind, 'P1_NOTIFICATION');
-    assert.equal(list.some((entry) => entry.delivery_id === deliveryId), true);
-    assert.deepEqual(await catalogSignature(pool, ['notification.outbox', 'notification.delivery', 'notification.delivery_attempt']), before);
-    assert.equal(JSON.stringify(view).includes('synthetic-team-target'), false);
-    const delivered = await adapter.deliverLegacy({ deliveryId });
+    const delivered = await legacyWorker.deliver({ deliveryId });
     assert.equal(delivered.status, 'SENT');
     assert.deepEqual(await factCounts(pool), { messages: 0, outboxes: 0, deliveries: 0, attempts: 0 });
-    t.diagnostic(JSON.stringify({ p1_read_snapshot_unchanged: true, p1_delivery_delegated: true, communication_rows_created: 0 }));
+    t.diagnostic(JSON.stringify({ independent_p1_worker: true, communication_rows_created: 0 }));
   }});
 });
 

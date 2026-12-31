@@ -39,15 +39,11 @@ export interface CommunicationServiceOptions {
   reporterPrivateReplies?:boolean;nowEpochMs?: (() => unknown) | null; now?: () => Date;
 }
 type StorageError = { code?: unknown; message?: unknown; constraint?: unknown } | null | undefined;
-type LegacyRow = { id: string; outbox_id: string; status: string; channel: string; attempt_count: string | number; last_error_code: string | null; sent_at: unknown };
-type LegacyWorker = Pick<ReturnType<typeof createNotificationDeliveryWorker>, 'deliver'>;
-type LegacySender = NonNullable<Parameters<typeof createNotificationDeliveryWorker>[0]>['sender'];
 
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { arch005MigrationApplied } from './platform/legacy-migration-guard.mjs';
 
-import { createNotificationDeliveryWorker } from './p1-007-notification-outbox.mjs';
 import {
   assertEpochMsString,
   assertLocalDateTime,
@@ -580,7 +576,7 @@ export function createCommunicationService({
       if (MEDIA_TYPES.has(normalized.message_type) || normalized.attachment_ids.length > 0) return publicError(COMMUNICATION_ERROR_CODES.mediaNotAuthorized);
       return withTransaction(pool, async (transaction) => {
         if(actor?.teamTopic){
-          if(!reporterPrivateReplies||normalized.follow_up_target)return publicError(COMMUNICATION_ERROR_CODES.senderUnauthorized);
+          if(!reporterPrivateReplies)return publicError(COMMUNICATION_ERROR_CODES.senderUnauthorized);
           await lockP2016Realtime(transaction);
         }
         if(normalized.follow_up_target){
@@ -653,46 +649,6 @@ export function createCommunicationService({
   }
 
   return Object.freeze({ commitExternalMessage, commitInternalNote, commitSystemNotification });
-}
-
-function safeLegacyDelivery(row: LegacyRow) {
-  return Object.freeze({
-    source_kind: 'P1_NOTIFICATION',
-    delivery_id: row.id,
-    outbox_id: row.outbox_id,
-    status: row.status,
-    channel: row.channel,
-    attempt_count: Number(row.attempt_count),
-    last_error_code: row.last_error_code,
-    sent_at: row.sent_at === null ? null : iso(row.sent_at),
-  });
-}
-
-export function createP1NotificationCompatibilityAdapter({ pool, legacyWorker, sender }: { pool?: PostgresPool; legacyWorker?: LegacyWorker; sender?: LegacySender } = {}) {
-  const delegatedWorker = legacyWorker ?? (sender ? createNotificationDeliveryWorker({ pool, sender } as NonNullable<Parameters<typeof createNotificationDeliveryWorker>[0]>) : null);
-  if (!pool || typeof pool.query !== 'function' || !delegatedWorker || typeof delegatedWorker.deliver !== 'function') throw new TypeError('P1 compatibility requires a pool and existing notification delivery worker.');
-  return Object.freeze({
-    async getLegacyDeliveryView({ deliveryId }: { deliveryId: string }) {
-      const id = requiredUuid(deliveryId);
-      const result = await (pool as PostgresPool).query<LegacyRow>(
-        `SELECT id::text, outbox_id::text, status, channel, attempt_count, last_error_code, sent_at
-           FROM notification.delivery WHERE id = $1::uuid`, [id],
-      );
-      return result.rowCount === 1 ? safeLegacyDelivery(result.rows[0] as LegacyRow) : null;
-    },
-    async listLegacyDeliveryViews({ afterCreatedAt = '1970-01-01 08:00:00', limit = 50 }: { afterCreatedAt?: string; limit?: number } = {}) {
-      if (!Number.isInteger(limit) || limit < 1 || limit > 200) fail();
-      const result = await (pool as PostgresPool).query<LegacyRow>(
-        `SELECT id::text, outbox_id::text, status, channel, attempt_count, last_error_code, sent_at
-           FROM notification.delivery WHERE created_at > $1::timestamp without time zone
-          ORDER BY created_at, id LIMIT $2::integer`, [instant(afterCreatedAt), limit],
-      );
-      return Object.freeze(result.rows.map(safeLegacyDelivery));
-    },
-    async deliverLegacy({ deliveryId }: { deliveryId: string }) {
-      return (delegatedWorker as LegacyWorker).deliver({ deliveryId: requiredUuid(deliveryId) });
-    },
-  });
 }
 
 export async function applyCommunicationMigration({ pool }: { pool: PostgresTransaction }) {

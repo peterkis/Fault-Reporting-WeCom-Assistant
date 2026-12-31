@@ -197,7 +197,7 @@ export function createRuleFirstOrchestrator({ pool, identityHmacKey, directoryPo
       reporter_identity_hash: reporterHash, opened_at: intake.created_at,
     } });
     const policy=await conversationRulePolicy(transaction,{journey_id:journey.id,session_id:intake.session_id,source_intake_id:intake.id,source_message_id:window.rows.at(-1)?.message_id});
-    const rulesPaused=policy==='TEAM'||(mvpGroupReplies&&policy==='LEGACY');
+    const rulesPaused=policy==='TEAM';
     let continuation = null;
     if (mode === 'GROUP_MENTION_TO_DIRECT_GUIDED'&&!rulesPaused) {
       continuation = await continuationService.issue({ transaction, input: {
@@ -295,9 +295,9 @@ export function createRuleFirstOrchestrator({ pool, identityHmacKey, directoryPo
       await onFirstJourney(transaction);
     }
     const actionResults = await safeActionExecutor.execute({ transaction, decision,...(lockedParents?{lockedParents}:{}),
-      context: {...orchestrationContext({ intake, journey, window, traceId }),...(mvpGroupReplies?{suppress_group_fixed:true,rule_actions_paused:policy==='LEGACY'}:{}),
+      context: {...orchestrationContext({ intake, journey, window, traceId }),...(mvpGroupReplies?{suppress_group_fixed:true}:{}),
         ...(policy==='TEAM'?{pause_chat_replies:true}:{})} });
-    if(afterDecision&&policy!=='TEAM')await afterDecision({transaction,intakeId:intake.id,decisionId:decision.id,rulesPaused});
+    if(afterDecision&&!rulesPaused)await afterDecision({transaction,intakeId:intake.id,decisionId:decision.id,rulesPaused});
     return freezePublic({ ok: true, flags, journey, leg, continuation, decision, action_results: actionResults,
       model_provider_calls: 0, sender_calls: 0, incident_writes: 0 });
   }

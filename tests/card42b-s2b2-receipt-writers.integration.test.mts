@@ -5,7 +5,6 @@ import { createServer } from 'node:net';
 import { after, before, test } from 'node:test';
 import type { AddressInfo } from 'node:net';
 import type { PostgresPool, PostgresPoolClient, PostgresTransaction } from '../app/server/src/platform/postgres-pool.mjs';
-import { createPostgresPool } from '../app/server/src/platform/postgres-pool.mjs';
 import {
   isCommandStorageFailure,
   createP2016CommandLedger,
@@ -50,8 +49,6 @@ import {
   buildConversationThreadIdentity,
 } from '../app/server/src/p2-001-conversation-contracts.mjs';
 import { formatEpochMsToShanghaiLocal } from '../app/server/src/platform/time-contract.mjs';
-import { selfHandlingSchemaReady } from '../app/server/src/workbench-ticket-self-handling.mjs';
-import { ownerTransferSchemaReady } from '../app/server/src/p2-012-owner-transfer-schema.mjs';
 import { migrateP2012 } from '../app/server/scripts/p2-012-migrate.mjs';
 import { migrateIncidentInternalNotes } from '../app/server/scripts/incident-internal-notes-migrate.mjs';
 import { migrateIncidentPublicProgress } from '../app/server/scripts/incident-public-progress-migrate.mjs';

@@ -61,7 +61,7 @@ ADR-0048的工单资料能力显式开启后，可增加`retained_profile:{name,
 | `POST /api/tickets/{ticketId}/confirm` | 确认恢复 |
 | `POST /api/tickets/{ticketId}/reopen` | 重新打开 |
 | `POST /api/tickets/{ticketId}/dismiss` | 关闭（ADR-0058，原 `/cancel`；见[关闭 / 恢复](closure.md)） |
-| `POST /api/tickets/{ticketId}/notes` | 既有兼容 facade action=`add-note`；保留可选 note／external_visible，默认内部；自由备注不进入外部通知／Reporter 时间线 |
+| `POST /api/tickets/{ticketId}/notes` | 仅独立旧验证宿主。正式服务返回 404，改用 internal-notes。独立宿主 action=`add-note`；保留可选 note／external_visible，默认内部；自由备注不进入外部通知／Reporter 时间线 |
 | `POST /api/tickets/{ticketId}/internal-notes` | 默认关闭的专用内部备注；必需非空白 note 和 external_visible=false，详见下文 |
 | `POST /api/tickets/{ticketId}/transfer` | facade action=`transfer-assignment`；必需 `target_principal_id:UUID`，可选 `resolver_team_id` |
 
