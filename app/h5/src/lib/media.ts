@@ -11,7 +11,7 @@ export function validateMedia(candidate:MediaCandidate,existing:MediaCandidate[]
   if(existing.filter(item=>item.kind===candidate.kind).length>=count)return 'mediaLimit';
   if(candidate.byteSize!==null&&(!Number.isSafeInteger(candidate.byteSize)||candidate.byteSize<=0||candidate.byteSize>maximum))return 'mediaLimit';
   if(existing.reduce((total,item)=>total+(item.byteSize??0),candidate.byteSize??0)>limits.total_bytes)return 'mediaLimit';
-  if(candidate.kind!=='IMAGE'&&(candidate.durationMs===null||!Number.isFinite(candidate.durationMs)||candidate.durationMs<=0||candidate.durationMs>(candidate.kind==='VIDEO'?limits.video_duration_seconds:limits.voice_duration_seconds)*1000))return 'mediaLimit';
+  if(candidate.kind!=='IMAGE'&&(candidate.durationMs===null||!Number.isFinite(candidate.durationMs)||candidate.durationMs<=0||candidate.durationMs>(candidate.kind==='VIDEO'?15:limits.voice_duration_seconds)*1000))return 'mediaLimit';
   return null;
 }
 export function hasFaultMaterial(description:string,refs:readonly string[]):boolean{return description.trim().length>0||refs.length>0;}

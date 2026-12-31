@@ -180,7 +180,7 @@ test('Card 34A page notices stay outside the media preview modal at four widths'
  // One synthetic image on the ticket's own web intake, through the real media reservation, upload and claim path.
  const row=(await f.pool.query<{scope_hash:string;corp:string;app:string;submission_id:string;request_ref:string;retention:string}>(`SELECT b.canonical_reporter_binding AS scope_hash,b.source_corp_scope AS corp,b.source_app_scope AS app,i.primary_web_submission_id::text AS submission_id,b.request_ref,b.retention_until_epoch_ms::text AS retention FROM intake.web_request_binding b JOIN intake.service_intake i ON i.id=b.intake_id WHERE b.intake_id=$1::uuid`,[first.intake.intakeId])).rows[0];assert.ok(row);
  const scope:YxxMemberScope={scopeHash:row.scope_hash as YxxMemberScope['scopeHash'],sourceCorpScope:row.corp,sourceAppScope:row.app,proofRef:'synthetic-card34a-media'};
- const store=createYxxH5MediaPrivateStore({root:f.privateRoot,key:f.key}),media=createYxxH5Media({pool:f.pool,store,enabled:true,compressionEnabled:false});
+ const store=createYxxH5MediaPrivateStore({root:f.privateRoot,key:f.key}),media=createYxxH5Media({pool:f.pool,store,enabled:true});
  try{const allow=async()=>{},reserved=await media.reserve({scope,input:{schema_version:1,client_command_id:randomUUID(),kind:'IMAGE',mime_type:'image/png',byte_size:PNG.length,duration_ms:null},verifyCurrentWrite:allow});
   await media.upload({scope,ref:reserved.media_ref,body:Readable.from([PNG]),verifyCurrentWrite:allow});
   await transactionP2016(f.pool,transaction=>media.claimInTransaction({transaction,scope,refs:[reserved.media_ref],intakeId:first.intake.intakeId,submissionId:row.submission_id,requestRef:row.request_ref,retentionUntilEpochMs:row.retention}));}

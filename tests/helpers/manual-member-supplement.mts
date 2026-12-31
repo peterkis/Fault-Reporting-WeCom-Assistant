@@ -1,3 +1,4 @@
+import {preparePhoto} from '../../app/server/src/yxx-h5-visual-image.mjs';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {request as send} from 'node:http';
@@ -110,7 +111,8 @@ export async function testManualSupplement(){
     assert.equal((await binary(f,admin,item+'/web-report/media/'+media+'?variant=ORIGINAL')).status,404);
     const link=item+'/manual-supplements/media/'+media+'?variant=ORIGINAL';
     const download=await binary(f,admin,link);
-    assert.equal(download.status,200,download.bytes.toString());assert.deepEqual(download.bytes,png);
+    assert.equal(download.status,200,download.bytes.toString());assert.notDeepEqual(download.bytes,png);
+    assert.deepEqual(download.bytes,(await preparePhoto(png,'image/png',new AbortController().signal)).bytes);
     assert.ok([401,403,404].includes((await binary(f,other,link)).status));
     const target=object(material.read_material);
     assert.equal(target.revision,'2');

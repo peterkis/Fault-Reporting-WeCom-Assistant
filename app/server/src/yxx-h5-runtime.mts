@@ -9,7 +9,7 @@ import {isAbsolute} from 'node:path';
 import {createYxxH5Lifecycle} from './yxx-h5-v2-lifecycle.mjs';
 import {createYxxH5Profile} from './yxx-h5-v2-profile.mjs';
 import {createYxxH5ProfileEnricher} from './yxx-h5-v2-profile-enricher.mjs';
-import {createYxxH5Media,mediaConversionDiagnosticsReady,mediaPreviewSchemaReady} from './yxx-h5-media.mjs';
+import {createYxxH5Media} from './yxx-h5-media.mjs';
 import {lstat} from 'node:fs/promises';
 import {visualBridge} from './yxx-h5-visual-bridge.mjs';
 import {createYxxH5MediaPrivateStore} from './yxx-h5-media-store.mjs';
@@ -32,8 +32,6 @@ export interface YxxH5RuntimeOptions {
   manualSupplementEnabled?:boolean;
   manualFeedbackEnabled?:boolean;
   performanceEnabled?:boolean;
-  compressionEnabled?:boolean;
-  compactMediaEnabled?:boolean;
   previousStaticRoot?:string;
 }
 interface RuntimeBase {
@@ -60,10 +58,8 @@ export function validateYxxH5RuntimeOptions(options:YxxH5RuntimeOptions|null|und
     ||options.manualFeedbackEnabled!==undefined&&(typeof options.manualFeedbackEnabled!=='boolean'||options.manualFeedbackEnabled&&options.enabled!==true)
     ||options.workbenchProgressEnabled!==undefined&&typeof options.workbenchProgressEnabled!=='boolean'
     ||options.performanceEnabled!==undefined&&typeof options.performanceEnabled!=='boolean'
-    ||options.compactMediaEnabled!==undefined&&(typeof options.compactMediaEnabled!=='boolean'||options.compactMediaEnabled&&options.enabled!==true)
-    ||options.compressionEnabled!==undefined&&typeof options.compressionEnabled!=='boolean'
     ||options.previousStaticRoot!==undefined&&!absolutePath(options.previousStaticRoot))failYxx('CONFIG_INVALID');
-  if(options.enabled!==true){if(options.manualSupplementEnabled===true||options.workbenchProgressEnabled===true||options.performanceEnabled===true||options.compressionEnabled===true||options.previousStaticRoot!==undefined)failYxx('CONFIG_INVALID');return false;}
+  if(options.enabled!==true){if(options.manualSupplementEnabled===true||options.workbenchProgressEnabled===true||options.performanceEnabled===true||options.previousStaticRoot!==undefined)failYxx('CONFIG_INVALID');return false;}
   if(!absolutePath(options.privateRoot)||!(options.key instanceof Uint8Array)||options.key.byteLength!==32
     ||options.accessTokenProvider!==undefined&&typeof options.accessTokenProvider!=='function'
     ||options.fetchImpl!==undefined&&typeof options.fetchImpl!=='function'
@@ -75,11 +71,10 @@ export function validateYxxH5RuntimeOptions(options:YxxH5RuntimeOptions|null|und
 /** Reuses the supplied pool and the role's existing runOnce; creates no timer or directory. */
 export function createYxxH5Runtime({pool,scopeSecret,publicOrigin,corpId,agentId,options=null,role='APP',sourceScope='FORMAL',directoryPort=null,phoneScope,reporterFields,verifyCurrentMember=null,onUrge=null,onPublicProgress=null}:RuntimeInput) {
   const enabled=validateYxxH5RuntimeOptions(options,role);
-  const performanceEnabled=enabled&&options?.performanceEnabled===true,compressionEnabled=enabled&&options?.compressionEnabled===true;
+  const performanceEnabled=enabled&&options?.performanceEnabled===true;
   if(enabled&&role==='APP'&&(typeof publicOrigin!=='string'||typeof corpId!=='string'||!corpId||typeof agentId!=='string'||!agentId))failYxx('CONFIG_INVALID');
-  const compactMediaEnabled=enabled&&options?.compactMediaEnabled===true;
   const lifecycle=enabled?createYxxH5Lifecycle({pool,scopeSecret,enabled:true,onUrge,onPublicProgress}):null;
-  const profile=enabled?createYxxH5Profile({pool,scopeSecret,enabled:true,sourceScope,compactMediaEnabled}):null;
+  const profile=enabled?createYxxH5Profile({pool,scopeSecret,enabled:true,sourceScope}):null;
   const profileEnricher=enabled&&role==='WORKER'&&directoryPort?createYxxH5ProfileEnricher({pool,phoneScope,reporterFields,scopeSecret,directoryPort,verifyCurrentMember,enabled:true}):null;
   const selected=enabled?options:null;
   const store=selected?createYxxH5MediaPrivateStore({root:selected.privateRoot as string,key:selected.key as Uint8Array}):null;
@@ -90,9 +85,9 @@ export function createYxxH5Runtime({pool,scopeSecret,publicOrigin,corpId,agentId
   const transcoder=selected&&role==='WORKER'?createYxxH5MediaFFmpegTranscoder({
     ffmpegPath:selected.ffmpegPath as string,ffprobePath:selected.ffprobePath as string,temporaryRoot:selected.privateRoot as string,
   }):null;
-  const bridge=selected&&compactMediaEnabled?visualBridge(selected.key as Uint8Array,selected.privateRoot as string,transcoder?.compactVideo):null;
-  const media=store?createYxxH5Media({pool,store,wecom,transcoder,enabled:true,performanceEnabled,compressionEnabled,
-    compactMediaEnabled,compactVideo:role==='APP'?bridge?.processInput??null:null}):null;
+  const bridge=selected?visualBridge(selected.key as Uint8Array,selected.privateRoot as string,transcoder?.compactVideo):null;
+  const media=store?createYxxH5Media({pool,store,wecom,transcoder,enabled:true,performanceEnabled,
+    compactVideo:role==='APP'?bridge?.processInput??null:null}):null;
   const sdk=Object.freeze({enabled:wecom!==null,corp_id:wecom?corpId as string:null,agent_id:wecom?agentId as string:null});
   let stopped=false;
   let running:Promise<void>|null=null;
@@ -127,12 +122,8 @@ export function createYxxH5Runtime({pool,scopeSecret,publicOrigin,corpId,agentId
       try{
         if(options?.manualSupplementEnabled)await requireManualSupplements(pool);
         if(role==='APP'&&options?.manualFeedbackEnabled&&await manualFeedbackSchema(pool)!=='NOOP_ALREADY_APPLIED')return false;
-        if(compactMediaEnabled&&!await mediaPreviewSchemaReady(pool))return false;
-        if(compactMediaEnabled&&!await h5ImageCompressionAvailable())return false;
-        if(compactMediaEnabled&&role==='WORKER'&&(!selected||!await mediaVideoToolsReady(selected)))return false;
-        if(compressionEnabled&&!await mediaConversionDiagnosticsReady(pool))return false;
-        if(compressionEnabled&&role==='WORKER'&&!await h5ImageCompressionAvailable())return false;
-        const migrations=[...(role==='APP'?['036_p2_007_third_party_staff_directory']:[]),'064_yixiaoxiu_h5_member_service','065_yixiaoxiu_h5_web_media',...(performanceEnabled?['043_ticket_reopen_rounds']:[]),...(performanceEnabled||compactMediaEnabled?['066_yixiaoxiu_h5_media_previews']:[]),...(compactMediaEnabled?['070_workbench_media_video_thumbnails']:[]),...(compressionEnabled?['069_h5_media_conversion_diagnostics']:[])];
+        if(!await h5ImageCompressionAvailable())return false;
+        const migrations=[...(role==='APP'?['036_p2_007_third_party_staff_directory']:[]),'064_yixiaoxiu_h5_member_service','065_yixiaoxiu_h5_web_media',...(performanceEnabled?['043_ticket_reopen_rounds']:[]),'066_yixiaoxiu_h5_media_previews','069_h5_media_conversion_diagnostics','070_workbench_media_video_thumbnails'];
         if((await pool.query('SELECT migration_id FROM platform.schema_migration WHERE migration_id=ANY($1::text[])',[migrations])).rowCount!==migrations.length)return false;
         if(role==='WORKER'&&bridge)await bridge.start();
         return true;

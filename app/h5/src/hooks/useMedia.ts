@@ -110,7 +110,7 @@ export function createMediaController(getBootstrap:()=>Bootstrap,transcript:(eve
    try{
     const duration=await measure(file,kind,signal);
     if(!current())return;
-    if(duration!==null&&duration>limits.video_duration_seconds*1000){reject('voice:videoTooLong');return;}
+    if(duration!==null&&duration>15_000){reject('voice:videoTooLong');return;}
     const {prepareFile}=await import('../lib/prepare-media');
     if(!current())return;
     const prepared=await prepareFile(file,video,signal);
@@ -118,7 +118,7 @@ export function createMediaController(getBootstrap:()=>Bootstrap,transcript:(eve
     if(prepared.size>(video?limits.video_bytes:limits.image_bytes)){reject(video?'voice:videoCannotShrink':'voice:photoTooBig');return;}
     const measured=video&&prepared!==file?await measure(prepared,kind,signal):duration;
     if(!current())return;
-    if(video&&duration!==null&&measured!==null&&(measured>limits.video_duration_seconds*1000||measured+100<duration)){reject('voice:videoCannotShrink');return;}
+    if(video&&duration!==null&&measured!==null&&(measured>15_000||measured+100<duration)){reject('voice:videoCannotShrink');return;}
     const candidate={kind,byteSize:prepared.size,mimeType:prepared.type,durationMs:measured};
     const invalid=validateMedia(candidate,items.filter(i=>i.id!==id),limits);
     if(invalid){reject(invalid);return;}
@@ -132,7 +132,7 @@ export function createMediaController(getBootstrap:()=>Bootstrap,transcript:(eve
  };
  const add=async(file:File,kind:MediaKind)=>{
   if(!alive)return;
-  if(kind!=='VOICE'&&getBootstrap().h5.limits.video_duration_seconds===15)return prepareVisual(file,kind);
+  if(kind!=='VOICE')return prepareVisual(file,kind);
 
   admitting+=1;emit();
   try{
@@ -157,7 +157,7 @@ export function createMediaController(getBootstrap:()=>Bootstrap,transcript:(eve
   if(!native()){fallback();return;}
   admitting+=1;emit();
   try{
-   const ww=await getSdk(),result=await ww.chooseImage({count:Math.max(1,getBootstrap().h5.limits.image_count-items.filter(item=>item.kind==='IMAGE').length),sizeType:[getBootstrap().h5.limits.video_duration_seconds===15?ww.SizeType.compressed:ww.SizeType.original],sourceType:[ww.SourceType.camera,ww.SourceType.album],isSaveToAlbum:false});
+   const ww=await getSdk(),result=await ww.chooseImage({count:Math.max(1,getBootstrap().h5.limits.image_count-items.filter(item=>item.kind==='IMAGE').length),sizeType:[ww.SizeType.compressed],sourceType:[ww.SourceType.camera,ww.SourceType.album],isSaveToAlbum:false});
    for(const localId of result.localIds){
     if(!alive)return;
     const candidate:MediaCandidate={kind:'IMAGE',byteSize:null,mimeType:'image/jpeg',durationMs:null},invalid=validateMedia(candidate,items,getBootstrap().h5.limits);

@@ -29,6 +29,8 @@ function frontLoad(input:Buffer):readonly Buffer[]{
  if(movie.at<media.at)return [input];
  if(top.some(b=>b.type==='moof')||input.readUInt32BE(movie.at)===0)invalid();
  const delta=movie.end-movie.at;
+ if(delta>1024*1024)invalid();
+ const header=Buffer.from(input.subarray(movie.at,movie.end));
  function patch(parent:Box,level:number){
   for(const box of boxes(parent.data,parent.end)){
    if(level<4){if(box.type===['trak','mdia','minf','stbl'][level])patch(box,level+1);continue;}
@@ -41,13 +43,13 @@ function frontLoad(input:Buffer):readonly Buffer[]{
     const old=step===4?input.readUInt32BE(p):Number(input.readBigUInt64BE(p));
     if(old<media.data||old>=input.length||old>=movie.at&&old<movie.end)invalid();
     if(old<movie.at){
-     if(step===4)input.writeUInt32BE(old+delta,p);else input.writeBigUInt64BE(BigInt(old+delta),p);
+     if(step===4)header.writeUInt32BE(old+delta,p-movie.at);else header.writeBigUInt64BE(BigInt(old+delta),p-movie.at);
     }
    }
   }
  }
  patch(movie,0);
- return [input.subarray(0,media.at),input.subarray(movie.at,movie.end),input.subarray(media.at,movie.at),input.subarray(movie.end)];
+ return [input.subarray(0,media.at),header,input.subarray(media.at,movie.at),input.subarray(movie.end)];
 }
 
 function pipe(program:string,args:string[],parts:readonly Buffer[],maximum:number,signal:AbortSignal):Promise<Buffer>{
@@ -80,7 +82,7 @@ type Track={index:number;codec_type:string;codec_name:string;duration?:string;av
  width?:number;height?:number;pix_fmt?:string;color_transfer?:string;side_data_list?:{rotation?:number}[]};
 type Packet={stream_index:number;pts_time:string;duration_time?:string};
 type Info={format?:{duration?:string};streams?:Track[];packets?:Packet[]};
-async function probe(program:string,parts:readonly Buffer[],format:string,signal:AbortSignal){
+async function probe(program:string,parts:readonly Buffer[],format:string,signal:AbortSignal,poster=false){
  const bytes=await pipe(program,['-v','error','-protocol_whitelist','pipe','-threads','1','-f',format,'-show_entries',
  'format=duration:stream=index,codec_type,codec_name,width,height,pix_fmt,color_transfer,duration,avg_frame_rate:stream_side_data=rotation:packet=stream_index,pts_time,duration_time',
  '-of','json=compact=1','pipe:0'],parts,1024*1024,signal);
@@ -116,13 +118,14 @@ async function probe(program:string,parts:readonly Buffer[],format:string,signal
   if(stream===video){frameCount=samples.length;videoSpan=span;}
  }
  if(!Number.isFinite(duration)||duration<=0||!videoSpan||!Number.isFinite(fps)||fps<=0||fps>240)invalid();
- if(duration*1000>limits.videoDuration+0.001)mediaFail('YXX_MEDIA_DURATION_EXCEEDED',422);
+ if(duration*1000>(poster?limits.duration:limits.videoDuration)+0.001)mediaFail('YXX_MEDIA_DURATION_EXCEEDED',422);
  return {video,audio,w,h,fps,duration,videoSpan,frameCount,fast:fast||fps>limits.videoFps+0.001};
 }
 
 export async function compactVideoMemory(ffmpeg:string,ffprobe:string,input:Buffer,mime:string,signal:AbortSignal){
  inspectMedia(input,'VIDEO',mime);
  const webm=mime==='video/webm',format=webm?'matroska':'mov',parts=webm?[input]:frontLoad(input);
+ try{
  const source=await probe(ffprobe,parts,format,signal);
  const {w,h,video,audio,fast,duration}=source;
  const maximum=Math.min(limits.VIDEO,limits.visualIngress-input.length-limits.chunk);
@@ -152,4 +155,27 @@ export async function compactVideoMemory(ffmpeg:string,ffprobe:string,input:Buff
     result.videoSpan+0.05<source.videoSpan||result.duration+0.05<duration||!fast&&result.frameCount!==source.frameCount)unavailable();
   return {bytes:output,mime_type:'video/mp4',duration_ms:Math.round(result.duration*1000)};
  }catch(error){output.fill(0);throw error;}
+ }finally{if(parts.length>1)parts[1]?.fill(0);}
+}
+
+// Use the same bounded stdin/stdout path for posters. The frame source is
+// the saved master. No temporary cleartext file (including for legacy media).
+export async function videoPosterMemory(ffmpeg:string,ffprobe:string,input:Buffer,mime:string,signal:AbortSignal){
+ inspectMedia(input,'VIDEO',mime);
+ const webm=mime==='video/webm',format=webm?'matroska':'mov',parts=webm?[input]:frontLoad(input);
+ try{
+  const track=await probe(ffprobe,parts,format,signal,true);
+  for(const quality of [8,16,24,31]){
+   const result=await pipe(ffmpeg,['-nostdin','-v','error','-threads','1','-filter_threads','1','-protocol_whitelist','pipe','-f',format,'-i','pipe:0',
+     '-ss',String(Math.min(1,track.videoSpan/2)),'-map','0:v:0','-map_metadata','-1','-map_chapters','-1',
+     '-vf',"scale=w='min(960,iw)':h='min(960,ih)':force_original_aspect_ratio=decrease",'-frames:v','1','-an','-c:v','mjpeg',
+     '-pix_fmt','yuvj444p','-q:v',String(quality),'-threads','1','-f','image2pipe','pipe:1'],parts,3*1024*1024,signal);
+   if(result.length<=limits.thumbnail){
+    try{inspectMedia(result,'IMAGE','image/jpeg');return {bytes:result,mime_type:'image/jpeg' as const};}
+    catch(error){result.fill(0);throw error;}
+   }
+   result.fill(0);
+  }
+  return unavailable();
+ }finally{if(parts.length>1)parts[1]?.fill(0);}
 }

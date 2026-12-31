@@ -96,11 +96,11 @@ test('HEAD and ranges share one snapshot; completed authorization survives mid-s
 test('no global employee route exists and forward preview migration is checked/idempotent',{skip,timeout:180000},()=>withDetailRestructureFixture(async f=>{
  const response=await fetch(f.origin+'/api/workbench/media/web/'+randomUUID(),{headers:{cookie:f.cookies[0]??''}});assert.equal(response.status,404);
  const options={databaseUrl:f.databaseUrl,expectedDatabase:new URL(f.databaseUrl).pathname.slice(1),target:'previews' as const};
- assert.equal((await migrateWorkbenchDisplayMedia({...options,mode:'check'})).status,'PENDING');assert.equal((await migrateWorkbenchDisplayMedia({...options,mode:'apply'})).status,'APPLIED');assert.equal((await migrateWorkbenchDisplayMedia({...options,mode:'check'})).status,'NOOP_ALREADY_APPLIED');
+ assert.equal((await migrateWorkbenchDisplayMedia({...options,mode:'check'})).status,'NOOP_ALREADY_APPLIED');assert.equal((await migrateWorkbenchDisplayMedia({...options,mode:'apply'})).status,'NOOP_ALREADY_APPLIED');assert.equal((await migrateWorkbenchDisplayMedia({...options,mode:'check'})).status,'NOOP_ALREADY_APPLIED');
  await assert.rejects(migrateWorkbenchDisplayMedia({...options,expectedDatabase:'not_this_synthetic_database'}),/DISPLAY_MEDIA_DATABASE_MISMATCH/u);
 }));
 
-test('existing worker makes the video poster first, preserves originals and leaves member thumbnail policy unchanged',{skip,timeout:180000},()=>withDetailRestructureFixture(async f=>{
+test('existing worker generates only a poster and never rewrites historical video streams or member permissions',{skip,timeout:180000},()=>withDetailRestructureFixture(async f=>{
  await migrateWorkbenchDisplayMedia({databaseUrl:f.databaseUrl,expectedDatabase:new URL(f.databaseUrl).pathname.slice(1),target:'previews',mode:'apply'});
  const bytes=Buffer.alloc(128,0);bytes.writeUInt32BE(24);bytes.write('ftyp',4);bytes.write('isom',8);
  const jpeg=await sharp({create:{width:120,height:80,channels:3,background:'blue'}}).jpeg().toBuffer(),calls:string[]=[];
@@ -111,9 +111,9 @@ test('existing worker makes the video poster first, preserves originals and leav
   const metadata=await seeded.media.listForIntake({intakeId:seeded.intakeId,verifyCurrentRead:async()=>{}});assert.equal(metadata[0]?.thumbnail?.status,'READY');assert.equal(metadata[0]?.playback_status,'PENDING');
   const response=await fetch(f.origin+route(seeded.ticketId)(ref,'THUMBNAIL'),{headers:{cookie:f.cookies[0]??''}});assert.equal(response.status,200);assert.deepEqual(Buffer.from(await response.arrayBuffer()),jpeg);
   await assert.rejects(seeded.media.read({scope:seeded.scope,ref,requestRef:seeded.requestRef,variant:'THUMBNAIL',verifyCurrentRead:async()=>{}}),{code:'YXX_MEDIA_THUMBNAIL_UNAVAILABLE'});
-  assert.deepEqual(await seeded.media.processNextTranscode(),{processed:true});assert.deepEqual(calls,['poster','playback']);assert.deepEqual(await readFile(join(f.privateRoot,ref+'.original.asset')),original);
+  assert.deepEqual(await seeded.media.processNextTranscode(),{processed:false});assert.deepEqual(calls,['poster']);assert.deepEqual(await readFile(join(f.privateRoot,ref+'.original.asset')),original);
   await f.pool.query("UPDATE intake.web_media_upload SET thumbnail_status='PENDING',thumbnail_mime_type=NULL,thumbnail_byte_size=NULL,thumbnail_sha256=NULL WHERE media_ref=$1::uuid",[ref]);
   const restarted=createYxxH5Media({pool:f.pool,store:createYxxH5MediaPrivateStore({root:f.privateRoot,key:f.key}),enabled:true,transcoder});
-  try{assert.deepEqual(await restarted.processNextTranscode(),{processed:true});assert.deepEqual(calls,['poster','playback','poster']);}finally{await restarted.close();}
+  try{assert.deepEqual(await restarted.processNextTranscode(),{processed:true});assert.deepEqual(calls,['poster','poster']);}finally{await restarted.close();}
  }finally{await seeded.media.close();}
 }));

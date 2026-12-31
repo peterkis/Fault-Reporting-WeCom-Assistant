@@ -50,7 +50,7 @@ timeline为`{status:"READY",data:{items,next_cursor}}`或`{status:"UNAVAILABLE",
 
 HEAD返回获权对象完整MIME／大小及Accept-Ranges=bytes，无正文。GET单区间返回206、精确Content-Length／Content-Range；suffix与open-ended受同一上限。不可满足区间416及`Content-Range: bytes */{size}`，只在当前READ通过后返回。多区间忽略Range返回完整200；不实现multipart，携带If-Range而无支持的验证器时返回200。原无Range读取保持200。
 
-每次范围请求与等待后复核原本人绑定／留存，每64KiB输出块前复核当前READ；GCM标签及完整内容SHA验证成功前不输出明文。THUMBNAIL最长边960px、最多160KiB，与原件一样私有加密及到期清理，失败不删除原件。视频播放副本最长边720px、24fps、最多8MiB，原件大小限制不变。
+每次范围请求与等待后复核原本人绑定／留存，每64KiB输出块前复核当前READ；GCM标签及完整内容SHA验证成功前不输出明文。THUMBNAIL最长边960px、最多160KiB，与原件一样私有加密及到期清理，失败不删除原件。视频写入按 [ADR-0076](../../../adr/0076_h5_visual_ingress.md) 独立于页面性能选项，成品最高 1080p 级别、30 fps、15 秒、20 MiB。
 
 每个既有App／Worker实例内，磁盘／加解密单并发，HTTP读取租约最多2个，明文与在途输出预留合计最多32MiB，等待合计8项，60秒含排队；超限429。App与Worker不共享跨进程信号量；性能路径Worker预留28MiB，两进程受控媒体缓冲最多合计60MiB，回退路径最多64MiB。RSS与FFmpeg内存另行记录。Worker单线程、25秒转码截止，不新建服务／数据库池。浏览器上传继续串行，播放preload=none，不为等待完整Blob阻塞首帧；失权清理媒体和缓存。写命令与UNKNOWN仍保留原UUID，不自动重试。
 

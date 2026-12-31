@@ -114,7 +114,7 @@ test('PC item-scoped server previews, native playback and progressive image zoom
 test('compact H5 and worker retain a single playable 30fps master and poster that the ticket endpoint can stream',{skip,timeout:120000},()=>withDetailRestructureFixture(async f=>{
  const ffmpegPath=process.env.H5_MEDIA_FFMPEG,ffprobePath=process.env.H5_MEDIA_FFPROBE;assert.ok(ffmpegPath&&ffprobePath);
  await migrateWorkbenchDisplayMedia({databaseUrl:f.databaseUrl,expectedDatabase:new URL(f.databaseUrl).pathname.slice(1),target:'previews',mode:'apply'});
- const opts={enabled:true,compactMediaEnabled:true,privateRoot:f.privateRoot,key:f.key};
+ const opts={enabled:true,privateRoot:f.privateRoot,key:f.key};
  const scopeSecret='synthetic-private-media-scope-secret';
  const app=createYxxH5Runtime({pool:f.pool,scopeSecret,role:'APP',options:opts,publicOrigin:f.origin,corpId:'test',agentId:'1'});
  const worker=createYxxH5Runtime({pool:f.pool,scopeSecret,role:'WORKER',options:{...opts,ffmpegPath,ffprobePath}});

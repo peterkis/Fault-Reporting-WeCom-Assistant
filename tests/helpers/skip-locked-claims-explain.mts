@@ -191,7 +191,7 @@ await withP2015IsolatedDatabase({databaseUrl:control,namePrefix:'ticket_card42b_
   assert.ok((await db.query("UPDATE intake.ticket_reporter_profile SET next_attempt_epoch_ms=platform.physical_epoch_ms()-1000 WHERE state IN ('PENDING','PARTIAL')")).rowCount);
   const root=await mkdtemp(join(await realpath(tmpdir()),'ticket_card42b_s5_media_'));
   try{
-    const media=createYxxH5Media({pool,store:createYxxH5MediaPrivateStore({root,key:randomBytes(32)}),enabled:true,compressionEnabled:true,performanceEnabled:true});
+    const media=createYxxH5Media({pool,store:createYxxH5MediaPrivateStore({root,key:randomBytes(32)}),enabled:true,performanceEnabled:true});
     try{
       const bytes=paddedEmployeePng(1024),allow=async()=>{};
       const reserved=await media.reserve({scope,input:{schema_version:1,client_command_id:randomUUID(),kind:'IMAGE',mime_type:'image/png',byte_size:bytes.length,duration_ms:null},verifyCurrentWrite:allow});

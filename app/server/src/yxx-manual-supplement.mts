@@ -40,7 +40,7 @@ async function lookup(tx:PostgresTransaction,owner:string,id:string){
     FROM workbench_reporter.manual_supplement s WHERE s.owner_hash=$1 AND s.client_command_id=$2::uuid`,[owner,id])).rows[0];
 }
 type Material={duration_ms?:number;is_compact?:boolean;media_ref:string;kind:'IMAGE'|'VOICE'|'VIDEO';byte_size:string;state:string;expires_epoch_ms:string};
-async function lockUploads(tx:PostgresTransaction,scope:YxxMemberScope,target:Target,refs:string[],compact:boolean){
+async function lockUploads(tx:PostgresTransaction,scope:YxxMemberScope,target:Target,refs:string[]){
   if(!refs.length)return;
   const q=await tx.query<Material>(`SELECT media_ref,kind,byte_size,state,expires_epoch_ms,duration_ms,
     (playback_status='READY' AND playback_sha256=sha256) AS is_compact FROM intake.web_media_upload
@@ -53,7 +53,7 @@ async function lockUploads(tx:PostgresTransaction,scope:YxxMemberScope,target:Ta
     WHERE manual_ticket_id=$1::uuid AND state='BOUND'`,[target.ticket_id]);
   for(const row of bound.rows){counts[row.kind]++;total+=Number(row.byte_size);}
   for(const row of q.rows){
-    if(compact&&row.kind==='VIDEO'&&(!row.is_compact||!row.duration_ms||row.duration_ms>H5_MEDIA_LIMITS.videoDuration))mediaFail('YXX_MEDIA_NOT_READY',409);
+    if(row.kind!=='VOICE'&&(!row.is_compact||row.kind==='VIDEO'&&(!row.duration_ms||row.duration_ms>H5_MEDIA_LIMITS.videoDuration)))mediaFail('YXX_MEDIA_NOT_READY',409);
     if(row.state!=='READY'||!row.byte_size||BigInt(row.expires_epoch_ms)<=BigInt(Date.now()))mediaFail('YXX_MEDIA_NOT_READY',409);
     counts[row.kind]++;total+=Number(row.byte_size);
   }
@@ -137,7 +137,7 @@ export function createManualSupplement({pool,access,command,quota,authorization,
         reject('YXX_QUOTA_EXCEEDED',429);
       // Only rows reserved for this exact ticket/version may be locked. A wait
       // cannot carry an earlier media, directory or ticket grant into binding.
-      await lockUploads(tx,scope,original,refs,media.compactMediaEnabled);
+      await lockUploads(tx,scope,original,refs);
       const target=await current(true);
       const next=(await tx.query<{revision:number}>(`SELECT COALESCE(max(input_revision),1)::int+1 AS revision
         FROM workbench_reporter.manual_supplement WHERE intake_id=$1::uuid`,[target.source_intake_id])).rows[0]?.revision;

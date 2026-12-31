@@ -26,4 +26,4 @@ Web 和代录材料的可选 variant 为 PLAYABLE、ORIGINAL 或 THUMBNAIL，默
 
 点击图片先放大已获权的小图，成品解码后替换。适应窗口和实际像素之间切换无需再次下载。视频使用封面，音视频点击后用同源原生元素和 Range。切换事项、关闭或失权时释放请求与 URL。便于历史附件兼容，缺少播放副本的历史图片或视频可在用户明确点击时读取原件。
 
-[ADR-0074](../../../adr/0074_h5_compact_visual_uploads.md) 启用后，ORIGINAL 指保存的唯一成品，PLAYABLE 与主文件摘要相同时共享同一文件。历史原件、既有播放副本和到期时间不批量改动。升级及回退见[运行手册](../../runbooks/human-workbench-runtime.md)。
+按 [ADR-0076](../../../adr/0076_h5_visual_ingress.md)，ORIGINAL 指保存的唯一成品，PLAYABLE 与主文件摘要相同时共享同一文件。历史原件、既有播放副本和到期时间不批量改动。升级及回退见[运行手册](../../runbooks/human-workbench-runtime.md)。

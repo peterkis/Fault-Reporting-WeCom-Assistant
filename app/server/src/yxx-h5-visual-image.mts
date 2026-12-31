@@ -25,7 +25,7 @@ export async function preparePhoto(bytes:Buffer,mime:string,signal:AbortSignal,p
     output.fill(0);output=undefined;
    }
   }else{
-   output=await scaled.webp({lossless:text,quality:85,smartSubsample:true,effort:3}).toBuffer();
+   output=await scaled.webp({lossless:text,exact:true,quality:90,smartSubsample:true,effort:3}).toBuffer();
    if(output.length>limits.IMAGE&&text){
     output.fill(0);
     output=await scaled.clone().png({compressionLevel:6}).toBuffer();

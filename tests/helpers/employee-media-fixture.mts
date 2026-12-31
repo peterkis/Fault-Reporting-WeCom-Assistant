@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {randomUUID} from 'node:crypto';
+import {randomUUID,createHash} from 'node:crypto';
 import {Readable} from 'node:stream';
 import {crc32} from 'node:zlib';
 import {AsyncLocalStorage} from 'node:async_hooks';
@@ -29,6 +29,16 @@ export function observeEmployeeMediaHttp(f:DetailRestructureFixture){
  f.pool.query=new Proxy(query,{apply(target,receiver,args){const active=context.getStore();if(active&&typeof args[0]==='string'){active.record.sql.push(args[0].slice(0,512));if(active.response.headersSent)active.record.sqlAfterHeaders++;}return Reflect.apply(target,receiver,args);}});
  return {records,close(){f.pool.query=query;server.removeAllListeners('request');server.on('request',(request,response)=>listener.call(server,request,response));context.disable();}};
 }
+// Historical fixtures simulate an existing registration. This is deliberately
+// test-only: no production upload API can select or restore this layout.
+export async function historicalMaster(f:Pick<DetailRestructureFixture,'pool'>,store:ReturnType<typeof createYxxH5MediaPrivateStore>,ref:string,material:{kind:H5MediaKind;bytes:Buffer;mime:string;duration?:number}){
+ const sha256=createHash('sha256').update(material.bytes).digest('hex');
+ await store.write({media_ref:ref,variant:'ORIGINAL',kind:material.kind,mime_type:material.mime,byte_size:material.bytes.length,sha256},material.bytes,new AbortController().signal);
+ const result=await f.pool.query(`UPDATE intake.web_media_upload SET state='READY',byte_size=$2,sha256=$3,
+  playback_status='READY',playback_mime_type=mime_type,playback_byte_size=$2,playback_sha256=$3,duration_ms=$4
+  WHERE media_ref=$1::uuid AND state='RESERVED'`,[ref,material.bytes.length,sha256,material.duration??null]);
+ assert.equal(result.rowCount,1);
+}
 export async function seedEmployeeMedia(f:DetailRestructureFixture,materials:readonly {bytes:Buffer;kind:H5MediaKind;mime:string;duration?:number}[],{transcoder=null}:{transcoder?:H5MediaTranscoder|null}={}){
  const first=f.tickets[0];assert.ok(first);
  const row=(await f.pool.query<{scope_hash:string;corp:string;app:string;request_ref:string;submission_id:string;retention:string}>(`SELECT b.canonical_reporter_binding AS scope_hash,b.source_corp_scope AS corp,b.source_app_scope AS app,b.request_ref,
@@ -39,7 +49,9 @@ export async function seedEmployeeMedia(f:DetailRestructureFixture,materials:rea
  const refs:string[]=[],allow=async()=>{};
  try{
   for(const material of materials){const reserved=await media.reserve({scope,input:{schema_version:1,client_command_id:randomUUID(),kind:material.kind,mime_type:material.mime,byte_size:material.bytes.length,duration_ms:material.duration??null},verifyCurrentWrite:allow});
-   await media.upload({scope,ref:reserved.media_ref,body:Readable.from([material.bytes]),verifyCurrentWrite:allow});refs.push(reserved.media_ref);}
+   if(material.kind==='VOICE')await media.upload({scope,ref:reserved.media_ref,body:Readable.from([material.bytes]),verifyCurrentWrite:allow});
+   else await historicalMaster(f,store,reserved.media_ref,material);
+   refs.push(reserved.media_ref);}
   await transactionP2016(f.pool,transaction=>media.claimInTransaction({transaction,scope,refs,intakeId:first.intake.intakeId,submissionId:row.submission_id,requestRef:row.request_ref,retentionUntilEpochMs:row.retention}));
   return {media,store,refs,ticketId:first.ticket.id,intakeId:first.intake.intakeId,scope,requestRef:row.request_ref};
  }catch(error){await media.close();throw error;}

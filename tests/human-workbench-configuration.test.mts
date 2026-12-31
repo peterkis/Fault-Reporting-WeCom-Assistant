@@ -422,17 +422,19 @@ test('phone lookup requires H5 and an explicit Worker-only directory scope',()=>
  assert.throws(read,/workbenchReporterPhones/u);
 }));
 
-test('compact media is opt-in on the paired roles only and codec paths remain worker-only',()=>fixture(f=>{
- const key='YIXIAOXIU_H5_COMPACT_MEDIA_ENABLED';
+test('only H5 enables visual processing, obsolete settings are ignored and never forwarded',()=>fixture(f=>{
  const env={...f.env,YIXIAOXIU_H5_ENABLED:'true',YIXIAOXIU_H5_PRIVATE_ROOT:join(tmpdir(),'synthetic-visual'),
   YIXIAOXIU_H5_MEDIA_KEY_HEX:'ab'.repeat(32),YIXIAOXIU_H5_FFMPEG_PATH:join(tmpdir(),'ffmpeg.exe'),YIXIAOXIU_H5_FFPROBE_PATH:join(tmpdir(),'ffprobe.exe')};
- assert.equal(readWorkbenchH5RuntimeOptions(env).compactMediaEnabled,undefined);
- assert.throws(()=>readWorkbenchH5RuntimeOptions({...env,[key]:'1'}),/COMPACT_MEDIA/u);
- assert.throws(()=>readWorkbenchH5RuntimeOptions({...env,[key]:'true',YIXIAOXIU_H5_ENABLED:'false'}),/COMPACT_MEDIA/u);
- const config=readHumanWorkbenchConfiguration({...env,[key]:'true'},{isolatedBoundaries:true});assert.ok(config.enabled);
- const app=readWorkbenchH5RuntimeOptions(workbenchRoleEnvironment(config,'APP'));
- assert.equal(app.compactMediaEnabled,true);assert.equal(app.ffmpegPath,undefined);
- const worker=readWorkbenchH5RuntimeOptions(workbenchRoleEnvironment(config,'WORKER'),{worker:true});
- assert.equal(worker.compactMediaEnabled,true);assert.equal(worker.ffprobePath,env.YIXIAOXIU_H5_FFPROBE_PATH);
- assert.equal(workbenchRoleEnvironment(config,'GATEWAY')[key],undefined);
+ for(const value of ['true','false','stale']){
+  const obsolete=Object.fromEntries(['MEDIA_COMPRESSION','COMPACT_MEDIA'].map(flag=>['YIXIAOXIU_H5_'+flag+'_ENABLED',value]));
+  const config=readHumanWorkbenchConfiguration({...env,...obsolete},{isolatedBoundaries:true});assert.ok(config.enabled);
+  assert.deepEqual(readWorkbenchH5RuntimeOptions({...env,...obsolete}),readWorkbenchH5RuntimeOptions(env));
+  assert.equal(readWorkbenchH5RuntimeOptions({...obsolete,YIXIAOXIU_H5_ENABLED:'false'}).enabled,false);
+  for(const role of ['APP','WORKER','GATEWAY'] as const){
+   const child=workbenchRoleEnvironment(config,role);
+   for(const key of Object.keys(obsolete))assert.equal(child[key],undefined);
+   if(role!=='GATEWAY')assert.equal(child.YIXIAOXIU_H5_ENABLED,'true');
+   assert.equal(child.YIXIAOXIU_H5_FFPROBE_PATH,role==='WORKER'?env.YIXIAOXIU_H5_FFPROBE_PATH:undefined);
+  }
+ }
 }));

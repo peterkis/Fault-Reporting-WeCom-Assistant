@@ -324,10 +324,6 @@ test('explicit H5 configuration requires a private absolute root, 256-bit key an
   assert.throws(()=>validateYxxH5RuntimeOptions({...worker,key:Buffer.alloc(31)}),/CONFIG_INVALID/u);
   assert.equal(readWorkbenchH5RuntimeOptions({...h5Env,YIXIAOXIU_H5_PROGRESS_ENABLED:'true'}).workbenchProgressEnabled,true);
   assert.equal(readWorkbenchH5RuntimeOptions({...h5Env,YIXIAOXIU_H5_PERFORMANCE_ENABLED:'true'}).performanceEnabled,true);
-  assert.equal(readWorkbenchH5RuntimeOptions(h5Env).compressionEnabled,false);
-  assert.equal(readWorkbenchH5RuntimeOptions({...h5Env,YIXIAOXIU_H5_MEDIA_COMPRESSION_ENABLED:'true'}).compressionEnabled,true);
-  assert.throws(()=>readWorkbenchH5RuntimeOptions({...h5Env,YIXIAOXIU_H5_MEDIA_COMPRESSION_ENABLED:'yes'}),/MEDIA_COMPRESSION_ENABLED/u);
-  assert.throws(()=>readWorkbenchH5RuntimeOptions({YIXIAOXIU_H5_MEDIA_COMPRESSION_ENABLED:'true'}),/MEDIA_COMPRESSION_ENABLED/u);
   assert.equal(readWorkbenchH5RuntimeOptions({...h5Env,YIXIAOXIU_H5_PREVIOUS_STATIC_ROOT:privatePath}).previousStaticRoot,privatePath);
   assert.throws(()=>readWorkbenchH5RuntimeOptions({...h5Env,YIXIAOXIU_H5_PERFORMANCE_ENABLED:'1'}),/PERFORMANCE_ENABLED/u);
   assert.throws(()=>readWorkbenchH5RuntimeOptions({...h5Env,YIXIAOXIU_H5_PREVIOUS_STATIC_ROOT:'relative'}),/PREVIOUS_STATIC_ROOT/u);
@@ -442,7 +438,7 @@ test('concurrent media close waits for the same pending underlying close exactly
 
 test('performance readiness requires the incremental media schema and does not enable H5 implicitly',async()=>{
   const database=pool(),directory=await mkdtemp(join(tmpdir(),'yxx-h5-runtime-ready-'));
-  const migrations=new Set(['036_p2_007_third_party_staff_directory','064_yixiaoxiu_h5_member_service','065_yixiaoxiu_h5_web_media','043_ticket_reopen_rounds']);
+  const migrations=new Set(['036_p2_007_third_party_staff_directory','064_yixiaoxiu_h5_member_service','065_yixiaoxiu_h5_web_media','069_h5_media_conversion_diagnostics','070_workbench_media_video_thumbnails','043_ticket_reopen_rounds']);
   const query=mock.method(database,'query',async(_sql:string,values:readonly unknown[])=>{
     const required=values[0];assert.ok(Array.isArray(required));
     const rows=required.filter((value):value is string=>typeof value==='string'&&migrations.has(value)).map(migration_id=>({migration_id}));
@@ -457,7 +453,7 @@ test('performance readiness requires the incremental media schema and does not e
 
 test('App H5 readiness requires the directory schema while a media-only Worker does not',async()=>{
   const database=pool(),directory=await mkdtemp(join(tmpdir(),'yxx-h5-runtime-directory-ready-'));
-  const migrations=new Set(['064_yixiaoxiu_h5_member_service','065_yixiaoxiu_h5_web_media','043_ticket_reopen_rounds','066_yixiaoxiu_h5_media_previews']);
+  const migrations=new Set(['064_yixiaoxiu_h5_member_service','065_yixiaoxiu_h5_web_media','069_h5_media_conversion_diagnostics','070_workbench_media_video_thumbnails','043_ticket_reopen_rounds','066_yixiaoxiu_h5_media_previews']);
   const query=mock.method(database,'query',async(sql:string,values:readonly unknown[])=>schemaPool(migrations).query(sql,values));
   const fetch=mock.method(globalThis,'fetch',async()=>{throw Error('UNEXPECTED_PROVIDER_CALL');});
   try{
@@ -480,7 +476,7 @@ test('H5-enabled P2016 readiness checks reminder tables even when follow-up acti
   const scheduleId='049_workbench_follow_up_schedules',dueId='053_workbench_follow_up_due_signals',closureId='071_unified_service_closure',completionId=COMPLETION_DISMISSAL_MIGRATION_ID,vocabularyId=NOTIFICATION_VOCABULARY_MIGRATION_ID,restoreId=SYSTEM_CLOSURE_RESTORE_MIGRATION_ID,terminalId=TICKET_TERMINAL_AT_MIGRATION_ID,fkId=FK_INDEXES_MIGRATION_ID,retId=RETENTION_TIME_CONTRACT_MIGRATION_ID,tailId=REALTIME_STREAM_TAIL_MIGRATION_ID;
   const checksum=async(id:string)=>createHash('sha256').update(await readFile(new URL('../database/migrations/'+id+'.sql',import.meta.url))).digest('hex');
   const checksums=new Map([[scheduleId,await checksum(scheduleId)],[dueId,await checksum(dueId)],[closureId,await checksum(closureId)],[completionId,await checksum('072_ticket_completion_dismissal')],[vocabularyId,await checksum('073_notification_vocabulary')],[restoreId,await checksum('074_system_closure_restore')],[terminalId,await checksum('075_ticket_terminal_at')],[fkId,await checksum('076_fk_indexes')],[retId,await checksum(retId)],[tailId,await checksum(tailId)]]);
-  const migrations=new Set(['031_p2_016_ticket_lifecycle_workbench_notifications','033_yxx_self_service_intake','034_yxx_self_service_direct_chat_check','036_p2_007_third_party_staff_directory','064_yixiaoxiu_h5_member_service','065_yixiaoxiu_h5_web_media',closureId,completionId,vocabularyId,restoreId,terminalId,fkId,retId,tailId]);
+  const migrations=new Set(['031_p2_016_ticket_lifecycle_workbench_notifications','033_yxx_self_service_intake','034_yxx_self_service_direct_chat_check','036_p2_007_third_party_staff_directory','064_yixiaoxiu_h5_member_service','065_yixiaoxiu_h5_web_media','066_yixiaoxiu_h5_media_previews','069_h5_media_conversion_diagnostics','070_workbench_media_video_thumbnails',closureId,completionId,vocabularyId,restoreId,terminalId,fkId,retId,tailId]);
   let validCatalog=true,fkMatchCount=FK_INDEX_TARGETS.length,localNowOk=true;const queriedIds:string[]=[];
   const query=mock.method(database,'query',async(sql:string,values?:readonly unknown[])=>{
     const id=values?.[0];

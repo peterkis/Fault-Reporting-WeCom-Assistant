@@ -1,6 +1,7 @@
+import {historicalMaster} from './helpers/employee-media-fixture.mjs';
 import {preparePhoto} from '../app/server/src/yxx-h5-visual-image.mjs';
 // Proposed destination: tests/workbench-detail-media.browser.test.mts.
-// Requires DetailRestructureFixture.privateRoot/key and optional actorAvatarsEnabled/compressionEnabled.
+// Requires DetailRestructureFixture.privateRoot/key and optional actorAvatarsEnabled.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash,randomUUID} from 'node:crypto';
@@ -65,14 +66,16 @@ async function assertGeometry(browser:Browser,width:number){
 async function failedOriginal(f:DetailRestructureFixture,intakeId:string){
   const row=(await f.pool.query<{scope_hash:string;corp:string;app:string;submission_id:string;request_ref:string;retention:string}>(`SELECT b.canonical_reporter_binding AS scope_hash,b.source_corp_scope AS corp,b.source_app_scope AS app,i.primary_web_submission_id::text AS submission_id,b.request_ref,b.retention_until_epoch_ms::text AS retention FROM intake.web_request_binding b JOIN intake.service_intake i ON i.id=b.intake_id WHERE b.intake_id=$1::uuid`,[intakeId])).rows[0];assert.ok(row);assert.match(row.scope_hash,/^[a-f0-9]{64}$/u);
   const scope:YxxMemberScope={scopeHash:row.scope_hash as YxxMemberScope['scopeHash'],sourceCorpScope:row.corp,sourceAppScope:row.app,proofRef:'synthetic-detail-media'};
-  let attempts=0;const store=createYxxH5MediaPrivateStore({root:f.privateRoot,key:f.key}),media=createYxxH5Media({pool:f.pool,store,enabled:true,compressionEnabled:true,performanceEnabled:true,transcoder:{
+  const store=createYxxH5MediaPrivateStore({root:f.privateRoot,key:f.key}),media=createYxxH5Media({pool:f.pool,store,enabled:true,performanceEnabled:true,transcoder:{
     thumbnail:async({bytes,mime_type,signal})=>({bytes:(await preparePhoto(bytes,mime_type,signal,true)).bytes,mime_type:'image/jpeg'}),
-    normalize:async()=>{throw Error('UNUSED_SYNTHETIC_NORMALIZER');},compressImage:async()=>{attempts++;throw Error('SYNTHETIC_IMAGE_CONVERSION_FAILED');},close:async()=>{},ownedResourceState:()=>({active:0,processes:0,temporary_files:0})}});
+    normalize:async()=>{throw Error('UNUSED_SYNTHETIC_NORMALIZER');},close:async()=>{},ownedResourceState:()=>({active:0,processes:0,temporary_files:0})}});
   try{
     const allow=async()=>{},reserved=await media.reserve({scope,input:{schema_version:1,client_command_id:randomUUID(),kind:'IMAGE',mime_type:'image/png',byte_size:PNG.length,duration_ms:null},verifyCurrentWrite:allow});
-    await media.upload({scope,ref:reserved.media_ref,body:Readable.from([PNG]),verifyCurrentWrite:allow});
+    await historicalMaster(f,store,reserved.media_ref,{kind:'IMAGE',bytes:PNG,mime:'image/png'});
     await transactionP2016(f.pool,transaction=>media.claimInTransaction({transaction,scope,refs:[reserved.media_ref],intakeId,submissionId:row.submission_id,requestRef:row.request_ref,retentionUntilEpochMs:row.retention}));
-    assert.deepEqual(await media.processNextTranscode(),{processed:true});assert.equal(attempts,1,'the real conversion worker path actually failed');
+    await f.pool.query(`UPDATE intake.web_media_upload SET playback_status='UNAVAILABLE',playback_mime_type=NULL,
+      playback_byte_size=NULL,playback_sha256=NULL,conversion_error_code='YXX_MEDIA_CONVERSION_UNAVAILABLE',
+      conversion_error_stage='PLAYABLE',conversion_attempted_epoch_ms=platform.physical_epoch_ms() WHERE media_ref=$1::uuid`,[reserved.media_ref]);
     assert.equal((await media.processNextTranscode()).processed,true);
     const metadata=(await media.listForIntake({intakeId,verifyCurrentRead:allow}))[0];assert.ok(metadata);assert.equal(metadata.playback_status,'UNAVAILABLE');assert.ok(metadata.conversion_error);
     assert.equal(metadata.conversion_error.stage,'PLAYABLE');assert.match(metadata.conversion_error.at,/^\d{4}-\d{2}-\d{2} /u);
@@ -154,4 +157,4 @@ test('detail phone geometry, storage tooltip, cached avatars and failed-conversi
     console.log('DETAIL_MEDIA '+JSON.stringify({viewports:[1280,960,390],phone_geometry:true,tooltip_hover_and_keyboard:true,no_record_count:true,cached_avatar_image:true,missing_avatar_fallback:true,conversion_failure_recorded:true,original_preview:true,original_download_sha256:hash(PNG),screenshots}));
   }catch(error){failure=error;try{if(browser){await writeFile(join(directory,'failure.png'),Buffer.from(await browser.screenshot(),'base64'));await writeFile(join(directory,'failure.json'),JSON.stringify(await browser.evaluate('({path:location.pathname,text:document.body.innerText,reads:globalThis.__detailMediaReads,tooltips:[...document.querySelectorAll("[role=tooltip]")].map(node=>({text:node.textContent,box:node.getBoundingClientRect().toJSON(),display:getComputedStyle(node).display,visibility:getComputedStyle(node).visibility,opacity:getComputedStyle(node).opacity})),hints:[...document.querySelectorAll(".attachment-unavailable-hint")].map(node=>node.outerHTML)})')));}}catch(diagnostic){failure=new AggregateError([error,diagnostic]);}}
   await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],failure);
-},{actorAvatarsEnabled:true,compressionEnabled:true}));
+},{actorAvatarsEnabled:true}));

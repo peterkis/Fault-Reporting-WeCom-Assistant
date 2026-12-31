@@ -1,5 +1,7 @@
 # ADR-0074　医小修 H5 照片与短视频成品入库
 
+> [ADR-0076](0076_h5_visual_ingress.md) 已取消下文的可选开关及旧写入回退，工作台权限适用 [ADR-0075](0075_workbench_ticket_media.md)。以下保留决策演进记录。
+
 Accepted for local implementation，2026-12-31 用户批准六阶段方案。现场启用和部署另行授权。
 
 ## 适用范围

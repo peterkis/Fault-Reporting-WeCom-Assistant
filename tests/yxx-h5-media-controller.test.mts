@@ -9,7 +9,7 @@ import type {H5EntryBootstrap,H5Thumbnail} from '../contracts/yxx_h5_entry_contr
 import type {H5Media} from '../contracts/yxx_h5_v2_contracts.js';
 import {createH5PureModuleLoader} from './helpers/h5-pure-module-loader.mjs';
 
-const bootstrap:H5EntryBootstrap={authenticated:true,identity_mode:'MEMBER_SELF_SERVICE',read_only:false,can_submit:true,can_supplement:true,csrf_token:'synthetic-csrf',recovery_scope:'synthetic-member',h5:{profile:{name:null,department:null,phone:null,avatar_url:null},can_upload:true,can_urge:true,can_evaluate:true,can_view_department:false,sdk:{enabled:false,corp_id:null,agent_id:null},support:{emergency_phone:'18117887318',service_phone:'61318500'},limits:{voice_count:1,voice_duration_seconds:60,voice_bytes:5*1024*1024,image_count:6,image_bytes:10*1024*1024,video_count:1,video_duration_seconds:60,video_bytes:20*1024*1024,total_bytes:40*1024*1024}}};
+const bootstrap:H5EntryBootstrap={authenticated:true,identity_mode:'MEMBER_SELF_SERVICE',read_only:false,can_submit:true,can_supplement:true,csrf_token:'synthetic-csrf',recovery_scope:'synthetic-member',h5:{profile:{name:null,department:null,phone:null,avatar_url:null},can_upload:true,can_urge:true,can_evaluate:true,can_view_department:false,sdk:{enabled:false,corp_id:null,agent_id:null},support:{emergency_phone:'18117887318',service_phone:'61318500'},limits:{voice_count:1,voice_duration_seconds:60,voice_bytes:5*1024*1024,image_count:6,image_bytes:10*1024*1024,video_count:1,video_duration_seconds:15,video_bytes:20*1024*1024,total_bytes:40*1024*1024}}};
 interface MediaElement {duration:number;src:string;preload:string;onloadedmetadata:(()=>void)|null;onerror:(()=>void)|null;loads:number;removeAttribute:(name:string)=>void;load:()=>void}
 interface ItemSnapshot {id:string;ref:string|null;status:string;progress:number;durationMs?:number|null;file?:Blob|null;localId?:string|null;failure?:{stage:string;code:string;messageKey:string}}
 interface Controller {getBusy:()=>boolean;getItems:()=>ItemSnapshot[];getItemIds:()=>readonly string[];getItem:(id:string)=>ItemSnapshot|null;getError:()=>string|null;getErrorTone:()=>string;getRecording:()=>{canClear:boolean;canWecom:boolean;starting:boolean;recording:boolean};getNative:()=>boolean;choosePhotos:(fallback:()=>void)=>Promise<void>;add:(file:File,kind:'IMAGE'|'VOICE'|'VIDEO')=>Promise<void>;remove:(id:string)=>void;clear:(bound?:boolean)=>void;start:()=>Promise<void>;release:(cancel?:boolean)=>void;playNative:(item:ItemSnapshot)=>Promise<void>;retry:(id:string)=>void;subscribe:(listener:()=>void)=>()=>void;dispose:()=>void;mount:()=>void}
@@ -30,7 +30,7 @@ export const api={
  importWecom:async()=>{throw new Error('Native device APIs are not used by this fixture');}
 };`;
 
-async function fixture(optimized=false){
+async function fixture(){
  const loader=createH5PureModuleLoader({overrides:{'api/client.ts':apiFixture,'hooks/wecom-registration.ts':await previewCoordinatorSource()+"export async function registeredWecom(){throw new Error('No native SDK in this fixture');}"}});
  const source:{createMediaController:(bootstrap:()=>H5EntryBootstrap,transcript:(value:string)=>void,message:(key:string)=>string)=>Controller}=await import(await loader.moduleUrl('hooks/useMedia.ts'));
  const api:ApiFixture=await import(await loader.moduleUrl('api/client.ts'));
@@ -39,7 +39,7 @@ async function fixture(optimized=false){
   const element:MediaElement={duration:12,src:'',preload:'',onloadedmetadata:null,onerror:null,loads:0,removeAttribute:(name:string)=>{if(name==='src')element.src='';},load:()=>{element.loads+=1;}};elements.push(element);return element;
  }}});
  Object.defineProperty(globalThis,'navigator',{configurable:true,value:{userAgent:'Synthetic browser'}});
- const controller=source.createMediaController(()=>optimized?{...bootstrap,h5:{...bootstrap.h5,limits:{...bootstrap.h5.limits,video_duration_seconds:15}}}:bootstrap,()=>undefined,key=>key);controller.mount();
+ const controller=source.createMediaController(()=>bootstrap,()=>undefined,key=>key);controller.mount();
  return{controller,api,elements,close:()=>{controller.dispose();if(oldDocument)Object.defineProperty(globalThis,'document',oldDocument);else Reflect.deleteProperty(globalThis,'document');if(oldNavigator)Object.defineProperty(globalThis,'navigator',oldNavigator);else Reflect.deleteProperty(globalThis,'navigator');}};
 }
 async function until(check:()=>boolean){for(let index=0;index<20;index++){if(check())return;await new Promise<void>(resolve=>setImmediate(resolve));}assert.fail('Bounded media task did not settle');}
@@ -69,7 +69,7 @@ async function nativeVoiceController(t:TestContext,transcript:(event:TranscriptE
  const parser=await reservationParserUrl(),loader=createH5PureModuleLoader({overrides:{
   ...chunkOverrides,
   'api/client.ts':`import{parseReservation}from${JSON.stringify(parser)};export const authLost=new EventTarget();export const calls={reserves:[],rejections:[],imports:0,binaries:0};export const control={reserveStatus:0,importStatus:0};export const api={reserve:async input=>{calls.reserves.push(input);try{parseReservation(input);}catch(reason){calls.rejections.push({status:reason.status,code:reason.code});throw reason;}if(control.reserveStatus)throw{status:control.reserveStatus,code:'YXX_MEDIA_STORAGE_UNAVAILABLE',message:'unsafe secret URL'};return{media_ref:'11111111-1111-4111-8111-111111111111'};},upload:async(ref,file,csrf,id,signal,progress)=>{calls.binaries+=1;progress(100);},importWecom:async()=>{calls.imports+=1;if(control.importStatus)throw{status:control.importStatus,errMsg:'unsafe secret URL'};},cancelUpload:async()=>{}};`,
-  'hooks/wecom-registration.ts':await previewCoordinatorSource()+`export const calls=[],control={holdSdk:false,holdStart:false,holdStop:false,holdTranslate:false,setupFailure:false,startFailure:false,stopFailure:false,translateFailure:false,uploadFailure:false},resolvers={sdk:[],start:()=>{},stop:()=>{},translations:[]};export async function registeredWecom(){calls.push('registered');if(control.holdSdk)await new Promise(resolve=>resolvers.sdk.push(resolve));if(control.setupFailure)throw new Error('unsafe SDK URL');return{SizeType:{original:'original'},SourceType:{camera:'camera',album:'album'},chooseImage:async()=>{calls.push('chooseImage');return{localIds:[]};},startRecord:async()=>{calls.push('startRecord');if(control.holdStart)await new Promise(resolve=>{resolvers.start=resolve;});if(control.startFailure)throw new Error('unsafe native start');},stopRecord:async()=>{calls.push('stopRecord');if(control.holdStop)await new Promise(resolve=>{resolvers.stop=resolve;});if(control.stopFailure)throw new Error('unsafe native stop');return{localId:'synthetic-local-voice'};},onVoiceRecordEnd:()=>{},uploadVoice:async()=>{calls.push('uploadVoice');if(control.uploadFailure)throw{errMsg:'unsafe secret URL'};return{serverId:'synthetic-server-voice'};},translateVoice:async()=>{calls.push('translateVoice');if(control.translateFailure)throw new Error('unsafe transcript');return{translateResult:control.holdTranslate?await new Promise(resolve=>resolvers.translations.push(resolve)):'synthetic transcript'};},playVoice:async()=>{calls.push('playVoice');},stopVoice:async()=>{calls.push('stopVoice');}};}`,
+  'hooks/wecom-registration.ts':await previewCoordinatorSource()+`export const calls=[],control={holdSdk:false,holdStart:false,holdStop:false,holdTranslate:false,setupFailure:false,startFailure:false,stopFailure:false,translateFailure:false,uploadFailure:false},resolvers={sdk:[],start:()=>{},stop:()=>{},translations:[]};export async function registeredWecom(){calls.push('registered');if(control.holdSdk)await new Promise(resolve=>resolvers.sdk.push(resolve));if(control.setupFailure)throw new Error('unsafe SDK URL');return{SizeType:{compressed:'compressed'},SourceType:{camera:'camera',album:'album'},chooseImage:async()=>{calls.push('chooseImage');return{localIds:[]};},startRecord:async()=>{calls.push('startRecord');if(control.holdStart)await new Promise(resolve=>{resolvers.start=resolve;});if(control.startFailure)throw new Error('unsafe native start');},stopRecord:async()=>{calls.push('stopRecord');if(control.holdStop)await new Promise(resolve=>{resolvers.stop=resolve;});if(control.stopFailure)throw new Error('unsafe native stop');return{localId:'synthetic-local-voice'};},onVoiceRecordEnd:()=>{},uploadVoice:async()=>{calls.push('uploadVoice');if(control.uploadFailure)throw{errMsg:'unsafe secret URL'};return{serverId:'synthetic-server-voice'};},translateVoice:async()=>{calls.push('translateVoice');if(control.translateFailure)throw new Error('unsafe transcript');return{translateResult:control.holdTranslate?await new Promise(resolve=>resolvers.translations.push(resolve)):'synthetic transcript'};},playVoice:async()=>{calls.push('playVoice');},stopVoice:async()=>{calls.push('stopVoice');}};}`,
  }});
  const source:{createMediaController:(bootstrap:()=>H5EntryBootstrap,transcript:(event:TranscriptEvent)=>void,message:(key:string)=>string)=>Controller}=await import(await loader.moduleUrl('hooks/useMedia.ts'));
  const api:VoiceApi=await import(await loader.moduleUrl('api/client.ts')),sdk:VoiceSdk=await import(await loader.moduleUrl('hooks/wecom-registration.ts'));
@@ -218,7 +218,7 @@ test('H5 disposing a metadata probe closes it and never reserves an omitted atta
  const value=await fixture();
  try{
   const adding=value.controller.add(new File(['synthetic video'],'clip.mp4',{type:'video/mp4'}),'VIDEO');
-  assert.equal(value.controller.getBusy(),true);value.controller.dispose();await adding;
+  assert.equal(value.controller.getBusy(),true);await until(()=>value.elements.length===1);value.controller.dispose();await adding;
   assert.equal(value.controller.getBusy(),false);assert.equal(value.elements[0]?.src,'');assert.equal(value.elements[0]?.loads,1);assert.equal(value.api.calls.reserves.length,0);assert.equal(value.controller.getError(),null);
  }finally{value.close();}
 });
@@ -490,7 +490,7 @@ test('H5 lazy rejected obsolete import cannot replace a completed normal-release
 });
 
 test('compact H5 reports explain video limits before reservation and dispose pending selections',async()=>{
- const f=await fixture(true);
+ const f=await fixture();
  try{
   const file=new File(['synthetic'],'sample.mp4',{type:'video/mp4'});
   const huge=new File(['synthetic'],'large.mp4',{type:'video/mp4'});
@@ -511,7 +511,7 @@ test('compact H5 reports explain video limits before reservation and dispose pen
 });
 
 test('compact preparation overlaps the previous upload without issuing a second concurrent upload',async()=>{
- const f=await fixture(true);
+ const f=await fixture();
  try{
   f.api.control.holdUploads=true;
   await f.controller.add(new File(['test'],'first.jpg',{type:'image/jpeg'}),'IMAGE');

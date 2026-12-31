@@ -1,3 +1,4 @@
+import {preparePhoto} from '../app/server/src/yxx-h5-visual-image.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdir,mkdtemp,readdir,readFile,rm} from 'node:fs/promises';
@@ -101,7 +102,7 @@ test('real PG cancel waits for the claim lock, rejects BOUND with 409 and preser
   const current=(await pool.query<{state:string;request_ref:string}>('SELECT state,request_ref FROM intake.web_media_upload WHERE media_ref=$1::uuid',[ref])).rows[0];
   assert.deepEqual(current,{state:'BOUND',request_ref:accepted.receipt.request_ref});
   assert.deepEqual(await readFile(join(root,ref+'.original.asset')),original,'cancel must not remove or replace an original bound while it waited');
-  assert.deepEqual(await content(await media.read({scope,ref,requestRef:accepted.receipt.request_ref,variant:'ORIGINAL',verifyCurrentRead:allow})),PNG);
+  assert.deepEqual(await content(await media.read({scope,ref,requestRef:accepted.receipt.request_ref,variant:'ORIGINAL',verifyCurrentRead:allow})),(await preparePhoto(PNG,'image/png',new AbortController().signal)).bytes);
  }finally{commit.release();await Promise.allSettled([claiming,...(cancellation?[cancellation]:[])]);}
 }));
 
@@ -120,8 +121,8 @@ test('real PG late metadata completion cannot retain plaintext or resurrect an a
    }
    void pending.catch(()=>{});
    await within(gate.entered.promise,'read must reach a real metadata completion gate after store.read');
-   const plaintext=observation.plaintext;assert.ok(plaintext);assert.deepEqual(plaintext,PNG);
-   assert.equal(media.ownedResourceState().plaintext_bytes,PNG.length);assert.equal(media.resourceBudgetState().read_leases,1);assert.equal(media.resourceBudgetState().disk_operations,0);
+   const plaintext=observation.plaintext;assert.ok(plaintext);assert.deepEqual(plaintext,(await preparePhoto(PNG,'image/png',new AbortController().signal)).bytes);
+   assert.equal(media.ownedResourceState().plaintext_bytes,plaintext.length);assert.equal(media.resourceBudgetState().read_leases,1);assert.equal(media.resourceBudgetState().disk_operations,0);
    const result=pending.then(value=>({status:'RESOLVED' as const,value}),(error:unknown)=>({status:'REJECTED' as const,error}));
    if(mode==='signal')controller.abort();else await within(media.close(),'media.close must return while metadata completion is still held',1000);
    const outcome=await within(result,'aborted read must settle before the held metadata query completes',1000);

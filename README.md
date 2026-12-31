@@ -6,7 +6,7 @@
 
 当前研发围绕[人工首版服务链、能力范围与验收](plans/mvp-release-simplification/README.md)推进，按 [ADR-0053](adr/0053_mvp_delivery_and_test_policy.md) 采用风险驱动 PR 检查与渐进测试退役。完整 P2/P3 保留阶段规划用途；历史任务不自动成为首版前置。此入口不改变既有完成事实、阶段批准或部署授权。
 
-PC 网页与 Electron 按工单查看权读取报修附件，统一使用服务端缩略图、视频封面和原生播放。详见[媒体接口](docs/api/workbench/employee-media.md)和[ADR-0075](adr/0075_workbench_ticket_media.md)。新上传媒体的成品策略见 [ADR-0074](adr/0074_h5_compact_visual_uploads.md)。
+PC 网页与 Electron 按工单查看权读取报修附件，统一使用服务端缩略图、视频封面和原生播放。详见[媒体接口](docs/api/workbench/employee-media.md)和[ADR-0075](adr/0075_workbench_ticket_media.md)。H5 启用时照片和视频统一走[成品入库](adr/0076_h5_visual_ingress.md)，视频限 15 秒、最高 30 帧。
 
 PC Electron MVP：Windows x64 桌面外壳、固定员工扫码入口及托盘提醒，见[使用与 D 盘开发环境](app/pc-admin/desktop/README.md)和[交付记录](plans/pc-admin-electron/README.md)。服务器业务仍沿原核心与授权；本地安装包不代表现场部署或发送批准。
 
