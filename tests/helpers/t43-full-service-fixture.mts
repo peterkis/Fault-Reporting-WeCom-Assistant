@@ -91,8 +91,8 @@ export interface T43Fixture {
 }
 
 /** One original FULL_SERVICE_LOOP business App and supplied pool. Only external identity/directory are synthetic. */
-export async function withT43Fixture(run:(f:T43Fixture)=>Promise<void>,{syntheticDelivery=false,reporterDirectory=false,localContacts=false,manualMemberH5=false,manualSupplement=false,manualFeedbackEnabled=false,appOnly=false,reporterProfiles=false,
-  directorySize}:{localContacts?:boolean|'verified'|'automatic';syntheticDelivery?:boolean;reporterProfiles?:boolean;reporterDirectory?:boolean;manualMemberH5?:boolean;manualSupplement?:boolean;manualFeedbackEnabled?:boolean;appOnly?:boolean;directorySize?:3000|4000|4273}={}):Promise<void>{
+export async function withT43Fixture(run:(f:T43Fixture)=>Promise<void>,{syntheticDelivery=false,reporterDirectory=false,localContacts=false,manualMemberH5=false,manualSupplement=false,appOnly=false,reporterProfiles=false,
+  directorySize}:{localContacts?:boolean|'verified'|'automatic';syntheticDelivery?:boolean;reporterProfiles?:boolean;reporterDirectory?:boolean;manualMemberH5?:boolean;manualSupplement?:boolean;appOnly?:boolean;directorySize?:3000|4000|4273}={}):Promise<void>{
  if(directorySize!==undefined)assert.ok(reporterDirectory&&!syntheticDelivery&&[3000,4000,4273].includes(directorySize));
  let outer:unknown;
  try{await withP2016IsolatedDatabase({databaseUrl:process.env.PILOT_DATABASE_URL,purpose:'t43full',max:4,run:async({pool,databaseUrl}:{pool:PostgresPool;databaseUrl:string})=>{
@@ -130,7 +130,7 @@ export async function withT43Fixture(run:(f:T43Fixture)=>Promise<void>,{syntheti
    tls=await createYxxBrowserFixture({pool,createApp:({origin}:{origin:string})=>{
     const created=createYxxProfile({profile:'FULL_SERVICE_LOOP',reporterPolicy:'MEMBER_REQUIRED',pool,publicOrigin:origin,reporterOrigin:origin,listenPort:0,
      ...(roster?{workbenchAuthentication:roster.authentication(origin)}:{principalIds:principals}),
-     ...(manualMemberH5&&roster?{workbenchSupplementFollowUpEnabled:manualSupplement,yxxH5:{enabled:true,manualSupplementEnabled:manualSupplement,manualFeedbackEnabled,privateRoot:roster.mediaRoot,key:new Uint8Array(32).fill(19)},
+     ...(manualMemberH5&&roster?{workbenchSupplementFollowUpEnabled:manualSupplement,yxxH5:{enabled:true,privateRoot:roster.mediaRoot,key:new Uint8Array(32).fill(19)},
        applicationMemberVerifier:roster.options.selection?.verifyMember??null}:{}),
      reporterMemberEntry:memberConfig,identityMapping,appNotifications,reporterHmacSecret:entryKey,wecomWebOAuth:{enabled:true,corpId:entryConfig.corpId,agentId:entryConfig.agentId,resolveCode:async code=>({userid:code==='synthetic-B-code'?'t43-open-B':'t43-open-A'})},
      flags:{TICKET_LIFECYCLE_WORKBENCH_ENABLED:true,REPORTER_TIMELINE_ENABLED:true,WECOM_TEMPLATE_CARD_ENABLED:true},

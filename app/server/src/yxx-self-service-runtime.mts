@@ -92,11 +92,10 @@ export function createYxxSelfServiceExtension({ pool, supplementNotifications=nu
     h5MediaEntry:h5Extension.enabled?h5Extension.queryMediaEntry:null });
   const catalog=resolveYxxServiceCatalog(serviceCatalog,ruleEngine);
   const manualSupplement=manualAccess&&h5Extension.media?createManualSupplement({
-    pool,access:manualAccess,command,quota,authorization,media:h5Extension.media,enabled:h5Extension.manualSupplementEnabled,
+    pool,access:manualAccess,command,quota,authorization,media:h5Extension.media,
   }):null;
-  if(h5Extension.manualFeedbackEnabled&&(!manualAccess||!reporterFeedbackEnabled||!featureFlags.YIXIAOXIU_MY_REPORTS_ENABLED||!featureFlags.YIXIAOXIU_SELF_SERVICE_ENABLED))failYxx('CONFIG_INVALID');
   const manualFeedback=h5Extension.enabled&&manualAccess?createManualReporterFeedback({pool,access:manualAccess,authorization,command,quota,
-    secret:reporterHmacSecret,enabled:h5Extension.manualFeedbackEnabled,recoveryEnabled:reporterFeedbackDraftRecoveryEnabled}):null;
+    secret:reporterHmacSecret,canWrite:reporterFeedbackEnabled,recoveryEnabled:reporterFeedbackDraftRecoveryEnabled}):null;
   const h5Http=createYxxH5Http({manualSupplement,manualFeedback,enabled:h5Extension.enabled,publicOrigin,command,query,authorization,media:h5Extension.media,wecom:h5Extension.wecom,sdk:h5Extension.sdk});
   const native = createYxxSelfServiceNativeHttp({ publicOrigin, oauth:oauth as EnabledWeComOAuth,
     oauthHttp: createWeComOAuthHttp({ oauth, publicOrigin }), profile, featureFlags,

@@ -12,17 +12,19 @@ import {createHmac} from 'node:crypto';
 import {createWorkbenchBotMemberAdmission} from '../app/server/src/human-workbench-bot-member-admission.mjs';
 function fixture(run:(f:ReturnType<typeof workbenchTestSettings>)=>void|Promise<void>){const directory=mkdtempSync(join(tmpdir(),'human-workbench-config-'));return Promise.resolve().then(()=>run(workbenchTestSettings(directory))).finally(()=>rmSync(directory,{recursive:true,force:true}));}
 
-test('MRD17 current member supplements require an explicit H5 write switch',()=>fixture(f=>{
- const key='YIXIAOXIU_H5_MANUAL_SUPPLEMENT_ENABLED';
+test('H5 is the only H5 business switch and the retired names cannot activate a role',()=>fixture(f=>{
+ const keys=['YIXIAOXIU_H5_MANUAL_SUPPLEMENT_ENABLED','YIXIAOXIU_H5_MANUAL_FEEDBACK_ENABLED','YIXIAOXIU_H5_PROGRESS_ENABLED'];
  const h5={...f.env,YIXIAOXIU_H5_ENABLED:'true',YIXIAOXIU_H5_PRIVATE_ROOT:join(tmpdir(),'synthetic-private-root'),
   YIXIAOXIU_H5_MEDIA_KEY_HEX:'ab'.repeat(32),YIXIAOXIU_H5_FFMPEG_PATH:join(tmpdir(),'ffmpeg.exe'),YIXIAOXIU_H5_FFPROBE_PATH:join(tmpdir(),'ffprobe.exe')};
- assert.equal(readWorkbenchH5RuntimeOptions(h5).manualSupplementEnabled,undefined);
- assert.throws(()=>readWorkbenchH5RuntimeOptions({...h5,[key]:'1'}),/MANUAL_SUPPLEMENT_ENABLED/u);
- assert.throws(()=>readWorkbenchH5RuntimeOptions({...h5,[key]:'true',YIXIAOXIU_H5_ENABLED:'false'}),/MANUAL_SUPPLEMENT_ENABLED/u);
- const config=readHumanWorkbenchConfiguration({...h5,[key]:'true'},{isolatedBoundaries:true});assert.ok(config.enabled);
- assert.equal(readWorkbenchH5RuntimeOptions(workbenchRoleEnvironment(config,'APP')).manualSupplementEnabled,true);
- assert.equal(workbenchRoleEnvironment(config,'GATEWAY')[key],undefined);
- assert.equal(readWorkbenchH5RuntimeOptions({...h5,[key]:'false'}).manualSupplementEnabled,undefined);
+ for(const key of keys){
+  assert.deepEqual(readWorkbenchH5RuntimeOptions({[key]:'true'}),{enabled:false});
+  const config=readHumanWorkbenchConfiguration({...h5,[key]:'false'},{isolatedBoundaries:true});assert.ok(config.enabled);
+  for(const role of ['APP','WORKER','GATEWAY'] as const){
+   const env=workbenchRoleEnvironment(config,role);
+   assert.equal(env[key],undefined);
+   assert.equal(readWorkbenchH5RuntimeOptions(env,{worker:role==='WORKER'}).enabled,role!=='GATEWAY');
+  }
+ }
 }));
 
 test('MRD-06 manual synchronization is opt-in for App and Worker, never for Gateway',()=>fixture(f=>{

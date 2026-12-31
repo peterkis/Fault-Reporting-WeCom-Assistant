@@ -46,12 +46,12 @@ function externalError(error:unknown):never{
 }
 
 /** Web source adapter. Bot manifest authorization remains independent and unchanged. */
-export function createWorkbenchWebReport({pool,query,ticketQuery,lifecycle=null,media=null,enabled=false,progressEnabled=false,currentSessionPredicate,localTestProfile=false,reporterProfile=null}:{
+export function createWorkbenchWebReport({pool,query,ticketQuery,lifecycle=null,media=null,enabled=false,currentSessionPredicate,localTestProfile=false,reporterProfile=null}:{
  pool:PostgresPool;query:Pick<ReturnType<typeof createWeb01WorkbenchQuery>,'authorizedItem'|'authorizedIdentity'>;ticketQuery:Pick<P2016TicketQuery,'principal'|'authorizedTicket'>;
- lifecycle?:WorkbenchWebReportLifecyclePort|null;media?:WorkbenchWebReportMediaPort|null;enabled?:boolean;progressEnabled?:boolean;currentSessionPredicate?:SessionPredicate|undefined;localTestProfile?:boolean;
+ lifecycle?:WorkbenchWebReportLifecyclePort|null;media?:WorkbenchWebReportMediaPort|null;enabled?:boolean;currentSessionPredicate?:SessionPredicate|undefined;localTestProfile?:boolean;
  reporterProfile?:{read:ApplicationMemberVerifier;secret:string;corpId:string;agentId:string}|null;
 }){
- if(typeof enabled!=='boolean'||typeof progressEnabled!=='boolean')failP2016('FLAG_INVALID',503);
+ if(typeof enabled!=='boolean')failP2016('FLAG_INVALID',503);
  const active=new Set<AbortController>();let stopped=false;
  // Display only: no identity, permission or historical snapshot is changed. Coalesce
  // concurrent cards for one reporter; provider already owns its bounded queue/deadline.
@@ -144,7 +144,7 @@ export function createWorkbenchWebReport({pool,query,ticketQuery,lifecycle=null,
   if(item.kind==='ticket'){
    const {ticket,principal:current}=await ticketQuery.authorizedTicket({authContext:auth,ticketId:item.id});
    const details=lifecycle?await lifecycle.publicForAuthorizedTicket(ticket.id):{public_progress:null,evaluation:null,urge:EMPTY_URGE};
-   result={...base,public_progress:details.public_progress,evaluation:details.evaluation?{rating:details.evaluation.rating,comment:details.evaluation.comment,evaluated_at:details.evaluation.occurred_at}:null,urge:{active:details.urge.active,count:details.urge.count,last_urged_at:details.urge.last_urged_at},ticket_id:ticket.id,ticket_version:ticket.version,can_publish_progress:progressEnabled&&lifecycle!==null&&ticket.assignee_id===current.principal_id&&OPEN.has(ticket.status)&&current.roles.some(r=>['ADMIN','DISPATCHER','HANDLER'].includes(r))};
+   result={...base,public_progress:details.public_progress,evaluation:details.evaluation?{rating:details.evaluation.rating,comment:details.evaluation.comment,evaluated_at:details.evaluation.occurred_at}:null,urge:{active:details.urge.active,count:details.urge.count,last_urged_at:details.urge.last_urged_at},ticket_id:ticket.id,ticket_version:ticket.version,can_publish_progress:lifecycle!==null&&ticket.assignee_id===current.principal_id&&OPEN.has(ticket.status)&&current.roles.some(r=>['ADMIN','DISPATCHER','HANDLER'].includes(r))};
   }
   const materials=media?await media.listForIntake({intakeId:item.intake_id,verifyCurrentRead:()=>verifyRead(auth,item)}):[];
   if(materials.length>8)failP2016('ACTION_FAILED',503);await verifyRead(auth,item);
@@ -196,7 +196,7 @@ export function createWorkbenchWebReport({pool,query,ticketQuery,lifecycle=null,
      if(url.searchParams.size)failP2016();const ticketId=uuidP2016(progress[1]);if(!lifecycle)failP2016('DISABLED',503);
      const principal=await ticketQuery.principal(authContext);
      if(request.method==='GET'&&progress[2]){const result=await lifecycle.publicProgressReceipt({ticketId,actorPrincipalId:principal.principal_id,clientCommandId:uuidP2016(progress[2]),onAuthorize:tx=>authorizeTicket(authContext,ticketId,tx,false)});if(!await authorizeTicket(authContext,ticketId,pool,false))failP2016('NOT_FOUND',404);json(response,200,result);return true;}
-     if(request.method!=='POST'||progress[2])failP2016('NOT_FOUND',404);if(!progressEnabled)failP2016('DISABLED',503);
+     if(request.method!=='POST'||progress[2])failP2016('NOT_FOUND',404);
      const raw=await readJson(request),input=normalizeWorkbenchMemberProgress(raw);validateWriteRequest(request,authContext,raw,{sessionMutation:false});if(request.headers['if-match']!=='"'+input.expected_version+'"')failP2016('VERSION_CONFLICT',409);
      const result=await lifecycle.publishPublicProgress({ticketId,actorPrincipalId:principal.principal_id,input,onAuthorize:tx=>authorizeTicket(authContext,ticketId,tx,true)});if(!await authorizeTicket(authContext,ticketId,pool,false))failP2016('NOT_FOUND',404);json(response,200,result);return true;
     }

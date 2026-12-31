@@ -205,7 +205,7 @@ async function run(options:Config):Promise<void>{
       const candidate=runtimeModule.createP2016Runtime({pool,publicOrigin,reporterOrigin:publicOrigin,principalIds:[principal.id],identityHmacKey:'h5-performance-synthetic-identity-key',flags:{TICKET_LIFECYCLE_WORKBENCH_ENABLED:true,REPORTER_TIMELINE_ENABLED:true,WECOM_TEMPLATE_CARD_ENABLED:false},externalSendEnabled:false,
         reporterHmacSecret:secret,reporterPolicy:'MEMBER_REQUIRED',reporterMemberEntry:entry,identityMapping:mapping,applicationMemberVerifier,...(options.mode==='current'?{h5EntryMemberVerifier:applicationMemberVerifier.h5EntryRead}:{}),
         yxxSelfService:{featureFlags:memberFlags,reporterFeedbackEnabled:true},ticketSelfHandlingEnabled:true,ticketStaffCompletionEnabled:true,ticketReopenRoundsEnabled:true,
-        yxxH5:{enabled:true,privateRoot,key,accessTokenProvider:token,fetchImpl:providerFetch,workbenchProgressEnabled:true},
+        yxxH5:{enabled:true,privateRoot,key,accessTokenProvider:token,fetchImpl:providerFetch},
         wecomWebOAuth:{enabled:true,corpId:entry.corpId,agentId:entry.agentId,resolveCode:async code=>({userid:'h5-perf-PERF_'+(/^PERF_([0-9]+)(?:_[a-f0-9-]+)?$/u.exec(code)?.[1]??'0')})}});
       assert.ok('server' in candidate);runtime=candidate;observeRequests(runtime,traces,readFault,ledger);return runtime.server;
     },startApp:async server=>{await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));const address=server.address();assert.ok(address&&typeof address!=='string');base='http://127.0.0.1:'+address.port;return base;},stopApp:async()=>{await runtime?.stop();}});

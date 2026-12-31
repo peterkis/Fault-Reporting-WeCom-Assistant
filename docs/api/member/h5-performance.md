@@ -1,6 +1,6 @@
 # H5 页面引导与性能读取
 
-本页是[ADR-0036](../../../adr/0036_yixiaoxiu_h5_performance_read_and_media_budgets.md)的前向接口合同。宿主为M／F，沿原成员Cookie、企业／应用范围及当前READ授权。`YIXIAOXIU_H5_ENABLED`和新增`YIXIAOXIU_H5_PERFORMANCE_ENABLED`都须显式true；默认false。原[V1自助](self-service.md)和[H5 V2](h5-v2.md)继续兼容。实现与实测状态见[实施记录](../../../plans/yixiaoxiu-h5-performance/README.md)。
+本页是[ADR-0036](../../../adr/0036_yixiaoxiu_h5_performance_read_and_media_budgets.md)的前向接口合同。宿主为M／F，沿原成员Cookie、企业／应用范围及当前READ授权。按[ADR-0077](../../../adr/0077_human_v1_standard_reads.md)随 `YIXIAOXIU_H5_ENABLED` 启用。原[V1自助](self-service.md)和[H5 V2](h5-v2.md)继续兼容。实现与实测状态见[实施记录](../../../plans/yixiaoxiu-h5-performance/README.md)。
 
 所有JSON读请求无正文，拒绝cross-site、错误Host／Origin、重复或未声明query；`no-store`。一次HTTP实际Provider资格核验按请求复用，等待后及返回前仍核当前会话／范围。当前资格拒绝401／403，Provider暂不可用503；他人或过期绑定404。不向浏览器下发目录内部身份、文件路径、token或内部备注。
 

@@ -1,3 +1,7 @@
+import {requireHumanH5Writes} from '../app/server/scripts/human-workbench-role.mjs';
+import {migrateManualReporterContact} from '../app/server/scripts/manual-reporter-contact-migrate.mjs';
+import {migrateManualSupplement} from '../app/server/scripts/manual-supplement-migrate.mjs';
+import {migrateManualReporterFeedback} from '../app/server/scripts/manual-reporter-feedback-migrate.mjs';
 import {migrateTicketReporterSex} from '../app/server/scripts/ticket-reporter-sex-migrate.mjs';
 import {fillTicketReporterSex} from '../app/server/src/ticket-reporter-sex.mjs';
 import {test} from 'node:test';
@@ -115,6 +119,14 @@ test('compiled parent aggregates APP and peer schema failures in role order and 
  try{
   await withWorkbenchDatabase({purpose:'schemaorder',run:async({pool,databaseUrl})=>{
    await createPilotAccessService({pool}).upsertPrincipal({wecomUserId:'runtime-staff',displayName:'运行接线合成坐席',roles:['ADMIN'],resolverTeamIds:['PILOT_IT']});
+   const target={databaseUrl,expectedDatabase:new URL(databaseUrl).pathname.slice(1),mode:'apply' as const};
+   await migrateTicketReporterSex(target);
+   await migrateManualReporterContact(target);
+   await assert.rejects(requireHumanH5Writes(pool),/manual_supplement_089/u);
+   await migrateManualSupplement(target);
+   await assert.rejects(requireHumanH5Writes(pool),/manual_feedback_090/u);
+   await migrateManualReporterFeedback(target);
+   await requireHumanH5Writes(pool);
    await pool.query("DELETE FROM platform.schema_migration WHERE migration_id='076_fk_indexes'");
    const f=workbenchTestSettings(directory,await unusedPort());
    f.save();
@@ -125,7 +137,7 @@ test('compiled parent aggregates APP and peer schema failures in role order and 
    assert.ok(config.enabled);
    const workerTrace=join(directory,new URL(databaseUrl).pathname.slice(1)+'-worker-boundaries.jsonl');
    // With the receipt hidden, 062 also sees the extra, now unregistered 076 indexes.
-   const appChecks='workbench_supplement_follow_up_schema,fk_indexes_schema';
+   const appChecks='workbench_supplement_follow_up_schema,workbench_follow_schema,fk_indexes_schema';
    const role=new URL('./helpers/human-workbench-boundaries-role.mjs',import.meta.url);
    for(const first of ['APP','WORKER','GATEWAY']){
     // Hold the other two at their entry points until the parent has observed the first child's exit.
@@ -176,7 +188,7 @@ test('compiled parent rejects missing personal-read schema or migration before r
    }
    const personalMissing='HUMAN_WORKBENCH_SCHEMA_REQUIRED:workbench_personal_read_schema';
    // 062 also checks the 047 receipt. Its tables and the 076 index survive a receipt-only change.
-   const receiptMissing=personalMissing+',workbench_supplement_follow_up_schema';
+   const receiptMissing=personalMissing+',workbench_supplement_follow_up_schema,workbench_follow_schema';
    await pool.query("UPDATE platform.schema_migration SET migration_id='047_test_hidden' WHERE migration_id='047_workbench_personal_read'");
    await assert.rejects(startParent(),{message:receiptMissing});
    await pool.query("UPDATE platform.schema_migration SET migration_id='047_workbench_personal_read' WHERE migration_id='047_test_hidden'");

@@ -27,4 +27,4 @@
 
 先核对[088 代录资料](../workbench/manual-directory-admission.md)及 065 媒体登记、目标库名和备份。使用 `PILOT_DATABASE_URL` 与 `WORKBENCH_EXPECTED_DATABASE`，执行 `node .build/runtime/app/server/scripts/manual-supplement-migrate.mjs --check` 只读预检。仅在具名授权范围内用 `--apply` 安装[089 扩展](../../../app/server/scripts/manual-supplement-migrate.mts)，再检查应为 `NOOP_ALREADY_APPLIED`。安装需短时独占媒体表。保留旧外键及 Web 约束，增加预留工单、版本和材料关联，使用独立迁移登记。
 
-启用 H5、本人列表、自助写入、代录本人核验及工作人员补充跟进后，将 `YIXIAOXIU_H5_MANUAL_SUPPLEMENT_ENABLED` 设为 `true` 才开放入口。默认关闭。暂停时设回 `false` 并重新加载受控配置，保留 089、原记录和历史读取。无需关闭 H5 或清除附件。
+正式工作台启用 H5 时校验 089、090。代录本人补充随 H5 装配，仅在本人绑定有效、我的工单与自助写权限有效、状态和版本允许时提交。撤销新写权限后仍按当前本人读权核对原 UUID。暂停或回退时保留 089、原记录与历史附件。

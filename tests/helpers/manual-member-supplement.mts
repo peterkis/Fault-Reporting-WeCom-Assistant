@@ -62,15 +62,15 @@ async function webMedia(f:T43Fixture,media:string){
 }
 export async function testManualSupplementDisabled(){
   await withT43Fixture(async f=>{
-    const {ref,path,v}=await setup(f,true,false);
+    const {ref,path,v}=await setup(f,false,false);
     assert.equal((await get(f.member,'/api/reporter/tickets/'+ref)).manual_source,'PHONE');
     assert.equal((await f.member.post(path,command(v))).status,404);
     assert.equal((await f.member.post(base+ref+'/media/uploads',{client_command_id:randomUUID(),expected_ticket_version:v})).status,404);
-    assert.equal((await f.pool.query('SELECT 1 FROM workbench_reporter.manual_supplement')).rowCount,0);
+    assert.equal((await f.pool.query("SELECT to_regclass('workbench_reporter.manual_supplement')")).rows[0]?.to_regclass,null);
     assert.equal((await f.pool.query('SELECT 1 FROM intake.web_media_upload')).rowCount,0);
     const media=await upload(f,'',1,f.member,false);
     assert.equal((await webMedia(f,media)).status,202);
-    assert.equal((await f.pool.query("SELECT 1 FROM intake.web_media_upload WHERE media_ref=$1 AND state='BOUND' AND intake_id IS NOT NULL AND manual_ticket_id IS NULL",[media])).rowCount,1);
+    assert.equal((await f.pool.query("SELECT 1 FROM intake.web_media_upload WHERE media_ref=$1 AND state='BOUND' AND intake_id IS NOT NULL",[media])).rowCount,1);
     const web=await f.webReport('合成网页报修，打印机无法打印。');
     assert.ok(web.requestRef);
     assert.equal((await f.member.post('/api/yixiaoxiu/requests/'+web.requestRef+'/supplements',
@@ -159,7 +159,7 @@ export async function testManualSupplement(){
     assert.equal((await f.pool.query('SELECT 1 FROM intake.web_request_binding WHERE intake_id=$1',[ticket.intakeId])).rowCount,0);
     assert.doesNotMatch(JSON.stringify(await get(f.member,'/api/reporter/tickets/'+ref+'/timeline')),/INTERNAL_MRD17/u);
     assert.equal(f.senderCalls.length,0);
-  },{reporterDirectory:true,manualMemberH5:true,manualSupplement:true,manualFeedbackEnabled:true,appOnly:true});
+  },{reporterDirectory:true,manualMemberH5:true,manualSupplement:true,appOnly:true});
 }
 
 async function duringMediaWait(f:T43Fixture,target:Setup,media:string,change:()=>Promise<void>){

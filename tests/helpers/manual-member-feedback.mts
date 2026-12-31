@@ -8,7 +8,6 @@ import {applicationMemberBinding} from '../../app/server/src/yxx-application-mem
 import {followSchemaReady} from '../../app/server/scripts/workbench-follow-migrate.mjs';
 import {conversationDeliveryReceiptSchemaReady} from '../../app/server/src/p2-006-delivery-command-schema.mjs';
 import {migrateManualReporterFeedback} from '../../app/server/scripts/manual-reporter-feedback-migrate.mjs';
-import {readWorkbenchH5RuntimeOptions} from '../../app/server/src/human-workbench-configuration.mjs';
 import {lockP2016Realtime} from '../../app/server/src/p2-016-realtime-appender.mjs';
 import {transactionP2016} from '../../app/server/src/p2-016-domain-contracts.mjs';
 import {createYxxProfile} from '../../app/server/src/p2-g2-yixiaoxiu-profile.mjs';
@@ -50,8 +49,8 @@ export async function legacyFeedback(f:T11Fixture,config:{corpId:string;agentId:
     assert.ok(manualAccess);
     const app=createYxxProfile({profile:'MEMBER_SELF_SERVICE',pool:f.pool,oauth,publicOrigin:entryOrigin,
       reporterMemberEntry:config,identityMapping,manualAccess,reporterHmacSecret:entryKey,appNotifications,
-      yxxSelfService:{featureFlags:{YIXIAOXIU_SELF_SERVICE_ENABLED:true,YIXIAOXIU_MY_REPORTS_ENABLED:true},reporterFeedbackEnabled:true},
-      h5:{enabled:true,manualFeedbackEnabled:enabled,privateRoot:join(process.cwd(),'.build','runtime','tmp'),key:new Uint8Array(32).fill(13)}});
+      yxxSelfService:{featureFlags:{YIXIAOXIU_SELF_SERVICE_ENABLED:true,YIXIAOXIU_MY_REPORTS_ENABLED:true},reporterFeedbackEnabled:enabled},
+      h5:{enabled:true,privateRoot:join(process.cwd(),'.build','runtime','tmp'),key:new Uint8Array(32).fill(13)}});
     try{
       const member=httpBrowser(await listenYxx(app.server));
       await loginYxx(member,{code:'legacy-feedback-'+(enabled?'on':'off')});
@@ -228,11 +227,6 @@ async function expired(f:T43Fixture,path:string,input:ReturnType<typeof command>
 }
 
 export async function exerciseManualFeedback(appOnly:boolean){
-  assert.equal(readWorkbenchH5RuntimeOptions({}).manualFeedbackEnabled,undefined);
-  assert.throws(()=>readWorkbenchH5RuntimeOptions({YIXIAOXIU_H5_MANUAL_FEEDBACK_ENABLED:'true'}));
-  assert.throws(()=>readWorkbenchH5RuntimeOptions({YIXIAOXIU_H5_MANUAL_FEEDBACK_ENABLED:'1'}));
-  assert.equal(readWorkbenchH5RuntimeOptions({YIXIAOXIU_H5_ENABLED:'true',YIXIAOXIU_H5_MANUAL_FEEDBACK_ENABLED:'true',
-    YIXIAOXIU_H5_PRIVATE_ROOT:process.cwd(),YIXIAOXIU_H5_MEDIA_KEY_HEX:'a'.repeat(64)}).manualFeedbackEnabled,true);
   await withT43Fixture(async f=>{
     const admin=f.staff[0],other=f.members[1],directory=f.directory;
     assert.ok(admin&&other&&directory);
@@ -336,5 +330,5 @@ export async function exerciseManualFeedback(appOnly:boolean){
       assert.equal((await f.member.get(path+'/commands/'+intent.client_command_id)).status,404);
     }
     console.log('MRD18',appOnly?'APP_OPENID':'DELEGATED','manual origins and receipts 2, rounds 3, external sends 0');
-  },{appOnly,reporterDirectory:true,manualMemberH5:true,manualFeedbackEnabled:true});
+  },{appOnly,reporterDirectory:true,manualMemberH5:true});
 }

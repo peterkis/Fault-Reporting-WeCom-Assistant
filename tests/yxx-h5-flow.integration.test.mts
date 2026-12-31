@@ -181,7 +181,7 @@ test('H5 real HTTP, Core, media Worker and current workbench READ share one isol
       flags:{TICKET_LIFECYCLE_WORKBENCH_ENABLED:true as const,REPORTER_TIMELINE_ENABLED:true,WECOM_TEMPLATE_CARD_ENABLED:false},externalSendEnabled:false,mvpNotificationsEnabled:true,
       reporterHmacSecret:entryKey,reporterPolicy:'MEMBER_REQUIRED',reporterMemberEntry:config,identityMapping:mapping,applicationMemberVerifier:createApplicationMemberVerifier({accessTokenProvider:tokenProvider,fetchImpl}),
       yxxSelfService:{featureFlags:memberFlags,reporterFeedbackEnabled:true},ticketSelfHandlingEnabled:true,ticketStaffCompletionEnabled:true,ticketReopenRoundsEnabled:true,
-      yxxH5:{enabled:true,privateRoot:root,key,accessTokenProvider:tokenProvider,fetchImpl,workbenchProgressEnabled:true},
+      yxxH5:{enabled:true,privateRoot:root,key,accessTokenProvider:tokenProvider,fetchImpl},
       wecomWebOAuth:{enabled:true,corpId:config.corpId,agentId:config.agentId,resolveCode:async code=>({userid:code==='A'?'h5-open-a':'h5-open-b'})}});
     assert.ok('server' in runtime,'the explicitly enabled H5 runtime must provide its real HTTP server');
     const worker=createP2016OrchestrationWorker({pool,mvpPolicy:true,identityHmacKey:'h5-flow-synthetic-identity-key',notifications:runtime.notifications,realtime:runtime.realtimeProjector,yxxSelfService:{featureFlags:memberFlags}});

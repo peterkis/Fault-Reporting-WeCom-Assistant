@@ -22,7 +22,7 @@ interface Options {
   command:Pick<YxxSelfServiceCommand,'authorize'|'revalidateWrite'>;
   quota:YxxQuota;
   secret:string;
-  enabled:boolean;
+  canWrite:boolean;
   recoveryEnabled:boolean;
 }
 function fail(code:string,status=409):never{throw Object.assign(Error(code),{code,status});}
@@ -32,7 +32,7 @@ async function clock(tx:PostgresTransaction){
   return BigInt(stamp.epoch);
 }
 
-export function createManualReporterFeedback({pool,access,authorization,command,quota,secret,enabled,recoveryEnabled}:Options){
+export function createManualReporterFeedback({pool,access,authorization,command,quota,secret,canWrite,recoveryEnabled}:Options){
   const mac=(...input:string[])=>createHmac('sha256',secret).update(JSON.stringify(input)).digest();
   const actor=(s:YxxMemberScope)=>mac('MANUAL_REPORTER_FEEDBACK',s.sourceCorpScope,s.sourceAppScope,s.scopeHash,s.proofRef).toString('hex');
   function credential(owner:string,ref:string,round:CompletedTicketRound,issued:bigint){
@@ -77,10 +77,10 @@ export function createManualReporterFeedback({pool,access,authorization,command,
         return (previous&&previous.ticket_id===original.ticket_id&&previous.result.public_ref===ref
           ?{...base,state:'COMMITTED',result:{...previous.result,replayed:true}}:{...base,state:'UNKNOWN'}) satisfies ReporterFeedbackReceipt;
       }
-      const round=enabled?await completedTicketRound(tx,original.ticket_id):null;
+      const round=canWrite?await completedTicketRound(tx,original.ticket_id):null;
       const issued=round?await clock(tx):0n;
       const current=await finish();
-      const active=enabled&&current.write_flag&&current.flags.YIXIAOXIU_SELF_SERVICE_ENABLED&&
+      const active=canWrite&&current.write_flag&&current.flags.YIXIAOXIU_SELF_SERVICE_ENABLED&&
         current.flags.YIXIAOXIU_MY_REPORTS_ENABLED&&!!current.csrf_token;
       const feedback_context:YxxFeedbackContext=active&&round&&round.source_intake_id===original.source_intake_id
         ?{schema_version:1,can_feedback:true,completed_round_ref:credential(owner,ref,round,issued).toString('base64url'),
@@ -95,7 +95,7 @@ export function createManualReporterFeedback({pool,access,authorization,command,
   }
 
   async function accept(request:IncomingMessage,ref:string,input:unknown):Promise<ReporterFeedbackResult>{
-    if(!enabled)fail('YXX_MEMBER_WRITE_DISABLED',403);
+    if(!canWrite)fail('YXX_MEMBER_WRITE_DISABLED',403);
     const value=parseYxxFeedbackInput(input);
     const write=await command.authorize({request,input:value,kind:'FEEDBACK'});
     const {reader,owner,commandScope}=await prepare(request);

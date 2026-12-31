@@ -18,7 +18,7 @@
 | 团队工作、与我有关、本人关注 | human-v1 基础能力 | 依赖 044，基于当前 READ，关注不扩大权限或改变责任 |
 | 节点通知、投递异常、受控恢复 | mvpNotificationsEnabled、ticketRoundNotificationsEnabled、notificationExceptionsEnabled | App 生成／消费原轮次通知意图，Worker 执行 Delivery，Gateway Sender；依赖接单、工作人员完工、模板、时间线、MEMBER_REQUIRED |
 | 报修人查询、仍未解决 | MEMBER_REQUIRED、已证明的成员映射与 OAuth；yxxSelfService 的两个原 flags、reporterFeedbackEnabled；botReporterFeedbackEnabled | App；Web requestRef 与 Bot publicRef 分别原报修人验证；无 H5 映射的单独接收模式不装配自助／反馈 |
-| 新版 H5、多媒体、催单／评价、管理端 Web 材料与催单提醒 | yxxH5.enabled；原成员 flags 保持；公开进度另需 workbenchProgressEnabled | 显式 H5 环境；App 的同源成员／工作人员双权限；Worker 的单并发转码与到期清理，064／065 |
+| 新版 H5、多媒体、催单／评价、管理端 Web 材料与催单提醒 | yxxH5.enabled；原成员 flags 保持；公开进度限当前有处理权的责任人 | 显式 H5 环境；App 的同源成员／工作人员双权限；Worker 的单并发转码与到期清理，064／065 |
 
 只启用上述组合。H5 显式开启时挂载 Web 材料读取，并复用站内提醒消费本轮催单；不是原通道附件开关的放宽。检索、关注和站内提醒随正式工作台提供。原附件、核实目录候选、Incident、AI、预约、活动、看板拖动、接管工单、撤派／退回等未列选项保持原默认值。H5 关闭时原提醒默认值保持。原动作仍按当前授权和状态决定是否可用。
 
@@ -219,9 +219,7 @@ human-v1 显式启用 `mvpNotificationsEnabled=true`；通用 Runtime 默认 fal
 | 字段 | 默认／要求 | 角色边界 |
 | --- | --- | --- |
 | `YIXIAOXIU_H5_ENABLED` | 缺省 `false`；只接受字面量 `true`／`false` | 显式传入 App／Worker，Gateway 不接收 |
-| `YIXIAOXIU_H5_PERFORMANCE_ENABLED` | 独立默认 `false`，H5关闭时不能单独true；开启前显式应用066预览迁移 | App最小页面引导／统计／补充分页、媒体HEAD／Range／THUMBNAIL及Worker预览；原V1/V2保持 |
 | `YIXIAOXIU_H5_PREVIOUS_STATIC_ROOT` | 可选绝对路径，上一代已验证编译H5目录；H5关闭时不接受 | 仅回退登记的旧资源，不回退HTML、源码或设计原件 |
-| `YIXIAOXIU_H5_PROGRESS_ENABLED` | 独立默认 `false`；H5 关闭时不能单独为 `true` | App 的当前处理人公开进度写入；READ、原用途回执与新 WRITE 分开 |
 | `YIXIAOXIU_H5_PRIVATE_ROOT` | H5 开启时必需，绝对路径；预先准备的独立私有目录，不放在公开静态目录下 | App／Worker；构造器不自动创建根目录 |
 | `YIXIAOXIU_H5_MEDIA_KEY_HEX` | H5 开启时必需，64 位十六进制，即 32 字节 AES 密钥；不复用身份／Reporter 密钥 | App／Worker，日志与浏览器不接收 |
 | `YIXIAOXIU_H5_FFMPEG_PATH` | H5 开启时必需，显式绝对程序路径 | 仅 Worker，App／Gateway 不接收 |
@@ -237,11 +235,11 @@ APP 收到新照片和视频后只在内存处理。视频经本机 IPC 交给 W
 
 启用前核对 [064 成员服务迁移](../../database/migrations/064_yixiaoxiu_h5_member_service.sql) 与 [065 Web 媒体迁移](../../database/migrations/065_yixiaoxiu_h5_web_media.sql) 的当前编译候选、checksum 和适用库。只有在具名数据库授权范围内才显式 apply；配置 `--check` 和 App／Worker 启动不会自动执行迁移 SQL，不得为通过 readiness 自动写迁移账本。H5 开启但迁移缺失时按 `yxx_h5_schema` 失败关闭。064／065 的本地合成应用不能改写旧迁移或视为现场批准。
 
-H5 媒体上传的 `expires_epoch_ms` 初始为预留时间加 24 小时。绑定时，系统取传入的留存截止时间与 Web Request Binding、Submission、Intake 三条记录留存截止时间中的最早值。数据库物理时间达到或超过该时间后，已启用的 H5 Worker 会清理尚未标记清理的原件、播放副本和缩略图，包括已绑定到工单的文件。Worker 在上传记录写入 `purged_epoch_ms`，工单和全部关联数据行继续保留。转码失败、停止或关闭新写不提前删除原件。停止时沿原父进程关闭顺序取消并等待 H5 流、私有存储和转码任务。
+H5 媒体上传的 `expires_epoch_ms` 初始为预留时间加 24 小时。绑定时，系统取传入的留存截止时间与 Web Request Binding、Submission、Intake 三条记录留存截止时间中的最早值。数据库物理时间达到或超过该时间后，已启用的 H5 Worker 会清理尚未标记清理的原件、播放副本和缩略图，包括已绑定到工单的文件。Worker 在上传记录写入 `purged_epoch_ms`，工单和全部关联数据行继续保留。历史原件仍按原保留期清理。新照片与视频仅在合格成品产生后才可入库。停止时沿原父进程关闭顺序取消并等待 H5 流、私有存储和转码任务。
 
-只停公开进度写入时设置 `YIXIAOXIU_H5_PROGRESS_ENABLED=false`；只停成员新写沿原 `write_flag`／成员写开关，保留 H5 当前获权历史 READ 和原用途核对。`YIXIAOXIU_H5_ENABLED=false` 则退出新版页面／新路由，保留原 V1 读取、数据库和私有文件；它不是删除、回滚迁移或轮换密钥的命令。
+只停成员新写沿原 `write_flag`／成员写开关，保留 H5 当前获权历史 READ 和原用途核对。`YIXIAOXIU_H5_ENABLED=false` 则退出新版页面／新路由，保留原 V1 读取、数据库和私有文件；它不是删除、回滚迁移或轮换密钥的命令。
 
-只回退新增性能读取时设置`YIXIAOXIU_H5_PERFORMANCE_ENABLED=false`，保留H5和媒体原件读取；浏览器只对明确的`YXX_H5_ENTRY_DISABLED`回原读取。停止新预览生成后仍由原Worker到期清理已存在的预览，不能因回退延长材料留存。[性能读取合同](../api/member/h5-performance.md)记录每实例32MiB媒体缓冲、8项等待和60秒含排队截止；App与性能路径Worker合计受控媒体缓冲最多60MiB，并非跨进程共享32MiB，RSS及FFmpeg内存另行测量。实机效果与部署仍需独立验证及授权。
+旧版服务明确返回 `YXX_H5_ENTRY_DISABLED` 时保留跨版本读取兼容。[性能读取合同](../api/member/h5-performance.md)记录每实例32MiB媒体缓冲、8项等待和60秒含排队截止；App与性能路径Worker合计受控媒体缓冲最多60MiB，并非跨进程共享32MiB，RSS及FFmpeg内存另行测量。实机效果与部署仍需独立验证及授权。
 
 反向代理除原成员路径外，还须保留 `/wecom/yixiaoxiu/assets/` 的编译资源请求。服务只读取本次 Vite manifest 可达的同源 JS／CSS／字体／图片，拒绝设计稿、preview、manifest／inventory 和符号链接；原 Reporter 卡片仍走下文 `/reporter/` 资源路径。不得用公开私有存储目录或放宽 CSP 来修复缺失资源。
 
@@ -494,7 +492,7 @@ H5 V2 的本地验证单独绑定本次源码／制品和原始输出，不把�
 
 ## H5 新照片与短视频的成品写入
 
-依据 [ADR-0076](../../adr/0076_h5_visual_ingress.md)。H5 只服从 `YIXIAOXIU_H5_ENABLED` 总开关及原有身份和业务授权。升级前从环境文件或编排配置移除 `YIXIAOXIU_H5_MEDIA_COMPRESSION_ENABLED` 与 `YIXIAOXIU_H5_COMPACT_MEDIA_ENABLED`。无论残留值为 true 还是 false，新进程都不解析、不向角色透传，不能恢复旧存储行为。其他权限、人员、页面性能和业务开关保持独立。使用相同 H5 私有根与现有密钥的 APP / WORKER 必须同机、同一 IPC 命名空间并成对切换。GATEWAY 不接收该开关。Worker 保留受控 FFmpeg/FFprobe 路径，使用 Windows 命名管道或 Linux 抽象 Unix 套接字。没有新增 TCP 服务。运行环境须支持当前 Node 版本和对应 IPC。H5 启用需 064/065/066/069/070、sharp 与可执行媒体工具。069 仅承载诊断字段。工作台权限跟随工单查看权。
+依据 [ADR-0076](../../adr/0076_h5_visual_ingress.md)。H5 只服从 `YIXIAOXIU_H5_ENABLED` 总开关及原有身份和业务授权。升级前从环境文件或编排配置移除 `YIXIAOXIU_H5_MEDIA_COMPRESSION_ENABLED` 与 `YIXIAOXIU_H5_COMPACT_MEDIA_ENABLED`。无论残留值为 true 还是 false，新进程都不解析、不向角色透传，不能恢复旧存储行为。其他人员与业务授权保持独立。使用相同 H5 私有根与现有密钥的 APP / WORKER 必须同机、同一 IPC 命名空间并成对切换。GATEWAY 不接收该开关。Worker 保留受控 FFmpeg/FFprobe 路径，使用 Windows 命名管道或 Linux 抽象 Unix 套接字。没有新增 TCP 服务。运行环境须支持当前 Node 版本和对应 IPC。H5 启用需 064/065/066/069/070、sharp 与可执行媒体工具。069 仅承载诊断字段。工作台权限跟随工单查看权。
 
 切换前确认上游代理的媒体 PUT 请求体流式转发，关闭该路由的请求体磁盘缓冲，避免请求体日志、转储和交换文件留存，核对上传体积及超时阈值。为避免未绑定旧草稿在切换时失效，先停止新上传并排空在途任务。切换后确认 Worker 首轮正常，bootstrap 公布 15 秒，非敏感合成样片能保存并生成小图。检查 H5 相机、相册、补充上传和 PC 实际请求。列表应只请求小图，点击音视频后才请求播放内容。每次 GET、HEAD 和 Range 都要验证当前会话、原始归属和工单 READ。临时原件不加密、不落盘仅覆盖自有应用处理链路，不控制手机系统相册和企微原生临时素材生命周期。
 
@@ -511,3 +509,9 @@ H5 V2 的本地验证单独绑定本次源码／制品和原始输出，不把�
 [ADR-0077](../../adr/0077_human_v1_standard_reads.md) 将工单搜索、站内提醒和本人关注作为 human-v1 基础能力。从旧 JSON 删除 `workbenchSearchEnabled`、`workbenchRemindersEnabled`、`workbenchFollowEnabled` 和目录中的 `pinyinEnabled`。旧环境中的 H5 性能参数不再读取。旧客户端读协议保留，聚合引导、分页、缩略图、Range 和当前成员复核均随 H5 启用。H5 关闭不影响工作台站内提醒和主动关注。
 
 有授权检索来源时核对 087、词典与当前快照版本，Worker 先为获准范围构建索引。授权文件仅属于 APP；缺少授权、已过期或不在可见范围时不得扩大候选集。关注依赖 044，不扩大工单权限。回退保留关注关系与搜索投影，使用兼容配置及制品。
+
+## 第三批 H5 授权与迁移
+
+按 [ADR-0078](../../adr/0078_h5_member_writes.md) 只使用 `YIXIAOXIU_H5_ENABLED`。删除历史环境中的 `YIXIAOXIU_H5_PERFORMANCE_ENABLED`、`YIXIAOXIU_H5_PROGRESS_ENABLED`、`YIXIAOXIU_H5_MANUAL_SUPPLEMENT_ENABLED` 和 `YIXIAOXIU_H5_MANUAL_FEEDBACK_ENABLED`。残留值无效，不能单独停写。升级前确认原有本人身份、成员业务读写范围和当前处理人权限。仅需限制新写时收回对应业务授权。停用 H5 则同时退出 H5 页面与新路由，不删除历史材料及回执。
+
+human-v1 首次启用前按[本人补充](../api/member/manual-supplements.md)和[本人反馈](../api/workbench/manual-member-feedback.md)分别检查 089、090，089 的前置项包括 081、088，需要校验结构，无需开放字段读取。APP 校验登记与约束，缺失或漂移会阻止就绪。只有取得具名授权才可单独执行迁移。回退优先暂停入口，使用具备同等工单鉴权、成品存储和历史记录读取能力的兼容制品，保留已使用过的回执和重开轮次。

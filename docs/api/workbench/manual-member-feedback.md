@@ -20,5 +20,5 @@
 
 1. 使用 PostgreSQL 18，在具名授权的目标库预先备份，确认 `PILOT_DATABASE_URL` 与 `WORKBENCH_EXPECTED_DATABASE`。编译后执行 `node .build/runtime/app/server/scripts/manual-reporter-feedback-migrate.mjs --check`。该[迁移](../../../app/server/scripts/manual-reporter-feedback-migrate.mts)独立核对原 050 回执、两项约束以及自己的登记，未安装时为 `PENDING`。v2 资料另需 [088](manual-directory-admission.md)，旧 v1 不依赖 v2 资料。
 2. 经单独授权使用 `--apply`，在同一事务内短暂排他锁定工单命令回执与重开记录，锁等待 3 秒，单语句 30 秒。成功为 `APPLIED`，复查为 `NOOP_ALREADY_APPLIED`。历史记录不改写。权限、结构、目标库或摘要不符时暂停，核查原因后重试。
-3. 先升级能识别 `MANUAL_REPORTER` 的服务端和 PC，再在已开放 H5、本人自助、我的工单、反馈及完工重开的应用上显式设置 `YIXIAOXIU_H5_MANUAL_FEEDBACK_ENABLED=true`。默认关闭。验证时对照[隔离 HTTP、数据库和浏览器用例](../../../tests/helpers/manual-member-feedback.mts)。
-4. 设为 `false` 并重启可停止新反馈，保留现有本人读取与原 UUID 核对。只有未产生任何代录反馈或重开记录、已停止写入且批准回退时才使用 `--rollback`。已有业务记录时拒绝回退，保留兼容读取器、约束与回执，不删除已提交事实。
+3. 先升级能识别 `MANUAL_REPORTER` 的服务端和 PC，在校验 089、090 后启用 H5，沿用原成员自助、本人查询、反馈与完工重开授权。验证时对照[隔离 HTTP、数据库和浏览器用例](../../../tests/helpers/manual-member-feedback.mts)。
+4. 撤销成员业务写权限可停止新反馈，保留现有本人读取与原 UUID 核对。只有未产生任何代录反馈或重开记录、已停止写入且批准回退时才使用 `--rollback`。已有业务记录时拒绝回退，保留兼容读取器、约束与回执，不删除已提交事实。

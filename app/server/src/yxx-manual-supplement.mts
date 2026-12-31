@@ -15,7 +15,7 @@ const open=new Set(['NEW','QUEUED','ACCEPTED','IN_PROGRESS','WAITING_REQUESTER',
 type Target=Awaited<ReturnType<ManualMemberReader['authorize']>>;
 type Receipt={id:string;ticket_id:string;command_hash:string;input_revision:string;current:boolean};
 type Options={pool:PostgresPool;access:ManualMemberAccess;command:YxxSelfServiceCommand;quota:YxxQuota;
-  authorization:ReturnType<typeof createYxxSelfServiceAuthorization<IncomingMessage>>;media:YxxH5Media;enabled:boolean};
+  authorization:ReturnType<typeof createYxxSelfServiceAuthorization<IncomingMessage>>;media:YxxH5Media};
 function reject(code:string,status=409):never{throw Object.assign(Error(code),{code,status});}
 function parse(raw:unknown){
   const input=exactYxx(raw,['schema_version','client_command_id','expected_ticket_version','text','media_refs']);
@@ -62,17 +62,17 @@ async function lockUploads(tx:PostgresTransaction,scope:YxxMemberScope,target:Ta
 
 // The member proof and OAuth check are prepared before entering a transaction.
 // Only the original retained manual target can receive these Web materials.
-export function createManualSupplement({pool,access,command,quota,authorization,enabled,media}:Options){
+export function createManualSupplement({pool,access,command,quota,authorization,media}:Options){
   async function prepare(request:IncomingMessage,scope:YxxMemberScope,alreadyChecked:boolean){
     const reader=await access.prepare(readWeComCookie(request,sessionName),alreadyChecked);
     if(!reader||reader.owner!==scope.scopeHash)failYxx('NOT_FOUND');
     return reader;
   }
   async function readerForWrite(request:IncomingMessage,input:unknown){
-    if(!enabled)failYxx('NOT_FOUND');
     const context=await command.authorize({request,input,kind:'SUPPLEMENT'});
     if(!context.flags.YIXIAOXIU_MY_REPORTS_ENABLED)failYxx('MEMBER_REQUIRED');
     const reader=await prepare(request,context.scope,Boolean(context.notification_recipient));
+    if(!await hasManualSupplements(pool))failYxx('NOT_FOUND');
     const verify=async(tx:PostgresTransaction)=>{
       await command.revalidateWrite({request,context,transaction:tx});
       reader.check();
@@ -85,13 +85,13 @@ export function createManualSupplement({pool,access,command,quota,authorization,
     const reader=await prepare(request,context.scope,context.identity_mode==='VERIFIED_APP_OPENID');
     const target=await reader.authorize(pool,ref);
     const installed=await hasManualSupplements(pool);
-    if(installed&&enabled)await requireManualSupplements(pool);
+    if(installed)await requireManualSupplements(pool);
     const row=installed&&id?await lookup(pool,reader.owner,uuidP2016(id)):null;
     const current=await reader.authorize(pool,ref);
     await authorization.revalidate(request,context);reader.check();
     if(current.ticket_id!==target.ticket_id)failYxx('NOT_FOUND');
     if(id)return {client_command_id:id,state:row?.current&&row.ticket_id===current.ticket_id?'COMMITTED':'UNKNOWN'};
-    return {can_supplement:enabled&&installed&&context.flags.YIXIAOXIU_SELF_SERVICE_ENABLED&&context.write_flag&&open.has(current.ticket_status),
+    return {can_supplement:installed&&context.flags.YIXIAOXIU_SELF_SERVICE_ENABLED&&context.write_flag&&open.has(current.ticket_status),
       ticket_version:current.ticket_version};
   }
   async function reserve(request:IncomingMessage,ref:string,input:unknown,version:number){

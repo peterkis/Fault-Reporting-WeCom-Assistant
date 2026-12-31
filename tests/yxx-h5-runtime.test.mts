@@ -317,7 +317,7 @@ test('H5 runtime and CLI stay disabled by default and reject non-boolean enablem
   for(const value of ['TRUE','1','yes',''])assert.throws(()=>readWorkbenchH5RuntimeOptions({YIXIAOXIU_H5_ENABLED:value}),/YIXIAOXIU_H5_ENABLED/u);
   // Exercise malformed JavaScript input without weakening the TypeScript contract.
   assert.throws(()=>Reflect.apply(validateYxxH5RuntimeOptions,undefined,[{enabled:'true'}]),/CONFIG_INVALID/u);
-  assert.throws(()=>readWorkbenchH5RuntimeOptions({YIXIAOXIU_H5_PROGRESS_ENABLED:'true'}),/YIXIAOXIU_H5_PROGRESS_ENABLED/u);
+  assert.deepEqual(readWorkbenchH5RuntimeOptions({YIXIAOXIU_H5_PROGRESS_ENABLED:'true'}),{enabled:false});
   assert.equal(readWorkbenchH5RuntimeOptions({YIXIAOXIU_H5_PERFORMANCE_ENABLED:'true'}).enabled,false);
   assert.throws(()=>readWorkbenchH5RuntimeOptions({YIXIAOXIU_H5_PREVIOUS_STATIC_ROOT:privatePath}),/YIXIAOXIU_H5_PREVIOUS_STATIC_ROOT/u);
   assert.equal(validateYxxH5RuntimeOptions({enabled:false}),false);
@@ -325,7 +325,7 @@ test('H5 runtime and CLI stay disabled by default and reject non-boolean enablem
 
 test('explicit H5 configuration requires a private absolute root, 256-bit key and Worker executable pair',()=>{
   const app=readWorkbenchH5RuntimeOptions(h5Env);
-  assert.equal(app.enabled,true);assert.equal(app.key?.byteLength,32);assert.equal(app.workbenchProgressEnabled,false);assert.equal(Object.hasOwn(app,'performanceEnabled'),false);
+  assert.equal(app.enabled,true);assert.equal(app.key?.byteLength,32);assert.equal(Object.hasOwn(app,'performanceEnabled'),false);
   assert.equal(app.ffmpegPath,undefined);assert.equal(app.ffprobePath,undefined);
   assert.equal(validateYxxH5RuntimeOptions(app),true);
   assert.throws(()=>validateYxxH5RuntimeOptions(app,'WORKER'),/CONFIG_INVALID/u);
@@ -336,7 +336,7 @@ test('explicit H5 configuration requires a private absolute root, 256-bit key an
   assert.throws(()=>readWorkbenchH5RuntimeOptions({...h5Env,YIXIAOXIU_H5_PRIVATE_ROOT:'relative/root'}),/PRIVATE_ROOT/u);
   assert.throws(()=>readWorkbenchH5RuntimeOptions({...h5Env,YIXIAOXIU_H5_MEDIA_KEY_HEX:'gg'.repeat(32)}),/MEDIA_KEY_HEX/u);
   assert.throws(()=>validateYxxH5RuntimeOptions({...worker,key:Buffer.alloc(31)}),/CONFIG_INVALID/u);
-  assert.equal(readWorkbenchH5RuntimeOptions({...h5Env,YIXIAOXIU_H5_PROGRESS_ENABLED:'true'}).workbenchProgressEnabled,true);
+  assert.deepEqual(readWorkbenchH5RuntimeOptions({...h5Env,YIXIAOXIU_H5_PROGRESS_ENABLED:'true'}),readWorkbenchH5RuntimeOptions(h5Env));
   assert.deepEqual(readWorkbenchH5RuntimeOptions({...h5Env,YIXIAOXIU_H5_PERFORMANCE_ENABLED:'false'}),app);
   assert.equal(readWorkbenchH5RuntimeOptions({...h5Env,YIXIAOXIU_H5_PREVIOUS_STATIC_ROOT:privatePath}).previousStaticRoot,privatePath);
   assert.deepEqual(readWorkbenchH5RuntimeOptions({...h5Env,YIXIAOXIU_H5_PERFORMANCE_ENABLED:'1'}),app);
@@ -560,7 +560,7 @@ test('App composition derives SDK identity from the supplied member entry and re
   const key=Buffer.alloc(32,7),options={enabled:true,privateRoot:directory,key,accessTokenProvider:async()=> 'synthetic-token'};
   const runtime=createYxxH5Runtime({pool:database,scopeSecret:'runtime-test-secret'.repeat(3),publicOrigin:'https://synthetic.invalid',corpId:'current-corp',agentId:'42',options});
   try{
-    assert.deepEqual(runtime.sdk,{enabled:true,corp_id:'current-corp',agent_id:'42'});assert.equal(runtime.workbenchProgressEnabled,false);
+    assert.deepEqual(runtime.sdk,{enabled:true,corp_id:'current-corp',agent_id:'42'});
     await runtime.runOnce();assert.equal(database.totalCount,0,'App owns no media Worker pump');
     await runtime.close();await runtime.close();assert.equal(end.mock.callCount(),0);
     assert.deepEqual(runtime.media?.ownedResourceState(),{active:0,plaintext_bytes:0});assert.deepEqual(await readdir(directory),[]);

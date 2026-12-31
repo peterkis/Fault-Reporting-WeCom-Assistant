@@ -1,3 +1,5 @@
+import {requireManualSupplements} from '../src/manual-supplement-schema.mjs';
+import {manualFeedbackSchema} from '../src/manual-reporter-feedback-schema.mjs';
 import {requireIdentityDirectory} from '../src/manual-reporter-identity.mjs';
 import {createWorkbenchActorAvatarWorker,actorAvatarSchemaReady} from '../src/workbench-actor-avatars.mjs';
 import {mediaConversionDiagnosticsReady,mediaPreviewSchemaReady} from '../src/yxx-h5-media.mjs';
@@ -63,6 +65,12 @@ export const HUMAN_WORKBENCH_OPTIONS={
  yxxSelfService:{featureFlags:{YIXIAOXIU_SELF_SERVICE_ENABLED:true,YIXIAOXIU_MY_REPORTS_ENABLED:true},reporterFeedbackEnabled:true,reporterFeedbackDraftRecoveryEnabled:false},
 } satisfies Partial<P2016RuntimeOptions>;
 
+export async function requireHumanH5Writes(pool:PostgresPool){
+ try{await requireManualSupplements(pool);}catch{throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:manual_supplement_089');}
+ const status=await manualFeedbackSchema(pool).catch(()=>null);
+ if(status!=='NOOP_ALREADY_APPLIED')throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:manual_feedback_090');
+}
+
 /** Tests may replace external HTTP/SDK leaves only; parsing, auth, business, DB and all three roles remain real. */
 export interface WorkbenchExternalBoundaries {fetchImpl?:typeof fetch;clientFactory?:NonNullable<Parameters<typeof createP2G1WeComGateway>[0]>['clientFactory']}
 export async function main(argv=process.argv.slice(2),boundaries:WorkbenchExternalBoundaries={}){
@@ -101,6 +109,7 @@ export async function main(argv=process.argv.slice(2),boundaries:WorkbenchExtern
   }:null;
   return runApp({publicOrigin:s.publicOrigin,externalSendEnabled:s.transportEnabled,retainSearchPlans:true,
    authenticationFactory:async({pool,publicOrigin})=>{
+    if(h5Options.enabled)await requireHumanH5Writes(pool);
     if(s.reporterDirectory?.manualSyncEnabled)await requireReporterSyncSchema(pool);
     if(s.reporterDirectory?.searchGrantsFile)await requireReporterSearch(pool);
     if(s.reporterDirectory?.directoryIdentityEnabled)await requireIdentityDirectory(pool);

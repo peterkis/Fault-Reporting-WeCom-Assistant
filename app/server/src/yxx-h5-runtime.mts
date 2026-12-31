@@ -15,8 +15,6 @@ import {visualBridge} from './yxx-h5-visual-bridge.mjs';
 import {createYxxH5MediaPrivateStore} from './yxx-h5-media-store.mjs';
 import {createYxxH5MediaWeCom} from './yxx-h5-media-wecom.mjs';
 import {createYxxH5MediaFFmpegTranscoder,h5ImageCompressionAvailable} from './yxx-h5-media-transcode.mjs';
-import {requireManualSupplements} from './manual-supplement-schema.mjs';
-import {manualFeedbackSchema} from './manual-reporter-feedback-schema.mjs';
 import {failYxx} from './p2-g2-yixiaoxiu-contract.mjs';
 
 /** Explicit resource injection. This option never changes the existing member write flags. */
@@ -28,9 +26,6 @@ export interface YxxH5RuntimeOptions {
   ffprobePath?:string;
   accessTokenProvider?:WeComAccessTokenProvider;
   fetchImpl?:typeof fetch;
-  workbenchProgressEnabled?:boolean;
-  manualSupplementEnabled?:boolean;
-  manualFeedbackEnabled?:boolean;
   previousStaticRoot?:string;
 }
 interface RuntimeBase {
@@ -53,11 +48,8 @@ export async function mediaVideoToolsReady(options:YxxH5RuntimeOptions){
 export function validateYxxH5RuntimeOptions(options:YxxH5RuntimeOptions|null|undefined,role:'APP'|'WORKER'='APP') {
   if(options===null||options===undefined)return false;
   if(!options||typeof options!=='object'||Array.isArray(options)||options.enabled!==undefined&&typeof options.enabled!=='boolean'
-    ||options.manualSupplementEnabled!==undefined&&typeof options.manualSupplementEnabled!=='boolean'
-    ||options.manualFeedbackEnabled!==undefined&&(typeof options.manualFeedbackEnabled!=='boolean'||options.manualFeedbackEnabled&&options.enabled!==true)
-    ||options.workbenchProgressEnabled!==undefined&&typeof options.workbenchProgressEnabled!=='boolean'
     ||options.previousStaticRoot!==undefined&&!absolutePath(options.previousStaticRoot))failYxx('CONFIG_INVALID');
-  if(options.enabled!==true){if(options.manualSupplementEnabled===true||options.workbenchProgressEnabled===true||options.previousStaticRoot!==undefined)failYxx('CONFIG_INVALID');return false;}
+  if(options.enabled!==true){if(options.previousStaticRoot!==undefined)failYxx('CONFIG_INVALID');return false;}
   if(!absolutePath(options.privateRoot)||!(options.key instanceof Uint8Array)||options.key.byteLength!==32
     ||options.accessTokenProvider!==undefined&&typeof options.accessTokenProvider!=='function'
     ||options.fetchImpl!==undefined&&typeof options.fetchImpl!=='function'
@@ -111,14 +103,9 @@ export function createYxxH5Runtime({pool,scopeSecret,publicOrigin,corpId,agentId
     return closing;
   }
   return Object.freeze({enabled,previousStaticRoot:options?.previousStaticRoot,lifecycle,profile,profileEnricher,media,wecom,sdk,runOnce,close,
-    manualSupplementEnabled:enabled&&options?.manualSupplementEnabled===true,
-    manualFeedbackEnabled:enabled&&role==='APP'&&options?.manualFeedbackEnabled===true,
-    workbenchProgressEnabled:enabled&&options?.workbenchProgressEnabled===true,
     async ready() {
       if(!enabled)return true;
       try{
-        if(options?.manualSupplementEnabled)await requireManualSupplements(pool);
-        if(role==='APP'&&options?.manualFeedbackEnabled&&await manualFeedbackSchema(pool)!=='NOOP_ALREADY_APPLIED')return false;
         if(!await h5ImageCompressionAvailable())return false;
         const migrations=[...(role==='APP'?['036_p2_007_third_party_staff_directory']:[]),'064_yixiaoxiu_h5_member_service','065_yixiaoxiu_h5_web_media','043_ticket_reopen_rounds','066_yixiaoxiu_h5_media_previews','069_h5_media_conversion_diagnostics','070_workbench_media_video_thumbnails'];
         if((await pool.query('SELECT migration_id FROM platform.schema_migration WHERE migration_id=ANY($1::text[])',[migrations])).rowCount!==migrations.length)return false;
