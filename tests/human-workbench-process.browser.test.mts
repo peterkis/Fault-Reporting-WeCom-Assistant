@@ -102,7 +102,7 @@ test('compiled receive-only Bot admits a new visible sender and group, deduplica
      assert.deepEqual(current.body.reporter_sex,active?{value:'MALE',source:'LATER_LOOKUP',captured_at:'2026-06-01 08:00:00'}:undefined);
     }finally{assert.equal((await upgraded.stop()).process_count,0);}
    }
-   assert.equal((await pool.query("SELECT 1 FROM intake.ticket_reporter_profile WHERE ticket_id=$1 AND reporter_sex='MALE' AND sex_captured_epoch_ms IS NULL",[row.ticket_id])).rowCount,1);
+   assert.equal((await pool.query("SELECT 1 FROM intake.ticket_reporter_profile WHERE ticket_id=$1 AND reporter_sex='MALE' AND sex_source='LATER_LOOKUP' AND sex_captured_epoch_ms=$2",[row.ticket_id,sample.capturedEpochMs])).rowCount,1);
    assert.equal((await pool.query<{n:number}>("SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname=current_database() AND application_name IN ('p2_g1_app','p2_g1_worker','p2_g1_gateway')")).rows[0]?.n,0);
   }});
  }catch(error){outerFailures.push(error);}

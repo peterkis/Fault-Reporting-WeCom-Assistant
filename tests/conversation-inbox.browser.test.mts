@@ -844,9 +844,14 @@ test('returning to an inactive revoked chat cannot render cached messages while 
     const a=f.sessions[0],b=f.sessions[1],handler=f.principals[1],admin=f.principals[0],recipient=f.principals[2],cookie=f.runtime.authenticate.browserCookies?.()[2];assert.ok(a&&b&&handler&&admin&&recipient&&cookie);
     const actor=(await f.pool.query<{wecom_user_id:string;display_name:string}>('SELECT wecom_user_id,display_name FROM pilot_ticket.pilot_principal WHERE id=$1::uuid',[handler.id])).rows[0];assert.ok(actor);
     await createPilotAccessService({pool:f.pool}).upsertPrincipal({wecomUserId:actor.wecom_user_id,displayName:actor.display_name,roles:['HANDLER'],resolverTeamIds:[]});
-    for(const session of [a,b])await f.pool.query("INSERT INTO conversation.assignment(session_id,assignment_status,assigned_principal_id,assigned_by_principal_id,assigned_at) VALUES($1::uuid,'ASSIGNED',$2::uuid,$3::uuid,platform.local_now())",[session.id,handler.id,admin.id]);
+    for(const session of [a,b]){
+      assert.equal((await conversationPost(f.origin,f.cookie,session.id,'takeover',{...freshCommand(),team_topic:'FIRST'})).status,200);
+      const version=await f.pool.query<{version:number}>('SELECT row_version::int AS version FROM conversation.session WHERE id=$1',[session.id]);
+      assert.equal((await conversationPost(f.origin,f.cookie,session.id,'transfer',{...freshCommand(version.rows[0]?.version),target_principal_id:handler.id})).status,200);
+    }
     const canary='CACHE_REVOKED_INTERNAL_NOTE_CANARY',path='/api/workbench/conversations/'+a.id;
-    assert.equal((await conversationPost(f.origin,f.handlerCookie,a.id,'internal-notes',{...freshCommand(),text:canary})).status,201);await f.runtime.coordinator.runOnce();
+    const aView=await (await fetch(f.origin+path+'?view=chat&team=true',{headers:{cookie:f.handlerCookie}})).json() as ConversationChatEntry;
+    assert.equal((await conversationPost(f.origin,f.handlerCookie,a.id,'internal-notes',{...freshCommand(aView.session.row_version),team_topic:aView.team_topic,text:canary})).status,201);await f.runtime.coordinator.runOnce();
     let browser:Browser|undefined,failure:unknown;
     try{
       trace.phase='open-a';

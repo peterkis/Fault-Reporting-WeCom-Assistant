@@ -148,7 +148,7 @@ export function createConversationInbox({pool,authorization,enabled=false,report
         AND th.external_thread_key=CASE WHEN i.source_chat_type='single' THEN i.reporter_wecom_userid ELSE i.source_chat_id END,false) AS reply_binding,
       COALESCE(a.assignment_status,'UNASSIGNED') AS assignment_status,a.assigned_principal_id::text,ap.display_name AS assigned_display_name,
       CASE WHEN s.status<>'ENDED' AND NOT ${taken}
-        THEN to_char(GREATEST(boundary.created_at,COALESCE(a.released_at,s.started_at)),'YYYY-MM-DD HH24:MI:SS') END AS waiting_since,
+        THEN to_char(GREATEST(boundary.created_at,s.started_at),'YYYY-MM-DD HH24:MI:SS') END AS waiting_since,
       CASE WHEN h.id IS NOT NULL THEN jsonb_build_object('handoff_id',h.id,'status',h.status,'row_version',h.row_version::integer) END AS handoff,
       ${filterDeliveryException?`EXISTS(SELECT 1 FROM communication.message cm JOIN communication.outbox co ON co.message_id=cm.id JOIN communication.delivery d ON d.outbox_id=co.id
         WHERE cm.session_id=s.id AND cm.retention_until_epoch_ms>platform.physical_epoch_ms() AND d.status IN ('DEAD_LETTER','RECONCILIATION_REQUIRED'))`:'FALSE'} AS has_delivery_exception

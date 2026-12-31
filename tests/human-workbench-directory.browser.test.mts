@@ -68,7 +68,8 @@ test('MRD-04 first Worker publication reaches administrator settings without rev
     assert.equal((await handler.post(suggestions+'?q=ignored',{q:'合'})).status,400);
     for(const body of [{q:' '},{q:'Z'},{q:'％'},{q:'合',limit:11},{q:'合',principal_id:reader.id}])
       assert.equal((await handler.post(suggestions,body)).status,400);
-    assert.equal((await admin.post(suggestions,{q:'合'})).status,403);
+    const byAdmin=await admin.post(suggestions,{q:'合'});
+    assert.equal(byAdmin.status,200,'the approved site scope includes the active administrator');
     const found=await handler.post(suggestions,{q:'合'});
     assert.equal(found.status,200);assert.equal(found.headers['cache-control'],'no-store');
     assert.equal(found.body.state,'READY');assert.equal(found.body.next_cursor,null);
@@ -95,7 +96,8 @@ test('MRD-04 first Worker publication reaches administrator settings without rev
     assert.equal((await handler.post(selected+'?person=forbidden',choice)).status,400);
     for(const extra of [{openUserId:'raw'},{phone:'13800001111'},{display_name:'合成报修人'},{sex:'FEMALE'},{verified:true},
       {principal_id:reader.id},{person_ref:[hint.person_ref]}])assert.equal((await handler.post(selected,{...choice,...extra})).status,400);
-    assert.equal((await admin.post(selected,choice)).status,403);
+    assert.notEqual(found.body.directory_version,byAdmin.body.directory_version);
+    assert.equal((await admin.post(selected,choice)).status,409,'a different account cannot reuse the selection');
     assert.equal((await handler.post(selected,{...choice,relationship_ref:'A'.repeat(43)})).status,409);
     const full=await handler.post(selected,choice);
     assert.equal(full.status,200,full.raw);assert.equal(full.headers['cache-control'],'no-store');

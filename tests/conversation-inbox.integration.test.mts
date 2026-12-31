@@ -61,7 +61,7 @@ test('default-off preserves the original workspace and rejects the new read view
   });
 });
 
-test('waiting_since follows seven assignment cases and the oldest visible wait before every list filter',async t=>{
+test('waiting_since follows team reception across visible channels independently of individual assignment events',async t=>{
  await withT22Fixture(async f=>{
   const actor=f.principals[0];assert.ok(actor);
   const session=await addInboxSession(f.pool,{reporter:'card25a-wait-private',group:'card25a-wait-group',text:'等待起点一（合成）'});
@@ -73,13 +73,13 @@ test('waiting_since follows seven assignment cases and the oldest visible wait b
    await appendT22LiveItem(f.pool,session.id,'报修人新消息不重置等待（合成）');
    assert.equal((await detail()).waiting_since,'2026-11-04 08:00:00');
   });
-  await t.test('assigned has no wait',async()=>{await inboxControlAt(f.pool,session.id,actor.id,'TAKEOVER','2026-11-05 08:10:00');assert.equal((await detail()).waiting_since,null);});
-  await t.test('released uses the first release',async()=>{await inboxControlAt(f.pool,session.id,actor.id,'RELEASE','2026-11-05 08:20:00');assert.equal((await detail()).waiting_since,'2026-11-05 08:20:00');});
-  await t.test('reclaimed clears the wait',async()=>{await inboxControlAt(f.pool,session.id,actor.id,'TAKEOVER','2026-11-05 08:30:00');assert.equal((await detail()).waiting_since,null);});
-  await t.test('a second release replaces the previous origin',async()=>{
-   await inboxControlAt(f.pool,session.id,actor.id,'RELEASE','2026-11-05 08:40:00');assert.equal((await detail()).waiting_since,'2026-11-05 08:40:00');
-   const releases=(await f.pool.query<{at:string}>("SELECT to_char(occurred_at,'YYYY-MM-DD HH24:MI:SS') AS at FROM conversation.control_event WHERE session_id=$1::uuid AND new_assignment_status='UNASSIGNED' ORDER BY event_ordinal",[session.id])).rows;
-   assert.deepEqual(releases.map(row=>row.at),['2026-11-05 08:20:00','2026-11-05 08:40:00']);
+  await t.test('unrelated control events never start or reset team reception',async()=>{
+   for(const [type,at] of [['TAKEOVER','08:10:00'],['RELEASE','08:20:00'],['TAKEOVER','08:30:00'],['RELEASE','08:40:00']] as const){
+    await inboxControlAt(f.pool,session.id,actor.id,type,'2026-11-05 '+at);
+    assert.equal((await detail()).waiting_since,'2026-11-04 08:00:00');
+   }
+   const releases=await f.pool.query("SELECT 1 FROM conversation.control_event WHERE session_id=$1 AND event_type='ASSIGNMENT_RELEASED'",[session.id]);
+   assert.equal(releases.rowCount,2,'control history remains intact');
   });
   await t.test('a contact uses its earliest visible wait across source, search, queue and page filters',async()=>{
    const older=await addInboxSession(f.pool,{reporter:session.reporter,group:null,text:'另一个独立主题（合成）'});
@@ -89,11 +89,12 @@ test('waiting_since follows seven assignment cases and the oldest visible wait b
    const groupRef=contact.source_badges.find(row=>row.kind==='group')?.ref;assert.ok(groupRef);
    const page=await (await fetch(f.origin+'/api/workbench/conversation-inbox?include_waiting_since=true&source_group_ref='+groupRef+'&limit=1&q='+encodeURIComponent('等待起点一'),{headers:{cookie:f.cookie}})).json() as ConversationInboxPage;
    assert.equal(page.items[0]?.waiting_since,contact.waiting_since);
-   await inboxControlAt(f.pool,session.id,actor.id,'TAKEOVER','2026-11-05 08:50:00');
+   const claim={...freshCommand((await detail()).session.row_version),team_topic:'FIRST'};
+   assert.equal((await conversationPost(f.origin,f.cookie,session.id,'takeover',claim)).status,200);
    const mine=await (await fetch(f.origin+'/api/workbench/conversation-inbox?include_waiting_since=true&state=mine&q='+encodeURIComponent('等待起点一'),{headers:{cookie:f.cookie}})).json() as ConversationInboxPage;
-   assert.equal(mine.items[0]?.waiting_since,contact.waiting_since,'assigned anchor retains another visible Session wait');assert.equal((await detail()).waiting_since,null);
+   assert.equal(mine.items[0]?.waiting_since,null,'a team claim covers every visible session in this topic');assert.equal((await detail()).waiting_since,null);
    const related=await (await fetch(f.origin+'/api/workbench/conversations/'+session.id+'/related-sessions?include_waiting_since=true',{headers:{cookie:f.cookie}})).json() as ConversationRelatedPage;
-   await assertP2016Schema('workbench_conversation_related_page',related);assert.equal(related.items.find(row=>row.session.session_id===older.id)?.waiting_since,contact.waiting_since);
+   await assertP2016Schema('workbench_conversation_related_page',related);assert.equal(related.items.find(row=>row.session.session_id===older.id)?.waiting_since,null);
    const handler=f.principals[1];assert.ok(handler);
    assert.equal((await conversationPost(f.origin,f.cookie,session.id,'transfer',{...freshCommand((await detail()).session.row_version),target_principal_id:handler.id})).status,200);
    const limited=await (await fetch(f.origin+'/api/workbench/conversation-inbox?include_waiting_since=true&q='+encodeURIComponent('等待起点一'),{headers:{cookie:f.handlerCookie}})).json() as ConversationInboxPage;
