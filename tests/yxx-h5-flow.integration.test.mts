@@ -136,6 +136,16 @@ async function verifyDetailMedia(origin:string,ticketId:string,cookie:{name:stri
     await click('[aria-label="关闭附件预览"]');
     await browser.command('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:false});
     assert.equal(await browser.evaluate('document.documentElement.scrollWidth<=innerWidth'),true);
+    await browser.evaluate('document.fonts.ready.then(()=>true)');
+    assert.equal(await browser.evaluate(`(()=>{
+      const bar=document.querySelector('.topbar'),team=bar.querySelector('[data-breadcrumb-team]');
+      const bounds=bar.getBoundingClientRect(),actions=bar.querySelector('.topbar-actions').getBoundingClientRect();
+      const range=document.createRange();range.selectNodeContents(team);
+      const name=range.getBoundingClientRect(),page=bar.querySelector('strong').getBoundingClientRect();
+      return team.textContent==='信息服务团队'&&range.getClientRects().length===1&&name.width>0&&
+        name.left>=bounds.left&&name.top>=bounds.top&&name.bottom<=bounds.bottom&&name.right<=page.left&&
+        page.top>=bounds.top&&page.bottom<=bounds.bottom&&page.right<=actions.left&&actions.right<=bounds.right;
+    })()`),true,'390px web header keeps the entire team name and page title clear of the actions');
     const pixels=Buffer.from(await browser.screenshot(),'base64'),file=join(directory,'detail-media-390.png');await writeFile(file,pixels);
     await click('[aria-label="关闭详情"]');await browser.waitFor("!document.querySelector('#detail-title')&&globalThis.__mediaUrls.size===0&&globalThis.__mediaBlobs.size===0");
     const emptyUrl=origin+'/workbench/app/items/ticket/'+emptyTicketId+'?detail=page';await browser.command('Page.navigate',{url:emptyUrl});await browser.waitFor(`location.href===${JSON.stringify(emptyUrl)}&&Boolean(document.querySelector('.report-materials'))&&globalThis.__materialMetadata?.filter(r=>r.status===200).length===2&&!globalThis.__materialMetadata.some(r=>r.path.endsWith("/attachments"))&&!document.querySelector('.report-materials [data-loading-status]')&&!document.querySelector('.detail-attachments')`);assert.equal(await browser.evaluate("Boolean(document.querySelector('.detail-attachments'))"),false,'Q8: a successfully read empty H5 report hides the pure attachment section and its storage warning');
