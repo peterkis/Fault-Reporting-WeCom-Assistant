@@ -72,7 +72,9 @@ function candidateInputPaths(root:string): string[] {
   }
   for (const selected of [...G2_CANDIDATE_ROOTS, ...G2_CANDIDATE_FILES]) {
     const present=frontendExists(selected);
-    if(selected==='config'&&!present)continue;
+    // A clean production checkout has no web/ after retirement of the last
+    // synthetic prototype. Keep hashing all files in hosts that do provide it.
+    if((selected==='config'||selected==='web')&&!present)continue;
     add(selected);
   }
   for (const selected of [...G2_CANDIDATE_CONTROL_ROOTS, ...G2_CANDIDATE_CONTROL_FILES]) {
