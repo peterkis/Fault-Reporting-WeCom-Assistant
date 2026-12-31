@@ -1,3 +1,4 @@
+import {formalSchema} from './platform/formal-database.mjs';
 import {createCipheriv,createDecipheriv,randomBytes,createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
@@ -34,6 +35,8 @@ export async function reporterContactsSignature(tx:PostgresTransaction){
 }
 
 export async function requireReporterContacts(tx:PostgresTransaction){
+  if(formalSchema(tx))return;
+
   const signature=await reporterContactsSignature(tx);
   const valid=await tx.query(`SELECT 1 FROM reporter_private.migration
     WHERE migration_id=$1 AND checksum_sha256=$2 AND catalog_sha256=$3
@@ -163,6 +166,7 @@ export async function keepIntakeHint(tx:PostgresTransaction,scope:string,match:C
 
 async function applyHints(pool:PostgresPool,scope:string,key:Buffer,revision:string){
   await transactionP2016(pool,async tx=>{
+    const proof=formalSchema(tx)?'i.manual_reporter_verification':`to_jsonb(i)->'manual_reporter_verification'`;
     const hints=await tx.query<Owner&{intake:string;ticket:string;identity:string;box:string;observed:string;created:string}>(`
       SELECT h.intake_id::text intake,h.person,h.employee,g.box,g.observed_ms::text observed,
         p.ticket_id::text ticket,p.reporter_identity_hash identity,p.created_epoch_ms::text created
@@ -175,9 +179,9 @@ async function applyHints(pool:PostgresPool,scope:string,key:Buffer,revision:str
         AND i.source_provider='STAFF_MANUAL_REPORT' AND i.source_channel='MANUAL'
         AND (i.manual_report_snapshot->'reporter'->>'verification'='UNVERIFIED'
           OR (i.manual_report_snapshot->'reporter'->>'verification'='VERIFIED'
-            AND to_jsonb(i)->'manual_reporter_verification'->'schema_version'='2'::jsonb
-            AND to_jsonb(i)->'manual_reporter_verification'->'proof'->'scope'->>'scopeHash'=p.reporter_identity_hash
-            AND to_jsonb(i)->'manual_reporter_verification'->>'directory_source_scope'=h.source_scope))
+            AND ${proof}->'schema_version'='2'::jsonb
+            AND ${proof}->'proof'->'scope'->>'scopeHash'=p.reporter_identity_hash
+            AND ${proof}->>'directory_source_scope'=h.source_scope))
         AND i.manual_report_snapshot->'reporter'->>'name'=m.nickname AND ${eligible}
       LIMIT 12 FOR UPDATE OF h SKIP LOCKED`,[scope,revision]);
     for(const h of hints.rows){

@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import type { PoolConfig } from 'pg';
 import { createPostgresPool, type PostgresPoolClient } from '../src/platform/postgres-pool.mjs';
 
@@ -71,4 +72,19 @@ export async function captureBackupSnapshot(source: PoolConfig, dump: (snapshot:
     }
     return actual.size;
   };
+}
+
+/** No row text leaves PostgreSQL. Include the sequence positions separately
+ * since logical snapshots do not freeze advancing sequences. Quiesce writers. */
+export async function backupInventoryDigest(tx:PostgresPoolClient){
+  const checks=await inventory(tx);
+  const sequences=await tx.query<{name:string}>(`SELECT format('%I.%I',n.nspname,c.relname) AS name
+   FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+   WHERE c.relkind='S' AND n.nspname !~ '^pg_' AND n.nspname<>'information_schema' ORDER BY 1`);
+  for(const {name} of sequences.rows){
+    const state=(await tx.query<{last_value:string;is_called:boolean}>('SELECT last_value::text,is_called FROM '+name)).rows[0];
+    if(!state)verificationFailed();
+    checks.set(name,JSON.stringify(state));
+  }
+  return {objects:checks.size,sha256:createHash('sha256').update(JSON.stringify([...checks])).digest('hex')};
 }

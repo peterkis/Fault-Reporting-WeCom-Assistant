@@ -1,5 +1,7 @@
 # 新版人工工作台运行入口
 
+**正式首装和后续升级均按 [B0001 运行手册](formal-database.md)执行。** 本页中 001～092 旧迁移顺序、校验和及回退仅用于原验证环境与对照。正式角色按版本和物理对象核验，启动不安装数据库。维护、资料读取、开通业务及真实发送仍分别授权。
+
 本入口显式选择 `WORKBENCH_RUNTIME_PROFILE=human-v1`，沿用 App、Worker、Gateway、PostgreSQL 和 P2-016 Runtime。未选择时 `--check` 返回 `enabled:false`，`--start` 拒绝启动。旧 P2-016/G1/G2/SS011 演练及 `_ENABLED` 限制保持。前向变更依照 [ADR-0034](../../adr/0034_mvp_notifications_and_application_members.md)，需显式执行 063 增量迁移；启动不自动迁移，不授予现场发送、部署或 Gate 批准。
 
 2026-10-20 的 [ADR-0035](../../adr/0035_yixiaoxiu_h5_multimedia_and_member_service.md) 增加独立默认关闭的 H5 V2／多媒体选项。仅显式启用时要求 064／065；`human-v1` 本身不会自动打开新版 H5 或公开进度写入。

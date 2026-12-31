@@ -1,3 +1,4 @@
+import {formalSchema} from './platform/formal-database.mjs';
 import {propagateCommandDeadlock} from './platform/postgres-pool.mjs';
 import {propagateCommandTransientStorage} from './platform/transient-storage-failure.mjs';
 import type {PostgresTransaction} from './platform/postgres-pool.mjs';
@@ -38,8 +39,11 @@ export function normalizeAppNotificationOptions(input:TicketAppNotificationOptio
 
 /** The retained original Web facts, not a recent page or a later channel. */
 export async function readOriginalAppNotificationSource(tx:PostgresTransaction,intakeId:string,lock=true):Promise<OriginalAppNotificationSource|null>{
- const q=await tx.query<WebSourceRow>(`SELECT to_jsonb(b)->>'notify_recipient_id' AS notify_recipient_id,to_jsonb(b)->>'notify_identity_namespace' AS notify_identity_namespace,
-   to_jsonb(b)->>'notify_proof_ref' AS notify_proof_ref,to_jsonb(b)->>'notify_verified_epoch_ms' AS notify_verified_epoch_ms,b.canonical_reporter_binding AS scope_hash,b.source_corp_scope,b.source_app_scope,b.proof_ref,b.request_ref,j.id::text AS journey_id,
+ const recipient=formalSchema(tx)
+   ? 'b.notify_recipient_id,b.notify_identity_namespace,b.notify_proof_ref,b.notify_verified_epoch_ms::text AS notify_verified_epoch_ms'
+   : `to_jsonb(b)->>'notify_recipient_id' AS notify_recipient_id,to_jsonb(b)->>'notify_identity_namespace' AS notify_identity_namespace,
+      to_jsonb(b)->>'notify_proof_ref' AS notify_proof_ref,to_jsonb(b)->>'notify_verified_epoch_ms' AS notify_verified_epoch_ms`;
+ const q=await tx.query<WebSourceRow>(`SELECT ${recipient},b.canonical_reporter_binding AS scope_hash,b.source_corp_scope,b.source_app_scope,b.proof_ref,b.request_ref,j.id::text AS journey_id,
    LEAST(i.retention_until_epoch_ms,b.retention_until_epoch_ms,s.retention_until_epoch_ms,j.retention_until_epoch_ms)::text AS retention_epoch
    FROM intake.service_intake i JOIN intake.web_request_binding b ON b.intake_id=i.id AND b.canonical_reporter_binding=i.canonical_reporter_binding AND b.source_app_scope=i.source_app_scope
    JOIN intake.web_submission s ON s.id=i.primary_web_submission_id AND s.intake_id=i.id AND s.canonical_reporter_binding=b.canonical_reporter_binding AND s.kind='SUBMIT'
@@ -86,7 +90,7 @@ export async function readOriginalAppNotificationSource(tx:PostgresTransaction,i
      ${lock?'FOR SHARE OF c':''}`,[intakeId,retained.journey_id,retained.proof]);
  const original=contact.rowCount===1?retainedManualSource({...retained,contact:contact.rows[0]??null}):null;
  if(!original?.manual||original.manual.identity_mode!=='VERIFIED_APP_OPENID')return original;
- if(!(await tx.query("SELECT 1 WHERE to_regclass('reporter_private.manual_identity') IS NOT NULL")).rowCount)return original;
+ if(!formalSchema(tx)&&!(await tx.query("SELECT 1 WHERE to_regclass('reporter_private.manual_identity') IS NOT NULL")).rowCount)return original;
  const scope=contact.rows[0]?.source_scope;
  if(!scope)return null;
  const link=(await tx.query<{valid:boolean}>(`SELECT EXISTS(

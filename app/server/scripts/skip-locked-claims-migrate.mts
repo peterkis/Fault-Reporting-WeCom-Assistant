@@ -9,8 +9,12 @@ import {migrationConnection} from './migration-database.mjs';
 import {CLAIM_INDEX_MIGRATION, CLAIM_INDEX_PREREQUISITES} from './claim-index-receipts.mjs';
 
 export {CLAIM_INDEX_MIGRATION};
-const sql = readFileSync(new URL(`../../../database/migrations/${CLAIM_INDEX_MIGRATION}.sql`, import.meta.url), 'utf8');
-const checksum = createHash('sha256').update(sql).digest('hex');
+// Legacy validation hosts still verify the exact 079 bytes. A B0001
+// runtime must be able to import its readiness dependencies without them.
+function claimSource(){
+  const sql = readFileSync(new URL(`../../../database/migrations/${CLAIM_INDEX_MIGRATION}.sql`, import.meta.url), 'utf8');
+  return {sql,checksum:createHash('sha256').update(sql).digest('hex')};
+}
 function index(relation:string, name:string, shape:string) {
   return {qualified:`${relation.split('.')[0]}.${name}`, definition:`CREATE INDEX ${name} ON ${relation} USING btree ${shape}`};
 }
@@ -58,11 +62,12 @@ function profile(row:State) {
 
 export async function claimIndexesSchemaReady(tx: Reader) {
   const row = await state(tx);
-  return row.marker === checksum && row.prerequisites && profile(row) === 'ready';
+  return row.marker === claimSource().checksum && row.prerequisites && profile(row) === 'ready';
 }
 
 export async function migrateClaimIndexes({databaseUrl, mode = 'check'}: {databaseUrl: string; mode?: 'check'|'apply'|'rollback'}) {
   if (!databaseUrl || !['check','apply','rollback'].includes(mode)) throw Error('CLAIM_INDEX_ARGUMENT_INVALID');
+  const {sql,checksum}=claimSource();
   const pool = createPostgresPool({...migrationConnection(databaseUrl), max: 1, application_name: 'claim_index_migrator'});
   try {
     const status = await transactionP2016(pool, async tx => {

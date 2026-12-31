@@ -1,3 +1,4 @@
+import {formalSchema} from './platform/formal-database.mjs';
 import {propagateCommandDeadlock} from './platform/postgres-pool.mjs';
 import {propagateCommandTransientStorage} from './platform/transient-storage-failure.mjs';
 import {lockP2016Realtime} from './p2-016-realtime-appender.mjs';
@@ -74,6 +75,8 @@ export function directoryManualSelfHandlingCommand(input:unknown):DirectoryManua
   return publicP2016({...directoryManualReportCommand(base),resolver_team_id});
 }
 export async function manualReportsSchemaReady(pool:PostgresTransaction){
+  if(formalSchema(pool))return true;
+
   try{return (await pool.query("SELECT migration_id FROM platform.schema_migration WHERE migration_id IN ('033_yxx_self_service_intake','042_workbench_manual_reports')")).rowCount===2;}catch(error){propagateCommandTransientStorage(error);propagateCommandDeadlock(error);return false;}
 }
 function manualExcerpt(value:string,maximum:number){
@@ -212,7 +215,7 @@ export function createWorkbenchManualReports({pool,query,reporterSuggestions,ena
       await tx.query('SET TRANSACTION READ ONLY');await currentAuthentication(authContext,tx);const {principal}=await authorize(authContext,tx);
       const row=(await tx.query<{state:unknown;result:unknown;error:unknown;retryable:unknown;directory:boolean}>(`SELECT state,result_snapshot AS result,error_code AS error,retryable,
           EXISTS(SELECT 1 FROM intake.service_intake i WHERE i.manual_command_receipt_id=r.id
-            AND to_jsonb(i)->'manual_reporter_verification'->'schema_version'='2'::jsonb) AS directory
+            AND ${formalSchema(tx)?'i.manual_reporter_verification':`to_jsonb(i)->'manual_reporter_verification'`}->'schema_version'='2'::jsonb) AS directory
         FROM pilot_ticket.ticket_command_receipt r WHERE command_scope=$1 AND client_command_id=$2::uuid AND command_type='WORKBENCH_MANUAL_REPORT' LIMIT 1`,
       ['P2_016:'+principal.principal_id,commandId])).rows[0];
       const base={client_command_id:commandId};

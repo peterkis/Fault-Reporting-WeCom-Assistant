@@ -440,7 +440,9 @@ test('offline preflight separates intent from readiness and only names known ret
  assert.equal(plan.capabilities.transport.reason,'SEND_OFF');
  assert.equal(plan.capabilities.h5.reason,'H5_OFF');
  assert.equal(plan.capabilities.registered_media.reason,'NO_REGISTERED_SOURCE');
- assert.ok(plan.capabilities.h5.prerequisites.includes('090'));
+ assert.ok(plan.capabilities.h5.prerequisites.includes('B0001'));
+ assert.ok(plan.capabilities.workbench.prerequisites.includes('CURRENT_RELEASE'));
+ assert.ok(!plan.capabilities.h5.prerequisites.includes('090'));
  assert.equal(plan.capabilities.responsibility.planned,true);
  assert.equal(plan.capabilities.shared_follow_up.planned,true);
  assert.equal(plan.capabilities.presence.planned,true);

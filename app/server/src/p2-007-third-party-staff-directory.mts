@@ -1,3 +1,4 @@
+import {formalSchema} from './platform/formal-database.mjs';
 import type { PostgresPool, PostgresTransaction } from './platform/postgres-pool.mjs';
 import type { DirectoryAdapterOptions } from './p2-007-third-party-staff-directory-adapter.mjs';
 export interface StaffDirectoryOptions extends DirectoryAdapterOptions { pool?: PostgresPool | undefined; enabled?: boolean | undefined; rootRef?: string | undefined; sourceScope?: string | undefined; now?: (() => string) | undefined; nowEpochMs?: (() => number) | undefined }
@@ -9,6 +10,8 @@ import { createThirdPartyStaffDirectorySyncJob } from './p2-007-staff-directory-
 import { createBotRawUidResolver, THIRD_STAFF_SOURCE } from './p2-007-staff-directory-contracts.mjs';
 
 export async function staffDirectorySchemaReady(pool: PostgresTransaction) {
+  if(formalSchema(pool))return true;
+
   try {
     return (await pool.query("SELECT 1 FROM platform.schema_migration WHERE migration_id='036_p2_007_third_party_staff_directory'")).rowCount === 1;
   } catch { return false; }

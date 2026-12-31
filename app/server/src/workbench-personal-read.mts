@@ -1,3 +1,4 @@
+import {formalSchema} from './platform/formal-database.mjs';
 import {readBeforeTransient} from './platform/transient-storage-failure.mjs';
 import type {IncomingMessage} from 'node:http';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
@@ -138,7 +139,7 @@ export function createWorkbenchPersonalRead({pool,query,reviews,manualReviewEnab
     }
     if(!row)failP2016('NOT_FOUND',404);return {intakeId:row.intake_id,kind:'WEB' as const};
   }
-  async function ready(tx:PostgresTransaction){if(!await personalReadSchemaReady(tx))failP2016('ACTION_FAILED',503);}
+  async function ready(tx:PostgresTransaction){if(!formalSchema(tx)&&!await personalReadSchemaReady(tx))failP2016('ACTION_FAILED',503);}
   return Object.freeze({
     async page(input:ItemInput&{cursor?:unknown;limit?:unknown}):Promise<PersonalReadPage>{
       guardP2016(enabled);return readBeforeTransient(()=>authorize(pool,input),()=>transactionP2016(pool,async tx=>{

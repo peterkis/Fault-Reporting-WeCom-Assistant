@@ -1,3 +1,4 @@
+import {formalSchema} from './platform/formal-database.mjs';
 import {candidate} from './manual-reporter-identity.mjs';
 import type {PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {TicketStatus} from './p1-005-pilot-ticket-core.mjs';
@@ -160,7 +161,7 @@ export function createManualMemberAccess({pool,config,identityMapping,reporterHm
     }
     async function rows(tx:PostgresTransaction,refs:string[]|null,page:Page|null,lock:boolean){
       // On partial verification hosts do not suppress independently authorized Web and Bot rows.
-      if(!current||!settings||!(await tx.query("SELECT 1 WHERE to_regclass('workbench_reporter.manual_report_contact') IS NOT NULL")).rowCount)return [];
+      if(!current||!settings||!formalSchema(tx)&&!(await tx.query("SELECT 1 WHERE to_regclass('workbench_reporter.manual_report_contact') IS NOT NULL")).rowCount)return [];
       const accepted:ManualRow[]=[],limit=(page?.limit??refs?.length??1)+1;
       let cursor=page?.cursor??null;
       // A superseded employee binding must not hide an older, valid page.

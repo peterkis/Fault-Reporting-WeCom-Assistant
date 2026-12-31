@@ -1,3 +1,4 @@
+import {formalSchema} from './platform/formal-database.mjs';
 import {readCatalogRow} from './platform/postgres-catalog.mjs';
 import type {PostgresTransaction} from './platform/postgres-pool.mjs';
 
@@ -27,6 +28,8 @@ export async function reporterSyncSignature(tx:PostgresTransaction) {
 }
 
 export async function requireReporterSyncSchema(tx:PostgresTransaction) {
+  if(formalSchema(tx))return;
+
   const digest=await reporterSyncSignature(tx);
   const receipt=await tx.query(`SELECT 1 FROM reporter_sync.migration
     WHERE migration_id=$1 AND checksum_sha256=$2 AND catalog_sha256=$3

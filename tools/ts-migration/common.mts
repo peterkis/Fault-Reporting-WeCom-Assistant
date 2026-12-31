@@ -344,7 +344,11 @@ export function resourceBytes(root:string,source:string,output:string):Buffer{
   const manifest=record(JSON.parse(raw.toString('utf8')) as unknown);
   if(manifest.format!==1||manifest.postgres!==18||manifest.baseline!=='B0001'
      ||!Array.isArray(manifest.parts)||!Array.isArray(manifest.versions))throw Error('DATABASE_RELEASE_MANIFEST');
+  const trusted=readFileSync(safeFile(root,'app/server/src/platform/formal-database.mts'),'utf8')
+    .match(/^const manifestPin='([0-9a-f]{64})';$/mu)?.[1];
+  if(hash(raw)!==trusted)throw Error('DATABASE_MANIFEST_DRIFT');
   const names=new Set<string>(),chunks:Buffer[]=[];
+  const allowed=new Set(['manifest.json','B0001']);
   for(const entry of manifest.parts){
     const {name,sha256}=record(entry);
     if(typeof name!=='string'||!/^\d{2}-[a-z-]+\.sql$/u.test(name)||names.has(name))throw Error('DATABASE_PART_NAME');
@@ -360,9 +364,11 @@ export function resourceBytes(root:string,source:string,output:string):Buffer{
   for(const [i,value] of manifest.versions.entries()){
     const {version,sha256}=record(value),expected=i?'V'+String(i+1).padStart(4,'0'):'B0001';
     if(version!==expected)throw Error('DATABASE_VERSION_ORDER');
+    if(i)allowed.add(expected+'.sql');
     const bytes=i?readFileSync(safeFile(root,'database/formal/'+expected+'.sql')):bundle;
     if(hash(bytes)!==sha256||i&&!resources(root).includes('database/formal/'+expected+'.sql'))throw Error('DATABASE_RELEASE_DRIFT');
   }
   if(!bundle.length||!manifest.versions.length)throw Error('DATABASE_RELEASE_EMPTY');
+  if(readdirSync(path.join(root,'database/formal')).some(name=>!allowed.has(name)))throw Error('DATABASE_UNDECLARED_STEP');
   return bundle;
 }

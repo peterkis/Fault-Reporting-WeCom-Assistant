@@ -1,3 +1,4 @@
+import {inspectOrApply} from '../src/platform/formal-database.mjs';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
@@ -59,8 +60,15 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
     const [arg,...extra]=process.argv.slice(2);
     const url=process.env.PILOT_DATABASE_URL,db=process.env.WORKBENCH_EXPECTED_DATABASE;
     const mode=arg==='--check-applied'?'applied':arg==='--check-complete-v3'?'complete-v3':arg==='--check-complete-v4'?'complete-v4':null;
-    if(!url||!db||extra.length||!mode)throw Error('RECEIPT_ARGUMENT_INVALID');
-    const result=await checkMigrationReceipts(url,db,mode);
+    if(!url||!db||extra.length||!mode&&arg!=='--check-release')throw Error('RECEIPT_ARGUMENT_INVALID');
+    const checkRelease=async()=>{
+      const pool=createPostgresPool({...migrationConnection(url),max:1,connectionTimeoutMillis:5000});
+      try{
+        const checked=await inspectOrApply(pool,db,'verify');
+        return {ok:true,version:checked.version,integrity:checked.state,readiness:false};
+      }finally{await pool.end();}
+    };
+    const result=mode?await checkMigrationReceipts(url,db,mode):await checkRelease();
     console.log(JSON.stringify(result));
     if(!result.ok)process.exitCode=1;
   }catch(error){

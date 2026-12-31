@@ -1,3 +1,4 @@
+import {formalSchema} from '../../app/server/src/platform/formal-database.mjs';
 import {migrateReporterSync} from '../../app/server/scripts/manual-reporter-sync-migrate.mjs';
 import {migrateReporterIdentity} from '../../app/server/scripts/manual-reporter-identity-migrate.mjs';
 import {createWorkbenchNotificationOptions} from '../../app/server/src/human-workbench-configuration.mjs';
@@ -92,22 +93,24 @@ function syntheticTree(size:number,departmentIds:string[],version:string){
 export async function installManualDirectory({pool,databaseUrl,principals,memberConfig,identityMapping,appNotifications,directorySize,localContacts}:Setup){
   const entry=validateYxxEntryConfig(memberConfig);
   assert.ok(entry.enabled&&entry.validationProfile==='ISOLATED_TEST');
-  const migration={databaseUrl,expectedDatabase:new URL(databaseUrl).pathname.slice(1),mode:'apply' as const};
-  await migrateTicketReporterSex(migration);
-  await migrateReporterSync(migration);
-  await migrateReporterSearch(migration);
-  await migrateManualReporterContact(migration);
-  if(localContacts){
-    assert.equal((await migrateReporterContacts({...migration,mode:'check'})).status,'PENDING');
-    assert.equal((await migrateReporterContacts(migration)).status,'APPLIED');
-    assert.equal((await migrateReporterContacts(migration)).status,'NOOP_ALREADY_APPLIED');
-  }
   const automatic=localContacts==='automatic';
-  if(automatic){
-    assert.equal((await migrateReporterIdentity({...migration,mode:'check'})).status,'PENDING');
-    await assert.rejects(migrateReporterIdentity({...migration,expectedDatabase:'wrong_database'}));
-    assert.equal((await migrateReporterIdentity(migration)).status,'APPLIED');
-    assert.equal((await migrateReporterIdentity(migration)).status,'NOOP_ALREADY_APPLIED');
+  if(!formalSchema(pool)){
+    const migration={databaseUrl,expectedDatabase:new URL(databaseUrl).pathname.slice(1),mode:'apply' as const};
+    await migrateTicketReporterSex(migration);
+    await migrateReporterSync(migration);
+    await migrateReporterSearch(migration);
+    await migrateManualReporterContact(migration);
+    if(localContacts){
+      assert.equal((await migrateReporterContacts({...migration,mode:'check'})).status,'PENDING');
+      assert.equal((await migrateReporterContacts(migration)).status,'APPLIED');
+      assert.equal((await migrateReporterContacts(migration)).status,'NOOP_ALREADY_APPLIED');
+    }
+    if(automatic){
+      assert.equal((await migrateReporterIdentity({...migration,mode:'check'})).status,'PENDING');
+      await assert.rejects(migrateReporterIdentity({...migration,expectedDatabase:'wrong_database'}));
+      assert.equal((await migrateReporterIdentity(migration)).status,'APPLIED');
+      assert.equal((await migrateReporterIdentity(migration)).status,'NOOP_ALREADY_APPLIED');
+    }
   }
   const {corpId,agentId,validationProfile}=entry;
   const dictionary={male:'m',female:'f'};

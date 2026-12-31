@@ -1,3 +1,4 @@
+import {formalSchema} from './platform/formal-database.mjs';
 import {readCatalogRow} from './platform/postgres-catalog.mjs';
 import type {PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {WorkbenchDetail} from '../../../contracts/web01_workbench_contracts.js';
@@ -13,6 +14,8 @@ const extendedFingerprint = '7d90f671cbe947dc2c712736c8863d9c7df628bcd72f27e01c1
 
 type Shape = {valid:boolean;columns:string;fingerprint:string;occupied:boolean;registered:boolean;origin:string|null};
 export async function reporterProfileVersion(tx:PostgresTransaction):Promise<'067'|'081'|null>{
+  if(formalSchema(tx))return '081';
+
   const shape = await readCatalogRow<Shape>(tx,String.raw`SELECT EXISTS(SELECT 1 FROM platform.schema_migration WHERE migration_id='067_ticket_reporter_profiles'
     AND checksum_sha256='81f97cb090fc589586cad947ccd2f0a0b7bab8aa5e13d54dec149cec1470d135'
     AND applied_at=platform.local_from_epoch_ms(applied_epoch_ms))

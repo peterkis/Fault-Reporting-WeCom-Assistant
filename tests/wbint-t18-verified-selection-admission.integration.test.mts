@@ -92,7 +92,7 @@ test('MRD-11/27 authorized phonetic group, corrected callback and original OAuth
   const latest=await client.post('/api/workbench/reporter-directory/suggestions',{q:'张m'});
   assert.equal(latest.status,200,latest.raw);assert.equal(latest.body.stale,undefined);
   assert.deepEqual(latest.body.groups,older.body.groups);
- },{reporterDirectory:true}));
+ },{reporterDirectory:true,formal:true}));
 
 test('verified local admissions preserve authorized cached sex, defer pending results and never infer a denied field',{timeout:120000},async()=>{
   await withT43Fixture(async f=>{
@@ -205,5 +205,5 @@ test('automatic native directory identity keeps contact independent and binds ad
     b.openUserId=old;await d.publish();
     assert.equal(await target(),null);
     assert.doesNotMatch(await mine(),/MANUAL_TICKET/u);
-  },{reporterDirectory:true,localContacts:'automatic',appOnly:true,manualMemberH5:true});
+  },{reporterDirectory:true,formal:true,localContacts:'automatic',appOnly:true,manualMemberH5:true});
 });

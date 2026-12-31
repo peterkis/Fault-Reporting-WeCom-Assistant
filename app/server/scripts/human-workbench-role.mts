@@ -1,3 +1,4 @@
+import {onCurrentDatabase} from '../src/platform/formal-database.mjs';
 import {createP2016TicketQuery} from '../src/p2-016-ticket-query.mjs';
 import {createWorkbenchFollowUpSchedules} from '../src/workbench-follow-up-schedules.mjs';
 import {followUpDueSchemaReady} from './workbench-follow-up-due-migrate.mjs';
@@ -75,7 +76,7 @@ export async function main(argv=process.argv.slice(2),boundaries:WorkbenchExtern
    const db=new URL(process.env.PILOT_DATABASE_URL??'');
    if(!['localhost','127.0.0.1'].includes(db.hostname)||!/^p2_015_[a-z0-9_]+$/u.test(db.pathname.slice(1))||!boundaries.fetchImpl)configurationError('isolatedBoundaries');
   }
-  return runHumanWorkbenchWorker(worker,process.env.PILOT_LOG_IDENTITY_HASH_KEY as string,process.env.P2_016_REPORTER_HMAC_SECRET as string,boundaries.fetchImpl??fetch);
+  return runHumanWorkbenchWorker(worker,process.env.PILOT_LOG_IDENTITY_HASH_KEY as string,process.env.P2_016_REPORTER_HMAC_SECRET as string,boundaries.fetchImpl??fetch,Boolean(boundaries.fetchImpl));
  }
  const s=readWorkbenchRoleSettings(role);
  if(s.memberEntry.validationProfile==='ISOLATED_TEST'){
@@ -101,6 +102,7 @@ export async function main(argv=process.argv.slice(2),boundaries:WorkbenchExtern
   }:null;
   return runApp({publicOrigin:s.publicOrigin,externalSendEnabled:s.transportEnabled,retainSearchPlans:true,
    authenticationFactory:async({pool,publicOrigin})=>{
+    await onCurrentDatabase(pool,s.memberEntry.validationProfile==='ISOLATED_TEST'&&Boolean(boundaries.fetchImpl));
     if(h5Options.enabled)await requireHumanH5Writes(pool);
     if(s.reporterDirectory)await requireReporterSyncSchema(pool);
     if(s.reporterDirectory?.searchGrantsFile)await requireReporterSearch(pool);
@@ -138,6 +140,7 @@ export async function main(argv=process.argv.slice(2),boundaries:WorkbenchExtern
  const memberAdmission=s.botInboundEnabled?createWorkbenchBotMemberAdmission({botId:s.botId,accessTokenProvider:tokenProvider,fetchImpl}):null;
  return runGateway({
   beforeReady:async input=>{
+   if(await onCurrentDatabase(input.pool,s.memberEntry.validationProfile==='ISOLATED_TEST'&&Boolean(boundaries.fetchImpl)))return;
    await requireServiceClosureSchema(input);await requireCompletionDismissalSchema(input);await requireNotificationVocabularySchema(input);await requireSystemClosureRestoreSchema(input);await requireTicketTerminalAtSchema(input);
    requireWorkbenchSchemas(await workbenchReleaseSchemaChecks(input.pool),'HUMAN_WORKBENCH');
   },
@@ -161,7 +164,7 @@ export async function main(argv=process.argv.slice(2),boundaries:WorkbenchExtern
  });
  }
 }
-function runHumanWorkbenchWorker(s:WorkerRoleSettings,identityHmacKey:string,reporterHmacSecret:string,fetchImpl:typeof fetch){
+function runHumanWorkbenchWorker(s:WorkerRoleSettings,identityHmacKey:string,reporterHmacSecret:string,fetchImpl:typeof fetch,isolatedFixture:boolean){
  const h5Options=readWorkbenchH5RuntimeOptions(process.env,{worker:true});
  let shared:SharedReporterFields|undefined;
  const profileToken=s.reporterProfiles?createWeComAppTokenProvider({corpId:s.reporterProfiles.corpId,appSecret:process.env.APP_SECRET as string,fetchImpl}):null;
@@ -175,7 +178,8 @@ function runHumanWorkbenchWorker(s:WorkerRoleSettings,identityHmacKey:string,rep
   applicationScope:{corpId:s.reporterProfiles.corpId,agentId:s.reporterProfiles.agentId,scopeSecret:reporterHmacSecret}}):null;
  const access=(pool:PostgresPool)=>createP2016ReporterAccess({pool,enabled:true,hmacSecret:reporterHmacSecret});
  return runWorker({deliveryAttemptAdmissionFactory:()=>createMvpNotificationAdmission(),reportCycleHealth:true,beforeReady:async({pool})=>{
-  await requireServiceClosureSchema({pool});
+  const current=await onCurrentDatabase(pool,isolatedFixture);
+  if(!current)await requireServiceClosureSchema({pool});
   if(s.reporterSex?.botEnabled&&!await botReporterSexReady(pool))throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:bot_reporter_sex');
   // ADR-0058: the closure vocabulary is checked after the role's own schema checks, on every path.
   await (async()=>{
@@ -183,18 +187,20 @@ function runHumanWorkbenchWorker(s:WorkerRoleSettings,identityHmacKey:string,rep
   if(s.actorAvatars?.rootRef&&!await actorAvatarSchemaReady(pool))throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:actor_avatar_cache');
   if(s.reporterSex&&await reporterProfileVersion(pool)!=='081')throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:ticket_reporter_sex');
   if(directory&&!await ticketReporterProfilesSchemaReady(pool))throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:ticket_reporter_profiles_schema');
-  if(!await followUpDueSchemaReady(pool))throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:follow_up_due_schema');
+  if(!current&&!await followUpDueSchemaReady(pool))throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:follow_up_due_schema');
   if(!h5Options.enabled)return;
   if(!await mediaPreviewSchemaReady(pool)||!await mediaVideoToolsReady(h5Options))throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:media_previews');
   if(!await mediaConversionDiagnosticsReady(pool))throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:h5_media_conversion_diagnostics');
   if(!await h5ImageCompressionAvailable())configurationError('h5_image_codec');
   const migrations=['064_yixiaoxiu_h5_member_service','065_yixiaoxiu_h5_web_media','066_yixiaoxiu_h5_media_previews','070_workbench_media_video_thumbnails','069_h5_media_conversion_diagnostics'];
-  if((await pool.query('SELECT migration_id FROM platform.schema_migration WHERE migration_id=ANY($1::text[])',[migrations])).rowCount!==migrations.length)throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:yxx_h5_schema');
+  if(!current&&(await pool.query('SELECT migration_id FROM platform.schema_migration WHERE migration_id=ANY($1::text[])',[migrations])).rowCount!==migrations.length)throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:yxx_h5_schema');
   })();
+  if(!current){
   await requireCompletionDismissalSchema({pool});
   await requireNotificationVocabularySchema({pool});await requireSystemClosureRestoreSchema({pool});await requireTicketTerminalAtSchema({pool});
   requireWorkbenchSchemas(await workbenchReleaseSchemaChecks(pool),'HUMAN_WORKBENCH');
   requireWorkbenchSchemas({skip_locked_claims_schema:await claimIndexesSchemaReady(pool)},'HUMAN_WORKBENCH');
+  }
   const d=s.reporterDirectory;
   if(d?.identityMode==='VERIFIED_DIRECTORY')await requireIdentityDirectory(pool);
   if(d?.contactCacheKeyFile){contactKey(d.contactCacheKeyFile);await requireReporterContacts(pool);}

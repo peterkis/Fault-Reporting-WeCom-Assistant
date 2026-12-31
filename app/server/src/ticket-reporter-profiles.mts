@@ -1,3 +1,4 @@
+import {formalSchema} from './platform/formal-database.mjs';
 import type {WorkbenchCard} from '../../../contracts/web01_workbench_contracts.js';
 import {reporterProfileVersion} from './ticket-reporter-sex.mjs';
 import {randomUUID} from 'node:crypto';
@@ -56,20 +57,20 @@ interface Source {
  manual_name:string|null;manual_department:string|null;manual_departments:unknown;manual_verification:string|null;manual_source:string|null;web_binding:unknown;
 }
 interface Claimed extends Source {attempts:number;lease_token:string;reporter_name:string|null;reporter_department:string|null}
-const sourceColumns=`t.id::text AS ticket_id,i.id::text AS intake_id,i.source_provider,i.source_channel,i.source_bot_id,
+const sourceColumns=(snapshot:string)=>`t.id::text AS ticket_id,i.id::text AS intake_id,i.source_provider,i.source_channel,i.source_bot_id,
  i.reporter_wecom_userid AS reporter_id,j.reporter_identity_hash,j.profile_resolution_status,j.profile_snapshot,
  (extract(epoch FROM j.created_at AT TIME ZONE 'Asia/Shanghai')*1000)::bigint::text AS created_epoch_ms,
- to_jsonb(i)->'manual_report_snapshot'->'reporter'->>'name' AS manual_name,
- to_jsonb(i)->'manual_report_snapshot'->'reporter'->>'department' AS manual_department,
- to_jsonb(i)->'manual_report_snapshot'->'reporter'->'departments' AS manual_departments,
- to_jsonb(i)->'manual_report_snapshot'->'reporter'->>'verification' AS manual_verification,
- to_jsonb(i)->'manual_report_snapshot'->>'source' AS manual_source`;
+ ${snapshot}->'reporter'->>'name' AS manual_name,
+ ${snapshot}->'reporter'->>'department' AS manual_department,
+ ${snapshot}->'reporter'->'departments' AS manual_departments,
+ ${snapshot}->'reporter'->>'verification' AS manual_verification,
+ ${snapshot}->>'source' AS manual_source`;
 const sourceJoins=`JOIN intake.service_intake i ON i.id=t.source_intake_id
  JOIN intake.contact_journey j ON j.origin_intake_id=i.id AND j.linked_ticket_id=t.id`;
-const webBindingSql=`jsonb_build_object('corp',b.source_corp_scope,'app',b.source_app_scope,'hash',b.canonical_reporter_binding,
- 'namespace',to_jsonb(b)->>'notify_identity_namespace','member',to_jsonb(b)->>'notify_recipient_id','proof',to_jsonb(b)->>'notify_proof_ref',
- 'scope_proof',b.proof_ref,'revoked',b.revoked_at IS NOT NULL,'intake_hash',to_jsonb(i)->>'canonical_reporter_binding',
- 'intake_app',to_jsonb(i)->>'source_app_scope','journey_app',to_jsonb(j)->>'source_app_scope')`;
+const webBindingSql=(direct:boolean)=>`jsonb_build_object('corp',b.source_corp_scope,'app',b.source_app_scope,'hash',b.canonical_reporter_binding,
+ 'namespace',${direct?'b.notify_identity_namespace':`to_jsonb(b)->>'notify_identity_namespace'`},'member',${direct?'b.notify_recipient_id':`to_jsonb(b)->>'notify_recipient_id'`},'proof',${direct?'b.notify_proof_ref':`to_jsonb(b)->>'notify_proof_ref'`},
+ 'scope_proof',b.proof_ref,'revoked',b.revoked_at IS NOT NULL,'intake_hash',${direct?'i.canonical_reporter_binding':`to_jsonb(i)->>'canonical_reporter_binding'`},
+ 'intake_app',${direct?'i.source_app_scope':`to_jsonb(i)->>'source_app_scope'`},'journey_app',${direct?'j.source_app_scope':`to_jsonb(j)->>'source_app_scope'`})`;
 const backoffMs=[60_000,300_000,900_000,3_600_000,21_600_000,86_400_000,86_400_000,86_400_000] as const;
 interface Options {pool:PostgresPool;botId:string;identityHmacKey:string;directoryPort:BotIntakeDirectory;enabled?:boolean;applicationScope?:ReporterApplicationScope;
  botReporterSexEnabled?:boolean;botReporterSexSinceEpochMs?:string}
@@ -78,7 +79,7 @@ export function createTicketReporterProfileWorker({pool,botId,identityHmacKey,di
  const bot=botReporterSexEnabled?directoryPort.botFields:null;
  if(typeof botReporterSexEnabled!=='boolean'||botReporterSexEnabled&&(!enabled||!bot||bot.botId!==botId||bot.sinceEpochMs!==botReporterSexSinceEpochMs))failP2016();
  let running=false;
- const selectedSource=sourceColumns+(applicationScope?','+webBindingSql:' ,NULL::jsonb')+' AS web_binding';
+ const selectedSource=sourceColumns(formalSchema(pool)?'i.manual_report_snapshot':`to_jsonb(i)->'manual_report_snapshot'`)+(applicationScope?','+webBindingSql(formalSchema(pool)):' ,NULL::jsonb')+' AS web_binding';
  const joins=sourceJoins+(applicationScope?' LEFT JOIN intake.web_request_binding b ON b.intake_id=i.id':'');
  const webSourceValid=(source:Source)=>{const b=record(source.web_binding);return Boolean(applicationScope&&b&&b.corp===applicationScope.corpId&&b.app===applicationScope.agentId
   &&b.hash===source.reporter_identity_hash&&b.intake_hash===b.hash&&b.intake_app===b.app&&b.journey_app===b.app);};
@@ -154,7 +155,7 @@ export function createTicketReporterProfileWorker({pool,botId,identityHmacKey,di
    WHERE p.ticket_id=$1 AND p.lease_token=$2 AND p.lease_until_epoch_ms>stamp.epoch AND t.id=p.ticket_id AND t.source_intake_id=p.source_intake_id
     AND i.id=p.source_intake_id AND i.source_provider=p.source_provider AND i.source_channel=p.source_channel AND i.source_bot_id IS NOT DISTINCT FROM p.source_bot_id
     AND i.reporter_wecom_userid IS NOT DISTINCT FROM $8 AND j.origin_intake_id=i.id AND j.linked_ticket_id=t.id AND j.reporter_identity_hash=p.reporter_identity_hash
-    ${applicationScope?`AND (p.source_provider<>'YIXIAOXIU_WEB' OR EXISTS(SELECT 1 FROM intake.web_request_binding b WHERE b.intake_id=i.id AND b.revoked_at IS NULL AND ${webBindingSql}=$9::jsonb))`:''}`,
+    ${applicationScope?`AND (p.source_provider<>'YIXIAOXIU_WEB' OR EXISTS(SELECT 1 FROM intake.web_request_binding b WHERE b.intake_id=i.id AND b.revoked_at IS NULL AND ${webBindingSql(formalSchema(pool))}=$9::jsonb))`:''}`,
   [source.ticket_id,source.lease_token,state,replace,next.name,next.department,next.epoch,source.reporter_id,...(applicationScope?[JSON.stringify(source.web_binding)]:[])]);
   return result.rowCount===1;
  }

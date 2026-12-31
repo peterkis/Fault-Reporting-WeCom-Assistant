@@ -1,3 +1,4 @@
+import {formalSchema} from './platform/formal-database.mjs';
 import {createHash,randomUUID} from 'node:crypto';
 import {formatEpochMsToShanghaiLocal} from './platform/time-contract.mjs';
 import {Readable} from 'node:stream';
@@ -11,6 +12,8 @@ import {H5_MEDIA_LIMITS,H5MediaError,mediaFail,mediaUuid,supportedMedia,inspectM
 import {createYxxH5MediaBudget,awaitYxxH5MediaRead as boundedRead} from './yxx-h5-media-budget.mjs';
 export {H5MediaError,H5_MEDIA_LIMITS} from './yxx-h5-media-format.mjs';
 export async function mediaConversionDiagnosticsReady(pool:PostgresTransaction){
+  if(formalSchema(pool))return true;
+
  const result=await pool.query<{ready:boolean}>(`SELECT EXISTS(SELECT 1 FROM platform.schema_migration WHERE migration_id='069_h5_media_conversion_diagnostics')
   AND NOT EXISTS(SELECT 1 FROM (VALUES('conversion_error_code','text'),('conversion_error_stage','text'),('conversion_attempted_epoch_ms','int8')) expected(name,type_name)
   LEFT JOIN pg_attribute a ON a.attrelid=to_regclass('intake.web_media_upload') AND a.attname=expected.name AND a.attnum>0 AND NOT a.attisdropped
@@ -18,6 +21,8 @@ export async function mediaConversionDiagnosticsReady(pool:PostgresTransaction){
  return result.rows[0]?.ready===true;
 }
 export async function mediaPreviewSchemaReady(pool:PostgresTransaction){
+  if(formalSchema(pool))return true;
+
  const result=await pool.query<{ready:boolean}>(`SELECT EXISTS(SELECT 1 FROM platform.schema_migration WHERE migration_id='070_workbench_media_video_thumbnails')
   AND EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid=to_regclass('intake.web_media_upload') AND conname='web_media_thumbnail_state' AND convalidated AND position('VIDEO' in pg_get_constraintdef(oid))>0)
   AND EXISTS(SELECT 1 FROM pg_indexes WHERE schemaname='intake' AND indexname='web_media_pending_thumbnail' AND position('VIDEO' in indexdef)>0) AS ready`);

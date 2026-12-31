@@ -69,4 +69,4 @@ test('one version admits exactly one of return-to-dispatch and staff completion'
  assert.equal(after.resolver_team_id,current.resolver_team_id);
  assert.equal(object(after.handling_cycle).id,object(current.handling_cycle).id);
  assert.equal(Boolean(object(after.handling_cycle).staff_completion_event_id),result[1]?.status===200);
-},{ticketReturnToDispatchEnabled:true,completion:true}));
+},{ticketReturnToDispatchEnabled:true,completion:true,formal:true}));

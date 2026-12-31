@@ -1,3 +1,4 @@
+import {formalSchema} from './platform/formal-database.mjs';
 import {reporterProfileVersion} from './ticket-reporter-sex.mjs';
 import {reporterIdentityHash} from './p2-015-contact-journey.mjs';
 import {readBeforeTransient} from './platform/transient-storage-failure.mjs';
@@ -86,7 +87,7 @@ export function createConversationInbox({pool,authorization,enabled=false,report
   }
   async function snapshot<T>(tx:PostgresTransaction,auth:WorkbenchAuthContext,build:BuildRead,includeSex=false){
       const p=await authorization.resolvePrincipal(auth,{queryable:tx});if(!p)invalid(WORKBENCH_ERROR_CODES.forbidden,403);
-      const tables=(await tx.query<{present:boolean;topics:boolean;sex:boolean}>("SELECT to_regclass('workbench.source_group_name') IS NOT NULL AS present,to_regclass('workbench_chat.topic_start') IS NOT NULL AS topics,to_regclass('workbench_reporter.schema_migration') IS NOT NULL AS sex")).rows[0];
+      const tables=formalSchema(tx)?{present:true,topics:true,sex:true}:(await tx.query<{present:boolean;topics:boolean;sex:boolean}>("SELECT to_regclass('workbench.source_group_name') IS NOT NULL AS present,to_regclass('workbench_chat.topic_start') IS NOT NULL AS topics,to_regclass('workbench_reporter.schema_migration') IS NOT NULL AS sex")).rows[0];
       const participantSex=reporterProfilesEnabled===true&&includeSex&&tables?.sex===true&&await reporterProfileVersion(tx)==='081';
       const params:Params={participantSex,sourceGroups:tables?.present===true,topics:tables?.topics===true,values:[p.principal_id,p.roles.some(r=>['ADMIN','DISPATCHER'].includes(r)),p.roles,p.team_ids],add(value,cast=''){this.values.push(value);return '$'+this.values.length+cast;}};
       const expiry=object(auth).expires_epoch_ms;

@@ -1,3 +1,4 @@
+import {formalSchema} from './platform/formal-database.mjs';
 import {readBeforeTransient} from './platform/transient-storage-failure.mjs';
 import {lockCommandTicket} from './workbench-command-parents.mjs';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
@@ -75,7 +76,7 @@ async function readHistory(transaction:PostgresTransaction,ticketId:string):Prom
 }
 export function createWorkbenchFollowUpSchedules({pool,query,enabled=false,realtimeProjector,wakeup}:{pool:PostgresPool;query:P2016TicketQuery;enabled?:boolean;wakeup?:()=>unknown|Promise<unknown>}&Pick<SelfHandlingHooks,'realtimeProjector'>){
   const ledger=createP2016CommandLedger({pool,orderedParents:true});let dueBusy=false;
-  async function ready(transaction:PostgresTransaction,checksum?:string){guardP2016(enabled);if(!await followUpSchemaReady(transaction,checksum))failP2016('FOLLOW_UP_UNAVAILABLE',503);}
+  async function ready(transaction:PostgresTransaction,checksum?:string){guardP2016(enabled);if(!formalSchema(transaction)&&!await followUpSchemaReady(transaction,checksum))failP2016('FOLLOW_UP_UNAVAILABLE',503);}
   return Object.freeze({
     // Internal projection port: callers supply only their already-authorized, paginated Ticket IDs.
     async activeForAuthorizedTickets(ticketIds:readonly string[]):Promise<ReadonlyMap<string,SharedFollowUpActive|null>>{
@@ -93,7 +94,7 @@ export function createWorkbenchFollowUpSchedules({pool,query,enabled=false,realt
       if(!enabled||dueBusy)return {scanned:0,emitted:0,skipped:0};
       dueBusy=true;
       try{
-        if(!await followUpDueSchemaReady(pool))failP2016('FOLLOW_UP_UNAVAILABLE',503);
+        if(!formalSchema(pool)&&!await followUpDueSchemaReady(pool))failP2016('FOLLOW_UP_UNAVAILABLE',503);
         const candidates=await pool.query<{ticket_id:string;schedule_version:string}>(`SELECT s.ticket_id::text,s.schedule_version::text
           FROM pilot_ticket.follow_up_schedule s JOIN pilot_ticket.ticket t ON t.id=s.ticket_id
           JOIN pilot_ticket.ticket_event start_event ON start_event.ticket_id=s.ticket_id AND start_event.event_id=s.scheduled_event_id
@@ -129,7 +130,7 @@ export function createWorkbenchFollowUpSchedules({pool,query,enabled=false,realt
       }finally{dueBusy=false;}
     },
     async view({authContext,ticketId:input}:{authContext:unknown;ticketId:unknown}):Promise<SharedFollowUpView>{
-      guardP2016(enabled);const ticketId=uuidP2016(input),checksum=await followUpChecksum();
+      guardP2016(enabled);const ticketId=uuidP2016(input),checksum=formalSchema(pool)?undefined:await followUpChecksum();
       return transactionP2016(pool,async transaction=>{
         await transaction.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
         const {principal,ticket}=await query.authorizedTicket({authContext,ticketId,transaction});await ready(transaction,checksum);
@@ -157,7 +158,7 @@ export function createWorkbenchFollowUpSchedules({pool,query,enabled=false,realt
       }));
     },
     async perform({authContext,ticketId,input}:{authContext:unknown;ticketId:unknown;input:unknown}){
-      guardP2016(enabled);const command=normalizeFollowUpCommand(ticketId,input),checksum=await followUpChecksum();
+      guardP2016(enabled);const command=normalizeFollowUpCommand(ticketId,input),checksum=formalSchema(pool)?undefined:await followUpChecksum();
       return ledger.execute({command,checkSession:query.commandSession(authContext),
       receiptType:purpose,authorize:async(transaction:PostgresTransaction,parentLocks:PostgresTransaction)=>{
         await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction});await ready(transaction,checksum);

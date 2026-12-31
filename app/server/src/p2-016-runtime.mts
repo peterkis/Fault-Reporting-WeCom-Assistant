@@ -1,3 +1,4 @@
+import {formalSchema} from './platform/formal-database.mjs';
 import {humanMemberService,workbenchFeatures} from './workbench-profile.mjs';
 import {createWorkbenchActorAvatarHttp,actorAvatarSchemaReady} from './workbench-actor-avatars.mjs';
 import {createWorkbenchPeopleProfile} from './workbench-people-profile.mjs';
@@ -392,10 +393,11 @@ function assembleRuntime(options:P2016RuntimeOptions={} as P2016RuntimeOptions,c
             try{return await check();}
             catch(error){if(isTransientStorageFailure(error))return false;throw error;}
           };
-          let schema=false;try{schema=(await pool.query("SELECT 1 FROM platform.schema_migration WHERE migration_id='031_p2_016_ticket_lifecycle_workbench_notifications'")).rowCount===1;}catch{/* dependency stays not ready */}
+          const current=formalSchema(pool);
+          let schema=false;try{schema=current||(await pool.query("SELECT 1 FROM platform.schema_migration WHERE migration_id='031_p2_016_ticket_lifecycle_workbench_notifications'")).rowCount===1;}catch{/* dependency stays not ready */}
           let workbenchAuthSchema=true;
           if(workbenchAuthentication){
-            try{workbenchAuthSchema=(await pool.query("SELECT 1 FROM platform.schema_migration WHERE migration_id='035_p2_016_workbench_wecom_auth'")).rowCount===1
+            try{workbenchAuthSchema=(current||(await pool.query("SELECT 1 FROM platform.schema_migration WHERE migration_id='035_p2_016_workbench_wecom_auth'")).rowCount===1)
               &&typeof workbenchAuthentication.mappingDigest==='function'&&Boolean(workbenchAuthentication.mappingDigest());}
             catch{workbenchAuthSchema=false;}
           }
@@ -403,13 +405,13 @@ function assembleRuntime(options:P2016RuntimeOptions={} as P2016RuntimeOptions,c
           const incidentReady=activeIncident?await probeReady(()=>activeIncident.ready()):true;
           let selfServiceSchema=true;
           if(selfService){
-            try{selfServiceSchema=(await pool.query(`SELECT migration_id FROM platform.schema_migration
+            try{selfServiceSchema=current||(await pool.query(`SELECT migration_id FROM platform.schema_migration
               WHERE migration_id IN ('033_yxx_self_service_intake','034_yxx_self_service_direct_chat_check')`)).rowCount===2;}
             catch{selfServiceSchema=false;}
           }
           const directorySchema=!directoryStore||await probeReady(()=>staffDirectorySchemaReady(pool));
           let sourceGroupSchema=true;
-          if(sourceGroupDirectoryEnabled){try{sourceGroupSchema=(await pool.query("SELECT 1 FROM platform.schema_migration WHERE migration_id='037_workbench_source_group_names'")).rowCount===1;}catch{sourceGroupSchema=false;}}
+          if(sourceGroupDirectoryEnabled){try{sourceGroupSchema=current||(await pool.query("SELECT 1 FROM platform.schema_migration WHERE migration_id='037_workbench_source_group_names'")).rowCount===1;}catch{sourceGroupSchema=false;}}
           const selfHandlingReady=!(workbenchReviewResolveAndStartEnabled||workbenchAssignmentHistoryEnabled||ticketSelfHandlingEnabled||ticketConversationSelfHandlingEnabled||ticketAssignmentEnabled||ticketTakeoverEnabled||ticketWaitingActionsEnabled)||await probeReady(()=>selfHandlingSchemaReady(pool));
           const returnToDispatchReady=!ticketReturnToDispatchEnabled||await probeReady(()=>returnToDispatchSchemaReady(pool));
           const unassignReady=!ticketUnassignEnabled||await probeReady(()=>unassignSchemaReady(pool));
@@ -418,19 +420,19 @@ function assembleRuntime(options:P2016RuntimeOptions={} as P2016RuntimeOptions,c
           const roundNotificationsReady=!ticketRoundNotificationsEnabled||await probeReady(()=>roundNotificationSchemaReady(pool));
           const manualReportsReady=!workbenchManualReportsEnabled||await probeReady(()=>manualReportsSchemaReady(pool));
           const followUpSchemaRequired=workbenchFollowUpSchedulesEnabled||h5?.enabled===true;
-          const followUpReady=!followUpSchemaRequired||await probeReady(()=>followUpDueSchemaReady(pool));
+          const followUpReady=current||!followUpSchemaRequired||await probeReady(()=>followUpDueSchemaReady(pool));
           const roundsRequested=ticketReopenRoundsEnabled||yxxSelfService?.reporterFeedbackEnabled===true||botReporterFeedbackEnabled;
           const reopenReady=!roundsRequested||await probeReady(()=>reopenRoundsSchemaReady(pool));
           const botFeedbackReady=!botReporterFeedbackEnabled||await probeReady(()=>botFeedbackSchemaReady(pool));
           const followReady=!workbenchFollowEnabled||await probeReady(()=>follow.ready());
           const supplementReady=!workbenchSupplementFollowUpEnabled||await probeReady(()=>supplementFollowUp.ready());
-          const personalReadReady=!workbenchPersonalReadEnabled||await probeReady(()=>personalReadSchemaReady(pool));
+          const personalReadReady=current||!workbenchPersonalReadEnabled||await probeReady(()=>personalReadSchemaReady(pool));
           const activeH5=h5;
           const h5Ready=!activeH5||await probeReady(()=>activeH5.ready());
           const reporterProfilesReady=!workbenchReporterProfilesEnabled||await probeReady(()=>ticketReporterProfilesSchemaReady(pool));
           const actorAvatarsReady=!hasActorAvatars||await probeReady(()=>actorAvatarSchemaReady(pool));
           // ADR-0058: the closure vocabulary (COMPLETED / DISMISSED) is part of the same closure schema readiness; so is the ADR-0056 system restoration rule (074).
-          const closureReady=await probeReady(async()=>await serviceClosureSchemaReady(pool)&&await completionDismissalSchemaReady(pool)&&await notificationVocabularySchemaReady(pool)&&await systemClosureRestoreSchemaReady(pool)&&await ticketTerminalAtSchemaReady(pool));
+          const closureReady=current||await probeReady(async()=>await serviceClosureSchemaReady(pool)&&await completionDismissalSchemaReady(pool)&&await notificationVocabularySchemaReady(pool)&&await systemClosureRestoreSchemaReady(pool)&&await ticketTerminalAtSchemaReady(pool));
           const releaseChecks=await checkSchema(pool);
           const ready=Object.values(releaseChecks).every(Boolean)&&closureReady&&actorAvatarsReady&&reporterProfilesReady&&h5Ready&&mvpSchemaReady&&personalReadReady&&supplementReady&&followReady&&followUpReady&&roundNotificationsReady&&botFeedbackReady&&reopenReady&&returnToDispatchReady&&unassignReady&&manualReportsReady&&staffCompletionReady&&selfHandlingReady&&base.ok&&schema&&workbenchAuthSchema&&incidentReady&&selfServiceSchema&&directorySchema&&sourceGroupSchema;
           return {ok:ready,base_service_ready:ready,ai_enhancement_ready:false,ai_enabled:false,

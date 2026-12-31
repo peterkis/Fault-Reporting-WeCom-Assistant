@@ -1,3 +1,4 @@
+import {formalSchema} from './platform/formal-database.mjs';
 import type {PostgresTransaction} from './platform/postgres-pool.mjs';
 import {createHmac} from 'node:crypto';
 
@@ -51,7 +52,7 @@ export function teamJoins(provider='th.provider',account='th.channel_account_id'
     LEFT JOIN chat_reception reception ON reception.provider=${provider} AND reception.channel_account_id=${account} AND reception.participant_key=${participant}`;
 }
 export async function hasTeamTopics(tx:PostgresTransaction){
-  return (await tx.query("SELECT 1 WHERE to_regclass('workbench_chat.topic_start') IS NOT NULL")).rowCount===1;
+  return formalSchema(tx)||(await tx.query("SELECT 1 WHERE to_regclass('workbench_chat.topic_start') IS NOT NULL")).rowCount===1;
 }
 
 // Called with the control lock and Session lock held. The current team and

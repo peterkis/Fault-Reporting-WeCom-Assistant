@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import {readFileSync,lstatSync,readdirSync} from 'node:fs';
-import {readPhysicalCatalog,requireEmptyDatabase} from './database-catalog.mjs';
+import {physicalDigest,requireEmptyDatabase} from './database-catalog.mjs';
 import type {PostgresPool,PostgresTransaction} from './postgres-pool.mjs';
 
 const manifestPin='5d0e5aaf5089c5139086e28a9051ae4d36de61013dd9843cf1c16ade8f80eac1';
@@ -54,7 +54,7 @@ export function databaseRelease():readonly DatabaseStep[]{
  return Object.freeze(release);
 }
 
-async function target(tx:PostgresTransaction,expected:string,write:boolean){
+export async function verifyDatabaseTarget(tx:PostgresTransaction,expected:string,write:boolean){
  ensure(/^[A-Za-z0-9_][A-Za-z0-9_-]{0,62}$/u.test(expected)&&!['postgres','template0','template1'].includes(expected),'TARGET_REQUIRED');
  const row=(await tx.query<{db:string;owner:boolean;major:number;encoding:string;readonly:boolean;zone:string;jit:string}>(`SELECT
     current_database() AS db,datdba=(SELECT oid FROM pg_roles WHERE rolname=current_user) AS owner,
@@ -69,7 +69,7 @@ async function target(tx:PostgresTransaction,expected:string,write:boolean){
 }
 
 async function physical(tx:PostgresTransaction,step:DatabaseStep){
- const {digest}=await readPhysicalCatalog(tx);
+ const digest=await physicalDigest(tx);
  ensure(digest===step.structure,'OBJECT_DRIFT');
  await tx.query('SELECT platform.assert_time_contract()');
  const contract=await tx.query(`SELECT 1 FROM platform.time_contract WHERE contract_version='ARCH-005/v1'
@@ -113,7 +113,8 @@ export async function inspectOrApply(pool:PostgresPool,expected:string,action:Da
  try{
   await tx.query(write?'BEGIN':'BEGIN READ ONLY');
   await tx.query("SET LOCAL search_path = pg_catalog; SET LOCAL quote_all_identifiers = off; SET LOCAL lock_timeout='15s'; SET LOCAL statement_timeout='90s'");
-  const server=await target(tx,expected,write);
+  const server=await verifyDatabaseTarget(tx,expected,write);
+  await tx.query('SET LOCAL jit=off');
   await tx.query(write?"SELECT pg_advisory_xact_lock(1648117,1)":"SELECT pg_advisory_xact_lock_shared(1648117,1)");
   const count=await audit(tx,release);
   if(!count&&action!=='status'&&action!=='init')throw Error('DB_INITIALIZE_REQUIRED');

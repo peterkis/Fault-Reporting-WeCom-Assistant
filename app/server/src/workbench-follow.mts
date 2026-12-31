@@ -1,3 +1,4 @@
+import {formalSchema} from './platform/formal-database.mjs';
 import {lockIntakeCommandParents,requireSameParentIds} from './workbench-command-parents.mjs';
 import {lockP2016Realtime} from './p2-016-realtime-appender.mjs';
 import {FINAL_EPOCH_SQL,FINAL_LOCAL_SQL,finalCardReadSql,withFinalStatementClock} from './workbench-card-projections.mjs';
@@ -41,9 +42,9 @@ export interface FollowProjectionPort {
 export function createWorkbenchFollow({pool,query,reviews,manualReviewEnabled=false,manualReportsEnabled=false,enabled=false}:{pool:PostgresPool;query:P2016TicketQuery;reviews:Pick<ReturnType<typeof createP2016ManualReviewFacade>,'canonicalItem'>;manualReviewEnabled?:boolean;manualReportsEnabled?:boolean;enabled?:boolean}){
  if(typeof enabled!=='boolean')failP2016('FLAG_INVALID',503);
  const ledger=createP2016CommandLedger({pool,orderedParents:true});
- async function ready(){return enabled&&await followSchemaReady(pool);}
+ async function ready(){return enabled&&(formalSchema(pool)||await followSchemaReady(pool));}
  async function authorize(tx:PostgresTransaction,input:Input,schemaChecked=false,checksums?:Awaited<ReturnType<typeof prepareFollowChecksums>>,clock:'transaction'|'physical'='transaction'){
-  guardP2016(enabled);if(!schemaChecked&&!await followSchemaReady(tx,checksums))failP2016('DISABLED',503);
+  guardP2016(enabled);if(!schemaChecked&&!formalSchema(tx)&&!await followSchemaReady(tx,checksums))failP2016('DISABLED',503);
   const requested=followItem({kind:input.kind,id:input.id}),principal=await query.principal(input.authContext,tx);
   const scoped={...query,principal:(auth:unknown,transaction:PostgresTransaction=tx)=>query.principal(auth,transaction)};
   const canonicalReviews={canonicalItem:(v:Parameters<typeof reviews.canonicalItem>[0])=>reviews.canonicalItem({...v,transaction:tx,clock})};
@@ -89,7 +90,8 @@ export function createWorkbenchFollow({pool,query,reviews,manualReviewEnabled=fa
    // Follow can be installed without the optional WEB/MANUAL predecessors.
    // A mixed page checks WEB availability once, never once per Review.
    const hasReview=items.some(item=>item.kind==='review');
-   const reviewWebSource=hasReview&&(await pool.query<{present:boolean}>("SELECT to_regclass('intake.web_request_binding') IS NOT NULL AS present")).rows[0]?.present===true;
+   const decisionSource=formalSchema(pool)?'decision.source_kind':`COALESCE(to_jsonb(decision)->>'source_kind','BOT')`;
+   const reviewWebSource=hasReview&&(formalSchema(pool)||(await pool.query<{present:boolean}>("SELECT to_regclass('intake.web_request_binding') IS NOT NULL AS present")).rows[0]?.present===true);
    // Run after all page decorators. Resolve current authority once, then apply
    // the canonical READ relation to the whole page in the same anchor query.
    const principal=await query.principal(authContext),p=ticketPredicateP2016(principal);
@@ -100,12 +102,12 @@ export function createWorkbenchFollow({pool,query,reviews,manualReviewEnabled=fa
      SELECT * FROM jsonb_to_recordset($6::jsonb) AS page(kind text,id text,intake_id text)
     ) SELECT requested.*,${reviewScopeOverflow} AS review_scope_overflow,cards.id IS NOT NULL AND (requested.kind<>'review' OR (
        decision.id IS NOT NULL
-       AND (COALESCE(to_jsonb(decision)->>'source_kind','BOT')<>'MANUAL' OR $7::boolean)
-       AND (COALESCE(to_jsonb(decision)->>'source_kind','BOT')<>'WEB' OR ${reviewWebSource?"EXISTS(SELECT 1 FROM intake.web_request_binding b WHERE b.intake_id=cards.intake_id::uuid AND b.revoked_at IS NULL AND b.retention_until>$5::timestamp without time zone)":'FALSE'})
+       AND (${decisionSource}<>'MANUAL' OR $7::boolean)
+       AND (${decisionSource}<>'WEB' OR ${reviewWebSource?"EXISTS(SELECT 1 FROM intake.web_request_binding b WHERE b.intake_id=cards.intake_id::uuid AND b.revoked_at IS NULL AND b.retention_until>$5::timestamp without time zone)":'FALSE'})
       )) AS readable, requested.kind='review' AND cards.id IS NULL AS missing_review,
       (requested.kind='review' AND cards.id IS NULL AND decision.id IS NOT NULL
-       AND (COALESCE(to_jsonb(decision)->>'source_kind','BOT')<>'MANUAL' OR $7::boolean)
-       AND (COALESCE(to_jsonb(decision)->>'source_kind','BOT')<>'WEB' OR ${reviewWebSource?"EXISTS(SELECT 1 FROM intake.web_request_binding b WHERE b.intake_id=review.service_intake_id AND b.revoked_at IS NULL AND b.retention_until>$5::timestamp without time zone)":'FALSE'})
+       AND (${decisionSource}<>'MANUAL' OR $7::boolean)
+       AND (${decisionSource}<>'WEB' OR ${reviewWebSource?"EXISTS(SELECT 1 FROM intake.web_request_binding b WHERE b.intake_id=review.service_intake_id AND b.revoked_at IS NULL AND b.retention_until>$5::timestamp without time zone)":'FALSE'})
        AND EXISTS(SELECT 1 FROM pilot_ticket.ticket t JOIN intake.contact_journey j ON j.id=review.journey_id
         JOIN intake.service_intake i ON i.id=review.service_intake_id
         WHERE (t.source_intake_id=i.id OR t.id=review.linked_ticket_id OR t.id=j.linked_ticket_id)
@@ -113,7 +115,7 @@ export function createWorkbenchFollow({pool,query,reviews,manualReviewEnabled=fa
       (${HANDLING_CARD_SQL}) AS handling,(${COMMUNICATION_CARD_SQL}) AS communication,
       COALESCE(anchors.items,'[]'::jsonb) AS anchors,
       (SELECT count(*)::integer FROM (SELECT later.id FROM intake.channel_leg later JOIN intake.channel_leg basis ON basis.id=decision.channel_leg_id
-       WHERE requested.kind='review' AND COALESCE(to_jsonb(decision)->>'source_kind','BOT')<>'WEB' AND later.journey_id=review.journey_id AND later.leg_ordinal>basis.leg_ordinal LIMIT 101) bounded) AS review_legs
+       WHERE requested.kind='review' AND ${decisionSource}<>'WEB' AND later.journey_id=review.journey_id AND later.leg_ordinal>basis.leg_ordinal LIMIT 101) bounded) AS review_legs
     FROM requested CROSS JOIN card_reader LEFT JOIN cards ON cards.kind=requested.kind AND cards.id=requested.id AND cards.intake_id=requested.intake_id
     LEFT JOIN intake.manual_review_item review ON requested.kind='review' AND review.id=requested.id::uuid
     LEFT JOIN intake.deterministic_decision decision ON decision.id=review.decision_id
@@ -162,7 +164,7 @@ export function createWorkbenchFollow({pool,query,reviews,manualReviewEnabled=fa
   },
   async save(input:Input&{body:unknown}):Promise<WorkbenchFollowResult>{
    const body=followCommand(input.body),requested=followItem({kind:input.kind,id:input.id});
-   guardP2016(enabled);const checksums=await prepareFollowChecksums();
+   guardP2016(enabled);const checksums=formalSchema(pool)?undefined:await prepareFollowChecksums();
    const current=(tx:PostgresTransaction)=>authorize(tx,input,false,checksums,'physical');
    const initial=await commandStorage(()=>current(pool));
    const command={...body,requested_item:requested,action:PURPOSE,source_intake_id:initial.requestedAnchor,
@@ -189,7 +191,7 @@ export function createWorkbenchFollow({pool,query,reviews,manualReviewEnabled=fa
    if(outcome.ok!==true){const code=outcome.error.code.replace(/^P2_016_/,'');failP2016(code,code==='NOT_FOUND'?404:code==='FORBIDDEN'?403:code==='DISABLED'||code==='ACTION_FAILED'?503:409);}return publicP2016(result(outcome));
   },
   async receipt(input:Input&{commandId:unknown}):Promise<WorkbenchFollowReceipt>{
-   guardP2016(enabled);const checksums=await prepareFollowChecksums();
+   guardP2016(enabled);const checksums=formalSchema(pool)?undefined:await prepareFollowChecksums();
    return transactionP2016(pool,async tx=>{
     const c=await authorize(tx,input,false,checksums),id=uuidP2016(input.commandId),base={client_command_id:id,requested_item:c.requested};
     const row=(await tx.query<{state:string;result_snapshot:unknown;error_code:string;retryable:boolean}>(`SELECT state,result_snapshot,error_code,retryable FROM pilot_ticket.ticket_command_receipt WHERE command_scope=$1 AND client_command_id=$2::uuid AND command_type=$3 AND actor_principal_id=$4::uuid AND source_intake_id=$5::uuid

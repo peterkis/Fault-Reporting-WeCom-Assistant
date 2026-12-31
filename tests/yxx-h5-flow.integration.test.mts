@@ -11,7 +11,7 @@ import {promisify} from 'node:util';
 import {dirname,join} from 'node:path';
 import {tmpdir} from 'node:os';
 import type {PostgresPool} from '../app/server/src/platform/postgres-pool.mjs';
-import {withP2015IsolatedDatabase} from './helpers/p2-015-postgres-harness.mjs';
+import {withFormalDatabase} from './helpers/formal-database.mjs';
 import {sourceFile} from './helpers/migration-roots.mjs';
 import {entryConfig,entryKey} from './helpers/p2-g2-yixiaoxiu-fixture.mjs';
 import {validateYxxEntryConfig} from '../app/server/src/p2-g2-yixiaoxiu-contract.mjs';
@@ -23,19 +23,6 @@ import {createP2016OrchestrationWorker} from '../app/server/src/p2-016-orchestra
 import {createYxxH5Runtime} from '../app/server/src/yxx-h5-runtime.mjs';
 import {createPilotAccessService} from '../app/server/src/p1-009-pilot-access-workbench.mjs';
 import {listenConversationWorkbenchServer} from '../app/server/src/p2-006-workbench-http.mjs';
-import {migrateCurrentBaselineWithYxx} from '../app/server/scripts/migrate-current-baseline.mjs';
-import {migrateWorkbenchAuth} from '../app/server/scripts/p2-016-workbench-auth-migrate.mjs';
-import {migrateThirdPartyStaffDirectory} from '../app/server/scripts/p2-007-migrate.mjs';
-import {migrateTicketSelfHandling} from '../app/server/scripts/ticket-self-handling-migrate.mjs';
-import {migrateTicketStaffCompletion} from '../app/server/scripts/ticket-staff-completion-migrate.mjs';
-import {migrateTicketRoundNotifications} from '../app/server/scripts/ticket-round-notifications-migrate.mjs';
-import {migrateTicketReopenRounds} from '../app/server/scripts/ticket-reopen-rounds-migrate.mjs';
-import {migrateMvpNotifications} from '../app/server/scripts/mvp-notifications-migrate.mjs';
-import {migrateServiceClosure} from '../app/server/scripts/service-closure-migrate.mjs';
-import {migrateCompletionDismissal} from '../app/server/scripts/completion-dismissal-migrate.mjs';
-import {migrateNotificationVocabulary} from '../app/server/scripts/notification-vocabulary-migrate.mjs';
-import {migrateSystemClosureRestore} from '../app/server/scripts/system-closure-restore-migrate.mjs';
-import {applyFullSchemaThrough078} from './helpers/full-schema-migrations.mjs';
 import {launchSystemBrowser,closeBrowserTestResources} from './helpers/p2-006-browser-harness.mjs';
 import {clickWorkbenchControl} from './helpers/heroui-workbench-controls.mjs';
 
@@ -170,9 +157,8 @@ test('H5 real HTTP, Core, media Worker and current workbench READ share one isol
   assert.ok(ffmpegPath&&ffprobePath,'controlled FFmpeg and FFprobe paths are required; conversion cannot be skipped');
   assert.ok((await stat(ffmpegPath)).isFile());assert.ok((await stat(ffprobePath)).isFile());
   const root=await mkdtemp(join(tmpdir(),'yxx-h5-flow-')),key=randomBytes(32);
-  try{await withP2015IsolatedDatabase({databaseUrl,purpose:'h5flow',max:2,run:async({pool,databaseUrl:isolated}:{pool:PostgresPool;databaseUrl:string})=>{
+  try{await withFormalDatabase({purpose:'h5flow',max:2,run:async({pool})=>{
     assert.ok(Number((await pool.query<{server_version_num:string}>('SHOW server_version_num')).rows[0]?.server_version_num)>=180000);
-    await applyFullSchemaThrough078(isolated);
     const access=createPilotAccessService({pool});
     const admin=await access.upsertPrincipal({wecomUserId:'h5-flow-admin',displayName:'合成跨层管理员',roles:['ADMIN'],resolverTeamIds:['PILOT_IT']});
     const outsider=await access.upsertPrincipal({wecomUserId:'h5-flow-outsider',displayName:'合成跨层越权人员',roles:['HANDLER'],resolverTeamIds:[]});

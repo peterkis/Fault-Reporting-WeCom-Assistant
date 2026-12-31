@@ -1,3 +1,4 @@
+import {formalSchema} from './platform/formal-database.mjs';
 import {createHash,randomUUID} from 'node:crypto';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {ReporterDirectoryResult} from '../../../contracts/p2_015_contracts.js';
@@ -38,6 +39,8 @@ CREATE INDEX pending_bot_expiry ON bot_reporter.pending(deadline_ms);`;
 export const botReporterChecksum='b703e4c3036bd266c5bd175f3267d0791fc137c64bd0ef8530d2bbca1de68f04';
 
 export async function botReporterSexReady(tx:PostgresTransaction) {
+  if(formalSchema(tx))return true;
+
   if(createHash('sha256').update(botReporterSql).digest('hex')!==botReporterChecksum||await reporterProfileVersion(tx)!=='081')return false;
   const shape=await readCatalogRow(tx,String.raw`SELECT c.oid FROM pg_class c
     WHERE c.oid=to_regclass('bot_reporter.pending') AND c.relkind='r' AND c.relpersistence='p' AND NOT c.relrowsecurity

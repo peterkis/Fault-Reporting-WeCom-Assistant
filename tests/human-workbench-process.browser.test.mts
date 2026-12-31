@@ -1,3 +1,4 @@
+import {withFormalDatabase} from './helpers/formal-database.mjs';
 import {requireHumanH5Writes} from '../app/server/scripts/human-workbench-role.mjs';
 import {migrateManualReporterContact} from '../app/server/scripts/manual-reporter-contact-migrate.mjs';
 import {migrateManualSupplement} from '../app/server/scripts/manual-supplement-migrate.mjs';
@@ -213,12 +214,14 @@ test('compiled parent rejects missing personal-read schema or migration before r
 
 // Text-only role fixtures do not execute a codec. Supply real FFmpeg paths
 // when the media lane is selected, otherwise only exercise path admission.
-async function enableFixtureH5(env:NodeJS.ProcessEnv,databaseUrl:string,directory:string){
+async function enableFixtureH5(env:NodeJS.ProcessEnv,databaseUrl:string,directory:string,installed=false){
+ if(!installed){
  const target={databaseUrl,expectedDatabase:new URL(databaseUrl).pathname.slice(1),mode:'apply' as const};
  await migrateTicketReporterSex(target);
  await migrateManualReporterContact(target);
  await migrateManualSupplement(target);
  await migrateManualReporterFeedback(target);
+ }
  Object.assign(env,{YIXIAOXIU_H5_ENABLED:'true',YIXIAOXIU_H5_PRIVATE_ROOT:directory,YIXIAOXIU_H5_MEDIA_KEY_HEX:'ac'.repeat(32),
    YIXIAOXIU_H5_FFMPEG_PATH:process.env.H5_MEDIA_FFMPEG??process.execPath,
    YIXIAOXIU_H5_FFPROBE_PATH:process.env.H5_MEDIA_FFPROBE??process.execPath});
@@ -411,15 +414,15 @@ test('compiled entry completes normal Gateway intake, human handling, original r
  const evidence:Record<string,unknown>={production_ready:false,external_calls:false,scenarios:[]};
  const mark=(value:string)=>{phase=value;console.log('HUMAN_WORKBENCH_LOOP_PHASE '+value);};
  try{
-  await withWorkbenchDatabase({purpose:'humanloop',max:1,run:async({pool,databaseUrl})=>{
-   evidence.migrations=(await pool.query<{migration_id:string}>('SELECT migration_id FROM platform.schema_migration ORDER BY migration_id')).rows.map(row=>row.migration_id);
+  await withFormalDatabase({purpose:'humanloop',max:1,run:async({pool,databaseUrl})=>{
+   evidence.migrations=(await pool.query<{migration_id:string}>('SELECT version AS migration_id FROM platform.release_version ORDER BY ordinal')).rows.map(row=>row.migration_id);
    workerTraceFile=join(tmpdir(),new URL(databaseUrl).pathname.slice(1)+'-worker-boundaries.jsonl');
    const access=createPilotAccessService({pool});
    const principal=await access.upsertPrincipal({wecomUserId:'runtime-staff',displayName:'闭环合成坐席',roles:['ADMIN'],resolverTeamIds:['PILOT_IT']});
    const second=await access.upsertPrincipal({wecomUserId:'runtime-handler',displayName:'闭环合成处理人',roles:['HANDLER'],resolverTeamIds:['PILOT_IT']});
    const port=await unusedPort(),f=workbenchTestSettings(directory,port);
    f.env.PILOT_DATABASE_URL=databaseUrl;f.env.PILOT_LOG_IDENTITY_HASH_KEY=INBOX_IDENTITY_KEY;f.settings.transportEnabled=true;
-   await enableFixtureH5(f.env,databaseUrl,directory);
+   await enableFixtureH5(f.env,databaseUrl,directory,true);
    f.settings.claimNotificationUndoWindowMs=0; // This multi-process scenario consumes FIRST_HANDLING immediately.
    f.settings.memberEntry={...f.settings.memberEntry,reporterUserIds:['synthetic-A','synthetic-B']};
    f.settings.bot.personTargetHashes.push(hashTarget('synthetic-B'));

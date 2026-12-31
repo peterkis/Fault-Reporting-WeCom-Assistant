@@ -84,8 +84,18 @@ export async function readPhysicalCatalog(tx:PostgresTransaction) {
   return {digest,rows};
 }
 
+// Only the comparison harness needs every object name. During startup use
+// the same sorted projection and exact bytes, returning a single digest.
+export async function physicalDigest(tx:PostgresTransaction){
+ const result=await tx.query<{digest:string}>(`SELECT encode(sha256(convert_to(
+    array_to_json(array_agg(entry))::text,'UTF8')),'hex') AS digest FROM (${inventory}) entry`);
+ return result.rows[0]?.digest;
+}
+
 export async function requireEmptyDatabase(tx:PostgresTransaction){
   const {rows}=await readPhysicalCatalog(tx);
   if(rows.length!==1||rows[0]?.kind!=='schema'||rows[0].namespace!=='public'
-    ||(await tx.query('SELECT 1 FROM pg_largeobject_metadata LIMIT 1')).rowCount)throw Error('DB_NOT_EMPTY');
+    ||(await tx.query(`SELECT 1 FROM pg_largeobject_metadata
+      UNION ALL SELECT 1 FROM pg_depend dep JOIN pg_namespace n ON dep.refclassid='pg_namespace'::regclass AND dep.refobjid=n.oid
+        WHERE n.nspname='public' LIMIT 1`)).rowCount)throw Error('DB_NOT_EMPTY');
 }

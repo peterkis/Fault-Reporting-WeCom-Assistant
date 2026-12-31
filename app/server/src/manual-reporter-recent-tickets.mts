@@ -1,3 +1,4 @@
+import {formalSchema} from './platform/formal-database.mjs';
 import type {RecentReporterTicket,RecentReporterTickets,SavedReporterChoice} from '../../../contracts/workbench_reporter_candidates_contracts.js';
 import type {PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {DirectorySelectionService} from './manual-reporter-selection.mjs';
@@ -37,7 +38,7 @@ export async function readRecentReporterTickets(tx:PostgresTransaction,selection
   input:SavedReporterChoice,guard:Guard):Promise<RecentReporterTickets>{
   const owner=await selection.authorizeRecent(tx,actor,input,guard);
   const {scopeHash,sourceCorpScope,sourceAppScope,proofRef}=owner.member;
-  const schema=(await tx.query<{verified:boolean;contact:boolean}>(`SELECT EXISTS(
+  const schema=formalSchema(tx)?{verified:true,contact:true}:(await tx.query<{verified:boolean;contact:boolean}>(`SELECT EXISTS(
     SELECT 1 FROM pg_attribute WHERE attrelid='intake.service_intake'::regclass
       AND attname='manual_reporter_verification' AND NOT attisdropped) AS verified,
       to_regclass('workbench_reporter.manual_report_contact') IS NOT NULL AS contact`)).rows[0];

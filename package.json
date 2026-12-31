@@ -11,6 +11,7 @@
     "db:init": "node .build/runtime/app/server/scripts/formal-db.mjs init",
     "db:migrate": "node .build/runtime/app/server/scripts/formal-db.mjs migrate",
     "db:verify": "node .build/runtime/app/server/scripts/formal-db.mjs verify",
+    "db:restore-check": "node .build/runtime/app/server/scripts/formal-db.mjs restore-check",
     "db:backup": "node .build/runtime/app/server/scripts/formal-db.mjs backup",
     "g0:002:valid": "node --env-file=.env app/server/src/g0-002-sdk-lifecycle.mjs --mode=valid",
     "g0:002:invalid": "node --env-file=.env app/server/src/g0-002-sdk-lifecycle.mjs --mode=invalid-secret",

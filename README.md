@@ -1,5 +1,7 @@
 # 医院信息故障智能报修与统一工单平台 Agent 开发包 V1.4
 
+正式数据库采用 [B0001 全新安装与增量升级](docs/runbooks/formal-database.md)。仅在已核准的空库首装，应用启动只读核验。
+
 业务名称与概念边界见[统一语言](CONTEXT.md)。区分受理与建单、接待与接单、补充与未解决反馈、完成与关闭时，查[现行合同与旧称对照](docs/domain-modeling/README.md)。
 
 [卡 42 数据库验收](docs/db/evidence/v232-card42/README.md)汇总 075～079 迁移、查询对拍、并发锁、Windows 性能例外和主线 full。升级和回退按[人工工作台运行手册](docs/runbooks/human-workbench-runtime.md)单独授权。

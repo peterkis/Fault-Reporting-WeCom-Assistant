@@ -1,3 +1,4 @@
+import {inspectOrApply,requireFormalDatabase} from '../../app/server/src/platform/formal-database.mjs';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -69,11 +70,14 @@ export interface T43Fixture {
 
 /** One original FULL_SERVICE_LOOP business App and supplied pool. Only external identity/directory are synthetic. */
 export async function withT43Fixture(run:(f:T43Fixture)=>Promise<void>,{syntheticDelivery=false,reporterDirectory=false,localContacts=false,manualMemberH5=false,manualSupplement=false,appOnly=false,reporterProfiles=false,
-  directorySize}:{localContacts?:boolean|'verified'|'automatic';syntheticDelivery?:boolean;reporterProfiles?:boolean;reporterDirectory?:boolean;manualMemberH5?:boolean;manualSupplement?:boolean;appOnly?:boolean;directorySize?:3000|4000|4273}={}):Promise<void>{
+  formal=false,directorySize}:{formal?:boolean;localContacts?:boolean|'verified'|'automatic';syntheticDelivery?:boolean;reporterProfiles?:boolean;reporterDirectory?:boolean;manualMemberH5?:boolean;manualSupplement?:boolean;appOnly?:boolean;directorySize?:3000|4000|4273}={}):Promise<void>{
  if(directorySize!==undefined)assert.ok(reporterDirectory&&!syntheticDelivery&&[3000,4000,4273].includes(directorySize));
  let outer:unknown;
  try{await withP2016IsolatedDatabase({databaseUrl:process.env.PILOT_DATABASE_URL,purpose:'t43full',max:4,run:async({pool,databaseUrl}:{pool:PostgresPool;databaseUrl:string})=>{
-  await applyFullSchemaThrough078(databaseUrl);
+  if(formal){
+    const dbName=new URL(databaseUrl).pathname.slice(1);
+    await inspectOrApply(pool,dbName,'init');await requireFormalDatabase(pool,dbName);
+  }else await applyFullSchemaThrough078(databaseUrl);
   const access=createPilotAccessService({pool}),principals:string[]=[];
   for(let index=0;index<(directorySize?9:4);index++){
    const p=await access.upsertPrincipal({wecomUserId:'t43-staff-'+index,displayName:'T43合成人员'+index,roles:index===0?['ADMIN']:index===2?['DISPATCHER']:['HANDLER'],resolverTeamIds:index===3&&!directorySize?[]:['PILOT_IT']});principals.push(p.id);

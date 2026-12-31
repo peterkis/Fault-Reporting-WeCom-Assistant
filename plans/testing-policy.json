@@ -2,6 +2,11 @@
   "schema_version": 1,
   "local": [
     {
+      "pattern": "^(?:database/formal/|app/server/(?:src/platform/(?:database-catalog|formal-database)|scripts/formal-db)|tests/helpers/formal-database)",
+      "direct": ["tests/formal-database.integration.test.mts"],
+      "batch": ["tests/human-workbench-process.browser.test.mts", "tests/yxx-h5-flow.integration.test.mts"]
+    },
+    {
       "pattern": "^tests/helpers/human-workbench-process-fixture\\.mts$",
       "direct": ["tests/human-workbench-process.browser.test.mts", "tests/human-workbench-directory.browser.test.mts"],
       "batch": []
@@ -225,6 +230,11 @@
     }
   },
   "rules": [
+    {
+      "pattern": "^(?:database/formal/|app/server/(?:src/platform/(?:database-catalog|formal-database)|scripts/formal-db)|tests/(?:helpers/)?formal-database)",
+      "profiles": ["mvp"],
+      "reason": "Verify the installed database, receipt chain, role startup and production workflows."
+    },
     {
       "pattern": "^app/server/src/platform/postgres-maintenance\\.mts$",
       "profiles": ["mvp", "card42b-role-timeouts"],

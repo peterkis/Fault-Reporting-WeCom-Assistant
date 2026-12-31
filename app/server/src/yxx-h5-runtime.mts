@@ -1,3 +1,4 @@
+import {formalSchema} from './platform/formal-database.mjs';
 import type {PostgresPool} from './platform/postgres-pool.mjs';
 import type {WeComAccessTokenProvider} from './p2-g2-wecom-oauth-provider.mjs';
 import type {YxxMemberScope} from './yxx-self-service-authorization.mjs';
@@ -108,7 +109,7 @@ export function createYxxH5Runtime({pool,scopeSecret,publicOrigin,corpId,agentId
       try{
         if(!await h5ImageCompressionAvailable())return false;
         const migrations=[...(role==='APP'?['036_p2_007_third_party_staff_directory']:[]),'064_yixiaoxiu_h5_member_service','065_yixiaoxiu_h5_web_media','043_ticket_reopen_rounds','066_yixiaoxiu_h5_media_previews','069_h5_media_conversion_diagnostics','070_workbench_media_video_thumbnails'];
-        if((await pool.query('SELECT migration_id FROM platform.schema_migration WHERE migration_id=ANY($1::text[])',[migrations])).rowCount!==migrations.length)return false;
+        if(!formalSchema(pool)&&(await pool.query('SELECT migration_id FROM platform.schema_migration WHERE migration_id=ANY($1::text[])',[migrations])).rowCount!==migrations.length)return false;
         if(role==='WORKER'&&bridge)await bridge.start();
         return true;
       }

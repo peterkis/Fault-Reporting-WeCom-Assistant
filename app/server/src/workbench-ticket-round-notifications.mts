@@ -1,3 +1,4 @@
+import {formalSchema} from './platform/formal-database.mjs';
 import {propagateCommandDeadlock} from './platform/postgres-pool.mjs';
 import {propagateCommandTransientStorage} from './platform/transient-storage-failure.mjs';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
@@ -20,6 +21,8 @@ interface Candidate {cycle_id:string;ticket_id:string;source_intake_id:string;ev
 interface RoundOptions {mvpPolicy?:boolean;groupNotificationTargets?:readonly GroupNotificationTarget[];pool:PostgresPool;enabled?:boolean;botId:string;reporterAccess:Pick<ReporterAccess,'ensurePublicRefInTransaction'>;templateVersion?:string;personDestinationAuthorizer?:((input:{transaction:PostgresTransaction;bot_id:string;reporter_user_id:string})=>boolean|Promise<boolean>)|null;communicationAppend?:typeof appendCommunication|undefined;appNotifications?:TicketAppNotificationOptions|null;claimNotificationUndoWindowMs?:number}
 
 export async function roundNotificationSchemaReady(tx:PostgresTransaction){
+  if(formalSchema(tx))return true;
+
   try{return (await tx.query("SELECT 1 FROM platform.schema_migration WHERE migration_id IN ('031_p2_016_ticket_lifecycle_workbench_notifications','039_ticket_self_handling_cycles','040_ticket_staff_completion','041_ticket_round_notifications','052_ticket_group_round_notifications')")).rowCount===5;}catch(error){propagateCommandTransientStorage(error);propagateCommandDeadlock(error);return false;}
 }
 // A missing group ID never proves a private source. Cross-check the persisted original Inbox and Journey.
@@ -59,7 +62,7 @@ export function createTicketRoundNotifications({pool,enabled=false,botId,reporte
         if(!await roundNotificationSchemaReady(pool))failP2016('ROUND_NOTIFICATIONS_UNAVAILABLE',503);
         // The cursor covers one bounded sweep only. Reset it at the end and on restart; it is never a checkpoint.
         // Use the immutable first-event status; an assigned QUEUED Ticket has not been accepted.
-        if(mvpPolicy&&(await pool.query("SELECT 1 FROM platform.schema_migration WHERE migration_id='063_mvp_notifications_app_members'")).rowCount!==1)failP2016('ROUND_NOTIFICATIONS_UNAVAILABLE',503);
+        if(mvpPolicy&&!formalSchema(pool)&&(await pool.query("SELECT 1 FROM platform.schema_migration WHERE migration_id='063_mvp_notifications_app_members'")).rowCount!==1)failP2016('ROUND_NOTIFICATIONS_UNAVAILABLE',503);
         const firstEvent=mvpPolicy?FIRST_HANDLING_EVENT_SQL:'c.first_responsibility_event_id',firstNode=mvpPolicy?'FIRST_HANDLING':'FIRST_RESPONSIBILITY';
         const candidates=await pool.query<Candidate>(`SELECT c.id::text AS cycle_id,c.ticket_id::text,c.source_intake_id::text,c.cycle_no,t.ticket_no,
           e.event_id::text,n.node,e.new_status AS event_status,e.created_at,e.aggregate_version FROM pilot_ticket.ticket_handling_cycle c

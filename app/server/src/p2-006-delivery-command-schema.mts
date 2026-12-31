@@ -1,3 +1,4 @@
+import {formalSchema} from './platform/formal-database.mjs';
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import type {PostgresTransaction} from './platform/postgres-pool.mjs';
@@ -71,7 +72,9 @@ export async function conversationDeliveryReceiptSchemaShape(tx:PostgresTransact
  const digest=sha(JSON.stringify(await normalizeServiceClosureReceiptCatalog(tx,await conversationDeliveryReceiptCatalog(tx))));
  return matchesReceiptShape(digest,shape,phase)?shape:null;
 }
-export async function conversationDeliveryReceiptSchemaReady(tx:PostgresTransaction):Promise<boolean>{return await conversationDeliveryReceiptSchemaShape(tx)!==null;}
+export async function conversationDeliveryReceiptSchemaReady(tx:PostgresTransaction):Promise<boolean>{
+  if(formalSchema(tx))return true;
+return await conversationDeliveryReceiptSchemaShape(tx)!==null;}
 /** Only the exact complete original 031/032 inventories plus 061 are accepted. */
 export async function conversationDeliveryBaseCatalogReady(tx:PostgresTransaction,inventory:unknown,kind:'031'|'032'):Promise<boolean>{
  const expected=kind==='031'?'3e4fba12dec754ac16b2ea551e610020a69b4d45823cf99f66481cea66cabf87':'39afb4e28e84e2d2e26531a13c312117fc721dcf9ac029a82436c64c1764de83';

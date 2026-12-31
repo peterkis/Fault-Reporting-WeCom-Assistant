@@ -1,3 +1,4 @@
+import {installFormalFixture} from './formal-database.mjs';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {createServer} from 'node:net';
@@ -37,18 +38,21 @@ export type T37Fixture = Readonly<{
   http(index:number):Promise<T37Http>;createTicket():Promise<string>;setHandlerTeams(teams:readonly string[]):Promise<void>;
 }>;
 /** Omitted option is the actual default-off composition; no fixture manufactures an HTTP success. */
-export async function withT37Fixture(run:(fixture:T37Fixture)=>Promise<void>,options:Readonly<{workbenchFollowUpSchedulesEnabled?:boolean;ticketAssignmentEnabled?:boolean;ticketUnassignEnabled?:boolean;lifecycleEnabled?:boolean;workbenchDraftRecoveryEnabled?:boolean;workbenchRealtimeEnabled?:boolean;beforeClosureMigration?:(databaseUrl:string)=>Promise<void>}>={}){
+export async function withT37Fixture(run:(fixture:T37Fixture)=>Promise<void>,options:Readonly<{formal?:boolean;workbenchFollowUpSchedulesEnabled?:boolean;ticketAssignmentEnabled?:boolean;ticketUnassignEnabled?:boolean;lifecycleEnabled?:boolean;workbenchDraftRecoveryEnabled?:boolean;workbenchRealtimeEnabled?:boolean;beforeClosureMigration?:(databaseUrl:string)=>Promise<void>}>={}){
   const databaseUrl=process.env.PILOT_DATABASE_URL;assert.equal(typeof databaseUrl,'string');
   await withP2016IsolatedDatabase({databaseUrl,purpose:'t37',run:async(context:{pool:PostgresPool;databaseUrl:string})=>{
-    await applyThrough030(context);
-    const legacyOptions={databaseUrl:context.databaseUrl,mode:'apply'};await migrateP2016(legacyOptions);
-    if(options.lifecycleEnabled===true){await migrateP2012(legacyOptions);await migrateYxxSelfService(legacyOptions);}
-    if(options.ticketAssignmentEnabled===true||options.ticketUnassignEnabled===true||options.lifecycleEnabled===true)await migrateTicketSelfHandling({databaseUrl:context.databaseUrl,mode:'apply'});
-    if(options.ticketUnassignEnabled===true)await migrateTicketUnassign({databaseUrl:context.databaseUrl,mode:'apply'});
-    if(options.lifecycleEnabled===true){await migrateTicketStaffCompletion({databaseUrl:context.databaseUrl,mode:'apply'});await migrateTicketReopenRounds({databaseUrl:context.databaseUrl,mode:'apply'});}
-    if(options.workbenchFollowUpSchedulesEnabled===true){await migrateWorkbenchFollowUpSchedules({databaseUrl:context.databaseUrl,mode:'apply'});await migrateWorkbenchFollowUpDueSignals({databaseUrl:context.databaseUrl,mode:'apply'});}
-    await options.beforeClosureMigration?.(context.databaseUrl);
-    await migrateServiceClosure({databaseUrl:context.databaseUrl,mode:'apply'});await ensureCompletionDismissal(context.databaseUrl);
+    if(options.formal)await installFormalFixture(context.pool,context.databaseUrl);
+    else{
+     await applyThrough030(context);
+     const legacyOptions={databaseUrl:context.databaseUrl,mode:'apply'};await migrateP2016(legacyOptions);
+     if(options.lifecycleEnabled===true){await migrateP2012(legacyOptions);await migrateYxxSelfService(legacyOptions);}
+     if(options.ticketAssignmentEnabled===true||options.ticketUnassignEnabled===true||options.lifecycleEnabled===true)await migrateTicketSelfHandling({databaseUrl:context.databaseUrl,mode:'apply'});
+     if(options.ticketUnassignEnabled===true)await migrateTicketUnassign({databaseUrl:context.databaseUrl,mode:'apply'});
+     if(options.lifecycleEnabled===true){await migrateTicketStaffCompletion({databaseUrl:context.databaseUrl,mode:'apply'});await migrateTicketReopenRounds({databaseUrl:context.databaseUrl,mode:'apply'});}
+     if(options.workbenchFollowUpSchedulesEnabled===true){await migrateWorkbenchFollowUpSchedules({databaseUrl:context.databaseUrl,mode:'apply'});await migrateWorkbenchFollowUpDueSignals({databaseUrl:context.databaseUrl,mode:'apply'});}
+     await options.beforeClosureMigration?.(context.databaseUrl);
+     await migrateServiceClosure({databaseUrl:context.databaseUrl,mode:'apply'});await ensureCompletionDismissal(context.databaseUrl);
+    }
     const access=createPilotAccessService({pool:context.pool});
     const dispatcher=await access.upsertPrincipal({wecomUserId:'t37-dispatcher-'+randomUUID(),displayName:'T37 合成调度员',roles:['DISPATCHER'],resolverTeamIds:['PILOT_IT']});
     const handlerUserId='t37-handler-'+randomUUID();
