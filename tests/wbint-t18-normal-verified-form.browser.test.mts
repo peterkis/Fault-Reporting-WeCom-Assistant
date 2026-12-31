@@ -327,13 +327,17 @@ test('MRD-30 both forms keep recent tickets optional, suppress stale results and
       await b.evaluate(`(()=>{
         const original=fetch;window.recentReads=[];window.admissions=[];window.unexpectedWrites=[];
         window.fetch=async(path,init)=>{
+          // Arm only a read started after the explicit choice. An older in-flight
+          // restoration can finish after the form switches modes.
+          const armed=window.holdRecent===true;
           const response=await original(path,init);
           if(path==='/api/workbench/reporter-directory/recent-tickets'){
             window.recentReads.push(response.status);
             if(window.failRecent){window.failRecent=false;return Response.json({error:{code:'P2_016_ACTION_FAILED'}},{status:503});}
-            if(window.holdRecent){
-              window.holdRecent=false;
+            if(armed&&window.holdRecent&&!init?.signal?.aborted){
               const held=new Response(await response.arrayBuffer(),{status:response.status,headers:response.headers});
+              if(init?.signal?.aborted)return held;
+              window.holdRecent=false;
               await new Promise(resolve=>{window.releaseRecent=resolve});
               window.arrived=true;return held;
             }
@@ -393,6 +397,8 @@ test('MRD-30 both forms keep recent tickets optional, suppress stale results and
       await clickWorkbenchControl(b,'[data-action=choose-manual-self-handling]');
       await b.waitFor(submit+'!==null&&'+name+'?.matches(":enabled")');
       step='late press';
+      // Finish the restored read, then choose again to exercise an independent late response.
+      await b.waitFor('!!document.querySelector("[data-reporter-state=verified]")&&'+button+'?.ariaExpanded==="false"');
       await fill('故障位置','二号室');await fill('故障描述','合成护士站二号打印机打印不了。');await hold();
       await b.waitFor(submit+'?.disabled===false');
       await b.evaluate(submit+'.scrollIntoView({block:"nearest"})');

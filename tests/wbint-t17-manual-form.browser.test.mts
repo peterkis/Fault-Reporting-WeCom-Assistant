@@ -515,11 +515,15 @@ test('draft menu reads only authorized previews, opens one slot at a time and co
       await browser.waitFor("document.querySelectorAll('.manual-draft-row').length===2");
       const safe=await browser.evaluate(`(()=>{
         const panel=document.querySelector('.manual-draft-menu'),[a,b]=panel.querySelectorAll('.manual-draft-row');
-        return a.dataset.current==='true'&&a.textContent.includes('第二通来电')&&a.textContent.includes('刚刚')&&
-          b.textContent.includes('合成长姓名')&&b.textContent.includes('合成影像中心')&&b.textContent.includes('打印机卡纸')&&
-          !/13800008888|312|QW00056|employeeid/.test(panel.innerHTML)&&!!b.querySelector('svg')&&panel.scrollWidth<=panel.clientWidth;
+        const sensitive=/13800008888|(?:^|[^0-9])312(?:[^0-9]|$)|QW00056|employeeid/i;
+        const attributes=[...panel.querySelectorAll('*')].flatMap(node=>[...node.attributes])
+          .filter(a=>!['d','viewBox','transform','style'].includes(a.name)).map(a=>a.value);
+        return {current:a.dataset.current==='true',recent:a.textContent.includes('第二通来电')&&a.textContent.includes('刚刚'),
+          name:b.textContent.includes('合成长姓名'),department:b.textContent.includes('合成影像中心'),summary:b.textContent.includes('打印机卡纸'),
+          markupSafe:!/13800008888|312|QW00056|employeeid/.test(panel.innerHTML),textSafe:!sensitive.test(panel.textContent),attrsSafe:attributes.every(v=>!sensitive.test(v)),
+          icon:!!b.querySelector('svg'),fits:panel.scrollWidth<=panel.clientWidth};
       })()`);
-      assert.equal(safe,true);
+      assert.deepEqual(safe,{current:true,recent:true,name:true,department:true,summary:true,markupSafe:true,textSafe:true,attrsSafe:true,icon:true,fits:true});
       await browser.command('Emulation.setDeviceMetricsOverride',{width:390,height:650,deviceScaleFactor:1,mobile:false});
       await browser.waitFor("innerWidth===390&&document.querySelector('.manual-draft-menu')?.getBoundingClientRect().right<=390");
       assert.equal(await browser.evaluate("document.querySelector('.manual-draft-menu').scrollWidth<=document.querySelector('.manual-draft-menu').clientWidth"),true);
