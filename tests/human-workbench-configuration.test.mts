@@ -1,3 +1,4 @@
+import {checkWorkbenchPlan} from '../app/server/src/workbench-check.mjs';
 import {workbenchFeatures,humanMemberService} from '../app/server/src/workbench-profile.mjs';
 import {registeredMediaSource} from '../app/server/src/human-workbench-configuration.mjs';
 import {test} from 'node:test';
@@ -429,4 +430,30 @@ test('registered legacy media requires an explicit complete source, available on
  for(const role of ['WORKER','GATEWAY'] as const)assert.equal(registeredMediaSource(workbenchRoleEnvironment(config,role)),undefined);
  delete f.env.WORKBENCH_REGISTERED_MEDIA_KEY_HEX;
  assert.throws(read,/REGISTERED_MEDIA_KEY_HEX/u);
+}));
+
+test('offline preflight separates intent from readiness and only names known retired inputs',()=>fixture(f=>{
+ const plan=checkWorkbenchPlan({...f.env,YIXIAOXIU_H5_PROGRESS_ENABLED:'private-ignored-value'},true);
+ assert.ok('capabilities' in plan&&plan.capabilities);
+ assert.equal(plan.runtime_available,null);
+ assert.equal(plan.capabilities.workbench.planned,true);
+ assert.equal(plan.capabilities.transport.reason,'SEND_OFF');
+ assert.equal(plan.capabilities.h5.reason,'H5_OFF');
+ assert.equal(plan.capabilities.registered_media.reason,'NO_REGISTERED_SOURCE');
+ assert.ok(plan.capabilities.h5.prerequisites.includes('090'));
+ assert.ok(plan.pending_decision.includes('unassign'));
+ assert.deepEqual(plan.ignored_environment,['YIXIAOXIU_H5_PROGRESS_ENABLED']);
+ assert.doesNotMatch(JSON.stringify(plan),/synthetic|postgresql|private-ignored-value|application\.json|@127/u);
+ writeFileSync(f.file,JSON.stringify({...f.settings,workbenchSearchEnabled:false,'untrusted-private-key':'private-value',
+  workbenchReporterDirectory:{manualSyncEnabled:true,selection:{phoneEnabled:true}}}));
+ const cmd=fileURLToPath(new URL('../app/server/scripts/human-workbench.mjs',import.meta.url));
+ const child=spawnSync(process.execPath,[cmd,'--check'],{env:f.env,encoding:'utf8',windowsHide:true});
+ assert.equal(child.status,1);
+ const invalid=JSON.parse(child.stdout);
+ assert.equal(invalid.network_started,false);assert.equal(invalid.configuration_valid,false);
+ assert.equal(invalid.reason,'REMOVE_RETIRED_SETTINGS');
+ assert.deepEqual(invalid.retired_settings,['workbenchSearchEnabled','workbenchReporterDirectory.manualSyncEnabled',
+   'workbenchReporterDirectory.selection.phoneEnabled']);
+ assert.doesNotMatch(child.stdout+child.stderr,/private|synthetic|postgresql|@127/u);
+ assert.throws(()=>readHumanWorkbenchConfiguration(f.env,{isolatedBoundaries:true}),/CONFIG_INVALID/u);
 }));

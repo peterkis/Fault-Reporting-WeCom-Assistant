@@ -536,3 +536,14 @@ human-v1 首次启用前按[本人补充](../api/member/manual-supplements.md)�
 [ADR-0080](../../adr/0080_workbench_host_capabilities.md) 固定正式宿主基础能力。升级 APP、Worker、Gateway 和前端时核对已有个人已读、轮次通知、关注、补充跟进及实时依赖。确认旧宿主、停止写入后的原命令核对和禁用真实发送仍按各自条件工作。停用正式入口不会回滚业务记录，回退必须使用能识别当前回执、人员权限及附件合同的制品。
 
 若现场已有独立登记的历史报修图片，配对指定其原 `WORKBENCH_REGISTERED_MEDIA_ROOT`（绝对私有目录）和 `WORKBENCH_REGISTERED_MEDIA_KEY_HEX`（原 32 字节密钥的十六进制）。两项均缺省时不挂载该存储，缺一项或格式错误则拒绝配置。仅 APP 获得来源，逐次校验清单、来源和当前工单查看权，损坏、过期或无法核实的内容不得显示。不扫描目录建档，不借用 H5 密钥，不导入新原件。实际能否解密须用授权样本另验。
+
+## 第六批 只读配置检查
+
+在编译制品中执行 `node .build/runtime/app/server/scripts/human-workbench.mjs --check`。只核验本地配置，不启动服务、连接数据库、联系外部服务或对业务数据执行写入。旧自动化可继续读取 enabled、configuration_valid、network_started 等字段。下列状态需分别判读。
+
+- `planned` 是计划装配，`prerequisites` 列出关键前置项。运行可用性 `runtime_available` 为 null 表示未探测，需复核实际 readiness、登录后 bootstrap 和目标操作的当前权限。
+- `PROFILE_NOT_SELECTED` 表示未选择正式宿主。未启用能力分别说明缺少的主开关、获准来源或发送许可。接收和发送分别列出。
+- `ignored_environment` 仅列出已退役的环境变量名称。`retired_settings` 列出仍需人工按授权迁移的旧 JSON 键，存在这些键时配置无效并非零退出。未知键、文件路径、人员、密钥、旧值和连接串均不输出。禁止用历史值自动推导新授权。
+- `pending_decision` 对应[未开放功能清单](../../plans/mvp-release-simplification/workbench-capability-inventory.md)。决定前保持原状态，不开启、不删除。
+
+配置升级顺序为先备份，再对照各批次映射移除旧项，离线检查通过后独立核查现场迁移与宿主依赖。上线和真实发送仍按现场批准执行。
