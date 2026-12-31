@@ -425,13 +425,29 @@ H5 V2 的本地验证单独绑定本次源码／制品和原始输出，不把�
 
 遇到 `TOPIC_DATABASE_MISMATCH` 核对实际库名，`TOPIC_PREREQUISITE_MISSING` 核对会话表和平台时钟。若命名空间已占用或列、默认值、约束异常，脚本报 `TOPIC_SCHEMA_DRIFT`，保留现场排查。锁等待上限 3 秒，单条语句上限 10 秒。失败时回滚事务，重新只读检查后再决定是否续作。
 
+## 员工扫码与处理权限核查
+
+适用于设置里已选处理组、扫码提示无权限，或要确认员工是否已能接单。先记录服务版本、切换时间、预授权时间和核查时间，统一用北京时间。在目标库的只读事务中核对以下事实，只输出时间、状态、角色和必要的组名。登录凭据、个人标识和摘要留在服务端。核查时不代用员工会话，不接单，不试发。
+
+| 要回答的问题 | 核查方法与结论 |
+| --- | --- |
+| 是否找对员工 | 按[员工目录](../../app/server/src/workbench-staff-directory.mts)的组织根、企业、应用确定范围。姓名只用于定位，核对人员标识、工号、企微标识的唯一性和启用状态。首次开通还要核对最近 15 分钟的成功快照、预授权及在用组。出现歧义时停止归因。 |
+| 本人是否成功登录 | 按[扫码回调](../../app/server/src/p2-016-workbench-wecom-auth.mts)在服务端以同一审计密钥和应用身份匹配 `pilot_ticket.workbench_auth_event.identity_hash`。将 `LOGIN_SUCCEEDED` 与 `workbench_auth_session` 按会话、主体、身份摘要三项核对。还没有主体的拒绝事件只能按身份摘要归因。分开统计预授权前后、版本切换前后的结果。 |
+| 当前还能否使用 | 对照会话状态、绝对期限、空闲期限和当前主体的在用员工角色。有效会话的 `last_seen_epoch_ms` 晚于签发时间，说明有后续请求通过认证，不能据此判断操作员正在看哪一页。登出、过期或撤销保留历史成功事实。 |
+| 处理组是否生效 | 核对预授权已消费、主体启用及角色。原生账号另查[登录绑定](../api/workbench/staff.md#原生企微账号首次开通与复查)。将 `pilot_team_member` 与在用的 `resolver_team` 核对，比较预选组和当前组。普通开通只新增 `HANDLER`。用[派单候选与工单权限](../../app/server/src/p2-016-ticket-query.mts)核对本组资格、本人负责和无关组的边界，另按具体工单状态判断可执行动作。 |
+| 能否使用新报修 | 按[代录资格](../api/workbench/manual-reports.md)核对有效会话及在用组。“由我处理”还须选择本人所属的在用组。检索、选人取号与性别另按[下表](#新报修升级后如何判断能力是否开放)核查。 |
+
+遇到 `PRINCIPAL_NOT_ALLOWED`，先看拒绝发生时是否已有有效预授权或正式权限。再查当前应用是否能核实同一成员、启用状态和准确姓名。目录明确提供企微标识时走[原生身份核实](../../adr/0073_native_workbench_identity.md)，仅在目录缺少标识时才走工号转换。保留匿名通用错误提示。
+
+只有登录开始记录、匿名回调错误、就绪检查或隔离演练时，记录“尚无本人成功登录证据”。审计密钥轮换或超过事件留存期也可能无法匹配历史记录。对照[一次现场复查](../retrospectives/2026-12-31.md#从预授权到本人登录)。
+
 ## 新报修升级后如何判断能力是否开放
 
 先核对当前容器的提交、角色配置和扩展登记。应用已就绪只说明当前配置可以运行。按操作逐项核对，保留未开启状态及原因。
 
 | 现场现象 | 核查入口 | 判定依据 |
 | --- | --- | --- |
-| 能登录，却查不到报修人 | [报修人通讯录](../api/workbench/reporter-directory.md)和[候选检索](../api/workbench/reporter-suggestions.md) | 员工目录用于工作台身份。另核报修人目录范围、已发布版本、查询授权和拼音索引。未配置报修人目录时仍可手填 |
+| 能手填，却查不到报修人 | [报修人通讯录](../api/workbench/reporter-directory.md)和[工作台统一范围](../api/workbench/reporter-suggestions.md#工作台统一范围) | 确认当前会话、代录资格、站点范围及有效期，再查目录版本和拼音索引。版本 2 无须添加员工名单。旧站点还要检查是否仍在使用版本 1 |
 | 能搜索，却无法回填或核实受理 | [选人](../api/workbench/reporter-selection.md)和[代录受理](../api/workbench/manual-directory-admission.md) | 核对具体人员、科室关系、字段权限、成员映射与 088 登记。高亮候选不应触发取号 |
 | 能直接离开，却没有恢复入口 | [代录与恢复](../api/workbench/manual-reports.md) | 核对 APP 的 `workbenchManualReportDraftRecoveryEnabled`、当前会话能力和本机账号。离开页面与持久保存分别验收 |
 | 老工单能读取，但没有新增资料或本人操作 | [数据库阶段](../../plans/manual-report-directory/database.md)、[本人补充](../api/member/manual-supplements.md)和[本人反馈](../api/workbench/manual-member-feedback.md) | 兼容版可以在旧 18 列资料结构上工作。单独核对 081、083 及各后续扩展的前置、当次授权和操作资格。禁止以历史补空或真实试发代替检测 |
@@ -442,7 +458,7 @@ H5 V2 的本地验证单独绑定本次源码／制品和原始输出，不把�
 
 1. 按[预检与退役](#发布前只读预检与失败后续作)核对原目录、081 随单资料、应用版本、角色及备份。确认独立核验的目标库名和正常读取上游的 Worker。停写后重新检查授权及在途命令、校验加密备份，隔离恢复并逐表核对。
 2. 使用编译入口 `node app/server/scripts/manual-reporter-contacts-migrate.mjs --check`，同环境提供 `PILOT_DATABASE_URL` 和 `WORKBENCH_EXPECTED_DATABASE`。首次为 PENDING，获准后以 `--apply` 执行并只读复查 NOOP_ALREADY_APPLIED。独立登记，保持原平台台账和 036 投影不变。
-3. 服务器独立生成 32 字节随机原始密钥，按最小权限只读挂载，备份与数据库分离。将绝对路径配置到 `workbenchReporterDirectory.contactCacheKeyFile`。核准的 `candidateSexDictionary` 与 Worker 的 `workbenchReporterSex.dictionary` 须完全一致，同一组织根。显式关闭原选人上游字段读取，保留绑定文件。只对获准主体配置 `selectionFields` 中的 PHONE 和 SEX、`candidateSex` 并递增授权修订。禁止用同步密钥替代缓存密钥。
+3. 服务器独立生成 32 字节随机原始密钥，按最小权限只读挂载，备份与数据库分离。将绝对路径配置到 `workbenchReporterDirectory.contactCacheKeyFile`。核准的 `candidateSexDictionary` 与 Worker 的 `workbenchReporterSex.dictionary` 须完全一致，同一组织根。显式关闭原选人上游字段读取，保留绑定文件。按[工作台统一范围](../api/workbench/reporter-suggestions.md#工作台统一范围)配置版本 2，沿用已核准的站点科室与期限，递增修订。禁止用同步密钥替代缓存密钥。
 4. 在原目录范围完成一次正式同步，逐项核对受限表、候选及一般目录的电话暴露数、独立权限、同步时间和首个明确选择。不可扫描全员详情。变更字典或人员身份时复核隔离及重新核实行为。每日调度和提示见[目录合同](../api/workbench/reporter-directory.md#同步时效)。
 5. 回退先停用相关配置与授权，恢复相容版本。保留密钥及原受理、消息、回执和备份，不可用新密钥强行读取原密文。用途取消或人员撤权时立即停止该用途的访问，按原留存要求处理后续清理。确认不再需要恢复后才可退役受限资料。
 

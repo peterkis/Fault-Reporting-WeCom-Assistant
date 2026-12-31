@@ -1,5 +1,7 @@
 # Architecture Baseline Status
 
+2026-12-31　[PR #360](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/pull/360) 在 `35b289c2` 合入[原生企微身份核实](../adr/0073_native_workbench_identity.md)。员工扫码开通使用员工目录和预授权。[092 扩展](runbooks/human-workbench-runtime.md#092-代录身份与通知)用于代录报修人的本人归属与通知核查。员工实际登录、处理组权限与检索范围见[测试站复查](retrospectives/2026-12-31.md)。
+
 2026-12-30　[PR #358](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/pull/358) 在 `0ea11aa8` 合入[新报修六个工作包](../plans/manual-report-directory/README.md)。[ADR-0071](../adr/0071_manual_report_directory_and_recovery.md) 保留统一工单核心的责任边界。[兼容版本与扩展](../plans/manual-report-directory/database.md)分阶段交付。已合并、已安装扩展、已启用能力分别核对，见[验证与切换记录](retrospectives/2026-12-30.md)。
 
 2026-12-13　卡 42D 在 main `9773df19` 完成[正式 full 与五份回执核对](db/evidence/v232-card42/README.md)。825 个当前入口、4,543 个用例全部通过。Windows 性能例外和严格认证边界保持不变。

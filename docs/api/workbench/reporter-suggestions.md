@@ -10,34 +10,31 @@
 
 省略 `workbenchReporterDirectory.searchGrantsFile` 时本入口关闭。启用现有[报修人目录](reporter-directory.md)之后，在其配置内显式提供仅 App 可读的本机绝对文件路径，Worker 与 Gateway 无此路径。仅使用受信任系统目录，限制写入者，禁止由浏览器提供路径或身份。启用前使用只含合成数据的隔离配置检查。
 
-以下是验证环境的授权清单样例，企业为 `synthetic-corp`，应用为 `1000001`，组织根为 `synthetic-approved`，首层范围为 `["a"]`。
+## 工作台统一范围
+
+启用新报修通讯录后，检索、选人回填电话和显示可信性别随工作台权限生效。管理员、调度员及属于在用处理组的普通处理人员使用同一份站点范围。普通代录和“由我处理”共用这条规则。首次开通无需更改文件。只有预授权、已停用、会话失效或已失去代录资格时不能读取。
+
+App 沿用 `searchGrantsFile` 路径。文件只指定目录来源、修订、有效期和科室。以下为合成示例。
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "scope": "workbench-reporter:3d6885c31b34960de979e994e8bf926f2e92297b7a5d0f78173e253ef8c15cce",
-  "revision": 1,
+  "revision": 2,
   "validUntilEpochMs": "1893456000000",
-  "grants": [
-    {
-      "principalId": "11111111-1111-4111-8111-111111111111",
-      "departmentIds": ["a"],
-      "people": [{"person": "synthetic-a", "employee": "staff-01"}]
-    }
-  ]
+  "departmentIds": ["a"]
 }
 ```
 
 - `scope` 取受控配置的 [reporterScope](../../../app/server/src/manual-reporter-directory.mts)，包含验证环境、企业、应用、根及首层部门集合。文件上限 128 KiB，过期、缺失、范围不匹配、格式非法或授权不明时拒绝读取。
-- `principalId` 是工作台内部主体 UUID，每人只能有一条授权。仍须满足当前代录资格、会话和在岗条件。管理员、工作人员目录、取号权限都不会自动授予检索资格。
-- `departmentIds` 按实际科室逐项授权，不隐式包含下级。可用 `people` 进一步限制目录人员键和原工号的配对。空列表无人可见，省略该字段表示允许检索所列科室内所有未停用且有姓名的人员。目录的未知状态不能证明在职、实名绑定或可通知。
-- 临时撤权时移除对应授权或缩小范围，递增 `revision`，在同一卷原子替换文件。每次访问及终检核对文件元数据、时限及授权内容，替换后自动重读。旧游标不能继续使用。不得原地逐行改写文件。改变文件路径后重启 App。关停本用途时移除检索配置并重启，不清除已发布目录或其他用途授权。
+- `departmentIds` 按实际科室列出，不隐式包含下级。调整范围时递增 `revision`，同卷原子替换。每次访问和返回前复核资格，旧游标失效。游标、已选人员引用与草稿仍绑定操作者。改变文件路径后重启 App。
+- 兼容旧站点时，版本 1 仍按原 `grants` 中的 `principalId`、`departmentIds`、可选 `people` 及字段限制读取。升级程序不会自行放宽旧范围。先部署兼容程序，再以版本 2 替换清单。两种格式不可混用。回退至旧程序前恢复原文件。
 
 ## 拼音检索的启用与回退
 
 1. 默认关闭。先在隔离环境确认已具备 [036 目录](../../../database/migrations/036_p2_007_third_party_staff_directory.sql)，使用锁文件准备生产依赖。Worker 在构建检索键时加载本地 `pinyin-pro@3.29.5`，App 查询时只读 PostgreSQL。
 2. 用受控环境传入 `PILOT_DATABASE_URL` 和 `WORKBENCH_EXPECTED_DATABASE`。运行 `node .build/runtime/app/server/scripts/manual-reporter-search-migrate.mjs --check` 只读核对。首次返回 `PENDING`，获准后同一入口用 `--apply` 执行可选 [087 迁移](../../../app/server/scripts/manual-reporter-search-migrate.mts)。再次检查应为 `NOOP_ALREADY_APPLIED`。数据库名、源校验或结构不符时停止。此步骤不拉取或写入人员。
-3. 在原 `workbenchReporterDirectory` 中增加 `"pinyinEnabled": true` 并重启兼容进程。App 与 Worker 检查结构及回执。App 仍需单独配置检索授权。Worker 对已存在的当前版本按原范围补建检索键，常规更新与人员发布同事务，失败保留上一版。版本和词典相同则不重算。Gateway 不获得该配置。
+3. 在原 `workbenchReporterDirectory` 中增加 `"pinyinEnabled": true` 并重启兼容进程。App 与 Worker 检查结构及回执。拼音与中文检索共用同一站点范围。Worker 对已存在的当前版本按原范围补建检索键，常规更新与人员发布同事务，失败保留上一版。版本和词典相同则不重算。Gateway 不获得该配置。
 4. 回退时移除该开关并重启 App 与 Worker，保留 036 原名检索和手填。下一次替换当前目录时清除该范围已过时的键。没有批准时不删除迁移、不改既有工单和授权。
 
 独立的 `reporter_search` 模式只有迁移回执、当前发布版本及可重建的姓名索引。读音表每人保存规范姓名、全拼、首字母、逐字音节及至多一项校对别名。前缀表用范围、起查键和目录人员键组成 B-tree 主键，覆盖单个汉字、两字母及混输开头，保留姓名字面包含匹配。姓名和检索键按个人资料保护，运维账号、日志及备份沿用目录限制。数据不包含手机号、工号或身份凭据。
@@ -65,7 +62,7 @@
 ### 候选姓名旁的图标
 
 - 先核准组织树 `users[].sex` 的编码和显示用途。在 `workbenchReporterDirectory` 单独设置 `candidateSexDictionary`，如合成字典 `{"male":"M","female":"F"}`。该项默认关闭。Worker 原子发布的规范值随字典变化失效，App 不接受旧字典版本或未经规范化的原文。只在详情返回性别时不为候选逐人请求详情。
-- 员工的原检索授权还需 `candidateSex: true`，撤销时换版授权文件。原有 `selectionFields` 只允许在明确选人后读取单人资料。两项互不授予。未知、跨科资料冲突、无资格时不返回该字段。只接受 `MALE`、`FEMALE`，用带无障碍名称的 SVG 呈现。
+- 统一范围下直接展示已有可信性别。旧版清单仍检查 `candidateSex` 和相应的 `selectionFields`。未知、跨科资料冲突、无资格时不返回该字段。只接受 `MALE`、`FEMALE`，用带无障碍名称的 SVG 呈现。
 - 同科同名只按当前可见资料判断。存在缺值或相同图标时，仍不能区分的人员标为 `ambiguous: true`，允许转手填。可区分时也必须明确点选，由单人接口核对原人和关系。图标不能作为身份或收件证明。停用时移除字典、重启 App 与 Worker，旧值立即不显示，下次成功同步清除。
 
 每页最多 10 位不同人员、96 条归属，最终 JSON 不超过 16 KiB。极宽的一人可跨页，按关系续读，不截断姓名或科室。游标绑定主体、企业应用和目录、授权内容及修订号、规范查询、页长、版本和上一条关系。自首页起最多 5 分钟，授权先到期时提前失效。每次取页均复查原会话、当前角色和活动组，终检同时核对每个已选关系、原人员和工号、姓名、科室、状态及版本。

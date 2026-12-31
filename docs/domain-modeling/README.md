@@ -8,7 +8,8 @@
 
 | 业务问题 | 先区分 | 决策与现行合同 |
 | --- | --- | --- |
-| 谁能登录、接单或查看电话 | [人员与责任](../../CONTEXT.md#人员与责任)中的目录、预授权、成员身份、处理组与工单读取权 | [人员授权与处理组](../api/workbench/staff.md) · [报修人资料及手机号](../../adr/0048_ticket_reporter_profile_lifecycle.md) |
+| 已授权的员工能否登录、接单 | [人员与责任](../../CONTEXT.md#人员与责任)中的预授权、工作台开通、处理组成员资格和具体工单责任 | [原生企微身份](../../adr/0073_native_workbench_identity.md) · [人员授权与处理组](../api/workbench/staff.md) · [现场核查](../runbooks/human-workbench-runtime.md#员工扫码与处理权限核查) |
+| 新报修能否搜人、回填和认定本人 | 工作台代录资格、站点通讯录范围、原报修人和通知收件资格 | [工作台统一范围](../api/workbench/reporter-suggestions.md#工作台统一范围) · [独立回填](../api/workbench/reporter-selection.md#独立回填) · [核实代录](../api/workbench/manual-directory-admission.md) · [动态通知](../api/workbench/app-notifications.md#动态目录授权) |
 | 受理、补充、逐份处置 | [报修与受理](../../CONTEXT.md#报修与受理)中的受理记录、工单、等待补充与补充待跟进 | [人工工作台协作](../../adr/0031_human_workbench_collaboration_policy.md) · [补充及提醒](../../adr/0067_field_acceptance_supplement_notifications.md) |
 | 同一人从群聊转到私聊 | [会话协作](../../CONTEXT.md#会话协作)中的原窗口、联系人、手工主题与当前接待 | [连续阅读](../../adr/0069_contact_chat_topics.md) · [团队接待](../../adr/0070_shared_topic_reception.md) · [收件箱](../api/workbench/conversation-inbox.md) |
 | 接单、转派、完工、未解决反馈 | [工单及动作](../../CONTEXT.md#工单及动作)中的责任、处理轮次、完成和关闭 | [完成与关闭](../../adr/0058_completion_and_dismissal_language.md) · [关闭与恢复](../api/workbench/closure.md) · [工单命令](../api/workbench/tickets.md) |
@@ -23,7 +24,8 @@
 
 | 旧说法或旧假设 | 现行解释与适用边界 |
 | --- | --- |
-| 人员资料快照、用姓名或电话认人 | 区分当前目录快照、报修时人员资料快照和事后补全的工单报修人资料。核实电话不授予工作台权限，也不改变原通知对象。 |
+| 人员资料快照、用姓名或电话认人 | 区分当前目录快照、报修时人员资料快照和事后补全的[工单报修人资料](../../adr/0048_ticket_reporter_profile_lifecycle.md)。核实电话不授予工作台权限，也不改变原通知对象。 |
+| 工号转换失败就不能登录 | 员工目录有企微标识时，核对当前应用下唯一的本人身份。仅在目录缺少该标识时使用工号转换。显式冲突时停止开通，见 [ADR-0073](../../adr/0073_native_workbench_identity.md)。 |
 | 第三方人员目录 Provider、第三方查询 UID、字段可用性 | 业务使用“第三方人员目录”。适配方式、查询输入及返回字段留在 [ADR-0025](../../adr/0025_third_party_staff_directory_provider.md) 和 [ADR-0048 的电话修订](../../adr/0048_ticket_reporter_profile_lifecycle.md)。能取得某字段不代表能长期保留，也不能把人员标识、工号和应用成员标识直接互换。 |
 | 主题切换等于切换回复窗口，群聊转私聊要另开一题 | 收件箱用主题筛选阅读历史。[原服务范围与规则准入](../../adr/0032_conversation_inbox_and_rule_admission.md)仍用于追溯来源，原窗口数和手工主题数分别解释。 |
 | 接管一律叫 Handoff，领取后只有个人能回复 | 联系人收件箱使用人工接管（Team Takeover）和团队接待（Team Reception）。旧单窗口的 Handoff 指请求与承接流程，释放、转派和取消请求仍可追溯。工单接管与工单转派是独立动作。按 [ADR-0070](../../adr/0070_shared_topic_reception.md) 判断新主题、回复资格和自动对话。 |
@@ -39,6 +41,7 @@
 - **接待人与处理人不同。** 甲接管沟通，获权的乙可以接续私聊，丙仅有查阅权就不能代发。工单仍由原处理人承担。内部备注留在团队内，接待不代表已接单。
 - **同一工单有两份补充。** 只处置第二份，第一份仍待跟进，即使已完工也一样。本人反馈“还没好”可在原编号上开启下一轮。误报关闭后的纠正走恢复，区别于重开。
 - **已选组但企微身份未核实。** 员工出现在多个子部门时按工号去重，预授权保留所选组。首次核实成功后才开通普通处理权限。工号冲突或无法核实时，姓名相同也不能开通。
+- **新员工首次开通。** 本人扫码核实并加入在用处理组后，即可在新报修搜人、查看已知性别、选人回填电话。撤销工作台权限后，原页面和已保存的人员选择都不能继续取号。报修人本人读权及通知资格仍须独立核实。
 
 ## 技术合同与历史资料
 

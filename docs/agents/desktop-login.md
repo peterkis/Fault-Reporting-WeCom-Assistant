@@ -6,6 +6,7 @@
 
 | 目标 | 实现入口 | 对应验证 |
 | --- | --- | --- |
+| 扫码后提示无权限、已开通但不能接单 | [员工授权](../api/workbench/staff.md)和[扫码回调](../../app/server/src/p2-016-workbench-wecom-auth.mts) | [现场只读核查](../runbooks/human-workbench-runtime.md#员工扫码与处理权限核查) · [预授权与首次扫码集成测试](../../tests/p2-016-workbench-auth.integration.test.mjs) |
 | 本地启动帧动画与播放器故障 | [startup.html](../../app/pc-admin/desktop/startup.html)、[startup.mts](../../app/pc-admin/desktop/startup.mts)、[startup.css](../../app/pc-admin/desktop/startup.css) | [原生导航回归](../../app/pc-admin/desktop/navigation-errors.test.mts)中的真实图片解码、顺序绘制与首屏断言 |
 | 启动双条件与导航代际 | [startup-state.mts](../../app/pc-admin/desktop/startup-state.mts)、[主进程](../../app/pc-admin/desktop/main.mts) | [状态转换回归](../../app/pc-admin/desktop/startup-state.test.mts)及原生交接 |
 | 帧调度与有界解码池 | [frame-playback.mts](../../app/pc-admin/desktop/frame-playback.mts) | 全68帧顺序、末帧停留、暂停时钟、迟到解码与位图释放 |

@@ -24,6 +24,64 @@ import {checkManualReporterSelection} from './helpers/manual-reporter-selection.
 
 interface Fixture {origin:string;cookies:string[];principals:{id:string}[]}
 
+test('workbench directory follows staff eligibility without per-user grants and keeps choices private',async()=>{
+  await withT43Fixture(async f=>{
+    const d=f.directory,[admin,handler,dispatcher]=f.staff,actor=f.principals[1];
+    assert.ok(d&&admin&&handler&&dispatcher&&actor);
+    const person=d.people[0];assert.ok(person);
+    const {scope,file}=d.options;
+    const site={schemaVersion:2,scope,revision:2,validUntilEpochMs:String(Date.now()+3600000),departmentIds:['ward']};
+    const replace=async(value:unknown)=>{
+      await writeFile(file+'.new',JSON.stringify(value));
+      await rename(file+'.new',file);
+    };
+    const base='/api/workbench/reporter-directory/';
+    const search=(client:typeof admin)=>client.post(base+'suggestions',{q:'zm'});
+    const pick=async(client:typeof admin)=>{
+      const page=await search(client);
+      assert.equal(page.status,200);
+      assert.ok(!page.raw.includes(person.phone));
+      const groups=rows(page.body.groups);assert.equal(groups.length,1);
+      const group=object(groups[0]),first=object(rows(group.people)[0]);
+      assert.equal(group.department_name,d.state.ward);
+      return {sex:first.sex,choice:{directory_version:page.body.directory_version,department_ref:group.department_ref,
+        person_ref:first.person_ref,relationship_ref:first.relationship_ref}};
+    };
+    const fill=(client:typeof admin,choice:unknown)=>client.post(base+'contact',{choice,mode:'fill'});
+    await d.grant([]);
+    assert.equal((await search(handler)).status,403);
+    await replace(site);
+    const first=await pick(admin);
+    assert.equal((await fill(admin,first.choice)).body.phone,person.phone);
+    await d.refreshSex();
+    const calls=d.state.detailCalls;
+    for(const client of [admin,handler,dispatcher]){
+      const {sex,choice}=await pick(client);
+      assert.equal(sex,'FEMALE');
+      assert.equal((await fill(client,choice)).body.phone,person.phone);
+    }
+    assert.equal(d.state.detailCalls,calls);
+    assert.equal((await fill(handler,first.choice)).status,409);
+    const own=await pick(handler);
+    await f.pool.query('DELETE FROM pilot_ticket.pilot_team_member WHERE principal_id=$1',[actor]);
+    assert.equal((await search(handler)).status,403);
+    assert.equal((await fill(handler,own.choice)).status,403);
+    await f.pool.query("INSERT INTO pilot_ticket.pilot_team_member(principal_id,team_id) VALUES($1,'PILOT_IT')",[actor]);
+    assert.equal((await pick(handler)).sex,'FEMALE');
+    await replace({...site,validUntilEpochMs:String(Date.now()-1000)});
+    assert.equal((await search(handler)).status,403);
+    for(const bad of [{grants:[]},{departmentIds:[]},{scope:'wrong'},{schemaVersion:1,grants:[]}]){
+      await replace({...site,...bad});
+      assert.equal((await search(admin)).status,503);
+    }
+    await replace(site);
+    await f.pool.query("UPDATE pilot_ticket.pilot_principal SET is_active=false WHERE id=$1",[actor]);
+    assert.equal((await search(handler)).status,401);
+    assert.equal((await pick(admin)).sex,'FEMALE');
+    assert.equal(f.senderCalls.length,0);
+  },{reporterDirectory:true,localContacts:'automatic'});
+});
+
 test('MRD-07 authorized name and department pages are small, revocable and bound to one version',async t=>{
  const tmp=await mkdtemp(join(tmpdir(),'mrd-lookup-'));
  try{
