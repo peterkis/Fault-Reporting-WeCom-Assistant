@@ -1,3 +1,6 @@
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import assert from 'node:assert/strict';
 import {randomUUID,createHmac} from 'node:crypto';
 import {request as httpRequest} from 'node:http';
@@ -123,6 +126,7 @@ export async function withT43Fixture(run:(f:T43Fixture)=>Promise<void>,{syntheti
   let runtime:P2016EnabledRuntime|undefined,worker:ReturnType<typeof createP2016OrchestrationWorker>|undefined,tls:Awaited<ReturnType<typeof createYxxBrowserFixture>>|undefined,backendOrigin='';
   let failure:unknown;
   let roster:ManualDirectoryFixture|undefined;
+  const materialRoot=manualMemberH5&&!reporterDirectory?await mkdtemp(join(tmpdir(),'t43-web-attachments-')):undefined;
   try{
    if(reporterDirectory)roster=await installManualDirectory({pool,databaseUrl,principals,memberConfig,identityMapping,appNotifications,directorySize,localContacts});
    if(localContacts==='automatic'&&roster?.options.selection)
@@ -130,6 +134,7 @@ export async function withT43Fixture(run:(f:T43Fixture)=>Promise<void>,{syntheti
    tls=await createYxxBrowserFixture({pool,createApp:({origin}:{origin:string})=>{
     const created=createYxxProfile({profile:'FULL_SERVICE_LOOP',reporterPolicy:'MEMBER_REQUIRED',pool,publicOrigin:origin,reporterOrigin:origin,listenPort:0,
      ...(roster?{workbenchAuthentication:roster.authentication(origin)}:{principalIds:principals}),
+     ...(materialRoot?{yxxH5:{enabled:true,privateRoot:materialRoot,key:new Uint8Array(32).fill(19)}}:{}),
      ...(manualMemberH5&&roster?{workbenchSupplementFollowUpEnabled:manualSupplement,yxxH5:{enabled:true,privateRoot:roster.mediaRoot,key:new Uint8Array(32).fill(19)},
        applicationMemberVerifier:roster.options.selection?.verifyMember??null}:{}),
      reporterMemberEntry:memberConfig,identityMapping,appNotifications,reporterHmacSecret:entryKey,wecomWebOAuth:{enabled:true,corpId:entryConfig.corpId,agentId:entryConfig.agentId,resolveCode:async code=>({userid:code==='synthetic-B-code'?'t43-open-B':'t43-open-A'})},
@@ -178,7 +183,7 @@ export async function withT43Fixture(run:(f:T43Fixture)=>Promise<void>,{syntheti
    const correlate=async()=>{const correlated=await createIncidentCorrelationWorker({pool,enabled:true}).runOnce();assert.ok(correlated.correlated>0,'actual normal reports must produce a real correlation candidate');const importer=createP2012CandidateReviewStore({pool,enabled:true});const pending=await pool.query<{id:string}>("SELECT d.id::text FROM intake.deterministic_decision d WHERE d.result_code='INCIDENT_REVIEW_CANDIDATE' AND NOT EXISTS(SELECT 1 FROM incident.candidate_review c WHERE c.source_decision_id=d.id AND c.source_result_hash=d.result_hash) ORDER BY d.created_at,d.id LIMIT 20");for(const d of pending.rows)await importer.importDecision({decisionId:d.id});const candidates=await pool.query<{id:string}>('SELECT id::text FROM incident.candidate_review ORDER BY created_at,id');assert.equal(candidates.rowCount,1);const selected=candidates.rows[0];assert.ok(selected);return selected.id;};
    await run({pool,databaseUrl,runtime:active,...(roster?{directory:roster}:{}),origin,backendOrigin,certificateSpki:tls.certificateSpki,staff,member,members,principals,browserCookies:cookies.map(c=>({name:c.name,value:c.value,url:origin+'/'})),directoryCalls:()=>directoryCalls,inbound,pump,project,intake,webReport,manualReport,deferredInbound,correlate,grants,senderCalls,setSenderOutcome:value=>{outcome=value;},deliver:deliveryId=>delivery.deliver({deliveryId})});
   }catch(error){failure=error;}
-  await closeBrowserTestResources([()=>worker?.stop(),()=>tls?.close(),()=>runtime?.stop(),()=>roster?.close(),()=>{if(runtime)assert.equal(runtime.server.listening,false);if(tls)assert.deepEqual(tls.ownedResourceState(),{listeners:0,sockets:0,tlsDirectories:0});}],failure);
+  await closeBrowserTestResources([()=>worker?.stop(),()=>tls?.close(),()=>runtime?.stop(),()=>roster?.close(),async()=>{if(materialRoot)await rm(materialRoot,{recursive:true,force:true});},()=>{if(runtime)assert.equal(runtime.server.listening,false);if(tls)assert.deepEqual(tls.ownedResourceState(),{listeners:0,sockets:0,tlsDirectories:0});}],failure);
  }});}catch(error){outer=error;}
  await closeBrowserTestResources([()=>assertNoP2016Residual({databaseUrl:process.env.PILOT_DATABASE_URL})],outer);
 }

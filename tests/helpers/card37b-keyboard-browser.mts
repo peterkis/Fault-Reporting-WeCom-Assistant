@@ -66,11 +66,15 @@ export async function select(b:Browser,id:string,view:'board'|'list'){
 // body and its initial reads before setting keyboard focus or recording keys.
 export async function waitForTicketDrawerReads(b:Browser,id:string){
   const ticket='/api/tickets/'+id;
-  const paths=[ticket,ticket+'/reporter-contact',ticket+'/closure-history','/api/workbench/items/ticket/'+id+'/attachments'];
+  // The attachment listing is part of the first detail body. Waiting on
+  // the retired /attachments request would stall every shortcut scenario.
+  const item='/api/workbench/items/ticket/'+id;
+  const paths=[ticket,ticket+'/reporter-contact',ticket+'/closure-history',item];
   await b.waitFor(visible('.detail-dialog .ds-detail-view')+`&&(()=>{
     const completed=new Set(performance.getEntriesByType('resource')
       .filter(entry=>entry.responseEnd>0).map(entry=>new URL(entry.name).pathname));
-    return ${JSON.stringify(paths)}.every(path=>completed.has(path));
+    return ${JSON.stringify(paths)}.every(path=>completed.has(path))&&
+      !completed.has(${JSON.stringify(item+'/attachments')})&&Boolean(document.querySelector('.detail-dialog .report-materials'));
   })()`);
 }
 

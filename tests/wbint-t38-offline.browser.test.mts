@@ -11,13 +11,13 @@ interface Fixture {origin:string;browserCookies:{name:string;value:string;url:st
 test('ordinary failed authoritative reads retain the visible draft and confirmed facts; a new write waits for fresh REST while the stream is healthy',async()=>{
   await withWeb01Fixture(async({origin,browserCookies,tickets,runtime}:Fixture)=>{
     const ticket=tickets[5],cookie=browserCookies[0];assert.ok(ticket&&cookie);
-    let unreadable=false,posts=0,reads=0,attachmentReads=0;
+    let unreadable=false,posts=0,reads=0,inlineMediaReads=0;
     // Only the test-owned HTTP output boundary is faulted, after the real authentication and query.
     // The stream and domain facts remain real; no EventSource/frame or successful fact is simulated.
     runtime.server.on('request',(request,response)=>{
       if(request.method==='POST')posts++;
       const path=new URL(request.url??'/',origin).pathname;
-      if(request.method==='GET'&&path==='/api/workbench/items/ticket/'+ticket.ticket.id+'/attachments'){response.once('finish',()=>{if(response.statusCode===200)attachmentReads++;});return;}
+      if(request.method==='GET'&&path==='/api/workbench/items/ticket/'+ticket.ticket.id&&request.headers['x-workbench-materials']==='inline'){response.once('finish',()=>{if(response.statusCode===200)inlineMediaReads++;});return;}
       if(request.method!=='GET'||path!=='/api/tickets/'+ticket.ticket.id)return;
       reads++;const end=response.end;
       response.end=(...args:unknown[])=>{Reflect.apply(end,response,unreadable?['{']:args);return response;};
@@ -35,9 +35,9 @@ test('ordinary failed authoritative reads retain the visible draft and confirmed
       assert.equal(await browser.evaluate('document.querySelector("textarea")?.value??null'),'T38 draft during temporary read failure','ordinary failed refetch must not replace the current editor with an error-only view');
       assert.equal(await browser.evaluate('document.activeElement===document.querySelector("textarea")'),true);
       assert.equal(await browser.evaluate('Boolean(document.querySelector(".activity-list"))'),true,'last confirmed authorized facts remain visible');
-      const beforeAttachments=attachmentReads;
+      const beforeAttachments=inlineMediaReads;
       // The shared five-second refresh supplies a real successful auxiliary GET while command READ still fails.
-      for(let i=0;i<150&&attachmentReads===beforeAttachments;i++)await new Promise(resolve=>setTimeout(resolve,100));assert.ok(attachmentReads>beforeAttachments,'an unrelated authorized attachment family actually returned200');
+      for(let i=0;i<150&&inlineMediaReads===beforeAttachments;i++)await new Promise(resolve=>setTimeout(resolve,100));assert.ok(inlineMediaReads>beforeAttachments,'an unrelated authorized attachment family actually returned200');
       await browser.waitFor('!document.querySelector(".attachment-section button")?.disabled&&!document.querySelector(".attachment-section")?.textContent.includes("附件响应无法安全识别")');
       await browser.evaluate('document.querySelector("form:has(textarea)").requestSubmit()');
       await browser.waitFor('(()=>{const text=document.querySelector(".ticket-note-state")?.textContent??"";return ["网络未就绪","已保存","结果未确认","保存被拒绝"].some(state=>text.includes(state));})()');
@@ -56,15 +56,15 @@ test('ordinary failed authoritative reads retain the visible draft and confirmed
   },{workbenchRealtimeEnabled:true,ticketSelfHandlingEnabled:true,workbenchInternalNotesEnabled:true,workbenchDraftRecoveryEnabled:true});
 });
 
-test('the integrated conversation handling new operation waits for the same fresh REST cycle after an unrelated attachment read succeeds',async()=>{
+test('the integrated conversation handling new operation waits for the same fresh REST cycle after an auxiliary detail read with inline attachments succeeds',async()=>{
   await withWeb01Fixture(async({origin,browserCookies,tickets,runtime}:Fixture)=>{
     const ticket=tickets[0],cookie=browserCookies[0];assert.ok(ticket&&cookie);
     await runtime.coordinator.runOnce();
-    let unreadable=false,posts=0,reads=0,attachmentReads=0;
+    let unreadable=false,posts=0,reads=0,inlineMediaReads=0;
     runtime.server.on('request',(request,response)=>{
       if(request.method==='POST')posts++;
       const path=new URL(request.url??'/',origin).pathname;
-      if(request.method==='GET'&&path==='/api/workbench/items/ticket/'+ticket.ticket.id+'/attachments'){response.once('finish',()=>{if(response.statusCode===200)attachmentReads++;});return;}
+      if(request.method==='GET'&&path==='/api/workbench/items/ticket/'+ticket.ticket.id&&request.headers['x-workbench-materials']==='inline'){response.once('finish',()=>{if(response.statusCode===200)inlineMediaReads++;});return;}
       if(request.method!=='GET'||path!=='/api/tickets/'+ticket.ticket.id)return;
       reads++;const end=response.end;
       response.end=(...args:unknown[])=>{Reflect.apply(end,response,unreadable?['{']:args);return response;};
@@ -82,9 +82,9 @@ test('the integrated conversation handling new operation waits for the same fres
       assert.ok(reads>priorReads);assert.equal((await runtime.observability.metrics()).sse_clients,1);
       assert.equal(await browser.evaluate('document.querySelector("[data-action=retain-current-communicator] input[type=radio]")?.checked'),true);
       assert.equal(await browser.evaluate('Boolean(document.querySelector(".activity-list"))'),true);
-      const beforeAttachments=attachmentReads;
+      const beforeAttachments=inlineMediaReads;
       // The shared five-second refresh supplies a real successful auxiliary GET while command READ still fails.
-      for(let i=0;i<150&&attachmentReads===beforeAttachments;i++)await new Promise(resolve=>setTimeout(resolve,100));assert.ok(attachmentReads>beforeAttachments,'the unrelated authorized attachment GET actually returned200');
+      for(let i=0;i<150&&inlineMediaReads===beforeAttachments;i++)await new Promise(resolve=>setTimeout(resolve,100));assert.ok(inlineMediaReads>beforeAttachments,'the unrelated authorized attachment GET actually returned200');
       await browser.waitFor('!document.querySelector(".attachment-section button")?.disabled&&!document.querySelector(".attachment-section")?.textContent.includes("附件响应无法安全识别")&&document.querySelector("[data-action=confirm-conversation-handling]")?.disabled===true');
       await browser.evaluate('document.querySelector("[data-action=confirm-conversation-handling]").click()');
       assert.equal(posts,0,'an integrated conversation new prepare/POST must also wait for the complete fresh authorized REST cycle');
