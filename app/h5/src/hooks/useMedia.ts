@@ -32,7 +32,7 @@ function uploadFailure(stage:UploadStage,reason:unknown):MediaUploadFailure{
 export function createMediaController(getBootstrap:()=>Bootstrap,transcript:(event:VoiceTranscriptEvent)=>void,message:(key:string)=>string,reserve:typeof api.reserve=api.reserve){
  const native=()=>getBootstrap().h5.sdk.enabled&&/wxwork/i.test(navigator.userAgent);
  const canClear=typeof navigator!=='undefined'&&Boolean(navigator.mediaDevices?.getUserMedia)&&typeof MediaRecorder!=='undefined',canWecom=typeof navigator!=='undefined'&&native();
- let items:DraftMedia[]=[],itemIds:readonly string[]=[],error:string|null=null,errorTone:'error'|'info'='error',recording:RecordingSnapshot={canClear,canWecom,starting:false,recording:false,seconds:0,cancelling:false};
+ let items:DraftMedia[]=[],itemIds:readonly string[]=[],error:string|null=null,errorTone:'error'|'info'|'attachment'='error',recording:RecordingSnapshot={canClear,canWecom,starting:false,recording:false,seconds:0,cancelling:false};
  let alive=true,preparation=Promise.resolve(),queue=Promise.resolve(),record:RecordingSession|null=null,lastCapture:VoiceCapture|null=null,admitting=0;
  let playbackAttempt=0,playbackPending:string|null=null;
  const listeners=new Set<Listener>(),pendingMeasurements=new Set<()=>void>();
@@ -40,7 +40,7 @@ export function createMediaController(getBootstrap:()=>Bootstrap,transcript:(eve
  const emit=()=>{if(items.length!==itemIds.length||items.some((item,index)=>item.id!==itemIds[index]))itemIds=items.map(item=>item.id);if(alive)for(const listener of listeners)listener();};
  const subscribe=(listener:Listener)=>{listeners.add(listener);return()=>{listeners.delete(listener);};};
  const replace=(id:string,update:(item:DraftMedia)=>DraftMedia)=>{items=items.map(item=>item.id===id?update(item):item);emit();};
- const setError=(value:string|null,tone:'error'|'info'='error')=>{error=value;errorTone=tone;emit();};
+ const setError=(value:string|null,tone:'error'|'info'|'attachment'='error')=>{error=value;errorTone=tone;emit();};
  const setRecording=(value:Partial<RecordingSnapshot>)=>{recording={...recording,...value};emit();};
  const getSdk=async()=>{const value=await registeredWecom(getBootstrap());if(!alive)throw new DOMException('Aborted','AbortError');return value;};
  const cancelProgress=(id:string)=>{const timer=progressTimers.get(id);if(timer)clearTimeout(timer);progressTimers.delete(id);progressValues.delete(id);lastProgress.delete(id);};
@@ -95,9 +95,10 @@ export function createMediaController(getBootstrap:()=>Bootstrap,transcript:(eve
  };
  const prepareVisual=async(file:File,kind:'VIDEO'|'IMAGE')=>{
   const video=kind==='VIDEO',limits=getBootstrap().h5.limits;
-  if(file.size>(video?100:32)*1024*1024){setError(message(video?'voice:videoTooBig':'voice:photoTooBig'));return;}
-  if(items.filter(i=>i.kind===kind).length>=(video?limits.video_count:limits.image_count)){setError(message('mediaLimit'));return;}
-  if(!file.size){setError(message('mediaInvalid'));return;}
+  const warn=(key:string)=>setError(message(key),'attachment');
+  if(file.size>(video?100:32)*1024*1024){warn(video?'voice:videoTooBig':'voice:photoTooBig');return;}
+  if(items.filter(i=>i.kind===kind).length>=(video?limits.video_count:limits.image_count)){warn('mediaLimit');return;}
+  if(!file.size){warn('mediaInvalid');return;}
   const id=crypto.randomUUID(),controller=new AbortController(),{signal}=controller;
   setError(null);
   items=[...items,{kind,id,byteSize:null,mimeType:file.type,durationMs:null,file,localId:null,url:null,name:file.name,
@@ -105,7 +106,7 @@ export function createMediaController(getBootstrap:()=>Bootstrap,transcript:(eve
   const prepare=async()=>{
    const current=()=>alive&&!signal.aborted&&items.some(i=>i.id===id);
    if(!current())return;
-   const reject=(key:string)=>{if(current()){items=items.filter(i=>i.id!==id);setError(message(key));}};
+   const reject=(key:string)=>{if(current()){items=items.filter(i=>i.id!==id);warn(key);}};
    try{
     const duration=await measure(file,kind,signal);
     if(!current())return;
@@ -152,6 +153,7 @@ export function createMediaController(getBootstrap:()=>Bootstrap,transcript:(eve
   if(item.ref)void api.cancelUpload(item.ref,getBootstrap().csrf_token,item.id).catch(()=>undefined);
  };
  const choosePhotos=async(fallback:()=>void)=>{
+  setError(null);
   if(!native()){fallback();return;}
   admitting+=1;emit();
   try{
@@ -159,13 +161,13 @@ export function createMediaController(getBootstrap:()=>Bootstrap,transcript:(eve
    for(const localId of result.localIds){
     if(!alive)return;
     const candidate:MediaCandidate={kind:'IMAGE',byteSize:null,mimeType:'image/jpeg',durationMs:null},invalid=validateMedia(candidate,items,getBootstrap().h5.limits);
-    if(invalid){setError(message(invalid));break;}
+    if(invalid){setError(message(invalid),'attachment');break;}
     const id=crypto.randomUUID();let url:string|null=null;
     try{const local=await ww.getLocalImgData({localId});url=local.localData.replace(/^data:image\/jgp/,'data:image/jpeg');}catch{/* Preview is optional. */}
     if(!alive)return;
     items=[...items,{...candidate,id,file:null,localId,url,name:message('photos'),progress:0,status:'QUEUED',ref:null,controller:null}];emit();upload(id);
    }
-  }catch{if(alive){setError(message('mediaInvalid'));fallback();}}finally{admitting-=1;emit();}
+  }catch{if(alive){setError(message('mediaInvalid'),'attachment');fallback();}}finally{admitting-=1;emit();}
  };
  const saveVoice=(localId:string|null,blob:Blob|null,duration:number):string|null=>{
   if(!alive)return null;

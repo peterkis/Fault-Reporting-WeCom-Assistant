@@ -29,8 +29,9 @@ export interface WorkbenchWebReportLifecyclePort {
  publicProgressReceipt(input:{ticketId:string;actorPrincipalId:string;clientCommandId:string;onAuthorize:(tx:PostgresTransaction)=>Promise<boolean>}):Promise<WorkbenchMemberProgressReceipt>;
 }
 export interface WorkbenchWebReportMediaPort {
+ readonly compactMediaEnabled?:boolean;
  listForIntake(input:{intakeId:string;verifyCurrentRead:()=>Promise<void>}):Promise<readonly WorkbenchWebMedia[]>;
- readForIntake(input:{manualTicketId?:string;intakeId:string;ref:string;verifyCurrentRead:()=>Promise<void>;variant?:'ORIGINAL'|'PLAYABLE';signal?:AbortSignal}):Promise<{asset:WorkbenchWebMedia;mime_type:string;byte_size:number;stream:Readable;signal?:AbortSignal;close():Promise<void>}>;
+ readForIntake(input:{manualTicketId?:string;intakeId:string;ref:string;verifyCurrentRead:()=>Promise<void>;variant?:'ORIGINAL'|'PLAYABLE'|'THUMBNAIL';signal?:AbortSignal}):Promise<{asset:WorkbenchWebMedia;mime_type:string;byte_size:number;stream:Readable;signal?:AbortSignal;close():Promise<void>}>;
 }
 const EMPTY_URGE:WorkbenchWebUrge={active:false,count:0,last_urged_at:null};
 const OPEN=new Set(['NEW','QUEUED','ACCEPTED','IN_PROGRESS','WAITING_REQUESTER','WAITING_VENDOR','REOPENED']);
@@ -185,7 +186,7 @@ export function createWorkbenchWebReport({pool,query,ticketQuery,lifecycle=null,
     if(request.method!=='GET')failP2016('NOT_FOUND',404);const kind=report?.[1]??'',id=uuidP2016(report?.[2]);
     if(!report?.[3]){if(url.searchParams.size)failP2016();json(response,200,await readView(authContext,kind,id));return true;}
     if([...url.searchParams.keys()].some(key=>key!=='variant')||url.searchParams.getAll('variant').length>1)failP2016();
-    const variant=url.searchParams.get('variant')??'PLAYABLE';if(variant!=='ORIGINAL'&&variant!=='PLAYABLE')failP2016();
+    const variant=url.searchParams.get('variant')??'PLAYABLE';if(variant!=='ORIGINAL'&&variant!=='PLAYABLE'&&!(variant==='THUMBNAIL'&&media?.compactMediaEnabled))failP2016();
     if(request.headers.range)throw new WorkbenchError('YXX_MEDIA_RANGE_UNSUPPORTED',416);if(!media)failP2016('DISABLED',503);if(reading)throw new WorkbenchError('YXX_MEDIA_BUSY',429);
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),60_000),disconnected=()=>controller.abort();timer.unref();active.add(controller);reading=true;response.once('close',disconnected);
     let complete=()=>{};const settled=new Promise<void>(resolve=>{complete=resolve;});settling.add(settled);
@@ -199,8 +200,8 @@ export function createWorkbenchWebReport({pool,query,ticketQuery,lifecycle=null,
      outputSignal=lease.signal?AbortSignal.any([controller.signal,lease.signal]):controller.signal;
      outputSignal.addEventListener('abort',stopOutput,{once:true});outputSignal.throwIfAborted();
      await awaitYxxH5MediaRead(outputSignal,verify);
-     const asset=decodeWebMedia(lease.asset),expectedMime=variant==='ORIGINAL'?asset.mime_type:asset.playback_mime_type;
-     if(asset.media_ref!==uuidP2016(report[3])||lease.mime_type!==expectedMime||!Number.isSafeInteger(lease.byte_size)||lease.byte_size<1||lease.byte_size>20*1024*1024||variant==='ORIGINAL'&&lease.byte_size!==asset.byte_size)failP2016('ACTION_FAILED',503);
+     const asset=decodeWebMedia(lease.asset),expectedMime=variant==='THUMBNAIL'?'image/jpeg':variant==='ORIGINAL'?asset.mime_type:asset.playback_mime_type;
+     if(asset.media_ref!==uuidP2016(report[3])||lease.mime_type!==expectedMime||!Number.isSafeInteger(lease.byte_size)||lease.byte_size<1||lease.byte_size>(variant==='THUMBNAIL'?160*1024:20*1024*1024)||variant==='ORIGINAL'&&lease.byte_size!==asset.byte_size)failP2016('ACTION_FAILED',503);
      response.writeHead(200,{'content-type':lease.mime_type,'content-length':String(lease.byte_size),'content-disposition':variant==='ORIGINAL'?'attachment; filename="report-material"':'inline; filename="report-material"','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','content-security-policy':"sandbox; default-src 'none'"});
      let bytes=0;for await(const chunk of lease.stream){outputSignal.throwIfAborted();await awaitYxxH5MediaRead(outputSignal,verify);bytes+=Buffer.byteLength(chunk);if(bytes>lease.byte_size)throw new WorkbenchError('YXX_MEDIA_INTEGRITY_FAILED',502);if(!response.write(chunk))await once(response,'drain',{signal:outputSignal});}
      if(bytes!==lease.byte_size)throw new WorkbenchError('YXX_MEDIA_INTEGRITY_FAILED',502);response.end();await finished(response,{cleanup:true,signal:outputSignal});return true;

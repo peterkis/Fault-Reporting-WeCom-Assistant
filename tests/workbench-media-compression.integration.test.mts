@@ -113,6 +113,34 @@ test('compact H5 commits one protected master plus its thumbnail, older media st
   assert.deepEqual(saved.filter(s=>s.ref===ref).map(s=>s.variant),['ORIGINAL','THUMBNAIL']);
   const thumb=await service.prepareEmployeeRead({ref,variant:'THUMBNAIL'});
   try{const small=await consume(await thumb.open());assert.ok(small.length<=160*1024);assert.equal((await sharp(small).metadata()).height,960);}finally{thumb.close();}
+  const http=await t11Http(f);
+  const smallResponse=await http.get('/api/workbench/items/ticket/'+target.ticketId+'/web-report/media/'+ref+'?variant=THUMBNAIL');
+  assert.equal(smallResponse.status,200);
+  assert.equal(smallResponse.headers.get('content-type'),'image/jpeg');
+  assert.equal(smallResponse.headers.get('cache-control'),'no-store');
+  const smallBytes=Buffer.from(await smallResponse.arrayBuffer());
+  assert.ok(smallBytes.length<=H5_MEDIA_LIMITS.thumbnail);
+  assert.equal((await sharp(smallBytes).metadata()).height,960);
+  // A slow upstream POST/PUT may not monopolize the disk. A second
+  // waiting upload cannot prevent the first from committing its result.
+  const staged=(await reserve('IMAGE',input.length,null)).media_ref;
+  const waiting=(await reserve('IMAGE',input.length,null)).media_ref;
+  let started=()=>{},unblock=()=>{};
+  const entered=new Promise<void>(resolve=>{started=resolve;}),release=new Promise<void>(resolve=>{unblock=resolve;});
+  const pending=service.upload({scope,ref:staged,verifyCurrentWrite:allow,
+    body:{async *[Symbol.asyncIterator](){started();await release;yield input;}}});
+  await entered;
+  try{
+   const during=await service.prepareEmployeeRead({ref,variant:'THUMBNAIL',signal:AbortSignal.timeout(3000)});
+   try{assert.ok((await consume(await during.open())).length>0);}finally{during.close();}
+   assert.equal(service.resourceBudgetState().disk_operations,0);
+  }finally{unblock();}
+  const next=service.upload({scope,ref:waiting,body:Readable.from([input]),verifyCurrentWrite:allow,signal:AbortSignal.timeout(8000)});
+  const ready=await Promise.all([pending,next]);
+  assert.ok(ready.every(r=>r.playback_status==='READY'));
+  await service.cancel({scope,ref:staged,verifyCurrentWrite:allow});
+  await service.cancel({scope,ref:waiting,verifyCurrentWrite:allow});
+  assert.ok(!(await readdir(f.privateRoot)).some(name=>name.startsWith(staged)||name.startsWith(waiting)));
   await assert.rejects(reserve('VIDEO',60,15_001),{code:'YXX_MEDIA_DURATION_EXCEEDED'});
   const fake=Buffer.alloc(60,2);fake.writeUInt32BE(24,0);fake.write('ftyp',4);
   const bad=(await reserve('VIDEO',fake.length,15_000)).media_ref;
@@ -123,4 +151,4 @@ test('compact H5 commits one protected master plus its thumbnail, older media st
   assert.equal((await readdir(f.privateRoot)).some(file=>file.startsWith(bad)),false);
   assert.deepEqual(service.resourceBudgetState(),idleBudget);
  }finally{await service.close();}
-},{employeeReadEnabled:true,compressionEnabled:true}));
+},{compactMediaEnabled:true,compressionEnabled:true}));

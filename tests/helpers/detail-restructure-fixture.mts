@@ -19,14 +19,14 @@ import {migrateWorkbenchDisplayMedia} from '../../app/server/scripts/workbench-d
 import {ensureCompletionDismissal} from './completion-dismissal.mjs';
 
 export type DetailRestructureFixture=T11Fixture&{botTicketId:string;privateRoot:string;key:Buffer};
-export async function withDetailRestructureFixture(run:(context:DetailRestructureFixture)=>Promise<void>,{actorAvatarsEnabled=false,compressionEnabled=false,employeeReadEnabled=false,draftRecoveryEnabled=true}:{actorAvatarsEnabled?:boolean;compressionEnabled?:boolean;employeeReadEnabled?:boolean;draftRecoveryEnabled?:boolean}={}){
+export async function withDetailRestructureFixture(run:(context:DetailRestructureFixture)=>Promise<void>,{actorAvatarsEnabled=false,compressionEnabled=false,employeeReadEnabled=false,compactMediaEnabled=false,draftRecoveryEnabled=true}:{actorAvatarsEnabled?:boolean;compressionEnabled?:boolean;employeeReadEnabled?:boolean;compactMediaEnabled?:boolean;draftRecoveryEnabled?:boolean}={}){
   await withT24Fixture(async f=>{
     await f.runtime.stop();
     const options={databaseUrl:f.databaseUrl,mode:'apply' as const};
     await migrateWorkbenchAuth(options);await migrateThirdPartyStaffDirectory(options);
     await migrateWorkbenchFollowUpSchedules(options);await migrateWorkbenchFollowUpDueSignals(options);
     await migrateYxxH5({...options,expectedDatabase:new URL(f.databaseUrl).pathname.slice(1),includePreviews:true});
-    for(const target of [...(actorAvatarsEnabled?['avatars' as const]:[]),...(compressionEnabled?['media' as const]:[]),...(employeeReadEnabled?['previews' as const]:[])])await migrateWorkbenchDisplayMedia({...options,expectedDatabase:new URL(f.databaseUrl).pathname.slice(1),target});await ensureCompletionDismissal(f.databaseUrl);
+    for(const target of [...(actorAvatarsEnabled?['avatars' as const]:[]),...(compressionEnabled?['media' as const]:[]),...(employeeReadEnabled||compactMediaEnabled?['previews' as const]:[])])await migrateWorkbenchDisplayMedia({...options,expectedDatabase:new URL(f.databaseUrl).pathname.slice(1),target});await ensureCompletionDismissal(f.databaseUrl);
     const parent=resolve(tmpdir()),privateRoot=await mkdtemp(join(parent,'detail-restructure-')),key=randomBytes(32);
     assert.equal(dirname(privateRoot),parent);
     const config={...entryConfig,identityMode:'VERIFIED_DELEGATED_MAPPING',reporterUserIds:['user-test']};
@@ -36,7 +36,7 @@ export async function withDetailRestructureFixture(run:(context:DetailRestructur
       flags:{TICKET_LIFECYCLE_WORKBENCH_ENABLED:true as const,REPORTER_TIMELINE_ENABLED:true,WECOM_TEMPLATE_CARD_ENABLED:true},externalSendEnabled:false,
       ticketSelfHandlingEnabled:true,ticketStaffCompletionEnabled:true,ticketWaitingActionsEnabled:true,ticketAssignmentEnabled:true,ticketRoundNotificationsEnabled:true,ticketReopenRoundsEnabled:true,workbenchInternalNotesEnabled:true,workbenchDraftRecoveryEnabled:draftRecoveryEnabled,
       reporterOrigin:'https://reporter.example.test',reporterHmacSecret:entryKey,reporterPolicy:'MEMBER_REQUIRED',reporterMemberEntry:config,identityMapping,
-      yxxSelfService:{featureFlags:{YIXIAOXIU_SELF_SERVICE_ENABLED:true,YIXIAOXIU_MY_REPORTS_ENABLED:true}},yxxH5:{enabled:true,privateRoot,key,workbenchProgressEnabled:true,compressionEnabled},
+      yxxSelfService:{featureFlags:{YIXIAOXIU_SELF_SERVICE_ENABLED:true,YIXIAOXIU_MY_REPORTS_ENABLED:true}},yxxH5:{enabled:true,privateRoot,key,workbenchProgressEnabled:true,compressionEnabled,compactMediaEnabled},
       wecomWebOAuth:{enabled:true,corpId:entryConfig.corpId,agentId:entryConfig.agentId,resolveCode:async()=>{throw Error('NO_REAL_OAUTH');}}});
     if('disabled' in created)throw Error('DETAIL_FIXTURE_RUNTIME_DISABLED');runtime=created;
     const started=await runtime.start();assert.ok(started.cookies);await run({...f,runtime,botTicketId:f.ticketId,privateRoot,key,cookies:started.cookies.map(cookie=>cookie.name+'='+cookie.value),browserCookies:started.cookies});}

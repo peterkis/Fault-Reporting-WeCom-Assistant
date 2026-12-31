@@ -125,7 +125,7 @@ export async function compactVideoMemory(ffmpeg:string,ffprobe:string,input:Buff
  const webm=mime==='video/webm',format=webm?'matroska':'mov',parts=webm?[input]:frontLoad(input);
  const source=await probe(ffprobe,parts,format,signal);
  const {w,h,video,audio,fast,duration}=source;
- const maximum=Math.min(limits.VIDEO,limits.plaintext-input.length-limits.chunk);
+ const maximum=Math.min(limits.VIDEO,limits.visualIngress-input.length-limits.chunk);
  const rotate=video.side_data_list?.some(s=>s.rotation);
  const within=Math.max(w,h)<=1920&&Math.min(w,h)<=1080;
  const copy=within&&!rotate&&!fast&&video.codec_name==='h264'&&video.pix_fmt==='yuv420p'&&

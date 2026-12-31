@@ -75,6 +75,12 @@ test('PC server posters and native media reduce same-data preview cost with old-
      await active.evaluate('window.__allowFullImage()');
      await active.waitFor("document.querySelector('.detail-media-dialog img[aria-busy=false]')?.naturalWidth>0");
      assert.equal(await active.evaluate("document.querySelector('.detail-media-dialog img').src!==document.querySelector('.detail-media-card img').src"),true);
+     const beforeZoom=observation.records.filter(record=>record.path.includes('/media/')).length;
+     await clickWorkbenchControl(active,'.detail-media-dialog .media-zoom');
+     await active.waitFor("document.querySelector('.media-photo-viewport[data-zoomed=true] img')?.clientWidth===1280");
+     await clickWorkbenchControl(active,'.detail-media-dialog .media-zoom');
+     await active.waitFor("document.querySelector('.media-photo-viewport[data-zoomed=false] img')?.clientWidth<1280");
+     assert.equal(observation.records.filter(record=>record.path.includes('/media/')).length,beforeZoom);
      await clickWorkbenchControl(active,'button[aria-label="关闭附件预览"]');
      await active.waitFor("!document.querySelector('.detail-media-dialog')");
      assert.equal(await active.evaluate("document.querySelector('.detail-media-card img').naturalWidth>0"),true);

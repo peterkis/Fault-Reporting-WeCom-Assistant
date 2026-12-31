@@ -107,7 +107,7 @@ export function visualBridge(key:Uint8Array,root:string,processVideo?:CompactVid
    socket.write(header);await status();
    socket.write(bytes);await status();
    const meta=await read(socket,8),duration_ms=meta.readUInt32BE(0),size=meta.readUInt32BE(4);
-   if(!size||size>limits.VIDEO||size+bytes.length+limits.chunk>limits.plaintext||!duration_ms||duration_ms>limits.videoDuration)throw failure();
+   if(!size||size>limits.VIDEO||size+bytes.length+limits.chunk>limits.visualIngress||!duration_ms||duration_ms>limits.videoDuration)throw failure();
    const output=await read(socket,size);
    try{signal.throwIfAborted();inspectMedia(output,'VIDEO','video/mp4');return {bytes:output,duration_ms,mime_type:'video/mp4'};}
    catch(err){output.fill(0);throw err;}

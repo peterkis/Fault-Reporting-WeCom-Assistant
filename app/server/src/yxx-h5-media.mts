@@ -62,7 +62,7 @@ export function createYxxH5Media({pool,store,wecom=null,transcoder=null,enabled=
  if(!pool||!store||typeof enabled!=='boolean'||typeof performanceEnabled!=='boolean'||typeof compressionEnabled!=='boolean'||typeof employeeReadEnabled!=='boolean')mediaFail('YXX_MEDIA_CONFIG_INVALID',503);let stopped=false,active=0,plaintextBytes=0,closing:Promise<void>|null=null;const controllers=new Set<AbortController>(),settled=new Set<Promise<void>>(),budget=createYxxH5MediaBudget();
  function writable(){if(!enabled||stopped)mediaFail('YXX_MEDIA_WRITE_DISABLED',403);}
  function task(signal:AbortSignal|undefined){if(stopped)mediaFail('YXX_MEDIA_STORAGE_UNAVAILABLE',503);const controller=new AbortController();controllers.add(controller);active++;const combined=signal?AbortSignal.any([signal,controller.signal]):controller.signal,timer=setTimeout(()=>controller.abort(),H5_MEDIA_LIMITS.deadline);timer.unref();let completed=false,resolve=()=>{};const completion=new Promise<void>(r=>{resolve=r;});settled.add(completion);return {signal:combined,finish(){if(completed)return;completed=true;clearTimeout(timer);controllers.delete(controller);active--;settled.delete(completion);resolve();}};}
- async function operation<T>(signal:AbortSignal|undefined,run:(combined:AbortSignal)=>Promise<T>,reservedBytes=H5_MEDIA_LIMITS.VIDEO):Promise<T>{const current=task(signal);let reservation:Awaited<ReturnType<typeof budget.acquire>>|undefined;try{reservation=await budget.acquire({disk:true,read:false,bytes:reservedBytes},current.signal);current.signal.throwIfAborted();return await run(current.signal);}finally{reservation?.release();current.finish();}}
+ async function operation<T>(signal:AbortSignal|undefined,run:(combined:AbortSignal,releaseDisk:()=>void)=>Promise<T>,reservedBytes=H5_MEDIA_LIMITS.VIDEO):Promise<T>{const current=task(signal);let reservation:Awaited<ReturnType<typeof budget.acquire>>|undefined;try{reservation=await budget.acquire({disk:true,read:false,bytes:reservedBytes},current.signal);current.signal.throwIfAborted();return await run(current.signal,reservation.releaseDisk);}finally{reservation?.release();current.finish();}}
  async function own({scope,ref}:Own,tx:PostgresTransaction=pool):Promise<MediaRow>{const q=await tx.query<MediaRow>(selectCurrent+' AND m.scope_hash=$1 AND m.source_corp_scope=$2 AND m.source_app_scope=$3 AND m.media_ref=$4::uuid',[...safeScope(scope),mediaUuid(ref)]);if(!q.rows[0])mediaFail('YXX_MEDIA_NOT_FOUND',404);return q.rows[0];}
  async function staff(intakeId:string,ref:string,manualTicketId?:string):Promise<MediaRow>{
   if(manualTicketId){
@@ -83,7 +83,7 @@ export function createYxxH5Media({pool,store,wecom=null,transcoder=null,enabled=
   await tx.query("UPDATE intake.web_media_upload SET state='WRITING',write_lease=$2::uuid,write_started_epoch_ms=platform.physical_epoch_ms() WHERE media_ref=$1::uuid",[ref,lease]);await input.verifyCurrentWrite();return {row,lease};
  });}
  async function persist(input:Write,row:MediaRow,lease:string,bytes:Buffer,mime:string,signal:AbortSignal):Promise<H5MediaMetadata>{
-  let saved=false,prepared:Buffer|undefined;
+  let saved=false,prepared:Buffer|undefined,writeSlot:Awaited<ReturnType<typeof budget.acquire>>|undefined;
   const compact=compactMediaEnabled&&row.kind!=='VOICE';
   try{
    signal.throwIfAborted();
@@ -100,10 +100,11 @@ export function createYxxH5Media({pool,store,wecom=null,transcoder=null,enabled=
      prepared=result.bytes;mime=result.mime_type;
     }
     plaintextBytes+=prepared.length;
-    if(plaintextBytes>H5_MEDIA_LIMITS.plaintext||!prepared.length)mediaFail('YXX_MEDIA_OVERSIZED',413);
+    if(bytes.length+prepared.length>H5_MEDIA_LIMITS.visualIngress||plaintextBytes>H5_MEDIA_LIMITS.plaintext||!prepared.length)mediaFail('YXX_MEDIA_OVERSIZED',413);
     if(row.kind==='VIDEO'&&(mime!=='video/mp4'||duration===null||!Number.isSafeInteger(duration)||duration<=0||duration>H5_MEDIA_LIMITS.videoDuration))mediaFail('YXX_MEDIA_DURATION_EXCEEDED',422);
     inspectMedia(prepared,row.kind,mime);
     bytes.fill(0);bytes=prepared;
+    writeSlot=await budget.acquire({disk:true,read:false,bytes:0},signal,true);
     signal.throwIfAborted();await input.verifyCurrentWrite();signal.throwIfAborted();
    }
    const asset:H5MediaObject={media_ref:row.media_ref,variant:'ORIGINAL',kind:row.kind,mime_type:mime,byte_size:bytes.length,sha256:hash(bytes)};await store.write(asset,bytes,signal);saved=true;signal.throwIfAborted();
@@ -118,23 +119,39 @@ export function createYxxH5Media({pool,store,wecom=null,transcoder=null,enabled=
     if(stillWriting.rowCount===1)await store.remove(row.media_ref,'ORIGINAL');
    }
    throw error;
-  }finally{if(prepared){plaintextBytes-=prepared.length;prepared.fill(0);}}
+  }finally{writeSlot?.release();if(prepared){plaintextBytes-=prepared.length;prepared.fill(0);}}
+ }
+ // Keep room for two small previews while the network and codecs are busy.
+ // Stale lease recovery and the final write retain exclusive disk ownership.
+ async function receive(input:Write,load:(row:MediaRow,signal:AbortSignal)=>Promise<{bytes:Buffer;mime:string}>){
+  return operation(input.signal,async(signal,releaseDisk)=>{
+   const {row,lease}=await acquire(input);
+   if(!lease)return metadata(row);
+   if(compactMediaEnabled&&row.kind!=='VOICE')releaseDisk();
+   let data:Buffer|undefined;
+   try{
+    const result=await load(row,signal);
+    data=result.bytes;plaintextBytes+=data.length;
+    return await persist(input,row,lease,data,result.mime,signal);
+   }catch(error){await reset(row.media_ref,lease);throw error;}
+   finally{if(data){plaintextBytes-=data.length;data.fill(0);}}
+  },compactMediaEnabled?H5_MEDIA_LIMITS.visualIngress:H5_MEDIA_LIMITS.VIDEO);
  }
  async function reset(ref:string,lease:string){if(lease)await pool.query("UPDATE intake.web_media_upload SET state='RESERVED',write_lease=NULL,write_started_epoch_ms=NULL WHERE media_ref=$1::uuid AND write_lease=$2::uuid AND state='WRITING'",[ref,lease]);}
- async function leaseRead(row:MediaRow,verify:Current,variant:H5MediaVariant,currentTask:ReturnType<typeof task>,refresh:()=>Promise<MediaRow>,range:H5MediaByteRange|undefined,recheck=true):Promise<H5MediaLease>{
+ async function leaseRead(row:MediaRow,verify:Current,variant:H5MediaVariant,currentTask:ReturnType<typeof task>,refresh:()=>Promise<MediaRow>,range:H5MediaByteRange|undefined,recheck=true,staffPreview=false):Promise<H5MediaLease>{
   const combined=currentTask.signal;let bytes:Buffer|null=null,released=false,reservation:Awaited<ReturnType<typeof budget.acquire>>|undefined;
   const close=async()=>{if(released)return;released=true;combined.removeEventListener('abort',abort);if(bytes){plaintextBytes-=bytes.length;bytes.fill(0);bytes=null;}reservation?.release();currentTask.finish();};
   let stream:Readable|null=null;const abort=()=>{stream?.destroy();void close();};
-  try{if(variant==='THUMBNAIL'&&!performanceEnabled&&recheck)mediaFail('YXX_MEDIA_THUMBNAIL_UNAVAILABLE',503);const asset=object(row,variant,!recheck);if(range&&(!Number.isSafeInteger(range.start)||!Number.isSafeInteger(range.end)||range.start<0||range.end<range.start||range.end>=asset.byte_size))mediaFail('YXX_MEDIA_RANGE_NOT_SATISFIABLE',416);
-   reservation=await budget.acquire({disk:true,read:true,bytes:asset.byte_size+2*H5_MEDIA_LIMITS.chunk},combined);combined.throwIfAborted();if(recheck){await boundedRead(combined,verify);const before=await boundedRead(combined,refresh);if(JSON.stringify(object(before,variant))!==JSON.stringify(asset))mediaFail('YXX_MEDIA_INTEGRITY_FAILED',422);}
+  try{if(variant==='THUMBNAIL'&&!performanceEnabled&&recheck&&!staffPreview)mediaFail('YXX_MEDIA_THUMBNAIL_UNAVAILABLE',503);const asset=object(row,variant,!recheck||staffPreview);if(range&&(!Number.isSafeInteger(range.start)||!Number.isSafeInteger(range.end)||range.start<0||range.end<range.start||range.end>=asset.byte_size))mediaFail('YXX_MEDIA_RANGE_NOT_SATISFIABLE',416);
+   reservation=await budget.acquire({disk:true,read:true,bytes:asset.byte_size+2*H5_MEDIA_LIMITS.chunk},combined);combined.throwIfAborted();if(recheck){await boundedRead(combined,verify);const before=await boundedRead(combined,refresh);if(JSON.stringify(object(before,variant,staffPreview))!==JSON.stringify(asset))mediaFail('YXX_MEDIA_INTEGRITY_FAILED',422);}
    combined.throwIfAborted();bytes=await store.read(asset,combined);plaintextBytes+=bytes.length;reservation.releaseDisk();
    // Disk work has completed. From here cancellation can safely zero plaintext immediately.
    combined.addEventListener('abort',abort,{once:true});combined.throwIfAborted();
-   if(recheck){await boundedRead(combined,verify);const latest=await boundedRead(combined,refresh);if(JSON.stringify(object(latest,variant))!==JSON.stringify(asset))mediaFail('YXX_MEDIA_INTEGRITY_FAILED',422);await boundedRead(combined,verify);}combined.throwIfAborted();
+   if(recheck){await boundedRead(combined,verify);const latest=await boundedRead(combined,refresh);if(JSON.stringify(object(latest,variant,staffPreview))!==JSON.stringify(asset))mediaFail('YXX_MEDIA_INTEGRITY_FAILED',422);await boundedRead(combined,verify);}combined.throwIfAborted();
    if(!bytes)mediaFail('YXX_MEDIA_UPLOAD_CANCELLED',408);const content=bytes,start=range?.start??0,end=range?.end??content.length-1;
    // Member/legacy reads keep fresh authorization on every pull. The employee
    // path deliberately uses only its initial authenticated metadata snapshot.
-   stream=Readable.from((async function*(){let complete=false;try{for(let at=start;at<=end;at+=H5_MEDIA_LIMITS.chunk){combined.throwIfAborted();if(recheck){await boundedRead(combined,verify);const current=await boundedRead(combined,refresh);if(JSON.stringify(object(current,variant))!==JSON.stringify(asset))mediaFail('YXX_MEDIA_INTEGRITY_FAILED',422);await boundedRead(combined,verify);}combined.throwIfAborted();yield Buffer.from(content.subarray(at,Math.min(end+1,at+H5_MEDIA_LIMITS.chunk)));}complete=true;}finally{if(!complete)await close();}})(),{objectMode:false,highWaterMark:0});
+   stream=Readable.from((async function*(){let complete=false;try{for(let at=start;at<=end;at+=H5_MEDIA_LIMITS.chunk){combined.throwIfAborted();if(recheck){await boundedRead(combined,verify);const current=await boundedRead(combined,refresh);if(JSON.stringify(object(current,variant,staffPreview))!==JSON.stringify(asset))mediaFail('YXX_MEDIA_INTEGRITY_FAILED',422);await boundedRead(combined,verify);}combined.throwIfAborted();yield Buffer.from(content.subarray(at,Math.min(end+1,at+H5_MEDIA_LIMITS.chunk)));}complete=true;}finally{if(!complete)await close();}})(),{objectMode:false,highWaterMark:0});
    return {asset:metadata(row),mime_type:asset.mime_type,byte_size:end-start+1,total_byte_size:asset.byte_size,range:range?{...range}:null,signal:combined,stream,close:async()=>{stream?.destroy();await close();}};
   }catch(error){await close();throw error;}
  }
@@ -174,8 +191,20 @@ export function createYxxH5Media({pool,store,wecom=null,transcoder=null,enabled=
    }catch(error){current.finish();throw error;}
   },
   async reservation({scope,ref,verifyCurrentRead}:Own&{verifyCurrentRead:Current}){await verifyCurrentRead();const row=await own({scope,ref});await verifyCurrentRead();return {media_ref:row.media_ref,kind:row.kind,status:row.state,expires_epoch_ms:row.expires_epoch_ms,replayed:true};},
-  async upload(input:Write&{body:AsyncIterable<Uint8Array>}):Promise<H5MediaMetadata>{return operation(input.signal,async signal=>{const {row,lease}=await acquire(input);if(!lease)return metadata(row);let bytes:Buffer|null=null;try{if(row.expected_byte_size===null)mediaFail('YXX_MEDIA_KNOWN_SIZE_REQUIRED');bytes=await collectYxxH5MediaBody(input.body,H5_MEDIA_LIMITS[row.kind],signal,Number(row.expected_byte_size));plaintextBytes+=bytes.length;return await persist(input,row,lease,bytes,row.mime_type,signal);}catch(error){await reset(row.media_ref,lease);throw error;}finally{if(bytes){plaintextBytes-=bytes.length;bytes.fill(0);}}},compactMediaEnabled?H5_MEDIA_LIMITS.plaintext:H5_MEDIA_LIMITS.VIDEO);},
-  async importWeCom(input:Write&{serverId:string}):Promise<H5MediaMetadata>{return operation(input.signal,async signal=>{const {row,lease}=await acquire(input);if(!lease)return metadata(row);let bytes:Buffer|null=null;try{if(!wecom)mediaFail('YXX_MEDIA_PROVIDER_UNAVAILABLE',503);const result=await wecom.download({kind:row.kind,serverId:input.serverId,signal});bytes=result.bytes;plaintextBytes+=bytes.length;await input.verifyCurrentWrite();return await persist(input,row,lease,bytes,result.mime_type,signal);}catch(error){await reset(row.media_ref,lease);throw error;}finally{if(bytes){plaintextBytes-=bytes.length;bytes.fill(0);}}},compactMediaEnabled?H5_MEDIA_LIMITS.plaintext:H5_MEDIA_LIMITS.VIDEO);},
+  async upload(input:Write&{body:AsyncIterable<Uint8Array>}):Promise<H5MediaMetadata>{
+   return receive(input,async(row,signal)=>{
+    if(row.expected_byte_size===null)mediaFail('YXX_MEDIA_KNOWN_SIZE_REQUIRED');
+    return {bytes:await collectYxxH5MediaBody(input.body,H5_MEDIA_LIMITS[row.kind],signal,Number(row.expected_byte_size)),mime:row.mime_type};
+   });
+  },
+  async importWeCom(input:Write&{serverId:string}):Promise<H5MediaMetadata>{
+   return receive(input,async(row,signal)=>{
+    if(!wecom)mediaFail('YXX_MEDIA_PROVIDER_UNAVAILABLE',503);
+    const result=await wecom.download({kind:row.kind,serverId:input.serverId,signal});
+    try{await input.verifyCurrentWrite();return {bytes:result.bytes,mime:result.mime_type};}
+    catch(error){result.bytes.fill(0);throw error;}
+   });
+  },
   async cancel(input:Write){writable();return operation(input.signal,async()=>{await input.verifyCurrentWrite();const row=await transactionP2016(pool,async tx=>{
    // Binding and cancellation serialize on the same row; stale READY cannot delete a newly bound original.
    // Lock only the upload row first: a binding committed while this waits must
@@ -187,11 +216,11 @@ export function createYxxH5Media({pool,store,wecom=null,transcoder=null,enabled=
    if(updated.rowCount!==1)mediaFail('YXX_MEDIA_CONFLICT',409);await input.verifyCurrentWrite();return current;
   });await store.remove(row.media_ref,'ORIGINAL');await store.remove(row.media_ref,'PLAYABLE');await store.remove(row.media_ref,'THUMBNAIL');},0);},
   list:listForRequest,listForRequest,listForRequestInTransaction,listForRequestPreviewInTransaction,
-  async listForIntake({intakeId,verifyCurrentRead}:{intakeId:string;verifyCurrentRead:Current}):Promise<readonly H5MediaStaffMetadata[]>{await verifyCurrentRead();const q=await pool.query<MediaRow>(selectCurrent+" AND m.state='BOUND' AND m.intake_id=$1::uuid ORDER BY m.created_epoch_ms,m.media_ref LIMIT 8",[mediaUuid(intakeId)]);await verifyCurrentRead();return Object.freeze(q.rows.map(row=>({...metadata(row),...(employeeReadEnabled?{thumbnail:{status:row.kind==='VOICE'?'UNAVAILABLE' as const:row.thumbnail_status??'UNAVAILABLE',mime_type:row.kind==='VOICE'?null:row.thumbnail_mime_type??null,byte_size:row.kind==='VOICE'||!row.thumbnail_byte_size?null:Number(row.thumbnail_byte_size)}}:{}),...(compressionEnabled?{conversion_error:row.conversion_error_code&&row.conversion_error_stage&&row.conversion_attempted_epoch_ms?{code:row.conversion_error_code,stage:row.conversion_error_stage,at:formatEpochMsToShanghaiLocal(row.conversion_attempted_epoch_ms)}:null}:{})})));},
+  async listForIntake({intakeId,verifyCurrentRead}:{intakeId:string;verifyCurrentRead:Current}):Promise<readonly H5MediaStaffMetadata[]>{await verifyCurrentRead();const q=await pool.query<MediaRow>(selectCurrent+" AND m.state='BOUND' AND m.intake_id=$1::uuid ORDER BY m.created_epoch_ms,m.media_ref LIMIT 8",[mediaUuid(intakeId)]);await verifyCurrentRead();return Object.freeze(q.rows.map(row=>({...metadata(row),...(employeeReadEnabled||compactMediaEnabled?{thumbnail:{status:row.kind==='VOICE'?'UNAVAILABLE' as const:row.thumbnail_status??'UNAVAILABLE',mime_type:row.kind==='VOICE'?null:row.thumbnail_mime_type??null,byte_size:row.kind==='VOICE'||!row.thumbnail_byte_size?null:Number(row.thumbnail_byte_size)}}:{}),...(compressionEnabled?{conversion_error:row.conversion_error_code&&row.conversion_error_stage&&row.conversion_attempted_epoch_ms?{code:row.conversion_error_code,stage:row.conversion_error_stage,at:formatEpochMsToShanghaiLocal(row.conversion_attempted_epoch_ms)}:null}:{})})));},
   async describe(input:Read):Promise<H5MediaDescription>{const current=task(input.signal);try{await boundedRead(current.signal,input.verifyCurrentRead);const refresh=()=>ownReadable(input);return await describe(await boundedRead(current.signal,refresh),input.variant??'PLAYABLE',input.verifyCurrentRead,current.signal,refresh);}finally{current.finish();}},
   async describeForIntake({intakeId,ref,verifyCurrentRead,variant='PLAYABLE',signal}:StaffRead):Promise<H5MediaDescription>{const current=task(signal);try{await boundedRead(current.signal,verifyCurrentRead);const refresh=()=>staff(intakeId,ref);return await describe(await boundedRead(current.signal,refresh),variant,verifyCurrentRead,current.signal,refresh);}finally{current.finish();}},
   async read(input:Read):Promise<H5MediaLease>{const current=task(input.signal);try{await boundedRead(current.signal,input.verifyCurrentRead);const refresh=()=>ownReadable(input);return await leaseRead(await boundedRead(current.signal,refresh),input.verifyCurrentRead,input.variant??'PLAYABLE',current,refresh,input.range);}catch(error){current.finish();throw error;}},
-  async readForIntake({intakeId,manualTicketId,ref,verifyCurrentRead,variant='PLAYABLE',signal,range}:StaffRead):Promise<H5MediaLease>{const current=task(signal);try{await boundedRead(current.signal,verifyCurrentRead);const refresh=()=>staff(intakeId,ref,manualTicketId);return await leaseRead(await boundedRead(current.signal,refresh),verifyCurrentRead,variant,current,refresh,range);}catch(error){current.finish();throw error;}},
+  async readForIntake({intakeId,manualTicketId,ref,verifyCurrentRead,variant='PLAYABLE',signal,range}:StaffRead):Promise<H5MediaLease>{const current=task(signal);try{await boundedRead(current.signal,verifyCurrentRead);const refresh=()=>staff(intakeId,ref,manualTicketId);return await leaseRead(await boundedRead(current.signal,refresh),verifyCurrentRead,variant,current,refresh,range,true,compactMediaEnabled);}catch(error){current.finish();throw error;}},
   async claimInTransaction({transaction,scope,refs,intakeId,submissionId,requestRef:ref,retentionUntilEpochMs}:H5MediaClaim):Promise<void>{writable();if(!Array.isArray(refs)||refs.length>8||new Set(refs).size!==refs.length)mediaFail('YXX_MEDIA_INPUT_INVALID');if(!refs.length)return;const values=safeScope(scope),ids=refs.map(mediaUuid);mediaUuid(intakeId);mediaUuid(submissionId);requestRef(ref);if(!/^[1-9][0-9]{0,15}$/u.test(retentionUntilEpochMs)||BigInt(retentionUntilEpochMs)<=BigInt(now()))mediaFail('YXX_MEDIA_INPUT_INVALID');
    await transaction.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['web-media:'+intakeId]);const q=await transaction.query<MediaRow>('SELECT * FROM intake.web_media_upload WHERE media_ref=ANY($1::uuid[]) ORDER BY media_ref FOR UPDATE',[ids]);if(q.rows.length!==ids.length)mediaFail('YXX_MEDIA_NOT_FOUND',404);let total=0;const counts={VOICE:0,IMAGE:0,VIDEO:0};
    const bound=await transaction.query<MediaRow>("SELECT * FROM intake.web_media_upload WHERE state='BOUND' AND intake_id=$1::uuid ORDER BY media_ref FOR UPDATE",[intakeId]);for(const row of bound.rows){counts[row.kind]++;total+=Number(row.byte_size);}

@@ -41,7 +41,12 @@ function MediaInputs(){
  const files=(event:ChangeEvent<HTMLInputElement>,kind:MediaKind)=>{for(const file of Array.from(event.target.files??[]))void media.add(file,kind);event.target.value='';};
  return <><div className="media-actions"><Button variant="media" disabled={disabled} onClick={()=>void media.choosePhotos(()=>photos.current?.click())}><span className="utility-icon utility-orange"><Icon name="add_a_photo"/></span><span><strong>{t('photos')}</strong><small>{t('photoHint')}</small></span></Button><Button variant="media" disabled={disabled} onClick={()=>video.current?.click()}><span className="utility-icon utility-blue"><Icon name="videocam"/></span><span><strong>{t('video')}</strong><small>{t(session.h5.limits.video_duration_seconds===15?'voice:videoHintShort':'videoHint')}</small></span></Button></div><input ref={photos} hidden type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={event=>files(event,'IMAGE')}/><input ref={video} hidden type="file" accept="video/mp4,video/webm,video/quicktime" capture={session.h5.limits.video_duration_seconds===15?undefined:'environment'} onChange={event=>files(event,'VIDEO')}/></>;
 }
-function DraftErrors(){const {media}=useReportDraft(),faultError=useDraftError(),mediaError=useMediaError(media),tone=useMediaErrorTone(media),info=!faultError&&tone==='info';return faultError||mediaError?<Alert variant={info?'default':'destructive'} role={info?'status':'alert'}><AlertDescription>{faultError||mediaError}</AlertDescription></Alert>:null;}
+function DraftErrors({attachments=false}:{attachments?:boolean}){
+ const {media}=useReportDraft(),faultError=useDraftError(),mediaError=useMediaError(media),tone=useMediaErrorTone(media);
+ const text=attachments?(tone==='attachment'?mediaError:null):faultError||(tone==='attachment'?null:mediaError);
+ const info=!faultError&&tone==='info';
+ return text?<Alert variant={info?'default':'destructive'} role={info?'status':'alert'}><AlertDescription>{text}</AlertDescription></Alert>:null;
+}
 const DraftMaterial=memo(function DraftMaterial({id,disabled}:{id:string;disabled:boolean}){
  const {t}=useTranslation(),{media}=useReportDraft(),item=useMediaItem(media,id),audio=useRef<HTMLAudioElement|null>(null),video=useRef<HTMLVideoElement|null>(null);
  useEffect(()=>{const elements=[audio.current,video.current];return()=>{for(const element of elements)if(element){element.pause();element.removeAttribute('src');element.load();}};},[id,item?.url]);
@@ -68,5 +73,5 @@ function SubmitActions(){
  return <div className="submit-actions"><Button size="lg" className="w-full" disabled={disabled||mediaBusy} data-h5-action="submit" onClick={()=>submit('FAULT')}><Icon name="send" data-icon="inline-start"/>{t(command.busy?'submitting':'submit')}</Button><Button variant="warm" className="w-full" disabled={disabled||mediaBusy} onClick={()=>submit('CONTACT_REQUEST')}><Icon name="support_agent" data-icon="inline-start"/>{t('contactMe')}<small>{t('contactMeHint')}</small></Button></div>;
 }
 function CommandNotice(){const command=useCommand();return <RecoveryNotice command={command}/>;}
-function ReportContents(){return <div className="quick-page"><ReadOnlyNotice/><MediaInputs/><DraftMaterials/><FieldGroup><DescriptionInput/><LocationInput/></FieldGroup><Recorder/><DraftErrors/><SubmitActions/><CommandNotice/></div>;}
+function ReportContents(){return <div className="quick-page"><ReadOnlyNotice/><MediaInputs/><DraftErrors attachments/><DraftMaterials/><FieldGroup><DescriptionInput/><LocationInput/></FieldGroup><Recorder/><DraftErrors/><SubmitActions/><CommandNotice/></div>;}
 export default function Report(){return <ReportDraftProvider><ReportContents/></ReportDraftProvider>;}

@@ -21,7 +21,6 @@ function run(file:File,video:boolean,signal:AbortSignal):Promise<Blob|null>{
 export async function prepareFile(file:File,video:boolean,signal:AbortSignal):Promise<Blob>{
  if(video&&file.size<=10*1024*1024)return file;
  if(video&&(typeof VideoEncoder==='undefined'||typeof VideoDecoder==='undefined'))return file;
- if(!video&&file.size<128*1024)return file;
  if(typeof Worker!=='undefined'&&(video||typeof OffscreenCanvas!=='undefined')){
   const result=await run(file,video,signal).catch(()=>null);
   signal.throwIfAborted();
