@@ -17,7 +17,7 @@ export const HISTORY_CLASSES=['historical','on-demand','out-of-scope'] as const;
 type HistoryClass=typeof HISTORY_CLASSES[number];
 // A direct edit selects a still-applicable test. Run out-of-scope tests on demand via manual workflow_dispatch (full/certify).
 // For other tests, triggers select the entry even when an edit alone would not.
-type History={path:string;class:HistoryClass;risk:string;applicable:boolean;disposition:string;replacement:string[];triggers:string[]};
+type History={path:string;class:HistoryClass;risk:string;applicable:boolean;disposition:string;replacement:string[];triggers:string[];batchTriggers:string[]};
 type Required={risk:string;paths:string[]};
 type Gate={path:string;triggers:string[];documents:string[];reason:string};
 type GateDecision={path:string;status:'GATED_SELECTED'|'GATED_NOT_SELECTED';reason:string;matched_path?:string};
@@ -47,8 +47,10 @@ export function parsePolicy(input:unknown,routes:Routes):Policy{
     const replacement=strings(h.replacement),triggers=strings(h.triggers);if(h.applicable&&!replacement.length)throw Error('PR_HISTORY_REPLACEMENT_REQUIRED');
     // Triggers select on-demand tests and identify out-of-scope tests to report for manual execution.
     if(h.class!=='historical'&&!triggers.length)throw Error('PR_HISTORY_TRIGGER_REQUIRED: '+h.path);
-    for(const t of triggers){new RegExp(t,'u');if(t.startsWith('^tests/')&&new RegExp(t,'u').test(h.path))throw Error('PR_HISTORY_SELF_TRIGGER: '+h.path);}
-    return {path:h.path,class:h.class as HistoryClass,risk:h.risk,applicable:h.applicable,disposition:h.disposition,replacement,triggers};});
+    const batchTriggers=h.batch_triggers===undefined?[]:strings(h.batch_triggers);
+    if(batchTriggers.length&&h.class!=='on-demand')throw Error('PR_BATCH_TRIGGER_REQUIRES_ON_DEMAND');
+    for(const t of [...triggers,...batchTriggers]){new RegExp(t,'u');if(t.startsWith('^tests/')&&new RegExp(t,'u').test(h.path))throw Error('PR_HISTORY_SELF_TRIGGER: '+h.path);}
+    return {path:h.path,class:h.class as HistoryClass,risk:h.risk,applicable:h.applicable,disposition:h.disposition,replacement,triggers,batchTriggers};});
   const required=raw.required.map((v:unknown)=>{const r=object(v);if(typeof r.risk!=='string'||!r.risk.trim())throw Error('PR_REQUIRED_INVALID');const paths=strings(r.paths);if(!paths.length)throw Error('PR_REQUIRED_INVALID');return {risk:r.risk,paths};});
   const fallback=strings(raw.fallback);
   if(!fallback.length||rules.some(r=>!r.profiles.length))throw Error('PR_POLICY_EMPTY');
@@ -133,7 +135,7 @@ export function planChanges(policy:Policy,routes:Routes,changes:Change[],base='s
   }
   const status=(h:History):HistoryStatus=>{
     if(h.class!=='out-of-scope'&&direct.has(h.path)&&h.applicable)return 'DIRECT_CHANGE_REQUIRES_CHECK';
-    if(h.triggers.some(t=>changedPaths.some(p=>new RegExp(t,'u').test(p)))){
+    if([...h.triggers,...h.batchTriggers].some(t=>changedPaths.some(p=>new RegExp(t,'u').test(p)))){
       return h.class==='out-of-scope'?'RISK_AREA_CHANGED_ON_DEMAND':'RISK_AREA_CHANGED_SELECTED';
     }
     return direct.has(h.path)?'EDITED_NOT_SELECTED':'HISTORICAL_ONLY_NOT_SELECTED';
@@ -234,15 +236,22 @@ export function localPlan(policy:Policy,routes:Routes,pr:Plan,level:'L1'|'L2',ex
       for(const tool of policy.profiles.policy?.tools??[])tools.add(tool);
       if(!profiles.includes('toolchain'))continue;
     }
+    // Coverage is per file: one known change cannot hide an unmapped neighbour.
+    const supplemental=new Set<string>();
     if(level==='L2'){
-      for(const rule of policy.rules.filter(r=>r.additive&&new RegExp(r.pattern,'u').test(file))){
-        const files=rule.profiles.flatMap(name=>policy.profiles[name]?.selections??[])
-          .flatMap(name=>strings(routes.selections[name]));
-        files.forEach(add);matches.push({file,tests:files});
+      for(const rule of policy.rules){
+        if(!rule.additive||!new RegExp(rule.pattern,'u').test(file))continue;
+        for(const name of rule.profiles)for(const selection of policy.profiles[name]?.selections??[]){
+          for(const entry of strings(routes.selections[selection]))supplemental.add(entry);
+        }
       }
+      for(const h of policy.history){
+        if(h.batchTriggers.some(pattern=>new RegExp(pattern,'u').test(file)))supplemental.add(h.path);
+      }
+      if(supplemental.size){supplemental.forEach(add);matches.push({file,tests:[...supplemental]});}
     }
     const matched=policy.local.filter(rule=>new RegExp(rule.pattern,'u').test(file));
-    if(!matched.length){unmapped.push(file);continue;}
+    if(!matched.length&&!supplemental.size){unmapped.push(file);continue;}
     for(const rule of matched){
       const files=level==='L1'?rule.direct:[...rule.direct,...rule.batch];
       files.forEach(add);matches.push({file,tests:files});

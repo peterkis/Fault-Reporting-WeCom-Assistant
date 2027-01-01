@@ -52,7 +52,7 @@ test('current acceptance CLI accounts for all registered files and identifies hi
   assert.equal(result.status,0,result.stdout+result.stderr);
   const plan=record(JSON.parse(result.stdout) as unknown);
   const current=strings(plan.current_files),historical=strings(plan.historical_registered_files);
-  assert.deepEqual(plan.additional_files,['tests/formal-database.integration.test.mts','tests/human-workbench-directory.browser.test.mts','tests/p2-007-manual-report-directory-coverage.test.mts','tests/workbench-assignment-reconciliation.browser.test.mts','tests/workbench-intake-projection.integration.test.mts']);
+  assert.deepEqual(plan.additional_files,['tests/formal-backup-restore.integration.test.mts','tests/formal-database.integration.test.mts','tests/human-workbench-directory.browser.test.mts','tests/p2-007-manual-report-directory-coverage.test.mts','tests/workbench-assignment-reconciliation.browser.test.mts','tests/workbench-intake-projection.integration.test.mts']);
   const replaced=record(plan.replacements);
   assert.equal(Object.keys(replaced).length,5);
   for(const [old,next] of Object.entries(replaced)){

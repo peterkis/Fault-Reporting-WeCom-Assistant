@@ -1,3 +1,5 @@
+import {createP2016TicketNotificationProjector} from '../app/server/src/p2-016-ticket-notification-projector.mjs';
+import {transactionP2016} from '../app/server/src/p2-016-domain-contracts.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash,randomUUID} from 'node:crypto';
@@ -149,4 +151,43 @@ test('MVP queued assignment stays silent; real handling and reopened rounds pres
   const rows=await context.pool.query<{node:string;cycle_no:number}>(`SELECT r.node,c.cycle_no FROM communication.ticket_round_notification_binding r JOIN pilot_ticket.ticket_handling_cycle c ON c.id=r.cycle_id WHERE r.ticket_id=$1::uuid ORDER BY c.cycle_no,r.node`,[id]);
   assert.deepEqual(rows.rows,[{node:'FIRST_HANDLING',cycle_no:1},{node:'STAFF_COMPLETED',cycle_no:1},{node:'FIRST_HANDLING',cycle_no:2},{node:'STAFF_COMPLETED',cycle_no:2}]);
  },{mvpNotificationsEnabled:true,ticketAssignmentEnabled:true,ticketReopenRoundsEnabled:true,manualRoundConsumption:true});
+});
+
+test('a separately projected staff completion stays independent through repeated round scans and UNKNOWN', {timeout:180000},async()=>{
+ await withT24Fixture(async context=>{
+  const {pool,ticketId,runtime}=context;
+  const http=await t11Http(context),current=await http.start(ticketId);
+  await runtime.roundNotifications.runOnce();
+  assert.equal((await http.post(ticketId,'complete',http.command(current))).status,200);
+  const completed=await pool.query<{event_id:string}>("SELECT event_id::text FROM pilot_ticket.ticket_event WHERE ticket_id=$1 AND event_type='ticket.completed' AND reason_code='STAFF_COMPLETED'",[ticketId]);
+  const event=completed.rows[0];assert.ok(event);assert.equal(completed.rowCount,1);
+  // This projector owns its own physical notification, without a round binding.
+  // Use its normal transaction instead of bypassing immutability guards.
+  const independent=createP2016TicketNotificationProjector({enabled:true,cardEnabled:true,reporterAccess:runtime.reporterAccess});
+  const project=()=>transactionP2016(pool,transaction=>independent.project({transaction,ticket:{id:ticketId},event}));
+  const created=await project();assert.ok(created.created&&created.delivery_id);
+  const notifications=async()=> (await pool.query<{delivery_id:string;round_id:string|null;status:string}>(
+   `SELECT d.id::text AS delivery_id,r.notification_binding_id::text AS round_id,d.status,b.message_id::text,b.outbox_id::text,d.side_effect_state
+      FROM communication.ticket_notification_binding b
+      JOIN communication.delivery d ON d.id=b.delivery_id
+      LEFT JOIN communication.ticket_round_notification_binding r ON r.notification_binding_id=b.id
+     WHERE b.ticket_event_id=$1 ORDER BY d.id`,[event.event_id])).rows;
+  const original=await notifications();assert.equal(original.length,1);assert.equal(original[0]?.round_id,null);
+  assert.equal(original[0]?.delivery_id,created.delivery_id);
+  const scan=async()=>{await Promise.all([runtime.roundNotifications.runOnce(),runtime.roundNotifications.runOnce()]);};
+  await scan();assert.deepEqual(await notifications(),original);
+  let sent=0;
+  const worker=createCommunicationDeliveryWorker({pool,enabled:true,sender:{send:async()=>{
+    sent++;return {outcome:'UNKNOWN',provider_message_id:null,error_code:'SYNTHETIC_INDEPENDENT',retryable:false};
+  }}});
+  await worker.deliver({deliveryId:created.delivery_id});assert.equal(sent,1);
+  const uncertain=await notifications();assert.equal(uncertain[0]?.status,'RECONCILIATION_REQUIRED');
+  assert.equal(uncertain[0]?.round_id,null);
+  await scan();
+  const replay=await project();assert.equal(replay.created,false);assert.equal(replay.replayed,true);
+  assert.equal(replay.delivery_id,created.delivery_id);
+  await scan();assert.equal(await worker.deliver({deliveryId:created.delivery_id}),null);
+  assert.deepEqual(await notifications(),uncertain);
+  assert.equal(sent,1);
+ },{mvpNotificationsEnabled:true,manualRoundConsumption:true,claimNotificationUndoWindowMs:0});
 });

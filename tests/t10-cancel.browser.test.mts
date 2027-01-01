@@ -64,16 +64,22 @@ test('Card 27C-B disabled recovery permits closing without browser draft storage
  },{closureUi:true,recoveryEnabled:false});
 });
 
-test('Card 27C-B restores prior waiting-cancel notes and retains an old operation UUID for safe reconciliation',{timeout:120000},async()=>{
+test('current closure draft restores an allowed non-IT reason and checks its pending UUID without resending',{timeout:120000},async()=>{
  await withT10Fixture(async context=>{
   const target=context.tickets[0],principal=context.principals[1];assert.ok(target);assert.ok(principal);const module=await recoveryModule();assert.ok(module);const scope={principal:principal.id,kind:'ticket',id:target.ticket.id,purpose:'waiting-cancel'},oldId=randomUUID();let posts=0,gets=0;
+  const value={reason:'NOT_IT_SCOPE',secondary:'OUT_OF_SCOPE_CONFIRMED',note:'合成关闭说明',duplicate:'',notify:true};
+  const command={client_command_id:oldId,expected_version:1,reason_code:value.reason,secondary_reason_code:value.secondary,note:value.note,notify_reporter:value.notify};
   const observe=(request:IncomingMessage)=>{if(request.url==='/api/tickets/'+target.ticket.id+'/dismiss'&&request.method==='POST')posts++;if(request.url==='/api/tickets/'+target.ticket.id+'/dismiss/commands/'+oldId&&request.method==='GET')gets++;};context.runtime.server.on('request',observe);
-  try{await withT10Browser(context,target.ticket.id,2,'CARD27CB_LEGACY_CANCEL_DRAFT',async browser=>{
-   await browser.evaluate(`(async()=>{const store=await import(${JSON.stringify(module)}),copy=await store.openDraft(${JSON.stringify(scope)});await store.saveDraft(copy.handle,JSON.stringify({schema:1,note:'旧版取消说明（合成）',pending:null}));})()`);
+  try{await withT10Browser(context,target.ticket.id,2,'CARD27CB_CURRENT_CANCEL_DRAFT',async browser=>{
+   await browser.evaluate(`(async()=>{const store=await import(${JSON.stringify(module)}),copy=await store.openDraft(${JSON.stringify(scope)});await store.saveDraft(copy.handle,JSON.stringify({schema:1,value:${JSON.stringify(value)},pending:null}));})()`);
    let previous=await browser.evaluate('performance.timeOrigin');await browser.command('Page.reload');await browser.waitFor(`performance.timeOrigin!==${previous}&&document.querySelector('[data-action=cancel]')?.disabled===false`);
-   await clickWorkbenchControl(browser,'[data-action=cancel]');await browser.waitFor("document.querySelector('.detail-cancel-dialog textarea')?.value==='旧版取消说明（合成）'");assert.equal(await browser.evaluate("document.querySelector('.detail-cancel-dialog input[value=OTHER]')?.checked"),true);
+   await clickWorkbenchControl(browser,'[data-action=cancel]');await browser.waitFor("document.querySelector('.detail-cancel-dialog textarea')?.value==='合成关闭说明'");
+   for(const code of [value.reason,value.secondary]){
+    assert.equal(await browser.evaluate("document.querySelector('.detail-cancel-dialog input[value="+code+"]')?.checked"),true);
+   }
+   assert.equal(posts,0);
    await clickWorkbenchControl(browser,'[data-action=discard-cancel-draft]');await browser.waitFor("document.querySelector('.detail-cancel-dialog textarea')?.value==='' ");await clickWorkbenchControl(browser,'[aria-label="关闭取消窗口"]');
-   await browser.evaluate(`(async()=>{const store=await import(${JSON.stringify(module)}),copy=await store.openDraft(${JSON.stringify(scope)});await store.saveDraft(copy.handle,JSON.stringify({schema:1,note:'旧版待核对说明（合成）',pending:{client_command_id:${JSON.stringify(oldId)},expected_version:1,reason_code:'CANCELLED_BY_REQUESTER',note:'旧版待核对说明（合成）',external_visible:false}}),{commandId:${JSON.stringify(oldId)}});})()`);
+   await browser.evaluate(`(async()=>{const store=await import(${JSON.stringify(module)}),copy=await store.openDraft(${JSON.stringify(scope)});await store.saveDraft(copy.handle,JSON.stringify({schema:1,value:${JSON.stringify(value)},pending:${JSON.stringify(command)}}),{commandId:${JSON.stringify(oldId)}});})()`);
    previous=await browser.evaluate('performance.timeOrigin');await browser.command('Page.reload');await browser.waitFor(`performance.timeOrigin!==${previous}&&document.querySelector('[data-action=cancel]')?.disabled===false`);
    await clickWorkbenchControl(browser,'[data-action=cancel]');await browser.waitFor("Boolean(document.querySelector('[data-action=check-cancel-command]'))");assert.equal(await browser.evaluate('document.body.innerText.includes('+JSON.stringify(oldId)+')'),false);
    await clickWorkbenchControl(browser,'[data-action=check-cancel-command]');await browser.waitFor("document.querySelector('.ticket-waiting-state')?.textContent.includes('提交结果仍待核对')||document.querySelector('.ticket-waiting-state')?.textContent.includes('核对暂未完成')");assert.equal(gets,1);assert.equal(posts,0);

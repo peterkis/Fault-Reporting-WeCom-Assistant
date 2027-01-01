@@ -529,6 +529,15 @@
       "requires_pyyaml": false
     },
     {
+      "path": "tests/formal-backup-restore.integration.test.mts",
+      "mode": "STAGED_RUNTIME",
+      "node_flags": [],
+      "requires_database": true,
+      "requires_browser": false,
+      "requires_powershell": false,
+      "requires_pyyaml": false
+    },
+    {
       "path": "tests/formal-database.integration.test.mts",
       "mode": "STAGED_RUNTIME",
       "node_flags": [],
@@ -8104,6 +8113,40 @@
     }
   },
   "selections": {
+    "risk-chat": [
+      "tests/conversation-rule-admission.integration.test.mts",
+      "tests/mvp-group-replies.integration.test.mts",
+      "tests/wbint-t33-conversation-delivery-aba.integration.test.mts",
+      "tests/wbint-t33-conversation-delivery-command.integration.test.mts"
+    ],
+    "risk-notification": [
+      "tests/mvp-notification-policy.integration.test.mts",
+      "tests/t24-round-notifications.integration.test.mts",
+      "tests/t24-round-notification-identity.integration.test.mts",
+      "tests/t24-unassign-reaccept-first-identity.integration.test.mts",
+      "tests/t24-synthetic-sender-unknown.integration.test.mts",
+      "tests/t24-partial-intent-recovery-public-port.integration.test.mts",
+      "tests/t24-consumer-restart-public-port.integration.test.mts"
+    ],
+    "risk-draft": [
+      "tests/wbint-t17-manual-form.browser.test.mts",
+      "tests/t18-selection-recovery.browser.test.mts",
+      "tests/wbint-t17-manual-unknown.browser.test.mts",
+      "tests/wbint-t17-manual-authority.browser.test.mts"
+    ],
+    "risk-close": [
+      "tests/t10-waiting-contract.test.mts",
+      "tests/t10-cancel.browser.test.mts",
+      "tests/wbint-t14-review.integration.test.mts",
+      "tests/wbint-t14-review.browser.test.mts"
+    ],
+    "risk-restore": [
+      "tests/formal-backup-restore.integration.test.mts",
+      "tests/formal-database.integration.test.mts",
+      "tests/p1-011-encrypted-backup.test.mjs",
+      "tests/p1-011-backup-restore-script.test.mjs",
+      "tests/yxx-h5-media.integration.test.mts"
+    ],
     "pr-media-access": [
       "tests/workbench-media-employee-read.browser.test.mts",
       "tests/workbench-media-employee-read.integration.test.mts",

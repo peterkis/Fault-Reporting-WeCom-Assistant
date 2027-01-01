@@ -1,3 +1,4 @@
+import {readPhysicalCatalog} from '../../app/server/src/platform/database-catalog.mjs';
 import assert from 'node:assert/strict';
 import {inspectOrApply,requireFormalDatabase} from '../../app/server/src/platform/formal-database.mjs';
 import type {PostgresPool} from '../../app/server/src/platform/postgres-pool.mjs';
@@ -22,4 +23,13 @@ export async function installFormalFixture(pool:PostgresPool,url:string){
  const name=target.pathname.slice(1);assert.match(name,/^p2_015_[a-z0-9_]+$/u);
  await inspectOrApply(pool,name,'init');
  await requireFormalDatabase(pool,name);
+}
+
+// Rehearsal only: derive the proposed catalog signature and always roll back DDL.
+export async function proposedDigest(pool:PostgresPool,sql:string){
+ const tx=await pool.connect();
+ try{
+  await tx.query('BEGIN');await tx.query('SET LOCAL search_path=pg_catalog; SET LOCAL quote_all_identifiers=off');
+  await tx.query(sql);return (await readPhysicalCatalog(tx)).digest;
+ }finally{try{await tx.query('ROLLBACK');}finally{tx.release();}}
 }

@@ -402,7 +402,7 @@ test('MVP bottom lines stay required and cannot be classified away or dropped fr
   for(const word of ['UNKNOWN','Original-UUID','after a wait','loss-of-permission','SSE'])assert.match(risks,new RegExp(word,'u'));
   const fallback=paths(plan('future-service/main.mts'));for(const r of p.required)for(const file of r.paths)assert.ok(fallback.includes(file),file);
   const required=p.required[0]?.paths[0];assert.ok(required);
-  const classified=policy();classified.history.push({path:required,class:'historical',risk:'r',applicable:false,disposition:'d',replacement:[],triggers:[]});
+  const classified=policy();classified.history.push({path:required,class:'historical',risk:'r',applicable:false,disposition:'d',replacement:[],triggers:[],batchTriggers:[]});
   assert.throws(()=>planChanges(classified,routes,[]),/HISTORY_IN_DEFAULT|REQUIRED_IN_HISTORY/u);
   const removed=structuredClone(routes);for(const [name,list] of Object.entries(removed.selections)){assert.ok(Array.isArray(list));removed.selections[name]=list.filter((s:unknown)=>s!==required);}
   assert.throws(()=>planChanges(policy(),removed,[]),/REQUIRED_NOT_DEFAULT/u);
@@ -513,6 +513,18 @@ test('resource preparation and builds stay on mutually exclusive actual workflow
   const jobs=record(yaml('.github/workflows/types-migration.yml').jobs),action=yaml('.github/actions/pr-check/action.yml');
   assert.equal(record(jobs['pr-docs']).services,undefined);assert.equal(record(jobs['pr-no-database']).services,undefined);
   assert.match(String(record(jobs['pr-no-database']).if),/lane == 'no-database'/u);assert.match(String(record(jobs['pr-database']).if),/lane == 'database'/u);
+  // A runner may have an older host pg_dump. Keep backup and recovery tests on
+  // the same PostgreSQL major as the job's isolated service, including full runs.
+  for(const [name,job] of Object.entries(jobs)){
+    const data=record(job),steps=data.steps;assert.ok(Array.isArray(steps));
+    const installed=steps.map(record).filter(step=>step.uses==='./.github/actions/pg18-tools');
+    const expected=['pr-database','current-regression','strict-readiness'].includes(name);
+    assert.equal(installed.length,expected?1:0,name);
+    if(expected){
+      assert.equal(record(record(data.services).postgres).image,'postgres:18');
+      assert.equal(record(installed[0]?.with).container,'$'+'{{ job.services.postgres.id }}');
+    }
+  }
   const database=record(jobs['pr-database']),strategy=record(database.strategy);
   assert.equal(record(record(jobs['pr-plan']).outputs).database_shards,'${{ steps.plan.outputs.database_shards }}');
   assert.equal(record(strategy.matrix).include,'${{ fromJSON(needs.pr-plan.outputs.database_shards) }}');
@@ -558,33 +570,100 @@ test('resource preparation and builds stay on mutually exclusive actual workflow
   assert.match(String(cleanup.run),/if \(\$LASTEXITCODE -ne 3\) \{ throw 'NATIVE_DATABASE_STILL_RUNNING' \}/u);assert.match(String(cleanup.run).trim(),/exit 0$/u,'a verified stopped pg_ctl status must not become the PowerShell step exit code');
 });
 
-test('media authorization checks accumulate alongside the primary host and execute once on the required platform',()=>{
- const critical=[
-  "tests/workbench-media-employee-read.integration.test.mts",
-  "tests/workbench-media-employee-read.browser.test.mts",
-  "tests/wbint-t16-attachments.integration.test.mts",
-  "tests/workbench-detail-media.browser.test.mts",
-  "tests/workbench-media-compression.integration.test.mts",
-  "tests/yxx-h5-media-races.integration.test.mts"
+// Independent acceptance matrix. Neither the expectations nor their resource
+// requirements come from the routing JSON or its trigger expressions.
+type Need=readonly [string,...('database'|'browser'|'ffmpeg')[]];
+const db=(...ids:string[]):Need[]=>ids.map(id=>['tests/'+id+'.integration.test.mts','database']);
+const browserDb=(...ids:string[]):Need[]=>ids.map(id=>['tests/'+id+'.browser.test.mts','database','browser']);
+const media:Need[]=[
+ ...db('workbench-media-employee-read','workbench-media-compression','wbint-t16-attachments','wbint-t16-attachment-resources','yxx-h5-media','yxx-h5-media-races'),
+ ...browserDb('workbench-detail-media','wbint-t16-attachments'),
+ ['tests/workbench-media-employee-read.browser.test.mts','database','browser','ffmpeg'],
+ ['tests/workbench-media-compression.test.mts','ffmpeg'],['tests/yxx-h5-media.test.mts','ffmpeg'],
+ ['tests/yxx-h5-media-controller.test.mts'],['tests/wbint-t16-attachments.test.mts'],
 ];
- const inputs=['app/server/src/p2-g1-runtime.mts','app/server/scripts/human-workbench-role.mts',
-   'app/server/src/p2-016-workbench-wecom-auth.mts','app/server/src/workbench-command-session.mts',
-   'app/server/src/workbench-media-http.mts','app/server/src/workbench-attachments.mts',
-   'app/server/src/workbench-staff-access.mts','app/pc-admin/src/features/attachments/client.ts',
-   'app/server/src/yxx-h5-media-store.mts','tests/helpers/isolated-workbench-runtime.mts'];
- for(const input of inputs){
-   const pr=plan(input),batch=localPlan(policy(),routes,pr,'L2');
-   for(const target of [pr,batch]){
-    const files=target.selection.entries.map(entry=>entry.path);
-    for(const path of critical)assert.equal(files.filter(p=>p===path).length,1,input+' '+path);
-    assert.ok(target.requirements.browser&&target.requirements.database&&target.requirements.ffmpeg);
-   }
+const chat=db('conversation-inbox','conversation-rule-admission','mvp-group-replies',
+ 'wbint-t33-conversation-delivery-command','wbint-t33-conversation-delivery-aba');
+const notice=db('mvp-notification-policy','t24-round-notifications','t24-round-notification-identity',
+ 't24-unassign-reaccept-first-identity','t24-synthetic-sender-unknown','t24-partial-intent-recovery-public-port','t24-consumer-restart-public-port');
+const drafts=browserDb('wbint-t17-manual-form','t18-selection-recovery','wbint-t17-manual-unknown',
+ 'wbint-t17-manual-authority','wbint-t22-draft-races','wbint-t22-draft-coexist','t36-bound-draft-target');
+const reasons:Need[]=[['tests/t10-waiting-contract.test.mts'],...browserDb('t10-cancel','wbint-t14-review'),...db('wbint-t14-review')];
+const recovery:Need[]=[...db('formal-backup-restore','formal-database','yxx-h5-media'),
+ ['tests/p1-011-encrypted-backup.test.mjs'],['tests/p1-011-backup-restore-script.test.mjs','database']];
+const server=(...names:string[])=>names.map(name=>'app/server/src/'+name+'.mts');
+const features=(...names:string[])=>names.map(name=>'app/pc-admin/src/features/'+name);
+const coverage:readonly [string[],Need[]][]=[
+ [server('workbench-web-report','web01-workbench-query','web01-workbench-http','p2-006-workbench-http',
+   'workbench-media-http','workbench-attachments','workbench-attachment-store','workbench-command-session',
+   'workbench-auth-contract','workbench-staff-access','p1-009-pilot-access-workbench','p2-006-workbench-authorization',
+   'p2-016-runtime','p2-016-workbench-http','p2-016-ticket-query','p2-016-workbench-wecom-auth',
+   'p2-g1-runtime','p2-g1-browser-sessions','human-workbench-configuration','human-workbench-cluster'),media],
+ [['app/server/scripts/human-workbench-role.mts','app/server/scripts/workbench-role-services.mts',
+   'tests/helpers/detail-restructure-fixture.mts','tests/helpers/isolated-workbench-runtime.mts',
+   'app/pc-admin/src/features/attachments/client.ts','app/pc-admin/src/app/authorization.ts'],media],
+ [server('conversation-rule-admission','conversation-topic-scope','p2-006-workbench-command-facade','mvp-group-replies'),chat],
+ [server('mvp-notification-policy','workbench-ticket-round-notifications','service-closure-notifications',
+   'workbench-ticket-unassign','p1-007-notification-outbox','p2-016-ticket-notification-projector'),notice],
+ [server('p2-004-communication-delivery-worker'),[...chat,...notice]],
+ [features('manual-report/ManualDraftSlots.tsx','drafts/encrypted-drafts.ts','drafts/use-note-draft.ts',
+   'manual-report/use-manual-report-draft.ts'),drafts],
+ [features('ticket-waiting/ClosureActions.tsx','manual-review/use-review-draft.ts'),[...reasons,...drafts]],
+ [server('service-closure-records','workbench-intake-closure','p2-016-ticket-command-facade','p2-016-manual-review-facade','p2-015-manual-review'),reasons],
+ [['app/pc-admin/src/design/components/TicketCard/closure-presentation.ts','app/pc-admin/src/features/manual-review/ReviewWorkspace.tsx'],reasons],
+ [server('yxx-h5-media','yxx-h5-media-store'),[...media,...recovery]],
+ [server('p1-011-encrypted-backup','platform/database-catalog','platform/formal-database','retention-cleanup-skeleton'),recovery],
+ [['app/server/scripts/backup-snapshot.mts','app/server/scripts/formal-db.mts','database/formal/manifest.json'],recovery]
+];
+
+function mustCover(input:string,entries:ReturnType<typeof plan>['selection']['entries'],needs:Need[]){
+ const byPath=new Map(entries.map(e=>[e.path,e]));
+ assert.equal(entries.length,byPath.size,'duplicate entry for '+input);
+ for(const [file,...deps] of needs){
+   const e=byPath.get(file);assert.ok(e,input+' missing '+file);
+   for(const dep of ['database','ffmpeg','browser'] as const)
+    assert.equal(!!e[('requires_'+dep) as 'requires_database'|'requires_ffmpeg'|'requires_browser'],deps.includes(dep),input+' '+file+' '+dep);
  }
- const combined=plan(...inputs);
- const groups=databaseShards(combined);
- const selected=groups.flatMap(id=>prExecution(combined,id+'-of-'+groups.length).entries.map(e=>e.path));
- for(const file of critical)assert.equal(selected.filter(p=>p===file).length,1);
- assert.ok(paths(combined).includes('tests/workbench-desktop-session-logout.browser.test.mts'));
- assert.ok(paths(combined).includes('tests/human-workbench-process.browser.test.mts'));
+}
+
+test('each critical file independently selects all mandatory PR and executable L2 checks',()=>{
+ const current=policy(),primary={...current,rules:current.rules.filter(r=>!r.additive)};
+ for(const [files,needs] of coverage)for(const input of files){
+  assert.doesNotThrow(()=>readFileSync(path.join(root,input)),input);
+  const change=[{status:'M',paths:[input]}];
+  const pr=planChanges(current,routes,change),baseline=planChanges(primary,routes,change);
+  const l2=localPlan(current,routes,pr,'L2');
+  assert.equal(l2.blocked,null,input);
+  assert.deepEqual(l2.unmapped,[],input);
+  for(const original of baseline.profiles)assert.ok(pr.profiles.includes(original),input+' '+original);
+  for(const original of paths(baseline))assert.ok(paths(pr).includes(original),input+' '+original);
+  for(const target of [pr,l2]){
+   mustCover(input,target.selection.entries,needs);
+   for(const dep of ['database','browser','ffmpeg'] as const)
+    if(needs.some(([, ...required])=>required.includes(dep)))assert.equal(target.requirements[dep],true,input+' '+dep);
+  }
+ }
+});
+test('combined changes preserve platform lanes and cannot hide an unknown neighbour',()=>{
+ const inputs=['app/server/src/workbench-web-report.mts','app/server/src/p2-g1-runtime.mts',
+  'app/server/scripts/formal-db.mts','app/pc-admin/src/features/drafts/encrypted-drafts.ts'];
+ const combined=plan(...inputs),needed=[...media,...recovery,...drafts];
+ const groups=databaseShards(combined),matrix=databaseMatrix(combined);
+ const selected=groups.flatMap(id=>{
+  const entries=prExecution(combined,id+'-of-'+groups.length).entries;
+  const row=matrix.find(r=>r.shard===id);assert.ok(row);
+  assert.equal(row.ffmpeg,entries.some(e=>e.requires_ffmpeg));
+  assert.equal(row.browser,entries.some(e=>e.requires_browser));return entries;
+ });
+ mustCover('shards',selected,needed);
+ const p=policy(),l2=localPlan(p,routes,combined,'L2');
+ assert.equal(l2.blocked,null);mustCover('combined',l2.selection.entries,needed);
+ assert.equal(localPlan(p,routes,plan(...inputs,'app/server/src/never-seen.mts'),'L2').blocked,'SPECIFY_DIRECT_TESTS');
+ assert.equal(localPlan(p,routes,plan(...inputs,'app/pc-admin/desktop/main.mts'),'L2').blocked,'NATIVE_L3_REQUIRED');
  assert.ok(!plan('README.md').profiles.includes('media-access'));
+ assert.ok(paths(combined).includes('tests/human-workbench-process.browser.test.mts'));
+ const old=selected.find(e=>e.path==='tests/workbench-media-employee-read.browser.test.mts');assert.ok(old);
+ assert.throws(()=>mustCover('drop',selected.filter(e=>e!==old),media),/missing/);
+ assert.throws(()=>mustCover('duplicate',[...selected,old],media),/duplicate/);
+ assert.throws(()=>mustCover('tool',selected.map(e=>e===old?{...e,requires_ffmpeg:false}:e),media),/ffmpeg/);
 });

@@ -3,9 +3,8 @@ import assert from 'node:assert/strict';
 import {createHash,randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import {createP2015SchemaTemplate,withP2015IsolatedDatabase} from './helpers/p2-015-postgres-harness.mjs';
-import {withFormalDatabase,type FormalFixture} from './helpers/formal-database.mjs';
+import {withFormalDatabase,proposedDigest,type FormalFixture} from './helpers/formal-database.mjs';
 import {withT09Fixture,version,object,type T09Http} from './helpers/t09-fixture.mjs';
-import {readPhysicalCatalog} from '../app/server/src/platform/database-catalog.mjs';
 import {databaseRelease,inspectOrApply,requireFormalDatabase,formalSchema,currentFormalStructure} from '../app/server/src/platform/formal-database.mjs';
 import {assertLoopbackDatabaseUrl} from '../app/server/src/platform/loopback-database.mjs';
 import {createPostgresPool,type PostgresPool} from '../app/server/src/platform/postgres-pool.mjs';
@@ -73,13 +72,6 @@ test('each physical change independently fails verification, including a same-na
  }});
 });
 
-async function proposedDigest(pool:PostgresPool,sql:string){
- const tx=await pool.connect();
- try{
-  await tx.query('BEGIN');await tx.query('SET LOCAL search_path=pg_catalog; SET LOCAL quote_all_identifiers=off');
-  await tx.query(sql);return (await readPhysicalCatalog(tx)).digest;
- }finally{try{await tx.query('ROLLBACK');}finally{tx.release();}}
-}
 test('synthetic next version rolls back faulty and interrupted DDL, then two maintainers upgrade once without losing data',async()=>{
  await withFormalDatabase({purpose:'upgrade',run:async({pool,databaseName:name})=>{
   const release=databaseRelease(),sql='CREATE TABLE platform.upgrade_probe(id integer PRIMARY KEY)';
