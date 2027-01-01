@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {request as requestHttp} from 'node:http';
 import {withWeb01Fixture} from './web01-workbench-fixture.mjs';
-import {createP2016Runtime} from '../../app/server/src/p2-016-runtime.mjs';
+import {createP2016Runtime} from './isolated-workbench-runtime.mjs';
 import type {P2016EnabledRuntime,P2016RuntimeOptions} from '../../app/server/src/p2-016-runtime.mjs';
 import type {PostgresPool} from '../../app/server/src/platform/postgres-pool.mjs';
 

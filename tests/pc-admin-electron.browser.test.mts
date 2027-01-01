@@ -10,7 +10,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {withT43Fixture,object,text,version} from './helpers/t43-full-service-fixture.mjs';
 import {start,complete,get,post} from './helpers/t43-service-actions.mjs';
 import {createYxxBrowserFixture} from './helpers/p2-g2-yixiaoxiu-browser.mjs';
-import {createP2016Runtime} from '../app/server/src/p2-016-runtime.mjs';
+import {createP2016Runtime} from './helpers/isolated-workbench-runtime.mjs';
 import type {P2016EnabledRuntime} from '../app/server/src/p2-016-runtime.mjs';
 import {createWeComWorkbenchAuthentication} from '../app/server/src/p2-016-workbench-wecom-auth.mjs';
 import {createPilotAccessService} from '../app/server/src/p1-009-pilot-access-workbench.mjs';

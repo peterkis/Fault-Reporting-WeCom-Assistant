@@ -3,7 +3,7 @@ import { withWeb01Fixture, seedCard27Board } from '../helpers/web01-workbench-fi
 import type { T11Fixture } from '../helpers/t11-completion-fixture.mjs';
 import type { PostgresPool } from '../../app/server/src/platform/postgres-pool.mjs';
 import { loadServiceCatalog } from '../../app/server/src/p2-007-service-catalog.mjs';
-import { createP2016Runtime } from '../../app/server/src/p2-016-runtime.mjs';
+import { createP2016Runtime } from '../helpers/isolated-workbench-runtime.mjs';
 import { migrateWorkbenchFollowUpSchedules } from '../../app/server/scripts/workbench-follow-up-schedules-migrate.mjs';
 import { migrateWorkbenchFollowUpDueSignals } from '../../app/server/scripts/workbench-follow-up-due-migrate.mjs';
 import { addInboxSession, attachInboxJourney } from '../helpers/conversation-inbox-fixture.mjs';

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {createServer} from 'node:net';
 import type {PostgresPool} from '../../app/server/src/platform/postgres-pool.mjs';
-import {createP2012Runtime} from '../../app/server/src/p2-012-workbench-assembly.mjs';
+import {createP2012Runtime} from './isolated-workbench-runtime.mjs';
 import {migrateIncidentInternalNotes} from '../../app/server/scripts/incident-internal-notes-migrate.mjs';
 import {migrateIncidentPublicProgress} from '../../app/server/scripts/incident-public-progress-migrate.mjs';
 import {migrateP2012} from '../../app/server/scripts/p2-012-migrate.mjs';

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import type { IncomingMessage } from 'node:http';
-import { createP2016Runtime } from '../app/server/src/p2-016-runtime.mjs';
+import { createP2016Runtime } from './helpers/isolated-workbench-runtime.mjs';
 import { createP2G1TestAuthentication } from '../app/server/src/p2-g1-test-authentication.mjs';
 import type { PostgresPool } from '../app/server/src/platform/postgres-pool.mjs';
 import { assertNoP2015Residual } from './helpers/p2-015-postgres-harness.mjs';

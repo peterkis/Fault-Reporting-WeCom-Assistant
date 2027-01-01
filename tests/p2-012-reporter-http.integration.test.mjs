@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:net';
 import { test } from 'node:test';
 import { appendTicketEvent } from '../app/server/src/p1-006-ticket-state-actions.mjs';
-import { createP2012Runtime } from '../app/server/src/p2-012-workbench-assembly.mjs';
+import { createP2012Runtime } from './helpers/isolated-workbench-runtime.mjs';
 import { transaction } from '../app/server/src/p2-012-domain-contracts.mjs';
 import { migrateP2012 } from '../app/server/scripts/p2-012-migrate.mjs';
 import { assertP2016Schema } from './helpers/p2-016-schema-assert.mjs';

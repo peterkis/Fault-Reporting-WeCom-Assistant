@@ -7,7 +7,7 @@ import {randomUUID} from 'node:crypto';
 import {createServer} from 'node:net';
 import type {PostgresPool} from '../../app/server/src/platform/postgres-pool.mjs';
 import type {IncidentDeliveryControlPermissionPort} from '../../contracts/workbench_incident_delivery_control_contracts.js';
-import {createP2012Runtime} from '../../app/server/src/p2-012-workbench-assembly.mjs';
+import {createP2012Runtime} from './isolated-workbench-runtime.mjs';
 import {createCommunicationDeliveryWorker} from '../../app/server/src/p2-004-communication-delivery-worker.mjs';
 import {createCommunicationSenderPort} from '../../app/server/src/p2-004-communication-sender-port.mjs';
 import {migrateP2012} from '../../app/server/scripts/p2-012-migrate.mjs';

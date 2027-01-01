@@ -6,7 +6,7 @@ import {randomUUID} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import type {IncomingMessage} from 'node:http';
 import {createServer} from 'node:net';
-import {createP2016Runtime,type P2016EnabledRuntime} from '../app/server/src/p2-016-runtime.mjs';
+import {createP2016Runtime,type P2016EnabledRuntime} from './helpers/isolated-workbench-runtime.mjs';
 import {listenConversationWorkbenchServer} from '../app/server/src/p2-006-workbench-http.mjs';
 import {FOLLOW_UP_MIGRATION_ID,followUpSchemaReady} from '../app/server/scripts/workbench-follow-up-schedules-migrate.mjs';
 import {FOLLOW_UP_DUE_MIGRATION_ID,followUpDueSchemaReady} from '../app/server/scripts/workbench-follow-up-due-migrate.mjs';

@@ -9,7 +9,7 @@ import type {IncomingHttpHeaders} from 'node:http';
 import {withP2016IsolatedDatabase,assertNoP2016Residual} from './p2-016-postgres-harness.mjs';
 import type {PostgresPool} from '../../app/server/src/platform/postgres-pool.mjs';
 import {createPilotAccessService} from '../../app/server/src/p1-009-pilot-access-workbench.mjs';
-import {createYxxProfile} from '../../app/server/src/p2-g2-yixiaoxiu-profile.mjs';
+import {createYxxProfile} from './isolated-workbench-runtime.mjs';
 import type {P2016EnabledRuntime} from '../../app/server/src/p2-016-runtime.mjs';
 import {createP2016OrchestrationWorker} from '../../app/server/src/p2-016-orchestration-adapters.mjs';
 import {listenConversationWorkbenchServer,workbenchReadPosts} from '../../app/server/src/p2-006-workbench-http.mjs';

@@ -9592,7 +9592,9 @@
       "tests/pc-admin-legacy-retirement.browser.test.mts",
       "tests/visual-regression.test.mts",
       "tests/pc-admin-card35c-states.browser.test.mts",
-      "tests/card42a-sql-contract.test.mts"
+      "tests/card42a-sql-contract.test.mts",
+      "tests/workbench-desktop-session-auth.browser.test.mts",
+      "tests/workbench-desktop-session-logout.browser.test.mts"
     ],
     "pr-core": [
       "tests/formal-database.integration.test.mts",
@@ -9617,7 +9619,10 @@
       "tests/wbint-t19-manual-self-handling-authority.integration.test.mts",
       "tests/wbint-t17-manual-receipts.integration.test.mts",
       "tests/wbint-t22-realtime-tracer.browser.test.mts",
-      "tests/t11-completion.integration.test.mts"
+      "tests/t11-completion.integration.test.mts",
+      "tests/human-workbench-configuration.test.mts",
+      "tests/human-workbench-process.browser.test.mts",
+      "tests/human-workbench-directory.browser.test.mts"
     ],
     "pr-notification": [
       "tests/card37a-notification-undo-window.test.mts",
@@ -9637,7 +9642,9 @@
     "pr-desktop": [
       "tests/pc-admin-electron.browser.test.mts",
       "tests/workbench-desktop-session.browser.test.mts",
-      "tests/workbench-desktop-session.gpu.browser.test.mts"
+      "tests/workbench-desktop-session.gpu.browser.test.mts",
+      "tests/workbench-desktop-session-auth.browser.test.mts",
+      "tests/workbench-desktop-session-logout.browser.test.mts"
     ],
     "pr-read-safety": [
       "tests/pc-admin-card37c-people-profile.integration.test.mts",
@@ -9651,7 +9658,9 @@
       "tests/p2-016-workbench-wecom-auth.test.mjs",
       "tests/mvp-application-members.integration.test.mts",
       "tests/p2-016-workbench-auth.integration.test.mjs",
-      "tests/yxx-h5-application-auth.test.mts"
+      "tests/yxx-h5-application-auth.test.mts",
+      "tests/workbench-desktop-session-auth.browser.test.mts",
+      "tests/workbench-desktop-session-logout.browser.test.mts"
     ],
     "pr-h5-api": [
       "tests/yxx-ss-007-native-http-errors.test.mjs",

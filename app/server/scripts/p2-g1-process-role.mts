@@ -1,3 +1,4 @@
+import {assertLoopbackDatabaseUrl} from '../src/platform/loopback-database.mjs';
 import type { PostgresPool } from '../src/platform/postgres-pool.mjs';
 import type { G1RuntimeOptions, G1AuthenticationPort } from '../src/p2-g1-runtime.mjs';
 import type { CommunicationSenderRequest } from '../../../contracts/communication_contracts.js';
@@ -13,6 +14,7 @@ export type G1RoleCommand =
   | { type: 'stop' };
 interface AppOptions {
   retainSearchPlans?: boolean;
+  fixtureAuthentication?: typeof import('../src/p2-g1-test-authentication.mjs').createP2G1TestAuthentication;
   runtimeFactory?: (input: G1RuntimeOptions & { pool: PostgresPool; publicOrigin: string; allowedTargetHashes: readonly string[] }) => Pick<ReturnType<typeof createP2G1Runtime>, 'start' | 'stop' | 'disconnectRealtimePrincipal'>;
   authenticationFactory?: ((input: { pool: PostgresPool; publicOrigin: string }) => G1AuthenticationPort | Promise<G1AuthenticationPort>) | null;
   publicOrigin?: string | null | undefined;
@@ -106,7 +108,9 @@ export function createAppPool(connectionString: string, retainSearchPlans: boole
   return pool;
 }
 
-export async function runApp({runtimeFactory=createP2G1Runtime,authenticationFactory=null,publicOrigin=null,externalSendEnabled=true,retainSearchPlans=false}: AppOptions = {}) {
+export async function runApp({runtimeFactory=createP2G1Runtime,authenticationFactory=null,fixtureAuthentication,publicOrigin=null,externalSendEnabled=true,retainSearchPlans=false}: AppOptions = {}) {
+  if(Boolean(authenticationFactory)===Boolean(fixtureAuthentication))throw Error('P2_G1_AUTHENTICATION_REQUIRED');
+  if(fixtureAuthentication)assertLoopbackDatabaseUrl(required('PILOT_DATABASE_URL'));
   const pool = createAppPool(required('PILOT_DATABASE_URL'), retainSearchPlans);
   const metrics = createP2G1ProcessMetrics({ role: 'APP' });
   const peer = { gatewayAuthenticated: !truth('P2_G1_REQUIRE_GATEWAY'), workerReady: false };
@@ -114,11 +118,15 @@ export async function runApp({runtimeFactory=createP2G1Runtime,authenticationFac
   let authentication: G1AuthenticationPort | null = null;
   let runtime: Pick<ReturnType<typeof createP2G1Runtime>, 'start' | 'stop' | 'disconnectRealtimePrincipal'>;
   try {
-    authentication=authenticationFactory?await authenticationFactory({pool,publicOrigin:resolvedOrigin}):null;
+    const principalIds=fixtureAuthentication?configuredPrincipals():null;
+    authentication=authenticationFactory?await authenticationFactory({pool,publicOrigin:resolvedOrigin}):
+      fixtureAuthentication?.({pool,principalIds,publicOrigin:resolvedOrigin,ttlMs:process.env.P2_G1_TEST_AUTH_TTL_MS===undefined
+        ?15*60_000:Number(required('P2_G1_TEST_AUTH_TTL_MS',/^[0-9]{5,7}$/u))})??null;
+    if(typeof authentication?.authenticate!=='function')throw Error('P2_G1_AUTHENTICATION_REQUIRED');
     runtime = runtimeFactory({
       pool,
       operationalIntake: createP2G1PilotOperationalIntake({ pool, identityHashKey: required('PILOT_LOG_IDENTITY_HASH_KEY', /^.{16,}$/u) }),
-      principalIds: authentication ? null : configuredPrincipals(),
+      principalIds,
       publicOrigin: resolvedOrigin,
       listenPort: Number(process.env.P2_G1_LISTEN_PORT),
       allowedTargetHashes: [],
@@ -127,8 +135,6 @@ export async function runApp({runtimeFactory=createP2G1Runtime,authenticationFac
       gatewayStatusProvider: { getStatus: () => ({ enabled: truth('P2_G1_REQUIRE_GATEWAY'), authenticated: peer.gatewayAuthenticated }) },
       communicationStatusProvider: { isReady: () => peer.workerReady },
       requireGateway: truth('P2_G1_REQUIRE_GATEWAY'),
-      testAuthTtlMs: process.env.P2_G1_TEST_AUTH_TTL_MS === undefined ? 15 * 60_000
-        : Number(required('P2_G1_TEST_AUTH_TTL_MS', /^[0-9]{5,7}$/u)),
       authentication,
       externalSendEnabled,
       closePoolOnStop: true,
@@ -335,7 +341,7 @@ export async function runWorker({deliveryAttemptAdmissionFactory=null,extensionF
 
 export async function main(argv = process.argv.slice(2)) {
   const selected = role(argv);
-  if (selected === 'APP') return runApp();
+  if (selected === 'APP') throw new Error('P2_G1_AUTHENTICATION_REQUIRED');
   if (selected === 'WORKER') return runWorker();
   return runGateway();
 }

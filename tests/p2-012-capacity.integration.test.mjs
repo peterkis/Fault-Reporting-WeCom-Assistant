@@ -6,7 +6,7 @@ import { generateIncidentCandidate } from '../app/server/src/p2-007-incident-can
 import { createP2012IncidentCommandService } from '../app/server/src/p2-012-incident-command-service.mjs';
 import { createP2012IncidentQuery } from '../app/server/src/p2-012-incident-query.mjs';
 import { createP2012NotificationPolicy } from '../app/server/src/p2-012-notification-policy.mjs';
-import { createP2012Runtime } from '../app/server/src/p2-012-workbench-assembly.mjs';
+import { createP2012Runtime } from './helpers/isolated-workbench-runtime.mjs';
 import { createCommunicationDeliveryWorker } from '../app/server/src/p2-004-communication-delivery-worker.mjs';
 import { formatEpochMsToShanghaiLocal } from '../app/server/src/platform/time-contract.mjs';
 import { migrateP2012 } from '../app/server/scripts/p2-012-migrate.mjs';

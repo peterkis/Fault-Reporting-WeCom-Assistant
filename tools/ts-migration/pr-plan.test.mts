@@ -15,6 +15,17 @@ const parse=(input:unknown)=>parsePolicy(input,routes);
 const policy=()=>parse(raw());
 const plan=(...paths:string[])=>planChanges(policy(),routes,paths.map(p=>({status:'M',paths:[p]})));
 const paths=(p:ReturnType<typeof plan>)=>p.selection.entries.map(e=>e.path);
+test('authentication changes cover desktop expiry and logout and the authenticated three-role host',()=>{
+  for(const input of ['app/pc-admin/desktop/main.mts','app/server/src/p2-016-workbench-wecom-auth.mts','app/pc-admin/src/login/main.ts']){
+    const selected=paths(plan(input));
+    for(const flow of ['auth','logout'])assert.ok(selected.includes('tests/workbench-desktop-session-'+flow+'.browser.test.mts'),input);
+  }
+  for(const input of ['app/server/scripts/human-workbench-role.mts','app/server/src/p2-g1-runtime.mts','app/server/src/human-workbench-configuration.mts']){
+    const selected=paths(plan(input));
+    for(const file of ['configuration','process.browser','directory.browser'])assert.ok(selected.includes('tests/human-workbench-'+file+'.test.mts'),input+' '+file);
+  }
+});
+
 test('local levels keep focused coverage and leave the PR union unchanged',()=>{
   const policyData=policy(),pr=plan('app/server/src/manual-reporter-suggestions.mts');
   const before=structuredClone(pr);

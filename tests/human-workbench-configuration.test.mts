@@ -1,3 +1,6 @@
+import {createHumanWorkbenchRuntime} from '../app/server/src/p2-016-runtime.mjs';
+import {createP2G1Runtime} from '../app/server/src/p2-g1-runtime.mjs';
+import {runApp} from '../app/server/scripts/p2-g1-process-role.mjs';
 import {checkWorkbenchPlan} from '../app/server/src/workbench-check.mjs';
 import {workbenchFeatures,humanMemberService} from '../app/server/src/workbench-profile.mjs';
 import {registeredMediaSource} from '../app/server/src/human-workbench-configuration.mjs';
@@ -464,3 +467,13 @@ test('offline preflight separates intent from readiness and only names known ret
  assert.doesNotMatch(child.stdout+child.stderr,/private|synthetic|postgresql|@127/u);
  assert.throws(()=>readHumanWorkbenchConfiguration(f.env,{isolatedBoundaries:true}),/CONFIG_INVALID/u);
 }));
+
+test('production roles refuse absent authentication even with a loopback principal and no database work',async()=>{
+ let reads=0;
+ const pool={query(){reads++;throw Error('unexpected database access');}};
+ const input={pool,operationalIntake:{accept:async()=>{}},principalId:'00000000-0000-4000-8000-000000000001',publicOrigin:'http://127.0.0.1',allowedTargetHashes:[]};
+ assert.throws(()=>Reflect.apply(createP2G1Runtime,undefined,[input]),/P2_G1_RUNTIME_CONFIGURATION_INVALID/u);
+ assert.throws(()=>Reflect.apply(createHumanWorkbenchRuntime,undefined,[{...input,authentication:{authenticate:()=>null}}]),/HUMAN_WORKBENCH_AUTHENTICATION_REQUIRED/u);
+ await assert.rejects(runApp(),/P2_G1_AUTHENTICATION_REQUIRED/u);
+ assert.equal(reads,0);
+});

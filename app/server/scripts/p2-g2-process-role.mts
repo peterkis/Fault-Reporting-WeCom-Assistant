@@ -1,3 +1,4 @@
+import {createP2G1TestAuthentication} from '../src/p2-g1-test-authentication.mjs';
 import {requireTicketTerminalAtSchema} from './ticket-terminal-at-migrate.mjs';
 export interface SyntheticG2ProviderResult {errcode:0;headers:{req_id:string}}
 import type { G2Manifest, G2Role, CandidateFingerprint } from '../src/p2-g2-validation-config.mjs';
@@ -60,7 +61,7 @@ export async function main(argv = process.argv.slice(2)) {
   const access = (pool:PostgresPool) => createP2016ReporterAccess({ pool, enabled: true, hmacSecret: c.reporterHmacSecret });
   const authorizer = (pool:PostgresPool) => createP2012PersonDestinationAuthorizer({ pool, botId: c.botId,
     personHashes: (manifest as G2Manifest).scope.person_hashes, groupHashes: (manifest as G2Manifest).scope.group_hashes, testLabel: G2_TEST_PREFIX, labelSource: 'raw' });
-  if (role === 'APP') return runApp({ runtimeFactory: options => createP2012Runtime({ ...options,
+  if (role === 'APP') return runApp({fixtureAuthentication:createP2G1TestAuthentication, runtimeFactory: options => createP2012Runtime({ ...options,
     reporterPolicy:c.reporterPolicy,identityMapping,yxxSelfService,...(memberConfig?{reporterMemberEntry:memberConfig,wecomWebOAuth:{enabled:true,
       corpId:memberConfig.corpId,agentId:memberConfig.agentId,resolveCode:createWeComOAuthCodeResolver({accessTokenProvider:tokenProvider as NonNullable<typeof tokenProvider>})}}:{}),
     flags: { TICKET_LIFECYCLE_WORKBENCH_ENABLED: true, REPORTER_TIMELINE_ENABLED: true, WECOM_TEMPLATE_CARD_ENABLED: true } as {TICKET_LIFECYCLE_WORKBENCH_ENABLED:true},

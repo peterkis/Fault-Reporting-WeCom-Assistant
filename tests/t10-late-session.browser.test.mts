@@ -7,7 +7,7 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {test} from 'node:test';
 import type {IncomingMessage,ServerResponse} from 'node:http';
-import {createP2016Runtime} from '../app/server/src/p2-016-runtime.mjs';
+import {createP2016Runtime} from './helpers/isolated-workbench-runtime.mjs';
 import {createWeComWorkbenchAuthentication} from '../app/server/src/p2-016-workbench-wecom-auth.mjs';
 import {withWeb01Fixture} from './helpers/web01-workbench-fixture.mjs';
 import type {T11Fixture} from './helpers/t11-completion-fixture.mjs';

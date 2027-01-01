@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { createPilotTicketCore } from '../app/server/src/p1-005-pilot-ticket-core.mjs';
 import { appendTicketEvent } from '../app/server/src/p1-006-ticket-state-actions.mjs';
 import { createPilotAccessService } from '../app/server/src/p1-009-pilot-access-workbench.mjs';
-import { createP2016Runtime } from '../app/server/src/p2-016-runtime.mjs';
+import { createP2016Runtime } from './helpers/isolated-workbench-runtime.mjs';
 import { transactionP2016 } from '../app/server/src/p2-016-domain-contracts.mjs';
 import { seedPersistedIntake } from './helpers/p2-015-postgres-harness.mjs';
 import { withP2016IsolatedDatabase,applyThrough030 } from './helpers/p2-016-postgres-harness.mjs';

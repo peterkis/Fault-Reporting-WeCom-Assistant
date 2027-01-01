@@ -26,7 +26,7 @@ import { fork } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
-import { P2_G1_TEST_AUTH_MAX_TTL_MS } from './p2-g1-test-authentication.mjs';
+import { P2_G1_TEST_AUTH_MAX_TTL_MS } from './workbench-auth-contract.mjs';
 
 const ROLES = Object.freeze(['APP', 'WORKER', 'GATEWAY']);
 const ROLE_METRIC_FIELDS = Object.freeze(['rss_bytes','heap_used_bytes','heap_total_bytes','external_bytes','cpu_percent','event_loop_delay_p95_ms',
@@ -72,7 +72,7 @@ export function createP2G1ProcessCluster(configuration: Partial<G1ClusterConfigu
     || Object.values(configuration.baseEnvironment).some(v => typeof v !== 'string'))) throw new TypeError('P2_G1_PROCESS_ENVIRONMENT_INVALID');
   const controlledTypes = configuration.controlledMessageTypes ?? [];
   if (!Array.isArray(controlledTypes) || controlledTypes.length > 8 || controlledTypes.some(t => !/^g2-[a-z-]{1,48}$/u.test(t))) throw new TypeError('P2_G1_PROCESS_CONTROL_INVALID');
-  const roleScript = fileURLToPath(configuration.roleScriptUrl ?? new URL('../scripts/p2-g1-process-role.mjs', import.meta.url));
+  const roleScript = fileURLToPath(configuration.roleScriptUrl ?? new URL('../scripts/p2-g1-isolated-role.mjs', import.meta.url));
   const children = new Map<string, ChildProcess>();
   const ready = new Map<string, RoleWaiter>();
   const pending = new Map<string, PendingRequest>();

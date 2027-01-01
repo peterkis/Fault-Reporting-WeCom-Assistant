@@ -4,7 +4,7 @@ import {randomUUID} from 'node:crypto';
 import type {IncomingMessage} from 'node:http';
 import {createServer} from 'node:net';
 import type {P2016EnabledRuntime} from '../app/server/src/p2-016-runtime.mjs';
-import {createP2016Runtime} from '../app/server/src/p2-016-runtime.mjs';
+import {createP2016Runtime} from './helpers/isolated-workbench-runtime.mjs';
 import {listenConversationWorkbenchServer} from '../app/server/src/p2-006-workbench-http.mjs';
 import {createRealtimeEventStore} from '../app/server/src/p2-003-realtime-event-log.mjs';
 import {createPilotWorkbenchAuthorizationAdapter} from '../app/server/src/p2-006-workbench-authorization.mjs';

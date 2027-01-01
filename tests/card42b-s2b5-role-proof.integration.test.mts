@@ -6,7 +6,7 @@ import {test} from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {migrationConnection} from '../app/server/scripts/migration-database.mjs';
 import {listenConversationWorkbenchServer} from '../app/server/src/p2-006-workbench-http.mjs';
-import {createP2016Runtime} from '../app/server/src/p2-016-runtime.mjs';
+import {createP2016Runtime} from './helpers/isolated-workbench-runtime.mjs';
 import {createPostgresPool,type PostgresPool,type PostgresPoolClient} from '../app/server/src/platform/postgres-pool.mjs';
 import {observeWorkbenchRequest} from './helpers/card42a-sql-observer.mjs';
 import {observeBlockedQuery} from './helpers/card42b-parent-prelock-timeout.mjs';

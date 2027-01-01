@@ -128,7 +128,7 @@ async function run(options:Config):Promise<void>{
     module<typeof import('../app/server/scripts/ticket-round-notifications-migrate.mjs')>('app/server/scripts/ticket-round-notifications-migrate.mjs'),
     module<typeof import('../app/server/scripts/ticket-reopen-rounds-migrate.mjs')>('app/server/scripts/ticket-reopen-rounds-migrate.mjs'),
     module<typeof import('../app/server/scripts/mvp-notifications-migrate.mjs')>('app/server/scripts/mvp-notifications-migrate.mjs'),
-    module<typeof import('../app/server/src/p2-016-runtime.mjs')>('app/server/src/p2-016-runtime.mjs'),
+    module<typeof import('./helpers/isolated-workbench-runtime.mjs')>('tests/helpers/isolated-workbench-runtime.mjs'),
     module<typeof import('../app/server/src/p1-009-pilot-access-workbench.mjs')>('app/server/src/p1-009-pilot-access-workbench.mjs'),
     module<typeof import('../app/server/src/p2-g2-yixiaoxiu-delegated-identity.mjs')>('app/server/src/p2-g2-yixiaoxiu-delegated-identity.mjs'),
     module<typeof import('../app/server/src/wecom-application-member.mjs')>('app/server/src/wecom-application-member.mjs'),

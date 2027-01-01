@@ -17,7 +17,7 @@ import {migrateP2016} from '../../app/server/scripts/p2-016-migrate.mjs';
 import {createPilotAccessService} from '../../app/server/src/p1-009-pilot-access-workbench.mjs';
 import {createPilotTicketCore} from '../../app/server/src/p1-005-pilot-ticket-core.mjs';
 import {appendTicketEvent} from '../../app/server/src/p1-006-ticket-state-actions.mjs';
-import {createP2016Runtime} from '../../app/server/src/p2-016-runtime.mjs';
+import {createP2016Runtime} from './isolated-workbench-runtime.mjs';
 import {listenConversationWorkbenchServer} from '../../app/server/src/p2-006-workbench-http.mjs';
 import {createRuleFirstOrchestrator} from '../../app/server/src/p2-015-rule-first-orchestrator.mjs';
 import {createSafeActionExecutor,createExistingTicketCommandPort} from '../../app/server/src/p2-015-safe-action-executor.mjs';

@@ -7,7 +7,7 @@ import {withT24Fixture} from './t24-round-notification-fixture.mjs';
 import type {T11Fixture} from './t11-completion-fixture.mjs';
 import {createYxxDelegatedIdentityMapping} from '../../app/server/src/p2-g2-yixiaoxiu-delegated-identity.mjs';
 import {entryConfig,entryKey} from './p2-g2-yixiaoxiu-fixture.mjs';
-import {createP2016Runtime} from '../../app/server/src/p2-016-runtime.mjs';
+import {createP2016Runtime} from './isolated-workbench-runtime.mjs';
 import type {P2016EnabledRuntime} from '../../app/server/src/p2-016-runtime.mjs';
 import {closeBrowserTestResources} from './p2-006-browser-harness.mjs';
 import {migrateWorkbenchAuth} from '../../app/server/scripts/p2-016-workbench-auth-migrate.mjs';

@@ -1,3 +1,4 @@
+import {createP2G1TestAuthentication} from '../src/p2-g1-test-authentication.mjs';
 import type { P2016ClosureFactory, ClosureNotificationInput } from '../src/p2-016-runtime.mjs';
 import type { PostgresPool } from '../src/platform/postgres-pool.mjs';
 import { createThirdPartyStaffDirectoryProcessOptions, requireStaffDirectorySchema } from '../src/p2-007-third-party-staff-directory.mjs';
@@ -33,13 +34,14 @@ export async function main(argv=process.argv.slice(2)){
     return runApp({
       publicOrigin:workbenchLoginEnabled?publicOrigin:null,
       externalSendEnabled:process.env.WORKBENCH_EXTERNAL_SEND_ENABLED==='true',
+      ...(workbenchLoginEnabled?{}:{fixtureAuthentication:createP2G1TestAuthentication}),
       authenticationFactory:workbenchLoginEnabled?async({pool,publicOrigin:resolvedOrigin})=>{
         const auth=createWeComWorkbenchAuthentication({pool,publicOrigin:resolvedOrigin,corpId:process.env.CORP_ID as string,
           agentId:process.env.APP_ID as string,appSecret:process.env.APP_SECRET as string,identityHashKey:process.env.PILOT_LOG_IDENTITY_HASH_KEY as string});
         await auth.initialize();
         return auth;
       }:null,
-      runtimeFactory:options=>createP2016Runtime({...options,...createThirdPartyStaffDirectoryProcessOptions({pool:options.pool,role:'APP'}),workbenchAuthentication:options.authentication,flags:P2016_TEST_FLAGS,
+      runtimeFactory:options=>createP2016Runtime({...options,...createThirdPartyStaffDirectoryProcessOptions({pool:options.pool,role:'APP'}),workbenchAuthentication:workbenchLoginEnabled?options.authentication:null,flags:P2016_TEST_FLAGS,
         reporterOrigin:process.env.P2_016_REPORTER_ORIGIN,reporterHmacSecret:process.env.P2_016_REPORTER_HMAC_SECRET,
         allowedHosts:(process.env.P2_016_REPORTER_ALLOWED_HOSTS as string).split(',')}),
     });

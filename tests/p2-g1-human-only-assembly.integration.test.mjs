@@ -28,7 +28,7 @@ import { createP2G1HumanOnlyAssembly, createP2G1PilotOperationalIntake } from '.
 import { createP2G1InboundProjectionCoordinator, createP2G1TimelineProjector } from '../app/server/src/p2-g1-inbound-projection-coordinator.mjs';
 import { captureP2G1CatalogSnapshot } from '../app/server/src/p2-g1-observability.mjs';
 import { createP2G1ProcessCluster } from '../app/server/src/p2-g1-process-cluster.mjs';
-import { createP2G1Runtime } from '../app/server/src/p2-g1-runtime.mjs';
+import { createP2G1Runtime } from './helpers/isolated-workbench-runtime.mjs';
 import { ensureCompletionDismissal } from './helpers/completion-dismissal.mjs';
 import { assertNoP2006Residual, catalogSnapshot, withP2006IsolatedDatabase } from './helpers/p2-006-postgres-harness.mjs';
 import { submitP2G1InternalNoteOverApi } from './helpers/p2-g1-internal-note-api.mjs';

@@ -4,7 +4,7 @@ import {appendCommunication} from '../../app/server/src/p2-004-communication-cor
 import {transactionP2016} from '../../app/server/src/p2-016-domain-contracts.mjs';
 import {withWeb01Fixture} from './web01-workbench-fixture.mjs';
 import type {T11Fixture} from './t11-completion-fixture.mjs';
-import {createP2012Runtime} from '../../app/server/src/p2-012-workbench-assembly.mjs';
+import {createP2012Runtime} from './isolated-workbench-runtime.mjs';
 import {migrateP2012} from '../../app/server/scripts/p2-012-migrate.mjs';
 import {migrateIncidentInternalNotes} from '../../app/server/scripts/incident-internal-notes-migrate.mjs';
 import {migrateIncidentPublicProgress} from '../../app/server/scripts/incident-public-progress-migrate.mjs';

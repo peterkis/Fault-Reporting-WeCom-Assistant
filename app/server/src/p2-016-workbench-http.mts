@@ -37,7 +37,7 @@ interface HttpOptions { ticketRoundNotificationsEnabled?:boolean;ticketReopenRou
 
 import { failP2016,guardP2016,exactP2016 } from './p2-016-domain-contracts.mjs';
 import { WORKBENCH_ERROR_CODES, WorkbenchError } from './p2-006-workbench-query.mjs';
-import { LOOPBACK_TEST_COOKIE } from './p2-g1-test-authentication.mjs';
+import { LOOPBACK_TEST_COOKIE } from './workbench-auth-contract.mjs';
 const LOGIN_REF_SESSION_UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 function deriveLoginRef(authContext: HttpContext['authContext']): string | null {
   if (authContext.auth_method === 'BEARER') return null;

@@ -6,7 +6,7 @@ import {createServer} from 'node:net';
 import {test} from 'node:test';
 import type {PostgresPool} from '../app/server/src/platform/postgres-pool.mjs';
 import {applyP2G1Migrations} from '../app/server/src/p2-g1-migrations.mjs';
-import {createP2G1Runtime} from '../app/server/src/p2-g1-runtime.mjs';
+import {createP2G1Runtime} from './helpers/isolated-workbench-runtime.mjs';
 import {createP2G1PilotOperationalIntake} from '../app/server/src/p2-g1-human-only-assembly.mjs';
 import {createPilotAccessService} from '../app/server/src/p1-009-pilot-access-workbench.mjs';
 import {buildConversationThreadIdentity,buildConversationSessionScope} from '../app/server/src/p2-001-conversation-contracts.mjs';

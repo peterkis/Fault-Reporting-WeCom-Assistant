@@ -1,6 +1,6 @@
 import type {LocalMigrationDatabase} from '../../app/server/src/platform/loopback-database.mjs';
 import {withWeb01Fixture,seedWeb01NoConversationIntake} from './web01-workbench-fixture.mjs';
-import {createP2016Runtime} from '../../app/server/src/p2-016-runtime.mjs';
+import {createP2016Runtime} from './isolated-workbench-runtime.mjs';
 import type {P2016EnabledRuntime} from '../../app/server/src/p2-016-runtime.mjs';
 import type {PostgresPool} from '../../app/server/src/platform/postgres-pool.mjs';
 import {randomUUID} from 'node:crypto';

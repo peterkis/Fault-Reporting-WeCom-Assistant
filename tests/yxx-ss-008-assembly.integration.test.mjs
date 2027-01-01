@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { randomUUID } from 'node:crypto';
 import { fork } from 'node:child_process';
 import { request as httpRequest } from 'node:http';
-import { createYxxProfile } from '../app/server/src/p2-g2-yixiaoxiu-profile.mjs';
+import { createYxxProfile } from './helpers/isolated-workbench-runtime.mjs';
 import { createYxxH5Static } from '../app/server/src/yxx-h5-static.mjs';
 import { createWeComWebOAuth } from '../app/server/src/p2-g2-wecom-web-oauth.mjs';
 import { createYxxDelegatedIdentityMapping } from '../app/server/src/p2-g2-yixiaoxiu-delegated-identity.mjs';
