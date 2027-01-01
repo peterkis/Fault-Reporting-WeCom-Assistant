@@ -68,6 +68,9 @@ test('Card 27B existing out-of-scope reasons use pointer and keyboard radios wit
       assert.deepEqual(await browser.evaluate(`[...document.querySelectorAll(${JSON.stringify(secondary+' input[type=radio]')})].map(n=>[n.value,n.closest('label').textContent])`),expected);
       assert.equal(await browser.evaluate(`document.querySelector(${JSON.stringify(secondary+' input:checked')})`),null);
       assert.equal(await browser.evaluate("document.querySelector('.workbench-select[data-field-label=复核原因] select')!==null"),true,'the original reason selector and attributes remain mounted');
+      const reviewReasons=await browser.evaluate("[...document.querySelectorAll('.workbench-select[data-field-label=复核原因] select option')].map(option=>option.value).filter(Boolean).sort()");
+      assert.deepEqual(reviewReasons,['HUMAN_CONFIRMED','INFORMATION_INSUFFICIENT','BUSINESS_CONSULTATION_CONFIRMED',
+        'ACKNOWLEDGED','OUT_OF_SCOPE_CONFIRMED','SERVICE_REQUEST_CONFIRMED','INCIDENT_REVIEW_PENDING','STALE_REVIEW_CANCELLED'].sort());
       await clickWorkbenchControl(browser,secondary+' input[value=BUSINESS_CONSULTATION_CONFIRMED]');
       await browser.evaluate(`document.querySelector(${JSON.stringify(secondary+' input:checked')}).focus()`);
       await browser.command('Input.dispatchKeyEvent',{type:'keyDown',key:'ArrowDown',code:'ArrowDown'});await browser.command('Input.dispatchKeyEvent',{type:'keyUp',key:'ArrowDown',code:'ArrowDown'});
