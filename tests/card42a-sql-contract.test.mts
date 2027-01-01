@@ -460,7 +460,7 @@ test('Card 42A: runtime mock execution verifies contiguous params and single pro
   const hooks=registerHooks({resolve(specifier,context,next){
     if(context.parentURL===import.meta.url && specifier==='../app/server/src/workbench-follow.mjs')
       return {url:followModule,shortCircuit:true};
-    if(context.parentURL===followModule && specifier==='../scripts/workbench-follow-migrate.mjs')
+    if(context.parentURL===followModule && specifier==='./verification-probes.mjs')
       return {url:'data:text/javascript,export async function followSchemaReady(){return true}export async function prepareFollowChecksums(){throw Error("UNEXPECTED_FOLLOW_WRITE_IN_READ_FIXTURE")}',shortCircuit:true};
     return next(specifier,context);
   }});

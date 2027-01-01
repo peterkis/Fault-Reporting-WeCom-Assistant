@@ -1382,7 +1382,7 @@
       "kind": "dom-p",
       "sha256": "dc479d2c79074ff15ef1111f69ada5574acced10c8c868556df5ba40e5ee09d9",
       "fragment": "document.createElement('p')",
-      "maxCount": 2,
+      "maxCount": 3,
       "inventory": [
         "O67",
         "O68",
@@ -1392,7 +1392,7 @@
         "O72",
         "W10"
       ],
-      "reason": "Q11: native login is excluded and unchanged; separate card required."
+      "reason": "Q11、O68 和第六批 6.5。独立登录环境无工作台组件树，扫码面板失败时渲染两段说明，协议失败时仅渲染一段恢复说明和两个可操作入口。"
     },
     {
       "file": "features/incident-candidates/IncidentDeliveryControls.tsx",
