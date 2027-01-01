@@ -234,7 +234,6 @@ export function localPlan(policy:Policy,routes:Routes,pr:Plan,level:'L1'|'L2',ex
     }
     if(profiles.includes('policy')){
       for(const tool of policy.profiles.policy?.tools??[])tools.add(tool);
-      if(!profiles.includes('toolchain'))continue;
     }
     // Coverage is per file: one known change cannot hide an unmapped neighbour.
     const supplemental=new Set<string>();
@@ -250,6 +249,9 @@ export function localPlan(policy:Policy,routes:Routes,pr:Plan,level:'L1'|'L2',ex
       }
       if(supplemental.size){supplemental.forEach(add);matches.push({file,tests:[...supplemental]});}
     }
+    // A policy input can also own database integration (for example the CI
+    // client setup). Keep both tool and additive checks in its L2 plan.
+    if(profiles.includes('policy')&&!profiles.includes('toolchain'))continue;
     const matched=policy.local.filter(rule=>new RegExp(rule.pattern,'u').test(file));
     if(!matched.length&&!supplemental.size){unmapped.push(file);continue;}
     for(const rule of matched){

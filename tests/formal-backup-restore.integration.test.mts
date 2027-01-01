@@ -1,3 +1,6 @@
+import {createWorkbenchReminders} from '../app/server/src/workbench-reminders.mjs';
+import {createP2016TicketQuery} from '../app/server/src/p2-016-ticket-query.mjs';
+import {createP2016RealtimeProjector} from '../app/server/src/p2-016-realtime-projector.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {withP2015IsolatedDatabase} from './helpers/p2-015-postgres-harness.mjs';
@@ -158,7 +161,7 @@ test('formal backup and recovery preserve media, command identity and authorizat
     const expected=await facts(pool);assert.equal(expected.length,1);
     const ticketId=expected[0]?.id;assert.ok(typeof ticketId==='string');
     const directory=createPilotAccessService({pool});
-    const admin=await directory.upsertPrincipal({wecomUserId:'recovery-admin',displayName:'合成管理员',roles:['ADMIN']});
+    const admin=await directory.upsertPrincipal({wecomUserId:'recovery-admin',displayName:'合成管理员',roles:['ADMIN'],resolverTeamIds:['PILOT_IT']});
     const outsider=await directory.upsertPrincipal({wecomUserId:'recovery-outsider',displayName:'合成组外人员',roles:['HANDLER']});
     const verifyReaders=async(db:PostgresPool)=>{
      const access=createPilotAccessService({pool:db});
@@ -211,7 +214,54 @@ test('formal backup and recovery preserve media, command identity and authorizat
      };
      try{
       await verify();await upgradeRecovered(target);await verify();
-      t.diagnostic('Restored inventory objects '+before.objects+', one ticket, one receipt, two assets, two test-only increments');
+      // Fresh commands must allocate beyond both restored sequences and publish
+      // exactly one new report. H5 creation alone has no private delivery grant.
+      const query=createP2016TicketQuery({pool:target.pool,enabled:true});
+      const reminders=createWorkbenchReminders({pool:target.pool,query,enabled:true,webReportsEnabled:true});
+      const actor=(principal_id:string)=>({principal_id,expires_epoch_ms:String(Date.now()+120000)});
+      const authorized=actor(admin.id),unrelated=actor(outsider.id);
+      const baseline=async(authContext:ReturnType<typeof actor>)=>{
+       const page=await reminders.page({authContext,parameters:new URLSearchParams()});
+       const parameters=new URLSearchParams({after_event_id:page.as_of_event_id,baseline_token:page.baseline_token});
+       return ()=>reminders.page({authContext,parameters});
+      };
+      const updates=await baseline(authorized),otherUpdates=await baseline(unrelated);
+      const deliveries=async()=>Number((await target.pool.query('SELECT count(*)::int AS n FROM communication.delivery')).rows[0]?.n);
+      const prior=await deliveries();
+      const nextInput={...input,client_command_id:randomUUID(),description:'恢复后另一台设备独立故障',media_refs:[]};
+      const submitted=await commands.accept({scope,input:nextInput});assert.equal(submitted.replayed,false);
+      const nextRef=submitted.receipt.request_ref;assert.notEqual(nextRef,requestRef);
+      const intakeNo=submitted.receipt.intake_no;
+      assert.ok(intakeNo&&first.receipt.intake_no);assert.notEqual(intakeNo,first.receipt.intake_no);
+      const service=createYxxSelfServiceOrchestrator({pool:target.pool,profile:'MEMBER_SELF_SERVICE',
+        featureFlags:{YIXIAOXIU_SELF_SERVICE_ENABLED:true,YIXIAOXIU_MY_REPORTS_ENABLED:true},
+        realtimeProjector:createP2016RealtimeProjector({pool:target.pool,enabled:true}),
+        ruleEngine:{evaluate(){throw Error('UNEXPECTED_RULE');}}});
+      await service.processOne({requestRef:nextRef});
+      const current=await facts(target.pool);assert.equal(current.length,2);
+      assert.deepEqual(current.filter(item=>item.id===ticketId),expected);
+      const created=current.find(item=>item.request_ref===nextRef);
+      assert.ok(created&&typeof created.id==='string'&&typeof created.ticket_no==='string');
+      assert.notEqual(created.ticket_no,expected[0]?.ticket_no);
+      assert.notEqual(created.intake_id,expected[0]?.intake_id);
+      const advanced=await sequences(target.pool);
+      for(const [index,row] of advanced.entries()){
+       assert.equal(row.is_called,true);
+       assert.ok(BigInt(String(row.last_value))>BigInt(String(position[index]?.last_value)));
+      }
+      for(const command of [input,nextInput])assert.equal((await commands.accept({scope,input:command})).replayed,true);
+      assert.deepEqual(await sequences(target.pool),advanced);
+      assert.deepEqual(await facts(target.pool),current);
+      assert.deepEqual(await inspect(restored,ref,requestRef),assets);
+      const event=await target.pool.query("SELECT event_id FROM pilot_ticket.ticket_event WHERE ticket_id=$1 AND event_type='ticket.created'",[created.id]);
+      assert.equal(event.rowCount,1);
+      assert.equal((await target.pool.query("SELECT 1 FROM conversation.realtime_event WHERE source_type='TICKET_EVENT' AND source_id=$1 AND event_type='ticket.status.changed'",[event.rows[0]?.event_id])).rowCount,1);
+      const authorizedPage=await updates();
+      assert.equal(authorizedPage.items.filter(x=>x.reason==='AUTHORIZED_TEAM_NEW_REPORT'&&x.canonical_item.id===created.id).length,1);
+      assert.ok((await otherUpdates()).items.every(x=>x.canonical_item.id!==created.id));
+      assert.equal(await deliveries(),prior);
+      t.diagnostic('Post-restore fresh UUID advanced two sequences, one new ticket, one authorized reminder, no extra delivery');
+      t.diagnostic('Restored inventory objects '+before.objects+', two original media assets, two test-only increments and both receipts');
      }finally{await restored.close();}
     });
     await restoreTarget(async target=>{

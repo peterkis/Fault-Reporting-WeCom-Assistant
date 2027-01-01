@@ -8113,6 +8113,25 @@
     }
   },
   "selections": {
+    "risk-review-start": [
+      "tests/wbint-t15-review-start-receipt.integration.test.mts",
+      "tests/wbint-t15-review-start.integration.test.mts",
+      "tests/wbint-t15-review-start-recovery.browser.test.mts",
+      "tests/wbint-t15-review-start-restoration-boundaries.browser.test.mts"
+    ],
+    "risk-waiting": [
+      "tests/t10-waiting.browser.test.mts",
+      "tests/t10-unknown-recovery.browser.test.mts",
+      "tests/t10-purpose-expiry.browser.test.mts",
+      "tests/t10-current-authority-wait.integration.test.mts"
+    ],
+    "risk-composer": [
+      "tests/conversation-rule-admission.integration.test.mts"
+    ],
+    "risk-close-identity": [
+      "tests/t10-replay-current-read.integration.test.mts",
+      "tests/t10-unknown-recovery.browser.test.mts"
+    ],
     "risk-chat": [
       "tests/conversation-rule-admission.integration.test.mts",
       "tests/mvp-group-replies.integration.test.mts",

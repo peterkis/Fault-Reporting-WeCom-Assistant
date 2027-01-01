@@ -593,7 +593,20 @@ const recovery:Need[]=[...db('formal-backup-restore','formal-database','yxx-h5-m
  ['tests/p1-011-encrypted-backup.test.mjs'],['tests/p1-011-backup-restore-script.test.mjs','database']];
 const server=(...names:string[])=>names.map(name=>'app/server/src/'+name+'.mts');
 const features=(...names:string[])=>names.map(name=>'app/pc-admin/src/features/'+name);
+const adjacent:readonly [string,Need[]][]=[
+ ['app/pc-admin/src/features/manual-review/use-review-start-draft.ts',[
+   ...db('wbint-t15-review-start-receipt','wbint-t15-review-start'),
+   ...browserDb('wbint-t15-review-start-recovery','wbint-t15-review-start-restoration-boundaries')]],
+ ['app/pc-admin/src/features/ticket-waiting/use-waiting-draft.ts',[
+   ...browserDb('t10-waiting','t10-unknown-recovery','t10-purpose-expiry'),...db('t10-current-authority-wait')]],
+ ['app/pc-admin/src/features/conversations/ConversationComposer.tsx',[
+   ...db('conversation-inbox','conversation-rule-admission','wbint-t22-conversations'),
+   ...browserDb('wbint-t22-draft-races','wbint-t22-draft-coexist')]],
+ ['app/pc-admin/src/features/closure/client.ts',[...reasons,...db('t10-replay-current-read'),...browserDb('t10-unknown-recovery')]],
+ ['.github/actions/pg18-tools/action.yml',recovery],
+];
 const coverage:readonly [string[],Need[]][]=[
+ ...adjacent.map(([file,needs]):[string[],Need[]]=>[[file],needs]),
  [server('workbench-web-report','web01-workbench-query','web01-workbench-http','p2-006-workbench-http',
    'workbench-media-http','workbench-attachments','workbench-attachment-store','workbench-command-session',
    'workbench-auth-contract','workbench-staff-access','p1-009-pilot-access-workbench','p2-006-workbench-authorization',
@@ -666,4 +679,22 @@ test('combined changes preserve platform lanes and cannot hide an unknown neighb
  assert.throws(()=>mustCover('drop',selected.filter(e=>e!==old),media),/missing/);
  assert.throws(()=>mustCover('duplicate',[...selected,old],media),/duplicate/);
  assert.throws(()=>mustCover('tool',selected.map(e=>e===old?{...e,requires_ffmpeg:false}:e),media),/ffmpeg/);
+});
+
+test('adjacent modules accumulate once across PR database shards and L2, including the CI client itself',()=>{
+ const files=adjacent.map(([file])=>file),expected=adjacent.flatMap(([,checks])=>checks);
+ const check=plan(...files),batch=localPlan(policy(),routes,check,'L2');
+ assert.equal(batch.blocked,null);assert.ok(batch.requirements.database&&batch.requirements.browser);
+ mustCover('adjacent L2',batch.selection.entries,expected);
+ const partition=(pr:ReturnType<typeof plan>)=>{
+  const groups=databaseShards(pr);
+  return groups.flatMap(id=>prExecution(pr,id+'-of-'+groups.length).entries);
+ };
+ mustCover('adjacent shards',partition(check),expected);
+ const clients=plan('.github/actions/pg18-tools/action.yml');
+ assert.equal(clients.lane,'database');assert.equal(clients.requirements.windows,false);
+ assert.equal(clients.requirements.browser,false);
+ mustCover('client setup',partition(clients),recovery);
+ assert.ok(localPlan(policy(),routes,clients,'L2').tools.includes('tools/ts-migration/pr-plan.test.mts'));
+ assert.equal(localPlan(policy(),routes,plan(...files,'app/server/src/unmapped-neighbour.mts'),'L2').blocked,'SPECIFY_DIRECT_TESTS');
 });
