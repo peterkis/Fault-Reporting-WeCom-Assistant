@@ -2,16 +2,37 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash,randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
-import {withP2015IsolatedDatabase} from './helpers/p2-015-postgres-harness.mjs';
+import {createP2015SchemaTemplate,withP2015IsolatedDatabase} from './helpers/p2-015-postgres-harness.mjs';
 import {withFormalDatabase,type FormalFixture} from './helpers/formal-database.mjs';
 import {withT09Fixture,version,object,type T09Http} from './helpers/t09-fixture.mjs';
 import {readPhysicalCatalog} from '../app/server/src/platform/database-catalog.mjs';
 import {databaseRelease,inspectOrApply,requireFormalDatabase,formalSchema,currentFormalStructure} from '../app/server/src/platform/formal-database.mjs';
-import type {PostgresPool} from '../app/server/src/platform/postgres-pool.mjs';
+import {assertLoopbackDatabaseUrl} from '../app/server/src/platform/loopback-database.mjs';
+import {createPostgresPool,type PostgresPool} from '../app/server/src/platform/postgres-pool.mjs';
 
 const sha=(s:string)=>createHash('sha256').update(s).digest('hex');
 const fresh=(run:(fixture:FormalFixture)=>Promise<void>)=>withP2015IsolatedDatabase({
  databaseUrl:process.env.PILOT_DATABASE_URL,purpose:'firstinstall',max:4,run,
+});
+
+test('sealed template requires zero backends even when a pool disconnect is delayed',async()=>{
+ const databaseUrl=process.env.PILOT_DATABASE_URL;assert.ok(databaseUrl);
+ const template=await createP2015SchemaTemplate(databaseUrl,async()=>{});
+ let probe:PostgresPool|undefined;
+ try{
+  // Simulate a still-visible control connection without keeping the clone open.
+  const name=await template.clone({databaseUrl,purpose:'drain',run:async({pool}:{pool:PostgresPool})=>{
+   const row=(await pool.query<{name:string}>("SELECT current_setting('application_name') AS name")).rows[0];
+   assert.ok(row?.name);return row.name;
+  }});
+  const held=createPostgresPool({...assertLoopbackDatabaseUrl(databaseUrl),max:1,application_name:name});
+  probe=held;
+  await held.query('SELECT 1');
+  await assert.rejects(template.assertClonesReleased(),{code:'ERR_ASSERTION',actual:{databases:1,sealed:true,backends:1}});
+  const closing=delay(120).then(()=>held.end());
+  probe=undefined;
+  try{await template.assertClonesReleased();}finally{await closing;}
+ }finally{try{await probe?.end();}finally{await template.close();}}
 });
 
 test('B0001 refuses nonempty and mismatched targets. Racing init calls commit once with no invented predecessor receipts',()=>fresh(async({pool,databaseName:name})=>{

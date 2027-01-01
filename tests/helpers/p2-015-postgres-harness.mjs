@@ -24,6 +24,18 @@ export async function withP2015IsolatedDatabase(options) {
   return withDatabase(options, 'template0');
 }
 
+// pool.end() can finish before the server withdraws this run's control
+// connection from pg_stat_activity. Re-query outside a transaction, using
+// the same bounded disconnect grace as clone teardown. Never kill a probe.
+async function observeDisconnects(read, backendKey) {
+  let result = await read();
+  for (let attempt = 0; attempt < 40 && result.rows[0][backendKey] > 0; attempt++) {
+    await new Promise(resolve => setTimeout(resolve, 25));
+    result = await read();
+  }
+  return result;
+}
+
 // Only a freshly migrated database owned here can be a template. Callers
 // receive a clone function, never a template name or a writable connection.
 export async function createP2015SchemaTemplate(databaseUrl, migrate) {
@@ -61,12 +73,12 @@ export async function createP2015SchemaTemplate(databaseUrl, migrate) {
         // remain between cases. The suite checks for zero again after close().
         async assertClonesReleased(){
           assert.ok(created);
-          const result=await admin.query(`SELECT
+          const result=await observeDisconnects(()=>admin.query(`SELECT
             (SELECT count(*)::integer FROM pg_database WHERE datname=ANY($1::text[])) AS databases,
             EXISTS(SELECT 1 FROM pg_database WHERE datname=$3 AND NOT datallowconn) AS sealed,
             (SELECT count(*)::integer FROM pg_stat_activity WHERE pid<>pg_backend_pid()
               AND (application_name=ANY($2::text[]) OR datname=ANY($1::text[]))) AS backends`,
-            [[...databases],[...applicationNames],name]);
+            [[...databases],[...applicationNames],name]),'backends');
           assert.deepEqual(result.rows[0],{databases:1,sealed:true,backends:0});
         },
       };
@@ -174,10 +186,10 @@ export {seedCapacityDataset} from './capacity-dataset.mjs';
 export async function assertNoP2015Residual({ databaseUrl }) {
   const pool = createPostgresPool({ ...assertLoopbackDatabaseUrl(databaseUrl), max: 1, connectionTimeoutMillis: 5_000, application_name: app('residual') });
   try {
-    const result = await pool.query(`SELECT
+    const result = await observeDisconnects(() => pool.query(`SELECT
       (SELECT count(*)::integer FROM pg_database WHERE datname=ANY($1::text[])) AS database_count,
       (SELECT count(*)::integer FROM pg_stat_activity WHERE application_name=ANY($2::text[]) AND pid<>pg_backend_pid()) AS backend_count`,
-    [[...databases], [...applicationNames].filter((name) => !name.includes('_residual_'))]);
+    [[...databases], [...applicationNames].filter((name) => !name.includes('_residual_'))]), 'backend_count');
     assert.deepEqual(result.rows[0], { database_count: 0, backend_count: 0 });
     return result.rows[0];
   } finally { await pool.end(); }
