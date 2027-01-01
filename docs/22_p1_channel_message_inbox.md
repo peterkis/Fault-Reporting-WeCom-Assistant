@@ -84,7 +84,6 @@ channel.message_inbox
 ## 运行与验收
 
 ```powershell
-npm run p1:003:migrate
 npm run test:p1:003
 node --env-file=.env.pilot --test tests/*.test.mjs
 ```

@@ -66,14 +66,13 @@ WORKBENCH_EXTERNAL_SEND_ENABLED=false
 
 开启登录前必须先确认企业微信应用可信域名包含 `cd3120.mobimedical.cn`，并确认回调 URI 与 `WORKBENCH_PUBLIC_ORIGIN` 精确一致。`WORKBENCH_EXTERNAL_SEND_ENABLED` 保持 `false` 时，投递 retry/reconcile 服务端稳定返回 `WORKBENCH_EXTERNAL_SEND_DISABLED`；该开关不继承任何 P2-G2 现场发送批准。
 
-## 迁移与验证命令
+## 当前安装与历史验证
 
-以下命令需要在目标数据库上下文中执行。`--check` 校验并回滚，`--status` 检查迁移标记。2026-09-22 经负责人授权，已完成云端 035 迁移、公网管理路由配置与 A 扫码回调验证，见 [本次现场记录](../../evidence/p2-016-workbench-wecom-live-20260922.md)。该历史记录仅证明所列验证范围；后续修复的部署与验收须记录对应版本。
+新装和升级统一按[工作台运行手册](human-workbench-runtime.md)核对正式基线。登录所需结构由 B0001 提供，建表不授予登录权限。原 035 单步安装命令已退役。[2026 年 9 月现场记录](../../evidence/p2-016-workbench-wecom-live-20260922.md)仅证明当时的范围。
+
+以下仅限隔离合成库验证。
 
 ```powershell
-npm run p2:016:workbench-auth:status
-npm run p2:016:workbench-auth:check
-npm run p2:016:workbench-auth:migrate
 npm run test:p2:016:workbench-auth
 npm run test:p2:016:workbench-auth:integration
 ```

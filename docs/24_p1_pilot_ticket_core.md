@@ -25,6 +25,6 @@ Intake 事实但返回 `ticket: null`。
 
 ## 运行与限制
 
-执行 `npm run p1:005:migrate` 和 `npm run test:p1:005`。测试使用合成
+在隔离合成库执行 `npm run test:p1:005`。测试使用合成
 Normalized Message 与本机 PostgreSQL，只证明数据库事务和领域边界；不证明公网、
 真实企业微信、客户端可见性或临床试点。

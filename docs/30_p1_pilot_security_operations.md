@@ -59,7 +59,6 @@
 必须显式设置 `PILOT_BACKUP_RESTORE_DRILL_APPROVED=true`；这项保护避免误创建临时数据库。
 
 ```text
-npm run p1:011:migrate
 npm run test:p1:011
 npm run p1:011:backup-restore:check
 $env:PILOT_BACKUP_RESTORE_DRILL_APPROVED = 'true'

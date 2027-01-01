@@ -26,5 +26,5 @@ P1-010 扩展了 `CLOSED -> REOPENED -> IN_PROGRESS`，`CANCELLED` 仍不能借�
 
 ## 运行与限制
 
-执行 `npm run p1:006:migrate` 和 `npm run test:p1:006`。授权策略由注入的
+在隔离合成库执行 `npm run test:p1:006`。授权策略由注入的
 Pilot 策略决定；P1-006 不接入医院身份、Hospital Tickets 或真实通知发送。
