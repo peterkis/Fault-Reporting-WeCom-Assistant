@@ -26,7 +26,7 @@ interface Options {
 }
 interface Page {
   limit:number;
-  snapshotEpoch:string;
+  snapshotEpoch:string|null;
   cursor:{created_at:string;kind_rank:number;immutable_id:string}|null;
   filters:Required<H5ReportFilters>|null;
 }
