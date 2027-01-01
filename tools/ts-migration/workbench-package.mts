@@ -114,7 +114,7 @@ export function packageWorkbench(root:string,destination:string){
  const modules=workbenchModules(read);
  const {pkg,lock}=runtimeLock(record(JSON.parse(read('package-lock.json').toString('utf8')) as unknown));
  const assets=[...index.keys()].filter(n=>/^(?:web\/(?:admin-workbench|desktop-login)|h5|database\/formal)\//u.test(n)&&!n.endsWith('.map'));
- for(const name of ['web/admin-workbench/index.html','web/desktop-login/index.html','h5/index.html','database/formal/manifest.json','database/formal/B0001.sql'])requireCondition(assets.includes(name),'ASSET_MISSING');
+ for(const name of ['web/admin-workbench/index.html','web/desktop-login/.vite/manifest.json','web/desktop-login/asset-inventory.json','h5/index.html','database/formal/manifest.json','database/formal/B0001.sql'])requireCondition(assets.includes(name),'ASSET_MISSING');
  mkdirSync(target,{mode:0o700});
  const files:Record<string,string>={};
  const put=(name:string,bytes:Buffer)=>{
