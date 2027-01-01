@@ -272,7 +272,13 @@ test('T02 routes, actual roots and candidate coverage reject invalid inputs',asy
     assert.equal([...required].filter(file=>declared.has(file)||routes.retired?.some(r=>r.path===file)).length,213);
     for(const r of routes.retired??[])assert.ok(r.replacements.length&&r.replacements.every(p=>routes.entries.some(e=>e.path===p)));
     assert.equal(select(routes,'selection','yxx-current-readiness').entries[0]?.path,'tests/yxx-current-readiness.test.mts');
-    assert.equal(Object.keys(routes.aliases).length,72);assert.equal(select(routes,'selection','t02-baseline').entries.length,17);
+    assert.equal(Object.keys(routes.aliases).length,63);
+    for(let n=3;n<=11;n++){
+      const name='test:p1:'+String(n).padStart(3,'0');
+      assert.equal(select(routes,'alias',name).entries.length,n===11?3:1);
+      assert.throws(()=>select(routes,'alias',name+':integration'));
+    }
+    assert.equal(select(routes,'selection','t02-baseline').entries.length,17);
   });
   await t.test('wildcards expand deterministically and empty matches fail',()=>{
     const selected=select(routes,'alias','test:p2:007');assert.equal(selected.entries.length,7);

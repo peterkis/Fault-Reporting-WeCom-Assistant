@@ -75,7 +75,7 @@ Intake 行保存所有关联消息中的最强 `privacy_class` 和最早 `retent
 
 ```powershell
 npm run p1:004:migrate
-npm run test:p1:004:integration
+npm run test:p1:004
 npm run p1:004:verify
 ```
 

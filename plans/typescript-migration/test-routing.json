@@ -7638,24 +7638,8 @@
       ],
       "environment": "ISOLATED_VALUES_NO_ENV_FILE"
     },
-    "test:p1:003:integration": {
-      "original": "node --env-file=.env.pilot --test tests/p1-003-channel-message-inbox.test.mjs",
-      "node_flags": [],
-      "patterns": [
-        "tests/p1-003-channel-message-inbox.test.mjs"
-      ],
-      "environment": "ISOLATED_VALUES_NO_ENV_FILE"
-    },
     "test:p1:004": {
       "original": "node --test tests/p1-004-service-intake.test.mjs",
-      "node_flags": [],
-      "patterns": [
-        "tests/p1-004-service-intake.test.mjs"
-      ],
-      "environment": "ISOLATED_VALUES_NO_ENV_FILE"
-    },
-    "test:p1:004:integration": {
-      "original": "node --env-file=.env.pilot --test tests/p1-004-service-intake.test.mjs",
       "node_flags": [],
       "patterns": [
         "tests/p1-004-service-intake.test.mjs"
@@ -7670,24 +7654,8 @@
       ],
       "environment": "ISOLATED_VALUES_NO_ENV_FILE"
     },
-    "test:p1:005:integration": {
-      "original": "node --env-file=.env.pilot --test tests/p1-005-pilot-ticket-core.test.mjs",
-      "node_flags": [],
-      "patterns": [
-        "tests/p1-005-pilot-ticket-core.test.mjs"
-      ],
-      "environment": "ISOLATED_VALUES_NO_ENV_FILE"
-    },
     "test:p1:006": {
       "original": "node --test tests/p1-006-ticket-state-actions.test.mjs",
-      "node_flags": [],
-      "patterns": [
-        "tests/p1-006-ticket-state-actions.test.mjs"
-      ],
-      "environment": "ISOLATED_VALUES_NO_ENV_FILE"
-    },
-    "test:p1:006:integration": {
-      "original": "node --env-file=.env.pilot --test tests/p1-006-ticket-state-actions.test.mjs",
       "node_flags": [],
       "patterns": [
         "tests/p1-006-ticket-state-actions.test.mjs"
@@ -7702,24 +7670,8 @@
       ],
       "environment": "ISOLATED_VALUES_NO_ENV_FILE"
     },
-    "test:p1:007:integration": {
-      "original": "node --env-file=.env.pilot --test tests/p1-007-notification-outbox.test.mjs",
-      "node_flags": [],
-      "patterns": [
-        "tests/p1-007-notification-outbox.test.mjs"
-      ],
-      "environment": "ISOLATED_VALUES_NO_ENV_FILE"
-    },
     "test:p1:008": {
       "original": "node --test tests/p1-008-first-acknowledgement.test.mjs",
-      "node_flags": [],
-      "patterns": [
-        "tests/p1-008-first-acknowledgement.test.mjs"
-      ],
-      "environment": "ISOLATED_VALUES_NO_ENV_FILE"
-    },
-    "test:p1:008:integration": {
-      "original": "node --env-file=.env.pilot --test tests/p1-008-first-acknowledgement.test.mjs",
       "node_flags": [],
       "patterns": [
         "tests/p1-008-first-acknowledgement.test.mjs"
@@ -7734,14 +7686,6 @@
       ],
       "environment": "ISOLATED_VALUES_NO_ENV_FILE"
     },
-    "test:p1:009:integration": {
-      "original": "node --env-file=.env.pilot --test tests/p1-009-pilot-access-workbench.test.mjs",
-      "node_flags": [],
-      "patterns": [
-        "tests/p1-009-pilot-access-workbench.test.mjs"
-      ],
-      "environment": "ISOLATED_VALUES_NO_ENV_FILE"
-    },
     "test:p1:010": {
       "original": "node --test tests/p1-010-ticket-closure.test.mjs",
       "node_flags": [],
@@ -7750,26 +7694,8 @@
       ],
       "environment": "ISOLATED_VALUES_NO_ENV_FILE"
     },
-    "test:p1:010:integration": {
-      "original": "node --env-file=.env.pilot --test tests/p1-010-ticket-closure.test.mjs",
-      "node_flags": [],
-      "patterns": [
-        "tests/p1-010-ticket-closure.test.mjs"
-      ],
-      "environment": "ISOLATED_VALUES_NO_ENV_FILE"
-    },
     "test:p1:011": {
       "original": "node --test tests/p1-011-pilot-operations-baseline.test.mjs tests/p1-011-encrypted-backup.test.mjs tests/p1-011-backup-restore-script.test.mjs",
-      "node_flags": [],
-      "patterns": [
-        "tests/p1-011-pilot-operations-baseline.test.mjs",
-        "tests/p1-011-encrypted-backup.test.mjs",
-        "tests/p1-011-backup-restore-script.test.mjs"
-      ],
-      "environment": "ISOLATED_VALUES_NO_ENV_FILE"
-    },
-    "test:p1:011:integration": {
-      "original": "node --env-file=.env.pilot --test tests/p1-011-pilot-operations-baseline.test.mjs tests/p1-011-encrypted-backup.test.mjs tests/p1-011-backup-restore-script.test.mjs",
       "node_flags": [],
       "patterns": [
         "tests/p1-011-pilot-operations-baseline.test.mjs",

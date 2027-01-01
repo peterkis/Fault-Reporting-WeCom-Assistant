@@ -13,5 +13,5 @@ Delivery。创建 Ticket 的首个 Delivery 成功时才返回 `TICKET_CREATED`�
 `NO_TICKET`，不编造编号或“处理中”事实。结果含 `first_ack_delivery_latency_ms`；它是
 本机 worker 延迟，不是客户端到达时间。
 
-执行 `npm run test:p1:008:integration`。该服务不调用真实企业微信回执接口，不能以
+执行 `npm run test:p1:008`。该服务不调用真实企业微信回执接口，不能以
 事务提交、Delivery 状态或 SDK ACK 推断客户端可见性。

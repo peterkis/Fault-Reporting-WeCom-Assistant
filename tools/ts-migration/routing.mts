@@ -64,7 +64,18 @@ export function loadRoutes(root: string): Routes {
   const original = record(JSON.parse(git(root, ['show', ROUTING_BASE + ':package.json'])) as unknown);
   const originalAliases = Object.entries(record(original.scripts)).filter(([name, command]) => name.startsWith('test:') && typeof command === 'string'
     && (/^node .*--test(?: |$)/u.test(command) || /^node scripts\/p2-g2-synthetic-e2e\.mjs --suite=(?:g2|integration|browser)$/u.test(command))).map(([name]) => name).sort();
-  if (JSON.stringify(Object.keys(aliases).sort()) !== JSON.stringify(originalAliases)) throw new Error('MIGRATION_TEST_ALIAS_INVENTORY_MISMATCH');
+  // The old :integration spelling only added --env-file=.env.pilot. Verify
+  // both original selections before retiring it. Never load that file in tests.
+  const merged=new Set<string>();
+  for(let n=3;n<=11;n++){
+    const name='test:p1:'+String(n).padStart(3,'0'), oldName=name+':integration';
+    const old=parseOriginal(String(record(original.scripts)[oldName]));
+    const current=parseOriginal(String(record(original.scripts)[name]));
+    if(JSON.stringify(old)!==JSON.stringify(current)||record(aliases[name]).environment!=='ISOLATED_VALUES_NO_ENV_FILE'
+      ||Object.hasOwn(record(pkg.scripts),oldName))throw Error('MIGRATION_INTEGRATION_ALIAS_DRIFT');
+    merged.add(oldName);
+  }
+  if (JSON.stringify(Object.keys(aliases).sort()) !== JSON.stringify(originalAliases.filter(name=>!merged.has(name)))) throw new Error('MIGRATION_TEST_ALIAS_INVENTORY_MISMATCH');
   for (const [name, value] of Object.entries(aliases)) {
     const spec = record(value);
     if (!name.startsWith('test:') || spec.original !== record(original.scripts)[name]
