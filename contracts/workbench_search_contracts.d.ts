@@ -32,7 +32,7 @@ export interface WorkbenchSearchPage {
  readonly range:Readonly<{mode:BoardCompletionRange;from:string;until:string;timezone:'Asia/Shanghai'}>;
  readonly criteria:WorkbenchSearchCriteria;
 }
-/** Planned HTTP error names; SEARCH_RATE_LIMITED is not registered in a running host yet. */
+/** HTTP 429 distinguishes a full queue from an exhausted personal allowance. Retry-After is in seconds. */
 export type WorkbenchSearchErrorCode=WorkbenchScopeChangeCode|'WORKBENCH_UNAUTHENTICATED'|'WORKBENCH_AUTH_EXPIRED'|'WORKBENCH_FORBIDDEN'|
  'P2_016_FORBIDDEN'|'P2_016_INPUT_INVALID'|'P2_016_LIMIT_INVALID'|'P2_016_CURSOR_INVALID'|'P2_016_NOT_FOUND'|
- 'P2_016_DISABLED'|'P2_016_ACTION_FAILED'|'P2_016_SEARCH_RATE_LIMITED';
+ 'P2_016_DISABLED'|'P2_016_ACTION_FAILED'|'P2_016_SEARCH_RATE_LIMITED'|'P2_016_SEARCH_BUSY';

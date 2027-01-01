@@ -51,9 +51,9 @@ q涵盖编号、获权故障描述、位置、现有工作台可读的报修时�
 
 ## HTTP、资源与关闭
 
-计划错误：401沿原WORKBENCH_UNAUTHENTICATED/WORKBENCH_AUTH_EXPIRED；403沿原WORKBENCH_FORBIDDEN或P2_016_FORBIDDEN；400 P2_016_INPUT_INVALID/LIMIT_INVALID/CURSOR_INVALID；404 P2_016_NOT_FOUND；503 P2_016_DISABLED或P2_016_ACTION_FAILED；429拟议P2_016_SEARCH_RATE_LIMITED并带Retry-After。429新码尚未登记到原错误表，须在实际RED后的挂载实现中同步加入精确闭合码；本SOURCE不改变原错误行为。原宿主统一error对象与retryable语义不变，输入/游标/关闭为false，查询服务不可用及限流为true。
+计划错误：401沿原WORKBENCH_UNAUTHENTICATED/WORKBENCH_AUTH_EXPIRED；403沿原WORKBENCH_FORBIDDEN或P2_016_FORBIDDEN；400 P2_016_INPUT_INVALID/LIMIT_INVALID/CURSOR_INVALID；404 P2_016_NOT_FOUND；503 P2_016_DISABLED或P2_016_ACTION_FAILED；429 见当前合同中的 P2_016_SEARCH_BUSY、P2_016_SEARCH_RATE_LIMITED并带Retry-After。429新码尚未登记到原错误表，须在实际RED后的挂载实现中同步加入精确闭合码；本SOURCE不改变原错误行为。原宿主统一error对象与retryable语义不变，输入/游标/关闭为false，查询服务不可用及限流为true。
 
-每个App同时最多1个搜索；每principal每分钟20次；全App最多256个限流记录，TTL60秒，满时拒绝新搜索。浏览器同时1个搜索，请求由明确提交触发，条件替换取消旧读并用generation屏蔽晚到回包。局部只读事务statement_timeout=2000ms，结束释放，不能改全局PG超时。SQL仅取limit+1；不为总数扫描。原单App/Worker、Gateway单活、SSE32、池总<=8及fixture<=4不变。上限是拟议合同，查询计划/延迟/扫描行/容量尚未实测。
+2027 年 1 月更新见[现行搜索合同](search-source-forward.md)。每个 App 最多执行 1 个搜索，另有 8 个等待位，等待最多 1,500 毫秒。每principal每分钟20次；全App最多256个限流记录，TTL60秒，满时拒绝新搜索。浏览器同时1个搜索，请求由明确提交触发，条件替换取消旧读并用generation屏蔽晚到回包。局部只读事务statement_timeout=2000ms，结束释放，不能改全局PG超时。SQL仅取limit+1；不为总数扫描。原单App/Worker、Gateway单活、SSE32、池总<=8及fixture<=4不变。上限是拟议合同，查询计划/延迟/扫描行/容量尚未实测。
 
 关闭新flag停止本票读/Query cache，回到已有分页看板。搜索输入与业务备注/回复草稿独立，取消/失败不删除业务草稿。无新DDL/索引/迁移/第二套Ticket事实源；索引必须后续由真实计划证明需要。未改原46SQL、旧合同、历史Evidence、认证器或持久flag。
 

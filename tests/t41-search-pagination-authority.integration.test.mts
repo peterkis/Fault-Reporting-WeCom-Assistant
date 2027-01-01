@@ -57,7 +57,9 @@ test('T41 closed input is rejected, rate has no unbounded continuation and disab
   let limited=false;const windowStart=performance.now();for(let count=0;count<21;count++){
    assert.ok(performance.now()-windowStart<60000,'rate fixture exceeded the real window before the business assertion');
    const response=await f.get('/api/workbench/search?q=never-matching-synthetic-material');
-   if(response.status===429){limited=true;assert.equal(object(object(await response.json()).error).code,'P2_016_SEARCH_RATE_LIMITED');break;}
+   if(response.status===429){limited=true;
+    const seconds=Number(response.headers.get('retry-after'));
+    assert.ok(Number.isInteger(seconds)&&seconds>=1&&seconds<=60,'the personal window returns its remaining wait');assert.equal(object(object(await response.json()).error).code,'P2_016_SEARCH_RATE_LIMITED');break;}
    assert.equal(response.status,200,await response.clone().text());assert.deepEqual(rows(object(await response.json()).items),[]);
   }
   assert.equal(limited,true);

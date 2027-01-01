@@ -1,3 +1,4 @@
+import {WorkbenchSearchLimit} from './workbench-search-admission.mjs';
 import type {WorkbenchSearchRequest} from '../../../contracts/workbench_search_contracts.js';
 import type {WorkbenchHttpOptions} from './p2-006-workbench-http.mjs';
 import type {WorkbenchSearchPort} from './workbench-search-port.mjs';
@@ -5,7 +6,6 @@ import {parseSearchRequest,parseSearchBody,SearchInputError} from '../../../shar
 import {validateWorkbenchReadRequest,workbenchReadPosts} from './p2-006-workbench-http.mjs';
 import {failP2016} from './p2-016-domain-contracts.mjs';
 import {isNonProxyInstance} from './platform/transient-storage-failure.mjs';
-import {WorkbenchError} from './p2-006-workbench-query.mjs';
 type Context=Parameters<NonNullable<WorkbenchHttpOptions['authenticatedHandler']>>[0];
 export function createWorkbenchSearchHttp(search:WorkbenchSearchPort,enabled=false){
  return async({request,response,url,authContext,json,readJson}:Context)=>{
@@ -19,8 +19,22 @@ export function createWorkbenchSearchHttp(search:WorkbenchSearchPort,enabled=fal
   }else{
    try{decodeURIComponent(url.search.replace(/\+/gu,' '));input=parseSearchRequest(url.searchParams);}catch(error){failP2016(isNonProxyInstance(error,SearchInputError)?error.code:'INPUT_INVALID');}
   }
-  try{json(response,200,await search.search({authContext,request:input,...(request.headers['x-workbench-reporter-sex']==='true'?{includeReporterSex:true}:{})}));}
-  catch(error){if(isNonProxyInstance(error,WorkbenchError)&&error.status===429){response.setHeader('Retry-After','60');json(response,429,{error:{code:error.code,retryable:true}});return true;}throw error;}
+  const controller=new AbortController(),signal=controller.signal;
+  const cancel=()=>controller.abort();
+  if(request.aborted||response.destroyed||response.writableEnded)return true;
+  response.once('close',cancel);request.once('aborted',cancel);
+  try{
+   const page=await search.search({authContext,request:input,signal,
+    ...(request.headers['x-workbench-reporter-sex']==='true'?{includeReporterSex:true}:{})});
+   if(!signal.aborted&&!response.destroyed)json(response,200,page);
+  }catch(error){
+   if(signal.aborted||response.destroyed)return true;
+   if(!isNonProxyInstance(error,WorkbenchSearchLimit))throw error;
+   response.setHeader('Retry-After',String(error.retrySeconds));
+   json(response,429,{error:{code:error.code,retryable:true}});
+  }finally{
+   response.off('close',cancel);request.off('aborted',cancel);
+  }
   return true;
  };
 }
