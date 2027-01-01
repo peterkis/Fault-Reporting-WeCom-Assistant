@@ -49,7 +49,6 @@ ViewModel 只含 opaque public_ref、四位尾号、状态、local time、版本
 三个 `P2_016_LIVE_TEST_APPROVED`、`P2_016_TEST_SCOPE_CONFIGURED`、`P2_016_REAL_WECOM_SEND_APPROVED` 只能由负责人显式设置为字符串 `true`。所有业务 Feature Flag 的持久默认值仍为 `false`。以下命令供该批准之后执行，不代表已执行现场：
 
 ```powershell
-npm run p2:016:migrate:status
 npm run p2:016:live:check
 npm run p2:016:live
 ```

@@ -21,7 +21,7 @@ type History={path:string;class:HistoryClass;risk:string;applicable:boolean;disp
 type Required={risk:string;paths:string[]};
 type Gate={path:string;triggers:string[];documents:string[];reason:string};
 type GateDecision={path:string;status:'GATED_SELECTED'|'GATED_NOT_SELECTED';reason:string;matched_path?:string};
-export type Policy={schema_version:1;profiles:Record<string,Profile>;rules:{pattern:string;profiles:string[];reason:string}[];fallback:string[];required:Required[];history:History[];gated:Gate[];local:LocalRule[]};
+export type Policy={schema_version:1;profiles:Record<string,Profile>;rules:{pattern:string;profiles:string[];reason:string;additive?:boolean}[];fallback:string[];required:Required[];history:History[];gated:Gate[];local:LocalRule[]};
 export type Change={status:string;paths:string[]};
 export type Plan={base:string;head:string;changes:Change[];profiles:string[];reasons:{path:string;profiles:string[];reason:string}[];selection:Selection;selections:string[];tools:string[];build:boolean;requirements:Requirements;lane:'docs'|'no-database'|'database';not_selected:{profile:string;reason:string}[];history:{path:string;class:string;status:HistoryStatus;reason:string}[];gated:GateDecision[]};
 export type HistoryStatus='DIRECT_CHANGE_REQUIRES_CHECK'|'RISK_AREA_CHANGED_SELECTED'|'RISK_AREA_CHANGED_ON_DEMAND'|'EDITED_NOT_SELECTED'|'HISTORICAL_ONLY_NOT_SELECTED';
@@ -40,7 +40,7 @@ export function parsePolicy(input:unknown,routes:Routes):Policy{
     profiles[name]={selections:strings(p.selections),tools,build:p.build===true,pyyaml:p.pyyaml===true,windows:p.windows===true};
   }
   if(!Array.isArray(raw.rules)||!raw.rules.length||!Array.isArray(raw.history)||!Array.isArray(raw.required)||!raw.required.length)throw Error('PR_POLICY_RULES');
-  const rules=raw.rules.map((v:unknown)=>{const r=object(v);if(typeof r.pattern!=='string'||typeof r.reason!=='string'||!r.reason)throw Error('PR_POLICY_RULE');new RegExp(r.pattern,'u');return {pattern:r.pattern,profiles:strings(r.profiles),reason:r.reason};});
+  const rules=raw.rules.map((v:unknown)=>{const r=object(v);if(typeof r.pattern!=='string'||typeof r.reason!=='string'||!r.reason)throw Error('PR_POLICY_RULE');new RegExp(r.pattern,'u');if(r.additive!==undefined&&typeof r.additive!=='boolean')throw Error('PR_POLICY_RULE');return {pattern:r.pattern,profiles:strings(r.profiles),reason:r.reason,additive:r.additive===true};});
   const history=raw.history.map((v:unknown)=>{const h=object(v);
     if(typeof h.path!=='string'||!h.path||typeof h.risk!=='string'||!h.risk.trim()||typeof h.applicable!=='boolean'||typeof h.disposition!=='string'||!h.disposition.trim())throw Error('PR_HISTORY_REASON_REQUIRED: '+String(h.path));
     if(!HISTORY_CLASSES.includes(h.class as HistoryClass))throw Error('PR_HISTORY_CLASS: '+h.path);
@@ -122,11 +122,14 @@ export function planChanges(policy:Policy,routes:Routes,changes:Change[],base='s
   const deleted=new Set(changes.filter(c=>c.status==='D').flatMap(c=>c.paths));
   const renamedFrom=new Set(changes.filter(c=>c.status.startsWith('R')).flatMap(c=>c.paths.slice(0,1)));
   for(const p of changedPaths){
-    const rule=policy.rules.find(r=>new RegExp(r.pattern,'u').test(p));const names=rule?.profiles??policy.fallback;
+    // Cross-cutting checks supplement the first matching area. They never replace its tests or the fallback.
+    const matched=policy.rules.filter(r=>new RegExp(r.pattern,'u').test(p));
+    const rule=matched.find(r=>!r.additive),extra=matched.filter(r=>r.additive);
+    const names=[...new Set([...(rule?.profiles??policy.fallback),...extra.flatMap(r=>r.profiles)])];
     for(const name of names){if(!policy.profiles[name])throw Error('PR_UNKNOWN_PROFILE: '+name);selected.add(name);}
     const existing=registered.get(p);
     if(existing&&edited.has(p)){direct.add(p);if(!historyPaths.has(p))entries.set(p,existing);}
-    reasons.push({path:p,profiles:names,reason:rule?.reason??'Unknown path: current MVP fallback; never an empty production pass'});
+    reasons.push({path:p,profiles:names,reason:[rule?.reason??'Unknown path: current MVP fallback; never an empty production pass',...extra.map(r=>r.reason)].join(' ')});
   }
   const status=(h:History):HistoryStatus=>{
     if(h.class!=='out-of-scope'&&direct.has(h.path)&&h.applicable)return 'DIRECT_CHANGE_REQUIRES_CHECK';
@@ -230,6 +233,13 @@ export function localPlan(policy:Policy,routes:Routes,pr:Plan,level:'L1'|'L2',ex
     if(profiles.includes('policy')){
       for(const tool of policy.profiles.policy?.tools??[])tools.add(tool);
       if(!profiles.includes('toolchain'))continue;
+    }
+    if(level==='L2'){
+      for(const rule of policy.rules.filter(r=>r.additive&&new RegExp(r.pattern,'u').test(file))){
+        const files=rule.profiles.flatMap(name=>policy.profiles[name]?.selections??[])
+          .flatMap(name=>strings(routes.selections[name]));
+        files.forEach(add);matches.push({file,tests:files});
+      }
     }
     const matched=policy.local.filter(rule=>new RegExp(rule.pattern,'u').test(file));
     if(!matched.length){unmapped.push(file);continue;}

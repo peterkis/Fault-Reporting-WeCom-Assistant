@@ -21,5 +21,5 @@ Dispatcher/Admin 可跨组。Action 授权在同一事务内查询 Pilot princip
 工作台提供根页面、待办、Ticket 视图和命名 Action 路由。HTML 含移动端 viewport 与
 最小可触控尺寸；它不是面向公网的产品部署，也不是医院统一门户。
 
-执行 `npm run p1:009:migrate` 和 `npm run test:p1:009`。测试验证越权、
+在隔离合成库执行 `npm run test:p1:009`。测试验证越权、
 内部备注隔离和本机 HTTP 契约，不验证真实用户、浏览器兼容矩阵或公网安全。

@@ -17,7 +17,7 @@ import {h5RecentSql} from './yxx-h5-batch-sql.mjs';
 import {beginH5Read,checkH5Read,finishH5Read,createH5ReadBatch,type H5ReadBudget,type H5ReadLease} from './yxx-h5-read-batch.mjs';
 import {readH5EntryRow,h5SupplementPage,readH5Supplements,recheckH5EntryBinding,withH5TimelineBudget} from './yxx-h5-entry.mjs';
 type ActiveContext=YxxMemberContext & {scope:YxxMemberScope};
-export interface YxxQueryOptions {manualAccess?:ManualMemberAccess|null;pool:PostgresPool;authorization:ReturnType<typeof createYxxSelfServiceAuthorization<IncomingMessage>>;store?:(Pick<YxxSelfServiceStore,'timeline'|'command'>&Partial<Pick<YxxSelfServiceStore,'timelineInTransaction'>>)|null;scopeSecret?:string;now?:()=>string;h5Lifecycle?:YxxH5Lifecycle|null;h5Profile?:YxxH5Profile|null;h5Media?:((input:{transaction:PostgresTransaction;scope:YxxMemberScope;requestRef:string})=>Promise<H5Media[]>)|null;h5MediaEntry?:((input:{transaction:PostgresTransaction;scope:YxxMemberScope;requestRef:string})=>Promise<H5EntryMedia[]>)|null}
+export interface YxxQueryOptions {manualAccess?:ManualMemberAccess|null;pool:PostgresPool;authorization:ReturnType<typeof createYxxSelfServiceAuthorization<IncomingMessage>>;store?:(Pick<YxxSelfServiceStore,'timeline'|'command'>&Partial<Pick<YxxSelfServiceStore,'timelineInTransaction'>>)|null;scopeSecret?:string;h5Lifecycle?:YxxH5Lifecycle|null;h5Profile?:YxxH5Profile|null;h5Media?:((input:{transaction:PostgresTransaction;scope:YxxMemberScope;requestRef:string})=>Promise<H5Media[]>)|null;h5MediaEntry?:((input:{transaction:PostgresTransaction;scope:YxxMemberScope;requestRef:string})=>Promise<H5EntryMedia[]>)|null}
 export interface YxxQueryInput {request:IncomingMessage;source?:YxxMemberSource|null;limit?:unknown;cursor?:string|null;requestRef?:string|undefined;publicRef?:string|undefined;ref?:string|undefined;kind?:'WEB_REQUEST'|'BOT_TICKET';ifNoneMatch?:string|null;after?:string|null;before?:string|null;clientCommandId?:unknown;v2?:boolean;search?:string|null;status?:H5ReportFilters['status']}
 declare const cursorMember:unique symbol;
 export type YxxReportCursor<Member extends string=string> = string & {readonly [cursorMember]:Member};
@@ -220,12 +220,7 @@ function botBindingHash(botId:string|null,userId:string|null) {
   return textHashP2016(JSON.stringify(['WECOM_AIBOT', botId, userId]));
 }
 
-function snapshotNow(now:(()=>string)|unknown) {
-  const value = typeof now === 'function' ? now() : now;
-  return epoch(value === undefined ? Date.now() : value);
-}
-
-function unfilteredReportsStatement(context:ActiveContext,selectedSource:YxxMemberSource|null,n:number,cursor:ReturnType<typeof decodeCursor>|null,snapshotEpoch:string) {
+function unfilteredReportsStatement(context:ActiveContext,selectedSource:YxxMemberSource|null,n:number,cursor:ReturnType<typeof decodeCursor>|null,snapshotEpoch:string|null) {
   const owner = context.bot_owner;
   const botId = owner?.botId ?? null;
   const botUserId = owner?.userId ?? null;
@@ -311,7 +306,6 @@ export function createYxxSelfServiceQuery({
   authorization,
   store = null,
   scopeSecret = 'yxx-self-service-query-secret-32-bytes',
-  now = () => String(Date.now()),
   h5Lifecycle=null,h5Profile=null,h5Media=null,h5MediaEntry=null,
 }:YxxQueryOptions & {feedbackStore?:YxxFeedbackStore|null}={} as YxxQueryOptions) {
   if (!pool?.connect || !authorization?.read || typeof scopeSecret !== 'string' || Buffer.byteLength(scopeSecret) < 16) {
@@ -339,12 +333,18 @@ export function createYxxSelfServiceQuery({
       ? null
       : decodeCursor(cursorValue as YxxReportCursor, cursorSecret, context.scope.scopeHash, selectedSource,
         context.scope.sourceCorpScope, context.scope.sourceAppScope);
-    const snapshotEpoch = cursor?.snapshot_epoch ?? snapshotNow(now);
     async function read(tx:PostgresTransaction){
+      // Report creation uses PostgreSQL's Shanghai clock. Never discard a committed
+      // report at a second boundary because an application host is behind the DB.
+      // All sources and all subsequent pages share the first page's signed cutoff.
+      const snapshotEpoch=cursor?.snapshot_epoch??epoch((await tx.query<{ms:string}>(
+        'SELECT platform.physical_epoch_ms()::text AS ms'
+      )).rows[0]?.ms);
       const original=selectedSource==='MANUAL'?[]:await listRows(tx,context,selectedSource,n,cursor,snapshotEpoch,filters);
-      return manual?mergeReports(original,await manual.list(tx,{limit:n,cursor,snapshotEpoch,filters})):original;
+      const rows=manual?mergeReports(original,await manual.list(tx,{limit:n,cursor,snapshotEpoch,filters})):original;
+      return {rows,snapshotEpoch};
     }
-    const rows=transaction?await read(transaction):await transactionP2016(pool,read);
+    const {rows,snapshotEpoch}=transaction?await read(transaction):await transactionP2016(pool,read);
     manual?.check();
     const page=reportItems(rows,n);
     const next = rows.length > n && page.length > 0
@@ -514,7 +514,8 @@ export function createYxxSelfServiceQuery({
           manual?.check();
           return {...base,view:'home',data:{recent_reports:rows,department_summary:null}} satisfies H5EntryResponse;
         }
-        const snapshotEpoch=snapshotNow(now);
+        // The home batch has no continuation. Its SQL evaluates the database clock in place.
+        const snapshotEpoch=null;
         const recent=input.view==='home'?unfilteredReportsStatement(context,null,3,null,snapshotEpoch).values:[];
         const currentLease=h5Reads.enqueue(currentBudget,input.view,profile.batchInput(context.scope,member,recent));lease=currentLease;
         const raw=await currentLease.result;currentBudget.check();profile.verifyBatchProof(member,raw.proof);

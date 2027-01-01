@@ -23,6 +23,6 @@ Outbox 产生 `ticket.auto_complete_reminder`（模板 `TICKET_AUTO_COMPLETE_REM
 把 `delivery_ids` 暴露给 P1-008 的提交后首次确认服务；后续补充同样在原 Inbox 事务内
 写 Ticket Event 与 Outbox。
 
-执行 `npm run p1:010:migrate` 和 `npm run test:p1:010`。卡片任务是本地、
+在隔离合成库执行 `npm run test:p1:010`。卡片任务是本地、
 持久化的回调处理契约；没有发送真实企业微信模板卡片，也没有真实客户端显示、点击或
 临床人员闭环观察。

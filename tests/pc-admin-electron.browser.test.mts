@@ -1,3 +1,4 @@
+import {pathToFileURL} from 'node:url';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
@@ -24,14 +25,18 @@ import {applyCard42cMigrations} from './helpers/full-schema-migrations.mjs';
 import {migrateRealtimeStreamTail} from '../app/server/scripts/realtime-stream-tail-migrate.mjs';
 
 interface DesktopProcess {child:ChildProcess;command:(action:string,expression?:string)=>Promise<unknown>;evaluate:(expression:string)=>Promise<unknown>;wait:(expression:string)=>Promise<void>;close:()=>Promise<void>}
-async function launchDesktop(root:string,stage:string,spki:string,name:string,entry:'official'|'embedded'='official'):Promise<DesktopProcess>{
- const data=path.join(root,'.local/electron/profiles',name);mkdirSync(data,{recursive:true});
+interface DesktopFixtures {
+ create:(dir:string)=>void;seal:(dir:string)=>void;track:(child:ChildProcess)=>void;finish:()=>boolean;
+}
+async function launchDesktop(resources:DesktopFixtures,root:string,stage:string,spki:string,name:string,entry:'official'|'embedded'='official'):Promise<DesktopProcess>{
+ const data=path.join(root,'.local/electron/profiles',name);resources.create(data);
  const env:NodeJS.ProcessEnv={...process.env,WECOM_DESKTOP_DATA_ROOT:data,WECOM_DESKTOP_TEST_STAGE:stage,WECOM_DESKTOP_TEST_SPKI:spki};delete env.ELECTRON_RUN_AS_NODE;
  // Observe real GUI startup; the driver must not override a hidden-launch flag by showing it itself.
  // The provider stays blocked by the test driver; official is the default for the business scenario.
  // Match the native navigation fixture. Unrelated windows can occlude the startup player
  // even when the test window is focused. Explicit hide/show is still exercised below.
  const child=spawn(path.join(root,'node_modules/electron/dist/electron.exe'),[stage,'--disable-features=CalculateNativeWinOcclusion',...(entry==='official'?['--wecom-login=official']:[])],{cwd:root,env,windowsHide:false,stdio:['ignore','pipe','pipe','ipc']});
+ resources.track(child);
  let nextId=1,ready=false;const pending=new Map<number,{resolve:(v:unknown)=>void;reject:(e:Error)=>void;timer:NodeJS.Timeout}>();
  const log:string[]=[];child.stderr?.on('data',(chunk:Buffer)=>{if(log.length<50)log.push(chunk.toString());});
  child.on('message',value=>{if(!value||typeof value!=='object')return;const r=object(value);if(r.ready===true){ready=true;return;}if(typeof r.id!=='number')return;const slot=pending.get(r.id);if(!slot)return;pending.delete(r.id);clearTimeout(slot.timer);if(r.ok===true)slot.resolve(r.result);else slot.reject(Error(String(r.error)));});
@@ -97,8 +102,10 @@ test('Windows Electron official fallback uses real staff sessions and formal bun
  }});
  assert.ok(tls,'owned TLS fixture must start');
  const processes:DesktopProcess[]=[],runId=randomUUID();
+ const helpers=await import(pathToFileURL(path.join(root,'.local/electron/compiled/fixture-resources.mjs')).href) as {desktopFixtures:(dir:string)=>DesktopFixtures};
+ const resources=helpers.desktopFixtures(root);
  try{
-  const stage=path.join(root,'.local/electron/temp','process-stage-'+runId);mkdirSync(stage,{recursive:true});
+  const stage=path.join(root,'.local/electron/temp','process-stage-'+runId);resources.create(stage);
   const startupFiles=['main.mjs','updates.mjs','update-window.mjs','policy.mjs','startup-state.mjs','valley-window.mjs','valley-preload.cjs','frame-playback.mjs','preload.cjs','unavailable.html','package.json','icon.ico','tray.ico','icon.png','chrome.html','login-chrome.html','chrome.css','recovery-valley.jpg','valley.html','valley.css','chrome.mjs','chrome-preload.cjs','startup.html','startup.css','startup.mjs','startup-preload.cjs','startup-video.mp4','startup-frames/manifest.json',...Array.from({length:68},(_,index)=>'startup-frames/'+String(index).padStart(3,'0')+'.webp')];
   for(const file of startupFiles){const target=path.join(stage,file);mkdirSync(path.dirname(target),{recursive:true});copyFileSync(path.join(root,'.local/electron/stage',file),target);}
   copyFileSync(path.join(root,'.local/electron/compiled/process-driver.mjs'),path.join(stage,'process-driver.mjs'));
@@ -106,11 +113,12 @@ test('Windows Electron official fallback uses real staff sessions and formal bun
   const manifest=path.join(stage,'package.json'),info=object(JSON.parse(readFileSync(manifest,'utf8')));
   writeFileSync(manifest,JSON.stringify({...info,main:'process-driver.mjs'}));
   writeFileSync(path.join(stage,'desktop.config.json'),JSON.stringify({schemaVersion:1,serverOrigin:tls.origin}));
+  resources.seal(stage);
   // The real Electron window uses the embedded entry with its external provider blocked.
   // Check the failure/recovery surface at the native minimum without treating the synthetic failure as a provider outage.
   let embedded:DesktopProcess|undefined;
   try{
-   authOffset=0;embedded=await launchDesktop(root,stage,tls.certificateSpki,'integration-'+runId+'-minimum','embedded');
+   authOffset=0;embedded=await launchDesktop(resources,root,stage,tls.certificateSpki,'integration-'+runId+'-minimum','embedded');
    await embedded.command('resize','[900,650]');
    await embedded.wait('document.getElementById("desktop-login")?.dataset.loginPanel==="failed"&&document.body?.dataset.loginScene==="ready"');
    const geometry=object(await embedded.evaluate(`(()=>{const status=document.getElementById('login-status'),button=document.getElementById('retry-login'),link=document.querySelector('.login-panel-recovery a');const s=status.getBoundingClientRect(),b=button.getBoundingClientRect(),l=link.getBoundingClientRect(),hit=(node,r)=>{const found=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return found===node||node.contains(found);};return {width:innerWidth,height:innerHeight,scale:devicePixelRatio,statusTop:s.top,statusBottom:s.bottom,buttonBottom:b.bottom,linkBottom:l.bottom,buttonHit:hit(button,b),linkHit:hit(link,l)};})()`));
@@ -120,7 +128,7 @@ test('Windows Electron official fallback uses real staff sessions and formal bun
    assert.equal(geometry.buttonHit,true);assert.equal(geometry.linkHit,true);console.log('ELECTRON_MINIMUM_EMBEDDED_RECOVERY',JSON.stringify({...geometry,provider:'BLOCKED_SYNTHETIC'}));
   }finally{await embedded?.close();authOffset=-6*60_000;}
   for(actor=0;actor<3;actor++){
-   const desktop=await launchDesktop(root,stage,tls.certificateSpki,'integration-'+runId+'-'+actor);processes.push(desktop);
+   const desktop=await launchDesktop(resources,root,stage,tls.certificateSpki,'integration-'+runId+'-'+actor);processes.push(desktop);
    if(actor===0){
     await desktop.wait('document.body?.innerText.includes("合成企业微信二维码登录")');
     assert.equal(heldQrRequests,1);authOffset=0;
@@ -263,7 +271,7 @@ test('Windows Electron official fallback uses real staff sessions and formal bun
     const pid=a.child.pid;
     await a.close();
     actor=0;
-    a=await launchDesktop(root,stage,tls.certificateSpki,'integration-'+runId+'-0');
+    a=await launchDesktop(resources,root,stage,tls.certificateSpki,'integration-'+runId+'-0');
     processes[0]=a;
     assert.notEqual(a.child.pid,pid);
     await a.wait('document.querySelector("[data-realtime-status]")?.dataset.realtimeStatus==="live"');
@@ -317,4 +325,5 @@ test('Windows Electron official fallback uses real staff sessions and formal bun
  }finally{
   for(const desktop of processes)await desktop.close();await tls.close();await runtime?.stop();await auth?.close();
  }
+ resources.finish();
 }));

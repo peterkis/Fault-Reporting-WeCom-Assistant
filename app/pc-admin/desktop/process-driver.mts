@@ -50,7 +50,7 @@ app.once('ready',()=>{
     alive:()=>true,
     async finish(result){
       if(result==='BLOCKED'){dialogs++;return;}
-      if(typeof result!=='string')writeFileSync(path.join(stage,'relaunch.json'),JSON.stringify(result));
+      if(typeof result!=='string')writeFileSync(path.join(process.env.WECOM_DESKTOP_DATA_ROOT!,'relaunch.json'),JSON.stringify(result),{flag:'wx'});
     },
   });
   for(const partition of ['persist:workbench','desktop-updates'])session.fromPartition(partition).setCertificateVerifyProc((request,callback)=>{

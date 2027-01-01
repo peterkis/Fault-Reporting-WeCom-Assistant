@@ -8104,6 +8104,21 @@
     }
   },
   "selections": {
+    "pr-media-access": [
+      "tests/workbench-media-employee-read.browser.test.mts",
+      "tests/workbench-media-employee-read.integration.test.mts",
+      "tests/workbench-detail-media.browser.test.mts",
+      "tests/workbench-media-compression.test.mts",
+      "tests/workbench-media-compression.integration.test.mts",
+      "tests/yxx-h5-media-controller.test.mts",
+      "tests/yxx-h5-media-races.integration.test.mts",
+      "tests/wbint-t16-attachment-resources.integration.test.mts",
+      "tests/wbint-t16-attachments.browser.test.mts",
+      "tests/wbint-t16-attachments.integration.test.mts",
+      "tests/wbint-t16-attachments.test.mts",
+      "tests/yxx-h5-media.integration.test.mts",
+      "tests/yxx-h5-media.test.mts"
+    ],
     "skip-locked-claims": [
       "tests/skip-locked-claims-migration.integration.test.mts"
     ],

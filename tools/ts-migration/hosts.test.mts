@@ -1,3 +1,5 @@
+import ts from 'typescript';
+import {createRequire,isBuiltin} from 'node:module';
 import {workbenchModules,runtimeLock} from './workbench-package.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -442,4 +444,37 @@ test('human release excludes validation entrypoints, checks imports and only ins
 test('retired workbench assets cannot be declared in the build input',()=>{
  const manifest=record(JSON.parse(readFileSync(path.join(original,'tools/ts-migration/resources.json'),'utf8')) as unknown);
  assert.equal(strings(manifest.files).some(file=>file.startsWith('web/p2-workbench/')),false);
+});
+
+test('npm commands resolve their complete static module graph without executing operator scripts',()=>{
+ const scripts=record(JSON.parse(readFileSync(path.join(original,'package.json'),'utf8')) as unknown).scripts;
+ const seen=new Set<string>();
+ function check(file:string){
+  if(seen.has(file))return;
+  seen.add(file);
+  assert.ok(existsSync(file),'Missing entry or static dependency '+path.relative(original,file));
+  const source=ts.createSourceFile(file,readFileSync(file,'utf8'),ts.ScriptTarget.Latest,false);
+  for(const statement of source.statements){
+   if(!ts.isImportDeclaration(statement)&&!ts.isExportDeclaration(statement))continue;
+   const spec=statement.moduleSpecifier;
+   if(!spec||!ts.isStringLiteral(spec))continue;
+   if(spec.text.startsWith('.'))check(path.resolve(path.dirname(file),spec.text));
+   else if(!isBuiltin(spec.text))createRequire(file).resolve(spec.text);
+  }
+ }
+ const commands=record(scripts);
+ for(const required of ['status','init','migrate','verify','backup','restore-check'])assert.equal(typeof commands['db:'+required],'string');
+ for(const [name,value] of Object.entries(commands)){
+  assert.ok(typeof value==='string');
+  for(const step of value.split(' && ')){
+   const parts=step.split(/\s+/u);
+   if(parts[0]==='npm'&&parts[1]==='run'){assert.equal(typeof commands[parts[2]??''],'string',name);continue;}
+   if(parts[0]==='pwsh'){
+    const index=parts.indexOf('-File');assert.ok(index>0&&existsSync(path.join(original,parts[index+1]??'')),name);continue;
+   }
+   const entry=parts.find(v=>/\.[cm]?[jt]s$/u.test(v));
+   assert.ok(parts[0]==='node'&&entry,'Unsupported npm entry '+name);
+   check(path.resolve(original,entry));
+  }
+ }
 });

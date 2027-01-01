@@ -63,6 +63,15 @@
     }
   ],
   "profiles": {
+    "media-access": {
+      "selections": [
+        "pr-media-access"
+      ],
+      "tools": [],
+      "build": true,
+      "pyyaml": false,
+      "windows": false
+    },
     "claim-indexes": {
       "selections": ["skip-locked-claims"],
       "tools": [], "build": true, "pyyaml": false, "windows": false
@@ -230,6 +239,14 @@
     }
   },
   "rules": [
+    {
+      "pattern": "^(?:app/server/(?:scripts/(?:human-workbench(?:-role)?|workbench-role-services|p2-g1-(?:process|isolated)-role)|src/(?:p1-009-pilot-access-workbench|p2-006-workbench-authorization|p2-016-(?:runtime|ticket-query|workbench-(?:http|wecom-auth))|p2-g1-(?:runtime|process-cluster|test-authentication|browser-sessions)|human-workbench-(?:cluster|configuration)|workbench-(?:auth-contract|attachments?|attachment-store|command-session|media-http|staff-access)|yxx-(?:h5-(?:media(?:-[a-z-]+)?|runtime|http)|self-service-(?:authorization|query)|application-member-auth)))\\.mts$|app/pc-admin/src/(?:features/attachments/|app/authorization\\.)|app/h5/src/(?:lib/(?:prepare-)?media\\.|hooks/useMedia\\.|session\\.)|tests/helpers/(?:isolated-workbench-runtime|human-workbench-boundaries-role|employee-media))",
+      "profiles": [
+        "media-access"
+      ],
+      "additive": true,
+      "reason": "Exercise item-scoped reads, media conversion and authorization after waits alongside the existing host checks."
+    },
     {
       "pattern": "^(?:database/formal/|app/server/(?:src/platform/(?:database-catalog|formal-database)|scripts/formal-db)|tests/(?:helpers/)?formal-database)",
       "profiles": ["mvp"],

@@ -542,3 +542,43 @@ test('signed H5 phone lookup uses verified raw ID, preserves only mobile after e
   }finally{phones.close();}
  },{mvpNotificationsEnabled:true,manualRoundConsumption:true});
 });
+
+test('H5 OPEN pagination uses database time across a second boundary and stable keys for concurrent submissions',{timeout:180000},async t=>{
+ await withT24Fixture(async f=>{
+  await f.pool.query(await readFile(sourceFile('database/migrations/064_yixiaoxiu_h5_member_service.sql'),'utf8'));
+  const a=scope(),store=createYxxSelfServiceStore({pool:f.pool,scopeSecret:secret,h5Enabled:true});
+  const authorization=createYxxSelfServiceAuthorization({profile:'MEMBER_SELF_SERVICE',flags,authenticate:async()=>auth(a),recheck:Object.assign(async()=>auth(a),{localOnly:true as const})});
+  const query=createYxxSelfServiceQuery({pool:f.pool,authorization,store,scopeSecret:secret});
+  const submit=async (description:string)=>(await store.accept({scope:a,input:{...request(description),media_refs:[]}})).receipt.request_ref;
+  const firstRef=await submit('MATCH-A 合成打印故障');
+  const before=Number((await f.pool.query<{ms:string}>('SELECT platform.physical_epoch_ms()::text AS ms')).rows[0]?.ms);
+  await f.pool.query('SELECT pg_sleep(1.01)');
+  await submit('OTHER 合成网络故障');
+  const secondRef=await submit('MATCH-B 合成打印故障');
+  const req=new IncomingMessage(new Socket());
+  const page=(cursor:string|null=null)=>query.list({request:req,v2:true,limit:1,search:'MATCH',status:'OPEN',cursor});
+  try{
+   // Simulate the app clock still being in the preceding database second.
+   const slow=t.mock.method(Date,'now',()=>before);
+   const first=await page().finally(()=>slow.mock.restore());
+   assert.equal(first.items.length,1);
+   assert.ok(first.next_cursor,'both committed matches must be visible even if the application clock trails PostgreSQL');
+   assert.equal(first.items[0]?.ref,secondRef);
+   const refs=await Promise.all(Array.from({length:5},(_,i)=>submit('MATCH-'+i+' 合成并发报修')));
+   const expected=new Set([firstRef,secondRef,...refs]);
+   const seen=new Set<string>();
+   let result=await page();
+   await f.pool.query('SELECT pg_sleep(1.01)');
+   const late=await submit('MATCH-LATE 新增报修');
+   for(;;){
+    const item=result.items[0];assert.ok(item);assert.equal(result.items.length,1);
+    assert.ok(expected.has(item.ref)&&!seen.has(item.ref));seen.add(item.ref);
+    if(!result.next_cursor)break;
+    assert.ok(seen.size<expected.size);
+    result=await page(result.next_cursor);
+   }
+   assert.deepEqual(seen,expected);
+   assert.equal((await page()).items[0]?.ref,late);
+  }finally{req.destroy();}
+ });
+});
