@@ -51,8 +51,15 @@ test('compiled receive-only Bot admits a new visible sender and group, deduplica
     await until(async()=> (await trace()).filter(v=>v.event==='member-read').length===4);
     await until(async()=> (await pool.query<{n:number}>('SELECT count(*)::int AS n FROM pilot_ticket.ticket')).rows[0]?.n===2);
     await until(async()=> (await pool.query<{n:number}>("SELECT count(*)::int AS n FROM intake.ticket_reporter_profile WHERE state='RESOLVED'")).rows[0]?.n===2);
-    const profiles=(await pool.query<{reporter_name:string;reporter_department:string;profile_source:string}>("SELECT reporter_name,reporter_department,profile_source FROM intake.ticket_reporter_profile ORDER BY reporter_name")).rows;
-    assert.deepEqual(profiles.map(row=>row.reporter_name),['自动采集私聊报修人','自动采集群报修人']);
+    // Locale-dependent name order cannot identify which sender owns a profile.
+    const profiles=(await pool.query<{sender:string;reporter_name:string;reporter_department:string;profile_source:string}>(`
+      SELECT i.reporter_wecom_userid AS sender,p.reporter_name,p.reporter_department,p.profile_source
+      FROM intake.ticket_reporter_profile p LEFT JOIN intake.service_intake i ON i.id=p.source_intake_id
+      ORDER BY i.reporter_wecom_userid COLLATE "C"`)).rows;
+    assert.deepEqual(profiles.map(row=>[row.sender,row.reporter_name]),[
+     ['new-visible-group-member','自动采集群报修人'],
+     ['new-visible-member','自动采集私聊报修人'],
+    ]);
     assert.equal(profiles.every(row=>row.reporter_department==='自动采集合成科室'&&row.profile_source==='REPORT_SNAPSHOT'),true);
     assert.equal(object(object(controller.readiness).checks).ticket_reporter_profiles_schema,true);
     const inputs=await pool.query<{chat_type:string;sender_user_id:string;chat_id:string|null}>('SELECT chat_type,sender_user_id,chat_id FROM channel.message_inbox ORDER BY id');
