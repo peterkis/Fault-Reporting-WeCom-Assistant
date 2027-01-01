@@ -1,0 +1,33 @@
+name: Supply the isolated PostgreSQL 18 clients
+description: Run pg_dump and pg_restore from the exact database service used by this Linux job
+inputs:
+  container:
+    description: Current job's PostgreSQL service container ID
+    required: true
+runs:
+  using: composite
+  steps:
+  - shell: bash
+    env:
+      CONTAINER: ${{ inputs.container }}
+    run: |
+      set -euo pipefail
+      [[ "$CONTAINER" =~ ^[a-f0-9]{64}$ ]]
+      bin="$(mktemp -d "$RUNNER_TEMP/pg18-clients.XXXXXX")"
+      for tool in pg_dump pg_restore; do
+        {
+          echo '#!/usr/bin/env bash'
+          echo 'set -euo pipefail'
+          printf 'container=%q\ntool=%q\n' "$CONTAINER" "$tool"
+          cat <<'SCRIPT'
+      if [[ "${1:-}" != --version ]]; then
+        [[ "${PGHOST:-}" == 127.0.0.1 && "${PGPORT:-}" == 5432 ]]
+        [[ "${PGDATABASE:-}" =~ ^p2_015_b0001_[a-z0-9_]+$ ]]
+      fi
+      exec docker exec -i --env PGHOST --env PGPORT --env PGUSER --env PGDATABASE --env PGPASSWORD --env PGSSLMODE "$container" "$tool" "$@"
+      SCRIPT
+        } > "$bin/$tool"
+        chmod 700 "$bin/$tool"
+        "$bin/$tool" --version | grep -E 'PostgreSQL\) 18\.'
+      done
+      echo "$bin" >> "$GITHUB_PATH"

@@ -116,6 +116,9 @@ jobs:
         ref: ${{ github.event.pull_request.head.sha }}
         fetch-depth: 0
         persist-credentials: false
+    - uses: ./.github/actions/pg18-tools
+      with:
+        container: ${{ job.services.postgres.id }}
     - uses: ./.github/actions/pr-check
       with:
         base: ${{ github.event.pull_request.base.sha }}
@@ -315,6 +318,9 @@ jobs:
         ref: ${{ github.event.pull_request.head.sha || github.sha }}
         fetch-depth: 0
         persist-credentials: false
+    - uses: ./.github/actions/pg18-tools
+      with:
+        container: ${{ job.services.postgres.id }}
     - name: Retain checkout line endings for hermetic Git preflight
       run: git config --local core.autocrlf true
     - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
@@ -532,6 +538,9 @@ jobs:
         ref: ${{ github.event.pull_request.head.sha || github.sha }}
         fetch-depth: 0
         persist-credentials: false
+    - uses: ./.github/actions/pg18-tools
+      with:
+        container: ${{ job.services.postgres.id }}
     - run: git config --local core.autocrlf true
     - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
       with:

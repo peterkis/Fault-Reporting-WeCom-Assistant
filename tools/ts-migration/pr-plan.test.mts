@@ -513,6 +513,18 @@ test('resource preparation and builds stay on mutually exclusive actual workflow
   const jobs=record(yaml('.github/workflows/types-migration.yml').jobs),action=yaml('.github/actions/pr-check/action.yml');
   assert.equal(record(jobs['pr-docs']).services,undefined);assert.equal(record(jobs['pr-no-database']).services,undefined);
   assert.match(String(record(jobs['pr-no-database']).if),/lane == 'no-database'/u);assert.match(String(record(jobs['pr-database']).if),/lane == 'database'/u);
+  // A runner may have an older host pg_dump. Keep backup and recovery tests on
+  // the same PostgreSQL major as the job's isolated service, including full runs.
+  for(const [name,job] of Object.entries(jobs)){
+    const data=record(job),steps=data.steps;assert.ok(Array.isArray(steps));
+    const installed=steps.map(record).filter(step=>step.uses==='./.github/actions/pg18-tools');
+    const expected=['pr-database','current-regression','strict-readiness'].includes(name);
+    assert.equal(installed.length,expected?1:0,name);
+    if(expected){
+      assert.equal(record(record(data.services).postgres).image,'postgres:18');
+      assert.equal(record(installed[0]?.with).container,'$'+'{{ job.services.postgres.id }}');
+    }
+  }
   const database=record(jobs['pr-database']),strategy=record(database.strategy);
   assert.equal(record(record(jobs['pr-plan']).outputs).database_shards,'${{ steps.plan.outputs.database_shards }}');
   assert.equal(record(strategy.matrix).include,'${{ fromJSON(needs.pr-plan.outputs.database_shards) }}');
