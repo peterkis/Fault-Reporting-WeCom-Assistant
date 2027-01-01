@@ -63,6 +63,51 @@
     }
   ],
   "profiles": {
+    "risk-chat": {
+      "selections": [
+        "risk-chat"
+      ],
+      "tools": [],
+      "build": true,
+      "pyyaml": false,
+      "windows": false
+    },
+    "risk-notification": {
+      "selections": [
+        "risk-notification"
+      ],
+      "tools": [],
+      "build": true,
+      "pyyaml": false,
+      "windows": false
+    },
+    "risk-draft": {
+      "selections": [
+        "risk-draft"
+      ],
+      "tools": [],
+      "build": true,
+      "pyyaml": false,
+      "windows": false
+    },
+    "risk-close": {
+      "selections": [
+        "risk-close"
+      ],
+      "tools": [],
+      "build": true,
+      "pyyaml": false,
+      "windows": false
+    },
+    "risk-restore": {
+      "selections": [
+        "risk-restore"
+      ],
+      "tools": [],
+      "build": true,
+      "pyyaml": false,
+      "windows": false
+    },
     "media-access": {
       "selections": [
         "pr-media-access"
@@ -240,7 +285,47 @@
   },
   "rules": [
     {
-      "pattern": "^(?:app/server/(?:scripts/(?:human-workbench(?:-role)?|workbench-role-services|p2-g1-(?:process|isolated)-role)|src/(?:p1-009-pilot-access-workbench|p2-006-workbench-authorization|p2-016-(?:runtime|ticket-query|workbench-(?:http|wecom-auth))|p2-g1-(?:runtime|process-cluster|test-authentication|browser-sessions)|human-workbench-(?:cluster|configuration)|workbench-(?:auth-contract|attachments?|attachment-store|command-session|media-http|staff-access)|yxx-(?:h5-(?:media(?:-[a-z-]+)?|runtime|http)|self-service-(?:authorization|query)|application-member-auth)))\\.mts$|app/pc-admin/src/(?:features/attachments/|app/authorization\\.)|app/h5/src/(?:lib/(?:prepare-)?media\\.|hooks/useMedia\\.|session\\.)|tests/helpers/(?:isolated-workbench-runtime|human-workbench-boundaries-role|employee-media))",
+      "pattern": "^(?:app/server/src/(?:conversation-(?:rule-admission|topic-scope)|p2-006-workbench-command-facade|mvp-group-replies|p2-005-conversation-control|p2-004-communication-delivery-worker)|tests/helpers/conversation-inbox)\\.mts$|^plans/(?:testing-policy|typescript-migration/test-routing)\\.json$",
+      "profiles": [
+        "risk-chat"
+      ],
+      "additive": true,
+      "reason": "Team reception, topic reassignment and delivery admission."
+    },
+    {
+      "pattern": "^app/server/src/(?:mvp-notification-policy|workbench-ticket-round-notifications|service-closure-notifications|workbench-(?:app|group)-notification-(?:sender|target)|p2-016-(?:ticket-notification-(?:policy|projector)|wecom-sender)|p1-007-notification-outbox|p2-004-communication-delivery-worker|workbench-ticket-unassign)\\.mts$|^plans/(?:testing-policy|typescript-migration/test-routing)\\.json$",
+      "profiles": [
+        "risk-notification"
+      ],
+      "additive": true,
+      "reason": "Actual handling, independent destinations, withdrawal and uncertain delivery."
+    },
+    {
+      "pattern": "^app/pc-admin/src/features/(?:drafts/(?:encrypted-drafts|use-manual-editor|use-note-draft)\\.ts|manual-report/(?:ManualDraftSlots\\.tsx|use-manual-report-draft\\.ts)|manual-review/use-review-draft\\.ts|ticket-waiting/ClosureActions\\.tsx)$|^plans/(?:testing-policy|typescript-migration/test-routing)\\.json$",
+      "profiles": [
+        "risk-draft"
+      ],
+      "additive": true,
+      "reason": "Encrypted draft recovery, original commands and identity boundaries."
+    },
+    {
+      "pattern": "^(?:app/pc-admin/src/(?:features/(?:ticket-waiting/ClosureActions\\.tsx|manual-review/(?:ReviewWorkspace\\.tsx|use-review-draft\\.ts))|design/components/TicketCard/(?:closure-presentation\\.ts|ClosureDialog\\.tsx))|app/server/src/(?:service-closure-records|workbench-intake-closure|p2-016-(?:ticket-command-facade|manual-review-facade)|p2-015-(?:manual-review|domain-contracts))\\.mts)$|^plans/(?:testing-policy|typescript-migration/test-routing)\\.json$",
+      "profiles": [
+        "risk-close"
+      ],
+      "additive": true,
+      "reason": "Separate the three closing reasons from the full manual review vocabulary."
+    },
+    {
+      "pattern": "^(?:database/formal/|app/server/(?:scripts/(?:formal-db|backup-snapshot|retention-cleanup-check)|src/(?:platform/(?:database-catalog|formal-database)|p1-011-encrypted-backup|yxx-h5-media(?:-store)?|retention-cleanup-skeleton))\\.mts$|tests/(?:formal-database\\.integration\\.test|helpers/formal-database)\\.mts$)|^plans/(?:testing-policy|typescript-migration/test-routing)\\.json$",
+      "profiles": [
+        "risk-restore"
+      ],
+      "additive": true,
+      "reason": "Exercise formal backup, media inventory and post-restore increments."
+    },
+    {
+      "pattern": "^(?:app/server/(?:scripts/(?:human-workbench(?:-role)?|workbench-role-services|p2-g1-(?:process|isolated)-role)|src/(?:p1-009-pilot-access-workbench|p2-006-workbench-authorization|p2-016-(?:runtime|ticket-query|workbench-(?:http|wecom-auth))|p2-g1-(?:runtime|process-cluster|test-authentication|browser-sessions)|human-workbench-(?:cluster|configuration)|workbench-(?:auth-contract|attachments?|attachment-store|command-session|media-http|staff-access)|yxx-(?:h5-(?:media(?:-[a-z-]+)?|runtime|http)|self-service-(?:authorization|query)|application-member-auth)))\\.mts$|app/pc-admin/src/(?:features/attachments/|app/authorization\\.)|app/h5/src/(?:lib/(?:prepare-)?media\\.|hooks/useMedia\\.|session\\.)|tests/helpers/(?:isolated-workbench-runtime|human-workbench-boundaries-role|employee-media))|^(?:app/server/src/(?:workbench-web-report|web01-workbench-(?:query|http)|p2-006-workbench-http)|tests/helpers/detail-restructure-fixture)\\.mts$|^plans/(?:testing-policy|typescript-migration/test-routing)\\.json$",
       "profiles": [
         "media-access"
       ],
@@ -873,9 +958,10 @@
     {
       "path": "tests/t36-bound-draft-target.browser.test.mts",
       "class": "on-demand",
+      "batch_triggers": ["^app/pc-admin/src/features/(?:drafts/(?:encrypted-drafts|use-manual-editor|use-note-draft)\\.ts|manual-report/(?:ManualDraftSlots\\.tsx|use-manual-report-draft\\.ts)|manual-review/use-review-draft\\.ts|ticket-waiting/ClosureActions\\.tsx)$|^plans/(?:testing-policy|typescript-migration/test-routing)\\.json$"],
       "risk": "Full browser draft experience: encrypted draft restore, revision races and draft isolation",
       "applicable": false,
-      "disposition": "完整草稿体验 may be deferred. Submitted-command UNKNOWN confirmation and original-UUID recovery stay required in the default profiles (see policy.required). Runs when draft code changes.",
+      "disposition": "Targeted L2 and PR regression for draft changes. Retain the existing on-demand scope for related paths.",
       "replacement": [],
       "triggers": [
         "^app/pc-admin/src/features/drafts/",
@@ -2300,9 +2386,10 @@
     {
       "path": "tests/wbint-t22-draft-races.browser.test.mts",
       "class": "on-demand",
+      "batch_triggers": ["^app/pc-admin/src/features/(?:drafts/(?:encrypted-drafts|use-manual-editor|use-note-draft)\\.ts|manual-report/(?:ManualDraftSlots\\.tsx|use-manual-report-draft\\.ts)|manual-review/use-review-draft\\.ts|ticket-waiting/ClosureActions\\.tsx)$|^plans/(?:testing-policy|typescript-migration/test-routing)\\.json$"],
       "risk": "Full conversation center: inbox, topic history, conversation handling and composer drafts",
       "applicable": false,
-      "disposition": "完整会话中心 is kept as needed, not a first-version prerequisite. Runs when conversation code changes; SSE identity/scope recovery stays required through wbint-t22-realtime-tracer. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Targeted L2 and PR regression for draft changes. Retain the existing on-demand scope for related paths.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*[Cc]onversation"
@@ -2311,9 +2398,10 @@
     {
       "path": "tests/wbint-t22-draft-coexist.browser.test.mts",
       "class": "on-demand",
+      "batch_triggers": ["^app/pc-admin/src/features/(?:drafts/(?:encrypted-drafts|use-manual-editor|use-note-draft)\\.ts|manual-report/(?:ManualDraftSlots\\.tsx|use-manual-report-draft\\.ts)|manual-review/use-review-draft\\.ts|ticket-waiting/ClosureActions\\.tsx)$|^plans/(?:testing-policy|typescript-migration/test-routing)\\.json$"],
       "risk": "Full conversation center: inbox, topic history, conversation handling and composer drafts",
       "applicable": false,
-      "disposition": "完整会话中心 is kept as needed, not a first-version prerequisite. Runs when conversation code changes; SSE identity/scope recovery stays required through wbint-t22-realtime-tracer. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Targeted L2 and PR regression for draft changes. Retain the existing on-demand scope for related paths.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*[Cc]onversation"
@@ -3341,9 +3429,10 @@
     {
       "path": "tests/conversation-inbox.integration.test.mts",
       "class": "on-demand",
+      "batch_triggers": ["^(?:app/server/src/(?:conversation-(?:rule-admission|topic-scope)|p2-006-workbench-command-facade|mvp-group-replies|p2-005-conversation-control|p2-004-communication-delivery-worker)|tests/helpers/conversation-inbox)\\.mts$|^plans/(?:testing-policy|typescript-migration/test-routing)\\.json$"],
       "risk": "Full conversation center: inbox, topic history, conversation handling and composer drafts",
       "applicable": false,
-      "disposition": "完整会话中心 is kept as needed, not a first-version prerequisite. Runs when conversation code changes; SSE identity/scope recovery stays required through wbint-t22-realtime-tracer. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Targeted L2 and PR regression for chat changes. Retain the existing on-demand scope for related paths.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*[Cc]onversation"
