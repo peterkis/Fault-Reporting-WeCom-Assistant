@@ -149,6 +149,28 @@ test('compact H5 and worker retain a single playable 30fps master and poster tha
   await browser.waitFor('document.querySelector(".detail-media-dialog video")?.readyState>=2');
   assert.equal(await browser.evaluate('document.querySelector(".detail-media-dialog video").videoWidth'),640);
   assert.ok(observation.records.some(r=>r.path.includes(ref)&&r.range&&r.status===206));
+  // Replay the same URLs while switching accounts. A previous authorized byte range
+  // must not grant the next range, metadata, poster or download to the new viewer.
+  const allowed=f.cookies[0],other=f.cookies[1],principal=f.principals[0],outsider=f.principals[1];
+  assert.ok(allowed&&other&&principal&&outsider);
+  const asset=(variant:string)=>f.origin+'/api/workbench/items/ticket/'+seeded.ticketId+'/web-report/media/'+ref+'?variant='+variant;
+  const probe=(cookie:string,variant:string,method='GET')=>fetch(asset(variant),{method,headers:{cookie,range:'bytes=32-63'}});
+  const first=await probe(allowed,'PLAYABLE');assert.equal(first.status,206);assert.equal((await first.arrayBuffer()).byteLength,32);
+  await f.pool.query('DELETE FROM pilot_ticket.pilot_team_member WHERE principal_id=$1',[outsider.id]);
+  await f.pool.query('DELETE FROM pilot_ticket.pilot_principal_role WHERE principal_id=$1',[outsider.id]);
+  await f.pool.query("INSERT INTO pilot_ticket.pilot_principal_role(principal_id,role) VALUES($1,'HANDLER')",[outsider.id]);
+  const denied=async(user:string)=>{
+   for(const variant of ['THUMBNAIL','PLAYABLE','ORIGINAL'])for(const method of ['HEAD','GET']){
+    const response=await probe(user,variant,method);
+    assert.ok([401,403,404].includes(response.status),variant+' '+method+' '+response.status);
+    for(const h of ['accept-ranges','content-range','content-disposition'])assert.equal(response.headers.has(h),false);
+    await response.arrayBuffer();
+   }
+  };
+  await denied(other);
+  const poster=await probe(allowed,'THUMBNAIL');assert.equal(poster.status,206);await poster.arrayBuffer();
+  await f.pool.query('UPDATE pilot_ticket.pilot_principal SET is_active=false WHERE id=$1',[principal.id]);
+  await denied(allowed);
  }catch(error){failure=error;}finally{
   observation.close();
   await closeBrowserTestResources([async()=>{await browser?.close();},()=>app.close(),()=>worker.close(),()=>seeded.media.close(),()=>unlink(path)],failure);

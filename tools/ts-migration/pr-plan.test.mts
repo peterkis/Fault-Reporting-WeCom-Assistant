@@ -557,3 +557,34 @@ test('resource preparation and builds stay on mutually exclusive actual workflow
   const cleanup=nativeSteps.map(record).find(s=>s.name==='Stop and remove only the owned native test cluster');assert.ok(cleanup);assert.equal(cleanup.if,"${{ always() && steps.native-pg.outputs.owned == 'true' }}");
   assert.match(String(cleanup.run),/if \(\$LASTEXITCODE -ne 3\) \{ throw 'NATIVE_DATABASE_STILL_RUNNING' \}/u);assert.match(String(cleanup.run).trim(),/exit 0$/u,'a verified stopped pg_ctl status must not become the PowerShell step exit code');
 });
+
+test('media authorization checks accumulate alongside the primary host and execute once on the required platform',()=>{
+ const critical=[
+  "tests/workbench-media-employee-read.integration.test.mts",
+  "tests/workbench-media-employee-read.browser.test.mts",
+  "tests/wbint-t16-attachments.integration.test.mts",
+  "tests/workbench-detail-media.browser.test.mts",
+  "tests/workbench-media-compression.integration.test.mts",
+  "tests/yxx-h5-media-races.integration.test.mts"
+];
+ const inputs=['app/server/src/p2-g1-runtime.mts','app/server/scripts/human-workbench-role.mts',
+   'app/server/src/p2-016-workbench-wecom-auth.mts','app/server/src/workbench-command-session.mts',
+   'app/server/src/workbench-media-http.mts','app/server/src/workbench-attachments.mts',
+   'app/server/src/workbench-staff-access.mts','app/pc-admin/src/features/attachments/client.ts',
+   'app/server/src/yxx-h5-media-store.mts','tests/helpers/isolated-workbench-runtime.mts'];
+ for(const input of inputs){
+   const pr=plan(input),batch=localPlan(policy(),routes,pr,'L2');
+   for(const target of [pr,batch]){
+    const files=target.selection.entries.map(entry=>entry.path);
+    for(const path of critical)assert.equal(files.filter(p=>p===path).length,1,input+' '+path);
+    assert.ok(target.requirements.browser&&target.requirements.database&&target.requirements.ffmpeg);
+   }
+ }
+ const combined=plan(...inputs);
+ const groups=databaseShards(combined);
+ const selected=groups.flatMap(id=>prExecution(combined,id+'-of-'+groups.length).entries.map(e=>e.path));
+ for(const file of critical)assert.equal(selected.filter(p=>p===file).length,1);
+ assert.ok(paths(combined).includes('tests/workbench-desktop-session-logout.browser.test.mts'));
+ assert.ok(paths(combined).includes('tests/human-workbench-process.browser.test.mts'));
+ assert.ok(!plan('README.md').profiles.includes('media-access'));
+});
