@@ -1,6 +1,6 @@
 import {createHumanWorkbenchRuntime} from '../app/server/src/p2-016-runtime.mjs';
 import {createP2G1Runtime} from '../app/server/src/p2-g1-runtime.mjs';
-import {runApp} from '../app/server/scripts/p2-g1-process-role.mjs';
+import {runApp} from '../app/server/scripts/workbench-role-services.mjs';
 import {checkWorkbenchPlan} from '../app/server/src/workbench-check.mjs';
 import {workbenchFeatures,humanMemberService} from '../app/server/src/workbench-profile.mjs';
 import {registeredMediaSource} from '../app/server/src/human-workbench-configuration.mjs';

@@ -26,8 +26,9 @@ test('the original preflight npm command runs the validated artifact and keeps c
   assert.doesNotMatch(run.stdout + run.stderr, /synthetic-secret|synthetic-owner|synthetic-group/u);
 });
 
-test('the serve npm command reaches the same artifact and retains unsupported-argument rejection', () => {
-  const run = spawnSync(process.execPath, [npmLauncher, 'run', 'p1:serve', '--', '--unsupported'], { cwd: source, env, encoding: 'utf8', windowsHide: true, timeout: 30_000 });
+test('the old server cannot start through npm or the compiled preflight', () => {
+  assert.equal(Object.hasOwn(JSON.parse(readFileSync(path.join(source,'package.json'),'utf8')).scripts,'p1:serve'),false);
+  const run=spawnSync(process.execPath,[path.join(source,'.build/runtime/app/server/src/p1-001-pilot-foundation.mjs'),'--serve'],{cwd:source,env,encoding:'utf8',windowsHide:true,timeout:30_000});
   assert.equal(run.status, 1, run.stdout + run.stderr);
   assert.match(run.stdout, /pilot_configuration_failed/u);
   assert.doesNotMatch(run.stdout + run.stderr, /MODULE_NOT_FOUND|synthetic-secret/u);

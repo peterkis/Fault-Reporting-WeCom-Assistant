@@ -60,7 +60,7 @@ node --env-file=.env.pilot src/p1-001-pilot-foundation.mjs --check
 
 ## 最小健康骨架
 
-`npm run p1:serve` 仅在配置通过后启动 Node 内置 HTTP 健康端点。它只提供 `GET /healthz`，并默认监听回环地址；没有消息、工单或 Hospital 路由。收到 `SIGINT`/`SIGTERM` 后会关闭该监听器。
+独立健康服务器入口已退役。配置预检保留，正式启动和健康探测按[人工工作台运行手册](runbooks/human-workbench-runtime.md)执行。
 
 该骨架是 P1-001 的启动/退出验证，不是试点服务上线、也不是 P1-002 的 WeCom Adapter 实现授权。
 

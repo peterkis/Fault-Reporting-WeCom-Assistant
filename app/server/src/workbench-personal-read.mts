@@ -9,7 +9,7 @@ import type {CanonicalItem} from '../../../contracts/workbench_review_contracts.
 import type {PersonalReadCommand,PersonalReadPage,PersonalReadPosition,PersonalReadAcknowledgement,PersonalReadReceipt,PersonalReadSourceKind} from '../../../contracts/workbench_personal_read_contracts.js';
 import {createWeb01WorkbenchQuery} from './web01-workbench-query.mjs';
 import {failP2016,guardP2016,uuidP2016,exactP2016,hashP2016,transactionP2016,cursorP2016,decodeCursorP2016,limitP2016} from './p2-016-domain-contracts.mjs';
-import {personalReadSchemaReady} from '../scripts/workbench-personal-read-migrate.mjs';
+import {personalReadSchemaReady} from './verification-probes.mjs';
 import {hasManualSupplements} from './manual-supplement-schema.mjs';
 import {readManualReportSource} from './workbench-manual-report-source.mjs';
 

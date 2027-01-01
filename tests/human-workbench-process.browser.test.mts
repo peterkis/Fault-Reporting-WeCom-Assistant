@@ -631,3 +631,31 @@ test('compiled entry completes normal Gateway intake, human handling, original r
   console.log('HUMAN_WORKBENCH_CLOSURE_PROOF '+JSON.stringify({...evidence,compiled_parent_and_roles:true,process_count_started:3,process_count_stopped:0,owned_database_removed:true,scenarios:['A','B','C','D','E','F'].map(name=>({name,result:'PASS'}))}));
  }finally{if(workerTraceFile)await rm(workerTraceFile,{force:true});await rm(directory,{recursive:true,force:true});}
 });
+
+test('human-v1 owns one role set, joins concurrent stops and recovers on the same port',async()=>{
+ const directory=await mkdtemp(join(tmpdir(),'role-recovery-'));
+ try{
+  await withFormalDatabase({purpose:'rolesafe',run:async({pool,databaseUrl})=>{
+   await createPilotAccessService({pool}).upsertPrincipal({wecomUserId:'runtime-staff',displayName:'合成管理员',roles:['ADMIN'],resolverTeamIds:['PILOT_IT']});
+   const f=workbenchTestSettings(directory,await unusedPort());
+   const config=readHumanWorkbenchConfiguration({...f.env,PILOT_DATABASE_URL:databaseUrl},{isolatedBoundaries:true});
+   assert.ok(config.enabled);assert.equal(config.settings.transportEnabled,false);
+   const open=()=>createHumanWorkbenchCluster(config,{roleScriptUrl:new URL('./helpers/human-workbench-boundaries-role.mjs',import.meta.url)});
+   for(let turn=0;turn<2;turn++){
+    const cluster=open();
+    try{
+     const first=cluster.start();
+     await assert.rejects(cluster.start(),/PROCESS_CLUSTER_STATE_INVALID/u);
+     const state=await first;
+     assert.equal(state.process_count,3);assert.equal(state.cookies,undefined);
+     const denied=await fetch(state.origin+'/api/lifecycle/bootstrap');
+     assert.equal(denied.status,401);await denied.body?.cancel();
+    }finally{
+     const stops=await Promise.all([cluster.stop(),cluster.stop()]);
+     for(const stopped of stops)assert.equal(stopped.process_count,0);
+    }
+    await assert.rejects(cluster.start(),/PROCESS_CLUSTER_STATE_INVALID/u);
+   }
+  }});
+ }finally{await rm(directory,{recursive:true,force:true});}
+});

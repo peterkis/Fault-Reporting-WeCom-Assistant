@@ -20,9 +20,9 @@ import {hasSearchCriteria,normalizeSearchCriteria,searchCriteriaKey} from '../..
 import type {WorkbenchSearchCriteria,WorkbenchSearchStatus,WorkbenchSearchRequest,WorkbenchSearchPage} from '../../../contracts/workbench_search_contracts.js';
 import {FOLLOW_UP_ACTIVE_SQL} from './workbench-follow-up-schedules.mjs';
 import {manualReportsSchemaReady} from './workbench-manual-reports.mjs';
-import {followUpSchemaReady} from '../scripts/workbench-follow-up-schedules-migrate.mjs';
-import {supplementFollowUpSchemaReady} from '../scripts/workbench-supplement-follow-up-migrate.mjs';
-import {followSchemaReady} from '../scripts/workbench-follow-migrate.mjs';
+import {followUpSchemaReady} from './verification-probes.mjs';
+import {supplementFollowUpSchemaReady} from './verification-probes.mjs';
+import {followSchemaReady} from './verification-probes.mjs';
 import type {WorkbenchSearchPort} from './workbench-search-port.mjs';
 
 interface Features {follow:boolean;supplements:boolean;schedules:boolean;manual:boolean;manualReview:boolean;sourceGroups:boolean}

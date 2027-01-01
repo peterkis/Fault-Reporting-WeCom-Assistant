@@ -11,7 +11,7 @@ import {createWeb01WorkbenchQuery,HANDLING_CARD_SQL,COMMUNICATION_CARD_SQL,targe
 import {ticketPredicateP2016,withCurrentCardReader,readableReviewJourneysSql,REVIEW_JOURNEY_SCOPE_LIMIT} from './p2-016-ticket-query.mjs';
 import {createP2016CommandLedger,commandStorage} from './p2-016-ticket-command-ledger.mjs';
 import {exactP2016,uuidP2016,hashP2016,failP2016,guardP2016,publicP2016,transactionP2016} from './p2-016-domain-contracts.mjs';
-import {followSchemaReady,prepareFollowChecksums} from '../scripts/workbench-follow-migrate.mjs';
+import {followSchemaReady,prepareFollowChecksums} from './verification-probes.mjs';
 
 const PURPOSE='WORKBENCH_ITEM_FOLLOW';
 export function followItem(value:unknown):FollowItem{

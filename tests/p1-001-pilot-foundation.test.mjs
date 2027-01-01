@@ -68,7 +68,7 @@ test('preflight output and CLI options do not expose configuration secrets', () 
   assert.equal(JSON.stringify(events).includes(baseEnv.WECOM_BOT_SECRET), false);
   assert.equal(JSON.stringify(invalidEvents).includes(baseEnv.WECOM_BOT_SECRET), false);
   assert.deepEqual(parseCliArgs([]), { mode: 'check' });
-  assert.deepEqual(parseCliArgs(['--serve']), { mode: 'serve' });
+  assert.throws(() => parseCliArgs(['--serve']), /UNSUPPORTED_ARGUMENTS/);
   assert.throws(() => parseCliArgs(['--serve', '--unknown']), /UNSUPPORTED_ARGUMENTS/);
 });
 

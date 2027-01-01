@@ -12,8 +12,8 @@ import {lockP2016Realtime,appendP2016Realtime} from './p2-016-realtime-appender.
 import {REALTIME_PUBLICATION_CLOCK_SQL,REALTIME_STREAM_NAME} from './p2-003-realtime-event-log.mjs';
 import {assertLocalDateTime,assertEpochMsString,shanghaiLocalToEpochMs} from './platform/time-contract.mjs';
 import {exactP2016,uuidP2016,versionP2016,failP2016,guardP2016,transactionP2016,publicP2016,P2016_ERROR_CODES} from './p2-016-domain-contracts.mjs';
-import {followUpSchemaReady,followUpChecksum} from '../scripts/workbench-follow-up-schedules-migrate.mjs';
-import {followUpDueSchemaReady} from '../scripts/workbench-follow-up-due-migrate.mjs';
+import {followUpSchemaReady,followUpChecksum} from './verification-probes.mjs';
+import {followUpDueSchemaReady} from './verification-probes.mjs';
 
 const OPEN_STATES=['NEW','QUEUED','ACCEPTED','IN_PROGRESS','WAITING_REQUESTER','WAITING_VENDOR','REOPENED'];
 const purpose='WORKBENCH_FOLLOW_UP_SCHEDULE';

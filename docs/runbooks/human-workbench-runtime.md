@@ -1,5 +1,14 @@
 # 新版人工工作台运行入口
 
+## 正式运行包
+
+唯一正式入口为 human-workbench。APP 核验员工身份并提供工作台和 H5，Worker 处理队列与派生文件，Gateway 只在独立批准后装配实际接收或投递。三者的角色权限不互相推导。源仓库的旧验证入口、回环测试身份、已停止的实验和历史迁移工具不得随正式服务发布。旧版 P1 健康监听、P2 现场工具的快捷启动命令已退役。现有验证脚本仅按各自授权和前置检查使用。
+
+1. 在干净检出中运行 `npm run migration:build`、`node .build/tools/gate.mjs types`、`node .build/tools/verify-artifact.mjs`。用 `npm run workbench:package -- --out <全新绝对目录>` 在检出外生成制品。目标目录已存在时拒绝。失败时隔离不完整输出，不得覆盖现用版本。
+2. 核对 release.json 的受测提交、构建标识和逐文件 SHA-256，并在可信渠道另存清单摘要。包中包含三角色入口、必要代码和规则、H5 和桌面登录及网页静态资源、正式数据库校验资源和运行依赖锁。数据库安装和备份工具另行保管。
+3. 目标平台使用 Node 24。在新制品根运行 `npm ci --omit=dev --ignore-scripts --no-audit --no-fund`。已备齐受控缓存时加 `--offline`。核对 sharp 原生依赖及已授权媒体工具。不要复用开发机的依赖目录。
+4. 从制品外注入已批准的配置。执行 `npm run check` 进行无网络的配置核对。检查身份、数据库、独立授权与回退条件后才可用 `npm start`。开发检出的对应命令为 `npm run workbench:check` 与 `npm run workbench:start`，均先核验构建。停止时输入 `stop`，确认三个角色退出。故障时停止写入和发送，核对待确认回执，再切回兼容同一正式数据库版本的前一份受验包。不能通过重新运行旧宿主补发消息。
+
 **正式首装和后续升级均按 [B0001 运行手册](formal-database.md)执行。** 本页中 001～092 旧迁移顺序、校验和及回退仅用于原验证环境与对照。正式角色按版本和物理对象核验，启动不安装数据库。维护、资料读取、开通业务及真实发送仍分别授权。
 
 本入口显式选择 `WORKBENCH_RUNTIME_PROFILE=human-v1`，沿用 App、Worker、Gateway、PostgreSQL 和 P2-016 Runtime。未选择时 `--check` 返回 `enabled:false`，`--start` 拒绝启动。旧 P2-016/G1/G2/SS011 演练及 `_ENABLED` 限制保持。前向变更依照 [ADR-0034](../../adr/0034_mvp_notifications_and_application_members.md)，需显式执行 063 增量迁移；启动不自动迁移，不授予现场发送、部署或 Gate 批准。
