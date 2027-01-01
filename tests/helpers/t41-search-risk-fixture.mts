@@ -13,7 +13,7 @@ function ownedGet(url:string,cookie:string):Promise<Response>{
  return new Promise((resolve,reject)=>{
   const request=requestHttp(url,{headers:{cookie},agent:false},response=>{
    const chunks:Buffer[]=[];response.on('data',(chunk:Buffer)=>chunks.push(chunk));response.once('error',reject);
-   response.once('end',()=>resolve(new Response(Buffer.concat(chunks).toString('utf8'),{status:response.statusCode??500})));
+   response.once('end',()=>resolve(new Response(Buffer.concat(chunks).toString('utf8'),{status:response.statusCode??500,headers:response.headers['retry-after']?{'retry-after':response.headers['retry-after']}:{}})));
   });request.setTimeout(10000,()=>request.destroy(new Error('T41_HTTP_FIXTURE_TIMEOUT')));request.once('error',reject);request.end();
  });
 }

@@ -9,7 +9,7 @@ import {createPilotAccessService} from '../app/server/src/p1-009-pilot-access-wo
 import {object} from './helpers/t41-search-risk-fixture.mjs';
 import type {PostgresPool,PostgresPoolClient} from '../app/server/src/platform/postgres-pool.mjs';
 
-interface Fixture {pool:PostgresPool;origin:string;backendOrigin:string;cookies:string[];
+interface Fixture {pool:PostgresPool;origin:string;backendOrigin:string;cookies:string[];outsider:{id:string};
  principals:{id:string;wecom_user_id:string;display_name:string}[];tickets:{ticket:{id:string}}[]}
 function request(f:Fixture,path:string){return fetch(f.backendOrigin+path,{headers:{cookie:f.cookies[0]??''},signal:AbortSignal.timeout(15000)});}
 
@@ -129,10 +129,15 @@ test('T41 a queued search owns no connection, disconnect releases it and changed
    controller.abort();await assert.rejects(cancelled,{name:'AbortError'});await observed(before,0);
    const mark=depths.length,queued=get(2);
    await observed(mark,1);
+   const second=depths.length,disabled=get(1);
+   await observed(second,2);
    assert.equal(f.pool.waitingCount,0);
    assert.equal(f.pool.totalCount-f.pool.idleCount,1,'only the held active read may own a connection');
    await f.pool.query("DELETE FROM pilot_ticket.pilot_team_member WHERE principal_id=$1 AND team_id='PILOT_IT'",[actor.id]);
+   await f.pool.query('UPDATE pilot_ticket.pilot_principal SET is_active=false WHERE id=$1',[f.outsider.id]);
    resume();
+   const denied=await disabled;assert.ok([401,403].includes(denied.status));
+   assert.equal(Object.hasOwn(object(await denied.json()),'items'),false);
    const response=await queued;assert.equal(response.status,403);
    assert.equal(Object.hasOwn(object(await response.json()),'items'),false);
    const good=await active;assert.equal(good.status,200);await good.arrayBuffer();

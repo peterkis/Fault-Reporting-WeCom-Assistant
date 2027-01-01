@@ -1,3 +1,4 @@
+import {observeWorkbenchRequest} from './helpers/card42a-sql-observer.mjs';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {test} from 'node:test';
@@ -6,7 +7,7 @@ import type {PostgresPool} from '../app/server/src/platform/postgres-pool.mjs';
 import {seedPersistedIntake} from './helpers/p2-015-postgres-harness.mjs';
 import {createPilotTicketCore} from '../app/server/src/p1-005-pilot-ticket-core.mjs';
 
-type Fixture={tickets:{ticket:{id:string}}[];principals:{id:string}[];origin:string;cookies:string[]};
+type Fixture={pool:PostgresPool;tickets:{ticket:{id:string}}[];principals:{id:string}[];origin:string;cookies:string[]};
 function object(value:unknown):Record<string,unknown>{assert.ok(value&&typeof value==='object'&&!Array.isArray(value));return value as Record<string,unknown>;}
 function rows(value:unknown):Record<string,unknown>[]{assert.ok(Array.isArray(value));return value.map(object);}
 function text(value:unknown):string{assert.equal(typeof value,'string');return value as string;}
@@ -36,7 +37,15 @@ test('explicit follow adds a visible unassigned ticket to my related board and r
     const mineBefore=await get('/api/tickets?state=mine');assert.equal(mineBefore.status,200);
     assert.ok(rows(mineBefore.value.items).every(item=>item.id!==target.ticket.id));
 
-    const firstDetail=await get(detailPath);assert.equal(firstDetail.status,200);
+    const observed=await observeWorkbenchRequest(context.pool,()=>get(detailPath));
+    const firstDetail=observed.value;assert.equal(firstDetail.status,200);
+    const probes=observed.sql.filter(sql=>sql.includes('COALESCE(f.row_version,0)::text AS row_version')&&sql.includes('ORDER BY i.id LIMIT 101'));
+    assert.ok(probes.length>0);
+    for(const sql of probes){
+      assert.match(sql,/SELECT \$2::uuid AS id\s+UNION SELECT l\.source_intake_id/u);
+      assert.match(sql,/UNION SELECT r\.service_intake_id/u);
+      assert.match(sql,/JOIN intake\.service_intake i ON i\.id=linked\.id/u);
+    }
     const initialItem=object(firstDetail.value.item);assert.equal(initialItem.kind,'ticket');assert.equal(initialItem.id,target.ticket.id);
     // Prepared next public RED: the query-only slice does not yet expose attention.
     const initialAttention=attention(initialItem);assert.equal(initialAttention.following,false);assert.deepEqual(initialAttention.related_reasons,[]);
