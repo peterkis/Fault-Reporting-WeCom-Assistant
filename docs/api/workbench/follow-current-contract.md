@@ -6,7 +6,7 @@
 
 ## 当前输入、输出与 HTTP
 
-宿主 W 使用现有内部活动人员与当前事项 READ。`GET /api/workbench/board?scope=related` 仅在 `workbenchFollowEnabled=true` 接纳；team 默认、scope 不重复，游标绑定身份／当前授权／scope／column／range。每页默认50、最大100，规范去重与当前授权过滤先于 LIMIT；当前页不代表全部事项。列表、看板和详情使用同一当前获权卡片及本人 attention。
+宿主 W 使用现有内部活动人员与当前事项 READ。`GET /api/workbench/board?scope=related` 随正式工作台提供；team 默认、scope 不重复，游标绑定身份／当前授权／scope／column／range。每页默认50、最大100，规范去重与当前授权过滤先于 LIMIT；当前页不代表全部事项。列表、看板和详情使用同一当前获权卡片及本人 attention。
 
 `POST /api/workbench/items/{ticket|review|intake}/{UUID}/follow` 只接受 `client_command_id,canonical_item,expected_follow_version,following` 四字段。UUID 等于 Idempotency-Key，If-Match 为双引号包围的原64位小写十六进制版本；JSON／Origin／CSRF及32768字节上限沿现有宿主。结果为闭合 `ok,client_command_id,requested_item,canonical_item,following,follow_version,replayed`。Schema／DTS位于 `contracts/workbench_item_follow_*`，不更改旧未挂载提案的字段或字节。
 
@@ -26,7 +26,7 @@ Intake为个人关系锚点，最多100。Review转换后规范到Ticket单卡�
 
 readiness核044完整marker/checksum、六列type/null/default且is_generated=NEVER、十约束、两索引的定义与valid/ready/unique/primary、普通持久非partition关系及无custom trigger；共享receipt复用既有完整catalog读取，精确22列／27约束／8索引／0触发器及031→042→047、可选050的完整摘要和各checksum。CHECK true、非法索引、UNLOGGED、抑制写入trigger或generated following均拒绝，迁移status/NOOP同样不放行。
 
-默认 `workbenchFollowEnabled=false`，关闭不读新关注表，旧host缺044仍可用。关闭Follow隐藏新scope与写／ACK用途，不删除个人关系或原命令；恢复开关独立关闭不证明 UNKNOWN 的业务结论。迁移check回滚、apply、status/NOOP复用现有单pool、5s锁与60s语句限制，不删除事实作rollback。
+正式宿主要求关注依赖就绪，缺 044 停止开通。未装配关注的其他宿主保持原接口和历史数据。迁移check回滚、apply、status/NOOP复用现有单pool、5s锁与60s语句限制，不删除事实作rollback。
 
 单App／Worker、Gateway单活（本票未连接）、SSE默认32、fixture pool<=4／总建议<=8、串行通信及测试concurrency1保持；每个业务入口240000ms。052浏览器5例与051后端10例、053旧兼容9例均在当前功能源／MF上实际通过；039两冻结首、合同及正式UI是其真实前继证据，区别各head/MF，不合并成一次full。044三条既有归档工具功能PASS，但同步scratch build使实际每条323979/243427/346119ms，虽请求240k仍未有效限定墙钟，不称工具预算PASS。
 
@@ -46,4 +46,4 @@ readiness核044完整marker/checksum、六列type/null/default且is_generated=NE
 
 sourceIntake是关注锚点，≤100，row_version十进制string，版本SHA256规范[schema=1,principal,canonical,sorted(anchor,following,row_version)]；取消仅同一当前规范事项当前本人锚点，false tombstone防旧Review复活。具体共享转换锁及additivecatalog在真实RED后实现片冻结/实测。
 
-默认workbenchFollowEnabled=false；board50/max100、body32768、anchor100、concurrency1/240000ms、单App/Worker、SSE32、总池建议≤8，无新timer/Worker/外部发送。当前RootT13/T29/T30/T31/T32接线保全；knownpurpose403/404清该对象，真实401/身份变化沿会话失效。原7整票和真实HTTP/生产bundle/自有cleanup仍必须完成。
+正式工作台提供关注。board50/max100、body32768、anchor100、concurrency1/240000ms、单App/Worker、SSE32、总池建议≤8，无新timer/Worker/外部发送。当前RootT13/T29/T30/T31/T32接线保全；knownpurpose403/404清该对象，真实401/身份变化沿会话失效。原7整票和真实HTTP/生产bundle/自有cleanup仍必须完成。

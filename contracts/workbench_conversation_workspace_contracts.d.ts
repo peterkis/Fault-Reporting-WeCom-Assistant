@@ -1,6 +1,7 @@
 export interface ConversationWorkspaceSession {session_id:string;status:string;control_mode:string;generation_version:number;row_version:number;last_activity_at:string}
 export interface ConversationCanonicalItem {kind:'ticket'|'review'|'intake';id:string;number:string;title:string}
 export interface ConversationWorkspaceEntry {
+  team_topic?:string;
   session:ConversationWorkspaceSession;participant_label:string;topic:string;channel_label:string;canonical_item:ConversationCanonicalItem|null;
   assignment:{status:string;assigned_to_me:boolean;assigned_display_name:string|null};
   handoff:{handoff_id:string;status:string;row_version:number}|null;capabilities:readonly string[];

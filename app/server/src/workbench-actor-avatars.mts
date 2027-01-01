@@ -1,3 +1,4 @@
+import {formalSchema} from './platform/formal-database.mjs';
 import {FINAL_EPOCH_SQL,withFinalStatementClock} from './workbench-card-projections.mjs';
 import {createHash} from 'node:crypto';
 import type {PostgresTransaction} from './platform/postgres-pool.mjs';
@@ -20,6 +21,8 @@ export function trustedActorAvatarUrl(value:unknown):URL|null{
   try{const url=new URL(value);return url.protocol==='https:'&&!url.username&&!url.password&&!url.port&&!url.hash&&hosts.has(url.hostname)?url:null;}catch{return null;}
 }
 export async function actorAvatarSchemaReady(pool:PostgresTransaction){
+  if(formalSchema(pool))return true;
+
   const result=await pool.query<{ready:boolean}>(`SELECT EXISTS(SELECT 1 FROM platform.schema_migration WHERE migration_id='068_workbench_actor_avatar_cache')
     AND NOT EXISTS(SELECT 1 FROM (VALUES
       ('principal_id','uuid',true),('identity_hash','text',true),('status','text',true),('avatar_bytes','bytea',false),

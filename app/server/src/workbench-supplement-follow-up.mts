@@ -1,3 +1,4 @@
+import {formalSchema} from './platform/formal-database.mjs';
 import {readBeforeTransient} from './platform/transient-storage-failure.mjs';
 import type {CommunicationAuthorizationContext,SupplementReplyBindingPort,CommunicationSuccess} from './p2-004-communication-core.mjs';
 import {WorkbenchError} from './p2-006-workbench-query.mjs';
@@ -79,7 +80,7 @@ export const SUPPLEMENT_RESOLUTION_SQL=`SELECT proof.id,proof.occurred_at,proof.
  ) proof ORDER BY proof.occurred_at,proof.id LIMIT 1`;
 export function createWorkbenchSupplementFollowUp({pool,query,enabled=false}:{pool:PostgresPool;query:P2016TicketQuery;enabled?:boolean}){
  if(typeof enabled!=='boolean')failP2016('FLAG_INVALID',503);const ledger=createP2016CommandLedger({pool,orderedParents:true});
- async function authorize(tx:PostgresTransaction,input:Input,existingMessageReceipt=false){if(!enabled&&!existingMessageReceipt)failP2016('NOT_FOUND',404);const c=await query.authorizedTicket({authContext:input.authContext,ticketId:input.ticketId,transaction:tx});const capabilities=await supplementFollowUpCapabilities(tx);if(!capabilities)failP2016('DISABLED',503);return {...c,capabilities,scope:hashP2016([PURPOSE,c.principal.principal_id,[...c.principal.roles].sort(),[...c.principal.team_ids].sort(),c.ticket.id,c.ticket.resolver_team_id,c.ticket.assignee_id])};}
+ async function authorize(tx:PostgresTransaction,input:Input,existingMessageReceipt=false){if(!enabled&&!existingMessageReceipt)failP2016('NOT_FOUND',404);const c=await query.authorizedTicket({authContext:input.authContext,ticketId:input.ticketId,transaction:tx});const capabilities=formalSchema(tx)?{manual:true}:await supplementFollowUpCapabilities(tx);if(!capabilities)failP2016('DISABLED',503);return {...c,capabilities,scope:hashP2016([PURPOSE,c.principal.principal_id,[...c.principal.roles].sort(),[...c.principal.team_ids].sort(),c.ticket.id,c.ticket.resolver_team_id,c.ticket.assignee_id])};}
  type Context=Awaited<ReturnType<typeof authorize>>;
  function materials(c:Context){return {sql:supplementMaterialsSql(undefined,undefined,undefined,c.capabilities.manual),values:[c.ticket.intake_id,c.ticket.id]};}
  async function material(tx:PostgresTransaction,c:Context,target:{source_ref:string;revision:string}):Promise<Material>{const m=materials(c);const row=(await tx.query<Material>(m.sql+` SELECT source_intake_id::text,source_kind,source_ref,revision::text,to_char(at,'YYYY-MM-DD HH24:MI:SS') AS at,ordinal::text,source_id
@@ -129,7 +130,7 @@ export function createWorkbenchSupplementFollowUp({pool,query,enabled=false}:{po
       SELECT 1 FROM intake.channel_leg l JOIN intake.contact_journey j ON j.id=l.journey_id WHERE j.linked_ticket_id=$3::uuid
        AND j.retention_until_epoch_ms>platform.physical_epoch_ms() AND l.reporter_identity_hash=j.reporter_identity_hash AND i.reporter_wecom_userid=s.participant_key
        AND (l.conversation_session_id=s.id OR l.source_intake_id=s.service_intake_id) AND (l.conversation_thread_id=s.thread_id OR l.conversation_thread_id IS NULL)))`,[context.session.id,c.ticket.intake_id,c.ticket.id]);
-    return related.rowCount===1&&await authorization.authorizeSession({principal:c.principal,sessionId:context.session.id,action:'REPLY',queryable:context.transaction});}),
+    return related.rowCount===1&&await authorization.authorizeSession({principal:c.principal,sessionId:context.session.id,action:context.actor?.teamTopic?'VIEW':'REPLY',queryable:context.transaction});}),
    record:(context,result:CommunicationSuccess)=>guarded(async()=>{const {input,target}=inputFor(context);const c=await writable(context.transaction,input,target),source=await material(context.transaction,c,target);
     const old=(await context.transaction.query<{ticket_id:string;source_intake_id:string;source_kind:string;source_ref:string;revision:string}>('SELECT ticket_id::text,source_intake_id::text,source_kind,source_ref,revision::text FROM pilot_ticket.workbench_supplement_reply_binding WHERE message_id=$1::uuid',[result.message_id])).rows[0];
     if(result.replayed){if(!old||old.ticket_id!==target.ticket_id||old.source_intake_id!==source.source_intake_id||old.source_kind!==source.source_kind||old.source_ref!==target.source_ref||old.revision!==target.revision)throw new CommunicationError(COMMUNICATION_ERROR_CODES.commandConflict);return;}
@@ -145,11 +146,13 @@ export function createWorkbenchSupplementFollowUp({pool,query,enabled=false}:{po
    await tx.query('SET TRANSACTION READ ONLY');
    // An old host without 062 keeps its original unbound HUMAN_REPLY receipt path.
    // A real binding retains its exact purpose even when the new entry is OFF.
+   if(!formalSchema(tx)){
    const relations=(await tx.query<{binding_present:boolean;migrations_present:boolean}>("SELECT to_regclass('pilot_ticket.workbench_supplement_reply_binding') IS NOT NULL AS binding_present,to_regclass('platform.schema_migration') IS NOT NULL AS migrations_present")).rows[0];
    if(relations?.binding_present!==true){
     // Only a host that never applied 062 retains the cold legacy receipt path.
     if(relations?.migrations_present&&(await tx.query('SELECT 1 FROM platform.schema_migration WHERE migration_id=$1',[SUPPLEMENT_FOLLOW_UP_MIGRATION_ID])).rowCount)failP2016('DISABLED',503);
     return;
+   }
    }
    const target=(await tx.query<{ticket_id:string;source_ref:string;revision:string}>('SELECT ticket_id::text,source_ref,revision::text FROM pilot_ticket.workbench_supplement_reply_binding WHERE message_id=$1::uuid',[uuidP2016(input.messageId)])).rows[0];
    if(target){const c=await authorize(tx,{authContext:input.authContext,ticketId:target.ticket_id},true);await material(tx,c,target);}
@@ -171,7 +174,7 @@ export function createWorkbenchSupplementFollowUp({pool,query,enabled=false}:{po
   async summariesForAuthorizedTickets(authContext:unknown,items:readonly {id:string;intake_id:string}[]):Promise<ReadonlyMap<string,{has_pending_supplements:boolean}>>{
    if(!enabled)failP2016('NOT_FOUND',404);if(items.length>100)failP2016();
    if(!items.length)return new Map();
-   const capabilities=await supplementFollowUpCapabilities(pool);if(!capabilities)failP2016('DISABLED',503);
+   const capabilities=formalSchema(pool)?{manual:true}:await supplementFollowUpCapabilities(pool);if(!capabilities)failP2016('DISABLED',503);
    const principal=await query.principal(authContext);
    // Reuse the exact retained-material and delivered-reply proof predicates,
    // correlated to a bounded authorized page instead of issuing one Tx per card.
@@ -187,7 +190,7 @@ export function createWorkbenchSupplementFollowUp({pool,query,enabled=false}:{po
    if(rows.length!==items.length)failP2016('NOT_FOUND',404);
    return new Map(rows.map(row=>[row.id,{has_pending_supplements:row.has_pending_supplements}]));
   },
-  ready:async()=>enabled&&await supplementFollowUpSchemaReady(pool),
+  ready:async()=>enabled&&(formalSchema(pool)||await supplementFollowUpSchemaReady(pool)),
   async page(input:Input&{limit?:unknown;cursor?:unknown}):Promise<SupplementFollowUpPage>{return readBeforeTransient(()=>authorize(pool,input),()=>transactionP2016(pool,async tx=>{
    await tx.query('SET TRANSACTION READ ONLY');const c=await authorize(tx,input),m=materials(c),n=limitP2016(input.limit??'50');
    const after=input.cursor?decodeCursorP2016(input.cursor,['scope','at','kind','intake','ordinal','source']):null;

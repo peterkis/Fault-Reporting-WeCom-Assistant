@@ -1,3 +1,4 @@
+import {formalSchema} from './platform/formal-database.mjs';
 import type {PostgresTransaction} from './platform/postgres-pool.mjs';
 import {readCatalogRow} from './platform/postgres-catalog.mjs';
 import {applicationMemberId} from './wecom-application-member.mjs';
@@ -30,6 +31,8 @@ export async function identitySignature(tx:PostgresTransaction){
 }
 
 export async function requireIdentityDirectory(tx:PostgresTransaction){
+  if(formalSchema(tx))return;
+
   const signature=await identitySignature(tx);
   const valid=await tx.query(`SELECT 1 FROM reporter_private.identity_migration
     WHERE migration_id=$1 AND checksum_sha256=$2 AND catalog_sha256=$3

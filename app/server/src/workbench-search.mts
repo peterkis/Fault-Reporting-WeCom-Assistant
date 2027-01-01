@@ -1,3 +1,4 @@
+import {formalSchema} from './platform/formal-database.mjs';
 import {FINAL_EPOCH_SQL,FINAL_LOCAL_SQL,withFinalStatementClock} from './workbench-card-projections.mjs';
 import {createHash,createHmac,randomBytes,timingSafeEqual} from 'node:crypto';
 import type {WorkbenchPrincipal} from './p2-006-workbench-authorization.mjs';
@@ -95,9 +96,9 @@ export function createWorkbenchSearch({pool,query,cards,enabled=false,localTestP
   return searchCursorFields(raw);
  }
  async function ready(tx:PostgresTransaction,c:WorkbenchSearchCriteria){
-  if((c.scope==='related'||c.responsibility==='following')&&(!features.follow||!await followSchemaReady(tx)))failP2016('DISABLED',503);
-  if(c.supplement!=='any'&&(!features.supplements||!await supplementFollowUpSchemaReady(tx)))failP2016('DISABLED',503);
-  if(c.schedule!=='any'&&(!features.schedules||!await followUpSchemaReady(tx)))failP2016('DISABLED',503);
+  if((c.scope==='related'||c.responsibility==='following')&&(!features.follow||(!formalSchema(tx)&&!await followSchemaReady(tx))))failP2016('DISABLED',503);
+  if(c.supplement!=='any'&&(!features.supplements||(!formalSchema(tx)&&!await supplementFollowUpSchemaReady(tx))))failP2016('DISABLED',503);
+  if(c.schedule!=='any'&&(!features.schedules||(!formalSchema(tx)&&!await followUpSchemaReady(tx))))failP2016('DISABLED',503);
   if(features.manual&&!await manualReportsSchemaReady(tx))failP2016('DISABLED',503);
   if(c.source_group_ref!==null&&!features.sourceGroups)failP2016('DISABLED',503);
   if(c.sources.some(source=>source==='MANUAL_PHONE'||source==='MANUAL_ON_SITE')&&!features.manual)failP2016('DISABLED',503);
@@ -430,7 +431,7 @@ export function createWorkbenchSearch({pool,query,cards,enabled=false,localTestP
     if(valid?.valid!==true)throw new WorkbenchError(WORKBENCH_ERROR_CODES.unauthenticated,401);
     // The shared normalizer validates the calendar pair. Reuse the board's
     // inclusive civil-date convention and capture the transaction clock in one round trip.
-    const webSchema="to_regclass('intake.web_submission') IS NOT NULL AND to_regclass('intake.web_request_binding') IS NOT NULL AS web,"+manualSupplementPresent+" AS manual";
+    const webSchema=formalSchema(tx)?"TRUE AS web,TRUE AS manual":"to_regclass('intake.web_submission') IS NOT NULL AND to_regclass('intake.web_request_binding') IS NOT NULL AS web,"+manualSupplementPresent+" AS manual";
     const windowClock=c.range==='custom'
      ?(await tx.query<WindowClock & {web:boolean;manual:boolean}>(`SELECT to_char($1::date,'YYYY-MM-DD HH24:MI:SS') AS "from",
        to_char($2::date+interval '1 day','YYYY-MM-DD HH24:MI:SS') AS until,
@@ -443,9 +444,9 @@ export function createWorkbenchSearch({pool,query,cards,enabled=false,localTestP
     const window={from:windowClock.from,until:windowClock.until};
     const clock:WorkbenchClock={nowEpoch:windowClock.now_epoch,nowLocal:windowClock.now_local};
     if(cursor&&(cursor.binding!==bound||cursor.criteria!==criteria||cursor.from!==window.from||cursor.until!==window.until))failP2016('CURSOR_INVALID');
-    if(features.supplements&&!await supplementFollowUpSchemaReady(tx))failP2016('DISABLED',503);
-    if(features.schedules&&!await followUpSchemaReady(tx))failP2016('DISABLED',503);
-    if(features.follow&&!await followSchemaReady(tx))failP2016('DISABLED',503);
+    if(features.supplements&&(!formalSchema(tx)&&!await supplementFollowUpSchemaReady(tx)))failP2016('DISABLED',503);
+    if(features.schedules&&(!formalSchema(tx)&&!await followUpSchemaReady(tx)))failP2016('DISABLED',503);
+    if(features.follow&&(!formalSchema(tx)&&!await followSchemaReady(tx)))failP2016('DISABLED',503);
     if(windowClock.web!==true){
      const material=await tx.query(canonicalWebMaterialSql(),scope.values);
      if(material.rowCount||c.sources.includes('WEB_REQUEST'))failP2016('DISABLED',503);

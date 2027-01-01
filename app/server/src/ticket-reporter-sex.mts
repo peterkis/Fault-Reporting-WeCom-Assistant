@@ -1,3 +1,4 @@
+import {formalSchema} from './platform/formal-database.mjs';
 import {readCatalogRow} from './platform/postgres-catalog.mjs';
 import type {PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {WorkbenchDetail} from '../../../contracts/web01_workbench_contracts.js';
@@ -13,6 +14,8 @@ const extendedFingerprint = '7d90f671cbe947dc2c712736c8863d9c7df628bcd72f27e01c1
 
 type Shape = {valid:boolean;columns:string;fingerprint:string;occupied:boolean;registered:boolean;origin:string|null};
 export async function reporterProfileVersion(tx:PostgresTransaction):Promise<'067'|'081'|null>{
+  if(formalSchema(tx))return '081';
+
   const shape = await readCatalogRow<Shape>(tx,String.raw`SELECT EXISTS(SELECT 1 FROM platform.schema_migration WHERE migration_id='067_ticket_reporter_profiles'
     AND checksum_sha256='81f97cb090fc589586cad947ccd2f0a0b7bab8aa5e13d54dec149cec1470d135'
     AND applied_at=platform.local_from_epoch_ms(applied_epoch_ms))
@@ -64,6 +67,7 @@ export async function fillTicketReporterSex(tx:PostgresTransaction, input:{
   capturedEpochMs:string|null;
 }, enabled=false){
   if(enabled!==true)return 'DISABLED';
+  if(!['REPORT_SNAPSHOT','LATER_LOOKUP'].includes(input.source)||input.capturedEpochMs===null)throw Error('TICKET_REPORTER_SEX_EVIDENCE_INVALID');
   if(await reporterProfileVersion(tx)!=='081')throw Error('TICKET_REPORTER_SEX_SCHEMA_REQUIRED');
   const result=await tx.query(`UPDATE intake.ticket_reporter_profile p
     SET reporter_sex=$4,sex_source=$5,sex_captured_epoch_ms=$6,
@@ -85,6 +89,7 @@ export async function readTicketReporterSex(tx:PostgresTransaction,ticketId:stri
   const result=await tx.query<Evidence>(`SELECT p.reporter_sex AS value,p.sex_source AS source,
       to_char(platform.local_from_epoch_ms(p.sex_captured_epoch_ms),'YYYY-MM-DD HH24:MI:SS') AS captured_at
     FROM intake.ticket_reporter_profile p JOIN pilot_ticket.ticket t ON t.id=p.ticket_id AND t.source_intake_id=p.source_intake_id
-    WHERE p.ticket_id=$1 AND p.source_intake_id=$2 AND p.reporter_sex IS NOT NULL`,[ticketId,intakeId]);
+    WHERE p.ticket_id=$1 AND p.source_intake_id=$2 AND p.reporter_sex IS NOT NULL
+      AND p.sex_source IN ('REPORT_SNAPSHOT','LATER_LOOKUP') AND p.sex_captured_epoch_ms IS NOT NULL`,[ticketId,intakeId]);
   return result.rows[0]??null;
 }

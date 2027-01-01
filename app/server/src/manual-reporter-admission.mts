@@ -1,3 +1,4 @@
+import {formalSchema} from './platform/formal-database.mjs';
 import type {DirectoryManualReportCommand,ManualReporterAdmissionEnvelope,SavedReporterChoice} from '../../../contracts/workbench_reporter_candidates_contracts.js';
 import type {WorkbenchDetail} from '../../../contracts/web01_workbench_contracts.js';
 import type {ManualReviewContact} from '../../../contracts/p2_016_contracts.js';
@@ -26,15 +27,7 @@ export function directoryManualReportCommand(input:unknown):DirectoryManualRepor
       department:department===null?null:manualReportText(department,100),contact_edited}});
 }
 
-// Admission v2 is built only from the server's current observation. Its
-// application-only mode is not a legacy delegated identity conversion.
-export interface DirectoryProof extends Omit<ManualReporterAdmissionEnvelope,'schema_version'|'proof'>{
-  schema_version:2;
-  proof:Omit<ManualReporterAdmissionEnvelope['proof'],'verification_method'> & {
-    verification_method:DirectoryObservation['method'];
-  };
-}
-export function directoryProof(actor:string,observation:DirectoryObservation):DirectoryProof{
+export function directoryProof(actor:string,observation:DirectoryObservation):ManualReporterAdmissionEnvelope{
   const {member,authority,details,method,snapshot,scope,validUntil,checked}=observation;
   const {sourceCorpScope,sourceAppScope,proofRef,scopeHash}=member;
   const time=formatEpochMsToShanghaiLocal(checked);
@@ -91,7 +84,7 @@ const originalManualContact=`i.source_provider='STAFF_MANUAL_REPORT' AND i.sourc
 // neither the private contact table nor a currently enabled directory.
 export async function hasDirectoryAdmission(tx:PostgresTransaction,intakeId:string){
   return (await tx.query(`SELECT 1 FROM intake.service_intake i WHERE i.id=$1
-    AND to_jsonb(i)->'manual_reporter_verification'->'schema_version'='2'::jsonb`,[intakeId])).rowCount===1;
+    AND ${formalSchema(tx)?'i.manual_reporter_verification':`to_jsonb(i)->'manual_reporter_verification'`}->'schema_version'='2'::jsonb`,[intakeId])).rowCount===1;
 }
 
 /** Caller checks current Review READ and rechecks the route before returning. */
@@ -115,7 +108,7 @@ export async function readManualReviewSex(tx:PostgresTransaction,reviewIds:reado
   const byReview=new Map<string,Evidence>();
   if(!reviewIds.length)return byReview;
   // Legacy verified reports can exist before the optional 088 migration.
-  if(!(await tx.query("SELECT 1 WHERE to_regclass('workbench_reporter.manual_report_contact') IS NOT NULL")).rowCount)return byReview;
+  if(!formalSchema(tx)&&!(await tx.query("SELECT 1 WHERE to_regclass('workbench_reporter.manual_report_contact') IS NOT NULL")).rowCount)return byReview;
   const rows=await tx.query<Evidence&{review_id:string}>(`SELECT r.id::text AS review_id,c.reporter_sex AS value,
       'REPORT_SNAPSHOT' AS source,to_char(platform.local_from_epoch_ms(c.captured_epoch_ms),'YYYY-MM-DD HH24:MI:SS') AS captured_at
     FROM intake.manual_review_item r JOIN intake.service_intake i ON i.id=r.service_intake_id

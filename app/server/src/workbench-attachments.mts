@@ -1,3 +1,5 @@
+import {preparePhoto} from './yxx-h5-visual-image.mjs';
+import {parseYxxH5ByteRange} from './yxx-h5-http.mjs';
 import {FINAL_EPOCH_SQL,FINAL_LOCAL_SQL,withFinalStatementClock} from './workbench-card-projections.mjs';
 import type {PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {createWeb01WorkbenchQuery} from './web01-workbench-query.mjs';
@@ -39,7 +41,7 @@ function sourceValues(item:Item,assets:readonly StoredAttachment[]){
   return [assets.map(a=>a.source_intake_id),assets.map(a=>a.source_message_id),assets.map(a=>a.media_ref),
     item.intake_id,item.kind,item.id,assets.map(a=>a.ref)];
 }
-export function createWorkbenchAttachments({pool,query,enabled=false,store=null,currentSessionPredicate,localTestProfile=false,metadataOnly=false}:{pool:PostgresTransaction;query:ReturnType<typeof createWeb01WorkbenchQuery>;enabled?:boolean;store?:AttachmentStore|null;currentSessionPredicate?:ReturnType<typeof createWeComWorkbenchAuthentication>['currentSessionPredicate']|undefined;localTestProfile?:boolean;metadataOnly?:boolean}) {
+export function createWorkbenchAttachments({pool,query,enabled=false,store=null,currentSessionPredicate,localTestProfile=false,inlineOnly=false}:{pool:PostgresTransaction;query:ReturnType<typeof createWeb01WorkbenchQuery>;enabled?:boolean;store?:AttachmentStore|null;currentSessionPredicate?:ReturnType<typeof createWeComWorkbenchAuthentication>['currentSessionPredicate']|undefined;localTestProfile?:boolean;inlineOnly?:boolean;}) {
   const active=new Set<AbortController>();let stopped=false,operation:AbortController|null=null,settled:Promise<void>=Promise.resolve();
   const authorization=createPilotWorkbenchAuthorizationAdapter({pool});
   async function currentSources(authContext:Context['authContext'],kind:string,id:string,assets:readonly StoredAttachment[]){
@@ -107,40 +109,34 @@ export function createWorkbenchAttachments({pool,query,enabled=false,store=null,
       }
       return page;
     }
-    const checkedFiles=new Map<string,AttachmentReason|null>();
-    let page=selectPage(assets,await readSources(item,assets));
-    for(;;){
-      for(const {asset,reason} of page.slice(0,LIMIT)){
-        signal.throwIfAborted();
-        if(reason||metadataOnly||checkedFiles.has(asset.ref))continue;
-        let fileReason:AttachmentReason|null=null;
-        try{
-          const lease=await store.open(asset.ref,signal);
-          try{sameRegistration(asset,lease.asset);}finally{await lease.close();}
-        }catch(error){
-          const code=error instanceof AttachmentError?error.code.replace('ATTACHMENT_',''):'STORAGE_UNAVAILABLE';
-          fileReason=['EXPIRED','MISSING','OVERSIZED','UNSUPPORTED','UNTRUSTED','INTEGRITY_FAILED','BUSY'].includes(code)?code as AttachmentReason:'STORAGE_UNAVAILABLE';
-        }
-        checkedFiles.set(asset.ref,fileReason);
-      }
-      // The same final source snapshot determines both the public prefix and its sentinel.
-      // Only a newly visible file can require another validation pass. Each manifest ref opens at most once.
-      page=selectPage(assets,await currentSources(authContext,kind,id,assets));
-      signal.throwIfAborted();
-      const prefix=page.slice(0,LIMIT);
-      if(metadataOnly||prefix.every(({asset,reason})=>reason!==null||checkedFiles.has(asset.ref))){
-        return {available:true,reason:null,items:prefix.map(({asset,reason})=>visible(asset,reason??checkedFiles.get(asset.ref)??null)),
-          truncated:page.length>LIMIT};
-      }
-    }
+    // Metadata must never open or decode files. Use a fresh filtered prefix
+    // and sentinel after the manifest wait, under the same item/session proof.
+    const page=selectPage(assets,await currentSources(authContext,kind,id,assets));
+    signal.throwIfAborted();
+    return {available:true,reason:null,items:page.slice(0,LIMIT).map(({asset,reason})=>visible(asset,reason)),
+      truncated:page.length>LIMIT};
   }
   return Object.freeze({
+    async forDetail(auth:Context['authContext'],kind:string,id:string){
+      if(!enabled)return inlineOnly?undefined:EMPTY;
+      if(!store||stopped||operation)return EMPTY;
+      const controller=new AbortController();
+      const timer=setTimeout(()=>controller.abort(new AttachmentError('ATTACHMENT_TIMEOUT',504)),ATTACHMENT_DEADLINE_MS);
+      timer.unref();active.add(controller);operation=controller;
+      let release=()=>{};
+      settled=new Promise<void>(done=>{release=done;});
+      try{return await list(auth,kind,id,controller.signal);}
+      finally{clearTimeout(timer);active.delete(controller);operation=null;release();}
+    },
     async handler(context:Context) {
       const {request,response,url,authContext,json}=context;
       const metadata=/^\/api\/workbench\/items\/(ticket|review|intake)\/([a-f0-9-]{36})\/attachments$/iu.exec(url.pathname);
       const content=/^\/api\/attachments\/([a-f0-9-]{36})$/u.exec(url.pathname);
+      if(metadata&&inlineOnly)failP2016('NOT_FOUND',404);
       if(!metadata&&!content)return false;
-      if(request.method!=='GET')failP2016('NOT_FOUND',404);
+      if(request.method!=='GET'&&!(content&&request.method==='HEAD'))failP2016('NOT_FOUND',404);
+      if(request.headers['sec-fetch-site']==='cross-site'||request.headers.origin&&request.headers.origin!==url.origin)failP2016('FORBIDDEN',403);
+      if(request.headers['transfer-encoding']||request.headers['content-length']&&request.headers['content-length']!=='0')failP2016();
       const controller=new AbortController(),timer=setTimeout(()=>controller.abort(new AttachmentError('ATTACHMENT_TIMEOUT',504)),ATTACHMENT_DEADLINE_MS);timer.unref();active.add(controller);
       const disconnected=()=>controller.abort();response.once('close',disconnected);let complete=()=>{};
       try{
@@ -148,17 +144,52 @@ export function createWorkbenchAttachments({pool,query,enabled=false,store=null,
         if(operation)throw new AttachmentError('ATTACHMENT_BUSY',429);
         operation=controller;settled=new Promise<void>(resolve=>{complete=resolve;});
         if(metadata){if(url.searchParams.size)failP2016();json(response,200,await list(authContext,metadata[1]??'',metadata[2]??'',controller.signal));return true;}
-        if(request.headers.range)throw new AttachmentError('ATTACHMENT_RANGE_NOT_SUPPORTED',416);
-        if([...url.searchParams.keys()].some(k=>!['kind','id'].includes(k))||['kind','id'].some(k=>url.searchParams.getAll(k).length!==1))failP2016();
+        if([...url.searchParams.keys()].some(k=>!['kind','id','variant'].includes(k))||['kind','id'].some(k=>url.searchParams.getAll(k).length!==1)||url.searchParams.getAll('variant').length>1)failP2016();
         const kind=url.searchParams.get('kind')??'',id=url.searchParams.get('id')??'',ref=content?.[1]??'';
+        const variant=url.searchParams.get('variant')??'ORIGINAL';
+        if(variant!=='ORIGINAL'&&variant!=='THUMBNAIL')failP2016();
         const asset=await authorize(authContext,kind,id,ref);if(!store)throw new AttachmentError('ATTACHMENT_STORAGE_UNAVAILABLE',503);
-        const lease=await store.open(ref,controller.signal);
+        const thumb=variant==='THUMBNAIL',head=request.method==='HEAD';
+        const lease=head&&!thumb?null:await store.open(ref,controller.signal);
+        let preview:Buffer|undefined;
         try{
-          sameRegistration(asset,lease.asset);sameRegistration(asset,await authorize(authContext,kind,id,ref));controller.signal.throwIfAborted();
-          response.writeHead(200,{'content-type':asset.mime_type,'content-length':asset.byte_size,'content-disposition':'attachment; filename="report-attachment.'+(asset.mime_type==='image/png'?'png':'jpg')+'"','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','content-security-policy':"sandbox; default-src 'none'"});
-          for await(const chunk of lease.stream){controller.signal.throwIfAborted();if(BigInt(authContext.expires_epoch_ms)<=BigInt(Date.now()))throw new AttachmentError('ATTACHMENT_AUTH_EXPIRED',401);sameRegistration(asset,await authorize(authContext,kind,id,ref));if(!response.write(chunk))await once(response,'drain',{signal:controller.signal});}
+          if(lease)sameRegistration(asset,lease.asset);
+          if(thumb&&lease){
+            const input=Buffer.alloc(asset.byte_size);
+            try{
+              let offset=0;
+              for await(const part of lease.stream){
+                controller.signal.throwIfAborted();
+                if(!Buffer.isBuffer(part)||offset+part.length>input.length)throw new AttachmentError('ATTACHMENT_INTEGRITY_FAILED');
+                offset+=part.copy(input,offset);
+              }
+              if(offset!==input.length)throw new AttachmentError('ATTACHMENT_INTEGRITY_FAILED');
+              preview=(await preparePhoto(input,asset.mime_type,controller.signal,true)).bytes;
+            }finally{input.fill(0);}
+          }
+          sameRegistration(asset,await authorize(authContext,kind,id,ref));controller.signal.throwIfAborted();
+          const total=preview?.length??asset.byte_size;
+          const range=request.headers['if-range']===undefined?parseYxxH5ByteRange(request.headers.range??null,total):null;
+          if(range==='UNSATISFIABLE'){response.setHeader('content-range','bytes */'+total);throw new AttachmentError('ATTACHMENT_RANGE_NOT_SUPPORTED',416);}
+          const start=head?0:range?.start??0,end=head?total-1:range?.end??total-1;
+          const disposition=thumb?'inline; filename="preview.jpg"':'attachment; filename="report-attachment.'+(asset.mime_type==='image/png'?'png':'jpg')+'"';
+          response.writeHead(!head&&range?206:200,{'content-type':thumb?'image/jpeg':asset.mime_type,'content-length':end-start+1,'accept-ranges':'bytes',
+            ...(!head&&range?{'content-range':'bytes '+start+'-'+end+'/'+total}:{}),'content-disposition':disposition,'cache-control':'no-store',
+            'x-content-type-options':'nosniff','referrer-policy':'no-referrer','content-security-policy':"sandbox; default-src 'none'"});
+          if(!head&&preview)response.write(Buffer.from(preview.subarray(start,end+1)));
+          else if(!head&&lease){
+            let offset=0;
+            for await(const chunk of lease.stream){
+              controller.signal.throwIfAborted();
+              if(BigInt(authContext.expires_epoch_ms)<=BigInt(Date.now()))throw new AttachmentError('ATTACHMENT_AUTH_EXPIRED',401);
+              const from=Math.max(0,start-offset),to=Math.min(chunk.length,end+1-offset);
+              offset+=chunk.length;if(to<=from)continue;
+              sameRegistration(asset,await authorize(authContext,kind,id,ref));
+              if(!response.write(chunk.subarray(from,to)))await once(response,'drain',{signal:controller.signal});
+            }
+          }
           response.end();
-        }finally{await lease.close();}
+        }finally{preview?.fill(0);await lease?.close();}
         return true;
       }catch(error){if(response.headersSent){response.destroy();return true;}if(error instanceof AttachmentError){json(response,error.status,{error:{code:error.code,retryable:error.status>=500||error.status===429}});return true;}throw error;}
       finally{clearTimeout(timer);response.off('close',disconnected);active.delete(controller);if(operation===controller){operation=null;complete();}}

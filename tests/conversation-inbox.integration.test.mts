@@ -1,3 +1,4 @@
+import {allowTeamReply} from '../app/server/src/conversation-rule-admission.mjs';
 import {conversationTopicsSchema,TOPIC_MIGRATION_ID} from '../app/server/scripts/conversation-topics-migrate.mjs';
 import {createTimelineProjector,normalizeTimelineSourceRecord} from '../app/server/src/p2-002-timeline-projector.mjs';
 import {spawnSync} from 'node:child_process';
@@ -60,7 +61,7 @@ test('default-off preserves the original workspace and rejects the new read view
   });
 });
 
-test('waiting_since follows seven assignment cases and the oldest visible wait before every list filter',async t=>{
+test('waiting_since follows team reception across visible channels independently of individual assignment events',async t=>{
  await withT22Fixture(async f=>{
   const actor=f.principals[0];assert.ok(actor);
   const session=await addInboxSession(f.pool,{reporter:'card25a-wait-private',group:'card25a-wait-group',text:'等待起点一（合成）'});
@@ -72,13 +73,13 @@ test('waiting_since follows seven assignment cases and the oldest visible wait b
    await appendT22LiveItem(f.pool,session.id,'报修人新消息不重置等待（合成）');
    assert.equal((await detail()).waiting_since,'2026-11-04 08:00:00');
   });
-  await t.test('assigned has no wait',async()=>{await inboxControlAt(f.pool,session.id,actor.id,'TAKEOVER','2026-11-05 08:10:00');assert.equal((await detail()).waiting_since,null);});
-  await t.test('released uses the first release',async()=>{await inboxControlAt(f.pool,session.id,actor.id,'RELEASE','2026-11-05 08:20:00');assert.equal((await detail()).waiting_since,'2026-11-05 08:20:00');});
-  await t.test('reclaimed clears the wait',async()=>{await inboxControlAt(f.pool,session.id,actor.id,'TAKEOVER','2026-11-05 08:30:00');assert.equal((await detail()).waiting_since,null);});
-  await t.test('a second release replaces the previous origin',async()=>{
-   await inboxControlAt(f.pool,session.id,actor.id,'RELEASE','2026-11-05 08:40:00');assert.equal((await detail()).waiting_since,'2026-11-05 08:40:00');
-   const releases=(await f.pool.query<{at:string}>("SELECT to_char(occurred_at,'YYYY-MM-DD HH24:MI:SS') AS at FROM conversation.control_event WHERE session_id=$1::uuid AND new_assignment_status='UNASSIGNED' ORDER BY event_ordinal",[session.id])).rows;
-   assert.deepEqual(releases.map(row=>row.at),['2026-11-05 08:20:00','2026-11-05 08:40:00']);
+  await t.test('unrelated control events never start or reset team reception',async()=>{
+   for(const [type,at] of [['TAKEOVER','08:10:00'],['RELEASE','08:20:00'],['TAKEOVER','08:30:00'],['RELEASE','08:40:00']] as const){
+    await inboxControlAt(f.pool,session.id,actor.id,type,'2026-11-05 '+at);
+    assert.equal((await detail()).waiting_since,'2026-11-04 08:00:00');
+   }
+   const releases=await f.pool.query("SELECT 1 FROM conversation.control_event WHERE session_id=$1 AND event_type='ASSIGNMENT_RELEASED'",[session.id]);
+   assert.equal(releases.rowCount,2,'control history remains intact');
   });
   await t.test('a contact uses its earliest visible wait across source, search, queue and page filters',async()=>{
    const older=await addInboxSession(f.pool,{reporter:session.reporter,group:null,text:'另一个独立主题（合成）'});
@@ -88,11 +89,12 @@ test('waiting_since follows seven assignment cases and the oldest visible wait b
    const groupRef=contact.source_badges.find(row=>row.kind==='group')?.ref;assert.ok(groupRef);
    const page=await (await fetch(f.origin+'/api/workbench/conversation-inbox?include_waiting_since=true&source_group_ref='+groupRef+'&limit=1&q='+encodeURIComponent('等待起点一'),{headers:{cookie:f.cookie}})).json() as ConversationInboxPage;
    assert.equal(page.items[0]?.waiting_since,contact.waiting_since);
-   await inboxControlAt(f.pool,session.id,actor.id,'TAKEOVER','2026-11-05 08:50:00');
+   const claim={...freshCommand((await detail()).session.row_version),team_topic:'FIRST'};
+   assert.equal((await conversationPost(f.origin,f.cookie,session.id,'takeover',claim)).status,200);
    const mine=await (await fetch(f.origin+'/api/workbench/conversation-inbox?include_waiting_since=true&state=mine&q='+encodeURIComponent('等待起点一'),{headers:{cookie:f.cookie}})).json() as ConversationInboxPage;
-   assert.equal(mine.items[0]?.waiting_since,contact.waiting_since,'assigned anchor retains another visible Session wait');assert.equal((await detail()).waiting_since,null);
+   assert.equal(mine.items[0]?.waiting_since,null,'a team claim covers every visible session in this topic');assert.equal((await detail()).waiting_since,null);
    const related=await (await fetch(f.origin+'/api/workbench/conversations/'+session.id+'/related-sessions?include_waiting_since=true',{headers:{cookie:f.cookie}})).json() as ConversationRelatedPage;
-   await assertP2016Schema('workbench_conversation_related_page',related);assert.equal(related.items.find(row=>row.session.session_id===older.id)?.waiting_since,contact.waiting_since);
+   await assertP2016Schema('workbench_conversation_related_page',related);assert.equal(related.items.find(row=>row.session.session_id===older.id)?.waiting_since,null);
    const handler=f.principals[1];assert.ok(handler);
    assert.equal((await conversationPost(f.origin,f.cookie,session.id,'transfer',{...freshCommand((await detail()).session.row_version),target_principal_id:handler.id})).status,200);
    const limited=await (await fetch(f.origin+'/api/workbench/conversation-inbox?include_waiting_since=true&q='+encodeURIComponent('等待起点一'),{headers:{cookie:f.handlerCookie}})).json() as ConversationInboxPage;
@@ -119,7 +121,7 @@ test('legacy entry shapes stay closed while waiting projection is an explicit bo
     if(value==='true')assert.equal(entry.waiting_since===null,assigned);
     await assertP2016Schema('workbench_conversation_inbox_page',page);await assertP2016Schema('workbench_conversation_chat',entry);await assertP2016Schema('workbench_conversation_related_page',list);
    }
-   if(!assigned){const current=await get(chat) as ConversationChatEntry;assert.equal((await conversationPost(f.origin,f.cookie,session.id,'takeover',freshCommand(current.session.row_version))).status,200);}
+   if(!assigned){const current=await get(chat) as ConversationChatEntry;assert.equal((await conversationPost(f.origin,f.cookie,session.id,'takeover',{...freshCommand(current.session.row_version),team_topic:'FIRST'})).status,200);}
   }
   // Presentation does not invalidate previously issued cursors or alter their scopes.
   const first=await get(inbox+'?limit=1') as ConversationInboxPage;assert.ok(first.next_cursor);
@@ -370,7 +372,7 @@ test('explicit control conflict, exact historical delivery, same-UUID replay and
   await withT22Fixture(async({origin,cookie,handlerCookie,pool,sessions})=>{
     const session=sessions[0];assert.ok(session);const path='/api/workbench/conversations/'+session.id;
     await pool.query("UPDATE pilot_ticket.ticket SET resolver_team_id='PILOT_IT' WHERE id=$1::uuid",[session.ticketId]);
-    const pair=await Promise.all([conversationPost(origin,cookie,session.id,'takeover',freshCommand()),conversationPost(origin,handlerCookie,session.id,'takeover',freshCommand())]);assert.deepEqual(pair.map(r=>r.status).sort(),[200,409]);
+    const pair=await Promise.all([conversationPost(origin,cookie,session.id,'takeover',{...freshCommand(),team_topic:'FIRST'}),conversationPost(origin,handlerCookie,session.id,'takeover',{...freshCommand(),team_topic:'FIRST'})]);assert.deepEqual(pair.map(r=>r.status).sort(),[200,409]);
     const owner=pair[0]?.status===200?cookie:handlerCookie;
     const current=await (await fetch(origin+path+'?view=chat',{headers:{cookie:owner}})).json() as ConversationChatEntry;
     const command={...freshCommand(current.session.row_version),text:'CI exact original reply'},accepted=await conversationPost(origin,owner,session.id,'messages',command);assert.equal(accepted.status,202);const message=await accepted.json() as ConversationMessageResult;
@@ -389,7 +391,7 @@ test('explicit control conflict, exact historical delivery, same-UUID replay and
 test('chat reads a historical Message beyond the old 100-Delivery window and keeps its sender after transfer',async()=>{
   await withT22Fixture(async({origin,cookie,handlerCookie,pool,sessions,principals,runtime})=>{
     const session=sessions[0],handler=principals[1];assert.ok(session&&handler);const path='/api/workbench/conversations/'+session.id;
-    assert.equal((await conversationPost(origin,cookie,session.id,'takeover',freshCommand())).status,200);
+    assert.equal((await conversationPost(origin,cookie,session.id,'takeover',{...freshCommand(),team_topic:'FIRST'})).status,200);
     const version=async()=>{const value=(await pool.query<{value:number}>('SELECT row_version::integer AS value FROM conversation.session WHERE id=$1::uuid',[session.id])).rows[0]?.value;assert.ok(value);return value;};
     const first=await conversationPost(origin,cookie,session.id,'messages',{...freshCommand(await version()),text:'HISTORY precise original'});assert.equal(first.status,202);const receipt=await first.json() as ConversationMessageResult;const deliveryId=receipt.delivery_ids[0];assert.ok(deliveryId);
     await createCommunicationDeliveryWorker({pool,enabled:true,sender:{send:async()=>({outcome:'ACKNOWLEDGED',provider_message_id:'history-synthetic',error_code:null,retryable:false})}}).deliver({deliveryId});
@@ -501,7 +503,7 @@ test('contact history spans channels and days, while manual topics follow the vi
   const older=await get('?limit=2&cursor='+encodeURIComponent(latest.next_cursor));
   assert.deepEqual([...older.items,...latest.items].map(x=>x.item_id),initial.items.map(x=>x.item_id));
   assert.equal((await fetch(path,{headers:{cookie:f.outsiderCookie}})).status,404);
-  assert.equal((await conversationPost(f.origin,f.cookie,group.id,'takeover',freshCommand(group.rowVersion))).status,200);
+  assert.equal((await conversationPost(f.origin,f.cookie,group.id,'takeover',{...freshCommand(group.rowVersion),team_topic:'FIRST'})).status,200);
   const before=await get(),target=before.items.find(row=>row.session_id===group.id&&row.sender_category==='USER');
   assert.ok(target?.can_split);
   const split={...freshCommand(target.session_version),item_id:target.item_id};
@@ -523,6 +525,13 @@ test('contact history spans channels and days, while manual topics follow the vi
   const colleague=await get('',f.handlerCookie);
   assert.equal(colleague.topics[0]?.item_id,target.item_id,'handoff preserves shared divisions');
   assert.ok(colleague.items.every(row=>row.session_id===group.id),'the recipient cannot see unrelated private or historical windows');
+  const next=await (await fetch(f.origin+'/api/workbench/conversations/'+group.id+'?view=chat&team=true',{headers:{cookie:f.handlerCookie}})).json() as ConversationChatEntry;
+  assert.equal(next.team_taken,false,'a session transfer cannot start reception for the new topic');
+  const take=()=>conversationPost(f.origin,f.handlerCookie,group.id,'takeover',{...freshCommand(next.session.row_version),team_topic:next.team_topic});
+  assert.equal((await take()).status,403,'the assigned session cannot replace current ticket team eligibility');
+  await f.pool.query("INSERT INTO pilot_ticket.pilot_principal_role(principal_id,role) VALUES($1,'DISPATCHER')",[handler.id]);
+  assert.equal((await take()).status,200);
+  await f.pool.query("DELETE FROM pilot_ticket.pilot_principal_role WHERE principal_id=$1 AND role='DISPATCHER'",[handler.id]);
   const added=await appendT22LiveItem(f.pool,group.id,'新接待人的分段');
   const addedRow=(await get('',f.handlerCookie)).items.find(row=>row.item_id===added);
   assert.ok(addedRow?.can_split);
@@ -575,6 +584,9 @@ test('dispatcher can split a related private message and reread only the exact r
 test('team reception permits two accountable authors, never crosses a manual split or the ticket team',()=>withT22Fixture(async f=>{
   const session=f.sessions[0],owner=f.principals[0],peer=f.principals[1];assert.ok(session&&owner&&peer);
   await conversationTopicsSchema(f.pool,true);
+  // Freeze just the two persisted timestamps at the same second in this isolated fixture.
+  await f.pool.query(`ALTER TABLE communication.message ALTER COLUMN created_at SET DEFAULT date_trunc('second',timestamp 'now');
+    ALTER TABLE workbench_chat.topic_start ALTER COLUMN created_at SET DEFAULT date_trunc('second',timestamp 'now')`);
   await f.pool.query("UPDATE pilot_ticket.ticket SET resolver_team_id='PILOT_IT' WHERE id=$1::uuid",[session.ticketId]);
   const path=f.origin+'/api/workbench/conversations/'+session.id;
   const detail=async(cookie=f.cookie)=>{
@@ -597,10 +609,15 @@ test('team reception permits two accountable authors, never crosses a manual spl
   assert.equal((await post(f.handlerCookie,'messages',second)).status,202);
   const a=await detail();
   assert.equal((await post(f.cookie,'messages',{...freshCommand(a.session.row_version),team_topic:a.team_topic,text:'第一位同事回复'})).status,202);
-  const sent=await f.pool.query<{actor:string;target:string;recipient:string}>(`SELECT m.sender_principal_id::text AS actor,d.target_type AS target,d.target_id AS recipient
+  const sent=await f.pool.query<{delivery:string;actor:string;target:string;recipient:string}>(`SELECT d.id::text AS delivery,m.sender_principal_id::text AS actor,d.target_type AS target,d.target_id AS recipient
     FROM communication.message m JOIN communication.outbox o ON o.message_id=m.id JOIN communication.delivery d ON d.outbox_id=o.id WHERE m.session_id=$1`,[session.id]);
   assert.equal(sent.rows.length,2);assert.deepEqual(new Set(sent.rows.map(r=>r.actor)),new Set([owner.id,peer.id]));
   assert.ok(sent.rows.every(r=>r.target==='PERSON'&&r.recipient===session.reporter));
+  let calls=0;
+  const sender=createCommunicationDeliveryWorker({pool:f.pool,enabled:true,attemptAdmission:allowTeamReply,
+    sender:{send:async()=>{calls++;return {outcome:'ACKNOWLEDGED',provider_message_id:null,error_code:null,retryable:false};}}});
+  const [firstReply,waitingReply]=sent.rows;assert.ok(firstReply&&waitingReply);
+  await sender.deliver({deliveryId:firstReply.delivery});assert.equal(calls,1);
   const note=await post(f.handlerCookie,'internal-notes',{...freshCommand((await detail()).session.row_version),team_topic:b.team_topic,text:'本条仅限内部'});
   assert.equal(note.status,201);assert.equal((await note.json() as ConversationMessageResult).outbox_id,null);
   await f.runtime.coordinator.runOnce();
@@ -613,13 +630,31 @@ test('team reception permits two accountable authors, never crosses a manual spl
     post(cookie,'takeover',{...freshCommand(next.session.row_version),team_topic:next.team_topic})));
   assert.deepEqual(pair.map(response=>response.status).sort(),[200,409]);
   assert.equal((await detail(f.handlerCookie)).team_taken,true);
+  await sender.deliver({deliveryId:waitingReply.delivery});assert.equal(calls,1);
+  assert.deepEqual((await f.pool.query('SELECT status,side_effect_state FROM communication.delivery WHERE id=$1',[waitingReply.delivery])).rows,
+    [{status:'CANCELLED',side_effect_state:'NOT_ATTEMPTED'}]);
+  const now=await detail(f.handlerCookie);
+  const fresh={...freshCommand(now.session.row_version),team_topic:now.team_topic,text:'新主题同秒回复'};
+  const accepted=await post(f.handlerCookie,'messages',fresh);
+  assert.equal(accepted.status,202);
+  const result=await accepted.json() as ConversationMessageResult;
+  const [deliveryId]=result.delivery_ids;assert.ok(deliveryId);
+  const sameSecond=await f.pool.query(`SELECT 1 FROM communication.message m
+    JOIN workbench_chat.topic_start mark ON mark.session_id=m.session_id AND mark.created_at=m.created_at
+    WHERE m.session_id=$1 AND m.purpose='HUMAN_REPLY'`,[session.id]);
+  assert.equal(sameSecond.rowCount,3,'old and new replies share the boundary timestamp');
+  await sender.deliver({deliveryId});assert.equal(calls,2,'current topic must deliver in the same second');
+  const replay=await post(f.handlerCookie,'messages',fresh);
+  assert.equal(replay.status,202);
+  assert.deepEqual((await replay.json() as ConversationMessageResult).delivery_ids,[deliveryId]);
+  await sender.deliver({deliveryId});assert.equal(calls,2,'replay cannot send twice');
   if(pair[1]?.status===200){
     const transfer=await post(f.cookie,'transfer',{...freshCommand((await detail()).session.row_version),target_principal_id:owner.id});
     assert.equal(transfer.status,200);
   }
   await f.pool.query("DELETE FROM pilot_ticket.pilot_team_member WHERE principal_id=$1",[peer.id]);
   assert.equal((await post(f.handlerCookie,'messages',{...second,...freshCommand((await detail()).session.row_version),team_topic:next.team_topic})).status,404);
-  assert.equal((await f.pool.query("SELECT 1 FROM communication.message WHERE session_id=$1 AND purpose='HUMAN_REPLY'",[session.id])).rowCount,2);
+  assert.equal((await f.pool.query("SELECT 1 FROM communication.message WHERE session_id=$1 AND purpose='HUMAN_REPLY'",[session.id])).rowCount,3);
 },{inbox:true}));
 
 test('contact sex follows the exact retained reporter and current read access, never names, teams or the last message',async()=>{

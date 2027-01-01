@@ -143,14 +143,11 @@ function Stage({group,principalId,closureKind,skeletonRows,onLoadingChange,anima
   </tbody>;
 }
 /** Native row/column headers preserve table semantics for cross-column group rows. */
-export function WorkTableHead({feedback}:{feedback?:ReactNode}){
+function WorkTableHead({feedback}:{feedback?:ReactNode}){
   return <><colgroup>{workTableHeaders.map((header,index)=><col key={header} className={'ds-work-col-'+index}/>)}</colgroup><thead><tr>{workTableHeaders.map((header,index)=><th key={header} scope="col" aria-label={header}><span className="ds-work-header-label">{header}</span>{index===workTableHeaders.length-1?feedback:null}</th>)}</tr></thead></>;
 }
-export function WorkTableSkeletonRows({rows=WORK_TABLE_SKELETON_ROWS,slow=false,onRetry,statusId}:{rows?:number;slow?:boolean;onRetry?:(()=>void)|undefined;statusId?:string}){
+function WorkTableSkeletonRows({rows=WORK_TABLE_SKELETON_ROWS,slow=false,onRetry,statusId}:{rows?:number;slow?:boolean;onRetry?:(()=>void)|undefined;statusId?:string}){
   return <>{Array.from({length:rows},(_,row)=><tr className="ds-work-row ds-work-skeleton-row" key={row} aria-hidden="true">{workTableHeaders.map((header,index)=><td key={header}>{index===0?<span className="ds-list-identity"><Skeleton w="var(--space-6)" h="var(--space-6)"/><Skeleton w="60%"/></span>:<Skeleton w={index===1?'85%':'65%'}/>}</td>)}</tr>)}<tr className="ds-work-skeleton-status" id={statusId}><td colSpan={workTableHeaders.length}><LoadingStatus label="正在读取工单列表…" slow={slow} {...(onRetry?{onRetry}:{})}>{null}</LoadingStatus></td></tr></>;
-}
-export function WorkTableSkeleton({slow=false,onRetry}:{slow?:boolean;onRetry?:()=>void}){
-  return <div className="table-wrap ds-work-table-wrap" role="region" aria-label="工作台列表，可横向滚动" tabIndex={0}><table className="work-table ds-work-table" aria-label="工作台事项列表"><WorkTableHead/><tbody><WorkTableSkeletonRows slow={slow} onRetry={onRetry}/></tbody></table></div>;
 }
 export function WorkTable({groups,now,searchError=false,refreshing=false,stale=false,headerFeedback,newChip,...props}:Props){
   const [visible,setVisible]=useState<Partial<Record<BoardColumn,boolean>>>({});

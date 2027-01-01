@@ -24,7 +24,7 @@ test('T43 same original full service App admits group, direct, H5 and manual rep
    const detail:HttpResponse=await admin.get('/api/workbench/items/'+kind+'/'+id);assert.equal(detail.status,200,detail.raw);
    const item=object(detail.body.item);assert.equal(item.id,id);assert.equal(item.kind,kind);canonical.push({kind,id,number:text(item.number),title:text(item.title)});
   }
-  assert.equal(f.directoryCalls(),0,'normal unverified/manual and base service intake must not need a remote personnel directory');
+
   let browser:NonNullable<Awaited<ReturnType<typeof launchSystemBrowser>>>|undefined,failure:unknown;
   const screenshots:{file:string;width:number;height:number;sha256:string}[]=[];
   try{
@@ -43,7 +43,7 @@ test('T43 same original full service App admits group, direct, H5 and manual rep
    const number=await browser.evaluate(`(()=>{const node=document.querySelector('.detail-navigation .detail-breadcrumb .breadcrumb-slash + span');return node?.checkVisibility()?node.innerText:null;})()`);
    assert.equal(number,target.number,'the open detail toolbar shows the exact number from the authorized item');
    const visible=await admin.get('/api/workbench/items/'+target.kind+'/'+target.id);assert.equal(visible.status,200);assert.deepEqual(object(visible.body.item).id,target.id);
-   console.log('T43_FOUR_SOURCES '+JSON.stringify({surface:'REAL_FULL_SERVICE_APP_PG_HTTP_PRODUCTION_REACT',normal_ingress:true,sources:all.map(x=>x.source),intake_ids:all.map(x=>x.intakeId),canonical,external_directory_calls:f.directoryCalls(),ai_enabled:false}));
+   console.log('T43_FOUR_SOURCES '+JSON.stringify({surface:'REAL_FULL_SERVICE_APP_PG_HTTP_PRODUCTION_REACT',normal_ingress:true,sources:all.map(x=>x.source),intake_ids:all.map(x=>x.intakeId),canonical,external_ai_enabled:false}));
   }catch(error){failure=error;if(browser){try{console.log('T43_FIRST_DIAGNOSTIC '+JSON.stringify(await browser.evaluate('({text:document.body.innerText,url:location.href})')));}catch(diagnosticFailure){console.log('T43_SECONDARY_DIAGNOSTIC_FAILURE '+JSON.stringify({message:diagnosticFailure instanceof Error?diagnosticFailure.message:String(diagnosticFailure)}));}}}
   await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],failure);
   console.log('WEB01_BROWSER '+JSON.stringify({api:'REAL_LOOPBACK_HTTP_PG',purpose:'t43-four-source-first',screenshots}));

@@ -24,7 +24,7 @@ interface TestQueryClient {
 const ref='11111111111111111111111111111111';
 function deferred<T>(){let complete:(value:T)=>void=()=>{throw new Error('Deferred not initialized');};const promise=new Promise<T>(resolve=>{complete=resolve;});return{promise,resolve:(value:T)=>complete(value)};}
 async function until(predicate:()=>boolean,label:string){for(let attempt=0;attempt<100;attempt+=1){if(predicate())return;await setImmediate();}assert.fail(label);}
-function bootstrap(scope='scope-a',canViewDepartment=false){return{authenticated:true,identity_mode:'MEMBER_SELF_SERVICE',read_only:false,can_submit:true,can_supplement:true,csrf_token:'synthetic-csrf',recovery_scope:scope,h5:{profile:{name:null,department:null,phone:null,avatar_url:null},can_upload:true,can_urge:true,can_evaluate:true,can_view_department:canViewDepartment,sdk:{enabled:false,corp_id:null,agent_id:null},support:{emergency_phone:'18117887318',service_phone:'61318500'},limits:{voice_count:1,voice_duration_seconds:60,voice_bytes:5*1024*1024,image_count:6,image_bytes:10*1024*1024,video_count:1,video_duration_seconds:60,video_bytes:20*1024*1024,total_bytes:40*1024*1024}}};}
+function bootstrap(scope='scope-a',canViewDepartment=false){return{authenticated:true,identity_mode:'MEMBER_SELF_SERVICE',read_only:false,can_submit:true,can_supplement:true,csrf_token:'synthetic-csrf',recovery_scope:scope,h5:{profile:{name:null,department:null,phone:null,avatar_url:null},can_upload:true,can_urge:true,can_evaluate:true,can_view_department:canViewDepartment,sdk:{enabled:false,corp_id:null,agent_id:null},support:{emergency_phone:'18117887318',service_phone:'61318500'},limits:{voice_count:1,voice_duration_seconds:60,voice_bytes:5*1024*1024,image_count:6,image_bytes:10*1024*1024,video_count:1,video_duration_seconds:15,video_bytes:20*1024*1024,total_bytes:40*1024*1024}}};}
 function detail(version:number){return{request_ref:ref,intake_no:'SYNTHETIC',source_kind:'WEB_REQUEST',input_revision:'1',processed_revision:'1',display_status:'TICKET_CREATED',needs_action:null,safe_description:'Synthetic fault',supplements:[],supplements_cursor:null,safe_location:null,created_at:'2026-10-20 12:00:00',created_epoch_ms:'1792468800000',updated_at:'2026-10-20 12:00:00',updated_epoch_ms:'1792468800000',ticket:{ticket_no:'SYNTHETIC-1',status:'IN_PROGRESS'},safe_clarification:null,can_supplement:true,h5:{ticket_version:version,media:[],handler:null,public_progress:null,urge:{active:false,count:0,last_urged_at:null,last_urged_epoch_ms:null,next_allowed_at:null,next_allowed_epoch_ms:null,can_urge:true},evaluation:{can_evaluate:false,completed_round_ref:null,completed_round_no:null,ticket_version:version,rating:null,comment:null,evaluated_at:null,evaluated_epoch_ms:null},intent:'FAULT'}};}
 function timeline(label:string){return{items:[{event_type:'TICKET_UPDATED',occurred_at:'2026-10-20 12:00:00',occurred_epoch_ms:'1792468800000',summary:label,ticket:{ticket_no:'SYNTHETIC-1',status:'IN_PROGRESS'}}],next_cursor:'cursor-'+label};}
 function entry(version:number,scope='scope-a',revision='membership-a'){return{schema_version:1,view:'request',bootstrap:bootstrap(scope),membership_revision:revision,data:{detail:detail(version),timeline:{status:'READY',data:timeline('entry-'+version)}}};}
@@ -328,14 +328,18 @@ test('H5 home removes former summary data when the same member no longer has dep
 });
 
 test('H5 home entry decoder requires authorized same-revision statistics and never invents empty counts',async()=>{
- const loader=createH5PureModuleLoader(),{decoders}=await import(await loader.moduleUrl('api/decode.ts')),valid=homeEntry(0);
+ const loader=createH5PureModuleLoader(),{readDecoders:decoders}=await import(await loader.moduleUrl('api/read-decode.ts')),valid=homeEntry(0);
+ const outdated=homeEntry(0);
+ outdated.bootstrap.h5.limits.video_duration_seconds=60;
+ assert.throws(()=>decoders.entry(outdated),{name:'InvalidResponse'});
+ assert.equal(valid.bootstrap.h5.limits.voice_duration_seconds,60);
  assert.equal(decoders.entry(valid),valid);const noRead=homeEntry(0,'scope-a','membership-a',false);assert.equal(decoders.entry(noRead),noRead);
  for(const invalid of [{...valid,data:{recent_reports:[]}},{...valid,data:{...valid.data,department_summary:null}},{...valid,data:{...valid.data,department_summary:{total:4,active_count:1,membership_revision:'another-revision'}}},{...valid,data:{...valid.data,department_summary:{total:'4',active_count:1,membership_revision:'membership-a'}}},{...noRead,data:valid.data}])assert.throws(()=>decoders.entry(invalid),{name:'InvalidResponse'});
 });
 
 test('H5 home entry database failure is reported without replacing real statistics by zero or starting a fallback',async t=>{
  const{client,runtime,query,calls}=await harness(t,{home:homeEntry(4)}),refreshed=runtime.refresh();await until(()=>calls.length===2,'entry refresh starts');calls[1]?.reply.resolve(response({error:{code:'YXX_UNAVAILABLE'}},503));await assert.rejects(refreshed,{name:'ApiError'});await setImmediate();
- assert.equal(calls.length,2);assert.equal(runtime.getSnapshot().checking,false);assert.ok(runtime.getSnapshot().error);assert.equal(runtime.getSnapshot().legacy,false);assert.equal(client.getQueryData<{total:number}>(query.queryKeys.departmentSummary('scope-a','membership-a'))?.total,4);
+ assert.equal(calls.length,2);assert.equal(runtime.getSnapshot().checking,false);assert.ok(runtime.getSnapshot().error);assert.equal(Object.hasOwn(runtime.getSnapshot(),'legacy'),false);assert.equal(client.getQueryData<{total:number}>(query.queryKeys.departmentSummary('scope-a','membership-a'))?.total,4);
 });
 
 test('H5 home current-member denial clears recent reports and department statistics without legacy fallback',async t=>{
@@ -343,11 +347,18 @@ test('H5 home current-member denial clears recent reports and department statist
  assert.equal(calls.length,2);assert.equal(runtime.getSnapshot().denied,true);assert.equal(runtime.getSnapshot().ready,false);assert.equal(client.getQueryData(query.queryKeys.home('scope-a')),undefined);assert.equal(client.getQueryData(query.queryKeys.departmentSummary('scope-a','membership-a')),undefined);
 });
 
-test('H5 explicitly disabled home entry keeps authorized legacy reports and department statistics available',async t=>{
- const{client,runtime,query,calls}=await harness(t,{home:homeEntry(4)}),refreshed=runtime.refresh();await until(()=>calls.length===2,'entry negotiation starts');calls[1]?.reply.resolve(response({error:{code:'YXX_H5_ENTRY_DISABLED'}},404));await until(()=>calls.length===3,'legacy bootstrap starts');calls[2]?.reply.resolve(response(bootstrap('scope-a',true)));await until(()=>calls.length===4,'legacy recent reports start');calls[3]?.reply.resolve(response({items:homeEntry(6).data.recent_reports,next_cursor:null}));await refreshed;
- assert.equal(runtime.getSnapshot().legacy,true);assert.equal(client.getQueryData<{safe_summary:string}[]>(query.queryKeys.home('scope-a'))?.[0]?.safe_summary,'home-6');
- const observer=new QueryObserver(client,query.departmentSummaryOptions('scope-a','legacy')),off=observer.subscribe(()=>{});t.after(off);await until(()=>calls.length===5,'legacy summary compatibility read starts');assert.ok(calls[4]?.url.endsWith('/h5/department-summary'));calls[4]?.reply.resolve(response({error:{code:'YXX_H5_ENTRY_DISABLED'}},404));await until(()=>calls.length===6,'legacy department fallback starts');assert.ok(calls[5]?.url.endsWith('/department-reports'));calls[5]?.reply.resolve(response({items:[],total:6,active_count:2,next_cursor:null}));await until(()=>observer.getCurrentResult().isSuccess,'legacy real statistics become available');
- assert.deepEqual(observer.getCurrentResult().data,{total:6,active_count:2,membership_revision:'legacy'});assert.equal(calls.length,6);
+test('H5 rejects a disabled aggregate route without reading stale fallback endpoints, then recovers online',async t=>{
+ const {client,runtime,query,calls}=await harness(t,{home:homeEntry(4)});
+ const refreshed=runtime.refresh();
+ await until(()=>calls.length===2,'entry refresh starts');
+ calls[1]?.reply.resolve(response({error:{code:'YXX_H5_ENTRY_DISABLED'}},404));
+ await assert.rejects(refreshed);
+ assert.equal(calls.length,2);assert.ok(runtime.getSnapshot().error);
+ assert.equal(client.getQueryData<{total:number}>(query.queryKeys.departmentSummary('scope-a','membership-a'))?.total,4);
+ const retry=runtime.refresh();await until(()=>calls.length===3,'next refresh uses entry');
+ calls[2]?.reply.resolve(response(homeEntry(6)));await retry;
+ assert.equal(runtime.getSnapshot().ready,true);
+ assert.equal(client.getQueryData<{total:number}>(query.queryKeys.departmentSummary('scope-a','membership-a'))?.total,6);
 });
 
 test('H5 entry cancels older pagination and detail before replacing the first pages',async t=>{
@@ -408,20 +419,25 @@ test('H5 an aborted GET cannot publish a late 401 while the error body is being 
  assert.ok(result instanceof DOMException);assert.equal(result.name,'AbortError');assert.equal(lost,0);
 });
 
-test('H5 legacy fallback still shows its authorized detail when the independent timeline fails',async t=>{
- const{client,runtime,query,calls}=await harness(t);const refreshed=runtime.refresh();await until(()=>calls.length===2,'entry negotiation starts');calls[1]?.reply.resolve(response({error:{code:'YXX_H5_ENTRY_DISABLED'}},404));await until(()=>calls.length===3,'legacy bootstrap starts');calls[2]?.reply.resolve(response(bootstrap()));await until(()=>calls.length===5,'legacy detail and timeline run independently');
- const detailCall=calls.find((call,index)=>index>2&&call.url.endsWith('/requests/'+ref)),timelineCall=calls.find((call,index)=>index>2&&call.url.endsWith('/timeline'));assert.ok(detailCall);assert.ok(timelineCall);
- detailCall.reply.resolve(response(detail(2)));timelineCall.reply.resolve(response({error:{code:'YXX_UNAVAILABLE'}},503));await refreshed;
- assert.equal(runtime.getSnapshot().ready,true);assert.equal(runtime.getSnapshot().legacy,true);assert.equal(client.getQueryData<ReturnType<typeof detail>>(query.queryKeys.detail('scope-a',ref))?.h5.ticket_version,2);assert.equal(client.getQueryData(query.queryKeys.timelineSection('scope-a',ref)),'UNAVAILABLE');assert.equal(client.getQueryData(query.queryKeys.timeline('scope-a',ref)),undefined);
+test('H5 detail stays available when the aggregate timeline section is unavailable',async t=>{
+ const {client,runtime,query,calls}=await harness(t);
+ const refreshed=runtime.refresh();await until(()=>calls.length===2,'entry requested');
+ const value=entry(2);calls[1]?.reply.resolve(response({...value,data:{...value.data,timeline:{status:'UNAVAILABLE',code:'YXX_UNAVAILABLE'}}}));
+ await refreshed;assert.equal(runtime.getSnapshot().ready,true);
+ assert.equal(client.getQueryData<ReturnType<typeof detail>>(query.queryKeys.detail('scope-a',ref))?.h5.ticket_version,2);
+ assert.equal(client.getQueryData(query.queryKeys.timelineSection('scope-a',ref)),'UNAVAILABLE');
+ assert.equal(calls.length,2);
 });
 
-test('H5 legacy reports replacement cancels an older fetchNextPage before seeding',async t=>{
- const{client,query,calls}=await harness(t),filter={q:'',status:'',source:''},key=query.queryKeys.reports('scope-a',filter),next=deferred<{items:unknown[];next_cursor:string|null}>();
+test('H5 reports entry cancels older pagination before replacing the first page',async t=>{
+ const{client,runtime,query,calls}=await harness(t),filter={q:'',status:'',source:''},key=query.queryKeys.reports('scope-a',filter),next=deferred<{items:unknown[];next_cursor:string|null}>();
  const item=(summary:string)=>({kind:'WEB_REQUEST',ref,display_status:'TICKET_CREATED',created_at:'2026-10-20 12:00:00',created_epoch_ms:'1792468800000',ticket:{ticket_no:'SYNTHETIC-1',status:'IN_PROGRESS'},safe_summary:summary});
  client.setQueryData(key,{pages:[{items:[item('old')],next_cursor:'old-cursor'}],pageParams:[null]});
  const observer=new InfiniteQueryObserver(client,{queryKey:key,initialPageParam:null,queryFn:({signal}:{signal:AbortSignal})=>{void signal;return next.promise;},getNextPageParam:(page:{next_cursor:string|null})=>page.next_cursor,staleTime:Infinity});const off=observer.subscribe(()=>{});t.after(off);
  const old=observer.fetchNextPage().catch((error:unknown)=>error);await until(()=>client.getQueryState(key)?.fetchStatus==='fetching','old reports page must be fetching');
- const refreshed=query.legacyEntry(client,{view:'reports'},new AbortController().signal,'scope-a');await until(()=>calls.length===2,'legacy bootstrap must start');calls[1]?.reply.resolve(response(bootstrap()));await until(()=>calls.length===3,'new first reports page must start');calls[2]?.reply.resolve(response({items:[item('fresh')],next_cursor:'fresh-cursor'}));await refreshed;
+ const refreshed=runtime.navigate(tabRoute('reports'));
+ await until(()=>calls.length===2,'aggregate reports entry must start');
+ calls[1]?.reply.resolve(response({schema_version:1,view:'reports',bootstrap:bootstrap(),membership_revision:'membership-a',data:{reports:{items:[item('fresh')],next_cursor:'fresh-cursor'}}}));await refreshed;
  next.resolve({items:[item('obsolete-next')],next_cursor:null});await old;
  const data=client.getQueryData<{pages:{items:{safe_summary:string}[];next_cursor:string|null}[];pageParams:unknown[]}>(key);assert.equal(data?.pages.length,1);assert.equal(data?.pages[0]?.items[0]?.safe_summary,'fresh');assert.equal(data?.pages[0]?.next_cursor,'fresh-cursor');assert.deepEqual(data?.pageParams,[null]);
 });
@@ -525,13 +541,4 @@ for(const reason of ['abort','scope-change'] as const)test('H5 upload does not s
  const transport=await import(await loader.moduleUrl('api/client.ts')),controller=new AbortController();
  const operation=transport.api.upload('synthetic',new Blob(['synthetic']),'synthetic','synthetic',controller.signal,()=>{}).catch((error:unknown)=>error);await loaded.promise;
  if(reason==='abort')controller.abort();else transport.advanceAuthGeneration();release.resolve();const result=await operation;assert.ok(result instanceof DOMException);assert.equal(result.name,'AbortError');assert.equal(gate.calls,0,'no XHR or API action may start in the new member scope');
-});
-
-for(const reason of ['abort','scope-change'] as const)test('H5 legacy bootstrap does not start after '+reason+' while compatibility code is loading',async t=>{
- const loaded=deferred<void>(),release=deferred<void>(),gate={loaded:()=>loaded.resolve(),ready:release.promise,calls:0};
- const prior=Object.getOwnPropertyDescriptor(globalThis,'__H5_LEGACY_TEST_GATE__');Object.defineProperty(globalThis,'__H5_LEGACY_TEST_GATE__',{configurable:true,value:gate});t.after(()=>{if(prior)Object.defineProperty(globalThis,'__H5_LEGACY_TEST_GATE__',prior);else Reflect.deleteProperty(globalThis,'__H5_LEGACY_TEST_GATE__');});
- const loader=createH5PureModuleLoader({overrides:{'api/legacy-entry.ts':"const gate=globalThis.__H5_LEGACY_TEST_GATE__;gate.loaded();await gate.ready;export async function readLegacyEntry(){gate.calls+=1;return null;}"}});
- const query=await import(await loader.moduleUrl('api/query.ts')),transport=await import(await loader.moduleUrl('api/client.ts')),controller=new AbortController();
- const operation=query.legacyEntry({}, {view:'report'},controller.signal).catch((error:unknown)=>error);await loaded.promise;
- if(reason==='abort')controller.abort();else transport.advanceAuthGeneration();release.resolve();const result=await operation;assert.ok(result instanceof DOMException);assert.equal(result.name,'AbortError');assert.equal(gate.calls,0);
 });

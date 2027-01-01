@@ -1,30 +1,32 @@
 # 新版人工工作台运行入口
 
+**正式首装和后续升级均按 [B0001 运行手册](formal-database.md)执行。** 本页中 001～092 旧迁移顺序、校验和及回退仅用于原验证环境与对照。正式角色按版本和物理对象核验，启动不安装数据库。维护、资料读取、开通业务及真实发送仍分别授权。
+
 本入口显式选择 `WORKBENCH_RUNTIME_PROFILE=human-v1`，沿用 App、Worker、Gateway、PostgreSQL 和 P2-016 Runtime。未选择时 `--check` 返回 `enabled:false`，`--start` 拒绝启动。旧 P2-016/G1/G2/SS011 演练及 `_ENABLED` 限制保持。前向变更依照 [ADR-0034](../../adr/0034_mvp_notifications_and_application_members.md)，需显式执行 063 增量迁移；启动不自动迁移，不授予现场发送、部署或 Gate 批准。
 
 2026-10-20 的 [ADR-0035](../../adr/0035_yixiaoxiu_h5_multimedia_and_member_service.md) 增加独立默认关闭的 H5 V2／多媒体选项。仅显式启用时要求 064／065；`human-v1` 本身不会自动打开新版 H5 或公开进度写入。
 
 ## 能力与实际装配
 
-| 业务能力 | 本入口显式 Runtime 选项 | 必要依赖／角色 |
+| 业务能力 | human-v1 装配规则 | 必要依赖／角色 |
 | --- | --- | --- |
-| 工单检索 | 显式选择 `human-v1` 后，APP 在本配方中启用 `workbenchSearchEnabled`。配置为 `false` 可关闭 | 只读 [T41 检索接口](../api/workbench/search-source-forward.md)，只返回当前员工可读的事项。Worker 和 Gateway 不接收该选项 |
-| PC员工媒体、小图和原生播放 | workbenchMediaEmployeeReadEnabled，JSON中默认false | APP/WORKER；原H5私有存储、066/070与Worker FFmpeg/FFprobe；规则见[员工媒体](../api/workbench/employee-media.md) |
-| 接单、开始、分派、等待／恢复、完工、同单重开 | ticketSelfHandlingEnabled、ticketConversationSelfHandlingEnabled、ticketAssignmentEnabled、ticketWaitingActionsEnabled、ticketStaffCompletionEnabled、ticketReopenRoundsEnabled | App；原 Core／039／040／043 |
-| 人工复核、明确结论并开始、人工代录 | workbenchManualReviewEnabled、workbenchReviewResolveAndStartEnabled、workbenchManualReportsEnabled | App；原复核／代录合同；手填联系人不自动获得应用发送资格 |
-| 接管、转交、释放、私聊文字、内部备注 | workbenchConversationsEnabled、workbenchInternalNotesEnabled | App；真实 Session、原 Control／Communication／CSRF／个人授权 |
-| 联系人收件箱、来源标签、个人已读、实时更新 | workbenchConversationInboxEnabled、sourceGroupDirectoryEnabled、workbenchPersonalReadEnabled、workbenchRealtimeEnabled | App；两个 conversation 选项同时为 true；identityHmacKey 映射现有身份密钥；唯一实时控制器 |
-| 提交核对、补充跟进 | workbenchSupplementFollowUpEnabled | App；沿各原命令回执，不另建账本；当前页面保留未确认操作，核对后才允许下一次提交 |
-| 团队工作／与我有关、本人明确关注 | workbenchFollowEnabled，运行配置中默认 false | 仅 App；显式开启后核验原044完整schema，沿当前READ下处理／沟通／本人关注并集；关注不改变责任或扩大读取权限 |
-| 节点通知、投递异常、受控恢复 | mvpNotificationsEnabled、ticketRoundNotificationsEnabled、notificationExceptionsEnabled | App 生成／消费原轮次通知意图，Worker 执行 Delivery，Gateway Sender；依赖接单、工作人员完工、模板、时间线、MEMBER_REQUIRED |
+| 工单检索 | human-v1 基础读取 | 仅返回当前可读的事项，通用宿主由各自装配决定 |
+| 工作台媒体查看 | 无独立员工授权开关，始终跟随当前工单查看权限 | APP 与 WORKER 核对 H5 私有存储、066/070、受控媒体工具与 [工单媒体合同](../api/workbench/employee-media.md) |
+| 接单、开始、分派、等待／恢复、完工、同单重开 | 正式工单处理，按角色与当前责任校验 | App；原 Core／039／040／043 |
+| 人工复核、明确结论并开始、人工代录 | 正式人工受理，分别检查处理权限 | App；原复核／代录合同；手填联系人不自动获得应用发送资格 |
+| 主题接待、私聊文字、内部备注 | 会话控制和内部备注分权，接管会话不改变工单责任 | App；真实 Session、原 Control／Communication／CSRF／个人授权 |
+| 联系人收件箱、来源标签、个人已读、实时更新 | 会话收件箱、来源、个人已读与 SSE 随正式服务装配 | App；identityHmacKey 映射现有身份密钥；唯一实时控制器 |
+| 提交核对、补充跟进 | 补充跟进按原用途和权限 | App；沿各原命令回执，不另建账本；当前页面保留未确认操作，核对后才允许下一次提交 |
+| 团队工作、与我有关、本人关注 | human-v1 基础能力 | 依赖 044，基于当前 READ，关注不扩大权限或改变责任 |
+| 节点通知、投递异常、受控恢复 | 站内处理和投递异常随宿主装配，实际发送须另行批准 | App 生成／消费原轮次通知意图，Worker 执行 Delivery，Gateway Sender；依赖接单、工作人员完工、模板、时间线、MEMBER_REQUIRED |
 | 报修人查询、仍未解决 | MEMBER_REQUIRED、已证明的成员映射与 OAuth；yxxSelfService 的两个原 flags、reporterFeedbackEnabled；botReporterFeedbackEnabled | App；Web requestRef 与 Bot publicRef 分别原报修人验证；无 H5 映射的单独接收模式不装配自助／反馈 |
-| 新版 H5、多媒体、催单／评价、管理端 Web 材料与催单提醒 | yxxH5.enabled；原成员 flags 保持；公开进度另需 workbenchProgressEnabled | 显式 H5 环境；App 的同源成员／工作人员双权限；Worker 的单并发转码与到期清理，064／065 |
+| 新版 H5、多媒体、催单／评价、管理端 Web 材料与催单提醒 | yxxH5.enabled；原成员 flags 保持；公开进度限当前有处理权的责任人 | 显式 H5 环境；App 的同源成员／工作人员双权限；Worker 的单并发转码与到期清理，064／065 |
 
-只启用上述组合。H5 显式开启时挂载 Web 材料读取，并复用站内提醒消费本轮催单；不是原通道附件开关的放宽。关注由运行配置的 `workbenchFollowEnabled` 单独显式开启，缺省为 false，不传入 Worker／Gateway；关闭时隐藏相关入口和关注操作，保留已有个人关系。原附件、核实目录候选、Incident、AI、预约、活动、看板拖动、接管工单、撤派／退回等未列选项保持原默认值。H5 关闭时原提醒默认值保持。原动作仍按当前授权和状态决定是否可用。
+正式界面按[第六批合同](../../adr/0081_human_workbench_operations.md)提供责任交接、合法接管及开始、撤销未开始的派单、停止并退回、登记完工和预约跟进。会话沿同事共享主题接待，工单写入不转移沟通责任。工单时间线按真实事件与关联会话权限裁剪。H5 关闭时站内提醒和主动关注仍可用。
 
-首期 MVP 只面向信息科操作人员。2026-10-19 按用户决定，本入口的 `workbenchDraftRecoveryEnabled`、`botReporterFeedbackDraftRecoveryEnabled` 与 `yxxSelfService.reporterFeedbackDraftRecoveryEnabled` 均显式为 `false`。默认不提供跨刷新、离开页面后的草稿恢复。重复提交保护、授权校验、版本校验与提交结果核对继续生效。已有加密草稿、历史证据及其他测试配置保持，不执行批量清理；原未确认操作仍按既有保护只核对一次原操作。
+未开放的看板拖动、公共故障与其通知、AI/OCR 和内网入口保持关闭。通用草稿、简单派单转派、撤派、关注、Bot 与自助反馈草稿不默认持久化。按用途提供加密内部备注、完工结果、人工复核说明与长退回说明恢复。会话还需当前账号在原会话、当前手工主题和相应用途上具备资格。撤销权限、过期和切换账号需要重新核验，未确定的写入按原 UUID 只读核对，不自动重发。
 
-仅为[新报修](../api/workbench/manual-reports.md)开启本机加密草稿及原操作只读核对时，在 `human-v1` JSON 中设置 `workbenchManualReportDraftRecoveryEnabled` 为布尔值 `true`。缺省关闭，仅 APP 接收，内部备注、转派、复核和外部渠道不变。先用 `--check` 确认 `manual_report_draft_recovery_enabled` 计划值。经批准重启后，核实员工 bootstrap 的同名字段与代录 capabilities 的 `draft_recovery_enabled`。以合成单验证刷新恢复和原 UUID 只读 GET 核对，确认未重复受理。回退时设为 `false` 并重启刷新，旧版本须先移除此配置项。回退后仍可手填与直接离开，不再写入新本机草稿或开放该 GET，不删除受理与回执。
+仅为[新报修](../api/workbench/manual-reports.md)开启本机加密草稿及原操作只读核对时，在 `human-v1` JSON 中设置 `terminalStorage.manualReportDrafts` 为布尔值 `true`。缺省关闭，仅 APP 接收，内部备注、转派、复核和外部渠道不变。先用 `--check` 确认 `manual_report_draft_recovery_enabled` 计划值。经批准重启后，核实员工 bootstrap 的同名字段与代录 capabilities 的 `draft_recovery_enabled`。以合成单验证刷新恢复和原 UUID 只读 GET 核对，确认未重复受理。回退时设为 `false` 并重启刷新，旧版本须先移除此配置项。回退后仍可手填与直接离开，不再写入新本机草稿或开放该 GET，不删除受理与回执。
 
 工单详情使用工单号、人员名称和中文业务状态。数据库标识、内部事件名、规则代码与版本信息不作为操作说明。文案采用短句、一句一事、同一动作使用同一名称的原则，参考 [ASD-STE100](https://www.asd-ste100.org/assets/files/ASD-STE100_ISSUE9.pdf)。这是中文界面的表达约定，不声明英文受控词典认证。接口、授权和审计原件继续保留原始标识与版本。
 
@@ -48,7 +50,7 @@ App 内 `gatewayEnabled/senderEnabled=false`，不是发信角色。原轮次消
 
 ## 配置与角色
 
-人工工作台的检索由 APP 接入，通用 Runtime 和持久 Feature Flag 继续默认关闭。仅在显式选择 `human-v1` 的宿主中，旧 JSON 省略 `workbenchSearchEnabled` 时也启用检索。该字段只接受布尔值。更换版本前用 `--check` 确认 `workbench_search_enabled` 的计划值。经批准重启后，另核员工 bootstrap 的实际值、当前权限和代理转发。用同一张可读测试单的完整编号和标题关键词，在看板顶部输入后按回车，再从侧栏「搜索工作区」分别查找，确认只有当前获权事项出现。无权账号不可见。回退时将字段设为 `false` 并重启，刷新后仅保留快捷操作，已登录员工的检索请求返回 404。若切换到旧程序，先从配置移除新字段。
+APP 按正式工作台配方装配搜索、站内提醒和关注。上线前核对 044 及已登记的回执、已读和索引依赖。--check 仅描述计划，员工 bootstrap 和实际 HTTP 另验。
 
 ### H5 报修人性别补全
 
@@ -79,7 +81,7 @@ H5 启用条件包括 H5 服务、`workbenchReporterProfilesEnabled`、`VERIFIED
 
 开启前使用当前编译产物`app/server/scripts/ticket-reporter-profiles-migrate.mjs --check`核验067增量，沿受控`PILOT_DATABASE_URL`并显式提供`WORKBENCH_EXPECTED_DATABASE`；具名授权范围内再执行`--apply`。启动不自动迁移，App和Worker均拒绝缺失结构。每轮最多投影20条缺失记录、执行1个资料补全，持久尝试数最多8，失败间隔保留至重启后；`UNAVAILABLE`为已用尽补全次数或无法核实来源，应保留已有资料并人工核对原因。关闭开关停止新增采集和补全，不删除资料表；回退程序和配置时同样保留新资料及原快照。
 
-2026-10-26：JSON 增加可选 `workbenchRemindersEnabled:boolean=false`，仅 App 角色消费原站内提醒，Worker/Gateway 不接收。H5 原有启用分支保持 OR 关系。桌面扫码入口及安装说明见 [Electron](../../app/pc-admin/desktop/README.md)，不增加迁移或真实外发批准。
+站内提醒不依赖 H5，桌面通知和声音沿用户偏好。企业微信接收和真实发送仍分别授权。
 
 样例：[运行配置](../../config_examples/human-workbench.json)、[环境](../../config_examples/human-workbench.env.example)、[当前通知目标](../../config_examples/human-workbench-notification-bindings.json)。全部为占位符，直接运行会失败。真实文件放 `secrets/` 或其他受控目录，不提交。
 
@@ -105,7 +107,7 @@ H5 启用条件包括 H5 服务、`workbenchReporterProfilesEnabled`、`VERIFIED
 
 通知目标文件是本入口消费的受控配置，不是业务表或身份系统。维护方必须提供当前 ACTIVE／VERIFIED／REACHABLE 的 InternalMemberId 资格及独立 Webhook 提及对应证明；OAuth 转换、旧报修快照、姓名或第三方目录标签不构成该资格。每次资格解析重读文件，删除目标／修改映射／到期立即拒绝新资格；不改投、不盲重发 UNKNOWN。文件整体映射摘要由已有 `yxxIdentityConfigHash(memberEntry)` 计算；既有成员配置原值和 proofRef 必须一致。更换已有身份密钥会改变既有身份，不能作为修复办法。
 
-配置检查不连接数据库或 Provider；实际启动沿 Runtime schema readiness 拒绝缺少迁移。先用仓库已有 `migrate-current-baseline`／各工作包 migrate 的 check/status 核对，再在获得数据库授权时使用其 apply。所需扩展包括 063_mvp_notifications_app_members、workbench-auth、ticket-self-handling、staff-completion、round-notifications（包含052）、manual-reports、reopen-rounds、bot-feedback、personal-read、follow（既有回执依赖，关注功能仍关闭）、supplement-follow-up、source-groups、conversation-delivery-commands，以及当前发布基线依次要求的 [075 工单终态时间](../../database/migrations/075_ticket_terminal_at.sql)、[076 外键索引](../../database/migrations/076_fk_indexes.sql) 和 [077 留存索引与时间契约](../../database/migrations/077_retention_and_time_contract.sql)（前置表迁移全部就绪后，先对 075 执行 `node .build/runtime/app/server/scripts/ticket-terminal-at-migrate.mjs --check` → `--apply` → `--check`，再按 `node .build/runtime/app/server/scripts/fk-indexes-migrate.mjs --check` → `--apply` → `--check` 与 `node .build/runtime/app/server/scripts/retention-and-time-contract-migrate.mjs --check` → `--apply` → `--check` 顺序对授权全量库执行并校验 checksum 与索引/函数结构）。启动命令保留只读 readiness 核验，不会补写迁移账本。
+配置检查不连接数据库或 Provider；实际启动沿 Runtime schema readiness 拒绝缺少迁移。先用仓库已有 `migrate-current-baseline`／各工作包 migrate 的 check/status 核对，再在获得数据库授权时使用其 apply。所需扩展包括 063_mvp_notifications_app_members、workbench-auth、ticket-self-handling、staff-completion、round-notifications（包含052）、manual-reports、reopen-rounds、bot-feedback、personal-read、follow（既有回执及关注依赖）、supplement-follow-up、source-groups、conversation-delivery-commands，以及当前发布基线依次要求的 [075 工单终态时间](../../database/migrations/075_ticket_terminal_at.sql)、[076 外键索引](../../database/migrations/076_fk_indexes.sql) 和 [077 留存索引与时间契约](../../database/migrations/077_retention_and_time_contract.sql)（前置表迁移全部就绪后，先对 075 执行 `node .build/runtime/app/server/scripts/ticket-terminal-at-migrate.mjs --check` → `--apply` → `--check`，再按 `node .build/runtime/app/server/scripts/fk-indexes-migrate.mjs --check` → `--apply` → `--check` 与 `node .build/runtime/app/server/scripts/retention-and-time-contract-migrate.mjs --check` → `--apply` → `--check` 顺序对授权全量库执行并校验 checksum 与索引/函数结构）。启动命令保留只读 readiness 核验，不会补写迁移账本。
 
 ### 人工首版发布前检查（#234、#255、#259、#260、#219、#256）
 
@@ -140,7 +142,7 @@ H5 启用条件包括 H5 服务、`workbenchReporterProfilesEnabled`、`VERIFIED
 
 - 指定一名维护者，记录源组、目标组、涉及成员和仍在处理的工单。暂停向受影响组派单，等在途操作结束，核对已有责任并完成交接。无法暂停或核清时延期。
 - 组改名和停用各自单独提交，成员增删另起事务。跨组派单也要覆盖目标组。每次提交后读回当前成员、组状态和实际工单责任；如果两步之间出现新派单，先处理新责任再继续，禁止把两步拼回一个事务。
-- 任一方回滚后分别核对派单原 UUID 与维护结果。派单成功并不代表组维护成功。异常时保持暂停，核对状态或按独立授权恢复，确认组有效、成员和责任一致后再恢复派单。具体并发限制见下文「处理组维护事务」。本期仍无自动串行化的维护入口。
+- 任一方回滚后分别核对派单原 UUID 与维护结果。派单成功并不代表组维护成功。异常时保持暂停，核对状态或按独立授权恢复，确认组有效、成员和责任一致后再恢复派单。具体并发限制见下文「处理组维护事务」。工作台内的维护已加入事务互斥，另见第六批维护规则。
 
 #### H5 补充通知与试点范围
 
@@ -206,7 +208,7 @@ human-v1 显式启用 `mvpNotificationsEnabled=true`；通用 Runtime 默认 fal
 
 每轮 `FIRST_HANDLING` 取首次实际接单／开始事件，`STAFF_COMPLETED` 取工作人员完工事件。派单、转派和普通等待不触发这两种个人模板。H5「等待补充」和本人提交材料走独立的[双向补充提醒](#h5-补充通知与试点范围)。群只在完工且存在原群 Webhook 时增加投递。Bot 群固定回应按[行为表](../../plans/mvp-notifications-h5/README.md)执行，取消旧群追问／范围／首报回执旁路。关闭新发送仍用原 transportEnabled 与 Worker 开关，保留历史和只读。
 
-切换前暂停原 Sender 并读取在途状态：旧 FIRST_RESPONSIBILITY 与旧群规则消息的未尝试投递由现有 Worker 准入取消，保留审计；已发送和 UNKNOWN 保留原样。FIRST_HANDLING 遇到本轮旧个人通知未取消时不会重复创建。SENDING 先按原恢复合同核对，不能以升级为理由自动重发。降级先关写和发送；原默认 Worker 拒绝新增群回应，原字段和证据保留。
+正式通知按轮次和目的地去重。指派本身不触发首次处理通知。只消费 FIRST_HANDLING 和 STAFF_COMPLETED，保留短时撤销与个人、群、应用各自的发送资格。不接管旧通知，不以新模板重建已发或未确认的投递。发现非预期旧业务数据时停止安装并核对来源。独立 P1 验证宿主仍用自己的 Worker。
 
 新模式的 proofRef、企业／应用范围、原通知账号和 Reporter HMAC 保持原值；保留可选旧映射和原资格文件，避免破坏旧记录身份。纯原生 H5 不执行启动名单转换，不同步目录。应用发送前用当前 OAuth namespace 再核验成员。Webhook 原生提及沿原 Bot 报修人身份；新模式启用成员准入时先核验原报修人的当前应用资格。
 
@@ -219,9 +221,7 @@ human-v1 显式启用 `mvpNotificationsEnabled=true`；通用 Runtime 默认 fal
 | 字段 | 默认／要求 | 角色边界 |
 | --- | --- | --- |
 | `YIXIAOXIU_H5_ENABLED` | 缺省 `false`；只接受字面量 `true`／`false` | 显式传入 App／Worker，Gateway 不接收 |
-| `YIXIAOXIU_H5_PERFORMANCE_ENABLED` | 独立默认 `false`，H5关闭时不能单独true；开启前显式应用066预览迁移 | App最小页面引导／统计／补充分页、媒体HEAD／Range／THUMBNAIL及Worker预览；原V1/V2保持 |
 | `YIXIAOXIU_H5_PREVIOUS_STATIC_ROOT` | 可选绝对路径，上一代已验证编译H5目录；H5关闭时不接受 | 仅回退登记的旧资源，不回退HTML、源码或设计原件 |
-| `YIXIAOXIU_H5_PROGRESS_ENABLED` | 独立默认 `false`；H5 关闭时不能单独为 `true` | App 的当前处理人公开进度写入；READ、原用途回执与新 WRITE 分开 |
 | `YIXIAOXIU_H5_PRIVATE_ROOT` | H5 开启时必需，绝对路径；预先准备的独立私有目录，不放在公开静态目录下 | App／Worker；构造器不自动创建根目录 |
 | `YIXIAOXIU_H5_MEDIA_KEY_HEX` | H5 开启时必需，64 位十六进制，即 32 字节 AES 密钥；不复用身份／Reporter 密钥 | App／Worker，日志与浏览器不接收 |
 | `YIXIAOXIU_H5_FFMPEG_PATH` | H5 开启时必需，显式绝对程序路径 | 仅 Worker，App／Gateway 不接收 |
@@ -231,17 +231,17 @@ human-v1 显式启用 `mvpNotificationsEnabled=true`；通用 Runtime 默认 fal
 
 M 的 `MEMBER_SELF_SERVICE` 扩展通过显式 `h5` 选项装配。F 即 `FULL_SERVICE_LOOP` 的 W 成员支路，human-v1 的 P2-016 App 将显式 `yxxH5` 构造成共享运行对象，再分别注入成员 handler 和工作人员 Web 材料／公开进度接口；沿原池和唯一 App 监听。只有 H5 开启才挂载相应支路，原 OAuth-only、成员只读与原成员写开关不被提升。
 
-App 保存私有原件；Worker 在既有有限 `runOnce` 周期内串行处理，每轮最多一个播放副本任务，最多每 60 秒执行一次到期清理、每次最多 16 项。没有新增独立调度器、常驻媒体服务或数据库连接池。播放转换失败保留原件和已受理工单，返回明确的 `PENDING`／`UNAVAILABLE`；不能把未装配 FFmpeg 的 App 当作已经生成播放副本。
+APP 收到新照片和视频后只在内存处理。视频经本机 IPC 交给 Worker 探测、必要时转码。APP 只将验证后的成品写入私有存储，异步派生缩略图或封面。转换失败保持不可绑定，客户端可重试、重选或移除。语音的 WAV 播放副本、历史读取和原到期清理不变。
 
 人员补全只复用已注入的 Directory Port 与 `localOnly` 当前成员资格；human-v1 没有因此新增人员 Provider 凭据、全员同步或外联默认值。缺少可靠映射、Provider 或当前资格时保持待补／`DEFERRED`，资料缺失不阻断受理。科室共享另外核验当前有效组织关系，不从相似 ID 或人员姓名推导。
 
 启用前核对 [064 成员服务迁移](../../database/migrations/064_yixiaoxiu_h5_member_service.sql) 与 [065 Web 媒体迁移](../../database/migrations/065_yixiaoxiu_h5_web_media.sql) 的当前编译候选、checksum 和适用库。只有在具名数据库授权范围内才显式 apply；配置 `--check` 和 App／Worker 启动不会自动执行迁移 SQL，不得为通过 readiness 自动写迁移账本。H5 开启但迁移缺失时按 `yxx_h5_schema` 失败关闭。064／065 的本地合成应用不能改写旧迁移或视为现场批准。
 
-H5 媒体上传的 `expires_epoch_ms` 初始为预留时间加 24 小时。绑定时，系统取传入的留存截止时间与 Web Request Binding、Submission、Intake 三条记录留存截止时间中的最早值。数据库物理时间达到或超过该时间后，已启用的 H5 Worker 会清理尚未标记清理的原件、播放副本和缩略图，包括已绑定到工单的文件。Worker 在上传记录写入 `purged_epoch_ms`，工单和全部关联数据行继续保留。转码失败、停止或关闭新写不提前删除原件。停止时沿原父进程关闭顺序取消并等待 H5 流、私有存储和转码任务。
+H5 媒体上传的 `expires_epoch_ms` 初始为预留时间加 24 小时。绑定时，系统取传入的留存截止时间与 Web Request Binding、Submission、Intake 三条记录留存截止时间中的最早值。数据库物理时间达到或超过该时间后，已启用的 H5 Worker 会清理尚未标记清理的原件、播放副本和缩略图，包括已绑定到工单的文件。Worker 在上传记录写入 `purged_epoch_ms`，工单和全部关联数据行继续保留。历史原件仍按原保留期清理。新照片与视频仅在合格成品产生后才可入库。停止时沿原父进程关闭顺序取消并等待 H5 流、私有存储和转码任务。
 
-只停公开进度写入时设置 `YIXIAOXIU_H5_PROGRESS_ENABLED=false`；只停成员新写沿原 `write_flag`／成员写开关，保留 H5 当前获权历史 READ 和原用途核对。`YIXIAOXIU_H5_ENABLED=false` 则退出新版页面／新路由，保留原 V1 读取、数据库和私有文件；它不是删除、回滚迁移或轮换密钥的命令。
+只停成员新写沿原 `write_flag`／成员写开关，保留 H5 当前获权历史 READ 和原用途核对。`YIXIAOXIU_H5_ENABLED=false` 则退出新版页面／新路由，保留原 V1 读取、数据库和私有文件；它不是删除、回滚迁移或轮换密钥的命令。
 
-只回退新增性能读取时设置`YIXIAOXIU_H5_PERFORMANCE_ENABLED=false`，保留H5和媒体原件读取；浏览器只对明确的`YXX_H5_ENTRY_DISABLED`回原读取。停止新预览生成后仍由原Worker到期清理已存在的预览，不能因回退延长材料留存。[性能读取合同](../api/member/h5-performance.md)记录每实例32MiB媒体缓冲、8项等待和60秒含排队截止；App与性能路径Worker合计受控媒体缓冲最多60MiB，并非跨进程共享32MiB，RSS及FFmpeg内存另行测量。实机效果与部署仍需独立验证及授权。
+H5 客户端和服务端须同步升级。聚合入口失败时重试当前请求，回退须成套切换制品。[性能读取合同](../api/member/h5-performance.md)记录每实例32MiB媒体缓冲、8项等待和60秒含排队截止；App与性能路径Worker合计受控媒体缓冲最多60MiB，并非跨进程共享32MiB，RSS及FFmpeg内存另行测量。实机效果与部署仍需独立验证及授权。
 
 反向代理除原成员路径外，还须保留 `/wecom/yixiaoxiu/assets/` 的编译资源请求。服务只读取本次 Vite manifest 可达的同源 JS／CSS／字体／图片，拒绝设计稿、preview、manifest／inventory 和符号链接；原 Reporter 卡片仍走下文 `/reporter/` 资源路径。不得用公开私有存储目录或放宽 CSP 来修复缺失资源。
 
@@ -302,7 +302,7 @@ HTTPS 反向代理须转发到本机指定端口，保留原 Host/Origin、Cooki
 | 哪一层变了 | 切换时做什么 | 怎样确认生效 |
 | --- | --- | --- |
 | 服务端、工作台网页、H5 | 按实际依赖构建并切换服务。用现有客户端检查网页与桥接兼容性。 | 对照内部就绪、外部 HTTPS 入口、入口引用的静态文件字节、匿名拒绝和登录后的目标功能。记录活动版本、进程角色及异常重启。 |
-| 配置、人员范围、通知 | 分开核对 APP、WORKER、GATEWAY 的实际装配。新收件人、管理员授权及真实试发单列。 | 能看到卡片却搜不到时，先读 APP 的 `workbenchSearchEnabled` 和账号可见范围，再查检索与索引。报修人取号、[员工目录与预授权](../api/workbench/staff.md)、企微应用可见范围分别核对。目录有姓名不代表能登录。 |
+| 配置、人员范围、通知 | 分开核对 APP、WORKER、GATEWAY 的实际装配。新收件人、管理员授权及真实试发单列。 | 能看到卡片却搜不到时，先核实际 APP 配方和账号可见范围，再查检索与索引。报修人取号、[员工目录与预授权](../api/workbench/staff.md)、企微应用可见范围分别核对。目录有姓名不代表能登录。 |
 | 数据库 | 分别盘点历史基线、独立扩展和运行角色权限。按下文检查后，才在授权窗口应用待执行项。 | v4 全部回执一致仍需独立核对[共享主题扩展](#联系人团队主题扩展)。多次检查须可解释。保留旧消息、已有主题与工单归属。 |
 | 桌面外壳、原生桥接或安装器 | 按[桌面包判定](desktop-updates.md#是否需要新安装包)决定是否另发版本。 | 分别记录站点运行版本、签名清单指向、员工已装版本。网页切换成功不能推断客户端已升级。 |
 
@@ -449,7 +449,7 @@ H5 V2 的本地验证单独绑定本次源码／制品和原始输出，不把�
 | --- | --- | --- |
 | 能手填，却查不到报修人 | [报修人通讯录](../api/workbench/reporter-directory.md)和[工作台统一范围](../api/workbench/reporter-suggestions.md#工作台统一范围) | 确认当前会话、代录资格、站点范围及有效期，再查目录版本和拼音索引。版本 2 无须添加员工名单。旧站点还要检查是否仍在使用版本 1 |
 | 能搜索，却无法回填或核实受理 | [选人](../api/workbench/reporter-selection.md)和[代录受理](../api/workbench/manual-directory-admission.md) | 核对具体人员、科室关系、字段权限、成员映射与 088 登记。高亮候选不应触发取号 |
-| 能直接离开，却没有恢复入口 | [代录与恢复](../api/workbench/manual-reports.md) | 核对 APP 的 `workbenchManualReportDraftRecoveryEnabled`、当前会话能力和本机账号。离开页面与持久保存分别验收 |
+| 能直接离开，却没有恢复入口 | [代录与恢复](../api/workbench/manual-reports.md) | 核对 APP 的 `terminalStorage.manualReportDrafts`、当前会话能力和本机账号。离开页面与持久保存分别验收 |
 | 老工单能读取，但没有新增资料或本人操作 | [数据库阶段](../../plans/manual-report-directory/database.md)、[本人补充](../api/member/manual-supplements.md)和[本人反馈](../api/workbench/manual-member-feedback.md) | 兼容版可以在旧 18 列资料结构上工作。单独核对 081、083 及各后续扩展的前置、当次授权和操作资格。禁止以历史补空或真实试发代替检测 |
 
 按[本次交付复盘](../retrospectives/2026-12-30.md)区分合并、兼容部署与启用。部署时保留旧版运行文件、依赖和原服务定义。只退役容器时，回退须按旧定义重建容器并复核挂载和角色。已有新增写入时先评估结构兼容与数据影响。
@@ -487,6 +487,85 @@ H5 V2 的本地验证单独绑定本次源码／制品和原始输出，不把�
 
 1. 核对 088、091、应用模式和现有密钥。先统计原始企微标识覆盖、冲突、离职及停用人数，验证稳定人员键和企微应用标识属于同一来源。不得记录明文标识。保留数据库、媒体、配置、密钥与兼容制品并验证隔离恢复。只修复员工扫码无需安装 092。
 2. 在受控运行环境指定 `PILOT_DATABASE_URL` 和已独立核对的 `WORKBENCH_EXPECTED_DATABASE`。用 `node app/server/scripts/manual-reporter-identity-migrate.mjs --check` 核对。只有 PENDING 且已批准写库，才在维护窗口用同一入口加 `--apply`，再检查 NOOP_ALREADY_APPLIED。扩展独立登记，含受限候选、受理关联和结构校验。不要改旧台账。
-3. 保留 `VERIFIED_APP_OPENID`、原有 091 密钥、获权检索范围和有效的空成员身份授权文件。将 `workbenchReporterDirectory.directoryIdentityEnabled` 与其 `selection.admissionEnabled` 设为 true。重启兼容角色，检查 Worker 和 App 都接收目录身份选项，Gateway 不持有联系资料密钥。按批准范围发起首次同步或等待每日定时同步。确认普通目录没有号码和企微标识，冲突人员不能自动认领。用批准的试点人员核对可见与不可见、手动电话、本人读取和其他人拒绝。
+3. 保留 `VERIFIED_APP_OPENID`、原有 091 密钥、获权检索范围和有效的空成员身份授权文件。将 `workbenchReporterDirectory.identityMode` 设为 `VERIFIED_DIRECTORY`，明确授权 `selection.admissionEnabled` 和 `selection.contactSource=LOCAL_CACHE`。重启兼容角色，检查 Worker 和 App 都接收目录身份选项，Gateway 不持有联系资料密钥。按批准范围发起首次同步或等待每日定时同步。确认普通目录没有号码和企微标识，冲突人员不能自动认领。用批准的试点人员核对可见与不可见、手动电话、本人读取和其他人拒绝。
 4. 先保持动态通知关闭。取得发送范围批准后才建立[动态目录授权文件](../api/workbench/app-notifications.md#动态目录授权)，核对 App 与 Gateway 权限和用途。真实试发另行授权。检查接单、完工各节点只投递原本人，撤权后不再投递。
 5. 回退先撤下动态投递文件。需要保留关系时暂停目录同步，再关闭目录身份与核实受理，保留 092、原工单、授权和密钥。关闭核实受理期间普通代录、回填继续可用。恢复同步前评估清空候选对历史本人读权的影响。回退至只会转换工号的程序前先确认已开通员工兼容性。
+
+
+## H5 新照片与短视频的成品写入
+
+依据 [ADR-0076](../../adr/0076_h5_visual_ingress.md)。H5 只服从 `YIXIAOXIU_H5_ENABLED` 总开关及原有身份和业务授权。升级前从环境文件或编排配置移除 `YIXIAOXIU_H5_MEDIA_COMPRESSION_ENABLED` 与 `YIXIAOXIU_H5_COMPACT_MEDIA_ENABLED`。无论残留值为 true 还是 false，新进程都不解析、不向角色透传，不能恢复旧存储行为。其他人员与业务授权保持独立。使用相同 H5 私有根与现有密钥的 APP / WORKER 必须同机、同一 IPC 命名空间并成对切换。GATEWAY 不接收该开关。Worker 保留受控 FFmpeg/FFprobe 路径，使用 Windows 命名管道或 Linux 抽象 Unix 套接字。没有新增 TCP 服务。运行环境须支持当前 Node 版本和对应 IPC。H5 启用需 064/065/066/069/070、sharp 与可执行媒体工具。069 仅承载诊断字段。工作台权限跟随工单查看权。
+
+切换前确认上游代理的媒体 PUT 请求体流式转发，关闭该路由的请求体磁盘缓冲，避免请求体日志、转储和交换文件留存，核对上传体积及超时阈值。切换前停止新上传并排空在途任务。切换后确认 Worker 首轮正常，bootstrap 公布 15 秒，非敏感合成样片能保存并生成小图。检查 H5 相机、相册、补充上传和 PC 实际请求。列表应只请求小图，点击音视频后才请求播放内容。每次 GET、HEAD 和 Range 都要验证当前会话、原始归属和工单 READ。临时原件不加密、不落盘仅覆盖自有应用处理链路，不控制手机系统相册和企微原生临时素材生命周期。
+
+失败时暂停新上传、排空正在执行的任务，保留新读兼容代码和现存成品，核对原因。只有仍只保存合格成品且具备工单鉴权的版本可以恢复新写，不能切到保留原件的旧逻辑。不得删改历史附件、迁移账本或旧备份。
+
+## 工作台附件权限升级
+
+[ADR-0075](../../adr/0075_workbench_ticket_media.md) 统一网页与 Electron 的读取规则，不依赖额外媒体授权。升级前备份旧设置，从工作台 JSON 删除 `workbenchMediaEmployeeReadEnabled` 整个键，无论旧值是真还是假都不要保留。严格配置解析拒绝这个已退役的键。确认 APP 与 WORKER 均装配原受信存储，通道登记图片有受信清单和配套密钥。启用 H5 的站点需按既有授权流程核 066、070 和 FFmpeg / FFprobe。禁止用新授权逻辑回填或删改历史原件。
+
+一起切换网页、静态资源和服务端，刷新 Electron 工作台。验收有权未领取人员、获准跨组人员、无权人员持已知 UUID、错误工单、补充附件、会话过期以及撤权后的下一次 Range。旧的无工单媒体入口必须不可用。切换失败先停止附件读取或使用同样具备工单鉴权的兼容版本，禁止为了恢复预览重新开通仅凭引用读取的旧接口。
+
+## 第二批标准能力升级
+
+[ADR-0077](../../adr/0077_human_v1_standard_reads.md) 将工单搜索、站内提醒和本人关注作为 human-v1 基础能力。从旧 JSON 删除 `workbenchSearchEnabled`、`workbenchRemindersEnabled`、`workbenchFollowEnabled` 和目录中的 `pinyinEnabled`。旧环境中的 H5 性能参数不再读取。旧客户端读协议保留，聚合引导、分页、缩略图、Range 和当前成员复核均随 H5 启用。H5 关闭不影响工作台站内提醒和主动关注。
+
+有授权检索来源时核对 087、词典与当前快照版本，Worker 先为获准范围构建索引。授权文件仅属于 APP；缺少授权、已过期或不在可见范围时不得扩大候选集。关注依赖 044，不扩大工单权限。回退保留关注关系与搜索投影，使用兼容配置及制品。
+
+## 第三批 H5 授权与迁移
+
+按 [ADR-0078](../../adr/0078_h5_member_writes.md) 只使用 `YIXIAOXIU_H5_ENABLED`。删除历史环境中的 `YIXIAOXIU_H5_PERFORMANCE_ENABLED`、`YIXIAOXIU_H5_PROGRESS_ENABLED`、`YIXIAOXIU_H5_MANUAL_SUPPLEMENT_ENABLED` 和 `YIXIAOXIU_H5_MANUAL_FEEDBACK_ENABLED`。残留值无效，不能单独停写。升级前确认原有本人身份、成员业务读写范围和当前处理人权限。仅需限制新写时收回对应业务授权。停用 H5 则同时退出 H5 页面与新路由，不删除历史材料及回执。
+
+human-v1 首次启用前按[本人补充](../api/member/manual-supplements.md)和[本人反馈](../api/workbench/manual-member-feedback.md)分别检查 089、090，089 的前置项包括 081、088，需要校验结构，无需开放字段读取。APP 校验登记与约束，缺失或漂移会阻止就绪。只有取得具名授权才可单独执行迁移。回退优先暂停入口，使用具备同等工单鉴权、成品存储和历史记录读取能力的兼容制品，保留已使用过的回执和重开轮次。
+
+## 第四批 人员资料、核实与终端隐私
+
+[ADR-0079](../../adr/0079_directory_source_authority.md) 的配置升级需按原批准范围逐项映射，保留旧配置备份。旧 JSON 键会在启动前被拒绝。不能仅凭数据库、密钥或来源可访问就增加字段、人员或投递资格。
+
+| 退役 JSON 项 | 迁移与预检 |
+| --- | --- |
+| workbenchActorAvatarsEnabled | 删除。原已批准的头像根放在 workbenchActorAvatarRootRef，未获准保持 null。核对缓存结构，只有 Worker 接收上游凭据。 |
+| 目录 manualSyncEnabled | 删除。获准的报修人目录需 036、086。主动操作仍需当前管理员维护权限，等待后重新检查。缺 086 暂停该来源，不自动建表。 |
+| 目录 quarantineEmployeeConflicts | 删除。重复工号整组和关联关系从报修人发布结果中剔除，员工登录保留严格拒绝。 |
+| 目录 directoryIdentityEnabled | 删除。默认 identityMode 为 VERIFIED_BINDINGS。仅对已有核准的原生核实来源设 VERIFIED_DIRECTORY，需 VERIFIED_APP_OPENID、091、092、对应范围的本地资料和明确核实代录授权。 |
+| 目录 selection.phoneEnabled | 删除。无电话授权省略 contactSource。原获准的单人详情选 PROVIDER_DETAIL，原本地缓存选 LOCAL_CACHE，后者需 contactCacheKeyFile。可见字段、操作者、部门、快照、时效、身份与性别字典仍逐项核对。 |
+| workbenchManualReportDraftRecoveryEnabled | 删除。仅已有本机加密草稿授权可在 terminalStorage 对象中设置 manualReportDrafts 为 true。默认 false，普通草稿不开放。 |
+
+资料源撤销时停用对应来源，撤销字段授权，检查未执行的队列、缓存访问与失效处理。退版保留目录、工单、身份原证明、同步审计和历史联系人，禁止把新配置直接交给不兼容的旧版。
+
+## 第五批 human-v1 宿主升级
+
+[ADR-0080](../../adr/0080_workbench_host_capabilities.md) 固定正式宿主基础能力。升级 APP、Worker、Gateway 和前端时核对已有个人已读、轮次通知、关注、补充跟进及实时依赖。确认旧宿主、停止写入后的原命令核对和禁用真实发送仍按各自条件工作。停用正式入口不会回滚业务记录，回退必须使用能识别当前回执、人员权限及附件合同的制品。
+
+对已获准的独立通道登记图片来源，配对指定其原 `WORKBENCH_REGISTERED_MEDIA_ROOT`（绝对私有目录）和 `WORKBENCH_REGISTERED_MEDIA_KEY_HEX`（原 32 字节密钥的十六进制）。两项均缺省时不挂载该存储，缺一项或格式错误则拒绝配置。仅 APP 获得来源，逐次校验清单、来源和当前工单查看权，损坏、过期或无法核实的内容不得显示。不扫描目录建档，不借用 H5 密钥，不导入新原件。实际能否解密须用授权样本另验。
+
+## 第六批 只读配置检查
+
+在编译制品中执行 `node .build/runtime/app/server/scripts/human-workbench.mjs --check`。只核验本地配置，不启动服务、连接数据库、联系外部服务或对业务数据执行写入。旧自动化可继续读取 enabled、configuration_valid、network_started 等字段。下列状态需分别判读。
+
+- `planned` 是计划装配，`prerequisites` 列出关键前置项。运行可用性 `runtime_available` 为 null 表示未探测，需复核实际 readiness、登录后 bootstrap 和目标操作的当前权限。
+- `PROFILE_NOT_SELECTED` 表示未选择正式宿主。未启用能力分别说明缺少的主开关、获准来源或发送许可。接收和发送分别列出。
+- `ignored_environment` 仅列出已退役的环境变量名称。`retired_settings` 列出仍需人工按授权迁移的旧 JSON 键，存在这些键时配置无效并非零退出。未知键、文件路径、人员、密钥、旧值和连接串均不输出。禁止用历史值自动推导新授权。
+- [第六批决定清单](../../plans/mvp-release-simplification/workbench-capability-inventory.md)已完成核对。当前 `pending_decision` 为空数组，`unavailable` 与 `retired` 分别列出未开放能力和已退出正式产品的入口。
+
+配置升级顺序为先备份，再对照各批次映射移除旧项，离线检查通过后独立核查现场迁移与宿主依赖。上线和真实发送仍按现场批准执行。
+
+## 第六批 责任操作和维护规则
+
+1. 新安装使用当前结构。除既有基础迁移，核实 039、040、041、043、046、049、053、057、062、063、071 及后续已登记约束。预约到期由 Worker 在原循环内批量投影，按计划版本防重，触发站内更新。未新增定时外发。缺依赖不自动应用迁移。无历史业务原件清理或双读切换任务。
+2. 从工单详情验收时间线、当前责任段和查看权。撤销只面向尚未开始的指派，退回须写停止原因和未完成工作。确认保留组和轮次，原办理承诺不重复。接管仅限有业务权限且是目标有效组成员的人。代办完工从登记完工进入，选择本人有效组并明确确认责任变化和对外摘要。失败不能留下半次接管。
+3. 按 [ADR-0062](../../adr/0062_global_lock_order.md) 用工作台维护人员和组。组维护与派单接管使用同一事务级使用范围，竞争失败后先核对原操作结果，明确重试仍使用原 UUID。直接手工 SQL 不参与该保护，仍须按上文独立事务安排。工作台未增加任意停用处理组的权限。
+4. 未提供通道登记来源时不扫描私有目录。启用时只在详情首屏附清单，文件请求按当前工单查看权决定。受信清单或文件失败不回退到 UUID 直读。撤下旧版候选，普通代录和本人处理使用同一获权通讯录。手填联系人不能自动获得核实身份或投递资格。
+5. 现场如需暂停，停止入口并排空正在提交的请求，保留回执、责任历史、内部备注及必要审计。仅可回退到能识别现行权限与媒体格式的制品。不能重新启用旧版原件存储、媒体跨单读取或过时的会话操作。
+
+## 上线前目录合同升级
+
+按 [ADR-0082](../../adr/0082_prelaunch_current_contracts.md) 只安装最新的网页和服务制品。升级前根据[检索文件格式](../api/workbench/reporter-suggestions.md)重新核准站点部门及字段。版本 1 或版本混用会拒绝检索，不会按已有员工名单放宽为全站访问。无批准范围时保留手填。预授权绑定须包含当前应用身份，陈旧简化键不能激活人员。真实登录仍须核验工号、提供者身份和企业微信应用成员。
+
+核实代录保留 045、051 和 088 的结构与原 UUID。历史性别批次工具已退役，既有迁移不变。升级和回退都须核对通知来源、业务权限和资料来源。回退程序时成套恢复原受控配置，不重放结果未知的命令。
+
+## 正式会话与回执
+
+接管、回复、内部备注均绑定当前主题。补充回复还须核对当前工单和原补充材料。原指派、协作和工单责任彼此独立。移除旧消息操作入口不改变个人已读、工单节点通知、电话手填或明确人工复核。分界前待发的自动及人工回复不会因新接管重新投递。已经越过发送边界的结果仍按原 UUID 和投递记录核对，UNKNOWN 不自动重发。
+
+回退时冻结新写入和出站消费，保留审计、回执、已创建的投递及未确定记录。复核权限后整体切回受控的服务和前端版本。不要将草稿或身份字段拷入旧协议，不要跨版本重复产生通知。

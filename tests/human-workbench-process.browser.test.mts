@@ -1,3 +1,8 @@
+import {withFormalDatabase} from './helpers/formal-database.mjs';
+import {requireHumanH5Writes} from '../app/server/scripts/human-workbench-role.mjs';
+import {migrateManualReporterContact} from '../app/server/scripts/manual-reporter-contact-migrate.mjs';
+import {migrateManualSupplement} from '../app/server/scripts/manual-supplement-migrate.mjs';
+import {migrateManualReporterFeedback} from '../app/server/scripts/manual-reporter-feedback-migrate.mjs';
 import {migrateTicketReporterSex} from '../app/server/scripts/ticket-reporter-sex-migrate.mjs';
 import {fillTicketReporterSex} from '../app/server/src/ticket-reporter-sex.mjs';
 import {test} from 'node:test';
@@ -75,7 +80,7 @@ test('compiled receive-only Bot admits a new visible sender and group, deduplica
     'SELECT ticket_id,source_intake_id,reporter_identity_hash FROM intake.ticket_reporter_profile ORDER BY ticket_id LIMIT 1')).rows[0];
    assert.ok(row);
    const sample={ticketId:row.ticket_id,intakeId:row.source_intake_id,identityHash:row.reporter_identity_hash,
-    value:'MALE' as const,source:'HISTORICAL_EVIDENCE' as const,capturedEpochMs:null};
+    value:'MALE' as const,source:'LATER_LOOKUP' as const,capturedEpochMs:'1780272000000'};
    assert.equal(await fillTicketReporterSex(pool,sample,true),'FILLED');
    for(const active of [true,false]){
     f.settings.workbenchReporterProfilesEnabled=active;f.save();await rm(f.settings.notificationBindingsFile);
@@ -95,10 +100,10 @@ test('compiled receive-only Bot admits a new visible sender and group, deduplica
      assert.equal((await staff.get(path+'?include_reporter_sex=bad')).status,400);
      const current=await staff.get(path+'?include_reporter_sex=true');
      assert.equal(current.status,200);
-     assert.deepEqual(current.body.reporter_sex,active?{value:'MALE',source:'HISTORICAL_EVIDENCE',captured_at:null}:undefined);
+     assert.deepEqual(current.body.reporter_sex,active?{value:'MALE',source:'LATER_LOOKUP',captured_at:'2026-06-01 08:00:00'}:undefined);
     }finally{assert.equal((await upgraded.stop()).process_count,0);}
    }
-   assert.equal((await pool.query("SELECT 1 FROM intake.ticket_reporter_profile WHERE ticket_id=$1 AND reporter_sex='MALE' AND sex_captured_epoch_ms IS NULL",[row.ticket_id])).rowCount,1);
+   assert.equal((await pool.query("SELECT 1 FROM intake.ticket_reporter_profile WHERE ticket_id=$1 AND reporter_sex='MALE' AND sex_source='LATER_LOOKUP' AND sex_captured_epoch_ms=$2",[row.ticket_id,sample.capturedEpochMs])).rowCount,1);
    assert.equal((await pool.query<{n:number}>("SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname=current_database() AND application_name IN ('p2_g1_app','p2_g1_worker','p2_g1_gateway')")).rows[0]?.n,0);
   }});
  }catch(error){outerFailures.push(error);}
@@ -115,9 +120,16 @@ test('compiled parent aggregates APP and peer schema failures in role order and 
  try{
   await withWorkbenchDatabase({purpose:'schemaorder',run:async({pool,databaseUrl})=>{
    await createPilotAccessService({pool}).upsertPrincipal({wecomUserId:'runtime-staff',displayName:'运行接线合成坐席',roles:['ADMIN'],resolverTeamIds:['PILOT_IT']});
+   const target={databaseUrl,expectedDatabase:new URL(databaseUrl).pathname.slice(1),mode:'apply' as const};
+   await migrateTicketReporterSex(target);
+   await migrateManualReporterContact(target);
+   await assert.rejects(requireHumanH5Writes(pool),/manual_supplement_089/u);
+   await migrateManualSupplement(target);
+   await assert.rejects(requireHumanH5Writes(pool),/manual_feedback_090/u);
+   await migrateManualReporterFeedback(target);
+   await requireHumanH5Writes(pool);
    await pool.query("DELETE FROM platform.schema_migration WHERE migration_id='076_fk_indexes'");
    const f=workbenchTestSettings(directory,await unusedPort());
-   f.settings.workbenchMediaEmployeeReadEnabled=true;
    f.save();
    const config=readHumanWorkbenchConfiguration({...f.env,PILOT_DATABASE_URL:databaseUrl,
     YIXIAOXIU_H5_ENABLED:'true',YIXIAOXIU_H5_PRIVATE_ROOT:directory,YIXIAOXIU_H5_MEDIA_KEY_HEX:'ab'.repeat(32),
@@ -126,7 +138,7 @@ test('compiled parent aggregates APP and peer schema failures in role order and 
    assert.ok(config.enabled);
    const workerTrace=join(directory,new URL(databaseUrl).pathname.slice(1)+'-worker-boundaries.jsonl');
    // With the receipt hidden, 062 also sees the extra, now unregistered 076 indexes.
-   const appChecks='workbench_supplement_follow_up_schema,fk_indexes_schema';
+   const appChecks='workbench_supplement_follow_up_schema,workbench_follow_schema,fk_indexes_schema';
    const role=new URL('./helpers/human-workbench-boundaries-role.mjs',import.meta.url);
    for(const first of ['APP','WORKER','GATEWAY']){
     // Hold the other two at their entry points until the parent has observed the first child's exit.
@@ -146,13 +158,13 @@ test('compiled parent aggregates APP and peer schema failures in role order and 
      }finally{await writeFile(gate,'');}
      const error=await failure;
      assert.ok(error instanceof Error);
-     assert.equal(error.message,'HUMAN_WORKBENCH_SCHEMA_REQUIRED:'+appChecks+',employee_media_previews',first+' first');
+     assert.equal(error.message,'HUMAN_WORKBENCH_SCHEMA_REQUIRED:'+appChecks+',media_previews',first+' first');
      assert.equal(cluster.status().process_count,0,first+' first: parent cleaned up all children');
     }finally{await failure;await cluster.stop();}
    }
    for(const [path,roleName,check] of [
     [join(directory,'boundaries.jsonl'),'APP',appChecks],
-    [workerTrace,'WORKER','employee_media_previews'],
+    [workerTrace,'WORKER','media_previews'],
     [join(directory,'boundaries.jsonl'),'GATEWAY','fk_indexes_schema'],
    ] as const){
     const failures=(await readFile(path,'utf8')).trim().split('\n').map(line=>object(JSON.parse(line))).filter(row=>row.role===roleName&&row.event==='failed');
@@ -177,7 +189,7 @@ test('compiled parent rejects missing personal-read schema or migration before r
    }
    const personalMissing='HUMAN_WORKBENCH_SCHEMA_REQUIRED:workbench_personal_read_schema';
    // 062 also checks the 047 receipt. Its tables and the 076 index survive a receipt-only change.
-   const receiptMissing=personalMissing+',workbench_supplement_follow_up_schema';
+   const receiptMissing=personalMissing+',workbench_supplement_follow_up_schema,workbench_follow_schema';
    await pool.query("UPDATE platform.schema_migration SET migration_id='047_test_hidden' WHERE migration_id='047_workbench_personal_read'");
    await assert.rejects(startParent(),{message:receiptMissing});
    await pool.query("UPDATE platform.schema_migration SET migration_id='047_workbench_personal_read' WHERE migration_id='047_test_hidden'");
@@ -200,13 +212,29 @@ test('compiled parent rejects missing personal-read schema or migration before r
  }finally{if(workerTraceFile)await rm(workerTraceFile,{force:true});await rm(directory,{recursive:true,force:true});}
 });
 
+// Text-only role fixtures do not execute a codec. Supply real FFmpeg paths
+// when the media lane is selected, otherwise only exercise path admission.
+async function enableFixtureH5(env:NodeJS.ProcessEnv,databaseUrl:string,directory:string,installed=false){
+ if(!installed){
+ const target={databaseUrl,expectedDatabase:new URL(databaseUrl).pathname.slice(1),mode:'apply' as const};
+ await migrateTicketReporterSex(target);
+ await migrateManualReporterContact(target);
+ await migrateManualSupplement(target);
+ await migrateManualReporterFeedback(target);
+ }
+ Object.assign(env,{YIXIAOXIU_H5_ENABLED:'true',YIXIAOXIU_H5_PRIVATE_ROOT:directory,YIXIAOXIU_H5_MEDIA_KEY_HEX:'ac'.repeat(32),
+   YIXIAOXIU_H5_FFMPEG_PATH:process.env.H5_MEDIA_FFMPEG??process.execPath,
+   YIXIAOXIU_H5_FFPROBE_PATH:process.env.H5_MEDIA_FFPROBE??process.execPath});
+}
+
 test('compiled parent and three compiled roles wire real OAuth sessions, bootstrap, React inbox/SSE, reporter feedback and three Sender adapters',{timeout:240000},async()=>{
  const directory=await mkdtemp(join(tmpdir(),'human-workbench-process-'));let proof:unknown,workerTraceFile:string|undefined;
  try{await withWorkbenchDatabase({purpose:'humanwire',max:1,run:async({pool,databaseUrl})=>{
   const workerTracePath=join(tmpdir(),new URL(databaseUrl).pathname.slice(1)+'-worker-boundaries.jsonl');workerTraceFile=workerTracePath;
   const access=createPilotAccessService({pool});await access.upsertPrincipal({wecomUserId:'runtime-staff',displayName:'运行接线合成坐席',roles:['ADMIN'],resolverTeamIds:['PILOT_IT']});
   const port=await unusedPort();
-  const f=workbenchTestSettings(directory,port);f.env.PILOT_DATABASE_URL=databaseUrl;f.env.PILOT_LOG_IDENTITY_HASH_KEY=INBOX_IDENTITY_KEY;f.settings.transportEnabled=true;f.settings.workbenchRemindersEnabled=true;f.settings.workbenchFollowEnabled=true;
+  const f=workbenchTestSettings(directory,port);f.env.PILOT_DATABASE_URL=databaseUrl;f.env.PILOT_LOG_IDENTITY_HASH_KEY=INBOX_IDENTITY_KEY;f.settings.transportEnabled=true;
+   await enableFixtureH5(f.env,databaseUrl,directory);
   // Complete this legacy read fixture before the real Worker can claim its Intake.
   const session=await addInboxSession(pool,{reporter:'synthetic-A',bot:'bot-test',group:null,text:'运行接线合成私聊'});await attachInboxJourney(pool,session,{name:'运行接线报修人'});
   let controller:Awaited<ReturnType<typeof workbenchMain>>;
@@ -225,8 +253,16 @@ test('compiled parent and three compiled roles wire real OAuth sessions, bootstr
    assert.equal(boot.body.workbench_search_enabled,true);
    assert.equal(boot.body.workbench_follow_enabled,true);assert.equal(boot.body.workbench_follow_draft_recovery_enabled,false);
    for(const key of ['ticket_self_handling_enabled','ticket_assignment_enabled','ticket_waiting_actions_enabled','ticket_staff_completion_enabled','ticket_reopen_rounds_enabled','ticket_round_notifications_enabled','manual_reports_enabled','manual_review_enabled','conversation_workspace_enabled','conversation_inbox_enabled','personal_read_enabled','realtime_sse_enabled','source_group_directory_enabled','internal_notes_enabled','notification_exceptions_enabled'])assert.equal(boot.body[key],true,key);
-   for(const key of ['draft_recovery_enabled','manual_review_draft_recovery_enabled','ticket_conversation_draft_recovery_enabled','staff_completion_draft_recovery_enabled','conversation_draft_recovery_enabled','manual_report_draft_recovery_enabled','supplement_follow_up_draft_recovery_enabled'])assert.equal(boot.body[key],false,key);
-   assert.equal(boot.body.ai_enabled,false);assert.equal(boot.body.incident_candidate_workspace_enabled,false);assert.equal(boot.body.reporter_candidates_enabled,false);
+   assert.equal(boot.body.ticket_communication_policy,'TEAM_TOPIC');
+   for(const key of ['assignment_history_enabled','ticket_unassign_enabled','ticket_return_to_dispatch_enabled','follow_up_schedules_enabled',
+     'ticket_takeover_enabled','ticket_takeover_completion_enabled','activity_enabled','draft_recovery_enabled','manual_review_draft_recovery_enabled',
+     'staff_completion_draft_recovery_enabled','conversation_draft_recovery_enabled','ticket_takeover_completion_draft_recovery_enabled','ticket_return_to_dispatch_draft_recovery_enabled'])assert.equal(boot.body[key],true,key);
+   for(const key of ['ticket_conversation_draft_recovery_enabled','manual_report_draft_recovery_enabled',
+      'supplement_follow_up_draft_recovery_enabled','ticket_assignment_draft_recovery_enabled','ticket_unassign_draft_recovery_enabled',
+      'workbench_follow_draft_recovery_enabled','board_actions_enabled'])assert.equal(boot.body[key],false,key);
+   assert.equal(boot.body.ai_enabled,false);assert.equal(boot.body.incident_candidate_workspace_enabled,false);assert.equal(boot.body.reporter_candidates_enabled,undefined);
+   assert.equal((await staff.get('/api/workbench/reporter-candidates?q=x')).status,404);
+   assert.equal((await staff.get('/api/workbench/items/ticket/'+randomUUID()+'/attachments')).status,404);
    assert.equal((await member.get('/api/yixiaoxiu/bootstrap')).status,200);
    // Seed only the external input atomically; the real Worker creates the Core Ticket and group receipt.
    const groupIntakeId=await transactionP2016(pool,async transaction=>{
@@ -252,6 +288,8 @@ test('compiled parent and three compiled roles wire real OAuth sessions, bootstr
    assert.equal((await relatedItems()).some(item=>item.id===groupTicketId),false,'team visibility alone is not a personal relationship');
    const beforeFollow=await staff.get('/api/tickets/'+groupTicketId);assert.equal(beforeFollow.status,200);
    const number=beforeFollow.body.ticket_no;
+   assert.equal((await staff.post('/api/tickets/'+groupTicketId+'/notes',{client_command_id:randomUUID(),
+     expected_version:beforeFollow.body.version,reason_code:'OBSOLETE',external_visible:false,note:'旧入口拒绝'})).status,404);
    assert.ok(typeof number==='string'&&number.length>0);
    const searchPath=(q:string)=>'/api/workbench/search?'+new URLSearchParams({q,scope:'team',column:'all',range:'all'});
    for(const q of ['处方提交不了',number]){
@@ -295,23 +333,37 @@ test('compiled parent and three compiled roles wire real OAuth sessions, bootstr
    try{await browser.waitFor("document.querySelector('[data-realtime-status]')?.getAttribute('data-realtime-status')==='live'");}catch(error){console.log('HUMAN_REALTIME_DIAGNOSTIC '+JSON.stringify(await browser.evaluate("({status:document.querySelector('[data-realtime-status]')?.getAttribute('data-realtime-status'),visibility:document.visibilityState,online:navigator.onLine,requests:performance.getEntriesByType('resource').filter(r=>r.name.includes('/api/')).map(r=>({path:new URL(r.name).pathname,status:r.responseStatus}))})")));throw error;}
    assert.equal(await browser.evaluate("Boolean(document.querySelector('[data-action=open-notification-exceptions]'))"),true);
    const sessionState=object(detail.body.session);
-   const taken=await staff.post('/api/workbench/conversations/'+session.id+'/takeover',{client_command_id:randomUUID(),expected_row_version:sessionState.row_version});assert.equal(taken.status,200,taken.raw);
+   assert.equal(detail.body.team_taken,false);
+   const retiredControl={client_command_id:randomUUID(),expected_row_version:sessionState.row_version};
+   for(const path of ['/api/conversations/'+session.id+'/takeover','/api/workbench/conversations/'+session.id+'/takeover','/api/workbench/conversations/'+session.id+'/release']){
+    assert.equal((await staff.post(path,retiredControl)).status,404);
+   }
+   const taken=await staff.post('/api/workbench/conversations/'+session.id+'/takeover',{team_topic:'FIRST',client_command_id:randomUUID(),expected_row_version:sessionState.row_version});assert.equal(taken.status,200,taken.raw);
    const current=await staff.get('/api/workbench/conversations/'+session.id+'?view=chat');
-   const note=await staff.post('/api/workbench/conversations/'+session.id+'/internal-notes',{client_command_id:randomUUID(),expected_row_version:object(current.body.session).row_version,text:'接线内部备注不得外发'});assert.equal(note.status,201,note.raw);
+   const note=await staff.post('/api/workbench/conversations/'+session.id+'/internal-notes',{team_topic:'FIRST',client_command_id:randomUUID(),expected_row_version:object(current.body.session).row_version,text:'接线内部备注不得外发'});assert.equal(note.status,201,note.raw);
    await browser.waitFor("document.querySelector('[data-conversation-timeline]')?.textContent.includes('接线内部备注不得外发')");
    const replyState=await staff.get('/api/workbench/conversations/'+session.id+'?view=chat');
-   const reply=await staff.post('/api/workbench/conversations/'+session.id+'/messages',{client_command_id:randomUUID(),expected_row_version:object(replyState.body.session).row_version,text:'运行接线合成文字回复'});assert.equal(reply.status,202,reply.raw);
+   const reply=await staff.post('/api/workbench/conversations/'+session.id+'/messages',{team_topic:'FIRST',client_command_id:randomUUID(),expected_row_version:object(replyState.body.session).row_version,text:'运行接线合成文字回复'});assert.equal(reply.status,202,reply.raw);
    const complete=async(id:string)=>{
     let current=(await staff.get('/api/tickets/'+id)).body;
     const related=await staff.get('/api/tickets/'+id+'/related-conversations');assert.equal(related.status,200,related.raw);assert.ok(Array.isArray(related.body.items));
     const sessions=related.body.items.map(object).filter(s=>s.take_allowed===true).map(s=>({session_id:s.session_id,expected_row_version:Number(s.session_row_version)}));
     const hasConversations=related.body.items.length>0;
-    const started=await staff.post('/api/tickets/'+id+(hasConversations?'/take-and-start-with-conversations':'/take-and-start'),{client_command_id:randomUUID(),expected_version:current.version,reason_code:'RUNTIME_WIRING',resolver_team_id:current.resolver_team_id,...(hasConversations?{communication_choice:sessions.length?'TAKE_SELECTED':'RETAIN_CURRENT',sessions}:{})});assert.equal(started.status,200,started.raw);
+    if(hasConversations)assert.equal((await staff.post('/api/tickets/'+id+'/take-and-start-with-conversations',{
+      client_command_id:randomUUID(),expected_version:current.version,reason_code:'RUNTIME_WIRING',resolver_team_id:current.resolver_team_id,
+      communication_choice:'TAKE_SELECTED',sessions})).status,403);
+    const started=await staff.post('/api/tickets/'+id+(hasConversations?'/take-and-start-with-conversations':'/take-and-start'),{client_command_id:randomUUID(),expected_version:current.version,reason_code:'RUNTIME_WIRING',resolver_team_id:current.resolver_team_id,...(hasConversations?{communication_choice:'RETAIN_CURRENT',sessions:[]}:{})});assert.equal(started.status,200,started.raw);
     current=(await staff.get('/api/tickets/'+id)).body;const cycle=object(current.handling_cycle);
     const done=await staff.post('/api/tickets/'+id+'/complete',{client_command_id:randomUUID(),expected_version:current.version,reason_code:'STAFF_COMPLETED',handling_cycle_id:cycle.id,internal_process:'内部接线验证',external_summary:'合成设备处理完成，请核对。',external_summary_confirmed:true});assert.equal(done.status,200,done.raw);
    };
    await complete(groupTicketId);
-   const report=await member.post('/api/yixiaoxiu/requests',{schema_version:1,client_command_id:randomUUID(),description:'合成门诊网页打印机打印不了。',location:{text:'T43合成网页位置',unknown:false},service_code:null,impact_scope:'SINGLE_WORKSTATION',reported_department_text:null,extension:null});assert.equal(report.status,202,report.raw);
+   const oldRequest={schema_version:1,client_command_id:randomUUID(),description:'停用的新建协议',location:{text:'测试',unknown:false},service_code:null,impact_scope:'SINGLE_WORKSTATION',reported_department_text:null,extension:null};
+   assert.equal((await member.post('/api/yixiaoxiu/requests',oldRequest)).status,400);
+   assert.equal((await member.get('/reporter/open')).status,404);
+   assert.equal((await member.post('/api/reporter/member-entry/prepare',{grant:'x'.repeat(64)})).status,404);
+   assert.equal((await member.post('/api/reporter/access/exchange',{grant:'x'.repeat(64)})).status,403);
+   assert.equal((await member.get('/wecom/yixiaoxiu/continue/'+'0'.repeat(64))).status,404);
+   const report=await member.post('/api/yixiaoxiu/requests',{schema_version:2,client_command_id:randomUUID(),intent:'FAULT',media_refs:[],description:'合成门诊网页打印机打印不了。',location:{text:'T43合成网页位置',unknown:false}});assert.equal(report.status,202,report.raw);
    const receipt=object(report.body.receipt??report.body);const ref=String(receipt.request_ref);let webId='';
    await until(async()=>{const q=await pool.query<{id:string}>('SELECT t.id::text FROM intake.web_request_binding b JOIN pilot_ticket.ticket t ON t.source_intake_id=b.intake_id WHERE b.request_ref=$1',[ref]);webId=q.rows[0]?.id??'';return !!webId;});await complete(webId);
    const webDetail=await member.get('/api/yixiaoxiu/requests/'+ref);assert.equal(webDetail.status,200,webDetail.raw);const feedback=object(webDetail.body.feedback_context);assert.equal(feedback.can_feedback,true);
@@ -362,15 +414,15 @@ test('compiled entry completes normal Gateway intake, human handling, original r
  const evidence:Record<string,unknown>={production_ready:false,external_calls:false,scenarios:[]};
  const mark=(value:string)=>{phase=value;console.log('HUMAN_WORKBENCH_LOOP_PHASE '+value);};
  try{
-  await withWorkbenchDatabase({purpose:'humanloop',max:1,run:async({pool,databaseUrl})=>{
-   evidence.migrations=(await pool.query<{migration_id:string}>('SELECT migration_id FROM platform.schema_migration ORDER BY migration_id')).rows.map(row=>row.migration_id);
+  await withFormalDatabase({purpose:'humanloop',max:1,run:async({pool,databaseUrl})=>{
+   evidence.migrations=(await pool.query<{migration_id:string}>('SELECT version AS migration_id FROM platform.release_version ORDER BY ordinal')).rows.map(row=>row.migration_id);
    workerTraceFile=join(tmpdir(),new URL(databaseUrl).pathname.slice(1)+'-worker-boundaries.jsonl');
    const access=createPilotAccessService({pool});
    const principal=await access.upsertPrincipal({wecomUserId:'runtime-staff',displayName:'闭环合成坐席',roles:['ADMIN'],resolverTeamIds:['PILOT_IT']});
    const second=await access.upsertPrincipal({wecomUserId:'runtime-handler',displayName:'闭环合成处理人',roles:['HANDLER'],resolverTeamIds:['PILOT_IT']});
    const port=await unusedPort(),f=workbenchTestSettings(directory,port);
-   f.env.PILOT_DATABASE_URL=databaseUrl;f.env.PILOT_LOG_IDENTITY_HASH_KEY=INBOX_IDENTITY_KEY;f.settings.transportEnabled=true;f.settings.workbenchRemindersEnabled=true;
-   f.settings.workbenchSearchEnabled=false;
+   f.env.PILOT_DATABASE_URL=databaseUrl;f.env.PILOT_LOG_IDENTITY_HASH_KEY=INBOX_IDENTITY_KEY;f.settings.transportEnabled=true;
+   await enableFixtureH5(f.env,databaseUrl,directory,true);
    f.settings.claimNotificationUndoWindowMs=0; // This multi-process scenario consumes FIRST_HANDLING immediately.
    f.settings.memberEntry={...f.settings.memberEntry,reporterUserIds:['synthetic-A','synthetic-B']};
    f.settings.bot.personTargetHashes.push(hashTarget('synthetic-B'));
@@ -392,8 +444,8 @@ test('compiled entry completes normal Gateway intake, human handling, original r
      await read(http,path==='/workbench'?'/api/lifecycle/bootstrap':'/api/yixiaoxiu/bootstrap');
     }
     const bootstrap=await read(staff,'/api/lifecycle/bootstrap');
-    assert.equal(bootstrap.workbench_search_enabled,false);
-    assert.equal((await staff.get('/api/workbench/search?q=example')).status,404);
+    assert.equal(bootstrap.workbench_search_enabled,true);
+    assert.equal((await staff.get('/api/workbench/search?q=example')).status,200);
     for(const flag of ['conversation_workspace_enabled','conversation_inbox_enabled','ticket_waiting_actions_enabled','ticket_staff_completion_enabled','ticket_reopen_rounds_enabled','personal_read_enabled','realtime_sse_enabled','manual_reports_enabled','workbench_reminders_enabled'])assert.equal(bootstrap[flag],true,flag);
     assert.equal(bootstrap.ai_enabled,false);assert.equal(bootstrap.incident_candidate_workspace_enabled,false);
     const trace=async()=>list((await readFile(join(directory,'boundaries.jsonl'),'utf8')).split('\n').filter(Boolean).map(line=>JSON.parse(line) as unknown));
@@ -427,10 +479,10 @@ test('compiled entry completes normal Gateway intake, human handling, original r
     await browser.waitFor("Boolean(document.querySelector('[data-conversation-timeline]'))&&document.querySelector('[data-realtime-status]')?.getAttribute('data-realtime-status')==='live'");
     assert.equal(await browser.evaluate("Boolean(document.querySelector('[data-action=open-conversations]'))&&Boolean(document.querySelector('[data-action=open-notification-exceptions]'))"),true);
     const conversation='/api/workbench/conversations/'+direct.session_id,privateCanary='LOOP_INTERNAL_ONLY_'+randomUUID();
-    await post(staff,conversation+'/takeover',{client_command_id:randomUUID(),expected_row_version:object((await read(staff,conversation+'?view=chat')).session).row_version});
-    const internal=await post(staff,conversation+'/internal-notes',{client_command_id:randomUUID(),expected_row_version:object((await read(staff,conversation+'?view=chat')).session).row_version,text:privateCanary},201);assert.equal(internal.outbox_id,null);
+    await post(staff,conversation+'/takeover',{team_topic:'FIRST',client_command_id:randomUUID(),expected_row_version:object((await read(staff,conversation+'?view=chat')).session).row_version});
+    const internal=await post(staff,conversation+'/internal-notes',{team_topic:'FIRST',client_command_id:randomUUID(),expected_row_version:object((await read(staff,conversation+'?view=chat')).session).row_version,text:privateCanary},201);assert.equal(internal.outbox_id,null);
     const replyText='合成坐席已接待，正在核对打印故障。';
-    const reply=await post(staff,conversation+'/messages',{client_command_id:randomUUID(),expected_row_version:object((await read(staff,conversation+'?view=chat')).session).row_version,text:replyText},202);
+    const reply=await post(staff,conversation+'/messages',{team_topic:'FIRST',client_command_id:randomUUID(),expected_row_version:object((await read(staff,conversation+'?view=chat')).session).row_version,text:replyText},202);
     await browser.waitFor('document.querySelector("[data-conversation-timeline]")?.textContent.includes('+JSON.stringify(privateCanary)+')');
     await until(async()=>(await trace()).some(row=>row.event==='bot-send'&&row.target==='synthetic-A'&&JSON.stringify(row.body).includes(replyText)));
     await until(async()=>{const deliveries=list((await read(staff,conversation+'/deliveries?view=chat&message_ids='+string(reply.message_id))).items);return deliveries.length>0&&deliveries.every(row=>row.status==='SENT');});
@@ -445,7 +497,7 @@ test('compiled entry completes normal Gateway intake, human handling, original r
      WHERE dec.service_intake_id=$1::uuid AND dec.source_window_end_sequence=$2`,[unclear.intake_id,sequence])).rows;
     await until(async()=>(await ruleDeliveries(1)).some(row=>row.status==='SENT'));
     const unclearPath='/api/workbench/conversations/'+unclear.session_id;
-    await post(staff,unclearPath+'/takeover',{client_command_id:randomUUID(),expected_row_version:object((await read(staff,unclearPath+'?view=chat')).session).row_version});
+    await post(staff,unclearPath+'/takeover',{team_topic:'FIRST',client_command_id:randomUUID(),expected_row_version:object((await read(staff,unclearPath+'?view=chat')).session).row_version});
     const beforePausedSends=(await trace()).filter(row=>row.event==='bot-send'&&row.target==='user-test').length;
     const pausedJourney=async()=>(await pool.query<{status:string;row_version:string;linked_ticket_id:string|null;origin_session_id:string|null;current_session_id:string|null}>('SELECT status,row_version::text,linked_ticket_id::text,origin_session_id::text,current_session_id::text FROM intake.contact_journey WHERE origin_intake_id=$1::uuid',[unclear.intake_id])).rows[0];
     await until(async()=>{const value=await pausedJourney();return value?.origin_session_id===unclear.session_id&&value.current_session_id===unclear.session_id;});
@@ -453,14 +505,14 @@ test('compiled entry completes normal Gateway intake, human handling, original r
     const unclearAgain=await accept('single','系统不行','user-test');assert.equal(unclearAgain.intake_id,unclear.intake_id);
     await processed(unclearAgain.message_id);
     const pausedRules=(await pool.query<{state:string;error_code:string|null}>(`SELECT a.state,a.error_code FROM intake.deterministic_decision d JOIN intake.safe_action_suggestion a ON a.decision_id=d.id
-      WHERE d.service_intake_id=$1::uuid AND d.source_window_end_sequence=2`,[unclear.intake_id])).rows;
+      WHERE d.service_intake_id=$1::uuid AND d.source_window_end_sequence=2 AND a.action_type IN ('REQUEST_ONE_DESCRIPTION','SEND_FIXED_ACKNOWLEDGEMENT','SEND_FIXED_SCOPE_NOTICE')`,[unclear.intake_id])).rows;
     assert.ok(pausedRules.length>0);assert.ok(pausedRules.every(row=>row.state==='CANCELLED'&&row.error_code==='RULE_ACTIONS_PAUSED_AFTER_TAKEOVER'));
     assert.equal((await ruleDeliveries(2)).length,0,'paused actions must not create outbound messages or delivery attempts');
     assert.deepEqual(await pausedJourney(),beforePausedJourney);
     assert.equal((await trace()).filter(row=>row.event==='bot-send'&&row.target==='user-test').length,beforePausedSends);
 
     mark('E_WEB_AND_UNVERIFIED_MANUAL');
-    const webInput={schema_version:1,client_command_id:randomUUID(),description:'合成门诊网页打印机打印不了。',location:{text:'闭环合成位置',unknown:false},service_code:null,impact_scope:'SINGLE_WORKSTATION',reported_department_text:null,extension:null};
+    const webInput={schema_version:2,client_command_id:randomUUID(),intent:'FAULT',media_refs:[],description:'合成门诊网页打印机打印不了。',location:{text:'闭环合成位置',unknown:false}};
     const web=await post(member,'/api/yixiaoxiu/requests',webInput,202),webRef=string(object(web.receipt).request_ref);
     const webReplay=await post(member,'/api/yixiaoxiu/requests',webInput);assert.equal(webReplay.replayed,true);assert.equal(object(webReplay.receipt).request_ref,webRef);
     let webId='';await until(async()=>{webId=(await pool.query<{id:string}>('SELECT t.id::text FROM intake.web_request_binding b JOIN pilot_ticket.ticket t ON t.source_intake_id=b.intake_id WHERE b.request_ref=$1',[webRef])).rows[0]?.id??'';return !!webId;});
@@ -470,8 +522,8 @@ test('compiled entry completes normal Gateway intake, human handling, original r
     assert.equal(manual.external_notification,false);assert.equal(manual.manual_contact_required,true);const manualId=string(object(manual.ticket).id);
     const detail=(http:ReturnType<typeof client>,id:string)=>read(http,'/api/tickets/'+id);
     const start=async(http:ReturnType<typeof client>,id:string)=>{
-     const current=await detail(http,id),related=list((await read(http,'/api/tickets/'+id+'/related-conversations')).items),sessions=related.filter(row=>row.take_allowed===true).map(row=>({session_id:row.session_id,expected_row_version:Number(row.session_row_version)}));
-     await post(http,'/api/tickets/'+id+(related.length?'/take-and-start-with-conversations':'/take-and-start'),{client_command_id:randomUUID(),expected_version:current.version,reason_code:'LOOP_EXPLICIT_START',resolver_team_id:current.resolver_team_id,...(related.length?{communication_choice:sessions.length?'TAKE_SELECTED':'RETAIN_CURRENT',sessions}:{})});
+     const current=await detail(http,id),related=list((await read(http,'/api/tickets/'+id+'/related-conversations')).items);
+     await post(http,'/api/tickets/'+id+(related.length?'/take-and-start-with-conversations':'/take-and-start'),{client_command_id:randomUUID(),expected_version:current.version,reason_code:'LOOP_EXPLICIT_START',resolver_team_id:current.resolver_team_id,...(related.length?{communication_choice:'RETAIN_CURRENT',sessions:[]}:{})});
      const next=await detail(http,id);assert.equal(next.status,'IN_PROGRESS');return next;
     };
     const sources=[{kind:'private',id:directId,owner:member},{kind:'group',id:groupId,owner:other},{kind:'web',id:webId,owner:member},{kind:'manual',id:manualId,owner:member}];
@@ -545,7 +597,21 @@ test('compiled entry completes normal Gateway intake, human handling, original r
     const sends=(await trace()).filter(row=>['app-send','group-send','bot-send'].includes(string(row.event)));
     assert.ok(['app-send','group-send','bot-send'].every(kind=>sends.some(row=>row.event===kind)));assert.ok(sends.every(row=>row.role==='GATEWAY'));assert.equal(JSON.stringify(sends).includes(privateCanary),false);
     for(const send of sends.filter(row=>row.event==='group-send')){assert.equal(send.target,'runtime-group');assert.deepEqual(object(object(send.payload).text).mentioned_list,['qualified-mention-B']);}
-    assert.ok(sends.filter(row=>row.event==='app-send').every(row=>object(row.payload).touser==='open-synthetic-A'));
+    const webJourney=journeys.find(row=>row.source==='web');assert.ok(webJourney);
+    let reporterCards=0;
+    for(const row of sends.filter(row=>row.event==='app-send')){
+     const payload=object(row.payload),card=object(payload.template_card),url=string(object(card.card_action).url);
+     if(object(card.main_title).title==='报修人补充了新信息'){
+      assert.equal(payload.touser,'open-runtime-handler');
+      assert.equal(url,tls.origin+'/workbench/app/');
+      assert.equal(object(card.emphasis_content).title,string(webJourney.ticket_no).slice(-4));
+     }else{
+      assert.equal(payload.touser,'open-synthetic-A');
+      assert.equal(url,tls.origin+'/wecom/yixiaoxiu/reports/'+webRef);
+      reporterCards++;
+     }
+    }
+    assert.ok(reporterCards>0);
     assert.ok(sends.filter(row=>row.event==='bot-send').every(row=>['synthetic-A','synthetic-B','user-test','runtime-group'].includes(string(row.target))));
     const workerTrace=object(JSON.parse((await readFile(workerTraceFile,'utf8')).trim().split('\n')[0]??''));
     evidence.resources={ports:{app:port,https:Number(new URL(tls.origin).port),sdk:gatewayPort},roles:[...(await trace()).filter(row=>row.event==='environment'),workerTrace].map(row=>({role:row.role,pid:row.pid}))};

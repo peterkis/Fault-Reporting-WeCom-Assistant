@@ -1,3 +1,4 @@
+import {formalSchema} from './platform/formal-database.mjs';
 import type {PostgresTransaction} from './platform/postgres-pool.mjs';
 import {createHmac} from 'node:crypto';
 
@@ -25,6 +26,8 @@ export function conversationReference(key:string,purpose:'contact'|'topic',ident
 // ADR-0070. A topic is shared across the provider/account/person tuple, never
 // across the other participants in a group. No raw marker id leaves this query.
 export const TEAM_SCOPE='WORKBENCH_TEAM_TAKEOVER';
+// The validated topic is part of the command hash and retained in the private Outbox route.
+export const TEAM_REPLY_ROUTE_PREFIX='TEAM_PERSON_';
 export function teamTopicsSql(installed:boolean){
   return `chat_boundary AS (
     ${installed?`SELECT DISTINCT ON (th.provider,th.channel_account_id,s.participant_key)
@@ -51,7 +54,7 @@ export function teamJoins(provider='th.provider',account='th.channel_account_id'
     LEFT JOIN chat_reception reception ON reception.provider=${provider} AND reception.channel_account_id=${account} AND reception.participant_key=${participant}`;
 }
 export async function hasTeamTopics(tx:PostgresTransaction){
-  return (await tx.query("SELECT 1 WHERE to_regclass('workbench_chat.topic_start') IS NOT NULL")).rowCount===1;
+  return formalSchema(tx)||(await tx.query("SELECT 1 WHERE to_regclass('workbench_chat.topic_start') IS NOT NULL")).rowCount===1;
 }
 
 // Called with the control lock and Session lock held. The current team and
@@ -62,7 +65,7 @@ export async function teamAccess(tx:PostgresTransaction,id:string,actor:string){
       EXISTS(SELECT 1 FROM pilot_ticket.pilot_principal_role role WHERE role.principal_id=$2 AND
         (role.role='ADMIN' OR a.assigned_principal_id=$2 OR reception.actor_principal_id=$2 OR
           (role.role='HANDLER' AND EXISTS(SELECT 1 FROM pilot_ticket.pilot_team_member tm WHERE tm.principal_id=$2 AND tm.team_id=tk.resolver_team_id)))) AS can_write,
-      (reception.actor_principal_id IS NOT NULL OR (boundary.topic_key IS NULL AND a.assignment_status IS NOT DISTINCT FROM 'ASSIGNED')) AS taken
+      (reception.actor_principal_id IS NOT NULL) AS taken
     FROM conversation.session s JOIN conversation.thread th ON th.id=s.thread_id
     JOIN intake.service_intake i ON s.service_intake_id=i.id AND i.source_provider=th.provider
       AND i.source_bot_id=th.channel_account_id AND i.reporter_wecom_userid=s.participant_key

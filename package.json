@@ -7,8 +7,12 @@
     "node": ">=24 <25"
   },
   "scripts": {
-    "prototype:admin": "npm --prefix web/admin-workbench-prototype run dev",
-    "prototype:admin:build": "npm --prefix web/admin-workbench-prototype run build",
+    "db:status": "node .build/runtime/app/server/scripts/formal-db.mjs status",
+    "db:init": "node .build/runtime/app/server/scripts/formal-db.mjs init",
+    "db:migrate": "node .build/runtime/app/server/scripts/formal-db.mjs migrate",
+    "db:verify": "node .build/runtime/app/server/scripts/formal-db.mjs verify",
+    "db:restore-check": "node .build/runtime/app/server/scripts/formal-db.mjs restore-check",
+    "db:backup": "node .build/runtime/app/server/scripts/formal-db.mjs backup",
     "g0:002:valid": "node --env-file=.env app/server/src/g0-002-sdk-lifecycle.mjs --mode=valid",
     "g0:002:invalid": "node --env-file=.env app/server/src/g0-002-sdk-lifecycle.mjs --mode=invalid-secret",
     "g0:002:sigterm": "node --env-file=.env app/server/src/g0-002-sdk-lifecycle.mjs --mode=valid --self-sigterm-after-auth",
@@ -228,6 +232,7 @@
     "lucide": "1.47.0",
     "lucide-react": "1.47.0",
     "marked": "18.1.1",
+    "mediabunny": "1.66.8",
     "morphicons": "1.7.1",
     "motion": "13.4.1",
     "parse5": "8.0.1",

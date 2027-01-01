@@ -125,5 +125,5 @@ test('already selected due candidates recheck real close and reschedule commits 
     }finally{
       concurrentGate.restore();await Promise.allSettled([firstRun,secondRun]);await second.stop();assert.equal(second.server.listening,false);assert.equal((await second.observability.metrics()).sse_clients,0);
     }
-  },{workbenchFollowUpSchedulesEnabled:true,lifecycleEnabled:true});
+  },{formal:true,workbenchFollowUpSchedulesEnabled:true,lifecycleEnabled:true});
 });

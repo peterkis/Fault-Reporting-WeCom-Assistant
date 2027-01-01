@@ -171,7 +171,7 @@ export function createReporterMembers(scope:string,runtime:ReporterSelectionRunt
 
 export async function selectedFields(runtime:ReporterSelectionRuntime,row:SelectedRow,fields:readonly string[],
   check:()=>Promise<void>,signal:AbortSignal){
-  const mobile=runtime.settings.phoneEnabled&&fields.includes('PHONE');
+  const mobile=runtime.settings.contactSource==='PROVIDER_DETAIL'&&fields.includes('PHONE');
   const dictionary=fields.includes('SEX')?runtime.settings.sexDictionary:undefined;
   const denied={phone_status:'NOT_AUTHORIZED' as const,phone:null};
   if(!mobile&&!dictionary)return {...denied,sex:null,read:false};

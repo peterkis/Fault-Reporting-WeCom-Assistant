@@ -426,6 +426,10 @@ test('Card 36C C5 browser acceptance and filmstrips',{timeout:600_000},t=>withWe
       assert.ok(ids.length>presses+1,'the loaded range must leave an enabled next control after the burst');
       await open(String(ids[0]));
       await b.waitFor(q('.detail-navigation .ds-drawer-more')+'?.checkVisibility()',{timeoutMs:5000});
+      // The toolbar lives in the drawer, not its backdrop. Take the
+      // reference position after the initial slide, before any of the five
+      // trusted clicks. Every frame during navigation is still checked.
+      await waitForAnimationsSettled(b,panel);
       const initialPosition=String(await b.evaluate(q(position)+'.textContent'));
       assert.match(initialPosition,/^1 \/ \d+$/u);
       const point=await b.evaluate(`(()=>{const box=${q(next)}.getBoundingClientRect();return {x:box.x+box.width/2,y:box.y+box.height/2};})()`) as {x:number;y:number};

@@ -6,7 +6,7 @@
 
 `POST /api/workbench/reporter-directory/suggestions` 是只读检索。使用原工作台的 Cookie、同源和 CSRF 检查，禁止 URL 查询参数。词和游标仅在 JSON 正文内传输，避免出现在反向代理和应用的普通 URL 日志中。响应为 `Cache-Control: no-store`。运维侧也不得采集正文、会话、授权清单或 SQL 绑定值。拒绝时仅返回标准错误。
 
-保留 `GET /api/workbench/reporter-candidates` 原有最低长度、已核实身份和提交证明要求。新候选只用于获权检索，不能用作已核实证明、通知收件人或人数统计。检索不触发整树、逐人资料、工单写入或外发。拼音见 [MRD-08](../../../plans/manual-report-directory/tickets/08.md)，选人回填见 [MRD-10](../../../plans/manual-report-directory/tickets/10.md)。
+原候选分页入口已退役。新候选只用于获权检索，不能用作已核实证明、通知收件人或人数统计。检索不触发整树、逐人资料、工单写入或外发。拼音见 [MRD-08](../../../plans/manual-report-directory/tickets/08.md)，选人回填见 [MRD-10](../../../plans/manual-report-directory/tickets/10.md)。
 
 省略 `workbenchReporterDirectory.searchGrantsFile` 时本入口关闭。启用现有[报修人目录](reporter-directory.md)之后，在其配置内显式提供仅 App 可读的本机绝对文件路径，Worker 与 Gateway 无此路径。仅使用受信任系统目录，限制写入者，禁止由浏览器提供路径或身份。启用前使用只含合成数据的隔离配置检查。
 
@@ -28,14 +28,14 @@ App 沿用 `searchGrantsFile` 路径。文件只指定目录来源、修订、�
 
 - `scope` 取受控配置的 [reporterScope](../../../app/server/src/manual-reporter-directory.mts)，包含验证环境、企业、应用、根及首层部门集合。文件上限 128 KiB，过期、缺失、范围不匹配、格式非法或授权不明时拒绝读取。
 - `departmentIds` 按实际科室列出，不隐式包含下级。调整范围时递增 `revision`，同卷原子替换。每次访问和返回前复核资格，旧游标失效。游标、已选人员引用与草稿仍绑定操作者。改变文件路径后重启 App。
-- 兼容旧站点时，版本 1 仍按原 `grants` 中的 `principalId`、`departmentIds`、可选 `people` 及字段限制读取。升级程序不会自行放宽旧范围。先部署兼容程序，再以版本 2 替换清单。两种格式不可混用。回退至旧程序前恢复原文件。
+- 只接受 schemaVersion 2。可选的 selectionFields 仅缩小单站点的字段范围，值为 PHONE、SEX 的无重复子集。空数组不展示两项，省略时仍受已核准来源和字段权限限制。版本 1、混入 grants、过期、未知字段或重复字段一律拒绝。不得从逐员工授权推导全站资格，必须重新核准部门和资料范围。
 
 ## 拼音检索的启用与回退
 
 1. 默认关闭。先在隔离环境确认已具备 [036 目录](../../../database/migrations/036_p2_007_third_party_staff_directory.sql)，使用锁文件准备生产依赖。Worker 在构建检索键时加载本地 `pinyin-pro@3.29.5`，App 查询时只读 PostgreSQL。
 2. 用受控环境传入 `PILOT_DATABASE_URL` 和 `WORKBENCH_EXPECTED_DATABASE`。运行 `node .build/runtime/app/server/scripts/manual-reporter-search-migrate.mjs --check` 只读核对。首次返回 `PENDING`，获准后同一入口用 `--apply` 执行可选 [087 迁移](../../../app/server/scripts/manual-reporter-search-migrate.mts)。再次检查应为 `NOOP_ALREADY_APPLIED`。数据库名、源校验或结构不符时停止。此步骤不拉取或写入人员。
-3. 在原 `workbenchReporterDirectory` 中增加 `"pinyinEnabled": true` 并重启兼容进程。App 与 Worker 检查结构及回执。拼音与中文检索共用同一站点范围。Worker 对已存在的当前版本按原范围补建检索键，常规更新与人员发布同事务，失败保留上一版。版本和词典相同则不重算。Gateway 不获得该配置。
-4. 回退时移除该开关并重启 App 与 Worker，保留 036 原名检索和手填。下一次替换当前目录时清除该范围已过时的键。没有批准时不删除迁移、不改既有工单和授权。
+3. 在已获授权的目录配置中指定检索授权文件并重启兼容进程。App 与 Worker 检查结构及回执。拼音与中文检索共用同一站点范围。Worker 对已存在的当前版本按原范围补建检索键，常规更新与人员发布同事务，失败保留上一版。版本和词典相同则不重算。Gateway 不获得该配置。
+4. 回退时撤销检索授权或暂停来源，保留手填。下一次替换当前目录时清除该范围已过时的键。没有批准时不删除迁移、不改既有工单和授权。
 
 独立的 `reporter_search` 模式只有迁移回执、当前发布版本及可重建的姓名索引。读音表每人保存规范姓名、全拼、首字母、逐字音节及至多一项校对别名。前缀表用范围、起查键和目录人员键组成 B-tree 主键，覆盖单个汉字、两字母及混输开头，保留姓名字面包含匹配。姓名和检索键按个人资料保护，运维账号、日志及备份沿用目录限制。数据不包含手机号、工号或身份凭据。
 
@@ -62,7 +62,7 @@ App 沿用 `searchGrantsFile` 路径。文件只指定目录来源、修订、�
 ### 候选姓名旁的图标
 
 - 先核准组织树 `users[].sex` 的编码和显示用途。在 `workbenchReporterDirectory` 单独设置 `candidateSexDictionary`，如合成字典 `{"male":"M","female":"F"}`。该项默认关闭。Worker 原子发布的规范值随字典变化失效，App 不接受旧字典版本或未经规范化的原文。只在详情返回性别时不为候选逐人请求详情。
-- 统一范围下直接展示已有可信性别。旧版清单仍检查 `candidateSex` 和相应的 `selectionFields`。未知、跨科资料冲突、无资格时不返回该字段。只接受 `MALE`、`FEMALE`，用带无障碍名称的 SVG 呈现。
+- 性别须同时有可信来源和字段授权。未知、跨科资料冲突、无资格时不返回该字段。只接受 `MALE`、`FEMALE`，用带无障碍名称的 SVG 呈现。
 - 同科同名只按当前可见资料判断。存在缺值或相同图标时，仍不能区分的人员标为 `ambiguous: true`，允许转手填。可区分时也必须明确点选，由单人接口核对原人和关系。图标不能作为身份或收件证明。停用时移除字典、重启 App 与 Worker，旧值立即不显示，下次成功同步清除。
 
 每页最多 10 位不同人员、96 条归属，最终 JSON 不超过 16 KiB。极宽的一人可跨页，按关系续读，不截断姓名或科室。游标绑定主体、企业应用和目录、授权内容及修订号、规范查询、页长、版本和上一条关系。自首页起最多 5 分钟，授权先到期时提前失效。每次取页均复查原会话、当前角色和活动组，终检同时核对每个已选关系、原人员和工号、姓名、科室、状态及版本。

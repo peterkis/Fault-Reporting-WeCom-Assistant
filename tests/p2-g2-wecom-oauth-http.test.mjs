@@ -66,7 +66,7 @@ async function resumeFixture(t,{shell=false,fallback=false,h5Session=true}={}){
     ...(fallback?{h5Bootstrap:async request=>{await entryHook();authentication.recheck(request);return {
       profile:{name:null,department:null,phone:null,avatar_url:null},can_upload:false,can_urge:false,can_evaluate:false,can_view_department:false,
       sdk:{enabled:false,corp_id:null,agent_id:null},support:{emergency_phone:'18117887318',service_phone:'61318500'},
-      limits:{voice_count:1,voice_duration_seconds:60,voice_bytes:5*1024*1024,image_count:6,image_bytes:10*1024*1024,video_count:1,video_duration_seconds:60,video_bytes:20*1024*1024,total_bytes:40*1024*1024}};}}
+      limits:{voice_count:1,voice_duration_seconds:60,voice_bytes:5*1024*1024,image_count:6,image_bytes:10*1024*1024,video_count:1,video_duration_seconds:15,video_bytes:20*1024*1024,total_bytes:40*1024*1024}};}}
       :{h5Entry:async({request,input,bootstrap})=>{await entryHook();authentication.recheck(request);return {schema_version:1,view:input.view,bootstrap,membership_revision:'session-test-revision',data:{recent_reports:[],department_summary:null}};}})});
   const server=createConversationWorkbenchHttpServer({authenticate:async()=>null,queryService:{},commandFacade:{},publicOrigin,
     unauthenticatedHandler:async context=>await native.handler(context)||await oauthHttp(context)});
@@ -100,14 +100,14 @@ async function resumeFixture(t,{shell=false,fallback=false,h5Session=true}={}){
     read:()=>fallback?send('/api/yixiaoxiu/bootstrap',cookie,{headers:{accept:'application/vnd.yixiaoxiu.v2+json'}}):send('/api/yixiaoxiu/h5/entry?view=home',cookie)};
 }
 
-test('H5 V2 bootstrap fallback slides the idle session after complete terminal validation',{timeout:5000},async t=>{
+test('H5 V2 bootstrap slides the idle session after complete terminal validation',{timeout:5000},async t=>{
   const f=await resumeFixture(t,{fallback:true});
-  const negotiation=await f.send('/api/yixiaoxiu/h5/entry?view=home');assert.equal(negotiation.status,404);assert.equal((await negotiation.json()).error.code,'YXX_H5_ENTRY_DISABLED');
+  const negotiation=await f.send('/api/yixiaoxiu/h5/entry?view=home');assert.equal(negotiation.status,404);assert.equal((await negotiation.json()).error.code,'YXX_NOT_FOUND');
   const initial=await f.read();assert.equal(initial.status,200);const first=await initial.json();assert.equal(first.h5.sdk.enabled,false);
   f.advance(7*60*60*1000);const renewed=await f.read();assert.equal(renewed.status,200);const middle=await renewed.json();
   f.advance(9*60*60*1000);const continued=await f.read(),body=await continued.json();
   t.diagnostic('H5_BOOTSTRAP_FALLBACK '+JSON.stringify({entry_status:404,at_seven_hours_status:renewed.status,renewal_cookie_count:renewed.headers.getSetCookie().length,at_nine_hours_status:continued.status,error_code:body.error?.code??null,...f.counts()}));
-  assert.equal(continued.status,200,'a successful seven-hour H5 fallback read must extend the eight-hour idle session');
+  assert.equal(continued.status,200,'a successful seven-hour H5 bootstrap read must extend the eight-hour idle session');
   assert.equal(middle.csrf_token,first.csrf_token);assert.equal(middle.recovery_scope,first.recovery_scope);
   assert.equal(renewed.headers.getSetCookie().find(value=>value.startsWith('__Host-wecom_session=')).split(';')[0],f.sessionCookie);
   assert.equal(renewed.headers.getSetCookie().find(value=>value.startsWith('__Host-wecom_oauth=')).split(';')[0],f.browserCookie);
@@ -115,7 +115,7 @@ test('H5 V2 bootstrap fallback slides the idle session after complete terminal v
   assert.deepEqual(f.counts(),{code_calls:1,current_member_calls:3});
 });
 
-test('H5 V2 bootstrap fallback never renews after failed or superseded terminal validation',{timeout:5000},async t=>{
+test('H5 V2 bootstrap never renews after failed or superseded terminal validation',{timeout:5000},async t=>{
   for(const scenario of ['forbidden','unavailable','logout','replacement','expiry'])await t.test(scenario,async t=>{
     const f=await resumeFixture(t,{fallback:true});let enter,release;
     const entered=new Promise(resolve=>{enter=resolve;}),gate=new Promise(resolve=>{release=resolve;});
@@ -307,8 +307,8 @@ async function memberExtensionFixture(t,{h5=true,oauthOptions={},prepare}={}){
   })});
   const h5Bootstrap={profile:{name:null,department:null,phone:null,avatar_url:null},can_upload:false,can_urge:false,can_evaluate:false,can_view_department:false,
     sdk:{enabled:false,corp_id:null,agent_id:null},support:{emergency_phone:'18117887318',service_phone:'61318500'},
-    limits:{voice_count:1,voice_duration_seconds:60,voice_bytes:5*1024*1024,image_count:6,image_bytes:10*1024*1024,video_count:1,video_duration_seconds:60,video_bytes:20*1024*1024,total_bytes:40*1024*1024}};
-  const h5Runtime=h5?{enabled:true,performanceEnabled:true,previousStaticRoot:undefined,lifecycle:null,media:null,wecom:null,sdk:h5Bootstrap.sdk,
+    limits:{voice_count:1,voice_duration_seconds:60,voice_bytes:5*1024*1024,image_count:6,image_bytes:10*1024*1024,video_count:1,video_duration_seconds:15,video_bytes:20*1024*1024,total_bytes:40*1024*1024}};
+  const h5Runtime=h5?{enabled:true,previousStaticRoot:undefined,lifecycle:null,media:null,wecom:null,sdk:h5Bootstrap.sdk,
     profile:{resolveInTransaction:async()=>{profileReads++;return{membership_hash:'member-h5-revision',can_view_department:false};},revalidateInTransaction:async()=>{profileTerminals++;},bootstrapFromResolved:()=>h5Bootstrap},
     queryMedia:async()=>[],queryMediaEntry:async()=>[],close:async()=>{}}:null;
   const config={enabled:true,corpId:'member-h5-corp',agentId:'1000002',botId:'member-h5-bot',identityMode:'VERIFIED_APP_OPENID',memberIdsConfirmed:true,proofRef:'tests/member-h5',proofKind:'SYNTHETIC',validationProfile:'ISOLATED_TEST'};

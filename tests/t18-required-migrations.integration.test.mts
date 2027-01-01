@@ -15,7 +15,7 @@ const ledger=async(pool:PostgresPool)=>(await pool.query<{migration_id:string;ch
 const verificationColumn=async(pool:PostgresPool)=>(await pool.query("SELECT column_name FROM information_schema.columns WHERE table_schema='intake' AND table_name='service_intake' AND column_name='manual_reporter_verification'")).rows;
 const refused={code:'P2_016_ACTION_FAILED',status:409};
 
-test('the public T18 migration entry checks without writes, applies 045 then 051 once, validates both checksums and preserves the disabled candidate flag',async()=>{
+test('the public T18 migration entry checks without writes, applies 045 then 051 once, validates both checksums without restoring retired candidate capability',async()=>{
   const checksums=new Map(await Promise.all(chain.map(async id=>[id,createHash('sha256').update(await readFile(new URL('../database/migrations/'+id+'.sql',import.meta.url))).digest('hex')] as const)));
   await withWeb01Fixture(async({pool,databaseUrl,origin,cookies}:Fixture)=>{
     const before=await ledger(pool);assert.ok(before.some(row=>row.migration_id==='042_workbench_manual_reports'));
@@ -25,7 +25,7 @@ test('the public T18 migration entry checks without writes, applies 045 then 051
       assert.deepEqual(await ledger(pool),before);assert.deepEqual(await verificationColumn(pool),[]);
     }
     const cookie=cookies[0];assert.ok(cookie);
-    const bootstrap=async()=>{const response=await fetch(origin+'/api/lifecycle/bootstrap',{headers:{cookie}});assert.equal(response.status,200);const value:unknown=await response.json();assert.ok(value&&typeof value==='object'&&'reporter_candidates_enabled' in value);assert.equal(value.reporter_candidates_enabled,false);};
+    const bootstrap=async()=>{const response=await fetch(origin+'/api/lifecycle/bootstrap',{headers:{cookie}});assert.equal(response.status,200);const value:unknown=await response.json();assert.ok(value&&typeof value==='object');assert.equal(Object.hasOwn(value,'reporter_candidates_enabled'),false);};
     await bootstrap();
     assert.deepEqual(await migrateWorkbenchVerifiedManualReports({databaseUrl,mode:'apply'}),{status:'APPLIED',migration_id:root});
     const applied=await ledger(pool),markers=applied.filter(row=>chain.includes(row.migration_id));
@@ -46,7 +46,7 @@ test('the public T18 migration entry checks without writes, applies 045 then 051
       finally{await pool.query('UPDATE platform.schema_migration SET checksum_sha256=$2 WHERE migration_id=$1',[id,checksums.get(id)]);}
       assert.deepEqual(await ledger(pool),applied);
     }
-  },{partialSchemaOnly:true,workbenchManualReportsEnabled:true,workbenchReporterCandidatesEnabled:false});
+  },{partialSchemaOnly:true,workbenchManualReportsEnabled:true});
   await withWeb01Fixture(async({pool,databaseUrl}:Fixture)=>{
     const before=await ledger(pool);
     assert.deepEqual(before.map(row=>row.migration_id).filter(id=>/^(075|076|077|078)_/u.test(id)),

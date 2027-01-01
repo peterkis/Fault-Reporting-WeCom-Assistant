@@ -283,7 +283,7 @@ const realtimeSeam=`(()=>{
  window.fetch=async(input,init)=>{const path=String(input),column=path.startsWith('/api/workbench/board?')?new URL(path,location.origin).searchParams.get('column'):null;if(window.__failBoards&&column)return new Response('{"error":{"code":"CARD35A_SYNTHETIC_READ_FAILED"}}',{status:503,headers:{'content-type':'application/json'}});if(window.__failReads&&path==='/api/lifecycle/bootstrap'){window.__retryReads.push(performance.now());throw new TypeError('synthetic disconnected read');}
  if(window.__deniedContext&&(/^\\/api\\/tickets\\/[0-9a-f-]+$/.test(path)||/^\\/api\\/workbench\\/items\\/ticket\\/[0-9a-f-]+(?:[?]|$)/.test(path)))return new Response('{"error":{"code":"AUTHORIZATION_REJECTED"}}',{status:403,headers:{'content-type':'application/json'}});
  const response=await real(input,init);if(column&&window.__columnDelays[column])await new Promise(resolve=>setTimeout(resolve,window.__columnDelays[column]));
- if(window.__holdAttachments&&path.endsWith('/attachments'))await new Promise((resolve,reject)=>{const signal=init?.signal,release=()=>{signal?.removeEventListener('abort',abort);window.__attachmentReleases.delete(release);resolve();},abort=()=>{window.__attachmentReleases.delete(release);reject(new DOMException('aborted','AbortError'));};if(signal?.aborted){abort();return;}window.__attachmentReleases.add(release);signal?.addEventListener('abort',abort,{once:true});});
+ if(window.__holdAttachments&&path.endsWith('/web-report'))await new Promise((resolve,reject)=>{const signal=init?.signal,release=()=>{signal?.removeEventListener('abort',abort);window.__attachmentReleases.delete(release);resolve();},abort=()=>{window.__attachmentReleases.delete(release);reject(new DOMException('aborted','AbortError'));};if(signal?.aborted){abort();return;}window.__attachmentReleases.add(release);signal?.addEventListener('abort',abort,{once:true});});
  if(window.__detailDelay&&/^\\/api\\/workbench\\/items\\/(ticket|review|intake)\\/[^/?]+[?]/.test(path)){const began=performance.now();await new Promise(resolve=>setTimeout(resolve,window.__detailDelay));window.__detailRefreshElapsed=performance.now()-began;}
  if(window.__dropNote&&init?.method==='POST'&&path.endsWith('/internal-notes'))throw new TypeError('synthetic unconfirmed response');return response;};
 })();`;
@@ -342,7 +342,7 @@ test('Card 35A A4.6-8: five original read-only scenarios, focusable disabled too
   // Begin the SSE observation only after both reads on the live ticket settle.
   await b.waitFor(`Boolean(document.querySelector('[data-readonly-reason=assigned]'))&&
     !document.querySelector('.ds-detail-body-exit')&&window.__attachmentReleases.size===0&&
-    Boolean(document.querySelector('.ds-detail-body-live .detail-attachments h4 span'))&&
+    Boolean(document.querySelector('.ds-detail-body-live .report-materials'))&&!document.querySelector('.ds-detail-body-live .attachment-section [data-skeleton]')&&
     Boolean(document.querySelector('.ds-detail-body-live .ticket-round-notifications :is(.notification-empty,.notification-round)'))&&
     !document.querySelector('.ds-detail [data-skeleton]')`);
   await waitForAnimationsSettled(b);
@@ -409,7 +409,7 @@ test('Card 35A A4.6-8: five original read-only scenarios, focusable disabled too
     const name='artboard-07-'+['loading','empty','error','readonly'][index]+'.png';await writeFile(join(directory,name),Buffer.from(capture.data,'base64'));
   }
  }catch(caught){error=caught;if(browser)metrics.failure=await browser.evaluate("({text:document.body.innerText,route:location.pathname,busy:window.__busyNodes,times:window.__stateTimes})").catch(()=>null);}finally{await writeFile(join(directory,'receipt-35a-readonly-connection.json'),JSON.stringify({status:error?'FAIL':'PASS',platform:platform(),release:release(),metrics,screenshots,error:error instanceof Error?error.message:null},null,2));await close(browser,error);for(const scratch of scratchDirs)await rm(scratch,{recursive:true});}
-}));
+},{manualMemberH5:true}));
 
 test('Card 35A A4.7: an initial explicit read denial shows the unique permission bar without retaining content',{timeout:60000},()=>withWeb01Fixture(async(f:Fixture)=>{
  const directory=await evidence();let browser:Browser|undefined,error:unknown;

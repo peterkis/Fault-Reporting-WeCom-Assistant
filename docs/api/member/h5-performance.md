@@ -1,6 +1,6 @@
 # H5 页面引导与性能读取
 
-本页是[ADR-0036](../../../adr/0036_yixiaoxiu_h5_performance_read_and_media_budgets.md)的前向接口合同。宿主为M／F，沿原成员Cookie、企业／应用范围及当前READ授权。`YIXIAOXIU_H5_ENABLED`和新增`YIXIAOXIU_H5_PERFORMANCE_ENABLED`都须显式true；默认false。原[V1自助](self-service.md)和[H5 V2](h5-v2.md)继续兼容。实现与实测状态见[实施记录](../../../plans/yixiaoxiu-h5-performance/README.md)。
+本页是[ADR-0036](../../../adr/0036_yixiaoxiu_h5_performance_read_and_media_budgets.md)的前向接口合同。宿主为M／F，沿原成员Cookie、企业／应用范围及当前READ授权。按[ADR-0077](../../../adr/0077_human_v1_standard_reads.md)随 `YIXIAOXIU_H5_ENABLED` 启用。[本人自助](self-service.md)按[H5 V2](h5-v2.md)受理新报修。实现与实测状态见[实施记录](../../../plans/yixiaoxiu-h5-performance/README.md)。
 
 所有JSON读请求无正文，拒绝cross-site、错误Host／Origin、重复或未声明query；`no-store`。一次HTTP实际Provider资格核验按请求复用，等待后及返回前仍核当前会话／范围。当前资格拒绝401／403，Provider暂不可用503；他人或过期绑定404。不向浏览器下发目录内部身份、文件路径、token或内部备注。
 
@@ -18,7 +18,7 @@
 | request | 必需request_ref，32位不透明引用 | detail及timeline，正文／材料仍限本人 |
 | department | search/status，规则同上，无source | department，20条及next_cursor／total／active_count |
 
-成功200为闭合`H5EntryResponse`：schema_version=1、view、bootstrap、membership_revision、data。bootstrap包含原CSRF／recovery_scope与h5能力；membership_revision是当前获权组织关系的不透明修订值，不授予权限。view必须与请求一致。功能未启用时404且code=YXX_H5_ENTRY_DISABLED；前端只对此明确码回退原bootstrap／V1/V2读取，不把对象404解释为入口缺失。
+成功200为闭合`H5EntryResponse`：schema_version=1、view、bootstrap、membership_revision、data。bootstrap包含原CSRF／recovery_scope与h5能力；membership_revision是当前获权组织关系的不透明修订值，不授予权限。view必须与请求一致。入口失败后只重试原聚合请求，不再探测旧服务。详情必含 supplements_cursor 和明确的 thumbnail 字段，图片读取小图和大图，视频及语音通过原生播放器发起独立授权的 Range 请求。
 
 2026-10-21的本地前向修订将`home.data.department_summary`设为必填：`can_view_department=true`时返回`{total,active_count,membership_revision}`，修订值必须与entry相同；无科室READ时返回null。首页本人预览与统计共用一次集合SQL，开始成员投影及返回前的新语句权限/组织终检保留，整页首页业务SELECT上限仍为3。确认成员范围后一次播种两份缓存，冷启动及统一刷新不再另取统计；未知读取错误不能伪装null或0。
 
@@ -36,7 +36,7 @@ timeline为`{status:"READY",data:{items,next_cursor}}`或`{status:"UNAVAILABLE",
 
 `GET /api/yixiaoxiu/h5/department-summary`
 
-无query、无正文。200为`{total,active_count,membership_revision}`，都是当前可靠组织关系下的有限统计；无组织权限403。独立刷新和旧路径兼容保留该接口；新的首页首屏直接消费entry内统计，不额外发起本请求。未取得统计不显示虚构零值；不读取完整列表或原报修内容。
+无query、无正文。200为`{total,active_count,membership_revision}`，都是当前可靠组织关系下的有限统计；无组织权限403。独立刷新仍使用该接口；新的首页首屏直接消费entry内统计，不额外发起本请求。未取得统计不显示虚构零值；不读取完整列表或原报修内容。
 
 ## 补充历史
 
@@ -50,7 +50,7 @@ timeline为`{status:"READY",data:{items,next_cursor}}`或`{status:"UNAVAILABLE",
 
 HEAD返回获权对象完整MIME／大小及Accept-Ranges=bytes，无正文。GET单区间返回206、精确Content-Length／Content-Range；suffix与open-ended受同一上限。不可满足区间416及`Content-Range: bytes */{size}`，只在当前READ通过后返回。多区间忽略Range返回完整200；不实现multipart，携带If-Range而无支持的验证器时返回200。原无Range读取保持200。
 
-每次范围请求与等待后复核原本人绑定／留存，每64KiB输出块前复核当前READ；GCM标签及完整内容SHA验证成功前不输出明文。THUMBNAIL最长边960px、最多160KiB，与原件一样私有加密及到期清理，失败不删除原件。视频播放副本最长边720px、24fps、最多8MiB，原件大小限制不变。
+每次范围请求与等待后复核原本人绑定／留存，每64KiB输出块前复核当前READ；GCM标签及完整内容SHA验证成功前不输出明文。THUMBNAIL最长边960px、最多160KiB，与原件一样私有加密及到期清理，失败不删除原件。视频写入按 [ADR-0076](../../../adr/0076_h5_visual_ingress.md) 独立于页面性能选项，成品最高 1080p 级别、30 fps、15 秒、20 MiB。
 
 每个既有App／Worker实例内，磁盘／加解密单并发，HTTP读取租约最多2个，明文与在途输出预留合计最多32MiB，等待合计8项，60秒含排队；超限429。App与Worker不共享跨进程信号量；性能路径Worker预留28MiB，两进程受控媒体缓冲最多合计60MiB，回退路径最多64MiB。RSS与FFmpeg内存另行记录。Worker单线程、25秒转码截止，不新建服务／数据库池。浏览器上传继续串行，播放preload=none，不为等待完整Blob阻塞首帧；失权清理媒体和缓存。写命令与UNKNOWN仍保留原UUID，不自动重试。
 
@@ -58,6 +58,6 @@ HEAD返回获权对象完整MIME／大小及Accept-Ranges=bytes，无正文。GE
 
 编译HTML继续no-store；manifest登记且校验通过的内容哈希资源可immutable缓存，gzip／Brotli表示与原件同时登记和校验，正确返回Vary／Content-Encoding。公开Buffer缓存最多4MiB；业务响应、媒体、身份结论不进入此缓存。设计原件、源码、preview、未声明资源、路径越界和符号链接继续拒绝。
 
-可显式配置`YIXIAOXIU_H5_PREVIOUS_STATIC_ROOT`为上一代已验证编译H5目录，只对其登记的旧asset回退，不回退旧HTML或源码；默认未配置。关闭性能读取开关后页面沿明确disabled码回原读取，派生媒体须保留到期清理能力。真实部署、现场写库、发送、Gate和实机验收不因本地性能通过而获准。
+可显式配置`YIXIAOXIU_H5_PREVIOUS_STATIC_ROOT`为上一代已验证编译H5目录，只对其登记的旧asset回退，不回退旧HTML或源码；默认未配置。派生媒体须保留到期清理能力。真实部署、现场写库、发送、Gate和实机验收不因本地性能通过而获准。
 
 类型：[entry DTO](../../../contracts/yxx_h5_entry_contracts.d.ts)、[媒体 DTO](../../../contracts/yxx_h5_media_contracts.d.ts)；实现：[成员HTTP](../../../app/server/src/yxx-self-service-native-http.mts)、[H5 HTTP](../../../app/server/src/yxx-h5-http.mts)、[查询](../../../app/server/src/yxx-self-service-query.mts)、[媒体](../../../app/server/src/yxx-h5-media.mts)、[静态](../../../app/server/src/yxx-h5-static.mts)；验证：[HTTP测试](../../../tests/yxx-h5-http.test.mts)、[查询集成](../../../tests/yxx-h5-entry.integration.test.mts)、[静态边界](../../../tests/yxx-h5-static.test.mts)。

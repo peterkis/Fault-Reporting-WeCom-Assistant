@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
-import { controlledBuildRoot, hash, identity, mappings, outputFiles, record, safeFile, sourceRoot } from './common.mjs';
+import { resourceBytes, controlledBuildRoot, hash, identity, mappings, outputFiles, record, safeFile, sourceRoot } from './common.mjs';
 
 function runtimeOutputs(runtime:string,outputs:Record<string,unknown>[]):Map<string,Buffer>{
   const bytes=new Map<string,Buffer>();
@@ -48,7 +48,7 @@ export function verifyArtifact(root: string, expectedManifest?: string): string 
     const actual = seen[i];
     if (!actual || actual.path !== item.path || actual.source !== item.source || actual.kind !== item.kind) throw new Error('MIGRATION_OUTPUT_MAPPING');
     const bytes=outputBytes.get(item.path);if(!bytes)throw Error('MIGRATION_OUTPUT_MISSING');
-    if (item.kind !== 'COMPILED'&&item.kind!=='WEB' && !bytes.equals(readFileSync(safeFile(root, item.source)))) throw new Error('MIGRATION_LEGACY_OR_RESOURCE_DRIFT');
+    if (item.kind !== 'COMPILED'&&item.kind!=='WEB' && !bytes.equals(resourceBytes(root,item.source,item.path))) throw new Error('MIGRATION_LEGACY_OR_RESOURCE_DRIFT');
     if(item.kind==='WEB'&&!bytes.equals(readFileSync(safeFile(root,'.build/emit/'+item.path))))throw new Error(item.path.startsWith('h5/')?'H5_OUTPUT_DRIFT':'WEB01_OUTPUT_DRIFT');
     if (item.path.endsWith('.map')) {
       const map = record(JSON.parse(bytes.toString('utf8')) as unknown);

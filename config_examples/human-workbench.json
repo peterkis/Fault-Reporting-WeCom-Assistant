@@ -1,12 +1,8 @@
 {
   "schemaVersion": 1,
   "publicOrigin": "https://workbench.example.invalid",
-  "workbenchRemindersEnabled": false,
-  "workbenchMediaEmployeeReadEnabled": false,
-  "workbenchActorAvatarsEnabled": false,
+  "terminalStorage": { "manualReportDrafts": false },
   "workbenchActorAvatarRootRef": null,
-  "workbenchFollowEnabled": false,
-  "workbenchSearchEnabled": true,
   "workbenchReporterProfilesEnabled": false,
   "workbenchReporterPhones": null,
   "reporterOrigin": "https://reporter.example.invalid",

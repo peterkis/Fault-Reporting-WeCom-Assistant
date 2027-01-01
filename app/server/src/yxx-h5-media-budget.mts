@@ -23,14 +23,18 @@ export function createYxxH5MediaBudget(){
  }
  function drain(){while(waiting.length){const next=waiting[0];if(!next)return;if(next.signal.aborted){waiting.shift();next.signal.removeEventListener('abort',next.abort);next.reject(new H5MediaError('YXX_MEDIA_UPLOAD_CANCELLED',408));continue;}if(!fits(next.requirement))return;waiting.shift();next.signal.removeEventListener('abort',next.abort);next.resolve(grant(next.requirement));}}
  return Object.freeze({
-  async acquire(requirement:Requirement,signal:AbortSignal):Promise<Reservation>{
+  async acquire(requirement:Requirement,signal:AbortSignal,resuming=false):Promise<Reservation>{
+   // Only the current ingress can resume its disk slot. Its memory is still
+   // reserved, so queuing it behind the next large upload would deadlock.
+   if(resuming&&(!requirement.disk||requirement.read||requirement.bytes!==0))mediaFail('YXX_MEDIA_INPUT_INVALID');
    if(closed)mediaFail('YXX_MEDIA_STORAGE_UNAVAILABLE',503);signal.throwIfAborted();
    if(!Number.isSafeInteger(requirement.bytes)||requirement.bytes<0||requirement.bytes>H5_MEDIA_LIMITS.plaintext)mediaFail('YXX_MEDIA_OVERSIZED',413);
-   if(!waiting.length&&fits(requirement))return grant(requirement);
+   if((resuming||!waiting.length)&&fits(requirement))return grant(requirement);
    if(waiting.length>=H5_MEDIA_LIMITS.waiting)mediaFail('YXX_MEDIA_BUSY',429);
    return new Promise<Reservation>((resolve,reject)=>{
     const waiter:Waiter={requirement,signal,resolve,reject,abort(){const at=waiting.indexOf(waiter);if(at<0)return;waiting.splice(at,1);signal.removeEventListener('abort',waiter.abort);reject(new H5MediaError('YXX_MEDIA_UPLOAD_CANCELLED',408));drain();}};
-    waiting.push(waiter);signal.addEventListener('abort',waiter.abort,{once:true});if(signal.aborted)waiter.abort();
+    if(resuming)waiting.unshift(waiter);else waiting.push(waiter);
+    signal.addEventListener('abort',waiter.abort,{once:true});if(signal.aborted)waiter.abort();
    });
   },
   close(){closed=true;for(const waiter of waiting.splice(0)){waiter.signal.removeEventListener('abort',waiter.abort);waiter.reject(new H5MediaError('YXX_MEDIA_STORAGE_UNAVAILABLE',503));}},

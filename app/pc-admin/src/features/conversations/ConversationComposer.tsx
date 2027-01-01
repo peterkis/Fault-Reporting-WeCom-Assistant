@@ -36,7 +36,7 @@ function decode(text:string,session:string,purpose:ConversationPurpose,target?:B
 }
 interface ComposerProps {teamTopic?:string|undefined;readOnlyTopic?:boolean;followUpTarget?:BoundTarget;entry:ConversationWorkspaceEntry;principal:Principal;purpose:ConversationPurpose;onBlockedChange:(value:boolean)=>void;onCommitted:(result:ConversationMessageResult)=>void;compact?:boolean;receptionVisible?:boolean}
 export function ConversationComposer(props:ComposerProps){
-  const target=props.followUpTarget,identity=target?JSON.stringify([props.entry.session.session_id,target.ticket_id,target.source_ref,target.revision]):null;
+  const target=props.followUpTarget,identity=target?JSON.stringify([props.entry.session.session_id,target.ticket_id,target.source_ref,target.revision,...(props.teamTopic?[props.teamTopic]:[])]):null;
   const [binding,setBinding]=useState<{identity:string;purpose:string}|null>(null),[failure,setFailure]=useState<string|null>(null);
   useEffect(()=>{
     if(identity===null)return;let cancelled=false;setFailure(null);
@@ -89,13 +89,13 @@ function Composer({entry,principal,purpose,onBlockedChange,onCommitted,followUpT
   const readDetail=async(signal:AbortSignal)=>{
     if(!teamTopic)return conversations.detail(session,signal);
     const latestEntry=await conversationInbox.detail(session,signal);
-    if(latestEntry.team_topic!==teamTopic){
+    if(latestEntry.session.session_id!==session||latestEntry.team_topic!==teamTopic){
       void client.invalidateQueries({queryKey:['conversation-chat',principal.principal_id,session]});
       throw new ApiError(409,'WORKBENCH_VERSION_CONFLICT');
     }
     return latestEntry;
   };
-  const draft=useAuthorizedDraft<string,SavedCommand>({scope:followUpTarget?{principal:principal.principal_id,kind:'ticket',id:followUpTarget.ticket_id,purpose:draftPurpose}:{principal:principal.principal_id,kind:'conversation',id:session,purpose:draftPurpose},enabled:principal.conversation_draft_recovery_enabled&&(!followUpTarget||principal.supplement_follow_up_draft_recovery_enabled===true),value,pending,emptyValue:'',hasInput:v=>Boolean(v),serialise:v=>JSON.stringify(followUpTarget?{schema:2,context:{principal_id:principal.principal_id,session_id:session,purpose,ticket_id:followUpTarget.ticket_id,source_ref:followUpTarget.source_ref,revision:followUpTarget.revision},...v}:{schema:1,...v}),decode:t=>decode(t,session,purpose,followUpTarget,principal.principal_id),commandId:v=>v.command.client_command_id,
+  const draft=useAuthorizedDraft<string,SavedCommand>({scope:followUpTarget?{principal:principal.principal_id,kind:'ticket',id:followUpTarget.ticket_id,purpose:draftPurpose}:{principal:principal.principal_id,kind:'conversation',id:session,purpose:draftPurpose},enabled:principal.conversation_draft_recovery_enabled&&(principal.ticket_communication_policy!=='TEAM_TOPIC'||Boolean(teamTopic&&!readOnlyTopic&&entry.capabilities.includes(action)))&&(!followUpTarget||principal.supplement_follow_up_draft_recovery_enabled===true),value,pending,emptyValue:'',hasInput:v=>Boolean(v),serialise:v=>JSON.stringify(followUpTarget?{schema:2,context:{principal_id:principal.principal_id,session_id:session,purpose,ticket_id:followUpTarget.ticket_id,source_ref:followUpTarget.source_ref,revision:followUpTarget.revision},...v}:{schema:1,...v}),decode:t=>decode(t,session,purpose,followUpTarget,principal.principal_id),commandId:v=>v.command.client_command_id,
     authorize:async signal=>{const attempt:AuthorityAttempt={stage:'session',signal,token:epoch.current};draftAuthority.current=attempt;
       try{const fresh=await freshBootstrap(attempt);if(!fresh.conversation_workspace_enabled||!fresh.conversation_draft_recovery_enabled)throw new DraftError('DRAFT_DISABLED');attempt.stage='conversation';const current=await readDetail(signal);if(!isCurrent(attempt))throw new DraftError('DRAFT_IDENTITY_CHANGED');if(followUpTarget){if(!fresh.supplement_follow_up_enabled||!fresh.supplement_follow_up_draft_recovery_enabled)throw new DraftError('DRAFT_DISABLED');await api.supplementFollowUpMaterial(followUpTarget.ticket_id,followUpTarget,signal);if(!isCurrent(attempt))throw new DraftError('DRAFT_IDENTITY_CHANGED');}return current.capabilities.includes(action);}
       catch(error){attempt.failure=error;throw error;}

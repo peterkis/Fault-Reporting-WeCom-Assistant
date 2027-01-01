@@ -28,8 +28,7 @@ function detail(value:unknown,ref:string):Json{
  * with the existing Reporter APIs; this never calls the Web request APIs. */
 export function mountReporterController(entry:ReporterEntry,t:Translator,onManual?:(detail:ManualTicket|null)=>void,onBot?:()=>void):()=>void {
  const ticket=element('ticket',HTMLElement),status=element('status',HTMLElement),items=element('timeline',HTMLOListElement),refreshButton=element('refresh',HTMLButtonElement),more=element('more',HTMLButtonElement),reauth=element('reauth',HTMLAnchorElement),logoutButton=element('logout',HTMLButtonElement);
- const member=entry.identityMode==='MEMBER_REQUIRED';
- if(!member)history.replaceState(null,'','/reporter/');
+ const {member}=entry;
  let ref=entry.publicRef,cursor:string|null=null,etag:string|null=null,timer:ReturnType<typeof setInterval>|undefined,stopped=false,busy=false,generation=0,controller:AbortController|null=null,channel:BroadcastChannel|null=null,logoutRequested=false,disposed=false;
  const valid=(g:number)=>!disposed&&g===generation&&!stopped;
  // A native file picker may background the H5 WebView. Hide the detail
@@ -84,18 +83,17 @@ export function mountReporterController(entry:ReporterEntry,t:Translator,onManua
   try{await request('/api/reporter/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'},null);if(!disposed)status.textContent=t('reporterLoggedOut');}
   catch{if(!disposed)status.textContent=t('reporterLogoutUnknown');}reauth.hidden=!member;
  }
- async function initialize(withGrant=true,announce=true){
+ async function initialize(first=true,announce=true){
   if(logoutRequested||disposed)return;cancel(false);controller=new AbortController();const g=generation;
   try{
-   let grant=withGrant?entry.consumeGrant():null;
+   if(entry.verification){
+    ref=await entry.verification(request,()=>valid(g),first);
+    if(!valid(g))return;
+   }
+   if(!ref){status.textContent=t('reporterOpenCard');return;}
    if(member){
-    reauth.href=ref?'/wecom/yixiaoxiu/tickets/'+ref:'/wecom/yixiaoxiu/login';
-    if(grant){let prepared;try{prepared=await request('/api/reporter/member-entry/prepare',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({grant})});}finally{grant=null;}
-     const path=prepared&&object(prepared.body).entry_path;if(valid(g)&&typeof path==='string'&&/^\/wecom\/yixiaoxiu\/continue\/[a-f0-9]{64}$/u.test(path)){location.assign(path);return;}throw new ReporterError(404);}
-    if(!ref){status.textContent=t('reporterOpenCard');return;}await request('/api/reporter/member/session');
-   }else{
-    if(grant){try{await request('/api/reporter/access/exchange',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({grant})});}finally{grant=null;}}
-    const result=await request('/api/reporter/bootstrap');if(!valid(g)||!result)return;const selected=object(result.body).public_ref;if(typeof selected!=='string'||!/^[A-Za-z0-9_-]{32}$/u.test(selected))throw new ReporterError(502);ref=selected;
+    reauth.href='/wecom/yixiaoxiu/tickets/'+ref;
+    await request('/api/reporter/member/session');
    }
    if(!valid(g))return;status.textContent=t('reporterLoading');if(announce)channel?.postMessage('revalidate');await refresh();schedule();
   }catch(error){failed(error,g);}

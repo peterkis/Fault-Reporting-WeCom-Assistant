@@ -1,7 +1,7 @@
 import type {ConversationWorkspaceEntry,ConversationWorkspaceItem,ConversationWorkspaceDelivery} from './workbench_conversation_workspace_contracts.js';
 import type {LocalDateTime} from './time_contracts.js';
 
-export type ConversationInboxState='open'|'mine'|'unassigned'|'waiting_human'|'waiting_user'|'failed_delivery'|'ended';
+export type ConversationInboxState='open'|'mine'|'unassigned'|'waiting_user'|'failed_delivery'|'ended';
 export type ConversationInboxSource='all'|'group'|'direct';
 export interface ConversationSourceBadge {kind:'group'|'direct'|'unknown';label:string;ref:string|null}
 export interface ConversationChatContext {

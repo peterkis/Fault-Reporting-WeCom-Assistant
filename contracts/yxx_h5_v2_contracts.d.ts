@@ -27,7 +27,7 @@ export interface H5EvaluationContext {
   evaluated_epoch_ms: string | null;
 }
 export interface H5RequestExtension { ticket_version: number | null; media: H5Media[]; handler: H5Handler | null; public_progress: H5PublicProgress | null; urge: H5UrgeSummary; evaluation: H5EvaluationContext; intent: H5Intent }
-export interface H5Limits { voice_count: 1; voice_duration_seconds: 60; voice_bytes: number; image_count: 6; image_bytes: number; video_count: 1; video_duration_seconds: 60; video_bytes: number; total_bytes: number }
+export interface H5Limits { voice_count: 1; voice_duration_seconds: 60; voice_bytes: number; image_count: 6; image_bytes: number; video_count: 1; video_duration_seconds: 15; video_bytes: number; total_bytes: number }
 export interface H5BootstrapExtension {
   profile: H5Profile;
   can_upload: boolean;

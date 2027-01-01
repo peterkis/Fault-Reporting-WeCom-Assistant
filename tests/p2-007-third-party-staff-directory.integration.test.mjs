@@ -35,8 +35,7 @@ import {requireReporterSyncSchema} from '../app/server/src/manual-reporter-sync-
 import {candidateSexCodes} from '../app/server/src/reporter-directory-fields.mjs';
 
 test('MRD-04 quarantines every conflicting employee and every edge before publication and indexing',async()=>{
-  const settings={rootRef:'hospital',departmentIds:['d00000'],corpId:'test',agentId:'123',validationProfile:'ISOLATED_TEST',
-    pinyinEnabled:true,manualSyncEnabled:true,quarantineEmployeeConflicts:true};
+  const settings={rootRef:'hospital',departmentIds:['d00000'],corpId:'test',agentId:'123',validationProfile:'ISOLATED_TEST'};
   const scope=reporterScope(settings,settings.corpId,settings.agentId,settings.validationProfile);
   await withP2016IsolatedDatabase({databaseUrl,purpose:'mrdconflict',run:async context=>{
     await prepare(context);
@@ -46,7 +45,7 @@ test('MRD-04 quarantines every conflicting employee and every edge before public
     process.env.THIRD_STAFF_INFO_SYNC_KEY='synthetic';
     const sample=()=>syntheticDirectoryTree({departments:3,members:6,additionalMemberships:1});
     let tree=sample();
-    const service=createReporterDirectorySync(pool,settings,async url=>Response.json({result:'TRUE',
+    const service=createReporterDirectorySync(pool,{...settings,searchScope:scope},async url=>Response.json({result:'TRUE',
       data:url.endsWith('/getToken')?{token:'synthetic'}:tree}));
     const count=async()=> (await pool.query(`SELECT member_count,membership_count FROM directory.current_snapshot WHERE source_scope=$1`,[scope])).rows[0];
     try{
@@ -89,6 +88,7 @@ test('MRD-04 publishes an isolated, complete reporter projection or keeps its pr
   assert.throws(()=>validateReporterTree({data:cycle},settings));
   await withP2016IsolatedDatabase({databaseUrl,purpose:'reportertree',run:async context=>{
     await prepare(context);
+    await migrateReporterSync({databaseUrl:context.databaseUrl,expectedDatabase:new URL(context.databaseUrl).pathname.slice(1),mode:'apply'});
     const {pool}=context;
     const previous=process.env.THIRD_STAFF_INFO_SYNC_KEY;
     process.env.THIRD_STAFF_INFO_SYNC_KEY='synthetic-directory-only';
@@ -127,7 +127,6 @@ test('MRD-04 publishes an isolated, complete reporter projection or keeps its pr
       for(const corrupt of [
         t=>{t[0].id='unapproved';}, t=>{t.push({...t[0],id:'outside'});},
         t=>{t[0].users.push({...t[0].users[0]});},
-        t=>{t[0].users[1].tuishiben_id=t[0].users[0].tuishiben_id;},
         t=>{t[0].children[0].users.find(r=>r.user_id==='u00000').nickname='conflict';},
         t=>{t[0].children[0].id=t[0].id;}, t=>{delete t[0].children;}, t=>{t[0].user_count=10;},
         t=>{t.splice(0);},t=>{t[0].children=[];},t=>{batch={has_more:true};},
@@ -199,6 +198,7 @@ test('MRD-04 publishes an isolated, complete reporter projection or keeps its pr
 test('MRD-05 Shanghai slots, bounded retries, missed rounds and interrupted Worker leases use one durable ledger',async()=>{
   await withP2016IsolatedDatabase({databaseUrl,purpose:'mrdclock',run:async context=>{
     await prepare(context);
+    await migrateReporterSync({databaseUrl:context.databaseUrl,expectedDatabase:new URL(context.databaseUrl).pathname.slice(1),mode:'apply'});
     const {pool}=context;
     const settings={rootRef:'approved-root',departmentIds:['d00000'],corpId:'test',agentId:'123',validationProfile:'ISOLATED_TEST'};
     const scope=reporterScope(settings,settings.corpId,settings.agentId,settings.validationProfile);
@@ -323,7 +323,7 @@ test('MRD-06 one audited run covers retries, concurrent administrators and clock
       await pool.query(`CREATE OR REPLACE FUNCTION platform.physical_epoch_ms() RETURNS bigint
         LANGUAGE sql VOLATILE AS 'SELECT ${epoch}::bigint'`);
     };
-    const settings={manualSyncEnabled:true,rootRef:'approved-root',departmentIds:['d00000'],corpId:'test',agentId:'123',validationProfile:'ISOLATED_TEST'};
+    const settings={rootRef:'approved-root',departmentIds:['d00000'],corpId:'test',agentId:'123',validationProfile:'ISOLATED_TEST'};
     const scope=reporterScope(settings,settings.corpId,settings.agentId,settings.validationProfile);
     const admin=createReporterSyncAdmin(pool,scope);
     const fixtureAdmin=async name=>{

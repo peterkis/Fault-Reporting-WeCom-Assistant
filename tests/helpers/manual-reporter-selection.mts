@@ -1,3 +1,4 @@
+import {initializeReporterSearch} from '../../app/server/src/manual-reporter-search.mjs';
 import assert from 'node:assert/strict';
 import {writeFile,rename} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -26,8 +27,8 @@ export async function checkManualReporterSelection(tmp:string,connection:PoolCon
       await writeFile(path+'.new',JSON.stringify(value));await rename(path+'.new',path);
     }
     let revision=0;
-    const grant=(selectionFields=['PHONE','SEX'],people=[approved],candidateSex=false)=>replace(file,{schemaVersion:1,scope,validUntilEpochMs,
-      revision:++revision,grants:[actor,other].map(principalId=>({principalId,departmentIds:['a','b'],people,selectionFields,candidateSex}))});
+    const grant=(selectionFields=['PHONE','SEX'])=>replace(file,{schemaVersion:2,scope,validUntilEpochMs,
+      revision:++revision,departmentIds:['a','b'],selectionFields});
     await grant();
     await pool.query(`INSERT INTO directory.current_snapshot(source_scope,root_ref_hash,snapshot_version,
       department_count,member_count,membership_count,fetched_at) VALUES($1,repeat('a',64),$2,2,2,3,platform.local_now())`,[scope,version]);
@@ -65,7 +66,7 @@ export async function checkManualReporterSelection(tmp:string,connection:PoolCon
     let targets=0;
     const candidateSexDictionary={male:'M',female:'F'};
     const options:SuggestionSettings={scope,file,secret:'synthetic-search-secret',candidateSexDictionary,selection:{
-      settings:{bindingsFile,phoneEnabled:true,sexDictionary:{male:'m',female:'f'}},
+      settings:{bindingsFile,contactSource:'PROVIDER_DETAIL' as const,sexDictionary:{male:'m',female:'f'}},
       entry,mapping,fetchImpl,reporterSecret:entryKey,detailKey:()=> 'detail-only',
       verifyMember:createApplicationMemberVerifier({accessTokenProvider,fetchImpl}),
       notifications:{...notifications,targetResolver:{localOnly:true,async resolveCurrentTarget(input){
@@ -75,6 +76,8 @@ export async function checkManualReporterSelection(tmp:string,connection:PoolCon
         return result;
       }}},
     }};
+    await initializeReporterSearch(pool,scope);
+    await pool.query("UPDATE directory.member_current SET account_status='INACTIVE' WHERE source_scope=$1 AND provider_user_id='p2'",[scope]);
     const lookup=createReporterSuggestions(options),select=createReporterSelection(options);assert.ok(select);
     let active=true;
     const guard=()=>({sql:active?'TRUE':'FALSE',values:[]});
@@ -101,7 +104,7 @@ export async function checkManualReporterSelection(tmp:string,connection:PoolCon
     await replace(bindingsFile,{...links,bindings:[{...link,employment:'UNKNOWN'}]});
     assert.equal((await read(choice)).state,'UNBOUND');
     await replace(bindingsFile,links);assert.deepEqual(reads,[]);
-    // The hidden same-name person is neither a source of ambiguity nor a detail candidate.
+    // An inactive colleague in the same department does not create ambiguity.
     // A second local search can finish with the only DB connection while the
     // single-person detail request is still outstanding.
     onDetail=async()=>{assert.deepEqual(await hint(),choice);};
@@ -129,16 +132,17 @@ export async function checkManualReporterSelection(tmp:string,connection:PoolCon
     await grant([]);reads.length=0;
     const masked=await read(await hint());assert.equal(masked.state,'VERIFIED');assert.equal(masked.phone,null);
     assert.equal(masked.sex,null);assert.deepEqual(reads,['/cgi-bin/user/get']);
-    await grant(['PHONE','SEX'],[approved,duplicate]);reads.length=0;
+    await pool.query("UPDATE directory.member_current SET account_status='ACTIVE' WHERE source_scope=$1 AND provider_user_id='p2'",[scope]);
+    await grant(['PHONE']);reads.length=0;
     await assert.rejects(read(await hint()),{status:409},'an ambiguous same-name selection cannot be forced by the client');
     assert.deepEqual(reads,[]);
     const codes=candidateSexCodes(candidateSexDictionary);assert.ok(codes);
     const names=async()=> (await lookup(pool,actor,parseSuggestionRequest({q:'张明',department:'甲科'}),guard)).groups[0]?.people;
     await pool.query(`UPDATE directory.member_current SET sex=CASE WHEN provider_user_id='p1' THEN $2 ELSE $3 END
       WHERE source_scope=$1`,[scope,codes.FEMALE,codes.MALE]);
-    assert.ok((await names())?.every(p=>p.ambiguous&&!('sex' in p)),'a post-selection field grant does not imply a suggestion grant');
+    assert.ok((await names())?.every(p=>p.ambiguous&&!('sex' in p)),'the site field limit applies before selection too');
     await assert.rejects(read(await hint()),{status:409});
-    await grant(['PHONE','SEX'],[approved,duplicate],true);
+    await grant();
     assert.deepEqual((await names())?.map(p=>[p.sex,p.ambiguous]),[['FEMALE',false],['MALE',false]]);
     assert.equal((await read(await hint())).state,'VERIFIED');
     reads.length=0;
@@ -151,6 +155,7 @@ export async function checkManualReporterSelection(tmp:string,connection:PoolCon
     }
     await pool.query("UPDATE directory.member_current SET sex=null WHERE source_scope=$1",[scope]);
     assert.deepEqual(reads,[],'an ambiguous pair cannot trigger a detail call');
+    await pool.query("UPDATE directory.member_current SET account_status='INACTIVE' WHERE source_scope=$1 AND provider_user_id='p2'",[scope]);
     await grant();const current=await hint();
     await pool.query("UPDATE directory.member_current SET employee_id='EMPLOYEE1' WHERE source_scope=$1 AND provider_user_id='p2'",[scope]);
     await assert.rejects(read(current),{status:409});assert.deepEqual(reads,[]);

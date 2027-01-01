@@ -1,3 +1,4 @@
+import {formalSchema} from './platform/formal-database.mjs';
 import {lockCommandTicket} from './workbench-command-parents.mjs';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {P2016TicketQuery,P2016TicketRow} from './p2-016-ticket-query.mjs';
@@ -34,6 +35,8 @@ export function normalizeReturnToDispatchCommand(input:unknown):ReturnToDispatch
    reason:value.reason.trim(),unfinished_work:value.unfinished_work.trim(),communication_choice:value.communication_choice,communication_target_principal_id:target,sessions});
 }
 export async function returnToDispatchSchemaReady(tx:PostgresTransaction) {
+  if(formalSchema(tx))return true;
+
  return returnToDispatchMigrationReady(tx);
 }
 interface ResponsibilityEvent {
@@ -163,7 +166,7 @@ export function createTicketReturnToDispatchService({pool,query,controlService=n
    if(cycle){
     await transaction.query('SELECT id FROM pilot_ticket.ticket_handling_cycle WHERE id=$1::uuid FOR NO KEY UPDATE',[cycle.id]);
     await transaction.query('INSERT INTO pilot_ticket.ticket_handling_cycle_event(ticket_id,cycle_id,ticket_event_id) VALUES($1::uuid,$2::uuid,$3::uuid)',[ticket.id,cycle.id,result.event.event_id]);
-    if(claimWindowMs>0&&(await transaction.query("SELECT 1 FROM platform.schema_migration WHERE migration_id='041_ticket_round_notifications'")).rowCount===1){
+    if(claimWindowMs>0&&(formalSchema(transaction)||(await transaction.query("SELECT 1 FROM platform.schema_migration WHERE migration_id='041_ticket_round_notifications'")).rowCount===1)){
      const pendingNotices=await transaction.query<{id:string;status:string;side_effect_state:string;lease_token:string|null}>(`SELECT d.id::text,d.status,d.side_effect_state,d.lease_token::text
        FROM communication.ticket_round_notification_binding r
        JOIN communication.ticket_notification_binding b ON b.id=r.notification_binding_id

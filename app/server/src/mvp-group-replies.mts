@@ -1,6 +1,6 @@
 import type {PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {DeliveryAttemptAdmission} from './conversation-rule-admission.mjs';
-import {conversationRulePolicy} from './conversation-rule-admission.mjs';
+import {conversationRulePolicy,allowTeamReply} from './conversation-rule-admission.mjs';
 import {appendCommunication} from './p2-004-communication-core.mjs';
 import {textHashP2016,failP2016} from './p2-016-domain-contracts.mjs';
 import {formatEpochMsToShanghaiLocal} from './platform/time-contract.mjs';
@@ -98,16 +98,17 @@ export async function readMvpGroupReplyBasis(tx:PostgresTransaction,deliveryId:s
 export function createMvpNotificationAdmission(existing:DeliveryAttemptAdmission|null=null):DeliveryAttemptAdmission{
  return Object.assign(async({transaction:tx,deliveryId}:Parameters<DeliveryAttemptAdmission>[0])=>{
   if(existing&&!await existing({transaction:tx,deliveryId}))return false;
-  const q=await tx.query<{sender_system_code:string|null;target_type:string;route_policy:string;node:string|null}>(`SELECT m.sender_system_code,d.target_type,o.route_policy,r.node
+  const q=await tx.query<{human:boolean;sender_system_code:string|null;target_type:string;route_policy:string;node:string|null}>(`SELECT m.sender_kind='AGENT' AND m.purpose='HUMAN_REPLY' AS human,m.sender_system_code,d.target_type,o.route_policy,r.node
    FROM communication.delivery d JOIN communication.outbox o ON o.id=d.outbox_id JOIN communication.message m ON m.id=o.message_id
    LEFT JOIN communication.ticket_notification_binding b ON b.delivery_id=d.id LEFT JOIN communication.ticket_round_notification_binding r ON r.notification_binding_id=b.id WHERE d.id=$1::uuid`,[deliveryId]);
   const row=q.rows[0];if(q.rowCount!==1||!row)return false;
+  if(row.human)return allowTeamReply({transaction:tx,deliveryId});
   if(row.sender_system_code==='MVP_GROUP_REPLY'){
    await lockP2016Realtime(tx);const basis=await readMvpGroupReplyBasis(tx,deliveryId);if(!basis)return false;
    const policy=await conversationRulePolicy(tx,{journey_id:basis.journey_id,session_id:basis.session_id,source_intake_id:basis.intake_id,source_message_id:basis.source_message_id});
-   return policy==='OPEN'||(policy==='LEGACY'&&basis.kind==='THANKS');
+   return policy==='OPEN';
   }
-  if(row.node==='FIRST_RESPONSIBILITY')return false;
+  if(row.node!==null&&row.node!=='FIRST_HANDLING'&&row.node!=='STAFF_COMPLETED')return false;
   if(row.target_type==='GROUP')return row.sender_system_code==='TICKET_LIFECYCLE'&&row.node==='STAFF_COMPLETED'&&row.route_policy==='P2_016_ORIGIN_GROUP_ROUND';
   return true;
  },{mvpRepliesEnabled:true as const});

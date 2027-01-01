@@ -1,3 +1,4 @@
+import {formalSchema} from './platform/formal-database.mjs';
 import type {WorkbenchSessionPredicate} from './p2-016-workbench-wecom-auth.mjs';
 import {WorkbenchError,WORKBENCH_ERROR_CODES} from './p2-006-workbench-query.mjs';
 import type {WorkbenchCard, WorkbenchRecord, WorkbenchService, WorkbenchServiceCatalog} from '../../../contracts/web01_workbench_contracts.js';
@@ -219,7 +220,10 @@ export function intakeJourneyIdsSql(intakeId:string):string{
 /** One page-wide source read, joined to the current authorized canonical relation. */
 export async function readWorkbenchCardProjections(pool:PostgresTransaction,authorizedCardsSql:string,access:WorkbenchReadAccess,items:WorkbenchCard[],catalog:ServiceCatalog|null,manualReportsEnabled:boolean,finalRouteCheck?:()=>Promise<void>):Promise<WorkbenchCard[]> {
   if(!items.length&&!access.groupCounts){await verifyWorkbenchReadAccess(pool,access);return items;}
-  const schema=(await pool.query<{web:boolean;now_epoch?:string;now_local?:string}>(
+  const schema=formalSchema(pool)?
+    (access.clock?{web:true,now_epoch:access.clock.nowEpoch,now_local:access.clock.nowLocal}:
+      (await pool.query<{web:boolean;now_epoch:string;now_local:string}>("SELECT true AS web,platform.physical_epoch_ms()::text AS now_epoch,to_char(platform.local_now(),'YYYY-MM-DD HH24:MI:SS') AS now_local")).rows[0])
+    :(await pool.query<{web:boolean;now_epoch?:string;now_local?:string}>(
     access.clock
       ?"SELECT to_regclass('intake.web_submission') IS NOT NULL AND to_regclass('intake.web_request_binding') IS NOT NULL AS web"
       :"SELECT to_regclass('intake.web_submission') IS NOT NULL AND to_regclass('intake.web_request_binding') IS NOT NULL AS web,platform.physical_epoch_ms()::text AS now_epoch,to_char(platform.local_now(),'YYYY-MM-DD HH24:MI:SS') AS now_local"
@@ -325,7 +329,7 @@ export async function readWorkbenchCardProjections(pool:PostgresTransaction,auth
   const reviewSourceSql=detail?.reviewIds?`,NOT EXISTS (
     SELECT 1 FROM unnest($${detailOffset+detail.values.length+1}::uuid[]) wanted(id)
     WHERE NOT EXISTS (SELECT 1 FROM intake.manual_review_item review JOIN intake.deterministic_decision d ON d.id=review.decision_id
-      WHERE review.id=wanted.id AND (COALESCE(to_jsonb(d)->>'source_kind','BOT')<>'WEB' OR
+      WHERE review.id=wanted.id AND (COALESCE(${decisionSource},'BOT')<>'WEB' OR
         ${web?`EXISTS (SELECT 1 FROM intake.web_request_binding b WHERE b.intake_id=review.service_intake_id AND b.revoked_at IS NULL AND b.retention_until>${FINAL_LOCAL_SQL})`:'FALSE'}))) AS review_source_valid`:'';
   // Current session, role/team snapshot and canonical item READ share the last
   // statement, after all source and detail-route waits. Nothing async follows.

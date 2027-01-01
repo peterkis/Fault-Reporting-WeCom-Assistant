@@ -4,7 +4,7 @@
 
 ## 2026-10-15 当前实现与本地验证
 
-状态：LOCAL_VERIFIED_PENDING_PARENT_ACCEPTANCE。搜索已接入 W 宿主和正式 React 管理端，`workbenchSearchEnabled` 默认 `false`；bootstrap 通过 `workbench_search_enabled` 声明当前能力。当前部署未据此启用。原生 #96、来源 WBINT-14／A14、父验收和不同 merger 由父任务收口。
+状态：LOCAL_VERIFIED_PENDING_PARENT_ACCEPTANCE。搜索已接入 W 宿主和正式 React 管理端，正式 human-v1 内置检索；bootstrap 通过 `workbench_search_enabled` 声明当前能力。当前部署未据此启用。原生 #96、来源 WBINT-14／A14、父验收和不同 merger 由父任务收口。
 
 本地分段验证为 11 个 T41 文件／23 项适用用例、8 个相关文件／21 项适用用例通过。它们各自绑定真实被测提交和 MF；最终运行 Source 为 `71399419a777c94e934672203a29568f846f1b72`，tree `93f46d2973a8582390403abaf4bfb5d6ad3741f9`，MF SHA256 `d6fe9b6c8527246012b12be783294a4ed51404355337a8da40b87c1e13366144`。三段 MF 的 495 个生产 src／WEB 完整输出条目相等，但不把旧结果重绑成一次最终提交全量运行。原 first 真 RED、后继 GREEN、所有准备失败和中间失败均保留，详见 [T41 原七执行记录](../../../plans/admin-workbench-integration/execution/t41.md)。
 
@@ -114,7 +114,7 @@ T38 周期刷新不自动重搜已加载搜索页，也不把其错误变成全�
 
 卡27B审查后继：前端以条件切换的同步锁及在途搜索状态协调同一页面的请求入口，暂禁用日期/kind/scope、刷新、提交和结束搜索，q草稿仍可编辑。客户端取消fetch不代表服务端SQL已停止，不借此提前发起下一搜索；原服务端限额和错误恢复合同保持。该前端状态不授予额外READ或写权限，不改变多页面/外部调用仍需遵守的App预算。
 
-将 `workbenchSearchEnabled=false` 即关闭搜索 HTTP／UI，回到原分页看板／列表，不改业务事实或草稿。未执行真实 WeCom／Provider／OAuth／外发／部署／full／certify／Gate。Node24.18.0 的 strict、各实际一次构建／制品和分段测试见执行记录；原 PG／浏览器已精确释放，此后只进行静态归档和文档。浏览器证据使用正式 bundle、原 PG 与 loopback HTTP；网络延迟／失败为明确受控输入，不证明真实现场或生产／临床可用。
+正式工作台无独立检索开关，回退需保留原有权限裁剪与业务记录。未执行真实 WeCom／Provider／OAuth／外发／部署／full／certify／Gate。Node24.18.0 的 strict、各实际一次构建／制品和分段测试见执行记录；原 PG／浏览器已精确释放，此后只进行静态归档和文档。浏览器证据使用正式 bundle、原 PG 与 loopback HTTP；网络延迟／失败为明确受控输入，不证明真实现场或生产／临床可用。
 
 源码入口：[HTTP](../../../app/server/src/workbench-search-http.mts)、[查询与当前核验](../../../app/server/src/workbench-search.mts)、[纯闭合解析](../../../shared/workbench-search-contracts.mts)、[端口](../../../app/server/src/workbench-search-port.mts)、[装配](../../../app/server/src/p2-016-runtime.mts)。本票验证：[原 HTTP first](../../../tests/wbint-t41-search-http-first.integration.test.mts)、[合同](../../../tests/t41-search-contract.test.mts)、[获权分页](../../../tests/t41-search-pagination-authority.integration.test.mts)、[当前读取](../../../tests/t41-search-current-read.integration.test.mts)、[长读](../../../tests/t41-search-long-read.integration.test.mts)、[末次范围](../../../tests/t41-search-final-scope.integration.test.mts)、[T15组合](../../../tests/t41-search-review-start.integration.test.mts)、[全部字段／来源／PG](../../../tests/t41-search-acceptance.integration.test.mts)、[正式 UI](../../../tests/t41-search-production.browser.test.mts)、[pending hint](../../../tests/t41-search-pending-hint.browser.test.mts)、[两页／Unicode／T38](../../../tests/t41-search-refresh-and-long-pages.browser.test.mts)。
 

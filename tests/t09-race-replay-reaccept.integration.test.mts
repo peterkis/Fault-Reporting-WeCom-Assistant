@@ -43,3 +43,30 @@ test('two actual simultaneous requests with the identical return UUID preserve o
   const after=await get(admin,path),events=rows((await get(admin,path+'/events?limit=200')).items);assert.equal(after.version,version(current.version)+1);assert.equal(after.assignee_id,null);assert.deepEqual(events.slice(0,-1),history);assert.equal(events.filter(row=>row.event_type==='ticket.returned_to_dispatch').length,1);assert.deepEqual(await get(admin,path+'/deliveries'),deliveries);
  },{ticketReturnToDispatchEnabled:true});
 });
+
+test('one version admits exactly one of return-to-dispatch and staff completion',()=>withT09Fixture(async f=>{
+ const {admin,handler,path,current}=await started(f),v=version(current.version);
+ const stop=body(v),completeId=randomUUID();
+ const result=await Promise.all([
+  admin.post(path+'/return-to-dispatch',stop),
+  handler.post(path+'/complete',{client_command_id:completeId,expected_version:v,reason_code:'STAFF_COMPLETED',
+   handling_cycle_id:object(current.handling_cycle).id,internal_process:'内部检查',external_summary:'合成测试完成',external_summary_confirmed:true}),
+ ]);
+ const returned=result[0].status===200;
+ // If the return acquired the ticket first, the former handler has lost
+ // completion authority. The final permission check rolls back that receipt.
+ // If completion won, the administrator retains authority but has a stale version.
+ assert.deepEqual(result.map(r=>r.status),returned?[200,403]:[409,200],JSON.stringify(result));
+ const denied=returned?result[1]:result[0];
+ assert.equal(object(denied.value.error).code,returned?'P2_016_FORBIDDEN':'P2_016_VERSION_CONFLICT');
+ const receipts=(await f.pool.query<{client_command_id:string;state:string}>(`SELECT client_command_id::text,state
+   FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=ANY($1::uuid[])`,[[stop.client_command_id,completeId]])).rows;
+ assert.deepEqual(receipts.filter(row=>row.state==='COMMITTED').map(row=>row.client_command_id),[returned?stop.client_command_id:completeId]);
+ if(returned)assert.ok(!receipts.some(row=>row.client_command_id===completeId));
+ const after=await get(admin,path);
+ assert.equal(version(after.version),v+1);
+ assert.equal(after.status,result[0]?.status===200?'QUEUED':'COMPLETED');
+ assert.equal(after.resolver_team_id,current.resolver_team_id);
+ assert.equal(object(after.handling_cycle).id,object(current.handling_cycle).id);
+ assert.equal(Boolean(object(after.handling_cycle).staff_completion_event_id),result[1]?.status===200);
+},{ticketReturnToDispatchEnabled:true,completion:true,formal:true}));

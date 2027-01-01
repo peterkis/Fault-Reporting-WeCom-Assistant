@@ -1,3 +1,4 @@
+import {formalSchema} from './platform/formal-database.mjs';
 import {createHmac,timingSafeEqual} from 'node:crypto';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {createYxxMemberAuthorizer,YxxBotMemberScope} from './p2-g2-yixiaoxiu-authorizer.mjs';
@@ -18,6 +19,8 @@ function fail(code:string,status=409):never{throw new BotReporterFeedbackError('
 interface BotFeedbackReadInput{sessionToken:unknown;publicRef:unknown}
 interface BotFeedbackOptions{pool:PostgresPool;authorizer:ReturnType<typeof createYxxMemberAuthorizer>;scopeSecret:string;enabled?:boolean;draftRecoveryEnabled?:boolean;featureFlags?:Partial<YxxMemberFlags>}
 export async function botFeedbackSchemaReady(tx:PostgresTransaction){
+  if(formalSchema(tx))return true;
+
   try{return (await tx.query("SELECT 1 FROM platform.schema_migration WHERE migration_id='050_bot_reporter_feedback'")).rowCount===1;}catch{return false;}
 }
 // The trusted member authorizer supplies current approved App/Bot and mapped user.

@@ -59,9 +59,21 @@ test('HeroUI search selectors keep multiple filters and a chosen or typed source
    await browser.waitFor("document.querySelectorAll('.ticket-card').length>0&&Boolean(document.querySelector('.workbench-search'))");
    await browser.evaluate("(()=>{globalThis.__heroSearchWrites=[];const original=fetch;globalThis.fetch=(path,options)=>{if(options?.method==='POST')globalThis.__heroSearchWrites.push(String(path));return original(path,options);};})()");
    await clickWorkbenchControl(browser,'.workbench-search .workbench-disclosure-trigger');
-   await clickWorkbenchControl(browser,'.workbench-select:has(select[name=sources]) [data-slot=select-trigger]');
-   await clickWorkbenchControl(browser,'[role=option][data-key=WECOM_DIRECT]');
-   await clickWorkbenchControl(browser,'[role=option][data-key=WECOM_GROUP]');
+   // Scrolling a lower row into a still-expanding grid can move the column selector under the pointer.
+   const sourceTrigger='.workbench-search .workbench-select:has(select[name=sources]) [data-slot=select-trigger]';
+   await browser.waitFor(`(()=>{
+    const trigger=document.querySelector(${JSON.stringify(sourceTrigger)}),panel=trigger?.closest('[data-slot=disclosure-content]');
+    return panel?.dataset.expanded==='true'&&trigger.checkVisibility()&&
+      !panel.getAnimations().some(animation=>animation.pending||animation.playState==='running');
+   })()`);
+   await clickWorkbenchControl(browser,sourceTrigger);
+   const sourceList=`(()=>{const trigger=document.querySelector(${JSON.stringify(sourceTrigger)});
+    return trigger?.getAttribute('aria-expanded')==='true'?document.getElementById(trigger.getAttribute('aria-controls')):null;})()`;
+   await browser.waitFor(`(${sourceList})?.getAttribute('role')==='listbox'`);
+   const sourceOptions=await browser.evaluate(`'#'+CSS.escape((${sourceList}).id)`);
+   assert.equal(typeof sourceOptions,'string');
+   await clickWorkbenchControl(browser,sourceOptions+' [role=option][data-key=WECOM_DIRECT]');
+   await clickWorkbenchControl(browser,sourceOptions+' [role=option][data-key=WECOM_GROUP]');
    await browser.command('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape'});await browser.command('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape'});
    assert.deepEqual(await browser.evaluate("[...document.querySelector('.workbench-select select[name=sources]').selectedOptions].map(item=>item.value).sort()"),['WECOM_DIRECT','WECOM_GROUP']);
    await chooseWorkbenchSelect(browser,'.workbench-select:has(select[name=column])','pending');

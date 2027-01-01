@@ -1,3 +1,4 @@
+import {reserveTeamMaintenance} from './team-maintenance.mjs';
 import {createHash} from 'node:crypto';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {WorkbenchSessionPredicate} from './p2-016-workbench-wecom-auth.mjs';
@@ -52,11 +53,7 @@ async function roster(tx:PostgresTransaction,scope:string){
   for(const row of people){
     const id=row.employee.toLowerCase(),previous=entries.get(id);
     if(previous){previous.departments=[...new Set([...previous.departments,...row.departments])];continue;}
-    const identity=[scope,row.provider,row.employee,row.name];
-    const pinned=digest([...identity,row.open]);
-    // Pre-existing grants pinned the provider, employee and name only.
-    const legacy=digest(identity);
-    const key=byKey.has(legacy)?legacy:pinned;
+    const key=digest([scope,row.provider,row.employee,row.name,row.open]);
     const namespace=byKey.get(key);
     const matches=accounts.get(id)??[];
     const principal=matches[0]??null;
@@ -109,6 +106,7 @@ export function createStaffAccess(pool:PostgresPool,scope:string,verify:Applicat
       if(view.revision!==cmd.revision)conflict();
       const team=action==='create'?'TEAM_'+uuid.replaceAll('-','').toUpperCase():action==='revoke'?'':codeP2016(cmd.team);
       if((action==='create'||action==='revoke')&&cmd.team!=='')failP2016();
+      await reserveTeamMaintenance(tx,team||null);
       if(team&&action!=='create'&&!(await tx.query('SELECT 1 FROM pilot_ticket.resolver_team WHERE team_id=$1 AND is_active FOR SHARE',[team])).rowCount)conflict();
       if(action==='create'||action==='rename'){
         if(employees.length||!name.trim()||name!==name.trim()||name.length>64||/[\p{Cc}\p{Cf}]/u.test(name))failP2016();
@@ -221,6 +219,7 @@ export function createStaffAccess(pool:PostgresPool,scope:string,verify:Applicat
       const row=entries.get(selected.employee.toLowerCase());
       if(!row||row.ambiguous||row.key!==selected.key||row.open!==selected.open||[...entries.values()].some(e=>e.open===openId&&e.key!==row.key)||!row.pending||row.pending!==selected.pending||
         row.principal&&(!row.principal.active||canWork(row.principal)||row.principal.teams.length))return null;
+      await reserveTeamMaintenance(tx,row.pending);
       if(!(await tx.query('SELECT 1 FROM pilot_ticket.resolver_team WHERE team_id=$1 AND is_active FOR SHARE',[row.pending])).rowCount)return null;
       const employee=row.principal?.employee??row.employee;
       const p=row.principal

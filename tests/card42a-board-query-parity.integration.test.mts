@@ -189,7 +189,18 @@ test('Card 42A parity: board list/item, multi-page cursors, follow, reminders, s
     const handlerAuth = createAuth(handlerId);
     const outsiderAuth = createAuth(f.outsider.id);
 
-    // Exercise the assembled human-role decorators through their normal entry points at two page sizes.
+    const formal=createPerfBoardReads(spy.pool,catalog,'human-v1');
+    const formalReads:number[]=[];
+    for(const limit of ['1','50']){
+      spy.queries.length=0;
+      const page=await formal.web01.list({authContext:adminAuth,column:'active',range:'recent',cursor:null,limit});
+      assert.ok(page.items.length>0&&page.items.every(row=>'attention' in row&&row.attention&&Object.hasOwn(row,'supplement_follow_up')));
+      formalReads.push(perfReadCount(spy.queries));
+      assert.equal(spy.queries.filter(sql=>sql.includes('summary.pending AS has_pending_supplements')).length,1);
+      assert.equal(spy.queries.filter(sql=>sql.includes("f.oid=to_regclass('pilot_ticket.workbench_item_follow')")).length,1);
+    }
+    console.log('HUMAN_V1_TEAM_BOARD_READS',JSON.stringify(formalReads));
+    // Preserve the pre-Follow Card 42A workload and its original budgets.
     const human=createPerfBoardReads(spy.pool,catalog);
     for(const limit of ['1','50']){
       spy.queries.length=0;

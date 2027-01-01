@@ -205,7 +205,7 @@ async function run(options:Config):Promise<void>{
       const candidate=runtimeModule.createP2016Runtime({pool,publicOrigin,reporterOrigin:publicOrigin,principalIds:[principal.id],identityHmacKey:'h5-performance-synthetic-identity-key',flags:{TICKET_LIFECYCLE_WORKBENCH_ENABLED:true,REPORTER_TIMELINE_ENABLED:true,WECOM_TEMPLATE_CARD_ENABLED:false},externalSendEnabled:false,
         reporterHmacSecret:secret,reporterPolicy:'MEMBER_REQUIRED',reporterMemberEntry:entry,identityMapping:mapping,applicationMemberVerifier,...(options.mode==='current'?{h5EntryMemberVerifier:applicationMemberVerifier.h5EntryRead}:{}),
         yxxSelfService:{featureFlags:memberFlags,reporterFeedbackEnabled:true},ticketSelfHandlingEnabled:true,ticketStaffCompletionEnabled:true,ticketReopenRoundsEnabled:true,
-        yxxH5:{enabled:true,privateRoot,key,accessTokenProvider:token,fetchImpl:providerFetch,workbenchProgressEnabled:true,...{performanceEnabled:options.mode==='current'}},
+        yxxH5:{enabled:true,privateRoot,key,accessTokenProvider:token,fetchImpl:providerFetch},
         wecomWebOAuth:{enabled:true,corpId:entry.corpId,agentId:entry.agentId,resolveCode:async code=>({userid:'h5-perf-PERF_'+(/^PERF_([0-9]+)(?:_[a-f0-9-]+)?$/u.exec(code)?.[1]??'0')})}});
       assert.ok('server' in candidate);runtime=candidate;observeRequests(runtime,traces,readFault,ledger);return runtime.server;
     },startApp:async server=>{await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));const address=server.address();assert.ok(address&&typeof address!=='string');base='http://127.0.0.1:'+address.port;return base;},stopApp:async()=>{await runtime?.stop();}});
@@ -388,17 +388,18 @@ async function seedQaMedia({owner,orchestrator,pool,privateRoot,key,secret,root}
   const samples=16000*30,voice=Buffer.alloc(44+samples*2);voice.write('RIFF',0);voice.writeUInt32LE(36+samples*2,4);voice.write('WAVEfmt ',8);voice.writeUInt32LE(16,16);voice.writeUInt16LE(1,20);voice.writeUInt16LE(1,22);voice.writeUInt32LE(16000,24);voice.writeUInt32LE(32000,28);voice.writeUInt16LE(2,32);voice.writeUInt16LE(16,34);voice.write('data',36);voice.writeUInt32LE(samples*2,40);
   for(let index=0;index<samples;index++)voice.writeInt16LE(Math.round(Math.sin(index*2*Math.PI*440/16000)*2000),44+index*2);
   const clip=path.join(privateRoot,'synthetic-qa-source.mp4');assert.equal(existsSync(clip),false);
-  execFileSync(ffmpegPath,['-hide_banner','-loglevel','error','-nostdin','-f','lavfi','-i','testsrc2=size=480x360:rate=24:duration=20','-vf','noise=alls=20:allf=t+u','-an','-c:v','libx264','-crf','32','-preset','ultrafast','-threads','1','-filter_threads','1','-pix_fmt','yuv420p','-movflags','+faststart','-n',clip],{windowsHide:true,stdio:'ignore',timeout:25000});
+  execFileSync(ffmpegPath,['-hide_banner','-loglevel','error','-nostdin','-f','lavfi','-i','testsrc2=size=480x360:rate=24:duration=15','-vf','noise=alls=20:allf=t+u','-an','-c:v','libx264','-crf','32','-preset','ultrafast','-threads','1','-filter_threads','1','-pix_fmt','yuv420p','-movflags','+faststart','-n',clip],{windowsHide:true,stdio:'ignore',timeout:25000});
   const video=await readFile(clip);await rm(clip);
   const upload=async(kind:'IMAGE'|'VOICE'|'VIDEO',bytes:Buffer,mime:string,duration:number|null)=>{
     const reserve=await owner.send('/api/yixiaoxiu/media/uploads',{method:'POST',body:{schema_version:1,client_command_id:randomUUID(),kind,mime_type:mime,byte_size:bytes.length,duration_ms:duration}});assert.equal(reserve.status,201);
     const ref=text(reserve.body.media_ref),uploaded=await owner.send('/api/yixiaoxiu/media/uploads/'+ref+'/content',{method:'PUT',body:bytes,contentType:mime,commandId:randomUUID()});assert.equal(uploaded.status,200);return ref;
   };
-  const images:string[]=[];for(let index=0;index<6;index++)images.push(await upload('IMAGE',png,'image/png',null));
-  const voiceRef=await upload('VOICE',voice,'audio/wav',30000),videoRef=await upload('VIDEO',video,'video/mp4',20000),refs=[...images,voiceRef,videoRef];
-  const accepted=await owner.send('/api/yixiaoxiu/requests',{method:'POST',body:{schema_version:2,client_command_id:randomUUID(),intent:'FAULT',description:'合成私有材料浏览器校验',location:{text:'合成科室',unknown:false},media_refs:refs}});assert.equal(accepted.status,202);const requestRef=text(record(accepted.body.receipt).request_ref);await orchestrator.processOne({requestRef});
   const module=await import(pathToFileURL(path.join(root,'app/server/src/yxx-h5-runtime.mjs')).href) as typeof import('../app/server/src/yxx-h5-runtime.mjs');
-  const worker=module.createYxxH5Runtime({pool,scopeSecret:secret,role:'WORKER',options:{enabled:true,performanceEnabled:true,privateRoot,key,ffmpegPath,ffprobePath}});
+  const worker=module.createYxxH5Runtime({pool,scopeSecret:secret,role:'WORKER',options:{enabled:true,privateRoot,key,ffmpegPath,ffprobePath}});
+  await worker.runOnce(); // Start the actual in-memory handoff before the first video PUT.
+  const images:string[]=[];for(let index=0;index<6;index++)images.push(await upload('IMAGE',png,'image/png',null));
+  const voiceRef=await upload('VOICE',voice,'audio/wav',30000),videoRef=await upload('VIDEO',video,'video/mp4',15000),refs=[...images,voiceRef,videoRef];
+  const accepted=await owner.send('/api/yixiaoxiu/requests',{method:'POST',body:{schema_version:2,client_command_id:randomUUID(),intent:'FAULT',description:'合成私有材料浏览器校验',location:{text:'合成科室',unknown:false},media_refs:refs}});assert.equal(accepted.status,202);const requestRef=text(record(accepted.body.receipt).request_ref);await orchestrator.processOne({requestRef});
   let voiceBytes=0,videoBytes=0;
   try{
     for(let turn=0;turn<10;turn++)await worker.runOnce();

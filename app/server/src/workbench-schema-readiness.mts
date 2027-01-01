@@ -1,3 +1,4 @@
+import {formalSchema,currentFormalStructure} from './platform/formal-database.mjs';
 import type {PostgresTransaction} from './platform/postgres-pool.mjs';
 import {isTransientStorageFailure} from './platform/transient-storage-failure.mjs';
 import {fkIndexesSchemaReady} from '../scripts/fk-indexes-migrate.mjs';
@@ -11,6 +12,11 @@ async function releaseSchemaReady(check:()=>Promise<boolean>):Promise<boolean>{
 }
 
 export async function workbenchReleaseSchemaChecks(pool:Pick<PostgresTransaction,'query'>){
+ if(formalSchema(pool)){
+  const verified=await currentFormalStructure(pool);
+  return {formal_database_schema:verified,fk_indexes_schema:verified,retention_time_contract_schema:verified,
+    realtime_stream_tail_schema:verified,workbench_read_indexes_schema:verified};
+ }
  return {
   fk_indexes_schema:await releaseSchemaReady(()=>fkIndexesSchemaReady(pool)),
   retention_time_contract_schema:await releaseSchemaReady(()=>retentionTimeContractSchemaReady(pool)),

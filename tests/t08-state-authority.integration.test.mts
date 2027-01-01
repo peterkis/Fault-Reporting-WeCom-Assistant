@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import type {PostgresPoolClient} from '../app/server/src/platform/postgres-pool.mjs';
-import {withT08Fixture,rows} from './helpers/t08-fixture.mjs';
+import {withT08Fixture,rows,object} from './helpers/t08-fixture.mjs';
 const release=(version:number)=>({client_command_id:randomUUID(),expected_version:version,reason_code:'WORKBENCH_UNASSIGN',reason:'当前尚未开始，交回调度安排。',communication_choice:'RETAIN_CURRENT',communication_target_principal_id:null,sessions:[]});
 
 test('public unassign rejects unowned, started, waiting, resumed and terminal Tickets without replacing stop-and-return',async()=>{
@@ -51,3 +51,26 @@ test('public withdrawal holds actual current ADMIN authority through its PG writ
   }finally{await gate.query('SELECT pg_advisory_unlock(9050861)');gate.release();await Promise.allSettled([...(pending?[pending]:[]),...(revoke?[revoke]:[])]);if(revoker){await revoker.query('ROLLBACK');revoker.release();}if(installed)await fixture.pool.query('DROP TRIGGER t08_authority_barrier ON pilot_ticket.ticket');await fixture.pool.query('DROP FUNCTION IF EXISTS platform.t08_authority_barrier()');}
  });
 });
+
+test('one version admits exactly one of withdrawal and starting the current assignment',()=>withT08Fixture(async f=>{
+ const admin=await f.http(0),handler=await f.http(2),path='/api/tickets/'+await f.createTicket();
+ const accepted=await handler.post(path+'/accept',{client_command_id:randomUUID(),expected_version:1,reason_code:'RACE_ACCEPT'});
+ assert.equal(accepted.status,200);
+ const before=(await admin.get(path)).value;
+ const withdraw=release(Number(before.version));
+ const start={client_command_id:randomUUID(),expected_version:before.version,reason_code:'RACE_START'};
+ const [released,started]=await Promise.all([admin.post(path+'/unassign',withdraw),handler.post(path+'/start',start)]);
+ // Withdrawal removes the handler's authority. Starting first only invalidates the dispatcher's version.
+ const withdrawn=released.status===200;
+ assert.deepEqual([released.status,started.status],withdrawn?[200,403]:[409,200]);
+ const loser=withdrawn?started:released;
+ assert.equal(object(loser.value.error).code,withdrawn?'P2_016_FORBIDDEN':'P2_016_VERSION_CONFLICT');
+ const receipts=await f.pool.query<{client_command_id:string}>(`SELECT client_command_id::text FROM pilot_ticket.ticket_command_receipt
+  WHERE state='COMMITTED' AND client_command_id=ANY($1::uuid[])`,[[withdraw.client_command_id,start.client_command_id]]);
+ assert.deepEqual(receipts.rows,[{client_command_id:withdrawn?withdraw.client_command_id:start.client_command_id}]);
+ const after=(await admin.get(path)).value;
+ assert.equal(after.version,Number(before.version)+1);
+ assert.equal(after.status,withdrawn?'QUEUED':'IN_PROGRESS');
+ assert.equal(after.assignee_id,withdrawn?null:before.assignee_id);
+ assert.equal(after.resolver_team_id,before.resolver_team_id);
+}));

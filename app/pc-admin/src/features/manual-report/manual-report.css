@@ -100,12 +100,6 @@ html:has(.manual-report-page) {scrollbar-gutter:stable;}
 .manual-report-page [data-manual-report-draft-status]:not(.sr-only) {width:auto;height:auto;max-width:100%;gap:var(--space-1);font-size:var(--fs-xs);line-height:var(--lh-xs);overflow-wrap:anywhere;}
 .manual-report-page #manual-description-hint {display:flex;flex-wrap:wrap;gap:var(--space-1) var(--space-3);color:var(--text-secondary);font-size:var(--fs-xs);font-weight:var(--fw-regular);line-height:var(--lh-xs);}
 #manual-description-hint>span {margin-inline-start:auto;font-variant-numeric:var(--font-numeric-variant);white-space:nowrap;}
-.manual-report-page #reporter-candidates {margin:0;padding:var(--space-1);border:1px solid var(--border-default);border-radius:var(--radius-md);}
-.manual-report-page #reporter-candidates [role=option] {width:100%;justify-content:flex-start;white-space:normal;text-align:left;overflow-wrap:anywhere;min-width:0;max-width:100%;height:auto;min-height:var(--control-h-md);border:0;padding:var(--space-1-5) var(--space-3);font-size:var(--fs-sm);}
-.manual-report-page #reporter-candidates [data-active=true] {background:var(--brand-subtle);color:var(--tone-brand-fg);}
-@media (forced-colors:active){
-  .manual-report-page #reporter-candidates [data-active=true] {outline:2px solid Highlight;outline-offset:-2px;}
-}
 @container manual-report (min-width:520px){
   .manual-report-place {grid-template-columns:repeat(2,minmax(0,1fr));}
   .manual-report-page .ds-form fieldset .manual-report-fields {grid-template-columns: minmax(128px,.75fr) repeat(2,minmax(0,1fr));}

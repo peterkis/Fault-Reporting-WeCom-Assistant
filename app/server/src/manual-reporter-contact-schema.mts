@@ -1,3 +1,4 @@
+import {formalSchema} from './platform/formal-database.mjs';
 import type {PostgresTransaction} from './platform/postgres-pool.mjs';
 import {readCatalogRow} from './platform/postgres-catalog.mjs';
 import {reporterProfileVersion} from './ticket-reporter-sex.mjs';
@@ -42,6 +43,8 @@ export async function manualContactSignature(tx:PostgresTransaction,verification
 }
 
 export async function requireManualContact(tx:PostgresTransaction){
+  if(formalSchema(tx))return;
+
   const digest=await manualContactSignature(tx,await manualContactBaseline(tx));
   const receipt=await tx.query(`SELECT 1 FROM workbench_reporter.contact_migration
     WHERE migration_id=$1 AND checksum_sha256=$2 AND catalog_sha256=$3

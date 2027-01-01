@@ -176,7 +176,7 @@ test('H5 greeting periods translate with a member name in Simplified Chinese and
  }
 });
 
-test('H5 official compiled catalogs preserve all 512 bilingual messages and their interpolation',async t=>{
+test('H5 official compiled catalogs preserve all 532 bilingual messages and their interpolation',async t=>{
  const loader=createH5PureModuleLoader(),{compileH5Catalog}=await import(await loader.moduleUrl('../compile-i18n.ts')),{default:i18n}=await import(await loader.moduleUrl('i18n.ts')),language=i18n.language;
  const sources={translation:'i18n.ts',auth:'components/auth-messages.ts',command:'components/command-messages.ts',help:'components/help-messages.ts',voice:'components/voice-messages.ts'};let count=0;
  for(const[namespace,path]of Object.entries(sources)){
@@ -188,7 +188,9 @@ test('H5 official compiled catalogs preserve all 512 bilingual messages and thei
  }
  assert.equal(i18n.t('voice:supplementFileChanged',{lng:'zh-CN'}),'工单已更新，请重新上传已选附件。');
  assert.equal(i18n.t('voice:supplementFileChanged',{lng:'en'}),'Ticket updated. Upload the selected files again.');
- assert.equal(count,512);assert.equal(i18n.language,language,'Explicit translation reads must not activate another page language');t.diagnostic('OFFICIAL_LINGUI_COMPILED_MESSAGE_CONTROLS: 256 keys in two languages, full literal text and interpolation; no browser/runtime compiler is invoked.');
+ assert.match(i18n.t('voice:videoTooLong',{lng:'zh-CN'}),/15 秒/u);
+ assert.match(i18n.t('voice:videoTooBig',{lng:'en'}),/100 MB/u);
+ assert.equal(count,532);assert.equal(i18n.language,language,'Explicit translation reads must not activate another page language');t.diagnostic('OFFICIAL_LINGUI_COMPILED_MESSAGE_CONTROLS: 266 keys in two languages, full literal text and interpolation; no browser/runtime compiler is invoked.');
 });
 
 test('H5 catalog compiler fails closed on executable sources duplicate keys and malformed interpolation',async()=>{
@@ -457,7 +459,8 @@ test('H5 invalidates protected state for 401/403 and preserves recoverability fo
 });
 
 test('H5 decodes actual command receipts and never fabricates media success from an empty response',async()=>{
- const {decoders,InvalidResponse}=await import(await moduleUrl('api/decode.ts'));
+ const {actionDecoders:decoders}=await import(await moduleUrl('api/action-decode.ts'));
+ const {InvalidResponse}=await import(await moduleUrl('api/guards.ts'));
  const client=await import(await moduleUrl('api/client.ts')),originalFetch=globalThis.fetch;
  const id='11111111-1111-4111-8111-111111111111';
  const receipt={client_command_id:id,status:'ACCEPTED',request_ref:'r'.repeat(32),intake_no:'SYNTHETIC-1',accepted_revision:'1',accepted_at:'2026-10-20 12:00:00',accepted_epoch_ms:'1792468800000'};
@@ -515,18 +518,20 @@ test('H5 lazy action transport accepts only the original UUID receipt and preser
  body={...actionProbeReceipt,client_command_id:'22222222-2222-4222-8222-222222222222'};await assert.rejects(client.api.submit(actionProbeInput,'synthetic-csrf'),{status:502,code:'INVALID_RECEIPT'});assert.equal(calls.length,2);
 });
 
-test('H5 304 reuses only the current member generation and the same request body',async()=>{
- const client=await import(await moduleUrl('api/client.ts')),originalFetch=globalThis.fetch,ref='r'.repeat(32),headers:Headers[]=[];
+test('H5 detail has one aggregate shape, missing cursors and omitted thumbnail fields fail closed',async()=>{
+ const {readDecoders}=await import(await moduleUrl('api/read-decode.ts'));
+ const ref='r'.repeat(32);
  const body={request_ref:ref,intake_no:'SYNTHETIC',source_kind:'WEB_REQUEST',input_revision:'1',processed_revision:'1',display_status:'TICKET_CREATED',needs_action:null,safe_description:'Synthetic',supplements:[],safe_location:null,created_at:'2026-10-20 12:00:00',created_epoch_ms:'1792468800000',updated_at:'2026-10-20 12:00:00',updated_epoch_ms:'1792468800000',ticket:{ticket_no:'SYNTHETIC-1',status:'IN_PROGRESS'},safe_clarification:null,can_supplement:true,h5:{ticket_version:1,media:[],handler:null,public_progress:null,urge:{active:false,count:0,last_urged_at:null,last_urged_epoch_ms:null,next_allowed_at:null,next_allowed_epoch_ms:null,can_urge:true},evaluation:{can_evaluate:false,completed_round_ref:null,completed_round_no:null,ticket_version:1,rating:null,comment:null,evaluated_at:null,evaluated_epoch_ms:null},intent:'FAULT'}};
- let status=200;
- Object.defineProperty(globalThis,'fetch',{configurable:true,value:async(_url:string,options:RequestInit)=>{headers.push(new Headers(options.headers));return status===304?new Response(null,{status:304}):Response.json(body,{headers:{etag:'"synthetic-v1"'}});}});
- try{
-  const current=await client.api.detail(ref);status=304;
-  assert.equal(await client.api.detail(ref,undefined,current),current);assert.equal(headers.at(-1)?.get('if-none-match'),'"synthetic-v1"');
-  client.advanceAuthGeneration();
-  await assert.rejects(()=>client.api.detail(ref,undefined,current),{code:'INVALID_NOT_MODIFIED'});assert.equal(headers.at(-1)?.get('if-none-match'),null);
-  await assert.rejects(()=>client.api.detail(ref),{code:'INVALID_NOT_MODIFIED'});
- }finally{globalThis.fetch=originalFetch;}
+ const voice={media_ref:ref,kind:'VOICE',mime_type:'audio/mpeg',byte_size:200,duration_ms:1000,url:'/media',playback_status:'READY',playback_mime_type:'audio/mpeg'};
+ const detail={...body,supplements_cursor:null,h5:{...body.h5,media:[{...voice,thumbnail:null}]}};
+ assert.equal(readDecoders.detail(detail),detail);
+ const timed=(kind:string,duration_ms:number)=>({...detail,h5:{...detail.h5,media:[{...voice,kind,duration_ms,thumbnail:null,mime_type:kind==='VIDEO'?'video/mp4':voice.mime_type}]}});
+ for(const [kind,limit] of [['VOICE',60_000],['VIDEO',15_000]] as const){
+  assert.doesNotThrow(()=>readDecoders.detail(timed(kind,limit)));
+  assert.throws(()=>readDecoders.detail(timed(kind,limit+1)));
+ }
+ assert.throws(()=>readDecoders.detail({...detail,supplements_cursor:undefined}));
+ assert.throws(()=>readDecoders.detail({...detail,h5:{...detail.h5,media:[voice]}}));
 });
 
 test('H5 manual chunk recovery rechecks newly created drafts and UNKNOWN fences at the click',async()=>{
@@ -619,7 +624,7 @@ async function nativeVoiceFixture(t:TestContext,corporateAvailable:boolean,clien
  const installed=await readFile(resolve(sourceRoot,'node_modules/@wecom/jssdk/dist/wecom.prod.js'),'utf8'),sdkURL='data:text/javascript;base64,'+Buffer.from(installed+'\n// native voice fixture '+String(corporateAvailable)+' '+clientVersion+' '+String(++nativeVoiceFixtureId)).toString('base64');
  const client="export const authLost=new EventTarget();export const stats={kinds:[],reserves:0,imports:0,binaries:0};export const api={reserve:async()=>{stats.reserves+=1;return{media_ref:'11111111-1111-4111-8111-111111111111'};},upload:async()=>{stats.binaries+=1;},importWecom:async()=>{stats.imports+=1;},cancelUpload:async()=>{},signature:async(url,kind)=>{stats.kinds.push(kind);if(kind==='CORP'&&!"+String(corporateAvailable)+")throw new Error('SYNTHETIC_CORPORATE_SIGNING_UNAVAILABLE');return{timestamp:1,nonceStr:'synthetic',signature:'synthetic'};}};";
  const loader=createH5PureModuleLoader({overrides:{'lib/wecom.ts':'export * from '+JSON.stringify(sdkURL)+';','api/client.ts':client}}),module:{createMediaController:(get:()=>H5EntryBootstrap,transcript:(value:string)=>void,message:(key:string)=>string)=>NativeVoiceController}=await import(await loader.moduleUrl('hooks/useMedia.ts'));
- const bootstrap:H5EntryBootstrap={authenticated:true,identity_mode:'MEMBER_SELF_SERVICE',read_only:false,can_submit:true,can_supplement:true,csrf_token:'synthetic',recovery_scope:'synthetic-member',h5:{profile:{name:null,department:null,phone:null,avatar_url:null},can_upload:true,can_urge:true,can_evaluate:true,can_view_department:false,sdk:{enabled:true,corp_id:'synthetic-corp',agent_id:'synthetic-agent'},support:{emergency_phone:'18117887318',service_phone:'61318500'},limits:{voice_count:1,voice_duration_seconds:60,voice_bytes:5*1024*1024,image_count:6,image_bytes:10*1024*1024,video_count:1,video_duration_seconds:60,video_bytes:20*1024*1024,total_bytes:40*1024*1024}}};
+ const bootstrap:H5EntryBootstrap={authenticated:true,identity_mode:'MEMBER_SELF_SERVICE',read_only:false,can_submit:true,can_supplement:true,csrf_token:'synthetic',recovery_scope:'synthetic-member',h5:{profile:{name:null,department:null,phone:null,avatar_url:null},can_upload:true,can_urge:true,can_evaluate:true,can_view_department:false,sdk:{enabled:true,corp_id:'synthetic-corp',agent_id:'synthetic-agent'},support:{emergency_phone:'18117887318',service_phone:'61318500'},limits:{voice_count:1,voice_duration_seconds:60,voice_bytes:5*1024*1024,image_count:6,image_bytes:10*1024*1024,video_count:1,video_duration_seconds:15,video_bytes:20*1024*1024,total_bytes:40*1024*1024}}};
  const controller=module.createMediaController(()=>bootstrap,()=>{},key=>key),sdk:{startRecord:()=>Promise<unknown>;stopRecord:()=>Promise<unknown>;ensureAgentConfigReady:()=>Promise<unknown>}=await import(sdkURL),transport:{authLost:EventTarget;stats:{kinds:string[];reserves:number;imports:number}}=await import(await loader.moduleUrl('api/client.ts'));controller.mount();
  const otherControllers:NativeVoiceController[]=[];
  t.after(()=>{controller.dispose();for(const next of otherControllers)next.dispose();for(const[key,descriptor]of descriptors){if(descriptor)Object.defineProperty(globalThis,key,descriptor);else Reflect.deleteProperty(globalThis,key);}});

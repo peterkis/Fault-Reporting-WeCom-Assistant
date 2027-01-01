@@ -171,3 +171,18 @@ html body .user-account-menu [role=menu][tabindex]:focus-visible:not([aria-disab
 .connection-status[data-realtime-status=live]::before {background:var(--tone-success-dot);}
 .connection-status:is([data-realtime-status=reconnecting],[data-realtime-status=polling],[data-realtime-status=offline])::before {background:var(--tone-attention-dot);}
 @media(max-width:900px) {.topbar .topbar-desktop-settings {display:none;}}
+
+/* The sidebar is already hidden. Keep the breadcrumb and actions inside the fixed web header. */
+@media (max-width:640px) {
+  .app .topbar:not(.desktop-header) {padding-right:var(--space-2);}
+  .app .topbar:not(.desktop-header) > .icon-button,
+  .topbar:not(.desktop-header) .efficiency-entry-kbd {display:none;}
+  .topbar:not(.desktop-header) > span {white-space:nowrap;}
+  .topbar:not(.desktop-header) .slash {margin-inline:var(--space-1);}
+  .topbar:not(.desktop-header) .topbar-actions {min-width:0;gap:var(--space-1);}
+  .topbar:not(.desktop-header) .connection-status {white-space:normal;line-height:var(--lh-xs);}
+}
+@media (max-width:374px) {
+  .topbar [data-breadcrumb-team] {display:block;line-height:var(--lh-xs);}
+  .topbar .slash {display:none;}
+}

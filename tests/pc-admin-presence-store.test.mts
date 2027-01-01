@@ -25,7 +25,7 @@ function hold<T>(){
   return {promise,release};
 }
 
-async function setup(t:TestContext,leaseMs=15_000){
+async function setup(t:TestContext,leaseMs=15_000,column?:string){
   t.mock.timers.enable({apis:['Date','setTimeout','setInterval'],now:100_000});
   const peer:WorkbenchActivityPerson={display_name:'Peer',mode:'VIEWING',field:null,expires_epoch_ms:String(Date.now()+leaseMs)};
   const populated:WorkbenchActivityBatchView={schema_version:1,items:[{...target,people:[peer]}]};
@@ -44,7 +44,7 @@ async function setup(t:TestContext,leaseMs=15_000){
     ['./client',{readActivityBatch:batch}],
   ]);
   const store:Partial<{
-    usePresence:(target:WorkbenchActivityTarget,active:boolean)=>People;
+    usePresence:(target:WorkbenchActivityTarget,active:boolean,column?:string)=>People;
     presenceTransport:(principal:typeof owner,live:boolean)=>void;
     presenceHint:()=>void;
     presenceDiagnostics:{size:()=>number;rendered:()=>number;expiryRunning:()=>boolean};
@@ -60,9 +60,9 @@ async function setup(t:TestContext,leaseMs=15_000){
   const {usePresence,presenceTransport,presenceHint,presenceDiagnostics,PRESENCE_RENDER_DELAY_MS:renderDelay,
     PRESENCE_MIN_READ_GAP_MS:readGap,PRESENCE_EXPIRY_CHECK_MS:expiryCheck}=store;
   assert.ok(usePresence&&presenceTransport&&presenceHint&&presenceDiagnostics&&renderDelay&&readGap&&expiryCheck);
-  const mount=(item=target)=>{
+  const mount=(item=target,position=column)=>{
     hooks={};
-    const snapshot=usePresence(item,true);
+    const snapshot=usePresence(item,true,position);
     const {effect,subscribe,read}=hooks;
     assert.ok(effect&&subscribe&&read);
     return {snapshot,unmount:effect(),subscribe,read};
@@ -275,4 +275,47 @@ test('an in-flight reply and its queued read skip a key awaiting final cleanup',
   assert.deepEqual(requestedIds(store.batch.mock.calls[2]?.arguments[1]),[other.id]);
   assert.deepEqual(store.notifications,[store.first.snapshot]);
   assert.equal(store.presenceDiagnostics.rendered(),1);
+});
+
+test('#235 cross-commit handoff is read immediately, cools down and disappears on failed verification',async t=>{
+  const s=await setup(t,15000,'pending');
+  s.first.unmount();await nextTurn();
+  assert.equal(s.first.read().length,0);
+  t.mock.timers.tick(270);
+  s.batch.mock.mockImplementationOnce(async()=>{throw Error('OFFLINE');});
+  const moved=s.mount(target,'active');
+  assert.equal(moved.snapshot,s.cached);
+  t.mock.timers.tick(s.readGap-271);
+  assert.equal(s.batch.mock.callCount(),1);
+  t.mock.timers.tick(1);await nextTurn();
+  assert.equal(s.batch.mock.callCount(),2);
+  assert.equal(moved.read().length,0);
+});
+
+test('#235 a hanging earlier batch cannot block a moved card or repopulate a revoked lease',async t=>{
+  const s=await setup(t,15000,'pending');
+  const delayed=hold<WorkbenchActivityBatchView>();
+  s.batch.mock.mockImplementationOnce(()=>delayed.promise);
+  s.mount(other);t.mock.timers.tick(s.readGap);await nextTurn();
+  s.first.unmount();await nextTurn();t.mock.timers.tick(50);
+  s.batch.mock.mockImplementationOnce(async()=>emptyBatch);
+  const moved=s.mount(target,'active');
+  assert.equal(moved.snapshot,s.cached);
+  t.mock.timers.tick(s.readGap-50);await nextTurn();
+  assert.equal(s.batch.mock.callCount(),3);assert.equal(moved.read().length,0);
+  delayed.release({schema_version:1,items:[{...target,people:[...s.cached]}]});await nextTurn();
+  assert.equal(moved.read().length,0);
+});
+
+test('#235 stale peer is excluded on the first render, before effects or the five-second sweep',async t=>{
+  const s=await setup(t,650,'pending');
+  s.first.unmount();await nextTurn();t.mock.timers.tick(151);
+  assert.equal(s.mount(target,'active').snapshot.length,0);
+});
+
+test('#235 cross-commit cache cannot cross a permission change',async t=>{
+  const s=await setup(t,15000,'pending');
+  s.first.unmount();await nextTurn();
+  s.presenceTransport({...owner,authorization_revision:'2'},true);
+  assert.equal(s.mount(target,'active').snapshot.length,0);
 });

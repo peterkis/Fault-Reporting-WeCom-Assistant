@@ -15,7 +15,7 @@ export function client(base:string,origin:string){
  const request=async(path:string,body?:Record<string,unknown>,loseResponse=false):Promise<Response>=>{
   const version=body?.expected_version??body?.expected_row_version??body?.expected_ticket_version??body?.expected_input_revision;
   const result=await new Promise<Response>((resolve,reject)=>{
-   const req=httpRequest(base+path,{method:body?'POST':'GET',headers:{host:new URL(origin).host,connection:'close',cookie:[...cookies].map(([k,v])=>k+'='+v).join('; '),...(body?{origin,'content-type':'application/json','x-csrf-token':csrf,'idempotency-key':String(body.client_command_id),...(version!==undefined?{'if-match':'"'+String(version)+'"'}:{})}:{})}},res=>{
+   const req=httpRequest(base+path,{method:body?'POST':'GET',headers:{host:new URL(origin).host,...(path==='/api/yixiaoxiu/requests'&&body?.schema_version===2?{accept:'application/vnd.yixiaoxiu.v2+json'}:{}),connection:'close',cookie:[...cookies].map(([k,v])=>k+'='+v).join('; '),...(body?{origin,'content-type':'application/json','x-csrf-token':csrf,'idempotency-key':String(body.client_command_id),...(version!==undefined?{'if-match':'"'+String(version)+'"'}:{})}:{})}},res=>{
     res.on('error',reject);
     // Drop the actual HTTP transport only after the server's committed response headers.
     // The caller has no result body and must check the original UUID before another write.

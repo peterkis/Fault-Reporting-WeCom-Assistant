@@ -22,7 +22,9 @@ import {createPilotWorkbenchAuthorizationAdapter} from '../src/p2-006-workbench-
 import {createP2016TicketQuery} from '../src/p2-016-ticket-query.mjs';
 import {loadServiceCatalog,type ServiceCatalog} from '../src/p2-007-service-catalog.mjs';
 import {createPooledWeb01WorkbenchQuery} from '../src/web01-workbench-query.mjs';
-import {HUMAN_WORKBENCH_OPTIONS} from './human-workbench-role.mjs';
+import {workbenchFeatures} from '../src/workbench-profile.mjs';
+import {createWorkbenchFollowUpSchedules} from '../src/workbench-follow-up-schedules.mjs';
+import {createWorkbenchFollow} from '../src/workbench-follow.mjs';
 import {createWorkbenchSourceGroups} from '../src/workbench-source-groups.mjs';
 import {createWorkbenchSupplementFollowUp} from '../src/workbench-supplement-follow-up.mjs';
 import {createP2016ManualReviewFacade} from '../src/p2-016-manual-review-facade.mjs';
@@ -286,16 +288,22 @@ export async function measurePerfScenario<T>(name:string,warmup:number,iteration
   return {name,stats,last,statements,error,maxReads,representativeLength:representative.length};
 }
 
-export function createPerfBoardReads(pool:PostgresPool,catalog:ServiceCatalog){
-  const role = HUMAN_WORKBENCH_OPTIONS;
+// Keep the Card 42A sample set (pre-Follow) comparable to its recorded
+// read budgets. Exercise the current, richer host with the same fixture too.
+export function createPerfBoardReads(pool:PostgresPool,catalog:ServiceCatalog,sample:'card42a'|'human-v1'='card42a'){
+  const role=workbenchFeatures({},'human-v1');
   const features = {manual:role.workbenchManualReportsEnabled,manualReview:role.workbenchManualReviewEnabled,
     supplements:role.workbenchSupplementFollowUpEnabled,sourceGroups:role.sourceGroupDirectoryEnabled,
-    follow:false,schedules:false}; // Follow is opt-in at role startup. Schedules use the runtime default.
+    follow:sample==='human-v1'&&role.workbenchFollowEnabled,schedules:sample==='human-v1'&&role.workbenchFollowUpSchedulesEnabled};
   const authorization = createPilotWorkbenchAuthorizationAdapter({pool});
   const ticketQuery = createP2016TicketQuery({...role,pool,enabled:true,authorization});
   const reviews = createP2016ManualReviewFacade({pool,query:ticketQuery,enabled:true,
     workspaceEnabled:features.manualReview,manualSourceEnabled:features.manual});
+  const follow=createWorkbenchFollow({pool,query:ticketQuery,reviews,enabled:features.follow,
+    manualReviewEnabled:features.manualReview,manualReportsEnabled:features.manual});
   const web01 = createPooledWeb01WorkbenchQuery({pool,query:ticketQuery,serviceCatalog:catalog,
+    workbenchFollowEnabled:features.follow,follow:features.follow?follow:null,
+    followUpSchedules:features.schedules?createWorkbenchFollowUpSchedules({pool,query:ticketQuery,enabled:true}):null,
     sourceGroups:features.sourceGroups?createWorkbenchSourceGroups({pool,query:ticketQuery}):null,
     supplementFollowUp:features.supplements?createWorkbenchSupplementFollowUp({pool,query:ticketQuery,enabled:true}):null,
     manualReviewEnabled:features.manualReview,manualReportsEnabled:features.manual,personalReadEnabled:role.workbenchPersonalReadEnabled,reviews});
@@ -525,7 +533,7 @@ export async function runPerfBoard(argv: readonly string[] = process.argv.slice(
       `Run: ${dbName} | Gated outcome: ${failures.length?'FAIL':'PASS'}`,
       `PostgreSQL Version: ${versionRow.version}`,
       `Release migrations: ${receipts.registered} receipts, 075/076/077/080 physical checks passed. Reusable reads checked with both custom and generic plans.`,
-      'Read profile: HUMAN_WORKBENCH_OPTIONS, search enabled, synthetic session, personalRead='+HUMAN_WORKBENCH_OPTIONS.workbenchPersonalReadEnabled+'; features='+JSON.stringify(features),
+      'Read profile: Card 42A fixed sample, search enabled, synthetic session, personalRead='+workbenchFeatures({},'human-v1').workbenchPersonalReadEnabled+'; features='+JSON.stringify(features),
       `Dataset (synthetic 「（合成）」, actual row counts): service_intake=${counts.intakes}, ticket=${counts.tickets} (${byStatus}), ticket_event=${counts.events}, closure_record=${counts.closures}, journeys=${counts.journeys}, origin_legs=${counts.legs}, resolved_profiles=${counts.profiles}, reviews=${counts.reviews}, pending_reviews=${counts.pending_reviews}, linked_reviews=${counts.linked_reviews}, seed_ms=${seedMs}`,
       `Warmup=${warmup}, Iterations=${iterations}, jit=${effectiveJit} (database setting, verified on the timed connections), search principals rotated=${searchAdmins.length}`,
       '',

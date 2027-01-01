@@ -1,6 +1,7 @@
 {
   "schema_version": 1,
   "files": [
+    "database/formal/manifest.json",
     "contracts/web01_workbench_card.schema.json",
     "contracts/web01_workbench_board.schema.json",
     "contracts/web01_workbench_detail.schema.json",
@@ -286,7 +287,6 @@
     "contracts/workbench_reminder_page.schema.json",
     "contracts/workbench_reminder_preferences.schema.json",
     "contracts/workbench_reminder_query.schema.json",
-    "contracts/workbench_reporter_candidates.schema.json",
     "contracts/workbench_reporter_candidates_contracts.d.ts",
     "contracts/workbench_reporter_verification.schema.json",
     "contracts/workbench_return_to_dispatch_contracts.d.ts",

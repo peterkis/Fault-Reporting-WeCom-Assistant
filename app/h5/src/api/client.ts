@@ -1,6 +1,6 @@
 import {readDecoders as decoders} from './read-decode';
-import {ApiError,captureAuthGeneration,checkedResponse,assertResponse,request,loadActionModule,assertAuthGeneration} from './transport';
-import type {H5EntryInput,H5RequestInput,YxxSupplementInput,FeedbackInput,H5UrgeInput,H5EvaluationInput,UploadInput,UploadReceipt,ReportsFilter,RequestDetail} from './types';
+import {captureAuthGeneration,request,loadActionModule,assertAuthGeneration} from './transport';
+import type {H5EntryInput,H5RequestInput,YxxSupplementInput,FeedbackInput,H5UrgeInput,H5EvaluationInput,UploadInput,UploadReceipt,ReportsFilter} from './types';
 import type {ActionPayload} from './action-client';
 
 export {ApiError,ActionLoadError,V2_ACCEPT,authLost,captureAuthGeneration,advanceAuthGeneration,assertAuthGeneration,AuthFailureEvent,reportAuthLost,request,jsonHeaders,isUnknownResult,isConflict} from './transport';
@@ -12,7 +12,6 @@ async function action<T>(run:(loaded:Actions,generation:number)=>Promise<T>,sign
 }
 const requestOptions=(signal?:AbortSignal):RequestInit=>({signal:signal??null});
 function filters(params:URLSearchParams,value:ReportsFilter){if(value.q)params.set('search',value.q);if(value.status)params.set('status',value.status);if(value.source)params.set('source',value.source);}
-const detailEtags=new WeakMap<RequestDetail,{etag:string;generation:number}>();
 let recheckHandler:(()=>Promise<void>)|null=null;
 let rechecking:Promise<void>|null=null;
 /** A page-owned action, with no identity or authorization result cached here. */
@@ -22,7 +21,6 @@ function recheckSession():Promise<void>{
  const work=recheckHandler?recheckHandler():request('/bootstrap',decoders.bootstrap).then(()=>undefined);
  rechecking=work.finally(()=>{rechecking=null;});return rechecking;
 }
-export function entryUnavailable(error:unknown):boolean{return error instanceof ApiError&&error.status===404&&error.code==='YXX_H5_ENTRY_DISABLED';}
 export const api={
  bootstrap:(signal?:AbortSignal)=>request('/bootstrap',decoders.bootstrap,requestOptions(signal)),
  entry:(input:H5EntryInput,signal?:AbortSignal)=>{
@@ -31,12 +29,6 @@ export const api={
   return request('/h5/entry?'+params,decoders.entry,requestOptions(signal));
  },
  reports:(value:ReportsFilter,cursor:string|null,signal?:AbortSignal,limit=20)=>{const params=new URLSearchParams({limit:String(limit)});filters(params,value);if(cursor)params.set('cursor',cursor);return request('/my-reports?'+params,decoders.reports,requestOptions(signal));},
- detail:async(ref:string,signal?:AbortSignal,previous?:RequestDetail)=>{
-  const generation=captureAuthGeneration(),cached=previous&&previous.request_ref===ref?detailEtags.get(previous):undefined,etag=cached?.generation===generation?cached.etag:null;const response=await checkedResponse('/requests/'+encodeURIComponent(ref),{...requestOptions(signal),...(etag?{headers:{'if-none-match':etag}}:{})},generation);
-  if(response.status===304){assertResponse(response,signal);if(previous&&etag&&cached?.generation===generation)return previous;throw new ApiError(502,'INVALID_NOT_MODIFIED');}
-  const body:unknown=await response.json();assertResponse(response,signal);let value:RequestDetail;try{value=decoders.detail(body);}catch{throw new ApiError(502,'INVALID_RESPONSE');}
-  const nextTag=response.headers.get('etag');if(nextTag)detailEtags.set(value,{etag:nextTag,generation});return value;
- },
  timeline:(ref:string,cursor:string|null,signal?:AbortSignal)=>request('/requests/'+encodeURIComponent(ref)+'/timeline'+(cursor?'?cursor='+encodeURIComponent(cursor):''),decoders.timeline,requestOptions(signal)),
  supplements:(ref:string,cursor:string|null,signal?:AbortSignal)=>request('/requests/'+encodeURIComponent(ref)+'/supplements'+(cursor?'?cursor='+encodeURIComponent(cursor):''),decoders.supplements,requestOptions(signal)),
  submit:async(input:H5RequestInput,csrf:string)=>{const value=payload(input);return action((loaded,generation)=>loaded.submit(value,csrf,generation));},

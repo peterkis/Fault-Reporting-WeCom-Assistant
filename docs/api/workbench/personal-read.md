@@ -58,3 +58,5 @@ Review 原材料与普通详情 REPORT 记录消费精确 read_material。普通
 401或可信403 WORKBENCH_CSRF_INVALID 沿原会话/epoch清理；普通对象403/404清当前精确恢复意图和原事项显示，包括 canonical 移动后、初始 fresh page 先失败的时序，保留其它仍获权项目。账号切换取消旧观察、请求和该主体恢复权。personal-read-position 纳入现有 realtime family；迟到成功与403正文在真实新账号显示、旧 signal 已中止的生命周期得到验证，不把静态调度推断替代运行证据。Session继续原 current cursor GET/CAS恢复，不添加个人材料 receipt 路由。
 
 主要实现：[服务/HTTP](../../../app/server/src/workbench-personal-read.mts)、[runtime](../../../app/server/src/p2-016-runtime.mts)、[Query](../../../app/server/src/web01-workbench-query.mts)、[个人 client](../../../app/pc-admin/src/features/personal-read/client.ts)、[Material](../../../app/pc-admin/src/features/personal-read/PersonalReadMaterial.tsx)、[Session](../../../app/pc-admin/src/features/conversations/ConversationReadTimeline.tsx)、[原首验收](../../../tests/wbint-t35-visible-read.browser.test.mts)。每个真实运行的对象/结果和未到达断言见执行记录及其外置证据，默认 false 与无真实OAuth/WeCom/Provider/SDK发送、部署、push/PR、full/certify/Gate 边界保持。
+
+[第六批](../../../adr/0081_human_workbench_operations.md)将范围漂移的单次重读覆盖到悬停、提醒定位、命令前置读取与实时会话刷新。重复漂移保留原 UUID，明确撤权仍清理对应范围，不重发写入。

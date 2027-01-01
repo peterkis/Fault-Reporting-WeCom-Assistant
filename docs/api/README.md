@@ -18,7 +18,7 @@
 
 | 要做什么 | 文档 |
 | --- | --- |
-| PC员工媒体读取、服务端小图与原生播放 | [员工媒体](workbench/employee-media.md) |
+| 工作台按工单读取附件、服务端小图与原生播放 | [工单媒体](workbench/employee-media.md) |
 | 搜索所有 HTTP 方法和路径 | [HTTP 索引](endpoint-index.md) |
 | 确定宿主、认证、JSON、错误、时间、幂等、版本 | [公共约定与宿主](conventions.md) |
 | 员工目录、预授权、首次核实与处理组 | [人员授权与处理组](workbench/staff.md) |

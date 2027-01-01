@@ -29,7 +29,7 @@ async function main():Promise<void>{
   globalThis.fetch=forbiddenFetch;
   workerPhase='CREATE_POOL';const pool=createPostgresPool({connectionString:databaseUrl,max:1,connectionTimeoutMillis:5000,application_name:'h5_perf_owned_worker'});
   let worker:ReturnType<typeof createYxxH5Runtime>;
-  try{workerPhase='CREATE_RUNTIME';worker=createYxxH5Runtime({pool,scopeSecret,role:'WORKER',options:{enabled:true,performanceEnabled:true,privateRoot,key,ffmpegPath,ffprobePath,fetchImpl:forbiddenFetch}});}
+  try{workerPhase='CREATE_RUNTIME';worker=createYxxH5Runtime({pool,scopeSecret,role:'WORKER',options:{enabled:true,privateRoot,key,ffmpegPath,ffprobePath,fetchImpl:forbiddenFetch}});}
   catch(error){await pool.end();key.fill(0);throw error;}
   let stopped=false,chain=Promise.resolve(),rounds=0;
   const send=(value:Record<string,unknown>)=>new Promise<void>((resolve,reject)=>{if(!process.send)return reject(new Error('H5_PERF_WORKER_DISCONNECTED'));process.send(value,error=>error?reject(error):resolve());});

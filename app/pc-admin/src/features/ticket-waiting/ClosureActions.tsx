@@ -14,7 +14,6 @@ import {api,ApiError,captureWorkbenchRead,errorMessage,unknownCommandMessage,wor
 import type {Principal,WorkbenchCard} from '../../api/client';
 type WorkbenchClosure=NonNullable<WorkbenchCard['closure']>;
 import type {ClosureCommand,IntakeClosureCommand,RestoreCommand} from '../../../../../contracts/unified_closure_contracts';
-import type {WaitingCommand} from '../../../../../contracts/workbench_waiting_contracts';
 import {closureApi,clearClosureRead} from '../closure/client';
 import {reviewApi} from '../manual-review/client';
 import {Button} from '../../design/components/Button/Button';
@@ -23,7 +22,7 @@ import {ariaKeyshortcuts,shortcutKeys} from '../efficiency/shortcuts';
 import type {CloseAdmission,CloseAdmissionOptions} from '../efficiency/keyboard-store';
 import {Modal} from '../../design/components/Modal/Modal';
 import {ClosureDialog} from '../../design/components/TicketCard/ClosureDialog';
-import {closureReasons,closureSecondaryReasons,closureValidation,closureNotification,emptyClosureForm,knownClosureSecondaryCodes} from '../../design/components/TicketCard/closure-presentation';
+import {closureReasons,closureSecondaryReasons,closureValidation,closureNotification,emptyClosureForm} from '../../design/components/TicketCard/closure-presentation';
 import type {ClosureFormValue} from '../../design/components/TicketCard/closure-presentation';
 import {ClosureTicketSearch} from './ClosureLinks';
 import {useAuthorizedDraft} from '../drafts/use-note-draft';
@@ -40,7 +39,7 @@ import {dispatchRecoverable,forgetRecoveredCommand,hasUnknownCommandRecovery,use
 
 type Action='close'|'restore';
 type Command=IntakeClosureCommand|RestoreCommand;
-type Pending=Command|WaitingCommand;
+type Pending=Command;
 type ClosureSubject={kind:'ticket'|'intake';id:string};
 type Target={subject:ClosureSubject;key:string;trigger:HTMLElement|null;background:boolean;item:WorkbenchCard;action:Action;initial:ClosureFormValue;open:boolean};
 interface DetailCloseController{canInvoke:boolean;invoke:()=>void;recovering:boolean}
@@ -359,24 +358,15 @@ export function RestoreClosedItem({item,principal,inline=false,requested}:{item:
 
 function decodeDraft(text:string):{value:ClosureFormValue;pending:Pending|null}{
  const raw:unknown=JSON.parse(text);if(!raw||typeof raw!=='object'||Array.isArray(raw))throw new DraftError('DRAFT_CORRUPT');const r=raw as Record<string,unknown>,v=r.value;
- if(r.schema===1&&Object.keys(r).length===3&&typeof r.note==='string'&&r.note.length<=2000&&Object.hasOwn(r,'pending')){
-  let pending:WaitingCommand|null=null;
-  if(r.pending!==null){if(!r.pending||typeof r.pending!=='object'||Array.isArray(r.pending))throw new DraftError('DRAFT_CORRUPT');const c=r.pending as Record<string,unknown>;
-   if(Object.keys(c).length!==5||typeof c.client_command_id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(c.client_command_id)||typeof c.expected_version!=='number'||!Number.isSafeInteger(c.expected_version)||c.expected_version<1||c.expected_version>2147483647||typeof c.reason_code!=='string'||! /^[A-Z][A-Z0-9_]{0,63}$/u.test(c.reason_code)||typeof c.note!=='string'||!c.note.trim()||c.note.length>2000||c.external_visible!==false)throw new DraftError('DRAFT_CORRUPT');
-   pending={client_command_id:c.client_command_id,expected_version:c.expected_version,reason_code:c.reason_code,note:c.note,external_visible:false};
-  }
-  return {value:{...emptyClosureForm,reason:r.note.trim()?'OTHER':'',note:r.note},pending};
- }
  if(r.schema!==1||Object.keys(r).length!==3||!v||typeof v!=='object')throw new DraftError('DRAFT_CORRUPT');const f=v as Record<string,unknown>;
- if(Object.keys(f).length!==5||!['',...closureReasons.map(x=>x.value)].includes(String(f.reason))||!['',...knownClosureSecondaryCodes].includes(String(f.secondary))||typeof f.note!=='string'||f.note.length>2000||typeof f.duplicate!=='string'||f.duplicate.length>128||typeof f.notify!=='boolean')throw new DraftError('DRAFT_CORRUPT');
+ if(Object.keys(f).length!==5||!['',...closureReasons.map(x=>x.value)].includes(String(f.reason))||!['',...closureSecondaryReasons.map(x=>x.value)].includes(String(f.secondary))||typeof f.note!=='string'||f.note.length>2000||typeof f.duplicate!=='string'||f.duplicate.length>128||typeof f.notify!=='boolean')throw new DraftError('DRAFT_CORRUPT');
  let pending:Pending|null=null;
  if(r.pending!==null){if(!r.pending||typeof r.pending!=='object')throw new DraftError('DRAFT_CORRUPT');const c=r.pending as Record<string,unknown>;
   if(typeof c.client_command_id!=='string'||!/^[0-9a-f-]{36}$/iu.test(c.client_command_id)||typeof c.expected_version!=='number'||!Number.isInteger(c.expected_version)||c.expected_version<1||c.expected_version>2147483647)throw new DraftError('DRAFT_CORRUPT');
   if(c.reason_code==='RESTORE_CLOSED'){if(Object.keys(c).length!==3)throw new DraftError('DRAFT_CORRUPT');pending={client_command_id:c.client_command_id,expected_version:c.expected_version,reason_code:'RESTORE_CLOSED'};}
-  else{if(Object.keys(c).some(key=>!['client_command_id','expected_version','reason_code','secondary_reason_code','note','duplicate_of_ref','notify_reporter','expected_review_version','expected_material_basis'].includes(key))||!closureReasons.some(x=>x.value===c.reason_code)||c.secondary_reason_code!==undefined&&!knownClosureSecondaryCodes.some(code=>code===c.secondary_reason_code)||c.note!==undefined&&(typeof c.note!=='string'||c.note.length>2000)||c.duplicate_of_ref!==undefined&&(typeof c.duplicate_of_ref!=='string'||c.duplicate_of_ref.length>128)||typeof c.notify_reporter!=='boolean'||c.expected_review_version!==undefined&&(typeof c.expected_review_version!=='string'||!/^\d{1,19}$/u.test(c.expected_review_version)))throw new DraftError('DRAFT_CORRUPT');if(c.expected_material_basis!==undefined&&(typeof c.expected_material_basis!=='string'||!/^[a-f0-9]{64}$/u.test(c.expected_material_basis)))throw new DraftError('DRAFT_CORRUPT');pending={client_command_id:c.client_command_id,expected_version:c.expected_version,reason_code:c.reason_code as ClosureCommand['reason_code'],notify_reporter:c.notify_reporter,...(typeof c.secondary_reason_code==='string'?{secondary_reason_code:c.secondary_reason_code as NonNullable<ClosureCommand['secondary_reason_code']>}:{}),...(typeof c.note==='string'?{note:c.note}:{}),...(typeof c.duplicate_of_ref==='string'?{duplicate_of_ref:c.duplicate_of_ref}:{}),...(typeof c.expected_review_version==='string'?{expected_review_version:c.expected_review_version}:{}),...(typeof c.expected_material_basis==='string'?{expected_material_basis:c.expected_material_basis}:{})};}
+  else{if(Object.keys(c).some(key=>!['client_command_id','expected_version','reason_code','secondary_reason_code','note','duplicate_of_ref','notify_reporter','expected_review_version','expected_material_basis'].includes(key))||!closureReasons.some(x=>x.value===c.reason_code)||c.secondary_reason_code!==undefined&&!closureSecondaryReasons.some(x=>x.value===c.secondary_reason_code)||c.note!==undefined&&(typeof c.note!=='string'||c.note.length>2000)||c.duplicate_of_ref!==undefined&&(typeof c.duplicate_of_ref!=='string'||c.duplicate_of_ref.length>128)||typeof c.notify_reporter!=='boolean'||c.expected_review_version!==undefined&&(typeof c.expected_review_version!=='string'||!/^\d{1,19}$/u.test(c.expected_review_version)))throw new DraftError('DRAFT_CORRUPT');if(c.expected_material_basis!==undefined&&(typeof c.expected_material_basis!=='string'||!/^[a-f0-9]{64}$/u.test(c.expected_material_basis)))throw new DraftError('DRAFT_CORRUPT');pending={client_command_id:c.client_command_id,expected_version:c.expected_version,reason_code:c.reason_code as ClosureCommand['reason_code'],notify_reporter:c.notify_reporter,...(typeof c.secondary_reason_code==='string'?{secondary_reason_code:c.secondary_reason_code as NonNullable<ClosureCommand['secondary_reason_code']>}:{}),...(typeof c.note==='string'?{note:c.note}:{}),...(typeof c.duplicate_of_ref==='string'?{duplicate_of_ref:c.duplicate_of_ref}:{}),...(typeof c.expected_review_version==='string'?{expected_review_version:c.expected_review_version}:{}),...(typeof c.expected_material_basis==='string'?{expected_material_basis:c.expected_material_basis}:{})};}
  }
- // Card 29 K1: an older draft's retired option is cleared for a fresh choice; an unfinished command keeps its original code for checking.
- const secondary=closureSecondaryReasons.some(x=>x.value===f.secondary)?f.secondary as ClosureFormValue['secondary']:'';
+ const secondary=f.secondary as ClosureFormValue['secondary'];
  return {value:{reason:f.reason as ClosureFormValue['reason'],secondary,note:f.note,duplicate:f.duplicate,notify:f.notify},pending};
 }
 

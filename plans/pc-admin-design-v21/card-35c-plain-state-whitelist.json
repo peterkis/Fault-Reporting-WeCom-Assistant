@@ -164,18 +164,6 @@
       "reason": "35A presence ownership; business editing fact, not a read placeholder."
     },
     {
-      "file": "features/attachments/AttachmentSection.tsx",
-      "kind": "jsx-p",
-      "sha256": "f348b3abe8e173c2ca60cc69129a3a0adba0b7cb73ad9e17285bc3e39df4f30c",
-      "fragment": "<p role=\"status\">{errorMessage(legacyFailure)}</p>",
-      "maxCount": 1,
-      "inventory": [
-        "O26",
-        "W14"
-      ],
-      "reason": "Existing retry is guarded by media/modal/preview state; ErrorState/StaleRetry has no disabled prop. Kept, D05."
-    },
-    {
       "file": "features/conversations/ConversationAssociatedItem.tsx",
       "kind": "jsx-p",
       "sha256": "cfb30535db6e18d84f185dffa186712dccb3c2808e801fd0678f38bbe6b994b4",
@@ -1190,90 +1178,6 @@
       "reason": "Existing guarded retry/selection count retained; new retry API has no disabled prop, D05."
     },
     {
-      "file": "features/ticket-takeover-completion/TicketTakeoverCompletion.tsx",
-      "kind": "jsx-p",
-      "sha256": "9af1b5bc5cf8ef96f0dd1c24722497283cd14d28244e20e8976a7ec3022034ab",
-      "fragment": "<p>已选择 {value.sessions.length} 个会话（最多 8 个）。</p>",
-      "maxCount": 1,
-      "inventory": [
-        "F22",
-        "W04",
-        "W05",
-        "W12"
-      ],
-      "reason": "Q7 errors deferred; form selection, audience, preview and input-retention facts retained."
-    },
-    {
-      "file": "features/ticket-takeover-completion/TicketTakeoverCompletion.tsx",
-      "kind": "jsx-p",
-      "sha256": "ed3a71889874dc0a8b3a85d22a44d059b23b9c850e010f6547293efdfeded0c2",
-      "fragment": "<p>必填，仅供获权工作人员协作。</p>",
-      "maxCount": 1,
-      "inventory": [
-        "F22",
-        "W04",
-        "W05",
-        "W12"
-      ],
-      "reason": "Q7 errors deferred; form selection, audience, preview and input-retention facts retained."
-    },
-    {
-      "file": "features/ticket-takeover-completion/TicketTakeoverCompletion.tsx",
-      "kind": "jsx-p",
-      "sha256": "397e4c238a84faaa66ec5c171915926a83c37a5126ad97cbb73e12aa662e99a7",
-      "fragment": "<p>请单独填写可向报修人展示的结果。</p>",
-      "maxCount": 1,
-      "inventory": [
-        "F22",
-        "W04",
-        "W05",
-        "W12"
-      ],
-      "reason": "Q7 errors deferred; form selection, audience, preview and input-retention facts retained."
-    },
-    {
-      "file": "features/ticket-takeover-completion/TicketTakeoverCompletion.tsx",
-      "kind": "jsx-p",
-      "sha256": "82d33dc6624c17cc1279289ca6c4da6de003a21923418745a3819e7c0c16e4ab",
-      "fragment": "<p>对外结果预览</p>",
-      "maxCount": 1,
-      "inventory": [
-        "F22",
-        "W04",
-        "W05",
-        "W12"
-      ],
-      "reason": "Q7 errors deferred; form selection, audience, preview and input-retention facts retained."
-    },
-    {
-      "file": "features/ticket-takeover-completion/TicketTakeoverCompletion.tsx",
-      "kind": "jsx-p",
-      "sha256": "249601c800fcb33a303a77090e55c3cb8d5982119cb037538a329ec1375332a9",
-      "fragment": "<p data-takeover-completion-preview>{value.summary}</p>",
-      "maxCount": 1,
-      "inventory": [
-        "F22",
-        "W04",
-        "W05",
-        "W12"
-      ],
-      "reason": "Q7 errors deferred; form selection, audience, preview and input-retention facts retained."
-    },
-    {
-      "file": "features/ticket-takeover-completion/TicketTakeoverCompletion.tsx",
-      "kind": "jsx-p",
-      "sha256": "020e5db6174a73859daca75a7031d602713ecd9dd8d39017cdc67e7a6b29c294",
-      "fragment": "<p>输入仅保留在当前页面；离开前请完成提交或清空输入。</p>",
-      "maxCount": 1,
-      "inventory": [
-        "F22",
-        "W04",
-        "W05",
-        "W12"
-      ],
-      "reason": "Q7 errors deferred; form selection, audience, preview and input-retention facts retained."
-    },
-    {
       "file": "features/ticket-unassign/TicketUnassign.tsx",
       "kind": "jsx-p",
       "sha256": "11827bc2087a93f0ce7290675867ceeaad45c991b742739f4053c631df676f54",
@@ -1539,66 +1443,6 @@
       "reason": "Q5/Q13: original recovery, known-result/cleanup, field conflict or selection safety explanation. A conditionally hidden ancestor is still checked; no pending reason is inferred."
     },
     {
-      "file": "features/manual-report/ManualReportForm.tsx",
-      "kind": "jsx-p",
-      "sha256": "4d026a8868e63a6684f807881b9fb470bafb0ad346e3f02f4280de637652fe1c",
-      "fragment": "<p role=\"status\">{principal.reporter_candidates_enabled?'已恢复先前选择成员的意图，请重新选择报修人，或明确改为手填。':'成员选择当前不可用，先前选择不能继续提交；请明确改为手填。'}</p>",
-      "maxCount": 1,
-      "inventory": [
-        "O08",
-        "O10",
-        "O11",
-        "O12",
-        "O13",
-        "O14",
-        "O15",
-        "W05",
-        "W06",
-        "W13"
-      ],
-      "reason": "Q5/Q13: original recovery, known-result/cleanup, field conflict or selection safety explanation. A conditionally hidden ancestor is still checked; no pending reason is inferred."
-    },
-    {
-      "file": "features/manual-report/ManualReportForm.tsx",
-      "kind": "jsx-p",
-      "sha256": "e053a23a9214b7bcaa9c8512616cfda7d213252ac7941c20dbce00f82903a33e",
-      "fragment": "<p role=\"status\">{searchMessage}</p>",
-      "maxCount": 1,
-      "inventory": [
-        "O08",
-        "O10",
-        "O11",
-        "O12",
-        "O13",
-        "O14",
-        "O15",
-        "W05",
-        "W06",
-        "W13"
-      ],
-      "reason": "Q5/Q13: original recovery, known-result/cleanup, field conflict or selection safety explanation. A conditionally hidden ancestor is still checked; no pending reason is inferred."
-    },
-    {
-      "file": "features/manual-report/ManualReportForm.tsx",
-      "kind": "jsx-p",
-      "sha256": "183e0eca6511fada7bee035ad25e34eae7dd262ca8f906aeba936c893c6a18f6",
-      "fragment": "<p>原操作仍未知，敏感内容已清理；只能只读核对。</p>",
-      "maxCount": 1,
-      "inventory": [
-        "O08",
-        "O10",
-        "O11",
-        "O12",
-        "O13",
-        "O14",
-        "O15",
-        "W05",
-        "W06",
-        "W13"
-      ],
-      "reason": "Q5/Q13: original recovery, known-result/cleanup, field conflict or selection safety explanation. A conditionally hidden ancestor is still checked; no pending reason is inferred."
-    },
-    {
       "file": "features/manual-report/ManualSelfHandlingForm.tsx",
       "kind": "jsx-p",
       "sha256": "758be36c36051a852195b628360c65126ce024aa8d7b91d85861e06353328c5d",
@@ -1693,6 +1537,102 @@
         "W14"
       ],
       "reason": "The original directory read error stays while the group editor is busy; the original reader is disabled then. The new error component cannot activate another reader across this guard."
+    },
+    {
+      "file": "features/manual-report/ManualReportForm.tsx",
+      "kind": "jsx-p",
+      "sha256": "700d323fb3487ce3951a64ea13677ddda81a6397c66258173f4bdb24b08943a3",
+      "fragment": "<p role=\"status\">通讯录选择不可用，请明确改为手填。</p>",
+      "maxCount": 1,
+      "inventory": [
+        "O08",
+        "O10",
+        "O11",
+        "O12",
+        "O13",
+        "O14",
+        "O15",
+        "W05",
+        "W06",
+        "W13"
+      ],
+      "reason": "代录表单的身份选择和待核对操作说明。使用者需明确改为手填或核对原操作，不能以通用重试代替。"
+    },
+    {
+      "file": "features/manual-report/ManualReportForm.tsx",
+      "kind": "jsx-p",
+      "sha256": "67fd8bf04480877d3f1c53fcfdcb17249b76e8ac84373fd69aff49fb7a01854a",
+      "fragment": "<p>原操作仍未知，敏感内容已清理。只能只读核对。</p>",
+      "maxCount": 1,
+      "inventory": [
+        "O08",
+        "O10",
+        "O11",
+        "O12",
+        "O13",
+        "O14",
+        "O15",
+        "W05",
+        "W06",
+        "W13"
+      ],
+      "reason": "代录表单的身份选择和待核对操作说明。使用者需明确改为手填或核对原操作，不能以通用重试代替。"
+    },
+    {
+      "file": "features/ticket-completion/CompletionTransfer.tsx",
+      "kind": "jsx-p",
+      "sha256": "9af1b5bc5cf8ef96f0dd1c24722497283cd14d28244e20e8976a7ec3022034ab",
+      "fragment": "<p>已选择 {value.sessions.length} 个会话（最多 8 个）。</p>",
+      "maxCount": 1,
+      "inventory": [
+        "F22",
+        "W04",
+        "W05",
+        "W12"
+      ],
+      "reason": "原 F22 完工编辑器迁到共用入口。仅保留选择数量与当前输入留存说明，不承载请求失败或加载状态。"
+    },
+    {
+      "file": "features/ticket-completion/CompletionTransfer.tsx",
+      "kind": "jsx-p",
+      "sha256": "020e5db6174a73859daca75a7031d602713ecd9dd8d39017cdc67e7a6b29c294",
+      "fragment": "<p>输入仅保留在当前页面；离开前请完成提交或清空输入。</p>",
+      "maxCount": 1,
+      "inventory": [
+        "F22",
+        "W04",
+        "W05",
+        "W12"
+      ],
+      "reason": "原 F22 完工编辑器迁到共用入口。仅保留选择数量与当前输入留存说明，不承载请求失败或加载状态。"
+    },
+    {
+      "file": "features/ticket-return-to-dispatch/TicketReturnToDispatch.tsx",
+      "kind": "jsx-p",
+      "sha256": "75be4ddee64824ed61484a46c1364a6d6c896cb8c0570665addf2b8d509ac5e1",
+      "fragment": "<p>变更工单责任不改变团队接待。</p>",
+      "maxCount": 1,
+      "inventory": [
+        "F26",
+        "F27",
+        "W04",
+        "W12"
+      ],
+      "reason": "团队接待下的责任范围说明。它替代旧会话选择器，仅说明此次操作的影响，不表示请求状态。"
+    },
+    {
+      "file": "features/ticket-unassign/TicketUnassign.tsx",
+      "kind": "jsx-p",
+      "sha256": "75be4ddee64824ed61484a46c1364a6d6c896cb8c0570665addf2b8d509ac5e1",
+      "fragment": "<p>变更工单责任不改变团队接待。</p>",
+      "maxCount": 1,
+      "inventory": [
+        "F24",
+        "F25",
+        "W04",
+        "W12"
+      ],
+      "reason": "团队接待下的责任范围说明。它替代旧会话选择器，仅说明此次操作的影响，不表示请求状态。"
     }
   ]
 }

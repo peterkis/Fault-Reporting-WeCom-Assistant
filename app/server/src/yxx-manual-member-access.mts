@@ -1,3 +1,4 @@
+import {formalSchema} from './platform/formal-database.mjs';
 import {candidate} from './manual-reporter-identity.mjs';
 import type {PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {TicketStatus} from './p1-005-pilot-ticket-core.mjs';
@@ -42,14 +43,14 @@ type ManualRow={
 // after a card is issued. A revoked public reference denies BOTH locators.
 const locator=`left(encode(sha256(convert_to('manual-member/1/' || j.reporter_identity_hash || '/' ||
   j.id::text || '/' || t.id::text,'UTF8')),'hex'),32)`;
-function statement(contact:boolean,lock:boolean,dynamic:boolean){
+function statement(lock:boolean,dynamic:boolean){
   return `SELECT f.proof,i.manual_actor_principal_id::text AS actor,j.reporter_identity_hash AS reporter_hash,
        j.id::text AS journey_id,LEAST(i.retention_until_epoch_ms,j.retention_until_epoch_ms)::text AS retention_epoch,
-       ${contact?`CASE WHEN c.intake_id IS NULL THEN NULL ELSE jsonb_build_object(
+       jsonb_build_object(
           'identity_mode',c.identity_mode,'application_member_id',c.application_member_id,'owner_hash',c.owner_hash,
           'actor_principal_id',c.actor_principal_id,'selection_ref',c.selection_ref,'source_scope',c.source_scope,
           'snapshot_version',c.snapshot_version,'captured_epoch_ms',c.captured_epoch_ms::text,
-          'directory_department',c.directory_department,'person_ref',c.person_ref,'directory_version',c.directory_version) END`:'NULL::jsonb'} AS contact,
+          'directory_department',c.directory_department,'person_ref',c.person_ref,'directory_version',c.directory_version) AS contact,
        t.id::text AS ticket_id,i.id::text AS source_intake_id,i.manual_report_snapshot->>'source' AS manual_source,
        r.public_ref AS card_ref,COALESCE(r.public_ref,${locator}) AS ref,t.ticket_no,t.status AS ticket_status,t.version AS ticket_version,
        to_char(t.created_at,'YYYY-MM-DD HH24:MI:SS') AS created_at,
@@ -61,16 +62,16 @@ function statement(contact:boolean,lock:boolean,dynamic:boolean){
     JOIN pilot_ticket.ticket t ON t.id=j.linked_ticket_id AND t.source_intake_id=i.id
     LEFT JOIN pilot_ticket.reporter_public_ref r ON r.ticket_id=t.id
     CROSS JOIN LATERAL (SELECT i.manual_reporter_verification AS proof) f
-    ${contact?`LEFT JOIN workbench_reporter.manual_report_contact c ON c.intake_id=i.id AND c.owner_hash=$1
-        AND c.source_scope=$14 AND c.application_member_id=$15
+    JOIN workbench_reporter.manual_report_contact c ON c.intake_id=i.id AND c.owner_hash=$1
+        AND c.source_scope=$13 AND c.application_member_id=$14
         ${dynamic?`AND EXISTS(SELECT FROM reporter_private.manual_identity a JOIN reporter_private.identity_candidate d
           ON d.person=a.person AND d.generation=a.generation AND d.source_scope=c.source_scope AND d.owner_hash=c.owner_hash
-          WHERE a.intake_id=c.intake_id AND d.person=$17 AND d.generation=$19)`:''}
+          WHERE a.intake_id=c.intake_id AND d.person=$16 AND d.generation=$18)`:''}
         AND EXISTS (SELECT 1 FROM directory.member_current m JOIN directory.current_snapshot s USING(source_scope,snapshot_version)
-          WHERE m.source_scope=c.source_scope AND m.snapshot_version=$16 AND m.provider_user_id=$17
-            AND m.employee_id=$18 AND m.account_status IN ('ACTIVE','UNKNOWN')
+          WHERE m.source_scope=c.source_scope AND m.snapshot_version=$15 AND m.provider_user_id=$16
+            AND m.employee_id=$17 AND m.account_status IN ('ACTIVE','UNKNOWN')
             AND NOT EXISTS(SELECT 1 FROM directory.member_current other WHERE other.source_scope=m.source_scope
-              AND lower(trim(other.employee_id))=lower(trim(m.employee_id)) AND other.provider_user_id<>m.provider_user_id))`:''}
+              AND lower(trim(other.employee_id))=lower(trim(m.employee_id)) AND other.provider_user_id<>m.provider_user_id))
     WHERE j.reporter_identity_hash=$1 AND j.entry_mode='STAFF_MANUAL_REPORT' AND j.origin_channel='MANUAL'
       AND i.source_provider='STAFF_MANUAL_REPORT' AND i.source_channel='MANUAL'
       AND i.manual_report_snapshot->>'identity_source'='VERIFIED_DIRECTORY_SELECTION'
@@ -88,10 +89,9 @@ function statement(contact:boolean,lock:boolean,dynamic:boolean){
          WHEN $9='DISMISSED' THEN t.status='DISMISSED'
          WHEN $9='ACTIVE' THEN t.status IN ('IN_PROGRESS','WAITING_REQUESTER','WAITING_VENDOR')
          ELSE t.status IN ('NEW','QUEUED','ACCEPTED','REOPENED') END)
-      AND f.proof->'proof'->>'mapping_config_hash'=$12 AND f.proof->'proof'->>'proof_kind'=$13
-      AND (($10::boolean AND f.proof->'schema_version'='1'::jsonb)
-        ${contact?"OR (f.proof->'schema_version'='2'::jsonb AND c.intake_id IS NOT NULL)":''})
-    ORDER BY t.created_at DESC,t.id DESC LIMIT $11 ${lock?'FOR SHARE OF i,j,l,t':''}`;
+      AND f.proof->'proof'->>'mapping_config_hash'=$11 AND f.proof->'proof'->>'proof_kind'=$12
+      AND f.proof->'schema_version'='2'::jsonb
+    ORDER BY t.created_at DESC,t.id DESC LIMIT $10 ${lock?'FOR SHARE OF i,j,l,t':''}`;
 }
 
 export type ManualMemberAccess=NonNullable<ReturnType<typeof createManualMemberAccess>>;
@@ -120,17 +120,17 @@ export function createManualMemberAccess({pool,config,identityMapping,reporterHm
   }
   async function prepare(token:unknown,memberChecked=false){
     const {userid:openId}=login(token);
-    const legacy=mapping.resolve(openId);
-    if(!legacy&&entry.identityMode!=='VERIFIED_APP_OPENID')return null;
-    const owner=applicationMemberBinding(secret,entry,openId,legacy);
-    const cardBinding=textHashP2016(JSON.stringify(['WECOM_APP',channel,entry.corpId,entry.agentId,owner,legacy??openId]));
+    const mappedUser=mapping.resolve(openId);
+    if(!mappedUser&&entry.identityMode!=='VERIFIED_APP_OPENID')return null;
+    const owner=applicationMemberBinding(secret,entry,openId,mappedUser);
+    const cardBinding=textHashP2016(JSON.stringify(['WECOM_APP',channel,entry.corpId,entry.agentId,owner,mappedUser??openId]));
     let current:ReturnType<NonNullable<typeof directory>['retained']>=null;
     try{
       const live=selection?.identityFile&&settings&&pool?
         await candidate(pool,settings.scope,{owner},selection.identityFile,entry,secret):null;
       current=directory?.retained(openId,live??undefined)??null;
     }catch{ /* No current v2 proof. Keep independently authorized Web and Bot results. */ }
-    if(current&&current.legacy!==legacy)current=null;
+    if(current&&current.legacy!==mappedUser)current=null;
     const started=Date.now();
     if(current&&selection&&(!memberChecked||current.generation)){
       const verified=await selection.verifyMember(openId).catch(()=>failYxx('UNAVAILABLE'));
@@ -138,7 +138,7 @@ export function createManualMemberAccess({pool,config,identityMapping,reporterHm
         ||Number(verified.checkedEpochMs)<started||Number(verified.checkedEpochMs)>Date.now())current=null;
     }
     function check(){
-      if(login(token).userid!==openId||mapping.resolve(openId)!==legacy)failYxx('AUTH_REQUIRED');
+      if(login(token).userid!==openId||mapping.resolve(openId)!==mappedUser)failYxx('AUTH_REQUIRED');
       if(current){
         let valid=false;
         try{valid=current.current();}catch{ /* A missing or malformed replacement is not a grant. */ }
@@ -146,28 +146,22 @@ export function createManualMemberAccess({pool,config,identityMapping,reporterHm
       }
     }
     check();
-    if(!legacy&&!current)return null;
+    if(!current||!settings)return null;
     function eligible(row:ManualRow){
       const source=retainedManualSource(row);
       if(!source||source.scope.scopeHash!==owner||source.scope.sourceCorpScope!==entry.corpId
         ||source.scope.sourceAppScope!==entry.agentId||source.scope.proofRef!==entry.proofRef
         ||BigInt(row.retention_epoch)<=BigInt(Date.now()))return false;
-      if(!source.manual)return Boolean(legacy);
+      if(!source.manual)return false;
       const contact=row.contact,original=source.manual;
       if(!current||!contact||!settings||original.application_member_id!==openId
-        ||original.identity_mode!==(legacy?'VERIFIED_DELEGATED_MAPPING':'VERIFIED_APP_OPENID')
+        ||original.identity_mode!==(mappedUser?'VERIFIED_DELEGATED_MAPPING':'VERIFIED_APP_OPENID')
         ||original.mapping_config_hash!==mapping.configHash||original.proof_kind!==entry.proofKind)return false;
       return suggestionSigner(settings,row.actor)('person',contact.directory_version,current.person,current.employee)===contact.person_ref;
     }
     async function rows(tx:PostgresTransaction,refs:string[]|null,page:Page|null,lock:boolean){
-      // Older installations without 045 or 088 continue to serve the other
-      // sources. Never infer a v2 target from a v1 projection.
-      const schema=(await tx.query<{v1:boolean;v2:boolean}>(`SELECT EXISTS(
-        SELECT 1 FROM pg_attribute WHERE attrelid='intake.service_intake'::regclass
-          AND attname='manual_reporter_verification' AND NOT attisdropped) AS v1,
-          to_regclass('workbench_reporter.manual_report_contact') IS NOT NULL AS v2`)).rows[0];
-      if(!schema?.v1)return [];
-      const contact=Boolean(current&&settings&&schema.v2);
+      // On partial verification hosts do not suppress independently authorized Web and Bot rows.
+      if(!current||!settings||!formalSchema(tx)&&!(await tx.query("SELECT 1 WHERE to_regclass('workbench_reporter.manual_report_contact') IS NOT NULL")).rowCount)return [];
       const accepted:ManualRow[]=[],limit=(page?.limit??refs?.length??1)+1;
       let cursor=page?.cursor??null;
       // A superseded employee binding must not hide an older, valid page.
@@ -175,10 +169,10 @@ export function createManualMemberAccess({pool,config,identityMapping,reporterHm
       do{
         const values=[owner,cardBinding,refs,page?.snapshotEpoch??null,cursor?.created_at??null,
           cursor?.kind_rank??null,cursor?.immutable_id??null,page?.filters?.search??null,
-          page?.filters?.status??null,Boolean(legacy),limit,mapping.configHash,entry.proofKind];
-        if(contact&&current&&settings)values.push(settings.scope,openId,current.version,current.person,current.employee);
-        if(contact&&current?.generation)values.push(current.generation);
-        const result=await tx.query<ManualRow>(statement(contact,lock,Boolean(current?.generation)),values);
+          page?.filters?.status??null,limit,mapping.configHash,entry.proofKind];
+        values.push(settings.scope,openId,current.version,current.person,current.employee);
+        if(current.generation)values.push(current.generation);
+        const result=await tx.query<ManualRow>(statement(lock,Boolean(current.generation)),values);
         check();
         accepted.push(...result.rows.filter(eligible));
         const last=result.rows.at(-1);

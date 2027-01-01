@@ -67,7 +67,7 @@ export async function readDraftPreviews(owner:string,id:string,self:boolean,sign
     const authorized=await authorizeDraftReporter(copy.value,copy.reporter,fresh.csrf_token,signal);
     current();
     const {name,department,description,contact}=authorized.input;
-    const restricted=!authorized.reporter&&'selectionIntent' in copy&&copy.selectionIntent&&!fresh.reporter_candidates_enabled;
+    const restricted=!authorized.reporter&&'selectionIntent' in copy&&copy.selectionIntent;
     rows.push({
       scope,revision:handle.record.revision,expiresAt:handle.record.expiresAt,modified:savedAt(handle.record),
       name:restricted?'需重新选择':previewText(name,contact)||'未填姓名',
@@ -80,8 +80,7 @@ export async function readDraftPreviews(owner:string,id:string,self:boolean,sign
   // Do not publish data after an account switch or a late storage invalidation.
   const final=await checkDraftAccess(owner,signal);
   current();
-  if(final.ticket_self_handling_enabled!==fresh.ticket_self_handling_enabled||
-    final.reporter_candidates_enabled!==fresh.reporter_candidates_enabled)throw new DraftError('DRAFT_CHANGED');
+  if(final.ticket_self_handling_enabled!==fresh.ticket_self_handling_enabled)throw new DraftError('DRAFT_CHANGED');
   const result:DraftPreview[]=[];
   for(const row of rows){
     const {handle}=await openDraft(row.scope,{restore:false});

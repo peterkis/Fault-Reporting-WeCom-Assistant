@@ -1,3 +1,4 @@
+import {reserveAssignment} from './team-maintenance.mjs';
 import {canAssignOriginalTicket,staffTeamMember} from './p2-016-ticket-query.mjs';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {P2016TicketQuery} from './p2-016-ticket-query.mjs';
@@ -89,6 +90,7 @@ export function createTicketTakeoverCompletionService({pool,query,controlService
       return {...await authorize(transaction),lockedTickets};
     },beforeCommit:query.confirmTicketWrite(authContext,(p,t,transaction)=>canAssignOriginalTicket(p,t)&&staffTeamMember(p,command.resolver_team_id,transaction)),afterReceiptLock:authorize,run:async(transaction,{lockedTickets})=>{
       const {ticket,principal}=await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction,lock:true});
+      if(ticket.version===command.expected_version)await reserveAssignment(transaction,ticket.resolver_team_id,command.resolver_team_id);
       if(ticket.version!==command.expected_version)failP2016('VERSION_CONFLICT',409);
       // Check the existing current cycle before either independent responsibility moves.
       // The actor is intentionally not the owner yet; closing authority is checked again after transfer.

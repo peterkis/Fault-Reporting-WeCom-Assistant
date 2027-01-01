@@ -6,12 +6,12 @@
 
 T42 [合法动作与原表单路由](board-legal-actions-design.md)已完成本地隔离定向验证，默认关闭、待父原七验收。拖动／按钮／键盘只打开既有合法表单，明确确认后由官方查询显示真实列；本页查询与原详情按钮保留，不提供任意状态 PATCH。UNKNOWN／409保原控制器、UUID和完整命令，成功位置提示不冒充本UUID回执。
 
-宿主 W；正式页面 `/workbench/app/`。业务使用真实API，新增处理能力按默认关闭的独立开关启用，与 `web/admin-workbench-prototype` 的合成原型区分。前端：[client](../../../app/pc-admin/src/api/client.ts)；后端：[HTTP](../../../app/server/src/web01-workbench-http.mts)、[query](../../../app/server/src/web01-workbench-query.mts)。沿用内部身份、工单/复核范围、生命周期启用条件；默认关闭的管理员[来源群名称维护](source-groups-design.md)独立授权。
+宿主 W；正式页面 `/workbench/app/`。正式能力按 [ADR-0081](../../../adr/0081_human_workbench_operations.md) 和当前业务权限提供。前端：[client](../../../app/pc-admin/src/api/client.ts)；后端：[HTTP](../../../app/server/src/web01-workbench-http.mts)、[query](../../../app/server/src/web01-workbench-query.mts)。沿用内部身份、工单/复核范围、生命周期启用条件；默认关闭的管理员[来源群名称维护](source-groups-design.md)独立授权。
 
 | METHOD + PATH | 请求 | 200 响应 |
 | --- | --- | --- |
 | `GET /api/lifecycle/bootstrap` | 无 query | 内部 principal_id,display_name,roles 等，见 [工单](tickets.md) |
-| `GET /api/workbench/board` | column 默认 pending：`pending\|active\|handled`；range 默认 recent：`recent\|all\|custom`；custom 必须同时提供 `handled_from`、`handled_to`（`YYYY-MM-DD`，含起止两天）；cursor?；limit 默认50/最大100；仅 `workbenchFollowEnabled=true` 接纳 scope=`team\|related`、默认team，见下文当前验证状态 | BoardPage |
+| `GET /api/workbench/board` | column 默认 pending：`pending\|active\|handled`；range 默认 recent：`recent\|all\|custom`；custom 必须同时提供 `handled_from`、`handled_to`（`YYYY-MM-DD`，含起止两天）；cursor?；limit 默认50/最大100；仅 `human-v1` 接纳 scope=`team\|related`、默认team，见下文当前验证状态 | BoardPage |
 | `GET /api/workbench/items/{kind}/{id}` | kind=`ticket\|review\|intake`，id UUID；cursor?；limit 默认50/最大100 | WorkbenchDetail |
 | `GET /api/workbench/service-catalog` | 无 query | WorkbenchServiceCatalog |
 
@@ -113,10 +113,10 @@ WBINT-T14启用时 Detail另含有界 `review_refs:[{id,status,row_version:strin
 
 [报修人资料扩展](../../runbooks/human-workbench-runtime.md#081-报修人资料扩展与回退)使用原工单详情 `GET /api/workbench/items/ticket/{id}` 的可选查询参数 `include_reporter_sex=true`。仅允许单个 `true` 或 `false`。未请求、传 false 或资料功能关闭时，响应保留旧形状。查询参数不授予工单权限。读取前后均使用原工单 READ 及会话检查。
 
-开启资料功能且显式请求时，顶层 `reporter_sex` 在旧结构或资料未知时为 null。已核实的值使用 `{value,source,captured_at}`，value 仅为 MALE 或 FEMALE。来源 REPORT_SNAPSHOT 表示受理时取得，LATER_LOOKUP 表示事后核实，HISTORICAL_EVIDENCE 表示经过核验的原历史依据。取得时间使用北京时间 YYYY-MM-DD HH:mm:ss，仅历史依据的时间缺失可为空。不使用迁移时刻替代取得时间。
+开启资料功能且显式请求时，顶层 `reporter_sex` 在旧结构或资料未知时为 null。已核实的值使用 `{value,source,captured_at}`，value 仅为 MALE 或 FEMALE。来源 REPORT_SNAPSHOT 表示受理时取得，LATER_LOOKUP 表示事后核实。只显示可验证的采集时间，采用北京时间 YYYY-MM-DD HH:mm:ss。
 
 PC 工作台的看板、列表检索（GET 或 POST）和事项详情可用请求头 `X-Workbench-Reporter-Sex: true` 明确请求显示资料。工单详情的原查询参数优先于请求头。未请求、资料能力关闭时沿用原形状。检索条件和游标不含该字段。
 
 - 看板和检索只在有确定值的卡片增加 `reporter_sex`，内含 `value`、`source`。对已获权的工单按页读取随单资料。对尚未建单的待复核代录，仅按原受理、旅程和核实关系批量读取 088 保留的获准值。原受理材料超过期限后不从目录补读。
 - 事项详情沿用顶层资料结构。复核页只在材料所指事项及原受理编号与当前已获权详情相符时使用该值。清单与详情均在返回前复核当前权限。换单、失权和退出沿用工作台的读取取消与缓存清理。
-- 展示使用[同一图标](../../../app/pc-admin/src/design/components/GenderIcon/GenderIcon.tsx)，可通过读屏区分两种形状。后补资料在详情中分别标注“事后核实”或“历史补录”。不按姓名或电话推断，缺失、未知或无权时不展示。共享、提醒、消息、命令回执和复核命令均不携带此字段。
+- 展示使用[同一图标](../../../app/pc-admin/src/design/components/GenderIcon/GenderIcon.tsx)，可通过读屏区分两种形状。后补资料在详情中标注“事后核实”。不按姓名或电话推断，缺失、未知或无权时不展示。共享、提醒、消息、命令回执和复核命令均不携带此字段。

@@ -20,7 +20,7 @@ export default function ReporterPage({access}:{access:CapturedReporterAccess}){
   const lost=()=>{accessLost=true;};
   document.addEventListener('reporter-logout',lost);document.addEventListener('reporter-access-lost',lost);
   function feedback(source:'BOT'|'MANUAL'){
-   if(entry.identityMode!=='MEMBER_REQUIRED'||!entry.feedback||!entry.publicRef||feedbackStarted)return;
+   if(!entry.member||!entry.feedback||!entry.publicRef||feedbackStarted)return;
    feedbackStarted=true;
    void import('./feedback').then(module=>{
     if(!live||accessLost||!entry.publicRef)return;

@@ -46,7 +46,7 @@ export function resolveYxxServiceCatalog(selected:ServiceCatalog|null|undefined,
 
 export function createYxxSelfServiceExtension({ pool, supplementNotifications=null, oauth, publicOrigin, reporterMemberEntry,
   identityMapping, reporterHmacSecret, manualAccess=null,applicationMemberVerifier=null,h5EntryMemberVerifier=null, profile = 'MEMBER_SELF_SERVICE', featureFlags = {},
-  ruleEngine, realtimeProjector, pollMilliseconds = 5000, quota = Object.assign(async () => true, {localOnly:true as const}), serviceCatalog, reporterFeedbackEnabled=false,reporterFeedbackDraftRecoveryEnabled=false,h5=null,h5Runtime=null,h5Presentation=null }:YxxSelfServiceExtensionOptions & {reporterFeedbackEnabled?:boolean}={} as YxxSelfServiceExtensionOptions) {
+  ruleEngine, realtimeProjector, pollMilliseconds = 5000, quota = Object.assign(async () => true, {localOnly:true as const}), serviceCatalog, reporterFeedbackEnabled=false,reporterFeedbackDraftRecoveryEnabled=false,h5=null,h5Runtime=null,h5Presentation=null }:YxxSelfServiceExtensionOptions & {reporterFeedbackEnabled?:boolean}={} as YxxSelfServiceExtensionOptions,host:'human-v1'|'custom'='custom') {
   if(typeof reporterFeedbackEnabled!=='boolean'||typeof reporterFeedbackDraftRecoveryEnabled!=='boolean'||reporterFeedbackDraftRecoveryEnabled&&!reporterFeedbackEnabled)failYxx('CONFIG_INVALID');
   const config = validateYxxEntryConfig(reporterMemberEntry);
   if (!['MEMBER_SELF_SERVICE', 'FULL_SERVICE_LOOP'].includes(profile)
@@ -57,8 +57,8 @@ export function createYxxSelfServiceExtension({ pool, supplementNotifications=nu
   const member = createYxxMemberAuthorizer({ pool, oauth, config, identityMapping });
   const digest = (purpose:string,values:unknown[]) => createHmac('sha256', reporterHmacSecret)
     .update(JSON.stringify([purpose, ...values])).digest('hex');
-  const performanceEntryEnabled=h5Runtime?.performanceEnabled===true||h5?.enabled===true&&h5.performanceEnabled===true;
-  if(h5EntryMemberVerifier!==null&&(!performanceEntryEnabled||typeof h5EntryMemberVerifier!=='function'))failYxx('CONFIG_INVALID');
+  const h5Requested=(h5Runtime?.enabled??h5?.enabled)===true;
+  if(h5EntryMemberVerifier!==null&&(!h5Requested||typeof h5EntryMemberVerifier!=='function'))failYxx('CONFIG_INVALID');
   const appMember=config.enabled&&config.identityMode==='VERIFIED_APP_OPENID'&&applicationMemberVerifier?createYxxApplicationMemberAuthentication({oauth:oauth as EnabledWeComOAuth,config,identityMapping:identityMapping??null,secret:reporterHmacSecret,flags:featureFlags,verifyMember:applicationMemberVerifier,h5EntryVerifier:h5EntryMemberVerifier,...(h5Runtime?.enabled===true||h5?.enabled===true?{requestBudgetMs:60_000}:{})}):null;
   function legacyAuthenticate(request:IncomingMessage) {
     const token = readWeComCookie(request, sessionName);
@@ -89,16 +89,15 @@ export function createYxxSelfServiceExtension({ pool, supplementNotifications=nu
     recheck: Object.assign(recheck, { localOnly: true as const }) });
   const query = createYxxSelfServiceQuery({ pool, store, feedbackStore, authorization, scopeSecret: reporterHmacSecret,manualAccess,
     h5Lifecycle:h5Extension.lifecycle,h5Profile:h5Extension.profile,h5Media:h5Extension.enabled?h5Extension.queryMedia:null,
-    h5MediaEntry:h5Extension.performanceEnabled?h5Extension.queryMediaEntry:null });
+    h5MediaEntry:h5Extension.enabled?h5Extension.queryMediaEntry:null });
   const catalog=resolveYxxServiceCatalog(serviceCatalog,ruleEngine);
   const manualSupplement=manualAccess&&h5Extension.media?createManualSupplement({
-    pool,access:manualAccess,command,quota,authorization,media:h5Extension.media,enabled:h5Extension.manualSupplementEnabled,
+    pool,access:manualAccess,command,quota,authorization,media:h5Extension.media,
   }):null;
-  if(h5Extension.manualFeedbackEnabled&&(!manualAccess||!reporterFeedbackEnabled||!featureFlags.YIXIAOXIU_MY_REPORTS_ENABLED||!featureFlags.YIXIAOXIU_SELF_SERVICE_ENABLED))failYxx('CONFIG_INVALID');
   const manualFeedback=h5Extension.enabled&&manualAccess?createManualReporterFeedback({pool,access:manualAccess,authorization,command,quota,
-    secret:reporterHmacSecret,enabled:h5Extension.manualFeedbackEnabled,recoveryEnabled:reporterFeedbackDraftRecoveryEnabled}):null;
-  const h5Http=createYxxH5Http({manualSupplement,manualFeedback,enabled:h5Extension.enabled,performanceEnabled:h5Extension.performanceEnabled,publicOrigin,command,query,authorization,media:h5Extension.media,wecom:h5Extension.wecom,sdk:h5Extension.sdk});
-  const native = createYxxSelfServiceNativeHttp({ publicOrigin, oauth:oauth as EnabledWeComOAuth,
+    secret:reporterHmacSecret,canWrite:reporterFeedbackEnabled,recoveryEnabled:reporterFeedbackDraftRecoveryEnabled}):null;
+  const h5Http=createYxxH5Http({manualSupplement,manualFeedback,enabled:h5Extension.enabled,publicOrigin,command,query,authorization,media:h5Extension.media,wecom:h5Extension.wecom,sdk:h5Extension.sdk});
+  const native = createYxxSelfServiceNativeHttp({ host,publicOrigin, oauth:oauth as EnabledWeComOAuth,
     oauthHttp: createWeComOAuthHttp({ oauth, publicOrigin }), profile, featureFlags,
     command, reporterFeedbackEnabled,reporterFeedbackDraftRecoveryEnabled, supplement: createYxxSelfServiceSupplement({ command }), query,
     authenticateMember: ({ request }:{request:IncomingMessage}) => authenticate(request), recoveryBindingSecret: reporterHmacSecret, serviceCatalog:catalog,
@@ -107,8 +106,8 @@ export function createYxxSelfServiceExtension({ pool, supplementNotifications=nu
       authenticate:({request,signal}:{request:IncomingMessage;signal:AbortSignal})=>appMember.authenticateProfile(request,profile,signal),read:appMember.currentDisplay,
     }}:{}),
     ...(h5Extension.enabled?{h5Bootstrap:(request:IncomingMessage)=>query.h5Bootstrap({request,sdk:h5Extension.sdk})}:{}),
-    ...(h5Extension.performanceEnabled&&h5EntryMemberVerifier?{authenticateH5EntryMember:({request}:{request:IncomingMessage})=>requestAuthentication.authenticateEntry(request)}:{}),
-    ...(h5Extension.performanceEnabled?{h5Entry:({request,input,bootstrap})=>query.h5Entry({request,input,bootstrap,sdk:h5Extension.sdk})}:{}) });
+    ...(h5Extension.enabled&&h5EntryMemberVerifier?{authenticateH5EntryMember:({request}:{request:IncomingMessage})=>requestAuthentication.authenticateEntry(request)}:{}),
+    ...(h5Extension.enabled?{h5Entry:({request,input,bootstrap})=>query.h5Entry({request,input,bootstrap,sdk:h5Extension.sdk})}:{}) });
   // FULL is processed by the original Worker. Its App never constructs a Web pump.
   const orchestrator = profile === 'MEMBER_SELF_SERVICE'
     ? createYxxSelfServiceOrchestrator({ pool, profile, featureFlags,

@@ -17,6 +17,8 @@ test('MRD-04 first Worker publication reaches administrator settings without rev
  const directory=await mkdtemp(join(tmpdir(),'reporter-directory-'));let workerTraceFile:string|undefined;
  try{
   await withWorkbenchDatabase({purpose:'mrdinitial',run:async({pool,databaseUrl})=>{
+   await (await import('../app/server/scripts/manual-reporter-sync-migrate.mjs')).migrateReporterSync({databaseUrl,expectedDatabase:new URL(databaseUrl).pathname.slice(1),mode:'apply'});
+   await (await import('../app/server/scripts/manual-reporter-search-migrate.mjs')).migrateReporterSearch({databaseUrl,expectedDatabase:new URL(databaseUrl).pathname.slice(1),mode:'apply'});
    workerTraceFile=join(tmpdir(),new URL(databaseUrl).pathname.slice(1)+'-worker-boundaries.jsonl');
    const access=createPilotAccessService({pool});
    await access.upsertPrincipal({wecomUserId:'runtime-staff',displayName:'合成管理员',roles:['ADMIN'],resolverTeamIds:['PILOT_IT']});
@@ -26,11 +28,10 @@ test('MRD-04 first Worker publication reaches administrator settings without rev
    const searchGrantsFile=join(directory,'lookup.json');
    const bindingsFile=join(directory,'selected.json');
    f.settings.workbenchReporterDirectory={rootRef:'synthetic-approved',departmentIds:['a'],searchGrantsFile,
-     selection:{bindingsFile,phoneEnabled:true,sexDictionary:{male:'M',female:'F'}}};
+     selection:{bindingsFile,contactSource:'PROVIDER_DETAIL',sexDictionary:{male:'M',female:'F'}}};
    const {corpId,agentId,validationProfile}=f.settings.memberEntry;
    const scope=reporterScope(f.settings.workbenchReporterDirectory,corpId,agentId,validationProfile);
-   const grants={schemaVersion:1,scope,revision:1,validUntilEpochMs:String(Date.now()+3_600_000),
-     grants:[{principalId:reader.id,departmentIds:['a'],selectionFields:['PHONE','SEX']}]};
+   const grants={schemaVersion:2,scope,revision:1,validUntilEpochMs:String(Date.now()+3_600_000),departmentIds:['a'],selectionFields:['PHONE','SEX']};
    await writeFile(searchGrantsFile,JSON.stringify(grants));
    f.env.THIRD_STAFF_INFO_SYNC_KEY='synthetic-directory-key';
    f.env.THIRD_STAFF_SELECTION_KEY='synthetic-selection-key';
@@ -67,7 +68,8 @@ test('MRD-04 first Worker publication reaches administrator settings without rev
     assert.equal((await handler.post(suggestions+'?q=ignored',{q:'合'})).status,400);
     for(const body of [{q:' '},{q:'Z'},{q:'％'},{q:'合',limit:11},{q:'合',principal_id:reader.id}])
       assert.equal((await handler.post(suggestions,body)).status,400);
-    assert.equal((await admin.post(suggestions,{q:'合'})).status,403);
+    const byAdmin=await admin.post(suggestions,{q:'合'});
+    assert.equal(byAdmin.status,200,'the approved site scope includes the active administrator');
     const found=await handler.post(suggestions,{q:'合'});
     assert.equal(found.status,200);assert.equal(found.headers['cache-control'],'no-store');
     assert.equal(found.body.state,'READY');assert.equal(found.body.next_cursor,null);
@@ -94,7 +96,8 @@ test('MRD-04 first Worker publication reaches administrator settings without rev
     assert.equal((await handler.post(selected+'?person=forbidden',choice)).status,400);
     for(const extra of [{openUserId:'raw'},{phone:'13800001111'},{display_name:'合成报修人'},{sex:'FEMALE'},{verified:true},
       {principal_id:reader.id},{person_ref:[hint.person_ref]}])assert.equal((await handler.post(selected,{...choice,...extra})).status,400);
-    assert.equal((await admin.post(selected,choice)).status,403);
+    assert.notEqual(found.body.directory_version,byAdmin.body.directory_version);
+    assert.equal((await admin.post(selected,choice)).status,409,'a different account cannot reuse the selection');
     assert.equal((await handler.post(selected,{...choice,relationship_ref:'A'.repeat(43)})).status,409);
     const full=await handler.post(selected,choice);
     assert.equal(full.status,200,full.raw);assert.equal(full.headers['cache-control'],'no-store');
@@ -123,7 +126,7 @@ test('MRD-04 first Worker publication reaches administrator settings without rev
       UNION ALL SELECT 1 FROM communication.message UNION ALL SELECT 1 FROM communication.outbox
       UNION ALL SELECT 1 FROM communication.delivery`);
     assert.equal(effects.rowCount,0);
-    await writeFile(searchGrantsFile,JSON.stringify({...grants,revision:2,grants:[]}));
+    await writeFile(searchGrantsFile,JSON.stringify({...grants,revision:2,validUntilEpochMs:String(Date.now()-1)}));
     assert.equal((await handler.post(suggestions,{q:'合'})).status,403);
     assert.equal((await handler.post(selected,choice)).status,403);
     await writeFile(searchGrantsFile,'{');
@@ -135,8 +138,12 @@ test('MRD-04 first Worker publication reaches administrator settings without rev
     await browser.command('Network.setCookies',{cookies:[...admin.cookies].map(([name,value])=>({name,value,url:tls.origin,secure:true}))});
     await browser.command('Page.navigate',{url:tls.origin+'/workbench/app/'});
     await openWorkbenchSettings(browser);
-    await browser.waitFor("document.querySelector('[aria-label=报修人通讯录]')?.textContent.includes('2 个科室 · 1 人')");
-    assert.equal(await browser.evaluate("document.body.innerText.includes('上次同步成功于')&&!document.body.innerText.includes('合成报修人')"),true);
+    await clickWorkbenchControl(browser,'.settings-link[href="/workbench/app/settings/reporter-directory"]');
+    await browser.waitFor("document.querySelector('.directory-summary')?.innerText.includes('1 人')");
+    const counts=String(await browser.evaluate("document.querySelector('.directory-summary')?.innerText"));
+    assert.match(counts,/2 个/u);assert.match(counts,/上次同步成功/u);
+    assert.ok(counts.includes(String(summary.body.last_success_at)));
+    assert.equal(await browser.evaluate("document.body.innerText.includes('合成报修人')"),false);
     await pool.query("DELETE FROM directory.current_snapshot WHERE source_scope LIKE 'workbench-reporter:%'");
     assert.deepEqual((await admin.get(status)).body,{members:0,departments:0,last_success_at:null});
     assert.equal((await handler.post(suggestions,{q:'合'})).body.state,'NOT_READY');
@@ -169,12 +176,11 @@ test('MRD-06 an admin follows the accepted sync through settings, including a lo
    const port=await unusedPort(),f=workbenchTestSettings(directory,port);
    f.env.PILOT_DATABASE_URL=databaseUrl;
    const searchGrantsFile=join(directory,'grants.json'),bindingsFile=join(directory,'bindings.json');
-   f.settings.workbenchReporterDirectory={rootRef:'synthetic-approved',departmentIds:['a'],manualSyncEnabled:true,
-     pinyinEnabled:true,searchGrantsFile,selection:{bindingsFile,phoneEnabled:false,sexDictionary:{male:'M',female:'F'}}};
+   f.settings.workbenchReporterDirectory={rootRef:'synthetic-approved',departmentIds:['a'],
+     searchGrantsFile,selection:{bindingsFile,sexDictionary:{male:'M',female:'F'}}};
    const {corpId,agentId,validationProfile}=f.settings.memberEntry;
    const scope=reporterScope(f.settings.workbenchReporterDirectory,corpId,agentId,validationProfile);
-   await writeFile(searchGrantsFile,JSON.stringify({schemaVersion:1,scope,revision:1,validUntilEpochMs:f.bindings.validUntilEpochMs,
-     grants:[{principalId:reader.id,departmentIds:['a'],selectionFields:['SEX']}]}));
+   await writeFile(searchGrantsFile,JSON.stringify({schemaVersion:2,scope,revision:1,validUntilEpochMs:f.bindings.validUntilEpochMs,departmentIds:['a'],selectionFields:['SEX']}));
    f.env.THIRD_STAFF_INFO_SYNC_KEY='synthetic-directory-key';
    f.env.THIRD_STAFF_SELECTION_KEY='synthetic-selection-key';
    let controller:Awaited<ReturnType<typeof workbenchMain>>;
@@ -316,7 +322,7 @@ test('MRD-06 compiled admin HTTP accepts authenticated idempotent requests and s
    await access.upsertPrincipal({wecomUserId:'runtime-handler',displayName:'合成接线员',roles:['HANDLER'],resolverTeamIds:['PILOT_IT']});
    const port=await unusedPort(),f=workbenchTestSettings(directory,port);
    f.env.PILOT_DATABASE_URL=databaseUrl;f.env.THIRD_STAFF_INFO_SYNC_KEY='synthetic-directory-key';
-   f.settings.workbenchReporterDirectory={rootRef:'synthetic-approved',departmentIds:['a'],manualSyncEnabled:true};f.save();
+   f.settings.workbenchReporterDirectory={rootRef:'synthetic-approved',departmentIds:['a']};f.save();
    const controller=await workbenchMain(['--start'],{env:f.env,roleScriptUrl:new URL('./helpers/human-workbench-boundaries-role.mjs',import.meta.url)});
    assert.ok(controller);
    try{

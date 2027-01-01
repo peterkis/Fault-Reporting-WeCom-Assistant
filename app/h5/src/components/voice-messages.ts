@@ -1,6 +1,16 @@
 import i18n from '../i18n';
 import {en as compiledEn,zh as compiledZh} from 'virtual:yxx-i18n/voice';
 export const en={
+  "videoHintShort": "Up to 15 s · capture the issue or sound",
+  "videoTooLong": "Videos can be up to 15 seconds. Trim to the part showing the issue and select it again.",
+  "videoTooBig": "This video exceeds 100 MB. Trim it to 15 seconds or record it again at 1080p.",
+  "videoCannotShrink": "This phone could not fit the video into 20 MB. Try a shorter clip, 1080p or a photo.",
+  "videoUnreadable": "Unable to read this video. Select an MP4 or record a new clip.",
+  "photoTooBig": "The photo is too large. Crop around the error or choose a smaller photo.",
+  "mediaQueued": "Waiting to upload",
+  "mediaChecking": "Checking the attachment…",
+  "mediaOptimizing": "Preparing the attachment…",
+  "videoOptimizing": "Compressing this large video. You can keep filling in the report.",
  captureHint:'Hold to record; speech may become editable text.',
  preparing:'Preparing recording…',
  previewStopFailed:'Playback did not stop. Retry recording.',
@@ -25,6 +35,16 @@ export const en={
  uploadFailed:'Upload failed. Retry later.',
 };
 export const zh={
+  "videoHintShort": "最多 15 秒，拍清故障和异响",
+  "videoTooLong": "视频最多 15 秒。请截取故障发生的片段后再选。",
+  "videoTooBig": "视频超过 100 MB。请先截取 15 秒以内的片段，或用 1080p 重拍。",
+  "videoCannotShrink": "这台手机暂时无法把视频压到 20 MB 以内。请缩短片段、用 1080p 重拍，或改传照片。",
+  "videoUnreadable": "暂时读不出这段视频。请改选 MP4 或重新拍摄。",
+  "photoTooBig": "照片太大，请裁剪到故障区域，或选择较小的照片。",
+  "mediaQueued": "等待上传",
+  "mediaChecking": "正在检查附件…",
+  "mediaOptimizing": "正在优化附件…",
+  "videoOptimizing": "视频较大，正在手机上压缩。你可以继续填写报修信息。",
  captureHint:'按住录音，语音可辅助转成文字。',
  preparing:'正在准备录音…',
  previewStopFailed:'试听未能停止，请重试录音。',

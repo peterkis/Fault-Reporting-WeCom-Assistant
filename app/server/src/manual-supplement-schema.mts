@@ -1,3 +1,4 @@
+import {formalSchema} from './platform/formal-database.mjs';
 import type {PostgresTransaction} from './platform/postgres-pool.mjs';
 
 export const manualSupplementMigration='workbench_reporter/089_manual_supplement';
@@ -5,10 +6,14 @@ export const manualSupplementChecksum='f61ec4ea35687843105bb19a6a963ce906bf43a4f
 export const manualSupplementPresent="to_regclass('workbench_reporter.manual_supplement') IS NOT NULL";
 
 export async function hasManualSupplements(tx:PostgresTransaction){
+  if(formalSchema(tx))return true;
+
   return (await tx.query<{present:boolean}>(`SELECT ${manualSupplementPresent} AS present`)).rows[0]?.present===true;
 }
 
 export async function requireManualSupplements(tx:PostgresTransaction){
+  if(formalSchema(tx))return;
+
   const q=await tx.query(`SELECT 1 FROM workbench_reporter.supplement_migration m
     WHERE migration_id=$1 AND checksum_sha256=$2 AND (SELECT count(*) FROM workbench_reporter.supplement_migration)=1
       AND EXISTS (SELECT FROM pg_trigger WHERE tgrelid='intake.web_media_upload'::regclass

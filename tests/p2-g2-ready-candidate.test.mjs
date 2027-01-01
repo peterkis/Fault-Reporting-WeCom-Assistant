@@ -10,6 +10,17 @@ import { g2Hash } from '../app/server/src/p2-g2-validation-config.mjs';
 import { deriveG2TestEvidence } from '../app/server/src/p2-g2-test-evidence.mjs';
 import { configurationFixture } from './helpers/p2-g2-configuration-fixture.mjs';
 
+test('a clean app checkout can omit the retired prototype root, and any supplied web files are still bound',async t=>{
+ const root=mkdtempSync(path.join(tmpdir(),'g2-current-inputs-'));t.after(()=>rmSync(root,{recursive:true,force:true}));
+ for(const dir of G2_CANDIDATE_ROOTS)if(dir!=='web')mkdirSync(path.join(root,dir),{recursive:true});
+ for(const file of G2_CANDIDATE_FILES)writeFileSync(path.join(root,file),'{}');
+ mkdirSync(path.join(root,'app/h5/src'),{recursive:true});writeFileSync(path.join(root,'app/h5/src/main.tsx'),'CURRENT');
+ const first=g2CandidateInventory(root);assert.deepEqual(await g2CandidateInventoryAsync(root),first);
+ mkdirSync(path.join(root,'web'));writeFileSync(path.join(root,'web/own.html'),'ISOLATED');
+ assert.throws(()=>verifyG2Candidate(first.fingerprint,root),/CANDIDATE_CHANGED/u);
+ const changed=g2CandidateInventory(root);assert.ok(changed.files.some(f=>f.path==='web/own.html'));
+});
+
 test('candidate binds moved application sources and controls without reading local frontend state or changing legacy roots',async t=>{
  const root=mkdtempSync(path.join(tmpdir(),'g2-app-inputs-'));t.after(()=>rmSync(root,{recursive:true,force:true}));
  for(const dir of G2_CANDIDATE_ROOTS)mkdirSync(path.join(root,dir),{recursive:true});

@@ -136,7 +136,7 @@ const CardBase=memo(function CardBase({item,principal,search,selected,heat,relat
   const ring=heat?.ring??(tags.some(tag=>tag.key==='urge')?'attention':tags.some(tag=>tag.key==='review')?'review':undefined);
   // Card 30B / D4: presence subscribes only to this card's key; debounce in the display layer so outline and tags stay in sync.
   const presenceEnabled=principal.activity_enabled===true&&item.closure?.kind!=='DISMISSED';
-  const presence=usePresence({kind:item.kind,id:item.id},presenceEnabled);
+  const presence=usePresence({kind:item.kind,id:item.id},presenceEnabled,item.column);
   const debouncedPresence=useDebouncedPresence(presence);
   const presenceMode=presenceEnabled?presenceTone(debouncedPresence):undefined;
   const presenceTransition=usePresenceModeTransition(presenceMode);

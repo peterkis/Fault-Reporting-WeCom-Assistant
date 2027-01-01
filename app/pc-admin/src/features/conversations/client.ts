@@ -22,7 +22,9 @@ function time(v:unknown){const s=text(v);if(!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{
 export function decodeConversation(v:unknown):ConversationWorkspaceEntry{
   const o=object(v),s=object(o.session),a=object(o.assignment),h=o.handoff===null?null:object(o.handoff),i=o.canonical_item===null?null:object(o.canonical_item);
   if(i&&!['ticket','review','intake'].includes(text(i.kind)))bad();
-  return {session:{session_id:uuid(s.session_id),status:text(s.status),control_mode:text(s.control_mode),generation_version:integer(s.generation_version),row_version:integer(s.row_version),last_activity_at:time(s.last_activity_at)},participant_label:text(o.participant_label),topic:text(o.topic),channel_label:text(o.channel_label),
+  const topic=o.team_topic;
+  if(topic!==undefined&&(typeof topic!=='string'||! /^(FIRST|TOPIC_[A-F0-9]{32})$/u.test(topic)))bad();
+  return {...(typeof topic==='string'?{team_topic:topic}:{}),session:{session_id:uuid(s.session_id),status:text(s.status),control_mode:text(s.control_mode),generation_version:integer(s.generation_version),row_version:integer(s.row_version),last_activity_at:time(s.last_activity_at)},participant_label:text(o.participant_label),topic:text(o.topic),channel_label:text(o.channel_label),
     assignment:{status:text(a.status),assigned_to_me:bool(a.assigned_to_me),assigned_display_name:nullable(a.assigned_display_name)},handoff:h?{handoff_id:uuid(h.handoff_id),status:text(h.status),row_version:integer(h.row_version)}:null,capabilities:array(o.capabilities,text,32),
     canonical_item:i?{kind:i.kind as 'ticket'|'review'|'intake',id:uuid(i.id),number:text(i.number),title:text(i.title)}:null};
 }

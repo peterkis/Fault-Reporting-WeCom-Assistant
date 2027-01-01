@@ -275,15 +275,15 @@ test('conversation list SQL preserves a typed denial, maps storage timeouts to 5
   }
 });
 
-test('employee media verification keeps typed denials and reports database timeouts before headers',async()=>{
+test('item media verification keeps typed denials and reports database timeouts before headers',async()=>{
   const {createWorkbenchMediaHttp}=await import('../app/server/src/workbench-media-http.mjs');
   for(const [failure,status,code] of [[{code:'55P03'},503,'WORKBENCH_STORAGE_FAILED'],
     [Object.assign(new WorkbenchError('P2_016_FORBIDDEN',403),{cause:{code:'55P03'}}),403,'P2_016_FORBIDDEN'],
     [Object.assign(new Error('（合成）',{cause:{code:'57014'}}),{status:403,code:'P2_016_FORBIDDEN'}),403,'P2_016_FORBIDDEN']]){
-    const media=createWorkbenchMediaHttp({enabled:true,verifyLocalEmployee:async()=>{throw failure;}});
+    const media=createWorkbenchMediaHttp({media:null,authorize:async()=>{throw failure;}});
     try{
       await withServer(()=>({auth_method:'COOKIE',principal_id:principalId,expires_epoch_ms:expiresEpochMs()}),async origin=>{
-        const response=await fetch(origin+'/api/workbench/media/web/'+sessionId);
+        const response=await fetch(origin+'/api/workbench/items/ticket/'+sessionId+'/web-report/media/'+sessionId);
         assert.equal(response.status,status);
         assert.deepEqual(await response.json(),{error:{code,retryable:status===503}});
       },{authenticatedHandler:media.handler});
@@ -318,16 +318,16 @@ test('every authenticated dispatcher rule binds the original Cookie unless it na
   },{authenticatedHandler:async()=>{dispatches++;throw {code:'57014'};}});
 });
 
-test('employee media GET and HEAD recheck the bound Cookie before a pre-header storage response',async t=>{
+test('item media GET and HEAD recheck the bound Cookie before a pre-header storage response',async t=>{
   const {createWorkbenchMediaHttp}=await import('../app/server/src/workbench-media-http.mjs');
   const {READ_SESSION}=await import('../app/server/src/platform/transient-storage-failure.mjs');
   for(const method of ['GET','HEAD'])for(const revoked of [false,true])await t.test(`${method} ${revoked?'revoked':'active'}`,async()=>{
     const trace=[];
-    const media=createWorkbenchMediaHttp({enabled:true,media:{prepareEmployeeRead:async()=>{trace.push('read');throw {code:'57014'};}}});
+    const media=createWorkbenchMediaHttp({media:null,authorize:async()=>{trace.push('read');throw {code:'57014'};}});
     try{
-      await withServer(()=>({auth_method:'COOKIE',principal_id:principalId,employee_authenticated:true,expires_epoch_ms:expiresEpochMs(),
+      await withServer(()=>({auth_method:'COOKIE',principal_id:principalId,expires_epoch_ms:expiresEpochMs(),
         [READ_SESSION]:()=>{trace.push('original Cookie');if(revoked)throw new WorkbenchError(WORKBENCH_ERROR_CODES.unauthenticated,401);}}),async origin=>{
-        const response=await fetch(origin+'/api/workbench/media/web/'+sessionId,{method,headers:{cookie:'session=synthetic'}});
+        const response=await fetch(origin+'/api/workbench/items/ticket/'+sessionId+'/web-report/media/'+sessionId,{method,headers:{cookie:'session=synthetic'}});
         assert.equal(response.status,revoked?401:503);
         if(method==='HEAD')assert.equal(await response.text(),'');
         else assert.deepEqual(await response.json(),{error:{code:revoked?'WORKBENCH_UNAUTHENTICATED':'WORKBENCH_STORAGE_FAILED',retryable:!revoked}});
@@ -396,7 +396,7 @@ test('concrete staff HTTP reads recheck the very Cookie revoked at the query por
     proofRef:'tests/approved',proofKind:'SYNTHETIC',validationProfile:'ISOLATED_TEST'};
   const mapping=await createYxxDelegatedIdentityMapping({config:entry,accessTokenProvider:async()=>assert.fail('no member reads')});
   const notifications=createWorkbenchNotificationOptions({memberEntry:entry,appChannelAccountId:'test'},'test-key');
-  const selection={settings:{bindingsFile:'unused',phoneEnabled:false},entry,mapping,notifications,verifyMember:async()=>assert.fail('not reached')};
+  const selection={settings:{bindingsFile:'unused'},entry,mapping,notifications,verifyMember:async()=>assert.fail('not reached')};
 
   // These are end-user requests. Their verb, path and expected access are independent of
   // the dispatch classifier. A new read POST requires a working request and fault site.

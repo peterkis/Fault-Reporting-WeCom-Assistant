@@ -1,13 +1,21 @@
+import {onCurrentDatabase} from '../src/platform/formal-database.mjs';
+import {createP2016TicketQuery} from '../src/p2-016-ticket-query.mjs';
+import {createWorkbenchFollowUpSchedules} from '../src/workbench-follow-up-schedules.mjs';
+import {followUpDueSchemaReady} from './workbench-follow-up-due-migrate.mjs';
+import {createWorkbenchAttachmentStore} from '../src/workbench-attachment-store.mjs';
+import {requireManualSupplements} from '../src/manual-supplement-schema.mjs';
+import {manualFeedbackSchema} from '../src/manual-reporter-feedback-schema.mjs';
 import {requireIdentityDirectory} from '../src/manual-reporter-identity.mjs';
 import {createWorkbenchActorAvatarWorker,actorAvatarSchemaReady} from '../src/workbench-actor-avatars.mjs';
-import {mediaConversionDiagnosticsReady,mediaEmployeeReadSchemaReady} from '../src/yxx-h5-media.mjs';
+import {mediaConversionDiagnosticsReady,mediaPreviewSchemaReady} from '../src/yxx-h5-media.mjs';
 import {h5ImageCompressionAvailable} from '../src/yxx-h5-media-transcode.mjs';
 import {pathToFileURL} from 'node:url';
 import {runApp,runGateway,runWorker} from './p2-g1-process-role.mjs';
-import {readWorkbenchRoleSettings,readWorkbenchWorkerSettings,readWorkbenchH5RuntimeOptions,createWorkbenchNotificationOptions,resolveWorkbenchMention,configurationError} from '../src/human-workbench-configuration.mjs';
+import {registeredMediaSource,readWorkbenchRoleSettings,readWorkbenchWorkerSettings,readWorkbenchH5RuntimeOptions,createWorkbenchNotificationOptions,resolveWorkbenchMention,configurationError} from '../src/human-workbench-configuration.mjs';
 import type {WorkbenchRole,WorkerRoleSettings} from '../src/human-workbench-configuration.mjs';
-import {createP2016Runtime} from '../src/p2-016-runtime.mjs';
-import type {P2016RuntimeOptions,P2016ClosureFactory,ClosureNotificationInput} from '../src/p2-016-runtime.mjs';
+import {humanMemberService} from '../src/workbench-profile.mjs';
+import {createHumanWorkbenchRuntime} from '../src/p2-016-runtime.mjs';
+import type {P2016ClosureFactory,ClosureNotificationInput} from '../src/p2-016-runtime.mjs';
 import {createP2016ReporterAccess} from '../src/p2-016-reporter-access.mjs';
 import {createP2016TicketNotificationProjector} from '../src/p2-016-ticket-notification-projector.mjs';
 import {createP2016RealtimeProjector} from '../src/p2-016-realtime-projector.mjs';
@@ -50,17 +58,11 @@ import {claimIndexesSchemaReady} from './skip-locked-claims-migrate.mjs';
 import {requireWorkbenchSchemas,workbenchReleaseSchemaChecks} from '../src/workbench-schema-readiness.mjs';
 
 // Explicit recipe for this entry only. Unlisted Runtime options retain their defaults.
-export const HUMAN_WORKBENCH_OPTIONS={
- mvpNotificationsEnabled:true,
- ticketSelfHandlingEnabled:true,ticketConversationSelfHandlingEnabled:true,ticketAssignmentEnabled:true,ticketWaitingActionsEnabled:true,
- ticketStaffCompletionEnabled:true,ticketReopenRoundsEnabled:true,ticketRoundNotificationsEnabled:true,
- workbenchManualReviewEnabled:true,workbenchReviewResolveAndStartEnabled:true,workbenchManualReportsEnabled:true,
- workbenchConversationsEnabled:true,workbenchConversationInboxEnabled:true,workbenchRealtimeEnabled:true,
- workbenchInternalNotesEnabled:true,workbenchDraftRecoveryEnabled:false,workbenchSupplementFollowUpEnabled:true,
- workbenchPersonalReadEnabled:true,sourceGroupDirectoryEnabled:true,notificationExceptionsEnabled:true,
- botReporterFeedbackEnabled:true,botReporterFeedbackDraftRecoveryEnabled:false,
- yxxSelfService:{featureFlags:{YIXIAOXIU_SELF_SERVICE_ENABLED:true,YIXIAOXIU_MY_REPORTS_ENABLED:true},reporterFeedbackEnabled:true,reporterFeedbackDraftRecoveryEnabled:false},
-} satisfies Partial<P2016RuntimeOptions>;
+export async function requireHumanH5Writes(pool:PostgresPool){
+ try{await requireManualSupplements(pool);}catch{throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:manual_supplement_089');}
+ const status=await manualFeedbackSchema(pool).catch(()=>null);
+ if(status!=='NOOP_ALREADY_APPLIED')throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:manual_feedback_090');
+}
 
 /** Tests may replace external HTTP/SDK leaves only; parsing, auth, business, DB and all three roles remain real. */
 export interface WorkbenchExternalBoundaries {fetchImpl?:typeof fetch;clientFactory?:NonNullable<Parameters<typeof createP2G1WeComGateway>[0]>['clientFactory']}
@@ -74,7 +76,7 @@ export async function main(argv=process.argv.slice(2),boundaries:WorkbenchExtern
    const db=new URL(process.env.PILOT_DATABASE_URL??'');
    if(!['localhost','127.0.0.1'].includes(db.hostname)||!/^p2_015_[a-z0-9_]+$/u.test(db.pathname.slice(1))||!boundaries.fetchImpl)configurationError('isolatedBoundaries');
   }
-  return runHumanWorkbenchWorker(worker,process.env.PILOT_LOG_IDENTITY_HASH_KEY as string,process.env.P2_016_REPORTER_HMAC_SECRET as string,boundaries.fetchImpl??fetch);
+  return runHumanWorkbenchWorker(worker,process.env.PILOT_LOG_IDENTITY_HASH_KEY as string,process.env.P2_016_REPORTER_HMAC_SECRET as string,boundaries.fetchImpl??fetch,Boolean(boundaries.fetchImpl));
  }
  const s=readWorkbenchRoleSettings(role);
  if(s.memberEntry.validationProfile==='ISOLATED_TEST'){
@@ -86,7 +88,7 @@ export async function main(argv=process.argv.slice(2),boundaries:WorkbenchExtern
  const allowedHosts=[new URL(s.reporterOrigin).host],appNotifications=['VERIFIED_DELEGATED_MAPPING','VERIFIED_APP_OPENID'].includes(s.memberEntry.identityMode)?createWorkbenchNotificationOptions(s,reporterHmacSecret):null;
  const tokenProvider=createWeComAppTokenProvider({corpId:s.memberEntry.corpId,appSecret:process.env.APP_SECRET??'disabled',fetchImpl});
  const h5Options=role==='APP'?readWorkbenchH5RuntimeOptions():{enabled:false as const};
- const h5EntryReadEnabled=h5Options.enabled===true&&h5Options.performanceEnabled===true;
+ const h5EntryReadEnabled=h5Options.enabled===true;
  const applicationMemberVerifier=createApplicationMemberVerifier({accessTokenProvider:tokenProvider,fetchImpl,h5EntryReadEnabled});
  const access=(pool:PostgresPool)=>createP2016ReporterAccess({pool,enabled:true,hmacSecret:reporterHmacSecret});
  if(role==='APP'){
@@ -94,25 +96,31 @@ export async function main(argv=process.argv.slice(2),boundaries:WorkbenchExtern
   const mapping=['VERIFIED_DELEGATED_MAPPING','VERIFIED_APP_OPENID'].includes(s.memberEntry.identityMode)?await createYxxDelegatedIdentityMapping({config:s.memberEntry,accessTokenProvider:tokenProvider,fetchImpl}):null;
   const reporterDirectoryScope=s.reporterDirectory?reporterScope(s.reporterDirectory,s.memberEntry.corpId,s.memberEntry.agentId,s.memberEntry.validationProfile):null;
   const selection=s.reporterDirectory?.selection&&mapping&&appNotifications?{
-    ...(s.reporterDirectory.directoryIdentityEnabled&&s.reporterDirectory.contactCacheKeyFile?{identityFile:s.reporterDirectory.contactCacheKeyFile}:{}),
+    ...(s.reporterDirectory.identityMode==='VERIFIED_DIRECTORY'&&s.reporterDirectory.contactCacheKeyFile?{identityFile:s.reporterDirectory.contactCacheKeyFile}:{}),
     settings:s.reporterDirectory.selection,entry:s.memberEntry,mapping,verifyMember:applicationMemberVerifier,
     notifications:appNotifications,reporterSecret:reporterHmacSecret,detailKey:()=>process.env.THIRD_STAFF_SELECTION_KEY,fetchImpl,
   }:null;
   return runApp({publicOrigin:s.publicOrigin,externalSendEnabled:s.transportEnabled,retainSearchPlans:true,
    authenticationFactory:async({pool,publicOrigin})=>{
-    if(s.reporterDirectory?.manualSyncEnabled)await requireReporterSyncSchema(pool);
-    if(s.reporterDirectory?.pinyinEnabled)await requireReporterSearch(pool);
-    if(s.reporterDirectory?.directoryIdentityEnabled)await requireIdentityDirectory(pool);
+    await onCurrentDatabase(pool,s.memberEntry.validationProfile==='ISOLATED_TEST'&&Boolean(boundaries.fetchImpl));
+    if(h5Options.enabled)await requireHumanH5Writes(pool);
+    if(s.reporterDirectory)await requireReporterSyncSchema(pool);
+    if(s.reporterDirectory?.searchGrantsFile)await requireReporterSearch(pool);
+    if(s.reporterDirectory?.identityMode==='VERIFIED_DIRECTORY')await requireIdentityDirectory(pool);
     if(s.reporterDirectory?.contactCacheKeyFile){contactKey(s.reporterDirectory.contactCacheKeyFile);await requireReporterContacts(pool);}
     const staff=s.staffRoot?createStaffAccess(pool,staffScope(s.staffRoot,s.memberEntry.corpId,s.memberEntry.agentId),applicationMemberVerifier,tokenProvider,fetchImpl):null;
     const auth=createWeComWorkbenchAuthentication({pool,publicOrigin,reporterDirectoryScope,
-      ...(reporterDirectoryScope&&s.reporterDirectory?.manualSyncEnabled?{reporterSyncAdmin:createReporterSyncAdmin(pool,reporterDirectoryScope)}:{}),...(staff?{staff}:{}),corpId:s.memberEntry.corpId,agentId:s.memberEntry.agentId,identityHashKey:identityHmacKey,accessTokenProvider:tokenProvider,...(applicationMemberVerifier.profileRead?{profileReader:applicationMemberVerifier.profileRead}:{}),fetchImpl});
+      ...(reporterDirectoryScope?{reporterSyncAdmin:createReporterSyncAdmin(pool,reporterDirectoryScope)}:{}),...(staff?{staff}:{}),corpId:s.memberEntry.corpId,agentId:s.memberEntry.agentId,identityHashKey:identityHmacKey,accessTokenProvider:tokenProvider,...(applicationMemberVerifier.profileRead?{profileReader:applicationMemberVerifier.profileRead}:{}),fetchImpl});
     try{await auth.initialize();return auth;}catch(error){await auth.close();throw error;}
    },
    runtimeFactory:options=>{
-    const runtime=createP2016Runtime({...options,...HUMAN_WORKBENCH_OPTIONS,
-     ...(reporterDirectoryScope&&s.reporterDirectory?.searchGrantsFile?{reporterSuggestions:{scope:reporterDirectoryScope,file:s.reporterDirectory.searchGrantsFile,...(s.reporterDirectory.contactCacheKeyFile?{contactCacheKeyFile:s.reporterDirectory.contactCacheKeyFile}:{}),secret:identityHmacKey,pinyinEnabled:s.reporterDirectory.pinyinEnabled===true,...(s.reporterDirectory.candidateSexDictionary?{candidateSexDictionary:s.reporterDirectory.candidateSexDictionary}:{}),...(selection?{selection}:{})}}:{}),
-     workbenchManualReportDraftRecoveryEnabled:s.workbenchManualReportDraftRecoveryEnabled===true,workbenchSearchEnabled:s.workbenchSearchEnabled===true,workbenchMediaEmployeeReadEnabled:s.workbenchMediaEmployeeReadEnabled,workbenchActorAvatarsEnabled:s.workbenchActorAvatarsEnabled,workbenchRemindersEnabled:s.workbenchRemindersEnabled===true,workbenchFollowEnabled:s.workbenchFollowEnabled===true,workbenchReporterProfilesEnabled:s.workbenchReporterProfilesEnabled===true,...(s.closureNotificationUndoWindowMs!==undefined?{closureNotificationUndoWindowMs:s.closureNotificationUndoWindowMs}:{}),...(s.claimNotificationUndoWindowMs!==undefined?{claimNotificationUndoWindowMs:s.claimNotificationUndoWindowMs}:{}),...(!mapping?{yxxSelfService:null,botReporterFeedbackEnabled:false}:{}),identityHmacKey,workbenchAuthentication:options.authentication,
+    const source=registeredMediaSource(process.env);
+    const key=source?Buffer.from(source.keyHex,'hex'):null;
+    const attachmentStore=source&&key?createWorkbenchAttachmentStore({root:source.root,key}):null;
+    key?.fill(0);
+    const runtime=createHumanWorkbenchRuntime({...options,attachmentStore,
+     ...(reporterDirectoryScope&&s.reporterDirectory?.searchGrantsFile?{reporterSuggestions:{scope:reporterDirectoryScope,file:s.reporterDirectory.searchGrantsFile,...(s.reporterDirectory.contactCacheKeyFile?{contactCacheKeyFile:s.reporterDirectory.contactCacheKeyFile}:{}),secret:identityHmacKey,...(s.reporterDirectory.candidateSexDictionary?{candidateSexDictionary:s.reporterDirectory.candidateSexDictionary}:{}),...(selection?{selection}:{})}}:{}),
+     workbenchManualReportDraftRecoveryEnabled:s.workbenchManualReportDraftRecoveryEnabled===true,...(s.actorAvatarSource?{actorAvatarSource:s.actorAvatarSource}:{}),workbenchReporterProfilesEnabled:s.workbenchReporterProfilesEnabled===true,...(s.closureNotificationUndoWindowMs!==undefined?{closureNotificationUndoWindowMs:s.closureNotificationUndoWindowMs}:{}),...(s.claimNotificationUndoWindowMs!==undefined?{claimNotificationUndoWindowMs:s.claimNotificationUndoWindowMs}:{}),identityHmacKey,workbenchAuthentication:options.authentication,
     flags,
     applicationMemberVerifier,h5EntryMemberVerifier:h5EntryReadEnabled?applicationMemberVerifier.h5EntryRead:null,yxxH5:{...h5Options,accessTokenProvider:tokenProvider,fetchImpl},groupNotificationTargets:s.groupNotificationTargets??[],reporterOrigin:s.reporterOrigin,reporterHmacSecret,reporterPolicy:'MEMBER_REQUIRED',reporterMemberEntry:s.memberEntry,identityMapping:mapping,appNotifications,allowedHosts,
     wecomWebOAuth:{enabled:true,corpId:s.memberEntry.corpId,agentId:s.memberEntry.agentId,resolveCode:createWeComOAuthCodeResolver({accessTokenProvider:tokenProvider,fetchImpl})}});
@@ -132,6 +140,7 @@ export async function main(argv=process.argv.slice(2),boundaries:WorkbenchExtern
  const memberAdmission=s.botInboundEnabled?createWorkbenchBotMemberAdmission({botId:s.botId,accessTokenProvider:tokenProvider,fetchImpl}):null;
  return runGateway({
   beforeReady:async input=>{
+   if(await onCurrentDatabase(input.pool,s.memberEntry.validationProfile==='ISOLATED_TEST'&&Boolean(boundaries.fetchImpl)))return;
    await requireServiceClosureSchema(input);await requireCompletionDismissalSchema(input);await requireNotificationVocabularySchema(input);await requireSystemClosureRestoreSchema(input);await requireTicketTerminalAtSchema(input);
    requireWorkbenchSchemas(await workbenchReleaseSchemaChecks(input.pool),'HUMAN_WORKBENCH');
   },
@@ -155,9 +164,8 @@ export async function main(argv=process.argv.slice(2),boundaries:WorkbenchExtern
  });
  }
 }
-function runHumanWorkbenchWorker(s:WorkerRoleSettings,identityHmacKey:string,reporterHmacSecret:string,fetchImpl:typeof fetch){
- const h5Options={...readWorkbenchH5RuntimeOptions(process.env,{worker:true}),employeeReadEnabled:s.workbenchMediaEmployeeReadEnabled===true};
- if(h5Options.employeeReadEnabled&&!h5Options.enabled)configurationError('workbenchMediaEmployeeReadEnabled');
+function runHumanWorkbenchWorker(s:WorkerRoleSettings,identityHmacKey:string,reporterHmacSecret:string,fetchImpl:typeof fetch,isolatedFixture:boolean){
+ const h5Options=readWorkbenchH5RuntimeOptions(process.env,{worker:true});
  let shared:SharedReporterFields|undefined;
  const profileToken=s.reporterProfiles?createWeComAppTokenProvider({corpId:s.reporterProfiles.corpId,appSecret:process.env.APP_SECRET as string,fetchImpl}):null;
   const phones=(s.reporterPhones||s.reporterSex)&&s.reporterProfiles&&profileToken?createReporterPhoneDirectory({
@@ -170,29 +178,33 @@ function runHumanWorkbenchWorker(s:WorkerRoleSettings,identityHmacKey:string,rep
   applicationScope:{corpId:s.reporterProfiles.corpId,agentId:s.reporterProfiles.agentId,scopeSecret:reporterHmacSecret}}):null;
  const access=(pool:PostgresPool)=>createP2016ReporterAccess({pool,enabled:true,hmacSecret:reporterHmacSecret});
  return runWorker({deliveryAttemptAdmissionFactory:()=>createMvpNotificationAdmission(),reportCycleHealth:true,beforeReady:async({pool})=>{
-  await requireServiceClosureSchema({pool});
+  const current=await onCurrentDatabase(pool,isolatedFixture);
+  if(!current)await requireServiceClosureSchema({pool});
   if(s.reporterSex?.botEnabled&&!await botReporterSexReady(pool))throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:bot_reporter_sex');
   // ADR-0058: the closure vocabulary is checked after the role's own schema checks, on every path.
   await (async()=>{
-  if(s.reporterDirectory?.manualSyncEnabled)await requireReporterSyncSchema(pool);
+  if(s.reporterDirectory)await requireReporterSyncSchema(pool);
   if(s.actorAvatars?.rootRef&&!await actorAvatarSchemaReady(pool))throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:actor_avatar_cache');
   if(s.reporterSex&&await reporterProfileVersion(pool)!=='081')throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:ticket_reporter_sex');
   if(directory&&!await ticketReporterProfilesSchemaReady(pool))throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:ticket_reporter_profiles_schema');
+  if(!current&&!await followUpDueSchemaReady(pool))throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:follow_up_due_schema');
   if(!h5Options.enabled)return;
-  if(h5Options.employeeReadEnabled&&(!await mediaEmployeeReadSchemaReady(pool)||!await mediaVideoToolsReady(h5Options)))throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:employee_media_previews');
-  if(h5Options.compressionEnabled&&!await mediaConversionDiagnosticsReady(pool))throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:h5_media_conversion_diagnostics');
-  if(h5Options.compressionEnabled&&!await h5ImageCompressionAvailable())configurationError('h5_image_codec');
-  const migrations=['064_yixiaoxiu_h5_member_service','065_yixiaoxiu_h5_web_media',...(h5Options.performanceEnabled===true||h5Options.employeeReadEnabled?['066_yixiaoxiu_h5_media_previews']:[]),...(h5Options.employeeReadEnabled?['070_workbench_media_video_thumbnails']:[]),...(h5Options.compressionEnabled===true?['069_h5_media_conversion_diagnostics']:[])];
-  if((await pool.query('SELECT migration_id FROM platform.schema_migration WHERE migration_id=ANY($1::text[])',[migrations])).rowCount!==migrations.length)throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:yxx_h5_schema');
+  if(!await mediaPreviewSchemaReady(pool)||!await mediaVideoToolsReady(h5Options))throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:media_previews');
+  if(!await mediaConversionDiagnosticsReady(pool))throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:h5_media_conversion_diagnostics');
+  if(!await h5ImageCompressionAvailable())configurationError('h5_image_codec');
+  const migrations=['064_yixiaoxiu_h5_member_service','065_yixiaoxiu_h5_web_media','066_yixiaoxiu_h5_media_previews','070_workbench_media_video_thumbnails','069_h5_media_conversion_diagnostics'];
+  if(!current&&(await pool.query('SELECT migration_id FROM platform.schema_migration WHERE migration_id=ANY($1::text[])',[migrations])).rowCount!==migrations.length)throw new Error('HUMAN_WORKBENCH_SCHEMA_REQUIRED:yxx_h5_schema');
   })();
+  if(!current){
   await requireCompletionDismissalSchema({pool});
   await requireNotificationVocabularySchema({pool});await requireSystemClosureRestoreSchema({pool});await requireTicketTerminalAtSchema({pool});
   requireWorkbenchSchemas(await workbenchReleaseSchemaChecks(pool),'HUMAN_WORKBENCH');
   requireWorkbenchSchemas({skip_locked_claims_schema:await claimIndexesSchemaReady(pool)},'HUMAN_WORKBENCH');
+  }
   const d=s.reporterDirectory;
-  if(d?.directoryIdentityEnabled)await requireIdentityDirectory(pool);
+  if(d?.identityMode==='VERIFIED_DIRECTORY')await requireIdentityDirectory(pool);
   if(d?.contactCacheKeyFile){contactKey(d.contactCacheKeyFile);await requireReporterContacts(pool);}
-  if(d?.pinyinEnabled)await initializeReporterSearch(pool,reporterScope(d,d.corpId,d.agentId,d.validationProfile));
+  if(d?.searchScope)await initializeReporterSearch(pool,d.searchScope);
  },extensionFactory:({pool})=>{
   const localDirectory=s.reporterDirectory;
   if(localDirectory?.contactCacheKeyFile&&s.reporterSex)shared=sharedReporterFields(pool,
@@ -206,17 +218,27 @@ function runHumanWorkbenchWorker(s:WorkerRoleSettings,identityHmacKey:string,rep
   const avatars=s.actorAvatars?.rootRef?createWorkbenchActorAvatarWorker({pool,keyProvider:()=>process.env.THIRD_STAFF_INFO_SYNC_KEY??'',rootRef:s.actorAvatars?.rootRef,fetchImpl,enabled:true}):null;
   const notifications=createP2016TicketNotificationProjector({mvpPolicy:true,enabled:true,cardEnabled:true,reporterAccess:access(pool),explicitReferenceEnabled:true,roundNotificationBotId:s.botId,...(s.closureNotificationUndoWindowMs!==undefined?{closureNotificationUndoWindowMs:s.closureNotificationUndoWindowMs}:{})});
   const realtime=createP2016RealtimeProjector({pool,enabled:true});
+  const followUp=createWorkbenchFollowUpSchedules({pool,enabled:true,query:createP2016TicketQuery({pool,enabled:true}),realtimeProjector:realtime.ticket});
+  let nextFollowUp=0;
+  async function publishDueReminders(){
+    if(performance.now()<nextFollowUp)return;
+    nextFollowUp=performance.now()+5000;
+    // Only the schedule-version marker and the internal SSE signal are
+    // appended. Do not use the sender or the messaging outbox here.
+    const {scanned}=await followUp.runDueBatch({limit:20});
+    if(scanned===20)nextFollowUp=0;
+  }
   const h5=createYxxH5Runtime({pool,scopeSecret:reporterHmacSecret,options:h5Options,role:'WORKER',...(phones?{directoryPort:phones.directoryPort,phoneScope:phones.phoneScope,verifyCurrentMember:phones.verifyCurrentMember}:{}),
    ...(phones&&s.reporterSex?{reporterFields:{readFields:phones.readFields,phoneEnabled:Boolean(s.reporterPhones),sinceEpochMs:s.reporterSex.sinceEpochMs}}:{})});
   const profiles=directory&&s.reporterProfiles?createTicketReporterProfileWorker({pool,botId:s.botId,identityHmacKey,directoryPort:directory,enabled:true,
    ...(s.reporterSex?.botEnabled?{botReporterSexEnabled:true,botReporterSexSinceEpochMs:s.reporterSex.sinceEpochMs}:{}),
    applicationScope:{corpId:s.reporterProfiles.corpId,agentId:s.reporterProfiles.agentId,scopeSecret:reporterHmacSecret}}):null;
-  const orchestration=createP2016OrchestrationWorker({pool,mvpPolicy:true,notifications,realtime,identityHmacKey,yxxSelfService:HUMAN_WORKBENCH_OPTIONS.yxxSelfService,...(directory?{directoryPort:directory,reuseRecordedProfile:true}:{})});
+  const orchestration=createP2016OrchestrationWorker({pool,mvpPolicy:true,notifications,realtime,identityHmacKey,yxxSelfService:humanMemberService,...(directory?{directoryPort:directory,reuseRecordedProfile:true}:{})});
   const closure=(createTicketClosureService as typeof createTicketClosureService & P2016ClosureFactory)({pool,beforeTransaction:realtime.lock,resolveReporterActor:async()=>null,outbox:{enqueueTicketEvent:async(input:ClosureNotificationInput)=>{
    const n=await notifications.project(input);await realtime.ticket(input);return {...n,delivery_ids:n.delivery_id?[n.delivery_id]:[]};
   }}});
   const actions=createTicketActionService({pool,authorize:async({actor,action})=>actor.type==='SYSTEM'&&action==='auto-complete',afterAction:closure.afterTicketAction});
-  return {runOnce:async()=>{await orchestration.processDueBatch({feature_flags:{RULE_FIRST_ORCHESTRATION_ENABLED:true,MANUAL_REVIEW_QUEUE_ENABLED:true},batch_size:20});await notifications.projectPendingClosures({pool});await profiles?.runOnce();await closure.runAutoCompleteReminders({limit:20});await closure.runAutoComplete({actionService:actions,limit:20});await realtime.runOnce();await h5.runOnce();await avatars?.runOnce().catch(()=>{});staff?.tick();reporters?.tick();contacts?.tick();},close:async()=>{await contacts?.close();await reporters?.close();await staff?.close();phones?.close();await avatars?.close();await h5.close();}};
+  return {runOnce:async()=>{await orchestration.processDueBatch({feature_flags:{RULE_FIRST_ORCHESTRATION_ENABLED:true,MANUAL_REVIEW_QUEUE_ENABLED:true},batch_size:20});await notifications.projectPendingClosures({pool});await profiles?.runOnce();await closure.runAutoCompleteReminders({limit:20});await closure.runAutoComplete({actionService:actions,limit:20});await realtime.runOnce();await h5.runOnce();await avatars?.runOnce().catch(()=>{});staff?.tick();reporters?.tick();contacts?.tick();await publishDueReminders();},close:async()=>{await contacts?.close();await reporters?.close();await staff?.close();phones?.close();await avatars?.close();await h5.close();}};
  }});
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)await main().catch(error=>{

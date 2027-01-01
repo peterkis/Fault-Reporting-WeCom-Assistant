@@ -1,3 +1,4 @@
+import {formalSchema} from './platform/formal-database.mjs';
 import {createHash} from 'node:crypto';
 import type {PostgresTransaction} from './platform/postgres-pool.mjs';
 import {readCatalogRow} from './platform/postgres-catalog.mjs';
@@ -44,6 +45,8 @@ async function verifiedActor(tx:PostgresTransaction){
 }
 
 export async function manualFeedbackSchema(tx:PostgresTransaction){
+  if(formalSchema(tx))return 'NOOP_ALREADY_APPLIED';
+
   return await verifiedActor(tx)===null?'PENDING':'NOOP_ALREADY_APPLIED';
 }
 

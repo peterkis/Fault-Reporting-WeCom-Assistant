@@ -1,3 +1,4 @@
+import {conversationTopicsSchema} from '../../app/server/scripts/conversation-topics-migrate.mjs';
 import {assertLocalDateTime} from '../../app/server/src/platform/time-contract.mjs';
 import {createPilotTicketCore} from '../../app/server/src/p1-005-pilot-ticket-core.mjs';
 import {migrateTicketReporterProfiles} from '../../app/server/scripts/ticket-reporter-profiles-migrate.mjs';
@@ -75,17 +76,17 @@ export async function seedCard21Conversation(f:T22Fixture){
   await f.runtime.coordinator.runOnce();
   await f.pool.query('UPDATE conversation.item SET text=$2,occurred_at=$3::timestamp WHERE session_id=$1::uuid AND sequence_no=1',[session.id,'护士站打印设备连接异常，请协助排查（合成）。',dates.yesterday+' 16:40:00']);
   await f.pool.query('UPDATE conversation.item SET text=$3,occurred_at=$2::timestamp WHERE session_id=$1::uuid AND sequence_no=2',[session.id,dates.yesterday+' 16:52:00','已重启打印机和电脑，仍然无法输出交接班记录（合成）。']);
-  assert.equal((await conversationPost(f.origin,f.cookie,session.id,'takeover',freshCommand())).status,200);
+  assert.equal((await conversationPost(f.origin,f.cookie,session.id,'takeover',{...freshCommand(),team_topic:'FIRST'})).status,200);
   await f.runtime.coordinator.runOnce();
   const sent:string[]=[];
   for(const text of ['我先核对终端和打印队列，后续通过 Bot 私聊联系您（合成）。','排查记录（合成）：已经核对终端网络、打印队列和设备连接，接下来需要继续检查驱动配置与打印服务状态，确认各项配置后再逐一尝试输出交接班记录，请先保留当前文件并等待处理结果。']){
     const entry=await (await fetch(f.origin+'/api/workbench/conversations/'+session.id+'?view=chat',{headers:{cookie:f.cookie}})).json() as {session:{row_version:number}};
-    const response=await conversationPost(f.origin,f.cookie,session.id,'messages',{...freshCommand(entry.session.row_version),text});assert.equal(response.status,202);
+    const response=await conversationPost(f.origin,f.cookie,session.id,'messages',{...freshCommand(entry.session.row_version),team_topic:'FIRST',text});assert.equal(response.status,202);
     sent.push(String((await response.json() as {message_id:string}).message_id));
     await f.runtime.coordinator.runOnce();
   }
   const current=await (await fetch(f.origin+'/api/workbench/conversations/'+session.id+'?view=chat',{headers:{cookie:f.cookie}})).json() as {session:{row_version:number}};
-  assert.equal((await conversationPost(f.origin,f.cookie,session.id,'internal-notes',{...freshCommand(current.session.row_version),text:'已联系同事协助检查打印服务，待核对配置后继续处理（合成）。本次需要同步检查网络连接、设备驱动和打印队列，逐项记录排查结果，确认恢复后再通知报修人验收，避免重复操作影响现场工作。'})).status,201);
+  assert.equal((await conversationPost(f.origin,f.cookie,session.id,'internal-notes',{...freshCommand(current.session.row_version),team_topic:'FIRST',text:'已联系同事协助检查打印服务，待核对配置后继续处理（合成）。本次需要同步检查网络连接、设备驱动和打印队列，逐项记录排查结果，确认恢复后再通知报修人验收，避免重复操作影响现场工作。'})).status,201);
   await f.runtime.coordinator.runOnce();
   const controlReady=(await f.pool.query<{ready:boolean}>("SELECT EXISTS(SELECT 1 FROM conversation.item WHERE session_id=$1::uuid AND item_type='HANDOFF_EVENT') AS ready",[session.id])).rows[0]?.ready;
   assert.equal(controlReady,true,'synthetic control event is projected before date arrangement');
@@ -115,7 +116,7 @@ export async function seedCard23Conversation(f:T22Fixture){
     const response=await fetch(f.origin+'/api/workbench/conversations/'+session.id+'?view=chat',{headers:{cookie:f.cookie}});
     assert.equal(response.status,200);
     const current=await response.json() as {session:{row_version:number}};
-    const result=await conversationPost(f.origin,f.cookie,session.id,'messages',{...freshCommand(current.session.row_version),text});assert.equal(result.status,202);
+    const result=await conversationPost(f.origin,f.cookie,session.id,'messages',{...freshCommand(current.session.row_version),team_topic:'FIRST',text});assert.equal(result.status,202);
     sent.push(String((await result.json() as {message_id:string}).message_id));
   }
   await f.runtime.coordinator.runOnce();
@@ -146,7 +147,7 @@ export async function seedCard23Conversation(f:T22Fixture){
   ] as const){
     const contact=await addInboxSession(f.pool,{reporter:'v23-synthetic-'+key,group:'v23-synthetic-group',text:'打印与护理系统检查主题（合成）'});
     await attachInboxJourney(f.pool,contact,{name,department:'合成信息科（合成）'});contacts[key]=contact;
-    if(key==='earlier')assert.equal((await conversationPost(f.origin,f.handlerCookie,contact.id,'takeover',freshCommand())).status,200);
+    if(key==='earlier')assert.equal((await conversationPost(f.origin,f.handlerCookie,contact.id,'takeover',{...freshCommand(),team_topic:'FIRST'})).status,200);
     await f.runtime.coordinator.runOnce();
     await f.pool.query('UPDATE conversation.session SET last_activity_at=$2::timestamp WHERE id=$1::uuid',[contact.id,at]);
   }
@@ -154,16 +155,15 @@ export async function seedCard23Conversation(f:T22Fixture){
   return {...data,sent,contacts,systemId:system.id,reporterItems:items.slice(0,2).map(item=>item.id)};
 }
 
-/** Card25B: persisted synthetic waiting starts; release time is intentionally newer than Session start. */
+/** Team reception uses the current topic or Session start. */
 export async function seedCard25bConversation(f:T22Fixture){
   const clock=(await f.pool.query<{at:string}>("SELECT to_char(platform.local_now(),'YYYY-MM-DD HH24:MI:SS') AS at")).rows[0];assert.ok(clock);
   const epoch=Date.parse(clock.at.replace(' ','T')+'+08:00'),local=(minutes:number)=>new Date(epoch-minutes*60000+28800000).toISOString().slice(0,19).replace('T',' '),contacts:InboxSession[]=[];
   for(const [key,name,minutes] of [['twelve','宋岚（合成）',12],['two','许初（合成）',120],['five','何明（合成）',300],['assigned','林舟（合成）',2880]] as const){
     const contact=await addInboxSession(f.pool,{reporter:'v25b-synthetic-'+key,group:'v25b-synthetic-group',text:'终端设备与打印服务检查，请协助处理（合成）。'});
     await attachInboxJourney(f.pool,contact,{name,department:'信息科（合成）'});
-    await f.pool.query('UPDATE conversation.session SET started_at=$2::timestamp WHERE id=$1::uuid',[contact.id,local(key==='five'?480:minutes)]);
-    if(key==='five'){const principal=f.principals[0];assert.ok(principal);await inboxControlAt(f.pool,contact.id,principal.id,'TAKEOVER',local(360));await inboxControlAt(f.pool,contact.id,principal.id,'RELEASE',local(300));}
-    if(key==='assigned'){assert.equal((await conversationPost(f.origin,f.cookie,contact.id,'takeover',freshCommand())).status,200);for(let index=0;index<101;index++)await appendT22LiveItem(f.pool,contact.id,'待阅读检查记录 '+(index+1)+'（合成）。');}
+    await f.pool.query('UPDATE conversation.session SET started_at=$2::timestamp WHERE id=$1::uuid',[contact.id,local(minutes)]);
+    if(key==='assigned'){assert.equal((await conversationPost(f.origin,f.cookie,contact.id,'takeover',{...freshCommand(),team_topic:'FIRST'})).status,200);for(let index=0;index<101;index++)await appendT22LiveItem(f.pool,contact.id,'待阅读检查记录 '+(index+1)+'（合成）。');}
     contacts.push(contact);
   }
   await f.runtime.coordinator.runOnce();
@@ -172,16 +172,18 @@ export async function seedCard25bConversation(f:T22Fixture){
   return {twelve,two,five,assigned,epoch};
 }
 
-/** Card26: the existing grouped messages, associated ticket and real release command. */
+/** Card26: the existing grouped messages, associated ticket and a pending team reception. */
 export async function seedCard26Conversation(f:T22Fixture){
-  const data=await seedCard23Conversation(f),principal=f.principals[0];assert.ok(principal);
+  const data=await seedCard23Conversation(f);
+  await conversationTopicsSchema(f.pool,true);
+  const marker=data.reporterItems[0];assert.ok(marker);
+  const current=await f.pool.query<{version:number}>('SELECT row_version::int AS version FROM conversation.session WHERE id=$1',[data.session.id]);
+  const split=await conversationPost(f.origin,f.cookie,data.session.id,'topic-starts',{...freshCommand(current.rows[0]?.version),item_id:marker});
+  assert.equal(split.status,200,await split.text());
   const clock=(await f.pool.query<{at:string}>("SELECT to_char(platform.local_now(),'YYYY-MM-DD HH24:MI:SS') AS at")).rows[0];assert.ok(clock);
   const epoch=Date.parse(clock.at.replace(' ','T')+'+08:00'),local=(minutes:number)=>new Date(epoch-minutes*60000+28800000).toISOString().slice(0,19).replace('T',' ');
   await f.pool.query('UPDATE conversation.session SET started_at=$2::timestamp WHERE id=$1::uuid',[data.session.id,local(480)]);
-  // Existing messages already appended current realtime events. Release monotonically,
-  // then arrange the synthetic read timestamp just like the fixture's message dates.
-  await inboxControlAt(f.pool,data.session.id,principal.id,'RELEASE',clock.at);
-  await f.pool.query('UPDATE conversation.assignment SET released_at=$2::timestamp WHERE session_id=$1::uuid',[data.session.id,local(300)]);
+  await f.pool.query('UPDATE workbench_chat.topic_start SET created_at=$2::timestamp WHERE item_id=$1::uuid',[marker,local(300)]);
   // Nine visible group origins exercise the existing eight-source lower-bound presentation.
   for(let index=0;index<8;index++){
     const contact=await addInboxSession(f.pool,{reporter:data.session.reporter,group:'v26-synthetic-source-'+index,text:'同一报修人的独立服务主题 '+(index+1)+'（合成）'});

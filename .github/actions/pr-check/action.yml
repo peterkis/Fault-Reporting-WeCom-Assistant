@@ -66,6 +66,27 @@ runs:
       npm run migration:build 2>&1 | tee "$RUNNER_TEMP/pr-check/build.txt"
       node .build/tools/gate.mjs types 2>&1 | tee "$RUNNER_TEMP/pr-check/types.txt"
       node .build/tools/check-agent-docs.mjs
+  - name: Check the formal installer in a separate empty PG18 database
+    if: ${{ inputs.database == 'true' && startsWith(inputs.shard, '1-of-') }}
+    shell: bash
+    run: |
+      set -euo pipefail
+      node --input-type=module <<'NODE'
+      import assert from 'node:assert/strict';
+      import {spawnSync} from 'node:child_process';
+      import {withP2015IsolatedDatabase} from './.build/runtime/tests/helpers/p2-015-postgres-harness.mjs';
+      await withP2015IsolatedDatabase({databaseUrl:process.env.PILOT_DATABASE_URL,purpose:'b0001ci',run:async f=>{
+        const env={...process.env,PILOT_DATABASE_URL:f.databaseUrl,WORKBENCH_EXPECTED_DATABASE:f.databaseName};
+        for(const action of ['status','init','init','migrate','verify']){
+          const result=spawnSync(process.execPath,['.build/runtime/app/server/scripts/formal-db.mjs',action],{env,encoding:'utf8'});
+          assert.equal(result.status,0,result.stderr);
+          const state=JSON.parse(result.stdout);
+          assert.equal(state.state,action==='status'?'EMPTY':'CURRENT');
+          console.log(action,state.state,state.version);
+        }
+        assert.equal((await f.pool.query("SELECT to_regclass('platform.schema_migration') AS previous")).rows[0].previous,null);
+      }});
+      NODE
   - name: Initialize only the selected isolated database
     if: ${{ inputs.database == 'true' }}
     shell: bash

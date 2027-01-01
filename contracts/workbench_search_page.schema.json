@@ -478,7 +478,7 @@
             "required": ["value", "source"],
             "properties": {
               "value": {"enum": ["MALE", "FEMALE"]},
-              "source": {"enum": ["REPORT_SNAPSHOT", "LATER_LOOKUP", "HISTORICAL_EVIDENCE"]}
+              "source": {"enum": ["REPORT_SNAPSHOT", "LATER_LOOKUP"]}
             }
           },
           "reporter_profile": {

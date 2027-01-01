@@ -21,10 +21,10 @@
 
 ## 工作人员
 
-[补充跟进](../workbench/supplement-follow-up-design.md)只提供逐份状态。正文和附件定位只通过当前获权的工单详情返回。处理情况只供内部使用，不改派、不接单、不自动回复。员工媒体开关已启用时使用[员工媒体](../workbench/employee-media.md)。按工单授权的原件入口是 `GET /api/workbench/items/ticket/{ticketId}/manual-supplements/media/{mediaRef}?variant=ORIGINAL`，校验当前会话、工单、受理、旅程和材料留存。媒体清理仍归原 H5 Worker。
+[补充跟进](../workbench/supplement-follow-up-design.md)只提供逐份状态。正文只从当前获权的工单详情读取，报修资料清单按相同工单 READ 展示有效的代录补充附件，无需领取、跟进或回复权限。内部处置记录不进入报修资料。使用 [工单媒体](../workbench/employee-media.md) 的 `GET /api/workbench/items/ticket/{ticketId}/manual-supplements/media/{mediaRef}`、HEAD 及单 Range，核实会话、工单、受理、旅程、原始报修人、补充记录与附件留存。到期清理仍归 H5 Worker。
 
 ## 启用与暂停
 
 先核对[088 代录资料](../workbench/manual-directory-admission.md)及 065 媒体登记、目标库名和备份。使用 `PILOT_DATABASE_URL` 与 `WORKBENCH_EXPECTED_DATABASE`，执行 `node .build/runtime/app/server/scripts/manual-supplement-migrate.mjs --check` 只读预检。仅在具名授权范围内用 `--apply` 安装[089 扩展](../../../app/server/scripts/manual-supplement-migrate.mts)，再检查应为 `NOOP_ALREADY_APPLIED`。安装需短时独占媒体表。保留旧外键及 Web 约束，增加预留工单、版本和材料关联，使用独立迁移登记。
 
-启用 H5、本人列表、自助写入、代录本人核验及工作人员补充跟进后，将 `YIXIAOXIU_H5_MANUAL_SUPPLEMENT_ENABLED` 设为 `true` 才开放入口。默认关闭。暂停时设回 `false` 并重新加载受控配置，保留 089、原记录和历史读取。无需关闭 H5 或清除附件。
+正式工作台启用 H5 时校验 089、090。代录本人补充随 H5 装配，仅在本人绑定有效、我的工单与自助写权限有效、状态和版本允许时提交。撤销新写权限后仍按当前本人读权核对原 UUID。暂停或回退时保留 089、原记录与历史附件。

@@ -16,6 +16,26 @@ const people=new Map<string,People>();
 const listeners=new Map<string,Set<()=>void>>();
 const rendered=new Map<string,{target:WorkbenchActivityTarget;count:number}>();
 const pendingClears=new Map<string,symbol>();
+// A board move may span two React commits. Only a different column in the
+// same login can adopt this presentation snapshot. It is never a read grant.
+const crossings=new Map<string,{from:string;value:People;until:number;timer:ReturnType<typeof setTimeout>}>();
+const crossingWindow=2000;
+function dropCrossing(key:string){
+  const old=crossings.get(key);if(!old)return;
+  clearTimeout(old.timer);crossings.delete(key);emit(key);
+}
+function rememberColumn(key:string,from:string){
+  const value=people.get(key);
+  if(!value?.length||!enabled())return;
+  const until=Math.min(Date.now()+crossingWindow,...value.map(p=>Number(p.expires_epoch_ms)));
+  if(until<=Date.now())return;
+  dropCrossing(key);
+  if(crossings.size>=PRESENCE_MAX_TARGETS)dropCrossing(crossings.keys().next().value??'');
+  crossings.set(key,{from,value,until,timer:setTimeout(()=>dropCrossing(key),until-Date.now())});
+}
+function denied(error:unknown){
+  return !!error&&typeof error==='object'&&'status' in error&&(error.status===401||error.status===403||error.status===404);
+}
 let principal:Principal|null=null,live=false,environmentBound=false;
 let readTimer:ReturnType<typeof setTimeout>|null=null,readAt=0,firstTriggerAt=0,expiryTimer:ReturnType<typeof setInterval>|null=null,request:AbortController|null=null;
 let reads=0,onlineReads=0,presenceQueued=false,requestAt=0,onlineRequestAt=0;
@@ -45,6 +65,7 @@ function put(key:string,next:People){
 }
 function enabled(){return Boolean(principal?.activity_enabled&&live&&typeof document!=='undefined'&&!document.hidden&&navigator.onLine&&isWorkbenchVisible());}
 function clear(){
+  for(const key of crossings.keys())dropCrossing(key);
   for(const key of pendingClears.keys())rendered.delete(key);
   pendingClears.clear();
   request?.abort();request=null;presenceQueued=false;onlineRequest?.abort();onlineRequest=null;onlineQueued=false;onlineFailing=false;putOnline(null);
@@ -82,7 +103,7 @@ function expire(){
  */
 function schedule(delay:number){
   if(!enabled()){
-    if(people.size||request||onlineRequest||readTimer!==null||online!==null||onlineFailing)clear();
+    if(crossings.size||people.size||request||onlineRequest||readTimer!==null||online!==null||onlineFailing)clear();
     return;
   }
   if(!rendered.size&&!onlineWanted)return;
@@ -99,14 +120,18 @@ async function read(){
 async function readPresence(owner:Principal,targets:WorkbenchActivityTarget[]){
   // Codex review: never cancel an in-flight batch (retries or hints would starve a slow but healthy one); queue one follow-up.
   if(request){if(Date.now()-requestAt<PRESENCE_REQUEST_HUNG_MS){presenceQueued=true;return;}request.abort();request=null;}
-  const controller=new AbortController();request=controller;requestAt=Date.now();reads++;
+  const controller=new AbortController();request=controller;requestAt=readAt=Date.now();reads++;
   try{
     const result=await readActivityBatch(owner,targets,controller.signal);
     if(controller.signal.aborted||identity(principal)!==identity(owner)||!enabled())return;
     const now=BigInt(Date.now()),seen=new Set<string>();
     for(const item of result.items){const key=keyOf(item);seen.add(key);if((rendered.get(key)?.count??0)>0)put(key,item.people.filter(person=>alive(person,now)));}
-    for(const target of targets){const key=keyOf(target);if(!seen.has(key))put(key,EMPTY);}
-  }catch{/* Silent: the next trigger retries; presence never blocks the workbench. */}
+    for(const target of targets){const key=keyOf(target);if(!seen.has(key))put(key,EMPTY);dropCrossing(key);}
+  }catch(error){
+    if(controller.signal.aborted||identity(principal)!==identity(owner))return;
+    if(denied(error)){clear();return;}
+    for(const target of targets)dropCrossing(keyOf(target));
+  }
   finally{
     if(request===controller){request=null;
       if(presenceQueued&&principal&&enabled()){presenceQueued=false;const next=[...rendered.values()].filter(entry=>entry.count>0).slice(0,PRESENCE_MAX_TARGETS).map(entry=>entry.target);if(next.length)void readPresence(principal,next);}}
@@ -120,8 +145,9 @@ async function readOnline(owner:Principal){
     const result=await readOnlineView(controller.signal);
     if(controller.signal.aborted||identity(principal)!==identity(owner)||!enabled())return;
     onlineAt=Date.now();onlineFailing=false;putOnline(result);syncExpiry();
-  }catch{
+  }catch(error){
     if(controller.signal.aborted)return;
+    if(denied(error)){putOnline(null);onlineFailing=false;syncExpiry();return;}
     onlineFailing=true;if(Date.now()-onlineAt>ONLINE_STALE_MS)putOnline(null);/* A failed read keeps the last result for up to 30 s, then hides it; retries continue. */
     syncExpiry();
   }
@@ -134,7 +160,7 @@ function bindEnvironment(){
   if(environmentBound||typeof window==='undefined')return;environmentBound=true;
   document.addEventListener('visibilitychange',environment);window.addEventListener('online',environment);window.addEventListener('offline',environment);
 }
-const identity=(value:Principal|null)=>value?value.principal_id+'\u0000'+value.authorization_revision+'\u0000'+String(value.activity_enabled):'';
+const identity=(value:Principal|null)=>value?value.principal_id+'\u0000'+String(value.login_ref)+'\u0000'+value.authorization_revision+'\u0000'+String(value.activity_enabled):'';
 
 /** Driven by the existing realtime status report: identity change, offline or a lost stream clears presence. */
 export function presenceTransport(next:Principal|null,isLive:boolean){
@@ -146,9 +172,18 @@ export function presenceTransport(next:Principal|null,isLive:boolean){
 /** A `workbench.activity.changed` hint: read again within one second, absorbing a burst of hints. */
 export function presenceHint(){schedule(PRESENCE_HINT_DELAY_MS);}
 
-function register(target:WorkbenchActivityTarget){
+function register(target:WorkbenchActivityTarget,column?:string){
   const key=keyOf(target),entry=rendered.get(key);
   pendingClears.delete(key);
+  const move=crossings.get(key);
+  if(move){
+    if(!column||column===move.from||move.until<=Date.now())dropCrossing(key);
+    else if(request){
+      // The earlier batch predates this rendering. Do not queue a moved
+      // card behind a hung response. schedule() still enforces the gap.
+      request.abort();request=null;presenceQueued=false;
+    }
+  }
   if(entry)entry.count++;else rendered.set(key,{target,count:1});
   if(!entry||entry.count===1)schedule(PRESENCE_RENDER_DELAY_MS);
   return()=>{
@@ -161,6 +196,7 @@ function register(target:WorkbenchActivityTarget){
       if(pendingClears.get(key)!==token)return;
       pendingClears.delete(key);
       rendered.delete(key);
+      if(column)rememberColumn(key,column);
       put(key,EMPTY);
     });
   };
@@ -171,11 +207,17 @@ function subscribe(key:string,listener:()=>void){
 }
 const getEmptyPeople=()=>EMPTY;
 /** A rendered card registers its target and subscribes to its own key only; a hidden or closed card passes `active=false`. */
-export function usePresence(target:WorkbenchActivityTarget,active:boolean):People{
+export function usePresence(target:WorkbenchActivityTarget,active:boolean,column?:string):People{
   const key=keyOf(target);
-  useEffect(()=>active?register({kind:target.kind,id:target.id}):undefined,[active,target.kind,target.id]);
+  useEffect(()=>active?register({kind:target.kind,id:target.id},column):undefined,[active,target.kind,target.id,column]);
   const subscribeKey=useCallback((callback:()=>void)=>subscribe(key,callback),[key]);
-  const getSnapshot=useCallback(()=>active?people.get(key)??EMPTY:EMPTY,[active,key]);
+  const getSnapshot=useCallback(()=>{
+    if(!active||!enabled())return EMPTY;
+    const move=crossings.get(key);
+    const visible=people.get(key)??(column&&move&&move.from!==column&&move.until>Date.now()?move.value:EMPTY);
+    const now=BigInt(Date.now());
+    return visible.every(peer=>alive(peer,now))?visible:EMPTY;
+  },[active,key,column]);
   return useSyncExternalStore(subscribeKey,getSnapshot,getEmptyPeople);
 }
 /** Test and evidence hooks; no production caller depends on them. */

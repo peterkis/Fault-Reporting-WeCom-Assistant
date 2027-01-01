@@ -1,3 +1,4 @@
+import {reserveAssignment} from './team-maintenance.mjs';
 import {canAssignOriginalTicket} from './p2-016-ticket-query.mjs';
 import {lockCommandTicket} from './workbench-command-parents.mjs';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
@@ -65,6 +66,7 @@ export function createTicketAssignmentService({pool,query,controlService=null,en
       return current;
     },beforeCommit:query.confirmTicketWrite(authContext,canAssignOriginalTicket),run:async transaction=>{
       const {ticket,principal:visiblePrincipal}=await query.authorizedTicket({authContext,ticketId:command.ticket_id,transaction,lock:true});
+      if(ticket.version===command.expected_version)await reserveAssignment(transaction,ticket.resolver_team_id,command.resolver_team_id);
       // These are authority rows, not a second ownership fact. Hold the current operator's role and scope until commit.
       // FOR SHARE OF p: Keep the assigning actor active through the final authority check.
       const worker=await transaction.query<{role:string}>(`SELECT r.role FROM pilot_ticket.pilot_principal p JOIN pilot_ticket.pilot_principal_role r ON r.principal_id=p.id

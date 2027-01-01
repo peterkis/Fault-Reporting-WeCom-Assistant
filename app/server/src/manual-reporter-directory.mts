@@ -76,7 +76,7 @@ export function validateReporterTree(raw:unknown,settings:ReporterDirectorySetti
   return disabled;
 }
 
-function project(tree:DirectorySnapshot,disabled:Set<string>,observations:Map<string,string|null>,isolate:boolean){
+function project(tree:DirectorySnapshot,disabled:Set<string>,observations:Map<string,string|null>){
   // The provider normalizer has already merged the same person across departments.
   // Count before filtering, including disabled accounts. Never pick a winner by order.
   const employees=new Set<string>(),conflicts=new Set<string>(),excluded=new Set<string>();
@@ -86,7 +86,6 @@ function project(tree:DirectorySnapshot,disabled:Set<string>,observations:Map<st
     if(employees.has(key))conflicts.add(key);
     employees.add(key);
   }
-  if(conflicts.size&&!isolate)reject();
   const members=tree.members.filter(row=>{
     if(!conflicts.has(employeeKey(row.employee_id)))return true;
     excluded.add(row.provider_user_id);
@@ -105,17 +104,15 @@ function project(tree:DirectorySnapshot,disabled:Set<string>,observations:Map<st
 
 // Use the database's Shanghai wall clock, including after waiting for a lock.
 // The worker only wakes the scheduler. No interval since process start owns a slot.
-async function claim(pool:PostgresPool,scope:string,rootHash:string,scheduled:boolean,signal:AbortSignal,manual:boolean){
+async function claim(pool:PostgresPool,scope:string,rootHash:string,scheduled:boolean,signal:AbortSignal){
   return transactionP2016(pool,async tx=>{
     await tx.query("SET LOCAL lock_timeout='3s'");
     await lock(tx,scope);
     signal.throwIfAborted();
     await tx.query(`UPDATE directory.sync_run SET status='FAILED',completed_at=${wallClock},error_code='LEASE_EXPIRED'
       WHERE source_scope=$1 AND status='RUNNING' AND started_at<=${wallClock}-interval '90 seconds'`,[scope]);
-    if(manual){
-      const pending=await claimQueued(tx,scope,rootHash);
-      if(pending!==undefined)return pending;
-    }
+    const pending=await claimQueued(tx,scope,rootHash);
+    if(pending!==undefined)return pending;
     // The 036 ledger already records actual attempts. The latest due boundary
     // determines which missed retries to skip. A superseded lease is not a failed
     // attempt. Any successful refresh covers the slot in which it was published.
@@ -136,7 +133,7 @@ async function claim(pool:PostgresPool,scope:string,rootHash:string,scheduled:bo
         ))
       RETURNING run_id::text AS id`,[scope,rootHash,scheduled])).rows[0]?.id??null;
     if(!id)return null;
-    if(manual)await recordScheduledRun(tx,scope,id);
+    await recordScheduledRun(tx,scope,id);
     return {id,authority:null};
   });
 }
@@ -176,7 +173,7 @@ async function recordChanges(tx:PostgresTransaction,scope:string,id:string,data:
   if(update.rowCount!==1)reject();
 }
 
-async function publish(pool:PostgresPool,scope:string,rootHash:string,claim:SyncClaim,data:ReturnType<typeof project>,signal:AbortSignal,manual:boolean,pinyinEnabled:boolean,contacts?:{identity?:{entry:WorkbenchReporterProfileScope;secret:string;origin:DirectorySnapshot["members"]};file:string;phones:Map<string,string>;dictionary:NonNullable<ReporterDirectorySettings['candidateSexDictionary']>}){
+async function publish(pool:PostgresPool,scope:string,rootHash:string,claim:SyncClaim,data:ReturnType<typeof project>,signal:AbortSignal,searchScope:string|undefined,contacts?:{identity?:{entry:WorkbenchReporterProfileScope;secret:string;origin:DirectorySnapshot["members"]};file:string;phones:Map<string,string>;dictionary:NonNullable<ReporterDirectorySettings['candidateSexDictionary']>}){
   const {id}=claim;
   const {departments,members,memberships}=data;
   return transactionP2016(pool,async tx=>{
@@ -204,7 +201,7 @@ async function publish(pool:PostgresPool,scope:string,rootHash:string,claim:Sync
     }
     const version=digest(JSON.stringify([departments,members,memberships]));
     signal.throwIfAborted();
-    if(manual)await recordChanges(tx,scope,id,data,previous?.snapshot_version===version);
+    await recordChanges(tx,scope,id,data,previous?.snapshot_version===version);
     if(previous?.snapshot_version!==version){
       // Never carry per-person enrichment or verification into a replacement projection.
       // Preserve explicit revocations for surviving identities regardless of a newer tree.
@@ -247,7 +244,7 @@ async function publish(pool:PostgresPool,scope:string,rootHash:string,claim:Sync
     }else if((await tx.query("SELECT 1 WHERE to_regclass('reporter_private.identity_candidate') IS NOT NULL")).rowCount){
       await tx.query('DELETE FROM reporter_private.identity_candidate WHERE source_scope=$1',[scope]);
     }
-    if(pinyinEnabled)await rebuildReporterSearch(tx,scope,version,members);
+    if(searchScope){if(searchScope!==scope)reject();await rebuildReporterSearch(tx,scope,version,members);}
     else if(previous&&previous.snapshot_version!==version&&
       (await tx.query("SELECT 1 WHERE to_regclass('reporter_search.publication') IS NOT NULL")).rowCount){
       // An operator can turn off the index independently. Never retain a superseded roster.
@@ -266,10 +263,9 @@ async function publish(pool:PostgresPool,scope:string,rootHash:string,claim:Sync
   });
 }
 
-export function createReporterDirectorySync(pool:PostgresPool,settings:ReporterDirectorySettings&WorkbenchReporterProfileScope,fetchImpl:typeof fetch,identitySecret?:string){
+export function createReporterDirectorySync(pool:PostgresPool,settings:ReporterDirectorySettings&WorkbenchReporterProfileScope&{searchScope?:string},fetchImpl:typeof fetch,identitySecret?:string){
   const scope=reporterScope(settings,settings.corpId,settings.agentId,settings.validationProfile),rootHash=digest(settings.rootRef);
   const stop=new AbortController();
-  const manual=settings.manualSyncEnabled===true;
   let active:SyncClaim|null=null;
   let disabled=new Set<string>();
   const observations=new Map<string,string|null>();
@@ -281,18 +277,18 @@ export function createReporterDirectorySync(pool:PostgresPool,settings:ReporterD
     reporterFields:{mobile:!!settings.contactCacheKeyFile,sex:!!settings.candidateSexDictionary&&!settings.contactCacheKeyFile},
     validateTree:body=>{observations.clear();disabled=validateReporterTree(body,settings,observations);}});
   async function sync(scheduled:boolean){
-    const held=await claim(pool,scope,rootHash,scheduled,stop.signal,manual);if(!held)return null;
+    const held=await claim(pool,scope,rootHash,scheduled,stop.signal);if(!held)return null;
     active=held;
     try{
       stop.signal.throwIfAborted();
       const tree=await adapter.syncOrganizationTree({source_scope:scope,root_ref:settings.rootRef,signal:stop.signal});
-      const data=project(tree,disabled,observations,settings.quarantineEmployeeConflicts===true);
+      const data=project(tree,disabled,observations);
       if(settings.contactCacheKeyFile&&!settings.candidateSexDictionary)reject();
-      if(settings.directoryIdentityEnabled&&(!identitySecret||!settings.contactCacheKeyFile))reject();
+      if(settings.identityMode==='VERIFIED_DIRECTORY'&&(!identitySecret||!settings.contactCacheKeyFile))reject();
       const contacts=settings.contactCacheKeyFile&&settings.candidateSexDictionary?{file:settings.contactCacheKeyFile,dictionary:settings.candidateSexDictionary,
-        ...(settings.directoryIdentityEnabled&&identitySecret?{identity:{origin:tree.members,entry:settings,secret:identitySecret}}:{}),
+        ...(settings.identityMode==='VERIFIED_DIRECTORY'&&identitySecret?{identity:{origin:tree.members,entry:settings,secret:identitySecret}}:{}),
         phones:new Map(tree.members.flatMap(m=>m.phone?[[m.provider_user_id,m.phone] as const]:[]))}:undefined;
-      const version=await publish(pool,scope,rootHash,held,data,stop.signal,manual,settings.pinyinEnabled===true,contacts);
+      const version=await publish(pool,scope,rootHash,held,data,stop.signal,settings.searchScope??(settings.searchGrantsFile?scope:undefined),contacts);
       if(data.conflicts)console.warn('REPORTER_DIRECTORY_EMPLOYEE_CONFLICTS',JSON.stringify({
         groups:data.conflicts,people:data.excluded.size,relationships:tree.memberships.length-data.memberships.length,
       }));

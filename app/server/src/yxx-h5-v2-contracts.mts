@@ -3,7 +3,7 @@ import {exactP2016,uuidP2016,versionP2016} from './p2-016-domain-contracts.mjs';
 import {shanghaiLocalToEpochMs} from './platform/time-contract.mjs';
 
 export const H5_ACCEPT='application/vnd.yixiaoxiu.v2+json';
-export const H5_LIMITS:Readonly<H5Limits>=Object.freeze({voice_count:1,voice_duration_seconds:60,voice_bytes:5*1024*1024,image_count:6,image_bytes:10*1024*1024,video_count:1,video_duration_seconds:60,video_bytes:20*1024*1024,total_bytes:40*1024*1024});
+export const H5_LIMITS:Readonly<H5Limits>=Object.freeze({voice_count:1,voice_duration_seconds:60,voice_bytes:5*1024*1024,image_count:6,image_bytes:10*1024*1024,video_count:1,video_duration_seconds:15,video_bytes:20*1024*1024,total_bytes:40*1024*1024});
 export function h5Fail(code='YXX_INPUT_INVALID',status=400):never{throw Object.assign(new Error(code),{code,status});}
 function exact(input:unknown,keys:string[]){try{return exactP2016(input,keys);}catch{h5Fail();}}
 export function h5Text(value:unknown,max:number,nullable=false):string|null{

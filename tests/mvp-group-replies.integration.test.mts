@@ -215,7 +215,7 @@ test('MVP production rule worker classifies group faults, uncertainty, pure than
  },{mvpNotificationsEnabled:true,manualRoundConsumption:true});
 });
 
-test('MVP human takeover permanently suppresses ordinary rules but permits a fixed thanks bound to the new original message',{timeout:240000},async()=>{
+test('team takeover stops fixed replies including thanks across the current topic message',{timeout:240000},async()=>{
  await withT24Fixture(async context=>{
   const worker=createP2016OrchestrationWorker({pool:context.pool,mvpPolicy:true,identityHmacKey:'mvp-synthetic-identity-key',notifications:context.runtime.notifications,realtime:context.runtime.realtimeProjector});
   const pump=()=>worker.processDueBatch({feature_flags:flags,batch_size:20,now_epoch_ms:String(Date.now()+15000)});
@@ -228,21 +228,21 @@ test('MVP human takeover permanently suppresses ordinary rules but permits a fix
    const session=(await context.pool.query<{id:string}>('SELECT id::text FROM conversation.session WHERE service_intake_id=$1::uuid',[first.intake_id])).rows[0];assert.ok(session);
    const cookie=context.cookies[0];assert.ok(cookie);const read=async(path:string)=>{const res=await fetch(context.origin+path,{headers:{cookie}});assert.equal(res.status,200);return await res.json() as Record<string,unknown>;};
    const bootstrap=await read('/api/lifecycle/bootstrap'),detail=await read('/api/conversations/'+session.id),s=detail.session as {row_version:number};
-   const command={client_command_id:randomUUID(),expected_row_version:s.row_version,target_principal_id:context.principals[0]?.id,reason_code:'WORKBENCH_TAKEOVER'};
-   const take=await fetch(context.origin+'/api/conversations/'+session.id+'/takeover',{method:'POST',headers:{cookie,origin:context.origin,'content-type':'application/json','x-csrf-token':String(bootstrap.csrf_token),'idempotency-key':command.client_command_id,'if-match':'"'+s.row_version+'"'},body:JSON.stringify(command)});assert.equal(take.status,200,await take.text());
+   const command={client_command_id:randomUUID(),expected_row_version:s.row_version,team_topic:'FIRST'};
+   const take=await fetch(context.origin+'/api/workbench/conversations/'+session.id+'/takeover',{method:'POST',headers:{cookie,origin:context.origin,'content-type':'application/json','x-csrf-token':String(bootstrap.csrf_token),'idempotency-key':command.client_command_id,'if-match':'"'+s.row_version+'"'},body:JSON.stringify(command)});assert.equal(take.status,200,await take.text());
    const before=(await context.pool.query<{n:number}>('SELECT count(*)::integer AS n FROM pilot_ticket.ticket_event')).rows[0]?.n;
    const thanks=await inbound('谢谢');assert.equal(thanks.intake_id,first.intake_id);await pump();
    const notices=await context.pool.query<{id:string;text:string;kind:string}>(`SELECT d.id::text,m.content->>'text' AS text,m.content->'group_reply'->>'kind' AS kind FROM communication.message m JOIN communication.outbox o ON o.message_id=m.id JOIN communication.delivery d ON d.outbox_id=o.id
     JOIN intake.deterministic_decision dec ON dec.id::text=m.content->'group_reply'->>'decision_id' WHERE dec.service_intake_id=$1::uuid ORDER BY m.created_at,m.id`,[first.intake_id]);
-   assert.equal(notices.rowCount,2);assert.equal(notices.rows[1]?.text,MVP_GROUP_THANKS);
+   assert.equal(notices.rowCount,1);assert.equal(notices.rows[0]?.kind,'RECEIVED');
    let sent=0;const delivery=createCommunicationDeliveryWorker({pool:context.pool,enabled:true,sender:{send:async()=>{sent++;return {outcome:'ACKNOWLEDGED',provider_message_id:null,error_code:null,retryable:false};}},attemptAdmission:composeConversationRuleAdmission(createMvpNotificationAdmission())});
-   for(const row of notices.rows)await delivery.deliver({deliveryId:row.id});assert.equal(sent,1);
+   for(const row of notices.rows)await delivery.deliver({deliveryId:row.id});assert.equal(sent,0);
    const states=await context.pool.query<{status:string;kind:string}>(`SELECT d.status,m.content->'group_reply'->>'kind' AS kind FROM communication.delivery d JOIN communication.outbox o ON o.id=d.outbox_id JOIN communication.message m ON m.id=o.message_id WHERE d.id=ANY($1::uuid[]) ORDER BY m.created_at,m.id`,[notices.rows.map(n=>n.id)]);
-   assert.deepEqual(states.rows,[{status:'CANCELLED',kind:'RECEIVED'},{status:'SENT',kind:'THANKS'}]);
+   assert.deepEqual(states.rows,[{status:'CANCELLED',kind:'RECEIVED'}]);
    assert.equal((await context.pool.query<{n:number}>('SELECT count(*)::integer AS n FROM pilot_ticket.ticket_event')).rows[0]?.n,before);
    const supplement=await inbound('打印机位置在合成区。');await pump();
    const remaining=await context.pool.query("SELECT m.content,i.status,i.id::text,j.status AS journey_status FROM communication.message m JOIN intake.deterministic_decision d ON d.id::text=m.content->'group_reply'->>'decision_id' JOIN intake.service_intake i ON i.id=d.service_intake_id JOIN intake.contact_journey j ON j.id=d.journey_id WHERE m.sender_system_code='MVP_GROUP_REPLY' AND i.id=$1::uuid",[first.intake_id]);
-   assert.equal(supplement.intake_id,first.intake_id,JSON.stringify(remaining.rows));assert.equal(remaining.rowCount,2,JSON.stringify(remaining.rows));
+   assert.equal(supplement.intake_id,first.intake_id,JSON.stringify(remaining.rows));assert.equal(remaining.rowCount,1,JSON.stringify(remaining.rows));
   }finally{await worker.stop();}
  },{mvpNotificationsEnabled:true,manualRoundConsumption:true});
 });
@@ -264,7 +264,7 @@ test('MVP a newly batched fault remains eligible when followed by thanks',{timeo
  },{mvpNotificationsEnabled:true,manualRoundConsumption:true});
 });
 
-test('MVP takeover and release pause all automatic business actions in the same group or direct topic',{timeout:240000},async()=>{
+test('team reception silences chat while preserving the actual fault and independent work on group and direct sources',{timeout:240000},async()=>{
  await withT24Fixture(async context=>{
   const worker=createP2016OrchestrationWorker({pool:context.pool,mvpPolicy:true,identityHmacKey:'mvp-synthetic-identity-key',notifications:context.runtime.notifications,realtime:context.runtime.realtimeProjector});
   const pump=()=>worker.processDueBatch({feature_flags:flags,batch_size:20,now_epoch_ms:String(Date.now()+15000)});
@@ -282,20 +282,21 @@ test('MVP takeover and release pause all automatic business actions in the same 
     };
     const intakeId=await inbound('在吗');await pump();await context.runtime.coordinator.runOnce();await pump();
     const session=(await context.pool.query<{id:string}>('SELECT id::text FROM conversation.session WHERE service_intake_id=$1::uuid',[intakeId])).rows[0];assert.ok(session);
-    const control=async(action:'takeover'|'release')=>{
-     const detail=await read('/api/conversations/'+session.id),value=detail.session as {row_version:number};
-     const command={client_command_id:randomUUID(),expected_row_version:value.row_version,...(action==='takeover'?{target_principal_id:context.principals[0]?.id}:{}),reason_code:action==='takeover'?'WORKBENCH_TAKEOVER':'WORKBENCH_RELEASE'};
-     const response=await fetch(context.origin+'/api/conversations/'+session.id+'/'+action,{method:'POST',headers:{cookie,origin:context.origin,'content-type':'application/json','x-csrf-token':String(bootstrap.csrf_token),'idempotency-key':command.client_command_id,'if-match':'"'+value.row_version+'"'},body:JSON.stringify(command)});assert.equal(response.status,200,await response.text());
-    };
-    await control('takeover');
-    for(const text of ['打印机打印不了。','电脑无法开机。']){
-     assert.equal(await inbound(text),intakeId);const before=await state(intakeId);assert.ok(before);assert.equal(before.pilot_ticket_id,null,'isolated '+chatType+' topic before '+text);
-     await pump();assert.deepEqual(await state(intakeId),before,'human takeover must prevent classification, tickets, journey transitions and review enqueueing');
-     await pump();assert.deepEqual(await state(intakeId),before,'a rescan must keep business state paused');
-     if(text==='打印机打印不了。')await control('release');
-    }
-    const actions=await context.pool.query<{state:string}>(`SELECT a.state FROM intake.safe_action_suggestion a JOIN intake.deterministic_decision d ON d.id=a.decision_id WHERE d.service_intake_id=$1::uuid AND d.source_window_end_sequence>1`,[intakeId]);
-    assert.ok(actions.rows.length>0);assert.ok(actions.rows.every(action=>action.state==='CANCELLED'));
+    const detail=await read('/api/workbench/conversations/'+session.id+'?view=chat&team=true'),value=detail.session as {row_version:number};
+    const command={client_command_id:randomUUID(),expected_row_version:value.row_version,team_topic:detail.team_topic};
+    const response=await fetch(context.origin+'/api/workbench/conversations/'+session.id+'/takeover',{method:'POST',headers:{
+      cookie,origin:context.origin,'content-type':'application/json','x-csrf-token':String(bootstrap.csrf_token),
+      'idempotency-key':command.client_command_id,'if-match':'"'+value.row_version+'"'},body:JSON.stringify(command)});
+    assert.equal(response.status,200,await response.text());
+    const fault=await inbound('打印机打印不了。');await pump();
+    const persisted=await state(fault);assert.ok(persisted);
+    assert.ok(persisted.pilot_ticket_id||Number(persisted.review_count)>0,'actual requests still create a ticket or review');
+    const messages=async()=>context.pool.query(`SELECT m.id FROM communication.message m JOIN intake.deterministic_decision d
+      ON d.id::text=m.content->'group_reply'->>'decision_id' OR EXISTS (
+        SELECT 1 FROM intake.safe_action_suggestion a WHERE a.decision_id=d.id AND a.result_ref_id=m.id::text)
+      WHERE d.service_intake_id=$1 AND d.source_window_end_sequence>$2 AND m.sender_system_code IN ('RULE_FIRST_ORCHESTRATOR','MVP_GROUP_REPLY')`,[fault,fault===intakeId?1:0]);
+    assert.equal((await messages()).rowCount,0);
+    await pump();assert.equal((await messages()).rowCount,0);
    }
   }finally{await worker.stop();}
  },{mvpNotificationsEnabled:true,manualRoundConsumption:true});

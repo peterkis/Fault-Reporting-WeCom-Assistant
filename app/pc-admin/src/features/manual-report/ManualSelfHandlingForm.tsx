@@ -35,7 +35,7 @@ import {markSelfWrite} from '../../design/motion/self-write';
 import {Kbd} from '../../design/components/Kbd/Kbd';
 import {useManualReportValidation} from './ManualReportValidation';
 import {ManualReportFields} from './ManualReportFields';
-type State='idle'|'review'|'review-legacy'|'submitting'|'checking'|'unknown'|'succeeded'|'denied';
+type State='idle'|'review'|'submitting'|'checking'|'unknown'|'succeeded'|'denied';
 export function ManualSelfHandlingForm({principal,retryEditor,draftId,initialValue,initialReporter,onNext,onOrdinary,onBlockedChange}:{onNext:ContinueReport;principal:Principal;retryEditor:()=>void;draftId:string;initialValue:ManualReportInput;initialReporter:ReporterSelectionState|undefined;onOrdinary:(value:ManualReportInput,reporter:ReporterSelectionState|undefined)=>void;onBlockedChange:(blocked:boolean)=>void}){
   const client=useQueryClient(),[value,setValue]=useState(initialValue),[team,setTeam]=useState(''),[contextTeam,setContextTeam]=useState(''),[pending,setPending]=useState<ManualReportSelfHandlingCommand|null>(null),[state,setState]=useState<State>('idle'),[message,setMessage,messageRevision]=useFeedbackState(''),[result,setResult]=useState<ManualReportSelfHandlingResult|null>(null);
   const [teamChanged,setTeamChanged]=useState(false);
@@ -52,7 +52,7 @@ export function ManualSelfHandlingForm({principal,retryEditor,draftId,initialVal
   const committed=validation.committed,[moving,setMoving]=useState(false);
   const draft=useManualSelfHandlingDraft({principal,draftId,value:committed.value,reporter:reporter.state,team,pending,onRestore:copy=>{if(copy.reporter)reporter.restore(copy.reporter);else reporter.restoreTransfer(copy.value,Boolean(copy.pending));setTeamChanged(copy.teamChanged===true);setValue(copy.value);setTeam(copy.team);setContextTeam(copy.team);setPending(copy.pending);if(copy.pending){setState('unknown');setMessage('结果未知：原输入、处理组和操作标识已恢复，请只读核对。');}},onOperation:()=>{setState('unknown');setMessage('原操作仍未知，敏感内容不可恢复；只能只读核对。');},onSensitiveClear:settled=>{setTeamChanged(false);committed.reset();if(!settled){epoch.current++;request.current?.abort();request.current=null;}reporter.reset();setValue(emptyManualReportInput());setTeam('');setContextTeam('');setPending(null);setResult(null);setState('idle');setMessage('');}});
   const {uncleared,release}=useManualFailureRelease(draft);
-  const reviewRequired=state==='review'||state==='review-legacy';
+  const reviewRequired=state==='review';
   const busy=state==='submitting'||state==='checking',unresolved=Boolean(pending||draft.operationId)||state==='unknown',blocked=(busy||unresolved)&&(uncleared||!(draft.safeToLeave||(!pending&&draft.operationId&&draft.status==='saved')));
   useEffect(()=>{onBlockedChange(blocked);return()=>onBlockedChange(false);},[blocked,onBlockedChange]);
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;epoch.current++;request.current?.abort();};},[]);
@@ -96,7 +96,7 @@ export function ManualSelfHandlingForm({principal,retryEditor,draftId,initialVal
         if(!released){setState('unknown');setMessage('失败结果尚未确认。请先核对上次操作。');return;}
         setPending(null);
         if(error.code==='P2_016_SELF_HANDLING_STATE_CONFLICT'||error.code==='P2_016_SELF_HANDLING_REVIEW_REQUIRED'){
-          setState(command.schema_version===2?'review':'review-legacy');
+          setState('review');
           setMessage('此报修需要先复核。本次未受理，填写内容已保留。');
         }else{
           setState('denied');setMessage('本次未受理，填写内容已保留。'+errorMessage(error));
@@ -171,7 +171,7 @@ export function ManualSelfHandlingForm({principal,retryEditor,draftId,initialVal
         </div>:<HButton type="submit" aria-keyshortcuts="Control+Enter" data-action="submit-manual-self-handling" isDisabled={disabled||selectionRequired||!draft.canSubmit} tone="primary">{reporter.review?'确认并由我开始处理':'受理并由我开始处理'}<Kbd keys={['Ctrl','Enter']} separator="+" tone="dark" className="ds-button-shortcut"/></HButton>}
       </FormActions>
     </HForm>
-    <ToastFeedback enabled={state!=='review'} revision={messageRevision} source="manual-report" state={state==='review-legacy'?'denied':state}>{message}</ToastFeedback>
+    <ToastFeedback enabled={state!=='review'} revision={messageRevision} source="manual-report" state={state}>{message}</ToastFeedback>
     {result&&!unresolved?<ManualReportReceipt result={result} self onNext={onNext}/>:null}
   </section>;
 }

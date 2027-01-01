@@ -2,7 +2,7 @@ import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
-import { cleanGenerated, controlledBuildRoot, hash, identity, mappings, safeFile, sourceRoot, runNode, type BuildManifest, type FileDigest, type OutputFile } from './common.mjs';
+import { resourceBytes, cleanGenerated, controlledBuildRoot, hash, identity, mappings, safeFile, sourceRoot, runNode, type BuildManifest, type FileDigest, type OutputFile } from './common.mjs';
 import {buildWeb} from './web.mjs';
 
 interface BuildSyntaxEvidence {actual_node_checks:number;reused_checks:number;covered_files:number;node_sha256:string}
@@ -57,7 +57,9 @@ export function build(root: string,options:{syntaxReference?:BuildManifest;stric
     for (const item of map) {
       const from = path.join(root, item.kind === 'COMPILED'||item.kind==='WEB' ? '.build/emit/' + item.path : item.source);
       const to = path.join(output, item.path);
-      mkdirSync(path.dirname(to), { recursive: true }); copyFileSync(from, to);
+      mkdirSync(path.dirname(to), { recursive: true });
+      if(item.kind==='RESOURCE'&&item.path!==item.source)writeFileSync(to,resourceBytes(root,item.source,item.path));
+      else copyFileSync(from,to);
     }
     const node=nodeParser(),nodeIdentity=JSON.stringify(node),compiled=compiledIdentity(output,map);
     const count=map.filter(item=>item.kind==='COMPILED'&&item.path.endsWith('.mjs')).length;

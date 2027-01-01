@@ -1,10 +1,10 @@
+import {createSelectionBudget} from '../app/server/src/workbench-reporter-candidates.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:net';
 import { after, before, test } from 'node:test';
 import type { AddressInfo } from 'node:net';
 import type { PostgresPool, PostgresPoolClient, PostgresTransaction } from '../app/server/src/platform/postgres-pool.mjs';
-import { createPostgresPool } from '../app/server/src/platform/postgres-pool.mjs';
 import {
   isCommandStorageFailure,
   createP2016CommandLedger,
@@ -49,13 +49,10 @@ import {
   buildConversationThreadIdentity,
 } from '../app/server/src/p2-001-conversation-contracts.mjs';
 import { formatEpochMsToShanghaiLocal } from '../app/server/src/platform/time-contract.mjs';
-import { selfHandlingSchemaReady } from '../app/server/src/workbench-ticket-self-handling.mjs';
-import { ownerTransferSchemaReady } from '../app/server/src/p2-012-owner-transfer-schema.mjs';
 import { migrateP2012 } from '../app/server/scripts/p2-012-migrate.mjs';
 import { migrateIncidentInternalNotes } from '../app/server/scripts/incident-internal-notes-migrate.mjs';
 import { migrateIncidentPublicProgress } from '../app/server/scripts/incident-public-progress-migrate.mjs';
 import { migrateIncidentOwnerTransfer } from '../app/server/scripts/incident-owner-transfer-migrate.mjs';
-import type { ManualReporterDirectoryOptions, VerifiedManualReportCommand } from '../contracts/workbench_reporter_candidates_contracts.js';
 import type { WorkbenchFollowCommand } from '../contracts/workbench_item_follow_contracts.js';
 import type { IncidentOwnerTransferHostOptions } from '../contracts/workbench_incident_owner_transfer_contracts.js';
 import type { P2012RuntimeOptions } from '../app/server/src/p2-012-workbench-assembly.mjs';
@@ -65,7 +62,6 @@ import { ensureCompletionDismissal } from './helpers/completion-dismissal.mjs';
 import { createWeb01SchemaTemplate, withWeb01Fixture } from './helpers/web01-workbench-fixture.mjs';
 import { observeBlockedQuery } from './helpers/card42b-parent-prelock-timeout.mjs';
 import { observeWorkbenchRequest } from './helpers/card42a-sql-observer.mjs';
-import { createT18Directory, applyT18ForwardCheck } from './helpers/t18-verified-fixture.mjs';
 
 const DB_PREFIX = 'ticket_card42b_s2b2_';
 const DATABASE_URL = process.env.PILOT_DATABASE_URL ?? 'postgresql://petervans@127.0.0.1:5432/postgres';
@@ -368,401 +364,25 @@ for (const [setting, sqlState] of [
 // Acceptance Case B: Manual report late verification & adapter storage-503
 // ============================================================================
 
-test('Case B1: manual report 2s HTTP deadline while verification waits on advisory lock (real 55P03 arrives later) leaves UUID recoverable, keeps slot fenced and principal recheck', { timeout: 30_000 }, async () => {
-  const source = createT18Directory();
-  let mode: 'LOCK_WAIT' | 'ALLOW' = 'LOCK_WAIT';
-  let advisoryPool: PostgresPool | null = null;
-  let verifyEntered!: () => void;
-  const enteredPromise = new Promise<void>((resolve) => {
-    verifyEntered = resolve;
+test('Case B: the current selection budget retains a timed-out external operation until settlement',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const limiter=createSelectionBudget(),actor=randomUUID();
+  let release!:()=>void;
+  const blocked=new Promise<void>(resolve=>{release=resolve;});
+  let aborted=false;
+  const pending=limiter.prepareSelected(actor,async signal=>{
+    signal.addEventListener('abort',()=>{aborted=true;});
+    await blocked;
+    throw Object.assign(new Error('late lock timeout'),{code:'55P03'});
   });
-  let adapterSettled!: (err: unknown) => void;
-  const settledPromise = new Promise<unknown>((resolve) => {
-    adapterSettled = resolve;
-  });
-  let verifyCalls = 0;
-
-  const directory: ManualReporterDirectoryOptions = {
-    ...source.directory,
-    port: {
-      searchAuthorizedCandidates: source.directory.port.searchAuthorizedCandidates,
-      async verifyAuthorizedCandidate(input) {
-        verifyCalls += 1;
-        if (mode === 'ALLOW') {
-          return source.directory.port.verifyAuthorizedCandidate(input);
-        }
-        assert.ok(advisoryPool);
-        const client = await advisoryPool.connect();
-        try {
-          await client.query('BEGIN');
-          await client.query("SET LOCAL lock_timeout='3200ms'");
-          verifyEntered();
-          await client.query('SELECT pg_advisory_xact_lock(4262201)');
-          await client.query('COMMIT');
-          return source.directory.port.verifyAuthorizedCandidate(input);
-        } catch (error) {
-          await client.query('ROLLBACK').catch(() => {});
-          adapterSettled(error);
-          throw error;
-        } finally {
-          client.release();
-        }
-      },
-    },
-  };
-
-  await withS2b2Web01Fixture(
-    async (fixture) => {
-      const actor = fixture.principals[0];
-      const cookie = fixture.cookies[0];
-      assert.ok(actor && cookie);
-      source.setPrincipal(actor.id);
-      await applyT18ForwardCheck(fixture.pool);
-      const csrf = await bootstrapCsrf(fixture.origin, cookie);
-      advisoryPool = createPostgresPool({
-        ...fixture.databaseConnection,
-        max: 2,
-        connectionTimeoutMillis: 5000,
-        application_name: 's2b2_advisory_verifier',
-      });
-
-      const gate = await advisoryPool.connect();
-      const commandId = randomUUID();
-      const body: VerifiedManualReportCommand = {
-        schema_version: 1,
-        client_command_id: commandId,
-        source: 'PHONE',
-        description: '合成核实代录：2秒超时后原UUID可恢复',
-        location: { text: null, unknown: true },
-        reporter: {
-          verification: 'VERIFIED_SELECTION',
-          candidate_ref: source.candidate.candidate_ref,
-          candidate_version: source.candidate.candidate_version,
-        },
-      };
-      const post = (payload: VerifiedManualReportCommand) =>
-        fetch(`${fixture.origin}/api/workbench/reports`, {
-          method: 'POST',
-          headers: {
-            cookie,
-            origin: fixture.origin,
-            'content-type': 'application/json',
-            'x-csrf-token': csrf,
-            'idempotency-key': payload.client_command_id,
-          },
-          body: JSON.stringify(payload),
-        });
-
-      try {
-        await gate.query('BEGIN');
-        await gate.query('SELECT pg_advisory_xact_lock(4262201)');
-
-        const firstPromise = post(body);
-        await enteredPromise;
-        await observeBlockedQuery(gate, /pg_advisory_xact_lock\(4262201\)/u);
-
-        // 2s HTTP deadline fires before the 3.2s lock_timeout.
-        const timedOut = await firstPromise;
-        assert.equal(timedOut.status, 503);
-        const timedOutBody = asRecord(await timedOut.json());
-        assert.deepEqual(timedOutBody, { error: { code: 'P2_016_ACTION_FAILED', retryable: true } });
-
-        // Zero receipt rows committed — never terminal FAILED.
-        const receiptAfterTimeout = await fixture.pool.query(
-          'SELECT state FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$1::uuid',
-          [commandId],
-        );
-        assert.equal(receiptAfterTimeout.rowCount, 0);
-
-        // While the unsettled adapter is still waiting on the lock, the single-flight slot remains occupied.
-        const busySearch = await fetch(`${fixture.origin}/api/workbench/reporter-candidates?q=${encodeURIComponent('合成')}&limit=2`, {
-          headers: { cookie },
-        });
-        assert.equal(busySearch.status, 503);
-        assert.equal(verifyCalls, 1, 'occupied port slot must stay fenced until unsettled adapter settles');
-
-        // Real PG 55P03 arrives after the 2s HTTP deadline.
-        const lateError = await settledPromise;
-        assert.equal((lateError as { code?: unknown }).code, '55P03');
-
-        await gate.query('COMMIT');
-        // Wait one macrotask for task.finally() to clear inFlight.
-        await new Promise<void>((resolve) => setImmediate(resolve));
-
-        mode = 'ALLOW';
-        const recovered = await post(body);
-        assert.equal(recovered.status, 202);
-        const recoveredBody = asRecord(await recovered.json());
-        assert.equal(recoveredBody.ok, true);
-        assert.equal(recoveredBody.replayed, false);
-        assert.equal(verifyCalls, 2);
-
-        const receiptAfterRecover = await fixture.pool.query<{ state: string }>(
-          'SELECT state FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$1::uuid',
-          [commandId],
-        );
-        assert.deepEqual(receiptAfterRecover.rows, [{ state: 'COMMITTED' }]);
-      } finally {
-        try {
-          await gate.query('ROLLBACK');
-        } finally {
-          gate.release();
-          await advisoryPool.end();
-        }
-      }
-    },
-    {
-      workbenchManualReportsEnabled: true,
-      workbenchReporterCandidatesEnabled: true,
-      workbenchDraftRecoveryEnabled: true,
-      manualReporterDirectory: directory,
-    },
-  );
-});
-
-test('Case B2: adapter Error with {code: WORKBENCH_STORAGE_FAILED, status: 503} (no local prototype), immediate and after HTTP response, writes no FAILED receipt', { timeout: 20_000 }, async () => {
-  const source = createT18Directory();
-  let faultMode: 'IMMEDIATE' | 'LATE' | 'ALLOW' = 'IMMEDIATE';
-  let lateEntered!: () => void;
-  const lateEnteredPromise = new Promise<void>((resolve) => {
-    lateEntered = resolve;
-  });
-  let triggerLateRejection!: () => void;
-  const releaseLateRejection = new Promise<void>((resolve) => {
-    triggerLateRejection = resolve;
-  });
-  let lateSettled!: () => void;
-  const lateSettledPromise = new Promise<void>((resolve) => {
-    lateSettled = resolve;
-  });
-
-  const directory: ManualReporterDirectoryOptions = {
-    ...source.directory,
-    port: {
-      searchAuthorizedCandidates: source.directory.port.searchAuthorizedCandidates,
-      async verifyAuthorizedCandidate(input) {
-        if (faultMode === 'IMMEDIATE') {
-          throw Object.assign(new Error('adapter storage outage'), {
-            code: WORKBENCH_ERROR_CODES.storageFailed,
-            status: 503,
-          });
-        }
-        if (faultMode === 'LATE') {
-          lateEntered();
-          await releaseLateRejection;
-          lateSettled();
-          throw Object.assign(new Error('late adapter storage outage'), {
-            code: WORKBENCH_ERROR_CODES.storageFailed,
-            status: 503,
-          });
-        }
-        return source.directory.port.verifyAuthorizedCandidate(input);
-      },
-    },
-  };
-
-  await withS2b2Web01Fixture(
-    async (fixture) => {
-      const actor = fixture.principals[0];
-      const cookie = fixture.cookies[0];
-      assert.ok(actor && cookie);
-      source.setPrincipal(actor.id);
-      await applyT18ForwardCheck(fixture.pool);
-      const csrf = await bootstrapCsrf(fixture.origin, cookie);
-
-      const post = (commandId: string) => {
-        const body: VerifiedManualReportCommand = {
-          schema_version: 1,
-          client_command_id: commandId,
-          source: 'PHONE',
-          description: '合成核实代录：适配器存储503不写终态',
-          location: { text: null, unknown: true },
-          reporter: {
-            verification: 'VERIFIED_SELECTION',
-            candidate_ref: source.candidate.candidate_ref,
-            candidate_version: source.candidate.candidate_version,
-          },
-        };
-        return fetch(`${fixture.origin}/api/workbench/reports`, {
-          method: 'POST',
-          headers: {
-            cookie,
-            origin: fixture.origin,
-            'content-type': 'application/json',
-            'x-csrf-token': csrf,
-            'idempotency-key': commandId,
-          },
-          body: JSON.stringify(body),
-        });
-      };
-
-      // 1. Immediate adapter storage 503 without WorkbenchError prototype.
-      const immediateUuid = randomUUID();
-      const immediateRes = await post(immediateUuid);
-      assert.equal(immediateRes.status, 503);
-      assert.deepEqual(await immediateRes.json(), CANONICAL_503);
-      assert.equal(
-        (await fixture.pool.query('SELECT 1 FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$1::uuid', [immediateUuid])).rowCount,
-        0,
-      );
-
-      faultMode = 'ALLOW';
-      const immediateRetry = await post(immediateUuid);
-      assert.equal(immediateRetry.status, 202);
-
-      // 2. Adapter rejects with storage 503 only AFTER the test has observed the HTTP 503 response.
-      faultMode = 'LATE';
-      const lateUuid = randomUUID();
-      const latePending = post(lateUuid);
-      await lateEnteredPromise;
-      const lateRes = await latePending;
-      assert.equal(lateRes.status, 503);
-      const lateBody = asRecord(await lateRes.json());
-      assert.equal(asRecord(lateBody.error).retryable, true);
-      triggerLateRejection();
-      await lateSettledPromise;
-      await new Promise<void>((resolve) => setImmediate(resolve));
-      assert.equal(
-        (await fixture.pool.query('SELECT 1 FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$1::uuid', [lateUuid])).rowCount,
-        0,
-      );
-
-      faultMode = 'ALLOW';
-      const lateRetry = await post(lateUuid);
-      assert.equal(lateRetry.status, 202);
-    },
-    {
-      workbenchManualReportsEnabled: true,
-      workbenchReporterCandidatesEnabled: true,
-      workbenchDraftRecoveryEnabled: true,
-      manualReporterDirectory: directory,
-    },
-  );
-});
-
-// ============================================================================
-// Acceptance Case C: Malformed directory proof (#233 r4 HIGH 1)
-// Acceptance Case D: Manual-report replay status (#232 a, #233 r4 MEDIUM)
-// ============================================================================
-
-test('Cases C & D: malformed proof.account_status leaves UUID recoverable; stored FORBIDDEN replays 403 and stored VERSION_CONFLICT replays 409', async () => {
-  const source = createT18Directory();
-  let mode: 'EMPTY_STATUS' | 'UNKNOWN_STATUS' | 'EMPTY_BINDING' | 'INACTIVE' | 'FORBIDDEN' | 'VALID' = 'EMPTY_STATUS';
-
-  const directory: ManualReporterDirectoryOptions = {
-    ...source.directory,
-    port: {
-      searchAuthorizedCandidates: source.directory.port.searchAuthorizedCandidates,
-      async verifyAuthorizedCandidate(input) {
-        if (mode === 'FORBIDDEN') throw new WorkbenchError('P2_016_FORBIDDEN', 403);
-        const raw = asRecord(await source.directory.port.verifyAuthorizedCandidate(input));
-        const proof = asRecord(raw.proof);
-        if (mode === 'EMPTY_STATUS') proof.account_status = '';
-        else if (mode === 'UNKNOWN_STATUS') proof.account_status = 'UNKNOWN';
-        else if (mode === 'EMPTY_BINDING') proof.binding_state = '';
-        else if (mode === 'INACTIVE') proof.account_status = 'INACTIVE';
-        return raw;
-      },
-    },
-  };
-
-  await withS2b2Web01Fixture(
-    async (fixture) => {
-      const actor = fixture.principals[0];
-      const cookie = fixture.cookies[0];
-      assert.ok(actor && cookie);
-      source.setPrincipal(actor.id);
-      await applyT18ForwardCheck(fixture.pool);
-      const csrf = await bootstrapCsrf(fixture.origin, cookie);
-
-      const post = (commandId: string) => {
-        const body: VerifiedManualReportCommand = {
-          schema_version: 1,
-          client_command_id: commandId,
-          source: 'PHONE',
-          description: '合成核实代录：异常证明与业务拒绝重放状态验证',
-          location: { text: null, unknown: true },
-          reporter: {
-            verification: 'VERIFIED_SELECTION',
-            candidate_ref: source.candidate.candidate_ref,
-            candidate_version: source.candidate.candidate_version,
-          },
-        };
-        return fetch(`${fixture.origin}/api/workbench/reports`, {
-          method: 'POST',
-          headers: {
-            cookie,
-            origin: fixture.origin,
-            'content-type': 'application/json',
-            'x-csrf-token': csrf,
-            'idempotency-key': commandId,
-          },
-          body: JSON.stringify(body),
-        });
-      };
-
-      // Case C: empty account_status, unknown account_status, and empty binding_state stay recoverable (no FAILED receipt).
-      for (const badMode of ['EMPTY_STATUS', 'UNKNOWN_STATUS', 'EMPTY_BINDING'] as const) {
-        mode = badMode;
-        const uuid = randomUUID();
-        const bad = await post(uuid);
-        assert.equal(bad.status, 503, badMode);
-        assert.deepEqual(await bad.json(), { error: { code: 'P2_016_ACTION_FAILED', retryable: true } });
-        assert.equal(
-          (await fixture.pool.query('SELECT 1 FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$1::uuid', [uuid])).rowCount,
-          0,
-          `${badMode} must not write a terminal receipt`,
-        );
-        const ack = await fetch(`${fixture.origin}/api/workbench/reports/commands/${uuid}`, { headers: { cookie } });
-        assert.equal(ack.status, 200);
-        assert.deepEqual(await ack.json(), { client_command_id: uuid, state: 'UNKNOWN' });
-
-        mode = 'VALID';
-        const recovered = await post(uuid);
-        assert.equal(recovered.status, 202, `${badMode} UUID must succeed once valid proof returns`);
-      }
-
-      // Case D1: confirmed INACTIVE -> 409 FAILED receipt -> after directory recovers, replay stays 409 (never 503).
-      mode = 'INACTIVE';
-      const conflictUuid = randomUUID();
-      const conflictFirst = await post(conflictUuid);
-      assert.equal(conflictFirst.status, 409);
-      const conflictFirstBody = asRecord(await conflictFirst.json());
-      assert.deepEqual(conflictFirstBody.error, { code: 'P2_016_VERSION_CONFLICT', retryable: false });
-
-      mode = 'VALID';
-      const conflictReplay = await post(conflictUuid);
-      assert.equal(conflictReplay.status, 409, 'stored P2_016_VERSION_CONFLICT must replay as 409, not 503');
-      assert.deepEqual(await conflictReplay.json(), {
-        ok: false,
-        error: { code: 'P2_016_VERSION_CONFLICT', retryable: false },
-        replayed: true,
-      });
-
-      // Case D2: confirmed FORBIDDEN -> 403 FAILED receipt -> after directory recovers, replay stays 403 (never 503).
-      mode = 'FORBIDDEN';
-      const forbiddenUuid = randomUUID();
-      const forbiddenFirst = await post(forbiddenUuid);
-      assert.equal(forbiddenFirst.status, 403);
-      const forbiddenFirstBody = asRecord(await forbiddenFirst.json());
-      assert.deepEqual(forbiddenFirstBody.error, { code: 'P2_016_FORBIDDEN', retryable: false });
-
-      mode = 'VALID';
-      const forbiddenReplay = await post(forbiddenUuid);
-      assert.equal(forbiddenReplay.status, 403, 'stored P2_016_FORBIDDEN must replay as 403, not 503');
-      assert.deepEqual(await forbiddenReplay.json(), {
-        ok: false,
-        error: { code: 'P2_016_FORBIDDEN', retryable: false },
-        replayed: true,
-      });
-    },
-    {
-      workbenchManualReportsEnabled: true,
-      workbenchReporterCandidatesEnabled: true,
-      workbenchDraftRecoveryEnabled: true,
-      manualReporterDirectory: directory,
-    },
-  );
+  await Promise.resolve();
+  const timeout=assert.rejects(pending,{status:503});
+  t.mock.timers.tick(8001);await timeout;assert.equal(aborted,true);
+  await assert.rejects(limiter.prepareSelected(actor,async()=>1),{status:503});
+  release();await new Promise(resolve=>setImmediate(resolve));
+  await assert.rejects(limiter.prepareSelected(actor,async()=>{throw {code:'WORKBENCH_STORAGE_FAILED',status:503};}),
+    {code:'WORKBENCH_STORAGE_FAILED',status:503});
+  assert.equal(await limiter.prepareSelected(actor,async()=>1),1);
 });
 
 // ============================================================================
@@ -1761,120 +1381,11 @@ test('Case R3-1: non-transient post-receipt failure (PG P0001 trigger) persists 
   });
 });
 
-test('Cases R2-2, R2-3 & R2-6: incomplete negative proof, retryable 403 SCOPE_SNAPSHOT_CHANGED, INPUT_INVALID & SELF_HANDLING_STATE_CONFLICT replay statuses, and GET candidate search 55P03', async () => {
-  const source = createT18Directory();
-  let verifyMode: 'INACTIVE_BAD_CLOCK' | 'UNVERIFIED_BAD_CLOCK' | 'SCOPE_CHANGED' | 'INPUT_INVALID' | 'VALID' = 'VALID';
-  let searchMode: 'LOCK_TIMEOUT' | 'VALID' = 'VALID';
-
-  const directory: ManualReporterDirectoryOptions = {
-    ...source.directory,
-    port: {
-      async searchAuthorizedCandidates(input) {
-        if (searchMode === 'LOCK_TIMEOUT') {
-          throw Object.assign(new Error('canceling statement due to lock timeout'), { code: '55P03' });
-        }
-        return source.directory.port.searchAuthorizedCandidates(input);
-      },
-      async verifyAuthorizedCandidate(input) {
-        if (verifyMode === 'SCOPE_CHANGED') {
-          throw new WorkbenchError('P2_016_SCOPE_SNAPSHOT_CHANGED', 403);
-        }
-        if (verifyMode === 'INPUT_INVALID') {
-          throw new WorkbenchError('P2_016_INPUT_INVALID', 400);
-        }
-        const raw = asRecord(await source.directory.port.verifyAuthorizedCandidate(input));
-        const proof = asRecord(raw.proof);
-        if (verifyMode === 'INACTIVE_BAD_CLOCK') {
-          proof.account_status = 'INACTIVE';
-          proof.verified_at_epoch_ms = 'invalid';
-        } else if (verifyMode === 'UNVERIFIED_BAD_CLOCK') {
-          proof.binding_state = 'UNVERIFIED';
-          proof.verified_at_epoch_ms = 'invalid';
-        }
-        return raw;
-      },
-    },
-  };
-
+test('Case R2-3: self handling state conflict replays 409 and the retired candidate route stays unavailable',async()=>{
   await withS2b2Web01Fixture(
-    async (fixture) => {
-      const actor = fixture.principals[0];
-      const cookie = fixture.cookies[0];
-      assert.ok(actor && cookie);
-      source.setPrincipal(actor.id);
-      await applyT18ForwardCheck(fixture.pool);
-      const csrf = await bootstrapCsrf(fixture.origin, cookie);
-
-      const postVerified = (commandId: string) =>
-        fetch(`${fixture.origin}/api/workbench/reports`, {
-          method: 'POST',
-          headers: {
-            cookie,
-            origin: fixture.origin,
-            'content-type': 'application/json',
-            'x-csrf-token': csrf,
-            'idempotency-key': commandId,
-          },
-          body: JSON.stringify({
-            schema_version: 1,
-            client_command_id: commandId,
-            source: 'PHONE',
-            description: '合成核实代录：负证明完整校验与状态重放验证',
-            location: { text: null, unknown: true },
-            reporter: {
-              verification: 'VERIFIED_SELECTION',
-              candidate_ref: source.candidate.candidate_ref,
-              candidate_version: source.candidate.candidate_version,
-            },
-          }),
-        });
-
-      // Item 2a: INACTIVE / UNVERIFIED proof with invalid verified_at_epoch_ms -> directory-unavailable 503, zero receipts, UUID recoverable.
-      for (const badMode of ['INACTIVE_BAD_CLOCK', 'UNVERIFIED_BAD_CLOCK'] as const) {
-        verifyMode = badMode;
-        const uuid = randomUUID();
-        const bad = await postVerified(uuid);
-        assert.equal(bad.status, 503, badMode);
-        assert.deepEqual(await bad.json(), { error: { code: 'P2_016_ACTION_FAILED', retryable: true } });
-        assert.equal(
-          (await fixture.pool.query('SELECT 1 FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$1::uuid', [uuid])).rowCount,
-          0,
-          `${badMode} must leave zero receipt rows`,
-        );
-        verifyMode = 'VALID';
-        const recovered = await postVerified(uuid);
-        assert.equal(recovered.status, 202, `${badMode} UUID must recover to 202`);
-      }
-
-      // Item 2b: 403 P2_016_SCOPE_SNAPSHOT_CHANGED (retryable) must NOT write FAILED; same UUID recovers to 202.
-      verifyMode = 'SCOPE_CHANGED';
-      const scopeUuid = randomUUID();
-      const scopeRes = await postVerified(scopeUuid);
-      assert.equal(scopeRes.status, 403);
-      assert.deepEqual(await scopeRes.json(), { error: { code: 'P2_016_SCOPE_SNAPSHOT_CHANGED', retryable: true } });
-      assert.equal(
-        (await fixture.pool.query('SELECT 1 FROM pilot_ticket.ticket_command_receipt WHERE client_command_id=$1::uuid', [scopeUuid])).rowCount,
-        0,
-        'retryable 403 P2_016_SCOPE_SNAPSHOT_CHANGED must not persist FAILED',
-      );
-      verifyMode = 'VALID';
-      assert.equal((await postVerified(scopeUuid)).status, 202);
-
-      // Item 3a: Confirmed P2_016_INPUT_INVALID -> initial 400 + stored FAILED -> replay 400.
-      verifyMode = 'INPUT_INVALID';
-      const inputUuid = randomUUID();
-      const inputFirst = await postVerified(inputUuid);
-      assert.equal(inputFirst.status, 400);
-      assert.deepEqual(asRecord(await inputFirst.json()).error, { code: 'P2_016_INPUT_INVALID', retryable: false });
-      verifyMode = 'VALID';
-      const inputReplay = await postVerified(inputUuid);
-      assert.equal(inputReplay.status, 400, 'stored P2_016_INPUT_INVALID must replay as 400, not 503');
-      assert.deepEqual(await inputReplay.json(), {
-        ok: false,
-        error: { code: 'P2_016_INPUT_INVALID', retryable: false },
-        replayed: true,
-      });
-
+    async fixture=>{
+      const cookie=fixture.cookies[0];assert.ok(cookie);
+      const csrf=await bootstrapCsrf(fixture.origin,cookie);
       // Item 3b: T19 P2_016_SELF_HANDLING_STATE_CONFLICT -> initial 409 + stored FAILED -> replay 409.
       const selfUuid = randomUUID();
       const selfBody = {
@@ -1913,22 +1424,14 @@ test('Cases R2-2, R2-3 & R2-6: incomplete negative proof, retryable 403 SCOPE_SN
         replayed: true,
       });
 
-      // Item 6: Read-only GET /api/workbench/reporter-candidates keeps base 503 P2_016_ACTION_FAILED on directory 55P03.
-      searchMode = 'LOCK_TIMEOUT';
       const searchRes = await fetch(
         `${fixture.origin}/api/workbench/reporter-candidates?q=${encodeURIComponent('合成')}&limit=2`,
         { headers: { cookie } },
       );
-      assert.equal(searchRes.status, 503);
-      assert.deepEqual(await searchRes.json(), { error: { code: 'P2_016_ACTION_FAILED', retryable: true } });
+      assert.equal(searchRes.status,404);
+      await searchRes.arrayBuffer();
     },
-    {
-      workbenchManualReportsEnabled: true,
-      ticketSelfHandlingEnabled: true,
-      workbenchReporterCandidatesEnabled: true,
-      workbenchDraftRecoveryEnabled: true,
-      manualReporterDirectory: directory,
-    },
+    {workbenchManualReportsEnabled:true,ticketSelfHandlingEnabled:true,workbenchDraftRecoveryEnabled:true},
   );
 });
 
@@ -2088,100 +1591,4 @@ test('Case R2-4: communication authorizer returns identical 403 for WorkbenchErr
       }
     },
   });
-});
-
-test('Case R2-5: detached adapter work outliving HTTP 503 response sees inactive command scope (readiness helpers return false, do not throw)', { timeout: 20_000 }, async () => {
-  const source = createT18Directory();
-  let adapterEntered!: () => void;
-  const adapterEnteredPromise = new Promise<void>((resolve) => {
-    adapterEntered = resolve;
-  });
-  let releaseAfterResponse!: () => void;
-  const waitAfterResponse = new Promise<void>((resolve) => {
-    releaseAfterResponse = resolve;
-  });
-  let detachedReadinessResult!: (value: { selfHandling: boolean; ownerTransfer: boolean }) => void;
-  let detachedReadinessError!: (error: unknown) => void;
-  const detachedReadinessPromise = new Promise<{ selfHandling: boolean; ownerTransfer: boolean }>((resolve, reject) => {
-    detachedReadinessResult = resolve;
-    detachedReadinessError = reject;
-  });
-
-  const lockTimeoutTx: PostgresTransaction = {
-    async query() {
-      throw Object.assign(new Error('canceling statement due to lock timeout'), { code: '55P03' });
-    },
-  };
-
-  const directory: ManualReporterDirectoryOptions = {
-    ...source.directory,
-    port: {
-      searchAuthorizedCandidates: source.directory.port.searchAuthorizedCandidates,
-      async verifyAuthorizedCandidate() {
-        adapterEntered();
-        // Deliberately ignore input.signal abort and resume AFTER the HTTP 503 response.
-        await waitAfterResponse;
-        try {
-          const selfHandling = await selfHandlingSchemaReady(lockTimeoutTx);
-          const ownerTransfer = await ownerTransferSchemaReady(lockTimeoutTx);
-          detachedReadinessResult({ selfHandling, ownerTransfer });
-        } catch (error) {
-          detachedReadinessError(error);
-        }
-        throw Object.assign(new Error('post-response adapter failure'), { code: '55P03' });
-      },
-    },
-  };
-
-  await withS2b2Web01Fixture(
-    async (fixture) => {
-      const actor = fixture.principals[0];
-      const cookie = fixture.cookies[0];
-      assert.ok(actor && cookie);
-      source.setPrincipal(actor.id);
-      await applyT18ForwardCheck(fixture.pool);
-      const csrf = await bootstrapCsrf(fixture.origin, cookie);
-
-      const commandId = randomUUID();
-      const pending = fetch(`${fixture.origin}/api/workbench/reports`, {
-        method: 'POST',
-        headers: {
-          cookie,
-          origin: fixture.origin,
-          'content-type': 'application/json',
-          'x-csrf-token': csrf,
-          'idempotency-key': commandId,
-        },
-        body: JSON.stringify({
-          schema_version: 1,
-          client_command_id: commandId,
-          source: 'PHONE',
-          description: '合成核实代录：脱离响应后命令上下文失效验证',
-          location: { text: null, unknown: true },
-          reporter: {
-            verification: 'VERIFIED_SELECTION',
-            candidate_ref: source.candidate.candidate_ref,
-            candidate_version: source.candidate.candidate_version,
-          },
-        }),
-      });
-
-      await adapterEnteredPromise;
-      const response = await pending;
-      assert.equal(response.status, 503);
-      assert.deepEqual(await response.json(), { error: { code: 'P2_016_ACTION_FAILED', retryable: true } });
-
-      // Release detached work AFTER observing the HTTP 503 response.
-      releaseAfterResponse();
-      const detached = await detachedReadinessPromise;
-      assert.deepEqual(detached, { selfHandling: false, ownerTransfer: false });
-      await new Promise<void>((resolve) => setImmediate(resolve));
-    },
-    {
-      workbenchManualReportsEnabled: true,
-      workbenchReporterCandidatesEnabled: true,
-      workbenchDraftRecoveryEnabled: true,
-      manualReporterDirectory: directory,
-    },
-  );
 });

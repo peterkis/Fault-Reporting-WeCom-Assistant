@@ -1,3 +1,10 @@
+import {Readable} from 'node:stream';
+import {H5MediaError} from '../app/server/src/yxx-h5-media-format.mjs';
+import {createYxxH5Media} from '../app/server/src/yxx-h5-media.mjs';
+import {createYxxH5MediaPrivateStore} from '../app/server/src/yxx-h5-media-store.mjs';
+import {createYxxH5MediaFFmpegTranscoder} from '../app/server/src/yxx-h5-media-transcode.mjs';
+import type {YxxMemberScope} from '../app/server/src/yxx-self-service-authorization.mjs';
+import {preparePhoto} from '../app/server/src/yxx-h5-visual-image.mjs';
 import {test} from 'node:test';
 import {testManualSupplementBrowser} from './helpers/manual-member-supplement-browser.mjs';
 import assert from 'node:assert/strict';
@@ -10,7 +17,7 @@ import {promisify} from 'node:util';
 import {dirname,join} from 'node:path';
 import {tmpdir} from 'node:os';
 import type {PostgresPool} from '../app/server/src/platform/postgres-pool.mjs';
-import {withP2015IsolatedDatabase} from './helpers/p2-015-postgres-harness.mjs';
+import {withFormalDatabase} from './helpers/formal-database.mjs';
 import {sourceFile} from './helpers/migration-roots.mjs';
 import {entryConfig,entryKey} from './helpers/p2-g2-yixiaoxiu-fixture.mjs';
 import {validateYxxEntryConfig} from '../app/server/src/p2-g2-yixiaoxiu-contract.mjs';
@@ -22,19 +29,6 @@ import {createP2016OrchestrationWorker} from '../app/server/src/p2-016-orchestra
 import {createYxxH5Runtime} from '../app/server/src/yxx-h5-runtime.mjs';
 import {createPilotAccessService} from '../app/server/src/p1-009-pilot-access-workbench.mjs';
 import {listenConversationWorkbenchServer} from '../app/server/src/p2-006-workbench-http.mjs';
-import {migrateCurrentBaselineWithYxx} from '../app/server/scripts/migrate-current-baseline.mjs';
-import {migrateWorkbenchAuth} from '../app/server/scripts/p2-016-workbench-auth-migrate.mjs';
-import {migrateThirdPartyStaffDirectory} from '../app/server/scripts/p2-007-migrate.mjs';
-import {migrateTicketSelfHandling} from '../app/server/scripts/ticket-self-handling-migrate.mjs';
-import {migrateTicketStaffCompletion} from '../app/server/scripts/ticket-staff-completion-migrate.mjs';
-import {migrateTicketRoundNotifications} from '../app/server/scripts/ticket-round-notifications-migrate.mjs';
-import {migrateTicketReopenRounds} from '../app/server/scripts/ticket-reopen-rounds-migrate.mjs';
-import {migrateMvpNotifications} from '../app/server/scripts/mvp-notifications-migrate.mjs';
-import {migrateServiceClosure} from '../app/server/scripts/service-closure-migrate.mjs';
-import {migrateCompletionDismissal} from '../app/server/scripts/completion-dismissal-migrate.mjs';
-import {migrateNotificationVocabulary} from '../app/server/scripts/notification-vocabulary-migrate.mjs';
-import {migrateSystemClosureRestore} from '../app/server/scripts/system-closure-restore-migrate.mjs';
-import {applyFullSchemaThrough078} from './helpers/full-schema-migrations.mjs';
 import {launchSystemBrowser,closeBrowserTestResources} from './helpers/p2-006-browser-harness.mjs';
 import {clickWorkbenchControl} from './helpers/heroui-workbench-controls.mjs';
 
@@ -84,26 +78,33 @@ function client(base:string,initialCookie?:{name:string;value:string}) {
   }};
 }
 
-async function verifyDetailMedia(origin:string,ticketId:string,cookie:{name:string;value:string},ready:()=>Promise<void>,voiceRef:string,originalVideo:Buffer,emptyTicketId:string){
+async function verifyDetailMedia(origin:string,ticketId:string,cookie:{name:string;value:string},ready:()=>Promise<void>,voiceRef:string,savedVideo:Buffer,emptyTicketId:string){
   const directory=join(tmpdir(),'workbench-detail-media-'+randomUUID()),downloads=join(directory,'downloads');await mkdir(downloads,{recursive:true});let browser:NonNullable<Awaited<ReturnType<typeof launchSystemBrowser>>>|undefined,failure:unknown;
   try{
     browser=await launchSystemBrowser({url:origin+'/workbench/app/items/ticket/'+ticketId+'?detail=page',width:1280,height:900,cookies:[{name:cookie.name,value:cookie.value,url:origin+'/'}]});assert.ok(browser);
     await browser.command('Page.enable');await browser.command('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:downloads});
-    await browser.command('Page.addScriptToEvaluateOnNewDocument',{source:"(()=>{globalThis.__mediaUrls=new Set();globalThis.__mediaBlobs=new Map();const create=URL.createObjectURL.bind(URL),revoke=URL.revokeObjectURL.bind(URL);URL.createObjectURL=blob=>{const url=create(blob);globalThis.__mediaUrls.add(url);globalThis.__mediaBlobs.set(url,blob);return url;};URL.revokeObjectURL=url=>{globalThis.__mediaUrls.delete(url);globalThis.__mediaBlobs.delete(url);revoke(url);};globalThis.__mediaReads=[];globalThis.__materialMetadata=[];globalThis.__metadataFailure=location.pathname.endsWith("+JSON.stringify(ticketId)+");const original=fetch;globalThis.fetch=async(url,options)=>{if(String(url).includes('/web-report/media/'))globalThis.__mediaReads.push(String(url));const response=await original(url,options);if(String(url).endsWith('/attachments')||String(url).endsWith('/web-report'))globalThis.__materialMetadata.push({path:new URL(String(url),location.href).pathname,status:response.status});if(globalThis.__metadataFailure&&String(url).endsWith('/attachments')){globalThis.__metadataFailure=false;await response.arrayBuffer();return new Response(JSON.stringify({error:{code:'TEMPORARY_TEST_READ_FAILURE',retryable:true}}),{status:503,headers:{'content-type':'application/json'}});}return response;};})()"});
-    await browser.command('Page.reload');await browser.waitFor("document.querySelectorAll('.detail-media-card').length===2&&document.querySelector('.detail-voice')!==null");
+    await browser.command('Page.addScriptToEvaluateOnNewDocument',{source:"(()=>{globalThis.__mediaUrls=new Set();globalThis.__mediaBlobs=new Map();const create=URL.createObjectURL.bind(URL),revoke=URL.revokeObjectURL.bind(URL);URL.createObjectURL=blob=>{const url=create(blob);globalThis.__mediaUrls.add(url);globalThis.__mediaBlobs.set(url,blob);return url;};URL.revokeObjectURL=url=>{globalThis.__mediaUrls.delete(url);globalThis.__mediaBlobs.delete(url);revoke(url);};globalThis.__mediaReads=[];globalThis.__materialMetadata=[];globalThis.__metadataFailure=location.pathname.endsWith("+JSON.stringify(ticketId)+");const original=fetch;globalThis.fetch=async(url,options)=>{if(String(url).includes('/web-report/media/'))globalThis.__mediaReads.push(String(url));const response=await original(url,options);if(options?.headers?.['x-workbench-materials']==='inline'||String(url).endsWith('/web-report')||String(url).endsWith('/attachments'))globalThis.__materialMetadata.push({path:new URL(String(url),location.href).pathname,status:response.status});if(globalThis.__metadataFailure&&String(url).endsWith('/web-report')){globalThis.__metadataFailure=false;await response.arrayBuffer();return new Response(JSON.stringify({error:{code:'TEMPORARY_TEST_READ_FAILURE',retryable:true}}),{status:503,headers:{'content-type':'application/json'}});}return response;};})()"});
+    await browser.command('Page.reload');
+    await browser.waitFor("document.querySelector('.web-report-details button')?.textContent.includes('重试读取报修资料')");
+    await clickWorkbenchControl(browser,'.web-report-details button');
+    await browser.waitFor("document.querySelectorAll('.detail-media-card').length===2&&document.querySelector('.detail-voice')!==null");
     const active=browser,click=(selector:string)=>clickWorkbenchControl(active,selector);
     await click('.detail-media-card:has(.media-video-play)');await browser.waitFor("document.querySelector('.detail-media-dialog[role=dialog]')?.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})===true&&document.querySelector('.detail-media-dialog video')?.readyState>=2&&document.querySelector('.detail-media-dialog video')?.videoWidth>0");
     const pendingVideoUrl=string(await browser.evaluate("document.querySelector('.detail-media-dialog video').src"));
-    const pendingVideoRead=string(await browser.evaluate("globalThis.__mediaReads.filter(value=>new URL(value,location.href).searchParams.get('variant')==='ORIGINAL').at(-1)")),videoPath=new URL(pendingVideoRead,origin).pathname;
-    assert.equal(await browser.evaluate("(async()=>{const bytes=await globalThis.__mediaBlobs.get(document.querySelector('.detail-media-dialog video').src).arrayBuffer();return [...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(value=>value.toString(16).padStart(2,'0')).join('');})()"),createHash('sha256').update(originalVideo).digest('hex'),'pending video previews the exact original before conversion runs');
+    const pendingURL=new URL(pendingVideoUrl),videoPath=pendingURL.pathname;
+    assert.equal(pendingURL.origin,origin);assert.ok(videoPath.startsWith('/api/workbench/items/ticket/'+ticketId+'/web-report/media/'));
+    assert.equal(pendingURL.searchParams.get('variant'),'PLAYABLE');
+    assert.equal(await browser.evaluate("document.querySelector('.detail-media-dialog video').preload"),'none');
     await click('.media-download');await browser.waitFor("document.querySelector('[data-toast-source=attachments]')?.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})===true&&document.querySelector('[data-toast-source=attachments]')?.textContent.includes('已交给浏览器下载')");
     let downloaded:Buffer|undefined;const deadline=Date.now()+5000;while(Date.now()<deadline){try{downloaded=await readFile(join(downloads,'report-material.mp4'));break;}catch{await new Promise(resolve=>setTimeout(resolve,25));}}
-    assert.deepEqual(downloaded,originalVideo,'pending video keeps its exact original download available');
+    assert.deepEqual(downloaded,savedVideo,'download and playback share one saved master');
     await click('[aria-label="关闭附件预览"]');await browser.waitFor("!document.querySelector('.detail-media-dialog')&&!globalThis.__mediaUrls.has("+JSON.stringify(pendingVideoUrl)+")");await ready();
-    await browser.waitFor("document.querySelector('.detail-media-card:not(:has(.media-video-play)) img')?.naturalWidth>0&&document.querySelector('.media-retry')?.disabled===false");
+    await browser.waitFor("document.querySelector('.detail-media-card:not(:has(.media-video-play)) img')?.naturalWidth>0");
     const imageBefore=await browser.evaluate("document.querySelector('.detail-media-card:not(:has(.media-video-play)) img').src");
     assert.equal(await browser.evaluate("Boolean(document.querySelector('.media-refresh'))||document.body.innerText.includes('网页报修资料')"),false);
     assert.equal(await browser.evaluate("document.querySelectorAll('.report-materials').length"),1);
+    assert.equal(await browser.evaluate("globalThis.__materialMetadata.some(row=>row.path.endsWith('/attachments'))"),false);
+    await browser.waitFor("document.querySelector('.media-retry')?.disabled===false");
     await click('.media-retry');
     assert.equal(await browser.evaluate("document.querySelector('.detail-media-card:not(:has(.media-video-play)) img').src"),imageBefore,'refresh retains the already displayed image URL');
     await browser.waitFor("[...document.querySelectorAll('.detail-media-card img')].filter(img=>img.naturalWidth>0).length===2&&document.querySelector('.voice-play')?.disabled===false");
@@ -116,9 +117,11 @@ async function verifyDetailMedia(origin:string,ticketId:string,cookie:{name:stri
     assert.equal(await browser.evaluate('document.activeElement===document.querySelector('+JSON.stringify(slider)+')'),true,'keyboard targets the actual HeroUI range input');
     for(const key of ['Home',...Array.from({length:25},()=> 'ArrowRight')]){const keyCode=key==='Home'?36:39;for(const type of ['rawKeyDown','keyUp'])await browser.command('Input.dispatchKeyEvent',{type,key,code:key,windowsVirtualKeyCode:keyCode,nativeVirtualKeyCode:keyCode});}
     await browser.waitFor("document.querySelector('.detail-voice audio').paused===true&&Math.abs(document.querySelector('.detail-voice audio').currentTime-2.5)<0.02&&Number(document.querySelector('.voice-progress input[type=range]').value)===2.5&&document.querySelector('[aria-label=\"语音剩余时长\"]').textContent==='00:02'");
-    const voiceUrl=string(await browser.evaluate("document.querySelector('.detail-voice audio').src")),playableReadStart=Number(await browser.evaluate('globalThis.__mediaReads.length'));
+    const voiceUrl=string(await browser.evaluate("document.querySelector('.detail-voice audio').src"));
     await click('.detail-media-card:has(.media-video-play)');await browser.waitFor("document.querySelector('.detail-media-dialog[role=dialog]')?.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})===true&&document.querySelector('.detail-media-dialog video')?.readyState>=2&&document.querySelector('.detail-media-dialog video')?.videoWidth>0");
-    assert.equal(await browser.evaluate('globalThis.__mediaReads.slice('+playableReadStart+').some(value=>{const url=new URL(value,location.href);return url.pathname==='+JSON.stringify(videoPath)+'&&url.searchParams.get("variant")==="PLAYABLE";})'),true,'after conversion the same video previews its playable copy');
+    const videoUrl=new URL(string(await browser.evaluate("document.querySelector('.detail-media-dialog video').src")));
+    assert.equal(videoUrl.pathname,videoPath);assert.equal(videoUrl.searchParams.get('variant'),'PLAYABLE');
+    assert.equal(new URL(voiceUrl).pathname,'/api/workbench/items/ticket/'+ticketId+'/web-report/media/'+voiceRef);
     assert.equal(await browser.evaluate("Boolean(document.querySelector('.detail-voice audio'))||globalThis.__mediaUrls.has("+JSON.stringify(voiceUrl)+")"),false,'opening video releases the former voice element and Blob URL');
     const playableVideoUrl=string(await browser.evaluate("document.querySelector('.detail-media-dialog video').src"));
     await click('[aria-label="关闭附件预览"]');await browser.waitFor("!document.querySelector('.detail-media-dialog')&&!globalThis.__mediaUrls.has("+JSON.stringify(playableVideoUrl)+")");
@@ -126,10 +129,20 @@ async function verifyDetailMedia(origin:string,ticketId:string,cookie:{name:stri
     await click('[aria-label="关闭附件预览"]');
     await browser.command('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:false});
     assert.equal(await browser.evaluate('document.documentElement.scrollWidth<=innerWidth'),true);
+    await browser.evaluate('document.fonts.ready.then(()=>true)');
+    assert.equal(await browser.evaluate(`(()=>{
+      const bar=document.querySelector('.topbar'),team=bar.querySelector('[data-breadcrumb-team]');
+      const bounds=bar.getBoundingClientRect(),actions=bar.querySelector('.topbar-actions').getBoundingClientRect();
+      const range=document.createRange();range.selectNodeContents(team);
+      const name=range.getBoundingClientRect(),page=bar.querySelector('strong').getBoundingClientRect();
+      return team.textContent==='信息服务团队'&&range.getClientRects().length===1&&name.width>0&&
+        name.left>=bounds.left&&name.top>=bounds.top&&name.bottom<=bounds.bottom&&name.right<=page.left&&
+        page.top>=bounds.top&&page.bottom<=bounds.bottom&&page.right<=actions.left&&actions.right<=bounds.right;
+    })()`),true,'390px web header keeps the entire team name and page title clear of the actions');
     const pixels=Buffer.from(await browser.screenshot(),'base64'),file=join(directory,'detail-media-390.png');await writeFile(file,pixels);
     await click('[aria-label="关闭详情"]');await browser.waitFor("!document.querySelector('#detail-title')&&globalThis.__mediaUrls.size===0&&globalThis.__mediaBlobs.size===0");
-    const emptyUrl=origin+'/workbench/app/items/ticket/'+emptyTicketId+'?detail=page';await browser.command('Page.navigate',{url:emptyUrl});await browser.waitFor(`location.href===${JSON.stringify(emptyUrl)}&&Boolean(document.querySelector('.report-materials'))&&globalThis.__materialMetadata?.filter(r=>r.status===200).length===2&&!document.querySelector('.report-materials [data-loading-status]')&&!document.querySelector('.detail-attachments')`);assert.equal(await browser.evaluate("Boolean(document.querySelector('.detail-attachments'))"),false,'Q8: a successfully read empty H5 report hides the pure attachment section and its storage warning');
-    console.log('WORKBENCH_DETAIL_MEDIA '+JSON.stringify({pending_original_preview:true,pending_original_download:true,image_preview:true,video_preview:true,voice_play_pause_seek_countdown:true,voice_lazy:true,blob_urls_after_close:0,screenshots:[{file,sha256:createHash('sha256').update(pixels).digest('hex')}]}));
+    const emptyUrl=origin+'/workbench/app/items/ticket/'+emptyTicketId+'?detail=page';await browser.command('Page.navigate',{url:emptyUrl});await browser.waitFor(`location.href===${JSON.stringify(emptyUrl)}&&Boolean(document.querySelector('.report-materials'))&&globalThis.__materialMetadata?.filter(r=>r.status===200).length===2&&!globalThis.__materialMetadata.some(r=>r.path.endsWith("/attachments"))&&!document.querySelector('.report-materials [data-loading-status]')&&!document.querySelector('.detail-attachments')`);assert.equal(await browser.evaluate("Boolean(document.querySelector('.detail-attachments'))"),false,'Q8: a successfully read empty H5 report hides the pure attachment section and its storage warning');
+    console.log('WORKBENCH_DETAIL_MEDIA '+JSON.stringify({master_preview:true,master_download:true,image_preview:true,video_preview:true,voice_play_pause_seek_countdown:true,voice_lazy:true,blob_urls_after_close:0,screenshots:[{file,sha256:createHash('sha256').update(pixels).digest('hex')}]}));
   }catch(error){
     failure=error;
     if(browser)try{
@@ -150,9 +163,8 @@ test('H5 real HTTP, Core, media Worker and current workbench READ share one isol
   assert.ok(ffmpegPath&&ffprobePath,'controlled FFmpeg and FFprobe paths are required; conversion cannot be skipped');
   assert.ok((await stat(ffmpegPath)).isFile());assert.ok((await stat(ffprobePath)).isFile());
   const root=await mkdtemp(join(tmpdir(),'yxx-h5-flow-')),key=randomBytes(32);
-  try{await withP2015IsolatedDatabase({databaseUrl,purpose:'h5flow',max:2,run:async({pool,databaseUrl:isolated}:{pool:PostgresPool;databaseUrl:string})=>{
+  try{await withFormalDatabase({purpose:'h5flow',max:2,run:async({pool})=>{
     assert.ok(Number((await pool.query<{server_version_num:string}>('SHOW server_version_num')).rows[0]?.server_version_num)>=180000);
-    await applyFullSchemaThrough078(isolated);
     const access=createPilotAccessService({pool});
     const admin=await access.upsertPrincipal({wecomUserId:'h5-flow-admin',displayName:'合成跨层管理员',roles:['ADMIN'],resolverTeamIds:['PILOT_IT']});
     const outsider=await access.upsertPrincipal({wecomUserId:'h5-flow-outsider',displayName:'合成跨层越权人员',roles:['HANDLER'],resolverTeamIds:[]});
@@ -176,7 +188,7 @@ test('H5 real HTTP, Core, media Worker and current workbench READ share one isol
       flags:{TICKET_LIFECYCLE_WORKBENCH_ENABLED:true as const,REPORTER_TIMELINE_ENABLED:true,WECOM_TEMPLATE_CARD_ENABLED:false},externalSendEnabled:false,mvpNotificationsEnabled:true,
       reporterHmacSecret:entryKey,reporterPolicy:'MEMBER_REQUIRED',reporterMemberEntry:config,identityMapping:mapping,applicationMemberVerifier:createApplicationMemberVerifier({accessTokenProvider:tokenProvider,fetchImpl}),
       yxxSelfService:{featureFlags:memberFlags,reporterFeedbackEnabled:true},ticketSelfHandlingEnabled:true,ticketStaffCompletionEnabled:true,ticketReopenRoundsEnabled:true,
-      yxxH5:{enabled:true,privateRoot:root,key,accessTokenProvider:tokenProvider,fetchImpl,workbenchProgressEnabled:true},
+      yxxH5:{enabled:true,privateRoot:root,key,accessTokenProvider:tokenProvider,fetchImpl},
       wecomWebOAuth:{enabled:true,corpId:config.corpId,agentId:config.agentId,resolveCode:async code=>({userid:code==='A'?'h5-open-a':'h5-open-b'})}});
     assert.ok('server' in runtime,'the explicitly enabled H5 runtime must provide its real HTTP server');
     const worker=createP2016OrchestrationWorker({pool,mvpPolicy:true,identityHmacKey:'h5-flow-synthetic-identity-key',notifications:runtime.notifications,realtime:runtime.realtimeProjector,yxxSelfService:{featureFlags:memberFlags}});
@@ -208,7 +220,7 @@ test('H5 real HTTP, Core, media Worker and current workbench READ share one isol
 
       const native=await a.post('/api/yixiaoxiu/media/uploads',{schema_version:1,client_command_id:randomUUID(),kind:'IMAGE',mime_type:'image/jpeg',byte_size:null,duration_ms:null});assert.equal(native.status,201);
       const nativeRef=string(native.body.media_ref),imported=await a.send('/api/yixiaoxiu/media/uploads/'+nativeRef+'/wecom',{method:'POST',commandId:randomUUID(),body:{server_id:'H5_FLOW_SYNTHETIC_IMAGE'}});assert.equal(imported.status,200,JSON.stringify(imported.body));
-      assert.equal(imported.body.mime_type,'image/png');
+      assert.equal(imported.body.mime_type,'image/webp');
       const imageReport=await a.post('/api/yixiaoxiu/requests',{...pureMedia,client_command_id:randomUUID(),media_refs:[nativeRef]});assert.equal(imageReport.status,202);const imageRequestRef=string(record(imageReport.body.receipt).request_ref);
 
       for(let attempt=0;attempt<4;attempt++){
@@ -230,7 +242,7 @@ test('H5 real HTTP, Core, media Worker and current workbench READ share one isol
       const ready=await a.get('/api/yixiaoxiu/requests/'+requestRef);assert.equal(record(array(record(ready.body.h5).media)[0]).playback_status,'READY');
       const playback=await a.get(mediaPath);assert.equal(playback.status,200,JSON.stringify(playback.body));assert.equal(playback.headers['content-type'],'audio/wav');assert.equal(playback.bytes.toString('ascii',0,4),'RIFF');
       assert.deepEqual((await a.get(mediaPath+'?variant=ORIGINAL')).bytes,voiceBytes);
-      const image=await a.get('/api/yixiaoxiu/requests/'+imageRequestRef+'/media/'+nativeRef);assert.equal(image.status,200);assert.deepEqual(image.bytes,PNG);
+      const image=await a.get('/api/yixiaoxiu/requests/'+imageRequestRef+'/media/'+nativeRef);assert.equal(image.status,200);assert.deepEqual(image.bytes,(await preparePhoto(PNG,'image/png',new AbortController().signal)).bytes);
 
       const staffCookies=runtime.authenticate.browserCookies?.();assert.ok(staffCookies?.[0]&&staffCookies[1]);
       const staff=client(base,staffCookies[0]),foreignStaff=client(base,staffCookies[1]);
@@ -251,7 +263,16 @@ test('H5 real HTTP, Core, media Worker and current workbench READ share one isol
       const galleryRequest=string(record(gallery.body.receipt).request_ref);
       await worker.processDueBatch({feature_flags:{RULE_FIRST_ORCHESTRATION_ENABLED:true,MANUAL_REVIEW_QUEUE_ENABLED:true},now_epoch_ms:String(Date.now()+15000),batch_size:5});
       const galleryTicket=(await pool.query<{id:string}>('SELECT t.id::text FROM pilot_ticket.ticket t JOIN intake.web_request_binding b ON b.intake_id=t.source_intake_id WHERE b.request_ref=$1',[galleryRequest])).rows[0];assert.ok(galleryTicket);
-      const emptyTicket=tickets.rows.find(row=>row.request_ref===contactRef);assert.ok(emptyTicket&&galleryRefs[1]);await verifyDetailMedia(base,galleryTicket.id,staffCookies[0],async()=>{await mediaWorker.runOnce();await mediaWorker.runOnce();},galleryRefs[1],await readFile(videoFile),emptyTicket.id);
+      const saved=await a.get('/api/yixiaoxiu/requests/'+galleryRequest+'/media/'+galleryRefs[2]+'?variant=ORIGINAL');
+      assert.equal(saved.status,200);assert.notDeepEqual(saved.bytes,await readFile(videoFile));
+      assert.equal((await a.get('/api/yixiaoxiu/requests/'+galleryRequest+'/media/'+galleryRefs[2])).status,200);
+      // Only previews and voice remain asynchronous after uploading the master.
+      for(let attempt=0;attempt<5;attempt++){
+       const state=await pool.query<{thumbnail_status:string}>('SELECT thumbnail_status FROM intake.web_media_upload WHERE media_ref=$1::uuid',[galleryRefs[0]]);
+       if(state.rows[0]?.thumbnail_status==='READY')break;
+       await mediaWorker.runOnce();
+      }
+      const emptyTicket=tickets.rows.find(row=>row.request_ref===contactRef);assert.ok(emptyTicket&&galleryRefs[1]);await verifyDetailMedia(base,galleryTicket.id,staffCookies[0],async()=>{for(let n=0;n<5;n++)await mediaWorker.runOnce();},galleryRefs[1],saved.bytes,emptyTicket.id);
       await access.upsertPrincipal({wecomUserId:'h5-flow-outsider',displayName:'合成跨层越权人员',roles:['HANDLER'],resolverTeamIds:['PILOT_IT']});
       assert.equal((await foreignStaff.get(staffPath)).status,200,'READ is evaluated against the current granted team');
       await access.upsertPrincipal({wecomUserId:'h5-flow-outsider',displayName:'合成跨层越权人员',roles:['HANDLER'],resolverTeamIds:[]});
@@ -273,4 +294,53 @@ test('H5 real HTTP, Core, media Worker and current workbench READ share one isol
       assert.ok(providerPaths.includes('/cgi-bin/media/get'));assert.ok(providerPaths.includes('/cgi-bin/get_jsapi_ticket'));
     }finally{await mediaWorker.close();await worker.stop();await runtime.stop();assert.equal(runtime.server.listening,false);assert.deepEqual(mediaWorker.media?.ownedResourceState(),{active:0,plaintext_bytes:0});}
   }});}finally{key.fill(0);await rm(root,{recursive:true,force:true});}
+});
+
+
+test('foreground video wins the codec after a background claim without losing voice playback or a video poster',async()=>{
+ const ffmpegPath=process.env.H5_MEDIA_FFMPEG,ffprobePath=process.env.H5_MEDIA_FFPROBE;
+ assert.ok(ffmpegPath&&ffprobePath);
+ const root=await mkdtemp(join(tmpdir(),'h5-codec-race-')),key=randomBytes(32);
+ try{await withFormalDatabase({purpose:'codecrace',run:async({pool})=>{
+  const path=join(root,'synthetic.mp4');
+  await promisify(execFile)(ffmpegPath,['-nostdin','-v','error','-f','lavfi','-i','testsrc2=size=320x180:rate=10','-t','1','-an','-c:v','libx264','-threads','1','-pix_fmt','yuv420p',path],{timeout:20000,windowsHide:true});
+  const video=await readFile(path);
+  const codec=createYxxH5MediaFFmpegTranscoder({ffmpegPath,ffprobePath,temporaryRoot:root});
+  const thumbnail=codec.thumbnail;assert.ok(thumbnail);
+  let race=false,conflicts=0;
+  async function convert<T>(job:()=>Promise<T>){
+   if(!race)return job();
+   // The background worker has already leased and read the file. IPC starts just before its codec call.
+   const input=Buffer.from(video),foreground=codec.compactVideo(input,'video/mp4',new AbortController().signal);
+   try{return await job();}
+   catch(error){if(error instanceof H5MediaError&&error.code==='YXX_MEDIA_BUSY')conflicts++;throw error;}
+   finally{(await foreground).bytes.fill(0);input.fill(0);}
+  }
+  const media=createYxxH5Media({pool,store:createYxxH5MediaPrivateStore({root,key}),enabled:true,compactVideo:codec.compactVideo,
+   transcoder:{...codec,normalize:input=>convert(()=>codec.normalize(input)),thumbnail:input=>convert(()=>thumbnail(input))}});
+  const scope:YxxMemberScope={scopeHash:'a'.repeat(64) as YxxMemberScope['scopeHash'],sourceCorpScope:'synthetic-corp',sourceAppScope:'100',proofRef:'synthetic-proof'};
+  const verifyCurrentWrite=async()=>{};
+  try{
+   for(const [kind,bytes,mime,duration,variant] of [['VOICE',wave(),'audio/wav',100,'playable'],['VIDEO',video,'video/mp4',1000,'thumbnail']] as const){
+    const {media_ref:ref}=await media.reserve({scope,input:{schema_version:1,client_command_id:randomUUID(),kind,mime_type:mime,byte_size:bytes.length,duration_ms:duration},verifyCurrentWrite});
+    await media.upload({scope,ref,body:Readable.from([bytes]),verifyCurrentWrite});
+    const state=async()=>(await pool.query(`SELECT CASE kind WHEN 'VOICE' THEN playback_status ELSE thumbnail_status END AS status,
+      transcode_lease,transcode_started_epoch_ms,conversion_error_code FROM intake.web_media_upload WHERE media_ref=$1`,[ref])).rows[0];
+    const pending={status:'PENDING',transcode_lease:null,transcode_started_epoch_ms:null,conversion_error_code:null};
+    assert.deepEqual(await state(),pending);
+    race=true;
+    assert.deepEqual(await media.processNextTranscode(),{processed:false});
+    assert.deepEqual(await state(),pending);
+    assert.deepEqual((await readdir(root)).filter(n=>n.startsWith(ref)),[ref+'.original.asset']);
+    assert.deepEqual(media.ownedResourceState(),{active:0,plaintext_bytes:0});
+    race=false;
+    assert.deepEqual(await media.processNextTranscode(),{processed:true});
+    assert.deepEqual(await state(),{...pending,status:'READY'});
+    assert.ok((await readdir(root)).includes(ref+'.'+variant+'.asset'));
+    assert.deepEqual(await media.processNextTranscode(),{processed:false});
+   }
+   assert.equal(conflicts,2);
+  }finally{await media.close();}
+  assert.deepEqual(codec.ownedResourceState(),{active:0,processes:0,temporary_files:0});
+ }});}finally{key.fill(0);await rm(root,{recursive:true,force:true});}
 });

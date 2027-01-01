@@ -7,7 +7,8 @@ import { failP2016 } from './p2-016-domain-contracts.mjs';
 import type {createWorkbenchSourceGroups} from './workbench-source-groups.mjs';
 import {sourceGroupNameCommand} from './workbench-source-groups.mjs';
 type Context=Parameters<NonNullable<WorkbenchHttpOptions['authenticatedHandler']>>[0];
-export function createWeb01WorkbenchHttp(query: ReturnType<typeof createWeb01WorkbenchQuery>,sourceGroups:ReturnType<typeof createWorkbenchSourceGroups>|null=null,workbenchFollowEnabled=false,follow:ReturnType<typeof createWorkbenchFollow>|null=null,reminders:ReturnType<typeof createWorkbenchReminders>|null=null) {
+export function createWeb01WorkbenchHttp(query: ReturnType<typeof createWeb01WorkbenchQuery>,sourceGroups:ReturnType<typeof createWorkbenchSourceGroups>|null=null,workbenchFollowEnabled=false,follow:ReturnType<typeof createWorkbenchFollow>|null=null,reminders:ReturnType<typeof createWorkbenchReminders>|null=null,
+  registeredMedia?:ReturnType<typeof import('./workbench-attachments.mjs').createWorkbenchAttachments>['forDetail']) {
   return async({request,response,url,authContext,json,readJson,validateWriteRequest}: Context)=>{
     if(url.pathname==='/api/workbench/service-catalog'){
       if(request.method!=='GET')failP2016('NOT_FOUND',404);
@@ -60,6 +61,17 @@ export function createWeb01WorkbenchHttp(query: ReturnType<typeof createWeb01Wor
     if(!match||!match[1])failP2016('NOT_FOUND',404);
     const sex=url.searchParams.get('include_reporter_sex');
     if(sex!==null&&(match[1]!=='ticket'||!['true','false'].includes(sex)))failP2016();
-    json(response,200,await query.detail({authContext,kind:match[1],id:match[2],cursor,limit,...(sex==='true'||(sex===null&&displaySex)?{includeReporterSex:true}:{})}));return true;
+    const detail=await query.detail({authContext,kind:match[1],id:match[2],cursor,limit,...(sex==='true'||(sex===null&&displaySex)?{includeReporterSex:true}:{})});
+    if(!cursor&&registeredMedia&&request.headers['x-workbench-materials']==='inline'){
+      if(request.headers['sec-fetch-site']==='cross-site'||request.headers.origin&&request.headers.origin!==url.origin)failP2016('FORBIDDEN',403);
+      const page=await registeredMedia(authContext,detail.item.kind,detail.item.id);
+      if(page){
+        // A manifest read may outlive a routing or authorization change.
+        const current=await query.authorizedIdentity(authContext,match[1],match[2]);
+        if(current.kind!==detail.item.kind||current.id!==detail.item.id||current.intake_id!==detail.item.intake_id)failP2016('NOT_FOUND',404);
+        json(response,200,{...detail,registered_media:page});return true;
+      }
+    }
+    json(response,200,detail);return true;
   };
 }

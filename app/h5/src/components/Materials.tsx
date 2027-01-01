@@ -27,15 +27,13 @@ async function boundedBlob(response:Response,limit:number):Promise<Blob>{
   return new Blob(chunks,{type});
  }finally{reader.releaseLock();chunks.length=0;}
 }
-/** Only the negotiated entry DTO carries this field (including null for audio/video). */
-export function supportsProgressivePlayback(media:Pick<Media,'kind'|'thumbnail'>):boolean{return media.kind!=='IMAGE'&&media.thumbnail!==undefined;}
-/** Legacy playback is requested only by an explicit user action and never sends Range. */
-export async function readMediaBlob(requestRef:string,media:Pick<Media,'media_ref'|'kind'>,variant:MediaVariant,signal:AbortSignal):Promise<Blob>{
+export async function readImageBlob(requestRef:string,media:Pick<Media,'media_ref'|'kind'>,variant:'ORIGINAL'|'THUMBNAIL',signal:AbortSignal):Promise<Blob>{
+ if(media.kind!=='IMAGE')throw new ApiError(400,'IMAGE_REQUIRED');
  const generation=captureAuthGeneration();
  const response=await fetch(mediaURL(requestRef,media.media_ref,variant),{credentials:'same-origin',cache:'no-store',redirect:'error',headers:{accept:V2_ACCEPT},signal});
  if(signal.aborted||generation!==captureAuthGeneration())throw new DOMException('Member scope changed','AbortError');
  if(!response.ok){if(response.status===401||response.status===403)reportAuthLost(generation,signal,response.status);throw new ApiError(response.status,'MEDIA_UNAVAILABLE');}
- const limit=variant==='THUMBNAIL'?160*1024:media.kind==='VIDEO'?20*1024*1024:media.kind==='VOICE'?5*1024*1024:10*1024*1024;
+ const limit=variant==='THUMBNAIL'?160*1024:10*1024*1024;
  const blob=await boundedBlob(response,limit);
  if(signal.aborted||generation!==captureAuthGeneration())throw new DOMException('Member scope changed','AbortError');return blob;
 }
@@ -54,11 +52,10 @@ export const Material=memo(function Material({media,requestRef}:{media:Media;req
   // The shared session refresh differentiates a revoked member from a media/network failure.
   void refresher.current().catch(()=>undefined).finally(()=>{checkingError.current=false;});
  },[clearPlayback]);
- const progressive=supportsProgressivePlayback(media);
- const load=useCallback(async(variant:MediaVariant)=>{
+ const load=useCallback(async(variant:'ORIGINAL'|'THUMBNAIL')=>{
   if(controller.current)return;
   const abort=new AbortController();controller.current=abort;setLoading(true);setError(false);
-  const read=()=>readMediaBlob(requestRef,media,variant,abort.signal);
+  const read=()=>readImageBlob(requestRef,media,variant,abort.signal);
   try{
    const blob=queue?await queue.schedule(variant==='THUMBNAIL'?1:0,abort.signal,read):await read();
    if(!alive.current||abort.signal.aborted)return;
@@ -85,16 +82,14 @@ export const Material=memo(function Material({media,requestRef}:{media:Media;req
   const element=audio.current;if(!element)return;
   if(playing){element.pause();element.currentTime=0;queue?.setPlayback(media.media_ref,false);return;}
   setError(false);playbackGeneration.current=captureAuthGeneration();queue?.setPlayback(media.media_ref,true);
-  const source=progressive?mediaURL(requestRef,media.media_ref,'PLAYABLE'):url;
-  if(source){element.src=source;void element.play().catch(playbackError);return;}
-  void load('PLAYABLE').then(next=>{if(!next||!alive.current){queue?.setPlayback(media.media_ref,false);return;}element.src=next;void element.play().catch(playbackError);});
+  element.src=mediaURL(requestRef,media.media_ref,'PLAYABLE');
+  void element.play().catch(playbackError);
  };
  const startVideo=()=>{
   setError(false);playbackGeneration.current=captureAuthGeneration();queue?.setPlayback(media.media_ref,true);
-  if(progressive||url){setVideoActive(true);return;}
-  void load('PLAYABLE').then(next=>{if(next&&alive.current)setVideoActive(true);else queue?.setPlayback(media.media_ref,false);});
+  setVideoActive(true);
  };
- if(media.kind==='IMAGE')return <div ref={root} className="material-image">{url?<a href={url} target="_blank" rel="noreferrer" onClick={event=>{if(!original){event.preventDefault();controller.current?.abort();controller.current=null;void load('ORIGINAL');}}} aria-label={t('downloadOriginal')}><img src={url} alt={t('photoAlt')} width={320} height={240} loading="lazy" decoding="async" onError={()=>{if(objectURL.current){URL.revokeObjectURL(objectURL.current);objectURL.current=null;}setUrl(null);setOriginal(false);setError(true);}}/></a>:<Button variant="outline" disabled={loading} onClick={()=>void load('ORIGINAL')}><Icon name={error?'refresh':'photo_library'}/><span>{t(loading?'loading':error?'retry':'downloadOriginal')}</span></Button>}</div>;
+ if(media.kind==='IMAGE')return <div ref={root} className="material-image">{url?<a href={url} target="_blank" rel="noreferrer" onClick={event=>{if(!original){event.preventDefault();controller.current?.abort();controller.current=null;void load('ORIGINAL');}}} aria-label={t('viewLargePhoto')}><img src={url} alt={t('photoAlt')} width={320} height={240} loading="lazy" decoding="async" onError={()=>{if(objectURL.current){URL.revokeObjectURL(objectURL.current);objectURL.current=null;}setUrl(null);setOriginal(false);setError(true);}}/></a>:<Button variant="outline" disabled={loading} onClick={()=>void load('ORIGINAL')}><Icon name={error?'refresh':'photo_library'}/><span>{t(loading?'loading':error?'retry':'viewLargePhoto')}</span></Button>}</div>;
  if(media.kind==='VOICE')return <div className="material-voice"><Button variant="default" size="icon" className="voice-play-button" disabled={loading||media.playback_status!=='READY'} onClick={toggleVoice} aria-label={t(playing?'voiceStop':error?'retry':'voicePlay')} aria-pressed={playing}><Icon name={playing?'pause':error?'refresh':'play_arrow'}/></Button><div className="voice-material-copy"><strong>{t('voiceLabel')}</strong>{media.playback_status!=='READY'?<small>{t(media.playback_status==='PENDING'?'playbackPending':'playbackUnavailable')}</small>:error?<small className="voice-play-error">{t('voicePlay')}</small>:<span className="voice-material-wave" aria-hidden="true"><Icon name="graphic_eq"/></span>}</div>{media.duration_ms!==null&&<small className="voice-duration">{Math.round(media.duration_ms/1000)}s</small>}<audio ref={audio} hidden preload="none" onPlay={()=>setPlaying(true)} onPause={()=>{setPlaying(false);queue?.setPlayback(media.media_ref,false);}} onEnded={()=>{setPlaying(false);queue?.setPlayback(media.media_ref,false);}} onError={playbackError} aria-label={t('voiceLabel')}/></div>;
- return <div className="material-av"><div className="inline-row"><Icon name="videocam"/><strong>{t('videoLabel')}</strong>{media.duration_ms!==null&&<small>{Math.round(media.duration_ms/1000)}s</small>}</div>{videoActive?<video ref={video} controls autoPlay preload="none" src={progressive?mediaURL(requestRef,media.media_ref,'PLAYABLE'):url??undefined} onPlay={()=>queue?.setPlayback(media.media_ref,true)} onPause={()=>queue?.setPlayback(media.media_ref,false)} onEnded={()=>queue?.setPlayback(media.media_ref,false)} onError={playbackError} aria-label={t('videoLabel')}/>:media.playback_status==='READY'?<Button variant="outline" size="sm" disabled={loading} onClick={startVideo}><Icon name="play_arrow"/>{t(loading?'loading':error?'retry':'voicePlay')}</Button>:<p>{t(media.playback_status==='PENDING'?'playbackPending':'playbackUnavailable')}</p>}</div>;
+ return <div className="material-av"><div className="inline-row"><Icon name="videocam"/><strong>{t('videoLabel')}</strong>{media.duration_ms!==null&&<small>{Math.round(media.duration_ms/1000)}s</small>}</div>{videoActive?<video ref={video} controls autoPlay preload="none" src={mediaURL(requestRef,media.media_ref,'PLAYABLE')} onPlay={()=>queue?.setPlayback(media.media_ref,true)} onPause={()=>queue?.setPlayback(media.media_ref,false)} onEnded={()=>queue?.setPlayback(media.media_ref,false)} onError={playbackError} aria-label={t('videoLabel')}/>:media.playback_status==='READY'?<Button variant="outline" size="sm" disabled={loading} onClick={startVideo}><Icon name="play_arrow"/>{t(loading?'loading':error?'retry':'voicePlay')}</Button>:<p>{t(media.playback_status==='PENDING'?'playbackPending':'playbackUnavailable')}</p>}</div>;
 });

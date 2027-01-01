@@ -1,0 +1,74 @@
+{
+  "format": 1,
+  "postgres": 18,
+  "baseline": "B0001",
+  "parts": [
+    {
+      "name": "00-namespaces.sql",
+      "sha256": "146721c9133cc8ed9fe1a0ffd1dc4ff2e7da2e5e34c6f94e1ad778b4bda4ed51"
+    },
+    {
+      "name": "01-functions.sql",
+      "sha256": "603a7475c688c1666f036d0f7b54aa26c14c4829b4cd7cf34da27f1b3450566e"
+    },
+    {
+      "name": "10-intake.sql",
+      "sha256": "3d67928d796021a3a28923c30435ac2833c5f962d8abba139e1f465464cebcfe"
+    },
+    {
+      "name": "11-conversations.sql",
+      "sha256": "aa74f5a03d5acd88c1615433703d694e79e3087d5fb9ad2cd8bc6cc752719f05"
+    },
+    {
+      "name": "12-communication.sql",
+      "sha256": "08fa22b435960afe806d88fd26b39ccea1c5712c59b8bc648950230b07ac7c80"
+    },
+    {
+      "name": "13-tickets.sql",
+      "sha256": "13c4ecaae0a3e32eeb1df4c01e8928bb481a85f6d74c64ef2c925484b978a4bc"
+    },
+    {
+      "name": "14-directory.sql",
+      "sha256": "96d13c0f787c3d4ddf7138f53847ab0944c2b25c308afc77008862a8e568272e"
+    },
+    {
+      "name": "15-incident-structure.sql",
+      "sha256": "67047c9b6d3adab9cb0535e57aedff2b0facba51488e3a796af59e32a6afb3e0"
+    },
+    {
+      "name": "16-operations.sql",
+      "sha256": "b55569552456b3d4dd7bbad09bf4f4c5d22827b521c02af7bafceb8747904a45"
+    },
+    {
+      "name": "20-keys.sql",
+      "sha256": "aeceb1c4db1964f7dcb8b49d5a80a857637afe10c88550b3b1ffd44eace18173"
+    },
+    {
+      "name": "21-indexes.sql",
+      "sha256": "ec0167d48ed19932bf2295bb92e729f69d19a4eceaf98754ea690b22a7fc505e"
+    },
+    {
+      "name": "22-relations.sql",
+      "sha256": "f9d4beb91115adec6796352166ad152016e6cf1f89b393e28d04bd0578279fda"
+    },
+    {
+      "name": "23-triggers.sql",
+      "sha256": "34d3f4bb991bc9a650814add3e70b025a9143ac90338aef8767379515ce35604"
+    },
+    {
+      "name": "24-comments.sql",
+      "sha256": "b3c9534fc4a0414e719372f7f97d79c0af71a78701d9709d6e61e51d12fdd893"
+    },
+    {
+      "name": "30-version-and-seed.sql",
+      "sha256": "ade33d9ecd56a3d1f69e9030c61c3a5977a774f5e4c88e5e305199def9491a1c"
+    }
+  ],
+  "versions": [
+    {
+      "version": "B0001",
+      "sha256": "0572c3eb720d2f76b63105a7509ca43746677010cebd3e0a623e93e9037982bf",
+      "structure": "32ef122116d320296ac7cac1519f8c04b0bfc932cab403012cf846f3b009b022"
+    }
+  ]
+}

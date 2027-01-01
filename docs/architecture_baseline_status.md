@@ -1,5 +1,7 @@
 # Architecture Baseline Status
 
+2027-01-01　人工首版按 [ADR-0083](../adr/0083_formal_database_baseline.md) 冻结 B0001。正式新库从空库安装，后续只用增量。下文的迁移链和旧登记保留为独立历史验证依据。[本地验收记录](../plans/mvp-release-simplification/b0001-local-verification.md)包含结构对照、权限、并发、恢复与性能限制。未执行远程 CI 或部署。
+
 2026-12-31　[PR #360](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/pull/360) 在 `35b289c2` 合入[原生企微身份核实](../adr/0073_native_workbench_identity.md)。员工扫码开通使用员工目录和预授权。[092 扩展](runbooks/human-workbench-runtime.md#092-代录身份与通知)用于代录报修人的本人归属与通知核查。员工实际登录、处理组权限与检索范围见[测试站复查](retrospectives/2026-12-31.md)。
 
 2026-12-30　[PR #358](https://github.com/peterkis/Fault-Reporting-WeCom-Assistant/pull/358) 在 `0ea11aa8` 合入[新报修六个工作包](../plans/manual-report-directory/README.md)。[ADR-0071](../adr/0071_manual_report_directory_and_recovery.md) 保留统一工单核心的责任边界。[兼容版本与扩展](../plans/manual-report-directory/database.md)分阶段交付。已合并、已安装扩展、已启用能力分别核对，见[验证与切换记录](retrospectives/2026-12-30.md)。

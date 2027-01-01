@@ -1,3 +1,4 @@
+import {formalSchema} from './platform/formal-database.mjs';
 import {reservedStaffAccounts} from './workbench-staff-access.mjs';
 import {isTransientStorageFailure,READ_SESSION} from './platform/transient-storage-failure.mjs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -190,8 +191,10 @@ export function createWeComWorkbenchAuthentication({
     mappingDigest = null;
     principalByUserId.clear();
     rawUserIdByPrincipal.clear();
+    if(!formalSchema(pool)){
     const schema = await pool.query("SELECT 1 FROM platform.schema_migration WHERE migration_id='035_p2_016_workbench_wecom_auth'");
     if (schema.rowCount !== 1) throw new Error('WORKBENCH_AUTH_SCHEMA_NOT_READY');
+    }
     const result = await pool.query<{ principal_id: string; wecom_user_id: string; directory_installed:boolean }>(`SELECT DISTINCT p.id::text AS principal_id,p.wecom_user_id,
       to_regclass('directory.identity_binding') IS NOT NULL AS directory_installed
       FROM pilot_ticket.pilot_principal p
@@ -410,7 +413,7 @@ export function createWeComWorkbenchAuthentication({
       SET last_seen_epoch_ms=$2,last_seen_at=platform.local_from_epoch_ms($2)
       WHERE session_id=$1::uuid AND state='ACTIVE'`, [row.session_id, currentEpoch]);
     const csrf = readCookie(request, CSRF_COOKIE);
-    const identity = Object.freeze({ principal_id: row.principal_id, auth_method: 'COOKIE' as const, employee_authenticated:true as const, expires_at: row.expires_at,
+    const identity = Object.freeze({ principal_id: row.principal_id, auth_method: 'COOKIE' as const, expires_at: row.expires_at,
       expires_epoch_ms: row.expires_epoch_ms, csrf_token: secureEqual(hash(csrf ?? ''), row.csrf_token_hash) ? csrf : null,
       public_origin: publicOrigin, session_id: row.session_id });
     return Object.freeze({...identity, async [READ_SESSION]() {

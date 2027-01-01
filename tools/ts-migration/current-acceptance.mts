@@ -6,7 +6,7 @@ import { loadRoutes, select, type Routes, type Selection } from './routing.mjs';
 export const ACCEPTANCE_PATH='plans/yxx-current-readiness-acceptance.v4.json';
 // ADR-0066 pins the original inventory. Later obligations are explicit and
 // additive; an unreviewed registration or missing original still fails below.
-const additions=['tests/human-workbench-directory.browser.test.mts','tests/p2-007-manual-report-directory-coverage.test.mts'];
+const additions=['tests/formal-database.integration.test.mts','tests/human-workbench-directory.browser.test.mts','tests/p2-007-manual-report-directory-coverage.test.mts'];
 function readAcceptance(root:string,routes:Routes): {
   status:string; contract_sha256:string; current_files:string[]; additional_files:string[]; historical_registered_files:string[];
   historical_head:string; historical_base:string; historical_strict_command:string[]; historical_regression_files:string[];

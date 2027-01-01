@@ -1,3 +1,4 @@
+import {formalSchema} from './platform/formal-database.mjs';
 import {propagateCommandDeadlock} from './platform/postgres-pool.mjs';
 import {propagateCommandTransientStorage} from './platform/transient-storage-failure.mjs';
 import type {PostgresTransaction} from './platform/postgres-pool.mjs';
@@ -7,6 +8,8 @@ import {failP2016} from './p2-016-domain-contracts.mjs';
 export interface CompletedTicketRound {id:string;ticket_id:string;source_intake_id:string;cycle_no:number;staff_completion_event_id:string;completed_by:string;resolver_team_id:string;ticket_no:string;version:number;status:string}
 export type TicketReopenOrigin='WEB_REPORTER'|'BOT_REPORTER'|'MANUAL_REPORTER'|'STAFF';
 export async function reopenRoundsSchemaReady(tx:PostgresTransaction){
+  if(formalSchema(tx))return true;
+
  try{return (await tx.query("SELECT 1 FROM platform.schema_migration WHERE migration_id='043_ticket_reopen_rounds'")).rowCount===1;}catch(error){propagateCommandTransientStorage(error);propagateCommandDeadlock(error);return false;}
 }
 // Only an actual shared reopen basis permits a new round's first explicit acceptance.

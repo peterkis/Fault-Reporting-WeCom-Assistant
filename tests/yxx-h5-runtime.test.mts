@@ -1,3 +1,6 @@
+import {FOLLOW_UP_MIGRATION_ID,followUpChecksum} from '../app/server/scripts/workbench-follow-up-schedules-migrate.mjs';
+import {FOLLOW_UP_DUE_MIGRATION_ID} from '../app/server/scripts/workbench-follow-up-due-migrate.mjs';
+const reminderMigrations=[FOLLOW_UP_MIGRATION_ID,FOLLOW_UP_DUE_MIGRATION_ID];
 import {test,mock} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,rm,readdir,readFile} from 'node:fs/promises';
@@ -26,8 +29,11 @@ import {REALTIME_STREAM_TAIL_MIGRATION_ID} from '../app/server/scripts/realtime-
 
 const privatePath=join(tmpdir(),'yxx-h5-runtime-private');
 const h5Env={YIXIAOXIU_H5_ENABLED:'true',YIXIAOXIU_H5_PRIVATE_ROOT:privatePath,YIXIAOXIU_H5_MEDIA_KEY_HEX:'12'.repeat(32),
-  YIXIAOXIU_H5_FFMPEG_PATH:join(tmpdir(),'ffmpeg.exe'),YIXIAOXIU_H5_FFPROBE_PATH:join(tmpdir(),'ffprobe.exe')};
-const pool=()=>createPostgresPool({connectionString:'postgres://synthetic:synthetic@127.0.0.1:9/p2_015_h5_no_connection',max:1,connectionTimeoutMillis:100});
+  // The readiness-only harness checks file ownership; it never runs a codec.
+  YIXIAOXIU_H5_FFMPEG_PATH:process.env.H5_MEDIA_FFMPEG??process.execPath,YIXIAOXIU_H5_FFPROBE_PATH:process.env.H5_MEDIA_FFPROBE??process.execPath};
+const isolatedSchemaUrl='postgres://synthetic:synthetic@127.0.0.1:9/p2_015_h5_no_connection';
+const releaseProbe="SELECT 1 WHERE to_regclass('platform.release_version') IS NOT NULL";
+const pool=()=>createPostgresPool({connectionString:isolatedSchemaUrl,max:1,connectionTimeoutMillis:100});
 
 interface SchemaRow {migration_id?:string;checksum_sha256?:string;record?:boolean;termination?:boolean;baseline?:boolean;column?:boolean;ready?:boolean;structural_match_count?:number;retention_index_count?:number;local_now_ok?:boolean;physical_epoch_ok?:boolean;legacy_expiry_absent?:boolean;epoch_expiry_valid?:boolean}
 interface ClaimCatalog {marker:string|null;prerequisites:boolean;previews:boolean;thumbnail:boolean;objects:{qualified:string;oid:string;exact:boolean}[]}
@@ -72,12 +78,39 @@ async function roleBeforeReady(moduleName:'human-workbench-role'|'p2-016-process
   };
 }
 async function workerBeforeReady(h5:NodeJS.ProcessEnv){
-  return roleBeforeReady('human-workbench-role','worker',{WORKBENCH_RUNTIME_PROFILE:'human-v1',WORKBENCH_ROLE_SETTINGS:JSON.stringify({role:'WORKER',transportEnabled:false,botId:'synthetic-worker-bot'}),
+  return roleBeforeReady('human-workbench-role','worker',{PILOT_DATABASE_URL:isolatedSchemaUrl,WORKBENCH_RUNTIME_PROFILE:'human-v1',WORKBENCH_ROLE_SETTINGS:JSON.stringify({role:'WORKER',transportEnabled:false,botId:'synthetic-worker-bot'}),
     PILOT_LOG_IDENTITY_HASH_KEY:'synthetic-worker-identity-key',P2_016_REPORTER_HMAC_SECRET:'synthetic-worker-reporter-secret'.repeat(2),...h5});
 }
 function schemaPool(migrations:ReadonlySet<string>,catalog:{record?:boolean;termination?:boolean;checksum?:string;completionChecksum?:string;baseline?:boolean;vocabularyChecksum?:string;vocabularyBaseline?:boolean;restoreChecksum?:string;restoreColumn?:boolean;terminalChecksum?:string;terminalColumns?:boolean;terminalConstraint?:boolean;terminalIndex?:boolean;fkChecksum?:string;fkMatchCount?:number;retentionChecksum?:string;retentionIndexCount?:number;localNowOk?:boolean;physicalEpochOk?:boolean;legacyExpiryAbsent?:boolean;epochExpiryValid?:boolean}={}){
   const queried:string[][]=[];
   return {queried,query:async(sql:string,values?:readonly unknown[])=>{
+    // This fixture models v4 without the formal release ledger, independent of the runner's own database.
+    if(sql===releaseProbe)return {rowCount:0,rows:[]};
+    if(values?.[0]===FOLLOW_UP_MIGRATION_ID){
+      assert.match(sql,/follow_up_current_time_pair/u);assert.match(sql,/follow_up_revision_time_pair/u);
+      const rows=migrations.has(FOLLOW_UP_MIGRATION_ID)?[{checksum_sha256:await followUpChecksum(),
+        current_table:'pilot_ticket.follow_up_schedule',revision_table:'pilot_ticket.follow_up_schedule_revision',
+        current_time_pair:true,revision_time_pair:true}]:[];
+      return {rowCount:rows.length,rows};
+    }
+    if(values?.[0]===FOLLOW_UP_DUE_MIGRATION_ID){
+      assert.match(sql,/^SELECT checksum_sha256 FROM platform\.schema_migration/u);
+      const checksum=createHash('sha256').update(await readFile(new URL('../database/migrations/053_workbench_follow_up_due_signals.sql',import.meta.url),'utf8')).digest('hex');
+      const rows=migrations.has(FOLLOW_UP_DUE_MIGRATION_ID)?[{checksum_sha256:checksum}]:[];
+      return {rowCount:rows.length,rows};
+    }
+    if(sql.includes("to_regclass('pilot_ticket.follow_up_due_signal')")){
+      assert.match(sql,/follow_up_due_signal_revision_fk/u);assert.match(sql,/follow_up_due_signal_positive_version/u);
+      return {rowCount:1,rows:[{ready:migrations.has(FOLLOW_UP_DUE_MIGRATION_ID)}]};
+    }
+    if(sql.includes("migration_id='070_workbench_media_video_thumbnails'")){
+      assert.match(sql,/web_media_thumbnail_state/u);
+      return {rowCount:1,rows:[{ready:migrations.has('070_workbench_media_video_thumbnails')}]};
+    }
+    if(sql.includes("migration_id='069_h5_media_conversion_diagnostics'")){
+      assert.match(sql,/conversion_error_stage/u);
+      return {rowCount:1,rows:[{ready:migrations.has('069_h5_media_conversion_diagnostics')}]};
+    }
     if(values?.[0]===SERVICE_CLOSURE_MIGRATION_ID){
       assert.match(sql,/^SELECT checksum_sha256,/u);assert.match(sql,/to_regclass\('pilot_ticket\.closure_record'\)/u);
       queried.push([SERVICE_CLOSURE_MIGRATION_ID]);
@@ -186,40 +219,63 @@ async function workbenchReadiness(database:ReturnType<typeof pool>,h5Options:Ret
   return {ready:async()=>{const result:unknown=await Reflect.apply(readiness,runtime,[]);assert.ok(result&&typeof result==='object'&&'ok' in result&&'checks' in result);return result;},close:async()=>{await Reflect.apply(stop,runtime,[]);}};
 }
 
-test('performance Worker refuses readiness before 066 and accepts the same database after 066 exists',async()=>{
+const visualMigrations=['064_yixiaoxiu_h5_member_service','065_yixiaoxiu_h5_web_media','066_yixiaoxiu_h5_media_previews','070_workbench_media_video_thumbnails','069_h5_media_conversion_diagnostics'];
+
+test('even an isolated Worker or Gateway must stop after a formal verification failure when the release ledger exists',async()=>{
+  const directory=await mkdtemp(join(tmpdir(),'formal-role-startup-'));
+  try{
+    const settings=workbenchTestSettings(directory);
+    const config=readHumanWorkbenchConfiguration(settings.env,{isolatedBoundaries:true});assert.ok(config.enabled);
+    const gateway=await roleBeforeReady('human-workbench-role','gateway',{...workbenchRoleEnvironment(config,'GATEWAY'),PILOT_DATABASE_URL:isolatedSchemaUrl});
+    for(const guard of [await workerBeforeReady({}),gateway]){
+      const calls:string[]=[];
+      const db={
+        async query(sql:string){calls.push(sql);assert.equal(sql,releaseProbe);return {rowCount:1,rows:[{}]};},
+        async connect(){calls.push('connect');throw Error('FORMAL_DATABASE_UNAVAILABLE');},
+      };
+      await assert.rejects(guard(db),{message:'FORMAL_DATABASE_UNAVAILABLE'});
+      assert.deepEqual(calls,[releaseProbe,'connect']);
+    }
+  }finally{await rm(directory,{recursive:true,force:true});}
+});
+
+test('isolated v4 Worker refuses readiness before 066 and accepts the same database after 066 exists',async()=>{
   const fetch=mock.method(globalThis,'fetch',async()=>{throw Error('UNEXPECTED_PROVIDER_CALL');});
   try{
     const ready=await workerBeforeReady({...h5Env,YIXIAOXIU_H5_PERFORMANCE_ENABLED:'true'});
-    const migrations=new Set([SERVICE_CLOSURE_MIGRATION_ID,COMPLETION_DISMISSAL_MIGRATION_ID,NOTIFICATION_VOCABULARY_MIGRATION_ID,SYSTEM_CLOSURE_RESTORE_MIGRATION_ID,TICKET_TERMINAL_AT_MIGRATION_ID,FK_INDEXES_MIGRATION_ID,RETENTION_TIME_CONTRACT_MIGRATION_ID,REALTIME_STREAM_TAIL_MIGRATION_ID,CLAIM_INDEX_MIGRATION,'064_yixiaoxiu_h5_member_service','065_yixiaoxiu_h5_web_media']),database=schemaPool(migrations);
+    const migrations=new Set([SERVICE_CLOSURE_MIGRATION_ID,COMPLETION_DISMISSAL_MIGRATION_ID,NOTIFICATION_VOCABULARY_MIGRATION_ID,SYSTEM_CLOSURE_RESTORE_MIGRATION_ID,TICKET_TERMINAL_AT_MIGRATION_ID,FK_INDEXES_MIGRATION_ID,RETENTION_TIME_CONTRACT_MIGRATION_ID,REALTIME_STREAM_TAIL_MIGRATION_ID,CLAIM_INDEX_MIGRATION,...reminderMigrations,...visualMigrations]),database=schemaPool(migrations);
+    migrations.delete('066_yixiaoxiu_h5_media_previews');
     await assert.rejects(ready(database),{message:'HUMAN_WORKBENCH_SCHEMA_REQUIRED:yxx_h5_schema'});
     migrations.add('066_yixiaoxiu_h5_media_previews');await ready(database);
-    assert.deepEqual(database.queried,[[SERVICE_CLOSURE_MIGRATION_ID],['064_yixiaoxiu_h5_member_service','065_yixiaoxiu_h5_web_media','066_yixiaoxiu_h5_media_previews'],[SERVICE_CLOSURE_MIGRATION_ID],['064_yixiaoxiu_h5_member_service','065_yixiaoxiu_h5_web_media','066_yixiaoxiu_h5_media_previews'],[COMPLETION_DISMISSAL_MIGRATION_ID],[NOTIFICATION_VOCABULARY_MIGRATION_ID],[SYSTEM_CLOSURE_RESTORE_MIGRATION_ID],[TICKET_TERMINAL_AT_MIGRATION_ID],[FK_INDEXES_MIGRATION_ID],[RETENTION_TIME_CONTRACT_MIGRATION_ID],[REALTIME_STREAM_TAIL_MIGRATION_ID],[WORKBENCH_READ_INDEXES_MIGRATION_ID],[CLAIM_INDEX_MIGRATION]]);
+    assert.deepEqual(database.queried,[[SERVICE_CLOSURE_MIGRATION_ID],visualMigrations,[SERVICE_CLOSURE_MIGRATION_ID],visualMigrations,[COMPLETION_DISMISSAL_MIGRATION_ID],[NOTIFICATION_VOCABULARY_MIGRATION_ID],[SYSTEM_CLOSURE_RESTORE_MIGRATION_ID],[TICKET_TERMINAL_AT_MIGRATION_ID],[FK_INDEXES_MIGRATION_ID],[RETENTION_TIME_CONTRACT_MIGRATION_ID],[REALTIME_STREAM_TAIL_MIGRATION_ID],[WORKBENCH_READ_INDEXES_MIGRATION_ID],[CLAIM_INDEX_MIGRATION]]);
     assert.equal(fetch.mock.callCount(),0);
   }finally{fetch.mock.restore();}
 });
 
-test('nonperformance Worker keeps the 064/065 requirement without requiring 066',async()=>{
+test('all enabled H5 Workers require the same visual schema even without page performance features',async()=>{
   const fetch=mock.method(globalThis,'fetch',async()=>{throw Error('UNEXPECTED_PROVIDER_CALL');});
   try{
     for(const performance of [undefined,'false']){
       const ready=await workerBeforeReady({...h5Env,...(performance===undefined?{}:{YIXIAOXIU_H5_PERFORMANCE_ENABLED:performance})});
-      const migrations=new Set([SERVICE_CLOSURE_MIGRATION_ID,COMPLETION_DISMISSAL_MIGRATION_ID,NOTIFICATION_VOCABULARY_MIGRATION_ID,SYSTEM_CLOSURE_RESTORE_MIGRATION_ID,TICKET_TERMINAL_AT_MIGRATION_ID,FK_INDEXES_MIGRATION_ID,RETENTION_TIME_CONTRACT_MIGRATION_ID,REALTIME_STREAM_TAIL_MIGRATION_ID,CLAIM_INDEX_MIGRATION,'064_yixiaoxiu_h5_member_service','065_yixiaoxiu_h5_web_media']),database=schemaPool(migrations);
-      await ready(database);assert.deepEqual(database.queried,[[SERVICE_CLOSURE_MIGRATION_ID],['064_yixiaoxiu_h5_member_service','065_yixiaoxiu_h5_web_media'],[COMPLETION_DISMISSAL_MIGRATION_ID],[NOTIFICATION_VOCABULARY_MIGRATION_ID],[SYSTEM_CLOSURE_RESTORE_MIGRATION_ID],[TICKET_TERMINAL_AT_MIGRATION_ID],[FK_INDEXES_MIGRATION_ID],[RETENTION_TIME_CONTRACT_MIGRATION_ID],[REALTIME_STREAM_TAIL_MIGRATION_ID],[WORKBENCH_READ_INDEXES_MIGRATION_ID],[CLAIM_INDEX_MIGRATION]]);
-      for(const missing of ['064_yixiaoxiu_h5_member_service','065_yixiaoxiu_h5_web_media']){
-        migrations.delete(missing);await assert.rejects(ready(database),{message:'HUMAN_WORKBENCH_SCHEMA_REQUIRED:yxx_h5_schema'});migrations.add(missing);
+      const migrations=new Set([SERVICE_CLOSURE_MIGRATION_ID,COMPLETION_DISMISSAL_MIGRATION_ID,NOTIFICATION_VOCABULARY_MIGRATION_ID,SYSTEM_CLOSURE_RESTORE_MIGRATION_ID,TICKET_TERMINAL_AT_MIGRATION_ID,FK_INDEXES_MIGRATION_ID,RETENTION_TIME_CONTRACT_MIGRATION_ID,REALTIME_STREAM_TAIL_MIGRATION_ID,CLAIM_INDEX_MIGRATION,...reminderMigrations,...visualMigrations]),database=schemaPool(migrations);
+      await ready(database);assert.deepEqual(database.queried,[[SERVICE_CLOSURE_MIGRATION_ID],visualMigrations,[COMPLETION_DISMISSAL_MIGRATION_ID],[NOTIFICATION_VOCABULARY_MIGRATION_ID],[SYSTEM_CLOSURE_RESTORE_MIGRATION_ID],[TICKET_TERMINAL_AT_MIGRATION_ID],[FK_INDEXES_MIGRATION_ID],[RETENTION_TIME_CONTRACT_MIGRATION_ID],[REALTIME_STREAM_TAIL_MIGRATION_ID],[WORKBENCH_READ_INDEXES_MIGRATION_ID],[CLAIM_INDEX_MIGRATION]]);
+      for(const missing of visualMigrations){
+        migrations.delete(missing);
+        const reason=missing.startsWith('070')?'media_previews':missing.startsWith('069')?'h5_media_conversion_diagnostics':'yxx_h5_schema';
+        await assert.rejects(ready(database),{message:'HUMAN_WORKBENCH_SCHEMA_REQUIRED:'+reason});migrations.add(missing);
       }
     }
     assert.equal(fetch.mock.callCount(),0);
   }finally{fetch.mock.restore();}
 });
 
-test('disabled H5 Worker readiness does not query schema or call a Provider',async()=>{
+test('disabled H5 Worker readiness checks the formal host only and never calls a Provider',async()=>{
   const fetch=mock.method(globalThis,'fetch',async()=>{throw Error('UNEXPECTED_PROVIDER_CALL');});
   // U3/U4 closure is a current runtime dependency even when optional H5 is off.
-  try{const ready=await workerBeforeReady({}),database=schemaPool(new Set([SERVICE_CLOSURE_MIGRATION_ID,COMPLETION_DISMISSAL_MIGRATION_ID,NOTIFICATION_VOCABULARY_MIGRATION_ID,SYSTEM_CLOSURE_RESTORE_MIGRATION_ID,TICKET_TERMINAL_AT_MIGRATION_ID,FK_INDEXES_MIGRATION_ID,RETENTION_TIME_CONTRACT_MIGRATION_ID,REALTIME_STREAM_TAIL_MIGRATION_ID,CLAIM_INDEX_MIGRATION]));await ready(database);assert.deepEqual(database.queried,[[SERVICE_CLOSURE_MIGRATION_ID],[COMPLETION_DISMISSAL_MIGRATION_ID],[NOTIFICATION_VOCABULARY_MIGRATION_ID],[SYSTEM_CLOSURE_RESTORE_MIGRATION_ID],[TICKET_TERMINAL_AT_MIGRATION_ID],[FK_INDEXES_MIGRATION_ID],[RETENTION_TIME_CONTRACT_MIGRATION_ID],[REALTIME_STREAM_TAIL_MIGRATION_ID],[WORKBENCH_READ_INDEXES_MIGRATION_ID],[CLAIM_INDEX_MIGRATION]]);assert.equal(fetch.mock.callCount(),0);}finally{fetch.mock.restore();}
+  try{const ready=await workerBeforeReady({}),database=schemaPool(new Set([SERVICE_CLOSURE_MIGRATION_ID,COMPLETION_DISMISSAL_MIGRATION_ID,NOTIFICATION_VOCABULARY_MIGRATION_ID,SYSTEM_CLOSURE_RESTORE_MIGRATION_ID,TICKET_TERMINAL_AT_MIGRATION_ID,FK_INDEXES_MIGRATION_ID,RETENTION_TIME_CONTRACT_MIGRATION_ID,REALTIME_STREAM_TAIL_MIGRATION_ID,CLAIM_INDEX_MIGRATION,...reminderMigrations]));await ready(database);assert.deepEqual(database.queried,[[SERVICE_CLOSURE_MIGRATION_ID],[COMPLETION_DISMISSAL_MIGRATION_ID],[NOTIFICATION_VOCABULARY_MIGRATION_ID],[SYSTEM_CLOSURE_RESTORE_MIGRATION_ID],[TICKET_TERMINAL_AT_MIGRATION_ID],[FK_INDEXES_MIGRATION_ID],[RETENTION_TIME_CONTRACT_MIGRATION_ID],[REALTIME_STREAM_TAIL_MIGRATION_ID],[WORKBENCH_READ_INDEXES_MIGRATION_ID],[CLAIM_INDEX_MIGRATION]]);assert.equal(fetch.mock.callCount(),0);}finally{fetch.mock.restore();}
 });
 
-test('current Human and P2016 Worker/Gateway require 071-078 and Human Worker also requires 079 even with H5 disabled',async()=>{
+test('isolated v4 Human and P2016 Worker/Gateway require 071-078 and Human Worker also requires 079 even with H5 disabled',async()=>{
   const fetch=mock.method(globalThis,'fetch',async()=>{throw Error('UNEXPECTED_PROVIDER_CALL');});
   const directory=await mkdtemp(join(tmpdir(),'closure-current-role-startup-'));
   try{
@@ -233,7 +289,12 @@ test('current Human and P2016 Worker/Gateway require 071-078 and Human Worker al
     for(const [profile,guard] of guards){
       const migrations=new Set<string>(),database=schemaPool(migrations);
       await assert.rejects(guard(database),{message:'SERVICE_CLOSURE_SCHEMA_REQUIRED'});
-      migrations.add(SERVICE_CLOSURE_MIGRATION_ID);await assert.rejects(guard(database),{message:'COMPLETION_DISMISSAL_SCHEMA_REQUIRED'});
+      migrations.add(SERVICE_CLOSURE_MIGRATION_ID);
+      if(guard===humanWorker)for(const required of reminderMigrations){
+        await assert.rejects(guard(database),{message:'HUMAN_WORKBENCH_SCHEMA_REQUIRED:follow_up_due_schema'});
+        migrations.add(required);
+      }
+      await assert.rejects(guard(database),{message:'COMPLETION_DISMISSAL_SCHEMA_REQUIRED'});
       migrations.add(COMPLETION_DISMISSAL_MIGRATION_ID);await assert.rejects(guard(database),{message:'NOTIFICATION_VOCABULARY_SCHEMA_REQUIRED'});
       migrations.add(NOTIFICATION_VOCABULARY_MIGRATION_ID);await assert.rejects(guard(database),{message:'SYSTEM_CLOSURE_RESTORE_SCHEMA_REQUIRED'});
       migrations.add(SYSTEM_CLOSURE_RESTORE_MIGRATION_ID);await assert.rejects(guard(database),{message:'TICKET_TERMINAL_AT_SCHEMA_REQUIRED'});
@@ -303,15 +364,15 @@ test('H5 runtime and CLI stay disabled by default and reject non-boolean enablem
   for(const value of ['TRUE','1','yes',''])assert.throws(()=>readWorkbenchH5RuntimeOptions({YIXIAOXIU_H5_ENABLED:value}),/YIXIAOXIU_H5_ENABLED/u);
   // Exercise malformed JavaScript input without weakening the TypeScript contract.
   assert.throws(()=>Reflect.apply(validateYxxH5RuntimeOptions,undefined,[{enabled:'true'}]),/CONFIG_INVALID/u);
-  assert.throws(()=>readWorkbenchH5RuntimeOptions({YIXIAOXIU_H5_PROGRESS_ENABLED:'true'}),/YIXIAOXIU_H5_PROGRESS_ENABLED/u);
-  assert.throws(()=>readWorkbenchH5RuntimeOptions({YIXIAOXIU_H5_PERFORMANCE_ENABLED:'true'}),/YIXIAOXIU_H5_PERFORMANCE_ENABLED/u);
+  assert.deepEqual(readWorkbenchH5RuntimeOptions({YIXIAOXIU_H5_PROGRESS_ENABLED:'true'}),{enabled:false});
+  assert.equal(readWorkbenchH5RuntimeOptions({YIXIAOXIU_H5_PERFORMANCE_ENABLED:'true'}).enabled,false);
   assert.throws(()=>readWorkbenchH5RuntimeOptions({YIXIAOXIU_H5_PREVIOUS_STATIC_ROOT:privatePath}),/YIXIAOXIU_H5_PREVIOUS_STATIC_ROOT/u);
-  assert.throws(()=>Reflect.apply(validateYxxH5RuntimeOptions,undefined,[{enabled:false,performanceEnabled:true}]),/CONFIG_INVALID/u);
+  assert.equal(validateYxxH5RuntimeOptions({enabled:false}),false);
 });
 
 test('explicit H5 configuration requires a private absolute root, 256-bit key and Worker executable pair',()=>{
   const app=readWorkbenchH5RuntimeOptions(h5Env);
-  assert.equal(app.enabled,true);assert.equal(app.key?.byteLength,32);assert.equal(app.workbenchProgressEnabled,false);assert.equal(app.performanceEnabled,false);
+  assert.equal(app.enabled,true);assert.equal(app.key?.byteLength,32);assert.equal(Object.hasOwn(app,'performanceEnabled'),false);
   assert.equal(app.ffmpegPath,undefined);assert.equal(app.ffprobePath,undefined);
   assert.equal(validateYxxH5RuntimeOptions(app),true);
   assert.throws(()=>validateYxxH5RuntimeOptions(app,'WORKER'),/CONFIG_INVALID/u);
@@ -322,14 +383,10 @@ test('explicit H5 configuration requires a private absolute root, 256-bit key an
   assert.throws(()=>readWorkbenchH5RuntimeOptions({...h5Env,YIXIAOXIU_H5_PRIVATE_ROOT:'relative/root'}),/PRIVATE_ROOT/u);
   assert.throws(()=>readWorkbenchH5RuntimeOptions({...h5Env,YIXIAOXIU_H5_MEDIA_KEY_HEX:'gg'.repeat(32)}),/MEDIA_KEY_HEX/u);
   assert.throws(()=>validateYxxH5RuntimeOptions({...worker,key:Buffer.alloc(31)}),/CONFIG_INVALID/u);
-  assert.equal(readWorkbenchH5RuntimeOptions({...h5Env,YIXIAOXIU_H5_PROGRESS_ENABLED:'true'}).workbenchProgressEnabled,true);
-  assert.equal(readWorkbenchH5RuntimeOptions({...h5Env,YIXIAOXIU_H5_PERFORMANCE_ENABLED:'true'}).performanceEnabled,true);
-  assert.equal(readWorkbenchH5RuntimeOptions(h5Env).compressionEnabled,false);
-  assert.equal(readWorkbenchH5RuntimeOptions({...h5Env,YIXIAOXIU_H5_MEDIA_COMPRESSION_ENABLED:'true'}).compressionEnabled,true);
-  assert.throws(()=>readWorkbenchH5RuntimeOptions({...h5Env,YIXIAOXIU_H5_MEDIA_COMPRESSION_ENABLED:'yes'}),/MEDIA_COMPRESSION_ENABLED/u);
-  assert.throws(()=>readWorkbenchH5RuntimeOptions({YIXIAOXIU_H5_MEDIA_COMPRESSION_ENABLED:'true'}),/MEDIA_COMPRESSION_ENABLED/u);
+  assert.deepEqual(readWorkbenchH5RuntimeOptions({...h5Env,YIXIAOXIU_H5_PROGRESS_ENABLED:'true'}),readWorkbenchH5RuntimeOptions(h5Env));
+  assert.deepEqual(readWorkbenchH5RuntimeOptions({...h5Env,YIXIAOXIU_H5_PERFORMANCE_ENABLED:'false'}),app);
   assert.equal(readWorkbenchH5RuntimeOptions({...h5Env,YIXIAOXIU_H5_PREVIOUS_STATIC_ROOT:privatePath}).previousStaticRoot,privatePath);
-  assert.throws(()=>readWorkbenchH5RuntimeOptions({...h5Env,YIXIAOXIU_H5_PERFORMANCE_ENABLED:'1'}),/PERFORMANCE_ENABLED/u);
+  assert.deepEqual(readWorkbenchH5RuntimeOptions({...h5Env,YIXIAOXIU_H5_PERFORMANCE_ENABLED:'1'}),app);
   assert.throws(()=>readWorkbenchH5RuntimeOptions({...h5Env,YIXIAOXIU_H5_PREVIOUS_STATIC_ROOT:'relative'}),/PREVIOUS_STATIC_ROOT/u);
 });
 
@@ -340,7 +397,7 @@ test('supervisor sends H5 storage to App and Worker while retaining role credent
     assert.ok(c.enabled);
     const app=workbenchRoleEnvironment(c,'APP'),worker=workbenchRoleEnvironment(c,'WORKER'),gateway=workbenchRoleEnvironment(c,'GATEWAY');
     assert.equal(app.YIXIAOXIU_H5_ENABLED,'true');assert.equal(worker.YIXIAOXIU_H5_ENABLED,'true');
-    assert.equal(app.YIXIAOXIU_H5_PERFORMANCE_ENABLED,'true');assert.equal(worker.YIXIAOXIU_H5_PERFORMANCE_ENABLED,'true');
+    assert.equal(app.YIXIAOXIU_H5_PERFORMANCE_ENABLED,undefined);assert.equal(worker.YIXIAOXIU_H5_PERFORMANCE_ENABLED,undefined);
     assert.equal(app.YIXIAOXIU_H5_PREVIOUS_STATIC_ROOT,privatePath);assert.equal(gateway.YIXIAOXIU_H5_PERFORMANCE_ENABLED,undefined);assert.equal(gateway.YIXIAOXIU_H5_PREVIOUS_STATIC_ROOT,undefined);
     assert.equal(app.YIXIAOXIU_H5_MEDIA_KEY_HEX,h5Env.YIXIAOXIU_H5_MEDIA_KEY_HEX);
     assert.equal(app.YIXIAOXIU_H5_FFMPEG_PATH,undefined);assert.equal(worker.YIXIAOXIU_H5_FFMPEG_PATH,h5Env.YIXIAOXIU_H5_FFMPEG_PATH);
@@ -442,33 +499,33 @@ test('concurrent media close waits for the same pending underlying close exactly
 
 test('performance readiness requires the incremental media schema and does not enable H5 implicitly',async()=>{
   const database=pool(),directory=await mkdtemp(join(tmpdir(),'yxx-h5-runtime-ready-'));
-  const migrations=new Set(['036_p2_007_third_party_staff_directory','064_yixiaoxiu_h5_member_service','065_yixiaoxiu_h5_web_media','043_ticket_reopen_rounds']);
+  const migrations=new Set(['036_p2_007_third_party_staff_directory','064_yixiaoxiu_h5_member_service','065_yixiaoxiu_h5_web_media','069_h5_media_conversion_diagnostics','070_workbench_media_video_thumbnails','043_ticket_reopen_rounds']);
   const query=mock.method(database,'query',async(_sql:string,values:readonly unknown[])=>{
     const required=values[0];assert.ok(Array.isArray(required));
     const rows=required.filter((value):value is string=>typeof value==='string'&&migrations.has(value)).map(migration_id=>({migration_id}));
     return {rows,rowCount:rows.length};
   });
-  const runtime=createYxxH5Runtime({pool:database,scopeSecret:'runtime-ready-secret'.repeat(3),publicOrigin:'https://synthetic.invalid',corpId:'synthetic',agentId:'1',options:{enabled:true,performanceEnabled:true,privateRoot:directory,key:Buffer.alloc(32,4)}});
+  const runtime=createYxxH5Runtime({pool:database,scopeSecret:'runtime-ready-secret'.repeat(3),publicOrigin:'https://synthetic.invalid',corpId:'synthetic',agentId:'1',options:{enabled:true,privateRoot:directory,key:Buffer.alloc(32,4)}});
   try{
-    assert.equal(runtime.performanceEnabled,true);assert.equal(await runtime.ready(),false);
+    assert.equal(runtime.enabled,true);assert.equal(await runtime.ready(),false);
     migrations.add('066_yixiaoxiu_h5_media_previews');assert.equal(await runtime.ready(),true);
   }finally{await runtime.close();query.mock.restore();await database.end();await rm(directory,{recursive:true,force:true});}
 });
 
 test('App H5 readiness requires the directory schema while a media-only Worker does not',async()=>{
   const database=pool(),directory=await mkdtemp(join(tmpdir(),'yxx-h5-runtime-directory-ready-'));
-  const migrations=new Set(['064_yixiaoxiu_h5_member_service','065_yixiaoxiu_h5_web_media','043_ticket_reopen_rounds','066_yixiaoxiu_h5_media_previews']);
+  const migrations=new Set(['064_yixiaoxiu_h5_member_service','065_yixiaoxiu_h5_web_media','069_h5_media_conversion_diagnostics','070_workbench_media_video_thumbnails','043_ticket_reopen_rounds','066_yixiaoxiu_h5_media_previews']);
   const query=mock.method(database,'query',async(sql:string,values:readonly unknown[])=>schemaPool(migrations).query(sql,values));
   const fetch=mock.method(globalThis,'fetch',async()=>{throw Error('UNEXPECTED_PROVIDER_CALL');});
   try{
-    for(const performanceEnabled of [false,true]){
-      const app=createYxxH5Runtime({pool:database,scopeSecret:'runtime-ready-secret'.repeat(3),publicOrigin:'https://synthetic.invalid',corpId:'synthetic',agentId:'1',options:{enabled:true,performanceEnabled,privateRoot:directory,key:Buffer.alloc(32,4)}});
+    {
+      const app=createYxxH5Runtime({pool:database,scopeSecret:'runtime-ready-secret'.repeat(3),publicOrigin:'https://synthetic.invalid',corpId:'synthetic',agentId:'1',options:{enabled:true,privateRoot:directory,key:Buffer.alloc(32,4)}});
       try{
         assert.equal(await app.ready(),false,'missing 036 must fail before the first App profile read');
         migrations.add('036_p2_007_third_party_staff_directory');assert.equal(await app.ready(),true);
         migrations.delete('036_p2_007_third_party_staff_directory');
       }finally{await app.close();}
-      const worker=createYxxH5Runtime({pool:database,scopeSecret:'runtime-ready-secret'.repeat(3),role:'WORKER',options:{enabled:true,performanceEnabled,privateRoot:directory,key:Buffer.alloc(32,4),ffmpegPath:h5Env.YIXIAOXIU_H5_FFMPEG_PATH,ffprobePath:h5Env.YIXIAOXIU_H5_FFPROBE_PATH}});
+      const worker=createYxxH5Runtime({pool:database,scopeSecret:'runtime-ready-secret'.repeat(3),role:'WORKER',options:{enabled:true,privateRoot:directory,key:Buffer.alloc(32,4),ffmpegPath:h5Env.YIXIAOXIU_H5_FFMPEG_PATH,ffprobePath:h5Env.YIXIAOXIU_H5_FFPROBE_PATH}});
       try{assert.equal(await worker.ready(),true,'media-only Worker has no direct directory query');}finally{await worker.close();}
     }
     assert.equal(database.totalCount,0);assert.equal(fetch.mock.callCount(),0);
@@ -480,7 +537,7 @@ test('H5-enabled P2016 readiness checks reminder tables even when follow-up acti
   const scheduleId='049_workbench_follow_up_schedules',dueId='053_workbench_follow_up_due_signals',closureId='071_unified_service_closure',completionId=COMPLETION_DISMISSAL_MIGRATION_ID,vocabularyId=NOTIFICATION_VOCABULARY_MIGRATION_ID,restoreId=SYSTEM_CLOSURE_RESTORE_MIGRATION_ID,terminalId=TICKET_TERMINAL_AT_MIGRATION_ID,fkId=FK_INDEXES_MIGRATION_ID,retId=RETENTION_TIME_CONTRACT_MIGRATION_ID,tailId=REALTIME_STREAM_TAIL_MIGRATION_ID;
   const checksum=async(id:string)=>createHash('sha256').update(await readFile(new URL('../database/migrations/'+id+'.sql',import.meta.url))).digest('hex');
   const checksums=new Map([[scheduleId,await checksum(scheduleId)],[dueId,await checksum(dueId)],[closureId,await checksum(closureId)],[completionId,await checksum('072_ticket_completion_dismissal')],[vocabularyId,await checksum('073_notification_vocabulary')],[restoreId,await checksum('074_system_closure_restore')],[terminalId,await checksum('075_ticket_terminal_at')],[fkId,await checksum('076_fk_indexes')],[retId,await checksum(retId)],[tailId,await checksum(tailId)]]);
-  const migrations=new Set(['031_p2_016_ticket_lifecycle_workbench_notifications','033_yxx_self_service_intake','034_yxx_self_service_direct_chat_check','036_p2_007_third_party_staff_directory','064_yixiaoxiu_h5_member_service','065_yixiaoxiu_h5_web_media',closureId,completionId,vocabularyId,restoreId,terminalId,fkId,retId,tailId]);
+  const migrations=new Set(['031_p2_016_ticket_lifecycle_workbench_notifications','033_yxx_self_service_intake','034_yxx_self_service_direct_chat_check','036_p2_007_third_party_staff_directory','064_yixiaoxiu_h5_member_service','065_yixiaoxiu_h5_web_media','043_ticket_reopen_rounds','066_yixiaoxiu_h5_media_previews','069_h5_media_conversion_diagnostics','070_workbench_media_video_thumbnails',closureId,completionId,vocabularyId,restoreId,terminalId,fkId,retId,tailId]);
   let validCatalog=true,fkMatchCount=FK_INDEX_TARGETS.length,localNowOk=true;const queriedIds:string[]=[];
   const query=mock.method(database,'query',async(sql:string,values?:readonly unknown[])=>{
     const id=values?.[0];
@@ -550,7 +607,7 @@ test('App composition derives SDK identity from the supplied member entry and re
   const key=Buffer.alloc(32,7),options={enabled:true,privateRoot:directory,key,accessTokenProvider:async()=> 'synthetic-token'};
   const runtime=createYxxH5Runtime({pool:database,scopeSecret:'runtime-test-secret'.repeat(3),publicOrigin:'https://synthetic.invalid',corpId:'current-corp',agentId:'42',options});
   try{
-    assert.deepEqual(runtime.sdk,{enabled:true,corp_id:'current-corp',agent_id:'42'});assert.equal(runtime.workbenchProgressEnabled,false);
+    assert.deepEqual(runtime.sdk,{enabled:true,corp_id:'current-corp',agent_id:'42'});
     await runtime.runOnce();assert.equal(database.totalCount,0,'App owns no media Worker pump');
     await runtime.close();await runtime.close();assert.equal(end.mock.callCount(),0);
     assert.deepEqual(runtime.media?.ownedResourceState(),{active:0,plaintext_bytes:0});assert.deepEqual(await readdir(directory),[]);
@@ -562,7 +619,9 @@ test('the existing Worker turn serializes media work, bounds cleanup cadence and
   const directory=await mkdtemp(join(tmpdir(),'yxx-h5-runtime-worker-')),database=pool();
   let finishCleanup:((value:{rowCount:number;rows:never[]})=>void)|undefined,cleanupCalls=0,transactions=0;
   let cleanupStarted=()=>{};const started=new Promise<void>(resolve=>{cleanupStarted=resolve;});
-  const cleanup=mock.method(database,'query',async()=>{cleanupCalls++;cleanupStarted();return new Promise<{rowCount:number;rows:never[]}>(resolve=>{finishCleanup=resolve;});});
+  const cleanup=mock.method(database,'query',async(sql:string)=>{
+    if(sql.includes("migration_id='070_workbench_media_video_thumbnails'"))return {rowCount:1,rows:[{ready:true}]};
+    assert.match(sql,/purged_epoch_ms/u);cleanupCalls++;cleanupStarted();return new Promise<{rowCount:number;rows:never[]}>(resolve=>{finishCleanup=resolve;});});
   const connect=mock.method(database,'connect',async()=>{transactions++;return {query:async()=>({rowCount:0,rows:[]}),release:()=>{}};});
   const end=mock.method(database,'end');
   const runtime=createYxxH5Runtime({pool:database,scopeSecret:'runtime-test-secret'.repeat(3),role:'WORKER',options:{

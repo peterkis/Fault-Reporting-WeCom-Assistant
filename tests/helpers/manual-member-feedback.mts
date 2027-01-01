@@ -8,16 +8,9 @@ import {applicationMemberBinding} from '../../app/server/src/yxx-application-mem
 import {followSchemaReady} from '../../app/server/scripts/workbench-follow-migrate.mjs';
 import {conversationDeliveryReceiptSchemaReady} from '../../app/server/src/p2-006-delivery-command-schema.mjs';
 import {migrateManualReporterFeedback} from '../../app/server/scripts/manual-reporter-feedback-migrate.mjs';
-import {readWorkbenchH5RuntimeOptions} from '../../app/server/src/human-workbench-configuration.mjs';
 import {lockP2016Realtime} from '../../app/server/src/p2-016-realtime-appender.mjs';
 import {transactionP2016} from '../../app/server/src/p2-016-domain-contracts.mjs';
-import {createYxxProfile} from '../../app/server/src/p2-g2-yixiaoxiu-profile.mjs';
-import {createManualMemberAccess} from '../../app/server/src/yxx-manual-member-access.mjs';
-import {createWeComWebOAuth} from '../../app/server/src/p2-g2-wecom-web-oauth.mjs';
-import type {YxxIdentityMapping} from '../../app/server/src/p2-g2-yixiaoxiu-delegated-identity.mjs';
-import type {TicketAppNotificationOptions} from '../../contracts/workbench_app_notification_contracts.js';
-import type {T11Fixture} from './t11-completion-fixture.mjs';
-import {entryKey,entryOrigin,httpBrowser,loginYxx,listenYxx} from './p2-g2-yixiaoxiu-fixture.mjs';
+import {entryKey} from './p2-g2-yixiaoxiu-fixture.mjs';
 import {withT43Fixture,object,rows,text,version,type HttpResponse,type T43Fixture} from './t43-full-service-fixture.mjs';
 import {chooseReporter} from './t43-manual-directory.mjs';
 import {get,start,complete,launch,close,type Browser} from './t43-service-actions.mjs';
@@ -40,43 +33,6 @@ async function migration(databaseUrl:string){
 }
 
 // A pre-088 intake has only its delegated proof and an original card.
-export async function legacyFeedback(f:T11Fixture,config:{corpId:string;agentId:string},identityMapping:YxxIdentityMapping,
-  appNotifications:TicketAppNotificationOptions,ref:string,openId:string){
-  const target=await migration(f.databaseUrl);
-  const run=async(enabled:boolean,commandId?:string)=>{
-    const oauth=createWeComWebOAuth({enabled:true,publicOrigin:entryOrigin,corpId:config.corpId,agentId:config.agentId,resolveCode:async()=>({userid:openId})});
-    assert.ok(oauth.enabled);
-    const manualAccess=createManualMemberAccess({oauth,config,identityMapping,reporterHmacSecret:entryKey,appNotifications,myReportsEnabled:true});
-    assert.ok(manualAccess);
-    const app=createYxxProfile({profile:'MEMBER_SELF_SERVICE',pool:f.pool,oauth,publicOrigin:entryOrigin,
-      reporterMemberEntry:config,identityMapping,manualAccess,reporterHmacSecret:entryKey,appNotifications,
-      yxxSelfService:{featureFlags:{YIXIAOXIU_SELF_SERVICE_ENABLED:true,YIXIAOXIU_MY_REPORTS_ENABLED:true},reporterFeedbackEnabled:true},
-      h5:{enabled:true,manualFeedbackEnabled:enabled,privateRoot:join(process.cwd(),'.build','runtime','tmp'),key:new Uint8Array(32).fill(13)}});
-    try{
-      const member=httpBrowser(await listenYxx(app.server));
-      await loginYxx(member,{code:'legacy-feedback-'+(enabled?'on':'off')});
-      const path=endpoint(ref),result=await member.request(path);
-      assert.equal(result.status,200);const body=object(await result.json()),state=object(body.feedback_context);safe(body);
-      assert.equal(state.can_feedback,enabled);
-      if(commandId){
-        assert.equal(state.rejection,'WRITE_DISABLED');assert.equal(body.csrf_token,null);
-        const receipt=await member.request(path+'/commands/'+commandId);assert.equal(receipt.status,200);
-        assert.equal(object(await receipt.json()).state,'COMMITTED');
-        return commandId;
-      }
-      const input=command(state);
-      const submitted=await member.request(path,{method:'POST',headers:{origin:entryOrigin,'content-type':'application/json',
-        'x-csrf-token':text(body.csrf_token),'idempotency-key':input.client_command_id,'if-match':'"'+input.expected_ticket_version+'"'},
-        body:JSON.stringify(input)});
-      assert.equal(submitted.status,200);assert.equal(object(await submitted.json()).reopened_round_no,2);
-      return input.client_command_id;
-    }finally{await app.stop();}
-  };
-  const id=await run(true);
-  await run(false,id);
-  await assert.rejects(migrateManualReporterFeedback({...target,mode:'rollback'}),/IN_USE/u);
-}
-
 async function evidence(browser:Browser,name:string){
   if(process.env.MRD18_EVIDENCE)await writeFile(join(process.env.MRD18_EVIDENCE,'mrd18-'+name+'.png'),Buffer.from(await browser.screenshot(),'base64'));
 }
@@ -228,11 +184,6 @@ async function expired(f:T43Fixture,path:string,input:ReturnType<typeof command>
 }
 
 export async function exerciseManualFeedback(appOnly:boolean){
-  assert.equal(readWorkbenchH5RuntimeOptions({}).manualFeedbackEnabled,undefined);
-  assert.throws(()=>readWorkbenchH5RuntimeOptions({YIXIAOXIU_H5_MANUAL_FEEDBACK_ENABLED:'true'}));
-  assert.throws(()=>readWorkbenchH5RuntimeOptions({YIXIAOXIU_H5_MANUAL_FEEDBACK_ENABLED:'1'}));
-  assert.equal(readWorkbenchH5RuntimeOptions({YIXIAOXIU_H5_ENABLED:'true',YIXIAOXIU_H5_MANUAL_FEEDBACK_ENABLED:'true',
-    YIXIAOXIU_H5_PRIVATE_ROOT:process.cwd(),YIXIAOXIU_H5_MEDIA_KEY_HEX:'a'.repeat(64)}).manualFeedbackEnabled,true);
   await withT43Fixture(async f=>{
     const admin=f.staff[0],other=f.members[1],directory=f.directory;
     assert.ok(admin&&other&&directory);
@@ -336,5 +287,5 @@ export async function exerciseManualFeedback(appOnly:boolean){
       assert.equal((await f.member.get(path+'/commands/'+intent.client_command_id)).status,404);
     }
     console.log('MRD18',appOnly?'APP_OPENID':'DELEGATED','manual origins and receipts 2, rounds 3, external sends 0');
-  },{appOnly,reporterDirectory:true,manualMemberH5:true,manualFeedbackEnabled:true});
+  },{appOnly,reporterDirectory:true,manualMemberH5:true});
 }

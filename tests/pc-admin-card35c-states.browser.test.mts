@@ -120,9 +120,9 @@ test('Card 35C areas: loading, failure, retry, factual empty states and local se
     {name:'incidents',route:'incidents/candidates',read:'/api/incident-candidates?state=CANDIDATE&limit=30',label:'正在加载公共故障候选…',ready:'document.body.innerText.includes("没有待复核的候选")',error:'候选没有读出来'},
     {name:'notifications',route:'notification-exceptions',read:'/api/notification-exceptions?domain=ALL&route=ALL&state=ALL&limit=10',label:'正在加载通知异常…',ready:'document.body.innerText.includes("当前没有通知异常")',error:'通知异常没有读出来'},
     {name:'groups',route:'settings/source-groups',read:'/api/workbench/source-groups?limit=50&q=',label:'正在加载来源群目录…',ready:'document.body.innerText.includes("本页没有可见的来源群")',error:'来源群目录没有读出来'},
-    // Record the attachment sample before opening a ticket. The form page
-    // issues its own metadata read and the endpoint allows one at a time.
-    {name:'attachments',route:'items/ticket/'+ticketId+'?detail=page',read:'/api/workbench/items/ticket/'+ticketId+'/attachments',label:'正在加载报修附件…',activate:'#detail-tab-trigger-attachments',panel:'#detail-tab-attachments',view:'.report-materials',ready:"document.querySelector('#detail-tab-attachments')?.hidden===false&&!document.querySelector('.attachment-section .media-retry')",error:'服务请求失败',retry:'.attachment-section .media-retry',timing:true},
+    // Channel registrations arrive inline on detail. Hold the independent
+    // web materials read to observe the in-panel loading and retry states.
+    {name:'attachments',route:'items/ticket/'+ticketId+'?detail=page',read:'/api/workbench/items/ticket/'+ticketId+'/web-report',label:'正在加载报修附件…',activate:'#detail-tab-trigger-attachments',panel:'#detail-tab-attachments',view:'.report-materials',ready:"document.querySelector('#detail-tab-attachments')?.hidden===false&&!document.querySelector('.web-report-details button')",error:'服务请求失败',retry:'.web-report-details button',timing:true},
     {name:'forms',route:'items/ticket/'+ticketId+'?detail=page',read:'/api/tickets/'+ticketId,label:'正在加载可用操作…',ready:'Boolean(document.querySelector("[data-activity-field=internal-note]"))',error:'服务请求失败'},
     {name:'rounds',route:'items/ticket/'+ticketId+'?detail=page',read:'/api/tickets/'+ticketId+'/deliveries',label:'正在加载通知状态…',view:'.ticket-round-notifications',ready:'Boolean(document.querySelector(".ticket-round-notifications .notification-empty"))',error:'服务请求失败',retry:'.ticket-round-notifications .notification-refresh',timing:true}
    ])await area(browser,f.origin,dir,a,shots);
@@ -136,7 +136,7 @@ test('Card 35C areas: loading, failure, retry, factual empty states and local se
   }catch(error){failure=error;shots.push(await shot(browser,dir,'failure-main-1440.png'));await writeFile(join(dir,'failure-main.txt'),String(await browser.evaluate('document.body.innerText')));}
   await writeFile(join(dir,'main-shots.json'),JSON.stringify({cpu,shots},null,2));
   await closeBrowserTestResources([async()=>{await browser.close();assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],failure);
- });
+ },{manualMemberH5:true});
 });
 test('Card 35C inbox: contacts skeleton, error, fast read and slow request notice',async()=>{
  const dir=await directory(),shots:Shot[]=[];

@@ -265,26 +265,24 @@ const editName=`value=>{const el=document.querySelector('[aria-label=报修人�
 const countDrafts=(n:number)=>`(async()=> (await (${copies})).drafts.length===${n})()`;
 const enabledManualOnly={workbenchManualReportsEnabled:true,workbenchManualReportDraftRecoveryEnabled:true,ticketSelfHandlingEnabled:true,realWorkbenchAuthentication:true};
 
-test('manual slots preserve the two old encrypted purposes and their deadlines and never guess a selected identity',async()=>{
+test('explicit draft IDs keep each encrypted purpose and deadline without copying into a new slot',async()=>{
   await withWeb01Fixture(async({origin,principals,certificateSpki,browserCookies}:Fixture)=>{
     const principal=principals[0]?.id;assert.ok(principal);
     const browser=await launchSystemBrowser({url:origin+'/workbench/app/reports/new',width:1000,height:900,cookies:browserCookies,certificateSpki});assert.ok(browser);
     try{
       await browser.waitFor(draftReady);
-      const id='00000000-0000-4000-8000-000000000072';
-      const times=await browser.evaluate(`(${seedCopies})(${JSON.stringify([{id,principal,name:'旧普通稿',purpose:'manual-report'},{id,principal,name:'旧本人稿',purpose:'manual-report-self-handling'}])})`);
+      const firstId=randomUUID(),secondId=randomUUID();
+      const times=await browser.evaluate(`(${seedCopies})(${JSON.stringify([{id:firstId,principal,name:'普通稿',purpose:'manual-report'},{id:secondId,principal,name:'本人稿',purpose:'manual-report-self-handling'}])})`);
       assert.ok(Array.isArray(times));
       for(const self of [true,false]){
+        const id=self?secondId:firstId;
         const purpose=self?'manual-report-self-handling':'manual-report';
         await browser.command('Page.navigate',{url:origin+'/workbench/app/reports/new?draft='+id+(self?'&handling=self':'')});
-        await browser.waitFor(`document.querySelector('[aria-label=报修人姓名]')?.value==='${self?'旧本人稿':'旧普通稿'}'`);
+        await browser.waitFor(`document.querySelector('[aria-label=报修人姓名]')?.value==='${self?'本人稿':'普通稿'}'`);
         const rows:unknown=object(await browser.evaluate(copies)).drafts;assert.ok(Array.isArray(rows));assert.equal(rows.length,2);
-        const row=object(rows.find(d=>object(d).purpose===purpose));assert.notEqual(row.id,id);
+        const row=object(rows.find(d=>object(d).purpose===purpose));assert.equal(row.id,id);
         assert.equal(row.firstSavedAt,times[self?1:0]);assert.equal(row.extractable,false);
-        if(!self){
-          assert.equal(await browser.evaluate("!!document.querySelector('[data-selected-reporter]')"),false);
-          assert.equal(await browser.evaluate("!!document.querySelector('[data-action=manual-reporter-fallback]')"),true);
-        }
+        assert.equal(await browser.evaluate("!!document.querySelector('[data-reporter-state=verified]')"),false);
       }
     }finally{await browser.close();}
   },enabledManualOnly);
@@ -517,11 +515,15 @@ test('draft menu reads only authorized previews, opens one slot at a time and co
       await browser.waitFor("document.querySelectorAll('.manual-draft-row').length===2");
       const safe=await browser.evaluate(`(()=>{
         const panel=document.querySelector('.manual-draft-menu'),[a,b]=panel.querySelectorAll('.manual-draft-row');
-        return a.dataset.current==='true'&&a.textContent.includes('第二通来电')&&a.textContent.includes('刚刚')&&
-          b.textContent.includes('合成长姓名')&&b.textContent.includes('合成影像中心')&&b.textContent.includes('打印机卡纸')&&
-          !/13800008888|312|QW00056|employeeid/.test(panel.innerHTML)&&!!b.querySelector('svg')&&panel.scrollWidth<=panel.clientWidth;
+        const sensitive=/13800008888|(?:^|[^0-9])312(?:[^0-9]|$)|QW00056|employeeid/i;
+        const attributes=[...panel.querySelectorAll('*')].flatMap(node=>[...node.attributes])
+          .filter(a=>!['d','viewBox','transform','style'].includes(a.name)).map(a=>a.value);
+        return {current:a.dataset.current==='true',recent:a.textContent.includes('第二通来电')&&a.textContent.includes('刚刚'),
+          name:b.textContent.includes('合成长姓名'),department:b.textContent.includes('合成影像中心'),summary:b.textContent.includes('打印机卡纸'),
+          markupSafe:!/13800008888|312|QW00056|employeeid/.test(panel.innerHTML),textSafe:!sensitive.test(panel.textContent),attrsSafe:attributes.every(v=>!sensitive.test(v)),
+          icon:!!b.querySelector('svg'),fits:panel.scrollWidth<=panel.clientWidth};
       })()`);
-      assert.equal(safe,true);
+      assert.deepEqual(safe,{current:true,recent:true,name:true,department:true,summary:true,markupSafe:true,textSafe:true,attrsSafe:true,icon:true,fits:true});
       await browser.command('Emulation.setDeviceMetricsOverride',{width:390,height:650,deviceScaleFactor:1,mobile:false});
       await browser.waitFor("innerWidth===390&&document.querySelector('.manual-draft-menu')?.getBoundingClientRect().right<=390");
       assert.equal(await browser.evaluate("document.querySelector('.manual-draft-menu').scrollWidth<=document.querySelector('.manual-draft-menu').clientWidth"),true);

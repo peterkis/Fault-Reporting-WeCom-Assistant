@@ -1,3 +1,4 @@
+import {formalSchema} from './platform/formal-database.mjs';
 import {propagateCommandDeadlock} from './platform/postgres-pool.mjs';
 import {propagateCommandTransientStorage} from './platform/transient-storage-failure.mjs';
 import type {PostgresTransaction} from './platform/postgres-pool.mjs';
@@ -38,8 +39,11 @@ export function normalizeAppNotificationOptions(input:TicketAppNotificationOptio
 
 /** The retained original Web facts, not a recent page or a later channel. */
 export async function readOriginalAppNotificationSource(tx:PostgresTransaction,intakeId:string,lock=true):Promise<OriginalAppNotificationSource|null>{
- const q=await tx.query<WebSourceRow>(`SELECT to_jsonb(b)->>'notify_recipient_id' AS notify_recipient_id,to_jsonb(b)->>'notify_identity_namespace' AS notify_identity_namespace,
-   to_jsonb(b)->>'notify_proof_ref' AS notify_proof_ref,to_jsonb(b)->>'notify_verified_epoch_ms' AS notify_verified_epoch_ms,b.canonical_reporter_binding AS scope_hash,b.source_corp_scope,b.source_app_scope,b.proof_ref,b.request_ref,j.id::text AS journey_id,
+ const recipient=formalSchema(tx)
+   ? 'b.notify_recipient_id,b.notify_identity_namespace,b.notify_proof_ref,b.notify_verified_epoch_ms::text AS notify_verified_epoch_ms'
+   : `to_jsonb(b)->>'notify_recipient_id' AS notify_recipient_id,to_jsonb(b)->>'notify_identity_namespace' AS notify_identity_namespace,
+      to_jsonb(b)->>'notify_proof_ref' AS notify_proof_ref,to_jsonb(b)->>'notify_verified_epoch_ms' AS notify_verified_epoch_ms`;
+ const q=await tx.query<WebSourceRow>(`SELECT ${recipient},b.canonical_reporter_binding AS scope_hash,b.source_corp_scope,b.source_app_scope,b.proof_ref,b.request_ref,j.id::text AS journey_id,
    LEAST(i.retention_until_epoch_ms,b.retention_until_epoch_ms,s.retention_until_epoch_ms,j.retention_until_epoch_ms)::text AS retention_epoch
    FROM intake.service_intake i JOIN intake.web_request_binding b ON b.intake_id=i.id AND b.canonical_reporter_binding=i.canonical_reporter_binding AND b.source_app_scope=i.source_app_scope
    JOIN intake.web_submission s ON s.id=i.primary_web_submission_id AND s.intake_id=i.id AND s.canonical_reporter_binding=b.canonical_reporter_binding AND s.kind='SUBMIT'
@@ -72,9 +76,9 @@ export async function readOriginalAppNotificationSource(tx:PostgresTransaction,i
      AND i.manual_report_snapshot->>'identity_source'='VERIFIED_DIRECTORY_SELECTION' AND i.manual_reporter_verification IS NOT NULL
      AND LEAST(i.retention_until_epoch_ms,j.retention_until_epoch_ms)>platform.physical_epoch_ms() ${lock?'FOR SHARE OF i,j,l':''}`,[intakeId]);
  const retained=manual.rows[0];if(manual.rowCount!==1||!retained)return null;
- // A historical v1 source must not require migration 088.
+ // Only a V2 directory report can establish the original manual contact.
  if(!retained.proof||typeof retained.proof!=='object'||!('schema_version' in retained.proof)
-    ||retained.proof.schema_version!==2)return retainedManualSource({...retained,contact:null});
+    ||retained.proof.schema_version!==2)return null;
  const contact=await tx.query<ManualSourceContact>(`SELECT c.identity_mode,c.application_member_id,c.owner_hash,
     c.actor_principal_id::text,c.selection_ref,c.source_scope,c.snapshot_version,c.captured_epoch_ms::text,c.directory_department
    FROM workbench_reporter.manual_report_contact c
@@ -86,7 +90,7 @@ export async function readOriginalAppNotificationSource(tx:PostgresTransaction,i
      ${lock?'FOR SHARE OF c':''}`,[intakeId,retained.journey_id,retained.proof]);
  const original=contact.rowCount===1?retainedManualSource({...retained,contact:contact.rows[0]??null}):null;
  if(!original?.manual||original.manual.identity_mode!=='VERIFIED_APP_OPENID')return original;
- if(!(await tx.query("SELECT 1 WHERE to_regclass('reporter_private.manual_identity') IS NOT NULL")).rowCount)return original;
+ if(!formalSchema(tx)&&!(await tx.query("SELECT 1 WHERE to_regclass('reporter_private.manual_identity') IS NOT NULL")).rowCount)return original;
  const scope=contact.rows[0]?.source_scope;
  if(!scope)return null;
  const link=(await tx.query<{valid:boolean}>(`SELECT EXISTS(
@@ -118,7 +122,6 @@ export function retainedManualSource(retained:ManualSourceRow&{contact:ManualSou
   if(scope.scopeHash!==retained.reporter_hash||typeof proof.binding_proof_ref!=='string'||!proof.binding_proof_ref||proof.binding_proof_ref.length>256)return null;
   const source:OriginalAppNotificationSource={source_kind:'VERIFIED_MANUAL_REPORT',scope,binding_proof_ref:proof.binding_proof_ref,request_ref:null,
     journey_id:retained.journey_id,retention_epoch:retained.retention_epoch};
-  if(envelope.schema_version===1)return source;
   // Verify the retained identity independent of current reachability or the expired admission grant.
   const {source:origin,actor_principal_id,verified_at,verified_at_epoch_ms,reachability,...basis}=proof;
   const reach=exactP2016(reachability,['status','target_scope_hash','checked_at','checked_at_epoch_ms','proof_ref']);

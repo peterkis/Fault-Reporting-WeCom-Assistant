@@ -99,7 +99,6 @@ T40 默认关闭的 `GET /api/workbench/reminders` 位于 W 宿主，读取当�
 | MR01 | POST | `/api/workbench/reports` | W | T17 手填、T18 已核实选择与默认关闭的目录代录 v2 共用原受理账本。本人立即处理使用 MR06 | [代录报修](workbench/manual-reports.md) · [目录代录 v2](workbench/manual-directory-admission.md) |
 | MR02 | GET | `/api/workbench/reports/capabilities` | W | 当前代录创建权限与恢复配置；能力不能替代每次操作验权 | [代录报修](workbench/manual-reports.md) |
 | MR03 | GET | `/api/workbench/reports/commands/{commandId}` | W | 原主体／用途同账本只读 UNKNOWN/FAILED/COMMITTED；含核实选择原结果，另需恢复开关 | [代录报修](workbench/manual-reports.md) |
-| MR04 | GET | `/api/workbench/reporter-candidates` | W | 已挂载、默认关闭；当前应用／对象获权候选，q/limit/cursor 有界；仅明确选择后才可提交 | [候选查询](workbench/manual-reports.md#2-候选查询-get) |
 | MR05 | GET | `/api/workbench/reports/self-handling-context` | W | 已挂载、默认关闭；当前创建／真实活动组成员许可，有界候选或精确原组恢复核验 | [本人立即处理](workbench/manual-reports.md#10-代录后由本人立即处理wbint-t19) |
 | MR06 | POST | `/api/workbench/reports/take-and-start` | W | 默认关闭。手填 v1 或已核实目录成员 v2，按本人显式选组，同一事务受理、建单、承接并开始 | [本人立即处理](workbench/manual-reports.md#10-代录后由本人立即处理wbint-t19) |
 | A01 | POST | `/api/workbench/activity` | W | 已实现、默认关闭；本地验证完成待父验收：获权可见事项短租期续租／释放 | [活动](workbench/activity.md) |
@@ -139,7 +138,7 @@ T40 默认关闭的 `GET /api/workbench/reminders` 位于 W 宿主，读取当�
 | T16 | POST | `/api/tickets/{ticketId}/confirm` | W | 已实现：确认 | [工单](workbench/tickets.md) |
 | T17 | POST | `/api/tickets/{ticketId}/reopen` | W | 已实现：重开 | [工单](workbench/tickets.md) |
 | T18 | POST | `/api/tickets/{ticketId}/dismiss` | W | 已实现：关闭（原 `/cancel`） | [工单](workbench/tickets.md) |
-| T19 | POST | `/api/tickets/{ticketId}/notes` | W | 已实现：备注 | [工单](workbench/tickets.md) |
+| T19 | POST | `/api/tickets/{ticketId}/notes` | 独立验证宿主 | 正式 404，改用 internal-notes | [工单](workbench/tickets.md) |
 | T20 | POST | `/api/tickets/{ticketId}/transfer` | W | 已实现：处理责任转派 | [工单](workbench/tickets.md) |
 | T21 | POST | `/api/tickets/{ticketId}/deliveries/{deliveryId}/retry` | W | 已实现：通知重试 | [工单](workbench/tickets.md) |
 | T22 | POST | `/api/tickets/{ticketId}/deliveries/{deliveryId}/reconcile` | W | 已实现：通知人工核对 | [工单](workbench/tickets.md) |
@@ -203,7 +202,7 @@ T40 默认关闭的 `GET /api/workbench/reminders` 位于 W 宿主，读取当�
 | WB-T41-Q1 | GET | `/api/workbench/search` | W | 已实现、默认关闭；当前获权全集组合筛选／稳定游标，含结束方式与自然日日期范围，本地隔离验证待父验收 | [搜索合同与错误](workbench/search-source-forward.md) |
 | WB-T41-Q2 | POST | `/api/workbench/search` | W | 已实现、默认关闭；同一授权读取的长条件传输，32KiB／Origin-CSRF／同预算，无命令写 | [只读 POST](workbench/search-source-forward.md#get-与有界只读-post) |
 | H5-W01 | GET | `/api/workbench/items/{kind}/{id}/web-report` | W | 已挂载、H5 默认关闭：当前 READ 下的 Web 来源材料／催单／评价／公开进度，kind=ticket/review/intake | [网页报修资料](workbench/web-reports.md) |
-| H5-W02 | GET | `/api/workbench/items/{kind}/{id}/web-report/media/{mediaRef}` | W | 已挂载、H5 默认关闭：当前获权 Intake 原件／播放副本，逐块终检 | [材料读取](workbench/web-reports.md#get-apiworkbenchitemskindidweb-reportmediamediaref) |
+| H5-W02 | GET / HEAD | `/api/workbench/items/{kind}/{id}/web-report/media/{mediaRef}` | W | 已挂载、H5 默认关闭：工单归属、有效期和当前查看权，支持小图和单 Range | [材料读取](workbench/web-reports.md#get-apiworkbenchitemskindidweb-reportmediamediaref) |
 | H5-W03 | POST | `/api/tickets/{ticketId}/member-progress` | W | 已挂载、公开进度独立默认关闭：当前处理人明确公开摘要与预计时间，原 UUID／Ticket 版本 | [公开进度](workbench/web-reports.md#post-apiticketsticketidmember-progress) |
 | H5-W04 | GET | `/api/tickets/{ticketId}/member-progress/commands/{clientCommandId}` | W | 当前 READ 下原工作人员／Ticket／UUID／公开进度用途的 UNKNOWN／COMMITTED 核对，不要求新写 | [进度回执](workbench/web-reports.md#get-apiticketsticketidmember-progresscommandsclientcommandid) |
 
@@ -222,7 +221,7 @@ T40 默认关闭的 `GET /api/workbench/reminders` 位于 W 宿主，读取当�
 | MRD17-2 | POST | `/api/yixiaoxiu/manual-tickets/{publicRef}/media/uploads` | F | 按工单版本预留媒体 | [本人补充](member/manual-supplements.md) |
 | MRD17-3 | POST | `/api/yixiaoxiu/manual-tickets/{publicRef}/supplements` | F | 原报修人追加文字或附件 | [本人补充](member/manual-supplements.md) |
 | MRD17-4 | GET | `/api/yixiaoxiu/manual-tickets/{publicRef}/supplements/{clientCommandId}` | F | 只读核对原操作 | [本人补充](member/manual-supplements.md) |
-| MRD17-5 | GET | `/api/workbench/items/ticket/{ticketId}/manual-supplements/media/{mediaRef}` | W | 按工单核对当前材料读取权限 | [本人补充](member/manual-supplements.md) |
+| MRD17-5 | GET / HEAD | `/api/workbench/items/ticket/{ticketId}/manual-supplements/media/{mediaRef}` | W | 按工单核对当前材料读取权限 | [本人补充](member/manual-supplements.md) |
 | M08 | GET | `/api/yixiaoxiu/commands/{clientCommandId}` | M / W扩展 | 已实现：本人命令回执 | [自助](member/self-service.md) |
 | M09 | POST | `/wecom/yixiaoxiu/logout` | M/O/W按profile | 已实现：JSON或OAuth-only HTML | [自助](member/self-service.md)、[认证差异](platform/auth-health.md) |
 | H5-M01 | GET | `/api/yixiaoxiu/department-reports` | M / F | H5 默认关闭：当前已核验科室的有限汇总／公开进度，不共享正文／联系方式／媒体 | [H5 V2](member/h5-v2.md#科室催单和评价) |
@@ -241,12 +240,12 @@ T40 默认关闭的 `GET /api/workbench/reminders` 位于 W 宿主，读取当�
 | H5-P03 | GET | `/api/yixiaoxiu/requests/{requestRef}/supplements` | M / F | 性能开关默认关闭：本人补充历史签名游标分页，不改变同路径POST | [性能读取](member/h5-performance.md) |
 | H5-P04 | HEAD | `/api/yixiaoxiu/requests/{requestRef}/media/{mediaRef}` | M / F | 性能开关默认关闭：当前READ下的变体MIME／大小，不输出正文 | [获权媒体及Range](member/h5-performance.md#私有媒体与渐进播放) |
 | E01 | GET | `/api/reporter/member/session` | M/O/W成员扩展 | 已实现：成员认证状态 | [Reporter](member/reporter-access.md) |
-| E02 | GET | `/api/reporter/bootstrap` | 成员或W legacy | 已实现：依策略返回不同DTO | [Reporter](member/reporter-access.md) |
-| E03 | POST | `/api/reporter/member-entry/prepare` | 成员扩展 | 已实现：旧卡片浏览器继续入口 | [Reporter](member/reporter-access.md) |
-| E04 | GET | `/api/reporter/tickets/{publicRef}` | 成员或W legacy | 已实现：本人/绑定进度；T25核实MANUAL独立READ，T21仅Bot可加feedback_context | [Reporter](member/reporter-access.md)、[App](workbench/app-notifications.md)、[Bot反馈](member/bot-feedback-design.md) |
-| E05 | GET | `/api/reporter/tickets/{publicRef}/timeline` | 成员或W legacy | 已实现：公开时间线 | [Reporter](member/reporter-access.md) |
-| E06 | POST | `/api/reporter/logout` | 成员或W legacy | 已实现：清对应访问会话 | [Reporter](member/reporter-access.md) |
-| E07 | POST | `/api/reporter/access/exchange` | W legacy / 成员扩展 | 条件兼容：旧Grant；成员模式403 | [Reporter](member/reporter-access.md) |
+| E02 | GET | `/api/reporter/bootstrap` | 独立验证宿主 | 正式不可用 | [Reporter](member/reporter-access.md) |
+| E03 | POST | `/api/reporter/member-entry/prepare` | 独立验证宿主 | 正式不可用 | [Reporter](member/reporter-access.md) |
+| E04 | GET | `/api/reporter/tickets/{publicRef}` | 当前成员 | 已实现：本人/绑定进度；T25核实MANUAL独立READ，T21仅Bot可加feedback_context | [Reporter](member/reporter-access.md)、[App](workbench/app-notifications.md)、[Bot反馈](member/bot-feedback-design.md) |
+| E05 | GET | `/api/reporter/tickets/{publicRef}/timeline` | 当前成员 | 已实现：公开时间线 | [Reporter](member/reporter-access.md) |
+| E06 | POST | `/api/reporter/logout` | 当前成员 | 已实现：清对应访问会话 | [Reporter](member/reporter-access.md) |
+| E07 | POST | `/api/reporter/access/exchange` | 独立验证宿主 | 正式拒绝兑换 403 | [Reporter](member/reporter-access.md) |
 | E08 | GET | `/api/reporter/feedback/bootstrap` | M成员写扩展 | T21已实现，默认关闭：当前WRITE/CSRF | [Bot反馈](member/bot-feedback-design.md) |
 | E09 | GET | `/api/reporter/feedback/recovery` | M成员写扩展 | T21已实现：当前Bot独立恢复scope；raw默认关闭，不依赖Web MY_REPORTS | [Bot反馈](member/bot-feedback-design.md) |
 | E10 | POST | `/api/reporter/tickets/{publicRef}/feedback` | M成员写扩展 | T21已实现，默认关闭：原Bot本人明确仍未解决 | [Bot反馈](member/bot-feedback-design.md) |
@@ -308,11 +307,11 @@ T40 默认关闭的 `GET /api/workbench/reminders` 位于 W 宿主，读取当�
 | U10 | GET | `/wecom/yixiaoxiu/reports` | M/W扩展 | 页面：我的报修 | [自助](member/self-service.md) |
 | U11 | GET | `/wecom/yixiaoxiu/reports/new` | M/W扩展 | 页面：新报修 | [自助](member/self-service.md) |
 | U12 | GET | `/wecom/yixiaoxiu/reports/{requestRef}` | M/W扩展 | 页面：报修详情 | [自助](member/self-service.md) |
-| U13 | GET | `/wecom/yixiaoxiu/continue/{entryRef}` | 成员扩展 | 一次性继续入口/OAuth/303 | [Reporter](member/reporter-access.md) |
+| U13 | GET | `/wecom/yixiaoxiu/continue/{entryRef}` | 独立验证宿主 | 正式不可用 | [Reporter](member/reporter-access.md) |
 | U14 | GET | `/wecom/yixiaoxiu/tickets/{publicRef}` | 成员扩展 | 页面：卡片工单 | [Reporter](member/reporter-access.md) |
 | U15 | GET | `/wecom/yixiaoxiu/self-service.js`、`/wecom/yixiaoxiu/self-service.css` | M/W扩展 | 静态：自助 | [平台](platform/auth-health.md) |
-| U16 | GET | `/reporter/`、`/reporter/open` | Reporter | 页面：只读进度 | [Reporter](member/reporter-access.md) |
-| U17 | GET | `/reporter/reporter.js`、`/reporter/reporter.css` | Reporter | 静态：Reporter | [平台](platform/auth-health.md) |
+| U16 | GET | `/reporter/`、`/reporter/open` | 独立验证宿主 | 正式不可用 | [Reporter](member/reporter-access.md) |
+| U17 | GET | `/reporter/reporter.js`、`/reporter/reporter.css` | 独立验证宿主 | 正式不可用 | [平台](platform/auth-health.md) |
 | U18 | GET | `/`、`/static/pilot-workbench.js`、`/static/pilot-workbench.css` | P | 历史页面/资源 | [平台](platform/auth-health.md) |
 | U19 | GET | `/reporter/bot-feedback.js` | M成员写扩展 | T21默认关闭：302到当前Vite第三entry的编译资源 | [Bot反馈](member/bot-feedback-design.md) |
 | U20 | GET | `/reporter/feedback-assets/{buildAsset}.js` | M成员写扩展 | T21闭合manifest JS graph；未知404，无源码回退 | [Bot反馈](member/bot-feedback-design.md) |
@@ -323,10 +322,7 @@ T40 默认关闭的 `GET /api/workbench/reminders` 位于 W 宿主，读取当�
 | 方法 | 完整路径 | 宿主与状态 | 契约文档 |
 | --- | --- | --- | --- |
 | GET | `/api/workbench/items/{kind}/{id}/attachments` | W扩展，获权元信息；无Store／开关关闭明确不可用 | [附件](workbench/attachments.md) |
-| GET | `/api/attachments/{attachmentRef}?kind={kind}&id={id}` | W扩展，受控PNG/JPEG下载；显式注入受信加密Store | [附件](workbench/attachments.md) |
-| GET | `/api/workbench/media/web/{ref}` | W，默认关闭；本次员工认证、一次对象到期、私有原件/播放/缩略图，单Range | [员工媒体](workbench/employee-media.md) |
-| HEAD | `/api/workbench/media/web/{ref}` | W，员工媒体元数据，不读取文件正文 | [员工媒体](workbench/employee-media.md) |
-| GET | `/api/workbench/media/attachment/{ref}` | W，默认关闭；本次员工认证与受信登记图片 | [员工媒体](workbench/employee-media.md) |
+| GET / HEAD | `/api/attachments/{attachmentRef}?kind={kind}&id={id}` | W扩展，获权图片与小图，支持单 Range | [附件](workbench/attachments.md) |
 
 基础会话宿主的旧通配附件路径仍是不可用；上述精确路由仅由P2016附件扩展处理，没有上传、登记或现取Provider能力。
 

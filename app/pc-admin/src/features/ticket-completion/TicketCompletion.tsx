@@ -1,7 +1,9 @@
 import {ErrorState} from '../../design/components/ErrorState/ErrorState';
 import {DetailLoading} from '../../app/DetailLoading';
 import {Button as HButton} from '../../design/components/Button/Button';
-import {Checkbox as HCheckbox,Form as HForm,Label as HLabel,TextArea as HTextArea} from "@heroui/react";
+import {Form as HForm} from '@heroui/react';
+import {CompletionFields} from './CompletionFields';
+import {CompletionTransfer} from './CompletionTransfer';
 import {ToastFeedback,DraftStatus,DraftFeedback,useFeedbackState} from '../../app/ToastFeedback';
 import {DetailActionDialog} from '../../app/DetailPresentation';
 import {BoardConflictIntent} from '../board-actions/BoardConflictIntent';
@@ -18,7 +20,17 @@ import {markSelfWrite} from '../../design/motion/self-write';
 import {consumePendingDetailIntent,emitShortcutHint,usePendingDetailIntent} from '../efficiency/keyboard-store';
 
 type State='idle'|'submitting'|'checking'|'succeeded'|'denied'|'conflict'|'unknown';
-export function TicketCompletion({ticketId,principal,onBlockedChange,boardMode=false,presentation='inline',onOpenChange}:{ticketId:string;principal:Principal;boardMode?:boolean;presentation?:'inline'|'dialog';onOpenChange?:(open:boolean)=>void;onBlockedChange:(value:boolean)=>void}){
+type CompletionProps={ticketId:string;principal:Principal;boardMode?:boolean;presentation?:'inline'|'dialog';onOpenChange?:((open:boolean)=>void)|undefined;onBlockedChange:(value:boolean)=>void};
+export function TicketCompletion(props:CompletionProps&{onTransferBlocked:(blocked:boolean)=>void}){
+  // Separate command ledgers and recovery purposes share the same entry
+  // and editor. Never reinterpret an outstanding command after a handover.
+  return <>
+    {props.principal.ticket_staff_completion_enabled?<OwnCompletion {...props}/>:null}
+    {props.principal.ticket_takeover_completion_enabled?<CompletionTransfer {...props} onBlockedChange={props.onTransferBlocked}/>:null}
+  </>;
+}
+
+function OwnCompletion({ticketId,principal,onBlockedChange,boardMode=false,presentation='inline',onOpenChange}:CompletionProps){
   const step=useNextStep();
   const client=useQueryClient(),request=useRef<AbortController|null>(null),generation=useRef(0),settling=useRef(false);
   const [value,setValue]=useState<CompletionInput>(EMPTY_COMPLETION),[pending,setPending]=useState<P2016CompletionCommand|null>(null),[state,setState]=useState<State>('idle'),[message,setMessage,messageRevision]=useFeedbackState('');
@@ -86,7 +98,7 @@ export function TicketCompletion({ticketId,principal,onBlockedChange,boardMode=f
   const form=<section data-activity-field="ticket-completion" className="ticket-notes ticket-completion" aria-label="工作人员完工">
     <h3>记录结果并完工</h3>{context.isPending?<DetailLoading inline label="正在加载可用操作…"/>:context.isError?blocked?<p role="alert">{errorMessage(context.error)}</p>:<ErrorState title="可用操作没有读出来" onRetry={()=>{void context.refetch();}}/>:<p hidden className="ticket-completion-version">工单版本 {context.data.version}</p>}
     {cycle?<p>处理轮次 {cycle.cycle_no}</p>:null}
-    {allowed||pending||draft.operationId?<HForm onSubmit={event=>{event.preventDefault();if(!canSubmit||!cycle||!context.data)return;void send(Object.freeze({client_command_id:crypto.randomUUID(),expected_version:context.data.version,reason_code:'STAFF_COMPLETED',handling_cycle_id:cycle.id,internal_process:value.process.trim(),external_summary:value.summary.trim(),external_summary_confirmed:true}));}}><HLabel htmlFor="completion-process">内部处理过程</HLabel><p id="completion-process-audience">必填。仅信息科可见。</p><HTextArea id="completion-process" aria-describedby="completion-process-audience" maxLength={2000} disabled={blocked||!allowed} value={value.process} onChange={event=>setValue(v=>({...v,process:event.target.value}))}/><HLabel htmlFor="completion-summary">报修人可见结果</HLabel><p id="completion-summary-audience">请填写处理结果。报修人可以看到这段内容。</p><HTextArea id="completion-summary" aria-describedby="completion-summary-audience" maxLength={500} disabled={blocked||!allowed} value={value.summary} onChange={event=>setValue(v=>({...v,summary:event.target.value,confirmed:false}))}/><HCheckbox id="completion-confirmed" isSelected={value.confirmed} isDisabled={blocked||!allowed} onChange={event=>setValue(v=>({...v,confirmed:event}))} className="completion-confirmation"><HCheckbox.Content><HCheckbox.Control><HCheckbox.Indicator/></HCheckbox.Control>我已确认上述结果可给报修人查看</HCheckbox.Content></HCheckbox>{draft.enabled?<DraftStatus notify={false} data-completion-draft-status role="status">{draft.message}</DraftStatus>:<p>输入仅保留在当前页面；离开前请完成提交或清空输入。</p>}<div className="note-controls"><HButton type="submit" data-action="complete-ticket" isDisabled={!canSubmit} tone={presentation==='dialog'&&!step?'primary':'secondary'}>提交结果并完工</HButton>
+    {allowed||pending||draft.operationId?<HForm onSubmit={event=>{event.preventDefault();if(!canSubmit||!cycle||!context.data)return;void send(Object.freeze({client_command_id:crypto.randomUUID(),expected_version:context.data.version,reason_code:'STAFF_COMPLETED',handling_cycle_id:cycle.id,internal_process:value.process.trim(),external_summary:value.summary.trim(),external_summary_confirmed:true}));}}><CompletionFields value={value} disabled={blocked||!allowed} update={patch=>setValue(previous=>({...previous,...patch}))}/>{draft.enabled?<DraftStatus notify={false} data-completion-draft-status role="status">{draft.message}</DraftStatus>:<p>输入仅保留在当前页面；离开前请完成提交或清空输入。</p>}<div className="note-controls"><HButton type="submit" data-action="complete-ticket" isDisabled={!canSubmit} tone={presentation==='dialog'&&!step?'primary':'secondary'}>提交结果并完工</HButton>
         {state==='unknown'&&pending?<HButton type="button" data-action="check-completion" onClick={()=>{void send(pending,true);}} tone="secondary">重新提交</HButton>:null}
         {!pending&&draft.operationId?<HButton type="button" data-action="check-completion-receipt" isDisabled={state==='submitting'||state==='checking'} onClick={()=>{void checkReceipt();}} tone="secondary">核对结果</HButton>:null}
         {hasInput&&state!=='submitting'&&state!=='checking'&&(draft.enabled||!pending)?<HButton type="button" data-action="discard-completion-draft" onClick={()=>{if(draft.enabled)void draft.discard();else clear();}} tone="secondary">清空填写内容</HButton>:null}

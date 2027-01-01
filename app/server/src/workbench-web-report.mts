@@ -1,7 +1,5 @@
 import {FINAL_EPOCH_SQL,FINAL_LOCAL_SQL,withFinalStatementClock} from './workbench-card-projections.mjs';
-import {once} from 'node:events';
-import {finished} from 'node:stream/promises';
-import type {Readable} from 'node:stream';
+import {createWorkbenchMediaHttp,type ScopedMediaPort} from './workbench-media-http.mjs';
 import type {PostgresPool,PostgresTransaction} from './platform/postgres-pool.mjs';
 import type {P2016TicketQuery} from './p2-016-ticket-query.mjs';
 import type {createWeb01WorkbenchQuery} from './web01-workbench-query.mjs';
@@ -14,7 +12,6 @@ import {ticketPredicateP2016} from './p2-016-ticket-query.mjs';
 import {buildSingleItemReadableSql} from './web01-workbench-query.mjs';
 import {assertLocalDateTime} from './platform/time-contract.mjs';
 import {decodeWebMedia} from '../../../shared/workbench-web-report-browser-contracts.mjs';
-import {awaitYxxH5MediaRead} from './yxx-h5-media-budget.mjs';
 import type {ApplicationMemberVerifier,VerifiedApplicationMember} from './wecom-application-member.mjs';
 import {hasManualSupplements} from './manual-supplement-schema.mjs';
 import {applicationRecipientProof} from './yxx-application-member-auth.mjs';
@@ -28,9 +25,8 @@ export interface WorkbenchWebReportLifecyclePort {
  publishPublicProgress(input:{ticketId:string;actorPrincipalId:string;input:WorkbenchMemberProgressInput;onAuthorize:(tx:PostgresTransaction)=>Promise<boolean>}):Promise<WorkbenchMemberProgressResult>;
  publicProgressReceipt(input:{ticketId:string;actorPrincipalId:string;clientCommandId:string;onAuthorize:(tx:PostgresTransaction)=>Promise<boolean>}):Promise<WorkbenchMemberProgressReceipt>;
 }
-export interface WorkbenchWebReportMediaPort {
- listForIntake(input:{intakeId:string;verifyCurrentRead:()=>Promise<void>}):Promise<readonly WorkbenchWebMedia[]>;
- readForIntake(input:{manualTicketId?:string;intakeId:string;ref:string;verifyCurrentRead:()=>Promise<void>;variant?:'ORIGINAL'|'PLAYABLE';signal?:AbortSignal}):Promise<{asset:WorkbenchWebMedia;mime_type:string;byte_size:number;stream:Readable;signal?:AbortSignal;close():Promise<void>}>;
+export interface WorkbenchWebReportMediaPort extends ScopedMediaPort {
+ listForIntake(input:{intakeId:string;manualTicketId?:string;verifyCurrentRead:()=>Promise<void>}):Promise<readonly WorkbenchWebMedia[]>;
 }
 const EMPTY_URGE:WorkbenchWebUrge={active:false,count:0,last_urged_at:null};
 const OPEN=new Set(['NEW','QUEUED','ACCEPTED','IN_PROGRESS','WAITING_REQUESTER','WAITING_VENDOR','REOPENED']);
@@ -50,13 +46,13 @@ function externalError(error:unknown):never{
 }
 
 /** Web source adapter. Bot manifest authorization remains independent and unchanged. */
-export function createWorkbenchWebReport({pool,query,ticketQuery,lifecycle=null,media=null,enabled=false,progressEnabled=false,currentSessionPredicate,localTestProfile=false,reporterProfile=null}:{
+export function createWorkbenchWebReport({pool,query,ticketQuery,lifecycle=null,media=null,enabled=false,currentSessionPredicate,localTestProfile=false,reporterProfile=null}:{
  pool:PostgresPool;query:Pick<ReturnType<typeof createWeb01WorkbenchQuery>,'authorizedItem'|'authorizedIdentity'>;ticketQuery:Pick<P2016TicketQuery,'principal'|'authorizedTicket'>;
- lifecycle?:WorkbenchWebReportLifecyclePort|null;media?:WorkbenchWebReportMediaPort|null;enabled?:boolean;progressEnabled?:boolean;currentSessionPredicate?:SessionPredicate|undefined;localTestProfile?:boolean;
+ lifecycle?:WorkbenchWebReportLifecyclePort|null;media?:WorkbenchWebReportMediaPort|null;enabled?:boolean;currentSessionPredicate?:SessionPredicate|undefined;localTestProfile?:boolean;
  reporterProfile?:{read:ApplicationMemberVerifier;secret:string;corpId:string;agentId:string}|null;
 }){
- if(typeof enabled!=='boolean'||typeof progressEnabled!=='boolean')failP2016('FLAG_INVALID',503);
- const active=new Set<AbortController>(),settling=new Set<Promise<void>>();let stopped=false,reading=false;
+ if(typeof enabled!=='boolean')failP2016('FLAG_INVALID',503);
+ const active=new Set<AbortController>();let stopped=false;
  // Display only: no identity, permission or historical snapshot is changed. Coalesce
  // concurrent cards for one reporter; provider already owns its bounded queue/deadline.
  const profileReads=new Map<string,Promise<VerifiedApplicationMember|null>>();
@@ -108,12 +104,12 @@ export function createWorkbenchWebReport({pool,query,ticketQuery,lifecycle=null,
   const param=(value:unknown,cast:string)=>{values.push(value);return `$${values.length}::${cast}`;};
   const isAdminParam=param(scope.values[0],'boolean'),principalParam=param(scope.values[1],'uuid');
   const teamIdsParam=item.kind==='intake'?'ARRAY[]::text[]':param(scope.values[2],'text[]');
-  const idParam=param(item.id,'uuid');
+  const idParam=param(item.id,'uuid'),intakeParam=param(item.intake_id,'uuid');
   const rolesParam=param([...principal.roles],'text[]'),teamsParam=param([...principal.team_ids],'text[]');
   const expiresParam=param(auth.expires_epoch_ms,'bigint');
   let session={sql:'TRUE',values:[] as unknown[]};if(currentSessionPredicate)session=currentSessionPredicate(auth,principal.principal_id,values.length+1);else if(!localTestProfile||'session_id' in auth)failP2016('ACTION_FAILED',503);
   values.push(...session.values);
-  const readableSql=buildSingleItemReadableSql(item.kind,idParam,null,FINAL_EPOCH_SQL,FINAL_LOCAL_SQL,{isAdmin:isAdminParam,principalId:principalParam,teamIds:teamIdsParam});
+  const readableSql=buildSingleItemReadableSql(item.kind,idParam,intakeParam,FINAL_EPOCH_SQL,FINAL_LOCAL_SQL,{isAdmin:isAdminParam,principalId:principalParam,teamIds:teamIdsParam});
   const current=await pool.query<{readable:boolean;current:boolean}>(withFinalStatementClock(`SELECT EXISTS(SELECT 1 FROM (${readableSql}) c
    ${retainedTicket?'':'JOIN intake.service_intake i ON i.id=c.intake_id JOIN intake.web_request_binding b ON b.intake_id=i.id'}
    ${retainedTicket?'':`WHERE b.revoked_at IS NULL AND b.retention_until_epoch_ms>${FINAL_EPOCH_SQL}
@@ -135,12 +131,20 @@ export function createWorkbenchWebReport({pool,query,ticketQuery,lifecycle=null,
   const item=await query.authorizedIdentity(auth,kind,id),web=await source(item),principal=await ticketQuery.principal(auth);
   await verifySession(auth,principal.principal_id);
   const base:WorkbenchWebReportView={schema_version:1,applicable:false,item:{kind:item.kind,id:item.id},ticket_id:null,ticket_version:null,contact_requested:false,can_publish_progress:false,public_progress:null,urge:EMPTY_URGE,evaluation:null,media_available:false,media:[]};
-  if(!web)return base;
+  if(!web){
+   // Manual supplements are report attachments, even if the viewer cannot
+   // submit a follow-up. They must not enable Web progress or urge commands.
+   if(!media||item.kind!=='ticket'||!await hasManualSupplements(pool))return base;
+   const files=await media.listForIntake({intakeId:item.intake_id,manualTicketId:item.id,verifyCurrentRead:()=>verifyRead(auth,item,true)});
+   if(!files.length)return base;
+   if(files.length>8)failP2016('ACTION_FAILED',503);
+   return {...base,manual_media:true,media_available:true,media:files.map(decodeWebMedia)};
+  }
   let result=base;
   if(item.kind==='ticket'){
    const {ticket,principal:current}=await ticketQuery.authorizedTicket({authContext:auth,ticketId:item.id});
    const details=lifecycle?await lifecycle.publicForAuthorizedTicket(ticket.id):{public_progress:null,evaluation:null,urge:EMPTY_URGE};
-   result={...base,public_progress:details.public_progress,evaluation:details.evaluation?{rating:details.evaluation.rating,comment:details.evaluation.comment,evaluated_at:details.evaluation.occurred_at}:null,urge:{active:details.urge.active,count:details.urge.count,last_urged_at:details.urge.last_urged_at},ticket_id:ticket.id,ticket_version:ticket.version,can_publish_progress:progressEnabled&&lifecycle!==null&&ticket.assignee_id===current.principal_id&&OPEN.has(ticket.status)&&current.roles.some(r=>['ADMIN','DISPATCHER','HANDLER'].includes(r))};
+   result={...base,public_progress:details.public_progress,evaluation:details.evaluation?{rating:details.evaluation.rating,comment:details.evaluation.comment,evaluated_at:details.evaluation.occurred_at}:null,urge:{active:details.urge.active,count:details.urge.count,last_urged_at:details.urge.last_urged_at},ticket_id:ticket.id,ticket_version:ticket.version,can_publish_progress:lifecycle!==null&&ticket.assignee_id===current.principal_id&&OPEN.has(ticket.status)&&current.roles.some(r=>['ADMIN','DISPATCHER','HANDLER'].includes(r))};
   }
   const materials=media?await media.listForIntake({intakeId:item.intake_id,verifyCurrentRead:()=>verifyRead(auth,item)}):[];
   if(materials.length>8)failP2016('ACTION_FAILED',503);await verifyRead(auth,item);
@@ -162,52 +166,45 @@ export function createWorkbenchWebReport({pool,query,ticketQuery,lifecycle=null,
   if(proof?.current!==true)throw new WorkbenchError('WORKBENCH_UNAUTHENTICATED',401);
   return proof.permitted&&(!write||principal.roles.some(role=>['ADMIN','DISPATCHER','HANDLER'].includes(role)));
  }
+ const mediaHttp=createWorkbenchMediaHttp({media,authorize:async(auth,kind,id,manual,signal)=>{
+  if(!enabled||stopped)failP2016('DISABLED',503);
+  const item=await query.authorizedIdentity(auth,kind,id);
+  signal.throwIfAborted();
+  if(manual){
+   if(item.kind!=='ticket'||item.id!==id||!await hasManualSupplements(pool))failP2016('NOT_FOUND',404);
+  }else if(!await source(item))failP2016('NOT_FOUND',404);
+  const verifyCurrentRead=async()=>{
+   signal.throwIfAborted();
+   await verifyRead(auth,item,manual);
+   signal.throwIfAborted();
+  };
+  return {intakeId:item.intake_id,verifyCurrentRead};
+ }});
  return Object.freeze({
   readView,
   readReporterProfile,
   async handler(context:Context){
    const {request,response,url,authContext,json,readJson,validateWriteRequest}=context;
-   const manual=/^\/api\/workbench\/items\/(ticket)\/([a-f0-9-]{36})\/manual-supplements\/media\/([a-f0-9-]{36})$/iu.exec(url.pathname);
-   const report=manual??/^\/api\/workbench\/items\/(ticket|review|intake)\/([a-f0-9-]{36})\/web-report(?:\/media\/([a-f0-9-]{36}))?$/iu.exec(url.pathname);
+   const report=/^\/api\/workbench\/items\/(ticket|review|intake)\/([a-f0-9-]{36})\/web-report$/iu.exec(url.pathname);
    const progress=/^\/api\/tickets\/([a-f0-9-]{36})\/member-progress(?:\/commands\/([a-f0-9-]{36}))?$/iu.exec(url.pathname);
    const profile=/^\/api\/workbench\/items\/(ticket|review|intake)\/([a-f0-9-]{36})\/reporter-profile$/iu.exec(url.pathname);
-   if(!report&&!progress&&!profile)return false;if(!enabled||stopped)failP2016('DISABLED',503);
    try{
+    if(!report&&!progress&&!profile)return await mediaHttp.handler(context);
+    if(!enabled||stopped)failP2016('DISABLED',503);
     if(profile){if(request.method!=='GET'||url.searchParams.size)failP2016();json(response,200,await readReporterProfile(authContext,profile[1]??'',uuidP2016(profile[2])));return true;}
     if(progress){
      if(url.searchParams.size)failP2016();const ticketId=uuidP2016(progress[1]);if(!lifecycle)failP2016('DISABLED',503);
      const principal=await ticketQuery.principal(authContext);
      if(request.method==='GET'&&progress[2]){const result=await lifecycle.publicProgressReceipt({ticketId,actorPrincipalId:principal.principal_id,clientCommandId:uuidP2016(progress[2]),onAuthorize:tx=>authorizeTicket(authContext,ticketId,tx,false)});if(!await authorizeTicket(authContext,ticketId,pool,false))failP2016('NOT_FOUND',404);json(response,200,result);return true;}
-     if(request.method!=='POST'||progress[2])failP2016('NOT_FOUND',404);if(!progressEnabled)failP2016('DISABLED',503);
+     if(request.method!=='POST'||progress[2])failP2016('NOT_FOUND',404);
      const raw=await readJson(request),input=normalizeWorkbenchMemberProgress(raw);validateWriteRequest(request,authContext,raw,{sessionMutation:false});if(request.headers['if-match']!=='"'+input.expected_version+'"')failP2016('VERSION_CONFLICT',409);
      const result=await lifecycle.publishPublicProgress({ticketId,actorPrincipalId:principal.principal_id,input,onAuthorize:tx=>authorizeTicket(authContext,ticketId,tx,true)});if(!await authorizeTicket(authContext,ticketId,pool,false))failP2016('NOT_FOUND',404);json(response,200,result);return true;
     }
     if(request.method!=='GET')failP2016('NOT_FOUND',404);const kind=report?.[1]??'',id=uuidP2016(report?.[2]);
-    if(!report?.[3]){if(url.searchParams.size)failP2016();json(response,200,await readView(authContext,kind,id));return true;}
-    if([...url.searchParams.keys()].some(key=>key!=='variant')||url.searchParams.getAll('variant').length>1)failP2016();
-    const variant=url.searchParams.get('variant')??'PLAYABLE';if(variant!=='ORIGINAL'&&variant!=='PLAYABLE')failP2016();
-    if(request.headers.range)throw new WorkbenchError('YXX_MEDIA_RANGE_UNSUPPORTED',416);if(!media)failP2016('DISABLED',503);if(reading)throw new WorkbenchError('YXX_MEDIA_BUSY',429);
-    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),60_000),disconnected=()=>controller.abort();timer.unref();active.add(controller);reading=true;response.once('close',disconnected);
-    let complete=()=>{};const settled=new Promise<void>(resolve=>{complete=resolve;});settling.add(settled);
-    let lease:Awaited<ReturnType<WorkbenchWebReportMediaPort['readForIntake']>>|null=null;
-    let outputSignal:AbortSignal|null=null;const stopOutput=()=>{response.destroy();};
-    try{
-     const item=await awaitYxxH5MediaRead(controller.signal,()=>query.authorizedIdentity(authContext,kind,id));if(manual){if(item.kind!=='ticket'||item.id!==id||!await hasManualSupplements(pool))failP2016('NOT_FOUND',404);}
-     else if(!await awaitYxxH5MediaRead(controller.signal,()=>source(item)))failP2016('NOT_FOUND',404);
-     const verify=async()=>{controller.signal.throwIfAborted();await awaitYxxH5MediaRead(controller.signal,()=>verifyRead(authContext,item,Boolean(manual)));controller.signal.throwIfAborted();};
-     lease=await media.readForIntake({...(manual?{manualTicketId:id}:{}),intakeId:item.intake_id,ref:uuidP2016(report[3]),variant,verifyCurrentRead:verify,signal:controller.signal});
-     outputSignal=lease.signal?AbortSignal.any([controller.signal,lease.signal]):controller.signal;
-     outputSignal.addEventListener('abort',stopOutput,{once:true});outputSignal.throwIfAborted();
-     await awaitYxxH5MediaRead(outputSignal,verify);
-     const asset=decodeWebMedia(lease.asset),expectedMime=variant==='ORIGINAL'?asset.mime_type:asset.playback_mime_type;
-     if(asset.media_ref!==uuidP2016(report[3])||lease.mime_type!==expectedMime||!Number.isSafeInteger(lease.byte_size)||lease.byte_size<1||lease.byte_size>20*1024*1024||variant==='ORIGINAL'&&lease.byte_size!==asset.byte_size)failP2016('ACTION_FAILED',503);
-     response.writeHead(200,{'content-type':lease.mime_type,'content-length':String(lease.byte_size),'content-disposition':variant==='ORIGINAL'?'attachment; filename="report-material"':'inline; filename="report-material"','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','content-security-policy':"sandbox; default-src 'none'"});
-     let bytes=0;for await(const chunk of lease.stream){outputSignal.throwIfAborted();await awaitYxxH5MediaRead(outputSignal,verify);bytes+=Buffer.byteLength(chunk);if(bytes>lease.byte_size)throw new WorkbenchError('YXX_MEDIA_INTEGRITY_FAILED',502);if(!response.write(chunk))await once(response,'drain',{signal:outputSignal});}
-     if(bytes!==lease.byte_size)throw new WorkbenchError('YXX_MEDIA_INTEGRITY_FAILED',502);response.end();await finished(response,{cleanup:true,signal:outputSignal});return true;
-    }catch(error){if(response.headersSent){response.destroy();return true;}throw error;}
-    finally{try{outputSignal?.removeEventListener('abort',stopOutput);await lease?.close();}finally{clearTimeout(timer);response.off('close',disconnected);active.delete(controller);reading=false;settling.delete(settled);complete();}}
+    if(url.searchParams.size)failP2016();
+    json(response,200,await readView(authContext,kind,id));return true;
    }catch(error){return externalError(error);}
   },
-  async close(){stopped=true;for(const controller of active)controller.abort();await Promise.allSettled([...settling,...profileReads.values()]);profileReads.clear();},
+  async close(){stopped=true;for(const controller of active)controller.abort();await Promise.allSettled([mediaHttp.close(),...profileReads.values()]);profileReads.clear();},
  });
 }

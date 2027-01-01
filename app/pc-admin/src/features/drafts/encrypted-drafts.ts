@@ -276,7 +276,7 @@ function checkManualLimit(v:State,scope:DraftScope,exclude?:string){
   if(editableManual(v,scope.principal).filter(d=>d.scope!==exclude).length>=5)throw new DraftError('DRAFT_MANUAL_FULL');
 }
 
-// Changing mode or migrating a legacy slot changes the authenticated scope. Re-encrypt
+// Changing mode changes the authenticated scope. Re-encrypt
 // and verify first, then replace in one revision-checked transaction, even at capacity.
 export async function moveManualDraft(handle:DraftHandle,destination:DraftScope,text:string,signal?:AbortSignal){
   const old=handle.record,to=draftScopeKey(destination);

@@ -1,3 +1,4 @@
+import {formalSchema} from './platform/formal-database.mjs';
 import type {PostgresTransaction} from './platform/postgres-pool.mjs';
 /** Internal SQL fragment: the first actual handling action, never an assignment. */
 export const FIRST_HANDLING_EVENT_SQL=`(SELECT he.event_id FROM pilot_ticket.ticket_handling_cycle_event hc
@@ -11,6 +12,8 @@ export interface GroupNotificationTarget {readonly botId:string;readonly groupId
 export function groupNotificationTargetKey(botId:string,groupId:string){return JSON.stringify([botId,groupId]);}
 
 export async function mvpNotificationSchemaReady(tx:PostgresTransaction){
+  if(formalSchema(tx))return true;
+
  const q=await tx.query<{ready:boolean}>(`SELECT EXISTS(SELECT 1 FROM platform.schema_migration WHERE migration_id=$1)
    AND (SELECT count(*)=4 FROM information_schema.columns WHERE table_schema='intake' AND table_name='web_request_binding'
      AND is_nullable='YES' AND ((column_name IN ('notify_recipient_id','notify_identity_namespace','notify_proof_ref') AND data_type='text')
