@@ -1,3 +1,11 @@
+import {desktopFixtures} from './fixture-resources.mjs';
+import {existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {randomUUID} from 'node:crypto';
+import path from 'node:path';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {initialStartup,transitionStartup} from './startup-state.mjs';
@@ -322,4 +330,30 @@ test('a recorded native RAF clock keeps equal normal deadlines without accepting
     assert.ok(completed.at-first.at>=68000/30,'no floating-point fix can shorten the complete visible source period');
     assert.ok((playback.snapshot().firstCycleActiveMs??0)>=68000/30);
   }finally{playback.dispose();}
+});
+
+test('desktop fixture retirement repeats cleanly and preserves failures, changes and diagnostics',async()=>{
+ const root=mkdtempSync(path.join(tmpdir(),'desktop-retirement-'));
+ const temp=path.join(root,'.local/electron/temp'),profiles=path.join(root,'.local/electron/profiles');
+ mkdirSync(temp,{recursive:true});mkdirSync(profiles);
+ try{
+  for(const outcome of ['ok','ok','ok','failure','changed','extra']){
+   const run=desktopFixtures(root),name='navigation-'+randomUUID(),stage=path.join(temp,name),profile=path.join(profiles,name);
+   run.create(stage);run.create(profile);assert.throws(()=>desktopFixtures(root).create(stage));
+   const input=path.join(stage,'main.mjs'),cache=path.join(profile,'sessionData','Code Cache');
+   writeFileSync(input,'synthetic');run.seal(stage);
+   mkdirSync(cache,{recursive:true});writeFileSync(path.join(cache,'asset'),'disposable');
+   const evidence=path.join(profile,'diagnostic.json');writeFileSync(evidence,'keep');
+   if(outcome==='changed')writeFileSync(input,'modified');
+   if(outcome==='extra')writeFileSync(path.join(stage,'additional'),'keep');
+   if(outcome==='failure'){
+    const child=spawn(process.execPath,['-e','process.exitCode=1'],{windowsHide:true});
+    run.track(child);const ended=once(child,'exit');assert.equal(run.finish(),false);await ended;
+   }
+   assert.equal(run.finish(),outcome==='ok');
+   assert.equal(existsSync(stage),outcome!=='ok');
+   assert.equal(readFileSync(evidence,'utf8'),'keep');
+   if(outcome==='ok'||outcome==='failure')assert.equal(existsSync(cache),outcome==='failure');
+  }
+ }finally{rmSync(root,{recursive:true,force:true});}
 });

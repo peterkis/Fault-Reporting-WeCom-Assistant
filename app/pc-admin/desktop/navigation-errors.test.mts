@@ -1,3 +1,4 @@
+import {desktopFixtures} from './fixture-resources.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:https';
@@ -158,9 +159,18 @@ interface StartupFixture {
   diagnostics:()=>string;
   close:()=>Promise<void>;
 }
-async function launchStartupFixture(root:string,origin:string,spki:string,name:string,media:FrameFault='normal',reduce=false,testUpdatePublicKey?:string):Promise<StartupFixture>{
+function testTls(){
+ const openssl=['D:/Program Files/Git/usr/bin/openssl.exe','C:/Program Files/Git/usr/bin/openssl.exe'].find(existsSync);
+ assert.ok(openssl,'native navigation tests require Git for Windows OpenSSL');
+ const pem=execFileSync(openssl,['req','-x509','-newkey','rsa:2048','-nodes','-keyout','-','-out','-','-days','1','-subj','/CN=localhost','-addext','subjectAltName=IP:127.0.0.1'],{stdio:['ignore','pipe','ignore'],windowsHide:true,encoding:'ascii'});
+ const key=pem.match(/-----BEGIN (?:RSA )?PRIVATE KEY-----[\s\S]+?-----END (?:RSA )?PRIVATE KEY-----/u)?.[0];
+ const cert=pem.match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/u)?.[0];
+ if(!key||!cert)throw Error('DESKTOP_FIXTURE_TLS_FAILED');
+ return {key,cert};
+}
+async function launchStartupFixture(resources:ReturnType<typeof desktopFixtures>,root:string,origin:string,spki:string,name:string,media:FrameFault='normal',reduce=false,testUpdatePublicKey?:string):Promise<StartupFixture>{
   const stage=path.join(root,'.local/electron/temp',name),profile=path.join(root,'.local/electron/profiles',name);
-  mkdirSync(stage,{recursive:true});mkdirSync(profile,{recursive:true});
+  resources.create(stage);resources.create(profile);
   copyStartup(root,stage);installFrameProbe(stage,media);
   copyFileSync(path.join(root,'.local/electron/compiled/process-driver.mjs'),path.join(stage,'process-driver.mjs'));
   const info=JSON.parse(readFileSync(path.join(stage,'package.json'),'utf8'));if(testUpdatePublicKey)info.version='0.1.21';info.main='process-driver.mjs';writeFileSync(path.join(stage,'package.json'),JSON.stringify(info));
@@ -170,7 +180,9 @@ async function launchStartupFixture(root:string,origin:string,spki:string,name:s
   const env:NodeJS.ProcessEnv={...process.env,WECOM_DESKTOP_DATA_ROOT:profile,WECOM_DESKTOP_TEST_STAGE:stage,WECOM_DESKTOP_TEST_SPKI:spki};delete env.ELECTRON_RUN_AS_NODE;
   if(media==='bootstrap-stalled')env.WECOM_DESKTOP_TEST_BOOTSTRAP_STALL='true';
   if(media==='os-reduce')env.WECOM_DESKTOP_TEST_OS_REDUCE='true';
+  resources.seal(stage);
   const child=spawn(path.join(root,'node_modules/electron/dist/electron.exe'),[stage,'--disable-features=CalculateNativeWinOcclusion',...(reduce?['--wecom-reduced-motion']:[])],{cwd:root,env,windowsHide:false,stdio:['ignore','ignore','pipe','ipc']});
+  resources.track(child);
   child.stderr?.on('data',(chunk:Buffer)=>writeFileSync(path.join(profile,'process-stderr.log'),chunk,{flag:'a'}));
   let ready=false,next=1;const pending=new Map<number,{resolve:(value:unknown)=>void;reject:(error:Error)=>void;timer:NodeJS.Timeout}>();
   child.on('message',(value:unknown)=>{if(!value||typeof value!=='object')return;const message=value as Record<string,unknown>;if(message.ready===true){ready=true;return;}if(typeof message.id!=='number')return;const slot=pending.get(message.id);if(!slot)return;clearTimeout(slot.timer);pending.delete(message.id);if(message.ok)slot.resolve(message.result);else slot.reject(Error(String(message.error)));});
@@ -184,11 +196,9 @@ async function launchStartupFixture(root:string,origin:string,spki:string,name:s
 }
 
 test('native startup gates real playback, isolates input, preserves prepared frames and exits bounded failures',{timeout:180000,skip:process.platform!=='win32'},async()=>{
-  const root=process.cwd(),run='startup-'+randomUUID(),tlsDirectory=path.join(root,'.local/electron/temp',run+'-tls');
-  mkdirSync(tlsDirectory,{recursive:true});
-  const openssl=['D:/Program Files/Git/usr/bin/openssl.exe','C:/Program Files/Git/usr/bin/openssl.exe'].find(existsSync);assert.ok(openssl);
-  execFileSync(openssl,['req','-x509','-newkey','rsa:2048','-nodes','-keyout',path.join(tlsDirectory,'key.pem'),'-out',path.join(tlsDirectory,'cert.pem'),'-days','1','-subj','/CN=localhost','-addext','subjectAltName=IP:127.0.0.1'],{stdio:'ignore',windowsHide:true});
-  const cert=readFileSync(path.join(tlsDirectory,'cert.pem')),key=readFileSync(path.join(tlsDirectory,'key.pem'));
+  const resources=desktopFixtures(process.cwd());
+  const root=process.cwd(),run='startup-'+randomUUID();
+  const {cert,key}=testTls();
   const spki=createHash('sha256').update(createPublicKey(cert).export({type:'spki',format:'der'})).digest('base64');
   let mode:'early'|'manual'|'legacy'|'visible'|'business'='early';
   let coveredCallbackRequests=0,coveredCallbackAborted=false;
@@ -217,7 +227,7 @@ test('native startup gates real playback, isolates input, preserves prepared fra
   });
   await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));const address=server.address();assert.ok(address&&typeof address!=='string');const origin='https://127.0.0.1:'+address.port;
   let fixture:StartupFixture|null=null;
-  const launch=async(name:string,media:FrameFault='normal',reduce=false)=>{fixture=await launchStartupFixture(root,origin,spki,run+'-'+name,media,reduce);return fixture;};
+  const launch=async(name:string,media:FrameFault='normal',reduce=false)=>{fixture=await launchStartupFixture(resources,root,origin,spki,run+'-'+name,media,reduce);return fixture;};
   const finish=async()=>{await fixture?.close();fixture=null;};
   try{
     const early=await launch('early');
@@ -400,15 +410,14 @@ test('native startup gates real playback, isolates input, preserves prepared fra
     await slow.command('evaluate','window.prepare()');await slow.waitReleased();await finish();
     console.log('DESKTOP_STARTUP_MATRIX '+JSON.stringify({early_prepared:true,later_loop_handoff:true,iframe_retained:true,input_isolated:true,unverified_page_blocked_and_recovered:true,overlay_module_failure:true,retry_visible_before_first_end:true,frame_load_error:true,frame_decode_error:true,canvas_error:true,stall_watchdog:true,slow_progress_survives_stall_window:true,manual_reduced_motion:true,system_reduce_ignored:true,visible_unfocused_playback:true,real_wecom_qr:'NOT_RUN',physical_power_events:'NOT_RUN'}));
   }finally{await finish();server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
+  resources.finish();
 });
 
 test('real Electron navigation recovers offline/crashes and keeps authentication/window guards',{timeout:120000,skip:process.platform!=='win32'},async()=>{
+  const resources=desktopFixtures(process.cwd());
   const root=process.cwd(),id=randomUUID(),stage=path.join(root,'.local/electron/temp','navigation-'+id),profile=path.join(root,'.local/electron/profiles','navigation-'+id);
-  mkdirSync(stage,{recursive:true});mkdirSync(profile,{recursive:true});
-  const openssl=['D:/Program Files/Git/usr/bin/openssl.exe','C:/Program Files/Git/usr/bin/openssl.exe'].find(existsSync);
-  assert.ok(openssl,'native navigation tests require Git for Windows OpenSSL');
-  execFileSync(openssl,['req','-x509','-newkey','rsa:2048','-nodes','-keyout',path.join(stage,'key.pem'),'-out',path.join(stage,'cert.pem'),'-days','1','-subj','/CN=localhost','-addext','subjectAltName=IP:127.0.0.1'],{stdio:'ignore',windowsHide:true});
-  const cert=readFileSync(path.join(stage,'cert.pem')),key=readFileSync(path.join(stage,'key.pem'));
+  resources.create(stage);resources.create(profile);
+  const {cert,key}=testTls();
   const spki=createHash('sha256').update(createPublicKey(cert).export({type:'spki',format:'der'})).digest('base64');
   let status=404,loginRecovery=false,qrGeneration=0,confirmations=0;
   let embeddedRecovery=false,embeddedGeneration=0,embeddedConfirmations=0;
@@ -449,7 +458,9 @@ test('real Electron navigation recovers offline/crashes and keeps authentication
   // native ShowWindow call and require the test driver to manufacture visibility.
   // Unrelated host windows must not occlude this GUI fixture. Actual hide/show
   // visibility and the application's native privacy guards remain under test.
+  resources.seal(stage);
   const child=spawn(path.join(root,'node_modules/electron/dist/electron.exe'),[stage,'--disable-features=CalculateNativeWinOcclusion'],{cwd:root,env,windowsHide:false,stdio:['ignore','ignore','pipe','ipc']});
+  resources.track(child);
   child.stderr?.on('data',(chunk:Buffer)=>writeFileSync(path.join(profile,'process-stderr.log'),chunk,{flag:'a'}));
   let ready=false,next=1;const pending=new Map<number,{resolve:(value:unknown)=>void;reject:(error:Error)=>void;timer:NodeJS.Timeout}>();
   child.on('message',(value:unknown)=>{if(!value||typeof value!=='object')return;const message=value as Record<string,unknown>;if(message.ready===true){ready=true;return;}if(typeof message.id!=='number')return;const slot=pending.get(message.id);if(!slot)return;clearTimeout(slot.timer);pending.delete(message.id);if(message.ok)slot.resolve(message.result);else slot.reject(Error(String(message.error)));});
@@ -729,14 +740,13 @@ test('real Electron navigation recovers offline/crashes and keeps authentication
     if(child.exitCode===null)await new Promise<void>(resolve=>{const timer=setTimeout(()=>{child.kill();resolve();},5000);child.once('exit',()=>{clearTimeout(timer);resolve();});});
     server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));
   }
+  resources.finish();
 });
 
 test('valley reminder keeps the window minimized, discards stale clicks and falls back to native delivery',{timeout:60000,skip:process.platform!=='win32'},async()=>{
-  const root=process.cwd(),run='valley-'+randomUUID(),tlsDirectory=path.join(root,'.local/electron/temp',run+'-tls');
-  mkdirSync(tlsDirectory,{recursive:true});
-  const openssl=['D:/Program Files/Git/usr/bin/openssl.exe','C:/Program Files/Git/usr/bin/openssl.exe'].find(existsSync);assert.ok(openssl);
-  execFileSync(openssl,['req','-x509','-newkey','rsa:2048','-nodes','-keyout',path.join(tlsDirectory,'key.pem'),'-out',path.join(tlsDirectory,'cert.pem'),'-days','1','-subj','/CN=localhost','-addext','subjectAltName=IP:127.0.0.1'],{stdio:'ignore',windowsHide:true});
-  const cert=readFileSync(path.join(tlsDirectory,'cert.pem')),key=readFileSync(path.join(tlsDirectory,'key.pem'));
+  const resources=desktopFixtures(process.cwd());
+  const root=process.cwd(),run='valley-'+randomUUID();
+  const {cert,key}=testTls();
   const spki=createHash('sha256').update(createPublicKey(cert).export({type:'spki',format:'der'})).digest('base64');
   const server=createServer({key,cert},(req,res)=>{
     if(req.url!=='/workbench/app/'){res.writeHead(302,{location:'/workbench/app/'});res.end();return;}
@@ -747,7 +757,7 @@ test('valley reminder keeps the window minimized, discards stale clicks and fall
   const address=server.address();assert.ok(address&&typeof address!=='string');
   let native:StartupFixture|undefined;
   try{
-    const f=native=await launchStartupFixture(root,'https://127.0.0.1:'+address.port,spki,run);
+    const f=native=await launchStartupFixture(resources,root,'https://127.0.0.1:'+address.port,spki,run);
     await f.waitReleased();
     const epoch=randomUUID(),itemId=randomUUID();
     const probe=(expression:string)=>f.command('evaluate',expression);
@@ -791,20 +801,19 @@ test('valley reminder keeps the window minimized, discards stale clicks and fall
     assert.equal(await probe('window.clicks[1].id'),'e'.repeat(64));
     await waitCard(false);
   }finally{await native?.close();server.closeAllConnections();server.close();}
+  resources.finish();
 });
 
 test('native update pill waits for signed download and respects both exit guards',{timeout:60000,skip:process.platform!=='win32'},async()=>{
-  const root=process.cwd(),run='updater-'+randomUUID(),tlsDirectory=path.join(root,'.local/electron/temp',run+'-tls');
-  mkdirSync(tlsDirectory,{recursive:true});
-  const openssl=['D:/Program Files/Git/usr/bin/openssl.exe','C:/Program Files/Git/usr/bin/openssl.exe'].find(existsSync);assert.ok(openssl);
-  execFileSync(openssl,['req','-x509','-newkey','rsa:2048','-nodes','-keyout',path.join(tlsDirectory,'key.pem'),'-out',path.join(tlsDirectory,'cert.pem'),'-days','1','-subj','/CN=localhost','-addext','subjectAltName=IP:127.0.0.1'],{stdio:'ignore',windowsHide:true});
-  const cert=readFileSync(path.join(tlsDirectory,'cert.pem')),key=readFileSync(path.join(tlsDirectory,'key.pem'));
+  const resources=desktopFixtures(process.cwd());
+  const root=process.cwd(),run='updater-'+randomUUID();
+  const {cert,key}=testTls();
   const spki=createHash('sha256').update(createPublicKey(cert).export({type:'spki',format:'der'})).digest('base64');
   const keys=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
   const pub=keys.publicKey.export({type:'spki',format:'der'}).toString('base64');
   const file='Yixiaoxiu-Workbench-0.1.22-x64-Setup.exe',fake=Buffer.alloc(100_000,0x61);
   let advance:(percent:number)=>void=()=>{throw Error('DOWNLOAD_NOT_STARTED');};
-  const marker=path.join(root,'.local/electron/temp',run,'relaunch.json');
+  const marker=path.join(root,'.local/electron/profiles',run,'relaunch.json');
   let origin='',downloads=0,checks=0,leaked=false;
   const server=createServer({key,cert},(req,res)=>{
     if(req.url?.startsWith('/desktop-updates/')){
@@ -835,7 +844,7 @@ test('native update pill waits for signed download and respects both exit guards
   const addr=server.address();assert.ok(addr&&typeof addr!=='string');origin='https://127.0.0.1:'+addr.port;
   let native:StartupFixture|undefined;
   try{
-    const f=native=await launchStartupFixture(root,origin,spki,run,'normal',true,pub);
+    const f=native=await launchStartupFixture(resources,root,origin,spki,run,'normal',true,pub);
     const local=(expr:string)=>f.command('login-chrome-evaluate',expr);
     const pill='document.getElementById("installUpdate")';
     const waitFor=async(probe:()=>Promise<boolean>,reason:string)=>{
@@ -933,4 +942,5 @@ test('native update pill waits for signed download and respects both exit guards
     assert.ok(readFileSync(path.join(root,'app/pc-admin/desktop/Updater.cs'),'utf8').includes('"/S --updated --force-run"'));
     assert.equal(checks,4);assert.equal(downloads,1);assert.equal(leaked,false);
   }finally{await native?.close();server.closeAllConnections();server.close();}
+  resources.finish();
 });
