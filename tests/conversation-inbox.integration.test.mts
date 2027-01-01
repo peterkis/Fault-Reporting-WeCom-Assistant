@@ -584,6 +584,9 @@ test('dispatcher can split a related private message and reread only the exact r
 test('team reception permits two accountable authors, never crosses a manual split or the ticket team',()=>withT22Fixture(async f=>{
   const session=f.sessions[0],owner=f.principals[0],peer=f.principals[1];assert.ok(session&&owner&&peer);
   await conversationTopicsSchema(f.pool,true);
+  // Freeze just the two persisted timestamps at the same second in this isolated fixture.
+  await f.pool.query(`ALTER TABLE communication.message ALTER COLUMN created_at SET DEFAULT date_trunc('second',timestamp 'now');
+    ALTER TABLE workbench_chat.topic_start ALTER COLUMN created_at SET DEFAULT date_trunc('second',timestamp 'now')`);
   await f.pool.query("UPDATE pilot_ticket.ticket SET resolver_team_id='PILOT_IT' WHERE id=$1::uuid",[session.ticketId]);
   const path=f.origin+'/api/workbench/conversations/'+session.id;
   const detail=async(cookie=f.cookie)=>{
@@ -630,13 +633,28 @@ test('team reception permits two accountable authors, never crosses a manual spl
   await sender.deliver({deliveryId:waitingReply.delivery});assert.equal(calls,1);
   assert.deepEqual((await f.pool.query('SELECT status,side_effect_state FROM communication.delivery WHERE id=$1',[waitingReply.delivery])).rows,
     [{status:'CANCELLED',side_effect_state:'NOT_ATTEMPTED'}]);
+  const now=await detail(f.handlerCookie);
+  const fresh={...freshCommand(now.session.row_version),team_topic:now.team_topic,text:'新主题同秒回复'};
+  const accepted=await post(f.handlerCookie,'messages',fresh);
+  assert.equal(accepted.status,202);
+  const result=await accepted.json() as ConversationMessageResult;
+  const [deliveryId]=result.delivery_ids;assert.ok(deliveryId);
+  const sameSecond=await f.pool.query(`SELECT 1 FROM communication.message m
+    JOIN workbench_chat.topic_start mark ON mark.session_id=m.session_id AND mark.created_at=m.created_at
+    WHERE m.session_id=$1 AND m.purpose='HUMAN_REPLY'`,[session.id]);
+  assert.equal(sameSecond.rowCount,3,'old and new replies share the boundary timestamp');
+  await sender.deliver({deliveryId});assert.equal(calls,2,'current topic must deliver in the same second');
+  const replay=await post(f.handlerCookie,'messages',fresh);
+  assert.equal(replay.status,202);
+  assert.deepEqual((await replay.json() as ConversationMessageResult).delivery_ids,[deliveryId]);
+  await sender.deliver({deliveryId});assert.equal(calls,2,'replay cannot send twice');
   if(pair[1]?.status===200){
     const transfer=await post(f.cookie,'transfer',{...freshCommand((await detail()).session.row_version),target_principal_id:owner.id});
     assert.equal(transfer.status,200);
   }
   await f.pool.query("DELETE FROM pilot_ticket.pilot_team_member WHERE principal_id=$1",[peer.id]);
   assert.equal((await post(f.handlerCookie,'messages',{...second,...freshCommand((await detail()).session.row_version),team_topic:next.team_topic})).status,404);
-  assert.equal((await f.pool.query("SELECT 1 FROM communication.message WHERE session_id=$1 AND purpose='HUMAN_REPLY'",[session.id])).rowCount,2);
+  assert.equal((await f.pool.query("SELECT 1 FROM communication.message WHERE session_id=$1 AND purpose='HUMAN_REPLY'",[session.id])).rowCount,3);
 },{inbox:true}));
 
 test('contact sex follows the exact retained reporter and current read access, never names, teams or the last message',async()=>{

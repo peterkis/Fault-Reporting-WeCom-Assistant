@@ -26,6 +26,8 @@ export function conversationReference(key:string,purpose:'contact'|'topic',ident
 // ADR-0070. A topic is shared across the provider/account/person tuple, never
 // across the other participants in a group. No raw marker id leaves this query.
 export const TEAM_SCOPE='WORKBENCH_TEAM_TAKEOVER';
+// The validated topic is part of the command hash and retained in the private Outbox route.
+export const TEAM_REPLY_ROUTE_PREFIX='TEAM_PERSON_';
 export function teamTopicsSql(installed:boolean){
   return `chat_boundary AS (
     ${installed?`SELECT DISTINCT ON (th.provider,th.channel_account_id,s.participant_key)

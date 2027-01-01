@@ -1,6 +1,6 @@
 import type {PostgresTransaction} from './platform/postgres-pool.mjs';
 import {lockP2016Realtime} from './p2-016-realtime-appender.mjs';
-import {hasTeamTopics,teamJoins,teamTopicsSql} from './conversation-topic-scope.mjs';
+import {hasTeamTopics,teamJoins,teamTopicsSql,TEAM_REPLY_ROUTE_PREFIX} from './conversation-topic-scope.mjs';
 
 function derivedSql(prefix:string){const hash=`encode(sha256(convert_to('${prefix}'||a.id::text,'UTF8')),'hex')`;
   return `substr(${hash},1,8)||'-'||substr(${hash},9,4)||'-5'||substr(${hash},14,3)||'-8'||substr(${hash},18,3)||'-'||substr(${hash},21,12)`;
@@ -47,7 +47,7 @@ export async function allowTeamReply({transaction:tx,deliveryId}:RuleAdmissionIn
        AND d.channel_account_id=th.channel_account_id AND i.source_provider=th.provider
        AND i.source_bot_id=th.channel_account_id AND i.reporter_wecom_userid=s.participant_key
        AND i.retention_until_epoch_ms>platform.physical_epoch_ms() AND m.retention_until_epoch_ms>platform.physical_epoch_ms()
-       AND reception.actor_principal_id IS NOT NULL AND (boundary.created_at IS NULL OR m.created_at>boundary.created_at)`,[deliveryId]);
+       AND reception.actor_principal_id IS NOT NULL AND o.route_policy=('${TEAM_REPLY_ROUTE_PREFIX}'||reception.topic_key)`,[deliveryId]);
    return current.rowCount===1;
 }
 

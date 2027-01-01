@@ -18,7 +18,7 @@ type Authorizer = Pick<WorkbenchAuthorizationAdapter, 'resolvePrincipal' | 'auth
 export interface WorkbenchFacadeOptions { controlService?: ControlPort; communicationService?: CommunicationPort; deliveryControl?: DeliveryPort; authorize?: Authorizer; enabled?: boolean; now?: () => Date }
 type FailureObservation = { ok?: unknown; error?: { code?: string } } | null | undefined;
 
-import {TEAM_SCOPE} from './conversation-topic-scope.mjs';
+import {TEAM_SCOPE,TEAM_REPLY_ROUTE_PREFIX} from './conversation-topic-scope.mjs';
 import {CommunicationError,COMMUNICATION_ERROR_CODES,normalizeSupplementReplyTarget} from './p2-004-communication-core.mjs';
 import { WORKBENCH_ERROR_CODES, WorkbenchError } from './p2-006-workbench-query.mjs';
 import { formatEpochMsToShanghaiLocal } from './platform/time-contract.mjs';
@@ -133,7 +133,7 @@ export function createConversationWorkbenchCommandFacade({ controlService, commu
         ...(body.follow_up_target===undefined?{}:{follow_up_target:supplementReplyTarget(body.follow_up_target)}),
         purpose: 'HUMAN_REPLY', message_type: body.message_type as CommunicationMessageType | undefined ?? 'text', visibility: 'EXTERNAL',
         client_command_id: uuid(body.client_command_id), text: text(body.text), reply_to_item_id: body.reply_to_item_id as string | null | undefined ?? null,
-        attachment_ids: [], destination_policy: 'SESSION_THREAD', privacy_class: 'INTERNAL',
+        attachment_ids: [], destination_policy: teamTopic ? TEAM_REPLY_ROUTE_PREFIX+teamTopic : 'SESSION_THREAD', privacy_class: 'INTERNAL',
         ...retention(),
       },
     });
