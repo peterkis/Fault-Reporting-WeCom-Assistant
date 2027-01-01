@@ -86,6 +86,7 @@ test('compiled login prepares once under the native cover, presents the same ifr
   `});
   await browser.command('Page.navigate',{url:origin+'/workbench/desktop/embedded'});
   await browser.waitFor('document.body?.dataset.loginScene==="prepared"&&document.querySelector("#wecom-panel iframe")');
+  assert.equal(await browser.evaluate('document.querySelector(".login-preparing").checkVisibility()'),false,'a native cover suppresses the browser spinner');
   assert.deepEqual(await browser.evaluate('window.__preparedCalls'),[{version:1,panel:'created',backdrop:'fallback'}],'prepared describes only observable local scene and SDK creation');
   assert.equal(await browser.evaluate('(()=>{const shell=document.getElementById("desktop-login");return shell.inert&&document.querySelector(".login-options").inert&&document.querySelector(".lanyard")?.dataset.openingReady!=="true"&&getComputedStyle(document.querySelector(".login-response")).animationPlayState==="paused"&&getComputedStyle(document.querySelector(".login-preparing")).display==="none";})()'),true,'the prepared scene has no second spinner or early entrance and remains inert');
   // Cross the acknowledgement deadline after an explicit accepted-but-not-presented
@@ -190,7 +191,6 @@ test('compiled embedded login keeps one iframe during badge interaction and rene
   await browser.waitFor('document.querySelector(".lanyard-front #wecom-panel iframe")&&document.querySelector("#desktop-login")?.dataset.view==="lanyard"');
   await waitScene();
   assert.equal(generation,1);assert.equal(await browser.evaluate('document.querySelectorAll("#wecom-panel iframe").length'),1);
-  assert.deepEqual(await browser.evaluate('window.__preparingLoader'),{width:50,height:50,centered:true,border:'8px',color:'rgb(81, 75, 130)',duration:'0.8s, 1.6s',animation:'l20-1, l20-2',direction:'alternate, normal',timing:'linear, linear',label:'Loading login page',text:''},'old clients retain the remote preparation spinner until the scene can appear');
   assert.equal(await browser.evaluate('getComputedStyle(document.querySelector(".login-preparing")).display'),'none','the loader retires when the complete login scene appears');
   assert.equal(await browser.evaluate('(()=>{const e=document.getElementById("login-backdrop"),r=e.getBoundingClientRect();return e.inert&&e.getAttribute("aria-hidden")==="true"&&getComputedStyle(e).pointerEvents==="none"&&r.width>=innerWidth&&r.height>=innerHeight;})()'),true,'the hero covers the viewport without intercepting login controls');
   assert.deepEqual(await browser.evaluate('window.__sceneAppearance.visibility'),['visible','visible','visible','visible'],'title, background, card and footer first appear in one scene');
@@ -368,6 +368,7 @@ test('compiled embedded login keeps one iframe during badge interaction and rene
   await waitScene();
   await browser.command('Page.removeScriptToEvaluateOnNewDocument',{identifier:loginHostScript.identifier});await reloadLogin();
   await browser.waitFor('Boolean(document.querySelector(".lanyard-front iframe"))');
+  assert.deepEqual(await browser.evaluate('window.__preparingLoader'),{width:50,height:50,centered:true,border:'8px',color:'rgb(81, 75, 130)',duration:'0.8s, 1.6s',animation:'l20-1, l20-2',direction:'alternate, normal',timing:'linear, linear',label:'Loading login page',text:''},'ordinary browsers retain the remote preparation spinner until the scene can appear');
   assert.equal(await browser.evaluate('document.getElementById("quit-desktop").hidden'),true,'a plain browser does not display an unusable native quit action');
   await browser.command('Page.addScriptToEvaluateOnNewDocument',{source:'Object.defineProperty(navigator,"gpu",{configurable:true,value:undefined})'});
   await reloadLogin();await browser.waitFor('Boolean(document.querySelector(".lanyard-front iframe"))');
