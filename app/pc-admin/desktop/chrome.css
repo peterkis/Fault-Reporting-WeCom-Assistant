@@ -2,7 +2,7 @@
 *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:var(--chrome-bg);color:var(--chrome-text);font-family:ui-sans-serif,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
 .titlebar{position:relative;z-index:1;height:40px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--chrome-line);user-select:none;-webkit-app-region:drag;app-region:drag}
 .login-chrome{background:transparent}.login-controls{justify-content:flex-end;border-bottom:0;background:transparent}
-.login-chrome .more[hidden]{display:none}.login-chrome:has([data-compatibility-notice]:not([hidden])) [data-session-notice]{display:none}
+.login-chrome .more[hidden]{display:none}
 .identity{display:flex;align-items:center;gap:9px;min-width:0;padding-left:14px;white-space:nowrap}
 .brandmark{display:block;width:20px;height:20px;object-fit:contain}
 .product-name{font-size:13px;font-weight:600;line-height:20px}.surface-name{font-size:12px;color:var(--chrome-muted)}

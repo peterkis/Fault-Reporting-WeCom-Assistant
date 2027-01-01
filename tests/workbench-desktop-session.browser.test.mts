@@ -51,7 +51,7 @@ test('compiled embedded login rejects altered binary representations and retains
  });
 });
 
-test('compiled login prepares once under the native cover, presents the same iframe and exposes initializer/compatibility recovery',{timeout:90_000},async()=>{
+test('compiled login prepares once under the native cover, presents the same iframe and exposes initializer and protocol recovery',{timeout:90_000},async()=>{
  let origin='',generation=0;
  const server=createServer((request,response)=>{void(async()=>{
   const url=new URL(request.url??'/',origin);if(await serveEmbeddedLoginAsset(request,response,url))return;
@@ -77,10 +77,11 @@ test('compiled login prepares once under the native cover, presents the same ifr
    Object.defineProperty(navigator,'gpu',{configurable:true,value:undefined});
    window.__preparedCalls=[];window.__present=null;
    const mode=sessionStorage.getItem('startup-test-mode')||'held';
-   window.workbenchLogin={version:1,getAppVersion:async()=>'0.1.16-synthetic',quit:async()=>{},startup:{version:1,
+   window.workbenchLogin={version:1,getAppVersion:async()=>'0.1.16-synthetic',quit:async()=>{},startup:{version:1,connect:async()=>{},
     prepared:async value=>{window.__preparedCalls.push(value);if(mode==='rejected')throw Error('SYNTHETIC_BRIDGE_REJECTED');if(mode==='timeout')return new Promise(()=>{});return {presented:false};},
     onPresented:callback=>{window.__present=callback;return()=>{window.__present=null;};}
    }};
+   if(mode==='unsupported')delete window.workbenchLogin.startup;
    if(mode==='initializer-failed'){const original=document.createElement.bind(document);document.createElement=function(name,...args){if(String(name).toLowerCase()==='iframe')throw Error('SYNTHETIC_SDK_INITIALIZATION_FAILURE');return original(name,...args);};}
   `});
   await browser.command('Page.navigate',{url:origin+'/workbench/desktop/embedded'});
@@ -95,15 +96,19 @@ test('compiled login prepares once under the native cover, presents the same ifr
   await browser.waitFor('document.body?.dataset.loginScene==="ready"&&document.querySelector(".lanyard")?.dataset.openingReady==="true"');
   assert.equal(await browser.evaluate('window.__preparedIframe===document.querySelector("#wecom-panel iframe")&&!document.getElementById("desktop-login").inert'),true,'presentation preserves the live SDK iframe and restores interactions');
   assert.equal(await browser.evaluate('window.__preparedCalls.length'),1,'duplicate presentation never re-reports or remounts the scene');
-  for(const mode of ['rejected','timeout','initializer-failed'] as const){
+  for(const mode of ['rejected','timeout','unsupported','initializer-failed'] as const){
    const previous=Number(await browser.evaluate('performance.timeOrigin'));await browser.evaluate('sessionStorage.setItem("startup-test-mode",'+JSON.stringify(mode)+')');await browser.command('Page.reload');
-   await browser.waitFor('performance.timeOrigin!=='+previous+'&&document.body?.dataset.loginScene==='+JSON.stringify(mode==='initializer-failed'?'prepared':'ready'));
+   await browser.waitFor('performance.timeOrigin!=='+previous+'&&document.body?.dataset.loginScene==='+JSON.stringify(mode==='initializer-failed'?'prepared':'error'));
    if(mode==='initializer-failed'){
     assert.deepEqual(await browser.evaluate('window.__preparedCalls'),[{version:1,panel:'failed',backdrop:'fallback'}]);
     await browser.evaluate('window.__present()');await browser.waitFor('document.body.dataset.loginScene==="ready"');
     assert.equal(await browser.evaluate('Boolean(document.querySelector("#wecom-panel .login-panel-failure"))&&document.querySelectorAll("#wecom-panel iframe").length===0&&document.getElementById("login-status").textContent.includes("未能加载")'),true,'an SDK initializer exception presents a reason inside the card');
     assert.equal(await browser.evaluate('(()=>{const button=document.getElementById("retry-login"),r=button.getBoundingClientRect();return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)===button;})()'),true,'direct recovery remains clickable outside the projected card');
-   }else assert.equal(await browser.evaluate('document.body.dataset.startupCompatibility'),'bridge-'+(mode==='timeout'?'timeout':'rejected'),'a missing or rejected bridge acknowledgement has a bounded compatibility fallback');
+   }else{
+    assert.equal(await browser.evaluate('document.body.dataset.loginFailure'),'bridge-'+mode);
+    assert.equal(await browser.evaluate("document.querySelector('.login-protocol-error a')?.getAttribute('href')"),'/workbench/desktop');
+    assert.equal(await browser.evaluate("document.querySelector('.login-protocol-error button')?.checkVisibility()&&!document.querySelector('#wecom-panel iframe')"),true);
+   }
   }
  }catch(error){failure=error;}
  finally{await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});},async()=>{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}],failure);}
@@ -178,7 +183,7 @@ test('compiled embedded login keeps one iframe during badge interaction and rene
   // No synthetic credentials or QR requests leave this isolated browser.
   await legacyProvider.install(browser.command);
   await browser.command('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
-  const loginHostScript=await browser.command('Page.addScriptToEvaluateOnNewDocument',{source:'window.__quitRequests=0;window.__paintedVersions=[];window.workbenchLogin={version:1,getAppVersion:async()=>"0.1.10-synthetic",quit:async()=>{window.__quitRequests++}};const originalFillText=CanvasRenderingContext2D.prototype.fillText;CanvasRenderingContext2D.prototype.fillText=function(text,...args){if(String(text).startsWith("v0.1."))window.__paintedVersions.push(String(text));return originalFillText.call(this,text,...args);};'}) as {identifier:string};
+  const loginHostScript=await browser.command('Page.addScriptToEvaluateOnNewDocument',{source:'window.__quitRequests=0;window.__paintedVersions=[];window.workbenchLogin={version:1,getAppVersion:async()=>"0.1.10-synthetic",quit:async()=>{window.__quitRequests++},startup:{version:1,connect:async()=>{},prepared:async()=>({presented:true}),onPresented:()=>()=>{}}};const originalFillText=CanvasRenderingContext2D.prototype.fillText;CanvasRenderingContext2D.prototype.fillText=function(text,...args){if(String(text).startsWith("v0.1."))window.__paintedVersions.push(String(text));return originalFillText.call(this,text,...args);};'}) as {identifier:string};
   await browser.command('Page.addScriptToEvaluateOnNewDocument',{source:'window.__backgroundSubmits=0;if(window.GPUQueue){const submit=GPUQueue.prototype.submit;GPUQueue.prototype.submit=function(...args){window.__backgroundSubmits++;return submit.apply(this,args);};}'});
   await browser.command('Page.addScriptToEvaluateOnNewDocument',{source:'window.__preparingLoader=null;window.__sceneAppearance=null;const sceneObserver=new MutationObserver(()=>{const e=document.querySelector(".login-preparing .loader");if(!window.__preparingLoader&&e&&document.body?.dataset.loginScene==="loading"){const r=e.getBoundingClientRect(),s=getComputedStyle(e);if(s.animationName==="l20-1, l20-2")window.__preparingLoader={width:e.offsetWidth,height:e.offsetHeight,centered:Math.abs(r.x+r.width/2-innerWidth/2)<1&&Math.abs(r.y+r.height/2-innerHeight/2)<1,border:s.borderTopWidth,color:s.borderTopColor,duration:s.animationDuration,animation:s.animationName,direction:s.animationDirection,timing:s.animationTimingFunction,label:e.parentElement.getAttribute("aria-label"),text:e.textContent};}if(window.__sceneAppearance||document.body?.dataset.loginScene!=="ready")return;window.__sceneAppearance={mode:document.body.dataset.backdrop,visibility:[".login-copy","#login-backdrop",".lanyard-front",".login-footer"].map(s=>{const e=document.querySelector(s);return e?getComputedStyle(e).visibility:null})};});sceneObserver.observe(document,{subtree:true,childList:true,attributes:true,attributeFilter:["data-login-scene"]});'});
   await browser.command('Page.navigate',{url:origin+'/workbench/desktop/embedded'});

@@ -106,8 +106,8 @@ test('hiding during a fade cancels the release until the window is active again'
   assert.equal(state.firstPlaybackComplete,true);
 });
 
-test('actionable scene errors and bounded compatibility still wait for normal first playback',()=>{
-  for(const scene of ['error','compatibility','other'] as const){
+test('actionable scene errors and non-login documents still wait for normal first playback',()=>{
+  for(const scene of ['error','other'] as const){
     let state=transitionStartup(visibleStartup(),{type:'scene',generation:1,scene});
     assert.equal(state.phase,'covering');
     state=ended(state);

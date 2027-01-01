@@ -153,7 +153,7 @@ function installFrameProbe(stage:string,fault:FrameFault='normal'){
 
 interface StartupFixture {
   command:(action:string,expression?:string)=>Promise<unknown>;
-  wait:(surface:'evaluate'|'startup-evaluate'|'chrome-evaluate',expression:string,timeout?:number)=>Promise<void>;
+  wait:(surface:'evaluate'|'startup-evaluate'|'chrome-evaluate'|'login-chrome-evaluate',expression:string,timeout?:number)=>Promise<void>;
   waitReleased:()=>Promise<void>;
   diagnostics:()=>string;
   close:()=>Promise<void>;
@@ -176,7 +176,7 @@ async function launchStartupFixture(root:string,origin:string,spki:string,name:s
   child.on('message',(value:unknown)=>{if(!value||typeof value!=='object')return;const message=value as Record<string,unknown>;if(message.ready===true){ready=true;return;}if(typeof message.id!=='number')return;const slot=pending.get(message.id);if(!slot)return;clearTimeout(slot.timer);pending.delete(message.id);if(message.ok)slot.resolve(message.result);else slot.reject(Error(String(message.error)));});
   child.on('exit',()=>{for(const slot of pending.values()){clearTimeout(slot.timer);slot.reject(Error('STARTUP_FIXTURE_EXITED'));}pending.clear();});
   const command=(action:string,expression?:string):Promise<unknown>=>new Promise((resolve,reject)=>{const id=next++,timer=setTimeout(()=>{pending.delete(id);reject(Error('STARTUP_FIXTURE_COMMAND_TIMEOUT:'+action));},5000);pending.set(id,{resolve,reject,timer});child.send({id,action,expression});});
-  const wait=async(surface:'evaluate'|'startup-evaluate'|'chrome-evaluate',expression:string,timeout=12_000)=>{const deadline=Date.now()+timeout;while(Date.now()<deadline){try{if(await command(surface,expression))return;}catch(error){if(!(error instanceof Error)||!/Render frame was disposed|frame was destroyed|Script failed to execute|TEST_STARTUP/u.test(error.message))throw error;}await delay(40);}throw Error('STARTUP_FIXTURE_CONDITION_TIMEOUT:'+surface+':'+expression);};
+  const wait:StartupFixture['wait']=async(surface,expression,timeout=12_000)=>{const deadline=Date.now()+timeout;while(Date.now()<deadline){try{if(await command(surface,expression))return;}catch(error){if(!(error instanceof Error)||!/Render frame was disposed|frame was destroyed|Script failed to execute|TEST_STARTUP/u.test(error.message))throw error;}await delay(40);}throw Error('STARTUP_FIXTURE_CONDITION_TIMEOUT:'+surface+':'+expression);};
   const waitReleased=async()=>{const deadline=Date.now()+12_000;while(Date.now()<deadline){const state=await command('state') as {startupVisible:boolean;viewCount:number};if(!state.startupVisible&&state.viewCount===2)return;await delay(40);}throw Error('STARTUP_FIXTURE_HANDOFF_TIMEOUT');};
   const diagnostics=()=>{const file=path.join(profile,'logs/startup.jsonl');return existsSync(file)?readFileSync(file,'utf8'):'';};
   const close=async()=>{if(child.exitCode!==null)return;if(child.connected)child.disconnect();await new Promise<void>(resolve=>{const timer=setTimeout(()=>{child.kill();resolve();},5000);child.once('exit',()=>{clearTimeout(timer);resolve();});});};
@@ -303,15 +303,19 @@ test('native startup gates real playback, isolates input, preserves prepared fra
     mode='legacy';await legacy.command('navigate',origin+'/workbench/desktop/embedded');
     await legacy.wait('evaluate','document.body.dataset.fixture==="legacy"');
     assert.equal(await legacy.command('startup-evaluate','window.desktopStartup.state().then(state=>state.scene)'), 'loading','DOM readiness alone is not prepared scene readiness');
-    const compatibilityStarted=Date.now();
     await legacy.waitReleased();
-    assert.ok(Date.now()-compatibilityStarted<3000,'an old server gets the 1 second compatibility path rather than the retired 8 second wait');
-    assert.match(legacy.diagnostics(),/compatibility-dom-ready-only/u,'DOM-only compatibility remains distinguishable from explicit prepared');
-    assert.equal(await legacy.command('login-chrome-evaluate','!document.querySelector("[data-compatibility-notice]").hidden&&!document.getElementById("menu").hidden'),true,'a DOM-only compatibility handoff retains a visible explanation and native recovery menu');
-    await legacy.command('login-chrome-evaluate','window.desktopChrome.command("menu")');
-    assert.equal(await legacy.command('login-chrome-evaluate','document.getElementById("menuOfficial").checkVisibility()'),true,'compatibility login retains its emergency entry');
+    assert.match(legacy.diagnostics(),/login-protocol-missing/u);
+    await legacy.wait('chrome-evaluate','window.desktopChrome.state().then(state=>state.recovery==="upgrade")');
+    assert.equal((await legacy.command('state') as {viewVisible:boolean}).viewVisible,false,'unverified content must stay hidden');
+    assert.equal(await legacy.command('chrome-evaluate','document.getElementById("reconnect").checkVisibility()&&document.querySelector("[data-connection-title]").textContent.includes("更新")'),true);
+    await legacy.command('chrome-evaluate','window.desktopChrome.command("menu")');
+    await legacy.wait('login-chrome-evaluate','document.getElementById("menuOfficial").checkVisibility()');
     await legacy.command('login-chrome-evaluate','window.desktopChrome.command("menuDismiss")');
-    assert.equal((await legacy.command('state') as {viewVisible:boolean}).viewVisible,true,'the old-server combination has a bounded compatibility path');
+    mode='early';
+    await legacy.command('chrome-evaluate','window.desktopChrome.command("reconnect")');
+    await legacy.wait('evaluate','document.body.dataset.fixture==="early"&&window.signalSent===true');
+    await legacy.wait('chrome-evaluate','window.desktopChrome.state().then(state=>state.recovery===null)');
+    assert.equal((await legacy.command('state') as {viewVisible:boolean}).viewVisible,true);
     await finish();
 
     mode='early';const noScript=await launch('startup-script-failed','script-failed');
@@ -394,7 +398,7 @@ test('native startup gates real playback, isolates input, preserves prepared fra
     assert.equal(await slow.command('startup-evaluate','window.__startupNativeFrames.unprovenDisplayWrites'),0,'slow decoding never counts an unproven display write');
     assert.equal(await slow.command('startup-evaluate','window.__startupNativeFrames.observations.slice(0,68).every(frame=>frame.copyGeneration>0)&&window.__startupNativeFrames.maxVideoCopiesInFlight===1&&window.__startupNativeFrames.videoCopyBuffers<=3'),true,'slow native copies preserve source generations and the bounded pool');
     await slow.command('evaluate','window.prepare()');await slow.waitReleased();await finish();
-    console.log('DESKTOP_STARTUP_MATRIX '+JSON.stringify({early_prepared:true,later_loop_handoff:true,iframe_retained:true,input_isolated:true,legacy_server_one_second_fallback:true,overlay_module_failure:true,retry_visible_before_first_end:true,frame_load_error:true,frame_decode_error:true,canvas_error:true,stall_watchdog:true,slow_progress_survives_stall_window:true,manual_reduced_motion:true,system_reduce_ignored:true,visible_unfocused_playback:true,real_wecom_qr:'NOT_RUN',physical_power_events:'NOT_RUN'}));
+    console.log('DESKTOP_STARTUP_MATRIX '+JSON.stringify({early_prepared:true,later_loop_handoff:true,iframe_retained:true,input_isolated:true,unverified_page_blocked_and_recovered:true,overlay_module_failure:true,retry_visible_before_first_end:true,frame_load_error:true,frame_decode_error:true,canvas_error:true,stall_watchdog:true,slow_progress_survives_stall_window:true,manual_reduced_motion:true,system_reduce_ignored:true,visible_unfocused_playback:true,real_wecom_qr:'NOT_RUN',physical_power_events:'NOT_RUN'}));
   }finally{await finish();server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
 });
 
@@ -432,7 +436,7 @@ test('real Electron navigation recovers offline/crashes and keeps authentication
       confirmations++;await confirmation;response.writeHead(url.search?400:303,url.search?{'content-type':'application/json'}:{location:'/workbench/app/'});response.end();return;
     }
     response.writeHead(status,{'content-type':status===200?'text/html; charset=utf-8':'application/json'});
-    response.end(status===200?'<!doctype html><title>管理端</title><main>可用管理端</main>':JSON.stringify({error:{code:status===404?'WORKBENCH_NOT_FOUND':'WORKBENCH_UNAVAILABLE',retryable:false}}));
+    response.end(status===200?'<!doctype html><title>管理端</title><main>可用管理端</main>'+(embeddedRecovery?'<script>window.workbenchDesktop.getState("integrated-v1")</script>':''):JSON.stringify({error:{code:status===404?'WORKBENCH_NOT_FOUND':'WORKBENCH_UNAVAILABLE',retryable:false}}));
   });
   await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));const address=server.address();assert.ok(address&&typeof address!=='string');const origin='https://127.0.0.1:'+address.port;
   copyStartup(root,stage);installFrameProbe(stage);
@@ -541,6 +545,8 @@ test('real Electron navigation recovers offline/crashes and keeps authentication
     assert.equal(await command('evaluate','typeof window.workbenchDesktop'),'undefined','embedded login has no business IPC');
     assert.equal(await command('evaluate','Object.keys(window.workbenchLogin).sort().join(":")'),'getAppVersion:quit:startup:version','login adds only its bounded presentation bridge');
     assert.equal(await command('evaluate','Object.keys(window.workbenchLogin.startup).sort().join(":")'),'connect:onPresented:prepared:version');
+    assert.equal(await command('evaluate','window.workbenchLogin.startup.prepared({version:1,panel:"created",backdrop:"fallback"}).then(()=>false,()=>true)'),true,'prepared cannot replace the document handshake');
+    await command('evaluate','window.workbenchLogin.startup.connect()');
     assert.equal(await command('evaluate','window.workbenchLogin.startup.prepared({version:1,panel:"created",backdrop:"fallback"}).then(value=>value.presented)'),true,'a login reached after handoff is already presented without replaying startup');
     assert.equal(await command('evaluate','window.workbenchLogin.startup.prepared({version:1,panel:"qr-ready",backdrop:"fallback"}).then(()=>false,()=>true)'),true,'malformed readiness is rejected across the actual IPC boundary');
     assert.equal(await command('evaluate','window.workbenchLogin.getAppVersion()'),packageInfo.version,'login metadata is the actual package version');
@@ -574,7 +580,7 @@ test('real Electron navigation recovers offline/crashes and keeps authentication
     await command('watch-content-top');
     releaseEmbeddedConfirmation();await wait('document.body?.innerText.includes("可用管理端")');
     const handoff=await command('state') as typeof loginLayout;
-    assert.equal(handoff.viewBounds.y,0,'keep the transparent login controls until the business header is negotiated');
+    assert.equal(handoff.viewBounds.y,0,'the current client negotiates its header without an intermediate strip');
     assert.equal(handoff.loginControlsVisible,true);
     assert.deepEqual(await command('evaluate','window.workbenchDesktop.getState("integrated-v1").then(s=>s.header)'),{width:188,height:64});
     assert.deepEqual(await command('read-content-tops'),[0],'never insert the standard titlebar during the callback');
@@ -584,9 +590,8 @@ test('real Electron navigation recovers offline/crashes and keeps authentication
     await wait('document.querySelector("#embedded")!==null');
     assert.equal(embeddedConfirmations,1,'a failed callback is replaced with fresh login and its code/state is never retried');
     embeddedRecovery=false;await command('navigate',origin+'/workbench/app/');await wait('document.body?.innerText.includes("可用管理端")');
-    const legacyDeadline=Date.now()+4000;
-    while(Date.now()<legacyDeadline&&(await command('state') as {viewBounds:{y:number}}).viewBounds.y!==40)await delay(25);
-    assert.equal((await command('state') as {viewBounds:{y:number}}).viewBounds.y,40,'legacy business navigation restores the original titlebar');
+    await wait('document.readyState==="complete"');
+    assert.equal((await command('state') as {viewBounds:{y:number}}).viewBounds.y,40,'a document without a header request gets native controls on load');
     assert.equal(await command('chrome-evaluate','document.getElementById("menu").getBoundingClientRect().width>0'),true,'the real business document restores its normal local menu');
     await command('chrome-evaluate','window.desktopChrome.command("menu")');
     await waitChrome('document.getElementById("menu").getAttribute("aria-expanded")==="true"');
@@ -709,6 +714,9 @@ test('real Electron navigation recovers offline/crashes and keeps authentication
     assert.ok((await command('state') as {dialogs:number}).dialogs>=2,'both the app guard and native beforeunload guard actually ran');
     await command('evaluate','window.onbeforeunload=null; true');
     await command('navigate',origin+'/workbench/desktop/embedded');await wait('typeof window.workbenchLogin==="object"');
+    await command('lose-controls');
+    await waitChrome('document.getElementById("minimize").checkVisibility()&&document.getElementById("close").checkVisibility()');
+    assert.equal((await command('state') as {viewBounds:{y:number}}).viewBounds.y,40,'a lost controls surface exposes the trusted native titlebar');
     const exited=new Promise<number|null>((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('EXPLICIT_QUIT_TIMEOUT')),5000);child.once('exit',code=>{clearTimeout(timer);resolve(code);});});
     void command('evaluate','window.workbenchLogin.quit();true').catch(()=>{});
     try{assert.equal(await exited,0,'the login quit action exits the entire application rather than hiding it');}

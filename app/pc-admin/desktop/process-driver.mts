@@ -149,6 +149,7 @@ process.on('message',async(value:unknown)=>{
       case 'suspend':powerMonitor.emit('suspend');result=true;break;
       case 'offline':await page.debugger.sendCommand('Network.enable');await page.debugger.sendCommand('Network.setCacheDisabled',{cacheDisabled:true});await page.debugger.sendCommand('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:-1,uploadThroughput:-1});result=true;break;
       case 'online':await page.debugger.sendCommand('Network.emulateNetworkConditions',{offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1});result=true;break;
+      case 'lose-controls':if(!loginControls)throw Error('TEST_LOGIN_CHROME_REQUIRED');loginControls.webContents.close();result=true;break;
       case 'crash-renderer':page.forcefullyCrashRenderer();result=true;break;
       case 'adapter-offline':net.isOnline=()=>false;result=true;break;
       case 'adapter-online':net.isOnline=actualIsOnline;result=true;break;

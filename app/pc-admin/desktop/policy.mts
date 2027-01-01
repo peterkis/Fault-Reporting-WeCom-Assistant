@@ -16,8 +16,8 @@ export const HEADER_CONTROLS={width:188,height:64} as const;
 const chromeActions=['installUpdate','menu','minimize','maximize','close','reconnect',
   'menuDismiss','menuLogin','menuOfficial','menuCheck','menuInstall','menuQuit'] as const;
 export type ChromeAction=typeof chromeActions[number];
-export type RecoveryState='offline'|'unavailable'|'reconnecting'|'failed'|null;
-export interface ChromeState {updateVersion?:string;integrated:boolean;maximized:boolean;focused:boolean;menuOpen:boolean;menuUpdate?:UpdateStatus;appVersion:string;booting:boolean;recovery:RecoveryState;loginExpired:boolean;loginCompatibility:boolean;reducedMotion:boolean}
+export type RecoveryState='offline'|'unavailable'|'reconnecting'|'failed'|'upgrade'|null;
+export interface ChromeState {updateVersion?:string;integrated:boolean;maximized:boolean;focused:boolean;menuOpen:boolean;menuUpdate?:UpdateStatus;appVersion:string;booting:boolean;recovery:RecoveryState;loginExpired:boolean;reducedMotion:boolean}
 export interface ChromeBridge {updateHint(visible:boolean):Promise<void>;state():Promise<ChromeState>;command(action:ChromeAction):Promise<void>;onState(callback:(state:ChromeState)=>void):()=>void}
 export function readChromeAction(value:unknown):ChromeAction {
   for(const action of chromeActions)if(value===action)return action;
@@ -29,12 +29,12 @@ export interface LoginPrepared {version:1;panel:'created'|'failed';backdrop:'sha
 export interface LoginLease {generation:number;nonce:string}
 export interface LoginBridge {
   version:1;getAppVersion():Promise<string>;quit():Promise<void>;
-  startup?:{version:1;connect?():Promise<void>;prepared(value:LoginPrepared):Promise<{presented:boolean}>;onPresented(callback:()=>void):()=>void};
+  startup:{version:1;connect():Promise<void>;prepared(value:LoginPrepared):Promise<{presented:boolean}>;onPresented(callback:()=>void):()=>void};
 }
 export type StartupFailure='frame-load-failed'|'frame-decode-failed'|'canvas-unavailable'|'first-frame-timeout'|'playback-stalled'|'overlay-load-failed'|'overlay-crashed';
 export interface StartupState {
   version:1;generation:number;active:boolean;releasing:boolean;reducedMotion:boolean;firstPlaybackComplete:boolean;
-  scene:'loading'|'prepared'|'error'|'compatibility'|'other';failure:StartupFailure|null;
+  scene:'loading'|'prepared'|'error'|'other';failure:StartupFailure|null;
 }
 export type StartupSignal=
   | {version:1;type:'metadata';duration:number;width:number;height:number}

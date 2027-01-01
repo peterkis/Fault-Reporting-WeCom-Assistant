@@ -70,7 +70,7 @@ function headerSize(){
   return {width:Math.ceil(controlsWidth()/zoom),height:Math.ceil(HEADER_CONTROLS.height/zoom)};
 }
 const state=():DesktopState=>({version:1,...(integrated?{header:headerSize()}:{}),visible:startup.phase==='released'&&!!window?.isVisible()&&!window.isMinimized()&&!recovery,focused:startup.phase==='released'&&!!window?.isFocused()&&!recovery,locked,suspended,remindersEnabled:enabled,...(reminderChoiceEpoch&&reminderChoiceEpoch===context.epoch?{reminderChoiceEpoch}:{}),revision});
-const chromeState=():ChromeState=>({...(offeredVersion()?{updateVersion:offeredVersion()!}:{}),integrated,maximized:!!window?.isMaximized(),focused:!!window?.isFocused(),menuOpen,...(menuOpen&&updates?{menuUpdate:updateStatus}:{}),appVersion:app.getVersion(),booting:startup.phase!=='released',recovery:startup.phase==='released'?recovery:null,loginExpired,loginCompatibility:startup.phase==='released'&&startup.scene==='compatibility',reducedMotion:desktopMotion==='reduce'});
+const chromeState=():ChromeState=>({...(offeredVersion()?{updateVersion:offeredVersion()!}:{}),integrated,maximized:!!window?.isMaximized(),focused:!!window?.isFocused(),menuOpen,...(menuOpen&&updates?{menuUpdate:updateStatus}:{}),appVersion:app.getVersion(),booting:startup.phase!=='released',recovery:startup.phase==='released'?recovery:null,loginExpired,reducedMotion:desktopMotion==='reduce'});
 const startupState=():StartupState=>({version:1,generation:startup.generation,active:startup.active,releasing:startup.phase==='releasing',reducedMotion:desktopMotion==='reduce',firstPlaybackComplete:startup.firstPlaybackComplete,scene:startup.scene,failure:startup.failure});
 const startupNativeActive=()=>!!window?.isVisible()&&!window.isMinimized()&&!locked&&!suspended&&!quitting;
 function focusContent(){const target=menuOpen?loginChrome?.webContents:startupView?.webContents??content?.webContents;if(target&&!target.isDestroyed())target.focus();}
@@ -182,7 +182,7 @@ ipcMain.handle('chrome:update-hint',(event,value:unknown)=>{
 ipcMain.handle('chrome:state',event=>{admitChrome(event);return chromeState();});
 ipcMain.handle('chrome:command',(event,value:unknown)=>{
   const sender=admitChrome(event),action=readChromeAction(value);
-  if(sender==='login'&&(action==='reconnect'||action==='menu'&&!integrated&&!chromeState().loginCompatibility)){
+  if(sender==='login'&&(action==='reconnect'||action==='menu'&&!integrated&&chromeState().recovery!=='upgrade')){
     throw Error('DESKTOP_CHROME_ACTION_REJECTED');
   }
   switch(action){
@@ -197,7 +197,7 @@ ipcMain.handle('chrome:command',(event,value:unknown)=>{
   }
   // Only the open menu in the trusted controls view may issue these commands.
   if(sender!=='login'||!menuOpen)throw Error('DESKTOP_CHROME_ACTION_REJECTED');
-  if(action==='menuOfficial'&&(integrated||!chromeState().loginCompatibility))throw Error('DESKTOP_CHROME_ACTION_REJECTED');
+  if(action==='menuOfficial'&&(integrated||chromeState().recovery!=='upgrade'))throw Error('DESKTOP_CHROME_ACTION_REJECTED');
   // A delayed check must never turn into an installation.
   if(action==='menuCheck'){
     if(!updates||!['idle','failed','current'].includes(updateStatus.phase))throw Error('DESKTOP_CHROME_ACTION_REJECTED');
@@ -321,10 +321,12 @@ else{
   loginChromePage.setWindowOpenHandler(()=>({action:'deny'}));loginChromePage.on('will-attach-webview',event=>event.preventDefault());
   loginChromePage.on('will-navigate',(event,url)=>{if(url!==loginChromeUrl)event.preventDefault();});
   loginChromePage.on('will-redirect',(event,url)=>{if(url!==loginChromeUrl)event.preventDefault();});
-  const controlsUnavailable=()=>{controlsReady=false;menuOpen=false;if(!quitting){layout();sendState();}};
+  let controlsFailed=false;
+  const controlsUnavailable=()=>{controlsFailed=true;controlsReady=false;menuOpen=false;if(!quitting){layout();sendState();}};
   loginChromePage.on('render-process-gone',controlsUnavailable);
+  loginChromePage.on('preload-error',controlsUnavailable);
   loginChromePage.once('destroyed',()=>{loginChrome=null;controlsUnavailable();});
-  void loginChromePage.loadURL(loginChromeUrl).catch(()=>{});
+  void loginChromePage.loadURL(loginChromeUrl).catch(controlsUnavailable);
   content.setBackgroundColor('#ffffff');
   // Prepare at final bounds without hiding the owned remote view. Native
   // occlusion needs the bounded visibility exception documented in layout().
@@ -337,24 +339,17 @@ else{
   startupPage.on('will-navigate',(event,url)=>{if(url!==startupUrl)event.preventDefault();});
   startupPage.on('will-redirect',(event,url)=>{if(url!==startupUrl)event.preventDefault();});
   let loginPresentation=false,initializingContent=true;
-  // A committed document can still display the previous QR frame. Keep the
-  // transparent controls in place while its deferred entry module loads.
-  let awaitingHeader=false,legacyHeaderTimer:ReturnType<typeof setTimeout>|undefined;
-  const endHandoff=()=>{
-    awaitingHeader=false;
-    if(legacyHeaderTimer)clearTimeout(legacyHeaderTimer);
-    legacyHeaderTimer=undefined;
-  };
+  // Trusted local window controls remain available until the page requests the integrated header.
   layout=()=>{if(window&&content){
-    if(awaitingHeader&&(requestedHeader||recovery||!controlsReady))endHandoff();
     const {width,height}=window.getContentBounds();
+    if(requestedHeader&&businessDocument(content.webContents.getURL(),config.serverOrigin))loginPresentation=false;
     const wasIntegrated=integrated;
     integrated=requestedHeader&&controlsReady&&startup.phase==='released'&&!recovery&&!loginPresentation
       &&content.getVisible()&&businessDocument(content.webContents.getURL(),config.serverOrigin);
     // A fully covered parent is throttled before it can commit no-drag.
     // Its stale Windows hit regions would swallow clicks on the page below.
     if(integrated!==wasIntegrated)window.webContents.setBackgroundThrottling(!integrated);
-    const top=loginPresentation||awaitingHeader||integrated?0:TITLEBAR_HEIGHT;
+    const top=loginPresentation&&!controlsFailed||integrated?0:TITLEBAR_HEIGHT;
     // Electron 45 marks an otherwise-visible native child as document.hidden
     // under this cover (see the retained native visibility probe). Temporarily
     // allow preparation only while active and waiting for this login scene.
@@ -365,18 +360,18 @@ else{
     loginChrome?.setBounds(menuOpen?{x:0,y:0,width,height}:integrated
       ?{x:Math.max(0,width-controlsWidth()),y:0,width:controlsWidth(),height:HEADER_CONTROLS.height+(updateHint?13:0)}
       :{x:0,y:0,width,height:TITLEBAR_HEIGHT});
-    loginChrome?.setVisible(menuOpen||integrated||startup.phase!=='released'||(loginPresentation||awaitingHeader)&&content.getVisible());
+    loginChrome?.setVisible(!controlsFailed&&(menuOpen||integrated||startup.phase!=='released'||loginPresentation&&content.getVisible()));
     startupView?.setBounds({x:0,y:TITLEBAR_HEIGHT,width,height:Math.max(0,height-TITLEBAR_HEIGHT)});
   }};
   layout();window.on('resize',()=>{layout();if(integrated)sendState();});
   const page=content.webContents;
   let lease:(LoginLease&{processId:number;routingId:number})|null=null;
   let mediaWatchdog:ReturnType<typeof setInterval>|null=null,overlayDocumentVisible=true,mediaTicks=0,mediaTick=performance.now(),observedFrame=false,observedDrawCount=0;
-  let sceneTimer:ReturnType<typeof setTimeout>|null=null,compatibilityTimer:ReturnType<typeof setTimeout>|null=null,releaseTimer:ReturnType<typeof setTimeout>|null=null;
-  let sceneBudget=20_000,compatibilityBudget=1_000,sceneClock=0,compatibilityClock=0,domReady=false,protocolConnected=false,diagnosticCount=0,sceneDocument='about:blank';
+  let sceneTimer:ReturnType<typeof setTimeout>|null=null,releaseTimer:ReturnType<typeof setTimeout>|null=null;
+  let sceneBudget=20_000,sceneClock=0,domReady=false,protocolConnected=false,diagnosticCount=0,sceneDocument='about:blank';
   let presentedGeneration=-1,nativeDiagnosticCount=0,lastNativeState='';
   type DocumentStage='bootstrap'|'embedded-login'|'official-login'|'callback'|'business'|'local-error'|'other';
-  type DiagnosticEvent='start'|'navigation'|'dom-ready'|'overlay-dom-ready'|'connect'|'prepared'|'presented'|'first-frame'|'first-cycle-complete'|'metadata'|'playing'|'waiting'|'stalled'|'reduced-motion'|'native-state'|'scene'|'releasing'|'released'|'fault'|'compatibility-dom-ready-only'|'scene-timeout'|'content-bootstrap-failed'|'overlay-release-timeout';
+  type DiagnosticEvent='start'|'navigation'|'dom-ready'|'overlay-dom-ready'|'connect'|'prepared'|'presented'|'first-frame'|'first-cycle-complete'|'metadata'|'playing'|'waiting'|'stalled'|'reduced-motion'|'native-state'|'scene'|'releasing'|'released'|'fault'|'login-protocol-missing'|'scene-timeout'|'content-bootstrap-failed'|'overlay-release-timeout';
   const documentStage=():DocumentStage=>{
     if(sceneDocument==='about:blank')return 'bootstrap';
     if(sceneDocument===unavailableUrl||sceneDocument.startsWith(unavailableUrl+'#'))return 'local-error';
@@ -403,22 +398,31 @@ else{
   const observedMediaSignals=new Set<StartupSignal['type']>();
   const notifyPresented=()=>{
     if(!lease||page.isDestroyed()||!embeddedLoginDocument(page.getURL(),config.serverOrigin))return;
-    page.mainFrame.send('desktop-login:presentation',{generation:lease.generation,nonce:lease.nonce,presented:startup.phase==='released'});
-    if(startup.phase==='released'&&presentedGeneration!==lease.generation){presentedGeneration=lease.generation;traceStartup('presented');}
+    page.mainFrame.send('desktop-login:presentation',{generation:lease.generation,nonce:lease.nonce,presented:startup.phase==='released'&&startup.scene==='prepared'});
+    if(startup.phase==='released'&&startup.scene==='prepared'&&presentedGeneration!==lease.generation){presentedGeneration=lease.generation;traceStartup('presented');}
   };
   traceStartup('start');traceNativeState();
-  const stopSceneTimers=()=>{if(sceneTimer)clearTimeout(sceneTimer);if(compatibilityTimer)clearTimeout(compatibilityTimer);sceneTimer=null;compatibilityTimer=null;};
+  const stopSceneTimers=()=>{if(sceneTimer)clearTimeout(sceneTimer);sceneTimer=null;};
   const syncSceneTimers=()=>{
     const now=performance.now();
     if(sceneTimer){clearTimeout(sceneTimer);sceneBudget=Math.max(1,sceneBudget-(now-sceneClock));sceneTimer=null;}
-    if(compatibilityTimer){clearTimeout(compatibilityTimer);compatibilityBudget=Math.max(1,compatibilityBudget-(now-compatibilityClock));compatibilityTimer=null;}
     if(!startup.active||startup.scene!=='loading'||!startup.generation||quitting)return;
     // OAuth authorization is in flight. The login scene budget must not abort it.
     if(documentStage()==='callback')return;
     if(startup.phase==='released'&&!embeddedLoginDocument(sceneDocument,config.serverOrigin))return;
     const generation=startup.generation;
-    sceneClock=now;sceneTimer=setTimeout(()=>{sceneTimer=null;if(generation!==startup.generation||startup.scene!=='loading')return;traceStartup('scene-timeout');page.stop();beginRecovery(recoveryTarget(page.getURL(),config.serverOrigin,'GET',activeLoginEntry)??config.serverOrigin+activeLoginEntry,net.isOnline()?'unavailable':'offline');},sceneBudget);sceneTimer.unref();
-    if(domReady&&!protocolConnected){compatibilityClock=now;compatibilityTimer=setTimeout(()=>{compatibilityTimer=null;if(generation!==startup.generation||startup.scene!=='loading')return;traceStartup('compatibility-dom-ready-only');finishRecovery();content?.setVisible(true);updateStartup({type:'scene',generation,scene:'compatibility'});},compatibilityBudget);compatibilityTimer.unref();}
+    const handshake=domReady&&!protocolConnected&&embeddedLoginDocument(sceneDocument,config.serverOrigin);
+    sceneClock=now;
+    sceneTimer=setTimeout(()=>{
+      sceneTimer=null;
+      if(generation!==startup.generation||startup.scene!=='loading')return;
+      const missing=handshake&&!protocolConnected;
+      traceStartup(missing?'login-protocol-missing':'scene-timeout');
+      page.stop();
+      const next=recoveryTarget(page.getURL(),config.serverOrigin,'GET',activeLoginEntry)??config.serverOrigin+activeLoginEntry;
+      beginRecovery(next,!net.isOnline()?'offline':missing?'upgrade':'unavailable');
+    },handshake?Math.min(sceneBudget,5000):sceneBudget);
+    sceneTimer.unref();
   };
   const releaseOverlay=()=>{
     if(mediaWatchdog)clearInterval(mediaWatchdog);mediaWatchdog=null;
@@ -465,12 +469,15 @@ else{
     const frame=event.senderFrame;
     if(!lease||!domReady||!frame||offered.generation!==startup.generation||offered.generation!==lease.generation||offered.nonce!==lease.nonce
       ||frame.processId!==lease.processId||frame.routingId!==lease.routingId)throw Error('DESKTOP_LOGIN_DOCUMENT_REJECTED');
-    if(!protocolConnected){protocolConnected=true;traceStartup('connect');}syncSceneTimers();
     return offered.generation;
   };
-  connectLogin=(event,value)=>{validateLease(event,value);};
+  connectLogin=(event,value)=>{
+    validateLease(event,value);
+    if(!protocolConnected){protocolConnected=true;traceStartup('connect');syncSceneTimers();}
+  };
   prepareLogin=(event,value)=>{
     if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length!==2||!('lease' in value)||!('prepared' in value))throw Error('DESKTOP_LOGIN_PREPARED_INVALID');
+    if(!protocolConnected)throw Error('DESKTOP_LOGIN_NOT_CONNECTED');
     readLoginPrepared(value.prepared);const generation=validateLease(event,value.lease);
     finishRecovery();content?.setVisible(true);updateStartup({type:'scene',generation,scene:'prepared'});notifyPresented();layout();
     return {presented:startup.phase==='released'};
@@ -502,7 +509,7 @@ else{
   const clearRecoveryTimers=()=>{if(networkRetry)clearTimeout(networkRetry);if(loadDeadline)clearTimeout(loadDeadline);networkRetry=null;loadDeadline=null;};
   const finishRecovery=()=>{clearRecoveryTimers();networkAttempts=0;target=null;recovery=null;};
   const displayRecovery=(value:RecoveryState)=>{closeMenu(false);recovery=value;lease=null;domReady=false;clearNotices();content?.setVisible(false);updateStartup({type:'scene',generation:startup.generation,scene:'error'});layout();sendState();};
-  const queueRecovery=()=>{if(networkRetry||recovery==='failed')return;networkRetry=setTimeout(()=>{networkRetry=null;retryRecovery();},Math.min(30_000,1000*2**Math.min(networkAttempts++,5)));networkRetry.unref();};
+  const queueRecovery=()=>{if(networkRetry||recovery==='failed'||recovery==='upgrade')return;networkRetry=setTimeout(()=>{networkRetry=null;retryRecovery();},Math.min(30_000,1000*2**Math.min(networkAttempts++,5)));networkRetry.unref();};
   const retryRecovery=()=>{
     if(!target||page.isDestroyed()||!window||window.isDestroyed()||quitting||suspended)return;
     if(!net.isOnline()){displayRecovery('offline');queueRecovery();return;}
@@ -518,10 +525,10 @@ else{
   const checkConnection=()=>{
     if(page.isDestroyed()||quitting)return;
     if(!net.isOnline()){if(!recovery)beginRecovery(recoveryTarget(lastDocument,config.serverOrigin,'GET',activeLoginEntry)??config.serverOrigin+activeLoginEntry);return;}
-    if(recovery&&recovery!=='failed')retryRecovery();
+    if(recovery&&recovery!=='failed'&&recovery!=='upgrade')retryRecovery();
   };
-  reconnect=()=>{if(!recovery)return;rendererCrashes=0;if(recovery==='failed')recovery='reconnecting';retryRecovery();};
-  const connectionMonitor=setInterval(()=>{if(!net.isOnline()||recovery&&recovery!=='failed'&&!networkRetry)checkConnection();},2000);connectionMonitor.unref();
+  reconnect=()=>{if(!recovery)return;rendererCrashes=0;if(recovery==='failed'||recovery==='upgrade')recovery='reconnecting';retryRecovery();};
+  const connectionMonitor=setInterval(()=>{if(!net.isOnline()||recovery&&recovery!=='failed'&&recovery!=='upgrade'&&!networkRetry)checkConnection();},2000);connectionMonitor.unref();
   window.on('focus',checkConnection);powerMonitor.on('resume',checkConnection);powerMonitor.on('unlock-screen',checkConnection);
   const stopLoginTimer=()=>{if(loginTimer)clearTimeout(loginTimer);loginTimer=null;loginRefreshAt=0;};
   const callbackDocument=(url:string)=>{try{const value=new URL(url);return value.origin===config.serverOrigin&&value.pathname==='/workbench/callback';}catch{return false;}};
@@ -574,8 +581,13 @@ else{
     if(!failure&&allowedNavigation(url,config.serverOrigin))lastDocument=recoveryTarget(url,config.serverOrigin,'GET',activeLoginEntry)??lastDocument;
     if(businessDocument(url,config.serverOrigin)&&!failure){
       stopLoginTimer();pendingLogin=false;loginExpired=false;
-      awaitingHeader=loginPresentation&&startup.phase==='released';
-      loginPresentation=false;layout();
+      // The prior login can still be painted until the new document's module runs.
+      layout();
+    }
+  });
+  page.on('did-finish-load',()=>{
+    if(!rejectedDocument&&loginPresentation&&businessDocument(page.getURL(),config.serverOrigin)){
+      loginPresentation=false;layout();sendState();
     }
   });
   page.on('did-navigate-in-page',(_event,url,mainFrame)=>{if(mainFrame&&businessDocument(url,config.serverOrigin))lastDocument=recoveryTarget(url,config.serverOrigin,'GET',activeLoginEntry)??lastDocument;});
@@ -583,12 +595,6 @@ else{
     const url=page.getURL();if(rejectedDocument)return;
     traceStartup('dom-ready');if(url==='about:blank')return;
     domReady=true;
-    if(awaitingHeader){
-      // An older workbench never negotiates integrated-v1. Give it back
-      // the standard draggable titlebar, without delaying modern clients.
-      legacyHeaderTimer=setTimeout(()=>{endHandoff();layout();sendState();},1200);
-      legacyHeaderTimer.unref();
-    }
     if(embeddedLoginDocument(url,config.serverOrigin)){
       // A main document has reconnected even though its scene may still need
       // resources. Stop network retries here so they cannot repeatedly hide and
@@ -604,14 +610,13 @@ else{
     layout();sendState();
   });
   page.on('did-start-navigation',(_event,url,inPlace,mainFrame)=>{if(mainFrame&&!inPlace){
-    endHandoff();
     closeMenu(false);
-    sceneDocument=url;lease=null;domReady=false;protocolConnected=false;stopSceneTimers();sceneBudget=20_000;compatibilityBudget=1_000;
+    sceneDocument=url;lease=null;domReady=false;protocolConnected=false;stopSceneTimers();sceneBudget=20_000;
     if(url!=='about:blank'){updateStartup({type:'navigation',generation:startup.generation+1});syncSceneTimers();}
     if(loginEntryPath(url,config.serverOrigin)){loginPresentation=true;layout();}
     if(callbackDocument(url))stopLoginTimer();else if(embeddedLoginDocument(url,config.serverOrigin)||url===config.serverOrigin+OFFICIAL_LOGIN_PATH){stopLoginTimer();pendingLogin=false;}resetContext();
   }});
-  page.on('did-finish-load',()=>{if(window?.isFocused()&&!menuOpen&&!recovery)focusContent();sendState();});window.webContents.on('did-finish-load',sendState);loginChromePage.on('did-finish-load',()=>{controlsReady=true;layout();sendState();});
+  page.on('did-finish-load',()=>{if(window?.isFocused()&&!menuOpen&&!recovery)focusContent();sendState();});window.webContents.on('did-finish-load',sendState);loginChromePage.on('did-finish-load',()=>{controlsReady=!controlsFailed;layout();sendState();});
   page.on('did-fail-load',(_event,code,_description,url,mainFrame)=>{if(mainFrame&&code!==-3&&window&&!window.isDestroyed()){
     rejectedDocument=true;
     const safeTarget=recoveryTarget(url,config.serverOrigin,requestedDocument?.url===url?requestedDocument.method:'',activeLoginEntry);
@@ -640,7 +645,7 @@ else{
     beginRecovery(recoveryTarget(lastDocument,config.serverOrigin,'GET',activeLoginEntry)??config.serverOrigin+activeLoginEntry,++rendererCrashes<=3?'reconnecting':'failed');
   });
   // A destroyed WebContentsView no longer exposes webContents. Drop the view before parent cleanup.
-  page.on('destroyed',async()=>{endHandoff();clearInterval(connectionMonitor);if(mediaWatchdog)clearInterval(mediaWatchdog);clearRecoveryTimers();stopLoginTimer();stopSceneTimers();if(releaseTimer)clearTimeout(releaseTimer);lease=null;pendingLogin=false;content=null;
+  page.on('destroyed',async()=>{clearInterval(connectionMonitor);if(mediaWatchdog)clearInterval(mediaWatchdog);clearRecoveryTimers();stopLoginTimer();stopSceneTimers();if(releaseTimer)clearTimeout(releaseTimer);lease=null;pendingLogin=false;content=null;
     // Only after the business view has accepted beforeunload. Ordinary quits never arm a relaunch.
     if(quitting&&installer){
       const {progress,check}=installer;installer=undefined;

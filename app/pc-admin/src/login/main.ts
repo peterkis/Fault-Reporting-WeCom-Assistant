@@ -44,21 +44,18 @@ let panelState:'pending'|'created'|'failed'='pending';
 let backgroundTimer:number|undefined;
 let bridgeTimer:number|undefined,stopPresented:(()=>void)|undefined;
 const nativeLogin=window.workbenchLogin?.version===1?window.workbenchLogin:undefined;
-const nativeStartup=nativeLogin?.startup?.version===1?nativeLogin.startup:undefined;
-if(nativeStartup?.connect){
-  const unavailable=()=>{if(active&&!completing)document.body.dataset.startupCompatibility='bridge-connect-rejected';};
-  try{void nativeStartup.connect().catch(unavailable);}catch{unavailable();}
-}
-let presentationAllowed=!nativeStartup,preparedReported=false;
-document.body.dataset.loginPresentation=nativeStartup?'waiting':'legacy';
+const bridge=nativeLogin?.startup;
+const nativeStartup=bridge?.version===1&&typeof bridge.connect==='function'&&typeof bridge.prepared==='function'&&typeof bridge.onPresented==='function'?bridge:undefined;
+let presentationAllowed=!window.workbenchLogin,preparedReported=false;
+document.body.dataset.loginPresentation=window.workbenchLogin?'waiting':'browser';
+let connection:Promise<void>|undefined;
 const setSceneInert=(value:boolean)=>{
   for(const element of [root,document.querySelector('.login-options'),options])if(element instanceof HTMLElement)element.inert=value;
 };
-if(nativeStartup)setSceneInert(true);
-const allowPresentation=(reason?:string)=>{
+if(window.workbenchLogin)setSceneInert(true);
+const allowPresentation=()=>{
   if(!active||completing)return;
   presentationAllowed=true;clearTimeout(bridgeTimer);
-  if(reason)document.body.dataset.startupCompatibility=reason;
   revealScene();
 };
 const revealScene=()=>{
@@ -67,17 +64,17 @@ const revealScene=()=>{
   if(nativeStartup&&!preparedReported){
     preparedReported=true;
     const value:LoginPrepared={version:1,panel:panelState==='failed'?'failed':'created',backdrop:backgroundMode};
-    // Only a missing acknowledgement is a compatibility failure. An accepted preparation
-    // may legitimately wait while the native first playback is paused by a hidden window.
-    bridgeTimer=window.setTimeout(()=>allowPresentation('bridge-timeout'),8000);
-    try{
-      void nativeStartup.prepared(value).then(result=>{
+    // Accepted preparation may remain under the cover while a window is hidden.
+    bridgeTimer=window.setTimeout(()=>showProtocolError('bridge-timeout'),8000);
+    void connection?.then(()=>{
+      if(!active||completing)return;
+      return nativeStartup.prepared(value).then(result=>{
         if(!active||completing)return;
-        if(!result||typeof result.presented!=='boolean'){allowPresentation('bridge-response-invalid');return;}
+        if(!result||typeof result.presented!=='boolean'){showProtocolError('bridge-response-invalid');return;}
         clearTimeout(bridgeTimer);
         if(result.presented)allowPresentation();
-      }).catch(()=>allowPresentation('bridge-rejected'));
-    }catch{allowPresentation('bridge-rejected');}
+      });
+    }).catch(()=>showProtocolError('bridge-rejected'));
   }
   if(sceneReleased||!presentationAllowed)return;
   sceneReleased=true;document.body.dataset.loginScene='ready';document.body.dataset.loginPresentation='presented';setSceneInert(false);renderScene?.();renderBackdrop?.();
@@ -129,11 +126,7 @@ const mountBackdrop=()=>{
   }).catch(()=>finishBackdrop('fallback','import-failed'));
 };
 let appVersion='',renderScene:(()=>void)|null=null;
-if(nativeStartup){
-  try{stopPresented=nativeStartup.onPresented(()=>allowPresentation());}
-  catch{presentationAllowed=true;document.body.dataset.startupCompatibility='bridge-listener-unavailable';setSceneInert(false);}
-}
-if(nativeLogin){
+if(nativeLogin&&typeof nativeLogin.quit==='function'&&typeof nativeLogin.getAppVersion==='function'){
   quitButton.hidden=false;
   quitButton.addEventListener('click',()=>{
     if(!active||completing)return;quitButton.setAttribute('disabled','');if(options.matches(':popover-open'))options.hidePopover();
@@ -163,6 +156,23 @@ if(temporaryFallback)root.dataset.fallbackReason=temporaryFallback;
 viewButton.textContent=view==='flat'?'使用工牌视图':'使用平面扫码';
 if(!supportedScale()){viewButton.hidden=true;status.textContent='当前缩放使用平面扫码。';}
 const dispose=()=>{clearTimeout(timer);clearTimeout(readyTimer);clearTimeout(backgroundTimer);clearTimeout(bridgeTimer);stopPresented?.();stopPresented=undefined;panel?.unmount();panel=null;scene?.unmount();scene=null;backdrop?.unmount();backdrop=null;icon?.unmount();icon=null;};
+function showProtocolError(reason:string){
+  if(!active||completing)return;
+  active=false;
+  try{dispose();}finally{
+    document.body.dataset.loginScene='error';
+    document.body.dataset.loginPresentation='upgrade';
+    document.body.dataset.loginFailure=reason;
+    const box=document.createElement('section'),title=document.createElement('h1'),detail=document.createElement('p');
+    box.className='login-protocol-error';box.setAttribute('role','alert');
+    title.textContent='暂时无法打开扫码页';
+    detail.textContent='请重新加载。若仍无法打开，请更新工作台客户端或使用企业微信官方登录页。';
+    const retry=document.createElement('button'),official=document.createElement('a');
+    retry.type='button';retry.textContent='重新加载';retry.addEventListener('click',()=>location.replace('/workbench/desktop/embedded'));
+    official.href='/workbench/desktop';official.textContent='使用官方登录页';
+    box.append(title,detail,retry,official);document.body.replaceChildren(box);retry.focus();
+  }
+}
 const restart=()=>{if(!active||completing)return;active=false;dispose();location.replace('/workbench/desktop/embedded');};
 const changeView=(next:'flat'|'lanyard',automaticReason?:FallbackReason)=>{
   if(!active||completing)return;
@@ -237,7 +247,15 @@ function startPresentation(){
     renderScene();
   }).catch(()=>changeView('flat','asset-failed'));
 }
-startPresentation();requestAnimationFrame(mountBackdrop);
+if(window.workbenchLogin){
+  if(!nativeStartup)showProtocolError('bridge-unsupported');
+  else try{
+    stopPresented=nativeStartup.onPresented(allowPresentation);
+    connection=nativeStartup.connect();
+    void connection.catch(()=>showProtocolError('bridge-connect-rejected'));
+  }catch{showProtocolError('bridge-connect-rejected');}
+}
+if(active){startPresentation();requestAnimationFrame(mountBackdrop);}
 // The public page is also usable outside Electron. Each refresh renews the full server intent.
 timer=window.setTimeout(restart,Math.max(1,ttl-elapsed()-60_000));
 const resume=()=>{if(elapsed()>=ttl-60_000)restart();};
