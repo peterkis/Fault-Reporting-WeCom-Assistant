@@ -698,3 +698,35 @@ await assert.rejects(failure,error=>error===realError);assert.equal(effects.logs
   assert.equal(path.dirname(scratch),parent);assert.ok(path.basename(scratch).startsWith('migration-login-prepare-'));rmSync(scratch,{recursive:true,force:true});
  }
 });
+
+if(process.platform==='win32')test('owned scratch retires only confirmed duplicates and keeps failed or changed evidence',()=>{
+  const module=pathToFileURL(path.join(original,'.build/tools/owned-process.mjs')).href;
+  for(const scenario of ['success','failure','drift','unexpected']){
+    const dir=mkdtempSync(path.join(tmpdir(),'workbench-cleanup-proof-'));
+    const code=`
+      import {ownedSpawnSync,retireArchivedStreams} from ${JSON.stringify(module)};
+      import fs from 'node:fs';import path from 'node:path';import assert from 'node:assert/strict';
+      const mode=process.argv[1],cwd=process.cwd();
+      const result=ownedSpawnSync(process.execPath,['-e',"console.log(123);process.exitCode="+(mode==='failure'?1:0)],{cwd,encoding:'utf8',windowsHide:true});
+      assert.equal(result.status,mode==='failure'?1:0);
+      const receipt=result.ownership_receipt;assert.ok(receipt);
+      const tap=path.join(cwd,'copy.tap'),err=path.join(cwd,'copy.stderr');
+      fs.writeFileSync(tap,mode==='drift'?'changed':result.stdout);fs.writeFileSync(err,result.stderr);
+      const helper=fs.readdirSync(cwd).find(f=>f.startsWith('owned-process-native-'));assert.ok(helper);
+      if(mode==='unexpected')fs.writeFileSync(path.join(cwd,helper,'unowned'),'retain');
+      const cleaned=retireArchivedStreams(result,tap,err);
+      assert.equal(cleaned,mode==='success'||mode==='unexpected');
+      assert.equal(fs.existsSync(path.join(receipt,'stdout.log')),!cleaned);
+      assert.ok(fs.existsSync(path.join(receipt,'closed.json'))&&fs.existsSync(tap));
+    `;
+    const run=spawnSync(process.execPath,['--input-type=module','-e',code,scenario],{
+      cwd:dir,env:{...process.env,TEMP:dir,TMP:dir,TMPDIR:dir},encoding:'utf8',windowsHide:true,timeout:30_000,
+    });
+    assert.equal(run.status,0,run.stderr);
+    const helpers=readdirSync(dir).filter(f=>f.startsWith('owned-process-native-'));
+    assert.equal(helpers.length,scenario==='failure'||scenario==='unexpected'?1:0,scenario);
+    if(scenario==='unexpected')assert.equal(readFileSync(path.join(dir,helpers[0]??'','unowned'),'utf8'),'retain');
+    assert.equal(path.dirname(dir),path.resolve(tmpdir()));
+    rmSync(dir,{recursive:true,force:true});
+  }
+});

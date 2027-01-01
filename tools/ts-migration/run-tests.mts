@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import {ownedSpawnSync} from './owned-process.mjs';
+import {ownedSpawnSync,retireArchivedStreams} from './owned-process.mjs';
 import { constants, copyFileSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -199,6 +199,7 @@ export function runSelection(root: string, selection: Selection, options: { refe
         fileResult.case_count = cases.length;
       } catch { throw new Error('MIGRATION_CASE_TRACE_INVALID: ' + entry.path); }
       fileResult.status = 'PASS';
+      if(result.ownership_receipt)fileResult.duplicate_streams_retired=retireArchivedStreams(result,path.join(log,prefix+'.tap'),path.join(log,prefix+'.stderr'));
     } catch (error) {
       fileResult.status = 'FAIL'; fileResult.error = error instanceof Error ? error.message : 'MIGRATION_UNKNOWN_FAILURE'; throw error;
     } finally {
