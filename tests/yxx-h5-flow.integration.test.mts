@@ -342,5 +342,5 @@ test('foreground video wins the codec after a background claim without losing vo
    assert.equal(conflicts,2);
   }finally{await media.close();}
   assert.deepEqual(codec.ownedResourceState(),{active:0,processes:0,temporary_files:0});
- })}finally{key.fill(0);await rm(root,{recursive:true,force:true});}
+ }});}finally{key.fill(0);await rm(root,{recursive:true,force:true});}
 });
