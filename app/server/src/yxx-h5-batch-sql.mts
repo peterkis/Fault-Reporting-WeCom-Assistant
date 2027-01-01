@@ -23,6 +23,7 @@ export function h5RecentSql(mode:'single'|'slot'='single'){const p=mode==='singl
       WHERE b.canonical_reporter_binding=${p.p1} AND b.source_corp_scope=${p.p11} AND b.source_app_scope=${p.p12}
         AND b.revoked_at IS NULL AND b.retention_until_epoch_ms>platform.physical_epoch_ms()
         AND i.retention_until_epoch_ms>platform.physical_epoch_ms() AND i.source_provider='YIXIAOXIU_WEB'
+        ${mode==='single'?'AND ($13::uuid[] IS NULL OR b.intake_id=ANY($13::uuid[]))':''}
         AND (${p.p3}::text IS NULL OR ${p.p3}='WEB') AND b.created_at<=COALESCE(platform.local_from_epoch_ms(${p.p4}::bigint),platform.local_now())
         AND (${p.p5}::timestamp without time zone IS NULL OR b.created_at<${p.p5}::timestamp without time zone
           OR (b.created_at=${p.p5}::timestamp without time zone AND 0>${p.p6}::integer)
@@ -36,6 +37,7 @@ export function h5RecentSql(mode:'single'|'slot'='single'){const p=mode==='singl
       WHERE r.status='ACTIVE' AND r.reporter_binding_hash=${p.p10} AND i.source_provider='WECOM_AIBOT'
         AND i.source_bot_id=${p.p8} AND i.reporter_wecom_userid=${p.p9} AND i.retention_until_epoch_ms>platform.physical_epoch_ms()
         AND (r.journey_id IS NULL OR EXISTS(SELECT 1 FROM intake.contact_journey j WHERE j.id=r.journey_id AND j.retention_until_epoch_ms>platform.physical_epoch_ms()))
+        ${mode==='single'?'AND ($14::uuid[] IS NULL OR t.id=ANY($14::uuid[]))':''}
         AND (${p.p3}::text IS NULL OR ${p.p3}='BOT') AND t.created_at<=COALESCE(platform.local_from_epoch_ms(${p.p4}::bigint),platform.local_now())
         AND (${p.p5}::timestamp without time zone IS NULL OR t.created_at<${p.p5}::timestamp without time zone
           OR (t.created_at=${p.p5}::timestamp without time zone AND 1>${p.p6}::integer)

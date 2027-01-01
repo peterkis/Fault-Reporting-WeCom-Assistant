@@ -117,6 +117,8 @@ export async function exerciseManualMemberReads(appOnly:boolean){
     assert.equal(rows((await get(f.member,reports+'?source=WEB')).items).length,1);
     assert.equal(rows((await get(f.member,reports+'?source=BOT')).items).length,0);
     assert.equal(rows((await get(other,reports)).items).length,0);
+    const manualPage=await get(f.member,reports+'?source=MANUAL&limit=1');
+    const manualNext=reports+'?source=MANUAL&limit=1&cursor='+encodeURIComponent(text(manualPage.next_cursor));
     const pageRefs:string[]=[];
     let page=await get(f.member,reports+'?limit=1');
     for(let n=0;n<3;n++){
@@ -173,6 +175,7 @@ export async function exerciseManualMemberReads(appOnly:boolean){
     person.employee='other-employee';await f.directory.publish();
     assert.equal((await f.member.get(tickets+ref)).status,404);
     assert.equal(rows((await get(f.member,reports+'?source=MANUAL')).items).length,0);
+    assert.equal(rows((await get(f.member,manualNext)).items).length,0);
     person.employee=employee;person.phone='';await f.directory.publish();
     assert.equal((await get(f.member,tickets+ref)).manual_source,'PHONE');
     await revokeDuringRead(f,ref);

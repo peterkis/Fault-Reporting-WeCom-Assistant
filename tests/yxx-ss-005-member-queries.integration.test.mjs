@@ -463,6 +463,8 @@ test('SS-005 traverses a 500-row mixed snapshot without loss or duplication', { 
     const tiedRefs = new Set();
     const tiedPageShape = [];
     let tiedPage = await query.list({ request: 'A', limit: 50 });
+    const lateBot = await createBotTicket(pool, contexts.A.bot_owner.userId, 'late-same-second');
+    await pool.query('UPDATE pilot_ticket.ticket SET created_at=$2::timestamp WHERE id=$1', [lateBot.id, sharedSecond]);
     while (true) {
       tiedPageShape.push({ count: tiedPage.items.length,
         web: tiedPage.items.filter((item) => item.kind === 'WEB_REQUEST').length,
@@ -474,6 +476,9 @@ test('SS-005 traverses a 500-row mixed snapshot without loss or duplication', { 
       if (!tiedPage.next_cursor) break;
       tiedPage = await query.list({ request: 'A', limit: 50, cursor: tiedPage.next_cursor });
     }
+    assert.equal(tiedRefs.has(lateBot.public_ref), false);
+    const refreshed = await query.list({ request: 'A', limit: 1, source: 'BOT', v2: true, search: lateBot.ticket_no });
+    assert.equal(refreshed.items[0]?.ref, lateBot.public_ref);
     assert.equal(tiedRefs.size, 500, JSON.stringify({ eligible, tiedPageShape }));
     assert.deepEqual(tiedPageShape, [
       ...Array.from({ length: 5 }, () => ({ count: 50, web: 50, bot: 0 })),
