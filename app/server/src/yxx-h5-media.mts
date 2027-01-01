@@ -276,7 +276,16 @@ export function createYxxH5Media({pool,store,wecom=null,transcoder=null,enabled=
     const stillCurrent=await pool.query<MediaRow>(selectCurrent+" AND m.media_ref=$1::uuid AND m.state IN ('READY','BOUND') AND m.transcode_lease=$2::uuid",[row.media_ref,token]);if(!stillCurrent.rows[0])mediaFail('YXX_MEDIA_NOT_FOUND',404);
     await store.remove(row.media_ref,variant);await store.write(asset,converted,signal);signal.throwIfAborted();
     const updated=await pool.query(`UPDATE intake.web_media_upload SET ${prefix}_status='READY',${prefix}_mime_type=$3,${prefix}_byte_size=$4,${prefix}_sha256=$5,duration_ms=$6,${diagnostics?`conversion_error_code=CASE WHEN conversion_error_stage='${variant}' THEN NULL ELSE conversion_error_code END,conversion_attempted_epoch_ms=CASE WHEN conversion_error_stage='${variant}' THEN NULL ELSE conversion_attempted_epoch_ms END,conversion_error_stage=CASE WHEN conversion_error_stage='${variant}' THEN NULL ELSE conversion_error_stage END,`:''}transcode_lease=NULL,transcode_started_epoch_ms=NULL WHERE media_ref=$1::uuid AND transcode_lease=$2::uuid AND state IN ('READY','BOUND') AND expires_epoch_ms>platform.physical_epoch_ms()`,[row.media_ref,token,asset.mime_type,asset.byte_size,asset.sha256,duration]);if(updated.rowCount!==1)await store.remove(row.media_ref,variant);
-   }catch(error){await store.remove(row.media_ref,variant).catch(()=>{});await unavailable(error);}
+   }catch(error){
+    // Ingress can acquire the shared codec while this worker is awaiting the lease or file read.
+    // Keep the rendition PENDING for the next worker turn and only release our own claim.
+    if(error instanceof H5MediaError&&error.code==='YXX_MEDIA_BUSY'){
+     await pool.query(`UPDATE intake.web_media_upload SET transcode_lease=NULL,transcode_started_epoch_ms=NULL
+       WHERE media_ref=$1::uuid AND transcode_lease=$2::uuid`,[row.media_ref,token]);
+     return {processed:false};
+    }
+    await store.remove(row.media_ref,variant).catch(()=>{});await unavailable(error);
+   }
    finally{if(original){plaintextBytes-=original.length;original.fill(0);}if(converted){plaintextBytes-=countedConverted;converted.fill(0);}}return {processed:true};
   },H5_MEDIA_LIMITS.plaintext);},
   async cleanupExpired():Promise<number>{return operation(undefined,async()=>{const q=await pool.query<MediaRow>('SELECT * FROM intake.web_media_upload WHERE expires_epoch_ms<=platform.physical_epoch_ms() AND purged_epoch_ms IS NULL ORDER BY expires_epoch_ms LIMIT 16');for(const row of q.rows){await store.remove(row.media_ref,'ORIGINAL');await store.remove(row.media_ref,'PLAYABLE');await store.remove(row.media_ref,'THUMBNAIL');await pool.query('UPDATE intake.web_media_upload SET purged_epoch_ms=platform.physical_epoch_ms() WHERE media_ref=$1::uuid AND expires_epoch_ms<=platform.physical_epoch_ms()',[row.media_ref]);}return q.rows.length;},0);},

@@ -1,3 +1,9 @@
+import {Readable} from 'node:stream';
+import {H5MediaError} from '../app/server/src/yxx-h5-media-format.mjs';
+import {createYxxH5Media} from '../app/server/src/yxx-h5-media.mjs';
+import {createYxxH5MediaPrivateStore} from '../app/server/src/yxx-h5-media-store.mjs';
+import {createYxxH5MediaFFmpegTranscoder} from '../app/server/src/yxx-h5-media-transcode.mjs';
+import type {YxxMemberScope} from '../app/server/src/yxx-self-service-authorization.mjs';
 import {preparePhoto} from '../app/server/src/yxx-h5-visual-image.mjs';
 import {test} from 'node:test';
 import {testManualSupplementBrowser} from './helpers/manual-member-supplement-browser.mjs';
@@ -288,4 +294,53 @@ test('H5 real HTTP, Core, media Worker and current workbench READ share one isol
       assert.ok(providerPaths.includes('/cgi-bin/media/get'));assert.ok(providerPaths.includes('/cgi-bin/get_jsapi_ticket'));
     }finally{await mediaWorker.close();await worker.stop();await runtime.stop();assert.equal(runtime.server.listening,false);assert.deepEqual(mediaWorker.media?.ownedResourceState(),{active:0,plaintext_bytes:0});}
   }});}finally{key.fill(0);await rm(root,{recursive:true,force:true});}
+});
+
+
+test('foreground video wins the codec after a background claim without losing voice playback or a video poster',async()=>{
+ const ffmpegPath=process.env.H5_MEDIA_FFMPEG,ffprobePath=process.env.H5_MEDIA_FFPROBE;
+ assert.ok(ffmpegPath&&ffprobePath);
+ const root=await mkdtemp(join(tmpdir(),'h5-codec-race-')),key=randomBytes(32);
+ try{await withFormalDatabase({purpose:'codecrace',run:async({pool})=>{
+  const path=join(root,'synthetic.mp4');
+  await promisify(execFile)(ffmpegPath,['-nostdin','-v','error','-f','lavfi','-i','testsrc2=size=320x180:rate=10','-t','1','-an','-c:v','libx264','-threads','1','-pix_fmt','yuv420p',path],{timeout:20000,windowsHide:true});
+  const video=await readFile(path);
+  const codec=createYxxH5MediaFFmpegTranscoder({ffmpegPath,ffprobePath,temporaryRoot:root});
+  const thumbnail=codec.thumbnail;assert.ok(thumbnail);
+  let race=false,conflicts=0;
+  async function convert<T>(job:()=>Promise<T>){
+   if(!race)return job();
+   // The background worker has already leased and read the file. IPC starts just before its codec call.
+   const input=Buffer.from(video),foreground=codec.compactVideo(input,'video/mp4',new AbortController().signal);
+   try{return await job();}
+   catch(error){if(error instanceof H5MediaError&&error.code==='YXX_MEDIA_BUSY')conflicts++;throw error;}
+   finally{(await foreground).bytes.fill(0);input.fill(0);}
+  }
+  const media=createYxxH5Media({pool,store:createYxxH5MediaPrivateStore({root,key}),enabled:true,compactVideo:codec.compactVideo,
+   transcoder:{...codec,normalize:input=>convert(()=>codec.normalize(input)),thumbnail:input=>convert(()=>thumbnail(input))}});
+  const scope:YxxMemberScope={scopeHash:'a'.repeat(64) as YxxMemberScope['scopeHash'],sourceCorpScope:'synthetic-corp',sourceAppScope:'100',proofRef:'synthetic-proof'};
+  const verifyCurrentWrite=async()=>{};
+  try{
+   for(const [kind,bytes,mime,duration,variant] of [['VOICE',wave(),'audio/wav',100,'playable'],['VIDEO',video,'video/mp4',1000,'thumbnail']] as const){
+    const {media_ref:ref}=await media.reserve({scope,input:{schema_version:1,client_command_id:randomUUID(),kind,mime_type:mime,byte_size:bytes.length,duration_ms:duration},verifyCurrentWrite});
+    await media.upload({scope,ref,body:Readable.from([bytes]),verifyCurrentWrite});
+    const state=async()=>(await pool.query(`SELECT CASE kind WHEN 'VOICE' THEN playback_status ELSE thumbnail_status END AS status,
+      transcode_lease,transcode_started_epoch_ms,conversion_error_code FROM intake.web_media_upload WHERE media_ref=$1`,[ref])).rows[0];
+    const pending={status:'PENDING',transcode_lease:null,transcode_started_epoch_ms:null,conversion_error_code:null};
+    assert.deepEqual(await state(),pending);
+    race=true;
+    assert.deepEqual(await media.processNextTranscode(),{processed:false});
+    assert.deepEqual(await state(),pending);
+    assert.deepEqual((await readdir(root)).filter(n=>n.startsWith(ref)),[ref+'.original.asset']);
+    assert.deepEqual(media.ownedResourceState(),{active:0,plaintext_bytes:0});
+    race=false;
+    assert.deepEqual(await media.processNextTranscode(),{processed:true});
+    assert.deepEqual(await state(),{...pending,status:'READY'});
+    assert.ok((await readdir(root)).includes(ref+'.'+variant+'.asset'));
+    assert.deepEqual(await media.processNextTranscode(),{processed:false});
+   }
+   assert.equal(conflicts,2);
+  }finally{await media.close();}
+  assert.deepEqual(codec.ownedResourceState(),{active:0,processes:0,temporary_files:0});
+ })}finally{key.fill(0);await rm(root,{recursive:true,force:true});}
 });
