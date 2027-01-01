@@ -1,3 +1,4 @@
+import {boardColumnsReady} from './helpers/workbench-board-readiness.mjs';
 import {withFormalDatabase} from './helpers/formal-database.mjs';
 import {requireHumanH5Writes} from '../app/server/scripts/human-workbench-role.mjs';
 import {migrateManualReporterContact} from '../app/server/scripts/manual-reporter-contact-migrate.mjs';
@@ -527,6 +528,21 @@ test('compiled entry completes normal Gateway intake, human handling, original r
      const next=await detail(http,id);assert.equal(next.status,'IN_PROGRESS');return next;
     };
     const sources=[{kind:'private',id:directId,owner:member},{kind:'group',id:groupId,owner:other},{kind:'web',id:webId,owner:member},{kind:'manual',id:manualId,owner:member}];
+    mark('FOUR_SOURCE_BOARD');
+    assert.equal(new Set(sources.map(source=>source.id)).size,4);
+    await browser.command('Page.navigate',{url:tls.origin+'/workbench/app/'});
+    await browser.waitFor(`document.querySelectorAll('.board-column .column-cards').length===3&&${boardColumnsReady}`);
+    await browser.evaluate('document.querySelectorAll("button[aria-controls^=cards-][aria-expanded=false],button[data-action=expand-column][aria-expanded=false]").forEach(button=>button.click())');
+    for(const source of sources){
+     const item=object((await read(staff,'/api/workbench/items/ticket/'+source.id)).item);
+     assert.equal(item.id,source.id);assert.equal(item.kind,'ticket');
+     const card='article.ticket-card[data-kind="ticket"][data-item-id="'+source.id+'"]';
+     await browser.waitFor(`document.querySelectorAll(${JSON.stringify(card)}).length===1`);
+    }
+    const target=object((await read(staff,'/api/workbench/items/ticket/'+groupId)).item);
+    await browser.evaluate(`document.querySelector('article.ticket-card[data-item-id="${groupId}"] .card-open').click()`);
+    await browser.waitFor(`document.querySelector('.detail-heading #detail-title')?.innerText===${JSON.stringify(target.title)}`);
+    assert.equal(await browser.evaluate("document.querySelector('.detail-navigation .detail-breadcrumb .breadcrumb-slash + span')?.innerText"),target.number);
     const journeys:Record<string,unknown>[]=[];
     for(const source of sources){
      mark('B_HANDLING_'+source.kind);

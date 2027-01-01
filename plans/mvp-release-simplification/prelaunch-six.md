@@ -51,3 +51,56 @@ P1-003 到 011 分别使用 `npm run test:p1:003` 至 `npm run test:p1:011`。�
 登录需要当前文档的连接、准备和呈现确认。DOM 就绪只用于建立租约。官方入口、图形降级、断网恢复、提交保护、签名与内容核验保留。脚本缺失、握手失败、菜单控件损坏分别经真实 Electron 验证。未请求融合的业务页载入完成后立即保留可信标题栏。先有页面恢复，再拒绝旧握手。协议和恢复见[桌面说明](../../app/pc-admin/desktop/README.md)。
 
 原生初次检查发现测试驱动等待类型未包含登录控件，随后发现旧场景未先连接。修正后增加未连接必须拒绝、控件消失必须露出本地窗口按钮等反例。Windows 原生 36 项通过。Windows 沙盒无默认路由，独立安装 0.1.31 后升级至 0.1.32，两个安装器退出码均为 0，回读版本和 app.asar 摘要匹配，沙盒已关闭。使用隔离来宾系统账户的静默安装。未测试医院账号、签名生产发布、真实更新服务、Win10 或人工 UAC。故障回退优先重试、官方登录和重新安装已核验版本，不能绕过签名或降级检查。
+
+## 6.6 验证范围
+
+原生客户端确认和图形、登录退出分开核对。首次浏览器脚本仍在桌面覆盖下要求网页加载圈可见。改成普通浏览器核对尺寸和位置、原生覆盖核对不会叠加加载圈。原入口 26 项全通过，其他三项入口共 38 项，另有 Electron 联调 1 项。
+
+### 历史场景的去向
+
+先在本机编译副本中验证八个场景，再退役旧实现。保留原始记录和冻结的 v4 登记。当前计划由 [验收规划器](../../tools/ts-migration/current-acceptance.mts) 显式对照替代关系。四项 SS009 继续按各自的容量、证据历史、证据内容和治理目的运行。138 项按需、90 项首版外的分类不变。
+
+| 原入口 | 当前覆盖 |
+| --- | --- |
+| T35 late-read-success | [跨账号响应](../../tests/t35-late-read-denial.browser.test.mts) 复用实际用户切换和读取流程，验证来源与会话、迟到的 200 和 403、原账号读点与新账号隔离。去掉旧布局的强制限高 |
+| T43 four-source-first | [三角色主链](../../tests/human-workbench-process.browser.test.mts) 以真实模拟接收、本人 H5 V2 和人工代录进入同一看板，逐项核对唯一工单与详情 |
+| T43 four-source-service-loop | 同一三角色主链验证领取、沟通与责任分离、等待、完工、本人反馈、重开、重复回执及外发隔离 |
+| T43 material-projection | [材料与投影](../../tests/workbench-intake-projection.integration.test.mts) 在 B0001 上以 Web V2 生成的决定通过复核服务建立待复核状态，验证真实补充会使旧命令失效、目录不可用时可手填、待投影来信只发布一次。V2 不再通过旧文案猜测是否需要复核 |
+| T43 competition-recovery | [派单结果核对](../../tests/workbench-assignment-reconciliation.browser.test.mts) 使用正式基线、当前编译页面和隔离账号，验证同轮竞争、双标签、离线、丢失回执、原 UUID 核对、显式重放及失权 |
+
+### 原 30 个混合及源码入口逐项核对
+
+注册总数由 829 变为 826，含 801 个制品入口、13 个混合入口和 12 个源码入口。当前完整验收为 825 个，另保留 1 个历史登记。混合入口的业务执行仍在编译制品中，使用显式源码路径复核另列的输入。
+
+| 原登记 | 原宿主 → 当前宿主 | 保留或调整原因 |
+| --- | --- | --- |
+| `tests/yxx-h5-page-runtime.test.mts` | 混合 → 混合 | 测试页面模块、导航和隔离组件，必须读取 TSX 与受控替身。 |
+| `tests/yxx-h5-media-controller.test.mts` | 混合 → 混合 | 上传控制器测试替换设备接口，保留 Worker 源码与类型边界。 |
+| `tests/yxx-current-migrations.integration.test.mts` | 混合 → 混合 | 同时验证隔离库迁移和按 Git 版本读取的迁移清单。 |
+| `tests/yxx-current-evidence.test.mts` | 混合 → 混合 | 对照构建清单、实际制品与原始证据。 |
+| `tests/yxx-current-readiness-cli.test.mts` | 混合 → 混合 | 验证签出目录、CLI 和候选身份不一致时的拒绝。 |
+| `tests/yxx-current-readiness.test.mts` | 混合 → 混合 | 检查原始配置、换行及制品漂移。 |
+| `tests/yxx-current-history.test.mts` | 混合 → 混合 | 构造 Git 历史并验证已发布证据身份。 |
+| `tests/p1-foundation-cli.test.mts` | 混合 → 混合 | 检查源仓库的 npm 命令能否只启动已校验制品。 |
+| `.github/review/pr-evidence-delta.test.mjs` | 源码 → 源码 | Git 差异、证据增删与发布边界依赖真实提交。 |
+| `.github/review/verify-published-history.test.mjs` | 源码 → 源码 | 核对检出深度、合并父节点和历史证据。 |
+| `tests/arch-005-time-contract-architecture.test.mjs` | 源码 → 源码 | 架构检查直接审阅时间合同与实现边界。 |
+| `tests/arch-006-rule-first-service-loop.test.mjs` | 源码 → 源码 | 核对规则优先服务链源码和历史清单。 |
+| `tests/g0-008-capability-freeze.test.mjs` | 源码 → 源码 | 冻结能力使用计划和文档作为输入。 |
+| `tests/p1-004-service-intake.test.mjs` | 混合 → 制品 | PowerShell UI 守卫读取独立脚本，不能由 Node 运行文件替代。 |
+| `tests/p1-012-wecom-burst-ui-script.test.mjs` | 源码 → 源码 | 改用受验制品内的业务模块、迁移和核验脚本检查实际 SQL 及错误映射。 |
+| `tests/p2-003-realtime-event-log.test.mjs` | 混合 → 制品 | 检查实际运行 SQL 先裁剪授权范围，再限制条数和读取载荷。 |
+| `tests/p2-006-workbench-timezone-browser.test.mjs` | 混合 → 混合 | 用网页指定的编译器独立验证时区格式化函数及浏览器结果。 |
+| `tests/p2-012-schema-live-guards.test.mjs` | 源码 → 源码 | 有意对照验证宿主脚本、外发限制与原始场景清单。 |
+| `tests/p2-016-schema-contract.test.mjs` | 源码 → 源码 | 读取完整 OpenAPI、声明与独立历史校验器。 |
+| `tests/p2-g2-cli-network.test.mjs` | 混合 → 混合 | 校验源码根的隔离候选和编译后的 CLI 网络保护。 |
+| `tests/v1-3-architecture-baseline.test.mjs` | 源码 → 制品 | 退役快捷入口检查改用编译包内的命令清单和实际路径，补以构建布局检查。 |
+| `tests/v1-4-architecture-baseline.test.mjs` | 源码 → 源码 | 必须读取架构规划、源契约和现行校验器。 |
+| `tests/yxx-ss-002-contract.test.mjs` | 混合 → 混合 | 运行模块与源仓库目录计划交叉核对。 |
+| `tests/yxx-ss-004-orchestration.integration.test.mjs` | 混合 → 制品 | 改从编译后的处理器检查 Web 来源与投递模式，并执行真实隔离库编排。 |
+| `tests/yxx-ss-008-validation-scope.test.mjs` | 源码 → 源码 | 固定历史签出和范围。保留原复核义务。 |
+| `tests/yxx-ss-009-evidence.test.mjs` | 源码 → 源码 | 验证历史证据、Git 版本和不可变清单。 |
+| `tests/yxx-ss-009-governance.test.mjs` | 源码 → 源码 | 验证变更分类与历史边界。 |
+| `tests/yxx-ss-010-contract.test.mjs` | 混合 → 混合 | 使用指定祖先、证据目录与当前编译模块共同判定。 |
+| `tests/yxx-h5-frontend.test.mts` | 混合 → 混合 | 检验 H5 源输入、生产资源和构建边界。 |
+| `tests/pc-admin-legacy-retirement.browser.test.mts` | 混合 → 制品 | 网页回归改查实际制品是否缺少旧界面，源资源清单限制由工具测试单独验证。 |

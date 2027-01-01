@@ -779,19 +779,6 @@
   ],
   "history": [
     {
-      "path": "tests/t35-late-read-success.browser.test.mts",
-      "class": "historical",
-      "risk": "Late committed read ACK must not restore previous account scope; old SESSION case fixes a 160px viewport",
-      "applicable": true,
-      "disposition": "Old layout/height scenario is historical-only by default; current authority/recovery checks remain required. Editing this file explicitly selects it; do not classify new failures away.",
-      "replacement": [
-        "tests/t35-account-switch.browser.test.mts",
-        "tests/t35-current-authority-wait.integration.test.mts",
-        "tests/t35-unknown-read.browser.test.mts"
-      ],
-      "triggers": []
-    },
-    {
       "path": "tests/yxx-ss-009-capacity.integration.test.mjs",
       "class": "historical",
       "risk": "Original SS009 candidate capacity and repeated full-app setup",
@@ -2083,10 +2070,14 @@
     {
       "path": "tests/t35-late-read-denial.browser.test.mts",
       "class": "on-demand",
-      "risk": "Personal read position (个人已读) beyond the required authority/UNKNOWN read checks",
-      "applicable": false,
-      "disposition": "个人已读 is enhanced collaboration. pr-read-safety keeps its account-switch, authority-wait and UNKNOWN checks in the default PC profile. Runs when personal-read code changes. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
-      "replacement": [],
+      "risk": "Late committed and denied read bodies during an actual account switch",
+      "applicable": true,
+      "disposition": "Direct changes and read-position risk select both account-switch outcomes. Ordinary PC changes always retain the three independent read safety checks.",
+      "replacement": [
+        "tests/t35-account-switch.browser.test.mts",
+        "tests/t35-current-authority-wait.integration.test.mts",
+        "tests/t35-unknown-read.browser.test.mts"
+      ],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:personal[-_]read|read[-_]position)"
       ]
@@ -3287,24 +3278,6 @@
       ]
     },
     {
-      "path": "tests/wbint-t43-four-source-first.browser.test.mts",
-      "class": "historical",
-      "risk": "T43 whole-candidate isolation acceptance on one fixed candidate",
-      "applicable": false,
-      "disposition": "Old candidate acceptance; its record binds the original candidate. Current main-chain, authority and recovery risks are covered by the default profiles. Not selected by PR CI; named selections keep it for manual reproduction.",
-      "replacement": [],
-      "triggers": []
-    },
-    {
-      "path": "tests/wbint-t43-four-source-service-loop.browser.test.mts",
-      "class": "historical",
-      "risk": "T43 whole-candidate isolation acceptance on one fixed candidate",
-      "applicable": false,
-      "disposition": "Old candidate acceptance; its record binds the original candidate. Current main-chain, authority and recovery risks are covered by the default profiles. Not selected by PR CI; named selections keep it for manual reproduction.",
-      "replacement": [],
-      "triggers": []
-    },
-    {
       "path": "tests/wbint-t43-incident-delivery.browser.test.mts",
       "class": "out-of-scope",
       "risk": "Incident (公共故障) candidate, follow-up, owner transfer, internal disposition, safe summary and delivery control",
@@ -3314,24 +3287,6 @@
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:[Ii]ncident|[Pp]ublic[-_]?[Pp]rogress|[Oo]wner[-_]?[Tt]ransfer)"
       ]
-    },
-    {
-      "path": "tests/wbint-t43-material-projection.integration.test.mts",
-      "class": "historical",
-      "risk": "T43 whole-candidate isolation acceptance on one fixed candidate",
-      "applicable": false,
-      "disposition": "Old candidate acceptance; its record binds the original candidate. Current main-chain, authority and recovery risks are covered by the default profiles. Not selected by PR CI; named selections keep it for manual reproduction.",
-      "replacement": [],
-      "triggers": []
-    },
-    {
-      "path": "tests/wbint-t43-competition-recovery.browser.test.mts",
-      "class": "historical",
-      "risk": "T43 whole-candidate isolation acceptance on one fixed candidate",
-      "applicable": false,
-      "disposition": "Old candidate acceptance; its record binds the original candidate. Current main-chain, authority and recovery risks are covered by the default profiles. Not selected by PR CI; named selections keep it for manual reproduction.",
-      "replacement": [],
-      "triggers": []
     },
     {
       "path": "tests/all43-incident-draft-transient.browser.test.mts",

@@ -1,5 +1,4 @@
 import {assertLoopbackDatabaseUrl,loopbackFixtureUrl} from '../app/server/src/platform/loopback-database.mjs';
-import { sourceFile } from './helpers/migration-roots.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -1070,17 +1069,17 @@ test('migration is limited to Service Intake, message relations and Intake audit
   assert.doesNotMatch(sql, /\bVARCHAR\b/iu);
 
   const source = readFileSync(
-    sourceFile('app/server/src/p1-004-service-intake.mjs'),
+    new URL('../app/server/src/p1-004-service-intake.mjs',import.meta.url),
     'utf8',
   );
   assert.match(source, /GREATEST\(4,\s*char_length\([^)]*sequence_value/iu);
   const migrationRunner = readFileSync(
-    sourceFile('app/server/scripts/p1-004-migrate.mjs'),
+    new URL('../app/server/scripts/p1-004-migrate.mjs',import.meta.url),
     'utf8',
   );
   assert.match(migrationRunner, /mapServiceIntakeMigrationFailure\(error\)/u);
   const verifier = readFileSync(
-    sourceFile('app/server/scripts/p1-004-verify.mjs'),
+    new URL('../app/server/scripts/p1-004-verify.mjs',import.meta.url),
     'utf8',
   );
   assert.match(verifier, /pilot_ticket_schema_exists:\s*false/u);

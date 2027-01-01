@@ -308,7 +308,9 @@ test('gate validation rejects unknown and triggerless entries and handles both s
 });
 
 test('historical-only checks cannot silently enter defaults, but a direct edit of a still-applicable one selects it explicitly',()=>{
-  const p=policy(),h=p.history.find(h=>h.applicable);assert.ok(h);
+  const p=policy(),h=p.history.find(h=>h.path==='tests/t35-late-read-denial.browser.test.mts');assert.ok(h?.applicable);
+  assert.equal(p.history.filter(row=>row.class==='historical').length,4);
+  assert.ok(p.history.filter(row=>row.class==='historical').every(row=>row.path.startsWith('tests/yxx-ss-009-')));
   assert.ok(!paths(plan('app/pc-admin/src/Feature.tsx')).includes(h.path));
   const direct=plan(h.path);assert.ok(paths(direct).includes(h.path));assert.equal(direct.history.find(r=>r.path===h.path)?.status,'DIRECT_CHANGE_REQUIRES_CHECK');
   const altered=structuredClone(routes);altered.selections['pr-pc']=[h.path];assert.throws(()=>planChanges(p,altered,[]),/HISTORY_IN_DEFAULT/u);
@@ -318,7 +320,7 @@ test('historical-only checks cannot silently enter defaults, but a direct edit o
 
 const status=(p:ReturnType<typeof plan>,file:string)=>p.history.find(h=>h.path===file)?.status;
 test('a legacy test edited only for copy is reported, not executed, and never silently dropped',()=>{
-  for(const file of ['tests/wbint-t27-unknown.browser.test.mts','tests/t28-followup-draft.browser.test.mts','tests/t37-shared-time-card-list.browser.test.mts','tests/wbint-t43-competition-recovery.browser.test.mts','tests/conversation-inbox.browser.test.mts']){
+  for(const file of ['tests/wbint-t27-unknown.browser.test.mts','tests/t28-followup-draft.browser.test.mts','tests/t37-shared-time-card-list.browser.test.mts','tests/conversation-inbox.browser.test.mts']){
     const p=plan(file);assert.ok(!paths(p).includes(file),file);assert.equal(status(p,file),'EDITED_NOT_SELECTED',file);
     assert.ok(p.history.find(h=>h.path===file)?.reason.length,file);
     assert.ok(p.build&&paths(p).length>0,'the PC profile still runs; an edit never becomes an empty pass');

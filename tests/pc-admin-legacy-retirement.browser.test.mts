@@ -1,7 +1,8 @@
+import {existsSync} from 'node:fs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
-import {mkdir,writeFile,readFile} from 'node:fs/promises';
+import {mkdir,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {createHash,randomUUID} from 'node:crypto';
@@ -9,7 +10,6 @@ import {createWorkbenchStaticHandler} from '../app/server/src/p2-006-workbench-s
 import {withT32Fixture,seedT32SessionExceptions} from './helpers/t32-notification-exception-fixture.mjs';
 import {launchSystemBrowser,closeBrowserTestResources} from './helpers/p2-006-browser-harness.mjs';
 import {clickWorkbenchControl} from './helpers/heroui-workbench-controls.mjs';
-import {testRoots} from './helpers/migration-roots.mjs';
 
 const portals={
  '/workbench':'/workbench/app/','/workbench/':'/workbench/app/',
@@ -48,7 +48,7 @@ test('formal PC aliases redirect without old assets and the current bundle keeps
    const links=await browser.evaluate("[...document.querySelectorAll('[data-exception-detail] a')].map(n=>n.getAttribute('href'))");assert.ok(Array.isArray(links)&&links.length>0&&links.every(value=>typeof value==='string'&&value.startsWith('/workbench/app/')));
    assert.equal(requests.some(path=>path.startsWith('/static/workbench/')),false);assert.deepEqual(posts,[]);assert.equal(seed.senderCalls(),calls);
    const file=join(directory,'new-detail-1280.png'),bytes=Buffer.from(await browser.screenshot(),'base64');await writeFile(file,bytes);console.log('WEB01_BROWSER '+JSON.stringify({surface:'CURRENT_PC_NO_LEGACY_UI',screenshots:[{file,width:bytes.readUInt32BE(16),height:bytes.readUInt32BE(20),sha256:createHash('sha256').update(bytes).digest('hex')}]}));
-   const {sourceRoot}=testRoots();const resourceManifest=JSON.parse(await readFile(join(sourceRoot,'tools/ts-migration/resources.json'),'utf8')) as {files:string[]};assert.equal(resourceManifest.files.some(path=>path.startsWith('web/p2-workbench/')),false);
+   assert.equal(existsSync(new URL('../web/p2-workbench/',import.meta.url)),false);
   }catch(error){failure=error;if(browser)await writeFile(join(directory,'failure.png'),Buffer.from(await browser.screenshot(),'base64'));}
   finally{f.runtime.server.off('request',observe);await closeBrowserTestResources([async()=>{await browser?.close();if(browser)assert.deepEqual(browser.ownedResourceState(),{processes:0,profiles:0,commandTimers:0,sockets:0});}],failure);}
  });

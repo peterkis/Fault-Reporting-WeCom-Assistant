@@ -438,3 +438,8 @@ test('human release excludes validation entrypoints, checks imports and only ins
  const pg=record(record(lock.packages)['node_modules/pg']);delete pg.integrity;
  assert.throws(()=>runtimeLock(lock),/UNPINNED/u);
 });
+
+test('retired workbench assets cannot be declared in the build input',()=>{
+ const manifest=record(JSON.parse(readFileSync(path.join(original,'tools/ts-migration/resources.json'),'utf8')) as unknown);
+ assert.equal(strings(manifest.files).some(file=>file.startsWith('web/p2-workbench/')),false);
+});
