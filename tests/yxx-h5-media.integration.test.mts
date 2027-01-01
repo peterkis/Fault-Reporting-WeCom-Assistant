@@ -1,3 +1,4 @@
+import {backupMediaInventory} from '../app/server/scripts/formal-db.mjs';
 import sharp from 'sharp';
 import {preparePhoto} from '../app/server/src/yxx-h5-visual-image.mjs';
 import {test} from 'node:test';
@@ -74,6 +75,23 @@ test('real PG private previews preserve the saved master, closed legacy metadata
  const one=await media.read({scope,ref:reserved.media_ref,requestRef,variant:'ORIGINAL',verifyCurrentRead:allow}),two=await media.read({scope,ref:reserved.media_ref,requestRef,variant:'THUMBNAIL',verifyCurrentRead:allow});assert.equal(media.resourceBudgetState().read_leases,2);assert.equal(media.resourceBudgetState().disk_operations,0);
  let allowed=true;const pending=media.read({scope,ref:reserved.media_ref,requestRef,variant:'THUMBNAIL',verifyCurrentRead:async()=>{if(!allowed)throw new Error('synthetic queued READ revoked');}}),outcome=assert.rejects(pending,/synthetic queued READ revoked/u);await waitForQueue(media);allowed=false;await one.close();await outcome;await two.close();assert.equal(media.resourceBudgetState().read_leases,0);
  await pool.query('UPDATE intake.web_media_upload SET expires_epoch_ms=created_epoch_ms+1 WHERE media_ref=$1::uuid',[reserved.media_ref]);await pool.query('UPDATE intake.web_request_binding SET revoked_at=platform.local_now() WHERE request_ref=$1',[requestRef]);assert.equal(await media.cleanupExpired(),1);assert.equal((await readdir(root)).some(file=>file.startsWith(reserved.media_ref)),false,'original and preview share expiry cleanup');
+},{thumbnail:async()=>({bytes:Buffer.from(JPEG),mime_type:'image/jpeg'})}));
+
+test('backup and restore skip purged BOUND and READY uploads but keep every live variant',{skip:!databaseUrl?'NOT_RUN: own loopback PG18 control URL required':false},async()=>fixture(async({pool,media,root})=>{
+ const add=async()=>{const item=await reserve(media);await upload(media,item.media_ref);return item.media_ref;};
+ const bound=await add();await bind(pool,media,[bound]);
+ assert.deepEqual(await media.processNextTranscode(),{processed:true});
+ const ready=await add(),live=await add();
+ const inventory=async()=>(await backupMediaInventory(pool)).rows.map(row=>[row.media_ref,row.variant]);
+ const before=await inventory();
+ assert.deepEqual(before.filter(([ref])=>ref===bound),[[bound,'ORIGINAL'],[bound,'THUMBNAIL']]);
+ assert.ok(before.some(([ref])=>ref===ready));
+ await pool.query('UPDATE intake.web_media_upload SET expires_epoch_ms=created_epoch_ms+1 WHERE media_ref=ANY($1::uuid[])',[[bound,ready]]);
+ assert.deepEqual(await inventory(),before,'expiry alone does not prove that files were removed');
+ assert.equal(await media.cleanupExpired(),2);
+ assert.equal((await pool.query("SELECT 1 FROM intake.web_media_upload WHERE state IN ('READY','BOUND') AND purged_epoch_ms IS NOT NULL")).rowCount,2);
+ assert.deepEqual((await readdir(root)).filter(file=>file.startsWith(bound)||file.startsWith(ready)),[]);
+ assert.deepEqual(await inventory(),[[live,'ORIGINAL']]);
 },{thumbnail:async()=>({bytes:Buffer.from(JPEG),mime_type:'image/jpeg'})}));
 
 test('real PG media checks current READ before each 64 KiB block and retains the master when thumbnail conversion fails',{skip:!databaseUrl?'NOT_RUN: own loopback PG18 control URL required':false},async()=>fixture(async({pool,media})=>{

@@ -58,13 +58,16 @@ async function transfer(db:URL,folder:string,key:Buffer,snapshot?:string){
  return fingerprint(artifactPath);
 }
 
-const backupMedia=`SELECT media_ref::text,kind,v.variant,v.mime_type,v.size::int AS byte_size,v.sha256 FROM intake.web_media_upload
+// Expiry schedules cleanup. Only the purge marker confirms that the files were removed.
+export function backupMediaInventory(db:Pick<PostgresPool,'query'>){
+ return db.query<H5MediaObject>(`SELECT media_ref::text,kind,v.variant,v.mime_type,v.size::int AS byte_size,v.sha256 FROM intake.web_media_upload
    CROSS JOIN LATERAL (VALUES
     ('ORIGINAL',mime_type,byte_size,sha256),
     ('PLAYABLE',playback_mime_type,playback_byte_size,CASE WHEN kind='VOICE' AND playback_status='READY' THEN playback_sha256 END),
     ('THUMBNAIL',thumbnail_mime_type,thumbnail_byte_size,CASE WHEN thumbnail_status='READY' THEN thumbnail_sha256 END)
    ) v(variant,mime_type,size,sha256)
-   WHERE state IN ('BOUND','READY') AND v.sha256 IS NOT NULL ORDER BY media_ref,v.variant`;
+   WHERE state IN ('BOUND','READY') AND purged_epoch_ms IS NULL AND v.sha256 IS NOT NULL ORDER BY media_ref,v.variant`);
+}
 
 async function backup(pool:PostgresPool,db:URL,expected:string,folder:string){
  if(!path.isAbsolute(folder)||path.resolve(folder)===path.parse(folder).root)throw Error('DB_BACKUP_DIRECTORY');
@@ -79,7 +82,7 @@ async function backup(pool:PostgresPool,db:URL,expected:string,folder:string){
   const status=await inspectOrApply(pool,expected,'verify');
   const snapshot=(await tx.query<{token:string}>('SELECT pg_export_snapshot() AS token')).rows[0]?.token;
   if(!snapshot)throw Error('DB_SNAPSHOT');
-  const rows=await tx.query<H5MediaObject>(backupMedia);
+  const rows=await backupMediaInventory(tx);
   if(rows.rows.length&&(!root||!path.isAbsolute(root)||!key||!/^([0-9a-f]{2}){32}$/iu.test(key)))throw Error('DB_MEDIA_REQUIRED');
   const parent=path.dirname(path.resolve(folder));
   if(await realpath(parent)!==parent)throw Error('DB_BACKUP_DIRECTORY');
@@ -168,7 +171,7 @@ async function rehearseRestore(pool:PostgresPool,db:URL,expected:string,folder:s
  if(destination&&mediaKey&&info.media.length){
   const bytes=Buffer.from(mediaKey,'hex'),store=createYxxH5MediaPrivateStore({root:destination,key:bytes});bytes.fill(0);
   try{
-   const assets=await pool.query<H5MediaObject>(backupMedia);
+   const assets=await backupMediaInventory(pool);
    if(assets.rowCount!==info.media.length)throw Error('DB_MEDIA_INVALID');
    for(const asset of assets.rows){const plain=await store.read(asset,new AbortController().signal);plain.fill(0);}
   }finally{await store.close();}
