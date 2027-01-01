@@ -24,7 +24,7 @@ import {validateYxxEntryConfig} from '../app/server/src/p2-g2-yixiaoxiu-contract
 import {createYxxDelegatedIdentityMapping} from '../app/server/src/p2-g2-yixiaoxiu-delegated-identity.mjs';
 import {createApplicationMemberVerifier} from '../app/server/src/wecom-application-member.mjs';
 import {createWeComAppTokenProvider} from '../app/server/src/p2-g2-wecom-app-token.mjs';
-import {createP2016Runtime} from '../app/server/src/p2-016-runtime.mjs';
+import {createP2016Runtime} from './helpers/isolated-workbench-runtime.mjs';
 import {createP2016OrchestrationWorker} from '../app/server/src/p2-016-orchestration-adapters.mjs';
 import {createYxxH5Runtime} from '../app/server/src/yxx-h5-runtime.mjs';
 import {createPilotAccessService} from '../app/server/src/p1-009-pilot-access-workbench.mjs';

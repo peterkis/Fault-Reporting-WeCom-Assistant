@@ -1,5 +1,5 @@
 import {spawn,spawnSync,type SpawnSyncOptionsWithStringEncoding,type SpawnSyncReturns} from 'node:child_process';
-import {existsSync,lstatSync,mkdtempSync,readFileSync,writeFileSync} from 'node:fs';
+import {existsSync,lstatSync,mkdtempSync,readFileSync,readdirSync,rmdirSync,unlinkSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -12,6 +12,56 @@ const digest=(bytes:Buffer)=>createHash('sha256').update(bytes).digest('hex');
 let prepared:{executable:string;sha256:string;source:string;sourceSha256:string}|undefined;
 function plain(value:unknown):value is Record<string,unknown>{return Boolean(value)&&typeof value==='object'&&!Array.isArray(value);}
 function noLinks(file:string){let current=path.resolve(file);for(;;){if(existsSync(current)&&lstatSync(current).isSymbolicLink())throw Error('OWNED_PROCESS_REPARSE_REFUSED');const parent=path.dirname(current);if(parent===current)return;current=parent;}}
+// Never sweep a temp root. A process may dispose only the exact compiler
+// outputs it created, after every owned job has reported a clean exit.
+const openJobs=new Set<string>();
+const completed=new WeakMap<OwnedSpawnResult,string>();
+function registerHelperCleanup(directory:string){
+  const files=['OwnedProcessJob.cs','OwnedProcessJob.exe','compile.log','identity.json'];
+  const original=lstatSync(directory,{bigint:true});
+  const proofs=files.map(name=>{
+    const file=path.join(directory,name);
+    return {file,ino:lstatSync(file,{bigint:true}).ino,sha:digest(readFileSync(file))};
+  });
+  process.once('exit',code=>{
+    if(code!==0||openJobs.size)return;
+    try{
+      noLinks(directory);
+      const current=lstatSync(directory,{bigint:true});
+      if(original.dev!==current.dev||original.ino!==current.ino||!current.isDirectory())return;
+      const entries=readdirSync(directory);
+      if(entries.length!==files.length||entries.some(name=>!files.includes(name)))return;
+      for(const {file,ino,sha} of proofs){
+        const stat=lstatSync(file,{bigint:true});
+        if(!stat.isFile()||stat.nlink!==1n||stat.ino!==ino||digest(readFileSync(file))!==sha)return;
+      }
+      for(const {file} of proofs)unlinkSync(file);
+      rmdirSync(directory);
+    }catch{process.stderr.write('OWNED_PROCESS_HELPER_RETAINED\n');}
+  });
+}
+/** Only after all TAP/trace assertions pass. Never discard failed, altered or unarchived output. */
+export function retireArchivedStreams(result:OwnedSpawnResult,tap:string,stderr:string){
+ const directory=completed.get(result);
+ if(!directory||directory!==result.ownership_receipt||result.error||result.status!==0)return false;
+ completed.delete(result);
+ try{
+  noLinks(directory);
+  const proof=closed(directory);
+  if(proof.root_pid!==result.pid||proof.status!=='COMPLETED'||proof.root_exit_code!==0||proof.forced_cleanup)return false;
+  if(path.resolve(tap)===path.resolve(stderr)||[tap,stderr].some(file=>path.dirname(path.resolve(file))===directory))return false;
+  const streams=[[path.join(directory,'stdout.log'),tap],[path.join(directory,'stderr.log'),stderr]] as const;
+  for(const [source,archive] of streams){
+   noLinks(source);noLinks(archive);
+   const a=lstatSync(source,{bigint:true}),b=lstatSync(archive,{bigint:true});
+   if(!a.isFile()||!b.isFile()||a.nlink!==1n||b.nlink!==1n||a.dev===b.dev&&a.ino===b.ino
+     ||a.size!==b.size||!readFileSync(source).equals(readFileSync(archive)))return false;
+  }
+  for(const [file]of streams)unlinkSync(file);
+  return true;
+ }catch{return false;}
+}
+
 function prepare(){
   if(process.platform!=='win32')throw Error('OWNED_PROCESS_WINDOWS_REQUIRED');
   if(prepared){
@@ -27,7 +77,9 @@ function prepare(){
   writeFileSync(path.join(directory,'compile.log'),(result.stdout??'')+(result.stderr??''));
   if(result.error)throw result.error;if(result.status!==0)throw Error('OWNED_PROCESS_NATIVE_COMPILE_FAILED');
   prepared={executable,sha256:digest(readFileSync(executable)),source,sourceSha256:digest(bytes)};
-  writeFileSync(path.join(directory,'identity.json'),JSON.stringify(prepared));return executable;
+  writeFileSync(path.join(directory,'identity.json'),JSON.stringify(prepared),{flag:'wx'});
+  if(!result.stderr&&!result.stdout)registerHelperCleanup(directory);
+  return executable;
 }
 function launchSpec(executable:string,args:readonly string[],options:{cwd?:string|URL|undefined;timeout?:number|undefined;maxBuffer?:number|undefined;windowsVerbatimArguments?:boolean|undefined},profile:string|null){
   if(!path.isAbsolute(executable)||args.some(value=>value.includes('\0')))throw Error('OWNED_PROCESS_INVALID_COMMAND');
@@ -36,6 +88,7 @@ function launchSpec(executable:string,args:readonly string[],options:{cwd?:strin
   const spec=path.join(directory,'launch.json');
   writeFileSync(spec,JSON.stringify({schema_version:1,owner_pid:process.pid,executable,args,cwd,profile,
     timeout_ms:options.timeout??0,max_output_bytes:options.maxBuffer??1024*1024,verbatim:options.windowsVerbatimArguments===true}),{flag:'wx'});
+  openJobs.add(directory);
   return {directory,spec,cwd};
 }
 function closed(directory:string):Closed{
@@ -61,6 +114,9 @@ export function ownedSpawnSync(executable:string,args:readonly string[],options:
   if(options.stdio==='inherit'){process.stdout.write(out);process.stderr.write(err);}
   if(proof.status==='TIMEOUT')response.error=Object.assign(Error('Owned subprocess exceeded its original deadline'),{code:'ETIMEDOUT'});
   else if(proof.status!=='COMPLETED')response.error=Object.assign(Error('Owned subprocess failed: '+(proof.error_code??proof.status)),{code:proof.error_code??'OWNED_PROCESS_FAILED'});
+  if(!response.error&&proof.status==='COMPLETED'&&proof.root_exit_code===0&&!proof.forced_cleanup){
+    openJobs.delete(launch.directory);completed.set(response,launch.directory);
+  }
   return response;
 }
 
@@ -78,7 +134,9 @@ export async function launchOwnedProcess(options:{executable:string;args:readonl
     const dispose=async()=>{
       if(child.exitCode===null&&child.signalCode===null)writeFileSync(path.join(launch.directory,'terminate'),'stop\n',{flag:'w'});
       await waitEnd();
-      const final=closed(launch.directory);if(final.root_pid!==proof.root_pid)throw Error('OWNED_PROCESS_IDENTITY_CHANGED');return final;
+      const final=closed(launch.directory);if(final.root_pid!==proof.root_pid)throw Error('OWNED_PROCESS_IDENTITY_CHANGED');
+      if(final.status==='COMPLETED'&&final.root_exit_code===0&&!final.forced_cleanup)openJobs.delete(launch.directory);
+      return final;
     };
     const close=()=>closing??=dispose();
     return {child,proof,receiptDirectory:launch.directory,close};

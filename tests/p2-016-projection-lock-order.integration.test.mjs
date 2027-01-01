@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createP2016Runtime} from '../app/server/src/p2-016-runtime.mjs';
+import {createP2016Runtime} from './helpers/isolated-workbench-runtime.mjs';
 import {createP2016OrchestrationWorker} from '../app/server/src/p2-016-orchestration-adapters.mjs';
 import {createP2016RealtimeProjector} from '../app/server/src/p2-016-realtime-projector.mjs';
 import {createP2G1InboundProjectionCoordinator} from '../app/server/src/p2-g1-inbound-projection-coordinator.mjs';

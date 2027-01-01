@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:net';
-import { createP2012Runtime } from '../app/server/src/p2-012-workbench-assembly.mjs';
+import { createP2012Runtime } from './helpers/isolated-workbench-runtime.mjs';
 import { applyFullSchemaThrough078 } from './helpers/full-schema-migrations.mjs';
 import { migrateP2012 } from '../app/server/scripts/p2-012-migrate.mjs';
 import { withP2012Database,applyThrough031,fixtureP2012 } from './helpers/p2-012-postgres-harness.mjs';

@@ -10,7 +10,7 @@ import {withT11Fixture,t11Http} from './t11-completion-fixture.mjs';
 import type {T11Fixture} from './t11-completion-fixture.mjs';
 import {seedPersistedIntake} from './p2-015-postgres-harness.mjs';
 import {createPilotTicketCore} from '../../app/server/src/p1-005-pilot-ticket-core.mjs';
-import {createP2016Runtime} from '../../app/server/src/p2-016-runtime.mjs';
+import {createP2016Runtime} from './isolated-workbench-runtime.mjs';
 import {createP2016ReporterAccess} from '../../app/server/src/p2-016-reporter-access.mjs';
 import {createP2016TicketNotificationProjector} from '../../app/server/src/p2-016-ticket-notification-projector.mjs';
 import {textHashP2016,transactionP2016} from '../../app/server/src/p2-016-domain-contracts.mjs';

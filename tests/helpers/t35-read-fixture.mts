@@ -2,7 +2,7 @@ import type {LocalMigrationDatabase} from '../../app/server/src/platform/loopbac
 import assert from 'node:assert/strict';
 import type {PostgresPool} from '../../app/server/src/platform/postgres-pool.mjs';
 import {withWeb01Fixture} from './web01-workbench-fixture.mjs';
-import {createP2016Runtime} from '../../app/server/src/p2-016-runtime.mjs';
+import {createP2016Runtime} from './isolated-workbench-runtime.mjs';
 import {createPilotAccessService} from '../../app/server/src/p1-009-pilot-access-workbench.mjs';
 import {migrateWorkbenchPersonalRead} from '../../app/server/scripts/workbench-personal-read-migrate.mjs';
 import {migrateTicketSelfHandling} from '../../app/server/scripts/ticket-self-handling-migrate.mjs';

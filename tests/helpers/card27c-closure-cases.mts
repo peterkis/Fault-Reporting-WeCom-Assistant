@@ -17,7 +17,7 @@ import {migrateWorkbenchFollowUpDueSignals} from '../../app/server/scripts/workb
 import {migrateWorkbenchSupplementFollowUp} from '../../app/server/scripts/workbench-supplement-follow-up-migrate.mjs';
 import {migrateWorkbenchManualReports} from '../../app/server/scripts/workbench-manual-reports-migrate.mjs';
 import {migrateWorkbenchPersonalRead} from '../../app/server/scripts/workbench-personal-read-migrate.mjs';
-import {createP2016Runtime} from '../../app/server/src/p2-016-runtime.mjs';
+import {createP2016Runtime} from './isolated-workbench-runtime.mjs';
 import {createP2016OrchestrationWorker} from '../../app/server/src/p2-016-orchestration-adapters.mjs';
 import {createYxxSelfServiceOrchestrator} from '../../app/server/src/yxx-self-service-orchestrator.mjs';
 import {listenConversationWorkbenchServer} from '../../app/server/src/p2-006-workbench-http.mjs';

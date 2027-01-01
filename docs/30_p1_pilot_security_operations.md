@@ -60,7 +60,7 @@
 
 ```text
 npm run p1:011:migrate
-npm run test:p1:011:integration
+npm run test:p1:011
 npm run p1:011:backup-restore:check
 $env:PILOT_BACKUP_RESTORE_DRILL_APPROVED = 'true'
 npm run p1:011:backup-restore:drill

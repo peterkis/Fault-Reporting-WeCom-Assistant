@@ -7,7 +7,7 @@ import {ownedHttp} from './t36-supplement-fixture.mjs';
 import type {launchSystemBrowser} from './p2-006-browser-harness.mjs';
 import {closeBrowserTestResources} from './p2-006-browser-harness.mjs';
 import {migrateWorkbenchSupplementFollowUp} from '../../app/server/scripts/workbench-supplement-follow-up-migrate.mjs';
-import {createP2016Runtime} from '../../app/server/src/p2-016-runtime.mjs';
+import {createP2016Runtime} from './isolated-workbench-runtime.mjs';
 import {createPilotAccessService} from '../../app/server/src/p1-009-pilot-access-workbench.mjs';
 import type {PilotRole} from '../../app/server/src/p1-009-pilot-access-workbench.mjs';
 import {createPilotTicketCore} from '../../app/server/src/p1-005-pilot-ticket-core.mjs';

@@ -14,7 +14,7 @@ import { createP2016TicketQuery } from '../app/server/src/p2-016-ticket-query.mj
 import { createP2016WorkbenchHttp } from '../app/server/src/p2-016-workbench-http.mjs';
 import { createP2016ManualReviewFacade } from '../app/server/src/p2-016-manual-review-facade.mjs';
 import { createP2016DeliveryControl } from '../app/server/src/p2-016-delivery-control.mjs';
-import { createP2012Runtime } from '../app/server/src/p2-012-workbench-assembly.mjs';
+import { createP2012Runtime } from './helpers/isolated-workbench-runtime.mjs';
 import { createPilotAccessService } from '../app/server/src/p1-009-pilot-access-workbench.mjs';
 import { createPilotWorkbenchAuthorizationAdapter } from '../app/server/src/p2-006-workbench-authorization.mjs';
 import {

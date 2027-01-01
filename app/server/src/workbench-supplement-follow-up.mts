@@ -15,7 +15,7 @@ import {createP2016CommandLedger,isCommandStorageFailure} from './p2-016-ticket-
 import {isNonProxyInstance} from './platform/transient-storage-failure.mjs';
 import {requireSameParentIds} from './workbench-command-parents.mjs';
 import {exactP2016,uuidP2016,failP2016,hashP2016,transactionP2016,localP2016,limitP2016,cursorTimestampP2016,cursorP2016,decodeCursorP2016} from './p2-016-domain-contracts.mjs';
-import {supplementFollowUpCapabilities,supplementFollowUpSchemaReady,SUPPLEMENT_FOLLOW_UP_MIGRATION_ID} from '../scripts/workbench-supplement-follow-up-migrate.mjs';
+import {supplementFollowUpCapabilities,supplementFollowUpSchemaReady,verificationCatalog} from './verification-probes.mjs';
 const PURPOSE='WORKBENCH_SUPPLEMENT_FOLLOW_UP';
 interface Material {source_intake_id:string;source_kind:'WEB'|'BOT';source_ref:string;revision:string;at:string;ordinal:string;source_id:string}
 // pg binds scalar strings and array elements as text. JSON objects escape embedded NULs.
@@ -150,7 +150,7 @@ export function createWorkbenchSupplementFollowUp({pool,query,enabled=false}:{po
    const relations=(await tx.query<{binding_present:boolean;migrations_present:boolean}>("SELECT to_regclass('pilot_ticket.workbench_supplement_reply_binding') IS NOT NULL AS binding_present,to_regclass('platform.schema_migration') IS NOT NULL AS migrations_present")).rows[0];
    if(relations?.binding_present!==true){
     // Only a host that never applied 062 retains the cold legacy receipt path.
-    if(relations?.migrations_present&&(await tx.query('SELECT 1 FROM platform.schema_migration WHERE migration_id=$1',[SUPPLEMENT_FOLLOW_UP_MIGRATION_ID])).rowCount)failP2016('DISABLED',503);
+    if(relations?.migrations_present&&(await tx.query('SELECT 1 FROM platform.schema_migration WHERE migration_id=$1',[(await verificationCatalog()).SUPPLEMENT_FOLLOW_UP_MIGRATION_ID])).rowCount)failP2016('DISABLED',503);
     return;
    }
    }

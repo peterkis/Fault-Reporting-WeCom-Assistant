@@ -22,8 +22,8 @@ import {
   listenConversationWorkbenchServer,
 } from '../app/server/src/p2-006-workbench-http.mjs';
 import { createWeComWorkbenchAuthentication } from '../app/server/src/p2-016-workbench-wecom-auth.mjs';
-import { createP2016Runtime, createSS010LimitedRuntime } from '../app/server/src/p2-016-runtime.mjs';
-import { createP2012Runtime } from '../app/server/src/p2-012-workbench-assembly.mjs';
+import { createP2016Runtime, createSS010LimitedRuntime } from './helpers/isolated-workbench-runtime.mjs';
+import { createP2012Runtime } from './helpers/isolated-workbench-runtime.mjs';
 import { cursorP2016, decodeCursorP2016, transactionP2016 } from '../app/server/src/p2-016-domain-contracts.mjs';
 import { requireWorkbenchSchemas } from '../app/server/src/workbench-schema-readiness.mjs';
 import { withP2015IsolatedDatabase } from './helpers/p2-015-postgres-harness.mjs';

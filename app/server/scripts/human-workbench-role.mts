@@ -1,7 +1,7 @@
 import {onCurrentDatabase} from '../src/platform/formal-database.mjs';
 import {createP2016TicketQuery} from '../src/p2-016-ticket-query.mjs';
 import {createWorkbenchFollowUpSchedules} from '../src/workbench-follow-up-schedules.mjs';
-import {followUpDueSchemaReady} from './workbench-follow-up-due-migrate.mjs';
+import {followUpDueSchemaReady} from '../src/verification-probes.mjs';
 import {createWorkbenchAttachmentStore} from '../src/workbench-attachment-store.mjs';
 import {requireManualSupplements} from '../src/manual-supplement-schema.mjs';
 import {manualFeedbackSchema} from '../src/manual-reporter-feedback-schema.mjs';
@@ -10,7 +10,7 @@ import {createWorkbenchActorAvatarWorker,actorAvatarSchemaReady} from '../src/wo
 import {mediaConversionDiagnosticsReady,mediaPreviewSchemaReady} from '../src/yxx-h5-media.mjs';
 import {h5ImageCompressionAvailable} from '../src/yxx-h5-media-transcode.mjs';
 import {pathToFileURL} from 'node:url';
-import {runApp,runGateway,runWorker} from './p2-g1-process-role.mjs';
+import {runApp,runGateway,runWorker} from './workbench-role-services.mjs';
 import {registeredMediaSource,readWorkbenchRoleSettings,readWorkbenchWorkerSettings,readWorkbenchH5RuntimeOptions,createWorkbenchNotificationOptions,resolveWorkbenchMention,configurationError} from '../src/human-workbench-configuration.mjs';
 import type {WorkbenchRole,WorkerRoleSettings} from '../src/human-workbench-configuration.mjs';
 import {humanMemberService} from '../src/workbench-profile.mjs';
@@ -49,12 +49,12 @@ import {createReporterPhoneDirectory} from '../src/workbench-reporter-phones.mjs
 import {createWorkbenchReporterDirectory} from '../src/workbench-reporter-directory.mjs';
 import {createTicketReporterProfileWorker,ticketReporterProfilesSchemaReady} from '../src/ticket-reporter-profiles.mjs';
 import {botReporterSexReady} from '../src/bot-reporter-sex.mjs';
-import {requireServiceClosureSchema} from './service-closure-migrate.mjs';
-import {requireCompletionDismissalSchema} from './completion-dismissal-migrate.mjs';
-import {requireNotificationVocabularySchema} from './notification-vocabulary-migrate.mjs';
-import {requireSystemClosureRestoreSchema} from './system-closure-restore-migrate.mjs';
-import {requireTicketTerminalAtSchema} from './ticket-terminal-at-migrate.mjs';
-import {claimIndexesSchemaReady} from './skip-locked-claims-migrate.mjs';
+import {requireServiceClosureSchema} from '../src/verification-probes.mjs';
+import {requireCompletionDismissalSchema} from '../src/verification-probes.mjs';
+import {requireNotificationVocabularySchema} from '../src/verification-probes.mjs';
+import {requireSystemClosureRestoreSchema} from '../src/verification-probes.mjs';
+import {requireTicketTerminalAtSchema} from '../src/verification-probes.mjs';
+import {claimIndexesSchemaReady} from '../src/verification-probes.mjs';
 import {requireWorkbenchSchemas,workbenchReleaseSchemaChecks} from '../src/workbench-schema-readiness.mjs';
 
 // Explicit recipe for this entry only. Unlisted Runtime options retain their defaults.

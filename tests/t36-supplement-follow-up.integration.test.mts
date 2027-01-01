@@ -22,7 +22,7 @@ import {withWeb01Fixture} from './helpers/web01-workbench-fixture.mjs';
 import {seedT36WebTicket,withT36WebFixture} from './helpers/t36-supplement-fixture.mjs';
 import {observeBlockedQuery,withParentTimeout} from './helpers/card42b-parent-prelock-timeout.mjs';
 import {observeWorkbenchRequest} from './helpers/card42a-sql-observer.mjs';
-import {createP2016Runtime} from '../app/server/src/p2-016-runtime.mjs';
+import {createP2016Runtime} from './helpers/isolated-workbench-runtime.mjs';
 import {createYxxSelfServiceAuthorization} from '../app/server/src/yxx-self-service-authorization.mjs';
 import {createYxxSelfServiceStore} from '../app/server/src/yxx-self-service-store.mjs';
 import {createYxxSelfServiceOrchestrator} from '../app/server/src/yxx-self-service-orchestrator.mjs';

@@ -17,7 +17,6 @@ type ErrorObservation = { message?: unknown } | null | undefined;
 
 import AiBot from '@wecom/aibot-node-sdk';
 
-import { createSafeSdkLogger } from './g0-002-sdk-lifecycle.mjs';
 
 export const P2_G1_GATEWAY_ERROR_CODES = Object.freeze({
   disabled: 'P2_G1_GATEWAY_DISABLED',
@@ -91,7 +90,8 @@ export function createP2G1WeComGateway({
       wsUrl,
       maxReconnectAttempts: 10,
       maxAuthFailureAttempts: 1,
-      logger: createSafeSdkLogger({ onHeartbeatTimerStarted: () => {} }) as SafeSdkLogger,
+      // Never log provider payloads or load the standalone G0 diagnostic executable.
+      logger: {debug(){},info(){},warn(){},error(){}},
     } as ClientOptions);
     if (!client || typeof client.on !== 'function' || typeof client.connect !== 'function' || typeof client.disconnect !== 'function' || typeof client.sendMessage !== 'function') {
       activeGateway = null;

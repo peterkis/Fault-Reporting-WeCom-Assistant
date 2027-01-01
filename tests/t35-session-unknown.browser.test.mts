@@ -6,7 +6,7 @@ import {mkdir,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {appendT22Item,withT22Fixture} from './helpers/wbint-t22-fixture.mjs';
-import {createP2016Runtime} from '../app/server/src/p2-016-runtime.mjs';
+import {createP2016Runtime} from './helpers/isolated-workbench-runtime.mjs';
 import {launchSystemBrowser,closeBrowserTestResources} from './helpers/p2-006-browser-harness.mjs';
 
 async function sessionCursorObservation(firstOnly:boolean){await withT22Fixture(async f=>{

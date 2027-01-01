@@ -3283,15 +3283,6 @@
       "requires_pyyaml": false
     },
     {
-      "path": "tests/t35-late-read-success.browser.test.mts",
-      "mode": "STAGED_RUNTIME",
-      "node_flags": [],
-      "requires_database": true,
-      "requires_browser": true,
-      "requires_powershell": false,
-      "requires_pyyaml": false
-    },
-    {
       "path": "tests/t35-late-read-denial.browser.test.mts",
       "mode": "STAGED_RUNTIME",
       "node_flags": [],
@@ -4013,7 +4004,7 @@
     },
     {
       "path": "tests/p1-004-service-intake.test.mjs",
-      "mode": "MIXED_EXPLICIT_ROOTS",
+      "mode": "STAGED_RUNTIME",
       "node_flags": [],
       "requires_database": true,
       "requires_browser": false,
@@ -4193,7 +4184,7 @@
     },
     {
       "path": "tests/p2-003-realtime-event-log.test.mjs",
-      "mode": "MIXED_EXPLICIT_ROOTS",
+      "mode": "STAGED_RUNTIME",
       "node_flags": [],
       "requires_database": false,
       "requires_browser": false,
@@ -5487,7 +5478,7 @@
     },
     {
       "path": "tests/v1-3-architecture-baseline.test.mjs",
-      "mode": "SOURCE_HOST",
+      "mode": "STAGED_RUNTIME",
       "node_flags": [],
       "requires_database": false,
       "requires_browser": false,
@@ -5532,7 +5523,7 @@
     },
     {
       "path": "tests/yxx-ss-004-orchestration.integration.test.mjs",
-      "mode": "MIXED_EXPLICIT_ROOTS",
+      "mode": "STAGED_RUNTIME",
       "node_flags": [],
       "requires_database": true,
       "requires_browser": false,
@@ -6935,24 +6926,6 @@
       "requires_pyyaml": false
     },
     {
-      "path": "tests/wbint-t43-four-source-first.browser.test.mts",
-      "mode": "STAGED_RUNTIME",
-      "node_flags": [],
-      "requires_database": true,
-      "requires_browser": true,
-      "requires_powershell": false,
-      "requires_pyyaml": false
-    },
-    {
-      "path": "tests/wbint-t43-four-source-service-loop.browser.test.mts",
-      "mode": "STAGED_RUNTIME",
-      "node_flags": [],
-      "requires_database": true,
-      "requires_browser": true,
-      "requires_powershell": false,
-      "requires_pyyaml": false
-    },
-    {
       "path": "tests/wbint-t43-incident-delivery.browser.test.mts",
       "mode": "STAGED_RUNTIME",
       "node_flags": [],
@@ -6962,7 +6935,7 @@
       "requires_pyyaml": false
     },
     {
-      "path": "tests/wbint-t43-material-projection.integration.test.mts",
+      "path": "tests/workbench-intake-projection.integration.test.mts",
       "mode": "STAGED_RUNTIME",
       "node_flags": [],
       "requires_database": true,
@@ -6971,7 +6944,7 @@
       "requires_pyyaml": false
     },
     {
-      "path": "tests/wbint-t43-competition-recovery.browser.test.mts",
+      "path": "tests/workbench-assignment-reconciliation.browser.test.mts",
       "mode": "STAGED_RUNTIME",
       "node_flags": [],
       "requires_database": true,
@@ -7361,7 +7334,7 @@
     },
     {
       "path": "tests/pc-admin-legacy-retirement.browser.test.mts",
-      "mode": "MIXED_EXPLICIT_ROOTS",
+      "mode": "STAGED_RUNTIME",
       "node_flags": [],
       "requires_database": true,
       "requires_browser": true,
@@ -7638,24 +7611,8 @@
       ],
       "environment": "ISOLATED_VALUES_NO_ENV_FILE"
     },
-    "test:p1:003:integration": {
-      "original": "node --env-file=.env.pilot --test tests/p1-003-channel-message-inbox.test.mjs",
-      "node_flags": [],
-      "patterns": [
-        "tests/p1-003-channel-message-inbox.test.mjs"
-      ],
-      "environment": "ISOLATED_VALUES_NO_ENV_FILE"
-    },
     "test:p1:004": {
       "original": "node --test tests/p1-004-service-intake.test.mjs",
-      "node_flags": [],
-      "patterns": [
-        "tests/p1-004-service-intake.test.mjs"
-      ],
-      "environment": "ISOLATED_VALUES_NO_ENV_FILE"
-    },
-    "test:p1:004:integration": {
-      "original": "node --env-file=.env.pilot --test tests/p1-004-service-intake.test.mjs",
       "node_flags": [],
       "patterns": [
         "tests/p1-004-service-intake.test.mjs"
@@ -7670,24 +7627,8 @@
       ],
       "environment": "ISOLATED_VALUES_NO_ENV_FILE"
     },
-    "test:p1:005:integration": {
-      "original": "node --env-file=.env.pilot --test tests/p1-005-pilot-ticket-core.test.mjs",
-      "node_flags": [],
-      "patterns": [
-        "tests/p1-005-pilot-ticket-core.test.mjs"
-      ],
-      "environment": "ISOLATED_VALUES_NO_ENV_FILE"
-    },
     "test:p1:006": {
       "original": "node --test tests/p1-006-ticket-state-actions.test.mjs",
-      "node_flags": [],
-      "patterns": [
-        "tests/p1-006-ticket-state-actions.test.mjs"
-      ],
-      "environment": "ISOLATED_VALUES_NO_ENV_FILE"
-    },
-    "test:p1:006:integration": {
-      "original": "node --env-file=.env.pilot --test tests/p1-006-ticket-state-actions.test.mjs",
       "node_flags": [],
       "patterns": [
         "tests/p1-006-ticket-state-actions.test.mjs"
@@ -7702,24 +7643,8 @@
       ],
       "environment": "ISOLATED_VALUES_NO_ENV_FILE"
     },
-    "test:p1:007:integration": {
-      "original": "node --env-file=.env.pilot --test tests/p1-007-notification-outbox.test.mjs",
-      "node_flags": [],
-      "patterns": [
-        "tests/p1-007-notification-outbox.test.mjs"
-      ],
-      "environment": "ISOLATED_VALUES_NO_ENV_FILE"
-    },
     "test:p1:008": {
       "original": "node --test tests/p1-008-first-acknowledgement.test.mjs",
-      "node_flags": [],
-      "patterns": [
-        "tests/p1-008-first-acknowledgement.test.mjs"
-      ],
-      "environment": "ISOLATED_VALUES_NO_ENV_FILE"
-    },
-    "test:p1:008:integration": {
-      "original": "node --env-file=.env.pilot --test tests/p1-008-first-acknowledgement.test.mjs",
       "node_flags": [],
       "patterns": [
         "tests/p1-008-first-acknowledgement.test.mjs"
@@ -7734,14 +7659,6 @@
       ],
       "environment": "ISOLATED_VALUES_NO_ENV_FILE"
     },
-    "test:p1:009:integration": {
-      "original": "node --env-file=.env.pilot --test tests/p1-009-pilot-access-workbench.test.mjs",
-      "node_flags": [],
-      "patterns": [
-        "tests/p1-009-pilot-access-workbench.test.mjs"
-      ],
-      "environment": "ISOLATED_VALUES_NO_ENV_FILE"
-    },
     "test:p1:010": {
       "original": "node --test tests/p1-010-ticket-closure.test.mjs",
       "node_flags": [],
@@ -7750,26 +7667,8 @@
       ],
       "environment": "ISOLATED_VALUES_NO_ENV_FILE"
     },
-    "test:p1:010:integration": {
-      "original": "node --env-file=.env.pilot --test tests/p1-010-ticket-closure.test.mjs",
-      "node_flags": [],
-      "patterns": [
-        "tests/p1-010-ticket-closure.test.mjs"
-      ],
-      "environment": "ISOLATED_VALUES_NO_ENV_FILE"
-    },
     "test:p1:011": {
       "original": "node --test tests/p1-011-pilot-operations-baseline.test.mjs tests/p1-011-encrypted-backup.test.mjs tests/p1-011-backup-restore-script.test.mjs",
-      "node_flags": [],
-      "patterns": [
-        "tests/p1-011-pilot-operations-baseline.test.mjs",
-        "tests/p1-011-encrypted-backup.test.mjs",
-        "tests/p1-011-backup-restore-script.test.mjs"
-      ],
-      "environment": "ISOLATED_VALUES_NO_ENV_FILE"
-    },
-    "test:p1:011:integration": {
-      "original": "node --env-file=.env.pilot --test tests/p1-011-pilot-operations-baseline.test.mjs tests/p1-011-encrypted-backup.test.mjs tests/p1-011-backup-restore-script.test.mjs",
       "node_flags": [],
       "patterns": [
         "tests/p1-011-pilot-operations-baseline.test.mjs",
@@ -8205,8 +8104,12 @@
     }
   },
   "selections": {
-    "skip-locked-claims": ["tests/skip-locked-claims-migration.integration.test.mts"],
-    "card42b-role-timeouts": ["tests/card42b-role-timeouts.integration.test.mts"],
+    "skip-locked-claims": [
+      "tests/skip-locked-claims-migration.integration.test.mts"
+    ],
+    "card42b-role-timeouts": [
+      "tests/card42b-role-timeouts.integration.test.mts"
+    ],
     "card42b-s2b1": [
       "tests/transient-storage-failure.test.mts",
       "tests/card42b-s2b1-transient-boundary.integration.test.mts"
@@ -9492,22 +9395,21 @@
       "tests/wbint-t42-board-complete-reopen.browser.test.mts"
     ],
     "wbint-t43-first": [
-      "tests/wbint-t43-four-source-first.browser.test.mts"
+      "tests/human-workbench-process.browser.test.mts"
     ],
     "wbint-t43-journeys": [
-      "tests/wbint-t43-four-source-service-loop.browser.test.mts",
+      "tests/human-workbench-process.browser.test.mts",
       "tests/wbint-t43-incident-delivery.browser.test.mts"
     ],
     "wbint-t43-risks": [
-      "tests/wbint-t43-material-projection.integration.test.mts",
-      "tests/wbint-t43-competition-recovery.browser.test.mts"
+      "tests/workbench-intake-projection.integration.test.mts",
+      "tests/workbench-assignment-reconciliation.browser.test.mts"
     ],
     "wbint-t43-whole": [
-      "tests/wbint-t43-four-source-first.browser.test.mts",
-      "tests/wbint-t43-four-source-service-loop.browser.test.mts",
+      "tests/human-workbench-process.browser.test.mts",
       "tests/wbint-t43-incident-delivery.browser.test.mts",
-      "tests/wbint-t43-material-projection.integration.test.mts",
-      "tests/wbint-t43-competition-recovery.browser.test.mts"
+      "tests/workbench-intake-projection.integration.test.mts",
+      "tests/workbench-assignment-reconciliation.browser.test.mts"
     ],
     "wbint-t43-related": [
       "tests/t20-feedback-contracts.test.mts",
@@ -9592,7 +9494,10 @@
       "tests/pc-admin-legacy-retirement.browser.test.mts",
       "tests/visual-regression.test.mts",
       "tests/pc-admin-card35c-states.browser.test.mts",
-      "tests/card42a-sql-contract.test.mts"
+      "tests/card42a-sql-contract.test.mts",
+      "tests/workbench-desktop-session-auth.browser.test.mts",
+      "tests/workbench-desktop-session-logout.browser.test.mts",
+      "tests/workbench-assignment-reconciliation.browser.test.mts"
     ],
     "pr-core": [
       "tests/formal-database.integration.test.mts",
@@ -9617,7 +9522,11 @@
       "tests/wbint-t19-manual-self-handling-authority.integration.test.mts",
       "tests/wbint-t17-manual-receipts.integration.test.mts",
       "tests/wbint-t22-realtime-tracer.browser.test.mts",
-      "tests/t11-completion.integration.test.mts"
+      "tests/t11-completion.integration.test.mts",
+      "tests/human-workbench-configuration.test.mts",
+      "tests/human-workbench-process.browser.test.mts",
+      "tests/human-workbench-directory.browser.test.mts",
+      "tests/workbench-intake-projection.integration.test.mts"
     ],
     "pr-notification": [
       "tests/card37a-notification-undo-window.test.mts",
@@ -9637,7 +9546,9 @@
     "pr-desktop": [
       "tests/pc-admin-electron.browser.test.mts",
       "tests/workbench-desktop-session.browser.test.mts",
-      "tests/workbench-desktop-session.gpu.browser.test.mts"
+      "tests/workbench-desktop-session.gpu.browser.test.mts",
+      "tests/workbench-desktop-session-auth.browser.test.mts",
+      "tests/workbench-desktop-session-logout.browser.test.mts"
     ],
     "pr-read-safety": [
       "tests/pc-admin-card37c-people-profile.integration.test.mts",
@@ -9651,7 +9562,9 @@
       "tests/p2-016-workbench-wecom-auth.test.mjs",
       "tests/mvp-application-members.integration.test.mts",
       "tests/p2-016-workbench-auth.integration.test.mjs",
-      "tests/yxx-h5-application-auth.test.mts"
+      "tests/yxx-h5-application-auth.test.mts",
+      "tests/workbench-desktop-session-auth.browser.test.mts",
+      "tests/workbench-desktop-session-logout.browser.test.mts"
     ],
     "pr-h5-api": [
       "tests/yxx-ss-007-native-http-errors.test.mjs",
@@ -9684,7 +9597,9 @@
     ]
   },
   "subprocess_entries": {
-    "tests/card42b-role-timeouts.integration.test.mts": ["app/server/scripts/db-role-timeouts.mts"],
+    "tests/card42b-role-timeouts.integration.test.mts": [
+      "app/server/scripts/db-role-timeouts.mts"
+    ],
     "tests/yxx-h5-migrate.integration.test.mts": [
       "app/server/scripts/yxx-h5-migrate.mts"
     ],

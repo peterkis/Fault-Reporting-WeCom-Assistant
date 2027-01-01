@@ -53,7 +53,7 @@ function renderMenu(state:ChromeState){
   menu.hidden=!state.menuOpen;
   if(!state.menuOpen)return;
   const update=state.menuUpdate;
-  document.getElementById('menuOfficial')!.hidden=!state.loginCompatibility||state.integrated;
+  document.getElementById('menuOfficial')!.hidden=state.recovery!=='upgrade'||state.integrated;
   const check=document.getElementById('menuCheck')!;
   const install=document.getElementById('menuInstall')!;
   const status=document.getElementById('menuStatus')!;
@@ -98,6 +98,7 @@ if(menu){
   });
 }
 const recoveryMessages={
+  upgrade:['工作台登录页需要更新','请更新客户端或联系管理员更新服务。你也可以从“更多操作”使用官方登录页。','重新加载'],
   offline:['工作台已离线','网络恢复后，将自动返回刚才的页面。','重新连接'],
   reconnecting:['正在重新连接','正在尝试打开刚才的页面，请稍候。','正在连接'],
   unavailable:['暂时连不上工作台','正在自动重试，你也可以手动重新连接。','立即重试'],
@@ -127,7 +128,6 @@ function render(state:ChromeState){
   document.querySelector('[data-startup]')?.toggleAttribute('hidden',!state.booting||!!state.recovery);
   renderRecovery(state.recovery);
   document.querySelector('[data-session-notice]')?.toggleAttribute('hidden',!state.loginExpired);
-  document.querySelector('[data-compatibility-notice]')?.toggleAttribute('hidden',!state.loginCompatibility);
   document.body.toggleAttribute('data-integrated',state.integrated);
   if(document.body.classList.contains('login-chrome')){
     const install=document.getElementById('installUpdate');
@@ -138,7 +138,7 @@ function render(state:ChromeState){
       install.setAttribute('aria-label',install.dataset.tip);
     }
     const menu=document.getElementById('menu');
-    menu?.toggleAttribute('hidden',!state.integrated&&!state.loginCompatibility);
+    menu?.toggleAttribute('hidden',!state.integrated&&state.recovery!=='upgrade');
     menu?.setAttribute('data-tip',state.integrated?'更多操作 (Alt+M)':'登录恢复选项');
   }
   maximize?.setAttribute('aria-label',state.maximized?'还原窗口':'最大化');maximize?.setAttribute('data-tip',state.maximized?'还原窗口':'最大化');

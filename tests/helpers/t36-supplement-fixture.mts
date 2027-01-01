@@ -17,7 +17,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {withT35Fixture} from './t35-read-fixture.mjs';
 import type {T35Fixture} from './t35-read-fixture.mjs';
 import {closeBrowserTestResources,launchSystemBrowser} from './p2-006-browser-harness.mjs';
-import {createP2016Runtime} from '../../app/server/src/p2-016-runtime.mjs';
+import {createP2016Runtime} from './isolated-workbench-runtime.mjs';
 import {createPilotAccessService} from '../../app/server/src/p1-009-pilot-access-workbench.mjs';
 import {createYxxSelfServiceAuthorization} from '../../app/server/src/yxx-self-service-authorization.mjs';
 import {createYxxSelfServiceStore} from '../../app/server/src/yxx-self-service-store.mjs';

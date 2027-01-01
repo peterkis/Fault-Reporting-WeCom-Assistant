@@ -9,7 +9,7 @@ import {launchSystemBrowser,closeBrowserTestResources} from './helpers/p2-006-br
 import {clickWorkbenchControl} from './helpers/heroui-workbench-controls.mjs';
 import {waitForAnimationsSettled} from './helpers/browser-animations.mjs';
 import {withWeb01Fixture} from './helpers/web01-workbench-fixture.mjs';
-import {createP2016Runtime} from '../app/server/src/p2-016-runtime.mjs';
+import {createP2016Runtime} from './helpers/isolated-workbench-runtime.mjs';
 
 test('Card 13 warms only the intended detail and keeps inactive waiting forms out of the layout',{timeout:90000},()=>withDetailRestructureFixture(async f=>{
   const ticket=f.tickets[0],cookie=f.browserCookies[0];assert.ok(ticket&&cookie?.url);

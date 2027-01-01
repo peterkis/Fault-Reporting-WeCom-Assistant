@@ -1,3 +1,4 @@
+import {createP2G1TestAuthentication} from '../src/p2-g1-test-authentication.mjs';
 import {requireTicketTerminalAtSchema} from './ticket-terminal-at-migrate.mjs';
 import type { PostgresPool } from '../src/platform/postgres-pool.mjs';
 import type { P2016ClosureFactory, ClosureNotificationInput } from '../src/p2-016-runtime.mjs';
@@ -44,7 +45,7 @@ export function createP2012WorkerExtension({pool,reporterAccess,identityHashKey,
 export async function main(argv=process.argv.slice(2)){
   if(typeof process.send!=='function'||argv.length!==1||!['--role=app','--role=worker','--role=gateway'].includes(argv[0] as string))throw new Error('P2_012_ROLE_INVALID');
   if((process.env.P2_G1_GATEWAY_ENABLED==='true'||process.env.P2_G1_SENDER_ENABLED==='true')&&P2012_LIVE_FUSES.some(k=>process.env[k]!=='true'))throw new Error('P2_012_LIVE_APPROVAL_REQUIRED');
-  if(argv[0]==='--role=app')return runApp({runtimeFactory:options=>createP2012Runtime({...options,...createThirdPartyStaffDirectoryProcessOptions({pool:options.pool,role:'APP'}),flags:P2016_TEST_FLAGS,incidentFlags:P2012_TEST_FLAGS,incidentTestLabel:true,
+  if(argv[0]==='--role=app')return runApp({fixtureAuthentication:createP2G1TestAuthentication,runtimeFactory:options=>createP2012Runtime({...options,...createThirdPartyStaffDirectoryProcessOptions({pool:options.pool,role:'APP'}),flags:P2016_TEST_FLAGS,incidentFlags:P2012_TEST_FLAGS,incidentTestLabel:true,
     personDestinationAuthorizer:personAuthorizer(options.pool),
     reporterOrigin:process.env.P2_012_REPORTER_ORIGIN,reporterHmacSecret:process.env.P2_012_REPORTER_HMAC_SECRET,
     allowedHosts:(process.env.P2_012_REPORTER_ALLOWED_HOSTS as string).split(',')})});

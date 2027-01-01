@@ -60,7 +60,7 @@ async function importRole(moduleName:string,overrides:Readonly<Record<string,str
 async function roleBeforeReady(moduleName:'human-workbench-role'|'p2-016-process-role',role:'worker'|'gateway',environment:NodeJS.ProcessEnv){
   const processUrl=moduleData('export default {env:globalThis.process.env,argv:[],send(){return true},once(){},exit(){throw Error("UNEXPECTED_PROCESS_EXIT")}};');
   const launchUrl=moduleData('export function runWorker(options){return options} export function runApp(){throw Error("UNEXPECTED_APP_START")} export function runGateway(options){return options}');
-  const module=await importRole(moduleName,{'./p2-g1-process-role.mjs':launchUrl},processUrl);
+  const module=await importRole(moduleName,{'./p2-g1-process-role.mjs':launchUrl,'./workbench-role-services.mjs':launchUrl},processUrl);
   assert.ok(module&&typeof module==='object'&&'main' in module&&typeof module.main==='function');
   const names=[...new Set([...Object.keys(environment),...Object.keys(h5Env),'YIXIAOXIU_H5_PERFORMANCE_ENABLED','YIXIAOXIU_H5_PROGRESS_ENABLED','YIXIAOXIU_H5_PREVIOUS_STATIC_ROOT','APP_SECRET','WECOM_BOT_SECRET','THIRD_STAFF_DIRECTORY_ENABLED','P2_G1_GATEWAY_ENABLED','P2_G1_SENDER_ENABLED'])];
   const original=new Map(names.map(name=>[name,process.env[name]]));
@@ -339,7 +339,7 @@ test('Gateway awaits its explicit schema guard before constructing intake or sta
     }`);
   const metricsUrl=moduleData('export const P2_G1_PROCESS_ROLES=["APP","WORKER","GATEWAY"];export function createP2G1ProcessMetrics(){return {sample(){return {}},close(){}};}');
   try{
-    const module=await importRole('p2-g1-process-role',{'../src/platform/postgres-pool.mjs':poolUrl,'../src/p2-g1-process-metrics.mjs':metricsUrl},processUrl);
+    const module=await importRole('workbench-role-services',{'../src/platform/postgres-pool.mjs':poolUrl,'../src/p2-g1-process-metrics.mjs':metricsUrl},processUrl);
     assert.ok(module&&typeof module==='object'&&'runGateway' in module&&typeof module.runGateway==='function');
     const options={beforeReady:async(input:Parameters<typeof requireServiceClosureSchema>[0])=>{trace.push('guard');await requireServiceClosureSchema(input);trace.push('guard-passed');},
       intakeFactory:()=>{trace.push('intake');return {accept:async()=>({ok:true})};},

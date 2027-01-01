@@ -8,7 +8,7 @@ import type {ClientRequest,Server} from 'node:http';
 import type {Socket} from 'node:net';
 import {withT09Fixture,object,rows,text,version} from './helpers/t09-fixture.mjs';
 import type {T09Http} from './helpers/t09-fixture.mjs';
-import {createP2016Runtime} from '../app/server/src/p2-016-runtime.mjs';
+import {createP2016Runtime} from './helpers/isolated-workbench-runtime.mjs';
 import {listenConversationWorkbenchServer} from '../app/server/src/p2-006-workbench-http.mjs';
 import {createPilotAccessService} from '../app/server/src/p1-009-pilot-access-workbench.mjs';
 

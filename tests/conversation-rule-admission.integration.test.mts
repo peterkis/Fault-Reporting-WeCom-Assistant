@@ -11,7 +11,7 @@ import type {InboxSession} from './helpers/conversation-inbox-fixture.mjs';
 import type {PostgresPool} from '../app/server/src/platform/postgres-pool.mjs';
 import type {T22Fixture} from './helpers/wbint-t22-fixture.mjs';
 import {createP2016OrchestrationWorker} from '../app/server/src/p2-016-orchestration-adapters.mjs';
-import {createP2016Runtime} from '../app/server/src/p2-016-runtime.mjs';
+import {createP2016Runtime} from './helpers/isolated-workbench-runtime.mjs';
 import {createCommunicationDeliveryWorker} from '../app/server/src/p2-004-communication-delivery-worker.mjs';
 import {composeConversationRuleAdmission} from '../app/server/src/conversation-rule-admission.mjs';
 import {MockResolvedDirectory} from '../app/server/src/p2-015-contact-journey.mjs';

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import{withWeb01Fixture}from'./web01-workbench-fixture.mjs';
-import{createP2016Runtime}from'../../app/server/src/p2-016-runtime.mjs';import type{P2016EnabledRuntime}from'../../app/server/src/p2-016-runtime.mjs';
+import{createP2016Runtime}from'./isolated-workbench-runtime.mjs';import type{P2016EnabledRuntime}from'../../app/server/src/p2-016-runtime.mjs';
 import type{T07Fixture}from'./t07-public-fixture.mjs';
 import {ensureCompletionDismissal} from './completion-dismissal.mjs';
 import{migrateTicketStaffCompletion}from'../../app/server/scripts/ticket-staff-completion-migrate.mjs';

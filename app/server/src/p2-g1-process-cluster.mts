@@ -1,5 +1,5 @@
 import type { ChildProcess } from 'node:child_process';
-import type { G1RoleCommand, G1ProviderResponse } from '../scripts/p2-g1-process-role.mjs';
+import type { G1RoleCommand, G1ProviderResponse } from '../scripts/workbench-role-services.mjs';
 import type { createP2G1TestAuthentication } from './p2-g1-test-authentication.mjs';
 type BrowserCookie = ReturnType<ReturnType<typeof createP2G1TestAuthentication>['browserCookie']>;
 export interface G1ClusterConfiguration {
@@ -26,7 +26,7 @@ import { fork } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
-import { P2_G1_TEST_AUTH_MAX_TTL_MS } from './p2-g1-test-authentication.mjs';
+import { P2_G1_TEST_AUTH_MAX_TTL_MS } from './workbench-auth-contract.mjs';
 
 const ROLES = Object.freeze(['APP', 'WORKER', 'GATEWAY']);
 const ROLE_METRIC_FIELDS = Object.freeze(['rss_bytes','heap_used_bytes','heap_total_bytes','external_bytes','cpu_percent','event_loop_delay_p95_ms',
@@ -72,10 +72,11 @@ export function createP2G1ProcessCluster(configuration: Partial<G1ClusterConfigu
     || Object.values(configuration.baseEnvironment).some(v => typeof v !== 'string'))) throw new TypeError('P2_G1_PROCESS_ENVIRONMENT_INVALID');
   const controlledTypes = configuration.controlledMessageTypes ?? [];
   if (!Array.isArray(controlledTypes) || controlledTypes.length > 8 || controlledTypes.some(t => !/^g2-[a-z-]{1,48}$/u.test(t))) throw new TypeError('P2_G1_PROCESS_CONTROL_INVALID');
-  const roleScript = fileURLToPath(configuration.roleScriptUrl ?? new URL('../scripts/p2-g1-process-role.mjs', import.meta.url));
+  const roleScript = fileURLToPath(configuration.roleScriptUrl ?? new URL('../scripts/p2-g1-isolated-role.mjs', import.meta.url));
   const children = new Map<string, ChildProcess>();
   const ready = new Map<string, RoleWaiter>();
   const pending = new Map<string, PendingRequest>();
+  let closing:Promise<Readonly<{stopped:boolean;process_count:number}>>|undefined;
   const exits = new Map<string, Promise<ExitRecord>>();
   const gatewayStatus = { enabled: configuration.gatewayEnabled, authenticated: false, reconnect_total: 0 };
   let workerReady = false;
@@ -247,7 +248,7 @@ export function createP2G1ProcessCluster(configuration: Partial<G1ClusterConfigu
 
   async function waitForCombinedReady(timeoutMs = 60_000) {
     const deadline = Date.now() + timeoutMs;
-    while (Date.now() < deadline) {
+    while (!stopping && Date.now() < deadline) {
       try {
         const response = await fetch(`${origin}/health/ready`, { signal: AbortSignal.timeout(2_000) });
         const body = await response.json() as { ok?: unknown };
@@ -262,8 +263,8 @@ export function createP2G1ProcessCluster(configuration: Partial<G1ClusterConfigu
     if (started || stopping) throw new Error('P2_G1_PROCESS_CLUSTER_STATE_INVALID');
     started = true;
     const waits = ROLES.map((role) => waitForRole(role));
-    for (const currentRole of ['GATEWAY', 'APP', 'WORKER']) spawnRole(currentRole);
     try {
+      for (const currentRole of ['GATEWAY', 'APP', 'WORKER']) spawnRole(currentRole);
       await Promise.all(waits);
       relayPeerStatus();
       const readiness = await waitForCombinedReady();
@@ -287,7 +288,7 @@ export function createP2G1ProcessCluster(configuration: Partial<G1ClusterConfigu
         }
         failure = new Error(prefix + [...checks].join(','));
       }
-      await stop();
+      await Promise.all([stop(),Promise.allSettled(waits)]);
       throw failure;
     }
   }
@@ -356,14 +357,25 @@ export function createP2G1ProcessCluster(configuration: Partial<G1ClusterConfigu
     const child = children.get(role);
     if (!child || child.exitCode !== null || child.signalCode !== null) return;
     try { if (child.connected) child.send({ type: 'stop' }, () => {}); } catch { /* bounded forced cleanup remains below */ }
-    const exited = await Promise.race([(exits.get(role) as Promise<ExitRecord>).then(() => true), delay(10_000).then(() => false)]);
-    if (!exited && child.exitCode === null && child.signalCode === null) child.kill();
-    await Promise.race([exits.get(role), delay(5_000)]);
+    const exit=exits.get(role);
+    if(!exit)return;
+    const waitForExit=async(ms:number)=>{
+      let timer:ReturnType<typeof setTimeout>|undefined;
+      try{return await Promise.race([exit.then(()=>true),new Promise<boolean>(resolve=>{timer=setTimeout(()=>resolve(false),ms);})]);}
+      finally{clearTimeout(timer);}
+    };
+    if(!await waitForExit(10_000)){
+      if(child.exitCode===null&&child.signalCode===null)child.kill();
+      await waitForExit(5_000);
+    }
   }
 
-  async function stop() {
-    if (stopping) return Object.freeze({ stopped: true, process_count: [...children.values()].filter((child) => child.exitCode === null && child.signalCode === null).length });
-    stopping = true;
+  function stop() {
+    return closing??=shutdown();
+  }
+  async function shutdown() {
+    stopping=true;
+    for(const wait of ready.values())wait.reject(new Error('P2_G1_PROCESS_CLUSTER_STOPPED'));
     await stopRole('WORKER');
     await stopRole('APP');
     await stopRole('GATEWAY');

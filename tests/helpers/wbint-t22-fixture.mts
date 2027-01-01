@@ -7,7 +7,7 @@ import {migrateTicketReporterProfiles} from '../../app/server/scripts/ticket-rep
 import {randomUUID} from 'node:crypto';
 import {withWeb01Fixture} from './web01-workbench-fixture.mjs';
 import {buildConversationThreadIdentity,buildConversationSessionScope} from '../../app/server/src/p2-001-conversation-contracts.mjs';
-import {createP2016Runtime} from '../../app/server/src/p2-016-runtime.mjs';
+import {createP2016Runtime} from './isolated-workbench-runtime.mjs';
 import {createP2G1TestAuthentication} from '../../app/server/src/p2-g1-test-authentication.mjs';
 import {computeTimelineCanonicalOrderKey} from '../../app/server/src/p2-002-timeline-projector.mjs';
 import type {G1AuthenticationPort} from '../../app/server/src/p2-g1-runtime.mjs';

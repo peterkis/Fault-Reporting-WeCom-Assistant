@@ -71,3 +71,7 @@ body[data-login-scene=ready] .login-preparing,body[data-login-scene=prepared] .l
 body[data-login-presentation=waiting] .login-response,body[data-login-presentation=waiting] .login-response::before,body[data-login-presentation=waiting] .login-gesture,body[data-login-presentation=waiting] .login-atmosphere,body[data-login-presentation=waiting] #login-backdrop::before{animation-play-state:paused}
 .login-noscript{position:fixed;bottom:20px;z-index:3;font-size:14px;color:#252c36}
 body[data-login-scene=ready] .loader,body:has([data-page-hidden=true]) .loader,body[data-offline=true] .loader{animation:none}
+
+.login-protocol-error{max-width:min(90vw,32rem);padding:var(--space-6,1.5rem);line-height:1.65}
+.login-protocol-error h1{font-size:var(--fs-xl,1.375rem)}
+.login-protocol-error button,.login-protocol-error a{display:inline-block;padding:var(--space-3,.75rem);font:inherit;cursor:pointer}

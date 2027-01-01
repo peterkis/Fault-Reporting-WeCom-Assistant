@@ -27,7 +27,7 @@ Worker 用 `FOR UPDATE SKIP LOCKED` 与租约领取 Delivery；每次尝试均�
 
 ## 运行与限制
 
-执行 `npm run p1:007:migrate` 和 `npm run test:p1:007:integration`。`sender` 是显式
+执行 `npm run p1:007:migrate` 和 `npm run test:p1:007`。`sender` 是显式
 注入依赖；本任务没有调用企业微信主动发送 API。因此 Delivery 为 `SENT` 仅说明
 注入 sender 成功，不能证明企业微信 ACK、客户端显示、提醒或临床人员收到通知。
 

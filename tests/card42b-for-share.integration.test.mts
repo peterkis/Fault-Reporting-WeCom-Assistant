@@ -27,7 +27,7 @@ import {
   listenConversationWorkbenchServer,
   type WorkbenchHttpAuthContext,
 } from '../app/server/src/p2-006-workbench-http.mjs';
-import {createP2016Runtime} from '../app/server/src/p2-016-runtime.mjs';
+import {createP2016Runtime} from './helpers/isolated-workbench-runtime.mjs';
 import {buildConversationSessionScope, buildConversationThreadIdentity} from '../app/server/src/p2-001-conversation-contracts.mjs';
 import {applyFullSchemaThrough078} from './helpers/full-schema-migrations.mjs';
 import {observeBlockedQuery} from './helpers/card42b-parent-prelock-timeout.mjs';

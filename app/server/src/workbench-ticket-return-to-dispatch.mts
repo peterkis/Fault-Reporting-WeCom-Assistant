@@ -14,7 +14,7 @@ import {lockP2016Realtime} from './p2-016-realtime-appender.mjs';
 import {exactP2016,uuidP2016,versionP2016,codeP2016,failP2016,guardP2016,publicP2016,transactionP2016,P2016_ERROR_CODES} from './p2-016-domain-contracts.mjs';
 import {cancelUnattemptedDeliveryInTransaction} from './p2-004-communication-delivery-worker.mjs';
 import {CLAIM_RETURN_WINDOW_SQL,CLAIM_UNDONE_BEFORE_NOTIFICATION_REASON,DEFAULT_CLAIM_NOTIFICATION_UNDO_WINDOW_MS,normalizeNotificationUndoWindowMs} from './notification-undo-window.mjs';
-import {returnToDispatchMigrationReady} from '../scripts/ticket-return-to-dispatch-migrate.mjs';
+import {returnToDispatchMigrationReady} from './verification-probes.mjs';
 
 const startedStates=['IN_PROGRESS','WAITING_REQUESTER','WAITING_VENDOR'];
 export interface ReturnToDispatchCommand {

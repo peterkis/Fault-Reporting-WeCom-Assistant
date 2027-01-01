@@ -4,7 +4,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {randomBytes,randomUUID,createHash,createCipheriv} from 'node:crypto';
 import {createWorkbenchAttachmentStore} from '../../app/server/src/workbench-attachment-store.mjs';
-import {createP2016Runtime} from '../../app/server/src/p2-016-runtime.mjs';
+import {createP2016Runtime} from './isolated-workbench-runtime.mjs';
 import type {P2016EnabledRuntime} from '../../app/server/src/p2-016-runtime.mjs';
 import type {PostgresPool} from '../../app/server/src/platform/postgres-pool.mjs';
 import type {StoredAttachment,AttachmentStore} from '../../contracts/workbench_attachment_contracts.js';

@@ -11,8 +11,8 @@ export const P2_G1_TEST_AUTH_ERROR_CODES = Object.freeze({
   principalForbidden: 'P2_G1_TEST_AUTH_PRINCIPAL_FORBIDDEN',
 });
 // This loopback-only adapter issues cookies without a persisted WeCom session.
-export const LOOPBACK_TEST_COOKIE = Symbol('P2_G1_TEST_COOKIE');
-export const P2_G1_TEST_AUTH_MAX_TTL_MS = 65 * 60_000;
+import {LOOPBACK_TEST_COOKIE,P2_G1_TEST_AUTH_MAX_TTL_MS} from './workbench-auth-contract.mjs';
+export {LOOPBACK_TEST_COOKIE,P2_G1_TEST_AUTH_MAX_TTL_MS};
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 
@@ -146,5 +146,5 @@ export function createP2G1TestAuthentication({
     return `${session.cookie_name}=${session.token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${Math.floor(ttlMs / 1000)}${secure}`;
   }
 
-  return Object.freeze({ authenticate, browserCookie, browserCookies, setCookieHeader, expires_at: expiresAt, expires_epoch_ms: expiresEpochMs });
+  return Object.freeze({ [LOOPBACK_TEST_COOKIE]: true, authenticate, browserCookie, browserCookies, setCookieHeader, expires_at: expiresAt, expires_epoch_ms: expiresEpochMs });
 }

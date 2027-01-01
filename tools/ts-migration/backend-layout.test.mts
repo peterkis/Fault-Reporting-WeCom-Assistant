@@ -17,7 +17,7 @@ const entries=baseline.filter(file=>file!=='src/bot-reporter-static.mts').map(so
 const RENAMED_FROM='app/server/src/p1-010-ticket-closure.mts',RENAMED_TO='app/server/src/p1-010-ticket-auto-completion.mts';
 const RETIRED=['app/server/scripts/p2-006-preview.mjs','app/server/scripts/p2-g1-replay-gap-e2e.mjs','app/server/scripts/p2-g1-resource-observation.mjs',
  'app/server/scripts/g0-webhook-message-capability-probe.mjs','app/server/scripts/validate-p2-007-runtime.mjs','app/server/scripts/yxx-self-service-bind-evidence.mjs',
- 'app/server/scripts/yxx-self-service-evidence-tamper-check.mjs','app/server/scripts/yxx-self-service-finalize.mjs'];
+ 'app/server/scripts/yxx-self-service-evidence-tamper-check.mjs','app/server/scripts/yxx-self-service-finalize.mjs','app/server/scripts/validate-v1-3-architecture.mjs'];
 function fixture(){
  const root=mkdtempSync(path.join(tmpdir(),'server-layout-negative-'));
  mkdirSync(path.join(root,'tools/ts-migration'),{recursive:true});
@@ -27,9 +27,9 @@ function fixture(){
 test('server layout binds all 382 original files to unique physical and logical identities',()=>{
  const {root,files}=fixture();
  try{
-  assert.equal(entries.length,382);assert.equal(files.length,374);assert.equal(new Set(files).size,374);
+  assert.equal(entries.length,382);assert.equal(files.length,382-RETIRED.length);assert.equal(new Set(files).size,files.length);
   assert.equal(files.filter(file=>file.startsWith('app/server/src/')).length,265);
-  assert.equal(files.filter(file=>file.startsWith('app/server/scripts/')).length,97);
+  assert.equal(files.filter(file=>file.startsWith('app/server/scripts/')).length,105-RETIRED.length);
   assert.equal(PC_MODULES.length,9);assert.equal(SHARED_MODULES.length,3);
   for(const entry of entries)assert.equal(logicalSource(entry.target),entry.source);
   assertBackendLayout(root,files,baseline);

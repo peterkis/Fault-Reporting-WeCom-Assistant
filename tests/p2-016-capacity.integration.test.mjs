@@ -13,7 +13,7 @@ import { createP2016WeComSender } from '../app/server/src/p2-016-wecom-sender.mj
 import { createCommunicationDeliveryWorker } from '../app/server/src/p2-004-communication-delivery-worker.mjs';
 import { createTicketActionService } from '../app/server/src/p1-006-ticket-state-actions.mjs';
 import { createPilotAccessService } from '../app/server/src/p1-009-pilot-access-workbench.mjs';
-import { createP2016Runtime } from '../app/server/src/p2-016-runtime.mjs';
+import { createP2016Runtime } from './helpers/isolated-workbench-runtime.mjs';
 import { transactionP2016,textHashP2016 } from '../app/server/src/p2-016-domain-contracts.mjs';
 import { seedCapacityDataset } from './helpers/p2-015-postgres-harness.mjs';
 import { withP2016IsolatedDatabase,applyThrough030,assertNoP2016Residual } from './helpers/p2-016-postgres-harness.mjs';

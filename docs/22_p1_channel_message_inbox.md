@@ -85,11 +85,11 @@ channel.message_inbox
 
 ```powershell
 npm run p1:003:migrate
-npm run test:p1:003:integration
+npm run test:p1:003
 node --env-file=.env.pilot --test tests/*.test.mjs
 ```
 
-`npm run test:p1:003` 不加载本机 `.env.pilot`：它运行静态/失败契约并明确跳过需要数据库的场景，适合无数据库环境。正式的本机 P1-003 验收必须使用 `test:p1:003:integration`，不能把 skip 当作通过。
+命令由统一验证运行器执行，使用独立回环库和合成数据。缺少隔离数据库、跳过或失败均不能判为通过。
 
 本轮本机 PostgreSQL 集成覆盖首次/重放、12 路并发、事务回滚、事务提前提交、注释变体、会话特征与 callback 重载防护、未等待查询 drain、事务视图撤销、调用方池基线保持、两个独立 Node 进程重启、不可用端口、不可变输入快照、Proxy/继承 `toJSON` 纯 JSON 快照、隐私/留存/密文字节、非法时区偏移、弱目录/缺列/生成列/额外约束失败关闭、同名弱化约束、延迟键、hash 留存索引、正确结构可重入和迁移范围；结果见 `evidence/p1-003-channel-message-inbox-report.md` 及后续审查修复记录。
 

@@ -1,3 +1,4 @@
+import {boardColumnsReady} from './helpers/workbench-board-readiness.mjs';
 import {withFormalDatabase} from './helpers/formal-database.mjs';
 import {requireHumanH5Writes} from '../app/server/scripts/human-workbench-role.mjs';
 import {migrateManualReporterContact} from '../app/server/scripts/manual-reporter-contact-migrate.mjs';
@@ -527,6 +528,21 @@ test('compiled entry completes normal Gateway intake, human handling, original r
      const next=await detail(http,id);assert.equal(next.status,'IN_PROGRESS');return next;
     };
     const sources=[{kind:'private',id:directId,owner:member},{kind:'group',id:groupId,owner:other},{kind:'web',id:webId,owner:member},{kind:'manual',id:manualId,owner:member}];
+    mark('FOUR_SOURCE_BOARD');
+    assert.equal(new Set(sources.map(source=>source.id)).size,4);
+    await browser.command('Page.navigate',{url:tls.origin+'/workbench/app/'});
+    await browser.waitFor(`document.querySelectorAll('.board-column .column-cards').length===3&&${boardColumnsReady}`);
+    await browser.evaluate('document.querySelectorAll("button[aria-controls^=cards-][aria-expanded=false],button[data-action=expand-column][aria-expanded=false]").forEach(button=>button.click())');
+    for(const source of sources){
+     const item=object((await read(staff,'/api/workbench/items/ticket/'+source.id)).item);
+     assert.equal(item.id,source.id);assert.equal(item.kind,'ticket');
+     const card='article.ticket-card[data-kind="ticket"][data-item-id="'+source.id+'"]';
+     await browser.waitFor(`document.querySelectorAll(${JSON.stringify(card)}).length===1`);
+    }
+    const target=object((await read(staff,'/api/workbench/items/ticket/'+groupId)).item);
+    await browser.evaluate(`document.querySelector('article.ticket-card[data-item-id="${groupId}"] .card-open').click()`);
+    await browser.waitFor(`document.querySelector('.detail-heading #detail-title')?.innerText===${JSON.stringify(target.title)}`);
+    assert.equal(await browser.evaluate("document.querySelector('.detail-navigation .detail-breadcrumb .breadcrumb-slash + span')?.innerText"),target.number);
     const journeys:Record<string,unknown>[]=[];
     for(const source of sources){
      mark('B_HANDLING_'+source.kind);
@@ -630,4 +646,32 @@ test('compiled entry completes normal Gateway intake, human handling, original r
   }});
   console.log('HUMAN_WORKBENCH_CLOSURE_PROOF '+JSON.stringify({...evidence,compiled_parent_and_roles:true,process_count_started:3,process_count_stopped:0,owned_database_removed:true,scenarios:['A','B','C','D','E','F'].map(name=>({name,result:'PASS'}))}));
  }finally{if(workerTraceFile)await rm(workerTraceFile,{force:true});await rm(directory,{recursive:true,force:true});}
+});
+
+test('human-v1 owns one role set, joins concurrent stops and recovers on the same port',async()=>{
+ const directory=await mkdtemp(join(tmpdir(),'role-recovery-'));
+ try{
+  await withFormalDatabase({purpose:'rolesafe',run:async({pool,databaseUrl})=>{
+   await createPilotAccessService({pool}).upsertPrincipal({wecomUserId:'runtime-staff',displayName:'合成管理员',roles:['ADMIN'],resolverTeamIds:['PILOT_IT']});
+   const f=workbenchTestSettings(directory,await unusedPort());
+   const config=readHumanWorkbenchConfiguration({...f.env,PILOT_DATABASE_URL:databaseUrl},{isolatedBoundaries:true});
+   assert.ok(config.enabled);assert.equal(config.settings.transportEnabled,false);
+   const open=()=>createHumanWorkbenchCluster(config,{roleScriptUrl:new URL('./helpers/human-workbench-boundaries-role.mjs',import.meta.url)});
+   for(let turn=0;turn<2;turn++){
+    const cluster=open();
+    try{
+     const first=cluster.start();
+     await assert.rejects(cluster.start(),/PROCESS_CLUSTER_STATE_INVALID/u);
+     const state=await first;
+     assert.equal(state.process_count,3);assert.equal(state.cookies,undefined);
+     const denied=await fetch(state.origin+'/api/lifecycle/bootstrap');
+     assert.equal(denied.status,401);await denied.body?.cancel();
+    }finally{
+     const stops=await Promise.all([cluster.stop(),cluster.stop()]);
+     for(const stopped of stops)assert.equal(stopped.process_count,0);
+    }
+    await assert.rejects(cluster.start(),/PROCESS_CLUSTER_STATE_INVALID/u);
+   }
+  }});
+ }finally{await rm(directory,{recursive:true,force:true});}
 });

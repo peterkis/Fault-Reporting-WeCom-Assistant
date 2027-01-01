@@ -1,3 +1,4 @@
+import {LOOPBACK_TEST_COOKIE} from './workbench-auth-contract.mjs';
 import {formalSchema} from './platform/formal-database.mjs';
 import {humanMemberService,workbenchFeatures} from './workbench-profile.mjs';
 import {createWorkbenchActorAvatarHttp,actorAvatarSchemaReady} from './workbench-actor-avatars.mjs';
@@ -49,8 +50,8 @@ import {createWorkbenchPersonalRead,createWorkbenchPersonalReadHttp} from './wor
 import type {SuggestionSettings} from './manual-reporter-suggestions.mjs';
 import {createWorkbenchManualReports,manualReportsSchemaReady} from './workbench-manual-reports.mjs';
 import {createWorkbenchFollowUpSchedules} from './workbench-follow-up-schedules.mjs';
-import {followUpDueSchemaReady} from '../scripts/workbench-follow-up-due-migrate.mjs';
-import {personalReadSchemaReady} from '../scripts/workbench-personal-read-migrate.mjs';
+import {followUpDueSchemaReady} from './verification-probes.mjs';
+import {personalReadSchemaReady} from './verification-probes.mjs';
 import {createYxxH5Runtime,validateYxxH5RuntimeOptions} from './yxx-h5-runtime.mjs';
 import type {YxxH5Runtime,YxxH5RuntimeOptions} from './yxx-h5-runtime.mjs';
 import {projectYxxH5Urge} from './yxx-h5-realtime.mjs';
@@ -99,11 +100,11 @@ import { createP2016WorkbenchHttp } from './p2-016-workbench-http.mjs';
 import { createP2016WorkbenchStatic } from './p2-016-workbench-static.mjs';
 import { flagsP2016,failP2016 } from './p2-016-domain-contracts.mjs';
 import {createWorkbenchIntakeClosure} from './workbench-intake-closure.mjs';
-import {serviceClosureSchemaReady} from '../scripts/service-closure-migrate.mjs';
-import {completionDismissalSchemaReady} from '../scripts/completion-dismissal-migrate.mjs';
-import {notificationVocabularySchemaReady} from '../scripts/notification-vocabulary-migrate.mjs';
-import {systemClosureRestoreSchemaReady} from '../scripts/system-closure-restore-migrate.mjs';
-import {ticketTerminalAtSchemaReady} from '../scripts/ticket-terminal-at-migrate.mjs';
+import {serviceClosureSchemaReady} from './verification-probes.mjs';
+import {completionDismissalSchemaReady} from './verification-probes.mjs';
+import {notificationVocabularySchemaReady} from './verification-probes.mjs';
+import {systemClosureRestoreSchemaReady} from './verification-probes.mjs';
+import {ticketTerminalAtSchemaReady} from './verification-probes.mjs';
 import {workbenchReleaseSchemaChecks} from './workbench-schema-readiness.mjs';
 import {isTransientStorageFailure} from './platform/transient-storage-failure.mjs';
 import { appendP2016Realtime,lockP2016Realtime } from './p2-016-realtime-appender.mjs';
@@ -112,7 +113,7 @@ import { normalizeP2015FeatureFlags } from './p2-015-domain-contracts.mjs';
 import { createP2016InboundScope } from './p2-016-inbound-scope.mjs';
 import { createWeComWebOAuth } from './p2-g2-wecom-web-oauth.mjs';
 import { createWeComOAuthHttp } from './p2-g2-wecom-oauth-http.mjs';
-import {createYxxMemberExtension} from './p2-g2-yixiaoxiu-server.mjs';
+import {createYxxMemberExtension} from './yxx-member-extension.mjs';
 import {reporterAccessPolicy,validateYxxEntryConfig,failYxx} from './p2-g2-yixiaoxiu-contract.mjs';
 import {createManualMemberAccess} from './yxx-manual-member-access.mjs';
 import {createYxxSelfServiceExtension,resolveYxxServiceCatalog} from './yxx-self-service-runtime.mjs';
@@ -133,6 +134,10 @@ export function createP2016Runtime(options?:P2016RuntimeOptions){
 // The formal APP has a single capability policy. Neither its settings nor a
 // peer's environment can opt it into a dormant port or a Sender/Gateway.
 export function createHumanWorkbenchRuntime(options:P2016RuntimeOptions & {flags:{TICKET_LIFECYCLE_WORKBENCH_ENABLED:true}}):P2016EnabledRuntime{
+  const auth=options.workbenchAuthentication;
+  if(!auth||LOOPBACK_TEST_COOKIE in auth||typeof auth.authenticate!=='function'||typeof auth.currentSessionPredicate!=='function'
+    ||typeof auth.mappingDigest!=='function'||options.principalId||options.principalIds!=null)
+    throw new Error('HUMAN_WORKBENCH_AUTHENTICATION_REQUIRED');
   return assembleRuntime({...options,gatewayEnabled:false,senderEnabled:false,reporterPolicy:'MEMBER_REQUIRED',
     externalSendEnabled:options.externalSendEnabled===true,
     yxxSelfService:options.identityMapping?humanMemberService:null},workbenchReleaseSchemaChecks,'human-v1');
@@ -173,6 +178,7 @@ function assembleRuntime(options:P2016RuntimeOptions={} as P2016RuntimeOptions,c
     closureNotificationUndoWindowMs,claimNotificationUndoWindowMs,
   }=options;
   let orchestrationWorker=options.orchestrationWorker??null;
+  const localTestProfile=host==='custom'&&workbenchAuthentication===null&&!!options.authentication&&LOOPBACK_TEST_COOKIE in options.authentication;
   const features=workbenchFeatures(options,host);
   const {
     mvpNotificationsEnabled,botReporterFeedbackEnabled,botReporterFeedbackDraftRecoveryEnabled,
@@ -232,7 +238,7 @@ function assembleRuntime(options:P2016RuntimeOptions={} as P2016RuntimeOptions,c
   const supplementFollowUp=createWorkbenchSupplementFollowUp({pool,query,enabled:workbenchSupplementFollowUpEnabled});
   const runtime:ReturnType<typeof createP2G1Runtime>=createP2G1Runtime({pool,operationalIntake,principalId,principalIds,publicOrigin,listenPort,
     botId,secret,wsUrl,allowedTargetHashes,gatewayEnabled,senderEnabled,senderAdapter,deliveryAttemptAdmission:mvpNotificationsEnabled?createMvpNotificationAdmission(deliveryAttemptAdmission):deliveryAttemptAdmission,clientFactory,testAuthTtlMs,
-    authentication:workbenchAuthentication,externalSendEnabled,reporterPrivateReplies:workbenchConversationsEnabled,
+    authentication:workbenchAuthentication??options.authentication??null,externalSendEnabled,reporterPrivateReplies:workbenchConversationsEnabled,
     supplementReplyBindingFactory:authorization=>supplementFollowUp.replyBinding(authorization),
     projectionIntervalMs:1000,communicationIntervalMs:1000,closePoolOnStop,gatewayStatusProvider,communicationStatusProvider,requireGateway,
     realtimeAppender:appendP2016Realtime,
@@ -294,15 +300,15 @@ function assembleRuntime(options:P2016RuntimeOptions={} as P2016RuntimeOptions,c
       const workbenchQuery=createPooledWeb01WorkbenchQuery({pool,query,serviceCatalog:workbenchCatalog,...(workbenchAuthentication?.currentSessionPredicate?{currentSessionPredicate:workbenchAuthentication.currentSessionPredicate}:{}),sourceGroups,webReports:h5?.lifecycle??null,workbenchFollowEnabled,follow:workbenchFollowEnabled?follow:null,followUpSchedules:workbenchFollowUpSchedulesEnabled?followUpSchedules:null,manualReviewEnabled:workbenchManualReviewEnabled,manualReportsEnabled:workbenchManualReportsEnabled,personalReadEnabled:workbenchPersonalReadEnabled,reviews:workbenchManualReviewEnabled?reviews:null,supplementFollowUp:workbenchSupplementFollowUpEnabled?supplementFollowUp:null,reporterProfilesEnabled:workbenchReporterProfilesEnabled,actorAvatarsEnabled:hasActorAvatars});
       webReports=createWorkbenchWebReport({pool,query:workbenchQuery,ticketQuery:query,lifecycle:h5?.lifecycle??null,media:h5?.media??null,enabled:h5?.enabled===true,
         reporterProfile:applicationMemberVerifier?.profileRead&&typeof reporterHmacSecret==='string'&&typeof memberConfig.corpId==='string'&&typeof memberConfig.agentId==='string'?{read:applicationMemberVerifier.profileRead,secret:reporterHmacSecret,corpId:memberConfig.corpId,agentId:memberConfig.agentId}:null,
-        currentSessionPredicate:workbenchAuthentication?.currentSessionPredicate,localTestProfile:workbenchAuthentication===null&&(principalIds!==null||typeof principalId==='string')});
+        currentSessionPredicate:workbenchAuthentication?.currentSessionPredicate,localTestProfile});
       const searchHttp=createWorkbenchSearchHttp(createWorkbenchSearch({pool,query,cards:workbenchQuery,enabled:workbenchSearchEnabled,
         currentSessionPredicate:workbenchAuthentication?.currentSessionPredicate,
-        localTestProfile:workbenchAuthentication===null&&(principalIds!==null||typeof principalId==='string'),
+        localTestProfile,
         features:{follow:workbenchFollowEnabled,supplements:workbenchSupplementFollowUpEnabled,schedules:workbenchFollowUpSchedulesEnabled,
           manual:workbenchManualReportsEnabled,manualReview:workbenchManualReviewEnabled,sourceGroups:sourceGroupDirectoryEnabled}}),workbenchSearchEnabled);
       const conversationInbox=createConversationInbox({pool,authorization,reporterProfilesEnabled:workbenchReporterProfilesEnabled,enabled:workbenchConversationsEnabled&&workbenchConversationInboxEnabled,identityHmacKey,currentSessionPredicate:workbenchAuthentication?.currentSessionPredicate});
       const conversations=createWorkbenchConversations({pool,teamReception,inbox:conversationInbox,query:queryService,itemQuery:workbenchQuery,commands:commandFacade,enabled:workbenchConversationsEnabled,supplementFollowUpEnabled:workbenchSupplementFollowUpEnabled,replyReceiptAuthorization:supplementFollowUp.authorizeReplyReceipt});
-      attachments=createWorkbenchAttachments({pool,query:workbenchQuery,inlineOnly:teamReception,enabled:workbenchAttachmentsEnabled,store:attachmentStore,currentSessionPredicate:workbenchAuthentication?.currentSessionPredicate,localTestProfile:workbenchAuthentication===null&&(principalIds!==null||typeof principalId==='string')});
+      attachments=createWorkbenchAttachments({pool,query:workbenchQuery,inlineOnly:teamReception,enabled:workbenchAttachmentsEnabled,store:attachmentStore,currentSessionPredicate:workbenchAuthentication?.currentSessionPredicate,localTestProfile});
       const notificationExceptions=createWorkbenchNotificationExceptions({pool,query,enabled:notificationExceptionsEnabled,externalSendEnabled,incidentScope:incidentExtension?.notificationExceptionScope??null,currentSessionPredicate:workbenchAuthentication?.currentSessionPredicate});
       const supplementFollowUpHttp=createWorkbenchSupplementFollowUpHttp(supplementFollowUp,workbenchSupplementFollowUpEnabled);
       const personalReadHttp=createWorkbenchPersonalReadHttp(createWorkbenchPersonalRead({pool,query,reviews,manualReviewEnabled:workbenchManualReviewEnabled,manualSourceEnabled:workbenchManualReportsEnabled,enabled:workbenchPersonalReadEnabled}),workbenchPersonalReadEnabled);
@@ -373,7 +379,7 @@ function assembleRuntime(options:P2016RuntimeOptions={} as P2016RuntimeOptions,c
       }
       const activityHttp=createWorkbenchActivityHttp(activity);
       const reminders=showReminders?createWorkbenchReminders({pool,query,enabled:true,followEnabled:workbenchFollowEnabled,webReportsEnabled:h5?.enabled===true}):null;
-      const actorAvatarHttp=createWorkbenchActorAvatarHttp({pool,query:workbenchQuery,enabled:hasActorAvatars,...(workbenchAuthentication?.currentSessionPredicate?{currentSessionPredicate:workbenchAuthentication.currentSessionPredicate}:{}),localTestProfile:workbenchAuthentication===null&&(principalIds!==null||typeof principalId==='string')});
+      const actorAvatarHttp=createWorkbenchActorAvatarHttp({pool,query:workbenchQuery,enabled:hasActorAvatars,...(workbenchAuthentication?.currentSessionPredicate?{currentSessionPredicate:workbenchAuthentication.currentSessionPredicate}:{}),localTestProfile});
       const web01Http=createWeb01WorkbenchHttp(workbenchQuery,sourceGroups,workbenchFollowEnabled,workbenchFollowEnabled?follow:null,reminders,attachments.forDetail);
       const web01Static=createWeb01WorkbenchStatic({enabled,embeddedLogin:Boolean(workbenchAuthentication?.embeddedLoginPath),conversationsEnabled:workbenchConversationsEnabled,notificationExceptionsEnabled,webReportsEnabled:h5?.enabled===true,attachmentsEnabled:workbenchAttachmentsEnabled,actorAvatarsEnabled:hasActorAvatars});
       const manualAccess=policy==='MEMBER_REQUIRED'&&webOAuth.enabled?createManualMemberAccess({

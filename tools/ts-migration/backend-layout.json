@@ -1579,6 +1579,12 @@
       "target": "app/server/scripts/yxx-self-service-finalize.mjs",
       "issue": 178,
       "reason": "HISTORICAL_SCRIPT_WITHOUT_ENTRY_RETIRED"
+    },
+    {
+      "source": "scripts/validate-v1-3-architecture.mjs",
+      "target": "app/server/scripts/validate-v1-3-architecture.mjs",
+      "decision": "ADR-0084",
+      "reason": "DUPLICATE_ARCHITECTURE_DELEGATE"
     }
   ],
   "renamed_sources": [

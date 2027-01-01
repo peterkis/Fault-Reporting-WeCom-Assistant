@@ -1,3 +1,4 @@
+import {workbenchModules,runtimeLock} from './workbench-package.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -133,6 +134,13 @@ test('P02 affected CLI launchers reach their safety guards from verified artifac
     const environmentFile = path.join(directory, 'empty.env'); writeFileSync(environmentFile, '');
     const pkg = record(JSON.parse(readFileSync(path.join(original, 'package.json'), 'utf8')) as unknown);
     const scripts = record(pkg.scripts);
+    // Verification-only executables have no operator startup command. Probe their refusal/help paths only.
+    const isolated:Record<string,string>={
+      "p2:016:live": "node .build/tools/verify-artifact.mjs && node --env-file=.env.pilot .build/runtime/app/server/scripts/p2-016-live-e2e.mjs --observe-seconds=900",
+      "p2:012:live": "node .build/tools/verify-artifact.mjs && node --env-file=.env.pilot .build/runtime/app/server/scripts/p2-012-live-e2e.mjs --observe-seconds=900",
+      "p2:g2:live": "node .build/tools/verify-artifact.mjs && node .build/runtime/app/server/scripts/p2-g2-live-e2e.mjs"
+};
+    for(const name of Object.keys(isolated))assert.equal(Object.hasOwn(scripts,name),false);
     const cases = [
       ['p2:002:rebuild:check', [], 'CONVERSATION_TIMELINE_SOURCE_INVALID'],
       ['p2:003:retention:check', [], 'CONVERSATION_REALTIME_RETENTION_FAILED'],
@@ -143,7 +151,7 @@ test('P02 affected CLI launchers reach their safety guards from verified artifac
       ['p2:g2:live', ['--help'], 'Usage:'],
     ] as const;
     for (const [name, extra, expected] of cases) {
-      const command = scripts[name]; assert.equal(typeof command, 'string');
+      const command = isolated[name]??scripts[name]; assert.equal(typeof command, 'string');
       assert.ok(typeof command === 'string');
       const parts = command.split(' && ');
       assert.equal(parts[0], 'node .build/tools/verify-artifact.mjs');
@@ -272,7 +280,13 @@ test('T02 routes, actual roots and candidate coverage reject invalid inputs',asy
     assert.equal([...required].filter(file=>declared.has(file)||routes.retired?.some(r=>r.path===file)).length,213);
     for(const r of routes.retired??[])assert.ok(r.replacements.length&&r.replacements.every(p=>routes.entries.some(e=>e.path===p)));
     assert.equal(select(routes,'selection','yxx-current-readiness').entries[0]?.path,'tests/yxx-current-readiness.test.mts');
-    assert.equal(Object.keys(routes.aliases).length,72);assert.equal(select(routes,'selection','t02-baseline').entries.length,17);
+    assert.equal(Object.keys(routes.aliases).length,63);
+    for(let n=3;n<=11;n++){
+      const name='test:p1:'+String(n).padStart(3,'0');
+      assert.equal(select(routes,'alias',name).entries.length,n===11?3:1);
+      assert.throws(()=>select(routes,'alias',name+':integration'));
+    }
+    assert.equal(select(routes,'selection','t02-baseline').entries.length,17);
   });
   await t.test('wildcards expand deterministically and empty matches fail',()=>{
     const selected=select(routes,'alias','test:p2:007');assert.equal(selected.entries.length,7);
@@ -405,4 +419,27 @@ test('T02 routes, actual roots and candidate coverage reject invalid inputs',asy
     }finally{rmSync(log,{recursive:true,force:true});}
   });
  }finally{rmSync(root,{recursive:true,force:true});}
+});
+
+test('human release excludes validation entrypoints, checks imports and only installs locked runtime dependencies',()=>{
+ const root=sourceRoot(),read=(name:string)=>readFileSync(path.join(root,'.build/runtime',name));
+ const files=workbenchModules(read);
+ assert.deepEqual(files.filter(file=>file.includes('/scripts/')),['human-workbench-role','human-workbench','workbench-role-services'].map(name=>'app/server/scripts/'+name+'.mjs'));
+ assert.equal(files.some(file=>/test-authentication|verification-entry|migration-catalog|diagnostic|migrate\.mjs/u.test(file)),false);
+ const modify=(extra:string)=>(name:string)=>name.endsWith('/human-workbench.mjs')?Buffer.from(extra):read(name);
+ assert.throws(()=>workbenchModules(modify("import '../src/p2-g1-test-authentication.mjs'")),/VERIFICATION_MODULE/u);
+ assert.throws(()=>workbenchModules(modify("import('./'+dynamic)")),/COMPUTED_IMPORT/u);
+ assert.throws(()=>workbenchModules(modify("import './p2-g2-live-e2e.mjs'")),/MODULE_LOCATION/u);
+ const lock=record(JSON.parse(read('package-lock.json').toString('utf8')) as unknown);
+ const product=runtimeLock(lock);
+ assert.deepEqual(Object.keys(product.pkg.scripts),['check','start']);
+ assert.ok(!Object.hasOwn(product.lock.packages,'node_modules/electron'));
+ assert.ok(!Object.hasOwn(product.lock.packages,'node_modules/typescript'));
+ const pg=record(record(lock.packages)['node_modules/pg']);delete pg.integrity;
+ assert.throws(()=>runtimeLock(lock),/UNPINNED/u);
+});
+
+test('retired workbench assets cannot be declared in the build input',()=>{
+ const manifest=record(JSON.parse(readFileSync(path.join(original,'tools/ts-migration/resources.json'),'utf8')) as unknown);
+ assert.equal(strings(manifest.files).some(file=>file.startsWith('web/p2-workbench/')),false);
 });

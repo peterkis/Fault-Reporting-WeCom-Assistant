@@ -219,12 +219,9 @@ export function runPilotPreflight({ env = process.env, writeEvent = () => {} }: 
   }
 }
 
-export function parseCliArgs(argv: readonly string[]): { mode: 'check' | 'serve' } {
+export function parseCliArgs(argv: readonly string[]): { mode: 'check' } {
   if (argv.length === 0 || (argv.length === 1 && argv[0] === '--check')) {
     return { mode: 'check' };
-  }
-  if (argv.length === 1 && argv[0] === '--serve') {
-    return { mode: 'serve' };
   }
   fail('UNSUPPORTED_ARGUMENTS');
 }
@@ -273,9 +270,8 @@ export function closePilotFoundation(server: Server): Promise<void> {
 }
 
 async function main() {
-  let options;
   try {
-    options = parseCliArgs(process.argv.slice(2));
+    parseCliArgs(process.argv.slice(2));
   } catch {
     console.log(JSON.stringify({ test_id: TEST_ID, event: 'pilot_configuration_failed', error_code: 'P1_CONFIG_INVALID' }));
     process.exitCode = 1;
@@ -287,25 +283,6 @@ async function main() {
     process.exitCode = 1;
     return;
   }
-  if (options.mode === 'check') {
-    return;
-  }
-
-  const server = createPilotFoundationServer();
-  const address = await listenPilotFoundation(server, preflight.config.listen);
-  console.log(JSON.stringify({ test_id: TEST_ID, event: 'pilot_foundation_listening', host: address.address, port: address.port }));
-
-  let stopping = false;
-  const stop = async (signal: 'SIGINT' | 'SIGTERM') => {
-    if (stopping) {
-      return;
-    }
-    stopping = true;
-    await closePilotFoundation(server);
-    console.log(JSON.stringify({ test_id: TEST_ID, event: 'pilot_foundation_stopped', signal }));
-  };
-  process.once('SIGINT', () => void stop('SIGINT'));
-  process.once('SIGTERM', () => void stop('SIGTERM'));
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

@@ -7,7 +7,7 @@ import type {PostgresPool} from '../../app/server/src/platform/postgres-pool.mjs
 import type {P2012RuntimeOptions} from '../../app/server/src/p2-012-workbench-assembly.mjs';
 import type {P2016EnabledRuntime} from '../../app/server/src/p2-016-runtime.mjs';
 import type {IncidentOwnerTransferHostOptions} from '../../contracts/workbench_incident_owner_transfer_contracts.js';
-import {createP2012Runtime} from '../../app/server/src/p2-012-workbench-assembly.mjs';
+import {createP2012Runtime} from './isolated-workbench-runtime.mjs';
 import {migrateP2012} from '../../app/server/scripts/p2-012-migrate.mjs';
 import {migrateIncidentInternalNotes} from '../../app/server/scripts/incident-internal-notes-migrate.mjs';
 import {migrateIncidentPublicProgress} from '../../app/server/scripts/incident-public-progress-migrate.mjs';

@@ -43,7 +43,7 @@ import { createConversationWorkbenchQueryService } from './p2-006-workbench-quer
 import { createP2G1HumanOnlyAssembly } from './p2-g1-human-only-assembly.mjs';
 import { createP2G1InboundProjectionCoordinator,createP2G1TimelineProjector } from './p2-g1-inbound-projection-coordinator.mjs';
 import { createP2G1Observability } from './p2-g1-observability.mjs';
-import { createP2G1TestAuthentication, P2_G1_TEST_AUTH_MAX_TTL_MS } from './p2-g1-test-authentication.mjs';
+import type { createP2G1TestAuthentication } from './p2-g1-test-authentication.mjs';
 import { createP2G1WeComGateway } from './p2-g1-wecom-gateway.mjs';
 import { createP2G1WeComCommunicationSender } from './p2-g1-wecom-sender.mjs';
 
@@ -71,7 +71,6 @@ export function createP2G1Runtime({
   gatewayStatusProvider = null,
   communicationStatusProvider = null,
   requireGateway = gatewayEnabled,
-  testAuthTtlMs = 15 * 60_000,
   authentication = null,
   externalSendEnabled = true,
   supplementReplyBindingFactory=null,
@@ -96,12 +95,11 @@ export function createP2G1Runtime({
     || (gatewayStatusProvider !== null && typeof gatewayStatusProvider?.getStatus !== 'function')
     || (communicationStatusProvider !== null && typeof communicationStatusProvider?.isReady !== 'function')
     || typeof requireGateway !== 'boolean'
-    || !Number.isInteger(testAuthTtlMs) || testAuthTtlMs < 10_000 || testAuthTtlMs > P2_G1_TEST_AUTH_MAX_TTL_MS
-    || (authentication !== null && typeof authentication?.authenticate !== 'function')
+    || typeof authentication?.authenticate !== 'function'
     || typeof reporterPrivateReplies!=='boolean'||typeof externalSendEnabled !== 'boolean') {
     throw new TypeError('P2_G1_RUNTIME_CONFIGURATION_INVALID');
   }
-  const authPort: G1AuthenticationPort = authentication ?? createP2G1TestAuthentication({ pool, principalId, principalIds, publicOrigin, ttlMs: testAuthTtlMs });
+  const authPort: G1AuthenticationPort = authentication;
   const authorization = createPilotWorkbenchAuthorizationAdapter({ pool });
   const controlAuthorization = createPilotConversationControlAuthorization({ pool });
   const controlService = createConversationControlService({

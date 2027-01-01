@@ -2,10 +2,10 @@ import {formalSchema} from './platform/formal-database.mjs';
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import type {PostgresTransaction} from './platform/postgres-pool.mjs';
-import {SERVICE_CLOSURE_MIGRATION_ID,serviceClosureSchemaReady} from '../scripts/service-closure-migrate.mjs';
-import {RECEIPT_RELATION,workbenchReadinessCatalog} from '../scripts/workbench-readiness-catalog.mjs';
+import {serviceClosureSchemaReady,verificationCatalog} from './verification-probes.mjs';
+import {workbenchReadinessCatalog} from './verification-probes.mjs';
 import {feedbackPredecessor} from './manual-reporter-feedback-schema.mjs';
-import {predecessorIndexRows} from '../scripts/fk-indexes-migrate.mjs';
+import {predecessorIndexRows} from './verification-probes.mjs';
 
 export const CONVERSATION_DELIVERY_MIGRATION_ID='061_workbench_conversation_delivery_commands';
 const RECEIPT_SHAPES={
@@ -27,7 +27,7 @@ const PARENTS=['031_p2_016_ticket_lifecycle_workbench_notifications','042_workbe
 function record(value:unknown):value is Record<string,unknown>{return typeof value==='object'&&value!==null&&!Array.isArray(value);}
 function sha(value:string|Uint8Array){return createHash('sha256').update(value).digest('hex');}
 export async function conversationDeliveryReceiptCatalog(tx:PostgresTransaction):Promise<Record<string,unknown>>{
- return workbenchReadinessCatalog(tx, [RECEIPT_RELATION], 'receipt');
+ return workbenchReadinessCatalog(tx, [(await verificationCatalog()).RECEIPT_RELATION], 'receipt');
 }
 
 export function matchesReceiptShape(digest:string, shape:keyof typeof RECEIPT_SHAPES, phase:'before'|'after'):boolean{
@@ -41,7 +41,7 @@ export async function normalizeServiceClosureReceiptCatalog(tx:PostgresTransacti
  const prior=await feedbackPredecessor(tx,catalog);
  if(!prior)return null;
  catalog=prior;
- const registered=closureRegistered ?? Boolean((await tx.query('SELECT checksum_sha256 FROM platform.schema_migration WHERE migration_id=$1',[SERVICE_CLOSURE_MIGRATION_ID])).rows[0]);
+ const registered=closureRegistered ?? Boolean((await tx.query('SELECT checksum_sha256 FROM platform.schema_migration WHERE migration_id=$1',[(await verificationCatalog()).SERVICE_CLOSURE_MIGRATION_ID])).rows[0]);
  if(!registered)return catalog;
  if(!await (live ? live.closureReady() : serviceClosureSchemaReady(tx)))throw Error('SERVICE_CLOSURE_SCHEMA_DRIFT');
  const columns=catalog.columns,constraints=catalog.constraints;
@@ -57,7 +57,7 @@ export async function normalizeServiceClosureReceiptCatalog(tx:PostgresTransacti
  if(!expected||!baseline||sha(baseline.command_resource_check)!==expected)throw Error('SERVICE_CLOSURE_SCHEMA_DRIFT');
  const indexes=catalog.indexes;
  if(!Array.isArray(indexes)||!indexes.every(record))return null;
- const priorIndexes=await (live ? live.priorIndexes(indexes) : predecessorIndexRows(tx,[RECEIPT_RELATION],indexes));
+ const priorIndexes=await (live ? live.priorIndexes(indexes) : predecessorIndexRows(tx,[(await verificationCatalog()).RECEIPT_RELATION],indexes));
  if(!priorIndexes)return null;
  return {...catalog,indexes:priorIndexes,columns:columns.filter(r=>r!==c),constraints:constraints.filter(r=>r!==f).map(r=>r===guard?{...r,definition:baseline.command_resource_check}:r)};
 }
@@ -82,7 +82,7 @@ export async function conversationDeliveryBaseCatalogReady(tx:PostgresTransactio
 }
 
 import {readCatalogRow} from './platform/postgres-catalog.mjs';
-export {followReceiptSchemaReady} from '../scripts/workbench-follow-migrate.mjs';
+export {followReceiptSchemaReady} from './verification-probes.mjs';
 type CatalogRow=Record<string,unknown>;
 type Catalog=Record<'relations'|'columns'|'constraints'|'indexes'|'triggers',CatalogRow[]>;
 

@@ -1,5 +1,7 @@
 # 医院信息故障智能报修与统一工单平台 Agent 开发包 V1.4
 
+正式服务只用 [human-v1 三角色发行包](docs/runbooks/human-workbench-runtime.md#正式运行包)。工作区中的隔离验证、诊断和维护工具不随服务发布。
+
 正式数据库采用 [B0001 全新安装与增量升级](docs/runbooks/formal-database.md)。仅在已核准的空库首装，应用启动只读核验。
 
 业务名称与概念边界见[统一语言](CONTEXT.md)。区分受理与建单、接待与接单、补充与未解决反馈、完成与关闭时，查[现行合同与旧称对照](docs/domain-modeling/README.md)。

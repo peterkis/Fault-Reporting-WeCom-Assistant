@@ -7,7 +7,7 @@ import {withP2016IsolatedDatabase} from './helpers/p2-016-postgres-harness.mjs';
 import {applyFullSchemaThrough078} from './helpers/full-schema-migrations.mjs';
 import {seedPersistedIntake,seedCapacityDataset} from './helpers/p2-015-postgres-harness.mjs';
 import {object,rows} from './helpers/t41-search-risk-fixture.mjs';
-import {createP2016Runtime} from '../app/server/src/p2-016-runtime.mjs';
+import {createP2016Runtime} from './helpers/isolated-workbench-runtime.mjs';
 import type {P2016EnabledRuntime} from '../app/server/src/p2-016-runtime.mjs';
 import {transactionP2016} from '../app/server/src/p2-016-domain-contracts.mjs';
 import {listenConversationWorkbenchServer} from '../app/server/src/p2-006-workbench-http.mjs';

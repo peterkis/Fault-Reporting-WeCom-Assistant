@@ -1,10 +1,10 @@
 import {formalSchema,currentFormalStructure} from './platform/formal-database.mjs';
 import type {PostgresTransaction} from './platform/postgres-pool.mjs';
 import {isTransientStorageFailure} from './platform/transient-storage-failure.mjs';
-import {fkIndexesSchemaReady} from '../scripts/fk-indexes-migrate.mjs';
-import {retentionTimeContractSchemaReady} from '../scripts/retention-and-time-contract-migrate.mjs';
-import {realtimeStreamTailSchemaReady} from '../scripts/realtime-stream-tail-migrate.mjs';
-import {workbenchReadIndexesCompatible} from '../scripts/workbench-read-indexes-migrate.mjs';
+import {fkIndexesSchemaReady} from './verification-probes.mjs';
+import {retentionTimeContractSchemaReady} from './verification-probes.mjs';
+import {realtimeStreamTailSchemaReady} from './verification-probes.mjs';
+import {workbenchReadIndexesCompatible} from './verification-probes.mjs';
 
 async function releaseSchemaReady(check:()=>Promise<boolean>):Promise<boolean>{
  try{return await check();}

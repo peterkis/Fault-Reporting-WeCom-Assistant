@@ -7,7 +7,7 @@ import {createP2012ReporterTimelineAdapter} from '../app/server/src/p2-012-repor
 import {createP2012IncidentQuery} from '../app/server/src/p2-012-incident-query.mjs';
 import {createWeComWorkbenchAuthentication} from '../app/server/src/p2-016-workbench-wecom-auth.mjs';
 import {migrateWorkbenchAuth} from '../app/server/scripts/p2-016-workbench-auth-migrate.mjs';
-import {createP2012Runtime} from '../app/server/src/p2-012-workbench-assembly.mjs';
+import {createP2012Runtime} from './helpers/isolated-workbench-runtime.mjs';
 import {closeBrowserTestResources} from './helpers/p2-006-browser-harness.mjs';
 import type {PostgresTransaction,PostgresQueryRow} from '../app/server/src/platform/postgres-pool.mjs';
 const input=(version:string,note='合成内部检查')=>({client_command_id:randomUUID(),expected_row_version:version,reason_code:'WORKBENCH_INTERNAL_DISPOSITION',audience:'INTERNAL',text:note});

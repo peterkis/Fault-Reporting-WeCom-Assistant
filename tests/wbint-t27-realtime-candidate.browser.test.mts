@@ -6,7 +6,7 @@ import type {IncomingMessage,ServerResponse} from 'node:http';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {createP2012Runtime} from '../app/server/src/p2-012-workbench-assembly.mjs';
+import {createP2012Runtime} from './helpers/isolated-workbench-runtime.mjs';
 import {createPilotAccessService} from '../app/server/src/p1-009-pilot-access-workbench.mjs';
 import type {PostgresPool} from '../app/server/src/platform/postgres-pool.mjs';
 import {migrateP2012} from '../app/server/scripts/p2-012-migrate.mjs';

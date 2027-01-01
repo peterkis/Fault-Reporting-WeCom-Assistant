@@ -97,6 +97,7 @@ export function assertBackendLayout(root:string,files:readonly string[],baseline
   // (G0 probe, P2-007 runtime check, SS-009/010 evidence tools) were retired later. Each source keeps its own reason.
   const noEntry='HISTORICAL_SCRIPT_WITHOUT_ENTRY_RETIRED';
   const allowed:Record<string,{target:string;reason:string}>={
+    'scripts/validate-v1-3-architecture.mjs':{target:'app/server/scripts/validate-v1-3-architecture.mjs',reason:'DUPLICATE_ARCHITECTURE_DELEGATE'},
     'scripts/p2-006-preview.mjs':{target:'app/server/scripts/p2-006-preview.mjs',reason:'LEGACY_GREEN_UI_PREVIEW_RETIRED'},
     'scripts/p2-g1-replay-gap-e2e.mjs':{target:'app/server/scripts/p2-g1-replay-gap-e2e.mjs',reason:'LEGACY_GREEN_UI_REPLAY_GAP_RETIRED'},
     'scripts/p2-g1-resource-observation.mjs':{target:'app/server/scripts/p2-g1-resource-observation.mjs',reason:'LEGACY_GREEN_UI_RESOURCE_OBSERVATION_RETIRED'},
@@ -107,10 +108,11 @@ export function assertBackendLayout(root:string,files:readonly string[],baseline
     'scripts/yxx-self-service-finalize.mjs':{target:'app/server/scripts/yxx-self-service-finalize.mjs',reason:noEntry}};
   for(const retirement of retirements){
     const rule=retirement&&typeof retirement==='object'&&'source' in retirement&&typeof retirement.source==='string'&&Object.hasOwn(allowed,retirement.source)?allowed[retirement.source]:undefined;
-    if(!retirement||typeof retirement!=='object'||Object.keys(retirement).sort().join(',')!=='issue,reason,source,target'||!rule
+    const approved=rule?.reason==='DUPLICATE_ARCHITECTURE_DELEGATE';
+    if(!retirement||typeof retirement!=='object'||Object.keys(retirement).sort().join(',')!==(approved?'decision,reason,source,target':'issue,reason,source,target')||!rule
       ||!('target' in retirement)||retirement.target!==rule.target
       ||!('reason' in retirement)||retirement.reason!==rule.reason
-      ||!('issue' in retirement)||!Number.isSafeInteger(retirement.issue)||(retirement.issue as number)<1||retired.has(retirement.target))throw Error('MIGRATION_LAYOUT_RETIREMENT_INVALID');
+      || (approved? !('decision' in retirement)||retirement.decision!=='ADR-0084' : !('issue' in retirement)||!Number.isSafeInteger(retirement.issue)||(retirement.issue as number)<1)||retired.has(retirement.target))throw Error('MIGRATION_LAYOUT_RETIREMENT_INVALID');
     if(files.includes(retirement.target)||files.includes(retirement.target.slice(0,-4)+'.mts'))throw Error('MIGRATION_LAYOUT_RETIREMENT_RESURRECTED');
     retired.add(retirement.target);
   }

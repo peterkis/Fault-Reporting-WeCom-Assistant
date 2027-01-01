@@ -1,3 +1,4 @@
+import {createP2G1TestAuthentication} from '../src/p2-g1-test-authentication.mjs';
 import type {LimitedMemberConfig} from '../src/yxx-limited-write-contract.mjs';
 import type {YxxHttpCommandInput} from '../src/yxx-self-service-command.mjs';
 import type {G1RuntimeExtension} from '../src/p2-g1-runtime.mjs';
@@ -31,7 +32,7 @@ export async function main(argv=process.argv.slice(2)){
   const identityMapping=await createYxxDelegatedIdentityMapping({config:member,accessTokenProvider:provider,
     fetchImpl:synthetic?async()=>new Response(JSON.stringify({errcode:0,open_userid_list:(member as {reporterUserIds:string[]}).reporterUserIds.map((id,i)=>({userid:id,open_userid:'open-'+i}))})):guardedFetch});
   const resolveCode=synthetic?async (code:string)=>({userid:code==='a'?'open-0':'open-1'}):createWeComOAuthCodeResolver({accessTokenProvider:provider,fetchImpl:guardedFetch});
-  return runApp({runtimeFactory:options=>{
+  return runApp({fixtureAuthentication:createP2G1TestAuthentication,runtimeFactory:options=>{
     const pool=guard.protectPool(options.pool);
     const limitedRequestGuard:NonNullable<G1RuntimeExtension['unauthenticatedHandler']>=async({request,response,url})=>{
       try{

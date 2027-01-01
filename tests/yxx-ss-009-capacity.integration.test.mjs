@@ -5,7 +5,7 @@ import {fork} from 'node:child_process';
 import {once} from 'node:events';
 import {performance} from 'node:perf_hooks';
 import {createPostgresPool} from '../app/server/src/platform/postgres-pool.mjs';
-import {createYxxProfile} from '../app/server/src/p2-g2-yixiaoxiu-profile.mjs';
+import {createYxxProfile} from './helpers/isolated-workbench-runtime.mjs';
 import {createWeComWebOAuth} from '../app/server/src/p2-g2-wecom-web-oauth.mjs';
 import {createPilotAccessService} from '../app/server/src/p1-009-pilot-access-workbench.mjs';
 import {withSS009Database,closeSS009Resources,migrateSS009RuntimeDatabase} from './helpers/yxx-ss-009-resources.mjs';

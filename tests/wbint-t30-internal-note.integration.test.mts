@@ -4,7 +4,7 @@ import {randomUUID} from 'node:crypto';
 import {createServer} from 'node:net';
 import {readFile} from 'node:fs/promises';
 import type {PostgresPool} from '../app/server/src/platform/postgres-pool.mjs';
-import {createP2012Runtime} from '../app/server/src/p2-012-workbench-assembly.mjs';
+import {createP2012Runtime} from './helpers/isolated-workbench-runtime.mjs';
 import type {P2012RuntimeOptions} from '../app/server/src/p2-012-workbench-assembly.mjs';
 import {migrateP2012} from '../app/server/scripts/p2-012-migrate.mjs';
 import type {IncidentInternalNoteInput,IncidentInternalNoteHostOptions} from '../contracts/workbench_incident_internal_notes_contracts.js';
