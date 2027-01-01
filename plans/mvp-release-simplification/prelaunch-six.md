@@ -87,8 +87,8 @@ P1-003 到 011 分别使用 `npm run test:p1:003` 至 `npm run test:p1:011`。�
 | `tests/arch-005-time-contract-architecture.test.mjs` | 源码 → 源码 | 架构检查直接审阅时间合同与实现边界。 |
 | `tests/arch-006-rule-first-service-loop.test.mjs` | 源码 → 源码 | 核对规则优先服务链源码和历史清单。 |
 | `tests/g0-008-capability-freeze.test.mjs` | 源码 → 源码 | 冻结能力使用计划和文档作为输入。 |
-| `tests/p1-004-service-intake.test.mjs` | 混合 → 制品 | PowerShell UI 守卫读取独立脚本，不能由 Node 运行文件替代。 |
-| `tests/p1-012-wecom-burst-ui-script.test.mjs` | 源码 → 源码 | 改用受验制品内的业务模块、迁移和核验脚本检查实际 SQL 及错误映射。 |
+| `tests/p1-004-service-intake.test.mjs` | 混合 → 制品 | 改用受验制品内的业务模块、迁移和核验脚本检查实际 SQL 及错误映射。 |
+| `tests/p1-012-wecom-burst-ui-script.test.mjs` | 源码 → 源码 | PowerShell UI 守卫读取独立脚本，不能由 Node 运行文件替代。 |
 | `tests/p2-003-realtime-event-log.test.mjs` | 混合 → 制品 | 检查实际运行 SQL 先裁剪授权范围，再限制条数和读取载荷。 |
 | `tests/p2-006-workbench-timezone-browser.test.mjs` | 混合 → 混合 | 用网页指定的编译器独立验证时区格式化函数及浏览器结果。 |
 | `tests/p2-012-schema-live-guards.test.mjs` | 源码 → 源码 | 有意对照验证宿主脚本、外发限制与原始场景清单。 |
