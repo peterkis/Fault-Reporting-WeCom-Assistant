@@ -589,7 +589,7 @@ const notice=db('mvp-notification-policy','t24-round-notifications','t24-round-n
 const drafts=browserDb('wbint-t17-manual-form','t18-selection-recovery','wbint-t17-manual-unknown',
  'wbint-t17-manual-authority','wbint-t22-draft-races','wbint-t22-draft-coexist','t36-bound-draft-target');
 const reasons:Need[]=[['tests/t10-waiting-contract.test.mts'],...browserDb('t10-cancel','wbint-t14-review'),...db('wbint-t14-review')];
-const recovery:Need[]=[...db('formal-database','yxx-h5-media'),
+const recovery:Need[]=[...db('formal-backup-restore','formal-database','yxx-h5-media'),
  ['tests/p1-011-encrypted-backup.test.mjs'],['tests/p1-011-backup-restore-script.test.mjs','database']];
 const server=(...names:string[])=>names.map(name=>'app/server/src/'+name+'.mts');
 const features=(...names:string[])=>names.map(name=>'app/pc-admin/src/features/'+name);

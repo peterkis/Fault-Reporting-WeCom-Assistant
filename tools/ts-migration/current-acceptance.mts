@@ -13,7 +13,7 @@ const replaced=new Map<string,string>([
   ['tests/wbint-t43-competition-recovery.browser.test.mts','tests/workbench-assignment-reconciliation.browser.test.mts'],
 ]);
 
-const additions=['tests/formal-database.integration.test.mts','tests/human-workbench-directory.browser.test.mts','tests/p2-007-manual-report-directory-coverage.test.mts','tests/workbench-assignment-reconciliation.browser.test.mts','tests/workbench-intake-projection.integration.test.mts'];
+const additions=['tests/formal-backup-restore.integration.test.mts','tests/formal-database.integration.test.mts','tests/human-workbench-directory.browser.test.mts','tests/p2-007-manual-report-directory-coverage.test.mts','tests/workbench-assignment-reconciliation.browser.test.mts','tests/workbench-intake-projection.integration.test.mts'];
 function readAcceptance(root:string,routes:Routes): {
   status:string; contract_sha256:string; replacements:Record<string,string>; current_files:string[]; additional_files:string[]; historical_registered_files:string[];
   historical_head:string; historical_base:string; historical_strict_command:string[]; historical_regression_files:string[];

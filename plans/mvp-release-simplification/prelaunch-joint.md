@@ -20,7 +20,7 @@
 
 ## 实备恢复的隔离条件
 
-只在获准的 PG18 本机合成环境运行[正式数据库集成测试](../../tests/formal-database.integration.test.mts)。先按[分级验证](../../docs/agents/validation.md)准备受验制品、回环控制库与隔离标记。将同版本的 `pg_dump`、`pg_restore` 放在测试进程的 PATH。Linux CI 通过当前任务自己的 PostgreSQL 18 服务容器执行这两项，只向指定合成库转交必要连接环境。容器和本地工具均不使用现场环境文件。
+只在获准的 PG18 本机合成环境运行[正式结构测试](../../tests/formal-database.integration.test.mts)和[实备恢复测试](../../tests/formal-backup-restore.integration.test.mts)。先按[分级验证](../../docs/agents/validation.md)准备受验制品、回环控制库与隔离标记。将同版本的 `pg_dump`、`pg_restore` 放在测试进程的 PATH。Linux CI 通过当前任务自己的 PostgreSQL 18 服务容器执行这两项，只向指定合成库转交必要连接环境。容器和本地工具均不使用现场环境文件。
 
 测试按包内声明启动 `db:backup` 和 `db:restore-check` 对应的正式 Node 命令。使用新生成的备份密钥、媒体密钥以及独立的新目录，检查错误密钥、损坏归档和缺失文件的拒绝行为。媒体验证可能在 SQL 恢复完成后才失败。失败目标无论有无数据都不可提升或作为下一次恢复的空库。测试保留失败诊断，成功后回收自建临时目录。
 

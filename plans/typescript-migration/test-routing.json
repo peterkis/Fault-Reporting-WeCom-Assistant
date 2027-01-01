@@ -529,6 +529,15 @@
       "requires_pyyaml": false
     },
     {
+      "path": "tests/formal-backup-restore.integration.test.mts",
+      "mode": "STAGED_RUNTIME",
+      "node_flags": [],
+      "requires_database": true,
+      "requires_browser": false,
+      "requires_powershell": false,
+      "requires_pyyaml": false
+    },
+    {
       "path": "tests/formal-database.integration.test.mts",
       "mode": "STAGED_RUNTIME",
       "node_flags": [],
@@ -8132,6 +8141,7 @@
       "tests/wbint-t14-review.browser.test.mts"
     ],
     "risk-restore": [
+      "tests/formal-backup-restore.integration.test.mts",
       "tests/formal-database.integration.test.mts",
       "tests/p1-011-encrypted-backup.test.mjs",
       "tests/p1-011-backup-restore-script.test.mjs",

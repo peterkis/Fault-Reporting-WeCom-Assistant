@@ -317,7 +317,7 @@
       "reason": "Separate the three closing reasons from the full manual review vocabulary."
     },
     {
-      "pattern": "^(?:database/formal/|app/server/(?:scripts/(?:formal-db|backup-snapshot|retention-cleanup-check)|src/(?:platform/(?:database-catalog|formal-database)|p1-011-encrypted-backup|yxx-h5-media(?:-store)?|retention-cleanup-skeleton))\\.mts$|tests/(?:formal-database\\.integration\\.test|helpers/formal-database)\\.mts$)|^plans/(?:testing-policy|typescript-migration/test-routing)\\.json$",
+      "pattern": "^(?:database/formal/|app/server/(?:scripts/(?:formal-db|backup-snapshot|retention-cleanup-check)|src/(?:platform/(?:database-catalog|formal-database)|p1-011-encrypted-backup|yxx-h5-media(?:-store)?|retention-cleanup-skeleton))\\.mts$|tests/(?:formal-(?:database|backup-restore)\\.integration\\.test|helpers/formal-database)\\.mts$)|^plans/(?:testing-policy|typescript-migration/test-routing)\\.json$",
       "profiles": [
         "risk-restore"
       ],
