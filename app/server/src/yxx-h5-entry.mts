@@ -104,7 +104,7 @@ export async function withH5TimelineBudget<T>(tx:PostgresTransaction,read:()=>Pr
   await tx.query("SET LOCAL statement_timeout='250ms'");
   return {status:'READY',data:await read()};
  }catch(error){
-  if(error instanceof Error&&'code' in error&&error.code==='57014'&&/statement timeout/iu.test(error.message))return {status:'UNAVAILABLE',code:'YXX_UNAVAILABLE'};
+  if(error instanceof Error&&'code' in error&&error.code==='57014'&&/statement timeout|由于语句执行超时，正在取消查询命令/iu.test(error.message))return {status:'UNAVAILABLE',code:'YXX_UNAVAILABLE'};
   throw error;
  }finally{
   await tx.query('ROLLBACK TO SAVEPOINT h5_entry_timeline');

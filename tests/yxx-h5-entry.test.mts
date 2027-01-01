@@ -17,8 +17,9 @@ test('H5 entry timeline savepoint restores settings on success and only degrades
  assert.deepEqual(calls,['SAVEPOINT h5_entry_timeline',"SET LOCAL statement_timeout='250ms'",'ROLLBACK TO SAVEPOINT h5_entry_timeline','RELEASE SAVEPOINT h5_entry_timeline']);
  calls.length=0;
  assert.deepEqual(await withH5TimelineBudget(tx,async()=>{throw Object.assign(new Error('canceling statement due to statement timeout'),{code:'57014'});}),{status:'UNAVAILABLE',code:'YXX_UNAVAILABLE'});
+ assert.deepEqual(await withH5TimelineBudget(tx,async()=>{throw Object.assign(new Error('由于语句执行超时，正在取消查询命令'),{code:'57014'});}),{status:'UNAVAILABLE',code:'YXX_UNAVAILABLE'});
  assert.equal(calls.at(-2),'ROLLBACK TO SAVEPOINT h5_entry_timeline');
- for(const error of [Object.assign(new Error('canceling statement due to user request'),{code:'57014'}),Object.assign(new Error('permission denied'),{code:'YXX_FORBIDDEN',status:403}),Object.assign(new Error('division by zero'),{code:'22012'})]){
+ for(const error of [Object.assign(new Error('由于用户请求而取消查询命令'),{code:'57014'}),Object.assign(new Error('canceling statement due to user request'),{code:'57014'}),Object.assign(new Error('permission denied'),{code:'YXX_FORBIDDEN',status:403}),Object.assign(new Error('division by zero'),{code:'22012'})]){
   await assert.rejects(withH5TimelineBudget(tx,async()=>{throw error;}),value=>value===error);
  }
 });
