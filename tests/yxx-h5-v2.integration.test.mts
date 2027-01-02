@@ -12,7 +12,7 @@ import {t11Http} from './helpers/t11-completion-fixture.mjs';
 import {sourceFile} from './helpers/migration-roots.mjs';
 import {createYxxSelfServiceStore} from '../app/server/src/yxx-self-service-store.mjs';
 import {createYxxSelfServiceOrchestrator} from '../app/server/src/yxx-self-service-orchestrator.mjs';
-import {createYxxSelfServiceQuery} from '../app/server/src/yxx-self-service-query.mjs';
+import {createReportSets,boundedReportSet,createYxxSelfServiceQuery} from '../app/server/src/yxx-self-service-query.mjs';
 import {createYxxSelfServiceAuthorization} from '../app/server/src/yxx-self-service-authorization.mjs';
 import type {YxxMemberScope} from '../app/server/src/yxx-self-service-authorization.mjs';
 import {createYxxH5Lifecycle} from '../app/server/src/yxx-h5-v2-lifecycle.mjs';
@@ -655,5 +655,63 @@ test('H5 pagination excludes same-second and earlier transactions committed afte
     assert.equal((await page(null,false)).items[0]?.ref,anchor.ref);
    }finally{await third.query('ROLLBACK');third.release();}
   }finally{await tx.query('ROLLBACK');tx.release();await second.query('ROLLBACK');second.release();req.destroy();}
+ });
+});
+
+test('report-set limits have fixed expiry, FIFO cardinality and a separate byte bound',t=>{
+ let now=100;
+ const clock=t.mock.method(performance,'now',()=>now);
+ const data=boundedReportSet({ms:'100',web:'{}',bot:'{}',manual:'{}'});
+ const keys=(n:number)=>'{'+Array(n).fill('11400000-0000-4000-8000-000000000002').join(',')+'}';
+ try{
+  const small=createReportSets(),first=small.remember(data),second=small.remember(data);
+  for(let i=2;i<4096;i++)small.remember(data);
+  assert.equal(small.get(first),data);small.remember(data);
+  assert.throws(()=>small.get(first),/YXX_CURSOR_INVALID/u);
+  assert.equal(small.get(second),data);
+  now+=599999;assert.equal(small.get(second),data);
+  const fresh=small.remember(data);now++;
+  assert.throws(()=>small.get(second),/YXX_CURSOR_INVALID/u);
+  assert.equal(small.get(fresh),data);assert.throws(()=>createReportSets().get(fresh),/YXX_CURSOR_INVALID/u);
+  const largest=keys(32768),tooLarge=keys(32769);
+  for(const kind of ['web','bot','manual']){
+   assert.throws(()=>boundedReportSet({...data,[kind]:tooLarge}),/YXX_UNAVAILABLE/u);
+  }
+  const full=boundedReportSet({ms:'100',web:largest,bot:largest,manual:largest});
+  const bytes=createReportSets(),one=bytes.remember(full),two=bytes.remember(full);
+  assert.equal(bytes.get(one),full);bytes.remember(full);
+  assert.throws(()=>bytes.get(one),/YXX_CURSOR_INVALID/u);assert.equal(bytes.get(two),full);
+  now+=600000;assert.throws(()=>bytes.get(two),/YXX_CURSOR_INVALID/u);
+  assert.equal(bytes.get(bytes.remember(data)),data);
+ }finally{clock.mock.restore();}
+});
+
+test('concurrent H5 members keep independent report pages across invalidation, filter changes and revocation',{timeout:150000},async()=>{
+ await withT24Fixture(async f=>{
+  await f.pool.query(await readFile(sourceFile('database/migrations/064_yixiaoxiu_h5_member_service.sql'),'utf8'));
+  const store=createYxxSelfServiceStore({pool:f.pool,scopeSecret:secret,h5Enabled:true});
+  const members=Array.from({length:4},()=>({scope:scope(),request:new IncomingMessage(new Socket())}));
+  const identify=async(request:IncomingMessage)=>{const item=members.find(m=>m.request===request);assert.ok(item);return auth(item.scope);};
+  const authorization=createYxxSelfServiceAuthorization({profile:'MEMBER_SELF_SERVICE',flags,authenticate:identify,recheck:Object.assign(identify,{localOnly:true as const})});
+  const app=()=>createYxxSelfServiceQuery({pool:f.pool,authorization,store,scopeSecret:secret});
+  const query=app(),other=app();
+  try{
+   await Promise.all(members.map(async(m,i)=>{
+    const expected=new Set<string>();
+    for(let k=0;k<3;k++)expected.add((await store.accept({scope:m.scope,input:{...request('SAME 合成并发报修 '+i+'-'+k),media_refs:[]}})).receipt.request_ref);
+    const list=(cursor:string|null=null)=>query.list({request:m.request,v2:true,limit:1,search:'SAME',status:'OPEN',cursor});
+    const start=await list(),cursor=start.next_cursor;
+    assert.ok(cursor&&start.items[0]&&expected.delete(start.items[0].ref));
+    const foreign=members[(i+1)%members.length];assert.ok(foreign);
+    const input={request:m.request,v2:true,limit:1,search:'SAME',status:'OPEN' as const,cursor};
+    await Promise.all([other.list(input),query.list({...input,request:foreign.request}),query.list({...input,status:'ACTIVE'}),query.list({...input,source:'WEB'})].map(v=>assert.rejects(v,{code:'YXX_CURSOR_INVALID'})));
+    const [second,repeated]=await Promise.all([list(cursor),list(cursor)]);assert.deepEqual(second,repeated);
+    const ref=second.items[0]?.ref;assert.ok(ref&&expected.delete(ref));
+    await f.pool.query('UPDATE intake.web_request_binding SET revoked_at=platform.local_now() WHERE request_ref=$1',[ref]);
+    const last=await list(cursor);assert.deepEqual(last.items.map(x=>x.ref),[...expected]);assert.equal(last.next_cursor,null);
+    const restart=await other.list({...input,limit:20,cursor:null});
+    assert.deepEqual(restart.items.map(x=>x.ref),[start.items[0].ref,...expected]);
+   }));
+  }finally{for(const m of members)m.request.destroy();}
  });
 });

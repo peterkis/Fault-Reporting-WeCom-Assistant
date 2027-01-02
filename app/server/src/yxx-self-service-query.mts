@@ -245,7 +245,10 @@ async function captureReportSet(tx:PostgresTransaction,context:ActiveContext,sou
           AND j.retention_until_epoch_ms>platform.physical_epoch_ms() LIMIT $7)::text AS manual`,
     [scope.scopeHash,scope.sourceCorpScope,scope.sourceAppScope,source,
      owner?botBindingHash(owner.botId,owner.userId):null,manual,MAX_SOURCE_KEYS+1]);
-  const set=result.rows[0]??fail('YXX_UNAVAILABLE',503);
+  return boundedReportSet(result.rows[0]??fail('YXX_UNAVAILABLE',503));
+}
+
+export function boundedReportSet(set:ReportSet){
   // UUID arrays contain 36 ASCII characters and one delimiter per key.
   if([set.web,set.bot,set.manual].some(value=>value.length>37*MAX_SOURCE_KEYS+1))fail('YXX_UNAVAILABLE',503);
   return Object.freeze(set);
@@ -254,7 +257,7 @@ async function captureReportSet(tx:PostgresTransaction,context:ActiveContext,sou
 // Only a signed, scope-bound random handle reaches the client. Keep no
 // summaries, credentials, permissions, checked-out clients or open snapshots.
 // Expiry, eviction or process restart requires a fresh first page.
-function createReportSets(){
+export function createReportSets(){
   const entries=new Map<string,{keys:ReportSet;expires:number;bytes:number}>();
   const ttl=600_000;
   let used=0;
