@@ -1,3 +1,5 @@
+import {withT43Fixture} from './helpers/t43-full-service-fixture.mjs';
+import {close as closeReportsBrowser} from './helpers/t43-service-actions.mjs';
 import {Readable} from 'node:stream';
 import {H5MediaError} from '../app/server/src/yxx-h5-media-format.mjs';
 import {createYxxH5Media} from '../app/server/src/yxx-h5-media.mjs';
@@ -343,4 +345,47 @@ test('foreground video wins the codec after a background claim without losing vo
   }finally{await media.close();}
   assert.deepEqual(codec.ownedResourceState(),{active:0,processes:0,temporary_files:0});
  }});}finally{key.fill(0);await rm(root,{recursive:true,force:true});}
+});
+
+test('expired H5 report list refreshes the current entry without an old continuation or a write',{timeout:150000},async()=>{
+ await withT43Fixture(async f=>{
+  await f.webReport('合成打印机无法联网，请检修。');
+  const cookies=[...f.member.cookies].map(([name,value])=>({name,value,secure:true,url:f.origin+'/'}));
+  const url=f.origin+'/wecom/yixiaoxiu/#/reports?search='+encodeURIComponent('打印机')+'&status=OPEN&source=WEB';
+  const browser=await launchSystemBrowser({url:f.origin+'/',cookies,width:390,height:844,certificateSpki:f.certificateSpki,language:'zh-CN'});
+  assert.ok(browser);let failure:unknown;
+  try{
+   await browser.command('Emulation.setUserAgentOverride',{userAgent:'Mozilla/5.0 Android wxwork/4.1 Language/zh_CN ColorScheme/Light'});
+   // Inject only an expired continuation into the first entry. The server
+   // handles rejection and the subsequent authenticated refresh normally.
+   await browser.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
+    const send=window.fetch;window.__reportsProbe={pages:[],continuations:[],writes:0};const probe=window.__reportsProbe;
+    window.fetch=async(input,init)=>{
+     const u=new URL(input.url||input,location.href);
+     if(u.pathname.startsWith('/api/yixiaoxiu/')&&(init?.method||'GET')!=='GET')probe.writes++;
+     const r=await send(input,init);
+     if(u.pathname.endsWith('/my-reports'))probe.continuations.push(r.status);
+     if(u.pathname.endsWith('/h5/entry')&&u.searchParams.get('view')==='reports'){
+      probe.pages.push([u.searchParams.get('search'),u.searchParams.get('status'),u.searchParams.get('source')]);
+      if(probe.pages.length===1){
+       const body=await r.clone().json();body.data.reports.next_cursor='expired-test-cursor';
+       return Response.json(body);
+      }
+     }
+     return r;
+    };
+   })()`});
+   await browser.command('Page.navigate',{url});
+   await browser.waitFor("document.body.innerText.includes('加载更多')");
+   await browser.evaluate("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='加载更多').click()");
+   await browser.waitFor("document.body.innerText.includes('报修列表已失效')");
+   assert.equal(await browser.evaluate("document.body.innerText.includes('加载更多')"),false);
+   await browser.evaluate("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='刷新').click()");
+   await browser.waitFor("window.__reportsProbe.pages.length===2&&!document.body.innerText.includes('报修列表已失效')&&document.querySelector('#report-search')?.value==='打印机'");
+   assert.deepEqual(await browser.evaluate('window.__reportsProbe'),{pages:[['打印机','OPEN','WEB'],['打印机','OPEN','WEB']],continuations:[400],writes:0});
+   assert.deepEqual(await browser.evaluate("[document.querySelector('#status-filter').value,document.querySelector('#source-filter').value]"),['OPEN','WEB']);
+   assert.equal(f.senderCalls.length,0);
+  }catch(error){failure=error;}
+  await closeReportsBrowser(browser,failure);
+ },{reporterDirectory:true,manualMemberH5:true});
 });

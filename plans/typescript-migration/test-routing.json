@@ -8154,6 +8154,7 @@
       "tests/wbint-t17-manual-authority.browser.test.mts"
     ],
     "risk-member-pages": [
+      "tests/yxx-h5-page-runtime.test.mts",
       "tests/yxx-h5-v2.integration.test.mts",
       "tests/yxx-h5-read-batch.integration.test.mts",
       "tests/yxx-h5-entry.integration.test.mts",

@@ -599,6 +599,7 @@ const searchQueue:Need[]=[
 const followSources:Need[]=[...db('wbint-t34-explicit-follow','wbint-t34-follow-risks','wbint-t34-follow'),
  ...browserDb('wbint-t34-follow-production')];
 const memberPages:Need[]=[
+ ['tests/yxx-h5-page-runtime.test.mts'],
  ...db('yxx-h5-v2','yxx-h5-read-batch','yxx-h5-entry'),
  ['tests/yxx-ss-005-member-queries.integration.test.mjs','database'],
  ['tests/t25-manual-bot-feedback-boundary.integration.test.mts','database','browser'],

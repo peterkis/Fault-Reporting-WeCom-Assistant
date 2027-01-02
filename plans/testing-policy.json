@@ -330,7 +330,7 @@
   },
   "rules": [
     {
-      "pattern": "^app/server/src/yxx-(?:self-service-query|h5-batch-sql|manual-member-access)\\.mts$|^app/h5/src/pages/Reports\\.tsx$|^tests/helpers/manual-member-read\\.mts$",
+      "pattern": "^app/server/src/yxx-(?:self-service-query|h5-batch-sql|manual-member-access)\\.mts$|^app/h5/src/api/query\\.ts$|^app/h5/src/pages/Reports\\.tsx$|^tests/helpers/manual-member-read\\.mts$",
       "profiles": [
         "risk-member-pages"
       ],
