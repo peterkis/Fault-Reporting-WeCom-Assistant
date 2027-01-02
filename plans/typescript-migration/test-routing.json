@@ -8153,6 +8153,14 @@
       "tests/wbint-t17-manual-unknown.browser.test.mts",
       "tests/wbint-t17-manual-authority.browser.test.mts"
     ],
+    "risk-member-pages": [
+      "tests/yxx-h5-v2.integration.test.mts",
+      "tests/yxx-h5-read-batch.integration.test.mts",
+      "tests/yxx-h5-entry.integration.test.mts",
+      "tests/yxx-ss-005-member-queries.integration.test.mjs",
+      "tests/t25-manual-bot-feedback-boundary.integration.test.mts",
+      "tests/yxx-h5-flow.integration.test.mts"
+    ],
     "risk-close": [
       "tests/t10-waiting-contract.test.mts",
       "tests/t10-cancel.browser.test.mts",

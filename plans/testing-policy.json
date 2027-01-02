@@ -126,6 +126,15 @@
       "pyyaml": false,
       "windows": false
     },
+    "risk-member-pages": {
+      "selections": [
+        "risk-member-pages"
+      ],
+      "tools": [],
+      "build": true,
+      "pyyaml": false,
+      "windows": false
+    },
     "risk-close": {
       "selections": [
         "risk-close"
@@ -320,6 +329,14 @@
     }
   },
   "rules": [
+    {
+      "pattern": "^app/server/src/yxx-(?:self-service-query|h5-batch-sql|manual-member-access)\\.mts$|^app/h5/src/pages/Reports\\.tsx$|^tests/helpers/manual-member-read\\.mts$",
+      "profiles": [
+        "risk-member-pages"
+      ],
+      "additive": true,
+      "reason": "Protect member pagination across sources, late commits, expired cursors and changed authority."
+    },
     {
       "pattern": "^app/pc-admin/src/features/manual-review/use-review-start-draft\\.ts$",
       "profiles": [
@@ -3037,6 +3054,9 @@
       "applicable": false,
       "disposition": "关注 is enhanced collaboration, out of the first-version must-have list. Runs when follow code changes. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
+      "batch_triggers": [
+        "^app/server/src/workbench-follow\\.mts$"
+      ],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:workbench-follow(?:-browser-contracts)?\\.|workbench_item_follow_)"
       ]
@@ -3048,6 +3068,9 @@
       "applicable": false,
       "disposition": "关注 is enhanced collaboration, out of the first-version must-have list. Runs when follow code changes. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
+      "batch_triggers": [
+        "^app/server/src/workbench-follow\\.mts$"
+      ],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:workbench-follow(?:-browser-contracts)?\\.|workbench_item_follow_)"
       ]
@@ -3059,6 +3082,9 @@
       "applicable": false,
       "disposition": "关注 is enhanced collaboration, out of the first-version must-have list. Runs when follow code changes. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
+      "batch_triggers": [
+        "^app/server/src/workbench-follow\\.mts$"
+      ],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:workbench-follow(?:-browser-contracts)?\\.|workbench_item_follow_)"
       ]
@@ -3070,6 +3096,9 @@
       "applicable": false,
       "disposition": "关注 is enhanced collaboration, out of the first-version must-have list. Runs when follow code changes. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
+      "batch_triggers": [
+        "^app/server/src/workbench-follow\\.mts$"
+      ],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:workbench-follow(?:-browser-contracts)?\\.|workbench_item_follow_)"
       ]
@@ -3246,6 +3275,9 @@
       "applicable": false,
       "disposition": "全量组合检索 is not a release gate. Runs when search code changes. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
+      "batch_triggers": [
+        "^app/server/src/workbench-search(?:-admission|-http|-port)?\\.mts$|^contracts/workbench_search_contracts\\.d\\.ts$"
+      ],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*[Ss]earch"
       ]
@@ -3257,6 +3289,9 @@
       "applicable": false,
       "disposition": "全量组合检索 is not a release gate. Runs when search code changes. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
+      "batch_triggers": [
+        "^app/server/src/workbench-search(?:-admission|-http|-port)?\\.mts$|^contracts/workbench_search_contracts\\.d\\.ts$"
+      ],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*[Ss]earch"
       ]
@@ -3268,6 +3303,9 @@
       "applicable": false,
       "disposition": "全量组合检索 is not a release gate. Runs when search code changes. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
+      "batch_triggers": [
+        "^app/server/src/workbench-search(?:-admission|-http|-port)?\\.mts$|^contracts/workbench_search_contracts\\.d\\.ts$"
+      ],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*[Ss]earch"
       ]
@@ -3279,6 +3317,9 @@
       "applicable": false,
       "disposition": "全量组合检索 is not a release gate. Runs when search code changes. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
+      "batch_triggers": [
+        "^app/server/src/workbench-search(?:-admission|-http|-port)?\\.mts$|^contracts/workbench_search_contracts\\.d\\.ts$"
+      ],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*[Ss]earch"
       ]
@@ -3301,6 +3342,9 @@
       "applicable": false,
       "disposition": "全量组合检索 is not a release gate. Runs when search code changes. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
+      "batch_triggers": [
+        "^app/server/src/workbench-search(?:-admission|-http|-port)?\\.mts$|^contracts/workbench_search_contracts\\.d\\.ts$"
+      ],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*[Ss]earch"
       ]
@@ -3334,6 +3378,9 @@
       "applicable": false,
       "disposition": "全量组合检索 is not a release gate. Runs when search code changes. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
+      "batch_triggers": [
+        "^app/server/src/workbench-search(?:-admission|-http|-port)?\\.mts$|^contracts/workbench_search_contracts\\.d\\.ts$"
+      ],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*[Ss]earch"
       ]

@@ -593,6 +593,16 @@ const recovery:Need[]=[...db('formal-backup-restore','formal-database','yxx-h5-m
  ['tests/p1-011-encrypted-backup.test.mjs'],['tests/p1-011-backup-restore-script.test.mjs','database']];
 const server=(...names:string[])=>names.map(name=>'app/server/src/'+name+'.mts');
 const features=(...names:string[])=>names.map(name=>'app/pc-admin/src/features/'+name);
+const searchQueue:Need[]=[
+ ['tests/t41-search-contract.test.mts'],...db('t41-search-final-scope','t41-search-current-read',
+ 't41-search-pagination-authority','wbint-t41-search-http-first'),...browserDb('t41-search-production')];
+const followSources:Need[]=[...db('wbint-t34-explicit-follow','wbint-t34-follow-risks','wbint-t34-follow'),
+ ...browserDb('wbint-t34-follow-production')];
+const memberPages:Need[]=[
+ ...db('yxx-h5-v2','yxx-h5-read-batch','yxx-h5-entry'),
+ ['tests/yxx-ss-005-member-queries.integration.test.mjs','database'],
+ ['tests/t25-manual-bot-feedback-boundary.integration.test.mts','database','browser'],
+ ['tests/yxx-h5-flow.integration.test.mts','database','browser','ffmpeg']];
 const adjacent:readonly [string,Need[]][]=[
  ['app/pc-admin/src/features/manual-review/use-review-start-draft.ts',[
    ...db('wbint-t15-review-start-receipt','wbint-t15-review-start'),
@@ -605,7 +615,11 @@ const adjacent:readonly [string,Need[]][]=[
  ['app/pc-admin/src/features/closure/client.ts',[...reasons,...db('t10-replay-current-read'),...browserDb('t10-unknown-recovery')]],
  ['.github/actions/pg18-tools/action.yml',recovery],
 ];
+const pagingInputs=server('yxx-self-service-query','yxx-h5-batch-sql','yxx-manual-member-access');
+const searchInputs=server('workbench-search-admission','workbench-search','workbench-search-http');
 const coverage:readonly [string[],Need[]][]=[
+ [pagingInputs,memberPages],[searchInputs,searchQueue],[server('workbench-follow'),followSources],
+ [['app/h5/src/pages/Reports.tsx'],memberPages],
  ...adjacent.map(([file,needs]):[string[],Need[]]=>[[file],needs]),
  [server('workbench-web-report','web01-workbench-query','web01-workbench-http','p2-006-workbench-http',
    'workbench-media-http','workbench-attachments','workbench-attachment-store','workbench-command-session',
@@ -697,4 +711,20 @@ test('adjacent modules accumulate once across PR database shards and L2, includi
  mustCover('client setup',partition(clients),recovery);
  assert.ok(localPlan(policy(),routes,clients,'L2').tools.includes('tools/ts-migration/pr-plan.test.mts'));
  assert.equal(localPlan(policy(),routes,plan(...files,'app/server/src/unmapped-neighbour.mts'),'L2').blocked,'SPECIFY_DIRECT_TESTS');
+});
+
+test('queue, follow and report pagination accumulate without hiding a neighbour or losing resources',()=>{
+ const files=[...searchInputs,...pagingInputs,...server('workbench-follow')];
+ const pr=plan(...files),batch=localPlan(policy(),routes,pr,'L2');
+ assert.equal(batch.blocked,null);
+ for(const target of [pr,batch]){
+  assert.ok(target.requirements.database&&target.requirements.ffmpeg&&target.requirements.browser);
+  mustCover('search and pages',target.selection.entries,[...searchQueue,...followSources,...memberPages]);
+ }
+ const ids=databaseShards(pr);
+ mustCover('search and page shards',ids.flatMap(i=>prExecution(pr,i+'-of-'+ids.length).entries),
+  [...searchQueue,...followSources,...memberPages]);
+ assert.equal(localPlan(policy(),routes,plan(...files,'app/server/src/workbench-search-lookalike.mts'),'L2').blocked,'SPECIFY_DIRECT_TESTS');
+ assert.ok(!plan(...searchInputs).profiles.includes('risk-member-pages'));
+ assert.ok(!plan('app/server/src/workbench-follow.mts').profiles.includes('risk-search-queue'));
 });
