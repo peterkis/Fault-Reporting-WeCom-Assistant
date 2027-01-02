@@ -27,6 +27,7 @@ interface Options {
 interface Page {
   limit:number;
   snapshotEpoch:string|null;
+  keys?:string|null;
   cursor:{created_at:string;kind_rank:number;immutable_id:string}|null;
   filters:Required<H5ReportFilters>|null;
 }
@@ -66,7 +67,7 @@ function statement(lock:boolean,dynamic:boolean){
         AND c.source_scope=$13 AND c.application_member_id=$14
         ${dynamic?`AND EXISTS(SELECT FROM reporter_private.manual_identity a JOIN reporter_private.identity_candidate d
           ON d.person=a.person AND d.generation=a.generation AND d.source_scope=c.source_scope AND d.owner_hash=c.owner_hash
-          WHERE a.intake_id=c.intake_id AND d.person=$16 AND d.generation=$18)`:''}
+          WHERE a.intake_id=c.intake_id AND d.person=$16 AND d.generation=$19)`:''}
         AND EXISTS (SELECT 1 FROM directory.member_current m JOIN directory.current_snapshot s USING(source_scope,snapshot_version)
           WHERE m.source_scope=c.source_scope AND m.snapshot_version=$15 AND m.provider_user_id=$16
             AND m.employee_id=$17 AND m.account_status IN ('ACTIVE','UNKNOWN')
@@ -81,6 +82,7 @@ function statement(lock:boolean,dynamic:boolean){
       AND NOT EXISTS(SELECT 1 FROM pilot_ticket.reporter_access_event denied
         WHERE denied.ticket_id=t.id AND denied.event_type='REVOKED')
       AND ($3::text[] IS NULL OR r.public_ref=ANY($3::text[]) OR ${locator}=ANY($3::text[]))
+      AND ($18::uuid[] IS NULL OR t.id=ANY($18::uuid[]))
       AND ($4::bigint IS NULL OR t.created_at<=platform.local_from_epoch_ms($4::bigint))
       AND ($5::timestamp IS NULL OR t.created_at<$5::timestamp OR
         (t.created_at=$5::timestamp AND (2>$6::integer OR (2=$6::integer AND t.id<$7::uuid))))
@@ -170,7 +172,7 @@ export function createManualMemberAccess({pool,config,identityMapping,reporterHm
         const values=[owner,cardBinding,refs,page?.snapshotEpoch??null,cursor?.created_at??null,
           cursor?.kind_rank??null,cursor?.immutable_id??null,page?.filters?.search??null,
           page?.filters?.status??null,limit,mapping.configHash,entry.proofKind];
-        values.push(settings.scope,openId,current.version,current.person,current.employee);
+        values.push(settings.scope,openId,current.version,current.person,current.employee,page?.keys??null);
         if(current.generation)values.push(current.generation);
         const result=await tx.query<ManualRow>(statement(lock,Boolean(current.generation)),values);
         check();

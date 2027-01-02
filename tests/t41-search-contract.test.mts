@@ -1,3 +1,4 @@
+import {createSearchAdmission} from '../app/server/src/workbench-search-admission.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {parseSearchRequest,parseSearchBody,normalizeSearchCriteria,searchCriteriaKey,searchParameters,hasSearchCriteria,SearchInputError} from '../shared/workbench-search-contracts.mjs';
@@ -173,4 +174,44 @@ test('B5 browser decoder accepts the exact custom half-open window and rejects s
   {...page,criteria:{...criteria,handled_to:'2000-03-02'}},{...page,criteria:{...criteria,closed_until:'2000-03-02'}},
   {...page,range:{...range,handled_to:'2000-03-01'}}];
  for(const fault of faults){body=fault;await assert.rejects(api.search(criteria,null,new AbortController().signal),{code:'INVALID_RESPONSE'});}
+});
+
+test('search admission bounds the queue, shares slots fairly across principals and never consumes quota on overload',async t=>{
+ let now=1000;t.mock.method(performance,'now',()=>now);
+ const acquire=createSearchAdmission();
+ const release=await acquire('holder');
+ const busy={code:'P2_016_SEARCH_BUSY',status:429,retrySeconds:1};
+ await assert.rejects(acquire('holder'),busy);
+ const cancel=new AbortController(),first=acquire('first',cancel.signal);
+ const waiting=Array.from({length:7},(_,n)=>acquire('next-'+n));
+ await assert.rejects(acquire('extra'),busy);
+ cancel.abort();await assert.rejects(first,{name:'AbortError'});
+ const tail=acquire('extra');
+ const order:number[]=[];
+ const jobs=[...waiting,tail].map(async(result,i)=>{
+  const done=await result;order.push(i);done();done();
+ });
+ release();release();await Promise.all(jobs);
+ assert.deepEqual(order,[0,1,2,3,4,5,6,7]);
+ for(let n=1;n<20;n++)(await acquire('extra'))();
+ now+=34000;
+ await assert.rejects(acquire('extra'),{code:'P2_016_SEARCH_RATE_LIMITED',status:429,retrySeconds:26});
+ now+=26000;(await acquire('extra'))();
+ const hold=await acquire('first');
+ const late=acquire('delayed');now+=1501;hold();
+ await assert.rejects(late,busy);
+ (await acquire('delayed'))();
+});
+test('search timeout, cancellation and a full identity map retain bounded state and release capacity',async t=>{
+ const acquire=createSearchAdmission();
+ const hold=await acquire('occupied'),controller=new AbortController();
+ controller.abort();await assert.rejects(acquire('cancelled',controller.signal),{name:'AbortError'});
+ await assert.rejects(acquire('timed-out'),{code:'P2_016_SEARCH_BUSY',retrySeconds:1});
+ hold();
+ const start=performance.now();
+ t.mock.method(performance,'now',()=>start);
+ for(let n=1;n<256;n++)(await acquire(String(n)))();
+ await assert.rejects(acquire('overflow'),{code:'P2_016_SEARCH_BUSY',status:429});
+ t.mock.method(performance,'now',()=>start+60001);
+ (await acquire('overflow'))();
 });

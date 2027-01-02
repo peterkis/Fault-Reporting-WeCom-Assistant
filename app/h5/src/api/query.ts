@@ -22,7 +22,27 @@ export const queryKeys={
 // The entry controller owns first-page reads. Observers must never start a
 // second, unscoped request when a cached page becomes stale.
 export function homeOptions(scope:string){return queryOptions<ReportItem[]>({queryKey:queryKeys.home(scope),queryFn:skipToken,staleTime:BUSINESS_STALE_TIME});}
-export function reportsOptions(scope:string,filter:ReportsFilter=EMPTY_FILTER){return infiniteQueryOptions({queryKey:queryKeys.reports(scope,filter),initialPageParam:null as string|null,queryFn:({pageParam,signal})=>api.reports(filter,pageParam,signal),getNextPageParam:page=>page.next_cursor??undefined,staleTime:BUSINESS_STALE_TIME});}
+export function expiredReports(error:unknown):boolean{
+ return error instanceof ApiError&&error.status===400&&error.code==='YXX_CURSOR_INVALID';
+}
+export function reportsOptions(scope:string,filter:ReportsFilter=EMPTY_FILTER){
+ const queryKey=queryKeys.reports(scope,filter);
+ return infiniteQueryOptions({
+  queryKey,initialPageParam:null as string|null,retry:false,staleTime:BUSINESS_STALE_TIME,
+  queryFn:async({pageParam,signal,client})=>{
+   try{return await api.reports(filter,pageParam,signal);}
+   catch(error){
+    // A cancelled request cannot erase the replacement entry or another member's pages.
+    if(pageParam&&!signal.aborted&&expiredReports(error)){
+     client.setQueryData<InfiniteData<ReportPage,string|null>>(queryKey,current=>
+      current?.pages.at(-1)?.next_cursor===pageParam?{pages:[],pageParams:[]}:undefined);
+    }
+    throw error;
+   }
+  },
+  getNextPageParam:page=>page.next_cursor??undefined,
+ });
+}
 export function detailOptions(scope:string,ref:string){return queryOptions<RequestDetail>({queryKey:queryKeys.detail(scope,ref),queryFn:skipToken,staleTime:BUSINESS_STALE_TIME});}
 export function timelineOptions(scope:string,ref:string){return infiniteQueryOptions({queryKey:queryKeys.timeline(scope,ref),initialPageParam:null as string|null,queryFn:({pageParam,signal})=>api.timeline(ref,pageParam,signal),getNextPageParam:page=>page.next_cursor??undefined,enabled:query=>query.state.data!==undefined,staleTime:BUSINESS_STALE_TIME});}
 export function supplementsOptions(scope:string,ref:string){return infiniteQueryOptions({queryKey:queryKeys.supplements(scope,ref),initialPageParam:null as string|null,queryFn:({pageParam,signal})=>api.supplements(ref,pageParam,signal),getNextPageParam:page=>page.next_cursor??undefined,enabled:false,staleTime:BUSINESS_STALE_TIME});}

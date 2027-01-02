@@ -101,7 +101,7 @@ export async function readApiError(response:Response,fallbackCode:string):Promis
 export type { BoardColumn, CompletionRange, BoardCompletionRange, BoardPage, WorkbenchCard, WorkbenchDetail };
 export class ApiError extends Error {
   readonly requestId:string;readonly requestIdSource:'response'|'local';readonly retryableStorage:boolean;
-  constructor(public status:number,public code:string,requestId?:string,retryableStorage=false){super(code);this.requestId=requestId||crypto.randomUUID();this.requestIdSource=requestId?'response':'local';this.retryableStorage=retryableStorage;}
+  constructor(public status:number,public code:string,requestId?:string,retryableStorage=false,readonly retryAfterSeconds?:number){super(code);this.requestId=requestId||crypto.randomUUID();this.requestIdSource=requestId?'response':'local';this.retryableStorage=retryableStorage;}
 }
 export class DirectoryReportRefused extends Error {
   readonly #change:DirectoryContactChange|null;
@@ -388,7 +388,11 @@ async function get<T>(path:string,signal:AbortSignal,decode:(value:unknown,respo
   if([401,403,404].includes(response.status))return await rejectAuthorization(response);
   const value:unknown=await readWorkbenchJson(response,()=>new ApiError(response.ok?502:response.status,'INVALID_RESPONSE'));
   requireCurrentRead(epoch,signal);
-  if(!response.ok){const v=object(value),e=object(v.error);throw new ApiError(response.status,text(e.code),response.headers.get('x-request-id')??undefined,isRetryableStorage503(response,value));}
+  if(!response.ok){
+    const v=object(value),e=object(v.error),seconds=Number(response.headers.get('retry-after'));
+    const retry=response.status===429&&Number.isInteger(seconds)&&seconds>=1&&seconds<=60?seconds:undefined;
+    throw new ApiError(response.status,text(e.code),response.headers.get('x-request-id')??undefined,isRetryableStorage503(response,value),retry);
+  }
   return decode(value,response);
   }catch(error){
     requireCurrentRead(epoch,signal);

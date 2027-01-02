@@ -21,12 +21,12 @@ export interface YxxQueryOptions {manualAccess?:ManualMemberAccess|null;pool:Pos
 export interface YxxQueryInput {request:IncomingMessage;source?:YxxMemberSource|null;limit?:unknown;cursor?:string|null;requestRef?:string|undefined;publicRef?:string|undefined;ref?:string|undefined;kind?:'WEB_REQUEST'|'BOT_TICKET';ifNoneMatch?:string|null;after?:string|null;before?:string|null;clientCommandId?:unknown;v2?:boolean;search?:string|null;status?:H5ReportFilters['status']}
 declare const cursorMember:unique symbol;
 export type YxxReportCursor<Member extends string=string> = string & {readonly [cursorMember]:Member};
-export interface YxxReportCursorPayload<Member extends string=string> {v:1;scope_hash:YxxMemberScope<Member>['scopeHash'];source:YxxMemberSource|null;source_corp_scope:string;source_app_scope:string;snapshot_epoch:string;created_at:string;kind_rank:number;immutable_id:string}
+export interface YxxReportCursorPayload<Member extends string=string> {v:1;scope_hash:YxxMemberScope<Member>['scopeHash'];source:YxxMemberSource|null;source_corp_scope:string;source_app_scope:string;snapshot_epoch:string;report_set:string;created_at:string;kind_rank:number;immutable_id:string}
 interface ReportRow {kind:YxxReportItem['kind'];manual_source?:'PHONE'|'ON_SITE';ref:string;created_at:string;kind_rank:number;immutable_id:string;status:string;input_revision:string;processed_revision:string;pilot_ticket_id:string|null;ticket_no:string|null;ticket_status:TicketStatus|null;ticket_updated_at:string|null;has_pending_review:boolean;safe_summary:string|null;safe_location:string|null;updated_at?:string}
 interface WebDetailRow {closure_public?:unknown;request_ref:string;input_revision:string;processed_revision:string;revoked_at:string|null;intake_no:string;status:string;pilot_ticket_id:string|null;created_at:string;updated_at:string;safe_description:unknown;safe_location:string|null;supplement_items:{input_revision:unknown;text:unknown}[];ticket_no:string|null;ticket_status:TicketStatus|null;ticket_updated_at:string|null;has_pending_review:boolean;safe_clarification?:null}
 interface BotTicketRow {closure_public?:unknown;public_ref:string;ticket_no:string;ticket_status:TicketStatus;created_at:string;ticket_updated_at:string;intake_retention:string}
-type CursorFields={v?:unknown;scope_hash?:unknown;source?:unknown;source_corp_scope?:unknown;source_app_scope?:unknown;snapshot_epoch?:unknown;created_at?:unknown;kind_rank?:unknown;immutable_id?:unknown};
-import { createHmac, timingSafeEqual } from 'node:crypto';
+type CursorFields={v?:unknown;scope_hash?:unknown;source?:unknown;source_corp_scope?:unknown;source_app_scope?:unknown;snapshot_epoch?:unknown;report_set?:unknown;created_at?:unknown;kind_rank?:unknown;immutable_id?:unknown};
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { textHashP2016, transactionP2016, publicP2016 } from './p2-016-domain-contracts.mjs';
 import { shanghaiLocalToEpochMs } from './platform/time-contract.mjs';
 import { EXTERNAL_TICKET_STATUS } from './p1-005-pilot-ticket-core.mjs';
@@ -97,9 +97,10 @@ function decodeCursor<Member extends string>(value:YxxReportCursor<NoInfer<Membe
   let parsed:CursorFields|null;
   try { parsed = JSON.parse(Buffer.from(data, 'base64url').toString('utf8')); } catch { fail('YXX_CURSOR_INVALID'); }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)
-    || Object.keys(parsed).some((key) => !['v', 'scope_hash', 'source', 'source_corp_scope', 'source_app_scope', 'snapshot_epoch', 'created_at', 'kind_rank', 'immutable_id'].includes(key))
+    || Object.keys(parsed).some((key) => !['v', 'scope_hash', 'source', 'source_corp_scope', 'source_app_scope', 'snapshot_epoch', 'report_set', 'created_at', 'kind_rank', 'immutable_id'].includes(key))
     || parsed.v !== 1 || parsed.scope_hash !== scopeHash || parsed.source !== selectedSource
     || parsed.source_corp_scope !== sourceCorpScope || parsed.source_app_scope !== sourceAppScope
+    || typeof parsed.report_set !== 'string' || !UUID.test(parsed.report_set)
     || typeof parsed.created_at !== 'string' || !LOCAL_TIME.test(parsed.created_at)
     || !Number.isInteger(parsed.kind_rank) || ![0, 1, 2].includes(parsed.kind_rank as number)
     || typeof parsed.immutable_id !== 'string' || !UUID.test(parsed.immutable_id)) fail('YXX_CURSOR_INVALID');
@@ -110,6 +111,7 @@ function decodeCursor<Member extends string>(value:YxxReportCursor<NoInfer<Membe
     source_corp_scope: parsed.source_corp_scope,
     source_app_scope: parsed.source_app_scope,
     snapshot_epoch: epoch(parsed.snapshot_epoch),
+    report_set: parsed.report_set,
     created_at: parsed.created_at,
     kind_rank: parsed.kind_rank as number,
     immutable_id: parsed.immutable_id.toLowerCase(),
@@ -220,6 +222,79 @@ function botBindingHash(botId:string|null,userId:string|null) {
   return textHashP2016(JSON.stringify(['WECOM_AIBOT', botId, userId]));
 }
 
+// One READ COMMITTED statement fixes which roots existed at the start of
+// pagination, even across sources and out-of-order commits. Only UUIDs leave
+// this statement. A key never grants access: the live queries below still
+// check the owner, revocation, retention and requested filters on every page.
+type ReportSet=Readonly<{ms:string;web:string;bot:string;manual:string}>;
+const MAX_SOURCE_KEYS=32768;
+async function captureReportSet(tx:PostgresTransaction,context:ActiveContext,source:YxxMemberSource|null,manual:boolean){
+  const owner=context.bot_owner,scope=context.scope;
+  const result=await tx.query<ReportSet>(`
+    SELECT platform.physical_epoch_ms()::text AS ms,
+      ARRAY(SELECT b.intake_id FROM intake.web_request_binding b
+        WHERE ($4::text IS NULL OR $4='WEB') AND b.canonical_reporter_binding=$1
+          AND b.source_corp_scope=$2 AND b.source_app_scope=$3 AND b.revoked_at IS NULL
+          AND b.retention_until_epoch_ms>platform.physical_epoch_ms() LIMIT $7)::text AS web,
+      ARRAY(SELECT r.ticket_id FROM pilot_ticket.reporter_public_ref r
+        WHERE ($4::text IS NULL OR $4='BOT') AND r.reporter_binding_hash=$5 AND r.status='ACTIVE'
+        LIMIT $7)::text AS bot,
+      ARRAY(SELECT j.linked_ticket_id FROM intake.contact_journey j
+        WHERE $6::boolean AND j.reporter_identity_hash=$1 AND j.entry_mode='STAFF_MANUAL_REPORT'
+          AND j.origin_channel='MANUAL' AND j.linked_ticket_id IS NOT NULL
+          AND j.retention_until_epoch_ms>platform.physical_epoch_ms() LIMIT $7)::text AS manual`,
+    [scope.scopeHash,scope.sourceCorpScope,scope.sourceAppScope,source,
+     owner?botBindingHash(owner.botId,owner.userId):null,manual,MAX_SOURCE_KEYS+1]);
+  return boundedReportSet(result.rows[0]??fail('YXX_UNAVAILABLE',503));
+}
+
+export function boundedReportSet(set:ReportSet){
+  // UUID arrays contain 36 ASCII characters and one delimiter per key.
+  if([set.web,set.bot,set.manual].some(value=>value.length>37*MAX_SOURCE_KEYS+1))fail('YXX_UNAVAILABLE',503);
+  return Object.freeze(set);
+}
+
+// Only a signed, scope-bound random handle reaches the client. Keep no
+// summaries, credentials, permissions, checked-out clients or open snapshots.
+// Expiry, eviction or process restart requires a fresh first page.
+export function createReportSets(){
+  const entries=new Map<string,{keys:ReportSet;expires:number;bytes:number}>();
+  const ttl=600_000;
+  let used=0;
+  let timer:NodeJS.Timeout|undefined;
+  function purge(){
+    timer=undefined;
+    const now=performance.now();
+    for(const [id,item] of entries){
+      if(item.expires>now){
+        timer=setTimeout(purge,Math.ceil(item.expires-now)).unref();
+        break;
+      }
+      discard(id);
+    }
+  }
+  function discard(id:string){
+    const entry=entries.get(id);
+    if(entry){used-=entry.bytes;entries.delete(id);}
+  }
+  function remember(keys:ReportSet){
+    const id=randomUUID(),bytes=2*(keys.web.length+keys.bot.length+keys.manual.length)+256;
+    for(const oldest of entries.keys()){
+      if(entries.size<4096&&used+bytes<=16*1024*1024)break;
+      discard(oldest);
+    }
+    entries.set(id,{keys,expires:performance.now()+ttl,bytes});used+=bytes;
+    timer??=setTimeout(purge,ttl).unref();
+    return id;
+  }
+  function get(id:string){
+    const entry=entries.get(id);
+    if(!entry||performance.now()>=entry.expires){discard(id);fail('YXX_CURSOR_INVALID');}
+    return entry.keys;
+  }
+  return {remember,get};
+}
+
 function unfilteredReportsStatement(context:ActiveContext,selectedSource:YxxMemberSource|null,n:number,cursor:ReturnType<typeof decodeCursor>|null,snapshotEpoch:string|null) {
   const owner = context.bot_owner;
   const botId = owner?.botId ?? null;
@@ -233,13 +308,25 @@ function unfilteredReportsStatement(context:ActiveContext,selectedSource:YxxMemb
   return {text:h5RecentSql(),values:args};
 }
 
-async function listRows(transaction:PostgresTransaction,context:ActiveContext,selectedSource:YxxMemberSource|null,n:number,cursor:ReturnType<typeof decodeCursor>|null,snapshotEpoch:string,filters:Required<H5ReportFilters>|null=null) {
+async function listRows(transaction:PostgresTransaction,context:ActiveContext,selectedSource:YxxMemberSource|null,n:number,cursor:ReturnType<typeof decodeCursor>|null,snapshotEpoch:string,sets:ReportSet|null,filters:Required<H5ReportFilters>|null=null) {
   const prepared=unfilteredReportsStatement(context,selectedSource,n,cursor,snapshotEpoch);
-  if(filters===null||filters.search===null&&filters.status===null){
-    return (await transaction.query<ReportRow>(prepared.text,prepared.values)).rows;
+  // Send only the page boundary in the common case. When a late transaction
+  // occupies even the lookahead slot, reselect once with the full restriction
+  // before LIMIT. Never skip an older match or loop over intervening inserts.
+  async function select(text:string,filtered:boolean){
+    const execute=(keys:ReportSet|null)=>transaction.query<ReportRow>(text,[
+      ...prepared.values,keys?.web??null,keys?.bot??null,...(filtered?[filters?.search,filters?.status]:[]),
+    ]);
+    const {rows}=await execute(null);
+    if(sets&&rows.some(row=>!(row.kind==='WEB_REQUEST'?sets.web:sets.bot).includes(row.immutable_id))){
+      return (await execute(sets)).rows;
+    }
+    return rows;
   }
-  const args=[...prepared.values,filters.search,filters.status];
-  const q = await transaction.query<ReportRow>(`
+  if(filters===null||filters.search===null&&filters.status===null){
+    return select(prepared.text,false);
+  }
+  return select(`
     WITH report_rows AS (
       SELECT 'WEB_REQUEST'::text AS kind, b.request_ref AS ref, b.created_at::timestamp without time zone AS created_at,
              0::integer AS kind_rank, b.intake_id::text AS immutable_id,
@@ -258,7 +345,7 @@ async function listRows(transaction:PostgresTransaction,context:ActiveContext,se
            ORDER BY s.input_revision LIMIT 1
         ) initial ON TRUE
         LEFT JOIN pilot_ticket.ticket t ON t.id=i.pilot_ticket_id
-       WHERE b.canonical_reporter_binding=$1
+       WHERE b.canonical_reporter_binding=$1 AND ($13::uuid[] IS NULL OR b.intake_id=ANY($13::uuid[]))
          AND b.source_corp_scope=$11 AND b.source_app_scope=$12
          AND b.revoked_at IS NULL
          AND b.retention_until_epoch_ms>platform.physical_epoch_ms()
@@ -273,7 +360,7 @@ async function listRows(transaction:PostgresTransaction,context:ActiveContext,se
         FROM pilot_ticket.reporter_public_ref r
         JOIN pilot_ticket.ticket t ON t.id=r.ticket_id
         JOIN intake.service_intake i ON i.id=t.source_intake_id
-       WHERE r.status='ACTIVE'
+       WHERE r.status='ACTIVE' AND ($14::uuid[] IS NULL OR t.id=ANY($14::uuid[]))
          AND r.reporter_binding_hash=$10
          AND i.source_provider='WECOM_AIBOT'
          AND i.source_bot_id=$8
@@ -286,18 +373,17 @@ async function listRows(transaction:PostgresTransaction,context:ActiveContext,se
     )
     SELECT * FROM report_rows
      WHERE ($3::text IS NULL OR kind=CASE WHEN $3='WEB' THEN 'WEB_REQUEST' ELSE 'BOT_TICKET' END)
-       AND ($13::text IS NULL OR strpos(lower(COALESCE(ticket_no,'')||' '||COALESCE(safe_summary,'')||' '||COALESCE(safe_location,'')),lower($13))>0)
-       AND ($14::text IS NULL OR CASE WHEN $14='COMPLETED' THEN ticket_status IN ('COMPLETED','RESOLVED') WHEN $14='DISMISSED' THEN ticket_status IN ('DISMISSED')
-         WHEN $14='ACTIVE' THEN ticket_status IN ('IN_PROGRESS','WAITING_REQUESTER','WAITING_VENDOR')
+       AND ($15::text IS NULL OR strpos(lower(COALESCE(ticket_no,'')||' '||COALESCE(safe_summary,'')||' '||COALESCE(safe_location,'')),lower($15))>0)
+       AND ($16::text IS NULL OR CASE WHEN $16='COMPLETED' THEN ticket_status IN ('COMPLETED','RESOLVED') WHEN $16='DISMISSED' THEN ticket_status IN ('DISMISSED')
+         WHEN $16='ACTIVE' THEN ticket_status IN ('IN_PROGRESS','WAITING_REQUESTER','WAITING_VENDOR')
          ELSE ticket_status IS NULL OR ticket_status IN ('NEW','QUEUED','ACCEPTED','REOPENED') END)
        AND created_at<=platform.local_from_epoch_ms($4::bigint)
        AND ($5::timestamp without time zone IS NULL
          OR created_at<$5::timestamp without time zone
          OR (created_at=$5::timestamp without time zone AND kind_rank>$6::integer)
-         OR (created_at=$5::timestamp without time zone AND kind_rank=$6::integer AND immutable_id<$7::text))
-     ORDER BY created_at DESC,kind_rank ASC,immutable_id DESC
-     LIMIT $2`, args);
-  return q.rows;
+         OR (created_at=$5::timestamp without time zone AND kind_rank=$6::integer AND immutable_id::uuid<$7::uuid))
+     ORDER BY created_at DESC,kind_rank ASC,immutable_id::uuid DESC
+     LIMIT $2`,true);
 }
 
 export function createYxxSelfServiceQuery({
@@ -312,6 +398,7 @@ export function createYxxSelfServiceQuery({
     fail('YXX_QUERY_CONFIG_INVALID', 503);
   }
   const h5Reads=createH5ReadBatch({pool});
+  const reportSets=createReportSets();
 
   async function prepareManual(request:IncomingMessage,context:ActiveContext,selected:YxxMemberSource|null){
     if(!manualAccess||(selected!==null&&selected!=='MANUAL'))return null;
@@ -327,27 +414,26 @@ export function createYxxSelfServiceQuery({
     return [...original,...manual].sort((a,b)=>a.created_at!==b.created_at?(a.created_at>b.created_at?-1:1)
       :a.kind_rank-b.kind_rank||(a.immutable_id===b.immutable_id?0:a.immutable_id>b.immutable_id?-1:1));
   }
-  async function listForContext(context:ActiveContext,manual:ManualMemberReader|null,selectedSource:YxxMemberSource|null,n:number,cursorValue:string|null,filters:Required<H5ReportFilters>|null=null,transaction?:PostgresTransaction):Promise<YxxReportPage> {
+  async function listForContext(context:ActiveContext,manual:ManualMemberReader|null,selectedSource:YxxMemberSource|null,n:number,cursorValue:string|null,filters:Required<H5ReportFilters>|null=null,transaction?:PostgresTransaction,preview=false):Promise<YxxReportPage> {
     const cursorSecret=filters===null?scopeSecret:createHmac('sha256',scopeSecret).update(JSON.stringify(['H5_FILTERS',filters])).digest('hex');
     const cursor = cursorValue === null || cursorValue === undefined
       ? null
       : decodeCursor(cursorValue as YxxReportCursor, cursorSecret, context.scope.scopeHash, selectedSource,
         context.scope.sourceCorpScope, context.scope.sourceAppScope);
     async function read(tx:PostgresTransaction){
-      // Report creation uses PostgreSQL's Shanghai clock. Never discard a committed
-      // report at a second boundary because an application host is behind the DB.
-      // All sources and all subsequent pages share the first page's signed cutoff.
-      const snapshotEpoch=cursor?.snapshot_epoch??epoch((await tx.query<{ms:string}>(
+      // Home returns no cursor and keeps its bounded recent-only read.
+      const sets=preview?null:cursor?reportSets.get(cursor.report_set):await captureReportSet(tx,context,selectedSource,!!manual);
+      const snapshotEpoch=cursor?.snapshot_epoch??epoch(sets?.ms??(await tx.query<{ms:string}>(
         'SELECT platform.physical_epoch_ms()::text AS ms'
       )).rows[0]?.ms);
-      const original=selectedSource==='MANUAL'?[]:await listRows(tx,context,selectedSource,n,cursor,snapshotEpoch,filters);
-      const rows=manual?mergeReports(original,await manual.list(tx,{limit:n,cursor,snapshotEpoch,filters})):original;
-      return {rows,snapshotEpoch};
+      const original=selectedSource==='MANUAL'?[]:await listRows(tx,context,selectedSource,n,cursor,snapshotEpoch,sets,filters);
+      const rows=manual?mergeReports(original,await manual.list(tx,{limit:n,cursor,snapshotEpoch,filters,keys:sets?.manual??null})):original;
+      return {rows,snapshotEpoch,sets};
     }
-    const {rows,snapshotEpoch}=transaction?await read(transaction):await transactionP2016(pool,read);
+    const {rows,snapshotEpoch,sets}=transaction?await read(transaction):await transactionP2016(pool,read);
     manual?.check();
     const page=reportItems(rows,n);
-    const next = rows.length > n && page.length > 0
+    const next = sets && rows.length > n && page.length > 0
       ? cursorToken({
         v: 1,
         scope_hash: context.scope.scopeHash,
@@ -355,6 +441,7 @@ export function createYxxSelfServiceQuery({
         source_corp_scope: context.scope.sourceCorpScope,
         source_app_scope: context.scope.sourceAppScope,
         snapshot_epoch: snapshotEpoch,
+        report_set: cursor?.report_set??reportSets.remember(sets),
         created_at: (page.at(-1) as YxxReportItem).created_at,
         kind_rank: (rows[n - 1] as ReportRow).kind_rank,
         immutable_id: (rows[n - 1] as ReportRow).immutable_id,
@@ -506,7 +593,7 @@ export function createYxxSelfServiceQuery({
         const base={schema_version:1 as const,bootstrap:{...bootstrap,can_submit:mayWrite,can_supplement:bootstrap.can_supplement&&mayWrite,read_only:!mayWrite,h5:profile.bootstrapFromResolved(context,member,sdk)},membership_revision:member.membership_hash};
         if(input.view==='home'&&!member.can_view_department){
           const rows=await h5Reads.transaction(currentBudget,async tx=>{
-            const {items}=await listForContext(context,manual,null,3,null,null,tx);
+            const {items}=await listForContext(context,manual,null,3,null,null,tx,true);
             await profile.revalidateInTransaction(tx,context.scope,member);
             await manual?.revalidatePage(tx,items);
             return items;

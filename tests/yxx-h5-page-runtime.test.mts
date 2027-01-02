@@ -542,3 +542,28 @@ for(const reason of ['abort','scope-change'] as const)test('H5 upload does not s
  const operation=transport.api.upload('synthetic',new Blob(['synthetic']),'synthetic','synthetic',controller.signal,()=>{}).catch((error:unknown)=>error);await loaded.promise;
  if(reason==='abort')controller.abort();else transport.advanceAuthGeneration();release.resolve();const result=await operation;assert.ok(result instanceof DOMException);assert.equal(result.name,'AbortError');assert.equal(gate.calls,0,'no XHR or API action may start in the new member scope');
 });
+
+test('expired report pagination discards all stale cursors, keeps filter and scope separation, and refetches only page one',async t=>{
+ const {client,query,calls,transport}=await harness(t,{home:homeEntry(2)});
+ const filter={q:'机房',status:'OPEN',source:'WEB'};
+ const key=query.queryKeys.reports('scope-a',filter),other=query.queryKeys.reports('scope-b',filter);
+ const cached={pages:[{items:[],next_cursor:'older'},{items:[],next_cursor:'stale'}],pageParams:[null,'older']};
+ client.setQueryData(key,cached);client.setQueryData(other,cached);
+ const observer=new InfiniteQueryObserver(client,query.reportsOptions('scope-a',filter));
+ const off=observer.subscribe(()=>{});t.after(off);
+ const attempt=observer.fetchNextPage();await until(()=>calls.length===2,'one continuation');
+ calls[1]?.reply.resolve(response({error:{code:'YXX_CURSOR_INVALID'}},400));await attempt;
+ assert.ok(query.expiredReports(observer.getCurrentResult().error));
+ assert.equal(observer.getCurrentResult().hasNextPage,false);
+ assert.deepEqual(client.getQueryData(key),{pages:[],pageParams:[]});
+ assert.deepEqual(client.getQueryData(other),cached);
+ for(const error of [new TypeError('offline'),new transport.ApiError(401,'YXX_CURSOR_INVALID'),new transport.ApiError(400,'YXX_INPUT_INVALID')]){
+  assert.equal(query.expiredReports(error),false);
+ }
+ const refresh=observer.refetch();await until(()=>calls.length===3,'fresh page');
+ const url=new URL(calls[2]?.url??'','https://synthetic.invalid');
+ assert.equal(url.searchParams.get('cursor'),null);
+ for(const [field,value] of Object.entries({search:'机房',status:'OPEN',source:'WEB'}))assert.equal(url.searchParams.get(field),value);
+ calls[2]?.reply.resolve(response({items:[],next_cursor:null}));await refresh;
+ assert.equal(observer.getCurrentResult().status,'success');assert.equal(calls.length,3);
+});

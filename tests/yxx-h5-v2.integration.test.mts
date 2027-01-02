@@ -12,7 +12,7 @@ import {t11Http} from './helpers/t11-completion-fixture.mjs';
 import {sourceFile} from './helpers/migration-roots.mjs';
 import {createYxxSelfServiceStore} from '../app/server/src/yxx-self-service-store.mjs';
 import {createYxxSelfServiceOrchestrator} from '../app/server/src/yxx-self-service-orchestrator.mjs';
-import {createYxxSelfServiceQuery} from '../app/server/src/yxx-self-service-query.mjs';
+import {createReportSets,boundedReportSet,createYxxSelfServiceQuery} from '../app/server/src/yxx-self-service-query.mjs';
 import {createYxxSelfServiceAuthorization} from '../app/server/src/yxx-self-service-authorization.mjs';
 import type {YxxMemberScope} from '../app/server/src/yxx-self-service-authorization.mjs';
 import {createYxxH5Lifecycle} from '../app/server/src/yxx-h5-v2-lifecycle.mjs';
@@ -580,5 +580,138 @@ test('H5 OPEN pagination uses database time across a second boundary and stable 
    assert.deepEqual(seen,expected);
    assert.equal((await page()).items[0]?.ref,late);
   }finally{req.destroy();}
+ });
+});
+
+test('H5 pagination excludes same-second and earlier transactions committed after page one',{timeout:180000},async t=>{
+ await withT24Fixture(async f=>{
+  await f.pool.query(await readFile(sourceFile('database/migrations/064_yixiaoxiu_h5_member_service.sql'),'utf8'));
+  const a=scope(),b=scope(),req=new IncomingMessage(new Socket());
+  let member=a;
+  const authorization=createYxxSelfServiceAuthorization({profile:'MEMBER_SELF_SERVICE',flags,authenticate:async()=>auth(member),recheck:Object.assign(async()=>auth(member),{localOnly:true as const})});
+  const now=Number((await f.pool.query<{ms:string}>('SELECT platform.physical_epoch_ms()::text AS ms')).rows[0]?.ms);
+  // The binding uses a database default independent of the injected command
+  // clock. Align both clocks on insert in this disposable fixture only.
+  await f.pool.query(`CREATE FUNCTION intake.fixture_binding_clock() RETURNS trigger LANGUAGE plpgsql AS $$
+   BEGIN NEW.created_at:=platform.local_from_epoch_ms(NEW.next_attempt_epoch_ms); RETURN NEW; END $$;
+   CREATE TRIGGER fixture_clock BEFORE INSERT ON intake.web_request_binding
+   FOR EACH ROW EXECUTE FUNCTION intake.fixture_binding_clock()`);
+  const writer=(offset:number)=>createYxxSelfServiceStore({pool:f.pool,scopeSecret:secret,h5Enabled:true,now:()=>String(now-offset)});
+  const store=writer(0),query=createYxxSelfServiceQuery({pool:f.pool,authorization,store,scopeSecret:secret});
+  const payload=(label:string)=>({scope:a,input:{...request(label+' 合成故障'),media_refs:[]}});
+  const oldest=await writer(4000).accept(payload('MATCH-OLD'));
+  const tail=await writer(3000).accept(payload('MATCH-TAIL'));
+  const earlier=payload('MATCH-EARLIER');
+  const page=(cursor:string|null,filtered:boolean)=>query.list({request:req,v2:true,limit:1,cursor,...filtered?{search:'MATCH',status:'OPEN' as const}:{}});
+  const tx=await f.pool.connect(),second=await f.pool.connect();
+  try{
+   await tx.query('BEGIN');
+   await tx.query("SET LOCAL statement_timeout='5s'");
+   const pending=await writer(2000).accept({...earlier,transaction:tx});
+   await second.query('BEGIN');
+   await second.query("SET LOCAL statement_timeout='5s'");
+   // Choose which of two real writes commits first by UUID, so the unseen row
+   // always sorts AFTER the page boundary even with random v4 identifiers.
+   const third=await f.pool.connect();
+   try{
+    await third.query('BEGIN');
+    await third.query("SET LOCAL statement_timeout='5s'");
+    const pair=await Promise.all([second,third].map(async (transaction,i)=>{
+     const result=await store.accept({...payload('MATCH-'+i),transaction});
+     const ref=result.receipt.request_ref;
+     const id=(await transaction.query<{id:string}>('SELECT intake_id::text AS id FROM intake.web_request_binding WHERE request_ref=$1',[ref])).rows[0]?.id;
+     assert.ok(id);return {transaction,id,ref};
+    }));
+    pair.sort((l,r)=>l.id>r.id?-1:1);
+    const [anchor,late]=pair;assert.ok(anchor&&late);
+    await anchor.transaction.query('COMMIT');
+    const first=await page(null,true),plain=await page(null,false);
+    assert.equal(first.items[0]?.ref,anchor.ref);assert.ok(first.next_cursor&&plain.next_cursor);
+    await late.transaction.query('COMMIT');
+    await tx.query('COMMIT');
+    const replay=await store.accept(earlier);
+    assert.equal(replay.replayed,true);assert.deepEqual(replay.receipt,pending.receipt);
+    const added=await writer(1000).accept(payload('MATCH-NEW'));
+    const all=await query.list({request:req,v2:true,limit:20});
+    assert.deepEqual(all.items.map(i=>i.ref),[anchor.ref,late.ref,added.receipt.request_ref,pending.receipt.request_ref,tail.receipt.request_ref,oldest.receipt.request_ref]);
+    assert.equal(all.items[0]?.created_at,all.items[1]?.created_at);
+    for(const [cursor,filtered] of [[first.next_cursor,true],[plain.next_cursor,false]] as const){
+     const next=await page(cursor,filtered);
+     assert.equal(next.items[0]?.ref,tail.receipt.request_ref,'late commit entered the original page sequence');
+     assert.ok(next.next_cursor);assert.deepEqual(await page(cursor,filtered),next);
+     const end=await page(next.next_cursor,filtered);assert.equal(end.items[0]?.ref,oldest.receipt.request_ref);assert.equal(end.next_cursor,null);
+     member=b;await assert.rejects(page(cursor,filtered),{code:'YXX_CURSOR_INVALID'});member=a;
+     await assert.rejects(page(cursor,!filtered),{code:'YXX_CURSOR_INVALID'});
+    }
+    await f.pool.query('UPDATE intake.web_request_binding SET revoked_at=platform.local_now() WHERE request_ref=$1',[tail.receipt.request_ref]);
+    const restarted=createYxxSelfServiceQuery({pool:f.pool,authorization,store,scopeSecret:secret});
+    await assert.rejects(restarted.list({request:req,v2:true,limit:1,cursor:plain.next_cursor}),{code:'YXX_CURSOR_INVALID'});
+    const after=await page(first.next_cursor,true);
+    assert.equal(after.items[0]?.ref,oldest.receipt.request_ref);assert.equal(after.next_cursor,null);
+    const elapsed=performance.now()+601_000;
+    const clock=t.mock.method(performance,'now',()=>elapsed);
+    try{await assert.rejects(page(plain.next_cursor,false),{code:'YXX_CURSOR_INVALID'});}
+    finally{clock.mock.restore();}
+    assert.equal((await page(null,false)).items[0]?.ref,anchor.ref);
+   }finally{await third.query('ROLLBACK');third.release();}
+  }finally{await tx.query('ROLLBACK');tx.release();await second.query('ROLLBACK');second.release();req.destroy();}
+ });
+});
+
+test('report-set limits have fixed expiry, FIFO cardinality and a separate byte bound',t=>{
+ let now=100;
+ const clock=t.mock.method(performance,'now',()=>now);
+ const data=boundedReportSet({ms:'100',web:'{}',bot:'{}',manual:'{}'});
+ const keys=(n:number)=>'{'+Array(n).fill('11400000-0000-4000-8000-000000000002').join(',')+'}';
+ try{
+  const small=createReportSets(),first=small.remember(data),second=small.remember(data);
+  for(let i=2;i<4096;i++)small.remember(data);
+  assert.equal(small.get(first),data);small.remember(data);
+  assert.throws(()=>small.get(first),/YXX_CURSOR_INVALID/u);
+  assert.equal(small.get(second),data);
+  now+=599999;assert.equal(small.get(second),data);
+  const fresh=small.remember(data);now++;
+  assert.throws(()=>small.get(second),/YXX_CURSOR_INVALID/u);
+  assert.equal(small.get(fresh),data);assert.throws(()=>createReportSets().get(fresh),/YXX_CURSOR_INVALID/u);
+  const largest=keys(32768),tooLarge=keys(32769);
+  for(const kind of ['web','bot','manual']){
+   assert.throws(()=>boundedReportSet({...data,[kind]:tooLarge}),/YXX_UNAVAILABLE/u);
+  }
+  const full=boundedReportSet({ms:'100',web:largest,bot:largest,manual:largest});
+  const bytes=createReportSets(),one=bytes.remember(full),two=bytes.remember(full);
+  assert.equal(bytes.get(one),full);bytes.remember(full);
+  assert.throws(()=>bytes.get(one),/YXX_CURSOR_INVALID/u);assert.equal(bytes.get(two),full);
+  now+=600000;assert.throws(()=>bytes.get(two),/YXX_CURSOR_INVALID/u);
+  assert.equal(bytes.get(bytes.remember(data)),data);
+ }finally{clock.mock.restore();}
+});
+
+test('concurrent H5 members keep independent report pages across invalidation, filter changes and revocation',{timeout:150000},async()=>{
+ await withT24Fixture(async f=>{
+  await f.pool.query(await readFile(sourceFile('database/migrations/064_yixiaoxiu_h5_member_service.sql'),'utf8'));
+  const store=createYxxSelfServiceStore({pool:f.pool,scopeSecret:secret,h5Enabled:true});
+  const members=Array.from({length:4},()=>({scope:scope(),request:new IncomingMessage(new Socket())}));
+  const identify=async(request:IncomingMessage)=>{const item=members.find(m=>m.request===request);assert.ok(item);return auth(item.scope);};
+  const authorization=createYxxSelfServiceAuthorization({profile:'MEMBER_SELF_SERVICE',flags,authenticate:identify,recheck:Object.assign(identify,{localOnly:true as const})});
+  const app=()=>createYxxSelfServiceQuery({pool:f.pool,authorization,store,scopeSecret:secret});
+  const query=app(),other=app();
+  try{
+   await Promise.all(members.map(async(m,i)=>{
+    const expected=new Set<string>();
+    for(let k=0;k<3;k++)expected.add((await store.accept({scope:m.scope,input:{...request('SAME 合成并发报修 '+i+'-'+k),media_refs:[]}})).receipt.request_ref);
+    const list=(cursor:string|null=null)=>query.list({request:m.request,v2:true,limit:1,search:'SAME',status:'OPEN',cursor});
+    const start=await list(),cursor=start.next_cursor;
+    assert.ok(cursor&&start.items[0]&&expected.delete(start.items[0].ref));
+    const foreign=members[(i+1)%members.length];assert.ok(foreign);
+    const input={request:m.request,v2:true,limit:1,search:'SAME',status:'OPEN' as const,cursor};
+    await Promise.all([other.list(input),query.list({...input,request:foreign.request}),query.list({...input,status:'ACTIVE'}),query.list({...input,source:'WEB'})].map(v=>assert.rejects(v,{code:'YXX_CURSOR_INVALID'})));
+    const [second,repeated]=await Promise.all([list(cursor),list(cursor)]);assert.deepEqual(second,repeated);
+    const ref=second.items[0]?.ref;assert.ok(ref&&expected.delete(ref));
+    await f.pool.query('UPDATE intake.web_request_binding SET revoked_at=platform.local_now() WHERE request_ref=$1',[ref]);
+    const last=await list(cursor);assert.deepEqual(last.items.map(x=>x.ref),[...expected]);assert.equal(last.next_cursor,null);
+    const restart=await other.list({...input,limit:20,cursor:null});
+    assert.deepEqual(restart.items.map(x=>x.ref),[start.items[0].ref,...expected]);
+   }));
+  }finally{for(const m of members)m.request.destroy();}
  });
 });

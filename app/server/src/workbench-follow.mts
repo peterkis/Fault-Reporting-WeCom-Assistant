@@ -56,11 +56,18 @@ export function createWorkbenchFollow({pool,query,reviews,manualReviewEnabled=fa
    :requested.kind==='review'?'SELECT service_intake_id::text AS id FROM intake.manual_review_item WHERE id=$1::uuid'
    :'SELECT id::text FROM intake.service_intake WHERE id=$1::uuid',[requested.id])).rows[0];
   if(!source)failP2016('NOT_FOUND',404);
+  // Resolve this ticket's source IDs before probing retained Intakes, as in
+  // attentionMany. UNION keeps a shared review and channel source single.
   const anchors=(await tx.query<FollowAnchor>(withFinalStatementClock(`SELECT i.id::text,COALESCE(f.following,false) AS following,COALESCE(f.row_version,0)::text AS row_version
-    FROM intake.service_intake i LEFT JOIN pilot_ticket.workbench_item_follow f ON f.source_intake_id=i.id AND f.principal_id=$1::uuid
-    WHERE i.id=$2::uuid OR ($3='ticket' AND i.retention_until>${FINAL_LOCAL_SQL} AND (
-      EXISTS(SELECT 1 FROM intake.channel_leg l JOIN intake.contact_journey j ON j.id=l.journey_id WHERE l.source_intake_id=i.id AND j.linked_ticket_id=$4::uuid AND j.retention_until_epoch_ms>${FINAL_EPOCH_SQL})
-      OR EXISTS(SELECT 1 FROM intake.manual_review_item r JOIN intake.contact_journey j ON j.id=r.journey_id WHERE r.service_intake_id=i.id AND r.linked_ticket_id=$4::uuid AND j.retention_until_epoch_ms>${FINAL_EPOCH_SQL})))
+    FROM (
+      SELECT $2::uuid AS id
+      UNION SELECT l.source_intake_id FROM intake.channel_leg l JOIN intake.contact_journey j ON j.id=l.journey_id
+        WHERE $3='ticket' AND j.linked_ticket_id=$4::uuid AND j.retention_until_epoch_ms>${FINAL_EPOCH_SQL}
+      UNION SELECT r.service_intake_id FROM intake.manual_review_item r JOIN intake.contact_journey j ON j.id=r.journey_id
+        WHERE $3='ticket' AND r.linked_ticket_id=$4::uuid AND j.retention_until_epoch_ms>${FINAL_EPOCH_SQL}
+    ) linked JOIN intake.service_intake i ON i.id=linked.id
+    LEFT JOIN pilot_ticket.workbench_item_follow f ON f.source_intake_id=i.id AND f.principal_id=$1::uuid
+    WHERE i.id=$2::uuid OR i.retention_until>${FINAL_LOCAL_SQL}
     ORDER BY i.id LIMIT 101`),[principal.principal_id,item.intake_id,canonical.kind,canonical.id])).rows;
   if(!anchors.length||anchors.length>100)failP2016('ACTION_FAILED',503);
   return {principal,requested,canonical,item,requestedAnchor:source.id,anchors};

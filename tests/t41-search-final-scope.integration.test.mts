@@ -1,3 +1,4 @@
+import {channel} from 'node:diagnostics_channel';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -8,7 +9,7 @@ import {createPilotAccessService} from '../app/server/src/p1-009-pilot-access-wo
 import {object} from './helpers/t41-search-risk-fixture.mjs';
 import type {PostgresPool,PostgresPoolClient} from '../app/server/src/platform/postgres-pool.mjs';
 
-interface Fixture {pool:PostgresPool;origin:string;backendOrigin:string;cookies:string[];
+interface Fixture {pool:PostgresPool;origin:string;backendOrigin:string;cookies:string[];outsider:{id:string};
  principals:{id:string;wecom_user_id:string;display_name:string}[];tickets:{ticket:{id:string}}[]}
 function request(f:Fixture,path:string){return fetch(f.backendOrigin+path,{headers:{cookie:f.cookies[0]??''},signal:AbortSignal.timeout(15000)});}
 
@@ -76,4 +77,71 @@ test('T41 final schema wait cannot retain a former sole-team READ scope in a rea
   }finally{release();await pending?.catch(()=>undefined);f.pool.connect=original;trace('TEST_FINALLY_COMPLETED');}
  },{realWorkbenchAuthentication:true,workbenchSearchEnabled:true,workbenchManualReportsEnabled:true});
  console.log('T41_FINAL_SCOPE_STATE '+JSON.stringify({stage:'FIXTURE_CLOSED'}));
+});
+
+test('T41 a queued search owns no connection, disconnect releases it and changed team membership cannot reuse READ',{timeout:120000},async()=>{
+ await withWeb01Fixture(async(f:Fixture)=>{
+  const endpoint=f.origin+'/api/workbench/search?column=pending&limit=5&q='+encodeURIComponent('打印机');
+  const actor=f.principals[1],cookie=f.cookies[2];assert.ok(actor&&cookie);
+  const get=(index:number,signal=AbortSignal.timeout(10000))=>fetch(endpoint,{headers:{cookie:f.cookies[index]??''},signal});
+  let resume!:()=>void,announce!:()=>void;
+  const held=new Promise<void>(r=>{resume=r;}),entered=new Promise<void>(r=>{announce=r;});
+  let pause=true;
+  const connect=f.pool.connect;
+  f.pool.connect=new Proxy(connect,{apply(target,receiver,args:unknown[]){
+   if(args.length)return Reflect.apply(target,receiver,args);
+   return Reflect.apply(target,receiver,args).then((client:PostgresPoolClient)=>{
+    const raw=client.query,release=client.release;
+    client.query=new Proxy(raw,{apply(execute,_receiver,queryArgs:unknown[]){
+     const result=Reflect.apply(execute,client,queryArgs);
+     if(pause&&queryArgs[0]==='SET TRANSACTION ISOLATION LEVEL REPEATABLE READ'){
+      pause=false;
+      return Promise.resolve(result).then(async value=>{announce();await held;return value;});
+     }
+     return result;
+    }});
+    client.release=(...a:Parameters<PostgresPoolClient['release']>)=>{
+     client.query=raw;client.release=release;return Reflect.apply(release,client,a);
+    };
+    return client;
+   });
+  }});
+  const depths:number[]=[],events=channel('workbench.search.queue');
+  function record(value:unknown){depths.push(Number(object(value).waiting));}
+  events.subscribe(record);
+  async function observed(min:number,depth:number){
+   const until=performance.now()+3000;
+   while(performance.now()<until){
+    if(depths.slice(min).includes(depth))return;
+    await delay(5);
+   }
+   assert.fail('search did not reach expected queue depth '+depth);
+  }
+  const active=get(0);
+  try{
+   await Promise.race([entered,active.then(()=>assert.fail('search finished before the lease was held'))]);
+   const controller=new AbortController(),cancelled=get(2,controller.signal);
+   await observed(0,1);
+   const collision=await get(2);assert.equal(collision.status,429);
+   assert.equal(collision.headers.get('retry-after'),'1');
+   assert.equal(object(object(await collision.json()).error).code,'P2_016_SEARCH_BUSY');
+   const before=depths.length;
+   controller.abort();await assert.rejects(cancelled,{name:'AbortError'});await observed(before,0);
+   const mark=depths.length,queued=get(2);
+   await observed(mark,1);
+   const second=depths.length,disabled=get(1);
+   await observed(second,2);
+   assert.equal(f.pool.waitingCount,0);
+   assert.equal(f.pool.totalCount-f.pool.idleCount,1,'only the held active read may own a connection');
+   await f.pool.query("DELETE FROM pilot_ticket.pilot_team_member WHERE principal_id=$1 AND team_id='PILOT_IT'",[actor.id]);
+   await f.pool.query('UPDATE pilot_ticket.pilot_principal SET is_active=false WHERE id=$1',[f.outsider.id]);
+   resume();
+   const denied=await disabled;assert.ok([401,403].includes(denied.status));
+   assert.equal(Object.hasOwn(object(await denied.json()),'items'),false);
+   const response=await queued;assert.equal(response.status,403);
+   assert.equal(Object.hasOwn(object(await response.json()),'items'),false);
+   const good=await active;assert.equal(good.status,200);await good.arrayBuffer();
+   const next=await get(0);assert.equal(next.status,200);await next.arrayBuffer();
+  }finally{resume();await active.catch(()=>undefined);f.pool.connect=connect;events.unsubscribe(record);}
+ },{workbenchSearchEnabled:true,workbenchManualReportsEnabled:true});
 });

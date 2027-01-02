@@ -101,7 +101,8 @@ SQL 先得到当前获权且规范去重的全集，再执行条件、keyset 排
 | `403 P2_016_SCOPE_SNAPSHOT_CHANGED` | GET 与只读 POST 的非空页卡片投影终检发现角色或处理组变化，`retryable:true`。未识别该码的客户端沿用原 403 处理。搜索自身的范围、游标和锚点仍按原合同校验。 |
 | `403 WORKBENCH_ORIGIN_INVALID / WORKBENCH_CSRF_INVALID` | 重新取得合法同源身份与 CSRF，不能绕过读 POST 校验。 |
 | `404 P2_016_NOT_FOUND` | 新能力关闭或路径／方法不受支持；回到原工作台能力。 |
-| `429 P2_016_SEARCH_RATE_LIMITED` | `Retry-After: 60`、`retryable:true`；保留输入，等待后明确重读。 |
+| `429 P2_016_SEARCH_BUSY` | 当前请求过多或同一人已有未完成请求。建议 1 秒后手动重试，保留条件，不累计个人额度。 |
+| `429 P2_016_SEARCH_RATE_LIMITED` | 本人已用尽本分钟的 20 次搜索。Retry-After 返回当前窗口剩余整秒，向上取整，范围 1～60。 |
 | `503 P2_016_DISABLED / P2_016_ACTION_FAILED` | 所需能力／Schema 不可用或技术失败；展示失败及重读，不冒认为空结果。 |
 
 ### 前端、资源、关闭方式与证据边界
@@ -110,7 +111,7 @@ SQL 先得到当前获权且规范去重的全集，再执行条件、keyset 排
 
 T38 周期刷新不自动重搜已加载搜索页，也不把其错误变成全局 offline。实际实时 hint 取消当前主体所有搜索读，包含 data 尚为 undefined 的首次／重置 pending 请求，并清结果、提示人工重读；当前身份／角色变化和 401／403 仍沿原清理。迟到旧响应不得写回。真实双页 55 秒验证仅发出 2 次搜索，仍可实际点击原合法人工命令；128 emoji 条件的下一页通过 POST，保留原 2048 字节 URL 上限。
 
-全 App 同时最多 1 次搜索；每 principal 每 60 秒 20 次；限流表最多 256 项／TTL60 秒。新主查询及末次核验各在局部只读事务设置 statement_timeout=2000ms；这不是整个 HTTP 延迟上限。原池总预算≤8、fixture≤4、单 App／Worker、Gateway 单活、SSE32 保持。隔离 pool=1／500 Source Intake＋2000 条材料的 PG18 实测计划 Limit2、15.986ms、无 temp spill；仅说明该本地规模，无生产容量推论。无数据库变更、无新增 SQL 迁移或索引、无第二 Ticket／事件／Owner 事实源。
+每个 App 最多执行 1 个搜索，另有 8 个先进先出等待位，等待上限 1,500 毫秒。同一员工跨会话最多 1 个在途搜索。初次鉴权后释放连接再排队，开始执行后计入 20 次／60 秒的个人额度。限流表最多 256 项，满载时不驱逐其他人的记录。断连或取消立即离开队列。已执行 SQL 的槽位保留至实际结束。执行前重新检查人员、角色、团队和会话，返回前仍核验范围、游标、内容和权限。原只读事务的 statement_timeout 为 2,000 毫秒，App 连接池上限 4。
 
 卡27B审查后继：前端以条件切换的同步锁及在途搜索状态协调同一页面的请求入口，暂禁用日期/kind/scope、刷新、提交和结束搜索，q草稿仍可编辑。客户端取消fetch不代表服务端SQL已停止，不借此提前发起下一搜索；原服务端限额和错误恢复合同保持。该前端状态不授予额外READ或写权限，不改变多页面/外部调用仍需遵守的App预算。
 
@@ -130,7 +131,7 @@ T38 周期刷新不自动重搜已加载搜索页，也不把其错误变成全�
 
 P2016 Runtime新增默认false的workbenchSearchEnabled，HTTP/bootstrap候选接线与React可选入口已写入。没有修改部署环境、持久Feature Flag、旧SQL、历史Evidence或Ticket事实源。
 
-GET /api/workbench/search只读。共享纯解析器执行闭合键、重复键、q128码点、枚举/数组、标识、limit1..100和cursor2048上限；HTTP另拒绝非法编码Unicode。原声明和两份闭合Schema保持原字节。错误码P2_016_SEARCH_RATE_LIMITED按已冻结计划加入原闭合码表，429携Retry-After和retryable=true；未引入第二套错误框架。
+GET /api/workbench/search只读。共享纯解析器执行闭合键、重复键、q128码点、枚举/数组、标识、limit1..100和cursor2048上限；HTTP另拒绝非法编码Unicode。两种 429 均携带 Retry-After 和 retryable=true。只由用户明确重试。
 
 同一路径补充只读POST：无query参数，body严格为已有WorkbenchSearchRequest的{criteria,cursor,limit}，criteria仍按原闭合DTO解析；沿用宿主32KiB body上限、Content-Type、Origin/跨站与Cookie-CSRF核验；超大body沿原413，JSON/结构非法沿原400，失权保持原401/403。它不要求命令UUID/版本，不写业务或ledger，与GET共用当前READ、完整criteria/HMAC绑定和同一速率预算。正式api.search在完整GET target超过原2048字节时改用此读传输，包含全部原条件、cursor和limit；不截断q或省略条件。GET及宿主URL上限不变。POST沿原READ的signal/epoch、失权与技术失败路径，不经过transportWritable命令门，故仍可用于恢复读取。此接口仅是未构建/未运行的Source候选。
 

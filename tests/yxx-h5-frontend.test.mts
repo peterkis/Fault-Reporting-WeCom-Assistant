@@ -176,7 +176,7 @@ test('H5 greeting periods translate with a member name in Simplified Chinese and
  }
 });
 
-test('H5 official compiled catalogs preserve all 532 bilingual messages and their interpolation',async t=>{
+test('H5 official compiled catalogs preserve all 536 bilingual messages and their interpolation',async t=>{
  const loader=createH5PureModuleLoader(),{compileH5Catalog}=await import(await loader.moduleUrl('../compile-i18n.ts')),{default:i18n}=await import(await loader.moduleUrl('i18n.ts')),language=i18n.language;
  const sources={translation:'i18n.ts',auth:'components/auth-messages.ts',command:'components/command-messages.ts',help:'components/help-messages.ts',voice:'components/voice-messages.ts'};let count=0;
  for(const[namespace,path]of Object.entries(sources)){
@@ -190,7 +190,11 @@ test('H5 official compiled catalogs preserve all 532 bilingual messages and thei
  assert.equal(i18n.t('voice:supplementFileChanged',{lng:'en'}),'Ticket updated. Upload the selected files again.');
  assert.match(i18n.t('voice:videoTooLong',{lng:'zh-CN'}),/15 秒/u);
  assert.match(i18n.t('voice:videoTooBig',{lng:'en'}),/100 MB/u);
- assert.equal(count,532);assert.equal(i18n.language,language,'Explicit translation reads must not activate another page language');t.diagnostic('OFFICIAL_LINGUI_COMPILED_MESSAGE_CONTROLS: 266 keys in two languages, full literal text and interpolation; no browser/runtime compiler is invoked.');
+ assert.equal(i18n.t('translation:reportsExpired',{lng:'zh-CN'}),'报修列表已失效');
+ assert.equal(i18n.t('translation:reportsExpired',{lng:'en'}),'This list has expired');
+ assert.equal(i18n.t('translation:reportsRefreshHint',{lng:'zh-CN'}),'请刷新列表，按当前筛选条件从第一页查看。');
+ assert.equal(i18n.t('translation:reportsRefreshHint',{lng:'en'}),'Refresh to start at the first page with your current filters.');
+ assert.equal(count,536);assert.equal(i18n.language,language,'Explicit translation reads must not activate another page language');t.diagnostic('OFFICIAL_LINGUI_COMPILED_MESSAGE_CONTROLS: 268 keys in two languages, full literal text and interpolation; no browser/runtime compiler is invoked.');
 });
 
 test('H5 catalog compiler fails closed on executable sources duplicate keys and malformed interpolation',async()=>{

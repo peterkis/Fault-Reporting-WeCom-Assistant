@@ -63,6 +63,42 @@
     }
   ],
   "profiles": {
+    "risk-review-start": {
+      "selections": [
+        "risk-review-start"
+      ],
+      "tools": [],
+      "build": true,
+      "pyyaml": false,
+      "windows": false
+    },
+    "risk-waiting": {
+      "selections": [
+        "risk-waiting"
+      ],
+      "tools": [],
+      "build": true,
+      "pyyaml": false,
+      "windows": false
+    },
+    "risk-composer": {
+      "selections": [
+        "risk-composer"
+      ],
+      "tools": [],
+      "build": true,
+      "pyyaml": false,
+      "windows": false
+    },
+    "risk-close-identity": {
+      "selections": [
+        "risk-close-identity"
+      ],
+      "tools": [],
+      "build": true,
+      "pyyaml": false,
+      "windows": false
+    },
     "risk-chat": {
       "selections": [
         "risk-chat"
@@ -84,6 +120,15 @@
     "risk-draft": {
       "selections": [
         "risk-draft"
+      ],
+      "tools": [],
+      "build": true,
+      "pyyaml": false,
+      "windows": false
+    },
+    "risk-member-pages": {
+      "selections": [
+        "risk-member-pages"
       ],
       "tools": [],
       "build": true,
@@ -285,6 +330,46 @@
   },
   "rules": [
     {
+      "pattern": "^app/server/src/yxx-(?:self-service-query|h5-batch-sql|manual-member-access)\\.mts$|^app/h5/src/api/query\\.ts$|^app/h5/src/pages/Reports\\.tsx$|^tests/helpers/manual-member-read\\.mts$",
+      "profiles": [
+        "risk-member-pages"
+      ],
+      "additive": true,
+      "reason": "Protect member pagination across sources, late commits, expired cursors and changed authority."
+    },
+    {
+      "pattern": "^app/pc-admin/src/features/manual-review/use-review-start-draft\\.ts$",
+      "profiles": [
+        "risk-review-start"
+      ],
+      "additive": true,
+      "reason": "Verify review-start recovery and current authority without replacing the original area."
+    },
+    {
+      "pattern": "^app/pc-admin/src/features/ticket-waiting/use-waiting-draft\\.ts$",
+      "profiles": [
+        "risk-waiting"
+      ],
+      "additive": true,
+      "reason": "Verify waiting recovery and current authority without replacing the original area."
+    },
+    {
+      "pattern": "^app/pc-admin/src/features/conversations/ConversationComposer\\.tsx$",
+      "profiles": [
+        "risk-composer"
+      ],
+      "additive": true,
+      "reason": "Verify composer recovery and current authority without replacing the original area."
+    },
+    {
+      "pattern": "^app/pc-admin/src/features/closure/client\\.ts$",
+      "profiles": [
+        "risk-close-identity"
+      ],
+      "additive": true,
+      "reason": "Verify close-identity recovery and current authority without replacing the original area."
+    },
+    {
       "pattern": "^(?:app/server/src/(?:conversation-(?:rule-admission|topic-scope)|p2-006-workbench-command-facade|mvp-group-replies|p2-005-conversation-control|p2-004-communication-delivery-worker)|tests/helpers/conversation-inbox)\\.mts$|^plans/(?:testing-policy|typescript-migration/test-routing)\\.json$",
       "profiles": [
         "risk-chat"
@@ -309,7 +394,7 @@
       "reason": "Encrypted draft recovery, original commands and identity boundaries."
     },
     {
-      "pattern": "^(?:app/pc-admin/src/(?:features/(?:ticket-waiting/ClosureActions\\.tsx|manual-review/(?:ReviewWorkspace\\.tsx|use-review-draft\\.ts))|design/components/TicketCard/(?:closure-presentation\\.ts|ClosureDialog\\.tsx))|app/server/src/(?:service-closure-records|workbench-intake-closure|p2-016-(?:ticket-command-facade|manual-review-facade)|p2-015-(?:manual-review|domain-contracts))\\.mts)$|^plans/(?:testing-policy|typescript-migration/test-routing)\\.json$",
+      "pattern": "^app/pc-admin/src/features/closure/client\\.ts$|^(?:app/pc-admin/src/(?:features/(?:ticket-waiting/ClosureActions\\.tsx|manual-review/(?:ReviewWorkspace\\.tsx|use-review-draft\\.ts))|design/components/TicketCard/(?:closure-presentation\\.ts|ClosureDialog\\.tsx))|app/server/src/(?:service-closure-records|workbench-intake-closure|p2-016-(?:ticket-command-facade|manual-review-facade)|p2-015-(?:manual-review|domain-contracts))\\.mts)$|^plans/(?:testing-policy|typescript-migration/test-routing)\\.json$",
       "profiles": [
         "risk-close"
       ],
@@ -317,7 +402,7 @@
       "reason": "Separate the three closing reasons from the full manual review vocabulary."
     },
     {
-      "pattern": "^(?:database/formal/|app/server/(?:scripts/(?:formal-db|backup-snapshot|retention-cleanup-check)|src/(?:platform/(?:database-catalog|formal-database)|p1-011-encrypted-backup|yxx-h5-media(?:-store)?|retention-cleanup-skeleton))\\.mts$|tests/(?:formal-(?:database|backup-restore)\\.integration\\.test|helpers/formal-database)\\.mts$)|^plans/(?:testing-policy|typescript-migration/test-routing)\\.json$",
+      "pattern": "^\\.github/actions/pg18-tools/action\\.yml$|^(?:database/formal/|app/server/(?:scripts/(?:formal-db|backup-snapshot|retention-cleanup-check)|src/(?:platform/(?:database-catalog|formal-database)|p1-011-encrypted-backup|yxx-h5-media(?:-store)?|retention-cleanup-skeleton))\\.mts$|tests/(?:formal-(?:database|backup-restore)\\.integration\\.test|helpers/formal-database)\\.mts$)|^plans/(?:testing-policy|typescript-migration/test-routing)\\.json$",
       "profiles": [
         "risk-restore"
       ],
@@ -2386,10 +2471,13 @@
     {
       "path": "tests/wbint-t22-draft-races.browser.test.mts",
       "class": "on-demand",
-      "batch_triggers": ["^app/pc-admin/src/features/(?:drafts/(?:encrypted-drafts|use-manual-editor|use-note-draft)\\.ts|manual-report/(?:ManualDraftSlots\\.tsx|use-manual-report-draft\\.ts)|manual-review/use-review-draft\\.ts|ticket-waiting/ClosureActions\\.tsx)$|^plans/(?:testing-policy|typescript-migration/test-routing)\\.json$"],
+      "batch_triggers": [
+        "^app/pc-admin/src/features/(?:drafts/(?:encrypted-drafts|use-manual-editor|use-note-draft)\\.ts|manual-report/(?:ManualDraftSlots\\.tsx|use-manual-report-draft\\.ts)|manual-review/use-review-draft\\.ts|ticket-waiting/ClosureActions\\.tsx)$|^plans/(?:testing-policy|typescript-migration/test-routing)\\.json$",
+        "^app/pc-admin/src/features/conversations/ConversationComposer\\.tsx$"
+      ],
       "risk": "Full conversation center: inbox, topic history, conversation handling and composer drafts",
       "applicable": false,
-      "disposition": "Targeted L2 and PR regression for draft changes. Retain the existing on-demand scope for related paths.",
+      "disposition": "Run on composer changes and the existing risk paths. Keep unrelated user interface changes independent.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*[Cc]onversation"
@@ -2398,10 +2486,13 @@
     {
       "path": "tests/wbint-t22-draft-coexist.browser.test.mts",
       "class": "on-demand",
-      "batch_triggers": ["^app/pc-admin/src/features/(?:drafts/(?:encrypted-drafts|use-manual-editor|use-note-draft)\\.ts|manual-report/(?:ManualDraftSlots\\.tsx|use-manual-report-draft\\.ts)|manual-review/use-review-draft\\.ts|ticket-waiting/ClosureActions\\.tsx)$|^plans/(?:testing-policy|typescript-migration/test-routing)\\.json$"],
+      "batch_triggers": [
+        "^app/pc-admin/src/features/(?:drafts/(?:encrypted-drafts|use-manual-editor|use-note-draft)\\.ts|manual-report/(?:ManualDraftSlots\\.tsx|use-manual-report-draft\\.ts)|manual-review/use-review-draft\\.ts|ticket-waiting/ClosureActions\\.tsx)$|^plans/(?:testing-policy|typescript-migration/test-routing)\\.json$",
+        "^app/pc-admin/src/features/conversations/ConversationComposer\\.tsx$"
+      ],
       "risk": "Full conversation center: inbox, topic history, conversation handling and composer drafts",
       "applicable": false,
-      "disposition": "Targeted L2 and PR regression for draft changes. Retain the existing on-demand scope for related paths.",
+      "disposition": "Run on composer changes and the existing risk paths. Keep unrelated user interface changes independent.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*[Cc]onversation"
@@ -2421,9 +2512,12 @@
     {
       "path": "tests/wbint-t22-conversations.integration.test.mts",
       "class": "on-demand",
+      "batch_triggers": [
+        "^app/pc-admin/src/features/conversations/ConversationComposer\\.tsx$"
+      ],
       "risk": "Full conversation center: inbox, topic history, conversation handling and composer drafts",
       "applicable": false,
-      "disposition": "完整会话中心 is kept as needed, not a first-version prerequisite. Runs when conversation code changes; SSE identity/scope recovery stays required through wbint-t22-realtime-tracer. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
+      "disposition": "Run on composer changes and the existing risk paths. Keep unrelated user interface changes independent.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*[Cc]onversation"
@@ -2960,6 +3054,9 @@
       "applicable": false,
       "disposition": "关注 is enhanced collaboration, out of the first-version must-have list. Runs when follow code changes. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
+      "batch_triggers": [
+        "^app/server/src/workbench-follow\\.mts$"
+      ],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:workbench-follow(?:-browser-contracts)?\\.|workbench_item_follow_)"
       ]
@@ -2971,6 +3068,9 @@
       "applicable": false,
       "disposition": "关注 is enhanced collaboration, out of the first-version must-have list. Runs when follow code changes. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
+      "batch_triggers": [
+        "^app/server/src/workbench-follow\\.mts$"
+      ],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:workbench-follow(?:-browser-contracts)?\\.|workbench_item_follow_)"
       ]
@@ -2982,6 +3082,9 @@
       "applicable": false,
       "disposition": "关注 is enhanced collaboration, out of the first-version must-have list. Runs when follow code changes. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
+      "batch_triggers": [
+        "^app/server/src/workbench-follow\\.mts$"
+      ],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:workbench-follow(?:-browser-contracts)?\\.|workbench_item_follow_)"
       ]
@@ -2993,6 +3096,9 @@
       "applicable": false,
       "disposition": "关注 is enhanced collaboration, out of the first-version must-have list. Runs when follow code changes. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
+      "batch_triggers": [
+        "^app/server/src/workbench-follow\\.mts$"
+      ],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*(?:workbench-follow(?:-browser-contracts)?\\.|workbench_item_follow_)"
       ]
@@ -3169,6 +3275,9 @@
       "applicable": false,
       "disposition": "全量组合检索 is not a release gate. Runs when search code changes. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
+      "batch_triggers": [
+        "^app/server/src/workbench-search(?:-admission|-http|-port)?\\.mts$|^contracts/workbench_search_contracts\\.d\\.ts$"
+      ],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*[Ss]earch"
       ]
@@ -3180,6 +3289,9 @@
       "applicable": false,
       "disposition": "全量组合检索 is not a release gate. Runs when search code changes. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
+      "batch_triggers": [
+        "^app/server/src/workbench-search(?:-admission|-http|-port)?\\.mts$|^contracts/workbench_search_contracts\\.d\\.ts$"
+      ],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*[Ss]earch"
       ]
@@ -3191,6 +3303,9 @@
       "applicable": false,
       "disposition": "全量组合检索 is not a release gate. Runs when search code changes. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
+      "batch_triggers": [
+        "^app/server/src/workbench-search(?:-admission|-http|-port)?\\.mts$|^contracts/workbench_search_contracts\\.d\\.ts$"
+      ],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*[Ss]earch"
       ]
@@ -3202,6 +3317,9 @@
       "applicable": false,
       "disposition": "全量组合检索 is not a release gate. Runs when search code changes. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
+      "batch_triggers": [
+        "^app/server/src/workbench-search(?:-admission|-http|-port)?\\.mts$|^contracts/workbench_search_contracts\\.d\\.ts$"
+      ],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*[Ss]earch"
       ]
@@ -3224,6 +3342,9 @@
       "applicable": false,
       "disposition": "全量组合检索 is not a release gate. Runs when search code changes. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
+      "batch_triggers": [
+        "^app/server/src/workbench-search(?:-admission|-http|-port)?\\.mts$|^contracts/workbench_search_contracts\\.d\\.ts$"
+      ],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*[Ss]earch"
       ]
@@ -3257,6 +3378,9 @@
       "applicable": false,
       "disposition": "全量组合检索 is not a release gate. Runs when search code changes. UI-only changes to this feature (app/pc-admin) do not select it: the PC profile keeps the shared workbench checks, and the feature's named selection stays available for an on-demand run.",
       "replacement": [],
+      "batch_triggers": [
+        "^app/server/src/workbench-search(?:-admission|-http|-port)?\\.mts$|^contracts/workbench_search_contracts\\.d\\.ts$"
+      ],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*[Ss]earch"
       ]
@@ -3429,10 +3553,13 @@
     {
       "path": "tests/conversation-inbox.integration.test.mts",
       "class": "on-demand",
-      "batch_triggers": ["^(?:app/server/src/(?:conversation-(?:rule-admission|topic-scope)|p2-006-workbench-command-facade|mvp-group-replies|p2-005-conversation-control|p2-004-communication-delivery-worker)|tests/helpers/conversation-inbox)\\.mts$|^plans/(?:testing-policy|typescript-migration/test-routing)\\.json$"],
+      "batch_triggers": [
+        "^(?:app/server/src/(?:conversation-(?:rule-admission|topic-scope)|p2-006-workbench-command-facade|mvp-group-replies|p2-005-conversation-control|p2-004-communication-delivery-worker)|tests/helpers/conversation-inbox)\\.mts$|^plans/(?:testing-policy|typescript-migration/test-routing)\\.json$",
+        "^app/pc-admin/src/features/conversations/ConversationComposer\\.tsx$"
+      ],
       "risk": "Full conversation center: inbox, topic history, conversation handling and composer drafts",
       "applicable": false,
-      "disposition": "Targeted L2 and PR regression for chat changes. Retain the existing on-demand scope for related paths.",
+      "disposition": "Run on composer changes and the existing risk paths. Keep unrelated user interface changes independent.",
       "replacement": [],
       "triggers": [
         "^(?:app/server/(?:src|scripts)|contracts)/.*[Cc]onversation"

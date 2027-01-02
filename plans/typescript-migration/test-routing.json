@@ -8113,6 +8113,25 @@
     }
   },
   "selections": {
+    "risk-review-start": [
+      "tests/wbint-t15-review-start-receipt.integration.test.mts",
+      "tests/wbint-t15-review-start.integration.test.mts",
+      "tests/wbint-t15-review-start-recovery.browser.test.mts",
+      "tests/wbint-t15-review-start-restoration-boundaries.browser.test.mts"
+    ],
+    "risk-waiting": [
+      "tests/t10-waiting.browser.test.mts",
+      "tests/t10-unknown-recovery.browser.test.mts",
+      "tests/t10-purpose-expiry.browser.test.mts",
+      "tests/t10-current-authority-wait.integration.test.mts"
+    ],
+    "risk-composer": [
+      "tests/conversation-rule-admission.integration.test.mts"
+    ],
+    "risk-close-identity": [
+      "tests/t10-replay-current-read.integration.test.mts",
+      "tests/t10-unknown-recovery.browser.test.mts"
+    ],
     "risk-chat": [
       "tests/conversation-rule-admission.integration.test.mts",
       "tests/mvp-group-replies.integration.test.mts",
@@ -8133,6 +8152,15 @@
       "tests/t18-selection-recovery.browser.test.mts",
       "tests/wbint-t17-manual-unknown.browser.test.mts",
       "tests/wbint-t17-manual-authority.browser.test.mts"
+    ],
+    "risk-member-pages": [
+      "tests/yxx-h5-page-runtime.test.mts",
+      "tests/yxx-h5-v2.integration.test.mts",
+      "tests/yxx-h5-read-batch.integration.test.mts",
+      "tests/yxx-h5-entry.integration.test.mts",
+      "tests/yxx-ss-005-member-queries.integration.test.mjs",
+      "tests/t25-manual-bot-feedback-boundary.integration.test.mts",
+      "tests/yxx-h5-flow.integration.test.mts"
     ],
     "risk-close": [
       "tests/t10-waiting-contract.test.mts",

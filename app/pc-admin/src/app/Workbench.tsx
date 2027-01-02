@@ -574,6 +574,10 @@ function Workbench({principal,realtime}:{principal:Principal;realtime:RealtimeVi
   const renderListOwner=useCallback((item:WorkbenchCard,owner:string,content:ReactNode)=>
     <CardLink draggable={false} className="ds-list-owner ds-list-owner-link" to={itemLink(item,location.search)} state={FROM_BOARD_STATE} data-tip={owner} aria-disabled={navigationBlocked||undefined} onClick={event=>{guardCardOwnerClick(event,navigationBlocked);}}>{content}</CardLink>,[location.search,navigationBlocked]);
   const categories=catalog.data?.categories??EMPTY_CATEGORIES;
+  const limitMessage=searched.error instanceof ApiError&&searched.error.status===429
+    ?searched.error.code==='P2_016_SEARCH_BUSY'?'搜索请求较多，请稍后重试。'
+    :searched.error.code==='P2_016_SEARCH_RATE_LIMITED'?'每分钟最多搜索 20 次，请在 '+(searched.error.retryAfterSeconds??60)+' 秒后重试。':null
+    :null;
   const searchInvalidated=searchMode&&searched.error instanceof ApiError&&searched.error.code==='SEARCH_REFRESH_REQUIRED';
   const searchHasCriteria=Boolean(searchMode&&parsed.criteria&&hasSearchCriteria(parsed.criteria));
   const filterSummary=[searchMode?(parsed.criteria?.q?'搜索「'+parsed.criteria.q+'」':'当前搜索条件'):null,summaryFilter?'已选工作概况':null,categoryFilter!=='all'?'类别「'+(catalog.data?.categories.find(item=>item.category===categoryFilter)?.category_name_zh??'未分类')+'」':null,handlerFilter!=='all'?'处理人「'+(handlerMissing?'暂无匹配':handlerFilter==='unassigned'?'未领取':handlerFilter.replace('name:',''))+'」':null].filter(Boolean).join(' · ');
@@ -598,7 +602,7 @@ function Workbench({principal,realtime}:{principal:Principal;realtime:RealtimeVi
     </Toolbar>
     {searchMode&&searched.isError?<InlineAlert tone={searchInvalidated?'neutral':'danger'} data-search-state={searchInvalidated?'refresh-required':'error'} data-search-refresh-required={searchInvalidated||undefined}
       action={<Button size="sm" tone="secondary" isDisabled={searchConditionsBusy} onPress={stableRefresh}>{searchInvalidated?'刷新结果':'重试搜索'}</Button>}>
-      {searchInvalidated?'工单有更新，刷新后查看最新搜索结果。':'查询未完成，请重新读取。搜索输入仍保留。'}
+      {searchInvalidated?'工单有更新，刷新后查看最新搜索结果。':limitMessage??'查询未完成，请重新读取。搜索输入仍保留。'}
     </InlineAlert>:null}
     {searchMode&&filteredEmpty?<EmptyState title={searchEmptyMessage(parsed.criteria)} {...(searchHasCriteria?{variant:'filtered',summary:filterSummary,onClear:clearFilters}:{})} data-search-state="empty"/>:null}
     {locationMode?<section ref={locatedSection} className="reminder-location" aria-label="已定位事项"><div className="column-heading"><h2>已定位事项</h2><Link to={returnBoard}>返回当前工作台</Link></div>

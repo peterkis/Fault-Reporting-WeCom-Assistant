@@ -44,6 +44,17 @@ test('T41 production search keeps URL, board/list identity, independent input an
    await browser.command('Network.emulateNetworkConditions',{offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1});
    await browser.command('Page.reload');await browser.waitFor('Boolean(document.querySelector("[data-search-state=empty]"))');
    assert.equal(await browser.evaluate('document.querySelector("form input[name=q]").value'),'T41没有匹配的全新合成检索词');
+   for(const [code,retry,expected] of [
+    ['P2_016_SEARCH_BUSY','1','搜索请求较多，请稍后重试。'],
+    ['P2_016_SEARCH_RATE_LIMITED','19','每分钟最多搜索 20 次，请在 19 秒后重试。'],
+   ] as const){
+    await browser.evaluate("(()=>{const raw=window.fetch;window.__rejectedSearchCount=0;window.fetch=(input,init)=>{if(new URL(String(input),location.href).pathname==='/api/workbench/search'){window.__rejectedSearchCount++;return Promise.resolve(new Response(JSON.stringify({error:{code:"+JSON.stringify(code)+",retryable:true}}),{status:429,headers:{'content-type':'application/json','retry-after':"+JSON.stringify(retry)+"}}))}return raw(input,init)}})()");
+    await browser.evaluate('Array.from(document.querySelectorAll(".tools button")).find(button=>button.textContent.includes("刷新")).click()');
+    await browser.waitFor("document.querySelector('[data-search-state=error]')?.textContent.includes("+JSON.stringify(expected)+")");
+    assert.equal(await browser.evaluate('window.__rejectedSearchCount'),1);
+    assert.equal(await browser.evaluate('document.querySelector("form input[name=q]").value'),'T41没有匹配的全新合成检索词');
+    await browser.command('Page.reload');await browser.waitFor('Boolean(document.querySelector("[data-search-state=empty]"))');
+   }
    const read=await f.get('/api/tickets/'+target.ticket.id);assert.equal(read.status,200);const after=object(await read.json());
    for(const field of ['status','version','assignee_id','resolver_team_id'])assert.equal(after[field],before[field]);
   }catch(error){primary=error;}

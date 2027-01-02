@@ -1,3 +1,4 @@
+import {createSearchAdmission} from './workbench-search-admission.mjs';
 import {formalSchema} from './platform/formal-database.mjs';
 import {FINAL_EPOCH_SQL,FINAL_LOCAL_SQL,withFinalStatementClock} from './workbench-card-projections.mjs';
 import {createHash,createHmac,randomBytes,timingSafeEqual} from 'node:crypto';
@@ -60,13 +61,7 @@ function commonRecentSearch(c: WorkbenchSearchCriteria): boolean {
 
 export function createWorkbenchSearch({pool,query,cards,enabled=false,localTestProfile=false,features,currentSessionPredicate}:Options):WorkbenchSearchPort{
  if(typeof enabled!=='boolean')failP2016('FLAG_INVALID',503);
- const secret=randomBytes(32),rates=new Map<string,{started:number;count:number}>();let busy=false;
- function rate(principalId:string){
-  const now=performance.now();for(const [id,state]of rates)if(now-state.started>=60000)rates.delete(id);
-  let state=rates.get(principalId);
-  if(!state){if(rates.size>=256)throw new WorkbenchError('P2_016_SEARCH_RATE_LIMITED',429);state={started:now,count:0};rates.set(principalId,state);}
-  if(state.count>=20||busy)throw new WorkbenchError('P2_016_SEARCH_RATE_LIMITED',429);state.count++;busy=true;
- }
+ const secret=randomBytes(32),acquire=createSearchAdmission();
  function binding(authContext:unknown,p:WorkbenchPrincipal):string{
   const auth=object(authContext);let session:string;
   if(typeof auth.session_id==='string')session=uuidP2016(auth.session_id);
@@ -395,18 +390,27 @@ export function createWorkbenchSearch({pool,query,cards,enabled=false,localTestP
    ${webText} ${supplement} ${schedule}
   ), ${ctePrefix}matched AS (SELECT * FROM ${ctePrefix}enriched ${matchedWhere})`;
  }
- return Object.freeze({async search({authContext,request,includeReporterSex=false}:{authContext:unknown;request:WorkbenchSearchRequest;includeReporterSex?:boolean}):Promise<WorkbenchSearchPage>{
+ return Object.freeze({async search({authContext,request,signal,includeReporterSex=false}:{authContext:unknown;request:WorkbenchSearchRequest;signal?:AbortSignal;includeReporterSex?:boolean}):Promise<WorkbenchSearchPage>{
   if(!enabled)failP2016('NOT_FOUND',404);
   let c:WorkbenchSearchCriteria;try{c=normalizeSearchCriteria(request.criteria);}catch{failP2016();}
   const limit=limitP2016(request.limit),cursor=decode(request.cursor),criteria=hash(searchCriteriaKey(c));
   let keys:readonly {kind:string;id:string}[]=cursor?[cursor]:[];
   return readBeforeTransient(()=>cards.verifyPageRead(authContext,keys),async()=>{
-   const initial=await query.principal(authContext);rate(initial.principal_id);
-   try{return await runSearch();}
+   signal?.throwIfAborted();
+   const initial=await query.principal(authContext),identity=binding(authContext,initial);
+   // The principal query has released its lease. Queue only the operation,
+   // then prove the same principal, current session and scope in the read.
+   const release=await acquire(initial.principal_id,signal);
+   try{
+    signal?.throwIfAborted();
+    const page=await runSearch(identity);
+    signal?.throwIfAborted();
+    return page;
+   }
    catch(error){if(isNonProxyInstance(error,WorkbenchError)||isTransientStorageFailure(error))throw error;failP2016('ACTION_FAILED',503);}
-   finally{busy=false;}
+   finally{release();}
   });
-  async function runSearch(){
+  async function runSearch(identity:string){
    const priority=cursor===null && commonRecentSearch(c);
    // Preserve separate, fresh snapshots and release each lease before any
    // authority or route lookup. The local plan policy cannot escape the read.
@@ -426,9 +430,13 @@ export function createWorkbenchSearch({pool,query,cards,enabled=false,localTestP
     // Closure joins can cross LLVM cost thresholds even for a small interactive page.
     // Keep both bounded READ phases free of compilation work; the SQL limit is unchanged.
     await tx.query('SET LOCAL jit=off');
-    const p=await query.principal(authContext,tx),scope=ticketPredicateP2016(p),bound=binding(authContext,p);await ready(tx,c);
+    const p=await query.principal(authContext,tx),scope=ticketPredicateP2016(p),bound=binding(authContext,p);
+    if(bound!==identity)failP2016('FORBIDDEN',403);
+    signal?.throwIfAborted();
+    await ready(tx,c);
     const session=sessionPredicate(authContext,p),valid=(await tx.query<{valid:boolean}>('SELECT '+session.sql+' AS valid',session.values)).rows[0];
     if(valid?.valid!==true)throw new WorkbenchError(WORKBENCH_ERROR_CODES.unauthenticated,401);
+    signal?.throwIfAborted();
     // The shared normalizer validates the calendar pair. Reuse the board's
     // inclusive civil-date convention and capture the transaction clock in one round trip.
     const webSchema=formalSchema(tx)?"TRUE AS web,TRUE AS manual":"to_regclass('intake.web_submission') IS NOT NULL AND to_regclass('intake.web_request_binding') IS NOT NULL AS web,"+manualSupplementPresent+" AS manual";
@@ -476,8 +484,11 @@ export function createWorkbenchSearch({pool,query,cards,enabled=false,localTestP
      witness:priority&&c.q!==''?result.rows[limit]:undefined};
    });
    // Release the transaction connection before public source and attention lookups.
+   signal?.throwIfAborted();
    const items=await cards.decorateSearchCards(authContext,prepared.hydrated.map(row=>row.item),prepared.clock,includeReporterSex);
+   signal?.throwIfAborted();
    const decoratedItems=await cards.decorateWebReportUrgency(await cards.projectSearchItems(authContext,items,prepared.clock,priority?readSourceStatement:undefined));
+   signal?.throwIfAborted();
    const more=await transactionP2016(pool,async tx=>{
     await tx.query('SET TRANSACTION READ ONLY');await tx.query("SET LOCAL statement_timeout='2000ms'");
     await tx.query('SET LOCAL jit=off');
@@ -530,6 +541,7 @@ export function createWorkbenchSearch({pool,query,cards,enabled=false,localTestP
             FROM matched m WHERE (m.kind||':'||m.id::text)=ANY(${selectedPairsParam})),'[]'::jsonb) AS items`
         :`'[]'::jsonb AS items`);
      // Only a complete proof can supply a response. No unchecked async tail.
+     signal?.throwIfAborted();
      const proof=(await tx.query<SearchProof>(reusableRead(withFinalStatementClock(finalSql),priorityProof),finalValues)).rows[0];
      if(proof?.session_valid!==true)throw new WorkbenchError(WORKBENCH_ERROR_CODES.unauthenticated,401);
      if(proof.scope_valid!==true)failP2016('CURSOR_INVALID');
